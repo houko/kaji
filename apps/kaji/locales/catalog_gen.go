@@ -2346,6 +2346,89 @@ const (
 	textComposerSuggestCommands
 	textComposerSuggestSkills
 	textComposerSuggestForge
+	textBotsSectionTitle
+	textBotsNewBot
+	textBotsNewGroup
+	textBotsEmptyTitle
+	textBotsEmptyBody
+	textBotsTabHome
+	textBotsTabItems
+	textBotsTabMemory
+	textBotsTabAccess
+	textBotsPause
+	textBotsResume
+	textBotsPausedBadge
+	textBotsLookAround
+	textBotsLookAroundTitle
+	textBotsLookAroundEmpty
+	textBotsSuggestionAccept
+	textBotsSuggestionDismiss
+	textBotsNeedsYou
+	textBotsNeedsYouEmpty
+	textBotsInProgress
+	textBotsWaiting
+	textBotsPlanned
+	textBotsClosed
+	textBotsReplyPlaceholder
+	textBotsSendReply
+	textBotsReassignOwner
+	textBotsReassignBot
+	textBotsCloseItem
+	textBotsChatPlaceholder
+	textBotsSendChat
+	textBotsCreateItemTitle
+	textBotsCreateItemPlaceholder
+	textBotsCreateItemAdd
+	textBotsSoulTitle
+	textBotsMemoryTitle
+	textBotsMemoryUpkeep
+	textBotsMemoryUndo
+	textBotsTopicsTitle
+	textBotsSkillsTitle
+	textBotsPermissionMode
+	textBotsPermAsk
+	textBotsPermAcceptEdits
+	textBotsPermAuto
+	textBotsPermFull
+	textBotsConnectorsTitle
+	textBotsConnectorAdd
+	textBotsConnectorRotateKey
+	textBotsConnectorNewSecret
+	textBotsWhoCanAskTitle
+	textBotsWhoCanAskEmpty
+	textBotsWhoCanAskAdd
+	textBotsKeepOnlyMe
+	textBotsGroupMembers
+	textBotsGroupComposerPlaceholder
+	textBotsGroupEmpty
+	textBotsModalTabScratch
+	textBotsModalTabTemplates
+	textBotsModalTabImport
+	textBotsTemplateCatAll
+	textBotsTemplateCatCoding
+	textBotsTemplateCatReleases
+	textBotsTemplateCatSupport
+	textBotsTemplateCatPlanning
+	textBotsTemplateCatOps
+	textBotsTemplateUse
+	textBotsFieldName
+	textBotsFieldHandle
+	textBotsFieldPurpose
+	textBotsFieldFolder
+	textBotsImportScan
+	textBotsImportApply
+	textBotsImportComesOver
+	textBotsImportStaysBehind
+	textBotsGroupCreateTitle
+	textBotsSettingsTitle
+	textBotsSettingsEnable
+	textBotsSettingsEnableDetail
+	textBotsSettingsDefaultPerm
+	textBotsSettingsLookAround
+	textBotsSettingsMemoryUpkeep
+	textBotsUpkeepDaily
+	textBotsUpkeepWeekly
+	textBotsUpkeepOff
 	numTexts
 )
 
@@ -4056,6 +4139,89 @@ var keyOfText = [numTexts]string{
 	"composerSuggestCommands",
 	"composerSuggestSkills",
 	"composerSuggestForge",
+	"botsSectionTitle",
+	"botsNewBot",
+	"botsNewGroup",
+	"botsEmptyTitle",
+	"botsEmptyBody",
+	"botsTabHome",
+	"botsTabItems",
+	"botsTabMemory",
+	"botsTabAccess",
+	"botsPause",
+	"botsResume",
+	"botsPausedBadge",
+	"botsLookAround",
+	"botsLookAroundTitle",
+	"botsLookAroundEmpty",
+	"botsSuggestionAccept",
+	"botsSuggestionDismiss",
+	"botsNeedsYou",
+	"botsNeedsYouEmpty",
+	"botsInProgress",
+	"botsWaiting",
+	"botsPlanned",
+	"botsClosed",
+	"botsReplyPlaceholder",
+	"botsSendReply",
+	"botsReassignOwner",
+	"botsReassignBot",
+	"botsCloseItem",
+	"botsChatPlaceholder",
+	"botsSendChat",
+	"botsCreateItemTitle",
+	"botsCreateItemPlaceholder",
+	"botsCreateItemAdd",
+	"botsSoulTitle",
+	"botsMemoryTitle",
+	"botsMemoryUpkeep",
+	"botsMemoryUndo",
+	"botsTopicsTitle",
+	"botsSkillsTitle",
+	"botsPermissionMode",
+	"botsPermAsk",
+	"botsPermAcceptEdits",
+	"botsPermAuto",
+	"botsPermFull",
+	"botsConnectorsTitle",
+	"botsConnectorAdd",
+	"botsConnectorRotateKey",
+	"botsConnectorNewSecret",
+	"botsWhoCanAskTitle",
+	"botsWhoCanAskEmpty",
+	"botsWhoCanAskAdd",
+	"botsKeepOnlyMe",
+	"botsGroupMembers",
+	"botsGroupComposerPlaceholder",
+	"botsGroupEmpty",
+	"botsModalTabScratch",
+	"botsModalTabTemplates",
+	"botsModalTabImport",
+	"botsTemplateCatAll",
+	"botsTemplateCatCoding",
+	"botsTemplateCatReleases",
+	"botsTemplateCatSupport",
+	"botsTemplateCatPlanning",
+	"botsTemplateCatOps",
+	"botsTemplateUse",
+	"botsFieldName",
+	"botsFieldHandle",
+	"botsFieldPurpose",
+	"botsFieldFolder",
+	"botsImportScan",
+	"botsImportApply",
+	"botsImportComesOver",
+	"botsImportStaysBehind",
+	"botsGroupCreateTitle",
+	"botsSettingsTitle",
+	"botsSettingsEnable",
+	"botsSettingsEnableDetail",
+	"botsSettingsDefaultPerm",
+	"botsSettingsLookAround",
+	"botsSettingsMemoryUpkeep",
+	"botsUpkeepDaily",
+	"botsUpkeepWeekly",
+	"botsUpkeepOff",
 }
 
 // textsEn are the messages without arguments in en.
@@ -5763,7 +5929,90 @@ var textsEn = i18n.NewTexts(""+
 	"Mentions"+
 	"Commands and prompts"+
 	"Skills"+
-	"Issues and pull requests",
+	"Issues and pull requests"+
+	"Bots"+
+	"New bot"+
+	"New bot group"+
+	"Persistent AI teammates"+
+	"Create a bot with its own soul, memory, work items, Look Around suggestions, and connectors."+
+	"Home"+
+	"Items"+
+	"Memory & Soul"+
+	"Connectors & Access"+
+	"Pause"+
+	"Resume"+
+	"Paused"+
+	"Look around"+
+	"Suggestions from Look Around"+
+	"No open suggestions yet. Run Look Around to scan read-only for next steps."+
+	"Accept"+
+	"Dismiss"+
+	"Needs you"+
+	"Nothing waiting on you right now."+
+	"In progress"+
+	"Waiting"+
+	"Planned"+
+	"Closed"+
+	"Reply to wake this bot..."+
+	"Send reply"+
+	"Assign to me"+
+	"Hand off"+
+	"Close"+
+	"Ask this bot anything..."+
+	"Send"+
+	"New work item"+
+	"Work item title..."+
+	"Add item"+
+	"Soul (SOUL.md)"+
+	"Memory (MEMORY.md)"+
+	"Run memory upkeep"+
+	"Undo last memory edit"+
+	"Memory topics"+
+	"Abilities (skills)"+
+	"Permission mode"+
+	"Ask before acting"+
+	"Accept edits"+
+	"Auto"+
+	"Full autonomy"+
+	"Connectors"+
+	"Add connector"+
+	"Rotate key"+
+	"New webhook signing secret (shown once)"+
+	"Who can ask"+
+	"Only you can ask this bot."+
+	"Allow requester"+
+	"Keep only me"+
+	"Members"+
+	"Message the group (use @handle to wake a bot)..."+
+	"Mention a bot with @handle to start collaborating."+
+	"From scratch"+
+	"24 Templates"+
+	"Import folder"+
+	"All"+
+	"Coding"+
+	"Releases"+
+	"Support"+
+	"Planning"+
+	"Ops"+
+	"Use template"+
+	"Name"+
+	"Handle"+
+	"Purpose"+
+	"Source folder path"+
+	"Scan folder"+
+	"Import bot (schedules paused)"+
+	"Comes over"+
+	"Stays behind (never imported)"+
+	"Create bot group"+
+	"Bots"+
+	"Enable bots"+
+	"Show Bots in the sidebar and run proactive Look Around and memory upkeep. Disabling keeps bot folders on disk."+
+	"Default permission mode"+
+	"Default Look Around interval"+
+	"Default memory upkeep"+
+	"Daily"+
+	"Weekly"+
+	"Off",
 	[]uint16{
 		4,
 		7,
@@ -7469,6 +7718,89 @@ var textsEn = i18n.NewTexts(""+
 		20,
 		6,
 		24,
+		4,
+		7,
+		13,
+		23,
+		92,
+		4,
+		5,
+		13,
+		19,
+		5,
+		6,
+		6,
+		11,
+		28,
+		74,
+		6,
+		7,
+		9,
+		33,
+		11,
+		7,
+		7,
+		6,
+		25,
+		10,
+		12,
+		8,
+		5,
+		24,
+		4,
+		13,
+		18,
+		8,
+		14,
+		18,
+		17,
+		21,
+		13,
+		18,
+		15,
+		17,
+		12,
+		4,
+		13,
+		10,
+		13,
+		10,
+		39,
+		11,
+		26,
+		15,
+		12,
+		7,
+		48,
+		50,
+		12,
+		12,
+		13,
+		3,
+		6,
+		8,
+		7,
+		8,
+		3,
+		12,
+		4,
+		6,
+		7,
+		18,
+		11,
+		29,
+		10,
+		29,
+		16,
+		4,
+		11,
+		110,
+		23,
+		28,
+		21,
+		5,
+		6,
+		3,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -9176,7 +9508,90 @@ var textsJa = i18n.NewTexts(""+
 	"メンション"+
 	"コマンドとプロンプト"+
 	"スキル"+
-	"Issue とプルリクエスト",
+	"Issue とプルリクエスト"+
+	"ボット"+
+	"新規ボット"+
+	"新規ボットグループ"+
+	"常駐 AI チームメイト"+
+	"独自の Soul・Memory・作業アイテム・Look Around 提案・コネクターを持つボットを作成できます。"+
+	"ホーム"+
+	"アイテム"+
+	"メモリと Soul"+
+	"コネクターと権限"+
+	"一時停止"+
+	"再開"+
+	"停止中"+
+	"Look Around"+
+	"Look Around の提案"+
+	"提案はまだありません。Look Around を実行して次のアクションをスキャンできます。"+
+	"採用"+
+	"却下"+
+	"確認待ち"+
+	"現在あなたの返信を待っている項目はありません。"+
+	"進行中"+
+	"待機中"+
+	"予定"+
+	"完了"+
+	"返信してボットを起動..."+
+	"返信を送信"+
+	"自分に割り当て"+
+	"別ボットへ引き継ぎ"+
+	"閉じる"+
+	"ボットにメッセージを送る..."+
+	"送信"+
+	"新規作業アイテム"+
+	"アイテムのタイトル..."+
+	"追加"+
+	"Soul (SOUL.md)"+
+	"メモリ (MEMORY.md)"+
+	"メモリ整理を実行"+
+	"直前のメモリ変更を元に戻す"+
+	"メモリトピック"+
+	"スキル (skills)"+
+	"権限モード"+
+	"実行前に確認"+
+	"編集を許可"+
+	"自動"+
+	"完全自律"+
+	"コネクター"+
+	"コネクターを追加"+
+	"キーをローテーション"+
+	"新しい Webhook 署名シークレット（1回のみ表示）"+
+	"質問できるユーザー"+
+	"あなただけがこのボットに質問できます。"+
+	"許可を追加"+
+	"自分のみに制限"+
+	"メンバー"+
+	"グループへ送信（@handle でボットを起動）..."+
+	"@handle でボットをメンションして協働を開始しましょう。"+
+	"新規作成"+
+	"24 テンプレート"+
+	"フォルダからインポート"+
+	"すべて"+
+	"コーディング"+
+	"リリース"+
+	"サポート"+
+	"プランニング"+
+	"運用"+
+	"テンプレートを使う"+
+	"名前"+
+	"ハンドル"+
+	"役割"+
+	"インポート元フォルダ"+
+	"フォルダをスキャン"+
+	"インポート（スケジュール一時停止）"+
+	"インポートされる内容"+
+	"除外される内容（認証情報は読み込みません）"+
+	"ボットグループを作成"+
+	"ボット"+
+	"ボットを有効化"+
+	"サイドバーにボットを表示し、Look Around とメモリ整理を実行します。無効化してもボットフォルダは削除されません。"+
+	"デフォルト権限モード"+
+	"Look Around 間隔"+
+	"メモリ整理の頻度"+
+	"毎日"+
+	"毎週"+
+	"オフ",
 	[]uint16{
 		4,
 		9,
@@ -10882,6 +11297,89 @@ var textsJa = i18n.NewTexts(""+
 		30,
 		9,
 		30,
+		9,
+		15,
+		27,
+		28,
+		125,
+		9,
+		12,
+		17,
+		24,
+		12,
+		6,
+		9,
+		11,
+		21,
+		111,
+		6,
+		6,
+		12,
+		69,
+		9,
+		9,
+		6,
+		6,
+		33,
+		15,
+		21,
+		27,
+		9,
+		39,
+		6,
+		24,
+		30,
+		6,
+		14,
+		21,
+		24,
+		39,
+		21,
+		18,
+		15,
+		18,
+		15,
+		6,
+		12,
+		15,
+		24,
+		30,
+		64,
+		27,
+		57,
+		15,
+		21,
+		12,
+		59,
+		77,
+		12,
+		21,
+		33,
+		9,
+		18,
+		12,
+		12,
+		18,
+		6,
+		27,
+		6,
+		12,
+		6,
+		30,
+		27,
+		51,
+		30,
+		63,
+		30,
+		9,
+		21,
+		159,
+		30,
+		18,
+		24,
+		6,
+		6,
+		6,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -12589,7 +13087,90 @@ var textsZhHans = i18n.NewTexts(""+
 	"提及"+
 	"命令和提示词"+
 	"技能"+
-	"Issue 和拉取请求",
+	"Issue 和拉取请求"+
+	"机器人"+
+	"新建机器人"+
+	"新建机器人群组"+
+	"持久化 AI 队友"+
+	"创建拥有独立 Soul、Memory、工作项、只读巡检建议和外部连接器的机器人。"+
+	"主页"+
+	"工作项"+
+	"记忆与人设"+
+	"连接器与权限"+
+	"暂停"+
+	"恢复"+
+	"已暂停"+
+	"巡检建议"+
+	"巡检发现的建议"+
+	"暂无待处理建议，点击「巡检建议」进行只读扫描。"+
+	"采纳"+
+	"忽略"+
+	"需要你确认"+
+	"目前没有需要你处理的问题。"+
+	"进行中"+
+	"等待中"+
+	"计划中"+
+	"已关闭"+
+	"回复并唤醒该机器人..."+
+	"发送回复"+
+	"交给我处理"+
+	"转交机器人"+
+	"关闭"+
+	"给这个机器人发消息..."+
+	"发送"+
+	"新建工作项"+
+	"工作项标题..."+
+	"添加"+
+	"人设 (SOUL.md)"+
+	"记忆 (MEMORY.md)"+
+	"整理记忆"+
+	"撤销上次记忆修改"+
+	"记忆主题"+
+	"能力技能 (skills)"+
+	"权限模式"+
+	"执行前询问"+
+	"允许编辑文件"+
+	"自动模式"+
+	"完全自主"+
+	"外部连接器"+
+	"添加连接器"+
+	"轮换密钥"+
+	"新的 Webhook 签名密钥（仅展示一次）"+
+	"谁可以提问"+
+	"仅你可以向此机器人提问。"+
+	"允许访问"+
+	"仅限本人"+
+	"成员"+
+	"在群组发消息（使用 @handle 唤醒对应机器人）..."+
+	"使用 @handle 提及机器人以开始协作。"+
+	"从零创建"+
+	"24 个模板"+
+	"从目录导入"+
+	"全部"+
+	"编码"+
+	"发布"+
+	"支持"+
+	"规划"+
+	"运维"+
+	"使用模板"+
+	"名称"+
+	"标识 (@handle)"+
+	"职责说明"+
+	"源目录路径"+
+	"扫描目录"+
+	"导入机器人（定时任务默认暂停）"+
+	"将会导入"+
+	"保留在原处（永不导入敏感凭证）"+
+	"创建机器人群组"+
+	"机器人"+
+	"启用机器人"+
+	"在侧边栏显示机器人并运行巡检和记忆整理。关闭时不会删除磁盘上的机器人目录。"+
+	"默认权限模式"+
+	"默认巡检间隔"+
+	"默认记忆整理频率"+
+	"每天"+
+	"每周"+
+	"关闭",
 	[]uint16{
 		4,
 		12,
@@ -14295,6 +14876,89 @@ var textsZhHans = i18n.NewTexts(""+
 		18,
 		6,
 		21,
+		9,
+		15,
+		21,
+		19,
+		98,
+		6,
+		9,
+		15,
+		18,
+		6,
+		6,
+		9,
+		12,
+		21,
+		69,
+		6,
+		6,
+		15,
+		39,
+		9,
+		9,
+		9,
+		9,
+		30,
+		12,
+		15,
+		15,
+		6,
+		30,
+		6,
+		15,
+		18,
+		6,
+		16,
+		18,
+		12,
+		24,
+		12,
+		21,
+		12,
+		15,
+		18,
+		12,
+		12,
+		15,
+		15,
+		12,
+		48,
+		15,
+		36,
+		12,
+		12,
+		6,
+		63,
+		48,
+		12,
+		12,
+		15,
+		6,
+		6,
+		6,
+		6,
+		6,
+		6,
+		12,
+		6,
+		16,
+		12,
+		15,
+		12,
+		45,
+		12,
+		45,
+		21,
+		9,
+		15,
+		111,
+		18,
+		18,
+		24,
+		6,
+		6,
+		6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -36455,3 +37119,594 @@ func ComposerSuggestForge(cx *core.Scope) string { return For(cx).ComposerSugges
 
 // ComposerSuggestForge is the package's ComposerSuggestForge in the language of msgs.
 func (msgs Messages) ComposerSuggestForge() string { return msgs.text(textComposerSuggestForge) }
+
+// BotsSectionTitle says "Bots"
+// in the language the app shows under cx.
+func BotsSectionTitle(cx *core.Scope) string { return For(cx).BotsSectionTitle() }
+
+// BotsSectionTitle is the package's BotsSectionTitle in the language of msgs.
+func (msgs Messages) BotsSectionTitle() string { return msgs.text(textBotsSectionTitle) }
+
+// BotsNewBot says "New bot"
+// in the language the app shows under cx.
+func BotsNewBot(cx *core.Scope) string { return For(cx).BotsNewBot() }
+
+// BotsNewBot is the package's BotsNewBot in the language of msgs.
+func (msgs Messages) BotsNewBot() string { return msgs.text(textBotsNewBot) }
+
+// BotsNewGroup says "New bot group"
+// in the language the app shows under cx.
+func BotsNewGroup(cx *core.Scope) string { return For(cx).BotsNewGroup() }
+
+// BotsNewGroup is the package's BotsNewGroup in the language of msgs.
+func (msgs Messages) BotsNewGroup() string { return msgs.text(textBotsNewGroup) }
+
+// BotsEmptyTitle says "Persistent AI teammates"
+// in the language the app shows under cx.
+func BotsEmptyTitle(cx *core.Scope) string { return For(cx).BotsEmptyTitle() }
+
+// BotsEmptyTitle is the package's BotsEmptyTitle in the language of msgs.
+func (msgs Messages) BotsEmptyTitle() string { return msgs.text(textBotsEmptyTitle) }
+
+// BotsEmptyBody says "Create a bot with its own soul, memory, work items, Look Around suggestions, and connectors."
+// in the language the app shows under cx.
+func BotsEmptyBody(cx *core.Scope) string { return For(cx).BotsEmptyBody() }
+
+// BotsEmptyBody is the package's BotsEmptyBody in the language of msgs.
+func (msgs Messages) BotsEmptyBody() string { return msgs.text(textBotsEmptyBody) }
+
+// BotsTabHome says "Home"
+// in the language the app shows under cx.
+func BotsTabHome(cx *core.Scope) string { return For(cx).BotsTabHome() }
+
+// BotsTabHome is the package's BotsTabHome in the language of msgs.
+func (msgs Messages) BotsTabHome() string { return msgs.text(textBotsTabHome) }
+
+// BotsTabItems says "Items"
+// in the language the app shows under cx.
+func BotsTabItems(cx *core.Scope) string { return For(cx).BotsTabItems() }
+
+// BotsTabItems is the package's BotsTabItems in the language of msgs.
+func (msgs Messages) BotsTabItems() string { return msgs.text(textBotsTabItems) }
+
+// BotsTabMemory says "Memory & Soul"
+// in the language the app shows under cx.
+func BotsTabMemory(cx *core.Scope) string { return For(cx).BotsTabMemory() }
+
+// BotsTabMemory is the package's BotsTabMemory in the language of msgs.
+func (msgs Messages) BotsTabMemory() string { return msgs.text(textBotsTabMemory) }
+
+// BotsTabAccess says "Connectors & Access"
+// in the language the app shows under cx.
+func BotsTabAccess(cx *core.Scope) string { return For(cx).BotsTabAccess() }
+
+// BotsTabAccess is the package's BotsTabAccess in the language of msgs.
+func (msgs Messages) BotsTabAccess() string { return msgs.text(textBotsTabAccess) }
+
+// BotsPause says "Pause"
+// in the language the app shows under cx.
+func BotsPause(cx *core.Scope) string { return For(cx).BotsPause() }
+
+// BotsPause is the package's BotsPause in the language of msgs.
+func (msgs Messages) BotsPause() string { return msgs.text(textBotsPause) }
+
+// BotsResume says "Resume"
+// in the language the app shows under cx.
+func BotsResume(cx *core.Scope) string { return For(cx).BotsResume() }
+
+// BotsResume is the package's BotsResume in the language of msgs.
+func (msgs Messages) BotsResume() string { return msgs.text(textBotsResume) }
+
+// BotsPausedBadge says "Paused"
+// in the language the app shows under cx.
+func BotsPausedBadge(cx *core.Scope) string { return For(cx).BotsPausedBadge() }
+
+// BotsPausedBadge is the package's BotsPausedBadge in the language of msgs.
+func (msgs Messages) BotsPausedBadge() string { return msgs.text(textBotsPausedBadge) }
+
+// BotsLookAround says "Look around"
+// in the language the app shows under cx.
+func BotsLookAround(cx *core.Scope) string { return For(cx).BotsLookAround() }
+
+// BotsLookAround is the package's BotsLookAround in the language of msgs.
+func (msgs Messages) BotsLookAround() string { return msgs.text(textBotsLookAround) }
+
+// BotsLookAroundTitle says "Suggestions from Look Around"
+// in the language the app shows under cx.
+func BotsLookAroundTitle(cx *core.Scope) string { return For(cx).BotsLookAroundTitle() }
+
+// BotsLookAroundTitle is the package's BotsLookAroundTitle in the language of msgs.
+func (msgs Messages) BotsLookAroundTitle() string { return msgs.text(textBotsLookAroundTitle) }
+
+// BotsLookAroundEmpty says "No open suggestions yet. Run Look Around to scan read-only for next steps."
+// in the language the app shows under cx.
+func BotsLookAroundEmpty(cx *core.Scope) string { return For(cx).BotsLookAroundEmpty() }
+
+// BotsLookAroundEmpty is the package's BotsLookAroundEmpty in the language of msgs.
+func (msgs Messages) BotsLookAroundEmpty() string { return msgs.text(textBotsLookAroundEmpty) }
+
+// BotsSuggestionAccept says "Accept"
+// in the language the app shows under cx.
+func BotsSuggestionAccept(cx *core.Scope) string { return For(cx).BotsSuggestionAccept() }
+
+// BotsSuggestionAccept is the package's BotsSuggestionAccept in the language of msgs.
+func (msgs Messages) BotsSuggestionAccept() string { return msgs.text(textBotsSuggestionAccept) }
+
+// BotsSuggestionDismiss says "Dismiss"
+// in the language the app shows under cx.
+func BotsSuggestionDismiss(cx *core.Scope) string { return For(cx).BotsSuggestionDismiss() }
+
+// BotsSuggestionDismiss is the package's BotsSuggestionDismiss in the language of msgs.
+func (msgs Messages) BotsSuggestionDismiss() string { return msgs.text(textBotsSuggestionDismiss) }
+
+// BotsNeedsYou says "Needs you"
+// in the language the app shows under cx.
+func BotsNeedsYou(cx *core.Scope) string { return For(cx).BotsNeedsYou() }
+
+// BotsNeedsYou is the package's BotsNeedsYou in the language of msgs.
+func (msgs Messages) BotsNeedsYou() string { return msgs.text(textBotsNeedsYou) }
+
+// BotsNeedsYouEmpty says "Nothing waiting on you right now."
+// in the language the app shows under cx.
+func BotsNeedsYouEmpty(cx *core.Scope) string { return For(cx).BotsNeedsYouEmpty() }
+
+// BotsNeedsYouEmpty is the package's BotsNeedsYouEmpty in the language of msgs.
+func (msgs Messages) BotsNeedsYouEmpty() string { return msgs.text(textBotsNeedsYouEmpty) }
+
+// BotsInProgress says "In progress"
+// in the language the app shows under cx.
+func BotsInProgress(cx *core.Scope) string { return For(cx).BotsInProgress() }
+
+// BotsInProgress is the package's BotsInProgress in the language of msgs.
+func (msgs Messages) BotsInProgress() string { return msgs.text(textBotsInProgress) }
+
+// BotsWaiting says "Waiting"
+// in the language the app shows under cx.
+func BotsWaiting(cx *core.Scope) string { return For(cx).BotsWaiting() }
+
+// BotsWaiting is the package's BotsWaiting in the language of msgs.
+func (msgs Messages) BotsWaiting() string { return msgs.text(textBotsWaiting) }
+
+// BotsPlanned says "Planned"
+// in the language the app shows under cx.
+func BotsPlanned(cx *core.Scope) string { return For(cx).BotsPlanned() }
+
+// BotsPlanned is the package's BotsPlanned in the language of msgs.
+func (msgs Messages) BotsPlanned() string { return msgs.text(textBotsPlanned) }
+
+// BotsClosed says "Closed"
+// in the language the app shows under cx.
+func BotsClosed(cx *core.Scope) string { return For(cx).BotsClosed() }
+
+// BotsClosed is the package's BotsClosed in the language of msgs.
+func (msgs Messages) BotsClosed() string { return msgs.text(textBotsClosed) }
+
+// BotsReplyPlaceholder says "Reply to wake this bot..."
+// in the language the app shows under cx.
+func BotsReplyPlaceholder(cx *core.Scope) string { return For(cx).BotsReplyPlaceholder() }
+
+// BotsReplyPlaceholder is the package's BotsReplyPlaceholder in the language of msgs.
+func (msgs Messages) BotsReplyPlaceholder() string { return msgs.text(textBotsReplyPlaceholder) }
+
+// BotsSendReply says "Send reply"
+// in the language the app shows under cx.
+func BotsSendReply(cx *core.Scope) string { return For(cx).BotsSendReply() }
+
+// BotsSendReply is the package's BotsSendReply in the language of msgs.
+func (msgs Messages) BotsSendReply() string { return msgs.text(textBotsSendReply) }
+
+// BotsReassignOwner says "Assign to me"
+// in the language the app shows under cx.
+func BotsReassignOwner(cx *core.Scope) string { return For(cx).BotsReassignOwner() }
+
+// BotsReassignOwner is the package's BotsReassignOwner in the language of msgs.
+func (msgs Messages) BotsReassignOwner() string { return msgs.text(textBotsReassignOwner) }
+
+// BotsReassignBot says "Hand off"
+// in the language the app shows under cx.
+func BotsReassignBot(cx *core.Scope) string { return For(cx).BotsReassignBot() }
+
+// BotsReassignBot is the package's BotsReassignBot in the language of msgs.
+func (msgs Messages) BotsReassignBot() string { return msgs.text(textBotsReassignBot) }
+
+// BotsCloseItem says "Close"
+// in the language the app shows under cx.
+func BotsCloseItem(cx *core.Scope) string { return For(cx).BotsCloseItem() }
+
+// BotsCloseItem is the package's BotsCloseItem in the language of msgs.
+func (msgs Messages) BotsCloseItem() string { return msgs.text(textBotsCloseItem) }
+
+// BotsChatPlaceholder says "Ask this bot anything..."
+// in the language the app shows under cx.
+func BotsChatPlaceholder(cx *core.Scope) string { return For(cx).BotsChatPlaceholder() }
+
+// BotsChatPlaceholder is the package's BotsChatPlaceholder in the language of msgs.
+func (msgs Messages) BotsChatPlaceholder() string { return msgs.text(textBotsChatPlaceholder) }
+
+// BotsSendChat says "Send"
+// in the language the app shows under cx.
+func BotsSendChat(cx *core.Scope) string { return For(cx).BotsSendChat() }
+
+// BotsSendChat is the package's BotsSendChat in the language of msgs.
+func (msgs Messages) BotsSendChat() string { return msgs.text(textBotsSendChat) }
+
+// BotsCreateItemTitle says "New work item"
+// in the language the app shows under cx.
+func BotsCreateItemTitle(cx *core.Scope) string { return For(cx).BotsCreateItemTitle() }
+
+// BotsCreateItemTitle is the package's BotsCreateItemTitle in the language of msgs.
+func (msgs Messages) BotsCreateItemTitle() string { return msgs.text(textBotsCreateItemTitle) }
+
+// BotsCreateItemPlaceholder says "Work item title..."
+// in the language the app shows under cx.
+func BotsCreateItemPlaceholder(cx *core.Scope) string { return For(cx).BotsCreateItemPlaceholder() }
+
+// BotsCreateItemPlaceholder is the package's BotsCreateItemPlaceholder in the language of msgs.
+func (msgs Messages) BotsCreateItemPlaceholder() string {
+	return msgs.text(textBotsCreateItemPlaceholder)
+}
+
+// BotsCreateItemAdd says "Add item"
+// in the language the app shows under cx.
+func BotsCreateItemAdd(cx *core.Scope) string { return For(cx).BotsCreateItemAdd() }
+
+// BotsCreateItemAdd is the package's BotsCreateItemAdd in the language of msgs.
+func (msgs Messages) BotsCreateItemAdd() string { return msgs.text(textBotsCreateItemAdd) }
+
+// BotsSoulTitle says "Soul (SOUL.md)"
+// in the language the app shows under cx.
+func BotsSoulTitle(cx *core.Scope) string { return For(cx).BotsSoulTitle() }
+
+// BotsSoulTitle is the package's BotsSoulTitle in the language of msgs.
+func (msgs Messages) BotsSoulTitle() string { return msgs.text(textBotsSoulTitle) }
+
+// BotsMemoryTitle says "Memory (MEMORY.md)"
+// in the language the app shows under cx.
+func BotsMemoryTitle(cx *core.Scope) string { return For(cx).BotsMemoryTitle() }
+
+// BotsMemoryTitle is the package's BotsMemoryTitle in the language of msgs.
+func (msgs Messages) BotsMemoryTitle() string { return msgs.text(textBotsMemoryTitle) }
+
+// BotsMemoryUpkeep says "Run memory upkeep"
+// in the language the app shows under cx.
+func BotsMemoryUpkeep(cx *core.Scope) string { return For(cx).BotsMemoryUpkeep() }
+
+// BotsMemoryUpkeep is the package's BotsMemoryUpkeep in the language of msgs.
+func (msgs Messages) BotsMemoryUpkeep() string { return msgs.text(textBotsMemoryUpkeep) }
+
+// BotsMemoryUndo says "Undo last memory edit"
+// in the language the app shows under cx.
+func BotsMemoryUndo(cx *core.Scope) string { return For(cx).BotsMemoryUndo() }
+
+// BotsMemoryUndo is the package's BotsMemoryUndo in the language of msgs.
+func (msgs Messages) BotsMemoryUndo() string { return msgs.text(textBotsMemoryUndo) }
+
+// BotsTopicsTitle says "Memory topics"
+// in the language the app shows under cx.
+func BotsTopicsTitle(cx *core.Scope) string { return For(cx).BotsTopicsTitle() }
+
+// BotsTopicsTitle is the package's BotsTopicsTitle in the language of msgs.
+func (msgs Messages) BotsTopicsTitle() string { return msgs.text(textBotsTopicsTitle) }
+
+// BotsSkillsTitle says "Abilities (skills)"
+// in the language the app shows under cx.
+func BotsSkillsTitle(cx *core.Scope) string { return For(cx).BotsSkillsTitle() }
+
+// BotsSkillsTitle is the package's BotsSkillsTitle in the language of msgs.
+func (msgs Messages) BotsSkillsTitle() string { return msgs.text(textBotsSkillsTitle) }
+
+// BotsPermissionMode says "Permission mode"
+// in the language the app shows under cx.
+func BotsPermissionMode(cx *core.Scope) string { return For(cx).BotsPermissionMode() }
+
+// BotsPermissionMode is the package's BotsPermissionMode in the language of msgs.
+func (msgs Messages) BotsPermissionMode() string { return msgs.text(textBotsPermissionMode) }
+
+// BotsPermAsk says "Ask before acting"
+// in the language the app shows under cx.
+func BotsPermAsk(cx *core.Scope) string { return For(cx).BotsPermAsk() }
+
+// BotsPermAsk is the package's BotsPermAsk in the language of msgs.
+func (msgs Messages) BotsPermAsk() string { return msgs.text(textBotsPermAsk) }
+
+// BotsPermAcceptEdits says "Accept edits"
+// in the language the app shows under cx.
+func BotsPermAcceptEdits(cx *core.Scope) string { return For(cx).BotsPermAcceptEdits() }
+
+// BotsPermAcceptEdits is the package's BotsPermAcceptEdits in the language of msgs.
+func (msgs Messages) BotsPermAcceptEdits() string { return msgs.text(textBotsPermAcceptEdits) }
+
+// BotsPermAuto says "Auto"
+// in the language the app shows under cx.
+func BotsPermAuto(cx *core.Scope) string { return For(cx).BotsPermAuto() }
+
+// BotsPermAuto is the package's BotsPermAuto in the language of msgs.
+func (msgs Messages) BotsPermAuto() string { return msgs.text(textBotsPermAuto) }
+
+// BotsPermFull says "Full autonomy"
+// in the language the app shows under cx.
+func BotsPermFull(cx *core.Scope) string { return For(cx).BotsPermFull() }
+
+// BotsPermFull is the package's BotsPermFull in the language of msgs.
+func (msgs Messages) BotsPermFull() string { return msgs.text(textBotsPermFull) }
+
+// BotsConnectorsTitle says "Connectors"
+// in the language the app shows under cx.
+func BotsConnectorsTitle(cx *core.Scope) string { return For(cx).BotsConnectorsTitle() }
+
+// BotsConnectorsTitle is the package's BotsConnectorsTitle in the language of msgs.
+func (msgs Messages) BotsConnectorsTitle() string { return msgs.text(textBotsConnectorsTitle) }
+
+// BotsConnectorAdd says "Add connector"
+// in the language the app shows under cx.
+func BotsConnectorAdd(cx *core.Scope) string { return For(cx).BotsConnectorAdd() }
+
+// BotsConnectorAdd is the package's BotsConnectorAdd in the language of msgs.
+func (msgs Messages) BotsConnectorAdd() string { return msgs.text(textBotsConnectorAdd) }
+
+// BotsConnectorRotateKey says "Rotate key"
+// in the language the app shows under cx.
+func BotsConnectorRotateKey(cx *core.Scope) string { return For(cx).BotsConnectorRotateKey() }
+
+// BotsConnectorRotateKey is the package's BotsConnectorRotateKey in the language of msgs.
+func (msgs Messages) BotsConnectorRotateKey() string { return msgs.text(textBotsConnectorRotateKey) }
+
+// BotsConnectorNewSecret says "New webhook signing secret (shown once)"
+// in the language the app shows under cx.
+func BotsConnectorNewSecret(cx *core.Scope) string { return For(cx).BotsConnectorNewSecret() }
+
+// BotsConnectorNewSecret is the package's BotsConnectorNewSecret in the language of msgs.
+func (msgs Messages) BotsConnectorNewSecret() string { return msgs.text(textBotsConnectorNewSecret) }
+
+// BotsWhoCanAskTitle says "Who can ask"
+// in the language the app shows under cx.
+func BotsWhoCanAskTitle(cx *core.Scope) string { return For(cx).BotsWhoCanAskTitle() }
+
+// BotsWhoCanAskTitle is the package's BotsWhoCanAskTitle in the language of msgs.
+func (msgs Messages) BotsWhoCanAskTitle() string { return msgs.text(textBotsWhoCanAskTitle) }
+
+// BotsWhoCanAskEmpty says "Only you can ask this bot."
+// in the language the app shows under cx.
+func BotsWhoCanAskEmpty(cx *core.Scope) string { return For(cx).BotsWhoCanAskEmpty() }
+
+// BotsWhoCanAskEmpty is the package's BotsWhoCanAskEmpty in the language of msgs.
+func (msgs Messages) BotsWhoCanAskEmpty() string { return msgs.text(textBotsWhoCanAskEmpty) }
+
+// BotsWhoCanAskAdd says "Allow requester"
+// in the language the app shows under cx.
+func BotsWhoCanAskAdd(cx *core.Scope) string { return For(cx).BotsWhoCanAskAdd() }
+
+// BotsWhoCanAskAdd is the package's BotsWhoCanAskAdd in the language of msgs.
+func (msgs Messages) BotsWhoCanAskAdd() string { return msgs.text(textBotsWhoCanAskAdd) }
+
+// BotsKeepOnlyMe says "Keep only me"
+// in the language the app shows under cx.
+func BotsKeepOnlyMe(cx *core.Scope) string { return For(cx).BotsKeepOnlyMe() }
+
+// BotsKeepOnlyMe is the package's BotsKeepOnlyMe in the language of msgs.
+func (msgs Messages) BotsKeepOnlyMe() string { return msgs.text(textBotsKeepOnlyMe) }
+
+// BotsGroupMembers says "Members"
+// in the language the app shows under cx.
+func BotsGroupMembers(cx *core.Scope) string { return For(cx).BotsGroupMembers() }
+
+// BotsGroupMembers is the package's BotsGroupMembers in the language of msgs.
+func (msgs Messages) BotsGroupMembers() string { return msgs.text(textBotsGroupMembers) }
+
+// BotsGroupComposerPlaceholder says "Message the group (use @handle to wake a bot)..."
+// in the language the app shows under cx.
+func BotsGroupComposerPlaceholder(cx *core.Scope) string {
+	return For(cx).BotsGroupComposerPlaceholder()
+}
+
+// BotsGroupComposerPlaceholder is the package's BotsGroupComposerPlaceholder in the language of msgs.
+func (msgs Messages) BotsGroupComposerPlaceholder() string {
+	return msgs.text(textBotsGroupComposerPlaceholder)
+}
+
+// BotsGroupEmpty says "Mention a bot with @handle to start collaborating."
+// in the language the app shows under cx.
+func BotsGroupEmpty(cx *core.Scope) string { return For(cx).BotsGroupEmpty() }
+
+// BotsGroupEmpty is the package's BotsGroupEmpty in the language of msgs.
+func (msgs Messages) BotsGroupEmpty() string { return msgs.text(textBotsGroupEmpty) }
+
+// BotsModalTabScratch says "From scratch"
+// in the language the app shows under cx.
+func BotsModalTabScratch(cx *core.Scope) string { return For(cx).BotsModalTabScratch() }
+
+// BotsModalTabScratch is the package's BotsModalTabScratch in the language of msgs.
+func (msgs Messages) BotsModalTabScratch() string { return msgs.text(textBotsModalTabScratch) }
+
+// BotsModalTabTemplates says "24 Templates"
+// in the language the app shows under cx.
+func BotsModalTabTemplates(cx *core.Scope) string { return For(cx).BotsModalTabTemplates() }
+
+// BotsModalTabTemplates is the package's BotsModalTabTemplates in the language of msgs.
+func (msgs Messages) BotsModalTabTemplates() string { return msgs.text(textBotsModalTabTemplates) }
+
+// BotsModalTabImport says "Import folder"
+// in the language the app shows under cx.
+func BotsModalTabImport(cx *core.Scope) string { return For(cx).BotsModalTabImport() }
+
+// BotsModalTabImport is the package's BotsModalTabImport in the language of msgs.
+func (msgs Messages) BotsModalTabImport() string { return msgs.text(textBotsModalTabImport) }
+
+// BotsTemplateCatAll says "All"
+// in the language the app shows under cx.
+func BotsTemplateCatAll(cx *core.Scope) string { return For(cx).BotsTemplateCatAll() }
+
+// BotsTemplateCatAll is the package's BotsTemplateCatAll in the language of msgs.
+func (msgs Messages) BotsTemplateCatAll() string { return msgs.text(textBotsTemplateCatAll) }
+
+// BotsTemplateCatCoding says "Coding"
+// in the language the app shows under cx.
+func BotsTemplateCatCoding(cx *core.Scope) string { return For(cx).BotsTemplateCatCoding() }
+
+// BotsTemplateCatCoding is the package's BotsTemplateCatCoding in the language of msgs.
+func (msgs Messages) BotsTemplateCatCoding() string { return msgs.text(textBotsTemplateCatCoding) }
+
+// BotsTemplateCatReleases says "Releases"
+// in the language the app shows under cx.
+func BotsTemplateCatReleases(cx *core.Scope) string { return For(cx).BotsTemplateCatReleases() }
+
+// BotsTemplateCatReleases is the package's BotsTemplateCatReleases in the language of msgs.
+func (msgs Messages) BotsTemplateCatReleases() string { return msgs.text(textBotsTemplateCatReleases) }
+
+// BotsTemplateCatSupport says "Support"
+// in the language the app shows under cx.
+func BotsTemplateCatSupport(cx *core.Scope) string { return For(cx).BotsTemplateCatSupport() }
+
+// BotsTemplateCatSupport is the package's BotsTemplateCatSupport in the language of msgs.
+func (msgs Messages) BotsTemplateCatSupport() string { return msgs.text(textBotsTemplateCatSupport) }
+
+// BotsTemplateCatPlanning says "Planning"
+// in the language the app shows under cx.
+func BotsTemplateCatPlanning(cx *core.Scope) string { return For(cx).BotsTemplateCatPlanning() }
+
+// BotsTemplateCatPlanning is the package's BotsTemplateCatPlanning in the language of msgs.
+func (msgs Messages) BotsTemplateCatPlanning() string { return msgs.text(textBotsTemplateCatPlanning) }
+
+// BotsTemplateCatOps says "Ops"
+// in the language the app shows under cx.
+func BotsTemplateCatOps(cx *core.Scope) string { return For(cx).BotsTemplateCatOps() }
+
+// BotsTemplateCatOps is the package's BotsTemplateCatOps in the language of msgs.
+func (msgs Messages) BotsTemplateCatOps() string { return msgs.text(textBotsTemplateCatOps) }
+
+// BotsTemplateUse says "Use template"
+// in the language the app shows under cx.
+func BotsTemplateUse(cx *core.Scope) string { return For(cx).BotsTemplateUse() }
+
+// BotsTemplateUse is the package's BotsTemplateUse in the language of msgs.
+func (msgs Messages) BotsTemplateUse() string { return msgs.text(textBotsTemplateUse) }
+
+// BotsFieldName says "Name"
+// in the language the app shows under cx.
+func BotsFieldName(cx *core.Scope) string { return For(cx).BotsFieldName() }
+
+// BotsFieldName is the package's BotsFieldName in the language of msgs.
+func (msgs Messages) BotsFieldName() string { return msgs.text(textBotsFieldName) }
+
+// BotsFieldHandle says "Handle"
+// in the language the app shows under cx.
+func BotsFieldHandle(cx *core.Scope) string { return For(cx).BotsFieldHandle() }
+
+// BotsFieldHandle is the package's BotsFieldHandle in the language of msgs.
+func (msgs Messages) BotsFieldHandle() string { return msgs.text(textBotsFieldHandle) }
+
+// BotsFieldPurpose says "Purpose"
+// in the language the app shows under cx.
+func BotsFieldPurpose(cx *core.Scope) string { return For(cx).BotsFieldPurpose() }
+
+// BotsFieldPurpose is the package's BotsFieldPurpose in the language of msgs.
+func (msgs Messages) BotsFieldPurpose() string { return msgs.text(textBotsFieldPurpose) }
+
+// BotsFieldFolder says "Source folder path"
+// in the language the app shows under cx.
+func BotsFieldFolder(cx *core.Scope) string { return For(cx).BotsFieldFolder() }
+
+// BotsFieldFolder is the package's BotsFieldFolder in the language of msgs.
+func (msgs Messages) BotsFieldFolder() string { return msgs.text(textBotsFieldFolder) }
+
+// BotsImportScan says "Scan folder"
+// in the language the app shows under cx.
+func BotsImportScan(cx *core.Scope) string { return For(cx).BotsImportScan() }
+
+// BotsImportScan is the package's BotsImportScan in the language of msgs.
+func (msgs Messages) BotsImportScan() string { return msgs.text(textBotsImportScan) }
+
+// BotsImportApply says "Import bot (schedules paused)"
+// in the language the app shows under cx.
+func BotsImportApply(cx *core.Scope) string { return For(cx).BotsImportApply() }
+
+// BotsImportApply is the package's BotsImportApply in the language of msgs.
+func (msgs Messages) BotsImportApply() string { return msgs.text(textBotsImportApply) }
+
+// BotsImportComesOver says "Comes over"
+// in the language the app shows under cx.
+func BotsImportComesOver(cx *core.Scope) string { return For(cx).BotsImportComesOver() }
+
+// BotsImportComesOver is the package's BotsImportComesOver in the language of msgs.
+func (msgs Messages) BotsImportComesOver() string { return msgs.text(textBotsImportComesOver) }
+
+// BotsImportStaysBehind says "Stays behind (never imported)"
+// in the language the app shows under cx.
+func BotsImportStaysBehind(cx *core.Scope) string { return For(cx).BotsImportStaysBehind() }
+
+// BotsImportStaysBehind is the package's BotsImportStaysBehind in the language of msgs.
+func (msgs Messages) BotsImportStaysBehind() string { return msgs.text(textBotsImportStaysBehind) }
+
+// BotsGroupCreateTitle says "Create bot group"
+// in the language the app shows under cx.
+func BotsGroupCreateTitle(cx *core.Scope) string { return For(cx).BotsGroupCreateTitle() }
+
+// BotsGroupCreateTitle is the package's BotsGroupCreateTitle in the language of msgs.
+func (msgs Messages) BotsGroupCreateTitle() string { return msgs.text(textBotsGroupCreateTitle) }
+
+// BotsSettingsTitle says "Bots"
+// in the language the app shows under cx.
+func BotsSettingsTitle(cx *core.Scope) string { return For(cx).BotsSettingsTitle() }
+
+// BotsSettingsTitle is the package's BotsSettingsTitle in the language of msgs.
+func (msgs Messages) BotsSettingsTitle() string { return msgs.text(textBotsSettingsTitle) }
+
+// BotsSettingsEnable says "Enable bots"
+// in the language the app shows under cx.
+func BotsSettingsEnable(cx *core.Scope) string { return For(cx).BotsSettingsEnable() }
+
+// BotsSettingsEnable is the package's BotsSettingsEnable in the language of msgs.
+func (msgs Messages) BotsSettingsEnable() string { return msgs.text(textBotsSettingsEnable) }
+
+// BotsSettingsEnableDetail says "Show Bots in the sidebar and run proactive Look Around and memory upkeep. Disabling keeps bot folders on disk."
+// in the language the app shows under cx.
+func BotsSettingsEnableDetail(cx *core.Scope) string { return For(cx).BotsSettingsEnableDetail() }
+
+// BotsSettingsEnableDetail is the package's BotsSettingsEnableDetail in the language of msgs.
+func (msgs Messages) BotsSettingsEnableDetail() string {
+	return msgs.text(textBotsSettingsEnableDetail)
+}
+
+// BotsSettingsDefaultPerm says "Default permission mode"
+// in the language the app shows under cx.
+func BotsSettingsDefaultPerm(cx *core.Scope) string { return For(cx).BotsSettingsDefaultPerm() }
+
+// BotsSettingsDefaultPerm is the package's BotsSettingsDefaultPerm in the language of msgs.
+func (msgs Messages) BotsSettingsDefaultPerm() string { return msgs.text(textBotsSettingsDefaultPerm) }
+
+// BotsSettingsLookAround says "Default Look Around interval"
+// in the language the app shows under cx.
+func BotsSettingsLookAround(cx *core.Scope) string { return For(cx).BotsSettingsLookAround() }
+
+// BotsSettingsLookAround is the package's BotsSettingsLookAround in the language of msgs.
+func (msgs Messages) BotsSettingsLookAround() string { return msgs.text(textBotsSettingsLookAround) }
+
+// BotsSettingsMemoryUpkeep says "Default memory upkeep"
+// in the language the app shows under cx.
+func BotsSettingsMemoryUpkeep(cx *core.Scope) string { return For(cx).BotsSettingsMemoryUpkeep() }
+
+// BotsSettingsMemoryUpkeep is the package's BotsSettingsMemoryUpkeep in the language of msgs.
+func (msgs Messages) BotsSettingsMemoryUpkeep() string {
+	return msgs.text(textBotsSettingsMemoryUpkeep)
+}
+
+// BotsUpkeepDaily says "Daily"
+// in the language the app shows under cx.
+func BotsUpkeepDaily(cx *core.Scope) string { return For(cx).BotsUpkeepDaily() }
+
+// BotsUpkeepDaily is the package's BotsUpkeepDaily in the language of msgs.
+func (msgs Messages) BotsUpkeepDaily() string { return msgs.text(textBotsUpkeepDaily) }
+
+// BotsUpkeepWeekly says "Weekly"
+// in the language the app shows under cx.
+func BotsUpkeepWeekly(cx *core.Scope) string { return For(cx).BotsUpkeepWeekly() }
+
+// BotsUpkeepWeekly is the package's BotsUpkeepWeekly in the language of msgs.
+func (msgs Messages) BotsUpkeepWeekly() string { return msgs.text(textBotsUpkeepWeekly) }
+
+// BotsUpkeepOff says "Off"
+// in the language the app shows under cx.
+func BotsUpkeepOff(cx *core.Scope) string { return For(cx).BotsUpkeepOff() }
+
+// BotsUpkeepOff is the package's BotsUpkeepOff in the language of msgs.
+func (msgs Messages) BotsUpkeepOff() string { return msgs.text(textBotsUpkeepOff) }

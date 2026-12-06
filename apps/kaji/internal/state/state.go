@@ -38,6 +38,8 @@ const (
 	NavFleet     NavSection = "fleet"
 	// NavBots is the former Bots screen, kept as an alias that reads as NavHome (Canonical).
 	NavBots     NavSection = "bots"
+	// NavBotHub shows the Orca Bots workspace or Bot Group screen.
+	NavBotHub   NavSection = "bot_hub"
 	NavProjects NavSection = "projects"
 	// NavAutomations holds the schedules and the workflows, on the tab AutomationsTab names.
 	NavAutomations NavSection = "automations"
@@ -289,6 +291,8 @@ type AppState struct {
 	ReviewNotes *ReviewNotesState
 	// Boards holds the Kanban boards that dispatch cards to their own workspaces and agents.
 	Boards *BoardsState
+	// Bots holds the Orca Bots workspace, groups, templates, items, memory, and connectors state.
+	Bots *BotsState
 	// Reviews holds the review agent runs of the workspaces opened.
 	Reviews *ReviewsState
 	// Prompts holds the saved prompts the selected workspace can use, their field form and the prompt editor.
@@ -627,6 +631,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.DiffReview = newDiffReviewState(cx, s)
 	s.ReviewNotes = newReviewNotesState(cx, s)
 	s.Boards = newBoardsState(cx, s)
+	s.Bots = newBotsState(cx, s)
 	s.Compaction = newCompactionState(cx)
 	s.Titles = newTitlesState(cx, s)
 	s.Reviews = newReviewsState(cx, s)
@@ -865,6 +870,18 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		OnUsageUpdate: func(snap protocol.UsageSnapshot) {
 			s.Scope.Post(func() { s.UpsertUsageSnapshot(snap) })
 		},
+		OnBotChanged: func(ev protocol.BotChangedEvent) {
+			s.Scope.Post(func() { s.Bots.ApplyBotChanged(ev) })
+		},
+		OnBotItemChanged: func(item protocol.BotItem) {
+			s.Scope.Post(func() { s.Bots.ApplyItemChanged(item) })
+		},
+		OnBotGroupMessage: func(msg protocol.BotGroupMessage) {
+			s.Scope.Post(func() { s.Bots.ApplyGroupMessage(msg) })
+		},
+		OnBotSuggestionChanged: func(sug protocol.BotSuggestion) {
+			s.Scope.Post(func() { s.Bots.ApplySuggestionChanged(sug) })
+		},
 		OnBrowserCommand: func(cmd protocol.BrowserCommand) {
 			s.Scope.Post(func() {
 				cp := cmd
@@ -1083,6 +1100,7 @@ func (s *AppState) refreshAll() {
 		s.RefreshTunnelsAndHub()
 		s.RefreshWorkflows()
 		s.Scope.Post(s.Prompts.Refresh)
+		s.Scope.Post(s.Bots.Refresh)
 		if len(s.UsageSnapshots.GetUntracked()) == 0 {
 			s.RefreshUsage(false)
 		}

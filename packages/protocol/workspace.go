@@ -482,6 +482,8 @@ type DaemonConfig struct {
 	Schedules SchedulesConfig `json:"schedules" yaml:"schedules"`
 	// UpdateRestartWindow caps how often the desktop app restarts its daemon to update it.
 	UpdateRestartWindow UpdateRestartWindowConfig `json:"updateRestartWindow" yaml:"update_restart_window,omitempty"`
+	// Bots configures Orca-style persistent AI teammate bots (enabled by default).
+	Bots BotsConfig `json:"bots" yaml:"bots,omitempty"`
 }
 
 // RemoteInstallConfig locates kaji release binaries for SSH host setup. Both templates expand {version}, {os} and {arch} (Go GOOS/GOARCH names); the checksum file holds the binary's SHA-256 hex digest, optionally followed by a file name.

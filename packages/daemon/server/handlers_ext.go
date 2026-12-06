@@ -535,6 +535,9 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 	if d.handleBoardsRPC(ctx, client, sm) {
 		return true
 	}
+	if d.handleBotsRPC(ctx, client, sm) {
+		return true
+	}
 	if d.handlePromptsRPC(ctx, client, sm) {
 		return true
 	}

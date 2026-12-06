@@ -1,0 +1,668 @@
+package protocol
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Orca Bots RPC message types and real-time events.
+const (
+	MsgBotListReq          = "bot.list.request"
+	MsgBotListResp         = "bot.list.response"
+	MsgBotGetReq           = "bot.get.request"
+	MsgBotGetResp          = "bot.get.response"
+	MsgBotCreateReq        = "bot.create.request"
+	MsgBotCreateResp       = "bot.create.response"
+	MsgBotUpdateReq        = "bot.update.request"
+	MsgBotUpdateResp       = "bot.update.response"
+	MsgBotDeleteReq        = "bot.delete.request"
+	MsgBotDeleteResp       = "bot.delete.response"
+	MsgBotTemplatesReq     = "bot.templates.request"
+	MsgBotTemplatesResp    = "bot.templates.response"
+	MsgBotChatReq          = "bot.chat.request"
+	MsgBotChatResp         = "bot.chat.response"
+	MsgBotWorkerSpawnReq   = "bot.worker.spawn.request"
+	MsgBotWorkerSpawnResp  = "bot.worker.spawn.response"
+
+	MsgBotMemoryGetReq      = "bot.memory.get.request"
+	MsgBotMemoryGetResp     = "bot.memory.get.response"
+	MsgBotSoulSetReq        = "bot.soul.set.request"
+	MsgBotSoulSetResp       = "bot.soul.set.response"
+	MsgBotMemorySetReq      = "bot.memory.set.request"
+	MsgBotMemorySetResp     = "bot.memory.set.response"
+	MsgBotMemoryTopicSetReq = "bot.memory.topic.set.request"
+	MsgBotMemoryTopicSetResp = "bot.memory.topic.set.response"
+	MsgBotSkillSetReq       = "bot.skill.set.request"
+	MsgBotSkillSetResp      = "bot.skill.set.response"
+	MsgBotMemoryUpkeepReq   = "bot.memory.upkeep.request"
+	MsgBotMemoryUpkeepResp  = "bot.memory.upkeep.response"
+	MsgBotMemoryUndoReq     = "bot.memory.undo.request"
+	MsgBotMemoryUndoResp    = "bot.memory.undo.response"
+
+	MsgBotItemListReq      = "bot.item.list.request"
+	MsgBotItemListResp     = "bot.item.list.response"
+	MsgBotItemUpsertReq    = "bot.item.upsert.request"
+	MsgBotItemUpsertResp   = "bot.item.upsert.response"
+	MsgBotItemReplyReq     = "bot.item.reply.request"
+	MsgBotItemReplyResp    = "bot.item.reply.response"
+	MsgBotItemReassignReq  = "bot.item.reassign.request"
+	MsgBotItemReassignResp = "bot.item.reassign.response"
+	MsgBotItemDeleteReq    = "bot.item.delete.request"
+	MsgBotItemDeleteResp   = "bot.item.delete.response"
+
+	MsgBotLookAroundReq        = "bot.look_around.run.request"
+	MsgBotLookAroundResp       = "bot.look_around.run.response"
+	MsgBotSuggestionListReq    = "bot.suggestion.list.request"
+	MsgBotSuggestionListResp   = "bot.suggestion.list.response"
+	MsgBotSuggestionAcceptReq  = "bot.suggestion.accept.request"
+	MsgBotSuggestionAcceptResp = "bot.suggestion.accept.response"
+	MsgBotSuggestionDismissReq = "bot.suggestion.dismiss.request"
+	MsgBotSuggestionDismissResp = "bot.suggestion.dismiss.response"
+
+	MsgBotGroupListReq      = "bot.group.list.request"
+	MsgBotGroupListResp     = "bot.group.list.response"
+	MsgBotGroupUpsertReq    = "bot.group.upsert.request"
+	MsgBotGroupUpsertResp   = "bot.group.upsert.response"
+	MsgBotGroupDeleteReq    = "bot.group.delete.request"
+	MsgBotGroupDeleteResp   = "bot.group.delete.response"
+	MsgBotGroupMessagesReq  = "bot.group.messages.request"
+	MsgBotGroupMessagesResp = "bot.group.messages.response"
+	MsgBotGroupSendReq      = "bot.group.send.request"
+	MsgBotGroupSendResp     = "bot.group.send.response"
+
+	MsgBotAccessListReq       = "bot.access.list.request"
+	MsgBotAccessListResp      = "bot.access.list.response"
+	MsgBotAccessAddReq        = "bot.access.add.request"
+	MsgBotAccessAddResp       = "bot.access.add.response"
+	MsgBotAccessRemoveReq     = "bot.access.remove.request"
+	MsgBotAccessRemoveResp    = "bot.access.remove.response"
+	MsgBotAccessOwnerOnlyReq  = "bot.access.owner_only.request"
+	MsgBotAccessOwnerOnlyResp = "bot.access.owner_only.response"
+
+	MsgBotConnectorListReq      = "bot.connector.list.request"
+	MsgBotConnectorListResp     = "bot.connector.list.response"
+	MsgBotConnectorUpsertReq    = "bot.connector.upsert.request"
+	MsgBotConnectorUpsertResp   = "bot.connector.upsert.response"
+	MsgBotConnectorRotateKeyReq = "bot.connector.rotate_key.request"
+	MsgBotConnectorRotateKeyResp = "bot.connector.rotate_key.response"
+	MsgBotConnectorDeleteReq    = "bot.connector.delete.request"
+	MsgBotConnectorDeleteResp   = "bot.connector.delete.response"
+
+	MsgBotImportScanReq   = "bot.import.scan.request"
+	MsgBotImportScanResp  = "bot.import.scan.response"
+	MsgBotImportApplyReq  = "bot.import.apply.request"
+	MsgBotImportApplyResp = "bot.import.apply.response"
+
+	// Broadcast events pushed to subscribed clients when bot state changes.
+	MsgBotChangedEvent           = "bot.changed"
+	MsgBotItemChangedEvent       = "bot.item.changed"
+	MsgBotGroupMessageEvent      = "bot.group.message"
+	MsgBotSuggestionChangedEvent = "bot.suggestion.changed"
+)
+
+// BotPermissionMode governs what actions a bot's agent conversations may run without asking.
+type BotPermissionMode string
+
+const (
+	BotPermAsk         BotPermissionMode = "ask"
+	BotPermAcceptEdits BotPermissionMode = "accept_edits"
+	BotPermAuto        BotPermissionMode = "auto"
+	BotPermFull        BotPermissionMode = "full"
+)
+
+// BotMemoryUpkeepFrequency configures scheduled memory tidy-up runs.
+type BotMemoryUpkeepFrequency string
+
+const (
+	BotMemoryUpkeepDaily  BotMemoryUpkeepFrequency = "daily"
+	BotMemoryUpkeepWeekly BotMemoryUpkeepFrequency = "weekly"
+	BotMemoryUpkeepOff    BotMemoryUpkeepFrequency = "off"
+)
+
+// BotItemStatus classifies a bot work item on the bot's Home panel.
+type BotItemStatus string
+
+const (
+	BotItemNeedsYou   BotItemStatus = "needs_you"
+	BotItemInProgress BotItemStatus = "in_progress"
+	BotItemWaiting    BotItemStatus = "waiting"
+	BotItemPlanned    BotItemStatus = "planned"
+	BotItemClosed     BotItemStatus = "closed"
+)
+
+// BotSuggestionStatus tracks a read-only Look Around suggestion.
+type BotSuggestionStatus string
+
+const (
+	BotSuggestionOpen      BotSuggestionStatus = "open"
+	BotSuggestionAccepted  BotSuggestionStatus = "accepted"
+	BotSuggestionDismissed BotSuggestionStatus = "dismissed"
+)
+
+// BotConnectorKind names a connector attached to a bot.
+type BotConnectorKind string
+
+const (
+	BotConnectorSlack   BotConnectorKind = "slack"
+	BotConnectorGitHub  BotConnectorKind = "github"
+	BotConnectorLinear  BotConnectorKind = "linear"
+	BotConnectorGoogle  BotConnectorKind = "google"
+	BotConnectorWebhook BotConnectorKind = "webhook"
+	BotConnectorMCP     BotConnectorKind = "mcp"
+)
+
+// BotsConfig holds daemon-wide Orca Bots settings under DaemonConfig.
+type BotsConfig struct {
+	// Disabled turns off the Bots feature globally (hiding Bots in UI and pausing bot runs without deleting bot folders).
+	Disabled bool `json:"disabled,omitempty" yaml:"disabled,omitempty"`
+	// DefaultPermissionMode is applied to new bots when unspecified ("ask", "accept_edits", "auto", "full").
+	DefaultPermissionMode BotPermissionMode `json:"defaultPermissionMode,omitempty" yaml:"default_permission_mode,omitempty"`
+	// DefaultLookAroundHours sets the default read-only Look Around interval in hours (default 4, 0 disables).
+	DefaultLookAroundHours int `json:"defaultLookAroundHours,omitempty" yaml:"default_look_around_hours,omitempty"`
+	// DefaultMemoryUpkeep sets the default nightly memory upkeep frequency ("daily", "weekly", "off").
+	DefaultMemoryUpkeep BotMemoryUpkeepFrequency `json:"defaultMemoryUpkeep,omitempty" yaml:"default_memory_upkeep,omitempty"`
+}
+
+// EffectiveEnabled reports whether Orca Bots are enabled on this daemon.
+func (c BotsConfig) EffectiveEnabled() bool {
+	return !c.Disabled
+}
+
+// EffectivePermissionMode returns the normalized default permission mode.
+func (c BotsConfig) EffectivePermissionMode() BotPermissionMode {
+	switch c.DefaultPermissionMode {
+	case BotPermAsk, BotPermAcceptEdits, BotPermAuto, BotPermFull:
+		return c.DefaultPermissionMode
+	default:
+		return BotPermAsk
+	}
+}
+
+// EffectiveLookAroundHours returns the default Look Around interval in hours (4 when unset).
+func (c BotsConfig) EffectiveLookAroundHours() int {
+	if c.DefaultLookAroundHours <= 0 {
+		return 4
+	}
+	return c.DefaultLookAroundHours
+}
+
+// EffectiveMemoryUpkeep returns the normalized default memory upkeep frequency.
+func (c BotsConfig) EffectiveMemoryUpkeep() BotMemoryUpkeepFrequency {
+	switch c.DefaultMemoryUpkeep {
+	case BotMemoryUpkeepDaily, BotMemoryUpkeepWeekly, BotMemoryUpkeepOff:
+		return c.DefaultMemoryUpkeep
+	default:
+		return BotMemoryUpkeepDaily
+	}
+}
+
+// Bot is a persistent, folder-backed AI teammate with its own soul, memory, abilities, items, automations, and connectors.
+type Bot struct {
+	ID                 string                   `json:"id"`
+	Handle             string                   `json:"handle"`
+	Name               string                   `json:"name"`
+	Purpose            string                   `json:"purpose,omitempty"`
+	Mascot             string                   `json:"mascot,omitempty"`
+	AvatarColor        string                   `json:"avatarColor,omitempty"`
+	Provider           string                   `json:"provider"`
+	Model              string                   `json:"model,omitempty"`
+	PermissionMode     BotPermissionMode        `json:"permissionMode"`
+	Paused             bool                     `json:"paused,omitempty"`
+	TemplateID         string                   `json:"templateId,omitempty"`
+	Dir                string                   `json:"dir,omitempty"`
+	HomeAgentID        string                   `json:"homeAgentId,omitempty"`
+	LookAroundEnabled  bool                     `json:"lookAroundEnabled"`
+	LookAroundHours    int                      `json:"lookAroundHours"`
+	MemoryUpkeep       BotMemoryUpkeepFrequency `json:"memoryUpkeep"`
+	LastLookAroundAt   *time.Time               `json:"lastLookAroundAt,omitempty"`
+	LastMemoryUpkeepAt *time.Time               `json:"lastMemoryUpkeepAt,omitempty"`
+	NeedsYouCount      int                      `json:"needsYouCount,omitempty"`
+	OpenItemsCount     int                      `json:"openItemsCount,omitempty"`
+	OpenSuggestions    int                      `json:"openSuggestions,omitempty"`
+	ActiveWorkers      int                      `json:"activeWorkers,omitempty"`
+	CreatedAt          time.Time                `json:"createdAt"`
+	UpdatedAt          time.Time                `json:"updatedAt"`
+}
+
+// BotTemplateSchedule describes a schedule shipped paused with a bot template.
+type BotTemplateSchedule struct {
+	ID     string `json:"id"`
+	When   string `json:"when"`
+	What   string `json:"what"`
+	Cron   string `json:"cron"`
+	Prompt string `json:"prompt"`
+}
+
+// BotTemplateEvent describes an event-driven trigger shipped paused with a bot template.
+type BotTemplateEvent struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Source string `json:"source"`
+	Event  string `json:"event"`
+	Prompt string `json:"prompt"`
+}
+
+// BotTemplate defines one of the 24 built-in Orca bot templates.
+type BotTemplate struct {
+	ID         string                `json:"id"`
+	Category   string                `json:"category"`
+	Name       string                `json:"name"`
+	Line       string                `json:"line"`
+	FirstChat  string                `json:"firstChat"`
+	Mascot     string                `json:"mascot"`
+	Color      string                `json:"color"`
+	Watches    string                `json:"watches"`
+	Does       string                `json:"does"`
+	Reports    string                `json:"reports"`
+	Connectors []BotConnectorKind    `json:"connectors,omitempty"`
+	Schedules  []BotTemplateSchedule `json:"schedules,omitempty"`
+	Events     []BotTemplateEvent    `json:"events,omitempty"`
+	Skills     []string              `json:"skills,omitempty"`
+	NeedsSetup string                `json:"needsSetup,omitempty"`
+	Example    []string              `json:"example,omitempty"`
+}
+
+// BotCreateRequest creates a new bot from scratch or from a template.
+type BotCreateRequest struct {
+	Name              string                   `json:"name"`
+	Handle            string                   `json:"handle,omitempty"`
+	Purpose           string                   `json:"purpose,omitempty"`
+	Mascot            string                   `json:"mascot,omitempty"`
+	AvatarColor       string                   `json:"avatarColor,omitempty"`
+	Provider          string                   `json:"provider,omitempty"`
+	Model             string                   `json:"model,omitempty"`
+	PermissionMode    BotPermissionMode        `json:"permissionMode,omitempty"`
+	TemplateID        string                   `json:"templateId,omitempty"`
+	LookAroundEnabled *bool                    `json:"lookAroundEnabled,omitempty"`
+	LookAroundHours   int                      `json:"lookAroundHours,omitempty"`
+	MemoryUpkeep      BotMemoryUpkeepFrequency `json:"memoryUpkeep,omitempty"`
+}
+
+// BotUpdateRequest updates an existing bot's profile, runtime, or proactive settings.
+type BotUpdateRequest struct {
+	BotID             string                    `json:"botId"`
+	Name              *string                   `json:"name,omitempty"`
+	Purpose           *string                   `json:"purpose,omitempty"`
+	Mascot            *string                   `json:"mascot,omitempty"`
+	AvatarColor       *string                   `json:"avatarColor,omitempty"`
+	Provider          *string                   `json:"provider,omitempty"`
+	Model             *string                   `json:"model,omitempty"`
+	PermissionMode    *BotPermissionMode        `json:"permissionMode,omitempty"`
+	Paused            *bool                     `json:"paused,omitempty"`
+	LookAroundEnabled *bool                     `json:"lookAroundEnabled,omitempty"`
+	LookAroundHours   *int                      `json:"lookAroundHours,omitempty"`
+	MemoryUpkeep      *BotMemoryUpkeepFrequency `json:"memoryUpkeep,omitempty"`
+}
+
+// BotChatRequest sends a direct prompt to a bot, starting or continuing its home conversation.
+type BotChatRequest struct {
+	BotID          string `json:"botId"`
+	Prompt         string `json:"prompt"`
+	NewChat        bool   `json:"newChat,omitempty"`
+	ItemID         string `json:"itemId,omitempty"`
+	AskedBy        string `json:"askedBy,omitempty"`
+	Source         string `json:"source,omitempty"`
+	UntrustedInput bool   `json:"untrustedInput,omitempty"`
+}
+
+// BotChatResponse returns the agent session handling the bot chat turn.
+type BotChatResponse struct {
+	Bot    Bot           `json:"bot"`
+	Agent  AgentSnapshot `json:"agent"`
+	ItemID string        `json:"itemId,omitempty"`
+}
+
+// BotWorkerSpawnRequest delegates code work from a bot to an isolated git worktree worker agent.
+type BotWorkerSpawnRequest struct {
+	BotID     string `json:"botId"`
+	ProjectID string `json:"projectId,omitempty"`
+	Cwd       string `json:"cwd,omitempty"`
+	Title     string `json:"title,omitempty"`
+	Branch    string `json:"branch,omitempty"`
+	Prompt    string `json:"prompt"`
+	ItemID    string `json:"itemId,omitempty"`
+	Provider  string `json:"provider,omitempty"`
+	Model     string `json:"model,omitempty"`
+}
+
+// BotWorkerSpawnResponse links the newly spawned worktree workspace and worker agent back to the bot.
+type BotWorkerSpawnResponse struct {
+	Bot       Bot           `json:"bot"`
+	Workspace Workspace     `json:"workspace"`
+	Agent     AgentSnapshot `json:"agent"`
+	Item      *BotItem      `json:"item,omitempty"`
+}
+
+// BotMemoryTopic represents one Markdown file inside a bot's memory/ subfolder.
+type BotMemoryTopic struct {
+	Slug      string    `json:"slug"`
+	Content   string    `json:"content"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// BotSkillFile represents one ability (SKILL.md) inside a bot's skills/ subfolder.
+type BotSkillFile struct {
+	Slug      string    `json:"slug"`
+	Content   string    `json:"content"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// BotMemorySnapshot returns the plain Markdown files that define a bot's soul, memory, and abilities.
+type BotMemorySnapshot struct {
+	BotID          string           `json:"botId"`
+	Dir            string           `json:"dir"`
+	Soul           string           `json:"soul"`
+	Memory         string           `json:"memory"`
+	Topics         []BotMemoryTopic `json:"topics,omitempty"`
+	Skills         []BotSkillFile   `json:"skills,omitempty"`
+	CanUndoMemory  bool             `json:"canUndoMemory"`
+	LastMemoryDiff string           `json:"lastMemoryDiff,omitempty"`
+	LastMemoryAt   *time.Time       `json:"lastMemoryAt,omitempty"`
+}
+
+// BotTextUpdateRequest updates a bot's SOUL.md, MEMORY.md, a memory topic, or a skill file.
+type BotTextUpdateRequest struct {
+	BotID   string `json:"botId"`
+	Slug    string `json:"slug,omitempty"`
+	Content string `json:"content"`
+}
+
+// BotMemoryUpkeepResult reports what a memory tidy-up run updated and whether Undo is available.
+type BotMemoryUpkeepResult struct {
+	BotID          string            `json:"botId"`
+	Changed        bool              `json:"changed"`
+	Summary        string            `json:"summary"`
+	Snapshot       BotMemorySnapshot `json:"snapshot"`
+}
+
+// BotItemLink connects a bot work item to an external PR, issue, Slack thread, or workspace.
+type BotItemLink struct {
+	Kind  string `json:"kind"`
+	Label string `json:"label"`
+	URL   string `json:"url"`
+}
+
+// BotItemComment records a note, decision, or handoff entry on a bot work item.
+type BotItemComment struct {
+	ID         string    `json:"id"`
+	AuthorType string    `json:"authorType"` // "owner" | "bot" | "system"
+	AuthorName string    `json:"authorName"`
+	Body       string    `json:"body"`
+	CreatedAt  time.Time `json:"createdAt"`
+}
+
+// BotItem represents a tracked unit of work owned by a bot or bot group.
+type BotItem struct {
+	ID               string           `json:"id"`
+	Number           int              `json:"number"`
+	BotID            string           `json:"botId"`
+	GroupID          string           `json:"groupId,omitempty"`
+	Title            string           `json:"title"`
+	Summary          string           `json:"summary,omitempty"`
+	Status           BotItemStatus    `json:"status"`
+	WaitReason       string           `json:"waitReason,omitempty"`
+	AssigneeType     string           `json:"assigneeType"` // "bot" | "owner"
+	AssigneeID       string           `json:"assigneeId,omitempty"`
+	AgentID          string           `json:"agentId,omitempty"`
+	WorkspaceID      string           `json:"workspaceId,omitempty"`
+	SuggestedReplies []string         `json:"suggestedReplies,omitempty"`
+	Links            []BotItemLink    `json:"links,omitempty"`
+	Comments         []BotItemComment `json:"comments,omitempty"`
+	Source           string           `json:"source,omitempty"`
+	AskedBy          string           `json:"askedBy,omitempty"`
+	CreatedAt        time.Time        `json:"createdAt"`
+	UpdatedAt        time.Time        `json:"updatedAt"`
+}
+
+// BotItemListRequest lists work items for a bot, a group, or across all bots.
+type BotItemListRequest struct {
+	BotID         string        `json:"botId,omitempty"`
+	GroupID       string        `json:"groupId,omitempty"`
+	Status        BotItemStatus `json:"status,omitempty"`
+	IncludeClosed bool          `json:"includeClosed,omitempty"`
+}
+
+// BotItemReplyRequest answers a Needs You item or adds a comment and wakes the assigned bot.
+type BotItemReplyRequest struct {
+	ItemID  string `json:"itemId"`
+	Reply   string `json:"reply"`
+	WakeBot *bool  `json:"wakeBot,omitempty"`
+}
+
+// BotItemReassignRequest hands an open item to the owner or another bot on the same host.
+type BotItemReassignRequest struct {
+	ItemID       string `json:"itemId"`
+	AssigneeType string `json:"assigneeType"` // "owner" | "bot"
+	AssigneeID   string `json:"assigneeId,omitempty"`
+	Note         string `json:"note,omitempty"`
+}
+
+// BotSuggestion is a read-only next-step proposal created by Look Around.
+type BotSuggestion struct {
+	ID           string              `json:"id"`
+	BotID        string              `json:"botId"`
+	Title        string              `json:"title"`
+	Reason       string              `json:"reason"`
+	ActionPrompt string              `json:"actionPrompt"`
+	Status       BotSuggestionStatus `json:"status"`
+	ItemID       string              `json:"itemId,omitempty"`
+	CreatedAt    time.Time           `json:"createdAt"`
+	UpdatedAt    time.Time           `json:"updatedAt"`
+}
+
+// BotLookAroundResult returns newly discovered read-only suggestions from a Look Around run.
+type BotLookAroundResult struct {
+	BotID       string          `json:"botId"`
+	Summary     string          `json:"summary"`
+	Suggestions []BotSuggestion `json:"suggestions"`
+	RanAt       time.Time       `json:"ranAt"`
+}
+
+// BotGroup is a shared workspace/chat where multiple bots collaborate via @mentions.
+type BotGroup struct {
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	Description  string    `json:"description,omitempty"`
+	MemberBotIDs []string  `json:"memberBotIds"`
+	CreatedAt    time.Time `json:"createdAt"`
+	UpdatedAt    time.Time `json:"updatedAt"`
+}
+
+// BotGroupMessage is one message in a bot group's shared transcript.
+type BotGroupMessage struct {
+	ID         string    `json:"id"`
+	GroupID    string    `json:"groupId"`
+	SenderType string    `json:"senderType"` // "owner" | "bot" | "system"
+	SenderID   string    `json:"senderId,omitempty"`
+	SenderName string    `json:"senderName"`
+	Content    string    `json:"content"`
+	Mentions   []string  `json:"mentions,omitempty"`
+	AgentID    string    `json:"agentId,omitempty"`
+	ItemID     string    `json:"itemId,omitempty"`
+	CreatedAt  time.Time `json:"createdAt"`
+}
+
+// BotGroupSendRequest posts a message to a bot group and wakes any @mentioned member bots.
+type BotGroupSendRequest struct {
+	GroupID    string `json:"groupId"`
+	SenderType string `json:"senderType,omitempty"` // default "owner"
+	SenderID   string `json:"senderId,omitempty"`
+	Content    string `json:"content"`
+	ItemID     string `json:"itemId,omitempty"`
+}
+
+// BotGroupSendResponse returns the posted message and the member bots woken by its @mentions.
+type BotGroupSendResponse struct {
+	Message    BotGroupMessage `json:"message"`
+	WokenBots  []string        `json:"wokenBots,omitempty"`
+	AgentIDs   []string        `json:"agentIds,omitempty"`
+}
+
+// BotAccessRule allows one external teammate or identity to ask a bot on a specific connector.
+type BotAccessRule struct {
+	ID          string           `json:"id"`
+	BotID       string           `json:"botId"`
+	Source      BotConnectorKind `json:"source"`
+	Principal   string           `json:"principal"`
+	DisplayName string           `json:"displayName,omitempty"`
+	AddedAt     time.Time        `json:"addedAt"`
+}
+
+// BotConnector binds an external channel, forge, Google service, webhook, or MCP server to a bot.
+type BotConnector struct {
+	ID             string            `json:"id"`
+	BotID          string            `json:"botId"`
+	Kind           BotConnectorKind  `json:"kind"`
+	Enabled        bool              `json:"enabled"`
+	AccountLabel   string            `json:"accountLabel,omitempty"`
+	ChannelOrRepo  string            `json:"channelOrRepo,omitempty"`
+	HowToAsk       string            `json:"howToAsk,omitempty"`
+	WebhookURL     string            `json:"webhookUrl,omitempty"`
+	WebhookKeyHint string            `json:"webhookKeyHint,omitempty"`
+	SigningEnabled bool              `json:"signingEnabled,omitempty"`
+	Config         map[string]string `json:"config,omitempty"`
+	UpdatedAt      time.Time         `json:"updatedAt"`
+}
+
+// BotConnectorRotateKeyResponse returns the updated connector and newly minted webhook secret once.
+type BotConnectorRotateKeyResponse struct {
+	Connector     BotConnector `json:"connector"`
+	WebhookSecret string       `json:"webhookSecret"`
+}
+
+// BotImportEntry describes one discovered item during a bot import scan.
+type BotImportEntry struct {
+	Kind    string `json:"kind"` // soul | memory | topic | skill | schedule | connector | skipped
+	Label   string `json:"label"`
+	Source  string `json:"source,omitempty"`
+	Detail  string `json:"detail,omitempty"`
+	Content string `json:"content,omitempty"`
+}
+
+// BotImportPlan is shown to the user before creating a bot from an external folder or reply.
+type BotImportPlan struct {
+	SourceDir       string           `json:"sourceDir"`
+	SuggestedName   string           `json:"suggestedName"`
+	SuggestedHandle string           `json:"suggestedHandle"`
+	ComesOver       []BotImportEntry `json:"comesOver,omitempty"`
+	Changes         []string         `json:"changes,omitempty"`
+	StaysBehind     []BotImportEntry `json:"staysBehind,omitempty"`
+	SkippedSecrets  int              `json:"skippedSecrets"`
+	RedactedLines   int              `json:"redactedLines"`
+}
+
+// BotImportScanRequest inspects a local directory (and optional pasted reply) without modifying it.
+type BotImportScanRequest struct {
+	SourceDir   string `json:"sourceDir"`
+	PastedReply string `json:"pastedReply,omitempty"`
+}
+
+// BotImportApplyRequest creates a new bot from an approved import plan; imported automations start paused.
+type BotImportApplyRequest struct {
+	SourceDir   string            `json:"sourceDir"`
+	PastedReply string            `json:"pastedReply,omitempty"`
+	Name        string            `json:"name"`
+	Handle      string            `json:"handle,omitempty"`
+	Provider    string            `json:"provider,omitempty"`
+	Model       string            `json:"model,omitempty"`
+	Exclude     []string          `json:"exclude,omitempty"`
+}
+
+// BotImportApplyResponse returns the imported bot, memory snapshot, and paused schedules created.
+type BotImportApplyResponse struct {
+	Bot             Bot               `json:"bot"`
+	Plan            BotImportPlan     `json:"plan"`
+	Memory          BotMemorySnapshot `json:"memory"`
+	PausedSchedules int               `json:"pausedSchedules"`
+}
+
+// BotChangedEvent is broadcast whenever a bot is created, updated, or deleted.
+type BotChangedEvent struct {
+	BotID   string `json:"botId"`
+	Deleted bool   `json:"deleted,omitempty"`
+	Bot     *Bot   `json:"bot,omitempty"`
+}
+
+var (
+	botHandleCleanRe = regexp.MustCompile(`[^a-z0-9-]+`)
+	botHandleDashRe  = regexp.MustCompile(`-{2,}`)
+	botMentionRe     = regexp.MustCompile(`(?:^|[\s(\[.,;:])@([a-zA-Z0-9][a-zA-Z0-9_-]{0,31})`)
+)
+
+// NormalizeBotHandle turns a display name or raw handle into a lowercase URL/mention-safe handle.
+func NormalizeBotHandle(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	s = strings.TrimPrefix(s, "@")
+	s = strings.ReplaceAll(s, "_", "-")
+	s = botHandleCleanRe.ReplaceAllString(s, "-")
+	s = botHandleDashRe.ReplaceAllString(s, "-")
+	s = strings.Trim(s, "-")
+	if len(s) > 32 {
+		s = strings.TrimRight(s[:32], "-")
+	}
+	return s
+}
+
+// ValidateBotHandle checks that a normalized bot handle is non-empty and safe as a folder name.
+func ValidateBotHandle(handle string) error {
+	h := NormalizeBotHandle(handle)
+	if h == "" {
+		return errors.New("bot handle must contain at least one letter or digit")
+	}
+	if h != handle {
+		return fmt.Errorf("bot handle %q must be lowercase letters, digits, or hyphens (try %q)", handle, h)
+	}
+	return nil
+}
+
+// ExtractBotMentions returns unique lowercase @handles referenced in text, preserving order.
+func ExtractBotMentions(text string) []string {
+	matches := botMentionRe.FindAllStringSubmatch(text, -1)
+	if len(matches) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(matches))
+	out := make([]string, 0, len(matches))
+	for _, m := range matches {
+		h := NormalizeBotHandle(m[1])
+		if h == "" || seen[h] {
+			continue
+		}
+		seen[h] = true
+		out = append(out, h)
+	}
+	return out
+}
+
+// FormatBotHowToAsk returns the user-facing "How to ask" line for a connector and bot handle.
+func FormatBotHowToAsk(kind BotConnectorKind, handle, target string) string {
+	h := NormalizeBotHandle(handle)
+	if h == "" {
+		h = "bot"
+	}
+	switch kind {
+	case BotConnectorSlack:
+		if target != "" {
+			return fmt.Sprintf("Mention @%s in %s or DM @%s", h, target, h)
+		}
+		return fmt.Sprintf("Mention @%s in a channel or send a DM", h)
+	case BotConnectorGitHub:
+		if target != "" {
+			return fmt.Sprintf("Mention @kaji %s on an issue or PR in %s", h, target)
+		}
+		return fmt.Sprintf("Mention @kaji %s on an issue or pull request", h)
+	case BotConnectorLinear:
+		return fmt.Sprintf("Mention @Kaji %s on an issue or add label bot:%s", h, h)
+	case BotConnectorGoogle:
+		return "Triggers automations on new Gmail messages and upcoming Calendar events"
+	case BotConnectorWebhook:
+		return "POST JSON to the webhook URL with X-Kaji-Signature-256"
+	case BotConnectorMCP:
+		return "Available as a bot-scoped MCP tool server"
+	default:
+		return fmt.Sprintf("Ask @%s in chat", h)
+	}
+}

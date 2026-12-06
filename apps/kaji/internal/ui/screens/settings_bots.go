@@ -1,0 +1,88 @@
+package screens
+
+import (
+	"strconv"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+func settingsBots(cx *core.Scope, app *state.AppState) core.Node {
+	return core.Group{
+		ui.FormSection{
+			TitleFunc: func() string { return locales.BotsSettingsTitle(cx) },
+			Children: []core.Node{
+				settingItem(cx, app, "bots.enabled", ui.FormRow{
+					TitleFunc:  func() string { return locales.BotsSettingsEnable(cx) },
+					DetailFunc: func() string { return locales.BotsSettingsEnableDetail(cx) },
+					Control: ui.Switch{
+						TestID:  "settings-bots-enabled-switch",
+						Checked: func() bool { return app.DaemonConfig.Get().Bots.EffectiveEnabled() },
+						OnChange: func(enabled bool) {
+							app.Bots.SaveBotsConfig(func(c *protocol.BotsConfig) {
+								c.Disabled = !enabled
+							})
+						},
+					},
+				}),
+				settingItem(cx, app, "bots.permission", ui.FormRow{
+					TitleFunc: func() string { return locales.BotsSettingsDefaultPerm(cx) },
+					Control: ui.Select[string]{
+						TestID: "settings-bots-permission-select",
+						Value:  func() string { return string(app.DaemonConfig.Get().Bots.EffectivePermissionMode()) },
+						OnChange: func(v string) {
+							app.Bots.SaveBotsConfig(func(c *protocol.BotsConfig) {
+								c.DefaultPermissionMode = protocol.BotPermissionMode(v)
+							})
+						},
+						Options: []ui.Option[string]{
+							{Value: string(protocol.BotPermAsk), Label: locales.BotsPermAsk(cx)},
+							{Value: string(protocol.BotPermAcceptEdits), Label: locales.BotsPermAcceptEdits(cx)},
+							{Value: string(protocol.BotPermAuto), Label: locales.BotsPermAuto(cx)},
+							{Value: string(protocol.BotPermFull), Label: locales.BotsPermFull(cx)},
+						},
+					},
+				}),
+				settingItem(cx, app, "bots.look-around", ui.FormRow{
+					TitleFunc: func() string { return locales.BotsSettingsLookAround(cx) },
+					Control: ui.Select[string]{
+						TestID: "settings-bots-lookaround-select",
+						Value:  func() string { return strconv.Itoa(app.DaemonConfig.Get().Bots.EffectiveLookAroundHours()) },
+						OnChange: func(v string) {
+							hrs, _ := strconv.Atoi(v)
+							app.Bots.SaveBotsConfig(func(c *protocol.BotsConfig) {
+								c.DefaultLookAroundHours = hrs
+							})
+						},
+						Options: []ui.Option[string]{
+							{Value: "2", Label: "2h"},
+							{Value: "4", Label: "4h"},
+							{Value: "8", Label: "8h"},
+							{Value: "12", Label: "12h"},
+						},
+					},
+				}),
+				settingItem(cx, app, "bots.memory-upkeep", ui.FormRow{
+					TitleFunc: func() string { return locales.BotsSettingsMemoryUpkeep(cx) },
+					Control: ui.Select[string]{
+						TestID: "settings-bots-upkeep-select",
+						Value:  func() string { return string(app.DaemonConfig.Get().Bots.EffectiveMemoryUpkeep()) },
+						OnChange: func(v string) {
+							app.Bots.SaveBotsConfig(func(c *protocol.BotsConfig) {
+								c.DefaultMemoryUpkeep = protocol.BotMemoryUpkeepFrequency(v)
+							})
+						},
+						Options: []ui.Option[string]{
+							{Value: string(protocol.BotMemoryUpkeepDaily), Label: locales.BotsUpkeepDaily(cx)},
+							{Value: string(protocol.BotMemoryUpkeepWeekly), Label: locales.BotsUpkeepWeekly(cx)},
+							{Value: string(protocol.BotMemoryUpkeepOff), Label: locales.BotsUpkeepOff(cx)},
+						},
+					},
+				}),
+			},
+		},
+	}
+}

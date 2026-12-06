@@ -114,6 +114,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 								},
 							},
 							homeRow(cx, app, v.OnDismiss),
+							botsSidebarSection(cx, app, v.OnDismiss),
 							core.Show{
 								When: isEmpty,
 								Then: func(cx *core.Scope) core.Node { return emptyList(cx, app) },

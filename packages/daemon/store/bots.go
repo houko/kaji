@@ -1,0 +1,618 @@
+//go:build !js
+
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+func (s *Store) migrateBots() error {
+	schema := `
+CREATE TABLE IF NOT EXISTS bots (
+	id TEXT PRIMARY KEY,
+	handle TEXT NOT NULL UNIQUE,
+	data TEXT NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS bot_items (
+	id TEXT PRIMARY KEY,
+	bot_id TEXT NOT NULL,
+	group_id TEXT NOT NULL DEFAULT '',
+	number INTEGER NOT NULL DEFAULT 0,
+	status TEXT NOT NULL,
+	data TEXT NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_bot_items_bot ON bot_items(bot_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_items_group ON bot_items(group_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS bot_groups (
+	id TEXT PRIMARY KEY,
+	name TEXT NOT NULL,
+	data TEXT NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS bot_group_messages (
+	id TEXT PRIMARY KEY,
+	group_id TEXT NOT NULL,
+	data TEXT NOT NULL,
+	created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_bot_group_msgs ON bot_group_messages(group_id, created_at ASC);
+
+CREATE TABLE IF NOT EXISTS bot_suggestions (
+	id TEXT PRIMARY KEY,
+	bot_id TEXT NOT NULL,
+	status TEXT NOT NULL,
+	data TEXT NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_bot_suggestions_bot ON bot_suggestions(bot_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS bot_access_rules (
+	id TEXT PRIMARY KEY,
+	bot_id TEXT NOT NULL,
+	source TEXT NOT NULL,
+	principal TEXT NOT NULL,
+	data TEXT NOT NULL,
+	added_at INTEGER NOT NULL,
+	UNIQUE(bot_id, source, principal)
+);
+CREATE INDEX IF NOT EXISTS idx_bot_access_bot ON bot_access_rules(bot_id);
+
+CREATE TABLE IF NOT EXISTS bot_connectors (
+	id TEXT PRIMARY KEY,
+	bot_id TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	webhook_secret TEXT NOT NULL DEFAULT '',
+	data TEXT NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_bot_connectors_bot ON bot_connectors(bot_id);
+`
+	_, err := s.db.Exec(schema)
+	return err
+}
+
+// --- Bots ---
+
+func (s *Store) SaveBot(b protocol.Bot) (protocol.Bot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	if b.CreatedAt.IsZero() {
+		b.CreatedAt = now
+	}
+	b.UpdatedAt = now
+	raw, err := json.Marshal(b)
+	if err != nil {
+		return b, err
+	}
+	_, err = s.db.Exec(
+		`INSERT INTO bots(id, handle, data, updated_at) VALUES(?,?,?,?)
+		 ON CONFLICT(id) DO UPDATE SET handle=excluded.handle, data=excluded.data, updated_at=excluded.updated_at`,
+		b.ID, b.Handle, string(raw), now.UnixNano(),
+	)
+	return b, err
+}
+
+func (s *Store) GetBot(idOrHandle string) (protocol.Bot, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.getBotLocked(idOrHandle)
+}
+
+func (s *Store) getBotLocked(idOrHandle string) (protocol.Bot, bool, error) {
+	var raw string
+	q := strings.TrimSpace(idOrHandle)
+	err := s.db.QueryRow(`SELECT data FROM bots WHERE id = ? OR handle = ? LIMIT 1`, q, protocol.NormalizeBotHandle(q)).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return protocol.Bot{}, false, nil
+	}
+	if err != nil {
+		return protocol.Bot{}, false, err
+	}
+	var b protocol.Bot
+	if err := json.Unmarshal([]byte(raw), &b); err != nil {
+		return protocol.Bot{}, false, err
+	}
+	s.populateBotCountsLocked(&b)
+	return b, true, nil
+}
+
+func (s *Store) ListBots() ([]protocol.Bot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.Query(`SELECT data FROM bots ORDER BY updated_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]protocol.Bot, 0)
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var b protocol.Bot
+		if err := json.Unmarshal([]byte(raw), &b); err != nil {
+			continue
+		}
+		out = append(out, b)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		s.populateBotCountsLocked(&out[i])
+	}
+	return out, nil
+}
+
+func (s *Store) populateBotCountsLocked(b *protocol.Bot) {
+	var needs, openItems, openSug int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM bot_items WHERE bot_id = ? AND status = ?`, b.ID, string(protocol.BotItemNeedsYou)).Scan(&needs)
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM bot_items WHERE bot_id = ? AND status != ?`, b.ID, string(protocol.BotItemClosed)).Scan(&openItems)
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM bot_suggestions WHERE bot_id = ? AND status = ?`, b.ID, string(protocol.BotSuggestionOpen)).Scan(&openSug)
+	b.NeedsYouCount = needs
+	b.OpenItemsCount = openItems
+	b.OpenSuggestions = openSug
+}
+
+func (s *Store) DeleteBot(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, stmt := range []string{
+		`DELETE FROM bot_items WHERE bot_id = ?`,
+		`DELETE FROM bot_suggestions WHERE bot_id = ?`,
+		`DELETE FROM bot_access_rules WHERE bot_id = ?`,
+		`DELETE FROM bot_connectors WHERE bot_id = ?`,
+		`DELETE FROM bots WHERE id = ?`,
+	} {
+		if _, err := tx.Exec(stmt, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// --- Bot Items ---
+
+func (s *Store) SaveBotItem(item protocol.BotItem) (protocol.BotItem, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	if item.CreatedAt.IsZero() {
+		item.CreatedAt = now
+	}
+	item.UpdatedAt = now
+	if item.Number <= 0 {
+		var maxNum int
+		_ = s.db.QueryRow(`SELECT COALESCE(MAX(number), 0) FROM bot_items WHERE bot_id = ?`, item.BotID).Scan(&maxNum)
+		item.Number = maxNum + 1
+	}
+	raw, err := json.Marshal(item)
+	if err != nil {
+		return item, err
+	}
+	_, err = s.db.Exec(
+		`INSERT INTO bot_items(id, bot_id, group_id, number, status, data, updated_at) VALUES(?,?,?,?,?,?,?)
+		 ON CONFLICT(id) DO UPDATE SET bot_id=excluded.bot_id, group_id=excluded.group_id, number=excluded.number, status=excluded.status, data=excluded.data, updated_at=excluded.updated_at`,
+		item.ID, item.BotID, item.GroupID, item.Number, string(item.Status), string(raw), now.UnixNano(),
+	)
+	return item, err
+}
+
+func (s *Store) GetBotItem(id string) (protocol.BotItem, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var raw string
+	err := s.db.QueryRow(`SELECT data FROM bot_items WHERE id = ?`, id).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return protocol.BotItem{}, false, nil
+	}
+	if err != nil {
+		return protocol.BotItem{}, false, err
+	}
+	var item protocol.BotItem
+	if err := json.Unmarshal([]byte(raw), &item); err != nil {
+		return protocol.BotItem{}, false, err
+	}
+	return item, true, nil
+}
+
+func (s *Store) ListBotItems(req protocol.BotItemListRequest) ([]protocol.BotItem, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var (
+		clauses []string
+		args    []any
+	)
+	if req.BotID != "" {
+		clauses = append(clauses, "bot_id = ?")
+		args = append(args, req.BotID)
+	}
+	if req.GroupID != "" {
+		clauses = append(clauses, "group_id = ?")
+		args = append(args, req.GroupID)
+	}
+	if req.Status != "" {
+		clauses = append(clauses, "status = ?")
+		args = append(args, string(req.Status))
+	} else if !req.IncludeClosed {
+		clauses = append(clauses, "status != ?")
+		args = append(args, string(protocol.BotItemClosed))
+	}
+	query := `SELECT data FROM bot_items`
+	if len(clauses) > 0 {
+		query += ` WHERE ` + strings.Join(clauses, " AND ")
+	}
+	query += ` ORDER BY CASE status WHEN 'needs_you' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'waiting' THEN 2 WHEN 'planned' THEN 3 ELSE 4 END, updated_at DESC`
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]protocol.BotItem, 0)
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var item protocol.BotItem
+		if err := json.Unmarshal([]byte(raw), &item); err != nil {
+			continue
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) DeleteBotItem(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`DELETE FROM bot_items WHERE id = ?`, id)
+	return err
+}
+
+// --- Bot Suggestions (Look Around) ---
+
+func (s *Store) SaveBotSuggestion(sug protocol.BotSuggestion) (protocol.BotSuggestion, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	if sug.CreatedAt.IsZero() {
+		sug.CreatedAt = now
+	}
+	sug.UpdatedAt = now
+	raw, err := json.Marshal(sug)
+	if err != nil {
+		return sug, err
+	}
+	_, err = s.db.Exec(
+		`INSERT INTO bot_suggestions(id, bot_id, status, data, updated_at) VALUES(?,?,?,?,?)
+		 ON CONFLICT(id) DO UPDATE SET status=excluded.status, data=excluded.data, updated_at=excluded.updated_at`,
+		sug.ID, sug.BotID, string(sug.Status), string(raw), now.UnixNano(),
+	)
+	return sug, err
+}
+
+func (s *Store) GetBotSuggestion(id string) (protocol.BotSuggestion, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var raw string
+	err := s.db.QueryRow(`SELECT data FROM bot_suggestions WHERE id = ?`, id).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return protocol.BotSuggestion{}, false, nil
+	}
+	if err != nil {
+		return protocol.BotSuggestion{}, false, err
+	}
+	var sug protocol.BotSuggestion
+	if err := json.Unmarshal([]byte(raw), &sug); err != nil {
+		return protocol.BotSuggestion{}, false, err
+	}
+	return sug, true, nil
+}
+
+func (s *Store) ListBotSuggestions(botID string, includeResolved bool) ([]protocol.BotSuggestion, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if includeResolved {
+		rows, err = s.db.Query(`SELECT data FROM bot_suggestions WHERE bot_id = ? ORDER BY updated_at DESC`, botID)
+	} else {
+		rows, err = s.db.Query(`SELECT data FROM bot_suggestions WHERE bot_id = ? AND status = ? ORDER BY updated_at DESC`, botID, string(protocol.BotSuggestionOpen))
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]protocol.BotSuggestion, 0)
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var sug protocol.BotSuggestion
+		if err := json.Unmarshal([]byte(raw), &sug); err != nil {
+			continue
+		}
+		out = append(out, sug)
+	}
+	return out, rows.Err()
+}
+
+// --- Bot Groups ---
+
+func (s *Store) SaveBotGroup(g protocol.BotGroup) (protocol.BotGroup, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	if g.CreatedAt.IsZero() {
+		g.CreatedAt = now
+	}
+	g.UpdatedAt = now
+	raw, err := json.Marshal(g)
+	if err != nil {
+		return g, err
+	}
+	_, err = s.db.Exec(
+		`INSERT INTO bot_groups(id, name, data, updated_at) VALUES(?,?,?,?)
+		 ON CONFLICT(id) DO UPDATE SET name=excluded.name, data=excluded.data, updated_at=excluded.updated_at`,
+		g.ID, g.Name, string(raw), now.UnixNano(),
+	)
+	return g, err
+}
+
+func (s *Store) GetBotGroup(id string) (protocol.BotGroup, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var raw string
+	err := s.db.QueryRow(`SELECT data FROM bot_groups WHERE id = ?`, id).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return protocol.BotGroup{}, false, nil
+	}
+	if err != nil {
+		return protocol.BotGroup{}, false, err
+	}
+	var g protocol.BotGroup
+	if err := json.Unmarshal([]byte(raw), &g); err != nil {
+		return protocol.BotGroup{}, false, err
+	}
+	return g, true, nil
+}
+
+func (s *Store) ListBotGroups() ([]protocol.BotGroup, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.Query(`SELECT data FROM bot_groups ORDER BY updated_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]protocol.BotGroup, 0)
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var g protocol.BotGroup
+		if err := json.Unmarshal([]byte(raw), &g); err != nil {
+			continue
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) DeleteBotGroup(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`DELETE FROM bot_group_messages WHERE group_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM bot_groups WHERE id = ?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) AppendBotGroupMessage(msg protocol.BotGroupMessage) (protocol.BotGroupMessage, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if msg.CreatedAt.IsZero() {
+		msg.CreatedAt = time.Now().UTC()
+	}
+	raw, err := json.Marshal(msg)
+	if err != nil {
+		return msg, err
+	}
+	_, err = s.db.Exec(
+		`INSERT INTO bot_group_messages(id, group_id, data, created_at) VALUES(?,?,?,?)`,
+		msg.ID, msg.GroupID, string(raw), msg.CreatedAt.UnixNano(),
+	)
+	return msg, err
+}
+
+func (s *Store) ListBotGroupMessages(groupID string, limit int) ([]protocol.BotGroupMessage, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if limit <= 0 {
+		limit = 200
+	}
+	rows, err := s.db.Query(
+		`SELECT data FROM (SELECT data, created_at FROM bot_group_messages WHERE group_id = ? ORDER BY created_at DESC LIMIT ?) ORDER BY created_at ASC`,
+		groupID, limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]protocol.BotGroupMessage, 0)
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var m protocol.BotGroupMessage
+		if err := json.Unmarshal([]byte(raw), &m); err != nil {
+			continue
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// --- Bot Access Control (Who Can Ask) ---
+
+func (s *Store) SaveBotAccessRule(rule protocol.BotAccessRule) (protocol.BotAccessRule, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if rule.AddedAt.IsZero() {
+		rule.AddedAt = time.Now().UTC()
+	}
+	raw, err := json.Marshal(rule)
+	if err != nil {
+		return rule, err
+	}
+	_, err = s.db.Exec(
+		`INSERT INTO bot_access_rules(id, bot_id, source, principal, data, added_at) VALUES(?,?,?,?,?,?)
+		 ON CONFLICT(bot_id, source, principal) DO UPDATE SET data=excluded.data, added_at=excluded.added_at`,
+		rule.ID, rule.BotID, string(rule.Source), strings.ToLower(strings.TrimSpace(rule.Principal)), string(raw), rule.AddedAt.UnixNano(),
+	)
+	return rule, err
+}
+
+func (s *Store) ListBotAccessRules(botID string) ([]protocol.BotAccessRule, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.Query(`SELECT data FROM bot_access_rules WHERE bot_id = ? ORDER BY added_at ASC`, botID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]protocol.BotAccessRule, 0)
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var r protocol.BotAccessRule
+		if err := json.Unmarshal([]byte(raw), &r); err != nil {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) DeleteBotAccessRule(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`DELETE FROM bot_access_rules WHERE id = ?`, id)
+	return err
+}
+
+func (s *Store) ClearBotAccessRules(botID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`DELETE FROM bot_access_rules WHERE bot_id = ?`, botID)
+	return err
+}
+
+// --- Bot Connectors ---
+
+func (s *Store) SaveBotConnector(conn protocol.BotConnector, webhookSecret string) (protocol.BotConnector, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	conn.UpdatedAt = now
+	raw, err := json.Marshal(conn)
+	if err != nil {
+		return conn, err
+	}
+	if webhookSecret != "" {
+		_, err = s.db.Exec(
+			`INSERT INTO bot_connectors(id, bot_id, kind, webhook_secret, data, updated_at) VALUES(?,?,?,?,?,?)
+			 ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, webhook_secret=excluded.webhook_secret, data=excluded.data, updated_at=excluded.updated_at`,
+			conn.ID, conn.BotID, string(conn.Kind), webhookSecret, string(raw), now.UnixNano(),
+		)
+	} else {
+		_, err = s.db.Exec(
+			`INSERT INTO bot_connectors(id, bot_id, kind, webhook_secret, data, updated_at) VALUES(?,?,?,'',?,?)
+			 ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, data=excluded.data, updated_at=excluded.updated_at`,
+			conn.ID, conn.BotID, string(conn.Kind), string(raw), now.UnixNano(),
+		)
+	}
+	return conn, err
+}
+
+func (s *Store) GetBotConnector(id string) (protocol.BotConnector, string, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var raw, secret string
+	err := s.db.QueryRow(`SELECT data, webhook_secret FROM bot_connectors WHERE id = ?`, id).Scan(&raw, &secret)
+	if errors.Is(err, sql.ErrNoRows) {
+		return protocol.BotConnector{}, "", false, nil
+	}
+	if err != nil {
+		return protocol.BotConnector{}, "", false, err
+	}
+	var c protocol.BotConnector
+	if err := json.Unmarshal([]byte(raw), &c); err != nil {
+		return protocol.BotConnector{}, "", false, err
+	}
+	return c, secret, true, nil
+}
+
+func (s *Store) ListBotConnectors(botID string) ([]protocol.BotConnector, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.Query(`SELECT data FROM bot_connectors WHERE bot_id = ? ORDER BY updated_at DESC`, botID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]protocol.BotConnector, 0)
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var c protocol.BotConnector
+		if err := json.Unmarshal([]byte(raw), &c); err != nil {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) DeleteBotConnector(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`DELETE FROM bot_connectors WHERE id = ?`, id)
+	return err
+}

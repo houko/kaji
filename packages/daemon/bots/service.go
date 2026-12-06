@@ -1,0 +1,1525 @@
+//go:build !js
+
+package bots
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/yldm/kaji/packages/daemon/agent"
+	"github.com/yldm/kaji/packages/daemon/store"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// Deps wires daemon subsystems into the Orca Bots service without importing server.
+type Deps struct {
+	HomeDir         string
+	Store           *store.Store
+	Agents          *agent.Manager
+	Config          func() protocol.DaemonConfig
+	BaseURL         func() string
+	CreateWorkspace func(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error)
+	CreateSchedule  func(sc protocol.Schedule) (protocol.Schedule, error)
+	OnBotChanged    func(ev protocol.BotChangedEvent)
+	OnItemChanged   func(item protocol.BotItem)
+	OnGroupMessage  func(msg protocol.BotGroupMessage)
+	OnSuggestion    func(sug protocol.BotSuggestion)
+}
+
+// Service owns Orca-style persistent bots, templates, memory/soul files, work items,
+// multi-bot groups, read-only Look Around suggestions, nightly memory upkeep, access control,
+// connectors, and safe bot import.
+type Service struct {
+	deps Deps
+
+	mu     sync.Mutex
+	stopCh chan struct{}
+	doneCh chan struct{}
+}
+
+// NewService constructs a Bots service.
+func NewService(deps Deps) *Service {
+	return &Service{
+		deps:   deps,
+		stopCh: make(chan struct{}),
+		doneCh: make(chan struct{}),
+	}
+}
+
+// Start launches the periodic scheduler for Look Around and Memory Upkeep runs.
+func (s *Service) Start() {
+	go s.backgroundLoop()
+}
+
+// Close stops the background scheduler cleanly.
+func (s *Service) Close() {
+	s.mu.Lock()
+	select {
+	case <-s.stopCh:
+		s.mu.Unlock()
+		return
+	default:
+		close(s.stopCh)
+	}
+	s.mu.Unlock()
+	<-s.doneCh
+}
+
+func (s *Service) backgroundLoop() {
+	defer close(s.doneCh)
+	ticker := time.NewTicker(10 * time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-s.stopCh:
+			return
+		case now := <-ticker.C:
+			s.runPeriodicChecks(now)
+		}
+	}
+}
+
+func (s *Service) runPeriodicChecks(now time.Time) {
+	if !s.botsEnabled() {
+		return
+	}
+	list, err := s.deps.Store.ListBots()
+	if err != nil {
+		return
+	}
+	for _, b := range list {
+		if b.Paused {
+			continue
+		}
+		if b.LookAroundEnabled && b.LookAroundHours > 0 && isWeekdayWorkHour(now) {
+			due := b.LastLookAroundAt == nil || now.Sub(*b.LastLookAroundAt) >= time.Duration(b.LookAroundHours)*time.Hour
+			if due {
+				_, _ = s.RunLookAround(context.Background(), b.ID)
+			}
+		}
+		if b.MemoryUpkeep != "" && b.MemoryUpkeep != protocol.BotMemoryUpkeepOff {
+			minGap := 24 * time.Hour
+			if b.MemoryUpkeep == protocol.BotMemoryUpkeepWeekly {
+				minGap = 7 * 24 * time.Hour
+			}
+			due := b.LastMemoryUpkeepAt == nil || now.Sub(*b.LastMemoryUpkeepAt) >= minGap
+			if due && now.Hour() >= 3 {
+				_, _ = s.RunMemoryUpkeep(context.Background(), b.ID)
+			}
+		}
+	}
+}
+
+func isWeekdayWorkHour(t time.Time) bool {
+	wd := t.Weekday()
+	if wd == time.Saturday || wd == time.Sunday {
+		return false
+	}
+	return t.Hour() >= 8 && t.Hour() <= 20
+}
+
+func (s *Service) botsEnabled() bool {
+	if s.deps.Config == nil {
+		return true
+	}
+	return s.deps.Config().Bots.EffectiveEnabled()
+}
+
+func (s *Service) defaultConfig() protocol.DaemonConfig {
+	if s.deps.Config == nil {
+		return protocol.DaemonConfig{DefaultProvider: "demo"}
+	}
+	return s.deps.Config()
+}
+
+func (s *Service) emitBot(bot *protocol.Bot, id string, deleted bool) {
+	if s.deps.OnBotChanged != nil {
+		s.deps.OnBotChanged(protocol.BotChangedEvent{BotID: id, Deleted: deleted, Bot: bot})
+	}
+}
+
+// Templates returns all 24 built-in Orca bot templates.
+func (s *Service) Templates() []protocol.BotTemplate {
+	return BuiltinTemplates()
+}
+
+// ListBots returns all persisted bots enriched with active worker and item counts.
+func (s *Service) ListBots() ([]protocol.Bot, error) {
+	list, err := s.deps.Store.ListBots()
+	if err != nil {
+		return nil, err
+	}
+	if s.deps.Agents != nil {
+		agents := s.deps.Agents.List("", false)
+		workersByBot := make(map[string]int)
+		for _, ag := range agents {
+			if bid := ag.Labels["kaji.bot_id"]; bid != "" && ag.Labels["kaji.bot_role"] == "worker" && !ag.Archived {
+				workersByBot[bid]++
+			}
+		}
+		for i := range list {
+			list[i].ActiveWorkers = workersByBot[list[i].ID]
+		}
+	}
+	return list, nil
+}
+
+// GetBot fetches one bot by ID or @handle.
+func (s *Service) GetBot(idOrHandle string) (protocol.Bot, error) {
+	b, ok, err := s.deps.Store.GetBot(idOrHandle)
+	if err != nil {
+		return protocol.Bot{}, err
+	}
+	if !ok {
+		return protocol.Bot{}, fmt.Errorf("bot %q not found", idOrHandle)
+	}
+	return b, nil
+}
+
+// CreateBot creates a persistent bot folder (SOUL.md, MEMORY.md, skills/) and optional paused template schedules.
+func (s *Service) CreateBot(req protocol.BotCreateRequest) (protocol.Bot, error) {
+	var tmpl *protocol.BotTemplate
+	if strings.TrimSpace(req.TemplateID) != "" {
+		found, ok := FindTemplate(req.TemplateID)
+		if !ok {
+			return protocol.Bot{}, fmt.Errorf("bot template %q not found", req.TemplateID)
+		}
+		tmpl = &found
+	}
+
+	name := strings.TrimSpace(req.Name)
+	if name == "" && tmpl != nil {
+		name = tmpl.Name
+	}
+	if name == "" {
+		return protocol.Bot{}, errors.New("bot name is required")
+	}
+
+	handle := protocol.NormalizeBotHandle(req.Handle)
+	if handle == "" && tmpl != nil && strings.TrimSpace(req.Name) == "" {
+		handle = protocol.NormalizeBotHandle(tmpl.ID)
+	}
+	if handle == "" {
+		handle = protocol.NormalizeBotHandle(name)
+	}
+	if err := protocol.ValidateBotHandle(handle); err != nil {
+		return protocol.Bot{}, err
+	}
+	if _, exists, err := s.deps.Store.GetBot(handle); err == nil && exists {
+		return protocol.Bot{}, fmt.Errorf("bot handle @%s already exists", handle)
+	}
+
+	cfg := s.defaultConfig()
+	provider := strings.TrimSpace(req.Provider)
+	if provider == "" {
+		provider = cfg.DefaultProvider
+		if provider == "" {
+			provider = "demo"
+		}
+	}
+	perm := req.PermissionMode
+	if perm == "" {
+		perm = cfg.Bots.EffectivePermissionMode()
+	}
+	lookHours := req.LookAroundHours
+	if lookHours <= 0 {
+		lookHours = cfg.Bots.EffectiveLookAroundHours()
+	}
+	lookEnabled := true
+	if req.LookAroundEnabled != nil {
+		lookEnabled = *req.LookAroundEnabled
+	}
+	upkeep := req.MemoryUpkeep
+	if upkeep == "" {
+		upkeep = cfg.Bots.EffectiveMemoryUpkeep()
+	}
+
+	mascot := strings.TrimSpace(req.Mascot)
+	color := strings.TrimSpace(req.AvatarColor)
+	purpose := strings.TrimSpace(req.Purpose)
+	if tmpl != nil {
+		if mascot == "" {
+			mascot = tmpl.Mascot
+		}
+		if color == "" {
+			color = tmpl.Color
+		}
+		if purpose == "" {
+			purpose = tmpl.Line
+		}
+	}
+	if mascot == "" {
+		mascot = "B1"
+	}
+	if color == "" {
+		color = "indigo"
+	}
+
+	dir := BotDir(s.deps.HomeDir, handle)
+	soul := BuildTemplateSoul(name, handle, purpose, tmpl)
+	if err := EnsureBotFiles(dir, soul, ""); err != nil {
+		return protocol.Bot{}, fmt.Errorf("init bot files: %w", err)
+	}
+	if tmpl != nil {
+		for _, skillSlug := range tmpl.Skills {
+			if body, ok := TemplateSkills[skillSlug]; ok {
+				_, _ = WriteSkill(dir, skillSlug, body)
+			}
+		}
+	}
+
+	bot := protocol.Bot{
+		ID:                "bot-" + uuid.NewString()[:8],
+		Handle:            handle,
+		Name:              name,
+		Purpose:           purpose,
+		Mascot:            mascot,
+		AvatarColor:       color,
+		Provider:          provider,
+		Model:             strings.TrimSpace(req.Model),
+		PermissionMode:    perm,
+		TemplateID:        strings.TrimSpace(req.TemplateID),
+		Dir:               dir,
+		LookAroundEnabled: lookEnabled,
+		LookAroundHours:   lookHours,
+		MemoryUpkeep:      upkeep,
+	}
+	saved, err := s.deps.Store.SaveBot(bot)
+	if err != nil {
+		return protocol.Bot{}, err
+	}
+
+	// Template schedules start paused so they never fire before the owner chooses repos/channels.
+	if tmpl != nil && s.deps.CreateSchedule != nil {
+		for _, sc := range tmpl.Schedules {
+			_, _ = s.deps.CreateSchedule(protocol.Schedule{
+				ID:       "sched-bot-" + uuid.NewString()[:8],
+				Name:     fmt.Sprintf("[%s] %s", saved.Name, sc.What),
+				Cron:     sc.Cron,
+				Cwd:      saved.Dir,
+				Provider: saved.Provider,
+				Model:    saved.Model,
+				Mode:     mapBotPermToAgentMode(saved.PermissionMode),
+				Prompt:   sc.Prompt,
+				Paused:   true,
+			})
+		}
+	}
+
+	// Seed suggested connectors in disabled state for templates so setup is one click away.
+	if tmpl != nil {
+		for _, kind := range tmpl.Connectors {
+			_, _ = s.UpsertConnector(protocol.BotConnector{
+				BotID:    saved.ID,
+				Kind:     kind,
+				Enabled:  false,
+				HowToAsk: protocol.FormatBotHowToAsk(kind, saved.Handle, ""),
+			})
+		}
+	}
+
+	s.emitBot(&saved, saved.ID, false)
+	return saved, nil
+}
+
+// UpdateBot patches a bot's metadata, provider, permission mode, paused state, or proactive settings.
+func (s *Service) UpdateBot(req protocol.BotUpdateRequest) (protocol.Bot, error) {
+	b, err := s.GetBot(req.BotID)
+	if err != nil {
+		return protocol.Bot{}, err
+	}
+	if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
+		b.Name = strings.TrimSpace(*req.Name)
+	}
+	if req.Purpose != nil {
+		b.Purpose = strings.TrimSpace(*req.Purpose)
+	}
+	if req.Mascot != nil && strings.TrimSpace(*req.Mascot) != "" {
+		b.Mascot = strings.TrimSpace(*req.Mascot)
+	}
+	if req.AvatarColor != nil && strings.TrimSpace(*req.AvatarColor) != "" {
+		b.AvatarColor = strings.TrimSpace(*req.AvatarColor)
+	}
+	if req.Provider != nil && strings.TrimSpace(*req.Provider) != "" {
+		b.Provider = strings.TrimSpace(*req.Provider)
+	}
+	if req.Model != nil {
+		b.Model = strings.TrimSpace(*req.Model)
+	}
+	if req.PermissionMode != nil && *req.PermissionMode != "" {
+		b.PermissionMode = *req.PermissionMode
+	}
+	if req.Paused != nil {
+		b.Paused = *req.Paused
+	}
+	if req.LookAroundEnabled != nil {
+		b.LookAroundEnabled = *req.LookAroundEnabled
+	}
+	if req.LookAroundHours != nil && *req.LookAroundHours > 0 {
+		b.LookAroundHours = *req.LookAroundHours
+	}
+	if req.MemoryUpkeep != nil && *req.MemoryUpkeep != "" {
+		b.MemoryUpkeep = *req.MemoryUpkeep
+	}
+	saved, err := s.deps.Store.SaveBot(b)
+	if err != nil {
+		return protocol.Bot{}, err
+	}
+	s.emitBot(&saved, saved.ID, false)
+	return saved, nil
+}
+
+// DeleteBot removes a bot's metadata and optionally keeps or deletes its disk folder.
+func (s *Service) DeleteBot(idOrHandle string, removeFiles bool) error {
+	b, err := s.GetBot(idOrHandle)
+	if err != nil {
+		return err
+	}
+	if err := s.deps.Store.DeleteBot(b.ID); err != nil {
+		return err
+	}
+	if removeFiles && b.Dir != "" {
+		_ = os.RemoveAll(b.Dir)
+	}
+	s.emitBot(nil, b.ID, true)
+	return nil
+}
+
+// --- Soul, Memory, Topics, Skills, Upkeep & Undo ---
+
+func (s *Service) GetMemory(idOrHandle string) (protocol.BotMemorySnapshot, error) {
+	b, err := s.GetBot(idOrHandle)
+	if err != nil {
+		return protocol.BotMemorySnapshot{}, err
+	}
+	return ReadMemorySnapshot(b.ID, b.Dir)
+}
+
+func (s *Service) SetSoul(req protocol.BotTextUpdateRequest) (protocol.BotMemorySnapshot, error) {
+	b, err := s.GetBot(req.BotID)
+	if err != nil {
+		return protocol.BotMemorySnapshot{}, err
+	}
+	if err := WriteSoul(b.Dir, req.Content); err != nil {
+		return protocol.BotMemorySnapshot{}, err
+	}
+	return ReadMemorySnapshot(b.ID, b.Dir)
+}
+
+func (s *Service) SetMemory(req protocol.BotTextUpdateRequest) (protocol.BotMemorySnapshot, error) {
+	b, err := s.GetBot(req.BotID)
+	if err != nil {
+		return protocol.BotMemorySnapshot{}, err
+	}
+	cleaned, _ := RedactSecretLines(req.Content)
+	if _, err := WriteMemory(b.Dir, cleaned, true); err != nil {
+		return protocol.BotMemorySnapshot{}, err
+	}
+	return ReadMemorySnapshot(b.ID, b.Dir)
+}
+
+func (s *Service) SetMemoryTopic(req protocol.BotTextUpdateRequest) (protocol.BotMemorySnapshot, error) {
+	b, err := s.GetBot(req.BotID)
+	if err != nil {
+		return protocol.BotMemorySnapshot{}, err
+	}
+	cleaned, _ := RedactSecretLines(req.Content)
+	if _, err := WriteMemoryTopic(b.Dir, req.Slug, cleaned); err != nil {
+		return protocol.BotMemorySnapshot{}, err
+	}
+	return ReadMemorySnapshot(b.ID, b.Dir)
+}
+
+func (s *Service) SetSkill(req protocol.BotTextUpdateRequest) (protocol.BotMemorySnapshot, error) {
+	b, err := s.GetBot(req.BotID)
+	if err != nil {
+		return protocol.BotMemorySnapshot{}, err
+	}
+	if _, err := WriteSkill(b.Dir, req.Slug, req.Content); err != nil {
+		return protocol.BotMemorySnapshot{}, err
+	}
+	return ReadMemorySnapshot(b.ID, b.Dir)
+}
+
+// RunMemoryUpkeep tidies MEMORY.md in a strict no-tools pass, backing up MEMORY.prev.md for Undo.
+func (s *Service) RunMemoryUpkeep(ctx context.Context, idOrHandle string) (protocol.BotMemoryUpkeepResult, error) {
+	b, err := s.GetBot(idOrHandle)
+	if err != nil {
+		return protocol.BotMemoryUpkeepResult{}, err
+	}
+	snap, err := ReadMemorySnapshot(b.ID, b.Dir)
+	if err != nil {
+		return protocol.BotMemoryUpkeepResult{}, err
+	}
+
+	// Collect recent closed/active item summaries to consolidate into MEMORY.md without invoking any tools.
+	items, _ := s.deps.Store.ListBotItems(protocol.BotItemListRequest{BotID: b.ID, IncludeClosed: true})
+	var digestLines []string
+	for _, it := range items {
+		if len(digestLines) >= 6 {
+			break
+		}
+		line := fmt.Sprintf("- [%s] #%d %s", it.Status, it.Number, it.Title)
+		if !strings.Contains(snap.Memory, line) {
+			digestLines = append(digestLines, line)
+		}
+	}
+
+	updatedMem := strings.TrimSpace(snap.Memory)
+	changed := false
+	if deduped, didDedupe := dedupeMemoryBullets(updatedMem); didDedupe {
+		updatedMem = deduped
+		changed = true
+	}
+	if len(digestLines) > 0 {
+		sectionHeader := fmt.Sprintf("\n\n## Upkeep %s\n", time.Now().UTC().Format("2006-01-02"))
+		if !strings.Contains(updatedMem, strings.TrimSpace(sectionHeader)) {
+			updatedMem += sectionHeader
+		} else {
+			updatedMem += "\n"
+		}
+		updatedMem += strings.Join(digestLines, "\n") + "\n"
+		updatedMem, _ = RedactSecretLines(updatedMem)
+		changed = true
+	}
+
+	summary := "Memory is already tidy; no changes needed."
+	if changed {
+		diff, err := WriteMemory(b.Dir, updatedMem, true)
+		if err != nil {
+			return protocol.BotMemoryUpkeepResult{}, err
+		}
+		summary = diff
+	}
+
+	now := time.Now().UTC()
+	b.LastMemoryUpkeepAt = &now
+	saved, _ := s.deps.Store.SaveBot(b)
+	s.emitBot(&saved, saved.ID, false)
+
+	nextSnap, err := ReadMemorySnapshot(b.ID, b.Dir)
+	if err != nil {
+		return protocol.BotMemoryUpkeepResult{}, err
+	}
+	return protocol.BotMemoryUpkeepResult{
+		BotID:    b.ID,
+		Changed:  changed,
+		Summary:  summary,
+		Snapshot: nextSnap,
+	}, nil
+}
+
+// dedupeMemoryBullets removes repeated markdown bullet lines while preserving headings and order.
+func dedupeMemoryBullets(raw string) (string, bool) {
+	lines := strings.Split(raw, "\n")
+	seen := make(map[string]bool, len(lines))
+	out := make([]string, 0, len(lines))
+	changed := false
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "- ") || strings.HasPrefix(trimmed, "* ") {
+			key := strings.ToLower(trimmed)
+			if seen[key] {
+				changed = true
+				continue
+			}
+			seen[key] = true
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "\n"), changed
+}
+
+// UndoMemory restores MEMORY.md from MEMORY.prev.md.
+func (s *Service) UndoMemory(idOrHandle string) (protocol.BotMemorySnapshot, error) {
+	b, err := s.GetBot(idOrHandle)
+	if err != nil {
+		return protocol.BotMemorySnapshot{}, err
+	}
+	if err := UndoMemory(b.Dir); err != nil {
+		return protocol.BotMemorySnapshot{}, err
+	}
+	return ReadMemorySnapshot(b.ID, b.Dir)
+}
+
+// --- Bot Chat & Worker Handoff ---
+
+// Chat sends a prompt to a bot, reusing its home agent or starting a fresh chat with Soul + Memory injected.
+func (s *Service) Chat(ctx context.Context, req protocol.BotChatRequest) (protocol.BotChatResponse, error) {
+	if !s.botsEnabled() {
+		return protocol.BotChatResponse{}, errors.New("bots are currently disabled in Settings -> Bots")
+	}
+	b, err := s.GetBot(req.BotID)
+	if err != nil {
+		return protocol.BotChatResponse{}, err
+	}
+	if b.Paused {
+		return protocol.BotChatResponse{}, fmt.Errorf("bot @%s is paused; resume it before sending messages", b.Handle)
+	}
+	if s.deps.Agents == nil {
+		return protocol.BotChatResponse{}, errors.New("agent manager is unavailable")
+	}
+
+	snap, err := ReadMemorySnapshot(b.ID, b.Dir)
+	if err != nil {
+		return protocol.BotChatResponse{}, err
+	}
+	framedPrompt := BuildBotPrompt(b, snap, req.Prompt, req.Source, req.AskedBy, req.UntrustedInput)
+
+	var ag protocol.AgentSnapshot
+	reused := false
+	if !req.NewChat && b.HomeAgentID != "" {
+		if existing, ok := s.deps.Agents.Get(b.HomeAgentID); ok && !existing.Archived {
+			sent, sendErr := s.deps.Agents.SendMessage(protocol.SendAgentMessageRequest{
+				AgentID:            existing.ID,
+				Text:               framedPrompt,
+				ActiveTurnBehavior: "queue",
+			})
+			if sendErr == nil {
+				ag = sent
+				reused = true
+			}
+		}
+	}
+
+	if !reused {
+		labels := map[string]string{
+			"kaji.bot_id":     b.ID,
+			"kaji.bot_handle": b.Handle,
+			"kaji.bot_role":   "home",
+		}
+		if req.ItemID != "" {
+			labels["kaji.bot_item_id"] = req.ItemID
+		}
+		created, createErr := s.deps.Agents.Create(protocol.CreateAgentRequest{
+			Cwd: b.Dir,
+			Config: protocol.AgentConfig{
+				Provider:        b.Provider,
+				Model:           b.Model,
+				Mode:            mapBotPermToAgentMode(b.PermissionMode),
+				Title:           fmt.Sprintf("%s (@%s)", b.Name, b.Handle),
+				TitleSource:     protocol.TitleSourceUser,
+				SystemPrompt:    snap.Soul,
+				InjectKajiTools: true,
+				Labels:          labels,
+			},
+			Prompt: framedPrompt,
+		})
+		if createErr != nil {
+			return protocol.BotChatResponse{}, createErr
+		}
+		ag = created
+		b.HomeAgentID = ag.ID
+		b, _ = s.deps.Store.SaveBot(b)
+		s.emitBot(&b, b.ID, false)
+	}
+
+	return protocol.BotChatResponse{Bot: b, Agent: ag, ItemID: req.ItemID}, nil
+}
+
+// SpawnWorker delegates code changes from a bot into an isolated git worktree workspace and worker agent.
+func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRequest) (protocol.BotWorkerSpawnResponse, error) {
+	if !s.botsEnabled() {
+		return protocol.BotWorkerSpawnResponse{}, errors.New("bots are currently disabled")
+	}
+	b, err := s.GetBot(req.BotID)
+	if err != nil {
+		return protocol.BotWorkerSpawnResponse{}, err
+	}
+	if s.deps.Agents == nil {
+		return protocol.BotWorkerSpawnResponse{}, errors.New("agent manager is unavailable")
+	}
+
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		title = fmt.Sprintf("[%s] worker", b.Handle)
+	}
+
+	var ws protocol.Workspace
+	cwd := strings.TrimSpace(req.Cwd)
+	if s.deps.CreateWorkspace != nil && (req.ProjectID != "" || cwd != "") {
+		wsResp, wsErr := s.deps.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
+			ProjectID:      req.ProjectID,
+			Cwd:            cwd,
+			Title:          title,
+			CreateWorktree: true,
+			BranchName:     strings.TrimSpace(req.Branch),
+		})
+		if wsErr == nil {
+			ws = wsResp.Workspace
+			cwd = ws.Cwd
+		}
+	}
+	if cwd == "" {
+		cwd = b.Dir
+	}
+
+	provider := strings.TrimSpace(req.Provider)
+	if provider == "" {
+		provider = b.Provider
+	}
+	model := strings.TrimSpace(req.Model)
+	if model == "" {
+		model = b.Model
+	}
+
+	labels := map[string]string{
+		"kaji.bot_id":     b.ID,
+		"kaji.bot_handle": b.Handle,
+		"kaji.bot_role":   "worker",
+	}
+	if req.ItemID != "" {
+		labels["kaji.bot_item_id"] = req.ItemID
+	}
+
+	ag, err := s.deps.Agents.Create(protocol.CreateAgentRequest{
+		WorkspaceID: ws.ID,
+		Cwd:         cwd,
+		Config: protocol.AgentConfig{
+			Provider:        provider,
+			Model:           model,
+			Mode:            mapBotPermToAgentMode(b.PermissionMode),
+			Title:           title,
+			TitleSource:     protocol.TitleSourceUser,
+			ParentAgentID:   b.HomeAgentID,
+			InjectKajiTools: true,
+			Labels:          labels,
+		},
+		Prompt:         req.Prompt,
+		CallerAgentID:  b.HomeAgentID,
+		NotifyOnFinish: b.HomeAgentID != "",
+	})
+	if err != nil {
+		return protocol.BotWorkerSpawnResponse{}, err
+	}
+
+	var linkedItem *protocol.BotItem
+	if req.ItemID != "" {
+		if item, ok, err := s.deps.Store.GetBotItem(req.ItemID); err == nil && ok {
+			item.WorkspaceID = ws.ID
+			item.AgentID = ag.ID
+			item.Status = protocol.BotItemInProgress
+			item.Comments = append(item.Comments, protocol.BotItemComment{
+				ID:         "cmt-" + uuid.NewString()[:8],
+				AuthorType: "system",
+				AuthorName: b.Name,
+				Body:       fmt.Sprintf("Started worker agent %s in %s", ag.ID, cwd),
+				CreatedAt:  time.Now().UTC(),
+			})
+			saved, saveErr := s.deps.Store.SaveBotItem(item)
+			if saveErr == nil {
+				linkedItem = &saved
+				if s.deps.OnItemChanged != nil {
+					s.deps.OnItemChanged(saved)
+				}
+			}
+		}
+	}
+
+	return protocol.BotWorkerSpawnResponse{
+		Bot:       b,
+		Workspace: ws,
+		Agent:     ag,
+		Item:      linkedItem,
+	}, nil
+}
+
+// --- Bot Items (Needs You / In Progress / Waiting / Planned / Closed + Reassign) ---
+
+func (s *Service) ListItems(req protocol.BotItemListRequest) ([]protocol.BotItem, error) {
+	if req.BotID != "" {
+		if b, err := s.GetBot(req.BotID); err == nil {
+			req.BotID = b.ID
+		}
+	}
+	return s.deps.Store.ListBotItems(req)
+}
+
+func (s *Service) UpsertItem(item protocol.BotItem) (protocol.BotItem, error) {
+	b, err := s.GetBot(item.BotID)
+	if err != nil {
+		return protocol.BotItem{}, err
+	}
+	item.BotID = b.ID
+	if item.ID == "" {
+		item.ID = "item-" + uuid.NewString()[:8]
+	}
+	if item.Status == "" {
+		item.Status = protocol.BotItemPlanned
+	}
+	if item.AssigneeType == "" {
+		item.AssigneeType = "bot"
+		item.AssigneeID = b.ID
+	}
+	saved, err := s.deps.Store.SaveBotItem(item)
+	if err != nil {
+		return protocol.BotItem{}, err
+	}
+	if s.deps.OnItemChanged != nil {
+		s.deps.OnItemChanged(saved)
+	}
+	if refreshed, err := s.GetBot(b.ID); err == nil {
+		s.emitBot(&refreshed, refreshed.ID, false)
+	}
+	return saved, nil
+}
+
+// ReplyItem records the owner's reply (from a suggested reply chip or free text) and wakes the bot when requested.
+func (s *Service) ReplyItem(ctx context.Context, req protocol.BotItemReplyRequest) (protocol.BotItem, error) {
+	item, ok, err := s.deps.Store.GetBotItem(req.ItemID)
+	if err != nil {
+		return protocol.BotItem{}, err
+	}
+	if !ok {
+		return protocol.BotItem{}, fmt.Errorf("bot item %q not found", req.ItemID)
+	}
+	reply := strings.TrimSpace(req.Reply)
+	if reply == "" {
+		return protocol.BotItem{}, errors.New("reply text is required")
+	}
+	item.Comments = append(item.Comments, protocol.BotItemComment{
+		ID:         "cmt-" + uuid.NewString()[:8],
+		AuthorType: "owner",
+		AuthorName: "Owner",
+		Body:       reply,
+		CreatedAt:  time.Now().UTC(),
+	})
+	if item.Status == protocol.BotItemNeedsYou || item.Status == protocol.BotItemWaiting {
+		item.Status = protocol.BotItemInProgress
+		item.WaitReason = ""
+		item.SuggestedReplies = nil
+	}
+	saved, err := s.deps.Store.SaveBotItem(item)
+	if err != nil {
+		return protocol.BotItem{}, err
+	}
+
+	wake := true
+	if req.WakeBot != nil {
+		wake = *req.WakeBot
+	}
+	if wake && item.AssigneeType == "bot" && item.BotID != "" && s.deps.Agents != nil {
+		prompt := fmt.Sprintf("Owner replied on item #%d (%s): %s", saved.Number, saved.Title, reply)
+		_, _ = s.Chat(ctx, protocol.BotChatRequest{
+			BotID:  saved.BotID,
+			Prompt: prompt,
+			ItemID: saved.ID,
+		})
+	}
+
+	if s.deps.OnItemChanged != nil {
+		s.deps.OnItemChanged(saved)
+	}
+	if refreshed, err := s.GetBot(saved.BotID); err == nil {
+		s.emitBot(&refreshed, refreshed.ID, false)
+	}
+	return saved, nil
+}
+
+// ReassignItem transfers an open item to the owner (no wakeup) or another bot on the same host (wakes target bot with handoff).
+func (s *Service) ReassignItem(ctx context.Context, req protocol.BotItemReassignRequest) (protocol.BotItem, error) {
+	item, ok, err := s.deps.Store.GetBotItem(req.ItemID)
+	if err != nil {
+		return protocol.BotItem{}, err
+	}
+	if !ok {
+		return protocol.BotItem{}, fmt.Errorf("bot item %q not found", req.ItemID)
+	}
+	prevBotID := item.BotID
+
+	switch req.AssigneeType {
+	case "owner":
+		item.AssigneeType = "owner"
+		item.AssigneeID = "owner"
+		item.Comments = append(item.Comments, protocol.BotItemComment{
+			ID:         "cmt-" + uuid.NewString()[:8],
+			AuthorType: "system",
+			AuthorName: "Kaji",
+			Body:       formatReassignBody("Assigned to owner", req.Note),
+			CreatedAt:  time.Now().UTC(),
+		})
+	case "bot":
+		targetBot, err := s.GetBot(req.AssigneeID)
+		if err != nil {
+			return protocol.BotItem{}, err
+		}
+		item.BotID = targetBot.ID
+		item.AssigneeType = "bot"
+		item.AssigneeID = targetBot.ID
+		item.Comments = append(item.Comments, protocol.BotItemComment{
+			ID:         "cmt-" + uuid.NewString()[:8],
+			AuthorType: "system",
+			AuthorName: "Kaji",
+			Body:       formatReassignBody(fmt.Sprintf("Reassigned to @%s", targetBot.Handle), req.Note),
+			CreatedAt:  time.Now().UTC(),
+		})
+	default:
+		return protocol.BotItem{}, fmt.Errorf("invalid assigneeType %q (expected owner or bot)", req.AssigneeType)
+	}
+
+	saved, err := s.deps.Store.SaveBotItem(item)
+	if err != nil {
+		return protocol.BotItem{}, err
+	}
+
+	// Reassigning to a bot wakes it with the handoff; assigning to yourself does not wake a bot.
+	if saved.AssigneeType == "bot" && s.deps.Agents != nil {
+		handoff := fmt.Sprintf("Handoff: item #%d (%s) was assigned to you. Summary: %s. %s", saved.Number, saved.Title, saved.Summary, strings.TrimSpace(req.Note))
+		_, _ = s.Chat(ctx, protocol.BotChatRequest{
+			BotID:  saved.BotID,
+			Prompt: handoff,
+			ItemID: saved.ID,
+		})
+	}
+
+	if s.deps.OnItemChanged != nil {
+		s.deps.OnItemChanged(saved)
+	}
+	for _, bid := range []string{prevBotID, saved.BotID} {
+		if bid != "" {
+			if refreshed, err := s.GetBot(bid); err == nil {
+				s.emitBot(&refreshed, refreshed.ID, false)
+			}
+		}
+	}
+	return saved, nil
+}
+
+func (s *Service) DeleteItem(id string) error {
+	item, ok, _ := s.deps.Store.GetBotItem(id)
+	if err := s.deps.Store.DeleteBotItem(id); err != nil {
+		return err
+	}
+	if ok {
+		if refreshed, err := s.GetBot(item.BotID); err == nil {
+			s.emitBot(&refreshed, refreshed.ID, false)
+		}
+	}
+	return nil
+}
+
+// --- Read-Only Look Around & Suggestions ---
+
+// RunLookAround performs a strictly read-only inspection of workspaces, open items, and recent activity to generate Suggestions.
+func (s *Service) RunLookAround(ctx context.Context, idOrHandle string) (protocol.BotLookAroundResult, error) {
+	if !s.botsEnabled() {
+		return protocol.BotLookAroundResult{}, errors.New("bots are disabled")
+	}
+	b, err := s.GetBot(idOrHandle)
+	if err != nil {
+		return protocol.BotLookAroundResult{}, err
+	}
+	now := time.Now().UTC()
+	existing, _ := s.deps.Store.ListBotSuggestions(b.ID, true)
+	seenTitles := make(map[string]bool, len(existing))
+	for _, ex := range existing {
+		seenTitles[strings.ToLower(ex.Title)] = true
+	}
+
+	var created []protocol.BotSuggestion
+
+	// Read-only scan of workspaces and agents waiting for attention or with unreviewed finished work.
+	if s.deps.Agents != nil {
+		agents := s.deps.Agents.List("", false)
+		for _, ag := range agents {
+			if ag.Archived || ag.Labels["kaji.bot_id"] == b.ID {
+				continue
+			}
+			if ag.AttentionRequired {
+				title := fmt.Sprintf("Follow up on %s", firstNonEmpty(ag.Title, ag.ID))
+				if !seenTitles[strings.ToLower(title)] {
+					seenTitles[strings.ToLower(title)] = true
+					sug, err := s.deps.Store.SaveBotSuggestion(protocol.BotSuggestion{
+						ID:           "sug-" + uuid.NewString()[:8],
+						BotID:        b.ID,
+						Title:        title,
+						Reason:       firstNonEmpty(ag.AttentionReason, "Agent is waiting on owner attention"),
+						ActionPrompt: fmt.Sprintf("Review agent %s (%s) and prepare a concise recommendation.", ag.ID, ag.Title),
+						Status:       protocol.BotSuggestionOpen,
+						CreatedAt:    now,
+					})
+					if err == nil {
+						created = append(created, sug)
+					}
+				}
+			}
+		}
+	}
+
+	// Read-only check of open planned items waiting to start.
+	planned, _ := s.deps.Store.ListBotItems(protocol.BotItemListRequest{BotID: b.ID, Status: protocol.BotItemPlanned})
+	for _, item := range planned {
+		title := fmt.Sprintf("Start planned item #%d: %s", item.Number, item.Title)
+		if !seenTitles[strings.ToLower(title)] {
+			seenTitles[strings.ToLower(title)] = true
+			sug, err := s.deps.Store.SaveBotSuggestion(protocol.BotSuggestion{
+				ID:           "sug-" + uuid.NewString()[:8],
+				BotID:        b.ID,
+				Title:        title,
+				Reason:       "Planned item has no active worker yet",
+				ActionPrompt: fmt.Sprintf("Begin work on item #%d (%s): %s", item.Number, item.Title, item.Summary),
+				Status:       protocol.BotSuggestionOpen,
+				ItemID:       item.ID,
+				CreatedAt:    now,
+			})
+			if err == nil {
+				created = append(created, sug)
+			}
+		}
+	}
+
+	b.LastLookAroundAt = &now
+	saved, _ := s.deps.Store.SaveBot(b)
+	s.emitBot(&saved, saved.ID, false)
+	for _, sug := range created {
+		if s.deps.OnSuggestion != nil {
+			s.deps.OnSuggestion(sug)
+		}
+	}
+
+	allOpen, _ := s.deps.Store.ListBotSuggestions(b.ID, false)
+	summary := fmt.Sprintf("Look Around checked workspaces and items in read-only mode (%d new suggestions, %d open).", len(created), len(allOpen))
+	return protocol.BotLookAroundResult{
+		BotID:       b.ID,
+		Summary:     summary,
+		Suggestions: allOpen,
+		RanAt:       now,
+	}, nil
+}
+
+func (s *Service) ListSuggestions(idOrHandle string, includeResolved bool) ([]protocol.BotSuggestion, error) {
+	b, err := s.GetBot(idOrHandle)
+	if err != nil {
+		return nil, err
+	}
+	return s.deps.Store.ListBotSuggestions(b.ID, includeResolved)
+}
+
+func (s *Service) AcceptSuggestion(ctx context.Context, suggestionID string) (protocol.BotItem, error) {
+	sug, ok, err := s.deps.Store.GetBotSuggestion(suggestionID)
+	if err != nil {
+		return protocol.BotItem{}, err
+	}
+	if !ok {
+		return protocol.BotItem{}, fmt.Errorf("suggestion %q not found", suggestionID)
+	}
+	sug.Status = protocol.BotSuggestionAccepted
+	_, _ = s.deps.Store.SaveBotSuggestion(sug)
+	if s.deps.OnSuggestion != nil {
+		s.deps.OnSuggestion(sug)
+	}
+
+	item, err := s.UpsertItem(protocol.BotItem{
+		ID:      sug.ItemID,
+		BotID:   sug.BotID,
+		Title:   sug.Title,
+		Summary: sug.Reason,
+		Status:  protocol.BotItemInProgress,
+	})
+	if err != nil {
+		return protocol.BotItem{}, err
+	}
+	if s.deps.Agents != nil {
+		_, _ = s.Chat(ctx, protocol.BotChatRequest{
+			BotID:  sug.BotID,
+			Prompt: sug.ActionPrompt,
+			ItemID: item.ID,
+		})
+	}
+	return item, nil
+}
+
+func (s *Service) DismissSuggestion(suggestionID string) (protocol.BotSuggestion, error) {
+	sug, ok, err := s.deps.Store.GetBotSuggestion(suggestionID)
+	if err != nil {
+		return protocol.BotSuggestion{}, err
+	}
+	if !ok {
+		return protocol.BotSuggestion{}, fmt.Errorf("suggestion %q not found", suggestionID)
+	}
+	sug.Status = protocol.BotSuggestionDismissed
+	saved, err := s.deps.Store.SaveBotSuggestion(sug)
+	if err != nil {
+		return protocol.BotSuggestion{}, err
+	}
+	if s.deps.OnSuggestion != nil {
+		s.deps.OnSuggestion(saved)
+	}
+	if refreshed, err := s.GetBot(saved.BotID); err == nil {
+		s.emitBot(&refreshed, refreshed.ID, false)
+	}
+	return saved, nil
+}
+
+// --- Bot Groups (Multi-Bot Collaboration via @mentions) ---
+
+func (s *Service) ListGroups() ([]protocol.BotGroup, error) {
+	return s.deps.Store.ListBotGroups()
+}
+
+func (s *Service) UpsertGroup(g protocol.BotGroup) (protocol.BotGroup, error) {
+	g.Name = strings.TrimSpace(g.Name)
+	if g.Name == "" {
+		return protocol.BotGroup{}, errors.New("bot group name is required")
+	}
+	if len(g.MemberBotIDs) == 0 {
+		return protocol.BotGroup{}, errors.New("bot group must include at least one bot")
+	}
+	// Resolve member handles/IDs and enforce distinct bot names as Orca requires.
+	seenIDs := make(map[string]bool)
+	seenNames := make(map[string]bool)
+	resolved := make([]string, 0, len(g.MemberBotIDs))
+	for _, ref := range g.MemberBotIDs {
+		b, err := s.GetBot(ref)
+		if err != nil {
+			return protocol.BotGroup{}, err
+		}
+		if seenIDs[b.ID] {
+			continue
+		}
+		nameKey := strings.ToLower(strings.TrimSpace(b.Name))
+		if seenNames[nameKey] {
+			return protocol.BotGroup{}, fmt.Errorf("bot group members must have distinct names (duplicate %q)", b.Name)
+		}
+		seenIDs[b.ID] = true
+		seenNames[nameKey] = true
+		resolved = append(resolved, b.ID)
+	}
+	g.MemberBotIDs = resolved
+	if g.ID == "" {
+		g.ID = "grp-" + uuid.NewString()[:8]
+	}
+	return s.deps.Store.SaveBotGroup(g)
+}
+
+func (s *Service) DeleteGroup(id string) error {
+	return s.deps.Store.DeleteBotGroup(id)
+}
+
+func (s *Service) ListGroupMessages(groupID string, limit int) ([]protocol.BotGroupMessage, error) {
+	return s.deps.Store.ListBotGroupMessages(groupID, limit)
+}
+
+// SendGroupMessage posts to a bot group and wakes every @mentioned member bot with recent group transcript context.
+func (s *Service) SendGroupMessage(ctx context.Context, req protocol.BotGroupSendRequest) (protocol.BotGroupSendResponse, error) {
+	g, ok, err := s.deps.Store.GetBotGroup(req.GroupID)
+	if err != nil {
+		return protocol.BotGroupSendResponse{}, err
+	}
+	if !ok {
+		return protocol.BotGroupSendResponse{}, fmt.Errorf("bot group %q not found", req.GroupID)
+	}
+	content := strings.TrimSpace(req.Content)
+	if content == "" {
+		return protocol.BotGroupSendResponse{}, errors.New("message content is required")
+	}
+	senderType := req.SenderType
+	if senderType == "" {
+		senderType = "owner"
+	}
+	senderName := "Owner"
+	if senderType == "bot" && req.SenderID != "" {
+		if sb, err := s.GetBot(req.SenderID); err == nil {
+			senderName = sb.Name
+		}
+	}
+
+	mentions := protocol.ExtractBotMentions(content)
+	msg, err := s.deps.Store.AppendBotGroupMessage(protocol.BotGroupMessage{
+		ID:         "gmsg-" + uuid.NewString()[:8],
+		GroupID:    g.ID,
+		SenderType: senderType,
+		SenderID:   req.SenderID,
+		SenderName: senderName,
+		Content:    content,
+		Mentions:   mentions,
+		ItemID:     req.ItemID,
+		CreatedAt:  time.Now().UTC(),
+	})
+	if err != nil {
+		return protocol.BotGroupSendResponse{}, err
+	}
+	if s.deps.OnGroupMessage != nil {
+		s.deps.OnGroupMessage(msg)
+	}
+
+	// Build member handle map to route @mentions only to members of this group.
+	memberByHandle := make(map[string]protocol.Bot, len(g.MemberBotIDs))
+	for _, mid := range g.MemberBotIDs {
+		if mb, err := s.GetBot(mid); err == nil {
+			memberByHandle[mb.Handle] = mb
+		}
+	}
+
+	recent, _ := s.deps.Store.ListBotGroupMessages(g.ID, 12)
+	var transcript strings.Builder
+	for _, rm := range recent {
+		fmt.Fprintf(&transcript, "%s: %s\n", rm.SenderName, rm.Content)
+	}
+
+	var woken []string
+	var agentIDs []string
+	for _, handle := range mentions {
+		mb, exists := memberByHandle[handle]
+		if !exists || mb.Paused || (senderType == "bot" && mb.ID == req.SenderID) {
+			continue
+		}
+		woken = append(woken, mb.Handle)
+		if s.deps.Agents != nil && s.botsEnabled() {
+			groupPrompt := fmt.Sprintf(
+				"You were mentioned in bot group %q (group_id=%s).\nRecent group transcript:\n%s\nRespond concisely and use bot_post_group_message to post your reply back to the group.",
+				g.Name, g.ID, transcript.String(),
+			)
+			resp, chatErr := s.Chat(ctx, protocol.BotChatRequest{
+				BotID:  mb.ID,
+				Prompt: groupPrompt,
+				ItemID: req.ItemID,
+				Source: "group:" + g.ID,
+			})
+			if chatErr == nil {
+				agentIDs = append(agentIDs, resp.Agent.ID)
+			}
+		}
+	}
+
+	return protocol.BotGroupSendResponse{
+		Message:   msg,
+		WokenBots: woken,
+		AgentIDs:  agentIDs,
+	}, nil
+}
+
+// --- Who Can Ask (Access Control) & Connectors ---
+
+func (s *Service) ListAccessRules(idOrHandle string) ([]protocol.BotAccessRule, error) {
+	b, err := s.GetBot(idOrHandle)
+	if err != nil {
+		return nil, err
+	}
+	return s.deps.Store.ListBotAccessRules(b.ID)
+}
+
+func (s *Service) AddAccessRule(rule protocol.BotAccessRule) (protocol.BotAccessRule, error) {
+	b, err := s.GetBot(rule.BotID)
+	if err != nil {
+		return protocol.BotAccessRule{}, err
+	}
+	rule.BotID = b.ID
+	rule.Principal = strings.TrimSpace(rule.Principal)
+	if rule.Principal == "" {
+		return protocol.BotAccessRule{}, errors.New("principal is required")
+	}
+	if rule.Source == "" {
+		rule.Source = protocol.BotConnectorSlack
+	}
+	if rule.ID == "" {
+		rule.ID = "acc-" + uuid.NewString()[:8]
+	}
+	if rule.DisplayName == "" {
+		rule.DisplayName = rule.Principal
+	}
+	return s.deps.Store.SaveBotAccessRule(rule)
+}
+
+func (s *Service) RemoveAccessRule(id string) error {
+	return s.deps.Store.DeleteBotAccessRule(id)
+}
+
+// KeepOnlyMe revokes every external Who Can Ask rule on a bot immediately.
+func (s *Service) KeepOnlyMe(idOrHandle string) error {
+	b, err := s.GetBot(idOrHandle)
+	if err != nil {
+		return err
+	}
+	return s.deps.Store.ClearBotAccessRules(b.ID)
+}
+
+// CheckCallerAllowed enforces Who Can Ask: owner is always allowed; external principals must appear in the bot's allowlist.
+func (s *Service) CheckCallerAllowed(botID string, source protocol.BotConnectorKind, principal string, isOwner bool) (bool, error) {
+	if isOwner {
+		return true, nil
+	}
+	rules, err := s.ListAccessRules(botID)
+	if err != nil {
+		return false, err
+	}
+	needle := strings.ToLower(strings.TrimSpace(principal))
+	for _, r := range rules {
+		if r.Source == source && strings.ToLower(strings.TrimSpace(r.Principal)) == needle {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (s *Service) ListConnectors(idOrHandle string) ([]protocol.BotConnector, error) {
+	b, err := s.GetBot(idOrHandle)
+	if err != nil {
+		return nil, err
+	}
+	return s.deps.Store.ListBotConnectors(b.ID)
+}
+
+func (s *Service) UpsertConnector(conn protocol.BotConnector) (protocol.BotConnector, error) {
+	b, err := s.GetBot(conn.BotID)
+	if err != nil {
+		return protocol.BotConnector{}, err
+	}
+	conn.BotID = b.ID
+	if conn.ID == "" {
+		conn.ID = "conn-" + uuid.NewString()[:8]
+	}
+	if conn.HowToAsk == "" {
+		conn.HowToAsk = protocol.FormatBotHowToAsk(conn.Kind, b.Handle, conn.ChannelOrRepo)
+	}
+	var secret string
+	if conn.Kind == protocol.BotConnectorWebhook {
+		existing, prevSecret, ok, _ := s.deps.Store.GetBotConnector(conn.ID)
+		if ok && prevSecret != "" {
+			secret = prevSecret
+			conn.WebhookKeyHint = existing.WebhookKeyHint
+		} else {
+			secret = generateWebhookSecret()
+			conn.WebhookKeyHint = maskSecret(secret)
+		}
+		conn.SigningEnabled = true
+		conn.WebhookURL = s.webhookURL(b.ID, conn.ID)
+	}
+	return s.deps.Store.SaveBotConnector(conn, secret)
+}
+
+func (s *Service) RotateConnectorKey(connectorID string) (protocol.BotConnectorRotateKeyResponse, error) {
+	conn, _, ok, err := s.deps.Store.GetBotConnector(connectorID)
+	if err != nil {
+		return protocol.BotConnectorRotateKeyResponse{}, err
+	}
+	if !ok {
+		return protocol.BotConnectorRotateKeyResponse{}, fmt.Errorf("connector %q not found", connectorID)
+	}
+	secret := generateWebhookSecret()
+	conn.WebhookKeyHint = maskSecret(secret)
+	conn.SigningEnabled = true
+	conn.WebhookURL = s.webhookURL(conn.BotID, conn.ID)
+	saved, err := s.deps.Store.SaveBotConnector(conn, secret)
+	if err != nil {
+		return protocol.BotConnectorRotateKeyResponse{}, err
+	}
+	return protocol.BotConnectorRotateKeyResponse{
+		Connector:     saved,
+		WebhookSecret: secret,
+	}, nil
+}
+
+func (s *Service) DeleteConnector(id string) error {
+	return s.deps.Store.DeleteBotConnector(id)
+}
+
+// VerifyWebhook validates the connector, paused state, and HMAC-SHA256 signature without invoking the bot.
+func (s *Service) VerifyWebhook(botID, connectorID, signatureHeader string, body []byte) error {
+	conn, secret, ok, err := s.deps.Store.GetBotConnector(connectorID)
+	if err != nil || !ok || conn.BotID != botID {
+		return errors.New("webhook connector not found")
+	}
+	if !conn.Enabled {
+		return errors.New("webhook connector is paused")
+	}
+	if !conn.SigningEnabled || secret == "" {
+		return errors.New("webhook signing key is not configured")
+	}
+	if !verifyHMACSHA256(secret, body, signatureHeader) {
+		return errors.New("invalid webhook signature")
+	}
+	return nil
+}
+
+// HandleWebhook verifies HMAC-SHA256 signature and invokes the bot with untrusted data framing.
+func (s *Service) HandleWebhook(ctx context.Context, botID, connectorID, signatureHeader string, body []byte) (protocol.BotChatResponse, error) {
+	if err := s.VerifyWebhook(botID, connectorID, signatureHeader, body); err != nil {
+		return protocol.BotChatResponse{}, err
+	}
+	return s.Chat(ctx, protocol.BotChatRequest{
+		BotID:          botID,
+		Prompt:         string(body),
+		Source:         "webhook:" + connectorID,
+		UntrustedInput: true,
+	})
+}
+
+// --- Safe Import from Another Bot App / Folder ---
+
+func (s *Service) ScanImport(req protocol.BotImportScanRequest) (protocol.BotImportPlan, error) {
+	return ScanImportDir(req)
+}
+
+func (s *Service) ApplyImport(req protocol.BotImportApplyRequest) (protocol.BotImportApplyResponse, error) {
+	plan, err := ScanImportDir(protocol.BotImportScanRequest{
+		SourceDir:   req.SourceDir,
+		PastedReply: req.PastedReply,
+	})
+	if err != nil {
+		return protocol.BotImportApplyResponse{}, err
+	}
+	excluded := make(map[string]bool, len(req.Exclude))
+	for _, ex := range req.Exclude {
+		excluded[strings.ToLower(strings.TrimSpace(ex))] = true
+	}
+
+	name := firstNonEmpty(strings.TrimSpace(req.Name), plan.SuggestedName)
+	handle := protocol.NormalizeBotHandle(req.Handle)
+	if handle == "" {
+		if strings.TrimSpace(req.Name) != "" {
+			handle = protocol.NormalizeBotHandle(req.Name)
+		} else {
+			handle = plan.SuggestedHandle
+		}
+	}
+	bot, err := s.CreateBot(protocol.BotCreateRequest{
+		Name:     name,
+		Handle:   handle,
+		Provider: req.Provider,
+		Model:    req.Model,
+	})
+	if err != nil {
+		return protocol.BotImportApplyResponse{}, err
+	}
+
+	var soulParts, memParts []string
+	pausedSchedules := 0
+	for _, entry := range plan.ComesOver {
+		if excluded[strings.ToLower(entry.Source)] || excluded[strings.ToLower(entry.Label)] {
+			continue
+		}
+		switch entry.Kind {
+		case "soul":
+			soulParts = append(soulParts, entry.Content)
+		case "memory":
+			memParts = append(memParts, entry.Content)
+		case "topic":
+			_, _ = WriteMemoryTopic(bot.Dir, entry.Label, entry.Content)
+		case "skill":
+			_, _ = WriteSkill(bot.Dir, entry.Label, entry.Content)
+		case "schedule":
+			if s.deps.CreateSchedule != nil {
+				_, scErr := s.deps.CreateSchedule(protocol.Schedule{
+					ID:       "sched-bot-" + uuid.NewString()[:8],
+					Name:     fmt.Sprintf("[%s] Imported schedule", bot.Name),
+					Cron:     entry.Label,
+					Cwd:      bot.Dir,
+					Provider: bot.Provider,
+					Model:    bot.Model,
+					Mode:     mapBotPermToAgentMode(bot.PermissionMode),
+					Prompt:   entry.Content,
+					Paused:   true, // Imported schedules always start paused.
+				})
+				if scErr == nil {
+					pausedSchedules++
+				}
+			}
+		}
+	}
+
+	if len(soulParts) > 0 {
+		_ = WriteSoul(bot.Dir, strings.Join(soulParts, "\n\n---\n\n"))
+	}
+	if len(memParts) > 0 {
+		_, _ = WriteMemory(bot.Dir, strings.Join(memParts, "\n\n"), false)
+	}
+
+	memSnap, err := ReadMemorySnapshot(bot.ID, bot.Dir)
+	if err != nil {
+		return protocol.BotImportApplyResponse{}, err
+	}
+	return protocol.BotImportApplyResponse{
+		Bot:             bot,
+		Plan:            plan,
+		Memory:          memSnap,
+		PausedSchedules: pausedSchedules,
+	}, nil
+}
+
+func (s *Service) webhookURL(botID, connectorID string) string {
+	base := "http://127.0.0.1:6767"
+	if s.deps.BaseURL != nil {
+		if b := strings.TrimRight(strings.TrimSpace(s.deps.BaseURL()), "/"); b != "" {
+			base = b
+		}
+	}
+	return fmt.Sprintf("%s/hooks/bots/%s/%s", base, botID, connectorID)
+}
+
+func mapBotPermToAgentMode(perm protocol.BotPermissionMode) string {
+	switch perm {
+	case protocol.BotPermAsk:
+		return "ask"
+	case protocol.BotPermAcceptEdits:
+		return "accept_edits"
+	case protocol.BotPermAuto:
+		return "auto"
+	case protocol.BotPermFull:
+		return "full"
+	default:
+		return "ask"
+	}
+}
+
+func generateWebhookSecret() string {
+	var buf [24]byte
+	_, _ = rand.Read(buf[:])
+	return "kaji_wh_" + hex.EncodeToString(buf[:])
+}
+
+func maskSecret(secret string) string {
+	if len(secret) <= 8 {
+		return "****"
+	}
+	return secret[:6] + "…" + secret[len(secret)-4:]
+}
+
+func verifyHMACSHA256(secret string, body []byte, sigHeader string) bool {
+	sig := strings.TrimSpace(sigHeader)
+	sig = strings.TrimPrefix(sig, "sha256=")
+	got, err := hex.DecodeString(sig)
+	if err != nil {
+		return false
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write(body)
+	return hmac.Equal(got, mac.Sum(nil))
+}
+
+func formatReassignBody(prefix, note string) string {
+	n := strings.TrimSpace(note)
+	if n == "" {
+		return prefix
+	}
+	return prefix + ": " + n
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if s := strings.TrimSpace(v); s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+// ResolveImportPath helper for callers checking bot folder presence.
+func ResolveImportPath(dir string) string {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return dir
+	}
+	return abs
+}

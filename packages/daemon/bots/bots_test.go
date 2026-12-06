@@ -1,0 +1,293 @@
+//go:build !js
+
+package bots
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/yldm/kaji/packages/daemon/store"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+func newTestBotsService(t *testing.T) (*Service, *[]protocol.Schedule) {
+	t.Helper()
+	home := t.TempDir()
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	var createdSchedules []protocol.Schedule
+	svc := NewService(Deps{
+		HomeDir: home,
+		Store:   st,
+		Config: func() protocol.DaemonConfig {
+			return protocol.DaemonConfig{DefaultProvider: "demo"}
+		},
+		BaseURL: func() string { return "http://127.0.0.1:6767" },
+		CreateSchedule: func(sc protocol.Schedule) (protocol.Schedule, error) {
+			createdSchedules = append(createdSchedules, sc)
+			return sc, nil
+		},
+	})
+	return svc, &createdSchedules
+}
+
+func TestBuiltinTemplatesCountAndSkills(t *testing.T) {
+	templates := BuiltinTemplates()
+	if len(templates) != 24 {
+		t.Fatalf("len(BuiltinTemplates) = %d, want 24", len(templates))
+	}
+	seen := make(map[string]bool)
+	for _, tmpl := range templates {
+		if seen[tmpl.ID] {
+			t.Fatalf("duplicate template id %q", tmpl.ID)
+		}
+		seen[tmpl.ID] = true
+		for _, skill := range tmpl.Skills {
+			if _, ok := TemplateSkills[skill]; !ok {
+				t.Fatalf("template %q references missing skill %q", tmpl.ID, skill)
+			}
+		}
+	}
+}
+
+func TestCreateFromTemplateCreatesFilesSkillsAndPausedSchedules(t *testing.T) {
+	svc, schedules := newTestBotsService(t)
+	bot, err := svc.CreateBot(protocol.BotCreateRequest{
+		Name:       "Scout",
+		TemplateID: "ci-failures",
+	})
+	if err != nil {
+		t.Fatalf("CreateBot: %v", err)
+	}
+	if bot.Handle != "scout" {
+		t.Fatalf("handle = %q, want scout", bot.Handle)
+	}
+	if len(*schedules) != 1 || !(*schedules)[0].Paused {
+		t.Fatalf("expected 1 paused schedule from ci-failures template, got %+v", *schedules)
+	}
+	snap, err := svc.GetMemory(bot.ID)
+	if err != nil {
+		t.Fatalf("GetMemory: %v", err)
+	}
+	if !strings.Contains(snap.Soul, "Scout") || len(snap.Skills) != 1 || snap.Skills[0].Slug != "ci-failure-triage" {
+		t.Fatalf("unexpected memory snapshot: %+v", snap)
+	}
+}
+
+func TestMemoryUpkeepAndUndo(t *testing.T) {
+	svc, _ := newTestBotsService(t)
+	bot, err := svc.CreateBot(protocol.BotCreateRequest{Name: "Atlas"})
+	if err != nil {
+		t.Fatalf("CreateBot: %v", err)
+	}
+	origSnap, _ := svc.GetMemory(bot.ID)
+	_, err = svc.UpsertItem(protocol.BotItem{
+		BotID:  bot.ID,
+		Title:  "Fix Safari checkout",
+		Status: protocol.BotItemNeedsYou,
+	})
+	if err != nil {
+		t.Fatalf("UpsertItem: %v", err)
+	}
+
+	res, err := svc.RunMemoryUpkeep(context.Background(), bot.ID)
+	if err != nil {
+		t.Fatalf("RunMemoryUpkeep: %v", err)
+	}
+	if !res.Changed || !res.Snapshot.CanUndoMemory {
+		t.Fatalf("expected memory change with undo available, got %+v", res)
+	}
+	if !strings.Contains(res.Snapshot.Memory, "Fix Safari checkout") {
+		t.Fatalf("expected upkeep digest in memory, got:\n%s", res.Snapshot.Memory)
+	}
+
+	undone, err := svc.UndoMemory(bot.ID)
+	if err != nil {
+		t.Fatalf("UndoMemory: %v", err)
+	}
+	if undone.CanUndoMemory {
+		t.Fatalf("expected CanUndoMemory=false after undo")
+	}
+	if strings.TrimSpace(undone.Memory) != strings.TrimSpace(origSnap.Memory) {
+		t.Fatalf("memory after undo did not match original:\ngot: %q\nwant: %q", undone.Memory, origSnap.Memory)
+	}
+}
+
+func TestBotItemsReplyReassignAndLookAround(t *testing.T) {
+	svc, _ := newTestBotsService(t)
+	scout, _ := svc.CreateBot(protocol.BotCreateRequest{Name: "Scout"})
+	fixer, _ := svc.CreateBot(protocol.BotCreateRequest{Name: "Fixer"})
+
+	item, err := svc.UpsertItem(protocol.BotItem{
+		BotID:            scout.ID,
+		Title:            "Ship feature behind flag?",
+		Status:           protocol.BotItemNeedsYou,
+		SuggestedReplies: []string{"Ship to 10%", "Hold"},
+	})
+	if err != nil {
+		t.Fatalf("UpsertItem: %v", err)
+	}
+
+	replied, err := svc.ReplyItem(context.Background(), protocol.BotItemReplyRequest{
+		ItemID: item.ID,
+		Reply:  "Ship to 10%",
+	})
+	if err != nil {
+		t.Fatalf("ReplyItem: %v", err)
+	}
+	if replied.Status != protocol.BotItemInProgress || len(replied.Comments) != 1 {
+		t.Fatalf("unexpected replied item: %+v", replied)
+	}
+
+	reassigned, err := svc.ReassignItem(context.Background(), protocol.BotItemReassignRequest{
+		ItemID:       item.ID,
+		AssigneeType: "bot",
+		AssigneeID:   fixer.Handle,
+		Note:         "Please open the PR",
+	})
+	if err != nil {
+		t.Fatalf("ReassignItem: %v", err)
+	}
+	if reassigned.BotID != fixer.ID || reassigned.AssigneeID != fixer.ID {
+		t.Fatalf("expected item assigned to fixer %s, got %+v", fixer.ID, reassigned)
+	}
+
+	// Planned item triggers a read-only Look Around suggestion.
+	_, _ = svc.UpsertItem(protocol.BotItem{
+		BotID:  scout.ID,
+		Title:  "Audit stale worktrees",
+		Status: protocol.BotItemPlanned,
+	})
+	lookRes, err := svc.RunLookAround(context.Background(), scout.ID)
+	if err != nil {
+		t.Fatalf("RunLookAround: %v", err)
+	}
+	if len(lookRes.Suggestions) == 0 {
+		t.Fatalf("expected at least 1 Look Around suggestion")
+	}
+	accepted, err := svc.AcceptSuggestion(context.Background(), lookRes.Suggestions[0].ID)
+	if err != nil || accepted.Status != protocol.BotItemInProgress {
+		t.Fatalf("AcceptSuggestion = %+v, err=%v", accepted, err)
+	}
+}
+
+func TestBotGroupMentionsAndDistinctNames(t *testing.T) {
+	svc, _ := newTestBotsService(t)
+	scout, _ := svc.CreateBot(protocol.BotCreateRequest{Name: "Scout"})
+	ops, _ := svc.CreateBot(protocol.BotCreateRequest{Name: "Ops"})
+
+	grp, err := svc.UpsertGroup(protocol.BotGroup{
+		Name:         "Release War Room",
+		MemberBotIDs: []string{scout.Handle, ops.Handle},
+	})
+	if err != nil {
+		t.Fatalf("UpsertGroup: %v", err)
+	}
+
+	sent, err := svc.SendGroupMessage(context.Background(), protocol.BotGroupSendRequest{
+		GroupID: grp.ID,
+		Content: "@scout check failing tests and @ops prepare rollback notes",
+	})
+	if err != nil {
+		t.Fatalf("SendGroupMessage: %v", err)
+	}
+	if len(sent.WokenBots) != 2 {
+		t.Fatalf("WokenBots = %v, want 2 bots", sent.WokenBots)
+	}
+}
+
+func TestWhoCanAskAndWebhookSignatureVerification(t *testing.T) {
+	svc, _ := newTestBotsService(t)
+	bot, _ := svc.CreateBot(protocol.BotCreateRequest{Name: "Guard"})
+
+	allowed, err := svc.CheckCallerAllowed(bot.ID, protocol.BotConnectorSlack, "maya", false)
+	if err != nil || allowed {
+		t.Fatalf("expected non-owner caller refused by default, allowed=%v err=%v", allowed, err)
+	}
+	_, err = svc.AddAccessRule(protocol.BotAccessRule{
+		BotID:     bot.ID,
+		Source:    protocol.BotConnectorSlack,
+		Principal: "maya",
+	})
+	if err != nil {
+		t.Fatalf("AddAccessRule: %v", err)
+	}
+	allowed, _ = svc.CheckCallerAllowed(bot.ID, protocol.BotConnectorSlack, "maya", false)
+	if !allowed {
+		t.Fatalf("expected allowlisted caller maya to be permitted")
+	}
+	if err := svc.KeepOnlyMe(bot.ID); err != nil {
+		t.Fatalf("KeepOnlyMe: %v", err)
+	}
+	allowed, _ = svc.CheckCallerAllowed(bot.ID, protocol.BotConnectorSlack, "maya", false)
+	if allowed {
+		t.Fatalf("expected KeepOnlyMe to revoke maya")
+	}
+
+	conn, err := svc.UpsertConnector(protocol.BotConnector{
+		BotID:   bot.ID,
+		Kind:    protocol.BotConnectorWebhook,
+		Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("UpsertConnector: %v", err)
+	}
+	rot, err := svc.RotateConnectorKey(conn.ID)
+	if err != nil || !strings.HasPrefix(rot.WebhookSecret, "kaji_wh_") {
+		t.Fatalf("RotateConnectorKey: %+v err=%v", rot, err)
+	}
+	body := []byte(`{"deploy":"failed"}`)
+	mac := hmac.New(sha256.New, []byte(rot.WebhookSecret))
+	mac.Write(body)
+	goodSig := "sha256=" + hex.EncodeToString(mac.Sum(nil))
+	if !verifyHMACSHA256(rot.WebhookSecret, body, goodSig) {
+		t.Fatalf("expected valid HMAC signature to verify")
+	}
+	if verifyHMACSHA256(rot.WebhookSecret, body, "sha256=deadbeef") {
+		t.Fatalf("expected invalid HMAC signature to fail")
+	}
+}
+
+func TestSafeImportSkipsSecretsAndPausesSchedules(t *testing.T) {
+	svc, schedules := newTestBotsService(t)
+	src := t.TempDir()
+	_ = os.WriteFile(filepath.Join(src, "SOUL.md"), []byte("# Legacy Helper\nAPI_KEY=sk-1234567890abcdef123456\nHelps triage Telegram messages."), 0o600)
+	_ = os.WriteFile(filepath.Join(src, "MEMORY.md"), []byte("Owner prefers Go.\nSLACK_TOKEN=xoxb-123456789012-abcdef"), 0o600)
+	_ = os.WriteFile(filepath.Join(src, ".env"), []byte("OPENAI_API_KEY=sk-secret"), 0o600)
+	_ = os.WriteFile(filepath.Join(src, "auth.json"), []byte(`{"token":"secret"}`), 0o600)
+	_ = os.WriteFile(filepath.Join(src, "schedules.txt"), []byte("0 9 * * 1-5 Check open PRs\n"), 0o600)
+
+	plan, err := svc.ScanImport(protocol.BotImportScanRequest{SourceDir: src})
+	if err != nil {
+		t.Fatalf("ScanImport: %v", err)
+	}
+	if plan.SkippedSecrets < 2 {
+		t.Fatalf("expected at least 2 skipped secret files (.env, auth.json), got %d", plan.SkippedSecrets)
+	}
+	if plan.RedactedLines < 2 {
+		t.Fatalf("expected at least 2 redacted secret lines, got %d", plan.RedactedLines)
+	}
+
+	res, err := svc.ApplyImport(protocol.BotImportApplyRequest{
+		SourceDir: src,
+		Name:      "Migrated",
+	})
+	if err != nil {
+		t.Fatalf("ApplyImport: %v", err)
+	}
+	if strings.Contains(res.Memory.Soul, "sk-123456") || strings.Contains(res.Memory.Memory, "xoxb-") {
+		t.Fatalf("secret leaked into imported bot files: %+v", res.Memory)
+	}
+	if res.PausedSchedules != 1 || len(*schedules) != 1 || !(*schedules)[0].Paused {
+		t.Fatalf("expected 1 paused imported schedule, got pausedSchedules=%d schedules=%+v", res.PausedSchedules, *schedules)
+	}
+}

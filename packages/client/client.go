@@ -69,6 +69,11 @@ type EventHandlers struct {
 	OnBrowserAutomation func(protocol.BrowserAutomationRequest)
 	// OnUsageUpdate receives one provider's usage snapshot after a running agent observed newer account usage.
 	OnUsageUpdate func(protocol.UsageSnapshot)
+	// Orca Bots push events.
+	OnBotChanged           func(protocol.BotChangedEvent)
+	OnBotItemChanged       func(protocol.BotItem)
+	OnBotGroupMessage      func(protocol.BotGroupMessage)
+	OnBotSuggestionChanged func(protocol.BotSuggestion)
 }
 
 type pendingRPC struct {
@@ -560,6 +565,34 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 			var snap protocol.UsageSnapshot
 			if json.Unmarshal(sm.Data, &snap) == nil {
 				c.handlers.OnUsageUpdate(snap)
+			}
+		}
+	case protocol.MsgBotChangedEvent:
+		if c.handlers.OnBotChanged != nil {
+			var ev protocol.BotChangedEvent
+			if json.Unmarshal(sm.Data, &ev) == nil {
+				c.handlers.OnBotChanged(ev)
+			}
+		}
+	case protocol.MsgBotItemChangedEvent:
+		if c.handlers.OnBotItemChanged != nil {
+			var item protocol.BotItem
+			if json.Unmarshal(sm.Data, &item) == nil {
+				c.handlers.OnBotItemChanged(item)
+			}
+		}
+	case protocol.MsgBotGroupMessageEvent:
+		if c.handlers.OnBotGroupMessage != nil {
+			var msg protocol.BotGroupMessage
+			if json.Unmarshal(sm.Data, &msg) == nil {
+				c.handlers.OnBotGroupMessage(msg)
+			}
+		}
+	case protocol.MsgBotSuggestionChangedEvent:
+		if c.handlers.OnBotSuggestionChanged != nil {
+			var sug protocol.BotSuggestion
+			if json.Unmarshal(sm.Data, &sug) == nil {
+				c.handlers.OnBotSuggestionChanged(sug)
 			}
 		}
 	default:

@@ -1,0 +1,974 @@
+package state
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// BotTab identifies the active tab inside a bot's workspace screen.
+type BotTab string
+
+const (
+	BotTabHome   BotTab = "home"
+	BotTabItems  BotTab = "items"
+	BotTabMemory BotTab = "memory"
+	BotTabAccess BotTab = "access"
+)
+
+// BotsState holds the reactive UI state for Orca Bots: bots, multi-bot groups, templates,
+// work items, Look Around suggestions, Soul/Memory files, connectors, Who Can Ask rules,
+// and modal/import state.
+type BotsState struct {
+	app *AppState
+
+	Bots      *core.Signal[[]protocol.Bot]
+	Groups    *core.Signal[[]protocol.BotGroup]
+	Templates *core.Signal[[]protocol.BotTemplate]
+
+	SelectedBotID   *core.Signal[string]
+	SelectedGroupID *core.Signal[string]
+	ActiveTab       *core.Signal[BotTab]
+
+	Items         *core.Signal[[]protocol.BotItem]
+	Suggestions   *core.Signal[[]protocol.BotSuggestion]
+	Memory        *core.Signal[*protocol.BotMemorySnapshot]
+	AccessRules   *core.Signal[[]protocol.BotAccessRule]
+	Connectors    *core.Signal[[]protocol.BotConnector]
+	GroupMessages *core.Signal[[]protocol.BotGroupMessage]
+
+	NewBotOpen           *core.Signal[bool]
+	NewBotTab            *core.Signal[string] // "scratch" | "templates" | "import"
+	NewBotGroupOpen      *core.Signal[bool]
+	ImportPlan           *core.Signal[*protocol.BotImportPlan]
+	RotatedWebhookSecret *core.Signal[string]
+	Busy                 *core.Signal[bool]
+}
+
+func newBotsState(cx *core.Scope, app *AppState) *BotsState {
+	return &BotsState{
+		app:                  app,
+		Bots:                 core.NewSignalFunc(cx, []protocol.Bot(nil), nil),
+		Groups:               core.NewSignalFunc(cx, []protocol.BotGroup(nil), nil),
+		Templates:            core.NewSignalFunc(cx, []protocol.BotTemplate(nil), nil),
+		SelectedBotID:        core.NewSignal(cx, ""),
+		SelectedGroupID:      core.NewSignal(cx, ""),
+		ActiveTab:            core.NewSignal(cx, BotTabHome),
+		Items:                core.NewSignalFunc(cx, []protocol.BotItem(nil), nil),
+		Suggestions:          core.NewSignalFunc(cx, []protocol.BotSuggestion(nil), nil),
+		Memory:               core.NewSignalFunc(cx, (*protocol.BotMemorySnapshot)(nil), nil),
+		AccessRules:          core.NewSignalFunc(cx, []protocol.BotAccessRule(nil), nil),
+		Connectors:           core.NewSignalFunc(cx, []protocol.BotConnector(nil), nil),
+		GroupMessages:        core.NewSignalFunc(cx, []protocol.BotGroupMessage(nil), nil),
+		NewBotOpen:           core.NewSignal(cx, false),
+		NewBotTab:            core.NewSignal(cx, "templates"),
+		NewBotGroupOpen:      core.NewSignal(cx, false),
+		ImportPlan:           core.NewSignalFunc(cx, (*protocol.BotImportPlan)(nil), nil),
+		RotatedWebhookSecret: core.NewSignal(cx, ""),
+		Busy:                 core.NewSignal(cx, false),
+	}
+}
+
+// Enabled reports whether Orca Bots are enabled on the active daemon (tracked).
+func (b *BotsState) Enabled() bool {
+	return b.app.DaemonConfig.Get().Bots.EffectiveEnabled()
+}
+
+// SelectedBot returns the currently selected bot, or nil (tracked).
+func (b *BotsState) SelectedBot() *protocol.Bot {
+	id := b.SelectedBotID.Get()
+	if id == "" {
+		return nil
+	}
+	for _, bot := range b.Bots.Get() {
+		if bot.ID == id {
+			cp := bot
+			return &cp
+		}
+	}
+	return nil
+}
+
+// SelectedGroup returns the currently selected bot group, or nil (tracked).
+func (b *BotsState) SelectedGroup() *protocol.BotGroup {
+	id := b.SelectedGroupID.Get()
+	if id == "" {
+		return nil
+	}
+	for _, g := range b.Groups.Get() {
+		if g.ID == id {
+			cp := g
+			return &cp
+		}
+	}
+	return nil
+}
+
+// OpenNewBot opens the New Bot dialog on the requested tab ("scratch", "templates", or "import").
+func (b *BotsState) OpenNewBot(tab string) {
+	if tab == "" {
+		tab = "templates"
+	}
+	b.NewBotTab.Set(tab)
+	b.ImportPlan.Set(nil)
+	b.NewBotOpen.Set(true)
+	if len(b.Templates.GetUntracked()) == 0 {
+		b.Refresh()
+	}
+}
+
+// SelectBot navigates to a bot's workspace screen and loads its items, suggestions, memory, access rules, and connectors.
+func (b *BotsState) SelectBot(botID string) {
+	b.SelectedGroupID.Set("")
+	b.SelectedBotID.Set(botID)
+	b.RotatedWebhookSecret.Set("")
+	b.app.ActiveNav.Set(NavBotHub)
+	if botID != "" {
+		b.LoadBotDetails(botID)
+	}
+}
+
+// SelectGroup navigates to a multi-bot group screen and loads its shared messages.
+func (b *BotsState) SelectGroup(groupID string) {
+	b.SelectedBotID.Set("")
+	b.SelectedGroupID.Set(groupID)
+	b.app.ActiveNav.Set(NavBotHub)
+	if groupID != "" {
+		b.LoadGroupMessages(groupID)
+	}
+}
+
+// Refresh fetches bots, groups, and built-in templates from the daemon.
+func (b *BotsState) Refresh() {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		botsList, bErr := cl.ListBots(ctx)
+		groupsList, gErr := cl.ListBotGroups(ctx)
+		tpls, tErr := cl.ListBotTemplates(ctx)
+		b.app.Scope.Post(func() {
+			b.app.Scope.Batch(func() {
+				if bErr == nil {
+					b.Bots.Set(botsList)
+				}
+				if gErr == nil {
+					b.Groups.Set(groupsList)
+				}
+				if tErr == nil {
+					b.Templates.Set(tpls)
+				}
+			})
+			if id := b.SelectedBotID.GetUntracked(); id != "" {
+				b.LoadBotDetails(id)
+			} else if gid := b.SelectedGroupID.GetUntracked(); gid != "" {
+				b.LoadGroupMessages(gid)
+			}
+		})
+	}()
+}
+
+// LoadBotDetails loads items, suggestions, memory snapshot, access rules, and connectors for botID.
+func (b *BotsState) LoadBotDetails(botID string) {
+	cl := b.app.Client()
+	if cl == nil || botID == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		items, iErr := cl.ListBotItems(ctx, protocol.BotItemListRequest{BotID: botID, IncludeClosed: true})
+		sugs, sErr := cl.ListBotSuggestions(ctx, botID, false)
+		mem, mErr := cl.GetBotMemory(ctx, botID)
+		rules, rErr := cl.ListBotAccessRules(ctx, botID)
+		conns, cErr := cl.ListBotConnectors(ctx, botID)
+		b.app.Scope.Post(func() {
+			if b.SelectedBotID.GetUntracked() != botID {
+				return
+			}
+			b.app.Scope.Batch(func() {
+				if iErr == nil {
+					b.Items.Set(items)
+				}
+				if sErr == nil {
+					b.Suggestions.Set(sugs)
+				}
+				if mErr == nil {
+					cp := mem
+					b.Memory.Set(&cp)
+				}
+				if rErr == nil {
+					b.AccessRules.Set(rules)
+				}
+				if cErr == nil {
+					b.Connectors.Set(conns)
+				}
+			})
+		})
+	}()
+}
+
+// LoadGroupMessages loads recent messages for a bot group.
+func (b *BotsState) LoadGroupMessages(groupID string) {
+	cl := b.app.Client()
+	if cl == nil || groupID == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		msgs, err := cl.ListBotGroupMessages(ctx, groupID, 100)
+		b.app.Scope.Post(func() {
+			if err == nil && b.SelectedGroupID.GetUntracked() == groupID {
+				b.GroupMessages.Set(msgs)
+			}
+		})
+	}()
+}
+
+// ApplyBotChanged handles real-time bot.changed broadcast events.
+func (b *BotsState) ApplyBotChanged(ev protocol.BotChangedEvent) {
+	list := append([]protocol.Bot(nil), b.Bots.GetUntracked()...)
+	if ev.Deleted {
+		list = slices.DeleteFunc(list, func(x protocol.Bot) bool { return x.ID == ev.BotID })
+		b.Bots.Set(list)
+		if b.SelectedBotID.GetUntracked() == ev.BotID {
+			b.SelectedBotID.Set("")
+		}
+		return
+	}
+	if ev.Bot == nil {
+		return
+	}
+	replaced := false
+	for i := range list {
+		if list[i].ID == ev.Bot.ID {
+			list[i] = *ev.Bot
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		list = append(list, *ev.Bot)
+	}
+	b.Bots.Set(list)
+}
+
+// ApplyItemChanged handles real-time bot.item.changed broadcast events.
+func (b *BotsState) ApplyItemChanged(item protocol.BotItem) {
+	if b.SelectedBotID.GetUntracked() != item.BotID {
+		return
+	}
+	list := append([]protocol.BotItem(nil), b.Items.GetUntracked()...)
+	replaced := false
+	for i := range list {
+		if list[i].ID == item.ID {
+			list[i] = item
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		list = append([]protocol.BotItem{item}, list...)
+	}
+	b.Items.Set(list)
+}
+
+// ApplyGroupMessage handles real-time bot.group.message broadcast events.
+func (b *BotsState) ApplyGroupMessage(msg protocol.BotGroupMessage) {
+	if b.SelectedGroupID.GetUntracked() != msg.GroupID {
+		return
+	}
+	list := append([]protocol.BotGroupMessage(nil), b.GroupMessages.GetUntracked()...)
+	for _, existing := range list {
+		if existing.ID == msg.ID {
+			return
+		}
+	}
+	list = append(list, msg)
+	b.GroupMessages.Set(list)
+}
+
+// ApplySuggestionChanged handles real-time bot.suggestion.changed broadcast events.
+func (b *BotsState) ApplySuggestionChanged(sug protocol.BotSuggestion) {
+	if b.SelectedBotID.GetUntracked() != sug.BotID {
+		return
+	}
+	list := append([]protocol.BotSuggestion(nil), b.Suggestions.GetUntracked()...)
+	if sug.Status != protocol.BotSuggestionOpen {
+		list = slices.DeleteFunc(list, func(x protocol.BotSuggestion) bool { return x.ID == sug.ID })
+		b.Suggestions.Set(list)
+		return
+	}
+	replaced := false
+	for i := range list {
+		if list[i].ID == sug.ID {
+			list[i] = sug
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		list = append([]protocol.BotSuggestion{sug}, list...)
+	}
+	b.Suggestions.Set(list)
+}
+
+// CreateBot creates a new bot (from scratch or template) and opens it.
+func (b *BotsState) CreateBot(req protocol.BotCreateRequest, onDone func(protocol.Bot)) {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	b.Busy.Set(true)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		created, err := cl.CreateBot(ctx, req)
+		b.app.Scope.Post(func() {
+			b.Busy.Set(false)
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			b.ApplyBotChanged(protocol.BotChangedEvent{BotID: created.ID, Bot: &created})
+			b.NewBotOpen.Set(false)
+			b.SelectBot(created.ID)
+			if onDone != nil {
+				onDone(created)
+			}
+		})
+	}()
+}
+
+// UpdateBot patches a bot's properties.
+func (b *BotsState) UpdateBot(req protocol.BotUpdateRequest) {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		updated, err := cl.UpdateBot(ctx, req)
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			b.ApplyBotChanged(protocol.BotChangedEvent{BotID: updated.ID, Bot: &updated})
+		})
+	}()
+}
+
+// DeleteBot deletes a bot and refreshes the list.
+func (b *BotsState) DeleteBot(botID string, removeFiles bool) {
+	cl := b.app.Client()
+	if cl == nil || botID == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		err := cl.DeleteBot(ctx, botID, removeFiles)
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			b.ApplyBotChanged(protocol.BotChangedEvent{BotID: botID, Deleted: true})
+		})
+	}()
+}
+
+// Chat sends a prompt to a bot's home session.
+func (b *BotsState) Chat(botID, prompt string) {
+	cl := b.app.Client()
+	if cl == nil || strings.TrimSpace(prompt) == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		res, err := cl.ChatBot(ctx, protocol.BotChatRequest{BotID: botID, Prompt: strings.TrimSpace(prompt)})
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			b.ApplyBotChanged(protocol.BotChangedEvent{BotID: res.Bot.ID, Bot: &res.Bot})
+			b.app.NotifyInfo("Sent to @" + res.Bot.Handle)
+		})
+	}()
+}
+
+// SaveSoul updates SOUL.md for the bot.
+func (b *BotsState) SaveSoul(botID, content string) {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		snap, err := cl.SetBotSoul(ctx, botID, content)
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			cp := snap
+			b.Memory.Set(&cp)
+			b.app.NotifyInfo("Saved SOUL.md")
+		})
+	}()
+}
+
+// SaveMemory updates MEMORY.md for the bot.
+func (b *BotsState) SaveMemory(botID, content string) {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		snap, err := cl.SetBotMemory(ctx, botID, content)
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			cp := snap
+			b.Memory.Set(&cp)
+			b.app.NotifyInfo("Saved MEMORY.md")
+		})
+	}()
+}
+
+// SaveTopic updates or deletes a memory/<slug>.md file.
+func (b *BotsState) SaveTopic(botID, slug, content string) {
+	cl := b.app.Client()
+	if cl == nil || strings.TrimSpace(slug) == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		snap, err := cl.SetBotMemoryTopic(ctx, botID, slug, content)
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			cp := snap
+			b.Memory.Set(&cp)
+		})
+	}()
+}
+
+// SaveSkill updates or deletes a skills/<slug>/SKILL.md file.
+func (b *BotsState) SaveSkill(botID, slug, content string) {
+	cl := b.app.Client()
+	if cl == nil || strings.TrimSpace(slug) == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		snap, err := cl.SetBotSkill(ctx, botID, slug, content)
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			cp := snap
+			b.Memory.Set(&cp)
+		})
+	}()
+}
+
+// RunMemoryUpkeep runs a no-tools memory tidy-up pass.
+func (b *BotsState) RunMemoryUpkeep(botID string) {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	b.Busy.Set(true)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		res, err := cl.RunBotMemoryUpkeep(ctx, botID)
+		b.app.Scope.Post(func() {
+			b.Busy.Set(false)
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			cp := res.Snapshot
+			b.Memory.Set(&cp)
+			b.app.NotifyInfo(res.Summary)
+		})
+	}()
+}
+
+// UndoMemory restores the previous MEMORY.md snapshot.
+func (b *BotsState) UndoMemory(botID string) {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		snap, err := cl.UndoBotMemory(ctx, botID)
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			cp := snap
+			b.Memory.Set(&cp)
+			b.app.NotifyInfo("Restored previous MEMORY.md")
+		})
+	}()
+}
+
+// UpsertItem creates or updates a bot work item.
+func (b *BotsState) UpsertItem(item protocol.BotItem) {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		saved, err := cl.UpsertBotItem(ctx, item)
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			b.ApplyItemChanged(saved)
+			b.Refresh()
+		})
+	}()
+}
+
+// ReplyItem answers a Needs You item and wakes the bot.
+func (b *BotsState) ReplyItem(itemID, reply string) {
+	cl := b.app.Client()
+	if cl == nil || strings.TrimSpace(reply) == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		saved, err := cl.ReplyBotItem(ctx, protocol.BotItemReplyRequest{ItemID: itemID, Reply: strings.TrimSpace(reply)})
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			b.ApplyItemChanged(saved)
+			b.Refresh()
+		})
+	}()
+}
+
+// ReassignItem hands an item to the owner or another bot.
+func (b *BotsState) ReassignItem(itemID, assigneeType, assigneeID, note string) {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		saved, err := cl.ReassignBotItem(ctx, protocol.BotItemReassignRequest{
+			ItemID:       itemID,
+			AssigneeType: assigneeType,
+			AssigneeID:   assigneeID,
+			Note:         note,
+		})
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			b.ApplyItemChanged(saved)
+			b.Refresh()
+		})
+	}()
+}
+
+// DeleteItem deletes a work item.
+func (b *BotsState) DeleteItem(itemID string) {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		err := cl.DeleteBotItem(ctx, itemID)
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			list := slices.DeleteFunc(append([]protocol.BotItem(nil), b.Items.GetUntracked()...), func(x protocol.BotItem) bool { return x.ID == itemID })
+			b.Items.Set(list)
+			b.Refresh()
+		})
+	}()
+}
+
+// RunLookAround triggers a read-only Look Around pass.
+func (b *BotsState) RunLookAround(botID string) {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	b.Busy.Set(true)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		res, err := cl.RunBotLookAround(ctx, botID)
+		b.app.Scope.Post(func() {
+			b.Busy.Set(false)
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			b.LoadBotDetails(botID)
+			b.app.NotifyInfo(res.Summary)
+		})
+	}()
+}
+
+// AcceptSuggestion turns an open suggestion into an active work item.
+func (b *BotsState) AcceptSuggestion(suggestionID string) {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		item, err := cl.AcceptBotSuggestion(ctx, suggestionID)
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			b.ApplyItemChanged(item)
+			if id := b.SelectedBotID.GetUntracked(); id != "" {
+				b.LoadBotDetails(id)
+			}
+			b.Refresh()
+		})
+	}()
+}
+
+// DismissSuggestion dismisses a Look Around suggestion.
+func (b *BotsState) DismissSuggestion(suggestionID string) {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		sug, err := cl.DismissBotSuggestion(ctx, suggestionID)
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			b.ApplySuggestionChanged(sug)
+		})
+	}()
+}
+
+// CreateGroup creates or updates a bot group and navigates to it.
+func (b *BotsState) CreateGroup(g protocol.BotGroup) {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		saved, err := cl.UpsertBotGroup(ctx, g)
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			list := append([]protocol.BotGroup(nil), b.Groups.GetUntracked()...)
+			replaced := false
+			for i := range list {
+				if list[i].ID == saved.ID {
+					list[i] = saved
+					replaced = true
+					break
+				}
+			}
+			if !replaced {
+				list = append(list, saved)
+			}
+			b.Groups.Set(list)
+			b.NewBotGroupOpen.Set(false)
+			b.SelectGroup(saved.ID)
+		})
+	}()
+}
+
+// DeleteGroup removes a bot group.
+func (b *BotsState) DeleteGroup(groupID string) {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		err := cl.DeleteBotGroup(ctx, groupID)
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			list := slices.DeleteFunc(append([]protocol.BotGroup(nil), b.Groups.GetUntracked()...), func(x protocol.BotGroup) bool { return x.ID == groupID })
+			b.Groups.Set(list)
+			if b.SelectedGroupID.GetUntracked() == groupID {
+				b.SelectedGroupID.Set("")
+			}
+		})
+	}()
+}
+
+// SendGroupMessage posts a message in a bot group and wakes @mentioned bots.
+func (b *BotsState) SendGroupMessage(groupID, content string) {
+	cl := b.app.Client()
+	if cl == nil || strings.TrimSpace(content) == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		res, err := cl.SendBotGroupMessage(ctx, protocol.BotGroupSendRequest{
+			GroupID: groupID,
+			Content: strings.TrimSpace(content),
+		})
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			b.ApplyGroupMessage(res.Message)
+		})
+	}()
+}
+
+// AddAccessRule adds a Who Can Ask allowlist rule.
+func (b *BotsState) AddAccessRule(rule protocol.BotAccessRule) {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, err := cl.AddBotAccessRule(ctx, rule)
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			b.LoadBotDetails(rule.BotID)
+		})
+	}()
+}
+
+// RemoveAccessRule deletes one Who Can Ask rule.
+func (b *BotsState) RemoveAccessRule(botID, ruleID string) {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		err := cl.RemoveBotAccessRule(ctx, ruleID)
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			b.LoadBotDetails(botID)
+		})
+	}()
+}
+
+// KeepOnlyMe clears all external Who Can Ask rules for a bot.
+func (b *BotsState) KeepOnlyMe(botID string) {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		err := cl.KeepBotOwnerOnly(ctx, botID)
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			b.AccessRules.Set(nil)
+		})
+	}()
+}
+
+// UpsertConnector creates or updates a bot connector.
+func (b *BotsState) UpsertConnector(conn protocol.BotConnector) {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, err := cl.UpsertBotConnector(ctx, conn)
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			b.LoadBotDetails(conn.BotID)
+		})
+	}()
+}
+
+// RotateConnectorKey rotates a webhook connector's signing key and surfaces the secret once.
+func (b *BotsState) RotateConnectorKey(botID, connectorID string) {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		res, err := cl.RotateBotConnectorKey(ctx, connectorID)
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			b.RotatedWebhookSecret.Set(res.WebhookSecret)
+			b.LoadBotDetails(botID)
+		})
+	}()
+}
+
+// DeleteConnector deletes a bot connector.
+func (b *BotsState) DeleteConnector(botID, connectorID string) {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		err := cl.DeleteBotConnector(ctx, connectorID)
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			b.LoadBotDetails(botID)
+		})
+	}()
+}
+
+// ScanImport inspects a local folder read-only and stores the plan preview.
+func (b *BotsState) ScanImport(dir, reply string) {
+	cl := b.app.Client()
+	if cl == nil || strings.TrimSpace(dir) == "" {
+		return
+	}
+	b.Busy.Set(true)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		plan, err := cl.ScanBotImport(ctx, protocol.BotImportScanRequest{SourceDir: strings.TrimSpace(dir), PastedReply: reply})
+		b.app.Scope.Post(func() {
+			b.Busy.Set(false)
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			cp := plan
+			b.ImportPlan.Set(&cp)
+		})
+	}()
+}
+
+// ApplyImport imports a scanned bot with all schedules paused and selects it.
+func (b *BotsState) ApplyImport(req protocol.BotImportApplyRequest) {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	b.Busy.Set(true)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		res, err := cl.ApplyBotImport(ctx, req)
+		b.app.Scope.Post(func() {
+			b.Busy.Set(false)
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			b.ApplyBotChanged(protocol.BotChangedEvent{BotID: res.Bot.ID, Bot: &res.Bot})
+			b.ImportPlan.Set(nil)
+			b.NewBotOpen.Set(false)
+			b.SelectBot(res.Bot.ID)
+		})
+	}()
+}
+
+// SaveBotsConfig persists daemon-wide Orca Bots settings.
+func (b *BotsState) SaveBotsConfig(update func(*protocol.BotsConfig)) {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	cfg := b.app.DaemonConfig.GetUntracked()
+	update(&cfg.Bots)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		saved, err := cl.SetDaemonConfig(ctx, cfg)
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			b.app.DaemonConfig.Set(saved)
+			if saved.Bots.Disabled && b.app.ActiveNav.GetUntracked() == NavBotHub {
+				b.app.ActiveNav.Set(NavHome)
+			}
+		})
+	}()
+}

@@ -66,6 +66,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		onboardingDialog(cx, r.App),
 		changelogDialog(cx, r.App),
 		shareTargetDialog(cx, r.App),
+		newBotDialog(cx, r.App),
+		newBotGroupDialog(cx, r.App),
 	}
 }
 
