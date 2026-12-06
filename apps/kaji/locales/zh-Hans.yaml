@@ -4248,3 +4248,31 @@ settingsAcpProviderId:
   message: 提供商 ID
 settingsAcpCommand:
   message: 启动命令
+daemonServerId:
+  message: 服务器 ID
+daemonVersionLabel:
+  message: 守护进程版本
+daemonHostMachine:
+  message: 宿主机器
+dirSyncSource:
+  message: 源目录
+dirSyncTarget:
+  message: 目标目录
+dirSyncRun:
+  message: 同步
+arenaSwitchProvider:
+  message: 切换提供商
+arenaRemoveLane:
+  message: 移除泳道
+integrationsTaskTitle:
+  message: 任务集成
+integrationsGithubDetail:
+  message: 通过 gh CLI 从当前活动仓库自动加载。
+integrationsLinearDetail:
+  message: 在 Kaji 守护进程主机上配置 LINEAR_API_TOKEN，即可在 GitHub Issues 旁显示 Linear 任务。
+integrationsLinearRefresh:
+  message: 刷新 Linear 任务
+integrationsJiraDetail:
+  message: 在守护进程主机上配置 JIRA_BASE_URL、JIRA_USER 和 JIRA_API_TOKEN，即可显示 Jira 任务。
+integrationsJiraRefresh:
+  message: 刷新 Jira 任务

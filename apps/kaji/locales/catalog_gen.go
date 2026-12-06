@@ -2470,6 +2470,20 @@ const (
 	textNewWsInitialPromptPlaceholder
 	textSettingsAcpProviderId
 	textSettingsAcpCommand
+	textDaemonServerId
+	textDaemonVersionLabel
+	textDaemonHostMachine
+	textDirSyncSource
+	textDirSyncTarget
+	textDirSyncRun
+	textArenaSwitchProvider
+	textArenaRemoveLane
+	textIntegrationsTaskTitle
+	textIntegrationsGithubDetail
+	textIntegrationsLinearDetail
+	textIntegrationsLinearRefresh
+	textIntegrationsJiraDetail
+	textIntegrationsJiraRefresh
 	numTexts
 )
 
@@ -4304,6 +4318,20 @@ var keyOfText = [numTexts]string{
 	"newWsInitialPromptPlaceholder",
 	"settingsAcpProviderId",
 	"settingsAcpCommand",
+	"daemonServerId",
+	"daemonVersionLabel",
+	"daemonHostMachine",
+	"dirSyncSource",
+	"dirSyncTarget",
+	"dirSyncRun",
+	"arenaSwitchProvider",
+	"arenaRemoveLane",
+	"integrationsTaskTitle",
+	"integrationsGithubDetail",
+	"integrationsLinearDetail",
+	"integrationsLinearRefresh",
+	"integrationsJiraDetail",
+	"integrationsJiraRefresh",
 }
 
 // textsEn are the messages without arguments in en.
@@ -6135,7 +6163,21 @@ var textsEn = i18n.NewTexts(""+
 	"Initial prompt (optional)"+
 	"Describe the first task for this workspace's agent..."+
 	"Provider ID"+
-	"Command",
+	"Command"+
+	"Server ID"+
+	"Daemon version"+
+	"Host machine"+
+	"Source"+
+	"Target"+
+	"Sync"+
+	"Switch Provider"+
+	"Remove lane"+
+	"Task integrations"+
+	"Loaded from the active repository through gh CLI."+
+	"Set LINEAR_API_TOKEN on the Kaji daemon host to show Linear tasks beside GitHub Issues."+
+	"Refresh Linear tasks"+
+	"Set JIRA_BASE_URL, JIRA_USER, and JIRA_API_TOKEN on the daemon host to show Jira tasks."+
+	"Refresh Jira tasks",
 	[]uint16{
 		4,
 		7,
@@ -7965,6 +8007,20 @@ var textsEn = i18n.NewTexts(""+
 		53,
 		11,
 		7,
+		9,
+		14,
+		12,
+		6,
+		6,
+		4,
+		15,
+		11,
+		17,
+		49,
+		87,
+		20,
+		87,
+		18,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -9796,7 +9852,21 @@ var textsJa = i18n.NewTexts(""+
 	"最初のプロンプト（任意）"+
 	"このワークスペースで最初に実行するタスクを入力..."+
 	"プロバイダー ID"+
-	"コマンド",
+	"コマンド"+
+	"サーバー ID"+
+	"デーモンバージョン"+
+	"ホストマシン"+
+	"同期元"+
+	"同期先"+
+	"同期"+
+	"プロバイダー切替"+
+	"レーンを削除"+
+	"タスク連携"+
+	"gh CLI 経由で現在のリポジトリから自動読み込みされます。"+
+	"Kaji デーモンホストに LINEAR_API_TOKEN を設定すると、GitHub Issues と並べて Linear タスクを表示します。"+
+	"Linear タスクを更新"+
+	"デーモンホストに JIRA_BASE_URL・JIRA_USER・JIRA_API_TOKEN を設定すると Jira タスクを表示します。"+
+	"Jira タスクを更新",
 	[]uint16{
 		4,
 		9,
@@ -11626,6 +11696,20 @@ var textsJa = i18n.NewTexts(""+
 		72,
 		21,
 		12,
+		15,
+		27,
+		18,
+		9,
+		9,
+		6,
+		24,
+		18,
+		15,
+		79,
+		132,
+		25,
+		122,
+		23,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -13457,7 +13541,21 @@ var textsZhHans = i18n.NewTexts(""+
 	"初始提示词（可选）"+
 	"描述此工作区智能体的首个任务..."+
 	"提供商 ID"+
-	"启动命令",
+	"启动命令"+
+	"服务器 ID"+
+	"守护进程版本"+
+	"宿主机器"+
+	"源目录"+
+	"目标目录"+
+	"同步"+
+	"切换提供商"+
+	"移除泳道"+
+	"任务集成"+
+	"通过 gh CLI 从当前活动仓库自动加载。"+
+	"在 Kaji 守护进程主机上配置 LINEAR_API_TOKEN，即可在 GitHub Issues 旁显示 Linear 任务。"+
+	"刷新 Linear 任务"+
+	"在守护进程主机上配置 JIRA_BASE_URL、JIRA_USER 和 JIRA_API_TOKEN，即可显示 Jira 任务。"+
+	"刷新 Jira 任务",
 	[]uint16{
 		4,
 		12,
@@ -15287,6 +15385,20 @@ var textsZhHans = i18n.NewTexts(""+
 		45,
 		12,
 		12,
+		12,
+		18,
+		12,
+		9,
+		12,
+		6,
+		15,
+		12,
+		12,
+		50,
+		106,
+		20,
+		105,
+		18,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -38355,3 +38467,107 @@ func SettingsAcpCommand(cx *core.Scope) string { return For(cx).SettingsAcpComma
 
 // SettingsAcpCommand is the package's SettingsAcpCommand in the language of msgs.
 func (msgs Messages) SettingsAcpCommand() string { return msgs.text(textSettingsAcpCommand) }
+
+// DaemonServerId says "Server ID"
+// in the language the app shows under cx.
+func DaemonServerId(cx *core.Scope) string { return For(cx).DaemonServerId() }
+
+// DaemonServerId is the package's DaemonServerId in the language of msgs.
+func (msgs Messages) DaemonServerId() string { return msgs.text(textDaemonServerId) }
+
+// DaemonVersionLabel says "Daemon version"
+// in the language the app shows under cx.
+func DaemonVersionLabel(cx *core.Scope) string { return For(cx).DaemonVersionLabel() }
+
+// DaemonVersionLabel is the package's DaemonVersionLabel in the language of msgs.
+func (msgs Messages) DaemonVersionLabel() string { return msgs.text(textDaemonVersionLabel) }
+
+// DaemonHostMachine says "Host machine"
+// in the language the app shows under cx.
+func DaemonHostMachine(cx *core.Scope) string { return For(cx).DaemonHostMachine() }
+
+// DaemonHostMachine is the package's DaemonHostMachine in the language of msgs.
+func (msgs Messages) DaemonHostMachine() string { return msgs.text(textDaemonHostMachine) }
+
+// DirSyncSource says "Source"
+// in the language the app shows under cx.
+func DirSyncSource(cx *core.Scope) string { return For(cx).DirSyncSource() }
+
+// DirSyncSource is the package's DirSyncSource in the language of msgs.
+func (msgs Messages) DirSyncSource() string { return msgs.text(textDirSyncSource) }
+
+// DirSyncTarget says "Target"
+// in the language the app shows under cx.
+func DirSyncTarget(cx *core.Scope) string { return For(cx).DirSyncTarget() }
+
+// DirSyncTarget is the package's DirSyncTarget in the language of msgs.
+func (msgs Messages) DirSyncTarget() string { return msgs.text(textDirSyncTarget) }
+
+// DirSyncRun says "Sync"
+// in the language the app shows under cx.
+func DirSyncRun(cx *core.Scope) string { return For(cx).DirSyncRun() }
+
+// DirSyncRun is the package's DirSyncRun in the language of msgs.
+func (msgs Messages) DirSyncRun() string { return msgs.text(textDirSyncRun) }
+
+// ArenaSwitchProvider says "Switch Provider"
+// in the language the app shows under cx.
+func ArenaSwitchProvider(cx *core.Scope) string { return For(cx).ArenaSwitchProvider() }
+
+// ArenaSwitchProvider is the package's ArenaSwitchProvider in the language of msgs.
+func (msgs Messages) ArenaSwitchProvider() string { return msgs.text(textArenaSwitchProvider) }
+
+// ArenaRemoveLane says "Remove lane"
+// in the language the app shows under cx.
+func ArenaRemoveLane(cx *core.Scope) string { return For(cx).ArenaRemoveLane() }
+
+// ArenaRemoveLane is the package's ArenaRemoveLane in the language of msgs.
+func (msgs Messages) ArenaRemoveLane() string { return msgs.text(textArenaRemoveLane) }
+
+// IntegrationsTaskTitle says "Task integrations"
+// in the language the app shows under cx.
+func IntegrationsTaskTitle(cx *core.Scope) string { return For(cx).IntegrationsTaskTitle() }
+
+// IntegrationsTaskTitle is the package's IntegrationsTaskTitle in the language of msgs.
+func (msgs Messages) IntegrationsTaskTitle() string { return msgs.text(textIntegrationsTaskTitle) }
+
+// IntegrationsGithubDetail says "Loaded from the active repository through gh CLI."
+// in the language the app shows under cx.
+func IntegrationsGithubDetail(cx *core.Scope) string { return For(cx).IntegrationsGithubDetail() }
+
+// IntegrationsGithubDetail is the package's IntegrationsGithubDetail in the language of msgs.
+func (msgs Messages) IntegrationsGithubDetail() string {
+	return msgs.text(textIntegrationsGithubDetail)
+}
+
+// IntegrationsLinearDetail says "Set LINEAR_API_TOKEN on the Kaji daemon host to show Linear tasks beside GitHub Issues."
+// in the language the app shows under cx.
+func IntegrationsLinearDetail(cx *core.Scope) string { return For(cx).IntegrationsLinearDetail() }
+
+// IntegrationsLinearDetail is the package's IntegrationsLinearDetail in the language of msgs.
+func (msgs Messages) IntegrationsLinearDetail() string {
+	return msgs.text(textIntegrationsLinearDetail)
+}
+
+// IntegrationsLinearRefresh says "Refresh Linear tasks"
+// in the language the app shows under cx.
+func IntegrationsLinearRefresh(cx *core.Scope) string { return For(cx).IntegrationsLinearRefresh() }
+
+// IntegrationsLinearRefresh is the package's IntegrationsLinearRefresh in the language of msgs.
+func (msgs Messages) IntegrationsLinearRefresh() string {
+	return msgs.text(textIntegrationsLinearRefresh)
+}
+
+// IntegrationsJiraDetail says "Set JIRA_BASE_URL, JIRA_USER, and JIRA_API_TOKEN on the daemon host to show Jira tasks."
+// in the language the app shows under cx.
+func IntegrationsJiraDetail(cx *core.Scope) string { return For(cx).IntegrationsJiraDetail() }
+
+// IntegrationsJiraDetail is the package's IntegrationsJiraDetail in the language of msgs.
+func (msgs Messages) IntegrationsJiraDetail() string { return msgs.text(textIntegrationsJiraDetail) }
+
+// IntegrationsJiraRefresh says "Refresh Jira tasks"
+// in the language the app shows under cx.
+func IntegrationsJiraRefresh(cx *core.Scope) string { return For(cx).IntegrationsJiraRefresh() }
+
+// IntegrationsJiraRefresh is the package's IntegrationsJiraRefresh in the language of msgs.
+func (msgs Messages) IntegrationsJiraRefresh() string { return msgs.text(textIntegrationsJiraRefresh) }

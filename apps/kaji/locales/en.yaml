@@ -4302,3 +4302,31 @@ settingsAcpProviderId:
   message: Provider ID
 settingsAcpCommand:
   message: Command
+daemonServerId:
+  message: Server ID
+daemonVersionLabel:
+  message: Daemon version
+daemonHostMachine:
+  message: Host machine
+dirSyncSource:
+  message: Source
+dirSyncTarget:
+  message: Target
+dirSyncRun:
+  message: Sync
+arenaSwitchProvider:
+  message: Switch Provider
+arenaRemoveLane:
+  message: Remove lane
+integrationsTaskTitle:
+  message: Task integrations
+integrationsGithubDetail:
+  message: Loaded from the active repository through gh CLI.
+integrationsLinearDetail:
+  message: Set LINEAR_API_TOKEN on the Kaji daemon host to show Linear tasks beside GitHub Issues.
+integrationsLinearRefresh:
+  message: Refresh Linear tasks
+integrationsJiraDetail:
+  message: Set JIRA_BASE_URL, JIRA_USER, and JIRA_API_TOKEN on the daemon host to show Jira tasks.
+integrationsJiraRefresh:
+  message: Refresh Jira tasks

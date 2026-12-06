@@ -8,6 +8,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/updater"
@@ -791,6 +792,20 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// providerStatusSlotWidth reserves a consistent trailing badge column width per
+// locale so install/detail/config controls align vertically across Ready,
+// Not installed, and Disabled rows.
+func providerStatusSlotWidth(cx *core.Scope) core.Points {
+	switch i18n.Language(cx) {
+	case "zh-Hans":
+		return 62
+	case "ja":
+		return 102
+	default:
+		return 92
+	}
+}
+
 func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	acpID := core.NewSignal(cx, "")
@@ -869,9 +884,11 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 				core.Each(app.Providers.Get, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
 					func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
 						p := item()
-						statusText := locales.SettingsProviderUnavailable(cx)
-						if p.Status == protocol.ProviderStatusReady {
-							statusText = locales.SettingsProviderAvailable(cx)
+						statusBadgeStyle := core.Style{
+							Width:          core.Pct(100),
+							AlignSelf:      core.AlignStretch,
+							AlignItems:     core.AlignCenter,
+							JustifyContent: core.JustifyCenter,
 						}
 						detail := p.Description
 						if p.BinaryPath != "" {
@@ -894,11 +911,18 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 										Children: []core.Node{
 											core.Show{
+												When: func() bool { return item().UpdateAvailable },
+												Then: func(cx *core.Scope) core.Node {
+													return ui.Badge{TextFunc: func() string { return locales.ProviderUpdateBadge(cx) }, Variant: ui.BadgeWarn}
+												},
+											},
+											core.Show{
 												When: func() bool {
 													return item().InstallCommand != ""
 												},
 												Then: func(cx *core.Scope) core.Node {
 													return ui.Button{
+														TestID:   "provider-install-" + p.Provider,
 														TextFunc: func() string { return locales.ProviderInstallRun(cx) },
 														Variant:  ui.ButtonOutline,
 														Size:     ui.SizeSmall,
@@ -949,18 +973,39 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 													binOverride.Set(app.DaemonConfig.GetUntracked().Providers[p.Provider].BinaryPath)
 												},
 											},
-											core.Show{
-												When: func() bool { return item().UpdateAvailable },
-												Then: func(cx *core.Scope) core.Node {
-													return ui.Badge{TextFunc: func() string { return locales.ProviderUpdateBadge(cx) }, Variant: ui.BadgeWarn}
+											core.View{
+												StyleFunc: func() core.Style {
+													return core.Style{
+														Width:          core.Pt(providerStatusSlotWidth(cx)),
+														FlexShrink:     core.NoShrink,
+														AlignItems:     core.AlignStretch,
+														JustifyContent: core.JustifyCenter,
+													}
 												},
-											},
-											core.Show{
-												When: func() bool { return !item().Enabled },
-												Then: func(cx *core.Scope) core.Node {
-													return ui.Badge{TestID: "provider-disabled-" + item().Provider, TextFunc: func() string { return locales.ProviderDisabledBadge(cx) }}
+												Children: []core.Node{
+													core.Show{
+														When: func() bool { return !item().Enabled },
+														Then: func(cx *core.Scope) core.Node {
+															return ui.Badge{
+																TestID:   "provider-disabled-" + item().Provider,
+																TextFunc: func() string { return locales.ProviderDisabledBadge(cx) },
+																Style:    statusBadgeStyle,
+															}
+														},
+														Else: func(cx *core.Scope) core.Node {
+															return ui.Badge{
+																TestID: "provider-status-" + p.Provider,
+																TextFunc: func() string {
+																	if item().Status == protocol.ProviderStatusReady {
+																		return locales.SettingsProviderAvailable(cx)
+																	}
+																	return locales.SettingsProviderUnavailable(cx)
+																},
+																Style: statusBadgeStyle,
+															}
+														},
+													},
 												},
-												Else: func(cx *core.Scope) core.Node { return ui.Badge{Text: statusText} },
 											},
 										},
 									},

@@ -512,10 +512,21 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 				msgs = append(msgs, r)
 			}
 		}
-		if len(msgs) > 3 {
-			msgs = msgs[len(msgs)-3:]
+		if len(msgs) > 6 {
+			msgs = msgs[len(msgs)-6:]
 		}
 		return msgs
+	}, nil)
+
+	homePendingPerms := core.NewMemoFunc(cx, func() []protocol.AgentPermissionRequest {
+		b := app.Bots.SelectedBot()
+		if b == nil {
+			return nil
+		}
+		if ag := app.Bots.BotHomeAgent(*b); ag != nil {
+			return ag.PendingPermissions
+		}
+		return nil
 	}, nil)
 
 	workers := core.NewMemoFunc(cx, func() []protocol.AgentSnapshot {
@@ -706,25 +717,98 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 														return false
 													}
 													ag := app.Bots.BotHomeAgent(*b)
-													return ag != nil && ag.WorkspaceID != ""
+													return ag != nil && (ag.Status == protocol.AgentStatusRunning || ag.Status == protocol.AgentStatusInitializing)
 												},
 												Then: func(cx *core.Scope) core.Node {
 													return ui.Button{
-														TestID:   "bot-open-home-chat-btn",
-														TextFunc: func() string { return locales.BotsOpenFullChat(cx) },
-														Variant:  ui.ButtonGhost,
+														TestID:   "bot-home-stop-btn",
+														TextFunc: func() string { return locales.AgentStop(cx) },
+														Variant:  ui.ButtonSecondary,
 														Size:     ui.SizeSmall,
 														OnPress: func() {
-															if b := app.Bots.SelectedBot(); b != nil {
-																if ag := app.Bots.BotHomeAgent(*b); ag != nil && ag.WorkspaceID != "" {
-																	app.SelectWorkspace(ag.WorkspaceID)
-																	app.SelectedAgentID.Set(ag.ID)
-																}
+															if b := app.Bots.SelectedBot(); b != nil && b.HomeAgentID != "" {
+																app.Bots.StopAgent(b.HomeAgentID)
 															}
 														},
 													}
 												},
 											},
+										},
+									},
+									core.Show{
+										When: func() bool { return len(homePendingPerms.Get()) > 0 },
+										Then: func(cx *core.Scope) core.Node {
+											return core.View{
+												TestID: "bot-home-permissions",
+												Style:  core.Style{Gap: 6},
+												Children: []core.Node{
+													core.Each(homePendingPerms.Get, func(p protocol.AgentPermissionRequest) string { return p.ID },
+														func(cx *core.Scope, item func() protocol.AgentPermissionRequest, _ func() int) core.Node {
+															p0 := item()
+															return core.View{
+																TestID: "bot-home-perm-" + p0.ID,
+																Style:  core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1, Gap: 6},
+																StyleFunc: func() core.Style {
+																	return core.Style{Background: colors.Surface(), BorderColor: colors.Accent()}
+																},
+																Children: []core.Node{
+																	core.Text{
+																		ContentFunc: func() string {
+																			p := item()
+																			if strings.TrimSpace(p.Command) != "" {
+																				return p.ToolName + " · " + p.Command
+																			}
+																			if strings.TrimSpace(p.Description) != "" {
+																				return p.ToolName + " · " + p.Description
+																			}
+																			return p.ToolName
+																		},
+																		Style:     core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
+																		StyleFunc: ui.Colored(colors.Text),
+																	},
+																	core.View{
+																		Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
+																		Children: []core.Node{
+																			ui.Button{
+																				TestID:   "bot-home-perm-allow-" + p0.ID,
+																				TextFunc: func() string { return locales.PermissionAllowOnce(cx) },
+																				Variant:  ui.ButtonPrimary,
+																				Size:     ui.SizeSmall,
+																				OnPress: func() {
+																					if b := app.Bots.SelectedBot(); b != nil && b.HomeAgentID != "" {
+																						app.ResolvePermission(b.HomeAgentID, item().ID, protocol.PermissionAllowOnce)
+																					}
+																				},
+																			},
+																			ui.Button{
+																				TestID:   "bot-home-perm-always-" + p0.ID,
+																				TextFunc: func() string { return locales.PermissionAllowAlways(cx) },
+																				Variant:  ui.ButtonSecondary,
+																				Size:     ui.SizeSmall,
+																				OnPress: func() {
+																					if b := app.Bots.SelectedBot(); b != nil && b.HomeAgentID != "" {
+																						app.ResolvePermission(b.HomeAgentID, item().ID, protocol.PermissionAllowAlways)
+																					}
+																				},
+																			},
+																			ui.Button{
+																				TestID:   "bot-home-perm-deny-" + p0.ID,
+																				TextFunc: func() string { return locales.PermissionDeny(cx) },
+																				Variant:  ui.ButtonGhost,
+																				Size:     ui.SizeSmall,
+																				OnPress: func() {
+																					if b := app.Bots.SelectedBot(); b != nil && b.HomeAgentID != "" {
+																						app.DenyPermission(b.HomeAgentID, item().ID, "")
+																					}
+																				},
+																			},
+																		},
+																	},
+																},
+															}
+														}),
+												},
+											}
 										},
 									},
 									core.Each(recentReplies.Get, func(r protocol.TimelineRow) string { return fmt.Sprintf("%d-%s", r.Sequence, r.Item.ID) },

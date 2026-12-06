@@ -200,8 +200,8 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 									When: func() bool { return app.ActiveHostID.Get() == "local" },
 									Then: func(cx *core.Scope) core.Node {
 										return ui.Button{
-											Text:    "Browse",
-											Variant: ui.ButtonOutline,
+											TextFunc: func() string { return locales.WorkspaceMirrorBrowse(cx) },
+											Variant:  ui.ButtonOutline,
 											OnPress: func() {
 												cx.PickDirectories(core.PickDirectoriesOptions{}, func(dirs []core.Directory, err error) {
 													if err == nil && len(dirs) > 0 && dirs[0].Path != "" {
@@ -282,7 +282,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 													lbl = p.Provider
 												}
 												if p.Status == protocol.ProviderStatusReady {
-													lbl += " (Ready)"
+													lbl += " (" + locales.ShellProviderReady(cx) + ")"
 												}
 												out = append(out, ui.Option[string]{Value: p.Provider, Label: lbl, Leading: theme.ProviderMark{Provider: p.Provider, Extends: p.Extends, Size: 14}})
 											}

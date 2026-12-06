@@ -153,6 +153,19 @@ func (b *BotsState) BotHomeAgent(bot protocol.Bot) *protocol.AgentSnapshot {
 	return nil
 }
 
+// StopAgent aborts a running bot home or worker agent turn.
+func (b *BotsState) StopAgent(agentID string) {
+	cl := b.app.Client()
+	if cl == nil || agentID == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = cl.AbortAgent(ctx, agentID)
+	}()
+}
+
 // BotWorkers returns all worker agents linked to botID via the kaji.bot_id label (tracked).
 func (b *BotsState) BotWorkers(botID string) []protocol.AgentSnapshot {
 	if botID == "" {

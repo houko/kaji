@@ -30,7 +30,7 @@ func responsiveBodyStyle(cx *core.Scope, gap core.Points, desktopMin, desktopMax
 		if w > 0 && w < theme.CompactBreakpoint {
 			return core.Style{Gap: gap, Width: core.Pct(100), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}
 		}
-		st := core.Style{Gap: gap, MinWidth: desktopMin}
+		st := core.Style{Gap: gap, Width: core.Pct(100), MinWidth: core.Pt(0)}
 		if desktopMax != (core.Length{}) {
 			st.MaxWidth = desktopMax
 		}
@@ -324,16 +324,16 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 												Style: core.Style{Direction: core.Row, Gap: 4},
 												Children: []core.Node{
 													ui.Button{
-														Text:    "Switch Provider",
-														Variant: ui.ButtonOutline,
-														Size:    ui.SizeSmall,
-														OnPress: func() { cycleSlotProvider(s.ID) },
+														TextFunc: func() string { return locales.ArenaSwitchProvider(cx) },
+														Variant:  ui.ButtonOutline,
+														Size:     ui.SizeSmall,
+														OnPress:  func() { cycleSlotProvider(s.ID) },
 													},
 													ui.IconButton{
-														Icon:    lucide.X,
-														Size:    24,
-														Label:   "Remove lane",
-														OnPress: func() { removeSlot(s.ID) },
+														Icon:      lucide.X,
+														Size:      24,
+														LabelFunc: func() string { return locales.ArenaRemoveLane(cx) },
+														OnPress:   func() { removeSlot(s.ID) },
 													},
 												},
 											},

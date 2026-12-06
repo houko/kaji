@@ -20,25 +20,21 @@ import (
 func settingsIntegrations(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	return ui.FormSection{
-		TitleFunc: func() string { return "Task integrations" },
+		TitleFunc: func() string { return locales.IntegrationsTaskTitle(cx) },
 		Children: []core.Node{
 			settingItem(cx, app, "integrations.github-issues", core.View{Style: core.Style{Padding: core.All(14), Gap: 8}, Children: []core.Node{
 				ui.Textf(func() string { return "GitHub Issues" }, 14, ui.Semibold, colors.Text),
-				ui.Textf(func() string { return "Loaded from the active repository through gh CLI." }, 12.5, ui.Regular, colors.Muted),
+				ui.Textf(func() string { return locales.IntegrationsGithubDetail(cx) }, 12.5, ui.Regular, colors.Muted),
 			}}),
 			settingItem(cx, app, "integrations.linear", core.View{Style: core.Style{Padding: core.All(14), Gap: 8}, Children: []core.Node{
 				ui.Textf(func() string { return "Linear" }, 14, ui.Semibold, colors.Text),
-				ui.Textf(func() string {
-					return "Set LINEAR_API_TOKEN on the Kaji daemon host to show Linear tasks beside GitHub Issues."
-				}, 12.5, ui.Regular, colors.Muted),
-				ui.Button{TestID: "settings-linear-refresh", Text: "Refresh Linear tasks", Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.RefreshLinearIssues},
+				ui.Textf(func() string { return locales.IntegrationsLinearDetail(cx) }, 12.5, ui.Regular, colors.Muted),
+				ui.Button{TestID: "settings-linear-refresh", TextFunc: func() string { return locales.IntegrationsLinearRefresh(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.RefreshLinearIssues},
 			}}),
 			settingItem(cx, app, "integrations.jira", core.View{Style: core.Style{Padding: core.All(14), Gap: 8}, Children: []core.Node{
 				ui.Textf(func() string { return "Jira" }, 14, ui.Semibold, colors.Text),
-				ui.Textf(func() string {
-					return "Set JIRA_BASE_URL, JIRA_USER, and JIRA_API_TOKEN on the daemon host to show Jira tasks."
-				}, 12.5, ui.Regular, colors.Muted),
-				ui.Button{TestID: "settings-jira-refresh", Text: "Refresh Jira tasks", Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.RefreshJiraIssues},
+				ui.Textf(func() string { return locales.IntegrationsJiraDetail(cx) }, 12.5, ui.Regular, colors.Muted),
+				ui.Button{TestID: "settings-jira-refresh", TextFunc: func() string { return locales.IntegrationsJiraRefresh(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.RefreshJiraIssues},
 			}}),
 		},
 	}
@@ -1015,27 +1011,27 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 				},
 				// Directory Sync controls
 				settingItem(cx, app, "hub.directory-sync", ui.FormRow{
-					Title: "Source",
+					TitleFunc: func() string { return locales.DirSyncSource(cx) },
 					Control: core.View{
 						Style:    core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{Value: syncSrc.Get, OnChange: syncSrc.Set, Placeholder: "/path/to/source", Label: "Source"}},
+						Children: []core.Node{ui.Input{Value: syncSrc.Get, OnChange: syncSrc.Set, Placeholder: "/path/to/source", LabelFunc: func() string { return locales.DirSyncSource(cx) }}},
 					},
 				}),
 				ui.FormRow{
-					Title: "Target",
+					TitleFunc: func() string { return locales.DirSyncTarget(cx) },
 					Control: core.View{
 						Style:    core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{Value: syncDst.Get, OnChange: syncDst.Set, Placeholder: "/path/to/target", Label: "Target"}},
+						Children: []core.Node{ui.Input{Value: syncDst.Get, OnChange: syncDst.Set, Placeholder: "/path/to/target", LabelFunc: func() string { return locales.DirSyncTarget(cx) }}},
 					},
 				},
 				core.View{
 					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Padding: core.All(12)},
 					Children: []core.Node{
 						ui.Button{
-							Text:    "Sync",
-							Icon:    lucide.RefreshCw,
-							Variant: ui.ButtonSecondary,
-							Size:    ui.SizeSmall,
+							TextFunc: func() string { return locales.DirSyncRun(cx) },
+							Icon:     lucide.RefreshCw,
+							Variant:  ui.ButtonSecondary,
+							Size:     ui.SizeSmall,
 							OnPress: func() {
 								cl := app.Client()
 								src := strings.TrimSpace(syncSrc.GetUntracked())

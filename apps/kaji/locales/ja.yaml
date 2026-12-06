@@ -4248,3 +4248,31 @@ settingsAcpProviderId:
   message: プロバイダー ID
 settingsAcpCommand:
   message: コマンド
+daemonServerId:
+  message: サーバー ID
+daemonVersionLabel:
+  message: デーモンバージョン
+daemonHostMachine:
+  message: ホストマシン
+dirSyncSource:
+  message: 同期元
+dirSyncTarget:
+  message: 同期先
+dirSyncRun:
+  message: 同期
+arenaSwitchProvider:
+  message: プロバイダー切替
+arenaRemoveLane:
+  message: レーンを削除
+integrationsTaskTitle:
+  message: タスク連携
+integrationsGithubDetail:
+  message: gh CLI 経由で現在のリポジトリから自動読み込みされます。
+integrationsLinearDetail:
+  message: Kaji デーモンホストに LINEAR_API_TOKEN を設定すると、GitHub Issues と並べて Linear タスクを表示します。
+integrationsLinearRefresh:
+  message: Linear タスクを更新
+integrationsJiraDetail:
+  message: デーモンホストに JIRA_BASE_URL・JIRA_USER・JIRA_API_TOKEN を設定すると Jira タスクを表示します。
+integrationsJiraRefresh:
+  message: Jira タスクを更新
