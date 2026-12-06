@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
 
@@ -150,6 +151,19 @@ func (b *BotsState) BotHomeAgent(bot protocol.Bot) *protocol.AgentSnapshot {
 		}
 	}
 	return nil
+}
+
+// StopAgent aborts a running bot home or worker agent turn.
+func (b *BotsState) StopAgent(agentID string) {
+	cl := b.app.Client()
+	if cl == nil || agentID == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = cl.AbortAgent(ctx, agentID)
+	}()
 }
 
 // BotWorkers returns all worker agents linked to botID via the kaji.bot_id label (tracked).
@@ -301,6 +315,11 @@ func (b *BotsState) ApplyBotChanged(ev protocol.BotChangedEvent) {
 // ApplyItemChanged handles real-time bot.item.changed broadcast events.
 func (b *BotsState) ApplyItemChanged(item protocol.BotItem) {
 	if b.SelectedBotID.GetUntracked() != item.BotID {
+		cur := b.Items.GetUntracked()
+		if slices.ContainsFunc(cur, func(x protocol.BotItem) bool { return x.ID == item.ID }) {
+			list := slices.DeleteFunc(append([]protocol.BotItem(nil), cur...), func(x protocol.BotItem) bool { return x.ID == item.ID })
+			b.Items.Set(list)
+		}
 		return
 	}
 	list := append([]protocol.BotItem(nil), b.Items.GetUntracked()...)
@@ -452,6 +471,7 @@ func (b *BotsState) ChatWithOptions(botID, prompt string, newChat bool) {
 			b.ApplyBotChanged(protocol.BotChangedEvent{BotID: res.Bot.ID, Bot: &res.Bot})
 			if res.Agent.ID != "" {
 				b.app.LoadTimeline(res.Agent.ID)
+				b.app.refreshAll()
 			}
 		})
 	}()
@@ -500,7 +520,7 @@ func (b *BotsState) SaveSoul(botID, content string) {
 			}
 			cp := snap
 			b.Memory.Set(&cp)
-			b.app.NotifyInfo("Saved SOUL.md")
+			b.app.NotifyInfo(locales.BotsSavedSoul(b.app.Scope))
 		})
 	}()
 }
@@ -522,7 +542,7 @@ func (b *BotsState) SaveMemory(botID, content string) {
 			}
 			cp := snap
 			b.Memory.Set(&cp)
-			b.app.NotifyInfo("Saved MEMORY.md")
+			b.app.NotifyInfo(locales.BotsSavedMemory(b.app.Scope))
 		})
 	}()
 }
@@ -610,7 +630,7 @@ func (b *BotsState) UndoMemory(botID string) {
 			}
 			cp := snap
 			b.Memory.Set(&cp)
-			b.app.NotifyInfo("Restored previous MEMORY.md")
+			b.app.NotifyInfo(locales.BotsRestoredMemory(b.app.Scope))
 		})
 	}()
 }

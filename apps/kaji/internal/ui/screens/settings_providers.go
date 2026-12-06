@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -126,7 +127,12 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 
 	return ui.Dialog{
 		TestID: "provider-detail-dialog",
-		Style:  core.Style{Width: core.Pt(540)},
+		StyleFunc: func() core.Style {
+			if w := cx.Env().Window().Width; w > 0 && w >= theme.CompactBreakpoint {
+				return core.Style{Width: core.Pt(min(540, w-40))}
+			}
+			return core.Style{}
+		},
 		Open:   func() bool { return providerID.Get() != "" && entry() != nil },
 		TitleFunc: func() string {
 			if p := entry(); p != nil && p.Label != "" {
@@ -378,8 +384,13 @@ func acpCatalogDialog(cx *core.Scope, app *state.AppState, open *core.Signal[boo
 		return out
 	}
 	return ui.Dialog{
-		TestID:    "acp-catalog-dialog",
-		Style:     core.Style{Width: core.Pt(560)},
+		TestID: "acp-catalog-dialog",
+		StyleFunc: func() core.Style {
+			if w := cx.Env().Window().Width; w > 0 && w >= theme.CompactBreakpoint {
+				return core.Style{Width: core.Pt(min(560, w-40))}
+			}
+			return core.Style{}
+		},
 		Open:      open.Get,
 		TitleFunc: func() string { return locales.AcpCatalogTitle(cx) },
 		OnOpenChange: func(o bool, _ base.Reason) {

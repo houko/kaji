@@ -950,6 +950,7 @@ const (
 	textSettingsCodeSize
 	textSettingsShowWorkspaceTabs
 	textSettingsEnterToSend
+	textSettingsEnterToSendDetail
 	textSettingsRelayEnabled
 	textSettingsRelayDesc
 	textSettingsPairingScan
@@ -2447,6 +2448,42 @@ const (
 	textBotsHandOffSelect
 	textBotsCopySecret
 	textBotsDismissBanner
+	textBotsOpenFullChat
+	textBotsAllBots
+	textBotsImportSkippedSecrets
+	textBotsImportRedactedLines
+	textBotsSavedSoul
+	textBotsSavedMemory
+	textBotsRestoredMemory
+	textBotsCopyUrl
+	textBotsEditMembers
+	textBotsNoBotsYet
+	textBotsProfileTitle
+	textBotsLookAroundInterval
+	textBotsMemoryUpkeepLabel
+	textBotsGroupsHeading
+	textNewWsTitlePlaceholder
+	textNewWsWorktreeTitle
+	textNewWsWorktreeDetail
+	textNewWsBranchPlaceholder
+	textNewWsInitialPrompt
+	textNewWsInitialPromptPlaceholder
+	textSettingsAcpProviderId
+	textSettingsAcpCommand
+	textDaemonServerId
+	textDaemonVersionLabel
+	textDaemonHostMachine
+	textDirSyncSource
+	textDirSyncTarget
+	textDirSyncRun
+	textArenaSwitchProvider
+	textArenaRemoveLane
+	textIntegrationsTaskTitle
+	textIntegrationsGithubDetail
+	textIntegrationsLinearDetail
+	textIntegrationsLinearRefresh
+	textIntegrationsJiraDetail
+	textIntegrationsJiraRefresh
 	numTexts
 )
 
@@ -2761,6 +2798,7 @@ var keyOfText = [numTexts]string{
 	"settingsCodeSize",
 	"settingsShowWorkspaceTabs",
 	"settingsEnterToSend",
+	"settingsEnterToSendDetail",
 	"settingsRelayEnabled",
 	"settingsRelayDesc",
 	"settingsPairingScan",
@@ -4258,6 +4296,42 @@ var keyOfText = [numTexts]string{
 	"botsHandOffSelect",
 	"botsCopySecret",
 	"botsDismissBanner",
+	"botsOpenFullChat",
+	"botsAllBots",
+	"botsImportSkippedSecrets",
+	"botsImportRedactedLines",
+	"botsSavedSoul",
+	"botsSavedMemory",
+	"botsRestoredMemory",
+	"botsCopyUrl",
+	"botsEditMembers",
+	"botsNoBotsYet",
+	"botsProfileTitle",
+	"botsLookAroundInterval",
+	"botsMemoryUpkeepLabel",
+	"botsGroupsHeading",
+	"newWsTitlePlaceholder",
+	"newWsWorktreeTitle",
+	"newWsWorktreeDetail",
+	"newWsBranchPlaceholder",
+	"newWsInitialPrompt",
+	"newWsInitialPromptPlaceholder",
+	"settingsAcpProviderId",
+	"settingsAcpCommand",
+	"daemonServerId",
+	"daemonVersionLabel",
+	"daemonHostMachine",
+	"dirSyncSource",
+	"dirSyncTarget",
+	"dirSyncRun",
+	"arenaSwitchProvider",
+	"arenaRemoveLane",
+	"integrationsTaskTitle",
+	"integrationsGithubDetail",
+	"integrationsLinearDetail",
+	"integrationsLinearRefresh",
+	"integrationsJiraDetail",
+	"integrationsJiraRefresh",
 }
 
 // textsEn are the messages without arguments in en.
@@ -4570,6 +4644,7 @@ var textsEn = i18n.NewTexts(""+
 	"Code size"+
 	"Workspace tabs"+
 	"Press Enter to send"+
+	"Send messages on Return; use Shift+Return for a newline"+
 	"End-to-end encrypted relay"+
 	"Allow paired devices to connect through an encrypted relay without opening ports."+
 	"Scan QR code"+
@@ -6066,7 +6141,43 @@ var textsEn = i18n.NewTexts(""+
 	"Bot folder"+
 	"Hand off to bot..."+
 	"Copy"+
-	"Dismiss",
+	"Dismiss"+
+	"Open full chat"+
+	"All bots"+
+	"skipped secrets"+
+	"redacted lines"+
+	"Saved SOUL.md"+
+	"Saved MEMORY.md"+
+	"Restored previous MEMORY.md"+
+	"Copy URL"+
+	"Edit members"+
+	"Create a bot first to add members."+
+	"Bot settings"+
+	"Look Around interval"+
+	"Memory upkeep"+
+	"Groups"+
+	"Optional workspace title"+
+	"Create isolated Git worktree"+
+	"Run this agent on a separate branch without touching your main checkout"+
+	"feat/my-task (auto-generated if blank)"+
+	"Initial prompt (optional)"+
+	"Describe the first task for this workspace's agent..."+
+	"Provider ID"+
+	"Command"+
+	"Server ID"+
+	"Daemon version"+
+	"Host machine"+
+	"Source"+
+	"Target"+
+	"Sync"+
+	"Switch Provider"+
+	"Remove lane"+
+	"Task integrations"+
+	"Loaded from the active repository through gh CLI."+
+	"Set LINEAR_API_TOKEN on the Kaji daemon host to show Linear tasks beside GitHub Issues."+
+	"Refresh Linear tasks"+
+	"Set JIRA_BASE_URL, JIRA_USER, and JIRA_API_TOKEN on the daemon host to show Jira tasks."+
+	"Refresh Jira tasks",
 	[]uint16{
 		4,
 		7,
@@ -6376,6 +6487,7 @@ var textsEn = i18n.NewTexts(""+
 		9,
 		14,
 		19,
+		55,
 		26,
 		81,
 		12,
@@ -7873,6 +7985,42 @@ var textsEn = i18n.NewTexts(""+
 		18,
 		4,
 		7,
+		14,
+		8,
+		15,
+		14,
+		13,
+		15,
+		27,
+		8,
+		12,
+		34,
+		12,
+		20,
+		13,
+		6,
+		24,
+		28,
+		71,
+		38,
+		25,
+		53,
+		11,
+		7,
+		9,
+		14,
+		12,
+		6,
+		6,
+		4,
+		15,
+		11,
+		17,
+		49,
+		87,
+		20,
+		87,
+		18,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -8185,6 +8333,7 @@ var textsJa = i18n.NewTexts(""+
 	"コードサイズ"+
 	"ワークスペースのタブ"+
 	"Enter で送信"+
+	"Return で送信、Shift+Return で改行します"+
 	"エンドツーエンド暗号化リレー"+
 	"ポートを開放せずにペアリング済みデバイスから暗号化接続できます。"+
 	"QR コードをスキャン"+
@@ -9681,7 +9830,43 @@ var textsJa = i18n.NewTexts(""+
 	"ボットフォルダ"+
 	"別ボットへ引き継ぎ..."+
 	"コピー"+
-	"閉じる",
+	"閉じる"+
+	"チャットを開く"+
+	"すべてのボット"+
+	"除外シークレット"+
+	"マスク済み行数"+
+	"SOUL.md を保存しました"+
+	"MEMORY.md を保存しました"+
+	"前回の MEMORY.md に戻しました"+
+	"URL をコピー"+
+	"メンバー編集"+
+	"メンバーを追加するには先にボットを作成してください。"+
+	"ボット設定"+
+	"巡回間隔"+
+	"メモリ整理"+
+	"グループ"+
+	"ワークスペース名（任意）"+
+	"独立した Git ワークツリーを作成"+
+	"メインチェックアウトに影響せず別ブランチでエージェントを実行します"+
+	"feat/my-task（空欄で自動生成）"+
+	"最初のプロンプト（任意）"+
+	"このワークスペースで最初に実行するタスクを入力..."+
+	"プロバイダー ID"+
+	"コマンド"+
+	"サーバー ID"+
+	"デーモンバージョン"+
+	"ホストマシン"+
+	"同期元"+
+	"同期先"+
+	"同期"+
+	"プロバイダー切替"+
+	"レーンを削除"+
+	"タスク連携"+
+	"gh CLI 経由で現在のリポジトリから自動読み込みされます。"+
+	"Kaji デーモンホストに LINEAR_API_TOKEN を設定すると、GitHub Issues と並べて Linear タスクを表示します。"+
+	"Linear タスクを更新"+
+	"デーモンホストに JIRA_BASE_URL・JIRA_USER・JIRA_API_TOKEN を設定すると Jira タスクを表示します。"+
+	"Jira タスクを更新",
 	[]uint16{
 		4,
 		9,
@@ -9991,6 +10176,7 @@ var textsJa = i18n.NewTexts(""+
 		18,
 		30,
 		15,
+		50,
 		42,
 		96,
 		27,
@@ -11488,6 +11674,42 @@ var textsJa = i18n.NewTexts(""+
 		30,
 		9,
 		9,
+		21,
+		21,
+		24,
+		21,
+		29,
+		31,
+		38,
+		16,
+		18,
+		78,
+		15,
+		12,
+		15,
+		12,
+		36,
+		44,
+		99,
+		39,
+		36,
+		72,
+		21,
+		12,
+		15,
+		27,
+		18,
+		9,
+		9,
+		6,
+		24,
+		18,
+		15,
+		79,
+		132,
+		25,
+		122,
+		23,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -11800,6 +12022,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"代码字号"+
 	"工作区标签行"+
 	"按 Enter 发送"+
+	"按回车发送消息，Shift+回车换行"+
 	"端到端加密中继"+
 	"允许已配对设备通过加密中继连接，无需开放端口。"+
 	"扫描二维码"+
@@ -13296,7 +13519,43 @@ var textsZhHans = i18n.NewTexts(""+
 	"机器人目录"+
 	"转交机器人..."+
 	"复制"+
-	"关闭",
+	"关闭"+
+	"打开完整对话"+
+	"全部机器人"+
+	"已跳过密钥"+
+	"已脱敏行数"+
+	"已保存 SOUL.md"+
+	"已保存 MEMORY.md"+
+	"已恢复上一版 MEMORY.md"+
+	"复制链接"+
+	"管理成员"+
+	"请先创建机器人后再添加成员。"+
+	"机器人设置"+
+	"巡检周期"+
+	"记忆整理"+
+	"群组"+
+	"可选的工作区标题"+
+	"创建隔离 Git Worktree"+
+	"在独立分支上运行此智能体，不影响主工作目录"+
+	"feat/my-task（留空则自动生成）"+
+	"初始提示词（可选）"+
+	"描述此工作区智能体的首个任务..."+
+	"提供商 ID"+
+	"启动命令"+
+	"服务器 ID"+
+	"守护进程版本"+
+	"宿主机器"+
+	"源目录"+
+	"目标目录"+
+	"同步"+
+	"切换提供商"+
+	"移除泳道"+
+	"任务集成"+
+	"通过 gh CLI 从当前活动仓库自动加载。"+
+	"在 Kaji 守护进程主机上配置 LINEAR_API_TOKEN，即可在 GitHub Issues 旁显示 Linear 任务。"+
+	"刷新 Linear 任务"+
+	"在守护进程主机上配置 JIRA_BASE_URL、JIRA_USER 和 JIRA_API_TOKEN，即可显示 Jira 任务。"+
+	"刷新 Jira 任务",
 	[]uint16{
 		4,
 		12,
@@ -13606,6 +13865,7 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		18,
 		16,
+		42,
 		21,
 		69,
 		15,
@@ -15103,6 +15363,42 @@ var textsZhHans = i18n.NewTexts(""+
 		18,
 		6,
 		6,
+		18,
+		15,
+		15,
+		15,
+		17,
+		19,
+		28,
+		12,
+		12,
+		42,
+		15,
+		12,
+		12,
+		6,
+		24,
+		25,
+		63,
+		39,
+		27,
+		45,
+		12,
+		12,
+		12,
+		18,
+		12,
+		9,
+		12,
+		6,
+		15,
+		12,
+		12,
+		50,
+		106,
+		20,
+		105,
+		18,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -20400,6 +20696,15 @@ func SettingsEnterToSend(cx *core.Scope) string { return For(cx).SettingsEnterTo
 
 // SettingsEnterToSend is the package's SettingsEnterToSend in the language of msgs.
 func (msgs Messages) SettingsEnterToSend() string { return msgs.text(textSettingsEnterToSend) }
+
+// SettingsEnterToSendDetail says "Send messages on Return; use Shift+Return for a newline"
+// in the language the app shows under cx.
+func SettingsEnterToSendDetail(cx *core.Scope) string { return For(cx).SettingsEnterToSendDetail() }
+
+// SettingsEnterToSendDetail is the package's SettingsEnterToSendDetail in the language of msgs.
+func (msgs Messages) SettingsEnterToSendDetail() string {
+	return msgs.text(textSettingsEnterToSendDetail)
+}
 
 // SettingsRelayEnabled says "End-to-end encrypted relay"
 // in the language the app shows under cx.
@@ -38002,3 +38307,267 @@ func BotsDismissBanner(cx *core.Scope) string { return For(cx).BotsDismissBanner
 
 // BotsDismissBanner is the package's BotsDismissBanner in the language of msgs.
 func (msgs Messages) BotsDismissBanner() string { return msgs.text(textBotsDismissBanner) }
+
+// BotsOpenFullChat says "Open full chat"
+// in the language the app shows under cx.
+func BotsOpenFullChat(cx *core.Scope) string { return For(cx).BotsOpenFullChat() }
+
+// BotsOpenFullChat is the package's BotsOpenFullChat in the language of msgs.
+func (msgs Messages) BotsOpenFullChat() string { return msgs.text(textBotsOpenFullChat) }
+
+// BotsAllBots says "All bots"
+// in the language the app shows under cx.
+func BotsAllBots(cx *core.Scope) string { return For(cx).BotsAllBots() }
+
+// BotsAllBots is the package's BotsAllBots in the language of msgs.
+func (msgs Messages) BotsAllBots() string { return msgs.text(textBotsAllBots) }
+
+// BotsImportSkippedSecrets says "skipped secrets"
+// in the language the app shows under cx.
+func BotsImportSkippedSecrets(cx *core.Scope) string { return For(cx).BotsImportSkippedSecrets() }
+
+// BotsImportSkippedSecrets is the package's BotsImportSkippedSecrets in the language of msgs.
+func (msgs Messages) BotsImportSkippedSecrets() string {
+	return msgs.text(textBotsImportSkippedSecrets)
+}
+
+// BotsImportRedactedLines says "redacted lines"
+// in the language the app shows under cx.
+func BotsImportRedactedLines(cx *core.Scope) string { return For(cx).BotsImportRedactedLines() }
+
+// BotsImportRedactedLines is the package's BotsImportRedactedLines in the language of msgs.
+func (msgs Messages) BotsImportRedactedLines() string { return msgs.text(textBotsImportRedactedLines) }
+
+// BotsSavedSoul says "Saved SOUL.md"
+// in the language the app shows under cx.
+func BotsSavedSoul(cx *core.Scope) string { return For(cx).BotsSavedSoul() }
+
+// BotsSavedSoul is the package's BotsSavedSoul in the language of msgs.
+func (msgs Messages) BotsSavedSoul() string { return msgs.text(textBotsSavedSoul) }
+
+// BotsSavedMemory says "Saved MEMORY.md"
+// in the language the app shows under cx.
+func BotsSavedMemory(cx *core.Scope) string { return For(cx).BotsSavedMemory() }
+
+// BotsSavedMemory is the package's BotsSavedMemory in the language of msgs.
+func (msgs Messages) BotsSavedMemory() string { return msgs.text(textBotsSavedMemory) }
+
+// BotsRestoredMemory says "Restored previous MEMORY.md"
+// in the language the app shows under cx.
+func BotsRestoredMemory(cx *core.Scope) string { return For(cx).BotsRestoredMemory() }
+
+// BotsRestoredMemory is the package's BotsRestoredMemory in the language of msgs.
+func (msgs Messages) BotsRestoredMemory() string { return msgs.text(textBotsRestoredMemory) }
+
+// BotsCopyUrl says "Copy URL"
+// in the language the app shows under cx.
+func BotsCopyUrl(cx *core.Scope) string { return For(cx).BotsCopyUrl() }
+
+// BotsCopyUrl is the package's BotsCopyUrl in the language of msgs.
+func (msgs Messages) BotsCopyUrl() string { return msgs.text(textBotsCopyUrl) }
+
+// BotsEditMembers says "Edit members"
+// in the language the app shows under cx.
+func BotsEditMembers(cx *core.Scope) string { return For(cx).BotsEditMembers() }
+
+// BotsEditMembers is the package's BotsEditMembers in the language of msgs.
+func (msgs Messages) BotsEditMembers() string { return msgs.text(textBotsEditMembers) }
+
+// BotsNoBotsYet says "Create a bot first to add members."
+// in the language the app shows under cx.
+func BotsNoBotsYet(cx *core.Scope) string { return For(cx).BotsNoBotsYet() }
+
+// BotsNoBotsYet is the package's BotsNoBotsYet in the language of msgs.
+func (msgs Messages) BotsNoBotsYet() string { return msgs.text(textBotsNoBotsYet) }
+
+// BotsProfileTitle says "Bot settings"
+// in the language the app shows under cx.
+func BotsProfileTitle(cx *core.Scope) string { return For(cx).BotsProfileTitle() }
+
+// BotsProfileTitle is the package's BotsProfileTitle in the language of msgs.
+func (msgs Messages) BotsProfileTitle() string { return msgs.text(textBotsProfileTitle) }
+
+// BotsLookAroundInterval says "Look Around interval"
+// in the language the app shows under cx.
+func BotsLookAroundInterval(cx *core.Scope) string { return For(cx).BotsLookAroundInterval() }
+
+// BotsLookAroundInterval is the package's BotsLookAroundInterval in the language of msgs.
+func (msgs Messages) BotsLookAroundInterval() string { return msgs.text(textBotsLookAroundInterval) }
+
+// BotsMemoryUpkeepLabel says "Memory upkeep"
+// in the language the app shows under cx.
+func BotsMemoryUpkeepLabel(cx *core.Scope) string { return For(cx).BotsMemoryUpkeepLabel() }
+
+// BotsMemoryUpkeepLabel is the package's BotsMemoryUpkeepLabel in the language of msgs.
+func (msgs Messages) BotsMemoryUpkeepLabel() string { return msgs.text(textBotsMemoryUpkeepLabel) }
+
+// BotsGroupsHeading says "Groups"
+// in the language the app shows under cx.
+func BotsGroupsHeading(cx *core.Scope) string { return For(cx).BotsGroupsHeading() }
+
+// BotsGroupsHeading is the package's BotsGroupsHeading in the language of msgs.
+func (msgs Messages) BotsGroupsHeading() string { return msgs.text(textBotsGroupsHeading) }
+
+// NewWsTitlePlaceholder says "Optional workspace title"
+// in the language the app shows under cx.
+func NewWsTitlePlaceholder(cx *core.Scope) string { return For(cx).NewWsTitlePlaceholder() }
+
+// NewWsTitlePlaceholder is the package's NewWsTitlePlaceholder in the language of msgs.
+func (msgs Messages) NewWsTitlePlaceholder() string { return msgs.text(textNewWsTitlePlaceholder) }
+
+// NewWsWorktreeTitle says "Create isolated Git worktree"
+// in the language the app shows under cx.
+func NewWsWorktreeTitle(cx *core.Scope) string { return For(cx).NewWsWorktreeTitle() }
+
+// NewWsWorktreeTitle is the package's NewWsWorktreeTitle in the language of msgs.
+func (msgs Messages) NewWsWorktreeTitle() string { return msgs.text(textNewWsWorktreeTitle) }
+
+// NewWsWorktreeDetail says "Run this agent on a separate branch without touching your main checkout"
+// in the language the app shows under cx.
+func NewWsWorktreeDetail(cx *core.Scope) string { return For(cx).NewWsWorktreeDetail() }
+
+// NewWsWorktreeDetail is the package's NewWsWorktreeDetail in the language of msgs.
+func (msgs Messages) NewWsWorktreeDetail() string { return msgs.text(textNewWsWorktreeDetail) }
+
+// NewWsBranchPlaceholder says "feat/my-task (auto-generated if blank)"
+// in the language the app shows under cx.
+func NewWsBranchPlaceholder(cx *core.Scope) string { return For(cx).NewWsBranchPlaceholder() }
+
+// NewWsBranchPlaceholder is the package's NewWsBranchPlaceholder in the language of msgs.
+func (msgs Messages) NewWsBranchPlaceholder() string { return msgs.text(textNewWsBranchPlaceholder) }
+
+// NewWsInitialPrompt says "Initial prompt (optional)"
+// in the language the app shows under cx.
+func NewWsInitialPrompt(cx *core.Scope) string { return For(cx).NewWsInitialPrompt() }
+
+// NewWsInitialPrompt is the package's NewWsInitialPrompt in the language of msgs.
+func (msgs Messages) NewWsInitialPrompt() string { return msgs.text(textNewWsInitialPrompt) }
+
+// NewWsInitialPromptPlaceholder says "Describe the first task for this workspace's agent..."
+// in the language the app shows under cx.
+func NewWsInitialPromptPlaceholder(cx *core.Scope) string {
+	return For(cx).NewWsInitialPromptPlaceholder()
+}
+
+// NewWsInitialPromptPlaceholder is the package's NewWsInitialPromptPlaceholder in the language of msgs.
+func (msgs Messages) NewWsInitialPromptPlaceholder() string {
+	return msgs.text(textNewWsInitialPromptPlaceholder)
+}
+
+// SettingsAcpProviderId says "Provider ID"
+// in the language the app shows under cx.
+func SettingsAcpProviderId(cx *core.Scope) string { return For(cx).SettingsAcpProviderId() }
+
+// SettingsAcpProviderId is the package's SettingsAcpProviderId in the language of msgs.
+func (msgs Messages) SettingsAcpProviderId() string { return msgs.text(textSettingsAcpProviderId) }
+
+// SettingsAcpCommand says "Command"
+// in the language the app shows under cx.
+func SettingsAcpCommand(cx *core.Scope) string { return For(cx).SettingsAcpCommand() }
+
+// SettingsAcpCommand is the package's SettingsAcpCommand in the language of msgs.
+func (msgs Messages) SettingsAcpCommand() string { return msgs.text(textSettingsAcpCommand) }
+
+// DaemonServerId says "Server ID"
+// in the language the app shows under cx.
+func DaemonServerId(cx *core.Scope) string { return For(cx).DaemonServerId() }
+
+// DaemonServerId is the package's DaemonServerId in the language of msgs.
+func (msgs Messages) DaemonServerId() string { return msgs.text(textDaemonServerId) }
+
+// DaemonVersionLabel says "Daemon version"
+// in the language the app shows under cx.
+func DaemonVersionLabel(cx *core.Scope) string { return For(cx).DaemonVersionLabel() }
+
+// DaemonVersionLabel is the package's DaemonVersionLabel in the language of msgs.
+func (msgs Messages) DaemonVersionLabel() string { return msgs.text(textDaemonVersionLabel) }
+
+// DaemonHostMachine says "Host machine"
+// in the language the app shows under cx.
+func DaemonHostMachine(cx *core.Scope) string { return For(cx).DaemonHostMachine() }
+
+// DaemonHostMachine is the package's DaemonHostMachine in the language of msgs.
+func (msgs Messages) DaemonHostMachine() string { return msgs.text(textDaemonHostMachine) }
+
+// DirSyncSource says "Source"
+// in the language the app shows under cx.
+func DirSyncSource(cx *core.Scope) string { return For(cx).DirSyncSource() }
+
+// DirSyncSource is the package's DirSyncSource in the language of msgs.
+func (msgs Messages) DirSyncSource() string { return msgs.text(textDirSyncSource) }
+
+// DirSyncTarget says "Target"
+// in the language the app shows under cx.
+func DirSyncTarget(cx *core.Scope) string { return For(cx).DirSyncTarget() }
+
+// DirSyncTarget is the package's DirSyncTarget in the language of msgs.
+func (msgs Messages) DirSyncTarget() string { return msgs.text(textDirSyncTarget) }
+
+// DirSyncRun says "Sync"
+// in the language the app shows under cx.
+func DirSyncRun(cx *core.Scope) string { return For(cx).DirSyncRun() }
+
+// DirSyncRun is the package's DirSyncRun in the language of msgs.
+func (msgs Messages) DirSyncRun() string { return msgs.text(textDirSyncRun) }
+
+// ArenaSwitchProvider says "Switch Provider"
+// in the language the app shows under cx.
+func ArenaSwitchProvider(cx *core.Scope) string { return For(cx).ArenaSwitchProvider() }
+
+// ArenaSwitchProvider is the package's ArenaSwitchProvider in the language of msgs.
+func (msgs Messages) ArenaSwitchProvider() string { return msgs.text(textArenaSwitchProvider) }
+
+// ArenaRemoveLane says "Remove lane"
+// in the language the app shows under cx.
+func ArenaRemoveLane(cx *core.Scope) string { return For(cx).ArenaRemoveLane() }
+
+// ArenaRemoveLane is the package's ArenaRemoveLane in the language of msgs.
+func (msgs Messages) ArenaRemoveLane() string { return msgs.text(textArenaRemoveLane) }
+
+// IntegrationsTaskTitle says "Task integrations"
+// in the language the app shows under cx.
+func IntegrationsTaskTitle(cx *core.Scope) string { return For(cx).IntegrationsTaskTitle() }
+
+// IntegrationsTaskTitle is the package's IntegrationsTaskTitle in the language of msgs.
+func (msgs Messages) IntegrationsTaskTitle() string { return msgs.text(textIntegrationsTaskTitle) }
+
+// IntegrationsGithubDetail says "Loaded from the active repository through gh CLI."
+// in the language the app shows under cx.
+func IntegrationsGithubDetail(cx *core.Scope) string { return For(cx).IntegrationsGithubDetail() }
+
+// IntegrationsGithubDetail is the package's IntegrationsGithubDetail in the language of msgs.
+func (msgs Messages) IntegrationsGithubDetail() string {
+	return msgs.text(textIntegrationsGithubDetail)
+}
+
+// IntegrationsLinearDetail says "Set LINEAR_API_TOKEN on the Kaji daemon host to show Linear tasks beside GitHub Issues."
+// in the language the app shows under cx.
+func IntegrationsLinearDetail(cx *core.Scope) string { return For(cx).IntegrationsLinearDetail() }
+
+// IntegrationsLinearDetail is the package's IntegrationsLinearDetail in the language of msgs.
+func (msgs Messages) IntegrationsLinearDetail() string {
+	return msgs.text(textIntegrationsLinearDetail)
+}
+
+// IntegrationsLinearRefresh says "Refresh Linear tasks"
+// in the language the app shows under cx.
+func IntegrationsLinearRefresh(cx *core.Scope) string { return For(cx).IntegrationsLinearRefresh() }
+
+// IntegrationsLinearRefresh is the package's IntegrationsLinearRefresh in the language of msgs.
+func (msgs Messages) IntegrationsLinearRefresh() string {
+	return msgs.text(textIntegrationsLinearRefresh)
+}
+
+// IntegrationsJiraDetail says "Set JIRA_BASE_URL, JIRA_USER, and JIRA_API_TOKEN on the daemon host to show Jira tasks."
+// in the language the app shows under cx.
+func IntegrationsJiraDetail(cx *core.Scope) string { return For(cx).IntegrationsJiraDetail() }
+
+// IntegrationsJiraDetail is the package's IntegrationsJiraDetail in the language of msgs.
+func (msgs Messages) IntegrationsJiraDetail() string { return msgs.text(textIntegrationsJiraDetail) }
+
+// IntegrationsJiraRefresh says "Refresh Jira tasks"
+// in the language the app shows under cx.
+func IntegrationsJiraRefresh(cx *core.Scope) string { return For(cx).IntegrationsJiraRefresh() }
+
+// IntegrationsJiraRefresh is the package's IntegrationsJiraRefresh in the language of msgs.
+func (msgs Messages) IntegrationsJiraRefresh() string { return msgs.text(textIntegrationsJiraRefresh) }

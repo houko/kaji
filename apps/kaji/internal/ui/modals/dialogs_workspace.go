@@ -62,9 +62,15 @@ func modelBrowserDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}, nil)
 
 	return ui.Dialog{
-		TestID: "model-browser-dialog",
-		Open:   app.ModelBrowserOpen.Get,
-		Title:  locales.ModelBrowserTitle(cx),
+		TestID:    "model-browser-dialog",
+		Open:      app.ModelBrowserOpen.Get,
+		TitleFunc: func() string { return locales.ModelBrowserTitle(cx) },
+		StyleFunc: func() core.Style {
+			if w := cx.Env().Window().Width; w > 0 && w >= theme.CompactBreakpoint {
+				return core.Style{Width: core.Pt(min(600, w-40))}
+			}
+			return core.Style{}
+		},
 		OnOpenChange: func(open bool, _ base.Reason) {
 			app.ModelBrowserOpen.Set(open)
 		},
@@ -194,9 +200,15 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}, nil)
 
 	return ui.Dialog{
-		TestID: "import-session-dialog",
-		Open:   app.ImportSessionOpen.Get,
-		Title:  locales.ImportSessionTitle(cx),
+		TestID:    "import-session-dialog",
+		Open:      app.ImportSessionOpen.Get,
+		TitleFunc: func() string { return locales.ImportSessionTitle(cx) },
+		StyleFunc: func() core.Style {
+			if w := cx.Env().Window().Width; w > 0 && w >= theme.CompactBreakpoint {
+				return core.Style{Width: core.Pt(min(620, w-40))}
+			}
+			return core.Style{}
+		},
 		OnOpenChange: func(open bool, _ base.Reason) {
 			app.ImportSessionOpen.Set(open)
 		},

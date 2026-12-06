@@ -88,10 +88,20 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	cx.Effect(func() {
 		ws := app.SelectedWorkspace()
 		nav := app.ActiveNav.Get()
+		bot := app.Bots.SelectedBot()
+		grp := app.Bots.SelectedGroup()
 		cx.Untrack(func() {
 			title := locales.AppName(cx)
 			if nav == state.NavWorkspace && ws != nil {
 				title = ws.Title + " — " + title
+			} else if nav == state.NavBotHub {
+				if bot != nil {
+					title = bot.Name + " — " + title
+				} else if grp != nil {
+					title = grp.Name + " — " + title
+				} else {
+					title = locales.BotsSectionTitle(cx) + " — " + title
+				}
 			}
 			desktop.SetTitle(cx, title)
 		})
@@ -382,8 +392,16 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			// Rebindable keyboard shortcuts
 			shortcuts.Bindings(app, func(id string) bool { return runAction(cx, app, id) }),
 
-			// Toast stack (bottom-end so it never obscures the workspace header or agent toolbar)
-			ui.Toasts{Toaster: app.Toasts, Placement: ui.ToastBottomEnd, Polite: true},
+			// Toast stack (bottom-end; inset above the compact bottom tab bar so toasts never block tab navigation)
+			core.Show{
+				When: isCompact.Get,
+				Then: func(cx *core.Scope) core.Node {
+					return ui.Toasts{Toaster: app.Toasts, Placement: ui.ToastBottomEnd, Inset: 64, Polite: true}
+				},
+				Else: func(cx *core.Scope) core.Node {
+					return ui.Toasts{Toaster: app.Toasts, Placement: ui.ToastBottomEnd, Polite: true}
+				},
+			},
 		}}},
 	}
 }

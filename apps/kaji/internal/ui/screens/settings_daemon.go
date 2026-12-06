@@ -54,15 +54,15 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 
 	rows := []core.Node{
 		settingItem(cx, app, "daemon.server-id", ui.FormRow{
-			Title: "Server ID",
-			Value: func() string { return app.ServerInfo.Get().ServerID },
+			TitleFunc: func() string { return locales.DaemonServerId(cx) },
+			Value:     func() string { return app.ServerInfo.Get().ServerID },
 		}),
 		settingItem(cx, app, "daemon.version", ui.FormRow{
-			Title: "Daemon version",
-			Value: func() string { return app.ServerInfo.Get().Version },
+			TitleFunc: func() string { return locales.DaemonVersionLabel(cx) },
+			Value:     func() string { return app.ServerInfo.Get().Version },
 		}),
 		settingItem(cx, app, "daemon.host-machine", ui.FormRow{
-			Title: "Host machine",
+			TitleFunc: func() string { return locales.DaemonHostMachine(cx) },
 			Value: func() string {
 				info := app.ServerInfo.Get()
 				if info.Hostname == "" {

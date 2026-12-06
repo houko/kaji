@@ -102,6 +102,13 @@ func TestKajiHomeTriage(t *testing.T) {
 	if app.Exists("id:workspace-surface") {
 		t.Fatal("the app opened a workspace instead of Home")
 	}
+	// With no visible triage rows, Home does not reserve an empty detail pane on the right.
+	if app.Exists("id:home-detail") {
+		t.Fatal("empty Home still rendered the right detail pane")
+	}
+	if barW, surfW := app.Find("id:home-dispatch-bar").WindowFrame().Size.Width, app.Find("id:home-surface").WindowFrame().Size.Width; surfW-barW > 1 {
+		t.Fatalf("empty Home dispatch bar width %v does not fill home surface width %v", barW, surfW)
+	}
 
 	// 2. mod+shift+enter dispatches the task in the project, stays on Home with an empty bar, and the task works.
 	app.Press("id:home-config")

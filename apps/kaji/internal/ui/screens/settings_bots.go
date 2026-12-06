@@ -38,11 +38,13 @@ func settingsBots(cx *core.Scope, app *state.AppState) core.Node {
 								c.DefaultPermissionMode = protocol.BotPermissionMode(v)
 							})
 						},
-						Options: []ui.Option[string]{
-							{Value: string(protocol.BotPermAsk), Label: locales.BotsPermAsk(cx)},
-							{Value: string(protocol.BotPermAcceptEdits), Label: locales.BotsPermAcceptEdits(cx)},
-							{Value: string(protocol.BotPermAuto), Label: locales.BotsPermAuto(cx)},
-							{Value: string(protocol.BotPermFull), Label: locales.BotsPermFull(cx)},
+						OptionsFunc: func() []ui.Option[string] {
+							return []ui.Option[string]{
+								{Value: string(protocol.BotPermAsk), Label: locales.BotsPermAsk(cx)},
+								{Value: string(protocol.BotPermAcceptEdits), Label: locales.BotsPermAcceptEdits(cx)},
+								{Value: string(protocol.BotPermAuto), Label: locales.BotsPermAuto(cx)},
+								{Value: string(protocol.BotPermFull), Label: locales.BotsPermFull(cx)},
+							}
 						},
 					},
 				}),
@@ -63,12 +65,14 @@ func settingsBots(cx *core.Scope, app *state.AppState) core.Node {
 								c.DefaultLookAroundHours = hrs
 							})
 						},
-						Options: []ui.Option[string]{
-							{Value: "-1", Label: locales.BotsUpkeepOff(cx)},
-							{Value: "2", Label: "2h"},
-							{Value: "4", Label: "4h"},
-							{Value: "8", Label: "8h"},
-							{Value: "12", Label: "12h"},
+						OptionsFunc: func() []ui.Option[string] {
+							return []ui.Option[string]{
+								{Value: "-1", Label: locales.BotsUpkeepOff(cx)},
+								{Value: "2", Label: "2h"},
+								{Value: "4", Label: "4h"},
+								{Value: "8", Label: "8h"},
+								{Value: "12", Label: "12h"},
+							}
 						},
 					},
 				}),
@@ -82,10 +86,12 @@ func settingsBots(cx *core.Scope, app *state.AppState) core.Node {
 								c.DefaultMemoryUpkeep = protocol.BotMemoryUpkeepFrequency(v)
 							})
 						},
-						Options: []ui.Option[string]{
-							{Value: string(protocol.BotMemoryUpkeepDaily), Label: locales.BotsUpkeepDaily(cx)},
-							{Value: string(protocol.BotMemoryUpkeepWeekly), Label: locales.BotsUpkeepWeekly(cx)},
-							{Value: string(protocol.BotMemoryUpkeepOff), Label: locales.BotsUpkeepOff(cx)},
+						OptionsFunc: func() []ui.Option[string] {
+							return []ui.Option[string]{
+								{Value: string(protocol.BotMemoryUpkeepDaily), Label: locales.BotsUpkeepDaily(cx)},
+								{Value: string(protocol.BotMemoryUpkeepWeekly), Label: locales.BotsUpkeepWeekly(cx)},
+								{Value: string(protocol.BotMemoryUpkeepOff), Label: locales.BotsUpkeepOff(cx)},
+							}
 						},
 					},
 				}),

@@ -275,7 +275,7 @@ func emptyList(cx *core.Scope, app *state.AppState) core.Node {
 			ui.Textf(func() string { return locales.SidebarNoWorkspaces(cx) }, 13, ui.Medium, colors.Text),
 			ui.Textf(func() string { return locales.SidebarNoWorkspacesDesc(cx) }, 12, ui.Regular, colors.Muted),
 			core.View{
-				Style: core.Style{Direction: core.Row, Gap: 6, Margin: core.Edges{Top: 4}},
+				Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Margin: core.Edges{Top: 4}},
 				Children: []core.Node{
 					ui.Button{
 						TestID:   "sidebar-empty-new",

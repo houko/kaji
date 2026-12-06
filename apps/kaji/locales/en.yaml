@@ -765,6 +765,8 @@ settingsShowWorkspaceTabs:
   message: "Workspace tabs"
 settingsEnterToSend:
   message: Press Enter to send
+settingsEnterToSendDetail:
+  message: Send messages on Return; use Shift+Return for a newline
 settingsRelayEnabled:
   message: End-to-end encrypted relay
 settingsRelayDesc:
@@ -4256,3 +4258,75 @@ botsCopySecret:
   message: Copy
 botsDismissBanner:
   message: Dismiss
+botsOpenFullChat:
+  message: Open full chat
+botsAllBots:
+  message: All bots
+botsImportSkippedSecrets:
+  message: skipped secrets
+botsImportRedactedLines:
+  message: redacted lines
+botsSavedSoul:
+  message: Saved SOUL.md
+botsSavedMemory:
+  message: Saved MEMORY.md
+botsRestoredMemory:
+  message: Restored previous MEMORY.md
+botsCopyUrl:
+  message: Copy URL
+botsEditMembers:
+  message: Edit members
+botsNoBotsYet:
+  message: Create a bot first to add members.
+botsProfileTitle:
+  message: Bot settings
+botsLookAroundInterval:
+  message: Look Around interval
+botsMemoryUpkeepLabel:
+  message: Memory upkeep
+botsGroupsHeading:
+  message: Groups
+newWsTitlePlaceholder:
+  message: Optional workspace title
+newWsWorktreeTitle:
+  message: Create isolated Git worktree
+newWsWorktreeDetail:
+  message: Run this agent on a separate branch without touching your main checkout
+newWsBranchPlaceholder:
+  message: feat/my-task (auto-generated if blank)
+newWsInitialPrompt:
+  message: Initial prompt (optional)
+newWsInitialPromptPlaceholder:
+  message: Describe the first task for this workspace's agent...
+settingsAcpProviderId:
+  message: Provider ID
+settingsAcpCommand:
+  message: Command
+daemonServerId:
+  message: Server ID
+daemonVersionLabel:
+  message: Daemon version
+daemonHostMachine:
+  message: Host machine
+dirSyncSource:
+  message: Source
+dirSyncTarget:
+  message: Target
+dirSyncRun:
+  message: Sync
+arenaSwitchProvider:
+  message: Switch Provider
+arenaRemoveLane:
+  message: Remove lane
+integrationsTaskTitle:
+  message: Task integrations
+integrationsGithubDetail:
+  message: Loaded from the active repository through gh CLI.
+integrationsLinearDetail:
+  message: Set LINEAR_API_TOKEN on the Kaji daemon host to show Linear tasks beside GitHub Issues.
+integrationsLinearRefresh:
+  message: Refresh Linear tasks
+integrationsJiraDetail:
+  message: Set JIRA_BASE_URL, JIRA_USER, and JIRA_API_TOKEN on the daemon host to show Jira tasks.
+integrationsJiraRefresh:
+  message: Refresh Jira tasks

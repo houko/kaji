@@ -84,12 +84,18 @@ func homeEmpty(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// homeBody is the dispatch bar over the list and, in a wide window, the detail pane beside them.
+// homeBody is the dispatch bar over the list and, in a wide window with a selected row, the detail pane beside them.
 func homeBody(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	wide := core.NewMemo(cx, func() bool { return cx.Env().Window().Width >= homeDetailMinWidth })
+	showDetail := core.NewMemo(cx, func() bool {
+		if cx.Env().Window().Width < homeDetailMinWidth {
+			return false
+		}
+		_, ok := app.Home.Selected()
+		return ok
+	})
 	cx.Effect(func() {
-		on := wide.Get()
+		on := showDetail.Get()
 		cx.Untrack(func() { app.Home.DetailShown.Set(on) })
 	})
 	cx.Cleanup(func() { app.Home.DetailShown.Set(false) })
@@ -108,7 +114,7 @@ func homeBody(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 			core.Show{
-				When: wide.Get,
+				When: showDetail.Get,
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
 						Style:     core.Style{Width: core.Pt(400), FlexShrink: core.NoShrink, Borders: core.Edges{Left: 1}, MinHeight: core.Pt(0)},

@@ -291,3 +291,51 @@ func TestSafeImportSkipsSecretsAndPausesSchedules(t *testing.T) {
 		t.Fatalf("expected 1 paused imported schedule, got pausedSchedules=%d schedules=%+v", res.PausedSchedules, *schedules)
 	}
 }
+
+func TestCreateBotCJKAndDuplicateTemplateHandles(t *testing.T) {
+	svc, _ := newTestBotsService(t)
+
+	// Pure CJK name with blank handle must auto-generate a valid fallback handle.
+	cjkBot, err := svc.CreateBot(protocol.BotCreateRequest{
+		Name:    "发布助手",
+		Purpose: "跟踪发版流程",
+	})
+	if err != nil {
+		t.Fatalf("CreateBot CJK: %v", err)
+	}
+	if !strings.HasPrefix(cjkBot.Handle, "bot-") {
+		t.Fatalf("expected fallback bot- handle for CJK name, got %q", cjkBot.Handle)
+	}
+
+	// Creating two bots from the same template with localized names must derive pr-review and pr-review-2.
+	first, err := svc.CreateBot(protocol.BotCreateRequest{
+		TemplateID: "pr-review",
+		Name:       "PR 代码审查",
+		Purpose:    "自动审查待你审阅的 PR",
+	})
+	if err != nil {
+		t.Fatalf("CreateBot first template: %v", err)
+	}
+	if first.Handle != "pr-review" {
+		t.Fatalf("expected handle pr-review, got %q", first.Handle)
+	}
+
+	second, err := svc.CreateBot(protocol.BotCreateRequest{
+		TemplateID: "pr-review",
+		Name:       "PR 代码审查",
+	})
+	if err != nil {
+		t.Fatalf("CreateBot second template: %v", err)
+	}
+	if second.Handle != "pr-review-2" {
+		t.Fatalf("expected handle pr-review-2, got %q", second.Handle)
+	}
+
+	// Explicit duplicate handle must still fail.
+	if _, err := svc.CreateBot(protocol.BotCreateRequest{
+		Name:   "Duplicate",
+		Handle: "pr-review",
+	}); err == nil {
+		t.Fatal("expected explicit duplicate handle to fail")
+	}
+}

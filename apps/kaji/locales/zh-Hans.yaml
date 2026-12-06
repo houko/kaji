@@ -756,6 +756,8 @@ settingsShowWorkspaceTabs:
   message: "工作区标签行"
 settingsEnterToSend:
   message: 按 Enter 发送
+settingsEnterToSendDetail:
+  message: 按回车发送消息，Shift+回车换行
 settingsRelayEnabled:
   message: 端到端加密中继
 settingsRelayDesc:
@@ -4202,3 +4204,75 @@ botsCopySecret:
   message: 复制
 botsDismissBanner:
   message: 关闭
+botsOpenFullChat:
+  message: 打开完整对话
+botsAllBots:
+  message: 全部机器人
+botsImportSkippedSecrets:
+  message: 已跳过密钥
+botsImportRedactedLines:
+  message: 已脱敏行数
+botsSavedSoul:
+  message: 已保存 SOUL.md
+botsSavedMemory:
+  message: 已保存 MEMORY.md
+botsRestoredMemory:
+  message: 已恢复上一版 MEMORY.md
+botsCopyUrl:
+  message: 复制链接
+botsEditMembers:
+  message: 管理成员
+botsNoBotsYet:
+  message: 请先创建机器人后再添加成员。
+botsProfileTitle:
+  message: 机器人设置
+botsLookAroundInterval:
+  message: 巡检周期
+botsMemoryUpkeepLabel:
+  message: 记忆整理
+botsGroupsHeading:
+  message: 群组
+newWsTitlePlaceholder:
+  message: 可选的工作区标题
+newWsWorktreeTitle:
+  message: 创建隔离 Git Worktree
+newWsWorktreeDetail:
+  message: 在独立分支上运行此智能体，不影响主工作目录
+newWsBranchPlaceholder:
+  message: feat/my-task（留空则自动生成）
+newWsInitialPrompt:
+  message: 初始提示词（可选）
+newWsInitialPromptPlaceholder:
+  message: 描述此工作区智能体的首个任务...
+settingsAcpProviderId:
+  message: 提供商 ID
+settingsAcpCommand:
+  message: 启动命令
+daemonServerId:
+  message: 服务器 ID
+daemonVersionLabel:
+  message: 守护进程版本
+daemonHostMachine:
+  message: 宿主机器
+dirSyncSource:
+  message: 源目录
+dirSyncTarget:
+  message: 目标目录
+dirSyncRun:
+  message: 同步
+arenaSwitchProvider:
+  message: 切换提供商
+arenaRemoveLane:
+  message: 移除泳道
+integrationsTaskTitle:
+  message: 任务集成
+integrationsGithubDetail:
+  message: 通过 gh CLI 从当前活动仓库自动加载。
+integrationsLinearDetail:
+  message: 在 Kaji 守护进程主机上配置 LINEAR_API_TOKEN，即可在 GitHub Issues 旁显示 Linear 任务。
+integrationsLinearRefresh:
+  message: 刷新 Linear 任务
+integrationsJiraDetail:
+  message: 在守护进程主机上配置 JIRA_BASE_URL、JIRA_USER 和 JIRA_API_TOKEN，即可显示 Jira 任务。
+integrationsJiraRefresh:
+  message: 刷新 Jira 任务

@@ -291,6 +291,9 @@ func TestKajiOrcaBotsChineseDarkVisual(t *testing.T) {
 
 	app.Press("id:bot-tab-access")
 	app.WaitFor("id:bot-access-tab", 5*time.Second)
+	app.WaitFor("id:bot-edit-name", 5*time.Second)
+	app.WaitFor("id:bot-lookaround-select", 5*time.Second)
+	app.WaitFor("id:bot-upkeep-select", 5*time.Second)
 	app.Settle()
 	app.Screenshot("orca-bots/zh-dark-05-access")
 
@@ -300,6 +303,171 @@ func TestKajiOrcaBotsChineseDarkVisual(t *testing.T) {
 	app.WaitFor("id:settings-bots-enabled-switch", 5*time.Second)
 	app.Settle()
 	app.Screenshot("orca-bots/zh-dark-06-settings")
+}
+
+func TestKajiAllScreensVisualAcceptance(t *testing.T) {
+	d, err := server.Start(server.Options{
+		HomeDir:    t.TempDir(),
+		ListenAddr: "127.0.0.1:0",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+
+	cl := dialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	// Seed a real project + workspace + bot + group so every core screen renders populated state.
+	projDir := t.TempDir()
+	proj, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: projDir, Name: "Kaji Demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wsCreated, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
+		ProjectID: proj.ID,
+		Cwd:       projDir,
+		Title:     "Acceptance Workspace",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	botA, err := cl.CreateBot(ctx, protocol.BotCreateRequest{TemplateID: "pr-review", Provider: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	grp, err := cl.UpsertBotGroup(ctx, protocol.BotGroup{
+		Name:         "发布协同群",
+		Description:  "多机器人协作频道",
+		MemberBotIDs: []string{botA.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return RootWithOptions(cx, state.BootOptions{
+			DaemonURL:      d.WSURL(),
+			AutoStartLocal: false,
+			SkipFirstRun:   true,
+		})
+	}, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{
+		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
+		"kaji.appearance": `{"version":0,"value":"dark"}`,
+	}))
+
+	// 1. Home
+	app.WaitFor("id:home-surface", 10*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/01-home")
+
+	// 2. Agent Fleet (Lanes + Kanban)
+	app.Press("id:nav-fleet")
+	app.WaitFor("id:screen-fleet", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/02-fleet")
+
+	app.Press("id:fleet-tab-kanban")
+	app.Settle()
+	app.Screenshot("all-screens/02b-fleet-kanban")
+
+	// 3. Automations (Schedules + Workflows)
+	app.Press("id:nav-automations")
+	app.WaitFor("id:automations-surface", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/03-automations")
+
+	app.Press("id:automations-tab-workflows")
+	app.Settle()
+	app.Screenshot("all-screens/03b-automations-workflows")
+
+	// 4. Projects (List + Cleanup + Archived)
+	app.Press("id:nav-more")
+	app.WaitFor("id:nav-projects", 5*time.Second)
+	app.Press("id:nav-projects")
+	app.WaitFor("id:screen-projects", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/04-projects")
+
+	app.Press("id:projects-tab-cleanup")
+	app.Settle()
+	app.Screenshot("all-screens/04b-projects-cleanup")
+
+	// 5. Workspace View (Chat + Header + Composer)
+	app.Press("id:ws-row-" + wsCreated.Workspace.ID)
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/04c-workspace")
+
+	// 6. Usage Modal (Quotas + Resources)
+	app.Press("id:sidebar-usage-summary")
+	app.WaitFor("id:usage-modal", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/04d-usage-quotas")
+	app.Press("id:usage-tab-resources")
+	app.WaitFor("id:usage-resources", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/04e-usage-resources")
+	app.Key("Escape")
+	app.WaitForGone("id:usage-modal", 5*time.Second)
+
+	// 7. New Workspace Dialog (localized zh-Hans fields)
+	app.Press("id:nav-home")
+	app.WaitFor("id:home-project", 5*time.Second)
+	app.Press("id:home-project")
+	app.WaitFor("id:home-project-other", 5*time.Second)
+	app.Press("id:home-project-other")
+	app.WaitFor("id:new-ws-title", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/04f-new-workspace-dialog")
+	app.Key("Escape")
+	app.WaitForGone("id:new-ws-title", 5*time.Second)
+
+	// 8. Settings (General, Appearance, Providers, Worktrees, Secrets, Daemon, About)
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/05-settings-general")
+
+	app.Press("id:settings-nav-appearance")
+	app.WaitFor("id:settings-page-appearance", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/05b-settings-appearance")
+
+	app.Press("id:settings-nav-providers")
+	app.WaitFor("id:settings-page-providers", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/06-settings-providers")
+
+	app.Press("id:settings-nav-daemon")
+	app.WaitFor("id:settings-page-daemon", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/06b-settings-daemon")
+
+	// 9. Command Center (works across macOS Cmd+K and headless/Linux Ctrl+K)
+	app.Press("id:sidebar-search")
+	app.WaitFor("id:command-center-dialog", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/07-command-center")
+	app.Key("Escape")
+	app.WaitForGone("id:command-center-dialog", 5*time.Second)
+
+	// 10. Create Bot from Chinese template -> verify localized bot name ("安全审计") & handle (@security-check)
+	app.Press("id:sidebar-bots-new")
+	app.WaitFor("id:bot-template-use-security-check", 5*time.Second)
+	app.Press("id:bot-template-use-security-check")
+	app.WaitFor("id:sidebar-bot-security-check", 10*time.Second)
+	app.WaitFor("id:bot-header >> text:安全审计", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/08-bot-workspace-localized")
+
+	app.Press("id:sidebar-bot-group-" + grp.ID)
+	app.WaitFor("id:bot-group-screen", 5*time.Second)
+	app.Press("id:bot-group-edit-members-btn")
+	app.WaitFor("id:bot-group-members-panel", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/09-bot-group-members")
 }
 
 func TestKajiOrcaBotsJapaneseAndMobileVisual(t *testing.T) {
@@ -373,4 +541,228 @@ func TestKajiOrcaBotsJapaneseAndMobileVisual(t *testing.T) {
 	mob.WaitFor("id:more-bots", 5*time.Second)
 	mob.Settle()
 	mob.Screenshot("orca-bots/mobile-03-more")
+
+	// Tap More -> Bots -> test Bots Hub list, back button, and responsive New Bot dialog on 390x844
+	mob.Press("id:more-bots")
+	mob.WaitFor("id:screen-bots", 5*time.Second)
+	mob.WaitFor("id:btn-mobile-back", 5*time.Second)
+	if mob.Exists("id:bot-hub-back-btn") {
+		mob.Press("id:bot-hub-back-btn")
+	}
+	mob.WaitFor("id:bots-hub-list", 5*time.Second)
+	mob.Settle()
+	mob.Screenshot("orca-bots/mobile-04-bots-hub")
+
+	mob.Press("id:bots-header-new-btn")
+	mob.WaitFor("id:new-bot-dialog", 5*time.Second)
+	mob.WaitFor("id:bot-template-use-pr-review", 5*time.Second)
+	mob.Settle()
+	mob.Screenshot("orca-bots/mobile-05-new-bot-dialog")
+}
+
+// TestKajiCompleteCoverageVisualAudit sweeps every remaining Settings section (all 16 not yet
+// visually audited), every remaining core modal (Pair Device, Add Host, Import Session, Parallel
+// Arena, New Schedule), and live Bot Chat -> Open Full Chat workspace jump.
+func TestKajiCompleteCoverageVisualAudit(t *testing.T) {
+	d, err := server.Start(server.Options{
+		HomeDir:    t.TempDir(),
+		ListenAddr: "127.0.0.1:0",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+
+	cl := dialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	projDir := t.TempDir()
+	proj, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: projDir, Name: "Kaji Full Audit"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
+		ProjectID: proj.ID,
+		Cwd:       projDir,
+		Title:     "Audit Base Workspace",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.CreateBot(ctx, protocol.BotCreateRequest{
+		TemplateID: "pr-review",
+		Name:       "PR 代码审查",
+		Purpose:    "自动审查待你审阅的 Pull Request。",
+		Provider:   "demo",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return RootWithOptions(cx, state.BootOptions{
+			DaemonURL:      d.WSURL(),
+			AutoStartLocal: false,
+			SkipFirstRun:   true,
+		})
+	}, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{
+		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
+		"kaji.appearance": `{"version":0,"value":"dark"}`,
+	}))
+
+	// 1. Live Bot Chat -> inline Permission approval right inside Bot Home Session Card
+	app.WaitFor("id:sidebar-bot-pr-review", 10*time.Second)
+	app.Press("id:sidebar-bot-pr-review")
+	app.WaitFor("id:bot-chat-input", 5*time.Second)
+	app.Type("id:bot-chat-input", "Run shell verification with permission")
+	app.Press("id:bot-chat-send-btn")
+	app.WaitFor("id:bot-home-session-card", 10*time.Second)
+	app.WaitFor("id:bot-home-permissions", 10*time.Second)
+	app.Settle()
+	app.Screenshot("complete-audit/01-bot-live-session-permission")
+
+	// Approve inline permission and verify it clears cleanly
+	allowBtns := app.Query("id:bot-home-permissions >> role:button")
+	if len(allowBtns) == 0 {
+		t.Fatal("expected inline permission buttons inside bot-home-permissions")
+	}
+	app.Press("id:bot-home-permissions >> text:仅允许一次")
+	app.WaitForGone("id:bot-home-permissions", 10*time.Second)
+	app.Settle()
+	app.Screenshot("complete-audit/02-bot-live-session-replied")
+
+	// 2. Parallel Arena launcher modal
+	app.Press("id:nav-fleet")
+	app.WaitFor("id:btn-fleet-launch-arena", 5*time.Second)
+	app.Press("id:btn-fleet-launch-arena")
+	app.WaitFor("id:arena-launcher-dialog", 5*time.Second)
+	app.Settle()
+	app.Screenshot("complete-audit/03-arena-dialog")
+	app.Key("Escape")
+	app.WaitForGone("id:arena-launcher-dialog", 5*time.Second)
+
+	// 3. Automations -> New Schedule form
+	app.Press("id:nav-automations")
+	app.WaitFor("id:schedules-new-btn", 5*time.Second)
+	app.Press("id:schedules-new-btn")
+	app.WaitFor("id:sched-name", 5*time.Second)
+	app.Settle()
+	app.Screenshot("complete-audit/04-new-schedule")
+
+	// 4. More modals: Pair Device, Add Host, Import Session
+	app.Press("id:nav-more")
+	app.WaitFor("id:nav-more-pair", 5*time.Second)
+	app.Press("id:nav-more-pair")
+	app.WaitFor("id:pair-device-dialog", 5*time.Second)
+	app.Settle()
+	app.Screenshot("complete-audit/05-pair-device")
+	app.Key("Escape")
+	app.WaitForGone("id:pair-device-dialog", 5*time.Second)
+
+	app.Press("id:nav-more")
+	app.WaitFor("id:nav-more-add-host", 5*time.Second)
+	app.Press("id:nav-more-add-host")
+	app.WaitFor("id:add-host-dialog", 5*time.Second)
+	app.Settle()
+	app.Screenshot("complete-audit/06-add-host")
+	app.Key("Escape")
+	app.WaitForGone("id:add-host-dialog", 5*time.Second)
+
+	app.Press("id:nav-more")
+	app.WaitFor("id:nav-import-session", 5*time.Second)
+	app.Press("id:nav-import-session")
+	app.WaitFor("id:import-session-dialog", 5*time.Second)
+	app.Settle()
+	app.Screenshot("complete-audit/07-import-session")
+	app.Key("Escape")
+	app.WaitForGone("id:import-session-dialog", 5*time.Second)
+
+	// 5. Verify Settings -> Providers column alignment across Ready / Not installed / Demo rows
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 5*time.Second)
+	app.ScrollIntoView("id:settings-nav-providers")
+	app.Press("id:settings-nav-providers")
+	app.WaitFor("id:settings-page-providers", 5*time.Second)
+	app.WaitFor("id:provider-row-claude", 5*time.Second)
+	app.Settle()
+	app.Screenshot("complete-audit/settings-providers")
+
+	absX := func(v *nsgotest.View) core.Points {
+		var x core.Points
+		for cur := v; cur != nil; cur = cur.Parent {
+			x += cur.Frame.Origin.X
+		}
+		return x
+	}
+	var baseDetailX, baseConfigX, baseStatusX, baseStatusW, baseInstallX core.Points
+	var haveDetail, haveConfig, haveStatus, haveInstall bool
+	for _, pid := range []string{"claude", "codex", "opencode", "cursor", "kimi", "pi", "omp", "gemini", "demo"} {
+		if nodes := app.Query("id:provider-detail-" + pid); len(nodes) > 0 {
+			x := absX(nodes[0])
+			if !haveDetail {
+				baseDetailX, haveDetail = x, true
+			} else if diff := x - baseDetailX; diff > 0.5 || diff < -0.5 {
+				t.Fatalf("provider-detail-%s absX=%.1f does not align with base absX=%.1f", pid, x, baseDetailX)
+			}
+		}
+		if nodes := app.Query("id:provider-config-" + pid); len(nodes) > 0 {
+			x := absX(nodes[0])
+			if !haveConfig {
+				baseConfigX, haveConfig = x, true
+			} else if diff := x - baseConfigX; diff > 0.5 || diff < -0.5 {
+				t.Fatalf("provider-config-%s absX=%.1f does not align with base absX=%.1f", pid, x, baseConfigX)
+			}
+		}
+		if nodes := app.Query("id:provider-status-" + pid); len(nodes) > 0 {
+			x := absX(nodes[0])
+			w := nodes[0].Frame.Size.Width
+			if !haveStatus {
+				baseStatusX, baseStatusW, haveStatus = x, w, true
+			} else {
+				if diff := x - baseStatusX; diff > 0.5 || diff < -0.5 {
+					t.Fatalf("provider-status-%s absX=%.1f does not align with base absX=%.1f", pid, x, baseStatusX)
+				}
+				if diff := w - baseStatusW; diff > 0.5 || diff < -0.5 {
+					t.Fatalf("provider-status-%s width=%.1f does not match base width=%.1f", pid, w, baseStatusW)
+				}
+			}
+		}
+		if nodes := app.Query("id:provider-install-" + pid); len(nodes) > 0 {
+			x := absX(nodes[0])
+			if !haveInstall {
+				baseInstallX, haveInstall = x, true
+			} else if diff := x - baseInstallX; diff > 0.5 || diff < -0.5 {
+				t.Fatalf("provider-install-%s absX=%.1f does not align with base absX=%.1f", pid, x, baseInstallX)
+			}
+		}
+	}
+	if !haveDetail || !haveConfig || !haveStatus {
+		t.Fatalf("expected provider rows to render detail/config/status controls")
+	}
+
+	// 6. Sweep ALL 16 remaining Settings sections (every single page rendered & verified)
+	sections := []string{
+		"notifications",
+		"shortcuts",
+		"voice",
+		"models",
+		"profiles",
+		"prompts",
+		"agent-tools",
+		"worktrees",
+		"integrations",
+		"secrets",
+		"hosts",
+		"devices",
+		"access",
+		"tunnels",
+		"plugins",
+		"about",
+	}
+	for _, sec := range sections {
+		app.ScrollIntoView("id:settings-nav-" + sec)
+		app.Press("id:settings-nav-" + sec)
+		app.WaitFor("id:settings-page-"+sec, 5*time.Second)
+		app.Settle()
+		app.Screenshot("complete-audit/settings-" + sec)
+	}
 }
