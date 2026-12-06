@@ -88,15 +88,16 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 		TestID:    "new-bot-dialog",
 		Open:      app.Bots.NewBotOpen.Get,
 		TitleFunc: func() string { return locales.BotsNewBot(cx) },
+		Style:     core.Style{Width: core.Pt(640)},
 		OnOpenChange: func(open bool, _ base.Reason) {
 			app.Bots.NewBotOpen.Set(open)
 		},
 		Children: []core.Node{
 			core.View{
-				StyleFunc: responsiveBodyStyle(cx, 12, core.Pt(520), core.Pt(680)),
+				Style: core.Style{Gap: 12, Width: core.Pct(100), MinWidth: core.Pt(0)},
 				Children: []core.Node{
 					core.View{
-						Style: core.Style{Direction: core.Row, Gap: 6},
+						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
 						Children: []core.Node{
 							tabBtn("templates", func() string { return locales.BotsModalTabTemplates(cx) }),
 							tabBtn("scratch", func() string { return locales.BotsModalTabScratch(cx) }),
@@ -109,7 +110,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 						When: func() bool { return app.Bots.NewBotTab.Get() == "templates" },
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{
-								Style: core.Style{Gap: 10},
+								Style: core.Style{Gap: 10, Width: core.Pct(100), MinWidth: core.Pt(0)},
 								Children: []core.Node{
 									core.View{
 										Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
@@ -123,10 +124,10 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 										},
 									},
 									core.Scroll{
-										Style: core.Style{MaxHeight: core.Pt(380)},
+										Style: core.Style{MaxHeight: core.Pt(380), Width: core.Pct(100)},
 										Children: []core.Node{
 											core.View{
-												Style: core.Style{Gap: 8},
+												Style: core.Style{Gap: 8, Width: core.Pct(100), MinWidth: core.Pt(0), Padding: core.Edges{Right: 4}},
 												Children: []core.Node{
 													core.Each(filteredTemplates.Get, func(t protocol.BotTemplate) string { return t.ID },
 														func(cx *core.Scope, item func() protocol.BotTemplate, _ func() int) core.Node {
@@ -134,6 +135,8 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 															return core.View{
 																TestID: "bot-template-card-" + tpl.ID,
 																Style: core.Style{
+																	Width:        core.Pct(100),
+																	MinWidth:     core.Pt(0),
 																	Padding:      core.Edges{Top: 10, Right: 12, Bottom: 10, Left: 12},
 																	CornerRadius: 10,
 																	BorderWidth:  1,
@@ -144,32 +147,37 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 																},
 																Children: []core.Node{
 																	core.View{
-																		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
+																		Style: core.Style{Direction: core.Row, AlignItems: core.AlignStart, JustifyContent: core.JustifySpaceBetween, Gap: 10, Width: core.Pct(100), MinWidth: core.Pt(0)},
 																		Children: []core.Node{
 																			core.View{
-																				Style: core.Style{Gap: 2, FlexGrow: 1, MinWidth: core.Pt(0)},
+																				Style: core.Style{Gap: 2, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 																				Children: []core.Node{
 																					core.Text{Content: tpl.Name, Style: core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold}, StyleFunc: ui.Colored(colors.Text)},
 																					core.Text{Content: tpl.Line, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)},
 																				},
 																			},
-																			ui.Button{
-																				TestID:   "bot-template-use-" + tpl.ID,
-																				TextFunc: func() string { return locales.BotsTemplateUse(cx) },
-																				Variant:  ui.ButtonPrimary,
-																				Size:     ui.SizeSmall,
-																				Busy:     app.Bots.Busy.Get,
-																				OnPress: func() {
-																					app.Bots.CreateBot(protocol.BotCreateRequest{
-																						TemplateID:     tpl.ID,
-																						PermissionMode: protocol.BotPermissionMode(permVal.GetUntracked()),
-																					}, nil)
+																			core.View{
+																				Style: core.Style{FlexShrink: core.NoShrink},
+																				Children: []core.Node{
+																					ui.Button{
+																						TestID:   "bot-template-use-" + tpl.ID,
+																						TextFunc: func() string { return locales.BotsTemplateUse(cx) },
+																						Variant:  ui.ButtonPrimary,
+																						Size:     ui.SizeSmall,
+																						Busy:     app.Bots.Busy.Get,
+																						OnPress: func() {
+																							app.Bots.CreateBot(protocol.BotCreateRequest{
+																								TemplateID:     tpl.ID,
+																								PermissionMode: protocol.BotPermissionMode(permVal.GetUntracked()),
+																							}, nil)
+																						},
+																					},
 																				},
 																			},
 																		},
 																	},
 																	core.Text{
-																		Content:   fmt.Sprintf("Watches: %s · Does: %s · Reports: %s", tpl.Watches, tpl.Does, tpl.Reports),
+																		Content:   fmt.Sprintf("%s · %s", tpl.Watches, tpl.Reports),
 																		Style:     core.Style{FontSize: 11.5},
 																		StyleFunc: ui.Colored(colors.Faint),
 																	},
@@ -189,39 +197,72 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return app.Bots.NewBotTab.Get() == "scratch" },
 						Then: func(cx *core.Scope) core.Node {
+							fieldLabel := func(fn func() string) core.Node {
+								return core.Text{
+									ContentFunc: fn,
+									Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
+									StyleFunc:   ui.Colored(colors.Muted),
+								}
+							}
 							return core.View{
-								Style: core.Style{Gap: 10},
+								Style: core.Style{Gap: 10, Width: core.Pct(100), MinWidth: core.Pt(0)},
 								Children: []core.Node{
-									ui.Input{
-										TestID:    "new-bot-name",
-										Value:     nameVal.Get,
-										OnChange:  nameVal.Set,
-										LabelFunc: func() string { return locales.BotsFieldName(cx) },
+									core.View{
+										Style: core.Style{Gap: 4},
+										Children: []core.Node{
+											fieldLabel(func() string { return locales.BotsFieldName(cx) }),
+											ui.Input{
+												TestID:          "new-bot-name",
+												Value:           nameVal.Get,
+												OnChange:        nameVal.Set,
+												PlaceholderFunc: func() string { return locales.BotsFieldName(cx) },
+												LabelFunc:       func() string { return locales.BotsFieldName(cx) },
+											},
+										},
 									},
-									ui.Input{
-										TestID:      "new-bot-handle",
-										Value:       handleVal.Get,
-										OnChange:    handleVal.Set,
-										Placeholder: "auto-generated if empty",
-										LabelFunc:   func() string { return locales.BotsFieldHandle(cx) },
+									core.View{
+										Style: core.Style{Gap: 4},
+										Children: []core.Node{
+											fieldLabel(func() string { return locales.BotsFieldHandle(cx) }),
+											ui.Input{
+												TestID:      "new-bot-handle",
+												Value:       handleVal.Get,
+												OnChange:    handleVal.Set,
+												Placeholder: "auto-generated if empty",
+												LabelFunc:   func() string { return locales.BotsFieldHandle(cx) },
+											},
+										},
 									},
-									ui.Input{
-										TestID:    "new-bot-purpose",
-										Value:     purposeVal.Get,
-										OnChange:  purposeVal.Set,
-										Multiline: true,
-										LabelFunc: func() string { return locales.BotsFieldPurpose(cx) },
-										Style:     core.Style{MinHeight: core.Pt(70)},
+									core.View{
+										Style: core.Style{Gap: 4},
+										Children: []core.Node{
+											fieldLabel(func() string { return locales.BotsFieldPurpose(cx) }),
+											ui.Input{
+												TestID:          "new-bot-purpose",
+												Value:           purposeVal.Get,
+												OnChange:        purposeVal.Set,
+												Multiline:       true,
+												PlaceholderFunc: func() string { return locales.BotsFieldPurpose(cx) },
+												LabelFunc:       func() string { return locales.BotsFieldPurpose(cx) },
+												Style:           core.Style{MinHeight: core.Pt(70)},
+											},
+										},
 									},
-									ui.Select[string]{
-										TestID:   "new-bot-permission",
-										Value:    permVal.Get,
-										OnChange: permVal.Set,
-										Options: []ui.Option[string]{
-											{Value: string(protocol.BotPermAsk), Label: locales.BotsPermAsk(cx)},
-											{Value: string(protocol.BotPermAcceptEdits), Label: locales.BotsPermAcceptEdits(cx)},
-											{Value: string(protocol.BotPermAuto), Label: locales.BotsPermAuto(cx)},
-											{Value: string(protocol.BotPermFull), Label: locales.BotsPermFull(cx)},
+									core.View{
+										Style: core.Style{Gap: 4},
+										Children: []core.Node{
+											fieldLabel(func() string { return locales.BotsPermissionMode(cx) }),
+											ui.Select[string]{
+												TestID:   "new-bot-permission",
+												Value:    permVal.Get,
+												OnChange: permVal.Set,
+												Options: []ui.Option[string]{
+													{Value: string(protocol.BotPermAsk), Label: locales.BotsPermAsk(cx)},
+													{Value: string(protocol.BotPermAcceptEdits), Label: locales.BotsPermAcceptEdits(cx)},
+													{Value: string(protocol.BotPermAuto), Label: locales.BotsPermAuto(cx)},
+													{Value: string(protocol.BotPermFull), Label: locales.BotsPermFull(cx)},
+												},
+											},
 										},
 									},
 									core.View{
@@ -268,13 +309,47 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 						When: func() bool { return app.Bots.NewBotTab.Get() == "import" },
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{
-								Style: core.Style{Gap: 10},
+								Style: core.Style{Gap: 10, Width: core.Pct(100), MinWidth: core.Pt(0)},
 								Children: []core.Node{
-									ui.Input{
-										TestID:    "bot-import-dir",
-										Value:     importDir.Get,
-										OnChange:  importDir.Set,
-										LabelFunc: func() string { return locales.BotsFieldFolder(cx) },
+									core.View{
+										Style: core.Style{Gap: 4},
+										Children: []core.Node{
+											core.Text{
+												ContentFunc: func() string { return locales.BotsFieldFolder(cx) },
+												Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
+												StyleFunc:   ui.Colored(colors.Muted),
+											},
+											core.View{
+												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+												Children: []core.Node{
+													core.View{
+														Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
+														Children: []core.Node{
+															ui.Input{
+																TestID:          "bot-import-dir",
+																Value:           importDir.Get,
+																OnChange:        importDir.Set,
+																PlaceholderFunc: func() string { return locales.BotsFieldFolder(cx) },
+																LabelFunc:       func() string { return locales.BotsFieldFolder(cx) },
+															},
+														},
+													},
+													core.View{
+														Style: core.Style{FlexShrink: core.NoShrink},
+														Children: []core.Node{
+															ui.Button{
+																TestID:   "bot-import-scan-btn",
+																TextFunc: func() string { return locales.BotsImportScan(cx) },
+																Variant:  ui.ButtonSecondary,
+																Size:     ui.SizeSmall,
+																Busy:     app.Bots.Busy.Get,
+																OnPress:  func() { app.Bots.ScanImport(importDir.GetUntracked(), importReply.GetUntracked()) },
+															},
+														},
+													},
+												},
+											},
+										},
 									},
 									ui.Input{
 										TestID:      "bot-import-reply",
@@ -284,26 +359,13 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Placeholder: "Optional pasted reply from another bot tool...",
 										Style:       core.Style{MinHeight: core.Pt(64)},
 									},
-									core.View{
-										Style: core.Style{Direction: core.Row, Gap: 8},
-										Children: []core.Node{
-											ui.Button{
-												TestID:   "bot-import-scan-btn",
-												TextFunc: func() string { return locales.BotsImportScan(cx) },
-												Variant:  ui.ButtonSecondary,
-												Size:     ui.SizeSmall,
-												Busy:     app.Bots.Busy.Get,
-												OnPress:  func() { app.Bots.ScanImport(importDir.GetUntracked(), importReply.GetUntracked()) },
-											},
-										},
-									},
 									core.Show{
 										When: func() bool { return app.Bots.ImportPlan.Get() != nil },
 										Then: func(cx *core.Scope) core.Node {
 											plan := app.Bots.ImportPlan.Get()
 											return core.View{
 												TestID: "bot-import-preview",
-												Style:  core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1, Gap: 6},
+												Style:  core.Style{Padding: core.All(12), CornerRadius: 10, BorderWidth: 1, Gap: 8},
 												StyleFunc: func() core.Style {
 													return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 												},
@@ -320,23 +382,28 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 																locales.BotsImportStaysBehind(cx), len(p.StaysBehind),
 																p.SkippedSecrets, p.RedactedLines)
 														},
-														Style:     core.Style{FontSize: 12},
+														Style:     core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium},
 														StyleFunc: ui.Colored(colors.Text),
 													},
-													ui.Button{
-														TestID:   "bot-import-apply-btn",
-														TextFunc: func() string { return locales.BotsImportApply(cx) },
-														Variant:  ui.ButtonPrimary,
-														Size:     ui.SizeSmall,
-														Busy:     app.Bots.Busy.Get,
-														OnPress: func() {
-															if plan == nil {
-																return
-															}
-															app.Bots.ApplyImport(protocol.BotImportApplyRequest{
-																SourceDir:   plan.SourceDir,
-																PastedReply: importReply.GetUntracked(),
-															})
+													core.View{
+														Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
+														Children: []core.Node{
+															ui.Button{
+																TestID:   "bot-import-apply-btn",
+																TextFunc: func() string { return locales.BotsImportApply(cx) },
+																Variant:  ui.ButtonPrimary,
+																Size:     ui.SizeSmall,
+																Busy:     app.Bots.Busy.Get,
+																OnPress: func() {
+																	if plan == nil {
+																		return
+																	}
+																	app.Bots.ApplyImport(protocol.BotImportApplyRequest{
+																		SourceDir:   plan.SourceDir,
+																		PastedReply: importReply.GetUntracked(),
+																	})
+																},
+															},
 														},
 													},
 												},
@@ -373,24 +440,47 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 		TestID:    "new-bot-group-dialog",
 		Open:      app.Bots.NewBotGroupOpen.Get,
 		TitleFunc: func() string { return locales.BotsGroupCreateTitle(cx) },
+		Style:     core.Style{Width: core.Pt(480)},
 		OnOpenChange: func(open bool, _ base.Reason) {
 			app.Bots.NewBotGroupOpen.Set(open)
 		},
 		Children: []core.Node{
 			core.View{
-				StyleFunc: responsiveBodyStyle(cx, 10, core.Pt(420), core.Pt(520)),
+				Style: core.Style{Gap: 10, Width: core.Pct(100), MinWidth: core.Pt(0)},
 				Children: []core.Node{
-					ui.Input{
-						TestID:    "new-bot-group-name",
-						Value:     nameVal.Get,
-						OnChange:  nameVal.Set,
-						LabelFunc: func() string { return locales.BotsFieldName(cx) },
+					core.View{
+						Style: core.Style{Gap: 4},
+						Children: []core.Node{
+							core.Text{
+								ContentFunc: func() string { return locales.BotsFieldName(cx) },
+								Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
+								StyleFunc:   ui.Colored(colors.Muted),
+							},
+							ui.Input{
+								TestID:          "new-bot-group-name",
+								Value:           nameVal.Get,
+								OnChange:        nameVal.Set,
+								PlaceholderFunc: func() string { return locales.BotsFieldName(cx) },
+								LabelFunc:       func() string { return locales.BotsFieldName(cx) },
+							},
+						},
 					},
-					ui.Input{
-						TestID:    "new-bot-group-desc",
-						Value:     descVal.Get,
-						OnChange:  descVal.Set,
-						LabelFunc: func() string { return locales.BotsFieldPurpose(cx) },
+					core.View{
+						Style: core.Style{Gap: 4},
+						Children: []core.Node{
+							core.Text{
+								ContentFunc: func() string { return locales.BotsFieldPurpose(cx) },
+								Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
+								StyleFunc:   ui.Colored(colors.Muted),
+							},
+							ui.Input{
+								TestID:          "new-bot-group-desc",
+								Value:           descVal.Get,
+								OnChange:        descVal.Set,
+								PlaceholderFunc: func() string { return locales.BotsFieldPurpose(cx) },
+								LabelFunc:       func() string { return locales.BotsFieldPurpose(cx) },
+							},
+						},
 					},
 					core.Text{
 						ContentFunc: func() string { return locales.BotsGroupMembers(cx) },

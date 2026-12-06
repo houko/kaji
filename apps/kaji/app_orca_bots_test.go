@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -33,12 +34,17 @@ func TestKajiOrcaBotsEndToEndUI(t *testing.T) {
 	triage, err := cl.CreateBot(ctx, protocol.BotCreateRequest{
 		Name:     "Bug Triage",
 		Handle:   "triage",
-		Purpose:  "Triage bugs",
+		Purpose:  "Reproduces incoming bugs and attaches root-cause notes",
 		Provider: "demo",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	// Prepare a sample import folder with a secret file to test safe import UI.
+	importDir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(importDir, "SOUL.md"), []byte("# Release Helper\nKeep release checklists crisp.\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(importDir, ".env"), []byte("API_TOKEN=secret-do-not-import\n"), 0o600)
 
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return RootWithOptions(cx, state.BootOptions{
@@ -52,9 +58,22 @@ func TestKajiOrcaBotsEndToEndUI(t *testing.T) {
 	app.WaitFor("id:sidebar-bots-section", 10*time.Second)
 	app.WaitFor("id:sidebar-bot-triage", 10*time.Second)
 
-	// 2. Open New Bot modal and create a bot from one of the 24 built-in templates.
+	// 2. Open New Bot modal, inspect Import tab preview, then create a bot from the 24 templates.
 	app.Press("id:sidebar-bots-new")
 	app.WaitFor("id:new-bot-dialog", 5*time.Second)
+	app.WaitFor("id:bot-template-use-pr-review", 5*time.Second)
+	app.Settle()
+	app.Screenshot("orca-bots/01-new-bot-templates")
+
+	app.Press("id:new-bot-tab-import")
+	app.WaitFor("id:bot-import-dir", 5*time.Second)
+	app.Type("id:bot-import-dir", importDir)
+	app.Press("id:bot-import-scan-btn")
+	app.WaitFor("id:bot-import-preview", 5*time.Second)
+	app.Settle()
+	app.Screenshot("orca-bots/01b-new-bot-import")
+
+	app.Press("id:new-bot-tab-templates")
 	app.WaitFor("id:bot-template-use-pr-review", 5*time.Second)
 	app.Press("id:bot-template-use-pr-review")
 	app.WaitForGone("id:new-bot-dialog", 5*time.Second)
@@ -62,7 +81,7 @@ func TestKajiOrcaBotsEndToEndUI(t *testing.T) {
 	app.WaitFor("id:bot-workspace", 5*time.Second)
 	app.WaitFor("id:bot-header >> text:Pull request review", 5*time.Second)
 
-	// 3. Create a Needs You item with suggested replies on the PR Review bot and click a suggested reply chip.
+	// 3. Seed a Needs You item with suggested replies AND a planned item, run Look Around, capture Home tab.
 	prBot, err := cl.GetBot(ctx, "pr-review")
 	if err != nil {
 		t.Fatal(err)
@@ -70,45 +89,69 @@ func TestKajiOrcaBotsEndToEndUI(t *testing.T) {
 	item, err := cl.UpsertBotItem(ctx, protocol.BotItem{
 		BotID:            prBot.ID,
 		Title:            "Confirm merge window",
-		Summary:          "Ready to merge after CI passes?",
+		Summary:          "All checks passed on PR #412. Ready to merge after staging sign-off?",
 		Status:           protocol.BotItemNeedsYou,
 		SuggestedReplies: []string{"Approve merge", "Hold until Monday"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	app.WaitFor("id:bot-item-"+item.ID, 5*time.Second)
-	app.Press("id:bot-item-reply-chip-" + item.ID + "-0")
-	app.WaitForGone("id:bot-needs-you-section >> id:bot-item-"+item.ID, 5*time.Second)
-
-	// 4. Seed a planned item, run Look Around, and verify the surfaced suggestion renders.
 	if _, err := cl.UpsertBotItem(ctx, protocol.BotItem{
 		BotID:   prBot.ID,
 		Title:   "Audit timeout retries",
-		Summary: "Verify exponential backoff limits",
+		Summary: "Verify exponential backoff limits across worker clients",
 		Status:  protocol.BotItemPlanned,
 	}); err != nil {
 		t.Fatal(err)
 	}
+	app.WaitFor("id:bot-item-"+item.ID, 5*time.Second)
 	app.Press("id:bot-look-around-btn")
 	app.WaitFor("id:bot-suggestions-section >> text:Accept", 10*time.Second)
+	app.Settle()
+	app.Screenshot("orca-bots/02-bot-home")
 
-	// 5. Switch to Memory & Soul tab, save memory, verify Undo restores it.
+	// Click suggested reply chip and verify Needs You item transitions out.
+	app.Press("id:bot-item-reply-chip-" + item.ID + "-0")
+	app.WaitForGone("id:bot-needs-you-section >> id:bot-item-"+item.ID, 5*time.Second)
+
+	// 4. Inspect Items tab.
+	app.Press("id:bot-tab-items")
+	app.WaitFor("id:bot-items-tab", 5*time.Second)
+	app.Settle()
+	app.Screenshot("orca-bots/03-bot-items")
+
+	// 5. Switch to Memory & Soul tab, save memory, capture Undo + Diff, then test Undo.
 	app.Press("id:bot-tab-memory")
 	app.WaitFor("id:bot-memory-tab", 5*time.Second)
-	app.Type("id:bot-memory-editor", "# Memory\n- Always verify rollback scripts\n")
+	app.Type("id:bot-memory-editor", "# Memory\n- Always verify rollback scripts\n- Prefer small incremental PRs\n")
 	app.Press("id:bot-memory-save-btn")
 	app.WaitFor("id:bot-memory-undo-btn", 5*time.Second)
+	app.Settle()
+	app.Screenshot("orca-bots/04-bot-memory")
 	app.Press("id:bot-memory-undo-btn")
 	app.WaitForGone("id:bot-memory-undo-btn", 5*time.Second)
 
-	// 6. Switch to Connectors & Access tab, add Who Can Ask rule, click Keep only me.
+	// 6. Switch to Connectors & Access tab, add Webhook connector + rotate key + Who Can Ask rule, capture, then Keep only me.
 	app.Press("id:bot-tab-access")
 	app.WaitFor("id:bot-access-tab", 5*time.Second)
+	conn, err := cl.UpsertBotConnector(ctx, protocol.BotConnector{
+		BotID:   prBot.ID,
+		Kind:    protocol.BotConnectorWebhook,
+		Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Press("id:bot-access-add-btn") // no-op when empty
 	app.Type("id:bot-access-principal", "U-TEAM-1")
 	app.Type("id:bot-access-name", "Dana")
 	app.Press("id:bot-access-add-btn")
 	app.WaitFor("id:bot-who-can-ask-section >> text:U-TEAM-1", 5*time.Second)
+	app.WaitFor("id:bot-connector-rotate-"+conn.ID, 5*time.Second)
+	app.Press("id:bot-connector-rotate-" + conn.ID)
+	app.WaitFor("id:bot-rotated-secret-banner", 5*time.Second)
+	app.Settle()
+	app.Screenshot("orca-bots/05-bot-access")
 	app.Press("id:bot-keep-only-me-btn")
 	app.WaitFor("id:bot-who-can-ask-empty", 5*time.Second)
 
@@ -121,21 +164,65 @@ func TestKajiOrcaBotsEndToEndUI(t *testing.T) {
 	app.Press("id:new-bot-group-submit")
 	app.WaitForGone("id:new-bot-group-dialog", 5*time.Second)
 	app.WaitFor("id:bot-group-screen", 5*time.Second)
+	app.WaitFor("id:bot-group-mention-triage", 5*time.Second)
 	app.Type("id:bot-group-composer", "Hey @triage please check the flaky test")
-	app.Press("id:bot-group-send-btn")
-	app.WaitFor("id:bot-group-screen >> text:Hey @triage please check the flaky test", 5*time.Second)
+	app.Key("Return")
+	app.WaitFor("id:bot-group-messages >> text:Hey @triage please check the flaky test", 5*time.Second)
+	app.Settle()
+	app.Screenshot("orca-bots/06-bot-group")
 
-	// 8. Disable Bots in Settings -> Bots: hides sidebar section without deleting bot folder on disk.
+	// 8. Settings -> Bots: capture Settings, disable Bots (hides sidebar without deleting folder), then re-enable.
 	app.Press("id:nav-settings")
 	app.WaitFor("id:settings-nav-bots", 5*time.Second)
 	app.Press("id:settings-nav-bots")
 	app.WaitFor("id:settings-bots-enabled-switch", 5*time.Second)
+	app.Settle()
+	app.Screenshot("orca-bots/07-settings-bots")
 	app.Press("id:settings-bots-enabled-switch")
 	app.WaitForGone("id:sidebar-bots-section", 5*time.Second)
 	if _, err := os.Stat(prBot.Dir); err != nil {
 		t.Fatalf("disabling bots in Settings must keep bot folder on disk (%s): %v", prBot.Dir, err)
 	}
-	// Toggle back on and confirm sidebar Bots section returns.
 	app.Press("id:settings-bots-enabled-switch")
 	app.WaitFor("id:sidebar-bots-section", 5*time.Second)
+
+	// 9. Switch to Simplified Chinese and capture New Bot modal + Bot Home for i18n layout check.
+	app.Press("id:sidebar-bots-new")
+	app.WaitFor("id:new-bot-dialog", 5*time.Second)
+	app.Press("id:bot-template-cat-coding")
+	app.Settle()
+	app.Screenshot("orca-bots/08-new-bot-templates-coding")
+	app.Press("id:new-bot-tab-scratch")
+	app.WaitFor("id:new-bot-name", 5*time.Second)
+	app.Settle()
+	app.Screenshot("orca-bots/09-new-bot-scratch")
+}
+
+func TestKajiOrcaBotsChineseVisual(t *testing.T) {
+	d, err := server.Start(server.Options{
+		HomeDir:    t.TempDir(),
+		ListenAddr: "127.0.0.1:0",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return RootWithOptions(cx, state.BootOptions{
+			DaemonURL:      d.WSURL(),
+			AutoStartLocal: false,
+			SkipFirstRun:   true,
+		})
+	}, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{
+		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
+		"kaji.appearance": `{"version":0,"value":"dark"}`,
+	}))
+
+	app.WaitFor("id:sidebar-bots-section", 10*time.Second)
+	app.Press("id:sidebar-bots-new")
+	app.WaitFor("id:new-bot-dialog", 5*time.Second)
+	app.WaitFor("id:bot-template-use-pr-review", 5*time.Second)
+	app.Settle()
+	app.Screenshot("orca-bots/10-zh-dark-new-bot-dialog")
 }
