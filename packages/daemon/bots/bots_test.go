@@ -265,6 +265,7 @@ func TestSafeImportSkipsSecretsAndPausesSchedules(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(src, ".env"), []byte("OPENAI_API_KEY=sk-secret"), 0o600)
 	_ = os.WriteFile(filepath.Join(src, "auth.json"), []byte(`{"token":"secret"}`), 0o600)
 	_ = os.WriteFile(filepath.Join(src, "schedules.txt"), []byte("0 9 * * 1-5 Check open PRs\n"), 0o600)
+	_ = os.WriteFile(filepath.Join(src, "schedules.json"), []byte(`[{"name":"nightly","cron":"0 2 * * *","prompt":"audit health"}]`), 0o600)
 
 	plan, err := svc.ScanImport(protocol.BotImportScanRequest{SourceDir: src})
 	if err != nil {
@@ -287,8 +288,19 @@ func TestSafeImportSkipsSecretsAndPausesSchedules(t *testing.T) {
 	if strings.Contains(res.Memory.Soul, "sk-123456") || strings.Contains(res.Memory.Memory, "xoxb-") {
 		t.Fatalf("secret leaked into imported bot files: %+v", res.Memory)
 	}
-	if res.PausedSchedules != 1 || len(*schedules) != 1 || !(*schedules)[0].Paused {
-		t.Fatalf("expected 1 paused imported schedule, got pausedSchedules=%d schedules=%+v", res.PausedSchedules, *schedules)
+	if res.PausedSchedules != 2 || len(*schedules) != 2 || !(*schedules)[0].Paused || !(*schedules)[1].Paused {
+		t.Fatalf("expected 2 paused imported schedules, got pausedSchedules=%d schedules=%+v", res.PausedSchedules, *schedules)
+	}
+	for _, sc := range *schedules {
+		if sc.BotID != res.Bot.ID {
+			t.Fatalf("expected imported schedule BotID=%s, got %+v", res.Bot.ID, sc)
+		}
+	}
+	if got := mapBotPermToAgentMode(protocol.BotPermFull); got != "full-access" {
+		t.Fatalf("expected BotPermFull -> full-access, got %q", got)
+	}
+	if got := mapBotPermToAgentMode(protocol.BotPermAsk); got != "default" {
+		t.Fatalf("expected BotPermAsk -> default, got %q", got)
 	}
 }
 

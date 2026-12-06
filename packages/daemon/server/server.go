@@ -393,6 +393,17 @@ func Start(opts Options) (*Daemon, error) {
 	d.scheduleSnoozeWake()
 	d.wireWorkflowHooks()
 	d.startResources()
+	d.schedules.SetBotChat(func(ctx context.Context, botID, prompt, source string) (string, error) {
+		res, err := d.bots.Chat(ctx, protocol.BotChatRequest{
+			BotID:  botID,
+			Prompt: prompt,
+			Source: source,
+		})
+		if err != nil {
+			return "", err
+		}
+		return res.Agent.ID, nil
+	})
 	d.schedules.ResumeQueuedTriggers()
 	d.boards.Start()
 	d.bots.Start()

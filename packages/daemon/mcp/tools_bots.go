@@ -51,6 +51,7 @@ type botReadMemoryInput struct {
 type botWriteMemoryInput struct {
 	BotID   string `json:"botId,omitempty" jsonschema:"Bot ID or handle; omitted defaults to the calling bot"`
 	Topic   string `json:"topic,omitempty" jsonschema:"Optional topic slug inside memory/; empty updates MEMORY.md"`
+	Mode    string `json:"mode,omitempty" jsonschema:"'append' (default for single notes on MEMORY.md) or 'replace' to overwrite the full file"`
 	Content string `json:"content" jsonschema:"Plain Markdown memory content without secrets or API keys"`
 }
 
@@ -256,9 +257,29 @@ func (s *Server) registerBotTools(c *catalog) {
 				Content: in.Content,
 			})
 		} else {
+			content := in.Content
+			mode := strings.ToLower(strings.TrimSpace(in.Mode))
+			trimmed := strings.TrimSpace(content)
+			// Default to appending new notes to MEMORY.md so recording one preference
+			// never wipes prior learned memory unless the caller passes mode="replace"
+			// or a full Markdown document starting with a heading.
+			if mode != "replace" && (mode == "append" || !strings.HasPrefix(trimmed, "# ")) {
+				if cur, curErr := bs.GetMemory(botID); curErr == nil && strings.TrimSpace(cur.Memory) != "" {
+					existing := strings.TrimRight(cur.Memory, "\n")
+					if !strings.Contains(existing, trimmed) {
+						entry := trimmed
+						if !strings.HasPrefix(entry, "- ") && !strings.HasPrefix(entry, "* ") && !strings.HasPrefix(entry, "#") {
+							entry = "- " + entry
+						}
+						content = existing + "\n" + entry + "\n"
+					} else {
+						content = existing + "\n"
+					}
+				}
+			}
 			snap, err = bs.SetMemory(protocol.BotTextUpdateRequest{
 				BotID:   botID,
-				Content: in.Content,
+				Content: content,
 			})
 		}
 		if err != nil {

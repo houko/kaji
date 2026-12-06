@@ -216,7 +216,7 @@ func (s *Service) CreateBot(req protocol.BotCreateRequest) (protocol.Bot, error)
 				break
 			}
 		}
-		if strings.TrimSpace(req.Name) != "" && (tmpl == nil || !hasNonASCII) {
+		if strings.TrimSpace(req.Name) != "" && (tmpl == nil || (!hasNonASCII && !strings.EqualFold(strings.TrimSpace(req.Name), tmpl.Name))) {
 			handle = protocol.NormalizeBotHandle(name)
 		}
 		if handle == "" && tmpl != nil {
@@ -327,6 +327,7 @@ func (s *Service) CreateBot(req protocol.BotCreateRequest) (protocol.Bot, error)
 				ID:       "sched-bot-" + uuid.NewString()[:8],
 				Name:     fmt.Sprintf("[%s] %s", saved.Name, sc.What),
 				Cron:     sc.Cron,
+				BotID:    saved.ID,
 				Cwd:      saved.Dir,
 				Provider: saved.Provider,
 				Model:    saved.Model,
@@ -595,7 +596,8 @@ func (s *Service) Chat(ctx context.Context, req protocol.BotChatRequest) (protoc
 	if err != nil {
 		return protocol.BotChatResponse{}, err
 	}
-	framedPrompt := BuildBotPrompt(b, snap, req.Prompt, req.Source, req.AskedBy, req.UntrustedInput)
+	sysPrompt := BuildBotSystemPrompt(b, snap)
+	turnPrompt := BuildBotTurnPrompt(b, req.Prompt, req.Source, req.AskedBy, req.UntrustedInput)
 
 	var ag protocol.AgentSnapshot
 	reused := false
@@ -603,7 +605,7 @@ func (s *Service) Chat(ctx context.Context, req protocol.BotChatRequest) (protoc
 		if existing, ok := s.deps.Agents.Get(b.HomeAgentID); ok && !existing.Archived {
 			sent, sendErr := s.deps.Agents.SendMessage(protocol.SendAgentMessageRequest{
 				AgentID:            existing.ID,
-				Text:               framedPrompt,
+				Text:               turnPrompt,
 				ActiveTurnBehavior: "queue",
 			})
 			if sendErr == nil {
@@ -630,11 +632,11 @@ func (s *Service) Chat(ctx context.Context, req protocol.BotChatRequest) (protoc
 				Mode:            mapBotPermToAgentMode(b.PermissionMode),
 				Title:           fmt.Sprintf("%s (@%s)", b.Name, b.Handle),
 				TitleSource:     protocol.TitleSourceUser,
-				SystemPrompt:    snap.Soul,
+				SystemPrompt:    sysPrompt,
 				InjectKajiTools: true,
 				Labels:          labels,
 			},
-			Prompt: framedPrompt,
+			Prompt: turnPrompt,
 		})
 		if createErr != nil {
 			return protocol.BotChatResponse{}, createErr
@@ -1435,6 +1437,7 @@ func (s *Service) ApplyImport(req protocol.BotImportApplyRequest) (protocol.BotI
 					ID:       "sched-bot-" + uuid.NewString()[:8],
 					Name:     fmt.Sprintf("[%s] Imported schedule", bot.Name),
 					Cron:     entry.Label,
+					BotID:    bot.ID,
 					Cwd:      bot.Dir,
 					Provider: bot.Provider,
 					Model:    bot.Model,
@@ -1480,16 +1483,14 @@ func (s *Service) webhookURL(botID, connectorID string) string {
 
 func mapBotPermToAgentMode(perm protocol.BotPermissionMode) string {
 	switch perm {
-	case protocol.BotPermAsk:
-		return "ask"
-	case protocol.BotPermAcceptEdits:
-		return "accept_edits"
+	case protocol.BotPermAsk, protocol.BotPermAcceptEdits:
+		return "default"
 	case protocol.BotPermAuto:
 		return "auto"
 	case protocol.BotPermFull:
-		return "full"
+		return "full-access"
 	default:
-		return "ask"
+		return "default"
 	}
 }
 

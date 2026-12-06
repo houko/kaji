@@ -302,4 +302,50 @@ func TestOrcaBotsEndToEnd(t *testing.T) {
 	if strings.Contains(applied.Memory.Memory, "sk-1234567890") {
 		t.Fatal("secret leaked into imported MEMORY.md")
 	}
+
+	// 10. Bot template schedule carries BotID and dispatches through Bot.Chat (HomeAgentID + kaji.bot_id).
+	depBot, err := cl.CreateBot(ctx, protocol.BotCreateRequest{
+		TemplateID: "dependency-updates",
+		Name:       "Deps Watcher",
+		Handle:     "deps-watcher",
+		Provider:   "demo",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scheds, err := cl.ListSchedules(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var botSchedID string
+	for _, sc := range scheds {
+		if sc.BotID == depBot.ID {
+			botSchedID = sc.ID
+			break
+		}
+	}
+	if botSchedID == "" {
+		t.Fatalf("expected dependency-updates bot %s to create a schedule with BotID set, got %+v", depBot.ID, scheds)
+	}
+	run, err := cl.RunScheduleOnce(ctx, botSchedID)
+	if err != nil {
+		t.Fatalf("RunScheduleOnce(%s): %v", botSchedID, err)
+	}
+	if run.AgentID == "" {
+		t.Fatalf("expected RunScheduleOnce to launch bot home agent, got %+v", run)
+	}
+	updatedDepBot, err := cl.GetBot(ctx, depBot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updatedDepBot.HomeAgentID != run.AgentID {
+		t.Fatalf("expected schedule run to route through Bot.Chat (HomeAgentID=%s), got run.AgentID=%s", updatedDepBot.HomeAgentID, run.AgentID)
+	}
+	agSnap, err := cl.GetAgent(ctx, run.AgentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if agSnap.Labels["kaji.bot_id"] != depBot.ID {
+		t.Fatalf("expected schedule-dispatched bot agent to have kaji.bot_id=%s, got %+v", depBot.ID, agSnap.Labels)
+	}
 }
