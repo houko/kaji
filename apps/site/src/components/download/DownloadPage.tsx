@@ -10,6 +10,7 @@ import {
 } from "../../data/releases";
 import { BrandMark } from "../brand/BrandMarks";
 import { CopyCommand } from "../common/CopyCommand";
+import { SpotlightCard } from "../common/SpotlightCard";
 import { useSite } from "../layout/SiteContext";
 
 export function DownloadPage() {
@@ -53,13 +54,14 @@ export function DownloadPage() {
 
       {/* Platform Grid */}
       <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {PLATFORM_CARDS.map((card) => {
+        {PLATFORM_CARDS.map((card, index) => {
           const isDetected = card.id === detected;
           const href = matchAssetUrl(release, card.assetPattern, card.fallbackHref);
           return (
-            <div
+            <SpotlightCard
               key={card.id}
-              className={`flex flex-col justify-between rounded-xl border p-5 transition-colors ${
+              delay={index * 0.045}
+              className={`rounded-xl border p-5 transition-colors ${
                 isDetected
                   ? "border-[var(--accent-primary)] bg-[var(--surface-panel)]"
                   : "border-[var(--border-subtle)] bg-[var(--surface-panel)] hover:border-[var(--border-strong)]"
@@ -96,7 +98,7 @@ export function DownloadPage() {
                 </a>
                 <CopyCommand command={card.installHint} />
               </div>
-            </div>
+            </SpotlightCard>
           );
         })}
       </div>

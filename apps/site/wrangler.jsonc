@@ -1,9 +1,10 @@
 {
   "name": "kaji-site",
   "compatibility_date": "2026-12-06",
+  "routes": [{ "pattern": "kaji.yldm.ai", "custom_domain": true }],
   "assets": {
     "directory": "./dist/client",
     "not_found_handling": "single-page-application",
-    "html_handling": "auto-trailing-slash"
-  }
+    "html_handling": "auto-trailing-slash",
+  },
 }
