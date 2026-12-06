@@ -20,7 +20,7 @@ const (
 )
 
 // MoreDestinations are the screens More opens in place, in its order; Usage, Pair device and Add host follow them as dialogs.
-var MoreDestinations = []NavSection{NavFleet, NavAutomations, NavProjects, NavSettings}
+var MoreDestinations = []NavSection{NavBotHub, NavFleet, NavAutomations, NavProjects, NavSettings}
 
 // mobileOrigin is the root page a workspace was opened from, which back returns to.
 type mobileOrigin struct {

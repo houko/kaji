@@ -950,6 +950,7 @@ const (
 	textSettingsCodeSize
 	textSettingsShowWorkspaceTabs
 	textSettingsEnterToSend
+	textSettingsEnterToSendDetail
 	textSettingsRelayEnabled
 	textSettingsRelayDesc
 	textSettingsPairingScan
@@ -2447,6 +2448,20 @@ const (
 	textBotsHandOffSelect
 	textBotsCopySecret
 	textBotsDismissBanner
+	textBotsOpenFullChat
+	textBotsAllBots
+	textBotsImportSkippedSecrets
+	textBotsImportRedactedLines
+	textBotsSavedSoul
+	textBotsSavedMemory
+	textBotsRestoredMemory
+	textBotsCopyUrl
+	textBotsEditMembers
+	textBotsNoBotsYet
+	textBotsProfileTitle
+	textBotsLookAroundInterval
+	textBotsMemoryUpkeepLabel
+	textBotsGroupsHeading
 	numTexts
 )
 
@@ -2761,6 +2776,7 @@ var keyOfText = [numTexts]string{
 	"settingsCodeSize",
 	"settingsShowWorkspaceTabs",
 	"settingsEnterToSend",
+	"settingsEnterToSendDetail",
 	"settingsRelayEnabled",
 	"settingsRelayDesc",
 	"settingsPairingScan",
@@ -4258,6 +4274,20 @@ var keyOfText = [numTexts]string{
 	"botsHandOffSelect",
 	"botsCopySecret",
 	"botsDismissBanner",
+	"botsOpenFullChat",
+	"botsAllBots",
+	"botsImportSkippedSecrets",
+	"botsImportRedactedLines",
+	"botsSavedSoul",
+	"botsSavedMemory",
+	"botsRestoredMemory",
+	"botsCopyUrl",
+	"botsEditMembers",
+	"botsNoBotsYet",
+	"botsProfileTitle",
+	"botsLookAroundInterval",
+	"botsMemoryUpkeepLabel",
+	"botsGroupsHeading",
 }
 
 // textsEn are the messages without arguments in en.
@@ -4570,6 +4600,7 @@ var textsEn = i18n.NewTexts(""+
 	"Code size"+
 	"Workspace tabs"+
 	"Press Enter to send"+
+	"Send messages on Return; use Shift+Return for a newline"+
 	"End-to-end encrypted relay"+
 	"Allow paired devices to connect through an encrypted relay without opening ports."+
 	"Scan QR code"+
@@ -6066,7 +6097,21 @@ var textsEn = i18n.NewTexts(""+
 	"Bot folder"+
 	"Hand off to bot..."+
 	"Copy"+
-	"Dismiss",
+	"Dismiss"+
+	"Open full chat"+
+	"All bots"+
+	"skipped secrets"+
+	"redacted lines"+
+	"Saved SOUL.md"+
+	"Saved MEMORY.md"+
+	"Restored previous MEMORY.md"+
+	"Copy URL"+
+	"Edit members"+
+	"Create a bot first to add members."+
+	"Bot settings"+
+	"Look Around interval"+
+	"Memory upkeep"+
+	"Groups",
 	[]uint16{
 		4,
 		7,
@@ -6376,6 +6421,7 @@ var textsEn = i18n.NewTexts(""+
 		9,
 		14,
 		19,
+		55,
 		26,
 		81,
 		12,
@@ -7873,6 +7919,20 @@ var textsEn = i18n.NewTexts(""+
 		18,
 		4,
 		7,
+		14,
+		8,
+		15,
+		14,
+		13,
+		15,
+		27,
+		8,
+		12,
+		34,
+		12,
+		20,
+		13,
+		6,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -8185,6 +8245,7 @@ var textsJa = i18n.NewTexts(""+
 	"コードサイズ"+
 	"ワークスペースのタブ"+
 	"Enter で送信"+
+	"Return で送信、Shift+Return で改行します"+
 	"エンドツーエンド暗号化リレー"+
 	"ポートを開放せずにペアリング済みデバイスから暗号化接続できます。"+
 	"QR コードをスキャン"+
@@ -9681,7 +9742,21 @@ var textsJa = i18n.NewTexts(""+
 	"ボットフォルダ"+
 	"別ボットへ引き継ぎ..."+
 	"コピー"+
-	"閉じる",
+	"閉じる"+
+	"チャットを開く"+
+	"すべてのボット"+
+	"除外シークレット"+
+	"マスク済み行数"+
+	"SOUL.md を保存しました"+
+	"MEMORY.md を保存しました"+
+	"前回の MEMORY.md に戻しました"+
+	"URL をコピー"+
+	"メンバー編集"+
+	"メンバーを追加するには先にボットを作成してください。"+
+	"ボット設定"+
+	"巡回間隔"+
+	"メモリ整理"+
+	"グループ",
 	[]uint16{
 		4,
 		9,
@@ -9991,6 +10066,7 @@ var textsJa = i18n.NewTexts(""+
 		18,
 		30,
 		15,
+		50,
 		42,
 		96,
 		27,
@@ -11488,6 +11564,20 @@ var textsJa = i18n.NewTexts(""+
 		30,
 		9,
 		9,
+		21,
+		21,
+		24,
+		21,
+		29,
+		31,
+		38,
+		16,
+		18,
+		78,
+		15,
+		12,
+		15,
+		12,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -11800,6 +11890,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"代码字号"+
 	"工作区标签行"+
 	"按 Enter 发送"+
+	"按回车发送消息，Shift+回车换行"+
 	"端到端加密中继"+
 	"允许已配对设备通过加密中继连接，无需开放端口。"+
 	"扫描二维码"+
@@ -13296,7 +13387,21 @@ var textsZhHans = i18n.NewTexts(""+
 	"机器人目录"+
 	"转交机器人..."+
 	"复制"+
-	"关闭",
+	"关闭"+
+	"打开完整对话"+
+	"全部机器人"+
+	"已跳过密钥"+
+	"已脱敏行数"+
+	"已保存 SOUL.md"+
+	"已保存 MEMORY.md"+
+	"已恢复上一版 MEMORY.md"+
+	"复制链接"+
+	"管理成员"+
+	"请先创建机器人后再添加成员。"+
+	"机器人设置"+
+	"巡检周期"+
+	"记忆整理"+
+	"群组",
 	[]uint16{
 		4,
 		12,
@@ -13606,6 +13711,7 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		18,
 		16,
+		42,
 		21,
 		69,
 		15,
@@ -15102,6 +15208,20 @@ var textsZhHans = i18n.NewTexts(""+
 		15,
 		18,
 		6,
+		6,
+		18,
+		15,
+		15,
+		15,
+		17,
+		19,
+		28,
+		12,
+		12,
+		42,
+		15,
+		12,
+		12,
 		6,
 	})
 
@@ -20400,6 +20520,15 @@ func SettingsEnterToSend(cx *core.Scope) string { return For(cx).SettingsEnterTo
 
 // SettingsEnterToSend is the package's SettingsEnterToSend in the language of msgs.
 func (msgs Messages) SettingsEnterToSend() string { return msgs.text(textSettingsEnterToSend) }
+
+// SettingsEnterToSendDetail says "Send messages on Return; use Shift+Return for a newline"
+// in the language the app shows under cx.
+func SettingsEnterToSendDetail(cx *core.Scope) string { return For(cx).SettingsEnterToSendDetail() }
+
+// SettingsEnterToSendDetail is the package's SettingsEnterToSendDetail in the language of msgs.
+func (msgs Messages) SettingsEnterToSendDetail() string {
+	return msgs.text(textSettingsEnterToSendDetail)
+}
 
 // SettingsRelayEnabled says "End-to-end encrypted relay"
 // in the language the app shows under cx.
@@ -38002,3 +38131,103 @@ func BotsDismissBanner(cx *core.Scope) string { return For(cx).BotsDismissBanner
 
 // BotsDismissBanner is the package's BotsDismissBanner in the language of msgs.
 func (msgs Messages) BotsDismissBanner() string { return msgs.text(textBotsDismissBanner) }
+
+// BotsOpenFullChat says "Open full chat"
+// in the language the app shows under cx.
+func BotsOpenFullChat(cx *core.Scope) string { return For(cx).BotsOpenFullChat() }
+
+// BotsOpenFullChat is the package's BotsOpenFullChat in the language of msgs.
+func (msgs Messages) BotsOpenFullChat() string { return msgs.text(textBotsOpenFullChat) }
+
+// BotsAllBots says "All bots"
+// in the language the app shows under cx.
+func BotsAllBots(cx *core.Scope) string { return For(cx).BotsAllBots() }
+
+// BotsAllBots is the package's BotsAllBots in the language of msgs.
+func (msgs Messages) BotsAllBots() string { return msgs.text(textBotsAllBots) }
+
+// BotsImportSkippedSecrets says "skipped secrets"
+// in the language the app shows under cx.
+func BotsImportSkippedSecrets(cx *core.Scope) string { return For(cx).BotsImportSkippedSecrets() }
+
+// BotsImportSkippedSecrets is the package's BotsImportSkippedSecrets in the language of msgs.
+func (msgs Messages) BotsImportSkippedSecrets() string {
+	return msgs.text(textBotsImportSkippedSecrets)
+}
+
+// BotsImportRedactedLines says "redacted lines"
+// in the language the app shows under cx.
+func BotsImportRedactedLines(cx *core.Scope) string { return For(cx).BotsImportRedactedLines() }
+
+// BotsImportRedactedLines is the package's BotsImportRedactedLines in the language of msgs.
+func (msgs Messages) BotsImportRedactedLines() string { return msgs.text(textBotsImportRedactedLines) }
+
+// BotsSavedSoul says "Saved SOUL.md"
+// in the language the app shows under cx.
+func BotsSavedSoul(cx *core.Scope) string { return For(cx).BotsSavedSoul() }
+
+// BotsSavedSoul is the package's BotsSavedSoul in the language of msgs.
+func (msgs Messages) BotsSavedSoul() string { return msgs.text(textBotsSavedSoul) }
+
+// BotsSavedMemory says "Saved MEMORY.md"
+// in the language the app shows under cx.
+func BotsSavedMemory(cx *core.Scope) string { return For(cx).BotsSavedMemory() }
+
+// BotsSavedMemory is the package's BotsSavedMemory in the language of msgs.
+func (msgs Messages) BotsSavedMemory() string { return msgs.text(textBotsSavedMemory) }
+
+// BotsRestoredMemory says "Restored previous MEMORY.md"
+// in the language the app shows under cx.
+func BotsRestoredMemory(cx *core.Scope) string { return For(cx).BotsRestoredMemory() }
+
+// BotsRestoredMemory is the package's BotsRestoredMemory in the language of msgs.
+func (msgs Messages) BotsRestoredMemory() string { return msgs.text(textBotsRestoredMemory) }
+
+// BotsCopyUrl says "Copy URL"
+// in the language the app shows under cx.
+func BotsCopyUrl(cx *core.Scope) string { return For(cx).BotsCopyUrl() }
+
+// BotsCopyUrl is the package's BotsCopyUrl in the language of msgs.
+func (msgs Messages) BotsCopyUrl() string { return msgs.text(textBotsCopyUrl) }
+
+// BotsEditMembers says "Edit members"
+// in the language the app shows under cx.
+func BotsEditMembers(cx *core.Scope) string { return For(cx).BotsEditMembers() }
+
+// BotsEditMembers is the package's BotsEditMembers in the language of msgs.
+func (msgs Messages) BotsEditMembers() string { return msgs.text(textBotsEditMembers) }
+
+// BotsNoBotsYet says "Create a bot first to add members."
+// in the language the app shows under cx.
+func BotsNoBotsYet(cx *core.Scope) string { return For(cx).BotsNoBotsYet() }
+
+// BotsNoBotsYet is the package's BotsNoBotsYet in the language of msgs.
+func (msgs Messages) BotsNoBotsYet() string { return msgs.text(textBotsNoBotsYet) }
+
+// BotsProfileTitle says "Bot settings"
+// in the language the app shows under cx.
+func BotsProfileTitle(cx *core.Scope) string { return For(cx).BotsProfileTitle() }
+
+// BotsProfileTitle is the package's BotsProfileTitle in the language of msgs.
+func (msgs Messages) BotsProfileTitle() string { return msgs.text(textBotsProfileTitle) }
+
+// BotsLookAroundInterval says "Look Around interval"
+// in the language the app shows under cx.
+func BotsLookAroundInterval(cx *core.Scope) string { return For(cx).BotsLookAroundInterval() }
+
+// BotsLookAroundInterval is the package's BotsLookAroundInterval in the language of msgs.
+func (msgs Messages) BotsLookAroundInterval() string { return msgs.text(textBotsLookAroundInterval) }
+
+// BotsMemoryUpkeepLabel says "Memory upkeep"
+// in the language the app shows under cx.
+func BotsMemoryUpkeepLabel(cx *core.Scope) string { return For(cx).BotsMemoryUpkeepLabel() }
+
+// BotsMemoryUpkeepLabel is the package's BotsMemoryUpkeepLabel in the language of msgs.
+func (msgs Messages) BotsMemoryUpkeepLabel() string { return msgs.text(textBotsMemoryUpkeepLabel) }
+
+// BotsGroupsHeading says "Groups"
+// in the language the app shows under cx.
+func BotsGroupsHeading(cx *core.Scope) string { return For(cx).BotsGroupsHeading() }
+
+// BotsGroupsHeading is the package's BotsGroupsHeading in the language of msgs.
+func (msgs Messages) BotsGroupsHeading() string { return msgs.text(textBotsGroupsHeading) }

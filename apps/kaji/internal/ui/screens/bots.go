@@ -2,6 +2,8 @@ package screens
 
 import (
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -9,17 +11,98 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
 
-// BotsScreen renders either the selected Orca Bot workspace, the selected Bot Group chat,
-// or an empty welcome landing screen when no bot is selected.
+func botAgentStatusLabel(cx *core.Scope, st protocol.AgentStatus) string {
+	switch st {
+	case protocol.AgentStatusInitializing:
+		return locales.AgentStatusInitializing(cx)
+	case protocol.AgentStatusRunning:
+		return locales.AgentStatusRunning(cx)
+	case protocol.AgentStatusIdle:
+		return locales.AgentStatusIdle(cx)
+	case protocol.AgentStatusError:
+		return locales.AgentStatusError(cx)
+	case protocol.AgentStatusClosed:
+		return locales.AgentStatusClosed(cx)
+	default:
+		return string(st)
+	}
+}
+
+// BotsScreen renders the Orca Bots shell header plus either the selected Bot workspace,
+// the selected Bot Group chat, the Bots Hub directory (when bots/groups exist), or the empty welcome screen.
 func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
+	isCompact := core.NewMemo(cx, func() bool {
+		w := cx.Env().Window().Width
+		return w > 0 && w < theme.CompactBreakpoint
+	})
+	headerTitle := func() string {
+		if g := app.Bots.SelectedGroup(); g != nil {
+			return g.Name
+		}
+		if b := app.Bots.SelectedBot(); b != nil {
+			return b.Name
+		}
+		return locales.BotsSectionTitle(cx)
+	}
+	headerTrailing := core.View{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+		Children: []core.Node{
+			core.Show{
+				When: func() bool {
+					return isCompact.Get() && (app.Bots.SelectedBot() != nil || app.Bots.SelectedGroup() != nil)
+				},
+				Then: func(cx *core.Scope) core.Node {
+					return ui.Button{
+						TestID:   "bot-hub-back-btn",
+						TextFunc: func() string { return locales.BotsAllBots(cx) },
+						Variant:  ui.ButtonGhost,
+						Size:     ui.SizeSmall,
+						OnPress: func() {
+							app.Bots.SelectedBotID.Set("")
+							app.Bots.SelectedGroupID.Set("")
+						},
+					}
+				},
+			},
+			core.Show{
+				When: func() bool {
+					return app.Bots.SelectedBot() == nil && app.Bots.SelectedGroup() == nil
+				},
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+						Children: []core.Node{
+							ui.Button{
+								TestID:   "bots-header-new-group-btn",
+								TextFunc: func() string { return locales.BotsNewGroup(cx) },
+								Variant:  ui.ButtonSecondary,
+								Size:     ui.SizeSmall,
+								OnPress:  func() { app.Bots.NewBotGroupOpen.Set(true) },
+							},
+							ui.Button{
+								TestID:   "bots-header-new-btn",
+								TextFunc: func() string { return locales.BotsNewBot(cx) },
+								Variant:  ui.ButtonPrimary,
+								Size:     ui.SizeSmall,
+								OnPress:  func() { app.Bots.OpenNewBot("templates") },
+							},
+						},
+					}
+				},
+			},
+		},
+	}
+
 	return core.View{
 		TestID: "screen-bots",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
+			screenHeader(cx, app, lucide.Bot, headerTitle, headerTrailing),
 			core.Show{
 				When: func() bool { return app.Bots.SelectedGroup() != nil },
 				Then: func(cx *core.Scope) core.Node { return botGroupScreen(cx, app) },
@@ -27,8 +110,140 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 					return core.Show{
 						When: func() bool { return app.Bots.SelectedBot() != nil },
 						Then: func(cx *core.Scope) core.Node { return botWorkspaceScreen(cx, app) },
-						Else: func(cx *core.Scope) core.Node { return botsEmptyScreen(cx, app) },
+						Else: func(cx *core.Scope) core.Node {
+							return core.Show{
+								When: func() bool { return len(app.Bots.Bots.Get()) > 0 || len(app.Bots.Groups.Get()) > 0 },
+								Then: func(cx *core.Scope) core.Node { return botsHubListScreen(cx, app) },
+								Else: func(cx *core.Scope) core.Node { return botsEmptyScreen(cx, app) },
+							}
+						},
 					}
+				},
+			},
+		},
+	}
+}
+
+func botsHubListScreen(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.Scroll{
+		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+		Children: []core.Node{
+			core.View{
+				TestID: "bots-hub-list",
+				Style:  core.Style{Padding: core.Edges{Top: 16, Right: 16, Bottom: 72, Left: 16}, Gap: 16},
+				Children: []core.Node{
+					core.Show{
+						When: func() bool { return len(app.Bots.Bots.Get()) > 0 },
+						Then: func(cx *core.Scope) core.Node {
+							return core.View{
+								Style: core.Style{Gap: 8},
+								Children: []core.Node{
+									core.Text{
+										ContentFunc: func() string { return locales.BotsSectionTitle(cx) },
+										Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold},
+										StyleFunc:   ui.Colored(colors.Muted),
+									},
+									core.Each(app.Bots.Bots.Get, func(b protocol.Bot) string { return b.ID },
+										func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
+											b0 := item()
+											return base.Button{
+												TestID:    "bots-hub-row-" + b0.Handle,
+												LabelFunc: func() string { return item().Name },
+												OnPress:   func(core.PressEvent) { app.Bots.SelectBot(item().ID) },
+												Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(10, 12), CornerRadius: 10, BorderWidth: 1, Gap: 10},
+												StyleFunc: func() core.Style {
+													return core.Style{Background: colors.Inset(), BorderColor: colors.Line(), Color: colors.Text()}
+												},
+												Children: []core.Node{
+													core.View{
+														Style: core.Style{Gap: 2, FlexGrow: 1, MinWidth: core.Pt(0)},
+														Children: []core.Node{
+															core.View{
+																Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+																Children: []core.Node{
+																	ui.Icon(lucide.Bot, 15, colors.Accent),
+																	core.Text{ContentFunc: func() string { return item().Name }, MaxLines: 1, Style: core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold}},
+																	core.Text{ContentFunc: func() string { return "@" + item().Handle }, MaxLines: 1, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Faint)},
+																},
+															},
+															core.Show{
+																When: func() bool { return strings.TrimSpace(item().Purpose) != "" },
+																Then: func(cx *core.Scope) core.Node {
+																	return core.Text{ContentFunc: func() string { return item().Purpose }, MaxLines: 2, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)}
+																},
+															},
+														},
+													},
+													core.View{
+														Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
+														Children: []core.Node{
+															core.Show{
+																When: func() bool { return item().NeedsYouCount > 0 },
+																Then: func(cx *core.Scope) core.Node {
+																	return core.View{
+																		Style:     core.Style{Padding: core.Symmetric(2, 7), CornerRadius: 10},
+																		StyleFunc: func() core.Style { return core.Style{Background: colors.Accent()} },
+																		Children: []core.Node{
+																			core.Text{ContentFunc: func() string { return strconv.Itoa(item().NeedsYouCount) }, Style: core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, Color: core.RGB(0xffffff)}},
+																		},
+																	}
+																},
+															},
+															ui.Icon(lucide.ChevronRight, 14, colors.Faint),
+														},
+													},
+												},
+											}
+										}),
+								},
+							}
+						},
+					},
+					core.Show{
+						When: func() bool { return len(app.Bots.Groups.Get()) > 0 },
+						Then: func(cx *core.Scope) core.Node {
+							return core.View{
+								Style: core.Style{Gap: 8},
+								Children: []core.Node{
+									core.Text{
+										ContentFunc: func() string { return locales.BotsGroupsHeading(cx) },
+										Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold},
+										StyleFunc:   ui.Colored(colors.Muted),
+									},
+									core.Each(app.Bots.Groups.Get, func(g protocol.BotGroup) string { return g.ID },
+										func(cx *core.Scope, item func() protocol.BotGroup, _ func() int) core.Node {
+											g0 := item()
+											return base.Button{
+												TestID:    "bots-hub-group-" + g0.ID,
+												LabelFunc: func() string { return item().Name },
+												OnPress:   func(core.PressEvent) { app.Bots.SelectGroup(item().ID) },
+												Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(10, 12), CornerRadius: 10, BorderWidth: 1, Gap: 10},
+												StyleFunc: func() core.Style {
+													return core.Style{Background: colors.Inset(), BorderColor: colors.Line(), Color: colors.Text()}
+												},
+												Children: []core.Node{
+													core.View{
+														Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0)},
+														Children: []core.Node{
+															ui.Icon(lucide.Users, 15, colors.Muted),
+															core.Text{ContentFunc: func() string { return item().Name }, MaxLines: 1, Style: core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold}},
+														},
+													},
+													core.View{
+														Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
+														Children: []core.Node{
+															core.Text{ContentFunc: func() string { return strconv.Itoa(len(item().MemberBotIDs)) }, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Faint)},
+															ui.Icon(lucide.ChevronRight, 14, colors.Faint),
+														},
+													},
+												},
+											}
+										}),
+								},
+							}
+						},
+					},
 				},
 			},
 		},
@@ -388,16 +603,19 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 											core.Show{
 												When: func() bool { return len(app.Projects.Get()) > 0 },
 												Then: func(cx *core.Scope) core.Node {
-													opts := make([]ui.Option[string], 0, len(app.Projects.Get())+1)
-													opts = append(opts, ui.Option[string]{Value: "", Label: "—"})
-													for _, p := range app.Projects.Get() {
-														opts = append(opts, ui.Option[string]{Value: p.ID, Label: p.Name})
-													}
 													return ui.Select[string]{
 														TestID:   "bot-worker-project",
 														Value:    workerProject.Get,
 														OnChange: workerProject.Set,
-														Options:  opts,
+														OptionsFunc: func() []ui.Option[string] {
+															projs := app.Projects.Get()
+															opts := make([]ui.Option[string], 0, len(projs)+1)
+															opts = append(opts, ui.Option[string]{Value: "", Label: "—"})
+															for _, p := range projs {
+																opts = append(opts, ui.Option[string]{Value: p.ID, Label: p.Name})
+															}
+															return opts
+														},
 													}
 												},
 											},
@@ -455,26 +673,57 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 								},
 								Children: []core.Node{
 									core.View{
-										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
+										Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
 										Children: []core.Node{
-											core.Text{
-												ContentFunc: func() string { return locales.BotsHomeAgentTitle(cx) },
-												Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold},
-												StyleFunc:   ui.Colored(colors.Text),
+											core.View{
+												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+												Children: []core.Node{
+													core.Text{
+														ContentFunc: func() string { return locales.BotsHomeAgentTitle(cx) },
+														Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold},
+														StyleFunc:   ui.Colored(colors.Text),
+													},
+													core.Text{
+														ContentFunc: func() string {
+															b := app.Bots.SelectedBot()
+															if b == nil {
+																return ""
+															}
+															if ag := app.Bots.BotHomeAgent(*b); ag != nil {
+																return botAgentStatusLabel(cx, ag.Status)
+															}
+															return ""
+														},
+														Style:     core.Style{FontSize: 11.5},
+														StyleFunc: ui.Colored(colors.Faint),
+													},
+												},
 											},
-											core.Text{
-												ContentFunc: func() string {
+											core.Show{
+												When: func() bool {
 													b := app.Bots.SelectedBot()
 													if b == nil {
-														return ""
+														return false
 													}
-													if ag := app.Bots.BotHomeAgent(*b); ag != nil {
-														return string(ag.Status)
-													}
-													return ""
+													ag := app.Bots.BotHomeAgent(*b)
+													return ag != nil && ag.WorkspaceID != ""
 												},
-												Style:     core.Style{FontSize: 11.5},
-												StyleFunc: ui.Colored(colors.Faint),
+												Then: func(cx *core.Scope) core.Node {
+													return ui.Button{
+														TestID:   "bot-open-home-chat-btn",
+														TextFunc: func() string { return locales.BotsOpenFullChat(cx) },
+														Variant:  ui.ButtonGhost,
+														Size:     ui.SizeSmall,
+														OnPress: func() {
+															if b := app.Bots.SelectedBot(); b != nil {
+																if ag := app.Bots.BotHomeAgent(*b); ag != nil && ag.WorkspaceID != "" {
+																	app.SelectWorkspace(ag.WorkspaceID)
+																	app.SelectedAgentID.Set(ag.ID)
+																}
+															}
+														},
+													}
+												},
 											},
 										},
 									},
@@ -508,13 +757,15 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 									},
 									core.Each(workers.Get, func(a protocol.AgentSnapshot) string { return a.ID },
 										func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
-											ag := item()
+											ag0 := item()
 											return base.Button{
-												TestID: "bot-worker-row-" + ag.ID,
-												Label:  ag.Title,
+												TestID:    "bot-worker-row-" + ag0.ID,
+												LabelFunc: func() string { return item().Title },
 												OnPress: func(core.PressEvent) {
+													ag := item()
 													if ag.WorkspaceID != "" {
 														app.SelectWorkspace(ag.WorkspaceID)
+														app.SelectedAgentID.Set(ag.ID)
 													}
 												},
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(8, 10), CornerRadius: 8, BorderWidth: 1, Gap: 8},
@@ -522,8 +773,8 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 													return core.Style{Background: colors.Inset(), BorderColor: colors.Line(), Color: colors.Text()}
 												},
 												Children: []core.Node{
-													core.Text{Content: ag.Title, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1)}},
-													core.Text{Content: string(ag.Status), Style: core.Style{FontSize: 11.5}, StyleFunc: ui.Colored(colors.Faint)},
+													core.Text{ContentFunc: func() string { return item().Title }, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1)}},
+													core.Text{ContentFunc: func() string { return botAgentStatusLabel(cx, item().Status) }, Style: core.Style{FontSize: 11.5}, StyleFunc: ui.Colored(colors.Faint)},
 												},
 											}
 										}),
@@ -693,11 +944,13 @@ func botItemsTab(cx *core.Scope, app *state.AppState) core.Node {
 						TestID:   "bot-item-new-status",
 						Value:    newStatus.Get,
 						OnChange: newStatus.Set,
-						Options: []ui.Option[string]{
-							{Value: string(protocol.BotItemNeedsYou), Label: locales.BotsNeedsYou(cx)},
-							{Value: string(protocol.BotItemInProgress), Label: locales.BotsInProgress(cx)},
-							{Value: string(protocol.BotItemWaiting), Label: locales.BotsWaiting(cx)},
-							{Value: string(protocol.BotItemPlanned), Label: locales.BotsPlanned(cx)},
+						OptionsFunc: func() []ui.Option[string] {
+							return []ui.Option[string]{
+								{Value: string(protocol.BotItemNeedsYou), Label: locales.BotsNeedsYou(cx)},
+								{Value: string(protocol.BotItemInProgress), Label: locales.BotsInProgress(cx)},
+								{Value: string(protocol.BotItemWaiting), Label: locales.BotsWaiting(cx)},
+								{Value: string(protocol.BotItemPlanned), Label: locales.BotsPlanned(cx)},
+							}
 						},
 					},
 					ui.Button{
@@ -736,18 +989,6 @@ func botItemCard(cx *core.Scope, app *state.AppState, item func() protocol.BotIt
 	replyVal := core.NewSignal(cx, "")
 	handoffTarget := core.NewSignal(cx, "")
 
-	var replyChips []core.Node
-	for idx, opt := range it0.SuggestedReplies {
-		choice := opt
-		replyChips = append(replyChips, ui.Button{
-			TestID:  fmt.Sprintf("bot-item-reply-chip-%s-%d", it0.ID, idx),
-			Text:    choice,
-			Variant: ui.ButtonSecondary,
-			Size:    ui.SizeSmall,
-			OnPress: func() { app.Bots.ReplyItem(it0.ID, choice) },
-		})
-	}
-
 	otherBots := core.NewMemoFunc(cx, func() []protocol.Bot {
 		curBotID := item().BotID
 		var out []protocol.Bot
@@ -783,11 +1024,6 @@ func botItemCard(cx *core.Scope, app *state.AppState, item func() protocol.BotIt
 							core.Show{
 								When: func() bool { return len(otherBots.Get()) > 0 && item().Status != protocol.BotItemClosed },
 								Then: func(cx *core.Scope) core.Node {
-									opts := make([]ui.Option[string], 0, len(otherBots.Get())+1)
-									opts = append(opts, ui.Option[string]{Value: "", Label: locales.BotsHandOffSelect(cx)})
-									for _, ob := range otherBots.Get() {
-										opts = append(opts, ui.Option[string]{Value: ob.ID, Label: "@" + ob.Handle})
-									}
 									return ui.Select[string]{
 										TestID: "bot-item-handoff-" + it0.ID,
 										Value:  handoffTarget.Get,
@@ -798,7 +1034,15 @@ func botItemCard(cx *core.Scope, app *state.AppState, item func() protocol.BotIt
 											handoffTarget.Set("")
 											app.Bots.ReassignItem(it0.ID, "bot", targetID, "")
 										},
-										Options: opts,
+										OptionsFunc: func() []ui.Option[string] {
+											bots := otherBots.Get()
+											opts := make([]ui.Option[string], 0, len(bots)+1)
+											opts = append(opts, ui.Option[string]{Value: "", Label: locales.BotsHandOffSelect(cx)})
+											for _, ob := range bots {
+												opts = append(opts, ui.Option[string]{Value: ob.ID, Label: "@" + ob.Handle})
+											}
+											return opts
+										},
 									}
 								},
 							},
@@ -878,11 +1122,22 @@ func botItemCard(cx *core.Scope, app *state.AppState, item func() protocol.BotIt
 				},
 			},
 			core.Show{
-				When: func() bool { return len(replyChips) > 0 },
+				When: func() bool { return len(item().SuggestedReplies) > 0 },
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
-						Style:    core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
-						Children: replyChips,
+						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
+						Children: []core.Node{
+							core.Each(func() []string { return item().SuggestedReplies }, func(s string) string { return s },
+								func(cx *core.Scope, opt func() string, idx func() int) core.Node {
+									return ui.Button{
+										TestID:   fmt.Sprintf("bot-item-reply-chip-%s-%d", it0.ID, idx()),
+										TextFunc: opt,
+										Variant:  ui.ButtonSecondary,
+										Size:     ui.SizeSmall,
+										OnPress:  func() { app.Bots.ReplyItem(it0.ID, opt()) },
+									}
+								}),
+						},
 					}
 				},
 			},
@@ -1108,27 +1363,34 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 										return nil
 									}, func(t protocol.BotMemoryTopic) string { return t.Slug },
 										func(cx *core.Scope, item func() protocol.BotMemoryTopic, _ func() int) core.Node {
-											t := item()
+											t0 := item()
 											return core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(6, 10), CornerRadius: 8, BorderWidth: 1, Gap: 8},
 												StyleFunc: func() core.Style {
 													return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 												},
 												Children: []core.Node{
-													core.View{
-														Style: core.Style{Gap: 2, FlexGrow: 1, MinWidth: core.Pt(0)},
+													base.Button{
+														TestID:    "bot-topic-edit-" + t0.Slug,
+														LabelFunc: func() string { return "memory/" + item().Slug + ".md" },
+														OnPress: func(core.PressEvent) {
+															cur := item()
+															topicSlug.Set(cur.Slug)
+															topicBody.Set(cur.Content)
+														},
+														Style: core.Style{Gap: 2, FlexGrow: 1, MinWidth: core.Pt(0), AlignItems: core.AlignStart},
 														Children: []core.Node{
-															core.Text{Content: "memory/" + t.Slug + ".md", Style: core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold}, StyleFunc: ui.Colored(colors.Text)},
-															core.Text{Content: strings.TrimSpace(t.Content), MaxLines: 2, Style: core.Style{FontSize: 11.5}, StyleFunc: ui.Colored(colors.Muted)},
+															core.Text{ContentFunc: func() string { return "memory/" + item().Slug + ".md" }, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold}, StyleFunc: ui.Colored(colors.Text)},
+															core.Text{ContentFunc: func() string { return strings.TrimSpace(item().Content) }, MaxLines: 2, Style: core.Style{FontSize: 11.5}, StyleFunc: ui.Colored(colors.Muted)},
 														},
 													},
 													ui.IconButton{
-														TestID:    "bot-topic-delete-" + t.Slug,
+														TestID:    "bot-topic-delete-" + t0.Slug,
 														Icon:      lucide.Trash,
 														LabelFunc: func() string { return locales.ActionDelete(cx) },
 														OnPress: func() {
 															if b := app.Bots.SelectedBot(); b != nil {
-																app.Bots.SaveTopic(b.ID, t.Slug, "")
+																app.Bots.SaveTopic(b.ID, item().Slug, "")
 															}
 														},
 													},
@@ -1211,27 +1473,34 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 										return nil
 									}, func(sk protocol.BotSkillFile) string { return sk.Slug },
 										func(cx *core.Scope, item func() protocol.BotSkillFile, _ func() int) core.Node {
-											sk := item()
+											sk0 := item()
 											return core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(6, 10), CornerRadius: 8, BorderWidth: 1, Gap: 8},
 												StyleFunc: func() core.Style {
 													return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 												},
 												Children: []core.Node{
-													core.View{
-														Style: core.Style{Gap: 2, FlexGrow: 1, MinWidth: core.Pt(0)},
+													base.Button{
+														TestID:    "bot-skill-edit-" + sk0.Slug,
+														LabelFunc: func() string { return "skills/" + item().Slug + "/SKILL.md" },
+														OnPress: func(core.PressEvent) {
+															cur := item()
+															skillSlug.Set(cur.Slug)
+															skillBody.Set(cur.Content)
+														},
+														Style: core.Style{Gap: 2, FlexGrow: 1, MinWidth: core.Pt(0), AlignItems: core.AlignStart},
 														Children: []core.Node{
-															core.Text{Content: "skills/" + sk.Slug + "/SKILL.md", Style: core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold}, StyleFunc: ui.Colored(colors.Text)},
-															core.Text{Content: strings.TrimSpace(sk.Content), MaxLines: 2, Style: core.Style{FontSize: 11.5}, StyleFunc: ui.Colored(colors.Muted)},
+															core.Text{ContentFunc: func() string { return "skills/" + item().Slug + "/SKILL.md" }, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold}, StyleFunc: ui.Colored(colors.Text)},
+															core.Text{ContentFunc: func() string { return strings.TrimSpace(item().Content) }, MaxLines: 2, Style: core.Style{FontSize: 11.5}, StyleFunc: ui.Colored(colors.Muted)},
 														},
 													},
 													ui.IconButton{
-														TestID:    "bot-skill-delete-" + sk.Slug,
+														TestID:    "bot-skill-delete-" + sk0.Slug,
 														Icon:      lucide.Trash,
 														LabelFunc: func() string { return locales.ActionDelete(cx) },
 														OnPress: func() {
 															if b := app.Bots.SelectedBot(); b != nil {
-																app.Bots.SaveSkill(b.ID, sk.Slug, "")
+																app.Bots.SaveSkill(b.ID, item().Slug, "")
 															}
 														},
 													},
@@ -1297,38 +1566,167 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 
 func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
+	nameDraft := core.NewSignal(cx, "")
+	purposeDraft := core.NewSignal(cx, "")
 	connKind := core.NewSignal(cx, string(protocol.BotConnectorSlack))
 	connTarget := core.NewSignal(cx, "")
 	accessSource := core.NewSignal(cx, string(protocol.BotConnectorSlack))
 	accessPrincipal := core.NewSignal(cx, "")
 	accessName := core.NewSignal(cx, "")
 
+	cx.Effect(func() {
+		if b := app.Bots.SelectedBot(); b != nil {
+			cx.Untrack(func() {
+				nameDraft.Set(b.Name)
+				purposeDraft.Set(b.Purpose)
+			})
+		}
+	})
+
+	saveProfile := func() {
+		b := app.Bots.SelectedBot()
+		name := strings.TrimSpace(nameDraft.GetUntracked())
+		if b == nil || name == "" {
+			return
+		}
+		purpose := strings.TrimSpace(purposeDraft.GetUntracked())
+		app.Bots.UpdateBot(protocol.BotUpdateRequest{
+			BotID:   b.ID,
+			Name:    &name,
+			Purpose: &purpose,
+		})
+	}
+
 	return core.View{
 		TestID: "bot-access-tab",
 		Style:  core.Style{Gap: 18},
 		Children: []core.Node{
-			// Permission Mode
-			ui.FormRow{
-				TitleFunc: func() string { return locales.BotsPermissionMode(cx) },
-				Control: ui.Select[string]{
-					TestID: "bot-permission-select",
-					Value: func() string {
-						if b := app.Bots.SelectedBot(); b != nil {
-							return string(b.PermissionMode)
-						}
-						return string(protocol.BotPermAsk)
+			// Bot Settings (Identity, Permissions, Look Around, Memory Upkeep)
+			core.View{
+				Style: core.Style{Gap: 8},
+				Children: []core.Node{
+					core.Text{ContentFunc: func() string { return locales.BotsProfileTitle(cx) }, Style: core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold}, StyleFunc: ui.Colored(colors.Text)},
+					core.View{
+						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8},
+						Children: []core.Node{
+							core.View{
+								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)},
+								Children: []core.Node{
+									ui.Input{
+										TestID:          "bot-edit-name",
+										Value:           nameDraft.Get,
+										OnChange:        nameDraft.Set,
+										OnSubmit:        func(string) { saveProfile() },
+										PlaceholderFunc: func() string { return locales.BotsFieldName(cx) },
+										LabelFunc:       func() string { return locales.BotsFieldName(cx) },
+									},
+								},
+							},
+							core.View{
+								Style: core.Style{FlexGrow: 2, MinWidth: core.Pt(200)},
+								Children: []core.Node{
+									ui.Input{
+										TestID:          "bot-edit-purpose",
+										Value:           purposeDraft.Get,
+										OnChange:        purposeDraft.Set,
+										OnSubmit:        func(string) { saveProfile() },
+										PlaceholderFunc: func() string { return locales.BotsFieldPurpose(cx) },
+										LabelFunc:       func() string { return locales.BotsFieldPurpose(cx) },
+									},
+								},
+							},
+							ui.Button{
+								TestID:   "bot-edit-profile-save",
+								TextFunc: func() string { return locales.ActionSave(cx) },
+								Variant:  ui.ButtonSecondary,
+								Size:     ui.SizeSmall,
+								OnPress:  saveProfile,
+							},
+						},
 					},
-					OnChange: func(v string) {
-						if b := app.Bots.SelectedBot(); b != nil {
-							pm := protocol.BotPermissionMode(v)
-							app.Bots.UpdateBot(protocol.BotUpdateRequest{BotID: b.ID, PermissionMode: &pm})
-						}
+					ui.FormRow{
+						TitleFunc: func() string { return locales.BotsPermissionMode(cx) },
+						Control: ui.Select[string]{
+							TestID: "bot-permission-select",
+							Value: func() string {
+								if b := app.Bots.SelectedBot(); b != nil {
+									return string(b.PermissionMode)
+								}
+								return string(protocol.BotPermAsk)
+							},
+							OnChange: func(v string) {
+								if b := app.Bots.SelectedBot(); b != nil {
+									pm := protocol.BotPermissionMode(v)
+									app.Bots.UpdateBot(protocol.BotUpdateRequest{BotID: b.ID, PermissionMode: &pm})
+								}
+							},
+							OptionsFunc: func() []ui.Option[string] {
+								return []ui.Option[string]{
+									{Value: string(protocol.BotPermAsk), Label: locales.BotsPermAsk(cx)},
+									{Value: string(protocol.BotPermAcceptEdits), Label: locales.BotsPermAcceptEdits(cx)},
+									{Value: string(protocol.BotPermAuto), Label: locales.BotsPermAuto(cx)},
+									{Value: string(protocol.BotPermFull), Label: locales.BotsPermFull(cx)},
+								}
+							},
+						},
 					},
-					Options: []ui.Option[string]{
-						{Value: string(protocol.BotPermAsk), Label: locales.BotsPermAsk(cx)},
-						{Value: string(protocol.BotPermAcceptEdits), Label: locales.BotsPermAcceptEdits(cx)},
-						{Value: string(protocol.BotPermAuto), Label: locales.BotsPermAuto(cx)},
-						{Value: string(protocol.BotPermFull), Label: locales.BotsPermFull(cx)},
+					ui.FormRow{
+						TitleFunc: func() string { return locales.BotsLookAroundInterval(cx) },
+						Control: ui.Select[string]{
+							TestID: "bot-lookaround-select",
+							Value: func() string {
+								b := app.Bots.SelectedBot()
+								if b == nil || !b.LookAroundEnabled || b.LookAroundHours <= 0 {
+									return "0"
+								}
+								return strconv.Itoa(b.LookAroundHours)
+							},
+							OnChange: func(v string) {
+								if b := app.Bots.SelectedBot(); b != nil {
+									hrs, _ := strconv.Atoi(v)
+									enabled := hrs > 0
+									app.Bots.UpdateBot(protocol.BotUpdateRequest{
+										BotID:             b.ID,
+										LookAroundEnabled: &enabled,
+										LookAroundHours:   &hrs,
+									})
+								}
+							},
+							OptionsFunc: func() []ui.Option[string] {
+								return []ui.Option[string]{
+									{Value: "0", Label: locales.BotsUpkeepOff(cx)},
+									{Value: "2", Label: "2h"},
+									{Value: "4", Label: "4h"},
+									{Value: "8", Label: "8h"},
+									{Value: "12", Label: "12h"},
+								}
+							},
+						},
+					},
+					ui.FormRow{
+						TitleFunc: func() string { return locales.BotsMemoryUpkeepLabel(cx) },
+						Control: ui.Select[string]{
+							TestID: "bot-upkeep-select",
+							Value: func() string {
+								if b := app.Bots.SelectedBot(); b != nil && b.MemoryUpkeep != "" {
+									return string(b.MemoryUpkeep)
+								}
+								return string(protocol.BotMemoryUpkeepDaily)
+							},
+							OnChange: func(v string) {
+								if b := app.Bots.SelectedBot(); b != nil {
+									freq := protocol.BotMemoryUpkeepFrequency(v)
+									app.Bots.UpdateBot(protocol.BotUpdateRequest{BotID: b.ID, MemoryUpkeep: &freq})
+								}
+							},
+							OptionsFunc: func() []ui.Option[string] {
+								return []ui.Option[string]{
+									{Value: string(protocol.BotMemoryUpkeepDaily), Label: locales.BotsUpkeepDaily(cx)},
+									{Value: string(protocol.BotMemoryUpkeepWeekly), Label: locales.BotsUpkeepWeekly(cx)},
+									{Value: string(protocol.BotMemoryUpkeepOff), Label: locales.BotsUpkeepOff(cx)},
+								}
+							},
+						},
 					},
 				},
 			},
@@ -1421,10 +1819,10 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 					},
 					core.Each(app.Bots.Connectors.Get, func(c protocol.BotConnector) string { return c.ID },
 						func(cx *core.Scope, item func() protocol.BotConnector, _ func() int) core.Node {
-							c := item()
+							c0 := item()
 							return core.View{
-								TestID: "bot-connector-row-" + c.ID,
-								Style:  core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1, Gap: 4},
+								TestID: "bot-connector-row-" + c0.ID,
+								Style:  core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1, Gap: 6},
 								StyleFunc: func() core.Style {
 									return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 								},
@@ -1432,19 +1830,29 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 									core.View{
 										Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
 										Children: []core.Node{
-											core.Text{Content: fmt.Sprintf("%s · %s", strings.ToUpper(string(c.Kind)), c.HowToAsk), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, FlexGrow: 1, MinWidth: core.Pt(160)}, StyleFunc: ui.Colored(colors.Text)},
+											core.Text{
+												ContentFunc: func() string {
+													c := item()
+													return fmt.Sprintf("%s · %s", strings.ToUpper(string(c.Kind)), c.HowToAsk)
+												},
+												Style:     core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, FlexGrow: 1, MinWidth: core.Pt(160)},
+												StyleFunc: ui.Colored(colors.Text),
+											},
 											core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 												Children: []core.Node{
 													core.Show{
-														When: func() bool { return c.Kind == protocol.BotConnectorWebhook },
+														When: func() bool { return item().Kind == protocol.BotConnectorWebhook },
 														Then: func(cx *core.Scope) core.Node {
 															return ui.Button{
-																TestID:   "bot-connector-rotate-" + c.ID,
+																TestID:   "bot-connector-rotate-" + c0.ID,
 																TextFunc: func() string { return locales.BotsConnectorRotateKey(cx) },
 																Variant:  ui.ButtonSecondary,
 																Size:     ui.SizeSmall,
-																OnPress:  func() { app.Bots.RotateConnectorKey(c.BotID, c.ID) },
+																OnPress: func() {
+																	c := item()
+																	app.Bots.RotateConnectorKey(c.BotID, c.ID)
+																},
 															}
 														},
 													},
@@ -1457,19 +1865,44 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 														},
 													},
 													ui.IconButton{
-														TestID:    "bot-connector-delete-" + c.ID,
+														TestID:    "bot-connector-delete-" + c0.ID,
 														Icon:      lucide.Trash,
 														LabelFunc: func() string { return locales.ActionDelete(cx) },
-														OnPress:   func() { app.Bots.DeleteConnector(c.BotID, c.ID) },
+														OnPress: func() {
+															c := item()
+															app.Bots.DeleteConnector(c.BotID, c.ID)
+														},
 													},
 												},
 											},
 										},
 									},
 									core.Show{
-										When: func() bool { return c.WebhookURL != "" },
+										When: func() bool { return item().WebhookURL != "" },
 										Then: func(cx *core.Scope) core.Node {
-											return core.Text{Content: c.WebhookURL, Style: core.Style{FontSize: 11.5}, StyleFunc: ui.Colored(colors.Faint)}
+											return core.View{
+												Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
+												Children: []core.Node{
+													core.Text{
+														ContentFunc: func() string {
+															c := item()
+															if c.WebhookKeyHint != "" {
+																return c.WebhookURL + " · " + c.WebhookKeyHint
+															}
+															return c.WebhookURL
+														},
+														Style:     core.Style{FontSize: 11.5, FlexGrow: 1, MinWidth: core.Pt(140)},
+														StyleFunc: ui.Colored(colors.Faint),
+													},
+													ui.Button{
+														TestID:   "bot-connector-copy-url-" + c0.ID,
+														TextFunc: func() string { return locales.BotsCopyUrl(cx) },
+														Variant:  ui.ButtonGhost,
+														Size:     ui.SizeSmall,
+														OnPress:  func() { cx.SetClipboard(item().WebhookURL) },
+													},
+												},
+											}
 										},
 									},
 								},
@@ -1582,11 +2015,24 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 													return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 												},
 												Children: []core.Node{
-													core.Text{Content: fmt.Sprintf("%s · %s (%s)", r.Source, r.Principal, r.DisplayName), Style: core.Style{FontSize: 12.5}, StyleFunc: ui.Colored(colors.Text)},
+													core.Text{
+														ContentFunc: func() string {
+															r := item()
+															if strings.TrimSpace(r.DisplayName) != "" {
+																return fmt.Sprintf("%s · %s (%s)", r.Source, r.Principal, r.DisplayName)
+															}
+															return fmt.Sprintf("%s · %s", r.Source, r.Principal)
+														},
+														Style:     core.Style{FontSize: 12.5},
+														StyleFunc: ui.Colored(colors.Text),
+													},
 													ui.IconButton{
 														Icon:      lucide.Trash,
 														LabelFunc: func() string { return locales.ActionDelete(cx) },
-														OnPress:   func() { app.Bots.RemoveAccessRule(r.BotID, r.ID) },
+														OnPress: func() {
+															r := item()
+															app.Bots.RemoveAccessRule(r.BotID, r.ID)
+														},
 													},
 												},
 											}
@@ -1604,6 +2050,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 func botGroupScreen(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	draft := core.NewSignal(cx, "")
+	editMembersOpen := core.NewSignal(cx, false)
 
 	sendGroup := func() {
 		g := app.Bots.SelectedGroup()
@@ -1613,6 +2060,21 @@ func botGroupScreen(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		app.Bots.SendGroupMessage(g.ID, txt)
 		draft.Set("")
+	}
+
+	toggleGroupMember := func(botID string) {
+		g := app.Bots.SelectedGroup()
+		if g == nil {
+			return
+		}
+		cp := *g
+		cp.MemberBotIDs = append([]string(nil), g.MemberBotIDs...)
+		if idx := slices.Index(cp.MemberBotIDs, botID); idx >= 0 {
+			cp.MemberBotIDs = slices.Delete(cp.MemberBotIDs, idx, idx+1)
+		} else {
+			cp.MemberBotIDs = append(cp.MemberBotIDs, botID)
+		}
+		app.Bots.CreateGroup(cp)
 	}
 
 	members := core.NewMemoFunc(cx, func() []protocol.Bot {
@@ -1706,16 +2168,78 @@ func botGroupScreen(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					},
-					ui.IconButton{
-						TestID:    "bot-group-delete-btn",
-						Icon:      lucide.Trash,
-						LabelFunc: func() string { return locales.ActionDelete(cx) },
-						OnPress: func() {
-							if g := app.Bots.SelectedGroup(); g != nil {
-								app.Bots.DeleteGroup(g.ID)
-							}
+					core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
+						Children: []core.Node{
+							ui.Button{
+								TestID:   "bot-group-edit-members-btn",
+								TextFunc: func() string { return locales.BotsEditMembers(cx) },
+								Variant:  ui.ButtonSecondary,
+								Size:     ui.SizeSmall,
+								OnPress:  func() { editMembersOpen.Update(func(v bool) bool { return !v }) },
+							},
+							ui.IconButton{
+								TestID:    "bot-group-delete-btn",
+								Icon:      lucide.Trash,
+								LabelFunc: func() string { return locales.ActionDelete(cx) },
+								OnPress: func() {
+									if g := app.Bots.SelectedGroup(); g != nil {
+										app.Bots.DeleteGroup(g.ID)
+									}
+								},
+							},
 						},
 					},
+				},
+			},
+			core.Show{
+				When: editMembersOpen.Get,
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						TestID: "bot-group-members-panel",
+						Style:  core.Style{Padding: core.Symmetric(10, 16), Gap: 6, Borders: core.Edges{Bottom: 1}},
+						StyleFunc: func() core.Style {
+							return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+						},
+						Children: []core.Node{
+							core.View{
+								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
+								Children: []core.Node{
+									core.Each(app.Bots.Bots.Get, func(b protocol.Bot) string { return b.ID },
+										func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
+											b0 := item()
+											inGroup := func() bool {
+												g := app.Bots.SelectedGroup()
+												return g != nil && slices.Contains(g.MemberBotIDs, item().ID)
+											}
+											return base.Button{
+												TestID:    "bot-group-toggle-member-" + b0.Handle,
+												LabelFunc: func() string { return "@" + item().Handle },
+												OnPress:   func(core.PressEvent) { toggleGroupMember(item().ID) },
+												Style:     core.Style{Padding: core.Symmetric(4, 10), CornerRadius: 12, BorderWidth: 1},
+												StyleFunc: func() core.Style {
+													if inGroup() {
+														return core.Style{Background: colors.Now().Selection, BorderColor: colors.Accent(), Color: colors.Text()}
+													}
+													return core.Style{Background: colors.Surface(), BorderColor: colors.Line(), Color: colors.Muted()}
+												},
+												Children: []core.Node{
+													core.Text{
+														ContentFunc: func() string {
+															if inGroup() {
+																return "✓ @" + item().Handle
+															}
+															return "+ @" + item().Handle
+														},
+														Style: core.Style{FontSize: 12},
+													},
+												},
+											}
+										}),
+								},
+							},
+						},
+					}
 				},
 			},
 			core.Scroll{

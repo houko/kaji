@@ -26,7 +26,7 @@ func MigrateActiveNav(raw string) (NavSection, func(*AppState)) {
 	switch nav := NavSection(raw); nav {
 	case NavHome, NavBots:
 		return NavHome, nil
-	case NavWorkspace, NavFleet, NavProjects, NavAutomations, NavSettings:
+	case NavWorkspace, NavFleet, NavBotHub, NavProjects, NavAutomations, NavSettings:
 		return nav, nil
 	case NavPlugins:
 		return NavSettings, func(s *AppState) { s.SettingsSection.Set(SettingsPlugins) }

@@ -765,6 +765,8 @@ settingsShowWorkspaceTabs:
   message: "Workspace tabs"
 settingsEnterToSend:
   message: Press Enter to send
+settingsEnterToSendDetail:
+  message: Send messages on Return; use Shift+Return for a newline
 settingsRelayEnabled:
   message: End-to-end encrypted relay
 settingsRelayDesc:
@@ -4256,3 +4258,31 @@ botsCopySecret:
   message: Copy
 botsDismissBanner:
   message: Dismiss
+botsOpenFullChat:
+  message: Open full chat
+botsAllBots:
+  message: All bots
+botsImportSkippedSecrets:
+  message: skipped secrets
+botsImportRedactedLines:
+  message: redacted lines
+botsSavedSoul:
+  message: Saved SOUL.md
+botsSavedMemory:
+  message: Saved MEMORY.md
+botsRestoredMemory:
+  message: Restored previous MEMORY.md
+botsCopyUrl:
+  message: Copy URL
+botsEditMembers:
+  message: Edit members
+botsNoBotsYet:
+  message: Create a bot first to add members.
+botsProfileTitle:
+  message: Bot settings
+botsLookAroundInterval:
+  message: Look Around interval
+botsMemoryUpkeepLabel:
+  message: Memory upkeep
+botsGroupsHeading:
+  message: Groups

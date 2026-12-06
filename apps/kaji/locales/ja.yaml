@@ -756,6 +756,8 @@ settingsShowWorkspaceTabs:
   message: "ワークスペースのタブ"
 settingsEnterToSend:
   message: Enter で送信
+settingsEnterToSendDetail:
+  message: Return で送信、Shift+Return で改行します
 settingsRelayEnabled:
   message: エンドツーエンド暗号化リレー
 settingsRelayDesc:
@@ -4202,3 +4204,31 @@ botsCopySecret:
   message: コピー
 botsDismissBanner:
   message: 閉じる
+botsOpenFullChat:
+  message: チャットを開く
+botsAllBots:
+  message: すべてのボット
+botsImportSkippedSecrets:
+  message: 除外シークレット
+botsImportRedactedLines:
+  message: マスク済み行数
+botsSavedSoul:
+  message: SOUL.md を保存しました
+botsSavedMemory:
+  message: MEMORY.md を保存しました
+botsRestoredMemory:
+  message: 前回の MEMORY.md に戻しました
+botsCopyUrl:
+  message: URL をコピー
+botsEditMembers:
+  message: メンバー編集
+botsNoBotsYet:
+  message: メンバーを追加するには先にボットを作成してください。
+botsProfileTitle:
+  message: ボット設定
+botsLookAroundInterval:
+  message: 巡回間隔
+botsMemoryUpkeepLabel:
+  message: メモリ整理
+botsGroupsHeading:
+  message: グループ

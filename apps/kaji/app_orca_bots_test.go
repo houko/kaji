@@ -291,6 +291,9 @@ func TestKajiOrcaBotsChineseDarkVisual(t *testing.T) {
 
 	app.Press("id:bot-tab-access")
 	app.WaitFor("id:bot-access-tab", 5*time.Second)
+	app.WaitFor("id:bot-edit-name", 5*time.Second)
+	app.WaitFor("id:bot-lookaround-select", 5*time.Second)
+	app.WaitFor("id:bot-upkeep-select", 5*time.Second)
 	app.Settle()
 	app.Screenshot("orca-bots/zh-dark-05-access")
 
@@ -300,6 +303,116 @@ func TestKajiOrcaBotsChineseDarkVisual(t *testing.T) {
 	app.WaitFor("id:settings-bots-enabled-switch", 5*time.Second)
 	app.Settle()
 	app.Screenshot("orca-bots/zh-dark-06-settings")
+}
+
+func TestKajiAllScreensVisualAcceptance(t *testing.T) {
+	d, err := server.Start(server.Options{
+		HomeDir:    t.TempDir(),
+		ListenAddr: "127.0.0.1:0",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+
+	cl := dialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	// Seed a real project + workspace + bot + group so every core screen renders populated state.
+	projDir := t.TempDir()
+	proj, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: projDir, Name: "Kaji Demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
+		ProjectID: proj.ID,
+		Cwd:       projDir,
+		Title:     "Acceptance Workspace",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	botA, err := cl.CreateBot(ctx, protocol.BotCreateRequest{TemplateID: "pr-review", Provider: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	grp, err := cl.UpsertBotGroup(ctx, protocol.BotGroup{
+		Name:         "发布协同群",
+		Description:  "多机器人协作频道",
+		MemberBotIDs: []string{botA.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return RootWithOptions(cx, state.BootOptions{
+			DaemonURL:      d.WSURL(),
+			AutoStartLocal: false,
+			SkipFirstRun:   true,
+		})
+	}, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{
+		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
+		"kaji.appearance": `{"version":0,"value":"dark"}`,
+	}))
+
+	// 1. Home
+	app.WaitFor("id:home-surface", 10*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/01-home")
+
+	// 2. Agent Fleet
+	app.Press("id:nav-fleet")
+	app.WaitFor("id:screen-fleet", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/02-fleet")
+
+	// 3. Automations
+	app.Press("id:nav-automations")
+	app.WaitFor("id:automations-surface", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/03-automations")
+
+	// 4. Projects (via More menu)
+	app.Press("id:nav-more")
+	app.WaitFor("id:nav-projects", 5*time.Second)
+	app.Press("id:nav-projects")
+	app.WaitFor("id:screen-projects", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/04-projects")
+
+	// 5. Settings (General + Providers)
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/05-settings-general")
+
+	app.Press("id:settings-nav-providers")
+	app.WaitFor("id:settings-page-providers", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/06-settings-providers")
+
+	// 6. Command Center (works across macOS Cmd+K and headless/Linux Ctrl+K)
+	app.Press("id:sidebar-search")
+	app.WaitFor("id:command-center-dialog", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/07-command-center")
+	app.Key("Escape")
+	app.WaitForGone("id:command-center-dialog", 5*time.Second)
+
+	// 7. Bot Workspace (with screenHeader sidebar toggle) + Bot Group Edit Members
+	app.Press("id:sidebar-bot-pr-review")
+	app.WaitFor("id:bot-workspace", 5*time.Second)
+	app.WaitFor("id:btn-toggle-sidebar", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/08-bot-workspace-with-header")
+
+	app.Press("id:sidebar-bot-group-" + grp.ID)
+	app.WaitFor("id:bot-group-screen", 5*time.Second)
+	app.Press("id:bot-group-edit-members-btn")
+	app.WaitFor("id:bot-group-members-panel", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/09-bot-group-members")
 }
 
 func TestKajiOrcaBotsJapaneseAndMobileVisual(t *testing.T) {
@@ -373,4 +486,21 @@ func TestKajiOrcaBotsJapaneseAndMobileVisual(t *testing.T) {
 	mob.WaitFor("id:more-bots", 5*time.Second)
 	mob.Settle()
 	mob.Screenshot("orca-bots/mobile-03-more")
+
+	// Tap More -> Bots -> test Bots Hub list, back button, and responsive New Bot dialog on 390x844
+	mob.Press("id:more-bots")
+	mob.WaitFor("id:screen-bots", 5*time.Second)
+	mob.WaitFor("id:btn-mobile-back", 5*time.Second)
+	if mob.Exists("id:bot-hub-back-btn") {
+		mob.Press("id:bot-hub-back-btn")
+	}
+	mob.WaitFor("id:bots-hub-list", 5*time.Second)
+	mob.Settle()
+	mob.Screenshot("orca-bots/mobile-04-bots-hub")
+
+	mob.Press("id:bots-header-new-btn")
+	mob.WaitFor("id:new-bot-dialog", 5*time.Second)
+	mob.WaitFor("id:bot-template-use-pr-review", 5*time.Second)
+	mob.Settle()
+	mob.Screenshot("orca-bots/mobile-05-new-bot-dialog")
 }

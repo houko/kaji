@@ -756,6 +756,8 @@ settingsShowWorkspaceTabs:
   message: "工作区标签行"
 settingsEnterToSend:
   message: 按 Enter 发送
+settingsEnterToSendDetail:
+  message: 按回车发送消息，Shift+回车换行
 settingsRelayEnabled:
   message: 端到端加密中继
 settingsRelayDesc:
@@ -4202,3 +4204,31 @@ botsCopySecret:
   message: 复制
 botsDismissBanner:
   message: 关闭
+botsOpenFullChat:
+  message: 打开完整对话
+botsAllBots:
+  message: 全部机器人
+botsImportSkippedSecrets:
+  message: 已跳过密钥
+botsImportRedactedLines:
+  message: 已脱敏行数
+botsSavedSoul:
+  message: 已保存 SOUL.md
+botsSavedMemory:
+  message: 已保存 MEMORY.md
+botsRestoredMemory:
+  message: 已恢复上一版 MEMORY.md
+botsCopyUrl:
+  message: 复制链接
+botsEditMembers:
+  message: 管理成员
+botsNoBotsYet:
+  message: 请先创建机器人后再添加成员。
+botsProfileTitle:
+  message: 机器人设置
+botsLookAroundInterval:
+  message: 巡检周期
+botsMemoryUpkeepLabel:
+  message: 记忆整理
+botsGroupsHeading:
+  message: 群组

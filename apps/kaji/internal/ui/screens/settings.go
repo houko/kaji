@@ -257,8 +257,8 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				}),
 				settingItem(cx, app, "general.enter-to-send", ui.FormRow{
-					TitleFunc: func() string { return locales.SettingsEnterToSend(cx) },
-					Detail:    "Send messages on Return; use Shift+Return for a newline",
+					TitleFunc:  func() string { return locales.SettingsEnterToSend(cx) },
+					DetailFunc: func() string { return locales.SettingsEnterToSendDetail(cx) },
 					Control: ui.Switch{
 						Checked:  app.EnterToSend.Get,
 						OnChange: func(v bool) { _ = app.EnterToSend.Set(v) },
