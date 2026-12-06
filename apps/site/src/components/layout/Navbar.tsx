@@ -1,12 +1,12 @@
 import { Link } from "@tanstack/react-router";
-import { LOCALES } from "../../data/i18n";
 import { GITHUB_REPO } from "../../data/releases";
 import { BrandMark } from "../brand/BrandMarks";
 import { KajiMark } from "../brand/KajiMark";
+import { LanguageDropdown } from "./LanguageDropdown";
 import { useSite } from "./SiteContext";
 
 export function Navbar() {
-  const { locale, setLocale, t, theme, toggleTheme } = useSite();
+  const { t, theme, toggleTheme } = useSite();
 
   const linkClass =
     "rounded-md px-2.5 py-1.5 text-sm font-medium text-[var(--ink-secondary)] transition-colors hover:text-[var(--ink-primary)] [&.active]:bg-[var(--accent-soft)] [&.active]:text-[var(--accent-primary)]";
@@ -40,29 +40,7 @@ export function Navbar() {
         </div>
 
         <div className="flex items-center gap-2">
-          <div
-            className="flex items-center rounded-md border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-0.5"
-            role="group"
-            aria-label="Language"
-          >
-            {LOCALES.map((item) => {
-              const active = locale === item.code;
-              return (
-                <button
-                  key={item.code}
-                  type="button"
-                  onClick={() => setLocale(item.code)}
-                  className={`cursor-pointer rounded px-2 py-0.5 text-xs font-medium transition-colors ${
-                    active
-                      ? "bg-[var(--accent-soft)] text-[var(--accent-primary)]"
-                      : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                  }`}
-                >
-                  {item.nativeLabel}
-                </button>
-              );
-            })}
-          </div>
+          <LanguageDropdown />
 
           <button
             type="button"

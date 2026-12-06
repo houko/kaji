@@ -1,9 +1,9 @@
 export type Locale = "en" | "zh-Hans" | "ja";
 
-export const LOCALES: { code: Locale; label: string; nativeLabel: string }[] = [
-  { code: "en", label: "English", nativeLabel: "EN" },
-  { code: "zh-Hans", label: "Simplified Chinese", nativeLabel: "中文" },
-  { code: "ja", label: "Japanese", nativeLabel: "日本語" },
+export const LOCALES: { code: Locale; label: string; nativeLabel: string; fullNativeLabel: string }[] = [
+  { code: "en", label: "English", nativeLabel: "EN", fullNativeLabel: "English" },
+  { code: "zh-Hans", label: "Simplified Chinese", nativeLabel: "中文", fullNativeLabel: "简体中文" },
+  { code: "ja", label: "Japanese", nativeLabel: "日本語", fullNativeLabel: "日本語" },
 ];
 
 export interface Messages {

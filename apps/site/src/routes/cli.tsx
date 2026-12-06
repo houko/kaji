@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { CliPage } from "../components/cli/CliPage";
+import { buildPageHead, PAGE_SEO } from "../data/seo";
 
 const cliSearchSchema = z.object({
   q: z.string().optional(),
@@ -9,8 +10,6 @@ const cliSearchSchema = z.object({
 
 export const Route = createFileRoute("/cli")({
   validateSearch: (search) => cliSearchSchema.parse(search),
-  head: () => ({
-    meta: [{ title: "CLI & Daemon — Kaji" }],
-  }),
+  head: () => buildPageHead(PAGE_SEO["/cli"]),
   component: CliPage,
 });

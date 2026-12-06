@@ -3,6 +3,7 @@ import { CLI_COMMANDS, CLI_GROUPS } from "../src/data/cli";
 import { LOCALES, MESSAGES } from "../src/data/i18n";
 import { PROVIDERS } from "../src/data/providers";
 import { detectPlatform, GitHubReleaseSchema, matchAssetUrl, PLATFORM_CARDS, RELEASES_URL } from "../src/data/releases";
+import { buildPageHead, buildStructuredData, canonicalUrl, PAGE_SEO } from "../src/data/seo";
 
 describe("Kaji site data contracts", () => {
   it("keeps provider ids unique and includes core built-in runtimes", () => {
@@ -52,5 +53,23 @@ describe("Kaji site data contracts", () => {
     const macosCard = PLATFORM_CARDS.find((c) => c.id === "macos")!;
     expect(matchAssetUrl(parsed, macosCard.assetPattern, RELEASES_URL)).toContain("macos-arm64.dmg");
     expect(matchAssetUrl(null, macosCard.assetPattern, RELEASES_URL)).toBe(RELEASES_URL);
+  });
+
+  it("builds complete SEO, OG, Twitter, canonical, and JSON-LD metadata for every route", () => {
+    const base = "https://kaji.example";
+    expect(canonicalUrl("/", base)).toBe("https://kaji.example/");
+    expect(canonicalUrl("/providers", base)).toBe("https://kaji.example/providers");
+
+    for (const page of Object.values(PAGE_SEO)) {
+      const head = buildPageHead(page, base);
+      expect(head.links).toContainEqual({ rel: "canonical", href: canonicalUrl(page.path, base) });
+      expect(head.meta.some((m) => m.property === "og:image" && m.content === "https://kaji.example/og.png")).toBe(
+        true,
+      );
+      expect(head.meta.some((m) => m.name === "twitter:card" && m.content === "summary_large_image")).toBe(true);
+    }
+
+    const jsonLd = JSON.parse(buildStructuredData(base)) as { "@graph": { "@type": string }[] };
+    expect(jsonLd["@graph"].map((node) => node["@type"])).toEqual(["WebSite", "SoftwareApplication"]);
   });
 });

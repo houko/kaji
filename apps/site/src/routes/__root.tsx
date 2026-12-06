@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import { Footer } from "../components/layout/Footer";
 import { Navbar } from "../components/layout/Navbar";
 import { SiteProvider } from "../components/layout/SiteContext";
+import { buildStructuredData, SITE_NAME } from "../data/seo";
 import "../styles.css";
 
 export const Route = createRootRoute({
@@ -12,17 +13,23 @@ export const Route = createRootRoute({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Kaji — Native Cross-Platform Helm for AI Coding Agents" },
-      {
-        name: "description",
-        content:
-          "Run, inspect, and orchestrate Claude Code, Codex, Gemini CLI, OpenCode, Cursor, Kimi, and custom ACP agents from one native Go + NSGo interface.",
-      },
-      { name: "theme-color", content: "#12151b" },
+      { name: "application-name", content: SITE_NAME },
+      { name: "author", content: "Kaji Contributors" },
+      { name: "robots", content: "index, follow, max-image-preview:large, max-snippet:-1" },
+      { name: "color-scheme", content: "dark light" },
+      { name: "theme-color", media: "(prefers-color-scheme: dark)", content: "#12151b" },
+      { name: "theme-color", media: "(prefers-color-scheme: light)", content: "#f7f7f8" },
     ],
     links: [
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
+      { rel: "apple-touch-icon", href: "/apple-touch-icon.png", sizes: "180x180" },
       { rel: "manifest", href: "/site.webmanifest" },
+    ],
+    scripts: [
+      {
+        type: "application/ld+json",
+        children: buildStructuredData(),
+      },
     ],
   }),
   shellComponent: RootDocument,
