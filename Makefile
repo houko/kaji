@@ -1,4 +1,4 @@
-.PHONY: dev dev-web test test-app check build cli site-dev site-build site-check site-test
+.PHONY: dev dev-web test test-app check build cli site-dev site-build site-check site-test site-deploy
 
 # The NSGo target of this machine, such as macos_arm64 or linux_x64; override with TARGET=windows_x64 or a comma-separated list.
 TARGET ?= $(subst darwin,macos,$(shell go env GOOS))_$(subst amd64,x64,$(shell go env GOARCH))
@@ -41,3 +41,7 @@ site-check:
 
 site-test:
 	pnpm --dir apps/site test
+
+site-deploy:
+	pnpm --dir apps/site build
+	wrangler deploy --config apps/site/wrangler.jsonc
