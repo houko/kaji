@@ -21,6 +21,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/yldm/kaji/packages/daemon/agent"
 	"github.com/yldm/kaji/packages/daemon/boards"
+	"github.com/yldm/kaji/packages/daemon/bots"
 	"github.com/yldm/kaji/packages/daemon/browsertools"
 	"github.com/yldm/kaji/packages/daemon/config"
 	"github.com/yldm/kaji/packages/daemon/files"
@@ -87,7 +88,9 @@ type Daemon struct {
 	scripts   *scripts.Manager
 	schedules *schedule.Runner
 	// boards keeps the Kanban boards and moves their cards as card agents work (see handlers_boards.go).
-	boards    *boards.Dispatcher
+	boards *boards.Dispatcher
+	// bots manages persistent Orca Bots, their memory/soul files, items, groups, Look Around, and webhooks (see handlers_bots.go).
+	bots *bots.Service
 	plugins   *plugins.Manager
 	usage     *usage.Service
 	workflows *workflows.Engine
@@ -320,6 +323,7 @@ func Start(opts Options) (*Daemon, error) {
 	sched.SetNotifyAvailable(d.scheduleNotifyAvailable)
 	sched.SetLimits(func() protocol.SchedulesConfig { return cfgMgr.Config().Schedules })
 	d.boards = d.newBoardDispatcher()
+	d.bots = d.newBotsService()
 	sched.SetRuntimeListener(func(snap protocol.ScheduleRuntimeSnapshot) {
 		d.broadcastSessionEvent(protocol.MsgScheduleRuntimeSnapshot, snap)
 		// A freed run slot may let a board's auto-run start its next card.
@@ -340,6 +344,7 @@ func Start(opts Options) (*Daemon, error) {
 		Browser:        daemonBrowserTools{d: d},
 		Ops:            daemonOps{d: d},
 		Boards:         d.boards,
+		Bots:           d.bots,
 		Config:         cfgMgr.Config,
 		Principal:      d.activePrincipal,
 	})
@@ -390,6 +395,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.startResources()
 	d.schedules.ResumeQueuedTriggers()
 	d.boards.Start()
+	d.bots.Start()
 	d.reviews.Start()
 	d.recoverShipState()
 	d.scheduleWorkspaceCleanup()
@@ -423,6 +429,7 @@ func Start(opts Options) (*Daemon, error) {
 	mux.HandleFunc("/health", d.handleHealth)
 	mux.Handle("/hooks/activity", d.authMiddleware(http.HandlerFunc(d.handleHookActivity)))
 	mux.HandleFunc(protocol.WebhookPathPrefix, d.handleScheduleWebhook)
+	mux.HandleFunc(botWebhookPathPrefix, d.handleBotWebhook)
 	mux.HandleFunc(terminalActivityPath, d.handleTerminalActivity)
 	d.setupTerminalActivity()
 	mux.Handle("/mcp/agents", d.agentMCPHandler())
@@ -542,6 +549,9 @@ func (d *Daemon) Close() {
 	}
 	if d.boards != nil {
 		d.boards.Close()
+	}
+	if d.bots != nil {
+		d.bots.Close()
 	}
 	d.stopWorkspaceCleanup()
 	d.stopSearchBackfill()

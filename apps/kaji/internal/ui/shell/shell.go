@@ -301,6 +301,9 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavFleet }, Then: func(cx *core.Scope) core.Node {
 				return screens.FleetScreen(cx, app)
 			}},
+			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavBotHub }, Then: func(cx *core.Scope) core.Node {
+				return screens.BotsScreen(cx, app)
+			}},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavProjects }, Then: func(cx *core.Scope) core.Node {
 				return screens.ProjectsScreen(cx, app)
 			}},

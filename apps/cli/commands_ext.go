@@ -54,6 +54,7 @@ func registerExtendedCommands(root *cobra.Command) {
 		newCheckoutCmd(),
 		newPRCmd(),
 		newBoardCmd(),
+		newBotCmd(),
 		newForwardCmd(),
 		newMirrorCmd(),
 		newSecretCmd(),

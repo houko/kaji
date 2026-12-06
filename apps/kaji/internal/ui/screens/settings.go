@@ -39,6 +39,7 @@ var settingsSectionViews = map[string]settingsSectionView{
 	state.SettingsProfiles:      {lucide.UserCheck, locales.SettingsProfiles, settingsProfilesAndSkills},
 	state.SettingsPrompts:       {lucide.ScrollText, locales.SettingsPrompts, settingsPrompts},
 	state.SettingsAgentTools:    {lucide.Wrench, locales.SettingsAgentTools, settingsAgentTools},
+	state.SettingsBots:          {lucide.Bot, locales.BotsSettingsTitle, settingsBots},
 	state.SettingsWorktrees:     {lucide.GitBranch, locales.SettingsWorktrees, settingsWorkspaceCleanup},
 	state.SettingsIntegrations:  {lucide.Layers, locales.SettingsIntegrations, settingsIntegrations},
 	state.SettingsSecrets:       {lucide.KeyRound, locales.SecretsTitle, settingsSecrets},

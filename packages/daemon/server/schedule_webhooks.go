@@ -19,9 +19,12 @@ import (
 
 // Inbound webhook route for schedule and workflow triggers (Cindy's webhook-server, T3 Code's webhookRoute.ts). The route sits outside authMiddleware and the Host/Origin checks: senders cannot hold a daemon credential, and every delivery must instead carry the endpoint's signature. It is plain HTTP on the daemon's listener, so the relay, which only carries the session protocol, never serves it; it is publicly reachable only while the user keeps a tunnel of the daemon open.
 
-// isWebhookPath reports a request for the webhook route; an unclean path is left to the mux, which redirects it to its clean form for a fresh check.
+// isWebhookPath reports a request for a schedule or bot webhook route; an unclean path is left to the mux, which redirects it to its clean form for a fresh check.
 func isWebhookPath(p string) bool {
-	return strings.HasPrefix(p, protocol.WebhookPathPrefix) && path.Clean(p) == p
+	if path.Clean(p) != p {
+		return false
+	}
+	return strings.HasPrefix(p, protocol.WebhookPathPrefix) || strings.HasPrefix(p, botWebhookPathPrefix)
 }
 
 // webhookReply answers the sender with {"result": ...} or {"error": ...}.

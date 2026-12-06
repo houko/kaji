@@ -13,6 +13,7 @@ import (
 	"github.com/yldm/kaji/packages/daemon/agent"
 	"github.com/yldm/kaji/packages/daemon/agent/prwatch"
 	"github.com/yldm/kaji/packages/daemon/boards"
+	"github.com/yldm/kaji/packages/daemon/bots"
 	"github.com/yldm/kaji/packages/daemon/git"
 	"github.com/yldm/kaji/packages/daemon/profiles"
 	"github.com/yldm/kaji/packages/daemon/prompts"
@@ -35,6 +36,8 @@ type ExtendedDeps struct {
 	ChangeRequests *prwatch.Watches
 	// Boards backs the Kanban board tools; nil leaves them out.
 	Boards *boards.Dispatcher
+	// Bots backs the Orca Bots tools; nil leaves them out.
+	Bots *bots.Service
 	// Prompts backs list_prompts and run_prompt; nil leaves them out.
 	Prompts *prompts.Library
 	// Reviews backs run_review and the reviewer's add_review_note and finish_review; nil leaves them out.
@@ -231,6 +234,7 @@ func (s *Server) buildSession(callerID string, principal *protocol.AccessPrincip
 	s.registerProviderTools(c)
 	s.registerScheduleTools(c)
 	s.registerBoardTools(c)
+	s.registerBotTools(c)
 	registerBrowserTools(c, s.agents, s.deps.Browser)
 	s.registerVisualTools(c)
 	if s.deps.ChangeRequests != nil {

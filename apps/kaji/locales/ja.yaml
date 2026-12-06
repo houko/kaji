@@ -3998,3 +3998,171 @@ composerSuggestSkills:
 
 composerSuggestForge:
   message: Issue とプルリクエスト
+
+# --- Orca Bots ---
+botsSectionTitle:
+  message: ボット
+botsNewBot:
+  message: 新規ボット
+botsNewGroup:
+  message: 新規ボットグループ
+botsEmptyTitle:
+  message: 常駐 AI チームメイト
+botsEmptyBody:
+  message: 独自の Soul・Memory・作業アイテム・Look Around 提案・コネクターを持つボットを作成できます。
+botsTabHome:
+  message: ホーム
+botsTabItems:
+  message: アイテム
+botsTabMemory:
+  message: メモリと Soul
+botsTabAccess:
+  message: コネクターと権限
+botsPause:
+  message: 一時停止
+botsResume:
+  message: 再開
+botsPausedBadge:
+  message: 停止中
+botsLookAround:
+  message: Look Around
+botsLookAroundTitle:
+  message: Look Around の提案
+botsLookAroundEmpty:
+  message: 提案はまだありません。Look Around を実行して次のアクションをスキャンできます。
+botsSuggestionAccept:
+  message: 採用
+botsSuggestionDismiss:
+  message: 却下
+botsNeedsYou:
+  message: 確認待ち
+botsNeedsYouEmpty:
+  message: 現在あなたの返信を待っている項目はありません。
+botsInProgress:
+  message: 進行中
+botsWaiting:
+  message: 待機中
+botsPlanned:
+  message: 予定
+botsClosed:
+  message: 完了
+botsReplyPlaceholder:
+  message: 返信してボットを起動...
+botsSendReply:
+  message: 返信を送信
+botsReassignOwner:
+  message: 自分に割り当て
+botsReassignBot:
+  message: 別ボットへ引き継ぎ
+botsCloseItem:
+  message: 閉じる
+botsChatPlaceholder:
+  message: ボットにメッセージを送る...
+botsSendChat:
+  message: 送信
+botsCreateItemTitle:
+  message: 新規作業アイテム
+botsCreateItemPlaceholder:
+  message: アイテムのタイトル...
+botsCreateItemAdd:
+  message: 追加
+botsSoulTitle:
+  message: Soul (SOUL.md)
+botsMemoryTitle:
+  message: メモリ (MEMORY.md)
+botsMemoryUpkeep:
+  message: メモリ整理を実行
+botsMemoryUndo:
+  message: 直前のメモリ変更を元に戻す
+botsTopicsTitle:
+  message: メモリトピック
+botsSkillsTitle:
+  message: スキル (skills)
+botsPermissionMode:
+  message: 権限モード
+botsPermAsk:
+  message: 実行前に確認
+botsPermAcceptEdits:
+  message: 編集を許可
+botsPermAuto:
+  message: 自動
+botsPermFull:
+  message: 完全自律
+botsConnectorsTitle:
+  message: コネクター
+botsConnectorAdd:
+  message: コネクターを追加
+botsConnectorRotateKey:
+  message: キーをローテーション
+botsConnectorNewSecret:
+  message: 新しい Webhook 署名シークレット（1回のみ表示）
+botsWhoCanAskTitle:
+  message: 質問できるユーザー
+botsWhoCanAskEmpty:
+  message: あなただけがこのボットに質問できます。
+botsWhoCanAskAdd:
+  message: 許可を追加
+botsKeepOnlyMe:
+  message: 自分のみに制限
+botsGroupMembers:
+  message: メンバー
+botsGroupComposerPlaceholder:
+  message: グループへ送信（@handle でボットを起動）...
+botsGroupEmpty:
+  message: "@handle でボットをメンションして協働を開始しましょう。"
+botsModalTabScratch:
+  message: 新規作成
+botsModalTabTemplates:
+  message: 24 テンプレート
+botsModalTabImport:
+  message: フォルダからインポート
+botsTemplateCatAll:
+  message: すべて
+botsTemplateCatCoding:
+  message: コーディング
+botsTemplateCatReleases:
+  message: リリース
+botsTemplateCatSupport:
+  message: サポート
+botsTemplateCatPlanning:
+  message: プランニング
+botsTemplateCatOps:
+  message: 運用
+botsTemplateUse:
+  message: テンプレートを使う
+botsFieldName:
+  message: 名前
+botsFieldHandle:
+  message: ハンドル
+botsFieldPurpose:
+  message: 役割
+botsFieldFolder:
+  message: インポート元フォルダ
+botsImportScan:
+  message: フォルダをスキャン
+botsImportApply:
+  message: インポート（スケジュール一時停止）
+botsImportComesOver:
+  message: インポートされる内容
+botsImportStaysBehind:
+  message: 除外される内容（認証情報は読み込みません）
+botsGroupCreateTitle:
+  message: ボットグループを作成
+botsSettingsTitle:
+  message: ボット
+botsSettingsEnable:
+  message: ボットを有効化
+botsSettingsEnableDetail:
+  message: サイドバーにボットを表示し、Look Around とメモリ整理を実行します。無効化してもボットフォルダは削除されません。
+botsSettingsDefaultPerm:
+  message: デフォルト権限モード
+botsSettingsLookAround:
+  message: Look Around 間隔
+botsSettingsMemoryUpkeep:
+  message: メモリ整理の頻度
+botsUpkeepDaily:
+  message: 毎日
+botsUpkeepWeekly:
+  message: 毎週
+botsUpkeepOff:
+  message: オフ

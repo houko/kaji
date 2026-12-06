@@ -3998,3 +3998,171 @@ composerSuggestSkills:
 
 composerSuggestForge:
   message: Issue 和拉取请求
+
+# --- Orca Bots ---
+botsSectionTitle:
+  message: 机器人
+botsNewBot:
+  message: 新建机器人
+botsNewGroup:
+  message: 新建机器人群组
+botsEmptyTitle:
+  message: 持久化 AI 队友
+botsEmptyBody:
+  message: 创建拥有独立 Soul、Memory、工作项、只读巡检建议和外部连接器的机器人。
+botsTabHome:
+  message: 主页
+botsTabItems:
+  message: 工作项
+botsTabMemory:
+  message: 记忆与人设
+botsTabAccess:
+  message: 连接器与权限
+botsPause:
+  message: 暂停
+botsResume:
+  message: 恢复
+botsPausedBadge:
+  message: 已暂停
+botsLookAround:
+  message: 巡检建议
+botsLookAroundTitle:
+  message: 巡检发现的建议
+botsLookAroundEmpty:
+  message: 暂无待处理建议，点击「巡检建议」进行只读扫描。
+botsSuggestionAccept:
+  message: 采纳
+botsSuggestionDismiss:
+  message: 忽略
+botsNeedsYou:
+  message: 需要你确认
+botsNeedsYouEmpty:
+  message: 目前没有需要你处理的问题。
+botsInProgress:
+  message: 进行中
+botsWaiting:
+  message: 等待中
+botsPlanned:
+  message: 计划中
+botsClosed:
+  message: 已关闭
+botsReplyPlaceholder:
+  message: 回复并唤醒该机器人...
+botsSendReply:
+  message: 发送回复
+botsReassignOwner:
+  message: 交给我处理
+botsReassignBot:
+  message: 转交机器人
+botsCloseItem:
+  message: 关闭
+botsChatPlaceholder:
+  message: 给这个机器人发消息...
+botsSendChat:
+  message: 发送
+botsCreateItemTitle:
+  message: 新建工作项
+botsCreateItemPlaceholder:
+  message: 工作项标题...
+botsCreateItemAdd:
+  message: 添加
+botsSoulTitle:
+  message: 人设 (SOUL.md)
+botsMemoryTitle:
+  message: 记忆 (MEMORY.md)
+botsMemoryUpkeep:
+  message: 整理记忆
+botsMemoryUndo:
+  message: 撤销上次记忆修改
+botsTopicsTitle:
+  message: 记忆主题
+botsSkillsTitle:
+  message: 能力技能 (skills)
+botsPermissionMode:
+  message: 权限模式
+botsPermAsk:
+  message: 执行前询问
+botsPermAcceptEdits:
+  message: 允许编辑文件
+botsPermAuto:
+  message: 自动模式
+botsPermFull:
+  message: 完全自主
+botsConnectorsTitle:
+  message: 外部连接器
+botsConnectorAdd:
+  message: 添加连接器
+botsConnectorRotateKey:
+  message: 轮换密钥
+botsConnectorNewSecret:
+  message: 新的 Webhook 签名密钥（仅展示一次）
+botsWhoCanAskTitle:
+  message: 谁可以提问
+botsWhoCanAskEmpty:
+  message: 仅你可以向此机器人提问。
+botsWhoCanAskAdd:
+  message: 允许访问
+botsKeepOnlyMe:
+  message: 仅限本人
+botsGroupMembers:
+  message: 成员
+botsGroupComposerPlaceholder:
+  message: 在群组发消息（使用 @handle 唤醒对应机器人）...
+botsGroupEmpty:
+  message: 使用 @handle 提及机器人以开始协作。
+botsModalTabScratch:
+  message: 从零创建
+botsModalTabTemplates:
+  message: 24 个模板
+botsModalTabImport:
+  message: 从目录导入
+botsTemplateCatAll:
+  message: 全部
+botsTemplateCatCoding:
+  message: 编码
+botsTemplateCatReleases:
+  message: 发布
+botsTemplateCatSupport:
+  message: 支持
+botsTemplateCatPlanning:
+  message: 规划
+botsTemplateCatOps:
+  message: 运维
+botsTemplateUse:
+  message: 使用模板
+botsFieldName:
+  message: 名称
+botsFieldHandle:
+  message: 标识 (@handle)
+botsFieldPurpose:
+  message: 职责说明
+botsFieldFolder:
+  message: 源目录路径
+botsImportScan:
+  message: 扫描目录
+botsImportApply:
+  message: 导入机器人（定时任务默认暂停）
+botsImportComesOver:
+  message: 将会导入
+botsImportStaysBehind:
+  message: 保留在原处（永不导入敏感凭证）
+botsGroupCreateTitle:
+  message: 创建机器人群组
+botsSettingsTitle:
+  message: 机器人
+botsSettingsEnable:
+  message: 启用机器人
+botsSettingsEnableDetail:
+  message: 在侧边栏显示机器人并运行巡检和记忆整理。关闭时不会删除磁盘上的机器人目录。
+botsSettingsDefaultPerm:
+  message: 默认权限模式
+botsSettingsLookAround:
+  message: 默认巡检间隔
+botsSettingsMemoryUpkeep:
+  message: 默认记忆整理频率
+botsUpkeepDaily:
+  message: 每天
+botsUpkeepWeekly:
+  message: 每周
+botsUpkeepOff:
+  message: 关闭

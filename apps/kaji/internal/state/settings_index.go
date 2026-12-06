@@ -32,6 +32,7 @@ const (
 	SettingsProfiles      = "profiles"
 	SettingsPrompts       = "prompts"
 	SettingsAgentTools    = "agent-tools"
+	SettingsBots          = "bots"
 	SettingsWorktrees     = "worktrees"
 	SettingsIntegrations  = "integrations"
 	SettingsSecrets       = "secrets"
@@ -62,6 +63,7 @@ var SettingsSections = []SettingsSectionDef{
 	{SettingsProfiles, SettingsGroupAgents},
 	{SettingsPrompts, SettingsGroupAgents},
 	{SettingsAgentTools, SettingsGroupAgents},
+	{SettingsBots, SettingsGroupAgents},
 	{SettingsWorktrees, SettingsGroupCode},
 	{SettingsIntegrations, SettingsGroupCode},
 	{SettingsSecrets, SettingsGroupCode},
@@ -163,6 +165,11 @@ var SettingsIndex = []SettingEntry{
 	{"agent-tools.group-" + protocol.KajiToolGroupPullRequests, SettingsAgentTools, locales.Messages.SettingsToolGroupPullRequests, []string{"mcp", "pull requests", "github"}},
 	{"agent-tools.group-" + protocol.KajiToolGroupBrowser, SettingsAgentTools, locales.Messages.SettingsToolGroupBrowser, []string{"mcp", "browser"}},
 	{"agent-tools.group-" + protocol.KajiToolGroupVisuals, SettingsAgentTools, locales.Messages.SettingsToolGroupVisuals, []string{"mcp", "charts", "diagrams"}},
+
+	{"bots.enabled", SettingsBots, locales.Messages.BotsSettingsEnable, []string{"bots", "orca", "teammates"}},
+	{"bots.permission", SettingsBots, locales.Messages.BotsSettingsDefaultPerm, []string{"bots", "permission", "autonomy"}},
+	{"bots.look-around", SettingsBots, locales.Messages.BotsSettingsLookAround, []string{"bots", "look around", "suggestions"}},
+	{"bots.memory-upkeep", SettingsBots, locales.Messages.BotsSettingsMemoryUpkeep, []string{"bots", "memory", "upkeep"}},
 
 	{"cleanup.merged", SettingsWorktrees, locales.Messages.SettingsCleanupMerged, []string{"cleanup", "worktree", "merged"}},
 	{"cleanup.inactive-days", SettingsWorktrees, locales.Messages.SettingsCleanupInactive, []string{"cleanup", "worktree", "archive"}},

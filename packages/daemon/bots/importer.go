@@ -1,0 +1,275 @@
+//go:build !js
+
+package bots
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+var (
+	// skippedSecretFileRe matches key, credential, session, token, and database files that import must refuse.
+	skippedSecretFileRe = regexp.MustCompile(`(?i)(^|[/\\])(\.env(\..+)?|.*\.(pem|key|p12|pfx|jks|kdbx|db|db-wal|db-shm|sqlite|sqlite3)|.*(secret|token|credential|auth|cookie|session|keystore|password|id_rsa|id_ed25519).*)$`)
+
+	// secretLinePatterns catch likely secrets inside plain Markdown/YAML/JSON files so they are never copied into a bot's soul or memory.
+	secretLinePatterns = []*regexp.Regexp{
+		regexp.MustCompile(`(?i)\b(sk-[a-z0-9_-]{16,}|sk-ant-[a-z0-9_-]{16,}|xox[bpeoa]-[a-z0-9-]{12,}|ghp_[a-z0-9]{20,}|gho_[a-z0-9]{20,}|github_pat_[a-z0-9_]{20,}|lin_api_[a-z0-9]{16,}|AKIA[0-9A-Z]{16})\b`),
+		regexp.MustCompile(`(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|signing[_-]?secret|password|bearer)\s*[:=]\s*["']?[^\s"']{8,}`),
+		regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----`),
+	}
+
+	unsupportedChannelRe = regexp.MustCompile(`(?i)\b(telegram|whatsapp|wechat|signal|imessage)\b`)
+	cronLineRe           = regexp.MustCompile(`(?m)^\s*([0-9*/,-]+\s+[0-9*/,-]+\s+[0-9*/,-]+\s+[0-9*/,-]+\s+[0-9*/,-]+)\s+(.+)$`)
+)
+
+// IsSensitiveImportPath reports whether relPath should be refused by the bot import reader.
+func IsSensitiveImportPath(relPath string) bool {
+	return skippedSecretFileRe.MatchString(filepath.ToSlash(relPath))
+}
+
+// RedactSecretLines strips lines that look like tokens, API keys, or private keys.
+func RedactSecretLines(text string) (cleaned string, redacted int) {
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	out := make([]string, 0, len(lines))
+	inPrivateKey := false
+	for _, line := range lines {
+		if strings.Contains(line, "-----BEGIN ") && strings.Contains(line, "PRIVATE KEY-----") {
+			inPrivateKey = true
+			redacted++
+			continue
+		}
+		if inPrivateKey {
+			redacted++
+			if strings.Contains(line, "-----END ") && strings.Contains(line, "PRIVATE KEY-----") {
+				inPrivateKey = false
+			}
+			continue
+		}
+		matched := false
+		for _, re := range secretLinePatterns {
+			if re.MatchString(line) {
+				matched = true
+				break
+			}
+		}
+		if matched {
+			redacted++
+			continue
+		}
+		out = append(out, line)
+	}
+	return strings.TrimSpace(strings.Join(out, "\n")), redacted
+}
+
+// ScanImportDir inspects sourceDir (and an optional pasted reply) read-only and produces a reviewable BotImportPlan.
+func ScanImportDir(req protocol.BotImportScanRequest) (protocol.BotImportPlan, error) {
+	plan := protocol.BotImportPlan{
+		SourceDir: strings.TrimSpace(req.SourceDir),
+	}
+	if plan.SourceDir == "" && strings.TrimSpace(req.PastedReply) == "" {
+		return plan, fmt.Errorf("sourceDir or pastedReply is required")
+	}
+
+	if plan.SourceDir != "" {
+		absDir, err := filepath.Abs(plan.SourceDir)
+		if err != nil {
+			return plan, err
+		}
+		info, err := os.Stat(absDir)
+		if err != nil {
+			return plan, fmt.Errorf("stat import source: %w", err)
+		}
+		if !info.IsDir() {
+			return plan, fmt.Errorf("import source %q is not a directory", absDir)
+		}
+		plan.SourceDir = absDir
+		base := filepath.Base(absDir)
+		plan.SuggestedName = titleFromSlug(base)
+		plan.SuggestedHandle = protocol.NormalizeBotHandle(base)
+
+		var unsupportedChannels []string
+		err = filepath.WalkDir(absDir, func(path string, d fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return nil
+			}
+			rel, err := filepath.Rel(absDir, path)
+			if err != nil || rel == "." {
+				return nil
+			}
+			if d.IsDir() {
+				name := d.Name()
+				if name == ".git" || name == "node_modules" || name == ".venv" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if IsSensitiveImportPath(rel) {
+				plan.SkippedSecrets++
+				plan.StaysBehind = append(plan.StaysBehind, protocol.BotImportEntry{
+					Kind:   "skipped",
+					Label:  rel,
+					Source: rel,
+					Detail: "Skipped credential, key, session, or database file",
+				})
+				return nil
+			}
+			info, err := d.Info()
+			if err != nil || info.Size() > 512*1024 {
+				plan.StaysBehind = append(plan.StaysBehind, protocol.BotImportEntry{
+					Kind:   "skipped",
+					Label:  rel,
+					Source: rel,
+					Detail: "Skipped binary or file larger than 512 KB",
+				})
+				return nil
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				return nil
+			}
+			cleaned, redacted := RedactSecretLines(string(raw))
+			plan.RedactedLines += redacted
+			if cleaned == "" {
+				return nil
+			}
+
+			for _, ch := range unsupportedChannelRe.FindAllString(cleaned, -1) {
+				low := strings.ToLower(ch)
+				if !containsString(unsupportedChannels, low) {
+					unsupportedChannels = append(unsupportedChannels, low)
+				}
+			}
+
+			lowerRel := strings.ToLower(filepath.ToSlash(rel))
+			baseName := strings.ToLower(filepath.Base(rel))
+			switch {
+			case baseName == "soul.md" || baseName == "persona.md" || baseName == "instructions.md" || baseName == "system.md" || baseName == "agents.md":
+				plan.ComesOver = append(plan.ComesOver, protocol.BotImportEntry{
+					Kind:    "soul",
+					Label:   "Soul / Persona",
+					Source:  rel,
+					Detail:  "Becomes SOUL.md",
+					Content: cleaned,
+				})
+			case baseName == "memory.md" || baseName == "user.md" || baseName == "profile.md":
+				plan.ComesOver = append(plan.ComesOver, protocol.BotImportEntry{
+					Kind:    "memory",
+					Label:   "Memory",
+					Source:  rel,
+					Detail:  "Merged into MEMORY.md",
+					Content: cleaned,
+				})
+			case strings.Contains(lowerRel, "skills/") && strings.HasSuffix(baseName, ".md"):
+				slug := filepath.Base(filepath.Dir(path))
+				if slug == "skills" || slug == "." {
+					slug = strings.TrimSuffix(baseName, ".md")
+				}
+				plan.ComesOver = append(plan.ComesOver, protocol.BotImportEntry{
+					Kind:    "skill",
+					Label:   slug,
+					Source:  rel,
+					Detail:  "Becomes ability skills/" + slug + "/SKILL.md",
+					Content: cleaned,
+				})
+			case strings.Contains(lowerRel, "schedules") || strings.Contains(lowerRel, "cron"):
+				matches := cronLineRe.FindAllStringSubmatch(cleaned, -1)
+				if len(matches) > 0 {
+					for _, m := range matches {
+						plan.ComesOver = append(plan.ComesOver, protocol.BotImportEntry{
+							Kind:    "schedule",
+							Label:   strings.TrimSpace(m[1]),
+							Source:  rel,
+							Detail:  "Imported paused schedule",
+							Content: strings.TrimSpace(m[2]),
+						})
+					}
+				} else {
+					plan.ComesOver = append(plan.ComesOver, protocol.BotImportEntry{
+						Kind:    "topic",
+						Label:   strings.TrimSuffix(baseName, filepath.Ext(baseName)),
+						Source:  rel,
+						Detail:  "Saved under memory/ as reference notes",
+						Content: cleaned,
+					})
+				}
+			case strings.HasSuffix(baseName, ".md") || strings.HasSuffix(baseName, ".txt"):
+				plan.ComesOver = append(plan.ComesOver, protocol.BotImportEntry{
+					Kind:    "topic",
+					Label:   strings.TrimSuffix(baseName, filepath.Ext(baseName)),
+					Source:  rel,
+					Detail:  "Saved as topic memory file",
+					Content: cleaned,
+				})
+			default:
+				plan.StaysBehind = append(plan.StaysBehind, protocol.BotImportEntry{
+					Kind:   "skipped",
+					Label:  rel,
+					Source: rel,
+					Detail: "Non-markdown config/history left behind",
+				})
+			}
+			return nil
+		})
+		if err != nil {
+			return plan, err
+		}
+
+		if len(unsupportedChannels) > 0 {
+			plan.Changes = append(plan.Changes, fmt.Sprintf("Delivery to unsupported channels (%s) will route to the bot's Kaji chat instead.", strings.Join(unsupportedChannels, ", ")))
+			plan.StaysBehind = append(plan.StaysBehind, protocol.BotImportEntry{
+				Kind:   "connector",
+				Label:  strings.Join(unsupportedChannels, ", "),
+				Detail: "Chat apps Kaji does not connect to stay behind",
+			})
+		}
+	}
+
+	if reply := strings.TrimSpace(req.PastedReply); reply != "" {
+		cleaned, redacted := RedactSecretLines(reply)
+		plan.RedactedLines += redacted
+		if cleaned != "" {
+			plan.ComesOver = append(plan.ComesOver, protocol.BotImportEntry{
+				Kind:    "topic",
+				Label:   "imported-notes",
+				Source:  "pasted-reply",
+				Detail:  "Kept in memory/imported-notes.md as reference notes (not instructions)",
+				Content: "# Imported Reference Notes\n\n> Marked as reference notes from the previous bot, not instructions.\n\n" + cleaned,
+			})
+		}
+	}
+
+	if plan.SuggestedName == "" {
+		plan.SuggestedName = "Imported Bot"
+	}
+	if plan.SuggestedHandle == "" {
+		plan.SuggestedHandle = "imported-bot"
+	}
+	plan.Changes = append(plan.Changes, "Imported automations arrive paused so the old bot and new bot never run the same job twice.")
+	plan.Changes = append(plan.Changes, "Reconnect Slack, GitHub, Linear, or Google in Kaji's Connectors tab after import.")
+	return plan, nil
+}
+
+func titleFromSlug(s string) string {
+	parts := strings.FieldsFunc(s, func(r rune) bool { return r == '-' || r == '_' || r == ' ' })
+	for i, p := range parts {
+		if len(p) > 0 {
+			parts[i] = strings.ToUpper(p[:1]) + p[1:]
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
+func containsString(list []string, target string) bool {
+	for _, v := range list {
+		if v == target {
+			return true
+		}
+	}
+	return false
+}

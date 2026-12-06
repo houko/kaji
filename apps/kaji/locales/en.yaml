@@ -4052,3 +4052,171 @@ composerSuggestSkills:
 
 composerSuggestForge:
   message: Issues and pull requests
+
+# --- Orca Bots ---
+botsSectionTitle:
+  message: Bots
+botsNewBot:
+  message: New bot
+botsNewGroup:
+  message: New bot group
+botsEmptyTitle:
+  message: Persistent AI teammates
+botsEmptyBody:
+  message: Create a bot with its own soul, memory, work items, Look Around suggestions, and connectors.
+botsTabHome:
+  message: Home
+botsTabItems:
+  message: Items
+botsTabMemory:
+  message: Memory & Soul
+botsTabAccess:
+  message: Connectors & Access
+botsPause:
+  message: Pause
+botsResume:
+  message: Resume
+botsPausedBadge:
+  message: Paused
+botsLookAround:
+  message: Look around
+botsLookAroundTitle:
+  message: Suggestions from Look Around
+botsLookAroundEmpty:
+  message: No open suggestions yet. Run Look Around to scan read-only for next steps.
+botsSuggestionAccept:
+  message: Accept
+botsSuggestionDismiss:
+  message: Dismiss
+botsNeedsYou:
+  message: Needs you
+botsNeedsYouEmpty:
+  message: Nothing waiting on you right now.
+botsInProgress:
+  message: In progress
+botsWaiting:
+  message: Waiting
+botsPlanned:
+  message: Planned
+botsClosed:
+  message: Closed
+botsReplyPlaceholder:
+  message: Reply to wake this bot...
+botsSendReply:
+  message: Send reply
+botsReassignOwner:
+  message: Assign to me
+botsReassignBot:
+  message: Hand off
+botsCloseItem:
+  message: Close
+botsChatPlaceholder:
+  message: Ask this bot anything...
+botsSendChat:
+  message: Send
+botsCreateItemTitle:
+  message: New work item
+botsCreateItemPlaceholder:
+  message: Work item title...
+botsCreateItemAdd:
+  message: Add item
+botsSoulTitle:
+  message: Soul (SOUL.md)
+botsMemoryTitle:
+  message: Memory (MEMORY.md)
+botsMemoryUpkeep:
+  message: Run memory upkeep
+botsMemoryUndo:
+  message: Undo last memory edit
+botsTopicsTitle:
+  message: Memory topics
+botsSkillsTitle:
+  message: Abilities (skills)
+botsPermissionMode:
+  message: Permission mode
+botsPermAsk:
+  message: Ask before acting
+botsPermAcceptEdits:
+  message: Accept edits
+botsPermAuto:
+  message: Auto
+botsPermFull:
+  message: Full autonomy
+botsConnectorsTitle:
+  message: Connectors
+botsConnectorAdd:
+  message: Add connector
+botsConnectorRotateKey:
+  message: Rotate key
+botsConnectorNewSecret:
+  message: New webhook signing secret (shown once)
+botsWhoCanAskTitle:
+  message: Who can ask
+botsWhoCanAskEmpty:
+  message: Only you can ask this bot.
+botsWhoCanAskAdd:
+  message: Allow requester
+botsKeepOnlyMe:
+  message: Keep only me
+botsGroupMembers:
+  message: Members
+botsGroupComposerPlaceholder:
+  message: Message the group (use @handle to wake a bot)...
+botsGroupEmpty:
+  message: Mention a bot with @handle to start collaborating.
+botsModalTabScratch:
+  message: From scratch
+botsModalTabTemplates:
+  message: 24 Templates
+botsModalTabImport:
+  message: Import folder
+botsTemplateCatAll:
+  message: All
+botsTemplateCatCoding:
+  message: Coding
+botsTemplateCatReleases:
+  message: Releases
+botsTemplateCatSupport:
+  message: Support
+botsTemplateCatPlanning:
+  message: Planning
+botsTemplateCatOps:
+  message: Ops
+botsTemplateUse:
+  message: Use template
+botsFieldName:
+  message: Name
+botsFieldHandle:
+  message: Handle
+botsFieldPurpose:
+  message: Purpose
+botsFieldFolder:
+  message: Source folder path
+botsImportScan:
+  message: Scan folder
+botsImportApply:
+  message: Import bot (schedules paused)
+botsImportComesOver:
+  message: Comes over
+botsImportStaysBehind:
+  message: Stays behind (never imported)
+botsGroupCreateTitle:
+  message: Create bot group
+botsSettingsTitle:
+  message: Bots
+botsSettingsEnable:
+  message: Enable bots
+botsSettingsEnableDetail:
+  message: Show Bots in the sidebar and run proactive Look Around and memory upkeep. Disabling keeps bot folders on disk.
+botsSettingsDefaultPerm:
+  message: Default permission mode
+botsSettingsLookAround:
+  message: Default Look Around interval
+botsSettingsMemoryUpkeep:
+  message: Default memory upkeep
+botsUpkeepDaily:
+  message: Daily
+botsUpkeepWeekly:
+  message: Weekly
+botsUpkeepOff:
+  message: Off
