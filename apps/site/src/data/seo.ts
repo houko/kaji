@@ -1,6 +1,6 @@
 export const SITE_NAME = "Kaji";
 export const SITE_URL =
-  (typeof import.meta !== "undefined" && import.meta.env?.VITE_SITE_URL) || "https://kaji-site.evan-e2b.workers.dev";
+  (typeof import.meta !== "undefined" && import.meta.env?.VITE_SITE_URL) || "https://kaji.yldm.ai";
 
 export const OG_IMAGE_PATH = "/og.png";
 export const OG_IMAGE_WIDTH = "1200";
