@@ -2462,6 +2462,14 @@ const (
 	textBotsLookAroundInterval
 	textBotsMemoryUpkeepLabel
 	textBotsGroupsHeading
+	textNewWsTitlePlaceholder
+	textNewWsWorktreeTitle
+	textNewWsWorktreeDetail
+	textNewWsBranchPlaceholder
+	textNewWsInitialPrompt
+	textNewWsInitialPromptPlaceholder
+	textSettingsAcpProviderId
+	textSettingsAcpCommand
 	numTexts
 )
 
@@ -4288,6 +4296,14 @@ var keyOfText = [numTexts]string{
 	"botsLookAroundInterval",
 	"botsMemoryUpkeepLabel",
 	"botsGroupsHeading",
+	"newWsTitlePlaceholder",
+	"newWsWorktreeTitle",
+	"newWsWorktreeDetail",
+	"newWsBranchPlaceholder",
+	"newWsInitialPrompt",
+	"newWsInitialPromptPlaceholder",
+	"settingsAcpProviderId",
+	"settingsAcpCommand",
 }
 
 // textsEn are the messages without arguments in en.
@@ -6111,7 +6127,15 @@ var textsEn = i18n.NewTexts(""+
 	"Bot settings"+
 	"Look Around interval"+
 	"Memory upkeep"+
-	"Groups",
+	"Groups"+
+	"Optional workspace title"+
+	"Create isolated Git worktree"+
+	"Run this agent on a separate branch without touching your main checkout"+
+	"feat/my-task (auto-generated if blank)"+
+	"Initial prompt (optional)"+
+	"Describe the first task for this workspace's agent..."+
+	"Provider ID"+
+	"Command",
 	[]uint16{
 		4,
 		7,
@@ -7933,6 +7957,14 @@ var textsEn = i18n.NewTexts(""+
 		20,
 		13,
 		6,
+		24,
+		28,
+		71,
+		38,
+		25,
+		53,
+		11,
+		7,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -9756,7 +9788,15 @@ var textsJa = i18n.NewTexts(""+
 	"ボット設定"+
 	"巡回間隔"+
 	"メモリ整理"+
-	"グループ",
+	"グループ"+
+	"ワークスペース名（任意）"+
+	"独立した Git ワークツリーを作成"+
+	"メインチェックアウトに影響せず別ブランチでエージェントを実行します"+
+	"feat/my-task（空欄で自動生成）"+
+	"最初のプロンプト（任意）"+
+	"このワークスペースで最初に実行するタスクを入力..."+
+	"プロバイダー ID"+
+	"コマンド",
 	[]uint16{
 		4,
 		9,
@@ -11577,6 +11617,14 @@ var textsJa = i18n.NewTexts(""+
 		15,
 		12,
 		15,
+		12,
+		36,
+		44,
+		99,
+		39,
+		36,
+		72,
+		21,
 		12,
 	})
 
@@ -13401,7 +13449,15 @@ var textsZhHans = i18n.NewTexts(""+
 	"机器人设置"+
 	"巡检周期"+
 	"记忆整理"+
-	"群组",
+	"群组"+
+	"可选的工作区标题"+
+	"创建隔离 Git Worktree"+
+	"在独立分支上运行此智能体，不影响主工作目录"+
+	"feat/my-task（留空则自动生成）"+
+	"初始提示词（可选）"+
+	"描述此工作区智能体的首个任务..."+
+	"提供商 ID"+
+	"启动命令",
 	[]uint16{
 		4,
 		12,
@@ -15223,6 +15279,14 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		12,
 		6,
+		24,
+		25,
+		63,
+		39,
+		27,
+		45,
+		12,
+		12,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -38231,3 +38295,63 @@ func BotsGroupsHeading(cx *core.Scope) string { return For(cx).BotsGroupsHeading
 
 // BotsGroupsHeading is the package's BotsGroupsHeading in the language of msgs.
 func (msgs Messages) BotsGroupsHeading() string { return msgs.text(textBotsGroupsHeading) }
+
+// NewWsTitlePlaceholder says "Optional workspace title"
+// in the language the app shows under cx.
+func NewWsTitlePlaceholder(cx *core.Scope) string { return For(cx).NewWsTitlePlaceholder() }
+
+// NewWsTitlePlaceholder is the package's NewWsTitlePlaceholder in the language of msgs.
+func (msgs Messages) NewWsTitlePlaceholder() string { return msgs.text(textNewWsTitlePlaceholder) }
+
+// NewWsWorktreeTitle says "Create isolated Git worktree"
+// in the language the app shows under cx.
+func NewWsWorktreeTitle(cx *core.Scope) string { return For(cx).NewWsWorktreeTitle() }
+
+// NewWsWorktreeTitle is the package's NewWsWorktreeTitle in the language of msgs.
+func (msgs Messages) NewWsWorktreeTitle() string { return msgs.text(textNewWsWorktreeTitle) }
+
+// NewWsWorktreeDetail says "Run this agent on a separate branch without touching your main checkout"
+// in the language the app shows under cx.
+func NewWsWorktreeDetail(cx *core.Scope) string { return For(cx).NewWsWorktreeDetail() }
+
+// NewWsWorktreeDetail is the package's NewWsWorktreeDetail in the language of msgs.
+func (msgs Messages) NewWsWorktreeDetail() string { return msgs.text(textNewWsWorktreeDetail) }
+
+// NewWsBranchPlaceholder says "feat/my-task (auto-generated if blank)"
+// in the language the app shows under cx.
+func NewWsBranchPlaceholder(cx *core.Scope) string { return For(cx).NewWsBranchPlaceholder() }
+
+// NewWsBranchPlaceholder is the package's NewWsBranchPlaceholder in the language of msgs.
+func (msgs Messages) NewWsBranchPlaceholder() string { return msgs.text(textNewWsBranchPlaceholder) }
+
+// NewWsInitialPrompt says "Initial prompt (optional)"
+// in the language the app shows under cx.
+func NewWsInitialPrompt(cx *core.Scope) string { return For(cx).NewWsInitialPrompt() }
+
+// NewWsInitialPrompt is the package's NewWsInitialPrompt in the language of msgs.
+func (msgs Messages) NewWsInitialPrompt() string { return msgs.text(textNewWsInitialPrompt) }
+
+// NewWsInitialPromptPlaceholder says "Describe the first task for this workspace's agent..."
+// in the language the app shows under cx.
+func NewWsInitialPromptPlaceholder(cx *core.Scope) string {
+	return For(cx).NewWsInitialPromptPlaceholder()
+}
+
+// NewWsInitialPromptPlaceholder is the package's NewWsInitialPromptPlaceholder in the language of msgs.
+func (msgs Messages) NewWsInitialPromptPlaceholder() string {
+	return msgs.text(textNewWsInitialPromptPlaceholder)
+}
+
+// SettingsAcpProviderId says "Provider ID"
+// in the language the app shows under cx.
+func SettingsAcpProviderId(cx *core.Scope) string { return For(cx).SettingsAcpProviderId() }
+
+// SettingsAcpProviderId is the package's SettingsAcpProviderId in the language of msgs.
+func (msgs Messages) SettingsAcpProviderId() string { return msgs.text(textSettingsAcpProviderId) }
+
+// SettingsAcpCommand says "Command"
+// in the language the app shows under cx.
+func SettingsAcpCommand(cx *core.Scope) string { return For(cx).SettingsAcpCommand() }
+
+// SettingsAcpCommand is the package's SettingsAcpCommand in the language of msgs.
+func (msgs Messages) SettingsAcpCommand() string { return msgs.text(textSettingsAcpCommand) }

@@ -206,12 +206,32 @@ func (s *Service) CreateBot(req protocol.BotCreateRequest) (protocol.Bot, error)
 		return protocol.Bot{}, errors.New("bot name is required")
 	}
 
+	explicitHandle := strings.TrimSpace(req.Handle) != ""
 	handle := protocol.NormalizeBotHandle(req.Handle)
-	if handle == "" && tmpl != nil && strings.TrimSpace(req.Name) == "" {
-		handle = protocol.NormalizeBotHandle(tmpl.ID)
-	}
-	if handle == "" {
-		handle = protocol.NormalizeBotHandle(name)
+	if !explicitHandle {
+		hasNonASCII := false
+		for _, r := range name {
+			if r > 127 {
+				hasNonASCII = true
+				break
+			}
+		}
+		if strings.TrimSpace(req.Name) != "" && (tmpl == nil || !hasNonASCII) {
+			handle = protocol.NormalizeBotHandle(name)
+		}
+		if handle == "" && tmpl != nil {
+			handle = protocol.NormalizeBotHandle(tmpl.ID)
+		}
+		if handle == "" {
+			handle = "bot-" + uuid.NewString()[:6]
+		}
+		base := handle
+		for suffix := 2; suffix < 100; suffix++ {
+			if _, exists, err := s.deps.Store.GetBot(handle); err != nil || !exists {
+				break
+			}
+			handle = protocol.NormalizeBotHandle(fmt.Sprintf("%s-%d", base, suffix))
+		}
 	}
 	if err := protocol.ValidateBotHandle(handle); err != nil {
 		return protocol.Bot{}, err
@@ -236,7 +256,7 @@ func (s *Service) CreateBot(req protocol.BotCreateRequest) (protocol.Bot, error)
 	if lookHours <= 0 {
 		lookHours = cfg.Bots.EffectiveLookAroundHours()
 	}
-	lookEnabled := true
+	lookEnabled := lookHours > 0
 	if req.LookAroundEnabled != nil {
 		lookEnabled = *req.LookAroundEnabled
 	}

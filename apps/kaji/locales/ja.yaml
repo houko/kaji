@@ -4232,3 +4232,19 @@ botsMemoryUpkeepLabel:
   message: メモリ整理
 botsGroupsHeading:
   message: グループ
+newWsTitlePlaceholder:
+  message: ワークスペース名（任意）
+newWsWorktreeTitle:
+  message: 独立した Git ワークツリーを作成
+newWsWorktreeDetail:
+  message: メインチェックアウトに影響せず別ブランチでエージェントを実行します
+newWsBranchPlaceholder:
+  message: feat/my-task（空欄で自動生成）
+newWsInitialPrompt:
+  message: 最初のプロンプト（任意）
+newWsInitialPromptPlaceholder:
+  message: このワークスペースで最初に実行するタスクを入力...
+settingsAcpProviderId:
+  message: プロバイダー ID
+settingsAcpCommand:
+  message: コマンド

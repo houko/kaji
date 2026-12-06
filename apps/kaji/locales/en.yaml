@@ -4286,3 +4286,19 @@ botsMemoryUpkeepLabel:
   message: Memory upkeep
 botsGroupsHeading:
   message: Groups
+newWsTitlePlaceholder:
+  message: Optional workspace title
+newWsWorktreeTitle:
+  message: Create isolated Git worktree
+newWsWorktreeDetail:
+  message: Run this agent on a separate branch without touching your main checkout
+newWsBranchPlaceholder:
+  message: feat/my-task (auto-generated if blank)
+newWsInitialPrompt:
+  message: Initial prompt (optional)
+newWsInitialPromptPlaceholder:
+  message: Describe the first task for this workspace's agent...
+settingsAcpProviderId:
+  message: Provider ID
+settingsAcpCommand:
+  message: Command

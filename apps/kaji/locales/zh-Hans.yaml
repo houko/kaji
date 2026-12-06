@@ -4232,3 +4232,19 @@ botsMemoryUpkeepLabel:
   message: 记忆整理
 botsGroupsHeading:
   message: 群组
+newWsTitlePlaceholder:
+  message: 可选的工作区标题
+newWsWorktreeTitle:
+  message: 创建隔离 Git Worktree
+newWsWorktreeDetail:
+  message: 在独立分支上运行此智能体，不影响主工作目录
+newWsBranchPlaceholder:
+  message: feat/my-task（留空则自动生成）
+newWsInitialPrompt:
+  message: 初始提示词（可选）
+newWsInitialPromptPlaceholder:
+  message: 描述此工作区智能体的首个任务...
+settingsAcpProviderId:
+  message: 提供商 ID
+settingsAcpCommand:
+  message: 启动命令

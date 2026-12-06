@@ -325,11 +325,12 @@ func TestKajiAllScreensVisualAcceptance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
+	wsCreated, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
 		ProjectID: proj.ID,
 		Cwd:       projDir,
 		Title:     "Acceptance Workspace",
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 	botA, err := cl.CreateBot(ctx, protocol.BotCreateRequest{TemplateID: "pr-review", Provider: "demo"})
@@ -361,19 +362,27 @@ func TestKajiAllScreensVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("all-screens/01-home")
 
-	// 2. Agent Fleet
+	// 2. Agent Fleet (Lanes + Kanban)
 	app.Press("id:nav-fleet")
 	app.WaitFor("id:screen-fleet", 5*time.Second)
 	app.Settle()
 	app.Screenshot("all-screens/02-fleet")
 
-	// 3. Automations
+	app.Press("id:fleet-tab-kanban")
+	app.Settle()
+	app.Screenshot("all-screens/02b-fleet-kanban")
+
+	// 3. Automations (Schedules + Workflows)
 	app.Press("id:nav-automations")
 	app.WaitFor("id:automations-surface", 5*time.Second)
 	app.Settle()
 	app.Screenshot("all-screens/03-automations")
 
-	// 4. Projects (via More menu)
+	app.Press("id:automations-tab-workflows")
+	app.Settle()
+	app.Screenshot("all-screens/03b-automations-workflows")
+
+	// 4. Projects (List + Cleanup + Archived)
 	app.Press("id:nav-more")
 	app.WaitFor("id:nav-projects", 5*time.Second)
 	app.Press("id:nav-projects")
@@ -381,18 +390,62 @@ func TestKajiAllScreensVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("all-screens/04-projects")
 
-	// 5. Settings (General + Providers)
+	app.Press("id:projects-tab-cleanup")
+	app.Settle()
+	app.Screenshot("all-screens/04b-projects-cleanup")
+
+	// 5. Workspace View (Chat + Header + Composer)
+	app.Press("id:ws-row-" + wsCreated.Workspace.ID)
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/04c-workspace")
+
+	// 6. Usage Modal (Quotas + Resources)
+	app.Press("id:sidebar-usage-summary")
+	app.WaitFor("id:usage-modal", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/04d-usage-quotas")
+	app.Press("id:usage-tab-resources")
+	app.WaitFor("id:usage-resources", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/04e-usage-resources")
+	app.Key("Escape")
+	app.WaitForGone("id:usage-modal", 5*time.Second)
+
+	// 7. New Workspace Dialog (localized zh-Hans fields)
+	app.Press("id:nav-home")
+	app.WaitFor("id:home-project", 5*time.Second)
+	app.Press("id:home-project")
+	app.WaitFor("id:home-project-other", 5*time.Second)
+	app.Press("id:home-project-other")
+	app.WaitFor("id:new-ws-title", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/04f-new-workspace-dialog")
+	app.Key("Escape")
+	app.WaitForGone("id:new-ws-title", 5*time.Second)
+
+	// 8. Settings (General, Appearance, Providers, Worktrees, Secrets, Daemon, About)
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 5*time.Second)
 	app.Settle()
 	app.Screenshot("all-screens/05-settings-general")
+
+	app.Press("id:settings-nav-appearance")
+	app.WaitFor("id:settings-page-appearance", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/05b-settings-appearance")
 
 	app.Press("id:settings-nav-providers")
 	app.WaitFor("id:settings-page-providers", 5*time.Second)
 	app.Settle()
 	app.Screenshot("all-screens/06-settings-providers")
 
-	// 6. Command Center (works across macOS Cmd+K and headless/Linux Ctrl+K)
+	app.Press("id:settings-nav-daemon")
+	app.WaitFor("id:settings-page-daemon", 5*time.Second)
+	app.Settle()
+	app.Screenshot("all-screens/06b-settings-daemon")
+
+	// 9. Command Center (works across macOS Cmd+K and headless/Linux Ctrl+K)
 	app.Press("id:sidebar-search")
 	app.WaitFor("id:command-center-dialog", 5*time.Second)
 	app.Settle()
@@ -400,12 +453,14 @@ func TestKajiAllScreensVisualAcceptance(t *testing.T) {
 	app.Key("Escape")
 	app.WaitForGone("id:command-center-dialog", 5*time.Second)
 
-	// 7. Bot Workspace (with screenHeader sidebar toggle) + Bot Group Edit Members
-	app.Press("id:sidebar-bot-pr-review")
-	app.WaitFor("id:bot-workspace", 5*time.Second)
-	app.WaitFor("id:btn-toggle-sidebar", 5*time.Second)
+	// 10. Create Bot from Chinese template -> verify localized bot name ("安全审计") & handle (@security-check)
+	app.Press("id:sidebar-bots-new")
+	app.WaitFor("id:bot-template-use-security-check", 5*time.Second)
+	app.Press("id:bot-template-use-security-check")
+	app.WaitFor("id:sidebar-bot-security-check", 10*time.Second)
+	app.WaitFor("id:bot-header >> text:安全审计", 5*time.Second)
 	app.Settle()
-	app.Screenshot("all-screens/08-bot-workspace-with-header")
+	app.Screenshot("all-screens/08-bot-workspace-localized")
 
 	app.Press("id:sidebar-bot-group-" + grp.ID)
 	app.WaitFor("id:bot-group-screen", 5*time.Second)

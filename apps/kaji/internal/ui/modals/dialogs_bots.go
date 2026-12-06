@@ -261,8 +261,12 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 																						Size:     ui.SizeSmall,
 																						Busy:     app.Bots.Busy.Get,
 																						OnPress: func() {
+																							cur := item()
+																							name, line, _ := localizedTemplateText(cx, cur)
 																							app.Bots.CreateBot(protocol.BotCreateRequest{
-																								TemplateID:     tpl.ID,
+																								TemplateID:     cur.ID,
+																								Name:           name,
+																								Purpose:        line,
 																								PermissionMode: protocol.BotPermissionMode(permVal.GetUntracked()),
 																							}, nil)
 																						},

@@ -216,17 +216,17 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 						}),
 					modalField(cx, func() string { return locales.ProjectsName(cx) }, "",
 						ui.Input{
-							TestID:      "new-ws-title",
-							Value:       titleVal.Get,
-							OnChange:    titleVal.Set,
-							Placeholder: "Optional workspace title",
-							LabelFunc:   func() string { return locales.ProjectsName(cx) },
+							TestID:          "new-ws-title",
+							Value:           titleVal.Get,
+							OnChange:        titleVal.Set,
+							PlaceholderFunc: func() string { return locales.NewWsTitlePlaceholder(cx) },
+							LabelFunc:       func() string { return locales.ProjectsName(cx) },
 						}),
 					ui.FormSection{
 						Children: []core.Node{
 							ui.FormRow{
-								Title:  "Create isolated Git worktree",
-								Detail: "Run this agent on a separate branch without touching your main checkout",
+								TitleFunc:  func() string { return locales.NewWsWorktreeTitle(cx) },
+								DetailFunc: func() string { return locales.NewWsWorktreeDetail(cx) },
 								Control: ui.Switch{
 									TestID:  "new-ws-worktree-switch",
 									Checked: useWorktree.Get,
@@ -243,11 +243,11 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 						Then: func(cx *core.Scope) core.Node {
 							return modalField(cx, func() string { return locales.GitBranch(cx) }, "",
 								ui.Input{
-									TestID:      "new-ws-branch",
-									Value:       branchVal.Get,
-									OnChange:    branchVal.Set,
-									Placeholder: "feat/my-task (auto-generated if blank)",
-									LabelFunc:   func() string { return locales.GitBranch(cx) },
+									TestID:          "new-ws-branch",
+									Value:           branchVal.Get,
+									OnChange:        branchVal.Set,
+									PlaceholderFunc: func() string { return locales.NewWsBranchPlaceholder(cx) },
+									LabelFunc:       func() string { return locales.GitBranch(cx) },
 								})
 						},
 					},
@@ -289,14 +289,14 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 											return out
 										},
 									}),
-								modalField(cx, func() string { return "Initial prompt (optional)" }, "",
+								modalField(cx, func() string { return locales.NewWsInitialPrompt(cx) }, "",
 									ui.Input{
-										TestID:      "new-ws-prompt",
-										Value:       promptVal.Get,
-										OnChange:    promptVal.Set,
-										Multiline:   true,
-										Placeholder: "Describe the first task for this workspace's agent...",
-										Label:       "Initial prompt",
+										TestID:          "new-ws-prompt",
+										Value:           promptVal.Get,
+										OnChange:        promptVal.Set,
+										Multiline:       true,
+										PlaceholderFunc: func() string { return locales.NewWsInitialPromptPlaceholder(cx) },
+										LabelFunc:       func() string { return locales.NewWsInitialPrompt(cx) },
 									}),
 							}
 						},
