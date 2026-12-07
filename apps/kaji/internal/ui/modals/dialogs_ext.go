@@ -158,9 +158,9 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	return ui.Dialog{
-		TestID: "label-manager-dialog",
-		Open:   app.LabelManagerOpen.Get,
-		Title:  locales.LabelsTitle(cx),
+		TestID:    "label-manager-dialog",
+		Open:      app.LabelManagerOpen.Get,
+		TitleFunc: func() string { return locales.LabelsTitle(cx) },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			app.LabelManagerOpen.Set(open)
 		},

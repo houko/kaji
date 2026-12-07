@@ -623,17 +623,17 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 			Title: "OpenAI / Whisper",
 			Children: []core.Node{
 				settingItem(cx, app, "voice.stt-endpoint", ui.FormRow{
-					Title: "STT Endpoint",
+					TitleFunc: func() string { return locales.VoiceSTTEndpoint(cx) },
 					Control: core.View{
 						Style:    core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{Value: sttEndpoint.Get, OnChange: sttEndpoint.Set, Placeholder: "https://api.openai.com/v1/audio/transcriptions", Label: "STT Endpoint"}},
+						Children: []core.Node{ui.Input{Value: sttEndpoint.Get, OnChange: sttEndpoint.Set, Placeholder: "https://api.openai.com/v1/audio/transcriptions", LabelFunc: func() string { return locales.VoiceSTTEndpoint(cx) }}},
 					},
 				}),
 				settingItem(cx, app, "voice.tts-endpoint", ui.FormRow{
-					Title: "TTS Endpoint",
+					TitleFunc: func() string { return locales.VoiceTTSEndpoint(cx) },
 					Control: core.View{
 						Style:    core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{Value: ttsEndpoint.Get, OnChange: ttsEndpoint.Set, Placeholder: "https://api.openai.com/v1/audio/speech", Label: "TTS Endpoint"}},
+						Children: []core.Node{ui.Input{Value: ttsEndpoint.Get, OnChange: ttsEndpoint.Set, Placeholder: "https://api.openai.com/v1/audio/speech", LabelFunc: func() string { return locales.VoiceTTSEndpoint(cx) }}},
 					},
 				}),
 				settingItem(cx, app, "voice.name", ui.FormRow{
@@ -1063,17 +1063,17 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 			TitleFunc: func() string { return locales.PushTitle(cx) },
 			Children: []core.Node{
 				settingItem(cx, app, "push.register-device", ui.FormRow{
-					Title: "Token",
+					TitleFunc: func() string { return locales.PushTokenLabel(cx) },
 					Control: core.View{
 						Style:    core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{Value: pushToken.Get, OnChange: pushToken.Set, Placeholder: "ExponentPushToken[...]", Label: "Token"}},
+						Children: []core.Node{ui.Input{Value: pushToken.Get, OnChange: pushToken.Set, Placeholder: "ExponentPushToken[...]", LabelFunc: func() string { return locales.PushTokenLabel(cx) }}},
 					},
 				}),
 				ui.FormRow{
-					Title: "Webhook URL",
+					TitleFunc: func() string { return locales.PushWebhookURLLabel(cx) },
 					Control: core.View{
 						Style:    core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{Value: pushEndpoint.Get, OnChange: pushEndpoint.Set, Placeholder: "https://hooks.example.com/notify", Label: "Webhook URL"}},
+						Children: []core.Node{ui.Input{Value: pushEndpoint.Get, OnChange: pushEndpoint.Set, Placeholder: "https://hooks.example.com/notify", LabelFunc: func() string { return locales.PushWebhookURLLabel(cx) }}},
 					},
 				},
 				core.View{

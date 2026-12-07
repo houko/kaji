@@ -329,6 +329,8 @@ func paneTab(cx *core.Scope, app *state.AppState, kind state.PaneKind, icon func
 			Gap:          5,
 			Padding:      core.Symmetric(5, 9),
 			CornerRadius: 6,
+			FlexShrink:   core.Shrink(1),
+			MinWidth:     core.Pt(0),
 		},
 		StyleFunc: func() core.Style {
 			if active() {
@@ -338,7 +340,7 @@ func paneTab(cx *core.Scope, app *state.AppState, kind state.PaneKind, icon func
 		},
 		Children: []core.Node{
 			ui.Icon(icon, 13.5, ui.Inherited),
-			core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 12.5}},
+			core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 		},
 	}
 }

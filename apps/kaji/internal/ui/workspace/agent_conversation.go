@@ -291,9 +291,9 @@ func agentQueueDrawer(cx *core.Scope, app *state.AppState, agentID func() string
 												},
 											},
 											ui.Button{
-												Text:    "Send now",
-												Variant: ui.ButtonOutline,
-												Size:    ui.SizeSmall,
+												TextFunc: func() string { return locales.QueueSendNow(cx) },
+												Variant:  ui.ButtonOutline,
+												Size:     ui.SizeSmall,
 												OnPress: func() {
 													if ag := app.Agent(agentID()); ag != nil {
 														app.SendQueuedMessageNow(ag.ID, q.ID)
@@ -301,9 +301,9 @@ func agentQueueDrawer(cx *core.Scope, app *state.AppState, agentID func() string
 												},
 											},
 											ui.IconButton{
-												Icon:  lucide.X,
-												Size:  22,
-												Label: "Remove queued message",
+												Icon:      lucide.X,
+												Size:      22,
+												LabelFunc: func() string { return locales.QueueRemoveMessage(cx) },
 												OnPress: func() {
 													if ag := app.Agent(agentID()); ag != nil {
 														app.RemoveQueuedMessage(ag.ID, q.ID)
@@ -352,10 +352,10 @@ func composerAttachmentChip(cx *core.Scope, att protocol.AgentAttachment, onRemo
 			ui.Icon(icon, 11, colors.Muted),
 			core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(260)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 			ui.IconButton{
-				Icon:    lucide.X,
-				Size:    16,
-				Label:   "Remove attachment",
-				OnPress: onRemove,
+				Icon:      lucide.X,
+				Size:      16,
+				LabelFunc: func() string { return locales.ComposerRemoveAttachment(cx) },
+				OnPress:   onRemove,
 			},
 		},
 	}

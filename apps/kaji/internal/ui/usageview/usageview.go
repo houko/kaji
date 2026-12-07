@@ -47,7 +47,7 @@ func ToneColor(cx *core.Scope, colors ui.Colors, tone state.UsageTone) core.Colo
 func Meter(cx *core.Scope, colors ui.Colors, pct func() float64, tone func() state.UsageTone, height core.Points) core.Node {
 	return core.View{
 		Style:     core.Style{Height: core.Pt(height), FlexGrow: 1, CornerRadius: height / 2, Overflow: core.Hidden},
-		StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} },
+		StyleFunc: func() core.Style { return core.Style{Background: ui.Alpha(colors.Text(), 0.12)} },
 		Children: []core.Node{
 			core.View{
 				Style: core.Style{Height: core.Pct(100), CornerRadius: height / 2},

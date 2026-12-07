@@ -240,7 +240,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 					},
 				},
 				{
-					Label: "File",
+					Label: locales.MenuFile(cx),
 					Items: []desktop.MenuItem{
 						{Label: locales.NewWorkspace(cx), Shortcut: key("workspace.new"), OnSelect: func() { runAction(cx, app, "workspace.new") }},
 						{Label: locales.ShellNewWindow(cx), Shortcut: key("window.new"), OnSelect: func() { runAction(cx, app, "window.new") }},
@@ -249,24 +249,24 @@ func (r Root) Render(cx *core.Scope) core.Node {
 						{Separator: true},
 						{Label: locales.EditorSave(cx), Shortcut: key("file.save"), OnSelect: func() { app.SaveOpenFile() }},
 						{Separator: true},
-						{Label: "Close Window", Role: core.MenuClose, Shortcut: "mod+w"},
+						{Label: locales.MenuCloseWindow(cx), Role: core.MenuClose, Shortcut: "mod+w"},
 					},
 				},
 				{
-					Label: "Edit",
+					Label: locales.MenuEdit(cx),
 					Items: []desktop.MenuItem{
 						// A focused field takes Undo first; elsewhere it takes back the last Done, Snooze or Archive.
-						{Label: "Undo", Role: core.MenuUndo, Shortcut: "mod+z", OnSelect: func() { runAction(cx, app, "workspace.archive.undo") }},
-						{Label: "Redo", Role: core.MenuRedo, Shortcut: "mod+shift+z"},
+						{Label: locales.ActionUndo(cx), Role: core.MenuUndo, Shortcut: "mod+z", OnSelect: func() { runAction(cx, app, "workspace.archive.undo") }},
+						{Label: locales.MenuRedo(cx), Role: core.MenuRedo, Shortcut: "mod+shift+z"},
 						{Separator: true},
-						{Label: "Cut", Role: core.MenuCut, Shortcut: "mod+x"},
-						{Label: "Copy", Role: core.MenuCopy, Shortcut: "mod+c"},
-						{Label: "Paste", Role: core.MenuPaste, Shortcut: "mod+v"},
-						{Label: "Select All", Role: core.MenuSelectAll, Shortcut: "mod+a"},
+						{Label: locales.MenuCut(cx), Role: core.MenuCut, Shortcut: "mod+x"},
+						{Label: locales.ActionCopy(cx), Role: core.MenuCopy, Shortcut: "mod+c"},
+						{Label: locales.MenuPaste(cx), Role: core.MenuPaste, Shortcut: "mod+v"},
+						{Label: locales.ShellSelectAll(cx), Role: core.MenuSelectAll, Shortcut: "mod+a"},
 					},
 				},
 				{
-					Label: "View",
+					Label: locales.MenuView(cx),
 					Items: []desktop.MenuItem{
 						{Label: locales.CommandCenter(cx), Shortcut: key("command-center.toggle"), OnSelect: func() { app.CommandOpen.Set(true) }},
 						{Label: locales.SidebarToggle(cx), Shortcut: key("sidebar.toggle.left"), OnSelect: func() { app.SidebarOpen.Update(func(v bool) bool { return !v }) }},
@@ -274,11 +274,11 @@ func (r Root) Render(cx *core.Scope) core.Node {
 						{Label: locales.ShellFocusMode(cx), OnSelect: func() { app.Shell.ToggleFocusMode() }},
 						{Label: locales.ShellCycleTheme(cx), OnSelect: func() { app.Shell.CycleTheme() }},
 						{Separator: true},
-						{Label: "Toggle Full Screen", OnSelect: func() { desktop.ToggleFullScreen(cx) }},
+						{Label: locales.MenuToggleFullScreen(cx), OnSelect: func() { desktop.ToggleFullScreen(cx) }},
 					},
 				},
 				{
-					Label: "Agent",
+					Label: locales.ShellAgent(cx),
 					Items: []desktop.MenuItem{
 						{Label: locales.AgentNew(cx), Shortcut: key("agent.new"), OnSelect: func() { runAction(cx, app, "agent.new") }},
 						{Label: locales.AgentStop(cx), OnSelect: func() { app.StopActiveAgent() }},

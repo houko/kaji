@@ -336,6 +336,12 @@ var Parameters = map[string][]string{
 	"ShellUnpushedCommits":              {"count"},
 	"ShellLocalFilesAtRisk":             {"count", "paths"},
 	"ShellUseProfile":                   {"name"},
+	"FleetLaneApprovalSummary":          {"total", "attn"},
+	"FleetLaneRunningSummary":           {"total", "running"},
+	"FleetLaneIdleSummary":              {"total"},
+	"ArenaLanesHeading":                 {"count", "max_"},
+	"HeaderOpenInEditor":                {"editor"},
+	"RewindGitCheckpoint":               {"ref"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -636,6 +642,12 @@ type Translation struct {
 	ShellUnpushedCommits              func(count int) string
 	ShellLocalFilesAtRisk             func(count int, paths string) string
 	ShellUseProfile                   func(name string) string
+	FleetLaneApprovalSummary          func(total int, attn string) string
+	FleetLaneRunningSummary           func(total int, running string) string
+	FleetLaneIdleSummary              func(total int) string
+	ArenaLanesHeading                 func(count string, max_ string) string
+	HeaderOpenInEditor                func(editor string) string
+	RewindGitCheckpoint               func(ref string) string
 }
 
 var supplied = map[string]Translation{}
@@ -2484,6 +2496,33 @@ const (
 	textIntegrationsLinearRefresh
 	textIntegrationsJiraDetail
 	textIntegrationsJiraRefresh
+	textProjectsCloneGitHub
+	textWorkspaceKindDirectory
+	textWorkspaceKindWorktree
+	textChatDemoPromptInspect
+	textChatDemoPromptDiff
+	textChatDemoPromptPermission
+	textQueueSendNow
+	textQueueRemoveMessage
+	textComposerRemoveAttachment
+	textGitPRTitleLabel
+	textGitPRBodyLabel
+	textGitPRDraftLabel
+	textGitNoCommits
+	textModelBadgeReasoning
+	textBrowserWebViewUnavailable
+	textVoiceSTTEndpoint
+	textVoiceTTSEndpoint
+	textPushTokenLabel
+	textPushWebhookURLLabel
+	textMenuFile
+	textMenuCloseWindow
+	textMenuEdit
+	textMenuRedo
+	textMenuCut
+	textMenuPaste
+	textMenuView
+	textMenuToggleFullScreen
 	numTexts
 )
 
@@ -4332,6 +4371,33 @@ var keyOfText = [numTexts]string{
 	"integrationsLinearRefresh",
 	"integrationsJiraDetail",
 	"integrationsJiraRefresh",
+	"projectsCloneGitHub",
+	"workspaceKindDirectory",
+	"workspaceKindWorktree",
+	"chatDemoPromptInspect",
+	"chatDemoPromptDiff",
+	"chatDemoPromptPermission",
+	"queueSendNow",
+	"queueRemoveMessage",
+	"composerRemoveAttachment",
+	"gitPRTitleLabel",
+	"gitPRBodyLabel",
+	"gitPRDraftLabel",
+	"gitNoCommits",
+	"modelBadgeReasoning",
+	"browserWebViewUnavailable",
+	"voiceSTTEndpoint",
+	"voiceTTSEndpoint",
+	"pushTokenLabel",
+	"pushWebhookURLLabel",
+	"menuFile",
+	"menuCloseWindow",
+	"menuEdit",
+	"menuRedo",
+	"menuCut",
+	"menuPaste",
+	"menuView",
+	"menuToggleFullScreen",
 }
 
 // textsEn are the messages without arguments in en.
@@ -6177,7 +6243,34 @@ var textsEn = i18n.NewTexts(""+
 	"Set LINEAR_API_TOKEN on the Kaji daemon host to show Linear tasks beside GitHub Issues."+
 	"Refresh Linear tasks"+
 	"Set JIRA_BASE_URL, JIRA_USER, and JIRA_API_TOKEN on the daemon host to show Jira tasks."+
-	"Refresh Jira tasks",
+	"Refresh Jira tasks"+
+	"Clone GitHub"+
+	"Directory"+
+	"Worktree"+
+	"Inspect project structure"+
+	"Review git diff"+
+	"Test permission flow"+
+	"Send now"+
+	"Remove queued message"+
+	"Remove attachment"+
+	"PR title"+
+	"PR body"+
+	"Draft PR"+
+	"No Git commits in this workspace"+
+	"Reasoning"+
+	"Built-in WebView is unavailable on this target"+
+	"STT Endpoint"+
+	"TTS Endpoint"+
+	"Token"+
+	"Webhook URL"+
+	"File"+
+	"Close Window"+
+	"Edit"+
+	"Redo"+
+	"Cut"+
+	"Paste"+
+	"View"+
+	"Toggle Full Screen",
 	[]uint16{
 		4,
 		7,
@@ -8020,6 +8113,33 @@ var textsEn = i18n.NewTexts(""+
 		87,
 		20,
 		87,
+		18,
+		12,
+		9,
+		8,
+		25,
+		15,
+		20,
+		8,
+		21,
+		17,
+		8,
+		7,
+		8,
+		32,
+		9,
+		46,
+		12,
+		12,
+		5,
+		11,
+		4,
+		12,
+		4,
+		4,
+		3,
+		5,
+		4,
 		18,
 	})
 
@@ -9866,7 +9986,34 @@ var textsJa = i18n.NewTexts(""+
 	"Kaji デーモンホストに LINEAR_API_TOKEN を設定すると、GitHub Issues と並べて Linear タスクを表示します。"+
 	"Linear タスクを更新"+
 	"デーモンホストに JIRA_BASE_URL・JIRA_USER・JIRA_API_TOKEN を設定すると Jira タスクを表示します。"+
-	"Jira タスクを更新",
+	"Jira タスクを更新"+
+	"GitHub からクローン"+
+	"ディレクトリ"+
+	"Worktree"+
+	"プロジェクト構成を確認"+
+	"Git 差分をレビュー"+
+	"権限承認フローをテスト"+
+	"今すぐ送信"+
+	"キューのメッセージを削除"+
+	"添付ファイルを削除"+
+	"PR タイトル"+
+	"PR 説明"+
+	"ドラフト PR"+
+	"このワークスペースに Git コミットはありません"+
+	"推論"+
+	"このターゲットでは内蔵 WebView を利用できません"+
+	"STT エンドポイント"+
+	"TTS エンドポイント"+
+	"トークン"+
+	"Webhook URL"+
+	"ファイル"+
+	"ウィンドウを閉じる"+
+	"編集"+
+	"やり直す"+
+	"切り取り"+
+	"ペースト"+
+	"表示"+
+	"フルスクリーン切替",
 	[]uint16{
 		4,
 		9,
@@ -11710,6 +11857,33 @@ var textsJa = i18n.NewTexts(""+
 		25,
 		122,
 		23,
+		25,
+		18,
+		8,
+		33,
+		25,
+		33,
+		15,
+		36,
+		27,
+		15,
+		9,
+		15,
+		65,
+		6,
+		66,
+		25,
+		25,
+		12,
+		11,
+		12,
+		27,
+		6,
+		12,
+		12,
+		12,
+		6,
+		27,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -13555,7 +13729,34 @@ var textsZhHans = i18n.NewTexts(""+
 	"在 Kaji 守护进程主机上配置 LINEAR_API_TOKEN，即可在 GitHub Issues 旁显示 Linear 任务。"+
 	"刷新 Linear 任务"+
 	"在守护进程主机上配置 JIRA_BASE_URL、JIRA_USER 和 JIRA_API_TOKEN，即可显示 Jira 任务。"+
-	"刷新 Jira 任务",
+	"刷新 Jira 任务"+
+	"克隆 GitHub"+
+	"目录"+
+	"Worktree"+
+	"查看项目结构"+
+	"审查 Git 差异"+
+	"测试权限审批流程"+
+	"立即发送"+
+	"移除排队消息"+
+	"移除附件"+
+	"PR 标题"+
+	"PR 描述"+
+	"草稿 PR"+
+	"此工作区暂无 Git 提交"+
+	"推理"+
+	"当前平台不支持内置 WebView"+
+	"STT 接口地址"+
+	"TTS 接口地址"+
+	"推送令牌"+
+	"Webhook 地址"+
+	"文件"+
+	"关闭窗口"+
+	"编辑"+
+	"重做"+
+	"剪切"+
+	"粘贴"+
+	"视图"+
+	"切换全屏",
 	[]uint16{
 		4,
 		12,
@@ -15399,6 +15600,33 @@ var textsZhHans = i18n.NewTexts(""+
 		20,
 		105,
 		18,
+		13,
+		6,
+		8,
+		18,
+		17,
+		24,
+		12,
+		18,
+		12,
+		9,
+		9,
+		9,
+		29,
+		6,
+		35,
+		16,
+		16,
+		12,
+		14,
+		6,
+		12,
+		6,
+		6,
+		6,
+		6,
+		6,
+		12,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -16332,6 +16560,24 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ShellUseProfile != nil {
 		s.ShellUseProfile = t.ShellUseProfile
+	}
+	if t.FleetLaneApprovalSummary != nil {
+		s.FleetLaneApprovalSummary = t.FleetLaneApprovalSummary
+	}
+	if t.FleetLaneRunningSummary != nil {
+		s.FleetLaneRunningSummary = t.FleetLaneRunningSummary
+	}
+	if t.FleetLaneIdleSummary != nil {
+		s.FleetLaneIdleSummary = t.FleetLaneIdleSummary
+	}
+	if t.ArenaLanesHeading != nil {
+		s.ArenaLanesHeading = t.ArenaLanesHeading
+	}
+	if t.HeaderOpenInEditor != nil {
+		s.HeaderOpenInEditor = t.HeaderOpenInEditor
+	}
+	if t.RewindGitCheckpoint != nil {
+		s.RewindGitCheckpoint = t.RewindGitCheckpoint
 	}
 	supplied[lang] = s
 	Catalog.Add(lang)
@@ -23369,7 +23615,7 @@ func CleanupRunRules(cx *core.Scope) string { return For(cx).CleanupRunRules() }
 // CleanupRunRules is the package's CleanupRunRules in the language of msgs.
 func (msgs Messages) CleanupRunRules() string { return msgs.text(textCleanupRunRules) }
 
-// CleanupSelected says "{count, plural, other {Clean up # selected}}"
+// CleanupSelected says "{count, plural, one {Clean up # selected} other {Clean up # selected}}"
 // in the language the app shows under cx.
 func CleanupSelected(cx *core.Scope, count int) string { return For(cx).CleanupSelected(count) }
 
@@ -23386,6 +23632,10 @@ func (msgs Messages) CleanupSelected(count int) string {
 		case "", "en":
 			var b strings.Builder
 			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Clean up ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" selected")
 			default:
 				b.WriteString("Clean up ")
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
@@ -23930,7 +24180,7 @@ func CleanupRetry(cx *core.Scope) string { return For(cx).CleanupRetry() }
 // CleanupRetry is the package's CleanupRetry in the language of msgs.
 func (msgs Messages) CleanupRetry() string { return msgs.text(textCleanupRetry) }
 
-// CleanupRunSummary says "{removed, plural, other {# removed}} · {archived, plural, other {# archived}} · {kept, plural, other {# kept}} · {failed, plural, other {# failed}}"
+// CleanupRunSummary says "{removed, plural, one {# removed} other {# removed}} · {archived, plural, one {# archived} other {# archived}} · {kept, plural, one {# kept} other {# kept}} · {failed, plural, one {# failed} other {# failed}}"
 // in the language the app shows under cx.
 func CleanupRunSummary(cx *core.Scope, removed int, archived int, kept int, failed int) string {
 	return For(cx).CleanupRunSummary(removed, archived, kept, failed)
@@ -23949,24 +24199,36 @@ func (msgs Messages) CleanupRunSummary(removed int, archived int, kept int, fail
 		case "", "en":
 			var b strings.Builder
 			switch i18n.Cardinal("en", float64(removed)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(removed))))
+				b.WriteString(" removed")
 			default:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(removed))))
 				b.WriteString(" removed")
 			}
 			b.WriteString(" · ")
 			switch i18n.Cardinal("en", float64(archived)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(archived))))
+				b.WriteString(" archived")
 			default:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(archived))))
 				b.WriteString(" archived")
 			}
 			b.WriteString(" · ")
 			switch i18n.Cardinal("en", float64(kept)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(kept))))
+				b.WriteString(" kept")
 			default:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(kept))))
 				b.WriteString(" kept")
 			}
 			b.WriteString(" · ")
 			switch i18n.Cardinal("en", float64(failed)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(failed))))
+				b.WriteString(" failed")
 			default:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(failed))))
 				b.WriteString(" failed")
@@ -35880,7 +36142,7 @@ func ShellArchiveProject(cx *core.Scope) string { return For(cx).ShellArchivePro
 // ShellArchiveProject is the package's ShellArchiveProject in the language of msgs.
 func (msgs Messages) ShellArchiveProject() string { return msgs.text(textShellArchiveProject) }
 
-// ShellArchiveSelected says "{count, plural, other {Archive # selected}}"
+// ShellArchiveSelected says "{count, plural, one {Archive # selected} other {Archive # selected}}"
 // in the language the app shows under cx.
 func ShellArchiveSelected(cx *core.Scope, count int) string {
 	return For(cx).ShellArchiveSelected(count)
@@ -35899,6 +36161,10 @@ func (msgs Messages) ShellArchiveSelected(count int) string {
 		case "", "en":
 			var b strings.Builder
 			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Archive ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" selected")
 			default:
 				b.WriteString("Archive ")
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
@@ -36969,7 +37235,7 @@ func ShellSelectAll(cx *core.Scope) string { return For(cx).ShellSelectAll() }
 // ShellSelectAll is the package's ShellSelectAll in the language of msgs.
 func (msgs Messages) ShellSelectAll() string { return msgs.text(textShellSelectAll) }
 
-// ShellSelectedCount says "{count, plural, other {# selected}}"
+// ShellSelectedCount says "{count, plural, one {# selected} other {# selected}}"
 // in the language the app shows under cx.
 func ShellSelectedCount(cx *core.Scope, count int) string { return For(cx).ShellSelectedCount(count) }
 
@@ -36986,6 +37252,9 @@ func (msgs Messages) ShellSelectedCount(count int) string {
 		case "", "en":
 			var b strings.Builder
 			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" selected")
 			default:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
 				b.WriteString(" selected")
@@ -38571,3 +38840,386 @@ func IntegrationsJiraRefresh(cx *core.Scope) string { return For(cx).Integration
 
 // IntegrationsJiraRefresh is the package's IntegrationsJiraRefresh in the language of msgs.
 func (msgs Messages) IntegrationsJiraRefresh() string { return msgs.text(textIntegrationsJiraRefresh) }
+
+// ProjectsCloneGitHub says "Clone GitHub"
+// in the language the app shows under cx.
+func ProjectsCloneGitHub(cx *core.Scope) string { return For(cx).ProjectsCloneGitHub() }
+
+// ProjectsCloneGitHub is the package's ProjectsCloneGitHub in the language of msgs.
+func (msgs Messages) ProjectsCloneGitHub() string { return msgs.text(textProjectsCloneGitHub) }
+
+// FleetLaneApprovalSummary says "{total, plural, one {# agent} other {# agents}} · {attn} needs approval"
+// in the language the app shows under cx.
+func FleetLaneApprovalSummary(cx *core.Scope, total int, attn string) string {
+	return For(cx).FleetLaneApprovalSummary(total, attn)
+}
+
+// FleetLaneApprovalSummary is the package's FleetLaneApprovalSummary in the language of msgs.
+func (msgs Messages) FleetLaneApprovalSummary(total int, attn string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.FleetLaneApprovalSummary(total, attn))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].FleetLaneApprovalSummary; f != nil {
+			return f(total, attn)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(total)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(total))))
+				b.WriteString(" agent")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(total))))
+				b.WriteString(" agents")
+			}
+			b.WriteString(" · ")
+			b.WriteString(msgs.arg(attn))
+			b.WriteString(" needs approval")
+			return b.String()
+		case "ja":
+			return i18n.FormatNumber("ja", float64(total)) + " エージェント · " + attn + " 件承認待ち"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(total)) + " 个智能体 · " + attn + " 个待确认"
+		}
+	}
+}
+
+// FleetLaneRunningSummary says "{total, plural, one {# agent} other {# agents}} · {running} running"
+// in the language the app shows under cx.
+func FleetLaneRunningSummary(cx *core.Scope, total int, running string) string {
+	return For(cx).FleetLaneRunningSummary(total, running)
+}
+
+// FleetLaneRunningSummary is the package's FleetLaneRunningSummary in the language of msgs.
+func (msgs Messages) FleetLaneRunningSummary(total int, running string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.FleetLaneRunningSummary(total, running))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].FleetLaneRunningSummary; f != nil {
+			return f(total, running)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(total)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(total))))
+				b.WriteString(" agent")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(total))))
+				b.WriteString(" agents")
+			}
+			b.WriteString(" · ")
+			b.WriteString(msgs.arg(running))
+			b.WriteString(" running")
+			return b.String()
+		case "ja":
+			return i18n.FormatNumber("ja", float64(total)) + " エージェント · " + running + " 件実行中"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(total)) + " 个智能体 · " + running + " 个运行中"
+		}
+	}
+}
+
+// FleetLaneIdleSummary says "{total, plural, one {# agent} other {# agents}} · idle"
+// in the language the app shows under cx.
+func FleetLaneIdleSummary(cx *core.Scope, total int) string {
+	return For(cx).FleetLaneIdleSummary(total)
+}
+
+// FleetLaneIdleSummary is the package's FleetLaneIdleSummary in the language of msgs.
+func (msgs Messages) FleetLaneIdleSummary(total int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.FleetLaneIdleSummary(total))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].FleetLaneIdleSummary; f != nil {
+			return f(total)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(total)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(total))))
+				b.WriteString(" agent")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(total))))
+				b.WriteString(" agents")
+			}
+			b.WriteString(" · idle")
+			return b.String()
+		case "ja":
+			return i18n.FormatNumber("ja", float64(total)) + " エージェント · 待機中"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(total)) + " 个智能体 · 空闲"
+		}
+	}
+}
+
+// WorkspaceKindDirectory says "Directory"
+// in the language the app shows under cx.
+func WorkspaceKindDirectory(cx *core.Scope) string { return For(cx).WorkspaceKindDirectory() }
+
+// WorkspaceKindDirectory is the package's WorkspaceKindDirectory in the language of msgs.
+func (msgs Messages) WorkspaceKindDirectory() string { return msgs.text(textWorkspaceKindDirectory) }
+
+// WorkspaceKindWorktree says "Worktree"
+// in the language the app shows under cx.
+func WorkspaceKindWorktree(cx *core.Scope) string { return For(cx).WorkspaceKindWorktree() }
+
+// WorkspaceKindWorktree is the package's WorkspaceKindWorktree in the language of msgs.
+func (msgs Messages) WorkspaceKindWorktree() string { return msgs.text(textWorkspaceKindWorktree) }
+
+// ArenaLanesHeading says "Parallel Lanes ({count} / {max})"
+// in the language the app shows under cx.
+func ArenaLanesHeading(cx *core.Scope, count string, max_ string) string {
+	return For(cx).ArenaLanesHeading(count, max_)
+}
+
+// ArenaLanesHeading is the package's ArenaLanesHeading in the language of msgs.
+func (msgs Messages) ArenaLanesHeading(count string, max_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ArenaLanesHeading(count, max_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ArenaLanesHeading; f != nil {
+			return f(count, max_)
+		}
+		switch lang {
+		case "", "en":
+			return "Parallel Lanes (" + msgs.arg(count) + " / " + msgs.arg(max_) + ")"
+		case "ja":
+			return "並列レーン (" + count + " / " + max_ + ")"
+		case "zh-Hans":
+			return "并行赛道 (" + count + " / " + max_ + ")"
+		}
+	}
+}
+
+// ChatDemoPromptInspect says "Inspect project structure"
+// in the language the app shows under cx.
+func ChatDemoPromptInspect(cx *core.Scope) string { return For(cx).ChatDemoPromptInspect() }
+
+// ChatDemoPromptInspect is the package's ChatDemoPromptInspect in the language of msgs.
+func (msgs Messages) ChatDemoPromptInspect() string { return msgs.text(textChatDemoPromptInspect) }
+
+// ChatDemoPromptDiff says "Review git diff"
+// in the language the app shows under cx.
+func ChatDemoPromptDiff(cx *core.Scope) string { return For(cx).ChatDemoPromptDiff() }
+
+// ChatDemoPromptDiff is the package's ChatDemoPromptDiff in the language of msgs.
+func (msgs Messages) ChatDemoPromptDiff() string { return msgs.text(textChatDemoPromptDiff) }
+
+// ChatDemoPromptPermission says "Test permission flow"
+// in the language the app shows under cx.
+func ChatDemoPromptPermission(cx *core.Scope) string { return For(cx).ChatDemoPromptPermission() }
+
+// ChatDemoPromptPermission is the package's ChatDemoPromptPermission in the language of msgs.
+func (msgs Messages) ChatDemoPromptPermission() string {
+	return msgs.text(textChatDemoPromptPermission)
+}
+
+// QueueSendNow says "Send now"
+// in the language the app shows under cx.
+func QueueSendNow(cx *core.Scope) string { return For(cx).QueueSendNow() }
+
+// QueueSendNow is the package's QueueSendNow in the language of msgs.
+func (msgs Messages) QueueSendNow() string { return msgs.text(textQueueSendNow) }
+
+// QueueRemoveMessage says "Remove queued message"
+// in the language the app shows under cx.
+func QueueRemoveMessage(cx *core.Scope) string { return For(cx).QueueRemoveMessage() }
+
+// QueueRemoveMessage is the package's QueueRemoveMessage in the language of msgs.
+func (msgs Messages) QueueRemoveMessage() string { return msgs.text(textQueueRemoveMessage) }
+
+// ComposerRemoveAttachment says "Remove attachment"
+// in the language the app shows under cx.
+func ComposerRemoveAttachment(cx *core.Scope) string { return For(cx).ComposerRemoveAttachment() }
+
+// ComposerRemoveAttachment is the package's ComposerRemoveAttachment in the language of msgs.
+func (msgs Messages) ComposerRemoveAttachment() string {
+	return msgs.text(textComposerRemoveAttachment)
+}
+
+// GitPRTitleLabel says "PR title"
+// in the language the app shows under cx.
+func GitPRTitleLabel(cx *core.Scope) string { return For(cx).GitPRTitleLabel() }
+
+// GitPRTitleLabel is the package's GitPRTitleLabel in the language of msgs.
+func (msgs Messages) GitPRTitleLabel() string { return msgs.text(textGitPRTitleLabel) }
+
+// GitPRBodyLabel says "PR body"
+// in the language the app shows under cx.
+func GitPRBodyLabel(cx *core.Scope) string { return For(cx).GitPRBodyLabel() }
+
+// GitPRBodyLabel is the package's GitPRBodyLabel in the language of msgs.
+func (msgs Messages) GitPRBodyLabel() string { return msgs.text(textGitPRBodyLabel) }
+
+// GitPRDraftLabel says "Draft PR"
+// in the language the app shows under cx.
+func GitPRDraftLabel(cx *core.Scope) string { return For(cx).GitPRDraftLabel() }
+
+// GitPRDraftLabel is the package's GitPRDraftLabel in the language of msgs.
+func (msgs Messages) GitPRDraftLabel() string { return msgs.text(textGitPRDraftLabel) }
+
+// GitNoCommits says "No Git commits in this workspace"
+// in the language the app shows under cx.
+func GitNoCommits(cx *core.Scope) string { return For(cx).GitNoCommits() }
+
+// GitNoCommits is the package's GitNoCommits in the language of msgs.
+func (msgs Messages) GitNoCommits() string { return msgs.text(textGitNoCommits) }
+
+// HeaderOpenInEditor says "Open in {editor}"
+// in the language the app shows under cx.
+func HeaderOpenInEditor(cx *core.Scope, editor string) string {
+	return For(cx).HeaderOpenInEditor(editor)
+}
+
+// HeaderOpenInEditor is the package's HeaderOpenInEditor in the language of msgs.
+func (msgs Messages) HeaderOpenInEditor(editor string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HeaderOpenInEditor(editor))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].HeaderOpenInEditor; f != nil {
+			return f(editor)
+		}
+		switch lang {
+		case "", "en":
+			return "Open in " + msgs.arg(editor)
+		case "ja":
+			return editor + " で開く"
+		case "zh-Hans":
+			return "在 " + editor + " 中打开"
+		}
+	}
+}
+
+// ModelBadgeReasoning says "Reasoning"
+// in the language the app shows under cx.
+func ModelBadgeReasoning(cx *core.Scope) string { return For(cx).ModelBadgeReasoning() }
+
+// ModelBadgeReasoning is the package's ModelBadgeReasoning in the language of msgs.
+func (msgs Messages) ModelBadgeReasoning() string { return msgs.text(textModelBadgeReasoning) }
+
+// RewindGitCheckpoint says "Git checkpoint: {ref}"
+// in the language the app shows under cx.
+func RewindGitCheckpoint(cx *core.Scope, ref string) string { return For(cx).RewindGitCheckpoint(ref) }
+
+// RewindGitCheckpoint is the package's RewindGitCheckpoint in the language of msgs.
+func (msgs Messages) RewindGitCheckpoint(ref string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RewindGitCheckpoint(ref))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].RewindGitCheckpoint; f != nil {
+			return f(ref)
+		}
+		switch lang {
+		case "", "en":
+			return "Git checkpoint: " + msgs.arg(ref)
+		case "ja":
+			return "Git チェックポイント: " + ref
+		case "zh-Hans":
+			return "Git 检查点：" + ref
+		}
+	}
+}
+
+// BrowserWebViewUnavailable says "Built-in WebView is unavailable on this target"
+// in the language the app shows under cx.
+func BrowserWebViewUnavailable(cx *core.Scope) string { return For(cx).BrowserWebViewUnavailable() }
+
+// BrowserWebViewUnavailable is the package's BrowserWebViewUnavailable in the language of msgs.
+func (msgs Messages) BrowserWebViewUnavailable() string {
+	return msgs.text(textBrowserWebViewUnavailable)
+}
+
+// VoiceSTTEndpoint says "STT Endpoint"
+// in the language the app shows under cx.
+func VoiceSTTEndpoint(cx *core.Scope) string { return For(cx).VoiceSTTEndpoint() }
+
+// VoiceSTTEndpoint is the package's VoiceSTTEndpoint in the language of msgs.
+func (msgs Messages) VoiceSTTEndpoint() string { return msgs.text(textVoiceSTTEndpoint) }
+
+// VoiceTTSEndpoint says "TTS Endpoint"
+// in the language the app shows under cx.
+func VoiceTTSEndpoint(cx *core.Scope) string { return For(cx).VoiceTTSEndpoint() }
+
+// VoiceTTSEndpoint is the package's VoiceTTSEndpoint in the language of msgs.
+func (msgs Messages) VoiceTTSEndpoint() string { return msgs.text(textVoiceTTSEndpoint) }
+
+// PushTokenLabel says "Token"
+// in the language the app shows under cx.
+func PushTokenLabel(cx *core.Scope) string { return For(cx).PushTokenLabel() }
+
+// PushTokenLabel is the package's PushTokenLabel in the language of msgs.
+func (msgs Messages) PushTokenLabel() string { return msgs.text(textPushTokenLabel) }
+
+// PushWebhookURLLabel says "Webhook URL"
+// in the language the app shows under cx.
+func PushWebhookURLLabel(cx *core.Scope) string { return For(cx).PushWebhookURLLabel() }
+
+// PushWebhookURLLabel is the package's PushWebhookURLLabel in the language of msgs.
+func (msgs Messages) PushWebhookURLLabel() string { return msgs.text(textPushWebhookURLLabel) }
+
+// MenuFile says "File"
+// in the language the app shows under cx.
+func MenuFile(cx *core.Scope) string { return For(cx).MenuFile() }
+
+// MenuFile is the package's MenuFile in the language of msgs.
+func (msgs Messages) MenuFile() string { return msgs.text(textMenuFile) }
+
+// MenuCloseWindow says "Close Window"
+// in the language the app shows under cx.
+func MenuCloseWindow(cx *core.Scope) string { return For(cx).MenuCloseWindow() }
+
+// MenuCloseWindow is the package's MenuCloseWindow in the language of msgs.
+func (msgs Messages) MenuCloseWindow() string { return msgs.text(textMenuCloseWindow) }
+
+// MenuEdit says "Edit"
+// in the language the app shows under cx.
+func MenuEdit(cx *core.Scope) string { return For(cx).MenuEdit() }
+
+// MenuEdit is the package's MenuEdit in the language of msgs.
+func (msgs Messages) MenuEdit() string { return msgs.text(textMenuEdit) }
+
+// MenuRedo says "Redo"
+// in the language the app shows under cx.
+func MenuRedo(cx *core.Scope) string { return For(cx).MenuRedo() }
+
+// MenuRedo is the package's MenuRedo in the language of msgs.
+func (msgs Messages) MenuRedo() string { return msgs.text(textMenuRedo) }
+
+// MenuCut says "Cut"
+// in the language the app shows under cx.
+func MenuCut(cx *core.Scope) string { return For(cx).MenuCut() }
+
+// MenuCut is the package's MenuCut in the language of msgs.
+func (msgs Messages) MenuCut() string { return msgs.text(textMenuCut) }
+
+// MenuPaste says "Paste"
+// in the language the app shows under cx.
+func MenuPaste(cx *core.Scope) string { return For(cx).MenuPaste() }
+
+// MenuPaste is the package's MenuPaste in the language of msgs.
+func (msgs Messages) MenuPaste() string { return msgs.text(textMenuPaste) }
+
+// MenuView says "View"
+// in the language the app shows under cx.
+func MenuView(cx *core.Scope) string { return For(cx).MenuView() }
+
+// MenuView is the package's MenuView in the language of msgs.
+func (msgs Messages) MenuView() string { return msgs.text(textMenuView) }
+
+// MenuToggleFullScreen says "Toggle Full Screen"
+// in the language the app shows under cx.
+func MenuToggleFullScreen(cx *core.Scope) string { return For(cx).MenuToggleFullScreen() }
+
+// MenuToggleFullScreen is the package's MenuToggleFullScreen in the language of msgs.
+func (msgs Messages) MenuToggleFullScreen() string { return msgs.text(textMenuToggleFullScreen) }

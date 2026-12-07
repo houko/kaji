@@ -82,12 +82,12 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 					Style: core.Style{Direction: core.Row, Gap: 6},
 					Children: []core.Node{
 						ui.Button{
-							TestID:  "projects-clone-toggle",
-							Text:    "Clone GitHub",
-							Icon:    lucide.GitBranch,
-							Variant: ui.ButtonOutline,
-							Size:    ui.SizeSmall,
-							OnPress: func() { openAddProject(state.AddProjectClone) },
+							TestID:   "projects-clone-toggle",
+							TextFunc: func() string { return locales.ProjectsCloneGitHub(cx) },
+							Icon:     lucide.GitBranch,
+							Variant:  ui.ButtonOutline,
+							Size:     ui.SizeSmall,
+							OnPress:  func() { openAddProject(state.AddProjectClone) },
 						},
 						ui.Button{
 							TestID:   "projects-add-btn",

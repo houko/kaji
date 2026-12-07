@@ -1394,7 +1394,7 @@ cleanupScanning:
 cleanupRunRules:
   message: Run rules now
 cleanupSelected:
-  message: "{count, plural, other {Clean up # selected}}"
+  message: "{count, plural, one {Clean up # selected} other {Clean up # selected}}"
 cleanupSelectAll:
   message: Select all
 cleanupSelectRow:
@@ -1488,7 +1488,7 @@ cleanupKeptOnRun:
 cleanupRetry:
   message: Retry
 cleanupRunSummary:
-  message: "{removed, plural, other {# removed}} · {archived, plural, other {# archived}} · {kept, plural, other {# kept}} · {failed, plural, other {# failed}}"
+  message: "{removed, plural, one {# removed} other {# removed}} · {archived, plural, one {# archived} other {# archived}} · {kept, plural, one {# kept} other {# kept}} · {failed, plural, one {# failed} other {# failed}}"
 cleanupRunFreed:
   message: "Freed {size}"
 cleanupReviewBranches:
@@ -3732,7 +3732,7 @@ shellArchiveCountTitle:
 shellArchiveProject:
   message: "Archive project workspaces"
 shellArchiveSelected:
-  message: "{count, plural, other {Archive # selected}}"
+  message: "{count, plural, one {Archive # selected} other {Archive # selected}}"
 shellArchiveWithDescendants:
   message: "Archive with nested workspaces"
 shellArchiveWorkspace:
@@ -3964,7 +3964,7 @@ shellSelect:
 shellSelectAll:
   message: "Select all"
 shellSelectedCount:
-  message: "{count, plural, other {# selected}}"
+  message: "{count, plural, one {# selected} other {# selected}}"
 shellSessionCount:
   message: "{count, plural, one {# session} other {# sessions}}"
 shellShortcutTaken:
@@ -4330,3 +4330,69 @@ integrationsJiraDetail:
   message: Set JIRA_BASE_URL, JIRA_USER, and JIRA_API_TOKEN on the daemon host to show Jira tasks.
 integrationsJiraRefresh:
   message: Refresh Jira tasks
+projectsCloneGitHub:
+  message: Clone GitHub
+fleetLaneApprovalSummary:
+  message: "{total, plural, one {# agent} other {# agents}} · {attn} needs approval"
+fleetLaneRunningSummary:
+  message: "{total, plural, one {# agent} other {# agents}} · {running} running"
+fleetLaneIdleSummary:
+  message: "{total, plural, one {# agent} other {# agents}} · idle"
+workspaceKindDirectory:
+  message: Directory
+workspaceKindWorktree:
+  message: Worktree
+arenaLanesHeading:
+  message: "Parallel Lanes ({count} / {max})"
+chatDemoPromptInspect:
+  message: Inspect project structure
+chatDemoPromptDiff:
+  message: Review git diff
+chatDemoPromptPermission:
+  message: Test permission flow
+queueSendNow:
+  message: Send now
+queueRemoveMessage:
+  message: Remove queued message
+composerRemoveAttachment:
+  message: Remove attachment
+gitPRTitleLabel:
+  message: PR title
+gitPRBodyLabel:
+  message: PR body
+gitPRDraftLabel:
+  message: Draft PR
+gitNoCommits:
+  message: No Git commits in this workspace
+headerOpenInEditor:
+  message: "Open in {editor}"
+modelBadgeReasoning:
+  message: Reasoning
+rewindGitCheckpoint:
+  message: "Git checkpoint: {ref}"
+browserWebViewUnavailable:
+  message: Built-in WebView is unavailable on this target
+voiceSTTEndpoint:
+  message: STT Endpoint
+voiceTTSEndpoint:
+  message: TTS Endpoint
+pushTokenLabel:
+  message: Token
+pushWebhookURLLabel:
+  message: Webhook URL
+menuFile:
+  message: File
+menuCloseWindow:
+  message: Close Window
+menuEdit:
+  message: Edit
+menuRedo:
+  message: Redo
+menuCut:
+  message: Cut
+menuPaste:
+  message: Paste
+menuView:
+  message: View
+menuToggleFullScreen:
+  message: Toggle Full Screen
