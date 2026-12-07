@@ -3,6 +3,7 @@
 package metadata
 
 import (
+	"os"
 	"strings"
 
 	"github.com/yldm/kaji/packages/protocol"
@@ -32,7 +33,12 @@ var defaultModelOrder = []defaultCandidate{
 // demoProviderID is Kaji's scripted demo agent; it replays canned output and cannot follow a JSON schema, so it is never a metadata generation candidate.
 const demoProviderID = "demo"
 
-// ResolveCandidates builds the ordered candidate list. A non-empty configured list is Manual mode: only those entries, in order. Otherwise Automatic mode: the built-in defaults matched against ready providers, then the current selection. Duplicates are removed.
+// automaticModeEnabled reports whether Automatic mode may pick candidates. KAJI_METADATA_GENERATION=manual limits generation to a configured Manual list, so nothing reaches a coding agent CLI that merely happens to be installed (test daemons set it).
+func automaticModeEnabled() bool {
+	return !strings.EqualFold(strings.TrimSpace(os.Getenv("KAJI_METADATA_GENERATION")), "manual")
+}
+
+// ResolveCandidates builds the ordered candidate list. A non-empty configured list is Manual mode: only those entries, in order. Otherwise Automatic mode: the built-in defaults matched against ready providers, then the current selection; with KAJI_METADATA_GENERATION=manual Automatic mode has no candidates. Duplicates are removed.
 func ResolveCandidates(snapshots []protocol.ProviderSnapshotEntry, cfg protocol.MetadataGenerationConfig, current *Candidate) []Candidate {
 	byProvider := make(map[string]protocol.ProviderSnapshotEntry, len(snapshots))
 	var ready []protocol.ProviderSnapshotEntry
@@ -54,6 +60,9 @@ func ResolveCandidates(snapshots []protocol.ProviderSnapshotEntry, cfg protocol.
 			}
 		}
 		return dedupe(out)
+	}
+	if !automaticModeEnabled() {
+		return nil
 	}
 
 	for _, d := range defaultModelOrder {

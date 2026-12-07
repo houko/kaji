@@ -125,6 +125,20 @@ func TestResolveCandidatesManual(t *testing.T) {
 	}
 }
 
+func TestResolveCandidatesManualOnlyEnv(t *testing.T) {
+	t.Setenv("KAJI_METADATA_GENERATION", "manual")
+	snaps := []protocol.ProviderSnapshotEntry{
+		snapshot("claude", protocol.ProviderStatusReady, protocol.AgentModelDefinition{ID: "claude-haiku-4-5", IsDefault: true}),
+	}
+	if got := ResolveCandidates(snaps, protocol.MetadataGenerationConfig{}, &Candidate{Provider: "claude"}); len(got) != 0 {
+		t.Fatalf("Automatic mode picked %+v with KAJI_METADATA_GENERATION=manual", got)
+	}
+	cfg := protocol.MetadataGenerationConfig{Providers: []protocol.MetadataGenerationProvider{{Provider: "claude"}}}
+	if got := ResolveCandidates(snaps, cfg, nil); len(got) != 1 || got[0].Provider != "claude" {
+		t.Fatalf("a Manual list must still resolve with KAJI_METADATA_GENERATION=manual, got %+v", got)
+	}
+}
+
 func TestBuildMetadataPromptOverrides(t *testing.T) {
 	opts := PromptOptions{
 		Contract:         "CONTRACT",
