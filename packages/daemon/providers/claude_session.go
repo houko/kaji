@@ -318,6 +318,23 @@ func (c *ClaudeProvider) CloseSession(agentID string) {
 	}
 }
 
+// stopHelpers closes every agent's Claude process on daemon shutdown. A replaced registry (force false) leaves them alone: a turn may still be running on one, and idle sessions expire on their own.
+func (c *ClaudeProvider) stopHelpers(force bool) {
+	if !force {
+		return
+	}
+	c.sessions.mu.Lock()
+	sessions := make([]*claudeSession, 0, len(c.sessions.byAgent))
+	for id, s := range c.sessions.byAgent {
+		sessions = append(sessions, s)
+		delete(c.sessions.byAgent, id)
+	}
+	c.sessions.mu.Unlock()
+	for _, s := range sessions {
+		s.close()
+	}
+}
+
 // StopBackgroundWork asks Claude to stop one background task (stop_task) and waits until it leaves the inventory.
 func (c *ClaudeProvider) StopBackgroundWork(ctx context.Context, agentID, itemID string) error {
 	c.sessions.mu.Lock()

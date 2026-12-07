@@ -511,12 +511,12 @@ func (d *Daemon) Close() {
 	}
 	d.clients = make(map[string]*wsClient)
 	d.mu.Unlock()
-	if d.providers != nil {
-		d.providers.Close()
-	}
-
 	if d.agents != nil {
 		d.agents.CaptureRunningForRestart()
+	}
+	// After running turns were marked for resume: stopping the providers kills their helper processes (`opencode serve`, Claude sessions), which ends those turns.
+	if d.providers != nil {
+		d.providers.Close()
 	}
 	d.stopMirrors()
 	d.stopConnectedHosts()

@@ -24,10 +24,11 @@ func (o *OpenCodeProvider) RewindConversation(ctx context.Context, req RewindReq
 	if req.DropTurns <= 0 {
 		return req.Session, nil
 	}
-	baseURL, err := o.ensureServer(ctx, req.Launch)
+	baseURL, release, err := o.ensureServer(ctx, req.Launch)
 	if err != nil {
 		return nil, err
 	}
+	defer release()
 	if err := revertOpenCodeSession(ctx, o.httpCli, baseURL, req.Session.SessionID, req.Cwd, req.DropTurns, req.TargetText); err != nil {
 		return nil, err
 	}
