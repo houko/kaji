@@ -116,6 +116,7 @@ var Parameters = map[string][]string{
 	"ReviewSummary":                     {"count"},
 	"ReviewSummaryErrors":               {"count"},
 	"SettingsProviderCustomInvalid":     {"error_"},
+	"PairDeviceHost":                    {"host"},
 	"SettingsVersionDevelopment":        {"version"},
 	"ResourcesProcesses":                {"count"},
 	"ResourcesEndTitle":                 {"name"},
@@ -422,6 +423,7 @@ type Translation struct {
 	ReviewSummary                     func(count int) string
 	ReviewSummaryErrors               func(count int) string
 	SettingsProviderCustomInvalid     func(error_ string) string
+	PairDeviceHost                    func(host string) string
 	SettingsVersionDevelopment        func(version string) string
 	ResourcesProcesses                func(count int) string
 	ResourcesEndTitle                 func(name string) string
@@ -985,6 +987,9 @@ const (
 	textActionUndo
 	textConfirmArchiveTitle
 	textConfirmArchiveDirty
+	textConfirmArchiveDirtyFolder
+	textPairDeviceWaiting
+	textPairDeviceLinkCopied
 	textConfirmDeleteTitle
 	textConfirmDeleteDesc
 	textWelcomeTitle
@@ -2899,6 +2904,9 @@ var keyOfText = [numTexts]string{
 	"actionUndo",
 	"confirmArchiveTitle",
 	"confirmArchiveDirty",
+	"confirmArchiveDirtyFolder",
+	"pairDeviceWaiting",
+	"pairDeviceLinkCopied",
 	"confirmDeleteTitle",
 	"confirmDeleteDesc",
 	"welcomeTitle",
@@ -4811,6 +4819,9 @@ var textsEn = i18n.NewTexts(""+
 	"Undo"+
 	"Archive workspace?"+
 	"This workspace has uncommitted changes or unpushed commits. Archiving removes its worktree."+
+	"This workspace has uncommitted changes. Archiving keeps its folder and files as they are."+
+	"Waiting for the daemon's pairing offer…"+
+	"Pairing link copied"+
 	"Delete item?"+
 	"This action cannot be undone."+
 	"Welcome to Kaji"+
@@ -6720,6 +6731,9 @@ var textsEn = i18n.NewTexts(""+
 		4,
 		18,
 		91,
+		89,
+		41,
+		19,
 		12,
 		29,
 		15,
@@ -8632,6 +8646,9 @@ var textsJa = i18n.NewTexts(""+
 	"元に戻す"+
 	"ワークスペースをアーカイブしますか？"+
 	"未コミットの変更または未プッシュのコミットがあります。アーカイブすると worktree が削除されます。"+
+	"未コミットの変更があります。アーカイブしてもフォルダとファイルはそのまま残ります。"+
+	"デーモンのペアリング情報を待っています…"+
+	"ペアリングリンクをコピーしました"+
 	"削除しますか？"+
 	"この操作は取り消せません。"+
 	"Kaji へようこそ"+
@@ -10541,6 +10558,9 @@ var textsJa = i18n.NewTexts(""+
 		12,
 		54,
 		139,
+		123,
+		60,
+		48,
 		21,
 		39,
 		20,
@@ -12453,6 +12473,9 @@ var textsZhHans = i18n.NewTexts(""+
 	"撤销"+
 	"归档工作区？"+
 	"此工作区有未提交的更改或未推送的提交，归档会移除其 worktree。"+
+	"此工作区有未提交的更改，归档会保留其文件夹和文件不变。"+
+	"正在等待守护进程的配对信息…"+
+	"已复制配对链接"+
 	"确认删除？"+
 	"此操作无法撤销。"+
 	"欢迎使用 Kaji"+
@@ -14362,6 +14385,9 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		18,
 		87,
+		81,
+		42,
+		21,
 		15,
 		24,
 		17,
@@ -16212,6 +16238,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SettingsProviderCustomInvalid != nil {
 		s.SettingsProviderCustomInvalid = t.SettingsProviderCustomInvalid
+	}
+	if t.PairDeviceHost != nil {
+		s.PairDeviceHost = t.PairDeviceHost
 	}
 	if t.SettingsVersionDevelopment != nil {
 		s.SettingsVersionDevelopment = t.SettingsVersionDevelopment
@@ -21447,6 +21476,53 @@ func ConfirmArchiveDirty(cx *core.Scope) string { return For(cx).ConfirmArchiveD
 
 // ConfirmArchiveDirty is the package's ConfirmArchiveDirty in the language of msgs.
 func (msgs Messages) ConfirmArchiveDirty() string { return msgs.text(textConfirmArchiveDirty) }
+
+// ConfirmArchiveDirtyFolder says "This workspace has uncommitted changes. Archiving keeps its folder and files as they are."
+// in the language the app shows under cx.
+func ConfirmArchiveDirtyFolder(cx *core.Scope) string { return For(cx).ConfirmArchiveDirtyFolder() }
+
+// ConfirmArchiveDirtyFolder is the package's ConfirmArchiveDirtyFolder in the language of msgs.
+func (msgs Messages) ConfirmArchiveDirtyFolder() string {
+	return msgs.text(textConfirmArchiveDirtyFolder)
+}
+
+// PairDeviceHost says "Host: {host} · E2EE Noise NK"
+// in the language the app shows under cx.
+func PairDeviceHost(cx *core.Scope, host string) string { return For(cx).PairDeviceHost(host) }
+
+// PairDeviceHost is the package's PairDeviceHost in the language of msgs.
+func (msgs Messages) PairDeviceHost(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PairDeviceHost(host))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].PairDeviceHost; f != nil {
+			return f(host)
+		}
+		switch lang {
+		case "", "en":
+			return "Host: " + msgs.arg(host) + " · E2EE Noise NK"
+		case "ja":
+			return "ホスト: " + host + " · E2EE Noise NK"
+		case "zh-Hans":
+			return "主机：" + host + " · E2EE Noise NK"
+		}
+	}
+}
+
+// PairDeviceWaiting says "Waiting for the daemon's pairing offer…"
+// in the language the app shows under cx.
+func PairDeviceWaiting(cx *core.Scope) string { return For(cx).PairDeviceWaiting() }
+
+// PairDeviceWaiting is the package's PairDeviceWaiting in the language of msgs.
+func (msgs Messages) PairDeviceWaiting() string { return msgs.text(textPairDeviceWaiting) }
+
+// PairDeviceLinkCopied says "Pairing link copied"
+// in the language the app shows under cx.
+func PairDeviceLinkCopied(cx *core.Scope) string { return For(cx).PairDeviceLinkCopied() }
+
+// PairDeviceLinkCopied is the package's PairDeviceLinkCopied in the language of msgs.
+func (msgs Messages) PairDeviceLinkCopied() string { return msgs.text(textPairDeviceLinkCopied) }
 
 // ConfirmDeleteTitle says "Delete item?"
 // in the language the app shows under cx.

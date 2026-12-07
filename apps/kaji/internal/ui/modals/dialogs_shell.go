@@ -70,6 +70,9 @@ func archiveConfirmDescription(cx *core.Scope, app *state.AppState) string {
 	if reasons := archiveRiskReasons(cx, r); len(reasons) > 0 {
 		return strings.Join(reasons, "\n")
 	}
+	if r.Workspace.Kind != protocol.WorkspaceKindWorktree {
+		return locales.ConfirmArchiveDirtyFolder(cx)
+	}
 	return locales.ConfirmArchiveDirty(cx)
 }
 

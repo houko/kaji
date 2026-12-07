@@ -804,6 +804,14 @@ confirmArchiveTitle:
   message: 归档工作区？
 confirmArchiveDirty:
   message: 此工作区有未提交的更改或未推送的提交，归档会移除其 worktree。
+confirmArchiveDirtyFolder:
+  message: 此工作区有未提交的更改，归档会保留其文件夹和文件不变。
+pairDeviceHost:
+  message: "主机：{host} · E2EE Noise NK"
+pairDeviceWaiting:
+  message: "正在等待守护进程的配对信息…"
+pairDeviceLinkCopied:
+  message: "已复制配对链接"
 confirmDeleteTitle:
   message: 确认删除？
 confirmDeleteDesc:

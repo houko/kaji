@@ -804,6 +804,14 @@ confirmArchiveTitle:
   message: ワークスペースをアーカイブしますか？
 confirmArchiveDirty:
   message: 未コミットの変更または未プッシュのコミットがあります。アーカイブすると worktree が削除されます。
+confirmArchiveDirtyFolder:
+  message: 未コミットの変更があります。アーカイブしてもフォルダとファイルはそのまま残ります。
+pairDeviceHost:
+  message: "ホスト: {host} · E2EE Noise NK"
+pairDeviceWaiting:
+  message: "デーモンのペアリング情報を待っています…"
+pairDeviceLinkCopied:
+  message: "ペアリングリンクをコピーしました"
 confirmDeleteTitle:
   message: 削除しますか？
 confirmDeleteDesc:

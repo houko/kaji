@@ -813,6 +813,14 @@ confirmArchiveTitle:
   message: Archive workspace?
 confirmArchiveDirty:
   message: This workspace has uncommitted changes or unpushed commits. Archiving removes its worktree.
+confirmArchiveDirtyFolder:
+  message: This workspace has uncommitted changes. Archiving keeps its folder and files as they are.
+pairDeviceHost:
+  message: "Host: {host} · E2EE Noise NK"
+pairDeviceWaiting:
+  message: "Waiting for the daemon's pairing offer…"
+pairDeviceLinkCopied:
+  message: "Pairing link copied"
 confirmDeleteTitle:
   message: Delete item?
 confirmDeleteDesc:
