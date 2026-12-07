@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -57,7 +58,7 @@ func pickSelectOption(t *testing.T, app *nsgotest.App, selectID, label string) {
 	t.Helper()
 	app.Press("id:" + selectID)
 	for i := 0; i < 24; i++ {
-		sel := "id:" + selectID + "-" + itoa(i)
+		sel := "id:" + selectID + "-" + strconv.Itoa(i)
 		if !app.Exists(sel) {
 			break
 		}
@@ -67,14 +68,6 @@ func pickSelectOption(t *testing.T, app *nsgotest.App, selectID, label string) {
 		}
 	}
 	t.Fatalf("select %s has no option %q:\n%s", selectID, label, app.Dump())
-}
-
-func itoa(i int) string {
-	const digits = "0123456789"
-	if i < 10 {
-		return digits[i : i+1]
-	}
-	return itoa(i/10) + digits[i%10:i%10+1]
 }
 
 // TestKajiAcceptAutomations walks Automations end to end against a real daemon: schedules (create, validation, pause/resume, run now, run history, edit, heartbeat target, delete), workflows (author, run, approval gates, state machines, edit, cancel, delete) and the plugin runtime (settings, detail panel, actions, logs, toggle, remove).
@@ -134,7 +127,7 @@ func TestKajiAcceptAutomations(t *testing.T) {
 		}
 		return false
 	})
-	if sc.EveryMs != (45 * time.Minute).Milliseconds() || sc.Provider != "demo" || sc.MaxRuns != 5 || sc.Prompt != "Triage new issues and summarize" || sc.Cwd == "" {
+	if sc.EveryMs != (45*time.Minute).Milliseconds() || sc.Provider != "demo" || sc.MaxRuns != 5 || sc.Prompt != "Triage new issues and summarize" || sc.Cwd == "" {
 		t.Fatalf("created schedule: %+v", sc)
 	}
 	card := "id:schedule-card-" + sc.ID
@@ -274,8 +267,8 @@ func TestKajiAcceptAutomations(t *testing.T) {
 	app.Press("id:screen-workflows >> label:YAML Workflow Editor")
 	app.WaitFor("id:workflow-yaml-editor", 3*time.Second)
 	app.Press("id:workflow-save-btn")
+	// The editor closes only once the daemon has replied to the save.
 	app.WaitForGone("id:workflow-yaml-editor", 5*time.Second)
-	time.Sleep(300 * time.Millisecond)
 	if list := acceptWorkflows(t, cl); len(list) != 1 || list[0].ID != pipeline.ID {
 		t.Fatalf("editing saved a copy: %+v", list)
 	}

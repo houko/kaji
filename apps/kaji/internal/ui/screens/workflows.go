@@ -339,10 +339,10 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																			Size:      26,
 																			LabelFunc: func() string { return locales.WorkflowsEditorTitle(cx) },
 																			OnPress: func() {
+																				// A workflow saved without YAML (e.g. steps over MCP) has no source to edit; binding its id would overwrite it with the unrelated draft.
 																				if item().YAMLSource != "" {
-																					yamlDraft.Set(item().YAMLSource)
+																					openDraft(item().YAMLSource, item().ID)
 																				}
-																				editingID.Set(item().ID)
 																				showEditor.Set(true)
 																			},
 																		},
@@ -359,7 +359,9 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																				go func() {
 																					ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 																					defer cancel()
-																					_ = cl.DeleteWorkflow(ctx, id)
+																					if err := cl.DeleteWorkflow(ctx, id); err != nil {
+																						app.Scope.Post(func() { app.NotifyError(err.Error()) })
+																					}
 																					app.RefreshWorkflows()
 																				}()
 																			},
