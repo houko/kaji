@@ -298,7 +298,10 @@ func TestKajiAcceptShellNavigation(t *testing.T) {
 	app.WaitUntil(3*time.Second, func() bool { return st.AppearancePref.GetUntracked() != theme0 })
 	app.Settle()
 	app.Screenshot("shell-nav/14-theme-cycled")
-	for st.AppearancePref.GetUntracked() != theme0 || st.Shell.ThemeVariant.Get() != "" {
+	for i := 0; st.AppearancePref.GetUntracked() != theme0 || st.Shell.ThemeVariant.Get() != ""; i++ {
+		if i > len(state.ThemeChoices) {
+			t.Fatal("theme.cycle never came back to the starting theme")
+		}
 		app.Key("mod+alt+t")
 		app.Settle()
 	}
