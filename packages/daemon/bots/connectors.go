@@ -400,8 +400,12 @@ func (s *Service) checkConnectorAccessIfConfigured(botID string, source protocol
 
 func truncateExcerpt(s string, maxChars int) string {
 	s = strings.TrimSpace(s)
-	if len(s) <= maxChars {
+	if maxChars <= 0 {
+		return ""
+	}
+	runes := []rune(s)
+	if len(runes) <= maxChars {
 		return s
 	}
-	return s[:maxChars] + "…"
+	return string(runes[:maxChars]) + "…"
 }

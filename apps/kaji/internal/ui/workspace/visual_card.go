@@ -211,6 +211,7 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 				{
 					TextFunc: func() string { return locales.ActionCancel(cx) },
 					Role:     core.AlertCancel,
+					Variant:  ui.ButtonGhost,
 					OnPress:  func() { link.Set("") },
 				},
 				{

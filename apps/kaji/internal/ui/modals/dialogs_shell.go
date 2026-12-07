@@ -106,6 +106,7 @@ func bulkArchiveDialog(cx *core.Scope, app *state.AppState) core.Node {
 			{
 				TextFunc: func() string { return locales.ActionCancel(cx) },
 				Role:     core.AlertCancel,
+				Variant:  ui.ButtonGhost,
 				OnPress:  func() { sh.BulkArchiveRisks.Set(nil) },
 			},
 			{
@@ -149,6 +150,7 @@ func dirtyCloseDialog(cx *core.Scope, app *state.AppState) core.Node {
 				TestID:   "dirty-close-cancel",
 				TextFunc: func() string { return locales.ActionCancel(cx) },
 				Role:     core.AlertCancel,
+				Variant:  ui.ButtonGhost,
 				OnPress:  func() { sh.DirtyClose.Set(nil) },
 			},
 			{

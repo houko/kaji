@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/yldm/kaji/packages/daemon/store"
 	"github.com/yldm/kaji/packages/protocol"
@@ -547,5 +548,19 @@ func TestBotGroupRoutingModesReplyAndHopLimit(t *testing.T) {
 		Content: "Should be rejected when archived",
 	}); err == nil {
 		t.Fatal("expected SendGroupMessage to fail on read-only archived group")
+	}
+}
+
+func TestTruncateExcerptUTF8(t *testing.T) {
+	input := strings.Repeat("中文测试", 10) // 40 runes, 120 bytes
+	got := truncateExcerpt(input, 5)
+	if !utf8.ValidString(got) {
+		t.Fatalf("truncateExcerpt produced invalid UTF-8: %q", got)
+	}
+	if want := "中文测试中…"; got != want {
+		t.Fatalf("truncateExcerpt = %q, want %q", got, want)
+	}
+	if got := truncateExcerpt("hello", 0); got != "" {
+		t.Fatalf("truncateExcerpt(_, 0) = %q, want empty", got)
 	}
 }

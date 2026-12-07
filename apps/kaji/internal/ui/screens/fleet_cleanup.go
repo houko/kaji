@@ -56,7 +56,7 @@ func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Wrap: core.Wrap, Gap: 10},
 		Children: []core.Node{
 			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 6},
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 6, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)},
 				Children: []core.Node{
 					facetChip(state.CleanupFacetMerged, func() string { return locales.CleanupFacetMerged(cx) }),
 					facetChip(state.CleanupFacetInactive, func() string { return locales.CleanupFacetInactive(cx) }),
@@ -65,7 +65,7 @@ func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 8},
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)},
 				Children: []core.Node{
 					ui.Tabs[string]{
 						TestID: "cleanup-sort",

@@ -211,9 +211,10 @@ func hostSwitcher(cx *core.Scope, app *state.AppState) core.Node {
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		TestID:       "btn-host-status",
 		LabelFunc:    app.ActiveHostName,
+		Trigger:      ui.Button{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 		// The menu owns the trigger's press, so the face is a plain view.
 		Face: core.View{
-			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Symmetric(5, 8)},
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Symmetric(5, 8), Overflow: core.Hidden},
 			Children: []core.Node{
 				core.View{
 					Style:     core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4, FlexShrink: core.NoShrink},
@@ -315,8 +316,8 @@ func notices(cx *core.Scope, app *state.AppState) core.Node {
 				Style: core.Style{Width: core.Pt(300), Padding: core.All(4), Gap: 2},
 				Children: []core.Node{
 					keepAwakeIndicator(cx, app, func() { open.Set(false) }),
-					hostPressureNotice(cx, app),
-					daemonUpdateNotice(cx, app),
+					hostPressureNotice(cx, app, func() { open.Set(false) }),
+					daemonUpdateNotice(cx, app, func() { open.Set(false) }),
 				},
 			})
 		},

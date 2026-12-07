@@ -205,35 +205,42 @@ func paneSegments(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneK
 		icon, label := paneMeta(k)
 		return paneTab(cx, app, k, icon, label)
 	}
-	return core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-		Children: []core.Node{
-			core.View{
-				TestID: "ws-pane-segments",
-				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.All(2), CornerRadius: 8, FlexShrink: core.NoShrink},
-				StyleFunc: func() core.Style {
-					return core.Style{Background: colors.Inset()}
-				},
-				Children: []core.Node{segment(state.PaneChat), segment(state.PaneDiff), segment(state.PaneGit)},
+	return core.Group{
+		core.View{
+			TestID: "ws-pane-segments",
+			Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.All(2), CornerRadius: 8, FlexShrink: core.NoShrink},
+			StyleFunc: func() core.Style {
+				return core.Style{Background: colors.Inset()}
 			},
-			core.Each(app.OpenToolPanes.Get, func(k state.PaneKind) string { return string(k) },
-				func(cx *core.Scope, item func() state.PaneKind, _ func() int) core.Node {
-					k := item()
-					icon, label := paneMeta(k)
-					return core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-						Children: []core.Node{
-							paneTab(cx, app, k, icon, label),
-							ui.IconButton{
-								TestID:    "tab-close-" + string(k),
-								Icon:      lucide.X,
-								Size:      18,
-								LabelFunc: func() string { return locales.PaneCloseTab(cx) + " " + label() },
-								OnPress:   func() { app.Shell.CloseToolPane(k) },
-							},
-						},
-					}
-				}),
+			Children: []core.Node{segment(state.PaneChat), segment(state.PaneDiff), segment(state.PaneGit)},
+		},
+		core.Show{
+			When: func() bool { return len(app.OpenToolPanes.Get()) > 0 },
+			Then: func(cx *core.Scope) core.Node {
+				return core.View{
+					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+					Children: []core.Node{
+						core.Each(app.OpenToolPanes.Get, func(k state.PaneKind) string { return string(k) },
+							func(cx *core.Scope, item func() state.PaneKind, _ func() int) core.Node {
+								k := item()
+								icon, label := paneMeta(k)
+								return core.View{
+									Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+									Children: []core.Node{
+										paneTab(cx, app, k, icon, label),
+										ui.IconButton{
+											TestID:    "tab-close-" + string(k),
+											Icon:      lucide.X,
+											Size:      18,
+											LabelFunc: func() string { return locales.PaneCloseTab(cx) + " " + label() },
+											OnPress:   func() { app.Shell.CloseToolPane(k) },
+										},
+									},
+								}
+							}),
+					},
+				}
+			},
 		},
 	}
 }

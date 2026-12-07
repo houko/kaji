@@ -220,6 +220,9 @@ func TestKajiCompactMobileLayout(t *testing.T) {
 	if chip, mic := app.Find("id:composer-config-face").WindowFrame(), app.Find("id:composer-mic").WindowFrame(); chip.Origin.X+chip.Size.Width > mic.Origin.X+1 {
 		t.Fatalf("composer config chip %+v overlaps microphone control %+v on mobile", chip, mic)
 	}
+	if plus, findBtn := app.Find("id:btn-new-agent").WindowFrame(), app.Find("id:btn-chat-find").WindowFrame(); plus.Size.Width < 20 || plus.Origin.X+plus.Size.Width > findBtn.Origin.X+1 {
+		t.Fatalf("new agent button %+v clipped or overlaps find button %+v on mobile", plus, findBtn)
+	}
 	app.Screenshot("13-mobile-chat")
 
 	// Verify mobile bottom-sheet Explorer opens cleanly: Files in the header's ⋯.

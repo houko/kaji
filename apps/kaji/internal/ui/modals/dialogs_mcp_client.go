@@ -148,11 +148,11 @@ func mcpClientDialog(cx *core.Scope, app *state.AppState) core.Node {
 			Children: []core.Node{
 				modalField(cx, func() string { return locales.AccessMCPName(cx) }, "",
 					ui.Input{
-						TestID:      "mcp-client-name",
-						Value:       name.Get,
-						OnChange:    name.Set,
-						Placeholder: locales.AccessMCPNamePlaceholder(cx),
-						LabelFunc:   func() string { return locales.AccessMCPName(cx) },
+						TestID:          "mcp-client-name",
+						Value:           name.Get,
+						OnChange:        name.Set,
+						PlaceholderFunc: func() string { return locales.AccessMCPNamePlaceholder(cx) },
+						LabelFunc:       func() string { return locales.AccessMCPName(cx) },
 					}),
 				ui.FormSection{
 					TestID: "mcp-client-presets",

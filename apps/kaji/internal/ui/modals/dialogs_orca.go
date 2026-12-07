@@ -302,6 +302,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 											Direction:      core.Row,
 											AlignItems:     core.AlignCenter,
 											JustifyContent: core.JustifySpaceBetween,
+											Wrap:           core.Wrap,
 											Padding:        core.Symmetric(7, 10),
 											CornerRadius:   8,
 											BorderWidth:    1,
@@ -312,7 +313,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 										},
 										Children: []core.Node{
 											core.View{
-												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1},
+												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 8, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 												Children: []core.Node{
 													ui.Icon(lucide.GitBranch, 13, colors.Accent),
 													ui.Textf(func() string { return item().Label }, 12.5, ui.Medium, colors.Text),
@@ -321,7 +322,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 												},
 											},
 											core.View{
-												Style: core.Style{Direction: core.Row, Gap: 4},
+												Style: core.Style{Direction: core.Row, Gap: 4, FlexShrink: core.NoShrink},
 												Children: []core.Node{
 													ui.Button{
 														TextFunc: func() string { return locales.ArenaSwitchProvider(cx) },

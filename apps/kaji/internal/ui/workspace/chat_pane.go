@@ -188,16 +188,16 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool, convSt
 												},
 											}
 										}),
-									ui.IconButton{
-										TestID:    "btn-new-agent",
-										Icon:      lucide.Plus,
-										Size:      24,
-										LabelFunc: func() string { return locales.AgentNew(cx) },
-										OnPress:   app.StartNewAgentDraft,
-									},
 								},
 							},
 						},
+					},
+					ui.IconButton{
+						TestID:    "btn-new-agent",
+						Icon:      lucide.Plus,
+						Size:      24,
+						LabelFunc: func() string { return locales.AgentNew(cx) },
+						OnPress:   app.StartNewAgentDraft,
 					},
 					core.Show{
 						When: func() bool { return app.SelectedAgent() != nil },
