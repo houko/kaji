@@ -2197,6 +2197,8 @@ sideChatNoAnswer:
   message: "旁聊还没有回答"
 sideChatNeedsAgent:
   message: "先打开一个智能体，再开始旁聊"
+compactNeedsAgent:
+  message: "先打开一个智能体，再压缩对话"
 sideChatAwaitingInput:
   message: "旁聊正在等待你的回答"
 agentSplitOpen:

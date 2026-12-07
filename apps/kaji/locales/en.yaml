@@ -2233,6 +2233,8 @@ sideChatNoAnswer:
   message: "The side chat has no answer yet"
 sideChatNeedsAgent:
   message: "Open an agent to start a side chat"
+compactNeedsAgent:
+  message: "Open an agent to compact its conversation"
 sideChatAwaitingInput:
   message: "The side chat is waiting for your answer"
 agentSplitOpen:

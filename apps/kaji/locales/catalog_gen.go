@@ -1641,6 +1641,7 @@ const (
 	textSideChatEmpty
 	textSideChatNoAnswer
 	textSideChatNeedsAgent
+	textCompactNeedsAgent
 	textSideChatAwaitingInput
 	textAgentSplitOpen
 	textAgentSplitToggle
@@ -3585,6 +3586,7 @@ var keyOfText = [numTexts]string{
 	"sideChatEmpty",
 	"sideChatNoAnswer",
 	"sideChatNeedsAgent",
+	"compactNeedsAgent",
 	"sideChatAwaitingInput",
 	"agentSplitOpen",
 	"agentSplitToggle",
@@ -5527,6 +5529,7 @@ var textsEn = i18n.NewTexts(""+
 	"Ask a quick question while the agent keeps working."+
 	"The side chat has no answer yet"+
 	"Open an agent to start a side chat"+
+	"Open an agent to compact its conversation"+
 	"The side chat is waiting for your answer"+
 	"Open in split"+
 	"Toggle agent split"+
@@ -7466,6 +7469,7 @@ var textsEn = i18n.NewTexts(""+
 		51,
 		31,
 		34,
+		41,
 		40,
 		13,
 		18,
@@ -9408,6 +9412,7 @@ var textsJa = i18n.NewTexts(""+
 	"エージェントの作業を止めずに、さっと質問できます。"+
 	"サイドチャットにはまだ回答がありません"+
 	"サイドチャットを始めるにはエージェントを開いてください"+
+	"会話を圧縮するにはエージェントを開いてください"+
 	"サイドチャットがあなたの回答を待っています"+
 	"分割ビューで開く"+
 	"エージェント分割を切り替え"+
@@ -11347,6 +11352,7 @@ var textsJa = i18n.NewTexts(""+
 		75,
 		57,
 		81,
+		69,
 		63,
 		24,
 		39,
@@ -13289,6 +13295,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"快速提个问题，智能体会继续工作。"+
 	"旁聊还没有回答"+
 	"先打开一个智能体，再开始旁聊"+
+	"先打开一个智能体，再压缩对话"+
 	"旁聊正在等待你的回答"+
 	"在分屏中打开"+
 	"切换智能体分屏"+
@@ -15227,6 +15234,7 @@ var textsZhHans = i18n.NewTexts(""+
 		21,
 		48,
 		21,
+		42,
 		42,
 		30,
 		18,
@@ -28291,6 +28299,13 @@ func SideChatNeedsAgent(cx *core.Scope) string { return For(cx).SideChatNeedsAge
 
 // SideChatNeedsAgent is the package's SideChatNeedsAgent in the language of msgs.
 func (msgs Messages) SideChatNeedsAgent() string { return msgs.text(textSideChatNeedsAgent) }
+
+// CompactNeedsAgent says "Open an agent to compact its conversation"
+// in the language the app shows under cx.
+func CompactNeedsAgent(cx *core.Scope) string { return For(cx).CompactNeedsAgent() }
+
+// CompactNeedsAgent is the package's CompactNeedsAgent in the language of msgs.
+func (msgs Messages) CompactNeedsAgent() string { return msgs.text(textCompactNeedsAgent) }
 
 // SideChatAwaitingInput says "The side chat is waiting for your answer"
 // in the language the app shows under cx.

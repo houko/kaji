@@ -1450,6 +1450,9 @@ func (s *AppState) handleSlashCommand(text string) bool {
 			s.CompactAgent(agID, rawArgs)
 			return true
 		}
+		s.ComposerDraft.Set(text)
+		s.NotifyError(locales.CompactNeedsAgent(s.Scope))
+		return true
 	case "/review":
 		// A separate review agent reviews the selected agent's branch changes against the repository's checks, rendering its instructions from the review saved prompt with the argument as its focus. Without an agent to review, a new agent runs the review saved prompt itself.
 		if s.SelectedWorkspace() != nil {

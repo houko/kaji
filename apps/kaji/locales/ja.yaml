@@ -2197,6 +2197,8 @@ sideChatNoAnswer:
   message: "サイドチャットにはまだ回答がありません"
 sideChatNeedsAgent:
   message: "サイドチャットを始めるにはエージェントを開いてください"
+compactNeedsAgent:
+  message: "会話を圧縮するにはエージェントを開いてください"
 sideChatAwaitingInput:
   message: "サイドチャットがあなたの回答を待っています"
 agentSplitOpen:

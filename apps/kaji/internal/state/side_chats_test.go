@@ -105,3 +105,13 @@ func TestSideChatUnusedUntilItGetsAMessage(t *testing.T) {
 		t.Fatal("a side chat with a user message is in use")
 	}
 }
+
+func TestCompactWithoutAgentStaysInComposer(t *testing.T) {
+	s := newSideChatTestState(t)
+	if !s.handleSlashCommand("/compact keep the API notes") {
+		t.Fatal("/compact without an agent was sent to the daemon as plain text")
+	}
+	if got := s.ComposerDraft.GetUntracked(); got != "/compact keep the API notes" {
+		t.Fatalf("draft = %q, want the command kept", got)
+	}
+}
