@@ -940,7 +940,7 @@ workflowsSubtitle:
 workflowsSaved:
   message: Saved Workflows
 workflowsEmpty:
-  message: No workflows saved yet. Load a sample or write YAML on the right.
+  message: No workflows saved yet. Load a sample or write your own YAML.
 workflowsNewSample:
   message: Sample YAML
 workflowsNewGateSample:

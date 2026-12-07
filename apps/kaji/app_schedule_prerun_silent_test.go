@@ -80,6 +80,8 @@ func TestKajiSchedulePreRunSilentVisual(t *testing.T) {
 		t.Fatal(err)
 	}
 	card := "id:schedule-card-" + sc.ID
+	// "CI watch" above also matches the form's name field, so the card may not be listed yet.
+	app.WaitFor(card, 5*time.Second)
 
 	// Nothing to do: the check exits 2 and the run is skipped without an agent.
 	app.Press(card + " >> text:/Run now/")

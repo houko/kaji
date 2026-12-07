@@ -106,7 +106,13 @@ func (s *AppState) SetSchedulePaused(sc protocol.Schedule, paused bool) {
 
 // DeleteSchedule deletes schedule id.
 func (s *AppState) DeleteSchedule(id string) {
-	s.scheduleCall(func(ctx context.Context, cl *client.Client) error { return cl.DeleteSchedule(ctx, id) })
+	s.scheduleCall(func(ctx context.Context, cl *client.Client) error {
+		if err := cl.DeleteSchedule(ctx, id); err != nil {
+			return err
+		}
+		s.Scope.Post(func() { s.clearScheduleRuns(id) })
+		return nil
+	})
 }
 
 // scheduleCall runs fn against the connected host in the background and refreshes after it, or reports its error.

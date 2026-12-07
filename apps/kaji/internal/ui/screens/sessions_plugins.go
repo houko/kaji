@@ -70,7 +70,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 			}
 			app.Scope.Post(func() {
 				editingPluginID.Set("")
-				app.NotifyInfo(pid + ": saved")
+				app.NotifyInfo(pid + ": " + locales.ActionSave(cx))
 			})
 		}()
 	}
@@ -198,6 +198,10 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 											id := item().ID
 											if detailPluginID.GetUntracked() == id {
 												detailPluginID.Set("")
+											}
+											// An open settings form of the removed plugin would otherwise stay, falling back to the binary path form once the plugin is gone.
+											if editingPluginID.GetUntracked() == id {
+												editingPluginID.Set("")
 											}
 											go func() {
 												ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

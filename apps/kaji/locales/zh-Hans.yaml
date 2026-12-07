@@ -931,7 +931,7 @@ workflowsSubtitle:
 workflowsSaved:
   message: 已保存工作流
 workflowsEmpty:
-  message: 暂无已保存工作流，请加载示例或在右侧编写 YAML。
+  message: 暂无已保存工作流，请加载示例或自行编写 YAML。
 workflowsNewSample:
   message: 示例 YAML
 workflowsNewGateSample:

@@ -931,7 +931,7 @@ workflowsSubtitle:
 workflowsSaved:
   message: 保存済みワークフロー
 workflowsEmpty:
-  message: 保存済みのワークフローがありません。サンプルを読み込むか右側に YAML を入力してください。
+  message: 保存済みのワークフローがありません。サンプルを読み込むか YAML を入力してください。
 workflowsNewSample:
   message: サンプル YAML
 workflowsNewGateSample:

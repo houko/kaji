@@ -37,7 +37,7 @@ const (
 	NavWorkspace NavSection = "workspace"
 	NavFleet     NavSection = "fleet"
 	// NavBots is the former Bots screen, kept as an alias that reads as NavHome (Canonical).
-	NavBots     NavSection = "bots"
+	NavBots NavSection = "bots"
 	// NavBotHub shows the Orca Bots workspace or Bot Group screen.
 	NavBotHub   NavSection = "bot_hub"
 	NavProjects NavSection = "projects"
@@ -437,8 +437,11 @@ type AppState struct {
 	client         *client.Client
 	localDaemon    *localdaemon.Handle
 	reconnectSeq   uint64
-	closed         bool
-	tsync          *timelineSync
+	// scheduleRunsFor is the schedule whose history ScheduleRuns shows, and scheduleRunsSeq the newest load of it, so an older reply never replaces a newer one.
+	scheduleRunsFor string
+	scheduleRunsSeq uint64
+	closed          bool
+	tsync           *timelineSync
 	// subagentTimelines holds provider subagent transcripts keyed by parent agent and subagent id; created lazily.
 	subagentTimelines map[string]*core.Signal[[]protocol.TimelineRow]
 	subagentViewer    *core.Signal[SubagentRef]
@@ -2146,6 +2149,11 @@ func (s *AppState) LoadScheduleRuns(scheduleID string) {
 	if cl == nil || scheduleID == "" {
 		return
 	}
+	s.mu.Lock()
+	s.scheduleRunsFor = scheduleID
+	s.scheduleRunsSeq++
+	seq := s.scheduleRunsSeq
+	s.mu.Unlock()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -2153,8 +2161,29 @@ func (s *AppState) LoadScheduleRuns(scheduleID string) {
 		if err != nil {
 			return
 		}
-		s.Scope.Post(func() { s.ScheduleRuns.Set(runs) })
+		s.Scope.Post(func() {
+			s.mu.Lock()
+			latest := seq == s.scheduleRunsSeq
+			s.mu.Unlock()
+			if latest {
+				s.ScheduleRuns.Set(runs)
+			}
+		})
 	}()
+}
+
+// clearScheduleRuns drops the shown history when it is schedule id's, e.g. once that schedule is deleted.
+func (s *AppState) clearScheduleRuns(id string) {
+	s.mu.Lock()
+	shown := s.scheduleRunsFor == id
+	if shown {
+		s.scheduleRunsFor = ""
+		s.scheduleRunsSeq++
+	}
+	s.mu.Unlock()
+	if shown {
+		s.ScheduleRuns.Set(nil)
+	}
 }
 
 // RemoveHost removes a non-local host from the persisted host list.
@@ -2506,6 +2535,13 @@ func (s *AppState) upsertScript(st protocol.ScriptStatus) {
 }
 
 func (s *AppState) upsertSchedule(sc protocol.Schedule) {
+	// The daemon pushes a schedule after each run it starts or settles; the history on screen follows it instead of staying at Running.
+	s.mu.Lock()
+	shown := s.scheduleRunsFor == sc.ID
+	s.mu.Unlock()
+	if shown {
+		s.LoadScheduleRuns(sc.ID)
+	}
 	list := append([]protocol.Schedule(nil), s.Schedules.GetUntracked()...)
 	for i := range list {
 		if list[i].ID == sc.ID {
