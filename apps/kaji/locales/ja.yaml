@@ -702,6 +702,8 @@ projectsShipPrompt:
   message: シッププロンプト
 projectsRemove:
   message: プロジェクトを削除
+projectsSaved:
+  message: プロジェクトを保存しました
 schedulesEmpty:
   message: スケジュールがありません
 schedulesCreate:
@@ -1361,6 +1363,8 @@ fleetAdoptWinner:
   message: 勝者を採用・マージ
 fleetOpenLane:
   message: レーンを開く
+fleetArenaLaneCount:
+  message: "{count, plural, other {#レーン}}"
 cleanupFacetMerged:
   message: マージ済み
 cleanupFacetInactive:

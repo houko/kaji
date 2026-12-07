@@ -711,6 +711,8 @@ projectsShipPrompt:
   message: Ship prompt
 projectsRemove:
   message: Remove project
+projectsSaved:
+  message: Project saved
 schedulesEmpty:
   message: No schedules yet
 schedulesCreate:
@@ -1371,6 +1373,8 @@ fleetAdoptWinner:
   message: Adopt Winner
 fleetOpenLane:
   message: Open Lane
+fleetArenaLaneCount:
+  message: "{count, plural, one {# lane} other {# lanes}}"
 cleanupFacetMerged:
   message: Merged
 cleanupFacetInactive:

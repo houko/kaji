@@ -134,6 +134,7 @@ var Parameters = map[string][]string{
 	"ContextCompactions":                {"count"},
 	"AutoCompactDefaultAt":              {"percent"},
 	"AutoCompactAt":                     {"percent"},
+	"FleetArenaLaneCount":               {"count"},
 	"CleanupScanning":                   {"done", "total"},
 	"CleanupSelected":                   {"count"},
 	"CleanupSelectRow":                  {"title"},
@@ -440,6 +441,7 @@ type Translation struct {
 	ContextCompactions                func(count int) string
 	AutoCompactDefaultAt              func(percent string) string
 	AutoCompactAt                     func(percent string) string
+	FleetArenaLaneCount               func(count int) string
 	CleanupScanning                   func(done string, total string) string
 	CleanupSelected                   func(count int) string
 	CleanupSelectRow                  func(title string) string
@@ -935,6 +937,7 @@ const (
 	textProjectsShipCustom
 	textProjectsShipPrompt
 	textProjectsRemove
+	textProjectsSaved
 	textSchedulesEmpty
 	textSchedulesCreate
 	textSchedulesCron
@@ -2849,6 +2852,7 @@ var keyOfText = [numTexts]string{
 	"projectsShipCustom",
 	"projectsShipPrompt",
 	"projectsRemove",
+	"projectsSaved",
 	"schedulesEmpty",
 	"schedulesCreate",
 	"schedulesCron",
@@ -4761,6 +4765,7 @@ var textsEn = i18n.NewTexts(""+
 	"Custom prompt"+
 	"Ship prompt"+
 	"Remove project"+
+	"Project saved"+
 	"No schedules yet"+
 	"New schedule"+
 	"Cron expression"+
@@ -6670,6 +6675,7 @@ var textsEn = i18n.NewTexts(""+
 		13,
 		11,
 		14,
+		13,
 		16,
 		12,
 		15,
@@ -8582,6 +8588,7 @@ var textsJa = i18n.NewTexts(""+
 	"カスタムプロンプト"+
 	"シッププロンプト"+
 	"プロジェクトを削除"+
+	"プロジェクトを保存しました"+
 	"スケジュールがありません"+
 	"新規スケジュール"+
 	"Cron 式"+
@@ -10491,6 +10498,7 @@ var textsJa = i18n.NewTexts(""+
 		27,
 		24,
 		27,
+		39,
 		36,
 		24,
 		8,
@@ -12403,6 +12411,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"自定义提示词"+
 	"交付提示词"+
 	"移除项目"+
+	"项目已保存"+
 	"暂无定时任务"+
 	"新建定时任务"+
 	"Cron 表达式"+
@@ -14312,6 +14321,7 @@ var textsZhHans = i18n.NewTexts(""+
 		18,
 		15,
 		12,
+		15,
 		18,
 		18,
 		14,
@@ -16266,6 +16276,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.AutoCompactAt != nil {
 		s.AutoCompactAt = t.AutoCompactAt
+	}
+	if t.FleetArenaLaneCount != nil {
+		s.FleetArenaLaneCount = t.FleetArenaLaneCount
 	}
 	if t.CleanupScanning != nil {
 		s.CleanupScanning = t.CleanupScanning
@@ -21064,6 +21077,13 @@ func ProjectsRemove(cx *core.Scope) string { return For(cx).ProjectsRemove() }
 // ProjectsRemove is the package's ProjectsRemove in the language of msgs.
 func (msgs Messages) ProjectsRemove() string { return msgs.text(textProjectsRemove) }
 
+// ProjectsSaved says "Project saved"
+// in the language the app shows under cx.
+func ProjectsSaved(cx *core.Scope) string { return For(cx).ProjectsSaved() }
+
+// ProjectsSaved is the package's ProjectsSaved in the language of msgs.
+func (msgs Messages) ProjectsSaved() string { return msgs.text(textProjectsSaved) }
+
 // SchedulesEmpty says "No schedules yet"
 // in the language the app shows under cx.
 func SchedulesEmpty(cx *core.Scope) string { return For(cx).SchedulesEmpty() }
@@ -23830,6 +23850,51 @@ func FleetOpenLane(cx *core.Scope) string { return For(cx).FleetOpenLane() }
 
 // FleetOpenLane is the package's FleetOpenLane in the language of msgs.
 func (msgs Messages) FleetOpenLane() string { return msgs.text(textFleetOpenLane) }
+
+// FleetArenaLaneCount says "{count, plural, one {# lane} other {# lanes}}"
+// in the language the app shows under cx.
+func FleetArenaLaneCount(cx *core.Scope, count int) string { return For(cx).FleetArenaLaneCount(count) }
+
+// FleetArenaLaneCount is the package's FleetArenaLaneCount in the language of msgs.
+func (msgs Messages) FleetArenaLaneCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.FleetArenaLaneCount(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].FleetArenaLaneCount; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" lane")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" lanes")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString("レーン")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 条并行分支")
+			}
+			return b.String()
+		}
+	}
+}
 
 // CleanupFacetMerged says "Merged"
 // in the language the app shows under cx.

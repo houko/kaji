@@ -362,7 +362,7 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 		ws := laneResp.Workspace
 		ws.ArenaGroupID = groupID
 		ws.ArenaPrompt = prompt
-		ws.BoardStatus = protocol.BoardInProgress
+		// No explicit board status: the lane's column follows its agent, In Progress while it runs and In Review once it finishes, instead of staying In Progress for good.
 		if saved, err := d.store.SaveWorkspace(ws); err == nil {
 			ws = saved
 			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
