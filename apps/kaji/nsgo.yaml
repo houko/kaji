@@ -2,10 +2,12 @@ name: Kaji
 id: dev.yldm.kaji
 version: 0.1.0
 
-# Sources are assets/kaji-icon-*.svg; dev builds pick up assets/AppIcon-dev.icns and assets/Icon-dev.png (amber helm) on their own.
+# Sources are assets/kaji-icon-*.svg; dev builds pick up assets/AppIcon-dev.icns and assets/Icon-dev.png (amber helm) on their own. Icon.png is full bleed (kaji-icon-ios*.svg) because iOS rounds the icon itself and shows transparent corners black; Windows and Linux keep the inset rounded tile.
 icon:
   apple: assets/AppIcon.icns
   png: assets/Icon.png
+  windows: assets/IconDesktop.png
+  linux: assets/IconDesktop.png
   android:
     foreground: assets/IconForeground.png
     background: "#E9EEF5"
@@ -13,6 +15,9 @@ icon:
 
 dev:
   target: native
+  icon:
+    windows: assets/IconDesktop-dev.png
+    linux: assets/IconDesktop-dev.png
 
 build:
   output: dist

@@ -356,7 +356,7 @@ func TestKajiAcceptShellNavigation(t *testing.T) {
 	app.WaitFor("id:tabbar", 3*time.Second)
 	app.Settle()
 	app.Screenshot("shell-nav/16-compact-home")
-	pressMobileTab(app, 2)
+	pressMobileTab(app, 3)
 	app.WaitFor("id:more-surface", 3*time.Second)
 	app.Settle()
 	app.Screenshot("shell-nav/17-compact-more")

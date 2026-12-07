@@ -547,19 +547,17 @@ func TestKajiOrcaBotsJapaneseAndMobileVisual(t *testing.T) {
 	}
 	mob.Press("id:btn-mobile-back")
 	mob.WaitFor("id:bots-hub-list", 5*time.Second)
-	pressMobileTab(mob, 2)
-	mob.WaitFor("id:more-bots", 5*time.Second)
-	mob.Settle()
-	mob.Screenshot("orca-bots/mobile-03-more")
-
-	// Tap More -> Bots -> test Bots Hub list, back button, and responsive New Bot dialog on 390x844
-	mob.Press("id:more-bots")
-	mob.WaitFor("id:screen-bots", 5*time.Second)
-	mob.WaitFor("id:btn-mobile-back", 5*time.Second)
-	// The bot opened from the sidebar is still selected; back returns to the list of bots.
-	if mob.Exists("id:bot-workspace") {
-		mob.Press("id:btn-mobile-back")
+	// Bots is the tab bar's third tab, which keeps the list of bots back returned to.
+	mob.WaitFor("id:tab-bar", 5*time.Second)
+	if !mob.Find(mobileTabSelector(2)).Props.Selected {
+		t.Fatal("the list of bots should select the Bots tab")
 	}
+	mob.WaitForGone("id:btn-mobile-back", 3*time.Second)
+	mob.Settle()
+	mob.Screenshot("orca-bots/mobile-03-bots-tab")
+	pressMobileTab(mob, 0)
+	pressMobileTab(mob, 2)
+	mob.WaitFor("id:screen-bots", 5*time.Second)
 	mob.WaitFor("id:bots-hub-list", 5*time.Second)
 	mob.Settle()
 	mob.Screenshot("orca-bots/mobile-04-bots-hub")

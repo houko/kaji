@@ -144,7 +144,7 @@ func TestKajiAcceptMobileI18nPhone(t *testing.T) {
 	app.WaitFor("id:home-surface", 5*time.Second)
 	app.WaitFor("id:tabbar", 3*time.Second)
 	tabSelected(t, app, "tab-home")
-	for i := range 3 {
+	for i := range 4 {
 		localizedLabel(t, app, mobileTabSelector(i))
 	}
 	app.WaitFor("id:tab-bar >> text:主页", 3*time.Second)
@@ -224,13 +224,12 @@ func TestKajiAcceptMobileI18nPhone(t *testing.T) {
 	shot("09-home-dispatch")
 
 	// 8. More lists every destination; each opens in its place and back returns to the list.
-	pressMobileTab(app, 2)
+	pressMobileTab(app, 3)
 	app.WaitFor("id:more-surface", 3*time.Second)
-	app.WaitFor("id:more-bots", 5*time.Second)
+	app.WaitFor("id:more-fleet", 5*time.Second)
 	acceptLocalized(t, app, "more", w)
 	shot("10-more")
 	for _, dest := range []struct{ item, screen, name string }{
-		{"more-bots", "id:screen-bots", "11-bots"},
 		{"more-fleet", "id:screen-fleet", "12-fleet"},
 		{"more-automations", "id:automations-surface", "13-automations"},
 		{"more-projects", "id:screen-projects", "14-projects"},

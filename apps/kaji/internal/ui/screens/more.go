@@ -29,12 +29,6 @@ func MoreScreen(cx *core.Scope, app *state.AppState) core.Node {
 						Style:  core.Style{Padding: core.Edges{Top: 12, Right: 16, Bottom: 32, Left: 16}, Gap: 24},
 						Children: []core.Node{
 							ui.FormSection{Children: []core.Node{
-								core.Show{
-									When: app.Bots.Enabled,
-									Then: func(cx *core.Scope) core.Node {
-										return item("more-bots", lucide.Bot, func() string { return locales.BotsSectionTitle(cx) }, open(state.NavBotHub))
-									},
-								},
 								item("more-fleet", lucide.LayoutGrid, func() string { return locales.NavFleet(cx) }, open(state.NavFleet)),
 								item("more-automations", lucide.Timer, func() string { return locales.NavAutomations(cx) }, open(state.NavAutomations)),
 								item("more-projects", lucide.FolderGit2, func() string { return locales.NavProjects(cx) }, open(state.NavProjects)),

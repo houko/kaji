@@ -51,7 +51,7 @@ func startMobileShellApp(t *testing.T) (*nsgotest.App, *client.Client, string) {
 // tabSelected fails the test unless the tab bar selects tab.
 func tabSelected(t *testing.T, app *nsgotest.App, tab string) {
 	t.Helper()
-	i := map[string]int{"tab-home": 0, "tab-spaces": 1, "tab-more": 2}[tab]
+	i := map[string]int{"tab-home": 0, "tab-spaces": 1, "tab-bots": 2, "tab-more": 3}[tab]
 	app.WaitUntil(3*time.Second, func() bool { return app.Find(mobileTabSelector(i)).Props.Selected })
 }
 
@@ -104,7 +104,7 @@ func TestKajiMobileShell(t *testing.T) {
 	}
 
 	// 3. More lists every destination and host action by name; Fleet opens in its place and back returns to the list, then Home.
-	pressMobileTab(app, 2)
+	pressMobileTab(app, 3)
 	app.WaitFor("id:more-surface", 3*time.Second)
 	tabSelected(t, app, "tab-more")
 	for _, item := range []string{"Agent Fleet", "Automations", "Projects", "Usage", "Settings", "Pair device", "Add host"} {

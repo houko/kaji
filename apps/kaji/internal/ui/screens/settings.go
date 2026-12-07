@@ -1279,7 +1279,16 @@ func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, ti
 		w := cx.Env().Window().Width
 		return w > 0 && w < theme.CompactBreakpoint
 	})
-	underMore := func() bool { return app.Shell.MobileTab() == state.MobileTabMore && !app.Shell.MoreOpen.Get() }
+	// A phone shows back on a page below a tab's root: one of More's destinations, or an open bot or group.
+	underMore := func() bool {
+		switch app.Shell.MobileTab() {
+		case state.MobileTabMore:
+			return !app.Shell.MoreOpen.Get()
+		case state.MobileTabBots:
+			return app.Bots.DetailOpen()
+		}
+		return false
+	}
 	var right []core.Node
 	if trailing != nil {
 		right = append(right, trailing)

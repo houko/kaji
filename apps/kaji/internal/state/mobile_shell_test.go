@@ -134,8 +134,8 @@ func TestMobileOriginLeavesTheWideSidebar(t *testing.T) {
 func TestMobileBackLeavesABotForTheBotList(t *testing.T) {
 	s := newMobileTestState(t)
 	sh := s.Shell
-	sh.SelectMobileTab(MobileTabMore)
-	sh.OpenMoreDestination(NavBotHub)
+	sh.SelectMobileTab(MobileTabBots)
+	wantMobile(t, s, "bots tab", MobileTabBots, NavBotHub, false)
 	if sh.MobileBarHidden() {
 		t.Fatal("the list of bots should keep the tab bar")
 	}
@@ -147,12 +147,12 @@ func TestMobileBackLeavesABotForTheBotList(t *testing.T) {
 		if !sh.MobileBack() || sel.GetUntracked() != "" {
 			t.Fatal("back on a bot or group should return to the list of bots")
 		}
-		wantMobile(t, s, "bot list", MobileTabMore, NavBotHub, false)
+		wantMobile(t, s, "bot list", MobileTabBots, NavBotHub, false)
 	}
-	sh.MobileBack()
-	if !sh.MoreOpen.GetUntracked() {
-		t.Fatal("back from the list of bots should show More's list")
+	if !sh.MobileBack() {
+		t.Fatal("back from the list of bots should go somewhere")
 	}
+	wantMobile(t, s, "home", MobileTabHome, NavHome, false)
 }
 
 func TestMobileBackLeavesASettingsPageForTheSectionList(t *testing.T) {
