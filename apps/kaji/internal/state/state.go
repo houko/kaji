@@ -440,8 +440,12 @@ type AppState struct {
 	// scheduleRunsFor is the schedule whose history ScheduleRuns shows, and scheduleRunsSeq the newest load of it, so an older reply never replaces a newer one.
 	scheduleRunsFor string
 	scheduleRunsSeq uint64
-	closed          bool
-	tsync           *timelineSync
+	// workflowsSeq numbers RefreshWorkflows loads so an older reply never replaces a newer one; workflowRunSeq numbers the run states UpsertWorkflowRun applied and workflowRunAt holds each run's latest, so a load that began before a run's push or reply keeps that newer state.
+	workflowsSeq   uint64
+	workflowRunSeq uint64
+	workflowRunAt  map[string]uint64
+	closed         bool
+	tsync          *timelineSync
 	// subagentTimelines holds provider subagent transcripts keyed by parent agent and subagent id; created lazily.
 	subagentTimelines map[string]*core.Signal[[]protocol.TimelineRow]
 	subagentViewer    *core.Signal[SubagentRef]

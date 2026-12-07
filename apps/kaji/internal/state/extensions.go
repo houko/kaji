@@ -165,16 +165,52 @@ func (s *AppState) RefreshWorkflows() {
 	if cl == nil {
 		return
 	}
+	s.mu.Lock()
+	s.workflowsSeq++
+	seq, runMark := s.workflowsSeq, s.workflowRunSeq
+	s.mu.Unlock()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		wfs, _ := cl.ListWorkflows(ctx)
 		runs, _ := cl.ListWorkflowRuns(ctx, "", 30)
 		s.Scope.Post(func() {
+			s.mu.Lock()
+			latest := seq == s.workflowsSeq
+			newer := map[string]bool{}
+			for id, at := range s.workflowRunAt {
+				switch {
+				case at > runMark:
+					newer[id] = true
+				case latest:
+					// The loaded list already carries this state.
+					delete(s.workflowRunAt, id)
+				}
+			}
+			s.mu.Unlock()
+			if !latest {
+				return
+			}
 			s.Workflows.Set(wfs)
-			s.WorkflowRuns.Set(runs)
+			s.WorkflowRuns.Set(mergeLoadedWorkflowRuns(runs, s.WorkflowRuns.GetUntracked(), newer))
 		})
 	}()
+}
+
+// mergeLoadedWorkflowRuns is the run list loaded from the daemon with the runs in current that newer names kept as they are: a run pushed or started while the list loaded is newer than the loaded copy, or missing from it.
+func mergeLoadedWorkflowRuns(loaded, current []protocol.WorkflowRun, newer map[string]bool) []protocol.WorkflowRun {
+	merged := slices.Clone(loaded)
+	for _, cur := range current {
+		if !newer[cur.ID] {
+			continue
+		}
+		if i := slices.IndexFunc(merged, func(r protocol.WorkflowRun) bool { return r.ID == cur.ID }); i >= 0 {
+			merged[i] = cur
+		} else {
+			merged = append([]protocol.WorkflowRun{cur}, merged...)
+		}
+	}
+	return merged
 }
 
 // RefreshTunnelsAndHub loads tunnel states, hub hosts, push devices, and speech status. It may be called from any goroutine (daemon events and action goroutines call it); the selected workspace is read on the graph goroutine through Scope.Post.
@@ -210,6 +246,13 @@ func (s *AppState) refreshTunnelsAndHub() {
 
 // UpsertWorkflowRun inserts or updates a live workflow run from daemon push events.
 func (s *AppState) UpsertWorkflowRun(run protocol.WorkflowRun) {
+	s.mu.Lock()
+	s.workflowRunSeq++
+	if s.workflowRunAt == nil {
+		s.workflowRunAt = map[string]uint64{}
+	}
+	s.workflowRunAt[run.ID] = s.workflowRunSeq
+	s.mu.Unlock()
 	s.WorkflowRuns.Update(func(list []protocol.WorkflowRun) []protocol.WorkflowRun {
 		out := append([]protocol.WorkflowRun(nil), list...)
 		for i := range out {
