@@ -690,6 +690,13 @@ func shortcutsDialog(cx *core.Scope, app *state.AppState) core.Node {
 			app.ShortcutsDialogOpen.Set(open)
 		},
 		Children: []core.Node{
+			// The key that opened the dialog closes it again (shortcuts.dialog.toggle): the app-wide binding rests while the dialog covers the window, so the dialog binds the key itself.
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				if combo := app.Shell.ShortcutCombo("shortcuts.dialog.toggle"); combo != "" {
+					cx.OnKeyWith(combo, core.KeyOptions{When: core.KeyAlways}, func() { app.ShortcutsDialogOpen.Set(false) })
+				}
+				return core.Group{}
+			}),
 			core.View{
 				Style: core.Style{Gap: 8, MinWidth: core.Pt(360)},
 				Children: []core.Node{

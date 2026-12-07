@@ -198,6 +198,14 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		},
 	}
 
+	// The key that opened the palette closes it again (command-center.toggle): the app-wide binding rests while the palette's modal covers the window, so the palette binds the key itself.
+	toggleKey := core.Dynamic(func(cx *core.Scope) core.Node {
+		if combo := sh.ShortcutCombo("command-center.toggle"); combo != "" {
+			cx.OnKeyWith(combo, core.KeyOptions{When: core.KeyAlways}, func() { app.CommandOpen.Set(false) })
+		}
+		return core.Group{}
+	})
+
 	onSelect := func(id string) {
 		app.CommandOpen.Set(false)
 		wsID := app.SelectedWorkspaceID.GetUntracked()
@@ -470,7 +478,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 				Query:         func() *string { q := query.Get(); return &q },
 				OnQueryChange: onQuery,
 				Filter:        filter,
-				Header:        core.Group{digitKeys, slotKeys},
+				Header:        core.Group{digitKeys, slotKeys, toggleKey},
 				RenderItem:    func(e base.CommandEntry) core.Node { return commandRow(cx, e) },
 				Placeholder:   placeholder,
 				EmptyText:     locales.CommandNoResults(cx),

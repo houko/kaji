@@ -439,12 +439,17 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 	return h
 }
 
-// Show opens Home; with dispatch its dispatch bar takes the keyboard focus (workspace.new).
+// Show opens Home; with dispatch its dispatch bar takes the keyboard focus (workspace.new). Before the first project or workspace Home has no dispatch bar, so dispatch opens the new workspace dialog that Home's Add project opens.
 func (h *HomeState) Show(dispatch bool) {
 	h.app.ActiveNav.Set(NavHome)
-	if dispatch {
-		h.FocusDispatch.Set(true)
+	if !dispatch {
+		return
 	}
+	if len(h.app.Projects.GetUntracked()) == 0 && len(h.app.Workspaces.GetUntracked()) == 0 {
+		h.app.NewWorkspaceOpen.Set(true)
+		return
+	}
+	h.FocusDispatch.Set(true)
 }
 
 // ShowFiltered opens Home on section key alone (Filter).

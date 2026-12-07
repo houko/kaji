@@ -268,7 +268,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				{
 					Label: locales.MenuView(cx),
 					Items: []desktop.MenuItem{
-						{Label: locales.CommandCenter(cx), Shortcut: key("command-center.toggle"), OnSelect: func() { app.CommandOpen.Set(true) }},
+						{Label: locales.CommandCenter(cx), Shortcut: key("command-center.toggle"), OnSelect: func() { runAction(cx, app, "command-center.toggle") }},
 						{Label: locales.SidebarToggle(cx), Shortcut: key("sidebar.toggle.left"), OnSelect: func() { app.SidebarOpen.Update(func(v bool) bool { return !v }) }},
 						{Label: locales.ExplorerToggle(cx), Shortcut: key("sidebar.toggle.right"), OnSelect: func() { app.ExplorerOpen.Update(func(v bool) bool { return !v }) }},
 						{Label: locales.ShellFocusMode(cx), OnSelect: func() { app.Shell.ToggleFocusMode() }},
