@@ -1367,8 +1367,6 @@ navHome:
   message: "Home"
 navMore:
   message: "More"
-navNew:
-  message: "New"
 navSpaces:
   message: "Spaces"
   description: The phone tab bar tab that lists the workspaces.

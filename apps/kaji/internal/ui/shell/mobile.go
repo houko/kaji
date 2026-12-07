@@ -82,15 +82,19 @@ func mobileTabBar(cx *core.Scope, app *state.AppState) core.Node {
 				Children: []core.Node{
 					tab("tab-home", state.MobileTabHome, lucide.House, func() string { return locales.NavHome(cx) }, needsYou),
 					tab("tab-spaces", state.MobileTabSpaces, lucide.LayoutList, func() string { return locales.NavSpaces(cx) }, nil),
-					// ＋ is an action, not a page: it opens the dispatch sheet over the page that shows. It has a tab's shape and color so the four slots weigh the same and the bar stays symmetric; only the tabs show a selected state.
-					base.Button{
-						TestID:    "tab-new",
-						LabelFunc: func() string { return locales.NewWorkspace(cx) },
-						OnPress:   func(core.PressEvent) { sh.DispatchSheetOpen.Set(true) },
-						StyleFunc: func() core.Style { s := tabStyle(); s.Selected = nil; return s },
+					// ＋ is an action, not a page: it opens the dispatch sheet over the page that shows.
+					core.View{
+						Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 						Children: []core.Node{
-							ui.Icon(lucide.SquarePlus, 22, ui.Inherited),
-							core.Text{ContentFunc: func() string { return locales.NavNew(cx) }, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FontWeight: ui.Medium})},
+							ui.Button{
+								TestID:    "tab-new",
+								Icon:      lucide.Plus,
+								Variant:   ui.ButtonPrimary,
+								Side:      40,
+								LabelFunc: func() string { return locales.NewWorkspace(cx) },
+								OnPress:   func() { sh.DispatchSheetOpen.Set(true) },
+								Style:     core.Style{CornerRadius: 20},
+							},
 						},
 					},
 					tab("tab-more", state.MobileTabMore, lucide.Ellipsis, func() string { return locales.NavMore(cx) }, nil),

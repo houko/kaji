@@ -1354,8 +1354,6 @@ navHome:
   message: "主页"
 navMore:
   message: "更多"
-navNew:
-  message: "新建"
 navSpaces:
   message: "空间"
   description: The phone tab bar tab that lists the workspaces.
