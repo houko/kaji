@@ -136,6 +136,8 @@ type ShellUIState struct {
 	// MoreOpen shows the compact layout's More list (MobileTab). mobileFrom is the root page back from a workspace returns to (watchMobileOrigin).
 	MoreOpen   *core.Signal[bool]
 	mobileFrom mobileOrigin
+	// MoreDetailOpen shows the detail page of one of More's screens in the compact layout, pushed over that screen's list: a Settings section's page or a project's details. Back returns to the list.
+	MoreDetailOpen *core.Signal[bool]
 
 	OnboardingOpen *core.Signal[bool]
 	OnboardingStep *core.Signal[int]
@@ -208,6 +210,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		FocusAttentionSlot:        core.NewSignal(cx, false),
 		FocusComposer:             core.NewSignal(cx, false),
 		MoreOpen:                  core.NewSignal(cx, false),
+		MoreDetailOpen:          core.NewSignal(cx, false),
 		mobileFrom:                mobileOrigin{tab: MobileTabHome, nav: NavHome},
 		OnboardingOpen:            core.NewSignal(cx, false),
 		OnboardingStep:            core.NewSignal(cx, OnboardingAppearance),

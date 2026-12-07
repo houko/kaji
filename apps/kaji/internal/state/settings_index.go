@@ -252,6 +252,9 @@ func (s *AppState) OpenSetting(id string) {
 		section, setting := ResolveSetting(id)
 		s.SettingsSection.Set(section)
 		s.highlightSetting(setting)
+		if s.Shell != nil {
+			s.Shell.MoreDetailOpen.Set(true)
+		}
 	}
 	s.ActiveNav.Set(NavSettings)
 }

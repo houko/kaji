@@ -14,13 +14,15 @@ import (
 )
 
 // botsSidebarSection renders the collapsible Orca Bots & Bot Groups list in the left sidebar.
-// It is hidden automatically when Bots are disabled in Settings.
-func botsSidebarSection(cx *core.Scope, app *state.AppState, onDismiss func()) core.Node {
+// It is hidden automatically when Bots are disabled in Settings, and on the phone's Spaces page while there are no bots or groups, since More → Bots creates them there.
+func botsSidebarSection(cx *core.Scope, app *state.AppState, onDismiss func(), compact bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	collapsed := core.NewSignal(cx, false)
 
 	return core.Show{
-		When: app.Bots.Enabled,
+		When: func() bool {
+			return app.Bots.Enabled() && (!compact || len(app.Bots.SortedBots()) > 0 || len(app.Bots.Groups.Get()) > 0)
+		},
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
 				TestID: "sidebar-bots-section",

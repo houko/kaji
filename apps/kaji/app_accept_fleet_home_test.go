@@ -133,7 +133,9 @@ func TestKajiAcceptFleetHome(t *testing.T) {
 	// Done on a lane moves it on the daemon, and its status badge follows.
 	app.Press("id:fleet-lane-" + searchID + " >> role:button >> text:Done")
 	app.WaitUntil(5*time.Second, func() bool { return e.workspace(searchID).BoardStatus == protocol.BoardDone })
-	app.WaitUntil(3*time.Second, func() bool { return len(app.Query("id:fleet-lane-"+searchID+" >> text:Done")) >= 2 })
+	// The badge reads Done, and the Done button, which would move it to where it already is, is gone.
+	app.WaitForGone("id:fleet-lane-"+searchID+" >> role:button >> text:Done", 3*time.Second)
+	app.WaitFor("id:fleet-lane-"+searchID+" >> text:Done", 3*time.Second)
 	if app.Exists("id:fleet-lane-" + searchID + " >> text:Todo") {
 		t.Fatal("the lane's badge still reads To do after Done moved it")
 	}

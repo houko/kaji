@@ -238,7 +238,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 							TestID:   "btn-fleet-launch-arena-mobile",
 							TextFunc: func() string { return locales.FleetLaunchArena(cx) },
 							Icon:     lucide.GitFork,
-							Variant:  ui.ButtonPrimary,
+							Variant:  ui.ButtonSecondary,
 							Size:     ui.SizeSmall,
 							OnPress:  func() { app.ArenaLauncherOpen.Set(true) },
 						}
@@ -605,12 +605,11 @@ func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol
 							},
 							core.Text{
 								ContentFunc: func() string {
-									cur := item()
-									meta := cur.Branch
-									if meta == "" {
-										meta = cur.Cwd
+									// The branch names the lane; a workspace without one shows only its agents, never its directory path.
+									if b := item().Branch; b != "" {
+										return b + "  ·  " + agentSummary()
 									}
-									return meta + "  ·  " + agentSummary()
+									return agentSummary()
 								},
 								MaxLines:  1,
 								Style:     core.Style{FontSize: 11.5},
@@ -623,17 +622,28 @@ func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 				Children: []core.Node{
-					ui.Button{
-						TextFunc: func() string { return locales.BoardInReview(cx) },
-						Variant:  ui.ButtonGhost,
-						Size:     ui.SizeSmall,
-						OnPress:  func() { app.SetWorkspaceBoardStatus(item().ID, protocol.BoardInReview) },
+					// The badge already names the lane's status, so only the moves to another status are offered.
+					core.Show{
+						When: func() bool { return app.EffectiveBoardStatus(item()) != protocol.BoardInReview },
+						Then: func(cx *core.Scope) core.Node {
+							return ui.Button{
+								TextFunc: func() string { return locales.BoardInReview(cx) },
+								Variant:  ui.ButtonGhost,
+								Size:     ui.SizeSmall,
+								OnPress:  func() { app.SetWorkspaceBoardStatus(item().ID, protocol.BoardInReview) },
+							}
+						},
 					},
-					ui.Button{
-						TextFunc: func() string { return locales.BoardDone(cx) },
-						Variant:  ui.ButtonGhost,
-						Size:     ui.SizeSmall,
-						OnPress:  func() { app.SetWorkspaceBoardStatus(item().ID, protocol.BoardDone) },
+					core.Show{
+						When: func() bool { return app.EffectiveBoardStatus(item()) != protocol.BoardDone },
+						Then: func(cx *core.Scope) core.Node {
+							return ui.Button{
+								TextFunc: func() string { return locales.BoardDone(cx) },
+								Variant:  ui.ButtonGhost,
+								Size:     ui.SizeSmall,
+								OnPress:  func() { app.SetWorkspaceBoardStatus(item().ID, protocol.BoardDone) },
+							}
+						},
 					},
 					ui.Button{
 						TestID:   "fleet-open-" + w.ID,

@@ -130,6 +130,50 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 		return sw > 0 && sw < settingsListMinScreenWidth
 	})
 
+	// A phone window shows Settings the way the phone's own settings do: the sections as a grouped list, each opening its page in the list's place (state.ShellUIState.MoreDetailOpen), with back to the list. Shortcuts are left out where there is no keyboard.
+	phone := core.NewMemo(cx, func() bool {
+		w := cx.Env().Window().Width
+		return w > 0 && w < theme.CompactBreakpoint
+	})
+	pageOpen := app.Shell.MoreDetailOpen
+	listShown := func() bool { return phone.Get() && !pageOpen.Get() }
+	keyboard := func() bool {
+		switch cx.Env().Idiom() {
+		case core.IdiomDesktop, core.IdiomMac:
+			return true
+		}
+		return false
+	}
+	var phoneGroups []core.Node
+	for i := 0; i < len(state.SettingsSections); {
+		g := state.SettingsSections[i].Group
+		var rows []core.Node
+		for ; i < len(state.SettingsSections) && state.SettingsSections[i].Group == g; i++ {
+			sec := state.SettingsSections[i]
+			v := settingsSectionViews[sec.ID]
+			row := ui.FormRow{
+				TestID:    "settings-nav-" + sec.ID,
+				Icon:      v.icon,
+				TitleFunc: func() string { return v.label(cx) },
+				// A pressable row draws its own chevron.
+				OnPress: func() {
+					app.SettingsSection.Set(sec.ID)
+					pageOpen.Set(true)
+				},
+			}
+			if sec.ID == state.SettingsShortcuts {
+				rows = append(rows, core.Show{When: keyboard, Then: func(*core.Scope) core.Node { return row }})
+				continue
+			}
+			rows = append(rows, row)
+		}
+		section := ui.FormSection{Children: rows}
+		if g != "" {
+			section.TitleFunc = func() string { return settingsGroupLabel(cx, g) }
+		}
+		phoneGroups = append(phoneGroups, section)
+	}
+
 	// Pages are built as their section shows, each one's setting rows scrolled to and highlighted from here (settingItem).
 	scroll := &settingsScroll{scroll: &core.Ref{}, content: &core.Ref{}}
 	settingsScrollKey.Provide(cx, scroll)
@@ -149,9 +193,26 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 		Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		OnLayout: func(b core.Bounds) { screenWidth.Set(b.Size.Width) },
 		Children: []core.Node{
-			screenHeader(cx, app, lucide.Settings, func() string { return locales.NavSettings(cx) }, nil),
+			screenHeader(cx, app, lucide.Settings, func() string {
+				if phone.Get() && pageOpen.Get() {
+					return settingsSectionViews[app.SettingsSection.Get()].label(cx)
+				}
+				return locales.NavSettings(cx)
+			}, nil),
 			core.Show{
-				When: isCompact.Get,
+				When: listShown,
+				Then: func(cx *core.Scope) core.Node {
+					return core.Scroll{
+						TestID: "settings-section-list",
+						Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+						Children: []core.Node{
+							core.View{Style: core.Style{Padding: core.All(16), Gap: 20}, Children: phoneGroups},
+						},
+					}
+				},
+			},
+			core.Show{
+				When: func() bool { return isCompact.Get() && !phone.Get() },
 				Then: func(cx *core.Scope) core.Node {
 					return core.Scroll{
 						Horizontal: true,
@@ -165,44 +226,46 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 					}
 				},
 			},
-			core.View{
-				Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0)},
-				Children: []core.Node{
-					// Desktop settings category list
-					core.Show{
-						When: func() bool { return !isCompact.Get() },
-						Then: func(cx *core.Scope) core.Node {
-							return core.Scroll{
-								Style: core.Style{Width: core.Pt(210), FlexShrink: core.NoShrink, Borders: core.Edges{Right: 1}},
-								StyleFunc: func() core.Style {
-									return core.Style{Background: theme.SidebarSurface(cx), BorderColors: core.EdgeColors{Right: colors.Line()}}
-								},
-								Children: []core.Node{
-									core.View{Style: core.Style{Padding: core.Edges{Left: 8, Right: 8, Bottom: 8}, Gap: 2}, Children: listRows},
-								},
-							}
+			core.Show{When: func() bool { return !listShown() }, Then: func(cx *core.Scope) core.Node {
+				return core.View{
+					Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0)},
+					Children: []core.Node{
+						// Desktop settings category list
+						core.Show{
+							When: func() bool { return !isCompact.Get() },
+							Then: func(cx *core.Scope) core.Node {
+								return core.Scroll{
+									Style: core.Style{Width: core.Pt(210), FlexShrink: core.NoShrink, Borders: core.Edges{Right: 1}},
+									StyleFunc: func() core.Style {
+										return core.Style{Background: theme.SidebarSurface(cx), BorderColors: core.EdgeColors{Right: colors.Line()}}
+									},
+									Children: []core.Node{
+										core.View{Style: core.Style{Padding: core.Edges{Left: 8, Right: 8, Bottom: 8}, Gap: 2}, Children: listRows},
+									},
+								}
+							},
 						},
-					},
 
-					// Settings detail column (max 720pt)
-					core.Scroll{
-						Ref:   scroll.scroll,
-						Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
-						Children: []core.Node{
-							core.View{
-								Ref:   scroll.content,
-								Style: core.Style{Padding: core.All(16), AlignItems: core.AlignCenter},
-								Children: []core.Node{
-									core.View{
-										Style:    core.Style{Width: core.Pct(100), MaxWidth: core.Pt(720), Gap: 20},
-										Children: pages,
+						// Settings detail column (max 720pt)
+						core.Scroll{
+							Ref:   scroll.scroll,
+							Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
+							Children: []core.Node{
+								core.View{
+									Ref:   scroll.content,
+									Style: core.Style{Padding: core.All(16), AlignItems: core.AlignCenter},
+									Children: []core.Node{
+										core.View{
+											Style:    core.Style{Width: core.Pct(100), MaxWidth: core.Pt(720), Gap: 20},
+											Children: pages,
+										},
 									},
 								},
 							},
 						},
 					},
-				},
-			},
+				}
+			}},
 		},
 	}
 }
@@ -1192,13 +1255,17 @@ func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, ti
 			Direction:      core.Row,
 			AlignItems:     core.AlignCenter,
 			JustifyContent: core.JustifySpaceBetween,
-			Padding:        core.Symmetric(8, 12),
 			Borders:        core.Edges{Bottom: 1},
 			Gap:            8,
 			FlexShrink:     core.NoShrink,
 		},
 		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Surface(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+			st := core.Style{Padding: core.Symmetric(8, 12), Background: colors.Surface(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+			if isCompact.Get() {
+				// A phone navigation bar: at least 44pt tall, with the title at the page's 16pt inset.
+				st.Padding, st.MinHeight = core.Symmetric(0, 16), core.Pt(44)
+			}
+			return st
 		},
 		Children: []core.Node{
 			core.View{
@@ -1230,12 +1297,18 @@ func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, ti
 							}
 						},
 					},
-					ui.Icon(icon, 16, colors.Muted),
+					// A phone title stands alone, as in a navigation bar; the desktop keeps the section's glyph.
+					core.Show{When: func() bool { return !isCompact.Get() }, Then: func(cx *core.Scope) core.Node { return ui.Icon(icon, 16, colors.Muted) }},
 					core.Text{
 						ContentFunc: title,
 						MaxLines:    1,
-						Style:       core.Style{FontSize: 14, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)},
-						StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
+						Style:       core.Style{FlexShrink: core.Shrink(1)},
+						StyleFunc: func() core.Style {
+							if isCompact.Get() {
+								return core.Style{FontSize: 17, FontWeight: core.FontWeightSemibold, Color: colors.Text()}
+							}
+							return core.Style{FontSize: 14, FontWeight: core.FontWeightMedium, Color: colors.Text()}
+						},
 					},
 				},
 			},

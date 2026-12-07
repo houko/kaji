@@ -33,6 +33,8 @@ type listView struct {
 	cursor    func() string
 	modHeld   func() bool
 	onDismiss func()
+	// compact is the phone's Spaces page, where Home already shows that nothing needs you, so an empty Needs you group is left out.
+	compact bool
 }
 
 func (v View) Render(cx *core.Scope) core.Node {
@@ -51,7 +53,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		return sh.SidebarCursorRow()
 	}, nil)
 	modHeld := func() bool { return core.KeyHeld(cx, "mod") }
-	lv := listView{order: order.Get, cursor: cursor.Get, modHeld: modHeld, onDismiss: v.OnDismiss}
+	lv := listView{order: order.Get, cursor: cursor.Get, modHeld: modHeld, onDismiss: v.OnDismiss, compact: v.Compact}
 	isEmpty := func() bool {
 		for _, sec := range sections.Get() {
 			if len(sec.Workspaces) > 0 {
@@ -120,7 +122,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 								},
 							},
 							core.Show{When: func() bool { return !v.Compact }, Then: func(cx *core.Scope) core.Node { return homeRow(cx, app, v.OnDismiss) }},
-							botsSidebarSection(cx, app, v.OnDismiss),
+							botsSidebarSection(cx, app, v.OnDismiss, v.Compact),
 							core.Show{
 								When: isEmpty,
 								Then: func(cx *core.Scope) core.Node { return emptyList(cx, app) },
@@ -839,7 +841,7 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 			},
 		}
 	}
-	return core.View{
+	group := core.View{
 		TestID: "sidebar-group-" + item().Key,
 		Style:  core.Style{Gap: 2},
 		Children: []core.Node{
@@ -847,6 +849,10 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 			core.Show{When: func() bool { return !collapsed() }, Then: func(*core.Scope) core.Node { return list }},
 		},
 	}
+	if lv.compact && item().Kind == "inbox" && item().Name == state.InboxNeedsYou {
+		return core.Show{When: func() bool { return len(rows()) > 0 }, Then: func(*core.Scope) core.Node { return group }}
+	}
+	return group
 }
 
 // selectionBar is shown while workspaces are selected: count, select all, archive the selection, leave select mode.

@@ -252,22 +252,32 @@ func TestKajiAcceptMobileI18nPhone(t *testing.T) {
 		app.WaitFor("id:more-surface", 3*time.Second)
 	}
 
-	// 9. Settings: every section, the compact strip scrolling sideways; the language switches to Japanese live.
+	// 9. Settings: the list of sections, each section's page pushed over it and back; the language switches to Japanese live. A phone has no keyboard, so Shortcuts is not listed.
 	app.Press("id:more-settings")
-	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.WaitFor("id:settings-section-list", 3*time.Second)
+	app.WaitForGone("id:settings-nav-"+state.SettingsShortcuts, 3*time.Second)
 	for _, sec := range state.SettingsSections {
+		if sec.ID == state.SettingsShortcuts {
+			continue
+		}
+		app.ScrollIntoView("id:settings-nav-" + sec.ID)
 		app.Press("id:settings-nav-" + sec.ID)
 		app.WaitFor("id:settings-page-"+sec.ID, 3*time.Second)
 		if !slices.Contains(dataSections, sec.ID) {
 			acceptLocalized(t, app, "settings "+sec.ID, w)
 		}
+		app.Back()
+		app.WaitFor("id:settings-section-list", 3*time.Second)
 	}
+	app.ScrollIntoView("id:settings-nav-" + state.SettingsGeneral)
 	app.Press("id:settings-nav-" + state.SettingsGeneral)
 	app.WaitFor("id:settings-page-"+state.SettingsGeneral, 3*time.Second)
 	shot("15-settings-general")
 	app.Press("id:settings-language-select")
 	app.Press("role:option 日本語")
 	app.WaitUntil(5*time.Second, func() bool { v, _ := app.Storage().GetItem("kaji.language"); return strings.Contains(v, `"ja"`) })
+	app.Back()
+	app.WaitFor("id:settings-section-list", 3*time.Second)
 	app.Back()
 	app.WaitFor("id:more-surface", 3*time.Second)
 	app.WaitFor("id:tab-bar >> text:その他", 5*time.Second)

@@ -16,7 +16,7 @@ func newMobileTestState(t *testing.T) *AppState {
 	s.SidebarOpen = core.NewSignal(cx, false)
 	s.CompactLayout = core.NewSignal(cx, true)
 	s.Home = &HomeState{app: s, FocusDispatch: core.NewSignal(cx, false)}
-	s.Shell = &ShellUIState{app: s, MoreOpen: core.NewSignal(cx, false), mobileFrom: mobileOrigin{tab: MobileTabHome, nav: NavHome}}
+	s.Shell = &ShellUIState{app: s, MoreOpen: core.NewSignal(cx, false), MoreDetailOpen: core.NewSignal(cx, false), mobileFrom: mobileOrigin{tab: MobileTabHome, nav: NavHome}}
 	s.Shell.watchMobileOrigin(cx)
 	return s
 }
@@ -126,5 +126,28 @@ func TestMobileOriginLeavesTheWideSidebar(t *testing.T) {
 	s.ActiveNav.Set(NavFleet)
 	if !s.SidebarOpen.GetUntracked() {
 		t.Fatal("a wide window's sidebar should stay beside a destination")
+	}
+}
+
+func TestMobileBackLeavesASettingsPageForTheSectionList(t *testing.T) {
+	s := newMobileTestState(t)
+	sh := s.Shell
+	sh.SelectMobileTab(MobileTabMore)
+	sh.OpenMoreDestination(NavSettings)
+	sh.MoreDetailOpen.Set(true)
+	if !sh.MobileBack() || sh.MoreDetailOpen.GetUntracked() {
+		t.Fatal("back on a Settings page should return to the list of sections")
+	}
+	wantMobile(t, s, "Settings list", MobileTabMore, NavSettings, false)
+	sh.MobileBack()
+	if !sh.MoreOpen.GetUntracked() {
+		t.Fatal("back from the list of sections should show More's list")
+	}
+
+	// Opening Settings again starts at the list, not the page left open before.
+	sh.MoreDetailOpen.Set(true)
+	sh.OpenMoreDestination(NavSettings)
+	if sh.MoreDetailOpen.GetUntracked() {
+		t.Fatal("opening Settings from More should show the list of sections")
 	}
 }

@@ -63,6 +63,7 @@ func (sh *ShellUIState) SelectMobileTab(tab MobileTab) {
 // OpenMoreDestination opens one of More's screens in place of its list.
 func (sh *ShellUIState) OpenMoreDestination(nav NavSection) {
 	sh.MoreOpen.Set(false)
+	sh.MoreDetailOpen.Set(false)
 	sh.app.ActiveNav.Set(nav)
 }
 
@@ -73,7 +74,7 @@ func (sh *ShellUIState) MobileBackTakes() bool {
 	})
 }
 
-// MobileBack goes up one level in the compact layout and reports whether it went anywhere: a workspace returns to the page it was opened from, Spaces and More to Home, and one of More's screens to More's list. It only navigates; no agent stops.
+// MobileBack goes up one level in the compact layout and reports whether it went anywhere: a workspace returns to the page it was opened from, Spaces and More to Home, a Settings section's page or a project's details to the list it opened from, and one of More's screens to More's list. It only navigates; no agent stops.
 func (sh *ShellUIState) MobileBack() bool {
 	return core.Untracked(sh.app.Scope, func() bool {
 		if sh.MobileWorkspaceShown() {
@@ -88,6 +89,8 @@ func (sh *ShellUIState) MobileBack() bool {
 		switch {
 		case sh.app.SidebarOpen.Get() || sh.MoreOpen.Get():
 			sh.SelectMobileTab(MobileTabHome)
+		case isMoreDestination(sh.app.ActiveNav.Get()) && sh.MoreDetailOpen.Get():
+			sh.MoreDetailOpen.Set(false)
 		case isMoreDestination(sh.app.ActiveNav.Get()):
 			sh.SelectMobileTab(MobileTabMore)
 		default:

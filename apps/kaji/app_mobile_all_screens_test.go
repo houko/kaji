@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -134,15 +135,18 @@ func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
 
 	// 7. More -> Settings (General + Providers + Daemon).
 	app.Press("id:more-settings")
-	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.WaitFor("id:settings-section-list", 3*time.Second)
 	app.Settle()
-	app.Screenshot("mobile-all/11-settings-general")
-	app.Press("id:settings-nav-providers")
-	app.Settle()
-	app.Screenshot("mobile-all/12-settings-providers")
-	app.Press("id:settings-nav-daemon")
-	app.Settle()
-	app.Screenshot("mobile-all/13-settings-daemon")
+	app.Screenshot("mobile-all/10b-settings-list")
+	for i, sec := range []string{"general", "providers", "daemon"} {
+		app.ScrollIntoView("id:settings-nav-" + sec)
+		app.Press("id:settings-nav-" + sec)
+		app.WaitFor("id:settings-page-"+sec, 3*time.Second)
+		app.Settle()
+		app.Screenshot(fmt.Sprintf("mobile-all/%d-settings-%s", 11+i, sec))
+		app.Back()
+		app.WaitFor("id:settings-section-list", 3*time.Second)
+	}
 	app.Back()
 	app.WaitFor("id:more-surface", 3*time.Second)
 

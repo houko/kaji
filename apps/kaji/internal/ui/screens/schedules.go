@@ -713,12 +713,8 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 									core.Show{
 										When: func() bool { return len(app.Schedules.Get()) == 0 && !showForm.Get() },
 										Then: func(cx *core.Scope) core.Node {
-											return centeredEmpty(cx, lucide.Clock, func() string { return locales.SchedulesEmpty(cx) },
-												ui.Button{
-													TextFunc: func() string { return locales.SchedulesCreate(cx) },
-													Variant:  ui.ButtonGhost,
-													OnPress:  openCreate,
-												})
+											// The header's New schedule button is the empty state's action.
+											return centeredEmpty(cx, lucide.Clock, func() string { return locales.SchedulesEmpty(cx) }, nil)
 										},
 										Else: func(cx *core.Scope) core.Node {
 											return core.View{

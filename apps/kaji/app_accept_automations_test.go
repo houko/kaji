@@ -94,8 +94,9 @@ func TestKajiAcceptAutomations(t *testing.T) {
 	app.Settle()
 	app.Screenshot("accept-automations-01-schedules-empty")
 
-	// The empty state's own button opens the form.
-	app.Press("id:screen-schedules >> text:New schedule")
+	// The empty state has no button of its own: the header's New schedule opens the form.
+	app.WaitForGone("id:screen-schedules >> role:button >> text:New schedule", 3*time.Second)
+	app.Press("id:schedules-new-btn")
 	app.WaitFor("id:sched-name", 3*time.Second)
 	// Name and prompt are required.
 	app.Press("id:sched-create-submit")
