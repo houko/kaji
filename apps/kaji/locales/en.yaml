@@ -4123,6 +4123,8 @@ botsPausedBadge:
   message: Paused
 botsLookAround:
   message: Look around
+botsLookAroundDone:
+  message: "Look around: {new} new, {open} open"
 botsLookAroundTitle:
   message: Suggestions from Look Around
 botsLookAroundEmpty:
@@ -4169,6 +4171,10 @@ botsMemoryTitle:
   message: Memory (MEMORY.md)
 botsMemoryUpkeep:
   message: Run memory upkeep
+botsMemoryUpkeepDone:
+  message: "Memory tidied"
+botsMemoryUpkeepTidy:
+  message: "Memory is already tidy"
 botsMemoryUndo:
   message: Undo last memory edit
 botsTopicsTitle:

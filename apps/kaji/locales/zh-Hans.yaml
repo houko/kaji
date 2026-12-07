@@ -4066,6 +4066,8 @@ botsPausedBadge:
   message: 已暂停
 botsLookAround:
   message: 巡检建议
+botsLookAroundDone:
+  message: "巡检完成：新增 {new} 条建议，共 {open} 条待处理"
 botsLookAroundTitle:
   message: 巡检发现的建议
 botsLookAroundEmpty:
@@ -4112,6 +4114,10 @@ botsMemoryTitle:
   message: 记忆 (MEMORY.md)
 botsMemoryUpkeep:
   message: 整理记忆
+botsMemoryUpkeepDone:
+  message: "记忆已整理"
+botsMemoryUpkeepTidy:
+  message: "记忆已经很整洁，无需改动"
 botsMemoryUndo:
   message: 撤销上次记忆修改
 botsTopicsTitle:

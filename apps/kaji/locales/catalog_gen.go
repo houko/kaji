@@ -343,6 +343,7 @@ var Parameters = map[string][]string{
 	"ShellUnpushedCommits":              {"count"},
 	"ShellLocalFilesAtRisk":             {"count", "paths"},
 	"ShellUseProfile":                   {"name"},
+	"BotsLookAroundDone":                {"new_", "open"},
 	"BotsDeleteTitle":                   {"name"},
 	"BotsGroupClearDetail":              {"name"},
 	"FleetLaneApprovalSummary":          {"total", "attn"},
@@ -659,6 +660,7 @@ type Translation struct {
 	ShellUnpushedCommits              func(count int) string
 	ShellLocalFilesAtRisk             func(count int, paths string) string
 	ShellUseProfile                   func(name string) string
+	BotsLookAroundDone                func(new_ string, open string) string
 	BotsDeleteTitle                   func(name string) string
 	BotsGroupClearDetail              func(name string) string
 	FleetLaneApprovalSummary          func(total int, attn string) string
@@ -2427,6 +2429,8 @@ const (
 	textBotsSoulTitle
 	textBotsMemoryTitle
 	textBotsMemoryUpkeep
+	textBotsMemoryUpkeepDone
+	textBotsMemoryUpkeepTidy
 	textBotsMemoryUndo
 	textBotsTopicsTitle
 	textBotsSkillsTitle
@@ -4375,6 +4379,8 @@ var keyOfText = [numTexts]string{
 	"botsSoulTitle",
 	"botsMemoryTitle",
 	"botsMemoryUpkeep",
+	"botsMemoryUpkeepDone",
+	"botsMemoryUpkeepTidy",
 	"botsMemoryUndo",
 	"botsTopicsTitle",
 	"botsSkillsTitle",
@@ -6321,6 +6327,8 @@ var textsEn = i18n.NewTexts(""+
 	"Soul (SOUL.md)"+
 	"Memory (MEMORY.md)"+
 	"Run memory upkeep"+
+	"Memory tidied"+
+	"Memory is already tidy"+
 	"Undo last memory edit"+
 	"Memory topics"+
 	"Abilities (skills)"+
@@ -8264,6 +8272,8 @@ var textsEn = i18n.NewTexts(""+
 		14,
 		18,
 		17,
+		13,
+		22,
 		21,
 		13,
 		18,
@@ -10210,6 +10220,8 @@ var textsJa = i18n.NewTexts(""+
 	"Soul (SOUL.md)"+
 	"メモリ (MEMORY.md)"+
 	"メモリ整理を実行"+
+	"メモリを整理しました"+
+	"メモリはすでに整理されています"+
 	"直前のメモリ変更を元に戻す"+
 	"メモリトピック"+
 	"スキル (skills)"+
@@ -12153,6 +12165,8 @@ var textsJa = i18n.NewTexts(""+
 		14,
 		21,
 		24,
+		30,
+		45,
 		39,
 		21,
 		18,
@@ -14099,6 +14113,8 @@ var textsZhHans = i18n.NewTexts(""+
 	"人设 (SOUL.md)"+
 	"记忆 (MEMORY.md)"+
 	"整理记忆"+
+	"记忆已整理"+
+	"记忆已经很整洁，无需改动"+
 	"撤销上次记忆修改"+
 	"记忆主题"+
 	"能力技能 (skills)"+
@@ -16042,6 +16058,8 @@ var textsZhHans = i18n.NewTexts(""+
 		16,
 		18,
 		12,
+		15,
+		36,
 		24,
 		12,
 		21,
@@ -17185,6 +17203,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ShellUseProfile != nil {
 		s.ShellUseProfile = t.ShellUseProfile
+	}
+	if t.BotsLookAroundDone != nil {
+		s.BotsLookAroundDone = t.BotsLookAroundDone
 	}
 	if t.BotsDeleteTitle != nil {
 		s.BotsDeleteTitle = t.BotsDeleteTitle
@@ -38951,6 +38972,32 @@ func BotsLookAround(cx *core.Scope) string { return For(cx).BotsLookAround() }
 // BotsLookAround is the package's BotsLookAround in the language of msgs.
 func (msgs Messages) BotsLookAround() string { return msgs.text(textBotsLookAround) }
 
+// BotsLookAroundDone says "Look around: {new} new, {open} open"
+// in the language the app shows under cx.
+func BotsLookAroundDone(cx *core.Scope, new_ string, open string) string {
+	return For(cx).BotsLookAroundDone(new_, open)
+}
+
+// BotsLookAroundDone is the package's BotsLookAroundDone in the language of msgs.
+func (msgs Messages) BotsLookAroundDone(new_ string, open string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsLookAroundDone(new_, open))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].BotsLookAroundDone; f != nil {
+			return f(new_, open)
+		}
+		switch lang {
+		case "", "en":
+			return "Look around: " + msgs.arg(new_) + " new, " + msgs.arg(open) + " open"
+		case "ja":
+			return "Look Around 完了：新しい提案 " + new_ + " 件、未対応 " + open + " 件"
+		case "zh-Hans":
+			return "巡检完成：新增 " + new_ + " 条建议，共 " + open + " 条待处理"
+		}
+	}
+}
+
 // BotsLookAroundTitle says "Suggestions from Look Around"
 // in the language the app shows under cx.
 func BotsLookAroundTitle(cx *core.Scope) string { return For(cx).BotsLookAroundTitle() }
@@ -39113,6 +39160,20 @@ func BotsMemoryUpkeep(cx *core.Scope) string { return For(cx).BotsMemoryUpkeep()
 
 // BotsMemoryUpkeep is the package's BotsMemoryUpkeep in the language of msgs.
 func (msgs Messages) BotsMemoryUpkeep() string { return msgs.text(textBotsMemoryUpkeep) }
+
+// BotsMemoryUpkeepDone says "Memory tidied"
+// in the language the app shows under cx.
+func BotsMemoryUpkeepDone(cx *core.Scope) string { return For(cx).BotsMemoryUpkeepDone() }
+
+// BotsMemoryUpkeepDone is the package's BotsMemoryUpkeepDone in the language of msgs.
+func (msgs Messages) BotsMemoryUpkeepDone() string { return msgs.text(textBotsMemoryUpkeepDone) }
+
+// BotsMemoryUpkeepTidy says "Memory is already tidy"
+// in the language the app shows under cx.
+func BotsMemoryUpkeepTidy(cx *core.Scope) string { return For(cx).BotsMemoryUpkeepTidy() }
+
+// BotsMemoryUpkeepTidy is the package's BotsMemoryUpkeepTidy in the language of msgs.
+func (msgs Messages) BotsMemoryUpkeepTidy() string { return msgs.text(textBotsMemoryUpkeepTidy) }
 
 // BotsMemoryUndo says "Undo last memory edit"
 // in the language the app shows under cx.

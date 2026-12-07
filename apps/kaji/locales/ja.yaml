@@ -4066,6 +4066,8 @@ botsPausedBadge:
   message: 停止中
 botsLookAround:
   message: Look Around
+botsLookAroundDone:
+  message: "Look Around 完了：新しい提案 {new} 件、未対応 {open} 件"
 botsLookAroundTitle:
   message: Look Around の提案
 botsLookAroundEmpty:
@@ -4112,6 +4114,10 @@ botsMemoryTitle:
   message: メモリ (MEMORY.md)
 botsMemoryUpkeep:
   message: メモリ整理を実行
+botsMemoryUpkeepDone:
+  message: "メモリを整理しました"
+botsMemoryUpkeepTidy:
+  message: "メモリはすでに整理されています"
 botsMemoryUndo:
   message: 直前のメモリ変更を元に戻す
 botsTopicsTitle:

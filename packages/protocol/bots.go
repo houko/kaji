@@ -479,11 +479,13 @@ type BotSuggestion struct {
 
 // BotLookAroundResult returns newly discovered read-only suggestions from a Look Around run.
 type BotLookAroundResult struct {
-	BotID       string          `json:"botId"`
-	AgentID     string          `json:"agentId,omitempty"`
-	Summary     string          `json:"summary"`
-	Suggestions []BotSuggestion `json:"suggestions"`
-	RanAt       time.Time       `json:"ranAt"`
+	BotID   string `json:"botId"`
+	AgentID string `json:"agentId,omitempty"`
+	Summary string `json:"summary"`
+	// NewSuggestions counts the suggestions this run added; Suggestions lists every open one.
+	NewSuggestions int             `json:"newSuggestions"`
+	Suggestions    []BotSuggestion `json:"suggestions"`
+	RanAt          time.Time       `json:"ranAt"`
 }
 
 // BotGroupRoutingMode controls which member bots reply when an owner message has no explicit @mention.

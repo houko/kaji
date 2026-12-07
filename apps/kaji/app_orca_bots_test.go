@@ -564,6 +564,8 @@ func TestKajiOrcaBotsJapaneseAndMobileVisual(t *testing.T) {
 	mob.Settle()
 	mob.Screenshot("orca-bots/mobile-04-bots-hub")
 
+	// A phone puts New bot and New group under the navigation bar's ＋.
+	mob.Press("id:bots-header-add")
 	mob.Press("id:bots-header-new-btn")
 	mob.WaitFor("id:new-bot-dialog", 5*time.Second)
 	mob.WaitFor("id:bot-template-use-pr-review", 5*time.Second)

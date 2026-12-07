@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -849,7 +850,12 @@ func (b *BotsState) RunMemoryUpkeep(botID string) {
 			}
 			cp := res.Snapshot
 			b.Memory.Set(&cp)
-			b.app.NotifyInfo(res.Summary)
+			// The daemon's summary is English or the model's diff, so the toast says what happened in the app's language.
+			if res.Changed {
+				b.app.NotifyInfo(locales.BotsMemoryUpkeepDone(b.app.Scope))
+			} else {
+				b.app.NotifyInfo(locales.BotsMemoryUpkeepTidy(b.app.Scope))
+			}
 		})
 	}()
 }
@@ -989,7 +995,7 @@ func (b *BotsState) RunLookAround(botID string) {
 				return
 			}
 			b.LoadBotDetails(botID)
-			b.app.NotifyInfo(res.Summary)
+			b.app.NotifyInfo(locales.BotsLookAroundDone(b.app.Scope, strconv.Itoa(res.NewSuggestions), strconv.Itoa(len(res.Suggestions))))
 		})
 	}()
 }
