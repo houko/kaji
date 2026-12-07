@@ -4202,6 +4202,20 @@ botsNewChat:
   message: 新对话
 botsSpawnWorker:
   message: 派发隔离 Worker
+botsWorkerStart:
+  message: 开始
+botsLookingAround:
+  message: 巡检中…
+botsDeleteTitle:
+  message: "删除 {name}？"
+botsDeleteBotDetail:
+  message: 它的事项、建议、连接器和访问规则都会被删除，文件夹保留在磁盘上。
+botsGroupDeleteDetail:
+  message: 群聊记录会被删除，成员机器人保留。
+botsGroupClearTitle:
+  message: 清空聊天记录？
+botsGroupClearDetail:
+  message: "{name} 中的所有消息都会被删除，正在进行的回复会停止。"
 botsWorkerPromptPlaceholder:
   message: 交给独立 git worktree worker 的编码任务...
 botsActiveWorkers:

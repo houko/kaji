@@ -262,10 +262,66 @@ func botGroupScreen(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 
+	// confirm names the destructive header action waiting on its alert ("delete" or "clear") and the group it applies to.
+	type groupConfirm struct{ action, groupID, name string }
+	confirm := core.NewSignal(cx, groupConfirm{})
+	askConfirm := func(action string) {
+		if g := app.Bots.SelectedGroup(); g != nil {
+			confirm.Set(groupConfirm{action: action, groupID: g.ID, name: g.Name})
+		}
+	}
+
 	return core.View{
 		TestID: "bot-group-screen",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
+			ui.AlertDialog{
+				TestID: "bot-group-confirm-dialog",
+				Open:   func() bool { return confirm.Get().action != "" },
+				TitleFunc: func() string {
+					c := confirm.Get()
+					if c.action == "clear" {
+						return locales.BotsGroupClearTitle(cx)
+					}
+					return locales.BotsDeleteTitle(cx, c.name)
+				},
+				DescriptionFunc: func() string {
+					c := confirm.Get()
+					if c.action == "clear" {
+						return locales.BotsGroupClearDetail(cx, c.name)
+					}
+					return locales.BotsGroupDeleteDetail(cx)
+				},
+				OnOpenChange: func(open bool, _ base.Reason) {
+					if !open {
+						confirm.Set(groupConfirm{})
+					}
+				},
+				Actions: []ui.AlertAction{
+					{TextFunc: func() string { return locales.ActionCancel(cx) }, Role: core.AlertCancel, Variant: ui.ButtonGhost, OnPress: func() { confirm.Set(groupConfirm{}) }},
+					{
+						TestID: "bot-group-confirm-btn",
+						TextFunc: func() string {
+							if confirm.Get().action == "clear" {
+								return locales.BotsGroupClear(cx)
+							}
+							return locales.ActionDelete(cx)
+						},
+						Role: core.AlertDestructive,
+						OnPress: func() {
+							c := confirm.GetUntracked()
+							confirm.Set(groupConfirm{})
+							switch c.action {
+							case "clear":
+								app.Bots.ClearGroup(c.groupID)
+								replyTo.Set(nil)
+							case "delete":
+								app.Bots.DeleteGroup(c.groupID)
+							}
+						},
+					},
+				},
+			},
 			// Group Header + Underline Tabs (aligned to the exact 880pt centered axis as Bot Workspace)
 			core.View{
 				Style: core.Style{Padding: core.Edges{Top: 16, Bottom: 0}, Borders: core.Edges{Bottom: 1}},
@@ -379,22 +435,13 @@ func botGroupScreen(cx *core.Scope, app *state.AppState) core.Node {
 												TestID:    "bot-group-clear-btn",
 												Icon:      lucide.RefreshCw,
 												LabelFunc: func() string { return locales.BotsGroupClear(cx) },
-												OnPress: func() {
-													if g := app.Bots.SelectedGroup(); g != nil {
-														app.Bots.ClearGroup(g.ID)
-														replyTo.Set(nil)
-													}
-												},
+												OnPress:   func() { askConfirm("clear") },
 											},
 											ui.IconButton{
 												TestID:    "bot-group-delete-btn",
 												Icon:      lucide.Trash,
 												LabelFunc: func() string { return locales.ActionDelete(cx) },
-												OnPress: func() {
-													if g := app.Bots.SelectedGroup(); g != nil {
-														app.Bots.DeleteGroup(g.ID)
-													}
-												},
+												OnPress:   func() { askConfirm("delete") },
 											},
 										},
 									},

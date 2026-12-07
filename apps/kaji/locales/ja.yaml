@@ -4202,6 +4202,20 @@ botsNewChat:
   message: 新しいチャット
 botsSpawnWorker:
   message: ワーカーを起動
+botsWorkerStart:
+  message: 開始
+botsLookingAround:
+  message: Look Around 実行中…
+botsDeleteTitle:
+  message: "{name} を削除しますか？"
+botsDeleteBotDetail:
+  message: アイテム、提案、コネクタ、アクセスルールが削除されます。フォルダはディスクに残ります。
+botsGroupDeleteDetail:
+  message: グループのチャット履歴が削除されます。メンバーのボットは残ります。
+botsGroupClearTitle:
+  message: チャット履歴を消去しますか？
+botsGroupClearDetail:
+  message: "{name} のすべてのメッセージが削除され、実行中の返信は停止します。"
 botsWorkerPromptPlaceholder:
   message: 独立 git worktree ワーカーへの作業内容...
 botsActiveWorkers:

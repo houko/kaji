@@ -61,9 +61,10 @@ type BotsState struct {
 	ImportPlan           *core.Signal[*protocol.BotImportPlan]
 	RotatedWebhookSecret *core.Signal[string]
 	Busy                 *core.Signal[bool]
-	LookAroundBusy       *core.Signal[bool]
-	UpkeepBusy           *core.Signal[bool]
-	WorkerBusy           *core.Signal[bool]
+	// LookAroundBotIDs lists the bots whose Look Around pass is still running, so one bot's scan does not mark another bot's button busy.
+	LookAroundBotIDs *core.Signal[[]string]
+	UpkeepBusy       *core.Signal[bool]
+	WorkerBusy       *core.Signal[bool]
 }
 
 func newBotsState(cx *core.Scope, app *AppState) *BotsState {
@@ -90,7 +91,7 @@ func newBotsState(cx *core.Scope, app *AppState) *BotsState {
 		ImportPlan:           core.NewSignalFunc(cx, (*protocol.BotImportPlan)(nil), nil),
 		RotatedWebhookSecret: core.NewSignal(cx, ""),
 		Busy:                 core.NewSignal(cx, false),
-		LookAroundBusy:       core.NewSignal(cx, false),
+		LookAroundBotIDs:     core.NewSignalFunc(cx, []string(nil), nil),
 		UpkeepBusy:           core.NewSignal(cx, false),
 		WorkerBusy:           core.NewSignal(cx, false),
 	}
@@ -112,12 +113,19 @@ func (b *BotsState) PrimaryBot() *protocol.Bot {
 	return nil
 }
 
-// SortedBots returns all bots with the primary bot pinned first (tracked).
+// SortedBots returns all bots with the primary bot pinned first, the rest in creation order (tracked). The daemon lists bots most recently updated first and live events keep positions, so without a stable order a row would jump whenever its bot is paused, renamed or scanned.
 func (b *BotsState) SortedBots() []protocol.Bot {
 	list := b.Bots.Get()
 	if len(list) <= 1 {
 		return list
 	}
+	list = slices.Clone(list)
+	slices.SortStableFunc(list, func(x, y protocol.Bot) int {
+		if c := x.CreatedAt.Compare(y.CreatedAt); c != 0 {
+			return c
+		}
+		return strings.Compare(x.ID, y.ID)
+	})
 	out := make([]protocol.Bot, 0, len(list))
 	for _, bot := range list {
 		if bot.IsPrimary {
@@ -945,19 +953,24 @@ func (b *BotsState) DeleteItem(itemID string) {
 	}()
 }
 
+// LookAroundRunning reports whether botID's Look Around pass is still running (tracked).
+func (b *BotsState) LookAroundRunning(botID string) bool {
+	return botID != "" && slices.Contains(b.LookAroundBotIDs.Get(), botID)
+}
+
 // RunLookAround triggers a read-only Look Around pass.
 func (b *BotsState) RunLookAround(botID string) {
 	cl := b.app.Client()
-	if cl == nil {
+	if cl == nil || slices.Contains(b.LookAroundBotIDs.GetUntracked(), botID) {
 		return
 	}
-	b.LookAroundBusy.Set(true)
+	b.LookAroundBotIDs.Set(append(slices.Clone(b.LookAroundBotIDs.GetUntracked()), botID))
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 75*time.Second)
 		defer cancel()
 		res, err := cl.RunBotLookAround(ctx, botID)
 		b.app.Scope.Post(func() {
-			b.LookAroundBusy.Set(false)
+			b.LookAroundBotIDs.Set(slices.DeleteFunc(slices.Clone(b.LookAroundBotIDs.GetUntracked()), func(id string) bool { return id == botID }))
 			if err != nil {
 				b.app.NotifyError(err.Error())
 				return
