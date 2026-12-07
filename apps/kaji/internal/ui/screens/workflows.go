@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -106,6 +107,12 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 	colors := ui.ColorsOf(cx)
 	yamlDraft := core.NewSignal(cx, starterWorkflowYAML)
 	showEditor := core.NewSignal(cx, false)
+	// editingID is the saved workflow the editor holds, "" for a new one; saving keeps that id so an edit updates the workflow instead of adding a copy.
+	editingID := core.NewSignal(cx, "")
+	openDraft := func(src, id string) {
+		yamlDraft.Set(src)
+		editingID.Set(id)
+	}
 
 	saveWorkflow := func() {
 		cl := app.Client()
@@ -117,10 +124,11 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		if ws := app.SelectedWorkspace(); ws != nil {
 			cwd = ws.Cwd
 		}
+		id := editingID.GetUntracked()
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			wf, err := cl.SaveWorkflow(ctx, protocol.WorkflowSpec{YAMLSource: src, Cwd: cwd})
+			wf, err := cl.SaveWorkflow(ctx, protocol.WorkflowSpec{ID: id, YAMLSource: src, Cwd: cwd})
 			app.Scope.Post(func() {
 				if err != nil {
 					app.NotifyError(err.Error())
@@ -151,7 +159,10 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 					app.NotifyError(err.Error())
 					return
 				}
-				app.UpsertWorkflowRun(run)
+				// The daemon's push events may already have delivered a newer state of the run (e.g. waiting at its gate); the reply only adds a run the list lacks.
+				if !slices.ContainsFunc(app.WorkflowRuns.GetUntracked(), func(r protocol.WorkflowRun) bool { return r.ID == run.ID }) {
+					app.UpsertWorkflowRun(run)
+				}
 			})
 		}()
 	}
@@ -179,7 +190,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				Variant:  ui.ButtonOutline,
 				Size:     ui.SizeSmall,
 				OnPress: func() {
-					yamlDraft.Set(machineWorkflowYAML)
+					openDraft(machineWorkflowYAML, "")
 					showEditor.Set(true)
 				},
 			},
@@ -189,7 +200,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				Variant:  ui.ButtonOutline,
 				Size:     ui.SizeSmall,
 				OnPress: func() {
-					yamlDraft.Set(gateWorkflowYAML)
+					openDraft(gateWorkflowYAML, "")
 					showEditor.Set(true)
 				},
 			},
@@ -200,7 +211,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				Variant:  ui.ButtonPrimary,
 				Size:     ui.SizeSmall,
 				OnPress: func() {
-					yamlDraft.Set(starterWorkflowYAML)
+					openDraft(starterWorkflowYAML, "")
 					showEditor.Update(func(v bool) bool { return !v })
 				},
 			},
@@ -287,7 +298,10 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																TextFunc: func() string { return locales.WorkflowsNewSample(cx) },
 																Variant:  ui.ButtonSecondary,
 																Size:     ui.SizeSmall,
-																OnPress:  func() { showEditor.Set(true) },
+																OnPress: func() {
+																	openDraft(starterWorkflowYAML, "")
+																	showEditor.Set(true)
+																},
 															},
 														},
 													}
@@ -325,8 +339,9 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																			Size:      26,
 																			LabelFunc: func() string { return locales.WorkflowsEditorTitle(cx) },
 																			OnPress: func() {
+																				// A workflow saved without YAML (e.g. steps over MCP) has no source to edit; binding its id would overwrite it with the unrelated draft.
 																				if item().YAMLSource != "" {
-																					yamlDraft.Set(item().YAMLSource)
+																					openDraft(item().YAMLSource, item().ID)
 																				}
 																				showEditor.Set(true)
 																			},
@@ -344,7 +359,9 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																				go func() {
 																					ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 																					defer cancel()
-																					_ = cl.DeleteWorkflow(ctx, id)
+																					if err := cl.DeleteWorkflow(ctx, id); err != nil {
+																						app.Scope.Post(func() { app.NotifyError(err.Error()) })
+																					}
 																					app.RefreshWorkflows()
 																				}()
 																			},
@@ -379,7 +396,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																		Children: []core.Node{
 																			ui.Textf(func() string {
 																				r := item()
-																				return fmt.Sprintf("%s · %s", r.Name, r.StartedAt.Format("15:04:05"))
+																				return fmt.Sprintf("%s · %s", r.Name, r.StartedAt.Local().Format("15:04:05"))
 																			}, 13, ui.Medium, colors.Text),
 																			core.View{
 																				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
@@ -524,7 +541,8 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																						if st.Outcome != "" {
 																							name += " → " + st.Outcome
 																						}
-																						out := st.Output
+																						// One line per step: a multi-line output (an agent's Markdown reply) would otherwise wrap the row around its status dot.
+																						out := strings.Join(strings.Fields(st.Output), " ")
 																						if r := []rune(out); len(r) > 80 {
 																							out = string(r[:80]) + "…"
 																						}

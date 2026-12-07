@@ -4906,7 +4906,7 @@ var textsEn = i18n.NewTexts(""+
 	"Until tomorrow"+
 	"Author and run YAML workflows, as step lists or state machines with transitions, loops, approval gates, cron and hook triggers."+
 	"Saved Workflows"+
-	"No workflows saved yet. Load a sample or write YAML on the right."+
+	"No workflows saved yet. Load a sample or write your own YAML."+
 	"Sample YAML"+
 	"Gate Sample"+
 	"YAML Workflow Editor"+
@@ -6824,7 +6824,7 @@ var textsEn = i18n.NewTexts(""+
 		14,
 		127,
 		15,
-		65,
+		61,
 		11,
 		11,
 		20,
@@ -8745,7 +8745,7 @@ var textsJa = i18n.NewTexts(""+
 	"明日まで"+
 	"YAML ワークフローを作成・実行します。ステップ列のほか、遷移・ループ・承認ゲート・cron／フックトリガーを持つステートマシンにも対応します。"+
 	"保存済みワークフロー"+
-	"保存済みのワークフローがありません。サンプルを読み込むか右側に YAML を入力してください。"+
+	"保存済みのワークフローがありません。サンプルを読み込むか YAML を入力してください。"+
 	"サンプル YAML"+
 	"承認ゲート例"+
 	"YAML ワークフローエディター"+
@@ -10663,7 +10663,7 @@ var textsJa = i18n.NewTexts(""+
 		12,
 		201,
 		30,
-		129,
+		120,
 		17,
 		18,
 		38,
@@ -12584,7 +12584,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"直到明天"+
 	"编写并运行 YAML 工作流：既可以是步骤列表，也可以是带状态转换、循环、人工审批闸门以及 cron／钩子触发的状态机。"+
 	"已保存工作流"+
-	"暂无已保存工作流，请加载示例或在右侧编写 YAML。"+
+	"暂无已保存工作流，请加载示例或自行编写 YAML。"+
 	"示例 YAML"+
 	"审批门控示例"+
 	"YAML 工作流编辑器"+
@@ -14502,7 +14502,7 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		158,
 		18,
-		68,
+		65,
 		11,
 		18,
 		23,
@@ -22240,7 +22240,7 @@ func WorkflowsSaved(cx *core.Scope) string { return For(cx).WorkflowsSaved() }
 // WorkflowsSaved is the package's WorkflowsSaved in the language of msgs.
 func (msgs Messages) WorkflowsSaved() string { return msgs.text(textWorkflowsSaved) }
 
-// WorkflowsEmpty says "No workflows saved yet. Load a sample or write YAML on the right."
+// WorkflowsEmpty says "No workflows saved yet. Load a sample or write your own YAML."
 // in the language the app shows under cx.
 func WorkflowsEmpty(cx *core.Scope) string { return For(cx).WorkflowsEmpty() }
 

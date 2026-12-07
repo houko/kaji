@@ -171,11 +171,17 @@ func pluginSettingsForm(cx *core.Scope, app *state.AppState, pluginID string, on
 			for _, o := range f.Options {
 				opts = append(opts, ui.Option[string]{Value: o, Label: o})
 			}
-			control = ui.Select[string]{
-				TestID:   "plugin-setting-" + f.Key,
-				Options:  opts,
-				Value:    func() string { return settingString(valueOf(f)) },
-				OnChange: func(v string) { set(f.Key, v) },
+			// The same width as the text fields, so the form's controls line up.
+			control = core.View{
+				Style: core.Style{Width: core.Pt(260)},
+				Children: []core.Node{ui.Select[string]{
+					TestID:   "plugin-setting-" + f.Key,
+					Label:    label,
+					Options:  opts,
+					Value:    func() string { return settingString(valueOf(f)) },
+					OnChange: func(v string) { set(f.Key, v) },
+					Style:    core.Style{Width: core.Pct(100)},
+				}},
 			}
 		default:
 			control = core.View{

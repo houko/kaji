@@ -70,7 +70,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 			}
 			app.Scope.Post(func() {
 				editingPluginID.Set("")
-				app.NotifyInfo(pid + ": saved")
+				app.NotifyInfo(pid + ": " + locales.ActionSave(cx))
 			})
 		}()
 	}
@@ -146,7 +146,9 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 				go func() {
 					ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 					defer cancel()
-					_, _ = cl.TogglePlugin(ctx, id, on)
+					if _, err := cl.TogglePlugin(ctx, id, on); err != nil {
+						app.Scope.Post(func() { app.NotifyError(err.Error()) })
+					}
 					app.RefreshAll()
 				}()
 			},
@@ -199,10 +201,16 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 											if detailPluginID.GetUntracked() == id {
 												detailPluginID.Set("")
 											}
+											// An open settings form of the removed plugin would otherwise stay, falling back to the binary path form once the plugin is gone.
+											if editingPluginID.GetUntracked() == id {
+												editingPluginID.Set("")
+											}
 											go func() {
 												ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 												defer cancel()
-												_ = cl.RemovePlugin(ctx, id)
+												if err := cl.RemovePlugin(ctx, id); err != nil {
+													app.Scope.Post(func() { app.NotifyError(err.Error()) })
+												}
 												app.RefreshAll()
 											}()
 										},
