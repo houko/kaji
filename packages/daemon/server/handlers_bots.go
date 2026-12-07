@@ -38,6 +38,9 @@ func (d *Daemon) newBotsService() *bots.Service {
 		OnItemChanged: func(item protocol.BotItem) {
 			d.broadcastSessionEvent(protocol.MsgBotItemChangedEvent, item)
 		},
+		OnGroupChanged: func(ev protocol.BotGroupChangedEvent) {
+			d.broadcastSessionEvent(protocol.MsgBotGroupChangedEvent, ev)
+		},
 		OnGroupMessage: func(msg protocol.BotGroupMessage) {
 			d.broadcastSessionEvent(protocol.MsgBotGroupMessageEvent, msg)
 		},
@@ -346,6 +349,38 @@ func (d *Daemon) handleBotsRPC(ctx context.Context, client *wsClient, sm protoco
 				return nil, err
 			}
 			return d.bots.SendGroupMessage(context.WithoutCancel(ctx), req)
+		}
+	case protocol.MsgBotGroupStopReq:
+		respType = protocol.MsgBotGroupStopResp
+		run = func() (any, error) {
+			var req struct {
+				GroupID string `json:"groupId"`
+			}
+			if err := decode(&req); err != nil {
+				return nil, err
+			}
+			stopped, err := d.bots.StopGroup(req.GroupID)
+			return map[string]any{"stopped": stopped}, err
+		}
+	case protocol.MsgBotGroupClearReq:
+		respType = protocol.MsgBotGroupClearResp
+		run = func() (any, error) {
+			var req struct {
+				GroupID string `json:"groupId"`
+			}
+			if err := decode(&req); err != nil {
+				return nil, err
+			}
+			return d.bots.ClearGroupMessages(req.GroupID)
+		}
+	case protocol.MsgBotGroupContinueReq:
+		respType = protocol.MsgBotGroupContinueResp
+		run = func() (any, error) {
+			var req protocol.BotGroupContinueRequest
+			if err := decode(&req); err != nil {
+				return nil, err
+			}
+			return d.bots.ContinueWithBot(context.WithoutCancel(ctx), req)
 		}
 
 	case protocol.MsgBotAccessListReq:

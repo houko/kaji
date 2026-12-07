@@ -351,3 +351,139 @@ func TestCreateBotCJKAndDuplicateTemplateHandles(t *testing.T) {
 		t.Fatal("expected explicit duplicate handle to fail")
 	}
 }
+
+func TestBotGroupRoutingModesReplyAndHopLimit(t *testing.T) {
+	svc, _ := newTestBotsService(t)
+	lead, err := svc.CreateBot(protocol.BotCreateRequest{Name: "Scout", Purpose: "Lead planner and coordinator"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec, err := svc.CreateBot(protocol.BotCreateRequest{Name: "Security", Purpose: "Audit SQL injection and auth"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pausedBot, err := svc.CreateBot(protocol.BotCreateRequest{Name: "Docs", Purpose: "Documentation upkeep"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pTrue := true
+	if _, err := svc.UpdateBot(protocol.BotUpdateRequest{BotID: pausedBot.ID, Paused: &pTrue}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Lead mode: plain message wakes LeadBotID; @all wakes all active (skipping paused); @name wakes specific bot.
+	grp, err := svc.UpsertGroup(protocol.BotGroup{
+		Name:         "War Room",
+		Description:  "Coordinate release checks",
+		MemberBotIDs: []string{lead.ID, sec.ID, pausedBot.ID},
+		RoutingMode:  protocol.BotGroupRoutingLead,
+		LeadBotID:    lead.ID,
+		MaxAutoHops:  2,
+	})
+	if err != nil {
+		t.Fatalf("UpsertGroup: %v", err)
+	}
+	if grp.Dir == "" {
+		t.Fatal("expected shared group Dir to be created")
+	}
+	if _, err := os.Stat(filepath.Join(grp.Dir, "GROUP.md")); err != nil {
+		t.Fatalf("expected GROUP.md in shared dir: %v", err)
+	}
+
+	plainRes, err := svc.SendGroupMessage(context.Background(), protocol.BotGroupSendRequest{
+		GroupID: grp.ID,
+		Content: "Let's plan today's release",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plainRes.WokenBots) != 1 || plainRes.WokenBots[0] != lead.Handle {
+		t.Fatalf("lead mode plain msg woke %v, want [%s]", plainRes.WokenBots, lead.Handle)
+	}
+
+	allRes, err := svc.SendGroupMessage(context.Background(), protocol.BotGroupSendRequest{
+		GroupID: grp.ID,
+		Content: "@all report status",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(allRes.WokenBots) != 2 || allRes.WokenBots[0] != lead.Handle || allRes.WokenBots[1] != sec.Handle {
+		t.Fatalf("@all woke %v, want [%s %s] (skipping paused)", allRes.WokenBots, lead.Handle, sec.Handle)
+	}
+
+	// 2. ReplyToID targeting a bot message wakes that bot directly even without @mention.
+	botMsgRes, err := svc.SendGroupMessage(context.Background(), protocol.BotGroupSendRequest{
+		GroupID:    grp.ID,
+		SenderType: "bot",
+		SenderID:   sec.ID,
+		Content:    "Found 1 open auth check; @scout please verify",
+		Hop:        1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(botMsgRes.WokenBots) != 1 || botMsgRes.WokenBots[0] != lead.Handle {
+		t.Fatalf("bot handoff hop=1 woke %v, want [%s]", botMsgRes.WokenBots, lead.Handle)
+	}
+	// Exceeding MaxAutoHops (2) must stop autonomous bot-to-bot handoffs.
+	hopCapRes, err := svc.SendGroupMessage(context.Background(), protocol.BotGroupSendRequest{
+		GroupID:    grp.ID,
+		SenderType: "bot",
+		SenderID:   lead.ID,
+		Content:    "@security please double-check again",
+		Hop:        2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hopCapRes.WokenBots) != 0 {
+		t.Fatalf("expected hop=2 >= MaxAutoHops(2) to wake 0 bots, got %v", hopCapRes.WokenBots)
+	}
+
+	replyRes, err := svc.SendGroupMessage(context.Background(), protocol.BotGroupSendRequest{
+		GroupID:   grp.ID,
+		Content:   "Tell me more about that finding",
+		ReplyToID: botMsgRes.Message.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(replyRes.WokenBots) != 1 || replyRes.WokenBots[0] != sec.Handle {
+		t.Fatalf("ReplyToID woke %v, want [%s]", replyRes.WokenBots, sec.Handle)
+	}
+	if replyRes.Message.ReplyToSender != sec.Name || replyRes.Message.ReplyToSnippet == "" {
+		t.Fatalf("expected ReplyTo metadata populated, got %+v", replyRes.Message)
+	}
+
+	// 3. All mode wakes all active members on plain message; mention_only wakes 0 on plain message.
+	grp.RoutingMode = protocol.BotGroupRoutingAll
+	if _, err := svc.UpsertGroup(grp); err != nil {
+		t.Fatal(err)
+	}
+	allModeRes, err := svc.SendGroupMessage(context.Background(), protocol.BotGroupSendRequest{
+		GroupID: grp.ID,
+		Content: "Everyone chime in",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(allModeRes.WokenBots) != 2 {
+		t.Fatalf("all mode plain msg woke %v, want 2 active bots", allModeRes.WokenBots)
+	}
+
+	grp.RoutingMode = protocol.BotGroupRoutingMentionOnly
+	if _, err := svc.UpsertGroup(grp); err != nil {
+		t.Fatal(err)
+	}
+	silentRes, err := svc.SendGroupMessage(context.Background(), protocol.BotGroupSendRequest{
+		GroupID: grp.ID,
+		Content: "Just a note for the log",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(silentRes.WokenBots) != 0 {
+		t.Fatalf("mention_only plain msg woke %v, want 0", silentRes.WokenBots)
+	}
+}

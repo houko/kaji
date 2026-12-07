@@ -485,6 +485,31 @@ func (s *Store) ListBotGroupMessages(groupID string, limit int) ([]protocol.BotG
 	return out, rows.Err()
 }
 
+func (s *Store) GetBotGroupMessage(id string) (protocol.BotGroupMessage, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var raw string
+	err := s.db.QueryRow(`SELECT data FROM bot_group_messages WHERE id = ?`, id).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return protocol.BotGroupMessage{}, false, nil
+	}
+	if err != nil {
+		return protocol.BotGroupMessage{}, false, err
+	}
+	var m protocol.BotGroupMessage
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		return protocol.BotGroupMessage{}, false, err
+	}
+	return m, true, nil
+}
+
+func (s *Store) ClearBotGroupMessages(groupID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`DELETE FROM bot_group_messages WHERE group_id = ?`, groupID)
+	return err
+}
+
 // --- Bot Access Control (Who Can Ask) ---
 
 func (s *Store) SaveBotAccessRule(rule protocol.BotAccessRule) (protocol.BotAccessRule, error) {

@@ -797,7 +797,8 @@ func newBotGroupCmd() *cobra.Command {
 		},
 	}
 
-	var desc string
+	var desc, routing, lead string
+	var maxHops int
 	var members []string
 	createCmd := &cobra.Command{
 		Use:   "create <name>",
@@ -809,17 +810,25 @@ func newBotGroupCmd() *cobra.Command {
 					Name:         args[0],
 					Description:  strings.TrimSpace(desc),
 					MemberBotIDs: members,
+					RoutingMode:  protocol.BotGroupRoutingMode(strings.TrimSpace(routing)),
+					LeadBotID:    strings.TrimSpace(lead),
+					MaxAutoHops:  maxHops,
 				})
 				if err != nil {
 					return err
 				}
-				printOutput(g, func() { fmt.Printf("Created bot group %q (%s) with %d members\n", g.Name, g.ID, len(g.MemberBotIDs)) })
+				printOutput(g, func() {
+					fmt.Printf("Created bot group %q (%s) with %d members (routing=%s)\n", g.Name, g.ID, len(g.MemberBotIDs), g.EffectiveRoutingMode())
+				})
 				return nil
 			})
 		},
 	}
 	createCmd.Flags().StringVar(&desc, "description", "", "Group description")
 	createCmd.Flags().StringSliceVar(&members, "member", nil, "Member bot ID or handle (repeatable)")
+	createCmd.Flags().StringVar(&routing, "routing", "lead", "Plain-message routing mode: lead, all, or mention_only")
+	createCmd.Flags().StringVar(&lead, "lead", "", "Optional Lead/Coordinator bot ID or handle")
+	createCmd.Flags().IntVar(&maxHops, "max-hops", 4, "Maximum autonomous bot-to-bot handoff depth (1-10)")
 
 	deleteCmd := &cobra.Command{
 		Use:     "delete <group-id>",
@@ -859,15 +868,17 @@ func newBotGroupCmd() *cobra.Command {
 	}
 	messagesCmd.Flags().IntVar(&limit, "limit", 50, "Maximum messages to show")
 
+	var replyTo string
 	sendCmd := &cobra.Command{
 		Use:   "send <group-id> <message...>",
-		Short: "Send a message to a bot group and wake @mentioned member bots",
+		Short: "Send a message to a bot group and wake targeted member bots",
 		Args:  cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withClient(60*time.Second, func(ctx context.Context, cl *client.Client) error {
 				res, err := cl.SendBotGroupMessage(ctx, protocol.BotGroupSendRequest{
-					GroupID: args[0],
-					Content: strings.Join(args[1:], " "),
+					GroupID:   args[0],
+					Content:   strings.Join(args[1:], " "),
+					ReplyToID: strings.TrimSpace(replyTo),
 				})
 				if err != nil {
 					return err
@@ -879,8 +890,65 @@ func newBotGroupCmd() *cobra.Command {
 			})
 		},
 	}
+	sendCmd.Flags().StringVar(&replyTo, "reply-to", "", "Optional group message ID to reply to")
 
-	cmd.AddCommand(lsCmd, createCmd, deleteCmd, messagesCmd, sendCmd)
+	stopCmd := &cobra.Command{
+		Use:   "stop <group-id>",
+		Short: "Stop all running bot turns and pending handoffs in a group",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withClient(cliTimeout, func(ctx context.Context, cl *client.Client) error {
+				stopped, err := cl.StopBotGroup(ctx, args[0])
+				if err != nil {
+					return err
+				}
+				printOutput(map[string]any{"stopped": stopped}, func() { fmt.Printf("Stopped %d active bot turn(s)\n", stopped) })
+				return nil
+			})
+		},
+	}
+
+	clearCmd := &cobra.Command{
+		Use:   "clear <group-id>",
+		Short: "Clear group transcript and reset member group sessions",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withClient(cliTimeout, func(ctx context.Context, cl *client.Client) error {
+				g, err := cl.ClearBotGroupMessages(ctx, args[0])
+				if err != nil {
+					return err
+				}
+				printOutput(g, func() { fmt.Printf("Cleared bot group %q (%s)\n", g.Name, g.ID) })
+				return nil
+			})
+		},
+	}
+
+	continueCmd := &cobra.Command{
+		Use:   "continue <group-id> <bot-id-or-handle> [prompt...]",
+		Short: "Continue a group discussion privately 1-on-1 with one member bot",
+		Args:  cobra.MinimumNArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			prompt := ""
+			if len(args) > 2 {
+				prompt = strings.Join(args[2:], " ")
+			}
+			return withClient(60*time.Second, func(ctx context.Context, cl *client.Client) error {
+				res, err := cl.ContinueBotGroupWithBot(ctx, protocol.BotGroupContinueRequest{
+					GroupID: args[0],
+					BotID:   args[1],
+					Prompt:  prompt,
+				})
+				if err != nil {
+					return err
+				}
+				printOutput(res, func() { fmt.Printf("Continued with @%s -> agent %s\n", res.Bot.Handle, res.Agent.ID) })
+				return nil
+			})
+		},
+	}
+
+	cmd.AddCommand(lsCmd, createCmd, deleteCmd, messagesCmd, sendCmd, stopCmd, clearCmd, continueCmd)
 	return cmd
 }
 

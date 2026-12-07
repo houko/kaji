@@ -4109,9 +4109,9 @@ botsKeepOnlyMe:
 botsGroupMembers:
   message: メンバー
 botsGroupComposerPlaceholder:
-  message: グループへ送信（@handle でボットを起動）...
+  message: グループに送信、または @ でボット / @all を指定...
 botsGroupEmpty:
-  message: "@handle でボットをメンションして協働を開始しましょう。"
+  message: メッセージを送信して協働を開始するか、@ でボットまたは @all を指定してください。
 botsModalTabScratch:
   message: 新規作成
 botsModalTabTemplates:
@@ -4342,3 +4342,39 @@ menuView:
   message: 表示
 menuToggleFullScreen:
   message: フルスクリーン切替
+botsGroupSettings:
+  message: グループ設定
+botsGroupRoutingLabel:
+  message: 返信モード
+botsGroupRoutingLead:
+  message: リード協調
+botsGroupRoutingAll:
+  message: 全員返信
+botsGroupRoutingMentionOnly:
+  message: "@メンションのみ"
+botsGroupLeadLabel:
+  message: リードボット
+botsGroupLeadAuto:
+  message: 自動
+botsGroupMaxHopsLabel:
+  message: ボット間引き継ぎ上限
+botsGroupHandoffsOff:
+  message: オフ
+botsGroupMentionAll:
+  message: "@all"
+botsGroupMentionAllDesc:
+  message: グループ内の稼働中ボット全員に送信
+botsGroupReplyAction:
+  message: 返信
+botsGroupReplyingTo:
+  message: 返信先
+botsGroupContinueDirect:
+  message: 1対1で続ける
+botsGroupClear:
+  message: 会話をクリア
+botsGroupThinking:
+  message: 応答中...
+botsGroupLeadBadge:
+  message: リード
+botsGroupFolderLabel:
+  message: 共有フォルダ

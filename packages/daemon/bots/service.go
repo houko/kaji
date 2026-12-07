@@ -34,6 +34,7 @@ type Deps struct {
 	CreateSchedule  func(sc protocol.Schedule) (protocol.Schedule, error)
 	OnBotChanged    func(ev protocol.BotChangedEvent)
 	OnItemChanged   func(item protocol.BotItem)
+	OnGroupChanged  func(ev protocol.BotGroupChangedEvent)
 	OnGroupMessage  func(msg protocol.BotGroupMessage)
 	OnSuggestion    func(sug protocol.BotSuggestion)
 }
@@ -47,15 +48,30 @@ type Service struct {
 	mu     sync.Mutex
 	stopCh chan struct{}
 	doneCh chan struct{}
+
+	groupMu           sync.Mutex
+	groupTurns        map[string]*groupTurnTracker // agentID -> active group turn
+	pendingGroupTurns map[string]*groupTurnTracker // "groupID:botID" -> turn created before agentID is known
+	groupRunGen       map[string]uint64            // groupID -> generation incremented on Stop/Clear/Delete
+	unsubAgents       func()
 }
 
 // NewService constructs a Bots service.
 func NewService(deps Deps) *Service {
-	return &Service{
-		deps:   deps,
-		stopCh: make(chan struct{}),
-		doneCh: make(chan struct{}),
+	s := &Service{
+		deps:              deps,
+		stopCh:            make(chan struct{}),
+		doneCh:            make(chan struct{}),
+		groupTurns:        make(map[string]*groupTurnTracker),
+		pendingGroupTurns: make(map[string]*groupTurnTracker),
+		groupRunGen:       make(map[string]uint64),
 	}
+	if deps.Agents != nil {
+		s.unsubAgents = deps.Agents.Subscribe("bots-groups", agent.Listener{
+			OnTurnSettled: s.handleGroupTurnSettled,
+		})
+	}
+	return s
 }
 
 // Start launches the periodic scheduler for Look Around and Memory Upkeep runs.
@@ -73,7 +89,12 @@ func (s *Service) Close() {
 	default:
 		close(s.stopCh)
 	}
+	unsub := s.unsubAgents
+	s.unsubAgents = nil
 	s.mu.Unlock()
+	if unsub != nil {
+		unsub()
+	}
 	<-s.doneCh
 }
 
@@ -1286,143 +1307,7 @@ func (s *Service) DismissSuggestion(suggestionID string) (protocol.BotSuggestion
 	return saved, nil
 }
 
-// --- Bot Groups (Multi-Bot Collaboration via @mentions) ---
-
-func (s *Service) ListGroups() ([]protocol.BotGroup, error) {
-	return s.deps.Store.ListBotGroups()
-}
-
-func (s *Service) UpsertGroup(g protocol.BotGroup) (protocol.BotGroup, error) {
-	g.Name = strings.TrimSpace(g.Name)
-	if g.Name == "" {
-		return protocol.BotGroup{}, errors.New("bot group name is required")
-	}
-	if len(g.MemberBotIDs) == 0 {
-		return protocol.BotGroup{}, errors.New("bot group must include at least one bot")
-	}
-	// Resolve member handles/IDs and enforce distinct bot names as Orca requires.
-	seenIDs := make(map[string]bool)
-	seenNames := make(map[string]bool)
-	resolved := make([]string, 0, len(g.MemberBotIDs))
-	for _, ref := range g.MemberBotIDs {
-		b, err := s.GetBot(ref)
-		if err != nil {
-			return protocol.BotGroup{}, err
-		}
-		if seenIDs[b.ID] {
-			continue
-		}
-		nameKey := strings.ToLower(strings.TrimSpace(b.Name))
-		if seenNames[nameKey] {
-			return protocol.BotGroup{}, fmt.Errorf("bot group members must have distinct names (duplicate %q)", b.Name)
-		}
-		seenIDs[b.ID] = true
-		seenNames[nameKey] = true
-		resolved = append(resolved, b.ID)
-	}
-	g.MemberBotIDs = resolved
-	if g.ID == "" {
-		g.ID = "grp-" + uuid.NewString()[:8]
-	}
-	return s.deps.Store.SaveBotGroup(g)
-}
-
-func (s *Service) DeleteGroup(id string) error {
-	return s.deps.Store.DeleteBotGroup(id)
-}
-
-func (s *Service) ListGroupMessages(groupID string, limit int) ([]protocol.BotGroupMessage, error) {
-	return s.deps.Store.ListBotGroupMessages(groupID, limit)
-}
-
-// SendGroupMessage posts to a bot group and wakes every @mentioned member bot with recent group transcript context.
-func (s *Service) SendGroupMessage(ctx context.Context, req protocol.BotGroupSendRequest) (protocol.BotGroupSendResponse, error) {
-	g, ok, err := s.deps.Store.GetBotGroup(req.GroupID)
-	if err != nil {
-		return protocol.BotGroupSendResponse{}, err
-	}
-	if !ok {
-		return protocol.BotGroupSendResponse{}, fmt.Errorf("bot group %q not found", req.GroupID)
-	}
-	content := strings.TrimSpace(req.Content)
-	if content == "" {
-		return protocol.BotGroupSendResponse{}, errors.New("message content is required")
-	}
-	senderType := req.SenderType
-	if senderType == "" {
-		senderType = "owner"
-	}
-	senderName := "Owner"
-	if senderType == "bot" && req.SenderID != "" {
-		if sb, err := s.GetBot(req.SenderID); err == nil {
-			senderName = sb.Name
-		}
-	}
-
-	mentions := protocol.ExtractBotMentions(content)
-	msg, err := s.deps.Store.AppendBotGroupMessage(protocol.BotGroupMessage{
-		ID:         "gmsg-" + uuid.NewString()[:8],
-		GroupID:    g.ID,
-		SenderType: senderType,
-		SenderID:   req.SenderID,
-		SenderName: senderName,
-		Content:    content,
-		Mentions:   mentions,
-		ItemID:     req.ItemID,
-		CreatedAt:  time.Now().UTC(),
-	})
-	if err != nil {
-		return protocol.BotGroupSendResponse{}, err
-	}
-	if s.deps.OnGroupMessage != nil {
-		s.deps.OnGroupMessage(msg)
-	}
-
-	// Build member handle map to route @mentions only to members of this group.
-	memberByHandle := make(map[string]protocol.Bot, len(g.MemberBotIDs))
-	for _, mid := range g.MemberBotIDs {
-		if mb, err := s.GetBot(mid); err == nil {
-			memberByHandle[mb.Handle] = mb
-		}
-	}
-
-	recent, _ := s.deps.Store.ListBotGroupMessages(g.ID, 12)
-	var transcript strings.Builder
-	for _, rm := range recent {
-		fmt.Fprintf(&transcript, "%s: %s\n", rm.SenderName, rm.Content)
-	}
-
-	var woken []string
-	var agentIDs []string
-	for _, handle := range mentions {
-		mb, exists := memberByHandle[handle]
-		if !exists || mb.Paused || (senderType == "bot" && mb.ID == req.SenderID) {
-			continue
-		}
-		woken = append(woken, mb.Handle)
-		if s.deps.Agents != nil && s.botsEnabled() {
-			groupPrompt := fmt.Sprintf(
-				"You were mentioned in bot group %q (group_id=%s).\nRecent group transcript:\n%s\nRespond concisely and use bot_post_group_message to post your reply back to the group.",
-				g.Name, g.ID, transcript.String(),
-			)
-			resp, chatErr := s.Chat(ctx, protocol.BotChatRequest{
-				BotID:  mb.ID,
-				Prompt: groupPrompt,
-				ItemID: req.ItemID,
-				Source: "group:" + g.ID,
-			})
-			if chatErr == nil {
-				agentIDs = append(agentIDs, resp.Agent.ID)
-			}
-		}
-	}
-
-	return protocol.BotGroupSendResponse{
-		Message:   msg,
-		WokenBots: woken,
-		AgentIDs:  agentIDs,
-	}, nil
-}
+// Bot Group orchestration methods live in groups.go.
 
 // --- Who Can Ask (Access Control) & Connectors ---
 

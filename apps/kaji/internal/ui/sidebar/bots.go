@@ -205,10 +205,19 @@ func botGroupSidebarRow(cx *core.Scope, app *state.AppState, item func() protoco
 					},
 				},
 			},
-			core.Text{
-				ContentFunc: func() string { return strconv.Itoa(len(item().MemberBotIDs)) },
-				Style:       core.Style{FontSize: 11},
-				StyleFunc:   ui.Colored(colors.Faint),
+			core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
+				Children: []core.Node{
+					core.Show{
+						When: func() bool { return len(app.Bots.GroupActiveAgents(item().ID)) > 0 },
+						Then: func(cx *core.Scope) core.Node { return ui.Spinner{Size: 10} },
+					},
+					core.Text{
+						ContentFunc: func() string { return strconv.Itoa(len(item().MemberBotIDs)) },
+						Style:       core.Style{FontSize: 11},
+						StyleFunc:   ui.Colored(colors.Faint),
+					},
+				},
 			},
 		},
 	}

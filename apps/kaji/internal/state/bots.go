@@ -189,14 +189,55 @@ func (b *BotsState) BotWorkers(botID string) []protocol.AgentSnapshot {
 	return out
 }
 
-// SelectGroup navigates to a multi-bot group screen and loads its shared messages.
+// SelectGroup navigates to a multi-bot group screen and loads its shared messages and active member timelines.
 func (b *BotsState) SelectGroup(groupID string) {
 	b.SelectedBotID.Set("")
 	b.SelectedGroupID.Set(groupID)
 	b.app.ActiveNav.Set(NavBotHub)
 	if groupID != "" {
 		b.LoadGroupMessages(groupID)
+		for _, g := range b.Groups.GetUntracked() {
+			if g.ID == groupID {
+				for _, agID := range g.MemberAgents {
+					if agID != "" {
+						b.app.LoadTimeline(agID)
+					}
+				}
+				break
+			}
+		}
 	}
+}
+
+// GroupActiveAgents returns all currently running, initializing, or permission-waiting member agents in groupID (tracked).
+func (b *BotsState) GroupActiveAgents(groupID string) []protocol.AgentSnapshot {
+	if groupID == "" {
+		return nil
+	}
+	var out []protocol.AgentSnapshot
+	for _, ag := range b.app.Agents.Get() {
+		if ag.Archived || ag.Labels == nil {
+			continue
+		}
+		if ag.Labels["kaji.bot_role"] == "group" && ag.Labels["kaji.bot_group_id"] == groupID &&
+			(ag.Status == protocol.AgentStatusRunning || ag.Status == protocol.AgentStatusInitializing || len(ag.PendingPermissions) > 0) {
+			out = append(out, ag)
+		}
+	}
+	return out
+}
+
+// IsGroupBotActive reports whether botID currently has a running or permission-waiting turn in groupID (tracked).
+func (b *BotsState) IsGroupBotActive(groupID, botID string) bool {
+	if groupID == "" || botID == "" {
+		return false
+	}
+	for _, ag := range b.GroupActiveAgents(groupID) {
+		if ag.Labels["kaji.bot_id"] == botID {
+			return true
+		}
+	}
+	return false
 }
 
 // Refresh fetches bots, groups, and built-in templates from the daemon.
@@ -341,6 +382,44 @@ func (b *BotsState) ApplyItemChanged(item protocol.BotItem) {
 		list = append([]protocol.BotItem{item}, list...)
 	}
 	b.Items.Set(list)
+}
+
+// ApplyGroupChanged handles real-time bot.group.changed broadcast events.
+func (b *BotsState) ApplyGroupChanged(ev protocol.BotGroupChangedEvent) {
+	cur := append([]protocol.BotGroup(nil), b.Groups.GetUntracked()...)
+	if ev.Deleted {
+		cur = slices.DeleteFunc(cur, func(x protocol.BotGroup) bool { return x.ID == ev.GroupID })
+		b.Groups.Set(cur)
+		if b.SelectedGroupID.GetUntracked() == ev.GroupID {
+			b.SelectedGroupID.Set("")
+			b.GroupMessages.Set(nil)
+		}
+		return
+	}
+	if ev.Group != nil {
+		replaced := false
+		for i := range cur {
+			if cur[i].ID == ev.Group.ID {
+				cur[i] = *ev.Group
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			cur = append([]protocol.BotGroup{*ev.Group}, cur...)
+		}
+		b.Groups.Set(cur)
+		if b.SelectedGroupID.GetUntracked() == ev.Group.ID {
+			if ev.Cleared {
+				b.GroupMessages.Set(nil)
+			}
+			for _, agID := range ev.Group.MemberAgents {
+				if agID != "" {
+					b.app.LoadTimeline(agID)
+				}
+			}
+		}
+	}
 }
 
 // ApplyGroupMessage handles real-time bot.group.message broadcast events.
@@ -856,8 +935,8 @@ func (b *BotsState) DeleteGroup(groupID string) {
 	}()
 }
 
-// SendGroupMessage posts a message in a bot group and wakes @mentioned bots.
-func (b *BotsState) SendGroupMessage(groupID, content string) {
+// SendGroupMessage posts a message in a bot group and wakes targeted member bots.
+func (b *BotsState) SendGroupMessage(groupID, content, replyToID string) {
 	cl := b.app.Client()
 	if cl == nil || strings.TrimSpace(content) == "" {
 		return
@@ -866,8 +945,9 @@ func (b *BotsState) SendGroupMessage(groupID, content string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		res, err := cl.SendBotGroupMessage(ctx, protocol.BotGroupSendRequest{
-			GroupID: groupID,
-			Content: strings.TrimSpace(content),
+			GroupID:   groupID,
+			Content:   strings.TrimSpace(content),
+			ReplyToID: strings.TrimSpace(replyToID),
 		})
 		b.app.Scope.Post(func() {
 			if err != nil {
@@ -875,6 +955,75 @@ func (b *BotsState) SendGroupMessage(groupID, content string) {
 				return
 			}
 			b.ApplyGroupMessage(res.Message)
+			for _, agID := range res.AgentIDs {
+				if agID != "" {
+					b.app.LoadTimeline(agID)
+				}
+			}
+		})
+	}()
+}
+
+// StopGroup aborts all active member bot turns and pending handoffs in a group.
+func (b *BotsState) StopGroup(groupID string) {
+	cl := b.app.Client()
+	if cl == nil || groupID == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if _, err := cl.StopBotGroup(ctx, groupID); err != nil {
+			b.app.Scope.Post(func() { b.app.NotifyError(err.Error()) })
+		}
+	}()
+}
+
+// ClearGroup resets a bot group's shared transcript and member group sessions.
+func (b *BotsState) ClearGroup(groupID string) {
+	cl := b.app.Client()
+	if cl == nil || groupID == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		saved, err := cl.ClearBotGroupMessages(ctx, groupID)
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			b.ApplyGroupChanged(protocol.BotGroupChangedEvent{GroupID: saved.ID, Cleared: true, Group: &saved})
+		})
+	}()
+}
+
+// ContinueWithBot transfers recent group chat context into a 1-on-1 chat with one member bot and navigates there.
+func (b *BotsState) ContinueWithBot(groupID, botID, prompt string) {
+	cl := b.app.Client()
+	if cl == nil || groupID == "" || botID == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		res, err := cl.ContinueBotGroupWithBot(ctx, protocol.BotGroupContinueRequest{
+			GroupID: groupID,
+			BotID:   botID,
+			Prompt:  strings.TrimSpace(prompt),
+		})
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			b.ApplyBotChanged(protocol.BotChangedEvent{BotID: res.Bot.ID, Bot: &res.Bot})
+			b.ActiveTab.Set(BotTabHome)
+			b.SelectBot(res.Bot.ID)
+			if res.Agent.ID != "" {
+				b.app.LoadTimeline(res.Agent.ID)
+			}
 		})
 	}()
 }

@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -518,4 +519,176 @@ func TestOrcaBotsEndToEnd(t *testing.T) {
 		t.Fatalf("expected 200 on signed Linear webhook, got %d", linResp.StatusCode)
 	}
 	_ = fmt.Sprint(linSig)
+}
+
+func TestBotGroupChatEndToEndAutoRepliesAndHandoffs(t *testing.T) {
+	d := startTestDaemon(t, t.TempDir())
+
+	var (
+		evMu        sync.Mutex
+		groupMsgs   []protocol.BotGroupMessage
+		groupEvents []protocol.BotGroupChangedEvent
+	)
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{
+		OnBotGroupMessage: func(msg protocol.BotGroupMessage) {
+			evMu.Lock()
+			groupMsgs = append(groupMsgs, msg)
+			evMu.Unlock()
+		},
+		OnBotGroupChanged: func(ev protocol.BotGroupChangedEvent) {
+			evMu.Lock()
+			groupEvents = append(groupEvents, ev)
+			evMu.Unlock()
+		},
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+
+	scout, err := cl.CreateBot(ctx, protocol.BotCreateRequest{
+		Name:     "Scout",
+		Purpose:  "Lead planner and architecture coordinator",
+		Provider: "demo",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops, err := cl.CreateBot(ctx, protocol.BotCreateRequest{
+		Name:     "Ops",
+		Purpose:  "Deployment and rollback specialist",
+		Provider: "demo",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	grp, err := cl.UpsertBotGroup(ctx, protocol.BotGroup{
+		Name:         "Launch Squad",
+		Description:  "Coordinate production launch",
+		MemberBotIDs: []string{scout.ID, ops.ID},
+		RoutingMode:  protocol.BotGroupRoutingLead,
+		LeadBotID:    scout.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Plain owner message in Lead mode wakes Lead bot (Scout) in a dedicated group agent
+	// and automatically captures Scout's assistant reply back into the group transcript!
+	sent, err := cl.SendBotGroupMessage(ctx, protocol.BotGroupSendRequest{
+		GroupID: grp.ID,
+		Content: "Draft our release checklist",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sent.WokenBots) != 1 || sent.WokenBots[0] != scout.Handle {
+		t.Fatalf("expected lead @scout to wake, got %v", sent.WokenBots)
+	}
+
+	waitForBotReplyCount := func(minBotMsgs int) []protocol.BotGroupMessage {
+		deadline := time.Now().Add(15 * time.Second)
+		for time.Now().Before(deadline) {
+			msgs, err := cl.ListBotGroupMessages(ctx, grp.ID, 50)
+			if err == nil {
+				botCount := 0
+				for _, m := range msgs {
+					if m.SenderType == "bot" {
+						botCount++
+					}
+				}
+				if botCount >= minBotMsgs {
+					return msgs
+				}
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		msgs, _ := cl.ListBotGroupMessages(ctx, grp.ID, 50)
+		t.Fatalf("timed out waiting for %d bot group replies, got %d messages: %+v", minBotMsgs, len(msgs), msgs)
+		return nil
+	}
+
+	msgs := waitForBotReplyCount(1)
+	var scoutReply protocol.BotGroupMessage
+	for _, m := range msgs {
+		if m.SenderType == "bot" && m.SenderID == scout.ID {
+			scoutReply = m
+		}
+	}
+	if scoutReply.ID == "" || strings.TrimSpace(scoutReply.Content) == "" {
+		t.Fatalf("expected auto-captured Scout reply in group transcript, got %+v", msgs)
+	}
+	if scoutReply.ReplyToID != sent.Message.ID {
+		t.Fatalf("expected bot reply ReplyToID=%q, got %q", sent.Message.ID, scoutReply.ReplyToID)
+	}
+
+	// Group chat must NOT pollute Scout's 1-on-1 HomeAgentID.
+	refreshedScout, err := cl.GetBot(ctx, scout.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refreshedScout.HomeAgentID != "" {
+		t.Fatalf("expected group chat to stay isolated from HomeAgentID, got %q", refreshedScout.HomeAgentID)
+	}
+
+	// 2. @all broadcast wakes BOTH Scout and Ops, and both replies appear automatically in the group!
+	allSent, err := cl.SendBotGroupMessage(ctx, protocol.BotGroupSendRequest{
+		GroupID: grp.ID,
+		Content: "@all confirm launch readiness",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(allSent.WokenBots) != 2 {
+		t.Fatalf("expected @all to wake 2 bots, got %v", allSent.WokenBots)
+	}
+	msgs = waitForBotReplyCount(3)
+	var opsReply protocol.BotGroupMessage
+	for _, m := range msgs {
+		if m.SenderType == "bot" && m.SenderID == ops.ID {
+			opsReply = m
+		}
+	}
+	if opsReply.ID == "" {
+		t.Fatalf("expected Ops auto-captured reply after @all, got %+v", msgs)
+	}
+
+	// 3. Continue 1-on-1 transfers group context into Ops's private HomeAgent session.
+	cont, err := cl.ContinueBotGroupWithBot(ctx, protocol.BotGroupContinueRequest{
+		GroupID: grp.ID,
+		BotID:   ops.ID,
+		Prompt:  "Let's finalize the rollback script privately.",
+	})
+	if err != nil {
+		t.Fatalf("ContinueBotGroupWithBot: %v", err)
+	}
+	if cont.Bot.HomeAgentID == "" || cont.Agent.ID == "" {
+		t.Fatalf("expected private HomeAgent created on ContinueBotGroupWithBot, got %+v", cont)
+	}
+
+	// 4. Stop & Clear group resets transcript and rotates MemberAgents.
+	if _, err := cl.StopBotGroup(ctx, grp.ID); err != nil {
+		t.Fatalf("StopBotGroup: %v", err)
+	}
+	cleared, err := cl.ClearBotGroupMessages(ctx, grp.ID)
+	if err != nil {
+		t.Fatalf("ClearBotGroupMessages: %v", err)
+	}
+	if len(cleared.MemberAgents) != 0 {
+		t.Fatalf("expected MemberAgents cleared after ClearBotGroupMessages, got %+v", cleared.MemberAgents)
+	}
+	afterClear, err := cl.ListBotGroupMessages(ctx, grp.ID, 50)
+	if err != nil || len(afterClear) != 0 {
+		t.Fatalf("expected 0 messages after ClearBotGroupMessages, got %d (err=%v)", len(afterClear), err)
+	}
+	evMu.Lock()
+	gotEvCount := len(groupEvents)
+	gotMsgCount := len(groupMsgs)
+	evMu.Unlock()
+	if gotEvCount == 0 || gotMsgCount < 3 {
+		t.Fatalf("expected real-time group events & messages broadcast, got events=%d msgs=%d", gotEvCount, gotMsgCount)
+	}
 }

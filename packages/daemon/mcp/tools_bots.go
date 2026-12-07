@@ -74,9 +74,10 @@ type botSpawnWorkerInput struct {
 }
 
 type botPostGroupMessageInput struct {
-	GroupID string `json:"groupId" jsonschema:"Bot group ID"`
-	Content string `json:"content" jsonschema:"Message content; include @handle to wake another member bot"`
-	ItemID  string `json:"itemId,omitempty" jsonschema:"Optional linked bot item ID"`
+	GroupID   string `json:"groupId" jsonschema:"Bot group ID"`
+	Content   string `json:"content" jsonschema:"Message content; include @handle to wake another member bot"`
+	ItemID    string `json:"itemId,omitempty" jsonschema:"Optional linked bot item ID"`
+	ReplyToID string `json:"replyToId,omitempty" jsonschema:"Optional group message ID being replied to"`
 }
 
 // registerBotTools registers Orca Bots tools for bot agents and external clients.
@@ -359,6 +360,7 @@ func (s *Server) registerBotTools(c *catalog) {
 			SenderID:   botID,
 			Content:    in.Content,
 			ItemID:     strings.TrimSpace(in.ItemID),
+			ReplyToID:  strings.TrimSpace(in.ReplyToID),
 		})
 		if err != nil {
 			return nil, nil, err

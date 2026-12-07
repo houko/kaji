@@ -916,3 +916,214 @@ func TestKajiBotsRealCodexLiveGUI(t *testing.T) {
 	app.Settle()
 	app.Screenshot("live-codex-gui/04-bot-connectors-live")
 }
+
+// TestKajiBotGroupChatVisual exercises the full Grok-Bot-style multi-bot group chat flow in Chinese Dark mode:
+// create modal (reply mode + lead bot + member selection), live @mention autocomplete popup, @all broadcast with
+// automatic bot replies rendered in Markdown, inline Reply quote banner, Group Settings drawer, and Continue 1-on-1.
+func TestKajiBotGroupChatVisual(t *testing.T) {
+	d, err := server.Start(server.Options{
+		HomeDir:    t.TempDir(),
+		ListenAddr: "127.0.0.1:0",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+
+	cl := dialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	if _, err := cl.CreateBot(ctx, protocol.BotCreateRequest{
+		TemplateID: "pr-review",
+		Name:       "PR 代码审查",
+		Purpose:    "自动审查 Pull Request 的正确性、边界条件与测试覆盖。",
+		Provider:   "demo",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.CreateBot(ctx, protocol.BotCreateRequest{
+		TemplateID: "security-check",
+		Name:       "安全审计",
+		Purpose:    "扫描密钥泄漏、权限缺陷与注入风险。",
+		Provider:   "demo",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return RootWithOptions(cx, state.BootOptions{
+			DaemonURL:      d.WSURL(),
+			AutoStartLocal: false,
+			SkipFirstRun:   true,
+		})
+	}, nsgotest.Size(1280, 840), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{
+		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
+		"kaji.appearance": `{"version":0,"value":"dark"}`,
+	}))
+
+	// 1. Open upgraded New Bot Group dialog -> select members & Lead mode -> capture screenshot.
+	app.WaitFor("id:sidebar-bots-new-group", 10*time.Second)
+	app.Press("id:sidebar-bots-new-group")
+	app.WaitFor("id:new-bot-group-dialog", 5*time.Second)
+	app.Type("id:new-bot-group-name", "发布评审群")
+	app.Type("id:new-bot-group-desc", "代码审查与安全审计协同把关每次发版")
+	app.Press("id:bot-group-member-pr-review")
+	app.Press("id:bot-group-member-security-check")
+	app.WaitFor("id:new-bot-group-lead", 5*time.Second)
+	app.Settle()
+	app.Screenshot("bot-group-chat/01-create-group-modal")
+
+	app.Press("id:new-bot-group-submit")
+	app.WaitForGone("id:new-bot-group-dialog", 5*time.Second)
+	app.WaitFor("id:bot-group-screen", 5*time.Second)
+	app.WaitFor("id:bot-group-mention-all", 5*time.Second)
+
+	// 2. Type '@' in composer -> verify interactive @mention autocomplete popup appears -> capture screenshot.
+	app.Type("id:bot-group-composer", "@")
+	app.WaitFor("id:bot-group-mention-popup", 5*time.Second)
+	app.WaitFor("id:bot-group-mention-opt-all", 5*time.Second)
+	app.WaitFor("id:bot-group-mention-opt-pr-review", 5*time.Second)
+	app.Settle()
+	app.Screenshot("bot-group-chat/02-mention-popup")
+
+	// 3. Pick @all from popup, send message, and wait for BOTH bots' automatic Markdown replies!
+	app.Press("id:bot-group-mention-opt-all")
+	app.WaitForGone("id:bot-group-mention-popup", 5*time.Second)
+	app.Type("id:bot-group-composer", "请分别检查本次发版的 PR 与安全风险")
+	app.Press("id:bot-group-send-btn")
+
+	// Wait for BOTH bots' auto-captured replies to persist AND render in the UI!
+	groups, err := cl.ListBotGroups(ctx)
+	if err != nil || len(groups) == 0 {
+		t.Fatalf("ListBotGroups: %+v %v", groups, err)
+	}
+	grpID := groups[0].ID
+	var botMsgIDs []string
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		msgs, _ := cl.ListBotGroupMessages(ctx, grpID, 20)
+		botMsgIDs = botMsgIDs[:0]
+		for _, m := range msgs {
+			if m.SenderType == "bot" {
+				botMsgIDs = append(botMsgIDs, m.ID)
+			}
+		}
+		if len(botMsgIDs) >= 2 {
+			break
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	if len(botMsgIDs) < 2 {
+		t.Fatalf("expected at least 2 auto-captured bot replies in group, got %d", len(botMsgIDs))
+	}
+	for _, mid := range botMsgIDs {
+		app.WaitFor("id:bot-group-reply-"+mid, 10*time.Second)
+	}
+	firstBotMsgID := botMsgIDs[0]
+	app.Press("id:bot-group-reply-" + firstBotMsgID)
+	app.WaitFor("id:bot-group-reply-banner", 5*time.Second)
+	app.Settle()
+	app.Screenshot("bot-group-chat/03-chat-and-reply")
+
+	// 4. Open Group Settings panel -> capture screenshot with native FormSection & shared folder pill.
+	app.Press("id:bot-group-edit-members-btn")
+	app.WaitFor("id:bot-group-members-panel", 5*time.Second)
+	app.WaitFor("id:bot-group-routing-select", 5*time.Second)
+	app.WaitFor("id:bot-group-lead-select", 5*time.Second)
+	app.WaitFor("id:bot-group-max-hops-select", 5*time.Second)
+	app.Settle()
+	app.Screenshot("bot-group-chat/04-group-settings")
+
+	// 5. Click Continue 1-on-1 on a bot message -> verify jump to that bot's Home workspace.
+	app.Press("id:bot-group-edit-members-btn")
+	app.Press("id:bot-group-continue-" + firstBotMsgID)
+	app.WaitFor("id:bot-workspace", 10*time.Second)
+	app.WaitFor("id:bot-home-session-card", 10*time.Second)
+	app.Settle()
+	app.Screenshot("bot-group-chat/05-continue-direct")
+}
+
+// TestKajiBotGroupChatLiveCodex verifies real Codex multi-bot group chat including autonomous Bot-to-Bot @mention handoff.
+// Run with: KAJI_LIVE_CODEX_GUI=1 NSGO_TEST_TARGET=macos go test -tags nsgotest -v -run TestKajiBotGroupChatLiveCodex ./apps/kaji
+func TestKajiBotGroupChatLiveCodex(t *testing.T) {
+	if os.Getenv("KAJI_LIVE_CODEX_GUI") != "1" {
+		t.Skip("set KAJI_LIVE_CODEX_GUI=1 to run live Codex multi-bot group chat test")
+	}
+	if _, err := exec.LookPath("codex"); err != nil {
+		t.Skip("codex CLI not installed")
+	}
+
+	d, err := server.Start(server.Options{
+		HomeDir:    t.TempDir(),
+		ListenAddr: "127.0.0.1:0",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+
+	cl := dialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
+	defer cancel()
+
+	lead, err := cl.CreateBot(ctx, protocol.BotCreateRequest{
+		Name:           "架构主控",
+		Handle:         "architect",
+		Purpose:        "Lead coordinator who delegates security review to @auditor",
+		Provider:       "codex",
+		PermissionMode: protocol.BotPermFull,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	auditor, err := cl.CreateBot(ctx, protocol.BotCreateRequest{
+		Name:           "安全复核",
+		Handle:         "auditor",
+		Purpose:        "Security reviewer who gives a short final sign-off",
+		Provider:       "codex",
+		PermissionMode: protocol.BotPermFull,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	grp, err := cl.UpsertBotGroup(ctx, protocol.BotGroup{
+		Name:         "实时协作评审群",
+		Description:  "真实 Codex 多机器人接力协作验收",
+		MemberBotIDs: []string{lead.ID, auditor.ID},
+		RoutingMode:  protocol.BotGroupRoutingLead,
+		LeadBotID:    lead.ID,
+		MaxAutoHops:  3,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return RootWithOptions(cx, state.BootOptions{
+			DaemonURL:      d.WSURL(),
+			AutoStartLocal: false,
+			SkipFirstRun:   true,
+		})
+	}, nsgotest.Size(1280, 840), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{
+		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
+		"kaji.appearance": `{"version":0,"value":"dark"}`,
+	}))
+
+	app.WaitFor("id:sidebar-bot-group-"+grp.ID, 10*time.Second)
+	app.Press("id:sidebar-bot-group-" + grp.ID)
+	app.WaitFor("id:bot-group-screen", 5*time.Second)
+
+	// Send plain message WITHOUT any @mention -> Lead (@architect) wakes up, replies mentioning @auditor,
+	// triggering autonomous Bot-to-Bot handoff to @auditor, who replies automatically in the group!
+	app.Type("id:bot-group-composer", "架构方案：所有 Webhook 请求统一用 HMAC-SHA256 验签。请主控用一句话确认方案，并在回复末尾用 @ 加上 auditor 句柄移交给安全复核成员做简短复核。")
+	app.Press("id:bot-group-send-btn")
+
+	// Wait for BOTH Architect's reply AND Auditor's autonomous handoff reply in the live group transcript!
+	app.WaitFor("id:bot-group-messages >> text:架构主控", 90*time.Second)
+	app.WaitFor("id:bot-group-messages >> text:安全复核", 120*time.Second)
+	// Wait for all live turns to settle so both finalized messages are visible in the screenshot.
+	app.WaitForGone("id:bot-group-live-turns", 60*time.Second)
+	app.Settle()
+	app.Screenshot("live-codex-group/01-autonomous-handoff")
+}

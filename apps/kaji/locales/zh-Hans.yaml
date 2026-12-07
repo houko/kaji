@@ -4109,9 +4109,9 @@ botsKeepOnlyMe:
 botsGroupMembers:
   message: 成员
 botsGroupComposerPlaceholder:
-  message: 在群组发消息（使用 @handle 唤醒对应机器人）...
+  message: 发消息给群聊，或输入 @ 指定机器人 / @all...
 botsGroupEmpty:
-  message: 使用 @handle 提及机器人以开始协作。
+  message: 直接发消息开始多机器人协作，或输入 @ 指定成员 / @all 全员回复。
 botsModalTabScratch:
   message: 从零创建
 botsModalTabTemplates:
@@ -4342,3 +4342,39 @@ menuView:
   message: 视图
 menuToggleFullScreen:
   message: 切换全屏
+botsGroupSettings:
+  message: 群聊设置
+botsGroupRoutingLabel:
+  message: 回复模式
+botsGroupRoutingLead:
+  message: 主控协作
+botsGroupRoutingAll:
+  message: 全员回复
+botsGroupRoutingMentionOnly:
+  message: 仅 @提及
+botsGroupLeadLabel:
+  message: 主控机器人
+botsGroupLeadAuto:
+  message: 自动分配
+botsGroupMaxHopsLabel:
+  message: 机器人互转上限
+botsGroupHandoffsOff:
+  message: 关闭
+botsGroupMentionAll:
+  message: "@all"
+botsGroupMentionAllDesc:
+  message: 唤醒群内所有在线机器人
+botsGroupReplyAction:
+  message: 回复
+botsGroupReplyingTo:
+  message: 回复
+botsGroupContinueDirect:
+  message: 转入单聊
+botsGroupClear:
+  message: 清空对话
+botsGroupThinking:
+  message: 正在回复...
+botsGroupLeadBadge:
+  message: 主控
+botsGroupFolderLabel:
+  message: 共享目录
