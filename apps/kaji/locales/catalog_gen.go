@@ -336,6 +336,8 @@ var Parameters = map[string][]string{
 	"ShellUnpushedCommits":              {"count"},
 	"ShellLocalFilesAtRisk":             {"count", "paths"},
 	"ShellUseProfile":                   {"name"},
+	"BotsDeleteTitle":                   {"name"},
+	"BotsGroupClearDetail":              {"name"},
 	"FleetLaneApprovalSummary":          {"total", "attn"},
 	"FleetLaneRunningSummary":           {"total", "running"},
 	"FleetLaneIdleSummary":              {"total"},
@@ -642,6 +644,8 @@ type Translation struct {
 	ShellUnpushedCommits              func(count int) string
 	ShellLocalFilesAtRisk             func(count int, paths string) string
 	ShellUseProfile                   func(name string) string
+	BotsDeleteTitle                   func(name string) string
+	BotsGroupClearDetail              func(name string) string
 	FleetLaneApprovalSummary          func(total int, attn string) string
 	FleetLaneRunningSummary           func(total int, running string) string
 	FleetLaneIdleSummary              func(total int) string
@@ -2454,6 +2458,11 @@ const (
 	textBotsHomeAgentTitle
 	textBotsNewChat
 	textBotsSpawnWorker
+	textBotsWorkerStart
+	textBotsLookingAround
+	textBotsDeleteBotDetail
+	textBotsGroupDeleteDetail
+	textBotsGroupClearTitle
 	textBotsWorkerPromptPlaceholder
 	textBotsActiveWorkers
 	textBotsFolderLabel
@@ -4368,6 +4377,11 @@ var keyOfText = [numTexts]string{
 	"botsHomeAgentTitle",
 	"botsNewChat",
 	"botsSpawnWorker",
+	"botsWorkerStart",
+	"botsLookingAround",
+	"botsDeleteBotDetail",
+	"botsGroupDeleteDetail",
+	"botsGroupClearTitle",
 	"botsWorkerPromptPlaceholder",
 	"botsActiveWorkers",
 	"botsFolderLabel",
@@ -6280,6 +6294,11 @@ var textsEn = i18n.NewTexts(""+
 	"Live bot session"+
 	"New chat"+
 	"Delegate worker"+
+	"Start"+
+	"Looking around…"+
+	"Its items, suggestions, connectors and access rules are deleted. Its folder stays on disk."+
+	"The group's chat history is deleted. Its member bots are kept."+
+	"Clear chat history?"+
 	"Task for isolated git worktree worker..."+
 	"Active workers"+
 	"Bot folder"+
@@ -8189,6 +8208,11 @@ var textsEn = i18n.NewTexts(""+
 		16,
 		8,
 		15,
+		5,
+		17,
+		90,
+		62,
+		19,
 		40,
 		14,
 		10,
@@ -10101,6 +10125,11 @@ var textsJa = i18n.NewTexts(""+
 	"ボット実行セッション"+
 	"新しいチャット"+
 	"ワーカーを起動"+
+	"開始"+
+	"Look Around 実行中…"+
+	"アイテム、提案、コネクタ、アクセスルールが削除されます。フォルダはディスクに残ります。"+
+	"グループのチャット履歴が削除されます。メンバーのボットは残ります。"+
+	"チャット履歴を消去しますか？"+
 	"独立 git worktree ワーカーへの作業内容..."+
 	"実行中のワーカー"+
 	"ボットフォルダ"+
@@ -12010,6 +12039,11 @@ var textsJa = i18n.NewTexts(""+
 		30,
 		21,
 		21,
+		6,
+		24,
+		129,
+		99,
+		42,
 		53,
 		24,
 		21,
@@ -13922,6 +13956,11 @@ var textsZhHans = i18n.NewTexts(""+
 	"机器人实时对话"+
 	"新对话"+
 	"派发隔离 Worker"+
+	"开始"+
+	"巡检中…"+
+	"它的事项、建议、连接器和访问规则都会被删除，文件夹保留在磁盘上。"+
+	"群聊记录会被删除，成员机器人保留。"+
+	"清空聊天记录？"+
 	"交给独立 git worktree worker 的编码任务..."+
 	"活跃 Worker"+
 	"机器人目录"+
@@ -15831,6 +15870,11 @@ var textsZhHans = i18n.NewTexts(""+
 		21,
 		9,
 		19,
+		6,
+		12,
+		96,
+		51,
+		21,
 		51,
 		13,
 		15,
@@ -16872,6 +16916,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ShellUseProfile != nil {
 		s.ShellUseProfile = t.ShellUseProfile
+	}
+	if t.BotsDeleteTitle != nil {
+		s.BotsDeleteTitle = t.BotsDeleteTitle
+	}
+	if t.BotsGroupClearDetail != nil {
+		s.BotsGroupClearDetail = t.BotsGroupClearDetail
 	}
 	if t.FleetLaneApprovalSummary != nil {
 		s.FleetLaneApprovalSummary = t.FleetLaneApprovalSummary
@@ -38844,6 +38894,95 @@ func BotsSpawnWorker(cx *core.Scope) string { return For(cx).BotsSpawnWorker() }
 
 // BotsSpawnWorker is the package's BotsSpawnWorker in the language of msgs.
 func (msgs Messages) BotsSpawnWorker() string { return msgs.text(textBotsSpawnWorker) }
+
+// BotsWorkerStart says "Start"
+// in the language the app shows under cx.
+//
+// Submits the task typed in the open Delegate worker panel.
+func BotsWorkerStart(cx *core.Scope) string { return For(cx).BotsWorkerStart() }
+
+// BotsWorkerStart is the package's BotsWorkerStart in the language of msgs.
+func (msgs Messages) BotsWorkerStart() string { return msgs.text(textBotsWorkerStart) }
+
+// BotsLookingAround says "Looking around…"
+// in the language the app shows under cx.
+//
+// Shown beside the spinner while a bot's Look Around pass runs.
+func BotsLookingAround(cx *core.Scope) string { return For(cx).BotsLookingAround() }
+
+// BotsLookingAround is the package's BotsLookingAround in the language of msgs.
+func (msgs Messages) BotsLookingAround() string { return msgs.text(textBotsLookingAround) }
+
+// BotsDeleteTitle says "Delete {name}?"
+// in the language the app shows under cx.
+func BotsDeleteTitle(cx *core.Scope, name string) string { return For(cx).BotsDeleteTitle(name) }
+
+// BotsDeleteTitle is the package's BotsDeleteTitle in the language of msgs.
+func (msgs Messages) BotsDeleteTitle(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsDeleteTitle(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].BotsDeleteTitle; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Delete " + msgs.arg(name) + "?"
+		case "ja":
+			return name + " を削除しますか？"
+		case "zh-Hans":
+			return "删除 " + name + "？"
+		}
+	}
+}
+
+// BotsDeleteBotDetail says "Its items, suggestions, connectors and access rules are deleted. Its folder stays on disk."
+// in the language the app shows under cx.
+func BotsDeleteBotDetail(cx *core.Scope) string { return For(cx).BotsDeleteBotDetail() }
+
+// BotsDeleteBotDetail is the package's BotsDeleteBotDetail in the language of msgs.
+func (msgs Messages) BotsDeleteBotDetail() string { return msgs.text(textBotsDeleteBotDetail) }
+
+// BotsGroupDeleteDetail says "The group's chat history is deleted. Its member bots are kept."
+// in the language the app shows under cx.
+func BotsGroupDeleteDetail(cx *core.Scope) string { return For(cx).BotsGroupDeleteDetail() }
+
+// BotsGroupDeleteDetail is the package's BotsGroupDeleteDetail in the language of msgs.
+func (msgs Messages) BotsGroupDeleteDetail() string { return msgs.text(textBotsGroupDeleteDetail) }
+
+// BotsGroupClearTitle says "Clear chat history?"
+// in the language the app shows under cx.
+func BotsGroupClearTitle(cx *core.Scope) string { return For(cx).BotsGroupClearTitle() }
+
+// BotsGroupClearTitle is the package's BotsGroupClearTitle in the language of msgs.
+func (msgs Messages) BotsGroupClearTitle() string { return msgs.text(textBotsGroupClearTitle) }
+
+// BotsGroupClearDetail says "Every message in {name} is deleted and running replies stop."
+// in the language the app shows under cx.
+func BotsGroupClearDetail(cx *core.Scope, name string) string {
+	return For(cx).BotsGroupClearDetail(name)
+}
+
+// BotsGroupClearDetail is the package's BotsGroupClearDetail in the language of msgs.
+func (msgs Messages) BotsGroupClearDetail(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsGroupClearDetail(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].BotsGroupClearDetail; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Every message in " + msgs.arg(name) + " is deleted and running replies stop."
+		case "ja":
+			return name + " のすべてのメッセージが削除され、実行中の返信は停止します。"
+		case "zh-Hans":
+			return name + " 中的所有消息都会被删除，正在进行的回复会停止。"
+		}
+	}
+}
 
 // BotsWorkerPromptPlaceholder says "Task for isolated git worktree worker..."
 // in the language the app shows under cx.

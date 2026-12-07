@@ -432,10 +432,45 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 
+	// confirmDeleteID holds the bot the delete alert asks about, so a selection change while it is open cannot redirect the delete.
+	confirmDeleteID := core.NewSignal(cx, "")
+
 	return core.View{
 		TestID: "bot-workspace",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
+			ui.AlertDialog{
+				TestID: "bot-delete-dialog",
+				Open:   func() bool { return confirmDeleteID.Get() != "" },
+				TitleFunc: func() string {
+					name := ""
+					for _, b := range app.Bots.Bots.Get() {
+						if b.ID == confirmDeleteID.Get() {
+							name = b.Name
+						}
+					}
+					return locales.BotsDeleteTitle(cx, name)
+				},
+				DescriptionFunc: func() string { return locales.BotsDeleteBotDetail(cx) },
+				OnOpenChange: func(open bool, _ base.Reason) {
+					if !open {
+						confirmDeleteID.Set("")
+					}
+				},
+				Actions: []ui.AlertAction{
+					{TextFunc: func() string { return locales.ActionCancel(cx) }, Role: core.AlertCancel, Variant: ui.ButtonGhost, OnPress: func() { confirmDeleteID.Set("") }},
+					{
+						TestID:   "bot-delete-confirm",
+						TextFunc: func() string { return locales.ActionDelete(cx) },
+						Role:     core.AlertDestructive,
+						OnPress: func() {
+							id := confirmDeleteID.GetUntracked()
+							confirmDeleteID.Set("")
+							app.Bots.DeleteBot(id, false)
+						},
+					},
+				},
+			},
 			// Header
 			core.View{
 				TestID: "bot-header",
@@ -552,7 +587,11 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState) core.Node {
 												TextFunc: func() string { return locales.BotsLookAround(cx) },
 												Variant:  ui.ButtonSecondary,
 												Size:     ui.SizeSmall,
-												Busy:     app.Bots.LookAroundBusy.Get,
+												Busy: func() bool {
+													b := app.Bots.SelectedBot()
+													return b != nil && app.Bots.LookAroundRunning(b.ID)
+												},
+												BusyLabelFunc: func() string { return locales.BotsLookingAround(cx) },
 												OnPress: func() {
 													if b := app.Bots.SelectedBot(); b != nil {
 														app.Bots.RunLookAround(b.ID)
@@ -582,7 +621,7 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState) core.Node {
 												LabelFunc: func() string { return locales.ActionDelete(cx) },
 												OnPress: func() {
 													if b := app.Bots.SelectedBot(); b != nil {
-														app.Bots.DeleteBot(b.ID, false)
+														confirmDeleteID.Set(b.ID)
 													}
 												},
 											},
@@ -838,7 +877,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 											},
 											ui.Button{
 												TestID:   "bot-worker-spawn-btn",
-												TextFunc: func() string { return locales.BotsSpawnWorker(cx) },
+												TextFunc: func() string { return locales.BotsWorkerStart(cx) },
 												Variant:  ui.ButtonPrimary,
 												Size:     ui.SizeSmall,
 												Busy:     app.Bots.WorkerBusy.Get,
@@ -1954,13 +1993,15 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 	accessPrincipal := core.NewSignal(cx, "")
 	accessName := core.NewSignal(cx, "")
 
+	// Reset the drafts only when another bot is selected: tracking the whole bot list would wipe an unsaved edit whenever any bot changes (a pause, a Look Around run, a needs-you count).
 	cx.Effect(func() {
-		if b := app.Bots.SelectedBot(); b != nil {
-			cx.Untrack(func() {
+		app.Bots.SelectedBotID.Get()
+		cx.Untrack(func() {
+			if b := app.Bots.SelectedBot(); b != nil {
 				nameDraft.Set(b.Name)
 				purposeDraft.Set(b.Purpose)
-			})
-		}
+			}
+		})
 	})
 
 	saveProfile := func() {

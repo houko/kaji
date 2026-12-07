@@ -4246,6 +4246,22 @@ botsNewChat:
   message: New chat
 botsSpawnWorker:
   message: Delegate worker
+botsWorkerStart:
+  message: Start
+  description: Submits the task typed in the open Delegate worker panel.
+botsLookingAround:
+  message: Looking around…
+  description: Shown beside the spinner while a bot's Look Around pass runs.
+botsDeleteTitle:
+  message: "Delete {name}?"
+botsDeleteBotDetail:
+  message: Its items, suggestions, connectors and access rules are deleted. Its folder stays on disk.
+botsGroupDeleteDetail:
+  message: The group's chat history is deleted. Its member bots are kept.
+botsGroupClearTitle:
+  message: Clear chat history?
+botsGroupClearDetail:
+  message: "Every message in {name} is deleted and running replies stop."
 botsWorkerPromptPlaceholder:
   message: Task for isolated git worktree worker...
 botsActiveWorkers:
