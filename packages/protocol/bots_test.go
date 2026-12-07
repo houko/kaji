@@ -73,4 +73,13 @@ func TestBotGroupMentionsBroadcastAndDisplayNames(t *testing.T) {
 	if !reflect.DeepEqual(gotDisplay, wantDisplay) {
 		t.Fatalf("MatchGroupMemberMentions = %v, want %v", gotDisplay, wantDisplay)
 	}
+
+	for _, pass := range []string{"[PASS]", "pass", "`[PASS]`", "NO_REPLY."} {
+		if !IsGroupPassReply(pass) {
+			t.Fatalf("expected IsGroupPassReply(%q) = true", pass)
+		}
+	}
+	if IsGroupPassReply("I will pass along the checklist shortly.") {
+		t.Fatal("normal sentence must not match IsGroupPassReply")
+	}
 }

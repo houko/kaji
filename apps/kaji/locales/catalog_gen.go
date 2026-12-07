@@ -2541,6 +2541,21 @@ const (
 	textBotsGroupThinking
 	textBotsGroupLeadBadge
 	textBotsGroupFolderLabel
+	textBotsGroupRoutingAuto
+	textBotsGroupTabChat
+	textBotsGroupTabWork
+	textBotsGroupTabMemory
+	textBotsGroupTabSettings
+	textBotsGroupReadOnlyLabel
+	textBotsGroupReadOnlyDetail
+	textBotsGroupReadOnlyBanner
+	textBotsGroupSharedMemoryTitle
+	textBotsGroupSharedFilesTitle
+	textBotsGroupSharedFilesEmpty
+	textBotsGroupFileNamePlaceholder
+	textBotsGroupFileContentPlaceholder
+	textBotsGroupHandoffBadge
+	textBotsGroupWorkEmpty
 	numTexts
 )
 
@@ -4434,6 +4449,21 @@ var keyOfText = [numTexts]string{
 	"botsGroupThinking",
 	"botsGroupLeadBadge",
 	"botsGroupFolderLabel",
+	"botsGroupRoutingAuto",
+	"botsGroupTabChat",
+	"botsGroupTabWork",
+	"botsGroupTabMemory",
+	"botsGroupTabSettings",
+	"botsGroupReadOnlyLabel",
+	"botsGroupReadOnlyDetail",
+	"botsGroupReadOnlyBanner",
+	"botsGroupSharedMemoryTitle",
+	"botsGroupSharedFilesTitle",
+	"botsGroupSharedFilesEmpty",
+	"botsGroupFileNamePlaceholder",
+	"botsGroupFileContentPlaceholder",
+	"botsGroupHandoffBadge",
+	"botsGroupWorkEmpty",
 }
 
 // textsEn are the messages without arguments in en.
@@ -6196,7 +6226,7 @@ var textsEn = i18n.NewTexts(""+
 	"Allow requester"+
 	"Keep only me"+
 	"Members"+
-	"Message the group, or type @ to mention a bot or @all..."+
+	"Message group, or type @ for bots / @all..."+
 	"Send a message to start collaborating, or type @ to route to a specific bot or @all."+
 	"From scratch"+
 	"24 Templates"+
@@ -6324,7 +6354,22 @@ var textsEn = i18n.NewTexts(""+
 	"Clear chat"+
 	"Replying..."+
 	"Lead"+
-	"Shared folder",
+	"Shared folder"+
+	"Smart auto"+
+	"Chat"+
+	"Work"+
+	"Shared memory"+
+	"Settings"+
+	"Read-only archive"+
+	"Keep history, shared files, and 1-on-1 handoffs without posting new messages."+
+	"This group is archived (read-only). Re-enable chat in Settings or continue 1-on-1 with any bot."+
+	"Shared memory (SHARED_MEMORY.md)"+
+	"Shared files"+
+	"No shared files yet. Save specs, checklists, or notes here for all member bots."+
+	"notes.md"+
+	"Shared note or Markdown content..."+
+	"Handoff"+
+	"No group work items yet. Items created by bots during group runs appear here.",
 	[]uint16{
 		4,
 		7,
@@ -8084,7 +8129,7 @@ var textsEn = i18n.NewTexts(""+
 		15,
 		12,
 		7,
-		56,
+		43,
 		84,
 		12,
 		12,
@@ -8213,6 +8258,21 @@ var textsEn = i18n.NewTexts(""+
 		11,
 		4,
 		13,
+		10,
+		4,
+		4,
+		13,
+		8,
+		17,
+		77,
+		95,
+		32,
+		12,
+		79,
+		8,
+		34,
+		7,
+		77,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -9975,7 +10035,7 @@ var textsJa = i18n.NewTexts(""+
 	"許可を追加"+
 	"自分のみに制限"+
 	"メンバー"+
-	"グループに送信、または @ でボット / @all を指定..."+
+	"送信、@ でボットや @all を指定..."+
 	"メッセージを送信して協働を開始するか、@ でボットまたは @all を指定してください。"+
 	"新規作成"+
 	"24 テンプレート"+
@@ -10103,7 +10163,22 @@ var textsJa = i18n.NewTexts(""+
 	"会話をクリア"+
 	"応答中..."+
 	"リード"+
-	"共有フォルダ",
+	"共有フォルダ"+
+	"スマート自動"+
+	"チャット"+
+	"作業"+
+	"共有メモリ"+
+	"設定とメンバー"+
+	"読み取り専用アーカイブ"+
+	"履歴・共有ファイル・1対1引き継ぎを残し、新規投稿を停止します。"+
+	"このグループは読み取り専用です。設定で再開するか、任意のボットと1対1で続けられます。"+
+	"グループ共有メモリ (SHARED_MEMORY.md)"+
+	"共有ファイル"+
+	"共有ファイルはまだありません。仕様書やメモをここに保存できます。"+
+	"notes.md"+
+	"共有メモや Markdown を入力..."+
+	"引き継ぎ"+
+	"グループ作業はまだありません。グループ内でボットが作成したタスクが表示されます。",
 	[]uint16{
 		4,
 		9,
@@ -11863,7 +11938,7 @@ var textsJa = i18n.NewTexts(""+
 		15,
 		21,
 		12,
-		68,
+		44,
 		116,
 		12,
 		21,
@@ -11992,6 +12067,21 @@ var textsJa = i18n.NewTexts(""+
 		12,
 		9,
 		18,
+		18,
+		12,
+		6,
+		15,
+		21,
+		33,
+		92,
+		125,
+		46,
+		18,
+		96,
+		8,
+		37,
+		12,
+		120,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -13754,7 +13844,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"允许访问"+
 	"仅限本人"+
 	"成员"+
-	"发消息给群聊，或输入 @ 指定机器人 / @all..."+
+	"发消息，输入 @ 提及机器人或 @all..."+
 	"直接发消息开始多机器人协作，或输入 @ 指定成员 / @all 全员回复。"+
 	"从零创建"+
 	"24 个模板"+
@@ -13882,7 +13972,22 @@ var textsZhHans = i18n.NewTexts(""+
 	"清空对话"+
 	"正在回复..."+
 	"主控"+
-	"共享目录",
+	"共享目录"+
+	"智能协作"+
+	"对话"+
+	"工作项"+
+	"共享记忆"+
+	"设置与成员"+
+	"只读归档"+
+	"保留历史对话、共享文件与转入单聊，暂停在群内发消息。"+
+	"该群聊已只读归档。可在「设置与成员」中恢复发言，或直接转入任意机器人单聊。"+
+	"群共享记忆 (SHARED_MEMORY.md)"+
+	"群共享文件"+
+	"暂无共享文件。你与群内机器人可将方案、清单或笔记保存在此目录。"+
+	"文件名.md"+
+	"输入共享文档或 Markdown 内容..."+
+	"接力"+
+	"暂无群工作项。机器人在群聊中创建的任务与待确认事项会汇总在此。",
 	[]uint16{
 		4,
 		12,
@@ -15642,7 +15747,7 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		12,
 		6,
-		58,
+		47,
 		89,
 		12,
 		12,
@@ -15771,6 +15876,21 @@ var textsZhHans = i18n.NewTexts(""+
 		15,
 		6,
 		12,
+		12,
+		6,
+		9,
+		12,
+		15,
+		12,
+		78,
+		111,
+		34,
+		15,
+		93,
+		12,
+		40,
+		6,
+		93,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -38355,7 +38475,7 @@ func BotsGroupMembers(cx *core.Scope) string { return For(cx).BotsGroupMembers()
 // BotsGroupMembers is the package's BotsGroupMembers in the language of msgs.
 func (msgs Messages) BotsGroupMembers() string { return msgs.text(textBotsGroupMembers) }
 
-// BotsGroupComposerPlaceholder says "Message the group, or type @ to mention a bot or @all..."
+// BotsGroupComposerPlaceholder says "Message group, or type @ for bots / @all..."
 // in the language the app shows under cx.
 func BotsGroupComposerPlaceholder(cx *core.Scope) string {
 	return For(cx).BotsGroupComposerPlaceholder()
@@ -39495,3 +39615,122 @@ func BotsGroupFolderLabel(cx *core.Scope) string { return For(cx).BotsGroupFolde
 
 // BotsGroupFolderLabel is the package's BotsGroupFolderLabel in the language of msgs.
 func (msgs Messages) BotsGroupFolderLabel() string { return msgs.text(textBotsGroupFolderLabel) }
+
+// BotsGroupRoutingAuto says "Smart auto"
+// in the language the app shows under cx.
+func BotsGroupRoutingAuto(cx *core.Scope) string { return For(cx).BotsGroupRoutingAuto() }
+
+// BotsGroupRoutingAuto is the package's BotsGroupRoutingAuto in the language of msgs.
+func (msgs Messages) BotsGroupRoutingAuto() string { return msgs.text(textBotsGroupRoutingAuto) }
+
+// BotsGroupTabChat says "Chat"
+// in the language the app shows under cx.
+func BotsGroupTabChat(cx *core.Scope) string { return For(cx).BotsGroupTabChat() }
+
+// BotsGroupTabChat is the package's BotsGroupTabChat in the language of msgs.
+func (msgs Messages) BotsGroupTabChat() string { return msgs.text(textBotsGroupTabChat) }
+
+// BotsGroupTabWork says "Work"
+// in the language the app shows under cx.
+func BotsGroupTabWork(cx *core.Scope) string { return For(cx).BotsGroupTabWork() }
+
+// BotsGroupTabWork is the package's BotsGroupTabWork in the language of msgs.
+func (msgs Messages) BotsGroupTabWork() string { return msgs.text(textBotsGroupTabWork) }
+
+// BotsGroupTabMemory says "Shared memory"
+// in the language the app shows under cx.
+func BotsGroupTabMemory(cx *core.Scope) string { return For(cx).BotsGroupTabMemory() }
+
+// BotsGroupTabMemory is the package's BotsGroupTabMemory in the language of msgs.
+func (msgs Messages) BotsGroupTabMemory() string { return msgs.text(textBotsGroupTabMemory) }
+
+// BotsGroupTabSettings says "Settings"
+// in the language the app shows under cx.
+func BotsGroupTabSettings(cx *core.Scope) string { return For(cx).BotsGroupTabSettings() }
+
+// BotsGroupTabSettings is the package's BotsGroupTabSettings in the language of msgs.
+func (msgs Messages) BotsGroupTabSettings() string { return msgs.text(textBotsGroupTabSettings) }
+
+// BotsGroupReadOnlyLabel says "Read-only archive"
+// in the language the app shows under cx.
+func BotsGroupReadOnlyLabel(cx *core.Scope) string { return For(cx).BotsGroupReadOnlyLabel() }
+
+// BotsGroupReadOnlyLabel is the package's BotsGroupReadOnlyLabel in the language of msgs.
+func (msgs Messages) BotsGroupReadOnlyLabel() string { return msgs.text(textBotsGroupReadOnlyLabel) }
+
+// BotsGroupReadOnlyDetail says "Keep history, shared files, and 1-on-1 handoffs without posting new messages."
+// in the language the app shows under cx.
+func BotsGroupReadOnlyDetail(cx *core.Scope) string { return For(cx).BotsGroupReadOnlyDetail() }
+
+// BotsGroupReadOnlyDetail is the package's BotsGroupReadOnlyDetail in the language of msgs.
+func (msgs Messages) BotsGroupReadOnlyDetail() string { return msgs.text(textBotsGroupReadOnlyDetail) }
+
+// BotsGroupReadOnlyBanner says "This group is archived (read-only). Re-enable chat in Settings or continue 1-on-1 with any bot."
+// in the language the app shows under cx.
+func BotsGroupReadOnlyBanner(cx *core.Scope) string { return For(cx).BotsGroupReadOnlyBanner() }
+
+// BotsGroupReadOnlyBanner is the package's BotsGroupReadOnlyBanner in the language of msgs.
+func (msgs Messages) BotsGroupReadOnlyBanner() string { return msgs.text(textBotsGroupReadOnlyBanner) }
+
+// BotsGroupSharedMemoryTitle says "Shared memory (SHARED_MEMORY.md)"
+// in the language the app shows under cx.
+func BotsGroupSharedMemoryTitle(cx *core.Scope) string { return For(cx).BotsGroupSharedMemoryTitle() }
+
+// BotsGroupSharedMemoryTitle is the package's BotsGroupSharedMemoryTitle in the language of msgs.
+func (msgs Messages) BotsGroupSharedMemoryTitle() string {
+	return msgs.text(textBotsGroupSharedMemoryTitle)
+}
+
+// BotsGroupSharedFilesTitle says "Shared files"
+// in the language the app shows under cx.
+func BotsGroupSharedFilesTitle(cx *core.Scope) string { return For(cx).BotsGroupSharedFilesTitle() }
+
+// BotsGroupSharedFilesTitle is the package's BotsGroupSharedFilesTitle in the language of msgs.
+func (msgs Messages) BotsGroupSharedFilesTitle() string {
+	return msgs.text(textBotsGroupSharedFilesTitle)
+}
+
+// BotsGroupSharedFilesEmpty says "No shared files yet. Save specs, checklists, or notes here for all member bots."
+// in the language the app shows under cx.
+func BotsGroupSharedFilesEmpty(cx *core.Scope) string { return For(cx).BotsGroupSharedFilesEmpty() }
+
+// BotsGroupSharedFilesEmpty is the package's BotsGroupSharedFilesEmpty in the language of msgs.
+func (msgs Messages) BotsGroupSharedFilesEmpty() string {
+	return msgs.text(textBotsGroupSharedFilesEmpty)
+}
+
+// BotsGroupFileNamePlaceholder says "notes.md"
+// in the language the app shows under cx.
+func BotsGroupFileNamePlaceholder(cx *core.Scope) string {
+	return For(cx).BotsGroupFileNamePlaceholder()
+}
+
+// BotsGroupFileNamePlaceholder is the package's BotsGroupFileNamePlaceholder in the language of msgs.
+func (msgs Messages) BotsGroupFileNamePlaceholder() string {
+	return msgs.text(textBotsGroupFileNamePlaceholder)
+}
+
+// BotsGroupFileContentPlaceholder says "Shared note or Markdown content..."
+// in the language the app shows under cx.
+func BotsGroupFileContentPlaceholder(cx *core.Scope) string {
+	return For(cx).BotsGroupFileContentPlaceholder()
+}
+
+// BotsGroupFileContentPlaceholder is the package's BotsGroupFileContentPlaceholder in the language of msgs.
+func (msgs Messages) BotsGroupFileContentPlaceholder() string {
+	return msgs.text(textBotsGroupFileContentPlaceholder)
+}
+
+// BotsGroupHandoffBadge says "Handoff"
+// in the language the app shows under cx.
+func BotsGroupHandoffBadge(cx *core.Scope) string { return For(cx).BotsGroupHandoffBadge() }
+
+// BotsGroupHandoffBadge is the package's BotsGroupHandoffBadge in the language of msgs.
+func (msgs Messages) BotsGroupHandoffBadge() string { return msgs.text(textBotsGroupHandoffBadge) }
+
+// BotsGroupWorkEmpty says "No group work items yet. Items created by bots during group runs appear here."
+// in the language the app shows under cx.
+func BotsGroupWorkEmpty(cx *core.Scope) string { return For(cx).BotsGroupWorkEmpty() }
+
+// BotsGroupWorkEmpty is the package's BotsGroupWorkEmpty in the language of msgs.
+func (msgs Messages) BotsGroupWorkEmpty() string { return msgs.text(textBotsGroupWorkEmpty) }

@@ -9,12 +9,18 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/yldm/kaji/packages/daemon/agent"
 	"github.com/yldm/kaji/packages/protocol"
+)
+
+const (
+	groupMetaFileName   = "GROUP.md"
+	groupMemoryFileName = "SHARED_MEMORY.md"
 )
 
 type groupTurnTracker struct {
@@ -28,6 +34,7 @@ type groupTurnTracker struct {
 	hop            int
 	runGen         uint64
 	afterSeq       int64
+	allowPass      bool
 	postedViaMCP   bool
 }
 
@@ -249,7 +256,216 @@ func (s *Service) StopGroup(groupID string) (int, error) {
 			}
 		}
 	}
+	if stopped > 0 {
+		s.appendGroupSystemNotice(g.ID, "Stopped active group replies.", false)
+	}
 	return stopped, nil
+}
+
+func (s *Service) appendGroupSystemNotice(groupID, content string, isError bool) {
+	msg, err := s.deps.Store.AppendBotGroupMessage(protocol.BotGroupMessage{
+		ID:         "gmsg-" + uuid.NewString()[:8],
+		GroupID:    groupID,
+		SenderType: "system",
+		SenderName: "System",
+		Content:    strings.TrimSpace(content),
+		IsError:    isError,
+		CreatedAt:  time.Now().UTC(),
+	})
+	if err == nil && s.deps.OnGroupMessage != nil {
+		s.deps.OnGroupMessage(msg)
+	}
+}
+
+func sanitizeGroupFileName(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if name == "" {
+		return "", errors.New("file name is required")
+	}
+	if strings.Contains(name, "/") || strings.Contains(name, `\`) || strings.Contains(name, "..") || strings.HasPrefix(name, ".") {
+		return "", errors.New("file name must not contain path separators or start with '.'")
+	}
+	if !strings.Contains(name, ".") {
+		name += ".md"
+	}
+	if strings.EqualFold(name, groupMetaFileName) || strings.EqualFold(name, groupMemoryFileName) {
+		return "", fmt.Errorf("%q is reserved for group metadata/memory", name)
+	}
+	return name, nil
+}
+
+func readGroupMemorySnapshot(g protocol.BotGroup) protocol.BotGroupMemorySnapshot {
+	snap := protocol.BotGroupMemorySnapshot{
+		GroupID: g.ID,
+		Dir:     g.Dir,
+	}
+	if strings.TrimSpace(g.Dir) == "" {
+		return snap
+	}
+	if raw, err := os.ReadFile(filepath.Join(g.Dir, groupMemoryFileName)); err == nil {
+		snap.SharedMemory = string(raw)
+	}
+	entries, err := os.ReadDir(g.Dir)
+	if err != nil {
+		return snap
+	}
+	var files []protocol.BotGroupFile
+	for _, de := range entries {
+		if de.IsDir() || strings.HasPrefix(de.Name(), ".") {
+			continue
+		}
+		if strings.EqualFold(de.Name(), groupMetaFileName) || strings.EqualFold(de.Name(), groupMemoryFileName) {
+			continue
+		}
+		info, err := de.Info()
+		if err != nil {
+			continue
+		}
+		full := filepath.Join(g.Dir, de.Name())
+		content := ""
+		if info.Size() <= 32*1024 {
+			if raw, rErr := os.ReadFile(full); rErr == nil {
+				content = string(raw)
+			}
+		}
+		files = append(files, protocol.BotGroupFile{
+			Name:      de.Name(),
+			RelPath:   de.Name(),
+			Content:   content,
+			SizeBytes: info.Size(),
+			UpdatedAt: info.ModTime().UTC(),
+		})
+	}
+	sort.Slice(files, func(i, j int) bool {
+		return files[i].UpdatedAt.After(files[j].UpdatedAt)
+	})
+	snap.Files = files
+	return snap
+}
+
+// GetGroupMemory returns the group's shared SHARED_MEMORY.md and shared workspace files.
+func (s *Service) GetGroupMemory(groupID string) (protocol.BotGroupMemorySnapshot, error) {
+	g, ok, err := s.deps.Store.GetBotGroup(groupID)
+	if err != nil {
+		return protocol.BotGroupMemorySnapshot{}, err
+	}
+	if !ok {
+		return protocol.BotGroupMemorySnapshot{}, fmt.Errorf("bot group %q not found", groupID)
+	}
+	if g.Dir == "" {
+		members := s.loadGroupMembers(g)
+		if dir := s.ensureGroupWorkspace(g, members); dir != "" {
+			g.Dir = dir
+			g, _ = s.deps.Store.SaveBotGroup(g)
+		}
+	}
+	return readGroupMemorySnapshot(g), nil
+}
+
+// SetGroupMemory updates a group's persistent SHARED_MEMORY.md after redacting secret material.
+func (s *Service) SetGroupMemory(req protocol.BotGroupMemoryUpdateRequest) (protocol.BotGroupMemorySnapshot, error) {
+	g, ok, err := s.deps.Store.GetBotGroup(req.GroupID)
+	if err != nil {
+		return protocol.BotGroupMemorySnapshot{}, err
+	}
+	if !ok {
+		return protocol.BotGroupMemorySnapshot{}, fmt.Errorf("bot group %q not found", req.GroupID)
+	}
+	if _, redacted := RedactSecretLines(req.Content); redacted > 0 {
+		return protocol.BotGroupMemorySnapshot{}, errors.New("refused to save shared group memory containing secret or credential material")
+	}
+	if g.Dir == "" {
+		members := s.loadGroupMembers(g)
+		if dir := s.ensureGroupWorkspace(g, members); dir != "" {
+			g.Dir = dir
+			g, _ = s.deps.Store.SaveBotGroup(g)
+		}
+	}
+	if g.Dir == "" {
+		return protocol.BotGroupMemorySnapshot{}, errors.New("group workspace directory is unavailable")
+	}
+	if err := os.MkdirAll(g.Dir, 0o755); err != nil {
+		return protocol.BotGroupMemorySnapshot{}, err
+	}
+	path := filepath.Join(g.Dir, groupMemoryFileName)
+	content := req.Content
+	if strings.EqualFold(strings.TrimSpace(req.Mode), "append") {
+		trimmed := strings.TrimSpace(content)
+		if existingRaw, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(existingRaw)) != "" {
+			existing := strings.TrimRight(string(existingRaw), "\n")
+			if trimmed != "" && !strings.Contains(existing, trimmed) {
+				entry := trimmed
+				if !strings.HasPrefix(entry, "- ") && !strings.HasPrefix(entry, "* ") && !strings.HasPrefix(entry, "#") {
+					entry = "- " + entry
+				}
+				content = existing + "\n" + entry + "\n"
+			} else {
+				content = existing + "\n"
+			}
+		} else if trimmed != "" {
+			if !strings.HasPrefix(trimmed, "#") && !strings.HasPrefix(trimmed, "- ") {
+				content = "# Shared Group Memory\n\n- " + trimmed + "\n"
+			}
+		}
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		return protocol.BotGroupMemorySnapshot{}, err
+	}
+	s.emitGroupChanged(protocol.BotGroupChangedEvent{GroupID: g.ID, Group: &g})
+	return readGroupMemorySnapshot(g), nil
+}
+
+// WriteGroupFile writes a shared note or file into a bot group's shared workspace directory.
+func (s *Service) WriteGroupFile(req protocol.BotGroupFileWriteRequest) (protocol.BotGroupMemorySnapshot, error) {
+	g, ok, err := s.deps.Store.GetBotGroup(req.GroupID)
+	if err != nil {
+		return protocol.BotGroupMemorySnapshot{}, err
+	}
+	if !ok {
+		return protocol.BotGroupMemorySnapshot{}, fmt.Errorf("bot group %q not found", req.GroupID)
+	}
+	name, err := sanitizeGroupFileName(req.Name)
+	if err != nil {
+		return protocol.BotGroupMemorySnapshot{}, err
+	}
+	if g.Dir == "" {
+		members := s.loadGroupMembers(g)
+		if dir := s.ensureGroupWorkspace(g, members); dir != "" {
+			g.Dir = dir
+			g, _ = s.deps.Store.SaveBotGroup(g)
+		}
+	}
+	if g.Dir == "" {
+		return protocol.BotGroupMemorySnapshot{}, errors.New("group workspace directory is unavailable")
+	}
+	if err := os.MkdirAll(g.Dir, 0o755); err != nil {
+		return protocol.BotGroupMemorySnapshot{}, err
+	}
+	if err := os.WriteFile(filepath.Join(g.Dir, name), []byte(req.Content), 0o644); err != nil {
+		return protocol.BotGroupMemorySnapshot{}, err
+	}
+	s.emitGroupChanged(protocol.BotGroupChangedEvent{GroupID: g.ID, Group: &g})
+	return readGroupMemorySnapshot(g), nil
+}
+
+// DeleteGroupFile removes a shared file from a bot group's shared workspace directory.
+func (s *Service) DeleteGroupFile(req protocol.BotGroupFileDeleteRequest) (protocol.BotGroupMemorySnapshot, error) {
+	g, ok, err := s.deps.Store.GetBotGroup(req.GroupID)
+	if err != nil {
+		return protocol.BotGroupMemorySnapshot{}, err
+	}
+	if !ok {
+		return protocol.BotGroupMemorySnapshot{}, fmt.Errorf("bot group %q not found", req.GroupID)
+	}
+	name, err := sanitizeGroupFileName(req.Name)
+	if err != nil {
+		return protocol.BotGroupMemorySnapshot{}, err
+	}
+	if g.Dir != "" {
+		_ = os.Remove(filepath.Join(g.Dir, name))
+	}
+	s.emitGroupChanged(protocol.BotGroupChangedEvent{GroupID: g.ID, Group: &g})
+	return readGroupMemorySnapshot(g), nil
 }
 
 // ClearGroupMessages resets the group transcript and rotates member group agents for a fresh conversation.
@@ -338,6 +554,9 @@ func (s *Service) SendGroupMessage(ctx context.Context, req protocol.BotGroupSen
 	}
 	if !ok {
 		return protocol.BotGroupSendResponse{}, fmt.Errorf("bot group %q not found", req.GroupID)
+	}
+	if g.ReadOnly {
+		return protocol.BotGroupSendResponse{}, errors.New("bot group is archived (read-only); re-enable chat in Group Settings or Continue 1-on-1 with a bot")
 	}
 	content := strings.TrimSpace(req.Content)
 	if content == "" {
@@ -438,13 +657,13 @@ func (s *Service) SendGroupMessage(ctx context.Context, req protocol.BotGroupSen
 		s.deps.OnGroupMessage(msg)
 	}
 
-	targets := resolveGroupTargets(g, members, content, replyToMsg, senderType, req.SenderID, hop)
+	targets, allowPass := resolveGroupTargets(g, members, content, replyToMsg, senderType, req.SenderID, hop)
 	nextHop := hop + 1
 	if senderType == "owner" {
 		nextHop = 1
 	}
 
-	woken, agentIDs := s.wakeGroupBots(ctx, g, members, msg, targets, nextHop)
+	woken, agentIDs := s.wakeGroupBots(ctx, g, members, msg, targets, nextHop, allowPass)
 	return protocol.BotGroupSendResponse{
 		Message:   msg,
 		WokenBots: woken,
@@ -452,7 +671,8 @@ func (s *Service) SendGroupMessage(ctx context.Context, req protocol.BotGroupSen
 	}, nil
 }
 
-// resolveGroupTargets determines which active member bots should wake for a posted group message.
+// resolveGroupTargets determines which active member bots should wake for a posted group message
+// and whether they are allowed to return [PASS] silently (in auto mode for unmentioned plain messages).
 func resolveGroupTargets(
 	g protocol.BotGroup,
 	members []protocol.Bot,
@@ -461,7 +681,7 @@ func resolveGroupTargets(
 	senderType string,
 	senderID string,
 	hop int,
-) []protocol.Bot {
+) ([]protocol.Bot, bool) {
 	active := make([]protocol.Bot, 0, len(members))
 	activeByHandle := make(map[string]protocol.Bot, len(members))
 	activeByID := make(map[string]protocol.Bot, len(members))
@@ -474,7 +694,7 @@ func resolveGroupTargets(
 		activeByID[m.ID] = m
 	}
 	if len(active) == 0 {
-		return nil
+		return nil, false
 	}
 
 	matchedHandles := protocol.MatchGroupMemberMentions(content, active)
@@ -483,7 +703,7 @@ func resolveGroupTargets(
 	if senderType == "bot" {
 		maxHops := g.EffectiveMaxAutoHops()
 		if maxHops <= 0 || hop >= maxHops {
-			return nil
+			return nil, false
 		}
 		var out []protocol.Bot
 		for _, h := range matchedHandles {
@@ -493,13 +713,13 @@ func resolveGroupTargets(
 			}
 			out = append(out, mb)
 		}
-		return out
+		return out, false
 	}
 
 	// Owner-originated messages:
-	// 1. @all / @everyone / @所有人 wakes every active member.
+	// 1. @all / @everyone / @所有人 wakes every active member unconditionally.
 	if protocol.HasBroadcastMention(content) {
-		return active
+		return active, false
 	}
 	// 2. Explicit @handle / @DisplayName mentions wake those specific active members.
 	if len(matchedHandles) > 0 {
@@ -510,37 +730,39 @@ func resolveGroupTargets(
 			}
 		}
 		if len(out) > 0 {
-			return out
+			return out, false
 		}
 	}
 	// 3. Direct reply to a bot's message wakes that bot.
 	if replyToMsg != nil && replyToMsg.SenderType == "bot" && replyToMsg.SenderID != "" {
 		if mb, ok := activeByID[replyToMsg.SenderID]; ok {
-			return []protocol.Bot{mb}
+			return []protocol.Bot{mb}, false
 		}
 	}
 
 	// 4. Plain message without @mention follows the group's routing mode.
 	switch g.EffectiveRoutingMode() {
 	case protocol.BotGroupRoutingMentionOnly:
-		return nil
+		return nil, false
 	case protocol.BotGroupRoutingAll:
-		return active
+		return active, false
+	case protocol.BotGroupRoutingAuto:
+		return active, len(active) > 1
 	case protocol.BotGroupRoutingLead:
 		fallthrough
 	default:
 		if g.LeadBotID != "" {
 			if lead, ok := activeByID[g.LeadBotID]; ok {
-				return []protocol.Bot{lead}
+				return []protocol.Bot{lead}, false
 			}
 		}
 		if len(active) == 1 {
-			return active
+			return active, false
 		}
 		if best, ok := pickBestFitMember(content, active); ok {
-			return []protocol.Bot{best}
+			return []protocol.Bot{best}, false
 		}
-		return []protocol.Bot{active[0]}
+		return []protocol.Bot{active[0]}, false
 	}
 }
 
@@ -588,6 +810,7 @@ func (s *Service) wakeGroupBots(
 	trigger protocol.BotGroupMessage,
 	targets []protocol.Bot,
 	hop int,
+	allowPass bool,
 ) ([]string, []string) {
 	if len(targets) == 0 {
 		return nil, nil
@@ -616,10 +839,12 @@ func (s *Service) wakeGroupBots(
 			groupDirty = true
 		}
 	}
+	groupMem := readGroupMemorySnapshot(g)
 
 	for _, mb := range targets {
-		ag, changed, err := s.dispatchGroupMemberTurn(ctx, &g, members, mb, recent, trigger, triggerSnippet, hop, maxHops, runGen)
+		ag, changed, err := s.dispatchGroupMemberTurn(ctx, &g, members, groupMem, mb, recent, trigger, triggerSnippet, hop, maxHops, runGen, allowPass)
 		if err != nil {
+			s.appendGroupSystemNotice(g.ID, fmt.Sprintf("@%s could not start reply: %v", mb.Handle, err), true)
 			continue
 		}
 		agentIDs = append(agentIDs, ag.ID)
@@ -640,6 +865,7 @@ func (s *Service) dispatchGroupMemberTurn(
 	_ context.Context,
 	g *protocol.BotGroup,
 	members []protocol.Bot,
+	groupMem protocol.BotGroupMemorySnapshot,
 	mb protocol.Bot,
 	recent []protocol.BotGroupMessage,
 	trigger protocol.BotGroupMessage,
@@ -647,13 +873,14 @@ func (s *Service) dispatchGroupMemberTurn(
 	hop int,
 	maxHops int,
 	runGen uint64,
+	allowPass bool,
 ) (protocol.AgentSnapshot, bool, error) {
 	snap, err := ReadMemorySnapshot(mb.ID, mb.Dir)
 	if err != nil {
 		return protocol.AgentSnapshot{}, false, err
 	}
-	sysPrompt := BuildBotSystemPrompt(mb, snap) + "\n\n" + BuildBotGroupSystemPrompt(*g, mb, members)
-	turnPrompt := BuildBotGroupTurnPrompt(*g, mb, recent, trigger, hop, maxHops)
+	sysPrompt := BuildBotSystemPrompt(mb, snap) + "\n\n" + BuildBotGroupSystemPrompt(*g, mb, members, groupMem.SharedMemory, groupMem.Files)
+	turnPrompt := BuildBotGroupTurnPrompt(*g, mb, recent, trigger, hop, maxHops, allowPass)
 	wantMode := mapBotPermToAgentMode(mb.PermissionMode)
 
 	tracker := &groupTurnTracker{
@@ -665,6 +892,7 @@ func (s *Service) dispatchGroupMemberTurn(
 		itemID:         trigger.ItemID,
 		hop:            hop,
 		runGen:         runGen,
+		allowPass:      allowPass,
 	}
 
 	// Reuse the bot's dedicated group-scoped agent session if compatible and unarchived.
@@ -852,9 +1080,6 @@ func (s *Service) finalizeGroupTurn(ev agent.TurnSettled, tr groupTurnTracker) {
 	}
 
 	replyText, maxSeq := s.extractGroupReplyAfter(tr.agentID, tr.afterSeq)
-	if replyText == "" {
-		return
-	}
 
 	// Advance afterSeq if a queued follow-up turn is continuing on the same tracker.
 	s.groupMu.Lock()
@@ -872,6 +1097,22 @@ func (s *Service) finalizeGroupTurn(ev agent.TurnSettled, tr groupTurnTracker) {
 	}
 	mb, err := s.GetBot(tr.botID)
 	if err != nil {
+		return
+	}
+
+	if replyText == "" {
+		if ev.Failed {
+			errDetail := strings.TrimSpace(ev.Agent.LastError)
+			if errDetail == "" {
+				errDetail = "turn failed without output"
+			}
+			s.appendGroupSystemNotice(g.ID, fmt.Sprintf("%s (@%s) failed to reply: %s", mb.Name, mb.Handle, errDetail), true)
+		}
+		return
+	}
+
+	// In auto mode, a bot can silently skip irrelevant messages with [PASS].
+	if tr.allowPass && protocol.IsGroupPassReply(replyText) {
 		return
 	}
 
@@ -909,9 +1150,19 @@ func (s *Service) finalizeGroupTurn(ev agent.TurnSettled, tr groupTurnTracker) {
 	}
 
 	// Autonomous Bot-to-Bot @mention handoff (bounded by EffectiveMaxAutoHops).
-	handoffTargets := resolveGroupTargets(g, members, replyText, nil, "bot", mb.ID, tr.hop)
+	handoffTargets, _ := resolveGroupTargets(g, members, replyText, nil, "bot", mb.ID, tr.hop)
 	if len(handoffTargets) == 0 {
+		// If the bot explicitly mentioned another teammate but hit the handoff ceiling, post a clear notice.
+		maxHops := g.EffectiveMaxAutoHops()
+		if maxHops > 0 && tr.hop >= maxHops {
+			for _, h := range mentions {
+				if h != mb.Handle {
+					s.appendGroupSystemNotice(g.ID, fmt.Sprintf("Autonomous handoff limit reached (%d). Reply or @mention a bot to continue.", maxHops), false)
+					break
+				}
+			}
+		}
 		return
 	}
-	s.wakeGroupBots(context.Background(), g, members, msg, handoffTargets, tr.hop+1)
+	s.wakeGroupBots(context.Background(), g, members, msg, handoffTargets, tr.hop+1, false)
 }

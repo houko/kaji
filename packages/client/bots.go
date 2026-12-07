@@ -244,6 +244,34 @@ func (c *Client) ContinueBotGroupWithBot(ctx context.Context, req protocol.BotGr
 	return out, err
 }
 
+// GetBotGroupMemory fetches a group's shared SHARED_MEMORY.md and shared workspace files.
+func (c *Client) GetBotGroupMemory(ctx context.Context, groupID string) (protocol.BotGroupMemorySnapshot, error) {
+	var out protocol.BotGroupMemorySnapshot
+	err := c.Call(ctx, protocol.MsgBotGroupMemoryGetReq, map[string]any{"groupId": groupID}, &out)
+	return out, err
+}
+
+// SetBotGroupMemory updates a group's shared SHARED_MEMORY.md.
+func (c *Client) SetBotGroupMemory(ctx context.Context, req protocol.BotGroupMemoryUpdateRequest) (protocol.BotGroupMemorySnapshot, error) {
+	var out protocol.BotGroupMemorySnapshot
+	err := c.Call(ctx, protocol.MsgBotGroupMemorySetReq, req, &out)
+	return out, err
+}
+
+// WriteBotGroupFile writes a shared document inside a bot group's shared directory.
+func (c *Client) WriteBotGroupFile(ctx context.Context, req protocol.BotGroupFileWriteRequest) (protocol.BotGroupMemorySnapshot, error) {
+	var out protocol.BotGroupMemorySnapshot
+	err := c.Call(ctx, protocol.MsgBotGroupFileWriteReq, req, &out)
+	return out, err
+}
+
+// DeleteBotGroupFile removes a shared document from a bot group's shared directory.
+func (c *Client) DeleteBotGroupFile(ctx context.Context, req protocol.BotGroupFileDeleteRequest) (protocol.BotGroupMemorySnapshot, error) {
+	var out protocol.BotGroupMemorySnapshot
+	err := c.Call(ctx, protocol.MsgBotGroupFileDeleteReq, req, &out)
+	return out, err
+}
+
 // ListBotAccessRules lists Who Can Ask allowlist rules for a bot.
 func (c *Client) ListBotAccessRules(ctx context.Context, idOrHandle string) ([]protocol.BotAccessRule, error) {
 	var out struct {

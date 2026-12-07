@@ -656,7 +656,25 @@ func TestBotGroupChatEndToEndAutoRepliesAndHandoffs(t *testing.T) {
 		t.Fatalf("expected Ops auto-captured reply after @all, got %+v", msgs)
 	}
 
-	// 3. Continue 1-on-1 transfers group context into Ops's private HomeAgent session.
+	// 3. Shared Group Memory & Files over WebSocket RPC.
+	memSnap, err := cl.SetBotGroupMemory(ctx, protocol.BotGroupMemoryUpdateRequest{
+		GroupID: grp.ID,
+		Content: "Shared rule: always run smoke tests before tagging.",
+		Mode:    "append",
+	})
+	if err != nil || !strings.Contains(memSnap.SharedMemory, "smoke tests") {
+		t.Fatalf("SetBotGroupMemory: %+v err=%v", memSnap, err)
+	}
+	fileSnap, err := cl.WriteBotGroupFile(ctx, protocol.BotGroupFileWriteRequest{
+		GroupID: grp.ID,
+		Name:    "checklist.md",
+		Content: "# Launch Checklist\n- Verify metrics\n",
+	})
+	if err != nil || len(fileSnap.Files) != 1 {
+		t.Fatalf("WriteBotGroupFile: %+v err=%v", fileSnap, err)
+	}
+
+	// 4. Continue 1-on-1 transfers group context into Ops's private HomeAgent session.
 	cont, err := cl.ContinueBotGroupWithBot(ctx, protocol.BotGroupContinueRequest{
 		GroupID: grp.ID,
 		BotID:   ops.ID,

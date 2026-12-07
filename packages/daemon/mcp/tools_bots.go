@@ -80,6 +80,12 @@ type botPostGroupMessageInput struct {
 	ReplyToID string `json:"replyToId,omitempty" jsonschema:"Optional group message ID being replied to"`
 }
 
+type botGroupWriteMemoryInput struct {
+	GroupID string `json:"groupId,omitempty" jsonschema:"Bot group ID (defaults to calling group bot's group)"`
+	Content string `json:"content" jsonschema:"Shared fact, rule, or decision to save in SHARED_MEMORY.md"`
+	Mode    string `json:"mode,omitempty" jsonschema:"append (default) or replace"`
+}
+
 // registerBotTools registers Orca Bots tools for bot agents and external clients.
 // Look Around agents (label kaji.bot_role=look_around) are restricted to read-only tools.
 func (s *Server) registerBotTools(c *catalog) {
@@ -97,6 +103,15 @@ func (s *Server) registerBotTools(c *catalog) {
 			return snap.Labels["kaji.bot_id"], snap.Labels["kaji.bot_handle"], snap.Labels["kaji.bot_role"]
 		}
 		return "", "", ""
+	}
+	callerBotGroupID := func() string {
+		if c.caller == "" {
+			return ""
+		}
+		if snap, ok := s.agents.Get(c.caller); ok && snap.Labels != nil {
+			return strings.TrimSpace(snap.Labels["kaji.bot_group_id"])
+		}
+		return ""
 	}
 	resolveBotID := func(explicit string) (string, error) {
 		if explicit = strings.TrimSpace(explicit); explicit != "" {
@@ -179,9 +194,13 @@ func (s *Server) registerBotTools(c *catalog) {
 		if status == "" {
 			status = protocol.BotItemInProgress
 		}
+		groupID := strings.TrimSpace(in.GroupID)
+		if groupID == "" {
+			groupID = callerBotGroupID()
+		}
 		item, err := bs.UpsertItem(protocol.BotItem{
 			BotID:            botID,
-			GroupID:          strings.TrimSpace(in.GroupID),
+			GroupID:          groupID,
 			Title:            strings.TrimSpace(in.Title),
 			Summary:          strings.TrimSpace(in.Summary),
 			Status:           status,
@@ -259,6 +278,7 @@ func (s *Server) registerBotTools(c *catalog) {
 		item := protocol.BotItem{
 			ID:               strings.TrimSpace(in.ItemID),
 			BotID:            botID,
+			GroupID:          callerBotGroupID(),
 			Title:            strings.TrimSpace(in.Title),
 			Summary:          strings.TrimSpace(in.Question),
 			Status:           protocol.BotItemNeedsYou,
@@ -366,5 +386,31 @@ func (s *Server) registerBotTools(c *catalog) {
 			return nil, nil, err
 		}
 		return jsonTextResult(res), nil, nil
+	})
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "bot_group_write_memory",
+		Description: "Append or update shared group memory (SHARED_MEMORY.md) visible to all member bots in a bot group",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in botGroupWriteMemoryInput) (*sdkmcp.CallToolResult, any, error) {
+		groupID := strings.TrimSpace(in.GroupID)
+		if groupID == "" {
+			groupID = callerBotGroupID()
+		}
+		if groupID == "" {
+			return nil, nil, errors.New("groupId is required")
+		}
+		mode := strings.TrimSpace(in.Mode)
+		if mode == "" {
+			mode = "append"
+		}
+		snap, err := bs.SetGroupMemory(protocol.BotGroupMemoryUpdateRequest{
+			GroupID: groupID,
+			Content: in.Content,
+			Mode:    mode,
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(snap), nil, nil
 	})
 }

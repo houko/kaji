@@ -72,12 +72,20 @@ const (
 	MsgBotGroupMessagesResp = "bot.group.messages.response"
 	MsgBotGroupSendReq      = "bot.group.send.request"
 	MsgBotGroupSendResp     = "bot.group.send.response"
-	MsgBotGroupStopReq      = "bot.group.stop.request"
-	MsgBotGroupStopResp     = "bot.group.stop.response"
-	MsgBotGroupClearReq     = "bot.group.clear.request"
-	MsgBotGroupClearResp    = "bot.group.clear.response"
-	MsgBotGroupContinueReq  = "bot.group.continue.request"
-	MsgBotGroupContinueResp = "bot.group.continue.response"
+	MsgBotGroupStopReq        = "bot.group.stop.request"
+	MsgBotGroupStopResp       = "bot.group.stop.response"
+	MsgBotGroupClearReq       = "bot.group.clear.request"
+	MsgBotGroupClearResp      = "bot.group.clear.response"
+	MsgBotGroupContinueReq    = "bot.group.continue.request"
+	MsgBotGroupContinueResp   = "bot.group.continue.response"
+	MsgBotGroupMemoryGetReq   = "bot.group.memory.get.request"
+	MsgBotGroupMemoryGetResp  = "bot.group.memory.get.response"
+	MsgBotGroupMemorySetReq   = "bot.group.memory.set.request"
+	MsgBotGroupMemorySetResp  = "bot.group.memory.set.response"
+	MsgBotGroupFileWriteReq   = "bot.group.file.write.request"
+	MsgBotGroupFileWriteResp  = "bot.group.file.write.response"
+	MsgBotGroupFileDeleteReq  = "bot.group.file.delete.request"
+	MsgBotGroupFileDeleteResp = "bot.group.file.delete.response"
 
 	MsgBotAccessListReq       = "bot.access.list.request"
 	MsgBotAccessListResp      = "bot.access.list.response"
@@ -476,15 +484,17 @@ type BotLookAroundResult struct {
 type BotGroupRoutingMode string
 
 const (
+	// BotGroupRoutingAuto lets all active bots review a plain message and self-select (irrelevant bots reply [PASS] silently), matching Grok Bot group chats.
+	BotGroupRoutingAuto BotGroupRoutingMode = "auto"
 	// BotGroupRoutingLead wakes the group's Lead/Coordinator bot (or best-fit member) who can answer or @mention specialists.
 	BotGroupRoutingLead BotGroupRoutingMode = "lead"
-	// BotGroupRoutingAll wakes every active member bot in parallel for plain messages (classic multi-bot room).
+	// BotGroupRoutingAll wakes every active member bot in parallel and posts all replies.
 	BotGroupRoutingAll BotGroupRoutingMode = "all"
 	// BotGroupRoutingMentionOnly only wakes bots explicitly targeted via @handle, @all, or ReplyToID.
 	BotGroupRoutingMentionOnly BotGroupRoutingMode = "mention_only"
 )
 
-// BotGroup is a shared workspace/chat where multiple bots collaborate via @mentions, lead routing, and handoffs.
+// BotGroup is a shared workspace/chat where multiple bots collaborate via @mentions, lead routing, autonomous participation, and handoffs.
 type BotGroup struct {
 	ID                 string              `json:"id"`
 	Name               string              `json:"name"`
@@ -494,6 +504,7 @@ type BotGroup struct {
 	LeadBotID          string              `json:"leadBotId,omitempty"`
 	MaxAutoHops        int                 `json:"maxAutoHops,omitempty"`
 	DisableAutoHandoff bool                `json:"disableAutoHandoff,omitempty"`
+	ReadOnly           bool                `json:"readOnly,omitempty"`
 	Dir                string              `json:"dir,omitempty"`
 	// MemberAgents maps member bot ID -> dedicated group-scoped agent ID so group threads stay isolated from 1-on-1 chats.
 	MemberAgents map[string]string `json:"memberAgents,omitempty"`
@@ -504,7 +515,7 @@ type BotGroup struct {
 // EffectiveRoutingMode returns the group's routing mode, defaulting to lead/coordinator routing.
 func (g BotGroup) EffectiveRoutingMode() BotGroupRoutingMode {
 	switch g.RoutingMode {
-	case BotGroupRoutingLead, BotGroupRoutingAll, BotGroupRoutingMentionOnly:
+	case BotGroupRoutingAuto, BotGroupRoutingLead, BotGroupRoutingAll, BotGroupRoutingMentionOnly:
 		return g.RoutingMode
 	default:
 		return BotGroupRoutingLead
@@ -543,7 +554,57 @@ type BotGroupMessage struct {
 	ReplyToSender  string    `json:"replyToSender,omitempty"`
 	ReplyToSnippet string    `json:"replyToSnippet,omitempty"`
 	Hop            int       `json:"hop,omitempty"`
+	IsError        bool      `json:"isError,omitempty"`
 	CreatedAt      time.Time `json:"createdAt"`
+}
+
+// BotGroupFile represents one shared document or artifact inside a bot group's shared folder.
+type BotGroupFile struct {
+	Name      string    `json:"name"`
+	RelPath   string    `json:"relPath"`
+	Content   string    `json:"content,omitempty"`
+	SizeBytes int64     `json:"sizeBytes"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// BotGroupMemorySnapshot returns a group's shared folder, persistent SHARED_MEMORY.md, and shared files.
+type BotGroupMemorySnapshot struct {
+	GroupID      string         `json:"groupId"`
+	Dir          string         `json:"dir"`
+	SharedMemory string         `json:"sharedMemory"`
+	Files        []BotGroupFile `json:"files,omitempty"`
+}
+
+// BotGroupMemoryUpdateRequest updates a group's shared SHARED_MEMORY.md.
+type BotGroupMemoryUpdateRequest struct {
+	GroupID string `json:"groupId"`
+	Content string `json:"content"`
+	Mode    string `json:"mode,omitempty"` // "replace" | "append"
+}
+
+// BotGroupFileWriteRequest writes a shared file or note inside a bot group's shared folder.
+type BotGroupFileWriteRequest struct {
+	GroupID string `json:"groupId"`
+	Name    string `json:"name"`
+	Content string `json:"content"`
+}
+
+// BotGroupFileDeleteRequest deletes a shared file from a bot group's shared folder.
+type BotGroupFileDeleteRequest struct {
+	GroupID string `json:"groupId"`
+	Name    string `json:"name"`
+}
+
+// IsGroupPassReply reports whether a bot returned a silent [PASS] sentinel to skip posting in auto routing mode.
+func IsGroupPassReply(text string) bool {
+	s := strings.TrimSpace(text)
+	s = strings.Trim(s, "`*_~.!\"' ")
+	switch strings.ToUpper(s) {
+	case "[PASS]", "PASS", "[SKIP]", "NO_REPLY", "[NO_REPLY]":
+		return true
+	default:
+		return false
+	}
 }
 
 // BotGroupSendRequest posts a message to a bot group and wakes targeted member bots.

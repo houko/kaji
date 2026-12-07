@@ -382,6 +382,44 @@ func (d *Daemon) handleBotsRPC(ctx context.Context, client *wsClient, sm protoco
 			}
 			return d.bots.ContinueWithBot(context.WithoutCancel(ctx), req)
 		}
+	case protocol.MsgBotGroupMemoryGetReq:
+		respType = protocol.MsgBotGroupMemoryGetResp
+		run = func() (any, error) {
+			var req struct {
+				GroupID string `json:"groupId"`
+			}
+			if err := decode(&req); err != nil {
+				return nil, err
+			}
+			return d.bots.GetGroupMemory(req.GroupID)
+		}
+	case protocol.MsgBotGroupMemorySetReq:
+		respType = protocol.MsgBotGroupMemorySetResp
+		run = func() (any, error) {
+			var req protocol.BotGroupMemoryUpdateRequest
+			if err := decode(&req); err != nil {
+				return nil, err
+			}
+			return d.bots.SetGroupMemory(req)
+		}
+	case protocol.MsgBotGroupFileWriteReq:
+		respType = protocol.MsgBotGroupFileWriteResp
+		run = func() (any, error) {
+			var req protocol.BotGroupFileWriteRequest
+			if err := decode(&req); err != nil {
+				return nil, err
+			}
+			return d.bots.WriteGroupFile(req)
+		}
+	case protocol.MsgBotGroupFileDeleteReq:
+		respType = protocol.MsgBotGroupFileDeleteResp
+		run = func() (any, error) {
+			var req protocol.BotGroupFileDeleteRequest
+			if err := decode(&req); err != nil {
+				return nil, err
+			}
+			return d.bots.DeleteGroupFile(req)
+		}
 
 	case protocol.MsgBotAccessListReq:
 		respType = protocol.MsgBotAccessListResp

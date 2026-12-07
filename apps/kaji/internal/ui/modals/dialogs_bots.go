@@ -668,6 +668,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Value:  routingVal.Get,
 										OptionsFunc: func() []ui.Option[string] {
 											return []ui.Option[string]{
+												{Value: string(protocol.BotGroupRoutingAuto), Label: locales.BotsGroupRoutingAuto(cx)},
 												{Value: string(protocol.BotGroupRoutingLead), Label: locales.BotsGroupRoutingLead(cx)},
 												{Value: string(protocol.BotGroupRoutingAll), Label: locales.BotsGroupRoutingAll(cx)},
 												{Value: string(protocol.BotGroupRoutingMentionOnly), Label: locales.BotsGroupRoutingMentionOnly(cx)},

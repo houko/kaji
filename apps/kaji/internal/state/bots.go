@@ -21,6 +21,16 @@ const (
 	BotTabAccess BotTab = "access"
 )
 
+// BotGroupTab identifies the active tab inside a multi-bot group workspace screen.
+type BotGroupTab string
+
+const (
+	BotGroupTabChat     BotGroupTab = "chat"
+	BotGroupTabWork     BotGroupTab = "work"
+	BotGroupTabMemory   BotGroupTab = "memory"
+	BotGroupTabSettings BotGroupTab = "settings"
+)
+
 // BotsState holds the reactive UI state for Orca Bots: bots, multi-bot groups, templates,
 // work items, Look Around suggestions, Soul/Memory files, connectors, Who Can Ask rules,
 // and modal/import state.
@@ -34,6 +44,7 @@ type BotsState struct {
 	SelectedBotID   *core.Signal[string]
 	SelectedGroupID *core.Signal[string]
 	ActiveTab       *core.Signal[BotTab]
+	ActiveGroupTab  *core.Signal[BotGroupTab]
 
 	Items         *core.Signal[[]protocol.BotItem]
 	Suggestions   *core.Signal[[]protocol.BotSuggestion]
@@ -41,6 +52,8 @@ type BotsState struct {
 	AccessRules   *core.Signal[[]protocol.BotAccessRule]
 	Connectors    *core.Signal[[]protocol.BotConnector]
 	GroupMessages *core.Signal[[]protocol.BotGroupMessage]
+	GroupItems    *core.Signal[[]protocol.BotItem]
+	GroupMemory   *core.Signal[*protocol.BotGroupMemorySnapshot]
 
 	NewBotOpen           *core.Signal[bool]
 	NewBotTab            *core.Signal[string] // "scratch" | "templates" | "import"
@@ -62,12 +75,15 @@ func newBotsState(cx *core.Scope, app *AppState) *BotsState {
 		SelectedBotID:        core.NewSignal(cx, ""),
 		SelectedGroupID:      core.NewSignal(cx, ""),
 		ActiveTab:            core.NewSignal(cx, BotTabHome),
+		ActiveGroupTab:       core.NewSignal(cx, BotGroupTabChat),
 		Items:                core.NewSignalFunc(cx, []protocol.BotItem(nil), nil),
 		Suggestions:          core.NewSignalFunc(cx, []protocol.BotSuggestion(nil), nil),
 		Memory:               core.NewSignalFunc(cx, (*protocol.BotMemorySnapshot)(nil), nil),
 		AccessRules:          core.NewSignalFunc(cx, []protocol.BotAccessRule(nil), nil),
 		Connectors:           core.NewSignalFunc(cx, []protocol.BotConnector(nil), nil),
 		GroupMessages:        core.NewSignalFunc(cx, []protocol.BotGroupMessage(nil), nil),
+		GroupItems:           core.NewSignalFunc(cx, []protocol.BotItem(nil), nil),
+		GroupMemory:          core.NewSignalFunc(cx, (*protocol.BotGroupMemorySnapshot)(nil), nil),
 		NewBotOpen:           core.NewSignal(cx, false),
 		NewBotTab:            core.NewSignal(cx, "templates"),
 		NewBotGroupOpen:      core.NewSignal(cx, false),
@@ -189,13 +205,17 @@ func (b *BotsState) BotWorkers(botID string) []protocol.AgentSnapshot {
 	return out
 }
 
-// SelectGroup navigates to a multi-bot group screen and loads its shared messages and active member timelines.
+// SelectGroup navigates to a multi-bot group screen and loads its messages, work items, shared memory, and active timelines.
 func (b *BotsState) SelectGroup(groupID string) {
+	changed := b.SelectedGroupID.GetUntracked() != groupID
 	b.SelectedBotID.Set("")
 	b.SelectedGroupID.Set(groupID)
+	if changed {
+		b.ActiveGroupTab.Set(BotGroupTabChat)
+	}
 	b.app.ActiveNav.Set(NavBotHub)
 	if groupID != "" {
-		b.LoadGroupMessages(groupID)
+		b.LoadGroupDetails(groupID)
 		for _, g := range b.Groups.GetUntracked() {
 			if g.ID == groupID {
 				for _, agID := range g.MemberAgents {
@@ -207,6 +227,36 @@ func (b *BotsState) SelectGroup(groupID string) {
 			}
 		}
 	}
+}
+
+// LoadGroupDetails loads messages, group work items, and shared memory/files for groupID.
+func (b *BotsState) LoadGroupDetails(groupID string) {
+	cl := b.app.Client()
+	if cl == nil || groupID == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		msgs, msgErr := cl.ListBotGroupMessages(ctx, groupID, 150)
+		items, itemErr := cl.ListBotItems(ctx, protocol.BotItemListRequest{GroupID: groupID, IncludeClosed: true})
+		mem, memErr := cl.GetBotGroupMemory(ctx, groupID)
+		b.app.Scope.Post(func() {
+			if b.SelectedGroupID.GetUntracked() != groupID {
+				return
+			}
+			if msgErr == nil {
+				b.GroupMessages.Set(msgs)
+			}
+			if itemErr == nil {
+				b.GroupItems.Set(items)
+			}
+			if memErr == nil {
+				cp := mem
+				b.GroupMemory.Set(&cp)
+			}
+		})
+	}()
 }
 
 // GroupActiveAgents returns all currently running, initializing, or permission-waiting member agents in groupID (tracked).
@@ -361,6 +411,21 @@ func (b *BotsState) ApplyBotChanged(ev protocol.BotChangedEvent) {
 
 // ApplyItemChanged handles real-time bot.item.changed broadcast events.
 func (b *BotsState) ApplyItemChanged(item protocol.BotItem) {
+	if selGroup := b.SelectedGroupID.GetUntracked(); selGroup != "" && item.GroupID == selGroup {
+		glist := append([]protocol.BotItem(nil), b.GroupItems.GetUntracked()...)
+		replaced := false
+		for i := range glist {
+			if glist[i].ID == item.ID {
+				glist[i] = item
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			glist = append([]protocol.BotItem{item}, glist...)
+		}
+		b.GroupItems.Set(glist)
+	}
 	if b.SelectedBotID.GetUntracked() != item.BotID {
 		cur := b.Items.GetUntracked()
 		if slices.ContainsFunc(cur, func(x protocol.BotItem) bool { return x.ID == item.ID }) {
@@ -873,6 +938,106 @@ func (b *BotsState) DismissSuggestion(suggestionID string) {
 				return
 			}
 			b.ApplySuggestionChanged(sug)
+		})
+	}()
+}
+
+// UpdateGroup updates an existing bot group's settings/members in place without resetting UI state.
+func (b *BotsState) UpdateGroup(g protocol.BotGroup) {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		saved, err := cl.UpsertBotGroup(ctx, g)
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			b.ApplyGroupChanged(protocol.BotGroupChangedEvent{GroupID: saved.ID, Group: &saved})
+		})
+	}()
+}
+
+// SaveGroupMemory replaces a group's shared SHARED_MEMORY.md and refreshes the snapshot.
+func (b *BotsState) SaveGroupMemory(groupID, content string) {
+	cl := b.app.Client()
+	if cl == nil || groupID == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		snap, err := cl.SetBotGroupMemory(ctx, protocol.BotGroupMemoryUpdateRequest{
+			GroupID: groupID,
+			Content: content,
+			Mode:    "replace",
+		})
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			if b.SelectedGroupID.GetUntracked() == groupID {
+				cp := snap
+				b.GroupMemory.Set(&cp)
+			}
+		})
+	}()
+}
+
+// WriteGroupFile writes a shared document inside a group's workspace folder.
+func (b *BotsState) WriteGroupFile(groupID, name, content string) {
+	cl := b.app.Client()
+	if cl == nil || groupID == "" || strings.TrimSpace(name) == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		snap, err := cl.WriteBotGroupFile(ctx, protocol.BotGroupFileWriteRequest{
+			GroupID: groupID,
+			Name:    strings.TrimSpace(name),
+			Content: content,
+		})
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			if b.SelectedGroupID.GetUntracked() == groupID {
+				cp := snap
+				b.GroupMemory.Set(&cp)
+			}
+		})
+	}()
+}
+
+// DeleteGroupFile removes a shared document from a group's workspace folder.
+func (b *BotsState) DeleteGroupFile(groupID, name string) {
+	cl := b.app.Client()
+	if cl == nil || groupID == "" || strings.TrimSpace(name) == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		snap, err := cl.DeleteBotGroupFile(ctx, protocol.BotGroupFileDeleteRequest{
+			GroupID: groupID,
+			Name:    strings.TrimSpace(name),
+		})
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			if b.SelectedGroupID.GetUntracked() == groupID {
+				cp := snap
+				b.GroupMemory.Set(&cp)
+			}
 		})
 	}()
 }

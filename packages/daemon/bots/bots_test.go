@@ -486,4 +486,66 @@ func TestBotGroupRoutingModesReplyAndHopLimit(t *testing.T) {
 	if len(silentRes.WokenBots) != 0 {
 		t.Fatalf("mention_only plain msg woke %v, want 0", silentRes.WokenBots)
 	}
+
+	// 4. Auto mode wakes all active members with allowPass enabled when >1 active bot.
+	grp.RoutingMode = protocol.BotGroupRoutingAuto
+	grp, err = svc.UpsertGroup(grp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	autoTargets, allowPass := resolveGroupTargets(grp, svc.loadGroupMembers(grp), "How should we index the table?", nil, "owner", "", 0)
+	if len(autoTargets) != 2 || !allowPass {
+		t.Fatalf("auto mode targets=%d allowPass=%v, want 2, true", len(autoTargets), allowPass)
+	}
+
+	// 5. Shared Group Memory & Files + secret redaction + path traversal guard.
+	memSnap, err := svc.SetGroupMemory(protocol.BotGroupMemoryUpdateRequest{
+		GroupID: grp.ID,
+		Content: "Always ship on Tuesdays 10:00 JST.",
+		Mode:    "append",
+	})
+	if err != nil || !strings.Contains(memSnap.SharedMemory, "Tuesdays") {
+		t.Fatalf("SetGroupMemory: %+v err=%v", memSnap, err)
+	}
+	if _, err := svc.SetGroupMemory(protocol.BotGroupMemoryUpdateRequest{
+		GroupID: grp.ID,
+		Content: "OPENAI_API_KEY=sk-proj-1234567890abcdef1234567890abcdef",
+		Mode:    "append",
+	}); err == nil {
+		t.Fatal("expected SetGroupMemory to refuse credentials")
+	}
+	fileSnap, err := svc.WriteGroupFile(protocol.BotGroupFileWriteRequest{
+		GroupID: grp.ID,
+		Name:    "release-plan",
+		Content: "# Release Plan\n- Verify migrations\n",
+	})
+	if err != nil || len(fileSnap.Files) != 1 || fileSnap.Files[0].Name != "release-plan.md" {
+		t.Fatalf("WriteGroupFile: %+v err=%v", fileSnap.Files, err)
+	}
+	if _, err := svc.WriteGroupFile(protocol.BotGroupFileWriteRequest{
+		GroupID: grp.ID,
+		Name:    "../escape.md",
+		Content: "nope",
+	}); err == nil {
+		t.Fatal("expected WriteGroupFile to block path traversal")
+	}
+	delSnap, err := svc.DeleteGroupFile(protocol.BotGroupFileDeleteRequest{
+		GroupID: grp.ID,
+		Name:    "release-plan.md",
+	})
+	if err != nil || len(delSnap.Files) != 0 {
+		t.Fatalf("DeleteGroupFile: %+v err=%v", delSnap.Files, err)
+	}
+
+	// 6. Read-only archive rejects new group messages while preserving transcript.
+	grp.ReadOnly = true
+	if _, err := svc.UpsertGroup(grp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SendGroupMessage(context.Background(), protocol.BotGroupSendRequest{
+		GroupID: grp.ID,
+		Content: "Should be rejected when archived",
+	}); err == nil {
+		t.Fatal("expected SendGroupMessage to fail on read-only archived group")
+	}
 }

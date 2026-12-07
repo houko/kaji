@@ -1026,17 +1026,49 @@ func TestKajiBotGroupChatVisual(t *testing.T) {
 	app.Settle()
 	app.Screenshot("bot-group-chat/03-chat-and-reply")
 
-	// 4. Open Group Settings panel -> capture screenshot with native FormSection & shared folder pill.
+	// 4. Inspect Shared Memory & Files tab -> save shared memory and a shared document -> capture screenshot.
+	app.Press("id:bot-group-tab-memory")
+	app.WaitFor("id:bot-group-memory-tab", 5*time.Second)
+	app.WaitFor("id:bot-group-memory-editor", 5*time.Second)
+	app.Type("id:bot-group-memory-editor", "# 群共享规范\n\n- 发版前必须同时通过代码审查与安全审计。")
+	app.Press("id:bot-group-memory-save")
+	app.Type("id:bot-group-file-name", "release-checklist.md")
+	app.Type("id:bot-group-file-content", "# 发版检查单\n- 检查数据库迁移与回滚方案")
+	app.Press("id:bot-group-file-save")
+	app.WaitFor("id:bot-group-file-release-checklist.md", 5*time.Second)
+	app.Settle()
+	app.Screenshot("bot-group-chat/04a-group-memory-files")
+
+	// 5. Inspect Group Work Items tab (seed a group Needs You item to verify badge & decision card).
+	if _, err := cl.UpsertBotItem(ctx, protocol.BotItem{
+		BotID:            groups[0].MemberBotIDs[0],
+		GroupID:          grpID,
+		Title:            "确认是否开启灰度放量",
+		Summary:          "PR 审查与安全审计均已完成，是否先向 10% 流量灰度发布？",
+		Status:           protocol.BotItemNeedsYou,
+		SuggestedReplies: []string{"立即 10% 灰度", "暂缓至明天"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	app.Press("id:bot-group-tab-work")
+	app.WaitFor("id:bot-group-work-tab", 5*time.Second)
+	app.WaitFor("id:bot-group-work-tab >> text:确认是否开启灰度放量", 5*time.Second)
+	app.Settle()
+	app.Screenshot("bot-group-chat/04b-group-work-items")
+
+	// 6. Open Group Settings tab -> capture screenshot with native FormSection & Read-only archive switch.
 	app.Press("id:bot-group-edit-members-btn")
 	app.WaitFor("id:bot-group-members-panel", 5*time.Second)
 	app.WaitFor("id:bot-group-routing-select", 5*time.Second)
 	app.WaitFor("id:bot-group-lead-select", 5*time.Second)
 	app.WaitFor("id:bot-group-max-hops-select", 5*time.Second)
+	app.WaitFor("id:bot-group-readonly-switch", 5*time.Second)
 	app.Settle()
 	app.Screenshot("bot-group-chat/04-group-settings")
 
-	// 5. Click Continue 1-on-1 on a bot message -> verify jump to that bot's Home workspace.
+	// 7. Switch back to Chat and click Continue 1-on-1 on a bot message -> verify jump to that bot's Home workspace.
 	app.Press("id:bot-group-edit-members-btn")
+	app.WaitFor("id:bot-group-continue-"+firstBotMsgID, 5*time.Second)
 	app.Press("id:bot-group-continue-" + firstBotMsgID)
 	app.WaitFor("id:bot-workspace", 10*time.Second)
 	app.WaitFor("id:bot-home-session-card", 10*time.Second)

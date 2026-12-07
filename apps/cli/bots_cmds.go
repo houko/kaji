@@ -826,7 +826,7 @@ func newBotGroupCmd() *cobra.Command {
 	}
 	createCmd.Flags().StringVar(&desc, "description", "", "Group description")
 	createCmd.Flags().StringSliceVar(&members, "member", nil, "Member bot ID or handle (repeatable)")
-	createCmd.Flags().StringVar(&routing, "routing", "lead", "Plain-message routing mode: lead, all, or mention_only")
+	createCmd.Flags().StringVar(&routing, "routing", "lead", "Plain-message routing mode: auto, lead, all, or mention_only")
 	createCmd.Flags().StringVar(&lead, "lead", "", "Optional Lead/Coordinator bot ID or handle")
 	createCmd.Flags().IntVar(&maxHops, "max-hops", 4, "Maximum autonomous bot-to-bot handoff depth (1-10)")
 
@@ -948,7 +948,55 @@ func newBotGroupCmd() *cobra.Command {
 		},
 	}
 
-	cmd.AddCommand(lsCmd, createCmd, deleteCmd, messagesCmd, sendCmd, stopCmd, clearCmd, continueCmd)
+	var memSet, memAppend string
+	memoryCmd := &cobra.Command{
+		Use:   "memory <group-id>",
+		Short: "Inspect or update shared group memory (SHARED_MEMORY.md) and files",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withClient(cliTimeout, func(ctx context.Context, cl *client.Client) error {
+				if strings.TrimSpace(memSet) != "" || strings.TrimSpace(memAppend) != "" {
+					mode := "replace"
+					body := memSet
+					if strings.TrimSpace(memAppend) != "" {
+						mode = "append"
+						body = memAppend
+					}
+					snap, err := cl.SetBotGroupMemory(ctx, protocol.BotGroupMemoryUpdateRequest{
+						GroupID: args[0],
+						Content: body,
+						Mode:    mode,
+					})
+					if err != nil {
+						return err
+					}
+					printOutput(snap, func() { fmt.Printf("Updated shared memory for group %s (%s)\n", snap.GroupID, snap.Dir) })
+					return nil
+				}
+				snap, err := cl.GetBotGroupMemory(ctx, args[0])
+				if err != nil {
+					return err
+				}
+				printOutput(snap, func() {
+					fmt.Printf("Dir: %s\n", snap.Dir)
+					if strings.TrimSpace(snap.SharedMemory) != "" {
+						fmt.Printf("\n%s\n", strings.TrimSpace(snap.SharedMemory))
+					}
+					if len(snap.Files) > 0 {
+						fmt.Printf("\nShared files (%d):\n", len(snap.Files))
+						for _, f := range snap.Files {
+							fmt.Printf("  - %s (%d bytes)\n", f.Name, f.SizeBytes)
+						}
+					}
+				})
+				return nil
+			})
+		},
+	}
+	memoryCmd.Flags().StringVar(&memSet, "set", "", "Replace SHARED_MEMORY.md with the given text")
+	memoryCmd.Flags().StringVar(&memAppend, "append", "", "Append a shared note to SHARED_MEMORY.md")
+
+	cmd.AddCommand(lsCmd, createCmd, deleteCmd, messagesCmd, sendCmd, stopCmd, clearCmd, continueCmd, memoryCmd)
 	return cmd
 }
 

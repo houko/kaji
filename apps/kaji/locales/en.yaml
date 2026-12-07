@@ -4163,7 +4163,7 @@ botsKeepOnlyMe:
 botsGroupMembers:
   message: Members
 botsGroupComposerPlaceholder:
-  message: Message the group, or type @ to mention a bot or @all...
+  message: Message group, or type @ for bots / @all...
 botsGroupEmpty:
   message: Send a message to start collaborating, or type @ to route to a specific bot or @all.
 botsModalTabScratch:
@@ -4432,3 +4432,33 @@ botsGroupLeadBadge:
   message: Lead
 botsGroupFolderLabel:
   message: Shared folder
+botsGroupRoutingAuto:
+  message: Smart auto
+botsGroupTabChat:
+  message: Chat
+botsGroupTabWork:
+  message: Work
+botsGroupTabMemory:
+  message: Shared memory
+botsGroupTabSettings:
+  message: Settings
+botsGroupReadOnlyLabel:
+  message: Read-only archive
+botsGroupReadOnlyDetail:
+  message: Keep history, shared files, and 1-on-1 handoffs without posting new messages.
+botsGroupReadOnlyBanner:
+  message: This group is archived (read-only). Re-enable chat in Settings or continue 1-on-1 with any bot.
+botsGroupSharedMemoryTitle:
+  message: Shared memory (SHARED_MEMORY.md)
+botsGroupSharedFilesTitle:
+  message: Shared files
+botsGroupSharedFilesEmpty:
+  message: No shared files yet. Save specs, checklists, or notes here for all member bots.
+botsGroupFileNamePlaceholder:
+  message: notes.md
+botsGroupFileContentPlaceholder:
+  message: Shared note or Markdown content...
+botsGroupHandoffBadge:
+  message: Handoff
+botsGroupWorkEmpty:
+  message: No group work items yet. Items created by bots during group runs appear here.
