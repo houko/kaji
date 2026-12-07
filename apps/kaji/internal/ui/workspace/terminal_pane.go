@@ -173,7 +173,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool) co
 												Children: []core.Node{
 													terminalActivityDot(cx, item),
 													ui.Icon(lucide.Terminal, 12, ui.Inherited),
-													core.Text{ContentFunc: func() string { return item().Title }, MaxLines: 1, Style: core.Style{FontSize: 12, MaxWidth: core.Pt(200)}},
+													core.Text{ContentFunc: func() string { return item().Title }, MaxLines: 1, Style: core.Style{FontSize: 12, MaxWidth: core.Pt(200), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 												},
 											}
 										}),

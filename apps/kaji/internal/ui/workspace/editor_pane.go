@@ -3,6 +3,7 @@ package workspace
 import (
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -203,35 +204,38 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 				Then: func(cx *core.Scope) core.Node {
 					replaceQuery := core.NewSignal(cx, "")
 					matchSummary := func() string {
-						q := strings.ToLower(strings.TrimSpace(app.PaneFindQuery.Get()))
+						q := strings.TrimSpace(app.PaneFindQuery.Get())
 						if q == "" {
 							return ""
 						}
-						content := strings.ToLower(app.OpenFileContent.Get())
-						n := strings.Count(content, q)
+						n := len(findPattern(q).FindAllStringIndex(app.OpenFileContent.Get(), -1))
 						if n == 0 {
 							return "0"
 						}
 						return fmt.Sprintf("%d", n)
 					}
 					replaceOne := func() {
-						q := app.PaneFindQuery.GetUntracked()
+						q := strings.TrimSpace(app.PaneFindQuery.GetUntracked())
 						if q == "" {
 							return
 						}
 						cur := app.OpenFileContent.GetUntracked()
-						next := strings.Replace(cur, q, replaceQuery.GetUntracked(), 1)
+						loc := findPattern(q).FindStringIndex(cur)
+						if loc == nil {
+							return
+						}
+						next := cur[:loc[0]] + replaceQuery.GetUntracked() + cur[loc[1]:]
 						if next != cur {
 							app.UpdateOpenFileContent(next)
 						}
 					}
 					replaceAll := func() {
-						q := app.PaneFindQuery.GetUntracked()
+						q := strings.TrimSpace(app.PaneFindQuery.GetUntracked())
 						if q == "" {
 							return
 						}
 						cur := app.OpenFileContent.GetUntracked()
-						next := strings.ReplaceAll(cur, q, replaceQuery.GetUntracked())
+						next := findPattern(q).ReplaceAllLiteralString(cur, replaceQuery.GetUntracked())
 						if next != cur {
 							app.UpdateOpenFileContent(next)
 						}
@@ -317,4 +321,9 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 	}
+}
+
+// findPattern matches the find bar's query as the bar counts it, literally and ignoring case, so Replace and Replace All change exactly the matches the count reports.
+func findPattern(q string) *regexp.Regexp {
+	return regexp.MustCompile("(?i)" + regexp.QuoteMeta(q))
 }

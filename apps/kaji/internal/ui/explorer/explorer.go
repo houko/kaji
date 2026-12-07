@@ -42,6 +42,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 	renamingPath := core.NewSignal(cx, "")
 	renameDraft := core.NewSignal(cx, "")
 	openMenuPath := core.NewSignal(cx, "")
+	// deletingPath is the entry the delete confirmation asks about: the daemon removes it and everything under it for good.
+	deletingPath := core.NewSignal(cx, "")
 	revealTarget := core.NewSignal(cx, "")
 	scrollRef := &core.Ref{}
 	contentRef := &core.Ref{}
@@ -600,7 +602,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 																renamingPath.Set(e.Path)
 																renameDraft.Set(e.Path)
 															},
-															onDelete: deleteEntry,
+															onDelete: deletingPath.Set,
 														})
 													})
 											},
@@ -770,6 +772,38 @@ func (v View) Render(cx *core.Scope) core.Node {
 									}
 								},
 							},
+						},
+					},
+				},
+			},
+
+			// Delete removes the entry from disk, a folder with everything in it, so it asks first.
+			ui.AlertDialog{
+				TestID:          "explorer-delete-confirm",
+				Open:            func() bool { return deletingPath.Get() != "" },
+				TitleFunc:       func() string { return locales.ConfirmDeleteTitle(cx) },
+				DescriptionFunc: func() string { return deletingPath.Get() + "\n" + locales.ConfirmDeleteDesc(cx) },
+				OnOpenChange: func(open bool, _ base.Reason) {
+					if !open {
+						deletingPath.Set("")
+					}
+				},
+				Actions: []ui.AlertAction{
+					{
+						TextFunc: func() string { return locales.ActionCancel(cx) },
+						Role:     core.AlertCancel,
+						Variant:  ui.ButtonGhost,
+						OnPress:  func() { deletingPath.Set("") },
+					},
+					{
+						TestID:   "explorer-delete-confirm-run",
+						TextFunc: func() string { return locales.ActionDelete(cx) },
+						Role:     core.AlertDestructive,
+						Variant:  ui.ButtonDanger,
+						OnPress: func() {
+							rel := deletingPath.GetUntracked()
+							deletingPath.Set("")
+							deleteEntry(rel)
 						},
 					},
 				},
