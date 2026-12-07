@@ -1010,6 +1010,8 @@ pushSubtitle:
   message: 管理已注册的移动端 Expo/Webhook 推送设备并发送测试通知。
 pushSendTest:
   message: 发送测试推送
+pushDeviceRegistered:
+  message: 推送设备已注册
 pushDevicesEmpty:
   message: 暂未注册推送设备。
 pluginsSettingsTitle:

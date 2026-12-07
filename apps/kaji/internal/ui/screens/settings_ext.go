@@ -1104,7 +1104,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 									app.Scope.Post(func() {
 										pushToken.Set("")
 										pushEndpoint.Set("")
-										app.NotifyInfo(locales.ActionSave(cx))
+										app.NotifyInfo(locales.PushDeviceRegistered(cx))
 									})
 									app.RefreshTunnelsAndHub()
 								}()

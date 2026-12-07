@@ -1010,6 +1010,8 @@ pushSubtitle:
   message: 登録済みのモバイル Expo/Webhook 通知デバイスを管理し、テスト通知を送信します。
 pushSendTest:
   message: テスト通知を送信
+pushDeviceRegistered:
+  message: プッシュデバイスを登録しました
 pushDevicesEmpty:
   message: 登録済みのプッシュデバイスはありません。
 pluginsSettingsTitle:

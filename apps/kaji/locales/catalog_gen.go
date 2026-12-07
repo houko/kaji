@@ -1085,6 +1085,7 @@ const (
 	textPushTitle
 	textPushSubtitle
 	textPushSendTest
+	textPushDeviceRegistered
 	textPushDevicesEmpty
 	textPluginsSettingsTitle
 	textPluginsBinaryPath
@@ -3000,6 +3001,7 @@ var keyOfText = [numTexts]string{
 	"pushTitle",
 	"pushSubtitle",
 	"pushSendTest",
+	"pushDeviceRegistered",
 	"pushDevicesEmpty",
 	"pluginsSettingsTitle",
 	"pluginsBinaryPath",
@@ -4913,6 +4915,7 @@ var textsEn = i18n.NewTexts(""+
 	"Push Notifications"+
 	"Manage registered mobile Expo/webhook push devices and send test alerts."+
 	"Send Test Push"+
+	"Push device registered"+
 	"No push devices registered yet."+
 	"Plugin Settings"+
 	"Custom binary path (optional)"+
@@ -6823,6 +6826,7 @@ var textsEn = i18n.NewTexts(""+
 		18,
 		72,
 		14,
+		22,
 		31,
 		15,
 		29,
@@ -8736,6 +8740,7 @@ var textsJa = i18n.NewTexts(""+
 	"プッシュ通知"+
 	"登録済みのモバイル Expo/Webhook 通知デバイスを管理し、テスト通知を送信します。"+
 	"テスト通知を送信"+
+	"プッシュデバイスを登録しました"+
 	"登録済みのプッシュデバイスはありません。"+
 	"プラグイン設定"+
 	"カスタム実行ファイルパス（任意）"+
@@ -10646,6 +10651,7 @@ var textsJa = i18n.NewTexts(""+
 		18,
 		110,
 		24,
+		45,
 		60,
 		21,
 		48,
@@ -12559,6 +12565,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"推送通知"+
 	"管理已注册的移动端 Expo/Webhook 推送设备并发送测试通知。"+
 	"发送测试推送"+
+	"推送设备已注册"+
 	"暂未注册推送设备。"+
 	"插件设置"+
 	"自定义可执行文件路径（可选）"+
@@ -14469,6 +14476,7 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		77,
 		18,
+		21,
 		27,
 		12,
 		42,
@@ -22242,6 +22250,13 @@ func PushSendTest(cx *core.Scope) string { return For(cx).PushSendTest() }
 
 // PushSendTest is the package's PushSendTest in the language of msgs.
 func (msgs Messages) PushSendTest() string { return msgs.text(textPushSendTest) }
+
+// PushDeviceRegistered says "Push device registered"
+// in the language the app shows under cx.
+func PushDeviceRegistered(cx *core.Scope) string { return For(cx).PushDeviceRegistered() }
+
+// PushDeviceRegistered is the package's PushDeviceRegistered in the language of msgs.
+func (msgs Messages) PushDeviceRegistered() string { return msgs.text(textPushDeviceRegistered) }
 
 // PushDevicesEmpty says "No push devices registered yet."
 // in the language the app shows under cx.

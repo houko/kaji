@@ -353,6 +353,15 @@ func TestKajiAcceptSettings(t *testing.T) {
 	shot("31-access")
 	section(state.SettingsTunnels)
 	shot("32-tunnels")
+	// Registering a push device lists it and toasts what happened, not the button's verb.
+	app.ScrollIntoView("id:settings-item-push.register-device")
+	app.Type("id:settings-item-push.register-device >> role:textbox", "accept-push-token")
+	expireToasts(app)
+	app.Press("id:settings-page-tunnels >> text:Save")
+	app.WaitUntil(5*time.Second, func() bool {
+		return slices.ContainsFunc(st.PushDevices.GetUntracked(), func(d protocol.PushDevice) bool { return d.Token == "accept-push-token" })
+	})
+	app.WaitFor("text:Push device registered", 3*time.Second)
 
 	// Daemon: resource warnings, the update restart cap, logs.
 	section(state.SettingsDaemon)
