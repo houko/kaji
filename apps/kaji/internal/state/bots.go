@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -65,6 +66,10 @@ type BotsState struct {
 	LookAroundBotIDs *core.Signal[[]string]
 	UpkeepBusy       *core.Signal[bool]
 	WorkerBusy       *core.Signal[bool]
+
+	// refreshSeq and detailsSeq number the Refresh and LoadBotDetails loads, so a slow older load never lands over a newer one: its lists were read before the change that started the newer load, such as a deleted item, and would bring that back.
+	refreshSeq atomic.Uint64
+	detailsSeq atomic.Uint64
 }
 
 func newBotsState(cx *core.Scope, app *AppState) *BotsState {
@@ -335,6 +340,7 @@ func (b *BotsState) Refresh() {
 	if cl == nil {
 		return
 	}
+	seq := b.refreshSeq.Add(1)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -342,6 +348,9 @@ func (b *BotsState) Refresh() {
 		groupsList, gErr := cl.ListBotGroups(ctx)
 		tpls, tErr := cl.ListBotTemplates(ctx)
 		b.app.Scope.Post(func() {
+			if b.refreshSeq.Load() != seq {
+				return
+			}
 			b.app.Scope.Batch(func() {
 				if bErr == nil {
 					b.Bots.Set(botsList)
@@ -368,6 +377,7 @@ func (b *BotsState) LoadBotDetails(botID string) {
 	if cl == nil || botID == "" {
 		return
 	}
+	seq := b.detailsSeq.Add(1)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -377,7 +387,7 @@ func (b *BotsState) LoadBotDetails(botID string) {
 		rules, rErr := cl.ListBotAccessRules(ctx, botID)
 		conns, cErr := cl.ListBotConnectors(ctx, botID)
 		b.app.Scope.Post(func() {
-			if b.SelectedBotID.GetUntracked() != botID {
+			if b.SelectedBotID.GetUntracked() != botID || b.detailsSeq.Load() != seq {
 				return
 			}
 			b.app.Scope.Batch(func() {
