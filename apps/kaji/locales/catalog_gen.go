@@ -174,6 +174,7 @@ var Parameters = map[string][]string{
 	"SubagentsRunning":                  {"count"},
 	"SubagentDetachMessage":             {"title"},
 	"SideChatsPill":                     {"count"},
+	"ConnLocalNetworkDenied":            {"host"},
 	"GitMergeIntoBase":                  {"base"},
 	"GitSquashIntoBase":                 {"base"},
 	"GitMergeFromBase":                  {"base"},
@@ -489,6 +490,7 @@ type Translation struct {
 	SubagentsRunning                  func(count string) string
 	SubagentDetachMessage             func(title string) string
 	SideChatsPill                     func(count int) string
+	ConnLocalNetworkDenied            func(host string) string
 	GitMergeIntoBase                  func(base string) string
 	GitSquashIntoBase                 func(base string) string
 	GitMergeFromBase                  func(base string) string
@@ -2395,6 +2397,8 @@ const (
 	textBotsTabHome
 	textBotsTabItems
 	textBotsTabMemory
+	textBotsTabAccessShort
+	textBotsTabMemoryShort
 	textBotsTabAccess
 	textBotsPause
 	textBotsResume
@@ -2579,6 +2583,7 @@ const (
 	textBotsGroupTabWork
 	textBotsGroupTabMemory
 	textBotsGroupTabSettings
+	textBotsGroupTabSettingsShort
 	textBotsGroupReadOnlyLabel
 	textBotsGroupReadOnlyDetail
 	textBotsGroupReadOnlyBanner
@@ -4340,6 +4345,8 @@ var keyOfText = [numTexts]string{
 	"botsTabHome",
 	"botsTabItems",
 	"botsTabMemory",
+	"botsTabAccessShort",
+	"botsTabMemoryShort",
 	"botsTabAccess",
 	"botsPause",
 	"botsResume",
@@ -4524,6 +4531,7 @@ var keyOfText = [numTexts]string{
 	"botsGroupTabWork",
 	"botsGroupTabMemory",
 	"botsGroupTabSettings",
+	"botsGroupTabSettingsShort",
 	"botsGroupReadOnlyLabel",
 	"botsGroupReadOnlyDetail",
 	"botsGroupReadOnlyBanner",
@@ -6283,6 +6291,8 @@ var textsEn = i18n.NewTexts(""+
 	"Home"+
 	"Items"+
 	"Memory & Soul"+
+	"Access"+
+	"Memory"+
 	"Connectors & Access"+
 	"Pause"+
 	"Resume"+
@@ -6466,6 +6476,7 @@ var textsEn = i18n.NewTexts(""+
 	"Chat"+
 	"Work"+
 	"Shared memory"+
+	"Settings"+
 	"Settings"+
 	"Read-only archive"+
 	"Keep history, shared files, and 1-on-1 handoffs without posting new messages."+
@@ -8223,6 +8234,8 @@ var textsEn = i18n.NewTexts(""+
 		4,
 		5,
 		13,
+		6,
+		6,
 		19,
 		5,
 		6,
@@ -8406,6 +8419,7 @@ var textsEn = i18n.NewTexts(""+
 		4,
 		4,
 		13,
+		8,
 		8,
 		17,
 		77,
@@ -10166,6 +10180,8 @@ var textsJa = i18n.NewTexts(""+
 	"ホーム"+
 	"アイテム"+
 	"メモリと Soul"+
+	"権限"+
+	"メモリ"+
 	"コネクターと権限"+
 	"一時停止"+
 	"再開"+
@@ -10350,6 +10366,7 @@ var textsJa = i18n.NewTexts(""+
 	"作業"+
 	"共有メモリ"+
 	"設定とメンバー"+
+	"設定"+
 	"読み取り専用アーカイブ"+
 	"履歴・共有ファイル・1対1引き継ぎを残し、新規投稿を停止します。"+
 	"このグループは読み取り専用です。設定で再開するか、任意のボットと1対1で続けられます。"+
@@ -12106,6 +12123,8 @@ var textsJa = i18n.NewTexts(""+
 		9,
 		12,
 		17,
+		6,
+		9,
 		24,
 		12,
 		6,
@@ -12290,6 +12309,7 @@ var textsJa = i18n.NewTexts(""+
 		6,
 		15,
 		21,
+		6,
 		33,
 		92,
 		125,
@@ -14049,6 +14069,8 @@ var textsZhHans = i18n.NewTexts(""+
 	"主页"+
 	"工作项"+
 	"记忆与人设"+
+	"权限"+
+	"记忆"+
 	"连接器与权限"+
 	"暂停"+
 	"恢复"+
@@ -14233,6 +14255,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"工作项"+
 	"共享记忆"+
 	"设置与成员"+
+	"设置"+
 	"只读归档"+
 	"保留历史对话、共享文件与转入单聊，暂停在群内发消息。"+
 	"该群聊已只读归档。可在「设置与成员」中恢复发言，或直接转入任意机器人单聊。"+
@@ -15989,6 +16012,8 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		9,
 		15,
+		6,
+		6,
 		18,
 		6,
 		6,
@@ -16173,6 +16198,7 @@ var textsZhHans = i18n.NewTexts(""+
 		9,
 		12,
 		15,
+		6,
 		12,
 		78,
 		111,
@@ -16652,6 +16678,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SideChatsPill != nil {
 		s.SideChatsPill = t.SideChatsPill
+	}
+	if t.ConnLocalNetworkDenied != nil {
+		s.ConnLocalNetworkDenied = t.ConnLocalNetworkDenied
 	}
 	if t.GitMergeIntoBase != nil {
 		s.GitMergeIntoBase = t.GitMergeIntoBase
@@ -28307,6 +28336,32 @@ func CompactNeedsAgent(cx *core.Scope) string { return For(cx).CompactNeedsAgent
 // CompactNeedsAgent is the package's CompactNeedsAgent in the language of msgs.
 func (msgs Messages) CompactNeedsAgent() string { return msgs.text(textCompactNeedsAgent) }
 
+// ConnLocalNetworkDenied says "Kaji can't reach {host} without Local Network access. Turn it on in Settings > Privacy & Security > Local Network."
+// in the language the app shows under cx.
+func ConnLocalNetworkDenied(cx *core.Scope, host string) string {
+	return For(cx).ConnLocalNetworkDenied(host)
+}
+
+// ConnLocalNetworkDenied is the package's ConnLocalNetworkDenied in the language of msgs.
+func (msgs Messages) ConnLocalNetworkDenied(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ConnLocalNetworkDenied(host))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ConnLocalNetworkDenied; f != nil {
+			return f(host)
+		}
+		switch lang {
+		case "", "en":
+			return "Kaji can't reach " + msgs.arg(host) + " without Local Network access. Turn it on in Settings > Privacy & Security > Local Network."
+		case "ja":
+			return "ローカルネットワークへのアクセスがないため " + host + " に接続できません。「設定 > プライバシーとセキュリティ > ローカルネットワーク」で Kaji をオンにしてください。"
+		case "zh-Hans":
+			return "没有本地网络权限，无法连接 " + host + "。请在“设置 > 隐私与安全性 > 本地网络”中为 Kaji 打开。"
+		}
+	}
+}
+
 // SideChatAwaitingInput says "The side chat is waiting for your answer"
 // in the language the app shows under cx.
 func SideChatAwaitingInput(cx *core.Scope) string { return For(cx).SideChatAwaitingInput() }
@@ -38847,6 +38902,20 @@ func BotsTabMemory(cx *core.Scope) string { return For(cx).BotsTabMemory() }
 // BotsTabMemory is the package's BotsTabMemory in the language of msgs.
 func (msgs Messages) BotsTabMemory() string { return msgs.text(textBotsTabMemory) }
 
+// BotsTabAccessShort says "Access"
+// in the language the app shows under cx.
+func BotsTabAccessShort(cx *core.Scope) string { return For(cx).BotsTabAccessShort() }
+
+// BotsTabAccessShort is the package's BotsTabAccessShort in the language of msgs.
+func (msgs Messages) BotsTabAccessShort() string { return msgs.text(textBotsTabAccessShort) }
+
+// BotsTabMemoryShort says "Memory"
+// in the language the app shows under cx.
+func BotsTabMemoryShort(cx *core.Scope) string { return For(cx).BotsTabMemoryShort() }
+
+// BotsTabMemoryShort is the package's BotsTabMemoryShort in the language of msgs.
+func (msgs Messages) BotsTabMemoryShort() string { return msgs.text(textBotsTabMemoryShort) }
+
 // BotsTabAccess says "Connectors & Access"
 // in the language the app shows under cx.
 func BotsTabAccess(cx *core.Scope) string { return For(cx).BotsTabAccess() }
@@ -40428,6 +40497,15 @@ func BotsGroupTabSettings(cx *core.Scope) string { return For(cx).BotsGroupTabSe
 
 // BotsGroupTabSettings is the package's BotsGroupTabSettings in the language of msgs.
 func (msgs Messages) BotsGroupTabSettings() string { return msgs.text(textBotsGroupTabSettings) }
+
+// BotsGroupTabSettingsShort says "Settings"
+// in the language the app shows under cx.
+func BotsGroupTabSettingsShort(cx *core.Scope) string { return For(cx).BotsGroupTabSettingsShort() }
+
+// BotsGroupTabSettingsShort is the package's BotsGroupTabSettingsShort in the language of msgs.
+func (msgs Messages) BotsGroupTabSettingsShort() string {
+	return msgs.text(textBotsGroupTabSettingsShort)
+}
 
 // BotsGroupReadOnlyLabel says "Read-only archive"
 // in the language the app shows under cx.

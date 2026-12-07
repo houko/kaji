@@ -2199,6 +2199,8 @@ sideChatNeedsAgent:
   message: "先打开一个智能体，再开始旁聊"
 compactNeedsAgent:
   message: "先打开一个智能体，再压缩对话"
+connLocalNetworkDenied:
+  message: "没有本地网络权限，无法连接 {host}。请在“设置 > 隐私与安全性 > 本地网络”中为 Kaji 打开。"
 sideChatAwaitingInput:
   message: "旁聊正在等待你的回答"
 agentSplitOpen:
@@ -4050,6 +4052,10 @@ botsTabItems:
   message: 工作项
 botsTabMemory:
   message: 记忆与人设
+botsTabAccessShort:
+  message: "权限"
+botsTabMemoryShort:
+  message: "记忆"
 botsTabAccess:
   message: 连接器与权限
 botsPause:
@@ -4434,6 +4440,8 @@ botsGroupTabMemory:
   message: 共享记忆
 botsGroupTabSettings:
   message: 设置与成员
+botsGroupTabSettingsShort:
+  message: "设置"
 botsGroupReadOnlyLabel:
   message: 只读归档
 botsGroupReadOnlyDetail:

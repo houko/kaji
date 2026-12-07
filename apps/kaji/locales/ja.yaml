@@ -2199,6 +2199,8 @@ sideChatNeedsAgent:
   message: "サイドチャットを始めるにはエージェントを開いてください"
 compactNeedsAgent:
   message: "会話を圧縮するにはエージェントを開いてください"
+connLocalNetworkDenied:
+  message: "ローカルネットワークへのアクセスがないため {host} に接続できません。「設定 > プライバシーとセキュリティ > ローカルネットワーク」で Kaji をオンにしてください。"
 sideChatAwaitingInput:
   message: "サイドチャットがあなたの回答を待っています"
 agentSplitOpen:
@@ -4050,6 +4052,10 @@ botsTabItems:
   message: アイテム
 botsTabMemory:
   message: メモリと Soul
+botsTabAccessShort:
+  message: "権限"
+botsTabMemoryShort:
+  message: "メモリ"
 botsTabAccess:
   message: コネクターと権限
 botsPause:
@@ -4434,6 +4440,8 @@ botsGroupTabMemory:
   message: 共有メモリ
 botsGroupTabSettings:
   message: 設定とメンバー
+botsGroupTabSettingsShort:
+  message: "設定"
 botsGroupReadOnlyLabel:
   message: 読み取り専用アーカイブ
 botsGroupReadOnlyDetail:

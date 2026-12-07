@@ -437,6 +437,8 @@ type AppState struct {
 	client         *client.Client
 	localDaemon    *localdaemon.Handle
 	reconnectSeq   uint64
+	// localNetworkOK records that Local Network access was granted in this run, so later connections skip asking.
+	localNetworkOK bool
 	// scheduleRunsFor is the schedule whose history ScheduleRuns shows, and scheduleRunsSeq the newest load of it, so an older reply never replaces a newer one.
 	scheduleRunsFor string
 	scheduleRunsSeq uint64
@@ -816,6 +818,21 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		dialURL = host.RelayURL
 		relayPub = host.PubKey
 		relayServer = host.ID
+	}
+	if lan := lanHost(dialURL); lan != "" && relayPub == "" && !s.localNetworkAllowed() {
+		if host.RelayURL != "" && host.PubKey != "" {
+			// The relay goes over the internet, which Local Network access does not guard.
+			fallbackHost := host
+			fallbackHost.URL = host.RelayURL
+			s.connectHostAttempt(fallbackHost, attempt)
+			return
+		}
+		s.Scope.Post(func() {
+			s.ConnStatus.Set("error")
+			s.ConnError.Set(locales.ConnLocalNetworkDenied(s.Scope, lan))
+		})
+		s.scheduleReconnect(host, seq, attempt+1)
+		return
 	}
 
 	cl := client.New(client.Options{

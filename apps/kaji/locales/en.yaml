@@ -2235,6 +2235,8 @@ sideChatNeedsAgent:
   message: "Open an agent to start a side chat"
 compactNeedsAgent:
   message: "Open an agent to compact its conversation"
+connLocalNetworkDenied:
+  message: "Kaji can't reach {host} without Local Network access. Turn it on in Settings > Privacy & Security > Local Network."
 sideChatAwaitingInput:
   message: "The side chat is waiting for your answer"
 agentSplitOpen:
@@ -4107,6 +4109,10 @@ botsTabItems:
   message: Items
 botsTabMemory:
   message: Memory & Soul
+botsTabAccessShort:
+  message: "Access"
+botsTabMemoryShort:
+  message: "Memory"
 botsTabAccess:
   message: Connectors & Access
 botsPause:
@@ -4493,6 +4499,8 @@ botsGroupTabMemory:
   message: Shared memory
 botsGroupTabSettings:
   message: Settings
+botsGroupTabSettingsShort:
+  message: "Settings"
 botsGroupReadOnlyLabel:
   message: Read-only archive
 botsGroupReadOnlyDetail:
