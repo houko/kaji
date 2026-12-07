@@ -286,7 +286,6 @@ func updateShown(app *state.AppState) bool {
 
 // notices is a dotted bell beside the host switcher while the host has something to say (its daemon holds the computer awake, it runs short of memory, disk or CPU, or the local daemon has an update pending), opening them as a list; nothing while it has none. Its color is the most pressing notice's.
 func notices(cx *core.Scope, app *state.AppState) core.Node {
-	open := core.NewSignal(cx, false)
 	tone := func() core.Color {
 		if pressureShown(app) || updateShown(app) {
 			return theme.StatusWarning(cx.Dark())
@@ -296,6 +295,8 @@ func notices(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{
 		When: func() bool { return keepAwakeShown(app) || pressureShown(app) || updateShown(app) },
 		Then: func(cx *core.Scope) core.Node {
+			// The list's open state lives as long as the bell: a bell that hides (its notices cleared, or the host disconnected) and comes back starts closed instead of opening the list by itself, after an Escape that found nothing to close while it was gone.
+			open := core.NewSignal(cx, false)
 			label := func() string { return locales.SidebarNotices(cx) }
 			// The bell is an icon alone at every width.
 			return iconTip(cx, "sidebar-notices-tip", label, open.Get, ui.Popover{

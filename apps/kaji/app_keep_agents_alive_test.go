@@ -166,3 +166,35 @@ func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) {
 		ui.WaitForGone("id:sidebar-notices", 10*time.Second)
 	}
 }
+
+// TestKajiNoticesPopoverClosesWithBell hides the sidebar's notices bell while its list is open, as a host that disconnects and reconnects does: the bell comes back closed, not with the list open by itself.
+func TestKajiNoticesPopoverClosesWithBell(t *testing.T) {
+	ui, d, app := startKeepAwakeApp(t, 1280, 900)
+	ui.WaitFor("id:home-surface", 3*time.Second)
+	cl := dialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	st, err := cl.SetKeepAwake(ctx, protocol.KeepAwakeOn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Active {
+		t.Skipf("this host cannot hold a sleep assertion: %+v", st)
+	}
+	ui.WaitFor("id:sidebar-notices", 5*time.Second)
+	ui.Press("id:sidebar-notices")
+	ui.WaitFor("id:sidebar-keep-awake", 3*time.Second)
+	var held protocol.KeepAwakeStatus
+	ui.Post(func() {
+		held = app.Lifecycle.KeepAwake.GetUntracked()
+		off := held
+		off.Active = false
+		app.Lifecycle.KeepAwake.Set(off)
+	})
+	ui.WaitForGone("id:sidebar-notices", 3*time.Second)
+	ui.Post(func() { app.Lifecycle.KeepAwake.Set(held) })
+	ui.WaitFor("id:sidebar-notices", 3*time.Second)
+	if ui.Exists("id:sidebar-keep-awake") {
+		t.Fatal("the notices list opened by itself when the bell came back")
+	}
+}
