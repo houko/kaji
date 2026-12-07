@@ -620,6 +620,16 @@ gitCreatePR:
   message: プルリクエストを作成
 gitChecks:
   message: チェック
+gitChecksFailedCount:
+  message: "{count, plural, other {チェック: # 件失敗}}"
+gitChecksRunningCount:
+  message: "{count, plural, other {チェック: # 件実行中}}"
+gitChecksPassedCount:
+  message: "{count, plural, other {チェック: # 件成功}}"
+gitPulledLatest:
+  message: 最新のコミットをプルしました
+gitPRCreated:
+  message: プルリクエストを作成しました
 explorerFiles:
   message: ファイル
 explorerChanges:

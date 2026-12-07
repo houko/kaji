@@ -620,6 +620,16 @@ gitCreatePR:
   message: 创建 Pull Request
 gitChecks:
   message: 检查项
+gitChecksFailedCount:
+  message: "{count, plural, other {检查项：# 项失败}}"
+gitChecksRunningCount:
+  message: "{count, plural, other {检查项：# 项运行中}}"
+gitChecksPassedCount:
+  message: "{count, plural, other {检查项：# 项通过}}"
+gitPulledLatest:
+  message: 已拉取最新提交
+gitPRCreated:
+  message: 已创建 Pull Request
 explorerFiles:
   message: 文件
 explorerChanges:
