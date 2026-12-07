@@ -48,6 +48,9 @@ type BotsState struct {
 	ImportPlan           *core.Signal[*protocol.BotImportPlan]
 	RotatedWebhookSecret *core.Signal[string]
 	Busy                 *core.Signal[bool]
+	LookAroundBusy       *core.Signal[bool]
+	UpkeepBusy           *core.Signal[bool]
+	WorkerBusy           *core.Signal[bool]
 }
 
 func newBotsState(cx *core.Scope, app *AppState) *BotsState {
@@ -71,6 +74,9 @@ func newBotsState(cx *core.Scope, app *AppState) *BotsState {
 		ImportPlan:           core.NewSignalFunc(cx, (*protocol.BotImportPlan)(nil), nil),
 		RotatedWebhookSecret: core.NewSignal(cx, ""),
 		Busy:                 core.NewSignal(cx, false),
+		LookAroundBusy:       core.NewSignal(cx, false),
+		UpkeepBusy:           core.NewSignal(cx, false),
+		WorkerBusy:           core.NewSignal(cx, false),
 	}
 }
 
@@ -483,13 +489,13 @@ func (b *BotsState) SpawnWorker(req protocol.BotWorkerSpawnRequest) {
 	if cl == nil || strings.TrimSpace(req.Prompt) == "" {
 		return
 	}
-	b.Busy.Set(true)
+	b.WorkerBusy.Set(true)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		res, err := cl.SpawnBotWorker(ctx, req)
 		b.app.Scope.Post(func() {
-			b.Busy.Set(false)
+			b.WorkerBusy.Set(false)
 			if err != nil {
 				b.app.NotifyError(err.Error())
 				return
@@ -595,13 +601,13 @@ func (b *BotsState) RunMemoryUpkeep(botID string) {
 	if cl == nil {
 		return
 	}
-	b.Busy.Set(true)
+	b.UpkeepBusy.Set(true)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		res, err := cl.RunBotMemoryUpkeep(ctx, botID)
 		b.app.Scope.Post(func() {
-			b.Busy.Set(false)
+			b.UpkeepBusy.Set(false)
 			if err != nil {
 				b.app.NotifyError(err.Error())
 				return
@@ -731,13 +737,13 @@ func (b *BotsState) RunLookAround(botID string) {
 	if cl == nil {
 		return
 	}
-	b.Busy.Set(true)
+	b.LookAroundBusy.Set(true)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 75*time.Second)
 		defer cancel()
 		res, err := cl.RunBotLookAround(ctx, botID)
 		b.app.Scope.Post(func() {
-			b.Busy.Set(false)
+			b.LookAroundBusy.Set(false)
 			if err != nil {
 				b.app.NotifyError(err.Error())
 				return
