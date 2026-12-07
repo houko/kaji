@@ -1354,6 +1354,8 @@ navHome:
   message: "ホーム"
 navMore:
   message: "その他"
+navNew:
+  message: "新規"
 navSpaces:
   message: "スペース"
   description: The phone tab bar tab that lists the workspaces.
