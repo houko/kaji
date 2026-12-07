@@ -549,13 +549,16 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 			defer cancel()
-			if saved, err := cl.SetDaemonConfig(ctx, cfg); err == nil {
-				app.Scope.Post(func() {
-					app.DaemonConfig.Set(saved)
-					app.NotifyInfo(locales.ActionSave(cx))
-				})
-				app.RefreshTunnelsAndHub()
+			saved, err := cl.SetDaemonConfig(ctx, cfg)
+			if err != nil {
+				app.Scope.Post(func() { app.NotifyError(err.Error()) })
+				return
 			}
+			app.Scope.Post(func() {
+				app.DaemonConfig.Set(saved)
+				app.NotifyInfo(locales.VoiceSettingsSaved(cx))
+			})
+			app.RefreshTunnelsAndHub()
 		}()
 	}
 
@@ -1101,7 +1104,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 									app.Scope.Post(func() {
 										pushToken.Set("")
 										pushEndpoint.Set("")
-										app.NotifyInfo(locales.ActionSave(cx))
+										app.NotifyInfo(locales.PushDeviceRegistered(cx))
 									})
 									app.RefreshTunnelsAndHub()
 								}()

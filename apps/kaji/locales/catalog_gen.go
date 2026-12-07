@@ -1082,6 +1082,7 @@ const (
 	textSkillsSubtitle
 	textSkillsEmpty
 	textVoiceTitle
+	textVoiceSettingsSaved
 	textVoiceSubtitle
 	textVoiceModeToggle
 	textVoiceServerSTTToggle
@@ -1101,6 +1102,7 @@ const (
 	textPushTitle
 	textPushSubtitle
 	textPushSendTest
+	textPushDeviceRegistered
 	textPushDevicesEmpty
 	textPluginsSettingsTitle
 	textPluginsBinaryPath
@@ -3005,6 +3007,7 @@ var keyOfText = [numTexts]string{
 	"skillsSubtitle",
 	"skillsEmpty",
 	"voiceTitle",
+	"voiceSettingsSaved",
 	"voiceSubtitle",
 	"voiceModeToggle",
 	"voiceServerSTTToggle",
@@ -3024,6 +3027,7 @@ var keyOfText = [numTexts]string{
 	"pushTitle",
 	"pushSubtitle",
 	"pushSendTest",
+	"pushDeviceRegistered",
 	"pushDevicesEmpty",
 	"pluginsSettingsTitle",
 	"pluginsBinaryPath",
@@ -4926,6 +4930,7 @@ var textsEn = i18n.NewTexts(""+
 	"SKILL.md skills loaded from workspace, ~/.claude/skills, ~/.codex/skills, and built-ins."+
 	"No skills discovered for this workspace."+
 	"Voice, Dictation & Two-Way Speech"+
+	"Voice settings saved"+
 	"Configure live dictation (native OS speech or microphone + Whisper STT) and text-to-speech playback."+
 	"Two-way voice mode (auto-send dictation & speak replies)"+
 	"Prefer microphone + server Whisper STT"+
@@ -4945,6 +4950,7 @@ var textsEn = i18n.NewTexts(""+
 	"Push Notifications"+
 	"Manage registered mobile Expo/webhook push devices and send test alerts."+
 	"Send Test Push"+
+	"Push device registered"+
 	"No push devices registered yet."+
 	"Plugin Settings"+
 	"Custom binary path (optional)"+
@@ -6844,6 +6850,7 @@ var textsEn = i18n.NewTexts(""+
 		88,
 		40,
 		33,
+		20,
 		100,
 		56,
 		38,
@@ -6863,6 +6870,7 @@ var textsEn = i18n.NewTexts(""+
 		18,
 		72,
 		14,
+		22,
 		31,
 		15,
 		29,
@@ -8765,6 +8773,7 @@ var textsJa = i18n.NewTexts(""+
 	"ワークスペース・~/.claude/skills・~/.codex/skills・組み込みから読み込まれた SKILL.md。"+
 	"このワークスペースでスキルが見つかりませんでした。"+
 	"音声・ディクテーション・双方向会話"+
+	"音声設定を保存しました"+
 	"リアルタイム音声入力（OS ネイティブまたはマイク＋Whisper STT）と音声読み上げを設定します。"+
 	"双方向音声モード（自動送信と応答の読み上げ）"+
 	"マイク＋サーバー Whisper STT を優先"+
@@ -8784,6 +8793,7 @@ var textsJa = i18n.NewTexts(""+
 	"プッシュ通知"+
 	"登録済みのモバイル Expo/Webhook 通知デバイスを管理し、テスト通知を送信します。"+
 	"テスト通知を送信"+
+	"プッシュデバイスを登録しました"+
 	"登録済みのプッシュデバイスはありません。"+
 	"プラグイン設定"+
 	"カスタム実行ファイルパス（任意）"+
@@ -10683,6 +10693,7 @@ var textsJa = i18n.NewTexts(""+
 		109,
 		75,
 		51,
+		33,
 		128,
 		66,
 		46,
@@ -10702,6 +10713,7 @@ var textsJa = i18n.NewTexts(""+
 		18,
 		110,
 		24,
+		45,
 		60,
 		21,
 		48,
@@ -12604,6 +12616,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"从当前工作区、~/.claude/skills、~/.codex/skills 及内置目录加载的 SKILL.md 技能。"+
 	"当前工作区未发现技能。"+
 	"语音、听写与双工对话"+
+	"语音设置已保存"+
 	"配置实时听写（系统原生语音识别或麦克风 + Whisper STT）及语音合成播放。"+
 	"双工语音模式（听写自动发送并朗读回复）"+
 	"优先使用麦克风 + 服务端 Whisper STT"+
@@ -12623,6 +12636,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"推送通知"+
 	"管理已注册的移动端 Expo/Webhook 推送设备并发送测试通知。"+
 	"发送测试推送"+
+	"推送设备已注册"+
 	"暂未注册推送设备。"+
 	"插件设置"+
 	"自定义可执行文件路径（可选）"+
@@ -14522,6 +14536,7 @@ var textsZhHans = i18n.NewTexts(""+
 		99,
 		33,
 		30,
+		21,
 		98,
 		57,
 		45,
@@ -14541,6 +14556,7 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		77,
 		18,
+		21,
 		27,
 		12,
 		42,
@@ -22382,6 +22398,13 @@ func VoiceTitle(cx *core.Scope) string { return For(cx).VoiceTitle() }
 // VoiceTitle is the package's VoiceTitle in the language of msgs.
 func (msgs Messages) VoiceTitle() string { return msgs.text(textVoiceTitle) }
 
+// VoiceSettingsSaved says "Voice settings saved"
+// in the language the app shows under cx.
+func VoiceSettingsSaved(cx *core.Scope) string { return For(cx).VoiceSettingsSaved() }
+
+// VoiceSettingsSaved is the package's VoiceSettingsSaved in the language of msgs.
+func (msgs Messages) VoiceSettingsSaved() string { return msgs.text(textVoiceSettingsSaved) }
+
 // VoiceSubtitle says "Configure live dictation (native OS speech or microphone + Whisper STT) and text-to-speech playback."
 // in the language the app shows under cx.
 func VoiceSubtitle(cx *core.Scope) string { return For(cx).VoiceSubtitle() }
@@ -22514,6 +22537,13 @@ func PushSendTest(cx *core.Scope) string { return For(cx).PushSendTest() }
 
 // PushSendTest is the package's PushSendTest in the language of msgs.
 func (msgs Messages) PushSendTest() string { return msgs.text(textPushSendTest) }
+
+// PushDeviceRegistered says "Push device registered"
+// in the language the app shows under cx.
+func PushDeviceRegistered(cx *core.Scope) string { return For(cx).PushDeviceRegistered() }
+
+// PushDeviceRegistered is the package's PushDeviceRegistered in the language of msgs.
+func (msgs Messages) PushDeviceRegistered() string { return msgs.text(textPushDeviceRegistered) }
 
 // PushDevicesEmpty says "No push devices registered yet."
 // in the language the app shows under cx.

@@ -994,6 +994,8 @@ skillsEmpty:
   message: No skills discovered for this workspace.
 voiceTitle:
   message: Voice, Dictation & Two-Way Speech
+voiceSettingsSaved:
+  message: Voice settings saved
 voiceSubtitle:
   message: Configure live dictation (native OS speech or microphone + Whisper STT) and text-to-speech playback.
 voiceModeToggle:
@@ -1032,6 +1034,8 @@ pushSubtitle:
   message: Manage registered mobile Expo/webhook push devices and send test alerts.
 pushSendTest:
   message: Send Test Push
+pushDeviceRegistered:
+  message: Push device registered
 pushDevicesEmpty:
   message: No push devices registered yet.
 pluginsSettingsTitle:

@@ -982,6 +982,8 @@ skillsEmpty:
   message: 当前工作区未发现技能。
 voiceTitle:
   message: 语音、听写与双工对话
+voiceSettingsSaved:
+  message: 语音设置已保存
 voiceSubtitle:
   message: 配置实时听写（系统原生语音识别或麦克风 + Whisper STT）及语音合成播放。
 voiceModeToggle:
@@ -1020,6 +1022,8 @@ pushSubtitle:
   message: 管理已注册的移动端 Expo/Webhook 推送设备并发送测试通知。
 pushSendTest:
   message: 发送测试推送
+pushDeviceRegistered:
+  message: 推送设备已注册
 pushDevicesEmpty:
   message: 暂未注册推送设备。
 pluginsSettingsTitle:
