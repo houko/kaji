@@ -144,8 +144,8 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 		return ui.FormRow{
 			TitleFunc: title,
 			Control: core.View{
-				Style:    core.Style{Width: core.Pt(260)},
-				Children: []core.Node{control},
+				StyleFunc: fieldWidth(cx, 260),
+				Children:  []core.Node{control},
 			},
 		}
 	}
@@ -617,36 +617,36 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 				settingItem(cx, app, "voice.stt-endpoint", ui.FormRow{
 					TitleFunc: func() string { return locales.VoiceSTTEndpoint(cx) },
 					Control: core.View{
-						Style:    core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{Value: sttEndpoint.Get, OnChange: sttEndpoint.Set, Placeholder: "https://api.openai.com/v1/audio/transcriptions", LabelFunc: func() string { return locales.VoiceSTTEndpoint(cx) }}},
+						StyleFunc: fieldWidth(cx, 240),
+						Children:  []core.Node{ui.Input{Value: sttEndpoint.Get, OnChange: sttEndpoint.Set, Placeholder: "https://api.openai.com/v1/audio/transcriptions", LabelFunc: func() string { return locales.VoiceSTTEndpoint(cx) }}},
 					},
 				}),
 				settingItem(cx, app, "voice.tts-endpoint", ui.FormRow{
 					TitleFunc: func() string { return locales.VoiceTTSEndpoint(cx) },
 					Control: core.View{
-						Style:    core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{Value: ttsEndpoint.Get, OnChange: ttsEndpoint.Set, Placeholder: "https://api.openai.com/v1/audio/speech", LabelFunc: func() string { return locales.VoiceTTSEndpoint(cx) }}},
+						StyleFunc: fieldWidth(cx, 240),
+						Children:  []core.Node{ui.Input{Value: ttsEndpoint.Get, OnChange: ttsEndpoint.Set, Placeholder: "https://api.openai.com/v1/audio/speech", LabelFunc: func() string { return locales.VoiceTTSEndpoint(cx) }}},
 					},
 				}),
 				settingItem(cx, app, "voice.name", ui.FormRow{
 					TitleFunc: func() string { return locales.SettingsVoice(cx) },
 					Control: core.View{
-						Style:    core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{Value: voiceName.Get, OnChange: voiceName.Set, Placeholder: "alloy / nova / shimmer", Label: locales.SettingsVoice(cx)}},
+						StyleFunc: fieldWidth(cx, 240),
+						Children:  []core.Node{ui.Input{Value: voiceName.Get, OnChange: voiceName.Set, Placeholder: "alloy / nova / shimmer", Label: locales.SettingsVoice(cx)}},
 					},
 				}),
 				settingItem(cx, app, "voice.language", ui.FormRow{
 					TitleFunc: func() string { return locales.VoiceLanguage(cx) },
 					Control: core.View{
-						Style:    core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{TestID: "settings-voice-language", Value: language.Get, OnChange: language.Set, Placeholder: "en / ja / zh", Label: locales.VoiceLanguage(cx)}},
+						StyleFunc: fieldWidth(cx, 240),
+						Children:  []core.Node{ui.Input{TestID: "settings-voice-language", Value: language.Get, OnChange: language.Set, Placeholder: "en / ja / zh", Label: locales.VoiceLanguage(cx)}},
 					},
 				}),
 				settingItem(cx, app, "voice.assistant-provider", ui.FormRow{
 					TitleFunc: func() string { return locales.VoiceAssistantProvider(cx) },
 					Control: core.View{
-						Style:    core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{TestID: "settings-voice-agent-provider", Value: assistantProvider.Get, OnChange: assistantProvider.Set, Placeholder: app.DaemonConfig.GetUntracked().DefaultProvider, Label: locales.VoiceAssistantProvider(cx)}},
+						StyleFunc: fieldWidth(cx, 240),
+						Children:  []core.Node{ui.Input{TestID: "settings-voice-agent-provider", Value: assistantProvider.Get, OnChange: assistantProvider.Set, Placeholder: app.DaemonConfig.GetUntracked().DefaultProvider, Label: locales.VoiceAssistantProvider(cx)}},
 					},
 				}),
 				core.View{
@@ -904,7 +904,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 				settingItem(cx, app, "hub.add-host", ui.FormRow{
 					TitleFunc: func() string { return locales.HubHostName(cx) },
 					Control: core.View{
-						Style: core.Style{Width: core.Pt(240)},
+						StyleFunc: fieldWidth(cx, 240),
 						Children: []core.Node{ui.Input{
 							TestID:          "hub-host-name-input",
 							Value:           hostName.Get,
@@ -917,7 +917,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 				ui.FormRow{
 					TitleFunc: func() string { return locales.HubHostURL(cx) },
 					Control: core.View{
-						Style: core.Style{Width: core.Pt(240)},
+						StyleFunc: fieldWidth(cx, 240),
 						Children: []core.Node{ui.Input{
 							TestID:          "hub-host-url-input",
 							Value:           hostURL.Get,
@@ -1005,15 +1005,15 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 				settingItem(cx, app, "hub.directory-sync", ui.FormRow{
 					TitleFunc: func() string { return locales.DirSyncSource(cx) },
 					Control: core.View{
-						Style:    core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{Value: syncSrc.Get, OnChange: syncSrc.Set, Placeholder: "/path/to/source", LabelFunc: func() string { return locales.DirSyncSource(cx) }}},
+						StyleFunc: fieldWidth(cx, 240),
+						Children:  []core.Node{ui.Input{Value: syncSrc.Get, OnChange: syncSrc.Set, Placeholder: "/path/to/source", LabelFunc: func() string { return locales.DirSyncSource(cx) }}},
 					},
 				}),
 				ui.FormRow{
 					TitleFunc: func() string { return locales.DirSyncTarget(cx) },
 					Control: core.View{
-						Style:    core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{Value: syncDst.Get, OnChange: syncDst.Set, Placeholder: "/path/to/target", LabelFunc: func() string { return locales.DirSyncTarget(cx) }}},
+						StyleFunc: fieldWidth(cx, 240),
+						Children:  []core.Node{ui.Input{Value: syncDst.Get, OnChange: syncDst.Set, Placeholder: "/path/to/target", LabelFunc: func() string { return locales.DirSyncTarget(cx) }}},
 					},
 				},
 				core.View{
@@ -1057,15 +1057,15 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 				settingItem(cx, app, "push.register-device", ui.FormRow{
 					TitleFunc: func() string { return locales.PushTokenLabel(cx) },
 					Control: core.View{
-						Style:    core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{Value: pushToken.Get, OnChange: pushToken.Set, Placeholder: "ExponentPushToken[...]", LabelFunc: func() string { return locales.PushTokenLabel(cx) }}},
+						StyleFunc: fieldWidth(cx, 240),
+						Children:  []core.Node{ui.Input{Value: pushToken.Get, OnChange: pushToken.Set, Placeholder: "ExponentPushToken[...]", LabelFunc: func() string { return locales.PushTokenLabel(cx) }}},
 					},
 				}),
 				ui.FormRow{
 					TitleFunc: func() string { return locales.PushWebhookURLLabel(cx) },
 					Control: core.View{
-						Style:    core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{Value: pushEndpoint.Get, OnChange: pushEndpoint.Set, Placeholder: "https://hooks.example.com/notify", LabelFunc: func() string { return locales.PushWebhookURLLabel(cx) }}},
+						StyleFunc: fieldWidth(cx, 240),
+						Children:  []core.Node{ui.Input{Value: pushEndpoint.Get, OnChange: pushEndpoint.Set, Placeholder: "https://hooks.example.com/notify", LabelFunc: func() string { return locales.PushWebhookURLLabel(cx) }}},
 					},
 				},
 				core.View{

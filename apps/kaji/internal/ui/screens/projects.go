@@ -272,7 +272,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																				ui.FormRow{
 																					TitleFunc: func() string { return locales.ProjectsName(cx) },
 																					Control: core.View{
-																						Style: core.Style{Width: core.Pt(260)},
+																						StyleFunc: fieldWidth(cx, 260),
 																						Children: []core.Node{
 																							ui.Input{Value: nameDraft.Get, OnChange: nameDraft.Set, LabelFunc: func() string { return locales.ProjectsName(cx) }},
 																						},
@@ -290,7 +290,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																				ui.FormRow{
 																					TitleFunc: func() string { return locales.ProjectsWorktreeSetup(cx) },
 																					Control: core.View{
-																						Style: core.Style{Width: core.Pt(260)},
+																						StyleFunc: fieldWidth(cx, 260),
 																						Children: []core.Node{
 																							ui.Input{Value: setupDraft.Get, OnChange: setupDraft.Set, PlaceholderFunc: func() string { return locales.ProjectsWorktreeSetupPlaceholder(cx) }, LabelFunc: func() string { return locales.ProjectsWorktreeSetup(cx) }},
 																						},
@@ -299,7 +299,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																				ui.FormRow{
 																					TitleFunc: func() string { return locales.ProjectsSharedPaths(cx) },
 																					Control: core.View{
-																						Style: core.Style{Width: core.Pt(260)},
+																						StyleFunc: fieldWidth(cx, 260),
 																						Children: []core.Node{
 																							ui.Input{TestID: "projects-shared-paths", Value: sharedDraft.Get, OnChange: sharedDraft.Set, Placeholder: "node_modules, .venv", LabelFunc: func() string { return locales.ProjectsSharedPaths(cx) }},
 																						},
@@ -343,7 +343,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																						return ui.FormRow{
 																							TitleFunc: func() string { return locales.ProjectsShipPrompt(cx) },
 																							Control: core.View{
-																								Style: core.Style{Width: core.Pt(260)},
+																								StyleFunc: fieldWidth(cx, 260),
 																								Children: []core.Node{
 																									ui.Input{TestID: "projects-ship-prompt", Value: shipPromptDraft.Get, OnChange: shipPromptDraft.Set, Placeholder: "ship-staging", LabelFunc: func() string { return locales.ProjectsShipPrompt(cx) }},
 																								},

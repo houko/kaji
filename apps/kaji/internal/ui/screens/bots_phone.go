@@ -9,7 +9,6 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -23,23 +22,6 @@ type groupConfirm struct{ action, groupID, name string }
 type botsConfirms struct {
 	deleteBot *core.Signal[string]
 	group     *core.Signal[groupConfirm]
-}
-
-func compactMemo(cx *core.Scope) *core.Memo[bool] {
-	return core.NewMemo(cx, func() bool {
-		w := cx.Env().Window().Width
-		return w > 0 && w < theme.CompactBreakpoint
-	})
-}
-
-// compactPadding is a screen's content inset on a compact layout, where the desktop's 24 points waste a phone's width.
-func compactPadding(compact *core.Memo[bool], wide core.Edges) func() core.Style {
-	return func() core.Style {
-		if compact.Get() {
-			return core.Style{Padding: core.Edges{Top: 12, Right: 16, Bottom: wide.Bottom, Left: 16}}
-		}
-		return core.Style{Padding: wide}
-	}
 }
 
 // botsPhoneTitle is the navigation bar's title on a compact layout: the open bot's or group's name, else Bots.

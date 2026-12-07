@@ -1100,15 +1100,15 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 				ui.FormRow{
 					TitleFunc: func() string { return locales.SettingsAcpProviderId(cx) },
 					Control: core.View{
-						Style:    core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{Value: acpID.Get, OnChange: acpID.Set, Placeholder: "e.g. my-agent", LabelFunc: func() string { return locales.SettingsAcpProviderId(cx) }}},
+						StyleFunc: fieldWidth(cx, 240),
+						Children:  []core.Node{ui.Input{Value: acpID.Get, OnChange: acpID.Set, Placeholder: "e.g. my-agent", LabelFunc: func() string { return locales.SettingsAcpProviderId(cx) }}},
 					},
 				},
 				ui.FormRow{
 					TitleFunc: func() string { return locales.SettingsAcpCommand(cx) },
 					Control: core.View{
-						Style:    core.Style{Width: core.Pt(240)},
-						Children: []core.Node{ui.Input{Value: acpCmd.Get, OnChange: acpCmd.Set, Placeholder: "e.g. my-agent --acp", LabelFunc: func() string { return locales.SettingsAcpCommand(cx) }}},
+						StyleFunc: fieldWidth(cx, 240),
+						Children:  []core.Node{ui.Input{Value: acpCmd.Get, OnChange: acpCmd.Set, Placeholder: "e.g. my-agent --acp", LabelFunc: func() string { return locales.SettingsAcpCommand(cx) }}},
 					},
 				},
 				core.View{

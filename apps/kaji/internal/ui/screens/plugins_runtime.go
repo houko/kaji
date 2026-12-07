@@ -173,7 +173,7 @@ func pluginSettingsForm(cx *core.Scope, app *state.AppState, pluginID string, on
 			}
 			// The same width as the text fields, so the form's controls line up.
 			control = core.View{
-				Style: core.Style{Width: core.Pt(260)},
+				StyleFunc: fieldWidth(cx, 260),
 				Children: []core.Node{ui.Select[string]{
 					TestID:   "plugin-setting-" + f.Key,
 					Label:    label,
@@ -185,7 +185,7 @@ func pluginSettingsForm(cx *core.Scope, app *state.AppState, pluginID string, on
 			}
 		default:
 			control = core.View{
-				Style: core.Style{Width: core.Pt(260)},
+				StyleFunc: fieldWidth(cx, 260),
 				Children: []core.Node{ui.Input{
 					TestID:   "plugin-setting-" + f.Key,
 					Label:    label,

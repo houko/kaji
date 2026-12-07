@@ -65,7 +65,7 @@ func settingsAutoCompact(cx *core.Scope, app *state.AppState) core.Node {
 					OnSubmit:        func(string) { saveInstructions() },
 					PlaceholderFunc: func() string { return locales.SettingsAutoCompactInstructionsPlaceholder(cx) },
 					LabelFunc:       func() string { return locales.SettingsAutoCompactInstructions(cx) },
-					Style:           core.Style{Width: core.Pt(260)},
+					StyleFunc:       fieldWidth(cx, 260),
 				},
 			}),
 		},
