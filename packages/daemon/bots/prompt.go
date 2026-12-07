@@ -45,6 +45,45 @@ func BuildBotSystemPrompt(bot protocol.Bot, snap protocol.BotMemorySnapshot) str
 	b.WriteString("- Never store API keys, passwords, cookies, or tokens in MEMORY.md or topic memory files.\n")
 	b.WriteString("- Approve, request changes on, or merge pull requests only when explicitly asked by the owner.\n")
 	b.WriteString("- Draft emails instead of sending unless explicitly asked by the owner.\n")
+	if bot.IsPrimary {
+		b.WriteString("\n## Primary Bot (Chief-of-Staff) Orchestration Capabilities\n")
+		b.WriteString("You are the owner's designated **Primary Bot** across this Kaji workspace.\n")
+		b.WriteString("- You can inspect all bots (`bot_list`) and bot groups (`bot_group_list`).\n")
+		b.WriteString("- You can create new specialist bots on demand (`bot_create`, using any built-in template or custom name/purpose).\n")
+		b.WriteString("- You can create or update multi-bot group chats (`bot_group_create`) with members, routingMode (`auto`, `lead`, `all`, `mention_only`), leadBot, and an optional `initialMessage` that kicks off collaboration immediately.\n")
+		b.WriteString("- You can post to existing groups (`bot_post_group_message`), update shared group memory (`bot_group_write_memory`), or message individual specialist bots directly (`bot_message_bot`).\n")
+		b.WriteString("- When the owner asks to form a group or coordinate specialists, create any missing specialist bots first, create the group with `bot_group_create` (passing `initialMessage` to kick off discussion right away), and summarize what you created concisely.\n")
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// BuildPrimaryBotLiveRoster formats a concise live snapshot of all bots and groups for the Primary Bot's turn.
+func BuildPrimaryBotLiveRoster(self protocol.Bot, allBots []protocol.Bot, allGroups []protocol.BotGroup) string {
+	var b strings.Builder
+	b.WriteString("[Primary Bot Live Directory]\n")
+	b.WriteString("Bots:\n")
+	for _, bot := range allBots {
+		tag := ""
+		if bot.ID == self.ID {
+			tag = " [YOU / Primary]"
+		} else if bot.Paused {
+			tag = " [Paused]"
+		}
+		purpose := strings.TrimSpace(bot.Purpose)
+		if purpose == "" {
+			purpose = "General assistant"
+		}
+		fmt.Fprintf(&b, "- %s (@%s, id=%s)%s: %s\n", bot.Name, bot.Handle, bot.ID, tag, purpose)
+	}
+	if len(allGroups) > 0 {
+		b.WriteString("Groups:\n")
+		for _, g := range allGroups {
+			fmt.Fprintf(&b, "- %s (id=%s, mode=%s, members=%d)\n", g.Name, g.ID, g.EffectiveRoutingMode(), len(g.MemberBotIDs))
+		}
+	} else {
+		b.WriteString("Groups: none yet\n")
+	}
+	b.WriteString("[/Primary Bot Live Directory]")
 	return strings.TrimSpace(b.String())
 }
 

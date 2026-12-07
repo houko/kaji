@@ -28,6 +28,34 @@ func settingsBots(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				}),
+				settingItem(cx, app, "bots.primary", ui.FormRow{
+					TitleFunc:  func() string { return locales.BotsSettingsPrimaryBot(cx) },
+					DetailFunc: func() string { return locales.BotsPrimarySwitchDetail(cx) },
+					Control: ui.Select[string]{
+						TestID: "settings-bots-primary-select",
+						Value: func() string {
+							if p := app.Bots.PrimaryBot(); p != nil {
+								return p.ID
+							}
+							return app.DaemonConfig.Get().Bots.PrimaryBotID
+						},
+						OnChange: func(v string) {
+							app.Bots.SetPrimaryBot(v)
+						},
+						OptionsFunc: func() []ui.Option[string] {
+							opts := []ui.Option[string]{
+								{Value: "", Label: locales.BotsSettingsPrimaryNone(cx)},
+							}
+							for _, b := range app.Bots.SortedBots() {
+								opts = append(opts, ui.Option[string]{
+									Value: b.ID,
+									Label: b.Name + " (@" + b.Handle + ")",
+								})
+							}
+							return opts
+						},
+					},
+				}),
 				settingItem(cx, app, "bots.permission", ui.FormRow{
 					TitleFunc: func() string { return locales.BotsSettingsDefaultPerm(cx) },
 					Control: ui.Select[string]{

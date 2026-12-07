@@ -77,7 +77,7 @@ func botsSidebarSection(cx *core.Scope, app *state.AppState, onDismiss func()) c
 							return core.View{
 								Style: core.Style{Gap: 2},
 								Children: []core.Node{
-									core.Each(app.Bots.Bots.Get, func(b protocol.Bot) string { return b.ID },
+									core.Each(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID },
 										func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 											return botSidebarRow(cx, app, item, onDismiss)
 										}),
@@ -136,28 +136,55 @@ func botSidebarRow(cx *core.Scope, app *state.AppState, item func() protocol.Bot
 					},
 				},
 			},
-			core.Show{
-				When: func() bool { return item().NeedsYouCount > 0 },
-				Then: func(cx *core.Scope) core.Node {
-					return core.View{
-						TestID: "sidebar-bot-needs-you-" + b0.Handle,
-						Style:  core.Style{Padding: core.Symmetric(1, 6), CornerRadius: 10},
-						StyleFunc: func() core.Style {
-							return core.Style{Background: colors.Accent()}
+			core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
+				Children: []core.Node{
+					core.Show{
+						When: func() bool { return item().IsPrimary },
+						Then: func(cx *core.Scope) core.Node {
+							return core.View{
+								TestID: "sidebar-bot-primary-badge",
+								Style:  core.Style{Padding: core.Symmetric(1, 5), CornerRadius: 6, BorderWidth: 1},
+								StyleFunc: func() core.Style {
+									return core.Style{
+										Background:  ui.Alpha(colors.Accent(), 0.14),
+										BorderColor: ui.Alpha(colors.Accent(), 0.32),
+									}
+								},
+								Children: []core.Node{
+									core.Text{
+										ContentFunc: func() string { return locales.BotsPrimaryShort(cx) },
+										Style:       core.Style{FontSize: 10, FontWeight: core.FontWeightSemibold},
+										StyleFunc:   ui.Colored(colors.Accent),
+									},
+								},
+							}
 						},
-						Children: []core.Node{
-							core.Text{
-								ContentFunc: func() string { return strconv.Itoa(item().NeedsYouCount) },
-								Style:       core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, Color: core.RGB(0xffffff)},
-							},
+					},
+					core.Show{
+						When: func() bool { return item().NeedsYouCount > 0 },
+						Then: func(cx *core.Scope) core.Node {
+							return core.View{
+								TestID: "sidebar-bot-needs-you-" + b0.Handle,
+								Style:  core.Style{Padding: core.Symmetric(1, 6), CornerRadius: 10},
+								StyleFunc: func() core.Style {
+									return core.Style{Background: colors.Accent()}
+								},
+								Children: []core.Node{
+									core.Text{
+										ContentFunc: func() string { return strconv.Itoa(item().NeedsYouCount) },
+										Style:       core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, Color: core.RGB(0xffffff)},
+									},
+								},
+							}
 						},
-					}
-				},
-			},
-			core.Show{
-				When: func() bool { return item().Paused && item().NeedsYouCount == 0 },
-				Then: func(cx *core.Scope) core.Node {
-					return ui.Icon(lucide.Pause, 11, colors.Faint)
+					},
+					core.Show{
+						When: func() bool { return item().Paused && item().NeedsYouCount == 0 },
+						Then: func(cx *core.Scope) core.Node {
+							return ui.Icon(lucide.Pause, 11, colors.Faint)
+						},
+					},
 				},
 			},
 		},

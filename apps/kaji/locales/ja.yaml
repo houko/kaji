@@ -4408,3 +4408,15 @@ botsGroupHandoffBadge:
   message: 引き継ぎ
 botsGroupWorkEmpty:
   message: グループ作業はまだありません。グループ内でボットが作成したタスクが表示されます。
+botsPrimaryBadge:
+  message: メイン
+botsPrimaryShort:
+  message: 主
+botsPrimarySwitchLabel:
+  message: メインボットに設定
+botsPrimarySwitchDetail:
+  message: 他のボットを統括し、専門ボットの作成やグループチャットの立ち上げを行えます。
+botsSettingsPrimaryBot:
+  message: メインボット
+botsSettingsPrimaryNone:
+  message: 未設定

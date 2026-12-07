@@ -24,6 +24,12 @@ func (d *Daemon) newBotsService() *bots.Service {
 		Store:   d.store,
 		Agents:  d.agents,
 		Config:  d.cfgMgr.Config,
+		SetPrimaryBotID: func(botID string) error {
+			_, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
+				c.Bots.PrimaryBotID = botID
+			})
+			return err
+		},
 		BaseURL: func() string {
 			if addr := d.Addr(); addr != "" {
 				return "http://" + addr
@@ -111,6 +117,25 @@ func (d *Daemon) handleBotsRPC(ctx context.Context, client *wsClient, sm protoco
 				return nil, err
 			}
 			return map[string]bool{"ok": true}, d.bots.DeleteBot(req.BotID, req.RemoveFiles)
+		}
+	case protocol.MsgBotSetPrimaryReq:
+		respType = protocol.MsgBotSetPrimaryResp
+		run = func() (any, error) {
+			var req struct {
+				BotID string `json:"botId"`
+			}
+			if err := decode(&req); err != nil {
+				return nil, err
+			}
+			bot, err := d.bots.SetPrimaryBot(req.BotID)
+			if err != nil {
+				return nil, err
+			}
+			id := ""
+			if bot != nil {
+				id = bot.ID
+			}
+			return map[string]any{"bot": bot, "primaryBotId": id}, nil
 		}
 	case protocol.MsgBotTemplatesReq:
 		respType = protocol.MsgBotTemplatesResp

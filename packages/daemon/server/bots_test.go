@@ -710,3 +710,93 @@ func TestBotGroupChatEndToEndAutoRepliesAndHandoffs(t *testing.T) {
 		t.Fatalf("expected real-time group events & messages broadcast, got events=%d msgs=%d", gotEvCount, gotMsgCount)
 	}
 }
+
+func TestPrimaryBotRPCAndEvents(t *testing.T) {
+	d := startTestDaemon(t, t.TempDir())
+
+	var (
+		mu        sync.Mutex
+		botEvents []protocol.BotChangedEvent
+	)
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{
+		OnBotChanged: func(ev protocol.BotChangedEvent) {
+			mu.Lock()
+			botEvents = append(botEvents, ev)
+			mu.Unlock()
+		},
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+
+	chief, err := cl.CreateBot(ctx, protocol.BotCreateRequest{
+		Name:      "Chief",
+		Handle:    "chief",
+		Provider:  "demo",
+		IsPrimary: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !chief.IsPrimary {
+		t.Fatalf("expected created bot with IsPrimary=true to report IsPrimary=true, got %+v", chief)
+	}
+	cfg, err := cl.GetDaemonConfig(ctx)
+	if err != nil || cfg.Bots.PrimaryBotID != chief.ID {
+		t.Fatalf("expected daemon config Bots.PrimaryBotID=%q, got %q (err=%v)", chief.ID, cfg.Bots.PrimaryBotID, err)
+	}
+
+	helper, err := cl.CreateBot(ctx, protocol.BotCreateRequest{
+		Name:     "Helper",
+		Handle:   "helper",
+		Provider: "demo",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if helper.IsPrimary {
+		t.Fatalf("expected helper not primary initially")
+	}
+
+	// Switch primary via RPC using @handle.
+	promoted, err := cl.SetPrimaryBot(ctx, "@helper")
+	if err != nil || promoted == nil || promoted.ID != helper.ID || !promoted.IsPrimary {
+		t.Fatalf("SetPrimaryBot(@helper): bot=%+v err=%v", promoted, err)
+	}
+	cfg, err = cl.GetDaemonConfig(ctx)
+	if err != nil || cfg.Bots.PrimaryBotID != helper.ID {
+		t.Fatalf("expected daemon config Bots.PrimaryBotID=%q after switch, got %q (err=%v)", helper.ID, cfg.Bots.PrimaryBotID, err)
+	}
+	list, err := cl.ListBots(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range list {
+		if b.ID == helper.ID && !b.IsPrimary {
+			t.Fatalf("expected helper IsPrimary=true in ListBots")
+		}
+		if b.ID == chief.ID && b.IsPrimary {
+			t.Fatalf("expected chief IsPrimary=false after switch")
+		}
+	}
+
+	// Clear primary via RPC.
+	cleared, err := cl.SetPrimaryBot(ctx, "")
+	if err != nil || cleared != nil {
+		t.Fatalf("SetPrimaryBot(clear): bot=%+v err=%v", cleared, err)
+	}
+	cfg, err = cl.GetDaemonConfig(ctx)
+	if err != nil || cfg.Bots.PrimaryBotID != "" {
+		t.Fatalf("expected daemon config Bots.PrimaryBotID cleared, got %q (err=%v)", cfg.Bots.PrimaryBotID, err)
+	}
+
+	mu.Lock()
+	evCount := len(botEvents)
+	mu.Unlock()
+	if evCount < 4 {
+		t.Fatalf("expected real-time bot.changed events for primary switches, got %d", evCount)
+	}
+}

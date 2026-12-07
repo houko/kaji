@@ -167,6 +167,7 @@ var SettingsIndex = []SettingEntry{
 	{"agent-tools.group-" + protocol.KajiToolGroupVisuals, SettingsAgentTools, locales.Messages.SettingsToolGroupVisuals, []string{"mcp", "charts", "diagrams"}},
 
 	{"bots.enabled", SettingsBots, locales.Messages.BotsSettingsEnable, []string{"bots", "orca", "teammates"}},
+	{"bots.primary", SettingsBots, locales.Messages.BotsSettingsPrimaryBot, []string{"bots", "primary", "main", "chief", "orchestrator"}},
 	{"bots.permission", SettingsBots, locales.Messages.BotsSettingsDefaultPerm, []string{"bots", "permission", "autonomy"}},
 	{"bots.look-around", SettingsBots, locales.Messages.BotsSettingsLookAround, []string{"bots", "look around", "suggestions"}},
 	{"bots.memory-upkeep", SettingsBots, locales.Messages.BotsSettingsMemoryUpkeep, []string{"bots", "memory", "upkeep"}},

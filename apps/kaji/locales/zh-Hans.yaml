@@ -4408,3 +4408,15 @@ botsGroupHandoffBadge:
   message: 接力
 botsGroupWorkEmpty:
   message: 暂无群工作项。机器人在群聊中创建的任务与待确认事项会汇总在此。
+botsPrimaryBadge:
+  message: 主机器人
+botsPrimaryShort:
+  message: 主
+botsPrimarySwitchLabel:
+  message: 设为主机器人
+botsPrimarySwitchDetail:
+  message: 可统筹其他机器人、按需新建专家并直接为你创建和发起群聊。
+botsSettingsPrimaryBot:
+  message: 默认主机器人
+botsSettingsPrimaryNone:
+  message: 未指定

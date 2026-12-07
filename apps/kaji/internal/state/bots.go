@@ -101,6 +101,37 @@ func (b *BotsState) Enabled() bool {
 	return b.app.DaemonConfig.Get().Bots.EffectiveEnabled()
 }
 
+// PrimaryBot returns the global primary (chief-of-staff) bot, or nil (tracked).
+func (b *BotsState) PrimaryBot() *protocol.Bot {
+	for _, bot := range b.Bots.Get() {
+		if bot.IsPrimary {
+			cp := bot
+			return &cp
+		}
+	}
+	return nil
+}
+
+// SortedBots returns all bots with the primary bot pinned first (tracked).
+func (b *BotsState) SortedBots() []protocol.Bot {
+	list := b.Bots.Get()
+	if len(list) <= 1 {
+		return list
+	}
+	out := make([]protocol.Bot, 0, len(list))
+	for _, bot := range list {
+		if bot.IsPrimary {
+			out = append(out, bot)
+		}
+	}
+	for _, bot := range list {
+		if !bot.IsPrimary {
+			out = append(out, bot)
+		}
+	}
+	return out
+}
+
 // SelectedBot returns the currently selected bot, or nil (tracked).
 func (b *BotsState) SelectedBot() *protocol.Bot {
 	id := b.SelectedBotID.Get()
@@ -395,6 +426,13 @@ func (b *BotsState) ApplyBotChanged(ev protocol.BotChangedEvent) {
 	if ev.Bot == nil {
 		return
 	}
+	if ev.Bot.IsPrimary {
+		for i := range list {
+			if list[i].ID != ev.Bot.ID && list[i].IsPrimary {
+				list[i].IsPrimary = false
+			}
+		}
+	}
 	replaced := false
 	for i := range list {
 		if list[i].ID == ev.Bot.ID {
@@ -570,6 +608,38 @@ func (b *BotsState) UpdateBot(req protocol.BotUpdateRequest) {
 				return
 			}
 			b.ApplyBotChanged(protocol.BotChangedEvent{BotID: updated.ID, Bot: &updated})
+		})
+	}()
+}
+
+// SetPrimaryBot designates botID as the global primary bot, or clears it when botID is empty.
+func (b *BotsState) SetPrimaryBot(botID string) {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		bot, err := cl.SetPrimaryBot(ctx, botID)
+		b.app.Scope.Post(func() {
+			if err != nil {
+				b.app.NotifyError(err.Error())
+				return
+			}
+			primaryID := ""
+			if bot != nil {
+				primaryID = bot.ID
+			}
+			cfg := b.app.DaemonConfig.GetUntracked()
+			cfg.Bots.PrimaryBotID = primaryID
+			b.app.DaemonConfig.Set(cfg)
+
+			list := append([]protocol.Bot(nil), b.Bots.GetUntracked()...)
+			for i := range list {
+				list[i].IsPrimary = (primaryID != "" && list[i].ID == primaryID)
+			}
+			b.Bots.Set(list)
 		})
 	}()
 }
