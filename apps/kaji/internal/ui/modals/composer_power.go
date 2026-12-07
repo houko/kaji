@@ -28,6 +28,7 @@ func replaceDraftDialog(cx *core.Scope, app *state.AppState) core.Node {
 			{
 				TextFunc: func() string { return locales.ActionCancel(cx) },
 				Role:     core.AlertCancel,
+				Variant:  ui.ButtonGhost,
 				OnPress:  func() { pending.Set(nil) },
 			},
 			{

@@ -192,7 +192,7 @@ func restackTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() prot
 				},
 				OnOpenChange: func(v bool, _ base.Reason) { confirmReset.Set(v) },
 				Actions: []ui.AlertAction{
-					{TextFunc: func() string { return locales.ActionCancel(cx) }, Role: core.AlertCancel, OnPress: func() { confirmReset.Set(false) }},
+					{TextFunc: func() string { return locales.ActionCancel(cx) }, Role: core.AlertCancel, Variant: ui.ButtonGhost, OnPress: func() { confirmReset.Set(false) }},
 					{
 						TestID:   "restack-reset-confirm",
 						TextFunc: func() string { return locales.GitRestackReset(cx) },

@@ -422,6 +422,7 @@ func (t *composerTrackSet) dialogs(cx *core.Scope) core.Node {
 				{
 					TextFunc: func() string { return locales.ActionCancel(cx) },
 					Role:     core.AlertCancel,
+					Variant:  ui.ButtonGhost,
 					OnPress:  func() { detachTarget.Set(detachRef{}) },
 				},
 				{
@@ -801,7 +802,7 @@ func subagentParentCallout(cx *core.Scope, app *state.AppState) core.Node {
 				}
 			},
 			Actions: []ui.AlertAction{
-				{TextFunc: func() string { return locales.ActionCancel(cx) }, Role: core.AlertCancel, OnPress: func() { confirm.Set(false) }},
+				{TextFunc: func() string { return locales.ActionCancel(cx) }, Role: core.AlertCancel, Variant: ui.ButtonGhost, OnPress: func() { confirm.Set(false) }},
 				{TestID: "subagent-parent-detach-confirm", TextFunc: func() string { return locales.SubagentDetach(cx) }, Default: true, OnPress: func() {
 					confirm.Set(false)
 					if ag := app.SelectedAgent(); ag != nil {

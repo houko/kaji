@@ -333,8 +333,8 @@ func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 			core.View{
 				Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8},
 				Children: []core.Node{
-					ui.Input{TestID: "board-name", Value: name.Get, OnChange: name.Set, LabelFunc: func() string { return locales.BoardName(cx) }, Placeholder: locales.BoardName(cx), Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)}},
-					ui.Input{TestID: "board-base-branch", Value: baseBranch.Get, OnChange: baseBranch.Set, LabelFunc: func() string { return locales.BoardBaseBranch(cx) }, Placeholder: locales.BoardBaseBranch(cx), Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(140)}},
+					ui.Input{TestID: "board-name", Value: name.Get, OnChange: name.Set, LabelFunc: func() string { return locales.BoardName(cx) }, PlaceholderFunc: func() string { return locales.BoardName(cx) }, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)}},
+					ui.Input{TestID: "board-base-branch", Value: baseBranch.Get, OnChange: baseBranch.Set, LabelFunc: func() string { return locales.BoardBaseBranch(cx) }, PlaceholderFunc: func() string { return locales.BoardBaseBranch(cx) }, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(140)}},
 				},
 			},
 			boardAgentPickers(cx, app, "board", provider, model),
@@ -439,8 +439,8 @@ func boardCardForm(cx *core.Scope, app *state.AppState, card protocol.BoardCard,
 			return core.Style{Background: colors.Surface(), BorderColor: colors.Accent()}
 		},
 		Children: []core.Node{
-			ui.Input{TestID: "board-card-title", Value: title.Get, OnChange: title.Set, Placeholder: locales.BoardCardTitle(cx), LabelFunc: func() string { return locales.BoardCardTitle(cx) }},
-			ui.Input{TestID: "board-card-prompt", Value: prompt.Get, OnChange: prompt.Set, Multiline: true, Placeholder: locales.BoardCardPrompt(cx), LabelFunc: func() string { return locales.BoardCardPrompt(cx) }},
+			ui.Input{TestID: "board-card-title", Value: title.Get, OnChange: title.Set, PlaceholderFunc: func() string { return locales.BoardCardTitle(cx) }, LabelFunc: func() string { return locales.BoardCardTitle(cx) }},
+			ui.Input{TestID: "board-card-prompt", Value: prompt.Get, OnChange: prompt.Set, Multiline: true, PlaceholderFunc: func() string { return locales.BoardCardPrompt(cx) }, LabelFunc: func() string { return locales.BoardCardPrompt(cx) }},
 			boardAgentPickers(cx, app, "board-card", provider, model),
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 4},
@@ -644,7 +644,7 @@ func boardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 								return core.View{
 									Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 									Children: []core.Node{
-										ui.Input{TestID: "board-card-send-back-input-" + id, Value: message.Get, OnChange: message.Set, OnSubmit: func(string) { send() }, Placeholder: locales.BoardCardSendBackPlaceholder(cx), LabelFunc: func() string { return locales.BoardCardSendBack(cx) }, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}},
+										ui.Input{TestID: "board-card-send-back-input-" + id, Value: message.Get, OnChange: message.Set, OnSubmit: func(string) { send() }, PlaceholderFunc: func() string { return locales.BoardCardSendBackPlaceholder(cx) }, LabelFunc: func() string { return locales.BoardCardSendBack(cx) }, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}},
 										ui.IconButton{TestID: "board-card-send-back-submit-" + id, Icon: lucide.CornerDownLeft, Size: 24, LabelFunc: func() string { return locales.BoardCardSendBack(cx) }, OnPress: send},
 									},
 								}

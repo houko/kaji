@@ -15,8 +15,13 @@ import (
 )
 
 // hostPressureNotice is the single sidebar notice shown while the active host runs short of memory, disk or CPU. It names the heaviest process trees with a Stop that asks first, and can be hidden on this device until the episode clears, for an hour or until tomorrow (T3 Code SidebarHostPressureWarning).
-func hostPressureNotice(cx *core.Scope, app *state.AppState) core.Node {
+func hostPressureNotice(cx *core.Scope, app *state.AppState, onDismiss func()) core.Node {
 	res := app.Resources
+	dismiss := func() {
+		if onDismiss != nil {
+			onDismiss()
+		}
+	}
 	return core.Show{
 		When: func() bool { return res.Notice() != nil },
 		Then: func(cx *core.Scope) core.Node {
@@ -50,6 +55,7 @@ func hostPressureNotice(cx *core.Scope, app *state.AppState) core.Node {
 					OnSelect: func() {
 						hideOpen.Set(false)
 						res.DismissNotice(span)
+						dismiss()
 					},
 				}
 			}
@@ -97,7 +103,7 @@ func hostPressureNotice(cx *core.Scope, app *state.AppState) core.Node {
 					core.Each(func() []protocol.ResourceUsage { return notice().Heaviest },
 						func(u protocol.ResourceUsage) string { return u.Kind + "/" + u.WorkspaceID + "/" + u.ID },
 						func(cx *core.Scope, item func() protocol.ResourceUsage, _ func() int) core.Node {
-							return pressureRow(cx, app, notice, item)
+							return pressureRow(cx, app, notice, item, dismiss)
 						}),
 				},
 			}
@@ -106,7 +112,7 @@ func hostPressureNotice(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 // pressureRow names one heavy process tree with the amount it uses of the scarce resource and a Stop.
-func pressureRow(cx *core.Scope, app *state.AppState, notice func() *protocol.HostPressure, item func() protocol.ResourceUsage) core.Node {
+func pressureRow(cx *core.Scope, app *state.AppState, notice func() *protocol.HostPressure, item func() protocol.ResourceUsage, onDismiss func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	amount := func() string {
 		u := item()
@@ -131,7 +137,12 @@ func pressureRow(cx *core.Scope, app *state.AppState, notice func() *protocol.Ho
 				TextFunc: func() string { return locales.PressureStop(cx) },
 				Variant:  ui.ButtonGhost,
 				Size:     ui.SizeSmall,
-				OnPress:  func() { app.Resources.ConfirmEnd(item()) },
+				OnPress: func() {
+					if onDismiss != nil {
+						onDismiss()
+					}
+					app.Resources.ConfirmEnd(item())
+				},
 			},
 		},
 	}

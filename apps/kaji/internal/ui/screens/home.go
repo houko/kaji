@@ -216,7 +216,7 @@ func homeChip(cx *core.Scope, testID string, icon func() *core.SVG, text func() 
 	colors := ui.ColorsOf(cx)
 	return core.View{
 		TestID: testID,
-		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(4, 7), CornerRadius: 6, MinWidth: core.Pt(0)},
+		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(4, 7), CornerRadius: 6, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100), Overflow: core.Hidden},
 		StyleFunc: func() core.Style {
 			return core.Style{Hover: &core.Style{Background: colors.Now().Selection}}
 		},
@@ -229,7 +229,7 @@ func homeChip(cx *core.Scope, testID string, icon func() *core.SVG, text func() 
 			core.Text{
 				ContentFunc: text,
 				MaxLines:    1,
-				Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)},
+				Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 				StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 			},
 			ui.Icon(lucide.ChevronDown, 11, colors.Muted),
@@ -246,6 +246,7 @@ func homeProjectMenu(cx *core.Scope, app *state.AppState) core.Node {
 		LabelFunc:    func() string { return locales.HomeProject(cx) },
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
+		Trigger:      ui.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}},
 		Face: homeChip(cx, "home-project-face", lucide.FolderOpen, func() string {
 			if p := h.Project(); p != nil {
 				return nonEmptyStr(p.Name, p.Path)
@@ -279,6 +280,7 @@ func homeHostMenu(cx *core.Scope, app *state.AppState) core.Node {
 		LabelFunc:    func() string { return locales.HomeHost(cx) },
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
+		Trigger:      ui.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}},
 		Face: homeChip(cx, "home-host-face", lucide.Server, func() string {
 			id := app.ActiveHostID.Get()
 			for _, host := range app.Hosts.Get() {
@@ -337,6 +339,7 @@ func homeConfigMenu(cx *core.Scope, app *state.AppState) core.Node {
 		LabelFunc:    func() string { return locales.HomeAgentConfig(cx) },
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
+		Trigger:      ui.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}},
 		Face: homeChip(cx, "home-config-face", func() *core.SVG {
 			if p := provider(); p != nil {
 				return theme.ProviderIconSVG(p.Provider, p.Extends, cx.Dark())

@@ -437,6 +437,7 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 					{
 						TextFunc: func() string { return locales.ActionCancel(cx) },
 						Role:     core.AlertCancel,
+						Variant:  ui.ButtonGhost,
 						OnPress:  func() { confirmClear.Set(false) },
 					},
 					{
