@@ -3,8 +3,8 @@ package workspace
 import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm/kaji/apps/kaji/internal/state"
 	"github.com/yldm/kaji/apps/kaji/internal/browserauto"
+	"github.com/yldm/kaji/apps/kaji/internal/state"
 )
 
 type browserTabLayerHooks struct {

@@ -133,7 +133,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 			}
 			return core.Style{}
 		},
-		Open:   func() bool { return providerID.Get() != "" && entry() != nil },
+		Open: func() bool { return providerID.Get() != "" && entry() != nil },
 		TitleFunc: func() string {
 			if p := entry(); p != nil && p.Label != "" {
 				return p.Label

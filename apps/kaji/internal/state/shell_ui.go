@@ -210,7 +210,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		FocusAttentionSlot:        core.NewSignal(cx, false),
 		FocusComposer:             core.NewSignal(cx, false),
 		MoreOpen:                  core.NewSignal(cx, false),
-		MoreDetailOpen:          core.NewSignal(cx, false),
+		MoreDetailOpen:            core.NewSignal(cx, false),
 		mobileFrom:                mobileOrigin{tab: MobileTabHome, nav: NavHome},
 		OnboardingOpen:            core.NewSignal(cx, false),
 		OnboardingStep:            core.NewSignal(cx, OnboardingAppearance),

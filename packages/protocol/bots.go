@@ -10,39 +10,39 @@ import (
 
 // Orca Bots RPC message types and real-time events.
 const (
-	MsgBotListReq          = "bot.list.request"
-	MsgBotListResp         = "bot.list.response"
-	MsgBotGetReq           = "bot.get.request"
-	MsgBotGetResp          = "bot.get.response"
-	MsgBotCreateReq        = "bot.create.request"
-	MsgBotCreateResp       = "bot.create.response"
-	MsgBotUpdateReq        = "bot.update.request"
-	MsgBotUpdateResp       = "bot.update.response"
-	MsgBotSetPrimaryReq    = "bot.primary.set.request"
-	MsgBotSetPrimaryResp   = "bot.primary.set.response"
-	MsgBotDeleteReq        = "bot.delete.request"
-	MsgBotDeleteResp       = "bot.delete.response"
-	MsgBotTemplatesReq     = "bot.templates.request"
-	MsgBotTemplatesResp    = "bot.templates.response"
-	MsgBotChatReq          = "bot.chat.request"
-	MsgBotChatResp         = "bot.chat.response"
-	MsgBotWorkerSpawnReq   = "bot.worker.spawn.request"
-	MsgBotWorkerSpawnResp  = "bot.worker.spawn.response"
+	MsgBotListReq         = "bot.list.request"
+	MsgBotListResp        = "bot.list.response"
+	MsgBotGetReq          = "bot.get.request"
+	MsgBotGetResp         = "bot.get.response"
+	MsgBotCreateReq       = "bot.create.request"
+	MsgBotCreateResp      = "bot.create.response"
+	MsgBotUpdateReq       = "bot.update.request"
+	MsgBotUpdateResp      = "bot.update.response"
+	MsgBotSetPrimaryReq   = "bot.primary.set.request"
+	MsgBotSetPrimaryResp  = "bot.primary.set.response"
+	MsgBotDeleteReq       = "bot.delete.request"
+	MsgBotDeleteResp      = "bot.delete.response"
+	MsgBotTemplatesReq    = "bot.templates.request"
+	MsgBotTemplatesResp   = "bot.templates.response"
+	MsgBotChatReq         = "bot.chat.request"
+	MsgBotChatResp        = "bot.chat.response"
+	MsgBotWorkerSpawnReq  = "bot.worker.spawn.request"
+	MsgBotWorkerSpawnResp = "bot.worker.spawn.response"
 
-	MsgBotMemoryGetReq      = "bot.memory.get.request"
-	MsgBotMemoryGetResp     = "bot.memory.get.response"
-	MsgBotSoulSetReq        = "bot.soul.set.request"
-	MsgBotSoulSetResp       = "bot.soul.set.response"
-	MsgBotMemorySetReq      = "bot.memory.set.request"
-	MsgBotMemorySetResp     = "bot.memory.set.response"
-	MsgBotMemoryTopicSetReq = "bot.memory.topic.set.request"
+	MsgBotMemoryGetReq       = "bot.memory.get.request"
+	MsgBotMemoryGetResp      = "bot.memory.get.response"
+	MsgBotSoulSetReq         = "bot.soul.set.request"
+	MsgBotSoulSetResp        = "bot.soul.set.response"
+	MsgBotMemorySetReq       = "bot.memory.set.request"
+	MsgBotMemorySetResp      = "bot.memory.set.response"
+	MsgBotMemoryTopicSetReq  = "bot.memory.topic.set.request"
 	MsgBotMemoryTopicSetResp = "bot.memory.topic.set.response"
-	MsgBotSkillSetReq       = "bot.skill.set.request"
-	MsgBotSkillSetResp      = "bot.skill.set.response"
-	MsgBotMemoryUpkeepReq   = "bot.memory.upkeep.request"
-	MsgBotMemoryUpkeepResp  = "bot.memory.upkeep.response"
-	MsgBotMemoryUndoReq     = "bot.memory.undo.request"
-	MsgBotMemoryUndoResp    = "bot.memory.undo.response"
+	MsgBotSkillSetReq        = "bot.skill.set.request"
+	MsgBotSkillSetResp       = "bot.skill.set.response"
+	MsgBotMemoryUpkeepReq    = "bot.memory.upkeep.request"
+	MsgBotMemoryUpkeepResp   = "bot.memory.upkeep.response"
+	MsgBotMemoryUndoReq      = "bot.memory.undo.request"
+	MsgBotMemoryUndoResp     = "bot.memory.undo.response"
 
 	MsgBotItemListReq      = "bot.item.list.request"
 	MsgBotItemListResp     = "bot.item.list.response"
@@ -55,25 +55,25 @@ const (
 	MsgBotItemDeleteReq    = "bot.item.delete.request"
 	MsgBotItemDeleteResp   = "bot.item.delete.response"
 
-	MsgBotLookAroundReq        = "bot.look_around.run.request"
-	MsgBotLookAroundResp       = "bot.look_around.run.response"
-	MsgBotSuggestionListReq    = "bot.suggestion.list.request"
-	MsgBotSuggestionListResp   = "bot.suggestion.list.response"
-	MsgBotSuggestionAcceptReq  = "bot.suggestion.accept.request"
-	MsgBotSuggestionAcceptResp = "bot.suggestion.accept.response"
-	MsgBotSuggestionDismissReq = "bot.suggestion.dismiss.request"
+	MsgBotLookAroundReq         = "bot.look_around.run.request"
+	MsgBotLookAroundResp        = "bot.look_around.run.response"
+	MsgBotSuggestionListReq     = "bot.suggestion.list.request"
+	MsgBotSuggestionListResp    = "bot.suggestion.list.response"
+	MsgBotSuggestionAcceptReq   = "bot.suggestion.accept.request"
+	MsgBotSuggestionAcceptResp  = "bot.suggestion.accept.response"
+	MsgBotSuggestionDismissReq  = "bot.suggestion.dismiss.request"
 	MsgBotSuggestionDismissResp = "bot.suggestion.dismiss.response"
 
-	MsgBotGroupListReq      = "bot.group.list.request"
-	MsgBotGroupListResp     = "bot.group.list.response"
-	MsgBotGroupUpsertReq    = "bot.group.upsert.request"
-	MsgBotGroupUpsertResp   = "bot.group.upsert.response"
-	MsgBotGroupDeleteReq    = "bot.group.delete.request"
-	MsgBotGroupDeleteResp   = "bot.group.delete.response"
-	MsgBotGroupMessagesReq  = "bot.group.messages.request"
-	MsgBotGroupMessagesResp = "bot.group.messages.response"
-	MsgBotGroupSendReq      = "bot.group.send.request"
-	MsgBotGroupSendResp     = "bot.group.send.response"
+	MsgBotGroupListReq        = "bot.group.list.request"
+	MsgBotGroupListResp       = "bot.group.list.response"
+	MsgBotGroupUpsertReq      = "bot.group.upsert.request"
+	MsgBotGroupUpsertResp     = "bot.group.upsert.response"
+	MsgBotGroupDeleteReq      = "bot.group.delete.request"
+	MsgBotGroupDeleteResp     = "bot.group.delete.response"
+	MsgBotGroupMessagesReq    = "bot.group.messages.request"
+	MsgBotGroupMessagesResp   = "bot.group.messages.response"
+	MsgBotGroupSendReq        = "bot.group.send.request"
+	MsgBotGroupSendResp       = "bot.group.send.response"
 	MsgBotGroupStopReq        = "bot.group.stop.request"
 	MsgBotGroupStopResp       = "bot.group.stop.response"
 	MsgBotGroupClearReq       = "bot.group.clear.request"
@@ -98,14 +98,14 @@ const (
 	MsgBotAccessOwnerOnlyReq  = "bot.access.owner_only.request"
 	MsgBotAccessOwnerOnlyResp = "bot.access.owner_only.response"
 
-	MsgBotConnectorListReq      = "bot.connector.list.request"
-	MsgBotConnectorListResp     = "bot.connector.list.response"
-	MsgBotConnectorUpsertReq    = "bot.connector.upsert.request"
-	MsgBotConnectorUpsertResp   = "bot.connector.upsert.response"
-	MsgBotConnectorRotateKeyReq = "bot.connector.rotate_key.request"
+	MsgBotConnectorListReq       = "bot.connector.list.request"
+	MsgBotConnectorListResp      = "bot.connector.list.response"
+	MsgBotConnectorUpsertReq     = "bot.connector.upsert.request"
+	MsgBotConnectorUpsertResp    = "bot.connector.upsert.response"
+	MsgBotConnectorRotateKeyReq  = "bot.connector.rotate_key.request"
 	MsgBotConnectorRotateKeyResp = "bot.connector.rotate_key.response"
-	MsgBotConnectorDeleteReq    = "bot.connector.delete.request"
-	MsgBotConnectorDeleteResp   = "bot.connector.delete.response"
+	MsgBotConnectorDeleteReq     = "bot.connector.delete.request"
+	MsgBotConnectorDeleteResp    = "bot.connector.delete.response"
 
 	MsgBotImportScanReq   = "bot.import.scan.request"
 	MsgBotImportScanResp  = "bot.import.scan.response"
@@ -396,10 +396,10 @@ type BotTextUpdateRequest struct {
 
 // BotMemoryUpkeepResult reports what a memory tidy-up run updated and whether Undo is available.
 type BotMemoryUpkeepResult struct {
-	BotID          string            `json:"botId"`
-	Changed        bool              `json:"changed"`
-	Summary        string            `json:"summary"`
-	Snapshot       BotMemorySnapshot `json:"snapshot"`
+	BotID    string            `json:"botId"`
+	Changed  bool              `json:"changed"`
+	Summary  string            `json:"summary"`
+	Snapshot BotMemorySnapshot `json:"snapshot"`
 }
 
 // BotItemLink connects a bot work item to an external PR, issue, Slack thread, or workspace.
@@ -666,20 +666,20 @@ type BotAccessRule struct {
 
 // BotConnector binds an external channel, forge, Google service, webhook, or MCP server to a bot.
 type BotConnector struct {
-	ID             string            `json:"id"`
-	BotID          string            `json:"botId"`
-	Kind           BotConnectorKind  `json:"kind"`
-	Enabled        bool              `json:"enabled"`
-	AccountLabel   string            `json:"accountLabel,omitempty"`
-	ChannelOrRepo  string            `json:"channelOrRepo,omitempty"`
-	HowToAsk       string            `json:"howToAsk,omitempty"`
-	WebhookURL     string            `json:"webhookUrl,omitempty"`
-	WebhookKeyHint string            `json:"webhookKeyHint,omitempty"`
-	SigningEnabled bool              `json:"signingEnabled,omitempty"`
+	ID             string           `json:"id"`
+	BotID          string           `json:"botId"`
+	Kind           BotConnectorKind `json:"kind"`
+	Enabled        bool             `json:"enabled"`
+	AccountLabel   string           `json:"accountLabel,omitempty"`
+	ChannelOrRepo  string           `json:"channelOrRepo,omitempty"`
+	HowToAsk       string           `json:"howToAsk,omitempty"`
+	WebhookURL     string           `json:"webhookUrl,omitempty"`
+	WebhookKeyHint string           `json:"webhookKeyHint,omitempty"`
+	SigningEnabled bool             `json:"signingEnabled,omitempty"`
 	// SigningSecret is write-only on upsert (e.g. pasting a Slack/GitHub/Linear signing secret); never echoed back.
-	SigningSecret  string            `json:"signingSecret,omitempty"`
-	Config         map[string]string `json:"config,omitempty"`
-	UpdatedAt      time.Time         `json:"updatedAt"`
+	SigningSecret string            `json:"signingSecret,omitempty"`
+	Config        map[string]string `json:"config,omitempty"`
+	UpdatedAt     time.Time         `json:"updatedAt"`
 }
 
 // BotConnectorRotateKeyResponse returns the updated connector and newly minted webhook secret once.
@@ -717,13 +717,13 @@ type BotImportScanRequest struct {
 
 // BotImportApplyRequest creates a new bot from an approved import plan; imported automations start paused.
 type BotImportApplyRequest struct {
-	SourceDir   string            `json:"sourceDir"`
-	PastedReply string            `json:"pastedReply,omitempty"`
-	Name        string            `json:"name"`
-	Handle      string            `json:"handle,omitempty"`
-	Provider    string            `json:"provider,omitempty"`
-	Model       string            `json:"model,omitempty"`
-	Exclude     []string          `json:"exclude,omitempty"`
+	SourceDir   string   `json:"sourceDir"`
+	PastedReply string   `json:"pastedReply,omitempty"`
+	Name        string   `json:"name"`
+	Handle      string   `json:"handle,omitempty"`
+	Provider    string   `json:"provider,omitempty"`
+	Model       string   `json:"model,omitempty"`
+	Exclude     []string `json:"exclude,omitempty"`
 }
 
 // BotImportApplyResponse returns the imported bot, memory snapshot, and paused schedules created.

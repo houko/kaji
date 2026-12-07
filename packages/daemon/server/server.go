@@ -90,7 +90,7 @@ type Daemon struct {
 	// boards keeps the Kanban boards and moves their cards as card agents work (see handlers_boards.go).
 	boards *boards.Dispatcher
 	// bots manages persistent Orca Bots, their memory/soul files, items, groups, Look Around, and webhooks (see handlers_bots.go).
-	bots *bots.Service
+	bots      *bots.Service
 	plugins   *plugins.Manager
 	usage     *usage.Service
 	workflows *workflows.Engine
