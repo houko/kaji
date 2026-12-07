@@ -601,8 +601,12 @@ func (s *Service) Chat(ctx context.Context, req protocol.BotChatRequest) (protoc
 
 	var ag protocol.AgentSnapshot
 	reused := false
+	wantMode := mapBotPermToAgentMode(b.PermissionMode)
 	if !req.NewChat && b.HomeAgentID != "" {
-		if existing, ok := s.deps.Agents.Get(b.HomeAgentID); ok && !existing.Archived {
+		if existing, ok := s.deps.Agents.Get(b.HomeAgentID); ok && !existing.Archived &&
+			existing.Provider == b.Provider &&
+			existing.Model == b.Model &&
+			existing.Mode == wantMode {
 			sent, sendErr := s.deps.Agents.SendMessage(protocol.SendAgentMessageRequest{
 				AgentID:            existing.ID,
 				Text:               turnPrompt,

@@ -609,26 +609,45 @@ func TestKajiCompleteCoverageVisualAudit(t *testing.T) {
 		"kaji.appearance": `{"version":0,"value":"dark"}`,
 	}))
 
-	// 1. Live Bot Chat -> inline Permission approval right inside Bot Home Session Card
+	// 1. Live Bot Chat -> inline Permission approval, reactive streaming messages, and Provider/Model controls
 	app.WaitFor("id:sidebar-bot-pr-review", 10*time.Second)
 	app.Press("id:sidebar-bot-pr-review")
 	app.WaitFor("id:bot-chat-input", 5*time.Second)
+	app.WaitFor("id:bot-header-provider-badge", 5*time.Second)
 	app.Type("id:bot-chat-input", "Run shell verification with permission")
 	app.Press("id:bot-chat-send-btn")
 	app.WaitFor("id:bot-home-session-card", 10*time.Second)
+	app.WaitFor("id:bot-home-messages", 10*time.Second)
 	app.WaitFor("id:bot-home-permissions", 10*time.Second)
 	app.Settle()
 	app.Screenshot("complete-audit/01-bot-live-session-permission")
 
-	// Approve inline permission and verify it clears cleanly
+	// Approve inline permission and verify it clears cleanly and renders full assistant reply
 	allowBtns := app.Query("id:bot-home-permissions >> role:button")
 	if len(allowBtns) == 0 {
 		t.Fatal("expected inline permission buttons inside bot-home-permissions")
 	}
 	app.Press("id:bot-home-permissions >> text:仅允许一次")
 	app.WaitForGone("id:bot-home-permissions", 10*time.Second)
+	app.WaitFor("id:bot-home-messages >> text:Bash · completed", 10*time.Second)
+	app.WaitFor("id:bot-home-messages >> text:Analysis for", 10*time.Second)
 	app.Settle()
 	app.Screenshot("complete-audit/02-bot-live-session-replied")
+
+	// Verify Provider & Model selectors exist in Bot Settings (Access tab) and New Bot dialog
+	app.Press("id:bot-tab-access")
+	app.WaitFor("id:bot-provider-select", 5*time.Second)
+	app.WaitFor("id:bot-model-select", 5*time.Second)
+	app.Settle()
+	app.Screenshot("complete-audit/02b-bot-provider-settings")
+
+	app.Press("id:sidebar-bots-new")
+	app.WaitFor("id:new-bot-dialog", 5*time.Second)
+	app.WaitFor("id:new-bot-provider", 5*time.Second)
+	app.Settle()
+	app.Screenshot("complete-audit/02c-new-bot-provider-picker")
+	app.Key("Escape")
+	app.WaitForGone("id:new-bot-dialog", 5*time.Second)
 
 	// 2. Parallel Arena launcher modal
 	app.Press("id:nav-fleet")

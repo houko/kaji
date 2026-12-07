@@ -356,6 +356,31 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState) core.Node {
 											core.Show{
 												When: func() bool {
 													b := app.Bots.SelectedBot()
+													return b != nil && b.Provider != ""
+												},
+												Then: func(cx *core.Scope) core.Node {
+													return ui.Badge{
+														TestID: "bot-header-provider-badge",
+														TextFunc: func() string {
+															b := app.Bots.SelectedBot()
+															if b == nil {
+																return ""
+															}
+															label := b.Provider
+															if p := app.ProviderByID(b.Provider); p != nil && p.Label != "" {
+																label = p.Label
+															}
+															if b.Model != "" {
+																return label + " · " + b.Model
+															}
+															return label
+														},
+													}
+												},
+											},
+											core.Show{
+												When: func() bool {
+													b := app.Bots.SelectedBot()
 													return b != nil && b.Paused
 												},
 												Then: func(cx *core.Scope) core.Node {
@@ -474,9 +499,15 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState) core.Node {
 func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	chatPrompt := core.NewSignal(cx, "")
+	pendingNewChat := core.NewSignal(cx, false)
 	workerOpen := core.NewSignal(cx, false)
 	workerPrompt := core.NewSignal(cx, "")
 	workerProject := core.NewSignal(cx, "")
+
+	cx.Effect(func() {
+		_ = app.Bots.SelectedBotID.Get()
+		cx.Untrack(func() { pendingNewChat.Set(false) })
+	})
 
 	needsYou := core.NewMemoFunc(cx, func() []protocol.BotItem {
 		var out []protocol.BotItem
@@ -488,16 +519,25 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 		return out
 	}, nil)
 
-	sendChat := func(newChat bool) {
+	sendChat := func(forceNew bool) {
 		b := app.Bots.SelectedBot()
-		if b == nil || strings.TrimSpace(chatPrompt.GetUntracked()) == "" {
+		if b == nil {
 			return
 		}
-		app.Bots.ChatWithOptions(b.ID, chatPrompt.GetUntracked(), newChat)
+		text := strings.TrimSpace(chatPrompt.GetUntracked())
+		if text == "" {
+			if forceNew {
+				pendingNewChat.Set(true)
+			}
+			return
+		}
+		useNew := forceNew || pendingNewChat.GetUntracked()
+		pendingNewChat.Set(false)
+		app.Bots.ChatWithOptions(b.ID, text, useNew)
 		chatPrompt.Set("")
 	}
 
-	recentReplies := core.NewMemoFunc(cx, func() []protocol.TimelineRow {
+	homeMessages := core.NewMemoFunc(cx, func() []protocol.TimelineRow {
 		b := app.Bots.SelectedBot()
 		if b == nil || b.HomeAgentID == "" {
 			return nil
@@ -508,12 +548,19 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 			if r.Retired {
 				continue
 			}
-			if (r.Item.Type == protocol.TimelineAssistantMessage || r.Item.Type == protocol.TimelineError) && strings.TrimSpace(r.Item.Text) != "" {
-				msgs = append(msgs, r)
+			switch r.Item.Type {
+			case protocol.TimelineUserMessage, protocol.TimelineAssistantMessage, protocol.TimelineError:
+				if strings.TrimSpace(r.Item.Text) != "" {
+					msgs = append(msgs, r)
+				}
+			case protocol.TimelineToolCall:
+				if strings.TrimSpace(r.Item.ToolName) != "" {
+					msgs = append(msgs, r)
+				}
 			}
 		}
-		if len(msgs) > 6 {
-			msgs = msgs[len(msgs)-6:]
+		if len(msgs) > 30 {
+			msgs = msgs[len(msgs)-30:]
 		}
 		return msgs
 	}, nil)
@@ -673,12 +720,12 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool {
 							b := app.Bots.SelectedBot()
-							return b != nil && b.HomeAgentID != ""
+							return b != nil && b.HomeAgentID != "" && !pendingNewChat.Get()
 						},
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{
 								TestID: "bot-home-session-card",
-								Style:  core.Style{Padding: core.All(12), CornerRadius: 10, BorderWidth: 1, Gap: 6},
+								Style:  core.Style{Padding: core.All(12), CornerRadius: 10, BorderWidth: 1, Gap: 8},
 								StyleFunc: func() core.Style {
 									return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 								},
@@ -693,6 +740,17 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 														ContentFunc: func() string { return locales.BotsHomeAgentTitle(cx) },
 														Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold},
 														StyleFunc:   ui.Colored(colors.Text),
+													},
+													core.Show{
+														When: func() bool {
+															b := app.Bots.SelectedBot()
+															if b == nil {
+																return false
+															}
+															ag := app.Bots.BotHomeAgent(*b)
+															return ag != nil && (ag.Status == protocol.AgentStatusRunning || ag.Status == protocol.AgentStatusInitializing)
+														},
+														Then: func(cx *core.Scope) core.Node { return ui.Spinner{Size: 12} },
 													},
 													core.Text{
 														ContentFunc: func() string {
@@ -811,16 +869,84 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 											}
 										},
 									},
-									core.Each(recentReplies.Get, func(r protocol.TimelineRow) string { return fmt.Sprintf("%d-%s", r.Sequence, r.Item.ID) },
-										func(cx *core.Scope, item func() protocol.TimelineRow, _ func() int) core.Node {
-											r := item()
-											return core.Text{
-												Content:   strings.TrimSpace(r.Item.Text),
-												MaxLines:  5,
-												Style:     core.Style{FontSize: 12.5},
-												StyleFunc: ui.Colored(colors.Muted),
+									core.Show{
+										When: func() bool { return len(homeMessages.Get()) > 0 },
+										Then: func(cx *core.Scope) core.Node {
+											return core.Scroll{
+												TestID: "bot-home-messages",
+												Style:  core.Style{MaxHeight: core.Pt(380), Width: core.Pct(100)},
+												Children: []core.Node{
+													core.View{
+														Style: core.Style{Gap: 8, Width: core.Pct(100), MinWidth: core.Pt(0), Padding: core.Edges{Right: 4}},
+														Children: []core.Node{
+															core.Each(homeMessages.Get, func(r protocol.TimelineRow) string { return fmt.Sprintf("%d-%s", r.Sequence, r.Item.ID) },
+																func(cx *core.Scope, item func() protocol.TimelineRow, _ func() int) core.Node {
+																	r0 := item()
+																	switch r0.Item.Type {
+																	case protocol.TimelineUserMessage:
+																		return core.View{
+																			Style: core.Style{Padding: core.Edges{Top: 6, Right: 10, Bottom: 6, Left: 10}, CornerRadius: 8, Borders: core.Edges{Left: 2}},
+																			StyleFunc: func() core.Style {
+																				return core.Style{Background: colors.Surface(), BorderColors: core.EdgeColors{Left: colors.Accent()}}
+																			},
+																			Children: []core.Node{
+																				core.Text{
+																					ContentFunc: func() string { return strings.TrimSpace(item().Item.Text) },
+																					Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium},
+																					StyleFunc:   ui.Colored(colors.Text),
+																				},
+																			},
+																		}
+																	case protocol.TimelineToolCall:
+																		return core.View{
+																			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(4, 8), CornerRadius: 6, BorderWidth: 1},
+																			StyleFunc: func() core.Style {
+																				return core.Style{Background: colors.Surface(), BorderColor: colors.Line()}
+																			},
+																			Children: []core.Node{
+																				ui.Icon(lucide.Wrench, 12, colors.Muted),
+																				core.Text{
+																					ContentFunc: func() string {
+																						it := item().Item
+																						if it.ToolStatus != "" {
+																							return fmt.Sprintf("%s · %s", it.ToolName, it.ToolStatus)
+																						}
+																						return it.ToolName
+																					},
+																					MaxLines:  1,
+																					Style:     core.Style{FontSize: 11.5, FontFamily: ui.Mono},
+																					StyleFunc: ui.Colored(colors.Muted),
+																				},
+																			},
+																		}
+																	case protocol.TimelineError:
+																		return core.View{
+																			Style: core.Style{Padding: core.All(8), CornerRadius: 8, BorderWidth: 1},
+																			StyleFunc: func() core.Style {
+																				return core.Style{Background: colors.Surface(), BorderColor: colors.Danger()}
+																			},
+																			Children: []core.Node{
+																				core.Text{
+																					ContentFunc: func() string { return strings.TrimSpace(item().Item.Text) },
+																					Style:       core.Style{FontSize: 12.5},
+																					StyleFunc:   ui.Colored(colors.Danger),
+																				},
+																			},
+																		}
+																	default:
+																		return core.Text{
+																			ContentFunc: func() string { return strings.TrimSpace(item().Item.Text) },
+																			Style:       core.Style{FontSize: 13},
+																			StyleFunc:   ui.Colored(colors.Text),
+																		}
+																	}
+																}),
+														},
+													},
+												},
 											}
-										}),
+										},
+									},
 								},
 							}
 						},
@@ -1725,6 +1851,89 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 								Variant:  ui.ButtonSecondary,
 								Size:     ui.SizeSmall,
 								OnPress:  saveProfile,
+							},
+						},
+					},
+					ui.FormRow{
+						TitleFunc: func() string { return locales.ComposerProvider(cx) },
+						Control: ui.Select[string]{
+							TestID: "bot-provider-select",
+							Value: func() string {
+								if b := app.Bots.SelectedBot(); b != nil {
+									return b.Provider
+								}
+								return ""
+							},
+							OnChange: func(v string) {
+								if b := app.Bots.SelectedBot(); b != nil && v != "" && v != b.Provider {
+									empty := ""
+									app.Bots.UpdateBot(protocol.BotUpdateRequest{
+										BotID:    b.ID,
+										Provider: &v,
+										Model:    &empty,
+									})
+								}
+							},
+							OptionsFunc: func() []ui.Option[string] {
+								var opts []ui.Option[string]
+								seen := map[string]bool{}
+								for _, p := range app.Providers.Get() {
+									if !p.Enabled {
+										continue
+									}
+									lbl := p.Label
+									if lbl == "" {
+										lbl = p.Provider
+									}
+									opts = append(opts, ui.Option[string]{Value: p.Provider, Label: lbl})
+									seen[p.Provider] = true
+								}
+								if b := app.Bots.SelectedBot(); b != nil && b.Provider != "" && !seen[b.Provider] {
+									opts = append(opts, ui.Option[string]{Value: b.Provider, Label: b.Provider})
+								}
+								return opts
+							},
+						},
+					},
+					ui.FormRow{
+						TitleFunc: func() string { return locales.ComposerModel(cx) },
+						Control: ui.Select[string]{
+							TestID: "bot-model-select",
+							Value: func() string {
+								if b := app.Bots.SelectedBot(); b != nil {
+									return b.Model
+								}
+								return ""
+							},
+							OnChange: func(v string) {
+								if b := app.Bots.SelectedBot(); b != nil && v != b.Model {
+									app.Bots.UpdateBot(protocol.BotUpdateRequest{BotID: b.ID, Model: &v})
+								}
+							},
+							OptionsFunc: func() []ui.Option[string] {
+								opts := []ui.Option[string]{{Value: "", Label: locales.SavedPromptFieldDefault(cx)}}
+								b := app.Bots.SelectedBot()
+								if b == nil {
+									return opts
+								}
+								seen := map[string]bool{"": true}
+								if p := app.ProviderByID(b.Provider); p != nil {
+									for _, m := range p.Models {
+										if seen[m.ID] {
+											continue
+										}
+										lbl := m.Label
+										if lbl == "" {
+											lbl = m.ID
+										}
+										opts = append(opts, ui.Option[string]{Value: m.ID, Label: lbl})
+										seen[m.ID] = true
+									}
+								}
+								if b.Model != "" && !seen[b.Model] {
+									opts = append(opts, ui.Option[string]{Value: b.Model, Label: b.Model})
+								}
+								return opts
 							},
 						},
 					},
