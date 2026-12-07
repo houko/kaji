@@ -12,6 +12,7 @@ import (
 
 // refreshKeepAwake loads the keep-awake status of a newly connected host; a daemon without the RPC reports none.
 func (s *AppState) refreshKeepAwake(cl *client.Client) {
+	mark := s.keepAwakePushMark()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
@@ -19,12 +20,20 @@ func (s *AppState) refreshKeepAwake(cl *client.Client) {
 		if err != nil {
 			st = protocol.KeepAwakeStatus{}
 		}
+		pushed := s.keepAwakePushMark() != mark
 		s.Scope.Post(func() {
-			if s.Client() == cl {
+			if s.Client() == cl && !pushed {
 				s.applyKeepAwake(st)
 			}
 		})
 	}()
+}
+
+// keepAwakePushMark is the number of keep-awake pushes received so far.
+func (s *AppState) keepAwakePushMark() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.keepAwakePushes
 }
 
 // SetKeepAwakeMode changes the active host's keep-awake mode.
@@ -33,16 +42,21 @@ func (s *AppState) SetKeepAwakeMode(mode protocol.KeepAwakeMode) {
 	if cl == nil {
 		return
 	}
+	mark := s.keepAwakePushMark()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
 		st, err := cl.SetKeepAwake(ctx, mode)
+		// A push read before this reply, such as the one a changed mode sends, or an agent starting right after, is as new or newer; the reply's Post could otherwise land after the push's.
+		pushed := s.keepAwakePushMark() != mark
 		s.Scope.Post(func() {
 			if err != nil {
 				s.NotifyError(err.Error())
 				return
 			}
-			s.applyKeepAwake(st)
+			if !pushed {
+				s.applyKeepAwake(st)
+			}
 		})
 	}()
 }
@@ -51,6 +65,9 @@ func (s *AppState) SetKeepAwakeMode(mode protocol.KeepAwakeMode) {
 func (s *AppState) handleKeepAwakeChanged(data json.RawMessage) {
 	var st protocol.KeepAwakeStatus
 	if json.Unmarshal(data, &st) == nil {
+		s.mu.Lock()
+		s.keepAwakePushes++
+		s.mu.Unlock()
 		s.Scope.Post(func() { s.applyKeepAwake(st) })
 	}
 }

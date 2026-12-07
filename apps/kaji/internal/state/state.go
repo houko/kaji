@@ -444,8 +444,10 @@ type AppState struct {
 	workflowsSeq   uint64
 	workflowRunSeq uint64
 	workflowRunAt  map[string]uint64
-	closed         bool
-	tsync          *timelineSync
+	// keepAwakePushes counts the daemon.keep_awake.changed pushes received, so a keep-awake reply read after a push, which carries the newer status, does not land over it.
+	keepAwakePushes uint64
+	closed          bool
+	tsync           *timelineSync
 	// subagentTimelines holds provider subagent transcripts keyed by parent agent and subagent id; created lazily.
 	subagentTimelines map[string]*core.Signal[[]protocol.TimelineRow]
 	subagentViewer    *core.Signal[SubagentRef]
