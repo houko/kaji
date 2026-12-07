@@ -1,9 +1,7 @@
 package screens
 
 import (
-	"context"
 	"strings"
-	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -15,24 +13,10 @@ import (
 // settingsAutoReview picks the model that reviews tool requests of agents in auto permission mode. Inheriting clears the auto_review provider list, so the daemon follows the metadata generation selection.
 func settingsAutoReview(cx *core.Scope, app *state.AppState) core.Node {
 	save := func(providers []protocol.MetadataGenerationProvider) {
-		cl := app.Client()
-		if cl == nil {
+		if app.Client() == nil {
 			return
 		}
-		cfg := app.DaemonConfig.GetUntracked()
-		cfg.AutoReview.Providers = providers
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			saved, err := cl.SetDaemonConfig(ctx, cfg)
-			app.Scope.Post(func() {
-				if err != nil {
-					app.NotifyError(locales.AutoReviewSaveError(cx) + ": " + err.Error())
-					return
-				}
-				app.DaemonConfig.Set(saved)
-			})
-		}()
+		app.UpdateDaemonConfigLabeled(locales.AutoReviewSaveError(cx), func(cfg *protocol.DaemonConfig) { cfg.AutoReview.Providers = providers }, nil)
 	}
 
 	options := func() []ui.Option[string] {

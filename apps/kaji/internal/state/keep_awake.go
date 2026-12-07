@@ -78,9 +78,8 @@ func (s *AppState) applyKeepAwake(st protocol.KeepAwakeStatus) {
 	if st.Mode == "" {
 		return
 	}
-	if cfg := s.DaemonConfig.GetUntracked(); cfg.KeepAwake != st.Mode {
-		cfg.KeepAwake = st.Mode
-		s.DaemonConfig.Set(cfg)
+	if s.DaemonConfig.GetUntracked().KeepAwake != st.Mode {
+		s.mirrorDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.KeepAwake = st.Mode })
 	}
 }
 

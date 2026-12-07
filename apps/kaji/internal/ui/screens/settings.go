@@ -3,6 +3,8 @@ package screens
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -282,24 +284,10 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						TestID:  "settings-terminal-hooks-switch",
 						Checked: func() bool { return app.DaemonConfig.Get().EnableTerminalAgentHooks },
 						OnChange: func(v bool) {
-							cl := app.Client()
-							if cl == nil {
+							if app.Client() == nil {
 								return
 							}
-							cfg := app.DaemonConfig.GetUntracked()
-							cfg.EnableTerminalAgentHooks = v
-							go func() {
-								ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-								defer cancel()
-								saved, err := cl.SetDaemonConfig(ctx, cfg)
-								app.Scope.Post(func() {
-									if err != nil {
-										app.NotifyError(err.Error())
-										return
-									}
-									app.DaemonConfig.Set(saved)
-								})
-							}()
+							app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.EnableTerminalAgentHooks = v }, nil)
 						},
 					},
 				}),
@@ -310,24 +298,10 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						TestID:  "settings-browser-tools-switch",
 						Checked: func() bool { return app.DaemonConfig.Get().BrowserTools },
 						OnChange: func(v bool) {
-							cl := app.Client()
-							if cl == nil {
+							if app.Client() == nil {
 								return
 							}
-							cfg := app.DaemonConfig.GetUntracked()
-							cfg.BrowserTools = v
-							go func() {
-								ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-								defer cancel()
-								saved, err := cl.SetDaemonConfig(ctx, cfg)
-								app.Scope.Post(func() {
-									if err != nil {
-										app.NotifyError(err.Error())
-										return
-									}
-									app.DaemonConfig.Set(saved)
-								})
-							}()
+							app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.BrowserTools = v }, nil)
 						},
 					},
 				}),
@@ -338,24 +312,10 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						TestID:  "settings-usage-limit-auto-resume-switch",
 						Checked: func() bool { return app.DaemonConfig.Get().UsageLimitAutoResume },
 						OnChange: func(v bool) {
-							cl := app.Client()
-							if cl == nil {
+							if app.Client() == nil {
 								return
 							}
-							cfg := app.DaemonConfig.GetUntracked()
-							cfg.UsageLimitAutoResume = v
-							go func() {
-								ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-								defer cancel()
-								saved, err := cl.SetDaemonConfig(ctx, cfg)
-								app.Scope.Post(func() {
-									if err != nil {
-										app.NotifyError(err.Error())
-										return
-									}
-									app.DaemonConfig.Set(saved)
-								})
-							}()
+							app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.UsageLimitAutoResume = v }, nil)
 						},
 					},
 				}),
@@ -366,24 +326,10 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						TestID:  "settings-review-auto-send-switch",
 						Checked: func() bool { return app.DaemonConfig.Get().Review.AutoSend },
 						OnChange: func(v bool) {
-							cl := app.Client()
-							if cl == nil {
+							if app.Client() == nil {
 								return
 							}
-							cfg := app.DaemonConfig.GetUntracked()
-							cfg.Review.AutoSend = v
-							go func() {
-								ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-								defer cancel()
-								saved, err := cl.SetDaemonConfig(ctx, cfg)
-								app.Scope.Post(func() {
-									if err != nil {
-										app.NotifyError(err.Error())
-										return
-									}
-									app.DaemonConfig.Set(saved)
-								})
-							}()
+							app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.Review.AutoSend = v }, nil)
 						},
 					},
 				}),
@@ -722,20 +668,10 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 							ui.Switch{
 								Checked: func() bool { return app.DaemonConfig.Get().RelayEnabled },
 								OnChange: func(on bool) {
-									cl := app.Client()
-									if cl == nil {
+									if app.Client() == nil {
 										return
 									}
-									cfg := app.DaemonConfig.GetUntracked()
-									cfg.RelayEnabled = on
-									go func() {
-										ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-										defer cancel()
-										if saved, err := cl.SetDaemonConfig(ctx, cfg); err == nil {
-											app.Scope.Post(func() { app.DaemonConfig.Set(saved) })
-											app.RefreshAll()
-										}
-									}()
+									app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.RelayEnabled = on }, func(protocol.DaemonConfig) { app.RefreshAll() })
 								},
 							},
 						},
@@ -831,30 +767,25 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 	acpCatalogOpen := core.NewSignal(cx, false)
 
 	saveBinaryOverride := func() {
-		cl := app.Client()
 		pid := editingProv.GetUntracked()
-		if cl == nil || pid == "" {
+		if app.Client() == nil || pid == "" {
 			return
 		}
-		cfg := app.DaemonConfig.GetUntracked()
-		if cfg.Providers == nil {
-			cfg.Providers = make(map[string]protocol.ProviderUserConf)
-		}
-		uc := cfg.Providers[pid]
-		uc.BinaryPath = strings.TrimSpace(binOverride.GetUntracked())
-		cfg.Providers[pid] = uc
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			if saved, err := cl.SetDaemonConfig(ctx, cfg); err == nil {
-				app.Scope.Post(func() {
-					app.DaemonConfig.Set(saved)
-					editingProv.Set("")
-					app.NotifyInfo(pid + ": saved")
-				})
-				app.RefreshAll()
+		binaryPath := strings.TrimSpace(binOverride.GetUntracked())
+		app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) {
+			// A new map, so the edit does not write into the config the daemon last confirmed.
+			cfg.Providers = maps.Clone(cfg.Providers)
+			if cfg.Providers == nil {
+				cfg.Providers = make(map[string]protocol.ProviderUserConf)
 			}
-		}()
+			uc := cfg.Providers[pid]
+			uc.BinaryPath = binaryPath
+			cfg.Providers[pid] = uc
+		}, func(protocol.DaemonConfig) {
+			editingProv.Set("")
+			app.NotifyInfo(pid + ": saved")
+			app.RefreshAll()
+		})
 	}
 
 	addCustomACP := func() {
@@ -869,26 +800,20 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 			app.NotifyError(locales.SettingsProviderCustomInvalid(cx, err.Error()))
 			return
 		}
-		cfg := app.DaemonConfig.GetUntracked()
-		cfg.CustomACP = append(cfg.CustomACP, protocol.CustomACPProviderConfig{
-			ID:      id,
-			Label:   id,
-			Command: command,
-			Args:    args,
+		app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) {
+			// A clipped slice, so the append does not write into the config the daemon last confirmed.
+			cfg.CustomACP = append(slices.Clip(cfg.CustomACP), protocol.CustomACPProviderConfig{
+				ID:      id,
+				Label:   id,
+				Command: command,
+				Args:    args,
+			})
+		}, func(protocol.DaemonConfig) {
+			acpID.Set("")
+			acpCmd.Set("")
+			app.NotifyInfo("Added custom ACP provider: " + id)
+			app.RefreshAll()
 		})
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			if saved, err := cl.SetDaemonConfig(ctx, cfg); err == nil {
-				app.Scope.Post(func() {
-					app.DaemonConfig.Set(saved)
-					acpID.Set("")
-					acpCmd.Set("")
-					app.NotifyInfo("Added custom ACP provider: " + id)
-				})
-				app.RefreshAll()
-			}
-		}()
 	}
 
 	return core.Group{

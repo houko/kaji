@@ -324,22 +324,8 @@ func FormatBytes(n uint64) string { return protocol.FormatBytes(n) }
 
 // SetHostPressureWarnings turns the active daemon's host pressure sampler on or off through its config.
 func (s *AppState) SetHostPressureWarnings(on bool) {
-	cl := s.Client()
-	if cl == nil {
+	if s.Client() == nil {
 		return
 	}
-	cfg := s.DaemonConfig.GetUntracked()
-	cfg.HostPressureWarnings = on
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		saved, err := cl.SetDaemonConfig(ctx, cfg)
-		s.Scope.Post(func() {
-			if err != nil {
-				s.NotifyError(err.Error())
-				return
-			}
-			s.DaemonConfig.Set(saved)
-		})
-	}()
+	s.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.HostPressureWarnings = on }, nil)
 }

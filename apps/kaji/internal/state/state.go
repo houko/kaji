@@ -456,6 +456,10 @@ type AppState struct {
 
 	// pendingTermLaunch is the terminal profile the next workspace's terminal pane launches, set by CreateWorkspaceWithTerminal.
 	pendingTermLaunch *pendingTerminalLaunch
+
+	// cfgSave orders the saves of DaemonConfig edits; see UpdateDaemonConfigLabeled.
+	cfgSave    daemonConfigSave
+	cfgSaveSeq uint64
 }
 
 // NewAppState initializes reactive signals, binds preferences, and starts connection bootstrap.
@@ -1087,7 +1091,7 @@ func (s *AppState) refreshAll() {
 					s.Plugins.Set(plugs)
 				}
 				if cfgErr == nil {
-					s.DaemonConfig.Set(cfg)
+					s.applyDaemonConfigRead(cfg)
 				}
 				if offerErr == nil {
 					s.PairingOffer.Set(offerPtr)

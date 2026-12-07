@@ -268,22 +268,8 @@ func (s *AppState) handleDaemonBusyChanged(data json.RawMessage) {
 
 // SetUpdateRestartsPerDay saves the daily cap on update restarts in the active host's daemon config.
 func (s *AppState) SetUpdateRestartsPerDay(n int) {
-	cl := s.Client()
-	if cl == nil {
+	if s.Client() == nil {
 		return
 	}
-	cfg := s.DaemonConfig.GetUntracked()
-	cfg.UpdateRestartWindow.MaxPerDay = n
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		saved, err := cl.SetDaemonConfig(ctx, cfg)
-		s.Scope.Post(func() {
-			if err != nil {
-				s.NotifyError(err.Error())
-				return
-			}
-			s.DaemonConfig.Set(saved)
-		})
-	}()
+	s.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.UpdateRestartWindow.MaxPerDay = n }, nil)
 }

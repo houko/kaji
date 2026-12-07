@@ -523,43 +523,32 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 	app.RefreshLocalSpeechModels()
 
 	saveSpeechCfg := func() {
-		cl := app.Client()
-		if cl == nil {
+		if app.Client() == nil {
 			return
 		}
-		cfg := app.DaemonConfig.GetUntracked()
-		cfg.Speech.Enabled = true
-		cfg.Speech.STTEndpoint = strings.TrimSpace(sttEndpoint.GetUntracked())
-		cfg.Speech.TTSEndpoint = strings.TrimSpace(ttsEndpoint.GetUntracked())
-		cfg.Speech.Voice = strings.TrimSpace(voiceName.GetUntracked())
-		cfg.Speech.Language = strings.TrimSpace(language.GetUntracked())
-		if p := strings.TrimSpace(assistantProvider.GetUntracked()); p != "" || cfg.Speech.VoiceMode != nil {
-			vm := protocol.SpeechFeatureConfig{}
-			if cfg.Speech.VoiceMode != nil {
-				vm = *cfg.Speech.VoiceMode
+		app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) {
+			cfg.Speech.Enabled = true
+			cfg.Speech.STTEndpoint = strings.TrimSpace(sttEndpoint.GetUntracked())
+			cfg.Speech.TTSEndpoint = strings.TrimSpace(ttsEndpoint.GetUntracked())
+			cfg.Speech.Voice = strings.TrimSpace(voiceName.GetUntracked())
+			cfg.Speech.Language = strings.TrimSpace(language.GetUntracked())
+			if p := strings.TrimSpace(assistantProvider.GetUntracked()); p != "" || cfg.Speech.VoiceMode != nil {
+				vm := protocol.SpeechFeatureConfig{}
+				if cfg.Speech.VoiceMode != nil {
+					vm = *cfg.Speech.VoiceMode
+				}
+				llm := protocol.VoiceLLMConfig{}
+				if vm.LLM != nil {
+					llm = *vm.LLM
+				}
+				llm.Provider = p
+				vm.LLM = &llm
+				cfg.Speech.VoiceMode = &vm
 			}
-			llm := protocol.VoiceLLMConfig{}
-			if vm.LLM != nil {
-				llm = *vm.LLM
-			}
-			llm.Provider = p
-			vm.LLM = &llm
-			cfg.Speech.VoiceMode = &vm
-		}
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-			defer cancel()
-			saved, err := cl.SetDaemonConfig(ctx, cfg)
-			if err != nil {
-				app.Scope.Post(func() { app.NotifyError(err.Error()) })
-				return
-			}
-			app.Scope.Post(func() {
-				app.DaemonConfig.Set(saved)
-				app.NotifyInfo(locales.VoiceSettingsSaved(cx))
-			})
+		}, func(protocol.DaemonConfig) {
+			app.NotifyInfo(locales.VoiceSettingsSaved(cx))
 			app.RefreshTunnelsAndHub()
-		}()
+		})
 	}
 
 	return core.Group{

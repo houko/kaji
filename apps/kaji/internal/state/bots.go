@@ -649,9 +649,7 @@ func (b *BotsState) SetPrimaryBot(botID string) {
 			if bot != nil {
 				primaryID = bot.ID
 			}
-			cfg := b.app.DaemonConfig.GetUntracked()
-			cfg.Bots.PrimaryBotID = primaryID
-			b.app.DaemonConfig.Set(cfg)
+			b.app.mirrorDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.Bots.PrimaryBotID = primaryID })
 
 			list := append([]protocol.Bot(nil), b.Bots.GetUntracked()...)
 			for i := range list {
@@ -1461,21 +1459,9 @@ func (b *BotsState) SaveBotsConfig(update func(*protocol.BotsConfig)) {
 	if cl == nil {
 		return
 	}
-	cfg := b.app.DaemonConfig.GetUntracked()
-	update(&cfg.Bots)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
-		saved, err := cl.SetDaemonConfig(ctx, cfg)
-		b.app.Scope.Post(func() {
-			if err != nil {
-				b.app.NotifyError(err.Error())
-				return
-			}
-			b.app.DaemonConfig.Set(saved)
-			if saved.Bots.Disabled && b.app.ActiveNav.GetUntracked() == NavBotHub {
-				b.app.ActiveNav.Set(NavHome)
-			}
-		})
-	}()
+	b.app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { update(&cfg.Bots) }, func(saved protocol.DaemonConfig) {
+		if saved.Bots.Disabled && b.app.ActiveNav.GetUntracked() == NavBotHub {
+			b.app.ActiveNav.Set(NavHome)
+		}
+	})
 }

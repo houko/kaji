@@ -870,11 +870,10 @@ func TestKajiAgentToolsSettingsVisual(t *testing.T) {
 	// The group switches stay disabled until the daemon's config, which turns Kaji tools on, has loaded.
 	app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:settings-tool-group-browser") })
 
-	// Turning a group off persists it in the daemon config.
+	// Turning a group off shows at once and persists it in the daemon config.
 	app.Press("id:settings-tool-group-browser")
-	app.WaitUntil(5*time.Second, func() bool { return !d.Config().KajiToolGroupEnabled(protocol.KajiToolGroupBrowser) })
-	// The next change is built on the app's copy of the config, so the saved one must be back in the app before it: the switch shows it off.
 	app.WaitUntil(5*time.Second, func() bool { return !app.Find("id:settings-tool-group-browser").Props.Checked })
+	app.WaitUntil(5*time.Second, func() bool { return !d.Config().KajiToolGroupEnabled(protocol.KajiToolGroupBrowser) })
 	app.Settle()
 	app.Screenshot("agent-mcp-orchestration/settings-host")
 

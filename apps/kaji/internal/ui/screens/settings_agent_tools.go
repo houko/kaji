@@ -1,9 +1,7 @@
 package screens
 
 import (
-	"context"
 	"slices"
-	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -15,19 +13,10 @@ import (
 // settingsAgentTools controls which Kaji MCP tools the host's daemon gives the agents it launches.
 func settingsAgentTools(cx *core.Scope, app *state.AppState) core.Node {
 	update := func(fn func(*protocol.DaemonConfig)) {
-		cl := app.Client()
-		if cl == nil {
+		if app.Client() == nil {
 			return
 		}
-		cfg := app.DaemonConfig.GetUntracked()
-		fn(&cfg)
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-			defer cancel()
-			if saved, err := cl.SetDaemonConfig(ctx, cfg); err == nil {
-				app.Scope.Post(func() { app.DaemonConfig.Set(saved) })
-			}
-		}()
+		app.UpdateDaemonConfig(fn, nil)
 	}
 
 	toolsOff := func() bool { return !app.DaemonConfig.Get().InjectKajiTools }

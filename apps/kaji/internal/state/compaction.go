@@ -83,24 +83,10 @@ func (s *AppState) SetAgentAutoCompact(agentID string, setting *protocol.AutoCom
 
 // SetAutoCompactConfig saves the active daemon's auto-compact default through its config.
 func (s *AppState) SetAutoCompactConfig(c protocol.AutoCompactConfig) {
-	cl := s.Client()
-	if cl == nil {
+	if s.Client() == nil {
 		return
 	}
-	cfg := s.DaemonConfig.GetUntracked()
-	cfg.AutoCompact = c
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
-		saved, err := cl.SetDaemonConfig(ctx, cfg)
-		s.Scope.Post(func() {
-			if err != nil {
-				s.NotifyError(err.Error())
-				return
-			}
-			s.DaemonConfig.Set(saved)
-		})
-	}()
+	s.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.AutoCompact = c }, nil)
 }
 
 // AutoCompactOf reports whether an agent compacts automatically and at which threshold, from its override and the daemon default. Reactive.
