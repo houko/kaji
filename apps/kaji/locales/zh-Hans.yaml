@@ -712,6 +712,8 @@ projectsShipPrompt:
   message: 交付提示词
 projectsRemove:
   message: 移除项目
+projectsSaved:
+  message: 项目已保存
 schedulesEmpty:
   message: 暂无定时任务
 schedulesCreate:
@@ -1371,6 +1373,8 @@ fleetAdoptWinner:
   message: 采纳胜出分支
 fleetOpenLane:
   message: 进入工作区
+fleetArenaLaneCount:
+  message: "{count, plural, other {# 条并行分支}}"
 cleanupFacetMerged:
   message: 已合并
 cleanupFacetInactive:
@@ -1613,6 +1617,10 @@ arenaAddSlot:
   message: 添加赛道
 arenaLaunchBtn:
   message: 并发启动所有赛道
+arenaLaunched:
+  message: "{count, plural, other {已并发启动 # 条赛道}}"
+workspaceEnvSaved:
+  message: 已保存工作区环境变量
 browserDesignMode:
   message: 设计模式
 browserDesignHint:

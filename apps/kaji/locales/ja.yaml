@@ -712,6 +712,8 @@ projectsShipPrompt:
   message: シッププロンプト
 projectsRemove:
   message: プロジェクトを削除
+projectsSaved:
+  message: プロジェクトを保存しました
 schedulesEmpty:
   message: スケジュールがありません
 schedulesCreate:
@@ -1371,6 +1373,8 @@ fleetAdoptWinner:
   message: 勝者を採用・マージ
 fleetOpenLane:
   message: レーンを開く
+fleetArenaLaneCount:
+  message: "{count, plural, other {#レーン}}"
 cleanupFacetMerged:
   message: マージ済み
 cleanupFacetInactive:
@@ -1613,6 +1617,10 @@ arenaAddSlot:
   message: レーンを追加
 arenaLaunchBtn:
   message: 並列レーンを起動
+arenaLaunched:
+  message: "{count, plural, other {#本の並列レーンを起動しました}}"
+workspaceEnvSaved:
+  message: ワークスペースの環境変数を保存しました
 browserDesignMode:
   message: デザインモード
 browserDesignHint:

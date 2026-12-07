@@ -724,6 +724,8 @@ projectsShipPrompt:
   message: Ship prompt
 projectsRemove:
   message: Remove project
+projectsSaved:
+  message: Project saved
 schedulesEmpty:
   message: No schedules yet
 schedulesCreate:
@@ -1384,6 +1386,8 @@ fleetAdoptWinner:
   message: Adopt Winner
 fleetOpenLane:
   message: Open Lane
+fleetArenaLaneCount:
+  message: "{count, plural, one {# lane} other {# lanes}}"
 cleanupFacetMerged:
   message: Merged
 cleanupFacetInactive:
@@ -1630,6 +1634,10 @@ arenaAddSlot:
   message: Add lane
 arenaLaunchBtn:
   message: Launch Parallel Lanes
+arenaLaunched:
+  message: "{count, plural, one {Launched # parallel worktree lane} other {Launched # parallel worktree lanes}}"
+workspaceEnvSaved:
+  message: Saved workspace environment
 browserDesignMode:
   message: Design Mode
 browserDesignHint:

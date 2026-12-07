@@ -358,7 +358,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																							app.Scope.Post(func() { app.NotifyError(err.Error()) })
 																							return
 																						}
-																						app.Scope.Post(func() { app.NotifyInfo("Saved project") })
+																						app.Scope.Post(func() { app.NotifyInfo(locales.ProjectsSaved(cx)) })
 																						app.RefreshAll()
 																					}()
 																				},
@@ -388,7 +388,10 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																					go func() {
 																						ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 																						defer cancel()
-																						_ = cl.RemoveProject(ctx, p.ID)
+																						if err := cl.RemoveProject(ctx, p.ID); err != nil {
+																							app.Scope.Post(func() { app.NotifyError(err.Error()) })
+																							return
+																						}
 																						app.RefreshAll()
 																					}()
 																				},

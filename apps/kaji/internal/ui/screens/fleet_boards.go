@@ -143,7 +143,9 @@ func fleetBoardColumnView(cx *core.Scope, app *state.AppState, c fleetBoardColum
 					},
 					Children: []core.Node{
 						core.View{
-							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 6},
+							// Every column's header is as tall as To do's, whose Add card button would otherwise push its cards below the other columns'.
+							TestID: "kanban-col-header-" + string(c.Status),
+							Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 6, MinHeight: core.Pt(22)},
 							Children: []core.Node{
 								core.View{
 									Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},

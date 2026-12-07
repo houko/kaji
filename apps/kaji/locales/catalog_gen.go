@@ -137,6 +137,7 @@ var Parameters = map[string][]string{
 	"ContextCompactions":                {"count"},
 	"AutoCompactDefaultAt":              {"percent"},
 	"AutoCompactAt":                     {"percent"},
+	"FleetArenaLaneCount":               {"count"},
 	"CleanupScanning":                   {"done", "total"},
 	"CleanupSelected":                   {"count"},
 	"CleanupSelectRow":                  {"title"},
@@ -151,6 +152,7 @@ var Parameters = map[string][]string{
 	"CleanupRunFreed":                   {"size"},
 	"CleanupReviewBranches":             {"count"},
 	"CleanupDeleteBranches":             {"count"},
+	"ArenaLaunched":                     {"count"},
 	"SecretsTooShort":                   {"count"},
 	"SecretsSaved":                      {"name"},
 	"SecretsRedacted":                   {"name"},
@@ -448,6 +450,7 @@ type Translation struct {
 	ContextCompactions                func(count int) string
 	AutoCompactDefaultAt              func(percent string) string
 	AutoCompactAt                     func(percent string) string
+	FleetArenaLaneCount               func(count int) string
 	CleanupScanning                   func(done string, total string) string
 	CleanupSelected                   func(count int) string
 	CleanupSelectRow                  func(title string) string
@@ -462,6 +465,7 @@ type Translation struct {
 	CleanupRunFreed                   func(size string) string
 	CleanupReviewBranches             func(count int) string
 	CleanupDeleteBranches             func(count int) string
+	ArenaLaunched                     func(count int) string
 	SecretsTooShort                   func(count string) string
 	SecretsSaved                      func(name string) string
 	SecretsRedacted                   func(name string) string
@@ -947,6 +951,7 @@ const (
 	textProjectsShipCustom
 	textProjectsShipPrompt
 	textProjectsRemove
+	textProjectsSaved
 	textSchedulesEmpty
 	textSchedulesCreate
 	textSchedulesCron
@@ -1364,6 +1369,7 @@ const (
 	textArenaPromptPlaceholder
 	textArenaAddSlot
 	textArenaLaunchBtn
+	textWorkspaceEnvSaved
 	textBrowserDesignMode
 	textBrowserDesignHint
 	textBrowserDesignCaptureSample
@@ -2868,6 +2874,7 @@ var keyOfText = [numTexts]string{
 	"projectsShipCustom",
 	"projectsShipPrompt",
 	"projectsRemove",
+	"projectsSaved",
 	"schedulesEmpty",
 	"schedulesCreate",
 	"schedulesCron",
@@ -3285,6 +3292,7 @@ var keyOfText = [numTexts]string{
 	"arenaPromptPlaceholder",
 	"arenaAddSlot",
 	"arenaLaunchBtn",
+	"workspaceEnvSaved",
 	"browserDesignMode",
 	"browserDesignHint",
 	"browserDesignCaptureSample",
@@ -4787,6 +4795,7 @@ var textsEn = i18n.NewTexts(""+
 	"Custom prompt"+
 	"Ship prompt"+
 	"Remove project"+
+	"Project saved"+
 	"No schedules yet"+
 	"New schedule"+
 	"Cron expression"+
@@ -5204,6 +5213,7 @@ var textsEn = i18n.NewTexts(""+
 	"Describe the feature or fix to race across parallel worktree agents…"+
 	"Add lane"+
 	"Launch Parallel Lanes"+
+	"Saved workspace environment"+
 	"Design Mode"+
 	"Click any element in the page to capture its selector, HTML, and computed CSS for your agent."+
 	"Pick active element"+
@@ -6703,6 +6713,7 @@ var textsEn = i18n.NewTexts(""+
 		13,
 		11,
 		14,
+		13,
 		16,
 		12,
 		15,
@@ -7120,6 +7131,7 @@ var textsEn = i18n.NewTexts(""+
 		70,
 		8,
 		21,
+		27,
 		11,
 		93,
 		19,
@@ -8622,6 +8634,7 @@ var textsJa = i18n.NewTexts(""+
 	"カスタムプロンプト"+
 	"シッププロンプト"+
 	"プロジェクトを削除"+
+	"プロジェクトを保存しました"+
 	"スケジュールがありません"+
 	"新規スケジュール"+
 	"Cron 式"+
@@ -9039,6 +9052,7 @@ var textsJa = i18n.NewTexts(""+
 	"複数のエージェントで並列検証したいタスクを入力…"+
 	"レーンを追加"+
 	"並列レーンを起動"+
+	"ワークスペースの環境変数を保存しました"+
 	"デザインモード"+
 	"ページ上の任意の要素をクリックするとセレクタ・HTML・CSSを取得してエージェントに送れます。"+
 	"要素を取得"+
@@ -10538,6 +10552,7 @@ var textsJa = i18n.NewTexts(""+
 		27,
 		24,
 		27,
+		39,
 		36,
 		24,
 		8,
@@ -10955,6 +10970,7 @@ var textsJa = i18n.NewTexts(""+
 		72,
 		18,
 		24,
+		57,
 		21,
 		130,
 		15,
@@ -12457,6 +12473,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"自定义提示词"+
 	"交付提示词"+
 	"移除项目"+
+	"项目已保存"+
 	"暂无定时任务"+
 	"新建定时任务"+
 	"Cron 表达式"+
@@ -12874,6 +12891,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"输入要让多个并行智能体同时攻关的需求或修复任务…"+
 	"添加赛道"+
 	"并发启动所有赛道"+
+	"已保存工作区环境变量"+
 	"设计模式"+
 	"点击页面任意元素即可捕获其选择器、HTML 与计算样式并发送给智能体。"+
 	"捕获当前元素"+
@@ -14373,6 +14391,7 @@ var textsZhHans = i18n.NewTexts(""+
 		18,
 		15,
 		12,
+		15,
 		18,
 		18,
 		14,
@@ -14790,6 +14809,7 @@ var textsZhHans = i18n.NewTexts(""+
 		72,
 		12,
 		24,
+		30,
 		12,
 		95,
 		18,
@@ -16342,6 +16362,9 @@ func Supply(lang string, t Translation) {
 	if t.AutoCompactAt != nil {
 		s.AutoCompactAt = t.AutoCompactAt
 	}
+	if t.FleetArenaLaneCount != nil {
+		s.FleetArenaLaneCount = t.FleetArenaLaneCount
+	}
 	if t.CleanupScanning != nil {
 		s.CleanupScanning = t.CleanupScanning
 	}
@@ -16383,6 +16406,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.CleanupDeleteBranches != nil {
 		s.CleanupDeleteBranches = t.CleanupDeleteBranches
+	}
+	if t.ArenaLaunched != nil {
+		s.ArenaLaunched = t.ArenaLaunched
 	}
 	if t.SecretsTooShort != nil {
 		s.SecretsTooShort = t.SecretsTooShort
@@ -21318,6 +21344,13 @@ func ProjectsRemove(cx *core.Scope) string { return For(cx).ProjectsRemove() }
 // ProjectsRemove is the package's ProjectsRemove in the language of msgs.
 func (msgs Messages) ProjectsRemove() string { return msgs.text(textProjectsRemove) }
 
+// ProjectsSaved says "Project saved"
+// in the language the app shows under cx.
+func ProjectsSaved(cx *core.Scope) string { return For(cx).ProjectsSaved() }
+
+// ProjectsSaved is the package's ProjectsSaved in the language of msgs.
+func (msgs Messages) ProjectsSaved() string { return msgs.text(textProjectsSaved) }
+
 // SchedulesEmpty says "No schedules yet"
 // in the language the app shows under cx.
 func SchedulesEmpty(cx *core.Scope) string { return For(cx).SchedulesEmpty() }
@@ -24085,6 +24118,51 @@ func FleetOpenLane(cx *core.Scope) string { return For(cx).FleetOpenLane() }
 // FleetOpenLane is the package's FleetOpenLane in the language of msgs.
 func (msgs Messages) FleetOpenLane() string { return msgs.text(textFleetOpenLane) }
 
+// FleetArenaLaneCount says "{count, plural, one {# lane} other {# lanes}}"
+// in the language the app shows under cx.
+func FleetArenaLaneCount(cx *core.Scope, count int) string { return For(cx).FleetArenaLaneCount(count) }
+
+// FleetArenaLaneCount is the package's FleetArenaLaneCount in the language of msgs.
+func (msgs Messages) FleetArenaLaneCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.FleetArenaLaneCount(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].FleetArenaLaneCount; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" lane")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" lanes")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString("レーン")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 条并行分支")
+			}
+			return b.String()
+		}
+	}
+}
+
 // CleanupFacetMerged says "Merged"
 // in the language the app shows under cx.
 func CleanupFacetMerged(cx *core.Scope) string { return For(cx).CleanupFacetMerged() }
@@ -25401,6 +25479,61 @@ func ArenaLaunchBtn(cx *core.Scope) string { return For(cx).ArenaLaunchBtn() }
 
 // ArenaLaunchBtn is the package's ArenaLaunchBtn in the language of msgs.
 func (msgs Messages) ArenaLaunchBtn() string { return msgs.text(textArenaLaunchBtn) }
+
+// ArenaLaunched says "{count, plural, one {Launched # parallel worktree lane} other {Launched # parallel worktree lanes}}"
+// in the language the app shows under cx.
+func ArenaLaunched(cx *core.Scope, count int) string { return For(cx).ArenaLaunched(count) }
+
+// ArenaLaunched is the package's ArenaLaunched in the language of msgs.
+func (msgs Messages) ArenaLaunched(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ArenaLaunched(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ArenaLaunched; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Launched ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" parallel worktree lane")
+			default:
+				b.WriteString("Launched ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" parallel worktree lanes")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString("本の並列レーンを起動しました")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("已并发启动 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 条赛道")
+			}
+			return b.String()
+		}
+	}
+}
+
+// WorkspaceEnvSaved says "Saved workspace environment"
+// in the language the app shows under cx.
+func WorkspaceEnvSaved(cx *core.Scope) string { return For(cx).WorkspaceEnvSaved() }
+
+// WorkspaceEnvSaved is the package's WorkspaceEnvSaved in the language of msgs.
+func (msgs Messages) WorkspaceEnvSaved() string { return msgs.text(textWorkspaceEnvSaved) }
 
 // BrowserDesignMode says "Design Mode"
 // in the language the app shows under cx.
