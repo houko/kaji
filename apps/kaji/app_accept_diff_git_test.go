@@ -309,7 +309,8 @@ func TestKajiAcceptDiffGit(t *testing.T) {
 	app.Type("id:git-new-branch-input", "feat/acc")
 	shot("13-git-new-branch")
 	app.Key("enter")
-	app.WaitUntil(10*time.Second, func() bool { return git("rev-parse", "--abbrev-ref", "HEAD") == "feat/acc" })
+	// symbolic-ref reads the branch HEAD names without resolving it: while git renames a branch, HEAD briefly names a ref that is gone, and rev-parse fails.
+	app.WaitUntil(10*time.Second, func() bool { return git("symbolic-ref", "--short", "HEAD") == "feat/acc" })
 	app.WaitFor("id:git-branch-select >> text:feat/acc", 10*time.Second)
 	app.Press("id:git-merge-menu")
 	app.WaitFor("id:git-rename-branch", 3*time.Second)
@@ -322,7 +323,7 @@ func TestKajiAcceptDiffGit(t *testing.T) {
 	app.Clear("id:git-rename-branch-input")
 	app.Type("id:git-rename-branch-input", "feat/accept")
 	app.Press("id:git-rename-branch-submit")
-	app.WaitUntil(10*time.Second, func() bool { return git("rev-parse", "--abbrev-ref", "HEAD") == "feat/accept" })
+	app.WaitUntil(10*time.Second, func() bool { return git("symbolic-ref", "--short", "HEAD") == "feat/accept" })
 	app.WaitFor("id:git-branch-select >> text:feat/accept", 10*time.Second)
 
 	// 14. The PR card follows its checks: running, then failed with the agent hand-off.
