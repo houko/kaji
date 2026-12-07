@@ -8,12 +8,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm/kaji/packages/client"
 	"github.com/yldm/kaji/packages/daemon/server"
 	"github.com/yldm/kaji/packages/protocol"
@@ -70,8 +72,10 @@ func TestKajiAcceptBots(t *testing.T) {
 	t.Cleanup(func() { d.Close() })
 	cl := dialTestDaemon(t, d)
 
+	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+		return shell.Root{App: st}
 	}, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil))
 
 	// ---- Empty hub ----
@@ -235,11 +239,32 @@ func TestKajiAcceptBots(t *testing.T) {
 		return slices.ContainsFunc(acceptBotItems(t, cl, prBot.ID), func(it protocol.BotItem) bool { return it.Status == protocol.BotItemInProgress })
 	})
 	// Pausing, scanning and accepting touched @pr-review, and accepting refreshed the list from the daemon (most recently updated first); the sidebar still lists bots in creation order.
-	// Let the asynchronous list refresh land.
-	for range 10 {
-		time.Sleep(100 * time.Millisecond)
-		app.Advance(100 * time.Millisecond)
+	// The refresh lands asynchronously: wait until the app holds the daemon's list in the daemon's order.
+	listed := func(bots []protocol.Bot) string {
+		var b strings.Builder
+		for _, bot := range bots {
+			b.WriteString(bot.ID + "@" + bot.UpdatedAt.String() + " ")
+		}
+		return b.String()
+	}
+	daemonBots := func() string {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		bots, err := cl.ListBots(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return listed(bots)
+	}
+	var appBots atomic.Value
+	app.WaitUntil(10*time.Second, func() bool {
+		app.Post(func() { appBots.Store(listed(st.Bots.Bots.GetUntracked())) })
 		app.Settle()
+		got, _ := appBots.Load().(string)
+		return got == daemonBots()
+	})
+	if !strings.HasPrefix(daemonBots(), prBot.ID+"@") {
+		t.Fatalf("the daemon does not list the most recently updated bot first: %s", daemonBots())
 	}
 	sidebarY := func(handle string) core.Points { return app.Find("id:sidebar-bot-" + handle).Frame.Origin.Y }
 	if !(sidebarY("captain") < sidebarY("pr-review") && sidebarY("pr-review") < sidebarY("beta-helper")) {

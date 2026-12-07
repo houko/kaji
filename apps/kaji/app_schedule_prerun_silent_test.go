@@ -53,7 +53,8 @@ func TestKajiSchedulePreRunSilentVisual(t *testing.T) {
 	app.Settle()
 	app.Screenshot("schedule-prerun-form")
 	app.Press("id:sched-create-submit")
-	app.WaitFor("text:CI watch", 3*time.Second)
+	// The form closes once the daemon has saved the schedule; "CI watch" alone also matches the form's own name field while the save is still in flight.
+	app.WaitForGone("id:sched-create-submit", 10*time.Second)
 
 	cl := dialTestDaemon(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

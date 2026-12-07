@@ -867,28 +867,24 @@ func TestKajiAgentToolsSettingsVisual(t *testing.T) {
 	app.WaitFor("id:settings-kaji-tools-switch", 3*time.Second)
 	app.WaitFor("id:settings-tool-group-orchestration", 3*time.Second)
 
+	// The group switches stay disabled until the daemon's config, which turns Kaji tools on, has loaded.
+	app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:settings-tool-group-browser") })
+
 	// Turning a group off persists it in the daemon config.
 	app.Press("id:settings-tool-group-browser")
-	deadline := time.Now().Add(5 * time.Second)
-	for d.Config().KajiToolGroupEnabled(protocol.KajiToolGroupBrowser) {
-		if time.Now().After(deadline) {
-			t.Fatal("browser tool group was not disabled in the daemon config")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	app.WaitUntil(5*time.Second, func() bool { return !d.Config().KajiToolGroupEnabled(protocol.KajiToolGroupBrowser) })
+	// The next change is built on the app's copy of the config, so the saved one must be back in the app before it: the switch shows it off.
+	app.WaitUntil(5*time.Second, func() bool { return !app.Find("id:settings-tool-group-browser").Props.Checked })
 	app.Settle()
 	app.Screenshot("agent-mcp-orchestration/settings-host")
 
 	// Turning Kaji tools off persists too; the group switches stay visible but disabled.
 	app.Press("id:settings-kaji-tools-switch")
-	deadline = time.Now().Add(5 * time.Second)
-	for d.Config().InjectKajiTools {
-		if time.Now().After(deadline) {
-			t.Fatal("Kaji tools were not disabled in the daemon config")
-		}
-		time.Sleep(20 * time.Millisecond)
+	app.WaitUntil(5*time.Second, func() bool { return !d.Config().InjectKajiTools })
+	app.WaitUntil(5*time.Second, func() bool { return !app.Enabled("id:settings-tool-group-orchestration") })
+	if d.Config().KajiToolGroupEnabled(protocol.KajiToolGroupBrowser) {
+		t.Fatal("turning Kaji tools off turned the browser tool group back on")
 	}
-	app.WaitFor("id:settings-tool-group-orchestration", 3*time.Second)
 }
 
 func TestKajiRewindRestoresPrompt(t *testing.T) {
@@ -1930,15 +1926,13 @@ func TestKajiBrowserToolsVisualAcceptance(t *testing.T) {
 		}
 	}()
 	app.WaitFor("id:browser-tab-3", 10*time.Second)
-	for i := 0; i < 2; i++ {
-		select {
-		case res := <-results:
-			if !res.OK {
-				t.Fatalf("browser tool failed: %+v", res.Error)
-			}
-		case <-time.After(20 * time.Second):
-			t.Fatal("browser tool did not answer")
+	// The app answers each tool command on its UI goroutine, so the test keeps settling it while it waits: blocking here would leave the resize unanswered until the broker gives up on it.
+	for answered := 0; answered < 2; {
+		app.WaitUntil(20*time.Second, func() bool { return len(results) > 0 })
+		if res := <-results; !res.OK {
+			t.Fatalf("browser tool failed: %+v", res.Error)
 		}
+		answered++
 	}
 	app.Press("id:browser-tab-3")
 	app.WaitFor("id:browser-viewport-reset", 3*time.Second)
@@ -2593,6 +2587,8 @@ func TestKajiArchiveUndoKeepsWorktree(t *testing.T) {
 	if _, err := os.Stat(wt); err != nil {
 		t.Fatalf("worktree removed while undo is still offered: %v", err)
 	}
+	// The daemon's push can take the row away before the archive call's reply shows the toast that offers Undo.
+	app.WaitFor("text:Undo", 5*time.Second)
 	app.Press("text:Undo")
 	app.WaitFor(row, 5*time.Second)
 	// The undo window is the archive toast's lifetime, which runs on the app's clock.

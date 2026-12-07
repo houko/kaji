@@ -968,6 +968,9 @@ func TestKajiBotGroupChatVisual(t *testing.T) {
 	app.WaitFor("id:new-bot-group-dialog", 5*time.Second)
 	app.Type("id:new-bot-group-name", "发布评审群")
 	app.Type("id:new-bot-group-desc", "代码审查与安全审计协同把关每次发版")
+	// The dialog lists the members from the bots the app loads after connecting, which can land after the dialog opens.
+	app.WaitFor("id:bot-group-member-pr-review", 5*time.Second)
+	app.WaitFor("id:bot-group-member-security-check", 5*time.Second)
 	app.Press("id:bot-group-member-pr-review")
 	app.Press("id:bot-group-member-security-check")
 	app.WaitFor("id:new-bot-group-lead", 5*time.Second)

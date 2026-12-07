@@ -58,6 +58,8 @@ func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) {
 		t.Helper()
 		ui.WaitUntil(5*time.Second, func() bool { return d.Config().KeepAwake == want })
 	}
+	// The selector shows the config's mode at once but stays disabled until the daemon's keep-awake status arrives.
+	ui.WaitUntil(5*time.Second, func() bool { return ui.Enabled("id:settings-daemon-keep-awake") })
 	ui.Press("id:settings-daemon-keep-awake")
 	ui.Press("id:settings-daemon-keep-awake-0")
 	waitKeepAwakeMode(protocol.KeepAwakeOff)
@@ -102,6 +104,7 @@ func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) {
 		ui.Press("id:settings-nav-general")
 		ui.WaitFor("id:settings-page-general", 3*time.Second)
 		ui.Press("id:sidebar-notices")
+		ui.WaitFor("id:sidebar-keep-awake", 5*time.Second)
 		ui.Press("id:sidebar-keep-awake")
 		ui.WaitForGone("id:sidebar-keep-awake", 3*time.Second)
 		ui.WaitFor("id:settings-page-daemon >> id:settings-item-daemon.keep-awake", 3*time.Second)
