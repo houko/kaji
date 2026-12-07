@@ -297,7 +297,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 				if app.OpenFilePath.GetUntracked() == oldRel {
 					app.OpenFile(newRel)
 				}
-				app.NotifyInfo("Renamed to " + newRel)
+				app.NotifyInfo(locales.ExplorerRenamed(cx, newRel))
 				refreshTree()
 			})
 			app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
@@ -323,7 +323,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 						app.CloseOpenFile(t.Path)
 					}
 				}
-				app.NotifyInfo("Deleted " + rel)
+				app.NotifyInfo(locales.ExplorerDeleted(cx, rel))
 				refreshTree()
 			})
 			app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
@@ -355,7 +355,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			})
 		})
 		app.ActivePane.Set(state.PaneChat)
-		app.NotifyInfo("Attached " + e.Name)
+		app.NotifyInfo(locales.ExplorerAttached(cx, e.Name))
 		if v.OnNavigate != nil {
 			v.OnNavigate()
 		}
@@ -756,7 +756,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 																						LabelFunc: func() string { return locales.ExplorerCopyURL(cx) },
 																						OnPress: func() {
 																							cx.SetClipboard(p.URL)
-																							app.NotifyInfo("Copied " + p.URL)
+																							app.NotifyInfo(locales.ShellCopied(cx, p.URL))
 																						},
 																					},
 																				},
@@ -1004,7 +1004,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 						OnSelect: func() {
 							d.openMenuPath.Set("")
 							cx.SetClipboard(e.Path)
-							app.NotifyInfo("Copied " + e.Path)
+							app.NotifyInfo(locales.ShellCopied(cx, e.Path))
 						},
 					},
 					ui.MenuItem{

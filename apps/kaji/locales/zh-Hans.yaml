@@ -60,6 +60,12 @@ hostConnecting:
   message: 连接中...
 hostDisconnected:
   message: 已断开
+daemonNotConnected:
+  message: "尚未连接到守护进程"
+hostPairedFromLink:
+  message: "已通过链接配对新主机"
+hostSwitched:
+  message: "已切换到主机 {name}"
 hostError:
   message: 连接出错
 hostAdd:
@@ -142,6 +148,8 @@ agentRewind:
   message: 回退
 agentFork:
   message: 分叉
+agentForked:
+  message: "已分叉智能体：{title}"
 agentArchive:
   message: 归档
 titleRegenerate:
@@ -982,6 +990,8 @@ profilesPromptPlaceholder:
   message: 系统提示词指令…
 profilesApply:
   message: 应用
+profileApplied:
+  message: "已应用配置 {name}"
 skillsTitle:
   message: 已发现技能
 skillsSubtitle:
@@ -1030,6 +1040,12 @@ pushSubtitle:
   message: 管理已注册的移动端 Expo/Webhook 推送设备并发送测试通知。
 pushSendTest:
   message: 发送测试推送
+pushTestSent:
+  message: "{count, plural, =0 {没有设备收到测试推送} other {已向 # 台设备发送测试推送}}"
+pushTestTitle:
+  message: "Kaji 测试"
+pushTestBody:
+  message: "推送通知工作正常。"
 pushDeviceRegistered:
   message: 推送设备已注册
 pushDevicesEmpty:
@@ -1148,6 +1164,12 @@ rewindModeBoth:
   message: 同时回退对话与文件
 rewindConfirmBtn:
   message: 立即回退
+rewindDoneConversation:
+  message: "已回退对话"
+rewindDoneFiles:
+  message: "已回退文件"
+rewindDoneBoth:
+  message: "已回退对话与文件"
 subagentsTitle:
   message: 子智能体
 modelBrowserTitle:
@@ -1170,12 +1192,30 @@ paletteSnooze:
   message: "稍后…"
 paletteNothingToRewind:
   message: "没有可回退到的提示"
+chatNothingToExport:
+  message: "没有可导出的对话"
+composerFreshConversation:
+  message: "已开始新对话"
+composerHandedOff:
+  message: "已交接给 {provider}"
+composerModeSet:
+  message: "模式已切换为 {mode}"
+slashCommandRan:
+  message: "已执行 /{command}"
 importSessionPlaceholder:
   message: 按标题、提供商或路径筛选历史会话…
 voiceOverlayTitle:
   message: 实时语音对话
 voiceStateListening:
   message: 正在聆听…
+voiceListeningToast:
+  message: "正在聆听…请对着麦克风说话"
+voiceDictationFallback:
+  message: "语音听写已开启，但此设备不支持系统语音识别"
+voiceAudioInvalid:
+  message: "收到的语音音频无效：{error}"
+voicePlaybackFailed:
+  message: "无法播放音频：{error}"
 voiceStateThinking:
   message: 智能体思考中…
 voiceStateSpeaking:
@@ -1220,10 +1260,16 @@ archiveDeleteWorktree:
   message: 归档并删除 Worktree
 archiveAnyway:
   message: 仍然归档
+providerCustomAdded:
+  message: "已添加自定义 ACP 提供商 {provider}"
 providerCustomBinary:
   message: 自定义可执行文件路径
 providerInstallRun:
   message: 安装 / 更新
+providerInstallRunning:
+  message: "正在运行：{command}"
+providerInstalled:
+  message: "已安装 {provider}"
 providerInstallOutput:
   message: 安装日志输出
 lightboxTitle:
@@ -1256,6 +1302,8 @@ archivedWorkspaceBanner:
   message: 此工作区已归档，恢复后可继续开发。
 actionUnarchive:
   message: 恢复工作区
+workspaceRestored:
+  message: "已恢复工作区 {title}"
 chatFindPlaceholder:
   message: 在当前对话中查找…
 chatExportMarkdown:
@@ -1346,6 +1394,8 @@ explorerRevealFinder:
   message: 在访达 / 文件管理器中显示
 chatDropFilesTitle:
   message: 松开即可附加文件
+chatFilesAttached:
+  message: "{count, plural, other {已添加 # 个附件}}"
 chatDropFilesHint:
   message: 图片与源码文件将自动上传并附加到当前智能体对话
 navFleet:
@@ -1619,6 +1669,10 @@ sidebarNotices:
   message: "通知"
 arenaTitle:
   message: 并行 Worktree 竞技场
+arenaPromptRequired:
+  message: "请输入提示词以启动竞技场"
+arenaWorkspaceRequired:
+  message: "请先创建或选择一个基础工作区"
 arenaSubtitle:
   message: 将同一条指令并发派发到多个独立 Git Worktree，对比结果后一键合并胜出分支。
 arenaBaseRepo:
@@ -2325,6 +2379,8 @@ gitRenameBranch:
   message: 重命名分支
 gitBranchRenamed:
   message: "分支已重命名为 {branch}"
+gitBranchSwitched:
+  message: "已切换到分支 {branch}"
 gitArchiveWorkspace:
   message: 归档工作区
 gitShip:
@@ -2713,6 +2769,10 @@ fileChangedOnDisk:
   message: 磁盘上的文件已更改
 fileDeletedOnDisk:
   message: 文件已从磁盘删除
+fileSaved:
+  message: "已保存 {path}"
+filesSaved:
+  message: "{count, plural, other {已保存 # 个文件}}"
 fileConflictDescription:
   message: 本地内容已保留。请选择要保留的版本。
 filePreservedDescription:
@@ -2743,6 +2803,12 @@ explorerDuplicate:
   message: 创建副本
 explorerDuplicated:
   message: "已复制为 {path}"
+explorerAttached:
+  message: "已添加附件 {name}"
+explorerDeleted:
+  message: "已删除 {path}"
+explorerRenamed:
+  message: "已重命名为 {path}"
 explorerFilterFiles:
   message: 筛选文件...
 explorerNoMatches:
@@ -3435,6 +3501,8 @@ composerSendAndNew:
   message: 发送并新建智能体
 composerSendSteer:
   message: 引导进行中的回合
+agentSteered:
+  message: "已引导进行中的回合"
 composerSteerQueued:
   message: 附件无法加入进行中的回合，消息已排队
 composerBackgroundStarted:
@@ -4318,6 +4386,8 @@ dirSyncTarget:
   message: 目标目录
 dirSyncRun:
   message: 同步
+dirSyncDone:
+  message: "已复制 {copied} 个，更新 {updated} 个"
 arenaSwitchProvider:
   message: 切换提供商
 arenaRemoveLane:
@@ -4514,3 +4584,17 @@ botsGroupMemoryPlaceholder:
   message: "# 群组共享记忆\n\n- 记录本群组所有机器人共享的决策、约定和上下文。"
 projectsWorktreeSetupPlaceholder:
   message: 例如 npm install
+usageStatusOk:
+  message: "正常"
+usageStatusUnavailable:
+  message: "不可用"
+usageStatusError:
+  message: "出错"
+usagePlanLocalHistory:
+  message: "本地记录"
+usageErrorNoCredentials:
+  message: "这台电脑上未登录"
+usageErrorNotInstalled:
+  message: "未安装"
+usageErrorNoQuota:
+  message: "未报告用量配额"

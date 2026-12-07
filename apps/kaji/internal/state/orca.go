@@ -182,7 +182,7 @@ func (s *AppState) LaunchArena(req protocol.ArenaLaunchRequest) { s.launchArena(
 func (s *AppState) launchArena(req protocol.ArenaLaunchRequest, open bool) {
 	cl := s.Client()
 	if cl == nil {
-		s.NotifyError("Not connected to daemon")
+		s.NotifyError(locales.DaemonNotConnected(s.Scope))
 		return
 	}
 	go func() {

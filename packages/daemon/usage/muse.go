@@ -61,7 +61,7 @@ func (s *Service) probeMuse(ctx context.Context, agg localAgg) protocol.UsageSna
 	snap := baseSnap("muse", "Muse Code", agg)
 	bin, err := exec.LookPath(s.binary("muse"))
 	if err != nil {
-		return fallbackLocal(snap, agg, "Muse Code is not installed")
+		return fallbackLocal(snap, agg, protocol.UsageErrorNotInstalled, "Muse Code is not installed")
 	}
 	conn, err := msp.Start(msp.Options{Binary: bin, Timeout: 3 * time.Second})
 	if err != nil {
@@ -87,7 +87,7 @@ func (s *Service) probeMuse(ctx context.Context, agg localAgg) protocol.UsageSna
 	}
 	obs, ok := MuseObservation(u)
 	if !ok {
-		return fallbackLocal(snap, agg, "No usage quota reported")
+		return fallbackLocal(snap, agg, protocol.UsageErrorNoQuota, "No usage quota reported")
 	}
 	snap.Status = "ok"
 	snap.Plan = obs.Plan
@@ -233,7 +233,7 @@ func (s *Service) probeAntigravity(ctx context.Context, agg localAgg, force bool
 	}
 	bin, err := exec.LookPath(s.binary("agy"))
 	if err != nil {
-		return fallbackLocal(snap, agg, "Antigravity (agy) is not installed")
+		return fallbackLocal(snap, agg, protocol.UsageErrorNotInstalled, "Antigravity (agy) is not installed")
 	}
 	out, err := exec.CommandContext(ctx, bin, "-p", "/usage", "--output-format", "json").Output()
 	if err != nil {
@@ -243,7 +243,7 @@ func (s *Service) probeAntigravity(ctx context.Context, agg localAgg, force bool
 	}
 	windows, err := parseAntigravityUsage(out)
 	if errors.Is(err, errAntigravityAPIKey) {
-		return fallbackLocal(snap, agg, err.Error())
+		return fallbackLocal(snap, agg, "", err.Error())
 	}
 	if err != nil {
 		snap.Status = "error"

@@ -63,6 +63,12 @@ hostConnecting:
   message: Connecting...
 hostDisconnected:
   message: Disconnected
+daemonNotConnected:
+  message: "Not connected to a daemon"
+hostPairedFromLink:
+  message: "Paired a new host from the link"
+hostSwitched:
+  message: "Switched to host {name}"
 hostError:
   message: Connection error
 hostAdd:
@@ -145,6 +151,8 @@ agentRewind:
   message: Rewind
 agentFork:
   message: Fork
+agentForked:
+  message: "Forked agent: {title}"
 agentArchive:
   message: Archive
 titleRegenerate:
@@ -994,6 +1002,8 @@ profilesPromptPlaceholder:
   message: System prompt instructions…
 profilesApply:
   message: Apply
+profileApplied:
+  message: "Applied profile {name}"
 skillsTitle:
   message: Discovered Skills
 skillsSubtitle:
@@ -1042,6 +1052,12 @@ pushSubtitle:
   message: Manage registered mobile Expo/webhook push devices and send test alerts.
 pushSendTest:
   message: Send Test Push
+pushTestSent:
+  message: "{count, plural, =0 {No devices received the test push} one {Test push sent to # device} other {Test push sent to # devices}}"
+pushTestTitle:
+  message: "Kaji test"
+pushTestBody:
+  message: "Push notifications are working."
 pushDeviceRegistered:
   message: Push device registered
 pushDevicesEmpty:
@@ -1160,6 +1176,12 @@ rewindModeBoth:
   message: Both conversation and files
 rewindConfirmBtn:
   message: Rewind Now
+rewindDoneConversation:
+  message: "Rewound the conversation"
+rewindDoneFiles:
+  message: "Rewound the files"
+rewindDoneBoth:
+  message: "Rewound the conversation and files"
 subagentsTitle:
   message: Subagents
 modelBrowserTitle:
@@ -1182,12 +1204,30 @@ paletteSnooze:
   message: "Snooze…"
 paletteNothingToRewind:
   message: "No prompt to rewind to"
+chatNothingToExport:
+  message: "No conversation to export"
+composerFreshConversation:
+  message: "Started a fresh conversation"
+composerHandedOff:
+  message: "Handed off to {provider}"
+composerModeSet:
+  message: "Mode set to {mode}"
+slashCommandRan:
+  message: "Ran /{command}"
 importSessionPlaceholder:
   message: Filter sessions by title, provider, or path…
 voiceOverlayTitle:
   message: Realtime Voice Session
 voiceStateListening:
   message: Listening…
+voiceListeningToast:
+  message: "Listening… speak into your microphone"
+voiceDictationFallback:
+  message: "Voice dictation is on, but native speech recognition isn't available here"
+voiceAudioInvalid:
+  message: "Received invalid speech audio: {error}"
+voicePlaybackFailed:
+  message: "Couldn't play audio: {error}"
 voiceStateThinking:
   message: Agent thinking…
 voiceStateSpeaking:
@@ -1232,10 +1272,16 @@ archiveDeleteWorktree:
   message: Archive & delete worktree
 archiveAnyway:
   message: Archive anyway
+providerCustomAdded:
+  message: "Added custom ACP provider {provider}"
 providerCustomBinary:
   message: Binary path override
 providerInstallRun:
   message: Install / Update
+providerInstallRunning:
+  message: "Running: {command}"
+providerInstalled:
+  message: "Installed {provider}"
 providerInstallOutput:
   message: Installation Output
 lightboxTitle:
@@ -1268,6 +1314,8 @@ archivedWorkspaceBanner:
   message: This workspace is archived. Restore it to resume active work.
 actionUnarchive:
   message: Restore workspace
+workspaceRestored:
+  message: "Restored workspace {title}"
 chatFindPlaceholder:
   message: Find in conversation…
 chatExportMarkdown:
@@ -1359,6 +1407,8 @@ explorerRevealFinder:
   message: Reveal in file manager
 chatDropFilesTitle:
   message: Drop files to attach
+chatFilesAttached:
+  message: "{count, plural, one {Attached # file} other {Attached # files}}"
 chatDropFilesHint:
   message: Images and source files will be uploaded to the active agent
 navFleet:
@@ -1636,6 +1686,10 @@ sidebarNotices:
   description: "Button beside the host switcher listing the host's notices."
 arenaTitle:
   message: Parallel Worktree Arena
+arenaPromptRequired:
+  message: "Enter a prompt to launch the arena lanes"
+arenaWorkspaceRequired:
+  message: "Create or select a base workspace first"
 arenaSubtitle:
   message: Broadcast one prompt to multiple isolated Git worktrees simultaneously, then compare diffs and adopt the best result.
 arenaBaseRepo:
@@ -2361,6 +2415,8 @@ gitRenameBranch:
   message: Rename branch
 gitBranchRenamed:
   message: "Renamed branch to {branch}"
+gitBranchSwitched:
+  message: "Switched to branch {branch}"
 gitArchiveWorkspace:
   message: Archive workspace
 gitShip:
@@ -2749,6 +2805,10 @@ fileChangedOnDisk:
   message: Changed on disk
 fileDeletedOnDisk:
   message: File deleted on disk
+fileSaved:
+  message: "Saved {path}"
+filesSaved:
+  message: "{count, plural, one {Saved # file} other {Saved # files}}"
 fileConflictDescription:
   message: The local buffer was preserved. Choose which version to keep.
 filePreservedDescription:
@@ -2779,6 +2839,12 @@ explorerDuplicate:
   message: Duplicate
 explorerDuplicated:
   message: "Duplicated as {path}"
+explorerAttached:
+  message: "Attached {name}"
+explorerDeleted:
+  message: "Deleted {path}"
+explorerRenamed:
+  message: "Renamed to {path}"
 explorerFilterFiles:
   message: Filter files...
 explorerNoMatches:
@@ -3472,6 +3538,8 @@ composerSendAndNew:
   message: Send and start new agent
 composerSendSteer:
   message: Steer running turn
+agentSteered:
+  message: "Steered the running turn"
 composerSteerQueued:
   message: Attachments cannot join a running turn, so the message was queued
 composerBackgroundStarted:
@@ -4377,6 +4445,8 @@ dirSyncTarget:
   message: Target
 dirSyncRun:
   message: Sync
+dirSyncDone:
+  message: "{copied} copied, {updated} updated"
 arenaSwitchProvider:
   message: Switch Provider
 arenaRemoveLane:
@@ -4576,3 +4646,17 @@ botsGroupMemoryPlaceholder:
   message: "# Shared Group Memory\n\n- Record shared decisions, conventions, and context for all bots in this group."
 projectsWorktreeSetupPlaceholder:
   message: e.g. npm install
+usageStatusOk:
+  message: "OK"
+usageStatusUnavailable:
+  message: "Unavailable"
+usageStatusError:
+  message: "Error"
+usagePlanLocalHistory:
+  message: "Local history"
+usageErrorNoCredentials:
+  message: "Not signed in on this computer"
+usageErrorNotInstalled:
+  message: "Not installed"
+usageErrorNoQuota:
+  message: "No quota reported"

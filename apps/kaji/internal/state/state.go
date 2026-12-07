@@ -1383,7 +1383,7 @@ func (s *AppState) sendComposerPrompt(text string, how sendMode) {
 	// Built-in client slash commands
 	if strings.HasPrefix(text, "/") {
 		if s.Client() == nil {
-			s.NotifyError("Not connected to a daemon")
+			s.NotifyError(locales.DaemonNotConnected(s.Scope))
 			return
 		}
 		// Clear first: a client command may switch the composer to another agent's draft.
@@ -1416,7 +1416,7 @@ func (s *AppState) handleSlashCommand(text string) bool {
 			if agID := s.SelectedAgentID.GetUntracked(); agID != "" {
 				s.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: agID, Mode: mode})
 			}
-			s.NotifyInfo("Mode set to " + mode)
+			s.NotifyInfo(locales.ComposerModeSet(s.Scope, mode))
 			return true
 		}
 	case "/handoff":
@@ -1426,7 +1426,7 @@ func (s *AppState) handleSlashCommand(text string) bool {
 			if agID := s.SelectedAgentID.GetUntracked(); agID != "" {
 				s.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: agID, Provider: target})
 			}
-			s.NotifyInfo("Handed off to " + target)
+			s.NotifyInfo(locales.ComposerHandedOff(s.Scope, target))
 			return true
 		}
 	case "/goal":
@@ -1470,7 +1470,7 @@ func (s *AppState) handleSlashCommand(text string) bool {
 		if agID := s.SelectedAgentID.GetUntracked(); agID != "" {
 			s.ReplaceAgentWithDraft(agID)
 		}
-		s.NotifyInfo("Started fresh conversation")
+		s.NotifyInfo(locales.ComposerFreshConversation(s.Scope))
 		return true
 	case "/compact":
 		if agID := s.SelectedAgentID.GetUntracked(); agID != "" {
@@ -1497,16 +1497,16 @@ func (s *AppState) handleSlashCommand(text string) bool {
 	case "/export":
 		s.ExportActiveConversation(func(md string) {
 			if md == "" {
-				s.NotifyError("No conversation to export")
+				s.NotifyError(locales.ChatNothingToExport(s.Scope))
 				return
 			}
 			s.Scope.SetClipboard(md)
-			s.NotifyInfo("Exported conversation Markdown to clipboard")
+			s.NotifyInfo(locales.ChatExportedToast(s.Scope))
 		})
 		return true
 	case "/rewind":
 		if !s.RewindLastPrompt() {
-			s.NotifyError("No user turns available to rewind")
+			s.NotifyError(locales.PaletteNothingToRewind(s.Scope))
 		}
 		return true
 	case "/diagnostics":
@@ -1549,7 +1549,7 @@ func (s *AppState) handleSlashCommand(text string) bool {
 					} else if strings.TrimSpace(res.Stdout) != "" {
 						s.NotifyInfo(res.Stdout)
 					} else {
-						s.NotifyInfo("Executed /" + wantName)
+						s.NotifyInfo(locales.SlashCommandRan(s.Scope, wantName))
 					}
 				})
 			}()
@@ -1608,7 +1608,7 @@ func (s *AppState) SteerActiveAgent(text string) {
 		}
 		s.Scope.Post(func() {
 			s.upsertAgent(ag)
-			s.NotifyInfo("Steered active turn")
+			s.NotifyInfo(locales.AgentSteered(s.Scope))
 		})
 	}()
 }
@@ -1629,7 +1629,7 @@ func (s *AppState) SwitchWorkspaceBranch(branch string, create bool) {
 			return
 		}
 		s.Scope.Post(func() {
-			s.NotifyInfo("Switched to branch " + branch)
+			s.NotifyInfo(locales.GitBranchSwitched(s.Scope, branch))
 			s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 		})
 	}()
@@ -1651,7 +1651,7 @@ func (s *AppState) UnarchiveWorkspace(id string) {
 		}
 		s.Scope.Post(func() {
 			s.upsertWorkspace(ws)
-			s.NotifyInfo("Restored workspace " + ws.Title)
+			s.NotifyInfo(locales.WorkspaceRestored(s.Scope, ws.Title))
 		})
 	}()
 }
@@ -1820,7 +1820,7 @@ func (s *AppState) ForkAgent(agentID string, atSeq int64) {
 		s.Scope.Post(func() {
 			s.upsertAgent(forked)
 			s.SelectAgent(forked.ID)
-			s.NotifyInfo("Forked agent: " + forked.Title)
+			s.NotifyInfo(locales.AgentForked(s.Scope, forked.Title))
 		})
 	}()
 }
@@ -1830,7 +1830,7 @@ func (s *AppState) CreateDemoWorkspace() {
 	go func() {
 		cl := s.WaitClient(5 * time.Second)
 		if cl == nil {
-			s.Scope.Post(func() { s.NotifyError("Daemon not connected yet") })
+			s.Scope.Post(func() { s.NotifyError(locales.DaemonNotConnected(s.Scope)) })
 			return
 		}
 		dir := filepath.Join(os.TempDir(), "kaji-demo-"+uuid.NewString()[:6])

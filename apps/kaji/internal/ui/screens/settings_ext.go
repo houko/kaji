@@ -1040,7 +1040,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 											app.NotifyError(err.Error())
 											return
 										}
-										app.NotifyInfo(fmt.Sprintf("%d copied, %d updated", len(res.Copied), len(res.Updated)))
+										app.NotifyInfo(locales.DirSyncDone(cx, strconv.Itoa(len(res.Copied)), strconv.Itoa(len(res.Updated))))
 									})
 								}()
 							},
@@ -1109,16 +1109,17 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 								if cl == nil {
 									return
 								}
+								title, body := locales.PushTestTitle(cx), locales.PushTestBody(cx)
 								go func() {
 									ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 									defer cancel()
-									sent, err := cl.TestPushNotification(ctx, "Kaji Test", "Push notifications are active.")
+									sent, err := cl.TestPushNotification(ctx, title, body)
 									app.Scope.Post(func() {
 										if err != nil {
 											app.NotifyError(err.Error())
 											return
 										}
-										app.NotifyInfo(fmt.Sprintf("%d", sent))
+										app.NotifyInfo(locales.PushTestSent(cx, sent))
 									})
 								}()
 							},

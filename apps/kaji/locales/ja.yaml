@@ -60,6 +60,12 @@ hostConnecting:
   message: 接続中...
 hostDisconnected:
   message: 切断済み
+daemonNotConnected:
+  message: "デーモンに接続されていません"
+hostPairedFromLink:
+  message: "リンクから新しいホストをペアリングしました"
+hostSwitched:
+  message: "ホスト {name} に切り替えました"
 hostError:
   message: 接続エラー
 hostAdd:
@@ -142,6 +148,8 @@ agentRewind:
   message: 巻き戻し
 agentFork:
   message: フォーク
+agentForked:
+  message: "エージェントをフォークしました: {title}"
 agentArchive:
   message: アーカイブ
 titleRegenerate:
@@ -982,6 +990,8 @@ profilesPromptPlaceholder:
   message: システムプロンプト指示…
 profilesApply:
   message: 適用
+profileApplied:
+  message: "プロファイル {name} を適用しました"
 skillsTitle:
   message: 検出済みスキル
 skillsSubtitle:
@@ -1030,6 +1040,12 @@ pushSubtitle:
   message: 登録済みのモバイル Expo/Webhook 通知デバイスを管理し、テスト通知を送信します。
 pushSendTest:
   message: テスト通知を送信
+pushTestSent:
+  message: "{count, plural, =0 {テスト通知を受け取ったデバイスはありません} other {# 台のデバイスにテスト通知を送信しました}}"
+pushTestTitle:
+  message: "Kaji テスト"
+pushTestBody:
+  message: "プッシュ通知は正常に動作しています。"
 pushDeviceRegistered:
   message: プッシュデバイスを登録しました
 pushDevicesEmpty:
@@ -1148,6 +1164,12 @@ rewindModeBoth:
   message: 会話とファイルの両方
 rewindConfirmBtn:
   message: 巻き戻しを実行
+rewindDoneConversation:
+  message: "会話を巻き戻しました"
+rewindDoneFiles:
+  message: "ファイルを巻き戻しました"
+rewindDoneBoth:
+  message: "会話とファイルを巻き戻しました"
 subagentsTitle:
   message: サブエージェント
 modelBrowserTitle:
@@ -1170,12 +1192,30 @@ paletteSnooze:
   message: "スヌーズ…"
 paletteNothingToRewind:
   message: "巻き戻せるプロンプトがありません"
+chatNothingToExport:
+  message: "書き出せる会話がありません"
+composerFreshConversation:
+  message: "新しい会話を始めました"
+composerHandedOff:
+  message: "{provider} に引き継ぎました"
+composerModeSet:
+  message: "モードを {mode} に設定しました"
+slashCommandRan:
+  message: "/{command} を実行しました"
 importSessionPlaceholder:
   message: タイトル・プロバイダー・パスで絞り込み…
 voiceOverlayTitle:
   message: リアルタイム音声セッション
 voiceStateListening:
   message: 聞き取り中…
+voiceListeningToast:
+  message: "聞き取り中…マイクに向かって話してください"
+voiceDictationFallback:
+  message: "音声入力をオンにしましたが、この環境ではネイティブの音声認識を使えません"
+voiceAudioInvalid:
+  message: "受信した音声データが無効です: {error}"
+voicePlaybackFailed:
+  message: "音声を再生できません: {error}"
 voiceStateThinking:
   message: 思考中…
 voiceStateSpeaking:
@@ -1220,10 +1260,16 @@ archiveDeleteWorktree:
   message: アーカイブして Worktree を削除
 archiveAnyway:
   message: それでもアーカイブ
+providerCustomAdded:
+  message: "カスタム ACP プロバイダー {provider} を追加しました"
 providerCustomBinary:
   message: バイナリパス上書き
 providerInstallRun:
   message: インストール / 更新
+providerInstallRunning:
+  message: "実行中: {command}"
+providerInstalled:
+  message: "{provider} をインストールしました"
 providerInstallOutput:
   message: インストールログ
 lightboxTitle:
@@ -1256,6 +1302,8 @@ archivedWorkspaceBanner:
   message: このワークスペースはアーカイブ済みです。復元すると作業を再開できます。
 actionUnarchive:
   message: ワークスペースを復元
+workspaceRestored:
+  message: "ワークスペース {title} を復元しました"
 chatFindPlaceholder:
   message: 会話内を検索…
 chatExportMarkdown:
@@ -1346,6 +1394,8 @@ explorerRevealFinder:
   message: ファイルマネージャーで表示
 chatDropFilesTitle:
   message: ファイルをドロップして添付
+chatFilesAttached:
+  message: "{count, plural, other {# 件のファイルを添付しました}}"
 chatDropFilesHint:
   message: 画像やソースファイルがアクティブなエージェントに添付されます
 navFleet:
@@ -1619,6 +1669,10 @@ sidebarNotices:
   message: "お知らせ"
 arenaTitle:
   message: 並列 Worktree アリーナ
+arenaPromptRequired:
+  message: "アリーナを開始するにはプロンプトを入力してください"
+arenaWorkspaceRequired:
+  message: "先にベースとなるワークスペースを作成または選択してください"
 arenaSubtitle:
   message: 1つのプロンプトを複数の独立した Git Worktree に同時配信し、差分を比較して最良の結果をマージします。
 arenaBaseRepo:
@@ -2325,6 +2379,8 @@ gitRenameBranch:
   message: ブランチ名を変更
 gitBranchRenamed:
   message: "ブランチ名を {branch} に変更しました"
+gitBranchSwitched:
+  message: "ブランチ {branch} に切り替えました"
 gitArchiveWorkspace:
   message: ワークスペースをアーカイブ
 gitShip:
@@ -2713,6 +2769,10 @@ fileChangedOnDisk:
   message: ディスク上で変更されました
 fileDeletedOnDisk:
   message: ファイルはディスク上から削除されました
+fileSaved:
+  message: "{path} を保存しました"
+filesSaved:
+  message: "{count, plural, other {# 件のファイルを保存しました}}"
 fileConflictDescription:
   message: ローカルの内容は保持されています。残すバージョンを選択してください。
 filePreservedDescription:
@@ -2743,6 +2803,12 @@ explorerDuplicate:
   message: 複製
 explorerDuplicated:
   message: "{path} として複製しました"
+explorerAttached:
+  message: "{name} を添付しました"
+explorerDeleted:
+  message: "{path} を削除しました"
+explorerRenamed:
+  message: "{path} に名前を変更しました"
 explorerFilterFiles:
   message: ファイルを絞り込み...
 explorerNoMatches:
@@ -3435,6 +3501,8 @@ composerSendAndNew:
   message: 送信して新しいエージェントを開始
 composerSendSteer:
   message: 実行中のターンに指示
+agentSteered:
+  message: "実行中のターンに指示しました"
 composerSteerQueued:
   message: 添付は実行中のターンに加えられないため、メッセージをキューに追加しました
 composerBackgroundStarted:
@@ -4318,6 +4386,8 @@ dirSyncTarget:
   message: 同期先
 dirSyncRun:
   message: 同期
+dirSyncDone:
+  message: "{copied} 件コピー、{updated} 件更新しました"
 arenaSwitchProvider:
   message: プロバイダー切替
 arenaRemoveLane:
@@ -4514,3 +4584,17 @@ botsGroupMemoryPlaceholder:
   message: "# グループ共有メモリ\n\n- このグループのすべてのボットが共有する決定事項、規約、コンテキストを記録します。"
 projectsWorktreeSetupPlaceholder:
   message: "例: npm install"
+usageStatusOk:
+  message: "正常"
+usageStatusUnavailable:
+  message: "利用不可"
+usageStatusError:
+  message: "エラー"
+usagePlanLocalHistory:
+  message: "ローカル履歴"
+usageErrorNoCredentials:
+  message: "このコンピューターでサインインしていません"
+usageErrorNotInstalled:
+  message: "未インストール"
+usageErrorNoQuota:
+  message: "使用量の上限が報告されていません"

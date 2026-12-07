@@ -189,7 +189,7 @@ func (s *AppState) SendSideChatPrompt(id, text string, restore func(string)) {
 	}
 	cl := s.Client()
 	if cl == nil {
-		s.NotifyError("Not connected to a daemon")
+		s.NotifyError(locales.DaemonNotConnected(s.Scope))
 		restore(text)
 		return
 	}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
 
@@ -137,7 +138,7 @@ func (s *AppState) ApplyProfile(p protocol.AgentProfile) {
 			ProviderOptions: p.ProviderOptions,
 		})
 	}
-	s.NotifyInfo("Applied profile: " + p.Name)
+	s.NotifyInfo(locales.ProfileApplied(s.Scope, p.Name))
 }
 
 // RefreshUsage fetches provider quota, token, and spend usage across all sources.
@@ -319,14 +320,14 @@ func (s *AppState) ToggleVoiceDictation(cx *core.Scope) {
 			return
 		}
 		s.VoiceRecording.Set(true)
-		s.NotifyInfo("Voice dictation active (native speech unavailable on this target)")
+		s.NotifyInfo(locales.VoiceDictationFallback(s.Scope))
 		return
 	}
 	s.mu.Lock()
 	s.speechSession = sess
 	s.mu.Unlock()
 	s.VoiceRecording.Set(true)
-	s.NotifyInfo("Listening… speak into your microphone")
+	s.NotifyInfo(locales.VoiceListeningToast(s.Scope))
 }
 
 // SpeakText asks the daemon TTS engine (OpenAI TTS / macOS say / espeak) to speak text aloud,
@@ -347,12 +348,12 @@ func (s *AppState) SpeakText(text string) {
 		if res.AudioBase64 != "" {
 			wavBytes, derr := base64.StdEncoding.DecodeString(res.AudioBase64)
 			if derr != nil {
-				s.Scope.Post(func() { s.NotifyError("invalid TTS WAV payload: " + derr.Error()) })
+				s.Scope.Post(func() { s.NotifyError(locales.VoiceAudioInvalid(s.Scope, derr.Error())) })
 				return
 			}
 			s.Scope.Post(func() {
 				if perr := s.PlayWAVBytes(wavBytes); perr != nil {
-					s.NotifyError("audio playback: " + perr.Error())
+					s.NotifyError(locales.VoicePlaybackFailed(s.Scope, perr.Error()))
 				}
 			})
 		}
@@ -534,9 +535,21 @@ func (s *AppState) RewindAgentWithMode(agentID string, toSeq int64, mode string)
 			if restoreDraft != "" && s.SelectedAgentID.GetUntracked() == agentID && strings.TrimSpace(s.ComposerDraft.GetUntracked()) == "" {
 				s.ComposerDraft.Set(restoreDraft)
 			}
-			s.NotifyInfo("Rewound (" + mode + ")")
+			s.NotifyInfo(rewindDoneMessage(s.Scope, mode))
 		})
 	}()
+}
+
+// rewindDoneMessage names what a rewind in mode ("conversation", "files" or "both") restored.
+func rewindDoneMessage(cx *core.Scope, mode string) string {
+	switch mode {
+	case "conversation":
+		return locales.RewindDoneConversation(cx)
+	case "files":
+		return locales.RewindDoneFiles(cx)
+	default:
+		return locales.RewindDoneBoth(cx)
+	}
 }
 
 // SubagentsOf returns all child subagents spawned by parentAgentID.
@@ -556,7 +569,7 @@ func (s *AppState) SubagentsOf(parentAgentID string) []protocol.AgentSnapshot {
 // ConnectToHubHost switches the active live connection to a registered Hub ConnectedHost.
 func (s *AppState) ConnectToHubHost(h protocol.ConnectedHost) {
 	s.ConnectHost(hubHostEntry(h))
-	s.NotifyInfo("Switched host: " + h.Name)
+	s.NotifyInfo(locales.HostSwitched(s.Scope, h.Name))
 }
 
 // hubHostEntry is the host entry the app connects to a registered Hub ConnectedHost with: its WebSocket URL, or its relay with E2EE.

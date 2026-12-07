@@ -44,12 +44,14 @@ func For(cx *core.Scope) Messages {
 // its method, for code that calls the messages by name, such as a
 // binding that declares them to another language.
 var Parameters = map[string][]string{
+	"HostSwitched":                      {"name"},
 	"MachineLoad":                       {"value"},
 	"MachineCPU":                        {"value"},
 	"MachineMemory":                     {"available", "total"},
 	"MachineDisk":                       {"free"},
 	"MachineIdle":                       {"duration"},
 	"MachineAgentsRunning":              {"count"},
+	"AgentForked":                       {"title"},
 	"TitleRegenerateConfirmTitle":       {"title"},
 	"AgentMoveHostOffline":              {"name"},
 	"AgentMoveFiles":                    {"count"},
@@ -123,14 +125,25 @@ var Parameters = map[string][]string{
 	"SettingsVersionDevelopment":        {"version"},
 	"ResourcesProcesses":                {"count"},
 	"ResourcesEndTitle":                 {"name"},
+	"ProfileApplied":                    {"name"},
+	"PushTestSent":                      {"count"},
 	"SearchChatsWarnUnknownField":       {"token"},
 	"SearchChatsWarnInvalid":            {"token"},
 	"ContentSearchSummary":              {"results", "files"},
 	"ContentSearchSummaryTruncated":     {"results", "files"},
 	"QuestionRemoveAttachment":          {"name"},
 	"QuestionAttachmentLimit":           {"count"},
+	"ComposerHandedOff":                 {"provider"},
+	"ComposerModeSet":                   {"mode"},
+	"SlashCommandRan":                   {"command"},
+	"VoiceAudioInvalid":                 {"error_"},
+	"VoicePlaybackFailed":               {"error_"},
 	"WorkspaceNestedUnder":              {"title"},
 	"WorkspaceCreatedByNamedAgent":      {"agent"},
+	"ProviderCustomAdded":               {"provider"},
+	"ProviderInstallRunning":            {"command"},
+	"ProviderInstalled":                 {"provider"},
+	"WorkspaceRestored":                 {"title"},
 	"ContextWindowUsage":                {"percent"},
 	"CompactionTokens":                  {"before", "after"},
 	"CompactionTokensLeft":              {"after"},
@@ -138,6 +151,7 @@ var Parameters = map[string][]string{
 	"ContextCompactions":                {"count"},
 	"AutoCompactDefaultAt":              {"percent"},
 	"AutoCompactAt":                     {"percent"},
+	"ChatFilesAttached":                 {"count"},
 	"FleetArenaLaneCount":               {"count"},
 	"CleanupScanning":                   {"done", "total"},
 	"CleanupSelected":                   {"count"},
@@ -184,6 +198,7 @@ var Parameters = map[string][]string{
 	"GitRecoveryMergeAborted":           {"base"},
 	"GitRecoveryConflictCount":          {"count"},
 	"GitBranchRenamed":                  {"branch"},
+	"GitBranchSwitched":                 {"branch"},
 	"GitShipTargetTrunk":                {"base", "remote"},
 	"GitShipTargetBranch":               {"branch", "base"},
 	"GitShipTargetBranchUpdate":         {"branch"},
@@ -218,10 +233,15 @@ var Parameters = map[string][]string{
 	"SettingsLimitsMinutes":             {"minutes"},
 	"SettingsLimitsTurns":               {"count"},
 	"SettingsLimitsTokens":              {"tokens"},
+	"FileSaved":                         {"path"},
+	"FilesSaved":                        {"count"},
 	"FileSaveConflict":                  {"path"},
 	"EditorOfflineCopy":                 {"time_"},
 	"FileOfflineUnavailable":            {"path"},
 	"ExplorerDuplicated":                {"path"},
+	"ExplorerAttached":                  {"name"},
+	"ExplorerDeleted":                   {"path"},
+	"ExplorerRenamed":                   {"path"},
 	"TerminalFindCount":                 {"selected", "total"},
 	"SettingsCleanupInactiveDays":       {"days"},
 	"SchedulesTriggerWebhook":           {"sender"},
@@ -346,6 +366,7 @@ var Parameters = map[string][]string{
 	"BotsLookAroundDone":                {"new_", "open"},
 	"BotsDeleteTitle":                   {"name"},
 	"BotsGroupClearDetail":              {"name"},
+	"DirSyncDone":                       {"copied", "updated"},
 	"FleetLaneApprovalSummary":          {"total", "attn"},
 	"FleetLaneRunningSummary":           {"total", "running"},
 	"FleetLaneIdleSummary":              {"total"},
@@ -361,12 +382,14 @@ var Parameters = map[string][]string{
 // catalog.
 type Translation struct {
 	Texts                             map[string]string
+	HostSwitched                      func(name string) string
 	MachineLoad                       func(value string) string
 	MachineCPU                        func(value string) string
 	MachineMemory                     func(available string, total string) string
 	MachineDisk                       func(free string) string
 	MachineIdle                       func(duration string) string
 	MachineAgentsRunning              func(count int) string
+	AgentForked                       func(title string) string
 	TitleRegenerateConfirmTitle       func(title string) string
 	AgentMoveHostOffline              func(name string) string
 	AgentMoveFiles                    func(count int) string
@@ -440,14 +463,25 @@ type Translation struct {
 	SettingsVersionDevelopment        func(version string) string
 	ResourcesProcesses                func(count int) string
 	ResourcesEndTitle                 func(name string) string
+	ProfileApplied                    func(name string) string
+	PushTestSent                      func(count int) string
 	SearchChatsWarnUnknownField       func(token string) string
 	SearchChatsWarnInvalid            func(token string) string
 	ContentSearchSummary              func(results int, files int) string
 	ContentSearchSummaryTruncated     func(results int, files int) string
 	QuestionRemoveAttachment          func(name string) string
 	QuestionAttachmentLimit           func(count string) string
+	ComposerHandedOff                 func(provider string) string
+	ComposerModeSet                   func(mode string) string
+	SlashCommandRan                   func(command string) string
+	VoiceAudioInvalid                 func(error_ string) string
+	VoicePlaybackFailed               func(error_ string) string
 	WorkspaceNestedUnder              func(title string) string
 	WorkspaceCreatedByNamedAgent      func(agent string) string
+	ProviderCustomAdded               func(provider string) string
+	ProviderInstallRunning            func(command string) string
+	ProviderInstalled                 func(provider string) string
+	WorkspaceRestored                 func(title string) string
 	ContextWindowUsage                func(percent string) string
 	CompactionTokens                  func(before string, after string) string
 	CompactionTokensLeft              func(after string) string
@@ -455,6 +489,7 @@ type Translation struct {
 	ContextCompactions                func(count int) string
 	AutoCompactDefaultAt              func(percent string) string
 	AutoCompactAt                     func(percent string) string
+	ChatFilesAttached                 func(count int) string
 	FleetArenaLaneCount               func(count int) string
 	CleanupScanning                   func(done string, total string) string
 	CleanupSelected                   func(count int) string
@@ -501,6 +536,7 @@ type Translation struct {
 	GitRecoveryMergeAborted           func(base string) string
 	GitRecoveryConflictCount          func(count int) string
 	GitBranchRenamed                  func(branch string) string
+	GitBranchSwitched                 func(branch string) string
 	GitShipTargetTrunk                func(base string, remote string) string
 	GitShipTargetBranch               func(branch string, base string) string
 	GitShipTargetBranchUpdate         func(branch string) string
@@ -535,10 +571,15 @@ type Translation struct {
 	SettingsLimitsMinutes             func(minutes int) string
 	SettingsLimitsTurns               func(count int) string
 	SettingsLimitsTokens              func(tokens string) string
+	FileSaved                         func(path string) string
+	FilesSaved                        func(count int) string
 	FileSaveConflict                  func(path string) string
 	EditorOfflineCopy                 func(time_ string) string
 	FileOfflineUnavailable            func(path string) string
 	ExplorerDuplicated                func(path string) string
+	ExplorerAttached                  func(name string) string
+	ExplorerDeleted                   func(path string) string
+	ExplorerRenamed                   func(path string) string
 	TerminalFindCount                 func(selected string, total string) string
 	SettingsCleanupInactiveDays       func(days int) string
 	SchedulesTriggerWebhook           func(sender string) string
@@ -663,6 +704,7 @@ type Translation struct {
 	BotsLookAroundDone                func(new_ string, open string) string
 	BotsDeleteTitle                   func(name string) string
 	BotsGroupClearDetail              func(name string) string
+	DirSyncDone                       func(copied string, updated string) string
 	FleetLaneApprovalSummary          func(total int, attn string) string
 	FleetLaneRunningSummary           func(total int, running string) string
 	FleetLaneIdleSummary              func(total int) string
@@ -707,6 +749,8 @@ const (
 	textHostConnected
 	textHostConnecting
 	textHostDisconnected
+	textDaemonNotConnected
+	textHostPairedFromLink
 	textHostError
 	textHostAdd
 	textHostPair
@@ -1113,6 +1157,8 @@ const (
 	textPushTitle
 	textPushSubtitle
 	textPushSendTest
+	textPushTestTitle
+	textPushTestBody
 	textPushDeviceRegistered
 	textPushDevicesEmpty
 	textPluginsSettingsTitle
@@ -1166,6 +1212,9 @@ const (
 	textRewindModeFiles
 	textRewindModeBoth
 	textRewindConfirmBtn
+	textRewindDoneConversation
+	textRewindDoneFiles
+	textRewindDoneBoth
 	textSubagentsTitle
 	textModelBrowserTitle
 	textModelBrowserPlaceholder
@@ -1177,9 +1226,13 @@ const (
 	textPaletteStartDemo
 	textPaletteSnooze
 	textPaletteNothingToRewind
+	textChatNothingToExport
+	textComposerFreshConversation
 	textImportSessionPlaceholder
 	textVoiceOverlayTitle
 	textVoiceStateListening
+	textVoiceListeningToast
+	textVoiceDictationFallback
 	textVoiceStateThinking
 	textVoiceStateSpeaking
 	textVoiceEndSession
@@ -1377,6 +1430,8 @@ const (
 	textSidebarStatusLimit
 	textSidebarNotices
 	textArenaTitle
+	textArenaPromptRequired
+	textArenaWorkspaceRequired
 	textArenaSubtitle
 	textArenaBaseRepo
 	textArenaPromptPlaceholder
@@ -2164,6 +2219,7 @@ const (
 	textComposerSendBackground
 	textComposerSendAndNew
 	textComposerSendSteer
+	textAgentSteered
 	textComposerSteerQueued
 	textComposerRestorePrompt
 	textComposerPasteAsText
@@ -2620,6 +2676,13 @@ const (
 	textSchedulesPromptPlaceholder
 	textBotsGroupMemoryPlaceholder
 	textProjectsWorktreeSetupPlaceholder
+	textUsageStatusOk
+	textUsageStatusUnavailable
+	textUsageStatusError
+	textUsagePlanLocalHistory
+	textUsageErrorNoCredentials
+	textUsageErrorNotInstalled
+	textUsageErrorNoQuota
 	numTexts
 )
 
@@ -2657,6 +2720,8 @@ var keyOfText = [numTexts]string{
 	"hostConnected",
 	"hostConnecting",
 	"hostDisconnected",
+	"daemonNotConnected",
+	"hostPairedFromLink",
 	"hostError",
 	"hostAdd",
 	"hostPair",
@@ -3063,6 +3128,8 @@ var keyOfText = [numTexts]string{
 	"pushTitle",
 	"pushSubtitle",
 	"pushSendTest",
+	"pushTestTitle",
+	"pushTestBody",
 	"pushDeviceRegistered",
 	"pushDevicesEmpty",
 	"pluginsSettingsTitle",
@@ -3116,6 +3183,9 @@ var keyOfText = [numTexts]string{
 	"rewindModeFiles",
 	"rewindModeBoth",
 	"rewindConfirmBtn",
+	"rewindDoneConversation",
+	"rewindDoneFiles",
+	"rewindDoneBoth",
 	"subagentsTitle",
 	"modelBrowserTitle",
 	"modelBrowserPlaceholder",
@@ -3127,9 +3197,13 @@ var keyOfText = [numTexts]string{
 	"paletteStartDemo",
 	"paletteSnooze",
 	"paletteNothingToRewind",
+	"chatNothingToExport",
+	"composerFreshConversation",
 	"importSessionPlaceholder",
 	"voiceOverlayTitle",
 	"voiceStateListening",
+	"voiceListeningToast",
+	"voiceDictationFallback",
 	"voiceStateThinking",
 	"voiceStateSpeaking",
 	"voiceEndSession",
@@ -3327,6 +3401,8 @@ var keyOfText = [numTexts]string{
 	"sidebarStatusLimit",
 	"sidebarNotices",
 	"arenaTitle",
+	"arenaPromptRequired",
+	"arenaWorkspaceRequired",
 	"arenaSubtitle",
 	"arenaBaseRepo",
 	"arenaPromptPlaceholder",
@@ -4114,6 +4190,7 @@ var keyOfText = [numTexts]string{
 	"composerSendBackground",
 	"composerSendAndNew",
 	"composerSendSteer",
+	"agentSteered",
 	"composerSteerQueued",
 	"composerRestorePrompt",
 	"composerPasteAsText",
@@ -4570,6 +4647,13 @@ var keyOfText = [numTexts]string{
 	"schedulesPromptPlaceholder",
 	"botsGroupMemoryPlaceholder",
 	"projectsWorktreeSetupPlaceholder",
+	"usageStatusOk",
+	"usageStatusUnavailable",
+	"usageStatusError",
+	"usagePlanLocalHistory",
+	"usageErrorNoCredentials",
+	"usageErrorNotInstalled",
+	"usageErrorNoQuota",
 }
 
 // textsEn are the messages without arguments in en.
@@ -4605,6 +4689,8 @@ var textsEn = i18n.NewTexts(""+
 	"Connected"+
 	"Connecting..."+
 	"Disconnected"+
+	"Not connected to a daemon"+
+	"Paired a new host from the link"+
 	"Connection error"+
 	"Add host"+
 	"Pair device"+
@@ -5011,6 +5097,8 @@ var textsEn = i18n.NewTexts(""+
 	"Push Notifications"+
 	"Manage registered mobile Expo/webhook push devices and send test alerts."+
 	"Send Test Push"+
+	"Kaji test"+
+	"Push notifications are working."+
 	"Push device registered"+
 	"No push devices registered yet."+
 	"Plugin Settings"+
@@ -5064,6 +5152,9 @@ var textsEn = i18n.NewTexts(""+
 	"Files only (Git checkpoint)"+
 	"Both conversation and files"+
 	"Rewind Now"+
+	"Rewound the conversation"+
+	"Rewound the files"+
+	"Rewound the conversation and files"+
 	"Subagents"+
 	"Model Browser"+
 	"Search models across all providers…"+
@@ -5075,9 +5166,13 @@ var textsEn = i18n.NewTexts(""+
 	"Start demo"+
 	"Snooze…"+
 	"No prompt to rewind to"+
+	"No conversation to export"+
+	"Started a fresh conversation"+
 	"Filter sessions by title, provider, or path…"+
 	"Realtime Voice Session"+
 	"Listening…"+
+	"Listening… speak into your microphone"+
+	"Voice dictation is on, but native speech recognition isn't available here"+
 	"Agent thinking…"+
 	"Speaking…"+
 	"End Voice"+
@@ -5275,6 +5370,8 @@ var textsEn = i18n.NewTexts(""+
 	"Limit"+
 	"Notices"+
 	"Parallel Worktree Arena"+
+	"Enter a prompt to launch the arena lanes"+
+	"Create or select a base workspace first"+
 	"Broadcast one prompt to multiple isolated Git worktrees simultaneously, then compare diffs and adopt the best result."+
 	"Base workspace / repository"+
 	"Describe the feature or fix to race across parallel worktree agents…"+
@@ -6062,6 +6159,7 @@ var textsEn = i18n.NewTexts(""+
 	"Start in background"+
 	"Send and start new agent"+
 	"Steer running turn"+
+	"Steered the running turn"+
 	"Attachments cannot join a running turn, so the message was queued"+
 	"Restore prompt"+
 	"Paste as text"+
@@ -6517,7 +6615,14 @@ var textsEn = i18n.NewTexts(""+
 	"Daily security review"+
 	"Run tests and report regressions"+
 	"# Shared Group Memory\n\n- Record shared decisions, conventions, and context for all bots in this group."+
-	"e.g. npm install",
+	"e.g. npm install"+
+	"OK"+
+	"Unavailable"+
+	"Error"+
+	"Local history"+
+	"Not signed in on this computer"+
+	"Not installed"+
+	"No quota reported",
 	[]uint16{
 		4,
 		7,
@@ -6550,6 +6655,8 @@ var textsEn = i18n.NewTexts(""+
 		9,
 		13,
 		12,
+		25,
+		31,
 		16,
 		8,
 		11,
@@ -6956,6 +7063,8 @@ var textsEn = i18n.NewTexts(""+
 		18,
 		72,
 		14,
+		9,
+		31,
 		22,
 		31,
 		15,
@@ -7009,6 +7118,9 @@ var textsEn = i18n.NewTexts(""+
 		27,
 		27,
 		10,
+		24,
+		17,
+		34,
 		9,
 		13,
 		37,
@@ -7020,9 +7132,13 @@ var textsEn = i18n.NewTexts(""+
 		10,
 		9,
 		22,
+		25,
+		28,
 		46,
 		22,
 		12,
+		39,
+		73,
 		17,
 		11,
 		9,
@@ -7220,6 +7336,8 @@ var textsEn = i18n.NewTexts(""+
 		5,
 		7,
 		23,
+		40,
+		39,
 		117,
 		27,
 		70,
@@ -8007,6 +8125,7 @@ var textsEn = i18n.NewTexts(""+
 		19,
 		24,
 		18,
+		24,
 		65,
 		14,
 		13,
@@ -8463,6 +8582,13 @@ var textsEn = i18n.NewTexts(""+
 		32,
 		102,
 		16,
+		2,
+		11,
+		5,
+		13,
+		30,
+		13,
+		17,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -8498,6 +8624,8 @@ var textsJa = i18n.NewTexts(""+
 	"接続済み"+
 	"接続中..."+
 	"切断済み"+
+	"デーモンに接続されていません"+
+	"リンクから新しいホストをペアリングしました"+
 	"接続エラー"+
 	"ホストを追加"+
 	"デバイスをペアリング"+
@@ -8904,6 +9032,8 @@ var textsJa = i18n.NewTexts(""+
 	"プッシュ通知"+
 	"登録済みのモバイル Expo/Webhook 通知デバイスを管理し、テスト通知を送信します。"+
 	"テスト通知を送信"+
+	"Kaji テスト"+
+	"プッシュ通知は正常に動作しています。"+
 	"プッシュデバイスを登録しました"+
 	"登録済みのプッシュデバイスはありません。"+
 	"プラグイン設定"+
@@ -8957,6 +9087,9 @@ var textsJa = i18n.NewTexts(""+
 	"ファイルのみ（Git チェックポイント）"+
 	"会話とファイルの両方"+
 	"巻き戻しを実行"+
+	"会話を巻き戻しました"+
+	"ファイルを巻き戻しました"+
+	"会話とファイルを巻き戻しました"+
 	"サブエージェント"+
 	"モデルブラウザー"+
 	"全プロバイダーからモデルを検索…"+
@@ -8968,9 +9101,13 @@ var textsJa = i18n.NewTexts(""+
 	"デモを開始"+
 	"スヌーズ…"+
 	"巻き戻せるプロンプトがありません"+
+	"書き出せる会話がありません"+
+	"新しい会話を始めました"+
 	"タイトル・プロバイダー・パスで絞り込み…"+
 	"リアルタイム音声セッション"+
 	"聞き取り中…"+
+	"聞き取り中…マイクに向かって話してください"+
+	"音声入力をオンにしましたが、この環境ではネイティブの音声認識を使えません"+
 	"思考中…"+
 	"読み上げ中…"+
 	"音声を終了"+
@@ -9168,6 +9305,8 @@ var textsJa = i18n.NewTexts(""+
 	"上限"+
 	"お知らせ"+
 	"並列 Worktree アリーナ"+
+	"アリーナを開始するにはプロンプトを入力してください"+
+	"先にベースとなるワークスペースを作成または選択してください"+
 	"1つのプロンプトを複数の独立した Git Worktree に同時配信し、差分を比較して最良の結果をマージします。"+
 	"ベースワークスペース / リポジトリ"+
 	"複数のエージェントで並列検証したいタスクを入力…"+
@@ -9955,6 +10094,7 @@ var textsJa = i18n.NewTexts(""+
 	"バックグラウンドで開始"+
 	"送信して新しいエージェントを開始"+
 	"実行中のターンに指示"+
+	"実行中のターンに指示しました"+
 	"添付は実行中のターンに加えられないため、メッセージをキューに追加しました"+
 	"プロンプトを戻す"+
 	"テキストとして貼り付け"+
@@ -10410,7 +10550,14 @@ var textsJa = i18n.NewTexts(""+
 	"毎日のセキュリティレビュー"+
 	"テストを実行して回帰を報告する"+
 	"# グループ共有メモリ\n\n- このグループのすべてのボットが共有する決定事項、規約、コンテキストを記録します。"+
-	"例: npm install",
+	"例: npm install"+
+	"正常"+
+	"利用不可"+
+	"エラー"+
+	"ローカル履歴"+
+	"このコンピューターでサインインしていません"+
+	"未インストール"+
+	"使用量の上限が報告されていません",
 	[]uint16{
 		4,
 		9,
@@ -10443,6 +10590,8 @@ var textsJa = i18n.NewTexts(""+
 		12,
 		12,
 		12,
+		42,
+		63,
 		15,
 		18,
 		30,
@@ -10849,6 +10998,8 @@ var textsJa = i18n.NewTexts(""+
 		18,
 		110,
 		24,
+		14,
+		54,
 		45,
 		60,
 		21,
@@ -10902,6 +11053,9 @@ var textsJa = i18n.NewTexts(""+
 		52,
 		30,
 		21,
+		30,
+		36,
+		45,
 		24,
 		24,
 		48,
@@ -10913,9 +11067,13 @@ var textsJa = i18n.NewTexts(""+
 		15,
 		15,
 		48,
+		39,
+		33,
 		60,
 		39,
 		18,
+		63,
+		108,
 		12,
 		18,
 		15,
@@ -11113,6 +11271,8 @@ var textsJa = i18n.NewTexts(""+
 		6,
 		12,
 		28,
+		75,
+		87,
 		141,
 		48,
 		72,
@@ -11900,6 +12060,7 @@ var textsJa = i18n.NewTexts(""+
 		33,
 		48,
 		30,
+		42,
 		108,
 		24,
 		33,
@@ -12356,6 +12517,13 @@ var textsJa = i18n.NewTexts(""+
 		45,
 		153,
 		16,
+		6,
+		12,
+		9,
+		18,
+		63,
+		21,
+		48,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -12391,6 +12559,8 @@ var textsZhHans = i18n.NewTexts(""+
 	"已连接"+
 	"连接中..."+
 	"已断开"+
+	"尚未连接到守护进程"+
+	"已通过链接配对新主机"+
 	"连接出错"+
 	"添加主机"+
 	"配对设备"+
@@ -12797,6 +12967,8 @@ var textsZhHans = i18n.NewTexts(""+
 	"推送通知"+
 	"管理已注册的移动端 Expo/Webhook 推送设备并发送测试通知。"+
 	"发送测试推送"+
+	"Kaji 测试"+
+	"推送通知工作正常。"+
 	"推送设备已注册"+
 	"暂未注册推送设备。"+
 	"插件设置"+
@@ -12850,6 +13022,9 @@ var textsZhHans = i18n.NewTexts(""+
 	"仅还原文件（Git 检查点）"+
 	"同时回退对话与文件"+
 	"立即回退"+
+	"已回退对话"+
+	"已回退文件"+
+	"已回退对话与文件"+
 	"子智能体"+
 	"模型浏览器"+
 	"跨提供商搜索模型名称或 ID…"+
@@ -12861,9 +13036,13 @@ var textsZhHans = i18n.NewTexts(""+
 	"开始演示"+
 	"稍后…"+
 	"没有可回退到的提示"+
+	"没有可导出的对话"+
+	"已开始新对话"+
 	"按标题、提供商或路径筛选历史会话…"+
 	"实时语音对话"+
 	"正在聆听…"+
+	"正在聆听…请对着麦克风说话"+
+	"语音听写已开启，但此设备不支持系统语音识别"+
 	"智能体思考中…"+
 	"正在播报回复…"+
 	"结束语音"+
@@ -13061,6 +13240,8 @@ var textsZhHans = i18n.NewTexts(""+
 	"额度"+
 	"通知"+
 	"并行 Worktree 竞技场"+
+	"请输入提示词以启动竞技场"+
+	"请先创建或选择一个基础工作区"+
 	"将同一条指令并发派发到多个独立 Git Worktree，对比结果后一键合并胜出分支。"+
 	"基准工作区 / 仓库"+
 	"输入要让多个并行智能体同时攻关的需求或修复任务…"+
@@ -13848,6 +14029,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"在后台启动"+
 	"发送并新建智能体"+
 	"引导进行中的回合"+
+	"已引导进行中的回合"+
 	"附件无法加入进行中的回合，消息已排队"+
 	"恢复提示词"+
 	"以文本粘贴"+
@@ -14303,7 +14485,14 @@ var textsZhHans = i18n.NewTexts(""+
 	"每日安全审查"+
 	"运行测试并报告回归"+
 	"# 群组共享记忆\n\n- 记录本群组所有机器人共享的决策、约定和上下文。"+
-	"例如 npm install",
+	"例如 npm install"+
+	"正常"+
+	"不可用"+
+	"出错"+
+	"本地记录"+
+	"这台电脑上未登录"+
+	"未安装"+
+	"未报告用量配额",
 	[]uint16{
 		4,
 		12,
@@ -14336,6 +14525,8 @@ var textsZhHans = i18n.NewTexts(""+
 		9,
 		12,
 		9,
+		27,
+		30,
 		12,
 		12,
 		12,
@@ -14742,6 +14933,8 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		77,
 		18,
+		11,
+		27,
 		21,
 		27,
 		12,
@@ -14795,6 +14988,9 @@ var textsZhHans = i18n.NewTexts(""+
 		34,
 		27,
 		12,
+		15,
+		15,
+		24,
 		12,
 		15,
 		39,
@@ -14806,9 +15002,13 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		9,
 		27,
+		24,
+		18,
 		51,
 		18,
 		15,
+		39,
+		63,
 		21,
 		21,
 		12,
@@ -15006,6 +15206,8 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		6,
 		25,
+		36,
+		42,
 		103,
 		24,
 		72,
@@ -15793,6 +15995,7 @@ var textsZhHans = i18n.NewTexts(""+
 		15,
 		24,
 		24,
+		27,
 		54,
 		15,
 		15,
@@ -16249,6 +16452,13 @@ var textsZhHans = i18n.NewTexts(""+
 		27,
 		93,
 		18,
+		6,
+		9,
+		6,
+		12,
+		24,
+		9,
+		21,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -16307,6 +16517,9 @@ func Supply(lang string, t Translation) {
 		}
 	}
 	s := supplied[lang]
+	if t.HostSwitched != nil {
+		s.HostSwitched = t.HostSwitched
+	}
 	if t.MachineLoad != nil {
 		s.MachineLoad = t.MachineLoad
 	}
@@ -16324,6 +16537,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.MachineAgentsRunning != nil {
 		s.MachineAgentsRunning = t.MachineAgentsRunning
+	}
+	if t.AgentForked != nil {
+		s.AgentForked = t.AgentForked
 	}
 	if t.TitleRegenerateConfirmTitle != nil {
 		s.TitleRegenerateConfirmTitle = t.TitleRegenerateConfirmTitle
@@ -16544,6 +16760,12 @@ func Supply(lang string, t Translation) {
 	if t.ResourcesEndTitle != nil {
 		s.ResourcesEndTitle = t.ResourcesEndTitle
 	}
+	if t.ProfileApplied != nil {
+		s.ProfileApplied = t.ProfileApplied
+	}
+	if t.PushTestSent != nil {
+		s.PushTestSent = t.PushTestSent
+	}
 	if t.SearchChatsWarnUnknownField != nil {
 		s.SearchChatsWarnUnknownField = t.SearchChatsWarnUnknownField
 	}
@@ -16562,11 +16784,38 @@ func Supply(lang string, t Translation) {
 	if t.QuestionAttachmentLimit != nil {
 		s.QuestionAttachmentLimit = t.QuestionAttachmentLimit
 	}
+	if t.ComposerHandedOff != nil {
+		s.ComposerHandedOff = t.ComposerHandedOff
+	}
+	if t.ComposerModeSet != nil {
+		s.ComposerModeSet = t.ComposerModeSet
+	}
+	if t.SlashCommandRan != nil {
+		s.SlashCommandRan = t.SlashCommandRan
+	}
+	if t.VoiceAudioInvalid != nil {
+		s.VoiceAudioInvalid = t.VoiceAudioInvalid
+	}
+	if t.VoicePlaybackFailed != nil {
+		s.VoicePlaybackFailed = t.VoicePlaybackFailed
+	}
 	if t.WorkspaceNestedUnder != nil {
 		s.WorkspaceNestedUnder = t.WorkspaceNestedUnder
 	}
 	if t.WorkspaceCreatedByNamedAgent != nil {
 		s.WorkspaceCreatedByNamedAgent = t.WorkspaceCreatedByNamedAgent
+	}
+	if t.ProviderCustomAdded != nil {
+		s.ProviderCustomAdded = t.ProviderCustomAdded
+	}
+	if t.ProviderInstallRunning != nil {
+		s.ProviderInstallRunning = t.ProviderInstallRunning
+	}
+	if t.ProviderInstalled != nil {
+		s.ProviderInstalled = t.ProviderInstalled
+	}
+	if t.WorkspaceRestored != nil {
+		s.WorkspaceRestored = t.WorkspaceRestored
 	}
 	if t.ContextWindowUsage != nil {
 		s.ContextWindowUsage = t.ContextWindowUsage
@@ -16588,6 +16837,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.AutoCompactAt != nil {
 		s.AutoCompactAt = t.AutoCompactAt
+	}
+	if t.ChatFilesAttached != nil {
+		s.ChatFilesAttached = t.ChatFilesAttached
 	}
 	if t.FleetArenaLaneCount != nil {
 		s.FleetArenaLaneCount = t.FleetArenaLaneCount
@@ -16727,6 +16979,9 @@ func Supply(lang string, t Translation) {
 	if t.GitBranchRenamed != nil {
 		s.GitBranchRenamed = t.GitBranchRenamed
 	}
+	if t.GitBranchSwitched != nil {
+		s.GitBranchSwitched = t.GitBranchSwitched
+	}
 	if t.GitShipTargetTrunk != nil {
 		s.GitShipTargetTrunk = t.GitShipTargetTrunk
 	}
@@ -16829,6 +17084,12 @@ func Supply(lang string, t Translation) {
 	if t.SettingsLimitsTokens != nil {
 		s.SettingsLimitsTokens = t.SettingsLimitsTokens
 	}
+	if t.FileSaved != nil {
+		s.FileSaved = t.FileSaved
+	}
+	if t.FilesSaved != nil {
+		s.FilesSaved = t.FilesSaved
+	}
 	if t.FileSaveConflict != nil {
 		s.FileSaveConflict = t.FileSaveConflict
 	}
@@ -16840,6 +17101,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ExplorerDuplicated != nil {
 		s.ExplorerDuplicated = t.ExplorerDuplicated
+	}
+	if t.ExplorerAttached != nil {
+		s.ExplorerAttached = t.ExplorerAttached
+	}
+	if t.ExplorerDeleted != nil {
+		s.ExplorerDeleted = t.ExplorerDeleted
+	}
+	if t.ExplorerRenamed != nil {
+		s.ExplorerRenamed = t.ExplorerRenamed
 	}
 	if t.TerminalFindCount != nil {
 		s.TerminalFindCount = t.TerminalFindCount
@@ -17213,6 +17483,9 @@ func Supply(lang string, t Translation) {
 	if t.BotsGroupClearDetail != nil {
 		s.BotsGroupClearDetail = t.BotsGroupClearDetail
 	}
+	if t.DirSyncDone != nil {
+		s.DirSyncDone = t.DirSyncDone
+	}
 	if t.FleetLaneApprovalSummary != nil {
 		s.FleetLaneApprovalSummary = t.FleetLaneApprovalSummary
 	}
@@ -17473,6 +17746,44 @@ func HostDisconnected(cx *core.Scope) string { return For(cx).HostDisconnected()
 
 // HostDisconnected is the package's HostDisconnected in the language of msgs.
 func (msgs Messages) HostDisconnected() string { return msgs.text(textHostDisconnected) }
+
+// DaemonNotConnected says "Not connected to a daemon"
+// in the language the app shows under cx.
+func DaemonNotConnected(cx *core.Scope) string { return For(cx).DaemonNotConnected() }
+
+// DaemonNotConnected is the package's DaemonNotConnected in the language of msgs.
+func (msgs Messages) DaemonNotConnected() string { return msgs.text(textDaemonNotConnected) }
+
+// HostPairedFromLink says "Paired a new host from the link"
+// in the language the app shows under cx.
+func HostPairedFromLink(cx *core.Scope) string { return For(cx).HostPairedFromLink() }
+
+// HostPairedFromLink is the package's HostPairedFromLink in the language of msgs.
+func (msgs Messages) HostPairedFromLink() string { return msgs.text(textHostPairedFromLink) }
+
+// HostSwitched says "Switched to host {name}"
+// in the language the app shows under cx.
+func HostSwitched(cx *core.Scope, name string) string { return For(cx).HostSwitched(name) }
+
+// HostSwitched is the package's HostSwitched in the language of msgs.
+func (msgs Messages) HostSwitched(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HostSwitched(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].HostSwitched; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Switched to host " + msgs.arg(name)
+		case "ja":
+			return "ホスト " + name + " に切り替えました"
+		case "zh-Hans":
+			return "已切换到主机 " + name
+		}
+	}
+}
 
 // HostError says "Connection error"
 // in the language the app shows under cx.
@@ -17875,6 +18186,30 @@ func AgentFork(cx *core.Scope) string { return For(cx).AgentFork() }
 
 // AgentFork is the package's AgentFork in the language of msgs.
 func (msgs Messages) AgentFork() string { return msgs.text(textAgentFork) }
+
+// AgentForked says "Forked agent: {title}"
+// in the language the app shows under cx.
+func AgentForked(cx *core.Scope, title string) string { return For(cx).AgentForked(title) }
+
+// AgentForked is the package's AgentForked in the language of msgs.
+func (msgs Messages) AgentForked(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentForked(title))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].AgentForked; f != nil {
+			return f(title)
+		}
+		switch lang {
+		case "", "en":
+			return "Forked agent: " + msgs.arg(title)
+		case "ja":
+			return "エージェントをフォークしました: " + title
+		case "zh-Hans":
+			return "已分叉智能体：" + title
+		}
+	}
+}
 
 // AgentArchive says "Archive"
 // in the language the app shows under cx.
@@ -22637,6 +22972,30 @@ func ProfilesApply(cx *core.Scope) string { return For(cx).ProfilesApply() }
 // ProfilesApply is the package's ProfilesApply in the language of msgs.
 func (msgs Messages) ProfilesApply() string { return msgs.text(textProfilesApply) }
 
+// ProfileApplied says "Applied profile {name}"
+// in the language the app shows under cx.
+func ProfileApplied(cx *core.Scope, name string) string { return For(cx).ProfileApplied(name) }
+
+// ProfileApplied is the package's ProfileApplied in the language of msgs.
+func (msgs Messages) ProfileApplied(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProfileApplied(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ProfileApplied; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Applied profile " + msgs.arg(name)
+		case "ja":
+			return "プロファイル " + name + " を適用しました"
+		case "zh-Hans":
+			return "已应用配置 " + name
+		}
+	}
+}
+
 // SkillsTitle says "Discovered Skills"
 // in the language the app shows under cx.
 func SkillsTitle(cx *core.Scope) string { return For(cx).SkillsTitle() }
@@ -22804,6 +23163,83 @@ func PushSendTest(cx *core.Scope) string { return For(cx).PushSendTest() }
 
 // PushSendTest is the package's PushSendTest in the language of msgs.
 func (msgs Messages) PushSendTest() string { return msgs.text(textPushSendTest) }
+
+// PushTestSent says "{count, plural, =0 {No devices received the test push} one {Test push sent to # device} other {Test push sent to # devices}}"
+// in the language the app shows under cx.
+func PushTestSent(cx *core.Scope, count int) string { return For(cx).PushTestSent(count) }
+
+// PushTestSent is the package's PushTestSent in the language of msgs.
+func (msgs Messages) PushTestSent(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PushTestSent(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].PushTestSent; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch {
+			case count == 0:
+				b.WriteString("No devices received the test push")
+			default:
+				switch i18n.Cardinal("en", float64(count)) {
+				case i18n.One:
+					b.WriteString("Test push sent to ")
+					b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+					b.WriteString(" device")
+				default:
+					b.WriteString("Test push sent to ")
+					b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+					b.WriteString(" devices")
+				}
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch {
+			case count == 0:
+				b.WriteString("テスト通知を受け取ったデバイスはありません")
+			default:
+				switch i18n.Cardinal("ja", float64(count)) {
+				default:
+					b.WriteString(i18n.FormatNumber("ja", float64(count)))
+					b.WriteString(" 台のデバイスにテスト通知を送信しました")
+				}
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch {
+			case count == 0:
+				b.WriteString("没有设备收到测试推送")
+			default:
+				switch i18n.Cardinal("zh-Hans", float64(count)) {
+				default:
+					b.WriteString("已向 ")
+					b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+					b.WriteString(" 台设备发送测试推送")
+				}
+			}
+			return b.String()
+		}
+	}
+}
+
+// PushTestTitle says "Kaji test"
+// in the language the app shows under cx.
+func PushTestTitle(cx *core.Scope) string { return For(cx).PushTestTitle() }
+
+// PushTestTitle is the package's PushTestTitle in the language of msgs.
+func (msgs Messages) PushTestTitle() string { return msgs.text(textPushTestTitle) }
+
+// PushTestBody says "Push notifications are working."
+// in the language the app shows under cx.
+func PushTestBody(cx *core.Scope) string { return For(cx).PushTestBody() }
+
+// PushTestBody is the package's PushTestBody in the language of msgs.
+func (msgs Messages) PushTestBody() string { return msgs.text(textPushTestBody) }
 
 // PushDeviceRegistered says "Push device registered"
 // in the language the app shows under cx.
@@ -23378,6 +23814,27 @@ func RewindConfirmBtn(cx *core.Scope) string { return For(cx).RewindConfirmBtn()
 // RewindConfirmBtn is the package's RewindConfirmBtn in the language of msgs.
 func (msgs Messages) RewindConfirmBtn() string { return msgs.text(textRewindConfirmBtn) }
 
+// RewindDoneConversation says "Rewound the conversation"
+// in the language the app shows under cx.
+func RewindDoneConversation(cx *core.Scope) string { return For(cx).RewindDoneConversation() }
+
+// RewindDoneConversation is the package's RewindDoneConversation in the language of msgs.
+func (msgs Messages) RewindDoneConversation() string { return msgs.text(textRewindDoneConversation) }
+
+// RewindDoneFiles says "Rewound the files"
+// in the language the app shows under cx.
+func RewindDoneFiles(cx *core.Scope) string { return For(cx).RewindDoneFiles() }
+
+// RewindDoneFiles is the package's RewindDoneFiles in the language of msgs.
+func (msgs Messages) RewindDoneFiles() string { return msgs.text(textRewindDoneFiles) }
+
+// RewindDoneBoth says "Rewound the conversation and files"
+// in the language the app shows under cx.
+func RewindDoneBoth(cx *core.Scope) string { return For(cx).RewindDoneBoth() }
+
+// RewindDoneBoth is the package's RewindDoneBoth in the language of msgs.
+func (msgs Messages) RewindDoneBoth() string { return msgs.text(textRewindDoneBoth) }
+
 // SubagentsTitle says "Subagents"
 // in the language the app shows under cx.
 func SubagentsTitle(cx *core.Scope) string { return For(cx).SubagentsTitle() }
@@ -23455,6 +23912,96 @@ func PaletteNothingToRewind(cx *core.Scope) string { return For(cx).PaletteNothi
 // PaletteNothingToRewind is the package's PaletteNothingToRewind in the language of msgs.
 func (msgs Messages) PaletteNothingToRewind() string { return msgs.text(textPaletteNothingToRewind) }
 
+// ChatNothingToExport says "No conversation to export"
+// in the language the app shows under cx.
+func ChatNothingToExport(cx *core.Scope) string { return For(cx).ChatNothingToExport() }
+
+// ChatNothingToExport is the package's ChatNothingToExport in the language of msgs.
+func (msgs Messages) ChatNothingToExport() string { return msgs.text(textChatNothingToExport) }
+
+// ComposerFreshConversation says "Started a fresh conversation"
+// in the language the app shows under cx.
+func ComposerFreshConversation(cx *core.Scope) string { return For(cx).ComposerFreshConversation() }
+
+// ComposerFreshConversation is the package's ComposerFreshConversation in the language of msgs.
+func (msgs Messages) ComposerFreshConversation() string {
+	return msgs.text(textComposerFreshConversation)
+}
+
+// ComposerHandedOff says "Handed off to {provider}"
+// in the language the app shows under cx.
+func ComposerHandedOff(cx *core.Scope, provider string) string {
+	return For(cx).ComposerHandedOff(provider)
+}
+
+// ComposerHandedOff is the package's ComposerHandedOff in the language of msgs.
+func (msgs Messages) ComposerHandedOff(provider string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerHandedOff(provider))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ComposerHandedOff; f != nil {
+			return f(provider)
+		}
+		switch lang {
+		case "", "en":
+			return "Handed off to " + msgs.arg(provider)
+		case "ja":
+			return provider + " に引き継ぎました"
+		case "zh-Hans":
+			return "已交接给 " + provider
+		}
+	}
+}
+
+// ComposerModeSet says "Mode set to {mode}"
+// in the language the app shows under cx.
+func ComposerModeSet(cx *core.Scope, mode string) string { return For(cx).ComposerModeSet(mode) }
+
+// ComposerModeSet is the package's ComposerModeSet in the language of msgs.
+func (msgs Messages) ComposerModeSet(mode string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerModeSet(mode))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ComposerModeSet; f != nil {
+			return f(mode)
+		}
+		switch lang {
+		case "", "en":
+			return "Mode set to " + msgs.arg(mode)
+		case "ja":
+			return "モードを " + mode + " に設定しました"
+		case "zh-Hans":
+			return "模式已切换为 " + mode
+		}
+	}
+}
+
+// SlashCommandRan says "Ran /{command}"
+// in the language the app shows under cx.
+func SlashCommandRan(cx *core.Scope, command string) string { return For(cx).SlashCommandRan(command) }
+
+// SlashCommandRan is the package's SlashCommandRan in the language of msgs.
+func (msgs Messages) SlashCommandRan(command string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SlashCommandRan(command))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].SlashCommandRan; f != nil {
+			return f(command)
+		}
+		switch lang {
+		case "", "en":
+			return "Ran /" + msgs.arg(command)
+		case "ja":
+			return "/" + command + " を実行しました"
+		case "zh-Hans":
+			return "已执行 /" + command
+		}
+	}
+}
+
 // ImportSessionPlaceholder says "Filter sessions by title, provider, or path…"
 // in the language the app shows under cx.
 func ImportSessionPlaceholder(cx *core.Scope) string { return For(cx).ImportSessionPlaceholder() }
@@ -23477,6 +24024,72 @@ func VoiceStateListening(cx *core.Scope) string { return For(cx).VoiceStateListe
 
 // VoiceStateListening is the package's VoiceStateListening in the language of msgs.
 func (msgs Messages) VoiceStateListening() string { return msgs.text(textVoiceStateListening) }
+
+// VoiceListeningToast says "Listening… speak into your microphone"
+// in the language the app shows under cx.
+func VoiceListeningToast(cx *core.Scope) string { return For(cx).VoiceListeningToast() }
+
+// VoiceListeningToast is the package's VoiceListeningToast in the language of msgs.
+func (msgs Messages) VoiceListeningToast() string { return msgs.text(textVoiceListeningToast) }
+
+// VoiceDictationFallback says "Voice dictation is on, but native speech recognition isn't available here"
+// in the language the app shows under cx.
+func VoiceDictationFallback(cx *core.Scope) string { return For(cx).VoiceDictationFallback() }
+
+// VoiceDictationFallback is the package's VoiceDictationFallback in the language of msgs.
+func (msgs Messages) VoiceDictationFallback() string { return msgs.text(textVoiceDictationFallback) }
+
+// VoiceAudioInvalid says "Received invalid speech audio: {error}"
+// in the language the app shows under cx.
+func VoiceAudioInvalid(cx *core.Scope, error_ string) string {
+	return For(cx).VoiceAudioInvalid(error_)
+}
+
+// VoiceAudioInvalid is the package's VoiceAudioInvalid in the language of msgs.
+func (msgs Messages) VoiceAudioInvalid(error_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.VoiceAudioInvalid(error_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].VoiceAudioInvalid; f != nil {
+			return f(error_)
+		}
+		switch lang {
+		case "", "en":
+			return "Received invalid speech audio: " + msgs.arg(error_)
+		case "ja":
+			return "受信した音声データが無効です: " + error_
+		case "zh-Hans":
+			return "收到的语音音频无效：" + error_
+		}
+	}
+}
+
+// VoicePlaybackFailed says "Couldn't play audio: {error}"
+// in the language the app shows under cx.
+func VoicePlaybackFailed(cx *core.Scope, error_ string) string {
+	return For(cx).VoicePlaybackFailed(error_)
+}
+
+// VoicePlaybackFailed is the package's VoicePlaybackFailed in the language of msgs.
+func (msgs Messages) VoicePlaybackFailed(error_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.VoicePlaybackFailed(error_))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].VoicePlaybackFailed; f != nil {
+			return f(error_)
+		}
+		switch lang {
+		case "", "en":
+			return "Couldn't play audio: " + msgs.arg(error_)
+		case "ja":
+			return "音声を再生できません: " + error_
+		case "zh-Hans":
+			return "无法播放音频：" + error_
+		}
+	}
+}
 
 // VoiceStateThinking says "Agent thinking…"
 // in the language the app shows under cx.
@@ -23680,6 +24293,32 @@ func ArchiveAnyway(cx *core.Scope) string { return For(cx).ArchiveAnyway() }
 // ArchiveAnyway is the package's ArchiveAnyway in the language of msgs.
 func (msgs Messages) ArchiveAnyway() string { return msgs.text(textArchiveAnyway) }
 
+// ProviderCustomAdded says "Added custom ACP provider {provider}"
+// in the language the app shows under cx.
+func ProviderCustomAdded(cx *core.Scope, provider string) string {
+	return For(cx).ProviderCustomAdded(provider)
+}
+
+// ProviderCustomAdded is the package's ProviderCustomAdded in the language of msgs.
+func (msgs Messages) ProviderCustomAdded(provider string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderCustomAdded(provider))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ProviderCustomAdded; f != nil {
+			return f(provider)
+		}
+		switch lang {
+		case "", "en":
+			return "Added custom ACP provider " + msgs.arg(provider)
+		case "ja":
+			return "カスタム ACP プロバイダー " + provider + " を追加しました"
+		case "zh-Hans":
+			return "已添加自定义 ACP 提供商 " + provider
+		}
+	}
+}
+
 // ProviderCustomBinary says "Binary path override"
 // in the language the app shows under cx.
 func ProviderCustomBinary(cx *core.Scope) string { return For(cx).ProviderCustomBinary() }
@@ -23693,6 +24332,58 @@ func ProviderInstallRun(cx *core.Scope) string { return For(cx).ProviderInstallR
 
 // ProviderInstallRun is the package's ProviderInstallRun in the language of msgs.
 func (msgs Messages) ProviderInstallRun() string { return msgs.text(textProviderInstallRun) }
+
+// ProviderInstallRunning says "Running: {command}"
+// in the language the app shows under cx.
+func ProviderInstallRunning(cx *core.Scope, command string) string {
+	return For(cx).ProviderInstallRunning(command)
+}
+
+// ProviderInstallRunning is the package's ProviderInstallRunning in the language of msgs.
+func (msgs Messages) ProviderInstallRunning(command string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderInstallRunning(command))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ProviderInstallRunning; f != nil {
+			return f(command)
+		}
+		switch lang {
+		case "", "en":
+			return "Running: " + msgs.arg(command)
+		case "ja":
+			return "実行中: " + command
+		case "zh-Hans":
+			return "正在运行：" + command
+		}
+	}
+}
+
+// ProviderInstalled says "Installed {provider}"
+// in the language the app shows under cx.
+func ProviderInstalled(cx *core.Scope, provider string) string {
+	return For(cx).ProviderInstalled(provider)
+}
+
+// ProviderInstalled is the package's ProviderInstalled in the language of msgs.
+func (msgs Messages) ProviderInstalled(provider string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderInstalled(provider))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ProviderInstalled; f != nil {
+			return f(provider)
+		}
+		switch lang {
+		case "", "en":
+			return "Installed " + msgs.arg(provider)
+		case "ja":
+			return provider + " をインストールしました"
+		case "zh-Hans":
+			return "已安装 " + provider
+		}
+	}
+}
 
 // ProviderInstallOutput says "Installation Output"
 // in the language the app shows under cx.
@@ -23807,6 +24498,30 @@ func ActionUnarchive(cx *core.Scope) string { return For(cx).ActionUnarchive() }
 
 // ActionUnarchive is the package's ActionUnarchive in the language of msgs.
 func (msgs Messages) ActionUnarchive() string { return msgs.text(textActionUnarchive) }
+
+// WorkspaceRestored says "Restored workspace {title}"
+// in the language the app shows under cx.
+func WorkspaceRestored(cx *core.Scope, title string) string { return For(cx).WorkspaceRestored(title) }
+
+// WorkspaceRestored is the package's WorkspaceRestored in the language of msgs.
+func (msgs Messages) WorkspaceRestored(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceRestored(title))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].WorkspaceRestored; f != nil {
+			return f(title)
+		}
+		switch lang {
+		case "", "en":
+			return "Restored workspace " + msgs.arg(title)
+		case "ja":
+			return "ワークスペース " + title + " を復元しました"
+		case "zh-Hans":
+			return "已恢复工作区 " + title
+		}
+	}
+}
 
 // ChatFindPlaceholder says "Find in conversation…"
 // in the language the app shows under cx.
@@ -24279,6 +24994,54 @@ func ChatDropFilesTitle(cx *core.Scope) string { return For(cx).ChatDropFilesTit
 
 // ChatDropFilesTitle is the package's ChatDropFilesTitle in the language of msgs.
 func (msgs Messages) ChatDropFilesTitle() string { return msgs.text(textChatDropFilesTitle) }
+
+// ChatFilesAttached says "{count, plural, one {Attached # file} other {Attached # files}}"
+// in the language the app shows under cx.
+func ChatFilesAttached(cx *core.Scope, count int) string { return For(cx).ChatFilesAttached(count) }
+
+// ChatFilesAttached is the package's ChatFilesAttached in the language of msgs.
+func (msgs Messages) ChatFilesAttached(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatFilesAttached(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ChatFilesAttached; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Attached ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" file")
+			default:
+				b.WriteString("Attached ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" files")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件のファイルを添付しました")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("已添加 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个附件")
+			}
+			return b.String()
+		}
+	}
+}
 
 // ChatDropFilesHint says "Images and source files will be uploaded to the active agent"
 // in the language the app shows under cx.
@@ -25741,6 +26504,20 @@ func ArenaTitle(cx *core.Scope) string { return For(cx).ArenaTitle() }
 
 // ArenaTitle is the package's ArenaTitle in the language of msgs.
 func (msgs Messages) ArenaTitle() string { return msgs.text(textArenaTitle) }
+
+// ArenaPromptRequired says "Enter a prompt to launch the arena lanes"
+// in the language the app shows under cx.
+func ArenaPromptRequired(cx *core.Scope) string { return For(cx).ArenaPromptRequired() }
+
+// ArenaPromptRequired is the package's ArenaPromptRequired in the language of msgs.
+func (msgs Messages) ArenaPromptRequired() string { return msgs.text(textArenaPromptRequired) }
+
+// ArenaWorkspaceRequired says "Create or select a base workspace first"
+// in the language the app shows under cx.
+func ArenaWorkspaceRequired(cx *core.Scope) string { return For(cx).ArenaWorkspaceRequired() }
+
+// ArenaWorkspaceRequired is the package's ArenaWorkspaceRequired in the language of msgs.
+func (msgs Messages) ArenaWorkspaceRequired() string { return msgs.text(textArenaWorkspaceRequired) }
 
 // ArenaSubtitle says "Broadcast one prompt to multiple isolated Git worktrees simultaneously, then compare diffs and adopt the best result."
 // in the language the app shows under cx.
@@ -28999,6 +29776,32 @@ func (msgs Messages) GitBranchRenamed(branch string) string {
 	}
 }
 
+// GitBranchSwitched says "Switched to branch {branch}"
+// in the language the app shows under cx.
+func GitBranchSwitched(cx *core.Scope, branch string) string {
+	return For(cx).GitBranchSwitched(branch)
+}
+
+// GitBranchSwitched is the package's GitBranchSwitched in the language of msgs.
+func (msgs Messages) GitBranchSwitched(branch string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitBranchSwitched(branch))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitBranchSwitched; f != nil {
+			return f(branch)
+		}
+		switch lang {
+		case "", "en":
+			return "Switched to branch " + msgs.arg(branch)
+		case "ja":
+			return "ブランチ " + branch + " に切り替えました"
+		case "zh-Hans":
+			return "已切换到分支 " + branch
+		}
+	}
+}
+
 // GitArchiveWorkspace says "Archive workspace"
 // in the language the app shows under cx.
 func GitArchiveWorkspace(cx *core.Scope) string { return For(cx).GitArchiveWorkspace() }
@@ -31204,6 +32007,78 @@ func FileDeletedOnDisk(cx *core.Scope) string { return For(cx).FileDeletedOnDisk
 // FileDeletedOnDisk is the package's FileDeletedOnDisk in the language of msgs.
 func (msgs Messages) FileDeletedOnDisk() string { return msgs.text(textFileDeletedOnDisk) }
 
+// FileSaved says "Saved {path}"
+// in the language the app shows under cx.
+func FileSaved(cx *core.Scope, path string) string { return For(cx).FileSaved(path) }
+
+// FileSaved is the package's FileSaved in the language of msgs.
+func (msgs Messages) FileSaved(path string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.FileSaved(path))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].FileSaved; f != nil {
+			return f(path)
+		}
+		switch lang {
+		case "", "en":
+			return "Saved " + msgs.arg(path)
+		case "ja":
+			return path + " を保存しました"
+		case "zh-Hans":
+			return "已保存 " + path
+		}
+	}
+}
+
+// FilesSaved says "{count, plural, one {Saved # file} other {Saved # files}}"
+// in the language the app shows under cx.
+func FilesSaved(cx *core.Scope, count int) string { return For(cx).FilesSaved(count) }
+
+// FilesSaved is the package's FilesSaved in the language of msgs.
+func (msgs Messages) FilesSaved(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.FilesSaved(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].FilesSaved; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Saved ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" file")
+			default:
+				b.WriteString("Saved ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" files")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件のファイルを保存しました")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("已保存 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个文件")
+			}
+			return b.String()
+		}
+	}
+}
+
 // FileConflictDescription says "The local buffer was preserved. Choose which version to keep."
 // in the language the app shows under cx.
 func FileConflictDescription(cx *core.Scope) string { return For(cx).FileConflictDescription() }
@@ -31379,6 +32254,78 @@ func (msgs Messages) ExplorerDuplicated(path string) string {
 			return path + " として複製しました"
 		case "zh-Hans":
 			return "已复制为 " + path
+		}
+	}
+}
+
+// ExplorerAttached says "Attached {name}"
+// in the language the app shows under cx.
+func ExplorerAttached(cx *core.Scope, name string) string { return For(cx).ExplorerAttached(name) }
+
+// ExplorerAttached is the package's ExplorerAttached in the language of msgs.
+func (msgs Messages) ExplorerAttached(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExplorerAttached(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ExplorerAttached; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Attached " + msgs.arg(name)
+		case "ja":
+			return name + " を添付しました"
+		case "zh-Hans":
+			return "已添加附件 " + name
+		}
+	}
+}
+
+// ExplorerDeleted says "Deleted {path}"
+// in the language the app shows under cx.
+func ExplorerDeleted(cx *core.Scope, path string) string { return For(cx).ExplorerDeleted(path) }
+
+// ExplorerDeleted is the package's ExplorerDeleted in the language of msgs.
+func (msgs Messages) ExplorerDeleted(path string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExplorerDeleted(path))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ExplorerDeleted; f != nil {
+			return f(path)
+		}
+		switch lang {
+		case "", "en":
+			return "Deleted " + msgs.arg(path)
+		case "ja":
+			return path + " を削除しました"
+		case "zh-Hans":
+			return "已删除 " + path
+		}
+	}
+}
+
+// ExplorerRenamed says "Renamed to {path}"
+// in the language the app shows under cx.
+func ExplorerRenamed(cx *core.Scope, path string) string { return For(cx).ExplorerRenamed(path) }
+
+// ExplorerRenamed is the package's ExplorerRenamed in the language of msgs.
+func (msgs Messages) ExplorerRenamed(path string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExplorerRenamed(path))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ExplorerRenamed; f != nil {
+			return f(path)
+		}
+		switch lang {
+		case "", "en":
+			return "Renamed to " + msgs.arg(path)
+		case "ja":
+			return path + " に名前を変更しました"
+		case "zh-Hans":
+			return "已重命名为 " + path
 		}
 	}
 }
@@ -35020,6 +35967,13 @@ func ComposerSendSteer(cx *core.Scope) string { return For(cx).ComposerSendSteer
 
 // ComposerSendSteer is the package's ComposerSendSteer in the language of msgs.
 func (msgs Messages) ComposerSendSteer() string { return msgs.text(textComposerSendSteer) }
+
+// AgentSteered says "Steered the running turn"
+// in the language the app shows under cx.
+func AgentSteered(cx *core.Scope) string { return For(cx).AgentSteered() }
+
+// AgentSteered is the package's AgentSteered in the language of msgs.
+func (msgs Messages) AgentSteered() string { return msgs.text(textAgentSteered) }
 
 // ComposerSteerQueued says "Attachments cannot join a running turn, so the message was queued"
 // in the language the app shows under cx.
@@ -39951,6 +40905,32 @@ func DirSyncRun(cx *core.Scope) string { return For(cx).DirSyncRun() }
 // DirSyncRun is the package's DirSyncRun in the language of msgs.
 func (msgs Messages) DirSyncRun() string { return msgs.text(textDirSyncRun) }
 
+// DirSyncDone says "{copied} copied, {updated} updated"
+// in the language the app shows under cx.
+func DirSyncDone(cx *core.Scope, copied string, updated string) string {
+	return For(cx).DirSyncDone(copied, updated)
+}
+
+// DirSyncDone is the package's DirSyncDone in the language of msgs.
+func (msgs Messages) DirSyncDone(copied string, updated string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DirSyncDone(copied, updated))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].DirSyncDone; f != nil {
+			return f(copied, updated)
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(copied) + " copied, " + msgs.arg(updated) + " updated"
+		case "ja":
+			return copied + " 件コピー、" + updated + " 件更新しました"
+		case "zh-Hans":
+			return "已复制 " + copied + " 个，更新 " + updated + " 个"
+		}
+	}
+}
+
 // ArenaSwitchProvider says "Switch Provider"
 // in the language the app shows under cx.
 func ArenaSwitchProvider(cx *core.Scope) string { return For(cx).ArenaSwitchProvider() }
@@ -40847,3 +41827,52 @@ func ProjectsWorktreeSetupPlaceholder(cx *core.Scope) string {
 func (msgs Messages) ProjectsWorktreeSetupPlaceholder() string {
 	return msgs.text(textProjectsWorktreeSetupPlaceholder)
 }
+
+// UsageStatusOk says "OK"
+// in the language the app shows under cx.
+func UsageStatusOk(cx *core.Scope) string { return For(cx).UsageStatusOk() }
+
+// UsageStatusOk is the package's UsageStatusOk in the language of msgs.
+func (msgs Messages) UsageStatusOk() string { return msgs.text(textUsageStatusOk) }
+
+// UsageStatusUnavailable says "Unavailable"
+// in the language the app shows under cx.
+func UsageStatusUnavailable(cx *core.Scope) string { return For(cx).UsageStatusUnavailable() }
+
+// UsageStatusUnavailable is the package's UsageStatusUnavailable in the language of msgs.
+func (msgs Messages) UsageStatusUnavailable() string { return msgs.text(textUsageStatusUnavailable) }
+
+// UsageStatusError says "Error"
+// in the language the app shows under cx.
+func UsageStatusError(cx *core.Scope) string { return For(cx).UsageStatusError() }
+
+// UsageStatusError is the package's UsageStatusError in the language of msgs.
+func (msgs Messages) UsageStatusError() string { return msgs.text(textUsageStatusError) }
+
+// UsagePlanLocalHistory says "Local history"
+// in the language the app shows under cx.
+func UsagePlanLocalHistory(cx *core.Scope) string { return For(cx).UsagePlanLocalHistory() }
+
+// UsagePlanLocalHistory is the package's UsagePlanLocalHistory in the language of msgs.
+func (msgs Messages) UsagePlanLocalHistory() string { return msgs.text(textUsagePlanLocalHistory) }
+
+// UsageErrorNoCredentials says "Not signed in on this computer"
+// in the language the app shows under cx.
+func UsageErrorNoCredentials(cx *core.Scope) string { return For(cx).UsageErrorNoCredentials() }
+
+// UsageErrorNoCredentials is the package's UsageErrorNoCredentials in the language of msgs.
+func (msgs Messages) UsageErrorNoCredentials() string { return msgs.text(textUsageErrorNoCredentials) }
+
+// UsageErrorNotInstalled says "Not installed"
+// in the language the app shows under cx.
+func UsageErrorNotInstalled(cx *core.Scope) string { return For(cx).UsageErrorNotInstalled() }
+
+// UsageErrorNotInstalled is the package's UsageErrorNotInstalled in the language of msgs.
+func (msgs Messages) UsageErrorNotInstalled() string { return msgs.text(textUsageErrorNotInstalled) }
+
+// UsageErrorNoQuota says "No quota reported"
+// in the language the app shows under cx.
+func UsageErrorNoQuota(cx *core.Scope) string { return For(cx).UsageErrorNoQuota() }
+
+// UsageErrorNoQuota is the package's UsageErrorNoQuota in the language of msgs.
+func (msgs Messages) UsageErrorNoQuota() string { return msgs.text(textUsageErrorNoQuota) }

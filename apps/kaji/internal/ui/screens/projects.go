@@ -95,22 +95,35 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 						return core.Style{Direction: core.Row, Gap: 6}
 					},
 					Children: []core.Node{
-						ui.Button{
-							TestID:   "projects-clone-toggle",
-							TextFunc: func() string { return locales.ProjectsCloneGitHub(cx) },
-							Icon:     lucide.GitBranch,
-							Variant:  ui.ButtonOutline,
-							Size:     ui.SizeSmall,
-							OnPress:  func() { openAddProject(state.AddProjectClone) },
-						},
-						ui.Button{
-							TestID:   "projects-add-btn",
-							TextFunc: func() string { return locales.ProjectsAdd(cx) },
-							Icon:     lucide.Plus,
-							Variant:  ui.ButtonSecondary,
-							Size:     ui.SizeSmall,
-							OnPress:  func() { openAddProject(state.AddProjectFolder) },
-						},
+						// A phone's header has room for one ＋, which offers both ways to add a project.
+						core.Show{When: isCompact.Get, Then: func(cx *core.Scope) core.Node {
+							return phoneMenu(cx, "projects-header-add", lucide.Plus, func() string { return locales.ProjectsAdd(cx) }, func(closeThen func(func()) func()) []core.Node {
+								return []core.Node{
+									ui.MenuItem{TestID: "projects-add-folder-item", Icon: lucide.FolderPlus, TextFunc: func() string { return locales.ProjectsAdd(cx) }, OnSelect: closeThen(func() { openAddProject(state.AddProjectFolder) })},
+									ui.MenuItem{TestID: "projects-clone-item", Icon: lucide.GitBranch, TextFunc: func() string { return locales.ProjectsCloneGitHub(cx) }, OnSelect: closeThen(func() { openAddProject(state.AddProjectClone) })},
+								}
+							})
+						}},
+						core.Show{When: func() bool { return !isCompact.Get() }, Then: func(cx *core.Scope) core.Node {
+							return core.View{Style: core.Style{Direction: core.Row, Gap: 6}, Children: []core.Node{
+								ui.Button{
+									TestID:   "projects-clone-toggle",
+									TextFunc: func() string { return locales.ProjectsCloneGitHub(cx) },
+									Icon:     lucide.GitBranch,
+									Variant:  ui.ButtonOutline,
+									Size:     ui.SizeSmall,
+									OnPress:  func() { openAddProject(state.AddProjectClone) },
+								},
+								ui.Button{
+									TestID:   "projects-add-btn",
+									TextFunc: func() string { return locales.ProjectsAdd(cx) },
+									Icon:     lucide.Plus,
+									Variant:  ui.ButtonSecondary,
+									Size:     ui.SizeSmall,
+									OnPress:  func() { openAddProject(state.AddProjectFolder) },
+								},
+							}}
+						}},
 					},
 				}),
 			core.Show{When: listLevel, Then: func(cx *core.Scope) core.Node {

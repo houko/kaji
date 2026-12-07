@@ -14,6 +14,7 @@ import (
 	"github.com/yldm/kaji/apps/kaji/internal/cliinstall"
 	"github.com/yldm/kaji/apps/kaji/internal/localdaemon"
 	"github.com/yldm/kaji/apps/kaji/internal/shellenv"
+	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
 
@@ -416,7 +417,7 @@ func (s *AppState) OpenProjectPath(dir string) {
 	go func() {
 		cl := s.WaitClient(15 * time.Second)
 		if cl == nil {
-			s.Scope.Post(func() { s.NotifyError("Not connected to daemon") })
+			s.Scope.Post(func() { s.NotifyError(locales.DaemonNotConnected(s.Scope)) })
 			return
 		}
 		s.Scope.Post(func() {

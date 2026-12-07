@@ -158,7 +158,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			}
 			if strings.Contains(u, "pair") {
 				if err := app.AddHostFromPairing(u, ""); err == nil {
-					app.NotifyInfo("Paired new host from link")
+					app.NotifyInfo(locales.HostPairedFromLink(cx))
 				} else {
 					app.NotifyError(err.Error())
 				}

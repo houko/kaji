@@ -87,7 +87,7 @@ func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:arena-launcher-dialog", 3*time.Second)
 	app.Settle()
 	app.Screenshot("mobile-all/04-fleet-arena-modal")
-	app.Key("escape")
+	app.Back() // a phone has no Escape key; its back dismisses the dialog
 	app.WaitForGone("id:arena-launcher-dialog", 3*time.Second)
 	app.Back()
 	app.WaitFor("id:more-surface", 3*time.Second)
@@ -130,7 +130,7 @@ func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
 	app.Press("id:usage-tab-resources")
 	app.Settle()
 	app.Screenshot("mobile-all/10-usage-resources")
-	app.Key("escape")
+	app.Back() // a phone has no Escape key; its back dismisses the dialog
 	app.WaitForGone("id:usage-modal", 3*time.Second)
 
 	// 7. More -> Settings (General + Providers + Daemon).
@@ -144,6 +144,16 @@ func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
 		app.WaitFor("id:settings-page-"+sec, 3*time.Second)
 		app.Settle()
 		app.Screenshot(fmt.Sprintf("mobile-all/%d-settings-%s", 11+i, sec))
+		if sec == "providers" {
+			// A phone row opens the provider's details, which carry its install and custom-path actions.
+			app.Press("id:provider-open-codex")
+			app.WaitFor("id:provider-detail-dialog", 3*time.Second)
+			app.WaitFor("id:provider-detail-binary-btn", 3*time.Second)
+			app.Settle()
+			app.Screenshot("mobile-all/12b-provider-detail")
+			app.Back()
+			app.WaitForGone("id:provider-detail-dialog", 3*time.Second)
+		}
 		app.Back()
 		app.WaitFor("id:settings-section-list", 3*time.Second)
 	}
@@ -155,13 +165,13 @@ func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:pair-device-dialog", 3*time.Second)
 	app.Settle()
 	app.Screenshot("mobile-all/14-pair-dialog")
-	app.Key("escape")
+	app.Back() // a phone has no Escape key; its back dismisses the dialog
 	app.WaitForGone("id:pair-device-dialog", 3*time.Second)
 
 	app.Press("id:more-add-host")
 	app.WaitFor("id:add-host-dialog", 3*time.Second)
 	app.Settle()
 	app.Screenshot("mobile-all/15-add-host-dialog")
-	app.Key("escape")
+	app.Back() // a phone has no Escape key; its back dismisses the dialog
 	app.WaitForGone("id:add-host-dialog", 3*time.Second)
 }

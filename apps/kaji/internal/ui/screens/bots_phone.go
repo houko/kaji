@@ -25,7 +25,7 @@ type botsConfirms struct {
 	group     *core.Signal[groupConfirm]
 }
 
-func botsCompactMemo(cx *core.Scope) *core.Memo[bool] {
+func compactMemo(cx *core.Scope) *core.Memo[bool] {
 	return core.NewMemo(cx, func() bool {
 		w := cx.Env().Window().Width
 		return w > 0 && w < theme.CompactBreakpoint
@@ -57,7 +57,7 @@ func botsPhoneTitle(cx *core.Scope, app *state.AppState, compact *core.Memo[bool
 	}
 }
 
-func botsPhoneMenu(cx *core.Scope, testID string, icon func() *core.SVG, label func() string, items func(closeThen func(func()) func()) []core.Node) core.Node {
+func phoneMenu(cx *core.Scope, testID string, icon func() *core.SVG, label func() string, items func(closeThen func(func()) func()) []core.Node) core.Node {
 	open := core.NewSignal(cx, false)
 	closeThen := func(run func()) func() {
 		return func() {
@@ -78,7 +78,7 @@ func botsPhoneMenu(cx *core.Scope, testID string, icon func() *core.SVG, label f
 
 // botsPhoneAddMenu is the list's ＋: a new bot or a new group.
 func botsPhoneAddMenu(cx *core.Scope, app *state.AppState) core.Node {
-	return botsPhoneMenu(cx, "bots-header-add", lucide.Plus, func() string { return locales.BotsNewBot(cx) }, func(closeThen func(func()) func()) []core.Node {
+	return phoneMenu(cx, "bots-header-add", lucide.Plus, func() string { return locales.BotsNewBot(cx) }, func(closeThen func(func()) func()) []core.Node {
 		return []core.Node{
 			ui.MenuItem{TestID: "bots-header-new-btn", Icon: lucide.Bot, TextFunc: func() string { return locales.BotsNewBot(cx) }, OnSelect: closeThen(func() { app.Bots.OpenNewBot("templates") })},
 			ui.MenuItem{TestID: "bots-header-new-group-btn", Icon: lucide.Users, TextFunc: func() string { return locales.BotsNewGroup(cx) }, OnSelect: closeThen(func() { app.Bots.NewBotGroupOpen.Set(true) })},
@@ -89,7 +89,7 @@ func botsPhoneAddMenu(cx *core.Scope, app *state.AppState) core.Node {
 // botPhoneMenu is an open bot's ⋯: look around, pause or resume, and delete.
 func botPhoneMenu(cx *core.Scope, app *state.AppState, confirms botsConfirms) core.Node {
 	more := func() string { return locales.WorkspaceHeaderMore(cx) }
-	return botsPhoneMenu(cx, "bot-more", lucide.Ellipsis, more, func(closeThen func(func()) func()) []core.Node {
+	return phoneMenu(cx, "bot-more", lucide.Ellipsis, more, func(closeThen func(func()) func()) []core.Node {
 		return []core.Node{
 			ui.MenuItem{
 				TestID: "bot-look-around-btn",
@@ -150,7 +150,7 @@ func botGroupPhoneMenu(cx *core.Scope, app *state.AppState, confirms botsConfirm
 		}
 	}
 	more := func() string { return locales.WorkspaceHeaderMore(cx) }
-	return botsPhoneMenu(cx, "bot-group-more", lucide.Ellipsis, more, func(closeThen func(func()) func()) []core.Node {
+	return phoneMenu(cx, "bot-group-more", lucide.Ellipsis, more, func(closeThen func(func()) func()) []core.Node {
 		return []core.Node{
 			core.Show{
 				When: func() bool {

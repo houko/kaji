@@ -322,8 +322,20 @@ type UsageSnapshot struct {
 	ResetAt     string        `json:"resetAt,omitempty"`
 	Metrics     []UsageMetric `json:"metrics,omitempty"`
 	Error       string        `json:"error,omitempty"`
-	FetchedAt   time.Time     `json:"fetchedAt"`
+	// ErrorCode names a known reason for Error, so a client can say it in the user's language.
+	ErrorCode string    `json:"errorCode,omitempty"`
+	FetchedAt time.Time `json:"fetchedAt"`
 }
+
+// Usage snapshot error codes.
+const (
+	UsageErrorNoCredentials = "no_credentials"
+	UsageErrorNotInstalled  = "not_installed"
+	UsageErrorNoQuota       = "no_quota"
+)
+
+// UsagePlanLocalHistory is the plan of a snapshot built from the daemon's own session history.
+const UsagePlanLocalHistory = "Local history"
 
 // --- Workflows Engine ---
 

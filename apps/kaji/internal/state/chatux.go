@@ -399,7 +399,7 @@ func (s *AppState) dispatchPrompt(text string, attachments []protocol.AgentAttac
 	}
 	if s.Client() == nil {
 		if agentID == "" && wsID == "" {
-			s.NotifyError("Not connected to a daemon")
+			s.NotifyError(locales.DaemonNotConnected(s.Scope))
 			return
 		}
 		s.Outbox.Enqueue(host, outboxEntry())

@@ -66,7 +66,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool, convSt
 				}
 			}
 			if attached > 0 {
-				app.NotifyInfo(fmt.Sprintf("Attached %d file(s)", attached))
+				app.NotifyInfo(locales.ChatFilesAttached(cx, attached))
 			}
 		},
 		Children: []core.Node{
