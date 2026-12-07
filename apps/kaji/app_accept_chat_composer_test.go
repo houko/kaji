@@ -73,15 +73,20 @@ func TestKajiAcceptChatComposer(t *testing.T) {
 
 	// 1. Completions: "/" lists the slash commands, "@" the workspace's files.
 	app.Type("id:agent-composer", "/")
-	// The app's own commands /compact and /btw are listed, and /review once: the built-in review prompt behind it showed a second "/review" row.
-	app.WaitFor("text:/compact", 3*time.Second)
-	app.WaitFor("text:/btw", 3*time.Second)
-	app.WaitFor("text:/goal", 3*time.Second)
-	if n := len(app.Query("text:/review")); n != 1 {
-		t.Fatalf("the slash list shows /review %d times, want once", n)
+	// The app's own commands /compact, /btw and /export are listed, and the built-in saved prompts after them once they load.
+	for _, name := range []string{"/goal", "/compact", "/btw", "/export", "/restack"} {
+		app.WaitFor("id:agent-composer-suggestions >> text:"+name, 3*time.Second)
 	}
 	app.Settle()
 	app.Screenshot("accept-chat/02-slash-completions")
+	// "/rev" lists /review once: the built-in review prompt behind the command showed a second "/review" row. The bare list renders only its first rows, which leave the prompt out, so the query narrows it to the two candidates.
+	app.Clear("id:agent-composer")
+	app.Type("id:agent-composer", "/rev")
+	app.WaitForGone("id:agent-composer-suggestions >> text:/restack", 3*time.Second)
+	app.WaitFor("id:agent-composer-suggestions >> text:/review >> nth=0", 3*time.Second)
+	if n := len(app.Query("id:agent-composer-suggestions >> text:/review")); n != 1 {
+		t.Fatalf("the slash list shows /review %d times, want once", n)
+	}
 	app.Clear("id:agent-composer")
 	app.Type("id:agent-composer", "@")
 	app.WaitFor("text:/README/ >> nth=0", 3*time.Second)
