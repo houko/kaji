@@ -1,0 +1,163 @@
+//go:build !js
+
+package main
+
+import (
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/packages/daemon/server"
+)
+
+// TestKajiMobileAllScreensVisualAcceptance interactively walks every primary
+// and secondary screen, sheet, and dialog on a 390x844 phone viewport to verify
+// compact responsive layouts and navigation flows.
+func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
+	d, err := server.Start(server.Options{
+		HomeDir:    t.TempDir(),
+		ListenAddr: "127.0.0.1:0",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return RootWithOptions(cx, state.BootOptions{
+			DaemonURL:      d.WSURL(),
+			AutoStartLocal: false,
+			SkipFirstRun:   true,
+		})
+	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), nsgotest.Storage(map[string]string{
+		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
+		"kaji.appearance": `{"version":0,"value":"dark"}`,
+	}))
+
+	// Start a demo workspace so Projects, Fleet, Spaces, and Workspace sheets have real data.
+	app.WaitFor("id:home-surface", 5*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:mobile-workspace-header", 8*time.Second)
+	app.WaitFor("text:Analysis for", 8*time.Second)
+	app.Settle()
+
+	// 1. Mobile Workspace sheets: PR/Git, Terminal, Scripts.
+	app.Press("id:ws-mobile-more")
+	app.Press("id:ws-mobile-pane-git")
+	app.WaitFor("id:pane-sheet", 3*time.Second)
+	app.Settle()
+	app.Screenshot("mobile-all/16-workspace-git-sheet")
+	app.Back()
+	app.WaitForGone("id:pane-sheet", 3*time.Second)
+
+	app.Press("id:ws-mobile-more")
+	app.Press("id:ws-mobile-pane-scripts")
+	app.WaitFor("id:pane-sheet", 3*time.Second)
+	app.Settle()
+	app.Screenshot("mobile-all/18-workspace-scripts-sheet")
+	app.Back()
+	app.WaitForGone("id:pane-sheet", 3*time.Second)
+
+	// Return to Home tab bar.
+	app.Press("id:btn-mobile-back")
+	app.WaitFor("id:tabbar", 3*time.Second)
+
+	// 2. Spaces tab.
+	app.Press("id:tab-spaces")
+	app.WaitFor("id:sidebar-list", 3*time.Second)
+	app.Settle()
+	app.Screenshot("mobile-all/01-spaces")
+
+	// 3. More -> Agent Fleet (Lanes + Kanban + Arena modal).
+	app.Press("id:tab-more")
+	app.WaitFor("id:more-surface", 3*time.Second)
+	app.Press("id:more-fleet")
+	app.WaitFor("id:screen-fleet", 3*time.Second)
+	app.Settle()
+	app.Screenshot("mobile-all/02-fleet-lanes")
+
+	app.Press("id:fleet-tab-kanban")
+	app.Settle()
+	app.Screenshot("mobile-all/03-fleet-kanban")
+
+	app.Press("id:btn-fleet-launch-arena-mobile")
+	app.WaitFor("id:arena-launcher-dialog", 3*time.Second)
+	app.Settle()
+	app.Screenshot("mobile-all/04-fleet-arena-modal")
+	app.Key("escape")
+	app.WaitForGone("id:arena-launcher-dialog", 3*time.Second)
+	app.Back()
+	app.WaitFor("id:more-surface", 3*time.Second)
+
+	// 4. More -> Automations (Schedules + Workflows).
+	app.Press("id:more-automations")
+	app.WaitFor("id:automations-surface", 3*time.Second)
+	app.Settle()
+	app.Screenshot("mobile-all/05-automations-schedules")
+	app.Press("id:automations-tab-workflows")
+	app.WaitFor("id:screen-workflows", 3*time.Second)
+	app.Settle()
+	app.Screenshot("mobile-all/06-automations-workflows")
+	app.Back()
+	app.WaitFor("id:more-surface", 3*time.Second)
+
+	// 5. More -> Projects (List + Cleanup).
+	app.Press("id:more-projects")
+	app.WaitFor("id:screen-projects", 3*time.Second)
+	app.Settle()
+	app.Screenshot("mobile-all/07-projects-list")
+	app.Press("id:projects-tab-cleanup")
+	app.WaitFor("id:cleanup-run-rules", 3*time.Second)
+	app.Settle()
+	if runBtn := app.Find("id:cleanup-run-rules").WindowFrame(); runBtn.Origin.X+runBtn.Size.Width > 390 {
+		t.Fatalf("cleanup-run-rules overflows 390px viewport: %+v", runBtn)
+	}
+	if selBtn := app.Find("id:cleanup-selected").WindowFrame(); selBtn.Origin.X+selBtn.Size.Width > 390 {
+		t.Fatalf("cleanup-selected overflows 390px viewport: %+v", selBtn)
+	}
+	app.Screenshot("mobile-all/08-projects-cleanup")
+	app.Back()
+	app.WaitFor("id:more-surface", 3*time.Second)
+
+	// 6. More -> Usage modal (Quotas + Resources).
+	app.Press("id:more-usage")
+	app.WaitFor("id:usage-modal >> id:screen-usage", 3*time.Second)
+	app.Settle()
+	app.Screenshot("mobile-all/09-usage-quotas")
+	app.Press("id:usage-tab-resources")
+	app.Settle()
+	app.Screenshot("mobile-all/10-usage-resources")
+	app.Key("escape")
+	app.WaitForGone("id:usage-modal", 3*time.Second)
+
+	// 7. More -> Settings (General + Providers + Daemon).
+	app.Press("id:more-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Settle()
+	app.Screenshot("mobile-all/11-settings-general")
+	app.Press("id:settings-nav-providers")
+	app.Settle()
+	app.Screenshot("mobile-all/12-settings-providers")
+	app.Press("id:settings-nav-daemon")
+	app.Settle()
+	app.Screenshot("mobile-all/13-settings-daemon")
+	app.Back()
+	app.WaitFor("id:more-surface", 3*time.Second)
+
+	// 8. More -> Pair Device & Add Host modals.
+	app.Press("id:more-pair")
+	app.WaitFor("id:pair-device-dialog", 3*time.Second)
+	app.Settle()
+	app.Screenshot("mobile-all/14-pair-dialog")
+	app.Key("escape")
+	app.WaitForGone("id:pair-device-dialog", 3*time.Second)
+
+	app.Press("id:more-add-host")
+	app.WaitFor("id:add-host-dialog", 3*time.Second)
+	app.Settle()
+	app.Screenshot("mobile-all/15-add-host-dialog")
+	app.Key("escape")
+	app.WaitForGone("id:add-host-dialog", 3*time.Second)
+}
