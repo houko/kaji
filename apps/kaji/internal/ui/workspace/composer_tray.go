@@ -134,8 +134,8 @@ func composerTray(cx *core.Scope, app *state.AppState, timeline func() []protoco
 func diffPill(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	return base.Button{
-		TestID: "composer-diff-pill",
-		Label:  "View diff",
+		TestID:    "composer-diff-pill",
+		LabelFunc: func() string { return locales.ComposerViewDiff(cx) },
 		OnPress: func(core.PressEvent) {
 			app.ActivePane.Set(state.PaneDiff)
 		},

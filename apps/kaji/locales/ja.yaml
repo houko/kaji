@@ -4464,3 +4464,37 @@ botsSettingsPrimaryBot:
   message: メインボット
 botsSettingsPrimaryNone:
   message: 未設定
+chatCopiedResponse:
+  message: 応答をコピーしました
+chatReadAloud:
+  message: 読み上げ
+chatForkFromHere:
+  message: ここからフォーク
+chatRewindToHere:
+  message: ここまで巻き戻す
+chatJumpToLatest:
+  message: 最新へ移動
+composerViewDiff:
+  message: 差分を表示
+workspaceResizePanes:
+  message: ワークスペースのペインのサイズを変更
+explorerCopyURL:
+  message: URL をコピー
+explorerEntryActions:
+  message: "{name} の操作"
+terminalInteractive:
+  message: 対話型ターミナル
+browserClearCapture:
+  message: キャプチャをクリア
+scriptsToggleValues:
+  message: 値の表示・非表示
+labelsDelete:
+  message: ラベルを削除
+schedulesNamePlaceholder:
+  message: 毎日のセキュリティレビュー
+schedulesPromptPlaceholder:
+  message: テストを実行して回帰を報告する
+botsGroupMemoryPlaceholder:
+  message: "# グループ共有メモリ\n\n- このグループのすべてのボットが共有する決定事項、規約、コンテキストを記録します。"
+projectsWorktreeSetupPlaceholder:
+  message: "例: npm install"

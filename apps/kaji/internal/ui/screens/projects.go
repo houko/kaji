@@ -260,7 +260,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																				Control: core.View{
 																					Style: core.Style{Width: core.Pt(260)},
 																					Children: []core.Node{
-																						ui.Input{Value: setupDraft.Get, OnChange: setupDraft.Set, Placeholder: "e.g. npm install", LabelFunc: func() string { return locales.ProjectsWorktreeSetup(cx) }},
+																						ui.Input{Value: setupDraft.Get, OnChange: setupDraft.Set, PlaceholderFunc: func() string { return locales.ProjectsWorktreeSetupPlaceholder(cx) }, LabelFunc: func() string { return locales.ProjectsWorktreeSetup(cx) }},
 																					},
 																				},
 																			},

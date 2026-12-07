@@ -193,6 +193,8 @@ func TestKajiMobileDispatchSheet(t *testing.T) {
 	app.WaitFor("id:dispatch-sheet", 3*time.Second)
 	app.WaitFor("id:dispatch-sheet >> id:home-dispatch", 3*time.Second)
 	app.Press("id:dispatch-sheet >> id:home-config")
+	// The menu can open before the daemon's provider list arrives, so wait for the demo provider's item.
+	app.WaitFor("id:home-provider-demo", 5*time.Second)
 	app.Press("id:home-provider-demo")
 	app.Type("id:dispatch-sheet >> id:home-dispatch", "Summarize the open work")
 	app.Press("id:dispatch-sheet >> id:home-dispatch >> label:Dispatch")

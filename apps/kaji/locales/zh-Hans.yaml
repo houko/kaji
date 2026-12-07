@@ -2396,7 +2396,7 @@ shipBlockDetached:
 shipBlockDiverged:
   message: 需要先 rebase
 shipBlockChecksPending:
-  message: "checks {done}/{total}"
+  message: "检查 {done}/{total}"
 shipBlockDraft:
   message: 草稿
 shipBlockNotMergeable:
@@ -4464,3 +4464,37 @@ botsSettingsPrimaryBot:
   message: 默认主机器人
 botsSettingsPrimaryNone:
   message: 未指定
+chatCopiedResponse:
+  message: 已复制回复
+chatReadAloud:
+  message: 朗读
+chatForkFromHere:
+  message: 从此处分叉
+chatRewindToHere:
+  message: 回退到此处
+chatJumpToLatest:
+  message: 跳到最新
+composerViewDiff:
+  message: 查看差异
+workspaceResizePanes:
+  message: 调整工作区窗格大小
+explorerCopyURL:
+  message: 复制 URL
+explorerEntryActions:
+  message: "{name} 的操作"
+terminalInteractive:
+  message: 交互式终端
+browserClearCapture:
+  message: 清除捕获
+scriptsToggleValues:
+  message: 显示或隐藏值
+labelsDelete:
+  message: 删除标签
+schedulesNamePlaceholder:
+  message: 每日安全审查
+schedulesPromptPlaceholder:
+  message: 运行测试并报告回归
+botsGroupMemoryPlaceholder:
+  message: "# 群组共享记忆\n\n- 记录本群组所有机器人共享的决策、约定和上下文。"
+projectsWorktreeSetupPlaceholder:
+  message: 例如 npm install

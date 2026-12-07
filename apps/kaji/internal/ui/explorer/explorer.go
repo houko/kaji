@@ -751,9 +751,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 																						},
 																					},
 																					ui.IconButton{
-																						Icon:  lucide.Copy,
-																						Size:  22,
-																						Label: "Copy URL",
+																						Icon:      lucide.Copy,
+																						Size:      22,
+																						LabelFunc: func() string { return locales.ExplorerCopyURL(cx) },
 																						OnPress: func() {
 																							cx.SetClipboard(p.URL)
 																							app.NotifyInfo("Copied " + p.URL)
@@ -958,7 +958,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 					Icon:    lucide.Ellipsis,
 					Variant: ui.ButtonGhost,
 					Size:    ui.SizeSmall,
-					Label:   "Actions for " + e.Name,
+					Label:   locales.ExplorerEntryActions(cx, e.Name),
 					Style:   core.Style{Padding: core.All(3), MinWidth: core.Pt(20), Height: core.Pt(22)},
 				},
 				Children: []core.Node{
