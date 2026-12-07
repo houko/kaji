@@ -160,6 +160,11 @@ func (b *BotsState) SelectedBot() *protocol.Bot {
 	return nil
 }
 
+// DetailOpen reports whether a bot or bot group is open rather than the list of them (tracked).
+func (b *BotsState) DetailOpen() bool {
+	return b.SelectedBot() != nil || b.SelectedGroup() != nil
+}
+
 // SelectedGroup returns the currently selected bot group, or nil (tracked).
 func (b *BotsState) SelectedGroup() *protocol.BotGroup {
 	id := b.SelectedGroupID.Get()

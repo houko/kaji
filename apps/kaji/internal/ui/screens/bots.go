@@ -11,7 +11,6 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -113,33 +112,13 @@ func botAgentStatusLabel(cx *core.Scope, st protocol.AgentStatus) string {
 // BotsScreen renders the Orca Bots shell header plus either the selected Bot workspace,
 // the selected Bot Group chat, the Bots Hub directory (when bots/groups exist), or the empty welcome screen.
 func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
-	isCompact := core.NewMemo(cx, func() bool {
-		w := cx.Env().Window().Width
-		return w > 0 && w < theme.CompactBreakpoint
-	})
 	headerTitle := func() string {
 		return locales.BotsSectionTitle(cx)
 	}
 	headerTrailing := core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+		// On a compact layout the header's back returns from a bot or group to the list (state.MobileBack).
 		Children: []core.Node{
-			core.Show{
-				When: func() bool {
-					return isCompact.Get() && (app.Bots.SelectedBot() != nil || app.Bots.SelectedGroup() != nil)
-				},
-				Then: func(cx *core.Scope) core.Node {
-					return ui.Button{
-						TestID:   "bot-hub-back-btn",
-						TextFunc: func() string { return locales.BotsAllBots(cx) },
-						Variant:  ui.ButtonGhost,
-						Size:     ui.SizeSmall,
-						OnPress: func() {
-							app.Bots.SelectedBotID.Set("")
-							app.Bots.SelectedGroupID.Set("")
-						},
-					}
-				},
-			},
 			core.Show{
 				When: func() bool {
 					return app.Bots.SelectedBot() == nil && app.Bots.SelectedGroup() == nil
@@ -1604,9 +1583,12 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 		TestID: "bot-memory-tab",
 		Style:  core.Style{Gap: 16},
 		Children: []core.Node{
-			// Disk folder path indicator
+			// Disk folder path indicator; a phone has no access to the folder.
 			core.Show{
 				When: func() bool {
+					if cx.Env().Idiom() == core.IdiomPhone {
+						return false
+					}
 					s := app.Bots.Memory.Get()
 					return s != nil && s.Dir != ""
 				},
@@ -1833,10 +1815,10 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)},
 								Children: []core.Node{
 									ui.Input{
-										TestID:          "bot-topic-content",
-										Value:           topicBody.Get,
-										OnChange:        topicBody.Set,
-										OnSubmit:        func(string) {
+										TestID:   "bot-topic-content",
+										Value:    topicBody.Get,
+										OnChange: topicBody.Set,
+										OnSubmit: func(string) {
 											if b := app.Bots.SelectedBot(); b != nil && strings.TrimSpace(topicSlug.GetUntracked()) != "" {
 												app.Bots.SaveTopic(b.ID, topicSlug.GetUntracked(), topicBody.GetUntracked())
 												topicSlug.Set("")
@@ -1943,10 +1925,10 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)},
 								Children: []core.Node{
 									ui.Input{
-										TestID:          "bot-skill-content",
-										Value:           skillBody.Get,
-										OnChange:        skillBody.Set,
-										OnSubmit:        func(string) {
+										TestID:   "bot-skill-content",
+										Value:    skillBody.Get,
+										OnChange: skillBody.Set,
+										OnSubmit: func(string) {
 											if b := app.Bots.SelectedBot(); b != nil && strings.TrimSpace(skillSlug.GetUntracked()) != "" {
 												app.Bots.SaveSkill(b.ID, skillSlug.GetUntracked(), skillBody.GetUntracked())
 												skillSlug.Set("")

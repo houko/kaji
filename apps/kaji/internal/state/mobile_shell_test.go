@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/packages/protocol"
 )
 
 // newMobileTestState is the state the compact layout's tab bar and back read: the destination, the selected workspace, the sidebar, Home and the shell's mobile signals.
@@ -16,6 +17,7 @@ func newMobileTestState(t *testing.T) *AppState {
 	s.SidebarOpen = core.NewSignal(cx, false)
 	s.CompactLayout = core.NewSignal(cx, true)
 	s.Home = &HomeState{app: s, FocusDispatch: core.NewSignal(cx, false)}
+	s.Bots = &BotsState{app: s, Bots: core.NewSignalFunc(cx, []protocol.Bot{{ID: "b1"}}, nil), Groups: core.NewSignalFunc(cx, []protocol.BotGroup{{ID: "g1"}}, nil), SelectedBotID: core.NewSignal(cx, ""), SelectedGroupID: core.NewSignal(cx, "")}
 	s.Shell = &ShellUIState{app: s, MoreOpen: core.NewSignal(cx, false), MoreDetailOpen: core.NewSignal(cx, false), mobileFrom: mobileOrigin{tab: MobileTabHome, nav: NavHome}}
 	s.Shell.watchMobileOrigin(cx)
 	return s
@@ -126,6 +128,30 @@ func TestMobileOriginLeavesTheWideSidebar(t *testing.T) {
 	s.ActiveNav.Set(NavFleet)
 	if !s.SidebarOpen.GetUntracked() {
 		t.Fatal("a wide window's sidebar should stay beside a destination")
+	}
+}
+
+func TestMobileBackLeavesABotForTheBotList(t *testing.T) {
+	s := newMobileTestState(t)
+	sh := s.Shell
+	sh.SelectMobileTab(MobileTabMore)
+	sh.OpenMoreDestination(NavBotHub)
+	if sh.MobileBarHidden() {
+		t.Fatal("the list of bots should keep the tab bar")
+	}
+	for sel, id := range map[*core.Signal[string]]string{s.Bots.SelectedBotID: "b1", s.Bots.SelectedGroupID: "g1"} {
+		sel.Set(id)
+		if !sh.MobileBarHidden() {
+			t.Fatal("an open bot or group should hide the tab bar, as a workspace does")
+		}
+		if !sh.MobileBack() || sel.GetUntracked() != "" {
+			t.Fatal("back on a bot or group should return to the list of bots")
+		}
+		wantMobile(t, s, "bot list", MobileTabMore, NavBotHub, false)
+	}
+	sh.MobileBack()
+	if !sh.MoreOpen.GetUntracked() {
+		t.Fatal("back from the list of bots should show More's list")
 	}
 }
 

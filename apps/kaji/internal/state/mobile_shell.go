@@ -39,6 +39,15 @@ func (sh *ShellUIState) MobileWorkspaceShown() bool {
 	return app.ActiveNav.Get() == NavWorkspace && app.SelectedWorkspaceID.Get() != "" && !app.SidebarOpen.Get() && !sh.MoreOpen.Get()
 }
 
+// MobileBarHidden reports whether a page that fills the compact layout, a workspace or an open bot or bot group, hides the tab bar (tracked). Those pages are left with back.
+func (sh *ShellUIState) MobileBarHidden() bool {
+	if sh.MobileWorkspaceShown() {
+		return true
+	}
+	app := sh.app
+	return app.ActiveNav.Get().Canonical() == NavBotHub && !app.SidebarOpen.Get() && !sh.MoreOpen.Get() && app.Bots.DetailOpen()
+}
+
 // MobileTab is the tab the compact layout's bar selects (tracked): Spaces while the workspace list shows, More while its list or one of its destinations does, else Home.
 func (sh *ShellUIState) MobileTab() MobileTab {
 	switch {
@@ -91,6 +100,9 @@ func (sh *ShellUIState) MobileBack() bool {
 			sh.SelectMobileTab(MobileTabHome)
 		case isMoreDestination(sh.app.ActiveNav.Get()) && sh.MoreDetailOpen.Get():
 			sh.MoreDetailOpen.Set(false)
+		case sh.app.ActiveNav.Get().Canonical() == NavBotHub && sh.app.Bots.DetailOpen():
+			sh.app.Bots.SelectedBotID.Set("")
+			sh.app.Bots.SelectedGroupID.Set("")
 		case isMoreDestination(sh.app.ActiveNav.Get()):
 			sh.SelectMobileTab(MobileTabMore)
 		default:

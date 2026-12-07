@@ -332,8 +332,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		StyleFunc: func() core.Style {
 			sa := cx.Env().SafeArea()
 			bottom := sa.Bottom
-			// The phone's tab bar keeps itself clear of the home indicator; only a workspace, which hides the bar, needs the inset.
-			if isCompact.Get() && !app.Shell.MobileWorkspaceShown() {
+			// The phone's tab bar keeps itself clear of the home indicator; only a page that hides the bar needs the inset.
+			if isCompact.Get() && !app.Shell.MobileBarHidden() {
 				bottom = 0
 			}
 			if kb := cx.Env().KeyboardHeight(); kb > bottom {

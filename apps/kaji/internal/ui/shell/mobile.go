@@ -32,7 +32,7 @@ func mobileShell(cx *core.Scope, app *state.AppState, isCompact func() bool) cor
 		LabelFunc: func() string { return locales.AppName(cx) },
 		Selected:  selected,
 		OnChange:  func(i int) { sh.SelectMobileTab(tabs[i]) },
-		BarHidden: sh.MobileWorkspaceShown,
+		BarHidden: sh.MobileBarHidden,
 		Tabs: []ui.ShellTab{
 			{
 				TestID: "tab-home", TextFunc: func() string { return locales.NavHome(cx) }, Icon: lucide.House, SystemIcon: "house", Badge: needsYou,

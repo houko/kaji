@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/packages/client"
 	"github.com/yldm/kaji/packages/daemon/server"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -539,6 +541,12 @@ func TestKajiOrcaBotsJapaneseAndMobileVisual(t *testing.T) {
 	mob.Settle()
 	mob.Screenshot("orca-bots/mobile-02-bot-access")
 
+	// An open bot fills the phone and hides the tab bar, as a workspace does; back returns to the list of bots.
+	if mob.Exists("id:tab-bar") {
+		t.Fatal("an open bot should hide the tab bar")
+	}
+	mob.Press("id:btn-mobile-back")
+	mob.WaitFor("id:bots-hub-list", 5*time.Second)
 	pressMobileTab(mob, 2)
 	mob.WaitFor("id:more-bots", 5*time.Second)
 	mob.Settle()
@@ -548,8 +556,9 @@ func TestKajiOrcaBotsJapaneseAndMobileVisual(t *testing.T) {
 	mob.Press("id:more-bots")
 	mob.WaitFor("id:screen-bots", 5*time.Second)
 	mob.WaitFor("id:btn-mobile-back", 5*time.Second)
-	if mob.Exists("id:bot-hub-back-btn") {
-		mob.Press("id:bot-hub-back-btn")
+	// The bot opened from the sidebar is still selected; back returns to the list of bots.
+	if mob.Exists("id:bot-workspace") {
+		mob.Press("id:btn-mobile-back")
 	}
 	mob.WaitFor("id:bots-hub-list", 5*time.Second)
 	mob.Settle()
@@ -1155,8 +1164,7 @@ func TestKajiBotGroupChatLiveCodex(t *testing.T) {
 	app.Press("id:bot-group-send-btn")
 
 	// Wait for BOTH Architect's reply AND Auditor's autonomous handoff reply in the live group transcript!
-	app.WaitFor("id:bot-group-messages >> text:架构主控", 90*time.Second)
-	app.WaitFor("id:bot-group-messages >> text:安全复核", 120*time.Second)
+	waitForBotGroupReplies(t, cl, grp.ID, 210*time.Second, "architect", "auditor")
 	// Wait for all live turns to settle so both finalized messages are visible in the screenshot.
 	app.WaitForGone("id:bot-group-live-turns", 60*time.Second)
 	app.Settle()
@@ -1356,9 +1364,31 @@ func runLivePrimaryBotCreatesGroupTest(t *testing.T, provider, shotPrefix string
 	// Click into the autonomously created group chat and verify BOTH specialists' live replies appear!
 	app.Press("id:sidebar-bot-group-" + createdGroup.ID)
 	app.WaitFor("id:bot-group-screen", 5*time.Second)
-	app.WaitFor("id:bot-group-messages >> text:代码审查", 120*time.Second)
-	app.WaitFor("id:bot-group-messages >> text:安全审计", 120*time.Second)
+	waitForBotGroupReplies(t, cl, createdGroup.ID, 240*time.Second, "code-review", "sec-audit")
 	app.WaitForGone("id:bot-group-live-turns", 60*time.Second)
 	app.Settle()
 	app.Screenshot(shotPrefix + "/02-autonomous-group-discussion")
+}
+
+// waitForBotGroupReplies waits until every bot handle has posted a non-empty reply in the group. A text match on the transcript is not enough: the bots' names also appear in the owner's own message and in the live-turn placeholders.
+func waitForBotGroupReplies(t *testing.T, cl *client.Client, groupID string, timeout time.Duration, handles ...string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	for {
+		msgs, err := cl.ListBotGroupMessages(ctx, groupID, 200)
+		missing := slices.DeleteFunc(slices.Clone(handles), func(h string) bool {
+			return slices.ContainsFunc(msgs, func(m protocol.BotGroupMessage) bool {
+				return m.SenderType == "bot" && m.SenderHandle == h && strings.TrimSpace(m.Content) != ""
+			})
+		})
+		if err == nil && len(missing) == 0 {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("no reply in group %s from %v (last error %v)", groupID, missing, err)
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
 }
