@@ -1694,6 +1694,8 @@ func TestKajiSchedulesAndScriptsVisual(t *testing.T) {
 	if heartbeat == "" {
 		t.Fatalf("no Agent check-in schedule in %+v", scheds)
 	}
+	// "Agent check-in" above also matches the form's name field, so the card may not be listed yet.
+	app.WaitFor("id:schedule-edit-"+heartbeat, 5*time.Second)
 	app.Press("id:schedule-edit-" + heartbeat)
 	app.WaitFor("id:sched-interval", 3*time.Second)
 	app.Type("id:sched-name", " v2")
