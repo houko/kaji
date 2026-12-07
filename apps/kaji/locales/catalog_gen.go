@@ -342,6 +342,7 @@ var Parameters = map[string][]string{
 	"ArenaLanesHeading":                 {"count", "max_"},
 	"HeaderOpenInEditor":                {"editor"},
 	"RewindGitCheckpoint":               {"ref"},
+	"ExplorerEntryActions":              {"name"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -648,6 +649,7 @@ type Translation struct {
 	ArenaLanesHeading                 func(count string, max_ string) string
 	HeaderOpenInEditor                func(editor string) string
 	RewindGitCheckpoint               func(ref string) string
+	ExplorerEntryActions              func(name string) string
 }
 
 var supplied = map[string]Translation{}
@@ -2562,6 +2564,22 @@ const (
 	textBotsPrimarySwitchDetail
 	textBotsSettingsPrimaryBot
 	textBotsSettingsPrimaryNone
+	textChatCopiedResponse
+	textChatReadAloud
+	textChatForkFromHere
+	textChatRewindToHere
+	textChatJumpToLatest
+	textComposerViewDiff
+	textWorkspaceResizePanes
+	textExplorerCopyURL
+	textTerminalInteractive
+	textBrowserClearCapture
+	textScriptsToggleValues
+	textLabelsDelete
+	textSchedulesNamePlaceholder
+	textSchedulesPromptPlaceholder
+	textBotsGroupMemoryPlaceholder
+	textProjectsWorktreeSetupPlaceholder
 	numTexts
 )
 
@@ -4476,6 +4494,22 @@ var keyOfText = [numTexts]string{
 	"botsPrimarySwitchDetail",
 	"botsSettingsPrimaryBot",
 	"botsSettingsPrimaryNone",
+	"chatCopiedResponse",
+	"chatReadAloud",
+	"chatForkFromHere",
+	"chatRewindToHere",
+	"chatJumpToLatest",
+	"composerViewDiff",
+	"workspaceResizePanes",
+	"explorerCopyURL",
+	"terminalInteractive",
+	"browserClearCapture",
+	"scriptsToggleValues",
+	"labelsDelete",
+	"schedulesNamePlaceholder",
+	"schedulesPromptPlaceholder",
+	"botsGroupMemoryPlaceholder",
+	"projectsWorktreeSetupPlaceholder",
 }
 
 // textsEn are the messages without arguments in en.
@@ -6387,7 +6421,23 @@ var textsEn = i18n.NewTexts(""+
 	"Primary bot"+
 	"Coordinate all other bots, create specialist bots, and start group chats on your behalf."+
 	"Primary bot"+
-	"None",
+	"None"+
+	"Copied response"+
+	"Read aloud"+
+	"Fork from here"+
+	"Rewind to here"+
+	"Jump to latest"+
+	"View diff"+
+	"Resize workspace panes"+
+	"Copy URL"+
+	"Interactive Terminal"+
+	"Clear capture"+
+	"Show or hide values"+
+	"Delete label"+
+	"Daily security review"+
+	"Run tests and report regressions"+
+	"# Shared Group Memory\n\n- Record shared decisions, conventions, and context for all bots in this group."+
+	"e.g. npm install",
 	[]uint16{
 		4,
 		7,
@@ -8297,6 +8347,22 @@ var textsEn = i18n.NewTexts(""+
 		88,
 		11,
 		4,
+		15,
+		10,
+		14,
+		14,
+		14,
+		9,
+		22,
+		8,
+		20,
+		13,
+		19,
+		12,
+		21,
+		32,
+		102,
+		16,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -10208,7 +10274,23 @@ var textsJa = i18n.NewTexts(""+
 	"メインボットに設定"+
 	"他のボットを統括し、専門ボットの作成やグループチャットの立ち上げを行えます。"+
 	"メインボット"+
-	"未設定",
+	"未設定"+
+	"応答をコピーしました"+
+	"読み上げ"+
+	"ここからフォーク"+
+	"ここまで巻き戻す"+
+	"最新へ移動"+
+	"差分を表示"+
+	"ワークスペースのペインのサイズを変更"+
+	"URL をコピー"+
+	"対話型ターミナル"+
+	"キャプチャをクリア"+
+	"値の表示・非表示"+
+	"ラベルを削除"+
+	"毎日のセキュリティレビュー"+
+	"テストを実行して回帰を報告する"+
+	"# グループ共有メモリ\n\n- このグループのすべてのボットが共有する決定事項、規約、コンテキストを記録します。"+
+	"例: npm install",
 	[]uint16{
 		4,
 		9,
@@ -12118,6 +12200,22 @@ var textsJa = i18n.NewTexts(""+
 		114,
 		18,
 		9,
+		30,
+		12,
+		24,
+		24,
+		15,
+		15,
+		54,
+		16,
+		24,
+		27,
+		24,
+		18,
+		39,
+		45,
+		153,
+		16,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -14029,7 +14127,23 @@ var textsZhHans = i18n.NewTexts(""+
 	"设为主机器人"+
 	"可统筹其他机器人、按需新建专家并直接为你创建和发起群聊。"+
 	"默认主机器人"+
-	"未指定",
+	"未指定"+
+	"已复制回复"+
+	"朗读"+
+	"从此处分叉"+
+	"回退到此处"+
+	"跳到最新"+
+	"查看差异"+
+	"调整工作区窗格大小"+
+	"复制 URL"+
+	"交互式终端"+
+	"清除捕获"+
+	"显示或隐藏值"+
+	"删除标签"+
+	"每日安全审查"+
+	"运行测试并报告回归"+
+	"# 群组共享记忆\n\n- 记录本群组所有机器人共享的决策、约定和上下文。"+
+	"例如 npm install",
 	[]uint16{
 		4,
 		12,
@@ -15939,6 +16053,22 @@ var textsZhHans = i18n.NewTexts(""+
 		84,
 		18,
 		9,
+		15,
+		6,
+		15,
+		15,
+		12,
+		12,
+		27,
+		10,
+		15,
+		12,
+		18,
+		12,
+		18,
+		27,
+		93,
+		18,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -16890,6 +17020,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.RewindGitCheckpoint != nil {
 		s.RewindGitCheckpoint = t.RewindGitCheckpoint
+	}
+	if t.ExplorerEntryActions != nil {
+		s.ExplorerEntryActions = t.ExplorerEntryActions
 	}
 	supplied[lang] = s
 	Catalog.Add(lang)
@@ -28757,7 +28890,7 @@ func (msgs Messages) ShipBlockChecksPending(done string, total string) string {
 		case "ja":
 			return "チェック " + done + "/" + total
 		case "zh-Hans":
-			return "checks " + done + "/" + total
+			return "检查 " + done + "/" + total
 		}
 	}
 }
@@ -39824,3 +39957,157 @@ func BotsSettingsPrimaryNone(cx *core.Scope) string { return For(cx).BotsSetting
 
 // BotsSettingsPrimaryNone is the package's BotsSettingsPrimaryNone in the language of msgs.
 func (msgs Messages) BotsSettingsPrimaryNone() string { return msgs.text(textBotsSettingsPrimaryNone) }
+
+// ChatCopiedResponse says "Copied response"
+// in the language the app shows under cx.
+func ChatCopiedResponse(cx *core.Scope) string { return For(cx).ChatCopiedResponse() }
+
+// ChatCopiedResponse is the package's ChatCopiedResponse in the language of msgs.
+func (msgs Messages) ChatCopiedResponse() string { return msgs.text(textChatCopiedResponse) }
+
+// ChatReadAloud says "Read aloud"
+// in the language the app shows under cx.
+func ChatReadAloud(cx *core.Scope) string { return For(cx).ChatReadAloud() }
+
+// ChatReadAloud is the package's ChatReadAloud in the language of msgs.
+func (msgs Messages) ChatReadAloud() string { return msgs.text(textChatReadAloud) }
+
+// ChatForkFromHere says "Fork from here"
+// in the language the app shows under cx.
+func ChatForkFromHere(cx *core.Scope) string { return For(cx).ChatForkFromHere() }
+
+// ChatForkFromHere is the package's ChatForkFromHere in the language of msgs.
+func (msgs Messages) ChatForkFromHere() string { return msgs.text(textChatForkFromHere) }
+
+// ChatRewindToHere says "Rewind to here"
+// in the language the app shows under cx.
+func ChatRewindToHere(cx *core.Scope) string { return For(cx).ChatRewindToHere() }
+
+// ChatRewindToHere is the package's ChatRewindToHere in the language of msgs.
+func (msgs Messages) ChatRewindToHere() string { return msgs.text(textChatRewindToHere) }
+
+// ChatJumpToLatest says "Jump to latest"
+// in the language the app shows under cx.
+func ChatJumpToLatest(cx *core.Scope) string { return For(cx).ChatJumpToLatest() }
+
+// ChatJumpToLatest is the package's ChatJumpToLatest in the language of msgs.
+func (msgs Messages) ChatJumpToLatest() string { return msgs.text(textChatJumpToLatest) }
+
+// ComposerViewDiff says "View diff"
+// in the language the app shows under cx.
+func ComposerViewDiff(cx *core.Scope) string { return For(cx).ComposerViewDiff() }
+
+// ComposerViewDiff is the package's ComposerViewDiff in the language of msgs.
+func (msgs Messages) ComposerViewDiff() string { return msgs.text(textComposerViewDiff) }
+
+// WorkspaceResizePanes says "Resize workspace panes"
+// in the language the app shows under cx.
+//
+// Names the handle between workspace panes for assistive technology.
+func WorkspaceResizePanes(cx *core.Scope) string { return For(cx).WorkspaceResizePanes() }
+
+// WorkspaceResizePanes is the package's WorkspaceResizePanes in the language of msgs.
+func (msgs Messages) WorkspaceResizePanes() string { return msgs.text(textWorkspaceResizePanes) }
+
+// ExplorerCopyURL says "Copy URL"
+// in the language the app shows under cx.
+func ExplorerCopyURL(cx *core.Scope) string { return For(cx).ExplorerCopyURL() }
+
+// ExplorerCopyURL is the package's ExplorerCopyURL in the language of msgs.
+func (msgs Messages) ExplorerCopyURL() string { return msgs.text(textExplorerCopyURL) }
+
+// ExplorerEntryActions says "Actions for {name}"
+// in the language the app shows under cx.
+//
+// Names the actions menu of a file or folder named name in the file explorer.
+func ExplorerEntryActions(cx *core.Scope, name string) string {
+	return For(cx).ExplorerEntryActions(name)
+}
+
+// ExplorerEntryActions is the package's ExplorerEntryActions in the language of msgs.
+func (msgs Messages) ExplorerEntryActions(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExplorerEntryActions(name))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ExplorerEntryActions; f != nil {
+			return f(name)
+		}
+		switch lang {
+		case "", "en":
+			return "Actions for " + msgs.arg(name)
+		case "ja":
+			return name + " の操作"
+		case "zh-Hans":
+			return name + " 的操作"
+		}
+	}
+}
+
+// TerminalInteractive says "Interactive Terminal"
+// in the language the app shows under cx.
+func TerminalInteractive(cx *core.Scope) string { return For(cx).TerminalInteractive() }
+
+// TerminalInteractive is the package's TerminalInteractive in the language of msgs.
+func (msgs Messages) TerminalInteractive() string { return msgs.text(textTerminalInteractive) }
+
+// BrowserClearCapture says "Clear capture"
+// in the language the app shows under cx.
+//
+// Clears the element picked from the browser pane.
+func BrowserClearCapture(cx *core.Scope) string { return For(cx).BrowserClearCapture() }
+
+// BrowserClearCapture is the package's BrowserClearCapture in the language of msgs.
+func (msgs Messages) BrowserClearCapture() string { return msgs.text(textBrowserClearCapture) }
+
+// ScriptsToggleValues says "Show or hide values"
+// in the language the app shows under cx.
+func ScriptsToggleValues(cx *core.Scope) string { return For(cx).ScriptsToggleValues() }
+
+// ScriptsToggleValues is the package's ScriptsToggleValues in the language of msgs.
+func (msgs Messages) ScriptsToggleValues() string { return msgs.text(textScriptsToggleValues) }
+
+// LabelsDelete says "Delete label"
+// in the language the app shows under cx.
+func LabelsDelete(cx *core.Scope) string { return For(cx).LabelsDelete() }
+
+// LabelsDelete is the package's LabelsDelete in the language of msgs.
+func (msgs Messages) LabelsDelete() string { return msgs.text(textLabelsDelete) }
+
+// SchedulesNamePlaceholder says "Daily security review"
+// in the language the app shows under cx.
+func SchedulesNamePlaceholder(cx *core.Scope) string { return For(cx).SchedulesNamePlaceholder() }
+
+// SchedulesNamePlaceholder is the package's SchedulesNamePlaceholder in the language of msgs.
+func (msgs Messages) SchedulesNamePlaceholder() string {
+	return msgs.text(textSchedulesNamePlaceholder)
+}
+
+// SchedulesPromptPlaceholder says "Run tests and report regressions"
+// in the language the app shows under cx.
+func SchedulesPromptPlaceholder(cx *core.Scope) string { return For(cx).SchedulesPromptPlaceholder() }
+
+// SchedulesPromptPlaceholder is the package's SchedulesPromptPlaceholder in the language of msgs.
+func (msgs Messages) SchedulesPromptPlaceholder() string {
+	return msgs.text(textSchedulesPromptPlaceholder)
+}
+
+// BotsGroupMemoryPlaceholder says "# Shared Group Memory\n\n- Record shared decisions, conventions, and context for all bots in this group."
+// in the language the app shows under cx.
+func BotsGroupMemoryPlaceholder(cx *core.Scope) string { return For(cx).BotsGroupMemoryPlaceholder() }
+
+// BotsGroupMemoryPlaceholder is the package's BotsGroupMemoryPlaceholder in the language of msgs.
+func (msgs Messages) BotsGroupMemoryPlaceholder() string {
+	return msgs.text(textBotsGroupMemoryPlaceholder)
+}
+
+// ProjectsWorktreeSetupPlaceholder says "e.g. npm install"
+// in the language the app shows under cx.
+func ProjectsWorktreeSetupPlaceholder(cx *core.Scope) string {
+	return For(cx).ProjectsWorktreeSetupPlaceholder()
+}
+
+// ProjectsWorktreeSetupPlaceholder is the package's ProjectsWorktreeSetupPlaceholder in the language of msgs.
+func (msgs Messages) ProjectsWorktreeSetupPlaceholder() string {
+	return msgs.text(textProjectsWorktreeSetupPlaceholder)
+}

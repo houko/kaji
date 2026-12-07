@@ -4474,3 +4474,40 @@ botsSettingsPrimaryBot:
   message: Primary bot
 botsSettingsPrimaryNone:
   message: None
+chatCopiedResponse:
+  message: Copied response
+chatReadAloud:
+  message: Read aloud
+chatForkFromHere:
+  message: Fork from here
+chatRewindToHere:
+  message: Rewind to here
+chatJumpToLatest:
+  message: Jump to latest
+composerViewDiff:
+  message: View diff
+workspaceResizePanes:
+  message: Resize workspace panes
+  description: Names the handle between workspace panes for assistive technology.
+explorerCopyURL:
+  message: Copy URL
+explorerEntryActions:
+  message: "Actions for {name}"
+  description: Names the actions menu of a file or folder named name in the file explorer.
+terminalInteractive:
+  message: Interactive Terminal
+browserClearCapture:
+  message: Clear capture
+  description: Clears the element picked from the browser pane.
+scriptsToggleValues:
+  message: Show or hide values
+labelsDelete:
+  message: Delete label
+schedulesNamePlaceholder:
+  message: Daily security review
+schedulesPromptPlaceholder:
+  message: Run tests and report regressions
+botsGroupMemoryPlaceholder:
+  message: "# Shared Group Memory\n\n- Record shared decisions, conventions, and context for all bots in this group."
+projectsWorktreeSetupPlaceholder:
+  message: e.g. npm install

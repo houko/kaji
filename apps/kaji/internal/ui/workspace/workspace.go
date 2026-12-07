@@ -234,7 +234,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 						Children: []core.Node{
 							ui.ResizablePanelGroup{
 								Axis:        base.Horizontal,
-								HandleLabel: "Resize workspace panes",
+								HandleLabel: locales.WorkspaceResizePanes(cx),
 								Style:       core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 								OnLayout:    func(b core.Bounds) { rowWidth.Set(b.Size.Width) },
 								Panels: []base.ResizablePanel{

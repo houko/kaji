@@ -1518,7 +1518,7 @@ func botGroupMemoryTab(
 						Multiline:   true,
 						Style:       core.Style{Height: core.Pt(160), FontFamily: ui.Mono},
 						LabelFunc:   func() string { return locales.BotsGroupSharedMemoryTitle(cx) },
-						Placeholder: "# Shared Group Memory\n\n- Record shared decisions, conventions, and context for all bots in this group.",
+						Placeholder: locales.BotsGroupMemoryPlaceholder(cx),
 					},
 				},
 			},

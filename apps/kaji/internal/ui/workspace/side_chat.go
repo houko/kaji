@@ -110,7 +110,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 						TestID:       "side-chat-conversation",
 						State:        convState,
 						ContentWidth: 640,
-						JumpLabel:    "Jump to latest",
+						JumpLabel:    locales.ChatJumpToLatest(cx),
 						Children: []core.Node{
 							core.View{
 								Style: core.Style{Gap: 12, Padding: core.Symmetric(14, 14)},
