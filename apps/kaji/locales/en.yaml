@@ -629,6 +629,19 @@ gitCreatePR:
   message: Create pull request
 gitChecks:
   message: Checks
+gitChecksFailedCount:
+  message: "{count, plural, one {Checks: # failed} other {Checks: # failed}}"
+  description: The pull request card's checks badge when some failed.
+gitChecksRunningCount:
+  message: "{count, plural, one {Checks: # running} other {Checks: # running}}"
+  description: The pull request card's checks badge while some still run.
+gitChecksPassedCount:
+  message: "{count, plural, one {Checks: # passed} other {Checks: # passed}}"
+  description: The pull request card's checks badge when all passed.
+gitPulledLatest:
+  message: Pulled latest commits
+gitPRCreated:
+  message: Created pull request
 explorerFiles:
   message: Files
 explorerChanges:

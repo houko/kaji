@@ -115,6 +115,9 @@ var Parameters = map[string][]string{
 	"ReviewProgress":                    {"count"},
 	"ReviewSummary":                     {"count"},
 	"ReviewSummaryErrors":               {"count"},
+	"GitChecksFailedCount":              {"count"},
+	"GitChecksRunningCount":             {"count"},
+	"GitChecksPassedCount":              {"count"},
 	"SettingsProviderCustomInvalid":     {"error_"},
 	"SettingsVersionDevelopment":        {"version"},
 	"ResourcesProcesses":                {"count"},
@@ -421,6 +424,9 @@ type Translation struct {
 	ReviewProgress                    func(count int) string
 	ReviewSummary                     func(count int) string
 	ReviewSummaryErrors               func(count int) string
+	GitChecksFailedCount              func(count int) string
+	GitChecksRunningCount             func(count int) string
+	GitChecksPassedCount              func(count int) string
 	SettingsProviderCustomInvalid     func(error_ string) string
 	SettingsVersionDevelopment        func(version string) string
 	ResourcesProcesses                func(count int) string
@@ -894,6 +900,8 @@ const (
 	textGitNoPR
 	textGitCreatePR
 	textGitChecks
+	textGitPulledLatest
+	textGitPRCreated
 	textExplorerFiles
 	textExplorerChanges
 	textExplorerNewFile
@@ -2808,6 +2816,8 @@ var keyOfText = [numTexts]string{
 	"gitNoPR",
 	"gitCreatePR",
 	"gitChecks",
+	"gitPulledLatest",
+	"gitPRCreated",
 	"explorerFiles",
 	"explorerChanges",
 	"explorerNewFile",
@@ -4720,6 +4730,8 @@ var textsEn = i18n.NewTexts(""+
 	"No open pull request for this branch"+
 	"Create pull request"+
 	"Checks"+
+	"Pulled latest commits"+
+	"Created pull request"+
 	"Files"+
 	"Changes"+
 	"New file"+
@@ -6629,6 +6641,8 @@ var textsEn = i18n.NewTexts(""+
 		36,
 		19,
 		6,
+		21,
+		20,
 		5,
 		7,
 		8,
@@ -8541,6 +8555,8 @@ var textsJa = i18n.NewTexts(""+
 	"このブランチに開いているプルリクエストはありません"+
 	"プルリクエストを作成"+
 	"チェック"+
+	"最新のコミットをプルしました"+
+	"プルリクエストを作成しました"+
 	"ファイル"+
 	"変更"+
 	"新規ファイル"+
@@ -10450,6 +10466,8 @@ var textsJa = i18n.NewTexts(""+
 		75,
 		30,
 		12,
+		42,
+		42,
 		12,
 		6,
 		18,
@@ -12362,6 +12380,8 @@ var textsZhHans = i18n.NewTexts(""+
 	"当前分支没有打开的 Pull Request"+
 	"创建 Pull Request"+
 	"检查项"+
+	"已拉取最新提交"+
+	"已创建 Pull Request"+
 	"文件"+
 	"更改"+
 	"新建文件"+
@@ -14271,6 +14291,8 @@ var textsZhHans = i18n.NewTexts(""+
 		40,
 		19,
 		9,
+		21,
+		22,
 		6,
 		6,
 		12,
@@ -16209,6 +16231,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ReviewSummaryErrors != nil {
 		s.ReviewSummaryErrors = t.ReviewSummaryErrors
+	}
+	if t.GitChecksFailedCount != nil {
+		s.GitChecksFailedCount = t.GitChecksFailedCount
+	}
+	if t.GitChecksRunningCount != nil {
+		s.GitChecksRunningCount = t.GitChecksRunningCount
+	}
+	if t.GitChecksPassedCount != nil {
+		s.GitChecksPassedCount = t.GitChecksPassedCount
 	}
 	if t.SettingsProviderCustomInvalid != nil {
 		s.SettingsProviderCustomInvalid = t.SettingsProviderCustomInvalid
@@ -20776,6 +20807,179 @@ func GitChecks(cx *core.Scope) string { return For(cx).GitChecks() }
 
 // GitChecks is the package's GitChecks in the language of msgs.
 func (msgs Messages) GitChecks() string { return msgs.text(textGitChecks) }
+
+// GitChecksFailedCount says "{count, plural, one {Checks: # failed} other {Checks: # failed}}"
+// in the language the app shows under cx.
+//
+// The pull request card's checks badge when some failed.
+func GitChecksFailedCount(cx *core.Scope, count int) string {
+	return For(cx).GitChecksFailedCount(count)
+}
+
+// GitChecksFailedCount is the package's GitChecksFailedCount in the language of msgs.
+func (msgs Messages) GitChecksFailedCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitChecksFailedCount(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitChecksFailedCount; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Checks: ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" failed")
+			default:
+				b.WriteString("Checks: ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" failed")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("チェック: ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件失敗")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("检查项：")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 项失败")
+			}
+			return b.String()
+		}
+	}
+}
+
+// GitChecksRunningCount says "{count, plural, one {Checks: # running} other {Checks: # running}}"
+// in the language the app shows under cx.
+//
+// The pull request card's checks badge while some still run.
+func GitChecksRunningCount(cx *core.Scope, count int) string {
+	return For(cx).GitChecksRunningCount(count)
+}
+
+// GitChecksRunningCount is the package's GitChecksRunningCount in the language of msgs.
+func (msgs Messages) GitChecksRunningCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitChecksRunningCount(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitChecksRunningCount; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Checks: ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" running")
+			default:
+				b.WriteString("Checks: ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" running")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("チェック: ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件実行中")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("检查项：")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 项运行中")
+			}
+			return b.String()
+		}
+	}
+}
+
+// GitChecksPassedCount says "{count, plural, one {Checks: # passed} other {Checks: # passed}}"
+// in the language the app shows under cx.
+//
+// The pull request card's checks badge when all passed.
+func GitChecksPassedCount(cx *core.Scope, count int) string {
+	return For(cx).GitChecksPassedCount(count)
+}
+
+// GitChecksPassedCount is the package's GitChecksPassedCount in the language of msgs.
+func (msgs Messages) GitChecksPassedCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitChecksPassedCount(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].GitChecksPassedCount; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Checks: ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" passed")
+			default:
+				b.WriteString("Checks: ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" passed")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("チェック: ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件成功")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("检查项：")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 项通过")
+			}
+			return b.String()
+		}
+	}
+}
+
+// GitPulledLatest says "Pulled latest commits"
+// in the language the app shows under cx.
+func GitPulledLatest(cx *core.Scope) string { return For(cx).GitPulledLatest() }
+
+// GitPulledLatest is the package's GitPulledLatest in the language of msgs.
+func (msgs Messages) GitPulledLatest() string { return msgs.text(textGitPulledLatest) }
+
+// GitPRCreated says "Created pull request"
+// in the language the app shows under cx.
+func GitPRCreated(cx *core.Scope) string { return For(cx).GitPRCreated() }
+
+// GitPRCreated is the package's GitPRCreated in the language of msgs.
+func (msgs Messages) GitPRCreated() string { return msgs.text(textGitPRCreated) }
 
 // ExplorerFiles says "Files"
 // in the language the app shows under cx.

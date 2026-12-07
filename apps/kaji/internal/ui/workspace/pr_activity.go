@@ -15,7 +15,7 @@ import (
 )
 
 // prActivityPanel shows a pull request's checks one per row and its GitHub-style timeline of reviews and comments; each can be added to the chat composer as context, as Paseo's pull-request-panel does. Its review threads are handled in the Review pane's comment column, which the PR card links to; the review form submits a comment, approval or change request (T3 Code's PullRequestReviewForm).
-func prActivityPanel(cx *core.Scope, app *state.AppState, pr protocol.PullRequestInfo) core.Node {
+func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.PullRequestInfo) core.Node {
 	colors := ui.ColorsOf(cx)
 	notes := app.ReviewNotes
 	reviewOpen := core.NewSignal(cx, false)
@@ -40,7 +40,7 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr protocol.PullReques
 		return out
 	}, nil)
 	submitReview := func() {
-		req := protocol.ForgePRReviewRequest{Number: pr.Number, Event: reviewEvent.GetUntracked(), Body: reviewBody.GetUntracked()}
+		req := protocol.ForgePRReviewRequest{Number: pr().Number, Event: reviewEvent.GetUntracked(), Body: reviewBody.GetUntracked()}
 		submittingReview.Set(true)
 		app.SubmitPRReview(req, func(err error) {
 			submittingReview.Set(false)
@@ -97,7 +97,7 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr protocol.PullReques
 			ui.Text(st, 11, ui.Regular, colors.Muted),
 		}
 		if st == "failure" {
-			children = append(children, attachButton("btn-pr-check-attach-"+c.Name, c.Name, fmt.Sprintf("pr:%d:check:%s", pr.Number, c.Name), func() string { return state.PRCheckContext(pr, c) }))
+			children = append(children, attachButton("btn-pr-check-attach-"+c.Name, c.Name, fmt.Sprintf("pr:%d:check:%s", pr().Number, c.Name), func() string { return state.PRCheckContext(pr(), c) }))
 		}
 		if c.URL != "" {
 			children = append(children, ui.IconButton{
@@ -144,7 +144,7 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr protocol.PullReques
 	entryView := func(cx *core.Scope, e protocol.PRTimelineEntry) core.Node {
 		it := *e.Item
 		children := []core.Node{
-			itemHeader(cx, it, attachButton("btn-pr-item-attach-"+it.ID, it.Author, fmt.Sprintf("pr:%d:%s", pr.Number, it.ID), func() string { return state.PRActivityContext(pr, it) })),
+			itemHeader(cx, it, attachButton("btn-pr-item-attach-"+it.ID, it.Author, fmt.Sprintf("pr:%d:%s", pr().Number, it.ID), func() string { return state.PRActivityContext(pr(), it) })),
 		}
 		if body := strings.TrimSpace(it.Body); body != "" {
 			children = append(children, core.Text{
@@ -235,13 +235,17 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr protocol.PullReques
 		Style:  core.Style{Gap: 8},
 		Children: []core.Node{
 			core.Show{
-				When: func() bool { return len(pr.Checks) > 0 },
+				When: func() bool { return len(pr().Checks) > 0 },
+				// The rows are built again as the checks change under the open panel.
 				Then: func(cx *core.Scope) core.Node {
-					rows := []core.Node{sectionTitle(func() string { return fmt.Sprintf("%s (%d)", locales.GitPRChecks(cx), len(pr.Checks)) })}
-					for _, c := range pr.Checks {
-						rows = append(rows, checkRow(cx, c))
-					}
-					return core.View{TestID: "git-pr-checks", Style: core.Style{Gap: 2}, Children: rows}
+					return core.Dynamic(func(cx *core.Scope) core.Node {
+						checks := pr().Checks
+						rows := []core.Node{sectionTitle(func() string { return fmt.Sprintf("%s (%d)", locales.GitPRChecks(cx), len(checks)) })}
+						for _, c := range checks {
+							rows = append(rows, checkRow(cx, c))
+						}
+						return core.View{TestID: "git-pr-checks", Style: core.Style{Gap: 2}, Children: rows}
+					})
 				},
 			},
 			activityHeader,

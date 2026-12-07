@@ -29,6 +29,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 		app.SelectedWorkspaceID.Get()
 		cx.Untrack(func() {
 			draftNote.Set(nil)
+			draftCommentText.Set("")
 			selectedLines.Set(nil)
 		})
 	})
@@ -359,7 +360,11 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 														TextFunc: func() string { return locales.ActionCancel(cx) },
 														Variant:  ui.ButtonGhost,
 														Size:     ui.SizeSmall,
-														OnPress:  func() { draftNote.Set(nil) },
+														// A cancelled note is dropped, so the next one starts empty.
+														OnPress: func() {
+															draftCommentText.Set("")
+															draftNote.Set(nil)
+														},
 													},
 												},
 											}
