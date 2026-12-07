@@ -96,7 +96,7 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return locales.ComposerModelDefault(cx)
 	}
-	// The submenus name their current choice, so each is rebuilt when its name changes. The names are memos because a provider refresh sets an equal snapshot: rebuilding a submenu gives it a new identity and closes it while it is open.
+	// The submenus name their current choice, so each is rebuilt when its name changes. The names are memos because a provider refresh sets an equal snapshot: rebuilding a submenu gives it a new identity and closes it while it is open. Workaround for https://github.com/nsgo-dev/nsgo/issues/3362.
 	modelText := core.NewMemo(cx, func() string { return locales.ShellSwitchModel(cx, modelLabel()) })
 	modeText := core.NewMemo(cx, func() string {
 		if len(modes()) == 0 {
