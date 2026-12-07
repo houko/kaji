@@ -94,6 +94,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 	nameVal := core.NewSignal(cx, "")
 	handleVal := core.NewSignal(cx, "")
 	purposeVal := core.NewSignal(cx, "")
+	providerVal := core.NewSignal(cx, "")
 	permVal := core.NewSignal(cx, string(protocol.BotPermAsk))
 	catFilter := core.NewSignal(cx, "all")
 	importDir := core.NewSignal(cx, "")
@@ -102,7 +103,18 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 	cx.Effect(func() {
 		if app.Bots.NewBotOpen.Get() {
 			cx.Untrack(func() {
-				permVal.Set(string(app.DaemonConfig.GetUntracked().Bots.EffectivePermissionMode()))
+				cfg := app.DaemonConfig.GetUntracked()
+				permVal.Set(string(cfg.Bots.EffectivePermissionMode()))
+				defProv := strings.TrimSpace(cfg.DefaultProvider)
+				if defProv == "" {
+					for _, p := range app.Providers.GetUntracked() {
+						if p.Enabled && p.Status == protocol.ProviderStatusReady {
+							defProv = p.Provider
+							break
+						}
+					}
+				}
+				providerVal.Set(defProv)
 			})
 		}
 	})
@@ -178,11 +190,40 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 				Style: core.Style{Gap: 12, Width: core.Pct(100), MinWidth: core.Pt(0)},
 				Children: []core.Node{
 					core.View{
-						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
+						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
 						Children: []core.Node{
-							tabBtn("templates", func() string { return locales.BotsModalTabTemplates(cx) }),
-							tabBtn("scratch", func() string { return locales.BotsModalTabScratch(cx) }),
-							tabBtn("import", func() string { return locales.BotsModalTabImport(cx) }),
+							core.View{
+								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
+								Children: []core.Node{
+									tabBtn("templates", func() string { return locales.BotsModalTabTemplates(cx) }),
+									tabBtn("scratch", func() string { return locales.BotsModalTabScratch(cx) }),
+									tabBtn("import", func() string { return locales.BotsModalTabImport(cx) }),
+								},
+							},
+							core.Show{
+								When: func() bool { return len(app.Providers.Get()) > 0 },
+								Then: func(cx *core.Scope) core.Node {
+									return ui.Select[string]{
+										TestID:   "new-bot-provider",
+										Value:    providerVal.Get,
+										OnChange: providerVal.Set,
+										OptionsFunc: func() []ui.Option[string] {
+											var opts []ui.Option[string]
+											for _, p := range app.Providers.Get() {
+												if !p.Enabled {
+													continue
+												}
+												lbl := p.Label
+												if lbl == "" {
+													lbl = p.Provider
+												}
+												opts = append(opts, ui.Option[string]{Value: p.Provider, Label: lbl})
+											}
+											return opts
+										},
+									}
+								},
+							},
 						},
 					},
 
@@ -267,6 +308,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 																								TemplateID:     cur.ID,
 																								Name:           name,
 																								Purpose:        line,
+																								Provider:       strings.TrimSpace(providerVal.GetUntracked()),
 																								PermissionMode: protocol.BotPermissionMode(permVal.GetUntracked()),
 																							}, nil)
 																						},
@@ -393,6 +435,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 														Name:           name,
 														Handle:         strings.TrimSpace(handleVal.GetUntracked()),
 														Purpose:        strings.TrimSpace(purposeVal.GetUntracked()),
+														Provider:       strings.TrimSpace(providerVal.GetUntracked()),
 														PermissionMode: protocol.BotPermissionMode(permVal.GetUntracked()),
 													}, func(protocol.Bot) {
 														nameVal.Set("")
@@ -506,6 +549,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 																	app.Bots.ApplyImport(protocol.BotImportApplyRequest{
 																		SourceDir:   plan.SourceDir,
 																		PastedReply: importReply.GetUntracked(),
+																		Provider:    strings.TrimSpace(providerVal.GetUntracked()),
 																	})
 																},
 															},

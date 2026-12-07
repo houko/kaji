@@ -348,4 +348,20 @@ func TestOrcaBotsEndToEnd(t *testing.T) {
 	if agSnap.Labels["kaji.bot_id"] != depBot.ID {
 		t.Fatalf("expected schedule-dispatched bot agent to have kaji.bot_id=%s, got %+v", depBot.ID, agSnap.Labels)
 	}
+
+	// 11. Updating a bot's permission mode rotates its HomeAgent on the next Chat instead of reusing the stale mode.
+	fullMode := protocol.BotPermFull
+	if _, err := cl.UpdateBot(ctx, protocol.BotUpdateRequest{BotID: depBot.ID, PermissionMode: &fullMode}); err != nil {
+		t.Fatalf("UpdateBot(full): %v", err)
+	}
+	rotatedChat, err := cl.ChatBot(ctx, protocol.BotChatRequest{BotID: depBot.ID, Prompt: "verify new permission mode"})
+	if err != nil {
+		t.Fatalf("ChatBot after mode update: %v", err)
+	}
+	if rotatedChat.Agent.ID == run.AgentID {
+		t.Fatalf("expected ChatBot to rotate HomeAgent when permission mode changed, still got %s", rotatedChat.Agent.ID)
+	}
+	if rotatedChat.Agent.Mode != "full-access" {
+		t.Fatalf("expected rotated HomeAgent mode=full-access, got %q", rotatedChat.Agent.Mode)
+	}
 }
