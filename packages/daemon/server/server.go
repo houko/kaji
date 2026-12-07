@@ -1484,6 +1484,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			{Name: "mode", Description: "Switch execution mode (default, plan, full-access)", Source: "builtin", ArgsHint: "<mode>"},
 			{Name: "review", Description: "Review current workspace git diff", Source: "builtin"},
 			{Name: "goal", Description: "Keep the agent working toward an objective until it is verifiably done; pause, resume or clear it", Source: "builtin", ArgsHint: "<objective> | pause | resume | clear"},
+			{Name: "compact", Description: "Compact the conversation's context, keeping what the instructions name", Source: "builtin", ArgsHint: "[instructions]"},
+			{Name: "btw", Description: "Ask a quick question in a side chat while the agent keeps working", Source: "builtin", ArgsHint: "<question>"},
+			{Name: "export", Description: "Copy the conversation as Markdown", Source: "builtin"},
 		}
 		cmds = append(cmds, d.plugins.SlashCommands()...)
 		cmds = append(cmds, d.providerSlashCommands(ctx, sm.Data)...)

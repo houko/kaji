@@ -73,6 +73,9 @@ func TestCompletions(t *testing.T) {
 		{name: "/ words find board cards by title", trigger: triggerSlash, query: "login", src: completionSources{Cards: cards}, want: map[completionKind]int{completionBoardCard: 1}},
 		{name: "/ lists commands, prompts, forge items and cards in that order", trigger: triggerSlash, query: "", src: completionSources{Commands: commands[:2], Prompts: src.Prompts, Forge: src.Forge, Cards: cards}, want: map[completionKind]int{completionCommand: 2, completionPrompt: 2, completionForgeItem: 3, completionBoardCard: 2}},
 		{name: "/ a command matches without its slash and is listed once", trigger: triggerSlash, query: "rev", src: completionSources{Commands: commands}, want: map[completionKind]int{completionCommand: 1}},
+		{name: "/ a saved prompt named like a listed command is not listed again", trigger: triggerSlash, query: "rev", src: completionSources{Commands: commands, Prompts: func(string) []protocol.SavedPrompt {
+			return []protocol.SavedPrompt{{Name: "review"}, {Name: "review-tests"}}
+		}}, want: map[completionKind]int{completionCommand: 1, completionPrompt: 1}},
 		{name: "$ lists skills only, up to their cap", trigger: triggerSkill, query: "main", src: src, want: map[completionKind]int{completionSkill: completionSkills}},
 		{name: "$ skills match their name", trigger: triggerSkill, query: "pd", src: src, want: map[completionKind]int{completionSkill: 1}},
 		{name: "# a number finds the items it starts", trigger: triggerForge, query: "12", src: src, want: map[completionKind]int{completionForgeItem: 2}},

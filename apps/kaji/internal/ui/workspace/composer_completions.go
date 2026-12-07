@@ -106,12 +106,18 @@ func completions(trigger, query string, src completionSources) []completion {
 			seen[name] = true
 			out = append(out, completion{Kind: completionCommand, Command: cmd})
 		}
+		// A saved prompt named like a listed command (the built-in review prompt behind /review) would show a second row of the same name, so the command stands for it.
 		if src.Prompts != nil {
-			for i, sp := range src.Prompts(query) {
-				if i == completionPrompts {
+			n := 0
+			for _, sp := range src.Prompts(query) {
+				if n == completionPrompts {
 					break
 				}
+				if seen[sp.Name] {
+					continue
+				}
 				out = append(out, completion{Kind: completionPrompt, Prompt: sp})
+				n++
 			}
 		}
 		// "/issue" and "/board" lead to the forge's items and the board cards, as words find their titles.
