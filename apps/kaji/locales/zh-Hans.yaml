@@ -4109,9 +4109,9 @@ botsKeepOnlyMe:
 botsGroupMembers:
   message: 成员
 botsGroupComposerPlaceholder:
-  message: 在群组发消息（使用 @handle 唤醒对应机器人）...
+  message: 发消息，输入 @ 提及机器人或 @all...
 botsGroupEmpty:
-  message: 使用 @handle 提及机器人以开始协作。
+  message: 直接发消息开始多机器人协作，或输入 @ 指定成员 / @all 全员回复。
 botsModalTabScratch:
   message: 从零创建
 botsModalTabTemplates:
@@ -4342,3 +4342,69 @@ menuView:
   message: 视图
 menuToggleFullScreen:
   message: 切换全屏
+botsGroupSettings:
+  message: 群聊设置
+botsGroupRoutingLabel:
+  message: 回复模式
+botsGroupRoutingLead:
+  message: 主控协作
+botsGroupRoutingAll:
+  message: 全员回复
+botsGroupRoutingMentionOnly:
+  message: 仅 @提及
+botsGroupLeadLabel:
+  message: 主控机器人
+botsGroupLeadAuto:
+  message: 自动分配
+botsGroupMaxHopsLabel:
+  message: 机器人互转上限
+botsGroupHandoffsOff:
+  message: 关闭
+botsGroupMentionAll:
+  message: "@all"
+botsGroupMentionAllDesc:
+  message: 唤醒群内所有在线机器人
+botsGroupReplyAction:
+  message: 回复
+botsGroupReplyingTo:
+  message: 回复
+botsGroupContinueDirect:
+  message: 转入单聊
+botsGroupClear:
+  message: 清空对话
+botsGroupThinking:
+  message: 正在回复...
+botsGroupLeadBadge:
+  message: 主控
+botsGroupFolderLabel:
+  message: 共享目录
+botsGroupRoutingAuto:
+  message: 智能协作
+botsGroupTabChat:
+  message: 对话
+botsGroupTabWork:
+  message: 工作项
+botsGroupTabMemory:
+  message: 共享记忆
+botsGroupTabSettings:
+  message: 设置与成员
+botsGroupReadOnlyLabel:
+  message: 只读归档
+botsGroupReadOnlyDetail:
+  message: 保留历史对话、共享文件与转入单聊，暂停在群内发消息。
+botsGroupReadOnlyBanner:
+  message: 该群聊已只读归档。可在「设置与成员」中恢复发言，或直接转入任意机器人单聊。
+botsGroupSharedMemoryTitle:
+  message: 群共享记忆 (SHARED_MEMORY.md)
+botsGroupSharedFilesTitle:
+  message: 群共享文件
+botsGroupSharedFilesEmpty:
+  message: 暂无共享文件。你与群内机器人可将方案、清单或笔记保存在此目录。
+botsGroupFileNamePlaceholder:
+  message: 文件名.md
+botsGroupFileContentPlaceholder:
+  message: 输入共享文档或 Markdown 内容...
+botsGroupHandoffBadge:
+  message: 接力
+botsGroupWorkEmpty:
+  message: 暂无群工作项。机器人在群聊中创建的任务与待确认事项会汇总在此。

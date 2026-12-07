@@ -84,3 +84,103 @@ func AttributionLine(askedBy, botName string) string {
 	}
 	return fmt.Sprintf("asked by %s via %s", who, bot)
 }
+
+// BuildBotGroupSystemPrompt appends shared multi-bot group chat context, shared memory, and collaboration rules.
+func BuildBotGroupSystemPrompt(g protocol.BotGroup, self protocol.Bot, members []protocol.Bot, sharedMemory string, sharedFiles []protocol.BotGroupFile) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "## Multi-Bot Group Chat Context\n")
+	fmt.Fprintf(&b, "- Group: %s (group_id=%s)\n", g.Name, g.ID)
+	if strings.TrimSpace(g.Description) != "" {
+		fmt.Fprintf(&b, "- Goal: %s\n", strings.TrimSpace(g.Description))
+	}
+	if strings.TrimSpace(g.Dir) != "" {
+		fmt.Fprintf(&b, "- Shared group workspace: %s (all member bots can read/write shared plans, drafts, and notes here)\n", g.Dir)
+	}
+	fmt.Fprintf(&b, "- Routing mode: %s | Max autonomous bot-to-bot hops: %d\n", g.EffectiveRoutingMode(), g.EffectiveMaxAutoHops())
+	if g.LeadBotID == self.ID {
+		b.WriteString("- Role in this group: **Lead / Coordinator** — answer directly when it fits your specialty, or delegate specific steps to teammates by mentioning their `@handle`.\n")
+	}
+
+	b.WriteString("\n### Group Members\n")
+	for _, m := range members {
+		var tags []string
+		if m.ID == self.ID {
+			tags = append(tags, "YOU")
+		}
+		if m.ID == g.LeadBotID {
+			tags = append(tags, "Lead")
+		}
+		if m.Paused {
+			tags = append(tags, "Paused")
+		}
+		tagStr := ""
+		if len(tags) > 0 {
+			tagStr = " [" + strings.Join(tags, ", ") + "]"
+		}
+		purpose := strings.TrimSpace(m.Purpose)
+		if purpose == "" {
+			purpose = "General assistant"
+		}
+		fmt.Fprintf(&b, "- **%s** (`@%s`)%s: %s\n", m.Name, m.Handle, tagStr, purpose)
+	}
+
+	if strings.TrimSpace(sharedMemory) != "" {
+		b.WriteString("\n### Shared Group Memory (SHARED_MEMORY.md)\n")
+		b.WriteString(strings.TrimSpace(sharedMemory))
+		b.WriteString("\n")
+	}
+	if len(sharedFiles) > 0 {
+		b.WriteString("\n### Shared Group Files\n")
+		for i, f := range sharedFiles {
+			if i >= 20 {
+				break
+			}
+			fmt.Fprintf(&b, "- %s (%d bytes)\n", f.Name, f.SizeBytes)
+		}
+	}
+
+	b.WriteString("\n### Group Collaboration Rules\n")
+	b.WriteString("- Reply directly in your normal assistant response; Kaji posts your final response directly into the shared group chat (do not duplicate the same message via `bot_post_group_message`).\n")
+	b.WriteString("- Stay focused on your own specialty and keep replies crisp, concrete, and non-repetitive.\n")
+	b.WriteString("- To hand off the next step or request input from a teammate bot, include their exact `@handle` in your reply.\n")
+	b.WriteString("- Only `@mention` another bot when you genuinely need their work; never `@mention` yourself or mention teammates merely to say thanks.\n")
+	b.WriteString("- Use `bot_group_write_memory` to record shared decisions or facts for all bots in this group.\n")
+	b.WriteString("- Use `bot_ask_owner` whenever an irreversible action or owner decision is needed (automatically linked to this group).\n")
+	return strings.TrimSpace(b.String())
+}
+
+// BuildBotGroupTurnPrompt formats the recent shared group transcript and triggering message for one bot turn.
+func BuildBotGroupTurnPrompt(g protocol.BotGroup, self protocol.Bot, recent []protocol.BotGroupMessage, trigger protocol.BotGroupMessage, hop, maxHops int, allowPass bool) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "[Group %q · msg %s]\n", g.Name, trigger.ID)
+	if len(recent) > 0 {
+		b.WriteString("Recent group conversation:\n")
+		for _, rm := range recent {
+			sender := rm.SenderName
+			if rm.SenderHandle != "" {
+				sender = fmt.Sprintf("%s (@%s)", rm.SenderName, rm.SenderHandle)
+			}
+			if rm.ReplyToSender != "" && rm.ReplyToSnippet != "" {
+				fmt.Fprintf(&b, "- %s (replying to %s: %q): %s\n", sender, rm.ReplyToSender, rm.ReplyToSnippet, rm.Content)
+			} else {
+				fmt.Fprintf(&b, "- %s: %s\n", sender, rm.Content)
+			}
+		}
+		b.WriteString("\n")
+	}
+	if trigger.SenderType == "bot" {
+		fmt.Fprintf(&b, "Latest message from teammate %s (@%s) [handoff hop %d/%d]:\n%s\n\n", trigger.SenderName, trigger.SenderHandle, hop, maxHops, trigger.Content)
+	} else {
+		fmt.Fprintf(&b, "Latest message from Owner:\n%s\n\n", trigger.Content)
+	}
+	if allowPass {
+		fmt.Fprintf(&b, "This message was sent to the group without an explicit @mention. If it fits your role as %s (@%s) or you have distinct, concrete value to add, respond concisely. If another teammate is clearly better suited and you have nothing critical to add, reply with literally `[PASS]` to stay silent.", self.Name, self.Handle)
+		return strings.TrimSpace(b.String())
+	}
+	if maxHops > 0 && hop >= maxHops {
+		b.WriteString("Note: this is the final autonomous handoff step — summarize clearly for the owner without handing off to additional bots.\n")
+	} else {
+		fmt.Fprintf(&b, "Respond concisely as %s (@%s). Mention another member's @handle only if you want them to take the next step.", self.Name, self.Handle)
+	}
+	return strings.TrimSpace(b.String())
+}

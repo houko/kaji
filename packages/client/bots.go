@@ -214,10 +214,61 @@ func (c *Client) ListBotGroupMessages(ctx context.Context, groupID string, limit
 	return out.Messages, err
 }
 
-// SendBotGroupMessage posts a message to a bot group and wakes @mentioned member bots.
+// SendBotGroupMessage posts a message to a bot group and wakes targeted member bots.
 func (c *Client) SendBotGroupMessage(ctx context.Context, req protocol.BotGroupSendRequest) (protocol.BotGroupSendResponse, error) {
 	var out protocol.BotGroupSendResponse
 	err := c.Call(ctx, protocol.MsgBotGroupSendReq, req, &out)
+	return out, err
+}
+
+// StopBotGroup stops all running bot agents in a group and cancels pending handoffs.
+func (c *Client) StopBotGroup(ctx context.Context, groupID string) (int, error) {
+	var out struct {
+		Stopped int `json:"stopped"`
+	}
+	err := c.Call(ctx, protocol.MsgBotGroupStopReq, map[string]any{"groupId": groupID}, &out)
+	return out.Stopped, err
+}
+
+// ClearBotGroupMessages clears a group's transcript and rotates its member group agents.
+func (c *Client) ClearBotGroupMessages(ctx context.Context, groupID string) (protocol.BotGroup, error) {
+	var out protocol.BotGroup
+	err := c.Call(ctx, protocol.MsgBotGroupClearReq, map[string]any{"groupId": groupID}, &out)
+	return out, err
+}
+
+// ContinueBotGroupWithBot hands off recent group chat context into a 1-on-1 chat with one member bot.
+func (c *Client) ContinueBotGroupWithBot(ctx context.Context, req protocol.BotGroupContinueRequest) (protocol.BotGroupContinueResponse, error) {
+	var out protocol.BotGroupContinueResponse
+	err := c.Call(ctx, protocol.MsgBotGroupContinueReq, req, &out)
+	return out, err
+}
+
+// GetBotGroupMemory fetches a group's shared SHARED_MEMORY.md and shared workspace files.
+func (c *Client) GetBotGroupMemory(ctx context.Context, groupID string) (protocol.BotGroupMemorySnapshot, error) {
+	var out protocol.BotGroupMemorySnapshot
+	err := c.Call(ctx, protocol.MsgBotGroupMemoryGetReq, map[string]any{"groupId": groupID}, &out)
+	return out, err
+}
+
+// SetBotGroupMemory updates a group's shared SHARED_MEMORY.md.
+func (c *Client) SetBotGroupMemory(ctx context.Context, req protocol.BotGroupMemoryUpdateRequest) (protocol.BotGroupMemorySnapshot, error) {
+	var out protocol.BotGroupMemorySnapshot
+	err := c.Call(ctx, protocol.MsgBotGroupMemorySetReq, req, &out)
+	return out, err
+}
+
+// WriteBotGroupFile writes a shared document inside a bot group's shared directory.
+func (c *Client) WriteBotGroupFile(ctx context.Context, req protocol.BotGroupFileWriteRequest) (protocol.BotGroupMemorySnapshot, error) {
+	var out protocol.BotGroupMemorySnapshot
+	err := c.Call(ctx, protocol.MsgBotGroupFileWriteReq, req, &out)
+	return out, err
+}
+
+// DeleteBotGroupFile removes a shared document from a bot group's shared directory.
+func (c *Client) DeleteBotGroupFile(ctx context.Context, req protocol.BotGroupFileDeleteRequest) (protocol.BotGroupMemorySnapshot, error) {
+	var out protocol.BotGroupMemorySnapshot
+	err := c.Call(ctx, protocol.MsgBotGroupFileDeleteReq, req, &out)
 	return out, err
 }
 

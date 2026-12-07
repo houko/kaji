@@ -797,7 +797,8 @@ func newBotGroupCmd() *cobra.Command {
 		},
 	}
 
-	var desc string
+	var desc, routing, lead string
+	var maxHops int
 	var members []string
 	createCmd := &cobra.Command{
 		Use:   "create <name>",
@@ -809,17 +810,25 @@ func newBotGroupCmd() *cobra.Command {
 					Name:         args[0],
 					Description:  strings.TrimSpace(desc),
 					MemberBotIDs: members,
+					RoutingMode:  protocol.BotGroupRoutingMode(strings.TrimSpace(routing)),
+					LeadBotID:    strings.TrimSpace(lead),
+					MaxAutoHops:  maxHops,
 				})
 				if err != nil {
 					return err
 				}
-				printOutput(g, func() { fmt.Printf("Created bot group %q (%s) with %d members\n", g.Name, g.ID, len(g.MemberBotIDs)) })
+				printOutput(g, func() {
+					fmt.Printf("Created bot group %q (%s) with %d members (routing=%s)\n", g.Name, g.ID, len(g.MemberBotIDs), g.EffectiveRoutingMode())
+				})
 				return nil
 			})
 		},
 	}
 	createCmd.Flags().StringVar(&desc, "description", "", "Group description")
 	createCmd.Flags().StringSliceVar(&members, "member", nil, "Member bot ID or handle (repeatable)")
+	createCmd.Flags().StringVar(&routing, "routing", "lead", "Plain-message routing mode: auto, lead, all, or mention_only")
+	createCmd.Flags().StringVar(&lead, "lead", "", "Optional Lead/Coordinator bot ID or handle")
+	createCmd.Flags().IntVar(&maxHops, "max-hops", 4, "Maximum autonomous bot-to-bot handoff depth (1-10)")
 
 	deleteCmd := &cobra.Command{
 		Use:     "delete <group-id>",
@@ -859,15 +868,17 @@ func newBotGroupCmd() *cobra.Command {
 	}
 	messagesCmd.Flags().IntVar(&limit, "limit", 50, "Maximum messages to show")
 
+	var replyTo string
 	sendCmd := &cobra.Command{
 		Use:   "send <group-id> <message...>",
-		Short: "Send a message to a bot group and wake @mentioned member bots",
+		Short: "Send a message to a bot group and wake targeted member bots",
 		Args:  cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withClient(60*time.Second, func(ctx context.Context, cl *client.Client) error {
 				res, err := cl.SendBotGroupMessage(ctx, protocol.BotGroupSendRequest{
-					GroupID: args[0],
-					Content: strings.Join(args[1:], " "),
+					GroupID:   args[0],
+					Content:   strings.Join(args[1:], " "),
+					ReplyToID: strings.TrimSpace(replyTo),
 				})
 				if err != nil {
 					return err
@@ -879,8 +890,113 @@ func newBotGroupCmd() *cobra.Command {
 			})
 		},
 	}
+	sendCmd.Flags().StringVar(&replyTo, "reply-to", "", "Optional group message ID to reply to")
 
-	cmd.AddCommand(lsCmd, createCmd, deleteCmd, messagesCmd, sendCmd)
+	stopCmd := &cobra.Command{
+		Use:   "stop <group-id>",
+		Short: "Stop all running bot turns and pending handoffs in a group",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withClient(cliTimeout, func(ctx context.Context, cl *client.Client) error {
+				stopped, err := cl.StopBotGroup(ctx, args[0])
+				if err != nil {
+					return err
+				}
+				printOutput(map[string]any{"stopped": stopped}, func() { fmt.Printf("Stopped %d active bot turn(s)\n", stopped) })
+				return nil
+			})
+		},
+	}
+
+	clearCmd := &cobra.Command{
+		Use:   "clear <group-id>",
+		Short: "Clear group transcript and reset member group sessions",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withClient(cliTimeout, func(ctx context.Context, cl *client.Client) error {
+				g, err := cl.ClearBotGroupMessages(ctx, args[0])
+				if err != nil {
+					return err
+				}
+				printOutput(g, func() { fmt.Printf("Cleared bot group %q (%s)\n", g.Name, g.ID) })
+				return nil
+			})
+		},
+	}
+
+	continueCmd := &cobra.Command{
+		Use:   "continue <group-id> <bot-id-or-handle> [prompt...]",
+		Short: "Continue a group discussion privately 1-on-1 with one member bot",
+		Args:  cobra.MinimumNArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			prompt := ""
+			if len(args) > 2 {
+				prompt = strings.Join(args[2:], " ")
+			}
+			return withClient(60*time.Second, func(ctx context.Context, cl *client.Client) error {
+				res, err := cl.ContinueBotGroupWithBot(ctx, protocol.BotGroupContinueRequest{
+					GroupID: args[0],
+					BotID:   args[1],
+					Prompt:  prompt,
+				})
+				if err != nil {
+					return err
+				}
+				printOutput(res, func() { fmt.Printf("Continued with @%s -> agent %s\n", res.Bot.Handle, res.Agent.ID) })
+				return nil
+			})
+		},
+	}
+
+	var memSet, memAppend string
+	memoryCmd := &cobra.Command{
+		Use:   "memory <group-id>",
+		Short: "Inspect or update shared group memory (SHARED_MEMORY.md) and files",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withClient(cliTimeout, func(ctx context.Context, cl *client.Client) error {
+				if strings.TrimSpace(memSet) != "" || strings.TrimSpace(memAppend) != "" {
+					mode := "replace"
+					body := memSet
+					if strings.TrimSpace(memAppend) != "" {
+						mode = "append"
+						body = memAppend
+					}
+					snap, err := cl.SetBotGroupMemory(ctx, protocol.BotGroupMemoryUpdateRequest{
+						GroupID: args[0],
+						Content: body,
+						Mode:    mode,
+					})
+					if err != nil {
+						return err
+					}
+					printOutput(snap, func() { fmt.Printf("Updated shared memory for group %s (%s)\n", snap.GroupID, snap.Dir) })
+					return nil
+				}
+				snap, err := cl.GetBotGroupMemory(ctx, args[0])
+				if err != nil {
+					return err
+				}
+				printOutput(snap, func() {
+					fmt.Printf("Dir: %s\n", snap.Dir)
+					if strings.TrimSpace(snap.SharedMemory) != "" {
+						fmt.Printf("\n%s\n", strings.TrimSpace(snap.SharedMemory))
+					}
+					if len(snap.Files) > 0 {
+						fmt.Printf("\nShared files (%d):\n", len(snap.Files))
+						for _, f := range snap.Files {
+							fmt.Printf("  - %s (%d bytes)\n", f.Name, f.SizeBytes)
+						}
+					}
+				})
+				return nil
+			})
+		},
+	}
+	memoryCmd.Flags().StringVar(&memSet, "set", "", "Replace SHARED_MEMORY.md with the given text")
+	memoryCmd.Flags().StringVar(&memAppend, "append", "", "Append a shared note to SHARED_MEMORY.md")
+
+	cmd.AddCommand(lsCmd, createCmd, deleteCmd, messagesCmd, sendCmd, stopCmd, clearCmd, continueCmd, memoryCmd)
 	return cmd
 }
 

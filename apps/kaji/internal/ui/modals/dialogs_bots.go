@@ -573,16 +573,32 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	nameVal := core.NewSignal(cx, "")
 	descVal := core.NewSignal(cx, "")
+	routingVal := core.NewSignal(cx, string(protocol.BotGroupRoutingLead))
+	leadVal := core.NewSignal(cx, "")
 	selectedIDs := core.NewSignalFunc(cx, []string(nil), nil)
 
 	toggleMember := func(botID string) {
 		cur := append([]string(nil), selectedIDs.GetUntracked()...)
 		if idx := slices.Index(cur, botID); idx >= 0 {
 			cur = slices.Delete(cur, idx, idx+1)
+			if leadVal.GetUntracked() == botID {
+				leadVal.Set("")
+			}
 		} else {
 			cur = append(cur, botID)
 		}
 		selectedIDs.Set(cur)
+	}
+
+	leadOptions := func() []ui.Option[string] {
+		opts := []ui.Option[string]{{Value: "", Label: locales.BotsGroupLeadAuto(cx)}}
+		sel := selectedIDs.Get()
+		for _, b := range app.Bots.Bots.Get() {
+			if slices.Contains(sel, b.ID) {
+				opts = append(opts, ui.Option[string]{Value: b.ID, Label: fmt.Sprintf("%s (@%s)", b.Name, b.Handle)})
+			}
+		}
+		return opts
 	}
 
 	return ui.Dialog{
@@ -591,7 +607,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 		TitleFunc: func() string { return locales.BotsGroupCreateTitle(cx) },
 		StyleFunc: func() core.Style {
 			if w := cx.Env().Window().Width; w > 0 && w >= theme.CompactBreakpoint {
-				return core.Style{Width: core.Pt(min(480, w-40))}
+				return core.Style{Width: core.Pt(min(520, w-40))}
 			}
 			return core.Style{}
 		},
@@ -636,6 +652,57 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					},
+					core.View{
+						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 10},
+						Children: []core.Node{
+							core.View{
+								Style: core.Style{Gap: 4, FlexGrow: 1, MinWidth: core.Pt(180)},
+								Children: []core.Node{
+									core.Text{
+										ContentFunc: func() string { return locales.BotsGroupRoutingLabel(cx) },
+										Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
+										StyleFunc:   ui.Colored(colors.Muted),
+									},
+									ui.Select[string]{
+										TestID: "new-bot-group-routing",
+										Value:  routingVal.Get,
+										OptionsFunc: func() []ui.Option[string] {
+											return []ui.Option[string]{
+												{Value: string(protocol.BotGroupRoutingAuto), Label: locales.BotsGroupRoutingAuto(cx)},
+												{Value: string(protocol.BotGroupRoutingLead), Label: locales.BotsGroupRoutingLead(cx)},
+												{Value: string(protocol.BotGroupRoutingAll), Label: locales.BotsGroupRoutingAll(cx)},
+												{Value: string(protocol.BotGroupRoutingMentionOnly), Label: locales.BotsGroupRoutingMentionOnly(cx)},
+											}
+										},
+										OnChange: routingVal.Set,
+									},
+								},
+							},
+							core.Show{
+								When: func() bool {
+									return routingVal.Get() == string(protocol.BotGroupRoutingLead) && len(selectedIDs.Get()) > 0
+								},
+								Then: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style: core.Style{Gap: 4, FlexGrow: 1, MinWidth: core.Pt(180)},
+										Children: []core.Node{
+											core.Text{
+												ContentFunc: func() string { return locales.BotsGroupLeadLabel(cx) },
+												Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
+												StyleFunc:   ui.Colored(colors.Muted),
+											},
+											ui.Select[string]{
+												TestID:      "new-bot-group-lead",
+												Value:       leadVal.Get,
+												OptionsFunc: leadOptions,
+												OnChange:    leadVal.Set,
+											},
+										},
+									}
+								},
+							},
+						},
+					},
 					core.Text{
 						ContentFunc: func() string { return locales.BotsGroupMembers(cx) },
 						Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold},
@@ -652,20 +719,20 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 						},
 						Else: func(cx *core.Scope) core.Node {
 							return core.Scroll{
-								Style: core.Style{MaxHeight: core.Pt(220), Width: core.Pct(100)},
+								Style: core.Style{MaxHeight: core.Pt(240), Width: core.Pct(100)},
 								Children: []core.Node{
 									core.View{
-										Style: core.Style{Gap: 4},
+										Style: core.Style{Gap: 5},
 										Children: []core.Node{
 											core.Each(app.Bots.Bots.Get, func(b protocol.Bot) string { return b.ID },
 												func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
-													b := item()
-													checked := func() bool { return slices.Contains(selectedIDs.Get(), b.ID) }
+													b0 := item()
+													checked := func() bool { return slices.Contains(selectedIDs.Get(), item().ID) }
 													return base.Button{
-														TestID:  "bot-group-member-" + b.Handle,
-														Label:   b.Name,
-														OnPress: func(core.PressEvent) { toggleMember(b.ID) },
-														Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(6, 10), CornerRadius: 8, BorderWidth: 1},
+														TestID:    "bot-group-member-" + b0.Handle,
+														LabelFunc: func() string { return item().Name },
+														OnPress:   func(core.PressEvent) { toggleMember(item().ID) },
+														Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(7, 10), CornerRadius: 8, BorderWidth: 1, Gap: 8},
 														StyleFunc: func() core.Style {
 															if checked() {
 																return core.Style{Background: colors.Now().Selection, BorderColor: colors.Accent(), Color: colors.Text()}
@@ -673,7 +740,29 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 															return core.Style{Background: colors.Inset(), BorderColor: colors.Line(), Color: colors.Muted()}
 														},
 														Children: []core.Node{
-															core.Text{Content: fmt.Sprintf("%s (@%s)", b.Name, b.Handle), Style: core.Style{FontSize: 13}},
+															core.View{
+																Style: core.Style{Gap: 2, FlexGrow: 1, MinWidth: core.Pt(0)},
+																Children: []core.Node{
+																	core.View{
+																		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+																		Children: []core.Node{
+																			core.Text{ContentFunc: func() string { return item().Name }, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}},
+																			core.Text{ContentFunc: func() string { return "@" + item().Handle }, MaxLines: 1, Style: core.Style{FontSize: 11.5}, StyleFunc: ui.Colored(colors.Faint)},
+																		},
+																	},
+																	core.Show{
+																		When: func() bool { return strings.TrimSpace(item().Purpose) != "" },
+																		Then: func(cx *core.Scope) core.Node {
+																			return core.Text{
+																				ContentFunc: func() string { return item().Purpose },
+																				MaxLines:    1,
+																				Style:       core.Style{FontSize: 11.5},
+																				StyleFunc:   ui.Colored(colors.Faint),
+																			}
+																		},
+																	},
+																},
+															},
 															core.Text{
 																ContentFunc: func() string {
 																	if checked() {
@@ -681,7 +770,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 																	}
 																	return ""
 																},
-																Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold},
+																Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, FlexShrink: core.NoShrink},
 															},
 														},
 													}
@@ -715,9 +804,13 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Name:         name,
 										Description:  strings.TrimSpace(descVal.GetUntracked()),
 										MemberBotIDs: selectedIDs.GetUntracked(),
+										RoutingMode:  protocol.BotGroupRoutingMode(routingVal.GetUntracked()),
+										LeadBotID:    leadVal.GetUntracked(),
 									})
 									nameVal.Set("")
 									descVal.Set("")
+									routingVal.Set(string(protocol.BotGroupRoutingLead))
+									leadVal.Set("")
 									selectedIDs.Set(nil)
 								},
 							},

@@ -72,6 +72,20 @@ const (
 	MsgBotGroupMessagesResp = "bot.group.messages.response"
 	MsgBotGroupSendReq      = "bot.group.send.request"
 	MsgBotGroupSendResp     = "bot.group.send.response"
+	MsgBotGroupStopReq        = "bot.group.stop.request"
+	MsgBotGroupStopResp       = "bot.group.stop.response"
+	MsgBotGroupClearReq       = "bot.group.clear.request"
+	MsgBotGroupClearResp      = "bot.group.clear.response"
+	MsgBotGroupContinueReq    = "bot.group.continue.request"
+	MsgBotGroupContinueResp   = "bot.group.continue.response"
+	MsgBotGroupMemoryGetReq   = "bot.group.memory.get.request"
+	MsgBotGroupMemoryGetResp  = "bot.group.memory.get.response"
+	MsgBotGroupMemorySetReq   = "bot.group.memory.set.request"
+	MsgBotGroupMemorySetResp  = "bot.group.memory.set.response"
+	MsgBotGroupFileWriteReq   = "bot.group.file.write.request"
+	MsgBotGroupFileWriteResp  = "bot.group.file.write.response"
+	MsgBotGroupFileDeleteReq  = "bot.group.file.delete.request"
+	MsgBotGroupFileDeleteResp = "bot.group.file.delete.response"
 
 	MsgBotAccessListReq       = "bot.access.list.request"
 	MsgBotAccessListResp      = "bot.access.list.response"
@@ -99,6 +113,7 @@ const (
 	// Broadcast events pushed to subscribed clients when bot state changes.
 	MsgBotChangedEvent           = "bot.changed"
 	MsgBotItemChangedEvent       = "bot.item.changed"
+	MsgBotGroupChangedEvent      = "bot.group.changed"
 	MsgBotGroupMessageEvent      = "bot.group.message"
 	MsgBotSuggestionChangedEvent = "bot.suggestion.changed"
 )
@@ -465,44 +480,170 @@ type BotLookAroundResult struct {
 	RanAt       time.Time       `json:"ranAt"`
 }
 
-// BotGroup is a shared workspace/chat where multiple bots collaborate via @mentions.
+// BotGroupRoutingMode controls which member bots reply when an owner message has no explicit @mention.
+type BotGroupRoutingMode string
+
+const (
+	// BotGroupRoutingAuto lets all active bots review a plain message and self-select (irrelevant bots reply [PASS] silently), matching Grok Bot group chats.
+	BotGroupRoutingAuto BotGroupRoutingMode = "auto"
+	// BotGroupRoutingLead wakes the group's Lead/Coordinator bot (or best-fit member) who can answer or @mention specialists.
+	BotGroupRoutingLead BotGroupRoutingMode = "lead"
+	// BotGroupRoutingAll wakes every active member bot in parallel and posts all replies.
+	BotGroupRoutingAll BotGroupRoutingMode = "all"
+	// BotGroupRoutingMentionOnly only wakes bots explicitly targeted via @handle, @all, or ReplyToID.
+	BotGroupRoutingMentionOnly BotGroupRoutingMode = "mention_only"
+)
+
+// BotGroup is a shared workspace/chat where multiple bots collaborate via @mentions, lead routing, autonomous participation, and handoffs.
 type BotGroup struct {
-	ID           string    `json:"id"`
-	Name         string    `json:"name"`
-	Description  string    `json:"description,omitempty"`
-	MemberBotIDs []string  `json:"memberBotIds"`
-	CreatedAt    time.Time `json:"createdAt"`
-	UpdatedAt    time.Time `json:"updatedAt"`
+	ID                 string              `json:"id"`
+	Name               string              `json:"name"`
+	Description        string              `json:"description,omitempty"`
+	MemberBotIDs       []string            `json:"memberBotIds"`
+	RoutingMode        BotGroupRoutingMode `json:"routingMode,omitempty"`
+	LeadBotID          string              `json:"leadBotId,omitempty"`
+	MaxAutoHops        int                 `json:"maxAutoHops,omitempty"`
+	DisableAutoHandoff bool                `json:"disableAutoHandoff,omitempty"`
+	ReadOnly           bool                `json:"readOnly,omitempty"`
+	Dir                string              `json:"dir,omitempty"`
+	// MemberAgents maps member bot ID -> dedicated group-scoped agent ID so group threads stay isolated from 1-on-1 chats.
+	MemberAgents map[string]string `json:"memberAgents,omitempty"`
+	CreatedAt    time.Time         `json:"createdAt"`
+	UpdatedAt    time.Time         `json:"updatedAt"`
+}
+
+// EffectiveRoutingMode returns the group's routing mode, defaulting to lead/coordinator routing.
+func (g BotGroup) EffectiveRoutingMode() BotGroupRoutingMode {
+	switch g.RoutingMode {
+	case BotGroupRoutingAuto, BotGroupRoutingLead, BotGroupRoutingAll, BotGroupRoutingMentionOnly:
+		return g.RoutingMode
+	default:
+		return BotGroupRoutingLead
+	}
+}
+
+// EffectiveMaxAutoHops returns the maximum bot-to-bot handoff depth allowed per owner message.
+func (g BotGroup) EffectiveMaxAutoHops() int {
+	if g.DisableAutoHandoff {
+		return 0
+	}
+	if g.MaxAutoHops <= 0 {
+		return 4
+	}
+	if g.MaxAutoHops > 10 {
+		return 10
+	}
+	return g.MaxAutoHops
 }
 
 // BotGroupMessage is one message in a bot group's shared transcript.
 type BotGroupMessage struct {
-	ID         string    `json:"id"`
-	GroupID    string    `json:"groupId"`
-	SenderType string    `json:"senderType"` // "owner" | "bot" | "system"
-	SenderID   string    `json:"senderId,omitempty"`
-	SenderName string    `json:"senderName"`
-	Content    string    `json:"content"`
-	Mentions   []string  `json:"mentions,omitempty"`
-	AgentID    string    `json:"agentId,omitempty"`
-	ItemID     string    `json:"itemId,omitempty"`
-	CreatedAt  time.Time `json:"createdAt"`
+	ID             string    `json:"id"`
+	GroupID        string    `json:"groupId"`
+	SenderType     string    `json:"senderType"` // "owner" | "bot" | "system"
+	SenderID       string    `json:"senderId,omitempty"`
+	SenderHandle   string    `json:"senderHandle,omitempty"`
+	SenderName     string    `json:"senderName"`
+	Provider       string    `json:"provider,omitempty"`
+	Model          string    `json:"model,omitempty"`
+	Content        string    `json:"content"`
+	Mentions       []string  `json:"mentions,omitempty"`
+	AgentID        string    `json:"agentId,omitempty"`
+	ItemID         string    `json:"itemId,omitempty"`
+	ReplyToID      string    `json:"replyToId,omitempty"`
+	ReplyToSender  string    `json:"replyToSender,omitempty"`
+	ReplyToSnippet string    `json:"replyToSnippet,omitempty"`
+	Hop            int       `json:"hop,omitempty"`
+	IsError        bool      `json:"isError,omitempty"`
+	CreatedAt      time.Time `json:"createdAt"`
 }
 
-// BotGroupSendRequest posts a message to a bot group and wakes any @mentioned member bots.
+// BotGroupFile represents one shared document or artifact inside a bot group's shared folder.
+type BotGroupFile struct {
+	Name      string    `json:"name"`
+	RelPath   string    `json:"relPath"`
+	Content   string    `json:"content,omitempty"`
+	SizeBytes int64     `json:"sizeBytes"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// BotGroupMemorySnapshot returns a group's shared folder, persistent SHARED_MEMORY.md, and shared files.
+type BotGroupMemorySnapshot struct {
+	GroupID      string         `json:"groupId"`
+	Dir          string         `json:"dir"`
+	SharedMemory string         `json:"sharedMemory"`
+	Files        []BotGroupFile `json:"files,omitempty"`
+}
+
+// BotGroupMemoryUpdateRequest updates a group's shared SHARED_MEMORY.md.
+type BotGroupMemoryUpdateRequest struct {
+	GroupID string `json:"groupId"`
+	Content string `json:"content"`
+	Mode    string `json:"mode,omitempty"` // "replace" | "append"
+}
+
+// BotGroupFileWriteRequest writes a shared file or note inside a bot group's shared folder.
+type BotGroupFileWriteRequest struct {
+	GroupID string `json:"groupId"`
+	Name    string `json:"name"`
+	Content string `json:"content"`
+}
+
+// BotGroupFileDeleteRequest deletes a shared file from a bot group's shared folder.
+type BotGroupFileDeleteRequest struct {
+	GroupID string `json:"groupId"`
+	Name    string `json:"name"`
+}
+
+// IsGroupPassReply reports whether a bot returned a silent [PASS] sentinel to skip posting in auto routing mode.
+func IsGroupPassReply(text string) bool {
+	s := strings.TrimSpace(text)
+	s = strings.Trim(s, "`*_~.!\"' ")
+	switch strings.ToUpper(s) {
+	case "[PASS]", "PASS", "[SKIP]", "NO_REPLY", "[NO_REPLY]":
+		return true
+	default:
+		return false
+	}
+}
+
+// BotGroupSendRequest posts a message to a bot group and wakes targeted member bots.
 type BotGroupSendRequest struct {
 	GroupID    string `json:"groupId"`
 	SenderType string `json:"senderType,omitempty"` // default "owner"
 	SenderID   string `json:"senderId,omitempty"`
 	Content    string `json:"content"`
 	ItemID     string `json:"itemId,omitempty"`
+	ReplyToID  string `json:"replyToId,omitempty"`
+	Hop        int    `json:"hop,omitempty"`
 }
 
-// BotGroupSendResponse returns the posted message and the member bots woken by its @mentions.
+// BotGroupSendResponse returns the posted message and the member bots woken by routing or @mentions.
 type BotGroupSendResponse struct {
-	Message    BotGroupMessage `json:"message"`
-	WokenBots  []string        `json:"wokenBots,omitempty"`
-	AgentIDs   []string        `json:"agentIds,omitempty"`
+	Message   BotGroupMessage `json:"message"`
+	WokenBots []string        `json:"wokenBots,omitempty"`
+	AgentIDs  []string        `json:"agentIds,omitempty"`
+}
+
+// BotGroupChangedEvent is broadcast whenever a bot group is created, updated, cleared, or deleted.
+type BotGroupChangedEvent struct {
+	GroupID string    `json:"groupId"`
+	Deleted bool      `json:"deleted,omitempty"`
+	Cleared bool      `json:"cleared,omitempty"`
+	Group   *BotGroup `json:"group,omitempty"`
+}
+
+// BotGroupContinueRequest hands off recent group context into a private 1-on-1 chat with one member bot.
+type BotGroupContinueRequest struct {
+	GroupID string `json:"groupId"`
+	BotID   string `json:"botId"`
+	Prompt  string `json:"prompt,omitempty"`
+}
+
+// BotGroupContinueResponse returns the resulting 1-on-1 bot chat response.
+type BotGroupContinueResponse struct {
+	Bot   Bot           `json:"bot"`
+	Agent AgentSnapshot `json:"agent"`
 }
 
 // BotAccessRule allows one external teammate or identity to ask a bot on a specific connector.
@@ -593,9 +734,10 @@ type BotChangedEvent struct {
 }
 
 var (
-	botHandleCleanRe = regexp.MustCompile(`[^a-z0-9-]+`)
-	botHandleDashRe  = regexp.MustCompile(`-{2,}`)
-	botMentionRe     = regexp.MustCompile(`(?:^|[\s(\[.,;:])@([a-zA-Z0-9][a-zA-Z0-9_-]{0,31})`)
+	botHandleCleanRe    = regexp.MustCompile(`[^a-z0-9-]+`)
+	botHandleDashRe     = regexp.MustCompile(`-{2,}`)
+	botMentionRe        = regexp.MustCompile(`(?:^|[^a-zA-Z0-9._%+-])@([a-zA-Z0-9][a-zA-Z0-9_-]{0,31})`)
+	botBroadcastMention = regexp.MustCompile(`(?:^|[^a-zA-Z0-9._%+-])@(?:all|everyone|所有人|全员|全員)(?:$|[^a-zA-Z0-9_-])`)
 )
 
 // NormalizeBotHandle turns a display name or raw handle into a lowercase URL/mention-safe handle.
@@ -639,6 +781,61 @@ func ExtractBotMentions(text string) []string {
 		}
 		seen[h] = true
 		out = append(out, h)
+	}
+	return out
+}
+
+// HasBroadcastMention reports whether text contains a group-wide @all / @everyone / @所有人 mention.
+func HasBroadcastMention(text string) bool {
+	return botBroadcastMention.MatchString(strings.ToLower(text))
+}
+
+// MatchGroupMemberMentions resolves @handle and @DisplayName mentions against a group's member roster, preserving mention order.
+func MatchGroupMemberMentions(text string, members []Bot) []string {
+	if len(members) == 0 || strings.TrimSpace(text) == "" {
+		return nil
+	}
+	byHandle := make(map[string]Bot, len(members))
+	for _, m := range members {
+		byHandle[strings.ToLower(m.Handle)] = m
+	}
+	seen := make(map[string]bool)
+	var out []string
+	for _, h := range ExtractBotMentions(text) {
+		if b, ok := byHandle[h]; ok && !seen[b.Handle] {
+			seen[b.Handle] = true
+			out = append(out, b.Handle)
+		}
+	}
+	// Also match @DisplayName (supports Unicode / Chinese / spaced bot names).
+	lowerText := strings.ToLower(text)
+	for _, m := range members {
+		if seen[m.Handle] {
+			continue
+		}
+		name := strings.ToLower(strings.TrimSpace(m.Name))
+		if name == "" {
+			continue
+		}
+		needle := "@" + name
+		idx := strings.Index(lowerText, needle)
+		for idx >= 0 {
+			validLeft := idx == 0
+			if !validLeft {
+				prev := lowerText[idx-1]
+				validLeft = !((prev >= 'a' && prev <= 'z') || (prev >= '0' && prev <= '9') || prev == '.' || prev == '_' || prev == '%' || prev == '+' || prev == '-')
+			}
+			if validLeft {
+				seen[m.Handle] = true
+				out = append(out, m.Handle)
+				break
+			}
+			next := strings.Index(lowerText[idx+1:], needle)
+			if next < 0 {
+				break
+			}
+			idx = idx + 1 + next
+		}
 	}
 	return out
 }

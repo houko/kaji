@@ -72,6 +72,7 @@ type EventHandlers struct {
 	// Orca Bots push events.
 	OnBotChanged           func(protocol.BotChangedEvent)
 	OnBotItemChanged       func(protocol.BotItem)
+	OnBotGroupChanged      func(protocol.BotGroupChangedEvent)
 	OnBotGroupMessage      func(protocol.BotGroupMessage)
 	OnBotSuggestionChanged func(protocol.BotSuggestion)
 }
@@ -579,6 +580,13 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 			var item protocol.BotItem
 			if json.Unmarshal(sm.Data, &item) == nil {
 				c.handlers.OnBotItemChanged(item)
+			}
+		}
+	case protocol.MsgBotGroupChangedEvent:
+		if c.handlers.OnBotGroupChanged != nil {
+			var ev protocol.BotGroupChangedEvent
+			if json.Unmarshal(sm.Data, &ev) == nil {
+				c.handlers.OnBotGroupChanged(ev)
 			}
 		}
 	case protocol.MsgBotGroupMessageEvent:

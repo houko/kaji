@@ -4163,9 +4163,9 @@ botsKeepOnlyMe:
 botsGroupMembers:
   message: Members
 botsGroupComposerPlaceholder:
-  message: Message the group (use @handle to wake a bot)...
+  message: Message group, or type @ for bots / @all...
 botsGroupEmpty:
-  message: Mention a bot with @handle to start collaborating.
+  message: Send a message to start collaborating, or type @ to route to a specific bot or @all.
 botsModalTabScratch:
   message: From scratch
 botsModalTabTemplates:
@@ -4396,3 +4396,69 @@ menuView:
   message: View
 menuToggleFullScreen:
   message: Toggle Full Screen
+botsGroupSettings:
+  message: Group settings
+botsGroupRoutingLabel:
+  message: Reply mode
+botsGroupRoutingLead:
+  message: Smart lead
+botsGroupRoutingAll:
+  message: All bots
+botsGroupRoutingMentionOnly:
+  message: "@mention only"
+botsGroupLeadLabel:
+  message: Lead bot
+botsGroupLeadAuto:
+  message: Auto
+botsGroupMaxHopsLabel:
+  message: Bot handoff limit
+botsGroupHandoffsOff:
+  message: Off
+botsGroupMentionAll:
+  message: "@all"
+botsGroupMentionAllDesc:
+  message: Wake every active bot in this group
+botsGroupReplyAction:
+  message: Reply
+botsGroupReplyingTo:
+  message: Replying to
+botsGroupContinueDirect:
+  message: Continue 1-on-1
+botsGroupClear:
+  message: Clear chat
+botsGroupThinking:
+  message: Replying...
+botsGroupLeadBadge:
+  message: Lead
+botsGroupFolderLabel:
+  message: Shared folder
+botsGroupRoutingAuto:
+  message: Smart auto
+botsGroupTabChat:
+  message: Chat
+botsGroupTabWork:
+  message: Work
+botsGroupTabMemory:
+  message: Shared memory
+botsGroupTabSettings:
+  message: Settings
+botsGroupReadOnlyLabel:
+  message: Read-only archive
+botsGroupReadOnlyDetail:
+  message: Keep history, shared files, and 1-on-1 handoffs without posting new messages.
+botsGroupReadOnlyBanner:
+  message: This group is archived (read-only). Re-enable chat in Settings or continue 1-on-1 with any bot.
+botsGroupSharedMemoryTitle:
+  message: Shared memory (SHARED_MEMORY.md)
+botsGroupSharedFilesTitle:
+  message: Shared files
+botsGroupSharedFilesEmpty:
+  message: No shared files yet. Save specs, checklists, or notes here for all member bots.
+botsGroupFileNamePlaceholder:
+  message: notes.md
+botsGroupFileContentPlaceholder:
+  message: Shared note or Markdown content...
+botsGroupHandoffBadge:
+  message: Handoff
+botsGroupWorkEmpty:
+  message: No group work items yet. Items created by bots during group runs appear here.

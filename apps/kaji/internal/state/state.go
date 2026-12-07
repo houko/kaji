@@ -876,6 +876,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		OnBotItemChanged: func(item protocol.BotItem) {
 			s.Scope.Post(func() { s.Bots.ApplyItemChanged(item) })
 		},
+		OnBotGroupChanged: func(ev protocol.BotGroupChangedEvent) {
+			s.Scope.Post(func() { s.Bots.ApplyGroupChanged(ev) })
+		},
 		OnBotGroupMessage: func(msg protocol.BotGroupMessage) {
 			s.Scope.Post(func() { s.Bots.ApplyGroupMessage(msg) })
 		},

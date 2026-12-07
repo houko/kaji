@@ -2523,6 +2523,39 @@ const (
 	textMenuPaste
 	textMenuView
 	textMenuToggleFullScreen
+	textBotsGroupSettings
+	textBotsGroupRoutingLabel
+	textBotsGroupRoutingLead
+	textBotsGroupRoutingAll
+	textBotsGroupRoutingMentionOnly
+	textBotsGroupLeadLabel
+	textBotsGroupLeadAuto
+	textBotsGroupMaxHopsLabel
+	textBotsGroupHandoffsOff
+	textBotsGroupMentionAll
+	textBotsGroupMentionAllDesc
+	textBotsGroupReplyAction
+	textBotsGroupReplyingTo
+	textBotsGroupContinueDirect
+	textBotsGroupClear
+	textBotsGroupThinking
+	textBotsGroupLeadBadge
+	textBotsGroupFolderLabel
+	textBotsGroupRoutingAuto
+	textBotsGroupTabChat
+	textBotsGroupTabWork
+	textBotsGroupTabMemory
+	textBotsGroupTabSettings
+	textBotsGroupReadOnlyLabel
+	textBotsGroupReadOnlyDetail
+	textBotsGroupReadOnlyBanner
+	textBotsGroupSharedMemoryTitle
+	textBotsGroupSharedFilesTitle
+	textBotsGroupSharedFilesEmpty
+	textBotsGroupFileNamePlaceholder
+	textBotsGroupFileContentPlaceholder
+	textBotsGroupHandoffBadge
+	textBotsGroupWorkEmpty
 	numTexts
 )
 
@@ -4398,6 +4431,39 @@ var keyOfText = [numTexts]string{
 	"menuPaste",
 	"menuView",
 	"menuToggleFullScreen",
+	"botsGroupSettings",
+	"botsGroupRoutingLabel",
+	"botsGroupRoutingLead",
+	"botsGroupRoutingAll",
+	"botsGroupRoutingMentionOnly",
+	"botsGroupLeadLabel",
+	"botsGroupLeadAuto",
+	"botsGroupMaxHopsLabel",
+	"botsGroupHandoffsOff",
+	"botsGroupMentionAll",
+	"botsGroupMentionAllDesc",
+	"botsGroupReplyAction",
+	"botsGroupReplyingTo",
+	"botsGroupContinueDirect",
+	"botsGroupClear",
+	"botsGroupThinking",
+	"botsGroupLeadBadge",
+	"botsGroupFolderLabel",
+	"botsGroupRoutingAuto",
+	"botsGroupTabChat",
+	"botsGroupTabWork",
+	"botsGroupTabMemory",
+	"botsGroupTabSettings",
+	"botsGroupReadOnlyLabel",
+	"botsGroupReadOnlyDetail",
+	"botsGroupReadOnlyBanner",
+	"botsGroupSharedMemoryTitle",
+	"botsGroupSharedFilesTitle",
+	"botsGroupSharedFilesEmpty",
+	"botsGroupFileNamePlaceholder",
+	"botsGroupFileContentPlaceholder",
+	"botsGroupHandoffBadge",
+	"botsGroupWorkEmpty",
 }
 
 // textsEn are the messages without arguments in en.
@@ -6160,8 +6226,8 @@ var textsEn = i18n.NewTexts(""+
 	"Allow requester"+
 	"Keep only me"+
 	"Members"+
-	"Message the group (use @handle to wake a bot)..."+
-	"Mention a bot with @handle to start collaborating."+
+	"Message group, or type @ for bots / @all..."+
+	"Send a message to start collaborating, or type @ to route to a specific bot or @all."+
 	"From scratch"+
 	"24 Templates"+
 	"Import folder"+
@@ -6270,7 +6336,40 @@ var textsEn = i18n.NewTexts(""+
 	"Cut"+
 	"Paste"+
 	"View"+
-	"Toggle Full Screen",
+	"Toggle Full Screen"+
+	"Group settings"+
+	"Reply mode"+
+	"Smart lead"+
+	"All bots"+
+	"@mention only"+
+	"Lead bot"+
+	"Auto"+
+	"Bot handoff limit"+
+	"Off"+
+	"@all"+
+	"Wake every active bot in this group"+
+	"Reply"+
+	"Replying to"+
+	"Continue 1-on-1"+
+	"Clear chat"+
+	"Replying..."+
+	"Lead"+
+	"Shared folder"+
+	"Smart auto"+
+	"Chat"+
+	"Work"+
+	"Shared memory"+
+	"Settings"+
+	"Read-only archive"+
+	"Keep history, shared files, and 1-on-1 handoffs without posting new messages."+
+	"This group is archived (read-only). Re-enable chat in Settings or continue 1-on-1 with any bot."+
+	"Shared memory (SHARED_MEMORY.md)"+
+	"Shared files"+
+	"No shared files yet. Save specs, checklists, or notes here for all member bots."+
+	"notes.md"+
+	"Shared note or Markdown content..."+
+	"Handoff"+
+	"No group work items yet. Items created by bots during group runs appear here.",
 	[]uint16{
 		4,
 		7,
@@ -8030,8 +8129,8 @@ var textsEn = i18n.NewTexts(""+
 		15,
 		12,
 		7,
-		48,
-		50,
+		43,
+		84,
 		12,
 		12,
 		13,
@@ -8141,6 +8240,39 @@ var textsEn = i18n.NewTexts(""+
 		5,
 		4,
 		18,
+		14,
+		10,
+		10,
+		8,
+		13,
+		8,
+		4,
+		17,
+		3,
+		4,
+		35,
+		5,
+		11,
+		15,
+		10,
+		11,
+		4,
+		13,
+		10,
+		4,
+		4,
+		13,
+		8,
+		17,
+		77,
+		95,
+		32,
+		12,
+		79,
+		8,
+		34,
+		7,
+		77,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -9903,8 +10035,8 @@ var textsJa = i18n.NewTexts(""+
 	"許可を追加"+
 	"自分のみに制限"+
 	"メンバー"+
-	"グループへ送信（@handle でボットを起動）..."+
-	"@handle でボットをメンションして協働を開始しましょう。"+
+	"送信、@ でボットや @all を指定..."+
+	"メッセージを送信して協働を開始するか、@ でボットまたは @all を指定してください。"+
 	"新規作成"+
 	"24 テンプレート"+
 	"フォルダからインポート"+
@@ -10013,7 +10145,40 @@ var textsJa = i18n.NewTexts(""+
 	"切り取り"+
 	"ペースト"+
 	"表示"+
-	"フルスクリーン切替",
+	"フルスクリーン切替"+
+	"グループ設定"+
+	"返信モード"+
+	"リード協調"+
+	"全員返信"+
+	"@メンションのみ"+
+	"リードボット"+
+	"自動"+
+	"ボット間引き継ぎ上限"+
+	"オフ"+
+	"@all"+
+	"グループ内の稼働中ボット全員に送信"+
+	"返信"+
+	"返信先"+
+	"1対1で続ける"+
+	"会話をクリア"+
+	"応答中..."+
+	"リード"+
+	"共有フォルダ"+
+	"スマート自動"+
+	"チャット"+
+	"作業"+
+	"共有メモリ"+
+	"設定とメンバー"+
+	"読み取り専用アーカイブ"+
+	"履歴・共有ファイル・1対1引き継ぎを残し、新規投稿を停止します。"+
+	"このグループは読み取り専用です。設定で再開するか、任意のボットと1対1で続けられます。"+
+	"グループ共有メモリ (SHARED_MEMORY.md)"+
+	"共有ファイル"+
+	"共有ファイルはまだありません。仕様書やメモをここに保存できます。"+
+	"notes.md"+
+	"共有メモや Markdown を入力..."+
+	"引き継ぎ"+
+	"グループ作業はまだありません。グループ内でボットが作成したタスクが表示されます。",
 	[]uint16{
 		4,
 		9,
@@ -11773,8 +11938,8 @@ var textsJa = i18n.NewTexts(""+
 		15,
 		21,
 		12,
-		59,
-		77,
+		44,
+		116,
 		12,
 		21,
 		33,
@@ -11884,6 +12049,39 @@ var textsJa = i18n.NewTexts(""+
 		12,
 		6,
 		27,
+		18,
+		15,
+		15,
+		12,
+		22,
+		18,
+		6,
+		30,
+		6,
+		4,
+		51,
+		6,
+		9,
+		17,
+		18,
+		12,
+		9,
+		18,
+		18,
+		12,
+		6,
+		15,
+		21,
+		33,
+		92,
+		125,
+		46,
+		18,
+		96,
+		8,
+		37,
+		12,
+		120,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -13646,8 +13844,8 @@ var textsZhHans = i18n.NewTexts(""+
 	"允许访问"+
 	"仅限本人"+
 	"成员"+
-	"在群组发消息（使用 @handle 唤醒对应机器人）..."+
-	"使用 @handle 提及机器人以开始协作。"+
+	"发消息，输入 @ 提及机器人或 @all..."+
+	"直接发消息开始多机器人协作，或输入 @ 指定成员 / @all 全员回复。"+
 	"从零创建"+
 	"24 个模板"+
 	"从目录导入"+
@@ -13756,7 +13954,40 @@ var textsZhHans = i18n.NewTexts(""+
 	"剪切"+
 	"粘贴"+
 	"视图"+
-	"切换全屏",
+	"切换全屏"+
+	"群聊设置"+
+	"回复模式"+
+	"主控协作"+
+	"全员回复"+
+	"仅 @提及"+
+	"主控机器人"+
+	"自动分配"+
+	"机器人互转上限"+
+	"关闭"+
+	"@all"+
+	"唤醒群内所有在线机器人"+
+	"回复"+
+	"回复"+
+	"转入单聊"+
+	"清空对话"+
+	"正在回复..."+
+	"主控"+
+	"共享目录"+
+	"智能协作"+
+	"对话"+
+	"工作项"+
+	"共享记忆"+
+	"设置与成员"+
+	"只读归档"+
+	"保留历史对话、共享文件与转入单聊，暂停在群内发消息。"+
+	"该群聊已只读归档。可在「设置与成员」中恢复发言，或直接转入任意机器人单聊。"+
+	"群共享记忆 (SHARED_MEMORY.md)"+
+	"群共享文件"+
+	"暂无共享文件。你与群内机器人可将方案、清单或笔记保存在此目录。"+
+	"文件名.md"+
+	"输入共享文档或 Markdown 内容..."+
+	"接力"+
+	"暂无群工作项。机器人在群聊中创建的任务与待确认事项会汇总在此。",
 	[]uint16{
 		4,
 		12,
@@ -15516,8 +15747,8 @@ var textsZhHans = i18n.NewTexts(""+
 		12,
 		12,
 		6,
-		63,
-		48,
+		47,
+		89,
 		12,
 		12,
 		15,
@@ -15627,6 +15858,39 @@ var textsZhHans = i18n.NewTexts(""+
 		6,
 		6,
 		12,
+		12,
+		12,
+		12,
+		12,
+		11,
+		15,
+		12,
+		21,
+		6,
+		4,
+		33,
+		6,
+		6,
+		12,
+		12,
+		15,
+		6,
+		12,
+		12,
+		6,
+		9,
+		12,
+		15,
+		12,
+		78,
+		111,
+		34,
+		15,
+		93,
+		12,
+		40,
+		6,
+		93,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -38211,7 +38475,7 @@ func BotsGroupMembers(cx *core.Scope) string { return For(cx).BotsGroupMembers()
 // BotsGroupMembers is the package's BotsGroupMembers in the language of msgs.
 func (msgs Messages) BotsGroupMembers() string { return msgs.text(textBotsGroupMembers) }
 
-// BotsGroupComposerPlaceholder says "Message the group (use @handle to wake a bot)..."
+// BotsGroupComposerPlaceholder says "Message group, or type @ for bots / @all..."
 // in the language the app shows under cx.
 func BotsGroupComposerPlaceholder(cx *core.Scope) string {
 	return For(cx).BotsGroupComposerPlaceholder()
@@ -38222,7 +38486,7 @@ func (msgs Messages) BotsGroupComposerPlaceholder() string {
 	return msgs.text(textBotsGroupComposerPlaceholder)
 }
 
-// BotsGroupEmpty says "Mention a bot with @handle to start collaborating."
+// BotsGroupEmpty says "Send a message to start collaborating, or type @ to route to a specific bot or @all."
 // in the language the app shows under cx.
 func BotsGroupEmpty(cx *core.Scope) string { return For(cx).BotsGroupEmpty() }
 
@@ -39223,3 +39487,250 @@ func MenuToggleFullScreen(cx *core.Scope) string { return For(cx).MenuToggleFull
 
 // MenuToggleFullScreen is the package's MenuToggleFullScreen in the language of msgs.
 func (msgs Messages) MenuToggleFullScreen() string { return msgs.text(textMenuToggleFullScreen) }
+
+// BotsGroupSettings says "Group settings"
+// in the language the app shows under cx.
+func BotsGroupSettings(cx *core.Scope) string { return For(cx).BotsGroupSettings() }
+
+// BotsGroupSettings is the package's BotsGroupSettings in the language of msgs.
+func (msgs Messages) BotsGroupSettings() string { return msgs.text(textBotsGroupSettings) }
+
+// BotsGroupRoutingLabel says "Reply mode"
+// in the language the app shows under cx.
+func BotsGroupRoutingLabel(cx *core.Scope) string { return For(cx).BotsGroupRoutingLabel() }
+
+// BotsGroupRoutingLabel is the package's BotsGroupRoutingLabel in the language of msgs.
+func (msgs Messages) BotsGroupRoutingLabel() string { return msgs.text(textBotsGroupRoutingLabel) }
+
+// BotsGroupRoutingLead says "Smart lead"
+// in the language the app shows under cx.
+func BotsGroupRoutingLead(cx *core.Scope) string { return For(cx).BotsGroupRoutingLead() }
+
+// BotsGroupRoutingLead is the package's BotsGroupRoutingLead in the language of msgs.
+func (msgs Messages) BotsGroupRoutingLead() string { return msgs.text(textBotsGroupRoutingLead) }
+
+// BotsGroupRoutingAll says "All bots"
+// in the language the app shows under cx.
+func BotsGroupRoutingAll(cx *core.Scope) string { return For(cx).BotsGroupRoutingAll() }
+
+// BotsGroupRoutingAll is the package's BotsGroupRoutingAll in the language of msgs.
+func (msgs Messages) BotsGroupRoutingAll() string { return msgs.text(textBotsGroupRoutingAll) }
+
+// BotsGroupRoutingMentionOnly says "@mention only"
+// in the language the app shows under cx.
+func BotsGroupRoutingMentionOnly(cx *core.Scope) string { return For(cx).BotsGroupRoutingMentionOnly() }
+
+// BotsGroupRoutingMentionOnly is the package's BotsGroupRoutingMentionOnly in the language of msgs.
+func (msgs Messages) BotsGroupRoutingMentionOnly() string {
+	return msgs.text(textBotsGroupRoutingMentionOnly)
+}
+
+// BotsGroupLeadLabel says "Lead bot"
+// in the language the app shows under cx.
+func BotsGroupLeadLabel(cx *core.Scope) string { return For(cx).BotsGroupLeadLabel() }
+
+// BotsGroupLeadLabel is the package's BotsGroupLeadLabel in the language of msgs.
+func (msgs Messages) BotsGroupLeadLabel() string { return msgs.text(textBotsGroupLeadLabel) }
+
+// BotsGroupLeadAuto says "Auto"
+// in the language the app shows under cx.
+func BotsGroupLeadAuto(cx *core.Scope) string { return For(cx).BotsGroupLeadAuto() }
+
+// BotsGroupLeadAuto is the package's BotsGroupLeadAuto in the language of msgs.
+func (msgs Messages) BotsGroupLeadAuto() string { return msgs.text(textBotsGroupLeadAuto) }
+
+// BotsGroupMaxHopsLabel says "Bot handoff limit"
+// in the language the app shows under cx.
+func BotsGroupMaxHopsLabel(cx *core.Scope) string { return For(cx).BotsGroupMaxHopsLabel() }
+
+// BotsGroupMaxHopsLabel is the package's BotsGroupMaxHopsLabel in the language of msgs.
+func (msgs Messages) BotsGroupMaxHopsLabel() string { return msgs.text(textBotsGroupMaxHopsLabel) }
+
+// BotsGroupHandoffsOff says "Off"
+// in the language the app shows under cx.
+func BotsGroupHandoffsOff(cx *core.Scope) string { return For(cx).BotsGroupHandoffsOff() }
+
+// BotsGroupHandoffsOff is the package's BotsGroupHandoffsOff in the language of msgs.
+func (msgs Messages) BotsGroupHandoffsOff() string { return msgs.text(textBotsGroupHandoffsOff) }
+
+// BotsGroupMentionAll says "@all"
+// in the language the app shows under cx.
+func BotsGroupMentionAll(cx *core.Scope) string { return For(cx).BotsGroupMentionAll() }
+
+// BotsGroupMentionAll is the package's BotsGroupMentionAll in the language of msgs.
+func (msgs Messages) BotsGroupMentionAll() string { return msgs.text(textBotsGroupMentionAll) }
+
+// BotsGroupMentionAllDesc says "Wake every active bot in this group"
+// in the language the app shows under cx.
+func BotsGroupMentionAllDesc(cx *core.Scope) string { return For(cx).BotsGroupMentionAllDesc() }
+
+// BotsGroupMentionAllDesc is the package's BotsGroupMentionAllDesc in the language of msgs.
+func (msgs Messages) BotsGroupMentionAllDesc() string { return msgs.text(textBotsGroupMentionAllDesc) }
+
+// BotsGroupReplyAction says "Reply"
+// in the language the app shows under cx.
+func BotsGroupReplyAction(cx *core.Scope) string { return For(cx).BotsGroupReplyAction() }
+
+// BotsGroupReplyAction is the package's BotsGroupReplyAction in the language of msgs.
+func (msgs Messages) BotsGroupReplyAction() string { return msgs.text(textBotsGroupReplyAction) }
+
+// BotsGroupReplyingTo says "Replying to"
+// in the language the app shows under cx.
+func BotsGroupReplyingTo(cx *core.Scope) string { return For(cx).BotsGroupReplyingTo() }
+
+// BotsGroupReplyingTo is the package's BotsGroupReplyingTo in the language of msgs.
+func (msgs Messages) BotsGroupReplyingTo() string { return msgs.text(textBotsGroupReplyingTo) }
+
+// BotsGroupContinueDirect says "Continue 1-on-1"
+// in the language the app shows under cx.
+func BotsGroupContinueDirect(cx *core.Scope) string { return For(cx).BotsGroupContinueDirect() }
+
+// BotsGroupContinueDirect is the package's BotsGroupContinueDirect in the language of msgs.
+func (msgs Messages) BotsGroupContinueDirect() string { return msgs.text(textBotsGroupContinueDirect) }
+
+// BotsGroupClear says "Clear chat"
+// in the language the app shows under cx.
+func BotsGroupClear(cx *core.Scope) string { return For(cx).BotsGroupClear() }
+
+// BotsGroupClear is the package's BotsGroupClear in the language of msgs.
+func (msgs Messages) BotsGroupClear() string { return msgs.text(textBotsGroupClear) }
+
+// BotsGroupThinking says "Replying..."
+// in the language the app shows under cx.
+func BotsGroupThinking(cx *core.Scope) string { return For(cx).BotsGroupThinking() }
+
+// BotsGroupThinking is the package's BotsGroupThinking in the language of msgs.
+func (msgs Messages) BotsGroupThinking() string { return msgs.text(textBotsGroupThinking) }
+
+// BotsGroupLeadBadge says "Lead"
+// in the language the app shows under cx.
+func BotsGroupLeadBadge(cx *core.Scope) string { return For(cx).BotsGroupLeadBadge() }
+
+// BotsGroupLeadBadge is the package's BotsGroupLeadBadge in the language of msgs.
+func (msgs Messages) BotsGroupLeadBadge() string { return msgs.text(textBotsGroupLeadBadge) }
+
+// BotsGroupFolderLabel says "Shared folder"
+// in the language the app shows under cx.
+func BotsGroupFolderLabel(cx *core.Scope) string { return For(cx).BotsGroupFolderLabel() }
+
+// BotsGroupFolderLabel is the package's BotsGroupFolderLabel in the language of msgs.
+func (msgs Messages) BotsGroupFolderLabel() string { return msgs.text(textBotsGroupFolderLabel) }
+
+// BotsGroupRoutingAuto says "Smart auto"
+// in the language the app shows under cx.
+func BotsGroupRoutingAuto(cx *core.Scope) string { return For(cx).BotsGroupRoutingAuto() }
+
+// BotsGroupRoutingAuto is the package's BotsGroupRoutingAuto in the language of msgs.
+func (msgs Messages) BotsGroupRoutingAuto() string { return msgs.text(textBotsGroupRoutingAuto) }
+
+// BotsGroupTabChat says "Chat"
+// in the language the app shows under cx.
+func BotsGroupTabChat(cx *core.Scope) string { return For(cx).BotsGroupTabChat() }
+
+// BotsGroupTabChat is the package's BotsGroupTabChat in the language of msgs.
+func (msgs Messages) BotsGroupTabChat() string { return msgs.text(textBotsGroupTabChat) }
+
+// BotsGroupTabWork says "Work"
+// in the language the app shows under cx.
+func BotsGroupTabWork(cx *core.Scope) string { return For(cx).BotsGroupTabWork() }
+
+// BotsGroupTabWork is the package's BotsGroupTabWork in the language of msgs.
+func (msgs Messages) BotsGroupTabWork() string { return msgs.text(textBotsGroupTabWork) }
+
+// BotsGroupTabMemory says "Shared memory"
+// in the language the app shows under cx.
+func BotsGroupTabMemory(cx *core.Scope) string { return For(cx).BotsGroupTabMemory() }
+
+// BotsGroupTabMemory is the package's BotsGroupTabMemory in the language of msgs.
+func (msgs Messages) BotsGroupTabMemory() string { return msgs.text(textBotsGroupTabMemory) }
+
+// BotsGroupTabSettings says "Settings"
+// in the language the app shows under cx.
+func BotsGroupTabSettings(cx *core.Scope) string { return For(cx).BotsGroupTabSettings() }
+
+// BotsGroupTabSettings is the package's BotsGroupTabSettings in the language of msgs.
+func (msgs Messages) BotsGroupTabSettings() string { return msgs.text(textBotsGroupTabSettings) }
+
+// BotsGroupReadOnlyLabel says "Read-only archive"
+// in the language the app shows under cx.
+func BotsGroupReadOnlyLabel(cx *core.Scope) string { return For(cx).BotsGroupReadOnlyLabel() }
+
+// BotsGroupReadOnlyLabel is the package's BotsGroupReadOnlyLabel in the language of msgs.
+func (msgs Messages) BotsGroupReadOnlyLabel() string { return msgs.text(textBotsGroupReadOnlyLabel) }
+
+// BotsGroupReadOnlyDetail says "Keep history, shared files, and 1-on-1 handoffs without posting new messages."
+// in the language the app shows under cx.
+func BotsGroupReadOnlyDetail(cx *core.Scope) string { return For(cx).BotsGroupReadOnlyDetail() }
+
+// BotsGroupReadOnlyDetail is the package's BotsGroupReadOnlyDetail in the language of msgs.
+func (msgs Messages) BotsGroupReadOnlyDetail() string { return msgs.text(textBotsGroupReadOnlyDetail) }
+
+// BotsGroupReadOnlyBanner says "This group is archived (read-only). Re-enable chat in Settings or continue 1-on-1 with any bot."
+// in the language the app shows under cx.
+func BotsGroupReadOnlyBanner(cx *core.Scope) string { return For(cx).BotsGroupReadOnlyBanner() }
+
+// BotsGroupReadOnlyBanner is the package's BotsGroupReadOnlyBanner in the language of msgs.
+func (msgs Messages) BotsGroupReadOnlyBanner() string { return msgs.text(textBotsGroupReadOnlyBanner) }
+
+// BotsGroupSharedMemoryTitle says "Shared memory (SHARED_MEMORY.md)"
+// in the language the app shows under cx.
+func BotsGroupSharedMemoryTitle(cx *core.Scope) string { return For(cx).BotsGroupSharedMemoryTitle() }
+
+// BotsGroupSharedMemoryTitle is the package's BotsGroupSharedMemoryTitle in the language of msgs.
+func (msgs Messages) BotsGroupSharedMemoryTitle() string {
+	return msgs.text(textBotsGroupSharedMemoryTitle)
+}
+
+// BotsGroupSharedFilesTitle says "Shared files"
+// in the language the app shows under cx.
+func BotsGroupSharedFilesTitle(cx *core.Scope) string { return For(cx).BotsGroupSharedFilesTitle() }
+
+// BotsGroupSharedFilesTitle is the package's BotsGroupSharedFilesTitle in the language of msgs.
+func (msgs Messages) BotsGroupSharedFilesTitle() string {
+	return msgs.text(textBotsGroupSharedFilesTitle)
+}
+
+// BotsGroupSharedFilesEmpty says "No shared files yet. Save specs, checklists, or notes here for all member bots."
+// in the language the app shows under cx.
+func BotsGroupSharedFilesEmpty(cx *core.Scope) string { return For(cx).BotsGroupSharedFilesEmpty() }
+
+// BotsGroupSharedFilesEmpty is the package's BotsGroupSharedFilesEmpty in the language of msgs.
+func (msgs Messages) BotsGroupSharedFilesEmpty() string {
+	return msgs.text(textBotsGroupSharedFilesEmpty)
+}
+
+// BotsGroupFileNamePlaceholder says "notes.md"
+// in the language the app shows under cx.
+func BotsGroupFileNamePlaceholder(cx *core.Scope) string {
+	return For(cx).BotsGroupFileNamePlaceholder()
+}
+
+// BotsGroupFileNamePlaceholder is the package's BotsGroupFileNamePlaceholder in the language of msgs.
+func (msgs Messages) BotsGroupFileNamePlaceholder() string {
+	return msgs.text(textBotsGroupFileNamePlaceholder)
+}
+
+// BotsGroupFileContentPlaceholder says "Shared note or Markdown content..."
+// in the language the app shows under cx.
+func BotsGroupFileContentPlaceholder(cx *core.Scope) string {
+	return For(cx).BotsGroupFileContentPlaceholder()
+}
+
+// BotsGroupFileContentPlaceholder is the package's BotsGroupFileContentPlaceholder in the language of msgs.
+func (msgs Messages) BotsGroupFileContentPlaceholder() string {
+	return msgs.text(textBotsGroupFileContentPlaceholder)
+}
+
+// BotsGroupHandoffBadge says "Handoff"
+// in the language the app shows under cx.
+func BotsGroupHandoffBadge(cx *core.Scope) string { return For(cx).BotsGroupHandoffBadge() }
+
+// BotsGroupHandoffBadge is the package's BotsGroupHandoffBadge in the language of msgs.
+func (msgs Messages) BotsGroupHandoffBadge() string { return msgs.text(textBotsGroupHandoffBadge) }
+
+// BotsGroupWorkEmpty says "No group work items yet. Items created by bots during group runs appear here."
+// in the language the app shows under cx.
+func BotsGroupWorkEmpty(cx *core.Scope) string { return For(cx).BotsGroupWorkEmpty() }
+
+// BotsGroupWorkEmpty is the package's BotsGroupWorkEmpty in the language of msgs.
+func (msgs Messages) BotsGroupWorkEmpty() string { return msgs.text(textBotsGroupWorkEmpty) }
