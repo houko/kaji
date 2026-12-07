@@ -313,17 +313,19 @@ func workspaceMenuItems(cx *core.Scope, app *state.AppState, closeThen func(func
 			Then: func(cx *core.Scope) core.Node { return labelsSubmenu(cx, app, closeThen) },
 		},
 		ui.MenuSeparator{},
-		ui.MenuItem{
-			TestID:   "ws-more-new-window",
-			TextFunc: func() string { return locales.ShellOpenInNewWindow(cx) },
-			Icon:     lucide.AppWindow,
-			Disabled: func() bool { return app.Shell.OpenWindowWithWS == nil },
-			OnSelect: withWorkspace(func(ws protocol.Workspace) {
-				if fn := app.Shell.OpenWindowWithWS; fn != nil {
-					fn(ws.ID)
-				}
-			}),
-		},
+		// A platform without windows, such as a phone, leaves the item out rather than showing it disabled.
+		core.Show{When: func() bool { return app.Shell.OpenWindowWithWS != nil }, Then: func(cx *core.Scope) core.Node {
+			return ui.MenuItem{
+				TestID:   "ws-more-new-window",
+				TextFunc: func() string { return locales.ShellOpenInNewWindow(cx) },
+				Icon:     lucide.AppWindow,
+				OnSelect: withWorkspace(func(ws protocol.Workspace) {
+					if fn := app.Shell.OpenWindowWithWS; fn != nil {
+						fn(ws.ID)
+					}
+				}),
+			}
+		}},
 		ui.MenuItem{
 			TestID:   "ws-more-rename",
 			TextFunc: func() string { return locales.ShellRename(cx) },

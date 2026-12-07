@@ -169,7 +169,7 @@ func TestKajiAcceptMobileI18nPhone(t *testing.T) {
 	for _, l := range []string{"复制", "朗读", "从此处分叉", "回退到此处"} {
 		app.WaitFor("label:"+l, 3*time.Second)
 	}
-	for _, sel := range []string{"id:btn-mobile-back", "id:ws-mobile-review", "id:mobile-pane-switcher"} {
+	for _, sel := range []string{"id:btn-mobile-back", "id:ws-mobile-review", "id:ws-mobile-more"} {
 		localizedLabel(t, app, sel)
 	}
 	for _, sel := range []string{"id:btn-mobile-back", "id:ws-mobile-more", "id:ws-mobile-review"} {
@@ -180,19 +180,11 @@ func TestKajiAcceptMobileI18nPhone(t *testing.T) {
 	acceptLocalized(t, app, "workspace", w)
 	shot("03-workspace-chat")
 
-	// 3. The pane picker shows Diff in the main view and back to Chat.
-	app.Press("id:btn-mobile-pane-switcher")
-	app.WaitFor("id:mobile-tab-diff", 3*time.Second)
-	acceptLocalized(t, app, "pane picker", w)
-	shot("04-pane-picker")
-	app.Press("id:mobile-tab-diff")
-	app.WaitForGone("id:mobile-tab-diff", 3*time.Second)
-	app.WaitFor("id:pane-diff", 5*time.Second)
-	acceptLocalized(t, app, "diff pane", w)
-	shot("05-diff-pane")
-	app.Press("id:btn-mobile-pane-switcher")
-	app.Press("id:mobile-tab-chat")
-	app.WaitForGone("id:pane-diff", 3*time.Second)
+	// 3. The header is one row with no pane picker: the main view is always the chat, and the other panes show as sheets over it.
+	app.WaitForGone("id:btn-mobile-pane-switcher", 3*time.Second)
+	if h := app.Find("id:mobile-workspace-header").WindowFrame().Size.Height; h > 56 {
+		t.Errorf("the phone workspace header is %vpt tall, want one row", h)
+	}
 
 	// 4. ⋯ lists the sheets and actions by name; Git opens as a sheet that closes back to the chat.
 	app.Press("id:ws-mobile-more")

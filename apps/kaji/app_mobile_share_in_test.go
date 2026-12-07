@@ -164,7 +164,8 @@ func TestKajiShareInVisualAcceptance(t *testing.T) {
 
 	// 3. A file opened while connected is kept; once the host is gone it opens from that copy under the offline banner.
 	ui.Post(func() { app.OpenFile("main.go") })
-	ui.WaitFor("id:pane-editor", 5*time.Second)
+	// The phone's main view stays the chat: a file opened from anywhere shows in a sheet over it.
+	ui.WaitFor("id:pane-sheet >> id:pane-editor", 5*time.Second)
 	ws := readApp(ui, func() string { return app.SelectedWorkspace().Cwd })
 	waitApp(t, ui, 5*time.Second, "main.go to be cached", func() bool {
 		_, _, _, ok := app.ViewedFiles.Offline("local", ws, "main.go")

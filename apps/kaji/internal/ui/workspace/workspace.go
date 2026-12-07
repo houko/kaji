@@ -88,6 +88,18 @@ func (v View) Render(cx *core.Scope) core.Node {
 		app.SelectedWorkspaceID.Get()
 		cx.Untrack(func() { sheetUnder.Set("") })
 	})
+	// A phone's main view is always the chat: any other pane made active, from a link, a diff chip or the file tree as much as from ⋯, shows as a sheet over it, and closing the sheet returns to the chat. The side chat and the split have phone presentations of their own.
+	cx.Effect(func() {
+		k := app.ActivePane.Get()
+		if !v.IsCompact() || sheetUnder.Get() != "" {
+			return
+		}
+		switch k {
+		case state.PaneChat, state.PaneSideChat, state.PaneAgentChat, "":
+			return
+		}
+		cx.Untrack(func() { sheetUnder.Set(state.PaneChat) })
+	})
 
 	paneMeta := func(k state.PaneKind) (func() *core.SVG, func() string) {
 		switch k {
