@@ -5,7 +5,9 @@ package main
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -784,4 +786,133 @@ func TestKajiCompleteCoverageVisualAudit(t *testing.T) {
 		app.Settle()
 		app.Screenshot("complete-audit/settings-" + sec)
 	}
+}
+
+// TestKajiBotsRealCodexLiveGUI exercises the real macOS desktop UI against a live
+// Codex provider (streaming reply, MCP bot_write_memory / bot_create_item / bot_ask_owner,
+// real read-only LLM Look Around, and signed GitHub/Slack/Linear connectors).
+// Opt-in via KAJI_LIVE_CODEX_GUI=1 so CI stays offline and deterministic.
+func TestKajiBotsRealCodexLiveGUI(t *testing.T) {
+	if os.Getenv("KAJI_LIVE_CODEX_GUI") != "1" {
+		t.Skip("set KAJI_LIVE_CODEX_GUI=1 to run live Codex macOS GUI acceptance")
+	}
+	d, err := server.Start(server.Options{
+		HomeDir:    t.TempDir(),
+		ListenAddr: "127.0.0.1:0",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+
+	// Create a real local git repository with an obvious issue for read-only Look Around to inspect.
+	repoDir := filepath.Join(t.TempDir(), "sample-service")
+	if err := os.MkdirAll(repoDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(repoDir, "main.go"), []byte("package main\n\n// TODO: fix nil pointer panic when config is empty\nfunc Load(cfg *string) string {\n\treturn *cfg\n}\n"), 0o644)
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"config", "user.email", "test@example.com"},
+		{"config", "user.name", "Test"},
+		{"add", "main.go"},
+		{"commit", "-q", "-m", "initial commit"},
+	} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repoDir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v (%s)", args, err, string(out))
+		}
+	}
+
+	cl := dialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
+	defer cancel()
+
+	if _, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
+		Cwd:   repoDir,
+		Title: "Sample Service",
+	}); err != nil {
+		t.Fatalf("CreateWorkspace: %v", err)
+	}
+
+	bot, err := cl.CreateBot(ctx, protocol.BotCreateRequest{
+		TemplateID:     "pr-review",
+		Name:           "PR 代码审查",
+		Handle:         "pr-review",
+		Provider:       "codex",
+		PermissionMode: protocol.BotPermFull,
+	})
+	if err != nil {
+		t.Fatalf("CreateBot(codex): %v", err)
+	}
+	// Seed Slack + Linear connectors alongside template's GitHub connector so all 3 appear with Webhook URLs.
+	if _, err := cl.UpsertBotConnector(ctx, protocol.BotConnector{
+		BotID:         bot.ID,
+		Kind:          protocol.BotConnectorSlack,
+		Enabled:       true,
+		ChannelOrRepo: "#eng-reviews",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.UpsertBotConnector(ctx, protocol.BotConnector{
+		BotID:         bot.ID,
+		Kind:          protocol.BotConnectorLinear,
+		Enabled:       true,
+		ChannelOrRepo: "ENG",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return RootWithOptions(cx, state.BootOptions{
+			DaemonURL:      d.WSURL(),
+			AutoStartLocal: false,
+			SkipFirstRun:   true,
+		})
+	}, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{
+		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
+		"kaji.appearance": `{"version":0,"value":"dark"}`,
+	}))
+
+	// 1. Open Bot -> send real Codex chat invoking MCP tools -> verify live streaming & Needs You UI update.
+	app.WaitFor("id:sidebar-bot-pr-review", 10*time.Second)
+	app.Press("id:sidebar-bot-pr-review")
+	app.WaitFor("id:bot-chat-input", 5*time.Second)
+	app.WaitFor("id:bot-header-provider-badge >> text:Codex", 5*time.Second)
+	app.Type("id:bot-chat-input", `Use your Kaji bot MCP tools right now: 1) call bot_write_memory with content "Release window is Tuesday 10:00 JST". 2) call bot_create_item with title "Audit config loader" and status "in_progress". 3) call bot_ask_owner with title "Drop legacy v1 API?" and question "Can we remove v1 endpoints?" and suggestedReplies ["Drop now", "Keep 1 release"]. Then reply briefly in Chinese starting with "LIVE_CODEX_OK".`)
+	app.Press("id:bot-chat-send-btn")
+	app.WaitFor("id:bot-home-session-card", 15*time.Second)
+	app.WaitFor("id:bot-home-messages >> text:LIVE_CODEX_OK", 90*time.Second)
+	app.WaitFor("id:bot-needs-you-section >> text:Drop legacy v1 API?", 30*time.Second)
+	app.Settle()
+	app.Screenshot("live-codex-gui/01-bot-home-live-reply")
+
+	// 2. Run real read-only LLM Look Around right from the desktop button and capture suggestions.
+	app.Press("id:bot-look-around-btn")
+	app.WaitFor("id:bot-suggestions-section >> role:button >> nth=0", 60*time.Second)
+	app.Settle()
+	app.Screenshot("live-codex-gui/02-bot-lookaround-suggestions")
+
+	// 3. Verify Memory tab reloads fresh MEMORY.md containing the fact appended by real Codex.
+	app.Press("id:bot-tab-memory")
+	app.WaitFor("id:bot-memory-editor", 5*time.Second)
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		app.Settle()
+		if v := app.Find("id:bot-memory-editor").Text; strings.Contains(v, "Tuesday") || strings.Contains(v, "10:00") {
+			break
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	if got := app.Find("id:bot-memory-editor").Text; !strings.Contains(got, "Tuesday") && !strings.Contains(got, "10:00") {
+		t.Fatalf("expected bot-memory-editor to show reloaded Codex memory, got %q", got)
+	}
+	app.Screenshot("live-codex-gui/03-bot-memory-live")
+
+	// 4. Verify Connectors & Access tab shows Provider=Codex and signed GitHub/Slack/Linear connectors with Rotate Key.
+	app.Press("id:bot-tab-access")
+	app.WaitFor("id:bot-provider-select", 5*time.Second)
+	app.Settle()
+	app.Screenshot("live-codex-gui/04-bot-connectors-live")
 }

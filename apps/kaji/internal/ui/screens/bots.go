@@ -296,7 +296,12 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState) core.Node {
 		return base.Button{
 			TestID:    "bot-tab-" + string(tab),
 			LabelFunc: labelFn,
-			OnPress:   func(core.PressEvent) { app.Bots.ActiveTab.Set(tab) },
+			OnPress: func(core.PressEvent) {
+				app.Bots.ActiveTab.Set(tab)
+				if b := app.Bots.SelectedBot(); b != nil {
+					app.Bots.LoadBotDetails(b.ID)
+				}
+			},
 			Style:     core.Style{Padding: core.Symmetric(6, 12), CornerRadius: 8, BorderWidth: 1},
 			StyleFunc: func() core.Style {
 				if active() {
@@ -2135,7 +2140,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 												Children: []core.Node{
 													core.Show{
-														When: func() bool { return item().Kind == protocol.BotConnectorWebhook },
+														When: func() bool { return item().WebhookURL != "" },
 														Then: func(cx *core.Scope) core.Node {
 															return ui.Button{
 																TestID:   "bot-connector-rotate-" + c0.ID,
