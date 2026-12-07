@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm/kaji/packages/client"
 	"github.com/yldm/kaji/packages/daemon/browsertools"
 	"github.com/yldm/kaji/packages/daemon/server"
@@ -981,6 +983,46 @@ func TestKajiProviderCatalogVisualAcceptance(t *testing.T) {
 	app.Screenshot("provider-catalog/profile-editor")
 	app.Press("id:profile-save")
 	app.WaitFor("text:Reviews diffs", 5*time.Second)
+}
+
+// A provider snapshot refresh (RefreshAll after a workspace is created, a catalog refresh) that lands while a composer submenu is open must not close it: the submenus are keyed by render order, so rebuilding one on an unchanged snapshot dropped the open submenu and the user's click with it.
+func TestKajiComposerSubmenuSurvivesProviderRefresh(t *testing.T) {
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
+	t.Setenv("HOME", t.TempDir())
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	var st *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+		return shell.Root{App: st}
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil))
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("text:Analysis for", 5*time.Second)
+
+	resetProviders := func() {
+		app.Post(func() { st.Providers.Set(slices.Clone(st.Providers.GetUntracked())) })
+		app.Settle()
+	}
+	for _, sub := range []struct{ trigger, item string }{
+		{"id:composer-model", "id:composer-model-kaji-fast"},
+		{"id:composer-mode", "id:composer-mode-plan"},
+		{"id:composer-thinking", "id:composer-thinking-high"},
+	} {
+		app.Press("id:composer-config")
+		app.Press(sub.trigger)
+		app.WaitFor(sub.item, 3*time.Second)
+		resetProviders()
+		if !app.Exists(sub.item) {
+			t.Fatalf("%s closed when the provider snapshot was refreshed", sub.trigger)
+		}
+		app.Press(sub.item)
+		app.WaitForGone(sub.item, 2*time.Second)
+	}
 }
 
 func TestKajiBackgroundWorkAndSubagentTracks(t *testing.T) {
