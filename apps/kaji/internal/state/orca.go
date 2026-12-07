@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
 
@@ -169,7 +170,7 @@ func (s *AppState) SaveWorkspaceEnv(workspaceID string, env map[string]string, s
 			s.WorkspaceEnv.Set(resp.Env)
 			s.WorkspaceEnvPath.Set(resp.DotEnvPath)
 			s.WorkspaceSecrets.Set(resp.Secrets)
-			s.NotifyInfo("Saved workspace environment")
+			s.NotifyInfo(locales.WorkspaceEnvSaved(s.Scope))
 		})
 	}()
 }
@@ -210,7 +211,7 @@ func (s *AppState) applyArenaLaunch(resp protocol.ArenaLaunchResponse, open bool
 		s.ActiveNav.Set(NavFleet)
 		s.FleetViewMode.Set("lanes")
 	}
-	s.NotifyInfo(fmt.Sprintf("Launched %d parallel worktree lanes", len(resp.Lanes)))
+	s.NotifyInfo(locales.ArenaLaunched(s.Scope, len(resp.Lanes)))
 }
 
 // AdoptArenaWinner merges the winning worktree branch back into the base repository and archives losing lanes.

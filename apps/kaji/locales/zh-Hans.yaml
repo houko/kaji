@@ -1607,6 +1607,10 @@ arenaAddSlot:
   message: 添加赛道
 arenaLaunchBtn:
   message: 并发启动所有赛道
+arenaLaunched:
+  message: "{count, plural, other {已并发启动 # 条赛道}}"
+workspaceEnvSaved:
+  message: 已保存工作区环境变量
 browserDesignMode:
   message: 设计模式
 browserDesignHint:

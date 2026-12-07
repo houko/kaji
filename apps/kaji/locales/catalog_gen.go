@@ -149,6 +149,7 @@ var Parameters = map[string][]string{
 	"CleanupRunFreed":                   {"size"},
 	"CleanupReviewBranches":             {"count"},
 	"CleanupDeleteBranches":             {"count"},
+	"ArenaLaunched":                     {"count"},
 	"SecretsTooShort":                   {"count"},
 	"SecretsSaved":                      {"name"},
 	"SecretsRedacted":                   {"name"},
@@ -456,6 +457,7 @@ type Translation struct {
 	CleanupRunFreed                   func(size string) string
 	CleanupReviewBranches             func(count int) string
 	CleanupDeleteBranches             func(count int) string
+	ArenaLaunched                     func(count int) string
 	SecretsTooShort                   func(count string) string
 	SecretsSaved                      func(name string) string
 	SecretsRedacted                   func(name string) string
@@ -1355,6 +1357,7 @@ const (
 	textArenaPromptPlaceholder
 	textArenaAddSlot
 	textArenaLaunchBtn
+	textWorkspaceEnvSaved
 	textBrowserDesignMode
 	textBrowserDesignHint
 	textBrowserDesignCaptureSample
@@ -3270,6 +3273,7 @@ var keyOfText = [numTexts]string{
 	"arenaPromptPlaceholder",
 	"arenaAddSlot",
 	"arenaLaunchBtn",
+	"workspaceEnvSaved",
 	"browserDesignMode",
 	"browserDesignHint",
 	"browserDesignCaptureSample",
@@ -5183,6 +5187,7 @@ var textsEn = i18n.NewTexts(""+
 	"Describe the feature or fix to race across parallel worktree agents…"+
 	"Add lane"+
 	"Launch Parallel Lanes"+
+	"Saved workspace environment"+
 	"Design Mode"+
 	"Click any element in the page to capture its selector, HTML, and computed CSS for your agent."+
 	"Pick active element"+
@@ -7093,6 +7098,7 @@ var textsEn = i18n.NewTexts(""+
 		70,
 		8,
 		21,
+		27,
 		11,
 		93,
 		19,
@@ -9006,6 +9012,7 @@ var textsJa = i18n.NewTexts(""+
 	"複数のエージェントで並列検証したいタスクを入力…"+
 	"レーンを追加"+
 	"並列レーンを起動"+
+	"ワークスペースの環境変数を保存しました"+
 	"デザインモード"+
 	"ページ上の任意の要素をクリックするとセレクタ・HTML・CSSを取得してエージェントに送れます。"+
 	"要素を取得"+
@@ -10916,6 +10923,7 @@ var textsJa = i18n.NewTexts(""+
 		72,
 		18,
 		24,
+		57,
 		21,
 		130,
 		15,
@@ -12829,6 +12837,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"输入要让多个并行智能体同时攻关的需求或修复任务…"+
 	"添加赛道"+
 	"并发启动所有赛道"+
+	"已保存工作区环境变量"+
 	"设计模式"+
 	"点击页面任意元素即可捕获其选择器、HTML 与计算样式并发送给智能体。"+
 	"捕获当前元素"+
@@ -14739,6 +14748,7 @@ var textsZhHans = i18n.NewTexts(""+
 		72,
 		12,
 		24,
+		30,
 		12,
 		95,
 		18,
@@ -16321,6 +16331,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.CleanupDeleteBranches != nil {
 		s.CleanupDeleteBranches = t.CleanupDeleteBranches
+	}
+	if t.ArenaLaunched != nil {
+		s.ArenaLaunched = t.ArenaLaunched
 	}
 	if t.SecretsTooShort != nil {
 		s.SecretsTooShort = t.SecretsTooShort
@@ -25212,6 +25225,61 @@ func ArenaLaunchBtn(cx *core.Scope) string { return For(cx).ArenaLaunchBtn() }
 
 // ArenaLaunchBtn is the package's ArenaLaunchBtn in the language of msgs.
 func (msgs Messages) ArenaLaunchBtn() string { return msgs.text(textArenaLaunchBtn) }
+
+// ArenaLaunched says "{count, plural, one {Launched # parallel worktree lane} other {Launched # parallel worktree lanes}}"
+// in the language the app shows under cx.
+func ArenaLaunched(cx *core.Scope, count int) string { return For(cx).ArenaLaunched(count) }
+
+// ArenaLaunched is the package's ArenaLaunched in the language of msgs.
+func (msgs Messages) ArenaLaunched(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ArenaLaunched(count))
+	}
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if f := supplied[lang].ArenaLaunched; f != nil {
+			return f(count)
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Launched ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" parallel worktree lane")
+			default:
+				b.WriteString("Launched ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" parallel worktree lanes")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString("本の並列レーンを起動しました")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("已并发启动 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 条赛道")
+			}
+			return b.String()
+		}
+	}
+}
+
+// WorkspaceEnvSaved says "Saved workspace environment"
+// in the language the app shows under cx.
+func WorkspaceEnvSaved(cx *core.Scope) string { return For(cx).WorkspaceEnvSaved() }
+
+// WorkspaceEnvSaved is the package's WorkspaceEnvSaved in the language of msgs.
+func (msgs Messages) WorkspaceEnvSaved() string { return msgs.text(textWorkspaceEnvSaved) }
 
 // BrowserDesignMode says "Design Mode"
 // in the language the app shows under cx.

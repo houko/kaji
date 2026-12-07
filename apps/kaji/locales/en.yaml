@@ -1621,6 +1621,10 @@ arenaAddSlot:
   message: Add lane
 arenaLaunchBtn:
   message: Launch Parallel Lanes
+arenaLaunched:
+  message: "{count, plural, one {Launched # parallel worktree lane} other {Launched # parallel worktree lanes}}"
+workspaceEnvSaved:
+  message: Saved workspace environment
 browserDesignMode:
   message: Design Mode
 browserDesignHint:
