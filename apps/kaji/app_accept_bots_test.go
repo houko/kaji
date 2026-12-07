@@ -355,15 +355,29 @@ func TestKajiAcceptBots(t *testing.T) {
 	app.Press("role:option >> text:Webhook")
 	app.Press("id:bot-connector-add-btn")
 	var hook protocol.BotConnector
-	acceptBotsWait(t, app, "webhook connector added", func(ctx context.Context) bool {
+	// The pr-review template already brings a GitHub connector, so find the webhook one by kind.
+	findHook := func(ctx context.Context) (protocol.BotConnector, bool) {
 		cs, err := cl.ListBotConnectors(ctx, prBot.ID)
-		if err != nil || len(cs) == 0 {
-			return false
+		if err != nil {
+			return protocol.BotConnector{}, false
 		}
-		hook = cs[0]
-		return hook.Kind == protocol.BotConnectorWebhook
+		i := slices.IndexFunc(cs, func(c protocol.BotConnector) bool { return c.Kind == protocol.BotConnectorWebhook })
+		if i < 0 {
+			return protocol.BotConnector{}, false
+		}
+		return cs[i], true
+	}
+	acceptBotsWait(t, app, "webhook connector added", func(ctx context.Context) bool {
+		var ok bool
+		hook, ok = findHook(ctx)
+		return ok
 	})
 	app.WaitFor("id:bot-connector-rotate-"+hook.ID, 5*time.Second)
+	app.Press("id:bot-connector-enabled-" + hook.ID)
+	acceptBotsWait(t, app, "webhook connector enabled toggled", func(ctx context.Context) bool {
+		c, ok := findHook(ctx)
+		return ok && c.Enabled != hook.Enabled
+	})
 	app.Type("id:bot-access-principal", "U-TEAM-1")
 	app.Press("id:bot-access-add-btn")
 	app.WaitFor("id:bot-who-can-ask-section >> text:/U-TEAM-1/", 5*time.Second)

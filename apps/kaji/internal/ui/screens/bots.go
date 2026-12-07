@@ -2393,7 +2393,9 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 														},
 													},
 													ui.Switch{
-														Checked: func() bool { return item().Enabled },
+														TestID:    "bot-connector-enabled-" + c0.ID,
+														LabelFunc: func() string { return strings.ToUpper(string(item().Kind)) + " " + locales.ProviderEnabled(cx) },
+														Checked:   func() bool { return item().Enabled },
 														OnChange: func(v bool) {
 															cp := item()
 															cp.Enabled = v
@@ -2568,6 +2570,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 														StyleFunc: ui.Colored(colors.Text),
 													},
 													ui.IconButton{
+														TestID:    "bot-access-rule-delete-" + r.ID,
 														Icon:      lucide.Trash,
 														LabelFunc: func() string { return locales.ActionDelete(cx) },
 														OnPress: func() {
