@@ -81,7 +81,7 @@ func PrimaryAction(cx *core.Scope, app *state.AppState, full bool) core.Node {
 		}
 	})
 
-	outer := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}
+	outer := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0), FlexShrink: core.NoShrink}
 	buttons := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.NoShrink}
 	var button core.Style
 	if full {
@@ -345,7 +345,7 @@ func shipStatusText(cx *core.Scope, app *state.AppState, view *core.Memo[shipAct
 			TestID:      id,
 			ContentFunc: content,
 			MaxLines:    1,
-			Style:       core.Style{FontSize: 12, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+			Style:       core.Style{FontSize: 12, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pt(180)},
 			StyleFunc:   func() core.Style { return core.Style{Color: color()} },
 		}
 	}

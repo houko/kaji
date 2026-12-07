@@ -4276,3 +4276,69 @@ integrationsJiraDetail:
   message: デーモンホストに JIRA_BASE_URL・JIRA_USER・JIRA_API_TOKEN を設定すると Jira タスクを表示します。
 integrationsJiraRefresh:
   message: Jira タスクを更新
+projectsCloneGitHub:
+  message: GitHub からクローン
+fleetLaneApprovalSummary:
+  message: "{total} エージェント · {attn} 件承認待ち"
+fleetLaneRunningSummary:
+  message: "{total} エージェント · {running} 件実行中"
+fleetLaneIdleSummary:
+  message: "{total} エージェント · 待機中"
+workspaceKindDirectory:
+  message: ディレクトリ
+workspaceKindWorktree:
+  message: Worktree
+arenaLanesHeading:
+  message: "並列レーン ({count} / {max})"
+chatDemoPromptInspect:
+  message: プロジェクト構成を確認
+chatDemoPromptDiff:
+  message: Git 差分をレビュー
+chatDemoPromptPermission:
+  message: 権限承認フローをテスト
+queueSendNow:
+  message: 今すぐ送信
+queueRemoveMessage:
+  message: キューのメッセージを削除
+composerRemoveAttachment:
+  message: 添付ファイルを削除
+gitPRTitleLabel:
+  message: PR タイトル
+gitPRBodyLabel:
+  message: PR 説明
+gitPRDraftLabel:
+  message: ドラフト PR
+gitNoCommits:
+  message: このワークスペースに Git コミットはありません
+headerOpenInEditor:
+  message: "{editor} で開く"
+modelBadgeReasoning:
+  message: 推論
+rewindGitCheckpoint:
+  message: "Git チェックポイント: {ref}"
+browserWebViewUnavailable:
+  message: このターゲットでは内蔵 WebView を利用できません
+voiceSTTEndpoint:
+  message: STT エンドポイント
+voiceTTSEndpoint:
+  message: TTS エンドポイント
+pushTokenLabel:
+  message: トークン
+pushWebhookURLLabel:
+  message: Webhook URL
+menuFile:
+  message: ファイル
+menuCloseWindow:
+  message: ウィンドウを閉じる
+menuEdit:
+  message: 編集
+menuRedo:
+  message: やり直す
+menuCut:
+  message: 切り取り
+menuPaste:
+  message: ペースト
+menuView:
+  message: 表示
+menuToggleFullScreen:
+  message: フルスクリーン切替

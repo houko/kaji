@@ -149,7 +149,7 @@ func modelBrowserDialog(cx *core.Scope, app *state.AppState) core.Node {
 															core.Show{
 																When: func() bool { return len(e.Model.ThinkingOptions) > 0 },
 																Then: func(cx *core.Scope) core.Node {
-																	return ui.Badge{Text: "Reasoning"}
+																	return ui.Badge{TextFunc: func() string { return locales.ModelBadgeReasoning(cx) }}
 																},
 															},
 														},
@@ -388,9 +388,9 @@ func realtimeVoiceOverlay(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	return ui.Dialog{
-		TestID: "realtime-voice-overlay",
-		Open:   app.VoiceOverlayOpen.Get,
-		Title:  locales.VoiceOverlayTitle(cx),
+		TestID:    "realtime-voice-overlay",
+		Open:      app.VoiceOverlayOpen.Get,
+		TitleFunc: func() string { return locales.VoiceOverlayTitle(cx) },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			app.VoiceOverlayOpen.Set(open)
 			if !open {
@@ -524,9 +524,9 @@ func workspaceRenameDialog(cx *core.Scope, app *state.AppState) core.Node {
 		app.SaveWorkspaceDetails(app.RenameWorkspaceID.GetUntracked(), d)
 	}
 	return ui.Dialog{
-		TestID: "workspace-rename-dialog",
-		Open:   func() bool { return app.RenameWorkspaceID.Get() != "" },
-		Title:  locales.WorkspaceDetailsTitle(cx),
+		TestID:    "workspace-rename-dialog",
+		Open:      func() bool { return app.RenameWorkspaceID.Get() != "" },
+		TitleFunc: func() string { return locales.WorkspaceDetailsTitle(cx) },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
 				app.RenameWorkspaceID.Set("")
@@ -634,9 +634,9 @@ func projectEditDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}()
 	}
 	return ui.Dialog{
-		TestID: "project-edit-dialog",
-		Open:   func() bool { return app.EditingProjectID.Get() != "" },
-		Title:  locales.ProjectEditTitle(cx),
+		TestID:    "project-edit-dialog",
+		Open:      func() bool { return app.EditingProjectID.Get() != "" },
+		TitleFunc: func() string { return locales.ProjectEditTitle(cx) },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
 				app.EditingProjectID.Set("")
@@ -683,9 +683,9 @@ func shortcutsDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return out
 	}
 	return ui.Dialog{
-		TestID: "shortcuts-dialog",
-		Open:   app.ShortcutsDialogOpen.Get,
-		Title:  locales.ShortcutsModalTitle(cx),
+		TestID:    "shortcuts-dialog",
+		Open:      app.ShortcutsDialogOpen.Get,
+		TitleFunc: func() string { return locales.ShortcutsModalTitle(cx) },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			app.ShortcutsDialogOpen.Set(open)
 		},
@@ -780,7 +780,7 @@ func contextWindowDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 	return ui.Dialog{
 		TestID:    "context-window-dialog",
 		Open:      app.ContextWindowOpen.Get,
-		Title:     locales.ContextWindowTitle(cx),
+		TitleFunc: func() string { return locales.ContextWindowTitle(cx) },
 		StyleFunc: responsiveDialogStyle(cx, core.Pt(440), core.Pt(480)),
 		OnOpenChange: func(open bool, _ base.Reason) {
 			app.ContextWindowOpen.Set(open)
@@ -934,7 +934,7 @@ func diagnosticsDialog(cx *core.Scope, app *state.AppState) core.Node {
 	return ui.Dialog{
 		TestID:    "diagnostics-dialog",
 		Open:      app.DiagnosticsOpen.Get,
-		Title:     locales.DiagnosticsTitle(cx),
+		TitleFunc: func() string { return locales.DiagnosticsTitle(cx) },
 		StyleFunc: responsiveDialogStyle(cx, core.Pt(460), core.Pt(520)),
 		OnOpenChange: func(open bool, _ base.Reason) {
 			app.DiagnosticsOpen.Set(open)

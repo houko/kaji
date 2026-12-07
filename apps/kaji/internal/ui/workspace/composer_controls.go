@@ -110,9 +110,10 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState) core.Node {
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		Placement:    core.PlaceTop,
+		Trigger:      ui.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}},
 		Face: core.View{
 			TestID: "composer-config-face",
-			Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(4, 8), CornerRadius: 6, MinWidth: core.Pt(0)},
+			Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(4, 8), CornerRadius: 6, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100), Overflow: core.Hidden},
 			StyleFunc: func() core.Style {
 				return core.Style{Hover: &core.Style{Background: colors.Hover()}}
 			},
@@ -131,7 +132,7 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState) core.Node {
 				core.Text{
 					ContentFunc: summary,
 					MaxLines:    1,
-					Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)},
+					Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 					StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 				},
 				ui.Icon(lucide.ChevronDown, 11, colors.Muted),

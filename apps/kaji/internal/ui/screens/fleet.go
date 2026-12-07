@@ -230,21 +230,21 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 		TestID: "screen-fleet",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			core.Show{
-				When: isCompact.Get,
-				Then: func(cx *core.Scope) core.Node {
-					return screenHeader(cx, app, lucide.LayoutDashboard, func() string { return locales.FleetTitle(cx) },
-						ui.Button{
+			screenHeader(cx, app, lucide.LayoutGrid, func() string { return locales.NavFleet(cx) },
+				core.Show{
+					When: isCompact.Get,
+					Then: func(cx *core.Scope) core.Node {
+						return ui.Button{
 							TestID:   "btn-fleet-launch-arena-mobile",
 							TextFunc: func() string { return locales.FleetLaunchArena(cx) },
 							Icon:     lucide.GitFork,
 							Variant:  ui.ButtonPrimary,
 							Size:     ui.SizeSmall,
 							OnPress:  func() { app.ArenaLauncherOpen.Set(true) },
-						},
-					)
+						}
+					},
 				},
-			},
+			),
 			core.Scroll{
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 				Children: []core.Node{
@@ -527,12 +527,12 @@ func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol
 			}
 		}
 		if attn > 0 {
-			return fmt.Sprintf("%d agent(s) · %d needs approval", total, attn)
+			return locales.FleetLaneApprovalSummary(cx, total, fmt.Sprint(attn))
 		}
 		if running > 0 {
-			return fmt.Sprintf("%d agent(s) · %d running", total, running)
+			return locales.FleetLaneRunningSummary(cx, total, fmt.Sprint(running))
 		}
-		return fmt.Sprintf("%d agent(s) · idle", total)
+		return locales.FleetLaneIdleSummary(cx, total)
 	}
 
 	return core.View{

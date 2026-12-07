@@ -22,7 +22,7 @@ func toolCallDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 	return ui.Dialog{
 		TestID:    "tool-details-dialog",
 		Open:      func() bool { return app.InspectedToolRow.Get() != nil },
-		Title:     locales.ToolInspectTitle(cx),
+		TitleFunc: func() string { return locales.ToolInspectTitle(cx) },
 		StyleFunc: responsiveDialogStyle(cx, core.Pt(620), core.Pt(680)),
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
@@ -172,9 +172,9 @@ func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	mode := core.NewSignal(cx, "both")
 	return ui.Dialog{
-		TestID: "rewind-modal-dialog",
-		Open:   func() bool { return app.RewindTargetRow.Get() != nil },
-		Title:  locales.RewindModalTitle(cx),
+		TestID:    "rewind-modal-dialog",
+		Open:      func() bool { return app.RewindTargetRow.Get() != nil },
+		TitleFunc: func() string { return locales.RewindModalTitle(cx) },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
 				app.RewindTargetRow.Set(nil)
@@ -220,7 +220,7 @@ func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 									if len(ref) > 10 {
 										ref = ref[:10]
 									}
-									return ui.Badge{Text: "Git checkpoint: " + ref}
+									return ui.Badge{TextFunc: func() string { return locales.RewindGitCheckpoint(cx, ref) }}
 								},
 							},
 							core.View{Style: core.Style{Gap: 6}, Children: btns},
@@ -259,9 +259,9 @@ func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 func attachmentLightboxDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	return ui.Dialog{
-		TestID: "attachment-lightbox-dialog",
-		Open:   func() bool { return app.LightboxAttachment.Get() != nil },
-		Title:  locales.LightboxTitle(cx),
+		TestID:    "attachment-lightbox-dialog",
+		Open:      func() bool { return app.LightboxAttachment.Get() != nil },
+		TitleFunc: func() string { return locales.LightboxTitle(cx) },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
 				app.LightboxAttachment.Set(nil)

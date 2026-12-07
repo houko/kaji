@@ -210,10 +210,10 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 						Children: []core.Node{
 							ops.ship.button(cx),
 							ui.Button{
-								Text:    "Stash",
-								Icon:    lucide.Archive,
-								Variant: ui.ButtonOutline,
-								Size:    ui.SizeSmall,
+								TextFunc: func() string { return locales.ShipStash(cx) },
+								Icon:     lucide.Archive,
+								Variant:  ui.ButtonOutline,
+								Size:     ui.SizeSmall,
 								OnPress: func() {
 									cl := app.Client()
 									ws := app.SelectedWorkspace()
@@ -444,9 +444,9 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																OnPress:  func() { showPRActivity.Update(func(v bool) bool { return !v }) },
 															},
 															ui.Button{
-																Text:    "Open",
-																Variant: ui.ButtonOutline,
-																Size:    ui.SizeSmall,
+																TextFunc: func() string { return locales.ShellOpen(cx) },
+																Variant:  ui.ButtonOutline,
+																Size:     ui.SizeSmall,
 																OnPress: func() {
 																	if pr.URL != "" {
 																		cx.OpenURL(pr.URL, nil)
@@ -537,12 +537,12 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 									return core.View{
 										Style: core.Style{Gap: 8},
 										Children: []core.Node{
-											ui.Input{TestID: "git-pr-title", Value: prTitle.Get, OnChange: prTitle.Set, PlaceholderFunc: func() string { return locales.MetadataPRTitlePlaceholder(cx) }, Label: "PR title"},
-											ui.Input{TestID: "git-pr-body", Value: prBody.Get, OnChange: prBody.Set, Multiline: true, PlaceholderFunc: func() string { return locales.MetadataPRBodyPlaceholder(cx) }, Label: "PR body"},
+											ui.Input{TestID: "git-pr-title", Value: prTitle.Get, OnChange: prTitle.Set, PlaceholderFunc: func() string { return locales.MetadataPRTitlePlaceholder(cx) }, LabelFunc: func() string { return locales.GitPRTitleLabel(cx) }},
+											ui.Input{TestID: "git-pr-body", Value: prBody.Get, OnChange: prBody.Set, Multiline: true, PlaceholderFunc: func() string { return locales.MetadataPRBodyPlaceholder(cx) }, LabelFunc: func() string { return locales.GitPRBodyLabel(cx) }},
 											ui.Checkbox{
-												Checked:  prDraft.Get,
-												OnChange: prDraft.Set,
-												Label:    "Draft PR",
+												Checked:   prDraft.Get,
+												OnChange:  prDraft.Set,
+												LabelFunc: func() string { return locales.GitPRDraftLabel(cx) },
 											},
 											core.View{
 												Style: core.Style{Direction: core.Row, Gap: 6},
@@ -757,10 +757,10 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 										return fmt.Sprintf("%s (%d)", label, len(activeIssues()))
 									}, 12.5, ui.Semibold, colors.Text),
 									ui.IconButton{
-										Icon:    lucide.X,
-										Size:    20,
-										Label:   "Close",
-										OnPress: func() { app.TaskDrawer.Set("") },
+										Icon:      lucide.X,
+										Size:      20,
+										LabelFunc: func() string { return locales.ActionClose(cx) },
+										OnPress:   func() { app.TaskDrawer.Set("") },
 									},
 								},
 							},
@@ -835,7 +835,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 						Empty: core.View{
 							Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 							Children: []core.Node{
-								ui.Text("No Git commits in this workspace", 13, ui.Regular, colors.Muted),
+								ui.Textf(func() string { return locales.GitNoCommits(cx) }, 13, ui.Regular, colors.Muted),
 							},
 						},
 						Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0), MinWidth: core.Pt(0)},

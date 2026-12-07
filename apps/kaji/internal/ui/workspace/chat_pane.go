@@ -392,21 +392,21 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 		return app.ComposerProvider.Get() == "demo"
 	}
 	examples := []struct {
-		label  string
+		label  func() string
 		prompt string
 	}{
-		{"Inspect project structure", "Inspect the files in this workspace and summarize the architecture."},
-		{"Review git diff", "Review the current git changes and call out any risks or missing tests."},
-		{"Test permission flow", "Run shell verification check with permission."},
+		{func() string { return locales.ChatDemoPromptInspect(cx) }, "Inspect the files in this workspace and summarize the architecture."},
+		{func() string { return locales.ChatDemoPromptDiff(cx) }, "Review the current git changes and call out any risks or missing tests."},
+		{func() string { return locales.ChatDemoPromptPermission(cx) }, "Run shell verification check with permission."},
 	}
 	exampleChips := make([]core.Node, 0, len(examples))
 	for _, ex := range examples {
 		e := ex
 		exampleChips = append(exampleChips, ui.Button{
-			Text:    e.label,
-			Variant: ui.ButtonOutline,
-			Size:    ui.SizeSmall,
-			OnPress: func() { app.SendPrompt(e.prompt) },
+			TextFunc: e.label,
+			Variant:  ui.ButtonOutline,
+			Size:     ui.SizeSmall,
+			OnPress:  func() { app.SendPrompt(e.prompt) },
 		})
 	}
 	chipRow := core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 8, Margin: core.Edges{Top: 8}}
@@ -932,7 +932,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 // composerAccessories are the composer's left controls: attach files, and the agent configuration chip.
 func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 	return core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			// Attach files and images (uploaded as binary file transfers).
 			ui.IconButton{

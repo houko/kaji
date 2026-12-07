@@ -114,6 +114,10 @@ func TestKajiDesktopFullWorkflow(t *testing.T) {
 	showToolPane(app, "terminal")
 	app.WaitFor("id:pane-terminal", 3*time.Second)
 	app.WaitFor("id:btn-kill-terminal", 5*time.Second)
+	app.Settle()
+	if ship, segs := app.Find("id:ship-primary").WindowFrame(), app.Find("id:ws-pane-segments").WindowFrame(); ship.Origin.X+ship.Size.Width > segs.Origin.X+1 {
+		t.Fatalf("workspace header primary action %+v overlaps pane segments %+v when 4 tool tabs are open", ship, segs)
+	}
 	app.Screenshot("07-desktop-terminal")
 
 	// 6. Toggle split pane side-by-side (Chat + real Diff!).
@@ -121,6 +125,10 @@ func TestKajiDesktopFullWorkflow(t *testing.T) {
 	app.WaitFor("id:pane-chat", 3*time.Second)
 	toggleReviewSplit(app)
 	app.WaitFor("id:split-pane-host", 3*time.Second)
+	app.Settle()
+	if chip, mic := app.Find("id:composer-config-face").WindowFrame(), app.Find("id:composer-mic").WindowFrame(); chip.Origin.X+chip.Size.Width > mic.Origin.X+1 {
+		t.Fatalf("composer config chip %+v overlaps microphone control %+v in split pane", chip, mic)
+	}
 	app.Screenshot("08-desktop-split-pane")
 	toggleReviewSplit(app)
 	app.WaitForGone("id:split-pane-host", 2*time.Second)
@@ -208,6 +216,10 @@ func TestKajiCompactMobileLayout(t *testing.T) {
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.Settle()
+	if chip, mic := app.Find("id:composer-config-face").WindowFrame(), app.Find("id:composer-mic").WindowFrame(); chip.Origin.X+chip.Size.Width > mic.Origin.X+1 {
+		t.Fatalf("composer config chip %+v overlaps microphone control %+v on mobile", chip, mic)
+	}
 	app.Screenshot("13-mobile-chat")
 
 	// Verify mobile bottom-sheet Explorer opens cleanly: Files in the header's ⋯.

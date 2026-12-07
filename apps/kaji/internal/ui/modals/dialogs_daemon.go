@@ -18,7 +18,7 @@ func daemonLogsDialog(cx *core.Scope, app *state.AppState) core.Node {
 	return ui.Dialog{
 		TestID:    "daemon-logs-dialog",
 		Open:      lc.LogsOpen.Get,
-		Title:     locales.DaemonLogsTitle(cx),
+		TitleFunc: func() string { return locales.DaemonLogsTitle(cx) },
 		StyleFunc: responsiveDialogStyle(cx, core.Pt(760), core.Pt(900)),
 		OnOpenChange: func(open bool, _ base.Reason) {
 			lc.LogsOpen.Set(open)

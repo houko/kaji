@@ -141,6 +141,7 @@ func branchMenu(cx *core.Scope, app *state.AppState) core.Node {
 				Open:         open.Get,
 				OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 				LabelFunc:    func() string { return locales.GitBranch(cx) },
+				Trigger:      ui.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 				Face: headerMenuFace(cx, "btn-branch-switcher", lucide.GitBranch, func() string {
 					if st := app.CheckoutStatus.Get(); st != nil {
 						return st.Branch
@@ -205,11 +206,11 @@ func paneSegments(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneK
 		return paneTab(cx, app, k, icon, label)
 	}
 	return core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			core.View{
 				TestID: "ws-pane-segments",
-				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.All(2), CornerRadius: 8},
+				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.All(2), CornerRadius: 8, FlexShrink: core.NoShrink},
 				StyleFunc: func() core.Style {
 					return core.Style{Background: colors.Inset()}
 				},
@@ -220,7 +221,7 @@ func paneSegments(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneK
 					k := item()
 					icon, label := paneMeta(k)
 					return core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter},
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						Children: []core.Node{
 							paneTab(cx, app, k, icon, label),
 							ui.IconButton{
@@ -426,7 +427,7 @@ func externalEditorSubmenu(cx *core.Scope, app *state.AppState, closeThen func(f
 			return remote && !(isSSH && editor.SupportsRemoteSSH())
 		}
 		item := ui.MenuItem{
-			Text:     "Open in " + editor.Label,
+			TextFunc: func() string { return locales.HeaderOpenInEditor(cx, editor.Label) },
 			Icon:     lucide.ExternalLink,
 			TestID:   "open-external-editor-" + editor.ID,
 			Disabled: unavailable,

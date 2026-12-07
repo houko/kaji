@@ -775,7 +775,7 @@ return 'design-mode-disabled';
 								Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8},
 								Children: []core.Node{
 									ui.Icon(lucide.Globe, 24, colors.Muted),
-									ui.Text("Built-in WebView is unavailable on this target", 13, ui.Regular, colors.Muted),
+									ui.Textf(func() string { return locales.BrowserWebViewUnavailable(cx) }, 13, ui.Regular, colors.Muted),
 								},
 							}
 						},

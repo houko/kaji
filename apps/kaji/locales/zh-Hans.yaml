@@ -4276,3 +4276,69 @@ integrationsJiraDetail:
   message: 在守护进程主机上配置 JIRA_BASE_URL、JIRA_USER 和 JIRA_API_TOKEN，即可显示 Jira 任务。
 integrationsJiraRefresh:
   message: 刷新 Jira 任务
+projectsCloneGitHub:
+  message: 克隆 GitHub
+fleetLaneApprovalSummary:
+  message: "{total} 个智能体 · {attn} 个待确认"
+fleetLaneRunningSummary:
+  message: "{total} 个智能体 · {running} 个运行中"
+fleetLaneIdleSummary:
+  message: "{total} 个智能体 · 空闲"
+workspaceKindDirectory:
+  message: 目录
+workspaceKindWorktree:
+  message: Worktree
+arenaLanesHeading:
+  message: "并行赛道 ({count} / {max})"
+chatDemoPromptInspect:
+  message: 查看项目结构
+chatDemoPromptDiff:
+  message: 审查 Git 差异
+chatDemoPromptPermission:
+  message: 测试权限审批流程
+queueSendNow:
+  message: 立即发送
+queueRemoveMessage:
+  message: 移除排队消息
+composerRemoveAttachment:
+  message: 移除附件
+gitPRTitleLabel:
+  message: PR 标题
+gitPRBodyLabel:
+  message: PR 描述
+gitPRDraftLabel:
+  message: 草稿 PR
+gitNoCommits:
+  message: 此工作区暂无 Git 提交
+headerOpenInEditor:
+  message: "在 {editor} 中打开"
+modelBadgeReasoning:
+  message: 推理
+rewindGitCheckpoint:
+  message: "Git 检查点：{ref}"
+browserWebViewUnavailable:
+  message: 当前平台不支持内置 WebView
+voiceSTTEndpoint:
+  message: STT 接口地址
+voiceTTSEndpoint:
+  message: TTS 接口地址
+pushTokenLabel:
+  message: 推送令牌
+pushWebhookURLLabel:
+  message: Webhook 地址
+menuFile:
+  message: 文件
+menuCloseWindow:
+  message: 关闭窗口
+menuEdit:
+  message: 编辑
+menuRedo:
+  message: 重做
+menuCut:
+  message: 剪切
+menuPaste:
+  message: 粘贴
+menuView:
+  message: 视图
+menuToggleFullScreen:
+  message: 切换全屏

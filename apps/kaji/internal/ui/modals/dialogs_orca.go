@@ -212,7 +212,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 	return ui.Dialog{
 		TestID:    "arena-launcher-dialog",
 		Open:      app.ArenaLauncherOpen.Get,
-		Title:     locales.ArenaTitle(cx),
+		TitleFunc: func() string { return locales.ArenaTitle(cx) },
 		StyleFunc: responsiveDialogStyle(cx, core.Pt(560), core.Pt(620)),
 		OnOpenChange: func(open bool, _ base.Reason) {
 			app.ArenaLauncherOpen.Set(open)
@@ -282,7 +282,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
 								Children: []core.Node{
-									ui.Textf(func() string { return fmt.Sprintf("Parallel Lanes (%d / 4)", len(slots.Get())) }, 12, ui.Medium, colors.Text),
+									ui.Textf(func() string { return locales.ArenaLanesHeading(cx, fmt.Sprint(len(slots.Get())), "4") }, 12, ui.Medium, colors.Text),
 									ui.Button{
 										TestID:   "btn-arena-add-slot",
 										TextFunc: func() string { return locales.ArenaAddSlot(cx) },

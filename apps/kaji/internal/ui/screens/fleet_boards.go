@@ -815,7 +815,15 @@ func fleetWorkspaceKanbanCard(cx *core.Scope, app *state.AppState, item func() p
 					},
 				},
 				core.Text{
-					Content:   nonEmptyStr(w.Branch, string(w.Kind)),
+					ContentFunc: func() string {
+						if w.Branch != "" {
+							return w.Branch
+						}
+						if w.Kind == protocol.WorkspaceKindWorktree {
+							return locales.WorkspaceKindWorktree(cx)
+						}
+						return locales.WorkspaceKindDirectory(cx)
+					},
 					MaxLines:  1,
 					Style:     core.Style{FontSize: 11},
 					StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },

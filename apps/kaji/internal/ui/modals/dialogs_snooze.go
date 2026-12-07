@@ -43,9 +43,9 @@ func snoozeCustomDialog(cx *core.Scope, app *state.AppState) core.Node {
 		closeDialog()
 	}
 	return ui.Dialog{
-		TestID: "snooze-custom-dialog",
-		Open:   func() bool { return sh.SnoozeCustomWS.Get() != "" },
-		Title:  locales.InboxSnoozeCustomTitle(cx),
+		TestID:    "snooze-custom-dialog",
+		Open:      func() bool { return sh.SnoozeCustomWS.Get() != "" },
+		TitleFunc: func() string { return locales.InboxSnoozeCustomTitle(cx) },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
 				closeDialog()
