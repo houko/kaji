@@ -81,6 +81,18 @@ func localizedConnectorHint(cx *core.Scope, c protocol.BotConnector, handle stri
 	return protocol.FormatBotHowToAsk(c.Kind, handle, target)
 }
 
+func stripBotInternalContext(text string) string {
+	s := strings.TrimSpace(text)
+	const startTag = "[Primary Bot Live Directory]"
+	const endTag = "[/Primary Bot Live Directory]"
+	if strings.HasPrefix(s, startTag) {
+		if idx := strings.Index(s, endTag); idx >= 0 {
+			s = strings.TrimSpace(s[idx+len(endTag):])
+		}
+	}
+	return s
+}
+
 func botAgentStatusLabel(cx *core.Scope, st protocol.AgentStatus) string {
 	switch st {
 	case protocol.AgentStatusInitializing:
@@ -203,7 +215,7 @@ func botsHubListScreen(cx *core.Scope, app *state.AppState) core.Node {
 										Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold},
 										StyleFunc:   ui.Colored(colors.Muted),
 									},
-									core.Each(app.Bots.Bots.Get, func(b protocol.Bot) string { return b.ID },
+									core.Each(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID },
 										func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 											b0 := item()
 											return base.Button{
@@ -223,6 +235,16 @@ func botsHubListScreen(cx *core.Scope, app *state.AppState) core.Node {
 																Children: []core.Node{
 																	ui.Icon(lucide.Bot, 15, colors.Accent),
 																	core.Text{ContentFunc: func() string { return item().Name }, MaxLines: 1, Style: core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold}},
+																	core.Show{
+																		When: func() bool { return item().IsPrimary },
+																		Then: func(cx *core.Scope) core.Node {
+																			return ui.Badge{
+																				TestID:   "bots-hub-primary-badge",
+																				TextFunc: func() string { return locales.BotsPrimaryBadge(cx) },
+																				Variant:  ui.BadgeAccent,
+																			}
+																		},
+																	},
 																	core.Text{ContentFunc: func() string { return "@" + item().Handle }, MaxLines: 1, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Faint)},
 																},
 															},
@@ -455,6 +477,19 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState) core.Node {
 														},
 														Style:     core.Style{FontSize: 13},
 														StyleFunc: ui.Colored(colors.Faint),
+													},
+													core.Show{
+														When: func() bool {
+															b := app.Bots.SelectedBot()
+															return b != nil && b.IsPrimary
+														},
+														Then: func(cx *core.Scope) core.Node {
+															return ui.Badge{
+																TestID:   "bot-header-primary-badge",
+																TextFunc: func() string { return locales.BotsPrimaryBadge(cx) },
+																Variant:  ui.BadgeAccent,
+															}
+														},
 													},
 													core.Show{
 														When: func() bool {
@@ -998,14 +1033,18 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 																	switch r0.Item.Type {
 																	case protocol.TimelineUserMessage:
 																		return core.View{
-																			Style: core.Style{Padding: core.Edges{Top: 6, Right: 10, Bottom: 6, Left: 10}, CornerRadius: 8, Borders: core.Edges{Left: 2}},
+																			Style: core.Style{Direction: core.Row, AlignItems: core.AlignStretch, Gap: 10, Padding: core.Edges{Top: 8, Right: 12, Bottom: 8, Left: 10}, CornerRadius: 8, BorderWidth: 1},
 																			StyleFunc: func() core.Style {
-																				return core.Style{Background: colors.Surface(), BorderColors: core.EdgeColors{Left: colors.Accent()}}
+																				return core.Style{Background: colors.Surface(), BorderColor: colors.Line()}
 																			},
 																			Children: []core.Node{
+																				core.View{
+																					Style:     core.Style{Width: core.Pt(3), CornerRadius: 1.5, AlignSelf: core.AlignStretch, FlexShrink: core.NoShrink},
+																					StyleFunc: func() core.Style { return core.Style{Background: colors.Accent()} },
+																				},
 																				core.Text{
-																					ContentFunc: func() string { return strings.TrimSpace(item().Item.Text) },
-																					Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium},
+																					ContentFunc: func() string { return stripBotInternalContext(item().Item.Text) },
+																					Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 																					StyleFunc:   ui.Colored(colors.Text),
 																				},
 																			},
@@ -1981,6 +2020,28 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 								Variant:  ui.ButtonSecondary,
 								Size:     ui.SizeSmall,
 								OnPress:  saveProfile,
+							},
+						},
+					},
+					ui.FormRow{
+						TitleFunc:  func() string { return locales.BotsPrimarySwitchLabel(cx) },
+						DetailFunc: func() string { return locales.BotsPrimarySwitchDetail(cx) },
+						Control: ui.Switch{
+							TestID: "bot-primary-switch",
+							Checked: func() bool {
+								b := app.Bots.SelectedBot()
+								return b != nil && b.IsPrimary
+							},
+							OnChange: func(on bool) {
+								b := app.Bots.SelectedBot()
+								if b == nil {
+									return
+								}
+								if on {
+									app.Bots.SetPrimaryBot(b.ID)
+								} else if b.IsPrimary {
+									app.Bots.SetPrimaryBot("")
+								}
 							},
 						},
 					},

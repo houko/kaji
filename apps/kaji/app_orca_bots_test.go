@@ -1159,3 +1159,203 @@ func TestKajiBotGroupChatLiveCodex(t *testing.T) {
 	app.Settle()
 	app.Screenshot("live-codex-group/01-autonomous-handoff")
 }
+
+// TestKajiPrimaryBotVisual verifies the Primary Bot UI: Settings switch, header badge,
+// sidebar badge & pin-to-top ordering, and Settings -> Bots primary selector.
+func TestKajiPrimaryBotVisual(t *testing.T) {
+	d, err := server.Start(server.Options{
+		HomeDir:    t.TempDir(),
+		ListenAddr: "127.0.0.1:0",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+
+	cl := dialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	// Create Reviewer FIRST and Chief SECOND so pinning Chief to the top is visually verifiable.
+	if _, err := cl.CreateBot(ctx, protocol.BotCreateRequest{
+		Name:     "代码审查",
+		Handle:   "reviewer",
+		Purpose:  "负责 PR 与架构代码质量检查",
+		Provider: "demo",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.CreateBot(ctx, protocol.BotCreateRequest{
+		Name:     "总控助手",
+		Handle:   "chief",
+		Purpose:  "全局主机器人，统筹专家机器人与群聊协作",
+		Provider: "demo",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return RootWithOptions(cx, state.BootOptions{
+			DaemonURL:      d.WSURL(),
+			AutoStartLocal: false,
+			SkipFirstRun:   true,
+		})
+	}, nsgotest.Size(1280, 840), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{
+		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
+		"kaji.appearance": `{"version":0,"value":"dark"}`,
+	}))
+
+	app.WaitFor("id:sidebar-bot-chief", 10*time.Second)
+	app.WaitFor("id:sidebar-bot-reviewer", 10*time.Second)
+
+	// 1. Open Chief -> Settings tab -> toggle Primary Bot ON -> verify header badge, sidebar badge & pin-to-top.
+	app.Press("id:sidebar-bot-chief")
+	app.WaitFor("id:bot-workspace", 5*time.Second)
+	app.Press("id:bot-tab-access")
+	app.WaitFor("id:bot-primary-switch", 5*time.Second)
+	app.Press("id:bot-primary-switch")
+	app.WaitFor("id:bot-header-primary-badge", 5*time.Second)
+	app.WaitFor("id:sidebar-bot-primary-badge", 5*time.Second)
+	app.Settle()
+
+	absY := func(v *nsgotest.View) core.Points {
+		var y core.Points
+		for cur := v; cur != nil; cur = cur.Parent {
+			y += cur.Frame.Origin.Y
+		}
+		return y
+	}
+	chiefRow := app.Query("id:sidebar-bot-chief")
+	revRow := app.Query("id:sidebar-bot-reviewer")
+	if len(chiefRow) == 0 || len(revRow) == 0 {
+		t.Fatalf("expected both sidebar bot rows present")
+	}
+	if absY(chiefRow[0]) >= absY(revRow[0]) {
+		t.Fatalf("expected primary bot @chief pinned above @reviewer: chiefY=%.1f revY=%.1f", absY(chiefRow[0]), absY(revRow[0]))
+	}
+	app.Screenshot("primary-bot/01-bot-settings-primary-on")
+
+	// 2. Switch back to Home tab with Primary badge visible in header and sidebar.
+	app.Press("id:bot-tab-home")
+	app.WaitFor("id:bot-chat-input", 5*time.Second)
+	app.Settle()
+	app.Screenshot("primary-bot/02-primary-bot-home")
+
+	// 3. Open Settings -> Bots and verify global Primary Bot selector is rendered.
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 5*time.Second)
+	app.ScrollIntoView("id:settings-nav-bots")
+	app.Press("id:settings-nav-bots")
+	app.WaitFor("id:settings-bots-primary-select", 5*time.Second)
+	app.Settle()
+	app.Screenshot("primary-bot/03-settings-bots-primary")
+}
+
+// TestKajiPrimaryBotLiveCodexCreatesGroup verifies with real Codex that a single Primary Bot
+// can autonomously create specialist bots, create a multi-bot group chat, and kick off live discussion.
+// Run with: KAJI_LIVE_CODEX_GUI=1 NSGO_TEST_TARGET=macos go test -tags nsgotest -v -run TestKajiPrimaryBotLiveCodexCreatesGroup ./apps/kaji
+func TestKajiPrimaryBotLiveCodexCreatesGroup(t *testing.T) {
+	if os.Getenv("KAJI_LIVE_CODEX_GUI") != "1" {
+		t.Skip("set KAJI_LIVE_CODEX_GUI=1 to run live Codex primary bot orchestration test")
+	}
+	if _, err := exec.LookPath("codex"); err != nil {
+		t.Skip("codex CLI not installed")
+	}
+	runLivePrimaryBotCreatesGroupTest(t, "codex", "live-codex-primary")
+}
+
+// TestKajiPrimaryBotLiveClaudeCreatesGroup verifies with real Claude Code that a single Primary Bot
+// can autonomously create specialist bots, create a multi-bot group chat, and kick off live discussion.
+// Run with: KAJI_LIVE_CLAUDE_GUI=1 NSGO_TEST_TARGET=macos go test -tags nsgotest -v -run TestKajiPrimaryBotLiveClaudeCreatesGroup ./apps/kaji
+func TestKajiPrimaryBotLiveClaudeCreatesGroup(t *testing.T) {
+	if os.Getenv("KAJI_LIVE_CLAUDE_GUI") != "1" {
+		t.Skip("set KAJI_LIVE_CLAUDE_GUI=1 to run live Claude primary bot orchestration test")
+	}
+	if _, err := exec.LookPath("claude"); err != nil {
+		t.Skip("claude CLI not installed")
+	}
+	runLivePrimaryBotCreatesGroupTest(t, "claude", "live-claude-primary")
+}
+
+func runLivePrimaryBotCreatesGroupTest(t *testing.T, provider, shotPrefix string) {
+	t.Helper()
+
+	d, err := server.Start(server.Options{
+		HomeDir:    t.TempDir(),
+		ListenAddr: "127.0.0.1:0",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+
+	cl := dialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
+	defer cancel()
+
+	// Start with ONLY ONE Primary Bot and ZERO groups!
+	if _, err := cl.CreateBot(ctx, protocol.BotCreateRequest{
+		Name:           "总控助手",
+		Handle:         "chief",
+		Purpose:        "全局主机器人，负责按需创建专家机器人并组建群聊协作",
+		Provider:       provider,
+		PermissionMode: protocol.BotPermFull,
+		IsPrimary:      true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return RootWithOptions(cx, state.BootOptions{
+			DaemonURL:      d.WSURL(),
+			AutoStartLocal: false,
+			SkipFirstRun:   true,
+		})
+	}, nsgotest.Size(1280, 840), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{
+		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
+		"kaji.appearance": `{"version":0,"value":"dark"}`,
+	}))
+
+	app.WaitFor("id:sidebar-bot-chief", 10*time.Second)
+	app.WaitFor("id:sidebar-bot-primary-badge", 5*time.Second)
+	app.Press("id:sidebar-bot-chief")
+	app.WaitFor("id:bot-header-primary-badge", 5*time.Second)
+	app.WaitFor("id:bot-chat-input", 5*time.Second)
+
+	// Ask the Primary Bot to autonomously create 2 specialist bots and launch a group chat with them.
+	prompt := "请立即调用你的 bot_create 和 bot_group_create MCP 工具完成两件事：1) 新建两个专家机器人：一个叫「代码审查」（handle 设为 code-review，职责是 Go 代码质量审查），一个叫「安全审计」（handle 设为 sec-audit，职责是鉴权与安全审计），provider 都用 " + provider + "；2) 创建一个名为「发版评审群」的群聊，members 包含 @code-review 和 @sec-audit，routingMode 设为 all，并传入 initialMessage 让两位专家各自用一句简短中文给出 Webhook 验签的关键建议。完成后用一句中文汇总你创建的机器人和群聊名称。"
+	app.Type("id:bot-chat-input", prompt)
+	app.Press("id:bot-chat-send-btn")
+
+	// Confirm the Primary Bot autonomously created both specialists AND the group chat!
+	app.WaitFor("id:sidebar-bot-code-review", 120*time.Second)
+	app.WaitFor("id:sidebar-bot-sec-audit", 120*time.Second)
+
+	var createdGroup protocol.BotGroup
+	deadline := time.Now().Add(90 * time.Second)
+	for time.Now().Before(deadline) {
+		groups, err := cl.ListBotGroups(ctx)
+		if err == nil && len(groups) > 0 {
+			createdGroup = groups[0]
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if createdGroup.ID == "" {
+		t.Fatalf("expected Primary Bot (%s) to autonomously create a group chat, found 0 groups", provider)
+	}
+	app.WaitFor("id:sidebar-bot-group-"+createdGroup.ID, 10*time.Second)
+	// Wait for the Primary Bot's own turn to finish so its final Chinese summary is visible in the screenshot.
+	app.WaitForGone("id:bot-home-stop-btn", 60*time.Second)
+	app.Settle()
+	app.Screenshot(shotPrefix + "/01-primary-bot-created-group")
+
+	// Click into the autonomously created group chat and verify BOTH specialists' live replies appear!
+	app.Press("id:sidebar-bot-group-" + createdGroup.ID)
+	app.WaitFor("id:bot-group-screen", 5*time.Second)
+	app.WaitFor("id:bot-group-messages >> text:代码审查", 120*time.Second)
+	app.WaitFor("id:bot-group-messages >> text:安全审计", 120*time.Second)
+	app.WaitForGone("id:bot-group-live-turns", 60*time.Second)
+	app.Settle()
+	app.Screenshot(shotPrefix + "/02-autonomous-group-discussion")
+}

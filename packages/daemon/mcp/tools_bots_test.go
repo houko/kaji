@@ -4,8 +4,10 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm/kaji/packages/daemon/agent"
@@ -199,5 +201,234 @@ func TestMCPBotToolsEndToEnd(t *testing.T) {
 	}
 	if r := call("bot_suggest", map[string]any{"title": "Check failing CI workflow", "reason": "duplicate", "actionPrompt": "Inspect CI logs"}); r.IsError || !strings.Contains(textOf(r), `"created": false`) {
 		t.Fatalf("expected bot_suggest duplicate to report created=false, got: %s", textOf(r))
+	}
+}
+
+func TestMCPPrimaryBotOrchestrationTools(t *testing.T) {
+	home := t.TempDir()
+	st, err := store.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	reg := providers.NewRegistry(protocol.DaemonConfig{})
+	am, err := agent.NewManager(st, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var primaryID string
+	bs := bots.NewService(bots.Deps{
+		HomeDir: home,
+		Store:   st,
+		Agents:  am,
+		Config: func() protocol.DaemonConfig {
+			return protocol.DaemonConfig{
+				Bots: protocol.BotsConfig{PrimaryBotID: primaryID},
+			}
+		},
+		SetPrimaryBotID: func(botID string) error {
+			primaryID = botID
+			return nil
+		},
+	})
+
+	chief, err := bs.CreateBot(protocol.BotCreateRequest{
+		Name:           "Chief",
+		Handle:         "chief",
+		Purpose:        "Global coordinator",
+		Provider:       "demo",
+		PermissionMode: protocol.BotPermAuto,
+		IsPrimary:      true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	srv := NewServer(st, am, git.NewService(), ExtendedDeps{Bots: bs})
+
+	chiefAgent, err := am.Create(protocol.CreateAgentRequest{
+		Cwd: chief.Dir,
+		Config: protocol.AgentConfig{
+			Provider: "demo",
+			Labels: map[string]string{
+				"kaji.bot_id":         chief.ID,
+				"kaji.bot_handle":     chief.Handle,
+				"kaji.bot_role":       "home",
+				"kaji.bot_is_primary": "true",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	stT, ctT := sdkmcp.NewInMemoryTransports()
+	ss, err := srv.SessionServer(chiefAgent.ID).Connect(ctx, stT, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ss.Close()
+	cl := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test", Version: "1"}, nil)
+	cs, err := cl.Connect(ctx, ctT, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+
+	call := func(name string, args map[string]any) *sdkmcp.CallToolResult {
+		t.Helper()
+		res, err := cs.CallTool(ctx, &sdkmcp.CallToolParams{Name: name, Arguments: args})
+		if err != nil {
+			t.Fatalf("CallTool(%s) transport error: %v", name, err)
+		}
+		return res
+	}
+	textOf := func(res *sdkmcp.CallToolResult) string {
+		if len(res.Content) == 0 {
+			return ""
+		}
+		if tc, ok := res.Content[0].(*sdkmcp.TextContent); ok {
+			return tc.Text
+		}
+		return ""
+	}
+
+	// 1. bot_create inherits provider and clamps full permission escalation from non-full caller.
+	revRes := call("bot_create", map[string]any{
+		"name":           "Code Reviewer",
+		"handle":         "reviewer",
+		"purpose":        "Review Go changes",
+		"permissionMode": "full",
+	})
+	if revRes.IsError {
+		t.Fatalf("bot_create(reviewer) failed: %s", textOf(revRes))
+	}
+	var revBot protocol.Bot
+	if err := json.Unmarshal([]byte(textOf(revRes)), &revBot); err != nil {
+		t.Fatalf("unmarshal reviewer: %v", err)
+	}
+	if revBot.Provider != "demo" {
+		t.Fatalf("expected inherited provider demo, got %q", revBot.Provider)
+	}
+	if revBot.PermissionMode != protocol.BotPermAuto {
+		t.Fatalf("expected non-full caller escalation to clamp to auto, got %q", revBot.PermissionMode)
+	}
+
+	secRes := call("bot_create", map[string]any{
+		"name":    "Security Auditor",
+		"handle":  "security",
+		"purpose": "Audit auth and signatures",
+	})
+	if secRes.IsError {
+		t.Fatalf("bot_create(security) failed: %s", textOf(secRes))
+	}
+
+	// 2. bot_group_create creates group with members + includeSelf and kicks off specialists immediately.
+	grpRes := call("bot_group_create", map[string]any{
+		"name":           "Release Review Room",
+		"description":    "Pre-release architecture & security review",
+		"members":        []string{"@reviewer", "@security"},
+		"includeSelf":    true,
+		"routingMode":    "all",
+		"initialMessage": "Please review our webhook signature rollout.",
+	})
+	if grpRes.IsError {
+		t.Fatalf("bot_group_create failed: %s", textOf(grpRes))
+	}
+	var grpOut struct {
+		Group   protocol.BotGroup        `json:"group"`
+		Kickoff *protocol.BotGroupSendResponse `json:"kickoff"`
+	}
+	if err := json.Unmarshal([]byte(textOf(grpRes)), &grpOut); err != nil {
+		t.Fatalf("unmarshal bot_group_create: %v (%s)", err, textOf(grpRes))
+	}
+	if len(grpOut.Group.MemberBotIDs) != 3 {
+		t.Fatalf("expected 3 members (reviewer, security, chief), got %v", grpOut.Group.MemberBotIDs)
+	}
+	if grpOut.Kickoff == nil || len(grpOut.Kickoff.WokenBots) != 2 {
+		t.Fatalf("expected kickoff to wake 2 specialists (excluding chief), got %+v", grpOut.Kickoff)
+	}
+	for _, h := range grpOut.Kickoff.WokenBots {
+		if h == chief.Handle {
+			t.Fatalf("kickoff must not wake calling bot @chief: %v", grpOut.Kickoff.WokenBots)
+		}
+	}
+
+	// Verify bot_group_list returns the newly created group.
+	if r := call("bot_group_list", map[string]any{}); r.IsError || !strings.Contains(textOf(r), "Release Review Room") {
+		t.Fatalf("bot_group_list failed: %s", textOf(r))
+	}
+
+	// Wait for both specialists' replies to be auto-captured into the group transcript.
+	deadline := time.Now().Add(15 * time.Second)
+	var botReplies int
+	for time.Now().Before(deadline) {
+		msgs, err := bs.ListGroupMessages(grpOut.Group.ID, 50)
+		if err == nil {
+			botReplies = 0
+			for _, m := range msgs {
+				if m.SenderType == "bot" && m.SenderID != chief.ID {
+					botReplies++
+				}
+			}
+			if botReplies >= 2 {
+				break
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if botReplies < 2 {
+		t.Fatalf("expected >= 2 specialist auto-captured replies in group, got %d", botReplies)
+	}
+
+	// 3. bot_message_bot with wait=true returns specialist reply, and blocks self-messaging.
+	msgRes := call("bot_message_bot", map[string]any{
+		"botId":  "@reviewer",
+		"prompt": "Confirm you are online.",
+		"wait":   true,
+	})
+	if msgRes.IsError {
+		t.Fatalf("bot_message_bot failed: %s", textOf(msgRes))
+	}
+	var msgOut struct {
+		Reply string `json:"reply"`
+	}
+	if err := json.Unmarshal([]byte(textOf(msgRes)), &msgOut); err != nil || strings.TrimSpace(msgOut.Reply) == "" {
+		t.Fatalf("expected non-empty reply from bot_message_bot(wait=true), got %s (err=%v)", textOf(msgRes), err)
+	}
+	if selfRes := call("bot_message_bot", map[string]any{"botId": "@chief", "prompt": "hi"}); !selfRes.IsError {
+		t.Fatalf("expected bot_message_bot to reject self-messaging, got %s", textOf(selfRes))
+	}
+
+	// 4. Read-only look_around role receives bot_group_list but NOT mutating orchestration tools.
+	laAgent, err := am.Create(protocol.CreateAgentRequest{
+		Cwd: chief.Dir,
+		Config: protocol.AgentConfig{
+			Provider: "demo",
+			Labels: map[string]string{
+				"kaji.bot_id":     chief.ID,
+				"kaji.bot_handle": chief.Handle,
+				"kaji.bot_role":   "look_around",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	laNames := srv.ToolNames(laAgent.ID)
+	hasGroupList := false
+	for _, got := range laNames {
+		if got == "bot_group_list" {
+			hasGroupList = true
+		}
+		if got == "bot_create" || got == "bot_group_create" || got == "bot_message_bot" {
+			t.Fatalf("look_around role must not receive mutating orchestration tool %s", got)
+		}
+	}
+	if !hasGroupList {
+		t.Fatalf("look_around role should receive read-only bot_group_list, got %v", laNames)
 	}
 }

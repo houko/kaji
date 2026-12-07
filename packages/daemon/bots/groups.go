@@ -657,9 +657,9 @@ func (s *Service) SendGroupMessage(ctx context.Context, req protocol.BotGroupSen
 		s.deps.OnGroupMessage(msg)
 	}
 
-	targets, allowPass := resolveGroupTargets(g, members, content, replyToMsg, senderType, req.SenderID, hop)
+	targets, allowPass := resolveGroupTargets(g, members, content, replyToMsg, senderType, req.SenderID, hop, req.Kickoff)
 	nextHop := hop + 1
-	if senderType == "owner" {
+	if senderType == "owner" || req.Kickoff {
 		nextHop = 1
 	}
 
@@ -681,12 +681,16 @@ func resolveGroupTargets(
 	senderType string,
 	senderID string,
 	hop int,
+	kickoff bool,
 ) ([]protocol.Bot, bool) {
 	active := make([]protocol.Bot, 0, len(members))
 	activeByHandle := make(map[string]protocol.Bot, len(members))
 	activeByID := make(map[string]protocol.Bot, len(members))
 	for _, m := range members {
 		if m.Paused {
+			continue
+		}
+		if senderType == "bot" && senderID != "" && m.ID == senderID {
 			continue
 		}
 		active = append(active, m)
@@ -699,8 +703,9 @@ func resolveGroupTargets(
 
 	matchedHandles := protocol.MatchGroupMemberMentions(content, active)
 
-	// Bot-originated messages only trigger explicit @mentioned teammates (excluding self) within MaxAutoHops.
-	if senderType == "bot" {
+	// Regular bot-originated messages only trigger explicit @mentioned teammates within MaxAutoHops.
+	// Bot-initiated kickoff messages (e.g. from bot_group_create initialMessage) follow owner routing rules while excluding self.
+	if senderType == "bot" && !kickoff {
 		maxHops := g.EffectiveMaxAutoHops()
 		if maxHops <= 0 || hop >= maxHops {
 			return nil, false
@@ -708,7 +713,7 @@ func resolveGroupTargets(
 		var out []protocol.Bot
 		for _, h := range matchedHandles {
 			mb, ok := activeByHandle[h]
-			if !ok || mb.ID == senderID {
+			if !ok {
 				continue
 			}
 			out = append(out, mb)
@@ -1150,7 +1155,7 @@ func (s *Service) finalizeGroupTurn(ev agent.TurnSettled, tr groupTurnTracker) {
 	}
 
 	// Autonomous Bot-to-Bot @mention handoff (bounded by EffectiveMaxAutoHops).
-	handoffTargets, _ := resolveGroupTargets(g, members, replyText, nil, "bot", mb.ID, tr.hop)
+	handoffTargets, _ := resolveGroupTargets(g, members, replyText, nil, "bot", mb.ID, tr.hop, false)
 	if len(handoffTargets) == 0 {
 		// If the bot explicitly mentioned another teammate but hit the handoff ceiling, post a clear notice.
 		maxHops := g.EffectiveMaxAutoHops()

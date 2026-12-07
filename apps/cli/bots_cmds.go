@@ -26,6 +26,7 @@ func newBotCmd() *cobra.Command {
 		newBotLsCmd(),
 		newBotTemplatesCmd(),
 		newBotCreateCmd(),
+		newBotPrimaryCmd(),
 		newBotInspectCmd(),
 		newBotPauseCmd(true),
 		newBotPauseCmd(false),
@@ -63,6 +64,9 @@ func newBotLsCmd() *cobra.Command {
 						state := "active"
 						if b.Paused {
 							state = "paused"
+						}
+						if b.IsPrimary {
+							state += " (primary)"
 						}
 						rows[i] = []string{
 							b.ID,
@@ -122,7 +126,7 @@ func newBotTemplatesCmd() *cobra.Command {
 func newBotCreateCmd() *cobra.Command {
 	var handle, purpose, templateID, provider, model, perm, upkeep string
 	var lookAroundHours int
-	var noLookAround bool
+	var noLookAround, isPrimary bool
 	cmd := &cobra.Command{
 		Use:   "create [name]",
 		Short: "Create a new bot from scratch or a built-in template",
@@ -137,6 +141,7 @@ func newBotCreateCmd() *cobra.Command {
 				PermissionMode:  protocol.BotPermissionMode(strings.TrimSpace(perm)),
 				LookAroundHours: lookAroundHours,
 				MemoryUpkeep:    protocol.BotMemoryUpkeepFrequency(strings.TrimSpace(upkeep)),
+				IsPrimary:       isPrimary,
 			}
 			if len(args) > 0 {
 				req.Name = strings.TrimSpace(args[0])
@@ -151,7 +156,11 @@ func newBotCreateCmd() *cobra.Command {
 					return err
 				}
 				printOutput(b, func() {
-					fmt.Printf("Created bot %s (@%s, id=%s, dir=%s)\n", b.Name, b.Handle, b.ID, b.Dir)
+					role := ""
+					if b.IsPrimary {
+						role = ", primary=true"
+					}
+					fmt.Printf("Created bot %s (@%s, id=%s%s, dir=%s)\n", b.Name, b.Handle, b.ID, role, b.Dir)
 				})
 				return nil
 			})
@@ -166,6 +175,57 @@ func newBotCreateCmd() *cobra.Command {
 	cmd.Flags().IntVar(&lookAroundHours, "look-around-hours", 0, "Read-only Look Around interval in hours")
 	cmd.Flags().BoolVar(&noLookAround, "no-look-around", false, "Disable periodic Look Around")
 	cmd.Flags().StringVar(&upkeep, "memory-upkeep", "", "Memory upkeep frequency: daily, weekly, off")
+	cmd.Flags().BoolVar(&isPrimary, "primary", false, "Set this bot as the global primary (chief-of-staff) bot")
+	return cmd
+}
+
+func newBotPrimaryCmd() *cobra.Command {
+	var clear bool
+	cmd := &cobra.Command{
+		Use:   "primary [bot-id-or-handle]",
+		Short: "Show, set, or clear the global primary (chief-of-staff) bot",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withClient(cliTimeout, func(ctx context.Context, cl *client.Client) error {
+				if clear {
+					if _, err := cl.SetPrimaryBot(ctx, ""); err != nil {
+						return err
+					}
+					printOutput(map[string]any{"primaryBotId": ""}, func() {
+						fmt.Println("Cleared primary bot")
+					})
+					return nil
+				}
+				if len(args) == 1 {
+					b, err := cl.SetPrimaryBot(ctx, args[0])
+					if err != nil {
+						return err
+					}
+					printOutput(b, func() {
+						fmt.Printf("Primary bot set to %s (@%s, id=%s)\n", b.Name, b.Handle, b.ID)
+					})
+					return nil
+				}
+				list, err := cl.ListBots(ctx)
+				if err != nil {
+					return err
+				}
+				for _, b := range list {
+					if b.IsPrimary {
+						printOutput(b, func() {
+							fmt.Printf("Primary bot: %s (@%s, id=%s)\n", b.Name, b.Handle, b.ID)
+						})
+						return nil
+					}
+				}
+				printOutput(map[string]any{"primaryBotId": ""}, func() {
+					fmt.Println("No primary bot configured")
+				})
+				return nil
+			})
+		},
+	}
+	cmd.Flags().BoolVar(&clear, "clear", false, "Clear the current primary bot")
 	return cmd
 }
 
@@ -184,6 +244,7 @@ func newBotInspectCmd() *cobra.Command {
 					fmt.Printf("ID:          %s\n", b.ID)
 					fmt.Printf("Handle:      @%s\n", b.Handle)
 					fmt.Printf("Name:        %s\n", b.Name)
+					fmt.Printf("Primary:     %v\n", b.IsPrimary)
 					fmt.Printf("Purpose:     %s\n", orDash(b.Purpose))
 					fmt.Printf("Provider:    %s (%s)\n", orDash(b.Provider), orDash(b.Model))
 					fmt.Printf("Permission:  %s\n", b.PermissionMode)

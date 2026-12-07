@@ -2556,6 +2556,12 @@ const (
 	textBotsGroupFileContentPlaceholder
 	textBotsGroupHandoffBadge
 	textBotsGroupWorkEmpty
+	textBotsPrimaryBadge
+	textBotsPrimaryShort
+	textBotsPrimarySwitchLabel
+	textBotsPrimarySwitchDetail
+	textBotsSettingsPrimaryBot
+	textBotsSettingsPrimaryNone
 	numTexts
 )
 
@@ -4464,6 +4470,12 @@ var keyOfText = [numTexts]string{
 	"botsGroupFileContentPlaceholder",
 	"botsGroupHandoffBadge",
 	"botsGroupWorkEmpty",
+	"botsPrimaryBadge",
+	"botsPrimaryShort",
+	"botsPrimarySwitchLabel",
+	"botsPrimarySwitchDetail",
+	"botsSettingsPrimaryBot",
+	"botsSettingsPrimaryNone",
 }
 
 // textsEn are the messages without arguments in en.
@@ -6369,7 +6381,13 @@ var textsEn = i18n.NewTexts(""+
 	"notes.md"+
 	"Shared note or Markdown content..."+
 	"Handoff"+
-	"No group work items yet. Items created by bots during group runs appear here.",
+	"No group work items yet. Items created by bots during group runs appear here."+
+	"Main"+
+	"Main"+
+	"Primary bot"+
+	"Coordinate all other bots, create specialist bots, and start group chats on your behalf."+
+	"Primary bot"+
+	"None",
 	[]uint16{
 		4,
 		7,
@@ -8273,6 +8291,12 @@ var textsEn = i18n.NewTexts(""+
 		34,
 		7,
 		77,
+		4,
+		4,
+		11,
+		88,
+		11,
+		4,
 	})
 
 // textsJa are the messages without arguments in ja.
@@ -10178,7 +10202,13 @@ var textsJa = i18n.NewTexts(""+
 	"notes.md"+
 	"共有メモや Markdown を入力..."+
 	"引き継ぎ"+
-	"グループ作業はまだありません。グループ内でボットが作成したタスクが表示されます。",
+	"グループ作業はまだありません。グループ内でボットが作成したタスクが表示されます。"+
+	"メイン"+
+	"主"+
+	"メインボットに設定"+
+	"他のボットを統括し、専門ボットの作成やグループチャットの立ち上げを行えます。"+
+	"メインボット"+
+	"未設定",
 	[]uint16{
 		4,
 		9,
@@ -12082,6 +12112,12 @@ var textsJa = i18n.NewTexts(""+
 		37,
 		12,
 		120,
+		9,
+		3,
+		27,
+		114,
+		18,
+		9,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
@@ -13987,7 +14023,13 @@ var textsZhHans = i18n.NewTexts(""+
 	"文件名.md"+
 	"输入共享文档或 Markdown 内容..."+
 	"接力"+
-	"暂无群工作项。机器人在群聊中创建的任务与待确认事项会汇总在此。",
+	"暂无群工作项。机器人在群聊中创建的任务与待确认事项会汇总在此。"+
+	"主机器人"+
+	"主"+
+	"设为主机器人"+
+	"可统筹其他机器人、按需新建专家并直接为你创建和发起群聊。"+
+	"默认主机器人"+
+	"未指定",
 	[]uint16{
 		4,
 		12,
@@ -15891,6 +15933,12 @@ var textsZhHans = i18n.NewTexts(""+
 		40,
 		6,
 		93,
+		12,
+		3,
+		18,
+		84,
+		18,
+		9,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -39734,3 +39782,45 @@ func BotsGroupWorkEmpty(cx *core.Scope) string { return For(cx).BotsGroupWorkEmp
 
 // BotsGroupWorkEmpty is the package's BotsGroupWorkEmpty in the language of msgs.
 func (msgs Messages) BotsGroupWorkEmpty() string { return msgs.text(textBotsGroupWorkEmpty) }
+
+// BotsPrimaryBadge says "Main"
+// in the language the app shows under cx.
+func BotsPrimaryBadge(cx *core.Scope) string { return For(cx).BotsPrimaryBadge() }
+
+// BotsPrimaryBadge is the package's BotsPrimaryBadge in the language of msgs.
+func (msgs Messages) BotsPrimaryBadge() string { return msgs.text(textBotsPrimaryBadge) }
+
+// BotsPrimaryShort says "Main"
+// in the language the app shows under cx.
+func BotsPrimaryShort(cx *core.Scope) string { return For(cx).BotsPrimaryShort() }
+
+// BotsPrimaryShort is the package's BotsPrimaryShort in the language of msgs.
+func (msgs Messages) BotsPrimaryShort() string { return msgs.text(textBotsPrimaryShort) }
+
+// BotsPrimarySwitchLabel says "Primary bot"
+// in the language the app shows under cx.
+func BotsPrimarySwitchLabel(cx *core.Scope) string { return For(cx).BotsPrimarySwitchLabel() }
+
+// BotsPrimarySwitchLabel is the package's BotsPrimarySwitchLabel in the language of msgs.
+func (msgs Messages) BotsPrimarySwitchLabel() string { return msgs.text(textBotsPrimarySwitchLabel) }
+
+// BotsPrimarySwitchDetail says "Coordinate all other bots, create specialist bots, and start group chats on your behalf."
+// in the language the app shows under cx.
+func BotsPrimarySwitchDetail(cx *core.Scope) string { return For(cx).BotsPrimarySwitchDetail() }
+
+// BotsPrimarySwitchDetail is the package's BotsPrimarySwitchDetail in the language of msgs.
+func (msgs Messages) BotsPrimarySwitchDetail() string { return msgs.text(textBotsPrimarySwitchDetail) }
+
+// BotsSettingsPrimaryBot says "Primary bot"
+// in the language the app shows under cx.
+func BotsSettingsPrimaryBot(cx *core.Scope) string { return For(cx).BotsSettingsPrimaryBot() }
+
+// BotsSettingsPrimaryBot is the package's BotsSettingsPrimaryBot in the language of msgs.
+func (msgs Messages) BotsSettingsPrimaryBot() string { return msgs.text(textBotsSettingsPrimaryBot) }
+
+// BotsSettingsPrimaryNone says "None"
+// in the language the app shows under cx.
+func BotsSettingsPrimaryNone(cx *core.Scope) string { return For(cx).BotsSettingsPrimaryNone() }
+
+// BotsSettingsPrimaryNone is the package's BotsSettingsPrimaryNone in the language of msgs.
+func (msgs Messages) BotsSettingsPrimaryNone() string { return msgs.text(textBotsSettingsPrimaryNone) }

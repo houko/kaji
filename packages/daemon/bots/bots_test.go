@@ -494,7 +494,7 @@ func TestBotGroupRoutingModesReplyAndHopLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	autoTargets, allowPass := resolveGroupTargets(grp, svc.loadGroupMembers(grp), "How should we index the table?", nil, "owner", "", 0)
+	autoTargets, allowPass := resolveGroupTargets(grp, svc.loadGroupMembers(grp), "How should we index the table?", nil, "owner", "", 0, false)
 	if len(autoTargets) != 2 || !allowPass {
 		t.Fatalf("auto mode targets=%d allowPass=%v, want 2, true", len(autoTargets), allowPass)
 	}
@@ -550,7 +550,6 @@ func TestBotGroupRoutingModesReplyAndHopLimit(t *testing.T) {
 		t.Fatal("expected SendGroupMessage to fail on read-only archived group")
 	}
 }
-
 func TestTruncateExcerptUTF8(t *testing.T) {
 	input := strings.Repeat("中文测试", 10) // 40 runes, 120 bytes
 	got := truncateExcerpt(input, 5)
@@ -562,5 +561,109 @@ func TestTruncateExcerptUTF8(t *testing.T) {
 	}
 	if got := truncateExcerpt("hello", 0); got != "" {
 		t.Fatalf("truncateExcerpt(_, 0) = %q, want empty", got)
+	}
+}
+
+func TestPrimaryBotSetClearDeleteAndKickoffRouting(t *testing.T) {
+	home := t.TempDir()
+	st, err := store.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	var primaryID string
+	svc := NewService(Deps{
+		HomeDir: home,
+		Store:   st,
+		Config: func() protocol.DaemonConfig {
+			return protocol.DaemonConfig{
+				Bots: protocol.BotsConfig{PrimaryBotID: primaryID},
+			}
+		},
+		SetPrimaryBotID: func(botID string) error {
+			primaryID = botID
+			return nil
+		},
+	})
+
+	chief, err := svc.CreateBot(protocol.BotCreateRequest{
+		Name:      "Chief",
+		Handle:    "chief",
+		Purpose:   "Global chief of staff",
+		IsPrimary: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !chief.IsPrimary || primaryID != chief.ID {
+		t.Fatalf("expected chief to be primary, got bot=%+v primaryID=%q", chief, primaryID)
+	}
+
+	rev, err := svc.CreateBot(protocol.BotCreateRequest{Name: "Reviewer", Handle: "reviewer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec, err := svc.CreateBot(protocol.BotCreateRequest{Name: "Security", Handle: "security"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Switch primary by @handle and verify old primary is demoted.
+	promoted, err := svc.SetPrimaryBot("@reviewer")
+	if err != nil || promoted == nil || promoted.ID != rev.ID || !promoted.IsPrimary {
+		t.Fatalf("SetPrimaryBot(@reviewer): bot=%+v err=%v", promoted, err)
+	}
+	chiefAfter, err := svc.GetBot(chief.ID)
+	if err != nil || chiefAfter.IsPrimary {
+		t.Fatalf("expected chief demoted after switch, got %+v err=%v", chiefAfter, err)
+	}
+
+	// Deleting the current primary bot automatically clears PrimaryBotID.
+	if err := svc.DeleteBot(rev.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if primaryID != "" {
+		t.Fatalf("expected primaryID cleared after deleting primary bot, got %q", primaryID)
+	}
+
+	// Re-promote chief and verify prompt + live roster + kickoff routing.
+	if _, err := svc.SetPrimaryBot(chief.ID); err != nil {
+		t.Fatal(err)
+	}
+	chiefRefreshed, err := svc.GetBot(chief.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sysPrompt := BuildBotSystemPrompt(chiefRefreshed, protocol.BotMemorySnapshot{})
+	if !strings.Contains(sysPrompt, "Primary Bot (Chief-of-Staff)") || !strings.Contains(sysPrompt, "bot_group_create") {
+		t.Fatalf("expected primary bot orchestration instructions in system prompt, got:\n%s", sysPrompt)
+	}
+
+	grp, err := svc.UpsertGroup(protocol.BotGroup{
+		Name:         "Audit Squad",
+		MemberBotIDs: []string{chief.ID, sec.ID},
+		RoutingMode:  protocol.BotGroupRoutingAll,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	botsList, _ := svc.ListBots()
+	groupsList, _ := svc.ListGroups()
+	roster := BuildPrimaryBotLiveRoster(chiefRefreshed, botsList, groupsList)
+	if !strings.Contains(roster, "@security") || !strings.Contains(roster, "Audit Squad") {
+		t.Fatalf("expected live roster to include @security and Audit Squad, got:\n%s", roster)
+	}
+
+	// Kickoff message sent by chief wakes non-sender active members without waking chief itself.
+	targets, allowPass := resolveGroupTargets(grp, svc.loadGroupMembers(grp), "Start security review now", nil, "bot", chief.ID, 0, true)
+	if len(targets) != 1 || targets[0].ID != sec.ID || allowPass {
+		t.Fatalf("expected kickoff routing to wake only @security, got targets=%+v allowPass=%v", targets, allowPass)
+	}
+
+	// Clearing primary bot leaves none selected.
+	cleared, err := svc.SetPrimaryBot("")
+	if err != nil || cleared != nil || primaryID != "" {
+		t.Fatalf("SetPrimaryBot(clear): bot=%+v primaryID=%q err=%v", cleared, primaryID, err)
 	}
 }

@@ -4462,3 +4462,15 @@ botsGroupHandoffBadge:
   message: Handoff
 botsGroupWorkEmpty:
   message: No group work items yet. Items created by bots during group runs appear here.
+botsPrimaryBadge:
+  message: Main
+botsPrimaryShort:
+  message: Main
+botsPrimarySwitchLabel:
+  message: Primary bot
+botsPrimarySwitchDetail:
+  message: Coordinate all other bots, create specialist bots, and start group chats on your behalf.
+botsSettingsPrimaryBot:
+  message: Primary bot
+botsSettingsPrimaryNone:
+  message: None

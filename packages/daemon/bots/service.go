@@ -29,6 +29,7 @@ type Deps struct {
 	Store           *store.Store
 	Agents          *agent.Manager
 	Config          func() protocol.DaemonConfig
+	SetPrimaryBotID func(botID string) error
 	BaseURL         func() string
 	CreateWorkspace func(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error)
 	CreateSchedule  func(sc protocol.Schedule) (protocol.Schedule, error)
@@ -45,9 +46,10 @@ type Deps struct {
 type Service struct {
 	deps Deps
 
-	mu     sync.Mutex
-	stopCh chan struct{}
-	doneCh chan struct{}
+	mu              sync.Mutex
+	stopCh          chan struct{}
+	doneCh          chan struct{}
+	primaryFallback string // used only when deps.SetPrimaryBotID is nil (unit tests)
 
 	groupMu           sync.Mutex
 	groupTurns        map[string]*groupTurnTracker // agentID -> active group turn
@@ -165,10 +167,69 @@ func (s *Service) defaultConfig() protocol.DaemonConfig {
 	return s.deps.Config()
 }
 
+func (s *Service) primaryBotID() string {
+	if s.deps.Config != nil {
+		if id := strings.TrimSpace(s.deps.Config().Bots.PrimaryBotID); id != "" {
+			return id
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.primaryFallback
+}
+
+func (s *Service) enrichBot(b *protocol.Bot) {
+	if b == nil {
+		return
+	}
+	pid := s.primaryBotID()
+	b.IsPrimary = pid != "" && b.ID == pid
+}
+
 func (s *Service) emitBot(bot *protocol.Bot, id string, deleted bool) {
+	if bot != nil {
+		s.enrichBot(bot)
+	}
 	if s.deps.OnBotChanged != nil {
 		s.deps.OnBotChanged(protocol.BotChangedEvent{BotID: id, Deleted: deleted, Bot: bot})
 	}
+}
+
+// SetPrimaryBot designates one bot as the global Main / Chief-of-Staff bot, or clears it when idOrHandle is empty.
+func (s *Service) SetPrimaryBot(idOrHandle string) (*protocol.Bot, error) {
+	prevID := s.primaryBotID()
+	var target *protocol.Bot
+	newID := ""
+	if trimmed := strings.TrimSpace(idOrHandle); trimmed != "" {
+		b, err := s.GetBot(trimmed)
+		if err != nil {
+			return nil, err
+		}
+		newID = b.ID
+		target = &b
+	}
+
+	if s.deps.SetPrimaryBotID != nil {
+		if err := s.deps.SetPrimaryBotID(newID); err != nil {
+			return nil, err
+		}
+	} else {
+		s.mu.Lock()
+		s.primaryFallback = newID
+		s.mu.Unlock()
+	}
+
+	if prevID != "" && prevID != newID {
+		if oldBot, err := s.GetBot(prevID); err == nil {
+			oldBot.IsPrimary = false
+			s.emitBot(&oldBot, oldBot.ID, false)
+		}
+	}
+	if target != nil {
+		target.IsPrimary = true
+		s.emitBot(target, target.ID, false)
+	}
+	return target, nil
 }
 
 // Templates returns all 24 built-in Orca bot templates.
@@ -176,7 +237,7 @@ func (s *Service) Templates() []protocol.BotTemplate {
 	return BuiltinTemplates()
 }
 
-// ListBots returns all persisted bots enriched with active worker and item counts.
+// ListBots returns all persisted bots enriched with active worker counts and primary status.
 func (s *Service) ListBots() ([]protocol.Bot, error) {
 	list, err := s.deps.Store.ListBots()
 	if err != nil {
@@ -194,6 +255,9 @@ func (s *Service) ListBots() ([]protocol.Bot, error) {
 			list[i].ActiveWorkers = workersByBot[list[i].ID]
 		}
 	}
+	for i := range list {
+		s.enrichBot(&list[i])
+	}
 	return list, nil
 }
 
@@ -206,6 +270,7 @@ func (s *Service) GetBot(idOrHandle string) (protocol.Bot, error) {
 	if !ok {
 		return protocol.Bot{}, fmt.Errorf("bot %q not found", idOrHandle)
 	}
+	s.enrichBot(&b)
 	return b, nil
 }
 
@@ -372,6 +437,11 @@ func (s *Service) CreateBot(req protocol.BotCreateRequest) (protocol.Bot, error)
 		}
 	}
 
+	if req.IsPrimary {
+		if _, err := s.SetPrimaryBot(saved.ID); err == nil {
+			saved.IsPrimary = true
+		}
+	}
 	s.emitBot(&saved, saved.ID, false)
 	return saved, nil
 }
@@ -431,6 +501,9 @@ func (s *Service) DeleteBot(idOrHandle string, removeFiles bool) error {
 	}
 	if err := s.deps.Store.DeleteBot(b.ID); err != nil {
 		return err
+	}
+	if s.primaryBotID() == b.ID {
+		_, _ = s.SetPrimaryBot("")
 	}
 	if removeFiles && b.Dir != "" {
 		_ = os.RemoveAll(b.Dir)
@@ -620,15 +693,25 @@ func (s *Service) Chat(ctx context.Context, req protocol.BotChatRequest) (protoc
 	}
 	sysPrompt := BuildBotSystemPrompt(b, snap)
 	turnPrompt := BuildBotTurnPrompt(b, req.Prompt, req.Source, req.AskedBy, req.UntrustedInput)
+	if b.IsPrimary && !req.UntrustedInput {
+		allBots, _ := s.ListBots()
+		allGroups, _ := s.ListGroups()
+		turnPrompt = BuildPrimaryBotLiveRoster(b, allBots, allGroups) + "\n\n" + turnPrompt
+	}
 
 	var ag protocol.AgentSnapshot
 	reused := false
 	wantMode := mapBotPermToAgentMode(b.PermissionMode)
+	wantPrimaryLabel := "false"
+	if b.IsPrimary {
+		wantPrimaryLabel = "true"
+	}
 	if !req.NewChat && b.HomeAgentID != "" {
 		if existing, ok := s.deps.Agents.Get(b.HomeAgentID); ok && !existing.Archived &&
 			existing.Provider == b.Provider &&
 			existing.Model == b.Model &&
-			existing.Mode == wantMode {
+			existing.Mode == wantMode &&
+			existing.Labels["kaji.bot_is_primary"] == wantPrimaryLabel {
 			sent, sendErr := s.deps.Agents.SendMessage(protocol.SendAgentMessageRequest{
 				AgentID:            existing.ID,
 				Text:               turnPrompt,
@@ -643,9 +726,10 @@ func (s *Service) Chat(ctx context.Context, req protocol.BotChatRequest) (protoc
 
 	if !reused {
 		labels := map[string]string{
-			"kaji.bot_id":     b.ID,
-			"kaji.bot_handle": b.Handle,
-			"kaji.bot_role":   "home",
+			"kaji.bot_id":         b.ID,
+			"kaji.bot_handle":     b.Handle,
+			"kaji.bot_role":       "home",
+			"kaji.bot_is_primary": wantPrimaryLabel,
 		}
 		if req.ItemID != "" {
 			labels["kaji.bot_item_id"] = req.ItemID
@@ -674,6 +758,46 @@ func (s *Service) Chat(ctx context.Context, req protocol.BotChatRequest) (protoc
 	}
 
 	return protocol.BotChatResponse{Bot: b, Agent: ag, ItemID: req.ItemID}, nil
+}
+
+// MessageBot lets one bot (typically the Primary Bot) delegate a task or ask another bot directly,
+// optionally waiting for the target bot's reply.
+func (s *Service) MessageBot(ctx context.Context, callerBotID, targetIDOrHandle, prompt string, newChat, wait bool) (protocol.BotChatResponse, string, error) {
+	target, err := s.GetBot(targetIDOrHandle)
+	if err != nil {
+		return protocol.BotChatResponse{}, "", err
+	}
+	if callerBotID != "" && target.ID == callerBotID {
+		return protocol.BotChatResponse{}, "", errors.New("a bot cannot message itself")
+	}
+	source := "bot"
+	askedBy := ""
+	if callerBotID != "" {
+		if caller, err := s.GetBot(callerBotID); err == nil {
+			source = "bot:" + caller.Handle
+			askedBy = caller.Name
+		}
+	}
+	res, err := s.Chat(ctx, protocol.BotChatRequest{
+		BotID:   target.ID,
+		Prompt:  prompt,
+		NewChat: newChat,
+		Source:  source,
+		AskedBy: askedBy,
+	})
+	if err != nil {
+		return protocol.BotChatResponse{}, "", err
+	}
+	if !wait || s.deps.Agents == nil {
+		return res, "", nil
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	waitRes, waitErr := s.deps.Agents.WaitForFinish(waitCtx, res.Agent.ID)
+	if waitErr != nil {
+		return res, "", nil
+	}
+	return res, strings.TrimSpace(waitRes.LastMessage), nil
 }
 
 // SpawnWorker delegates code changes from a bot into an isolated git worktree workspace and worker agent.

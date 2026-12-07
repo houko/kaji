@@ -18,6 +18,8 @@ const (
 	MsgBotCreateResp       = "bot.create.response"
 	MsgBotUpdateReq        = "bot.update.request"
 	MsgBotUpdateResp       = "bot.update.response"
+	MsgBotSetPrimaryReq    = "bot.primary.set.request"
+	MsgBotSetPrimaryResp   = "bot.primary.set.response"
 	MsgBotDeleteReq        = "bot.delete.request"
 	MsgBotDeleteResp       = "bot.delete.response"
 	MsgBotTemplatesReq     = "bot.templates.request"
@@ -173,6 +175,8 @@ const (
 type BotsConfig struct {
 	// Disabled turns off the Bots feature globally (hiding Bots in UI and pausing bot runs without deleting bot folders).
 	Disabled bool `json:"disabled,omitempty" yaml:"disabled,omitempty"`
+	// PrimaryBotID identifies the optional global Main / Chief-of-Staff bot that can orchestrate other bots and create groups.
+	PrimaryBotID string `json:"primaryBotId,omitempty" yaml:"primary_bot_id,omitempty"`
 	// DefaultPermissionMode is applied to new bots when unspecified ("ask", "accept_edits", "auto", "full").
 	DefaultPermissionMode BotPermissionMode `json:"defaultPermissionMode,omitempty" yaml:"default_permission_mode,omitempty"`
 	// DefaultLookAroundHours sets the default read-only Look Around interval in hours (default 4, 0 disables).
@@ -229,6 +233,7 @@ type Bot struct {
 	Model              string                   `json:"model,omitempty"`
 	PermissionMode     BotPermissionMode        `json:"permissionMode"`
 	Paused             bool                     `json:"paused,omitempty"`
+	IsPrimary          bool                     `json:"isPrimary,omitempty"`
 	TemplateID         string                   `json:"templateId,omitempty"`
 	Dir                string                   `json:"dir,omitempty"`
 	HomeAgentID        string                   `json:"homeAgentId,omitempty"`
@@ -297,6 +302,7 @@ type BotCreateRequest struct {
 	LookAroundEnabled *bool                    `json:"lookAroundEnabled,omitempty"`
 	LookAroundHours   int                      `json:"lookAroundHours,omitempty"`
 	MemoryUpkeep      BotMemoryUpkeepFrequency `json:"memoryUpkeep,omitempty"`
+	IsPrimary         bool                     `json:"isPrimary,omitempty"`
 }
 
 // BotUpdateRequest updates an existing bot's profile, runtime, or proactive settings.
@@ -616,6 +622,8 @@ type BotGroupSendRequest struct {
 	ItemID     string `json:"itemId,omitempty"`
 	ReplyToID  string `json:"replyToId,omitempty"`
 	Hop        int    `json:"hop,omitempty"`
+	// Kickoff lets a bot-initiated group creation kickoff obey @all and routingMode without waking the sender itself.
+	Kickoff bool `json:"kickoff,omitempty"`
 }
 
 // BotGroupSendResponse returns the posted message and the member bots woken by routing or @mentions.

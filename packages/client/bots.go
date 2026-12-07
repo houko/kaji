@@ -44,6 +44,17 @@ func (c *Client) DeleteBot(ctx context.Context, idOrHandle string, removeFiles b
 	}, nil)
 }
 
+// SetPrimaryBot designates idOrHandle as the global primary (chief-of-staff) bot,
+// or clears the primary bot when idOrHandle is empty.
+func (c *Client) SetPrimaryBot(ctx context.Context, idOrHandle string) (*protocol.Bot, error) {
+	var out struct {
+		Bot          *protocol.Bot `json:"bot"`
+		PrimaryBotID string        `json:"primaryBotId"`
+	}
+	err := c.Call(ctx, protocol.MsgBotSetPrimaryReq, map[string]any{"botId": idOrHandle}, &out)
+	return out.Bot, err
+}
+
 // ListBotTemplates returns all 24 built-in Orca bot templates.
 func (c *Client) ListBotTemplates(ctx context.Context) ([]protocol.BotTemplate, error) {
 	var out struct {

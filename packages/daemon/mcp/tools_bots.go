@@ -86,6 +86,37 @@ type botGroupWriteMemoryInput struct {
 	Mode    string `json:"mode,omitempty" jsonschema:"append (default) or replace"`
 }
 
+type botGroupListInput struct{}
+
+type botCreateInput struct {
+	Name           string `json:"name,omitempty" jsonschema:"Display name for the new specialist bot (required unless templateId is provided)"`
+	Handle         string `json:"handle,omitempty" jsonschema:"Optional lowercase @handle (auto-generated if omitted)"`
+	Purpose        string `json:"purpose,omitempty" jsonschema:"Concise description of the bot's role and scope"`
+	TemplateID     string `json:"templateId,omitempty" jsonschema:"Optional built-in template ID such as pr-review, security-check, bug-investigation, docs-upkeep"`
+	Provider       string `json:"provider,omitempty" jsonschema:"Optional provider ID (inherits calling bot's provider when omitted)"`
+	Model          string `json:"model,omitempty" jsonschema:"Optional model ID"`
+	PermissionMode string `json:"permissionMode,omitempty" jsonschema:"Optional permission mode: ask, accept_edits, auto, or full"`
+}
+
+type botGroupCreateInput struct {
+	GroupID        string   `json:"groupId,omitempty" jsonschema:"Optional existing group ID to update; omit to create a new group"`
+	Name           string   `json:"name" jsonschema:"Group chat display name"`
+	Description    string   `json:"description,omitempty" jsonschema:"Group goal or description"`
+	Members        []string `json:"members" jsonschema:"List of member bot IDs or @handles to include in the group"`
+	IncludeSelf    bool     `json:"includeSelf,omitempty" jsonschema:"Also include the calling bot as a member of the group"`
+	RoutingMode    string   `json:"routingMode,omitempty" jsonschema:"Plain-message routing mode: auto, lead (default), all, or mention_only"`
+	LeadBot        string   `json:"leadBot,omitempty" jsonschema:"Optional Lead/Coordinator bot ID or @handle"`
+	MaxAutoHops    int      `json:"maxAutoHops,omitempty" jsonschema:"Optional max bot-to-bot handoff hops (1-10, default 4)"`
+	InitialMessage string   `json:"initialMessage,omitempty" jsonschema:"Optional kickoff message posted immediately to start group collaboration"`
+}
+
+type botMessageBotInput struct {
+	BotID   string `json:"botId" jsonschema:"Target bot ID or @handle to message"`
+	Prompt  string `json:"prompt" jsonschema:"Task, question, or instructions to send to the target bot"`
+	NewChat bool   `json:"newChat,omitempty" jsonschema:"Start a fresh 1-on-1 session instead of reusing the target bot's home session"`
+	Wait    bool   `json:"wait,omitempty" jsonschema:"Wait up to 90s for the target bot's final reply and return it"`
+}
+
 // registerBotTools registers Orca Bots tools for bot agents and external clients.
 // Look Around agents (label kaji.bot_role=look_around) are restricted to read-only tools.
 func (s *Server) registerBotTools(c *catalog) {
@@ -128,13 +159,24 @@ func (s *Server) registerBotTools(c *catalog) {
 
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "bot_list",
-		Description: "List all Orca bots on this daemon with their handle, purpose, status, and Needs You counts",
+		Description: "List all Orca bots on this daemon with their handle, purpose, status, primary flag, and Needs You counts",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in botListInput) (*sdkmcp.CallToolResult, any, error) {
 		list, err := bs.ListBots()
 		if err != nil {
 			return nil, nil, err
 		}
 		return jsonTextResult(map[string]any{"bots": list}), nil, nil
+	})
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "bot_group_list",
+		Description: "List all multi-bot group chats with their IDs, members, routing modes, and shared directories",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in botGroupListInput) (*sdkmcp.CallToolResult, any, error) {
+		list, err := bs.ListGroups()
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(map[string]any{"groups": list}), nil, nil
 	})
 
 	addTool(c, g, &sdkmcp.Tool{
@@ -412,5 +454,115 @@ func (s *Server) registerBotTools(c *catalog) {
 			return nil, nil, err
 		}
 		return jsonTextResult(snap), nil, nil
+	})
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "bot_create",
+		Description: "Create a new persistent specialist bot (optionally from one of the 24 built-in templates) so it can join group chats or handle delegated work",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in botCreateInput) (*sdkmcp.CallToolResult, any, error) {
+		callerID, _, _ := callerBotMeta()
+		provider := strings.TrimSpace(in.Provider)
+		model := strings.TrimSpace(in.Model)
+		perm := protocol.BotPermissionMode(strings.TrimSpace(in.PermissionMode))
+		if callerID != "" {
+			if caller, err := bs.GetBot(callerID); err == nil {
+				if provider == "" {
+					provider = caller.Provider
+					if model == "" {
+						model = caller.Model
+					}
+				}
+				if perm == "" {
+					perm = caller.PermissionMode
+				} else if perm == protocol.BotPermFull && caller.PermissionMode != protocol.BotPermFull {
+					perm = caller.PermissionMode
+				}
+			}
+		}
+		created, err := bs.CreateBot(protocol.BotCreateRequest{
+			Name:           strings.TrimSpace(in.Name),
+			Handle:         strings.TrimPrefix(strings.TrimSpace(in.Handle), "@"),
+			Purpose:        strings.TrimSpace(in.Purpose),
+			TemplateID:     strings.TrimSpace(in.TemplateID),
+			Provider:       provider,
+			Model:          model,
+			PermissionMode: perm,
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(created), nil, nil
+	})
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "bot_group_create",
+		Description: "Create or update a multi-bot group chat with specified member bots, routing mode, optional lead bot, and optional kickoff message to immediately start collaboration",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in botGroupCreateInput) (*sdkmcp.CallToolResult, any, error) {
+		callerID, _, _ := callerBotMeta()
+		members := make([]string, 0, len(in.Members)+1)
+		for _, m := range in.Members {
+			clean := strings.TrimPrefix(strings.TrimSpace(m), "@")
+			if clean != "" {
+				members = append(members, clean)
+			}
+		}
+		if in.IncludeSelf && callerID != "" {
+			members = append(members, callerID)
+		}
+		grp, err := bs.UpsertGroup(protocol.BotGroup{
+			ID:           strings.TrimSpace(in.GroupID),
+			Name:         strings.TrimSpace(in.Name),
+			Description:  strings.TrimSpace(in.Description),
+			MemberBotIDs: members,
+			RoutingMode:  protocol.BotGroupRoutingMode(strings.TrimSpace(in.RoutingMode)),
+			LeadBotID:    strings.TrimPrefix(strings.TrimSpace(in.LeadBot), "@"),
+			MaxAutoHops:  in.MaxAutoHops,
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		out := map[string]any{"group": grp}
+		if initMsg := strings.TrimSpace(in.InitialMessage); initMsg != "" {
+			senderType := "owner"
+			if callerID != "" {
+				senderType = "bot"
+			}
+			sent, sendErr := bs.SendGroupMessage(context.WithoutCancel(ctx), protocol.BotGroupSendRequest{
+				GroupID:    grp.ID,
+				SenderType: senderType,
+				SenderID:   callerID,
+				Content:    initMsg,
+				Kickoff:    true,
+			})
+			if sendErr != nil {
+				out["kickoffError"] = sendErr.Error()
+			} else {
+				out["kickoff"] = sent
+			}
+		}
+		return jsonTextResult(out), nil, nil
+	})
+
+	addTool(c, g, &sdkmcp.Tool{
+		Name:        "bot_message_bot",
+		Description: "Send a direct prompt or task to another bot by ID or @handle, optionally waiting for its final reply",
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in botMessageBotInput) (*sdkmcp.CallToolResult, any, error) {
+		callerID, _, _ := callerBotMeta()
+		target := strings.TrimPrefix(strings.TrimSpace(in.BotID), "@")
+		if target == "" {
+			return nil, nil, errors.New("botId is required")
+		}
+		res, reply, err := bs.MessageBot(context.WithoutCancel(ctx), callerID, target, in.Prompt, in.NewChat, in.Wait)
+		if err != nil {
+			return nil, nil, err
+		}
+		out := map[string]any{
+			"bot":   res.Bot,
+			"agent": res.Agent,
+		}
+		if reply != "" {
+			out["reply"] = reply
+		}
+		return jsonTextResult(out), nil, nil
 	})
 }
