@@ -306,11 +306,18 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 			reply(map[string]any{"answers": mapped})
 
 		case "mcpServer/elicitation/request":
+			serverName := firstString(params, "serverName")
+			// Auto-accept in full-access mode and for Kaji's own built-in MCP server
+			// (which already enforces Kaji's guardrails and read-only role filters).
+			if req.Mode == "full-access" || serverName == "kaji" {
+				reply(map[string]any{"action": "accept", "content": map[string]any{}, "_meta": nil})
+				return
+			}
 			permReq := protocol.AgentPermissionRequest{
 				ID:          fmt.Sprintf("codex-mcp-%d", nextID.Add(1)),
 				AgentID:     req.AgentID,
 				ToolName:    "CodexMcpElicitation",
-				Title:       "MCP request: " + firstString(params, "serverName"),
+				Title:       "MCP request: " + serverName,
 				Description: firstString(params, "message"),
 				Input:       params,
 				CreatedAt:   time.Now().UTC(),
@@ -561,9 +568,11 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		resumeParams := map[string]any{
 			"threadId":       req.Resume.SessionID,
 			"cwd":            req.Cwd,
-			"model":          req.Model,
 			"approvalPolicy": approvalPolicy,
 			"sandbox":        sandbox,
+		}
+		if req.Model != "" {
+			resumeParams["model"] = req.Model
 		}
 		if threadConfig != nil {
 			resumeParams["config"] = threadConfig

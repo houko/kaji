@@ -3,6 +3,7 @@
 package bots
 
 import (
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -178,17 +179,9 @@ func ScanImportDir(req protocol.BotImportScanRequest) (protocol.BotImportPlan, e
 					Content: cleaned,
 				})
 			case strings.Contains(lowerRel, "schedules") || strings.Contains(lowerRel, "cron"):
-				matches := cronLineRe.FindAllStringSubmatch(cleaned, -1)
-				if len(matches) > 0 {
-					for _, m := range matches {
-						plan.ComesOver = append(plan.ComesOver, protocol.BotImportEntry{
-							Kind:    "schedule",
-							Label:   strings.TrimSpace(m[1]),
-							Source:  rel,
-							Detail:  "Imported paused schedule",
-							Content: strings.TrimSpace(m[2]),
-						})
-					}
+				parsed := parseImportedSchedules(cleaned, rel)
+				if len(parsed) > 0 {
+					plan.ComesOver = append(plan.ComesOver, parsed...)
 				} else {
 					plan.ComesOver = append(plan.ComesOver, protocol.BotImportEntry{
 						Kind:    "topic",
@@ -253,6 +246,69 @@ func ScanImportDir(req protocol.BotImportScanRequest) (protocol.BotImportPlan, e
 	plan.Changes = append(plan.Changes, "Imported automations arrive paused so the old bot and new bot never run the same job twice.")
 	plan.Changes = append(plan.Changes, "Reconnect Slack, GitHub, Linear, or Google in Kaji's Connectors tab after import.")
 	return plan, nil
+}
+
+// parseImportedSchedules extracts cron schedules from either plain-text cron
+// lines or JSON schedule arrays/objects (such as schedules.json).
+func parseImportedSchedules(cleaned, rel string) []protocol.BotImportEntry {
+	var out []protocol.BotImportEntry
+	trimmed := strings.TrimSpace(cleaned)
+	if strings.HasPrefix(trimmed, "[") || strings.HasPrefix(trimmed, "{") {
+		type rawSched struct {
+			Name     string `json:"name"`
+			What     string `json:"what"`
+			Cron     string `json:"cron"`
+			Schedule string `json:"schedule"`
+			Prompt   string `json:"prompt"`
+			Task     string `json:"task"`
+		}
+		var list []rawSched
+		if err := json.Unmarshal([]byte(trimmed), &list); err != nil {
+			var wrapper struct {
+				Schedules []rawSched `json:"schedules"`
+				Jobs      []rawSched `json:"jobs"`
+			}
+			if err2 := json.Unmarshal([]byte(trimmed), &wrapper); err2 == nil {
+				list = append(wrapper.Schedules, wrapper.Jobs...)
+			}
+		}
+		for _, item := range list {
+			cronExpr := strings.TrimSpace(item.Cron)
+			if cronExpr == "" {
+				cronExpr = strings.TrimSpace(item.Schedule)
+			}
+			prompt := strings.TrimSpace(item.Prompt)
+			if prompt == "" {
+				prompt = strings.TrimSpace(item.Task)
+			}
+			if prompt == "" {
+				prompt = strings.TrimSpace(firstNonEmpty(item.Name, item.What))
+			}
+			if cronExpr == "" || prompt == "" {
+				continue
+			}
+			out = append(out, protocol.BotImportEntry{
+				Kind:    "schedule",
+				Label:   cronExpr,
+				Source:  rel,
+				Detail:  "Imported paused schedule",
+				Content: prompt,
+			})
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	for _, m := range cronLineRe.FindAllStringSubmatch(cleaned, -1) {
+		out = append(out, protocol.BotImportEntry{
+			Kind:    "schedule",
+			Label:   strings.TrimSpace(m[1]),
+			Source:  rel,
+			Detail:  "Imported paused schedule",
+			Content: strings.TrimSpace(m[2]),
+		})
+	}
+	return out
 }
 
 func titleFromSlug(s string) string {

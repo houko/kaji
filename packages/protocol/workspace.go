@@ -305,6 +305,7 @@ type Schedule struct {
 	ID          string     `json:"id"`
 	Name        string     `json:"name"`
 	Cron        string     `json:"cron"`
+	BotID       string     `json:"botId,omitempty"`
 	WorkspaceID string     `json:"workspaceId,omitempty"`
 	Cwd         string     `json:"cwd"`
 	Provider    string     `json:"provider"`

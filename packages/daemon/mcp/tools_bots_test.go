@@ -125,6 +125,13 @@ func TestMCPBotToolsEndToEnd(t *testing.T) {
 	if r := call("bot_write_memory", map[string]any{"content": "# Memory\n- Release on Tuesdays.\n"}); r.IsError {
 		t.Fatalf("bot_write_memory failed: %s", textOf(r))
 	}
+	// Appending a single note must preserve existing MEMORY.md entries instead of wiping them.
+	if r := call("bot_write_memory", map[string]any{"content": "Always check Go race conditions."}); r.IsError {
+		t.Fatalf("bot_write_memory append failed: %s", textOf(r))
+	}
+	if memSnap, err := bs.GetMemory(b1.ID); err != nil || !strings.Contains(memSnap.Memory, "Release on Tuesdays.") || !strings.Contains(memSnap.Memory, "Always check Go race conditions.") {
+		t.Fatalf("expected bot_write_memory to preserve prior memory and append new note, got err=%v memory=%q", err, memSnap.Memory)
+	}
 	if r := call("bot_write_memory", map[string]any{"topic": "deploy-rules", "content": "Always run smoke tests."}); r.IsError {
 		t.Fatalf("bot_write_memory topic failed: %s", textOf(r))
 	}

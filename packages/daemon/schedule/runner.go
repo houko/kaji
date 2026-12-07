@@ -71,6 +71,8 @@ type Runner struct {
 	onRunActivity func(runID string, active bool)
 	// prTriggers polls the change requests of schedules with a PR trigger; nil until SetPRTriggers.
 	prTriggers PRTriggers
+	// botChat routes bot-owned schedules (sc.BotID != "") through the bot service so SOUL.md, MEMORY.md, and bot MCP tools apply.
+	botChat func(ctx context.Context, botID, prompt, source string) (string, error)
 	// restartHold defers due runs and refuses manual ones while the daemon settles for a restart.
 	restartHold bool
 
@@ -147,6 +149,14 @@ func (r *Runner) SetWorkspaceOps(ops WorkspaceOps) {
 func (r *Runner) SetNotifyAvailable(fn func(providerID, agentID string) bool) {
 	r.mu.Lock()
 	r.notifiable = fn
+	r.mu.Unlock()
+}
+
+// SetBotChat installs the callback that dispatches bot-owned schedules (sc.BotID != "")
+// through the bot's home session so its SOUL.md, MEMORY.md, and bot MCP tools apply.
+func (r *Runner) SetBotChat(fn func(ctx context.Context, botID, prompt, source string) (string, error)) {
+	r.mu.Lock()
+	r.botChat = fn
 	r.mu.Unlock()
 }
 
@@ -844,9 +854,14 @@ func (r *Runner) start(sc protocol.Schedule, manual, takeEvent bool) (protocol.S
 
 // dispatch starts the run's agent (or prompts the heartbeat target) and awaits its turn in the background.
 func (r *Runner) dispatch(sc protocol.Schedule, run protocol.ScheduleRun, ops WorkspaceOps) protocol.ScheduleRun {
+	r.mu.Lock()
+	botChat := r.botChat
+	r.mu.Unlock()
 	var agentID string
 	var err error
-	if sc.TargetsAgent() {
+	if sc.BotID != "" && botChat != nil {
+		agentID, err = botChat(r.ctx, sc.BotID, runPrompt(sc, run), "schedule:"+sc.ID)
+	} else if sc.TargetsAgent() {
 		agentID, err = r.promptTargetAgent(sc, run)
 	} else {
 		agentID, err = r.launchNewAgent(sc, &run, ops)
