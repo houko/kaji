@@ -1065,6 +1065,7 @@ const (
 	textSkillsSubtitle
 	textSkillsEmpty
 	textVoiceTitle
+	textVoiceSettingsSaved
 	textVoiceSubtitle
 	textVoiceModeToggle
 	textVoiceServerSTTToggle
@@ -2979,6 +2980,7 @@ var keyOfText = [numTexts]string{
 	"skillsSubtitle",
 	"skillsEmpty",
 	"voiceTitle",
+	"voiceSettingsSaved",
 	"voiceSubtitle",
 	"voiceModeToggle",
 	"voiceServerSTTToggle",
@@ -4891,6 +4893,7 @@ var textsEn = i18n.NewTexts(""+
 	"SKILL.md skills loaded from workspace, ~/.claude/skills, ~/.codex/skills, and built-ins."+
 	"No skills discovered for this workspace."+
 	"Voice, Dictation & Two-Way Speech"+
+	"Voice settings saved"+
 	"Configure live dictation (native OS speech or microphone + Whisper STT) and text-to-speech playback."+
 	"Two-way voice mode (auto-send dictation & speak replies)"+
 	"Prefer microphone + server Whisper STT"+
@@ -6800,6 +6803,7 @@ var textsEn = i18n.NewTexts(""+
 		88,
 		40,
 		33,
+		20,
 		100,
 		56,
 		38,
@@ -8712,6 +8716,7 @@ var textsJa = i18n.NewTexts(""+
 	"ワークスペース・~/.claude/skills・~/.codex/skills・組み込みから読み込まれた SKILL.md。"+
 	"このワークスペースでスキルが見つかりませんでした。"+
 	"音声・ディクテーション・双方向会話"+
+	"音声設定を保存しました"+
 	"リアルタイム音声入力（OS ネイティブまたはマイク＋Whisper STT）と音声読み上げを設定します。"+
 	"双方向音声モード（自動送信と応答の読み上げ）"+
 	"マイク＋サーバー Whisper STT を優先"+
@@ -10621,6 +10626,7 @@ var textsJa = i18n.NewTexts(""+
 		109,
 		75,
 		51,
+		33,
 		128,
 		66,
 		46,
@@ -12533,6 +12539,7 @@ var textsZhHans = i18n.NewTexts(""+
 	"从当前工作区、~/.claude/skills、~/.codex/skills 及内置目录加载的 SKILL.md 技能。"+
 	"当前工作区未发现技能。"+
 	"语音、听写与双工对话"+
+	"语音设置已保存"+
 	"配置实时听写（系统原生语音识别或麦克风 + Whisper STT）及语音合成播放。"+
 	"双工语音模式（听写自动发送并朗读回复）"+
 	"优先使用麦克风 + 服务端 Whisper STT"+
@@ -14442,6 +14449,7 @@ var textsZhHans = i18n.NewTexts(""+
 		99,
 		33,
 		30,
+		21,
 		98,
 		57,
 		45,
@@ -22094,6 +22102,13 @@ func VoiceTitle(cx *core.Scope) string { return For(cx).VoiceTitle() }
 
 // VoiceTitle is the package's VoiceTitle in the language of msgs.
 func (msgs Messages) VoiceTitle() string { return msgs.text(textVoiceTitle) }
+
+// VoiceSettingsSaved says "Voice settings saved"
+// in the language the app shows under cx.
+func VoiceSettingsSaved(cx *core.Scope) string { return For(cx).VoiceSettingsSaved() }
+
+// VoiceSettingsSaved is the package's VoiceSettingsSaved in the language of msgs.
+func (msgs Messages) VoiceSettingsSaved() string { return msgs.text(textVoiceSettingsSaved) }
 
 // VoiceSubtitle says "Configure live dictation (native OS speech or microphone + Whisper STT) and text-to-speech playback."
 // in the language the app shows under cx.

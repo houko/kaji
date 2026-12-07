@@ -970,6 +970,8 @@ skillsEmpty:
   message: このワークスペースでスキルが見つかりませんでした。
 voiceTitle:
   message: 音声・ディクテーション・双方向会話
+voiceSettingsSaved:
+  message: 音声設定を保存しました
 voiceSubtitle:
   message: リアルタイム音声入力（OS ネイティブまたはマイク＋Whisper STT）と音声読み上げを設定します。
 voiceModeToggle:

@@ -290,9 +290,9 @@ func updateModeRow(cx *core.Scope, app *state.AppState) core.Node {
 				updater.SetAutomaticDownloads(cx, v == "automatic")
 			},
 			Options: []ui.Option[string]{
-				{Value: "automatic", Label: locales.UpdateModeAutomatic(cx)},
-				{Value: "notify", Label: locales.UpdateModeNotify(cx)},
-				{Value: "off", Label: locales.UpdateModeOff(cx)},
+				{Value: "automatic", LabelFunc: func() string { return locales.UpdateModeAutomatic(cx) }},
+				{Value: "notify", LabelFunc: func() string { return locales.UpdateModeNotify(cx) }},
+				{Value: "off", LabelFunc: func() string { return locales.UpdateModeOff(cx) }},
 			},
 		},
 	})
@@ -312,8 +312,8 @@ func updateChannelRow(cx *core.Scope, app *state.AppState) core.Node {
 			Disabled: func() bool { return !updater.CapabilityOf(cx).Channels },
 			OnChange: func(v string) { updater.SetChannel(cx, v) },
 			Options: []ui.Option[string]{
-				{Value: "", Label: locales.UpdateChannelStable(cx)},
-				{Value: updateChannelBeta, Label: locales.UpdateChannelBeta(cx)},
+				{Value: "", LabelFunc: func() string { return locales.UpdateChannelStable(cx) }},
+				{Value: updateChannelBeta, LabelFunc: func() string { return locales.UpdateChannelBeta(cx) }},
 			},
 		},
 	})

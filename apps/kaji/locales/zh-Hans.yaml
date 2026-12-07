@@ -970,6 +970,8 @@ skillsEmpty:
   message: 当前工作区未发现技能。
 voiceTitle:
   message: 语音、听写与双工对话
+voiceSettingsSaved:
+  message: 语音设置已保存
 voiceSubtitle:
   message: 配置实时听写（系统原生语音识别或麦克风 + Whisper STT）及语音合成播放。
 voiceModeToggle:

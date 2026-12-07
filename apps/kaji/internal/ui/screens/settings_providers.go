@@ -78,7 +78,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 			parts = append(parts, "extends "+p.Extends)
 		}
 		if p.BinaryPath != "" {
-			parts = append(parts, p.BinaryPath)
+			parts = append(parts, tildePath(p.BinaryPath))
 		}
 		if p.Version != "" {
 			parts = append(parts, p.Version)

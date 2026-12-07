@@ -117,9 +117,15 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 		listRows = append(listRows, navRow(sec))
 	}
 
+	// The section list gives way to the strip in the compact layout, and also when the screen itself, beside the sidebar of a narrow window, leaves the detail column too little room for a setting's title beside its controls.
+	screenWidth := core.NewSignal(cx, core.Points(0))
 	isCompact := core.NewMemo(cx, func() bool {
 		w := cx.Env().Window().Width
-		return w > 0 && w < theme.CompactBreakpoint
+		if w > 0 && w < theme.CompactBreakpoint {
+			return true
+		}
+		sw := screenWidth.Get()
+		return sw > 0 && sw < settingsListMinScreenWidth
 	})
 
 	// Pages are built as their section shows, each one's setting rows scrolled to and highlighted from here (settingItem).
@@ -137,8 +143,9 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	return core.View{
-		TestID: "screen-settings",
-		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		TestID:   "screen-settings",
+		Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		OnLayout: func(b core.Bounds) { screenWidth.Set(b.Size.Width) },
 		Children: []core.Node{
 			screenHeader(cx, app, lucide.Settings, func() string { return locales.NavSettings(cx) }, nil),
 			core.Show{
@@ -198,6 +205,9 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// settingsListMinScreenWidth is the narrowest Settings screen that keeps the 210pt section list: below it the detail column would be narrower than a setting row's controls.
+const settingsListMinScreenWidth core.Points = 760
+
 // settingsScroll is the Settings detail column, which a setting row scrolls itself into view in.
 type settingsScroll struct{ scroll, content *core.Ref }
 
@@ -250,7 +260,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						Value:    app.LanguagePref.Get,
 						OnChange: func(v string) { _ = app.LanguagePref.Set(v) },
 						Options: []ui.Option[string]{
-							{Value: "", Label: locales.LanguageSystem(cx)},
+							{Value: "", LabelFunc: func() string { return locales.LanguageSystem(cx) }},
 							{Value: "en", Label: "English"},
 							{Value: "zh-Hans", Label: "简体中文"},
 							{Value: "ja", Label: "日本語"},
@@ -309,9 +319,14 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 							go func() {
 								ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 								defer cancel()
-								if saved, err := cl.SetDaemonConfig(ctx, cfg); err == nil {
-									app.Scope.Post(func() { app.DaemonConfig.Set(saved) })
-								}
+								saved, err := cl.SetDaemonConfig(ctx, cfg)
+								app.Scope.Post(func() {
+									if err != nil {
+										app.NotifyError(err.Error())
+										return
+									}
+									app.DaemonConfig.Set(saved)
+								})
 							}()
 						},
 					},
@@ -378,8 +393,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 			TitleFunc: func() string { return locales.SettingsUpdatesTitle(cx) },
 			Children: []core.Node{
 				settingItem(cx, app, "updates.check", ui.FormRow{
-					TitleFunc:  func() string { return locales.SettingsUpToDate(cx) },
-					DetailFunc: func() string { return locales.SettingsUpdatesTitle(cx) },
+					TitleFunc: func() string { return locales.SettingsUpToDate(cx) },
 					Control: ui.Button{
 						TestID:   "settings-check-updates",
 						TextFunc: func() string { return locales.SettingsCheckUpdates(cx) },
@@ -892,7 +906,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 						}
 						detail := p.Description
 						if p.BinaryPath != "" {
-							detail = p.BinaryPath
+							detail = tildePath(p.BinaryPath)
 							if p.Version != "" {
 								detail += " · " + p.Version
 							}
