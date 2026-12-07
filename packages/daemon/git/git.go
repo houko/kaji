@@ -33,15 +33,35 @@ func runGit(ctx context.Context, cwd string, args ...string) (string, error) {
 		ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
 	}
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = cwd
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	for attempt := 1; ; attempt++ {
+		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd.Dir = cwd
+		cmd.Env = gitEnv()
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		err := cmd.Run()
+		if err == nil {
+			return stdout.String(), nil
+		}
+		// Another git process holds the index lock for a moment, such as a diff refreshing the index, which git does whenever it can take the lock. git exits before changing anything or running hooks when it cannot take the lock, so the command can run again.
+		if attempt < indexLockAttempts && strings.Contains(stderr.String(), "index.lock") && ctx.Err() == nil {
+			select {
+			case <-time.After(time.Duration(attempt) * 100 * time.Millisecond):
+				continue
+			case <-ctx.Done():
+			}
+		}
 		return stdout.String(), &gitCmdError{args: args, stdout: stdout.String(), stderr: stderr.String(), err: err}
 	}
-	return stdout.String(), nil
+}
+
+// indexLockAttempts bounds how often runGit runs a command whose index lock was taken, about 1.5s in all, so a lock left behind by a crashed git still fails soon.
+const indexLockAttempts = 6
+
+// gitEnv is the environment for the daemon's git commands. GIT_OPTIONAL_LOCKS=0 keeps status from refreshing the index, which takes index.lock: a background status would otherwise make a user's commit, stage or checkout fail with "Unable to create index.lock". diff still refreshes the index whenever it can take the lock (diff.autoRefreshIndex, which also keeps stat-only changes out of its output), so runGit runs a command whose lock was taken again. Commands that must write the index still lock it.
+func gitEnv(extra ...string) []string {
+	return append(append(os.Environ(), "GIT_OPTIONAL_LOCKS=0"), extra...)
 }
 
 // gitCmdError is a failed git command. It keeps both output streams so failures such as hook output or push rejections can be classified and handed on.

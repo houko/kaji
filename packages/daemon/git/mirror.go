@@ -83,6 +83,7 @@ func streamGit(ctx context.Context, cwd string, w io.Writer, args ...string) err
 	}
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = cwd
+	cmd.Env = gitEnv()
 	var stderr bytes.Buffer
 	cmd.Stdout = w
 	cmd.Stderr = &stderr
