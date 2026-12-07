@@ -878,9 +878,6 @@ func (h *HomeState) Dispatch(stay bool) bool {
 	h.Draft.Set("")
 	if stay {
 		h.FocusDispatch.Set(true)
-	} else {
-		// The phone's dispatch sheet makes way for the workspace the task opens in.
-		app.Shell.DispatchSheetOpen.Set(false)
 	}
 	if n := h.Count.GetUntracked(); n > 1 {
 		slots := make([]protocol.ArenaSlot, n)

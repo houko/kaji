@@ -526,8 +526,8 @@ func TestKajiOrcaBotsJapaneseAndMobileVisual(t *testing.T) {
 		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
 		"kaji.appearance": `{"version":0,"value":"dark"}`,
 	}))
-	mob.WaitFor("id:tab-spaces", 10*time.Second)
-	mob.Press("id:tab-spaces")
+	mob.WaitFor("id:tab-bar", 10*time.Second)
+	pressMobileTab(mob, 1)
 	mob.WaitFor("id:sidebar-bot-pr-review", 10*time.Second)
 	mob.Press("id:sidebar-bot-pr-review")
 	mob.WaitFor("id:bot-workspace", 5*time.Second)
@@ -539,7 +539,7 @@ func TestKajiOrcaBotsJapaneseAndMobileVisual(t *testing.T) {
 	mob.Settle()
 	mob.Screenshot("orca-bots/mobile-02-bot-access")
 
-	mob.Press("id:tab-more")
+	pressMobileTab(mob, 2)
 	mob.WaitFor("id:more-bots", 5*time.Second)
 	mob.Settle()
 	mob.Screenshot("orca-bots/mobile-03-more")

@@ -6,7 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// The compact (phone) layout: a bottom tab bar over the root pages Home, Spaces and More, with ＋ for Home's dispatch bar in a sheet; a workspace covers the bar, and back only navigates, never stopping an agent.
+// The compact (phone) layout: a bottom tab bar over the root pages Home, Spaces and More; a workspace covers the bar, and back only navigates, never stopping an agent.
 
 // MobileTab is a root page of the compact layout's tab bar.
 type MobileTab string
@@ -53,7 +53,6 @@ func (sh *ShellUIState) MobileTab() MobileTab {
 // SelectMobileTab shows tab's root page: the workspace list, the More list, or Home for any other tab.
 func (sh *ShellUIState) SelectMobileTab(tab MobileTab) {
 	app := sh.app
-	sh.DispatchSheetOpen.Set(false)
 	app.SidebarOpen.Set(tab == MobileTabSpaces)
 	sh.MoreOpen.Set(tab == MobileTabMore)
 	if tab != MobileTabSpaces && tab != MobileTabMore {

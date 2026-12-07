@@ -65,13 +65,13 @@ func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:tabbar", 3*time.Second)
 
 	// 2. Spaces tab.
-	app.Press("id:tab-spaces")
+	pressMobileTab(app, 1)
 	app.WaitFor("id:sidebar-list", 3*time.Second)
 	app.Settle()
 	app.Screenshot("mobile-all/01-spaces")
 
 	// 3. More -> Agent Fleet (Lanes + Kanban + Arena modal).
-	app.Press("id:tab-more")
+	pressMobileTab(app, 2)
 	app.WaitFor("id:more-surface", 3*time.Second)
 	app.Press("id:more-fleet")
 	app.WaitFor("id:screen-fleet", 3*time.Second)

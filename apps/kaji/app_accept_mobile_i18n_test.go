@@ -144,15 +144,15 @@ func TestKajiAcceptMobileI18nPhone(t *testing.T) {
 	app.WaitFor("id:home-surface", 5*time.Second)
 	app.WaitFor("id:tabbar", 3*time.Second)
 	tabSelected(t, app, "tab-home")
-	for _, tab := range []string{"tab-home", "tab-spaces", "tab-new", "tab-more"} {
-		localizedLabel(t, app, "id:"+tab)
+	for i := range 3 {
+		localizedLabel(t, app, mobileTabSelector(i))
 	}
-	app.WaitFor("id:tabbar >> text:主页", 3*time.Second)
+	app.WaitFor("id:tab-bar >> text:主页", 3*time.Second)
 	acceptLocalized(t, app, "home", w)
 	shot("01-home")
 
 	// 2. Spaces lists the workspace; its row opens the workspace over the tab bar.
-	app.Press("id:tab-spaces")
+	pressMobileTab(app, 1)
 	app.WaitFor("id:spaces-surface", 3*time.Second)
 	tabSelected(t, app, "tab-spaces")
 	revealRow(app, ws.Workspace.ID)
@@ -160,7 +160,7 @@ func TestKajiAcceptMobileI18nPhone(t *testing.T) {
 	shot("02-spaces")
 	app.Press("id:ws-row-" + ws.Workspace.ID)
 	app.WaitFor("id:mobile-workspace-header", 5*time.Second)
-	app.WaitForGone("id:tabbar", 3*time.Second)
+	app.WaitForGone("id:tab-bar", 3*time.Second)
 	app.WaitFor("id:ws-mobile-review", 10*time.Second)
 	if got := app.Find("id:mobile-workspace-title").Text; got != "release-notes" {
 		t.Fatalf("mobile header title = %q", got)
@@ -225,16 +225,14 @@ func TestKajiAcceptMobileI18nPhone(t *testing.T) {
 	app.WaitFor("id:spaces-surface", 3*time.Second)
 	tabSelected(t, app, "tab-spaces")
 
-	// 7. ＋ opens the dispatch sheet over Spaces; back closes it.
-	app.Press("id:tab-new")
-	app.WaitFor("id:dispatch-sheet >> id:home-dispatch", 3*time.Second)
-	acceptLocalized(t, app, "dispatch sheet", w)
-	shot("09-dispatch-sheet")
-	app.Back()
-	app.WaitForGone("id:dispatch-sheet", 3*time.Second)
+	// 7. Spaces' ＋ goes to Home's dispatch bar; back returns to Home's root.
+	app.Press("id:sidebar-new")
+	app.WaitFor("id:home-dispatch", 3*time.Second)
+	acceptLocalized(t, app, "home dispatch", w)
+	shot("09-home-dispatch")
 
 	// 8. More lists every destination; each opens in its place and back returns to the list.
-	app.Press("id:tab-more")
+	pressMobileTab(app, 2)
 	app.WaitFor("id:more-surface", 3*time.Second)
 	app.WaitFor("id:more-bots", 5*time.Second)
 	acceptLocalized(t, app, "more", w)
@@ -272,7 +270,7 @@ func TestKajiAcceptMobileI18nPhone(t *testing.T) {
 	app.WaitUntil(5*time.Second, func() bool { v, _ := app.Storage().GetItem("kaji.language"); return strings.Contains(v, `"ja"`) })
 	app.Back()
 	app.WaitFor("id:more-surface", 3*time.Second)
-	app.WaitFor("id:tabbar >> text:その他", 5*time.Second)
+	app.WaitFor("id:tab-bar >> text:その他", 5*time.Second)
 	app.WaitFor("id:more-list >> text:設定", 3*time.Second)
 	acceptLocalized(t, app, "more in Japanese", w)
 	shot("16-more-ja")

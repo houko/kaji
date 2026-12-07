@@ -77,9 +77,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				app.ExplorerOpen.Set(false)
 				app.DiffUnified.Set(true)
 			} else {
-				// The phone's More list and dispatch sheet have no place in a wide window, where Home shows its own dispatch bar.
+				// The phone's More list has no place in a wide window.
 				app.Shell.MoreOpen.Set(false)
-				app.Shell.DispatchSheetOpen.Set(false)
 			}
 		})
 	})
@@ -290,16 +289,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		})
 	}
 
-	// In the compact layout the Spaces and More pages cover the destinations, which stay mounted underneath; the tab bar shows under every page but a workspace.
-	covered := func() bool { return isCompact.Get() && (app.SidebarOpen.Get() || app.Shell.MoreOpen.Get()) }
 	destinations := core.View{
 		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-		StyleFunc: func() core.Style {
-			if covered() {
-				return core.Style{Display: core.DisplayNone}
-			}
-			return core.Style{}
-		},
 		Children: []core.Node{
 			// Home stands in for the workspace view while no workspace is selected (state.AppState.HomeShown).
 			core.Show{When: app.HomeShown, Then: func(cx *core.Scope) core.Node {
@@ -325,20 +316,11 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			}},
 		},
 	}
-	mainContent := core.View{
-		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-		Children: []core.Node{
-			destinations,
-			core.Show{When: func() bool { return isCompact.Get() && app.SidebarOpen.Get() }, Then: func(cx *core.Scope) core.Node {
-				return mobileSpaces(app)
-			}},
-			core.Show{When: func() bool { return isCompact.Get() && !app.SidebarOpen.Get() && app.Shell.MoreOpen.Get() }, Then: func(cx *core.Scope) core.Node {
-				return screens.MoreScreen(cx, app)
-			}},
-			core.Show{When: func() bool { return isCompact.Get() && !app.Shell.MobileWorkspaceShown() }, Then: func(cx *core.Scope) core.Node {
-				return mobileTabBar(cx, app)
-			}},
-		},
+	// The phone has a layout of its own (mobileShell); a wide window shows the destination beside the sidebar.
+	mainContent := core.Show{
+		When: isCompact.Get,
+		Then: func(cx *core.Scope) core.Node { return mobileShell(cx, app, isCompact.Get) },
+		Else: func(cx *core.Scope) core.Node { return destinations },
 	}
 
 	return core.View{
@@ -350,6 +332,10 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		StyleFunc: func() core.Style {
 			sa := cx.Env().SafeArea()
 			bottom := sa.Bottom
+			// The phone's tab bar keeps itself clear of the home indicator; only a workspace, which hides the bar, needs the inset.
+			if isCompact.Get() && !app.Shell.MobileWorkspaceShown() {
+				bottom = 0
+			}
 			if kb := cx.Env().KeyboardHeight(); kb > bottom {
 				bottom = kb
 			}
@@ -380,9 +366,6 @@ func (r Root) Render(cx *core.Scope) core.Node {
 
 			// Main screen content
 			mainContent,
-
-			// The phone's ＋: Home's dispatch bar in a sheet.
-			mobileDispatchSheet(cx, app, isCompact.Get),
 
 			// Global modals, dialogs & Command Center
 			modals.Root{App: app, RunAction: func(id string) bool { return runAction(cx, app, id) }},

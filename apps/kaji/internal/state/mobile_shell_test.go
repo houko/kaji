@@ -16,7 +16,7 @@ func newMobileTestState(t *testing.T) *AppState {
 	s.SidebarOpen = core.NewSignal(cx, false)
 	s.CompactLayout = core.NewSignal(cx, true)
 	s.Home = &HomeState{app: s, FocusDispatch: core.NewSignal(cx, false)}
-	s.Shell = &ShellUIState{app: s, MoreOpen: core.NewSignal(cx, false), DispatchSheetOpen: core.NewSignal(cx, false), mobileFrom: mobileOrigin{tab: MobileTabHome, nav: NavHome}}
+	s.Shell = &ShellUIState{app: s, MoreOpen: core.NewSignal(cx, false), mobileFrom: mobileOrigin{tab: MobileTabHome, nav: NavHome}}
 	s.Shell.watchMobileOrigin(cx)
 	return s
 }
@@ -126,18 +126,5 @@ func TestMobileOriginLeavesTheWideSidebar(t *testing.T) {
 	s.ActiveNav.Set(NavFleet)
 	if !s.SidebarOpen.GetUntracked() {
 		t.Fatal("a wide window's sidebar should stay beside a destination")
-	}
-}
-
-func TestSelectMobileTabClosesTheDispatchSheet(t *testing.T) {
-	s := newMobileTestState(t)
-	sh := s.Shell
-	sh.DispatchSheetOpen.Set(true)
-	sh.SelectMobileTab(MobileTabSpaces)
-	if sh.DispatchSheetOpen.GetUntracked() {
-		t.Fatal("a tab should close the dispatch sheet")
-	}
-	if !s.SidebarOpen.GetUntracked() {
-		t.Fatal("Spaces should show the workspace list")
 	}
 }
