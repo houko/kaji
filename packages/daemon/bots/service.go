@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -938,6 +939,50 @@ func (s *Service) DeleteItem(id string) error {
 // --- Read-Only Look Around & Suggestions ---
 
 // RunLookAround performs a strictly read-only inspection of workspaces, open items, and recent activity to generate Suggestions.
+// AddSuggestion records a read-only Look Around suggestion, deduplicating by
+// case-insensitive title against existing suggestions on the bot.
+func (s *Service) AddSuggestion(sug protocol.BotSuggestion) (protocol.BotSuggestion, bool, error) {
+	b, err := s.GetBot(sug.BotID)
+	if err != nil {
+		return protocol.BotSuggestion{}, false, err
+	}
+	title := strings.TrimSpace(sug.Title)
+	if title == "" {
+		return protocol.BotSuggestion{}, false, errors.New("suggestion title is required")
+	}
+	existing, _ := s.deps.Store.ListBotSuggestions(b.ID, true)
+	for _, ex := range existing {
+		if strings.EqualFold(strings.TrimSpace(ex.Title), title) {
+			return ex, false, nil
+		}
+	}
+	now := time.Now().UTC()
+	if sug.ID == "" {
+		sug.ID = "sug-" + uuid.NewString()[:8]
+	}
+	sug.BotID = b.ID
+	sug.Title = title
+	sug.Reason = strings.TrimSpace(sug.Reason)
+	sug.ActionPrompt = strings.TrimSpace(sug.ActionPrompt)
+	if sug.ActionPrompt == "" {
+		sug.ActionPrompt = title
+	}
+	sug.Status = protocol.BotSuggestionOpen
+	if sug.CreatedAt.IsZero() {
+		sug.CreatedAt = now
+	}
+	saved, err := s.deps.Store.SaveBotSuggestion(sug)
+	if err != nil {
+		return protocol.BotSuggestion{}, false, err
+	}
+	if s.deps.OnSuggestion != nil {
+		s.deps.OnSuggestion(saved)
+	}
+	return saved, true, nil
+}
+
+// RunLookAround performs a read-only inspection pass combining fast workspace/item
+// checks with an ephemeral read-only (plan mode, kaji.bot_role=look_around) LLM scan.
 func (s *Service) RunLookAround(ctx context.Context, idOrHandle string) (protocol.BotLookAroundResult, error) {
 	if !s.botsEnabled() {
 		return protocol.BotLookAroundResult{}, errors.New("bots are disabled")
@@ -947,15 +992,13 @@ func (s *Service) RunLookAround(ctx context.Context, idOrHandle string) (protoco
 		return protocol.BotLookAroundResult{}, err
 	}
 	now := time.Now().UTC()
-	existing, _ := s.deps.Store.ListBotSuggestions(b.ID, true)
-	seenTitles := make(map[string]bool, len(existing))
-	for _, ex := range existing {
-		seenTitles[strings.ToLower(ex.Title)] = true
+	beforeOpen, _ := s.deps.Store.ListBotSuggestions(b.ID, false)
+	beforeIDs := make(map[string]bool, len(beforeOpen))
+	for _, ex := range beforeOpen {
+		beforeIDs[ex.ID] = true
 	}
 
-	var created []protocol.BotSuggestion
-
-	// Read-only scan of workspaces and agents waiting for attention or with unreviewed finished work.
+	// 1. Fast read-only scan of agents waiting for attention.
 	if s.deps.Agents != nil {
 		agents := s.deps.Agents.List("", false)
 		for _, ag := range agents {
@@ -964,64 +1007,219 @@ func (s *Service) RunLookAround(ctx context.Context, idOrHandle string) (protoco
 			}
 			if ag.AttentionRequired {
 				title := fmt.Sprintf("Follow up on %s", firstNonEmpty(ag.Title, ag.ID))
-				if !seenTitles[strings.ToLower(title)] {
-					seenTitles[strings.ToLower(title)] = true
-					sug, err := s.deps.Store.SaveBotSuggestion(protocol.BotSuggestion{
-						ID:           "sug-" + uuid.NewString()[:8],
-						BotID:        b.ID,
-						Title:        title,
-						Reason:       firstNonEmpty(ag.AttentionReason, "Agent is waiting on owner attention"),
-						ActionPrompt: fmt.Sprintf("Review agent %s (%s) and prepare a concise recommendation.", ag.ID, ag.Title),
-						Status:       protocol.BotSuggestionOpen,
-						CreatedAt:    now,
-					})
-					if err == nil {
-						created = append(created, sug)
-					}
-				}
+				_, _, _ = s.AddSuggestion(protocol.BotSuggestion{
+					BotID:        b.ID,
+					Title:        title,
+					Reason:       firstNonEmpty(ag.AttentionReason, "Agent is waiting on owner attention"),
+					ActionPrompt: fmt.Sprintf("Review agent %s (%s) and prepare a concise recommendation.", ag.ID, ag.Title),
+					CreatedAt:    now,
+				})
 			}
 		}
 	}
 
-	// Read-only check of open planned items waiting to start.
+	// 2. Fast read-only check of open planned items waiting to start.
 	planned, _ := s.deps.Store.ListBotItems(protocol.BotItemListRequest{BotID: b.ID, Status: protocol.BotItemPlanned})
 	for _, item := range planned {
 		title := fmt.Sprintf("Start planned item #%d: %s", item.Number, item.Title)
-		if !seenTitles[strings.ToLower(title)] {
-			seenTitles[strings.ToLower(title)] = true
-			sug, err := s.deps.Store.SaveBotSuggestion(protocol.BotSuggestion{
-				ID:           "sug-" + uuid.NewString()[:8],
-				BotID:        b.ID,
-				Title:        title,
-				Reason:       "Planned item has no active worker yet",
-				ActionPrompt: fmt.Sprintf("Begin work on item #%d (%s): %s", item.Number, item.Title, item.Summary),
-				Status:       protocol.BotSuggestionOpen,
-				ItemID:       item.ID,
-				CreatedAt:    now,
-			})
-			if err == nil {
-				created = append(created, sug)
-			}
-		}
+		_, _, _ = s.AddSuggestion(protocol.BotSuggestion{
+			BotID:        b.ID,
+			Title:        title,
+			Reason:       "Planned item has no active worker yet",
+			ActionPrompt: fmt.Sprintf("Begin work on item #%d (%s): %s", item.Number, item.Title, item.Summary),
+			ItemID:       item.ID,
+			CreatedAt:    now,
+		})
+	}
+
+	// 3. Read-only LLM Look Around pass (Mode: "plan", label kaji.bot_role=look_around).
+	// The agent only gets read-only Kaji MCP tools (bot_list, bot_read_memory, bot_suggest)
+	// and is archived automatically once its inspection turn finishes.
+	var scanAgentID string
+	if s.deps.Agents != nil && !b.Paused {
+		scanAgentID = s.runLLMLookAround(ctx, b)
 	}
 
 	b.LastLookAroundAt = &now
 	saved, _ := s.deps.Store.SaveBot(b)
 	s.emitBot(&saved, saved.ID, false)
-	for _, sug := range created {
-		if s.deps.OnSuggestion != nil {
-			s.deps.OnSuggestion(sug)
-		}
-	}
 
 	allOpen, _ := s.deps.Store.ListBotSuggestions(b.ID, false)
-	summary := fmt.Sprintf("Look Around checked workspaces and items in read-only mode (%d new suggestions, %d open).", len(created), len(allOpen))
+	newCount := 0
+	for _, sug := range allOpen {
+		if !beforeIDs[sug.ID] {
+			newCount++
+		}
+	}
+	summary := fmt.Sprintf("Look Around checked repositories, workspaces, and items in read-only mode (%d new suggestions, %d open).", newCount, len(allOpen))
 	return protocol.BotLookAroundResult{
 		BotID:       b.ID,
+		AgentID:     scanAgentID,
 		Summary:     summary,
 		Suggestions: allOpen,
 		RanAt:       now,
 	}, nil
+}
+
+func (s *Service) runLLMLookAround(ctx context.Context, b protocol.Bot) string {
+	snap, err := ReadMemorySnapshot(b.ID, b.Dir)
+	if err != nil {
+		return ""
+	}
+	projects, _ := s.deps.Store.ListProjects()
+	workspaces, _ := s.deps.Store.ListWorkspaces(false)
+	openItems, _ := s.deps.Store.ListBotItems(protocol.BotItemListRequest{BotID: b.ID})
+	existingSugs, _ := s.deps.Store.ListBotSuggestions(b.ID, true)
+
+	cwd := b.Dir
+	for _, p := range projects {
+		if strings.TrimSpace(p.Path) != "" {
+			if st, statErr := os.Stat(p.Path); statErr == nil && st.IsDir() {
+				cwd = p.Path
+				break
+			}
+		}
+	}
+	if cwd == b.Dir {
+		for _, ws := range workspaces {
+			if strings.TrimSpace(ws.Cwd) != "" {
+				if st, statErr := os.Stat(ws.Cwd); statErr == nil && st.IsDir() {
+					cwd = ws.Cwd
+					break
+				}
+			}
+		}
+	}
+
+	var pb strings.Builder
+	pb.WriteString("Perform a concise READ-ONLY Look Around scan for your owner.\n")
+	pb.WriteString("Rules:\n")
+	pb.WriteString("- STRICTLY READ-ONLY: do not edit files, do not commit, do not create items directly, do not run mutating commands.\n")
+	pb.WriteString("- Inspect the repository/workspaces below and identify up to 3 concrete, high-signal next steps matching your SOUL.md scope.\n")
+	pb.WriteString("- For each suggestion, call `bot_suggest` (title, reason, actionPrompt). If no MCP tool is available, reply with a JSON array of objects `[{\"title\":..., \"reason\":..., \"actionPrompt\":...}]`, or `[]` if nothing needs attention.\n\n")
+
+	if len(projects) > 0 {
+		pb.WriteString("## Registered Projects\n")
+		for i, p := range projects {
+			if i >= 10 {
+				break
+			}
+			fmt.Fprintf(&pb, "- %s (%s)\n", firstNonEmpty(p.Name, p.ID), p.Path)
+		}
+		pb.WriteString("\n")
+	}
+	if len(workspaces) > 0 {
+		pb.WriteString("## Active Workspaces\n")
+		for i, ws := range workspaces {
+			if i >= 10 {
+				break
+			}
+			dirty := ""
+			if ws.CheckoutStatus != nil && ws.CheckoutStatus.Dirty {
+				dirty = " [dirty]"
+			}
+			fmt.Fprintf(&pb, "- %s (%s, branch=%s%s)\n", firstNonEmpty(ws.Title, ws.ID), ws.Cwd, ws.Branch, dirty)
+		}
+		pb.WriteString("\n")
+	}
+	if len(openItems) > 0 {
+		pb.WriteString("## Current Open Bot Items\n")
+		for i, it := range openItems {
+			if i >= 10 {
+				break
+			}
+			fmt.Fprintf(&pb, "- #%d [%s] %s\n", it.Number, it.Status, it.Title)
+		}
+		pb.WriteString("\n")
+	}
+	if len(existingSugs) > 0 {
+		pb.WriteString("## Already Suggested (do not repeat)\n")
+		for i, ex := range existingSugs {
+			if i >= 15 {
+				break
+			}
+			fmt.Fprintf(&pb, "- [%s] %s\n", ex.Status, ex.Title)
+		}
+		pb.WriteString("\n")
+	}
+
+	ag, err := s.deps.Agents.Create(protocol.CreateAgentRequest{
+		Cwd: cwd,
+		Config: protocol.AgentConfig{
+			Provider:        b.Provider,
+			Model:           b.Model,
+			Mode:            "plan",
+			Title:           fmt.Sprintf("[Look Around] %s", b.Name),
+			TitleSource:     protocol.TitleSourceUser,
+			SystemPrompt:    BuildBotSystemPrompt(b, snap),
+			InjectKajiTools: true,
+			Labels: map[string]string{
+				"kaji.bot_id":     b.ID,
+				"kaji.bot_handle": b.Handle,
+				"kaji.bot_role":   "look_around",
+			},
+		},
+		Prompt: pb.String(),
+	})
+	if err != nil {
+		return ""
+	}
+	defer func() {
+		_, _ = s.deps.Agents.Archive(ag.ID, true)
+	}()
+
+	scanCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	waitRes, waitErr := s.deps.Agents.WaitForFinish(scanCtx, ag.ID)
+	if waitErr != nil {
+		return ag.ID
+	}
+	for _, parsed := range parseLookAroundJSON(waitRes.LastMessage) {
+		parsed.BotID = b.ID
+		_, _, _ = s.AddSuggestion(parsed)
+	}
+	return ag.ID
+}
+
+// parseLookAroundJSON extracts optional JSON suggestion proposals from a Look Around
+// agent's reply when the provider did not invoke bot_suggest directly.
+func parseLookAroundJSON(text string) []protocol.BotSuggestion {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil
+	}
+	start := strings.IndexByte(text, '[')
+	end := strings.LastIndexByte(text, ']')
+	if start < 0 || end <= start {
+		return nil
+	}
+	var raw []struct {
+		Title        string `json:"title"`
+		Reason       string `json:"reason"`
+		ActionPrompt string `json:"actionPrompt"`
+		Action       string `json:"action"`
+		ItemID       string `json:"itemId"`
+	}
+	if err := json.Unmarshal([]byte(text[start:end+1]), &raw); err != nil {
+		return nil
+	}
+	var out []protocol.BotSuggestion
+	for _, item := range raw {
+		title := strings.TrimSpace(item.Title)
+		if title == "" {
+			continue
+		}
+		out = append(out, protocol.BotSuggestion{
+			Title:        title,
+			Reason:       strings.TrimSpace(item.Reason),
+			ActionPrompt: firstNonEmpty(strings.TrimSpace(item.ActionPrompt), strings.TrimSpace(item.Action), title),
+			ItemID:       strings.TrimSpace(item.ItemID),
+		})
+		if len(out) >= 5 {
+			break
+		}
+	}
+	return out
 }
 
 func (s *Service) ListSuggestions(idOrHandle string, includeResolved bool) ([]protocol.BotSuggestion, error) {
@@ -1282,7 +1480,11 @@ func (s *Service) CheckCallerAllowed(botID string, source protocol.BotConnectorK
 	}
 	needle := strings.ToLower(strings.TrimSpace(principal))
 	for _, r := range rules {
-		if r.Source == source && strings.ToLower(strings.TrimSpace(r.Principal)) == needle {
+		if r.Source != source {
+			continue
+		}
+		p := strings.ToLower(strings.TrimSpace(r.Principal))
+		if p == "*" || (needle != "" && p == needle) {
 			return true, nil
 		}
 	}
@@ -1310,17 +1512,25 @@ func (s *Service) UpsertConnector(conn protocol.BotConnector) (protocol.BotConne
 		conn.HowToAsk = protocol.FormatBotHowToAsk(conn.Kind, b.Handle, conn.ChannelOrRepo)
 	}
 	var secret string
-	if conn.Kind == protocol.BotConnectorWebhook {
+	if connectorUsesInboundWebhook(conn.Kind) {
+		customSecret := strings.TrimSpace(conn.SigningSecret)
+		conn.SigningSecret = ""
 		existing, prevSecret, ok, _ := s.deps.Store.GetBotConnector(conn.ID)
-		if ok && prevSecret != "" {
+		switch {
+		case customSecret != "":
+			secret = customSecret
+			conn.WebhookKeyHint = maskSecret(secret)
+		case ok && prevSecret != "":
 			secret = prevSecret
 			conn.WebhookKeyHint = existing.WebhookKeyHint
-		} else {
+		default:
 			secret = generateWebhookSecret()
 			conn.WebhookKeyHint = maskSecret(secret)
 		}
 		conn.SigningEnabled = true
 		conn.WebhookURL = s.webhookURL(b.ID, conn.ID)
+	} else {
+		conn.SigningSecret = ""
 	}
 	return s.deps.Store.SaveBotConnector(conn, secret)
 }

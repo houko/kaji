@@ -48,6 +48,14 @@ type botReadMemoryInput struct {
 	BotID string `json:"botId,omitempty" jsonschema:"Bot ID or handle; omitted defaults to the calling bot"`
 }
 
+type botSuggestInput struct {
+	BotID        string `json:"botId,omitempty" jsonschema:"Bot ID or handle; omitted defaults to the calling bot"`
+	Title        string `json:"title" jsonschema:"Short, concrete title of the suggested next step"`
+	Reason       string `json:"reason" jsonschema:"Why this deserves the owner's attention (cite files, PRs, or findings)"`
+	ActionPrompt string `json:"actionPrompt" jsonschema:"Prompt to execute if the owner clicks Accept"`
+	ItemID       string `json:"itemId,omitempty" jsonschema:"Optional existing bot item ID this suggestion relates to"`
+}
+
 type botWriteMemoryInput struct {
 	BotID   string `json:"botId,omitempty" jsonschema:"Bot ID or handle; omitted defaults to the calling bot"`
 	Topic   string `json:"topic,omitempty" jsonschema:"Optional topic slug inside memory/; empty updates MEMORY.md"`
@@ -127,6 +135,31 @@ func (s *Server) registerBotTools(c *catalog) {
 		}
 		return jsonTextResult(snap), nil, nil
 	})
+
+	// bot_suggest is read-only safe: it only proposes next steps for owner approval
+	// without mutating files, items, memory, or external systems.
+	if callerRole != "memory_upkeep" {
+		addTool(c, g, &sdkmcp.Tool{
+			Name:        "bot_suggest",
+			Description: "Propose a read-only next-step suggestion for the owner during Look Around (never executes until accepted)",
+		}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in botSuggestInput) (*sdkmcp.CallToolResult, any, error) {
+			botID, err := resolveBotID(in.BotID)
+			if err != nil {
+				return nil, nil, err
+			}
+			sug, created, err := bs.AddSuggestion(protocol.BotSuggestion{
+				BotID:        botID,
+				Title:        strings.TrimSpace(in.Title),
+				Reason:       strings.TrimSpace(in.Reason),
+				ActionPrompt: strings.TrimSpace(in.ActionPrompt),
+				ItemID:       strings.TrimSpace(in.ItemID),
+			})
+			if err != nil {
+				return nil, nil, err
+			}
+			return jsonTextResult(map[string]any{"suggestion": sug, "created": created}), nil, nil
+		})
+	}
 
 	// Read-only bot runs (Look Around, Memory Upkeep) do not receive mutating tools.
 	if isReadOnlyRole {

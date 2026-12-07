@@ -498,19 +498,14 @@ func (d *Daemon) handleBotWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sig := strings.TrimSpace(r.Header.Get("X-Kaji-Signature-256"))
-	if sig == "" {
-		sig = strings.TrimSpace(r.Header.Get("X-Hub-Signature-256"))
-	}
-
-	if err := d.bots.VerifyWebhook(botID, connectorID, sig, payload); err != nil {
+	if _, err := d.bots.VerifyConnectorDelivery(botID, connectorID, r.Header, payload); err != nil {
 		msg := err.Error()
 		switch {
-		case strings.Contains(msg, "not found"):
+		case errors.Is(err, bots.ErrConnectorNotFound):
 			webhookReply(w, http.StatusNotFound, "error", msg)
-		case strings.Contains(msg, "invalid webhook signature"), strings.Contains(msg, "signing key"):
+		case errors.Is(err, bots.ErrInvalidSignature), errors.Is(err, bots.ErrConnectorNoKey):
 			webhookReply(w, http.StatusUnauthorized, "error", msg)
-		case strings.Contains(msg, "paused"), strings.Contains(msg, "disabled"):
+		case errors.Is(err, bots.ErrConnectorPaused), errors.Is(err, bots.ErrCallerNotAllowed):
 			webhookReply(w, http.StatusForbidden, "error", msg)
 		default:
 			webhookReply(w, http.StatusBadRequest, "error", msg)
@@ -524,14 +519,35 @@ func (d *Daemon) handleBotWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := d.bots.HandleWebhook(r.Context(), botID, connectorID, sig, payload)
+	res, err := d.bots.HandleConnectorDelivery(r.Context(), botID, connectorID, r.Header, payload)
 	if err != nil {
-		webhookReply(w, http.StatusBadRequest, "error", err.Error())
+		switch {
+		case errors.Is(err, bots.ErrCallerNotAllowed), errors.Is(err, bots.ErrConnectorPaused):
+			webhookReply(w, http.StatusForbidden, "error", err.Error())
+		case errors.Is(err, bots.ErrInvalidSignature), errors.Is(err, bots.ErrConnectorNoKey):
+			webhookReply(w, http.StatusUnauthorized, "error", err.Error())
+		case errors.Is(err, bots.ErrConnectorNotFound):
+			webhookReply(w, http.StatusNotFound, "error", err.Error())
+		default:
+			webhookReply(w, http.StatusBadRequest, "error", err.Error())
+		}
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(res)
+	if res.ChallengeResponse != nil {
+		_ = json.NewEncoder(w).Encode(res.ChallengeResponse)
+		return
+	}
+	if res.Ignored {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "ignored": true, "reason": res.Reason})
+		return
+	}
+	if res.Chat != nil {
+		_ = json.NewEncoder(w).Encode(res.Chat)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
 }

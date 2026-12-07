@@ -733,7 +733,7 @@ func (b *BotsState) RunLookAround(botID string) {
 	}
 	b.Busy.Set(true)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 75*time.Second)
 		defer cancel()
 		res, err := cl.RunBotLookAround(ctx, botID)
 		b.app.Scope.Post(func() {

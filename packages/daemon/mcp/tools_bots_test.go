@@ -177,11 +177,27 @@ func TestMCPBotToolsEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	laNames := srv.ToolNames(laAgent.ID)
+	hasSuggest := false
+	for _, got := range laNames {
+		if got == "bot_suggest" {
+			hasSuggest = true
+		}
+	}
+	if !hasSuggest {
+		t.Fatalf("look_around role must receive read-only bot_suggest tool, got %v", laNames)
+	}
 	for _, forbidden := range []string{"bot_create_item", "bot_update_item", "bot_ask_owner", "bot_write_memory", "bot_spawn_worker", "bot_post_group_message"} {
 		for _, got := range laNames {
 			if got == forbidden {
 				t.Fatalf("look_around role must not receive %s", forbidden)
 			}
 		}
+	}
+	// Verify bot_suggest creates and deduplicates read-only suggestions.
+	if r := call("bot_suggest", map[string]any{"title": "Check failing CI workflow", "reason": "main branch build is red", "actionPrompt": "Inspect CI logs"}); r.IsError || !strings.Contains(textOf(r), `"created": true`) {
+		t.Fatalf("bot_suggest failed: %s", textOf(r))
+	}
+	if r := call("bot_suggest", map[string]any{"title": "Check failing CI workflow", "reason": "duplicate", "actionPrompt": "Inspect CI logs"}); r.IsError || !strings.Contains(textOf(r), `"created": false`) {
+		t.Fatalf("expected bot_suggest duplicate to report created=false, got: %s", textOf(r))
 	}
 }

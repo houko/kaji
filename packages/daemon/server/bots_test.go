@@ -8,10 +8,13 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -364,4 +367,155 @@ func TestOrcaBotsEndToEnd(t *testing.T) {
 	if rotatedChat.Agent.Mode != "full-access" {
 		t.Fatalf("expected rotated HomeAgent mode=full-access, got %q", rotatedChat.Agent.Mode)
 	}
+
+	// 12. Real read-only LLM Look Around spawns and archives an ephemeral plan-mode look_around agent.
+	laRes, err := cl.RunBotLookAround(ctx, depBot.ID)
+	if err != nil {
+		t.Fatalf("RunBotLookAround: %v", err)
+	}
+	if laRes.AgentID == "" {
+		t.Fatalf("expected LLM Look Around to spawn a read-only agent, got %+v", laRes)
+	}
+	laSnap, err := cl.GetAgent(ctx, laRes.AgentID)
+	if err != nil {
+		t.Fatalf("GetAgent(look_around %s): %v", laRes.AgentID, err)
+	}
+	if laSnap.Mode != "plan" || laSnap.Labels["kaji.bot_role"] != "look_around" || !laSnap.Archived {
+		t.Fatalf("expected archived plan-mode look_around agent, got mode=%q labels=%v archived=%v", laSnap.Mode, laSnap.Labels, laSnap.Archived)
+	}
+
+	// 13. Real external connectors: GitHub, Slack (url_verification + Who Can Ask), and Linear.
+	// 13a. GitHub connector (ping + signed PR event + repo filter).
+	ghConn, err := cl.UpsertBotConnector(ctx, protocol.BotConnector{
+		BotID:         reviewer.ID,
+		Kind:          protocol.BotConnectorGitHub,
+		Enabled:       true,
+		ChannelOrRepo: "houko/kaji",
+		SigningSecret: "gh-secret-123",
+	})
+	if err != nil {
+		t.Fatalf("UpsertBotConnector(github): %v", err)
+	}
+	if ghConn.WebhookURL == "" || !ghConn.SigningEnabled {
+		t.Fatalf("expected GitHub connector to auto-provision signed webhook URL, got %+v", ghConn)
+	}
+	ghPing := []byte(`{"zen":"Keep it logically awesome."}`)
+	pingReq, _ := http.NewRequest(http.MethodPost, ghConn.WebhookURL, bytes.NewReader(ghPing))
+	pingReq.Header.Set("X-GitHub-Event", "ping")
+	pingReq.Header.Set("X-Hub-Signature-256", signBotWebhook("gh-secret-123", ghPing))
+	pingResp, err := http.DefaultClient.Do(pingReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pingResp.Body.Close()
+	if pingResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on GitHub ping, got %d", pingResp.StatusCode)
+	}
+
+	ghPR := []byte(`{"action":"opened","repository":{"full_name":"houko/kaji"},"sender":{"login":"octocat"},"pull_request":{"number":99,"title":"Harden auth","body":"Adds JWT check","html_url":"https://github.com/houko/kaji/pull/99"}}`)
+	prReq, _ := http.NewRequest(http.MethodPost, ghConn.WebhookURL, bytes.NewReader(ghPR))
+	prReq.Header.Set("X-GitHub-Event", "pull_request")
+	prReq.Header.Set("X-Hub-Signature-256", signBotWebhook("gh-secret-123", ghPR))
+	prResp, err := http.DefaultClient.Do(prReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prResp.Body.Close()
+	if prResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on signed GitHub PR webhook, got %d", prResp.StatusCode)
+	}
+
+	// 13b. Slack connector (v0 signature, url_verification challenge, Who Can Ask 403 -> allow -> 200).
+	slackConn, err := cl.UpsertBotConnector(ctx, protocol.BotConnector{
+		BotID:         reviewer.ID,
+		Kind:          protocol.BotConnectorSlack,
+		Enabled:       true,
+		ChannelOrRepo: "C12345",
+		SigningSecret: "slack-secret-xyz",
+	})
+	if err != nil {
+		t.Fatalf("UpsertBotConnector(slack): %v", err)
+	}
+	signSlack := func(ts string, body []byte) string {
+		mac := hmac.New(sha256.New, []byte("slack-secret-xyz"))
+		mac.Write([]byte("v0:" + ts + ":"))
+		mac.Write(body)
+		return "v0=" + hex.EncodeToString(mac.Sum(nil))
+	}
+	nowTS := strconv.FormatInt(time.Now().Unix(), 10)
+	challengeBody := []byte(`{"type":"url_verification","challenge":"chal-999"}`)
+	chReq, _ := http.NewRequest(http.MethodPost, slackConn.WebhookURL, bytes.NewReader(challengeBody))
+	chReq.Header.Set("X-Slack-Request-Timestamp", nowTS)
+	chReq.Header.Set("X-Slack-Signature", signSlack(nowTS, challengeBody))
+	chResp, err := http.DefaultClient.Do(chReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var chOut map[string]string
+	_ = json.NewDecoder(chResp.Body).Decode(&chOut)
+	chResp.Body.Close()
+	if chResp.StatusCode != http.StatusOK || chOut["challenge"] != "chal-999" {
+		t.Fatalf("expected Slack url_verification challenge echo, got status=%d body=%v", chResp.StatusCode, chOut)
+	}
+
+	slackMention := []byte(`{"type":"event_callback","event":{"type":"app_mention","user":"U_MAYA","channel":"C12345","text":"<@BOT> please review PR #99","ts":"1700000001.000100"}}`)
+	// Before adding U_MAYA to Who Can Ask, Slack mention must be rejected with 403.
+	unauthReq, _ := http.NewRequest(http.MethodPost, slackConn.WebhookURL, bytes.NewReader(slackMention))
+	unauthReq.Header.Set("X-Slack-Request-Timestamp", nowTS)
+	unauthReq.Header.Set("X-Slack-Signature", signSlack(nowTS, slackMention))
+	unauthResp, err := http.DefaultClient.Do(unauthReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unauthResp.Body.Close()
+	if unauthResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for unlisted Slack user, got %d", unauthResp.StatusCode)
+	}
+	// After adding U_MAYA to Who Can Ask, Slack mention succeeds with 200.
+	if _, err := cl.AddBotAccessRule(ctx, protocol.BotAccessRule{
+		BotID:       reviewer.ID,
+		Source:      protocol.BotConnectorSlack,
+		Principal:   "U_MAYA",
+		DisplayName: "Maya",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	authReq, _ := http.NewRequest(http.MethodPost, slackConn.WebhookURL, bytes.NewReader(slackMention))
+	authReq.Header.Set("X-Slack-Request-Timestamp", nowTS)
+	authReq.Header.Set("X-Slack-Signature", signSlack(nowTS, slackMention))
+	authResp, err := http.DefaultClient.Do(authReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authResp.Body.Close()
+	if authResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 for allowed Slack user, got %d", authResp.StatusCode)
+	}
+
+	// 13c. Linear connector (raw hex Linear-Signature HMAC-SHA256).
+	linConn, err := cl.UpsertBotConnector(ctx, protocol.BotConnector{
+		BotID:         reviewer.ID,
+		Kind:          protocol.BotConnectorLinear,
+		Enabled:       true,
+		ChannelOrRepo: "ENG",
+		SigningSecret: "linear-secret-456",
+	})
+	if err != nil {
+		t.Fatalf("UpsertBotConnector(linear): %v", err)
+	}
+	linBody := []byte(`{"action":"create","type":"Issue","actor":{"name":"Alex","email":"alex@example.com"},"data":{"identifier":"ENG-42","title":"Fix Safari crash","description":"Crashes on resize","url":"https://linear.app/acme/issue/ENG-42","team":{"key":"ENG","name":"Engineering"}}}`)
+	linMac := hmac.New(sha256.New, []byte("linear-secret-456"))
+	linMac.Write(linBody)
+	linSig := hex.EncodeToString(linMac.Sum(nil))
+	linReq, _ := http.NewRequest(http.MethodPost, linConn.WebhookURL, bytes.NewReader(linBody))
+	linReq.Header.Set("Linear-Signature", linSig)
+	linResp, err := http.DefaultClient.Do(linReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linResp.Body.Close()
+	if linResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on signed Linear webhook, got %d", linResp.StatusCode)
+	}
+	_ = fmt.Sprint(linSig)
 }

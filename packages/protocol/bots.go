@@ -459,6 +459,7 @@ type BotSuggestion struct {
 // BotLookAroundResult returns newly discovered read-only suggestions from a Look Around run.
 type BotLookAroundResult struct {
 	BotID       string          `json:"botId"`
+	AgentID     string          `json:"agentId,omitempty"`
 	Summary     string          `json:"summary"`
 	Suggestions []BotSuggestion `json:"suggestions"`
 	RanAt       time.Time       `json:"ranAt"`
@@ -526,6 +527,8 @@ type BotConnector struct {
 	WebhookURL     string            `json:"webhookUrl,omitempty"`
 	WebhookKeyHint string            `json:"webhookKeyHint,omitempty"`
 	SigningEnabled bool              `json:"signingEnabled,omitempty"`
+	// SigningSecret is write-only on upsert (e.g. pasting a Slack/GitHub/Linear signing secret); never echoed back.
+	SigningSecret  string            `json:"signingSecret,omitempty"`
 	Config         map[string]string `json:"config,omitempty"`
 	UpdatedAt      time.Time         `json:"updatedAt"`
 }

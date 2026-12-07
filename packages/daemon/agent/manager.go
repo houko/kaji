@@ -760,7 +760,7 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID string,
 
 // turnRequest builds the provider request of turn turnID from the agent's settings, with permission and question prompts routed through sink; the caller adds the prompt.
 func (m *Manager) turnRequest(la *liveAgent, snap protocol.AgentSnapshot, sysPrompt string, agentEnv map[string]string, turnID string, sink *managerSink) providers.TurnRequest {
-	return providers.TurnRequest{
+	req := providers.TurnRequest{
 		AgentID:        snap.ID,
 		TurnID:         turnID,
 		Cwd:            snap.Cwd,
@@ -772,18 +772,31 @@ func (m *Manager) turnRequest(la *liveAgent, snap protocol.AgentSnapshot, sysPro
 		Env:            mergeTurnEnv(m.withSecretEnv(snap.WorkspaceID, agentEnv), turnEnv(snap)),
 		Resume:         snap.Persistence,
 		Options:        snap.ProviderOptions,
-		AskPermission: func(pctx context.Context, permReq protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
-			resp, err := m.requestPermission(pctx, la, sink, permReq)
-			return resp.Decision, err
-		},
-		AskPermissionResponse: func(pctx context.Context, permReq protocol.AgentPermissionRequest) (protocol.PermissionResponseRequest, error) {
-			return m.requestPermission(pctx, la, sink, permReq)
-		},
-		AskQuestion: func(qctx context.Context, qReq protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
-			return m.requestQuestion(qctx, la, qReq)
-		},
-		Background: &agentReporter{m: m, agentID: snap.ID, provider: snap.Provider},
+		Background:     &agentReporter{m: m, agentID: snap.ID, provider: snap.Provider},
 	}
+	// Ephemeral read-only Look Around scans run unattended and must never block waiting
+	// for interactive permission or question clicks on a hidden agent.
+	if snap.Labels != nil && snap.Labels["kaji.bot_role"] == "look_around" {
+		const denyMsg = "Look Around is strictly read-only; propose actions via bot_suggest instead."
+		req.AskPermission = func(context.Context, protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+			return protocol.PermissionDeny, nil
+		}
+		req.AskPermissionResponse = func(context.Context, protocol.AgentPermissionRequest) (protocol.PermissionResponseRequest, error) {
+			return protocol.PermissionResponseRequest{Decision: protocol.PermissionDeny, Message: denyMsg}, nil
+		}
+		return req
+	}
+	req.AskPermission = func(pctx context.Context, permReq protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
+		resp, err := m.requestPermission(pctx, la, sink, permReq)
+		return resp.Decision, err
+	}
+	req.AskPermissionResponse = func(pctx context.Context, permReq protocol.AgentPermissionRequest) (protocol.PermissionResponseRequest, error) {
+		return m.requestPermission(pctx, la, sink, permReq)
+	}
+	req.AskQuestion = func(qctx context.Context, qReq protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+		return m.requestQuestion(qctx, la, qReq)
+	}
+	return req
 }
 
 func (m *Manager) requestQuestion(ctx context.Context, la *liveAgent, req protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
