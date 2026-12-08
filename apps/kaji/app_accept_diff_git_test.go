@@ -221,6 +221,8 @@ func TestKajiAcceptDiffGit(t *testing.T) {
 		return u.Notes
 	}
 	app.WaitFor("id:review-comments >> text:No comments", 3*time.Second)
+	// A note goes on the selected file, which an earlier scope's first file may still be (util.go, the staged scope's only one); pick app.go as a reader would.
+	app.Press(`id:diff-file-tree >> label:"app.go"`)
 	app.Press("id:btn-diff-add-comment")
 	app.WaitFor("id:diff-comment-input", 3*time.Second)
 	app.Type("id:diff-comment-input", "abandoned draft")
