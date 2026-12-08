@@ -71,16 +71,16 @@ func TestMobileBackReturnsToThePageTheWorkspaceOpenedFrom(t *testing.T) {
 	wantMobile(t, s, "back from Spaces", MobileTabHome, NavHome, false)
 
 	// From one of More's screens: back returns to that screen, then to More's list, then Home.
-	sh.SelectMobileTab(MobileTabMore)
-	wantMobile(t, s, "More", MobileTabMore, NavHome, false)
+	sh.SelectMobileTab(MobileTabSettings)
+	wantMobile(t, s, "More", MobileTabSettings, NavHome, false)
 	sh.OpenMoreDestination(NavFleet)
 	if sh.MoreOpen.GetUntracked() {
 		t.Fatal("opening a destination should close More's list")
 	}
-	wantMobile(t, s, "Fleet", MobileTabMore, NavFleet, false)
+	wantMobile(t, s, "Fleet", MobileTabSettings, NavFleet, false)
 	openWorkspace(s, "ws-3")
 	sh.MobileBack()
-	wantMobile(t, s, "back from a workspace opened on Fleet", MobileTabMore, NavFleet, false)
+	wantMobile(t, s, "back from a workspace opened on Fleet", MobileTabSettings, NavFleet, false)
 	sh.MobileBack()
 	if !sh.MoreOpen.GetUntracked() {
 		t.Fatal("back from Fleet should show More's list")
@@ -92,14 +92,14 @@ func TestMobileBackReturnsToThePageTheWorkspaceOpenedFrom(t *testing.T) {
 	}
 
 	// A workspace that opens over More's list, as a dispatched task does, closes the list; back opens it again.
-	sh.SelectMobileTab(MobileTabMore)
+	sh.SelectMobileTab(MobileTabSettings)
 	openWorkspace(s, "ws-4")
 	if sh.MoreOpen.GetUntracked() {
 		t.Fatal("a workspace should close More's list")
 	}
 	wantMobile(t, s, "open from More", MobileTabHome, NavWorkspace, true)
 	sh.MobileBack()
-	wantMobile(t, s, "back from a workspace opened on More", MobileTabMore, NavWorkspace, false)
+	wantMobile(t, s, "back from a workspace opened on More", MobileTabSettings, NavWorkspace, false)
 
 	// A workspace or destination that opens over the Spaces list without a row, as a task dispatched from ＋ or a notification does, closes the list; back from the workspace opens it again.
 	sh.SelectMobileTab(MobileTabHome)
@@ -116,7 +116,7 @@ func TestMobileBackReturnsToThePageTheWorkspaceOpenedFrom(t *testing.T) {
 	if s.SidebarOpen.GetUntracked() {
 		t.Fatal("a destination should close the Spaces list")
 	}
-	wantMobile(t, s, "Fleet over Spaces", MobileTabMore, NavFleet, false)
+	wantMobile(t, s, "Fleet over Spaces", MobileTabSettings, NavFleet, false)
 }
 
 func TestMobileOriginLeavesTheWideSidebar(t *testing.T) {
@@ -155,25 +155,17 @@ func TestMobileBackLeavesABotForTheBotList(t *testing.T) {
 	wantMobile(t, s, "home", MobileTabHome, NavHome, false)
 }
 
-func TestMobileBackLeavesASettingsPageForTheSectionList(t *testing.T) {
+func TestMobileBackLeavesASettingsPageForTheTabList(t *testing.T) {
 	s := newMobileTestState(t)
 	sh := s.Shell
-	sh.SelectMobileTab(MobileTabMore)
+	sh.SelectMobileTab(MobileTabSettings)
 	sh.OpenMoreDestination(NavSettings)
 	sh.MoreDetailOpen.Set(true)
-	if !sh.MobileBack() || sh.MoreDetailOpen.GetUntracked() {
-		t.Fatal("back on a Settings page should return to the list of sections")
+	wantMobile(t, s, "Settings page", MobileTabSettings, NavSettings, false)
+	if !sh.MobileBack() || !sh.MoreOpen.GetUntracked() {
+		t.Fatal("back on a Settings page should return to the Settings tab's list")
 	}
-	wantMobile(t, s, "Settings list", MobileTabMore, NavSettings, false)
+	wantMobile(t, s, "Settings list", MobileTabSettings, NavSettings, false)
 	sh.MobileBack()
-	if !sh.MoreOpen.GetUntracked() {
-		t.Fatal("back from the list of sections should show More's list")
-	}
-
-	// Opening Settings again starts at the list, not the page left open before.
-	sh.MoreDetailOpen.Set(true)
-	sh.OpenMoreDestination(NavSettings)
-	if sh.MoreDetailOpen.GetUntracked() {
-		t.Fatal("opening Settings from More should show the list of sections")
-	}
+	wantMobile(t, s, "home", MobileTabHome, NavHome, false)
 }

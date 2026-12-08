@@ -77,6 +77,45 @@ func SettingsSectionInfo(cx *core.Scope, sec state.SettingsSectionDef) (label, g
 	return v.label(cx), group, v.icon
 }
 
+// settingsPhoneGroups are Settings' sections as a phone's grouped list, each row opening its page through open. Shortcuts are left out where there is no keyboard.
+func settingsPhoneGroups(cx *core.Scope, open func(id string)) []core.Node {
+	keyboard := func() bool {
+		switch cx.Env().Idiom() {
+		case core.IdiomDesktop, core.IdiomMac:
+			return true
+		}
+		return false
+	}
+	var phoneGroups []core.Node
+	for i := 0; i < len(state.SettingsSections); {
+		g := state.SettingsSections[i].Group
+		var rows []core.Node
+		for ; i < len(state.SettingsSections) && state.SettingsSections[i].Group == g; i++ {
+			sec := state.SettingsSections[i]
+			v := settingsSectionViews[sec.ID]
+			row := ui.FormRow{
+				TestID:    "settings-nav-" + sec.ID,
+				Icon:      v.icon,
+				TitleFunc: func() string { return v.label(cx) },
+				// A pressable row draws its own chevron.
+				OnPress: func() { open(sec.ID) },
+			}
+			if sec.ID == state.SettingsShortcuts {
+				rows = append(rows, core.Show{When: keyboard, Then: func(*core.Scope) core.Node { return row }})
+				continue
+			}
+			rows = append(rows, row)
+		}
+		section := ui.FormSection{Children: rows}
+		// The first group's title would only repeat its first row, General.
+		if g != "" && g != state.SettingsGroupGeneral {
+			section.TitleFunc = func() string { return settingsGroupLabel(cx, g) }
+		}
+		phoneGroups = append(phoneGroups, section)
+	}
+	return phoneGroups
+}
+
 // SettingsScreen implements Paseo's canonical list+detail Settings shell, its sections under the groups of state.SettingsSections, then Plugins and About.
 func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -130,49 +169,17 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 		return sw > 0 && sw < settingsListMinScreenWidth
 	})
 
-	// A phone window shows Settings the way the phone's own settings do: the sections as a grouped list, each opening its page in the list's place (state.ShellUIState.MoreDetailOpen), with back to the list. Shortcuts are left out where there is no keyboard.
+	// A phone window shows Settings the way the phone's own settings do: the sections as a grouped list, each opening its page in the list's place (state.ShellUIState.MoreDetailOpen), with back to the list.
 	phone := core.NewMemo(cx, func() bool {
 		w := cx.Env().Window().Width
 		return w > 0 && w < theme.CompactBreakpoint
 	})
 	pageOpen := app.Shell.MoreDetailOpen
 	listShown := func() bool { return phone.Get() && !pageOpen.Get() }
-	keyboard := func() bool {
-		switch cx.Env().Idiom() {
-		case core.IdiomDesktop, core.IdiomMac:
-			return true
-		}
-		return false
-	}
-	var phoneGroups []core.Node
-	for i := 0; i < len(state.SettingsSections); {
-		g := state.SettingsSections[i].Group
-		var rows []core.Node
-		for ; i < len(state.SettingsSections) && state.SettingsSections[i].Group == g; i++ {
-			sec := state.SettingsSections[i]
-			v := settingsSectionViews[sec.ID]
-			row := ui.FormRow{
-				TestID:    "settings-nav-" + sec.ID,
-				Icon:      v.icon,
-				TitleFunc: func() string { return v.label(cx) },
-				// A pressable row draws its own chevron.
-				OnPress: func() {
-					app.SettingsSection.Set(sec.ID)
-					pageOpen.Set(true)
-				},
-			}
-			if sec.ID == state.SettingsShortcuts {
-				rows = append(rows, core.Show{When: keyboard, Then: func(*core.Scope) core.Node { return row }})
-				continue
-			}
-			rows = append(rows, row)
-		}
-		section := ui.FormSection{Children: rows}
-		if g != "" {
-			section.TitleFunc = func() string { return settingsGroupLabel(cx, g) }
-		}
-		phoneGroups = append(phoneGroups, section)
-	}
+	phoneGroups := settingsPhoneGroups(cx, func(id string) {
+		app.SettingsSection.Set(id)
+		pageOpen.Set(true)
+	})
 
 	// Pages are built as their section shows, each one's setting rows scrolled to and highlighted from here (settingItem).
 	scroll := &settingsScroll{scroll: &core.Ref{}, content: &core.Ref{}}
@@ -659,7 +666,17 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 									core.Show{
 										When: func() bool { return app.ActiveHostID.Get() == h.ID },
 										Then: func(cx *core.Scope) core.Node {
-											return ui.Badge{TextFunc: app.ConnStatus.Get}
+											return ui.Badge{TextFunc: func() string {
+												switch app.ConnStatus.Get() {
+												case "connected":
+													return locales.HostConnected(cx)
+												case "connecting":
+													return locales.HostConnecting(cx)
+												case "error":
+													return locales.HostError(cx)
+												}
+												return locales.HostDisconnected(cx)
+											}}
 										},
 										Else: func(cx *core.Scope) core.Node {
 											return ui.Button{
@@ -697,25 +714,19 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						}
 					}),
+				// Each row is the action itself, as a phone's settings row is, rather than a title beside a button saying it again.
 				settingItem(cx, app, "hosts.add", ui.FormRow{
+					TestID:    "settings-add-host",
+					Icon:      lucide.Server,
 					TitleFunc: func() string { return locales.HostAdd(cx) },
-					Control: ui.Button{
-						TextFunc: func() string { return locales.HostAdd(cx) },
-						Variant:  ui.ButtonSecondary,
-						Size:     ui.SizeSmall,
-						OnPress:  func() { app.AddHostOpen.Set(true) },
-					},
+					OnPress:   func() { app.AddHostOpen.Set(true) },
 				}),
 				settingItem(cx, app, "hosts.pair", ui.FormRow{
+					TestID:     "settings-pair",
+					Icon:       lucide.QrCode,
 					TitleFunc:  func() string { return locales.HostPair(cx) },
 					DetailFunc: func() string { return locales.HostPairSubtitle(cx) },
-					Control: ui.Button{
-						TextFunc: func() string { return locales.HostPair(cx) },
-						Icon:     lucide.QrCode,
-						Variant:  ui.ButtonOutline,
-						Size:     ui.SizeSmall,
-						OnPress:  func() { app.PairDialogOpen.Set(true) },
-					},
+					OnPress:    func() { app.PairDialogOpen.Set(true) },
 				}),
 			},
 		},
@@ -1282,7 +1293,7 @@ func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, ti
 	// A phone shows back on a page below a tab's root: one of More's destinations, or an open bot or group.
 	underMore := func() bool {
 		switch app.Shell.MobileTab() {
-		case state.MobileTabMore:
+		case state.MobileTabSettings:
 			return !app.Shell.MoreOpen.Get()
 		case state.MobileTabBots:
 			return app.Bots.DetailOpen()

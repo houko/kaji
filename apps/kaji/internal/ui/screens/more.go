@@ -8,38 +8,38 @@ import (
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
 
-// MoreScreen is the compact layout's More: every destination and host action the tab bar has no room for, each with its name. Fleet, Automations, Projects and Settings open in its place, the rest as dialogs over it.
+// MoreScreen is the root of the compact layout's Settings tab: Usage, Projects, Fleet and Automations, then Settings' own sections, as the phone's Settings draws grouped rows. Each opens in the list's place, with back to it; Usage opens as a sheet.
 func MoreScreen(cx *core.Scope, app *state.AppState) core.Node {
 	sh := app.Shell
-	// Grouped rows as the phone's Settings draws them: the pages More opens, then the host actions, which open dialogs over it.
 	item := func(testID string, icon func() *core.SVG, label func() string, run func()) core.Node {
 		return ui.FormRow{TestID: testID, Icon: icon, TitleFunc: label, OnPress: run}
 	}
 	open := func(nav state.NavSection) func() { return func() { sh.OpenMoreDestination(nav) } }
+	groups := []core.Node{
+		ui.FormSection{Children: []core.Node{
+			item("more-usage", lucide.Gauge, func() string { return locales.NavUsage(cx) }, func() { app.UsageOpen.Set(true) }),
+			item("more-projects", lucide.FolderGit2, func() string { return locales.NavProjects(cx) }, open(state.NavProjects)),
+			item("more-fleet", lucide.LayoutGrid, func() string { return locales.NavFleet(cx) }, open(state.NavFleet)),
+			item("more-automations", lucide.Timer, func() string { return locales.NavAutomations(cx) }, open(state.NavAutomations)),
+		}},
+	}
+	groups = append(groups, settingsPhoneGroups(cx, func(id string) {
+		app.SettingsSection.Set(id)
+		sh.OpenMoreDestination(state.NavSettings)
+		sh.MoreDetailOpen.Set(true)
+	})...)
 	return core.View{
 		TestID: "more-surface",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			screenHeader(cx, app, lucide.Ellipsis, func() string { return locales.NavMore(cx) }, nil),
+			screenHeader(cx, app, lucide.Settings, func() string { return locales.NavSettings(cx) }, nil),
 			core.Scroll{
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 				Children: []core.Node{
 					core.View{
-						TestID: "more-list",
-						Style:  core.Style{Padding: core.Edges{Top: 12, Right: 16, Bottom: 32, Left: 16}, Gap: 24},
-						Children: []core.Node{
-							ui.FormSection{Children: []core.Node{
-								item("more-fleet", lucide.LayoutGrid, func() string { return locales.NavFleet(cx) }, open(state.NavFleet)),
-								item("more-automations", lucide.Timer, func() string { return locales.NavAutomations(cx) }, open(state.NavAutomations)),
-								item("more-projects", lucide.FolderGit2, func() string { return locales.NavProjects(cx) }, open(state.NavProjects)),
-								item("more-usage", lucide.Gauge, func() string { return locales.NavUsage(cx) }, func() { app.UsageOpen.Set(true) }),
-								item("more-settings", lucide.Settings, func() string { return locales.NavSettings(cx) }, open(state.NavSettings)),
-							}},
-							ui.FormSection{Children: []core.Node{
-								item("more-pair", lucide.QrCode, func() string { return locales.HostPair(cx) }, func() { app.PairDialogOpen.Set(true) }),
-								item("more-add-host", lucide.Server, func() string { return locales.HostAdd(cx) }, func() { app.AddHostOpen.Set(true) }),
-							}},
-						},
+						TestID:   "more-list",
+						Style:    core.Style{Padding: core.Edges{Top: 12, Right: 16, Bottom: 32, Left: 16}, Gap: 20},
+						Children: groups,
 					},
 				},
 			},

@@ -15,7 +15,7 @@ import (
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
 
-// mobileShell is the compact (phone) layout: Home, Spaces, Bots and More under the platform's tab bar (UITabBar on iOS, the bottom navigation on Android, a drawn bar elsewhere). Home holds the workspace that opens from any tab, which hides the bar; More holds its list and the destinations it opens. New work starts from the ＋ in Home's and Spaces' headers, as a compose button, rather than from a tab.
+// mobileShell is the compact (phone) layout: Home, Spaces, Bots and Settings under the platform's tab bar (UITabBar on iOS, the bottom navigation on Android, a drawn bar elsewhere). Home holds the workspace that opens from any tab, which hides the bar; Settings holds its list, which also opens Usage, Projects, Fleet and Automations, and the pages it opens. New work starts from the ＋ in Home's and Spaces' headers, as a compose button, rather than from a tab.
 func mobileShell(cx *core.Scope, app *state.AppState, isCompact func() bool) core.Node {
 	needsYou := func() mobile.TabBadge {
 		if n := len(app.Home.Waiting()); n > 0 {
@@ -35,7 +35,7 @@ func mobileShell(cx *core.Scope, app *state.AppState, isCompact func() bool) cor
 // mobileTabShell is the tab bar and its pages, with or without Bots.
 func mobileTabShell(cx *core.Scope, app *state.AppState, isCompact func() bool, needsYou func() mobile.TabBadge, fill core.Style, bots bool) core.Node {
 	sh := app.Shell
-	tabs := []state.MobileTab{state.MobileTabHome, state.MobileTabSpaces, state.MobileTabBots, state.MobileTabMore}
+	tabs := []state.MobileTab{state.MobileTabHome, state.MobileTabSpaces, state.MobileTabBots, state.MobileTabSettings}
 	if !bots {
 		tabs = slices.Delete(tabs, 2, 3)
 	}
@@ -65,7 +65,7 @@ func mobileTabShell(cx *core.Scope, app *state.AppState, isCompact func() bool, 
 			},
 		},
 		{
-			TestID: "tab-more", TextFunc: func() string { return locales.NavMore(cx) }, Icon: lucide.Ellipsis, SystemIcon: "ellipsis",
+			TestID: "tab-settings", TextFunc: func() string { return locales.NavSettings(cx) }, Icon: lucide.Settings, SystemIcon: "gearshape",
 			Content: func(cx *core.Scope) core.Node {
 				dest := func(nav state.NavSection, screen func(*core.Scope, *state.AppState) core.Node) core.Node {
 					return core.Show{When: func() bool { return !sh.MoreOpen.Get() && app.ActiveNav.Get().Canonical() == nav }, Then: func(cx *core.Scope) core.Node { return screen(cx, app) }}

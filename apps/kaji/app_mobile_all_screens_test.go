@@ -139,9 +139,8 @@ func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
 	app.Back() // a phone has no Escape key; its back dismisses the dialog
 	app.WaitForGone("id:usage-modal", 3*time.Second)
 
-	// 7. More -> Settings (General + Providers + Daemon).
-	app.Press("id:more-settings")
-	app.WaitFor("id:settings-section-list", 3*time.Second)
+	// 7. The Settings tab's own list opens each section's page (General + Providers + Daemon).
+	app.WaitFor("id:more-list", 3*time.Second)
 	app.Settle()
 	app.Screenshot("mobile-all/10b-settings-list")
 	for i, sec := range []string{"general", "providers", "daemon"} {
@@ -161,20 +160,21 @@ func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
 			app.WaitForGone("id:provider-detail-dialog", 3*time.Second)
 		}
 		app.Back()
-		app.WaitFor("id:settings-section-list", 3*time.Second)
+		app.WaitFor("id:more-list", 3*time.Second)
 	}
-	app.Back()
-	app.WaitFor("id:more-surface", 3*time.Second)
 
-	// 8. More -> Pair Device & Add Host modals.
-	app.Press("id:more-pair")
+	// 8. Settings -> Hosts: Pair Device & Add Host modals.
+	app.ScrollIntoView("id:settings-nav-hosts")
+	app.Press("id:settings-nav-hosts")
+	app.WaitFor("id:settings-pair", 3*time.Second)
+	app.Press("id:settings-pair")
 	app.WaitFor("id:pair-device-dialog", 3*time.Second)
 	app.Settle()
 	app.Screenshot("mobile-all/14-pair-dialog")
 	app.Back() // a phone has no Escape key; its back dismisses the dialog
 	app.WaitForGone("id:pair-device-dialog", 3*time.Second)
 
-	app.Press("id:more-add-host")
+	app.Press("id:settings-add-host")
 	app.WaitFor("id:add-host-dialog", 3*time.Second)
 	app.Settle()
 	app.Screenshot("mobile-all/15-add-host-dialog")
