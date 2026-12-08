@@ -4614,6 +4614,10 @@ remoteDesktopModeDrag:
   message: "ドラッグモード：ドラッグでボタンを押したまま動かします"
 remoteDesktopModeScroll:
   message: "スクロールモード：ドラッグでスクロールします"
+remoteDesktopScroll:
+  message: "スクロール"
+remoteDesktopDrag:
+  message: "ドラッグ"
 remoteDesktopKeyboard:
   message: "キーボード"
 remoteDesktopDismiss:

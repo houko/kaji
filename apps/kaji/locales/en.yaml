@@ -4676,6 +4676,10 @@ remoteDesktopModeDrag:
   message: "Drag mode: dragging holds the mouse button"
 remoteDesktopModeScroll:
   message: "Scroll mode: dragging scrolls"
+remoteDesktopScroll:
+  message: "Scroll"
+remoteDesktopDrag:
+  message: "Drag"
 remoteDesktopKeyboard:
   message: "Keyboard"
 remoteDesktopDismiss:

@@ -4614,6 +4614,10 @@ remoteDesktopModeDrag:
   message: "拖拽模式：拖动时按住鼠标"
 remoteDesktopModeScroll:
   message: "滚动模式：拖动即滚动"
+remoteDesktopScroll:
+  message: "滚动"
+remoteDesktopDrag:
+  message: "拖拽"
 remoteDesktopKeyboard:
   message: "键盘"
 remoteDesktopDismiss:
