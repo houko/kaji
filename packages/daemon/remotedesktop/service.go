@@ -33,7 +33,7 @@ var (
 	ErrNoScreenGrant = errors.New("this computer has not let Kaji record its screen; allow it in System Settings → Privacy & Security → Screen Recording")
 	// ErrNoInputGrant is an input the OS would drop without a word: macOS discards posted events from a process without the Accessibility grant.
 	ErrNoInputGrant = errors.New("this computer has not let Kaji control it; allow it in System Settings → Privacy & Security → Accessibility")
-	ErrNoStream      = errors.New("no such remote desktop stream")
+	ErrNoStream     = errors.New("no such remote desktop stream")
 )
 
 // Owner is the client a stream belongs to.
@@ -69,7 +69,9 @@ type Service struct {
 	held    string
 	// grantedAt is when the input grant was last seen, so a stream of moves does not ask the OS each time.
 	grantedAt time.Time
-	// agents are the agents operating the computer now, by agent ID; blocked are those the user stopped, until computer use is turned off.
+	// agentMu makes an agent's check, session and input one step against StopAll, so once StopAll has returned no agent it stopped acts again or shows as in control.
+	agentMu sync.Mutex
+	// agents are the agents operating the computer now, by agent ID; blocked are the owners (Agent.Owner) the user stopped, until computer use is turned off.
 	agents  map[string]*agentSession
 	blocked map[string]bool
 }

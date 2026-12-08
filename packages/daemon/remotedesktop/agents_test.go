@@ -178,3 +178,59 @@ func TestStopAllShutsAgentsOutUntilComputerUseIsTurnedOffAndOn(t *testing.T) {
 		t.Fatalf("the stopped agent after turning computer use off and on: %v", err)
 	}
 }
+
+// Disconnect stops a bot, not just the agent that was operating: the same bot's agent in another chat is refused too, and another bot or agent is not.
+func TestStopAllBlocksTheBotAcrossItsAgents(t *testing.T) {
+	r := newAgentRig(t, time.Minute)
+	group := Agent{ID: "ag-group", Name: "Architect", Owner: "bot:architect"}
+	if _, err := r.s.AgentScreenshot(group, 0); err != nil {
+		t.Fatal(err)
+	}
+	r.s.StopAll("ended on this computer")
+	home := Agent{ID: "ag-home", Name: "Architect", Owner: "bot:architect"}
+	if err := r.s.AgentInput(home, 0, protocol.RemoteDesktopInput{Kind: protocol.RemoteInputText, Text: "x"}); !errors.Is(err, ErrAgentBlocked) {
+		t.Fatalf("the same bot's other agent got %v", err)
+	}
+	if err := r.s.AgentInput(Agent{ID: "ag-other", Owner: "bot:auditor"}, 0, protocol.RemoteDesktopInput{Kind: protocol.RemoteInputText, Text: "y"}); err != nil {
+		t.Fatalf("another bot got %v", err)
+	}
+	if err := r.s.AgentInput(Agent{ID: "ag-plain"}, 0, protocol.RemoteDesktopInput{Kind: protocol.RemoteInputText, Text: "z"}); err != nil {
+		t.Fatalf("an agent of no bot got %v", err)
+	}
+}
+
+// Once StopAll returns, an agent typing as fast as it can gets no further input through and does not show as in control again.
+func TestStopAllWinsAgainstAnAgentInTheMiddleOfInput(t *testing.T) {
+	for range 50 {
+		r := newAgentRig(t, time.Minute)
+		a := Agent{ID: "ag1", Name: "Architect"}
+		if _, err := r.s.AgentScreenshot(a, 0); err != nil {
+			t.Fatal(err)
+		}
+		stop := make(chan struct{})
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				_ = r.s.AgentInput(a, 0, protocol.RemoteDesktopInput{Kind: protocol.RemoteInputText, Text: "x"})
+			}
+		}()
+		time.Sleep(time.Millisecond)
+		r.s.StopAll("ended on this computer")
+		after := len(r.fake.callsSnapshot())
+		time.Sleep(5 * time.Millisecond)
+		close(stop)
+		<-done
+		if n := len(r.fake.callsSnapshot()); n != after {
+			t.Fatalf("%d inputs reached the OS after StopAll returned", n-after)
+		}
+		if ss := r.s.Sessions(); len(ss) != 0 {
+			t.Fatalf("the stopped agent shows as in control: %+v", ss)
+		}
+	}
+}

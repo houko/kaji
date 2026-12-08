@@ -30,10 +30,21 @@ type Agent struct {
 	ID string
 	// Name is how the host's notice names it: its bot's or its own title.
 	Name string
+	// Owner is who the user stops with Disconnect: "bot:<id>" for any of a bot's agents, so the bot cannot carry on from another chat; empty for the agent alone.
+	Owner string
+}
+
+// owner is the key Disconnect blocks a by.
+func (a Agent) owner() string {
+	if a.Owner != "" {
+		return a.Owner
+	}
+	return a.ID
 }
 
 type agentSession struct {
 	name      string
+	owner     string
 	startedAt time.Time
 	timer     *time.Timer
 }
@@ -52,7 +63,7 @@ func agentShotSize(d protocol.RemoteDisplay) (int, int) {
 	return frameSize(d.Width, d.Height, AgentShotSide, AgentShotSide)
 }
 
-// agentCheck refuses an agent while computer use is off or after the user ended its control.
+// agentCheck refuses an agent while computer use is off or after the user ended its control (of it or of its bot).
 func (s *Service) agentCheck(a Agent) error {
 	if !s.opts.AgentsEnabled() {
 		return ErrAgentsDisabled
@@ -61,7 +72,7 @@ func (s *Service) agentCheck(a Agent) error {
 		return errUnsupported(reason)
 	}
 	s.mu.Lock()
-	blocked := s.blocked[a.ID]
+	blocked := s.blocked[a.owner()]
 	s.mu.Unlock()
 	if blocked {
 		return ErrAgentBlocked
@@ -74,11 +85,11 @@ func (s *Service) touchAgent(a Agent) {
 	s.mu.Lock()
 	if sess := s.agents[a.ID]; sess != nil {
 		sess.timer.Reset(s.opts.AgentIdle)
-		sess.name = a.Name
+		sess.name, sess.owner = a.Name, a.owner()
 		s.mu.Unlock()
 		return
 	}
-	sess := &agentSession{name: a.Name, startedAt: time.Now()}
+	sess := &agentSession{name: a.Name, owner: a.owner(), startedAt: time.Now()}
 	sess.timer = time.AfterFunc(s.opts.AgentIdle, func() { s.endAgent(a.ID, sess) })
 	s.agents[a.ID] = sess
 	s.mu.Unlock()
@@ -99,12 +110,15 @@ func (s *Service) endAgent(id string, sess *agentSession) {
 
 // endAgents drops every agent session, blocking those agents from the computer when block is set.
 func (s *Service) endAgents(block bool) bool {
+	// Waits for an agent's step in progress, which cannot start again once the owner is blocked.
+	s.agentMu.Lock()
+	defer s.agentMu.Unlock()
 	s.mu.Lock()
 	ended := len(s.agents) > 0
-	for id, sess := range s.agents {
+	for _, sess := range s.agents {
 		sess.timer.Stop()
 		if block {
-			s.blocked[id] = true
+			s.blocked[sess.owner] = true
 		}
 	}
 	clear(s.agents)
@@ -133,17 +147,10 @@ func (s *Service) AgentDisplays(a Agent) ([]protocol.RemoteDisplay, error) {
 
 // AgentScreenshot captures display displayID (0 for the primary) for an agent.
 func (s *Service) AgentScreenshot(a Agent, displayID int) (AgentShot, error) {
-	if err := s.agentCheck(a); err != nil {
+	d, err := s.admitShot(a, displayID)
+	if err != nil {
 		return AgentShot{}, err
 	}
-	if screen, _ := s.opts.Backend.Permissions(false); screen == protocol.RemoteDesktopPermDenied {
-		return AgentShot{}, ErrNoScreenGrant
-	}
-	d, ok := pickDisplay(s.opts.Backend.Displays(), displayID)
-	if !ok {
-		return AgentShot{}, fmt.Errorf("display %d is not connected; computer_displays lists the displays", displayID)
-	}
-	s.touchAgent(a)
 	capture, err := s.opts.Backend.Capture(d)
 	if err != nil {
 		return AgentShot{}, err
@@ -159,8 +166,28 @@ func (s *Service) AgentScreenshot(a Agent, displayID int) (AgentShot, error) {
 	return AgentShot{JPEG: buf.Bytes(), Width: w, Height: h, Display: d, CursorX: cx, CursorY: cy}, nil
 }
 
+// admitShot checks a and starts or extends its session for a screenshot of display displayID, as one step against StopAll.
+func (s *Service) admitShot(a Agent, displayID int) (protocol.RemoteDisplay, error) {
+	s.agentMu.Lock()
+	defer s.agentMu.Unlock()
+	if err := s.agentCheck(a); err != nil {
+		return protocol.RemoteDisplay{}, err
+	}
+	if screen, _ := s.opts.Backend.Permissions(false); screen == protocol.RemoteDesktopPermDenied {
+		return protocol.RemoteDisplay{}, ErrNoScreenGrant
+	}
+	d, ok := pickDisplay(s.opts.Backend.Displays(), displayID)
+	if !ok {
+		return protocol.RemoteDisplay{}, fmt.Errorf("display %d is not connected; computer_displays lists the displays", displayID)
+	}
+	s.touchAgent(a)
+	return d, nil
+}
+
 // AgentInput posts one input for an agent on display displayID (0 for the primary). in.X and in.Y are pixels of that display's AgentScreenshot, not fractions.
 func (s *Service) AgentInput(a Agent, displayID int, in protocol.RemoteDesktopInput) error {
+	s.agentMu.Lock()
+	defer s.agentMu.Unlock()
 	if err := s.agentCheck(a); err != nil {
 		return err
 	}

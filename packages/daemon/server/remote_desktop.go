@@ -19,7 +19,7 @@ func (d *Daemon) startRemoteDesktop() {
 		backend = remotedesktop.NewBackend()
 	}
 	d.remoteDesktop = remotedesktop.New(remotedesktop.Options{
-		Backend: backend,
+		Backend:       backend,
 		Enabled:       func() bool { return d.cfgMgr.Config().RemoteDesktop },
 		AgentsEnabled: func() bool { return d.cfgMgr.Config().AgentComputerUse },
 		SessionsChanged: func(sessions []protocol.RemoteDesktopSession) {

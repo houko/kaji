@@ -75,7 +75,8 @@ func (s *Server) registerComputerTools(c *catalog) {
 		if err != nil || id == "" {
 			return remotedesktop.Agent{}, fmt.Errorf("the computer tools are for Kaji agents")
 		}
-		return remotedesktop.Agent{ID: id, Name: s.computerAgentName(id)}, nil
+		name, owner := s.computerAgentName(id)
+		return remotedesktop.Agent{ID: id, Name: name, Owner: owner}, nil
 	}
 	fail := func(err error) (*sdkmcp.CallToolResult, any, error) {
 		return &sdkmcp.CallToolResult{IsError: true, Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: err.Error()}}}, nil, nil
@@ -207,19 +208,22 @@ func (s *Server) registerComputerTools(c *catalog) {
 	})
 }
 
-// computerAgentName is how the host's notice names an agent operating the computer: its bot's name, else its title.
-func (s *Server) computerAgentName(agentID string) string {
+// computerAgentName is how the host's notice names an agent operating the computer, its bot's name else its title, and who Disconnect stops: the bot, across all its agents, for a bot's agent.
+func (s *Server) computerAgentName(agentID string) (name, owner string) {
 	if s.agents == nil {
-		return ""
+		return "", ""
 	}
 	ag, ok := s.agents.Get(agentID)
 	if !ok {
-		return ""
+		return "", ""
 	}
-	if bid := ag.Labels["kaji.bot_id"]; bid != "" && s.deps.Bots != nil {
-		if b, err := s.deps.Bots.GetBot(bid); err == nil && b.Name != "" {
-			return b.Name
+	if bid := ag.Labels["kaji.bot_id"]; bid != "" {
+		owner = "bot:" + bid
+		if s.deps.Bots != nil {
+			if b, err := s.deps.Bots.GetBot(bid); err == nil && b.Name != "" {
+				return b.Name, owner
+			}
 		}
 	}
-	return ag.Title
+	return ag.Title, owner
 }
