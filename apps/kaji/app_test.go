@@ -191,13 +191,13 @@ func TestKajiAgentPermissionPromptFlow(t *testing.T) {
 	app.Type("id:new-ws-prompt", "Run shell verification with permission")
 	app.Press("id:new-ws-submit")
 
-	// Wait for permission prompt card and click Allow once.
-	app.WaitFor("id:perm-allow-once", 5*time.Second)
+	// Wait for permission prompt card and click Allow once. The demo agent's turn reaches it, and finishes, slower on a loaded machine.
+	app.WaitFor("id:perm-allow-once", 15*time.Second)
 	app.Settle()
 	app.Screenshot("12-desktop-permission-prompt")
 	app.Press("id:perm-allow-once")
-	app.WaitForGone("id:permission-card", 8*time.Second)
-	app.WaitFor("text:Analysis for", 8*time.Second)
+	app.WaitForGone("id:permission-card", 15*time.Second)
+	app.WaitFor("text:Analysis for", 20*time.Second)
 }
 
 func TestKajiCompactMobileLayout(t *testing.T) {
@@ -603,7 +603,8 @@ func TestKajiNewWorkspaceCreationProgress(t *testing.T) {
 	// The keyed creation completes, closes the dialog, and selects the new workspace with its agent.
 	app.WaitForGone("id:new-workspace-dialog", 15*time.Second)
 	app.WaitFor("id:workspace-surface", 5*time.Second)
-	app.WaitFor("text:Analysis for", 8*time.Second)
+	// The demo agent's turn runs after the 3 s setup hook, and both slow down on a loaded machine.
+	app.WaitFor("text:Analysis for", 20*time.Second)
 }
 
 // seedLongConversation creates a demo workspace through the daemon RPC surface and runs turns prompts on its agent, so the conversation holds far more rows than one timeline page.

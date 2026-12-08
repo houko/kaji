@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -301,33 +302,36 @@ type AppState struct {
 	Prompts *PromptsState
 
 	// Extended Phase A-D State
-	Profiles            *core.Signal[[]protocol.AgentProfile]
-	SelectedProfileID   *core.Signal[string]
-	Skills              *core.Signal[[]protocol.AgentSkill]
-	UsageSnapshots      *core.Signal[[]protocol.UsageSnapshot]
-	Workflows           *core.Signal[[]protocol.WorkflowSpec]
-	WorkflowRuns        *core.Signal[[]protocol.WorkflowRun]
-	Tunnels             *core.Signal[[]protocol.TunnelStatus]
-	HubHosts            *core.Signal[[]protocol.ConnectedHost]
-	PushDevices         *core.Signal[[]protocol.PushDevice]
-	SpeechStatus        *core.Signal[protocol.SpeechStatus]
-	VoiceModeEnabled    *core.Signal[bool]
-	UseServerSTT        *core.Signal[bool]
-	VoiceLiveTranscript *core.Signal[string]
-	ChatSearchOpen      *core.Signal[bool]
-	ChatSearchQuery     *core.Signal[string]
-	ChatSearchResults   *core.Signal[[]protocol.ChatSearchMatch]
-	PaneFindOpen        *core.Signal[bool]
-	PaneFindQuery       *core.Signal[string]
-	EditorReveal        *core.Signal[EditorReveal]
-	OpenWorkspaceTabs   *core.Signal[[]string]
-	LabelManagerOpen    *core.Signal[bool]
-	ActiveBrowserCmd    *core.Signal[*protocol.BrowserCommand]
-	InspectedToolRow    *core.Signal[*protocol.TimelineRow]
-	RewindTargetRow     *core.Signal[*protocol.TimelineRow]
-	LightboxAttachment  *core.Signal[*protocol.AgentAttachment]
-	ModelBrowserOpen    *core.Signal[bool]
-	ImportSessionOpen   *core.Signal[bool]
+	Profiles          *core.Signal[[]protocol.AgentProfile]
+	SelectedProfileID *core.Signal[string]
+	Skills            *core.Signal[[]protocol.AgentSkill]
+	UsageSnapshots    *core.Signal[[]protocol.UsageSnapshot]
+	// usageAsked numbers RefreshUsage's requests and usageShown is the newest whose answer UsageSnapshots holds, so an older answer landing late does not replace a newer one; usageInFlight counts the requests not answered yet.
+	usageAsked, usageInFlight atomic.Int64
+	usageShown                int64
+	Workflows                 *core.Signal[[]protocol.WorkflowSpec]
+	WorkflowRuns              *core.Signal[[]protocol.WorkflowRun]
+	Tunnels                   *core.Signal[[]protocol.TunnelStatus]
+	HubHosts                  *core.Signal[[]protocol.ConnectedHost]
+	PushDevices               *core.Signal[[]protocol.PushDevice]
+	SpeechStatus              *core.Signal[protocol.SpeechStatus]
+	VoiceModeEnabled          *core.Signal[bool]
+	UseServerSTT              *core.Signal[bool]
+	VoiceLiveTranscript       *core.Signal[string]
+	ChatSearchOpen            *core.Signal[bool]
+	ChatSearchQuery           *core.Signal[string]
+	ChatSearchResults         *core.Signal[[]protocol.ChatSearchMatch]
+	PaneFindOpen              *core.Signal[bool]
+	PaneFindQuery             *core.Signal[string]
+	EditorReveal              *core.Signal[EditorReveal]
+	OpenWorkspaceTabs         *core.Signal[[]string]
+	LabelManagerOpen          *core.Signal[bool]
+	ActiveBrowserCmd          *core.Signal[*protocol.BrowserCommand]
+	InspectedToolRow          *core.Signal[*protocol.TimelineRow]
+	RewindTargetRow           *core.Signal[*protocol.TimelineRow]
+	LightboxAttachment        *core.Signal[*protocol.AgentAttachment]
+	ModelBrowserOpen          *core.Signal[bool]
+	ImportSessionOpen         *core.Signal[bool]
 	// UsageOpen shows the Usage dialog over the current destination.
 	UsageOpen           *core.Signal[bool]
 	VoiceOverlayOpen    *core.Signal[bool]

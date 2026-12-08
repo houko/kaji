@@ -26,9 +26,11 @@ func installFakeCodex(t *testing.T) {
 
 // chooseNewWorkspaceProvider picks the provider of the open New Workspace dialog's agent by its label. Tests that script the demo agent pick it, as the dialog otherwise starts with the first ready provider of the machine running the test.
 func chooseNewWorkspaceProvider(app *nsgotest.App, label string) {
+	// Until the host's providers arrive the select offers a lone demo option, which they replace; an option pressed as the list is rebuilt is lost, and the dialog then settles on the first ready provider.
+	app.WaitFor("id:new-ws-provider >> text:/\\(Ready\\)/", 10*time.Second)
 	app.Press("id:new-ws-provider")
 	app.Press("role:option /" + label + "/")
-	app.WaitFor("id:new-ws-provider >> text:/"+label+"/", 3*time.Second)
+	app.WaitFor("id:new-ws-provider >> text:/"+label+"/", 10*time.Second)
 }
 
 // assertNewAgentDraft checks the composer is on a new-agent draft set to provider and mode.

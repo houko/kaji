@@ -77,6 +77,8 @@ func TestKajiUsagePaceAndPinsVisualAcceptance(t *testing.T) {
 	// The first usage refresh lands with the probes' empty results; demo snapshots replace them.
 	openUsage(app)
 	app.WaitFor("id:usage-card-claude", 5*time.Second)
+	// Connecting and opening Usage each ask for usage; one answering after the demo snapshots would replace them.
+	app.WaitUntil(15*time.Second, func() bool { return !st.UsageRefreshing() })
 	app.Post(func() { st.UsageSnapshots.Set(demoUsageSnapshots(st.Scope.Now())) })
 	app.WaitFor("id:usage-window-claude-five_hour", 3*time.Second)
 	app.WaitFor("id:sidebar-usage-summary", 3*time.Second)

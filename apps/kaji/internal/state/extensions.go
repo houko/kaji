@@ -147,18 +147,26 @@ func (s *AppState) RefreshUsage(force bool) {
 	if cl == nil {
 		return
 	}
+	asked := s.usageAsked.Add(1)
+	s.usageInFlight.Add(1)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 		defer cancel()
 		snaps, err := cl.UsageSnapshot(ctx, force)
-		if err != nil {
-			return
-		}
 		s.Scope.Post(func() {
+			defer s.usageInFlight.Add(-1)
+			// Requests overlap (connecting, opening Usage, the Refresh button), and their answers can land out of order.
+			if err != nil || asked < s.usageShown {
+				return
+			}
+			s.usageShown = asked
 			s.UsageSnapshots.Set(snaps)
 		})
 	}()
 }
+
+// UsageRefreshing reports whether a RefreshUsage request has not been answered yet.
+func (s *AppState) UsageRefreshing() bool { return s.usageInFlight.Load() > 0 }
 
 // RefreshWorkflows loads saved YAML workflows and recent execution runs.
 func (s *AppState) RefreshWorkflows() {
