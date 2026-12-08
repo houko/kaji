@@ -188,6 +188,10 @@ func (r Root) Render(cx *core.Scope) core.Node {
 
 	// Install native desktop application menu & system tray.
 	if desktop.IsAvailable(cx) && !r.Secondary {
+		// While another device controls this computer, a dot floats at the top of the screen over every app.
+		if screens.RemoteControlDotAvailable(cx) {
+			screens.RemoteControlDot(cx, app)
+		}
 		desktop.NewTray(cx, desktop.TrayOptions{
 			Tooltip: locales.AppName(cx),
 			Width:   28,

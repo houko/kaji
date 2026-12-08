@@ -4708,6 +4708,10 @@ remoteDesktopScreenLabel:
   message: "Screen of {name}"
 remoteDesktopTypePlaceholder:
   message: "Type text to send"
+remoteDesktopDot:
+  message: "Being controlled remotely"
+remoteDesktopDotBy:
+  message: "{name} is in control"
 remoteDesktopDisconnect:
   message: "Disconnect"
 remoteDesktopBeingControlled:
