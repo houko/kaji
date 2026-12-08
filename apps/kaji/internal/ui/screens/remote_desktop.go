@@ -60,7 +60,7 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Edges{Top: insets.Top + 6, Bottom: 6, Left: insets.Left + 8, Right: insets.Right + 8}, Background: core.RGB(0x161618)},
 				Children: []core.Node{
-					ui.IconButton{TestID: "remote-desktop-close", Icon: lucide.X, Size: 30, LabelFunc: func() string { return locales.RemoteDesktopClose(cx) }, OnPress: rd.Close},
+					ui.IconButton{TestID: "remote-desktop-close", Icon: lucide.X, Size: 30, Tint: remoteIconTint, LabelFunc: func() string { return locales.RemoteDesktopClose(cx) }, OnPress: rd.Close},
 					core.View{
 						Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Gap: 1},
 						Children: []core.Node{
@@ -97,6 +97,7 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 									return lucide.MousePointer2()
 								},
 								Size:      30,
+								Tint:      remoteIconTint,
 								LabelFunc: func() string { return remoteDragLabel(cx, rd.Drag.Get()) },
 								OnPress:   func() { rd.Drag.Set(!rd.Drag.GetUntracked()) },
 							}
@@ -105,7 +106,7 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return touch },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.IconButton{TestID: "remote-desktop-keyboard", Icon: lucide.Keyboard, Size: 30, LabelFunc: func() string { return locales.RemoteDesktopKeyboard(cx) }, OnPress: func() { keyboard.Set(!keyboard.GetUntracked()) }}
+							return ui.IconButton{TestID: "remote-desktop-keyboard", Icon: lucide.Keyboard, Size: 30, Tint: remoteIconTint, LabelFunc: func() string { return locales.RemoteDesktopKeyboard(cx) }, OnPress: func() { keyboard.Set(!keyboard.GetUntracked()) }}
 						},
 					},
 				},
@@ -118,7 +119,7 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 						Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Top: 6, Bottom: 6, Left: 12, Right: 8}, Background: core.RGB(0x3a1d1d)},
 						Children: []core.Node{
 							core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}, Children: []core.Node{ui.Textf(rd.InputError.Get, 12, ui.Regular, func() core.Color { return core.RGB(0xffb4b4) })}},
-							ui.IconButton{Icon: lucide.X, Size: 24, LabelFunc: func() string { return locales.RemoteDesktopDismiss(cx) }, OnPress: func() { rd.InputError.Set("") }},
+							ui.IconButton{Icon: lucide.X, Size: 24, Tint: func() core.Color { return core.RGB(0xffb4b4) }, LabelFunc: func() string { return locales.RemoteDesktopDismiss(cx) }, OnPress: func() { rd.InputError.Set("") }},
 						},
 					}
 				},
@@ -143,6 +144,9 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 func st(rd *state.RemoteDesktopState) *protocol.RemoteDesktopStatus { return rd.Status.Get() }
+
+// remoteIconTint is the top bar's icons, light on the view's dark bar whatever the app's theme.
+func remoteIconTint() core.Color { return core.RGB(0xe6e6e8) }
 
 func remoteDragLabel(cx *core.Scope, drag bool) string {
 	if drag {
@@ -602,7 +606,14 @@ func RemoteControlNotice(cx *core.Scope, app *state.AppState) core.Node {
 							ui.Textf(func() string { return remoteControlledText(cx, rd.ControlledBy()) }, 12.5, ui.Semibold, func() core.Color { return core.RGB(0xffffff) }),
 						},
 					},
-					ui.Button{TestID: "remote-control-disconnect", TextFunc: func() string { return locales.RemoteDesktopDisconnect(cx) }, Size: ui.SizeSmall, Variant: ui.ButtonSecondary, OnPress: rd.StopAll},
+					core.View{
+						TestID:    "remote-control-disconnect",
+						Role:      core.RoleButton,
+						LabelFunc: func() string { return locales.RemoteDesktopDisconnect(cx) },
+						OnPress:   func(core.PressEvent) { rd.StopAll() },
+						Style:     core.Style{Height: core.Pt(26), Padding: core.Edges{Left: 12, Right: 12}, CornerRadius: 6, Background: core.RGB(0xffffff), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+						Children:  []core.Node{ui.Textf(func() string { return locales.RemoteDesktopDisconnect(cx) }, 12.5, ui.Semibold, func() core.Color { return core.RGB(0xc2410c) })},
+					},
 				},
 			}
 		},

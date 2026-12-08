@@ -181,6 +181,25 @@ func TestRemoteDesktopFromDesktop(t *testing.T) {
 	})
 }
 
+func TestRemoteDesktopSettingsSwitch(t *testing.T) {
+	ui, d, app, _ := startRemoteDesktopApp(t, core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}, 1280, 820)
+	ui.WaitFor("id:home-surface", 5*time.Second)
+	ui.WaitUntil(5*time.Second, app.RemoteDesktop.Supported)
+
+	// Settings > General: the switch, and while it is on the grants the host has given.
+	ui.Post(func() { app.OpenSetting("general.browser-tools") })
+	ui.WaitFor("id:settings-remote-desktop-switch", 5*time.Second)
+	ui.Press("id:settings-remote-desktop-switch")
+	ui.WaitUntil(5*time.Second, func() bool { return d.Config().RemoteDesktop })
+	ui.WaitFor("text:Accessibility: mouse and keyboard", 5*time.Second)
+	ui.Advance(2 * time.Second)
+	ui.Settle()
+	ui.Screenshot("remote-desktop-settings")
+	ui.Press("id:settings-remote-desktop-switch")
+	ui.WaitUntil(5*time.Second, func() bool { return !d.Config().RemoteDesktop })
+	ui.WaitForGone("text:Accessibility: mouse and keyboard", 5*time.Second)
+}
+
 func TestRemoteDesktopHostNoticeEndsControl(t *testing.T) {
 	ui, d, app, _ := startRemoteDesktopApp(t, core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}, 1280, 820)
 	ui.WaitFor("id:home-surface", 5*time.Second)
@@ -238,6 +257,10 @@ func TestRemoteDesktopFromPhone(t *testing.T) {
 	ui.WaitFor("id:remote-desktop-frame", 10*time.Second)
 	ui.Settle()
 	ui.Screenshot("remote-desktop-live-phone")
+
+	if len(ui.QueryMounted("id:remote-desktop-drag")) == 0 {
+		t.Skip("the touch gestures need a touch screen")
+	}
 
 	// A tap clicks where it lands; a long press right-clicks.
 	mid := centerOf(ui, "id:remote-desktop-screen")
