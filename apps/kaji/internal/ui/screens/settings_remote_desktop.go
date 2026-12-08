@@ -57,10 +57,22 @@ func remoteDesktopSettings(cx *core.Scope, app *state.AppState) core.Node {
 					OnChange: rd.SetEnabled,
 				},
 			}),
+			settingItem(cx, app, "general.agent-computer-use", ui.FormRow{
+				TitleFunc:  func() string { return locales.SettingsAgentComputerUse(cx) },
+				DetailFunc: func() string { return locales.SettingsAgentComputerUseDetail(cx) },
+				Control: ui.Switch{
+					TestID:   "settings-agent-computer-use-switch",
+					Checked:  func() bool { return app.DaemonConfig.Get().AgentComputerUse },
+					Disabled: func() bool { return !rd.Supported() },
+					OnChange: rd.SetAgentsEnabled,
+				},
+			}),
+			// The grants serve both switches: what another device sees and does, and what an agent does.
 			core.Show{
 				When: func() bool {
 					s := rd.Status.Get()
-					return app.DaemonConfig.Get().RemoteDesktop && s != nil && s.Supported
+					cfg := app.DaemonConfig.Get()
+					return (cfg.RemoteDesktop || cfg.AgentComputerUse) && s != nil && s.Supported
 				},
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{

@@ -106,6 +106,7 @@ var SettingsIndex = []SettingEntry{
 	{"general.terminal-hooks", SettingsGeneral, locales.Messages.SettingsTerminalHooks, []string{"claude code", "codex", "opencode", "terminal"}},
 	{"general.browser-tools", SettingsGeneral, locales.Messages.SettingsBrowserTools, []string{"browser", "mcp"}},
 	{"general.remote-desktop", SettingsGeneral, locales.Messages.SettingsRemoteDesktop, []string{"remote desktop", "screen", "control", "vnc"}},
+	{"general.agent-computer-use", SettingsGeneral, locales.Messages.SettingsAgentComputerUse, []string{"computer use", "agents", "bots", "mouse", "keyboard", "screenshot"}},
 	{"general.usage-limit-auto-resume", SettingsGeneral, locales.Messages.SettingsUsageLimitAutoResume, []string{"usage limit", "resume", "quota"}},
 	{"general.review-auto-send", SettingsGeneral, locales.Messages.SettingsReviewAutoSend, []string{"review", "findings"}},
 	{"updates.check", SettingsGeneral, locales.Messages.SettingsCheckUpdates, []string{"update", "version"}},
@@ -165,6 +166,7 @@ var SettingsIndex = []SettingEntry{
 	{"agent-tools.group-" + protocol.KajiToolGroupSchedules, SettingsAgentTools, locales.Messages.SettingsToolGroupSchedules, []string{"mcp", "schedules"}},
 	{"agent-tools.group-" + protocol.KajiToolGroupPullRequests, SettingsAgentTools, locales.Messages.SettingsToolGroupPullRequests, []string{"mcp", "pull requests", "github"}},
 	{"agent-tools.group-" + protocol.KajiToolGroupBrowser, SettingsAgentTools, locales.Messages.SettingsToolGroupBrowser, []string{"mcp", "browser"}},
+	{"agent-tools.group-" + protocol.KajiToolGroupComputer, SettingsAgentTools, locales.Messages.SettingsToolGroupComputer, []string{"mcp", "computer use", "screenshot", "mouse"}},
 	{"agent-tools.group-" + protocol.KajiToolGroupVisuals, SettingsAgentTools, locales.Messages.SettingsToolGroupVisuals, []string{"mcp", "charts", "diagrams"}},
 
 	{"bots.enabled", SettingsBots, locales.Messages.BotsSettingsEnable, []string{"bots", "orca", "teammates"}},

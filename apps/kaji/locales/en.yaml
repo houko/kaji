@@ -2153,6 +2153,8 @@ settingsToolGroupSchedules:
   message: Schedules
 settingsToolGroupPullRequests:
   message: Pull requests
+settingsToolGroupComputer:
+  message: "Computer"
 settingsToolGroupBrowser:
   message: Browser
 settingsToolGroupVisuals:
@@ -4722,6 +4724,10 @@ settingsRemoteDesktop:
   message: "Allow remote control"
 settingsRemoteDesktopDetail:
   message: "Paired devices with manage access can see this computer's screen and use its mouse and keyboard"
+settingsAgentComputerUse:
+  message: "Let agents control this computer"
+settingsAgentComputerUseDetail:
+  message: "Agents and bots can see the screen and use the mouse and keyboard; a dot at the top of the screen shows while one does"
 settingsRemoteDesktopScreen:
   message: "Screen recording"
 settingsRemoteDesktopInput:

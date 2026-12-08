@@ -346,6 +346,7 @@ func Start(opts Options) (*Daemon, error) {
 		Workflows:      d.workflows,
 		ChangeRequests: d.cr.watches,
 		Browser:        daemonBrowserTools{d: d},
+		Computer:       daemonComputerTools{d: d},
 		Ops:            daemonOps{d: d},
 		Boards:         d.boards,
 		Bots:           d.bots,

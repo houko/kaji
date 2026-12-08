@@ -33,7 +33,7 @@ var (
 	ErrNoScreenGrant = errors.New("this computer has not let Kaji record its screen; allow it in System Settings → Privacy & Security → Screen Recording")
 	// ErrNoInputGrant is an input the OS would drop without a word: macOS discards posted events from a process without the Accessibility grant.
 	ErrNoInputGrant = errors.New("this computer has not let Kaji control it; allow it in System Settings → Privacy & Security → Accessibility")
-	ErrNoStream      = errors.New("no such remote desktop stream")
+	ErrNoStream     = errors.New("no such remote desktop stream")
 )
 
 // Owner is the client a stream belongs to.
@@ -53,6 +53,10 @@ type Options struct {
 	SessionsChanged func([]protocol.RemoteDesktopSession)
 	// Interval is the least time between frames; 0 is defaultInterval.
 	Interval time.Duration
+	// AgentsEnabled reads the host's switch for agents operating the computer (DaemonConfig.AgentComputerUse).
+	AgentsEnabled func() bool
+	// AgentIdle is how long an agent counts as controlling the computer after its last call; 0 is defaultAgentIdle.
+	AgentIdle time.Duration
 }
 
 // Service runs the remote desktop streams of every client.
@@ -65,6 +69,11 @@ type Service struct {
 	held    string
 	// grantedAt is when the input grant was last seen, so a stream of moves does not ask the OS each time.
 	grantedAt time.Time
+	// agentMu makes an agent's check, session and input one step against StopAll, so once StopAll has returned no agent it stopped acts again or shows as in control.
+	agentMu sync.Mutex
+	// agents are the agents operating the computer now, by agent ID; blocked are the owners (Agent.Owner) the user stopped, until computer use is turned off.
+	agents  map[string]*agentSession
+	blocked map[string]bool
 }
 
 type streamKey struct {
@@ -97,7 +106,13 @@ func New(opts Options) *Service {
 	if opts.Enabled == nil {
 		opts.Enabled = func() bool { return false }
 	}
-	return &Service{opts: opts, streams: map[streamKey]*stream{}}
+	if opts.AgentsEnabled == nil {
+		opts.AgentsEnabled = func() bool { return false }
+	}
+	if opts.AgentIdle <= 0 {
+		opts.AgentIdle = defaultAgentIdle
+	}
+	return &Service{opts: opts, streams: map[streamKey]*stream{}, agents: map[string]*agentSession{}, blocked: map[string]bool{}}
 }
 
 // Status reports whether remote desktop can run, the grants, the displays and the sessions; prompt asks the OS for missing grants.
@@ -113,13 +128,16 @@ func (s *Service) Status(prompt bool) protocol.RemoteDesktopStatus {
 	return st
 }
 
-// Sessions lists the running streams, oldest first.
+// Sessions lists the running streams and the agents operating the computer, oldest first.
 func (s *Service) Sessions() []protocol.RemoteDesktopSession {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := make([]protocol.RemoteDesktopSession, 0, len(s.streams))
+	out := make([]protocol.RemoteDesktopSession, 0, len(s.streams)+len(s.agents))
 	for _, st := range s.streams {
 		out = append(out, protocol.RemoteDesktopSession{StreamID: st.key.id, ClientID: st.key.client, ClientName: st.owner.Name, DisplayID: st.display.ID, StartedAt: st.startedAt})
+	}
+	for id, a := range s.agents {
+		out = append(out, protocol.RemoteDesktopSession{AgentID: id, ClientName: a.name, StartedAt: a.startedAt})
 	}
 	slices.SortFunc(out, func(a, b protocol.RemoteDesktopSession) int { return a.StartedAt.Compare(b.StartedAt) })
 	return out
@@ -214,8 +232,16 @@ func (s *Service) StopClient(clientID string) {
 	s.stopWhere(func(k streamKey) bool { return k.client == clientID }, "")
 }
 
-// StopAll ends every stream, telling each client why, when the host turns remote desktop off.
+// StopStreams ends every stream, telling each client why, when the host turns remote desktop off; agents operating the computer go on.
+func (s *Service) StopStreams(reason string) {
+	s.stopWhere(func(streamKey) bool { return true }, reason)
+}
+
+// StopAll ends all control of the computer when the host's user disconnects everyone: every stream, telling each client why, and every agent operating it, which stays shut out until computer use is turned off and on again.
 func (s *Service) StopAll(reason string) {
+	if s.endAgents(true) {
+		s.notify()
+	}
 	s.stopWhere(func(streamKey) bool { return true }, reason)
 }
 

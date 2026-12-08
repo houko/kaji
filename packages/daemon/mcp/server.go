@@ -28,6 +28,8 @@ type ExtendedDeps struct {
 	Profiles  *profiles.Manager
 	Workflows *workflows.Engine
 	Browser   BrowserTools
+	// Computer backs the computer_* tools, with which an agent operates this computer; nil makes them report computer use as off.
+	Computer ComputerTools
 	// Ops runs workspace, terminal, script, schedule and provider operations; nil leaves those tools out.
 	Ops DaemonOps
 	// Config returns the live daemon config used for tool group and per-provider tool policies; nil enables every tool.
@@ -236,6 +238,7 @@ func (s *Server) buildSession(callerID string, principal *protocol.AccessPrincip
 	s.registerBoardTools(c)
 	s.registerBotTools(c)
 	registerBrowserTools(c, s.agents, s.deps.Browser)
+	s.registerComputerTools(c)
 	s.registerVisualTools(c)
 	if s.deps.ChangeRequests != nil {
 		registerChangeRequestTools(c, s.deps.ChangeRequests)

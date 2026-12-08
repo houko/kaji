@@ -121,6 +121,14 @@ func (r *RemoteDesktopState) SetEnabled(on bool) {
 	})
 }
 
+// SetAgentsEnabled turns on or off whether agents on the active host may operate it through the computer tools.
+func (r *RemoteDesktopState) SetAgentsEnabled(on bool) {
+	if r.app.Client() == nil {
+		return
+	}
+	r.app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.AgentComputerUse = on }, func(protocol.DaemonConfig) { r.RefreshStatus(false) })
+}
+
 // Show opens the view and starts streaming the chosen display.
 func (r *RemoteDesktopState) Show() {
 	r.Open.Set(true)
@@ -339,10 +347,16 @@ func (r *RemoteDesktopState) applySessionsEvent(st protocol.RemoteDesktopStatus)
 	}
 }
 
-// ControlledBy lists who controls the active host while this device is not the one doing it, for the host's notice.
+// ControlledBy lists who controls the active host while this device is not the one doing it, for the host's notice; agents operating it count even while this device views it.
 func (r *RemoteDesktopState) ControlledBy() []protocol.RemoteDesktopSession {
 	if r.Open.Get() && r.Phase.Get() == RemoteDesktopLive {
-		return nil
+		var agents []protocol.RemoteDesktopSession
+		for _, s := range r.Sessions.Get() {
+			if s.AgentID != "" {
+				agents = append(agents, s)
+			}
+		}
+		return agents
 	}
 	return r.Sessions.Get()
 }
