@@ -41,7 +41,12 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 			defer cancel()
 			if vals, err := cl.GetPluginSettings(ctx, pluginID); err == nil {
 				if bp, _ := vals["binaryPath"].(string); bp != "" {
-					app.Scope.Post(func() { binaryPathInput.Set(bp) })
+					// The saved path fills the field only while this plugin's settings are still open and nothing was typed meanwhile.
+					app.Scope.Post(func() {
+						if editingPluginID.GetUntracked() == pluginID && binaryPathInput.GetUntracked() == "" {
+							binaryPathInput.Set(bp)
+						}
+					})
 				}
 			}
 		}()
@@ -99,16 +104,21 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 		}()
 	}
 
+	globalOn, globalPressed, globalFailed := pressedSwitch(cx, func() bool { return app.DaemonConfig.Get().PluginsEnabled })
 	setGlobal := func(on bool) {
 		cl := app.Client()
 		if cl == nil {
 			return
 		}
+		globalPressed(on)
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
 			if err := cl.SetPluginsEnabled(ctx, on); err != nil {
-				app.Scope.Post(func() { app.NotifyError(err.Error()) })
+				app.Scope.Post(func() {
+					globalFailed()
+					app.NotifyError(err.Error())
+				})
 			}
 			app.RefreshAll()
 		}()
@@ -133,21 +143,26 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 		return out
 	}
 
-	toggleSwitch := func(item func() protocol.PluginManifest) core.Node {
+	toggleSwitch := func(cx *core.Scope, item func() protocol.PluginManifest) core.Node {
+		checked, pressed, failed := pressedSwitch(cx, func() bool { return item().Enabled })
 		return ui.Switch{
 			TestID:  "plugin-toggle-" + item().ID,
-			Checked: func() bool { return item().Enabled },
+			Checked: checked,
 			OnChange: func(on bool) {
 				cl := app.Client()
 				if cl == nil {
 					return
 				}
+				pressed(on)
 				id := item().ID
 				go func() {
 					ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 					defer cancel()
 					if _, err := cl.TogglePlugin(ctx, id, on); err != nil {
-						app.Scope.Post(func() { app.NotifyError(err.Error()) })
+						app.Scope.Post(func() {
+							failed()
+							app.NotifyError(err.Error())
+						})
 					}
 					app.RefreshAll()
 				}()
@@ -185,7 +200,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 										},
 									)
 								}
-								controls = append(controls, toggleSwitch(item))
+								controls = append(controls, toggleSwitch(cx, item))
 								if isInstalled {
 									controls = append(controls, ui.IconButton{
 										TestID:    "plugin-remove-" + item().ID,
@@ -275,7 +290,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 						Control: ui.Switch{
 							TestID:    "plugin-global-switch",
 							LabelFunc: func() string { return locales.PluginsGlobalTitle(cx) },
-							Checked:   func() bool { return app.DaemonConfig.Get().PluginsEnabled },
+							Checked:   globalOn,
 							OnChange:  setGlobal,
 						},
 					}),
@@ -342,4 +357,21 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 			pluginList(builtins, func() string { return locales.PluginsBuiltinSection(cx) }, "plugins-builtin", false),
 		},
 	}
+}
+
+// pressedSwitch is the value of a switch the daemon owns: after a press it shows the pressed value until actual agrees, so a second press before the daemon's answer flips the switch back instead of repeating the first. failed hands the switch back to actual when the request did not go through.
+func pressedSwitch(cx *core.Scope, actual func() bool) (checked func() bool, pressed func(bool), failed func()) {
+	want := core.NewSignal[*bool](cx, nil)
+	cx.Effect(func() {
+		if w := want.Get(); w != nil && *w == actual() {
+			cx.Untrack(func() { want.Set(nil) })
+		}
+	})
+	checked = func() bool {
+		if w := want.Get(); w != nil {
+			return *w
+		}
+		return actual()
+	}
+	return checked, func(on bool) { want.Set(&on) }, func() { want.Set(nil) }
 }

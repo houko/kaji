@@ -390,6 +390,18 @@ func TestKajiAcceptAutomations(t *testing.T) {
 		return false
 	})
 	app.Press("id:plugin-toggle-deploy-helper")
+	// Turning it back on must reach the daemon before the removal, or it answers that the plugin is gone.
+	acceptWaitDaemon(t, "plugin enabled again", func() bool {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		list, _ := cl.ListPlugins(ctx)
+		for _, p := range list {
+			if p.ID == "deploy-helper" {
+				return p.Enabled
+			}
+		}
+		return false
+	})
 
 	// Removing a plugin whose settings are open closes them along with its row.
 	app.Press("id:plugin-settings-deploy-helper")

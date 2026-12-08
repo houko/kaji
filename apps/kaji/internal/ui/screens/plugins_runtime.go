@@ -90,7 +90,10 @@ func settingString(v any) string {
 func pluginSettingsForm(cx *core.Scope, app *state.AppState, pluginID string, onClose func()) core.Node {
 	p, _ := findPlugin(app, pluginID)
 	values := core.NewSignalFunc(cx, map[string]any{}, nil)
+	// edited holds the fields the user changed, which keep their values when the saved settings arrive after the edit.
+	edited := map[string]bool{}
 	set := func(key string, v any) {
+		edited[key] = true
 		values.Update(func(m map[string]any) map[string]any {
 			next := make(map[string]any, len(m)+1)
 			for k, val := range m {
@@ -105,7 +108,13 @@ func pluginSettingsForm(cx *core.Scope, app *state.AppState, pluginID string, on
 			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 			defer cancel()
 			if vals, err := cl.GetPluginSettings(ctx, pluginID); err == nil && vals != nil {
-				app.Scope.Post(func() { values.Set(vals) })
+				app.Scope.Post(func() {
+					cur := values.GetUntracked()
+					for k := range edited {
+						vals[k] = cur[k]
+					}
+					values.Set(vals)
+				})
 			}
 		}()
 	}
