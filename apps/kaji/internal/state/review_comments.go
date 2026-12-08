@@ -246,8 +246,12 @@ func (r *ReviewNotesState) ReloadPR() {
 	if pr == nil || ws == nil {
 		return
 	}
-	wsID, number := ws.ID, pr.Number
+	// A load that went out while a reply or resolution was still on its way to the forge, or before one was shown, may not have it, and would undo it on screen; the reload after that change settles the state.
+	wsID, number, edits, settled := ws.ID, pr.Number, r.edits, len(r.pending.GetUntracked()) == 0
 	r.app.LoadPRTimeline(ws.Cwd, number, func(tl *protocol.PRTimeline, err error) {
+		if !settled || r.edits != edits {
+			return
+		}
 		// An answer for a workspace or request no longer shown is dropped, so its error does not show on another; the load for the one shown settles the state.
 		if pr := core.Untracked(r.app.Scope, r.PR); r.app.SelectedWorkspaceID.GetUntracked() != wsID || pr == nil || pr.Number != number {
 			return
@@ -295,8 +299,13 @@ func (r *ReviewNotesState) updateThreads(change func(*protocol.PRTimeline) *prot
 	prev := r.pr.GetUntracked()
 	next := prev
 	next.timeline = change(prev.timeline)
+	r.edits++
 	r.pr.Set(next)
-	return func() { r.pr.Set(prev) }
+	// The forge refused the change: show the timeline before it, then the forge's, as other changes may have landed meanwhile.
+	return func() {
+		r.pr.Set(prev)
+		r.ReloadPR()
+	}
 }
 
 func (r *ReviewNotesState) setThreadPending(id string, on bool) {

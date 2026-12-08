@@ -26,6 +26,8 @@ type ReviewNotesState struct {
 
 	pr      *core.Signal[prTimelineLoad]
 	pending *core.Signal[map[string]bool]
+	// edits counts the optimistic changes shown over the loaded timeline (updateThreads); a load started before the latest one, or while one was pending, is dropped (ReloadPR).
+	edits int
 }
 
 func newReviewNotesState(cx *core.Scope, s *AppState) *ReviewNotesState {
