@@ -140,8 +140,10 @@ func TestRemoteDesktopFromDesktop(t *testing.T) {
 	ui.WaitFor("id:home-surface", 5*time.Second)
 	ui.WaitUntil(5*time.Second, app.RemoteDesktop.Supported)
 
-	// Off on the host: the view says so and turns it on in place, which connects at once.
-	ui.Post(app.RemoteDesktop.Show)
+	// The sidebar's More menu opens it. Off on the host: the view says so and turns it on in place, which connects at once.
+	ui.Press("id:nav-more")
+	ui.WaitFor("id:nav-more-remote-desktop", 3*time.Second)
+	ui.Press("id:nav-more-remote-desktop")
 	ui.WaitFor("text:Remote control is off on this computer", 5*time.Second)
 	ui.Screenshot("remote-desktop-off")
 	ui.Press("id:remote-desktop-enable")

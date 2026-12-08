@@ -159,6 +159,7 @@ func moreMenu(cx *core.Scope, app *state.AppState, narrow func() bool, dismiss f
 			ui.MenuSeparator{},
 			item("nav-more-pair", lucide.QrCode, func() string { return locales.HostPair(cx) }, func() { app.PairDialogOpen.Set(true) }),
 			item("nav-more-add-host", lucide.Server, func() string { return locales.HostAdd(cx) }, func() { app.AddHostOpen.Set(true) }),
+			item("nav-more-remote-desktop", lucide.Monitor, func() string { return locales.NavRemoteDesktop(cx) }, app.RemoteDesktop.Show),
 		},
 	}
 	return core.Dynamic(func(cx *core.Scope) core.Node {
