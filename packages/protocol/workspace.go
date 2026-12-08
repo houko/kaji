@@ -457,6 +457,8 @@ type DaemonConfig struct {
 	PluginsEnabled bool `json:"pluginsEnabled" yaml:"plugins_enabled"`
 	// BrowserTools lets agents drive browser tabs through the browser_* MCP tools; off by default, as Paseo's daemon.tools.groups.browser.
 	BrowserTools bool `json:"browserTools" yaml:"browser_tools"`
+	// RemoteDesktop lets paired clients with daemon.manage see this machine's screen and drive its pointer and keyboard; off by default.
+	RemoteDesktop bool `json:"remoteDesktop" yaml:"remote_desktop"`
 	// HandoffTokenBudget caps the chat history, in estimated tokens, that a provider switch, fork or rewind hands to a new provider session (see EffectiveHandoffTokenBudget).
 	HandoffTokenBudget int `json:"handoffTokenBudget,omitempty" yaml:"handoff_token_budget,omitempty"`
 	// TurnStallMinutes stops a running turn that has had no progress events for this many minutes (0 disables, at most MaxTurnStallMinutes). Time spent waiting for the user, running background tasks or with the machine asleep does not count.

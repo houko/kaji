@@ -76,6 +76,8 @@ type ServerFeatures struct {
 	TerminalsSurviveRestart bool `json:"terminalsSurviveRestart,omitempty"`
 	// UpdateGate advertises daemon.busy.request and daemon.prepare_restart.request, so an updating client can wait for the daemon to be idle.
 	UpdateGate bool `json:"updateGate,omitempty"`
+	// RemoteDesktop advertises the remote_desktop.* requests and frames.
+	RemoteDesktop bool `json:"remoteDesktop,omitempty"`
 }
 
 // ServerInfoPayload is sent immediately after accepting a hello handshake.
