@@ -210,6 +210,8 @@ type AppState struct {
 	// workspaceWrites and agentWrites number the local workspace and agent writes for RefreshAll (workspace_writes.go).
 	workspaceWrites writeLog
 	agentWrites     writeLog
+	// pluginPushes counts the plugin lists the daemon pushed; a RefreshAll list read before the latest push is older than it and dropped.
+	pluginPushes int
 
 	// Active Workspace State
 	SelectedWorkspaceID *core.Signal[string]
@@ -941,7 +943,10 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			})
 		},
 		OnPluginsChanged: func(list []protocol.PluginManifest) {
-			s.Scope.Post(func() { s.Plugins.Set(list) })
+			s.Scope.Post(func() {
+				s.pluginPushes++
+				s.Plugins.Set(list)
+			})
 		},
 		OnPluginNotification: func(n protocol.PluginNotification) {
 			s.Scope.Post(func() { s.Toasts.Show(ui.ToastContent{Title: n.Title, Description: n.Body}) })
@@ -1037,6 +1042,7 @@ func (s *AppState) refreshAll() {
 	cmdCwd := s.selectedWorkspaceCwdUntracked()
 	wsSince := s.workspaceWrites.count.Load()
 	agSince := s.agentWrites.count.Load()
+	plugSince := s.pluginPushes
 	s.LoadAgentPRRefs()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -1107,7 +1113,7 @@ func (s *AppState) refreshAll() {
 				if schedErr == nil {
 					s.Schedules.Set(scheds)
 				}
-				if plugErr == nil {
+				if plugErr == nil && s.pluginPushes == plugSince {
 					s.Plugins.Set(plugs)
 				}
 				if cfgErr == nil {
