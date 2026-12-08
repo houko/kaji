@@ -2,9 +2,9 @@ package screens
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -184,6 +184,13 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	// Pages are built as their section shows, each one's setting rows scrolled to and highlighted from here (settingItem).
 	scroll := &settingsScroll{scroll: &core.Ref{}, content: &core.Ref{}}
 	settingsScrollKey.Provide(cx, scroll)
+	// The phone's header names the open page, so the page's sections leave that title out (sectionTitle).
+	settingsHeaderKey.Provide(cx, func() string {
+		if phone.Get() && pageOpen.Get() {
+			return settingsSectionViews[app.SettingsSection.Get()].label(cx)
+		}
+		return ""
+	})
 	pages := make([]core.Node, 0, len(state.SettingsSections))
 	for _, sec := range state.SettingsSections {
 		id, render := sec.ID, settingsSectionViews[sec.ID].render
@@ -283,6 +290,21 @@ const settingsListMinScreenWidth core.Points = 760
 // settingsScroll is the Settings detail column, which a setting row scrolls itself into view in.
 type settingsScroll struct{ scroll, content *core.Ref }
 
+// settingsHeaderKey gives a Settings page the title the phone's header shows above it, "" when the header names no page.
+var settingsHeaderKey = core.NewKey[func() string]("kaji.settingsHeader", nil)
+
+// sectionTitle is a section's title, or nothing on a phone page whose header already says it, as iOS Settings does not repeat a page's name above its first card.
+func sectionTitle(cx *core.Scope, title func(*core.Scope) string) func() string {
+	header := settingsHeaderKey.Use(cx)
+	return func() string {
+		t := title(cx)
+		if header != nil && header() == t {
+			return ""
+		}
+		return t
+	}
+}
+
 // settingsScrollKey gives the setting rows of a Settings page the column they show in.
 var settingsScrollKey = core.NewKey[*settingsScroll]("kaji.settingsScroll", nil)
 
@@ -323,7 +345,7 @@ func settingItem(cx *core.Scope, app *state.AppState, id string, row core.Node) 
 func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Group{
 		ui.FormSection{
-			TitleFunc: func() string { return locales.SettingsGeneral(cx) },
+			TitleFunc: sectionTitle(cx, locales.SettingsGeneral),
 			Children: []core.Node{
 				settingItem(cx, app, "general.language", ui.FormRow{
 					TitleFunc: func() string { return locales.Language(cx) },
@@ -520,7 +542,7 @@ func settingsAppearance(cx *core.Scope, app *state.AppState) core.Node {
 
 func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 	return ui.FormSection{
-		TitleFunc: func() string { return locales.SettingsAppearance(cx) },
+		TitleFunc: sectionTitle(cx, locales.SettingsAppearance),
 		Children: []core.Node{
 			settingItem(cx, app, "appearance.theme", ui.FormRow{
 				TitleFunc: func() string { return locales.SettingsTheme(cx) },
@@ -620,7 +642,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 			return
 		}
 		hostID := strings.TrimSpace(syncHost.GetUntracked())
-		syncStatus.Set("Syncing (" + direction + ")…")
+		syncStatus.Set(locales.DirSyncSyncing(cx))
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			defer cancel()
@@ -632,18 +654,17 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 			})
 			app.Scope.Post(func() {
 				if err != nil {
-					syncStatus.Set("Error: " + err.Error())
+					syncStatus.Set(locales.DirSyncFailed(cx, err.Error()))
 					return
 				}
-				syncStatus.Set(fmt.Sprintf("Done (%s): +%d ~%d -%d skipped=%d (%d B)",
-					direction, len(res.Copied), len(res.Updated), len(res.Deleted), res.Skipped, res.Bytes))
+				syncStatus.Set(locales.DirSyncSummary(cx, strconv.Itoa(len(res.Copied)), strconv.Itoa(len(res.Updated)), strconv.Itoa(len(res.Deleted)), strconv.Itoa(res.Skipped)))
 			})
 		}()
 	}
 
 	return core.Group{
 		ui.FormSection{
-			TitleFunc: func() string { return locales.SettingsHosts(cx) },
+			TitleFunc: sectionTitle(cx, locales.SettingsHosts),
 			Children: []core.Node{
 				core.Each(app.Hosts.Get, func(h state.HostEntry) string { return h.ID },
 					func(cx *core.Scope, item func() state.HostEntry, _ func() int) core.Node {
@@ -730,8 +751,8 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 				}),
 			},
 		},
+		// The relay's one row names it, so its card has no title saying it again.
 		ui.FormSection{
-			TitleFunc: func() string { return locales.SettingsRelayEnabled(cx) },
 			Children: []core.Node{
 				settingItem(cx, app, "hosts.relay", ui.FormRow{
 					TitleFunc:  func() string { return locales.SettingsRelayEnabled(cx) },
@@ -926,7 +947,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 
 	return core.Group{
 		ui.FormSection{
-			TitleFunc: func() string { return locales.SettingsProviders(cx) },
+			TitleFunc: sectionTitle(cx, locales.SettingsProviders),
 			Children: []core.Node{
 				core.Each(app.Providers.Get, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
 					func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {

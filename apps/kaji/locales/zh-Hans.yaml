@@ -1298,6 +1298,12 @@ dirSyncPush:
   message: 推送 →
 dirSyncPull:
   message: ← 拉取
+dirSyncSyncing:
+  message: 正在同步…
+dirSyncFailed:
+  message: "同步失败：{reason}"
+dirSyncSummary:
+  message: "已复制 {copied} 个，更新 {updated} 个，删除 {deleted} 个，跳过 {skipped} 个"
 archivedWorkspaceBanner:
   message: 此工作区已归档，恢复后可继续开发。
 actionUnarchive:

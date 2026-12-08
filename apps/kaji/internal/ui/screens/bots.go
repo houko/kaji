@@ -1593,11 +1593,21 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 	skillSlug := core.NewSignal(cx, "")
 	skillBody := core.NewSignal(cx, "")
 
+	// A snapshot replaces a draft only while it holds what was last loaded for the same bot, so one that lands after the user started typing (a slow first load, or a reload after an upkeep or a save of the other draft) does not throw the edit away.
+	var loadedBot, loadedSoul, loadedMem string
+	follow := func(draft *core.Signal[string], loaded *string, next string, sameBot bool) {
+		if cur := draft.GetUntracked(); !sameBot || cur == *loaded || cur == next {
+			draft.Set(next)
+			*loaded = next
+		}
+	}
 	cx.Effect(func() {
 		if snap := app.Bots.Memory.Get(); snap != nil {
 			cx.Untrack(func() {
-				soulDraft.Set(snap.Soul)
-				memDraft.Set(snap.Memory)
+				sameBot := snap.BotID == loadedBot
+				loadedBot = snap.BotID
+				follow(soulDraft, &loadedSoul, snap.Soul, sameBot)
+				follow(memDraft, &loadedMem, snap.Memory, sameBot)
 			})
 		}
 	})
@@ -2300,7 +2310,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 											Kind:          protocol.BotConnectorKind(connKind.GetUntracked()),
 											Enabled:       true,
 											ChannelOrRepo: strings.TrimSpace(connTarget.GetUntracked()),
-										})
+										}, nil)
 										connTarget.Set("")
 									}
 								},
@@ -2350,6 +2360,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 					core.Each(app.Bots.Connectors.Get, func(c protocol.BotConnector) string { return c.ID },
 						func(cx *core.Scope, item func() protocol.BotConnector, _ func() int) core.Node {
 							c0 := item()
+							connChecked, connPressed, connFailed := pressedSwitch(cx, func() bool { return item().Enabled })
 							return core.View{
 								TestID: "bot-connector-row-" + c0.ID,
 								Style:  core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1, Gap: 6},
@@ -2400,11 +2411,12 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 													ui.Switch{
 														TestID:    "bot-connector-enabled-" + c0.ID,
 														LabelFunc: func() string { return strings.ToUpper(string(item().Kind)) + " " + locales.ProviderEnabled(cx) },
-														Checked:   func() bool { return item().Enabled },
+														Checked:   connChecked,
 														OnChange: func(v bool) {
 															cp := item()
 															cp.Enabled = v
-															app.Bots.UpsertConnector(cp)
+															connPressed(v)
+															app.Bots.UpsertConnector(cp, connFailed)
 														},
 													},
 													ui.IconButton{

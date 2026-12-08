@@ -56,7 +56,8 @@ func TestKajiOpenAttention(t *testing.T) {
 	app.Settle()
 	app.Screenshot("open-attention/before-diff-pane")
 
-	// 2. The sidebar row lands on the sibling's permission card.
+	// 2. The sidebar row lands on the sibling's permission card. The row moves to Needs you once the app hears of the request, after the daemon has it.
+	app.WaitFor("id:sidebar-group-inbox:needs >> id:ws-row-"+wsID, 8*time.Second)
 	app.Press("id:ws-row-" + wsID)
 	landsOnCard("the sidebar row")
 	app.Settle()

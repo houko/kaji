@@ -81,6 +81,15 @@ func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
 
 	app.Press("id:fleet-tab-kanban")
 	app.Settle()
+	// Both concurrency steppers show whole; a desktop width clipped the + on touch.
+	app.WaitFor("id:board-concurrency", 5*time.Second)
+	input := app.Find("id:board-concurrency")
+	field := input.WindowFrame()
+	for _, part := range input.Children {
+		if f := part.WindowFrame(); f.Origin.X+f.Size.Width > field.Origin.X+field.Size.Width+0.5 {
+			t.Fatalf("concurrency input part %v runs past the input %v", f, field)
+		}
+	}
 	app.Screenshot("mobile-all/03-fleet-kanban")
 
 	app.Press("id:btn-fleet-launch-arena-mobile")
@@ -134,6 +143,10 @@ func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("mobile-all/09-usage-quotas")
 	app.Press("id:usage-tab-resources")
+	app.WaitFor("id:usage-resources-empty", 5*time.Second)
+	if app.Exists("id:usage-resources-error") {
+		t.Fatalf("resources snapshot failed: %q", app.Find("id:usage-resources-error").Text)
+	}
 	app.Settle()
 	app.Screenshot("mobile-all/10-usage-resources")
 	app.Back() // a phone has no Escape key; its back dismisses the dialog
@@ -143,11 +156,20 @@ func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:more-list", 3*time.Second)
 	app.Settle()
 	app.Screenshot("mobile-all/10b-settings-list")
+	// The header names the open page, so its first card does not repeat the name above itself.
+	pageTitles := map[string]string{"general": "通用", "providers": "提供商", "daemon": "守护进程", "hosts": "主机"}
+	titledOnce := func(sec string) {
+		t.Helper()
+		if n := len(app.Query(`text:"` + pageTitles[sec] + `"`)); n != 1 {
+			t.Fatalf("settings page %s shows its title %q %d times, want once (the header)", sec, pageTitles[sec], n)
+		}
+	}
 	for i, sec := range []string{"general", "providers", "daemon"} {
 		app.ScrollIntoView("id:settings-nav-" + sec)
 		app.Press("id:settings-nav-" + sec)
 		app.WaitFor("id:settings-page-"+sec, 3*time.Second)
 		app.Settle()
+		titledOnce(sec)
 		app.Screenshot(fmt.Sprintf("mobile-all/%d-settings-%s", 11+i, sec))
 		if sec == "providers" {
 			// A phone row opens the provider's details, which carry its install and custom-path actions.
@@ -167,6 +189,7 @@ func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
 	app.ScrollIntoView("id:settings-nav-hosts")
 	app.Press("id:settings-nav-hosts")
 	app.WaitFor("id:settings-pair", 3*time.Second)
+	titledOnce("hosts")
 	app.Press("id:settings-pair")
 	app.WaitFor("id:pair-device-dialog", 3*time.Second)
 	app.Settle()

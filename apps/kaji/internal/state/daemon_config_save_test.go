@@ -26,11 +26,13 @@ type configSaveReq struct {
 type fakeConfigDaemon struct {
 	toClient chan []byte
 	saves    chan configSaveReq
-	done     chan struct{}
+	// reads are the request IDs of the config reads the client sent; the test answers them with replyRead.
+	reads chan string
+	done  chan struct{}
 }
 
 func newFakeConfigDaemon() *fakeConfigDaemon {
-	return &fakeConfigDaemon{toClient: make(chan []byte, 16), saves: make(chan configSaveReq, 16), done: make(chan struct{})}
+	return &fakeConfigDaemon{toClient: make(chan []byte, 16), saves: make(chan configSaveReq, 16), reads: make(chan string, 16), done: make(chan struct{})}
 }
 
 func (d *fakeConfigDaemon) Read(ctx context.Context) (websocket.MessageType, []byte, error) {
@@ -55,7 +57,10 @@ func (d *fakeConfigDaemon) Write(_ context.Context, _ websocket.MessageType, dat
 		d.send(protocol.Envelope{Type: protocol.EnvelopeStatus, Payload: info})
 	case protocol.EnvelopeSession:
 		var sm protocol.SessionMessage
-		if json.Unmarshal(env.Payload, &sm) == nil && sm.Type == protocol.MsgDaemonConfigSetReq {
+		if json.Unmarshal(env.Payload, &sm) == nil && sm.Type == protocol.MsgDaemonConfigGetReq {
+			d.reads <- sm.RequestID
+		}
+		if sm.Type == protocol.MsgDaemonConfigSetReq {
 			var cfg protocol.DaemonConfig
 			_ = json.Unmarshal(sm.Data, &cfg)
 			d.saves <- configSaveReq{id: sm.RequestID, cfg: cfg}
@@ -86,6 +91,21 @@ func (d *fakeConfigDaemon) reply(req configSaveReq, saved protocol.DaemonConfig,
 	} else {
 		sm.Data, _ = json.Marshal(saved)
 	}
+	payload, _ := json.Marshal(sm)
+	d.send(protocol.Envelope{Type: protocol.EnvelopeSession, Payload: payload})
+}
+
+// replyRead answers the next config read the client sent with cfg.
+func (d *fakeConfigDaemon) replyRead(t *testing.T, cfg protocol.DaemonConfig) {
+	t.Helper()
+	var id string
+	select {
+	case id = <-d.reads:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no daemon config read arrived")
+	}
+	sm := protocol.SessionMessage{Type: protocol.MsgDaemonConfigGetResp, RequestID: id}
+	sm.Data, _ = json.Marshal(cfg)
 	payload, _ := json.Marshal(sm)
 	d.send(protocol.Envelope{Type: protocol.EnvelopeSession, Payload: payload})
 }
@@ -144,6 +164,8 @@ func newConfigSaveHarness(t *testing.T, initial protocol.DaemonConfig) *configSa
 	}
 	t.Cleanup(func() { _ = cl.Close() })
 	h.s.client = cl
+	// initial stands for the local host's config as the app read it.
+	h.s.cfgReadHost = "local"
 	return h
 }
 
@@ -286,5 +308,41 @@ func TestDaemonConfigReplyAfterHostSwitchIsDropped(t *testing.T) {
 	h.runPost(t)
 	if got := h.s.DaemonConfig.GetUntracked(); got.TurnMaxMinutes != 30 || got.AgentMaxCostUSD != 4 {
 		t.Fatalf("the new host's reply was not applied: turn %d min, cost %v", got.TurnMaxMinutes, got.AgentMaxCostUSD)
+	}
+}
+
+func TestDaemonConfigEditBeforeTheFirstReadAppliesOverTheDaemonsConfig(t *testing.T) {
+	h := newConfigSaveHarness(t, protocol.DaemonConfig{})
+	h.s.cfgReadHost = ""
+	// The user flips a switch while the app's first read of the config is still out, so the local config is still empty.
+	h.s.SetHostPressureWarnings(false)
+	h.s.SetLimitSettings(func(c *protocol.DaemonConfig) { c.TurnMaxMinutes = 5 })
+	h.daemon.noSave(t)
+
+	h.daemon.replyRead(t, protocol.DaemonConfig{InjectKajiTools: true, HostPressureWarnings: true, AgentMaxCostUSD: 3})
+	h.runPost(t)
+	first := h.daemon.nextSave(t)
+	if !first.cfg.InjectKajiTools || first.cfg.AgentMaxCostUSD != 3 || first.cfg.HostPressureWarnings {
+		t.Fatalf("first save = inject %v, cost %v, pressure %v; want the edit over the daemon's other settings", first.cfg.InjectKajiTools, first.cfg.AgentMaxCostUSD, first.cfg.HostPressureWarnings)
+	}
+	h.daemon.reply(first, first.cfg, "")
+	h.runPost(t)
+	second := h.daemon.nextSave(t)
+	if !second.cfg.InjectKajiTools || second.cfg.HostPressureWarnings || second.cfg.TurnMaxMinutes != 5 {
+		t.Fatalf("second save = inject %v, pressure %v, turn %d min; want both edits over the daemon's settings", second.cfg.InjectKajiTools, second.cfg.HostPressureWarnings, second.cfg.TurnMaxMinutes)
+	}
+}
+
+func TestDaemonConfigEditAfterHostSwitchWaitsForThatHostsConfig(t *testing.T) {
+	h := newConfigSaveHarness(t, protocol.DaemonConfig{InjectKajiTools: true, TurnMaxMinutes: 9})
+	h.s.ActiveHostID.Set("remote")
+	h.s.SetLimitSettings(func(c *protocol.DaemonConfig) { c.AgentMaxCostUSD = 4 })
+	h.daemon.noSave(t)
+
+	h.daemon.replyRead(t, protocol.DaemonConfig{TurnMaxMinutes: 30})
+	h.runPost(t)
+	save := h.daemon.nextSave(t)
+	if save.cfg.TurnMaxMinutes != 30 || save.cfg.InjectKajiTools || save.cfg.AgentMaxCostUSD != 4 {
+		t.Fatalf("remote save = turn %d min, inject %v, cost %v; want the remote config with the edit, not the local host's", save.cfg.TurnMaxMinutes, save.cfg.InjectKajiTools, save.cfg.AgentMaxCostUSD)
 	}
 }

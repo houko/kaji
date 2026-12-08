@@ -12,6 +12,7 @@ import (
 func settingsSecrets(cx *core.Scope, app *state.AppState) core.Node {
 	return secretsview.Section(cx, app, secretsview.Options{
 		TestID: "settings-secrets",
+		Title:  sectionTitle(cx, locales.SecretsTitle),
 		Scope:  protocol.SecretScopeDaemon,
 		Footer: func() string { return locales.SecretsSubtitle(cx) + "\n\n" + locales.SecretsModelNote(cx) },
 	})

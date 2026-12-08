@@ -1310,6 +1310,12 @@ dirSyncPush:
   message: Push →
 dirSyncPull:
   message: ← Pull
+dirSyncSyncing:
+  message: Syncing…
+dirSyncFailed:
+  message: "Sync failed: {reason}"
+dirSyncSummary:
+  message: "{copied} copied, {updated} updated, {deleted} deleted, {skipped} skipped"
 archivedWorkspaceBanner:
   message: This workspace is archived. Restore it to resume active work.
 actionUnarchive:

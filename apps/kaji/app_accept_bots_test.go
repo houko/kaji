@@ -104,6 +104,8 @@ func TestKajiAcceptBots(t *testing.T) {
 	app.Press("id:new-bot-create-submit")
 	app.Settle()
 	app.WaitFor("id:new-bot-dialog", time.Second)
+	// The provider picker shows once the daemon's providers have loaded.
+	app.WaitFor("id:new-bot-provider", 5*time.Second)
 	app.Press("id:new-bot-provider")
 	app.Press("role:option >> text:/Demo/")
 	app.Type("id:new-bot-name", "Release Captain")
@@ -399,6 +401,9 @@ func TestKajiAcceptBots(t *testing.T) {
 	})
 	app.WaitFor("id:bot-connector-rotate-"+hook.ID, 5*time.Second)
 	app.Press("id:bot-connector-enabled-" + hook.ID)
+	if app.Find("id:bot-connector-enabled-"+hook.ID).Props.Checked == hook.Enabled {
+		t.Fatal("connector switch did not move on the press")
+	}
 	acceptBotsWait(t, app, "webhook connector enabled toggled", func(ctx context.Context) bool {
 		c, ok := findHook(ctx)
 		return ok && c.Enabled != hook.Enabled
@@ -467,23 +472,25 @@ func TestKajiAcceptBots(t *testing.T) {
 	app.WaitFor("id:bot-group-messages >> text:/please draft the release notes/ >> nth=0", 5*time.Second)
 	app.Press("id:bot-group-clear-btn")
 	app.Press("id:bot-group-confirm-btn")
-	app.WaitForGone("id:bot-group-messages >> text:/please draft the release notes/", 5*time.Second)
 	acceptBotsWait(t, app, "group history cleared", func(ctx context.Context) bool {
 		msgs, err := cl.ListBotGroupMessages(ctx, group.ID, 50)
 		return err == nil && !slices.ContainsFunc(msgs, func(m protocol.BotGroupMessage) bool {
 			return strings.Contains(m.Content, "please draft the release notes")
 		})
 	})
+	// Clearing stops and archives the member agents first, which can take longer than the UI wait under load.
+	app.WaitForGone("id:bot-group-messages >> text:/please draft the release notes/", 5*time.Second)
 
 	// Deleting the group asks first.
 	app.Press("id:bot-group-delete-btn")
 	app.WaitFor("id:bot-group-confirm-dialog >> text:Delete Ship Room?", 5*time.Second)
 	app.Press("id:bot-group-confirm-btn")
-	app.WaitForGone("id:sidebar-bot-group-"+group.ID, 5*time.Second)
 	acceptBotsWait(t, app, "group deleted", func(ctx context.Context) bool {
 		gs, err := cl.ListBotGroups(ctx)
 		return err == nil && len(gs) == 0
 	})
+	// Deleting stops and archives the member agents first, as clearing does.
+	app.WaitForGone("id:sidebar-bot-group-"+group.ID, 5*time.Second)
 
 	// ---- Settings > Bots ----
 	app.Press("id:nav-settings")

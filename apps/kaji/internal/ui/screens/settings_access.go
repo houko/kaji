@@ -187,7 +187,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 		When: canManage,
 		Else: func(cx *core.Scope) core.Node {
 			return ui.FormSection{
-				TitleFunc: func() string { return locales.SettingsAccess(cx) },
+				TitleFunc: sectionTitle(cx, locales.SettingsAccess),
 				Children: []core.Node{
 					ui.FormRow{TitleFunc: func() string { return locales.AccessNotAllowed(cx) }, Icon: lucide.Shield},
 				},

@@ -34,13 +34,22 @@ func (s *AppState) UpdateDaemonConfig(edit func(*protocol.DaemonConfig), after f
 
 // UpdateDaemonConfigLabeled is UpdateDaemonConfig with errLabel, when not empty, put before the error of a failed save in its notice.
 //
+// An edit made before DaemonConfig holds a read of the active host's config (the app just connected, or switched hosts) waits for one, read here if need be, and then applies over it: a save sends the whole config, so one built on the empty or the previous host's config would overwrite the daemon's other settings.
+//
 // The edit applies to the local DaemonConfig signal at once, so the UI shows it and the next edit builds on it. Saves go out one at a time, in order; edits made while a save is out are coalesced into one next save of the then current local config. Rule for writing back: a reply (or, on error, the last config the daemon confirmed) is written to the local signal only if no newer edit is pending, that is, no edit was made after the reply's save was sent; otherwise the local signal keeps the newer edit and the next save carries it. A failed save is always notified.
 func (s *AppState) UpdateDaemonConfigLabeled(errLabel string, edit func(*protocol.DaemonConfig), after func(saved protocol.DaemonConfig)) {
 	if s.Client() == nil {
 		return
 	}
-	q := &s.cfgSave
 	host := s.ActiveHostID.GetUntracked()
+	if s.cfgReadHost != host {
+		s.cfgWaiting = append(s.cfgWaiting, waitingConfigEdit{errLabel: errLabel, edit: edit, after: after})
+		if len(s.cfgWaiting) == 1 {
+			s.readDaemonConfigForEdits(host)
+		}
+		return
+	}
+	q := &s.cfgSave
 	if q.busy && q.host != host {
 		*q = daemonConfigSave{}
 	}
@@ -58,6 +67,38 @@ func (s *AppState) UpdateDaemonConfigLabeled(errLabel string, edit func(*protoco
 	if !q.inFlight {
 		s.sendDaemonConfig()
 	}
+}
+
+// waitingConfigEdit is an UpdateDaemonConfigLabeled call waiting for the active host's config to be read.
+type waitingConfigEdit struct {
+	errLabel string
+	edit     func(*protocol.DaemonConfig)
+	after    func(protocol.DaemonConfig)
+}
+
+// readDaemonConfigForEdits reads host's config for the edits waiting on it. A failed read drops them with a notice, as they have no config to apply to; a read that lands after the active host changed leaves them to that host's read.
+func (s *AppState) readDaemonConfigForEdits(host string) {
+	cl := s.Client()
+	if cl == nil {
+		s.cfgWaiting = nil
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		cfg, err := cl.GetDaemonConfig(ctx)
+		s.Scope.Post(func() {
+			if s.ActiveHostID.GetUntracked() != host || s.cfgReadHost == host {
+				return
+			}
+			if err != nil {
+				s.cfgWaiting = nil
+				s.NotifyError(err.Error())
+				return
+			}
+			s.applyDaemonConfigRead(cfg)
+		})
+	}()
 }
 
 // sendDaemonConfig sends the current local config, carrying every unsent edit.
@@ -133,14 +174,18 @@ func (s *AppState) mirrorDaemonConfig(edit func(*protocol.DaemonConfig)) {
 	}
 }
 
-// applyDaemonConfigRead applies a whole config read from the daemon. While edits are unconfirmed it only replaces the confirmed config, as the pending edits stay shown and the last save's reply brings the daemon's state.
+// applyDaemonConfigRead applies a whole config read from the daemon. While edits are unconfirmed it only replaces the confirmed config, as the pending edits stay shown and the last save's reply brings the daemon's state. Edits waiting for a read apply over it then.
 func (s *AppState) applyDaemonConfigRead(cfg protocol.DaemonConfig) {
-	if q := &s.cfgSave; q.busy {
-		if q.host == s.ActiveHostID.GetUntracked() {
-			q.confirmed = cfg
-			return
-		}
+	if q := &s.cfgSave; q.busy && q.host == s.ActiveHostID.GetUntracked() {
+		q.confirmed = cfg
+	} else {
 		*q = daemonConfigSave{}
+		s.DaemonConfig.Set(cfg)
 	}
-	s.DaemonConfig.Set(cfg)
+	s.cfgReadHost = s.ActiveHostID.GetUntracked()
+	waiting := s.cfgWaiting
+	s.cfgWaiting = nil
+	for _, w := range waiting {
+		s.UpdateDaemonConfigLabeled(w.errLabel, w.edit, w.after)
+	}
 }

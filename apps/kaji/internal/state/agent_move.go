@@ -28,7 +28,7 @@ type AgentMoveState struct {
 }
 
 func newAgentMoveState(cx *core.Scope, app *AppState) *AgentMoveState {
-	return &AgentMoveState{
+	m := &AgentMoveState{
 		app:         app,
 		AgentID:     core.NewSignal(cx, ""),
 		HostID:      core.NewSignal(cx, ""),
@@ -39,6 +39,20 @@ func newAgentMoveState(cx *core.Scope, app *AppState) *AgentMoveState {
 		Estimating:  core.NewSignal(cx, false),
 		Move:        core.NewSignal(cx, (*protocol.AgentMoveSnapshot)(nil)),
 	}
+	// A sheet opened before the daemon's hosts arrived, or while none was online, picks the first online host as one comes, as Open would have.
+	cx.Effect(func() {
+		hosts := m.Hosts()
+		if m.AgentID.Get() == "" || m.HostID.Get() != "" {
+			return
+		}
+		for _, h := range hosts {
+			if h.Status == "online" {
+				cx.Untrack(func() { m.SetHost(h.ID) })
+				return
+			}
+		}
+	})
+	return m
 }
 
 // Hosts lists the connected hosts of the active daemon an agent can move to. Reactive.

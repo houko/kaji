@@ -13,7 +13,7 @@ import (
 func settingsBots(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Group{
 		ui.FormSection{
-			TitleFunc: func() string { return locales.BotsSettingsTitle(cx) },
+			TitleFunc: sectionTitle(cx, locales.BotsSettingsTitle),
 			Children: []core.Node{
 				settingItem(cx, app, "bots.enabled", ui.FormRow{
 					TitleFunc:  func() string { return locales.BotsSettingsEnable(cx) },

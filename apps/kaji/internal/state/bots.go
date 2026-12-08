@@ -71,6 +71,48 @@ type BotsState struct {
 	// refreshSeq and detailsSeq number the Refresh and LoadBotDetails loads, so a slow older load never lands over a newer one: its lists were read before the change that started the newer load, such as a deleted item, and would bring that back.
 	refreshSeq atomic.Uint64
 	detailsSeq atomic.Uint64
+	// writes numbers the changes applied from the daemon's answers and pushes. A bot or group load notes the number when it starts and, when it lands, reapplies the item changes that came after (itemLog) and leaves the memory alone if the same bot's memory was saved after (memoryAt), so a slow load does not drop a new item, bring back a deleted one, or undo a save.
+	writes atomic.Uint64
+	// itemLog, memoryAt and memoryBot are only touched on the graph goroutine.
+	itemLog   []botItemWrite
+	memoryAt  uint64
+	memoryBot string
+}
+
+// botItemWrite is one item change applied after a load may have started.
+type botItemWrite struct {
+	at      uint64
+	item    protocol.BotItem
+	deleted bool
+}
+
+// noteItem records an item change for loads that started before it.
+func (b *BotsState) noteItem(item protocol.BotItem, deleted bool) {
+	b.itemLog = append(b.itemLog, botItemWrite{at: b.writes.Add(1), item: item, deleted: deleted})
+	// Loads finish within seconds; the last changes are all one can still need.
+	if len(b.itemLog) > 256 {
+		b.itemLog = append([]botItemWrite(nil), b.itemLog[len(b.itemLog)-128:]...)
+	}
+}
+
+// itemsAfter applies to a loaded list the item changes made after since, for the items the list holds (keep).
+func (b *BotsState) itemsAfter(list []protocol.BotItem, since uint64, keep func(protocol.BotItem) bool) []protocol.BotItem {
+	for _, w := range b.itemLog {
+		if w.at <= since {
+			continue
+		}
+		list = slices.DeleteFunc(list, func(x protocol.BotItem) bool { return x.ID == w.item.ID })
+		if !w.deleted && keep(w.item) {
+			list = append([]protocol.BotItem{w.item}, list...)
+		}
+	}
+	return list
+}
+
+// noteMemory records that botID's memory snapshot was set from a save.
+func (b *BotsState) noteMemory(botID string) {
+	b.memoryAt = b.writes.Add(1)
+	b.memoryBot = botID
 }
 
 func newBotsState(cx *core.Scope, app *AppState) *BotsState {
@@ -285,6 +327,7 @@ func (b *BotsState) LoadGroupDetails(groupID string) {
 	if cl == nil || groupID == "" {
 		return
 	}
+	since := b.writes.Load()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -299,7 +342,7 @@ func (b *BotsState) LoadGroupDetails(groupID string) {
 				b.GroupMessages.Set(msgs)
 			}
 			if itemErr == nil {
-				b.GroupItems.Set(items)
+				b.GroupItems.Set(b.itemsAfter(items, since, func(it protocol.BotItem) bool { return it.GroupID == groupID }))
 			}
 			if memErr == nil {
 				cp := mem
@@ -384,6 +427,7 @@ func (b *BotsState) LoadBotDetails(botID string) {
 		return
 	}
 	seq := b.detailsSeq.Add(1)
+	since := b.writes.Load()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -398,12 +442,12 @@ func (b *BotsState) LoadBotDetails(botID string) {
 			}
 			b.app.Scope.Batch(func() {
 				if iErr == nil {
-					b.Items.Set(items)
+					b.Items.Set(b.itemsAfter(items, since, func(it protocol.BotItem) bool { return it.BotID == botID }))
 				}
 				if sErr == nil {
 					b.Suggestions.Set(sugs)
 				}
-				if mErr == nil {
+				if mErr == nil && (b.memoryBot != botID || b.memoryAt <= since) {
 					cp := mem
 					b.Memory.Set(&cp)
 				}
@@ -473,6 +517,7 @@ func (b *BotsState) ApplyBotChanged(ev protocol.BotChangedEvent) {
 
 // ApplyItemChanged handles real-time bot.item.changed broadcast events.
 func (b *BotsState) ApplyItemChanged(item protocol.BotItem) {
+	b.noteItem(item, false)
 	if selGroup := b.SelectedGroupID.GetUntracked(); selGroup != "" && item.GroupID == selGroup {
 		glist := append([]protocol.BotItem(nil), b.GroupItems.GetUntracked()...)
 		replaced := false
@@ -761,6 +806,7 @@ func (b *BotsState) SaveSoul(botID, content string) {
 				return
 			}
 			cp := snap
+			b.noteMemory(botID)
 			b.Memory.Set(&cp)
 			b.app.NotifyInfo(locales.BotsSavedSoul(b.app.Scope))
 		})
@@ -783,6 +829,7 @@ func (b *BotsState) SaveMemory(botID, content string) {
 				return
 			}
 			cp := snap
+			b.noteMemory(botID)
 			b.Memory.Set(&cp)
 			b.app.NotifyInfo(locales.BotsSavedMemory(b.app.Scope))
 		})
@@ -805,6 +852,7 @@ func (b *BotsState) SaveTopic(botID, slug, content string) {
 				return
 			}
 			cp := snap
+			b.noteMemory(botID)
 			b.Memory.Set(&cp)
 		})
 	}()
@@ -826,6 +874,7 @@ func (b *BotsState) SaveSkill(botID, slug, content string) {
 				return
 			}
 			cp := snap
+			b.noteMemory(botID)
 			b.Memory.Set(&cp)
 		})
 	}()
@@ -849,6 +898,7 @@ func (b *BotsState) RunMemoryUpkeep(botID string) {
 				return
 			}
 			cp := res.Snapshot
+			b.noteMemory(botID)
 			b.Memory.Set(&cp)
 			// The daemon's summary is English or the model's diff, so the toast says what happened in the app's language.
 			if res.Changed {
@@ -876,6 +926,7 @@ func (b *BotsState) UndoMemory(botID string) {
 				return
 			}
 			cp := snap
+			b.noteMemory(botID)
 			b.Memory.Set(&cp)
 			b.app.NotifyInfo(locales.BotsRestoredMemory(b.app.Scope))
 		})
@@ -965,6 +1016,7 @@ func (b *BotsState) DeleteItem(itemID string) {
 				b.app.NotifyError(err.Error())
 				return
 			}
+			b.noteItem(protocol.BotItem{ID: itemID}, true)
 			list := slices.DeleteFunc(append([]protocol.BotItem(nil), b.Items.GetUntracked()...), func(x protocol.BotItem) bool { return x.ID == itemID })
 			b.Items.Set(list)
 			b.Refresh()
@@ -1355,8 +1407,8 @@ func (b *BotsState) KeepOnlyMe(botID string) {
 	}()
 }
 
-// UpsertConnector creates or updates a bot connector.
-func (b *BotsState) UpsertConnector(conn protocol.BotConnector) {
+// UpsertConnector creates or updates a bot connector. failed, when set, runs on the graph goroutine if the daemon refused it.
+func (b *BotsState) UpsertConnector(conn protocol.BotConnector, failed func()) {
 	cl := b.app.Client()
 	if cl == nil {
 		return
@@ -1367,6 +1419,9 @@ func (b *BotsState) UpsertConnector(conn protocol.BotConnector) {
 		_, err := cl.UpsertBotConnector(ctx, conn)
 		b.app.Scope.Post(func() {
 			if err != nil {
+				if failed != nil {
+					failed()
+				}
 				b.app.NotifyError(err.Error())
 				return
 			}

@@ -43,7 +43,7 @@ func settingsAgentTools(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	return ui.FormSection{
-		TitleFunc: func() string { return locales.SettingsAgentTools(cx) },
+		TitleFunc: sectionTitle(cx, locales.SettingsAgentTools),
 		Children: []core.Node{
 			settingItem(cx, app, "agent-tools.enabled", ui.FormRow{
 				TitleFunc:  func() string { return locales.SettingsKajiTools(cx) },
