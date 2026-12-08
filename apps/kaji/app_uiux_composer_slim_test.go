@@ -52,6 +52,8 @@ func TestKajiComposerSlim(t *testing.T) {
 		agents, err := cl.ListAgents(ctx, agent.WorkspaceID, false)
 		return err == nil && len(agents) == 2
 	})
+	// The fork selects itself and toasts once the daemon answers, which can land after the daemon lists it: wait for it before going back, or it takes the composer mid-typing.
+	app.WaitFor("id:toast-1", 5*time.Second)
 	app.Press("id:agent-tab-" + agent.ID)
 	app.WaitFor("id:chat-more", 3*time.Second)
 	// The fork's toast covers Send's ▾ until it times out.

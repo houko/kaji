@@ -82,6 +82,8 @@ func TestKajiNewAgentUnify(t *testing.T) {
 	}
 	app.Key("escape")
 	app.WaitForGone("id:new-workspace-dialog", 3*time.Second)
+	// The scripted codex exits at once, which moves the workspace to Failed when the daemon says so: wait for it, or mod+1 can land on the list mid-move.
+	app.WaitFor("id:sidebar-section-inbox:failed", 5*time.Second)
 	app.Key("mod+1")
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 

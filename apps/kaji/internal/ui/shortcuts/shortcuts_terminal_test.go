@@ -72,6 +72,7 @@ func TestGlobalKeysLeaveTheFocusedTerminalItsKeys(t *testing.T) {
 				OnBlur:   func() { app.TerminalFocusLost("t1") },
 				Style:    core.Style{FlexGrow: 1},
 			},
+			core.View{TestID: "elsewhere", Focusable: func() bool { return true }, Style: core.Style{Height: core.Pt(20)}},
 		}}
 	}, nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop}))
 
@@ -91,9 +92,9 @@ func TestGlobalKeysLeaveTheFocusedTerminalItsKeys(t *testing.T) {
 		ui.WaitUntil(3*time.Second, func() bool { return got.has([]byte{k.sent}) })
 	}
 
-	// A terminal going away with the focus leaves the keys to the app again.
-	app.TerminalFocusLost("t1")
-	ui.Settle()
+	// The terminal losing the focus leaves the keys to the app again.
+	ui.Focus("id:elsewhere")
+	ui.WaitUntil(3*time.Second, func() bool { return app.FocusedTerminalID.GetUntracked() == "" })
 	ui.Key("ctrl+d")
 	if !slices.Equal(ran, []string{"pane.review.toggle"}) {
 		t.Fatalf("outside the terminal ctrl+d ran %v, want the Review toggle", ran)
