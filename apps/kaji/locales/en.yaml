@@ -4666,3 +4666,69 @@ usageErrorNotInstalled:
   message: "Not installed"
 usageErrorNoQuota:
   message: "No quota reported"
+navRemoteDesktop:
+  message: "Remote desktop"
+remoteDesktopClose:
+  message: "Close remote desktop"
+remoteDesktopDisplay:
+  message: "Display {n}"
+remoteDesktopModeDrag:
+  message: "Drag mode: dragging holds the mouse button"
+remoteDesktopModeScroll:
+  message: "Scroll mode: dragging scrolls"
+remoteDesktopScroll:
+  message: "Scroll"
+remoteDesktopDrag:
+  message: "Drag"
+remoteDesktopKeyboard:
+  message: "Keyboard"
+remoteDesktopDismiss:
+  message: "Dismiss"
+remoteDesktopConnecting:
+  message: "Connecting…"
+remoteDesktopLive:
+  message: "Controlling"
+remoteDesktopEnded:
+  message: "Disconnected"
+remoteDesktopEnable:
+  message: "Turn on remote control"
+remoteDesktopRequestGrant:
+  message: "Ask for access on the computer"
+remoteDesktopRetry:
+  message: "Reconnect"
+remoteDesktopNeedsUpdate:
+  message: "Kaji on this computer needs an update for remote control"
+remoteDesktopUnsupported:
+  message: "This computer cannot be controlled remotely"
+remoteDesktopOff:
+  message: "Remote control is off on this computer"
+remoteDesktopNeedsGrant:
+  message: "The computer has not allowed screen recording or control yet"
+remoteDesktopScreenLabel:
+  message: "Screen of {name}"
+remoteDesktopTypePlaceholder:
+  message: "Type text to send"
+remoteDesktopDisconnect:
+  message: "Disconnect"
+remoteDesktopBeingControlled:
+  message: "This computer is being controlled remotely"
+remoteDesktopBeingControlledBy:
+  message: "This computer is being controlled remotely by {name}"
+settingsRemoteDesktop:
+  message: "Allow remote control"
+settingsRemoteDesktopDetail:
+  message: "Paired devices with manage access can see this computer's screen and use its mouse and keyboard"
+settingsRemoteDesktopScreen:
+  message: "Screen recording"
+settingsRemoteDesktopInput:
+  message: "Accessibility: mouse and keyboard"
+settingsRemoteDesktopGranted:
+  message: "Allowed"
+settingsRemoteDesktopDenied:
+  message: "Not allowed"
+settingsRemoteDesktopNotNeeded:
+  message: "Not needed"
+settingsRemoteDesktopRequest:
+  message: "Request"
+trayStopRemoteControl:
+  message: "Stop remote control"

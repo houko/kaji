@@ -102,6 +102,9 @@ func TestSessionPermissionChecks(t *testing.T) {
 	if !binaryFrameAllowed(owner, protocol.EncodeFileTransferFrame(protocol.FileOpBegin, 1, moveBegin)) {
 		t.Fatal("owner must upload agent move parts")
 	}
+	if binaryFrameAllowed(writer, protocol.EncodeRemoteDesktopAck(1, 1)) || !binaryFrameAllowed(owner, protocol.EncodeRemoteDesktopAck(1, 1)) {
+		t.Fatal("remote desktop frames must need daemon.manage, like starting the stream")
+	}
 }
 
 func setPassword(t *testing.T, home, pw string) {

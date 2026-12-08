@@ -34,6 +34,7 @@ import (
 	"github.com/yldm/kaji/packages/daemon/profiles"
 	"github.com/yldm/kaji/packages/daemon/prompts"
 	"github.com/yldm/kaji/packages/daemon/providers"
+	"github.com/yldm/kaji/packages/daemon/remotedesktop"
 	"github.com/yldm/kaji/packages/daemon/resources"
 	"github.com/yldm/kaji/packages/daemon/review"
 	"github.com/yldm/kaji/packages/daemon/schedule"
@@ -65,6 +66,8 @@ type Options struct {
 	// ResourceSampleInterval and ResourceThresholds override the host pressure sampler's 15s interval and default thresholds (tests).
 	ResourceSampleInterval time.Duration
 	ResourceThresholds     *resources.Thresholds
+	// RemoteDesktopBackend replaces the OS screen capture and input backend (tests).
+	RemoteDesktopBackend remotedesktop.Backend
 	// OnLifecycle receives restart/shutdown requests after the daemon has closed itself; nil means restart RPCs are refused and shutdown only closes the daemon.
 	OnLifecycle func(LifecycleIntent)
 	// Embedded marks a daemon hosted inside another process (the desktop app) rather than its own `kaji daemon run` process.
@@ -101,10 +104,11 @@ type Daemon struct {
 	mcp       *mcp.Server
 	prompts   *prompts.Library
 	// reviews runs the review agent (see handlers_review.go).
-	reviews   *review.Runner
-	watcher   *workspaceWatcher
-	resources *resources.Monitor
-	conn      *connectedHostsState // connected clients, relay connector, host links/routes, network tunnel
+	reviews       *review.Runner
+	watcher       *workspaceWatcher
+	resources     *resources.Monitor
+	remoteDesktop *remotedesktop.Service
+	conn          *connectedHostsState // connected clients, relay connector, host links/routes, network tunnel
 
 	// secrets keeps the write-only secrets injected into workspace processes and masked in their output (see handlers_secrets.go).
 	secrets *secrets.Service
@@ -393,6 +397,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.scheduleSnoozeWake()
 	d.wireWorkflowHooks()
 	d.startResources()
+	d.startRemoteDesktop()
 	d.schedules.SetBotChat(func(ctx context.Context, botID, prompt, source string) (string, error) {
 		res, err := d.bots.Chat(ctx, protocol.BotChatRequest{
 			BotID:  botID,
@@ -687,6 +692,7 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 		d.mu.Unlock()
 		d.plugins.ReleaseOwner(client.id)
 		d.browserTools.UnregisterConnection(client.id)
+		d.remoteDesktop.StopClient(client.id)
 		client.close()
 		d.closeClientRoutes(client)
 		d.notifyClientsChanged()
@@ -772,6 +778,11 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 			// Heartbeats are applied in arrival order (a goroutine each could let an older one overwrite a newer presence).
 			if sm.Type == protocol.MsgClientHeartbeat {
 				d.handleAttentionSessionRPC(client, sm)
+				continue
+			}
+			// Remote desktop input is applied in arrival order too: a pointer down, move and up out of order is a different gesture.
+			if sm.Type == protocol.MsgRemoteDesktopInput {
+				d.handleRemoteDesktopInput(client, sm)
 				continue
 			}
 			if sm.Type == protocol.MsgHubRouteFrame && d.conn != nil {
@@ -880,6 +891,7 @@ func (d *Daemon) sendServerInfo(client *wsClient) {
 			DaemonLifecycle:         true,
 			TerminalsSurviveRestart: d.terminals.SurvivesRestart(),
 			UpdateGate:              true,
+			RemoteDesktop:           true,
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),
@@ -962,6 +974,10 @@ func (d *Daemon) handleBinaryFrame(client *wsClient, raw []byte) {
 	}
 	if op := protocol.FileTransferOpcode(raw[0]); op >= protocol.FileOpBegin && op <= protocol.FileOpError {
 		d.handleFileTransferFrame(client, raw)
+		return
+	}
+	if protocol.IsRemoteDesktopOpcode(raw[0]) {
+		d.handleRemoteDesktopFrame(client, raw)
 		return
 	}
 	frame, err := protocol.DecodeTerminalFrame(raw)
@@ -1952,6 +1968,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.plugins.SetGlobalEnabled(saved.PluginsEnabled)
 			d.awake.SetMode(saved.KeepAwakeMode())
 			d.resources.SetEnabled(saved.HostPressureWarnings)
+			d.remoteDesktopConfigChanged(saved)
 			go d.schedules.LimitsChanged()
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, saved, err)
@@ -1968,6 +1985,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.plugins.SetGlobalEnabled(cfg.PluginsEnabled)
 			d.awake.SetMode(cfg.KeepAwakeMode())
 			d.resources.SetEnabled(cfg.HostPressureWarnings)
+			d.remoteDesktopConfigChanged(cfg)
 			go d.schedules.LimitsChanged()
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonReloadResp, sm.RequestID, cfg, err)
@@ -1982,7 +2000,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if d.handleLifecycleSessionRPC(ctx, client, sm) {
 			return
 		}
-		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handleAgentMoveRPC(ctx, client, sm) && !d.handleAgentReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) {
+		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handleRemoteDesktopSessionRPC(client, sm) && !d.handleAgentMoveRPC(ctx, client, sm) && !d.handleAgentReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}

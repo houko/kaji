@@ -397,6 +397,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				}),
+				remoteDesktopSettings(cx, app),
 				settingItem(cx, app, "general.usage-limit-auto-resume", ui.FormRow{
 					TitleFunc:  func() string { return locales.SettingsUsageLimitAutoResume(cx) },
 					DetailFunc: func() string { return locales.SettingsUsageLimitAutoResumeDetail(cx) },

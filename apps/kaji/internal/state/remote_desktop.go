@@ -1,0 +1,359 @@
+package state
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"image"
+	"image/draw"
+	"image/jpeg"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/packages/client"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// Remote desktop view phases.
+const (
+	RemoteDesktopIdle     = ""
+	RemoteDesktopStarting = "starting"
+	RemoteDesktopLive     = "live"
+	RemoteDesktopEnded    = "ended"
+)
+
+// RemoteDesktopState is this device's view of the active host's screen, and who controls the active host now.
+type RemoteDesktopState struct {
+	app *AppState
+
+	// Open shows the remote desktop view over the app.
+	Open *core.Signal[bool]
+	// Status is the active host's remote desktop status, loaded as the view or settings open.
+	Status    *core.Signal[*protocol.RemoteDesktopStatus]
+	StatusErr *core.Signal[string]
+	Phase     *core.Signal[string]
+	// EndReason says why the last stream ended or could not start.
+	EndReason *core.Signal[string]
+	// DisplayID is the display the view shows.
+	DisplayID *core.Signal[int]
+	Frame     *core.Signal[core.ImageSource]
+	// FrameSize is the frame's size in pixels; Cursor the pointer in them, negative when off the display.
+	FrameSize *core.Signal[core.Size]
+	Cursor    *core.Signal[core.Point]
+	// InputError is the last input the host could not apply, as a missing Accessibility grant.
+	InputError *core.Signal[string]
+	// Drag makes a one-finger drag hold the left button rather than scroll.
+	Drag *core.Signal[bool]
+	// Sessions are the clients controlling the active host now.
+	Sessions *core.Signal[[]protocol.RemoteDesktopSession]
+
+	stream *client.RemoteDesktopStream
+	inputs chan protocol.RemoteDesktopInput
+	cancel context.CancelFunc
+}
+
+func newRemoteDesktopState(cx *core.Scope, app *AppState) *RemoteDesktopState {
+	return &RemoteDesktopState{
+		app:        app,
+		Open:       core.NewSignal(cx, false),
+		Status:     core.NewSignal(cx, (*protocol.RemoteDesktopStatus)(nil)),
+		StatusErr:  core.NewSignal(cx, ""),
+		Phase:      core.NewSignal(cx, RemoteDesktopIdle),
+		EndReason:  core.NewSignal(cx, ""),
+		DisplayID:  core.NewSignal(cx, 0),
+		Frame:      core.NewSignalFunc(cx, core.ImageSource{}, nil),
+		FrameSize:  core.NewSignal(cx, core.Size{}),
+		Cursor:     core.NewSignal(cx, core.Point{X: -1, Y: -1}),
+		InputError: core.NewSignal(cx, ""),
+		Drag:       core.NewSignal(cx, false),
+		Sessions:   core.NewSignalFunc(cx, []protocol.RemoteDesktopSession(nil), nil),
+	}
+}
+
+// Supported reports whether the active host's daemon has remote desktop.
+func (r *RemoteDesktopState) Supported() bool {
+	cl := r.app.Client()
+	return cl != nil && cl.ServerInfo().Features.RemoteDesktop
+}
+
+// RefreshStatus loads the active host's status; prompt asks the host's OS for the missing grants, whose prompts show on the host.
+func (r *RemoteDesktopState) RefreshStatus(prompt bool) {
+	cl := r.app.Client()
+	if cl == nil || !cl.ServerInfo().Features.RemoteDesktop {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		var st protocol.RemoteDesktopStatus
+		var err error
+		if prompt {
+			st, err = cl.RequestRemoteDesktopPermissions(ctx)
+		} else {
+			st, err = cl.RemoteDesktopStatus(ctx)
+		}
+		r.app.Scope.Post(func() {
+			if r.app.Client() != cl {
+				return
+			}
+			if err != nil {
+				r.StatusErr.Set(err.Error())
+				return
+			}
+			r.StatusErr.Set("")
+			r.Status.Set(&st)
+			r.Sessions.Set(st.Sessions)
+		})
+	}()
+}
+
+// SetEnabled turns remote desktop on or off on the active host.
+func (r *RemoteDesktopState) SetEnabled(on bool) {
+	if r.app.Client() == nil {
+		return
+	}
+	r.app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.RemoteDesktop = on }, func(saved protocol.DaemonConfig) {
+		r.RefreshStatus(false)
+		// Turned on from the view that said it was off: connect at once.
+		if saved.RemoteDesktop && r.Open.GetUntracked() && r.Phase.GetUntracked() == RemoteDesktopEnded {
+			r.Start()
+		}
+	})
+}
+
+// Show opens the view and starts streaming the chosen display.
+func (r *RemoteDesktopState) Show() {
+	r.Open.Set(true)
+	r.Start()
+}
+
+// Close stops the stream and closes the view.
+func (r *RemoteDesktopState) Close() {
+	r.Stop()
+	r.Open.Set(false)
+}
+
+// Start starts streaming DisplayID of the active host, replacing a running stream.
+func (r *RemoteDesktopState) Start() {
+	r.Stop()
+	cl := r.app.Client()
+	if cl == nil {
+		r.fail(errors.New("not connected to a computer"))
+		return
+	}
+	r.Phase.Set(RemoteDesktopStarting)
+	r.EndReason.Set("")
+	r.InputError.Set("")
+	ctx, cancel := context.WithCancel(context.Background())
+	r.cancel = cancel
+	inputs := make(chan protocol.RemoteDesktopInput, 256)
+	r.inputs = inputs
+	req := protocol.RemoteDesktopStartRequest{DisplayID: r.DisplayID.GetUntracked(), MaxWidth: remoteFrameMaxSide, MaxHeight: remoteFrameMaxSide, Quality: 70}
+	go func() {
+		sctx, scancel := context.WithTimeout(ctx, 20*time.Second)
+		stream, err := cl.StartRemoteDesktop(sctx, req)
+		scancel()
+		if err != nil {
+			r.app.Scope.Post(func() {
+				if r.cancel != nil && ctx.Err() == nil {
+					r.fail(err)
+				}
+			})
+			return
+		}
+		if ctx.Err() != nil {
+			_ = stream.Stop(context.Background())
+			return
+		}
+		r.app.Scope.Post(func() {
+			if ctx.Err() != nil {
+				return
+			}
+			r.stream = stream
+			r.Phase.Set(RemoteDesktopLive)
+		})
+		go r.sendInputs(ctx, stream, inputs)
+		r.readFrames(ctx, stream)
+	}()
+}
+
+// remoteFrameMaxSide caps frames to a size phones decode and draw at the daemon's pace.
+const remoteFrameMaxSide = 1920
+
+func (r *RemoteDesktopState) fail(err error) {
+	r.Phase.Set(RemoteDesktopEnded)
+	r.EndReason.Set(err.Error())
+}
+
+// Stop ends the running stream, if any.
+func (r *RemoteDesktopState) Stop() {
+	if r.cancel != nil {
+		r.cancel()
+		r.cancel = nil
+	}
+	if s := r.stream; s != nil {
+		r.stream = nil
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = s.Stop(ctx)
+		}()
+	}
+	r.inputs = nil
+	if r.Phase.GetUntracked() != RemoteDesktopEnded {
+		r.Phase.Set(RemoteDesktopIdle)
+	}
+}
+
+// StopAll ends every client's control of the active host, from the host's own notice.
+func (r *RemoteDesktopState) StopAll() {
+	cl := r.app.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := cl.StopAllRemoteDesktop(ctx); err != nil {
+			r.app.Scope.Post(func() { r.app.NotifyError(err.Error()) })
+		}
+	}()
+}
+
+// Send queues an input; inputs go out in order, consecutive moves merged into the latest.
+func (r *RemoteDesktopState) Send(in protocol.RemoteDesktopInput) {
+	if r.inputs == nil {
+		return
+	}
+	select {
+	case r.inputs <- in:
+	default:
+	}
+}
+
+func (r *RemoteDesktopState) sendInputs(ctx context.Context, stream *client.RemoteDesktopStream, inputs chan protocol.RemoteDesktopInput) {
+	var next *protocol.RemoteDesktopInput
+	for {
+		var in protocol.RemoteDesktopInput
+		if next != nil {
+			in, next = *next, nil
+		} else {
+			select {
+			case <-ctx.Done():
+				return
+			case in = <-inputs:
+			}
+		}
+		// While moves queue up behind a slow link, only the last one matters.
+		for in.Kind == protocol.RemoteInputMove {
+			select {
+			case more := <-inputs:
+				if more.Kind != protocol.RemoteInputMove {
+					next = &more
+					goto send
+				}
+				in = more
+				continue
+			default:
+			}
+			break
+		}
+	send:
+		wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err := stream.Input(wctx, in)
+		cancel()
+		if err != nil && ctx.Err() != nil {
+			return
+		}
+	}
+}
+
+// readFrames applies frames to a picture and shows it, acking each once the UI took it. Two buffers take turns: the one being written is never the one the last commit showed.
+func (r *RemoteDesktopState) readFrames(ctx context.Context, stream *client.RemoteDesktopStream) {
+	var bufs [2]*image.RGBA
+	var version uint64
+	shown := make(chan struct{}, 1)
+	for f := range stream.Frames() {
+		if ctx.Err() != nil {
+			return
+		}
+		w, h := f.Header.Width, f.Header.Height
+		cur := bufs[version%2]
+		prev := bufs[(version+1)%2]
+		if cur == nil || cur.Bounds().Dx() != w || cur.Bounds().Dy() != h {
+			cur = image.NewRGBA(image.Rect(0, 0, w, h))
+			bufs[version%2] = cur
+		}
+		if !f.Header.Key && prev != nil && prev.Bounds() == cur.Bounds() {
+			copy(cur.Pix, prev.Pix)
+		}
+		for i, rc := range f.Header.Rects {
+			img, err := jpeg.Decode(bytes.NewReader(f.JPEGs[i]))
+			if err != nil {
+				continue
+			}
+			draw.Draw(cur, image.Rect(rc.X, rc.Y, rc.X+rc.W, rc.Y+rc.H), img, img.Bounds().Min, draw.Src)
+		}
+		version++
+		src := core.ImageSource{Pixels: cur, Version: version, Size: core.Size{Width: core.Points(w), Height: core.Points(h)}}
+		cursor := core.Point{X: core.Points(f.Header.CursorX), Y: core.Points(f.Header.CursorY)}
+		inputErr := f.Header.InputError
+		r.app.Scope.Post(func() {
+			if ctx.Err() == nil {
+				r.Frame.Set(src)
+				r.FrameSize.Set(src.Size)
+				r.Cursor.Set(cursor)
+				if inputErr != "" {
+					r.InputError.Set(inputErr)
+				}
+			}
+			shown <- struct{}{}
+		})
+		select {
+		case <-ctx.Done():
+			return
+		case <-shown:
+		}
+		_ = stream.Ack(ctx, f.Header.Seq)
+	}
+	reason := stream.Reason()
+	r.app.Scope.Post(func() {
+		if ctx.Err() != nil {
+			return
+		}
+		r.stream = nil
+		r.cancel = nil
+		r.inputs = nil
+		r.Phase.Set(RemoteDesktopEnded)
+		r.EndReason.Set(reason)
+	})
+}
+
+// applySessionsEvent stores a remote_desktop.sessions push (runs on the UI goroutine).
+func (r *RemoteDesktopState) applySessionsEvent(st protocol.RemoteDesktopStatus) {
+	r.Sessions.Set(st.Sessions)
+	if cur := r.Status.GetUntracked(); cur != nil {
+		next := *cur
+		next.Enabled, next.Sessions = st.Enabled, st.Sessions
+		r.Status.Set(&next)
+	}
+}
+
+// ControlledBy lists who controls the active host while this device is not the one doing it, for the host's notice.
+func (r *RemoteDesktopState) ControlledBy() []protocol.RemoteDesktopSession {
+	if r.Open.Get() && r.Phase.Get() == RemoteDesktopLive {
+		return nil
+	}
+	return r.Sessions.Get()
+}
+
+// afterConnect resets what belongs to the previous host and loads the new one's sessions.
+func (r *RemoteDesktopState) afterConnect(cl *client.Client) {
+	r.app.Scope.Post(func() {
+		r.Status.Set(nil)
+		r.Sessions.Set(nil)
+		if r.app.Client() == cl {
+			r.RefreshStatus(false)
+		}
+	})
+}

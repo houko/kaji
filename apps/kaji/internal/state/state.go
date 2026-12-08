@@ -404,6 +404,9 @@ type AppState struct {
 	// Host status and resource pressure (sidebar notice, Usage > Resources, hosts' machine status)
 	Resources *ResourcesState
 
+	// Remote desktop: this device's view of the active host's screen, and who controls the active host
+	RemoteDesktop *RemoteDesktopState
+
 	// Workspace cleanup (Fleet > Cleanup)
 	Cleanup *WorkspaceCleanupState
 
@@ -684,6 +687,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Shell = newShellUIState(cx, s)
 	s.ContentSearch = newContentSearchState(cx, s)
 	s.Resources = newResourcesState(cx, s)
+	s.RemoteDesktop = newRemoteDesktopState(cx, s)
 	s.Cleanup = newWorkspaceCleanupState(cx, s)
 	s.AgentMove = newAgentMoveState(cx, s)
 	s.Mirror = newMirrorState(cx, s)

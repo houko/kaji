@@ -329,6 +329,8 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			app.OpenAutomations(state.AutomationsWorkflows)
 		case id == "nav:usage":
 			app.UsageOpen.Set(true)
+		case id == "nav:remote-desktop":
+			app.RemoteDesktop.Show()
 		case id == "nav:plugins":
 			app.OpenSetting(state.SettingsPlugins)
 		case id == "nav:settings":
@@ -622,6 +624,7 @@ func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem)
 		base.CommandItem{ID: "nav:schedules", Label: locales.NavSchedules(cx), Keywords: []string{locales.NavAutomations(cx)}, Group: locales.ShellGroupNavigate(cx), Icon: lucide.Clock()},
 		base.CommandItem{ID: "nav:workflows", Label: locales.NavWorkflows(cx), Keywords: []string{locales.NavAutomations(cx)}, Group: locales.ShellGroupNavigate(cx), Icon: lucide.Workflow()},
 		base.CommandItem{ID: "nav:usage", Label: locales.NavUsage(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.Gauge()},
+		base.CommandItem{ID: "nav:remote-desktop", Label: locales.NavRemoteDesktop(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.Monitor()},
 		base.CommandItem{ID: "nav:plugins", Label: locales.NavPlugins(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.Puzzle()},
 		base.CommandItem{ID: "nav:settings", Label: locales.NavSettings(cx), Group: locales.ShellGroupNavigate(cx), Icon: lucide.Settings()},
 	)
