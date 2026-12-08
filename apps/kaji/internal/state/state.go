@@ -462,6 +462,9 @@ type AppState struct {
 	// cfgSave orders the saves of DaemonConfig edits; see UpdateDaemonConfigLabeled.
 	cfgSave    daemonConfigSave
 	cfgSaveSeq uint64
+	// cfgReadHost is the host whose config DaemonConfig holds from a read; edits made while it is not the active host wait in cfgWaiting for one, as a save sends the whole config.
+	cfgReadHost string
+	cfgWaiting  []waitingConfigEdit
 }
 
 // NewAppState initializes reactive signals, binds preferences, and starts connection bootstrap.
