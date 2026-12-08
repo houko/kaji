@@ -2117,6 +2117,8 @@ settingsToolGroupSchedules:
   message: 定时任务
 settingsToolGroupPullRequests:
   message: 拉取请求
+settingsToolGroupComputer:
+  message: "电脑操作"
 settingsToolGroupBrowser:
   message: 浏览器
 settingsToolGroupVisuals:
@@ -4660,6 +4662,10 @@ settingsRemoteDesktop:
   message: "允许远程控制"
 settingsRemoteDesktopDetail:
   message: "已配对且有管理权限的设备可以查看这台电脑的屏幕并操作鼠标和键盘"
+settingsAgentComputerUse:
+  message: "允许 Agent 操作这台电脑"
+settingsAgentComputerUseDetail:
+  message: "Agent 和 Bot 可以查看屏幕并操作鼠标和键盘；操作时屏幕顶部会显示圆点"
 settingsRemoteDesktopScreen:
   message: "屏幕录制"
 settingsRemoteDesktopInput:

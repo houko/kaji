@@ -2117,6 +2117,8 @@ settingsToolGroupSchedules:
   message: スケジュール
 settingsToolGroupPullRequests:
   message: プルリクエスト
+settingsToolGroupComputer:
+  message: "コンピュータ操作"
 settingsToolGroupBrowser:
   message: ブラウザー
 settingsToolGroupVisuals:
@@ -4660,6 +4662,10 @@ settingsRemoteDesktop:
   message: "リモート操作を許可"
 settingsRemoteDesktopDetail:
   message: "管理権限を持つペアリング済みのデバイスが、このコンピュータの画面を見てマウスとキーボードを操作できます"
+settingsAgentComputerUse:
+  message: "エージェントにこのコンピュータの操作を許可"
+settingsAgentComputerUseDetail:
+  message: "エージェントとボットが画面を見てマウスとキーボードを操作できます。操作中は画面上部にドットが表示されます"
 settingsRemoteDesktopScreen:
   message: "画面収録"
 settingsRemoteDesktopInput:

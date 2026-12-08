@@ -64,10 +64,12 @@ const (
 	KajiToolGroupWorkspace     = "workspace"
 	KajiToolGroupPullRequests  = "pull_requests"
 	KajiToolGroupVisuals       = "visuals"
+	// KajiToolGroupComputer is the computer_* tools, which also need DaemonConfig.AgentComputerUse.
+	KajiToolGroupComputer = "computer"
 )
 
 // KajiToolGroups lists every Kaji MCP tool group in display order.
-var KajiToolGroups = []string{KajiToolGroupOrchestration, KajiToolGroupWorkspace, KajiToolGroupSchedules, KajiToolGroupPullRequests, KajiToolGroupBrowser, KajiToolGroupVisuals}
+var KajiToolGroups = []string{KajiToolGroupOrchestration, KajiToolGroupWorkspace, KajiToolGroupSchedules, KajiToolGroupPullRequests, KajiToolGroupBrowser, KajiToolGroupComputer, KajiToolGroupVisuals}
 
 // KajiToolGroupsLayoutVersion is the current tool group layout. Version 1 split the workspace/terminal tools and the pull request watch tools out of the orchestration group into the workspace and pull_requests groups.
 const KajiToolGroupsLayoutVersion = 1

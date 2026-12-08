@@ -69,6 +69,8 @@ func settingsAgentTools(cx *core.Scope, app *state.AppState) core.Node {
 				func() string { return locales.SettingsToolGroupPullRequests(cx) }, nil),
 			groupRow(protocol.KajiToolGroupBrowser,
 				func() string { return locales.SettingsToolGroupBrowser(cx) }, nil),
+			groupRow(protocol.KajiToolGroupComputer,
+				func() string { return locales.SettingsToolGroupComputer(cx) }, nil),
 			groupRow(protocol.KajiToolGroupVisuals,
 				func() string { return locales.SettingsToolGroupVisuals(cx) },
 				func() string { return locales.SettingsToolGroupVisualsDesc(cx) }),

@@ -20,18 +20,37 @@ func (d *Daemon) startRemoteDesktop() {
 	}
 	d.remoteDesktop = remotedesktop.New(remotedesktop.Options{
 		Backend: backend,
-		Enabled: func() bool { return d.cfgMgr.Config().RemoteDesktop },
+		Enabled:       func() bool { return d.cfgMgr.Config().RemoteDesktop },
+		AgentsEnabled: func() bool { return d.cfgMgr.Config().AgentComputerUse },
 		SessionsChanged: func(sessions []protocol.RemoteDesktopSession) {
 			d.broadcastSessionEvent(protocol.MsgRemoteDesktopSessionsEvent, protocol.RemoteDesktopStatus{Enabled: d.cfgMgr.Config().RemoteDesktop, Sessions: sessions})
 		},
 	})
 }
 
-// remoteDesktopConfigChanged ends every stream once the host turns remote desktop off.
+// remoteDesktopConfigChanged ends every stream once the host turns remote desktop off, and every agent's control once it turns computer use off, which also lets back in the agents its user stopped.
 func (d *Daemon) remoteDesktopConfigChanged(cfg protocol.DaemonConfig) {
 	if !cfg.RemoteDesktop {
-		go d.remoteDesktop.StopAll("remote desktop was turned off on this computer")
+		go d.remoteDesktop.StopStreams("remote desktop was turned off on this computer")
 	}
+	if !cfg.AgentComputerUse {
+		d.remoteDesktop.AgentsTurnedOff()
+	}
+}
+
+// daemonComputerTools serves the computer_* MCP tools from the remote desktop service, which starts after the MCP server is built.
+type daemonComputerTools struct{ d *Daemon }
+
+func (c daemonComputerTools) Displays(a remotedesktop.Agent) ([]protocol.RemoteDisplay, error) {
+	return c.d.remoteDesktop.AgentDisplays(a)
+}
+
+func (c daemonComputerTools) Screenshot(a remotedesktop.Agent, displayID int) (remotedesktop.AgentShot, error) {
+	return c.d.remoteDesktop.AgentScreenshot(a, displayID)
+}
+
+func (c daemonComputerTools) Input(a remotedesktop.Agent, displayID int, in protocol.RemoteDesktopInput) error {
+	return c.d.remoteDesktop.AgentInput(a, displayID, in)
 }
 
 // handleRemoteDesktopSessionRPC serves the remote_desktop.* requests.
