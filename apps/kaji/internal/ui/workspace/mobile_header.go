@@ -111,7 +111,6 @@ func mobileMoreMenu(cx *core.Scope, app *state.AppState, paneMeta func(state.Pan
 		TestID:       "ws-mobile-more",
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
-		Presentation: base.PresentSheet,
 		LabelFunc:    func() string { return locales.WorkspaceHeaderMore(cx) },
 		Trigger:      ui.Button{Icon: lucide.Ellipsis, Variant: ui.ButtonGhost, Size: ui.SizeSmall, LabelFunc: func() string { return locales.WorkspaceHeaderMore(cx) }},
 		Children:     append(items, workspaceMenuItems(cx, app, closeThen)...),

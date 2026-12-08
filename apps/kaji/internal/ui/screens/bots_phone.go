@@ -51,7 +51,6 @@ func phoneMenu(cx *core.Scope, testID string, icon func() *core.SVG, label func(
 		TestID:       testID,
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
-		Presentation: base.PresentSheet,
 		LabelFunc:    label,
 		Trigger:      ui.Button{Icon: icon, Variant: ui.ButtonGhost, Size: ui.SizeSmall, LabelFunc: label},
 		Children:     items(closeThen),
