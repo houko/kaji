@@ -268,6 +268,18 @@ func fleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: hasBoard,
 						Then: func(cx *core.Scope) core.Node {
+							autoRun, autoRunPressed, autoRunFailed := pressedSwitch(cx, func() bool { return current().AutoRun.Enabled })
+							// A press on one board says nothing about the next one shown.
+							// On touch each stepper button is a 44-point square, which 96 points would clip the + of (https://github.com/nsgo-dev/nsgo/issues/3469).
+							concurrencyWidth := core.Pt(96)
+							if ui.Touch(cx) {
+								concurrencyWidth = core.Pt(130)
+							}
+							boardID := core.NewMemo(cx, func() string { return current().ID })
+							cx.Effect(func() {
+								boardID.Get()
+								cx.Untrack(autoRunFailed)
+							})
 							return core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 8, FlexGrow: 1, JustifyContent: core.JustifyEnd},
 								Children: []core.Node{
@@ -275,9 +287,12 @@ func fleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 										Children: []core.Node{
 											ui.Switch{
-												TestID:    "board-autorun",
-												Checked:   func() bool { return current().AutoRun.Enabled },
-												OnChange:  func(on bool) { boards.SetAutoRun(on, current().AutoRun.EffectiveConcurrency()) },
+												TestID:  "board-autorun",
+												Checked: autoRun,
+												OnChange: func(on bool) {
+													autoRunPressed(on)
+													boards.SetAutoRun(on, current().AutoRun.EffectiveConcurrency(), autoRunFailed)
+												},
 												LabelFunc: func() string { return locales.BoardAutoRun(cx) },
 												Size:      ui.SizeSmall,
 											},
@@ -287,12 +302,12 @@ func fleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 									ui.NumberInput{
 										TestID:    "board-concurrency",
 										Value:     func() float64 { return float64(current().AutoRun.EffectiveConcurrency()) },
-										OnChange:  func(v float64) { boards.SetAutoRun(current().AutoRun.Enabled, int(v)) },
+										OnChange:  func(v float64) { boards.SetAutoRun(autoRun(), int(v), nil) },
 										Min:       protocol.MinBoardAutoRunConcurrency,
 										Max:       protocol.MaxBoardAutoRunConcurrency,
 										Step:      1,
 										LabelFunc: func() string { return locales.BoardConcurrency(cx) },
-										Style:     core.Style{Width: core.Pt(96)},
+										Style:     core.Style{Width: concurrencyWidth},
 									},
 									ui.IconButton{
 										TestID:    "board-settings",

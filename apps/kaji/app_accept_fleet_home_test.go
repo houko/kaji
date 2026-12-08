@@ -235,6 +235,10 @@ func TestKajiAcceptFleetHome(t *testing.T) {
 		return len(list) == 1 && list[0].Name == "Sprint 12" && list[0].Provider == "demo"
 	})
 	app.Press("id:board-autorun")
+	// The switch moves on the press, so a second press before the daemon's answer turns it back off.
+	if !app.Find("id:board-autorun").Props.Checked {
+		t.Fatal("auto-run switch did not move on the press")
+	}
 	app.WaitUntil(5*time.Second, func() bool {
 		list, _ := cl.ListBoards(ctx, e.proj.ID)
 		return len(list) == 1 && list[0].AutoRun.Enabled

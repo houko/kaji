@@ -323,14 +323,17 @@ func (b *BoardsState) Accept(cardID string) {
 	})
 }
 
-// SetAutoRun turns the current board's auto-run on or off at a concurrency.
-func (b *BoardsState) SetAutoRun(enabled bool, concurrency int) {
+// SetAutoRun turns the current board's auto-run on or off at a concurrency. failed, when set, runs on the graph goroutine if the daemon refused it.
+func (b *BoardsState) SetAutoRun(enabled bool, concurrency int, failed func()) {
 	bd, ok := b.currentUntracked()
 	if !ok {
 		return
 	}
 	b.do(10*time.Second, func(ctx context.Context, cl *client.Client) error {
 		_, err := cl.SetBoardAutoRun(ctx, bd.ID, enabled, concurrency)
+		if err != nil && failed != nil {
+			b.app.Scope.Post(failed)
+		}
 		return err
 	})
 }

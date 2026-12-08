@@ -81,6 +81,15 @@ func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
 
 	app.Press("id:fleet-tab-kanban")
 	app.Settle()
+	// Both concurrency steppers show whole; a desktop width clipped the + on touch.
+	app.WaitFor("id:board-concurrency", 5*time.Second)
+	input := app.Find("id:board-concurrency")
+	field := input.WindowFrame()
+	for _, part := range input.Children {
+		if f := part.WindowFrame(); f.Origin.X+f.Size.Width > field.Origin.X+field.Size.Width+0.5 {
+			t.Fatalf("concurrency input part %v runs past the input %v", f, field)
+		}
+	}
 	app.Screenshot("mobile-all/03-fleet-kanban")
 
 	app.Press("id:btn-fleet-launch-arena-mobile")
