@@ -100,6 +100,7 @@ type Client struct {
 	termSlots    map[uint8]*TerminalConn
 	termEarlyBuf map[uint8][][]byte
 	fileStreams  map[uint32]*pendingFileStream
+	rdStreams    map[uint32]*RemoteDesktopStream
 	nextStreamID atomic.Uint32
 	writeMu      sync.Mutex
 	owned        map[string]*ownedSubscription
@@ -246,6 +247,7 @@ func (c *Client) Close() error {
 		close(fs.ch)
 		delete(c.fileStreams, id)
 	}
+	c.endAllRemoteDesktopLocked("")
 	routes := c.takeRoutesLocked()
 	c.mu.Unlock()
 	failRoutes(routes, errors.New("parent connection closed"))
@@ -318,6 +320,7 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, infoCh
 				close(fs.ch)
 				delete(c.fileStreams, id)
 			}
+			c.endAllRemoteDesktopLocked("the connection to the computer was lost")
 			routes := c.takeRoutesLocked()
 			c.mu.Unlock()
 			failRoutes(routes, err)
@@ -396,6 +399,10 @@ func (c *Client) dispatchBinary(raw []byte) {
 			default:
 			}
 		}
+		return
+	}
+	if protocol.IsRemoteDesktopOpcode(raw[0]) {
+		c.dispatchRemoteDesktop(raw)
 		return
 	}
 	frame, err := protocol.DecodeTerminalFrame(raw)
