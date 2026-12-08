@@ -4646,6 +4646,10 @@ remoteDesktopScreenLabel:
   message: "{name} の画面"
 remoteDesktopTypePlaceholder:
   message: "送信するテキストを入力"
+remoteDesktopDot:
+  message: "リモート操作中"
+remoteDesktopDotBy:
+  message: "{name} が操作中"
 remoteDesktopDisconnect:
   message: "切断"
 remoteDesktopBeingControlled:

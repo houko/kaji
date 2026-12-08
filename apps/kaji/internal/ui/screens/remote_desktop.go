@@ -701,11 +701,12 @@ func remoteKeyCap(cx *core.Scope, testID, label string, held func() bool, press 
 	}
 }
 
-// RemoteControlNotice tells the host's user their computer is being controlled, by whom, and ends it.
+// RemoteControlNotice tells the host's user, in the app's window, that their computer is being controlled, by whom, and ends it, where RemoteControlDot cannot float over the screen.
 func RemoteControlNotice(cx *core.Scope, app *state.AppState) core.Node {
 	rd := app.RemoteDesktop
+	dot := RemoteControlDotAvailable(cx)
 	return core.Show{
-		When: func() bool { return len(rd.ControlledBy()) > 0 },
+		When: func() bool { return !dot && len(rd.ControlledBy()) > 0 },
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
 				TestID: "remote-control-notice",

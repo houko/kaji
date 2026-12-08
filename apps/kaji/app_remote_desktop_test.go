@@ -202,8 +202,23 @@ func TestRemoteDesktopSettingsSwitch(t *testing.T) {
 	ui.WaitForGone("text:Accessibility: mouse and keyboard", 5*time.Second)
 }
 
+// TestRemoteDesktopHostNoticeEndsControl checks both ways the host shows it is controlled: a dot over the screen where panels dock at its edge, else a banner in the window.
 func TestRemoteDesktopHostNoticeEndsControl(t *testing.T) {
-	ui, d, app, _ := startRemoteDesktopApp(t, core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}, 1280, 820)
+	t.Run("banner", func(t *testing.T) {
+		testRemoteDesktopHostNotice(t, core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop})
+	})
+	t.Run("dot", func(t *testing.T) {
+		testRemoteDesktopHostNotice(t, core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, CanDockPanels: true})
+	})
+}
+
+func testRemoteDesktopHostNotice(t *testing.T, env core.Environment) {
+	ui, d, app, _ := startRemoteDesktopApp(t, env, 1280, 820)
+	// The platform docks panels under nsgo test -target whatever env says, so each case names its screenshots apart.
+	shot := ""
+	if !env.CanDockPanels {
+		shot = "-platform"
+	}
 	ui.WaitFor("id:home-surface", 5*time.Second)
 	ui.WaitUntil(5*time.Second, app.RemoteDesktop.Supported)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -231,12 +246,34 @@ func TestRemoteDesktopHostNoticeEndsControl(t *testing.T) {
 		}
 	}()
 
-	ui.WaitFor("id:remote-control-notice", 5*time.Second)
-	ui.WaitFor("text:This computer is being controlled remotely by Test iPhone", 5*time.Second)
-	ui.Settle()
-	ui.Screenshot("remote-desktop-host-notice")
-	ui.Press("id:remote-control-disconnect")
-	ui.WaitForGone("id:remote-control-notice", 5*time.Second)
+	ui.WaitUntil(5*time.Second, func() bool { return len(app.RemoteDesktop.ControlledBy()) > 0 })
+	dot := remoteControlDotSurface(ui)
+	if env.CanDockPanels && dot == nil {
+		t.Fatal("no dot floats over the screen where panels dock")
+	}
+	if dot != nil {
+		// A dot floats at the top of the screen, out of the picture the phone sees, and the window keeps no banner.
+		cfg := remoteControlDotConfig(ui)
+		if cfg.Dock.Edge != core.PlaceTop || !cfg.ExcludeFromCapture || !cfg.NoActivate || !cfg.Transparent {
+			t.Fatalf("the dot's panel opened as %+v", cfg)
+		}
+		if ui.Exists("id:remote-control-notice") {
+			t.Fatal("the window shows the banner as well as the dot")
+		}
+		dot.Screenshot("remote-desktop-host-dot" + shot)
+		dot.Press("id:remote-control-dot-capsule")
+		dot.WaitFor("text:Test iPhone is in control", 5*time.Second)
+		dot.Screenshot("remote-desktop-host-dot-open" + shot)
+		dot.Press("id:remote-control-dot-disconnect")
+	} else {
+		ui.WaitFor("id:remote-control-notice", 5*time.Second)
+		ui.WaitFor("text:This computer is being controlled remotely by Test iPhone", 5*time.Second)
+		ui.Settle()
+		ui.Screenshot("remote-desktop-host-notice")
+		ui.Press("id:remote-control-disconnect")
+		ui.WaitForGone("id:remote-control-notice", 5*time.Second)
+	}
+	ui.WaitUntil(5*time.Second, func() bool { return len(app.RemoteDesktop.ControlledBy()) == 0 })
 	ui.WaitUntil(5*time.Second, func() bool { return strings.Contains(stream.Reason(), "ended on this computer") })
 }
 
@@ -313,4 +350,23 @@ func TestRemoteDesktopFromPhone(t *testing.T) {
 func centerOf(ui *nsgotest.App, selector string) core.Point {
 	b := ui.Find(selector).Frame
 	return core.Point{X: b.Size.Width / 2, Y: b.Size.Height / 2}
+}
+
+// remoteControlDotSurface is the panel of the dot that floats over the screen while the computer is controlled, nil where the platform shows the banner in the window instead.
+func remoteControlDotSurface(ui *nsgotest.App) *nsgotest.Surface {
+	for _, s := range ui.Surfaces() {
+		if s.Exists("id:remote-control-dot") {
+			return s
+		}
+	}
+	return nil
+}
+
+func remoteControlDotConfig(ui *nsgotest.App) nsgotest.SurfaceConfig {
+	for _, c := range ui.Opened {
+		if c.Kind == nsgotest.SurfacePanel {
+			return c
+		}
+	}
+	return nsgotest.SurfaceConfig{}
 }

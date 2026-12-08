@@ -4646,6 +4646,10 @@ remoteDesktopScreenLabel:
   message: "{name} 的屏幕"
 remoteDesktopTypePlaceholder:
   message: "输入要发送的文字"
+remoteDesktopDot:
+  message: "正在被远程控制"
+remoteDesktopDotBy:
+  message: "{name} 正在控制"
 remoteDesktopDisconnect:
   message: "断开"
 remoteDesktopBeingControlled:
