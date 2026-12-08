@@ -60,6 +60,12 @@ hostConnecting:
   message: 连接中...
 hostDisconnected:
   message: 已断开
+daemonNotConnected:
+  message: "尚未连接到守护进程"
+hostPairedFromLink:
+  message: "已通过链接配对新主机"
+hostSwitched:
+  message: "已切换到主机 {name}"
 hostError:
   message: 连接出错
 hostAdd:
@@ -142,6 +148,8 @@ agentRewind:
   message: 回退
 agentFork:
   message: 分叉
+agentForked:
+  message: "已分叉智能体：{title}"
 agentArchive:
   message: 归档
 titleRegenerate:
@@ -620,6 +628,16 @@ gitCreatePR:
   message: 创建 Pull Request
 gitChecks:
   message: 检查项
+gitChecksFailedCount:
+  message: "{count, plural, other {检查项：# 项失败}}"
+gitChecksRunningCount:
+  message: "{count, plural, other {检查项：# 项运行中}}"
+gitChecksPassedCount:
+  message: "{count, plural, other {检查项：# 项通过}}"
+gitPulledLatest:
+  message: 已拉取最新提交
+gitPRCreated:
+  message: 已创建 Pull Request
 explorerFiles:
   message: 文件
 explorerChanges:
@@ -702,6 +720,8 @@ projectsShipPrompt:
   message: 交付提示词
 projectsRemove:
   message: 移除项目
+projectsSaved:
+  message: 项目已保存
 schedulesEmpty:
   message: 暂无定时任务
 schedulesCreate:
@@ -804,6 +824,14 @@ confirmArchiveTitle:
   message: 归档工作区？
 confirmArchiveDirty:
   message: 此工作区有未提交的更改或未推送的提交，归档会移除其 worktree。
+confirmArchiveDirtyFolder:
+  message: 此工作区有未提交的更改，归档会保留其文件夹和文件不变。
+pairDeviceHost:
+  message: "主机：{host} · E2EE Noise NK"
+pairDeviceWaiting:
+  message: "正在等待守护进程的配对信息…"
+pairDeviceLinkCopied:
+  message: "已复制配对链接"
 confirmDeleteTitle:
   message: 确认删除？
 confirmDeleteDesc:
@@ -931,7 +959,7 @@ workflowsSubtitle:
 workflowsSaved:
   message: 已保存工作流
 workflowsEmpty:
-  message: 暂无已保存工作流，请加载示例或在右侧编写 YAML。
+  message: 暂无已保存工作流，请加载示例或自行编写 YAML。
 workflowsNewSample:
   message: 示例 YAML
 workflowsNewGateSample:
@@ -962,6 +990,8 @@ profilesPromptPlaceholder:
   message: 系统提示词指令…
 profilesApply:
   message: 应用
+profileApplied:
+  message: "已应用配置 {name}"
 skillsTitle:
   message: 已发现技能
 skillsSubtitle:
@@ -970,6 +1000,8 @@ skillsEmpty:
   message: 当前工作区未发现技能。
 voiceTitle:
   message: 语音、听写与双工对话
+voiceSettingsSaved:
+  message: 语音设置已保存
 voiceSubtitle:
   message: 配置实时听写（系统原生语音识别或麦克风 + Whisper STT）及语音合成播放。
 voiceModeToggle:
@@ -1008,6 +1040,14 @@ pushSubtitle:
   message: 管理已注册的移动端 Expo/Webhook 推送设备并发送测试通知。
 pushSendTest:
   message: 发送测试推送
+pushTestSent:
+  message: "{count, plural, =0 {没有设备收到测试推送} other {已向 # 台设备发送测试推送}}"
+pushTestTitle:
+  message: "Kaji 测试"
+pushTestBody:
+  message: "推送通知工作正常。"
+pushDeviceRegistered:
+  message: 推送设备已注册
 pushDevicesEmpty:
   message: 暂未注册推送设备。
 pluginsSettingsTitle:
@@ -1124,6 +1164,12 @@ rewindModeBoth:
   message: 同时回退对话与文件
 rewindConfirmBtn:
   message: 立即回退
+rewindDoneConversation:
+  message: "已回退对话"
+rewindDoneFiles:
+  message: "已回退文件"
+rewindDoneBoth:
+  message: "已回退对话与文件"
 subagentsTitle:
   message: 子智能体
 modelBrowserTitle:
@@ -1146,12 +1192,30 @@ paletteSnooze:
   message: "稍后…"
 paletteNothingToRewind:
   message: "没有可回退到的提示"
+chatNothingToExport:
+  message: "没有可导出的对话"
+composerFreshConversation:
+  message: "已开始新对话"
+composerHandedOff:
+  message: "已交接给 {provider}"
+composerModeSet:
+  message: "模式已切换为 {mode}"
+slashCommandRan:
+  message: "已执行 /{command}"
 importSessionPlaceholder:
   message: 按标题、提供商或路径筛选历史会话…
 voiceOverlayTitle:
   message: 实时语音对话
 voiceStateListening:
   message: 正在聆听…
+voiceListeningToast:
+  message: "正在聆听…请对着麦克风说话"
+voiceDictationFallback:
+  message: "语音听写已开启，但此设备不支持系统语音识别"
+voiceAudioInvalid:
+  message: "收到的语音音频无效：{error}"
+voicePlaybackFailed:
+  message: "无法播放音频：{error}"
 voiceStateThinking:
   message: 智能体思考中…
 voiceStateSpeaking:
@@ -1196,10 +1260,16 @@ archiveDeleteWorktree:
   message: 归档并删除 Worktree
 archiveAnyway:
   message: 仍然归档
+providerCustomAdded:
+  message: "已添加自定义 ACP 提供商 {provider}"
 providerCustomBinary:
   message: 自定义可执行文件路径
 providerInstallRun:
   message: 安装 / 更新
+providerInstallRunning:
+  message: "正在运行：{command}"
+providerInstalled:
+  message: "已安装 {provider}"
 providerInstallOutput:
   message: 安装日志输出
 lightboxTitle:
@@ -1232,6 +1302,8 @@ archivedWorkspaceBanner:
   message: 此工作区已归档，恢复后可继续开发。
 actionUnarchive:
   message: 恢复工作区
+workspaceRestored:
+  message: "已恢复工作区 {title}"
 chatFindPlaceholder:
   message: 在当前对话中查找…
 chatExportMarkdown:
@@ -1322,6 +1394,8 @@ explorerRevealFinder:
   message: 在访达 / 文件管理器中显示
 chatDropFilesTitle:
   message: 松开即可附加文件
+chatFilesAttached:
+  message: "{count, plural, other {已添加 # 个附件}}"
 chatDropFilesHint:
   message: 图片与源码文件将自动上传并附加到当前智能体对话
 navFleet:
@@ -1361,6 +1435,8 @@ fleetAdoptWinner:
   message: 采纳胜出分支
 fleetOpenLane:
   message: 进入工作区
+fleetArenaLaneCount:
+  message: "{count, plural, other {# 条并行分支}}"
 cleanupFacetMerged:
   message: 已合并
 cleanupFacetInactive:
@@ -1593,6 +1669,10 @@ sidebarNotices:
   message: "通知"
 arenaTitle:
   message: 并行 Worktree 竞技场
+arenaPromptRequired:
+  message: "请输入提示词以启动竞技场"
+arenaWorkspaceRequired:
+  message: "请先创建或选择一个基础工作区"
 arenaSubtitle:
   message: 将同一条指令并发派发到多个独立 Git Worktree，对比结果后一键合并胜出分支。
 arenaBaseRepo:
@@ -1603,6 +1683,10 @@ arenaAddSlot:
   message: 添加赛道
 arenaLaunchBtn:
   message: 并发启动所有赛道
+arenaLaunched:
+  message: "{count, plural, other {已并发启动 # 条赛道}}"
+workspaceEnvSaved:
+  message: 已保存工作区环境变量
 browserDesignMode:
   message: 设计模式
 browserDesignHint:
@@ -2167,6 +2251,10 @@ sideChatNoAnswer:
   message: "旁聊还没有回答"
 sideChatNeedsAgent:
   message: "先打开一个智能体，再开始旁聊"
+compactNeedsAgent:
+  message: "先打开一个智能体，再压缩对话"
+connLocalNetworkDenied:
+  message: "没有本地网络权限，无法连接 {host}。请在“设置 > 隐私与安全性 > 本地网络”中为 Kaji 打开。"
 sideChatAwaitingInput:
   message: "旁聊正在等待你的回答"
 agentSplitOpen:
@@ -2291,6 +2379,8 @@ gitRenameBranch:
   message: 重命名分支
 gitBranchRenamed:
   message: "分支已重命名为 {branch}"
+gitBranchSwitched:
+  message: "已切换到分支 {branch}"
 gitArchiveWorkspace:
   message: 归档工作区
 gitShip:
@@ -2366,7 +2456,7 @@ shipBlockDetached:
 shipBlockDiverged:
   message: 需要先 rebase
 shipBlockChecksPending:
-  message: "checks {done}/{total}"
+  message: "检查 {done}/{total}"
 shipBlockDraft:
   message: 草稿
 shipBlockNotMergeable:
@@ -2679,6 +2769,10 @@ fileChangedOnDisk:
   message: 磁盘上的文件已更改
 fileDeletedOnDisk:
   message: 文件已从磁盘删除
+fileSaved:
+  message: "已保存 {path}"
+filesSaved:
+  message: "{count, plural, other {已保存 # 个文件}}"
 fileConflictDescription:
   message: 本地内容已保留。请选择要保留的版本。
 filePreservedDescription:
@@ -2709,6 +2803,12 @@ explorerDuplicate:
   message: 创建副本
 explorerDuplicated:
   message: "已复制为 {path}"
+explorerAttached:
+  message: "已添加附件 {name}"
+explorerDeleted:
+  message: "已删除 {path}"
+explorerRenamed:
+  message: "已重命名为 {path}"
 explorerFilterFiles:
   message: 筛选文件...
 explorerNoMatches:
@@ -3401,6 +3501,8 @@ composerSendAndNew:
   message: 发送并新建智能体
 composerSendSteer:
   message: 引导进行中的回合
+agentSteered:
+  message: "已引导进行中的回合"
 composerSteerQueued:
   message: 附件无法加入进行中的回合，消息已排队
 composerBackgroundStarted:
@@ -4018,6 +4120,10 @@ botsTabItems:
   message: 工作项
 botsTabMemory:
   message: 记忆与人设
+botsTabAccessShort:
+  message: "权限"
+botsTabMemoryShort:
+  message: "记忆"
 botsTabAccess:
   message: 连接器与权限
 botsPause:
@@ -4028,6 +4134,8 @@ botsPausedBadge:
   message: 已暂停
 botsLookAround:
   message: 巡检建议
+botsLookAroundDone:
+  message: "巡检完成：新增 {new} 条建议，共 {open} 条待处理"
 botsLookAroundTitle:
   message: 巡检发现的建议
 botsLookAroundEmpty:
@@ -4074,6 +4182,10 @@ botsMemoryTitle:
   message: 记忆 (MEMORY.md)
 botsMemoryUpkeep:
   message: 整理记忆
+botsMemoryUpkeepDone:
+  message: "记忆已整理"
+botsMemoryUpkeepTidy:
+  message: "记忆已经很整洁，无需改动"
 botsMemoryUndo:
   message: 撤销上次记忆修改
 botsTopicsTitle:
@@ -4192,6 +4304,20 @@ botsNewChat:
   message: 新对话
 botsSpawnWorker:
   message: 派发隔离 Worker
+botsWorkerStart:
+  message: 开始
+botsLookingAround:
+  message: 巡检中…
+botsDeleteTitle:
+  message: "删除 {name}？"
+botsDeleteBotDetail:
+  message: 它的事项、建议、连接器和访问规则都会被删除，文件夹保留在磁盘上。
+botsGroupDeleteDetail:
+  message: 群聊记录会被删除，成员机器人保留。
+botsGroupClearTitle:
+  message: 清空聊天记录？
+botsGroupClearDetail:
+  message: "{name} 中的所有消息都会被删除，正在进行的回复会停止。"
 botsWorkerPromptPlaceholder:
   message: 交给独立 git worktree worker 的编码任务...
 botsActiveWorkers:
@@ -4260,6 +4386,8 @@ dirSyncTarget:
   message: 目标目录
 dirSyncRun:
   message: 同步
+dirSyncDone:
+  message: "已复制 {copied} 个，更新 {updated} 个"
 arenaSwitchProvider:
   message: 切换提供商
 arenaRemoveLane:
@@ -4388,6 +4516,8 @@ botsGroupTabMemory:
   message: 共享记忆
 botsGroupTabSettings:
   message: 设置与成员
+botsGroupTabSettingsShort:
+  message: "设置"
 botsGroupReadOnlyLabel:
   message: 只读归档
 botsGroupReadOnlyDetail:
@@ -4420,3 +4550,51 @@ botsSettingsPrimaryBot:
   message: 默认主机器人
 botsSettingsPrimaryNone:
   message: 未指定
+chatCopiedResponse:
+  message: 已复制回复
+chatReadAloud:
+  message: 朗读
+chatForkFromHere:
+  message: 从此处分叉
+chatRewindToHere:
+  message: 回退到此处
+chatJumpToLatest:
+  message: 跳到最新
+composerViewDiff:
+  message: 查看差异
+workspaceResizePanes:
+  message: 调整工作区窗格大小
+explorerCopyURL:
+  message: 复制 URL
+explorerEntryActions:
+  message: "{name} 的操作"
+terminalInteractive:
+  message: 交互式终端
+browserClearCapture:
+  message: 清除捕获
+scriptsToggleValues:
+  message: 显示或隐藏值
+labelsDelete:
+  message: 删除标签
+schedulesNamePlaceholder:
+  message: 每日安全审查
+schedulesPromptPlaceholder:
+  message: 运行测试并报告回归
+botsGroupMemoryPlaceholder:
+  message: "# 群组共享记忆\n\n- 记录本群组所有机器人共享的决策、约定和上下文。"
+projectsWorktreeSetupPlaceholder:
+  message: 例如 npm install
+usageStatusOk:
+  message: "正常"
+usageStatusUnavailable:
+  message: "不可用"
+usageStatusError:
+  message: "出错"
+usagePlanLocalHistory:
+  message: "本地记录"
+usageErrorNoCredentials:
+  message: "这台电脑上未登录"
+usageErrorNotInstalled:
+  message: "未安装"
+usageErrorNoQuota:
+  message: "未报告用量配额"

@@ -240,3 +240,16 @@ func TestHolderBacksOffWhenHelperKeepsExiting(t *testing.T) {
 		t.Fatalf("delays after switching off and on = %v, want [%v]", ds, retryMin)
 	}
 }
+
+func TestHolderOnAnUnsupportedPlatformNeverTries(t *testing.T) {
+	sp := &fakeSpawner{}
+	tm := &fakeTimers{}
+	h := newHolder(protocol.KeepAwakeOn, sp.acquire, tm.after, ReleaseDelay, false, func(protocol.KeepAwakeStatus) {})
+	h.Set("agent:a", true)
+	if len(sp.taken) != 0 {
+		t.Fatalf("an unsupported platform tried %d assertions", len(sp.taken))
+	}
+	if st := h.Status(); st.Active || st.Supported || st.Error != "" {
+		t.Fatalf("status %+v, want inactive, unsupported and no error", st)
+	}
+}

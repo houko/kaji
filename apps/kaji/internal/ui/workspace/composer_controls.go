@@ -96,6 +96,26 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return locales.ComposerModelDefault(cx)
 	}
+	// The submenus name their current choice, so each is rebuilt when its name changes. The names are memos because a provider refresh sets an equal snapshot: rebuilding a submenu gives it a new identity and closes it while it is open. Workaround for https://github.com/nsgo-dev/nsgo/issues/3362.
+	modelText := core.NewMemo(cx, func() string { return locales.ShellSwitchModel(cx, modelLabel()) })
+	modeText := core.NewMemo(cx, func() string {
+		if len(modes()) == 0 {
+			return ""
+		}
+		return locales.ShellSwitchMode(cx, modeLabel())
+	})
+	thinkingText := core.NewMemo(cx, func() string {
+		if len(thinking()) == 0 {
+			return ""
+		}
+		return locales.ShellSwitchThinking(cx, thinkLabel())
+	})
+	profileText := core.NewMemo(cx, func() string {
+		if len(app.ApplicableProfiles()) == 0 {
+			return ""
+		}
+		return fmt.Sprintf("%s: %s", locales.ProfilePickerLabel(cx), profileLabel())
+	})
 	summary := func() string {
 		parts := []string{providerLabel(), modelLabel()}
 		if len(modes()) > 0 {
@@ -162,11 +182,10 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState) core.Node {
 				}),
 			ui.MenuSeparator{},
 
-			// The submenus name their current choice, so they follow it.
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				return ui.Submenu{
 					TestID: "composer-model",
-					Text:   locales.ShellSwitchModel(cx, modelLabel()),
+					Text:   modelText.Get(),
 					Icon:   lucide.Sparkles,
 					Back:   locales.ShellBack(cx),
 					Children: []core.Node{
@@ -199,12 +218,13 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState) core.Node {
 			}),
 
 			core.Dynamic(func(cx *core.Scope) core.Node {
-				if len(modes()) == 0 {
+				text := modeText.Get()
+				if text == "" {
 					return core.Group{}
 				}
 				return ui.Submenu{
 					TestID: "composer-mode",
-					Text:   locales.ShellSwitchMode(cx, modeLabel()),
+					Text:   text,
 					Icon:   lucide.Shield,
 					Back:   locales.ShellBack(cx),
 					Children: []core.Node{
@@ -223,12 +243,13 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState) core.Node {
 			}),
 
 			core.Dynamic(func(cx *core.Scope) core.Node {
-				if len(thinking()) == 0 {
+				text := thinkingText.Get()
+				if text == "" {
 					return core.Group{}
 				}
 				return ui.Submenu{
 					TestID: "composer-thinking",
-					Text:   locales.ShellSwitchThinking(cx, thinkLabel()),
+					Text:   text,
 					Icon:   lucide.Brain,
 					Back:   locales.ShellBack(cx),
 					Children: []core.Node{
@@ -273,12 +294,13 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState) core.Node {
 				}),
 
 			core.Dynamic(func(cx *core.Scope) core.Node {
-				if len(app.ApplicableProfiles()) == 0 {
+				text := profileText.Get()
+				if text == "" {
 					return core.Group{}
 				}
 				return ui.Submenu{
 					TestID: "composer-profile",
-					Text:   fmt.Sprintf("%s: %s", locales.ProfilePickerLabel(cx), profileLabel()),
+					Text:   text,
 					Icon:   lucide.UserCheck,
 					Back:   locales.ShellBack(cx),
 					Children: []core.Node{
@@ -311,7 +333,9 @@ func composerSelectControl(cx *core.Scope, app *state.AppState, item func() prot
 		}
 		return ""
 	}
-	return core.Dynamic(func(cx *core.Scope) core.Node {
+	// A memo, like the config menu's submenus: rebuilding the submenu on an equal provider snapshot would close it.
+	type face struct{ key, text, icon string }
+	trigger := core.NewMemo(cx, func() face {
 		c := item()
 		text := c.Label
 		cur := current()
@@ -320,10 +344,14 @@ func composerSelectControl(cx *core.Scope, app *state.AppState, item func() prot
 				text = fmt.Sprintf("%s: %s", c.Label, ch.Label)
 			}
 		}
+		return face{key: c.Key, text: text, icon: c.Icon}
+	})
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		f := trigger.Get()
 		return ui.Submenu{
-			TestID: "composer-option-" + c.Key,
-			Text:   text,
-			Icon:   controlIcon(c.Icon),
+			TestID: "composer-option-" + f.key,
+			Text:   f.text,
+			Icon:   controlIcon(f.icon),
 			Back:   locales.ShellBack(cx),
 			Children: []core.Node{
 				core.Each(func() []protocol.AgentOptionChoice { return item().Choices }, func(ch protocol.AgentOptionChoice) string { return ch.Value },

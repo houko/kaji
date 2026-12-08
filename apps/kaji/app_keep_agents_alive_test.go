@@ -58,6 +58,8 @@ func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) {
 		t.Helper()
 		ui.WaitUntil(5*time.Second, func() bool { return d.Config().KeepAwake == want })
 	}
+	// The selector shows the config's mode at once but stays disabled until the daemon's keep-awake status arrives.
+	ui.WaitUntil(5*time.Second, func() bool { return ui.Enabled("id:settings-daemon-keep-awake") })
 	ui.Press("id:settings-daemon-keep-awake")
 	ui.Press("id:settings-daemon-keep-awake-0")
 	waitKeepAwakeMode(protocol.KeepAwakeOff)
@@ -102,6 +104,7 @@ func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) {
 		ui.Press("id:settings-nav-general")
 		ui.WaitFor("id:settings-page-general", 3*time.Second)
 		ui.Press("id:sidebar-notices")
+		ui.WaitFor("id:sidebar-keep-awake", 5*time.Second)
 		ui.Press("id:sidebar-keep-awake")
 		ui.WaitForGone("id:sidebar-keep-awake", 3*time.Second)
 		ui.WaitFor("id:settings-page-daemon >> id:settings-item-daemon.keep-awake", 3*time.Second)
@@ -161,5 +164,37 @@ func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) {
 	if st.Active {
 		d.Close()
 		ui.WaitForGone("id:sidebar-notices", 10*time.Second)
+	}
+}
+
+// TestKajiNoticesPopoverClosesWithBell hides the sidebar's notices bell while its list is open, as a host that disconnects and reconnects does: the bell comes back closed, not with the list open by itself.
+func TestKajiNoticesPopoverClosesWithBell(t *testing.T) {
+	ui, d, app := startKeepAwakeApp(t, 1280, 900)
+	ui.WaitFor("id:home-surface", 3*time.Second)
+	cl := dialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	st, err := cl.SetKeepAwake(ctx, protocol.KeepAwakeOn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Active {
+		t.Skipf("this host cannot hold a sleep assertion: %+v", st)
+	}
+	ui.WaitFor("id:sidebar-notices", 5*time.Second)
+	ui.Press("id:sidebar-notices")
+	ui.WaitFor("id:sidebar-keep-awake", 3*time.Second)
+	var held protocol.KeepAwakeStatus
+	ui.Post(func() {
+		held = app.Lifecycle.KeepAwake.GetUntracked()
+		off := held
+		off.Active = false
+		app.Lifecycle.KeepAwake.Set(off)
+	})
+	ui.WaitForGone("id:sidebar-notices", 3*time.Second)
+	ui.Post(func() { app.Lifecycle.KeepAwake.Set(held) })
+	ui.WaitFor("id:sidebar-notices", 3*time.Second)
+	if ui.Exists("id:sidebar-keep-awake") {
+		t.Fatal("the notices list opened by itself when the bell came back")
 	}
 }

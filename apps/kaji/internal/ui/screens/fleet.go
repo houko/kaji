@@ -238,7 +238,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 							TestID:   "btn-fleet-launch-arena-mobile",
 							TextFunc: func() string { return locales.FleetLaunchArena(cx) },
 							Icon:     lucide.GitFork,
-							Variant:  ui.ButtonPrimary,
+							Variant:  ui.ButtonSecondary,
 							Size:     ui.SizeSmall,
 							OnPress:  func() { app.ArenaLauncherOpen.Set(true) },
 						}
@@ -368,7 +368,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 																		Style:     core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 																		StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
 																	},
-																	ui.Badge{Text: fmt.Sprintf("%d lanes", len(g.Lanes))},
+																	ui.Badge{TextFunc: func() string { return locales.FleetArenaLaneCount(cx, len(item().Lanes)) }},
 																},
 															},
 															core.View{
@@ -376,8 +376,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 																Children: []core.Node{
 																	core.Each(func() []protocol.Workspace { return item().Lanes }, func(w protocol.Workspace) string { return w.ID },
 																		func(cx *core.Scope, wItem func() protocol.Workspace, _ func() int) core.Node {
-																			w := wItem()
-																			return arenaLaneCard(cx, app, w)
+																			return arenaLaneCard(cx, app, wItem)
 																		}),
 																},
 															},
@@ -407,11 +406,15 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-func arenaLaneCard(cx *core.Scope, app *state.AppState, w protocol.Workspace) core.Node {
+// arenaLaneCard is one lane of an arena; its title, diff and branch follow the workspace as its agent works.
+func arenaLaneCard(cx *core.Scope, app *state.AppState, item func() protocol.Workspace) core.Node {
 	colors := ui.ColorsOf(cx)
-	diffSummary := "clean"
-	if w.CheckoutStatus != nil && (w.CheckoutStatus.Additions > 0 || w.CheckoutStatus.Deletions > 0) {
-		diffSummary = fmt.Sprintf("+%d -%d", w.CheckoutStatus.Additions, w.CheckoutStatus.Deletions)
+	w := item()
+	diffSummary := func() string {
+		if st := item().CheckoutStatus; st != nil && (st.Additions > 0 || st.Deletions > 0) {
+			return fmt.Sprintf("+%d -%d", st.Additions, st.Deletions)
+		}
+		return locales.CleanupGitClean(cx)
 	}
 	return core.View{
 		TestID: "arena-lane-" + w.ID,
@@ -424,15 +427,15 @@ func arenaLaneCard(cx *core.Scope, app *state.AppState, w protocol.Workspace) co
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 6},
 				Children: []core.Node{
 					core.Text{
-						Content:   w.Title,
-						MaxLines:  1,
-						Style:     core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, FlexShrink: core.Shrink(1)},
-						StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
+						ContentFunc: func() string { return item().Title },
+						MaxLines:    1,
+						Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, FlexShrink: core.Shrink(1)},
+						StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 					},
-					ui.Badge{Text: diffSummary},
+					core.View{TestID: "arena-diff-" + w.ID, Children: []core.Node{ui.Badge{TextFunc: diffSummary}}},
 				},
 			},
-			ui.Text(w.Branch, 11.5, ui.Regular, colors.Muted),
+			ui.Textf(func() string { return item().Branch }, 11.5, ui.Regular, colors.Muted),
 			core.View{
 				Style: core.Style{Direction: core.Row, Gap: 6, Margin: core.Edges{Top: 2}},
 				Children: []core.Node{
@@ -509,7 +512,6 @@ func fleetActiveLanes(cx *core.Scope, app *state.AppState, listFn func() []proto
 func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace) core.Node {
 	colors := ui.ColorsOf(cx)
 	w := item()
-	boardSt := app.EffectiveBoardStatus(w)
 
 	agentSummary := func() string {
 		cur := item()
@@ -572,14 +574,19 @@ func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol
 										Style:       core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold},
 										StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 									},
-									ui.Badge{Text: boardStatusLabel(cx, boardSt)},
+									ui.Badge{TextFunc: func() string { return boardStatusLabel(cx, app.EffectiveBoardStatus(item())) }},
 									core.Show{
 										When: func() bool {
 											st := item().CheckoutStatus
 											return st != nil && (st.Additions > 0 || st.Deletions > 0)
 										},
 										Then: func(cx *core.Scope) core.Node {
-											return ui.Badge{Text: fmt.Sprintf("+%d -%d", item().CheckoutStatus.Additions, item().CheckoutStatus.Deletions)}
+											return ui.Badge{TextFunc: func() string {
+												if st := item().CheckoutStatus; st != nil {
+													return fmt.Sprintf("+%d -%d", st.Additions, st.Deletions)
+												}
+												return ""
+											}}
 										},
 									},
 								},
@@ -598,12 +605,11 @@ func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol
 							},
 							core.Text{
 								ContentFunc: func() string {
-									cur := item()
-									meta := cur.Branch
-									if meta == "" {
-										meta = cur.Cwd
+									// The branch names the lane; a workspace without one shows only its agents, never its directory path.
+									if b := item().Branch; b != "" {
+										return b + "  ·  " + agentSummary()
 									}
-									return meta + "  ·  " + agentSummary()
+									return agentSummary()
 								},
 								MaxLines:  1,
 								Style:     core.Style{FontSize: 11.5},
@@ -616,17 +622,28 @@ func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 				Children: []core.Node{
-					ui.Button{
-						TextFunc: func() string { return locales.BoardInReview(cx) },
-						Variant:  ui.ButtonGhost,
-						Size:     ui.SizeSmall,
-						OnPress:  func() { app.SetWorkspaceBoardStatus(item().ID, protocol.BoardInReview) },
+					// The badge already names the lane's status, so only the moves to another status are offered.
+					core.Show{
+						When: func() bool { return app.EffectiveBoardStatus(item()) != protocol.BoardInReview },
+						Then: func(cx *core.Scope) core.Node {
+							return ui.Button{
+								TextFunc: func() string { return locales.BoardInReview(cx) },
+								Variant:  ui.ButtonGhost,
+								Size:     ui.SizeSmall,
+								OnPress:  func() { app.SetWorkspaceBoardStatus(item().ID, protocol.BoardInReview) },
+							}
+						},
 					},
-					ui.Button{
-						TextFunc: func() string { return locales.BoardDone(cx) },
-						Variant:  ui.ButtonGhost,
-						Size:     ui.SizeSmall,
-						OnPress:  func() { app.SetWorkspaceBoardStatus(item().ID, protocol.BoardDone) },
+					core.Show{
+						When: func() bool { return app.EffectiveBoardStatus(item()) != protocol.BoardDone },
+						Then: func(cx *core.Scope) core.Node {
+							return ui.Button{
+								TextFunc: func() string { return locales.BoardDone(cx) },
+								Variant:  ui.ButtonGhost,
+								Size:     ui.SizeSmall,
+								OnPress:  func() { app.SetWorkspaceBoardStatus(item().ID, protocol.BoardDone) },
+							}
+						},
 					},
 					ui.Button{
 						TestID:   "fleet-open-" + w.ID,

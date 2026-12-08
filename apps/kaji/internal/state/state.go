@@ -37,7 +37,7 @@ const (
 	NavWorkspace NavSection = "workspace"
 	NavFleet     NavSection = "fleet"
 	// NavBots is the former Bots screen, kept as an alias that reads as NavHome (Canonical).
-	NavBots     NavSection = "bots"
+	NavBots NavSection = "bots"
 	// NavBotHub shows the Orca Bots workspace or Bot Group screen.
 	NavBotHub   NavSection = "bot_hub"
 	NavProjects NavSection = "projects"
@@ -437,8 +437,19 @@ type AppState struct {
 	client         *client.Client
 	localDaemon    *localdaemon.Handle
 	reconnectSeq   uint64
-	closed         bool
-	tsync          *timelineSync
+	// localNetworkOK records that Local Network access was granted in this run, so later connections skip asking.
+	localNetworkOK bool
+	// scheduleRunsFor is the schedule whose history ScheduleRuns shows, and scheduleRunsSeq the newest load of it, so an older reply never replaces a newer one.
+	scheduleRunsFor string
+	scheduleRunsSeq uint64
+	// workflowsSeq numbers RefreshWorkflows loads so an older reply never replaces a newer one; workflowRunSeq numbers the run states UpsertWorkflowRun applied and workflowRunAt holds each run's latest, so a load that began before a run's push or reply keeps that newer state.
+	workflowsSeq   uint64
+	workflowRunSeq uint64
+	workflowRunAt  map[string]uint64
+	// keepAwakePushes counts the daemon.keep_awake.changed pushes received, so a keep-awake reply read after a push, which carries the newer status, does not land over it.
+	keepAwakePushes uint64
+	closed          bool
+	tsync           *timelineSync
 	// subagentTimelines holds provider subagent transcripts keyed by parent agent and subagent id; created lazily.
 	subagentTimelines map[string]*core.Signal[[]protocol.TimelineRow]
 	subagentViewer    *core.Signal[SubagentRef]
@@ -447,6 +458,10 @@ type AppState struct {
 
 	// pendingTermLaunch is the terminal profile the next workspace's terminal pane launches, set by CreateWorkspaceWithTerminal.
 	pendingTermLaunch *pendingTerminalLaunch
+
+	// cfgSave orders the saves of DaemonConfig edits; see UpdateDaemonConfigLabeled.
+	cfgSave    daemonConfigSave
+	cfgSaveSeq uint64
 }
 
 // NewAppState initializes reactive signals, binds preferences, and starts connection bootstrap.
@@ -804,6 +819,21 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		relayPub = host.PubKey
 		relayServer = host.ID
 	}
+	if lan := lanHost(dialURL); lan != "" && relayPub == "" && !s.localNetworkAllowed() {
+		if host.RelayURL != "" && host.PubKey != "" {
+			// The relay goes over the internet, which Local Network access does not guard.
+			fallbackHost := host
+			fallbackHost.URL = host.RelayURL
+			s.connectHostAttempt(fallbackHost, attempt)
+			return
+		}
+		s.Scope.Post(func() {
+			s.ConnStatus.Set("error")
+			s.ConnError.Set(locales.ConnLocalNetworkDenied(s.Scope, lan))
+		})
+		s.scheduleReconnect(host, seq, attempt+1)
+		return
+	}
 
 	cl := client.New(client.Options{
 		URL:            dialURL,
@@ -1078,7 +1108,7 @@ func (s *AppState) refreshAll() {
 					s.Plugins.Set(plugs)
 				}
 				if cfgErr == nil {
-					s.DaemonConfig.Set(cfg)
+					s.applyDaemonConfigRead(cfg)
 				}
 				if offerErr == nil {
 					s.PairingOffer.Set(offerPtr)
@@ -1353,7 +1383,7 @@ func (s *AppState) sendComposerPrompt(text string, how sendMode) {
 	// Built-in client slash commands
 	if strings.HasPrefix(text, "/") {
 		if s.Client() == nil {
-			s.NotifyError("Not connected to a daemon")
+			s.NotifyError(locales.DaemonNotConnected(s.Scope))
 			return
 		}
 		// Clear first: a client command may switch the composer to another agent's draft.
@@ -1386,7 +1416,7 @@ func (s *AppState) handleSlashCommand(text string) bool {
 			if agID := s.SelectedAgentID.GetUntracked(); agID != "" {
 				s.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: agID, Mode: mode})
 			}
-			s.NotifyInfo("Mode set to " + mode)
+			s.NotifyInfo(locales.ComposerModeSet(s.Scope, mode))
 			return true
 		}
 	case "/handoff":
@@ -1396,7 +1426,7 @@ func (s *AppState) handleSlashCommand(text string) bool {
 			if agID := s.SelectedAgentID.GetUntracked(); agID != "" {
 				s.UpdateActiveAgent(protocol.UpdateAgentRequest{AgentID: agID, Provider: target})
 			}
-			s.NotifyInfo("Handed off to " + target)
+			s.NotifyInfo(locales.ComposerHandedOff(s.Scope, target))
 			return true
 		}
 	case "/goal":
@@ -1440,13 +1470,16 @@ func (s *AppState) handleSlashCommand(text string) bool {
 		if agID := s.SelectedAgentID.GetUntracked(); agID != "" {
 			s.ReplaceAgentWithDraft(agID)
 		}
-		s.NotifyInfo("Started fresh conversation")
+		s.NotifyInfo(locales.ComposerFreshConversation(s.Scope))
 		return true
 	case "/compact":
 		if agID := s.SelectedAgentID.GetUntracked(); agID != "" {
 			s.CompactAgent(agID, rawArgs)
 			return true
 		}
+		s.ComposerDraft.Set(text)
+		s.NotifyError(locales.CompactNeedsAgent(s.Scope))
+		return true
 	case "/review":
 		// A separate review agent reviews the selected agent's branch changes against the repository's checks, rendering its instructions from the review saved prompt with the argument as its focus. Without an agent to review, a new agent runs the review saved prompt itself.
 		if s.SelectedWorkspace() != nil {
@@ -1464,16 +1497,16 @@ func (s *AppState) handleSlashCommand(text string) bool {
 	case "/export":
 		s.ExportActiveConversation(func(md string) {
 			if md == "" {
-				s.NotifyError("No conversation to export")
+				s.NotifyError(locales.ChatNothingToExport(s.Scope))
 				return
 			}
 			s.Scope.SetClipboard(md)
-			s.NotifyInfo("Exported conversation Markdown to clipboard")
+			s.NotifyInfo(locales.ChatExportedToast(s.Scope))
 		})
 		return true
 	case "/rewind":
 		if !s.RewindLastPrompt() {
-			s.NotifyError("No user turns available to rewind")
+			s.NotifyError(locales.PaletteNothingToRewind(s.Scope))
 		}
 		return true
 	case "/diagnostics":
@@ -1516,7 +1549,7 @@ func (s *AppState) handleSlashCommand(text string) bool {
 					} else if strings.TrimSpace(res.Stdout) != "" {
 						s.NotifyInfo(res.Stdout)
 					} else {
-						s.NotifyInfo("Executed /" + wantName)
+						s.NotifyInfo(locales.SlashCommandRan(s.Scope, wantName))
 					}
 				})
 			}()
@@ -1575,7 +1608,7 @@ func (s *AppState) SteerActiveAgent(text string) {
 		}
 		s.Scope.Post(func() {
 			s.upsertAgent(ag)
-			s.NotifyInfo("Steered active turn")
+			s.NotifyInfo(locales.AgentSteered(s.Scope))
 		})
 	}()
 }
@@ -1596,7 +1629,7 @@ func (s *AppState) SwitchWorkspaceBranch(branch string, create bool) {
 			return
 		}
 		s.Scope.Post(func() {
-			s.NotifyInfo("Switched to branch " + branch)
+			s.NotifyInfo(locales.GitBranchSwitched(s.Scope, branch))
 			s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 		})
 	}()
@@ -1618,7 +1651,7 @@ func (s *AppState) UnarchiveWorkspace(id string) {
 		}
 		s.Scope.Post(func() {
 			s.upsertWorkspace(ws)
-			s.NotifyInfo("Restored workspace " + ws.Title)
+			s.NotifyInfo(locales.WorkspaceRestored(s.Scope, ws.Title))
 		})
 	}()
 }
@@ -1787,7 +1820,7 @@ func (s *AppState) ForkAgent(agentID string, atSeq int64) {
 		s.Scope.Post(func() {
 			s.upsertAgent(forked)
 			s.SelectAgent(forked.ID)
-			s.NotifyInfo("Forked agent: " + forked.Title)
+			s.NotifyInfo(locales.AgentForked(s.Scope, forked.Title))
 		})
 	}()
 }
@@ -1797,7 +1830,7 @@ func (s *AppState) CreateDemoWorkspace() {
 	go func() {
 		cl := s.WaitClient(5 * time.Second)
 		if cl == nil {
-			s.Scope.Post(func() { s.NotifyError("Daemon not connected yet") })
+			s.Scope.Post(func() { s.NotifyError(locales.DaemonNotConnected(s.Scope)) })
 			return
 		}
 		dir := filepath.Join(os.TempDir(), "kaji-demo-"+uuid.NewString()[:6])
@@ -2146,6 +2179,11 @@ func (s *AppState) LoadScheduleRuns(scheduleID string) {
 	if cl == nil || scheduleID == "" {
 		return
 	}
+	s.mu.Lock()
+	s.scheduleRunsFor = scheduleID
+	s.scheduleRunsSeq++
+	seq := s.scheduleRunsSeq
+	s.mu.Unlock()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -2153,8 +2191,29 @@ func (s *AppState) LoadScheduleRuns(scheduleID string) {
 		if err != nil {
 			return
 		}
-		s.Scope.Post(func() { s.ScheduleRuns.Set(runs) })
+		s.Scope.Post(func() {
+			s.mu.Lock()
+			latest := seq == s.scheduleRunsSeq
+			s.mu.Unlock()
+			if latest {
+				s.ScheduleRuns.Set(runs)
+			}
+		})
 	}()
+}
+
+// clearScheduleRuns drops the shown history when it is schedule id's, e.g. once that schedule is deleted.
+func (s *AppState) clearScheduleRuns(id string) {
+	s.mu.Lock()
+	shown := s.scheduleRunsFor == id
+	if shown {
+		s.scheduleRunsFor = ""
+		s.scheduleRunsSeq++
+	}
+	s.mu.Unlock()
+	if shown {
+		s.ScheduleRuns.Set(nil)
+	}
 }
 
 // RemoveHost removes a non-local host from the persisted host list.
@@ -2506,6 +2565,13 @@ func (s *AppState) upsertScript(st protocol.ScriptStatus) {
 }
 
 func (s *AppState) upsertSchedule(sc protocol.Schedule) {
+	// The daemon pushes a schedule after each run it starts or settles; the history on screen follows it instead of staying at Running.
+	s.mu.Lock()
+	shown := s.scheduleRunsFor == sc.ID
+	s.mu.Unlock()
+	if shown {
+		s.LoadScheduleRuns(sc.ID)
+	}
 	list := append([]protocol.Schedule(nil), s.Schedules.GetUntracked()...)
 	for i := range list {
 		if list[i].ID == sc.ID {

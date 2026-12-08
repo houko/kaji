@@ -1198,11 +1198,12 @@ func (s *Service) RunLookAround(ctx context.Context, idOrHandle string) (protoco
 	}
 	summary := fmt.Sprintf("Look Around checked repositories, workspaces, and items in read-only mode (%d new suggestions, %d open).", newCount, len(allOpen))
 	return protocol.BotLookAroundResult{
-		BotID:       b.ID,
-		AgentID:     scanAgentID,
-		Summary:     summary,
-		Suggestions: allOpen,
-		RanAt:       now,
+		BotID:          b.ID,
+		AgentID:        scanAgentID,
+		Summary:        summary,
+		NewSuggestions: newCount,
+		Suggestions:    allOpen,
+		RanAt:          now,
 	}, nil
 }
 

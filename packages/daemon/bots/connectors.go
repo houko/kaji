@@ -24,12 +24,12 @@ const slackTimestampTolerance = 5 * time.Minute
 // Sentinel errors returned by VerifyConnectorDelivery / HandleConnectorDelivery so
 // the HTTP webhook handler maps each failure to the exact HTTP status code.
 var (
-	ErrConnectorNotFound   = errors.New("webhook connector not found")
-	ErrConnectorPaused     = errors.New("webhook connector is paused")
-	ErrConnectorNoKey      = errors.New("webhook signing key is not configured")
-	ErrInvalidSignature    = errors.New("invalid webhook signature")
-	ErrCallerNotAllowed    = errors.New("caller is not allowed by Who Can Ask rules")
-	ErrTargetMismatch      = errors.New("delivery target does not match connector filter")
+	ErrConnectorNotFound = errors.New("webhook connector not found")
+	ErrConnectorPaused   = errors.New("webhook connector is paused")
+	ErrConnectorNoKey    = errors.New("webhook signing key is not configured")
+	ErrInvalidSignature  = errors.New("invalid webhook signature")
+	ErrCallerNotAllowed  = errors.New("caller is not allowed by Who Can Ask rules")
+	ErrTargetMismatch    = errors.New("delivery target does not match connector filter")
 )
 
 // ConnectorDeliveryResult is the outcome of processing one inbound GitHub, Slack,

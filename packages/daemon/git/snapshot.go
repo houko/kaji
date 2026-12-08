@@ -21,7 +21,7 @@ var snapshotIdentity = []string{"GIT_AUTHOR_NAME=Kaji", "GIT_AUTHOR_EMAIL=kaji@l
 func runGitEnv(ctx context.Context, cwd string, env []string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = cwd
-	cmd.Env = append(os.Environ(), env...)
+	cmd.Env = gitEnv(env...)
 	var stdout, stderr strings.Builder
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

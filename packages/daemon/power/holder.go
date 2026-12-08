@@ -113,7 +113,8 @@ func (h *Holder) statusLocked() protocol.KeepAwakeStatus {
 }
 
 func (h *Holder) wantLocked() bool {
-	if h.closed {
+	// A platform that cannot hold the computer awake, a phone's, never tries, rather than failing and retrying for as long as the daemon runs.
+	if h.closed || !h.supported {
 		return false
 	}
 	switch h.mode {

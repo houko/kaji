@@ -58,6 +58,8 @@ func TestKajiTurnLimitCard(t *testing.T) {
 	// A message sent while the budget is used up waits in the queue.
 	app.Type("id:agent-composer", "Summarize the failures")
 	app.Key("enter")
+	// The tray offers the queue once the daemon has queued the message and pushed the agent back.
+	app.WaitFor("id:tray-queue", 5*time.Second)
 	app.Press("id:tray-queue")
 	app.WaitFor("id:agent-queue-drawer", 5*time.Second)
 	if got := len(demo().QueuedMessages); got != 1 {

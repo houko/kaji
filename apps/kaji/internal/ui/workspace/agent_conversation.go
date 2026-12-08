@@ -133,7 +133,7 @@ func (c *agentConversation) Viewport(cx *core.Scope, testID string, contentWidth
 				TestID:       testID,
 				State:        c.conv,
 				ContentWidth: contentWidth,
-				JumpLabel:    "Jump to latest",
+				JumpLabel:    locales.ChatJumpToLatest(cx),
 				// Scrolling near the start loads older turns, and the scroll view's anchoring keeps the turn the reader is on in place as they are put before it.
 				OnLoadMoreAtStart: func() { app.LoadOlderTimeline(core.Untracked(cx, c.agentID)) },
 				Children: []core.Node{

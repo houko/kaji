@@ -5,8 +5,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol/diffrank"
 	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm/kaji/packages/protocol/diffrank"
 )
 
 // DiffTreeNode is a folder or a changed file in the diff pane's file tree (t3code DiffFileTree).

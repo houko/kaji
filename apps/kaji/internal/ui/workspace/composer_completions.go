@@ -15,8 +15,9 @@ import (
 
 // How many rows of each kind a composer list offers, each kind up to its own cap so that no kind crowds out another; agents follow agentRefSuggestions.
 const (
-	completionFiles    = 12
-	completionCommands = 10
+	completionFiles = 12
+	// completionCommands leaves room after the daemon's ten built-in commands for the provider's and plugins' own on a bare "/".
+	completionCommands = 14
 	completionPrompts  = 8
 	completionSkills   = 12
 	completionForge    = 12
@@ -106,12 +107,18 @@ func completions(trigger, query string, src completionSources) []completion {
 			seen[name] = true
 			out = append(out, completion{Kind: completionCommand, Command: cmd})
 		}
+		// A built-in saved prompt named like a listed command (the review prompt behind /review) would show a second row of the same name, so the command stands for it; the user's own prompts stay listed, as their row inserts the prompt where the command would run instead.
 		if src.Prompts != nil {
-			for i, sp := range src.Prompts(query) {
-				if i == completionPrompts {
+			n := 0
+			for _, sp := range src.Prompts(query) {
+				if n == completionPrompts {
 					break
 				}
+				if seen[sp.Name] && (sp.Scope == protocol.PromptScopeBuiltin || sp.ShadowsBuiltin()) {
+					continue
+				}
 				out = append(out, completion{Kind: completionPrompt, Prompt: sp})
+				n++
 			}
 		}
 		// "/issue" and "/board" lead to the forge's items and the board cards, as words find their titles.

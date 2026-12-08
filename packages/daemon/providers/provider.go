@@ -291,10 +291,61 @@ func (r *Registry) newProfile(id, kind string, base Provider, conf protocol.Prov
 	return p
 }
 
-// Close stops background catalog probes started by this registry.
+// helperStopper is implemented by providers that keep helper processes alive beyond a single call (OpenCode's shared `opencode serve`, Claude's per-agent sessions). With force every helper stops now; without it helpers still in use stop once released.
+type helperStopper interface {
+	stopHelpers(force bool)
+}
+
+// registryProbeStopTimeout bounds how long Close waits for canceled catalog probes to stop their processes.
+const registryProbeStopTimeout = 5 * time.Second
+
+// Close shuts the registry down with the daemon: it cancels background catalog probes, waits for them to stop their processes, and kills every helper process its providers keep, so none outlives the daemon.
 func (r *Registry) Close() {
+	r.shutdown(true)
+}
+
+// Retire stops a registry that a newer one replaced: background probes are canceled and helper processes stop once the turns still running on them finish.
+func (r *Registry) Retire() {
+	r.shutdown(false)
+}
+
+func (r *Registry) shutdown(force bool) {
 	if r.cancel != nil {
 		r.cancel()
+	}
+	r.mu.RLock()
+	provs := make([]Provider, 0, len(r.providers))
+	for _, p := range r.providers {
+		provs = append(provs, p)
+	}
+	r.mu.RUnlock()
+	var refreshes []chan struct{}
+	for _, p := range provs {
+		if pp, ok := p.(*profileProvider); ok {
+			if done := pp.pendingRefresh(); done != nil {
+				refreshes = append(refreshes, done)
+			}
+		}
+	}
+	if force {
+		deadline := time.After(registryProbeStopTimeout)
+	wait:
+		for _, done := range refreshes {
+			select {
+			case <-done:
+			case <-deadline:
+				break wait
+			}
+		}
+	}
+	for _, p := range provs {
+		base := p
+		if pp, ok := p.(*profileProvider); ok {
+			base = pp.base
+		}
+		if hs, ok := base.(helperStopper); ok {
+			hs.stopHelpers(force)
+		}
 	}
 }
 

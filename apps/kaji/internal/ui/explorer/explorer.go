@@ -42,6 +42,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 	renamingPath := core.NewSignal(cx, "")
 	renameDraft := core.NewSignal(cx, "")
 	openMenuPath := core.NewSignal(cx, "")
+	// deletingPath is the entry the delete confirmation asks about: the daemon removes it and everything under it for good.
+	deletingPath := core.NewSignal(cx, "")
 	revealTarget := core.NewSignal(cx, "")
 	scrollRef := &core.Ref{}
 	contentRef := &core.Ref{}
@@ -295,7 +297,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 				if app.OpenFilePath.GetUntracked() == oldRel {
 					app.OpenFile(newRel)
 				}
-				app.NotifyInfo("Renamed to " + newRel)
+				app.NotifyInfo(locales.ExplorerRenamed(cx, newRel))
 				refreshTree()
 			})
 			app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
@@ -321,7 +323,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 						app.CloseOpenFile(t.Path)
 					}
 				}
-				app.NotifyInfo("Deleted " + rel)
+				app.NotifyInfo(locales.ExplorerDeleted(cx, rel))
 				refreshTree()
 			})
 			app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
@@ -353,7 +355,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			})
 		})
 		app.ActivePane.Set(state.PaneChat)
-		app.NotifyInfo("Attached " + e.Name)
+		app.NotifyInfo(locales.ExplorerAttached(cx, e.Name))
 		if v.OnNavigate != nil {
 			v.OnNavigate()
 		}
@@ -600,7 +602,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 																renamingPath.Set(e.Path)
 																renameDraft.Set(e.Path)
 															},
-															onDelete: deleteEntry,
+															onDelete: deletingPath.Set,
 														})
 													})
 											},
@@ -749,12 +751,12 @@ func (v View) Render(cx *core.Scope) core.Node {
 																						},
 																					},
 																					ui.IconButton{
-																						Icon:  lucide.Copy,
-																						Size:  22,
-																						Label: "Copy URL",
+																						Icon:      lucide.Copy,
+																						Size:      22,
+																						LabelFunc: func() string { return locales.ExplorerCopyURL(cx) },
 																						OnPress: func() {
 																							cx.SetClipboard(p.URL)
-																							app.NotifyInfo("Copied " + p.URL)
+																							app.NotifyInfo(locales.ShellCopied(cx, p.URL))
 																						},
 																					},
 																				},
@@ -770,6 +772,38 @@ func (v View) Render(cx *core.Scope) core.Node {
 									}
 								},
 							},
+						},
+					},
+				},
+			},
+
+			// Delete removes the entry from disk, a folder with everything in it, so it asks first.
+			ui.AlertDialog{
+				TestID:          "explorer-delete-confirm",
+				Open:            func() bool { return deletingPath.Get() != "" },
+				TitleFunc:       func() string { return locales.ConfirmDeleteTitle(cx) },
+				DescriptionFunc: func() string { return deletingPath.Get() + "\n" + locales.ConfirmDeleteDesc(cx) },
+				OnOpenChange: func(open bool, _ base.Reason) {
+					if !open {
+						deletingPath.Set("")
+					}
+				},
+				Actions: []ui.AlertAction{
+					{
+						TextFunc: func() string { return locales.ActionCancel(cx) },
+						Role:     core.AlertCancel,
+						Variant:  ui.ButtonGhost,
+						OnPress:  func() { deletingPath.Set("") },
+					},
+					{
+						TestID:   "explorer-delete-confirm-run",
+						TextFunc: func() string { return locales.ActionDelete(cx) },
+						Role:     core.AlertDestructive,
+						Variant:  ui.ButtonDanger,
+						OnPress: func() {
+							rel := deletingPath.GetUntracked()
+							deletingPath.Set("")
+							deleteEntry(rel)
 						},
 					},
 				},
@@ -924,7 +958,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 					Icon:    lucide.Ellipsis,
 					Variant: ui.ButtonGhost,
 					Size:    ui.SizeSmall,
-					Label:   "Actions for " + e.Name,
+					Label:   locales.ExplorerEntryActions(cx, e.Name),
 					Style:   core.Style{Padding: core.All(3), MinWidth: core.Pt(20), Height: core.Pt(22)},
 				},
 				Children: []core.Node{
@@ -970,7 +1004,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 						OnSelect: func() {
 							d.openMenuPath.Set("")
 							cx.SetClipboard(e.Path)
-							app.NotifyInfo("Copied " + e.Path)
+							app.NotifyInfo(locales.ShellCopied(cx, e.Path))
 						},
 					},
 					ui.MenuItem{

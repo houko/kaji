@@ -55,7 +55,7 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 						app.NotifyError(err.Error())
 						return
 					}
-					files.Set(resp.Files)
+					files.Set(commitFiles(resp.Files))
 				})
 			}()
 		})
@@ -241,6 +241,29 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 	}
+}
+
+// commitFiles lists each changed path once: the working tree diff gives a partly staged file a staged and an unstaged entry, which the commit takes or leaves together, so they merge into one row, staged, with both entries' line counts.
+func commitFiles(diff []protocol.CheckoutDiffFile) []protocol.CheckoutDiffFile {
+	out := make([]protocol.CheckoutDiffFile, 0, len(diff))
+	at := make(map[string]int, len(diff))
+	for _, f := range diff {
+		i, seen := at[f.Path]
+		if !seen {
+			at[f.Path] = len(out)
+			out = append(out, f)
+			continue
+		}
+		m := &out[i]
+		m.Staged = m.Staged || f.Staged
+		m.Binary = m.Binary || f.Binary
+		m.Additions += f.Additions
+		m.Deletions += f.Deletions
+		if m.OldPath == "" {
+			m.OldPath = f.OldPath
+		}
+	}
+	return out
 }
 
 func anyExcluded(m map[string]bool) bool {

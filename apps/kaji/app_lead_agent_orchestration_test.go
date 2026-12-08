@@ -22,13 +22,8 @@ func TestKajiLeadAgentToolGroupsVisual(t *testing.T) {
 
 	waitGroupOff := func(group string) {
 		t.Helper()
-		deadline := time.Now().Add(5 * time.Second)
-		for d.Config().KajiToolGroupEnabled(group) {
-			if time.Now().After(deadline) {
-				t.Fatalf("%s tool group was not disabled in the daemon config", group)
-			}
-			time.Sleep(20 * time.Millisecond)
-		}
+		// WaitUntil runs what the app posts while it polls, which the write to the daemon can go through.
+		app.WaitUntil(10*time.Second, func() bool { return !d.Config().KajiToolGroupEnabled(group) })
 	}
 	// The same state as the agent tools settings screenshot on main: the browser group is off.
 	app.Press("id:settings-tool-group-browser")

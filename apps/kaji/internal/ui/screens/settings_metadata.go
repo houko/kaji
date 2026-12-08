@@ -1,9 +1,7 @@
 package screens
 
 import (
-	"context"
 	"strings"
-	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -30,25 +28,10 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 	instructions := core.NewSignal(cx, initial.Instructions)
 
 	save := func(edit func(*protocol.MetadataGenerationConfig)) {
-		cl := app.Client()
-		if cl == nil {
+		if app.Client() == nil {
 			return
 		}
-		cfg := app.DaemonConfig.GetUntracked()
-		edit(&cfg.MetadataGeneration)
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			saved, err := cl.SetDaemonConfig(ctx, cfg)
-			app.Scope.Post(func() {
-				if err != nil {
-					app.NotifyError(locales.MetadataSaveError(cx) + ": " + err.Error())
-					return
-				}
-				app.DaemonConfig.Set(saved)
-			})
-			app.RefreshAll()
-		}()
+		app.UpdateDaemonConfigLabeled(locales.MetadataSaveError(cx), func(cfg *protocol.DaemonConfig) { edit(&cfg.MetadataGeneration) }, func(protocol.DaemonConfig) { app.RefreshAll() })
 	}
 
 	selectedModel := func() string {

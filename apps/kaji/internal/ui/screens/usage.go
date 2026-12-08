@@ -215,7 +215,7 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 							core.Show{
 								When: func() bool { return item().Plan != "" },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Badge{TextFunc: func() string { return item().Plan }}
+									return ui.Badge{TextFunc: func() string { return usageview.PlanLabel(cx, item().Plan) }}
 								},
 							},
 						},
@@ -229,7 +229,7 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 									return ui.Textf(func() string { return fmt.Sprintf("$%.4f", item().CostUSD) }, 12.5, ui.Medium, colors.Text)
 								},
 							},
-							ui.Badge{TextFunc: func() string { return item().Status }},
+							ui.Badge{TextFunc: func() string { return usageview.StatusLabel(cx, item().Status) }},
 						},
 					},
 				},
@@ -288,7 +288,7 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 			core.Show{
 				When: func() bool { return item().Error != "" },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Textf(func() string { return item().Error }, 12, ui.Regular, colors.Muted)
+					return ui.Textf(func() string { return usageview.ErrorText(cx, item()) }, 12, ui.Regular, colors.Muted)
 				},
 			},
 		},

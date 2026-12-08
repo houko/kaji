@@ -105,11 +105,8 @@ func homeBody(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
 				Children: []core.Node{
-					// The phone's ＋ moves the dispatch bar into a sheet while it is open. On a phone the bar here does not take the focus as Home shows, so the keyboard does not cover Home on every visit.
-					core.Show{
-						When: func() bool { return !app.Shell.DispatchSheetOpen.Get() },
-						Then: func(cx *core.Scope) core.Node { return DispatchBar(cx, app, !app.CompactLayout.GetUntracked()) },
-					},
+					// On a phone the bar does not take the focus as Home shows, so the keyboard does not cover Home on every visit.
+					DispatchBar(cx, app, !app.CompactLayout.GetUntracked()),
 					homeList(cx, app),
 				},
 			},

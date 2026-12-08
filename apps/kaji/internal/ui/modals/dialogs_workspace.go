@@ -536,21 +536,24 @@ func workspaceRenameDialog(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{Gap: 12, MinWidth: core.Pt(320)},
 				Children: []core.Node{
-					ui.Input{
-						TestID:   "workspace-rename-input",
-						Value:    draft.Get,
-						OnChange: draft.Set,
-						OnSubmit: func(string) { save() },
-						Label:    locales.WorkspaceNameLabel(cx),
-					},
-					ui.Input{
-						TestID:          "workspace-comment-input",
-						Value:           comment.Get,
-						OnChange:        comment.Set,
-						Multiline:       true,
-						Label:           locales.WorkspaceStatusComment(cx),
-						PlaceholderFunc: func() string { return locales.WorkspaceStatusCommentPlaceholder(cx) },
-					},
+					// Visible labels name both fields, as the other workspace dialogs do; without them the comment field reads as a second, unnamed title box.
+					modalField(cx, func() string { return locales.WorkspaceNameLabel(cx) }, "",
+						ui.Input{
+							TestID:    "workspace-rename-input",
+							Value:     draft.Get,
+							OnChange:  draft.Set,
+							OnSubmit:  func(string) { save() },
+							LabelFunc: func() string { return locales.WorkspaceNameLabel(cx) },
+						}),
+					modalField(cx, func() string { return locales.WorkspaceStatusComment(cx) }, "",
+						ui.Input{
+							TestID:          "workspace-comment-input",
+							Value:           comment.Get,
+							OnChange:        comment.Set,
+							Multiline:       true,
+							LabelFunc:       func() string { return locales.WorkspaceStatusComment(cx) },
+							PlaceholderFunc: func() string { return locales.WorkspaceStatusCommentPlaceholder(cx) },
+						}),
 					core.Text{
 						TestID:      "workspace-details-origin",
 						ContentFunc: origin,
@@ -690,6 +693,13 @@ func shortcutsDialog(cx *core.Scope, app *state.AppState) core.Node {
 			app.ShortcutsDialogOpen.Set(open)
 		},
 		Children: []core.Node{
+			// The key that opened the dialog closes it again (shortcuts.dialog.toggle): the app-wide binding rests while the dialog covers the window, so the dialog binds the key itself.
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				if combo := app.Shell.ShortcutCombo("shortcuts.dialog.toggle"); combo != "" {
+					cx.OnKeyWith(combo, core.KeyOptions{When: core.KeyAlways}, func() { app.ShortcutsDialogOpen.Set(false) })
+				}
+				return core.Group{}
+			}),
 			core.View{
 				Style: core.Style{Gap: 8, MinWidth: core.Pt(360)},
 				Children: []core.Node{

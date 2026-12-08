@@ -29,22 +29,8 @@ func (s *AppState) SetAgentLimits(req protocol.AgentLimitsSetRequest) {
 
 // SetLimitSettings edits the daemon's turn limits, agent cost cap and default child budget.
 func (s *AppState) SetLimitSettings(edit func(cfg *protocol.DaemonConfig)) {
-	cl := s.Client()
-	if cl == nil {
+	if s.Client() == nil {
 		return
 	}
-	cfg := s.DaemonConfig.GetUntracked()
-	edit(&cfg)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
-		saved, err := cl.SetDaemonConfig(ctx, cfg)
-		s.Scope.Post(func() {
-			if err != nil {
-				s.NotifyError(err.Error())
-				return
-			}
-			s.DaemonConfig.Set(saved)
-		})
-	}()
+	s.UpdateDaemonConfig(edit, nil)
 }

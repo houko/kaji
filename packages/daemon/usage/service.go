@@ -240,7 +240,7 @@ func (s *Service) probeClaude(ctx context.Context, agg localAgg) protocol.UsageS
 		}
 	}
 	if len(credBytes) == 0 {
-		return fallbackLocal(snap, agg, "No Claude Code OAuth credentials found")
+		return fallbackLocal(snap, agg, protocol.UsageErrorNoCredentials, "No Claude Code OAuth credentials found")
 	}
 
 	var cred struct {
@@ -251,7 +251,7 @@ func (s *Service) probeClaude(ctx context.Context, agg localAgg) protocol.UsageS
 		} `json:"claudeAiOauth"`
 	}
 	if json.Unmarshal(credBytes, &cred) != nil || cred.ClaudeAiOauth.AccessToken == "" {
-		return fallbackLocal(snap, agg, "Invalid Claude credentials")
+		return fallbackLocal(snap, agg, "", "Invalid Claude credentials")
 	}
 	if cred.ClaudeAiOauth.SubscriptionType != "" {
 		snap.Plan = strings.ToUpper(cred.ClaudeAiOauth.SubscriptionType[:1]) + cred.ClaudeAiOauth.SubscriptionType[1:]
@@ -327,7 +327,7 @@ func (s *Service) probeCodex(ctx context.Context, agg localAgg) protocol.UsageSn
 			snap.Metrics = localMetrics(agg)
 			return snap
 		}
-		return fallbackLocal(snap, agg, "No Codex credentials found")
+		return fallbackLocal(snap, agg, protocol.UsageErrorNoCredentials, "No Codex credentials found")
 	}
 	var auth struct {
 		Tokens struct {
@@ -445,7 +445,7 @@ func (s *Service) probeCursor(ctx context.Context, agg localAgg) protocol.UsageS
 		token = readMacOSKeychain(ctx, "cursor-access-token", "cursor-user")
 	}
 	if token == "" || strings.HasPrefix(token, "cursor-safe-storage:") {
-		return fallbackLocal(snap, agg, "No Cursor token found")
+		return fallbackLocal(snap, agg, protocol.UsageErrorNoCredentials, "No Cursor token found")
 	}
 
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoints.Cursor, bytes.NewReader([]byte("{}")))
@@ -515,7 +515,7 @@ func (s *Service) probeKimi(ctx context.Context, agg localAgg) protocol.UsageSna
 		}
 	}
 	if token == "" {
-		return fallbackLocal(snap, agg, "No Kimi credentials found")
+		return fallbackLocal(snap, agg, protocol.UsageErrorNoCredentials, "No Kimi credentials found")
 	}
 
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoints.Kimi, nil)
@@ -603,7 +603,7 @@ func (s *Service) probeOpenCodeGo(ctx context.Context, agg localAgg) protocol.Us
 		token = readJSONTokenField(filepath.Join(home, ".local", "share", "opencode", "auth.json"), "key", "access_token", "token")
 	}
 	if token == "" {
-		return fallbackLocal(snap, agg, "No OpenCode Go credentials found")
+		return fallbackLocal(snap, agg, protocol.UsageErrorNoCredentials, "No OpenCode Go credentials found")
 	}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoints.OpenCodeGo, nil)
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -655,7 +655,7 @@ func (s *Service) probeOpenRouter(ctx context.Context, agg localAgg) protocol.Us
 	snap := baseSnap("openrouter", "OpenRouter", agg)
 	key := firstEnv("OPENROUTER_API_KEY")
 	if key == "" {
-		return fallbackLocal(snap, agg, "OPENROUTER_API_KEY not set")
+		return fallbackLocal(snap, agg, protocol.UsageErrorNoCredentials, "OPENROUTER_API_KEY not set")
 	}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoints.OpenRouter, nil)
 	req.Header.Set("Authorization", "Bearer "+key)
@@ -700,7 +700,7 @@ func (s *Service) probeGrok(ctx context.Context, agg localAgg) protocol.UsageSna
 		token = readJSONTokenField(filepath.Join(home, ".grok", "auth.json"), "access_token", "token")
 	}
 	if token == "" {
-		return fallbackLocal(snap, agg, "No Grok credentials found")
+		return fallbackLocal(snap, agg, protocol.UsageErrorNoCredentials, "No Grok credentials found")
 	}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoints.Grok, nil)
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -746,7 +746,7 @@ func (s *Service) probeMiniMax(ctx context.Context, agg localAgg) protocol.Usage
 		token = readJSONTokenField(filepath.Join(home, ".mmx", "credentials.json"), "access_token", "token")
 	}
 	if token == "" {
-		return fallbackLocal(snap, agg, "No MiniMax credentials found")
+		return fallbackLocal(snap, agg, protocol.UsageErrorNoCredentials, "No MiniMax credentials found")
 	}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoints.MiniMax, nil)
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -802,7 +802,7 @@ func (s *Service) probeZAI(ctx context.Context, agg localAgg) protocol.UsageSnap
 		token = readJSONTokenField(filepath.Join(xdg, "glm-acp-agent", "credentials.json"), "api_key", "access_token", "token")
 	}
 	if token == "" {
-		return fallbackLocal(snap, agg, "No ZAI / GLM credentials found")
+		return fallbackLocal(snap, agg, protocol.UsageErrorNoCredentials, "No ZAI / GLM credentials found")
 	}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoints.ZAI, nil)
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -843,13 +843,14 @@ func (s *Service) probeZAI(ctx context.Context, agg localAgg) protocol.UsageSnap
 	return snap
 }
 
-func fallbackLocal(snap protocol.UsageSnapshot, agg localAgg, errMsg string) protocol.UsageSnapshot {
+func fallbackLocal(snap protocol.UsageSnapshot, agg localAgg, code, errMsg string) protocol.UsageSnapshot {
 	if agg.sessions > 0 {
 		snap.Status = "ok"
-		snap.Plan = "Local history"
+		snap.Plan = protocol.UsagePlanLocalHistory
 		snap.Metrics = localMetrics(agg)
 	} else {
 		snap.Error = errMsg
+		snap.ErrorCode = code
 	}
 	return snap
 }

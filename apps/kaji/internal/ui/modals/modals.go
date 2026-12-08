@@ -139,7 +139,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		cwd := strings.TrimSpace(pathVal.GetUntracked())
 		if cwd == "" {
-			app.NotifyError("Enter a directory path")
+			app.NotifyError(locales.ShellFolderRequired(cx))
 			return
 		}
 		var initAgent *protocol.AgentConfig
@@ -254,6 +254,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 					modalField(cx, func() string { return locales.NewWsLaunch(cx) }, "",
 						ui.Select[string]{
 							TestID:      "new-ws-launch",
+							Style:       core.Style{Width: core.Pct(100)},
 							Value:       effectiveLaunch,
 							OnChange:    launchVal.Set,
 							OptionsFunc: launchOptions,
@@ -265,7 +266,9 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 								modalField(cx, func() string { return locales.ComposerProvider(cx) }, "",
 									ui.Select[string]{
 										TestID: "new-ws-provider",
-										Value:  providerVal.Get,
+										// Full width like the fields above, so a provider's name and its "(Ready)" are not cut at the select's default 200 pt.
+										Style: core.Style{Width: core.Pct(100)},
+										Value: providerVal.Get,
 										OnChange: func(v string) {
 											providerChosen = true
 											providerVal.Set(v)
@@ -522,9 +525,9 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.Text{
 						ContentFunc: func() string {
 							if o := app.PairingOffer.Get(); o != nil {
-								return "Host: " + o.Hostname + " · E2EE Noise NK"
+								return locales.PairDeviceHost(cx, o.Hostname)
 							}
-							return "Waiting for daemon pairing offer..."
+							return locales.PairDeviceWaiting(cx)
 						},
 						Style:     core.Style{FontSize: 12.5},
 						StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
@@ -546,7 +549,7 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 				OnPress: func() {
 					if link := app.PairingLink.GetUntracked(); link != "" {
 						cx.SetClipboard(link)
-						app.NotifyInfo("Copied pairing link")
+						app.NotifyInfo(locales.PairDeviceLinkCopied(cx))
 					}
 				},
 			},
@@ -559,10 +562,54 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// archiveConfirmDialog asks before archiving one workspace that could lose work. A worktree offers keeping or deleting its worktree; a plain folder has no worktree to delete, so archiving it only keeps its files.
 func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
-	return ui.AlertDialog{
+	isWorktree := func() bool {
+		w := app.ArchiveConfirmWS.Get()
+		return w != nil && w.Kind == protocol.WorkspaceKindWorktree
+	}
+	archiveKeep := func() {
+		w := app.ArchiveConfirmWS.GetUntracked()
+		app.ArchiveConfirmWS.Set(nil)
+		if w == nil {
+			return
+		}
+		if cl := app.Client(); cl != nil {
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				_, _ = cl.ArchiveWorkspace(ctx, w.ID, false, true)
+			}()
+		}
+	}
+	folder := ui.AlertDialog{
 		TestID:          "archive-confirm-dialog",
-		Open:            func() bool { return app.ArchiveConfirmWS.Get() != nil },
+		Open:            func() bool { return app.ArchiveConfirmWS.Get() != nil && !isWorktree() },
+		TitleFunc:       func() string { return locales.ConfirmArchiveTitle(cx) },
+		DescriptionFunc: func() string { return archiveConfirmDescription(cx, app) },
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open {
+				app.ArchiveConfirmWS.Set(nil)
+			}
+		},
+		Actions: []ui.AlertAction{
+			{
+				TextFunc: func() string { return locales.ActionCancel(cx) },
+				Role:     core.AlertCancel,
+				Variant:  ui.ButtonGhost,
+				OnPress:  func() { app.ArchiveConfirmWS.Set(nil) },
+			},
+			{
+				TestID:   "archive-confirm-delete",
+				TextFunc: func() string { return locales.AgentArchive(cx) },
+				Variant:  ui.ButtonPrimary,
+				OnPress:  archiveKeep,
+			},
+		},
+	}
+	return core.Group{folder, ui.AlertDialog{
+		TestID:          "archive-confirm-dialog",
+		Open:            isWorktree,
 		TitleFunc:       func() string { return locales.ConfirmArchiveTitle(cx) },
 		DescriptionFunc: func() string { return archiveConfirmDescription(cx, app) },
 		OnOpenChange: func(open bool, _ base.Reason) {
@@ -580,20 +627,7 @@ func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
 			{
 				TextFunc: func() string { return locales.ArchiveKeepWorktree(cx) },
 				Variant:  ui.ButtonOutline,
-				OnPress: func() {
-					w := app.ArchiveConfirmWS.GetUntracked()
-					app.ArchiveConfirmWS.Set(nil)
-					if w == nil {
-						return
-					}
-					if cl := app.Client(); cl != nil {
-						go func() {
-							ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-							defer cancel()
-							_, _ = cl.ArchiveWorkspace(ctx, w.ID, false, true)
-						}()
-					}
-				},
+				OnPress:  archiveKeep,
 			},
 			{
 				TestID: "archive-confirm-delete",
@@ -621,7 +655,7 @@ func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 		},
-	}
+	}}
 }
 
 func modalField(cx *core.Scope, label func() string, _ string, control core.Node) core.Node {

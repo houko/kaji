@@ -438,7 +438,7 @@ func AgentAccountUsage(cx *core.Scope, app *state.AppState, provider func() stri
 							core.Show{
 								When: func() bool { return snap().Plan != "" },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Badge{TextFunc: func() string { return snap().Plan }}
+									return ui.Badge{TextFunc: func() string { return PlanLabel(cx, snap().Plan) }}
 								},
 							},
 						},
@@ -448,4 +448,38 @@ func AgentAccountUsage(cx *core.Scope, app *state.AppState, provider func() stri
 			}
 		},
 	}
+}
+
+// StatusLabel is a usage snapshot's status in the user's language.
+func StatusLabel(cx *core.Scope, status string) string {
+	switch status {
+	case "ok":
+		return locales.UsageStatusOk(cx)
+	case "unavailable":
+		return locales.UsageStatusUnavailable(cx)
+	case "error":
+		return locales.UsageStatusError(cx)
+	}
+	return status
+}
+
+// PlanLabel is a snapshot's plan, with the daemon's local-history plan in the user's language.
+func PlanLabel(cx *core.Scope, plan string) string {
+	if plan == protocol.UsagePlanLocalHistory {
+		return locales.UsagePlanLocalHistory(cx)
+	}
+	return plan
+}
+
+// ErrorText is why a snapshot has no quota, in the user's language when the daemon gave a known reason.
+func ErrorText(cx *core.Scope, u protocol.UsageSnapshot) string {
+	switch u.ErrorCode {
+	case protocol.UsageErrorNoCredentials:
+		return locales.UsageErrorNoCredentials(cx)
+	case protocol.UsageErrorNotInstalled:
+		return locales.UsageErrorNotInstalled(cx)
+	case protocol.UsageErrorNoQuota:
+		return locales.UsageErrorNoQuota(cx)
+	}
+	return u.Error
 }

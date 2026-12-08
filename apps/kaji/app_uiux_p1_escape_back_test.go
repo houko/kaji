@@ -82,13 +82,13 @@ func TestKajiBackGestureKeepsAgentRunningOnPhone(t *testing.T) {
 	wsID, agentID := res.Workspace.ID, res.Agent.ID
 
 	// The workspace list is the Spaces tab; choosing a row opens the running agent's chat, which covers the tab bar.
-	app.Press("id:tab-spaces")
+	pressMobileTab(app, 1)
 	app.WaitFor("id:spaces-surface", 3*time.Second)
 	revealRow(app, wsID)
 	app.Press("id:ws-row-" + wsID)
 	app.WaitForGone("id:spaces-surface", 3*time.Second)
 	app.WaitFor("id:agent-conversation", 5*time.Second)
-	app.WaitForGone("id:tabbar", 3*time.Second)
+	app.WaitForGone("id:tab-bar", 3*time.Second)
 	// The composer's Stop is the phone's way to interrupt, so it shows while the agent runs.
 	app.WaitFor("id:agent-composer >> text:Stop", 5*time.Second)
 
@@ -100,11 +100,11 @@ func TestKajiBackGestureKeepsAgentRunningOnPhone(t *testing.T) {
 	// Back again goes on to Home, still without stopping the agent; the workspace's Stop interrupts it.
 	app.Back()
 	app.WaitFor("id:home-surface", 3*time.Second)
-	if !app.Find("id:tab-home").Props.Selected {
+	if !app.Find(mobileTabSelector(0)).Props.Selected {
 		t.Fatal("back from Spaces did not land on Home")
 	}
 	agentKeepsRunning(t, cl, agentID, "back to Home")
-	app.Press("id:tab-spaces")
+	pressMobileTab(app, 1)
 	revealRow(app, wsID)
 	app.Press("id:ws-row-" + wsID)
 	app.Press("id:agent-composer >> text:Stop")

@@ -249,7 +249,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 											app.Scope.Post(func() { app.NotifyError(err.Error()) })
 											return
 										}
-										app.Scope.Post(func() { app.NotifyInfo("Pulled latest commits") })
+										app.Scope.Post(func() { app.NotifyInfo(locales.GitPulledLatest(cx)) })
 										refresh()
 									}()
 								},
@@ -360,7 +360,13 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 									return st != nil && st.PullRequest != nil
 								},
 								Then: func(cx *core.Scope) core.Node {
-									pr := app.CheckoutStatus.Get().PullRequest
+									// The card stays mounted while the branch has a change request, so it reads the request each time the status refreshes: its checks finish and its state changes under it.
+									pr := func() protocol.PullRequestInfo {
+										if st := app.CheckoutStatus.Get(); st != nil && st.PullRequest != nil {
+											return *st.PullRequest
+										}
+										return protocol.PullRequestInfo{}
+									}
 									return core.View{
 										Style: core.Style{Gap: 8},
 										Children: []core.Node{
@@ -371,32 +377,34 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 														Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, Wrap: core.Wrap},
 														Children: []core.Node{
 															ui.Icon(lucide.GitPullRequest, 15, func() core.Color { return theme.StatusSuccess(cx.Dark()) }),
-															ui.Text(pr.Title, 13, ui.Medium, colors.Text),
-															ui.Badge{Text: protocol.ForgeItemLabel(pr.Forge, protocol.ForgeItemChangeRequest, pr.Number)},
-															ui.Badge{Text: pr.State},
+															ui.Textf(func() string { return pr().Title }, 13, ui.Medium, colors.Text),
+															ui.Badge{TextFunc: func() string {
+																p := pr()
+																return protocol.ForgeItemLabel(p.Forge, protocol.ForgeItemChangeRequest, p.Number)
+															}},
+															ui.Badge{TextFunc: func() string { return pr().State }},
 															core.Show{
-																When: func() bool { return len(pr.Checks) > 0 },
+																When: func() bool { return len(pr().Checks) > 0 },
 																Then: func(cx *core.Scope) core.Node {
-																	passed, failed, pending := 0, 0, 0
-																	for _, c := range pr.Checks {
-																		switch c.Conclusion {
-																		case "success", "neutral", "skipped":
-																			passed++
-																		case "failure", "cancelled", "timed_out":
-																			failed++
-																		default:
-																			pending++
+																	return ui.Badge{TextFunc: func() string {
+																		passed, failed, pending := 0, 0, 0
+																		for _, c := range pr().Checks {
+																			switch c.Conclusion {
+																			case "success", "neutral", "skipped":
+																				passed++
+																			case "failure", "cancelled", "timed_out":
+																				failed++
+																			default:
+																				pending++
+																			}
 																		}
-																	}
-																	txt := ""
-																	if failed > 0 {
-																		txt = fmt.Sprintf("%s: %d failed", locales.GitChecks(cx), failed)
-																	} else if pending > 0 {
-																		txt = fmt.Sprintf("%s: %d running", locales.GitChecks(cx), pending)
-																	} else {
-																		txt = fmt.Sprintf("%s: %d passed", locales.GitChecks(cx), passed)
-																	}
-																	return ui.Badge{Text: txt}
+																		if failed > 0 {
+																			return locales.GitChecksFailedCount(cx, failed)
+																		} else if pending > 0 {
+																			return locales.GitChecksRunningCount(cx, pending)
+																		}
+																		return locales.GitChecksPassedCount(cx, passed)
+																	}}
 																},
 															},
 														},
@@ -406,7 +414,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 														Children: []core.Node{
 															core.Show{
 																When: func() bool {
-																	for _, c := range pr.Checks {
+																	for _, c := range pr().Checks {
 																		if c.Conclusion == "failure" || c.Conclusion == "cancelled" || c.Conclusion == "timed_out" {
 																			return true
 																		}
@@ -422,7 +430,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																		Size:     ui.SizeSmall,
 																		OnPress: func() {
 																			app.ActivePane.Set(state.PaneChat)
-																			app.SendRawPrompt(failedChecksPrompt(*pr))
+																			app.SendRawPrompt(failedChecksPrompt(pr()))
 																		},
 																	}
 																},
@@ -448,8 +456,8 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																Variant:  ui.ButtonOutline,
 																Size:     ui.SizeSmall,
 																OnPress: func() {
-																	if pr.URL != "" {
-																		cx.OpenURL(pr.URL, nil)
+																	if url := pr().URL; url != "" {
+																		cx.OpenURL(url, nil)
 																	}
 																},
 															},
@@ -459,22 +467,27 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 											},
 											// Clickable individual CI Check pills
 											core.Show{
-												When: func() bool { return len(pr.Checks) > 0 },
+												When: func() bool { return len(pr().Checks) > 0 },
 												Then: func(cx *core.Scope) core.Node {
 													return core.View{
 														Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
 														Children: []core.Node{
-															core.Each(func() []protocol.CICheck { return pr.Checks },
+															core.Each(func() []protocol.CICheck { return pr().Checks },
 																func(c protocol.CICheck) string { return c.Name },
 																func(cx *core.Scope, cFn func() protocol.CICheck, _ func() int) core.Node {
-																	chk := cFn()
-																	st := chk.Conclusion
-																	if st == "" {
-																		st = chk.Status
+																	// The row is kept by the check's name while its status and conclusion change.
+																	chk := core.Untracked(cx, cFn)
+																	st := func() string {
+																		c := cFn()
+																		if c.Conclusion != "" {
+																			return c.Conclusion
+																		}
+																		return c.Status
 																	}
 																	return base.Button{
 																		Label: chk.Name,
 																		OnPress: func(core.PressEvent) {
+																			chk := core.Untracked(cx, cFn)
 																			if isFailedCheck(chk) {
 																				ops.openCheckDetails(chk)
 																				return
@@ -498,7 +511,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																			core.View{
 																				Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3},
 																				StyleFunc: func() core.Style {
-																					switch st {
+																					switch st() {
 																					case "success", "neutral", "skipped":
 																						return core.Style{Background: theme.DotSuccess(cx.Dark())}
 																					case "failure", "cancelled", "timed_out":
@@ -523,7 +536,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 												Then: func(cx *core.Scope) core.Node {
 													return core.Scroll{
 														Style:    core.Style{MaxHeight: core.Pt(320)},
-														Children: []core.Node{prActivityPanel(cx, app, *pr)},
+														Children: []core.Node{prActivityPanel(cx, app, pr)},
 													}
 												},
 											},
@@ -578,7 +591,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																	showPRForm.Set(false)
 																	prTitle.Set("")
 																	prBody.Set("")
-																	app.NotifyInfo("Created pull request")
+																	app.NotifyInfo(locales.GitPRCreated(cx))
 																})
 																refresh()
 															}()

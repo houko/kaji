@@ -3,7 +3,9 @@ package state
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -61,9 +63,14 @@ type BotsState struct {
 	ImportPlan           *core.Signal[*protocol.BotImportPlan]
 	RotatedWebhookSecret *core.Signal[string]
 	Busy                 *core.Signal[bool]
-	LookAroundBusy       *core.Signal[bool]
-	UpkeepBusy           *core.Signal[bool]
-	WorkerBusy           *core.Signal[bool]
+	// LookAroundBotIDs lists the bots whose Look Around pass is still running, so one bot's scan does not mark another bot's button busy.
+	LookAroundBotIDs *core.Signal[[]string]
+	UpkeepBusy       *core.Signal[bool]
+	WorkerBusy       *core.Signal[bool]
+
+	// refreshSeq and detailsSeq number the Refresh and LoadBotDetails loads, so a slow older load never lands over a newer one: its lists were read before the change that started the newer load, such as a deleted item, and would bring that back.
+	refreshSeq atomic.Uint64
+	detailsSeq atomic.Uint64
 }
 
 func newBotsState(cx *core.Scope, app *AppState) *BotsState {
@@ -90,7 +97,7 @@ func newBotsState(cx *core.Scope, app *AppState) *BotsState {
 		ImportPlan:           core.NewSignalFunc(cx, (*protocol.BotImportPlan)(nil), nil),
 		RotatedWebhookSecret: core.NewSignal(cx, ""),
 		Busy:                 core.NewSignal(cx, false),
-		LookAroundBusy:       core.NewSignal(cx, false),
+		LookAroundBotIDs:     core.NewSignalFunc(cx, []string(nil), nil),
 		UpkeepBusy:           core.NewSignal(cx, false),
 		WorkerBusy:           core.NewSignal(cx, false),
 	}
@@ -112,12 +119,19 @@ func (b *BotsState) PrimaryBot() *protocol.Bot {
 	return nil
 }
 
-// SortedBots returns all bots with the primary bot pinned first (tracked).
+// SortedBots returns all bots with the primary bot pinned first, the rest in creation order (tracked). The daemon lists bots most recently updated first and live events keep positions, so without a stable order a row would jump whenever its bot is paused, renamed or scanned.
 func (b *BotsState) SortedBots() []protocol.Bot {
 	list := b.Bots.Get()
 	if len(list) <= 1 {
 		return list
 	}
+	list = slices.Clone(list)
+	slices.SortStableFunc(list, func(x, y protocol.Bot) int {
+		if c := x.CreatedAt.Compare(y.CreatedAt); c != 0 {
+			return c
+		}
+		return strings.Compare(x.ID, y.ID)
+	})
 	out := make([]protocol.Bot, 0, len(list))
 	for _, bot := range list {
 		if bot.IsPrimary {
@@ -145,6 +159,11 @@ func (b *BotsState) SelectedBot() *protocol.Bot {
 		}
 	}
 	return nil
+}
+
+// DetailOpen reports whether a bot or bot group is open rather than the list of them (tracked).
+func (b *BotsState) DetailOpen() bool {
+	return b.SelectedBot() != nil || b.SelectedGroup() != nil
 }
 
 // SelectedGroup returns the currently selected bot group, or nil (tracked).
@@ -327,6 +346,7 @@ func (b *BotsState) Refresh() {
 	if cl == nil {
 		return
 	}
+	seq := b.refreshSeq.Add(1)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -334,6 +354,9 @@ func (b *BotsState) Refresh() {
 		groupsList, gErr := cl.ListBotGroups(ctx)
 		tpls, tErr := cl.ListBotTemplates(ctx)
 		b.app.Scope.Post(func() {
+			if b.refreshSeq.Load() != seq {
+				return
+			}
 			b.app.Scope.Batch(func() {
 				if bErr == nil {
 					b.Bots.Set(botsList)
@@ -360,6 +383,7 @@ func (b *BotsState) LoadBotDetails(botID string) {
 	if cl == nil || botID == "" {
 		return
 	}
+	seq := b.detailsSeq.Add(1)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -369,7 +393,7 @@ func (b *BotsState) LoadBotDetails(botID string) {
 		rules, rErr := cl.ListBotAccessRules(ctx, botID)
 		conns, cErr := cl.ListBotConnectors(ctx, botID)
 		b.app.Scope.Post(func() {
-			if b.SelectedBotID.GetUntracked() != botID {
+			if b.SelectedBotID.GetUntracked() != botID || b.detailsSeq.Load() != seq {
 				return
 			}
 			b.app.Scope.Batch(func() {
@@ -631,9 +655,7 @@ func (b *BotsState) SetPrimaryBot(botID string) {
 			if bot != nil {
 				primaryID = bot.ID
 			}
-			cfg := b.app.DaemonConfig.GetUntracked()
-			cfg.Bots.PrimaryBotID = primaryID
-			b.app.DaemonConfig.Set(cfg)
+			b.app.mirrorDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.Bots.PrimaryBotID = primaryID })
 
 			list := append([]protocol.Bot(nil), b.Bots.GetUntracked()...)
 			for i := range list {
@@ -828,7 +850,12 @@ func (b *BotsState) RunMemoryUpkeep(botID string) {
 			}
 			cp := res.Snapshot
 			b.Memory.Set(&cp)
-			b.app.NotifyInfo(res.Summary)
+			// The daemon's summary is English or the model's diff, so the toast says what happened in the app's language.
+			if res.Changed {
+				b.app.NotifyInfo(locales.BotsMemoryUpkeepDone(b.app.Scope))
+			} else {
+				b.app.NotifyInfo(locales.BotsMemoryUpkeepTidy(b.app.Scope))
+			}
 		})
 	}()
 }
@@ -945,25 +972,30 @@ func (b *BotsState) DeleteItem(itemID string) {
 	}()
 }
 
+// LookAroundRunning reports whether botID's Look Around pass is still running (tracked).
+func (b *BotsState) LookAroundRunning(botID string) bool {
+	return botID != "" && slices.Contains(b.LookAroundBotIDs.Get(), botID)
+}
+
 // RunLookAround triggers a read-only Look Around pass.
 func (b *BotsState) RunLookAround(botID string) {
 	cl := b.app.Client()
-	if cl == nil {
+	if cl == nil || slices.Contains(b.LookAroundBotIDs.GetUntracked(), botID) {
 		return
 	}
-	b.LookAroundBusy.Set(true)
+	b.LookAroundBotIDs.Set(append(slices.Clone(b.LookAroundBotIDs.GetUntracked()), botID))
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 75*time.Second)
 		defer cancel()
 		res, err := cl.RunBotLookAround(ctx, botID)
 		b.app.Scope.Post(func() {
-			b.LookAroundBusy.Set(false)
+			b.LookAroundBotIDs.Set(slices.DeleteFunc(slices.Clone(b.LookAroundBotIDs.GetUntracked()), func(id string) bool { return id == botID }))
 			if err != nil {
 				b.app.NotifyError(err.Error())
 				return
 			}
 			b.LoadBotDetails(botID)
-			b.app.NotifyInfo(res.Summary)
+			b.app.NotifyInfo(locales.BotsLookAroundDone(b.app.Scope, strconv.Itoa(res.NewSuggestions), strconv.Itoa(len(res.Suggestions))))
 		})
 	}()
 }
@@ -1438,21 +1470,9 @@ func (b *BotsState) SaveBotsConfig(update func(*protocol.BotsConfig)) {
 	if cl == nil {
 		return
 	}
-	cfg := b.app.DaemonConfig.GetUntracked()
-	update(&cfg.Bots)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
-		saved, err := cl.SetDaemonConfig(ctx, cfg)
-		b.app.Scope.Post(func() {
-			if err != nil {
-				b.app.NotifyError(err.Error())
-				return
-			}
-			b.app.DaemonConfig.Set(saved)
-			if saved.Bots.Disabled && b.app.ActiveNav.GetUntracked() == NavBotHub {
-				b.app.ActiveNav.Set(NavHome)
-			}
-		})
-	}()
+	b.app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { update(&cfg.Bots) }, func(saved protocol.DaemonConfig) {
+		if saved.Bots.Disabled && b.app.ActiveNav.GetUntracked() == NavBotHub {
+			b.app.ActiveNav.Set(NavHome)
+		}
+	})
 }

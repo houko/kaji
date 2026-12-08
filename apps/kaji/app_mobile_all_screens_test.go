@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -65,13 +66,13 @@ func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:tabbar", 3*time.Second)
 
 	// 2. Spaces tab.
-	app.Press("id:tab-spaces")
+	pressMobileTab(app, 1)
 	app.WaitFor("id:sidebar-list", 3*time.Second)
 	app.Settle()
 	app.Screenshot("mobile-all/01-spaces")
 
 	// 3. More -> Agent Fleet (Lanes + Kanban + Arena modal).
-	app.Press("id:tab-more")
+	pressMobileTab(app, 3)
 	app.WaitFor("id:more-surface", 3*time.Second)
 	app.Press("id:more-fleet")
 	app.WaitFor("id:screen-fleet", 3*time.Second)
@@ -86,7 +87,7 @@ func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:arena-launcher-dialog", 3*time.Second)
 	app.Settle()
 	app.Screenshot("mobile-all/04-fleet-arena-modal")
-	app.Key("escape")
+	app.Back() // a phone has no Escape key; its back dismisses the dialog
 	app.WaitForGone("id:arena-launcher-dialog", 3*time.Second)
 	app.Back()
 	app.WaitFor("id:more-surface", 3*time.Second)
@@ -108,6 +109,12 @@ func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:screen-projects", 3*time.Second)
 	app.Settle()
 	app.Screenshot("mobile-all/07-projects-list")
+	app.Press("text:/^kaji-demo-/")
+	app.WaitFor("id:projects-shared-paths", 3*time.Second)
+	app.Settle()
+	app.Screenshot("mobile-all/07b-project-detail")
+	app.Back()
+	app.WaitFor("id:projects-tab-cleanup", 3*time.Second)
 	app.Press("id:projects-tab-cleanup")
 	app.WaitFor("id:cleanup-run-rules", 3*time.Second)
 	app.Settle()
@@ -129,35 +136,48 @@ func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
 	app.Press("id:usage-tab-resources")
 	app.Settle()
 	app.Screenshot("mobile-all/10-usage-resources")
-	app.Key("escape")
+	app.Back() // a phone has no Escape key; its back dismisses the dialog
 	app.WaitForGone("id:usage-modal", 3*time.Second)
 
-	// 7. More -> Settings (General + Providers + Daemon).
-	app.Press("id:more-settings")
-	app.WaitFor("id:screen-settings", 3*time.Second)
+	// 7. The Settings tab's own list opens each section's page (General + Providers + Daemon).
+	app.WaitFor("id:more-list", 3*time.Second)
 	app.Settle()
-	app.Screenshot("mobile-all/11-settings-general")
-	app.Press("id:settings-nav-providers")
-	app.Settle()
-	app.Screenshot("mobile-all/12-settings-providers")
-	app.Press("id:settings-nav-daemon")
-	app.Settle()
-	app.Screenshot("mobile-all/13-settings-daemon")
-	app.Back()
-	app.WaitFor("id:more-surface", 3*time.Second)
+	app.Screenshot("mobile-all/10b-settings-list")
+	for i, sec := range []string{"general", "providers", "daemon"} {
+		app.ScrollIntoView("id:settings-nav-" + sec)
+		app.Press("id:settings-nav-" + sec)
+		app.WaitFor("id:settings-page-"+sec, 3*time.Second)
+		app.Settle()
+		app.Screenshot(fmt.Sprintf("mobile-all/%d-settings-%s", 11+i, sec))
+		if sec == "providers" {
+			// A phone row opens the provider's details, which carry its install and custom-path actions.
+			app.Press("id:provider-open-codex")
+			app.WaitFor("id:provider-detail-dialog", 3*time.Second)
+			app.WaitFor("id:provider-detail-binary-btn", 3*time.Second)
+			app.Settle()
+			app.Screenshot("mobile-all/12b-provider-detail")
+			app.Back()
+			app.WaitForGone("id:provider-detail-dialog", 3*time.Second)
+		}
+		app.Back()
+		app.WaitFor("id:more-list", 3*time.Second)
+	}
 
-	// 8. More -> Pair Device & Add Host modals.
-	app.Press("id:more-pair")
+	// 8. Settings -> Hosts: Pair Device & Add Host modals.
+	app.ScrollIntoView("id:settings-nav-hosts")
+	app.Press("id:settings-nav-hosts")
+	app.WaitFor("id:settings-pair", 3*time.Second)
+	app.Press("id:settings-pair")
 	app.WaitFor("id:pair-device-dialog", 3*time.Second)
 	app.Settle()
 	app.Screenshot("mobile-all/14-pair-dialog")
-	app.Key("escape")
+	app.Back() // a phone has no Escape key; its back dismisses the dialog
 	app.WaitForGone("id:pair-device-dialog", 3*time.Second)
 
-	app.Press("id:more-add-host")
+	app.Press("id:settings-add-host")
 	app.WaitFor("id:add-host-dialog", 3*time.Second)
 	app.Settle()
 	app.Screenshot("mobile-all/15-add-host-dialog")
-	app.Key("escape")
+	app.Back() // a phone has no Escape key; its back dismisses the dialog
 	app.WaitForGone("id:add-host-dialog", 3*time.Second)
 }

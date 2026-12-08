@@ -366,7 +366,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			"name": func(cx *core.Scope) core.Node {
 				return ui.FormRow{
 					TitleFunc: func() string { return locales.ProjectsName(cx) },
-					Control:   formControl(ui.Input{TestID: "sched-name", Value: form.name.Get, OnChange: form.name.Set, Placeholder: "Daily security review", LabelFunc: func() string { return locales.ProjectsName(cx) }}),
+					Control:   formControl(ui.Input{TestID: "sched-name", Value: form.name.Get, OnChange: form.name.Set, PlaceholderFunc: func() string { return locales.SchedulesNamePlaceholder(cx) }, LabelFunc: func() string { return locales.ProjectsName(cx) }}),
 				}
 			},
 			"target": func(cx *core.Scope) core.Node {
@@ -602,7 +602,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			"prompt": func(cx *core.Scope) core.Node {
 				return ui.FormRow{
 					TitleFunc: func() string { return locales.SchedulesPrompt(cx) },
-					Control:   formControl(ui.Input{TestID: "sched-prompt", Value: form.prompt.Get, OnChange: form.prompt.Set, Multiline: true, Placeholder: "Run tests and report regressions", LabelFunc: func() string { return locales.SchedulesPrompt(cx) }}),
+					Control:   formControl(ui.Input{TestID: "sched-prompt", Value: form.prompt.Get, OnChange: form.prompt.Set, Multiline: true, PlaceholderFunc: func() string { return locales.SchedulesPromptPlaceholder(cx) }, LabelFunc: func() string { return locales.SchedulesPrompt(cx) }}),
 				}
 			},
 		}
@@ -713,12 +713,8 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 									core.Show{
 										When: func() bool { return len(app.Schedules.Get()) == 0 && !showForm.Get() },
 										Then: func(cx *core.Scope) core.Node {
-											return centeredEmpty(cx, lucide.Clock, func() string { return locales.SchedulesEmpty(cx) },
-												ui.Button{
-													TextFunc: func() string { return locales.SchedulesCreate(cx) },
-													Variant:  ui.ButtonGhost,
-													OnPress:  openCreate,
-												})
+											// The header's New schedule button is the empty state's action.
+											return centeredEmpty(cx, lucide.Clock, func() string { return locales.SchedulesEmpty(cx) }, nil)
 										},
 										Else: func(cx *core.Scope) core.Node {
 											return core.View{

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/packages/protocol"
 )
 
 // newMobileTestState is the state the compact layout's tab bar and back read: the destination, the selected workspace, the sidebar, Home and the shell's mobile signals.
@@ -16,7 +17,8 @@ func newMobileTestState(t *testing.T) *AppState {
 	s.SidebarOpen = core.NewSignal(cx, false)
 	s.CompactLayout = core.NewSignal(cx, true)
 	s.Home = &HomeState{app: s, FocusDispatch: core.NewSignal(cx, false)}
-	s.Shell = &ShellUIState{app: s, MoreOpen: core.NewSignal(cx, false), DispatchSheetOpen: core.NewSignal(cx, false), mobileFrom: mobileOrigin{tab: MobileTabHome, nav: NavHome}}
+	s.Bots = &BotsState{app: s, Bots: core.NewSignalFunc(cx, []protocol.Bot{{ID: "b1"}}, nil), Groups: core.NewSignalFunc(cx, []protocol.BotGroup{{ID: "g1"}}, nil), SelectedBotID: core.NewSignal(cx, ""), SelectedGroupID: core.NewSignal(cx, "")}
+	s.Shell = &ShellUIState{app: s, MoreOpen: core.NewSignal(cx, false), MoreDetailOpen: core.NewSignal(cx, false), mobileFrom: mobileOrigin{tab: MobileTabHome, nav: NavHome}}
 	s.Shell.watchMobileOrigin(cx)
 	return s
 }
@@ -69,16 +71,16 @@ func TestMobileBackReturnsToThePageTheWorkspaceOpenedFrom(t *testing.T) {
 	wantMobile(t, s, "back from Spaces", MobileTabHome, NavHome, false)
 
 	// From one of More's screens: back returns to that screen, then to More's list, then Home.
-	sh.SelectMobileTab(MobileTabMore)
-	wantMobile(t, s, "More", MobileTabMore, NavHome, false)
+	sh.SelectMobileTab(MobileTabSettings)
+	wantMobile(t, s, "More", MobileTabSettings, NavHome, false)
 	sh.OpenMoreDestination(NavFleet)
 	if sh.MoreOpen.GetUntracked() {
 		t.Fatal("opening a destination should close More's list")
 	}
-	wantMobile(t, s, "Fleet", MobileTabMore, NavFleet, false)
+	wantMobile(t, s, "Fleet", MobileTabSettings, NavFleet, false)
 	openWorkspace(s, "ws-3")
 	sh.MobileBack()
-	wantMobile(t, s, "back from a workspace opened on Fleet", MobileTabMore, NavFleet, false)
+	wantMobile(t, s, "back from a workspace opened on Fleet", MobileTabSettings, NavFleet, false)
 	sh.MobileBack()
 	if !sh.MoreOpen.GetUntracked() {
 		t.Fatal("back from Fleet should show More's list")
@@ -90,14 +92,14 @@ func TestMobileBackReturnsToThePageTheWorkspaceOpenedFrom(t *testing.T) {
 	}
 
 	// A workspace that opens over More's list, as a dispatched task does, closes the list; back opens it again.
-	sh.SelectMobileTab(MobileTabMore)
+	sh.SelectMobileTab(MobileTabSettings)
 	openWorkspace(s, "ws-4")
 	if sh.MoreOpen.GetUntracked() {
 		t.Fatal("a workspace should close More's list")
 	}
 	wantMobile(t, s, "open from More", MobileTabHome, NavWorkspace, true)
 	sh.MobileBack()
-	wantMobile(t, s, "back from a workspace opened on More", MobileTabMore, NavWorkspace, false)
+	wantMobile(t, s, "back from a workspace opened on More", MobileTabSettings, NavWorkspace, false)
 
 	// A workspace or destination that opens over the Spaces list without a row, as a task dispatched from ＋ or a notification does, closes the list; back from the workspace opens it again.
 	sh.SelectMobileTab(MobileTabHome)
@@ -114,7 +116,7 @@ func TestMobileBackReturnsToThePageTheWorkspaceOpenedFrom(t *testing.T) {
 	if s.SidebarOpen.GetUntracked() {
 		t.Fatal("a destination should close the Spaces list")
 	}
-	wantMobile(t, s, "Fleet over Spaces", MobileTabMore, NavFleet, false)
+	wantMobile(t, s, "Fleet over Spaces", MobileTabSettings, NavFleet, false)
 }
 
 func TestMobileOriginLeavesTheWideSidebar(t *testing.T) {
@@ -129,15 +131,41 @@ func TestMobileOriginLeavesTheWideSidebar(t *testing.T) {
 	}
 }
 
-func TestSelectMobileTabClosesTheDispatchSheet(t *testing.T) {
+func TestMobileBackLeavesABotForTheBotList(t *testing.T) {
 	s := newMobileTestState(t)
 	sh := s.Shell
-	sh.DispatchSheetOpen.Set(true)
-	sh.SelectMobileTab(MobileTabSpaces)
-	if sh.DispatchSheetOpen.GetUntracked() {
-		t.Fatal("a tab should close the dispatch sheet")
+	sh.SelectMobileTab(MobileTabBots)
+	wantMobile(t, s, "bots tab", MobileTabBots, NavBotHub, false)
+	if sh.MobileBarHidden() {
+		t.Fatal("the list of bots should keep the tab bar")
 	}
-	if !s.SidebarOpen.GetUntracked() {
-		t.Fatal("Spaces should show the workspace list")
+	for sel, id := range map[*core.Signal[string]]string{s.Bots.SelectedBotID: "b1", s.Bots.SelectedGroupID: "g1"} {
+		sel.Set(id)
+		if !sh.MobileBarHidden() {
+			t.Fatal("an open bot or group should hide the tab bar, as a workspace does")
+		}
+		if !sh.MobileBack() || sel.GetUntracked() != "" {
+			t.Fatal("back on a bot or group should return to the list of bots")
+		}
+		wantMobile(t, s, "bot list", MobileTabBots, NavBotHub, false)
 	}
+	if !sh.MobileBack() {
+		t.Fatal("back from the list of bots should go somewhere")
+	}
+	wantMobile(t, s, "home", MobileTabHome, NavHome, false)
+}
+
+func TestMobileBackLeavesASettingsPageForTheTabList(t *testing.T) {
+	s := newMobileTestState(t)
+	sh := s.Shell
+	sh.SelectMobileTab(MobileTabSettings)
+	sh.OpenMoreDestination(NavSettings)
+	sh.MoreDetailOpen.Set(true)
+	wantMobile(t, s, "Settings page", MobileTabSettings, NavSettings, false)
+	if !sh.MobileBack() || !sh.MoreOpen.GetUntracked() {
+		t.Fatal("back on a Settings page should return to the Settings tab's list")
+	}
+	wantMobile(t, s, "Settings list", MobileTabSettings, NavSettings, false)
+	sh.MobileBack()
+	wantMobile(t, s, "home", MobileTabHome, NavHome, false)
 }

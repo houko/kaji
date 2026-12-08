@@ -339,7 +339,7 @@ func TestMCPPrimaryBotOrchestrationTools(t *testing.T) {
 		t.Fatalf("bot_group_create failed: %s", textOf(grpRes))
 	}
 	var grpOut struct {
-		Group   protocol.BotGroup        `json:"group"`
+		Group   protocol.BotGroup              `json:"group"`
 		Kickoff *protocol.BotGroupSendResponse `json:"kickoff"`
 	}
 	if err := json.Unmarshal([]byte(textOf(grpRes)), &grpOut); err != nil {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
 
@@ -137,7 +138,7 @@ func (s *AppState) ApplyProfile(p protocol.AgentProfile) {
 			ProviderOptions: p.ProviderOptions,
 		})
 	}
-	s.NotifyInfo("Applied profile: " + p.Name)
+	s.NotifyInfo(locales.ProfileApplied(s.Scope, p.Name))
 }
 
 // RefreshUsage fetches provider quota, token, and spend usage across all sources.
@@ -165,16 +166,52 @@ func (s *AppState) RefreshWorkflows() {
 	if cl == nil {
 		return
 	}
+	s.mu.Lock()
+	s.workflowsSeq++
+	seq, runMark := s.workflowsSeq, s.workflowRunSeq
+	s.mu.Unlock()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		wfs, _ := cl.ListWorkflows(ctx)
 		runs, _ := cl.ListWorkflowRuns(ctx, "", 30)
 		s.Scope.Post(func() {
+			s.mu.Lock()
+			latest := seq == s.workflowsSeq
+			newer := map[string]bool{}
+			for id, at := range s.workflowRunAt {
+				switch {
+				case at > runMark:
+					newer[id] = true
+				case latest:
+					// The loaded list already carries this state.
+					delete(s.workflowRunAt, id)
+				}
+			}
+			s.mu.Unlock()
+			if !latest {
+				return
+			}
 			s.Workflows.Set(wfs)
-			s.WorkflowRuns.Set(runs)
+			s.WorkflowRuns.Set(mergeLoadedWorkflowRuns(runs, s.WorkflowRuns.GetUntracked(), newer))
 		})
 	}()
+}
+
+// mergeLoadedWorkflowRuns is the run list loaded from the daemon with the runs in current that newer names kept as they are: a run pushed or started while the list loaded is newer than the loaded copy, or missing from it.
+func mergeLoadedWorkflowRuns(loaded, current []protocol.WorkflowRun, newer map[string]bool) []protocol.WorkflowRun {
+	merged := slices.Clone(loaded)
+	for _, cur := range current {
+		if !newer[cur.ID] {
+			continue
+		}
+		if i := slices.IndexFunc(merged, func(r protocol.WorkflowRun) bool { return r.ID == cur.ID }); i >= 0 {
+			merged[i] = cur
+		} else {
+			merged = append([]protocol.WorkflowRun{cur}, merged...)
+		}
+	}
+	return merged
 }
 
 // RefreshTunnelsAndHub loads tunnel states, hub hosts, push devices, and speech status. It may be called from any goroutine (daemon events and action goroutines call it); the selected workspace is read on the graph goroutine through Scope.Post.
@@ -210,6 +247,13 @@ func (s *AppState) refreshTunnelsAndHub() {
 
 // UpsertWorkflowRun inserts or updates a live workflow run from daemon push events.
 func (s *AppState) UpsertWorkflowRun(run protocol.WorkflowRun) {
+	s.mu.Lock()
+	s.workflowRunSeq++
+	if s.workflowRunAt == nil {
+		s.workflowRunAt = map[string]uint64{}
+	}
+	s.workflowRunAt[run.ID] = s.workflowRunSeq
+	s.mu.Unlock()
 	s.WorkflowRuns.Update(func(list []protocol.WorkflowRun) []protocol.WorkflowRun {
 		out := append([]protocol.WorkflowRun(nil), list...)
 		for i := range out {
@@ -276,14 +320,14 @@ func (s *AppState) ToggleVoiceDictation(cx *core.Scope) {
 			return
 		}
 		s.VoiceRecording.Set(true)
-		s.NotifyInfo("Voice dictation active (native speech unavailable on this target)")
+		s.NotifyInfo(locales.VoiceDictationFallback(s.Scope))
 		return
 	}
 	s.mu.Lock()
 	s.speechSession = sess
 	s.mu.Unlock()
 	s.VoiceRecording.Set(true)
-	s.NotifyInfo("Listening… speak into your microphone")
+	s.NotifyInfo(locales.VoiceListeningToast(s.Scope))
 }
 
 // SpeakText asks the daemon TTS engine (OpenAI TTS / macOS say / espeak) to speak text aloud,
@@ -304,12 +348,12 @@ func (s *AppState) SpeakText(text string) {
 		if res.AudioBase64 != "" {
 			wavBytes, derr := base64.StdEncoding.DecodeString(res.AudioBase64)
 			if derr != nil {
-				s.Scope.Post(func() { s.NotifyError("invalid TTS WAV payload: " + derr.Error()) })
+				s.Scope.Post(func() { s.NotifyError(locales.VoiceAudioInvalid(s.Scope, derr.Error())) })
 				return
 			}
 			s.Scope.Post(func() {
 				if perr := s.PlayWAVBytes(wavBytes); perr != nil {
-					s.NotifyError("audio playback: " + perr.Error())
+					s.NotifyError(locales.VoicePlaybackFailed(s.Scope, perr.Error()))
 				}
 			})
 		}
@@ -491,9 +535,21 @@ func (s *AppState) RewindAgentWithMode(agentID string, toSeq int64, mode string)
 			if restoreDraft != "" && s.SelectedAgentID.GetUntracked() == agentID && strings.TrimSpace(s.ComposerDraft.GetUntracked()) == "" {
 				s.ComposerDraft.Set(restoreDraft)
 			}
-			s.NotifyInfo("Rewound (" + mode + ")")
+			s.NotifyInfo(rewindDoneMessage(s.Scope, mode))
 		})
 	}()
+}
+
+// rewindDoneMessage names what a rewind in mode ("conversation", "files" or "both") restored.
+func rewindDoneMessage(cx *core.Scope, mode string) string {
+	switch mode {
+	case "conversation":
+		return locales.RewindDoneConversation(cx)
+	case "files":
+		return locales.RewindDoneFiles(cx)
+	default:
+		return locales.RewindDoneBoth(cx)
+	}
 }
 
 // SubagentsOf returns all child subagents spawned by parentAgentID.
@@ -513,7 +569,7 @@ func (s *AppState) SubagentsOf(parentAgentID string) []protocol.AgentSnapshot {
 // ConnectToHubHost switches the active live connection to a registered Hub ConnectedHost.
 func (s *AppState) ConnectToHubHost(h protocol.ConnectedHost) {
 	s.ConnectHost(hubHostEntry(h))
-	s.NotifyInfo("Switched host: " + h.Name)
+	s.NotifyInfo(locales.HostSwitched(s.Scope, h.Name))
 }
 
 // hubHostEntry is the host entry the app connects to a registered Hub ConnectedHost with: its WebSocket URL, or its relay with E2EE.

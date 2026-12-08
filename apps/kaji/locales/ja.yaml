@@ -60,6 +60,12 @@ hostConnecting:
   message: 接続中...
 hostDisconnected:
   message: 切断済み
+daemonNotConnected:
+  message: "デーモンに接続されていません"
+hostPairedFromLink:
+  message: "リンクから新しいホストをペアリングしました"
+hostSwitched:
+  message: "ホスト {name} に切り替えました"
 hostError:
   message: 接続エラー
 hostAdd:
@@ -142,6 +148,8 @@ agentRewind:
   message: 巻き戻し
 agentFork:
   message: フォーク
+agentForked:
+  message: "エージェントをフォークしました: {title}"
 agentArchive:
   message: アーカイブ
 titleRegenerate:
@@ -620,6 +628,16 @@ gitCreatePR:
   message: プルリクエストを作成
 gitChecks:
   message: チェック
+gitChecksFailedCount:
+  message: "{count, plural, other {チェック: # 件失敗}}"
+gitChecksRunningCount:
+  message: "{count, plural, other {チェック: # 件実行中}}"
+gitChecksPassedCount:
+  message: "{count, plural, other {チェック: # 件成功}}"
+gitPulledLatest:
+  message: 最新のコミットをプルしました
+gitPRCreated:
+  message: プルリクエストを作成しました
 explorerFiles:
   message: ファイル
 explorerChanges:
@@ -702,6 +720,8 @@ projectsShipPrompt:
   message: シッププロンプト
 projectsRemove:
   message: プロジェクトを削除
+projectsSaved:
+  message: プロジェクトを保存しました
 schedulesEmpty:
   message: スケジュールがありません
 schedulesCreate:
@@ -804,6 +824,14 @@ confirmArchiveTitle:
   message: ワークスペースをアーカイブしますか？
 confirmArchiveDirty:
   message: 未コミットの変更または未プッシュのコミットがあります。アーカイブすると worktree が削除されます。
+confirmArchiveDirtyFolder:
+  message: 未コミットの変更があります。アーカイブしてもフォルダとファイルはそのまま残ります。
+pairDeviceHost:
+  message: "ホスト: {host} · E2EE Noise NK"
+pairDeviceWaiting:
+  message: "デーモンのペアリング情報を待っています…"
+pairDeviceLinkCopied:
+  message: "ペアリングリンクをコピーしました"
 confirmDeleteTitle:
   message: 削除しますか？
 confirmDeleteDesc:
@@ -931,7 +959,7 @@ workflowsSubtitle:
 workflowsSaved:
   message: 保存済みワークフロー
 workflowsEmpty:
-  message: 保存済みのワークフローがありません。サンプルを読み込むか右側に YAML を入力してください。
+  message: 保存済みのワークフローがありません。サンプルを読み込むか YAML を入力してください。
 workflowsNewSample:
   message: サンプル YAML
 workflowsNewGateSample:
@@ -962,6 +990,8 @@ profilesPromptPlaceholder:
   message: システムプロンプト指示…
 profilesApply:
   message: 適用
+profileApplied:
+  message: "プロファイル {name} を適用しました"
 skillsTitle:
   message: 検出済みスキル
 skillsSubtitle:
@@ -970,6 +1000,8 @@ skillsEmpty:
   message: このワークスペースでスキルが見つかりませんでした。
 voiceTitle:
   message: 音声・ディクテーション・双方向会話
+voiceSettingsSaved:
+  message: 音声設定を保存しました
 voiceSubtitle:
   message: リアルタイム音声入力（OS ネイティブまたはマイク＋Whisper STT）と音声読み上げを設定します。
 voiceModeToggle:
@@ -1008,6 +1040,14 @@ pushSubtitle:
   message: 登録済みのモバイル Expo/Webhook 通知デバイスを管理し、テスト通知を送信します。
 pushSendTest:
   message: テスト通知を送信
+pushTestSent:
+  message: "{count, plural, =0 {テスト通知を受け取ったデバイスはありません} other {# 台のデバイスにテスト通知を送信しました}}"
+pushTestTitle:
+  message: "Kaji テスト"
+pushTestBody:
+  message: "プッシュ通知は正常に動作しています。"
+pushDeviceRegistered:
+  message: プッシュデバイスを登録しました
 pushDevicesEmpty:
   message: 登録済みのプッシュデバイスはありません。
 pluginsSettingsTitle:
@@ -1124,6 +1164,12 @@ rewindModeBoth:
   message: 会話とファイルの両方
 rewindConfirmBtn:
   message: 巻き戻しを実行
+rewindDoneConversation:
+  message: "会話を巻き戻しました"
+rewindDoneFiles:
+  message: "ファイルを巻き戻しました"
+rewindDoneBoth:
+  message: "会話とファイルを巻き戻しました"
 subagentsTitle:
   message: サブエージェント
 modelBrowserTitle:
@@ -1146,12 +1192,30 @@ paletteSnooze:
   message: "スヌーズ…"
 paletteNothingToRewind:
   message: "巻き戻せるプロンプトがありません"
+chatNothingToExport:
+  message: "書き出せる会話がありません"
+composerFreshConversation:
+  message: "新しい会話を始めました"
+composerHandedOff:
+  message: "{provider} に引き継ぎました"
+composerModeSet:
+  message: "モードを {mode} に設定しました"
+slashCommandRan:
+  message: "/{command} を実行しました"
 importSessionPlaceholder:
   message: タイトル・プロバイダー・パスで絞り込み…
 voiceOverlayTitle:
   message: リアルタイム音声セッション
 voiceStateListening:
   message: 聞き取り中…
+voiceListeningToast:
+  message: "聞き取り中…マイクに向かって話してください"
+voiceDictationFallback:
+  message: "音声入力をオンにしましたが、この環境ではネイティブの音声認識を使えません"
+voiceAudioInvalid:
+  message: "受信した音声データが無効です: {error}"
+voicePlaybackFailed:
+  message: "音声を再生できません: {error}"
 voiceStateThinking:
   message: 思考中…
 voiceStateSpeaking:
@@ -1196,10 +1260,16 @@ archiveDeleteWorktree:
   message: アーカイブして Worktree を削除
 archiveAnyway:
   message: それでもアーカイブ
+providerCustomAdded:
+  message: "カスタム ACP プロバイダー {provider} を追加しました"
 providerCustomBinary:
   message: バイナリパス上書き
 providerInstallRun:
   message: インストール / 更新
+providerInstallRunning:
+  message: "実行中: {command}"
+providerInstalled:
+  message: "{provider} をインストールしました"
 providerInstallOutput:
   message: インストールログ
 lightboxTitle:
@@ -1232,6 +1302,8 @@ archivedWorkspaceBanner:
   message: このワークスペースはアーカイブ済みです。復元すると作業を再開できます。
 actionUnarchive:
   message: ワークスペースを復元
+workspaceRestored:
+  message: "ワークスペース {title} を復元しました"
 chatFindPlaceholder:
   message: 会話内を検索…
 chatExportMarkdown:
@@ -1322,6 +1394,8 @@ explorerRevealFinder:
   message: ファイルマネージャーで表示
 chatDropFilesTitle:
   message: ファイルをドロップして添付
+chatFilesAttached:
+  message: "{count, plural, other {# 件のファイルを添付しました}}"
 chatDropFilesHint:
   message: 画像やソースファイルがアクティブなエージェントに添付されます
 navFleet:
@@ -1361,6 +1435,8 @@ fleetAdoptWinner:
   message: 勝者を採用・マージ
 fleetOpenLane:
   message: レーンを開く
+fleetArenaLaneCount:
+  message: "{count, plural, other {#レーン}}"
 cleanupFacetMerged:
   message: マージ済み
 cleanupFacetInactive:
@@ -1593,6 +1669,10 @@ sidebarNotices:
   message: "お知らせ"
 arenaTitle:
   message: 並列 Worktree アリーナ
+arenaPromptRequired:
+  message: "アリーナを開始するにはプロンプトを入力してください"
+arenaWorkspaceRequired:
+  message: "先にベースとなるワークスペースを作成または選択してください"
 arenaSubtitle:
   message: 1つのプロンプトを複数の独立した Git Worktree に同時配信し、差分を比較して最良の結果をマージします。
 arenaBaseRepo:
@@ -1603,6 +1683,10 @@ arenaAddSlot:
   message: レーンを追加
 arenaLaunchBtn:
   message: 並列レーンを起動
+arenaLaunched:
+  message: "{count, plural, other {#本の並列レーンを起動しました}}"
+workspaceEnvSaved:
+  message: ワークスペースの環境変数を保存しました
 browserDesignMode:
   message: デザインモード
 browserDesignHint:
@@ -2167,6 +2251,10 @@ sideChatNoAnswer:
   message: "サイドチャットにはまだ回答がありません"
 sideChatNeedsAgent:
   message: "サイドチャットを始めるにはエージェントを開いてください"
+compactNeedsAgent:
+  message: "会話を圧縮するにはエージェントを開いてください"
+connLocalNetworkDenied:
+  message: "ローカルネットワークへのアクセスがないため {host} に接続できません。「設定 > プライバシーとセキュリティ > ローカルネットワーク」で Kaji をオンにしてください。"
 sideChatAwaitingInput:
   message: "サイドチャットがあなたの回答を待っています"
 agentSplitOpen:
@@ -2291,6 +2379,8 @@ gitRenameBranch:
   message: ブランチ名を変更
 gitBranchRenamed:
   message: "ブランチ名を {branch} に変更しました"
+gitBranchSwitched:
+  message: "ブランチ {branch} に切り替えました"
 gitArchiveWorkspace:
   message: ワークスペースをアーカイブ
 gitShip:
@@ -2679,6 +2769,10 @@ fileChangedOnDisk:
   message: ディスク上で変更されました
 fileDeletedOnDisk:
   message: ファイルはディスク上から削除されました
+fileSaved:
+  message: "{path} を保存しました"
+filesSaved:
+  message: "{count, plural, other {# 件のファイルを保存しました}}"
 fileConflictDescription:
   message: ローカルの内容は保持されています。残すバージョンを選択してください。
 filePreservedDescription:
@@ -2709,6 +2803,12 @@ explorerDuplicate:
   message: 複製
 explorerDuplicated:
   message: "{path} として複製しました"
+explorerAttached:
+  message: "{name} を添付しました"
+explorerDeleted:
+  message: "{path} を削除しました"
+explorerRenamed:
+  message: "{path} に名前を変更しました"
 explorerFilterFiles:
   message: ファイルを絞り込み...
 explorerNoMatches:
@@ -3401,6 +3501,8 @@ composerSendAndNew:
   message: 送信して新しいエージェントを開始
 composerSendSteer:
   message: 実行中のターンに指示
+agentSteered:
+  message: "実行中のターンに指示しました"
 composerSteerQueued:
   message: 添付は実行中のターンに加えられないため、メッセージをキューに追加しました
 composerBackgroundStarted:
@@ -4018,6 +4120,10 @@ botsTabItems:
   message: アイテム
 botsTabMemory:
   message: メモリと Soul
+botsTabAccessShort:
+  message: "権限"
+botsTabMemoryShort:
+  message: "メモリ"
 botsTabAccess:
   message: コネクターと権限
 botsPause:
@@ -4028,6 +4134,8 @@ botsPausedBadge:
   message: 停止中
 botsLookAround:
   message: Look Around
+botsLookAroundDone:
+  message: "Look Around 完了：新しい提案 {new} 件、未対応 {open} 件"
 botsLookAroundTitle:
   message: Look Around の提案
 botsLookAroundEmpty:
@@ -4074,6 +4182,10 @@ botsMemoryTitle:
   message: メモリ (MEMORY.md)
 botsMemoryUpkeep:
   message: メモリ整理を実行
+botsMemoryUpkeepDone:
+  message: "メモリを整理しました"
+botsMemoryUpkeepTidy:
+  message: "メモリはすでに整理されています"
 botsMemoryUndo:
   message: 直前のメモリ変更を元に戻す
 botsTopicsTitle:
@@ -4192,6 +4304,20 @@ botsNewChat:
   message: 新しいチャット
 botsSpawnWorker:
   message: ワーカーを起動
+botsWorkerStart:
+  message: 開始
+botsLookingAround:
+  message: Look Around 実行中…
+botsDeleteTitle:
+  message: "{name} を削除しますか？"
+botsDeleteBotDetail:
+  message: アイテム、提案、コネクタ、アクセスルールが削除されます。フォルダはディスクに残ります。
+botsGroupDeleteDetail:
+  message: グループのチャット履歴が削除されます。メンバーのボットは残ります。
+botsGroupClearTitle:
+  message: チャット履歴を消去しますか？
+botsGroupClearDetail:
+  message: "{name} のすべてのメッセージが削除され、実行中の返信は停止します。"
 botsWorkerPromptPlaceholder:
   message: 独立 git worktree ワーカーへの作業内容...
 botsActiveWorkers:
@@ -4260,6 +4386,8 @@ dirSyncTarget:
   message: 同期先
 dirSyncRun:
   message: 同期
+dirSyncDone:
+  message: "{copied} 件コピー、{updated} 件更新しました"
 arenaSwitchProvider:
   message: プロバイダー切替
 arenaRemoveLane:
@@ -4388,6 +4516,8 @@ botsGroupTabMemory:
   message: 共有メモリ
 botsGroupTabSettings:
   message: 設定とメンバー
+botsGroupTabSettingsShort:
+  message: "設定"
 botsGroupReadOnlyLabel:
   message: 読み取り専用アーカイブ
 botsGroupReadOnlyDetail:
@@ -4420,3 +4550,51 @@ botsSettingsPrimaryBot:
   message: メインボット
 botsSettingsPrimaryNone:
   message: 未設定
+chatCopiedResponse:
+  message: 応答をコピーしました
+chatReadAloud:
+  message: 読み上げ
+chatForkFromHere:
+  message: ここからフォーク
+chatRewindToHere:
+  message: ここまで巻き戻す
+chatJumpToLatest:
+  message: 最新へ移動
+composerViewDiff:
+  message: 差分を表示
+workspaceResizePanes:
+  message: ワークスペースのペインのサイズを変更
+explorerCopyURL:
+  message: URL をコピー
+explorerEntryActions:
+  message: "{name} の操作"
+terminalInteractive:
+  message: 対話型ターミナル
+browserClearCapture:
+  message: キャプチャをクリア
+scriptsToggleValues:
+  message: 値の表示・非表示
+labelsDelete:
+  message: ラベルを削除
+schedulesNamePlaceholder:
+  message: 毎日のセキュリティレビュー
+schedulesPromptPlaceholder:
+  message: テストを実行して回帰を報告する
+botsGroupMemoryPlaceholder:
+  message: "# グループ共有メモリ\n\n- このグループのすべてのボットが共有する決定事項、規約、コンテキストを記録します。"
+projectsWorktreeSetupPlaceholder:
+  message: "例: npm install"
+usageStatusOk:
+  message: "正常"
+usageStatusUnavailable:
+  message: "利用不可"
+usageStatusError:
+  message: "エラー"
+usagePlanLocalHistory:
+  message: "ローカル履歴"
+usageErrorNoCredentials:
+  message: "このコンピューターでサインインしていません"
+usageErrorNotInstalled:
+  message: "未インストール"
+usageErrorNoQuota:
+  message: "使用量の上限が報告されていません"

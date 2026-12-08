@@ -211,7 +211,7 @@ func fieldDefaults(sp protocol.SavedPrompt, values map[string]string) map[string
 func (p *PromptsState) finish(form PromptForm) {
 	cl := p.app.Client()
 	if cl == nil {
-		p.app.NotifyError("Not connected to a daemon")
+		p.app.NotifyError(locales.DaemonNotConnected(p.app.Scope))
 		return
 	}
 	if form.Action == PromptInsert {

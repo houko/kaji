@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol/diffrank"
 	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm/kaji/packages/protocol/diffrank"
 )
 
 // fileOrderTimeout bounds the model's ordering of a diff, which the diff pane waits on in the background; past it the heuristic order stands.

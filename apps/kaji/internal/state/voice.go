@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/client"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -278,7 +279,7 @@ func (s *AppState) SendVoiceUtterance(text string) {
 	cl := s.Client()
 	ws := s.SelectedWorkspace()
 	if cl == nil || ws == nil {
-		s.NotifyError("Not connected to a daemon")
+		s.NotifyError(locales.DaemonNotConnected(s.Scope))
 		s.finishUtteranceUI()
 		return
 	}

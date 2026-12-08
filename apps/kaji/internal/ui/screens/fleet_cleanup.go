@@ -33,6 +33,11 @@ func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 		cx.Untrack(cl.Load)
 	})
 	rows := core.NewMemoFunc(cx, cl.Rows, nil)
+	compact := compactMemo(cx)
+	// wide keeps a column only where the table has the width for it; a phone's row folds them into its title cell.
+	wide := func(n core.Node) core.Node {
+		return core.Show{When: func() bool { return !compact.Get() }, Then: func(*core.Scope) core.Node { return n }}
+	}
 
 	facetChip := func(facet string, label func() string) core.Node {
 		on := func() bool { return slices.Contains(cl.Facets.Get(), facet) }
@@ -168,11 +173,11 @@ func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 			},
 			headerCell(func() string { return locales.CleanupColWorkspace(cx) }, 180, true),
 			headerCell(func() string { return locales.CleanupColVerdict(cx) }, cleanupColVerdict, false),
-			headerCell(func() string { return locales.CleanupColActivity(cx) }, cleanupColActivity, false),
-			headerCell(func() string { return locales.CleanupColSize(cx) }, cleanupColSize, false),
-			headerCell(func() string { return locales.CleanupColReclaimable(cx) }, cleanupColReclaimable, false),
-			headerCell(func() string { return locales.CleanupColGit(cx) }, 140, true),
-			headerCell(func() string { return locales.CleanupColReason(cx) }, 170, true),
+			wide(headerCell(func() string { return locales.CleanupColActivity(cx) }, cleanupColActivity, false)),
+			wide(headerCell(func() string { return locales.CleanupColSize(cx) }, cleanupColSize, false)),
+			wide(headerCell(func() string { return locales.CleanupColReclaimable(cx) }, cleanupColReclaimable, false)),
+			wide(headerCell(func() string { return locales.CleanupColGit(cx) }, 140, true)),
+			wide(headerCell(func() string { return locales.CleanupColReason(cx) }, 170, true)),
 		},
 	}
 
@@ -211,7 +216,7 @@ func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 					},
 					core.Each(rows.Get, func(c protocol.WorkspaceCleanupCandidate) string { return c.WorkspaceID },
 						func(cx *core.Scope, item func() protocol.WorkspaceCleanupCandidate, _ func() int) core.Node {
-							return cleanupRow(cx, app, item)
+							return cleanupRow(cx, app, item, compact.Get)
 						}),
 				},
 			},
@@ -219,7 +224,7 @@ func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-func cleanupRow(cx *core.Scope, app *state.AppState, item func() protocol.WorkspaceCleanupCandidate) core.Node {
+func cleanupRow(cx *core.Scope, app *state.AppState, item func() protocol.WorkspaceCleanupCandidate, compact func() bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	cl := app.Cleanup
 	id := item().WorkspaceID
@@ -242,6 +247,40 @@ func cleanupRow(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 	}
 	growCell := func(basis core.Points, children ...core.Node) core.Node {
 		return core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(basis), MinWidth: core.Pt(0), Gap: 2}, Children: children}
+	}
+	outcomeNode := func() core.Node {
+		return core.Show{
+			When: func() bool { _, ok := outcome(); return ok },
+			Then: func(cx *core.Scope) core.Node {
+				return core.View{
+					TestID: "cleanup-outcome-" + id,
+					Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap},
+					Children: []core.Node{
+						core.Text{
+							ContentFunc: func() string {
+								row, _ := outcome()
+								return cleanupOutcomeLabel(cx, row)
+							},
+							MaxLines:  3,
+							Style:     core.Style{FontSize: 11.5, FlexShrink: core.Shrink(1)},
+							StyleFunc: func() core.Style { return core.Style{Color: colors.Danger()} },
+						},
+						ui.Button{
+							TestID:   "cleanup-retry-" + id,
+							Icon:     lucide.RotateCw,
+							Variant:  ui.ButtonGhost,
+							Size:     ui.SizeSmall,
+							Disabled: cl.Running.Get,
+							TextFunc: func() string { return locales.CleanupRetry(cx) },
+							OnPress:  func() { cl.CleanUp([]string{item().WorkspaceID}) },
+						},
+					},
+				}
+			},
+		}
+	}
+	wide := func(n core.Node) core.Node {
+		return core.Show{When: func() bool { return !compact() }, Then: func(*core.Scope) core.Node { return n }}
 	}
 	return core.View{
 		TestID: "cleanup-row-" + id,
@@ -283,57 +322,48 @@ func cleanupRow(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 					Style:     core.Style{FontSize: 11.5},
 					StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 				},
+				core.Show{When: compact, Then: func(cx *core.Scope) core.Node {
+					return core.View{Style: core.Style{Gap: 2}, Children: []core.Node{
+						core.Text{
+							ContentFunc: func() string {
+								return strings.Join([]string{cleanupActivityLabel(cx, item().LastActivityAt), size(false), cleanupGitLabel(cx, item().Git)}, " · ")
+							},
+							MaxLines:  1,
+							Style:     core.Style{FontSize: 11.5},
+							StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+						},
+						core.Text{
+							ContentFunc: func() string { return cleanupReasonLabel(cx, item()) },
+							MaxLines:    2,
+							Style:       core.Style{FontSize: 12},
+							StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
+						},
+						outcomeNode(),
+					}}
+				}},
 			),
 			cell(cleanupColVerdict, ui.Badge{
 				TextFunc:    func() string { return cleanupActionLabel(cx, item().Action) },
 				VariantFunc: func() ui.BadgeVariant { return cleanupActionVariant(item().Action) },
 			}),
-			cell(cleanupColActivity, ui.Textf(func() string { return cleanupActivityLabel(cx, item().LastActivityAt) }, 12, ui.Regular, colors.Muted)),
-			cell(cleanupColSize, ui.Textf(func() string { return size(false) }, 12, ui.Regular, colors.Text)),
-			cell(cleanupColReclaimable, ui.Textf(func() string { return size(true) }, 12, ui.Regular, colors.Muted)),
-			growCell(140, core.Text{
+			wide(cell(cleanupColActivity, ui.Textf(func() string { return cleanupActivityLabel(cx, item().LastActivityAt) }, 12, ui.Regular, colors.Muted))),
+			wide(cell(cleanupColSize, ui.Textf(func() string { return size(false) }, 12, ui.Regular, colors.Text))),
+			wide(cell(cleanupColReclaimable, ui.Textf(func() string { return size(true) }, 12, ui.Regular, colors.Muted))),
+			wide(growCell(140, core.Text{
 				ContentFunc: func() string { return cleanupGitLabel(cx, item().Git) },
 				MaxLines:    2,
 				Style:       core.Style{FontSize: 12},
 				StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
-			}),
-			growCell(170,
+			})),
+			wide(growCell(170,
 				core.Text{
 					ContentFunc: func() string { return cleanupReasonLabel(cx, item()) },
 					MaxLines:    2,
 					Style:       core.Style{FontSize: 12},
 					StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 				},
-				core.Show{
-					When: func() bool { _, ok := outcome(); return ok },
-					Then: func(cx *core.Scope) core.Node {
-						return core.View{
-							TestID: "cleanup-outcome-" + id,
-							Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap},
-							Children: []core.Node{
-								core.Text{
-									ContentFunc: func() string {
-										row, _ := outcome()
-										return cleanupOutcomeLabel(cx, row)
-									},
-									MaxLines:  3,
-									Style:     core.Style{FontSize: 11.5, FlexShrink: core.Shrink(1)},
-									StyleFunc: func() core.Style { return core.Style{Color: colors.Danger()} },
-								},
-								ui.Button{
-									TestID:   "cleanup-retry-" + id,
-									Icon:     lucide.RotateCw,
-									Variant:  ui.ButtonGhost,
-									Size:     ui.SizeSmall,
-									Disabled: cl.Running.Get,
-									TextFunc: func() string { return locales.CleanupRetry(cx) },
-									OnPress:  func() { cl.CleanUp([]string{item().WorkspaceID}) },
-								},
-							},
-						}
-					},
-				},
-			),
+				outcomeNode(),
+			)),
 		},
 	}
 }

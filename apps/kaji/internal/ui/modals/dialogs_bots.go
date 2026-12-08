@@ -509,7 +509,6 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 									core.Show{
 										When: func() bool { return app.Bots.ImportPlan.Get() != nil },
 										Then: func(cx *core.Scope) core.Node {
-											plan := app.Bots.ImportPlan.Get()
 											return core.View{
 												TestID: "bot-import-preview",
 												Style:  core.Style{Padding: core.All(12), CornerRadius: 10, BorderWidth: 1, Gap: 8},
@@ -543,6 +542,8 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 																Size:     ui.SizeSmall,
 																Busy:     app.Bots.Busy.Get,
 																OnPress: func() {
+																	// Read the plan at press time: a re-scan replaces it while this preview stays mounted.
+																	plan := app.Bots.ImportPlan.GetUntracked()
 																	if plan == nil {
 																		return
 																	}

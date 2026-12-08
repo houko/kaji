@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
 
@@ -31,7 +32,7 @@ func (s *AppState) StartWorkspaceFromPR(pr protocol.PullRequestInfo) {
 	go func() {
 		cl := s.WaitClient(5 * time.Second)
 		if cl == nil {
-			s.Scope.Post(func() { s.NotifyError("Not connected to daemon") })
+			s.Scope.Post(func() { s.NotifyError(locales.DaemonNotConnected(s.Scope)) })
 			return
 		}
 		// Fetching a PR head (and a fork's branch) can take far longer than a local branch-off.

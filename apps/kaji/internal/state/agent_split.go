@@ -303,7 +303,7 @@ func (s *AppState) sendSplitPrompt(text string, how sendMode) {
 		return
 	}
 	if s.Client() == nil {
-		s.NotifyError("Not connected to a daemon")
+		s.NotifyError(locales.DaemonNotConnected(s.Scope))
 		return
 	}
 	if strings.HasPrefix(text, "/") && s.handleSplitSlashCommand(agentID, text) {

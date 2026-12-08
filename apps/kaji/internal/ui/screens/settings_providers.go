@@ -14,7 +14,14 @@ import (
 )
 
 // providerDetailDialog shows one provider's enablement, model curation, catalog refresh, update check/update, diagnostics and removal (Paseo provider-settings/internal/provider-detail.tsx).
-func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.Signal[string]) core.Node {
+// providerActions are the provider list's install and custom-path actions, which a phone reaches from the provider's details instead of its row.
+type providerActions struct {
+	install    func(id string)
+	editBinary func(id string)
+}
+
+func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.Signal[string], actions providerActions) core.Node {
+	compact := compactMemo(cx)
 	colors := ui.ColorsOf(cx)
 	busy := core.NewSignal(cx, "")
 	status := core.NewSignal(cx, "")
@@ -78,7 +85,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 			parts = append(parts, "extends "+p.Extends)
 		}
 		if p.BinaryPath != "" {
-			parts = append(parts, p.BinaryPath)
+			parts = append(parts, tildePath(p.BinaryPath))
 		}
 		if p.Version != "" {
 			parts = append(parts, p.Version)
@@ -133,7 +140,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 			}
 			return core.Style{}
 		},
-		Open:   func() bool { return providerID.Get() != "" && entry() != nil },
+		Open: func() bool { return providerID.Get() != "" && entry() != nil },
 		TitleFunc: func() string {
 			if p := entry(); p != nil && p.Label != "" {
 				return p.Label
@@ -203,6 +210,26 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 					core.View{
 						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
 						Children: []core.Node{
+							core.Show{
+								When: func() bool { p := entry(); return compact.Get() && p != nil && p.InstallCommand != "" },
+								Then: func(cx *core.Scope) core.Node {
+									return actionButton("provider-detail-install-btn", lucide.Download, func() string { return locales.ProviderInstallRun(cx) }, func() {
+										id := providerID.GetUntracked()
+										close()
+										actions.install(id)
+									})
+								},
+							},
+							core.Show{
+								When: compact.Get,
+								Then: func(cx *core.Scope) core.Node {
+									return actionButton("provider-detail-binary-btn", lucide.Settings, func() string { return locales.ProviderCustomBinary(cx) }, func() {
+										id := providerID.GetUntracked()
+										close()
+										actions.editBinary(id)
+									})
+								},
+							},
 							actionButton("provider-refresh-btn", lucide.RefreshCw, func() string { return locales.ProviderRefresh(cx) }, func() {
 								id := providerID.GetUntracked()
 								busy.Set("refresh")

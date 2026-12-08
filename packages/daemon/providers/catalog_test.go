@@ -358,6 +358,8 @@ func TestClaudeCommandsSkillsAndSettingsModels(t *testing.T) {
 }
 
 func TestRegistryProviderProfiles(t *testing.T) {
+	// Listing snapshots would otherwise start catalog probes of every built-in CLI installed on this machine (`opencode serve`, `codex app-server`, ...).
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	fakeClaude := writeHelperWrapper(t, "claude")
 	cfg := protocol.DaemonConfig{Providers: map[string]protocol.ProviderUserConf{
 		"zai": {
@@ -382,6 +384,7 @@ func TestRegistryProviderProfiles(t *testing.T) {
 		"plain-config": {BinaryPath: "/nonexistent"},
 	}}
 	r := NewRegistry(cfg)
+	t.Cleanup(r.Close)
 	snaps := r.Snapshots(context.Background())
 	var order []string
 	byID := map[string]protocol.ProviderSnapshotEntry{}

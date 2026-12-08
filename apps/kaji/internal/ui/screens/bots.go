@@ -11,7 +11,6 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -113,58 +112,51 @@ func botAgentStatusLabel(cx *core.Scope, st protocol.AgentStatus) string {
 // BotsScreen renders the Orca Bots shell header plus either the selected Bot workspace,
 // the selected Bot Group chat, the Bots Hub directory (when bots/groups exist), or the empty welcome screen.
 func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
-	isCompact := core.NewMemo(cx, func() bool {
-		w := cx.Env().Window().Width
-		return w > 0 && w < theme.CompactBreakpoint
-	})
-	headerTitle := func() string {
-		return locales.BotsSectionTitle(cx)
-	}
+	compact := compactMemo(cx)
+	confirms := botsConfirms{deleteBot: core.NewSignal(cx, ""), group: core.NewSignal(cx, groupConfirm{})}
 	headerTrailing := core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+		// On a compact layout the header's back returns from a bot or group to the list (state.MobileBack).
 		Children: []core.Node{
-			core.Show{
-				When: func() bool {
-					return isCompact.Get() && (app.Bots.SelectedBot() != nil || app.Bots.SelectedGroup() != nil)
-				},
-				Then: func(cx *core.Scope) core.Node {
-					return ui.Button{
-						TestID:   "bot-hub-back-btn",
-						TextFunc: func() string { return locales.BotsAllBots(cx) },
-						Variant:  ui.ButtonGhost,
-						Size:     ui.SizeSmall,
-						OnPress: func() {
-							app.Bots.SelectedBotID.Set("")
-							app.Bots.SelectedGroupID.Set("")
-						},
-					}
-				},
-			},
 			core.Show{
 				When: func() bool {
 					return app.Bots.SelectedBot() == nil && app.Bots.SelectedGroup() == nil
 				},
 				Then: func(cx *core.Scope) core.Node {
-					return core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-						Children: []core.Node{
-							ui.Button{
-								TestID:   "bots-header-new-group-btn",
-								TextFunc: func() string { return locales.BotsNewGroup(cx) },
-								Variant:  ui.ButtonSecondary,
-								Size:     ui.SizeSmall,
-								OnPress:  func() { app.Bots.NewBotGroupOpen.Set(true) },
-							},
-							ui.Button{
-								TestID:   "bots-header-new-btn",
-								TextFunc: func() string { return locales.BotsNewBot(cx) },
-								Variant:  ui.ButtonPrimary,
-								Size:     ui.SizeSmall,
-								OnPress:  func() { app.Bots.OpenNewBot("templates") },
-							},
+					return core.Show{
+						When: compact.Get,
+						Then: func(cx *core.Scope) core.Node { return botsPhoneAddMenu(cx, app) },
+						Else: func(cx *core.Scope) core.Node {
+							return core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+								Children: []core.Node{
+									ui.Button{
+										TestID:   "bots-header-new-group-btn",
+										TextFunc: func() string { return locales.BotsNewGroup(cx) },
+										Variant:  ui.ButtonSecondary,
+										Size:     ui.SizeSmall,
+										OnPress:  func() { app.Bots.NewBotGroupOpen.Set(true) },
+									},
+									ui.Button{
+										TestID:   "bots-header-new-btn",
+										TextFunc: func() string { return locales.BotsNewBot(cx) },
+										Variant:  ui.ButtonPrimary,
+										Size:     ui.SizeSmall,
+										OnPress:  func() { app.Bots.OpenNewBot("templates") },
+									},
+								},
+							}
 						},
 					}
 				},
+			},
+			core.Show{
+				When: func() bool { return compact.Get() && app.Bots.SelectedGroup() != nil },
+				Then: func(cx *core.Scope) core.Node { return botGroupPhoneMenu(cx, app, confirms) },
+			},
+			core.Show{
+				When: func() bool { return compact.Get() && app.Bots.SelectedGroup() == nil && app.Bots.SelectedBot() != nil },
+				Then: func(cx *core.Scope) core.Node { return botPhoneMenu(cx, app, confirms) },
 			},
 		},
 	}
@@ -173,18 +165,24 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 		TestID: "screen-bots",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			screenHeader(cx, app, lucide.Bot, headerTitle, headerTrailing),
+			screenHeader(cx, app, lucide.Bot, botsPhoneTitle(cx, app, compact), headerTrailing),
 			core.Show{
 				When: func() bool { return app.Bots.SelectedGroup() != nil },
-				Then: func(cx *core.Scope) core.Node { return botGroupScreen(cx, app) },
+				Then: func(cx *core.Scope) core.Node { return botGroupScreen(cx, app, compact, confirms.group) },
 				Else: func(cx *core.Scope) core.Node {
 					return core.Show{
 						When: func() bool { return app.Bots.SelectedBot() != nil },
-						Then: func(cx *core.Scope) core.Node { return botWorkspaceScreen(cx, app) },
+						Then: func(cx *core.Scope) core.Node { return botWorkspaceScreen(cx, app, compact, confirms.deleteBot) },
 						Else: func(cx *core.Scope) core.Node {
 							return core.Show{
 								When: func() bool { return len(app.Bots.Bots.Get()) > 0 || len(app.Bots.Groups.Get()) > 0 },
-								Then: func(cx *core.Scope) core.Node { return botsHubListScreen(cx, app) },
+								Then: func(cx *core.Scope) core.Node {
+									return core.Show{
+										When: compact.Get,
+										Then: func(cx *core.Scope) core.Node { return botsHubPhoneList(cx, app) },
+										Else: func(cx *core.Scope) core.Node { return botsHubListScreen(cx, app) },
+									}
+								},
 								Else: func(cx *core.Scope) core.Node { return botsEmptyScreen(cx, app) },
 							}
 						},
@@ -369,7 +367,7 @@ func botsEmptyScreen(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-func botWorkspaceScreen(cx *core.Scope, app *state.AppState) core.Node {
+func botWorkspaceScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[bool], confirmDeleteID *core.Signal[string]) core.Node {
 	colors := ui.ColorsOf(cx)
 
 	tabBtn := func(tab state.BotTab, labelFn func() string, badgeFn func() int) core.Node {
@@ -436,176 +434,218 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState) core.Node {
 		TestID: "bot-workspace",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			// Header
-			core.View{
-				TestID: "bot-header",
-				Style:  core.Style{Padding: core.Edges{Top: 16, Bottom: 0}, Borders: core.Edges{Bottom: 1}},
-				StyleFunc: func() core.Style {
-					return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+			ui.AlertDialog{
+				TestID: "bot-delete-dialog",
+				Open:   func() bool { return confirmDeleteID.Get() != "" },
+				TitleFunc: func() string {
+					name := ""
+					for _, b := range app.Bots.Bots.Get() {
+						if b.ID == confirmDeleteID.Get() {
+							name = b.Name
+						}
+					}
+					return locales.BotsDeleteTitle(cx, name)
 				},
-				Children: []core.Node{
-					core.View{
-						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(880), AlignSelf: core.AlignCenter, Padding: core.Edges{Right: 24, Left: 24}, Gap: 10},
+				DescriptionFunc: func() string { return locales.BotsDeleteBotDetail(cx) },
+				OnOpenChange: func(open bool, _ base.Reason) {
+					if !open {
+						confirmDeleteID.Set("")
+					}
+				},
+				Actions: []ui.AlertAction{
+					{TextFunc: func() string { return locales.ActionCancel(cx) }, Role: core.AlertCancel, Variant: ui.ButtonGhost, OnPress: func() { confirmDeleteID.Set("") }},
+					{
+						TestID:   "bot-delete-confirm",
+						TextFunc: func() string { return locales.ActionDelete(cx) },
+						Role:     core.AlertDestructive,
+						OnPress: func() {
+							id := confirmDeleteID.GetUntracked()
+							confirmDeleteID.Set("")
+							app.Bots.DeleteBot(id, false)
+						},
+					},
+				},
+			},
+			// Header: the desktop's name, badges and actions over its tabs; a phone titles the navigation bar and keeps the actions under ⋯ (botPhoneMenu).
+			core.Show{
+				When: compact.Get,
+				Then: func(cx *core.Scope) core.Node { return botPhoneTabs(cx, app) },
+				Else: func(cx *core.Scope) core.Node {
+					return core.View{
+						TestID: "bot-header",
+						Style:  core.Style{Padding: core.Edges{Top: 16, Bottom: 0}, Borders: core.Edges{Bottom: 1}},
+						StyleFunc: func() core.Style {
+							return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+						},
 						Children: []core.Node{
 							core.View{
-								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 12},
+								Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(880), AlignSelf: core.AlignCenter, Padding: core.Edges{Right: 24, Left: 24}, Gap: 10},
 								Children: []core.Node{
 									core.View{
-										Style: core.Style{Gap: 3, FlexGrow: 1, MinWidth: core.Pt(200)},
+										Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 12},
 										Children: []core.Node{
 											core.View{
-												Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8},
+												Style: core.Style{Gap: 3, FlexGrow: 1, MinWidth: core.Pt(200)},
 												Children: []core.Node{
-													ui.Icon(lucide.Bot, 18, colors.Accent),
-													core.Text{
-														TestID: "bot-header-name",
-														ContentFunc: func() string {
-															if b := app.Bots.SelectedBot(); b != nil {
-																return b.Name
-															}
-															return ""
-														},
-														Style:     core.Style{FontSize: 18, FontWeight: core.FontWeightSemibold},
-														StyleFunc: ui.Colored(colors.Text),
-													},
-													core.Text{
-														ContentFunc: func() string {
-															if b := app.Bots.SelectedBot(); b != nil {
-																return "@" + b.Handle
-															}
-															return ""
-														},
-														Style:     core.Style{FontSize: 13},
-														StyleFunc: ui.Colored(colors.Faint),
-													},
-													core.Show{
-														When: func() bool {
-															b := app.Bots.SelectedBot()
-															return b != nil && b.IsPrimary
-														},
-														Then: func(cx *core.Scope) core.Node {
-															return ui.Badge{
-																TestID:   "bot-header-primary-badge",
-																TextFunc: func() string { return locales.BotsPrimaryBadge(cx) },
-																Variant:  ui.BadgeAccent,
-															}
-														},
-													},
-													core.Show{
-														When: func() bool {
-															b := app.Bots.SelectedBot()
-															return b != nil && b.Provider != ""
-														},
-														Then: func(cx *core.Scope) core.Node {
-															return ui.Badge{
-																TestID: "bot-header-provider-badge",
-																TextFunc: func() string {
-																	b := app.Bots.SelectedBot()
-																	if b == nil {
-																		return ""
+													core.View{
+														Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8},
+														Children: []core.Node{
+															ui.Icon(lucide.Bot, 18, colors.Accent),
+															core.Text{
+																TestID: "bot-header-name",
+																ContentFunc: func() string {
+																	if b := app.Bots.SelectedBot(); b != nil {
+																		return b.Name
 																	}
-																	label := b.Provider
-																	if p := app.ProviderByID(b.Provider); p != nil && p.Label != "" {
-																		label = p.Label
-																	}
-																	if b.Model != "" {
-																		return label + " · " + b.Model
-																	}
-																	return label
+																	return ""
 																},
-															}
+																Style:     core.Style{FontSize: 18, FontWeight: core.FontWeightSemibold},
+																StyleFunc: ui.Colored(colors.Text),
+															},
+															core.Text{
+																ContentFunc: func() string {
+																	if b := app.Bots.SelectedBot(); b != nil {
+																		return "@" + b.Handle
+																	}
+																	return ""
+																},
+																Style:     core.Style{FontSize: 13},
+																StyleFunc: ui.Colored(colors.Faint),
+															},
+															core.Show{
+																When: func() bool {
+																	b := app.Bots.SelectedBot()
+																	return b != nil && b.IsPrimary
+																},
+																Then: func(cx *core.Scope) core.Node {
+																	return ui.Badge{
+																		TestID:   "bot-header-primary-badge",
+																		TextFunc: func() string { return locales.BotsPrimaryBadge(cx) },
+																		Variant:  ui.BadgeAccent,
+																	}
+																},
+															},
+															core.Show{
+																When: func() bool {
+																	b := app.Bots.SelectedBot()
+																	return b != nil && b.Provider != ""
+																},
+																Then: func(cx *core.Scope) core.Node {
+																	return ui.Badge{
+																		TestID: "bot-header-provider-badge",
+																		TextFunc: func() string {
+																			b := app.Bots.SelectedBot()
+																			if b == nil {
+																				return ""
+																			}
+																			label := b.Provider
+																			if p := app.ProviderByID(b.Provider); p != nil && p.Label != "" {
+																				label = p.Label
+																			}
+																			if b.Model != "" {
+																				return label + " · " + b.Model
+																			}
+																			return label
+																		},
+																	}
+																},
+															},
+															core.Show{
+																When: func() bool {
+																	b := app.Bots.SelectedBot()
+																	return b != nil && b.Paused
+																},
+																Then: func(cx *core.Scope) core.Node {
+																	return ui.Badge{
+																		TestID:   "bot-paused-badge",
+																		TextFunc: func() string { return locales.BotsPausedBadge(cx) },
+																		Variant:  ui.BadgeWarn,
+																	}
+																},
+															},
 														},
 													},
-													core.Show{
-														When: func() bool {
-															b := app.Bots.SelectedBot()
-															return b != nil && b.Paused
-														},
-														Then: func(cx *core.Scope) core.Node {
-															return ui.Badge{
-																TestID:   "bot-paused-badge",
-																TextFunc: func() string { return locales.BotsPausedBadge(cx) },
-																Variant:  ui.BadgeWarn,
+													core.Text{
+														ContentFunc: func() string {
+															if b := app.Bots.SelectedBot(); b != nil {
+																return b.Purpose
 															}
+															return ""
 														},
+														MaxLines:  2,
+														Style:     core.Style{FontSize: 12.5},
+														StyleFunc: ui.Colored(colors.Muted),
 													},
 												},
 											},
-											core.Text{
-												ContentFunc: func() string {
-													if b := app.Bots.SelectedBot(); b != nil {
-														return b.Purpose
-													}
-													return ""
+											core.View{
+												Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
+												Children: []core.Node{
+													ui.Button{
+														TestID:   "bot-look-around-btn",
+														TextFunc: func() string { return locales.BotsLookAround(cx) },
+														Variant:  ui.ButtonSecondary,
+														Size:     ui.SizeSmall,
+														Busy: func() bool {
+															b := app.Bots.SelectedBot()
+															return b != nil && app.Bots.LookAroundRunning(b.ID)
+														},
+														BusyLabelFunc: func() string { return locales.BotsLookingAround(cx) },
+														OnPress: func() {
+															if b := app.Bots.SelectedBot(); b != nil {
+																app.Bots.RunLookAround(b.ID)
+															}
+														},
+													},
+													ui.Button{
+														TestID: "bot-pause-toggle-btn",
+														TextFunc: func() string {
+															if b := app.Bots.SelectedBot(); b != nil && b.Paused {
+																return locales.BotsResume(cx)
+															}
+															return locales.BotsPause(cx)
+														},
+														Variant: ui.ButtonSecondary,
+														Size:    ui.SizeSmall,
+														OnPress: func() {
+															if b := app.Bots.SelectedBot(); b != nil {
+																next := !b.Paused
+																app.Bots.UpdateBot(protocol.BotUpdateRequest{BotID: b.ID, Paused: &next})
+															}
+														},
+													},
+													ui.IconButton{
+														TestID:    "bot-delete-btn",
+														Icon:      lucide.Trash,
+														LabelFunc: func() string { return locales.ActionDelete(cx) },
+														OnPress: func() {
+															if b := app.Bots.SelectedBot(); b != nil {
+																confirmDeleteID.Set(b.ID)
+															}
+														},
+													},
 												},
-												MaxLines:  2,
-												Style:     core.Style{FontSize: 12.5},
-												StyleFunc: ui.Colored(colors.Muted),
 											},
 										},
 									},
 									core.View{
-										Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
+										Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 4},
 										Children: []core.Node{
-											ui.Button{
-												TestID:   "bot-look-around-btn",
-												TextFunc: func() string { return locales.BotsLookAround(cx) },
-												Variant:  ui.ButtonSecondary,
-												Size:     ui.SizeSmall,
-												Busy:     app.Bots.LookAroundBusy.Get,
-												OnPress: func() {
-													if b := app.Bots.SelectedBot(); b != nil {
-														app.Bots.RunLookAround(b.ID)
-													}
-												},
-											},
-											ui.Button{
-												TestID: "bot-pause-toggle-btn",
-												TextFunc: func() string {
-													if b := app.Bots.SelectedBot(); b != nil && b.Paused {
-														return locales.BotsResume(cx)
-													}
-													return locales.BotsPause(cx)
-												},
-												Variant: ui.ButtonSecondary,
-												Size:    ui.SizeSmall,
-												OnPress: func() {
-													if b := app.Bots.SelectedBot(); b != nil {
-														next := !b.Paused
-														app.Bots.UpdateBot(protocol.BotUpdateRequest{BotID: b.ID, Paused: &next})
-													}
-												},
-											},
-											ui.IconButton{
-												TestID:    "bot-delete-btn",
-												Icon:      lucide.Trash,
-												LabelFunc: func() string { return locales.ActionDelete(cx) },
-												OnPress: func() {
-													if b := app.Bots.SelectedBot(); b != nil {
-														app.Bots.DeleteBot(b.ID, false)
-													}
-												},
-											},
+											tabBtn(state.BotTabHome, func() string { return locales.BotsTabHome(cx) }, nil),
+											tabBtn(state.BotTabItems, func() string { return locales.BotsTabItems(cx) }, func() int {
+												if b := app.Bots.SelectedBot(); b != nil {
+													return b.NeedsYouCount
+												}
+												return 0
+											}),
+											tabBtn(state.BotTabMemory, func() string { return locales.BotsTabMemory(cx) }, nil),
+											tabBtn(state.BotTabAccess, func() string { return locales.BotsTabAccess(cx) }, nil),
 										},
 									},
-								},
-							},
-							core.View{
-								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 4},
-								Children: []core.Node{
-									tabBtn(state.BotTabHome, func() string { return locales.BotsTabHome(cx) }, nil),
-									tabBtn(state.BotTabItems, func() string { return locales.BotsTabItems(cx) }, func() int {
-										if b := app.Bots.SelectedBot(); b != nil {
-											return b.NeedsYouCount
-										}
-										return 0
-									}),
-									tabBtn(state.BotTabMemory, func() string { return locales.BotsTabMemory(cx) }, nil),
-									tabBtn(state.BotTabAccess, func() string { return locales.BotsTabAccess(cx) }, nil),
 								},
 							},
 						},
-					},
+					}
 				},
 			},
 
@@ -614,7 +654,8 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState) core.Node {
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 				Children: []core.Node{
 					core.View{
-						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(880), AlignSelf: core.AlignCenter, Padding: core.Edges{Top: 20, Right: 24, Bottom: 72, Left: 24}, Gap: 20},
+						Style:     core.Style{Width: core.Pct(100), MaxWidth: core.Pt(880), AlignSelf: core.AlignCenter, Gap: 20},
+						StyleFunc: compactPadding(compact, core.Edges{Top: 20, Right: 24, Bottom: 72, Left: 24}),
 						Children: []core.Node{
 							core.Show{
 								When: func() bool { return app.Bots.ActiveTab.Get() == state.BotTabHome },
@@ -838,7 +879,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 											},
 											ui.Button{
 												TestID:   "bot-worker-spawn-btn",
-												TextFunc: func() string { return locales.BotsSpawnWorker(cx) },
+												TextFunc: func() string { return locales.BotsWorkerStart(cx) },
 												Variant:  ui.ButtonPrimary,
 												Size:     ui.SizeSmall,
 												Busy:     app.Bots.WorkerBusy.Get,
@@ -1565,9 +1606,12 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 		TestID: "bot-memory-tab",
 		Style:  core.Style{Gap: 16},
 		Children: []core.Node{
-			// Disk folder path indicator
+			// Disk folder path indicator; a phone has no access to the folder.
 			core.Show{
 				When: func() bool {
+					if cx.Env().Idiom() == core.IdiomPhone {
+						return false
+					}
 					s := app.Bots.Memory.Get()
 					return s != nil && s.Dir != ""
 				},
@@ -1794,10 +1838,10 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)},
 								Children: []core.Node{
 									ui.Input{
-										TestID:          "bot-topic-content",
-										Value:           topicBody.Get,
-										OnChange:        topicBody.Set,
-										OnSubmit:        func(string) {
+										TestID:   "bot-topic-content",
+										Value:    topicBody.Get,
+										OnChange: topicBody.Set,
+										OnSubmit: func(string) {
 											if b := app.Bots.SelectedBot(); b != nil && strings.TrimSpace(topicSlug.GetUntracked()) != "" {
 												app.Bots.SaveTopic(b.ID, topicSlug.GetUntracked(), topicBody.GetUntracked())
 												topicSlug.Set("")
@@ -1904,10 +1948,10 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)},
 								Children: []core.Node{
 									ui.Input{
-										TestID:          "bot-skill-content",
-										Value:           skillBody.Get,
-										OnChange:        skillBody.Set,
-										OnSubmit:        func(string) {
+										TestID:   "bot-skill-content",
+										Value:    skillBody.Get,
+										OnChange: skillBody.Set,
+										OnSubmit: func(string) {
 											if b := app.Bots.SelectedBot(); b != nil && strings.TrimSpace(skillSlug.GetUntracked()) != "" {
 												app.Bots.SaveSkill(b.ID, skillSlug.GetUntracked(), skillBody.GetUntracked())
 												skillSlug.Set("")
@@ -1954,13 +1998,15 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 	accessPrincipal := core.NewSignal(cx, "")
 	accessName := core.NewSignal(cx, "")
 
+	// Reset the drafts only when another bot is selected: tracking the whole bot list would wipe an unsaved edit whenever any bot changes (a pause, a Look Around run, a needs-you count).
 	cx.Effect(func() {
-		if b := app.Bots.SelectedBot(); b != nil {
-			cx.Untrack(func() {
+		app.Bots.SelectedBotID.Get()
+		cx.Untrack(func() {
+			if b := app.Bots.SelectedBot(); b != nil {
 				nameDraft.Set(b.Name)
 				purposeDraft.Set(b.Purpose)
-			})
-		}
+			}
+		})
 	})
 
 	saveProfile := func() {
@@ -2352,7 +2398,9 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 														},
 													},
 													ui.Switch{
-														Checked: func() bool { return item().Enabled },
+														TestID:    "bot-connector-enabled-" + c0.ID,
+														LabelFunc: func() string { return strings.ToUpper(string(item().Kind)) + " " + locales.ProviderEnabled(cx) },
+														Checked:   func() bool { return item().Enabled },
 														OnChange: func(v bool) {
 															cp := item()
 															cp.Enabled = v
@@ -2527,6 +2575,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 														StyleFunc: ui.Colored(colors.Text),
 													},
 													ui.IconButton{
+														TestID:    "bot-access-rule-delete-" + r.ID,
 														Icon:      lucide.Trash,
 														LabelFunc: func() string { return locales.ActionDelete(cx) },
 														OnPress: func() {

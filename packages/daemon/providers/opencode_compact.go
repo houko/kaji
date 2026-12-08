@@ -25,10 +25,11 @@ func (o *OpenCodeProvider) Compact(ctx context.Context, req CompactRequest, sink
 	if strings.ToLower(strings.TrimSpace(os.Getenv("KAJI_OPENCODE_TRANSPORT"))) == "cli" || usesPluginLaunch(req.TurnRequest) {
 		return TurnResult{}, ErrCompactionUnsupported
 	}
-	baseURL, err := o.ensureServer(ctx, req.Launch)
+	baseURL, release, err := o.ensureServer(ctx, req.Launch)
 	if err != nil {
 		return TurnResult{}, err
 	}
+	defer release()
 	sessionID := req.Resume.SessionID
 	result := TurnResult{Persistence: &protocol.AgentPersistenceHandle{Provider: "opencode", SessionID: sessionID}}
 	providerID, modelID, ok := opencodeModelRef(req.Model)

@@ -1,0 +1,381 @@
+//go:build !js
+
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/shell"
+	"github.com/yldm/kaji/packages/daemon/server"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// startShellNavApp starts the app against a fresh daemon and hands back the window's state, so the walk can check what each press changed.
+func startShellNavApp(t *testing.T, w, h core.Points, extra ...nsgotest.Option) (*nsgotest.App, *server.Daemon, func() *state.AppState) {
+	t.Helper()
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	var st *state.AppState
+	opts := append([]nsgotest.Option{nsgotest.Size(w, h), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}), englishStorage(nil)}, extra...)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+		return shell.Root{App: st}
+	}, opts...)
+	return app, d, func() *state.AppState { return st }
+}
+
+// TestKajiAcceptShellNavigation walks the app shell end to end: the empty sidebar, Home, the workspace list and its sections, the search box and command center, the footer's destinations, More, usage and host switcher, the global shortcuts, Escape, focus mode, the compact layout's tabs and back, and the quit guard.
+func TestKajiAcceptShellNavigation(t *testing.T) {
+	app, d, appState := startShellNavApp(t, 1280, 820)
+	st := appState()
+	cl := dialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	// 1. Empty state: Home is selected, the list offers a new task or the demo.
+	app.WaitFor("id:left-sidebar", 5*time.Second)
+	app.WaitFor("id:sidebar-empty-demo", 5*time.Second)
+	app.WaitFor("id:sidebar-empty-new", time.Second)
+	app.WaitFor("id:home-surface", 5*time.Second)
+	app.WaitUntil(5*time.Second, func() bool { return st.ConnStatus.GetUntracked() == "connected" })
+	app.Settle()
+	app.Screenshot("shell-nav/01-empty")
+
+	// Before the first project Home has no dispatch bar: the empty list's New task, the header's + and mod+n open the new workspace dialog instead of doing nothing.
+	app.Press("id:sidebar-empty-new")
+	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
+	app.Settle()
+	app.Screenshot("shell-nav/01b-empty-new-task")
+	app.Key("escape")
+	app.WaitForGone("id:new-workspace-dialog", 3*time.Second)
+	app.Press("id:sidebar-new")
+	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
+	app.Key("escape")
+	app.WaitForGone("id:new-workspace-dialog", 3*time.Second)
+	app.Key("mod+n")
+	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
+	app.Key("escape")
+	app.WaitForGone("id:new-workspace-dialog", 3*time.Second)
+	if st.Home.FocusDispatch.GetUntracked() {
+		t.Fatal("New task left a pending dispatch focus request on an empty host")
+	}
+
+	// 2. The demo workspace from the empty list opens it.
+	app.Press("id:sidebar-empty-demo")
+	app.WaitFor("id:workspace-surface", 10*time.Second)
+	app.WaitUntil(5*time.Second, func() bool { return st.SelectedWorkspaceID.GetUntracked() != "" })
+	demoID := st.SelectedWorkspaceID.GetUntracked()
+	app.WaitFor("id:ws-row-"+demoID, 5*time.Second)
+	app.WaitForGone("id:sidebar-empty-demo", 3*time.Second)
+
+	// A second workspace on the daemon shows up in the list.
+	second := filepath.Join(t.TempDir(), "notes-app")
+	if err := os.MkdirAll(second, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	created, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: second, Title: "notes-app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherID := created.Workspace.ID
+	revealRow(app, otherID)
+	app.Settle()
+	app.Screenshot("shell-nav/02-workspace-list")
+
+	// 3. Home row and mod+8 go Home; a row opens its workspace.
+	app.Press("id:nav-home")
+	app.WaitFor("id:home-surface", 3*time.Second)
+	if !st.HomeShown() {
+		t.Fatal("Home row did not show Home")
+	}
+	app.Press("id:ws-row-" + otherID)
+	app.WaitUntil(3*time.Second, func() bool { return st.SelectedWorkspaceID.GetUntracked() == otherID && !st.HomeShown() })
+	app.Key("mod+8")
+	app.WaitFor("id:home-surface", 3*time.Second)
+	app.Press("id:ws-row-" + otherID)
+	app.WaitFor("id:workspace-surface", 3*time.Second)
+
+	// mod+] and mod+[ walk the list's workspaces.
+	before := st.SelectedWorkspaceID.GetUntracked()
+	app.Key("mod+]")
+	app.WaitUntil(3*time.Second, func() bool { return st.SelectedWorkspaceID.GetUntracked() != before })
+	app.Key("mod+[")
+	app.WaitUntil(3*time.Second, func() bool { return st.SelectedWorkspaceID.GetUntracked() == before })
+
+	// 4. Sections collapse and expand, and remember it.
+	var secKey string
+	for _, sec := range st.Shell.SidebarSections() {
+		for _, w := range sec.Workspaces {
+			if w.ID == otherID {
+				secKey = sec.Key
+			}
+		}
+	}
+	if secKey == "" {
+		t.Fatal("no sidebar section lists the second workspace")
+	}
+	app.Press("id:sidebar-section-" + secKey)
+	app.WaitForGone("id:ws-row-"+otherID, 3*time.Second)
+	if !st.Shell.SectionCollapsed(secKey) {
+		t.Fatal("section press did not collapse it")
+	}
+	app.Settle()
+	app.Screenshot("shell-nav/03-section-collapsed")
+	app.Press("id:sidebar-section-" + secKey)
+	app.WaitFor("id:ws-row-"+otherID, 3*time.Second)
+
+	// Pin from the keyboard: a Pinned section holds the workspace.
+	app.Press("id:ws-row-" + otherID)
+	app.WaitUntil(3*time.Second, func() bool { return st.SelectedWorkspaceID.GetUntracked() == otherID })
+	app.Key("mod+shift+p")
+	app.WaitFor("id:sidebar-section-inbox:pinned", 5*time.Second)
+	app.WaitUntil(5*time.Second, func() bool {
+		ws, err := cl.ListWorkspaces(ctx, false)
+		if err != nil {
+			return false
+		}
+		for _, w := range ws {
+			if w.ID == otherID {
+				return w.Pinned
+			}
+		}
+		return false
+	})
+	app.Settle()
+	app.Screenshot("shell-nav/04-pinned")
+	app.Key("mod+shift+p")
+	app.WaitForGone("id:sidebar-section-inbox:pinned", 5*time.Second)
+
+	// 5. The list's filter narrows the rows by title.
+	app.Press("id:sidebar-options")
+	app.WaitFor("id:sidebar-show-filter", 3*time.Second)
+	app.Settle()
+	app.Screenshot("shell-nav/05-list-options")
+	app.Press("id:sidebar-show-filter")
+	app.WaitFor("id:sidebar-filter", 3*time.Second)
+	app.Type("id:sidebar-filter", "notes")
+	app.WaitForGone("id:ws-row-"+demoID, 3*time.Second)
+	app.WaitFor("id:ws-row-"+otherID, 3*time.Second)
+	app.Settle()
+	app.Screenshot("shell-nav/06-filtered")
+	app.Press("id:sidebar-options")
+	app.Press("id:sidebar-show-filter")
+	app.WaitForGone("id:sidebar-filter", 3*time.Second)
+	revealRow(app, demoID)
+
+	// 6. The search box opens the command center on the workspaces; Escape closes it.
+	app.Press("id:sidebar-search")
+	app.WaitFor("id:command-center-palette", 3*time.Second)
+	if !st.Shell.CommandWorkspacesOnly.GetUntracked() {
+		t.Fatal("sidebar search did not open the workspaces-only palette")
+	}
+	app.Type("id:command-center-palette >> role:textbox", "notes")
+	app.WaitFor("id:command-center-palette >> role:option >> text:notes-app", 3*time.Second)
+	app.Settle()
+	app.Screenshot("shell-nav/07-search-workspaces")
+	// The first Escape clears the query, the second closes the palette.
+	app.Key("escape")
+	app.Settle()
+	if !app.Exists("id:command-center-palette") {
+		t.Fatal("Escape with a query closed the palette instead of clearing it")
+	}
+	app.Key("escape")
+	app.WaitForGone("id:command-center-palette", 3*time.Second)
+	if st.Shell.CommandWorkspacesOnly.GetUntracked() {
+		t.Fatal("closing the palette left it in workspaces-only mode")
+	}
+
+	// mod+k opens the full palette, mod+k again closes it; a row runs its command.
+	app.Key("mod+k")
+	app.WaitFor("id:command-center-palette", 3*time.Second)
+	app.Settle()
+	app.Screenshot("shell-nav/08-command-center")
+	app.Key("mod+k")
+	app.WaitForGone("id:command-center-palette", 3*time.Second)
+	// The View menu's Command Center, whose key equivalent takes mod+k before the window on a Mac, toggles it as the key does.
+	app.ChooseMenu("View", "Command Center")
+	app.WaitFor("id:command-center-palette", 3*time.Second)
+	app.ChooseMenu("View", "Command Center")
+	app.WaitForGone("id:command-center-palette", 3*time.Second)
+	app.Key("mod+k")
+	app.WaitFor("id:command-center-palette", 3*time.Second)
+	app.Type("id:command-center-palette >> role:textbox", "zzzz-no-such-command")
+	app.WaitFor("id:command-center-palette >> text:No matching commands", 3*time.Second)
+	app.Settle()
+	app.Screenshot("shell-nav/09-command-center-empty")
+	app.Key("escape")
+	app.Key("escape")
+	app.WaitForGone("id:command-center-palette", 3*time.Second)
+	runPaletteCommand(app, "Fleet")
+	app.WaitFor("id:screen-fleet", 3*time.Second)
+
+	// 7. Footer destinations.
+	app.Press("id:nav-automations")
+	app.WaitUntil(3*time.Second, func() bool { return st.ActiveNav.GetUntracked() == state.NavAutomations })
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:nav-fleet")
+	app.WaitFor("id:screen-fleet", 3*time.Second)
+	app.Key("mod+8")
+	app.WaitFor("id:home-surface", 3*time.Second)
+	app.Key("mod+0")
+	app.WaitFor("id:screen-fleet", 3*time.Second)
+
+	// More: Projects, Import session, Pair and Add host.
+	app.Press("id:nav-more")
+	app.WaitFor("id:nav-projects", 3*time.Second)
+	app.Settle()
+	app.Screenshot("shell-nav/10-more-menu")
+	app.Press("id:nav-projects")
+	app.WaitFor("id:screen-projects", 3*time.Second)
+	openFromMore(app, "nav-import-session")
+	app.WaitFor("id:import-session-dialog", 3*time.Second)
+	app.Key("escape")
+	app.WaitForGone("id:import-session-dialog", 3*time.Second)
+	openFromMore(app, "nav-more-pair")
+	app.WaitFor("id:pair-device-dialog", 3*time.Second)
+	app.Key("escape")
+	app.WaitForGone("id:pair-device-dialog", 3*time.Second)
+	openFromMore(app, "nav-more-add-host")
+	app.WaitFor("id:add-host-dialog", 3*time.Second)
+	app.Key("escape")
+	app.WaitForGone("id:add-host-dialog", 3*time.Second)
+
+	// Usage widget opens the usage dialog.
+	app.Press("id:sidebar-usage-summary")
+	app.WaitFor("id:usage-modal", 3*time.Second)
+	app.Settle()
+	app.Screenshot("shell-nav/11-usage")
+	app.Key("escape")
+	app.WaitForGone("id:usage-modal", 3*time.Second)
+
+	// Host switcher: the local host with its dot; Hosts… opens the hosts settings.
+	app.Press("id:btn-host-status")
+	app.WaitFor("id:host-menu-pair", 3*time.Second)
+	app.Settle()
+	app.Screenshot("shell-nav/12-host-switcher")
+	app.Press("text:Hosts…")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	if st.SettingsSection.GetUntracked() != "hosts" {
+		t.Fatalf("Hosts… opened settings section %q", st.SettingsSection.GetUntracked())
+	}
+	app.Press("id:btn-host-status")
+	app.Press("id:host-menu-add-host")
+	app.WaitFor("id:add-host-dialog", 3*time.Second)
+	app.Key("escape")
+	app.WaitForGone("id:add-host-dialog", 3*time.Second)
+
+	// 8. Global shortcuts: the shortcuts dialog, sidebar, theme and focus mode.
+	app.Key("mod+/")
+	app.WaitFor("id:shortcuts-dialog", 3*time.Second)
+	app.Settle()
+	app.Screenshot("shell-nav/13-shortcuts-dialog")
+	// The key that opened it closes it again.
+	app.Key("mod+/")
+	app.WaitForGone("id:shortcuts-dialog", 3*time.Second)
+	app.Key("mod+/")
+	app.WaitFor("id:shortcuts-dialog", 3*time.Second)
+	app.Key("escape")
+	app.WaitForGone("id:shortcuts-dialog", 3*time.Second)
+
+	app.Key("mod+b")
+	app.WaitForGone("id:left-sidebar", 3*time.Second)
+	app.Key("mod+b")
+	app.WaitFor("id:left-sidebar", 3*time.Second)
+
+	theme0 := st.AppearancePref.GetUntracked()
+	app.Key("mod+alt+t")
+	app.WaitUntil(3*time.Second, func() bool { return st.AppearancePref.GetUntracked() != theme0 })
+	app.Settle()
+	app.Screenshot("shell-nav/14-theme-cycled")
+	for i := 0; st.AppearancePref.GetUntracked() != theme0 || st.Shell.ThemeVariant.Get() != ""; i++ {
+		if i > len(state.ThemeChoices) {
+			t.Fatal("theme.cycle never came back to the starting theme")
+		}
+		app.Key("mod+alt+t")
+		app.Settle()
+	}
+
+	app.Press("id:ws-row-" + demoID)
+	app.WaitFor("id:workspace-surface", 3*time.Second)
+	app.Key("mod+.")
+	app.WaitForGone("id:left-sidebar", 3*time.Second)
+	app.Settle()
+	app.Screenshot("shell-nav/15-focus-mode")
+	app.Key("mod+.")
+	app.WaitFor("id:left-sidebar", 3*time.Second)
+
+	// mod+n opens Home's dispatch bar for a new task.
+	app.Key("mod+n")
+	app.WaitFor("id:home-dispatch-bar", 3*time.Second)
+	app.Press("id:ws-row-" + demoID)
+	app.WaitFor("id:workspace-surface", 3*time.Second)
+
+	// 9. Escape with nothing open and no agent running neither navigates nor errors.
+	nav := st.ActiveNav.GetUntracked()
+	ws := st.SelectedWorkspaceID.GetUntracked()
+	app.Key("escape")
+	app.Settle()
+	if st.ActiveNav.GetUntracked() != nav || st.SelectedWorkspaceID.GetUntracked() != ws {
+		t.Fatal("Escape in an idle workspace navigated away")
+	}
+
+	// 10. The notices bell shows while the host has something to say, and lists it.
+	app.Post(func() {
+		st.Lifecycle.KeepAwake.Set(protocol.KeepAwakeStatus{Mode: protocol.KeepAwakeAgent, Supported: true, Active: true})
+	})
+	openNotices(app, "sidebar-keep-awake")
+	app.Settle()
+	app.Screenshot("shell-nav/15b-notices")
+	app.Key("escape")
+	app.WaitForGone("id:sidebar-keep-awake", 3*time.Second)
+
+	// 11. Quit with no agents running goes through at once.
+	app.RequestQuit(false)
+	if app.Quits != 1 {
+		t.Fatalf("quit with no running agents was held (%d quits)", app.Quits)
+	}
+
+	// 12. Compact layout: tab bar, Spaces, More and back.
+	app.Resize(420, 820)
+	// A workspace fills a compact window without the tab bar; Home brings it back.
+	app.WaitForGone("id:left-sidebar", 3*time.Second)
+	app.WaitForGone("id:tab-bar", 3*time.Second)
+	app.Key("mod+8")
+	app.WaitFor("id:home-surface", 3*time.Second)
+	app.WaitFor("id:tabbar", 3*time.Second)
+	app.Settle()
+	app.Screenshot("shell-nav/16-compact-home")
+	pressMobileTab(app, 3)
+	app.WaitFor("id:more-surface", 3*time.Second)
+	app.Settle()
+	app.Screenshot("shell-nav/17-compact-more")
+	app.Press("id:more-fleet")
+	app.WaitFor("id:screen-fleet", 3*time.Second)
+	app.Back()
+	app.WaitFor("id:more-surface", 3*time.Second)
+	app.Back()
+	app.WaitFor("id:home-surface", 3*time.Second)
+	pressMobileTab(app, 1)
+	app.WaitFor("id:spaces-surface", 3*time.Second)
+	app.Settle()
+	app.Screenshot("shell-nav/18-compact-spaces")
+	app.Press("id:ws-row-" + demoID)
+	app.WaitFor("id:workspace-surface", 3*time.Second)
+	app.WaitForGone("id:tab-bar", 3*time.Second)
+	app.Back()
+	app.WaitFor("id:spaces-surface", 3*time.Second)
+	app.Resize(1280, 820)
+	app.WaitFor("id:left-sidebar", 3*time.Second)
+	app.WaitForGone("id:tab-bar", 3*time.Second)
+}

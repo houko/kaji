@@ -283,20 +283,19 @@ func (s *AppState) RefreshComposerCommands() {
 
 // SaveProviderConf edits one providers.<id> config entry and saves the daemon config.
 func (s *AppState) SaveProviderConf(id string, edit func(*protocol.ProviderUserConf)) {
-	cl := s.Client()
-	if cl == nil {
+	if s.Client() == nil {
 		return
 	}
-	cfg := s.DaemonConfig.GetUntracked()
-	next := make(map[string]protocol.ProviderUserConf, len(cfg.Providers)+1)
-	for k, v := range cfg.Providers {
-		next[k] = v
-	}
-	conf := next[id]
-	edit(&conf)
-	next[id] = conf
-	cfg.Providers = next
-	s.saveDaemonConfig(cfg)
+	s.saveDaemonConfig(func(cfg *protocol.DaemonConfig) {
+		next := make(map[string]protocol.ProviderUserConf, len(cfg.Providers)+1)
+		for k, v := range cfg.Providers {
+			next[k] = v
+		}
+		conf := next[id]
+		edit(&conf)
+		next[id] = conf
+		cfg.Providers = next
+	})
 }
 
 // ParseCustomACPCommand splits a custom ACP agent command line into the executable and its arguments with POSIX shell rules, so quoted paths such as `"/Applications/My Agent/agent" --acp` stay one word. The command runs on the connected daemon's host, which may not be this machine, so nothing expands against this app's environment: `~` and `$HOME` become a leading `~` that the daemon resolves to its own home, and any other variable stays as written.
@@ -325,40 +324,30 @@ func (s *AppState) RemoveProvider(id string) {
 	if s.Client() == nil {
 		return
 	}
-	cfg := s.DaemonConfig.GetUntracked()
-	next := make(map[string]protocol.ProviderUserConf, len(cfg.Providers))
-	for k, v := range cfg.Providers {
-		if k != id {
-			next[k] = v
-		}
-	}
-	cfg.Providers = next
-	custom := make([]protocol.CustomACPProviderConfig, 0, len(cfg.CustomACP))
-	for _, c := range cfg.CustomACP {
-		if c.ID != id {
-			custom = append(custom, c)
-		}
-	}
-	cfg.CustomACP = custom
 	if s.ComposerProvider.GetUntracked() == id {
 		s.ComposerProvider.Set("demo")
 	}
-	s.saveDaemonConfig(cfg)
+	s.saveDaemonConfig(func(cfg *protocol.DaemonConfig) {
+		next := make(map[string]protocol.ProviderUserConf, len(cfg.Providers))
+		for k, v := range cfg.Providers {
+			if k != id {
+				next[k] = v
+			}
+		}
+		cfg.Providers = next
+		custom := make([]protocol.CustomACPProviderConfig, 0, len(cfg.CustomACP))
+		for _, c := range cfg.CustomACP {
+			if c.ID != id {
+				custom = append(custom, c)
+			}
+		}
+		cfg.CustomACP = custom
+	})
 }
 
-func (s *AppState) saveDaemonConfig(cfg protocol.DaemonConfig) {
-	cl := s.Client()
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		saved, err := cl.SetDaemonConfig(ctx, cfg)
-		if err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
-			return
-		}
-		s.Scope.Post(func() { s.DaemonConfig.Set(saved) })
-		s.RefreshProviders()
-	}()
+// saveDaemonConfig edits and saves the daemon config, then reloads the providers once it is saved.
+func (s *AppState) saveDaemonConfig(edit func(*protocol.DaemonConfig)) {
+	s.UpdateDaemonConfig(edit, func(protocol.DaemonConfig) { s.RefreshProviders() })
 }
 
 // RefreshProviders reloads provider snapshots.
@@ -483,7 +472,7 @@ func (s *AppState) AddACPPreset(id string, done func(error)) {
 		cfg, err := cl.AddACPCatalogEntry(ctx, id)
 		s.Scope.Post(func() {
 			if err == nil {
-				s.DaemonConfig.Set(cfg)
+				s.applyDaemonConfigRead(cfg)
 			}
 			done(err)
 		})

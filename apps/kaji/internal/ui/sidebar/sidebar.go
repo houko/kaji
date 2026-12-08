@@ -23,6 +23,8 @@ import (
 type View struct {
 	App       *state.AppState
 	OnDismiss func() // called on compact screens when a workspace or section is chosen
+	// Compact is the phone's Spaces page: the workspace list alone, since the tab bar already holds Home and More holds the destinations, usage and hosts the footer lists.
+	Compact bool
 }
 
 // listView is what the rows of one sidebar share: the rows in the order shown, the row the list's keys act on while the list has the keyboard focus, and whether mod is held, which shows each row's jump number.
@@ -31,6 +33,8 @@ type listView struct {
 	cursor    func() string
 	modHeld   func() bool
 	onDismiss func()
+	// compact is the phone's Spaces page, where Home already shows that nothing needs you, so an empty Needs you group is left out.
+	compact bool
 }
 
 func (v View) Render(cx *core.Scope) core.Node {
@@ -49,7 +53,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		return sh.SidebarCursorRow()
 	}, nil)
 	modHeld := func() bool { return core.KeyHeld(cx, "mod") }
-	lv := listView{order: order.Get, cursor: cursor.Get, modHeld: modHeld, onDismiss: v.OnDismiss}
+	lv := listView{order: order.Get, cursor: cursor.Get, modHeld: modHeld, onDismiss: v.OnDismiss, compact: v.Compact}
 	isEmpty := func() bool {
 		for _, sec := range sections.Get() {
 			if len(sec.Workspaces) > 0 {
@@ -68,19 +72,23 @@ func (v View) Render(cx *core.Scope) core.Node {
 	return core.View{
 		TestID: "left-sidebar",
 		Style: core.Style{
-			FlexGrow:   1,
-			MinWidth:   core.Pt(0),
-			Borders:    core.Edges{Right: 1},
-			PaddingEnv: core.EnvEdges{Top: core.EnvSafeArea, Bottom: core.EnvSafeArea},
+			FlexGrow: 1,
+			MinWidth: core.Pt(0),
 		},
 		StyleFunc: func() core.Style {
+			// On the phone the root already keeps the page clear of the safe area.
+			if v.Compact {
+				return core.Style{Background: colors.Background()}
+			}
 			return core.Style{
+				PaddingEnv:   core.EnvEdges{Top: core.EnvSafeArea, Bottom: core.EnvSafeArea},
 				Background:   theme.SidebarSurface(cx),
+				Borders:      core.Edges{Right: 1},
 				BorderColors: core.EdgeColors{Right: colors.Line()},
 			}
 		},
 		Children: []core.Node{
-			sidebarHeader(cx, app, filterShown, v.OnDismiss),
+			sidebarHeader(cx, app, filterShown, v.OnDismiss, v.Compact),
 			projectHint(cx, app),
 			filterRow(cx, app, filterShown),
 			// The label the list is filtered by, clearable wherever the filter came from (the list's options, a chip on a row or the workspace header).
@@ -113,8 +121,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 									return shortcuts.ListBindings(app, state.ListSidebar, func(id string) { sh.RunSidebarKey(id) })
 								},
 							},
-							homeRow(cx, app, v.OnDismiss),
-							botsSidebarSection(cx, app, v.OnDismiss),
+							core.Show{When: func() bool { return !v.Compact }, Then: func(cx *core.Scope) core.Node { return homeRow(cx, app, v.OnDismiss) }},
+							botsSidebarSection(cx, app, v.OnDismiss, v.Compact),
 							core.Show{
 								When: isEmpty,
 								Then: func(cx *core.Scope) core.Node { return emptyList(cx, app) },
@@ -137,14 +145,14 @@ func (v View) Render(cx *core.Scope) core.Node {
 				Then: func(cx *core.Scope) core.Node { return selectionBar(cx, app, order.Get) },
 			},
 
-			sidebarFooter(cx, app, v.OnDismiss),
+			core.Show{When: func() bool { return !v.Compact }, Then: func(cx *core.Scope) core.Node { return sidebarFooter(cx, app, v.OnDismiss) }},
 			daemonUpdateConfirm(cx, app),
 		},
 	}
 }
 
 // sidebarHeader is the search box, which opens the command center on the workspaces, with the list's options at its end, and + for a new task in Home's dispatch bar.
-func sidebarHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal[bool], onDismiss func()) core.Node {
+func sidebarHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal[bool], onDismiss func(), compact bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	return core.View{
@@ -177,12 +185,15 @@ func sidebarHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal
 								Style:       core.Style{FontSize: 12.5, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 								StyleFunc:   ui.Colored(colors.Faint),
 							},
-							core.Text{
-								ContentFunc: func() string { return shortcuts.Display(cx, sh.ShortcutCombo("command-center.toggle")) },
-								MaxLines:    1,
-								Style:       core.Style{FontSize: 11, FlexShrink: core.NoShrink},
-								StyleFunc:   ui.Colored(colors.Faint),
-							},
+							// A phone has no keyboard to show the shortcut for.
+							core.Show{When: func() bool { return !compact }, Then: func(cx *core.Scope) core.Node {
+								return core.Text{
+									ContentFunc: func() string { return shortcuts.Display(cx, sh.ShortcutCombo("command-center.toggle")) },
+									MaxLines:    1,
+									Style:       core.Style{FontSize: 11, FlexShrink: core.NoShrink},
+									StyleFunc:   ui.Colored(colors.Faint),
+								}
+							}},
 						},
 					},
 					listOptions(cx, app, filterShown),
@@ -830,7 +841,7 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 			},
 		}
 	}
-	return core.View{
+	group := core.View{
 		TestID: "sidebar-group-" + item().Key,
 		Style:  core.Style{Gap: 2},
 		Children: []core.Node{
@@ -838,6 +849,10 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 			core.Show{When: func() bool { return !collapsed() }, Then: func(*core.Scope) core.Node { return list }},
 		},
 	}
+	if lv.compact && item().Kind == "inbox" && item().Name == state.InboxNeedsYou {
+		return core.Show{When: func() bool { return len(rows()) > 0 }, Then: func(*core.Scope) core.Node { return group }}
+	}
+	return group
 }
 
 // selectionBar is shown while workspaces are selected: count, select all, archive the selection, leave select mode.

@@ -17,9 +17,9 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/yldm/kaji/apps/cli/internal/structured"
 	"github.com/yldm/kaji/packages/client"
 	"github.com/yldm/kaji/packages/protocol"
-	"github.com/yldm/kaji/apps/cli/internal/structured"
 )
 
 // cliTimeout bounds short request/response commands.

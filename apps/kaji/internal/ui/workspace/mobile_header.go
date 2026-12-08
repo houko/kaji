@@ -12,10 +12,7 @@ import (
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
 
-// mobilePanes are the panes the phone header's picker shows in the main view.
-var mobilePanes = []state.PaneKind{state.PaneChat, state.PaneDiff, state.PaneGit, state.PaneTerminal, state.PaneEditor, state.PaneBrowser, state.PaneScripts}
-
-// mobileHeader is the phone's workspace header: back, the title, its status glyph, the diff stat that opens Review as a full-screen sheet and ⋯ on one row; the pane picker and the branch on the next. openSheet shows a pane as a sheet over the main view.
+// mobileHeader is the phone's workspace header, one row: back, the title, its status glyph, the diff stat that opens Review as a full-screen sheet, and ⋯ with the other panes and the branch. The main view is always the chat (workspace.go); openSheet shows a pane as a sheet over it.
 func mobileHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneKind) (func() *core.SVG, func() string), openSheet func(state.PaneKind)) core.Node {
 	colors := ui.ColorsOf(cx)
 	diffStat := func() string {
@@ -84,46 +81,7 @@ func mobileHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneK
 					mobileMoreMenu(cx, app, paneMeta, openSheet),
 				},
 			},
-			core.View{
-				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Edges{Left: 4}, MinWidth: core.Pt(0)},
-				Children: []core.Node{mobilePanePicker(cx, app, paneMeta), branchMenu(cx, app)},
-			},
 		},
-	}
-}
-
-// mobilePanePicker is [Chat ▾]: the pane the main view shows.
-func mobilePanePicker(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneKind) (func() *core.SVG, func() string)) core.Node {
-	open := core.NewSignal(cx, false)
-	items := make([]core.Node, 0, len(mobilePanes))
-	for _, k := range mobilePanes {
-		kind := k
-		icon, label := paneMeta(kind)
-		items = append(items, ui.MenuItem{
-			TestID:   "mobile-tab-" + string(kind),
-			TextFunc: label,
-			Icon:     icon,
-			Checked:  func() bool { return app.ActivePane.Get() == kind },
-			OnSelect: func() {
-				open.Set(false)
-				app.ActivePane.Set(kind)
-			},
-		})
-	}
-	return ui.Menu{
-		TestID:       "mobile-pane-switcher",
-		Open:         open.Get,
-		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
-		Presentation: base.PresentSheet,
-		LabelFunc:    func() string { _, l := paneMeta(app.ActivePane.Get()); return l() },
-		Face: headerMenuFace(cx, "btn-mobile-pane-switcher", func() *core.SVG {
-			ic, _ := paneMeta(app.ActivePane.Get())
-			return ic()
-		}, func() string {
-			_, l := paneMeta(app.ActivePane.Get())
-			return l()
-		}, nil),
-		Children: items,
 	}
 }
 
@@ -141,6 +99,7 @@ func mobileMoreMenu(cx *core.Scope, app *state.AppState, paneMeta func(state.Pan
 		return ui.MenuItem{TestID: "ws-mobile-pane-" + string(kind), TextFunc: label, Icon: icon, OnSelect: closeThen(func() { openSheet(kind) })}
 	}
 	items := []core.Node{
+		mobileBranchSubmenu(cx, app, closeThen, openSheet),
 		pane(state.PaneGit),
 		pane(state.PaneTerminal),
 		ui.MenuItem{TestID: "ws-mobile-files", TextFunc: func() string { return locales.PaneFiles(cx) }, Icon: lucide.FolderTree, OnSelect: closeThen(func() { app.ExplorerOpen.Set(true) })},
@@ -152,10 +111,46 @@ func mobileMoreMenu(cx *core.Scope, app *state.AppState, paneMeta func(state.Pan
 		TestID:       "ws-mobile-more",
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
-		Presentation: base.PresentSheet,
 		LabelFunc:    func() string { return locales.WorkspaceHeaderMore(cx) },
 		Trigger:      ui.Button{Icon: lucide.Ellipsis, Variant: ui.ButtonGhost, Size: ui.SizeSmall, LabelFunc: func() string { return locales.WorkspaceHeaderMore(cx) }},
 		Children:     append(items, workspaceMenuItems(cx, app, closeThen)...),
+	}
+}
+
+// mobileBranchSubmenu is ⋯'s Branch, shown in a git checkout: the branches to switch to, then New branch, which opens the PR pane's form as a sheet. Its title is fixed, so the open submenu does not rebuild when the branch changes (https://github.com/nsgo-dev/nsgo/issues/3362).
+func mobileBranchSubmenu(cx *core.Scope, app *state.AppState, closeThen func(func()) func(), openSheet func(state.PaneKind)) core.Node {
+	return core.Show{
+		When: func() bool {
+			st := app.CheckoutStatus.Get()
+			return st != nil && st.Branch != ""
+		},
+		Then: func(cx *core.Scope) core.Node {
+			return ui.Submenu{
+				TestID: "ws-mobile-branch",
+				Text:   locales.GitBranch(cx),
+				Icon:   lucide.GitBranch,
+				Back:   locales.ShellBack(cx),
+				Children: []core.Node{
+					core.Each(app.GitBranches.Get, func(b string) string { return b },
+						func(cx *core.Scope, item func() string, _ func() int) core.Node {
+							br := item()
+							return ui.MenuItem{
+								TestID:   "ws-mobile-branch-" + br,
+								Text:     br,
+								Icon:     lucide.GitBranch,
+								Checked:  func() bool { st := app.CheckoutStatus.Get(); return st != nil && st.Branch == br },
+								OnSelect: closeThen(func() { app.SwitchWorkspaceBranch(br, false) }),
+							}
+						}),
+					ui.MenuSeparator{},
+					ui.MenuItem{
+						TextFunc: func() string { return locales.GitNewBranch(cx) },
+						Icon:     lucide.Plus,
+						OnSelect: closeThen(func() { openSheet(state.PaneGit) }),
+					},
+				},
+			}
+		},
 	}
 }
 

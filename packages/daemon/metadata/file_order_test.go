@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/yldm/kaji/packages/daemon/providers"
-	"github.com/yldm/kaji/packages/protocol/diffrank"
 	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm/kaji/packages/protocol/diffrank"
 )
 
 func rankFiles() []protocol.CheckoutDiffRankFile {

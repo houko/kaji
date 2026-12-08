@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm/kaji/packages/client"
 	"github.com/yldm/kaji/packages/daemon/browsertools"
 	"github.com/yldm/kaji/packages/daemon/server"
@@ -25,6 +27,10 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	// Test daemons list providers, which would start catalog probes of every coding agent CLI installed on this machine (`opencode serve`, `codex app-server`, ...). Tests that need discovery run it explicitly.
+	_ = os.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
+	// Metadata generation (workspace and agent naming, diff file order, commit drafts) would otherwise pick a coding agent CLI installed on this machine in Automatic mode. Tests that exercise it configure a fake provider as a Manual list.
+	_ = os.Setenv("KAJI_METADATA_GENERATION", "manual")
 	nsgotest.Main(m)
 }
 
@@ -863,28 +869,23 @@ func TestKajiAgentToolsSettingsVisual(t *testing.T) {
 	app.WaitFor("id:settings-kaji-tools-switch", 3*time.Second)
 	app.WaitFor("id:settings-tool-group-orchestration", 3*time.Second)
 
-	// Turning a group off persists it in the daemon config.
+	// The group switches stay disabled until the daemon's config, which turns Kaji tools on, has loaded.
+	app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:settings-tool-group-browser") })
+
+	// Turning a group off shows at once and persists it in the daemon config.
 	app.Press("id:settings-tool-group-browser")
-	deadline := time.Now().Add(5 * time.Second)
-	for d.Config().KajiToolGroupEnabled(protocol.KajiToolGroupBrowser) {
-		if time.Now().After(deadline) {
-			t.Fatal("browser tool group was not disabled in the daemon config")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	app.WaitUntil(5*time.Second, func() bool { return !app.Find("id:settings-tool-group-browser").Props.Checked })
+	app.WaitUntil(5*time.Second, func() bool { return !d.Config().KajiToolGroupEnabled(protocol.KajiToolGroupBrowser) })
 	app.Settle()
 	app.Screenshot("agent-mcp-orchestration/settings-host")
 
 	// Turning Kaji tools off persists too; the group switches stay visible but disabled.
 	app.Press("id:settings-kaji-tools-switch")
-	deadline = time.Now().Add(5 * time.Second)
-	for d.Config().InjectKajiTools {
-		if time.Now().After(deadline) {
-			t.Fatal("Kaji tools were not disabled in the daemon config")
-		}
-		time.Sleep(20 * time.Millisecond)
+	app.WaitUntil(5*time.Second, func() bool { return !d.Config().InjectKajiTools })
+	app.WaitUntil(5*time.Second, func() bool { return !app.Enabled("id:settings-tool-group-orchestration") })
+	if d.Config().KajiToolGroupEnabled(protocol.KajiToolGroupBrowser) {
+		t.Fatal("turning Kaji tools off turned the browser tool group back on")
 	}
-	app.WaitFor("id:settings-tool-group-orchestration", 3*time.Second)
 }
 
 func TestKajiRewindRestoresPrompt(t *testing.T) {
@@ -981,6 +982,46 @@ func TestKajiProviderCatalogVisualAcceptance(t *testing.T) {
 	app.Screenshot("provider-catalog/profile-editor")
 	app.Press("id:profile-save")
 	app.WaitFor("text:Reviews diffs", 5*time.Second)
+}
+
+// A provider snapshot refresh (RefreshAll after a workspace is created, a catalog refresh) that lands while a composer submenu is open must not close it: the submenus are keyed by render order, so rebuilding one on an unchanged snapshot dropped the open submenu and the user's click with it.
+func TestKajiComposerSubmenuSurvivesProviderRefresh(t *testing.T) {
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
+	t.Setenv("HOME", t.TempDir())
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	var st *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+		return shell.Root{App: st}
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil))
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("text:Analysis for", 5*time.Second)
+
+	resetProviders := func() {
+		app.Post(func() { st.Providers.Set(slices.Clone(st.Providers.GetUntracked())) })
+		app.Settle()
+	}
+	for _, sub := range []struct{ trigger, item string }{
+		{"id:composer-model", "id:composer-model-kaji-fast"},
+		{"id:composer-mode", "id:composer-mode-plan"},
+		{"id:composer-thinking", "id:composer-thinking-high"},
+	} {
+		app.Press("id:composer-config")
+		app.Press(sub.trigger)
+		app.WaitFor(sub.item, 3*time.Second)
+		resetProviders()
+		if !app.Exists(sub.item) {
+			t.Fatalf("%s closed when the provider snapshot was refreshed", sub.trigger)
+		}
+		app.Press(sub.item)
+		app.WaitForGone(sub.item, 2*time.Second)
+	}
 }
 
 func TestKajiBackgroundWorkAndSubagentTracks(t *testing.T) {
@@ -1694,6 +1735,8 @@ func TestKajiSchedulesAndScriptsVisual(t *testing.T) {
 	if heartbeat == "" {
 		t.Fatalf("no Agent check-in schedule in %+v", scheds)
 	}
+	// "Agent check-in" above also matches the form's name field, so the card may not be listed yet.
+	app.WaitFor("id:schedule-edit-"+heartbeat, 5*time.Second)
 	app.Press("id:schedule-edit-" + heartbeat)
 	app.WaitFor("id:sched-interval", 3*time.Second)
 	app.Type("id:sched-name", " v2")
@@ -1884,15 +1927,13 @@ func TestKajiBrowserToolsVisualAcceptance(t *testing.T) {
 		}
 	}()
 	app.WaitFor("id:browser-tab-3", 10*time.Second)
-	for i := 0; i < 2; i++ {
-		select {
-		case res := <-results:
-			if !res.OK {
-				t.Fatalf("browser tool failed: %+v", res.Error)
-			}
-		case <-time.After(20 * time.Second):
-			t.Fatal("browser tool did not answer")
+	// The app answers each tool command on its UI goroutine, so the test keeps settling it while it waits: blocking here would leave the resize unanswered until the broker gives up on it.
+	for answered := 0; answered < 2; {
+		app.WaitUntil(20*time.Second, func() bool { return len(results) > 0 })
+		if res := <-results; !res.OK {
+			t.Fatalf("browser tool failed: %+v", res.Error)
 		}
+		answered++
 	}
 	app.Press("id:browser-tab-3")
 	app.WaitFor("id:browser-viewport-reset", 3*time.Second)
@@ -2547,6 +2588,8 @@ func TestKajiArchiveUndoKeepsWorktree(t *testing.T) {
 	if _, err := os.Stat(wt); err != nil {
 		t.Fatalf("worktree removed while undo is still offered: %v", err)
 	}
+	// The daemon's push can take the row away before the archive call's reply shows the toast that offers Undo.
+	app.WaitFor("text:Undo", 5*time.Second)
 	app.Press("text:Undo")
 	app.WaitFor(row, 5*time.Second)
 	// The undo window is the archive toast's lifetime, which runs on the app's clock.

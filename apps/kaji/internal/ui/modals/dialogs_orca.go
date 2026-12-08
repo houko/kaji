@@ -165,7 +165,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 	launch := func() {
 		txt := strings.TrimSpace(prompt.GetUntracked())
 		if txt == "" {
-			app.NotifyError("Enter a prompt to launch parallel arena lanes")
+			app.NotifyError(locales.ArenaPromptRequired(cx))
 			return
 		}
 		wsID := selectedWSID.GetUntracked()
@@ -173,7 +173,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 			wsID = app.SelectedWorkspaceID.GetUntracked()
 		}
 		if wsID == "" {
-			app.NotifyError("Create or select a base workspace first")
+			app.NotifyError(locales.ArenaWorkspaceRequired(cx))
 			return
 		}
 		var reqSlots []protocol.ArenaSlot

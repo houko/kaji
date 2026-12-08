@@ -259,7 +259,7 @@ func (s *AppState) OpenPromptLink(l PromptLink) {
 	go func() {
 		cl := s.WaitClient(15 * time.Second)
 		if cl == nil {
-			s.Scope.Post(func() { s.NotifyError("Not connected to daemon") })
+			s.Scope.Post(func() { s.NotifyError(locales.DaemonNotConnected(s.Scope)) })
 			return
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)

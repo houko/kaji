@@ -24,8 +24,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/yldm/kaji/packages/daemon/agent"
 	"github.com/yldm/kaji/packages/daemon/git"
-	"github.com/yldm/kaji/packages/daemon/store"
 	"github.com/yldm/kaji/packages/daemon/gitremote"
+	"github.com/yldm/kaji/packages/daemon/store"
 	"github.com/yldm/kaji/packages/protocol"
 )
 

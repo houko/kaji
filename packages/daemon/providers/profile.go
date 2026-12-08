@@ -254,6 +254,12 @@ func (p *profileProvider) startRefreshLocked() chan struct{} {
 	if p.refreshing {
 		return p.refreshDone
 	}
+	// A closed registry starts no probe: its Close already collected the probes it waits for.
+	if p.ctx != nil && p.ctx.Err() != nil {
+		done := make(chan struct{})
+		close(done)
+		return done
+	}
 	p.refreshing = true
 	done := make(chan struct{})
 	p.refreshDone = done
@@ -279,6 +285,16 @@ func (p *profileProvider) startRefreshLocked() chan struct{} {
 		p.catalog = &cat
 	}()
 	return done
+}
+
+// pendingRefresh returns the running catalog probe's completion channel, or nil when none runs.
+func (p *profileProvider) pendingRefresh() chan struct{} {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.refreshing {
+		return nil
+	}
+	return p.refreshDone
 }
 
 // Refresh re-runs catalog discovery now and waits for it (bounded by ctx).

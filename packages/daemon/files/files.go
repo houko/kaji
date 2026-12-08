@@ -196,7 +196,7 @@ func (s *Service) ReadBytes(root, rel string) ([]byte, error) {
 
 func readGitStates(absRoot string) map[string]string {
 	out := make(map[string]string)
-	cmd := exec.Command("git", "status", "--porcelain")
+	cmd := exec.Command("git", "--no-optional-locks", "status", "--porcelain")
 	cmd.Dir = absRoot
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout

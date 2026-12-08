@@ -525,7 +525,7 @@ func (s *AppState) loadOlderTimeline(agentID string, target int64) {
 func (s *AppState) CopyActiveConversation() {
 	s.ExportActiveConversation(func(md string) {
 		if md == "" {
-			s.NotifyError("No conversation to export")
+			s.NotifyError(locales.ChatNothingToExport(s.Scope))
 			return
 		}
 		s.Scope.SetClipboard(md)

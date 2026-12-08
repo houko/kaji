@@ -33,13 +33,76 @@ type OpenCodeProvider struct {
 	srvCmd  *exec.Cmd
 	srvURL  string
 	httpCli *http.Client
+	// serves holds every running `opencode serve` this provider started (the shared server and temporary probe servers), each with a channel closed once it was reaped.
+	serves map[*exec.Cmd]chan struct{}
+	// srvUsers counts the turns, rewinds, compactions, and probes currently using the shared server.
+	srvUsers int
+	// closed is set once the owning registry was closed or retired; no new server starts afterwards.
+	closed bool
 }
 
 func NewOpenCodeProvider(conf protocol.ProviderUserConf) *OpenCodeProvider {
 	return &OpenCodeProvider{
 		conf:    conf,
 		httpCli: &http.Client{Timeout: 30 * time.Second},
+		serves:  make(map[*exec.Cmd]chan struct{}),
 	}
+}
+
+// errOpenCodeClosed reports a server request after the provider's registry stopped its helpers.
+var errOpenCodeClosed = errors.New("opencode provider is shut down")
+
+// openCodeServeStopTimeout bounds how long stopping waits for a killed `opencode serve` to be reaped.
+const openCodeServeStopTimeout = 5 * time.Second
+
+// stopHelpers stops the `opencode serve` processes this provider started. With force (daemon shutdown) every server is killed now; otherwise (registry replaced) the shared server stops once no turn uses it, and temporary probe servers stop when their probe releases them. Either way no new server starts afterwards.
+func (o *OpenCodeProvider) stopHelpers(force bool) {
+	o.mu.Lock()
+	o.closed = true
+	var stop []chan struct{}
+	for cmd, done := range o.serves {
+		if force || (cmd == o.srvCmd && o.srvUsers == 0) {
+			killProcessGroup(cmd)
+			stop = append(stop, done)
+		}
+	}
+	o.mu.Unlock()
+	waitServes(stop)
+}
+
+func waitServes(done []chan struct{}) {
+	deadline := time.After(openCodeServeStopTimeout)
+	for _, d := range done {
+		select {
+		case <-d:
+		case <-deadline:
+			return
+		}
+	}
+}
+
+// releaseShared ends one use of the shared server and stops it when the provider was retired and this was the last use.
+func (o *OpenCodeProvider) releaseShared() {
+	o.mu.Lock()
+	o.srvUsers--
+	var done chan struct{}
+	if o.closed && o.srvUsers == 0 && o.srvCmd != nil {
+		killProcessGroup(o.srvCmd)
+		done = o.serves[o.srvCmd]
+	}
+	o.mu.Unlock()
+	if done != nil {
+		waitServes([]chan struct{}{done})
+	}
+}
+
+// sharedRunningLocked reports whether the shared server is up; o.mu must be held.
+func (o *OpenCodeProvider) sharedRunningLocked() bool {
+	if o.srvURL == "" || o.srvCmd == nil {
+		return false
+	}
+	_, running := o.serves[o.srvCmd]
+	return running
 }
 
 func (o *OpenCodeProvider) ID() string { return "opencode" }
@@ -94,8 +157,9 @@ func (o *OpenCodeProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsh
 func (o *OpenCodeProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
 	// 1. Prefer external OPENCODE_SERVER_URL or managed `opencode serve` persistent server. A turn with plugin launch env or wrap gets its own CLI process instead of the shared server.
 	if strings.ToLower(strings.TrimSpace(os.Getenv("KAJI_OPENCODE_TRANSPORT"))) != "cli" && !usesPluginLaunch(req) {
-		if baseURL, err := o.ensureServer(ctx, req.Launch); err == nil && baseURL != "" {
+		if baseURL, release, err := o.ensureServer(ctx, req.Launch); err == nil && baseURL != "" {
 			res, fallback, err := o.runServeTurn(ctx, baseURL, req, sink)
+			release()
 			if !fallback {
 				return res, err
 			}
@@ -109,31 +173,27 @@ func (o *OpenCodeProvider) RunTurn(ctx context.Context, req TurnRequest, sink Ev
 	return o.runCLITurn(ctx, bin, prefix, req, sink)
 }
 
-func (o *OpenCodeProvider) ensureServer(ctx context.Context, launch LaunchOverride) (string, error) {
+// ensureServer returns the shared `opencode serve` (starting it when needed) or an external server, with a release the caller runs once it no longer uses the server.
+func (o *OpenCodeProvider) ensureServer(ctx context.Context, launch LaunchOverride) (string, func(), error) {
 	if ext := externalOpenCodeURL(launch); ext != "" {
-		return ext, nil
+		return ext, func() {}, nil
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.srvURL != "" && o.srvCmd != nil && o.srvCmd.Process != nil && o.srvCmd.ProcessState == nil {
-		return o.srvURL, nil
+	if o.closed {
+		return "", nil, errOpenCodeClosed
 	}
-	cmd, baseURL, err := o.spawnServe(ctx, launch)
-	if err != nil {
-		return "", err
-	}
-	o.srvCmd = cmd
-	o.srvURL = baseURL
-	go func() {
-		_ = cmd.Wait()
-		o.mu.Lock()
-		if o.srvCmd == cmd {
-			o.srvCmd = nil
-			o.srvURL = ""
+	if !o.sharedRunningLocked() {
+		cmd, baseURL, err := o.spawnServe(ctx, launch)
+		if err != nil {
+			return "", nil, err
 		}
-		o.mu.Unlock()
-	}()
-	return baseURL, nil
+		o.trackServeLocked(cmd)
+		o.srvCmd = cmd
+		o.srvURL = baseURL
+	}
+	o.srvUsers++
+	return o.srvURL, o.releaseShared, nil
 }
 
 func externalOpenCodeURL(launch LaunchOverride) string {
@@ -152,20 +212,52 @@ func (o *OpenCodeProvider) probeServer(ctx context.Context, launch LaunchOverrid
 		return ext, func() {}, nil
 	}
 	o.mu.Lock()
-	if o.srvURL != "" && o.srvCmd != nil && o.srvCmd.Process != nil && o.srvCmd.ProcessState == nil {
+	if o.closed {
+		o.mu.Unlock()
+		return "", nil, errOpenCodeClosed
+	}
+	if o.sharedRunningLocked() {
+		o.srvUsers++
 		u := o.srvURL
 		o.mu.Unlock()
-		return u, func() {}, nil
+		return u, o.releaseShared, nil
 	}
 	o.mu.Unlock()
 	cmd, u, err := o.spawnServe(ctx, launch)
 	if err != nil {
 		return "", nil, err
 	}
-	return u, func() {
+	o.mu.Lock()
+	done := o.trackServeLocked(cmd)
+	closed := o.closed
+	o.mu.Unlock()
+	stop := func() {
 		killProcessGroup(cmd)
+		waitServes([]chan struct{}{done})
+	}
+	if closed {
+		stop()
+		return "", nil, errOpenCodeClosed
+	}
+	return u, stop, nil
+}
+
+// trackServeLocked records a started `opencode serve` and reaps it in the background, forgetting it (and the shared server slot it held) once it exited; o.mu must be held.
+func (o *OpenCodeProvider) trackServeLocked(cmd *exec.Cmd) chan struct{} {
+	done := make(chan struct{})
+	o.serves[cmd] = done
+	go func() {
 		_ = cmd.Wait()
-	}, nil
+		o.mu.Lock()
+		delete(o.serves, cmd)
+		if o.srvCmd == cmd {
+			o.srvCmd = nil
+			o.srvURL = ""
+		}
+		o.mu.Unlock()
+		close(done)
+	}()
+	return done
 }
 
 // spawnServe starts `opencode serve` on a free loopback port and waits until it listens.
@@ -184,11 +276,13 @@ func (o *OpenCodeProvider) spawnServe(ctx context.Context, launch LaunchOverride
 	baseURL := fmt.Sprintf("http://127.0.0.1:%d", port)
 	cmd := exec.Command(bin, append(prefix, "serve", "--port", fmt.Sprintf("%d", port))...)
 	launch.apply(cmd)
+	// The server runs in its own process group so stopping it also stops whatever it spawned (language servers, MCP servers, a package runner's child); WaitDelay keeps reaping from blocking on a descendant that still holds the output pipe.
+	isolateProcessGroup(cmd)
+	cmd.WaitDelay = 2 * time.Second
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, "", err
 	}
-	cmd.Stderr = io.Discard
 	if err := cmd.Start(); err != nil {
 		return nil, "", err
 	}
@@ -216,12 +310,12 @@ func (o *OpenCodeProvider) spawnServe(ctx context.Context, launch LaunchOverride
 	select {
 	case ok := <-readyCh:
 		if !ok {
-			_ = cmd.Process.Kill()
+			killProcessGroup(cmd)
 			_ = cmd.Wait()
 			return nil, "", errors.New("opencode serve exited during startup")
 		}
 	case <-waitCtx.Done():
-		_ = cmd.Process.Kill()
+		killProcessGroup(cmd)
 		_ = cmd.Wait()
 		return nil, "", errors.New("opencode serve startup timeout")
 	}

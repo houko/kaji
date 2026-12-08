@@ -777,7 +777,9 @@ func newBotItemCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				printOutput(item, func() { fmt.Printf("Reassigned #%d (%s) -> %s %s\n", item.Number, item.ID, item.AssigneeType, item.AssigneeID) })
+				printOutput(item, func() {
+					fmt.Printf("Reassigned #%d (%s) -> %s %s\n", item.Number, item.ID, item.AssigneeType, item.AssigneeID)
+				})
 				return nil
 			})
 		},

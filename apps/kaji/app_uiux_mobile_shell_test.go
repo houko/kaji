@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -50,7 +51,20 @@ func startMobileShellApp(t *testing.T) (*nsgotest.App, *client.Client, string) {
 // tabSelected fails the test unless the tab bar selects tab.
 func tabSelected(t *testing.T, app *nsgotest.App, tab string) {
 	t.Helper()
-	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:" + tab).Props.Selected })
+	i := map[string]int{"tab-home": 0, "tab-spaces": 1, "tab-bots": 2, "tab-settings": 3}[tab]
+	app.WaitUntil(3*time.Second, func() bool { return app.Find(mobileTabSelector(i)).Props.Selected })
+}
+
+// mobileTabSelector names tab i of the phone's tab bar as headless tests draw it (ui.TabShell, whose tabs carry no TestID: https://github.com/nsgo-dev/nsgo/issues/3226).
+func mobileTabSelector(i int) string { return "id:tab-bar >> role:tab >> nth=" + strconv.Itoa(i) }
+
+// pressMobileTab picks tab i of the phone's tab bar: the system bar on an iOS or Android target, the drawn one headless.
+func pressMobileTab(app *nsgotest.App, i int) {
+	if app.FindMounted("id:tab-bar").Kind == nsgotest.KindNative {
+		app.SelectTab("id:tab-bar", i)
+		return
+	}
+	app.Press(mobileTabSelector(i))
 }
 
 // TestKajiMobileShell covers the phone layout: it lands on Home with the tab bar; a permission is approved on its Home row without leaving Home; More lists every destination and host action by name, opens Fleet in its place and comes back; a workspace covers the tab bar and back returns to the page it was opened from without stopping its agent; a row's long press offers Done and Snooze; the diff stat opens Review as a full-screen sheet that keeps the attention slot; and Ship shows over the composer while the agent is idle with changes to deliver.
@@ -80,7 +94,7 @@ func TestKajiMobileShell(t *testing.T) {
 	app.WaitUntil(10*time.Second, func() bool { return pending(build.Agent.ID) == 1 })
 	app.WaitFor("id:home-approve-"+build.Workspace.ID, 5*time.Second)
 	app.WaitFor("id:home-option-"+ask.Workspace.ID+"-1", 5*time.Second)
-	app.WaitFor("id:tab-home-badge", 3*time.Second)
+	app.WaitFor(mobileTabSelector(0)+" >> text:2", 3*time.Second)
 	app.Settle()
 	app.Screenshot("mobile/after-home")
 	app.Press("id:home-approve-" + build.Workspace.ID)
@@ -90,16 +104,16 @@ func TestKajiMobileShell(t *testing.T) {
 	}
 
 	// 3. More lists every destination and host action by name; Fleet opens in its place and back returns to the list, then Home.
-	app.Press("id:tab-more")
+	pressMobileTab(app, 3)
 	app.WaitFor("id:more-surface", 3*time.Second)
-	tabSelected(t, app, "tab-more")
-	for _, item := range []string{"Agent Fleet", "Automations", "Projects", "Usage", "Settings", "Pair device", "Add host"} {
+	tabSelected(t, app, "tab-settings")
+	for _, item := range []string{"Usage", "Projects", "Agent Fleet", "Automations", "General", "Providers"} {
 		app.WaitFor("id:more-list >> text:"+item, 3*time.Second)
 	}
 	app.Screenshot("mobile/after-more")
 	app.Press("id:more-fleet")
 	app.WaitFor("id:screen-fleet", 3*time.Second)
-	tabSelected(t, app, "tab-more")
+	tabSelected(t, app, "tab-settings")
 	// Back closes a toast first, as it does any layer over the page.
 	expireToasts(app)
 	app.Back()
@@ -115,7 +129,7 @@ func TestKajiMobileShell(t *testing.T) {
 	app.WaitFor("id:home-select-"+hang.Workspace.ID, 5*time.Second)
 	app.Press("id:home-select-" + hang.Workspace.ID)
 	app.WaitFor("id:mobile-workspace-header", 5*time.Second)
-	app.WaitForGone("id:tabbar", 3*time.Second)
+	app.WaitForGone("id:tab-bar", 3*time.Second)
 	app.WaitFor("id:agent-composer >> text:Stop", 5*time.Second)
 	expireToasts(app)
 	app.Back()
@@ -143,7 +157,7 @@ func TestKajiMobileShell(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("# mobile share\n\nShare sheets from the phone.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	app.Press("id:tab-spaces")
+	pressMobileTab(app, 1)
 	app.WaitFor("id:spaces-surface", 3*time.Second)
 	tabSelected(t, app, "tab-spaces")
 	revealRow(app, build.Workspace.ID)
@@ -183,46 +197,33 @@ func TestKajiMobileShell(t *testing.T) {
 	tabSelected(t, app, "tab-spaces")
 }
 
-// TestKajiMobileDispatchSheet covers the tab bar's ＋: it opens Home's dispatch bar in a sheet over the page that shows, More or Spaces, and dispatching a task closes it and the page on the new workspace, which back leaves for the page again.
-func TestKajiMobileDispatchSheet(t *testing.T) {
+// TestKajiMobileNewTask covers starting work on the phone: Spaces' ＋ goes to Home's dispatch bar, a dispatched task opens its workspace over the tab bar, and back returns to Home.
+func TestKajiMobileNewTask(t *testing.T) {
 	app, cl, _ := startMobileShellApp(t)
 	app.WaitFor("id:tabbar", 5*time.Second)
-	app.Press("id:tab-more")
-	app.WaitFor("id:more-surface", 3*time.Second)
-	app.Press("id:tab-new")
-	app.WaitFor("id:dispatch-sheet", 3*time.Second)
-	app.WaitFor("id:dispatch-sheet >> id:home-dispatch", 3*time.Second)
-	app.Press("id:dispatch-sheet >> id:home-config")
+	pressMobileTab(app, 1)
+	app.WaitFor("id:spaces-surface", 3*time.Second)
+	app.Press("id:sidebar-new")
+	app.WaitForGone("id:spaces-surface", 3*time.Second)
+	tabSelected(t, app, "tab-home")
+	app.WaitFor("id:home-dispatch", 3*time.Second)
+	app.Press("id:home-config")
+	// The menu can open before the daemon's provider list arrives, so wait for the demo provider's item.
+	app.WaitFor("id:home-provider-demo", 5*time.Second)
 	app.Press("id:home-provider-demo")
-	app.Type("id:dispatch-sheet >> id:home-dispatch", "Summarize the open work")
-	app.Press("id:dispatch-sheet >> id:home-dispatch >> label:Dispatch")
-	app.WaitForGone("id:dispatch-sheet", 5*time.Second)
+	app.Type("id:home-dispatch", "Summarize the open work")
+	app.Press("id:home-dispatch >> label:Dispatch")
 	app.WaitFor("id:mobile-workspace-header", 8*time.Second)
-	app.WaitForGone("id:more-surface", 3*time.Second)
-	app.WaitForGone("id:tabbar", 3*time.Second)
-
-	// Back returns to More, where ＋ was pressed. A task dispatched over Spaces likewise opens its workspace in place of the list.
+	app.WaitForGone("id:tab-bar", 3*time.Second)
 	expireToasts(app)
 	app.Back()
-	app.WaitFor("id:more-surface", 3*time.Second)
-	app.Press("id:tab-spaces")
-	app.WaitFor("id:spaces-surface", 3*time.Second)
-	app.Press("id:tab-new")
-	app.WaitFor("id:dispatch-sheet >> id:home-dispatch", 3*time.Second)
-	app.Type("id:dispatch-sheet >> id:home-dispatch", "List the flaky tests")
-	app.Press("id:dispatch-sheet >> id:home-dispatch >> label:Dispatch")
-	app.WaitForGone("id:dispatch-sheet", 5*time.Second)
-	app.WaitForGone("id:spaces-surface", 8*time.Second)
-	app.WaitFor("id:mobile-workspace-header", 3*time.Second)
-	expireToasts(app)
-	app.Back()
-	app.WaitFor("id:spaces-surface", 3*time.Second)
-	tabSelected(t, app, "tab-spaces")
+	app.WaitFor("id:home-surface", 3*time.Second)
+	tabSelected(t, app, "tab-home")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	list, err := cl.ListWorkspaces(ctx, false)
-	if err != nil || len(list) != 2 {
+	if err != nil || len(list) != 1 {
 		t.Fatalf("dispatched workspaces: %v %+v", err, list)
 	}
 }
@@ -308,7 +309,7 @@ func TestKajiMobileHomeRows(t *testing.T) {
 		return
 	}
 	app.Resize(844, 390)
-	app.WaitForGone("id:tabbar", 3*time.Second)
+	app.WaitForGone("id:tab-bar", 3*time.Second)
 	app.Settle()
 	unmarked("sideways", notes.Workspace.ID)
 	app.WaitFor("id:home-row-"+notes.Workspace.ID+" >> id:home-snooze-"+notes.Workspace.ID, 3*time.Second)

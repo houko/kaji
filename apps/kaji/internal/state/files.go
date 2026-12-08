@@ -404,7 +404,7 @@ func (s *AppState) saveOpenFiles(paths []string, summary bool) {
 					})
 				}
 				if !summary {
-					s.NotifyInfo("Saved " + j.path)
+					s.NotifyInfo(locales.FileSaved(s.Scope, j.path))
 				}
 			})
 		}
@@ -412,7 +412,7 @@ func (s *AppState) saveOpenFiles(paths []string, summary bool) {
 			return
 		}
 		if summary {
-			s.Scope.Post(func() { s.NotifyInfo(fmt.Sprintf("Saved %d file(s)", saved)) })
+			s.Scope.Post(func() { s.NotifyInfo(locales.FilesSaved(s.Scope, saved)) })
 		}
 		s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 	}()

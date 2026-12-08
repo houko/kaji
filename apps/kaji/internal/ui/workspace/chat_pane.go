@@ -66,7 +66,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool, convSt
 				}
 			}
 			if attached > 0 {
-				app.NotifyInfo(fmt.Sprintf("Attached %d file(s)", attached))
+				app.NotifyInfo(locales.ChatFilesAttached(cx, attached))
 			}
 		},
 		Children: []core.Node{
@@ -618,21 +618,21 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 									LabelFunc: func() string { return locales.AgentCopyMessage(cx) },
 									OnPress: func() {
 										cx.SetClipboard(itemFn().Item.Text)
-										app.NotifyInfo("Copied response")
+										app.NotifyInfo(locales.ChatCopiedResponse(cx))
 									},
 								},
 								ui.IconButton{
-									Icon:  lucide.Volume2,
-									Size:  24,
-									Label: "Read aloud",
+									Icon:      lucide.Volume2,
+									Size:      24,
+									LabelFunc: func() string { return locales.ChatReadAloud(cx) },
 									OnPress: func() {
 										app.SpeakText(itemFn().Item.Text)
 									},
 								},
 								ui.IconButton{
-									Icon:  lucide.GitFork,
-									Size:  24,
-									Label: "Fork from here",
+									Icon:      lucide.GitFork,
+									Size:      24,
+									LabelFunc: func() string { return locales.ChatForkFromHere(cx) },
 									OnPress: func() {
 										if id := core.Untracked(cx, agentID); id != "" {
 											app.ForkAgent(id, itemFn().Sequence)
@@ -644,9 +644,9 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 									When: func() bool { return agentID() == app.SelectedAgentID.Get() },
 									Then: func(cx *core.Scope) core.Node {
 										return ui.IconButton{
-											Icon:  lucide.RotateCcw,
-											Size:  24,
-											Label: "Rewind to here",
+											Icon:      lucide.RotateCcw,
+											Size:      24,
+											LabelFunc: func() string { return locales.ChatRewindToHere(cx) },
 											OnPress: func() {
 												rCopy := itemFn()
 												app.RewindTargetRow.Set(&rCopy)
