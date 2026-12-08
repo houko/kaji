@@ -23,12 +23,16 @@ const (
 	stallTimeout = 20 * time.Second
 	// maxFrameSide caps a frame's longer side, whatever the client asks.
 	maxFrameSide = 2560
+	// inputGrantTTL is how long a seen input grant is trusted before it is checked again.
+	inputGrantTTL = 2 * time.Second
 )
 
 // Errors a client sees when it cannot start a stream.
 var (
 	ErrDisabled      = errors.New("remote desktop is turned off on this computer; turn it on in Kaji's settings there")
 	ErrNoScreenGrant = errors.New("this computer has not let Kaji record its screen; allow it in System Settings → Privacy & Security → Screen Recording")
+	// ErrNoInputGrant is an input the OS would drop without a word: macOS discards posted events from a process without the Accessibility grant.
+	ErrNoInputGrant = errors.New("this computer has not let Kaji control it; allow it in System Settings → Privacy & Security → Accessibility")
 	ErrNoStream      = errors.New("no such remote desktop stream")
 )
 
@@ -59,6 +63,8 @@ type Service struct {
 	// inputMu orders input across streams, which all drive the same pointer; held is the button a drag holds down.
 	inputMu sync.Mutex
 	held    string
+	// grantedAt is when the input grant was last seen, so a stream of moves does not ask the OS each time.
+	grantedAt time.Time
 }
 
 type streamKey struct {
@@ -304,6 +310,12 @@ func (s *Service) apply(d protocol.RemoteDisplay, in protocol.RemoteDesktopInput
 	s.inputMu.Lock()
 	defer s.inputMu.Unlock()
 	b := s.opts.Backend
+	if time.Since(s.grantedAt) > inputGrantTTL {
+		if _, input := b.Permissions(false); input == protocol.RemoteDesktopPermDenied {
+			return ErrNoInputGrant
+		}
+		s.grantedAt = time.Now()
+	}
 	x := d.X + int(clamp01(in.X)*float64(d.Width-1)+0.5)
 	y := d.Y + int(clamp01(in.Y)*float64(d.Height-1)+0.5)
 	switch in.Kind {

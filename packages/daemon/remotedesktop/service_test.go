@@ -45,6 +45,8 @@ func (f *fakeBackend) Capture(protocol.RemoteDisplay) (*image.RGBA, error) {
 }
 func (f *fakeBackend) Cursor() (int, int) { return 10, 5 }
 func (f *fakeBackend) Permissions(bool) (string, string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	return f.screenOK, f.inputOK
 }
 func (f *fakeBackend) record(s string) error {
@@ -262,14 +264,34 @@ func TestInputMapsToDisplayInOrderAndReportsErrors(t *testing.T) {
 		t.Fatalf("other client's input %v", err)
 	}
 
-	// A failing input shows up in a frame even when the screen is unchanged.
+	// Without the input grant an input fails at once rather than being dropped by the OS.
 	out.next(t)
 	s.Ack("c", 1, 1)
+	fb.mu.Lock()
+	fb.inputOK = protocol.RemoteDesktopPermDenied
+	fb.mu.Unlock()
+	s.inputMu.Lock()
+	s.grantedAt = time.Time{}
+	s.inputMu.Unlock()
+	_ = s.Input("c", protocol.RemoteDesktopInput{StreamID: 1, Kind: protocol.RemoteInputMove})
+	f, err := protocol.DecodeRemoteDesktopFrame(out.next(t))
+	if err != nil || f.Header.InputError != ErrNoInputGrant.Error() {
+		t.Fatalf("no grant frame %v %+v", err, f.Header)
+	}
+	s.Ack("c", 1, 2)
+	fb.mu.Lock()
+	fb.inputOK = protocol.RemoteDesktopPermGranted
+	fb.mu.Unlock()
+	s.inputMu.Lock()
+	s.grantedAt = time.Time{}
+	s.inputMu.Unlock()
+
+	// A failing input shows up in a frame even when the screen is unchanged.
 	fb.mu.Lock()
 	fb.inputErr = errors.New("no accessibility grant")
 	fb.mu.Unlock()
 	_ = s.Input("c", protocol.RemoteDesktopInput{StreamID: 1, Kind: protocol.RemoteInputMove})
-	f, err := protocol.DecodeRemoteDesktopFrame(out.next(t))
+	f, err = protocol.DecodeRemoteDesktopFrame(out.next(t))
 	if err != nil || f.Header.InputError != "no accessibility grant" || len(f.Header.Rects) != 0 {
 		t.Fatalf("error frame %v %+v", err, f.Header)
 	}
