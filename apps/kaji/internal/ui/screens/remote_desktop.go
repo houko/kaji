@@ -504,26 +504,18 @@ func remoteKeyBar(cx *core.Scope, app *state.AppState, mods *core.Signal[[]strin
 			}
 			mods.Set(next)
 		}
-		// A held modifier shows filled.
-		return core.Show{
-			When: on,
-			Then: func(cx *core.Scope) core.Node {
-				return ui.Button{TestID: "remote-desktop-mod-" + mod, Text: label, Size: ui.SizeSmall, Variant: ui.ButtonPrimary, OnPress: toggle}
-			},
-			Else: func(cx *core.Scope) core.Node {
-				return ui.Button{TestID: "remote-desktop-mod-" + mod, Text: label, Size: ui.SizeSmall, Variant: ui.ButtonSecondary, OnPress: toggle}
-			},
-		}
+		return remoteKeyCap(cx, "remote-desktop-mod-"+mod, label, on, toggle)
 	}
 	key := func(id, label, k string) core.Node {
-		return ui.Button{TestID: "remote-desktop-key-" + id, Text: label, Size: ui.SizeSmall, Variant: ui.ButtonSecondary, OnPress: func() { sendKey(k) }}
+		return remoteKeyCap(cx, "remote-desktop-key-"+id, label, nil, func() { sendKey(k) })
 	}
 	return core.View{
 		TestID: "remote-desktop-keybar",
 		Style:  core.Style{Gap: 6, Padding: core.Edges{Top: 8, Bottom: 6, Left: insets.Left + 8, Right: insets.Right + 8}, Background: core.RGB(0x161618)},
 		Children: []core.Node{
 			core.Scroll{
-				Horizontal: true,
+				Horizontal:    true,
+				HideIndicator: true,
 				Children: []core.Node{
 					core.View{
 						Style: core.Style{Direction: core.Row, Gap: 6},
@@ -572,6 +564,25 @@ func remoteKeyBar(cx *core.Scope, app *state.AppState, mods *core.Signal[[]strin
 				},
 			},
 		},
+	}
+}
+
+// remoteKeyCap is a key of the key bar, drawn in the view's own dark palette whatever the app's theme; held, when set, fills it while it holds for the next key.
+func remoteKeyCap(cx *core.Scope, testID, label string, held func() bool, press func()) core.Node {
+	on := func() bool { return held != nil && held() }
+	return core.View{
+		TestID:  testID,
+		Role:    core.RoleButton,
+		Label:   label,
+		OnPress: func(core.PressEvent) { press() },
+		StyleFunc: func() core.Style {
+			bg := core.RGB(0x2c2c30)
+			if on() {
+				bg = core.RGB(0x2f6fed)
+			}
+			return core.Style{MinWidth: core.Pt(40), Height: core.Pt(34), Padding: core.Edges{Left: 10, Right: 10}, CornerRadius: 7, Background: bg, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}
+		},
+		Children: []core.Node{ui.Text(label, 15, ui.Medium, func() core.Color { return core.RGB(0xf2f2f4) })},
 	}
 }
 
