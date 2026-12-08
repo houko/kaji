@@ -398,7 +398,8 @@ func TestKajiAllScreensVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("all-screens/04b-projects-cleanup")
 
-	// 5. Workspace View (Chat + Header + Composer)
+	// 5. Workspace View (Chat + Header + Composer). The sidebar lists the workspace once the daemon's event reaches it.
+	app.WaitFor("id:ws-row-"+wsCreated.Workspace.ID, 5*time.Second)
 	app.Press("id:ws-row-" + wsCreated.Workspace.ID)
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.Settle()
