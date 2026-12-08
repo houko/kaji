@@ -163,10 +163,13 @@ func (c *wsClient) takeIssuedCredential() string {
 	return v
 }
 
-// binaryFrameAllowed gates terminal input and file transfer frames: input, resize, and uploads need workspace.write; downloads, including workspace mirror parts, need workspace.read; agent move parts need workspace.manage, like the agent.import request that applies them.
+// binaryFrameAllowed gates terminal input, file transfer and remote desktop frames: input, resize, and uploads need workspace.write; downloads, including workspace mirror parts, need workspace.read; agent move parts need workspace.manage, like the agent.import request that applies them; remote desktop acks need daemon.manage, like starting the stream.
 func binaryFrameAllowed(perms sessionPermissions, raw []byte) bool {
 	if len(raw) == 0 || perms == nil {
 		return false
+	}
+	if protocol.IsRemoteDesktopOpcode(raw[0]) {
+		return perms.has(protocol.PermDaemonManage)
 	}
 	if op := protocol.FileTransferOpcode(raw[0]); op >= protocol.FileOpBegin && op <= protocol.FileOpError {
 		if op == protocol.FileOpBegin {
