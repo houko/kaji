@@ -96,13 +96,14 @@ func Resources(cx *core.Scope, app *state.AppState) core.Node {
 			core.Show{
 				When: func() bool { return res.SnapshotErr.Get() != "" },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Textf(res.SnapshotErr.Get, 12, ui.Regular, colors.Muted)
+					return core.View{TestID: "usage-resources-error", Children: []core.Node{ui.Textf(res.SnapshotErr.Get, 12, ui.Regular, colors.Muted)}}
 				},
 			},
 			core.Show{
 				When: func() bool { return res.Snapshot.Get() != nil && len(res.Snapshot.Get().Usage) == 0 },
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
+						TestID:   "usage-resources-empty",
 						Style:    core.Style{Padding: core.All(24), AlignItems: core.AlignCenter},
 						Children: []core.Node{ui.Textf(func() string { return locales.ResourcesEmpty(cx) }, 12.5, ui.Regular, colors.Muted)},
 					}

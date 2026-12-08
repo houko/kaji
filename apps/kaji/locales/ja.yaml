@@ -1298,6 +1298,12 @@ dirSyncPush:
   message: プッシュ →
 dirSyncPull:
   message: ← プル
+dirSyncSyncing:
+  message: 同期中…
+dirSyncFailed:
+  message: "同期に失敗しました：{reason}"
+dirSyncSummary:
+  message: "{copied} 件コピー、{updated} 件更新、{deleted} 件削除、{skipped} 件スキップ"
 archivedWorkspaceBanner:
   message: このワークスペースはアーカイブ済みです。復元すると作業を再開できます。
 actionUnarchive:

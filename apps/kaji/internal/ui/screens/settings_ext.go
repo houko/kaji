@@ -629,7 +629,7 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				}),
 				settingItem(cx, app, "voice.name", ui.FormRow{
-					TitleFunc: func() string { return locales.SettingsVoice(cx) },
+					TitleFunc: sectionTitle(cx, locales.SettingsVoice),
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
 						Children:  []core.Node{ui.Input{Value: voiceName.Get, OnChange: voiceName.Set, Placeholder: "alloy / nova / shimmer", Label: locales.SettingsVoice(cx)}},

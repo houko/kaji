@@ -210,7 +210,7 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		}),
 	)
-	return ui.FormSection{TitleFunc: func() string { return locales.SettingsDaemon(cx) }, Children: rows}
+	return ui.FormSection{TitleFunc: sectionTitle(cx, locales.SettingsDaemon), Children: rows}
 }
 
 // cliToolRow installs the bundled kaji CLI into ~/.local/bin, as Paseo's desktop "Install CLI" integration does.

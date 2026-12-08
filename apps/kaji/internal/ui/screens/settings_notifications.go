@@ -65,7 +65,7 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Group{
 		ui.FormSection{
 			TestID:    "settings-notifications",
-			TitleFunc: func() string { return locales.SettingsNotifications(cx) },
+			TitleFunc: sectionTitle(cx, locales.SettingsNotifications),
 			Children: []core.Node{
 				settingItem(cx, app, "notifications.enabled", ui.FormRow{
 					TitleFunc: func() string { return locales.NotifyEnabled(cx) },

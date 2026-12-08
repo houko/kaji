@@ -16,6 +16,8 @@ import (
 type Options struct {
 	// TestID prefixes the section's test IDs.
 	TestID string
+	// Title replaces the section's "Secrets" title; nil keeps it.
+	Title func() string
 	// Scope and ScopeID are where Add secret saves; ScopeID returns "" for the daemon scope.
 	Scope   protocol.SecretScope
 	ScopeID func() string
@@ -110,9 +112,13 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 		return locales.SecretsScopeWorkspace(cx)
 	}
 
+	title := opts.Title
+	if title == nil {
+		title = func() string { return locales.SecretsTitle(cx) }
+	}
 	return ui.FormSection{
 		TestID:     opts.TestID,
-		TitleFunc:  func() string { return locales.SecretsTitle(cx) },
+		TitleFunc:  title,
 		FooterFunc: footer,
 		Children: []core.Node{
 			core.Show{
