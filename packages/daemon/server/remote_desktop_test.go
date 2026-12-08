@@ -149,6 +149,19 @@ func TestRemoteDesktopOverTheSocket(t *testing.T) {
 	}
 	screen.mu.Unlock()
 
+	// The host ends every session from its notice.
+	if err := host.StopAllRemoteDesktop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for range stream.Frames() {
+	}
+	if !strings.Contains(stream.Reason(), "ended on this computer") {
+		t.Fatalf("end reason %q", stream.Reason())
+	}
+	if stream, err = phone.StartRemoteDesktop(ctx, protocol.RemoteDesktopStartRequest{}); err != nil {
+		t.Fatal(err)
+	}
+
 	// Turning it off on the host ends the stream with a reason.
 	cfg.RemoteDesktop = false
 	if _, err := host.SetDaemonConfig(ctx, cfg); err != nil {

@@ -79,6 +79,11 @@ func (s *RemoteDesktopStream) Stop(ctx context.Context) error {
 	return s.c.Call(ctx, protocol.MsgRemoteDesktopStopReq, protocol.RemoteDesktopStopRequest{StreamID: s.ID}, nil)
 }
 
+// StopAllRemoteDesktop ends every client's remote desktop stream on the daemon's machine.
+func (c *Client) StopAllRemoteDesktop(ctx context.Context) error {
+	return c.Call(ctx, protocol.MsgRemoteDesktopStopReq, protocol.RemoteDesktopStopRequest{All: true}, nil)
+}
+
 func (s *RemoteDesktopStream) end(reason string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

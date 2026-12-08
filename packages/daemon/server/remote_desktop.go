@@ -60,6 +60,11 @@ func (d *Daemon) handleRemoteDesktopSessionRPC(client *wsClient, sm protocol.Ses
 			d.sendSessionReply(client, protocol.MsgRemoteDesktopStopResp, sm.RequestID, nil, err)
 			return true
 		}
+		if req.All {
+			d.remoteDesktop.StopAll("remote control was ended on this computer")
+			d.sendSessionReply(client, protocol.MsgRemoteDesktopStopResp, sm.RequestID, map[string]bool{"stopped": true}, nil)
+			return true
+		}
 		err := d.remoteDesktop.Stop(client.id, req.StreamID)
 		d.sendSessionReply(client, protocol.MsgRemoteDesktopStopResp, sm.RequestID, map[string]bool{"stopped": err == nil}, err)
 	default:

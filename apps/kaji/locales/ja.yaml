@@ -4604,3 +4604,65 @@ usageErrorNotInstalled:
   message: "未インストール"
 usageErrorNoQuota:
   message: "使用量の上限が報告されていません"
+navRemoteDesktop:
+  message: "リモートデスクトップ"
+remoteDesktopClose:
+  message: "リモートデスクトップを閉じる"
+remoteDesktopDisplay:
+  message: "ディスプレイ {n}"
+remoteDesktopModeDrag:
+  message: "ドラッグモード：ドラッグでボタンを押したまま動かします"
+remoteDesktopModeScroll:
+  message: "スクロールモード：ドラッグでスクロールします"
+remoteDesktopKeyboard:
+  message: "キーボード"
+remoteDesktopDismiss:
+  message: "閉じる"
+remoteDesktopConnecting:
+  message: "接続中…"
+remoteDesktopLive:
+  message: "操作中"
+remoteDesktopEnded:
+  message: "切断されました"
+remoteDesktopEnable:
+  message: "リモート操作をオンにする"
+remoteDesktopRequestGrant:
+  message: "コンピュータでアクセスを求める"
+remoteDesktopRetry:
+  message: "再接続"
+remoteDesktopNeedsUpdate:
+  message: "リモート操作にはこのコンピュータの Kaji の更新が必要です"
+remoteDesktopUnsupported:
+  message: "このコンピュータはリモート操作に対応していません"
+remoteDesktopOff:
+  message: "このコンピュータのリモート操作はオフです"
+remoteDesktopNeedsGrant:
+  message: "このコンピュータは画面収録または操作をまだ許可していません"
+remoteDesktopScreenLabel:
+  message: "{name} の画面"
+remoteDesktopTypePlaceholder:
+  message: "送信するテキストを入力"
+remoteDesktopDisconnect:
+  message: "切断"
+remoteDesktopBeingControlled:
+  message: "このコンピュータはリモート操作されています"
+remoteDesktopBeingControlledBy:
+  message: "このコンピュータは {name} からリモート操作されています"
+settingsRemoteDesktop:
+  message: "リモート操作を許可"
+settingsRemoteDesktopDetail:
+  message: "管理権限を持つペアリング済みのデバイスが、このコンピュータの画面を見てマウスとキーボードを操作できます"
+settingsRemoteDesktopScreen:
+  message: "画面収録"
+settingsRemoteDesktopInput:
+  message: "アクセシビリティ：マウスとキーボード"
+settingsRemoteDesktopGranted:
+  message: "許可済み"
+settingsRemoteDesktopDenied:
+  message: "未許可"
+settingsRemoteDesktopNotNeeded:
+  message: "不要"
+settingsRemoteDesktopRequest:
+  message: "要求"
+trayStopRemoteControl:
+  message: "リモート操作を終了"

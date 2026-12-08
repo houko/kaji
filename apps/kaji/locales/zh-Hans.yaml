@@ -4604,3 +4604,65 @@ usageErrorNotInstalled:
   message: "未安装"
 usageErrorNoQuota:
   message: "未报告用量配额"
+navRemoteDesktop:
+  message: "远程桌面"
+remoteDesktopClose:
+  message: "关闭远程桌面"
+remoteDesktopDisplay:
+  message: "显示器 {n}"
+remoteDesktopModeDrag:
+  message: "拖拽模式：拖动时按住鼠标"
+remoteDesktopModeScroll:
+  message: "滚动模式：拖动即滚动"
+remoteDesktopKeyboard:
+  message: "键盘"
+remoteDesktopDismiss:
+  message: "关闭提示"
+remoteDesktopConnecting:
+  message: "正在连接…"
+remoteDesktopLive:
+  message: "正在控制"
+remoteDesktopEnded:
+  message: "已断开"
+remoteDesktopEnable:
+  message: "开启远程控制"
+remoteDesktopRequestGrant:
+  message: "在电脑上请求授权"
+remoteDesktopRetry:
+  message: "重新连接"
+remoteDesktopNeedsUpdate:
+  message: "这台电脑上的 Kaji 需要更新才能远程控制"
+remoteDesktopUnsupported:
+  message: "这台电脑不支持远程控制"
+remoteDesktopOff:
+  message: "这台电脑没有开启远程控制"
+remoteDesktopNeedsGrant:
+  message: "这台电脑还没有允许屏幕录制或辅助功能"
+remoteDesktopScreenLabel:
+  message: "{name} 的屏幕"
+remoteDesktopTypePlaceholder:
+  message: "输入要发送的文字"
+remoteDesktopDisconnect:
+  message: "断开"
+remoteDesktopBeingControlled:
+  message: "正在被远程控制"
+remoteDesktopBeingControlledBy:
+  message: "正在被 {name} 远程控制"
+settingsRemoteDesktop:
+  message: "允许远程控制"
+settingsRemoteDesktopDetail:
+  message: "已配对且有管理权限的设备可以查看这台电脑的屏幕并操作鼠标和键盘"
+settingsRemoteDesktopScreen:
+  message: "屏幕录制"
+settingsRemoteDesktopInput:
+  message: "辅助功能：鼠标和键盘"
+settingsRemoteDesktopGranted:
+  message: "已允许"
+settingsRemoteDesktopDenied:
+  message: "未允许"
+settingsRemoteDesktopNotNeeded:
+  message: "无需授权"
+settingsRemoteDesktopRequest:
+  message: "请求授权"
+trayStopRemoteControl:
+  message: "结束远程控制"

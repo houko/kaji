@@ -209,7 +209,12 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				}
 			},
 			Menu: func() []desktop.MenuItem {
-				return []desktop.MenuItem{
+				var items []desktop.MenuItem
+				// Being controlled from another device stays one click from ending, window or not.
+				if len(app.RemoteDesktop.ControlledBy()) > 0 {
+					items = append(items, desktop.MenuItem{Label: locales.TrayStopRemoteControl(cx), OnSelect: app.RemoteDesktop.StopAll}, desktop.MenuItem{Separator: true})
+				}
+				return append(items, []desktop.MenuItem{
 					{Label: locales.TrayShowWindow(cx), OnSelect: func() {
 						if w := desktop.CurrentWindow(cx); w != nil {
 							w.Show()
@@ -221,7 +226,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 					{Label: locales.SettingsCheckUpdates(cx), OnSelect: func() { updater.Check(cx) }},
 					{Separator: true},
 					{Label: locales.TrayQuit(cx), Role: desktop.MenuQuit},
-				}
+				}...)
 			},
 		})
 		// The menu is rebuilt when a shortcut is rebound, so its key equivalents (which take the key before the window's bindings) follow the user's overrides.
@@ -364,13 +369,18 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				},
 			},
 
-			// Main screen content
-			mainContent,
+			// Main screen content, under the notice that this computer is being controlled from another device.
+			core.View{
+				Style:    core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
+				Children: []core.Node{screens.RemoteControlNotice(cx, app), mainContent},
+			},
 
 			// Global modals, dialogs & Command Center
 			modals.Root{App: app, RunAction: func(id string) bool { return runAction(cx, app, id) }},
 			// Usage shows as a dialog over whatever destination shows.
 			screens.UsageDialog(cx, app),
+			// Remote desktop covers the app while it shows the active host's screen.
+			screens.RemoteDesktopView(cx, app),
 
 			// Rebindable keyboard shortcuts
 			shortcuts.Bindings(app, func(id string) bool { return runAction(cx, app, id) }),

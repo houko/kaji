@@ -86,7 +86,9 @@ type RemoteDesktopStartResponse struct {
 
 // RemoteDesktopStopRequest ends a stream.
 type RemoteDesktopStopRequest struct {
-	StreamID uint32 `json:"streamId"`
+	StreamID uint32 `json:"streamId,omitempty"`
+	// All ends every client's stream, as the host does from its "being controlled" notice.
+	All bool `json:"all,omitempty"`
 }
 
 // Remote desktop input kinds.

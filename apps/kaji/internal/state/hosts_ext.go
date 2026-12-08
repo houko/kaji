@@ -187,6 +187,7 @@ func (s *AppState) afterHostConnected(cl *client.Client) {
 	s.Scope.Post(s.SyncBackgroundHosts)
 	s.Scope.Post(s.Mirror.Refresh)
 	s.Resources.loadPressure(cl)
+	s.RemoteDesktop.afterConnect(cl)
 }
 
 // handleHostExtEvent receives push events without a dedicated client handler.
@@ -248,6 +249,11 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		}
 	case protocol.MsgPromptsChangedEvent:
 		s.Scope.Post(s.Prompts.Refresh)
+	case protocol.MsgRemoteDesktopSessionsEvent:
+		var st protocol.RemoteDesktopStatus
+		if json.Unmarshal(sm.Data, &st) == nil {
+			s.Scope.Post(func() { s.RemoteDesktop.applySessionsEvent(st) })
+		}
 	case protocol.MsgHostPressureEvent:
 		var ev protocol.HostPressureEvent
 		if json.Unmarshal(sm.Data, &ev) == nil {

@@ -1,0 +1,76 @@
+package screens
+
+import (
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// remoteDesktopSettings is the host's switch for remote control and, while it is on, the OS grants it needs with a way to ask for them.
+func remoteDesktopSettings(cx *core.Scope, app *state.AppState) core.Node {
+	rd := app.RemoteDesktop
+	cx.Untrack(func() { rd.RefreshStatus(false) })
+	grantRow := func(id string, title func() string, perm func(*protocol.RemoteDesktopStatus) string) core.Node {
+		colors := ui.ColorsOf(cx)
+		value := func() string {
+			s := rd.Status.Get()
+			if s == nil {
+				return ""
+			}
+			return perm(s)
+		}
+		return ui.FormRow{
+			TitleFunc: title,
+			Control: core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+				Children: []core.Node{
+					ui.Textf(func() string {
+						switch value() {
+						case protocol.RemoteDesktopPermGranted:
+							return locales.SettingsRemoteDesktopGranted(cx)
+						case protocol.RemoteDesktopPermNotNeeded:
+							return locales.SettingsRemoteDesktopNotNeeded(cx)
+						}
+						return locales.SettingsRemoteDesktopDenied(cx)
+					}, 12.5, ui.Regular, colors.Muted),
+					core.Show{
+						When: func() bool { return value() == protocol.RemoteDesktopPermDenied },
+						Then: func(cx *core.Scope) core.Node {
+							return ui.Button{TestID: "settings-remote-desktop-request-" + id, TextFunc: func() string { return locales.SettingsRemoteDesktopRequest(cx) }, Size: ui.SizeSmall, Variant: ui.ButtonSecondary, OnPress: func() { rd.RefreshStatus(true) }}
+						},
+					},
+				},
+			},
+		}
+	}
+	return core.View{
+		Children: []core.Node{
+			settingItem(cx, app, "general.remote-desktop", ui.FormRow{
+				TitleFunc:  func() string { return locales.SettingsRemoteDesktop(cx) },
+				DetailFunc: func() string { return locales.SettingsRemoteDesktopDetail(cx) },
+				Control: ui.Switch{
+					TestID:   "settings-remote-desktop-switch",
+					Checked:  func() bool { return app.DaemonConfig.Get().RemoteDesktop },
+					Disabled: func() bool { return !rd.Supported() },
+					OnChange: rd.SetEnabled,
+				},
+			}),
+			core.Show{
+				When: func() bool {
+					s := rd.Status.Get()
+					return app.DaemonConfig.Get().RemoteDesktop && s != nil && s.Supported
+				},
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						Children: []core.Node{
+							grantRow("screen", func() string { return locales.SettingsRemoteDesktopScreen(cx) }, func(s *protocol.RemoteDesktopStatus) string { return s.ScreenPermission }),
+							grantRow("input", func() string { return locales.SettingsRemoteDesktopInput(cx) }, func(s *protocol.RemoteDesktopStatus) string { return s.InputPermission }),
+						},
+					}
+				},
+			},
+		},
+	}
+}
