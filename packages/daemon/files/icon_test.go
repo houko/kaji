@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	goico "github.com/sergeymakinen/go-ico"
+
 	"github.com/yldm/kaji/packages/protocol"
 )
 
@@ -64,7 +66,8 @@ func TestFindIconRanksIconFiles(t *testing.T) {
 			"node_modules/pkg/icon.svg": svg, "testdata/icon.svg": svg, ".github/icon.svg": svg, "dist/favicon.svg": svg, "kits/html-sample/public/icon.svg": svg, "project-templates/web/icon.svg": svg,
 		}, ""},
 		{"the project's own .idea icon wins", map[string][]byte{".idea/icon.png": svg, "icon.svg": svg}, ".idea/icon.png"},
-		{"a favicon.ico is not an icon it can draw", map[string][]byte{"public/favicon.ico": svg}, ""},
+		{"an ico favicon is found", map[string][]byte{"app/favicon.ico": svg}, "app/favicon.ico"},
+		{"an ico favicon comes after any other icon", map[string][]byte{"app/favicon.ico": svg, "public/logo.png": svg}, "public/logo.png"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -134,6 +137,24 @@ func TestProjectIconReadsTheIconTheAppDraws(t *testing.T) {
 		img, err := png.Decode(bytes.NewReader(got.Data))
 		if err != nil || img.Bounds().Dx() != 32 {
 			t.Fatalf("got %v, %v", img, err)
+		}
+	})
+	t.Run("an ico's largest icon as a png", func(t *testing.T) {
+		var ico bytes.Buffer
+		small, _ := png.Decode(bytes.NewReader(pngOf(t, 16, 16)))
+		large, _ := png.Decode(bytes.NewReader(pngOf(t, 48, 48)))
+		if err := goico.EncodeAll(&ico, []image.Image{small, large}); err != nil {
+			t.Fatal(err)
+		}
+		root := t.TempDir()
+		writeIconTree(t, root, map[string][]byte{"app/favicon.ico": ico.Bytes()})
+		got, err := ProjectIcon(context.Background(), root)
+		if err != nil || got.MimeType != protocol.ProjectIconPNG {
+			t.Fatalf("ProjectIcon = %+v, %v", got, err)
+		}
+		img, err := png.Decode(bytes.NewReader(got.Data))
+		if err != nil || img.Bounds().Dx() != 48 {
+			t.Fatalf("decoded %v, %v; want the 48 px icon", img, err)
 		}
 	})
 	t.Run("an icon that does not decode is no icon", func(t *testing.T) {

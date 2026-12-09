@@ -12,6 +12,7 @@ require (
 	github.com/nsgo-dev/nsgo v0.5.1-nightly.20261207.0.20261208083040-42a994e14cfa
 	github.com/nsgo-dev/nsgo-diagram v0.0.0-20261203130021-0ab7cd224942
 	github.com/nsgo-dev/nsgo-formula v0.0.0-20261203155912-c36a288be739
+	github.com/sergeymakinen/go-ico v1.0.0
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/yldm-tech/ai-logo/nsgo v1.22.0
 	github.com/yldm/kaji/packages/client v0.0.0
@@ -65,6 +66,7 @@ require (
 	github.com/robfig/cron/v3 v3.0.1 // indirect
 	github.com/segmentio/asm v1.2.1 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect
+	github.com/sergeymakinen/go-bmp v1.0.0 // indirect
 	github.com/sergi/go-diff v1.4.5 // indirect
 	github.com/shirou/gopsutil/v4 v4.26.11 // indirect
 	github.com/sourcegraph/jsonrpc2 v0.2.5 // indirect

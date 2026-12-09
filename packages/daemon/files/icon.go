@@ -17,6 +17,7 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 
+	_ "github.com/sergeymakinen/go-ico"
 	_ "golang.org/x/image/bmp"
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
@@ -36,12 +37,13 @@ const (
 // iconPinned are the icons a project names for itself, JetBrains' project icon convention, which win over any file found by name; .idea is often Git-ignored, so the walk would not see them.
 var iconPinned = []string{".idea/icon.svg", ".idea/icon.png"}
 
-// iconTiers ranks the file names a project's icon goes by, best first: square app icons and favicons drawn for small sizes, then plain PNG favicons, then logos, which are often wide wordmarks.
+// iconTiers ranks the file names a project's icon goes by, best first: square app icons and favicons drawn for small sizes, then plain PNG favicons, then logos, which are often wide wordmarks, and last an ICO favicon, often a project's only icon (Next.js's app/favicon.ico).
 var iconTiers = map[string]int{
 	"icon.svg": 0, "favicon.svg": 0,
 	"apple-touch-icon.png": 1, "icon.png": 1, "appicon.png": 1,
 	"favicon.png": 2,
 	"logo.svg":    3, "logo.png": 3,
+	"favicon.ico": 4,
 }
 
 // iconSkippedDirWords mark folders whose images are not the project's own: test data, fixtures, and sample or template projects (examples, html-sample, project-templates).
@@ -109,7 +111,7 @@ func FindIcon(ctx context.Context, root string) (rel string, ok bool, err error)
 	return all[0].rel, true, nil
 }
 
-// ProjectIcon finds the icon of the project in root (FindIcon) and reads it the way the app draws it: an SVG as it is, any other image scaled to fit IconSide pixels and encoded as PNG. A project without an icon, or whose icon does not decode, answers an empty response.
+// ProjectIcon finds the icon of the project in root (FindIcon) and reads it the way the app draws it: an SVG as it is, any other image (an ICO's largest icon) scaled to fit IconSide pixels and encoded as PNG. A project without an icon, or whose icon does not decode, answers an empty response.
 func ProjectIcon(ctx context.Context, root string) (protocol.ProjectIconResponse, error) {
 	rel, ok, err := FindIcon(ctx, root)
 	if err != nil || !ok {

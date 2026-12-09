@@ -13,13 +13,14 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	goico "github.com/sergeymakinen/go-ico"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm/kaji/packages/daemon/server"
 	"github.com/yldm/kaji/packages/protocol"
 )
 
-// TestSidebarShowsEachProjectsOwnIcon groups the sidebar by project and checks each project's header shows the icon found among its files, an SVG favicon or a PNG app icon, and the first letter of its name on a tile when it has none.
+// TestSidebarShowsEachProjectsOwnIcon groups the sidebar by project and checks each project's header shows the icon found among its files, an SVG favicon, a PNG app icon or an ICO favicon, and the first letter of its name on a tile when it has none.
 func TestSidebarShowsEachProjectsOwnIcon(t *testing.T) {
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
@@ -50,10 +51,19 @@ func TestSidebarShowsEachProjectsOwnIcon(t *testing.T) {
 	write("acme-web/README.md", []byte("# acme web\n"))
 	write("acme-mobile/assets/icon.png", testIconPNG(t, 256))
 	write("notes/README.md", []byte("# notes\n"))
+	var ico bytes.Buffer
+	icoImg, err := png.Decode(bytes.NewReader(testIconPNG(t, 48)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := goico.Encode(&ico, icoImg); err != nil {
+		t.Fatal(err)
+	}
+	write("acme-admin/app/favicon.ico", ico.Bytes())
 
 	projects := map[string]string{}
 	var wsIDs []string
-	for _, name := range []string{"acme-web", "acme-mobile", "notes"} {
+	for _, name := range []string{"acme-web", "acme-mobile", "acme-admin", "notes"} {
 		res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: filepath.Join(parent, name), Title: "Work on " + name})
 		if err != nil {
 			t.Fatalf("create %s: %v", name, err)
@@ -77,6 +87,7 @@ func TestSidebarShowsEachProjectsOwnIcon(t *testing.T) {
 	}
 	app.WaitFor("id:sidebar-project-icon-"+projects["acme-web"], 5*time.Second)
 	app.WaitFor("id:sidebar-project-icon-"+projects["acme-mobile"], 5*time.Second)
+	app.WaitFor("id:sidebar-project-icon-"+projects["acme-admin"], 5*time.Second)
 	app.WaitFor("id:sidebar-project-initial-"+projects["notes"], 5*time.Second)
 	app.WaitFor("id:sidebar-project-initial-"+projects["notes"]+" >> text:N", 3*time.Second)
 	if app.Exists("id:sidebar-project-icon-" + projects["notes"]) {
