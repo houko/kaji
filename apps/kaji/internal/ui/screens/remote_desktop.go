@@ -353,7 +353,7 @@ func remoteNotice(cx *core.Scope, app *state.AppState) core.Node {
 									core.Show{
 										When: func() bool { s := st(rd); return (s != nil && s.Supported && !s.Enabled) || remoteNeedsGrant(s) },
 										Then: func(cx *core.Scope) core.Node {
-											return ui.Button{TestID: "remote-desktop-retry", TextFunc: func() string { return locales.RemoteDesktopRetry(cx) }, Size: ui.SizeSmall, OnPress: rd.Start}
+											return ui.Button{TestID: "remote-desktop-retry", TextFunc: func() string { return locales.RemoteDesktopRetry(cx) }, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: rd.Start}
 										},
 										Else: func(cx *core.Scope) core.Node {
 											return ui.Button{TestID: "remote-desktop-retry", TextFunc: func() string { return locales.RemoteDesktopRetry(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: rd.Start}
