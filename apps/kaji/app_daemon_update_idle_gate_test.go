@@ -20,12 +20,7 @@ func TestKajiDaemonUpdateIdleGateVisualAcceptance(t *testing.T) {
 	ui, d, app := startKeepAwakeApp(t, 1280, 900)
 	ui.WaitFor("id:home-surface", 3*time.Second)
 	cl := dialTestDaemon(t, d)
-	// A demo host name keeps the build machine's name out of the screenshots.
-	ui.Post(func() {
-		info := app.ServerInfo.GetUntracked()
-		info.Hostname = "studio"
-		app.ServerInfo.Set(info)
-	})
+	showDemoHostname(ui, app)
 
 	// A running agent (the demo provider waits at its permission prompt) keeps the daemon busy.
 	dir, err := os.MkdirTemp("/tmp", "update-gate-")
