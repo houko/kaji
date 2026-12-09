@@ -42,6 +42,7 @@ func RemoteControlDot(cx *core.Scope, app *state.AppState) {
 func remoteControlDotBody(cx *core.Scope, app *state.AppState) core.Node {
 	rd := app.RemoteDesktop
 	open := core.NewSignal(cx, false)
+	text := func() core.Color { return remoteTheme(cx).Text }
 	white := func() core.Color { return core.RGB(0xffffff) }
 	return core.View{
 		TestID: "remote-control-dot",
@@ -58,9 +59,10 @@ func remoteControlDotBody(cx *core.Scope, app *state.AppState) core.Node {
 				// A click opens it too, where no pointer hovers; the pointer leaving closes it.
 				OnPress: func(core.PressEvent) { open.Set(true) },
 				StyleFunc: func() core.Style {
+					c := remoteTheme(cx)
 					s := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(30), MinWidth: core.Pt(30), CornerRadius: 15,
-						Background: core.RGBA(0x1c1c1e, 0.94), BorderWidth: 1, BorderColor: core.RGBA(0xffffff, 0.14),
-						Shadows: []core.BoxShadow{{Offset: core.Point{Y: 2}, Blur: 6, Color: core.RGBA(0x000000, 0.35)}}}
+						Background: c.Capsule, BorderWidth: 1, BorderColor: c.CapsuleBorder,
+						Shadows: []core.BoxShadow{{Offset: core.Point{Y: 2}, Blur: 6, Color: c.CapsuleShadow}}}
 					if open.Get() {
 						s.Padding = core.Edges{Left: 11, Right: 4}
 					} else {
@@ -75,7 +77,7 @@ func remoteControlDotBody(cx *core.Scope, app *state.AppState) core.Node {
 						When: open.Get,
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}, Children: []core.Node{
-								ui.Textf(func() string { return remoteDotText(cx, rd.ControlledBy()) }, 12.5, ui.Semibold, white),
+								ui.Textf(func() string { return remoteDotText(cx, rd.ControlledBy()) }, 12.5, ui.Semibold, text),
 								core.View{
 									TestID:    "remote-control-dot-disconnect",
 									Role:      core.RoleButton,
