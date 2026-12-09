@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm/kaji/packages/daemon/files"
 	"github.com/yldm/kaji/packages/protocol"
 )
 
@@ -47,8 +48,32 @@ func (d *Daemon) handleWorkspaceShellRPC(ctx context.Context, client *wsClient, 
 		resp := d.createProjectDirectory(ctx, req)
 		d.sendSessionReply(client, protocol.MsgProjectCreateDirResp, sm.RequestID, resp, nil)
 		return true
+
+	case protocol.MsgProjectIconReq:
+		var req protocol.ProjectIconRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgProjectIconResp, sm.RequestID, nil, err)
+			return true
+		}
+		resp, err := d.projectIcon(ctx, req.ProjectID)
+		d.sendSessionReply(client, protocol.MsgProjectIconResp, sm.RequestID, resp, err)
+		return true
 	}
 	return false
+}
+
+// projectIcon finds the icon among the files of the project id names (files.ProjectIcon).
+func (d *Daemon) projectIcon(ctx context.Context, id string) (protocol.ProjectIconResponse, error) {
+	proj, ok, err := d.store.GetProject(id)
+	if err != nil {
+		return protocol.ProjectIconResponse{}, err
+	}
+	if !ok {
+		return protocol.ProjectIconResponse{}, fmt.Errorf("project %q not found", id)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return files.ProjectIcon(ctx, proj.Path)
 }
 
 func (d *Daemon) listProjectSuggestions(ctx context.Context, req protocol.ProjectSuggestionsRequest, now time.Time) (protocol.ProjectSuggestionsResponse, error) {
