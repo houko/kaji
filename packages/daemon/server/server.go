@@ -893,6 +893,7 @@ func (d *Daemon) sendServerInfo(client *wsClient) {
 			TerminalsSurviveRestart: d.terminals.SurvivesRestart(),
 			UpdateGate:              true,
 			RemoteDesktop:           true,
+			ProjectIcons:            true,
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),

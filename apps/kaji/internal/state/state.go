@@ -198,15 +198,17 @@ type AppState struct {
 	PairingLink  *core.Signal[string]
 
 	// Core Domain Data (synced from active daemon)
-	Projects   *core.Signal[[]protocol.Project]
-	Workspaces *core.Signal[[]protocol.Workspace]
-	Labels     *core.Signal[[]protocol.WorkspaceLabel]
-	Agents     *core.Signal[[]protocol.AgentSnapshot]
-	Providers  *core.Signal[[]protocol.ProviderSnapshotEntry]
-	Commands   *core.Signal[[]protocol.SlashCommand]
-	Schedules  *core.Signal[[]protocol.Schedule]
-	Plugins    *core.Signal[[]protocol.PluginManifest]
-	Sessions   *core.Signal[[]protocol.ProviderSessionSummary]
+	Projects *core.Signal[[]protocol.Project]
+	// projectIcons caches the active host's project icons (ProjectIcon).
+	projectIcons projectIcons
+	Workspaces   *core.Signal[[]protocol.Workspace]
+	Labels       *core.Signal[[]protocol.WorkspaceLabel]
+	Agents       *core.Signal[[]protocol.AgentSnapshot]
+	Providers    *core.Signal[[]protocol.ProviderSnapshotEntry]
+	Commands     *core.Signal[[]protocol.SlashCommand]
+	Schedules    *core.Signal[[]protocol.Schedule]
+	Plugins      *core.Signal[[]protocol.PluginManifest]
+	Sessions     *core.Signal[[]protocol.ProviderSessionSummary]
 
 	// workspaceWrites and agentWrites number the local workspace and agent writes for RefreshAll (workspace_writes.go).
 	workspaceWrites writeLog
@@ -518,6 +520,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		PairingOffer:         core.NewSignal[*protocol.PairingOffer](cx, nil),
 		PairingLink:          core.NewSignal(cx, ""),
 		Projects:             core.NewSignalFunc(cx, []protocol.Project(nil), nil),
+		projectIcons:         projectIcons{version: core.NewSignal(cx, 0)},
 		Workspaces:           core.NewSignalFunc(cx, []protocol.Workspace(nil), nil),
 		Labels:               core.NewSignalFunc(cx, []protocol.WorkspaceLabel(nil), nil),
 		Agents:               core.NewSignalFunc(cx, []protocol.AgentSnapshot(nil), nil),

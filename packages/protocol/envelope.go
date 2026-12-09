@@ -78,6 +78,8 @@ type ServerFeatures struct {
 	UpdateGate bool `json:"updateGate,omitempty"`
 	// RemoteDesktop advertises the remote_desktop.* requests and frames.
 	RemoteDesktop bool `json:"remoteDesktop,omitempty"`
+	// ProjectIcons advertises project.icon.request.
+	ProjectIcons bool `json:"projectIcons,omitempty"`
 }
 
 // ServerInfoPayload is sent immediately after accepting a hello handshake.

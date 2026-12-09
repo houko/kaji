@@ -301,6 +301,7 @@ var inboundPermissions = map[string]permissionRequirement{
 
 	// Projects, workspaces, labels
 	protocol.MsgProjectListReq:              reqReadOrHub,
+	protocol.MsgProjectIconReq:              reqReadOrHub,
 	protocol.MsgProjectCreateReq:            reqWorkspaceManage,
 	protocol.MsgProjectRenameReq:            reqWorkspaceManage,
 	protocol.MsgProjectUpdateReq:            reqWorkspaceManage,

@@ -24,3 +24,9 @@ func (c *Client) CreateProjectDirectory(ctx context.Context, parentPath, name st
 	}
 	return out, nil
 }
+
+// ProjectIcon asks the host for the icon among a project's files; the response is empty when the project has none. Only hosts that advertise ServerFeatures.ProjectIcons answer it.
+func (c *Client) ProjectIcon(ctx context.Context, projectID string) (protocol.ProjectIconResponse, error) {
+	var out protocol.ProjectIconResponse
+	return out, c.Call(ctx, protocol.MsgProjectIconReq, protocol.ProjectIconRequest{ProjectID: projectID}, &out)
+}

@@ -801,6 +801,10 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 		}
 	}
 	collapsed := func() bool { return sh.SectionCollapsed(item().Key) }
+	var mark core.Node = core.Group{}
+	if id := item().ProjectID; item().Kind == "project" && id != "" {
+		mark = projectMark(cx, app, id, func() string { return item().Name })
+	}
 	header := base.Button{
 		TestID:    "sidebar-section-" + item().Key,
 		LabelFunc: func() string { return sectionTitle(cx, item()) },
@@ -815,6 +819,7 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 				}
 				return ui.Icon(icon, 12, colors.Faint)
 			}),
+			mark,
 			core.Text{
 				ContentFunc: func() string { return strings.ToUpper(sectionTitle(cx, item())) },
 				MaxLines:    1,
