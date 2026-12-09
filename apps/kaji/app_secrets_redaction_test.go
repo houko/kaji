@@ -61,6 +61,7 @@ func TestKajiSecretsRedactionVisual(t *testing.T) {
 	app.Screenshot("secrets-02-settings-list")
 
 	// 2. The workspace's environment editor lists the inherited secret locked and adds its own.
+	leaveSettings(app)
 	app.WaitFor("id:ws-row-"+ws.ID, 5*time.Second)
 	app.Press("id:ws-row-" + ws.ID)
 	app.WaitFor("id:workspace-surface", 5*time.Second)

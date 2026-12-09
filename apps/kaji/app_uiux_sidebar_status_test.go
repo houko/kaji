@@ -17,8 +17,17 @@ import (
 	"github.com/yldm/kaji/packages/protocol"
 )
 
+// leaveSettings goes back from Settings, which shows no sidebar, so a step after it can reach the sidebar; anywhere else it does nothing.
+func leaveSettings(app *nsgotest.App) {
+	if app.Exists("id:btn-settings-back") {
+		app.Press("id:btn-settings-back")
+		app.WaitForGone("id:screen-settings", 3*time.Second)
+	}
+}
+
 // openFromMore picks item from the sidebar footer's More menu.
 func openFromMore(app *nsgotest.App, item string) {
+	leaveSettings(app)
 	app.Press("id:nav-more")
 	app.WaitFor("id:"+item, 3*time.Second)
 	app.Press("id:" + item)
@@ -37,6 +46,7 @@ func runPaletteCommand(app *nsgotest.App, label string) {
 
 // openNotices opens the sidebar's notices, unless they are open, until notice shows among them.
 func openNotices(app *nsgotest.App, notice string) {
+	leaveSettings(app)
 	app.WaitFor("id:sidebar-notices", 10*time.Second)
 	if !app.Exists("id:" + notice) {
 		app.Press("id:sidebar-notices")
@@ -326,6 +336,7 @@ func TestKajiSidebarModeMigration(t *testing.T) {
 
 // revealRow expands the sidebar's collapsed status groups (Working, Snoozed and Done start collapsed) until workspace wsID's row shows and stays: a row can still move to another group as the daemon's last update arrives.
 func revealRow(app *nsgotest.App, wsID string) {
+	leaveSettings(app)
 	row := "id:ws-row-" + wsID
 	deadline := time.Now().Add(5 * time.Second)
 	for seen := 0; seen < 3; {
@@ -351,6 +362,7 @@ func revealRow(app *nsgotest.App, wsID string) {
 
 // openNewWorkspaceDialog opens the New Workspace dialog from Home's project menu, where the sidebar's + goes, or from Home's welcome before there is a project.
 func openNewWorkspaceDialog(app *nsgotest.App) {
+	leaveSettings(app)
 	app.Press("id:sidebar-new")
 	app.WaitFor("id:home-surface", 3*time.Second)
 	if app.Exists("id:welcome-open-project") {

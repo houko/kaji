@@ -63,6 +63,24 @@ func (s *AppState) rememberNav(cx *core.Scope) {
 	})
 }
 
+// rememberNavBeforeSettings keeps the destination the user was on before Settings, for LeaveSettings to go back to.
+func (s *AppState) rememberNavBeforeSettings(cx *core.Scope) {
+	cx.Effect(func() {
+		if nav := s.ActiveNav.Get(); nav != NavSettings {
+			s.navBeforeSettings = nav
+		}
+	})
+}
+
+// LeaveSettings goes back from Settings to the destination the user was on before it, Home when there was none.
+func (s *AppState) LeaveSettings() {
+	nav := s.navBeforeSettings
+	if nav == "" || nav == NavSettings {
+		nav = NavHome
+	}
+	s.ActiveNav.Set(nav)
+}
+
 // HomeShown reports whether the window shows Home (tracked): Home itself, or the workspace view while no workspace is selected, which Home stands in for.
 func (s *AppState) HomeShown() bool {
 	switch s.ActiveNav.Get().Canonical() {

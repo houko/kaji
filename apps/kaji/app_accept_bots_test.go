@@ -502,6 +502,7 @@ func TestKajiAcceptBots(t *testing.T) {
 	app.Screenshot("accept-bots/14-settings-bots")
 
 	// ---- Delete bot from header ----
+	leaveSettings(app)
 	app.Press("id:sidebar-bot-captain")
 	app.WaitFor("id:bot-header >> text:Release Captain", 5*time.Second)
 	app.Press("id:bot-delete-btn")

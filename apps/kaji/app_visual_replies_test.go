@@ -138,6 +138,7 @@ func TestKajiVisualRepliesVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("visual-replies/settings-tool-groups")
 
+	leaveSettings(app)
 	app.Press("id:ws-row-" + res.Workspace.ID)
 	app.WaitFor("id:visual-webview-"+shown, 5*time.Second)
 
