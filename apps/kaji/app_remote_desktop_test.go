@@ -145,13 +145,13 @@ func TestRemoteDesktopFromDesktop(t *testing.T) {
 	ui.WaitFor("id:nav-more-remote-desktop", 3*time.Second)
 	ui.Press("id:nav-more-remote-desktop")
 	ui.WaitFor("text:Remote control is off on this computer", 5*time.Second)
-	ui.Screenshot("remote-desktop-off")
+	shotBothThemes(t, ui, app, ui, "remote-desktop-off")
 	ui.Press("id:remote-desktop-enable")
 	ui.WaitUntil(5*time.Second, func() bool { return d.Config().RemoteDesktop })
 	ui.WaitFor("id:remote-desktop-frame", 10*time.Second)
 	ui.WaitFor("text:Controlling", 5*time.Second)
 	ui.Settle()
-	ui.Screenshot("remote-desktop-live-desktop")
+	shotBothThemes(t, ui, app, ui, "remote-desktop-live-desktop")
 
 	// The picture fills the area centered, so its middle is the display's middle.
 	ui.HoverAt("id:remote-desktop-screen", centerOf(ui, "id:remote-desktop-screen"))
@@ -260,10 +260,10 @@ func testRemoteDesktopHostNotice(t *testing.T, env core.Environment) {
 		if ui.Exists("id:remote-control-notice") {
 			t.Fatal("the window shows the banner as well as the dot")
 		}
-		dot.Screenshot("remote-desktop-host-dot" + shot)
+		shotBothThemes(t, ui, app, dot, "remote-desktop-host-dot"+shot)
 		dot.Press("id:remote-control-dot-capsule")
 		dot.WaitFor("text:Test iPhone is in control", 5*time.Second)
-		dot.Screenshot("remote-desktop-host-dot-open" + shot)
+		shotBothThemes(t, ui, app, dot, "remote-desktop-host-dot-open"+shot)
 		dot.Press("id:remote-control-dot-disconnect")
 	} else {
 		ui.WaitFor("id:remote-control-notice", 5*time.Second)
@@ -295,7 +295,7 @@ func TestRemoteDesktopFromPhone(t *testing.T) {
 	ui.Post(app.RemoteDesktop.Show)
 	ui.WaitFor("id:remote-desktop-frame", 10*time.Second)
 	ui.Settle()
-	ui.Screenshot("remote-desktop-live-phone")
+	shotBothThemes(t, ui, app, ui, "remote-desktop-live-phone")
 
 	if len(ui.QueryMounted("id:remote-desktop-drag")) == 0 {
 		t.Skip("the touch gestures need a touch screen")
@@ -332,7 +332,7 @@ func TestRemoteDesktopFromPhone(t *testing.T) {
 	ui.Press("id:remote-desktop-keyboard")
 	ui.WaitFor("id:remote-desktop-keybar", 3*time.Second)
 	ui.Settle()
-	ui.Screenshot("remote-desktop-phone-keyboard")
+	shotBothThemes(t, ui, app, ui, "remote-desktop-phone-keyboard")
 	ui.Type("id:remote-desktop-type", "hello")
 	ui.Submit("id:remote-desktop-type")
 	screen.waitInput(t, ui, "type hello")
@@ -369,4 +369,49 @@ func remoteControlDotConfig(ui *nsgotest.App) nsgotest.SurfaceConfig {
 		}
 	}
 	return nsgotest.SurfaceConfig{}
+}
+
+// shotBothThemes screenshots target as name in the light theme and as name-dark in the dark one, then puts the app's theme back. Under -target it also checks the dark picture is the darker of the two, so the view follows the app's theme rather than keeping one palette for both; headless has no pixels to compare, and a panel kept out of captures shows none either.
+func shotBothThemes(t *testing.T, ui *nsgotest.App, app *state.AppState, target interface {
+	Capture() image.Image
+	Screenshot(string)
+}, name string) {
+	t.Helper()
+	was := app.AppearancePref.Get()
+	shoot := func(theme, shot string) float64 {
+		ui.Post(func() { _ = app.AppearancePref.Set(theme) })
+		ui.Settle()
+		target.Screenshot(shot)
+		if headless() {
+			return 0
+		}
+		return meanLuma(target.Capture())
+	}
+	light := shoot("light", name)
+	dark := shoot("dark", name+"-dark")
+	ui.Post(func() { _ = app.AppearancePref.Set(was) })
+	ui.Settle()
+	if light > 0 && dark >= light {
+		t.Fatalf("%s: the dark theme (mean luma %.0f) is no darker than the light one (%.0f)", name, dark, light)
+	}
+}
+
+// meanLuma is the mean luma, 0 to 255, of img's opaque pixels; a transparent panel's empty corners do not count.
+func meanLuma(img image.Image) float64 {
+	var sum, n float64
+	b := img.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			r, g, bl, a := img.At(x, y).RGBA()
+			if a < 0xf000 {
+				continue
+			}
+			sum += (0.299*float64(r) + 0.587*float64(g) + 0.114*float64(bl)) / 257
+			n++
+		}
+	}
+	if n == 0 {
+		return 0
+	}
+	return sum / n
 }
