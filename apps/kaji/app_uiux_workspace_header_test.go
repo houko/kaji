@@ -170,6 +170,7 @@ func TestKajiWorkspaceHeader(t *testing.T) {
 	app.Press("id:settings-nav-appearance")
 	app.WaitFor("id:settings-show-workspace-tabs", 3*time.Second)
 	app.Press("id:settings-show-workspace-tabs")
+	leaveSettings(app)
 	app.Press("id:ws-row-" + agent.WorkspaceID)
 	app.WaitFor("id:ws-tab-"+second.Workspace.ID, 3*time.Second)
 	app.WaitFor("id:ws-tab-"+agent.WorkspaceID, 3*time.Second)

@@ -1351,12 +1351,27 @@ func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, ti
 					core.Show{
 						When: func() bool { return !isCompact.Get() },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.IconButton{
-								TestID:    "btn-toggle-sidebar",
-								Icon:      lucide.PanelLeft,
-								Size:      30,
-								LabelFunc: func() string { return locales.SidebarToggle(cx) },
-								OnPress:   func() { app.SidebarOpen.Update(func(v bool) bool { return !v }) },
+							// Settings shows no sidebar to toggle (shell.Root), so its header goes back instead.
+							return core.Show{
+								When: func() bool { return app.ActiveNav.Get() == state.NavSettings },
+								Then: func(cx *core.Scope) core.Node {
+									return ui.IconButton{
+										TestID:    "btn-settings-back",
+										Icon:      lucide.ChevronLeft,
+										Size:      30,
+										LabelFunc: func() string { return locales.ShellBack(cx) },
+										OnPress:   app.LeaveSettings,
+									}
+								},
+								Else: func(cx *core.Scope) core.Node {
+									return ui.IconButton{
+										TestID:    "btn-toggle-sidebar",
+										Icon:      lucide.PanelLeft,
+										Size:      30,
+										LabelFunc: func() string { return locales.SidebarToggle(cx) },
+										OnPress:   func() { app.SidebarOpen.Update(func(v bool) bool { return !v }) },
+									}
+								},
 							}
 						},
 						Else: func(cx *core.Scope) core.Node {

@@ -168,7 +168,6 @@ func TestKajiPluginRuntimeVisualAcceptance(t *testing.T) {
 	app.Screenshot("plugin-runtime-04-plugin-settings")
 
 	// Plugin color themes appear in Appearance.
-	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
 	app.Press("id:settings-nav-appearance")
 	app.WaitFor("id:settings-plugin-theme-select", 3*time.Second)

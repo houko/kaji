@@ -224,6 +224,12 @@ func TestKajiAcceptShellNavigation(t *testing.T) {
 	app.WaitUntil(3*time.Second, func() bool { return st.ActiveNav.GetUntracked() == state.NavAutomations })
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
+	// Settings shows no sidebar; its header goes back to where it opened from.
+	if app.Exists("id:sidebar-list") {
+		t.Fatal("Settings shows the sidebar")
+	}
+	leaveSettings(app)
+	app.WaitUntil(3*time.Second, func() bool { return st.ActiveNav.GetUntracked() == state.NavAutomations })
 	app.Press("id:nav-fleet")
 	app.WaitFor("id:screen-fleet", 3*time.Second)
 	app.Key("mod+8")
@@ -269,6 +275,7 @@ func TestKajiAcceptShellNavigation(t *testing.T) {
 	if st.SettingsSection.GetUntracked() != "hosts" {
 		t.Fatalf("Hosts… opened settings section %q", st.SettingsSection.GetUntracked())
 	}
+	leaveSettings(app)
 	app.Press("id:btn-host-status")
 	app.Press("id:host-menu-add-host")
 	app.WaitFor("id:add-host-dialog", 3*time.Second)

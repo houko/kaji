@@ -211,11 +211,15 @@ func TestKajiOrcaBotsEndToEndUI(t *testing.T) {
 	app.Settle()
 	app.Screenshot("orca-bots/07-settings-bots")
 	app.Press("id:settings-bots-enabled-switch")
+	leaveSettings(app)
 	app.WaitForGone("id:sidebar-bots-section", 5*time.Second)
 	if _, err := os.Stat(prBot.Dir); err != nil {
 		t.Fatalf("disabling bots in Settings must keep bot folder on disk (%s): %v", prBot.Dir, err)
 	}
+	app.Press("id:nav-settings")
+	app.WaitFor("id:settings-bots-enabled-switch", 5*time.Second)
 	app.Press("id:settings-bots-enabled-switch")
+	leaveSettings(app)
 	app.WaitFor("id:sidebar-bots-section", 5*time.Second)
 
 	// 9. Scratch tab screenshot.
@@ -451,6 +455,7 @@ func TestKajiAllScreensVisualAcceptance(t *testing.T) {
 	app.Screenshot("all-screens/06b-settings-daemon")
 
 	// 9. Command Center (works across macOS Cmd+K and headless/Linux Ctrl+K)
+	leaveSettings(app)
 	app.Press("id:sidebar-search")
 	app.WaitFor("id:command-center-dialog", 5*time.Second)
 	app.Settle()

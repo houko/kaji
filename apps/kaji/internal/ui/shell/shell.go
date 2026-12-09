@@ -360,9 +360,11 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		},
 		// One drag area for the window, so a sidebar row can be dropped on the composer to mention its agent, or on the chat's right edge to open in the agent split.
 		Children: []core.Node{dragdrop.Area{Children: []core.Node{
-			// Wide pinned Left Sidebar
+			// Wide pinned Left Sidebar; Settings has its own list of sections in its place, and goes back from its header.
 			core.Show{
-				When: func() bool { return !isCompact.Get() && app.SidebarOpen.Get() },
+				When: func() bool {
+					return !isCompact.Get() && app.SidebarOpen.Get() && app.ActiveNav.Get() != state.NavSettings
+				},
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
 						Style: core.Style{Width: core.Pt(264), FlexShrink: core.NoShrink},

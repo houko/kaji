@@ -93,16 +93,17 @@ func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) {
 		t.Fatalf("keep awake status = %+v", st)
 	}
 	if st.Active {
-		// The hold shows among the sidebar's notices and in the setting's detail.
+		// The hold shows in the setting's detail and among the sidebar's notices, which Settings, showing no sidebar, leaves for.
+		ui.WaitFor("text:Keeping the computer awake", 5*time.Second)
+		ui.Press("id:settings-nav-general")
+		ui.WaitFor("id:settings-page-general", 3*time.Second)
+		leaveSettings(ui)
 		ui.WaitFor("id:sidebar-notices", 5*time.Second)
 		ui.Press("id:sidebar-notices")
 		ui.WaitFor("id:sidebar-keep-awake", 5*time.Second)
 		ui.Key("escape")
 		ui.WaitForGone("id:sidebar-keep-awake", 3*time.Second)
-		ui.WaitFor("text:Keeping the computer awake", 5*time.Second)
-		// The keep-awake notice opens the keep-awake setting in Settings → Daemon from another section.
-		ui.Press("id:settings-nav-general")
-		ui.WaitFor("id:settings-page-general", 3*time.Second)
+		// The keep-awake notice opens the keep-awake setting in Settings → Daemon, though Settings last showed another section.
 		ui.Press("id:sidebar-notices")
 		ui.WaitFor("id:sidebar-keep-awake", 5*time.Second)
 		ui.Press("id:sidebar-keep-awake")

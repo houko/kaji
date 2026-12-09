@@ -153,6 +153,8 @@ type AppState struct {
 
 	// Shell & Navigation
 	ActiveNav *core.Signal[NavSection]
+	// navBeforeSettings is the destination shown before Settings opened (LeaveSettings).
+	navBeforeSettings NavSection
 	// NavPref remembers the last destination for the next launch (LandingNav).
 	NavPref *core.Persisted[string]
 	// AutomationsTab is the Automations tab that shows (AutomationsSchedules, AutomationsWorkflows), ProjectsTab the Projects one (ProjectsTabList, ProjectsTabCleanup, ProjectsTabArchived).
@@ -652,6 +654,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		open(s)
 	}
 	s.rememberNav(cx)
+	s.rememberNavBeforeSettings(cx)
 
 	s.Browser = newBrowserState(s)
 	s.Chat = newChatUXState(cx, s)
