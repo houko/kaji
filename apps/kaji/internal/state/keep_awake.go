@@ -36,12 +36,18 @@ func (s *AppState) keepAwakePushMark() uint64 {
 	return s.keepAwakePushes
 }
 
-// SetKeepAwakeMode changes the active host's keep-awake mode.
+// SetKeepAwakeMode changes the active host's keep-awake mode. The chosen mode shows at once: the selector ignores a choice equal to the mode it shows, so showing the old mode until the daemon answers would drop a quick switch back to it.
 func (s *AppState) SetKeepAwakeMode(mode protocol.KeepAwakeMode) {
 	cl := s.Client()
 	if cl == nil {
 		return
 	}
+	prev := s.Lifecycle.KeepAwake.GetUntracked()
+	shown := prev
+	shown.Mode = mode
+	s.Lifecycle.KeepAwake.Set(shown)
+	s.keepAwakeChoices++
+	choice := s.keepAwakeChoices
 	mark := s.keepAwakePushMark()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
@@ -50,11 +56,16 @@ func (s *AppState) SetKeepAwakeMode(mode protocol.KeepAwakeMode) {
 		// A push read before this reply, such as the one a changed mode sends, or an agent starting right after, is as new or newer; the reply's Post could otherwise land after the push's.
 		pushed := s.keepAwakePushMark() != mark
 		s.Scope.Post(func() {
+			// A later choice's reply, or a push, carries the status from here on.
+			current := s.keepAwakeChoices == choice && !pushed
 			if err != nil {
 				s.NotifyError(err.Error())
+				if current {
+					s.Lifecycle.KeepAwake.Set(prev)
+				}
 				return
 			}
-			if !pushed {
+			if current {
 				s.applyKeepAwake(st)
 			}
 		})

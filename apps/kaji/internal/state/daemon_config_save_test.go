@@ -28,11 +28,13 @@ type fakeConfigDaemon struct {
 	saves    chan configSaveReq
 	// reads are the request IDs of the config reads the client sent; the test answers them with replyRead.
 	reads chan string
-	done  chan struct{}
+	// keepAwakeSets are the keep-awake set requests the client sent; the test answers them with replyKeepAwake.
+	keepAwakeSets chan configSaveReq
+	done          chan struct{}
 }
 
 func newFakeConfigDaemon() *fakeConfigDaemon {
-	return &fakeConfigDaemon{toClient: make(chan []byte, 16), saves: make(chan configSaveReq, 16), reads: make(chan string, 16), done: make(chan struct{})}
+	return &fakeConfigDaemon{toClient: make(chan []byte, 16), saves: make(chan configSaveReq, 16), reads: make(chan string, 16), keepAwakeSets: make(chan configSaveReq, 16), done: make(chan struct{})}
 }
 
 func (d *fakeConfigDaemon) Read(ctx context.Context) (websocket.MessageType, []byte, error) {
@@ -64,6 +66,11 @@ func (d *fakeConfigDaemon) Write(_ context.Context, _ websocket.MessageType, dat
 			var cfg protocol.DaemonConfig
 			_ = json.Unmarshal(sm.Data, &cfg)
 			d.saves <- configSaveReq{id: sm.RequestID, cfg: cfg}
+		}
+		if sm.Type == protocol.MsgKeepAwakeSetReq {
+			var req protocol.KeepAwakeSetRequest
+			_ = json.Unmarshal(sm.Data, &req)
+			d.keepAwakeSets <- configSaveReq{id: sm.RequestID, cfg: protocol.DaemonConfig{KeepAwake: req.Mode}}
 		}
 	}
 	return nil

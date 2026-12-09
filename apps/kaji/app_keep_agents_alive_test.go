@@ -34,6 +34,20 @@ func startKeepAwakeApp(t *testing.T, w, h core.Points) (*nsgotest.App, *server.D
 	return ui, d, app
 }
 
+// showDemoHostname names the daemon's host studio, keeping the build machine's name out of the screenshots. It waits for the daemon's own server info first, which would otherwise land after the demo name and replace it.
+func showDemoHostname(ui *nsgotest.App, app *state.AppState) {
+	var arrived atomic.Bool
+	ui.WaitUntil(5*time.Second, func() bool {
+		ui.Post(func() { arrived.Store(app.ServerInfo.GetUntracked().Hostname != "") })
+		return arrived.Load()
+	})
+	ui.Post(func() {
+		info := app.ServerInfo.GetUntracked()
+		info.Hostname = "studio"
+		app.ServerInfo.Set(info)
+	})
+}
+
 func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) {
 	ui, d, app := startKeepAwakeApp(t, 1280, 1240)
 	ui.WaitFor("id:home-surface", 3*time.Second)
@@ -46,12 +60,7 @@ func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) {
 	ui.WaitFor("id:settings-daemon-keep-awake", 3*time.Second)
 	ui.WaitFor("id:settings-daemon-quit-guard", 3*time.Second)
 	ui.WaitFor("text:While agents run", 5*time.Second)
-	// A demo host name keeps the build machine's name out of the screenshots.
-	ui.Post(func() {
-		info := app.ServerInfo.GetUntracked()
-		info.Hostname = "studio"
-		app.ServerInfo.Set(info)
-	})
+	showDemoHostname(ui, app)
 	ui.WaitFor("text:studio", 3*time.Second)
 
 	waitKeepAwakeMode := func(want protocol.KeepAwakeMode) {
