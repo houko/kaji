@@ -18,43 +18,54 @@ func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g galler
 	pickerReady := core.NewSignal(cx, false)
 	cx.Effect(func() { g.html.Get(); run.Get(); pickerReady.Set(false) })
 	ready := func() bool { return g.html.Get() != "" && g.problem.Get() == "" }
-	return core.View{Style: fill, Children: []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(4, 10), FlexShrink: core.NoShrink}, Children: []core.Node{
-			ui.IconButton{TestID: "design-width", Size: 28,
-				Icon: func() *core.SVG {
-					if phone.Get() {
-						return lucide.Monitor()
+	wide := core.NewSignal(cx, false)
+	return core.View{Style: fill, OnLayout: func(b core.Bounds) { wide.Set(b.Size.Width >= 610) }, Children: []core.Node{
+		core.View{Style: core.Style{Direction: core.Row, Gap: 4, AlignItems: core.AlignCenter, Padding: core.Symmetric(6, 10), FlexShrink: core.NoShrink, Borders: core.Edges{Bottom: 1}},
+			StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
+			Children: []core.Node{
+				core.View{Style: core.Style{MinWidth: core.Pt(0), FlexGrow: 1, FlexShrink: core.Shrink(1), Direction: core.Row}, Children: []core.Node{galleryMenu(cx, d, g)}},
+				refreshButton(cx, g),
+				ui.IconButton{TestID: "design-source", Icon: lucide.FileCode, Size: 28, LabelFunc: func() string { return locales.DesignSource(cx) }, OnPress: func() { app.OpenFile(source) }},
+				ui.IconButton{TestID: "design-width", Size: 28,
+					Icon: func() *core.SVG {
+						if phone.Get() {
+							return lucide.Monitor()
+						}
+						return lucide.Smartphone()
+					},
+					LabelFunc: func() string {
+						if phone.Get() {
+							return locales.DesignDesktop(cx)
+						}
+						return locales.DesignPhone(cx)
+					},
+					OnPress: func() { phone.Set(!phone.GetUntracked()) }},
+				ui.IconButton{TestID: "design-interactive", Size: 28,
+					Icon: func() *core.SVG {
+						if run.Get() {
+							return lucide.MousePointerClick()
+						}
+						return lucide.Play()
+					},
+					LabelFunc: func() string {
+						if run.Get() {
+							return locales.DesignPick(cx)
+						}
+						return locales.DesignPlay(cx)
+					},
+					OnPress: func() { run.Set(!run.GetUntracked()) }},
+				core.Show{When: func() bool { return pickerReady.Get() && wide.Get() }, Then: func(cx *core.Scope) core.Node {
+					return core.Text{TestID: "design-picker-ready", ContentFunc: func() string { return locales.DesignPick(cx) }, MaxLines: 1, Style: core.Style{FontSize: 12, FlexShrink: core.Shrink(1)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }}
+				}},
+
+				ui.Button{TestID: "design-implement", Size: ui.SizeSmall, Icon: lucide.ArrowUpRight, LabelFunc: func() string { return locales.DesignImplement(cx) }, TextFunc: func() string {
+					if wide.Get() {
+						return locales.DesignImplement(cx)
 					}
-					return lucide.Smartphone()
+					return ""
 				},
-				LabelFunc: func() string {
-					if phone.Get() {
-						return locales.DesignDesktop(cx)
-					}
-					return locales.DesignPhone(cx)
-				},
-				OnPress: func() { phone.Set(!phone.GetUntracked()) }},
-			ui.IconButton{TestID: "design-interactive", Size: 28,
-				Icon: func() *core.SVG {
-					if run.Get() {
-						return lucide.MousePointerClick()
-					}
-					return lucide.Play()
-				},
-				LabelFunc: func() string {
-					if run.Get() {
-						return locales.DesignPick(cx)
-					}
-					return locales.DesignPlay(cx)
-				},
-				OnPress: func() { run.Set(!run.GetUntracked()) }},
-			core.Show{When: pickerReady.Get, Then: func(cx *core.Scope) core.Node {
-				return core.Text{TestID: "design-picker-ready", ContentFunc: func() string { return locales.DesignPick(cx) }, MaxLines: 1, Style: core.Style{FontSize: 12, FlexShrink: core.Shrink(1)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }}
+					Disabled: func() bool { return !ready() || d.Pending.Get() != "" }, OnPress: func() { confirm.Set(true) }},
 			}},
-			core.View{Style: core.Style{FlexGrow: 1}},
-			ui.Button{TestID: "design-implement", Size: ui.SizeSmall, Variant: ui.ButtonOutline, TextFunc: func() string { return locales.DesignImplement(cx) },
-				Disabled: func() bool { return !ready() || d.Pending.Get() != "" }, OnPress: func() { confirm.Set(true) }},
-		}},
 		core.View{Style: fill, StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} }, Children: []core.Node{
 			core.Show{When: func() bool { return cx.Env().HasWebView() }, Then: func(cx *core.Scope) core.Node {
 				page := core.NewMemo(cx, func() string {
@@ -93,7 +104,7 @@ func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g galler
 					ui.IconButton{Icon: lucide.X, Size: 24, LabelFunc: func() string { return locales.DesignClear(cx) }, OnPress: func() { d.Element.Set("") }},
 				}}
 		}},
-		core.View{Style: core.Style{Padding: core.Symmetric(8, 12), FlexShrink: core.NoShrink}, Children: []core.Node{compose(cx, app, d, source, ready)}},
+		core.View{Style: core.Style{Padding: core.Edges{Top: 8, Right: 12, Left: 12}, FlexShrink: core.NoShrink}, Children: []core.Node{compose(cx, app, d, source, ready)}},
 		ui.AlertDialog{TestID: "design-confirm", Open: confirm.Get, TitleFunc: func() string { return locales.DesignConfirm(cx) }, Description: source,
 			OnOpenChange: func(v bool, _ base.Reason) { confirm.Set(v) },
 			Actions: []ui.AlertAction{

@@ -4799,6 +4799,8 @@ designStyle:
 designFormat:
   message: "Format"
 designGallery:
-  message: "Design file"
+  message: "Design files"
 designOpen:
   message: "OpenDesign styles"
+designTitle:
+  message: "What will you design?"

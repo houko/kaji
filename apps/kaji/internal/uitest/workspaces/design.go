@@ -31,6 +31,8 @@ func Design(t *testing.T) {
 	app.Settle()
 	app.Press("id:ws-more-pane-design")
 	app.WaitFor("id:design-brief", 5*time.Second)
+	app.Press("id:design-slides")
+	app.Press("id:design-web")
 	app.Press("id:design-style-Bento")
 	app.Type("id:design-brief", "A weekend field guide for the coastal trail")
 	app.Settle()
@@ -121,4 +123,43 @@ func DesignPicker(t *testing.T) {
 		scope.Post(func() { ref.SendInput(core.WebClick(45, 45)) })
 	}
 	app.WaitUntil(5*time.Second, func() bool { return strings.Contains(app.Find("id:selection").Text, "button#guide • Coastal trail") })
+}
+
+func DesignCompact(t *testing.T) {
+	app, _ := fixture.StartTestApp(t, 1280, 820, fixture.EnglishStorage(map[string]string{
+		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
+		"kaji.appearance": `{"version":0,"value":"dark"}`,
+	}))
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.Settle()
+	app.Key("mod+alt+8")
+	app.WaitFor("id:design-brief", 5*time.Second)
+	app.WaitFor("text:想设计什么？", 3*time.Second)
+	app.Press("id:design-app")
+	app.Press("id:design-style-Minimal")
+	app.Settle()
+	if !fixture.Headless() {
+		app.Screenshot("design-dark")
+	}
+	app.Resize(420, 820)
+	app.WaitFor("id:design-style-Neon", 3*time.Second)
+	app.Settle()
+	first := app.Find("id:design-style-Minimal").WindowFrame()
+	last := app.Find("id:design-style-Neon").WindowFrame()
+	if last.Origin.Y <= first.Origin.Y || last.Origin.X+last.Size.Width > 420 {
+		t.Fatalf("style grid did not wrap at phone width: %+v, %+v", first, last)
+	}
+	if !fixture.Headless() {
+		app.Screenshot("design-compact")
+	}
+
+	app.Press("id:design-format")
+	app.Press("id:design-slides")
+	app.Type("id:design-brief", "周末海岸徒步指南")
+	app.Press("id:design-submit")
+	if name := app.WaitFor("id:design-target", 5*time.Second).Text; !strings.HasPrefix(name, "designs/slides-") {
+		t.Fatalf("wrong format: %q", name)
+	}
 }
