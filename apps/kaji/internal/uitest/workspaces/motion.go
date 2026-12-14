@@ -17,10 +17,10 @@ func InteractionMotion(t *testing.T) {
 		"kaji.language": `{"version":0,"value":"zh-Hans"}`,
 	}))
 	app, _, _ := fixture.StartApprovalsTestApp(t, opts...)
-	app.Press("id:btn-new-agent")
+	fixture.NewAgentDraft(app)
 	app.WaitForGone("text:Analysis for", 5*time.Second)
 	app.Advance(350 * time.Millisecond)
-	app.Press("id:tab-design")
+	fixture.ShowDocument(app, "design")
 	app.Advance(40 * time.Millisecond)
 	if !fixture.Headless() {
 		app.Screenshot("motion-pane")
@@ -30,8 +30,8 @@ func InteractionMotion(t *testing.T) {
 			t.Fatalf("missing pane transition: opacity=%v y=%v", frame.Opacity, frame.Transform.TranslateY)
 		}
 	}
-	app.Press("id:tab-chat")
-	app.Press("id:tab-design")
+	fixture.ShowDocument(app, "chat")
+	fixture.ShowDocument(app, "design")
 	app.Advance(350 * time.Millisecond)
 	app.WaitFor("id:design-brief", 3*time.Second)
 	app.Press("id:btn-toggle-sidebar")
@@ -47,7 +47,7 @@ func InteractionMotion(t *testing.T) {
 	app.Advance(350 * time.Millisecond)
 	app.Press("id:btn-toggle-sidebar")
 	app.Advance(350 * time.Millisecond)
-	app.Press("id:tab-chat")
+	fixture.ShowDocument(app, "chat")
 	app.WaitFor("id:pane-chat", 3*time.Second)
 	if !fixture.Headless() {
 		return

@@ -35,7 +35,7 @@ func DesktopFullWorkflow(t *testing.T) {
 	app.Screenshot("03-desktop-editor")
 
 	// 4. Switch to Diff pane (demo repo has real uncommitted edits!) and toggle Unified vs Split reactively.
-	app.Press("id:tab-diff")
+	fixture.ShowDocument(app, "diff")
 	app.WaitFor("id:pane-diff", 3*time.Second)
 	app.WaitFor("id:diff-file-main.go >> id:diff-viewer", 5*time.Second)
 	app.Screenshot("04-desktop-diff-split")
@@ -50,7 +50,7 @@ func DesktopFullWorkflow(t *testing.T) {
 	app.Screenshot("36-desktop-diff-review")
 
 	// 5. Switch to Git (with real commit history!), Browser, Scripts, and Terminal (auto-starts live shell!).
-	app.Press("id:tab-git")
+	fixture.ShowDocument(app, "git")
 	app.WaitFor("id:pane-git", 3*time.Second)
 	app.WaitFor("id:git-commit-graph", 5*time.Second)
 	app.Screenshot("06-desktop-git")
@@ -68,13 +68,13 @@ func DesktopFullWorkflow(t *testing.T) {
 	app.WaitFor("id:pane-terminal", 3*time.Second)
 	app.WaitFor("id:btn-kill-terminal", 5*time.Second)
 	app.Settle()
-	if ship, segs := app.Find("id:ship-primary").WindowFrame(), app.Find("id:ws-pane-segments").WindowFrame(); ship.Origin.X+ship.Size.Width > segs.Origin.X+1 {
+	if ship, segs := app.Find("id:ship-primary").WindowFrame(), app.Find("id:workspace-documents").WindowFrame(); ship.Origin.Y+ship.Size.Height > segs.Origin.Y+1 {
 		t.Fatalf("workspace header primary action %+v overlaps pane segments %+v when 4 tool tabs are open", ship, segs)
 	}
 	app.Screenshot("07-desktop-terminal")
 
 	// 6. Toggle split pane side-by-side (Chat + real Diff!).
-	app.Press("id:tab-chat")
+	fixture.ShowDocument(app, "chat")
 	app.WaitFor("id:pane-chat", 3*time.Second)
 	fixture.ToggleReviewSplit(app)
 	app.WaitFor("id:split-pane-host", 3*time.Second)

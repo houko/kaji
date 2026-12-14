@@ -126,15 +126,15 @@ func AcceptDiffGit(t *testing.T) {
 		app.Press("id:diff-scope-" + id)
 	}
 	refreshStatus := func() {
-		app.Press("id:tab-diff")
+		fixture.ShowDocument(app, "diff")
 		app.Press(`id:pane-diff >> role:button "Refresh"`)
-		app.Press("id:tab-git")
+		fixture.ShowDocument(app, "git")
 	}
 
 	app.WaitFor("id:ws-row-"+wsID, 5*time.Second)
 	app.Press("id:ws-row-" + wsID)
 	app.WaitFor("id:workspace-surface", 5*time.Second)
-	app.Press("id:tab-diff")
+	fixture.ShowDocument(app, "diff")
 	app.WaitFor("id:pane-diff", 3*time.Second)
 
 	// 1. The default scope, the branch against its base with the uncommitted edits, lists every changed file in the tree and the stack.
@@ -273,7 +273,7 @@ func AcceptDiffGit(t *testing.T) {
 	// 11. Commit…: a partly staged file is one row, counted once; the files left out stay out of the commit.
 	fixture.RunGitT(t, repo, "add", "util.go")
 	write("util.go", "package app\n\nfunc One() int { return 1 }\n\nfunc Two() int { return 2 }\n\nfunc Four() int { return 4 }\n")
-	app.Press("id:tab-git")
+	fixture.ShowDocument(app, "git")
 	app.WaitFor("id:pane-git", 3*time.Second)
 	app.Press("id:ship-menu")
 	app.WaitFor("id:ship-menu-commit", 3*time.Second)

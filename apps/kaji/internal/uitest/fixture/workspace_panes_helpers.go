@@ -3,17 +3,42 @@
 package fixture
 
 import (
+	"time"
+
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
-// ShowToolPane shows a tool pane (terminal, editor, browser or scripts) from the workspace name menu, which also gives it a closable tab.
+// ShowToolPane exercises the public document picker on desktop.
 func ShowToolPane(app *nsgotest.App, kind string) {
-	app.Press("id:ws-header-more")
+	app.Press("id:ws-new-tab")
+	app.WaitFor("id:ws-more-pane-"+kind, 3*time.Second)
 	app.Press("id:ws-more-pane-" + kind)
 }
 
-// ToggleReviewSplit opens or closes Review beside the main view from the Review tab's context menu.
+// ShowDocument switches directly to an open document or opens it from the picker.
+func ShowDocument(app *nsgotest.App, kind string) {
+	if app.Exists("id:tab-" + kind) {
+		app.Press("id:tab-" + kind)
+	} else if kind == "chat" && app.Exists("id:pane-chat") {
+		return
+	} else {
+		ShowToolPane(app, kind)
+	}
+}
+
+func NewAgentDraft(app *nsgotest.App) {
+	if app.Exists("id:ws-new-tab") {
+		app.Press("id:ws-new-tab")
+	}
+	app.Press("id:btn-new-agent")
+}
+
+// ToggleReviewSplit also works before Review has been opened.
 func ToggleReviewSplit(app *nsgotest.App) {
-	app.RightClick("id:tab-diff")
-	app.Press("id:split-review")
+	if app.Exists("id:tab-diff") {
+		app.RightClick("id:tab-diff")
+		app.Press("id:split-review")
+	} else {
+		app.Key("mod+\\")
+	}
 }

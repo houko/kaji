@@ -26,7 +26,7 @@ func Design(t *testing.T) {
 	app.WaitFor("text:Analysis for", 5*time.Second)
 	app.Press("id:explorer-file-README.md")
 	app.WaitFor("id:editor-markdown-preview", 5*time.Second)
-	app.Press("id:tab-design")
+	fixture.ShowDocument(app, "design")
 	app.WaitFor("id:design-brief", 5*time.Second)
 	app.Press("id:design-slides")
 	app.Press("id:design-web")
@@ -177,32 +177,38 @@ func DesignNavigation(t *testing.T) {
 		"kaji.language": `{"version":0,"value":"zh-Hans"}`,
 	}))
 	app.WaitFor("id:btn-branch-switcher", 5*time.Second)
-	app.Press("id:btn-new-agent")
+	fixture.NewAgentDraft(app)
 	app.WaitForGone("text:Analysis for", 5*time.Second)
 	app.Settle()
 	if !fixture.Headless() {
 		app.Screenshot("nav-desktop")
 	}
-	app.WaitFor("id:ws-pane-segments >> id:tab-design >> text:设计", 3*time.Second)
-	app.Press("id:tab-design")
-	app.WaitFor("id:design-brief", 3*time.Second)
-	if app.Exists("id:tab-close-design") {
-		t.Fatal("pinned Design opened a temporary tab")
+	if app.Exists("id:tab-design") {
+		t.Fatal("design appeared before opening")
 	}
+	app.Press("id:ws-new-tab")
+	app.WaitFor("id:ws-more-pane-design >> text:设计", 3*time.Second)
+	if !fixture.Headless() {
+		app.Settle()
+		app.Screenshot("new-document-menu")
+	}
+	app.Press("id:ws-more-pane-design")
+	app.WaitFor("id:design-brief", 3*time.Second)
+	app.WaitFor("id:workspace-documents >> id:tab-close-design", 3*time.Second)
 	app.Type("id:design-brief", "周末徒步路线")
 	fixture.ToggleReviewSplit(app)
 	app.WaitFor("id:split-pane-host", 3*time.Second)
 	app.WaitFor("id:design-brief", 3*time.Second)
 	fixture.ToggleReviewSplit(app)
 	app.WaitForGone("id:split-pane-host", 3*time.Second)
-	app.Press("id:tab-chat")
+	fixture.ShowDocument(app, "chat")
 	app.WaitFor("id:pane-chat", 3*time.Second)
-	app.Press("id:ws-header-more")
-	app.WaitFor("id:ws-more-pane-editor", 3*time.Second)
-	if app.Exists("id:ws-more-pane-design") {
-		t.Fatal("duplicate Design in Tools")
-	}
-	app.Press("id:ws-more-pane-editor")
+	app.Press("id:tab-close-design")
+	app.WaitForGone("id:tab-design", 3*time.Second)
+	fixture.ShowToolPane(app, "design")
+	app.WaitFor("id:design-brief", 3*time.Second)
+	fixture.ShowDocument(app, "chat")
+	fixture.ShowToolPane(app, "editor")
 	app.WaitFor("id:tab-close-editor", 3*time.Second)
 	app.Press("id:tab-close-editor")
 	app.WaitForGone("id:tab-close-editor", 3*time.Second)
@@ -217,6 +223,22 @@ func DesignNavigation(t *testing.T) {
 	checkPaneBounds(t, app)
 	if !fixture.Headless() {
 		app.Screenshot("nav-small")
+	}
+	app.WaitForGone("id:desktop-explorer-panel", 3*time.Second)
+	app.Press("id:right-tool-stripe >> id:explorer-tab-files")
+	app.WaitFor("id:compact-explorer-sheet >> id:explorer-filter-input", 3*time.Second)
+	app.Key("escape")
+	app.WaitForGone("id:compact-explorer-sheet", 3*time.Second)
+	app.Resize(1280, 900)
+	app.WaitFor("id:desktop-explorer-panel >> id:explorer-filter-input", 3*time.Second)
+	app.Press("id:right-tool-stripe >> id:explorer-tab-files")
+	app.WaitForGone("id:desktop-explorer-panel", 3*time.Second)
+	app.Resize(640, 780)
+	app.Settle()
+	app.Resize(1280, 900)
+	app.Settle()
+	if app.Exists("id:desktop-explorer-panel") {
+		t.Fatal("resizing reopened a manually closed explorer")
 	}
 	app.Resize(390, 844)
 	app.WaitFor("id:mobile-workspace-header", 5*time.Second)
@@ -251,7 +273,12 @@ func checkPaneBounds(t *testing.T, app *nsgotest.App) {
 	if files.Origin.X != ports.Origin.X || files.Origin.Y+files.Size.Height > ports.Origin.Y || files.Origin.X+files.Size.Width > header.Origin.X+header.Size.Width || files.Origin.X < header.Origin.X+header.Size.Width-48 {
 		t.Fatalf("tool buttons outside the right edge: files=%+v ports=%+v header=%+v", files, ports, header)
 	}
-	for _, id := range []string{"tab-design", "tab-git", "ws-header-more", "ship-action"} {
+	strip := app.Find("id:workspace-documents").WindowFrame()
+	add := app.Find("id:ws-new-tab").WindowFrame()
+	if strip.Origin.Y < header.Origin.Y+header.Size.Height-1 || strip.Origin.X+strip.Size.Width > files.Origin.X+1 || add.Size.Width < 20 || add.Origin.X+add.Size.Width > strip.Origin.X+strip.Size.Width+1 {
+		t.Fatalf("document controls leave the central panel: strip=%+v add=%+v header=%+v", strip, add, header)
+	}
+	for _, id := range []string{"ws-header-more", "ship-action"} {
 		f := app.Find("id:" + id).WindowFrame()
 		if f.Size.Width < 20 || f.Origin.X < header.Origin.X || f.Origin.X+f.Size.Width > header.Origin.X+header.Size.Width-8 {
 			t.Fatalf("%s outside header content: %+v in %+v", id, f, header)

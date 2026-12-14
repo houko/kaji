@@ -90,7 +90,7 @@ func SidebarStatus(t *testing.T) {
 	app.WaitFor("id:sidebar-group-inbox:working >> id:ws-row-"+busy.Workspace.ID, 3*time.Second)
 	app.Press("id:ws-row-" + f.ready)
 	app.WaitFor("id:workspace-surface", 5*time.Second)
-	app.Press("id:tab-diff")
+	fixture.ShowDocument(app, "diff")
 	app.HoverOut()
 	app.Settle()
 	app.Screenshot("sidebar/after")

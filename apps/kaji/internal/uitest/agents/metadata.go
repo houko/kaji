@@ -22,7 +22,7 @@ func AIMetadataVisual(t *testing.T) {
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
 	// 1. Ship's Commit… dialog: a blank message is allowed (the daemon drafts it) and a sparkle button drafts one on demand.
-	app.Press("id:tab-git")
+	fixture.ShowDocument(app, "git")
 	app.WaitFor("id:pane-git", 3*time.Second)
 	app.Press("id:ship-menu")
 	app.WaitFor("id:ship-menu-commit", 3*time.Second)
@@ -46,8 +46,8 @@ func AIMetadataVisual(t *testing.T) {
 	fixture.RunGitT(t, cwd, "init", "--bare", "-b", "main", origin)
 	fixture.RunGitT(t, cwd, "remote", "add", "origin", origin)
 	fixture.RunGitT(t, cwd, "push", "-q", "-u", "origin", "feat/metadata")
-	app.Press("id:tab-diff")
-	app.Press("id:tab-git")
+	fixture.ShowDocument(app, "diff")
+	fixture.ShowDocument(app, "git")
 	app.WaitFor("id:pane-git", 3*time.Second)
 	app.Press("id:ship-menu")
 	app.WaitFor("id:ship-menu-create-pr", 3*time.Second)

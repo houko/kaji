@@ -227,7 +227,7 @@ type AppState struct {
 	SideChatID          *core.Signal[string]   // the side chat PaneSideChat shows
 	SplitAgentID        *core.Signal[string]   // the agent PaneAgentChat shows beside the selected one
 	SplitRatio          *core.Signal[float64]  // the split pane's share of the pane row, 0 for the default even split
-	// OpenToolPanes are the tool panes (ToolPane) opened in the selected workspace, in the order they opened, which the header shows as closable tabs beside Chat, Review and PR.
+	// OpenToolPanes are the selected workspace’s closable document tabs in opening order.
 	OpenToolPanes *core.Signal[[]PaneKind]
 	// TaskDrawer is the issue tracker whose open issues the PR pane lists (TaskSource*), "" while the drawer is closed.
 	TaskDrawer *core.Signal[string]

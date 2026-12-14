@@ -20,13 +20,18 @@ import (
 
 // View renders the main Workspace surface: the adaptive desktop header or the mobile header, one status bar, the optional workspace tab row, the pane with an optional side-by-side split and the toggleable Explorer (right sidebar on desktop, bottom sheet on mobile), and the composer dock under them.
 type View struct {
-	App       *state.AppState
-	IsCompact func() bool
+	App           *state.AppState
+	IsCompact     func() bool
+	ExplorerSheet func() bool
 }
 
 func (v View) Render(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	app := v.App
+	explorerSheet := v.ExplorerSheet
+	if explorerSheet == nil {
+		explorerSheet = v.IsCompact
+	}
 	// Restoring a workspace can republish the same tabs. Animate changes to visible tabs only.
 	workspaceTabs := core.NewMemoFunc(cx, func() []string {
 		if !v.IsCompact() && app.ShowWorkspaceTabs.Get() {
@@ -36,7 +41,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		}
 		return nil
 	}, slices.Equal)
-	tools := core.NewMemoFunc(cx, app.OpenToolPanes.Get, slices.Equal)
+
 	// Only a change in dock visibility should reflow the window, not every pane or agent switch.
 	dockVisible := core.NewMemo(cx, app.DockVisible)
 	motion.Reflow(cx, func() {
@@ -44,7 +49,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			app.ExplorerOpen.Get()
 			app.SplitPane.Get()
 			dockVisible.Get()
-			tools.Get()
+
 			workspaceTabs.Get()
 		}
 		app.SplitTerminalID.Get()
@@ -57,6 +62,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 	rowWidth := core.NewSignal(cx, core.Points(0))
 	// conv is the chat's transcript, which the composer under every pane stands over while the chat shows.
 	conv := chat.NewConversationState(cx)
+	conversation := newAgentConversation(cx, app, app.SelectedAgentID.Get, conv)
 
 	renderPane := func(kind state.PaneKind) core.Node {
 		switch kind {
@@ -79,7 +85,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		case state.PaneAgentChat:
 			return agentSplitPane(cx, app)
 		default:
-			return chatPane(cx, app, v.IsCompact, conv)
+			return chatPane(cx, app, v.IsCompact, conversation)
 		}
 	}
 
@@ -149,7 +155,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 					core.Show{
 						When: v.IsCompact,
 						Then: func(cx *core.Scope) core.Node { return mobileHeader(cx, app, paneMeta, openSheet) },
-						Else: func(cx *core.Scope) core.Node { return desktopHeader(cx, app, paneMeta) },
+						Else: func(cx *core.Scope) core.Node { return desktopHeader(cx, app) },
 					},
 
 					// One status bar for the workspace's notices, the most pressing first.
@@ -267,6 +273,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 											MinSize: 220,
 											Style:   core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 											Children: []core.Node{
+												documentTabs(cx, app, v.IsCompact, conversation),
 												splitDropTarget(cx, app, mainPane.Get, paneSwitch(mainPane.Get, renderPane)),
 												// The attention slot, the tray and the composer stay under whichever pane shows; a phone's pane sheet takes the slot along, and a phone shows Ship over the composer while there is something to deliver, unless the PR pane carries it.
 												ComposerDock(cx, app, conv,
@@ -303,7 +310,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 											Size:    func() core.Points { return 256 },
 											MinSize: 180,
 											MaxSize: 440,
-											Visible: func() bool { return !v.IsCompact() && app.ExplorerOpen.Get() },
+											Visible: func() bool { return !explorerSheet() && app.ExplorerOpen.Get() },
 											Style:   core.Style{MinHeight: core.Pt(0)},
 											Children: []core.Node{
 												explorer.View{App: app, FullWidth: true, WithStripe: true},
@@ -323,19 +330,22 @@ func (v View) Render(cx *core.Scope) core.Node {
 							return core.Group{
 								sideChatSheet(cx, app),
 								paneSheet(cx, app, sheetShown, renderPane, paneMeta, closeSheet),
-								ui.Sheet{
-									TestID:       "compact-explorer-sheet",
-									Open:         app.ExplorerOpen.Get,
-									CloseOnSwipe: true,
-									Label:        locales.ExplorerToggle(cx),
-									OnClose:      func() { app.ExplorerOpen.Set(false) },
-									Style:        core.Style{Height: core.Pct(72), Padding: core.All(core.Zero)},
-									Children: []core.Node{
-										explorer.View{App: app, FullWidth: true, OnNavigate: func() { app.ExplorerOpen.Set(false) }},
-									},
-								},
 							}
 						},
+					},
+					core.Show{When: explorerSheet, Then: func(cx *core.Scope) core.Node {
+						return ui.Sheet{
+							TestID:       "compact-explorer-sheet",
+							Open:         app.ExplorerOpen.Get,
+							CloseOnSwipe: true,
+							Label:        locales.ExplorerToggle(cx),
+							OnClose:      func() { app.ExplorerOpen.Set(false) },
+							Style:        core.Style{Height: core.Pct(72), Padding: core.All(core.Zero)},
+							Children: []core.Node{
+								explorer.View{App: app, FullWidth: true, OnNavigate: func() { app.ExplorerOpen.Set(false) }},
+							},
+						}
+					},
 					},
 				},
 			}
@@ -347,51 +357,6 @@ func (v View) Render(cx *core.Scope) core.Node {
 }
 
 // paneTab uses an underline for the fixed text tabs and a selection fill for closable tool tabs.
-func paneTab(cx *core.Scope, app *state.AppState, kind state.PaneKind, icon func() *core.SVG, label func() string) core.Node {
-	colors := ui.ColorsOf(cx)
-	active := func() bool { return app.ActivePane.Get() == kind }
-	style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
-	if icon == nil {
-		style.Height = core.Pt(40)
-		style.Padding = core.Edges{Left: 10, Right: 10, Top: 2}
-		style.Borders.Bottom = 2
-	} else {
-		style.Padding = core.Symmetric(5, 9)
-		style.CornerRadius = 6
-	}
-	var children []core.Node
-	if icon != nil {
-		children = append(children, ui.Icon(icon, 13.5, ui.Inherited))
-	}
-	children = append(children, core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}})
-	trigger := motion.Button{
-		TestID:    "tab-" + string(kind),
-		Selected:  active,
-		Tooltip:   ui.Textf(shortcuts.Tooltip(cx, app, "pane."+string(kind)), 12, ui.Regular, colors.Text),
-		LabelFunc: label,
-		OnPress: func(core.PressEvent) {
-			app.ActivePane.Set(kind)
-		},
-		Style: style,
-		StyleFunc: func() core.Style {
-			if icon == nil {
-				s := core.Style{Color: colors.Muted(), BorderColors: core.EdgeColors{Bottom: core.Transparent}}
-				if active() {
-					s.Color = colors.Text()
-					s.BorderColors.Bottom = colors.Accent()
-				}
-				return s
-			}
-			if active() {
-				return core.Style{Background: colors.Now().Selection, Color: colors.Text()}
-			}
-			return core.Style{Color: colors.Muted()}
-		},
-		Children: children,
-	}
-	return ui.ContextMenu{Trigger: trigger, Children: splitItems(cx, app)}
-}
-
 func paneSwitch(active func() state.PaneKind, build func(state.PaneKind) core.Node) core.Node {
 	kinds := []state.PaneKind{
 		state.PaneChat,

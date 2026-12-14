@@ -39,7 +39,7 @@ func NewAgentUnify(t *testing.T) {
 	app.WaitFor("text:Analysis for", 8*time.Second)
 
 	// 1. A new agent in the workspace switches to Codex in Plan mode and sends once.
-	app.Press("id:btn-new-agent")
+	fixture.NewAgentDraft(app)
 	app.WaitFor("text:Start a conversation", 5*time.Second)
 	app.Press("id:composer-config")
 	app.WaitFor("id:composer-provider-codex", 5*time.Second)

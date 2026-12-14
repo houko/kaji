@@ -78,23 +78,20 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	})
 
 	// Compact navigation reuses the desktop panel signals for Spaces and the files sheet. Keep their wide layout separate across resizes.
-	var restorePanels, wideSidebar, wideExplorer bool
+	var restorePanels, wideSidebar bool
 	cx.Effect(func() {
 		compact := isCompact.Get()
 		cx.Untrack(func() {
 			app.CompactLayout.Set(compact)
 			if compact {
 				wideSidebar = app.SidebarOpen.GetUntracked()
-				wideExplorer = app.ExplorerOpen.GetUntracked()
 				restorePanels = true
 				app.SidebarOpen.Set(false)
-				app.ExplorerOpen.Set(false)
 				app.DiffUnified.Set(true)
 			} else {
 				if restorePanels {
 					restorePanels = false
 					app.SidebarOpen.Set(wideSidebar)
-					app.ExplorerOpen.Set(wideExplorer)
 				}
 				// The phone's More list has no place in a wide window.
 				app.Shell.MoreOpen.Set(false)
@@ -340,6 +337,38 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	sidebarShown := core.NewMemo(cx, func() bool {
 		return !isCompact.Get() && app.SidebarOpen.Get() && app.ActiveNav.Get() != state.NavSettings
 	})
+	// Reserve 300 points for the conversation and 280 for each side of a split. A temporary sheet must never replace the user's desktop preference.
+	explorerSheet := core.NewMemo(cx, func() bool {
+		if isCompact.Get() {
+			return true
+		}
+		w := cx.Env().Window().Width
+		if w <= 0 {
+			return false
+		}
+		available := w - 45 - 40
+		if sidebarShown.Get() {
+			available -= 244
+		}
+		if app.SplitPane.Get() != "" {
+			return available < 2*280+256
+		}
+		return available < 300+256
+	})
+	var sheetMode, wideExplorer bool
+	cx.Effect(func() {
+		sheet := explorerSheet.Get()
+		if sheet == sheetMode {
+			return
+		}
+		sheetMode = sheet
+		if sheet {
+			wideExplorer = app.ExplorerOpen.GetUntracked()
+			app.ExplorerOpen.Set(false)
+		} else {
+			app.ExplorerOpen.Set(wideExplorer)
+		}
+	})
 	motion.Reflow(cx, func() {
 		sidebarShown.Get()
 		app.Shell.FocusMode.Get()
@@ -363,7 +392,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				return screens.HomeScreen(cx, app)
 			}},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavWorkspace && app.SelectedWorkspaceID.Get() != "" }, Then: func(cx *core.Scope) core.Node {
-				return workspace.View{App: app, IsCompact: isCompact.Get}
+				return workspace.View{App: app, IsCompact: isCompact.Get, ExplorerSheet: explorerSheet.Get}
 			}},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavFleet }, Then: func(cx *core.Scope) core.Node {
 				return screens.FleetScreen(cx, app)

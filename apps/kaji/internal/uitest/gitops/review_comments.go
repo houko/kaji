@@ -133,7 +133,7 @@ func ReviewCommentColumn(t *testing.T) {
 
 	// 6. → composer adds the note to the agent's composer as a chip naming its file and line, which Chat shows and which can be removed.
 	app.Press("id:review-comment-quote-" + note.ID)
-	app.Press("id:tab-chat")
+	fixture.ShowDocument(app, "chat")
 	app.WaitFor("id:pane-chat", 3*time.Second)
 	app.WaitFor("id:composer-context-attachment-review_comment >> text:beta.go:1", 3*time.Second)
 	if got := app.Find("id:agent-composer-input").Text; got != "" {
@@ -183,7 +183,7 @@ func ReviewThreadsMovedToReview(t *testing.T) {
 	fixture.RunGitT(t, demoDir, "remote", "add", "origin", originDir)
 	fixture.RunGitT(t, demoDir, "push", "origin", "main")
 
-	app.Press("id:tab-git")
+	fixture.ShowDocument(app, "git")
 	app.WaitFor("id:pane-git", 3*time.Second)
 	app.Press("id:git-new-branch-btn")
 	app.Type("id:git-new-branch-input", "feat/pr-demo")

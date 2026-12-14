@@ -92,7 +92,7 @@ func ComposerSlim(t *testing.T) {
 	app.WaitForGone("id:command-center-dialog", 3*time.Second)
 
 	// 5. mod+shift+m opens the agent configuration on a new agent's draft; choosing another model updates the chip.
-	app.Press("id:btn-new-agent")
+	fixture.NewAgentDraft(app)
 	app.WaitFor("text:Start a conversation", 5*time.Second)
 	app.Key("mod+shift+m")
 	app.WaitFor("id:composer-provider-codex", 3*time.Second)

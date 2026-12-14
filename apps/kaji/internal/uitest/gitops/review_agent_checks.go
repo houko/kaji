@@ -164,7 +164,7 @@ func ReviewAgentChecksVisualAcceptance(t *testing.T) {
 	app.WaitForGone("id:review-check-bounds", 3*time.Second)
 
 	// Send to agent delivers the findings from the reviewer, closes the card and archives the reviewer.
-	app.Press("id:tab-chat")
+	fixture.ShowDocument(app, "chat")
 	app.WaitFor("id:review-send", 5*time.Second)
 	app.Press("id:review-send")
 	app.WaitForGone("id:review-card", 5*time.Second)

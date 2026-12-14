@@ -33,7 +33,7 @@ func openDiffNotesWorkspace(app *nsgotest.App, wsID string) {
 	app.WaitFor("id:ws-row-"+wsID, 5*time.Second)
 	app.Press("id:ws-row-" + wsID)
 	app.WaitFor("id:workspace-surface", 5*time.Second)
-	app.Press("id:tab-diff")
+	fixture.ShowDocument(app, "diff")
 	app.WaitFor("id:pane-diff", 3*time.Second)
 	app.WaitFor("id:diff-file-app.go >> id:diff-viewer", 5*time.Second)
 }

@@ -110,7 +110,7 @@ func AttentionInboxSnooze(t *testing.T) {
 	app.WaitUntil(5*time.Second, func() bool { return workspace(release.Workspace.ID).Archived })
 	app.WaitUntil(5*time.Second, func() bool { return !fixture.AgentAttention(t, cl, docs.Agent.ID).AttentionRequired })
 	// Show the diff rather than the chat, whose demo reply names the host's temp directory.
-	app.Press("id:tab-diff")
+	fixture.ShowDocument(app, "diff")
 	app.WaitFor("id:pane-diff", 3*time.Second)
 	app.HoverOut()
 	app.Press("id:sidebar-section-inbox:done")

@@ -59,7 +59,7 @@ func AcceptPanes(t *testing.T) {
 	app.WaitFor("id:ws-breadcrumbs", 3*time.Second)
 	app.WaitFor("id:btn-branch-switcher", 5*time.Second)
 	app.WaitFor("id:ws-header-status", 3*time.Second)
-	app.WaitFor("id:ws-pane-segments", 3*time.Second)
+	app.WaitFor("id:workspace-documents", 3*time.Second)
 	app.WaitFor("id:explorer-file-main.go", 5*time.Second)
 	app.Settle()
 	app.Screenshot("accept-panes-01-header-explorer")
@@ -74,13 +74,13 @@ func AcceptPanes(t *testing.T) {
 
 	// ⋯ moves the workspace across its board, and the daemon keeps the column.
 	app.Press("id:ws-header-more")
-	app.WaitFor("id:ws-more-pane-terminal", 3*time.Second)
+	app.WaitFor("id:ws-more-rename", 3*time.Second)
 	app.Settle()
 	app.Screenshot("accept-panes-03-more-menu")
 	app.Press("id:btn-ws-board-status")
 	app.Press("id:ws-board-" + string(protocol.BoardInProgress))
 	app.WaitUntil(5*time.Second, func() bool { return workspace().BoardStatus == protocol.BoardInProgress })
-	app.WaitForGone("id:ws-more-pane-terminal", 3*time.Second)
+	app.WaitForGone("id:ws-more-rename", 3*time.Second)
 
 	// ⋯ Rename opens the rename dialog.
 	app.Press("id:ws-header-more")
@@ -354,7 +354,7 @@ func AcceptPanes(t *testing.T) {
 		return err == nil && !has
 	})
 
-	// Every tool pane opened has a closable tab in the header.
+	// Every tool pane opened has a closable document tab.
 	for _, k := range []string{"scripts", "browser", "terminal", "editor"} {
 		app.WaitFor("id:tab-close-"+k, 3*time.Second)
 		app.Press("id:tab-close-" + k)
