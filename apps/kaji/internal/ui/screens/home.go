@@ -171,7 +171,7 @@ func homeBody(cx *core.Scope, app *state.AppState) core.Node {
 
 // --- Dispatch bar ---
 
-// DispatchBar is Home's dispatch bar, which the phone's ＋ also opens in a sheet: "In [project] · [host], what should the agent do?" over a composer whose bottom row picks the agent, the worktree and how many agents run the task. Return dispatches and opens the workspace, dispatch.send.stay dispatches and stays for the next task. autoFocus gives its composer the keyboard focus as it shows.
+// DispatchBar is Home's dispatch bar, which the phone's ＋ also opens in a sheet: the host, project and optional base branch over a composer whose bottom row picks the agent, the worktree and how many agents run the task. Return dispatches and opens the workspace, dispatch.send.stay dispatches and stays for the next task. autoFocus gives its composer the keyboard focus as it shows.
 func DispatchBar(cx *core.Scope, app *state.AppState, autoFocus bool) core.Node {
 	h := app.Home
 	colors := ui.ColorsOf(cx)
@@ -203,7 +203,8 @@ func DispatchBar(cx *core.Scope, app *state.AppState, autoFocus bool) core.Node 
 					core.View{
 						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 6},
 						Children: []core.Node{
-							words(func() string { return locales.HomeDispatchLead(cx) }),
+							homeHostMenu(cx, app),
+							ui.Text("/", 14, ui.Regular, colors.Faint),
 							homeProjectMenu(cx, app),
 							words(func() string {
 								if p := h.Project(); p != nil && p.DefaultBranch != "" && (h.Worktree.Get() || h.Count.Get() > 1) {
@@ -211,9 +212,6 @@ func DispatchBar(cx *core.Scope, app *state.AppState, autoFocus bool) core.Node 
 								}
 								return ""
 							}),
-							ui.Text("·", 14, ui.Regular, colors.Faint),
-							homeHostMenu(cx, app),
-							words(func() string { return locales.HomeDispatchTrail(cx) }),
 						},
 					},
 					core.Show{
