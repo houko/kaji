@@ -828,6 +828,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	s.Scope.Post(func() {
 		// The connected hosts belong to the daemon the app leaves; the new one lists its own once connected.
 		if s.ActiveHostID.GetUntracked() != host.ID {
+			s.Home.directoryReady = false
 			s.HubHosts.Set(nil)
 			s.Projects.Set(nil)
 		}
@@ -1112,6 +1113,9 @@ func (s *AppState) refreshAll() {
 				}
 				if wsErr == nil {
 					s.Workspaces.Set(s.mergeWorkspaceSnapshot(workspaces, wsSince))
+				}
+				if projErr == nil && wsErr == nil {
+					s.Home.directoryLoaded()
 				}
 				if lblErr == nil {
 					s.Labels.Set(labels)

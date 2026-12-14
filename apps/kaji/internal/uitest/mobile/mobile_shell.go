@@ -194,6 +194,9 @@ func MobileNewTask(t *testing.T) {
 	app.WaitForGone("id:spaces-surface", 3*time.Second)
 	fixture.TabSelected(t, app, "tab-home")
 	app.WaitFor("id:home-dispatch", 3*time.Second)
+	if app.Exists("id:new-workspace-dialog") {
+		t.Fatal("an existing project must open the task composer without a workspace dialog")
+	}
 	app.Press("id:home-config")
 	// The menu can open before the daemon's provider list arrives, so wait for the demo provider's item.
 	app.WaitFor("id:home-provider-demo", 5*time.Second)
