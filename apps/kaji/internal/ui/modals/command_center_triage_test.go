@@ -209,7 +209,7 @@ func startSlotPalette(t *testing.T, keys map[string]string) (*nsgotest.App, *sta
 	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		app = state.NewAppState(cx, state.BootOptions{DaemonURL: url, SkipFirstRun: true})
 		return commandCenter(cx, app, func(id string) bool { *ran = append(*ran, id); return true })
-	}, nsgotest.Idiom(core.IdiomDesktop))
+	}, nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop, HardwareKeyboard: true}))
 	ui.Post(func() {
 		app.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Title: "Demo"}})
 		app.SelectedWorkspaceID.Set("ws-1")
