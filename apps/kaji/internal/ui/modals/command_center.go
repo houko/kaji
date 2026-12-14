@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/screens"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
@@ -28,9 +29,17 @@ import (
 func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool) core.Node {
 	sh := app.Shell
 	query := core.NewSignal(cx, "")
+	selected := core.NewSignal(cx, scopeAll)
+	parse := func(raw string) paletteQuery {
+		q := parsePaletteQuery(raw)
+		if q.Scope == scopeAll {
+			q.Scope = selected.Get()
+		}
+		return q
+	}
 	// scope is the query read without its words, so the rows are built again only as the prefix or the filters change.
 	scope := core.NewMemoFunc(cx, func() paletteQuery {
-		q := parsePaletteQuery(query.Get())
+		q := parse(query.Get())
 		if !q.Empty() {
 			q.Text = "*"
 		}
@@ -64,7 +73,13 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			return
 		}
 		cx.Untrack(func() {
+			seq++
+			if timer != nil {
+				timer.Stop()
+			}
+			selected.Set(scopeAll)
 			query.Set("")
+			searching.Set(false)
 			fileHits.Set(nil)
 			sh.CommandFilesOnly.Set(false)
 			sh.CommandComposerOnly.Set(false)
@@ -86,8 +101,8 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		}
 		// Files are searched by a query's words, unless a prefix or a filter narrows it to other rows.
 		if !sh.CommandFilesOnly.GetUntracked() {
-			pq := parsePaletteQuery(q)
-			if pq.Scope != scopeAll {
+			pq := core.Untracked(cx, func() paletteQuery { return parse(q) })
+			if pq.Scope != scopeAll && pq.Scope != scopeFiles {
 				q = ""
 			}
 		}
@@ -96,6 +111,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			searching.Set(false)
 			return
 		}
+		fileHits.Set(nil)
 		searching.Set(true)
 		timer = time.AfterFunc(150*time.Millisecond, func() {
 			app.Scope.Post(func() {
@@ -141,6 +157,9 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			return composerCommandItems(cx, app)
 		}
 		q := scope.Get()
+		if q.Scope == scopeFiles {
+			return fileItems()
+		}
 		if sh.CommandWorkspacesOnly.Get() {
 			if q.Scope == scopeWorkspaces {
 				return filteredWorkspaceItems(cx, app, q)
@@ -157,7 +176,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		if sh.CommandFilesOnly.Get() || sh.CommandComposerOnly.Get() {
 			return base.FilterCommands(items, q)
 		}
-		pq := parsePaletteQuery(q)
+		pq := parse(q)
 		if sh.CommandWorkspacesOnly.Get() && pq.Scope != scopeWorkspaces {
 			return base.FilterCommands(items, q)
 		}
@@ -166,7 +185,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 	// The digits open the Needs you rows while the query is empty; otherwise they are typed.
 	digitKeys := core.Show{
 		When: func() bool {
-			return query.Get() == "" && digits.Get() > 0 && !sh.CommandFilesOnly.Get() && !sh.CommandComposerOnly.Get() && !sh.CommandWorkspacesOnly.Get()
+			return scope.Get().Empty() && query.Get() == "" && digits.Get() > 0 && !sh.CommandFilesOnly.Get() && !sh.CommandComposerOnly.Get() && !sh.CommandWorkspacesOnly.Get()
 		},
 		Then: func(cx *core.Scope) core.Node {
 			return core.Dynamic(func(cx *core.Scope) core.Node {
@@ -189,7 +208,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 	// The attention slot's verbs take their keys from the palette while their rows show on the empty query, as the slot does while it has the focus; once the query holds text they are typed.
 	slotKeys := core.Show{
 		When: func() bool {
-			return query.Get() == "" && !sh.CommandFilesOnly.Get() && !sh.CommandComposerOnly.Get() && !sh.CommandWorkspacesOnly.Get()
+			return scope.Get().Empty() && query.Get() == "" && !sh.CommandFilesOnly.Get() && !sh.CommandComposerOnly.Get() && !sh.CommandWorkspacesOnly.Get()
 		},
 		Then: func(cx *core.Scope) core.Node {
 			return paletteSlotKeys(app, func(id string) {
@@ -437,14 +456,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		case strings.HasPrefix(id, "ws:"):
 			app.SelectWorkspace(strings.TrimPrefix(id, "ws:"))
 		case strings.HasPrefix(id, "agent:"):
-			agID := strings.TrimPrefix(id, "agent:")
-			for _, a := range app.Agents.GetUntracked() {
-				if a.ID == agID {
-					app.SelectWorkspace(a.WorkspaceID)
-					app.SelectAgent(a.ID)
-					break
-				}
-			}
+			app.OpenAgent(strings.TrimPrefix(id, "agent:"))
 		}
 	}
 
@@ -456,6 +468,20 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		}
 		return wasNarrowed
 	})
+	ref := &base.CommandRef{}
+	tabs := core.Show{When: func() bool { return !narrowed.Get() && !app.CompactLayout.Get() }, Then: func(cx *core.Scope) core.Node {
+		return searchTabs(cx, app, func() paletteScope { return scope.Get().Scope }, func(next paletteScope) {
+			raw := query.GetUntracked()
+			if pq := parsePaletteQuery(raw); pq.Scope != scopeAll && pq.Scope != next {
+				raw = pq.Text
+			}
+			cx.Batch(func() {
+				selected.Set(next)
+				onQuery(raw)
+			})
+			ref.Focus()
+		})
+	}}
 	// The placeholder names the prefixes where they work, so it follows the palette's mode, which is set as it opens.
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		placeholder := locales.CommandSearchPrefixes(cx)
@@ -476,22 +502,66 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			},
 			Command: ui.Command{
 				TestID:        "command-center-palette",
+				Ref:           ref,
 				Items:         items,
 				Query:         func() *string { q := query.Get(); return &q },
 				OnQueryChange: onQuery,
 				Filter:        filter,
-				Header:        core.Group{digitKeys, slotKeys, toggleKey},
+				Header:        core.Group{tabs, digitKeys, slotKeys, toggleKey},
 				RenderItem:    func(e base.CommandEntry) core.Node { return commandRow(cx, e) },
 				Placeholder:   placeholder,
 				EmptyText:     locales.CommandNoResults(cx),
 				LoadingText:   locales.ShellSearchingFiles(cx),
-				Loading:       func() bool { return sh.CommandFilesOnly.Get() && searching.Get() },
+				Loading:       func() bool { return (sh.CommandFilesOnly.Get() || scope.Get().Scope == scopeFiles) && searching.Get() },
 				AutoFocus:     true,
 				OnSelect:      onSelect,
 				OnCancel:      func() { app.CommandOpen.Set(false) },
 			},
 		}
 	})
+}
+
+// searchTabs keeps the search field and its results mounted as the user changes the scope.
+func searchTabs(cx *core.Scope, app *state.AppState, current func() paletteScope, selectScope func(paletteScope)) core.Node {
+	colors := ui.ColorsOf(cx)
+	cycle := func(delta int) {
+		scopes := []paletteScope{scopeAll, scopeWorkspaces, scopeAgents, scopeActions}
+		if app.SelectedWorkspaceID.GetUntracked() != "" {
+			scopes = append(scopes, scopeFiles)
+		}
+		scopes = append(scopes, scopeSettings)
+		i := slices.Index(scopes, core.Untracked(cx, current))
+		if i < 0 {
+			selectScope(scopeAll)
+			return
+		}
+		selectScope(scopes[(i+delta+len(scopes))%len(scopes)])
+	}
+	cx.OnKeyWith("ctrl+tab", core.KeyOptions{When: core.KeyAlways}, func() { cycle(1) })
+	cx.OnKeyWith("ctrl+shift+tab", core.KeyOptions{When: core.KeyAlways}, func() { cycle(-1) })
+	tab := func(scope paletteScope, id string, name func(*core.Scope) string) core.Node {
+		selected := func() bool { return current() == scope }
+		label := func() string { return name(cx) }
+		return motion.Button{
+			TestID: "scope-" + id, LabelFunc: label, Selected: selected, OnPress: func(core.PressEvent) { selectScope(scope) },
+			Style: core.Style{Padding: core.Symmetric(6, 9), CornerRadius: 6},
+			StyleFunc: func() core.Style {
+				if selected() {
+					return core.Style{Background: colors.Now().Selection, Color: colors.Text()}
+				}
+				return core.Style{Color: colors.Muted()}
+			},
+			Children: []core.Node{core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightMedium}}},
+		}
+	}
+	return core.View{Style: core.Style{Direction: core.Row, Gap: 2, Padding: core.Edges{Left: 10, Top: 9, Right: 10, Bottom: 3}}, Children: []core.Node{
+		tab(scopeAll, "all", locales.SearchScopeAll),
+		tab(scopeWorkspaces, "workspaces", locales.NavWorkspaces),
+		tab(scopeAgents, "agents", locales.SettingsGroupAgents),
+		tab(scopeActions, "actions", locales.ShellGroupActions),
+		core.Show{When: func() bool { return app.SelectedWorkspaceID.Get() != "" }, Then: func(*core.Scope) core.Node { return tab(scopeFiles, "files", locales.ShellGroupFiles) }},
+		tab(scopeSettings, "settings", locales.NavSettings),
+	}}
 }
 
 // commandRow draws a palette row as ui.CommandRow does; a Needs you row leads with the digit that opens it.
@@ -711,6 +781,9 @@ func paletteItems(cx *core.Scope, app *state.AppState, q paletteQuery, files fun
 	case scopeSettings:
 		return settingItems(cx)
 	case scopeWorkspaces:
+		if !q.Archived && len(q.Hosts) == 0 && len(q.Labels) == 0 {
+			return workspaceItems(cx, app)
+		}
 		return filteredWorkspaceItems(cx, app, q)
 	}
 	return commandItems(cx, app, files())
@@ -1147,6 +1220,7 @@ func withShortcuts(cx *core.Scope, app *state.AppState, items []base.CommandItem
 		}
 		items = append(items, base.CommandItem{
 			ID:       "shortcut:" + a.ID,
+			Disabled: a.Live != nil && !a.Live(app),
 			Label:    shortcuts.Label(cx, a.ID),
 			Group:    shortcuts.GroupLabel(cx, a.Group),
 			Icon:     lucide.Keyboard(),

@@ -14,10 +14,24 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
+
+// HistoryButtons leaves compact headers and Settings to their own back buttons.
+func HistoryButtons(cx *core.Scope, app *state.AppState) core.Node {
+	sh := app.Shell
+	return core.Show{When: func() bool {
+		return cx.Env().Window().Width >= 940 && app.ActiveNav.Get() != state.NavSettings && (sh.CanGoBack.Get() || sh.CanGoForward.Get())
+	}, Then: func(cx *core.Scope) core.Node {
+		return core.View{Style: core.Style{Direction: core.Row, FlexShrink: core.NoShrink}, Children: []core.Node{
+			motion.IconButton{TestID: "nav-back", Icon: lucide.ArrowLeft, Size: 26, LabelFunc: func() string { return locales.NavigationBack(cx) }, Tooltip: shortcuts.Tooltip(cx, app, "nav.back"), Disabled: func() bool { return !sh.CanGoBack.Get() }, OnPress: func() { sh.Navigate(-1) }},
+			motion.IconButton{TestID: "nav-forward", Icon: lucide.ArrowRight, Size: 26, LabelFunc: func() string { return locales.NavigationForward(cx) }, Tooltip: shortcuts.Tooltip(cx, app, "nav.forward"), Disabled: func() bool { return !sh.CanGoForward.Get() }, OnPress: func() { sh.Navigate(1) }},
+		}}
+	}}
+}
 
 // --- Theme picker (Paseo appearance/theme-picker.tsx) ---
 

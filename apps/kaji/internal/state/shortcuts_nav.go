@@ -4,6 +4,9 @@ import "strconv"
 
 // navShortcuts go to Home, start a task from its dispatch bar, open the sidebar's rows by their place, finish the open workspace and move on, and take the last Done, Snooze or Archive back.
 var navShortcuts = append([]ShortcutAction{
+	{ID: "nav.back", Live: func(app *AppState) bool { return app.Shell.CanGoBack.Get() && !app.CompactLayout.Get() }, Default: "mod+alt+left", Group: ShortcutGroupGeneral, Run: func(app *AppState) bool { return app.Shell.Navigate(-1) }},
+	{ID: "nav.forward", Live: func(app *AppState) bool { return app.Shell.CanGoForward.Get() && !app.CompactLayout.Get() }, Default: "mod+alt+right", Group: ShortcutGroupGeneral, Run: func(app *AppState) bool { return app.Shell.Navigate(1) }},
+	{ID: "terminal.dock", Live: func(app *AppState) bool { return app.DockAvailable() }, Default: "alt+f12", Group: ShortcutGroupPanes, Run: func(app *AppState) bool { return app.Shell.ToggleTerminalDock() }},
 	{ID: "workspace.new", Default: "mod+n", Group: ShortcutGroupWorkspace, Run: func(app *AppState) bool {
 		app.Home.Show(true)
 		return true

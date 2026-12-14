@@ -63,7 +63,7 @@ func PaletteRedesign(t *testing.T) {
 	app.WaitFor("id:cc-needs-1 >> text:Deploy", 3*time.Second)
 	app.WaitFor("id:cc-needs-2 >> text:Storage", 3*time.Second)
 	app.WaitFor("id:cc-needs-2 >> text:Clarify architecture preference", 3*time.Second)
-	headings := app.Query("id:command-center-palette >> text:/^(?i)(needs you|recent|actions)$/")
+	headings := app.Query("id:command-center-palette >> role:listbox >> text:/^(?i)(needs you|recent|actions)$/")
 	if len(headings) < 2 || headings[0].Text != "Needs you" || headings[len(headings)-1].Text != "Actions" {
 		var got []string
 		for _, h := range headings {

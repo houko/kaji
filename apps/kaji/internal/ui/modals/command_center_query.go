@@ -21,6 +21,7 @@ const (
 	scopeSettings
 	// scopeWorkspaces searches the workspaces the label:, host: and is:archived filters keep.
 	scopeWorkspaces
+	scopeFiles
 )
 
 // palettePrefixes maps the first character of a query to the scope it narrows the search to.

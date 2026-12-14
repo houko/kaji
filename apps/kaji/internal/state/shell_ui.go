@@ -158,11 +158,15 @@ type ShellUIState struct {
 	// CommandComposerOnly opens the command center on the composer's commands and the saved prompts alone, as Send's More… does.
 	CommandComposerOnly *core.Signal[bool]
 	// CommandWorkspacesOnly opens the command center on the workspaces alone, as the sidebar's search does.
-	CommandWorkspacesOnly *core.Signal[bool]
-	PanePicker            *core.Signal[PaneKind]
-	NewWorkspaceLaunch    *core.Signal[string]
-	FocusMode             *core.Signal[bool]
-	focusRestore          [2]bool
+	CommandWorkspacesOnly   *core.Signal[bool]
+	history                 desktopHistory
+	CanGoBack, CanGoForward *core.Signal[bool]
+	TerminalDock            *core.Signal[string]
+	TerminalHeight          *core.Signal[core.Points]
+	PanePicker              *core.Signal[PaneKind]
+	NewWorkspaceLaunch      *core.Signal[string]
+	FocusMode               *core.Signal[bool]
+	focusRestore            [2]bool
 
 	DirtyClose       *core.Signal[*DirtyCloseRequest]
 	ShortcutCapture  *core.Signal[string]
@@ -227,6 +231,10 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		CommandFilesOnly:          core.NewSignal(cx, false),
 		CommandComposerOnly:       core.NewSignal(cx, false),
 		CommandWorkspacesOnly:     core.NewSignal(cx, false),
+		CanGoBack:                 core.NewSignal(cx, false),
+		CanGoForward:              core.NewSignal(cx, false),
+		TerminalDock:              core.NewSignal(cx, ""),
+		TerminalHeight:            core.NewSignal(cx, core.Points(238)),
 		PanePicker:                core.NewSignal(cx, PaneKind("")),
 		NewWorkspaceLaunch:        core.NewSignal(cx, string(PaneChat)),
 		FocusMode:                 core.NewSignal(cx, false),
@@ -245,6 +253,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 	sh.watchToolPanes(cx)
 	sh.watchSidebarFreeze(cx)
 	sh.watchMobileOrigin(cx)
+	sh.watchDesktopNavigation(cx)
 	return sh
 }
 

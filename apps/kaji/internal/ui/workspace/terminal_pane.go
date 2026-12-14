@@ -4,6 +4,7 @@ import (
 	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/terminal"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -14,10 +15,33 @@ import (
 	"github.com/yldm/kaji/packages/protocol"
 )
 
-// terminalPane embeds NSGo's Ghostty-powered ui/terminal.View connected over the daemon's binary PTY stream,
-// with Orca-style side-by-side multi-terminal split grid support.
-func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool) core.Node {
+func workspacePanels(cx *core.Scope, app *state.AppState, body core.Node) core.Node {
+	sh := app.Shell
+	stretch := core.Style{FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0)}
+	return ui.ResizablePanelGroup{
+		Axis: base.Vertical, HandleLabel: locales.WorkspaceResizePanes(cx), Style: stretch,
+		Panels: []base.ResizablePanel{
+			{MinSize: 240, Style: stretch, Children: []core.Node{body}},
+			{TestID: "terminal-dock", MinSize: 130, MaxSize: 520, Size: sh.TerminalHeight.Get, OnResize: sh.TerminalHeight.Set, Visible: app.DockVisible,
+				Style: core.Style{MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
+				Children: []core.Node{core.Show{When: app.DockVisible, Then: func(cx *core.Scope) core.Node {
+					return terminalPane(cx, app, func() bool { return false }, sh.TerminalDock.GetUntracked())
+				}}},
+			},
+		},
+	}
+}
+
+// terminalPane embeds NSGo's Ghostty-powered ui/terminal.View connected over the daemon's binary PTY stream, with Orca-style side-by-side multi-terminal split grid support.
+func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, dockOwner string) core.Node {
 	colors := ui.ColorsOf(cx)
+	var passKeys []string
+	if dockOwner != "" {
+		toggle, _ := state.ShortcutActionByID("terminal.dock")
+		if app.Shell.ShortcutCombo(toggle.ID) == toggle.Default {
+			passKeys = []string{toggle.Default}
+		}
+	}
 	autoStartedWS := core.NewSignal(cx, "")
 	findOpen := core.NewSignal(cx, false)
 	renameOpen := core.NewSignal(cx, false)
@@ -29,7 +53,8 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool) co
 		allTerms := app.Terminals.Get()
 		activeID := app.ActiveTerminalID.Get()
 		cx.Untrack(func() {
-			if ws == nil {
+			// A workspace change can reach this effect before the old dock unmounts.
+			if ws == nil || (dockOwner != "" && (ws.ID != dockOwner || !app.DockVisible())) {
 				return
 			}
 			// Terminals of the workspace shown before the list reloads are not this workspace's.
@@ -257,6 +282,9 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool) co
 									}
 								},
 							},
+							core.Show{When: func() bool { return dockOwner != "" }, Then: func(cx *core.Scope) core.Node {
+								return motion.IconButton{TestID: "terminal-dock-hide", Icon: lucide.Minus, LabelFunc: func() string { return locales.TerminalDockHide(cx) }, OnPress: func() { app.Shell.TerminalDock.Set("") }}
+							}},
 						},
 					},
 				},
@@ -307,6 +335,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool) co
 									}
 									cx.Cleanup(func() { app.TerminalFocusLost(tid) })
 									return uiterm.View{
+										PassKeys:  passKeys,
 										TestID:    "terminal-view-" + tid,
 										Label:     locales.TerminalInteractive(cx),
 										Terminal:  lt.Session,
@@ -384,6 +413,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool) co
 											}
 											cx.Cleanup(func() { app.TerminalFocusLost(sid) })
 											return uiterm.View{
+												PassKeys: passKeys,
 												TestID:   "terminal-split-view-" + sid,
 												Label:    locales.TerminalSplit(cx),
 												Terminal: lt.Session,

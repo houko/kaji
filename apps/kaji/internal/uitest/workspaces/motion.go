@@ -91,7 +91,7 @@ func InteractionMotion(t *testing.T) {
 
 	app.Resize(1280, 820)
 	app.Advance(350 * time.Millisecond)
-	if !app.Exists("id:nav-home") {
+	if !app.Exists("id:left-sidebar") {
 		app.Press("id:btn-toggle-sidebar")
 		app.Advance(350 * time.Millisecond)
 	}

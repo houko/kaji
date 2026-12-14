@@ -24,7 +24,8 @@ type View struct {
 	App       *state.AppState
 	OnDismiss func() // called on compact screens when a workspace or section is chosen
 	// Compact is the phone's Spaces page: the workspace list alone, since the tab bar already holds Home and More holds the destinations, usage and hosts the footer lists.
-	Compact bool
+	Compact    bool
+	WithStripe bool
 }
 
 // listView is what the rows of one sidebar share: the rows in the order shown, the row the list's keys act on while the list has the keyboard focus, and whether mod is held, which shows each row's jump number.
@@ -131,7 +132,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 									return shortcuts.ListBindings(app, state.ListSidebar, func(id string) { sh.RunSidebarKey(id) })
 								},
 							},
-							core.Show{When: func() bool { return !v.Compact }, Then: func(cx *core.Scope) core.Node { return homeRow(cx, app, v.OnDismiss) }},
+							core.Show{When: func() bool { return !v.Compact && !v.WithStripe }, Then: func(cx *core.Scope) core.Node { return homeRow(cx, app, v.OnDismiss) }},
 							botsSidebarSection(cx, app, v.OnDismiss, v.Compact),
 							core.Show{
 								When: isEmpty,
@@ -155,7 +156,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 				Then: func(cx *core.Scope) core.Node { return selectionBar(cx, app, order.Get) },
 			},
 
-			core.Show{When: func() bool { return !v.Compact }, Then: func(cx *core.Scope) core.Node { return sidebarFooter(cx, app, v.OnDismiss) }},
+			core.Show{When: func() bool { return !v.Compact }, Then: func(cx *core.Scope) core.Node { return sidebarFooter(cx, app, v.OnDismiss, v.WithStripe) }},
 			daemonUpdateConfirm(cx, app),
 		},
 	}

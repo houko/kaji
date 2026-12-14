@@ -4746,3 +4746,15 @@ workspaceTools:
   message: "ツール"
 designNoFiles:
   message: "HTML デザインはありません"
+navigationBack:
+  message: "戻る"
+navigationForward:
+  message: "進む"
+terminalToolWindow:
+  message: "ターミナルツールウィンドウ"
+terminalDockHide:
+  message: "ターミナルを隠す"
+searchScopeAll:
+  message: "すべて"
+searchEverywhere:
+  message: "どこでも検索"

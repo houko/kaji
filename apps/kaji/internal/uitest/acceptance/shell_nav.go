@@ -543,3 +543,77 @@ func PaneNavigation(t *testing.T) {
 		}
 	}
 }
+
+// DesktopNavigation follows a task across tools without replacing its conversation.
+func DesktopNavigation(t *testing.T) {
+	app, _, get := startShellNavApp(t, 1280, 820)
+	app.WaitFor("id:sidebar-empty-demo", 5*time.Second)
+	app.WaitFor("id:home-empty", 5*time.Second)
+	capture := func(name string) {
+		if !fixture.Headless() {
+			app.Settle()
+			app.Screenshot(name)
+		}
+	}
+	capture("ide-home")
+	app.Press("id:sidebar-empty-demo")
+	app.WaitFor("text:Analysis for", 8*time.Second)
+	app.Press("id:btn-new-agent")
+	app.WaitForGone("text:Analysis for", 5*time.Second)
+	app.Press("id:tab-design")
+	app.WaitFor("id:design-brief", 5*time.Second)
+	capture("ide-design")
+	app.Key("mod+k")
+	app.WaitFor("id:command-center-palette", 3*time.Second)
+	app.Type("id:command-center-palette >> role:textbox", "Design")
+	capture("ide-search")
+	app.WaitFor("id:scope-actions", 3*time.Second)
+	app.Press("id:scope-actions")
+	app.WaitFor("id:command-center-palette >> role:option >> text:Design", 3*time.Second)
+	app.Key("ctrl+shift+tab")
+	app.WaitFor("text:No matching commands", 3*time.Second)
+	app.Press("id:scope-all")
+	app.WaitFor("id:command-center-palette >> role:option >> text:Design", 3*time.Second)
+	app.Key("escape")
+	app.Key("escape")
+	app.WaitForGone("id:command-center-palette", 3*time.Second)
+	app.Press("id:btn-toggle-sidebar")
+	app.WaitForGone("id:left-sidebar", 3*time.Second)
+	app.Press("id:nav-fleet")
+	app.WaitFor("id:screen-fleet", 3*time.Second)
+	app.Press("id:nav-back")
+	app.WaitFor("id:design-brief", 3*time.Second)
+	app.Key("mod+alt+right")
+	app.WaitFor("id:screen-fleet", 3*time.Second)
+	app.Key("mod+alt+left")
+	app.WaitFor("id:design-brief", 3*time.Second)
+	app.Press("id:rail-search")
+	app.WaitFor("id:scope-agents", 3*time.Second)
+	app.Press("id:scope-agents")
+	app.WaitFor("id:command-center-palette >> role:option >> nth=0", 3*time.Second)
+	app.Key("enter")
+	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.Press("id:nav-back")
+	app.WaitFor("id:design-brief", 3*time.Second)
+	app.Press("id:tab-chat")
+	app.Press("id:rail-terminal")
+	app.WaitFor("id:terminal-dock >> id:btn-kill-terminal", 10*time.Second)
+	app.WaitFor("id:pane-chat", 3*time.Second)
+	if fixture.Headless() {
+		id := get().ActiveTerminalID.GetUntracked()
+		app.Key("alt+f12")
+		app.WaitForGone("id:terminal-dock", 3*time.Second)
+		app.Key("alt+f12")
+		app.WaitFor("id:terminal-dock >> id:btn-kill-terminal", 5*time.Second)
+		if id == "" || id != get().ActiveTerminalID.GetUntracked() {
+			t.Fatal("toggling the dock replaced the shell")
+		}
+	}
+	app.Press("id:terminal-dock-hide")
+	app.WaitForGone("id:terminal-dock", 3*time.Second)
+	app.Resize(390, 844)
+	app.WaitFor("id:mobile-workspace-header", 3*time.Second)
+	if app.Exists("id:tool-stripe") {
+		t.Fatal("desktop tool windows leaked into the phone layout")
+	}
+}
