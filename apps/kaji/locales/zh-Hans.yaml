@@ -4976,3 +4976,75 @@ deliverySave:
   message: "保存验收结果"
 deliveryStale:
   message: "设计或接收人已变化，请重新打开核对。"
+campusMap:
+  message: "星港地图"
+campusJournal:
+  message: "任务手册"
+campusExplore:
+  message: "自由探索"
+campusPlaza:
+  message: "星门广场"
+campusProjects:
+  message: "项目档案馆"
+campusBots:
+  message: "招募庭院"
+campusFleet:
+  message: "调度观测台"
+campusMill:
+  message: "钟表工坊"
+campusRelay:
+  message: "信号站"
+campusAtelier:
+  message: "制作台"
+campusWelcome:
+  message: "CEO，欢迎回到星港。挑个项目，或者去工作室招募团队吧。"
+campusFind:
+  message: "为下一次任务选择仓库，也可以把新项目加入档案馆。"
+campusRecruit:
+  message: "和员工交谈、招募一位专家，或创建协作小组。"
+campusWatch:
+  message: "找到需要你拍板的团队，检查交付后再做决定。"
+campusCraft:
+  message: "和员工对话、审阅变更，或直接动手改进产品。"
+campusClock:
+  message: "安排下一班工作，或为重复任务设计工作流。"
+campusTune:
+  message: "连接电脑、配置团队模型，或调整操作偏好。"
+campusReturn:
+  message: "返回星港"
+campusStamps:
+  message: "探索进度"
+campusComplete:
+  message: "星港探索者"
+campusOrders:
+  message: "指令"
+campusSelect:
+  message: "选择目的地"
+campusTalk:
+  message: "交谈"
+campusHost:
+  message: "主机"
+campusGuide:
+  message: "点击角色或按 F 交谈，WASD 行走，Q/E 转向。"
+campusVisit:
+  message: "前往"
+campusInspect:
+  message: "查看详情"
+campusStudio:
+  message: "产品工作室"
+campusSession:
+  message: "会话档案"
+campusEnergy:
+  message: "资源账本"
+campusEquip:
+  message: "装备"
+campusSquad:
+  message: "小队"
+campusRoutes:
+  message: "路线"
+campusMission:
+  message: "任务"
+campusMessage:
+  message: "通信"
+campusField:
+  message: "随身指挥台"

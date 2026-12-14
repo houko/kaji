@@ -58,5 +58,8 @@ func AcceptI18nApp(t *testing.T, lang string, w, h core.Points, idiom core.Idiom
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
 	}, nsgotest.Size(w, h), nsgotest.Idiom(idiom), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"` + lang + `"}`}))
+	if idiom == core.IdiomDesktop {
+		OpenJournal(app)
+	}
 	return app, cl, ws
 }

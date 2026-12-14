@@ -25,6 +25,7 @@ type Floor struct {
 	Names            [4]string
 	Selected, Active int
 	Menu             bool
+	Portrait         bool
 }
 
 type vec = math3d.Vec3
@@ -39,8 +40,12 @@ type world struct {
 	keys                      *input.Actions
 }
 
-var leaders = map[string]string{"product": "mira", "engineering": "ken", "launch": "luna"}
-var positions = [4]vec{{X: .52, Z: -1}, {X: -1.37, Z: -1.54}, {X: 2.18, Z: -1.19}, {X: -2.86, Z: -.91}}
+var leaders = map[string]string{
+	"product": "mira", "engineering": "ken", "launch": "luna",
+	"plaza": "mira", "archive": "ken", "guild": "luna", "observatory": "ken",
+	"mill": "mira", "relay": "luna", "atelier": "ken",
+}
+var positions = [4]vec{{X: .52, Z: -1}, {X: -2.1, Z: -1.54}, {X: 2.18, Z: -1.19}, {X: -3.62, Z: -.91}}
 
 func (w *world) enter(room string) {
 	w.room = room
@@ -144,14 +149,16 @@ func (w *world) pose(f Floor) {
 		petal.SetPosition(vec{X: x + .33*sin(age*2+float32(i)), Y: 4.72 - age*.66, Z: float32(i%9) - 4 + .36*cos(age)})
 		petal.SetRotation(math3d.QuatFromEuler(age*2, age*3, age))
 	}
-	for room, id := range leaders {
+	for room := range leaders {
 		nodes[room].SetVisible(room == f.Room)
-		nodes[id].SetVisible(room == f.Room)
+	}
+	for _, id := range []string{"mira", "ken", "luna"} {
+		nodes[id].SetVisible(id == leaders[f.Room])
 	}
 	for i, id := range []string{"ceo", leaders[f.Room], "hire1", "hire2", "hire3"} {
 		root := nodes[id]
 		shadow := nodes[fmt.Sprint("shade", i)]
-		visible := i == 0 || f.Names[i-1] != ""
+		visible := i == 0 && !f.Portrait || i > 0 && f.Names[i-1] != ""
 		root.SetVisible(visible)
 		shadow.SetVisible(visible)
 		if !visible {
@@ -162,7 +169,13 @@ func (w *world) pose(f Floor) {
 		swing, bob := float32(0), .012*sin(t*2.8)
 		if i > 0 {
 			pos = positions[i-1]
+			if f.Portrait {
+				pos.X = positions[0].X + [4]float32{0, -1.18, 1.18, -2.4}[i-1]
+			}
 			yaw = .42 * float32(math.Atan2(float64(w.player.X-pos.X), float64(w.player.Z-pos.Z)))
+			if f.Portrait {
+				yaw = -.2 * (pos.X - positions[0].X)
+			}
 			if f.Active == i-1 {
 				swing = .26 * sin(7*t)
 			}
@@ -195,6 +208,12 @@ func (w *world) render(frame *gpu.Frame, f Floor) error {
 	}
 	w.pose(f)
 	cam := w.camera(float32(width) / float32(height))
+	if f.Portrait {
+		// Frame the current guide at eye level above the open journal.
+		face := positions[0].Add(vec{Y: 1.37})
+		cam = scene3d.NewPerspectiveCamera(face.Add(vec{X: .06, Y: .09, Z: 2.22}), .85, float32(width)/float32(height), .08, 105)
+		cam.LookAt(face, vec{Y: 1})
+	}
 	w.renderer.SetViewport(float32(width), float32(height))
 	if _, err := w.renderer.PrepareScene(cam); err != nil {
 		return err
@@ -270,6 +289,12 @@ func (w *world) labels(d *core.Drawing, width, height float32, f Floor) {
 }
 
 func View(cx *core.Scope, floor func() Floor, talk func(int)) core.Node {
+	return Stage(cx, "studio", floor, talk)
+}
+
+// Stage keeps one renderer while a player travels between locations. The
+// software adapter uses a projected navigation chart instead of the GPU pass.
+func Stage(cx *core.Scope, id string, floor func() Floor, talk func(int)) core.Node {
 	w := &world{keys: input.NewActions()}
 	cx.Untrack(func() { w.enter(floor().Room) })
 	for _, key := range []string{"a", "d", "w", "s", "q", "e"} {
@@ -281,40 +306,95 @@ func View(cx *core.Scope, floor func() Floor, talk func(int)) core.Node {
 	w.keys.BindAxis("orbit", "q", "e")
 	w.keys.WatchKeys(cx)
 	frame := core.NewSignal(cx, 0)
-	loop := &gameloop.Loop{Rate: 60, PauseOnLeave: gameloop.LeaveBackground, Update: func(dt time.Duration) {
-		w.step(float32(dt.Seconds()), floor(), talk)
+	chart := core.NewSignal(cx, true)
+	// With the journal open, the software chart is static. Let the display
+	// sleep and let the loop follow the OS lifecycle across backgrounding.
+	loop := &gameloop.Loop{Rate: 60, OnDemand: true, Idle: func() bool { return chart.GetUntracked() && floor().Portrait }, Update: func(dt time.Duration) {
+		f := floor()
+		w.step(float32(dt.Seconds()), f, talk)
 		frame.Set(frame.GetUntracked() + 1)
 	}}
 	loop.Run(cx)
 	fill := core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)}
 	var width, height float32
-	failure := core.NewSignal(cx, "")
 	return core.View{Style: fill, Children: []core.Node{
-		gpu.View(cx, gpu.ViewProps{Style: fill, TestID: "studio-gpu", DepthFormat: gpu.FormatDepth24Plus, RetainResources: true,
+		gpu.View(cx, gpu.ViewProps{Style: fill, TestID: id + "-gpu", DepthFormat: gpu.FormatDepth24Plus, RetainResources: true,
 			OnReady: func(dev *gpu.Device) {
-				if err := w.setup(cx, dev); err != nil {
-					failure.Set(err.Error())
-				} else {
-					failure.Set("")
+				if dev.Adapter().API == gpu.APISoftware {
+					chart.Set(true)
+					return
 				}
+				if err := w.setup(cx, dev); err != nil {
+					fmt.Printf("Skyport renderer: %v\n", err)
+					chart.Set(true)
+					return
+				}
+				chart.Set(false)
 			},
 			OnFrame: func(fr *gpu.Frame) {
+				if chart.GetUntracked() {
+					return
+				}
 				if err := w.render(fr, floor()); err != nil {
-					failure.Set(err.Error())
+					chart.Set(true)
+					fmt.Printf("Skyport frame: %v\n", err)
 				}
 			},
-			OnError: func(err gpu.Error) { failure.Set(fmt.Sprint(err)) },
+			OnError: func(err gpu.Error) { chart.Set(true); fmt.Printf("Skyport GPU: %v\n", err) },
 		}),
-		core.Canvas{Style: fill, TestID: "studio-floor", Label: "Skyport",
+		core.Canvas{Style: fill, TestID: id + "-floor", Label: "Skyport",
 			OnPress: func(e core.PressEvent) { w.tap(float32(e.Position.X), float32(e.Position.Y), width, height, floor()) },
 			Draw: func(d *core.Drawing, size core.Size) {
 				_ = frame.Get()
 				width, height = float32(size.Width), float32(size.Height)
-				w.labels(d, width, height, floor())
-				if msg := failure.Get(); msg != "" {
-					d.SetFillColor(core.RGB(0x152742)).FillRect(0, height/2-24, width, 38).SetFillColor(core.RGB(0xffffff)).FillText(msg, 20, height/2, core.Font{Size: 14})
+				f := floor()
+				if f.Portrait {
+					if chart.Get() {
+						// The software chart shows a radio beacon for the guide.
+						d.SetFillColor(core.RGB(0x203c55)).FillRect(0, 0, width, height)
+						d.Save().Translate(width/2, height/2).Rotate(.785)
+						for i, c := range []uint32{0x43acaf, 0x11263e, 0xffda72} {
+							r := height * (.28 - float32(i)*.085)
+							d.SetFillColor(core.RGB(c)).FillRect(-r, -r, r*2, r*2)
+						}
+						d.Restore()
+					}
+					return
 				}
+				if chart.Get() {
+					w.chart(d, width, height, f)
+				}
+				w.labels(d, width, height, f)
 			},
 		},
 	}}
+}
+
+// The chart uses the same camera, ray picking and movement as the 3D view.
+func (w *world) chart(d *core.Drawing, width, height float32, f Floor) {
+	if width <= 0 || height <= 0 {
+		return
+	}
+	cam := w.camera(width / height)
+	d.SetFillColor(core.RGB(0x11263e)).FillRect(0, 0, width, height)
+	for i := -8; i <= 8; i++ {
+		for j := -5; j <= 5; j++ {
+			pt, _, ok := cam.WorldToScreen(vec{X: float32(i), Z: float32(j)}, width, height)
+			if ok {
+				d.SetFillColor(core.RGB(0x42637b)).FillRect(pt.X, pt.Y, 3, 3)
+			}
+		}
+	}
+	for i, p := range positions {
+		if f.Names[i] == "" {
+			continue
+		}
+		pt, _, ok := cam.WorldToScreen(p.Add(vec{Y: 1.23}), width, height)
+		if ok {
+			d.SetFillColor(core.RGB(0x57dccf)).BeginPath().RoundRect(pt.X-16, pt.Y-20, 32, 40, 13).Fill()
+			d.SetFillColor(core.RGB(0x11263e)).FillRect(pt.X-9, pt.Y-7, 18, 6)
+		}
+	}
+	pt, _, _ := cam.WorldToScreen(w.player.Add(vec{Y: .74}), width, height)
+	d.Save().Translate(pt.X, pt.Y).Rotate(.785).SetFillColor(core.RGB(0xffcc66)).FillRect(-15, -15, 30, 30).Restore()
 }

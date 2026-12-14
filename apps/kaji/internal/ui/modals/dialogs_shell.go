@@ -376,17 +376,22 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 		},
 		Children: []core.Node{
 			core.View{
-				Style: core.Style{Gap: 14, MinWidth: core.Pt(360)},
+				Style: core.Style{Gap: 12, MinWidth: core.Pt(0)},
 				Children: []core.Node{
-					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
-						Children: []core.Node{
-							ui.Textf(stepTitle, 15, ui.Semibold, colors.Text),
-							ui.Textf(func() string {
-								return locales.ShellStepOf(cx, strconv.Itoa(step.Get()+1), strconv.Itoa(state.OnboardingStepCount))
-							}, 12, ui.Regular, colors.Muted),
-						},
-					},
+					shellkit.MissionHeading("onboarding-route", lucide.Compass, func() string { return locales.CampusMap(cx) + "  ◆  " + stepTitle() }, func() string {
+						return locales.ShellStepOf(cx, strconv.Itoa(step.Get()+1), strconv.Itoa(state.OnboardingStepCount))
+					}),
+					core.Dynamic(func(*core.Scope) core.Node {
+						var segments []core.Node
+						for i := 0; i < state.OnboardingStepCount; i++ {
+							color := colors.Line()
+							if i <= step.Get() {
+								color = colors.Accent()
+							}
+							segments = append(segments, core.View{Style: core.Style{Background: color, Height: core.Pt(5), CornerRadius: 3, FlexGrow: 1}})
+						}
+						return core.View{Style: core.Style{Direction: core.Row, Gap: 5}, Children: segments}
+					}),
 					page(state.OnboardingAppearance, func(cx *core.Scope) core.Node {
 						return shellkit.ThemePicker(cx, app)
 					}),

@@ -217,6 +217,9 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				StyleFunc: responsiveBodyStyle(cx, 10, core.Pt(440), core.Pt(620)),
 				Children: []core.Node{
+					shellkit.MissionHeading("session-archive", lucide.ClockFading, func() string { return locales.CampusSession(cx) }, func() string {
+						return fmt.Sprintf("%s  ·  %d / %d", app.ActiveHostName(), len(filtered.Get()), len(app.Sessions.Get()))
+					}),
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 						Children: []core.Node{

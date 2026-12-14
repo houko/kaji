@@ -90,3 +90,34 @@ func VariantTheme(name string) *core.Theme {
 	}
 	return t
 }
+
+// CampusTheme applies the world's mineral and paper palette to every
+// journal, sheet and native control. Explicit user themes still win.
+func CampusTheme(variant string) *core.Theme {
+	t := core.DefaultTheme().Clone()
+	p := &t.Light
+	p.Background, p.Surface = core.RGB(0xf2efdf), core.RGB(0xfffcf2)
+	p.SurfaceHover, p.SurfacePressed = core.RGB(0xe6eee7), core.RGB(0xd5e9de)
+	p.Border, p.Text, p.TextMuted = core.RGB(0xbab9a5), core.RGB(0x172c43), core.RGB(0x526475)
+	p.Accent, p.AccentText = core.RGB(0x006963), core.RGB(0xffffff)
+	p.AccentHover, p.AccentPressed = core.RGB(0x005952), core.RGB(0x004947)
+	p.Focus, p.Selection = core.RGB(0x13887a), core.RGB(0xcce9da)
+	for role, c := range map[string]uint32{"inset": 0xf0eedf, "raised": 0xfffdf7, "field": 0xfffdf6, "fieldBorder": 0xbcbca9, "line": 0xe1ddca, "faint": 0x626f7c, "accentFill": 0x006963, sidebarRole: 0xece9d9} {
+		p.SetColor(role, core.RGB(c))
+	}
+	if custom := VariantTheme(variant); custom != nil {
+		t.Dark = custom.Dark
+		return t
+	}
+	p = &t.Dark
+	p.Background, p.Surface = core.RGB(0x0d1c30), core.RGB(0x142940)
+	p.SurfaceHover, p.SurfacePressed = core.RGB(0x253f56), core.RGB(0x34516a)
+	p.Border, p.Text, p.TextMuted = core.RGB(0x44586b), core.RGB(0xfffae8), core.RGB(0xb9c6d2)
+	p.Accent, p.AccentText = core.RGB(0x82eed8), core.RGB(0x102039)
+	p.AccentHover, p.AccentPressed = core.RGB(0x92ffe3), core.RGB(0x55c7ac)
+	p.Focus, p.Selection = core.RGB(0x81decf), core.RGB(0x24535e)
+	for role, c := range map[string]uint32{"inset": 0x0c1f34, "raised": 0x20384f, "field": 0x102339, "fieldBorder": 0x4a5e70, "line": 0x354d62, "faint": 0xa1afbd, "accentFill": 0x82eed8, sidebarRole: 0x102339} {
+		p.SetColor(role, core.RGB(c))
+	}
+	return t
+}

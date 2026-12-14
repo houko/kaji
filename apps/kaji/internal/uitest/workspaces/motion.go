@@ -41,8 +41,8 @@ func InteractionMotion(t *testing.T) {
 	if !fixture.Headless() {
 		app.Screenshot("motion-sidebar")
 	} else {
-		host := app.Find("id:destination-host")
-		if x := host.ShownFrame.Origin.X; x <= host.Frame.Origin.X || x >= 264 {
+		host := app.Find("id:journal-destination")
+		if x := host.ShownFrame.Origin.X; x <= host.Frame.Origin.X || x >= host.Frame.Origin.X+244 {
 			t.Fatalf("missing sidebar transition: shown=%v target=%v", x, host.Frame.Origin.X)
 		}
 	}

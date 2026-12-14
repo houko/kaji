@@ -192,10 +192,10 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 			TestID:    "settings-nav-" + sec.ID,
 			LabelFunc: label,
 			OnPress:   func(core.PressEvent) { app.SettingsSection.Set(sec.ID) },
-			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 10), CornerRadius: 8},
+			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 10), CornerRadius: 18},
 			StyleFunc: func() core.Style {
 				if app.SettingsSection.Get() == sec.ID {
-					return core.Style{Background: colors.Now().Selection, Color: colors.Text()}
+					return core.Style{Background: core.RGB(0x18314c), Color: core.RGB(0xffda8e)}
 				}
 				return core.Style{Color: colors.Text()}
 			},
@@ -257,7 +257,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	// A phone window shows Settings the way the phone's own settings do: the sections as a grouped list, each opening its page in the list's place (state.ShellUIState.MoreDetailOpen), with back to the list.
 	phone := core.NewMemo(cx, func() bool {
 		w := cx.Env().Window().Width
-		return w > 0 && w < theme.CompactBreakpoint
+		return app.CompactLayout.Get() || w > 0 && w < theme.CompactBreakpoint
 	})
 	pageOpen := app.Shell.MoreDetailOpen
 	listShown := func() bool { return phone.Get() && !pageOpen.Get() }
@@ -1454,7 +1454,7 @@ func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, ti
 	colors := ui.ColorsOf(cx)
 	isCompact := core.NewMemo(cx, func() bool {
 		w := cx.Env().Window().Width
-		return w > 0 && w < theme.CompactBreakpoint
+		return app.CompactLayout.Get() || w > 0 && w < theme.CompactBreakpoint
 	})
 	// A phone shows back on a page below a tab's root: one of More's destinations, or an open bot or group.
 	underMore := func() bool {

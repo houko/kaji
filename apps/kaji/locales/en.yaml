@@ -5038,3 +5038,75 @@ deliverySave:
   message: "Save results"
 deliveryStale:
   message: "The design or recipient changed. Reopen to verify."
+campusMap:
+  message: "Skyport"
+campusJournal:
+  message: "Mission journal"
+campusExplore:
+  message: "Explore"
+campusPlaza:
+  message: "Star Gate"
+campusProjects:
+  message: "Archive"
+campusBots:
+  message: "Guild garden"
+campusFleet:
+  message: "Observatory"
+campusMill:
+  message: "Clock tower"
+campusRelay:
+  message: "Signal house"
+campusAtelier:
+  message: "Atelier"
+campusWelcome:
+  message: "Welcome back, CEO. Pick a project or visit the studio to put a team to work."
+campusFind:
+  message: "Choose a repository for your next mission. I can also bring a new project into the archive."
+campusRecruit:
+  message: "Meet your employees, recruit a specialist or assemble a group."
+campusWatch:
+  message: "Find the teams waiting for your decision and inspect their work before signing off."
+campusCraft:
+  message: "Open a conversation, inspect a change or work directly in your project."
+campusClock:
+  message: "Plan the next shift or build a workflow for recurring missions."
+campusTune:
+  message: "Connect a computer, equip your team with models or customize the controls."
+campusReturn:
+  message: "Return to the map"
+campusStamps:
+  message: "Places visited"
+campusComplete:
+  message: "Skyport explorer"
+campusOrders:
+  message: "Orders"
+campusSelect:
+  message: "Choose a destination"
+campusTalk:
+  message: "Talk"
+campusHost:
+  message: "Host"
+campusGuide:
+  message: "Click a character or press F to talk. Move with WASD and turn with Q/E."
+campusVisit:
+  message: "Travel"
+campusInspect:
+  message: "Inspect"
+campusStudio:
+  message: "Product studio"
+campusSession:
+  message: "Recovered reports"
+campusEnergy:
+  message: "Resource ledger"
+campusEquip:
+  message: "Equipment"
+campusSquad:
+  message: "Squad"
+campusRoutes:
+  message: "Routes"
+campusMission:
+  message: "Mission"
+campusMessage:
+  message: "Radio"
+campusField:
+  message: "Field console"

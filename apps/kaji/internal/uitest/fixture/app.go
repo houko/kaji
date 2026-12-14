@@ -47,7 +47,9 @@ func ExpireToasts(app *nsgotest.App) {
 
 // EnglishStorage starts the app with entries in its storage and English as its language, so tests read the same words headless and under -target. Kaji forces its locale from kaji.language and follows the system's only while that is unset, which under -target macos is the build machine's. Storage replaces the whole store, so a test that seeds other entries passes them here.
 func EnglishStorage(entries map[string]string) nsgotest.Option {
-	seed := map[string]string{"kaji.language": `{"version":0,"value":"en"}`}
+	// Tool-specific scenarios start with the journal open. Campus tests
+	// supply fresh storage to cover the default launch and travel flow.
+	seed := map[string]string{"kaji.language": `{"version":0,"value":"en"}`, "kaji.campus.journal": `{"version":0,"value":true}`}
 	maps.Copy(seed, entries)
 	return nsgotest.Storage(seed)
 }
@@ -97,4 +99,11 @@ func StartShellTestApp(t *testing.T, opts state.BootOptions, extra ...nsgotest.O
 	return nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return shell.RootWithOptions(cx, opts)
 	}, append([]nsgotest.Option{nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), EnglishStorage(nil)}, extra...)...)
+}
+
+// OpenJournal follows the first-launch path for scenarios with fresh storage.
+func OpenJournal(app *nsgotest.App) {
+	app.WaitFor("id:campus-journal", 8*time.Second)
+	app.Press("id:campus-journal")
+	app.WaitFor("id:campus-desk", 5*time.Second)
 }

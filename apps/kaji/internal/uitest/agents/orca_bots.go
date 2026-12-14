@@ -273,6 +273,7 @@ func OrcaBotsChineseDarkVisual(t *testing.T) {
 		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
 		"kaji.appearance": `{"version":0,"value":"dark"}`,
 	}))
+	fixture.OpenJournal(app)
 
 	app.WaitFor("id:sidebar-bot-pr-review", 10*time.Second)
 	app.Press("id:sidebar-bots-new")
@@ -364,6 +365,7 @@ func AllScreensVisualAcceptance(t *testing.T) {
 		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
 		"kaji.appearance": `{"version":0,"value":"dark"}`,
 	}))
+	fixture.OpenJournal(app)
 
 	// 1. Home
 	app.WaitFor("id:home-surface", 10*time.Second)
@@ -517,6 +519,7 @@ func OrcaBotsJapaneseAndMobileVisual(t *testing.T) {
 		"kaji.language":   `{"version":0,"value":"ja"}`,
 		"kaji.appearance": `{"version":0,"value":"dark"}`,
 	}))
+	fixture.OpenJournal(jaApp)
 	jaApp.WaitFor("id:sidebar-bot-pr-review", 10*time.Second)
 	jaApp.Press("id:sidebar-bot-pr-review")
 	jaApp.WaitFor("id:bot-workspace", 5*time.Second)
@@ -625,6 +628,7 @@ func CompleteCoverageVisualAudit(t *testing.T) {
 		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
 		"kaji.appearance": `{"version":0,"value":"dark"}`,
 	}))
+	fixture.OpenJournal(app)
 
 	// 1. Live Bot Chat -> inline Permission approval, reactive streaming messages, and Provider/Model controls
 	app.WaitFor("id:sidebar-bot-pr-review", 10*time.Second)
@@ -887,6 +891,7 @@ func BotsRealCodexLiveGUI(t *testing.T) {
 		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
 		"kaji.appearance": `{"version":0,"value":"dark"}`,
 	}))
+	fixture.OpenJournal(app)
 
 	// 1. Open Bot -> send real Codex chat invoking MCP tools -> verify live streaming & Needs You UI update.
 	app.WaitFor("id:sidebar-bot-pr-review", 10*time.Second)
@@ -974,6 +979,7 @@ func BotGroupChatVisual(t *testing.T) {
 		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
 		"kaji.appearance": `{"version":0,"value":"dark"}`,
 	}))
+	fixture.OpenJournal(app)
 
 	// 1. Open upgraded New Bot Group dialog -> select members & Lead mode -> capture screenshot.
 	app.WaitFor("id:sidebar-bots-new-group", 10*time.Second)
@@ -1157,6 +1163,7 @@ func BotGroupChatLiveCodex(t *testing.T) {
 		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
 		"kaji.appearance": `{"version":0,"value":"dark"}`,
 	}))
+	fixture.OpenJournal(app)
 
 	app.WaitFor("id:sidebar-bot-group-"+grp.ID, 10*time.Second)
 	app.Press("id:sidebar-bot-group-" + grp.ID)
@@ -1219,6 +1226,7 @@ func PrimaryBotVisual(t *testing.T) {
 		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
 		"kaji.appearance": `{"version":0,"value":"dark"}`,
 	}))
+	fixture.OpenJournal(app)
 
 	app.WaitFor("id:sidebar-bot-chief", 10*time.Second)
 	app.WaitFor("id:sidebar-bot-reviewer", 10*time.Second)
@@ -1329,6 +1337,7 @@ func runLivePrimaryBotCreatesGroupTest(t *testing.T, provider, shotPrefix string
 		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
 		"kaji.appearance": `{"version":0,"value":"dark"}`,
 	}))
+	fixture.OpenJournal(app)
 
 	app.WaitFor("id:sidebar-bot-chief", 10*time.Second)
 	app.WaitFor("id:sidebar-bot-primary-badge", 5*time.Second)

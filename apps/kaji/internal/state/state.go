@@ -723,7 +723,29 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		s.shutdown()
 	})
 
-	go s.bootstrap()
+	// A native phone or tablet controls a computer. With no configured
+	// endpoint, let the user select a paired host instead of dialing the
+	// device's own loopback address or starting a local daemon.
+	if cx.Env().Idiom() == core.IdiomPhone || cx.Env().Idiom() == core.IdiomTablet {
+		endpoint := opts.DaemonURL
+		if endpoint == "" {
+			endpoint = sameOriginDaemonURL()
+		}
+		hosts := s.Hosts.GetUntracked()
+		if endpoint == "" {
+			s.Hosts.Set(hosts[1:])
+			s.ActiveHostID.Set("")
+			s.ConnStatus.Set("disconnected")
+		} else {
+			host := hosts[0]
+			host.Name = locales.CampusHost(cx)
+			host.URL = endpoint
+			s.Hosts.Set(append([]HostEntry{host}, hosts[1:]...))
+			go s.ConnectHost(host)
+		}
+	} else {
+		go s.bootstrap()
+	}
 	return s
 }
 
@@ -833,6 +855,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		// The connected hosts belong to the daemon the app leaves; the new one lists its own once connected.
 		if s.ActiveHostID.GetUntracked() != host.ID {
 			s.Home.directoryReady = false
+			s.Bots.StudioItems.Set(nil)
 			s.HubHosts.Set(nil)
 			s.Projects.Set(nil)
 		}
@@ -2330,8 +2353,27 @@ func (s *AppState) RemoveHost(id string) {
 	s.persistRemoteHosts(next)
 	s.closeSSHProxy(id)
 	s.SyncBackgroundHosts()
-	if s.ActiveHostID.GetUntracked() == id && len(next) > 0 {
+	if s.ActiveHostID.GetUntracked() != id {
+		return
+	}
+	if len(next) > 0 {
 		go s.ConnectHost(next[0])
+		return
+	}
+	// Removing the console's last paired computer also ends its session.
+	s.mu.Lock()
+	s.reconnectSeq++
+	old := s.client
+	s.client = nil
+	s.clientHostID = ""
+	s.mu.Unlock()
+	s.ActiveHostID.Set("")
+	s.ConnStatus.Set("disconnected")
+	s.Bots.StudioItems.Set(nil)
+	s.HubHosts.Set(nil)
+	s.Projects.Set(nil)
+	if old != nil {
+		go old.Close()
 	}
 }
 

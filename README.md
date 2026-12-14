@@ -4,11 +4,24 @@ Kaji is a cross-platform native refactor of [Paseo](https://github.com/getpaseo/
 
 Run, monitor, and orchestrate local and remote AI coding agents (**Claude Code**, **Codex**, **OpenCode**, **Cursor**, **Kimi**, **Pi**, **OMP**, **Gemini CLI**, official provider plugins, custom **ACP** providers, and a built-in **Demo** agent) from a single native interface on macOS, Windows, Linux, iOS, Android, Web, and CLI.
 
-## CEO Studio
+## Skyport
 
-**Computer · CEO Studio** — Open the gamepad in the sidebar to enter Skyport. Use WASD or click the plaza to walk, Q/E to rotate the camera and F to approach the nearest employee. You can also click a character to approach them and open their assignment. Switch between Product, Engineering and Launch at the top of the scene.
+**Computer** — Start at the Star Gate. Walk with WASD or click the ground, turn with Q/E and press F to approach the nearest guide. Click a character to talk, or use the travel bar to go straight to another district. The map records visits locally. Meet all eight guides to earn the Skyport explorer title.
 
-**Phone · CEO Console** — Connect to the computer running Kaji, open **Settings → CEO Console** and check the host selector. The phone shows the computer’s teams, projects, conversations, changes and milestones. It sends orders and approvals to that computer. The daemon keeps running the team when the console closes. The phone has its own controls and never mounts the 3D scene.
+| District | What you can do |
+| --- | --- |
+| Star Gate | Dispatch work and answer pending decisions |
+| Archive | Inspect repositories and choose a project for a mission |
+| Guild garden | Recruit employees, form groups and open conversations |
+| Product studio | Lead a team through Product, Engineering and Launch |
+| Atelier | Switch between chat, design, review, Git, terminal, editor, browser and scripts |
+| Observatory | Monitor teams, work through the board and check resource use |
+| Clock tower | Plan schedules and workflows |
+| Signal house | Connect hosts, pair devices and configure providers and controls |
+
+Open **Mission journal** to operate the tools in the current district. The guide follows the active page. Use the guide's speech button for dialogue or **Return to the map** to walk around again. Kaji remembers whether the journal was open. The studio has its own room selector and an exit back to Skyport.
+
+**Phone · CEO Console** — Choose a saved computer or tap **Add host** and enter the pairing link from the computer running Kaji. Tap **Orders** or open **Settings → CEO Console** and check the host selector. The phone shows the computer’s teams, projects, conversations, changes and milestones. It sends orders and approvals to that computer. The daemon keeps running the team when the console closes. The phone has its own controls and never mounts the 3D scene.
 
 1. Start with **Demo** to rehearse a product launch. Enter a goal such as “Design a one-screen calendar for shift workers” in Product. Set a hiring limit of one to three and commission the team.
 2. The lead chooses roles and assignments. Each hire gets a separate child agent conversation. Workers take turns in the same workspace and pass reports to the next person. Open a conversation to answer permission prompts or give feedback. The lead reviews the reports before asking for your decision.
@@ -17,14 +30,14 @@ Run, monitor, and orchestrate local and remote AI coding agents (**Claude Code**
 
 Demo simulates reports and makes no product edits. For actual work, open the lead menu and select an existing Bot or hire a lead with your configured provider. Real turns can incur charges. Employees inherit the lead’s model and permission mode. New leads start in Ask mode. The practice folder is a fresh local directory, Git projects get a separate worktree, and ordinary folders are edited directly. Even a demo commission creates workspace and conversation records.
 
-The desktop scene uses [NSGo Game](https://github.com/nsgo-dev/game) with a perspective camera, a fixed-step game loop and original Kiln models. The GLBs are embedded at build time. To regenerate them with Python 3 and Kiln, run `python3 apps/kaji/internal/ui/studio/models/build.py`, then `kiln check apps/kaji/internal/ui/studio/office.scene.yaml`.
+The desktop scene uses [NSGo Game](https://github.com/nsgo-dev/game) with a perspective camera, a fixed-step game loop and original Kiln models. The 21 GLBs are embedded at build time. Software rendering uses a projected navigation chart with the same movement and interactions. To regenerate them with Python 3 and Kiln, run `python3 apps/kaji/internal/ui/studio/models/build.py`, then `kiln check apps/kaji/internal/ui/studio/office.scene.yaml`.
 
 ## Architecture
 
 Kaji is organized as a Go workspace (`go.work`) monorepo split into runnable apps (`apps/`) and shared libraries (`packages/`):
 
 - **`apps/kaji/`** — Native cross-platform NSGo app (`main.go`, `nsgo.yaml`, `assets/`, `locales/`, `resources/`, `internal/`):
-  - Responsive desktop (`>= 600pt`) and compact mobile (`< 600pt`) shells
+  - Desktop and compact shells. Phones and tablets keep the console in both orientations. Desktop windows below 600 pt also use compact controls
   - Left sidebar with multi-host switcher, workspace labels, git diff stats, status dots, context menus, and Command Center (`⌘K`)
   - Desktop task navigator with the main chat pinned above collapsible Working and Completed lists. Select a subtask to switch chats, open it in split view, or inspect a provider transcript. Hiding the sidebar restores individual chat tabs.
   - Orca-style Agent Bots home with Needs You and Working Now queues, Fleet/Kanban supervision, parallel worktree Arena comparison, and one-click lane adoption

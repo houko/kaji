@@ -17,6 +17,13 @@ layers:
       - {id: product, model: models/product.glb, posZ: -5}
       - {id: engineering, visible: false, model: models/engineering.glb, posZ: -5}
       - {id: launch, visible: false, model: models/launch.glb, posZ: -5}
+      - {id: plaza, visible: false, model: models/plaza.glb, posZ: -5}
+      - {id: archive, visible: false, model: models/archive.glb, posZ: -5}
+      - {id: guild, visible: false, model: models/guild.glb, posZ: -5}
+      - {id: observatory, visible: false, model: models/observatory.glb, posZ: -5}
+      - {id: mill, visible: false, model: models/mill.glb, posZ: -5}
+      - {id: relay, visible: false, model: models/relay.glb, posZ: -5}
+      - {id: atelier, visible: false, model: models/atelier.glb, posZ: -5}
   - name: cast
     objects:
       - {id: ceo, x: -0.6, posZ: 3, rotY: 2.95, model: models/ceo.glb}

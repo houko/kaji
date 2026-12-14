@@ -4976,3 +4976,75 @@ deliverySave:
   message: "結果を保存"
 deliveryStale:
   message: "デザインまたは宛先が変わりました。開き直してください。"
+campusMap:
+  message: "星港マップ"
+campusJournal:
+  message: "任務手帳"
+campusExplore:
+  message: "探索"
+campusPlaza:
+  message: "星の広場"
+campusProjects:
+  message: "資料館"
+campusBots:
+  message: "ギルド庭園"
+campusFleet:
+  message: "観測所"
+campusMill:
+  message: "時計工房"
+campusRelay:
+  message: "通信局"
+campusAtelier:
+  message: "アトリエ"
+campusWelcome:
+  message: "おかえりなさい、CEO。プロジェクトを選ぶか、スタジオでチームを組みましょう。"
+campusFind:
+  message: "次の任務のリポジトリを選びましょう。新しいプロジェクトも登録できます。"
+campusRecruit:
+  message: "社員と話したり、専門家を雇ったり、チームを組んだりできます。"
+campusWatch:
+  message: "判断を待つチームを探し、成果を確認しましょう。"
+campusCraft:
+  message: "社員との対話、変更の確認、プロジェクトの編集ができます。"
+campusClock:
+  message: "次のシフトを計画するか、定期任務の流れを作りましょう。"
+campusTune:
+  message: "パソコンを接続し、モデルや操作方法を設定しましょう。"
+campusReturn:
+  message: "マップに戻る"
+campusStamps:
+  message: "訪問済み"
+campusComplete:
+  message: "星港の探検家"
+campusOrders:
+  message: "指令"
+campusSelect:
+  message: "目的地を選ぶ"
+campusTalk:
+  message: "話す"
+campusHost:
+  message: "ホスト"
+campusGuide:
+  message: "キャラをクリックまたは F で会話、WASD で移動、Q/E で視点移動。"
+campusVisit:
+  message: "移動"
+campusInspect:
+  message: "詳細"
+campusStudio:
+  message: "製品スタジオ"
+campusSession:
+  message: "会話記録"
+campusEnergy:
+  message: "資源台帳"
+campusEquip:
+  message: "装備"
+campusSquad:
+  message: "チーム"
+campusRoutes:
+  message: "ルート"
+campusMission:
+  message: "任務"
+campusMessage:
+  message: "通信"
+campusField:
+  message: "携帯端末"

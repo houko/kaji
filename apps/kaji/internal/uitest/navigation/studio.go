@@ -9,6 +9,8 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -106,6 +108,7 @@ func StudioGame(t *testing.T) {
 	app.Press("id:studio-seats")
 	app.Press("id:studio-limit-2")
 	app.Type("id:studio-brief", "Build a tiny calendar")
+	app.WaitUntil(10*time.Second, func() bool { return app.Enabled("id:studio-assign") })
 	app.Press("id:studio-assign")
 	app.WaitFor("id:studio-npc-2", 15*time.Second)
 	app.WaitFor("id:studio-accept", 15*time.Second)
@@ -148,4 +151,99 @@ func StudioGame(t *testing.T) {
 	app.Press("id:studio-talk")
 	app.WaitFor("id:agent-conversation", 6*time.Second)
 	app.WaitFor("id:agent-conversation >> text:/Test cases/", 6*time.Second)
+}
+
+// Campus starts with the same empty game preferences as a new installation.
+// Every destination has a reachable operational panel and a return route.
+func Campus(t *testing.T) {
+	app, d := fixture.StartTestApp(t, 1440, 960, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	host := fixture.DialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	if _, err := host.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "Skyport tests", InitialAgent: &protocol.AgentConfig{Provider: "demo"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.CreateBot(ctx, protocol.BotCreateRequest{Name: "River", Provider: "demo"}); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:campus-map", 10*time.Second)
+	if app.Exists("id:campus-desk") {
+		t.Fatal("first launch covered by tools")
+	}
+	for _, r := range []struct{ room, desk string }{
+		{"plaza", "home-surface"}, {"archive", "screen-projects"}, {"guild", "screen-bots"}, {"atelier", "workspace-surface"}, {"observatory", "screen-fleet"}, {"mill", "automations-surface"}, {"relay", "screen-settings"},
+	} {
+		app.Press("id:travel-" + r.room)
+		app.Advance(300 * time.Millisecond)
+		app.Screenshot("campus/" + r.room)
+		if r.room == "plaza" {
+			floor := app.Find("id:campus-floor").WindowFrame()
+			app.PressAt("id:campus-floor", core.Point{X: floor.Size.Width * .55, Y: floor.Size.Height * .46})
+			app.Advance(1500 * time.Millisecond)
+		} else {
+			app.Press("id:campus-talk")
+		}
+		app.WaitFor("id:campus-dialogue", 4*time.Second)
+		app.Press("id:campus-action-0")
+		app.WaitFor("id:"+r.desk, 8*time.Second)
+		app.WaitFor("id:campus-ribbon", 3*time.Second)
+		app.Advance(300 * time.Millisecond)
+		app.Screenshot("campus/" + r.room + "-journal")
+		switch r.room {
+		case "atelier":
+			for _, k := range shellkit.WorkspacePanes {
+				app.Press("id:station-" + string(k))
+				target := "pane-" + string(k)
+				if k == state.PaneDesign {
+					target = "design-brief"
+				}
+				app.WaitFor("id:"+target, 5*time.Second)
+			}
+		case "mill":
+			app.Press("id:order-mill-1")
+			app.WaitFor("id:campus-ribbon >> text:Workflows  ·  0", 3*time.Second)
+			app.Press("id:order-mill-0")
+			app.WaitFor("id:campus-ribbon >> text:Schedules  ·  0", 3*time.Second)
+		case "relay":
+			for _, sec := range state.SettingsSections {
+				fixture.SelectSettingsSection(app, sec.ID)
+				app.WaitFor("id:settings-page-"+sec.ID, 4*time.Second)
+				app.WaitFor("id:campus-ribbon", 2*time.Second)
+			}
+		case "observatory":
+			app.Press("id:order-observatory-1")
+			app.WaitFor("id:resource-ledger", 3*time.Second)
+			app.Press("id:usage-tab-resources")
+			app.WaitFor("id:resource-ledger >> text:/Resources/", 3*time.Second)
+			app.Key("Escape")
+			app.WaitForGone("id:screen-usage", 3*time.Second)
+		}
+		app.Press("id:campus-explore")
+		app.WaitFor("id:campus-map", 6*time.Second)
+	}
+	app.Press("id:travel-product")
+	app.WaitFor("id:studio-floor", 5*time.Second)
+	app.Press("id:campus-leave-studio")
+	app.WaitFor("id:campus-map", 6*time.Second)
+	app.WaitFor("id:campus >> text:Skyport explorer", 5*time.Second)
+}
+
+func CampusLandscape(t *testing.T) {
+	app, _ := fixture.StartTestApp(t, 844, 390, nsgotest.Idiom(core.IdiomPhone))
+	// Native desktop targets keep their real idiom. Check their wide view,
+	// then resize to the compact console. Headless runs a landscape phone.
+	switch nsgotest.Target() {
+	case "macos", "windows", "linux":
+		app.WaitFor("id:campus-desk", 6*time.Second)
+		app.Resize(390, 844)
+	}
+	app.WaitFor("id:tabbar", 6*time.Second)
+	app.Press("id:campus-radio")
+	app.WaitFor("id:studio-terminal", 5*time.Second)
+	if app.Exists("id:campus-gpu") || app.Exists("id:studio-gpu") {
+		t.Fatal("landscape console mounted the game")
+	}
+	app.Screenshot("campus/landscape")
+	app.Press("id:campus-radio")
+	app.WaitFor("id:home-surface", 3*time.Second)
 }

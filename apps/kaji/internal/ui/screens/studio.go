@@ -31,7 +31,8 @@ var rooms = []studioRoom{
 func StudioScreen(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		app.ActiveHostID.Get()
-		return studioGame(cx, app, cx.Env().Idiom() == core.IdiomPhone || cx.Env().Idiom() == core.IdiomTablet)
+		terminal := cx.Env().Idiom() == core.IdiomPhone || cx.Env().Idiom() == core.IdiomTablet
+		return core.Untracked(cx, func() core.Node { return studioGame(cx, app, terminal) })
 	})
 }
 
@@ -58,7 +59,7 @@ func studioPhase(cx *core.Scope, it protocol.BotItem) string {
 func StudioTerminal(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		app.ActiveHostID.Get()
-		return studioGame(cx, app, true)
+		return core.Untracked(cx, func() core.Node { return studioGame(cx, app, true) })
 	})
 }
 func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
@@ -94,7 +95,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		}
 		return last
 	}
+	choseRoom := false
 	chooseRoom := func(i int) {
+		choseRoom = true
 		selected.Set(0)
 		if room.Get() == i {
 			return
@@ -145,9 +148,12 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		if recent.ID == newest {
 			return
 		}
+		// Opening a dialogue before the host's first snapshot arrives should
+		// still restore the current team, unless the player picked another room.
+		restore := newest == "" && !choseRoom
 		newest = recent.ID
 		cx.Untrack(func() {
-			if !menu.Get() && brief.Get() == "" && !game.Busy.Get() {
+			if (!menu.Get() || restore) && brief.Get() == "" && !game.Busy.Get() {
 				show(recent)
 			}
 		})
@@ -272,7 +278,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		return ui.Menu{TestID: id, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) }, LabelFunc: label,
 			Trigger: ui.Button{Icon: icon, TextFunc: label, Variant: ui.ButtonOutline, Size: ui.SizeSmall}, Children: items}
 	}
-	newLead := func(id string) { lead.Set(id); selected.Set(0); milestone.Set("") }
+	newLead := func(id string) { choseRoom = true; lead.Set(id); selected.Set(0); milestone.Set("") }
 	botPicker := picker("studio-lead", lucide.UsersRound, func() string { return candidate().Name + " · " + candidate().Provider }, []core.Node{
 		ui.MenuItem{TestID: "studio-demo", Icon: lucide.Gamepad2, TextFunc: func() string { return currentRoom().name + " · " + locales.StudioDemo(cx) }, OnSelect: func() { newLead("demo") }},
 		ui.MenuItem{TestID: "studio-new-lead", Icon: lucide.Plus, TextFunc: func() string { return locales.StudioHire(cx) + " · " + app.Home.Config.Get().Provider }, OnSelect: func() { newLead("new") }},
@@ -280,7 +286,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			return ui.MenuItem{TestID: "studio-bot-" + b().ID, Icon: lucide.Bot, TextFunc: func() string { return b().Name + " · " + b().Provider }, Disabled: func() bool { return b().Paused }, OnSelect: func() { newLead(b().ID) }}
 		}),
 	})
-	fresh := func(id string) { project.Set(id); baseID.Set(""); milestone.Set(""); selected.Set(0) }
+	fresh := func(id string) { choseRoom = true; project.Set(id); baseID.Set(""); milestone.Set(""); selected.Set(0) }
 	projectPicker := picker("studio-project", lucide.FolderOpen, projectName, []core.Node{
 		ui.MenuItem{TestID: "studio-practice", TextFunc: func() string { return locales.StudioPractice(cx) }, OnSelect: func() { fresh("") }},
 		core.Each(app.Projects.Get, func(p protocol.Project) string { return p.ID }, func(cx *core.Scope, p func() protocol.Project, _ func() int) core.Node {

@@ -661,6 +661,17 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 	colors := ui.ColorsOf(cx)
 	key := sec().Key
 	suffix := homeSectionSuffix(key)
+	emblem := lucide.Clock
+	switch key {
+	case state.HomeNeedsYou:
+		emblem = lucide.Bell
+	case state.HomeReady:
+		emblem = lucide.Sparkles
+	case state.HomeWorking:
+		emblem = lucide.Hammer
+	case state.HomeFailed:
+		emblem = lucide.TriangleAlert
+	}
 	return core.View{
 		TestID: "home-section-" + suffix,
 		Style:  core.Style{Gap: 2, Margin: core.Edges{Top: 8}},
@@ -670,8 +681,10 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 				LabelFunc: func() string { return homeSectionTitle(cx, key) },
 				Expanded:  func() bool { return !sec().Collapsed },
 				OnPress:   func(core.PressEvent) { h.Toggle(key) },
-				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(4, 6), CornerRadius: 6},
-				StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Now().Selection}} },
+				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(6, 10), CornerRadius: 14},
+				StyleFunc: func() core.Style {
+					return core.Style{Background: colors.Inset(), Hover: &core.Style{Background: colors.Now().Selection}}
+				},
 				Children: []core.Node{
 					core.Icon{
 						SVGFunc: func() *core.SVG {
@@ -683,7 +696,7 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 						Style:     core.Style{Width: core.Pt(12), Height: core.Pt(12)},
 						StyleFunc: func() core.Style { return core.Style{Color: colors.Faint()} },
 					},
-					ui.Textf(func() string { return homeSectionTitle(cx, key) }, 12, ui.Semibold, colors.Muted),
+					ui.Icon(emblem, 15, colors.Accent), ui.Textf(func() string { return homeSectionTitle(cx, key) }, 13, ui.Semibold, colors.Text),
 					core.Text{
 						TestID:      "home-section-count-" + suffix,
 						ContentFunc: func() string { return strconv.Itoa(sec().Count) },
@@ -774,7 +787,10 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core
 		TestID: "home-row-" + key,
 		Style:  core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 8), CornerRadius: 8, MinWidth: core.Pt(0)},
 		StyleFunc: func() core.Style {
-			var s core.Style
+			s := core.Style{Background: colors.Surface(), Borders: core.Edges{Left: 3}, BorderColors: core.EdgeColors{Left: colors.Line()}}
+			if row().Answers() || selected() {
+				s.BorderColors.Left = colors.Accent()
+			}
 			if !touch {
 				s.Hover = &core.Style{Background: colors.Now().Selection}
 			}

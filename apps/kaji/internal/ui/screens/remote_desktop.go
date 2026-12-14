@@ -69,7 +69,10 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Gap: 2},
 						Children: []core.Node{
-							ui.Textf(app.ActiveHostName, 15, ui.Semibold, func() core.Color { return remoteTheme(cx).Text }),
+							core.View{TestID: "relay-channel", Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignCenter}, Children: []core.Node{
+								ui.Icon(lucide.Radio, 16, func() core.Color { return remotePhaseColor(remoteTheme(cx), rd.Phase.Get()) }),
+								core.Text{ContentFunc: func() string { return locales.CampusMessage(cx) + "  ·  " + app.ActiveHostName() }, MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 15, FontWeight: core.FontWeightSemibold}, StyleFunc: ui.Colored(func() core.Color { return remoteTheme(cx).Text })},
+							}},
 							core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5},
 								Children: []core.Node{

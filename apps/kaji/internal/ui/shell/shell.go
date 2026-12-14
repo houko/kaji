@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/updater"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
@@ -63,7 +64,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		if t := theme.PluginTheme(app.PluginTheme.Get(), app.Plugins.Get()); t != nil {
 			return t
 		}
-		return theme.VariantTheme(app.Shell.ThemeVariant.Get())
+		return theme.CampusTheme(app.Shell.ThemeVariant.Get())
 	}
 	cx.Untrack(func() { cx.SetTheme(activeTheme()) })
 	cx.Effect(func() {
@@ -71,10 +72,10 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		cx.Untrack(func() { cx.SetTheme(t) })
 	})
 
-	// Responsive compact (< 600pt) vs wide (>= 600pt) breakpoint matching Paseo's design.md.
+	// A phone remains a remote console in landscape. Narrow desktop windows also offer compact controls.
 	isCompact := core.NewMemo(cx, func() bool {
 		w := cx.Env().Window().Width
-		return w > 0 && w < theme.CompactBreakpoint
+		return cx.Env().Idiom() == core.IdiomPhone || cx.Env().Idiom() == core.IdiomTablet || (w > 0 && w < theme.CompactBreakpoint)
 	})
 
 	// Compact navigation reuses the desktop panel signals for Spaces and the files sheet. Keep their wide layout separate across resizes.
@@ -127,6 +128,18 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	cx.OnBackPressWith(func() bool {
 		return compactNow() && app.Shell.MobileBack()
 	}, core.BackOptions{Takes: func() bool { return compactNow() && app.Shell.MobileBackTakes() }})
+
+	j := newJourney(cx, app)
+	// A shortcut for the already selected tool emits no ActiveNav change.
+	// Reveal it even when the player has walked away from that desk.
+	dispatchAction := func(id string) bool {
+		ok := runAction(cx, app, id)
+		if ok && !compactNow() && (strings.HasPrefix(id, "nav.") || strings.HasPrefix(id, "pane.") || strings.HasPrefix(id, "workspace.jump.") || id == "settings.open" || id == "agent.new" || id == "terminal.dock") {
+			j.speaking.Set(-1)
+			j.setJournal(true)
+		}
+		return ok
+	}
 
 	// Keyboard shortcuts come from state.ShortcutActions and the user's overrides (see shortcuts.Bindings below).
 	selectInitialWorkspace(cx, app, r.InitialWorkspaceID)
@@ -324,7 +337,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				{
 					Label: locales.ShellAgent(cx),
 					Items: []desktop.MenuItem{
-						{Label: locales.AgentNew(cx), Shortcut: key("agent.new"), OnSelect: func() { runAction(cx, app, "agent.new") }},
+						{Label: locales.AgentNew(cx), Shortcut: key("agent.new"), OnSelect: func() { dispatchAction("agent.new") }},
 						{Label: locales.AgentStop(cx), OnSelect: func() { app.StopActiveAgent() }},
 						{Separator: true},
 						{Label: locales.HostPair(cx), OnSelect: func() { app.PairDialogOpen.Set(true) }},
@@ -384,7 +397,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		}
 	})
 
-	destinations := core.View{
+	destinations := core.View{TestID: "journal-destination",
 		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			// Home stands in for the workspace view while no workspace is selected (state.AppState.HomeShown).
@@ -393,9 +406,6 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			}},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavWorkspace && app.SelectedWorkspaceID.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 				return workspace.View{App: app, IsCompact: isCompact.Get, ExplorerSheet: explorerSheet.Get}
-			}},
-			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavStudio }, Then: func(cx *core.Scope) core.Node {
-				return screens.StudioScreen(cx, app)
 			}},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavFleet }, Then: func(cx *core.Scope) core.Node {
 				return screens.FleetScreen(cx, app)
@@ -414,13 +424,50 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			}},
 		},
 	}
-	// The phone has a layout of its own (mobileShell); a wide window shows the destination beside the sidebar.
-	mainContent := core.Show{
-		When: isCompact.Get,
-		Then: func(cx *core.Scope) core.Node { return mobileShell(cx, app, isCompact.Get) },
-		Else: func(cx *core.Scope) core.Node { return destinations },
-	}
+	// Phone and tablet clients operate the host through their own console.
+	// Desk tools can be opened from the world and dismissed without stopping work.
+	journal := func(cx *core.Scope) core.Node {
+		return core.View{TestID: "campus-desk", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
+			j.ribbon(cx, false),
+			core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0), Margin: core.Edges{Left: 6, Right: 6, Bottom: 6}, CornerRadius: 13, Overflow: core.Hidden}, StyleFunc: func() core.Style { return core.Style{Background: colors.Surface()} }, Children: []core.Node{
+				core.Show{When: func() bool { return !isCompact.Get() }, Then: func(cx *core.Scope) core.Node { return sidebar.ToolStripe(cx, app) }},
+				// Wide pinned Left Sidebar; Settings has its own list of sections in its place, and goes back from its header.
+				core.Show{
+					When: sidebarShown.Get,
+					Then: func(cx *core.Scope) core.Node {
+						return core.View{
+							Style: core.Style{Width: core.Pt(244), FlexShrink: core.NoShrink},
+							Children: []core.Node{
+								sidebar.View{App: app, WithStripe: true},
+							},
+						}
+					},
+				},
 
+				destinations,
+			}},
+		}}
+	}
+	mainContent := core.Show{When: isCompact.Get, Then: func(cx *core.Scope) core.Node {
+		return core.Show{When: func() bool { return app.ActiveHostID.Get() == "" }, Then: func(cx *core.Scope) core.Node { return hostSelection(cx, app) }, Else: func(cx *core.Scope) core.Node {
+			return core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
+				j.ribbon(cx, true), mobileShell(cx, app, isCompact.Get),
+			}}
+		}}
+	}, Else: func(cx *core.Scope) core.Node {
+		return core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavStudio }, Then: func(cx *core.Scope) core.Node {
+			return core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{screens.StudioScreen(cx, app), core.View{Style: core.Style{Position: core.Absolute, Right: core.Pt(12), Top: core.Pt(15)}, Children: []core.Node{
+				badge("campus-leave-studio", lucide.Compass, func() string { return locales.CampusMap(cx) }, true, func() {
+					j.returning = true
+					app.ActiveNav.Set(state.NavHome)
+					j.here.Set(state.NavHome)
+					j.setJournal(false)
+				}),
+			}}}}
+		}, Else: func(cx *core.Scope) core.Node {
+			return j.world(cx, journal)
+		}}
+	}}
 	return core.View{
 		TestID: "kaji-root",
 		Style:  core.Style{Transition: motion.Feedback, FlexGrow: 1, Direction: core.Row, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
@@ -449,20 +496,6 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		},
 		// One drag area for the window, so a sidebar row can be dropped on the composer to mention its agent, or on the chat's right edge to open in the agent split.
 		Children: []core.Node{dragdrop.Area{Children: []core.Node{
-			core.Show{When: func() bool { return !isCompact.Get() }, Then: func(cx *core.Scope) core.Node { return sidebar.ToolStripe(cx, app) }},
-			// Wide pinned Left Sidebar; Settings has its own list of sections in its place, and goes back from its header.
-			core.Show{
-				When: sidebarShown.Get,
-				Then: func(cx *core.Scope) core.Node {
-					return core.View{
-						Style: core.Style{Width: core.Pt(244), FlexShrink: core.NoShrink},
-						Children: []core.Node{
-							sidebar.View{App: app, WithStripe: true},
-						},
-					}
-				},
-			},
-
 			// Main screen content, under the notice that this computer is being controlled from another device.
 			core.View{
 				TestID:   "destination-host",
@@ -471,14 +504,14 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			},
 
 			// Global modals, dialogs & Command Center
-			modals.Root{App: app, RunAction: func(id string) bool { return runAction(cx, app, id) }},
+			modals.Root{App: app, RunAction: dispatchAction},
 			// Usage shows as a dialog over whatever destination shows.
 			screens.UsageDialog(cx, app),
 			// Remote desktop covers the app while it shows the active host's screen.
 			screens.RemoteDesktopView(cx, app),
 
 			// Rebindable keyboard shortcuts
-			shortcuts.Bindings(app, func(id string) bool { return runAction(cx, app, id) }),
+			shortcuts.Bindings(app, dispatchAction),
 
 			// Toast stack (bottom-end; inset above the compact bottom tab bar so toasts never block tab navigation)
 			core.Show{

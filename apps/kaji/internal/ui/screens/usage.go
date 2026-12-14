@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/usageview"
 	"github.com/yldm/kaji/apps/kaji/locales"
@@ -48,6 +49,13 @@ func UsageDialog(cx *core.Scope, app *state.AppState) core.Node {
 				TestID: "screen-usage",
 				Style:  core.Style{Gap: 16, Width: core.Pct(100)},
 				Children: []core.Node{
+					shellkit.MissionHeading("resource-ledger", lucide.Gauge, func() string { return locales.CampusEnergy(cx) }, func() string {
+						label := locales.UsageTabQuotas(cx)
+						if tab.Get() == state.UsageTabResources {
+							label = locales.UsageTabResources(cx)
+						}
+						return app.ActiveHostName() + "  ·  " + label
+					}),
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
 						Children: []core.Node{

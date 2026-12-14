@@ -450,3 +450,203 @@ oval("ice", 0, 2.58, 0.812, 0.67, 0.67, 0.17)
 export("launch")
 part("shade", 0, 0.006, 0, 0.99, 0.008, 0.634, "cylinder")
 export("shadow")
+
+
+# Campus destinations. The rear of each set is at local Z=0, facing the plaza.
+# Keep the central aisle clear for the player and three visiting employees.
+def pillar(x, z, c="snow", height=4.6):
+    part(c, x, height / 2, z, 0.36, height, 0.36, "cylinder")
+    for y in [0.19, height - 0.19]:
+        part("gold", x, y, z, 0.51, 0.16, 0.51, "cylinder")
+
+
+def arc(x, y, z, radius, color, thick=0.09, steps=36):
+    for i in range(steps):
+        a = i * math.tau / steps
+        part(
+            color,
+            x + radius * math.sin(a),
+            y + radius * math.cos(a),
+            z,
+            radius * math.tau / steps * 1.04,
+            thick,
+            0.13,
+            rz=-a,
+        )
+
+
+def banner(x, z, color):
+    pillar(x, z, "steel", 5.45)
+    part("gold", x, 5.39, z, 0.15, 0.42, 0.15, rz=0.785)
+    part("gold", x, 4.96, z, 1.59, 0.07, 0.09)
+    part(color, x, 3.76, z + 0.15, 1.31, 2.37, 0.043)
+    part(color, x, 2.59, z + 0.15, 0.923, 0.923, 0.04, rz=0.785)
+    for side in [-1, 1]:
+        part("gold", x + side * 0.58, 3.76, z + 0.18, 0.034, 2.3, 0.024)
+    part("gold", x, 3.71, z + 0.21, 0.68, 0.68, 0.04, rz=0.785)
+    part(color, x, 3.71, z + 0.25, 0.43, 0.43, 0.036, rz=0.785)
+    part("snow", x, 3.71, z + 0.29, 0.24, 0.24, 0.034, rz=0.785)
+
+
+# The transit hub's star gate and compass.
+for sign in (-1, 1):
+    banner(sign * 3.29, 0.41, "teal")
+    for j in range(3):
+        part(
+            "snow",
+            sign * (2.3 + j * 0.23),
+            1.3 - j * 0.29,
+            0,
+            0.22,
+            2.6 - j * 0.58,
+            0.83,
+        )
+for k, c in enumerate(["steel", "gold", "snow"]):
+    arc(0, 2.44, 0, 2.37 - k * 0.18, c, 0.17)
+for i in range(8):
+    a = i * math.pi / 4
+    part(
+        "gold",
+        1.84 * math.sin(a),
+        2.44 + 1.84 * math.cos(a),
+        0.1,
+        0.18,
+        0.18,
+        0.27,
+        rz=0.785,
+    )
+for angle in [0, math.pi / 2]:
+    part("gold", 0, 2.65, 0.04, 0.26, 2.3, 0.26, rz=angle)
+part("gold", 0, 2.65, 0.21, 0.94, 0.94, 0.14, rz=0.785)
+part("jade", 0, 2.65, 0.3, 0.63, 0.63, 0.13, rz=0.785)
+export("plaza")
+
+# Observatory for planning and checking work across the fleet.
+for sign in [-1, 1]:
+    banner(sign * 3.6, 1.5, "blue")
+part("steel", 0, 1.91, -0.23, 6.5, 3.8, 0.32)
+part("ink", 0, 1.91, 0, 6.15, 3.47, 0.23)
+for i in range(12):
+    part("blue", -2.74 + i * 0.49, 1.9, 0.122, 0.009, 3.4, 0.016)
+for i in range(7):
+    part("blue", 0, 0.48 + i * 0.46, 0.122, 6.05, 0.009, 0.016)
+for j, c in enumerate(["jade", "ice", "teal"]):
+    arc(0, 2, 0.19, 0.42 + j * 0.51, c, 0.032)
+for i in range(8):
+    x = math.sin(2.39 * i) * 2.65
+    y = 2 + 1.17 * math.cos(1.72 * i)
+    oval("gold" if i % 3 else "red", x, y, 0.32, 0.18, 0.18, 0.14)
+part("jade", 0, 2, 0.26, 0.14, 2.74, 0.12, rz=0.62)
+export("observatory")
+
+# The archive stacks hold repository folios and a rolling ladder.
+for shelf in range(-1, 2):
+    x = shelf * 2.3
+    part("bark", x, 2, -0.45, 2.29, 4, 0.25)
+    for i in range(6):
+        y = 0.3 + i * 0.69
+        part("ink", x, y, 0, 2.29, 0.093, 0.8)
+        part("gold", x, y, 0.41, 2.18, 0.04, 0.04)
+        if i == 5:
+            break
+        for j in range(8):
+            h = rng.uniform(0.36, 0.58)
+            part(
+                rng.choice(["rose", "teal", "gold", "blue", "snow", "jade", "purple"]),
+                x - 0.86 + j * 0.246,
+                y + 0.05 + h / 2,
+                0.09,
+                0.218,
+                h,
+                0.49,
+            )
+for x in [-3.4, -1.15, 1.15, 3.4]:
+    pillar(x, 0.45, "bark", 4)
+for x in [1.69, 2.58]:
+    part("gold", x, 1.85, 0.9, 0.074, 3.78, 0.074, rx=-0.24)
+for j in range(8):
+    part("gold", 2.14, 0.25 + j * 0.44, 1.31 - 0.107 * j, 0.92, 0.065, 0.085)
+export("archive")
+
+# Recruitment garden with a conservatory and suspended star lanterns.
+for sign in (-1, 1):
+    pillar(sign * 2.74, 0, "wine", 3.96)
+    part("wine", sign * 1.49, 4.33, 0, 3.46, 0.31, 0.88, rz=-sign * 0.31)
+    part("gold", sign * 1.49, 4.19, 0.48, 3.6, 0.06, 0.05, rz=-sign * 0.31)
+    part("wine", sign * 2.7, 1.18, 1.36, 1.45, 2.36, 0.83)
+    for i in range(3):
+        part("gold", sign * 2.7, 0.35 + i * 0.76, 1.82, 1.23, 0.1, 0.04)
+    for j in range(5):
+        x = sign * (0.36 + j * 0.55)
+        y = 3.3 - 0.36 * math.sin(j * 1.9)
+        part("gold", x, 4, 0, 0.022, 2, 0.025)
+        oval("gold" if j % 2 else "rose", x, y, 0.1, 0.42, 0.64, 0.42)
+        part("wine", x, y - 0.31, 0.1, 0.22, 0.1, 0.22, "cylinder")
+        part("gold", x, y - 0.49, 0.1, 0.055, 0.32, 0.05)
+part("plum", 0, 3.84, 0, 6.65, 0.2, 0.58)
+export("guild")
+
+# Clockwork mill with selectable schedules and workflows.
+for x, y, r in [(-2, 2.68, 1.07), (1.9, 1.6, 1.38), (-0.19, 1.42, 0.88)]:
+    part("steel", x, y, 0, 2 * r, 0.18, 2 * r, "cylinder", rx=math.pi / 2)
+    arc(x, y, 0.16, r * 0.85, "gold")
+    for k in range(12):
+        a = math.tau * k / 12
+        part(
+            "gold", x + r * math.sin(a), y + r * math.cos(a), 0, 0.22, 0.35, 0.2, rz=-a
+        )
+    for a in [0, 0.97]:
+        part(
+            "snow",
+            x - r * 0.32 * math.sin(a),
+            y + r * 0.32 * math.cos(a),
+            0.23,
+            0.079,
+            r * 0.71,
+            0.06,
+            rz=a,
+        )
+    oval("jade", x, y, 0.27, 0.25, 0.25, 0.16)
+for x in [-3.53, 3.53]:
+    pillar(x, 0, "teal", 4.18)
+part("gold", 0, 3.95, 0, 7.6, 0.17, 0.31)
+export("mill")
+
+# Signal house, a glowing model of the connected computers.
+for sign in (-1, 1):
+    for i in range(3):
+        x = sign * (1.92 + i * 0.59)
+        h = 2.85 + math.cos(i * 2.3)
+        part("steel", x, h / 2, 0, 0.47, h, 0.56)
+        for k in range(6):
+            part("jade", x, h - 0.22 - k * 0.24, 0.29, 0.32, 0.084, 0.036)
+arc(0, 2.48, 0, 1.42, "teal", 0.14)
+arc(0, 2.48, 0.08, 1.17, "gold", 0.052)
+oval("glass", 0, 2.48, 0, 1.83, 1.83, 1.83)
+for i in range(5):
+    a = i * math.tau / 5
+    oval("snow", 1.42 * math.cos(a), 2.48 + 1.42 * math.sin(a), 0.16, 0.27, 0.27, 0.27)
+part("steel", 0, 0.48, 0, 2.76, 0.95, 1.53, "cylinder")
+export("relay")
+
+# Atelier. A screen, workbench and model on its adjustable plinth.
+for i in range(2):
+    x = -1.42 + i * 2.84
+    part("steel", x, 1.51, 0, 0.156, 3, 0.17)
+    part("ink", x, 2.59, 0.06, 2.77, 1.96, 0.22)
+    part("blue" if i else "teal", x, 2.59, 0.176, 2.55, 1.75, 0.035)
+    for k in range(7):
+        part(
+            "snow" if k % 2 else "gold",
+            x - 0.5 + k % 3 * 0.32,
+            3.24 - k * 0.216,
+            0.22,
+            1.05 + 0.25 * math.sin(k),
+            0.064,
+            0.038,
+        )
+part("bark", 0, 1.23, 0.15, 6.6, 0.21, 1.4)
+for sign in [-1, 1]:
+    part("steel", sign * 2.6, 0.6, 0.1, 0.53, 1.2, 0.97)
+    banner(sign * 3.69, 1.54, "plum")
+export("atelier")

@@ -322,6 +322,7 @@ func StudioMobile(t *testing.T) {
 	for _, room := range []string{"product", "engineering", "launch"} {
 		app.Press("id:studio-room-" + room)
 		app.Type("id:studio-brief", "Calendar "+room)
+		app.WaitUntil(10*time.Second, func() bool { return app.Enabled("id:studio-assign") })
 		app.Press("id:studio-assign")
 		app.WaitFor("id:studio-accept", 18*time.Second)
 		app.Press("id:studio-accept")
@@ -353,4 +354,40 @@ func StudioMobile(t *testing.T) {
 	app.WaitFor("id:studio-accept", 15*time.Second)
 	app.Press("id:studio-accept")
 	app.WaitForGone("id:studio-accept", 5*time.Second)
+}
+
+// CampusPairing starts with no daemon URL or preselected host. The only
+// workspace comes from the daemon the player pairs from the console.
+func CampusPairing(t *testing.T) {
+	if !fixture.Headless() {
+		t.Skip("requires the simulated phone idiom with no preconfigured host")
+	}
+	host, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { host.Close() })
+	cl := fixture.DialTestDaemon(t, host)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "Host assignment", InitialAgent: &protocol.AgentConfig{Provider: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return shell.RootWithOptions(cx, state.BootOptions{SkipFirstRun: true})
+	}, nsgotest.Idiom(core.IdiomPhone), nsgotest.Size(390, 844), fixture.EnglishStorage(nil))
+	app.WaitFor("id:campus-pair", 3*time.Second)
+	if app.Exists("id:campus-gpu") || app.Exists("id:home-surface") {
+		t.Fatal("unpaired phone was given a local workspace")
+	}
+	app.Press("id:campus-add-host")
+	app.Type("id:add-host-name", "Host computer")
+	app.Type("id:add-host-url", host.WSURL())
+	app.Press("id:add-host-submit")
+	app.WaitFor("id:campus-ribbon >> text:Host computer", 6*time.Second)
+	fixture.PressMobileTab(app, 1)
+	app.WaitFor("id:ws-row-"+ws.Workspace.ID, 8*time.Second)
+	app.Press("id:ws-row-" + ws.Workspace.ID)
+	app.WaitFor("id:workspace-surface", 4*time.Second)
 }

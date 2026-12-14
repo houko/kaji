@@ -104,3 +104,21 @@ func mobileSpaces(app *state.AppState) core.Node {
 		},
 	}
 }
+
+// hostSelection only shows saved computers. Projects and orders appear once
+// the terminal has a host, and are always read from that daemon.
+func hostSelection(cx *core.Scope, app *state.AppState) core.Node {
+	return core.View{TestID: "campus-pair", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Background: ocean}, Children: []core.Node{
+		core.Scroll{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
+			core.View{Style: core.Style{Padding: core.All(30), Gap: 16, AlignItems: core.AlignCenter}, Children: []core.Node{
+				ui.Icon(lucide.Radio, 52, mint),
+				ui.Textf(func() string { return locales.CampusField(cx) }, 22, ui.Semibold, amber),
+				core.Text{ContentFunc: func() string { return locales.StudioOnHost(cx) }, Style: core.Style{TextAlign: core.TextAlignCenter, MaxWidth: core.Pt(380), Color: ivory(), FontSize: 14}},
+				core.Each(app.Hosts.Get, func(h state.HostEntry) string { return h.ID }, func(cx *core.Scope, item func() state.HostEntry, _ func() int) core.Node {
+					return badge("connect-"+item().ID, lucide.Monitor, func() string { return locales.HostConnect(cx) + "  ·  " + item().Name }, false, func() { h := item(); go app.ConnectHost(h) })
+				}),
+				badge("campus-add-host", lucide.Plus, func() string { return locales.HostAdd(cx) }, true, func() { app.AddHostOpen.Set(true) }),
+			}},
+		}},
+	}}
+}
