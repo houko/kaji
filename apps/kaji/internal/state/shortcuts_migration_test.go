@@ -44,7 +44,7 @@ func assertNoConflicts(t *testing.T, sh *ShellUIState) {
 		for _, a := range ShortcutActions {
 			combo := sh.ShortcutCombo(a.ID)
 			if other := sh.shortcutConflictOn(a.ID, combo, p.os, p.apple); other != "" {
-				t.Errorf("%s: %s and %s are both on %s (%s)", p.name, a.ID, other, combo, core.KeyLabel(combo, p.os, p.apple))
+				t.Errorf("%s: %s and %s are both on %s (%s)", p.name, a.ID, other, combo, core.KeyLabel(combo, p.os, p.apple, ""))
 			}
 		}
 	}
@@ -80,9 +80,9 @@ func TestDefaultKeysHaveNoConflictOnAnyPlatform(t *testing.T) {
 	assertNoConflicts(t, sh)
 	// mod+y is redo on Windows and Linux, so no default takes it on any platform.
 	for _, p := range keymapPlatforms {
-		redo := core.KeyLabel("mod+y", p.os, p.apple)
+		redo := core.KeyLabel("mod+y", p.os, p.apple, "")
 		for _, a := range ShortcutActions {
-			if a.Default != "" && core.KeyLabel(a.Default, p.os, p.apple) == redo {
+			if a.Default != "" && core.KeyLabel(a.Default, p.os, p.apple, "") == redo {
 				t.Errorf("%s: %s defaults to %s", p.name, a.ID, redo)
 			}
 		}

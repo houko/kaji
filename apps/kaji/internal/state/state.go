@@ -1145,6 +1145,9 @@ func (s *AppState) refreshAll() {
 			if agErr == nil && wsErr == nil {
 				s.Outbox.Flush()
 			}
+			if len(s.UsageSnapshots.GetUntracked()) == 0 {
+				s.RefreshUsage(false)
+			}
 		})
 
 		// Load historical sessions, tunnels/hub/profiles, workflows, and usage asynchronously
@@ -1159,9 +1162,6 @@ func (s *AppState) refreshAll() {
 		s.RefreshWorkflows()
 		s.Scope.Post(s.Prompts.Refresh)
 		s.Scope.Post(s.Bots.Refresh)
-		if len(s.UsageSnapshots.GetUntracked()) == 0 {
-			s.RefreshUsage(false)
-		}
 	}()
 }
 

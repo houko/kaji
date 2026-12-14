@@ -228,12 +228,12 @@ func (sh *ShellUIState) shortcutConflictOn(id, combo string, os core.OS, apple b
 		return ""
 	}
 	self, _ := ShortcutActionByID(id)
-	key := core.KeyLabel(combo, os, apple)
+	key := core.KeyLabel(combo, os, apple, "")
 	for _, a := range ShortcutActions {
 		if a.ID == id || !self.SharesKeysWith(a) {
 			continue
 		}
-		if bound := core.Untracked(sh.app.Scope, func() string { return sh.ShortcutCombo(a.ID) }); bound != "" && core.KeyLabel(bound, os, apple) == key {
+		if bound := core.Untracked(sh.app.Scope, func() string { return sh.ShortcutCombo(a.ID) }); bound != "" && core.KeyLabel(bound, os, apple, "") == key {
 			return a.ID
 		}
 	}
