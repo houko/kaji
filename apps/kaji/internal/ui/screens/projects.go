@@ -80,9 +80,12 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	return core.View{
 		TestID: "screen-projects",
 		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Animated: motion.Swap(cx, func() {
-			app.ProjectsTab.Get()
-			app.SelectedProjID.Get()
-			detailOpen.Get()
+			if app.ProjectsTab.Get() == state.ProjectsTabList {
+				app.SelectedProjID.Get()
+				if isCompact.Get() {
+					detailOpen.Get()
+				}
+			}
 		})},
 		Children: []core.Node{
 			screenHeader(cx, app, lucide.FolderGit2, func() string {

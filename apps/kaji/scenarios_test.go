@@ -258,3 +258,5 @@ func TestKajiDesignPicker(t *testing.T) { workspaces.DesignPicker(t) }
 func TestKajiDesignNavigation(t *testing.T) { workspaces.DesignNavigation(t) }
 
 func TestKajiInteractionMotion(t *testing.T) { workspaces.InteractionMotion(t) }
+
+func TestKajiMotionIsolation(t *testing.T) { acceptance.MotionIsolation(t) }

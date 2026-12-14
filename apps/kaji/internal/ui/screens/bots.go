@@ -171,10 +171,11 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	return core.View{
 		TestID: "screen-bots",
 		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Animated: motion.Swap(cx, func() {
-			app.Bots.SelectedBotID.Get()
-			app.Bots.SelectedGroupID.Get()
-			app.Bots.ActiveTab.Get()
-			app.Bots.ActiveGroupTab.Get()
+			if app.Bots.SelectedGroupID.Get() != "" {
+				app.Bots.ActiveGroupTab.Get()
+			} else if app.Bots.SelectedBotID.Get() != "" {
+				app.Bots.ActiveTab.Get()
+			}
 		})},
 		Children: []core.Node{
 			screenHeader(cx, app, lucide.Bot, botsPhoneTitle(cx, app, compact), headerTrailing),

@@ -1,6 +1,8 @@
 package workspace
 
 import (
+	"slices"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -24,15 +26,24 @@ type View struct {
 func (v View) Render(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	app := v.App
+	// Restoring a workspace can republish the same tabs. Animate changes to visible tabs only.
+	workspaceTabs := core.NewMemoFunc(cx, func() []string {
+		if !v.IsCompact() && app.ShowWorkspaceTabs.Get() {
+			if tabs := app.OpenWorkspaceTabs.Get(); len(tabs) > 1 {
+				return tabs
+			}
+		}
+		return nil
+	}, slices.Equal)
+	tools := core.NewMemoFunc(cx, app.OpenToolPanes.Get, slices.Equal)
 	motion.Reflow(cx, func() {
 		if !v.IsCompact() {
 			app.ExplorerOpen.Get()
 			app.SplitPane.Get()
+			tools.Get()
+			workspaceTabs.Get()
 		}
 		app.SplitTerminalID.Get()
-		app.OpenToolPanes.Get()
-		app.OpenWorkspaceTabs.Get()
-		app.ShowWorkspaceTabs.Get()
 		app.TaskDrawer.Get()
 		app.PaneFindOpen.Get()
 		app.BrowserDesignMode.Get()
@@ -163,9 +174,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 
 					// Multi-Workspace Tab Strip (desktop, when the setting shows it and 2+ workspaces are open)
 					core.Show{
-						When: func() bool {
-							return !v.IsCompact() && app.ShowWorkspaceTabs.Get() && len(app.OpenWorkspaceTabs.Get()) > 1
-						},
+						When: func() bool { return len(workspaceTabs.Get()) > 1 },
 						Then: func(cx *core.Scope) core.Node {
 							return core.Scroll{
 								Horizontal: true,
@@ -180,7 +189,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 									core.View{
 										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(4, 10)},
 										Children: []core.Node{
-											core.Each(app.OpenWorkspaceTabs.Get, func(id string) string { return id },
+											core.Each(workspaceTabs.Get, func(id string) string { return id },
 												func(cx *core.Scope, item func() string, _ func() int) core.Node {
 													wsID := item()
 													active := func() bool { return app.SelectedWorkspaceID.Get() == wsID }
