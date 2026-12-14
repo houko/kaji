@@ -13,7 +13,8 @@ func detach(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 }
 
-func processAlive(pid int) bool {
+// ProcessAlive reports whether the recorded process may still be running.
+func ProcessAlive(pid int) bool {
 	if pid <= 0 {
 		return false
 	}

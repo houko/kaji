@@ -32,18 +32,7 @@ func TestDevelopmentHandoff(t *testing.T) {
 		}
 	}()
 	reload := func() { t.Helper(); l.lock.Release(); l, err = openLab(base, "test-machine"); require(err) }
-	versions := os.Getenv("KAJI_TEST_VERSIONS")
-	first, second := os.Getenv("KAJI_TEST_FIRST"), os.Getenv("KAJI_TEST_SECOND")
-	if first == second || len(first) != 64 || len(second) != 64 {
-		t.Fatal("provide two distinct packaged build digests")
-	}
-	for _, id := range []string{first, second} {
-		require(os.MkdirAll(l.release(id), 0700))
-		require(os.CopyFS(l.release(id), os.DirFS(filepath.Join(versions, id))))
-		for _, name := range []string{"kaji", "kaji-cli"} {
-			require(os.Chmod(binary(l.release(id), name), 0700))
-		}
-	}
+	first, second := stageBuilds(t, l, require)
 	require(l.activate(ctx, first))
 	cwd := t.TempDir()
 	require(os.WriteFile(filepath.Join(cwd, "paseo.json"), []byte("{\"scripts\":{\"long\":\"sleep 90\"}}"), 0600))
@@ -109,6 +98,11 @@ func TestDevelopmentHandoff(t *testing.T) {
 	if err = l.prepare(ctx, "original"); err == nil || l.Groups["original"].Move != nil {
 		t.Fatal("moved a running script")
 	}
+	results, err := l.syncGroups(ctx)
+	require(err)
+	if len(results) != 2 || results[1].State != "busy" || l.Groups["original"].Move != nil {
+		t.Fatalf("automatic migration ignored the running task: %+v", results)
+	}
 	require(cl.StopScriptRun(ctx, run))
 	wait(cl, l.Groups["original"].Child.ID)
 	cl.Close()
@@ -162,4 +156,21 @@ func TestDevelopmentHandoff(t *testing.T) {
 	if strings.TrimSpace(string(text)) != "unfinished" {
 		t.Fatal("unsent data changed")
 	}
+}
+
+func stageBuilds(t *testing.T, l *Lab, require func(error)) (string, string) {
+	t.Helper()
+	versions := os.Getenv("KAJI_TEST_VERSIONS")
+	first, second := os.Getenv("KAJI_TEST_FIRST"), os.Getenv("KAJI_TEST_SECOND")
+	if first == second || len(first) != 64 || len(second) != 64 {
+		t.Fatal("provide two distinct packaged build digests")
+	}
+	for _, id := range []string{first, second} {
+		require(os.MkdirAll(l.release(id), 0700))
+		require(os.CopyFS(l.release(id), os.DirFS(filepath.Join(versions, id))))
+		for _, name := range []string{"kaji", "kaji-cli"} {
+			require(os.Chmod(binary(l.release(id), name), 0700))
+		}
+	}
+	return first, second
 }

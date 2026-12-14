@@ -20,6 +20,8 @@ import (
 type registry struct {
 	Machine, Active, Previous string
 	Groups                    map[string]*Group
+	Followed, Failed          string
+	Desktops                  map[int]string `json:",omitempty"`
 }
 type Lab struct {
 	root string
@@ -29,6 +31,7 @@ type Lab struct {
 
 type Group struct {
 	Owner, Agent, Cwd, Request, Listen string
+	StoppedAgents                      []string
 	Child                              *Child
 	Move                               *Transfer
 	History                            []Transfer
@@ -36,8 +39,26 @@ type Group struct {
 }
 
 type Transfer struct {
-	From, To, Phase string
-	Agents          []string
+	From, To, Phase    string
+	Agents             []string
+	Automatic, Stopped bool
+}
+
+// A foreground command can arrive during a watcher pass. Back off while the registry has an owner, but never wait indefinitely.
+func waitLab(ctx context.Context, base, machine string) (*Lab, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	for {
+		l, err := openLab(base, machine)
+		if !errors.Is(err, config.ErrDaemonRunning) {
+			return l, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, errors.Join(ctx.Err(), err)
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 }
 
 func openLab(dir, machine string) (*Lab, error) {
@@ -66,6 +87,14 @@ func openLab(dir, machine string) (*Lab, error) {
 	}
 	if err == nil && (l.Machine != machine || l.Groups == nil) {
 		err = errors.New("invalid machine registry")
+	}
+	if err == nil {
+		for name, g := range l.Groups {
+			if g == nil || name == "" || g.Owner == "" {
+				err = errors.New("invalid task group in machine registry")
+				break
+			}
+		}
 	}
 	if err != nil {
 		lock.Release()
@@ -163,6 +192,11 @@ func shutdown(home string, keep bool) error {
 
 // Trial probes both binaries in an empty home. No existing task group is stopped or rewritten.
 func (l *Lab) activate(ctx context.Context, id string) error {
+	latest, _ := l.latest()
+	return l.trial(ctx, id, latest)
+}
+
+func (l *Lab) trial(ctx context.Context, id, latest string) error {
 	m, err := l.verify(id)
 	if err != nil {
 		return err
@@ -189,11 +223,18 @@ func (l *Lab) activate(ctx context.Context, id string) error {
 	if err = shutdown(home, false); err != nil {
 		return err
 	}
-	if l.Active == id {
-		return nil
+	before := l.registry
+	if l.Active != id {
+		l.Previous, l.Active = l.Active, id
 	}
-	l.Previous, l.Active = l.Active, id
-	return l.save()
+	l.Failed = ""
+	if latest != "" {
+		l.Followed = latest
+	}
+	if err = l.save(); err != nil {
+		l.registry = before
+	}
+	return err
 }
 
 func (l *Lab) route(ctx context.Context, name string) (*client.Client, error) {
@@ -204,7 +245,15 @@ func (l *Lab) route(ctx context.Context, name string) (*client.Client, error) {
 	if g.Move != nil {
 		return nil, fmt.Errorf("group is %s, finish or abort its transfer first", g.Move.Phase)
 	}
-	return l.start(ctx, l.home(name), g.Owner)
+	cl, err := l.start(ctx, l.home(name), g.Owner)
+	if err == nil && len(g.StoppedAgents) > 0 {
+		g.StoppedAgents = nil
+		if err = l.save(); err != nil {
+			cl.Close()
+			return nil, err
+		}
+	}
+	return cl, err
 }
 
 func (l *Lab) launch(ctx context.Context, name, cwd, provider, prompt string) (string, error) {

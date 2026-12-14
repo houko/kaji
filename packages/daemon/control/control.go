@@ -89,7 +89,7 @@ func find(mgr *config.Manager) (Instance, bool, error) {
 	if err != nil {
 		return Instance{}, false, err
 	}
-	if !processAlive(rec.PID) {
+	if !ProcessAlive(rec.PID) {
 		return Instance{}, false, nil
 	}
 	inst := Instance{PIDRecord: rec}
@@ -235,7 +235,7 @@ func Stop(home string, opts StopOptions) (StopResult, error) {
 func waitGone(mgr *config.Manager, inst Instance, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	for {
-		if !processAlive(inst.PID) {
+		if !ProcessAlive(inst.PID) {
 			return true
 		}
 		rec, err := mgr.ReadPID()
