@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -58,7 +59,7 @@ func snoozeSubmenu(cx *core.Scope, app *state.AppState, item func() protocol.Wor
 }
 
 // rowFrame frames a live workspace row with its actions at its end: Snooze and Done (Wake now lives in the Snooze menu of a snoozed row) while the pointer is on the row, the row is open or its snooze menu is open (from the menu or the list's s key), the row's status otherwise. The frame takes over the row's look, so the actions sit on the row's highlight. The pointer on the list freezes its layout (state.FreezeLayout), so rows do not move under Done.
-func rowFrame(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, row base.Button, status core.Node, isSelected func() bool) core.View {
+func rowFrame(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, row motion.Button, status core.Node, isSelected func() bool) core.View {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	hovered := core.NewSignal(cx, false)
@@ -69,7 +70,7 @@ func rowFrame(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 	row.Style.FlexShrink = core.Shrink(1)
 	row.Style.CornerRadius = 0
 	return core.View{
-		Style:        core.Style{Direction: core.Row, AlignItems: core.AlignCenter, CornerRadius: 8, MinWidth: core.Pt(0)},
+		Style:        core.Style{Transition: motion.Feedback, Direction: core.Row, AlignItems: core.AlignCenter, CornerRadius: 8, MinWidth: core.Pt(0)},
 		StyleFunc:    look,
 		OnMouseEnter: func(core.MouseEvent) { hovered.Set(true) },
 		OnMouseLeave: func(core.MouseEvent) { hovered.Set(false) },
@@ -94,7 +95,7 @@ func rowFrame(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 										}
 									},
 									// The menu owns the trigger's press, so the face is a plain view.
-									Face: core.View{
+									Face: motion.MenuFace{
 										Style:    core.Style{Width: core.Pt(22), Height: core.Pt(22), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
 										Children: []core.Node{ui.Icon(lucide.AlarmClock, 14, colors.Muted)},
 									},
@@ -103,7 +104,7 @@ func rowFrame(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 								core.Show{
 									When: func() bool { return kind() != state.AttentionSnoozed },
 									Then: func(cx *core.Scope) core.Node {
-										return ui.IconButton{
+										return motion.IconButton{
 											TestID:    "ws-done-" + item().ID,
 											Icon:      lucide.Check,
 											Size:      22,

@@ -2,6 +2,7 @@ package screens
 
 import (
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"math"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -112,7 +113,7 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 						Children: []core.Node{
 							ui.Icon(lucide.TriangleAlert, 16, func() core.Color { return remoteTheme(cx).Danger }),
 							core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}, Children: []core.Node{ui.Textf(rd.InputError.Get, 12.5, ui.Regular, func() core.Color { return remoteTheme(cx).ErrorText })}},
-							ui.IconButton{Icon: lucide.X, Size: 26, Tint: func() core.Color { return remoteTheme(cx).ErrorText }, LabelFunc: func() string { return locales.RemoteDesktopDismiss(cx) }, OnPress: func() { rd.InputError.Set("") }},
+							motion.IconButton{Icon: lucide.X, Size: 26, Tint: func() core.Color { return remoteTheme(cx).ErrorText }, LabelFunc: func() string { return locales.RemoteDesktopDismiss(cx) }, OnPress: func() { rd.InputError.Set("") }},
 						},
 					}
 				},
@@ -131,7 +132,7 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			},
-			core.Show{
+			motion.Reveal{
 				When: func() bool { return touch && keyboard.Get() },
 				Then: func(cx *core.Scope) core.Node { return remoteKeyBar(cx, app, mods, sendKey, insets) },
 				Else: func(cx *core.Scope) core.Node { return core.View{Style: core.Style{Height: core.Pt(insets.Bottom)}} },
@@ -212,6 +213,7 @@ func remoteRoundButton(cx *core.Scope, testID string, icon func() *core.SVG, lab
 		TestID:    testID,
 		Role:      core.RoleButton,
 		LabelFunc: label,
+		Style:     core.Style{Transition: motion.Feedback, Active: &core.Style{Opacity: core.Alpha(0.78)}},
 		OnPress:   func(core.PressEvent) { press() },
 		StyleFunc: func() core.Style {
 			c := remoteTheme(cx)
@@ -231,6 +233,7 @@ func remoteDock(cx *core.Scope, rd *state.RemoteDesktopState, keyboard *core.Sig
 			Role:      core.RoleButton,
 			LabelFunc: label,
 			Selected:  on,
+			Style:     core.Style{Transition: motion.Feedback, Active: &core.Style{Opacity: core.Alpha(0.78)}},
 			OnPress:   func(core.PressEvent) { rd.Drag.Set(drag) },
 			StyleFunc: func() core.Style {
 				s := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(34), Padding: core.Edges{Left: 12, Right: 14}, CornerRadius: 17}
@@ -265,6 +268,7 @@ func remoteDock(cx *core.Scope, rd *state.RemoteDesktopState, keyboard *core.Sig
 						Role:      core.RoleButton,
 						LabelFunc: func() string { return locales.RemoteDesktopKeyboard(cx) },
 						Selected:  keyboard.Get,
+						Style:     core.Style{Transition: motion.Feedback, Active: &core.Style{Opacity: core.Alpha(0.78)}},
 						OnPress:   func(core.PressEvent) { keyboard.Set(!keyboard.GetUntracked()) },
 						StyleFunc: func() core.Style {
 							s := core.Style{Width: core.Pt(40), Height: core.Pt(34), CornerRadius: 17, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}
@@ -696,7 +700,7 @@ func remoteKeyBar(cx *core.Scope, app *state.AppState, mods *core.Signal[[]strin
 				key("backspace", "⌫", protocol.RemoteKeyBackspace),
 				key("enter", "⏎", protocol.RemoteKeyEnter),
 			),
-			ui.Input{
+			motion.Input{
 				TestID:          "remote-desktop-type",
 				Value:           draft.Get,
 				OnChange:        draft.Set,
@@ -739,6 +743,7 @@ func remoteKeyCap(cx *core.Scope, testID, label string, held func() bool, press 
 		TestID:  testID,
 		Role:    core.RoleButton,
 		Label:   label,
+		Style:   core.Style{Transition: motion.Feedback, Active: &core.Style{Opacity: core.Alpha(0.78)}},
 		OnPress: func(core.PressEvent) { press() },
 		StyleFunc: func() core.Style {
 			c := remoteTheme(cx)
@@ -782,7 +787,7 @@ func RemoteControlNotice(cx *core.Scope, app *state.AppState) core.Node {
 						Role:      core.RoleButton,
 						LabelFunc: func() string { return locales.RemoteDesktopDisconnect(cx) },
 						OnPress:   func(core.PressEvent) { rd.StopAll() },
-						Style: core.Style{Height: core.Pt(26), Padding: core.Edges{Left: 14, Right: 14}, CornerRadius: 13, Background: core.RGB(0xffffff), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+						Style: core.Style{Transition: motion.Feedback, Active: &core.Style{Opacity: core.Alpha(0.78)}, Height: core.Pt(26), Padding: core.Edges{Left: 14, Right: 14}, CornerRadius: 13, Background: core.RGB(0xffffff), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
 							Hover: &core.Style{Background: core.RGB(0xffedd5)}},
 						Children: []core.Node{ui.Textf(func() string { return locales.RemoteDesktopDisconnect(cx) }, 12.5, ui.Semibold, func() core.Color { return core.RGB(0xc2410c) })},
 					},

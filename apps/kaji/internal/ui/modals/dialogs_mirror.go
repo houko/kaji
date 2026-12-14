@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -54,7 +55,7 @@ func workspaceMirrorDialog(cx *core.Scope, app *state.AppState) core.Node {
 								core.View{
 									Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 									Children: []core.Node{
-										ui.Input{
+										motion.Input{
 											TestID:          "workspace-mirror-target",
 											Value:           mr.Target.Get,
 											OnChange:        mr.Target.Set,

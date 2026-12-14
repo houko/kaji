@@ -1,6 +1,7 @@
 package sidebar
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"math"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -88,7 +89,7 @@ func hostPressureNotice(cx *core.Scope, app *state.AppState, onDismiss func()) c
 								Open:         hideOpen.Get,
 								OnOpenChange: func(o bool, _ base.Reason) { hideOpen.Set(o) },
 								// The menu owns the trigger's press, so the face is a plain view.
-								Face: core.View{
+								Face: motion.MenuFace{
 									Style:    core.Style{Width: core.Pt(24), Height: core.Pt(24), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6, FlexShrink: core.NoShrink},
 									Children: []core.Node{ui.Icon(lucide.X, 13, colors.Muted)},
 								},

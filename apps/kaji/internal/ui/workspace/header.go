@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
@@ -59,7 +60,7 @@ func desktopHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.Pane
 						return core.Style{FlexGrow: 1}
 					},
 					Children: []core.Node{
-						ui.IconButton{
+						motion.IconButton{
 							TestID:    "btn-toggle-sidebar",
 							Icon:      lucide.PanelLeft,
 							Size:      28,
@@ -93,7 +94,7 @@ func desktopHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.Pane
 						core.Dynamic(func(cx *core.Scope) core.Node { return paneSegments(cx, app, paneMeta, dense.Get()) }),
 						headerMoreMenu(cx, app, paneMeta, width.Get),
 						splitMenu(cx, app),
-						ui.IconButton{
+						motion.IconButton{
 							TestID:    "btn-toggle-explorer",
 							Icon:      lucide.PanelRight,
 							Size:      28,
@@ -150,7 +151,7 @@ func headerBreadcrumbs(app *state.AppState, short func() bool) core.Node {
 		return ui.Menu{
 			Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
 			Label: ws.Title,
-			Face: core.View{TestID: "ws-breadcrumbs", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, Children: []core.Node{
+			Face: motion.MenuFace{TestID: "ws-breadcrumbs", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, Children: []core.Node{
 				core.Text{Content: ws.Title, MaxLines: 1, Style: core.Style{FontWeight: ui.Medium, FontSize: 13, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(ui.ColorsOf(cx).Text)},
 				ui.Icon(lucide.ChevronDown, 11, ui.ColorsOf(cx).Muted),
 			}},
@@ -287,7 +288,7 @@ func toolTabs(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneKind)
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						Children: []core.Node{
 							paneTab(cx, app, k, icon, label),
-							ui.IconButton{
+							motion.IconButton{
 								TestID:    "tab-close-" + string(k),
 								Icon:      lucide.X,
 								Size:      18,

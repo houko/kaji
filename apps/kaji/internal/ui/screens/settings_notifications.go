@@ -2,6 +2,7 @@ package screens
 
 import (
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"math"
 	"path/filepath"
 
@@ -156,7 +157,7 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 							core.Show{
 								When: func() bool { return prefs().Sound != protocol.NotificationSoundSystem },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.IconButton{
+									return motion.IconButton{
 										TestID:    "settings-notify-sound-preview",
 										Icon:      lucide.Play,
 										Size:      26,

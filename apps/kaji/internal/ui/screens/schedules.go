@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"slices"
 	"strconv"
 	"strings"
@@ -366,7 +367,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			"name": func(cx *core.Scope) core.Node {
 				return ui.FormRow{
 					TitleFunc: func() string { return locales.ProjectsName(cx) },
-					Control:   formControl(ui.Input{TestID: "sched-name", Value: form.name.Get, OnChange: form.name.Set, PlaceholderFunc: func() string { return locales.SchedulesNamePlaceholder(cx) }, LabelFunc: func() string { return locales.ProjectsName(cx) }}),
+					Control:   formControl(motion.Input{TestID: "sched-name", Value: form.name.Get, OnChange: form.name.Set, PlaceholderFunc: func() string { return locales.SchedulesNamePlaceholder(cx) }, LabelFunc: func() string { return locales.ProjectsName(cx) }}),
 				}
 			},
 			"target": func(cx *core.Scope) core.Node {
@@ -435,19 +436,19 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			"cron": func(cx *core.Scope) core.Node {
 				return ui.FormRow{
 					TitleFunc: func() string { return locales.SchedulesCron(cx) },
-					Control:   formControl(ui.Input{TestID: "sched-cron", Value: form.cron.Get, OnChange: form.cron.Set, Placeholder: "0 9 * * 1-5", LabelFunc: func() string { return locales.SchedulesCron(cx) }}),
+					Control:   formControl(motion.Input{TestID: "sched-cron", Value: form.cron.Get, OnChange: form.cron.Set, Placeholder: "0 9 * * 1-5", LabelFunc: func() string { return locales.SchedulesCron(cx) }}),
 				}
 			},
 			"interval": func(cx *core.Scope) core.Node {
 				return ui.FormRow{
 					TitleFunc: func() string { return locales.SchedulesInterval(cx) },
-					Control:   formControl(ui.Input{TestID: "sched-interval", Value: form.interval.Get, OnChange: form.interval.Set, Placeholder: "30m", LabelFunc: func() string { return locales.SchedulesInterval(cx) }}),
+					Control:   formControl(motion.Input{TestID: "sched-interval", Value: form.interval.Get, OnChange: form.interval.Set, Placeholder: "30m", LabelFunc: func() string { return locales.SchedulesInterval(cx) }}),
 				}
 			},
 			"timezone": func(cx *core.Scope) core.Node {
 				return ui.FormRow{
 					TitleFunc: func() string { return locales.SchedulesTimezone(cx) },
-					Control:   formControl(ui.Input{TestID: "sched-timezone", Value: form.timezone.Get, OnChange: form.timezone.Set, Placeholder: time.Local.String(), LabelFunc: func() string { return locales.SchedulesTimezone(cx) }}),
+					Control:   formControl(motion.Input{TestID: "sched-timezone", Value: form.timezone.Get, OnChange: form.timezone.Set, Placeholder: time.Local.String(), LabelFunc: func() string { return locales.SchedulesTimezone(cx) }}),
 				}
 			},
 			"provider": func(cx *core.Scope) core.Node {
@@ -571,20 +572,20 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			"maxRuns": func(cx *core.Scope) core.Node {
 				return ui.FormRow{
 					TitleFunc: func() string { return locales.SchedulesMaxRuns(cx) },
-					Control:   formControl(ui.Input{TestID: "sched-max-runs", Value: form.maxRuns.Get, OnChange: form.maxRuns.Set, Placeholder: "∞", LabelFunc: func() string { return locales.SchedulesMaxRuns(cx) }}),
+					Control:   formControl(motion.Input{TestID: "sched-max-runs", Value: form.maxRuns.Get, OnChange: form.maxRuns.Set, Placeholder: "∞", LabelFunc: func() string { return locales.SchedulesMaxRuns(cx) }}),
 				}
 			},
 			"preRun": func(cx *core.Scope) core.Node {
 				return ui.FormRow{
 					TitleFunc:  func() string { return locales.SchedulesPreRun(cx) },
 					DetailFunc: func() string { return locales.SchedulesPreRunDetail(cx) },
-					Control:    formControl(ui.Input{TestID: "sched-pre-run", Value: form.preRun.Get, OnChange: form.setPreRun, Placeholder: "./scripts/has-new-work.sh", LabelFunc: func() string { return locales.SchedulesPreRun(cx) }}),
+					Control:    formControl(motion.Input{TestID: "sched-pre-run", Value: form.preRun.Get, OnChange: form.setPreRun, Placeholder: "./scripts/has-new-work.sh", LabelFunc: func() string { return locales.SchedulesPreRun(cx) }}),
 				}
 			},
 			"preRunTimeout": func(cx *core.Scope) core.Node {
 				return ui.FormRow{
 					TitleFunc: func() string { return locales.SchedulesPreRunTimeout(cx) },
-					Control:   formControl(ui.Input{TestID: "sched-pre-run-timeout", Value: form.preRunTimeout.Get, OnChange: form.preRunTimeout.Set, Placeholder: "2m", LabelFunc: func() string { return locales.SchedulesPreRunTimeout(cx) }}),
+					Control:   formControl(motion.Input{TestID: "sched-pre-run-timeout", Value: form.preRunTimeout.Get, OnChange: form.preRunTimeout.Set, Placeholder: "2m", LabelFunc: func() string { return locales.SchedulesPreRunTimeout(cx) }}),
 				}
 			},
 			"silent": func(cx *core.Scope) core.Node {
@@ -602,7 +603,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			"prompt": func(cx *core.Scope) core.Node {
 				return ui.FormRow{
 					TitleFunc: func() string { return locales.SchedulesPrompt(cx) },
-					Control:   formControl(ui.Input{TestID: "sched-prompt", Value: form.prompt.Get, OnChange: form.prompt.Set, Multiline: true, PlaceholderFunc: func() string { return locales.SchedulesPromptPlaceholder(cx) }, LabelFunc: func() string { return locales.SchedulesPrompt(cx) }}),
+					Control:   formControl(motion.Input{TestID: "sched-prompt", Value: form.prompt.Get, OnChange: form.prompt.Set, Multiline: true, PlaceholderFunc: func() string { return locales.SchedulesPromptPlaceholder(cx) }, LabelFunc: func() string { return locales.SchedulesPrompt(cx) }}),
 				}
 			},
 		}
@@ -708,7 +709,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 							core.View{
 								Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(720), Gap: 20},
 								Children: []core.Node{
-									core.Show{When: showForm.Get, Then: formView},
+									motion.Reveal{When: showForm.Get, Then: formView},
 
 									core.Show{
 										When: func() bool { return len(app.Schedules.Get()) == 0 && !showForm.Get() },
@@ -931,14 +932,14 @@ func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Sche
 									}
 								},
 							},
-							ui.IconButton{
+							motion.IconButton{
 								TestID:    "schedule-edit-" + item().ID,
 								Icon:      lucide.Pencil,
 								Size:      28,
 								LabelFunc: func() string { return locales.SchedulesEdit(cx) },
 								OnPress:   func() { onEdit(item()) },
 							},
-							ui.IconButton{
+							motion.IconButton{
 								Icon:      lucide.Trash,
 								Size:      28,
 								LabelFunc: func() string { return locales.SchedulesDelete(cx) },

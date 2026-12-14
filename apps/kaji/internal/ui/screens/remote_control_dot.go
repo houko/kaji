@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -57,6 +58,7 @@ func remoteControlDotBody(cx *core.Scope, app *state.AppState) core.Node {
 				OnMouseEnter: func(core.MouseEvent) { open.Set(true) },
 				OnMouseLeave: func(core.MouseEvent) { open.Set(false) },
 				// A click opens it too, where no pointer hovers; the pointer leaving closes it.
+				Style:   core.Style{Transition: motion.Feedback, Active: &core.Style{Opacity: core.Alpha(0.78)}},
 				OnPress: func(core.PressEvent) { open.Set(true) },
 				StyleFunc: func() core.Style {
 					c := remoteTheme(cx)
@@ -73,7 +75,7 @@ func remoteControlDotBody(cx *core.Scope, app *state.AppState) core.Node {
 				Children: []core.Node{
 					core.View{Style: core.Style{Width: core.Pt(10), Height: core.Pt(10), CornerRadius: 5, Background: core.RGB(0xff9f0a),
 						Shadows: []core.BoxShadow{{Spread: 3, Color: core.RGBA(0xff9f0a, 0.28)}}}},
-					core.Show{
+					motion.Reveal{
 						When: open.Get,
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}, Children: []core.Node{
@@ -83,7 +85,7 @@ func remoteControlDotBody(cx *core.Scope, app *state.AppState) core.Node {
 									Role:      core.RoleButton,
 									LabelFunc: func() string { return locales.RemoteDesktopDisconnect(cx) },
 									OnPress:   func(core.PressEvent) { rd.StopAll() },
-									Style: core.Style{Height: core.Pt(22), Padding: core.Edges{Left: 10, Right: 10}, CornerRadius: 11, Background: core.RGB(0xff453a),
+									Style: core.Style{Transition: motion.Feedback, Active: &core.Style{Opacity: core.Alpha(0.78)}, Height: core.Pt(22), Padding: core.Edges{Left: 10, Right: 10}, CornerRadius: 11, Background: core.RGB(0xff453a),
 										AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: core.RGB(0xff6961)}},
 									Children: []core.Node{ui.Textf(func() string { return locales.RemoteDesktopDisconnect(cx) }, 12, ui.Semibold, white)},
 								},

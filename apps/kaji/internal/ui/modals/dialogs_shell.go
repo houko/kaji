@@ -1,6 +1,7 @@
 package modals
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -238,7 +239,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 	tab := func(id string, build func(cx *core.Scope) core.Node) core.Node {
-		return core.Show{When: func() bool { return sh.AddProjectTab.Get() == id }, Then: build}
+		return motion.Reveal{When: func() bool { return sh.AddProjectTab.Get() == id }, Then: build}
 	}
 
 	return ui.Dialog{
@@ -296,7 +297,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 								modalField(cx, func() string { return locales.ShellParentFolder(cx) }, "",
 									shellkit.PathField(cx, app, parent, "add-project-parent", func() string { return locales.ShellFolderPlaceholder(cx) })),
 								modalField(cx, func() string { return locales.ProjectsName(cx) }, "",
-									ui.Input{
+									motion.Input{
 										TestID:    "add-project-name",
 										Value:     name.Get,
 										OnChange:  name.Set,
@@ -360,7 +361,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return locales.ShellOnboardAppearance(cx)
 	}
 	page := func(n int, build func(cx *core.Scope) core.Node) core.Node {
-		return core.Show{When: func() bool { return step.Get() == n }, Then: build}
+		return motion.Reveal{When: func() bool { return step.Get() == n }, Then: build}
 	}
 	complete := func() { sh.CompleteOnboarding(changelog.Latest()) }
 
@@ -577,7 +578,7 @@ func changelogDialog(cx *core.Scope, app *state.AppState) core.Node {
 									}
 									return core.View{TestID: "changelog-release-" + r.Version, Style: core.Style{Gap: 8}, Children: children}
 								}),
-							core.Show{
+							motion.Reveal{
 								When: func() bool { return shown.Get() < len(releases) },
 								Then: func(cx *core.Scope) core.Node {
 									return ui.Button{

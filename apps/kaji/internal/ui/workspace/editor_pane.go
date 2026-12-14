@@ -2,11 +2,11 @@ package workspace
 
 import (
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"path/filepath"
 	"regexp"
 	"strings"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -78,7 +78,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 															return core.Style{BorderColor: colors.Line()}
 														},
 														Children: []core.Node{
-															base.Button{
+															motion.Button{
 																TestID:  "editor-tab-" + filepath.Base(item().Path),
 																Label:   item().Path,
 																OnPress: func(core.PressEvent) { app.SwitchOpenFile(item().Path) },
@@ -105,7 +105,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 																	},
 																},
 															},
-															ui.IconButton{
+															motion.IconButton{
 																TestID:    "editor-tab-close-" + filepath.Base(item().Path),
 																Icon:      lucide.X,
 																Size:      16,
@@ -149,14 +149,14 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 								Children: []core.Node{
 									editorViewerToggle(cx, app),
-									ui.IconButton{
+									motion.IconButton{
 										TestID:    "editor-reveal-in-files",
 										Icon:      lucide.LocateFixed,
 										Size:      26,
 										LabelFunc: func() string { return locales.EditorRevealInFiles(cx) },
 										OnPress:   func() { app.RevealInExplorer(app.OpenFilePath.GetUntracked()) },
 									},
-									ui.IconButton{
+									motion.IconButton{
 										TestID:    "editor-find-toggle",
 										Icon:      lucide.Search,
 										Size:      26,
@@ -256,7 +256,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 						},
 						Children: []core.Node{
 							ui.Icon(lucide.Search, 13, colors.Muted),
-							ui.Input{
+							motion.Input{
 								TestID:          "editor-find-input",
 								Value:           app.PaneFindQuery.Get,
 								OnChange:        app.PaneFindQuery.Set,
@@ -264,7 +264,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 								LabelFunc:       func() string { return locales.EditorFindPlaceholder(cx) },
 								Style:           core.Style{FlexGrow: 1, MinWidth: core.Pt(120), Height: core.Pt(26)},
 							},
-							ui.Input{
+							motion.Input{
 								TestID:          "editor-replace-input",
 								Value:           replaceQuery.Get,
 								OnChange:        replaceQuery.Set,
@@ -287,7 +287,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 								Size:     ui.SizeSmall,
 								OnPress:  replaceAll,
 							},
-							ui.IconButton{
+							motion.IconButton{
 								Icon:      lucide.X,
 								Size:      22,
 								LabelFunc: func() string { return locales.ActionClose(cx) },

@@ -2,6 +2,7 @@ package modals
 
 import (
 	"context"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 	"time"
@@ -204,7 +205,7 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 								Children: []core.Node{
-									ui.Input{
+									motion.Input{
 										TestID:          "ship-commit-msg",
 										Value:           message.Get,
 										OnChange:        message.Set,

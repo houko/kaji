@@ -3,6 +3,7 @@ package explorer
 import (
 	"context"
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -385,6 +386,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 		}
 	}
 
+	rootStyle.Animated = motion.Swap(cx, func() { app.ExplorerTab.Get() })
+	motion.Reflow(cx, func() { renamingPath.Get(); creatingKind.Get() })
 	return core.View{
 		TestID: "right-explorer",
 		Style:  rootStyle,
@@ -428,7 +431,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, Gap: 2},
 						Children: []core.Node{
-							ui.IconButton{
+							motion.IconButton{
 								Icon:      lucide.RefreshCw,
 								Size:      24,
 								LabelFunc: func() string { return locales.ExplorerRefresh(cx) },
@@ -464,7 +467,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 										core.View{
 											Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
 											Children: []core.Node{
-												ui.Input{
+												motion.Input{
 													TestID:          "explorer-filter-input",
 													Value:           filterQuery.Get,
 													OnChange:        filterQuery.Set,
@@ -472,7 +475,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 													LabelFunc:       func() string { return locales.ExplorerFilterFiles(cx) },
 													Style:           core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Height: core.Pt(28), FontSize: 12},
 												},
-												ui.IconButton{
+												motion.IconButton{
 													TestID:    "btn-explorer-new-file",
 													Icon:      lucide.FilePlus,
 													Size:      26,
@@ -485,7 +488,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 														startCreate("file", "")
 													},
 												},
-												ui.IconButton{
+												motion.IconButton{
 													TestID:    "btn-explorer-new-folder",
 													Icon:      lucide.FolderPlus,
 													Size:      26,
@@ -524,7 +527,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 																}
 															},
 														},
-														ui.Input{
+														motion.Input{
 															TestID:          "explorer-new-file-input",
 															Value:           newEntryName.Get,
 															OnChange:        newEntryName.Set,
@@ -540,7 +543,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 															Size:     ui.SizeSmall,
 															OnPress:  createEntry,
 														},
-														ui.IconButton{
+														motion.IconButton{
 															Icon:    lucide.X,
 															Size:    22,
 															Label:   locales.ActionCancel(cx),
@@ -557,7 +560,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 													TestID: "explorer-rename-bar",
 													Style:  core.Style{Direction: core.Row, Gap: 4, AlignItems: core.AlignCenter},
 													Children: []core.Node{
-														ui.Input{
+														motion.Input{
 															TestID:   "explorer-rename-input",
 															Value:    renameDraft.Get,
 															OnChange: renameDraft.Set,
@@ -570,7 +573,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 															Size:     ui.SizeSmall,
 															OnPress:  submitRename,
 														},
-														ui.IconButton{
+														motion.IconButton{
 															Icon:    lucide.X,
 															Size:    22,
 															Label:   locales.ActionCancel(cx),
@@ -626,7 +629,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 																if e.IsDir {
 																	icon = lucide.Folder
 																}
-																return base.Button{
+																return motion.Button{
 																	TestID: "explorer-result-" + e.Name,
 																	Label:  e.Path,
 																	OnPress: func(core.PressEvent) {
@@ -679,7 +682,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(2, 4)},
 												Children: []core.Node{
 													ui.Textf(func() string { return fmt.Sprintf("%s (%d)", locales.ExplorerPorts(cx), len(app.ListeningPorts.Get())) }, 11.5, ui.Medium, colors.Muted),
-													ui.IconButton{
+													motion.IconButton{
 														TestID:    "btn-explorer-ports-refresh",
 														Icon:      lucide.RefreshCw,
 														Size:      22,
@@ -750,7 +753,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 																							}
 																						},
 																					},
-																					ui.IconButton{
+																					motion.IconButton{
 																						Icon:      lucide.Copy,
 																						Size:      22,
 																						LabelFunc: func() string { return locales.ExplorerCopyURL(cx) },
@@ -815,7 +818,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 func tabBtn(cx *core.Scope, app *state.AppState, id string, label func() string) core.Node {
 	colors := ui.ColorsOf(cx)
 	active := func() bool { return app.ExplorerTab.Get() == id }
-	return base.Button{
+	return motion.Button{
 		TestID:    "explorer-tab-" + id,
 		LabelFunc: label,
 		OnPress:   func(core.PressEvent) { app.ExplorerTab.Set(id) },
@@ -891,7 +894,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 		Ref:   rowRef,
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
 		Children: []core.Node{
-			base.Button{
+			motion.Button{
 				TestID:  "explorer-file-" + e.Name,
 				Label:   e.Name,
 				OnPress: func(core.PressEvent) { d.onOpen(e) },
@@ -918,7 +921,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 							core.Show{
 								When: func() bool { return e.IsDir },
 								Then: func(cx *core.Scope) core.Node {
-									return core.Show{
+									return motion.Reveal{
 										When: isOpen,
 										Then: func(cx *core.Scope) core.Node { return ui.Icon(lucide.ChevronDown, 12, ui.Inherited) },
 										Else: func(cx *core.Scope) core.Node { return ui.Icon(lucide.ChevronRight, 12, ui.Inherited) },
@@ -1094,7 +1097,7 @@ func changesLink(cx *core.Scope, app *state.AppState, onNavigate func()) core.No
 	return core.Show{
 		When: func() bool { a, d := counts(); return a > 0 || d > 0 },
 		Then: func(cx *core.Scope) core.Node {
-			return base.Button{
+			return motion.Button{
 				TestID: "explorer-changes-link",
 				LabelFunc: func() string {
 					a, d := counts()

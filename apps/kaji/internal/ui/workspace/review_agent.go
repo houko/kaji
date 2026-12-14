@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -113,7 +114,7 @@ func reviewRunBar(cx *core.Scope, app *state.AppState) core.Node {
 								return ui.Badge{TextFunc: func() string { return locales.DiffNoteSent(cx) }, Variant: ui.BadgeSuccess}
 							},
 						},
-						ui.IconButton{
+						motion.IconButton{
 							TestID:    "review-dismiss",
 							Icon:      lucide.X,
 							Size:      24,

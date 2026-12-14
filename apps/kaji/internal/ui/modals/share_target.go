@@ -1,6 +1,7 @@
 package modals
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -170,7 +171,7 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 							return ui.Textf(func() string { return locales.HostConnecting(cx) }, 12.5, ui.Regular, colors.Muted)
 						},
 						Else: func(cx *core.Scope) core.Node {
-							return core.Show{
+							return motion.Reveal{
 								When: func() bool { return target.Get() == shareTargetNew },
 								Then: func(cx *core.Scope) core.Node {
 									return shareNewAgentFields(cx, app, workspaceID, effectiveWorkspace, provider)
@@ -180,7 +181,7 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 					modalField(cx, func() string { return locales.ShareMessage(cx) }, "",
-						ui.Input{
+						motion.Input{
 							TestID:    "share-text",
 							Value:     text.Get,
 							OnChange:  text.Set,
@@ -316,7 +317,7 @@ func shareAgentPicker(cx *core.Scope, app *state.AppState, query, agentID *core.
 	return core.View{
 		Style: core.Style{Gap: 6},
 		Children: []core.Node{
-			ui.Input{
+			motion.Input{
 				TestID:          "share-agent-search",
 				Value:           query.Get,
 				OnChange:        query.Set,
@@ -332,7 +333,7 @@ func shareAgentPicker(cx *core.Scope, app *state.AppState, query, agentID *core.
 			core.Each(rows, func(a protocol.AgentSnapshot) string { return a.ID },
 				func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
 					selected := func() bool { return agentID.Get() == item().ID }
-					return base.Button{
+					return motion.Button{
 						TestID:  "share-agent-" + item().ID,
 						Label:   item().Title,
 						OnPress: func(core.PressEvent) { agentID.Set(item().ID) },
@@ -412,7 +413,7 @@ func shareFileChip(cx *core.Scope, item func() state.OutboxFile, remove func()) 
 				StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 			},
 			ui.Textf(func() string { return state.FormatBytes(uint64(max(item().Size, 0))) }, 11, ui.Regular, colors.Faint),
-			ui.IconButton{
+			motion.IconButton{
 				TestID:    "share-file-remove",
 				Icon:      lucide.X,
 				Size:      18,

@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"time"
 
@@ -147,14 +148,14 @@ func slotHeader(cx *core.Scope, app *state.AppState) core.Node {
 					return core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink},
 						Children: []core.Node{
-							ui.IconButton{
+							motion.IconButton{
 								TestID:    "attention-step-prev",
 								Icon:      lucide.ChevronLeft,
 								Size:      22,
 								LabelFunc: shortcuts.Tooltip(cx, app, "attention.prev"),
 								OnPress:   func() { slot.Step(-1) },
 							},
-							ui.IconButton{
+							motion.IconButton{
 								TestID:    "attention-step-next",
 								Icon:      lucide.ChevronRight,
 								Size:      22,

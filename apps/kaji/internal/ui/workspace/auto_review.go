@@ -1,10 +1,10 @@
 package workspace
 
 import (
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -39,7 +39,7 @@ func autoReviewRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Node
 		TestID: "auto-review-row",
 		Style:  core.Style{Gap: 4, Padding: core.Symmetric(2, 8)},
 		Children: []core.Node{
-			base.Button{
+			motion.Button{
 				TestID:    "auto-review-toggle",
 				LabelFunc: func() string { return autoReviewSummary(cx, review()) },
 				OnPress:   func(core.PressEvent) { expanded.Set(!expanded.Get()) },
@@ -69,7 +69,7 @@ func autoReviewRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Node
 					},
 				},
 			},
-			core.Show{
+			motion.Reveal{
 				When: expanded.Get,
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{

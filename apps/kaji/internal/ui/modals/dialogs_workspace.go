@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"runtime"
 	"strings"
 	"time"
@@ -78,7 +79,7 @@ func modelBrowserDialog(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				StyleFunc: responsiveBodyStyle(cx, 10, core.Pt(440), core.Pt(600)),
 				Children: []core.Node{
-					ui.Input{
+					motion.Input{
 						TestID:          "model-browser-search",
 						Value:           query.Get,
 						OnChange:        query.Set,
@@ -97,7 +98,7 @@ func modelBrowserDialog(cx *core.Scope, app *state.AppState) core.Node {
 											isSelected := func() bool {
 												return app.ComposerProvider.Get() == e.ProviderID && app.ComposerModel.Get() == e.Model.ID
 											}
-											return base.Button{
+											return motion.Button{
 												TestID: "model-opt-" + e.Model.ID,
 												Label:  e.Model.Label,
 												OnPress: func(core.PressEvent) {
@@ -222,7 +223,7 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 								Children: []core.Node{
-									ui.Input{
+									motion.Input{
 										TestID:          "import-session-filter",
 										Value:           filter.Get,
 										OnChange:        filter.Set,
@@ -231,7 +232,7 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 									},
 								},
 							},
-							ui.IconButton{
+							motion.IconButton{
 								TestID:    "import-session-refresh",
 								Icon:      lucide.RefreshCw,
 								Size:      30,
@@ -538,7 +539,7 @@ func workspaceRenameDialog(cx *core.Scope, app *state.AppState) core.Node {
 				Children: []core.Node{
 					// Visible labels name both fields, as the other workspace dialogs do; without them the comment field reads as a second, unnamed title box.
 					modalField(cx, func() string { return locales.WorkspaceNameLabel(cx) }, "",
-						ui.Input{
+						motion.Input{
 							TestID:    "workspace-rename-input",
 							Value:     draft.Get,
 							OnChange:  draft.Set,
@@ -546,7 +547,7 @@ func workspaceRenameDialog(cx *core.Scope, app *state.AppState) core.Node {
 							LabelFunc: func() string { return locales.WorkspaceNameLabel(cx) },
 						}),
 					modalField(cx, func() string { return locales.WorkspaceStatusComment(cx) }, "",
-						ui.Input{
+						motion.Input{
 							TestID:          "workspace-comment-input",
 							Value:           comment.Get,
 							OnChange:        comment.Set,
@@ -649,9 +650,9 @@ func projectEditDialog(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{Gap: 10, MinWidth: core.Pt(360)},
 				Children: []core.Node{
-					ui.Input{Value: nameIn.Get, OnChange: nameIn.Set, LabelFunc: func() string { return locales.ProjectsName(cx) }},
-					ui.Input{Value: setupIn.Get, OnChange: setupIn.Set, LabelFunc: func() string { return locales.ProjectsWorktreeSetup(cx) }, Placeholder: "npm ci && go mod download"},
-					ui.Input{Value: sharedIn.Get, OnChange: sharedIn.Set, LabelFunc: func() string { return locales.ProjectsSharedPaths(cx) }, Placeholder: "node_modules, .venv"},
+					motion.Input{Value: nameIn.Get, OnChange: nameIn.Set, LabelFunc: func() string { return locales.ProjectsName(cx) }},
+					motion.Input{Value: setupIn.Get, OnChange: setupIn.Set, LabelFunc: func() string { return locales.ProjectsWorktreeSetup(cx) }, Placeholder: "npm ci && go mod download"},
+					motion.Input{Value: sharedIn.Get, OnChange: sharedIn.Set, LabelFunc: func() string { return locales.ProjectsSharedPaths(cx) }, Placeholder: "node_modules, .venv"},
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
 						Children: []core.Node{
@@ -703,7 +704,7 @@ func shortcutsDialog(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{Gap: 8, MinWidth: core.Pt(360)},
 				Children: []core.Node{
-					ui.Input{
+					motion.Input{
 						TestID:          "shortcuts-search",
 						Value:           query.Get,
 						OnChange:        query.Set,

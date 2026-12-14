@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -29,7 +30,9 @@ func AutomationsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	return core.View{
 		TestID: "automations-surface",
-		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Animated: motion.Swap(cx, func() {
+			app.AutomationsTab.Get()
+		})},
 		Children: []core.Node{
 			screenHeader(cx, app, lucide.Timer, func() string { return locales.NavAutomations(cx) }, nil),
 			core.Show{

@@ -1,6 +1,7 @@
 package modals
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"maps"
 	"slices"
 	"strconv"
@@ -135,15 +136,15 @@ func promptFieldControl(cx *core.Scope, f protocol.PromptField, value func() str
 		}
 		control = ui.Select[string]{TestID: testID, Value: value, OnChange: set, Options: opts, Label: f.DisplayLabel()}
 	case protocol.PromptFieldMultiline:
-		control = ui.Input{TestID: testID, Value: value, OnChange: set, Multiline: true, Label: f.DisplayLabel(), Style: core.Style{MinHeight: core.Pt(84)}}
+		control = motion.Input{TestID: testID, Value: value, OnChange: set, Multiline: true, Label: f.DisplayLabel(), Style: core.Style{MinHeight: core.Pt(84)}}
 	case protocol.PromptFieldNumber:
-		control = ui.Input{TestID: testID, Value: value, OnChange: set, KeyboardType: core.KeyboardDecimal, Label: f.DisplayLabel(), Invalid: func() bool {
+		control = motion.Input{TestID: testID, Value: value, OnChange: set, KeyboardType: core.KeyboardDecimal, Label: f.DisplayLabel(), Invalid: func() bool {
 			v := strings.TrimSpace(value())
 			_, err := strconv.ParseFloat(v, 64)
 			return v != "" && err != nil
 		}}
 	default:
-		control = ui.Input{TestID: testID, Value: value, OnChange: set, Label: f.DisplayLabel()}
+		control = motion.Input{TestID: testID, Value: value, OnChange: set, Label: f.DisplayLabel()}
 	}
 	return modalField(cx, func() string { return label }, "", control)
 }
@@ -302,7 +303,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 							Style: core.Style{Direction: core.Row, Gap: 10},
 							Children: []core.Node{
 								core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0)}, Children: []core.Node{
-									modalField(cx, func() string { return locales.SavedPromptName(cx) }, "", ui.Input{
+									modalField(cx, func() string { return locales.SavedPromptName(cx) }, "", motion.Input{
 										TestID:          "prompt-editor-name",
 										Value:           name.Get,
 										OnChange:        name.Set,
@@ -312,12 +313,12 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 									}),
 								}},
 								core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0)}, Children: []core.Node{
-									modalField(cx, func() string { return locales.SavedPromptTitle(cx) }, "", ui.Input{TestID: "prompt-editor-title", Value: title.Get, OnChange: title.Set, LabelFunc: func() string { return locales.SavedPromptTitle(cx) }}),
+									modalField(cx, func() string { return locales.SavedPromptTitle(cx) }, "", motion.Input{TestID: "prompt-editor-title", Value: title.Get, OnChange: title.Set, LabelFunc: func() string { return locales.SavedPromptTitle(cx) }}),
 								}},
 							},
 						},
-						modalField(cx, func() string { return locales.SavedPromptDescription(cx) }, "", ui.Input{TestID: "prompt-editor-description", Value: desc.Get, OnChange: desc.Set, LabelFunc: func() string { return locales.SavedPromptDescription(cx) }}),
-						modalField(cx, func() string { return locales.SavedPromptBody(cx) }, "", ui.Input{
+						modalField(cx, func() string { return locales.SavedPromptDescription(cx) }, "", motion.Input{TestID: "prompt-editor-description", Value: desc.Get, OnChange: desc.Set, LabelFunc: func() string { return locales.SavedPromptDescription(cx) }}),
+						modalField(cx, func() string { return locales.SavedPromptBody(cx) }, "", motion.Input{
 							TestID:    "prompt-editor-body",
 							Value:     body.Get,
 							OnChange:  body.Set,
@@ -363,7 +364,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignEnd},
 										Children: []core.Node{
 											core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
-												modalField(cx, func() string { return locales.SavedPromptName(cx) }, "", ui.Input{
+												modalField(cx, func() string { return locales.SavedPromptName(cx) }, "", motion.Input{
 													TestID:   "prompt-editor-field-name-" + strconv.Itoa(index()),
 													Value:    func() string { return field().Name },
 													OnChange: func(v string) { updateRow(key, func(f *protocol.PromptField) { f.Name = v }) },
@@ -371,7 +372,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 												}),
 											}},
 											core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
-												modalField(cx, func() string { return locales.SavedPromptFieldLabel(cx) }, "", ui.Input{
+												modalField(cx, func() string { return locales.SavedPromptFieldLabel(cx) }, "", motion.Input{
 													Value:    func() string { return field().Label },
 													OnChange: func(v string) { updateRow(key, func(f *protocol.PromptField) { f.Label = v }) },
 												}),
@@ -390,7 +391,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 									core.Show{
 										When: func() bool { return field().EffectiveType() == protocol.PromptFieldSelect },
 										Then: func(cx *core.Scope) core.Node {
-											return modalField(cx, func() string { return locales.SavedPromptFieldOptions(cx) }, "", ui.Input{
+											return modalField(cx, func() string { return locales.SavedPromptFieldOptions(cx) }, "", motion.Input{
 												Value: func() string { return strings.Join(field().Options, ", ") },
 												OnChange: func(v string) {
 													var opts []string
@@ -408,7 +409,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Style: core.Style{Direction: core.Row, Gap: 12, AlignItems: core.AlignCenter},
 										Children: []core.Node{
 											core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
-												modalField(cx, func() string { return locales.SavedPromptFieldDefault(cx) }, "", ui.Input{
+												modalField(cx, func() string { return locales.SavedPromptFieldDefault(cx) }, "", motion.Input{
 													Value:    func() string { return field().Default },
 													OnChange: func(v string) { updateRow(key, func(f *protocol.PromptField) { f.Default = v }) },
 												}),
@@ -418,7 +419,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 												OnChange: func(v bool) { updateRow(key, func(f *protocol.PromptField) { f.Required = v }) },
 												TextFunc: func() string { return locales.SavedPromptFieldRequired(cx) },
 											},
-											ui.IconButton{
+											motion.IconButton{
 												Icon:      lucide.Trash,
 												Size:      28,
 												LabelFunc: func() string { return locales.SavedPromptRemoveField(cx) },

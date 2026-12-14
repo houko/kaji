@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 
@@ -60,7 +61,7 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		Placement:    core.PlaceTop,
 		Align:        core.AlignEnd,
-		Face: core.View{
+		Face: motion.MenuFace{
 			Style:    core.Style{Direction: core.Row, Height: core.Pt(26), MinWidth: core.Pt(22), Padding: core.Symmetric(0, 4), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
 			Children: []core.Node{ui.Icon(lucide.ChevronDown, 14, colors.Muted)},
 		},
@@ -158,7 +159,7 @@ func composerStashItems(cx *core.Scope, app *state.AppState, closeMenu func()) c
 							Trailing: core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
 								Children: []core.Node{
-									ui.IconButton{
+									motion.IconButton{
 										TestID:    "composer-stash-save-prompt-" + strconv.Itoa(index()),
 										Icon:      lucide.BookmarkPlus,
 										Size:      20,
@@ -168,7 +169,7 @@ func composerStashItems(cx *core.Scope, app *state.AppState, closeMenu func()) c
 											app.Prompts.SaveStashAsPrompt(item().ID)
 										},
 									},
-									ui.IconButton{
+									motion.IconButton{
 										TestID:    "composer-stash-delete-" + strconv.Itoa(index()),
 										Icon:      lucide.X,
 										Size:      20,

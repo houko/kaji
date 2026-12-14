@@ -2,6 +2,7 @@ package modals
 
 import (
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -235,7 +236,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 										func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
 											w := item()
 											selected := func() bool { return selectedWSID.Get() == w.ID }
-											return base.Button{
+											return motion.Button{
 												TestID:  "arena-base-" + w.ID,
 												Label:   w.Title,
 												OnPress: func(core.PressEvent) { selectedWSID.Set(w.ID) },
@@ -265,7 +266,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 					},
 
 					// Shared broadcast prompt
-					ui.Input{
+					motion.Input{
 						TestID:          "arena-prompt-input",
 						Value:           prompt.Get,
 						OnChange:        prompt.Set,
@@ -330,7 +331,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 														Size:     ui.SizeSmall,
 														OnPress:  func() { cycleSlotProvider(s.ID) },
 													},
-													ui.IconButton{
+													motion.IconButton{
 														Icon:      lucide.X,
 														Size:      24,
 														LabelFunc: func() string { return locales.ArenaRemoveLane(cx) },

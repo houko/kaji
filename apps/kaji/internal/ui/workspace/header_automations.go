@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -88,7 +89,7 @@ func headerAutomationRow(cx *core.Scope, app *state.AppState, item func() protoc
 					core.Text{TestID: "ws-automation-next-" + id, ContentFunc: next, MaxLines: 1, Style: core.Style{FontSize: 11.5}, StyleFunc: ui.Colored(colors.Muted)},
 				},
 			},
-			ui.IconButton{
+			motion.IconButton{
 				TestID:    "ws-automation-run-" + id,
 				Icon:      lucide.Play,
 				Size:      26,
@@ -96,7 +97,7 @@ func headerAutomationRow(cx *core.Scope, app *state.AppState, item func() protoc
 				LabelFunc: func() string { return locales.SchedulesRunNow(cx) },
 				OnPress:   func() { app.RunScheduleNow(id) },
 			},
-			ui.IconButton{
+			motion.IconButton{
 				TestID: "ws-automation-pause-" + id,
 				Icon: func() *core.SVG {
 					if item().Paused {

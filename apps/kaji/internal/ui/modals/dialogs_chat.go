@@ -3,6 +3,7 @@ package modals
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"path/filepath"
 	"strings"
 
@@ -196,7 +197,7 @@ func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 					btns := make([]core.Node, 0, len(modes))
 					for _, m := range modes {
 						md := m
-						btns = append(btns, base.Button{
+						btns = append(btns, motion.Button{
 							TestID:  "rewind-mode-" + md.id,
 							Label:   md.id,
 							OnPress: func(core.PressEvent) { mode.Set(md.id) },

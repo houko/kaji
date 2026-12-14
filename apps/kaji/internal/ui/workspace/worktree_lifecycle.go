@@ -2,11 +2,11 @@ package workspace
 
 import (
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 	"time"
 	"unicode/utf8"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -340,7 +340,7 @@ func setupSection(cx *core.Scope, app *state.AppState) core.Node {
 									return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}}
 								},
 								Children: []core.Node{
-									base.Button{
+									motion.Button{
 										TestID:    fmt.Sprintf("setup-command-toggle-%d", item().Index),
 										LabelFunc: func() string { return item().Command },
 										Expanded:  open,

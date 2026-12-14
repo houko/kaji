@@ -4,11 +4,11 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/nsgo-dev/nsgo/base"
 	basediff "github.com/nsgo-dev/nsgo/base/diff"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -327,6 +327,7 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 		return m
 	}, nil)
 	closedDirs := core.NewSignalFunc(cx, map[string]bool{}, nil)
+	motion.Reflow(cx, func() { closedDirs.Get() })
 	selection := ui.NewSelection(cx, false)
 	// A note picked in the notes list opens its file.
 	cx.Effect(func() {
@@ -483,7 +484,7 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{Children: []core.Node{
 								diffGeneratedGroupHeader(cx, func() int { return len(generated.Get()) }, generatedOpen),
-								core.Show{
+								motion.Reveal{
 									When: generatedOpen.Get,
 									Then: func(cx *core.Scope) core.Node {
 										return core.View{Children: []core.Node{core.Each(generated.Get, sectionKey, section)}}
@@ -533,7 +534,7 @@ func diffFileSection(cx *core.Scope, app *state.AppState, file func() protocol.C
 	path := core.Untracked(cx, file).Path
 	id := func(part string) string { return "diff-file-" + part + "-" + path }
 	gitButton := func(part string, icon func() *core.SVG, label func() string, op func(cl *client.Client, ctx context.Context, cwd string, paths []string) error) core.Node {
-		return ui.IconButton{
+		return motion.IconButton{
 			TestID:    id(part),
 			Icon:      icon,
 			Size:      24,
@@ -560,7 +561,7 @@ func diffFileSection(cx *core.Scope, app *state.AppState, file func() protocol.C
 					return core.Style{Background: colors.Inset()}
 				},
 				Children: []core.Node{
-					base.Button{
+					motion.Button{
 						TestID: id("toggle"),
 						LabelFunc: func() string {
 							if collapsed() {
@@ -614,14 +615,14 @@ func diffFileSection(cx *core.Scope, app *state.AppState, file func() protocol.C
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.NoShrink},
 						Children: []core.Node{
-							ui.IconButton{
+							motion.IconButton{
 								TestID:    id("copy"),
 								Icon:      lucide.Copy,
 								Size:      24,
 								LabelFunc: func() string { return locales.DiffCopyPath(cx) },
 								OnPress:   func() { cx.SetClipboard(file().Path) },
 							},
-							ui.IconButton{
+							motion.IconButton{
 								TestID:    id("open"),
 								Icon:      lucide.SquarePen,
 								Size:      24,
@@ -681,7 +682,7 @@ func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.Chec
 	onHunks := func(b []basediff.HunkBounds) { hunks.bounds = b }
 	renderAnnotation := func(cx *core.Scope, a basediff.Annotation) core.Node { return reviewNoteCard(cx, app, path, a.ID) }
 	renderAdd := func(cx *core.Scope, lines basediff.LineRange) core.Node {
-		return ui.IconButton{
+		return motion.IconButton{
 			Icon:    lucide.MessageSquarePlus,
 			Size:    20,
 			Label:   locales.DiffReviewComment(cx),
@@ -742,7 +743,7 @@ func turnDiffChip(cx *core.Scope, app *state.AppState, turnID func() string) cor
 	return core.Show{
 		When: func() bool { t := turn(); return t != nil && !t.Running() && t.Stat != nil && t.Stat.Files > 0 },
 		Then: func(cx *core.Scope) core.Node {
-			return base.Button{
+			return motion.Button{
 				TestID:    "turn-diff-chip-" + core.Untracked(cx, turnID),
 				LabelFunc: func() string { return locales.DiffViewTurnChanges(cx) },
 				OnPress:   func(core.PressEvent) { app.DiffReview.OpenTurn(turnID()) },

@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 
@@ -300,7 +301,7 @@ func agentQueueDrawer(cx *core.Scope, app *state.AppState, agentID func() string
 													}
 												},
 											},
-											ui.IconButton{
+											motion.IconButton{
 												Icon:      lucide.X,
 												Size:      22,
 												LabelFunc: func() string { return locales.QueueRemoveMessage(cx) },
@@ -351,7 +352,7 @@ func composerAttachmentChip(cx *core.Scope, att protocol.AgentAttachment, onRemo
 		Children: []core.Node{
 			ui.Icon(icon, 11, colors.Muted),
 			core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(260)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
-			ui.IconButton{
+			motion.IconButton{
 				Icon:      lucide.X,
 				Size:      16,
 				LabelFunc: func() string { return locales.ComposerRemoveAttachment(cx) },

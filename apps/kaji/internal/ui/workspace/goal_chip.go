@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"time"
 
@@ -142,7 +143,7 @@ func goalChip(cx *core.Scope, app *state.AppState, agentID func() string) core.N
 									}
 								},
 							},
-							ui.IconButton{
+							motion.IconButton{
 								TestID:    "goal-clear",
 								Icon:      lucide.X,
 								Size:      24,

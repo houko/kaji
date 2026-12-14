@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 
@@ -57,7 +58,7 @@ func settingsAutoCompact(cx *core.Scope, app *state.AppState) core.Node {
 			}),
 			settingItem(cx, app, "auto-compact.instructions", ui.FormRow{
 				TitleFunc: func() string { return locales.SettingsAutoCompactInstructions(cx) },
-				Control: ui.Input{
+				Control: motion.Input{
 					TestID:          "settings-auto-compact-instructions",
 					Value:           instructions.Get,
 					OnChange:        instructions.Set,

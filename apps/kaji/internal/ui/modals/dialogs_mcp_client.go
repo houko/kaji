@@ -2,6 +2,7 @@ package modals
 
 import (
 	"context"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 	"time"
@@ -65,7 +66,7 @@ func mcpClientDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	presetRow := func(p protocol.MCPClientPreset, title, detail func() string) core.Node {
-		return ui.FormRow{
+		return motion.FormRow{
 			TestID:     "mcp-client-preset-" + string(p),
 			TitleFunc:  title,
 			DetailFunc: detail,
@@ -147,7 +148,7 @@ func mcpClientDialog(cx *core.Scope, app *state.AppState) core.Node {
 			Style: core.Style{Gap: 14},
 			Children: []core.Node{
 				modalField(cx, func() string { return locales.AccessMCPName(cx) }, "",
-					ui.Input{
+					motion.Input{
 						TestID:          "mcp-client-name",
 						Value:           name.Get,
 						OnChange:        name.Set,

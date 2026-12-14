@@ -2,6 +2,7 @@ package screens
 
 import (
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -61,7 +62,7 @@ func UsageDialog(cx *core.Scope, app *state.AppState) core.Node {
 								Value:    tab.Get,
 								OnChange: tab.Set,
 							},
-							ui.IconButton{
+							motion.IconButton{
 								TestID:    "usage-refresh-btn",
 								Icon:      lucide.RefreshCw,
 								Size:      28,
@@ -75,7 +76,7 @@ func UsageDialog(cx *core.Scope, app *state.AppState) core.Node {
 							return core.Style{MaxHeight: core.Pt(max(240, cx.Env().Window().Height-240))}
 						},
 						Children: []core.Node{
-							core.Show{
+							motion.Reveal{
 								When: func() bool { return tab.Get() == state.UsageTabResources },
 								Then: func(cx *core.Scope) core.Node { return usageview.Resources(cx, app) },
 								Else: func(cx *core.Scope) core.Node { return usageQuotas(cx, app) },

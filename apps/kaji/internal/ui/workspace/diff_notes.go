@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -103,7 +104,7 @@ func reviewNoteCard(cx *core.Scope, app *state.AppState, path func() string, id 
 		}
 		return protocol.ReviewNote{ID: id}
 	})
-	deleteBtn := ui.IconButton{
+	deleteBtn := motion.IconButton{
 		TestID:    "review-note-delete-" + id,
 		Icon:      lucide.Trash,
 		Size:      22,
@@ -255,7 +256,7 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 				// Clear all deletes the Kaji notes, so it shows only where they are listed.
 				When: func() bool { return len(notes.Selected()) > 0 && notes.Filter.Get() != state.ReviewCommentsPR },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.IconButton{
+					return motion.IconButton{
 						TestID:    "review-notes-clear",
 						Icon:      lucide.Trash,
 						Size:      24,
@@ -485,7 +486,7 @@ func reviewCommentRow(cx *core.Scope, app *state.AppState, item func() state.Rev
 				Style:     core.Style{FontSize: 11, FlexShrink: core.NoShrink},
 				StyleFunc: func() core.Style { return core.Style{Color: reviewCommentMarkColor(cx, isThread, item().Resolved())} },
 			},
-			base.Button{
+			motion.Button{
 				TestID:    "review-comment-open-" + id,
 				LabelFunc: func() string { return item().Location() },
 				OnPress:   func(core.PressEvent) { reveal(item().File()) },
@@ -580,7 +581,7 @@ func reviewCommentRow(cx *core.Scope, app *state.AppState, item func() state.Rev
 						return action("review-comment-resolve-"+id, func() string { return locales.DiffNoteResolve(cx) }, lucide.Check, func() { notes.SetResolved(id, true) })
 					},
 				},
-				ui.IconButton{
+				motion.IconButton{
 					TestID:    "review-comment-delete-" + id,
 					Icon:      lucide.Trash,
 					Size:      24,
@@ -631,7 +632,7 @@ func reviewCommentRow(cx *core.Scope, app *state.AppState, item func() state.Rev
 		return core.View{
 			Style: core.Style{Gap: 6},
 			Children: []core.Node{
-				ui.Input{
+				motion.Input{
 					TestID:          "pr-thread-reply-input-" + id,
 					Value:           replyText.Get,
 					OnChange:        replyText.Set,
@@ -684,7 +685,7 @@ func reviewCommentRow(cx *core.Scope, app *state.AppState, item func() state.Rev
 	}
 	children = append(children, body)
 	if isThread {
-		children = append(children, core.View{Style: core.Style{Gap: 4}, Children: []core.Node{replies}}, core.Show{
+		children = append(children, core.View{Style: core.Style{Gap: 4}, Children: []core.Node{replies}}, motion.Reveal{
 			When: func() bool { return replyThread.Get() == id },
 			Then: replyComposer,
 			Else: threadActions,
@@ -694,7 +695,7 @@ func reviewCommentRow(cx *core.Scope, app *state.AppState, item func() state.Rev
 	}
 	return core.View{
 		TestID: "review-comment-" + id,
-		Style:  core.Style{Gap: 4, Padding: core.Symmetric(6, 8), CornerRadius: 6},
+		Style:  core.Style{Transition: motion.Feedback, Gap: 4, Padding: core.Symmetric(6, 8), CornerRadius: 6},
 		StyleFunc: func() core.Style {
 			return core.Style{Hover: &core.Style{Background: colors.Hover()}}
 		},

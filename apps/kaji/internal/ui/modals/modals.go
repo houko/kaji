@@ -2,6 +2,7 @@ package modals
 
 import (
 	"context"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 	"time"
 
@@ -215,7 +216,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						}),
 					modalField(cx, func() string { return locales.ProjectsName(cx) }, "",
-						ui.Input{
+						motion.Input{
 							TestID:          "new-ws-title",
 							Value:           titleVal.Get,
 							OnChange:        titleVal.Set,
@@ -238,11 +239,11 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					},
-					core.Show{
+					motion.Reveal{
 						When: useWorktree.Get,
 						Then: func(cx *core.Scope) core.Node {
 							return modalField(cx, func() string { return locales.GitBranch(cx) }, "",
-								ui.Input{
+								motion.Input{
 									TestID:          "new-ws-branch",
 									Value:           branchVal.Get,
 									OnChange:        branchVal.Set,
@@ -293,7 +294,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 										},
 									}),
 								modalField(cx, func() string { return locales.NewWsInitialPrompt(cx) }, "",
-									ui.Input{
+									motion.Input{
 										TestID:          "new-ws-prompt",
 										Value:           promptVal.Get,
 										OnChange:        promptVal.Set,
@@ -414,21 +415,21 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 					modalField(cx, func() string { return locales.ProjectsName(cx) }, "",
-						ui.Input{
+						motion.Input{
 							TestID:      "add-host-name",
 							Value:       nameVal.Get,
 							OnChange:    nameVal.Set,
 							Placeholder: "Workstation",
 							LabelFunc:   func() string { return locales.ProjectsName(cx) },
 						}),
-					core.Show{
+					motion.Reveal{
 						When: func() bool { return method.Get() == state.HostTransportSSH },
 						Then: func(cx *core.Scope) core.Node {
 							return sshHostFields(cx, app, errVal, sshTarget, sshPort, daemonPort, daemonPassword)
 						},
 						Else: func(cx *core.Scope) core.Node {
 							return modalFieldErr(cx, func() string { return locales.SettingsPairingCode(cx) }, errVal.Get,
-								ui.Input{
+								motion.Input{
 									TestID:      "add-host-url",
 									Value:       urlVal.Get,
 									OnChange:    urlVal.Set,

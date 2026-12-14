@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/usageview"
@@ -86,7 +87,7 @@ func navItem(cx *core.Scope, app *state.AppState, narrow func() bool, testID str
 	if shortcut != "" {
 		tip = shortcuts.Tooltip(cx, app, shortcut)
 	}
-	button := base.Button{
+	button := motion.Button{
 		TestID:    testID,
 		LabelFunc: label,
 		OnPress:   func(core.PressEvent) { onPress() },
@@ -132,7 +133,7 @@ func moreMenu(cx *core.Scope, app *state.AppState, narrow func() bool, dismiss f
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		// The menu owns the trigger's press, so the face is a plain view.
-		Face: core.View{
+		Face: motion.MenuFace{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(5, 8), CornerRadius: 7, MinWidth: core.Pt(0)},
 			StyleFunc: func() core.Style {
 				if app.ActiveNav.Get() == state.NavProjects {
@@ -214,7 +215,7 @@ func hostSwitcher(cx *core.Scope, app *state.AppState) core.Node {
 		LabelFunc:    app.ActiveHostName,
 		Trigger:      ui.Button{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 		// The menu owns the trigger's press, so the face is a plain view.
-		Face: core.View{
+		Face: motion.MenuFace{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Symmetric(5, 8), Overflow: core.Hidden},
 			Children: []core.Node{
 				core.View{

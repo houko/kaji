@@ -1,9 +1,9 @@
 package design
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -87,7 +87,7 @@ func formats(cx *core.Scope, d *state.DesignDraft) core.Node {
 	option := func(key string, icon func() *core.SVG, label func(*core.Scope) string) core.Node {
 		active := func() bool { return d.Kind.Get() == key }
 		text := func() string { return label(cx) }
-		return base.Button{
+		return motion.Button{
 			TestID: "design-" + key, LabelFunc: text, Selected: active, OnPress: func(core.PressEvent) { d.Kind.Set(key) },
 			Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignCenter, CornerRadius: 7, Padding: core.Symmetric(7, 10)},
 			StyleFunc: func() core.Style {

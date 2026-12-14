@@ -1,10 +1,10 @@
 package workspace
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -49,7 +49,7 @@ func planApprovalCard(cx *core.Scope, app *state.AppState, q protocol.AgentQuest
 					}
 				},
 			},
-			ui.Input{
+			motion.Input{
 				TestID:          "plan-feedback-input",
 				Value:           func() string { return app.QuestionAnswerOf(q).Notes },
 				OnChange:        func(v string) { app.SetQuestionNotes(q, v) },
@@ -114,7 +114,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, q protocol.AgentQuest
 			if optIndex < 9 {
 				label = append([]core.Node{ui.Text(strconv.Itoa(optIndex+1), 11, ui.Semibold, colors.Muted)}, label...)
 			}
-			optNodes = append(optNodes, base.Button{
+			optNodes = append(optNodes, motion.Button{
 				TestID:  "question-opt-" + strings.ToLower(strings.ReplaceAll(o.Label, " ", "-")),
 				Label:   o.Label,
 				OnPress: func(core.PressEvent) { app.PickQuestionOption(q, qIndex, o.Label) },
@@ -166,7 +166,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, q protocol.AgentQuest
 							Style:    core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 							Children: []core.Node{ui.Text(item.Question, 13, ui.Medium, questionColor)},
 						},
-						ui.IconButton{
+						motion.IconButton{
 							TestID:    "question-attach-" + strconv.Itoa(qIndex),
 							Icon:      lucide.Paperclip,
 							Size:      24,
@@ -215,7 +215,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, q protocol.AgentQuest
 				},
 			},
 			core.View{Style: core.Style{Gap: 10}, Children: qNodes},
-			ui.Input{
+			motion.Input{
 				TestID:          "question-other-input",
 				Value:           func() string { return answer().Notes },
 				OnChange:        func(v string) { app.SetQuestionNotes(q, v) },
@@ -262,7 +262,7 @@ func questionAttachmentChip(cx *core.Scope, att protocol.AgentAttachment, remove
 		Children: []core.Node{
 			ui.Icon(icon, 11, colors.Muted),
 			core.Text{Content: att.Name, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(220)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
-			ui.IconButton{
+			motion.IconButton{
 				Icon:      lucide.X,
 				Size:      16,
 				LabelFunc: func() string { return locales.QuestionRemoveAttachment(cx, att.Name) },

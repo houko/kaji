@@ -1,6 +1,7 @@
 package modals
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 
@@ -33,7 +34,7 @@ func sshHostFields(cx *core.Scope, app *state.AppState, errVal, target, sshPort,
 		Children: []core.Node{
 			sshAliasPicker(cx, app, target, sshPort),
 			modalFieldErr(cx, func() string { return locales.HostSSHTarget(cx) }, errVal.Get,
-				ui.Input{
+				motion.Input{
 					TestID:      "add-host-ssh-target",
 					Value:       target.Get,
 					OnChange:    target.Set,
@@ -47,7 +48,7 @@ func sshHostFields(cx *core.Scope, app *state.AppState, errVal, target, sshPort,
 						Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0)},
 						Children: []core.Node{
 							modalField(cx, func() string { return locales.HostSSHPort(cx) }, "",
-								ui.Input{
+								motion.Input{
 									TestID:      "add-host-ssh-port",
 									Value:       sshPort.Get,
 									OnChange:    sshPort.Set,
@@ -60,7 +61,7 @@ func sshHostFields(cx *core.Scope, app *state.AppState, errVal, target, sshPort,
 						Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0)},
 						Children: []core.Node{
 							modalField(cx, func() string { return locales.HostDaemonPort(cx) }, "",
-								ui.Input{
+								motion.Input{
 									TestID:      "add-host-daemon-port",
 									Value:       daemonPort.Get,
 									OnChange:    daemonPort.Set,
@@ -83,7 +84,7 @@ func sshHostFields(cx *core.Scope, app *state.AppState, errVal, target, sshPort,
 func daemonPasswordInput(cx *core.Scope, password *core.Signal[string]) core.Node {
 	visible := core.NewSignal(cx, false)
 	field := func(masked bool) core.Node {
-		return ui.Input{
+		return motion.Input{
 			TestID:        "add-host-ssh-daemon-password",
 			Value:         password.Get,
 			OnChange:      password.Set,
@@ -105,7 +106,7 @@ func daemonPasswordInput(cx *core.Scope, password *core.Signal[string]) core.Nod
 					},
 				},
 			},
-			ui.IconButton{
+			motion.IconButton{
 				TestID: "add-host-ssh-daemon-password-toggle",
 				Icon: func() *core.SVG {
 					if visible.Get() {

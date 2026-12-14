@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -52,7 +53,7 @@ func chatHeader(cx *core.Scope, app *state.AppState, isCompact func() bool, conv
 		TestID: "chat-header",
 		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.NoShrink},
 		Children: []core.Node{
-			ui.IconButton{
+			motion.IconButton{
 				TestID:    "btn-chat-find",
 				Icon:      lucide.FileSearch,
 				Size:      26,

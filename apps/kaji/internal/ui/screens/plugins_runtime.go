@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 	"time"
@@ -195,7 +196,7 @@ func pluginSettingsForm(cx *core.Scope, app *state.AppState, pluginID string, on
 		default:
 			control = core.View{
 				StyleFunc: fieldWidth(cx, 260),
-				Children: []core.Node{ui.Input{
+				Children: []core.Node{motion.Input{
 					TestID:   "plugin-setting-" + f.Key,
 					Label:    label,
 					Masked:   f.Type == "secret",
@@ -338,7 +339,7 @@ func pluginPanel(cx *core.Scope, app *state.AppState, pluginID string, panel pro
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
 				Children: []core.Node{
 					ui.Textf(func() string { return panel.Title }, 12, ui.Medium, colors.Muted),
-					ui.IconButton{Icon: lucide.RefreshCw, Size: 24, LabelFunc: func() string { return locales.ExplorerRefresh(cx) }, OnPress: load},
+					motion.IconButton{Icon: lucide.RefreshCw, Size: 24, LabelFunc: func() string { return locales.ExplorerRefresh(cx) }, OnPress: load},
 				},
 			},
 			core.Show{
@@ -512,7 +513,7 @@ func pluginDetail(cx *core.Scope, app *state.AppState, pluginID string) core.Nod
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
 				Children: []core.Node{
 					ui.Textf(func() string { return locales.PluginsLogs(cx) }, 12, ui.Medium, colors.Muted),
-					ui.IconButton{TestID: "plugin-logs-refresh-" + pluginID, Icon: lucide.RefreshCw, Size: 24, LabelFunc: func() string { return locales.ExplorerRefresh(cx) }, OnPress: loadLogs},
+					motion.IconButton{TestID: "plugin-logs-refresh-" + pluginID, Icon: lucide.RefreshCw, Size: 24, LabelFunc: func() string { return locales.ExplorerRefresh(cx) }, OnPress: loadLogs},
 				},
 			},
 			core.Scroll{
@@ -559,7 +560,7 @@ func shortRevision(rev string) string {
 func pluginRowControls(cx *core.Scope, app *state.AppState, item func() protocol.PluginManifest, detailOpen func(string) bool, openDetail, openSettings func(string)) []core.Node {
 	return []core.Node{
 		pluginStatusBadge(cx, item),
-		ui.IconButton{
+		motion.IconButton{
 			TestID:    "plugin-detail-btn-" + item().ID,
 			Icon:      lucide.PanelRight,
 			Size:      26,
@@ -570,7 +571,7 @@ func pluginRowControls(cx *core.Scope, app *state.AppState, item func() protocol
 		core.Show{
 			When: func() bool { return len(item().Settings) > 0 },
 			Then: func(cx *core.Scope) core.Node {
-				return ui.IconButton{
+				return motion.IconButton{
 					TestID:    "plugin-settings-" + item().ID,
 					Icon:      lucide.Settings,
 					Size:      26,
@@ -579,7 +580,7 @@ func pluginRowControls(cx *core.Scope, app *state.AppState, item func() protocol
 				}
 			},
 		},
-		ui.IconButton{
+		motion.IconButton{
 			TestID:    "plugin-reload-" + item().ID,
 			Icon:      lucide.RotateCw,
 			Size:      26,

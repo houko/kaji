@@ -1,11 +1,11 @@
 package sidebar
 
 import (
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -47,7 +47,7 @@ func treeRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 			core.Show{
 				When: func() bool { return slot().Children > 0 },
 				Then: func(cx *core.Scope) core.Node {
-					return base.Button{
+					return motion.Button{
 						TestID:    "ws-tree-toggle-" + item().ID,
 						LabelFunc: toggleLabel,
 						OnPress:   func(core.PressEvent) { sh.ToggleSection(state.WorkspaceTreeKey(item().ID)) },

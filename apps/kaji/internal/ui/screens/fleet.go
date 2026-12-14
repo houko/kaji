@@ -2,9 +2,9 @@ package screens
 
 import (
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"sort"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -190,7 +190,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 		if homeSection == "" {
 			return core.View{TestID: testID, Style: style, StyleFunc: styleFunc, Children: children}
 		}
-		return base.Button{
+		return motion.Button{
 			TestID:    testID,
 			LabelFunc: func() string { return label() + " " + val() },
 			OnPress:   func(core.PressEvent) { app.Home.ShowFiltered(homeSection) },
@@ -202,7 +202,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 
 	viewTab := func(testID, mode string, icon func() *core.SVG, label func() string) core.Node {
 		selected := func() bool { return app.FleetViewMode.Get() == mode }
-		return base.Button{
+		return motion.Button{
 			TestID:    testID,
 			LabelFunc: label,
 			OnPress:   func(core.PressEvent) { app.FleetViewMode.Set(mode) },
@@ -228,7 +228,12 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 
 	return core.View{
 		TestID: "screen-fleet",
-		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Animated: motion.Swap(cx, func() {
+			app.FleetViewMode.Get()
+			app.Boards.ProjectID.Get()
+			app.Boards.BoardID.Get()
+			app.Boards.Column.Get()
+		})},
 		Children: []core.Node{
 			screenHeader(cx, app, lucide.LayoutGrid, func() string { return locales.NavFleet(cx) },
 				core.Show{

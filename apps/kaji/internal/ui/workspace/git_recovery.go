@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -68,7 +69,7 @@ func gitRecoveryCard(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return !failure().Paused },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.IconButton{
+							return motion.IconButton{
 								TestID:    "git-recovery-dismiss",
 								Icon:      lucide.X,
 								Size:      22,
@@ -105,7 +106,7 @@ func gitRecoveryCard(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 				Children: []core.Node{
-					ui.Input{
+					motion.Input{
 						TestID:          "git-recovery-instruction",
 						Value:           rec.Instruction.Get,
 						OnChange:        rec.Instruction.Set,

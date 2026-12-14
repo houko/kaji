@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 	"time"
@@ -87,6 +88,7 @@ func homeEmpty(cx *core.Scope, app *state.AppState) core.Node {
 // homeBody is the dispatch bar over the list and, in a wide window with a selected row, the detail pane beside them.
 func homeBody(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
+	motion.Reflow(cx, func() { app.Home.HostFilter.Get() })
 	showDetail := core.NewMemo(cx, func() bool {
 		if cx.Env().Window().Width < homeDetailMinWidth {
 			return false
@@ -110,7 +112,7 @@ func homeBody(cx *core.Scope, app *state.AppState) core.Node {
 					homeList(cx, app),
 				},
 			},
-			core.Show{
+			motion.Reveal{
 				When: showDetail.Get,
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
@@ -211,7 +213,7 @@ func DispatchBar(cx *core.Scope, app *state.AppState, autoFocus bool) core.Node 
 // homeChip is the face of a dispatch bar picker: an icon, the current choice and a chevron.
 func homeChip(cx *core.Scope, testID string, icon func() *core.SVG, text func() string) core.Node {
 	colors := ui.ColorsOf(cx)
-	return core.View{
+	return motion.MenuFace{
 		TestID: testID,
 		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(4, 7), CornerRadius: 6, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100), Overflow: core.Hidden},
 		StyleFunc: func() core.Style {
@@ -500,7 +502,7 @@ func homeList(cx *core.Scope, app *state.AppState) core.Node {
 										Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8, Margin: core.Edges{Top: 8}},
 										Children: []core.Node{
 											core.Show{When: func() bool { return homeMultiHost(app) }, Then: func(cx *core.Scope) core.Node { return homeHostFilter(cx, app) }},
-											core.Show{When: func() bool { return h.Filter.Get() != "" }, Then: func(cx *core.Scope) core.Node { return homeFilterChip(cx, app) }},
+											motion.Reveal{When: func() bool { return h.Filter.Get() != "" }, Then: func(cx *core.Scope) core.Node { return homeFilterChip(cx, app) }},
 										},
 									}
 								},
@@ -528,7 +530,7 @@ func homeFilterChip(cx *core.Scope, app *state.AppState) core.Node {
 		},
 		Children: []core.Node{
 			ui.Textf(func() string { return homeSectionTitle(cx, h.Filter.Get()) }, 12, ui.Medium, colors.Text),
-			ui.IconButton{
+			motion.IconButton{
 				TestID:    "home-filter-clear",
 				Icon:      lucide.X,
 				Size:      22,
@@ -644,7 +646,7 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 		TestID: "home-section-" + suffix,
 		Style:  core.Style{Gap: 2, Margin: core.Edges{Top: 8}},
 		Children: []core.Node{
-			base.Button{
+			motion.Button{
 				TestID:    "home-section-toggle-" + suffix,
 				LabelFunc: func() string { return homeSectionTitle(cx, key) },
 				Expanded:  func() bool { return !sec().Collapsed },
@@ -772,7 +774,7 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core
 			return s
 		},
 		Children: []core.Node{
-			base.Button{
+			motion.Button{
 				TestID:    "home-select-" + key,
 				LabelFunc: title,
 				OnPress: func(core.PressEvent) {
@@ -845,7 +847,7 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core
 			core.Show{
 				When: func() bool { return len(row().Subs) > 0 && !row().Sub },
 				Then: func(cx *core.Scope) core.Node {
-					return base.Button{
+					return motion.Button{
 						TestID:    "home-expand-" + key,
 						LabelFunc: func() string { return locales.HomeMoreAgents(cx, len(row().Subs)) },
 						Expanded:  func() bool { return h.Expanded(key) },
@@ -964,7 +966,7 @@ func homeRowDecisions(cx *core.Scope, app *state.AppState, row func() state.Home
 						LabelFunc:    func() string { return locales.HomeMoreActions(cx) },
 						Open:         open.Get,
 						OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
-						Face: core.View{
+						Face: motion.MenuFace{
 							Style:    core.Style{Width: core.Pt(26), Height: core.Pt(26), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
 							Children: []core.Node{ui.Icon(lucide.Ellipsis, 14, colors.Muted)},
 						},
@@ -1020,7 +1022,7 @@ func homeRowManage(cx *core.Scope, app *state.AppState, row func() state.HomeRow
 					h.SnoozeMenu.Set("")
 				}
 			},
-			Face: core.View{
+			Face: motion.MenuFace{
 				Style:    core.Style{Width: core.Pt(size), Height: core.Pt(size), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
 				Children: []core.Node{ui.Icon(lucide.AlarmClock, 14, colors.Muted)},
 			},
@@ -1034,7 +1036,7 @@ func homeRowManage(cx *core.Scope, app *state.AppState, row func() state.HomeRow
 				When: func() bool { return manages() && !compact() },
 				Then: func(cx *core.Scope) core.Node {
 					return core.Group{
-						ui.IconButton{
+						motion.IconButton{
 							TestID:    "home-done-" + key,
 							Icon:      lucide.Check,
 							Size:      26,
@@ -1057,7 +1059,7 @@ func homeRowManage(cx *core.Scope, app *state.AppState, row func() state.HomeRow
 				When: func() bool { return manages() && compact() },
 				Then: func(cx *core.Scope) core.Node { return snooze(cx, 32) },
 			},
-			ui.IconButton{
+			motion.IconButton{
 				TestID: "home-open-" + key,
 				Icon: func() *core.SVG {
 					if compact() {
@@ -1090,7 +1092,7 @@ func homeDetail(cx *core.Scope, app *state.AppState) core.Node {
 	})
 	return core.View{
 		TestID: "home-detail",
-		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+		Style:  core.Style{Animated: motion.Swap(cx, func() { selected.Get() }), FlexGrow: 1, MinHeight: core.Pt(0)},
 		Children: []core.Node{
 			core.Show{
 				When: func() bool { return selected.Get() != "" },
@@ -1229,7 +1231,7 @@ func homeReply(cx *core.Scope, app *state.AppState, row func() state.HomeRow) co
 		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.All(12), Borders: core.Edges{Top: 1}, FlexShrink: core.NoShrink},
 		StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}} },
 		Children: []core.Node{
-			ui.Input{
+			motion.Input{
 				TestID: "home-reply",
 				Ref:    ref,
 				Value:  text.Get,
@@ -1244,7 +1246,7 @@ func homeReply(cx *core.Scope, app *state.AppState, row func() state.HomeRow) co
 				OnSubmit:  func(string) { send() },
 				Style:     core.Style{FlexGrow: 1},
 			},
-			ui.IconButton{
+			motion.IconButton{
 				TestID:    "home-reply-send",
 				Icon:      lucide.Send,
 				Size:      30,

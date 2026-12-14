@@ -2,8 +2,8 @@ package workspace
 
 import (
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -107,16 +107,16 @@ func composerTray(cx *core.Scope, app *state.AppState, timeline func() []protoco
 		core.Show{When: changes, Then: func(cx *core.Scope) core.Node { return diffPill(cx, app) }},
 	)
 	return core.Group{
-		core.Show{
+		motion.Reveal{
 			When: shown,
 			Then: func(cx *core.Scope) core.Node {
 				return core.View{
 					TestID: "composer-tray",
 					Style:  core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760), Gap: 6},
 					Children: []core.Node{
-						core.Show{When: func() bool { return active(trayOutbox) }, Then: func(cx *core.Scope) core.Node { return outboxDrawer(cx, app) }},
-						core.Show{When: func() bool { return active(trayQueue) }, Then: func(cx *core.Scope) core.Node { return agentQueueDrawer(cx, app, agentID) }},
-						core.Show{When: func() bool { return active(trayGoal) }, Then: func(cx *core.Scope) core.Node { return goalChip(cx, app, agentID) }},
+						motion.Reveal{When: func() bool { return active(trayOutbox) }, Then: func(cx *core.Scope) core.Node { return outboxDrawer(cx, app) }},
+						motion.Reveal{When: func() bool { return active(trayQueue) }, Then: func(cx *core.Scope) core.Node { return agentQueueDrawer(cx, app, agentID) }},
+						motion.Reveal{When: func() bool { return active(trayGoal) }, Then: func(cx *core.Scope) core.Node { return goalChip(cx, app, agentID) }},
 						tracks.panel(cx, open.Get),
 						core.View{
 							Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap},
@@ -133,7 +133,7 @@ func composerTray(cx *core.Scope, app *state.AppState, timeline func() []protoco
 // diffPill is Paseo's floating diff stats pill (+N -M) for a checkout with changes; it opens the Diff pane.
 func diffPill(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	return base.Button{
+	return motion.Button{
 		TestID:    "composer-diff-pill",
 		LabelFunc: func() string { return locales.ComposerViewDiff(cx) },
 		OnPress: func(core.PressEvent) {

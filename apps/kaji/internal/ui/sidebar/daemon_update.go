@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
@@ -103,7 +104,7 @@ func daemonUpdateNotice(cx *core.Scope, app *state.AppState, onDismiss func()) c
 							core.Show{
 								When: failed,
 								Then: func(cx *core.Scope) core.Node {
-									return ui.IconButton{
+									return motion.IconButton{
 										TestID:    "daemon-update-dismiss",
 										Icon:      lucide.X,
 										LabelFunc: func() string { return locales.DaemonUpdateDismiss(cx) },

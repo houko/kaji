@@ -1,6 +1,7 @@
 package design
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"path"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -27,7 +28,10 @@ func Pane(cx *core.Scope, app *state.AppState) core.Node {
 			return core.Group(nil)
 		}
 		g := observe(cx, app, d, dir)
-		return core.View{TestID: "design-pane", Style: fill, Children: []core.Node{
+		style := fill
+		style.Animated = motion.Swap(cx, func() { d.Source.Get() })
+		motion.Reflow(cx, func() { d.Pending.Get(); d.Element.Get() })
+		return core.View{TestID: "design-pane", Style: style, Children: []core.Node{
 			core.Show{When: func() bool { return g.problem.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 				return ui.Textf(g.problem.Get, 12, ui.Medium, ui.ColorsOf(cx).Muted)
 			}},
@@ -36,7 +40,7 @@ func Pane(cx *core.Scope, app *state.AppState) core.Node {
 					Children: []core.Node{
 						ui.Textf(func() string { return locales.DesignWaiting(cx) }, 12, ui.Medium, ui.ColorsOf(cx).Muted),
 						core.Text{TestID: "design-target", ContentFunc: d.Pending.Get, MaxLines: 1, Style: core.Style{FontSize: 11, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
-						ui.IconButton{TestID: "design-dismiss", Size: 24, Icon: lucide.X, LabelFunc: func() string { return locales.ActionCancel(cx) }, OnPress: func() {
+						motion.IconButton{TestID: "design-dismiss", Size: 24, Icon: lucide.X, LabelFunc: func() string { return locales.ActionCancel(cx) }, OnPress: func() {
 							d.Pending.Set("")
 							if d.Text.GetUntracked() == "" {
 								d.Text.Set(d.LastBrief)
@@ -68,7 +72,7 @@ func galleryMenu(cx *core.Scope, d *state.DesignDraft, g gallery) core.Node {
 		Open:         open.Get,
 		OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
 		LabelFunc:    label,
-		Face: core.View{
+		Face: motion.MenuFace{
 			TestID: "design-gallery",
 			Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(6, 4), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 			Children: []core.Node{
@@ -96,5 +100,5 @@ func galleryMenu(cx *core.Scope, d *state.DesignDraft, g gallery) core.Node {
 }
 
 func refreshButton(cx *core.Scope, g gallery) core.Node {
-	return ui.IconButton{TestID: "design-refresh", Icon: lucide.RefreshCw, Size: 28, LabelFunc: func() string { return locales.DesignReload(cx) }, OnPress: g.refresh}
+	return motion.IconButton{TestID: "design-refresh", Icon: lucide.RefreshCw, Size: 28, LabelFunc: func() string { return locales.DesignReload(cx) }, OnPress: g.refresh}
 }

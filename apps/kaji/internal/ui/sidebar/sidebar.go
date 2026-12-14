@@ -2,11 +2,11 @@ package sidebar
 
 import (
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -42,6 +42,16 @@ func (v View) Render(cx *core.Scope) core.Node {
 	app := v.App
 	sh := app.Shell
 
+	motion.Reflow(cx, func() {
+		sh.SidebarGrouping.Get()
+		sh.SidebarNested.Get()
+		sh.SidebarShowBranch.Get()
+		sh.SidebarShowSource.Get()
+		sh.HiddenProvenance.Get()
+		app.ShowArchived.Get()
+		app.SidebarActiveFirst.Get()
+		app.SelectedLabelID.Get()
+	})
 	sections := core.NewMemoFunc(cx, sh.SidebarSections, nil)
 	order := core.NewMemoFunc(cx, sh.VisibleWorkspaceOrder, nil)
 	listFocused := core.NewSignal(cx, false)
@@ -172,7 +182,7 @@ func sidebarHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal
 					return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 				},
 				Children: []core.Node{
-					base.Button{
+					motion.Button{
 						TestID:    "sidebar-search",
 						LabelFunc: func() string { return locales.SidebarSearch(cx) },
 						OnPress:   func(core.PressEvent) { sh.OpenWorkspaceSearch() },
@@ -199,7 +209,7 @@ func sidebarHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal
 					ui.Tooltip{TextFunc: func() string { return locales.ShellSidebarView(cx) }, Trigger: listOptions(cx, app, filterShown)},
 				},
 			},
-			ui.IconButton{
+			motion.IconButton{
 				TestID:    "sidebar-new",
 				Icon:      lucide.Plus,
 				LabelFunc: func() string { return locales.NewWorkspace(cx) },
@@ -219,7 +229,7 @@ func sidebarHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal
 func homeRow(cx *core.Scope, app *state.AppState, onDismiss func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	count := func() int { return len(app.Home.Waiting()) }
-	return base.Button{
+	return motion.Button{
 		TestID: "nav-home",
 		LabelFunc: func() string {
 			if n := count(); n > 0 {
@@ -348,7 +358,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 		}
 	})
 
-	row := base.Button{
+	row := motion.Button{
 		TestID:    "ws-row-" + item().ID,
 		LabelFunc: func() string { return item().Title },
 		OnPress: func(ev core.PressEvent) {
@@ -805,7 +815,7 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 	if id := item().ProjectID; item().Kind == "project" && id != "" {
 		mark = projectMark(cx, app, id, func() string { return item().Name })
 	}
-	header := base.Button{
+	header := motion.Button{
 		TestID:    "sidebar-section-" + item().Key,
 		LabelFunc: func() string { return sectionTitle(cx, item()) },
 		Expanded:  func() bool { return !collapsed() },
@@ -884,24 +894,24 @@ func selectionBar(cx *core.Scope, app *state.AppState, order func() []string) co
 				Style:       core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 				StyleFunc:   ui.Colored(colors.Text),
 			},
-			ui.IconButton{
+			motion.IconButton{
 				TestID:    "btn-selection-all",
 				Icon:      lucide.CheckCheck,
 				Size:      26,
 				LabelFunc: func() string { return locales.ShellSelectAll(cx) },
 				OnPress:   func() { sh.SelectAllWorkspaces(core.Untracked(cx, order)) },
 			},
-			ui.IconButton{
+			motion.IconButton{
 				TestID:    "btn-selection-archive",
 				Icon:      lucide.Archive,
 				Size:      26,
 				LabelFunc: func() string { return locales.ShellArchiveSelected(cx, len(sh.SelectedWorkspaceIDs.Get())) },
 				OnPress:   func() { sh.RequestArchiveWorkspaces(sh.SelectedWorkspaceIDs.GetUntracked()) },
 			},
-			core.Show{
+			motion.Reveal{
 				When: func() bool { return len(sh.ActiveDescendants(sh.SelectedWorkspaceIDs.Get())) > 0 },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.IconButton{
+					return motion.IconButton{
 						TestID:    "btn-selection-archive-tree",
 						Icon:      lucide.FolderTree,
 						Size:      26,
@@ -910,7 +920,7 @@ func selectionBar(cx *core.Scope, app *state.AppState, order func() []string) co
 					}
 				},
 			},
-			ui.IconButton{
+			motion.IconButton{
 				TestID:    "btn-selection-clear",
 				Icon:      lucide.X,
 				Size:      26,
