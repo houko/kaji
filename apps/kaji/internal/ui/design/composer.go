@@ -23,6 +23,7 @@ func compose(cx *core.Scope, app *state.AppState, d *state.DesignDraft, source s
 	}
 	submit := func() {
 		req := design.Brief{Text: d.Text.GetUntracked(), Kind: d.Kind.GetUntracked(), Style: d.Style.GetUntracked(), Source: source, Element: d.Element.GetUntracked()}.Generate()
+		app.RememberDesignOrigin(source, req.Path)
 		app.SendDesignPrompt(req.Prompt)
 		d.Pending.Set(req.Path)
 		d.LastBrief = d.Text.GetUntracked()

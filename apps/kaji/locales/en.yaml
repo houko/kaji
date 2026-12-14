@@ -4830,3 +4830,77 @@ searchScopeAll:
   message: "All"
 searchEverywhere:
   message: "Search everywhere"
+taskRuleReview:
+  message: "Review as rule"
+taskRuleBasis:
+  message: "Task instructions"
+taskRuleScope:
+  message: "Apply to new tasks in…"
+taskRuleGlobal:
+  message: "All hosts"
+taskRuleProject:
+  message: "This project"
+taskRuleHost:
+  message: "This host"
+taskRuleNew:
+  message: "New rule"
+taskRuleBefore:
+  message: "Current rule"
+taskRuleBody:
+  message: "Proposed rule"
+taskRuleReason:
+  message: "Reason"
+taskRuleAdopt:
+  message: "Apply to future tasks"
+taskRuleReject:
+  message: "Reject"
+taskRuleLater:
+  message: "Review later"
+taskRuleChanged:
+  message: "This rule changed. Select it again to compare."
+taskRuleManage:
+  message: "Task rules"
+taskRuleDisable:
+  message: "Disable"
+taskRuleEnable:
+  message: "Enable"
+taskRepair:
+  message: "Open related settings"
+deliveryTask:
+  message: "Main task"
+deliveryStop:
+  message: "Stop condition"
+deliveryChange:
+  message: "Expected change"
+deliveryTarget:
+  message: "Destination"
+deliveryStep:
+  message: "Verification step"
+deliveryDefault:
+  message: "Default"
+deliveryRunning:
+  message: "Running"
+deliveryFailed:
+  message: "Error"
+deliveryReadOnly:
+  message: "Read-only"
+deliveryEvidence:
+  message: "Observed result or test record"
+deliveryPass:
+  message: "Passed"
+deliveryFail:
+  message: "Failed"
+deliveryPending:
+  message: "Unverified"
+deliveryReview:
+  message: "Verify delivery"
+deliveryOriginal:
+  message: "Original"
+deliveryAdd:
+  message: "Add state"
+deliveryHistory:
+  message: "Earlier revisions"
+deliverySave:
+  message: "Save results"
+deliveryStale:
+  message: "The design or recipient changed. Reopen to verify."

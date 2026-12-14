@@ -4768,3 +4768,77 @@ searchScopeAll:
   message: "すべて"
 searchEverywhere:
   message: "どこでも検索"
+taskRuleReview:
+  message: "ルールとして確認"
+taskRuleBasis:
+  message: "適用した指示"
+taskRuleScope:
+  message: "新しいタスクへの適用範囲"
+taskRuleGlobal:
+  message: "すべてのホスト"
+taskRuleProject:
+  message: "このプロジェクト"
+taskRuleHost:
+  message: "このホスト"
+taskRuleNew:
+  message: "新規ルール"
+taskRuleBefore:
+  message: "現在のルール"
+taskRuleBody:
+  message: "ルール案"
+taskRuleReason:
+  message: "理由"
+taskRuleAdopt:
+  message: "今後のタスクに適用"
+taskRuleReject:
+  message: "却下"
+taskRuleLater:
+  message: "後で確認"
+taskRuleChanged:
+  message: "ルールが変更されました。選び直して比較してください。"
+taskRuleManage:
+  message: "タスクルール"
+taskRuleDisable:
+  message: "無効にする"
+taskRuleEnable:
+  message: "有効にする"
+taskRepair:
+  message: "関連設定を開く"
+deliveryTask:
+  message: "主なタスク"
+deliveryStop:
+  message: "中断条件"
+deliveryChange:
+  message: "期待する変更"
+deliveryTarget:
+  message: "遷移先"
+deliveryStep:
+  message: "確認手順"
+deliveryDefault:
+  message: "通常"
+deliveryRunning:
+  message: "実行中"
+deliveryFailed:
+  message: "エラー"
+deliveryReadOnly:
+  message: "読み取り専用"
+deliveryEvidence:
+  message: "実測結果またはテスト記録"
+deliveryPass:
+  message: "合格"
+deliveryFail:
+  message: "不合格"
+deliveryPending:
+  message: "未確認"
+deliveryReview:
+  message: "納品を確認"
+deliveryOriginal:
+  message: "原稿"
+deliveryAdd:
+  message: "状態を追加"
+deliveryHistory:
+  message: "以前のバージョン"
+deliverySave:
+  message: "結果を保存"
+deliveryStale:
+  message: "デザインまたは宛先が変わりました。開き直してください。"

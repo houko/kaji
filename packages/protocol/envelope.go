@@ -57,6 +57,7 @@ type ClientCapabilities struct {
 type ServerFeatures struct {
 	ScriptRunTarget     bool `json:"scriptRunTarget,omitempty"`
 	DispatchAttachments bool `json:"dispatchAttachments,omitempty"`
+	TaskRules           bool `json:"taskRules,omitempty"`
 	IdempotentArena     bool `json:"idempotentArena,omitempty"`
 	OwnedSubscriptions  bool `json:"ownedSubscriptions"`
 	DirectorySync       bool `json:"directorySync"`

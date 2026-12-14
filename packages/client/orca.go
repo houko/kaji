@@ -45,6 +45,9 @@ func (c *Client) ListListeningPorts(ctx context.Context, workspaceID, cwd string
 // LaunchArena spins up N isolated Git worktrees + concurrent agents for one prompt.
 func (c *Client) LaunchArena(ctx context.Context, req protocol.ArenaLaunchRequest) (protocol.ArenaLaunchResponse, error) {
 	var out protocol.ArenaLaunchResponse
+	if len(req.Rules) > 0 && !c.ServerInfo().Features.TaskRules {
+		return out, errRulesUnsupported
+	}
 	err := c.Call(ctx, protocol.MsgArenaLaunchReq, req, &out)
 	return out, err
 }

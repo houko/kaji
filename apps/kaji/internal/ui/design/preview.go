@@ -1,7 +1,6 @@
 package design
 
 import (
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -15,7 +14,7 @@ func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g galler
 	colors := ui.ColorsOf(cx)
 	phone := core.NewSignal(cx, d.Kind.GetUntracked() == design.App)
 	run := core.NewSignal(cx, false)
-	confirm := core.NewSignal(cx, false)
+	review := core.NewSignalFunc(cx, (*state.DesignDelivery)(nil), nil)
 	pickerReady := core.NewSignal(cx, false)
 	cx.Effect(func() { g.html.Get(); run.Get(); pickerReady.Set(false) })
 	ready := func() bool { return g.html.Get() != "" && g.problem.Get() == "" }
@@ -65,13 +64,27 @@ func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g galler
 					return core.Text{TestID: "design-picker-ready", ContentFunc: func() string { return locales.DesignPick(cx) }, MaxLines: 1, Style: core.Style{FontSize: 12, FlexShrink: core.Shrink(1)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }}
 				}},
 
-				ui.Button{TestID: "design-implement", Size: ui.SizeSmall, Icon: lucide.ArrowUpRight, LabelFunc: func() string { return locales.DesignImplement(cx) }, TextFunc: func() string {
+				ui.Button{TestID: "design-implement", Size: ui.SizeSmall, Icon: lucide.ArrowUpRight, LabelFunc: func() string {
+					if app.NewDelivery(source, g.html.Get()).Submitted {
+						return locales.DeliveryReview(cx)
+					}
+					return locales.DesignImplement(cx)
+				}, TextFunc: func() string {
 					if wide.Get() {
+						if app.NewDelivery(source, g.html.Get()).Submitted {
+							return locales.DeliveryReview(cx)
+						}
 						return locales.DesignImplement(cx)
 					}
 					return ""
 				},
-					Disabled: func() bool { return !ready() || d.Pending.Get() != "" }, OnPress: func() { confirm.Set(true) }},
+					Disabled: func() bool { return !ready() || d.Pending.Get() != "" }, OnPress: func() {
+						rec := app.NewDelivery(source, g.html.GetUntracked())
+						if !rec.Submitted {
+							rec.Agent = app.SelectedAgentID.GetUntracked()
+						}
+						review.Set(&rec)
+					}},
 			}},
 		core.View{Style: fill, StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} }, Children: []core.Node{
 			core.Show{When: func() bool { return cx.Env().HasWebView() }, Then: func(cx *core.Scope) core.Node {
@@ -112,15 +125,6 @@ func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g galler
 				}}
 		}},
 		core.View{Style: core.Style{Padding: core.Edges{Top: 8, Right: 12, Left: 12}, FlexShrink: core.NoShrink}, Children: []core.Node{compose(cx, app, d, source, ready)}},
-		ui.AlertDialog{TestID: "design-confirm", Open: confirm.Get, TitleFunc: func() string { return locales.DesignConfirm(cx) }, Description: source,
-			OnOpenChange: func(v bool, _ base.Reason) { confirm.Set(v) },
-			Actions: []ui.AlertAction{
-				{TextFunc: func() string { return locales.ActionCancel(cx) }, Role: core.AlertCancel, Variant: ui.ButtonGhost, OnPress: func() { confirm.Set(false) }},
-				{TestID: "design-confirm-implement", TextFunc: func() string { return locales.DesignImplement(cx) }, OnPress: func() {
-					confirm.Set(false)
-					app.SendDesignPrompt(design.Handoff(source))
-					app.ActivePane.Set(state.PaneChat)
-				}},
-			}},
+		deliveryDialog(cx, app, review, g.html.Get),
 	}}
 }

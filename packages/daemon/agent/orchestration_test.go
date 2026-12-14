@@ -579,3 +579,28 @@ func TestLastResponseAndActivityReadTheTimelineTail(t *testing.T) {
 		t.Fatalf("activity does not end with the newest entry: %+v", act)
 	}
 }
+
+func TestTaskRulesPersistAtLaunch(t *testing.T) {
+	mgr, _, st := newOrchestrationManager(t)
+	rules := []protocol.AppliedRule{{ID: "r", Scope: "project", Body: "old", Version: 1, Source: "B#3"}}
+	a, err := mgr.Create(protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "scripted", SystemPrompt: "role", Rules: rules}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules[0].Body = "new"
+	reg := providers.NewRegistry(protocol.DaemonConfig{})
+	sp := newScriptedProvider()
+	reg.Register(sp)
+	restarted, err := NewManager(st, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = restarted.SendMessage(protocol.SendAgentMessageRequest{AgentID: a.ID, Text: "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	waitSettled(t, restarted, a.ID)
+	reqs := sp.requestsFor(a.ID)
+	if len(reqs) != 1 || reqs[0].SystemPrompt != "role\n\nold" || a.Rules[0].Body != "old" {
+		t.Fatalf("wrong revision: %+v", reqs)
+	}
+}

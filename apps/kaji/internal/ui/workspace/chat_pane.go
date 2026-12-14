@@ -504,6 +504,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 										app.NotifyInfo(locales.ChatCopiedResponse(cx))
 									},
 								},
+								ruleReviewButton(cx, app, agentID, itemFn),
 								motion.IconButton{
 									Icon:      lucide.Volume2,
 									Size:      24,
@@ -771,6 +772,9 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 			},
 		}
 		// Error rows never change once appended, so the optional detail line is decided when the row is built.
+		if target := state.RepairSetting(timelineErrorText(cx, itemFn().Item)+" "+timelineErrorDetail(cx, itemFn().Item), ""); target != "" {
+			message = append(message, ui.Button{TestID: "chat-repair", TextFunc: func() string { return locales.TaskRepair(cx) }, Size: ui.SizeSmall, Variant: ui.ButtonGhost, OnPress: func() { app.OpenSetting(target) }})
+		}
 		if timelineErrorDetail(cx, itemFn().Item) != "" {
 			message = append(message, core.Text{
 				ContentFunc: func() string { return timelineErrorDetail(cx, itemFn().Item) },

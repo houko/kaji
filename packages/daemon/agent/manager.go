@@ -282,6 +282,12 @@ func (m *Manager) create(req protocol.CreateAgentRequest, sideChatOf string) (pr
 		}
 		createEnv = env
 	}
+	for _, rule := range req.Config.Rules {
+		if strings.TrimSpace(rule.Body) == "" || rule.Version < 1 {
+			return protocol.AgentSnapshot{}, errors.New("invalid task rule")
+		}
+		req.Config.SystemPrompt = strings.TrimSpace(req.Config.SystemPrompt + "\n\n" + rule.Body)
+	}
 	providerID := req.Config.Provider
 	if providerID == "" {
 		providerID = "demo"
@@ -326,6 +332,7 @@ func (m *Manager) create(req protocol.CreateAgentRequest, sideChatOf string) (pr
 		ParentAgentID:  req.Config.ParentAgentID,
 		Persistence:    req.ResumeFrom,
 		Labels:         req.Config.Labels,
+		Rules:          append([]protocol.AppliedRule(nil), req.Config.Rules...),
 		Epoch:          1,
 		CreatedAt:      time.Now().UTC(),
 		UpdatedAt:      time.Now().UTC(),

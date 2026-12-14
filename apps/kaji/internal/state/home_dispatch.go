@@ -16,6 +16,7 @@ import (
 
 // Only persist explicit composer selections. Provider credentials and environment overrides never belong in a draft.
 type HomeDispatch struct {
+	Rules                                                     []protocol.AppliedRule
 	Attachments                                               []protocol.AgentAttachment
 	Key, HostID, HostName, ProjectID, ProjectName, Path, Text string
 	Provider, Model, Mode, Thinking                           string
@@ -113,7 +114,7 @@ func (h *HomeState) takeDispatch() (HomeDispatch, bool) {
 		return HomeDispatch{}, false
 	}
 	cfg := h.Config.GetUntracked()
-	r := HomeDispatch{Attachments: b.Attachments[key], Key: newIdempotencyKey(protocol.CreationKindWorkspace), HostID: host, HostName: core.Untracked(s.Scope, s.ActiveHostName), ProjectID: p.ID, ProjectName: p.Name, Path: p.Path, Text: text, Provider: cfg.Provider, Model: cfg.Model, Mode: cfg.Mode, Thinking: cfg.ThinkingOption, Count: h.Count.GetUntracked(), Worktree: h.Worktree.GetUntracked(), Stage: protocol.CreationStageWorkspace}
+	r := HomeDispatch{Rules: s.taskRules(p.ID), Attachments: b.Attachments[key], Key: newIdempotencyKey(protocol.CreationKindWorkspace), HostID: host, HostName: core.Untracked(s.Scope, s.ActiveHostName), ProjectID: p.ID, ProjectName: p.Name, Path: p.Path, Text: text, Provider: cfg.Provider, Model: cfg.Model, Mode: cfg.Mode, Thinking: cfg.ThinkingOption, Count: h.Count.GetUntracked(), Worktree: h.Worktree.GetUntracked(), Stage: protocol.CreationStageWorkspace}
 	if r.Count > 1 {
 		all := s.Workspaces.GetUntracked()
 		r.BaseWorkspaceID = projectBaseWorkspace(all, p.Path)
@@ -185,6 +186,51 @@ func (h *HomeState) RestoreDispatch(key string) bool {
 	return true
 }
 
+func RepairSetting(message string, stage protocol.CreationStage) string {
+	msg := strings.ToLower(message)
+	switch {
+	case strings.Contains(msg, "daemon"), strings.Contains(msg, "protocol version"):
+		return "daemon.status"
+	case strings.Contains(msg, "ssh"), strings.Contains(msg, "connection"), strings.Contains(msg, "offline"):
+		return SettingsHosts
+	case strings.Contains(msg, "api key"), strings.Contains(msg, "credentials"), strings.Contains(msg, "provider"), strings.Contains(msg, "login"), strings.Contains(msg, "auth"):
+		return SettingsProviders
+	case strings.Contains(msg, "model"):
+		return SettingsModels
+	case strings.Contains(msg, "worktree"):
+		return SettingsWorktrees
+	case stage == protocol.CreationStageAgent:
+		return SettingsProviders
+	case stage == protocol.CreationStageWorkspace:
+		return SettingsWorktrees
+	}
+	return ""
+}
+func (h *HomeState) Repair(key string) {
+	b, i := h.lookup(key)
+	if i < 0 || h.Running(key) {
+		return
+	}
+	r := b.Records[i]
+	if r.HostID != h.app.ActiveHostID.GetUntracked() {
+		return
+	}
+	if id := r.RepairTarget(); id != "" {
+		h.interaction++
+		h.app.OpenSetting(id)
+	}
+}
+func (r HomeDispatch) RepairTarget() string {
+	if r.Error == "" && len(r.Failures) == 0 {
+		return ""
+	}
+	msg := r.Error
+	for _, f := range r.Failures {
+		msg += " " + f.Error
+	}
+	return RepairSetting(msg, r.Stage)
+}
+
 func (h *HomeState) RetryDispatch(key string) bool {
 	b, i := h.lookup(key)
 	if i < 0 || !h.CanDispatch(b.Records[i]) {
@@ -229,7 +275,7 @@ func (r HomeDispatch) config() protocol.AgentConfig {
 }
 
 func (r HomeDispatch) arena() protocol.ArenaLaunchRequest {
-	req := protocol.ArenaLaunchRequest{Attachments: r.Attachments, IdempotencyKey: r.Key, Cwd: r.Path, Prompt: strings.TrimSpace(r.Text), BaseWorkspaceID: r.BaseWorkspaceID, BaseBranch: r.BaseBranch, Title: r.BaseTitle}
+	req := protocol.ArenaLaunchRequest{Rules: r.Rules, Attachments: r.Attachments, IdempotencyKey: r.Key, Cwd: r.Path, Prompt: strings.TrimSpace(r.Text), BaseWorkspaceID: r.BaseWorkspaceID, BaseBranch: r.BaseBranch, Title: r.BaseTitle}
 	for i := 0; i < r.Count; i++ {
 		req.Slots = append(req.Slots, protocol.ArenaSlot{Provider: r.Provider, Model: r.Model, Mode: r.Mode, ThinkingOption: r.Thinking, Label: "Lane " + string(rune('A'+i)) + " · " + r.Provider})
 	}
@@ -258,6 +304,7 @@ func (h *HomeState) launch(r HomeDispatch, stay bool) {
 				arena, err = cl.LaunchArena(ctx, r.arena())
 			} else {
 				cfg := r.config()
+				cfg.Rules = r.Rules
 				one, err = cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{InitialAttachments: r.Attachments, IdempotencyKey: r.Key, Subscribe: true, ProjectID: r.ProjectID, Cwd: r.Path, CreateWorktree: r.Worktree, InitialAgent: &cfg, InitialPrompt: strings.TrimSpace(r.Text)})
 			}
 			return err

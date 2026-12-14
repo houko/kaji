@@ -1,0 +1,170 @@
+package workspace
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+func scopeName(cx *core.Scope, scope string) string {
+	switch scope {
+	case "project":
+		return locales.TaskRuleProject(cx)
+	case "host":
+		return locales.TaskRuleHost(cx)
+	case "global":
+		return locales.TaskRuleGlobal(cx)
+	}
+	return locales.TaskRuleScope(cx)
+}
+
+func ruleBasis(cx *core.Scope, app *state.AppState, id func() string) core.Node {
+	open := core.NewSignal(cx, false)
+	rules := func() []protocol.AppliedRule {
+		if a := app.Agent(id()); a != nil {
+			return a.Rules
+		}
+		return nil
+	}
+	return core.Show{When: func() bool { return len(rules()) > 0 }, Then: func(cx *core.Scope) core.Node {
+		return core.View{Style: core.Style{Gap: 6, AlignItems: core.AlignStart}, Children: []core.Node{
+			ui.Button{TestID: "task-basis", Size: ui.SizeSmall, Variant: ui.ButtonGhost, TextFunc: func() string { return fmt.Sprintf("%s · %d", locales.TaskRuleBasis(cx), len(rules())) }, OnPress: func() { open.Set(!open.GetUntracked()) }},
+			core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
+				return core.Each(rules, func(r protocol.AppliedRule) string { return r.ID }, func(cx *core.Scope, get func() protocol.AppliedRule, _ func() int) core.Node {
+					return core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
+						ui.Textf(func() string {
+							r := get()
+							return fmt.Sprintf("%s · v%d · %s", scopeName(cx, r.Scope), r.Version, r.Source)
+						}, 12, ui.Medium, ui.ColorsOf(cx).Muted),
+						ui.TextView{MarkdownFunc: func() string { return get().Body }, Selectable: true},
+					}}
+				})
+			}},
+		}}
+	}}
+}
+
+func ruleReviewButton(cx *core.Scope, app *state.AppState, id func() string, row func() protocol.TimelineRow) core.Node {
+	open := core.NewSignal(cx, false)
+	source := func() string { return app.RuleOrigin(id(), row().Sequence) }
+	return core.Group([]core.Node{
+		motion.IconButton{TestID: "rule-review", Size: 24, Icon: lucide.BookOpen, LabelFunc: func() string { return locales.TaskRuleReview(cx) }, OnPress: func() { open.Set(true) }},
+		core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
+			key := source()
+			p, ok := app.Instructions.GetUntracked().Suggestions[key]
+			if !ok {
+				a := app.Agent(id())
+				if a == nil {
+					return core.Group(nil)
+				}
+				p = state.RuleSuggestion{Host: app.ActiveHostID.GetUntracked(), Project: a.ProjectID, Source: key, Reason: row().Item.Text}
+				if p.Project == "" {
+					for _, w := range app.Workspaces.GetUntracked() {
+						if w.ID == a.WorkspaceID {
+							p.Project = w.ProjectID
+						}
+					}
+				}
+			}
+			return RuleDialog(cx, app, p, func() { open.Set(false) })
+		}},
+	})
+}
+
+func RuleDialog(cx *core.Scope, app *state.AppState, p state.RuleSuggestion, close func()) core.Node {
+	colors := ui.ColorsOf(cx)
+	reason, body := core.NewSignal(cx, p.Reason), core.NewSignal(cx, p.Body)
+	scope, ruleID := core.NewSignal(cx, p.Scope), core.NewSignal(cx, p.RuleID)
+	stale := core.NewSignal(cx, false)
+	value := func() state.RuleSuggestion {
+		v := p
+		v.Scope = scope.GetUntracked()
+		v.RuleID = ruleID.GetUntracked()
+		v.Reason = reason.GetUntracked()
+		v.Body = body.GetUntracked()
+		return v
+	}
+	save := func() {
+		if app.SaveSuggestion(value()) {
+			close()
+		}
+	}
+	current := func() state.ScopedRule {
+		for _, r := range app.Instructions.Get().Rules {
+			if r.ID == ruleID.Get() {
+				return r
+			}
+		}
+		return state.ScopedRule{}
+	}
+	return ui.Dialog{TestID: "rule-dialog", Open: func() bool { return true }, TitleFunc: func() string { return locales.TaskRuleReview(cx) }, OnOpenChange: func(on bool, _ base.Reason) {
+		if !on {
+			save()
+		}
+	},
+		StyleFunc: func() core.Style {
+			return core.Style{Width: core.Pt(570), MaxWidth: core.Pct(100), MinWidth: core.Pt(0)}
+		},
+		Children: []core.Node{
+			core.Scroll{Style: core.Style{MaxHeight: core.Pt(440)}, Children: []core.Node{core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
+				ui.Textf(func() string { return locales.TaskRuleReason(cx) }, 12, ui.Medium, colors.Muted),
+				ruleText(cx, "rule-reason", reason, locales.TaskRuleReason),
+				ui.Select[string]{TestID: "rule-scope", Value: scope.Get, LabelFunc: func() string { return locales.TaskRuleScope(cx) }, OptionsFunc: func() []ui.Option[string] {
+					opts := []ui.Option[string]{{Value: "", Label: locales.TaskRuleScope(cx)}}
+					for _, sc := range []string{"project", "host", "global"} {
+						if sc != "project" || p.Project != "" {
+							opts = append(opts, ui.Option[string]{TestID: "rule-scope-" + sc, Value: sc, Label: scopeName(cx, sc)})
+						}
+					}
+					return opts
+				}, OnChange: func(sc string) { scope.Set(sc); ruleID.Set(""); p.Version = 0; stale.Set(false) }},
+				ui.Select[string]{TestID: "rule-destination", Value: ruleID.Get, LabelFunc: func() string { return locales.TaskRuleManage(cx) }, OptionsFunc: func() []ui.Option[string] {
+					opts := []ui.Option[string]{{Value: "", Label: locales.TaskRuleNew(cx)}}
+					for _, r := range app.Instructions.Get().Rules {
+						if !r.Disabled && r.Scope == scope.Get() && (r.Scope == "global" || r.Host == p.Host && (r.Scope == "host" || r.Project == p.Project)) {
+							opts = append(opts, ui.Option[string]{Value: r.ID, Label: fmt.Sprintf("v%d · %.42s", r.Version, r.Body)})
+						}
+					}
+					return opts
+				}, OnChange: func(id string) { ruleID.Set(id); p.Version = current().Version; stale.Set(false) }},
+				core.Show{When: func() bool { return ruleID.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+					return ui.Textf(func() string { return locales.TaskRuleBefore(cx) + "  − " + current().Body }, 13, ui.Regular, colors.Muted)
+				}},
+				ui.Textf(func() string { return locales.TaskRuleBody(cx) + "  +" }, 12, ui.Medium, colors.Text),
+				ruleText(cx, "rule-body", body, locales.TaskRuleBody),
+				core.Show{When: stale.Get, Then: func(cx *core.Scope) core.Node {
+					return ui.Textf(func() string { return locales.TaskRuleChanged(cx) }, 12, ui.Medium, colors.Text)
+				}},
+			}}}},
+			core.View{Style: core.Style{Direction: core.Row, Gap: 6, Wrap: core.Wrap}, Children: []core.Node{
+				ui.Button{TestID: "rule-reject", Variant: ui.ButtonGhost, TextFunc: func() string { return locales.TaskRuleReject(cx) }, OnPress: func() {
+					if _, ok := app.Instructions.GetUntracked().Suggestions[p.Source]; !ok || app.ReviewSuggestion(p.Source, false) {
+						close()
+					}
+				}},
+				ui.Button{TestID: "rule-later", Variant: ui.ButtonOutline, TextFunc: func() string { return locales.TaskRuleLater(cx) }, OnPress: save},
+				ui.Button{TestID: "rule-adopt", TextFunc: func() string { return locales.TaskRuleAdopt(cx) }, Disabled: func() bool {
+					return strings.TrimSpace(body.Get()) == "" || strings.TrimSpace(reason.Get()) == "" || scope.Get() == ""
+				}, OnPress: func() {
+					if app.SaveSuggestion(value()) && app.ReviewSuggestion(p.Source, true) {
+						close()
+					} else {
+						stale.Set(true)
+					}
+				}},
+			}},
+		}}
+}
+
+func ruleText(cx *core.Scope, id string, s *core.Signal[string], label func(*core.Scope) string) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.Input{TestID: id, Value: s.Get, OnChange: s.Set, LabelFunc: func() string { return label(cx) }, Multiline: true, Style: core.Style{Height: core.Pt(84), Padding: core.All(8), CornerRadius: 7, FontSize: 14, TextAlignVertical: core.TextAlignVerticalTop}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text(), Background: colors.Inset()} }}
+}

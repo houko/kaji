@@ -99,6 +99,22 @@ func Design(t *testing.T) {
 	}
 	app.Press("id:design-implement")
 	app.WaitFor("id:design-confirm-implement", 3*time.Second)
+	if !app.Find("id:design-confirm-implement").Props.Disabled {
+		t.Fatal("incomplete delivery accepted")
+	}
+	app.Type("id:delivery-task", "Plan a coastal walk")
+	app.Type("id:delivery-stop", "No departures")
+	app.Type("id:delivery-change", "Show departures")
+	app.Type("id:delivery-target", "Itinerary")
+	app.Type("id:delivery-step", "Select a walk")
+	app.Press("id:delivery-state-failure")
+	app.Type("id:delivery-change", "Keep the selected walk")
+	app.Type("id:delivery-target", "Retry")
+	app.Type("id:delivery-step", "Disconnect and retry")
+	app.Settle()
+	if !fixture.Headless() {
+		app.Screenshot("design-review")
+	}
 	app.Press("id:design-confirm-implement")
 	app.WaitFor("id:agent-composer", 5*time.Second)
 }
