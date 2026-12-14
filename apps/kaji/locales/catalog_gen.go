@@ -5,7 +5,10 @@ package locales
 import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/i18n"
+	"maps"
 	"strings"
+	"sync"
+	"sync/atomic"
 )
 
 // Source is the language the messages are written in.
@@ -728,7 +731,9 @@ type Translation struct {
 	RemoteDesktopBeingControlledBy    func(name string) string
 }
 
-var supplied = map[string]Translation{}
+var supplyMu sync.Mutex
+
+var supplied atomic.Pointer[map[string]Translation]
 
 // The indexes of the messages without arguments in the tables.
 const (
@@ -5146,7 +5151,7 @@ func texts(lang string) *i18n.Texts {
 
 // suppliedTexts are the messages without arguments other packages
 // supply, by language and index.
-var suppliedTexts = map[string]*[numTexts]string{}
+var suppliedTexts atomic.Pointer[map[string]*[numTexts]string]
 
 // text says the message without arguments at i in the language of msgs,
 // else of the languages it falls back to, else of the source.
@@ -5156,9 +5161,12 @@ func (msgs Messages) text(i int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, textsEn.At(i))
 	}
+	st := suppliedTexts.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if t := suppliedTexts[lang]; t != nil && t[i] != "" {
-			return t[i]
+		if st != nil {
+			if t := (*st)[lang]; t != nil && t[i] != "" {
+				return t[i]
+			}
 		}
 		if lang == "" {
 			return textsEn.At(i)
@@ -5183,19 +5191,32 @@ func textFor(cx *core.Scope, i int) string {
 // nsgo writes the calls, in the package that supplies them, which runs
 // them as it initializes.
 func Supply(lang string, t Translation) {
+	supplyMu.Lock()
+	defer supplyMu.Unlock()
 	if len(t.Texts) > 0 {
-		st := suppliedTexts[lang]
-		if st == nil {
-			st = new([numTexts]string)
-			suppliedTexts[lang] = st
+		next := map[string]*[numTexts]string{}
+		if old := suppliedTexts.Load(); old != nil {
+			next = make(map[string]*[numTexts]string, len(*old)+1)
+			maps.Copy(next, *old)
+		}
+		var st [numTexts]string
+		if prev := next[lang]; prev != nil {
+			st = *prev
 		}
 		for i, key := range keyOfText {
 			if s, ok := t.Texts[key]; ok {
 				st[i] = s
 			}
 		}
+		next[lang] = &st
+		suppliedTexts.Store(&next)
 	}
-	s := supplied[lang]
+	next := map[string]Translation{}
+	if old := supplied.Load(); old != nil {
+		next = make(map[string]Translation, len(*old)+1)
+		maps.Copy(next, *old)
+	}
+	s := next[lang]
 	if t.HostSwitched != nil {
 		s.HostSwitched = t.HostSwitched
 	}
@@ -6204,7 +6225,8 @@ func Supply(lang string, t Translation) {
 	if t.RemoteDesktopBeingControlledBy != nil {
 		s.RemoteDesktopBeingControlledBy = t.RemoteDesktopBeingControlledBy
 	}
-	supplied[lang] = s
+	next[lang] = s
+	supplied.Store(&next)
 	Catalog.Add(lang)
 }
 
@@ -6471,9 +6493,12 @@ func (msgs Messages) HostSwitched(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HostSwitched(name))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].HostSwitched; f != nil {
-			return f(name)
+		if s != nil {
+			if f := (*s)[lang].HostSwitched; f != nil {
+				return f(name)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -6523,9 +6548,12 @@ func (msgs Messages) MachineLoad(value string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MachineLoad(value))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].MachineLoad; f != nil {
-			return f(value)
+		if s != nil {
+			if f := (*s)[lang].MachineLoad; f != nil {
+				return f(value)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -6547,9 +6575,12 @@ func (msgs Messages) MachineCPU(value string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MachineCPU(value))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].MachineCPU; f != nil {
-			return f(value)
+		if s != nil {
+			if f := (*s)[lang].MachineCPU; f != nil {
+				return f(value)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -6573,9 +6604,12 @@ func (msgs Messages) MachineMemory(available string, total string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MachineMemory(available, total))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].MachineMemory; f != nil {
-			return f(available, total)
+		if s != nil {
+			if f := (*s)[lang].MachineMemory; f != nil {
+				return f(available, total)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -6597,9 +6631,12 @@ func (msgs Messages) MachineDisk(free string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MachineDisk(free))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].MachineDisk; f != nil {
-			return f(free)
+		if s != nil {
+			if f := (*s)[lang].MachineDisk; f != nil {
+				return f(free)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -6628,9 +6665,12 @@ func (msgs Messages) MachineIdle(duration string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MachineIdle(duration))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].MachineIdle; f != nil {
-			return f(duration)
+		if s != nil {
+			if f := (*s)[lang].MachineIdle; f != nil {
+				return f(duration)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -6654,9 +6694,12 @@ func (msgs Messages) MachineAgentsRunning(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MachineAgentsRunning(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].MachineAgentsRunning; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].MachineAgentsRunning; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -6897,9 +6940,12 @@ func (msgs Messages) AgentForked(title string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentForked(title))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentForked; f != nil {
-			return f(title)
+		if s != nil {
+			if f := (*s)[lang].AgentForked; f != nil {
+				return f(title)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -6937,9 +6983,12 @@ func (msgs Messages) TitleRegenerateConfirmTitle(title string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TitleRegenerateConfirmTitle(title))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].TitleRegenerateConfirmTitle; f != nil {
-			return f(title)
+		if s != nil {
+			if f := (*s)[lang].TitleRegenerateConfirmTitle; f != nil {
+				return f(title)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7009,9 +7058,12 @@ func (msgs Messages) AgentMoveHostOffline(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveHostOffline(name))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentMoveHostOffline; f != nil {
-			return f(name)
+		if s != nil {
+			if f := (*s)[lang].AgentMoveHostOffline; f != nil {
+				return f(name)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7068,9 +7120,12 @@ func (msgs Messages) AgentMoveFiles(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveFiles(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentMoveFiles; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].AgentMoveFiles; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7113,9 +7168,12 @@ func (msgs Messages) AgentMoveCommits(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveCommits(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentMoveCommits; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].AgentMoveCommits; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7159,9 +7217,12 @@ func (msgs Messages) AgentMoveProject(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveProject(name))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentMoveProject; f != nil {
-			return f(name)
+		if s != nil {
+			if f := (*s)[lang].AgentMoveProject; f != nil {
+				return f(name)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7183,9 +7244,12 @@ func (msgs Messages) AgentMoveSkipped(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveSkipped(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentMoveSkipped; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].AgentMoveSkipped; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7231,9 +7295,12 @@ func (msgs Messages) AgentMoveAddProject(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveAddProject(host))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentMoveAddProject; f != nil {
-			return f(host)
+		if s != nil {
+			if f := (*s)[lang].AgentMoveAddProject; f != nil {
+				return f(host)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7255,9 +7322,12 @@ func (msgs Messages) AgentMoveStartMove(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveStartMove(host))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentMoveStartMove; f != nil {
-			return f(host)
+		if s != nil {
+			if f := (*s)[lang].AgentMoveStartMove; f != nil {
+				return f(host)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7279,9 +7349,12 @@ func (msgs Messages) AgentMoveStartCopy(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveStartCopy(host))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentMoveStartCopy; f != nil {
-			return f(host)
+		if s != nil {
+			if f := (*s)[lang].AgentMoveStartCopy; f != nil {
+				return f(host)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7310,9 +7383,12 @@ func (msgs Messages) AgentMoveSending(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveSending(host))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentMoveSending; f != nil {
-			return f(host)
+		if s != nil {
+			if f := (*s)[lang].AgentMoveSending; f != nil {
+				return f(host)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7334,9 +7410,12 @@ func (msgs Messages) AgentMoveImporting(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveImporting(host))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentMoveImporting; f != nil {
-			return f(host)
+		if s != nil {
+			if f := (*s)[lang].AgentMoveImporting; f != nil {
+				return f(host)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7360,9 +7439,12 @@ func (msgs Messages) AgentMoveProgress(sent string, total string, rate string) s
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveProgress(sent, total, rate))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentMoveProgress; f != nil {
-			return f(sent, total, rate)
+		if s != nil {
+			if f := (*s)[lang].AgentMoveProgress; f != nil {
+				return f(sent, total, rate)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7384,9 +7466,12 @@ func (msgs Messages) AgentMoveDone(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveDone(host))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentMoveDone; f != nil {
-			return f(host)
+		if s != nil {
+			if f := (*s)[lang].AgentMoveDone; f != nil {
+				return f(host)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7410,9 +7495,12 @@ func (msgs Messages) AgentMoveDoneBranch(branch string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveDoneBranch(branch))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentMoveDoneBranch; f != nil {
-			return f(branch)
+		if s != nil {
+			if f := (*s)[lang].AgentMoveDoneBranch; f != nil {
+				return f(branch)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7455,9 +7543,12 @@ func (msgs Messages) AgentMoveOpen(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveOpen(host))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentMoveOpen; f != nil {
-			return f(host)
+		if s != nil {
+			if f := (*s)[lang].AgentMoveOpen; f != nil {
+				return f(host)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7495,9 +7586,12 @@ func (msgs Messages) AgentMoveBlockMoved(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveBlockMoved(host))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentMoveBlockMoved; f != nil {
-			return f(host)
+		if s != nil {
+			if f := (*s)[lang].AgentMoveBlockMoved; f != nil {
+				return f(host)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7560,9 +7654,12 @@ func (msgs Messages) AgentMoveBlockTooLarge(size string, limit string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveBlockTooLarge(size, limit))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentMoveBlockTooLarge; f != nil {
-			return f(size, limit)
+		if s != nil {
+			if f := (*s)[lang].AgentMoveBlockTooLarge; f != nil {
+				return f(size, limit)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7586,9 +7683,12 @@ func (msgs Messages) AgentMoveBlockTooManyFiles(files string, limit string) stri
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveBlockTooManyFiles(files, limit))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentMoveBlockTooManyFiles; f != nil {
-			return f(files, limit)
+		if s != nil {
+			if f := (*s)[lang].AgentMoveBlockTooManyFiles; f != nil {
+				return f(files, limit)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7612,9 +7712,12 @@ func (msgs Messages) AgentMoveBlockHostOffline(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveBlockHostOffline(host))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentMoveBlockHostOffline; f != nil {
-			return f(host)
+		if s != nil {
+			if f := (*s)[lang].AgentMoveBlockHostOffline; f != nil {
+				return f(host)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7638,9 +7741,12 @@ func (msgs Messages) AgentMoveBlockProviderMissing(provider string, host string)
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveBlockProviderMissing(provider, host))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentMoveBlockProviderMissing; f != nil {
-			return f(provider, host)
+		if s != nil {
+			if f := (*s)[lang].AgentMoveBlockProviderMissing; f != nil {
+				return f(provider, host)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7664,9 +7770,12 @@ func (msgs Messages) AgentMoveBlockProjectMissing(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveBlockProjectMissing(host))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentMoveBlockProjectMissing; f != nil {
-			return f(host)
+		if s != nil {
+			if f := (*s)[lang].AgentMoveBlockProjectMissing; f != nil {
+				return f(host)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7690,9 +7799,12 @@ func (msgs Messages) AgentMoveBlockBranchDiverged(branch string, host string) st
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveBlockBranchDiverged(branch, host))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentMoveBlockBranchDiverged; f != nil {
-			return f(branch, host)
+		if s != nil {
+			if f := (*s)[lang].AgentMoveBlockBranchDiverged; f != nil {
+				return f(branch, host)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7714,9 +7826,12 @@ func (msgs Messages) AgentMovedBanner(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMovedBanner(host))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentMovedBanner; f != nil {
-			return f(host)
+		if s != nil {
+			if f := (*s)[lang].AgentMovedBanner; f != nil {
+				return f(host)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7740,9 +7855,12 @@ func (msgs Messages) AgentMoveProposalMove(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveProposalMove(host))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentMoveProposalMove; f != nil {
-			return f(host)
+		if s != nil {
+			if f := (*s)[lang].AgentMoveProposalMove; f != nil {
+				return f(host)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7766,9 +7884,12 @@ func (msgs Messages) AgentMoveProposalCopy(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentMoveProposalCopy(host))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentMoveProposalCopy; f != nil {
-			return f(host)
+		if s != nil {
+			if f := (*s)[lang].AgentMoveProposalCopy; f != nil {
+				return f(host)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7813,9 +7934,12 @@ func (msgs Messages) WorkspaceMirrorSource(workspace string, host string) string
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceMirrorSource(workspace, host))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].WorkspaceMirrorSource; f != nil {
-			return f(workspace, host)
+		if s != nil {
+			if f := (*s)[lang].WorkspaceMirrorSource; f != nil {
+				return f(workspace, host)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7871,9 +7995,12 @@ func (msgs Messages) WorkspaceMirrorBranch(branch string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceMirrorBranch(branch))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].WorkspaceMirrorBranch; f != nil {
-			return f(branch)
+		if s != nil {
+			if f := (*s)[lang].WorkspaceMirrorBranch; f != nil {
+				return f(branch)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7938,9 +8065,12 @@ func (msgs Messages) WorkspaceMirrorTo(dir string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceMirrorTo(dir))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].WorkspaceMirrorTo; f != nil {
-			return f(dir)
+		if s != nil {
+			if f := (*s)[lang].WorkspaceMirrorTo; f != nil {
+				return f(dir)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -7964,9 +8094,12 @@ func (msgs Messages) WorkspaceMirrorFrom(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceMirrorFrom(host))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].WorkspaceMirrorFrom; f != nil {
-			return f(host)
+		if s != nil {
+			if f := (*s)[lang].WorkspaceMirrorFrom; f != nil {
+				return f(host)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -8041,9 +8174,12 @@ func (msgs Messages) WorkspaceMirrorPauseSourceOffline(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceMirrorPauseSourceOffline(host))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].WorkspaceMirrorPauseSourceOffline; f != nil {
-			return f(host)
+		if s != nil {
+			if f := (*s)[lang].WorkspaceMirrorPauseSourceOffline; f != nil {
+				return f(host)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -8110,9 +8246,12 @@ func (msgs Messages) WorkspaceMirrorStopRestore(branch string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceMirrorStopRestore(branch))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].WorkspaceMirrorStopRestore; f != nil {
-			return f(branch)
+		if s != nil {
+			if f := (*s)[lang].WorkspaceMirrorStopRestore; f != nil {
+				return f(branch)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -8150,9 +8289,12 @@ func (msgs Messages) WorkspaceBoardStatus(status string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceBoardStatus(status))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].WorkspaceBoardStatus; f != nil {
-			return f(status)
+		if s != nil {
+			if f := (*s)[lang].WorkspaceBoardStatus; f != nil {
+				return f(status)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -8195,9 +8337,12 @@ func (msgs Messages) WorkspaceStatusMore(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceStatusMore(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].WorkspaceStatusMore; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].WorkspaceStatusMore; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -8244,9 +8389,12 @@ func (msgs Messages) WorkspaceAutomations(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceAutomations(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].WorkspaceAutomations; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].WorkspaceAutomations; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -8321,9 +8469,12 @@ func (msgs Messages) AgentPRUnresolvedThreads(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentPRUnresolvedThreads(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentPRUnresolvedThreads; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].AgentPRUnresolvedThreads; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -8390,9 +8541,12 @@ func (msgs Messages) AgentPRFailureCLIMissing(cli string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentPRFailureCLIMissing(cli))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentPRFailureCLIMissing; f != nil {
-			return f(cli)
+		if s != nil {
+			if f := (*s)[lang].AgentPRFailureCLIMissing; f != nil {
+				return f(cli)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -8416,9 +8570,12 @@ func (msgs Messages) AgentPRFailureNotAuthenticated(command string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentPRFailureNotAuthenticated(command))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentPRFailureNotAuthenticated; f != nil {
-			return f(command)
+		if s != nil {
+			if f := (*s)[lang].AgentPRFailureNotAuthenticated; f != nil {
+				return f(command)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -8481,9 +8638,12 @@ func (msgs Messages) AgentWorkingFor(duration string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentWorkingFor(duration))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentWorkingFor; f != nil {
-			return f(duration)
+		if s != nil {
+			if f := (*s)[lang].AgentWorkingFor; f != nil {
+				return f(duration)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -8505,9 +8665,12 @@ func (msgs Messages) AgentWorkedFor(duration string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentWorkedFor(duration))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentWorkedFor; f != nil {
-			return f(duration)
+		if s != nil {
+			if f := (*s)[lang].AgentWorkedFor; f != nil {
+				return f(duration)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -8533,9 +8696,12 @@ func (msgs Messages) AgentTurnStalled(minutes string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentTurnStalled(minutes))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentTurnStalled; f != nil {
-			return f(minutes)
+		if s != nil {
+			if f := (*s)[lang].AgentTurnStalled; f != nil {
+				return f(minutes)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -8561,9 +8727,12 @@ func (msgs Messages) AgentTurnStalledTools(tools string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentTurnStalledTools(tools))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentTurnStalledTools; f != nil {
-			return f(tools)
+		if s != nil {
+			if f := (*s)[lang].AgentTurnStalledTools; f != nil {
+				return f(tools)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -8589,9 +8758,12 @@ func (msgs Messages) TurnLimitTimeNotice(left string, limit string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitTimeNotice(left, limit))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].TurnLimitTimeNotice; f != nil {
-			return f(left, limit)
+		if s != nil {
+			if f := (*s)[lang].TurnLimitTimeNotice; f != nil {
+				return f(left, limit)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -8617,9 +8789,12 @@ func (msgs Messages) TurnLimitCostNotice(left string, limit string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitCostNotice(left, limit))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].TurnLimitCostNotice; f != nil {
-			return f(left, limit)
+		if s != nil {
+			if f := (*s)[lang].TurnLimitCostNotice; f != nil {
+				return f(left, limit)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -8643,9 +8818,12 @@ func (msgs Messages) TurnLimitTimeStopped(minutes string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitTimeStopped(minutes))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].TurnLimitTimeStopped; f != nil {
-			return f(minutes)
+		if s != nil {
+			if f := (*s)[lang].TurnLimitTimeStopped; f != nil {
+				return f(minutes)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -8669,9 +8847,12 @@ func (msgs Messages) TurnLimitCostStopped(amount string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitCostStopped(amount))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].TurnLimitCostStopped; f != nil {
-			return f(amount)
+		if s != nil {
+			if f := (*s)[lang].TurnLimitCostStopped; f != nil {
+				return f(amount)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -8693,9 +8874,12 @@ func (msgs Messages) TurnLimitCostCap(amount string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitCostCap(amount))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].TurnLimitCostCap; f != nil {
-			return f(amount)
+		if s != nil {
+			if f := (*s)[lang].TurnLimitCostCap; f != nil {
+				return f(amount)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -8719,9 +8903,12 @@ func (msgs Messages) TurnLimitBudgetTurns(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitBudgetTurns(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].TurnLimitBudgetTurns; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].TurnLimitBudgetTurns; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -8770,9 +8957,12 @@ func (msgs Messages) TurnLimitBudgetTokens(tokens string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitBudgetTokens(tokens))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].TurnLimitBudgetTokens; f != nil {
-			return f(tokens)
+		if s != nil {
+			if f := (*s)[lang].TurnLimitBudgetTokens; f != nil {
+				return f(tokens)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -8796,9 +8986,12 @@ func (msgs Messages) TurnLimitBudgetCost(amount string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitBudgetCost(amount))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].TurnLimitBudgetCost; f != nil {
-			return f(amount)
+		if s != nil {
+			if f := (*s)[lang].TurnLimitBudgetCost; f != nil {
+				return f(amount)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -8978,9 +9171,12 @@ func (msgs Messages) ComposerQueuedCount(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerQueuedCount(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ComposerQueuedCount; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].ComposerQueuedCount; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -9060,9 +9256,12 @@ func (msgs Messages) AttentionOption(n string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AttentionOption(n))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AttentionOption; f != nil {
-			return f(n)
+		if s != nil {
+			if f := (*s)[lang].AttentionOption; f != nil {
+				return f(n)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -9107,9 +9306,12 @@ func (msgs Messages) AttentionNextWorkspace(title string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AttentionNextWorkspace(title))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AttentionNextWorkspace; f != nil {
-			return f(title)
+		if s != nil {
+			if f := (*s)[lang].AttentionNextWorkspace; f != nil {
+				return f(title)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -9193,9 +9395,12 @@ func (msgs Messages) AutoReviewAllowed(tool string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AutoReviewAllowed(tool))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AutoReviewAllowed; f != nil {
-			return f(tool)
+		if s != nil {
+			if f := (*s)[lang].AutoReviewAllowed; f != nil {
+				return f(tool)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -9217,9 +9422,12 @@ func (msgs Messages) AutoReviewBlocked(tool string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AutoReviewBlocked(tool))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AutoReviewBlocked; f != nil {
-			return f(tool)
+		if s != nil {
+			if f := (*s)[lang].AutoReviewBlocked; f != nil {
+				return f(tool)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -9254,9 +9462,12 @@ func (msgs Messages) PluginPermissionAllowed(plugin string, tool string) string 
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PluginPermissionAllowed(plugin, tool))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].PluginPermissionAllowed; f != nil {
-			return f(plugin, tool)
+		if s != nil {
+			if f := (*s)[lang].PluginPermissionAllowed; f != nil {
+				return f(plugin, tool)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -9280,9 +9491,12 @@ func (msgs Messages) PluginPermissionBlocked(plugin string, tool string) string 
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PluginPermissionBlocked(plugin, tool))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].PluginPermissionBlocked; f != nil {
-			return f(plugin, tool)
+		if s != nil {
+			if f := (*s)[lang].PluginPermissionBlocked; f != nil {
+				return f(plugin, tool)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -9306,9 +9520,12 @@ func (msgs Messages) PromptCanceledByPlugin(plugin string, reason string) string
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PromptCanceledByPlugin(plugin, reason))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].PromptCanceledByPlugin; f != nil {
-			return f(plugin, reason)
+		if s != nil {
+			if f := (*s)[lang].PromptCanceledByPlugin; f != nil {
+				return f(plugin, reason)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -9332,9 +9549,12 @@ func (msgs Messages) PromptCanceledByPluginNoReason(plugin string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PromptCanceledByPluginNoReason(plugin))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].PromptCanceledByPluginNoReason; f != nil {
-			return f(plugin)
+		if s != nil {
+			if f := (*s)[lang].PromptCanceledByPluginNoReason; f != nil {
+				return f(plugin)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -9565,9 +9785,12 @@ func (msgs Messages) DiffNotesClearDescription(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DiffNotesClearDescription(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DiffNotesClearDescription; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].DiffNotesClearDescription; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -9614,9 +9837,12 @@ func (msgs Messages) DiffComments(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DiffComments(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DiffComments; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].DiffComments; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -9726,9 +9952,12 @@ func (msgs Messages) DiffSendTo(agent string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DiffSendTo(agent))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DiffSendTo; f != nil {
-			return f(agent)
+		if s != nil {
+			if f := (*s)[lang].DiffSendTo; f != nil {
+				return f(agent)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -9794,9 +10023,12 @@ func (msgs Messages) GitPRThreadsUnresolved(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitPRThreadsUnresolved(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitPRThreadsUnresolved; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].GitPRThreadsUnresolved; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -9904,9 +10136,12 @@ func (msgs Messages) ReviewProgress(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ReviewProgress(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ReviewProgress; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].ReviewProgress; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -9953,9 +10188,12 @@ func (msgs Messages) ReviewSummary(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ReviewSummary(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ReviewSummary; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].ReviewSummary; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -10002,9 +10240,12 @@ func (msgs Messages) ReviewSummaryErrors(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ReviewSummaryErrors(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ReviewSummaryErrors; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].ReviewSummaryErrors; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -10199,9 +10440,12 @@ func (msgs Messages) GitChecksFailedCount(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitChecksFailedCount(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitChecksFailedCount; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].GitChecksFailedCount; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -10252,9 +10496,12 @@ func (msgs Messages) GitChecksRunningCount(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitChecksRunningCount(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitChecksRunningCount; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].GitChecksRunningCount; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -10305,9 +10552,12 @@ func (msgs Messages) GitChecksPassedCount(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitChecksPassedCount(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitChecksPassedCount; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].GitChecksPassedCount; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -10932,9 +11182,12 @@ func (msgs Messages) SettingsProviderCustomInvalid(error_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsProviderCustomInvalid(error_))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SettingsProviderCustomInvalid; f != nil {
-			return f(error_)
+		if s != nil {
+			if f := (*s)[lang].SettingsProviderCustomInvalid; f != nil {
+				return f(error_)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -11065,9 +11318,12 @@ func (msgs Messages) PairDeviceHost(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PairDeviceHost(host))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].PairDeviceHost; f != nil {
-			return f(host)
+		if s != nil {
+			if f := (*s)[lang].PairDeviceHost; f != nil {
+				return f(host)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -11284,9 +11540,12 @@ func (msgs Messages) SettingsVersionDevelopment(version string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsVersionDevelopment(version))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SettingsVersionDevelopment; f != nil {
-			return f(version)
+		if s != nil {
+			if f := (*s)[lang].SettingsVersionDevelopment; f != nil {
+				return f(version)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -11455,9 +11714,12 @@ func (msgs Messages) ResourcesProcesses(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ResourcesProcesses(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ResourcesProcesses; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].ResourcesProcesses; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -11495,9 +11757,12 @@ func (msgs Messages) ResourcesEndTitle(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ResourcesEndTitle(name))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ResourcesEndTitle; f != nil {
-			return f(name)
+		if s != nil {
+			if f := (*s)[lang].ResourcesEndTitle; f != nil {
+				return f(name)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -11726,9 +11991,12 @@ func (msgs Messages) ProfileApplied(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProfileApplied(name))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ProfileApplied; f != nil {
-			return f(name)
+		if s != nil {
+			if f := (*s)[lang].ProfileApplied; f != nil {
+				return f(name)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -11918,9 +12186,12 @@ func (msgs Messages) PushTestSent(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PushTestSent(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].PushTestSent; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].PushTestSent; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -12081,9 +12352,12 @@ func (msgs Messages) SearchChatsWarnUnknownField(token string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SearchChatsWarnUnknownField(token))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SearchChatsWarnUnknownField; f != nil {
-			return f(token)
+		if s != nil {
+			if f := (*s)[lang].SearchChatsWarnUnknownField; f != nil {
+				return f(token)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -12107,9 +12381,12 @@ func (msgs Messages) SearchChatsWarnInvalid(token string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SearchChatsWarnInvalid(token))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SearchChatsWarnInvalid; f != nil {
-			return f(token)
+		if s != nil {
+			if f := (*s)[lang].SearchChatsWarnInvalid; f != nil {
+				return f(token)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -12211,9 +12488,12 @@ func (msgs Messages) ContentSearchSummary(results int, files int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ContentSearchSummary(results, files))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ContentSearchSummary; f != nil {
-			return f(results, files)
+		if s != nil {
+			if f := (*s)[lang].ContentSearchSummary; f != nil {
+				return f(results, files)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -12255,9 +12535,12 @@ func (msgs Messages) ContentSearchSummaryTruncated(results int, files int) strin
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ContentSearchSummaryTruncated(results, files))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ContentSearchSummaryTruncated; f != nil {
-			return f(results, files)
+		if s != nil {
+			if f := (*s)[lang].ContentSearchSummaryTruncated; f != nil {
+				return f(results, files)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -12437,9 +12720,12 @@ func (msgs Messages) QuestionRemoveAttachment(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.QuestionRemoveAttachment(name))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].QuestionRemoveAttachment; f != nil {
-			return f(name)
+		if s != nil {
+			if f := (*s)[lang].QuestionRemoveAttachment; f != nil {
+				return f(name)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -12463,9 +12749,12 @@ func (msgs Messages) QuestionAttachmentLimit(count string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.QuestionAttachmentLimit(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].QuestionAttachmentLimit; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].QuestionAttachmentLimit; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -12696,9 +12985,12 @@ func (msgs Messages) ComposerHandedOff(provider string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerHandedOff(provider))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ComposerHandedOff; f != nil {
-			return f(provider)
+		if s != nil {
+			if f := (*s)[lang].ComposerHandedOff; f != nil {
+				return f(provider)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -12720,9 +13012,12 @@ func (msgs Messages) ComposerModeSet(mode string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerModeSet(mode))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ComposerModeSet; f != nil {
-			return f(mode)
+		if s != nil {
+			if f := (*s)[lang].ComposerModeSet; f != nil {
+				return f(mode)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -12744,9 +13039,12 @@ func (msgs Messages) SlashCommandRan(command string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SlashCommandRan(command))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SlashCommandRan; f != nil {
-			return f(command)
+		if s != nil {
+			if f := (*s)[lang].SlashCommandRan; f != nil {
+				return f(command)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -12809,9 +13107,12 @@ func (msgs Messages) VoiceAudioInvalid(error_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.VoiceAudioInvalid(error_))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].VoiceAudioInvalid; f != nil {
-			return f(error_)
+		if s != nil {
+			if f := (*s)[lang].VoiceAudioInvalid; f != nil {
+				return f(error_)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -12835,9 +13136,12 @@ func (msgs Messages) VoicePlaybackFailed(error_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.VoicePlaybackFailed(error_))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].VoicePlaybackFailed; f != nil {
-			return f(error_)
+		if s != nil {
+			if f := (*s)[lang].VoicePlaybackFailed; f != nil {
+				return f(error_)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -12928,9 +13232,12 @@ func (msgs Messages) WorkspaceNestedUnder(title string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceNestedUnder(title))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].WorkspaceNestedUnder; f != nil {
-			return f(title)
+		if s != nil {
+			if f := (*s)[lang].WorkspaceNestedUnder; f != nil {
+				return f(title)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -12975,9 +13282,12 @@ func (msgs Messages) WorkspaceCreatedByNamedAgent(agent string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceCreatedByNamedAgent(agent))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].WorkspaceCreatedByNamedAgent; f != nil {
-			return f(agent)
+		if s != nil {
+			if f := (*s)[lang].WorkspaceCreatedByNamedAgent; f != nil {
+				return f(agent)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -13065,9 +13375,12 @@ func (msgs Messages) ProviderCustomAdded(provider string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderCustomAdded(provider))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ProviderCustomAdded; f != nil {
-			return f(provider)
+		if s != nil {
+			if f := (*s)[lang].ProviderCustomAdded; f != nil {
+				return f(provider)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -13105,9 +13418,12 @@ func (msgs Messages) ProviderInstallRunning(command string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderInstallRunning(command))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ProviderInstallRunning; f != nil {
-			return f(command)
+		if s != nil {
+			if f := (*s)[lang].ProviderInstallRunning; f != nil {
+				return f(command)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -13131,9 +13447,12 @@ func (msgs Messages) ProviderInstalled(provider string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderInstalled(provider))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ProviderInstalled; f != nil {
-			return f(provider)
+		if s != nil {
+			if f := (*s)[lang].ProviderInstalled; f != nil {
+				return f(provider)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -13264,9 +13583,12 @@ func (msgs Messages) DirSyncFailed(reason string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DirSyncFailed(reason))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DirSyncFailed; f != nil {
-			return f(reason)
+		if s != nil {
+			if f := (*s)[lang].DirSyncFailed; f != nil {
+				return f(reason)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -13290,9 +13612,12 @@ func (msgs Messages) DirSyncSummary(copied string, updated string, deleted strin
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DirSyncSummary(copied, updated, deleted, skipped))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DirSyncSummary; f != nil {
-			return f(copied, updated, deleted, skipped)
+		if s != nil {
+			if f := (*s)[lang].DirSyncSummary; f != nil {
+				return f(copied, updated, deleted, skipped)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -13328,9 +13653,12 @@ func (msgs Messages) WorkspaceRestored(title string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceRestored(title))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].WorkspaceRestored; f != nil {
-			return f(title)
+		if s != nil {
+			if f := (*s)[lang].WorkspaceRestored; f != nil {
+				return f(title)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -13433,9 +13761,12 @@ func (msgs Messages) ContextWindowUsage(percent string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ContextWindowUsage(percent))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ContextWindowUsage; f != nil {
-			return f(percent)
+		if s != nil {
+			if f := (*s)[lang].ContextWindowUsage; f != nil {
+				return f(percent)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -13522,9 +13853,12 @@ func (msgs Messages) CompactionTokens(before string, after string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CompactionTokens(before, after))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].CompactionTokens; f != nil {
-			return f(before, after)
+		if s != nil {
+			if f := (*s)[lang].CompactionTokens; f != nil {
+				return f(before, after)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -13548,9 +13882,12 @@ func (msgs Messages) CompactionTokensLeft(after string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CompactionTokensLeft(after))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].CompactionTokensLeft; f != nil {
-			return f(after)
+		if s != nil {
+			if f := (*s)[lang].CompactionTokensLeft; f != nil {
+				return f(after)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -13620,9 +13957,12 @@ func (msgs Messages) ContextAutoCompactAt(percent string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ContextAutoCompactAt(percent))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ContextAutoCompactAt; f != nil {
-			return f(percent)
+		if s != nil {
+			if f := (*s)[lang].ContextAutoCompactAt; f != nil {
+				return f(percent)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -13651,9 +13991,12 @@ func (msgs Messages) ContextCompactions(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ContextCompactions(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ContextCompactions; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].ContextCompactions; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -13708,9 +14051,12 @@ func (msgs Messages) AutoCompactDefaultAt(percent string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AutoCompactDefaultAt(percent))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AutoCompactDefaultAt; f != nil {
-			return f(percent)
+		if s != nil {
+			if f := (*s)[lang].AutoCompactDefaultAt; f != nil {
+				return f(percent)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -13746,9 +14092,12 @@ func (msgs Messages) AutoCompactAt(percent string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AutoCompactAt(percent))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AutoCompactAt; f != nil {
-			return f(percent)
+		if s != nil {
+			if f := (*s)[lang].AutoCompactAt; f != nil {
+				return f(percent)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -13826,9 +14175,12 @@ func (msgs Messages) ChatFilesAttached(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatFilesAttached(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ChatFilesAttached; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].ChatFilesAttached; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -14009,9 +14361,12 @@ func (msgs Messages) FleetArenaLaneCount(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.FleetArenaLaneCount(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].FleetArenaLaneCount; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].FleetArenaLaneCount; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -14119,9 +14474,12 @@ func (msgs Messages) CleanupScanning(done string, total string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupScanning(done, total))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].CleanupScanning; f != nil {
-			return f(done, total)
+		if s != nil {
+			if f := (*s)[lang].CleanupScanning; f != nil {
+				return f(done, total)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -14150,9 +14508,12 @@ func (msgs Messages) CleanupSelected(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupSelected(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].CleanupSelected; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].CleanupSelected; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -14206,9 +14567,12 @@ func (msgs Messages) CleanupSelectRow(title string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupSelectRow(title))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].CleanupSelectRow; f != nil {
-			return f(title)
+		if s != nil {
+			if f := (*s)[lang].CleanupSelectRow; f != nil {
+				return f(title)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -14321,9 +14685,12 @@ func (msgs Messages) CleanupActiveDaysAgo(days int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupActiveDaysAgo(days))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].CleanupActiveDaysAgo; f != nil {
-			return f(days)
+		if s != nil {
+			if f := (*s)[lang].CleanupActiveDaysAgo; f != nil {
+				return f(days)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -14373,9 +14740,12 @@ func (msgs Messages) CleanupPRMerged(number string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupPRMerged(number))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].CleanupPRMerged; f != nil {
-			return f(number)
+		if s != nil {
+			if f := (*s)[lang].CleanupPRMerged; f != nil {
+				return f(number)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -14397,9 +14767,12 @@ func (msgs Messages) CleanupPROpen(number string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupPROpen(number))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].CleanupPROpen; f != nil {
-			return f(number)
+		if s != nil {
+			if f := (*s)[lang].CleanupPROpen; f != nil {
+				return f(number)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -14421,9 +14794,12 @@ func (msgs Messages) CleanupPRClosed(number string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupPRClosed(number))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].CleanupPRClosed; f != nil {
-			return f(number)
+		if s != nil {
+			if f := (*s)[lang].CleanupPRClosed; f != nil {
+				return f(number)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -14519,9 +14895,12 @@ func (msgs Messages) CleanupKeepWaiting(days int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupKeepWaiting(days))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].CleanupKeepWaiting; f != nil {
-			return f(days)
+		if s != nil {
+			if f := (*s)[lang].CleanupKeepWaiting; f != nil {
+				return f(days)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -14674,9 +15053,12 @@ func (msgs Messages) CleanupFailed(error_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupFailed(error_))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].CleanupFailed; f != nil {
-			return f(error_)
+		if s != nil {
+			if f := (*s)[lang].CleanupFailed; f != nil {
+				return f(error_)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -14698,9 +15080,12 @@ func (msgs Messages) CleanupKeptOnRun(reason string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupKeptOnRun(reason))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].CleanupKeptOnRun; f != nil {
-			return f(reason)
+		if s != nil {
+			if f := (*s)[lang].CleanupKeptOnRun; f != nil {
+				return f(reason)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -14731,9 +15116,12 @@ func (msgs Messages) CleanupRunSummary(removed int, archived int, kept int, fail
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupRunSummary(removed, archived, kept, failed))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].CleanupRunSummary; f != nil {
-			return f(removed, archived, kept, failed)
+		if s != nil {
+			if f := (*s)[lang].CleanupRunSummary; f != nil {
+				return f(removed, archived, kept, failed)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -14833,9 +15221,12 @@ func (msgs Messages) CleanupRunFreed(size string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupRunFreed(size))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].CleanupRunFreed; f != nil {
-			return f(size)
+		if s != nil {
+			if f := (*s)[lang].CleanupRunFreed; f != nil {
+				return f(size)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -14859,9 +15250,12 @@ func (msgs Messages) CleanupReviewBranches(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupReviewBranches(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].CleanupReviewBranches; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].CleanupReviewBranches; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -14928,9 +15322,12 @@ func (msgs Messages) CleanupDeleteBranches(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CleanupDeleteBranches(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].CleanupDeleteBranches; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].CleanupDeleteBranches; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -15401,9 +15798,12 @@ func (msgs Messages) ArenaLaunched(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ArenaLaunched(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ArenaLaunched; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].ArenaLaunched; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -15632,9 +16032,12 @@ func (msgs Messages) SecretsTooShort(count string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SecretsTooShort(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SecretsTooShort; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].SecretsTooShort; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -15663,9 +16066,12 @@ func (msgs Messages) SecretsSaved(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SecretsSaved(name))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SecretsSaved; f != nil {
-			return f(name)
+		if s != nil {
+			if f := (*s)[lang].SecretsSaved; f != nil {
+				return f(name)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -15708,9 +16114,12 @@ func (msgs Messages) SecretsRedacted(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SecretsRedacted(name))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SecretsRedacted; f != nil {
-			return f(name)
+		if s != nil {
+			if f := (*s)[lang].SecretsRedacted; f != nil {
+				return f(name)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -15899,9 +16308,12 @@ func (msgs Messages) AccessInviteExpires(time_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AccessInviteExpires(time_))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AccessInviteExpires; f != nil {
-			return f(time_)
+		if s != nil {
+			if f := (*s)[lang].AccessInviteExpires; f != nil {
+				return f(time_)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -16110,9 +16522,12 @@ func (msgs Messages) AccessMCPDays(days string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AccessMCPDays(days))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AccessMCPDays; f != nil {
-			return f(days)
+		if s != nil {
+			if f := (*s)[lang].AccessMCPDays; f != nil {
+				return f(days)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -16211,9 +16626,12 @@ func (msgs Messages) AccessMCPExpires(date string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AccessMCPExpires(date))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AccessMCPExpires; f != nil {
-			return f(date)
+		if s != nil {
+			if f := (*s)[lang].AccessMCPExpires; f != nil {
+				return f(date)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -16372,9 +16790,12 @@ func (msgs Messages) InboxSnoozedOne(title string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.InboxSnoozedOne(title))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].InboxSnoozedOne; f != nil {
-			return f(title)
+		if s != nil {
+			if f := (*s)[lang].InboxSnoozedOne; f != nil {
+				return f(title)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -16396,9 +16817,12 @@ func (msgs Messages) InboxSnoozedCount(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.InboxSnoozedCount(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].InboxSnoozedCount; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].InboxSnoozedCount; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -16541,9 +16965,12 @@ func (msgs Messages) InboxWakeTomorrow(time_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.InboxWakeTomorrow(time_))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].InboxWakeTomorrow; f != nil {
-			return f(time_)
+		if s != nil {
+			if f := (*s)[lang].InboxWakeTomorrow; f != nil {
+				return f(time_)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -16569,9 +16996,12 @@ func (msgs Messages) InboxWakeDate(month string, day string, time_ string) strin
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.InboxWakeDate(month, day, time_))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].InboxWakeDate; f != nil {
-			return f(month, day, time_)
+		if s != nil {
+			if f := (*s)[lang].InboxWakeDate; f != nil {
+				return f(month, day, time_)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -16682,9 +17112,12 @@ func (msgs Messages) SidebarNewWhileFrozen(count string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SidebarNewWhileFrozen(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SidebarNewWhileFrozen; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].SidebarNewWhileFrozen; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -16708,9 +17141,12 @@ func (msgs Messages) HomeNewWhileFrozen(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HomeNewWhileFrozen(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].HomeNewWhileFrozen; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].HomeNewWhileFrozen; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -16808,9 +17244,12 @@ func (msgs Messages) MutedUntil(time_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MutedUntil(time_))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].MutedUntil; f != nil {
-			return f(time_)
+		if s != nil {
+			if f := (*s)[lang].MutedUntil; f != nil {
+				return f(time_)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -17429,9 +17868,12 @@ func (msgs Messages) ProviderUpdateAvailable(version string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderUpdateAvailable(version))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ProviderUpdateAvailable; f != nil {
-			return f(version)
+		if s != nil {
+			if f := (*s)[lang].ProviderUpdateAvailable; f != nil {
+				return f(version)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -17616,9 +18058,12 @@ func (msgs Messages) TrackTasksProgress(completed string, total string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TrackTasksProgress(completed, total))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].TrackTasksProgress; f != nil {
-			return f(completed, total)
+		if s != nil {
+			if f := (*s)[lang].TrackTasksProgress; f != nil {
+				return f(completed, total)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -17647,9 +18092,12 @@ func (msgs Messages) BackgroundWorkPill(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BackgroundWorkPill(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].BackgroundWorkPill; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].BackgroundWorkPill; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -17722,9 +18170,12 @@ func (msgs Messages) SubagentsPill(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SubagentsPill(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SubagentsPill; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].SubagentsPill; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -17755,9 +18206,12 @@ func (msgs Messages) SubagentsRunning(count string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SubagentsRunning(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SubagentsRunning; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].SubagentsRunning; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -17827,9 +18281,12 @@ func (msgs Messages) SubagentDetachMessage(title string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SubagentDetachMessage(title))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SubagentDetachMessage; f != nil {
-			return f(title)
+		if s != nil {
+			if f := (*s)[lang].SubagentDetachMessage; f != nil {
+				return f(title)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -17943,9 +18400,12 @@ func (msgs Messages) SideChatsPill(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SideChatsPill(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SideChatsPill; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].SideChatsPill; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -18034,9 +18494,12 @@ func (msgs Messages) ConnLocalNetworkDenied(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ConnLocalNetworkDenied(host))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ConnLocalNetworkDenied; f != nil {
-			return f(host)
+		if s != nil {
+			if f := (*s)[lang].ConnLocalNetworkDenied; f != nil {
+				return f(host)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -18375,9 +18838,12 @@ func (msgs Messages) GitMergeIntoBase(base string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitMergeIntoBase(base))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitMergeIntoBase; f != nil {
-			return f(base)
+		if s != nil {
+			if f := (*s)[lang].GitMergeIntoBase; f != nil {
+				return f(base)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -18399,9 +18865,12 @@ func (msgs Messages) GitSquashIntoBase(base string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitSquashIntoBase(base))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitSquashIntoBase; f != nil {
-			return f(base)
+		if s != nil {
+			if f := (*s)[lang].GitSquashIntoBase; f != nil {
+				return f(base)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -18423,9 +18892,12 @@ func (msgs Messages) GitMergeFromBase(base string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitMergeFromBase(base))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitMergeFromBase; f != nil {
-			return f(base)
+		if s != nil {
+			if f := (*s)[lang].GitMergeFromBase; f != nil {
+				return f(base)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -18447,9 +18919,12 @@ func (msgs Messages) GitMergedIntoBase(base string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitMergedIntoBase(base))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitMergedIntoBase; f != nil {
-			return f(base)
+		if s != nil {
+			if f := (*s)[lang].GitMergedIntoBase; f != nil {
+				return f(base)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -18471,9 +18946,12 @@ func (msgs Messages) GitMergedFromBase(base string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitMergedFromBase(base))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitMergedFromBase; f != nil {
-			return f(base)
+		if s != nil {
+			if f := (*s)[lang].GitMergedFromBase; f != nil {
+				return f(base)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -18495,9 +18973,12 @@ func (msgs Messages) GitMergeConflict(files string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitMergeConflict(files))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitMergeConflict; f != nil {
-			return f(files)
+		if s != nil {
+			if f := (*s)[lang].GitMergeConflict; f != nil {
+				return f(files)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -18571,9 +19052,12 @@ func (msgs Messages) GitRecoveryMergeAborted(base string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitRecoveryMergeAborted(base))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitRecoveryMergeAborted; f != nil {
-			return f(base)
+		if s != nil {
+			if f := (*s)[lang].GitRecoveryMergeAborted; f != nil {
+				return f(base)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -18597,9 +19081,12 @@ func (msgs Messages) GitRecoveryConflictCount(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitRecoveryConflictCount(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitRecoveryConflictCount; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].GitRecoveryConflictCount; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -18658,9 +19145,12 @@ func (msgs Messages) GitBranchRenamed(branch string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitBranchRenamed(branch))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitBranchRenamed; f != nil {
-			return f(branch)
+		if s != nil {
+			if f := (*s)[lang].GitBranchRenamed; f != nil {
+				return f(branch)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -18684,9 +19174,12 @@ func (msgs Messages) GitBranchSwitched(branch string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitBranchSwitched(branch))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitBranchSwitched; f != nil {
-			return f(branch)
+		if s != nil {
+			if f := (*s)[lang].GitBranchSwitched; f != nil {
+				return f(branch)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -18731,9 +19224,12 @@ func (msgs Messages) GitShipTargetTrunk(base string, remote string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitShipTargetTrunk(base, remote))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitShipTargetTrunk; f != nil {
-			return f(base, remote)
+		if s != nil {
+			if f := (*s)[lang].GitShipTargetTrunk; f != nil {
+				return f(base, remote)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -18757,9 +19253,12 @@ func (msgs Messages) GitShipTargetBranch(branch string, base string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitShipTargetBranch(branch, base))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitShipTargetBranch; f != nil {
-			return f(branch, base)
+		if s != nil {
+			if f := (*s)[lang].GitShipTargetBranch; f != nil {
+				return f(branch, base)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -18783,9 +19282,12 @@ func (msgs Messages) GitShipTargetBranchUpdate(branch string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitShipTargetBranchUpdate(branch))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitShipTargetBranchUpdate; f != nil {
-			return f(branch)
+		if s != nil {
+			if f := (*s)[lang].GitShipTargetBranchUpdate; f != nil {
+				return f(branch)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -18809,9 +19311,12 @@ func (msgs Messages) GitShipTargetCustom(prompt string, branch string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitShipTargetCustom(prompt, branch))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitShipTargetCustom; f != nil {
-			return f(prompt, branch)
+		if s != nil {
+			if f := (*s)[lang].GitShipTargetCustom; f != nil {
+				return f(prompt, branch)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -18833,9 +19338,12 @@ func (msgs Messages) GitShipAgent(agent string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitShipAgent(agent))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitShipAgent; f != nil {
-			return f(agent)
+		if s != nil {
+			if f := (*s)[lang].GitShipAgent; f != nil {
+				return f(agent)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -18864,9 +19372,12 @@ func (msgs Messages) GitShipSent(agent string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitShipSent(agent))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitShipSent; f != nil {
-			return f(agent)
+		if s != nil {
+			if f := (*s)[lang].GitShipSent; f != nil {
+				return f(agent)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -18923,9 +19434,12 @@ func (msgs Messages) ShipRebase(upstream string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShipRebase(upstream))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShipRebase; f != nil {
-			return f(upstream)
+		if s != nil {
+			if f := (*s)[lang].ShipRebase; f != nil {
+				return f(upstream)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -18954,9 +19468,12 @@ func (msgs Messages) ShipCommitPushPR(cr string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShipCommitPushPR(cr))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShipCommitPushPR; f != nil {
-			return f(cr)
+		if s != nil {
+			if f := (*s)[lang].ShipCommitPushPR; f != nil {
+				return f(cr)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -18992,9 +19509,12 @@ func (msgs Messages) ShipPushPR(cr string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShipPushPR(cr))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShipPushPR; f != nil {
-			return f(cr)
+		if s != nil {
+			if f := (*s)[lang].ShipPushPR; f != nil {
+				return f(cr)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -19023,9 +19543,12 @@ func (msgs Messages) ShipCreatePR(cr string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShipCreatePR(cr))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShipCreatePR; f != nil {
-			return f(cr)
+		if s != nil {
+			if f := (*s)[lang].ShipCreatePR; f != nil {
+				return f(cr)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -19047,9 +19570,12 @@ func (msgs Messages) ShipCreatePRForm(cr string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShipCreatePRForm(cr))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShipCreatePRForm; f != nil {
-			return f(cr)
+		if s != nil {
+			if f := (*s)[lang].ShipCreatePRForm; f != nil {
+				return f(cr)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -19164,9 +19690,12 @@ func (msgs Messages) ShipBlockChecksPending(done string, total string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShipBlockChecksPending(done, total))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShipBlockChecksPending; f != nil {
-			return f(done, total)
+		if s != nil {
+			if f := (*s)[lang].ShipBlockChecksPending; f != nil {
+				return f(done, total)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -19258,9 +19787,12 @@ func (msgs Messages) ShipStagePR(cr string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShipStagePR(cr))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShipStagePR; f != nil {
-			return f(cr)
+		if s != nil {
+			if f := (*s)[lang].ShipStagePR; f != nil {
+				return f(cr)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -19310,9 +19842,12 @@ func (msgs Messages) ShipResultPushed(count string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShipResultPushed(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShipResultPushed; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].ShipResultPushed; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -19341,9 +19876,12 @@ func (msgs Messages) ShipResultMerged(ref string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShipResultMerged(ref))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShipResultMerged; f != nil {
-			return f(ref)
+		if s != nil {
+			if f := (*s)[lang].ShipResultMerged; f != nil {
+				return f(ref)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -19393,9 +19931,12 @@ func (msgs Messages) ShipFailed(step string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShipFailed(step))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShipFailed; f != nil {
-			return f(step)
+		if s != nil {
+			if f := (*s)[lang].ShipFailed; f != nil {
+				return f(step)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -19447,9 +19988,12 @@ func (msgs Messages) ShipCommitFileToggle(path string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShipCommitFileToggle(path))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShipCommitFileToggle; f != nil {
-			return f(path)
+		if s != nil {
+			if f := (*s)[lang].ShipCommitFileToggle; f != nil {
+				return f(path)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -19480,9 +20024,12 @@ func (msgs Messages) GitRestackSent(count int, agent string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitRestackSent(count, agent))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitRestackSent; f != nil {
-			return f(count, agent)
+		if s != nil {
+			if f := (*s)[lang].GitRestackSent; f != nil {
+				return f(count, agent)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -19536,9 +20083,12 @@ func (msgs Messages) GitRestackDone(from string, count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitRestackDone(from, count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitRestackDone; f != nil {
-			return f(from, count)
+		if s != nil {
+			if f := (*s)[lang].GitRestackDone; f != nil {
+				return f(from, count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -19597,9 +20147,12 @@ func (msgs Messages) GitRestackPushed(branch string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitRestackPushed(branch))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitRestackPushed; f != nil {
-			return f(branch)
+		if s != nil {
+			if f := (*s)[lang].GitRestackPushed; f != nil {
+				return f(branch)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -19630,9 +20183,12 @@ func (msgs Messages) GitRestackMismatchDetail(head string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitRestackMismatchDetail(head))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitRestackMismatchDetail; f != nil {
-			return f(head)
+		if s != nil {
+			if f := (*s)[lang].GitRestackMismatchDetail; f != nil {
+				return f(head)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -19677,9 +20233,12 @@ func (msgs Messages) GitRestackResetDescription(branch string, head string) stri
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitRestackResetDescription(branch, head))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitRestackResetDescription; f != nil {
-			return f(branch, head)
+		if s != nil {
+			if f := (*s)[lang].GitRestackResetDescription; f != nil {
+				return f(branch, head)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -19703,9 +20262,12 @@ func (msgs Messages) GitRestackWasReset(branch string, head string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitRestackWasReset(branch, head))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitRestackWasReset; f != nil {
-			return f(branch, head)
+		if s != nil {
+			if f := (*s)[lang].GitRestackWasReset; f != nil {
+				return f(branch, head)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -19743,9 +20305,12 @@ func (msgs Messages) GitBaseBranchChanged(branch string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitBaseBranchChanged(branch))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitBaseBranchChanged; f != nil {
-			return f(branch)
+		if s != nil {
+			if f := (*s)[lang].GitBaseBranchChanged; f != nil {
+				return f(branch)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -19767,9 +20332,12 @@ func (msgs Messages) GitCommitFiles(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitCommitFiles(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitCommitFiles; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].GitCommitFiles; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -19900,9 +20468,12 @@ func (msgs Messages) DiffTurnOption(number string, prompt string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DiffTurnOption(number, prompt))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DiffTurnOption; f != nil {
-			return f(number, prompt)
+		if s != nil {
+			if f := (*s)[lang].DiffTurnOption; f != nil {
+				return f(number, prompt)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -19933,9 +20504,12 @@ func (msgs Messages) DiffTurnStat(additions string, deletions string, files int)
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DiffTurnStat(additions, deletions, files))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DiffTurnStat; f != nil {
-			return f(additions, deletions, files)
+		if s != nil {
+			if f := (*s)[lang].DiffTurnStat; f != nil {
+				return f(additions, deletions, files)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -20049,9 +20623,12 @@ func (msgs Messages) DiffGeneratedFiles(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DiffGeneratedFiles(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DiffGeneratedFiles; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].DiffGeneratedFiles; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -20349,9 +20926,12 @@ func (msgs Messages) GitPRReviewPosted(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitPRReviewPosted(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitPRReviewPosted; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].GitPRReviewPosted; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -20399,9 +20979,12 @@ func (msgs Messages) WorkspaceUntrustedBanner(number string, repository string) 
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceUntrustedBanner(number, repository))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].WorkspaceUntrustedBanner; f != nil {
-			return f(number, repository)
+		if s != nil {
+			if f := (*s)[lang].WorkspaceUntrustedBanner; f != nil {
+				return f(number, repository)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -20432,9 +21015,12 @@ func (msgs Messages) GitForgeIssuesTitle(forge string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GitForgeIssuesTitle(forge))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GitForgeIssuesTitle; f != nil {
-			return f(forge)
+		if s != nil {
+			if f := (*s)[lang].GitForgeIssuesTitle; f != nil {
+				return f(forge)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -20807,9 +21393,12 @@ func (msgs Messages) SettingsLimitsMinutes(minutes int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsLimitsMinutes(minutes))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SettingsLimitsMinutes; f != nil {
-			return f(minutes)
+		if s != nil {
+			if f := (*s)[lang].SettingsLimitsMinutes; f != nil {
+				return f(minutes)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -20852,9 +21441,12 @@ func (msgs Messages) SettingsLimitsTurns(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsLimitsTurns(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SettingsLimitsTurns; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].SettingsLimitsTurns; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -20899,9 +21491,12 @@ func (msgs Messages) SettingsLimitsTokens(tokens string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsLimitsTokens(tokens))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SettingsLimitsTokens; f != nil {
-			return f(tokens)
+		if s != nil {
+			if f := (*s)[lang].SettingsLimitsTokens; f != nil {
+				return f(tokens)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -20937,9 +21532,12 @@ func (msgs Messages) FileSaved(path string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.FileSaved(path))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].FileSaved; f != nil {
-			return f(path)
+		if s != nil {
+			if f := (*s)[lang].FileSaved; f != nil {
+				return f(path)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -20961,9 +21559,12 @@ func (msgs Messages) FilesSaved(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.FilesSaved(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].FilesSaved; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].FilesSaved; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -21041,9 +21642,12 @@ func (msgs Messages) FileSaveConflict(path string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.FileSaveConflict(path))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].FileSaveConflict; f != nil {
-			return f(path)
+		if s != nil {
+			if f := (*s)[lang].FileSaveConflict; f != nil {
+				return f(path)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -21104,9 +21708,12 @@ func (msgs Messages) EditorOfflineCopy(time_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.EditorOfflineCopy(time_))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].EditorOfflineCopy; f != nil {
-			return f(time_)
+		if s != nil {
+			if f := (*s)[lang].EditorOfflineCopy; f != nil {
+				return f(time_)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -21130,9 +21737,12 @@ func (msgs Messages) FileOfflineUnavailable(path string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.FileOfflineUnavailable(path))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].FileOfflineUnavailable; f != nil {
-			return f(path)
+		if s != nil {
+			if f := (*s)[lang].FileOfflineUnavailable; f != nil {
+				return f(path)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -21168,9 +21778,12 @@ func (msgs Messages) ExplorerDuplicated(path string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExplorerDuplicated(path))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ExplorerDuplicated; f != nil {
-			return f(path)
+		if s != nil {
+			if f := (*s)[lang].ExplorerDuplicated; f != nil {
+				return f(path)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -21192,9 +21805,12 @@ func (msgs Messages) ExplorerAttached(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExplorerAttached(name))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ExplorerAttached; f != nil {
-			return f(name)
+		if s != nil {
+			if f := (*s)[lang].ExplorerAttached; f != nil {
+				return f(name)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -21216,9 +21832,12 @@ func (msgs Messages) ExplorerDeleted(path string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExplorerDeleted(path))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ExplorerDeleted; f != nil {
-			return f(path)
+		if s != nil {
+			if f := (*s)[lang].ExplorerDeleted; f != nil {
+				return f(path)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -21240,9 +21859,12 @@ func (msgs Messages) ExplorerRenamed(path string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExplorerRenamed(path))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ExplorerRenamed; f != nil {
-			return f(path)
+		if s != nil {
+			if f := (*s)[lang].ExplorerRenamed; f != nil {
+				return f(path)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -21355,9 +21977,12 @@ func (msgs Messages) TerminalFindCount(selected string, total string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TerminalFindCount(selected, total))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].TerminalFindCount; f != nil {
-			return f(selected, total)
+		if s != nil {
+			if f := (*s)[lang].TerminalFindCount; f != nil {
+				return f(selected, total)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -21498,9 +22123,12 @@ func (msgs Messages) SettingsCleanupInactiveDays(days int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsCleanupInactiveDays(days))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SettingsCleanupInactiveDays; f != nil {
-			return f(days)
+		if s != nil {
+			if f := (*s)[lang].SettingsCleanupInactiveDays; f != nil {
+				return f(days)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -22097,9 +22725,12 @@ func (msgs Messages) SchedulesTriggerWebhook(sender string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesTriggerWebhook(sender))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SchedulesTriggerWebhook; f != nil {
-			return f(sender)
+		if s != nil {
+			if f := (*s)[lang].SchedulesTriggerWebhook; f != nil {
+				return f(sender)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -22121,9 +22752,12 @@ func (msgs Messages) SchedulesTriggerPR(pr string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesTriggerPR(pr))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SchedulesTriggerPR; f != nil {
-			return f(pr)
+		if s != nil {
+			if f := (*s)[lang].SchedulesTriggerPR; f != nil {
+				return f(pr)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -22207,9 +22841,12 @@ func (msgs Messages) SchedulesRunsProgress(progress string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesRunsProgress(progress))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SchedulesRunsProgress; f != nil {
-			return f(progress)
+		if s != nil {
+			if f := (*s)[lang].SchedulesRunsProgress; f != nil {
+				return f(progress)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -22233,9 +22870,12 @@ func (msgs Messages) SchedulesNextRunAt(time_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesNextRunAt(time_))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SchedulesNextRunAt; f != nil {
-			return f(time_)
+		if s != nil {
+			if f := (*s)[lang].SchedulesNextRunAt; f != nil {
+				return f(time_)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -22259,9 +22899,12 @@ func (msgs Messages) SchedulesRuntimeRunning(running string, limit string) strin
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesRuntimeRunning(running, limit))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SchedulesRuntimeRunning; f != nil {
-			return f(running, limit)
+		if s != nil {
+			if f := (*s)[lang].SchedulesRuntimeRunning; f != nil {
+				return f(running, limit)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -22285,9 +22928,12 @@ func (msgs Messages) SchedulesRuntimeWaiting(count string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesRuntimeWaiting(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SchedulesRuntimeWaiting; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].SchedulesRuntimeWaiting; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -22311,9 +22957,12 @@ func (msgs Messages) SchedulesRuntimeDeferred(count string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesRuntimeDeferred(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SchedulesRuntimeDeferred; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].SchedulesRuntimeDeferred; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -22337,9 +22986,12 @@ func (msgs Messages) SchedulesDeferredBadge(count string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesDeferredBadge(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SchedulesDeferredBadge; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].SchedulesDeferredBadge; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -22363,9 +23015,12 @@ func (msgs Messages) SchedulesDeferredAgentRunning(time_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesDeferredAgentRunning(time_))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SchedulesDeferredAgentRunning; f != nil {
-			return f(time_)
+		if s != nil {
+			if f := (*s)[lang].SchedulesDeferredAgentRunning; f != nil {
+				return f(time_)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -22389,9 +23044,12 @@ func (msgs Messages) SchedulesDeferredUserActive(time_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesDeferredUserActive(time_))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SchedulesDeferredUserActive; f != nil {
-			return f(time_)
+		if s != nil {
+			if f := (*s)[lang].SchedulesDeferredUserActive; f != nil {
+				return f(time_)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -22415,9 +23073,12 @@ func (msgs Messages) SchedulesDeferredUsageLimit(time_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesDeferredUsageLimit(time_))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SchedulesDeferredUsageLimit; f != nil {
-			return f(time_)
+		if s != nil {
+			if f := (*s)[lang].SchedulesDeferredUsageLimit; f != nil {
+				return f(time_)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -22441,9 +23102,12 @@ func (msgs Messages) SchedulesDeferredDaemonRestart(time_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesDeferredDaemonRestart(time_))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SchedulesDeferredDaemonRestart; f != nil {
-			return f(time_)
+		if s != nil {
+			if f := (*s)[lang].SchedulesDeferredDaemonRestart; f != nil {
+				return f(time_)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -22488,9 +23152,12 @@ func (msgs Messages) SchedulesEveryInterval(interval string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesEveryInterval(interval))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SchedulesEveryInterval; f != nil {
-			return f(interval)
+		if s != nil {
+			if f := (*s)[lang].SchedulesEveryInterval; f != nil {
+				return f(interval)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -22519,9 +23186,12 @@ func (msgs Messages) DaemonRunning(pid string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonRunning(pid))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DaemonRunning; f != nil {
-			return f(pid)
+		if s != nil {
+			if f := (*s)[lang].DaemonRunning; f != nil {
+				return f(pid)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -22714,9 +23384,12 @@ func (msgs Messages) DaemonKeepAwakeFailed(reason string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonKeepAwakeFailed(reason))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DaemonKeepAwakeFailed; f != nil {
-			return f(reason)
+		if s != nil {
+			if f := (*s)[lang].DaemonKeepAwakeFailed; f != nil {
+				return f(reason)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -22759,9 +23432,12 @@ func (msgs Messages) DaemonBusyTurns(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonBusyTurns(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DaemonBusyTurns; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].DaemonBusyTurns; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -22792,9 +23468,12 @@ func (msgs Messages) DaemonBusySchedules(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonBusySchedules(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DaemonBusySchedules; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].DaemonBusySchedules; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -22825,9 +23504,12 @@ func (msgs Messages) DaemonBusyWorkflows(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonBusyWorkflows(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DaemonBusyWorkflows; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].DaemonBusyWorkflows; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -22858,9 +23540,12 @@ func (msgs Messages) DaemonBusyMoves(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonBusyMoves(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DaemonBusyMoves; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].DaemonBusyMoves; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -22900,9 +23585,12 @@ func (msgs Messages) DaemonBusyScheduleItem(title string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonBusyScheduleItem(title))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DaemonBusyScheduleItem; f != nil {
-			return f(title)
+		if s != nil {
+			if f := (*s)[lang].DaemonBusyScheduleItem; f != nil {
+				return f(title)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -22926,9 +23614,12 @@ func (msgs Messages) DaemonBusyWorkflowItem(title string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonBusyWorkflowItem(title))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DaemonBusyWorkflowItem; f != nil {
-			return f(title)
+		if s != nil {
+			if f := (*s)[lang].DaemonBusyWorkflowItem; f != nil {
+				return f(title)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -22952,9 +23643,12 @@ func (msgs Messages) DaemonBusyMoveItem(title string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonBusyMoveItem(title))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DaemonBusyMoveItem; f != nil {
-			return f(title)
+		if s != nil {
+			if f := (*s)[lang].DaemonBusyMoveItem; f != nil {
+				return f(title)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -23000,9 +23694,12 @@ func (msgs Messages) DaemonUpdateReady(from string, to string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonUpdateReady(from, to))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DaemonUpdateReady; f != nil {
-			return f(from, to)
+		if s != nil {
+			if f := (*s)[lang].DaemonUpdateReady; f != nil {
+				return f(from, to)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -23026,9 +23723,12 @@ func (msgs Messages) DaemonUpdateWaiting(work string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonUpdateWaiting(work))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DaemonUpdateWaiting; f != nil {
-			return f(work)
+		if s != nil {
+			if f := (*s)[lang].DaemonUpdateWaiting; f != nil {
+				return f(work)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -23059,9 +23759,12 @@ func (msgs Messages) DaemonUpdateCapped(time_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonUpdateCapped(time_))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DaemonUpdateCapped; f != nil {
-			return f(time_)
+		if s != nil {
+			if f := (*s)[lang].DaemonUpdateCapped; f != nil {
+				return f(time_)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -23108,9 +23811,12 @@ func (msgs Messages) DaemonUpdateFailed(to string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonUpdateFailed(to))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DaemonUpdateFailed; f != nil {
-			return f(to)
+		if s != nil {
+			if f := (*s)[lang].DaemonUpdateFailed; f != nil {
+				return f(to)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -23145,9 +23851,12 @@ func (msgs Messages) DaemonUpdateRolledBack(version string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonUpdateRolledBack(version))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DaemonUpdateRolledBack; f != nil {
-			return f(version)
+		if s != nil {
+			if f := (*s)[lang].DaemonUpdateRolledBack; f != nil {
+				return f(version)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -23169,9 +23878,12 @@ func (msgs Messages) DaemonUpdateLog(path string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonUpdateLog(path))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DaemonUpdateLog; f != nil {
-			return f(path)
+		if s != nil {
+			if f := (*s)[lang].DaemonUpdateLog; f != nil {
+				return f(path)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -23231,9 +23943,12 @@ func (msgs Messages) QuitGuardAgentsRunning(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.QuitGuardAgentsRunning(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].QuitGuardAgentsRunning; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].QuitGuardAgentsRunning; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -23264,9 +23979,12 @@ func (msgs Messages) QuitGuardPressAgain(key string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.QuitGuardPressAgain(key))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].QuitGuardPressAgain; f != nil {
-			return f(key)
+		if s != nil {
+			if f := (*s)[lang].QuitGuardPressAgain; f != nil {
+				return f(key)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -23390,9 +24108,12 @@ func (msgs Messages) CliInstalledAt(path string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CliInstalledAt(path))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].CliInstalledAt; f != nil {
-			return f(path)
+		if s != nil {
+			if f := (*s)[lang].CliInstalledAt; f != nil {
+				return f(path)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -23449,9 +24170,12 @@ func (msgs Messages) CliShellUpdated(file string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CliShellUpdated(file))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].CliShellUpdated; f != nil {
-			return f(file)
+		if s != nil {
+			if f := (*s)[lang].CliShellUpdated; f != nil {
+				return f(file)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -23606,9 +24330,12 @@ func (msgs Messages) HostSetupReady(version string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HostSetupReady(version))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].HostSetupReady; f != nil {
-			return f(version)
+		if s != nil {
+			if f := (*s)[lang].HostSetupReady; f != nil {
+				return f(version)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -23630,9 +24357,12 @@ func (msgs Messages) HostSetupTitle(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HostSetupTitle(host))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].HostSetupTitle; f != nil {
-			return f(host)
+		if s != nil {
+			if f := (*s)[lang].HostSetupTitle; f != nil {
+				return f(host)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -23663,9 +24393,12 @@ func (msgs Messages) HostSetupNotRunning(host string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HostSetupNotRunning(host))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].HostSetupNotRunning; f != nil {
-			return f(host)
+		if s != nil {
+			if f := (*s)[lang].HostSetupNotRunning; f != nil {
+				return f(host)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -23801,9 +24534,12 @@ func (msgs Messages) DevicesConnectedFor(transport string, duration string) stri
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DevicesConnectedFor(transport, duration))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DevicesConnectedFor; f != nil {
-			return f(transport, duration)
+		if s != nil {
+			if f := (*s)[lang].DevicesConnectedFor; f != nil {
+				return f(transport, duration)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -23957,9 +24693,12 @@ func (msgs Messages) PluginsHookPriority(priority string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PluginsHookPriority(priority))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].PluginsHookPriority; f != nil {
-			return f(priority)
+		if s != nil {
+			if f := (*s)[lang].PluginsHookPriority; f != nil {
+				return f(priority)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -24263,9 +25002,12 @@ func (msgs Messages) VoiceModelSize(size string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.VoiceModelSize(size))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].VoiceModelSize; f != nil {
-			return f(size)
+		if s != nil {
+			if f := (*s)[lang].VoiceModelSize; f != nil {
+				return f(size)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -24324,9 +25066,12 @@ func (msgs Messages) VoiceModelDownloading(percent string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.VoiceModelDownloading(percent))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].VoiceModelDownloading; f != nil {
-			return f(percent)
+		if s != nil {
+			if f := (*s)[lang].VoiceModelDownloading; f != nil {
+				return f(percent)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -24361,9 +25106,12 @@ func (msgs Messages) WorkflowsStatesCount(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkflowsStatesCount(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].WorkflowsStatesCount; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].WorkflowsStatesCount; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -24456,9 +25204,12 @@ func (msgs Messages) SkillsBundleConfirmRemove(skills string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SkillsBundleConfirmRemove(skills))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SkillsBundleConfirmRemove; f != nil {
-			return f(skills)
+		if s != nil {
+			if f := (*s)[lang].SkillsBundleConfirmRemove; f != nil {
+				return f(skills)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -24496,9 +25247,12 @@ func (msgs Messages) SkillsBundleFolders(folders string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SkillsBundleFolders(folders))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SkillsBundleFolders; f != nil {
-			return f(folders)
+		if s != nil {
+			if f := (*s)[lang].SkillsBundleFolders; f != nil {
+				return f(folders)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -24522,9 +25276,12 @@ func (msgs Messages) AgentArchivedToast(title string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentArchivedToast(title))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].AgentArchivedToast; f != nil {
-			return f(title)
+		if s != nil {
+			if f := (*s)[lang].AgentArchivedToast; f != nil {
+				return f(title)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -24574,9 +25331,12 @@ func (msgs Messages) TrayOutboxCount(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TrayOutboxCount(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].TrayOutboxCount; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].TrayOutboxCount; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -24609,9 +25369,12 @@ func (msgs Messages) OutboxAttachmentCount(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.OutboxAttachmentCount(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].OutboxAttachmentCount; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].OutboxAttachmentCount; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -24642,9 +25405,12 @@ func (msgs Messages) OutboxSendFailed(error_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.OutboxSendFailed(error_))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].OutboxSendFailed; f != nil {
-			return f(error_)
+		if s != nil {
+			if f := (*s)[lang].OutboxSendFailed; f != nil {
+				return f(error_)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -24750,9 +25516,12 @@ func (msgs Messages) ShareTooManyItems(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShareTooManyItems(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShareTooManyItems; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].ShareTooManyItems; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -24794,9 +25563,12 @@ func (msgs Messages) ComposerAttachmentTooLarge(name string, limit string) strin
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerAttachmentTooLarge(name, limit))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ComposerAttachmentTooLarge; f != nil {
-			return f(name, limit)
+		if s != nil {
+			if f := (*s)[lang].ComposerAttachmentTooLarge; f != nil {
+				return f(name, limit)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -24825,9 +25597,12 @@ func (msgs Messages) ComposerStashFull(limit string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerStashFull(limit))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ComposerStashFull; f != nil {
-			return f(limit)
+		if s != nil {
+			if f := (*s)[lang].ComposerStashFull; f != nil {
+				return f(limit)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -24858,9 +25633,12 @@ func (msgs Messages) ComposerStashAttachments(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerStashAttachments(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ComposerStashAttachments; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].ComposerStashAttachments; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -25000,9 +25778,12 @@ func (msgs Messages) ComposerBackgroundStarted(title string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerBackgroundStarted(title))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ComposerBackgroundStarted; f != nil {
-			return f(title)
+		if s != nil {
+			if f := (*s)[lang].ComposerBackgroundStarted; f != nil {
+				return f(title)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -25040,9 +25821,12 @@ func (msgs Messages) ComposerPasteAttached(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerPasteAttached(name))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ComposerPasteAttached; f != nil {
-			return f(name)
+		if s != nil {
+			if f := (*s)[lang].ComposerPasteAttached; f != nil {
+				return f(name)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -25073,9 +25857,12 @@ func (msgs Messages) ComposerQuoteClipped(limit string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerQuoteClipped(limit))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ComposerQuoteClipped; f != nil {
-			return f(limit)
+		if s != nil {
+			if f := (*s)[lang].ComposerQuoteClipped; f != nil {
+				return f(limit)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -25180,9 +25967,12 @@ func (msgs Messages) SavedPromptRepoSource(source string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptRepoSource(source))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SavedPromptRepoSource; f != nil {
-			return f(source)
+		if s != nil {
+			if f := (*s)[lang].SavedPromptRepoSource; f != nil {
+				return f(source)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -25206,9 +25996,12 @@ func (msgs Messages) SavedPromptRepoError(error_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptRepoError(error_))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SavedPromptRepoError; f != nil {
-			return f(error_)
+		if s != nil {
+			if f := (*s)[lang].SavedPromptRepoError; f != nil {
+				return f(error_)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -25232,9 +26025,12 @@ func (msgs Messages) SavedPromptEditorEdit(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptEditorEdit(name))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SavedPromptEditorEdit; f != nil {
-			return f(name)
+		if s != nil {
+			if f := (*s)[lang].SavedPromptEditorEdit; f != nil {
+				return f(name)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -25422,9 +26218,12 @@ func (msgs Messages) SavedPromptSaved(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptSaved(name))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SavedPromptSaved; f != nil {
-			return f(name)
+		if s != nil {
+			if f := (*s)[lang].SavedPromptSaved; f != nil {
+				return f(name)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -25462,9 +26261,12 @@ func (msgs Messages) SavedPromptMissing(fields string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptMissing(fields))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SavedPromptMissing; f != nil {
-			return f(fields)
+		if s != nil {
+			if f := (*s)[lang].SavedPromptMissing; f != nil {
+				return f(fields)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -25506,9 +26308,12 @@ func (msgs Messages) SavedPromptDeleteTitle(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptDeleteTitle(name))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SavedPromptDeleteTitle; f != nil {
-			return f(name)
+		if s != nil {
+			if f := (*s)[lang].SavedPromptDeleteTitle; f != nil {
+				return f(name)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -25543,9 +26348,12 @@ func (msgs Messages) SavedPromptResetTitle(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SavedPromptResetTitle(name))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].SavedPromptResetTitle; f != nil {
-			return f(name)
+		if s != nil {
+			if f := (*s)[lang].SavedPromptResetTitle; f != nil {
+				return f(name)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -25580,9 +26388,12 @@ func (msgs Messages) PromptLinkHiddenStripped(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PromptLinkHiddenStripped(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].PromptLinkHiddenStripped; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].PromptLinkHiddenStripped; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -25629,9 +26440,12 @@ func (msgs Messages) PromptLinkTooLong(limit string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PromptLinkTooLong(limit))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].PromptLinkTooLong; f != nil {
-			return f(limit)
+		if s != nil {
+			if f := (*s)[lang].PromptLinkTooLong; f != nil {
+				return f(limit)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -25669,9 +26483,12 @@ func (msgs Messages) PromptLinkAddProject(repo string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PromptLinkAddProject(repo))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].PromptLinkAddProject; f != nil {
-			return f(repo)
+		if s != nil {
+			if f := (*s)[lang].PromptLinkAddProject; f != nil {
+				return f(repo)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -25702,9 +26519,12 @@ func (msgs Messages) PromptLinkProviderFallback(provider string, fallback string
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PromptLinkProviderFallback(provider, fallback))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].PromptLinkProviderFallback; f != nil {
-			return f(provider, fallback)
+		if s != nil {
+			if f := (*s)[lang].PromptLinkProviderFallback; f != nil {
+				return f(provider, fallback)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -25728,9 +26548,12 @@ func (msgs Messages) PromptLinkModelFallback(model string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PromptLinkModelFallback(model))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].PromptLinkModelFallback; f != nil {
-			return f(model)
+		if s != nil {
+			if f := (*s)[lang].PromptLinkModelFallback; f != nil {
+				return f(model)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -25840,9 +26663,12 @@ func (msgs Messages) ShortcutJumpWorkspace(n string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShortcutJumpWorkspace(n))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShortcutJumpWorkspace; f != nil {
-			return f(n)
+		if s != nil {
+			if f := (*s)[lang].ShortcutJumpWorkspace; f != nil {
+				return f(n)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -25884,9 +26710,12 @@ func (msgs Messages) ShortcutTooltip(action string, key string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShortcutTooltip(action, key))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShortcutTooltip; f != nil {
-			return f(action, key)
+		if s != nil {
+			if f := (*s)[lang].ShortcutTooltip; f != nil {
+				return f(action, key)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -25981,9 +26810,12 @@ func (msgs Messages) ToolGroupEditedFiles(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ToolGroupEditedFiles(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ToolGroupEditedFiles; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].ToolGroupEditedFiles; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26016,9 +26848,12 @@ func (msgs Messages) ToolGroupCommands(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ToolGroupCommands(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ToolGroupCommands; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].ToolGroupCommands; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26051,9 +26886,12 @@ func (msgs Messages) ToolGroupReadFiles(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ToolGroupReadFiles(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ToolGroupReadFiles; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].ToolGroupReadFiles; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26086,9 +26924,12 @@ func (msgs Messages) ToolGroupSearches(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ToolGroupSearches(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ToolGroupSearches; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].ToolGroupSearches; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26121,9 +26962,12 @@ func (msgs Messages) ToolGroupOtherTools(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ToolGroupOtherTools(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ToolGroupOtherTools; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].ToolGroupOtherTools; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26170,9 +27014,12 @@ func (msgs Messages) UsageResetsIn(duration string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UsageResetsIn(duration))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].UsageResetsIn; f != nil {
-			return f(duration)
+		if s != nil {
+			if f := (*s)[lang].UsageResetsIn; f != nil {
+				return f(duration)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26201,9 +27048,12 @@ func (msgs Messages) UsageRunsOutAt(time_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UsageRunsOutAt(time_))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].UsageRunsOutAt; f != nil {
-			return f(time_)
+		if s != nil {
+			if f := (*s)[lang].UsageRunsOutAt; f != nil {
+				return f(time_)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26248,9 +27098,12 @@ func (msgs Messages) UsageLimitContinuesAt(time_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UsageLimitContinuesAt(time_))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].UsageLimitContinuesAt; f != nil {
-			return f(time_)
+		if s != nil {
+			if f := (*s)[lang].UsageLimitContinuesAt; f != nil {
+				return f(time_)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26274,9 +27127,12 @@ func (msgs Messages) UsageLimitResetsAt(time_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UsageLimitResetsAt(time_))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].UsageLimitResetsAt; f != nil {
-			return f(time_)
+		if s != nil {
+			if f := (*s)[lang].UsageLimitResetsAt; f != nil {
+				return f(time_)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26368,9 +27224,12 @@ func (msgs Messages) GoalTurns(turn string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GoalTurns(turn))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GoalTurns; f != nil {
-			return f(turn)
+		if s != nil {
+			if f := (*s)[lang].GoalTurns; f != nil {
+				return f(turn)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26394,9 +27253,12 @@ func (msgs Messages) GoalTurnsOf(turn string, max_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GoalTurnsOf(turn, max_))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GoalTurnsOf; f != nil {
-			return f(turn, max_)
+		if s != nil {
+			if f := (*s)[lang].GoalTurnsOf; f != nil {
+				return f(turn, max_)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26418,9 +27280,12 @@ func (msgs Messages) GoalTokens(used string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GoalTokens(used))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GoalTokens; f != nil {
-			return f(used)
+		if s != nil {
+			if f := (*s)[lang].GoalTokens; f != nil {
+				return f(used)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26444,9 +27309,12 @@ func (msgs Messages) GoalTokensOf(used string, budget string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GoalTokensOf(used, budget))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GoalTokensOf; f != nil {
-			return f(used, budget)
+		if s != nil {
+			if f := (*s)[lang].GoalTokensOf; f != nil {
+				return f(used, budget)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26482,9 +27350,12 @@ func (msgs Messages) GoalNoProgress(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GoalNoProgress(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GoalNoProgress; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].GoalNoProgress; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26530,9 +27401,12 @@ func (msgs Messages) GoalResumesAt(time_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GoalResumesAt(time_))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GoalResumesAt; f != nil {
-			return f(time_)
+		if s != nil {
+			if f := (*s)[lang].GoalResumesAt; f != nil {
+				return f(time_)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26575,9 +27449,12 @@ func (msgs Messages) GoalStarted(objective string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GoalStarted(objective))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GoalStarted; f != nil {
-			return f(objective)
+		if s != nil {
+			if f := (*s)[lang].GoalStarted; f != nil {
+				return f(objective)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26599,9 +27476,12 @@ func (msgs Messages) GoalTurnRow(turn string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GoalTurnRow(turn))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GoalTurnRow; f != nil {
-			return f(turn)
+		if s != nil {
+			if f := (*s)[lang].GoalTurnRow; f != nil {
+				return f(turn)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26625,9 +27505,12 @@ func (msgs Messages) GoalTurnRowOf(turn string, max_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GoalTurnRowOf(turn, max_))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GoalTurnRowOf; f != nil {
-			return f(turn, max_)
+		if s != nil {
+			if f := (*s)[lang].GoalTurnRowOf; f != nil {
+				return f(turn, max_)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26651,9 +27534,12 @@ func (msgs Messages) GoalAchieved(count int, duration string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GoalAchieved(count, duration))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].GoalAchieved; f != nil {
-			return f(count, duration)
+		if s != nil {
+			if f := (*s)[lang].GoalAchieved; f != nil {
+				return f(count, duration)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26728,9 +27614,12 @@ func (msgs Messages) UsageDurationDaysHours(days string, hours string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UsageDurationDaysHours(days, hours))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].UsageDurationDaysHours; f != nil {
-			return f(days, hours)
+		if s != nil {
+			if f := (*s)[lang].UsageDurationDaysHours; f != nil {
+				return f(days, hours)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26754,9 +27643,12 @@ func (msgs Messages) UsageDurationHoursMinutes(hours string, minutes string) str
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UsageDurationHoursMinutes(hours, minutes))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].UsageDurationHoursMinutes; f != nil {
-			return f(hours, minutes)
+		if s != nil {
+			if f := (*s)[lang].UsageDurationHoursMinutes; f != nil {
+				return f(hours, minutes)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26780,9 +27672,12 @@ func (msgs Messages) UsageDurationMinutes(minutes string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UsageDurationMinutes(minutes))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].UsageDurationMinutes; f != nil {
-			return f(minutes)
+		if s != nil {
+			if f := (*s)[lang].UsageDurationMinutes; f != nil {
+				return f(minutes)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26804,9 +27699,12 @@ func (msgs Messages) UsagePinWindow(window string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UsagePinWindow(window))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].UsagePinWindow; f != nil {
-			return f(window)
+		if s != nil {
+			if f := (*s)[lang].UsagePinWindow; f != nil {
+				return f(window)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26828,9 +27726,12 @@ func (msgs Messages) UsageUnpinWindow(window string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UsageUnpinWindow(window))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].UsageUnpinWindow; f != nil {
-			return f(window)
+		if s != nil {
+			if f := (*s)[lang].UsageUnpinWindow; f != nil {
+				return f(window)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26852,9 +27753,12 @@ func (msgs Messages) ShellArchivedCount(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellArchivedCount(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShellArchivedCount; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].ShellArchivedCount; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26900,9 +27804,12 @@ func (msgs Messages) ShellArchivedOne(title string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellArchivedOne(title))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShellArchivedOne; f != nil {
-			return f(title)
+		if s != nil {
+			if f := (*s)[lang].ShellArchivedOne; f != nil {
+				return f(title)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26931,9 +27838,12 @@ func (msgs Messages) ShellProjectsAdded(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellProjectsAdded(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShellProjectsAdded; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].ShellProjectsAdded; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -26979,9 +27889,12 @@ func (msgs Messages) ShellFolderCreated(path string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellFolderCreated(path))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShellFolderCreated; f != nil {
-			return f(path)
+		if s != nil {
+			if f := (*s)[lang].ShellFolderCreated; f != nil {
+				return f(path)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -27003,9 +27916,12 @@ func (msgs Messages) ShellClonedInto(path string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellClonedInto(path))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShellClonedInto; f != nil {
-			return f(path)
+		if s != nil {
+			if f := (*s)[lang].ShellClonedInto; f != nil {
+				return f(path)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -27041,9 +27957,12 @@ func (msgs Messages) ShellAddSelected(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellAddSelected(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShellAddSelected; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].ShellAddSelected; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -27098,9 +28017,12 @@ func (msgs Messages) ShellArchiveCountTitle(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellArchiveCountTitle(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShellArchiveCountTitle; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].ShellArchiveCountTitle; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -27155,9 +28077,12 @@ func (msgs Messages) ShellArchiveSelected(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellArchiveSelected(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShellArchiveSelected; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].ShellArchiveSelected; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -27254,9 +28179,12 @@ func (msgs Messages) ShellCloning(repo string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellCloning(repo))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShellCloning; f != nil {
-			return f(repo)
+		if s != nil {
+			if f := (*s)[lang].ShellCloning; f != nil {
+				return f(repo)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -27306,9 +28234,12 @@ func (msgs Messages) ShellCopied(text string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellCopied(text))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShellCopied; f != nil {
-			return f(text)
+		if s != nil {
+			if f := (*s)[lang].ShellCopied; f != nil {
+				return f(text)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -27491,9 +28422,12 @@ func (msgs Messages) ShellLinesAdded(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellLinesAdded(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShellLinesAdded; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].ShellLinesAdded; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -27537,9 +28471,12 @@ func (msgs Messages) ShellLinesDeleted(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellLinesDeleted(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShellLinesDeleted; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].ShellLinesDeleted; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -27665,9 +28602,12 @@ func (msgs Messages) HomeShowMore(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HomeShowMore(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].HomeShowMore; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].HomeShowMore; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -27732,9 +28672,12 @@ func (msgs Messages) HomeAgentCount(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HomeAgentCount(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].HomeAgentCount; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].HomeAgentCount; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -27802,9 +28745,12 @@ func (msgs Messages) HomeMoreAgents(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HomeMoreAgents(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].HomeMoreAgents; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].HomeMoreAgents; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -27897,9 +28843,12 @@ func (msgs Messages) HomeWakes(time_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HomeWakes(time_))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].HomeWakes; f != nil {
-			return f(time_)
+		if s != nil {
+			if f := (*s)[lang].HomeWakes; f != nil {
+				return f(time_)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -28250,9 +29199,12 @@ func (msgs Messages) ShellSelectedCount(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellSelectedCount(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShellSelectedCount; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].ShellSelectedCount; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -28296,9 +29248,12 @@ func (msgs Messages) ShellSessionCount(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellSessionCount(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShellSessionCount; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].ShellSessionCount; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -28343,9 +29298,12 @@ func (msgs Messages) ShellShortcutTaken(key string, action string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellShortcutTaken(key, action))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShellShortcutTaken; f != nil {
-			return f(key, action)
+		if s != nil {
+			if f := (*s)[lang].ShellShortcutTaken; f != nil {
+				return f(key, action)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -28371,9 +29329,12 @@ func (msgs Messages) ShellShortcutNeedsModifier(key string, example string) stri
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellShortcutNeedsModifier(key, example))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShellShortcutNeedsModifier; f != nil {
-			return f(key, example)
+		if s != nil {
+			if f := (*s)[lang].ShellShortcutNeedsModifier; f != nil {
+				return f(key, example)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -28411,9 +29372,12 @@ func (msgs Messages) ShellStepOf(step string, total string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellStepOf(step, total))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShellStepOf; f != nil {
-			return f(step, total)
+		if s != nil {
+			if f := (*s)[lang].ShellStepOf; f != nil {
+				return f(step, total)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -28442,9 +29406,12 @@ func (msgs Messages) ShellSwitchMode(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellSwitchMode(name))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShellSwitchMode; f != nil {
-			return f(name)
+		if s != nil {
+			if f := (*s)[lang].ShellSwitchMode; f != nil {
+				return f(name)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -28466,9 +29433,12 @@ func (msgs Messages) ShellSwitchModel(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellSwitchModel(name))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShellSwitchModel; f != nil {
-			return f(name)
+		if s != nil {
+			if f := (*s)[lang].ShellSwitchModel; f != nil {
+				return f(name)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -28492,9 +29462,12 @@ func (msgs Messages) ShellSwitchThinking(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellSwitchThinking(name))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShellSwitchThinking; f != nil {
-			return f(name)
+		if s != nil {
+			if f := (*s)[lang].ShellSwitchThinking; f != nil {
+				return f(name)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -28602,9 +29575,12 @@ func (msgs Messages) ShellUncommittedWithDiff(diffStat string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellUncommittedWithDiff(diffStat))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShellUncommittedWithDiff; f != nil {
-			return f(diffStat)
+		if s != nil {
+			if f := (*s)[lang].ShellUncommittedWithDiff; f != nil {
+				return f(diffStat)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -28635,9 +29611,12 @@ func (msgs Messages) ShellUnpushedCommits(count int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellUnpushedCommits(count))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShellUnpushedCommits; f != nil {
-			return f(count)
+		if s != nil {
+			if f := (*s)[lang].ShellUnpushedCommits; f != nil {
+				return f(count)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -28683,9 +29662,12 @@ func (msgs Messages) ShellLocalFilesAtRisk(count int, paths string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellLocalFilesAtRisk(count, paths))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShellLocalFilesAtRisk; f != nil {
-			return f(count, paths)
+		if s != nil {
+			if f := (*s)[lang].ShellLocalFilesAtRisk; f != nil {
+				return f(count, paths)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -28746,9 +29728,12 @@ func (msgs Messages) ShellUseProfile(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellUseProfile(name))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ShellUseProfile; f != nil {
-			return f(name)
+		if s != nil {
+			if f := (*s)[lang].ShellUseProfile; f != nil {
+				return f(name)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -28964,9 +29949,12 @@ func (msgs Messages) BotsLookAroundDone(new_ string, open string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsLookAroundDone(new_, open))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].BotsLookAroundDone; f != nil {
-			return f(new_, open)
+		if s != nil {
+			if f := (*s)[lang].BotsLookAroundDone; f != nil {
+				return f(new_, open)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -29642,9 +30630,12 @@ func (msgs Messages) BotsDeleteTitle(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsDeleteTitle(name))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].BotsDeleteTitle; f != nil {
-			return f(name)
+		if s != nil {
+			if f := (*s)[lang].BotsDeleteTitle; f != nil {
+				return f(name)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -29689,9 +30680,12 @@ func (msgs Messages) BotsGroupClearDetail(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsGroupClearDetail(name))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].BotsGroupClearDetail; f != nil {
-			return f(name)
+		if s != nil {
+			if f := (*s)[lang].BotsGroupClearDetail; f != nil {
+				return f(name)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -29965,9 +30959,12 @@ func (msgs Messages) DirSyncDone(copied string, updated string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DirSyncDone(copied, updated))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].DirSyncDone; f != nil {
-			return f(copied, updated)
+		if s != nil {
+			if f := (*s)[lang].DirSyncDone; f != nil {
+				return f(copied, updated)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -30066,9 +31063,12 @@ func (msgs Messages) FleetLaneApprovalSummary(total int, attn string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.FleetLaneApprovalSummary(total, attn))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].FleetLaneApprovalSummary; f != nil {
-			return f(total, attn)
+		if s != nil {
+			if f := (*s)[lang].FleetLaneApprovalSummary; f != nil {
+				return f(total, attn)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -30104,9 +31104,12 @@ func (msgs Messages) FleetLaneRunningSummary(total int, running string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.FleetLaneRunningSummary(total, running))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].FleetLaneRunningSummary; f != nil {
-			return f(total, running)
+		if s != nil {
+			if f := (*s)[lang].FleetLaneRunningSummary; f != nil {
+				return f(total, running)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -30142,9 +31145,12 @@ func (msgs Messages) FleetLaneIdleSummary(total int) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.FleetLaneIdleSummary(total))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].FleetLaneIdleSummary; f != nil {
-			return f(total)
+		if s != nil {
+			if f := (*s)[lang].FleetLaneIdleSummary; f != nil {
+				return f(total)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -30192,9 +31198,12 @@ func (msgs Messages) ArenaLanesHeading(count string, max_ string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ArenaLanesHeading(count, max_))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ArenaLanesHeading; f != nil {
-			return f(count, max_)
+		if s != nil {
+			if f := (*s)[lang].ArenaLanesHeading; f != nil {
+				return f(count, max_)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -30296,9 +31305,12 @@ func (msgs Messages) HeaderOpenInEditor(editor string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HeaderOpenInEditor(editor))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].HeaderOpenInEditor; f != nil {
-			return f(editor)
+		if s != nil {
+			if f := (*s)[lang].HeaderOpenInEditor; f != nil {
+				return f(editor)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -30327,9 +31339,12 @@ func (msgs Messages) RewindGitCheckpoint(ref string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RewindGitCheckpoint(ref))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].RewindGitCheckpoint; f != nil {
-			return f(ref)
+		if s != nil {
+			if f := (*s)[lang].RewindGitCheckpoint; f != nil {
+				return f(ref)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -30816,9 +31831,12 @@ func (msgs Messages) ExplorerEntryActions(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExplorerEntryActions(name))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].ExplorerEntryActions; f != nil {
-			return f(name)
+		if s != nil {
+			if f := (*s)[lang].ExplorerEntryActions; f != nil {
+				return f(name)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -30977,9 +31995,12 @@ func (msgs Messages) RemoteDesktopDisplay(n string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteDesktopDisplay(n))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].RemoteDesktopDisplay; f != nil {
-			return f(n)
+		if s != nil {
+			if f := (*s)[lang].RemoteDesktopDisplay; f != nil {
+				return f(n)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -31127,9 +32148,12 @@ func (msgs Messages) RemoteDesktopScreenLabel(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteDesktopScreenLabel(name))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].RemoteDesktopScreenLabel; f != nil {
-			return f(name)
+		if s != nil {
+			if f := (*s)[lang].RemoteDesktopScreenLabel; f != nil {
+				return f(name)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -31169,9 +32193,12 @@ func (msgs Messages) RemoteDesktopDotBy(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteDesktopDotBy(name))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].RemoteDesktopDotBy; f != nil {
-			return f(name)
+		if s != nil {
+			if f := (*s)[lang].RemoteDesktopDotBy; f != nil {
+				return f(name)
+			}
 		}
 		switch lang {
 		case "", "en":
@@ -31213,9 +32240,12 @@ func (msgs Messages) RemoteDesktopBeingControlledBy(name string) string {
 	if i18n.IsPseudo(msgs.lang) {
 		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteDesktopBeingControlledBy(name))
 	}
+	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if f := supplied[lang].RemoteDesktopBeingControlledBy; f != nil {
-			return f(name)
+		if s != nil {
+			if f := (*s)[lang].RemoteDesktopBeingControlledBy; f != nil {
+				return f(name)
+			}
 		}
 		switch lang {
 		case "", "en":
