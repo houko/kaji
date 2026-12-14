@@ -1,0 +1,250 @@
+//go:build !js
+
+package main
+
+import (
+	"testing"
+
+	"github.com/yldm/kaji/apps/kaji/internal/uitest/acceptance"
+	"github.com/yldm/kaji/apps/kaji/internal/uitest/agents"
+	"github.com/yldm/kaji/apps/kaji/internal/uitest/automation"
+	"github.com/yldm/kaji/apps/kaji/internal/uitest/chat"
+	"github.com/yldm/kaji/apps/kaji/internal/uitest/gitops"
+	"github.com/yldm/kaji/apps/kaji/internal/uitest/hosts"
+	"github.com/yldm/kaji/apps/kaji/internal/uitest/mobile"
+	"github.com/yldm/kaji/apps/kaji/internal/uitest/navigation"
+	"github.com/yldm/kaji/apps/kaji/internal/uitest/settings"
+	"github.com/yldm/kaji/apps/kaji/internal/uitest/workspaces"
+)
+
+// NSGo discovers native tests in the app package. Each entry runs the same scenario on the native and headless hosts.
+
+func TestKajiAcceptAutomations(t *testing.T)            { acceptance.AcceptAutomations(t) }
+func TestKajiAcceptBots(t *testing.T)                   { acceptance.AcceptBots(t) }
+func TestKajiAcceptChatComposer(t *testing.T)           { acceptance.AcceptChatComposer(t) }
+func TestKajiAcceptDiffGit(t *testing.T)                { acceptance.AcceptDiffGit(t) }
+func TestKajiAcceptFleetHome(t *testing.T)              { acceptance.AcceptFleetHome(t) }
+func TestKajiAcceptMobileI18nPhone(t *testing.T)        { acceptance.AcceptMobileI18nPhone(t) }
+func TestKajiAcceptMobileI18nDesktop(t *testing.T)      { acceptance.AcceptMobileI18nDesktop(t) }
+func TestKajiAcceptModals(t *testing.T)                 { acceptance.AcceptModals(t) }
+func TestKajiAcceptPanes(t *testing.T)                  { acceptance.AcceptPanes(t) }
+func TestKajiAcceptSettings(t *testing.T)               { acceptance.AcceptSettings(t) }
+func TestKajiAcceptShellNavigation(t *testing.T)        { acceptance.AcceptShellNavigation(t) }
+func TestKajiDesktopFullWorkflow(t *testing.T)          { acceptance.DesktopFullWorkflow(t) }
+func TestKajiPhaseADVisualAcceptance(t *testing.T)      { acceptance.PhaseADVisualAcceptance(t) }
+func TestKajiDeepParityVisualAcceptance(t *testing.T)   { acceptance.DeepParityVisualAcceptance(t) }
+func TestKajiOrcaFeaturesVisualAcceptance(t *testing.T) { acceptance.OrcaFeaturesVisualAcceptance(t) }
+
+func TestKajiAgentReferences(t *testing.T)                 { agents.AgentReferences(t) }
+func TestKajiAgentSearchQuery(t *testing.T)                { agents.AgentSearchQuery(t) }
+func TestKajiAgentTitlesVisualAcceptance(t *testing.T)     { agents.AgentTitlesVisualAcceptance(t) }
+func TestKajiAutoPermissionMode(t *testing.T)              { agents.AutoPermissionMode(t) }
+func TestKajiGoalModeChip(t *testing.T)                    { agents.GoalModeChip(t) }
+func TestKajiKanbanDispatchVisualAcceptance(t *testing.T)  { agents.KanbanDispatchVisualAcceptance(t) }
+func TestKajiLeadAgentToolGroupsVisual(t *testing.T)       { agents.LeadAgentToolGroupsVisual(t) }
+func TestKajiAIMetadataVisual(t *testing.T)                { agents.AIMetadataVisual(t) }
+func TestKajiMultiAgentSplit(t *testing.T)                 { agents.MultiAgentSplit(t) }
+func TestKajiMutableHooks(t *testing.T)                    { agents.MutableHooks(t) }
+func TestKajiOrcaBotsEndToEndUI(t *testing.T)              { agents.OrcaBotsEndToEndUI(t) }
+func TestKajiOrcaBotsChineseDarkVisual(t *testing.T)       { agents.OrcaBotsChineseDarkVisual(t) }
+func TestKajiAllScreensVisualAcceptance(t *testing.T)      { agents.AllScreensVisualAcceptance(t) }
+func TestKajiOrcaBotsJapaneseAndMobileVisual(t *testing.T) { agents.OrcaBotsJapaneseAndMobileVisual(t) }
+func TestKajiCompleteCoverageVisualAudit(t *testing.T)     { agents.CompleteCoverageVisualAudit(t) }
+func TestKajiBotsRealCodexLiveGUI(t *testing.T)            { agents.BotsRealCodexLiveGUI(t) }
+func TestKajiBotGroupChatVisual(t *testing.T)              { agents.BotGroupChatVisual(t) }
+func TestKajiBotGroupChatLiveCodex(t *testing.T)           { agents.BotGroupChatLiveCodex(t) }
+func TestKajiPrimaryBotVisual(t *testing.T)                { agents.PrimaryBotVisual(t) }
+func TestKajiPrimaryBotLiveCodexCreatesGroup(t *testing.T) { agents.PrimaryBotLiveCodexCreatesGroup(t) }
+func TestKajiPrimaryBotLiveClaudeCreatesGroup(t *testing.T) {
+	agents.PrimaryBotLiveClaudeCreatesGroup(t)
+}
+func TestKajiAgentPermissionPromptFlow(t *testing.T)       { agents.AgentPermissionPromptFlow(t) }
+func TestKajiAgentToolsSettingsVisual(t *testing.T)        { agents.AgentToolsSettingsVisual(t) }
+func TestKajiBackgroundWorkAndSubagentTracks(t *testing.T) { agents.BackgroundWorkAndSubagentTracks(t) }
+func TestKajiTurnLimitCard(t *testing.T)                   { agents.TurnLimitCard(t) }
+func TestKajiTurnStallWatchdog(t *testing.T)               { agents.TurnStallWatchdog(t) }
+func TestKajiCompletionTriggers(t *testing.T)              { agents.CompletionTriggers(t) }
+func TestKajiCompletionForgeTrigger(t *testing.T)          { agents.CompletionForgeTrigger(t) }
+func TestKajiNewAgentUnify(t *testing.T)                   { agents.NewAgentUnify(t) }
+func TestKajiNewWorkspaceRemembersWorktreePerProject(t *testing.T) {
+	agents.NewWorkspaceRemembersWorktreePerProject(t)
+}
+func TestKajiUsageLimitAutoResumeBanner(t *testing.T) { agents.UsageLimitAutoResumeBanner(t) }
+
+func TestKajiPluginRuntimeVisualAcceptance(t *testing.T) { automation.PluginRuntimeVisualAcceptance(t) }
+func TestKajiSavedPromptsVisualAcceptance(t *testing.T)  { automation.SavedPromptsVisualAcceptance(t) }
+func TestKajiSchedulePreRunSilentVisual(t *testing.T)    { automation.SchedulePreRunSilentVisual(t) }
+func TestKajiScheduleRunnerReliabilityVisual(t *testing.T) {
+	automation.ScheduleRunnerReliabilityVisual(t)
+}
+func TestKajiScheduleWebhookTriggersVisual(t *testing.T) { automation.ScheduleWebhookTriggersVisual(t) }
+func TestKajiSchedulesAndScriptsVisual(t *testing.T)     { automation.SchedulesAndScriptsVisual(t) }
+func TestKajiWorkflowsSkillsVisualAcceptance(t *testing.T) {
+	automation.WorkflowsSkillsVisualAcceptance(t)
+}
+
+func TestKajiComposerPowerTools(t *testing.T)    { chat.ComposerPowerTools(t) }
+func TestKajiComposerPromptLinks(t *testing.T)   { chat.ComposerPromptLinks(t) }
+func TestKajiNativeCompaction(t *testing.T)      { chat.NativeCompaction(t) }
+func TestKajiSideChats(t *testing.T)             { chat.SideChats(t) }
+func TestKajiTimelineHistoryWindow(t *testing.T) { chat.TimelineHistoryWindow(t) }
+func TestKajiRewindRestoresPrompt(t *testing.T)  { chat.RewindRestoresPrompt(t) }
+func TestKajiComposerSubmenuSurvivesProviderRefresh(t *testing.T) {
+	chat.ComposerSubmenuSurvivesProviderRefresh(t)
+}
+func TestKajiChatUXVisualAcceptance(t *testing.T) { chat.ChatUXVisualAcceptance(t) }
+func TestKajiComposerSlim(t *testing.T)           { chat.ComposerSlim(t) }
+
+func TestKajiDiffFileOrdering(t *testing.T) { gitops.DiffFileOrdering(t) }
+func TestKajiDurableDiffNotesVisualAcceptance(t *testing.T) {
+	gitops.DurableDiffNotesVisualAcceptance(t)
+}
+func TestKajiGitFailureRecovery(t *testing.T)     { gitops.GitFailureRecovery(t) }
+func TestKajiPRLoopVisualAcceptance(t *testing.T) { gitops.PRLoopVisualAcceptance(t) }
+func TestKajiReviewAgentChecksVisualAcceptance(t *testing.T) {
+	gitops.ReviewAgentChecksVisualAcceptance(t)
+}
+func TestKajiShipRestackVisualAcceptance(t *testing.T)    { gitops.ShipRestackVisualAcceptance(t) }
+func TestKajiGitCheckoutOpsVisualAcceptance(t *testing.T) { gitops.GitCheckoutOpsVisualAcceptance(t) }
+func TestKajiChangeRequestsVisualAcceptance(t *testing.T) { gitops.ChangeRequestsVisualAcceptance(t) }
+func TestKajiMultiForgeVisualAcceptance(t *testing.T)     { gitops.MultiForgeVisualAcceptance(t) }
+func TestKajiTurnDiffFileTree(t *testing.T)               { gitops.TurnDiffFileTree(t) }
+func TestKajiReviewCommentColumn(t *testing.T)            { gitops.ReviewCommentColumn(t) }
+func TestKajiReviewThreadsMovedToReview(t *testing.T)     { gitops.ReviewThreadsMovedToReview(t) }
+func TestKajiShipPrimaryAction(t *testing.T)              { gitops.ShipPrimaryAction(t) }
+
+func TestAgentComputerUseSettingsSwitch(t *testing.T) { hosts.AgentComputerUseSettingsSwitch(t) }
+func TestAgentComputerUseShowsInTheDot(t *testing.T)  { hosts.AgentComputerUseShowsInTheDot(t) }
+func TestKajiAgentHostMigrationVisualAcceptance(t *testing.T) {
+	hosts.AgentHostMigrationVisualAcceptance(t)
+}
+func TestKajiDaemonUpdateIdleGateVisualAcceptance(t *testing.T) {
+	hosts.DaemonUpdateIdleGateVisualAcceptance(t)
+}
+func TestKajiUpdateChannel(t *testing.T)                   { hosts.UpdateChannel(t) }
+func TestKajiUpdateChannelNeedsAnAppcast(t *testing.T)     { hosts.UpdateChannelNeedsAnAppcast(t) }
+func TestKajiHostResourcesVisualAcceptance(t *testing.T)   { hosts.HostResourcesVisualAcceptance(t) }
+func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) { hosts.KeepAgentsAliveVisualAcceptance(t) }
+func TestKajiNoticesPopoverClosesWithBell(t *testing.T)    { hosts.NoticesPopoverClosesWithBell(t) }
+func TestKajiLiveWorkspaceMirrorVisualAcceptance(t *testing.T) {
+	hosts.LiveWorkspaceMirrorVisualAcceptance(t)
+}
+func TestRemoteDesktopFromDesktop(t *testing.T)    { hosts.RemoteDesktopFromDesktop(t) }
+func TestRemoteDesktopSettingsSwitch(t *testing.T) { hosts.RemoteDesktopSettingsSwitch(t) }
+func TestRemoteDesktopHostNoticeEndsControl(t *testing.T) {
+	hosts.RemoteDesktopHostNoticeEndsControl(t)
+}
+func TestRemoteDesktopFromPhone(t *testing.T)              { hosts.RemoteDesktopFromPhone(t) }
+func TestSSHHostBootstrapVisualAcceptance(t *testing.T)    { hosts.SSHHostBootstrapVisualAcceptance(t) }
+func TestKajiDaemonSecurityVisual(t *testing.T)            { hosts.DaemonSecurityVisual(t) }
+func TestKajiDaemonLifecycleVisualAcceptance(t *testing.T) { hosts.DaemonLifecycleVisualAcceptance(t) }
+func TestKajiConnectedHostsVisualAcceptance(t *testing.T)  { hosts.ConnectedHostsVisualAcceptance(t) }
+func TestKajiBrowserToolsVisualAcceptance(t *testing.T)    { hosts.BrowserToolsVisualAcceptance(t) }
+func TestKajiBrowserAutomationLivePage(t *testing.T)       { hosts.BrowserAutomationLivePage(t) }
+
+func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
+	mobile.MobileAllScreensVisualAcceptance(t)
+}
+func TestKajiShareInVisualAcceptance(t *testing.T)        { mobile.ShareInVisualAcceptance(t) }
+func TestKajiOutboxSendsInOrderOnReconnect(t *testing.T)  { mobile.OutboxSendsInOrderOnReconnect(t) }
+func TestKajiShareSheetWaitsForSwitchedHost(t *testing.T) { mobile.ShareSheetWaitsForSwitchedHost(t) }
+func TestKajiCompactMobileLayout(t *testing.T)            { mobile.CompactMobileLayout(t) }
+func TestKajiMobileShell(t *testing.T)                    { mobile.MobileShell(t) }
+func TestKajiMobileNewTask(t *testing.T)                  { mobile.MobileNewTask(t) }
+func TestKajiMobileHomeRows(t *testing.T)                 { mobile.MobileHomeRows(t) }
+
+func TestKajiChildApprovalsInParent(t *testing.T) { navigation.ChildApprovalsInParent(t) }
+func TestKajiNotificationActionsAndRetirement(t *testing.T) {
+	navigation.NotificationActionsAndRetirement(t)
+}
+func TestKajiNotificationActionsToastFallback(t *testing.T) {
+	navigation.NotificationActionsToastFallback(t)
+}
+func TestKajiQuestionDigitKeysAndAttachments(t *testing.T) {
+	navigation.QuestionDigitKeysAndAttachments(t)
+}
+func TestKajiNotificationSoundSettings(t *testing.T)    { navigation.NotificationSoundSettings(t) }
+func TestKajiNotificationSoundBundled(t *testing.T)     { navigation.NotificationSoundBundled(t) }
+func TestKajiAttentionVisualAcceptance(t *testing.T)    { navigation.AttentionVisualAcceptance(t) }
+func TestKajiAttentionNotificationRouting(t *testing.T) { navigation.AttentionNotificationRouting(t) }
+func TestKajiAttentionRank(t *testing.T)                { navigation.AttentionRank(t) }
+func TestKajiAttentionSlot(t *testing.T)                { navigation.AttentionSlot(t) }
+func TestKajiCrossHostAttention(t *testing.T)           { navigation.CrossHostAttention(t) }
+func TestKajiHomeTriage(t *testing.T)                   { navigation.HomeTriage(t) }
+func TestKajiHomeLanding(t *testing.T)                  { navigation.HomeLanding(t) }
+func TestKajiHomeCompact(t *testing.T)                  { navigation.HomeCompact(t) }
+func TestKajiNavConsolidation(t *testing.T)             { navigation.NavConsolidation(t) }
+func TestKajiOpenAttention(t *testing.T)                { navigation.OpenAttention(t) }
+func TestKajiBackGestureKeepsAgentRunningOnPhone(t *testing.T) {
+	navigation.BackGestureKeepsAgentRunningOnPhone(t)
+}
+func TestKajiEscapeInterruptsAgentOnDesktop(t *testing.T) {
+	navigation.EscapeInterruptsAgentOnDesktop(t)
+}
+func TestKajiPaletteRedesign(t *testing.T)      { navigation.PaletteRedesign(t) }
+func TestKajiSidebarStatus(t *testing.T)        { navigation.SidebarStatus(t) }
+func TestKajiSidebarFooterNarrow(t *testing.T)  { navigation.SidebarFooterNarrow(t) }
+func TestKajiSidebarModeMigration(t *testing.T) { navigation.SidebarModeMigration(t) }
+func TestKajiWorkspaceMuteLabels(t *testing.T)  { navigation.WorkspaceMuteLabels(t) }
+
+func TestKajiSecretsRedactionVisual(t *testing.T)   { settings.SecretsRedactionVisual(t) }
+func TestKajiDarkModeVisualAcceptance(t *testing.T) { settings.DarkModeVisualAcceptance(t) }
+func TestKajiProviderCatalogVisualAcceptance(t *testing.T) {
+	settings.ProviderCatalogVisualAcceptance(t)
+}
+func TestKajiVoiceDictationVisualAcceptance(t *testing.T) { settings.VoiceDictationVisualAcceptance(t) }
+func TestKajiShortcutOverridesRebind(t *testing.T)        { settings.ShortcutOverridesRebind(t) }
+func TestKajiFirstRunOnboarding(t *testing.T)             { settings.FirstRunOnboarding(t) }
+func TestKajiKeymapMigrationWhatsNew(t *testing.T)        { settings.KeymapMigrationWhatsNew(t) }
+func TestKajiKeymapMigrationNewUser(t *testing.T)         { settings.KeymapMigrationNewUser(t) }
+func TestKajiKeymapMigrationNotOnPhones(t *testing.T)     { settings.KeymapMigrationNotOnPhones(t) }
+func TestKajiSettingsRegroup(t *testing.T)                { settings.SettingsRegroup(t) }
+func TestKajiSettingsRegroupOpenSettingScrolls(t *testing.T) {
+	settings.SettingsRegroupOpenSettingScrolls(t)
+}
+func TestKajiSettingsRegroupSavedPlugins(t *testing.T) { settings.SettingsRegroupSavedPlugins(t) }
+func TestKajiSettingsRegroupOpenTunnelsAndIntegrations(t *testing.T) {
+	settings.SettingsRegroupOpenTunnelsAndIntegrations(t)
+}
+func TestKajiSettingsPhoneGroups(t *testing.T) { settings.SettingsPhoneGroups(t) }
+func TestKajiSettingsDisclosure(t *testing.T)  { settings.SettingsDisclosure(t) }
+func TestKajiShortcutScopes(t *testing.T)      { settings.ShortcutScopes(t) }
+func TestKajiUsagePaceAndPinsVisualAcceptance(t *testing.T) {
+	settings.UsagePaceAndPinsVisualAcceptance(t)
+}
+
+func TestKajiExplorerKeepsEntriesOverStaleFileList(t *testing.T) {
+	workspaces.ExplorerKeepsEntriesOverStaleFileList(t)
+}
+func TestKajiProjectContentSearch(t *testing.T)         { workspaces.ProjectContentSearch(t) }
+func TestKajiNewWorkspaceCreationProgress(t *testing.T) { workspaces.NewWorkspaceCreationProgress(t) }
+func TestKajiFileObservationVisualAcceptance(t *testing.T) {
+	workspaces.FileObservationVisualAcceptance(t)
+}
+func TestKajiTerminalDepthVisualAcceptance(t *testing.T) { workspaces.TerminalDepthVisualAcceptance(t) }
+func TestKajiWorkspaceShellVisual(t *testing.T)          { workspaces.WorkspaceShellVisual(t) }
+func TestKajiDirtyTabCloseConfirm(t *testing.T)          { workspaces.DirtyTabCloseConfirm(t) }
+func TestKajiArchiveUndoKeepsWorktree(t *testing.T)      { workspaces.ArchiveUndoKeepsWorktree(t) }
+func TestKajiWorkspaceHeader(t *testing.T)               { workspaces.WorkspaceHeader(t) }
+func TestKajiWorkspaceStatusBar(t *testing.T)            { workspaces.WorkspaceStatusBar(t) }
+func TestKajiWorkspaceCleanupVisual(t *testing.T)        { workspaces.WorkspaceCleanupVisual(t) }
+func TestKajiWorktreeSharedDirsAtRiskVisual(t *testing.T) {
+	workspaces.WorktreeSharedDirsAtRiskVisual(t)
+}
+func TestKajiWorktreeLifecycleVisualAcceptance(t *testing.T) {
+	workspaces.WorktreeLifecycleVisualAcceptance(t)
+}
+
+func TestKajiOutsideAgentMCPAccess(t *testing.T) { agents.OutsideAgentMCPAccess(t) }
+
+func TestKajiVisualRepliesVisualAcceptance(t *testing.T) { chat.VisualRepliesVisualAcceptance(t) }
+
+func TestKajiAttentionInboxSnooze(t *testing.T) { navigation.AttentionInboxSnooze(t) }
+
+func TestKajiBrandMark(t *testing.T)                   { settings.BrandMark(t) }
+func TestSidebarShowsEachProjectsOwnIcon(t *testing.T) { settings.SidebarShowsEachProjectsOwnIcon(t) }
+func TestKajiProviderLogos(t *testing.T)               { settings.ProviderLogos(t) }
+func TestKajiProviderLogosDark(t *testing.T)           { settings.ProviderLogosDark(t) }
+func TestSettingsHidesTheSidebar(t *testing.T)         { settings.SettingsHidesTheSidebar(t) }
+
+func TestKajiWorkspaceStatusLineage(t *testing.T) { workspaces.WorkspaceStatusLineage(t) }
