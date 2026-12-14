@@ -4,6 +4,7 @@ package navigation
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -20,7 +21,7 @@ import (
 )
 
 // startHomeTestApp starts a daemon that already lists a git project, then the app at width×height (1440×900 is wide enough for Home's detail pane) with the given storage entries, and returns the app, a client of the daemon and the project's folder.
-func startHomeTestApp(t *testing.T, width, height core.Points, storage map[string]string) (*nsgotest.App, *client.Client, string) {
+func startHomeTestApp(t *testing.T, width, height core.Points, storage map[string]string, recovery ...state.HomeDispatch) (*nsgotest.App, *client.Client, string) {
 	t.Helper()
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
@@ -40,8 +41,23 @@ func startHomeTestApp(t *testing.T, width, height core.Points, storage map[strin
 	cl := fixture.DialTestDaemon(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if _, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: repo}); err != nil {
+	project, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: repo})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if len(recovery) > 0 {
+		for i := range recovery {
+			recovery[i].ProjectID = project.ID
+			recovery[i].Path = repo
+		}
+		raw, err := json.Marshal(map[string]any{"version": 0, "value": map[string]any{"Records": recovery}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if storage == nil {
+			storage = map[string]string{}
+		}
+		storage["kaji.home.dispatch"] = string(raw)
 	}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
@@ -226,6 +242,37 @@ func HomeLanding(t *testing.T) {
 	empty.Screenshot("home/after-empty")
 	empty.Press("id:welcome-start-demo")
 	empty.WaitFor("id:workspace-surface", 5*time.Second)
+}
+
+// HomeRecovery opens the same compact layout with a request interrupted before its receipt arrived.
+func HomeRecovery(t *testing.T) {
+	r := state.HomeDispatch{Key: "workspace-resume", HostID: "local", HostName: "Local", ProjectName: "kaji-triage", Text: "Verify the export flow", Provider: "demo", Count: 1, Stage: protocol.CreationStageWorkspace}
+	app, cl, repo := startHomeTestApp(t, 390, 844, nil, r)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	demo := &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}
+	perm, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Deploy", InitialAgent: demo, InitialPrompt: "Run shell verification with permission"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:home-approve-"+perm.Workspace.ID, 8*time.Second)
+	app.WaitFor("id:home-restore-"+r.Key, 5*time.Second)
+	fixture.ExpireToasts(app)
+	app.Settle()
+	app.Screenshot("home/recovery")
+	app.Press("id:home-restore-" + r.Key)
+	app.WaitUntil(4*time.Second, func() bool {
+		return app.Find("id:home-dispatch-input").Text == r.Text && !app.Exists("id:home-dispatch-records")
+	})
+	app.Focus("id:home-dispatch-input")
+	app.Key("mod+shift+enter")
+	app.WaitUntil(8*time.Second, func() bool {
+		return !app.Exists("id:home-dispatch-records") && app.Find("id:home-dispatch-input").Text == ""
+	})
+	all, err := cl.ListWorkspaces(ctx, false)
+	if err != nil || len(all) != 2 {
+		t.Fatalf("recovered dispatch: %d workspaces, %v", len(all), err)
+	}
 }
 
 // HomeCompact checks Home in a phone-wide window: a row's actions wrap below its title instead of squeezing it away, and the dispatch bar's chips wrap clear of Dispatch.

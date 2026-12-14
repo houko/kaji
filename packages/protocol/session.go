@@ -221,13 +221,14 @@ type CreateWorkspaceRequest struct {
 	Cwd       string `json:"cwd,omitempty"`
 	Title     string `json:"title,omitempty"`
 	// TitleSource overrides who Title counts as set by; empty means TitleSourceUser when Title is set and TitleSourceAuto otherwise.
-	TitleSource    TitleSource  `json:"titleSource,omitempty"`
-	CreateWorktree bool         `json:"createWorktree,omitempty"`
-	BranchName     string       `json:"branchName,omitempty"`
-	BaseBranch     string       `json:"baseBranch,omitempty"`
-	InitialAgent   *AgentConfig `json:"initialAgent,omitempty"`
-	InitialPrompt  string       `json:"initialPrompt,omitempty"`
-	IdempotencyKey string       `json:"idempotencyKey,omitempty"`
+	TitleSource        TitleSource       `json:"titleSource,omitempty"`
+	CreateWorktree     bool              `json:"createWorktree,omitempty"`
+	BranchName         string            `json:"branchName,omitempty"`
+	BaseBranch         string            `json:"baseBranch,omitempty"`
+	InitialAgent       *AgentConfig      `json:"initialAgent,omitempty"`
+	InitialAttachments []AgentAttachment `json:"initialAttachments,omitempty"`
+	InitialPrompt      string            `json:"initialPrompt,omitempty"`
+	IdempotencyKey     string            `json:"idempotencyKey,omitempty"`
 	// Subscribe streams workspace.create.update events to the caller while a keyed creation runs.
 	Subscribe bool `json:"subscribe,omitempty"`
 	// WorktreeAction ("branch-off" | "checkout"), RefName and CheckoutSource select how CreateWorktree builds the worktree: branch off RefName or a PR head, check out an existing branch, or check out a PR.

@@ -168,7 +168,7 @@ func agentSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 										Children: []core.Node{
 											core.Each(app.SplitAttachments.Get, state.AttachmentKey,
 												func(cx *core.Scope, item func() protocol.AgentAttachment, _ func() int) core.Node {
-													return composerAttachmentChip(cx, item(), func() { app.RemoveSplitAttachment(item()) })
+													return ComposerAttachmentChip(cx, item(), func() { app.RemoveSplitAttachment(item()) })
 												}),
 										},
 									}

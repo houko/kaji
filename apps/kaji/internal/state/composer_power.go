@@ -238,12 +238,16 @@ func (s *AppState) steerPrompt(agentID, text string, fail func(error)) {
 
 // notifyBackgroundStart says an agent started in the background, with an action that opens it. Each start replaces the last one's notice, so fanning out several tasks leaves one toast.
 func (s *AppState) notifyBackgroundStart(ag protocol.AgentSnapshot) {
+	host := s.ActiveHostID.GetUntracked()
 	s.Toasts.Show(ui.ToastContent{
 		ID:     "composer-background-start",
 		Type:   ui.ToastSuccess,
 		Title:  locales.ComposerBackgroundStarted(s.Scope, ag.Title),
 		Action: locales.ShellOpen(s.Scope),
 		OnAction: func() {
+			if host != s.ActiveHostID.GetUntracked() {
+				return
+			}
 			if s.SelectedWorkspaceID.GetUntracked() != ag.WorkspaceID {
 				s.SelectWorkspace(ag.WorkspaceID)
 			}

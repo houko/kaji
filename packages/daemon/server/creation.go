@@ -433,6 +433,10 @@ func (d *Daemon) sendCreationUpdate(client *wsClient, snap protocol.CreationSnap
 
 // createWorkspaceKeyed runs workspace.create.request through the creation service: workspace, then the optional initial agent, then its prompt.
 func (d *Daemon) createWorkspaceKeyed(ctx context.Context, client *wsClient, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
+	return d.createGroupedWorkspace(ctx, client, req, "")
+}
+
+func (d *Daemon) createGroupedWorkspace(ctx context.Context, client *wsClient, req protocol.CreateWorkspaceRequest, groupID string) (protocol.CreateWorkspaceResponse, error) {
 	key, err := protocol.NormalizeIdempotencyKey(req.IdempotencyKey)
 	if err != nil {
 		return protocol.CreateWorkspaceResponse{}, err
@@ -451,7 +455,18 @@ func (d *Daemon) createWorkspaceKeyed(ctx context.Context, client *wsClient, req
 		workspaceExists: d.workspaceExists,
 		agentExists:     d.agentExists,
 		provision: func(ctx context.Context, workspaceID string) (protocol.Workspace, error) {
-			return d.provisionWorkspace(ctx, req, workspaceID)
+			if groupID != "" && req.CreateWorktree {
+				entries, err := d.git.ListWorktrees(ctx, req.Cwd)
+				if err != nil {
+					return protocol.Workspace{}, creationRejectedError{err}
+				}
+				for _, entry := range entries {
+					if entry.Branch == req.BranchName {
+						return protocol.Workspace{}, creationRejectedError{fmt.Errorf("branch %s is already checked out", req.BranchName)}
+					}
+				}
+			}
+			return d.provisionWorkspaceInGroup(ctx, req, workspaceID, groupID)
 		},
 		createAgent: func(agentID string, ws *protocol.Workspace) (protocol.AgentSnapshot, error) {
 			if ws == nil {
@@ -470,8 +485,8 @@ func (d *Daemon) createWorkspaceKeyed(ctx context.Context, client *wsClient, req
 		},
 		sendPrompt: func(ag protocol.AgentSnapshot, messageID string) (protocol.AgentSnapshot, error) {
 			return d.agents.SendMessage(protocol.SendAgentMessageRequest{
-				AgentID:         ag.ID,
-				Text:            req.InitialPrompt,
+				AgentID: ag.ID,
+				Text:    req.InitialPrompt, Attachments: req.InitialAttachments,
 				ClientMessageID: messageID,
 			})
 		},

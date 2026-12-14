@@ -875,6 +875,8 @@ func (d *Daemon) sendServerInfo(client *wsClient) {
 		Generation:      d.store.Generation(),
 		RelayEnabled:    cfg.RelayEnabled,
 		Features: protocol.ServerFeatures{
+			DispatchAttachments:     true,
+			IdempotentArena:         true,
 			OwnedSubscriptions:      true,
 			DirectorySync:           true,
 			WorkspaceLabels:         true,
@@ -2058,7 +2060,7 @@ func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspa
 			WorkspaceID: savedWS.ID,
 			Cwd:         savedWS.Cwd,
 			Config:      cfg,
-			Prompt:      req.InitialPrompt,
+			Prompt:      req.InitialPrompt, Attachments: req.InitialAttachments,
 		})
 		if err == nil {
 			resp.Agent = &ag
@@ -2069,6 +2071,10 @@ func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspa
 
 // provisionWorkspace resolves the project, optionally creates a worktree, and saves the workspace under wsID (generated when empty). Errors raised before any side effect are wrapped in creationRejectedError.
 func (d *Daemon) provisionWorkspace(ctx context.Context, req protocol.CreateWorkspaceRequest, wsID string) (protocol.Workspace, error) {
+	return d.provisionWorkspaceInGroup(ctx, req, wsID, "")
+}
+
+func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.CreateWorkspaceRequest, wsID, groupID string) (protocol.Workspace, error) {
 	var proj *protocol.Project
 	if req.ProjectID != "" {
 		if p, ok, _ := d.store.GetProject(req.ProjectID); ok {
@@ -2148,6 +2154,10 @@ func (d *Daemon) provisionWorkspace(ctx context.Context, req protocol.CreateWork
 		Branch:         branch,
 		BaseBranch:     baseBranch,
 		CheckoutStatus: &st,
+	}
+	if groupID != "" {
+		ws.ArenaGroupID = groupID
+		ws.ArenaPrompt = req.InitialPrompt
 	}
 	ws.UntrustedSource = untrusted
 	ws.ParentWorkspaceID = req.ParentWorkspaceID

@@ -321,7 +321,17 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 		baseBranch = d.git.DefaultBranch(ctx, baseCwd)
 	}
 
-	groupID := "arena-" + uuid.NewString()[:8]
+	key := strings.TrimSpace(req.IdempotencyKey)
+	keyed := key != ""
+	if keyed {
+		if _, err := protocol.NormalizeIdempotencyKey(key); err != nil {
+			return protocol.ArenaLaunchResponse{}, err
+		}
+	} else {
+		key = uuid.NewString()
+	}
+	groupID := "arena-" + digestJSON(key)[:16]
+	var failures []protocol.ArenaLaneFailure
 	lanes := make([]protocol.ArenaLane, 0, len(req.Slots))
 
 	for i, slot := range req.Slots {
@@ -339,7 +349,8 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 		}
 		branch := fmt.Sprintf("arena/%s-%d", groupID[len("arena-"):], i+1)
 
-		laneResp, err := d.createWorkspace(ctx, protocol.CreateWorkspaceRequest{
+		laneResp, err := d.createGroupedWorkspace(ctx, nil, protocol.CreateWorkspaceRequest{
+			IdempotencyKey: fmt.Sprintf("%s-%d", groupID, i+1),
 			ProjectID:      projectID,
 			Cwd:            baseCwd,
 			Title:          fmt.Sprintf("%s · %s", baseTitle, label),
@@ -353,19 +364,28 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 				ThinkingOption: slot.ThinkingOption,
 				Title:          label,
 			},
-			InitialPrompt: prompt,
-		})
+			InitialPrompt: prompt, InitialAttachments: req.Attachments,
+		}, groupID)
 		if err != nil {
-			return protocol.ArenaLaunchResponse{}, fmt.Errorf("arena lane %d (%s): %w", i+1, label, err)
+			if !keyed {
+				return protocol.ArenaLaunchResponse{}, fmt.Errorf("arena lane %d (%s): %w", i+1, label, err)
+			}
+			failures = append(failures, protocol.ArenaLaneFailure{Index: i, Label: label, Error: err.Error()})
+			continue
 		}
-
-		ws := laneResp.Workspace
-		ws.ArenaGroupID = groupID
-		ws.ArenaPrompt = prompt
-		// No explicit board status: the lane's column follows its agent, In Progress while it runs and In Review once it finishes, instead of staying In Progress for good.
-		if saved, err := d.store.SaveWorkspace(ws); err == nil {
-			ws = saved
-			d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+		// Replays must not roll back a rename, an archive or the agent's live state.
+		ws, ok, lookupErr := d.store.GetWorkspace(laneResp.Workspace.ID)
+		if lookupErr != nil {
+			return protocol.ArenaLaunchResponse{}, lookupErr
+		}
+		if !ok {
+			failures = append(failures, protocol.ArenaLaneFailure{Index: i, Label: label, Error: "created workspace is no longer available"})
+			continue
+		}
+		if laneResp.Agent != nil {
+			if live, ok := d.agents.Get(laneResp.Agent.ID); ok {
+				laneResp.Agent = &live
+			}
 		}
 		lanes = append(lanes, protocol.ArenaLane{
 			Workspace: ws,
@@ -376,7 +396,7 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 	return protocol.ArenaLaunchResponse{
 		GroupID: groupID,
 		Prompt:  prompt,
-		Lanes:   lanes,
+		Lanes:   lanes, Failures: failures,
 	}, nil
 }
 

@@ -1,0 +1,310 @@
+package state
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm/kaji/packages/client"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// Only persist explicit composer selections. Provider credentials and environment overrides never belong in a draft.
+type HomeDispatch struct {
+	Attachments                                               []protocol.AgentAttachment
+	Key, HostID, HostName, ProjectID, ProjectName, Path, Text string
+	Provider, Model, Mode, Thinking                           string
+	Worktree                                                  bool
+	Count                                                     int
+	BaseWorkspaceID, BaseBranch, BaseTitle                    string
+	Revision                                                  int
+	Stage                                                     protocol.CreationStage
+	Error                                                     string
+	Failures                                                  []protocol.ArenaLaneFailure
+}
+
+type dispatchBook struct {
+	Selected    map[string]string
+	Drafts      map[string]string
+	Attachments map[string][]protocol.AgentAttachment
+	Records     []HomeDispatch
+	Restored    map[string]HomeDispatch
+}
+
+func (b dispatchBook) copy() dispatchBook {
+	b.Attachments = maps.Clone(b.Attachments)
+	if b.Attachments == nil {
+		b.Attachments = map[string][]protocol.AgentAttachment{}
+	}
+	b.Selected = maps.Clone(b.Selected)
+	b.Drafts = maps.Clone(b.Drafts)
+	b.Records = slices.Clone(b.Records)
+	b.Restored = maps.Clone(b.Restored)
+	if b.Selected == nil {
+		b.Selected = map[string]string{}
+	}
+	if b.Drafts == nil {
+		b.Drafts = map[string]string{}
+	}
+	if b.Restored == nil {
+		b.Restored = map[string]HomeDispatch{}
+	}
+	return b
+}
+
+func (h *HomeState) save(b dispatchBook) bool {
+	if err := h.dispatches.Set(b); err != nil {
+		h.app.NotifyError(err.Error())
+		return false
+	}
+	return true
+}
+
+func homeKey(host string, p *protocol.Project) string {
+	if p == nil {
+		return hostDraftKey(host, "home:unassigned")
+	}
+	return hostDraftKey(host, "home:"+p.ID+"\x00"+p.Path)
+}
+
+func (h *HomeState) Draft() string {
+	p := h.Project()
+	return h.dispatches.Get().Drafts[homeKey(h.app.ActiveHostID.Get(), p)]
+}
+
+func (h *HomeState) SetDraft(text string) {
+	p := core.Untracked(h.app.Scope, h.Project)
+	host := h.app.ActiveHostID.GetUntracked()
+	key := homeKey(host, p)
+	b := h.dispatches.GetUntracked().copy()
+	if b.Drafts[key] == text {
+		return
+	}
+	h.interaction++
+	if text == "" {
+		delete(b.Drafts, key)
+	} else {
+		b.Drafts[key] = text
+		if p != nil {
+			b.Selected[host] = p.ID
+		}
+	}
+	if h.save(b) && text != "" && p != nil {
+		h.project.Set(p.ID)
+	}
+}
+
+func (h *HomeState) takeDispatch() (HomeDispatch, bool) {
+	s := h.app
+	p := core.Untracked(s.Scope, h.Project)
+	if p == nil {
+		return HomeDispatch{}, false
+	}
+	host := s.ActiveHostID.GetUntracked()
+	key := homeKey(host, p)
+	b := h.dispatches.GetUntracked().copy()
+	text := b.Drafts[key]
+	if strings.TrimSpace(text) == "" || h.uploading.GetUntracked()[key] > 0 {
+		return HomeDispatch{}, false
+	}
+	cfg := h.Config.GetUntracked()
+	r := HomeDispatch{Attachments: b.Attachments[key], Key: newIdempotencyKey(protocol.CreationKindWorkspace), HostID: host, HostName: core.Untracked(s.Scope, s.ActiveHostName), ProjectID: p.ID, ProjectName: p.Name, Path: p.Path, Text: text, Provider: cfg.Provider, Model: cfg.Model, Mode: cfg.Mode, Thinking: cfg.ThinkingOption, Count: h.Count.GetUntracked(), Worktree: h.Worktree.GetUntracked(), Stage: protocol.CreationStageWorkspace}
+	if r.Count > 1 {
+		all := s.Workspaces.GetUntracked()
+		r.BaseWorkspaceID = projectBaseWorkspace(all, p.Path)
+		for _, w := range all {
+			if w.ID == r.BaseWorkspaceID {
+				r.BaseBranch = w.BaseBranch
+				r.BaseTitle = w.Title
+				break
+			}
+		}
+	}
+	// Sending an unedited recovery must replay its receipt, including after a lost response.
+	if prev, ok := b.Restored[key]; ok && slices.Equal(prev.Attachments, r.Attachments) && strings.TrimSpace(prev.Text) == strings.TrimSpace(text) && prev.Provider == r.Provider && prev.Model == r.Model && prev.Mode == r.Mode && prev.Thinking == r.Thinking && prev.Count == r.Count && prev.Worktree == r.Worktree {
+		r = prev
+		r.Text = text
+	}
+	delete(b.Restored, key)
+	delete(b.Attachments, key)
+	delete(b.Drafts, key)
+	b.Records = append(b.Records, r)
+	h.interaction++
+	return r, h.save(b)
+}
+
+func (h *HomeState) Dispatches() []HomeDispatch {
+	host := h.app.ActiveHostID.Get()
+	var rows []HomeDispatch
+	for _, r := range h.dispatches.Get().Records {
+		if r.HostID == host {
+			rows = append(rows, r)
+		}
+	}
+	return rows
+}
+
+func (h *HomeState) Running(key string) bool { return h.running.Get()[key] }
+
+func (h *HomeState) CanDispatch(r HomeDispatch) bool {
+	p := h.Project()
+	return !h.Running(r.Key) && r.HostID == h.app.ActiveHostID.Get() && p != nil && p.ID == r.ProjectID && p.Path == r.Path
+}
+
+func (h *HomeState) lookup(key string) (dispatchBook, int) {
+	b := h.dispatches.GetUntracked().copy()
+	return b, slices.IndexFunc(b.Records, func(r HomeDispatch) bool { return r.Key == key })
+}
+
+func (h *HomeState) RestoreDispatch(key string) bool {
+	b, i := h.lookup(key)
+	if i < 0 || !h.CanDispatch(b.Records[i]) || h.Draft() != "" || len(h.Attachments()) > 0 || h.Uploading() {
+		return false
+	}
+	r := b.Records[i]
+	k := homeKey(r.HostID, h.Project())
+	b.Attachments[k] = r.Attachments
+	b.Drafts[k] = r.Text
+	b.Restored[k] = r
+	b.Selected[r.HostID] = r.ProjectID
+	b.Records = slices.Delete(b.Records, i, i+1)
+	if !h.save(b) {
+		return false
+	}
+	h.SetProject(r.ProjectID)
+	h.configChosen = true
+	h.Config.Set(r.config())
+	h.Count.Set(r.Count)
+	h.SetWorktree(r.Worktree)
+	h.FocusDispatch.Set(true)
+	return true
+}
+
+func (h *HomeState) RetryDispatch(key string) bool {
+	b, i := h.lookup(key)
+	if i < 0 || !h.CanDispatch(b.Records[i]) {
+		return false
+	}
+	h.launch(b.Records[i], true)
+	return true
+}
+
+func (h *HomeState) DismissDispatch(key string) {
+	b, i := h.lookup(key)
+	if i < 0 || h.Running(key) || b.Records[i].HostID != h.app.ActiveHostID.GetUntracked() {
+		return
+	}
+	b.Records = slices.Delete(b.Records, i, i+1)
+	h.save(b)
+}
+
+func (h *HomeState) progress(snap protocol.CreationSnapshot) {
+	if !h.running.GetUntracked()[snap.IdempotencyKey] {
+		return
+	}
+	b, i := h.lookup(snap.IdempotencyKey)
+	if i < 0 || snap.Revision <= b.Records[i].Revision {
+		return
+	}
+	r := &b.Records[i]
+	r.Revision = snap.Revision
+	switch snap.Phase {
+	case protocol.CreationWorkspaceReady:
+		r.Stage = protocol.CreationStageAgent
+	case protocol.CreationAgentReady, protocol.CreationPromptStarted:
+		r.Stage = protocol.CreationStagePrompt
+	case protocol.CreationFailed:
+		r.Stage = snap.FailedStage
+	}
+	h.save(b)
+}
+
+func (r HomeDispatch) config() protocol.AgentConfig {
+	return protocol.AgentConfig{Provider: r.Provider, Model: r.Model, Mode: r.Mode, ThinkingOption: r.Thinking}
+}
+
+func (r HomeDispatch) arena() protocol.ArenaLaunchRequest {
+	req := protocol.ArenaLaunchRequest{Attachments: r.Attachments, IdempotencyKey: r.Key, Cwd: r.Path, Prompt: strings.TrimSpace(r.Text), BaseWorkspaceID: r.BaseWorkspaceID, BaseBranch: r.BaseBranch, Title: r.BaseTitle}
+	for i := 0; i < r.Count; i++ {
+		req.Slots = append(req.Slots, protocol.ArenaSlot{Provider: r.Provider, Model: r.Model, Mode: r.Mode, ThinkingOption: r.Thinking, Label: "Lane " + string(rune('A'+i)) + " · " + r.Provider})
+	}
+	return req
+}
+
+func (h *HomeState) launch(r HomeDispatch, stay bool) {
+	s := h.app
+	active := maps.Clone(h.running.GetUntracked())
+	active[r.Key] = true
+	h.running.Set(active)
+	generation := h.interaction
+	incompatible := errors.New(locales.DaemonUpdateIncompatible(s.Scope))
+	go func() {
+		var one protocol.CreateWorkspaceResponse
+		var arena protocol.ArenaLaunchResponse
+		err := s.callOnHost(r.HostID, 2*time.Minute, func(ctx context.Context, cl *client.Client) error {
+			var err error
+			if len(r.Attachments) > 0 && !cl.ServerInfo().Features.DispatchAttachments {
+				return incompatible
+			}
+			if r.Count > 1 {
+				if !cl.ServerInfo().Features.IdempotentArena {
+					return incompatible
+				}
+				arena, err = cl.LaunchArena(ctx, r.arena())
+			} else {
+				cfg := r.config()
+				one, err = cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{InitialAttachments: r.Attachments, IdempotencyKey: r.Key, Subscribe: true, ProjectID: r.ProjectID, Cwd: r.Path, CreateWorktree: r.Worktree, InitialAgent: &cfg, InitialPrompt: strings.TrimSpace(r.Text)})
+			}
+			return err
+		})
+		s.Scope.Post(func() {
+			b, i := h.lookup(r.Key)
+			active := maps.Clone(h.running.GetUntracked())
+			delete(active, r.Key)
+			h.running.Set(active)
+			if i < 0 {
+				return
+			}
+			if err != nil {
+				b.Records[i].Error = err.Error()
+				h.save(b)
+				return
+			}
+			if len(arena.Failures) > 0 {
+				b.Records[i].Failures = arena.Failures
+				b.Records[i].Error = ""
+			} else {
+				b.Records = slices.Delete(b.Records, i, i+1)
+			}
+			h.save(b)
+			if s.ActiveHostID.GetUntracked() != r.HostID {
+				return
+			}
+			open := !stay && generation == h.interaction && s.HomeShown() && h.CanDispatch(r) && h.Draft() == "" && len(h.Attachments()) == 0 && !h.Uploading()
+			if r.Count > 1 {
+				if len(arena.Lanes) > 0 {
+					s.applyArenaLaunch(arena, open && len(arena.Failures) == 0)
+				}
+			} else {
+				s.upsertWorkspace(one.Workspace)
+				if one.Agent != nil {
+					s.upsertAgent(*one.Agent)
+				}
+				if open {
+					s.SelectWorkspace(one.Workspace.ID)
+					if one.Agent != nil {
+						s.SelectAgent(one.Agent.ID)
+					}
+				} else if one.Agent != nil {
+					s.notifyBackgroundStart(*one.Agent)
+				}
+			}
+			s.RefreshAll()
+		})
+	}()
+}

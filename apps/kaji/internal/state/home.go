@@ -334,8 +334,10 @@ func HomeSectionCollapsed(key string, toggled []string) bool {
 type HomeState struct {
 	app *AppState
 
-	// Draft is the dispatch bar's text.
-	Draft *core.Signal[string]
+	dispatches  *core.Persisted[dispatchBook]
+	running     *core.Signal[map[string]bool]
+	uploading   *core.Signal[map[string]int]
+	interaction uint64
 	// project is the project picked in the dispatch bar ("" follows the most recently active one); pendingProject the folder of a project to pick once the host lists it.
 	project        *core.Signal[string]
 	pendingProject *core.Signal[string]
@@ -383,7 +385,9 @@ type HomeState struct {
 func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 	h := &HomeState{
 		app:            s,
-		Draft:          core.NewSignal(cx, ""),
+		dispatches:     core.NewPersisted(cx, "kaji.home.dispatch", dispatchBook{}, core.PersistOptions{}),
+		uploading:      core.NewSignalFunc(cx, map[string]int{}, nil),
+		running:        core.NewSignalFunc(cx, map[string]bool{}, nil),
 		project:        core.NewSignal(cx, ""),
 		pendingProject: core.NewSignal(cx, ""),
 		Worktree:       core.NewSignal(cx, false),
@@ -401,6 +405,21 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		DetailShown:    core.NewSignal(cx, false),
 		frozen:         core.NewSignalFunc(cx, []SidebarSection(nil), nil),
 	}
+	lastHost := s.ActiveHostID.GetUntracked()
+	cx.Effect(func() {
+		host := s.ActiveHostID.Get()
+		shown := s.HomeShown()
+		cx.Untrack(func() {
+			if !shown {
+				h.interaction++
+			}
+			if host != lastHost {
+				lastHost = host
+				h.pendingProject.Set("")
+				h.SetProject("")
+			}
+		})
+	})
 	h.ranking = core.NewMemoFunc(cx, func() []RankedWorkspace {
 		local, hosts := ScopeHosts(h.HostFilter.Get(), s.ActiveHostID.Get(), s.RemoteHosts())
 		return RankAllWorkspaces(local, s.Workspaces.Get(), s.Agents.Get(), hosts, time.Now())
@@ -813,7 +832,11 @@ func (h *HomeState) Project() *protocol.Project {
 	if len(projects) == 0 {
 		return nil
 	}
-	if id := h.project.Get(); id != "" {
+	id := h.project.Get()
+	if id == "" {
+		id = h.dispatches.Get().Selected[h.app.ActiveHostID.Get()]
+	}
+	if id != "" {
 		for i := range projects {
 			if projects[i].ID == id {
 				return &projects[i]
@@ -839,7 +862,11 @@ func (h *HomeState) Project() *protocol.Project {
 
 // SetProject picks the project the dispatch bar starts tasks in.
 func (h *HomeState) SetProject(id string) {
+	h.interaction++
 	h.project.Set(id)
+	if id != "" {
+		h.carryUnassigned(false)
+	}
 	h.worktreeChosen = false
 	if p := core.Untracked(h.app.Scope, h.Project); p != nil {
 		h.Worktree.Set(h.app.ProjectWorktreePreference(p.Path))
@@ -883,43 +910,16 @@ func (h *HomeState) SetMode(id string) {
 
 // Dispatch starts the dispatch bar's task in a new workspace of the picked project, with its own worktree when the switch is on, or in Count arena lanes. Unless stay, it opens the workspace (Fleet's lanes for an arena); with stay the user stays on Home with an empty bar, ready for the next task. It reports whether it started one.
 func (h *HomeState) Dispatch(stay bool) bool {
-	app := h.app
-	text := strings.TrimSpace(h.Draft.GetUntracked())
-	p := core.Untracked(app.Scope, h.Project)
-	if text == "" || p == nil {
+	r, ok := h.takeDispatch()
+	if !ok {
 		return false
 	}
-	cfg := h.Config.GetUntracked()
-	worktree := h.Worktree.GetUntracked()
-	app.RememberProjectWorktree(p.Path, worktree)
-	app.Chat.remember(cfg.Provider, cfg.Model, cfg.Mode, cfg.ThinkingOption)
-	h.Draft.Set("")
+	h.app.RememberProjectWorktree(r.Path, r.Worktree)
+	h.app.Chat.remember(r.Provider, r.Model, r.Mode, r.Thinking)
 	if stay {
 		h.FocusDispatch.Set(true)
 	}
-	if n := h.Count.GetUntracked(); n > 1 {
-		slots := make([]protocol.ArenaSlot, n)
-		for i := range slots {
-			slots[i] = protocol.ArenaSlot{Provider: cfg.Provider, Model: cfg.Model, Mode: cfg.Mode, ThinkingOption: cfg.ThinkingOption, Label: "Lane " + string(rune('A'+i)) + " · " + cfg.Provider}
-		}
-		req := protocol.ArenaLaunchRequest{Cwd: p.Path, Prompt: text, Slots: slots}
-		if base := projectBaseWorkspace(app.Workspaces.GetUntracked(), p.Path); base != "" {
-			req.BaseWorkspaceID = base
-		}
-		app.launchArena(req, !stay)
-		return true
-	}
-	req := protocol.CreateWorkspaceRequest{Cwd: p.Path, CreateWorktree: worktree, InitialAgent: &cfg, InitialPrompt: text}
-	if stay {
-		app.CreateWorkspaceInBackground(req, func(prompt string) {
-			if h.Draft.GetUntracked() == "" {
-				h.Draft.Set(prompt)
-			}
-			h.FocusDispatch.Set(true)
-		})
-		return true
-	}
-	app.CreateWorkspace(req)
+	h.launch(r, stay)
 	return true
 }
 

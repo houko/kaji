@@ -1,0 +1,81 @@
+package screens
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+func homeDispatchRecords(cx *core.Scope, h *state.HomeState) core.Node {
+	return core.Show{When: func() bool { return len(h.Dispatches()) > 0 }, Then: func(cx *core.Scope) core.Node {
+		return core.Scroll{TestID: "home-dispatch-records", Style: core.Style{MaxHeight: core.Pt(154)}, Children: []core.Node{
+			core.Each(h.Dispatches, func(r state.HomeDispatch) string { return r.Key }, func(cx *core.Scope, item func() state.HomeDispatch, _ func() int) core.Node {
+				key := item().Key
+				colors := ui.ColorsOf(cx)
+				confirm := core.NewSignal(cx, false)
+				busy := func() bool { return h.Running(key) }
+				unavailable := func() bool { return !h.CanDispatch(item()) }
+				status := func() string {
+					r := item()
+					step := locales.CreatingWorkspace(cx)
+					switch r.Stage {
+					case protocol.CreationStageAgent:
+						step = locales.StartingAgent(cx)
+					case protocol.CreationStagePrompt:
+						step = locales.SendingPrompt(cx)
+					}
+					switch {
+					case busy():
+						return step
+					case r.Error != "":
+						return step + " · " + r.Error
+					case len(r.Failures) > 0:
+						reasons := []string{fmt.Sprintf("%d/%d", r.Count-len(r.Failures), r.Count)}
+						for _, f := range r.Failures {
+							reasons = append(reasons, f.Label+" · "+f.Error)
+						}
+						return strings.Join(reasons, "\n")
+					default:
+						return step + " · " + locales.SchedulesRunInterrupted(cx)
+					}
+				}
+				return core.View{Style: core.Style{Gap: 4, Padding: core.Symmetric(6, 8)}, Children: []core.Node{
+					core.Text{ContentFunc: func() string {
+						r := item()
+						return r.HostName + " / " + nonEmptyStr(r.ProjectName, r.Path) + "   ·   " + strings.TrimSpace(r.Text)
+					}, MaxLines: 1, Style: core.Style{FontSize: 13}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
+					ui.Textf(status, 12, ui.Regular, colors.Muted),
+					core.Show{When: func() bool { return !busy() }, Then: func(cx *core.Scope) core.Node {
+						return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 5}, Children: []core.Node{
+							core.Show{When: unavailable, Then: func(cx *core.Scope) core.Node {
+								return ui.Button{Size: ui.SizeSmall, Variant: ui.ButtonOutline, TextFunc: func() string { return item().ProjectName }, OnPress: func() { h.SetProject(item().ProjectID) }}
+							}},
+							ui.Button{TestID: "home-retry-" + key, TextFunc: func() string { return locales.AgentMoveRetry(cx) }, Disabled: unavailable, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { h.RetryDispatch(key) }},
+							ui.Button{TestID: "home-restore-" + key, TextFunc: func() string { return locales.ComposerRestorePrompt(cx) }, Disabled: func() bool { return unavailable() || h.Draft() != "" || h.Uploading() || len(h.Attachments()) > 0 }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { h.RestoreDispatch(key) }},
+							ui.Button{TestID: "home-dismiss-" + key, TextFunc: func() string {
+								if confirm.Get() {
+									return locales.ActionConfirm(cx)
+								}
+								return locales.ShellDiscard(cx)
+							}, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() {
+								if confirm.GetUntracked() {
+									h.DismissDispatch(key)
+								} else {
+									confirm.Set(true)
+								}
+							}},
+							core.Show{When: confirm.Get, Then: func(cx *core.Scope) core.Node {
+								return ui.Button{Size: ui.SizeSmall, Variant: ui.ButtonGhost, TextFunc: func() string { return locales.ActionCancel(cx) }, OnPress: func() { confirm.Set(false) }}
+							}},
+						}}
+					}},
+				}}
+			}),
+		}}
+	}}
+}

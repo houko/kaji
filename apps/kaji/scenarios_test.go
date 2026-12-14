@@ -172,6 +172,7 @@ func TestKajiAttentionSlot(t *testing.T)                { navigation.AttentionSl
 func TestKajiCrossHostAttention(t *testing.T)           { navigation.CrossHostAttention(t) }
 func TestKajiHomeTriage(t *testing.T)                   { navigation.HomeTriage(t) }
 func TestKajiHomeLanding(t *testing.T)                  { navigation.HomeLanding(t) }
+func TestKajiHomeRecovery(t *testing.T)                 { navigation.HomeRecovery(t) }
 func TestKajiHomeCompact(t *testing.T)                  { navigation.HomeCompact(t) }
 func TestKajiNavConsolidation(t *testing.T)             { navigation.NavConsolidation(t) }
 func TestKajiOpenAttention(t *testing.T)                { navigation.OpenAttention(t) }

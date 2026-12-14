@@ -2,6 +2,7 @@ package screens
 
 import (
 	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -204,6 +205,12 @@ func DispatchBar(cx *core.Scope, app *state.AppState, autoFocus bool) core.Node 
 						Children: []core.Node{
 							words(func() string { return locales.HomeDispatchLead(cx) }),
 							homeProjectMenu(cx, app),
+							words(func() string {
+								if p := h.Project(); p != nil && p.DefaultBranch != "" && (h.Worktree.Get() || h.Count.Get() > 1) {
+									return " / " + p.DefaultBranch
+								}
+								return ""
+							}),
 							ui.Text("·", 14, ui.Regular, colors.Faint),
 							homeHostMenu(cx, app),
 							words(func() string { return locales.HomeDispatchTrail(cx) }),
@@ -223,17 +230,27 @@ func DispatchBar(cx *core.Scope, app *state.AppState, autoFocus bool) core.Node 
 						TestID:          "home-dispatch",
 						Ref:             ref,
 						AutoFocus:       autoFocus,
-						Draft:           h.Draft.Get,
-						OnDraftChange:   h.Draft.Set,
+						Draft:           h.Draft,
+						OnDraftChange:   h.SetDraft,
 						Label:           locales.HomeDispatchPlaceholder(cx),
 						PlaceholderFunc: func() string { return locales.HomeDispatchPlaceholder(cx) },
 						SendLabel:       locales.HomeDispatch(cx),
 						OnSend:          func() { h.Dispatch(false) },
-						SendDisabled:    func() bool { return strings.TrimSpace(h.Draft.Get()) == "" },
-						Suggest:         suggest,
-						Triggers:        triggers,
-						OnFocus:         func() { focused.Set(true) },
-						OnBlur:          func() { focused.Set(false) },
+						SendDisabled:    func() bool { return h.Project() == nil || h.Uploading() || strings.TrimSpace(h.Draft()) == "" },
+						OnPaste:         h.Paste, OnDropFiles: h.DropFiles,
+						HasAttachments: func() bool { return len(h.Attachments()) > 0 || h.Uploading() },
+						Attachments: func(cx *core.Scope) core.Node {
+							return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6}, Children: []core.Node{
+								core.Each(h.Attachments, state.AttachmentKey, func(cx *core.Scope, item func() protocol.AgentAttachment, _ func() int) core.Node {
+									return workspace.ComposerAttachmentChip(cx, item(), func() { h.RemoveAttachment(item()) })
+								}),
+								core.Show{When: h.Uploading, Then: func(cx *core.Scope) core.Node { return ui.Text("…", 13, ui.Regular, colors.Muted) }},
+							}}
+						},
+						Suggest:  suggest,
+						Triggers: triggers,
+						OnFocus:  func() { focused.Set(true); h.Freeze(state.FreezeFocus|state.FreezePointer, false) },
+						OnBlur:   func() { focused.Set(false) },
 						Accessory: func(cx *core.Scope) core.Node {
 							return core.View{
 								// The chips wrap rather than run under Send in a narrow window.
@@ -246,6 +263,10 @@ func DispatchBar(cx *core.Scope, app *state.AppState, autoFocus bool) core.Node 
 							}
 						},
 					},
+					core.Show{When: h.HasUnassigned, Then: func(cx *core.Scope) core.Node {
+						return ui.Button{TestID: "home-carry", Variant: ui.ButtonGhost, Size: ui.SizeSmall, TextFunc: func() string { return locales.ComposerRestorePrompt(cx) }, OnPress: h.CarryUnassigned}
+					}},
+					homeDispatchRecords(cx, h),
 				},
 			},
 		},
@@ -282,28 +303,69 @@ func homeChip(cx *core.Scope, testID string, icon func() *core.SVG, text func() 
 func homeProjectMenu(cx *core.Scope, app *state.AppState) core.Node {
 	h := app.Home
 	open := core.NewSignal(cx, false)
+	search := core.NewSignal(cx, "")
+	projects := func() []protocol.Project {
+		q := strings.ToLower(strings.TrimSpace(search.Get()))
+		times := map[string]time.Time{}
+		for _, w := range app.Workspaces.Get() {
+			if !w.Archived && w.UpdatedAt.After(times[w.ProjectID]) {
+				times[w.ProjectID] = w.UpdatedAt
+			}
+		}
+		var list []protocol.Project
+		for _, p := range app.Projects.Get() {
+			if strings.Contains(strings.ToLower(p.Name+" "+p.Path), q) {
+				list = append(list, p)
+			}
+		}
+		slices.SortStableFunc(list, func(a, b protocol.Project) int { return times[b.ID].Compare(times[a.ID]) })
+		return list
+	}
+	label := func(p protocol.Project) string {
+		for _, other := range app.Projects.Get() {
+			if p.ID != other.ID && p.Name == other.Name {
+				return p.Path
+			}
+		}
+		return nonEmptyStr(p.Name, p.Path)
+	}
 	return ui.Menu{
-		TestID:       "home-project",
-		LabelFunc:    func() string { return locales.HomeProject(cx) },
-		Open:         open.Get,
-		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
-		Trigger:      ui.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}},
+		TestID:    "home-project",
+		LabelFunc: func() string { return locales.HomeProject(cx) },
+		Open:      open.Get,
+		OnOpenChange: func(o bool, _ base.Reason) {
+			open.Set(o)
+			if !o {
+				search.Set("")
+			}
+		},
+		Trigger: ui.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}},
 		Face: homeChip(cx, "home-project-face", lucide.FolderOpen, func() string {
 			if p := h.Project(); p != nil {
-				return nonEmptyStr(p.Name, p.Path)
+				return label(*p)
 			}
 			return ""
 		}),
 		Children: []core.Node{
-			core.Each(app.Projects.Get, func(p protocol.Project) string { return p.ID }, func(cx *core.Scope, item func() protocol.Project, _ func() int) core.Node {
+			core.Show{When: func() bool { return len(app.Projects.Get()) > 1 }, Then: func(cx *core.Scope) core.Node {
+				return motion.Input{TestID: "home-project-search", Value: search.Get, OnChange: search.Set, PlaceholderFunc: func() string { return locales.SidebarSearch(cx) }, LabelFunc: func() string { return locales.HomeProject(cx) }, OnSubmit: func(string) {
+					if list := projects(); len(list) > 0 {
+						h.SetProject(list[0].ID)
+						open.Set(false)
+						search.Set("")
+						h.FocusDispatch.Set(true)
+					}
+				}}
+			}},
+			core.Each(projects, func(p protocol.Project) string { return p.ID }, func(cx *core.Scope, item func() protocol.Project, _ func() int) core.Node {
 				return ui.MenuItem{
 					TestID:   "home-project-" + item().ID,
-					TextFunc: func() string { return nonEmptyStr(item().Name, item().Path) },
+					TextFunc: func() string { return label(item()) },
 					Checked: func() bool {
 						p := h.Project()
 						return p != nil && p.ID == item().ID
 					},
-					OnSelect: func() { h.SetProject(item().ID) },
+					OnSelect: func() { h.SetProject(item().ID); h.FocusDispatch.Set(true) },
 				}
 			}),
 			ui.MenuSeparator{},
@@ -549,6 +611,9 @@ func homeList(cx *core.Scope, app *state.AppState) core.Node {
 									}
 								},
 							},
+							core.Show{When: func() bool { return h.PendingWhileFrozen() > 0 }, Then: func(cx *core.Scope) core.Node {
+								return ui.Button{TestID: "home-show-new", Variant: ui.ButtonGhost, Size: ui.SizeSmall, TextFunc: func() string { return locales.HomeNewWhileFrozen(cx, h.PendingWhileFrozen()) }, OnPress: func() { h.Freeze(state.FreezePointer|state.FreezeFocus, false); h.FocusDispatch.Set(true) }}
+							}},
 							core.Each(h.Sections.Get, func(s state.HomeSectionView) string { return s.Key }, func(cx *core.Scope, sec func() state.HomeSectionView, _ func() int) core.Node {
 								return homeSection(cx, app, sec)
 							}),

@@ -4,6 +4,8 @@ package server_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -118,19 +120,35 @@ func TestOrcaADEBackendSuite(t *testing.T) {
 	}
 
 	// 4. Parallel Multi-Agent Git Worktree Arena Launch + Winner Adoption & Merge
-	arenaResp, err := cl.LaunchArena(ctx, protocol.ArenaLaunchRequest{
+	req := protocol.ArenaLaunchRequest{
+		IdempotencyKey:  "test-arena-replay",
 		BaseWorkspaceID: baseResp.Workspace.ID,
 		Prompt:          "Implement dark mode toggle",
 		Slots: []protocol.ArenaSlot{
 			{Provider: "demo", Model: "kaji-fast", Label: "Fast Lane"},
 			{Provider: "demo", Model: "kaji-pro", Label: "Pro Lane"},
 		},
-	})
+	}
+	// Occupy the first branch. The second lane must still start, and never restart on replay.
+	digest := sha256.Sum256([]byte(`"test-arena-replay"`))
+	branch := fmt.Sprintf("arena/%x-1", digest[:8])
+	busy := filepath.Join(t.TempDir(), "busy")
+	runGitCmd(repoDir, "worktree", "add", "-b", branch, busy)
+	partial, err := cl.LaunchArena(ctx, req)
+	if err != nil || len(partial.Failures) != 1 || len(partial.Lanes) != 1 || partial.Failures[0].Index != 0 {
+		t.Fatalf("partial launch: %v failures=%v lanes=%d", err, partial.Failures, len(partial.Lanes))
+	}
+	runGitCmd(repoDir, "worktree", "remove", busy)
+	arenaResp, err := cl.LaunchArena(ctx, req)
 	if err != nil {
 		t.Fatalf("LaunchArena failed: %v", err)
 	}
 	if arenaResp.GroupID == "" || len(arenaResp.Lanes) != 2 {
 		t.Fatalf("expected 2 arena lanes, got group=%q lanes=%d", arenaResp.GroupID, len(arenaResp.Lanes))
+	}
+	again, err := cl.LaunchArena(ctx, req)
+	if err != nil || len(again.Lanes) != 2 || again.GroupID != partial.GroupID || again.Lanes[1].Workspace.ID != partial.Lanes[0].Workspace.ID || again.Lanes[1].Agent.ID != partial.Lanes[0].Agent.ID || again.Lanes[0].Agent.ID != arenaResp.Lanes[0].Agent.ID {
+		t.Fatalf("replay changed lane identity: %v", err)
 	}
 	lane1 := arenaResp.Lanes[0].Workspace
 	lane2 := arenaResp.Lanes[1].Workspace
