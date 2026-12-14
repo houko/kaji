@@ -4,9 +4,7 @@ package localbuild
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -28,10 +26,6 @@ func TestDesktopTrial(t *testing.T) {
 	plan, err := m.Prepare(Selection{}, built)
 	if err != nil {
 		t.Fatal(err)
-	}
-	out, err := exec.CommandContext(ctx, "go", "version", "-m", plan.executable).CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "core.appID=dev.yldm.kaji") {
-		t.Fatalf("missing launcher identity: %v", err)
 	}
 	if got, err := m.Load(); err != nil || got != (Selection{}) {
 		t.Fatalf("trial activated: %+v %v", got, err)

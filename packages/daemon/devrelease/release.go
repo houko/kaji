@@ -171,6 +171,11 @@ func (l Store) Pack(ctx context.Context, directory, ref string) (string, error) 
 		}
 	}
 	m := Manifest{Revision: rev, Source: "github.com/yldm/kaji", Platform: runtime.GOOS + "/" + runtime.GOARCH, Protocol: protocol.ProtocolVersion, Channel: "development"}
+	// Match the physical working directory seen by Go even when the Kaji home is behind a symlink (including /var on macOS).
+	src, err = filepath.EvalSymlinks(src)
+	if err != nil {
+		return "", err
+	}
 	env := append(os.Environ(), "GOWORK="+filepath.Join(src, "go.work"), "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
 	for _, target := range []struct {
 		pkg, name string

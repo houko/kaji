@@ -59,6 +59,9 @@ func (l Store) Probe(ctx context.Context, id string) (err error) {
 	}
 	bin := Binary(l.Release(id), "kaji-cli")
 	env = append(env, "KAJI_HOME="+home, "KAJI_CLI_PATH="+bin)
+	if l.Desktop {
+		env = append(env, "KAJI_DESKTOP_PROBE=1")
+	}
 	probe, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	got, err := runIn(probe, home, env, Binary(l.Release(id), "kaji"), "--kaji-development-probe")

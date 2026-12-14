@@ -11,7 +11,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm/kaji/apps/kaji/internal/localbuild"
 	"github.com/yldm/kaji/apps/kaji/internal/localdaemon"
-	"github.com/yldm/kaji/packages/client"
 	"github.com/yldm/kaji/packages/daemon/devrelease"
 )
 
@@ -123,12 +122,6 @@ func (s *AppState) LocalManaged() bool {
 	return s.ActiveHostID.Get() == "local" && (mode == string(localdaemon.ModeEmbedded) || mode == string(localdaemon.ModeManaged)) && s.ServerInfo.Get().Features.UpdateGate && s.Lifecycle.Updates.Current.Get().Phase == ""
 }
 
-func cancelLocalGate(cl *client.Client) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	_, _ = cl.CancelPrepareRestart(ctx)
-}
-
 func (s *AppState) RestartLocalBuild() {
 	u := s.LocalUpdate
 	v := u.View.GetUntracked()
@@ -167,7 +160,7 @@ func (s *AppState) RestartLocalBuild() {
 			s.Scope.Post(func() {
 				if token != u.generation || !valid() {
 					if err == nil {
-						go cancelLocalGate(cl)
+						go devrelease.ReleaseGate(cl)
 					}
 					if token == u.generation {
 						u.Cancel()
@@ -187,7 +180,7 @@ func (s *AppState) RestartLocalBuild() {
 						s.Scope.Quit()
 						return
 					}
-					go cancelLocalGate(cl)
+					go devrelease.ReleaseGate(cl)
 				}
 				v.Phase, v.Error = LocalReady, err.Error()
 				u.View.Set(v)

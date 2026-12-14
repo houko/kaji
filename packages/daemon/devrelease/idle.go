@@ -63,9 +63,23 @@ func Idle(ctx context.Context, cl *client.Client) ([]string, error) {
 	return ids, nil
 }
 
+// ReleaseGate must still be able to send the cancellation after the caller's context expires.
+func ReleaseGate(cl *client.Client) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_, err := cl.CancelPrepareRestart(ctx)
+	return err
+}
+
 func Freeze(ctx context.Context, cl *client.Client) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	resp, err := cl.PrepareRestart(ctx, time.Now().Add(time.Second))
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, errors.Join(err, ReleaseGate(cl))
+		}
 		return nil, err
 	}
 	if !resp.Ready {
@@ -73,8 +87,7 @@ func Freeze(ctx context.Context, cl *client.Client) ([]string, error) {
 	}
 	ids, err := Idle(ctx, cl)
 	if err != nil {
-		_, cancelErr := cl.CancelPrepareRestart(ctx)
-		return nil, errors.Join(err, cancelErr)
+		return nil, errors.Join(err, ReleaseGate(cl))
 	}
 	return ids, nil
 }

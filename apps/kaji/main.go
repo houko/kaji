@@ -41,6 +41,10 @@ var developmentRevision string
 
 func main() {
 	if developmentRevision != "" && len(os.Args) == 2 && os.Args[1] == "--kaji-development-probe" {
+		if os.Getenv("KAJI_DESKTOP_PROBE") == "1" && (core.App().ID != "dev.yldm.kaji" || core.App().Name != "Kaji") {
+			fmt.Fprint(os.Stderr, "unexpected desktop application identity")
+			return
+		}
 		fmt.Printf("%s %d", developmentRevision, protocol.ProtocolVersion)
 		return
 	}
