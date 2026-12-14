@@ -27,8 +27,8 @@ func startHomeTestApp(t *testing.T, width, height core.Points, storage map[strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { d.Close() })
 	repo := filepath.Join(t.TempDir(), "kaji-triage")
+	t.Cleanup(func() { d.Close() })
 	if err := os.Mkdir(repo, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -99,9 +99,13 @@ func HomeTriage(t *testing.T) {
 	}
 	// release lets the list go of the pointer and the keyboard, so the rows that arrived while it held still take their places.
 	release := func() {
-		app.HoverOut()
+		app.Hover("id:home-dispatch-input")
 		app.Focus("id:home-dispatch-input")
 		app.Settle()
+		if app.Exists("id:home-show-new") {
+			app.Press("id:home-show-new")
+			app.Settle()
+		}
 	}
 
 	// 1. The app lands on Home, its dispatch bar focused.
@@ -274,6 +278,18 @@ func HomeRecovery(t *testing.T) {
 	all, err := cl.ListWorkspaces(ctx, false)
 	if err != nil || len(all) != 2 {
 		t.Fatalf("recovered dispatch: %d workspaces, %v", len(all), err)
+	}
+	for _, w := range all {
+		if w.ID == perm.Workspace.ID {
+			continue
+		}
+		agents, err := cl.ListAgents(ctx, w.ID, false)
+		if err != nil || len(agents) != 1 {
+			t.Fatalf("recovery agent count=%d err=%v", len(agents), err)
+		}
+		if _, err := cl.WaitForFinish(ctx, agents[0].ID, 15000); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
