@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,11 +28,11 @@ type Lab struct {
 }
 
 type Group struct {
-	Owner, Agent, Cwd, Request string
-	Child                      *Child
-	Move                       *Transfer
-	History                    []Transfer
-	Rounds                     []Round
+	Owner, Agent, Cwd, Request, Listen string
+	Child                              *Child
+	Move                               *Transfer
+	History                            []Transfer
+	Rounds                             []Round
 }
 
 type Transfer struct {
@@ -101,7 +102,24 @@ func (l *Lab) start(ctx context.Context, home, id string) (*client.Client, error
 	if err != nil {
 		return nil, err
 	}
-	res, err := control.Start(control.StartOptions{Home: home, Binary: binary(l.release(id), "kaji-cli"), Args: []string{"--listen", "127.0.0.1:0"}, Env: l.env(home, id), Timeout: 15 * time.Second})
+	// Reuse the group's loopback address so a connected desktop can replay after a writer change.
+	listen := "127.0.0.1:0"
+	var group *Group
+	for name, g := range l.Groups {
+		if home != l.home(name) {
+			continue
+		}
+		group = g
+		if g.Listen != "" {
+			endpoint, err := netip.ParseAddrPort(g.Listen)
+			if err != nil || !endpoint.Addr().IsLoopback() || endpoint.Port() == 0 {
+				return nil, errors.New("invalid group address")
+			}
+			listen = g.Listen
+		}
+		break
+	}
+	res, err := control.Start(control.StartOptions{Home: home, Binary: binary(l.release(id), "kaji-cli"), Args: []string{"--listen", listen}, Env: l.env(home, id), Timeout: 15 * time.Second})
 	if err != nil {
 		return nil, err
 	}
@@ -115,6 +133,17 @@ func (l *Lab) start(ctx context.Context, home, id string) (*client.Client, error
 	if sha := cl.ServerInfo().BuildSHA256; sha != "" && sha != m.Server {
 		cl.Close()
 		return nil, errors.New("running server digest does not match this release")
+	}
+	if group != nil && group.Listen != res.Instance.ListenAddr {
+		if group.Listen != "" {
+			cl.Close()
+			return nil, errors.New("group endpoint changed")
+		}
+		group.Listen = res.Instance.ListenAddr
+		if err = l.save(); err != nil {
+			cl.Close()
+			return nil, err
+		}
 	}
 	return cl, nil
 }

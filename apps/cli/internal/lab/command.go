@@ -137,7 +137,7 @@ func Command() *cobra.Command {
 		}
 		id := l.Groups[name].Owner
 		app := exec.Command(binary(l.release(id), "kaji"))
-		app.Env = append(l.env(home, id), "HOME="+home, "CFFIXED_USER_HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, "config"), "KAJI_DAEMON_URL=ws://"+inst.ListenAddr+"/ws")
+		app.Env = append(l.env(home, id), "HOME="+home, "CFFIXED_USER_HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, "config"), "KAJI_DAEMON_URL=ws://"+inst.ListenAddr+"/ws", "KAJI_LAB_SERVER="+inst.ServerID, "KAJI_LAB_AGENT="+l.Groups[name].Agent)
 		if err = app.Start(); err != nil {
 			return nil, err
 		}

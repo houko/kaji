@@ -120,6 +120,7 @@ type LiveTerminal struct {
 
 // BootOptions configures how AppState initializes (used by both production main and nsgotest).
 type BootOptions struct {
+	LaunchAgent       *AgentDeepLink
 	DaemonURL         string // if set, connects directly without spawning an embedded daemon
 	AutoStartLocal    bool   // if true on desktop and DaemonURL=="", starts an embedded daemon
 	LocalHomeDir      string

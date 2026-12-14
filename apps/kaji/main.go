@@ -16,10 +16,15 @@ import (
 )
 
 func Root(cx *core.Scope) core.Node {
-	return shell.RootWithOptions(cx, state.BootOptions{
-		DaemonURL:      os.Getenv("KAJI_DAEMON_URL"),
-		AutoStartLocal: true,
-	})
+	opts := state.BootOptions{DaemonURL: os.Getenv("KAJI_DAEMON_URL"), AutoStartLocal: true}
+	if developmentRevision != "" && opts.DaemonURL != "" {
+		server, agent := os.Getenv("KAJI_LAB_SERVER"), os.Getenv("KAJI_LAB_AGENT")
+		if server != "" && agent != "" {
+			opts.LaunchAgent = &state.AgentDeepLink{ServerID: server, AgentID: agent}
+			opts.SkipFirstRun = true
+		}
+	}
+	return shell.RootWithOptions(cx, opts)
 }
 
 var developmentRevision string

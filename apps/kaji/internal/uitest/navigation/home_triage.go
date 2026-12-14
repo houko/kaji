@@ -323,3 +323,64 @@ func HomeCompact(t *testing.T) {
 	app.Settle()
 	app.Screenshot("home/after-compact")
 }
+
+// DevelopmentLaunch exercises real delayed agent hydration on the group's original server.
+func DevelopmentLaunch(t *testing.T) {
+	for _, action := range []string{"open", "typing", "navigate"} {
+		t.Run(action, func(t *testing.T) {
+			d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { d.Close() })
+			cl := fixture.DialTestDaemon(t, d)
+			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+			defer cancel()
+			cwd := t.TempDir()
+			project, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: cwd})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{ProjectID: project.ID, Cwd: cwd})
+			if err != nil {
+				t.Fatal(err)
+			}
+			const id = "ag-lab-restore"
+			var s *state.AppState
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				s = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true, LaunchAgent: &state.AgentDeepLink{ServerID: d.ServerID(), AgentID: id}})
+				return shell.Root{App: s}
+			}, nsgotest.Size(1280, 820), fixture.EnglishStorage(nil), fixture.FocusingViews())
+			app.WaitFor("id:home-dispatch-input", 8*time.Second)
+			switch action {
+			case "typing":
+				app.Type("id:home-dispatch-input", "A newer choice")
+			case "navigate":
+				app.Post(func() { s.OpenSetting(state.SettingsGeneral) })
+				app.WaitFor("id:btn-settings-back", 5*time.Second)
+			}
+			_, err = cl.CreateAgent(ctx, protocol.CreateAgentRequest{AgentID: id, Cwd: cwd, WorkspaceID: ws.Workspace.ID, Config: protocol.AgentConfig{Provider: "demo"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			app.Post(s.RefreshAll)
+			app.WaitUntil(10*time.Second, func() bool { return s.Agent(id) != nil })
+			app.Settle()
+			switch action {
+			case "open":
+				app.WaitFor("id:agent-composer", 5*time.Second)
+				if s.SelectedAgentID.GetUntracked() != id {
+					t.Fatal("wrong recipient")
+				}
+			case "typing":
+				if !app.Exists("id:home-dispatch-input") || app.Find("id:home-dispatch-input").Text != "A newer choice" {
+					t.Fatal("late launch replaced input")
+				}
+			case "navigate":
+				if !app.Exists("id:btn-settings-back") {
+					t.Fatal("late launch replaced settings")
+				}
+			}
+		})
+	}
+}

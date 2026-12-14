@@ -49,6 +49,7 @@ func TestDevelopmentHandoff(t *testing.T) {
 	require(os.WriteFile(filepath.Join(cwd, "paseo.json"), []byte("{\"scripts\":{\"long\":\"sleep 90\"}}"), 0600))
 	parent, err := l.launch(ctx, "original", cwd, "demo", "Review the workspace")
 	require(err)
+	addr := l.Groups["original"].Listen
 	oldHome := l.home("original")
 	newHome := l.home("next")
 	defer func() {
@@ -126,6 +127,9 @@ func TestDevelopmentHandoff(t *testing.T) {
 		}
 	}
 	g := l.Groups["original"]
+	if g.Listen == "" || g.Listen != addr {
+		t.Fatal("desktop reconnect address changed")
+	}
 	if g.Owner != second || !g.Child.Delivered || g.Move != nil {
 		t.Fatal("handoff incomplete")
 	}
