@@ -1,0 +1,165 @@
+//go:build labintegration
+
+package lab
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yldm/kaji/packages/client"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+func TestDevelopmentHandoff(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	defer cancel()
+	base := t.TempDir()
+	require := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	l, err := openLab(base, "test-machine")
+	require(err)
+	defer func() {
+		if l != nil {
+			l.lock.Release()
+		}
+	}()
+	reload := func() { t.Helper(); l.lock.Release(); l, err = openLab(base, "test-machine"); require(err) }
+	versions := os.Getenv("KAJI_TEST_VERSIONS")
+	first, second := os.Getenv("KAJI_TEST_FIRST"), os.Getenv("KAJI_TEST_SECOND")
+	if first == second || len(first) != 64 || len(second) != 64 {
+		t.Fatal("provide two distinct packaged build digests")
+	}
+	for _, id := range []string{first, second} {
+		require(os.MkdirAll(l.release(id), 0700))
+		require(os.CopyFS(l.release(id), os.DirFS(filepath.Join(versions, id))))
+		for _, name := range []string{"kaji", "kaji-cli"} {
+			require(os.Chmod(binary(l.release(id), name), 0700))
+		}
+	}
+	require(l.activate(ctx, first))
+	cwd := t.TempDir()
+	require(os.WriteFile(filepath.Join(cwd, "paseo.json"), []byte("{\"scripts\":{\"long\":\"sleep 90\"}}"), 0600))
+	parent, err := l.launch(ctx, "original", cwd, "demo", "Review the workspace")
+	require(err)
+	addr := l.Groups["original"].Listen
+	oldHome := l.home("original")
+	newHome := l.home("next")
+	defer func() {
+		if err := shutdown(oldHome, false); err != nil {
+			t.Error(err)
+		}
+		if err := shutdown(newHome, false); err != nil {
+			t.Error(err)
+		}
+	}()
+	connectGroup := func(name string) *client.Client { t.Helper(); cl, err := l.route(ctx, name); require(err); return cl }
+	cl := connectGroup("original")
+	defer cl.Close()
+	wait := func(cl *client.Client, id string) {
+		t.Helper()
+		deadline := time.Now().Add(30 * time.Second)
+		for time.Now().Before(deadline) {
+			a, err := cl.GetAgent(ctx, id)
+			require(err)
+			if a.Status == protocol.AgentStatusIdle && len(a.QueuedMessages) == 0 {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Fatal("agent failed to settle")
+	}
+	wait(cl, parent)
+	a, err := cl.GetAgent(ctx, parent)
+	require(err)
+	term, err := cl.CreateTerminal(ctx, protocol.CreateTerminalRequest{Cwd: cwd, WorkspaceID: a.WorkspaceID, Rows: 24, Cols: 80})
+	require(err)
+	run, err := cl.StartScript(ctx, a.WorkspaceID, cwd, "long")
+	require(err)
+	require(l.child(ctx, "original", "demo", "Summarize the directory"))
+	draft := filepath.Join(oldHome, "unsent.txt")
+	require(os.WriteFile(draft, []byte("unfinished"), 0600))
+
+	bad, err := os.MkdirTemp(l.root, "broken-")
+	require(err)
+	m, err := l.verify(second)
+	require(err)
+	require(os.Link(binary(l.release(second), "kaji"), binary(bad, "kaji")))
+	broken := []byte("not executable")
+	require(os.WriteFile(binary(bad, "kaji-cli"), broken, 0700))
+	m.Server = hash(broken)
+	invalid, err := l.publish(bad, m)
+	require(err)
+	if err = l.activate(ctx, invalid); err == nil || l.Active != first {
+		t.Fatal("failed startup displaced working version")
+	}
+	require(l.activate(ctx, second))
+	_, err = l.launch(ctx, "next", t.TempDir(), "demo", "Check current files")
+	require(err)
+	if l.Groups["next"].Owner != second || l.Groups["original"].Owner != first {
+		t.Fatal("new tasks did not follow activation")
+	}
+	if err = l.prepare(ctx, "original"); err == nil || l.Groups["original"].Move != nil {
+		t.Fatal("moved a running script")
+	}
+	require(cl.StopScriptRun(ctx, run))
+	wait(cl, l.Groups["original"].Child.ID)
+	cl.Close()
+	for _, step := range []string{"prepare", "abort", "prepare", "adopt", "commit"} {
+		require(l.transfer(ctx, "original", step))
+		reload()
+		require(l.transfer(ctx, "original", step))
+		if step == "abort" {
+			c := connectGroup("original")
+			wait(c, parent)
+			c.Close()
+			require(l.child(ctx, "original", "demo", "List task changes"))
+			c = connectGroup("original")
+			wait(c, l.Groups["original"].Child.ID)
+			c.Close()
+		}
+	}
+	g := l.Groups["original"]
+	if g.Listen == "" || g.Listen != addr {
+		t.Fatal("desktop reconnect address changed")
+	}
+	if g.Owner != second || !g.Child.Delivered || g.Move != nil {
+		t.Fatal("handoff incomplete")
+	}
+	g.Child.Delivered = false
+	require(l.save())
+	reload()
+	require(l.deliverChild(ctx, "original"))
+	cl = connectGroup("original")
+	defer cl.Close()
+	wait(cl, parent)
+	page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: parent, Limit: 200, Direction: protocol.TimelineDirectionTail})
+	require(err)
+	count := 0
+	for _, r := range page.Rows {
+		if r.Item.ID == "result-"+g.Child.Key {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("received %d copies of result", count)
+	}
+	terms, err := cl.ListTerminals(ctx, a.WorkspaceID)
+	require(err)
+	if len(terms) != 1 || terms[0].ID != term.ID {
+		t.Fatal("terminal was not preserved")
+	}
+	require(cl.KillTerminal(ctx, term.ID))
+	text, err := os.ReadFile(draft)
+	require(err)
+	if strings.TrimSpace(string(text)) != "unfinished" {
+		t.Fatal("unsent data changed")
+	}
+}

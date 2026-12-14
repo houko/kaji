@@ -3,6 +3,7 @@ package modals
 import (
 	"fmt"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
+	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -57,9 +58,18 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 		{ID: "slot-2", Provider: "demo", Model: "kaji-pro", Label: "Lane B · Pro"},
 	}, nil)
 	slotSeq := 2
+	var session uint64
+	host := app.ActiveHostID.GetUntracked()
+	cx.Cleanup(func() { session++ })
 
 	// Sync default base workspace whenever the dialog opens.
 	cx.Effect(func() {
+		session++
+		if current := app.ActiveHostID.Get(); current != host {
+			host = current
+			selectedWSID.Set("")
+			prompt.Set("")
+		}
 		if app.ArenaLauncherOpen.Get() {
 			cx.Untrack(func() {
 				if selectedWSID.GetUntracked() == "" {
@@ -73,6 +83,15 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 							}
 						}
 					}
+				}
+				if req, ok := app.PendingArena(selectedWSID.GetUntracked()); ok && prompt.GetUntracked() == "" {
+					prompt.Set(req.Prompt)
+					var restore []arenaSlotDraft
+					for _, slot := range req.Slots {
+						slotSeq++
+						restore = append(restore, arenaSlotDraft{ID: fmt.Sprintf("slot-%d", slotSeq), Label: slot.Label, Model: slot.Model, Provider: slot.Provider})
+					}
+					slots.Set(restore)
 				}
 			})
 		}
@@ -185,12 +204,20 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 				Label:    s.Label,
 			})
 		}
+		generation := session
+		sentSlots := slices.Clone(slots.GetUntracked())
 		app.LaunchArena(protocol.ArenaLaunchRequest{
 			BaseWorkspaceID: wsID,
 			Prompt:          txt,
 			Slots:           reqSlots,
+		}, func() bool {
+			if generation != session || !app.ArenaLauncherOpen.GetUntracked() || selectedWSID.GetUntracked() != wsID || strings.TrimSpace(prompt.GetUntracked()) != txt || !slices.Equal(slots.GetUntracked(), sentSlots) {
+				return false
+			}
+			prompt.Set("")
+			app.ArenaLauncherOpen.Set(false)
+			return true
 		})
-		prompt.Set("")
 	}
 
 	activeWorkspaces := func() []protocol.Workspace {

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"github.com/yldm/kaji/packages/protocol"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,13 +16,24 @@ import (
 )
 
 func Root(cx *core.Scope) core.Node {
-	return shell.RootWithOptions(cx, state.BootOptions{
-		DaemonURL:      os.Getenv("KAJI_DAEMON_URL"),
-		AutoStartLocal: true,
-	})
+	opts := state.BootOptions{DaemonURL: os.Getenv("KAJI_DAEMON_URL"), AutoStartLocal: true}
+	if developmentRevision != "" && opts.DaemonURL != "" {
+		server, agent := os.Getenv("KAJI_LAB_SERVER"), os.Getenv("KAJI_LAB_AGENT")
+		if server != "" && agent != "" {
+			opts.LaunchAgent = &state.AgentDeepLink{ServerID: server, AgentID: agent}
+			opts.SkipFirstRun = true
+		}
+	}
+	return shell.RootWithOptions(cx, opts)
 }
 
+var developmentRevision string
+
 func main() {
+	if developmentRevision != "" && len(os.Args) == 2 && os.Args[1] == "--kaji-development-probe" {
+		fmt.Printf("%s %d", developmentRevision, protocol.ProtocolVersion)
+		return
+	}
 	nsgo.Run(appMain(Root), nsgo.WindowSize(1280, 820), nsgo.WindowMaximized(), nsgo.LaunchFiles(launchProjectPaths))
 }
 

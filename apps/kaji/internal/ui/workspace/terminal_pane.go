@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
-	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/terminal"
@@ -101,51 +100,6 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, do
 		}
 	}
 
-	toggleSplitTerminal := func() {
-		if app.SplitTerminalID.GetUntracked() != "" {
-			app.SplitTerminalID.Set("")
-			return
-		}
-		activeID := app.ActiveTerminalID.GetUntracked()
-		for _, t := range app.Terminals.GetUntracked() {
-			if t.ID != activeID {
-				if app.LiveTerminal(t.ID) == nil {
-					app.AttachTerminal(t)
-					if activeID != "" {
-						app.ActiveTerminalID.Set(activeID)
-					}
-				}
-				app.SplitTerminalID.Set(t.ID)
-				return
-			}
-		}
-		// Only 1 terminal exists: spawn a second terminal and split side-by-side once attached.
-		prevActive := activeID
-		app.CreateAndAttachTerminal()
-		// The poll reads Terminals, so each check runs on the graph goroutine; done is only touched there.
-		done := false
-		go func() {
-			for range 25 {
-				app.Scope.Post(func() {
-					if done {
-						return
-					}
-					for _, t := range app.Terminals.GetUntracked() {
-						if t.ID != prevActive && app.LiveTerminal(t.ID) != nil {
-							done = true
-							if prevActive != "" {
-								app.ActiveTerminalID.Set(prevActive)
-							}
-							app.SplitTerminalID.Set(t.ID)
-							return
-						}
-					}
-				})
-				time.Sleep(80 * time.Millisecond)
-			}
-		}()
-	}
-
 	return core.View{
 		TestID: "pane-terminal",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
@@ -232,7 +186,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, do
 										},
 										Variant: ui.ButtonOutline,
 										Size:    ui.SizeSmall,
-										OnPress: toggleSplitTerminal,
+										OnPress: app.ToggleTerminalSplit,
 									}
 								},
 							},

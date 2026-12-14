@@ -88,10 +88,11 @@ type ServerFeatures struct {
 
 // ServerInfoPayload is sent immediately after accepting a hello handshake.
 type ServerInfoPayload struct {
-	Status   string `json:"status"` // "server_info"
-	ServerID string `json:"serverId"`
-	Hostname string `json:"hostname"`
-	Version  string `json:"version"`
+	BuildSHA256 string `json:"buildSHA256,omitempty"`
+	Status      string `json:"status"` // "server_info"
+	ServerID    string `json:"serverId"`
+	Hostname    string `json:"hostname"`
+	Version     string `json:"version"`
 	// ProtocolVersion is the daemon's wire protocol version; 0 from daemons that predate it, which speak version 1.
 	ProtocolVersion int            `json:"protocolVersion,omitempty"`
 	OS              string         `json:"os,omitempty"`

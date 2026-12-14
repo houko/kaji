@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -175,29 +177,85 @@ func (s *AppState) SaveWorkspaceEnv(workspaceID string, env map[string]string, s
 	}()
 }
 
-// LaunchArena spins up N parallel isolated Git worktrees + concurrent agents for one prompt, and shows them in Fleet's lanes view.
-func (s *AppState) LaunchArena(req protocol.ArenaLaunchRequest) { s.launchArena(req, true) }
+func arenaReceipt(host, workspace string) string { return fmt.Sprintf("%q/%q", host, workspace) }
 
-// launchArena launches an arena and, when open, shows its lanes in Fleet.
-func (s *AppState) launchArena(req protocol.ArenaLaunchRequest, open bool) {
-	if req.Rules == nil {
-		req.Rules = s.taskRules(s.projectForTask(req.BaseWorkspaceID, req.Cwd))
+func (s *AppState) PendingArena(workspace string) (protocol.ArenaLaunchRequest, bool) {
+	key := arenaReceipt(s.ActiveHostID.GetUntracked(), workspace)
+	req, ok := s.Home.dispatches.GetUntracked().Arenas[key]
+	return req, ok
+}
+
+func (s *AppState) reserveArena(req protocol.ArenaLaunchRequest) (protocol.ArenaLaunchRequest, bool) {
+	h := s.Home
+	key := arenaReceipt(s.ActiveHostID.GetUntracked(), req.BaseWorkspaceID)
+	b := h.dispatches.GetUntracked().copy()
+	if prev, ok := b.Arenas[key]; ok {
+		if h.Running(prev.IdempotencyKey) {
+			return prev, false
+		}
+		if prev.Prompt == req.Prompt && slices.Equal(prev.Slots, req.Slots) {
+			return prev, true
+		}
 	}
+	req.IdempotencyKey = newIdempotencyKey(protocol.CreationKindWorkspace)
+	req.Rules = s.taskRules(s.projectForTask(req.BaseWorkspaceID, req.Cwd))
+	b.Arenas[key] = req
+	return req, h.save(b)
+}
+
+// LaunchArena uses the same key after a partial launch or lost response. A late reply may update its own workspaces but cannot dismiss a newer draft.
+func (s *AppState) LaunchArena(req protocol.ArenaLaunchRequest, finish func() bool) {
 	cl := s.Client()
 	if cl == nil {
 		s.NotifyError(locales.DaemonNotConnected(s.Scope))
 		return
 	}
+	if !cl.ServerInfo().Features.IdempotentArena {
+		s.NotifyError(locales.DaemonUpdateIncompatible(s.Scope))
+		return
+	}
+	host := s.ActiveHostID.GetUntracked()
+	req, ok := s.reserveArena(req)
+	if !ok {
+		return
+	}
+	active := maps.Clone(s.Home.running.GetUntracked())
+	active[req.IdempotencyKey] = true
+	s.Home.running.Set(active)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		resp, err := cl.LaunchArena(ctx, req)
-		if err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
-			return
-		}
-		s.Scope.Post(func() { s.applyArenaLaunch(resp, open) })
-		s.RefreshAll()
+		s.Scope.Post(func() {
+			active := maps.Clone(s.Home.running.GetUntracked())
+			delete(active, req.IdempotencyKey)
+			s.Home.running.Set(active)
+			same := host == s.ActiveHostID.GetUntracked() && s.Client() == cl
+			if err != nil {
+				if same {
+					s.NotifyError(err.Error())
+				}
+				return
+			}
+			complete := len(resp.Failures) == 0 && len(resp.Lanes) == len(req.Slots)
+			if complete {
+				b := s.Home.dispatches.GetUntracked().copy()
+				delete(b.Arenas, arenaReceipt(host, req.BaseWorkspaceID))
+				s.Home.save(b)
+			}
+			if !same {
+				return
+			}
+			if !complete {
+				for _, failure := range resp.Failures {
+					s.NotifyError(failure.Label + " · " + failure.Error)
+				}
+			}
+			if len(resp.Lanes) > 0 {
+				s.applyArenaLaunch(resp, complete && finish())
+			}
+			s.RefreshAll()
+		})
 	}()
 }
 
@@ -209,7 +267,6 @@ func (s *AppState) applyArenaLaunch(resp protocol.ArenaLaunchResponse, open bool
 			s.upsertAgent(*lane.Agent)
 		}
 	}
-	s.ArenaLauncherOpen.Set(false)
 	if open {
 		s.ActiveNav.Set(NavFleet)
 		s.FleetViewMode.Set("lanes")

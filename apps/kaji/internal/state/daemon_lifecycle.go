@@ -406,6 +406,10 @@ func (s *AppState) resolvePendingAgentLink() {
 
 // WatchPendingAgentLinks resolves a queued agent deep link as soon as its agent arrives.
 func (s *AppState) WatchPendingAgentLinks(cx *core.Scope) {
+	if target := s.opts.LaunchAgent; target != nil {
+		s.opts.LaunchAgent = nil
+		s.watchLaunchAgent(cx, *target)
+	}
 	cx.Effect(func() {
 		_ = s.Agents.Get()
 		_ = s.ServerInfo.Get()
@@ -438,4 +442,34 @@ func (s *AppState) OpenProjectPath(dir string) {
 
 func sameDir(a, b string) bool {
 	return filepath.Clean(a) == filepath.Clean(b)
+}
+
+// A launch target is a one-shot hint. A newer choice or draft wins over delayed daemon hydration.
+func (s *AppState) watchLaunchAgent(cx *core.Scope, target AgentDeepLink) {
+	nav, host, ws, agent := s.ActiveNav.GetUntracked(), s.ActiveHostID.GetUntracked(), s.SelectedWorkspaceID.GetUntracked(), s.SelectedAgentID.GetUntracked()
+	text, interaction := s.ComposerDraft.GetUntracked(), s.Home.interaction
+	pending := true
+	cx.Effect(func() {
+		if !pending {
+			return
+		}
+		if s.ActiveNav.Get() != nav || s.ActiveHostID.Get() != host || s.SelectedWorkspaceID.Get() != ws || s.SelectedAgentID.Get() != agent || s.ComposerDraft.Get() != text || s.Home.interaction != interaction || s.Lifecycle.pendingAgentLink.Get() != nil {
+			pending = false
+			return
+		}
+		if s.ServerInfo.Get().ServerID != target.ServerID {
+			return
+		}
+		a := s.Agent(target.AgentID)
+		if a == nil || a.Archived {
+			return
+		}
+		for _, w := range s.Workspaces.Get() {
+			if w.ID == a.WorkspaceID && !w.Archived {
+				pending = false
+				cx.Untrack(func() { s.OpenAgentDeepLink(target) })
+				return
+			}
+		}
+	})
 }

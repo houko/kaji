@@ -17,6 +17,33 @@ func dispatchHome(t *testing.T, disk mapBackend) *HomeState {
 	return s.Home
 }
 
+func TestNewTaskWaitsForDirectory(t *testing.T) {
+	for _, action := range []string{"existing", "empty", "navigate", "switch"} {
+		t.Run(action, func(t *testing.T) {
+			h := dispatchHome(t, mapBackend{})
+			s := h.app
+			s.NewWorkspaceOpen = core.NewSignal(s.Scope, false)
+			s.Projects.Set(nil)
+			h.Show(true)
+			if s.NewWorkspaceOpen.GetUntracked() {
+				t.Fatal("opened a dialog before the first directory arrived")
+			}
+			switch action {
+			case "existing":
+				s.Projects.Set([]protocol.Project{{ID: "first", Path: "/first"}})
+			case "navigate":
+				s.ActiveNav.Set(NavSettings)
+			case "switch":
+				s.ActiveHostID.Set("remote")
+			}
+			h.directoryLoaded()
+			if s.NewWorkspaceOpen.GetUntracked() != (action == "empty") || h.FocusDispatch.GetUntracked() != (action == "existing") {
+				t.Fatal("new task did not respect the loaded directory or newer navigation")
+			}
+		})
+	}
+}
+
 func TestHomeUnassignedAndAttachmentRecovery(t *testing.T) {
 	disk := mapBackend{}
 	h := dispatchHome(t, disk)
@@ -138,5 +165,34 @@ func TestDispatchChangedHostDoesNotRebind(t *testing.T) {
 	h.app.Projects.Set([]protocol.Project{{ID: "a", Name: "Other", Path: "/other"}})
 	if h.RetryDispatch(r.Key) {
 		t.Fatal("retargeted a pending dispatch")
+	}
+}
+
+func TestArenaReceiptSurvivesReopenAndBindsSlots(t *testing.T) {
+	storage := mapBackend{}
+	h := dispatchHome(t, storage)
+	req := protocol.ArenaLaunchRequest{BaseWorkspaceID: "base", Prompt: "inspect", Slots: []protocol.ArenaSlot{{Provider: "demo", Model: "a"}, {Provider: "demo", Model: "b"}}}
+	saved, ok := h.app.reserveArena(req)
+	if !ok || saved.IdempotencyKey == "" {
+		t.Fatal("missing receipt")
+	}
+	h.running.Set(map[string]bool{saved.IdempotencyKey: true})
+	if _, ok = h.app.reserveArena(req); ok {
+		t.Fatal("double submit")
+	}
+	h = dispatchHome(t, storage)
+	retry, ok := h.app.reserveArena(req)
+	if !ok || retry.IdempotencyKey != saved.IdempotencyKey {
+		t.Fatal("reopened arena lost its key")
+	}
+	h.app.ActiveHostID.Set("remote")
+	if _, ok = h.app.PendingArena("base"); ok {
+		t.Fatal("foreign receipt")
+	}
+	h.app.ActiveHostID.Set("local")
+	req.Slots[1].Model = "new"
+	changed, ok := h.app.reserveArena(req)
+	if !ok || changed.IdempotencyKey == saved.IdempotencyKey {
+		t.Fatal("retargeted previous key")
 	}
 }

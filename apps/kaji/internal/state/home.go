@@ -341,10 +341,12 @@ func HomeSectionCollapsed(key string, toggled []string) bool {
 type HomeState struct {
 	app *AppState
 
-	dispatches  *core.Persisted[dispatchBook]
-	running     *core.Signal[map[string]bool]
-	uploading   *core.Signal[map[string]int]
-	interaction uint64
+	dispatches         *core.Persisted[dispatchBook]
+	running            *core.Signal[map[string]bool]
+	uploading          *core.Signal[map[string]int]
+	interaction        uint64
+	directoryReady     bool
+	pendingNewTaskHost string
 	// project is the project picked in the dispatch bar ("" follows the most recently active one); pendingProject the folder of a project to pick once the host lists it.
 	project        *core.Signal[string]
 	pendingProject *core.Signal[string]
@@ -418,9 +420,11 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		shown := s.HomeShown()
 		cx.Untrack(func() {
 			if !shown {
+				h.pendingNewTaskHost = ""
 				h.interaction++
 			}
 			if host != lastHost {
+				h.pendingNewTaskHost = ""
 				lastHost = host
 				h.pendingProject.Set("")
 				h.SetProject("")
@@ -493,14 +497,29 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 // Show opens Home; with dispatch its dispatch bar takes the keyboard focus (workspace.new). Before the first project or workspace Home has no dispatch bar, so dispatch opens the new workspace dialog that Home's Add project opens.
 func (h *HomeState) Show(dispatch bool) {
 	h.app.ActiveNav.Set(NavHome)
+	h.pendingNewTaskHost = ""
 	if !dispatch {
 		return
 	}
 	if len(h.app.Projects.GetUntracked()) == 0 && len(h.app.Workspaces.GetUntracked()) == 0 {
+		if !h.directoryReady {
+			h.pendingNewTaskHost = h.app.ActiveHostID.GetUntracked()
+			return
+		}
 		h.app.NewWorkspaceOpen.Set(true)
 		return
 	}
 	h.FocusDispatch.Set(true)
+}
+
+// An empty startup cache says nothing about the connected host. Resolve the request once both lists arrive.
+func (h *HomeState) directoryLoaded() {
+	h.directoryReady = true
+	host := h.pendingNewTaskHost
+	h.pendingNewTaskHost = ""
+	if host != "" && host == h.app.ActiveHostID.GetUntracked() && h.app.HomeShown() && !h.app.NewWorkspaceOpen.GetUntracked() {
+		h.Show(true)
+	}
 }
 
 // ShowFiltered opens Home on section key alone (Filter).

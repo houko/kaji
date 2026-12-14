@@ -12,6 +12,7 @@ import (
 	"github.com/yldm/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm/kaji/apps/cli/internal/daemoncmd"
 	"github.com/yldm/kaji/apps/cli/internal/gitcmd"
+	"github.com/yldm/kaji/apps/cli/internal/lab"
 	"github.com/yldm/kaji/apps/cli/internal/projectcmd"
 	"github.com/yldm/kaji/apps/cli/internal/toolcmd"
 )
@@ -42,6 +43,7 @@ func newRootCmd() *cobra.Command {
 
 	// Top-level Docker-style shortcuts
 	root.AddCommand(
+		lab.Command(),
 		agentcmd.NewRunCmd(),
 		agentcmd.NewListAgentsCmd("ls"),
 		agentcmd.NewSendCmd(),

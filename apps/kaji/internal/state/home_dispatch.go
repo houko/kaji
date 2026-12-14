@@ -30,6 +30,7 @@ type HomeDispatch struct {
 }
 
 type dispatchBook struct {
+	Arenas      map[string]protocol.ArenaLaunchRequest
 	Selected    map[string]string
 	Drafts      map[string]string
 	Attachments map[string][]protocol.AgentAttachment
@@ -38,6 +39,10 @@ type dispatchBook struct {
 }
 
 func (b dispatchBook) copy() dispatchBook {
+	b.Arenas = maps.Clone(b.Arenas)
+	if b.Arenas == nil {
+		b.Arenas = make(map[string]protocol.ArenaLaunchRequest)
+	}
 	b.Attachments = maps.Clone(b.Attachments)
 	if b.Attachments == nil {
 		b.Attachments = map[string][]protocol.AgentAttachment{}
