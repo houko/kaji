@@ -140,3 +140,32 @@ func TestDispatchChangedHostDoesNotRebind(t *testing.T) {
 		t.Fatal("retargeted a pending dispatch")
 	}
 }
+
+func TestArenaReceiptSurvivesReopenAndBindsSlots(t *testing.T) {
+	storage := mapBackend{}
+	h := dispatchHome(t, storage)
+	req := protocol.ArenaLaunchRequest{BaseWorkspaceID: "base", Prompt: "inspect", Slots: []protocol.ArenaSlot{{Provider: "demo", Model: "a"}, {Provider: "demo", Model: "b"}}}
+	saved, ok := h.app.reserveArena(req)
+	if !ok || saved.IdempotencyKey == "" {
+		t.Fatal("missing receipt")
+	}
+	h.running.Set(map[string]bool{saved.IdempotencyKey: true})
+	if _, ok = h.app.reserveArena(req); ok {
+		t.Fatal("double submit")
+	}
+	h = dispatchHome(t, storage)
+	retry, ok := h.app.reserveArena(req)
+	if !ok || retry.IdempotencyKey != saved.IdempotencyKey {
+		t.Fatal("reopened arena lost its key")
+	}
+	h.app.ActiveHostID.Set("remote")
+	if _, ok = h.app.PendingArena("base"); ok {
+		t.Fatal("foreign receipt")
+	}
+	h.app.ActiveHostID.Set("local")
+	req.Slots[1].Model = "new"
+	changed, ok := h.app.reserveArena(req)
+	if !ok || changed.IdempotencyKey == saved.IdempotencyKey {
+		t.Fatal("retargeted previous key")
+	}
+}

@@ -352,6 +352,11 @@ func DevelopmentLaunch(t *testing.T) {
 				return shell.Root{App: s}
 			}, nsgotest.Size(1280, 820), fixture.EnglishStorage(nil), fixture.FocusingViews())
 			app.WaitFor("id:home-dispatch-input", 8*time.Second)
+			if action == "open" && !fixture.Headless() {
+				app.WaitUntil(8*time.Second, func() bool { return len(s.Workspaces.GetUntracked()) > 0 })
+				app.Settle()
+				app.Screenshot("development-launch/before")
+			}
 			switch action {
 			case "typing":
 				app.Type("id:home-dispatch-input", "A newer choice")
@@ -369,6 +374,10 @@ func DevelopmentLaunch(t *testing.T) {
 			switch action {
 			case "open":
 				app.WaitFor("id:agent-composer", 5*time.Second)
+				if !fixture.Headless() {
+					app.Settle()
+					app.Screenshot("development-launch/after")
+				}
 				if s.SelectedAgentID.GetUntracked() != id {
 					t.Fatal("wrong recipient")
 				}
