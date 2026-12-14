@@ -124,7 +124,7 @@ func TestKajiAutoPermissionMode(t *testing.T) {
 	// Settings choose the reviewer model; the unusable test model is not a ready provider, so the picker lists the inherited default and ready models.
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
-	app.Press("id:settings-nav-models")
+	selectSettingsSection(app, "models")
 	app.WaitFor("id:settings-auto-review-model", 3*time.Second)
 	app.WaitFor("id:settings-auto-review >> text:Reviewer model", 3*time.Second)
 	app.Settle()

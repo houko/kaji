@@ -56,7 +56,7 @@ func TestKajiKeepAgentsAliveVisualAcceptance(t *testing.T) {
 	// Settings > Daemon: the keep-awake selector defaults to While agents run, next to the quit guard switch.
 	ui.Press("id:nav-settings")
 	ui.WaitFor("id:screen-settings", 3*time.Second)
-	ui.Press("id:settings-nav-daemon")
+	selectSettingsSection(ui, "daemon")
 	ui.WaitFor("id:settings-daemon-keep-awake", 3*time.Second)
 	ui.WaitFor("id:settings-daemon-quit-guard", 3*time.Second)
 	ui.WaitFor("text:While agents run", 5*time.Second)

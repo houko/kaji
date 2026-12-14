@@ -14,11 +14,31 @@ import (
 	"github.com/yldm/kaji/packages/daemon/server"
 )
 
+// selectSettingsSection follows the same disclosure and selection steps on desktop and phone.
+func selectSettingsSection(app *nsgotest.App, id string) {
+	row := "id:settings-nav-" + id
+	for _, sec := range state.SettingsSections {
+		if sec.ID != id || sec.Group == "" || sec.Group == state.SettingsGroupGeneral {
+			continue
+		}
+		group := "id:settings-group-" + string(sec.Group)
+		app.WaitFor(group, 5*time.Second)
+		if len(app.QueryMounted(row)) == 0 {
+			app.ScrollIntoView(group)
+			app.Press(group)
+		}
+		break
+	}
+	app.WaitFor(row, 5*time.Second)
+	app.ScrollIntoView(row)
+	app.Press(row)
+}
+
 // openSettingsSection goes to Settings from the sidebar and shows the section with the id (state.SettingsSections).
 func openSettingsSection(app *nsgotest.App, id string) {
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
-	app.Press("id:settings-nav-" + id)
+	selectSettingsSection(app, id)
 	app.WaitFor("id:settings-page-"+id, 3*time.Second)
 }
 
@@ -50,22 +70,22 @@ func settingItemIDs(v *nsgotest.View) []string {
 	return out
 }
 
-// TestKajiSettingsRegroup: Settings lists its sections under the General, Agents, Code and Connections headings with Plugins and About after them; Models & permissions holds auto review, the limits, auto-compact and metadata generation; every setting row a section shows is in state.SettingsIndex under that section; an old section id still opens its section; a setting id scrolls its row into view and highlights it for a moment; and a destination saved as Plugins lands on Settings → Plugins.
+// TestKajiSettingsRegroup: Settings groups secondary destinations and keeps common sections visible; Models & permissions holds auto review, the limits, auto-compact and metadata generation; every setting row a section shows is in state.SettingsIndex under that section; an old section id still opens its section; a setting id scrolls its row into view and highlights it for a moment; and a destination saved as Plugins lands on Settings → Plugins.
 func TestKajiSettingsRegroup(t *testing.T) {
 	app, st := startSettingsApp(t, 1280, 820, nil)
 	app.WaitFor("id:home-surface", 5*time.Second)
 
-	// 1. The Settings key opens Settings with the four group headings, each section's row under its group.
+	// Common destinations stay visible while the other three groups start folded.
 	app.Key("mod+,")
 	app.WaitFor("id:screen-settings", 3*time.Second)
-	for _, g := range []string{"general", "agents", "code", "connections"} {
+	for _, g := range []string{"agents", "code", "connections"} {
 		app.WaitFor("id:settings-group-"+g, 3*time.Second)
 	}
-	for _, text := range []string{"GENERAL", "AGENTS", "CODE", "CONNECTIONS"} {
-		app.WaitFor("id:screen-settings >> text:"+text, 3*time.Second)
-	}
 	for _, sec := range state.SettingsSections {
-		app.Find("id:settings-nav-" + sec.ID)
+		visible := sec.Group == "" || sec.Group == state.SettingsGroupGeneral
+		if app.Exists("id:settings-nav-"+sec.ID) != visible {
+			t.Errorf("unexpected initial visibility for %s", sec.ID)
+		}
 	}
 	if app.Exists("id:nav-plugins") {
 		t.Fatal("the sidebar still has a Plugins destination")
@@ -75,7 +95,11 @@ func TestKajiSettingsRegroup(t *testing.T) {
 
 	// Every setting row of every section is indexed under the section that shows it.
 	for _, sec := range state.SettingsSections {
-		app.Press("id:settings-nav-" + sec.ID)
+		selectSettingsSection(app, sec.ID)
+		if sec.ID == state.SettingsGeneral {
+			app.Press("id:settings-automation")
+			app.Press("id:settings-control")
+		}
 		page := app.FindMounted("id:settings-page-" + sec.ID)
 		for _, id := range settingItemIDs(page) {
 			e, ok := state.SettingByID(id)
@@ -90,13 +114,13 @@ func TestKajiSettingsRegroup(t *testing.T) {
 	}
 
 	// 2. Models & permissions holds what Providers used to: auto review, the limits, auto-compact and metadata generation.
-	app.Press("id:settings-nav-models")
+	selectSettingsSection(app, "models")
 	app.WaitFor("id:settings-page-models >> id:settings-auto-review", 3*time.Second)
 	app.WaitFor("id:settings-page-models >> text:Reviewer model", 3*time.Second)
 	app.WaitFor("id:settings-page-models >> id:settings-limits", 3*time.Second)
 	app.Settle()
 	app.Screenshot("settings/after-agents-models")
-	app.Press("id:settings-nav-providers")
+	selectSettingsSection(app, "providers")
 	app.WaitFor("id:settings-page-providers", 3*time.Second)
 	for _, moved := range []string{"settings-auto-review", "settings-limits", "settings-metadata-generation", "settings-auto-compact-switch"} {
 		if len(app.QueryMounted("id:"+moved)) > 0 {
@@ -207,4 +231,52 @@ func TestKajiSettingsRegroupOpenTunnelsAndIntegrations(t *testing.T) {
 	app.Key("enter")
 	app.WaitForGone("id:command-center-palette", 3*time.Second)
 	app.WaitFor("id:settings-page-integrations >> id:settings-item-integrations.jira", 3*time.Second)
+}
+
+func TestKajiSettingsPhoneGroups(t *testing.T) {
+	app, _, _ := acceptI18nApp(t, "zh-Hans", 390, 844, core.IdiomPhone)
+	app.WaitFor("id:home-surface", 5*time.Second)
+	pressMobileTab(app, 3)
+	app.WaitFor("id:more-list", 3*time.Second)
+	app.Settle()
+	app.Screenshot("settings/phone-list")
+	app.Press("id:settings-nav-general")
+	app.WaitFor("id:settings-page-general", 3*time.Second)
+	app.Settle()
+	app.Screenshot("settings/phone-general")
+}
+
+func TestKajiSettingsDisclosure(t *testing.T) {
+	app, st := startSettingsApp(t, 1280, 820, nil)
+	app.WaitFor("id:home-surface", 5*time.Second)
+	app.Key("mod+,")
+	app.WaitFor("id:settings-page-general", 3*time.Second)
+	for _, id := range []string{"settings-nav-models", "settings-nav-secrets", "settings-nav-hosts", "settings-browser-tools-switch", "settings-terminal-hooks-switch"} {
+		if app.Exists("id:" + id) {
+			t.Errorf("%s is visible before expansion", id)
+		}
+	}
+	app.Press("id:settings-group-agents")
+	app.WaitFor("id:settings-nav-models", 3*time.Second)
+	app.Press("id:settings-group-code")
+	app.WaitForGone("id:settings-nav-models", 3*time.Second)
+	app.WaitFor("id:settings-nav-secrets", 3*time.Second)
+	app.Press("id:settings-group-code")
+	app.WaitForGone("id:settings-nav-secrets", 3*time.Second)
+	app.Post(func() { st.OpenSetting("auto-review.model") })
+	app.WaitFor("id:settings-nav-models", 3*time.Second)
+	for _, id := range []string{"general.agent-computer-use", "general.review-auto-send"} {
+		app.Post(func() { st.OpenSetting(id) })
+		sel := "id:settings-item-" + id
+		app.WaitFor(sel, 3*time.Second)
+		if app.Find(sel).Style.Background == 0 {
+			t.Fatalf("%s not highlighted", id)
+		}
+		app.Advance(1500 * time.Millisecond)
+		if app.Find(sel).Style.Background != 0 {
+			t.Fatalf("%s still highlighted", id)
+		}
+	}
+	app.Press("id:settings-automation")
+	app.WaitForGone("id:settings-terminal-hooks-switch", 3*time.Second)
 }

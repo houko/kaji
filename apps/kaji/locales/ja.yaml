@@ -862,6 +862,14 @@ settingsPrompts:
   message: プロンプト
 settingsTunnelsHub:
   message: トンネルとハブ
+settingsAgentAutomation:
+  message: "エージェントの自動化"
+settingsComputerAccess:
+  message: "ブラウザとコンピュータの操作"
+settingsAllOff:
+  message: "すべてオフ"
+settingsEnabledCount:
+  message: "{count} 件有効"
 settingsGroupAgents:
   message: エージェント
 settingsGroupCode:

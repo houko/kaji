@@ -494,9 +494,7 @@ func TestKajiAcceptBots(t *testing.T) {
 
 	// ---- Settings > Bots ----
 	app.Press("id:nav-settings")
-	app.WaitFor("id:settings-nav-bots", 5*time.Second)
-	app.ScrollIntoView("id:settings-nav-bots")
-	app.Press("id:settings-nav-bots")
+	selectSettingsSection(app, "bots")
 	app.WaitFor("id:settings-bots-enabled-switch", 5*time.Second)
 	app.Settle()
 	app.Screenshot("accept-bots/14-settings-bots")

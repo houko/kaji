@@ -82,7 +82,7 @@ func TestKajiOutsideAgentMCPAccess(t *testing.T) {
 
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
-	app.Press("id:settings-nav-access")
+	selectSettingsSection(app, "access")
 	app.WaitFor("id:access-mcp-clients", 3*time.Second)
 	app.WaitFor("id:access-mcp-client-"+p.ID, 3*time.Second)
 	app.ScrollIntoView("id:access-mcp-client-" + p.ID)

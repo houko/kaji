@@ -165,8 +165,7 @@ func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
 		}
 	}
 	for i, sec := range []string{"general", "providers", "daemon"} {
-		app.ScrollIntoView("id:settings-nav-" + sec)
-		app.Press("id:settings-nav-" + sec)
+		selectSettingsSection(app, sec)
 		app.WaitFor("id:settings-page-"+sec, 3*time.Second)
 		app.Settle()
 		titledOnce(sec)
@@ -186,8 +185,7 @@ func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
 	}
 
 	// 8. Settings -> Hosts: Pair Device & Add Host modals.
-	app.ScrollIntoView("id:settings-nav-hosts")
-	app.Press("id:settings-nav-hosts")
+	selectSettingsSection(app, "hosts")
 	app.WaitFor("id:settings-pair", 3*time.Second)
 	titledOnce("hosts")
 	app.Press("id:settings-pair")

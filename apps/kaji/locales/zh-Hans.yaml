@@ -862,6 +862,14 @@ settingsPrompts:
   message: 提示词
 settingsTunnelsHub:
   message: 隧道与多机互联
+settingsAgentAutomation:
+  message: "智能体自动化"
+settingsComputerAccess:
+  message: "浏览器与电脑控制"
+settingsAllOff:
+  message: "均未开启"
+settingsEnabledCount:
+  message: "已开启 {count} 项"
 settingsGroupAgents:
   message: 智能体
 settingsGroupCode:

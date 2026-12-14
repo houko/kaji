@@ -205,8 +205,7 @@ func TestKajiOrcaBotsEndToEndUI(t *testing.T) {
 
 	// 8. Settings -> Bots: capture Settings, disable Bots (hides sidebar without deleting folder), then re-enable.
 	app.Press("id:nav-settings")
-	app.WaitFor("id:settings-nav-bots", 5*time.Second)
-	app.Press("id:settings-nav-bots")
+	selectSettingsSection(app, "bots")
 	app.WaitFor("id:settings-bots-enabled-switch", 5*time.Second)
 	app.Settle()
 	app.Screenshot("orca-bots/07-settings-bots")
@@ -306,8 +305,7 @@ func TestKajiOrcaBotsChineseDarkVisual(t *testing.T) {
 	app.Screenshot("orca-bots/zh-dark-05-access")
 
 	app.Press("id:nav-settings")
-	app.WaitFor("id:settings-nav-bots", 5*time.Second)
-	app.Press("id:settings-nav-bots")
+	selectSettingsSection(app, "bots")
 	app.WaitFor("id:settings-bots-enabled-switch", 5*time.Second)
 	app.Settle()
 	app.Screenshot("orca-bots/zh-dark-06-settings")
@@ -444,12 +442,12 @@ func TestKajiAllScreensVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("all-screens/05b-settings-appearance")
 
-	app.Press("id:settings-nav-providers")
+	selectSettingsSection(app, "providers")
 	app.WaitFor("id:settings-page-providers", 5*time.Second)
 	app.Settle()
 	app.Screenshot("all-screens/06-settings-providers")
 
-	app.Press("id:settings-nav-daemon")
+	selectSettingsSection(app, "daemon")
 	app.WaitFor("id:settings-page-daemon", 5*time.Second)
 	app.Settle()
 	app.Screenshot("all-screens/06b-settings-daemon")
@@ -715,8 +713,7 @@ func TestKajiCompleteCoverageVisualAudit(t *testing.T) {
 	// 5. Verify Settings -> Providers column alignment across Ready / Not installed / Demo rows
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 5*time.Second)
-	app.ScrollIntoView("id:settings-nav-providers")
-	app.Press("id:settings-nav-providers")
+	selectSettingsSection(app, "providers")
 	app.WaitFor("id:settings-page-providers", 5*time.Second)
 	app.WaitFor("id:provider-row-claude", 5*time.Second)
 	app.Settle()
@@ -795,8 +792,7 @@ func TestKajiCompleteCoverageVisualAudit(t *testing.T) {
 		"about",
 	}
 	for _, sec := range sections {
-		app.ScrollIntoView("id:settings-nav-" + sec)
-		app.Press("id:settings-nav-" + sec)
+		selectSettingsSection(app, sec)
 		app.WaitFor("id:settings-page-"+sec, 5*time.Second)
 		app.Settle()
 		app.Screenshot("complete-audit/settings-" + sec)
@@ -1261,8 +1257,7 @@ func TestKajiPrimaryBotVisual(t *testing.T) {
 	// 3. Open Settings -> Bots and verify global Primary Bot selector is rendered.
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 5*time.Second)
-	app.ScrollIntoView("id:settings-nav-bots")
-	app.Press("id:settings-nav-bots")
+	selectSettingsSection(app, "bots")
 	app.WaitFor("id:settings-bots-primary-select", 5*time.Second)
 	app.Settle()
 	app.Screenshot("primary-bot/03-settings-bots-primary")

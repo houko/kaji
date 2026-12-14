@@ -45,7 +45,7 @@ func TestKajiSecretsRedactionVisual(t *testing.T) {
 
 	// 1. A daemon secret from Settings → Secrets: the value field is masked and the saved row shows the name only.
 	app.Press("id:nav-settings")
-	app.Press("id:settings-nav-secrets")
+	selectSettingsSection(app, "secrets")
 	app.WaitFor("id:settings-secrets-empty", 5*time.Second)
 	app.Press("id:settings-secrets-add")
 	app.Type("id:settings-secrets-name", "STRIPE_KEY")
