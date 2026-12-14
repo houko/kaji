@@ -1,0 +1,129 @@
+//go:build !js
+
+package cmdutil
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/yldm/kaji/packages/client"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// WorkspaceRequest converts the run/workspace isolation flags into a CreateWorkspaceRequest, validating Paseo's flag combinations.
+func WorkspaceRequest(cwd, title, isolation, mode, slug, newBranch, base, branch string, prNumber int) (protocol.CreateWorkspaceRequest, error) {
+	req := protocol.CreateWorkspaceRequest{Cwd: cwd, Title: title}
+	hasWorktreeOpts := mode != "" || slug != "" || newBranch != "" || base != "" || branch != "" || prNumber > 0
+	switch isolation {
+	case "", "local":
+		if hasWorktreeOpts {
+			return req, errors.New("worktree options require --new-workspace worktree")
+		}
+		return req, nil
+	case "worktree":
+	default:
+		return req, fmt.Errorf("unsupported workspace kind %q (use local or worktree)", isolation)
+	}
+	req.CreateWorktree = true
+	req.WorktreeSlug = slug
+	if mode == "" {
+		switch {
+		case prNumber > 0:
+			mode = "checkout-pr"
+		case branch != "":
+			mode = "checkout-branch"
+		default:
+			mode = "branch-off"
+		}
+	}
+	switch mode {
+	case "branch-off":
+		if branch != "" || prNumber > 0 {
+			return req, errors.New("--branch and --pr-number are not used with --worktree-mode branch-off")
+		}
+		req.BranchName = newBranch
+		req.BaseBranch = base
+	case "checkout-branch":
+		if branch == "" {
+			return req, errors.New("--worktree-mode checkout-branch requires --branch")
+		}
+		if newBranch != "" || prNumber > 0 {
+			return req, errors.New("--new-branch and --pr-number are not used with --worktree-mode checkout-branch")
+		}
+		req.BranchName = branch
+	case "checkout-pr":
+		if prNumber <= 0 {
+			return req, errors.New("--worktree-mode checkout-pr requires --pr-number")
+		}
+		if branch != "" {
+			return req, errors.New("--branch is not used with --worktree-mode checkout-pr")
+		}
+		req.PRNumber = prNumber
+		req.BranchName = newBranch
+	default:
+		return req, fmt.Errorf("unsupported --worktree-mode %q (use branch-off, checkout-branch or checkout-pr)", mode)
+	}
+	return req, nil
+}
+
+func FindWorkspace(ctx context.Context, cl *client.Client, id string) (protocol.Workspace, error) {
+	list, err := cl.ListWorkspaces(ctx, true)
+	if err != nil {
+		return protocol.Workspace{}, err
+	}
+	for _, w := range list {
+		if w.ID == id {
+			return w, nil
+		}
+	}
+	return protocol.Workspace{}, fmt.Errorf("workspace not found: %s", id)
+}
+
+// ResolveCurrentWorkspace finds the workspace a command acts on: the explicit ID, else $KAJI_WORKSPACE_ID of the agent running it, else the active workspace whose directory holds the current directory (the deepest one, so a worktree wins over its repository).
+func ResolveCurrentWorkspace(ctx context.Context, cl *client.Client, explicit string) (protocol.Workspace, error) {
+	if explicit = strings.TrimSpace(explicit); explicit != "" {
+		return FindWorkspace(ctx, cl, explicit)
+	}
+	list, err := cl.ListWorkspaces(ctx, false)
+	if err != nil {
+		return protocol.Workspace{}, err
+	}
+	if id := strings.TrimSpace(os.Getenv("KAJI_WORKSPACE_ID")); id != "" && AmbientTargetsDaemon() {
+		for _, w := range list {
+			if w.ID == id {
+				return w, nil
+			}
+		}
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return protocol.Workspace{}, err
+	}
+	if ws, ok := deepestWorkspaceFor(list, wd); ok {
+		return ws, nil
+	}
+	return protocol.Workspace{}, errors.New("no workspace holds the current directory; pass --workspace")
+}
+
+// deepestWorkspaceFor picks the workspace whose directory is dir or its deepest ancestor.
+func deepestWorkspaceFor(list []protocol.Workspace, dir string) (protocol.Workspace, bool) {
+	var best protocol.Workspace
+	found := false
+	for _, w := range list {
+		if w.Cwd == "" {
+			continue
+		}
+		rel, err := filepath.Rel(w.Cwd, dir)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue
+		}
+		if !found || len(w.Cwd) > len(best.Cwd) {
+			best, found = w, true
+		}
+	}
+	return best, found
+}

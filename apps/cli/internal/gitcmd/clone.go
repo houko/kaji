@@ -1,0 +1,42 @@
+//go:build !js
+
+package gitcmd
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/yldm/kaji/apps/cli/internal/cmdutil"
+	"github.com/yldm/kaji/packages/client"
+)
+
+func NewCloneCmd() *cobra.Command {
+	var dir, proto string
+	cmd := &cobra.Command{
+		Use:   "clone <owner/repo|url>",
+		Short: "Clone a GitHub repository and register it as a Kaji project",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			path, proj, err := cl.CloneRepo(ctx, args[0], dir, proto)
+			if err != nil {
+				return err
+			}
+			cmdutil.PrintOutput(map[string]any{"path": path, "project": proj}, func() {
+				fmt.Printf("Cloned %s into %s\n", args[0], path)
+			})
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&dir, "dir", "", "Target directory path")
+	cmd.Flags().StringVar(&proto, "protocol", "https", "Clone protocol (https or ssh)")
+	return cmd
+}

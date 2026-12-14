@@ -1,0 +1,97 @@
+//go:build !js
+
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/yldm/kaji/apps/cli/internal/cmdutil"
+	"github.com/yldm/kaji/apps/cli/internal/daemoncmd"
+	"github.com/yldm/kaji/packages/client"
+	"github.com/yldm/kaji/packages/daemon/config"
+	"github.com/yldm/kaji/packages/relay"
+)
+
+func newDaemonCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "daemon", Short: "Manage the local Kaji daemon"}
+
+	var listen, webUIDir string
+	var desktopManaged, serviceManaged, webUI bool
+	runCmd := &cobra.Command{
+		Use:   "run",
+		Short: "Run the Kaji daemon in the foreground",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if listen == "" {
+				listen = os.Getenv("KAJI_LISTEN")
+			}
+			webHandler, err := resolveWebUI(webUI, webUIDir)
+			if err != nil {
+				return err
+			}
+			return daemoncmd.RunDaemonForeground(listen, desktopManaged, serviceManaged, webHandler)
+		},
+	}
+	runCmd.Flags().StringVar(&listen, "listen", "", "Listen address (default 127.0.0.1:6767)")
+	runCmd.Flags().BoolVar(&desktopManaged, "desktop-managed", false, "Mark the daemon as launched and managed by the Kaji desktop app")
+	_ = runCmd.Flags().MarkHidden("desktop-managed")
+	runCmd.Flags().BoolVar(&serviceManaged, "service-managed", false, "Mark the daemon as run by launchd or systemd (`kaji daemon service install`)")
+	_ = runCmd.Flags().MarkHidden("service-managed")
+	runCmd.Flags().BoolVar(&webUI, "web-ui", false, "Serve the bundled web UI at the daemon's HTTP origin ($KAJI_WEB_UI_ENABLED)")
+	runCmd.Flags().StringVar(&webUIDir, "web-ui-dir", "", "Serve the web UI from this `nsgo build -target web` directory ($KAJI_WEB_UI_DIR)")
+
+	pairCmd := &cobra.Command{
+		Use:   "pair",
+		Short: "Print a pairing link for mobile or remote clients",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			offer, err := cl.GetPairingOffer(ctx)
+			if err != nil {
+				return err
+			}
+			link, err := relay.EncodePairingURL(offer)
+			if err != nil {
+				return err
+			}
+			cmdutil.PrintOutput(map[string]any{"offer": offer, "url": link}, func() {
+				if qr, err := cmdutil.TerminalQR(link); err == nil {
+					fmt.Print(qr)
+				}
+				fmt.Println("Pairing link:")
+				fmt.Println(link)
+			})
+			return nil
+		},
+	}
+
+	setPassCmd := &cobra.Command{
+		Use:   "set-password <password>",
+		Short: "Configure daemon password authentication",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			mgr, err := config.Open(cmdutil.FlagHome)
+			if err != nil {
+				return err
+			}
+			if err := mgr.SetPassword(args[0]); err != nil {
+				return err
+			}
+			fmt.Println("Daemon password updated.")
+			return nil
+		},
+	}
+
+	cmd.AddCommand(runCmd, daemoncmd.NewDaemonStatusCmd(), pairCmd, setPassCmd, daemoncmd.NewDaemonDisconnectCmd())
+	cmd.AddCommand(daemoncmd.NewDaemonAccessCmds()...)
+	cmd.AddCommand(daemoncmd.NewDaemonLifecycleCmds()...)
+	return cmd
+}

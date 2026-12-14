@@ -1,0 +1,44 @@
+//go:build !js
+
+package main
+
+import (
+	"github.com/spf13/cobra"
+	"github.com/yldm/kaji/apps/cli/internal/agentcmd"
+	"github.com/yldm/kaji/apps/cli/internal/automationcmd"
+	"github.com/yldm/kaji/apps/cli/internal/daemoncmd"
+	"github.com/yldm/kaji/apps/cli/internal/gitcmd"
+	"github.com/yldm/kaji/apps/cli/internal/projectcmd"
+	"github.com/yldm/kaji/apps/cli/internal/toolcmd"
+)
+
+func registerExtendedCommands(root *cobra.Command) {
+	root.AddCommand(
+		gitcmd.NewCloneCmd(),
+		automationcmd.NewHeartbeatCmd(),
+		automationcmd.NewHooksCmd(),
+		daemoncmd.NewHostCmd(),
+		daemoncmd.NewHubCmd(),
+		daemoncmd.NewOnboardCmd(),
+		projectcmd.NewOpenCmd(),
+		projectcmd.NewScriptCmd(),
+		toolcmd.NewSpeechCmd(),
+		agentcmd.NewUsageCmd(),
+		gitcmd.NewWorktreeCmd(),
+		automationcmd.NewWorkflowCmd(),
+		daemoncmd.NewTunnelCmd(),
+		agentcmd.NewSearchCmd(),
+		toolcmd.NewProfileCmd(),
+		automationcmd.NewSkillCmd(),
+		daemoncmd.NewRelayCmd(),
+		daemoncmd.NewSSHTunnelCmd(),
+		toolcmd.NewPTYWorkerCmd(),
+		gitcmd.NewCheckoutCmd(),
+		gitcmd.NewPRCmd(),
+		automationcmd.NewBoardCmd(),
+		automationcmd.NewBotCmd(),
+		daemoncmd.NewForwardCmd(),
+		projectcmd.NewMirrorCmd(),
+		toolcmd.NewSecretCmd(),
+	)
+}
