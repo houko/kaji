@@ -877,6 +877,7 @@ func (d *Daemon) sendServerInfo(client *wsClient) {
 		Features: protocol.ServerFeatures{
 			ScriptRunTarget:         true,
 			DispatchAttachments:     true,
+			TaskRules:               true,
 			IdempotentArena:         true,
 			OwnedSubscriptions:      true,
 			DirectorySync:           true,

@@ -393,6 +393,7 @@ func (s *AppState) dispatchPrompt(text string, attachments []protocol.AgentAttac
 	messageID := newClientMessageID()
 	if agentID == "" {
 		messageID = newIdempotencyKey(protocol.CreationKindAgent)
+		config.Rules = s.taskRules(s.projectForTask(wsID, ""))
 	}
 	outboxEntry := func() OutboxEntry {
 		e := OutboxEntry{ID: messageID, AgentID: agentID, Text: text, Attachments: attachments}

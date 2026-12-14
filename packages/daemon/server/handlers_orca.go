@@ -358,6 +358,7 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 			BranchName:     branch,
 			BaseBranch:     baseBranch,
 			InitialAgent: &protocol.AgentConfig{
+				Rules:          req.Rules,
 				Provider:       prov,
 				Model:          slot.Model,
 				Mode:           slot.Mode,

@@ -162,6 +162,7 @@ func (c *agentConversation) Viewport(cx *core.Scope, testID string, contentWidth
 								Style: core.Style{Gap: 14, Padding: core.Symmetric(16, 16)},
 								Children: []core.Node{
 									timelineHistoryStart(cx, app, c.agentID, c.View.Get),
+									ruleBasis(cx, app, c.agentID),
 									core.Each(c.projected.Get, func(e chatview.Entry) string { return app.ActiveHostID.Get() + "/" + c.agentID() + "/" + e.Key },
 										func(cx *core.Scope, item func() chatview.Entry, _ func() int) core.Node {
 											return c.entryNode(cx, item)

@@ -251,7 +251,8 @@ func TestSettingsHidesTheSidebar(t *testing.T)         { settings.SettingsHidesT
 
 func TestKajiWorkspaceStatusLineage(t *testing.T) { workspaces.WorkspaceStatusLineage(t) }
 
-func TestKajiDesign(t *testing.T) { workspaces.Design(t) }
+func TestKajiRuleReview(t *testing.T) { workspaces.RuleReview(t) }
+func TestKajiDesign(t *testing.T)     { workspaces.Design(t) }
 
 func TestKajiDesignCompact(t *testing.T) { workspaces.DesignCompact(t) }
 

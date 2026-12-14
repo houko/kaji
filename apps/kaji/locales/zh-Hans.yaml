@@ -4768,3 +4768,77 @@ searchScopeAll:
   message: "全部"
 searchEverywhere:
   message: "全局搜索"
+taskRuleReview:
+  message: "审阅为规则"
+taskRuleBasis:
+  message: "执行依据"
+taskRuleScope:
+  message: "应用于以下范围的新任务"
+taskRuleGlobal:
+  message: "所有主机"
+taskRuleProject:
+  message: "当前项目"
+taskRuleHost:
+  message: "当前主机"
+taskRuleNew:
+  message: "新建规则"
+taskRuleBefore:
+  message: "原规则"
+taskRuleBody:
+  message: "建议正文"
+taskRuleReason:
+  message: "理由"
+taskRuleAdopt:
+  message: "采纳并用于后续任务"
+taskRuleReject:
+  message: "拒绝"
+taskRuleLater:
+  message: "稍后审阅"
+taskRuleChanged:
+  message: "原规则已变化，请重新选择后对比。"
+taskRuleManage:
+  message: "任务规则"
+taskRuleDisable:
+  message: "停用"
+taskRuleEnable:
+  message: "启用"
+taskRepair:
+  message: "前往相关设置"
+deliveryTask:
+  message: "主要任务"
+deliveryStop:
+  message: "中断条件"
+deliveryChange:
+  message: "预期变化"
+deliveryTarget:
+  message: "跳转目标"
+deliveryStep:
+  message: "验收步骤"
+deliveryDefault:
+  message: "默认"
+deliveryRunning:
+  message: "运行中"
+deliveryFailed:
+  message: "失败"
+deliveryReadOnly:
+  message: "只读"
+deliveryEvidence:
+  message: "实测结果或测试记录"
+deliveryPass:
+  message: "通过"
+deliveryFail:
+  message: "未通过"
+deliveryPending:
+  message: "待验收"
+deliveryReview:
+  message: "验收交付"
+deliveryOriginal:
+  message: "原稿"
+deliveryAdd:
+  message: "添加状态"
+deliveryHistory:
+  message: "历史版本"
+deliverySave:
+  message: "保存验收结果"
+deliveryStale:
+  message: "设计或接收人已变化，请重新打开核对。"

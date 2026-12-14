@@ -654,6 +654,7 @@ type ArenaSlot struct {
 }
 
 type ArenaLaunchRequest struct {
+	Rules           []AppliedRule     `json:"rules,omitempty"`
 	Attachments     []AgentAttachment `json:"attachments,omitempty"`
 	IdempotencyKey  string            `json:"idempotencyKey,omitempty"`
 	BaseWorkspaceID string            `json:"baseWorkspaceId,omitempty"`

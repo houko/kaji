@@ -263,6 +263,8 @@ func HomeRecovery(t *testing.T) {
 	}
 	app.WaitFor("id:home-approve-"+perm.Workspace.ID, 8*time.Second)
 	app.WaitFor("id:home-restore-"+r.Key, 5*time.Second)
+	// Cached receipts appear before the daemon has confirmed the project identity.
+	app.WaitUntil(10*time.Second, func() bool { return !app.Find("id:home-restore-" + r.Key).Props.Disabled })
 	fixture.ExpireToasts(app)
 	app.Settle()
 	app.Screenshot("home/recovery")

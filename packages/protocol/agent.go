@@ -141,11 +141,12 @@ type AgentMetric struct {
 
 // AgentConfig configures how an agent is created or updated.
 type AgentConfig struct {
-	Provider       string `json:"provider"`
-	Model          string `json:"model,omitempty"`
-	Mode           string `json:"mode,omitempty"`
-	ThinkingOption string `json:"thinkingOption,omitempty"`
-	Title          string `json:"title,omitempty"`
+	Rules          []AppliedRule `json:"rules,omitempty"`
+	Provider       string        `json:"provider"`
+	Model          string        `json:"model,omitempty"`
+	Mode           string        `json:"mode,omitempty"`
+	ThinkingOption string        `json:"thinkingOption,omitempty"`
+	Title          string        `json:"title,omitempty"`
 	// TitleSource overrides who Title counts as set by; empty means TitleSourceUser when Title is set and TitleSourceAuto otherwise.
 	TitleSource     TitleSource                `json:"titleSource,omitempty"`
 	SystemPrompt    string                     `json:"systemPrompt,omitempty"`
@@ -261,6 +262,7 @@ type QueuedMessage struct {
 
 // AgentSnapshot is the daemon's authoritative view of a managed agent.
 type AgentSnapshot struct {
+	Rules              []AppliedRule            `json:"rules,omitempty"`
 	ID                 string                   `json:"id"`
 	WorkspaceID        string                   `json:"workspaceId"`
 	ProjectID          string                   `json:"projectId,omitempty"`
@@ -326,4 +328,10 @@ type ProviderSessionSummary struct {
 	Title        string    `json:"title"`
 	MessageCount int       `json:"messageCount,omitempty"`
 	UpdatedAt    time.Time `json:"updatedAt"`
+}
+
+// AppliedRule is an immutable copy of the instructions sent at agent creation.
+type AppliedRule struct {
+	ID, Scope, Source, Body string
+	Version                 int
 }

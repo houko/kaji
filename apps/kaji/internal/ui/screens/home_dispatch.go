@@ -56,6 +56,9 @@ func homeDispatchRecords(cx *core.Scope, h *state.HomeState) core.Node {
 								return ui.Button{Size: ui.SizeSmall, Variant: ui.ButtonOutline, TextFunc: func() string { return item().ProjectName }, OnPress: func() { h.SetProject(item().ProjectID) }}
 							}},
 							ui.Button{TestID: "home-retry-" + key, TextFunc: func() string { return locales.AgentMoveRetry(cx) }, Disabled: unavailable, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { h.RetryDispatch(key) }},
+							core.Show{When: func() bool { return item().RepairTarget() != "" }, Then: func(cx *core.Scope) core.Node {
+								return ui.Button{TestID: "home-repair-" + key, TextFunc: func() string { return locales.TaskRepair(cx) }, Size: ui.SizeSmall, Variant: ui.ButtonGhost, OnPress: func() { h.Repair(key) }}
+							}},
 							ui.Button{TestID: "home-restore-" + key, TextFunc: func() string { return locales.ComposerRestorePrompt(cx) }, Disabled: func() bool { return unavailable() || h.Draft() != "" || h.Uploading() || len(h.Attachments()) > 0 }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { h.RestoreDispatch(key) }},
 							ui.Button{TestID: "home-dismiss-" + key, TextFunc: func() string {
 								if confirm.Get() {

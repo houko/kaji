@@ -180,6 +180,9 @@ func (s *AppState) LaunchArena(req protocol.ArenaLaunchRequest) { s.launchArena(
 
 // launchArena launches an arena and, when open, shows its lanes in Fleet.
 func (s *AppState) launchArena(req protocol.ArenaLaunchRequest, open bool) {
+	if req.Rules == nil {
+		req.Rules = s.taskRules(s.projectForTask(req.BaseWorkspaceID, req.Cwd))
+	}
 	cl := s.Client()
 	if cl == nil {
 		s.NotifyError(locales.DaemonNotConnected(s.Scope))

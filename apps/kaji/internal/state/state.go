@@ -250,8 +250,10 @@ type AppState struct {
 	PendingAttachments *core.Signal[[]protocol.AgentAttachment]
 	VoiceRecording     *core.Signal[bool]
 	// Chat holds per-agent composer drafts, create-agent preferences and chat display settings.
-	Chat    *ChatUXState
-	designs map[designKey]*DesignDraft
+	Chat         *ChatUXState
+	designs      map[designKey]*DesignDraft
+	Instructions *core.Persisted[InstructionBook]
+	Deliveries   *core.Persisted[map[string]DesignDelivery]
 	// Outbox holds messages written while their host is disconnected (outbox.go).
 	Outbox *OutboxState
 	// Shares holds what other apps shared into Kaji until the share sheet sends or discards it (share_in.go).
@@ -679,6 +681,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.GitRecovery = newGitRecoveryState(cx, s)
 	s.Ship = newShipState(cx, s)
 	s.Slot = newAttentionSlotState(cx, s)
+	s.initTaskRecords()
 	s.Home = newHomeState(cx, s)
 	s.initRemoteAgents(cx)
 
@@ -1928,6 +1931,7 @@ func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
 
 // CreateWorkspaceInPane keeps the requested destination with this creation, even if the launch selector changes before the daemon replies.
 func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pane PaneKind) {
+	s.applyCreationRules(&req)
 	if strings.TrimSpace(req.IdempotencyKey) == "" {
 		req.IdempotencyKey = newIdempotencyKey(protocol.CreationKindWorkspace)
 	}
@@ -1974,6 +1978,7 @@ func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pa
 
 // CreateWorkspaceInBackground creates a new workspace and starts its agent while the user stays where they are, as Home's dispatch bar does for a task sent with mod+shift+enter; a toast opens the agent. A failure puts the prompt back on restore.
 func (s *AppState) CreateWorkspaceInBackground(req protocol.CreateWorkspaceRequest, restore func(prompt string)) {
+	s.applyCreationRules(&req)
 	if strings.TrimSpace(req.IdempotencyKey) == "" {
 		req.IdempotencyKey = newIdempotencyKey(protocol.CreationKindWorkspace)
 	}

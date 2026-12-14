@@ -724,6 +724,9 @@ func (c *Client) ListWorkspaces(ctx context.Context, includeArchived bool) ([]pr
 }
 
 func (c *Client) CreateWorkspace(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
+	if req.InitialAgent != nil && len(req.InitialAgent.Rules) > 0 && !c.ServerInfo().Features.TaskRules {
+		return protocol.CreateWorkspaceResponse{}, errRulesUnsupported
+	}
 	var out protocol.CreateWorkspaceResponse
 	return out, c.Call(ctx, protocol.MsgCreateWorkspaceReq, req, &out)
 }
@@ -774,6 +777,9 @@ func (c *Client) GetAgent(ctx context.Context, agentID string) (protocol.AgentSn
 }
 
 func (c *Client) CreateAgent(ctx context.Context, req protocol.CreateAgentRequest) (protocol.AgentSnapshot, error) {
+	if len(req.Config.Rules) > 0 && !c.ServerInfo().Features.TaskRules {
+		return protocol.AgentSnapshot{}, errRulesUnsupported
+	}
 	var out protocol.AgentSnapshot
 	return out, c.Call(ctx, protocol.MsgCreateAgentReq, req, &out)
 }
@@ -1291,3 +1297,5 @@ func (c *Client) GetPairingOffer(ctx context.Context) (protocol.PairingOffer, er
 	var out protocol.PairingOffer
 	return out, c.Call(ctx, protocol.MsgDaemonPairingReq, nil, &out)
 }
+
+var errRulesUnsupported = errors.New("update the daemon to use task rules")
