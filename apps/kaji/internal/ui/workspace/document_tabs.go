@@ -148,8 +148,23 @@ func agentTabs(cx *core.Scope, app *state.AppState, phone bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	workspaceAgents := core.NewMemoFunc(cx, func() []protocol.AgentSnapshot {
 		wsID := app.SelectedWorkspaceID.Get()
+		// Only fold chats reachable in the current navigator. Independent
+		// agents and the active child's tab keep their menus and shortcuts.
+		family := app.Shell.TaskFamily.Get()
+		selected := app.SelectedAgentID.Get()
+		folded := make(map[string]bool)
+		for _, group := range [][]state.TaskEntry{family.Working, family.Completed} {
+			for _, entry := range group {
+				if entry.TranscriptID == "" && entry.AgentID != selected {
+					folded[entry.AgentID] = true
+				}
+			}
+		}
 		var out []protocol.AgentSnapshot
 		for _, a := range app.Agents.Get() {
+			if folded[a.ID] {
+				continue
+			}
 			// Side chats open beside their parent and are listed under it, not as tabs.
 			if a.WorkspaceID == wsID && !a.Archived && a.SideChatOf == "" {
 				out = append(out, a)

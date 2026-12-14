@@ -139,6 +139,13 @@ func BackgroundWorkAndSubagentTracks(t *testing.T) {
 		t.Fatalf("provider subagents: %v %+v", err, subs)
 	}
 	subID := subs.Subagents[0].ID
+	transcript := "id:task-row-transcript-" + parentID + "-" + subID
+	app.WaitFor(transcript, 3*time.Second)
+	app.Press(transcript)
+	app.WaitFor("id:subagent-transcript-dialog", 3*time.Second)
+	app.WaitFor("text:Listing top-level files before reading any of them.", 5*time.Second)
+	app.Press("id:subagent-transcript-close")
+	app.WaitForGone("id:subagent-transcript-dialog", 3*time.Second)
 	app.Press("id:track-pill-subagents")
 	app.WaitFor("id:track-panel-subagents", 3*time.Second)
 	app.WaitFor("id:subagent-row-"+child.ID, 3*time.Second)

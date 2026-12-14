@@ -153,6 +153,7 @@ func TestKajiMobileShell(t *testing.T)                    { mobile.MobileShell(t
 func TestKajiMobileNewTask(t *testing.T)                  { mobile.MobileNewTask(t) }
 func TestKajiMobileHomeRows(t *testing.T)                 { mobile.MobileHomeRows(t) }
 
+func TestKajiTaskFamily(t *testing.T)             { navigation.TaskFamily(t) }
 func TestKajiChildApprovalsInParent(t *testing.T) { navigation.ChildApprovalsInParent(t) }
 func TestKajiNotificationActionsAndRetirement(t *testing.T) {
 	navigation.NotificationActionsAndRetirement(t)
