@@ -9,7 +9,7 @@ require (
 	github.com/elastic/go-freelru v0.16.0
 	github.com/google/uuid v1.6.0
 	github.com/modelcontextprotocol/go-sdk v1.9.0
-	github.com/nsgo-dev/nsgo v0.6.0
+	github.com/nsgo-dev/nsgo v0.6.1-nightly.20261213.0.20261214025002-f55a62579854
 	github.com/nsgo-dev/nsgo-diagram v0.0.0-20261203130021-0ab7cd224942
 	github.com/nsgo-dev/nsgo-formula v0.0.0-20261203155912-c36a288be739
 	github.com/sergeymakinen/go-ico v1.0.0
@@ -79,14 +79,14 @@ require (
 	github.com/yuin/goldmark v1.8.7 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/exp v0.0.0-20261109185158-a52e3aef5920 // indirect
 	golang.org/x/image v0.48.0 // indirect
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/term v0.48.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
