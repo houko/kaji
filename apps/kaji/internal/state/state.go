@@ -285,6 +285,7 @@ type AppState struct {
 	BrowserMobileMode *core.Signal[bool]
 	WorkspaceScripts  *core.Signal[[]protocol.ScriptStatus]
 	Terminals         *core.Signal[[]protocol.TerminalInfo]
+	terminalRevision  uint64
 	ActiveTerminalID  *core.Signal[string]
 	// FocusedTerminalID is the terminal whose view has the keyboard focus, "" while none has; the global keys leave a focused terminal the keys it takes (shortcuts.Bindings).
 	FocusedTerminalID *core.Signal[string]
@@ -1340,6 +1341,7 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 		return
 	}
 	diffReq, diffOK := s.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: cwd, BaseRef: baseBranch, IgnoreWhitespace: s.DiffIgnoreWhitespace.GetUntracked()})
+	termsAtStart := s.terminalRevision
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -1352,12 +1354,12 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 		commits, _ := cl.CheckoutCommits(ctx, cwd, 50)
 		branches, _ := cl.CheckoutBranches(ctx, cwd)
 		scriptList, _ := cl.ListScripts(ctx, wsID, cwd)
-		terms, _ := cl.ListTerminals(ctx, wsID)
+		terms, termsErr := cl.ListTerminals(ctx, wsID)
 		notes, notesErr := cl.ListReviewNotes(ctx, wsID)
 		reviews, reviewsErr := cl.ListReviews(ctx, wsID)
 
 		s.Scope.Post(func() {
-			if s.SelectedWorkspaceID.GetUntracked() != wsID {
+			if s.Client() != cl || s.SelectedWorkspaceID.GetUntracked() != wsID {
 				return
 			}
 			s.WorkspaceFiles.Set(files)
@@ -1381,9 +1383,8 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 			s.GitCommits.Set(commits)
 			s.GitBranches.Set(branches)
 			s.WorkspaceScripts.Set(scriptList)
-			s.Terminals.Set(terms)
-			if len(terms) > 0 && s.ActiveTerminalID.GetUntracked() == "" {
-				s.ActiveTerminalID.Set(terms[0].ID)
+			if termsErr == nil {
+				s.applyTerminalList(termsAtStart, terms)
 			}
 		})
 	}()
@@ -2160,6 +2161,7 @@ func (s *AppState) KillTerminal(id string) {
 					next = append(next, t)
 				}
 			}
+			s.terminalRevision++
 			s.Terminals.Set(next)
 			if s.ActiveTerminalID.GetUntracked() == id {
 				if len(next) > 0 {
@@ -2307,7 +2309,9 @@ func (s *AppState) CreateAndAttachTerminalWithProfile(profileID string) {
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })
 			return
 		}
-		s.AttachTerminal(info)
+		if s.Client() == cl {
+			s.attachTerminal(cl, info)
+		}
 	}()
 }
 
@@ -2317,10 +2321,18 @@ func (s *AppState) AttachTerminal(info protocol.TerminalInfo) {
 	if cl == nil {
 		return
 	}
+	s.attachTerminal(cl, info)
+}
+
+func (s *AppState) attachTerminal(cl *client.Client, info protocol.TerminalInfo) {
 	s.mu.Lock()
 	if _, exists := s.liveTerms[info.ID]; exists {
 		s.mu.Unlock()
-		s.Scope.Post(func() { s.ActiveTerminalID.Set(info.ID) })
+		s.Scope.Post(func() {
+			if s.Client() == cl {
+				s.activateAttachedTerminal(info)
+			}
+		})
 		return
 	}
 	if s.attachingTerms[info.ID] {
@@ -2355,13 +2367,19 @@ func (s *AppState) AttachTerminal(info protocol.TerminalInfo) {
 			return
 		}
 		s.mu.Lock()
+		if s.client != cl || s.closed {
+			s.mu.Unlock()
+			_ = sess.Close()
+			_ = tc.Close()
+			return
+		}
 		lt.Session = sess
 		s.liveTerms[info.ID] = lt
 		s.mu.Unlock()
 		s.Scope.Post(func() {
-			s.upsertTerminal(info)
-			s.ActiveTerminalID.Set(info.ID)
-			s.FocusTerminal(info.ID)
+			if s.Client() == cl {
+				s.activateAttachedTerminal(info)
+			}
 		})
 	}()
 }
@@ -2573,6 +2591,7 @@ func (s *AppState) applyStreamEvent(ev protocol.AgentStreamEvent) {
 }
 
 func (s *AppState) upsertTerminal(ti protocol.TerminalInfo) {
+	s.terminalRevision++
 	list := append([]protocol.TerminalInfo(nil), s.Terminals.GetUntracked()...)
 	for i := range list {
 		if list[i].ID == ti.ID {
