@@ -74,6 +74,8 @@ func TestSettingsIndex(t *testing.T) {
 	}
 	// Settings that left their old section resolve to the one they live in now.
 	for id, want := range map[string]string{
+		"hosts.target-local":   SettingsHosts,
+		"tunnels.target-build": SettingsTunnels,
 		"auto-review.model":    SettingsModels,
 		"limits.turn-time":     SettingsModels,
 		"auto-compact.enabled": SettingsModels,

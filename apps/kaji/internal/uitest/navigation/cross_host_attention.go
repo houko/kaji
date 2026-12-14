@@ -208,7 +208,7 @@ func CrossHostAttention(t *testing.T) {
 	app.Settle()
 	app.Screenshot("home/after-host-offline")
 	app.Press("id:home-offline-" + migrateKey)
-	app.WaitFor("id:settings-item-hosts.target-"+s.host.ID, 5*time.Second)
+	app.WaitFor("id:settings-item-tunnels.target-"+s.host.ID, 5*time.Second)
 	app.Press("id:btn-settings-back")
 	app.WaitFor("id:home-offline-"+migrateKey, 5*time.Second)
 	app.WaitFor("id:home-option-"+storageKey+"-1", 3*time.Second)

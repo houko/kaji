@@ -1,6 +1,7 @@
 package state
 
 import (
+	"strings"
 	"time"
 
 	"github.com/yldm/kaji/apps/kaji/locales"
@@ -225,11 +226,28 @@ var SettingsIndex = []SettingEntry{
 	{"about.licenses", SettingsAbout, locales.Messages.SettingsLicenses, []string{"license", "open source", "notices"}},
 }
 
-// SettingByID returns the entry of SettingsIndex with the id.
+// HostSettingID identifies a row in either the saved host list or the connected hub list.
+func HostSettingID(section, host string) string {
+	if host == "" {
+		return section
+	}
+	return section + ".target-" + host
+}
+
+// SettingByID resolves static settings and machine rows populated after connecting.
 func SettingByID(id string) (SettingEntry, bool) {
 	for _, e := range SettingsIndex {
 		if e.ID == id {
 			return e, true
+		}
+	}
+	for _, section := range []string{SettingsHosts, SettingsTunnels} {
+		if host, ok := strings.CutPrefix(id, section+".target-"); ok && host != "" {
+			title := locales.Messages.SettingsHosts
+			if section == SettingsTunnels {
+				title = locales.Messages.SettingsTunnelsHub
+			}
+			return SettingEntry{id, section, title, nil}, true
 		}
 	}
 	return SettingEntry{}, false
@@ -285,8 +303,5 @@ func (s *AppState) OpenHostSettings(host string) {
 	if remote, ok := s.RemoteAgents.GetUntracked()[host]; ok && remote.Hub {
 		section = SettingsTunnels
 	}
-	s.OpenSetting(section)
-	if host != "" {
-		s.highlightSetting("hosts.target-" + host)
-	}
+	s.OpenSetting(HostSettingID(section, host))
 }
