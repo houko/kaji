@@ -121,9 +121,17 @@ func TestRapidReversal(t *testing.T) {
 	app.Press("id:toggle")
 	app.Advance(80 * time.Millisecond)
 	before := app.Find("id:surface").ShownFrame
+	fade := app.Animated("id:surface")
 	app.Press("id:toggle")
+	if now := app.Animated("id:surface"); now.Opacity < fade.Opacity || now.Transform.TranslateY > fade.Transform.TranslateY {
+		t.Fatalf("interrupted fade jumped from opacity %.3f / y %.2f to %.3f / y %.2f", fade.Opacity, fade.Transform.TranslateY, now.Opacity, now.Transform.TranslateY)
+	}
 	if now := app.Find("id:surface").ShownFrame; before != now {
 		t.Fatalf("jumped on reversal from %v to %v", before, now)
+	}
+	app.Advance(120 * time.Millisecond)
+	if now := app.Animated("id:surface"); now.Opacity != 1 || now.Transform.TranslateY != 0 {
+		t.Fatal("repeated input extended the animation")
 	}
 	for range 10 {
 		app.Advance(30 * time.Millisecond)

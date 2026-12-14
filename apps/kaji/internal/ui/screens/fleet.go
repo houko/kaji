@@ -229,10 +229,13 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 	return core.View{
 		TestID: "screen-fleet",
 		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Animated: motion.Swap(cx, func() {
-			app.FleetViewMode.Get()
-			app.Boards.ProjectID.Get()
-			app.Boards.BoardID.Get()
-			app.Boards.Column.Get()
+			if app.FleetViewMode.Get() == "kanban" {
+				app.Boards.ProjectID.Get()
+				app.Boards.BoardID.Get()
+				if isCompact.Get() {
+					app.Boards.Column.Get()
+				}
+			}
 		})},
 		Children: []core.Node{
 			screenHeader(cx, app, lucide.LayoutGrid, func() string { return locales.NavFleet(cx) },

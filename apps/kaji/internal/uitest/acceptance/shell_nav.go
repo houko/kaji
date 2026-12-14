@@ -387,3 +387,61 @@ func AcceptShellNavigation(t *testing.T) {
 	app.WaitFor("id:left-sidebar", 3*time.Second)
 	app.WaitForGone("id:tab-bar", 3*time.Second)
 }
+
+// MotionIsolation checks that the displayed surface drives transitions, even when background state changes in the same window.
+func MotionIsolation(t *testing.T) {
+	opts := []nsgotest.Option{nsgotest.Measure()}
+	if fixture.Headless() {
+		opts = []nsgotest.Option{nsgotest.ManualFrames()}
+	}
+	app, _, get := startShellNavApp(t, 1280, 820, opts...)
+	st := get()
+	app.WaitFor("id:sidebar-empty-demo", 5*time.Second)
+	app.Press("id:sidebar-empty-demo")
+	app.WaitFor("text:Analysis for", 6*time.Second)
+	app.Press("id:btn-new-agent")
+	app.WaitForGone("text:Analysis for", 5*time.Second)
+	app.Advance(350 * time.Millisecond)
+	if fixture.Headless() {
+		app.LayoutAnimation = nil
+		app.Post(func() {
+			st.Scope.Batch(func() {
+				st.TrackWorkspaceTab(st.SelectedWorkspaceID.GetUntracked())
+				st.ActivePane.Set(state.PaneDesign)
+			})
+		})
+		app.Settle()
+		if app.LayoutAnimation != nil {
+			t.Error("tracking a hidden workspace tab animated the whole window")
+		}
+		app.Press("id:tab-chat")
+		app.Advance(300 * time.Millisecond)
+	}
+	app.Press("id:nav-fleet")
+	app.WaitFor("id:screen-fleet", 3*time.Second)
+	app.Advance(350 * time.Millisecond)
+	app.Post(func() { st.Boards.Column.Set(protocol.BoardInProgress) })
+	app.Advance(60 * time.Millisecond)
+	if fixture.Headless() && app.Animated("id:screen-fleet").Opacity != 1 {
+		t.Error("changing a hidden board column dimmed the fleet screen")
+	}
+	app.Advance(300 * time.Millisecond)
+	app.Post(func() { st.ActiveNav.Set(state.NavWorkspace) })
+	app.WaitFor("id:tab-design", 3*time.Second)
+	app.Advance(350 * time.Millisecond)
+	app.Post(func() {
+		st.ActivePane.Set(state.PaneDesign)
+		st.Scope.AfterFunc(90*time.Millisecond, func() { st.ActivePane.Set(state.PaneChat) })
+		st.Scope.AfterFunc(150*time.Millisecond, func() { st.ActivePane.Set(state.PaneDesign) })
+	})
+	app.Settle()
+	app.Advance(210 * time.Millisecond)
+	if fixture.Headless() {
+		if !app.Exists("id:design-brief") || app.Animated("id:primary-pane-host").Opacity != 1 {
+			t.Error("rapid changes left the latest pane faded or missing")
+		}
+	} else {
+		app.WaitFor("id:design-brief", 3*time.Second)
+		app.Screenshot("motion-rapid")
+	}
+}
