@@ -36,3 +36,34 @@ func TestDesignKeepsChatAndWorkspaceDrafts(t *testing.T) {
 		t.Fatal("design draft lost")
 	}
 }
+
+func TestDesignSwitchRestoresEachBrief(t *testing.T) {
+	s, _ := newShareTestState(t, mapBackend{}, t.TempDir())
+	d := s.DesignDraft()
+	d.Style.Set("Minimal")
+	d.ChangeSource("guide.html")
+	d.Text.Set("Increase contrast")
+	d.Style.Set("Bento")
+	d.Element.Set("h1 • Trail")
+	d.Pending.Set("designs/web-next.html")
+	d.ChangeSource("guide.html")
+	if d.Pending.GetUntracked() != "designs/web-next.html" {
+		t.Fatal("reselecting the file stopped tracking the revision")
+	}
+	d.ChangeSource("")
+	if d.Text.GetUntracked() != "" || d.Style.GetUntracked() != "Minimal" || d.Element.GetUntracked() != "" {
+		t.Fatal("new design settings changed")
+	}
+	d.ChangeSource("guide.html")
+	if d.Text.GetUntracked() != "Increase contrast" || d.Style.GetUntracked() != "Bento" || d.Element.GetUntracked() != "h1 • Trail" {
+		t.Fatal("revision lost its brief, style or selection")
+	}
+	if d.Pending.GetUntracked() != "designs/web-next.html" {
+		t.Fatal("switching files lost pending revision")
+	}
+	d.ChangeSource("designs/web-next.html")
+	d.ChangeSource("guide.html")
+	if d.Pending.GetUntracked() != "" {
+		t.Fatal("returning to the source reopened a completed generation")
+	}
+}

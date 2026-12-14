@@ -43,13 +43,13 @@ func WorkspaceHeader(t *testing.T) {
 		}
 	}
 
-	// 2. Only Chat, Review and PR are segments.
-	for _, seg := range []string{"tab-chat", "tab-diff", "tab-git"} {
+	// 2. Design is always available beside Chat, Review and PR.
+	for _, seg := range []string{"tab-chat", "tab-design", "tab-diff", "tab-git"} {
 		app.WaitFor("id:ws-pane-segments >> id:"+seg, 3*time.Second)
 	}
 	app.WaitFor("id:tab-diff >> text:Review", 3*time.Second)
 	app.WaitFor("id:tab-git >> text:PR", 3*time.Second)
-	for _, tool := range []string{"terminal", "editor", "browser", "scripts", "design"} {
+	for _, tool := range []string{"terminal", "editor", "browser", "scripts"} {
 		if app.Exists("id:tab-" + tool) {
 			t.Fatalf("the %s pane is a segment before it was opened", tool)
 		}

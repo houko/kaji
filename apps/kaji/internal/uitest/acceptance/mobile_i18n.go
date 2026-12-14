@@ -122,10 +122,10 @@ func AcceptMobileI18nPhone(t *testing.T) {
 	for _, l := range []string{"复制", "朗读", "从此处分叉", "回退到此处"} {
 		app.WaitFor("label:"+l, 3*time.Second)
 	}
-	for _, sel := range []string{"id:btn-mobile-back", "id:ws-mobile-review", "id:ws-mobile-more"} {
+	for _, sel := range []string{"id:btn-mobile-back", "id:ws-mobile-review", "id:ws-mobile-design", "id:ws-mobile-more"} {
 		localizedLabel(t, app, sel)
 	}
-	for _, sel := range []string{"id:btn-mobile-back", "id:ws-mobile-more", "id:ws-mobile-review"} {
+	for _, sel := range []string{"id:btn-mobile-back", "id:ws-mobile-more", "id:ws-mobile-design", "id:ws-mobile-review"} {
 		if f := app.Find(sel).WindowFrame(); f.Origin.X < 0 || f.Origin.X+f.Size.Width > w {
 			t.Errorf("%s is off the %dpt screen: %+v", sel, w, f)
 		}
@@ -139,7 +139,7 @@ func AcceptMobileI18nPhone(t *testing.T) {
 		t.Errorf("the phone workspace header is %vpt tall, want one row", h)
 	}
 
-	// 4. ⋯ lists the sheets and actions by name; Git opens as a sheet that closes back to the chat.
+	// 4. The tools menu lists the sheets and actions by name; Git opens as a sheet that closes back to the chat.
 	app.Press("id:ws-mobile-more")
 	app.WaitFor("id:ws-mobile-pane-git", 3*time.Second)
 	for _, item := range []string{"ws-mobile-pane-git", "ws-mobile-pane-terminal", "ws-mobile-files", "ws-mobile-pane-browser", "ws-mobile-pane-scripts"} {

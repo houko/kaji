@@ -24,6 +24,12 @@ func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g galler
 			StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
 			Children: []core.Node{
 				core.View{Style: core.Style{MinWidth: core.Pt(0), FlexGrow: 1, FlexShrink: core.Shrink(1), Direction: core.Row}, Children: []core.Node{galleryMenu(cx, d, g)}},
+				ui.Button{TestID: "design-new", Icon: lucide.Plus, Variant: ui.ButtonGhost, Size: ui.SizeSmall, LabelFunc: func() string { return locales.DesignNew(cx) }, TextFunc: func() string {
+					if wide.Get() {
+						return locales.DesignNew(cx)
+					}
+					return ""
+				}, OnPress: func() { d.ChangeSource("") }},
 				refreshButton(cx, g),
 				ui.IconButton{TestID: "design-source", Icon: lucide.FileCode, Size: 28, LabelFunc: func() string { return locales.DesignSource(cx) }, OnPress: func() { app.OpenFile(source) }},
 				ui.IconButton{TestID: "design-width", Size: 28,

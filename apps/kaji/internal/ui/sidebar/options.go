@@ -45,7 +45,7 @@ func listOptions(cx *core.Scope, app *state.AppState, filterShown *core.Signal[b
 				}
 				return core.Style{}
 			},
-			Children: []core.Node{ui.Icon(lucide.Ellipsis, 15, colors.Muted)},
+			Children: []core.Node{ui.Icon(lucide.SlidersHorizontal, 15, colors.Muted)},
 		},
 		Children: []core.Node{
 			group(state.SidebarGroupStatus, "sidebar-group-status", func() string { return locales.ShellGroupByStatus(cx) }),
