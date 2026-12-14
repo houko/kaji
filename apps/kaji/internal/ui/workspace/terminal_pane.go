@@ -273,9 +273,6 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, do
 										LabelFunc: func() string { return locales.TerminalKill(cx) },
 										OnPress: func() {
 											if tid := app.ActiveTerminalID.GetUntracked(); tid != "" {
-												if app.SplitTerminalID.GetUntracked() == tid {
-													app.SplitTerminalID.Set("")
-												}
 												app.KillTerminal(tid)
 											}
 										},

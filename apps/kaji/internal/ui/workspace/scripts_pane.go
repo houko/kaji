@@ -94,7 +94,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 		}()
 	}
 
-	stopScript := func(scriptID string) {
+	stopScript := func(st protocol.ScriptStatus) {
 		cl := app.Client()
 		ws := app.SelectedWorkspace()
 		if cl == nil || ws == nil {
@@ -103,7 +103,12 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			_ = cl.StopScript(ctx, ws.ID, scriptID)
+			if st.WorkspaceID != ws.ID {
+				return
+			}
+			if err := cl.StopScriptRun(ctx, st); err != nil {
+				app.Scope.Post(func() { app.NotifyError(err.Error()) })
+			}
 		}()
 	}
 
@@ -136,8 +141,16 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 							return core.View{
 								Style: core.Style{Gap: 10},
 								Children: []core.Node{
-									core.Each(app.WorkspaceScripts.Get, func(sc protocol.ScriptStatus) string { return sc.ScriptID },
+									core.Each(app.WorkspaceScripts.Get, func(sc protocol.ScriptStatus) string {
+										k := sc.WorkspaceID + "/" + sc.ScriptID
+										if sc.StartedAt != nil {
+											k += sc.StartedAt.Format(time.RFC3339Nano)
+										}
+										return k
+									},
 										func(cx *core.Scope, item func() protocol.ScriptStatus, _ func() int) core.Node {
+											instance := item()
+											hidden := core.NewSignal(cx, false)
 											return core.View{
 												Style: core.Style{
 													CornerRadius: 10,
@@ -226,7 +239,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 																				Icon:     lucide.Square,
 																				Variant:  ui.ButtonOutline,
 																				Size:     ui.SizeSmall,
-																				OnPress:  func() { stopScript(item().ScriptID) },
+																				OnPress:  func() { stopScript(instance) },
 																			}
 																		},
 																		Else: func(cx *core.Scope) core.Node {
@@ -245,7 +258,16 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 														},
 													},
 													core.Show{
-														When: func() bool { return item().OutputTail != "" },
+														When: func() bool { return item().OutputTail != "" }, Then: func(cx *core.Scope) core.Node {
+															return ui.Button{TestID: "toggle-script-log-" + instance.ScriptID, Variant: ui.ButtonGhost, Size: ui.SizeSmall, TextFunc: func() string {
+																if hidden.Get() {
+																	return locales.ShipShowOutput(cx)
+																}
+																return locales.TerminalDockHide(cx)
+															}, OnPress: func() { hidden.Set(!hidden.GetUntracked()) }}
+														}},
+													core.Show{
+														When: func() bool { return !hidden.Get() && item().OutputTail != "" },
 														Then: func(cx *core.Scope) core.Node {
 															return core.View{
 																Style: core.Style{
@@ -256,11 +278,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 																	return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Top: colors.Line()}}
 																},
 																Children: []core.Node{
-																	core.Text{
-																		ContentFunc: func() string { return item().OutputTail },
-																		Style:       core.Style{FontFamily: ui.Mono, FontSize: 11.5},
-																		StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
-																	},
+																	selectableToolLog(cx, func() string { return item().OutputTail }, nil),
 																},
 															}
 														},

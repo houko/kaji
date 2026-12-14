@@ -34,6 +34,30 @@ func waitFor(t *testing.T, timeout time.Duration, cond func() bool) {
 	}
 }
 
+func TestStopRunRejectsStaleInstance(t *testing.T) {
+	dir := t.TempDir()
+	writeKajiYAML(t, dir, "scripts:\n  - id: dev\n    command: sleep 30\n")
+	m := NewManager(nil)
+	defer m.Close()
+	one, err := m.Start("ws", dir, "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	two, err := m.Start("ws", dir, "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.StopRun("ws", "dev", *one.StartedAt); err == nil {
+		t.Fatal("stale stop accepted")
+	}
+	if now := m.ListStatuses("ws", dir)[0]; !now.Running || now.PID != two.PID {
+		t.Fatal("stale stop affected new process")
+	}
+	if err := m.StopRun("ws", "dev", *two.StartedAt); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestStopKillsWholeProcessGroup(t *testing.T) {
 	dir := t.TempDir()
 	pidFile := filepath.Join(dir, "child.pid")

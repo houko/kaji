@@ -4440,6 +4440,16 @@ chatDemoPromptDiff:
   message: Git 差分をレビュー
 chatDemoPromptPermission:
   message: 権限承認フローをテスト
+queueStopAndSend:
+  message: 停止して送信
+queueLeft:
+  message: キューから外れました
+queueCopyAsNew:
+  message: 新規下書きにコピー
+queueRecovered:
+  message: 復元した下書き
+toolUpdated:
+  message: 新しい出力
 queueSendNow:
   message: 今すぐ送信
 queueRemoveMessage:

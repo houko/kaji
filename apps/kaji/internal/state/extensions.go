@@ -81,6 +81,9 @@ func (s *AppState) RemoveQueuedMessage(agentID, messageID string) {
 		defer cancel()
 		ag, err := cl.RemoveQueuedMessage(ctx, agentID, messageID)
 		s.Scope.Post(func() {
+			if s.Client() != cl {
+				return
+			}
 			if err != nil {
 				s.NotifyError(err.Error())
 				return
@@ -101,6 +104,9 @@ func (s *AppState) SendQueuedMessageNow(agentID, messageID string) {
 		defer cancel()
 		ag, err := cl.SendQueuedMessageNow(ctx, agentID, messageID)
 		s.Scope.Post(func() {
+			if s.Client() != cl {
+				return
+			}
 			if err != nil {
 				s.NotifyError(err.Error())
 				return

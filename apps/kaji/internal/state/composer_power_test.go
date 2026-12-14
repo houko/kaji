@@ -67,6 +67,37 @@ func newComposerTestState(backend mapBackend) *AppState {
 	return s
 }
 
+func TestQueueRecoveryDoesNotMergeDraftOrAttachments(t *testing.T) {
+	disk := mapBackend{}
+	s := newComposerTestState(disk)
+	s.SelectedAgentID.Set("agent")
+	key := s.Chat.AgentDraftKey("agent")
+	a := protocol.AgentAttachment{Name: "old.md", Path: "old"}
+	b := protocol.AgentAttachment{Name: "new.md", Path: "new"}
+	s.ComposerDraft.Set("new")
+	s.PendingAttachments.Set([]protocol.AgentAttachment{b})
+	s.Chat.recoverQueued(key, protocol.QueuedMessage{Text: "old", Attachments: []protocol.AgentAttachment{a}})
+	if s.ComposerDraft.GetUntracked() != "new" || len(s.PendingAttachments.GetUntracked()) != 1 || s.PendingAttachments.GetUntracked()[0] != b {
+		t.Fatal("editing a queued item overwrote another draft")
+	}
+	s = newComposerTestState(disk)
+	s.SelectedAgentID.Set("agent")
+	saved := s.Chat.Recovered(key)
+	if len(saved) != 1 || saved[0].Text != "old" || saved[0].Attachments[0] != a {
+		t.Fatal("recovery lost its own attachments")
+	}
+	s.ActiveHostID.Set("other")
+	if s.Chat.RestoreQueued(key, 0) {
+		t.Fatal("restored on another host")
+	}
+	s.ActiveHostID.Set("local")
+	s.ComposerDraft.Set("")
+	s.PendingAttachments.Set(nil)
+	if !s.Chat.RestoreQueued(key, 0) || s.ComposerDraft.GetUntracked() != "old" || len(s.Chat.Recovered(key)) != 0 {
+		t.Fatal("recovery was not one-shot")
+	}
+}
+
 func TestPromptStashPersistsAndRestores(t *testing.T) {
 	backend := mapBackend{}
 	s := newComposerTestState(backend)

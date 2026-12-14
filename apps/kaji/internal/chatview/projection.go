@@ -199,7 +199,7 @@ func (e *Entry) rep() *protocol.TimelineRow {
 }
 
 // groupToolCalls folds runs of consecutive groupable rows in one turn (Paseo grouping.ts prepareGroupedHistory). A run of one stays a plain row.
-func groupToolCalls(rows []protocol.TimelineRow) []Entry {
+func groupToolCalls(rows []protocol.TimelineRow, pinned func(string) bool) []Entry {
 	out := make([]Entry, 0, len(rows))
 	var pending []protocol.TimelineRow
 	flush := func() {
@@ -224,6 +224,10 @@ func groupToolCalls(rows []protocol.TimelineRow) []Entry {
 		if isGroupable(r) {
 			if len(pending) > 0 && isTurnBoundary(&pending[len(pending)-1], &r) {
 				flush()
+			}
+			if len(pending) == 0 && pinned != nil && pinned(rowKey(r.Sequence)) {
+				out = append(out, Entry{Kind: EntryRow, Key: rowKey(r.Sequence), Row: r})
+				continue
 			}
 			pending = append(pending, r)
 			continue
@@ -305,7 +309,7 @@ func callsOf(entries []Entry) []protocol.TimelineRow {
 }
 
 // collapseTurns folds each answered turn behind a summary row under its prompt (Paseo turn-collapse/model.ts): everything the agent did before its last reply collapses into that row, and the last reply stays. A turn folds only once it is complete and it called tools or replied before its last reply.
-func collapseTurns(entries []Entry, latestTurnOpen bool, expanded func(hostSeq int64) bool) []Entry {
+func collapseTurns(entries []Entry, latestTurnOpen bool, expanded func(hostSeq int64) bool, pinned func(string) bool) []Entry {
 	out := make([]Entry, 0, len(entries))
 	runStart := 0
 	flushRun := func(runEnd int) {
@@ -338,7 +342,13 @@ func collapseTurns(entries []Entry, latestTurnOpen bool, expanded func(hostSeq i
 		open := expanded != nil && expanded(hostSeq)
 		out = append(out, Entry{Kind: EntryTurnSummary, Key: "t:" + strconv.FormatInt(hostSeq, 10), HostSeq: hostSeq, Expanded: open, Summary: sum})
 		if open {
-			out = append(out, flatten(folded, true)...)
+			for _, entry := range folded {
+				if pinned != nil && pinned(entry.Key) {
+					out = append(out, entry)
+					continue
+				}
+				out = append(out, flatten([]Entry{entry}, true)...)
+			}
 		} else {
 			for _, e := range folded {
 				if staysVisibleWhenCollapsed(e) {
@@ -367,6 +377,11 @@ func collapseTurns(entries []Entry, latestTurnOpen bool, expanded func(hostSeq i
 
 // Project turns an agent's timeline into the rows the chat shows under display. latestTurnOpen says the agent is still working on its latest turn, which stays unfolded; expanded reports the turns the reader opened, by their prompt's sequence.
 func Project(rows []protocol.TimelineRow, display Display, latestTurnOpen bool, expanded func(hostSeq int64) bool) []Entry {
+	return ProjectReading(rows, display, latestTurnOpen, expanded, nil)
+}
+
+// ProjectReading preserves the identity of a reader's open log while the enclosing turn completes.
+func ProjectReading(rows []protocol.TimelineRow, display Display, latestTurnOpen bool, expanded func(int64) bool, pinned func(string) bool) []Entry {
 	visible := make([]protocol.TimelineRow, 0, len(rows))
 	for _, r := range rows {
 		if !hiddenByApproval(r) {
@@ -376,11 +391,11 @@ func Project(rows []protocol.TimelineRow, display Display, latestTurnOpen bool, 
 	if display == DisplayFull {
 		return plainEntries(visible)
 	}
-	entries := groupToolCalls(visible)
+	entries := groupToolCalls(visible, pinned)
 	if display != DisplayCollapseTurns {
 		return entries
 	}
-	return collapseTurns(entries, latestTurnOpen, expanded)
+	return collapseTurns(entries, latestTurnOpen, expanded, pinned)
 }
 
 // Prompts returns the user messages of a timeline, oldest first, for the outline rail.
@@ -392,4 +407,27 @@ func Prompts(rows []protocol.TimelineRow) []protocol.TimelineRow {
 		}
 	}
 	return out
+}
+
+// CurrentStep reports only a live operation in the latest turn, never an earlier turn's last command.
+func CurrentStep(rows []protocol.TimelineRow) string {
+	for i := len(rows) - 1; i >= 0; i-- {
+		r := rows[i]
+		if IsTurnTrigger(r) {
+			break
+		}
+		if !isRunning(r) || r.Item.Type != protocol.TimelineToolCall {
+			continue
+		}
+		if d := r.Item.Detail; d != nil {
+			for _, s := range []string{d.Command, d.FilePath, d.Query, d.Description, d.URL} {
+				if v := strings.TrimSpace(s); v != "" {
+					first, _, _ := strings.Cut(v, "\n")
+					return r.Item.ToolName + " · " + first
+				}
+			}
+		}
+		return r.Item.ToolName
+	}
+	return ""
 }

@@ -4440,6 +4440,16 @@ chatDemoPromptDiff:
   message: 审查 Git 差异
 chatDemoPromptPermission:
   message: 测试权限审批流程
+queueStopAndSend:
+  message: 停止并发送
+queueLeft:
+  message: 消息已离开队列
+queueCopyAsNew:
+  message: 复制为新草稿
+queueRecovered:
+  message: 已取回草稿
+toolUpdated:
+  message: 有新输出
 queueSendNow:
   message: 立即发送
 queueRemoveMessage:

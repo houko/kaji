@@ -875,6 +875,7 @@ func (d *Daemon) sendServerInfo(client *wsClient) {
 		Generation:      d.store.Generation(),
 		RelayEnabled:    cfg.RelayEnabled,
 		Features: protocol.ServerFeatures{
+			ScriptRunTarget:         true,
 			DispatchAttachments:     true,
 			IdempotentArena:         true,
 			OwnedSubscriptions:      true,
@@ -1844,11 +1845,17 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 
 	case protocol.MsgScriptStopReq:
 		var req struct {
-			WorkspaceID string `json:"workspaceId"`
-			ScriptID    string `json:"scriptId"`
+			StartedAt   *time.Time `json:"startedAt,omitempty"`
+			WorkspaceID string     `json:"workspaceId"`
+			ScriptID    string     `json:"scriptId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		err := d.scripts.Stop(req.WorkspaceID, req.ScriptID)
+		var err error
+		if req.StartedAt != nil {
+			err = d.scripts.StopRun(req.WorkspaceID, req.ScriptID, *req.StartedAt)
+		} else {
+			err = d.scripts.Stop(req.WorkspaceID, req.ScriptID)
+		}
 		d.sendSessionReply(client, protocol.MsgScriptStopResp, sm.RequestID, map[string]bool{"stopped": err == nil}, err)
 
 	// --- Schedules ---
