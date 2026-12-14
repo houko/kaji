@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
+	"maps"
 	"strconv"
 	"strings"
 
@@ -38,7 +39,7 @@ func newAgentConversation(cx *core.Scope, app *state.AppState, agentID func() st
 		app:           app,
 		agentID:       agentID,
 		conv:          conv,
-		expandedTurns: core.NewSignalFunc(cx, map[string]bool{}, nil),
+		expandedTurns: app.Chat.Disclosure,
 		rowRefs:       make(map[int64]*core.Ref),
 		promptRefs:    map[int64]*core.Ref{},
 	}
@@ -78,9 +79,10 @@ func newAgentConversation(cx *core.Scope, app *state.AppState, agentID func() st
 		open := c.expandedTurns.Get()
 		// Find reaches folded turns: while it has a query every turn shows its rows.
 		searching := conv.SearchOpen() && conv.Search().Query() != ""
-		return chatview.Project(c.Timeline.Get(), chatview.ParseDisplay(app.Chat.Display.Get()), c.Running(), func(seq int64) bool {
-			return searching || open[turnKey(id, seq)]
-		})
+		prefix := app.ActiveHostID.Get() + "/" + id + "/"
+		return chatview.ProjectReading(c.Timeline.Get(), chatview.ParseDisplay(app.Chat.Display.Get()), c.Running(), func(seq int64) bool {
+			return searching || open[turnKey(app.Chat.AgentDraftKey(id), seq)]
+		}, func(k string) bool { return !searching && open[prefix+k] })
 	}, nil)
 	c.Prompts = core.NewMemoFunc(cx, func() []protocol.TimelineRow { return chatview.Prompts(c.Timeline.Get()) }, nil)
 	return c
@@ -103,8 +105,22 @@ func (c *agentConversation) working() bool {
 	return c.Running() && len(ag.PendingPermissions) == 0 && len(ag.PendingQuestions) == 0
 }
 
+func setDisclosure(app *state.AppState, key string, on bool) {
+	app.Chat.Disclosure.Update(func(m map[string]bool) map[string]bool { next := maps.Clone(m); next[key] = on; return next })
+}
+
+func pinTurn(app *state.AppState, agent string, sequence int64) {
+	rows := app.TimelineSignal(agent).GetUntracked()
+	for i := len(rows) - 1; i >= 0; i-- {
+		if rows[i].Sequence <= sequence && chatview.IsTurnTrigger(rows[i]) {
+			setDisclosure(app, turnKey(app.Chat.AgentDraftKey(agent), rows[i].Sequence), true)
+			return
+		}
+	}
+}
+
 func (c *agentConversation) toggleTurn(seq int64) {
-	k := turnKey(core.Untracked(c.app.Scope, c.agentID), seq)
+	k := turnKey(c.app.Chat.AgentDraftKey(core.Untracked(c.app.Scope, c.agentID)), seq)
 	c.expandedTurns.Update(func(m map[string]bool) map[string]bool {
 		next := make(map[string]bool, len(m)+1)
 		for key, v := range m {
@@ -146,7 +162,7 @@ func (c *agentConversation) Viewport(cx *core.Scope, testID string, contentWidth
 								Style: core.Style{Gap: 14, Padding: core.Symmetric(16, 16)},
 								Children: []core.Node{
 									timelineHistoryStart(cx, app, c.agentID, c.View.Get),
-									core.Each(c.projected.Get, func(e chatview.Entry) string { return e.Key },
+									core.Each(c.projected.Get, func(e chatview.Entry) string { return app.ActiveHostID.Get() + "/" + c.agentID() + "/" + e.Key },
 										func(cx *core.Scope, item func() chatview.Entry, _ func() int) core.Node {
 											return c.entryNode(cx, item)
 										}),
@@ -158,7 +174,12 @@ func (c *agentConversation) Viewport(cx *core.Scope, testID string, contentWidth
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(4, 2)},
 												Children: []core.Node{
 													ui.Spinner{Size: 14},
-													ui.Textf(func() string { return locales.AgentStatusRunning(cx) }, 12.5, ui.Regular, colors.Muted),
+													core.Text{ContentFunc: func() string {
+														if target := chatview.CurrentStep(c.Timeline.Get()); target != "" {
+															return target
+														}
+														return locales.AgentStatusRunning(cx)
+													}, MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 12.5}, StyleFunc: ui.Colored(colors.Muted)},
 												},
 											}
 										},
@@ -264,14 +285,29 @@ func agentQueueDrawer(cx *core.Scope, app *state.AppState, agentID func() string
 							}, 12, ui.Medium, colors.Muted),
 						},
 					},
-					core.Each(queued, func(q protocol.QueuedMessage) string { return q.ID },
+					core.Each(queued, func(q protocol.QueuedMessage) string { return agentID() + ":" + q.ID },
 						func(cx *core.Scope, item func() protocol.QueuedMessage, _ func() int) core.Node {
-							q := item()
+							owner := agentID()
+							readOnly := func() bool {
+								a := app.Agent(owner)
+								if a == nil || owner != agentID() {
+									return true
+								}
+								_, _, _, moved := protocol.AgentMovedTo(*a)
+								return moved
+							}
 							return core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
 								Children: []core.Node{
 									core.Text{
-										Content:   q.Text,
+										ContentFunc: func() string {
+											q := item()
+											parts := []string{q.Text}
+											for _, a := range q.Attachments {
+												parts = append(parts, a.Name)
+											}
+											return strings.Join(parts, " · ")
+										},
 										MaxLines:  1,
 										Style:     core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 										StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
@@ -280,34 +316,40 @@ func agentQueueDrawer(cx *core.Scope, app *state.AppState, agentID func() string
 										Style: core.Style{Direction: core.Row, Gap: 4, FlexShrink: core.NoShrink},
 										Children: []core.Node{
 											ui.Button{
-												TestID:   "queue-edit",
+												TestID: "queue-edit", Disabled: readOnly,
 												TextFunc: func() string { return locales.QueueEdit(cx) },
 												Icon:     lucide.Pencil,
 												Variant:  ui.ButtonGhost,
 												Size:     ui.SizeSmall,
 												OnPress: func() {
 													if ag := app.Agent(agentID()); ag != nil {
-														app.EditQueuedMessage(ag.ID, q)
+														app.EditQueuedMessage(owner, item())
 													}
 												},
 											},
 											ui.Button{
-												TextFunc: func() string { return locales.QueueSendNow(cx) },
-												Variant:  ui.ButtonOutline,
-												Size:     ui.SizeSmall,
+												TestID: "queue-promote", Disabled: readOnly,
+												TextFunc: func() string {
+													if a := app.Agent(owner); a != nil && (a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing || a.ActiveTurnID != "") {
+														return locales.QueueStopAndSend(cx)
+													}
+													return locales.QueueSendNow(cx)
+												},
+												Variant: ui.ButtonOutline,
+												Size:    ui.SizeSmall,
 												OnPress: func() {
 													if ag := app.Agent(agentID()); ag != nil {
-														app.SendQueuedMessageNow(ag.ID, q.ID)
+														app.SendQueuedMessageNow(owner, item().ID)
 													}
 												},
 											},
 											motion.IconButton{
-												Icon:      lucide.X,
-												Size:      22,
-												LabelFunc: func() string { return locales.QueueRemoveMessage(cx) },
+												Icon:   lucide.X,
+												Size:   22,
+												TestID: "queue-withdraw", Disabled: readOnly, LabelFunc: func() string { return locales.QueueRemoveMessage(cx) },
 												OnPress: func() {
 													if ag := app.Agent(agentID()); ag != nil {
-														app.RemoveQueuedMessage(ag.ID, q.ID)
+														app.RemoveQueuedMessage(owner, item().ID)
 													}
 												},
 											},
@@ -361,4 +403,22 @@ func ComposerAttachmentChip(cx *core.Scope, att protocol.AgentAttachment, onRemo
 			},
 		},
 	}
+}
+
+func queueRecovery(cx *core.Scope, app *state.AppState, id func() string) core.Node {
+	key := func() string { return app.ActiveHostID.Get() + "/agent:" + id() }
+	return core.Show{When: func() bool { return id() != "" && len(app.Chat.Recovered(key())) > 0 }, Then: func(cx *core.Scope) core.Node {
+		return ui.Button{TestID: "queue-recovered", Variant: ui.ButtonGhost, Size: ui.SizeSmall, Icon: lucide.Undo2, TextFunc: func() string {
+			rows := app.Chat.Recovered(key())
+			if len(rows) == 0 {
+				return ""
+			}
+			return locales.QueueRecovered(cx) + " · " + rows[0].Text
+		}, Disabled: func() bool {
+			if app.SplitAgentID.Get() == id() && app.SplitPane.Get() == state.PaneAgentChat {
+				return app.SplitDraft.Get() != "" || len(app.SplitAttachments.Get()) > 0
+			}
+			return app.ComposerDraft.Get() != "" || len(app.PendingAttachments.Get()) > 0
+		}, OnPress: func() { app.Chat.RestoreQueued(key(), 0) }}
+	}}
 }

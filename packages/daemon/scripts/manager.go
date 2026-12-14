@@ -460,6 +460,24 @@ func (m *Manager) Stop(workspaceID, scriptID string) error {
 	return nil
 }
 
+// StopRun targets the captured process instance. An old log view cannot stop a newer invocation with the same script ID.
+func (m *Manager) StopRun(workspaceID, scriptID string, started time.Time) error {
+	m.mu.RLock()
+	rs := m.running[workspaceID+":"+scriptID]
+	m.mu.RUnlock()
+	if rs == nil {
+		return fmt.Errorf("script %q is no longer running", scriptID)
+	}
+	rs.mu.Lock()
+	match := rs.status.Running && rs.status.StartedAt != nil && rs.status.StartedAt.Equal(started)
+	rs.mu.Unlock()
+	if !match {
+		return fmt.Errorf("script %q changed since it was selected", scriptID)
+	}
+	rs.terminate()
+	return nil
+}
+
 // stop begins terminating a script and returns a channel closed once its process group is gone.
 func (m *Manager) stop(workspaceID, scriptID string) <-chan struct{} {
 	m.mu.RLock()

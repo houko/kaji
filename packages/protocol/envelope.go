@@ -55,6 +55,7 @@ type ClientCapabilities struct {
 
 // ServerFeatures advertises daemon capabilities returned in status.server_info.
 type ServerFeatures struct {
+	ScriptRunTarget     bool `json:"scriptRunTarget,omitempty"`
 	DispatchAttachments bool `json:"dispatchAttachments,omitempty"`
 	IdempotentArena     bool `json:"idempotentArena,omitempty"`
 	OwnedSubscriptions  bool `json:"ownedSubscriptions"`

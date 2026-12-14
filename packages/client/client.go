@@ -1206,6 +1206,14 @@ func (c *Client) StartScript(ctx context.Context, workspaceID, cwd, scriptID str
 	return out, c.Call(ctx, protocol.MsgScriptStartReq, map[string]string{"workspaceId": workspaceID, "cwd": cwd, "scriptId": scriptID}, &out)
 }
 
+// StopScriptRun stops only the instance whose log is displayed.
+func (c *Client) StopScriptRun(ctx context.Context, st protocol.ScriptStatus) error {
+	if !c.ServerInfo().Features.ScriptRunTarget || st.StartedAt == nil {
+		return errors.New("this daemon cannot target a specific script run")
+	}
+	return c.Call(ctx, protocol.MsgScriptStopReq, map[string]any{"workspaceId": st.WorkspaceID, "scriptId": st.ScriptID, "startedAt": st.StartedAt}, nil)
+}
+
 func (c *Client) StopScript(ctx context.Context, workspaceID, scriptID string) error {
 	return c.Call(ctx, protocol.MsgScriptStopReq, map[string]string{"workspaceId": workspaceID, "scriptId": scriptID}, nil)
 }

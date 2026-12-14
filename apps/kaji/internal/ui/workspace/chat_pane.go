@@ -193,6 +193,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 				// Focus anywhere in the composer, its accessories included, makes this the focused chat pane; the composer's own keys, Up and Down recall over an empty or recalled draft among them, follow its editor's focus.
 				OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneMain) },
 				Children: []core.Node{
+					queueRecovery(cx, app, app.SelectedAgentID.Get),
 					chatRecipient(cx, app, app.SelectedAgentID.Get, "main"),
 					core.Show{
 						When: func() bool { return composerFocused.Get() && recall.Active(app.ComposerDraft.Get()) },
@@ -575,7 +576,51 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 		}
 
 	case protocol.TimelineToolCall:
-		expanded := core.NewSignal(cx, false)
+		key := func() string {
+			return app.ActiveHostID.Get() + "/" + agentID() + "/r:" + fmt.Sprint(itemFn().Sequence)
+		}
+		output := func() string {
+			if d := itemFn().Item.Detail; d != nil {
+				var parts []string
+				if d.Command != "" {
+					parts = append(parts, "$ "+d.Command)
+				}
+				if d.OldString != "" || d.NewString != "" {
+					if d.FilePath != "" {
+						parts = append(parts, "--- "+d.FilePath)
+					}
+					if d.OldString != "" {
+						parts = append(parts, "- "+d.OldString)
+					}
+					if d.NewString != "" {
+						parts = append(parts, "+ "+d.NewString)
+					}
+				}
+				if d.Output != "" {
+					parts = append(parts, d.Output)
+				}
+				if d.ExitCode != nil {
+					parts = append(parts, fmt.Sprintf("[exit %d]", *d.ExitCode))
+				}
+				if len(parts) > 0 {
+					return strings.Join(parts, "\n")
+				}
+				return d.Content
+			}
+			return ""
+		}
+		expanded := func() bool { return app.Chat.Disclosure.Get()[key()] && output() != "" }
+		toggle := func(core.PressEvent) {
+			if output() == "" {
+				return
+			}
+			next := !expanded()
+			setDisclosure(app, key(), next)
+			if next {
+				pinTurn(app, agentID(), itemFn().Sequence)
+				conv.StopFollowing()
+			}
+		}
 		return core.View{
 			Style: core.Style{
 				CornerRadius: 8,
@@ -588,7 +633,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 			Children: []core.Node{
 				motion.Button{
 					LabelFunc: func() string { return itemFn().Item.ToolName },
-					OnPress:   func(core.PressEvent) { expanded.Update(func(v bool) bool { return !v }) },
+					OnPress:   toggle,
 					Style: core.Style{
 						Direction:      core.Row,
 						AlignItems:     core.AlignCenter,
@@ -664,7 +709,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 					},
 				},
 				motion.Reveal{
-					When: expanded.Get,
+					When: expanded,
 					Then: func(cx *core.Scope) core.Node {
 						return core.View{
 							Style: core.Style{
@@ -675,42 +720,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 								return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Top: colors.Line()}}
 							},
 							Children: []core.Node{
-								core.Text{
-									ContentFunc: func() string {
-										if d := itemFn().Item.Detail; d != nil {
-											var parts []string
-											if d.Command != "" {
-												parts = append(parts, "$ "+d.Command)
-											}
-											if d.OldString != "" || d.NewString != "" {
-												if d.FilePath != "" {
-													parts = append(parts, "--- "+d.FilePath)
-												}
-												if d.OldString != "" {
-													parts = append(parts, "- "+d.OldString)
-												}
-												if d.NewString != "" {
-													parts = append(parts, "+ "+d.NewString)
-												}
-											}
-											if d.Output != "" {
-												parts = append(parts, d.Output)
-											}
-											if d.ExitCode != nil {
-												parts = append(parts, fmt.Sprintf("[exit %d]", *d.ExitCode))
-											}
-											if len(parts) > 0 {
-												return strings.Join(parts, "\n")
-											}
-											if d.FilePath != "" {
-												return d.FilePath
-											}
-										}
-										return "(no output)"
-									},
-									Style:     core.Style{FontFamily: ui.Mono, FontSize: 11.5},
-									StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
-								},
+								selectableToolLog(cx, output, conv),
 							},
 						}
 					},

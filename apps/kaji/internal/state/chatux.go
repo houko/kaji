@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/client"
@@ -51,7 +52,9 @@ type ComposerPreferences struct {
 
 // ChatUXState holds the chat's per-agent composer drafts, the create-agent preferences and the chat display settings.
 type ChatUXState struct {
-	app *AppState
+	recovered  *core.Persisted[map[string][]ComposerDraftEntry]
+	Disclosure *core.Signal[map[string]bool]
+	app        *AppState
 
 	// Display is the chat display (chatview.Display): full, collapseToolCalls or collapseTurns.
 	Display *core.Persisted[string]
@@ -90,6 +93,8 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 		Display:            core.NewPersisted(cx, "kaji.chatDisplay", string(chatview.DisplayCollapseTurns), core.PersistOptions{}),
 		OutlineEnabled:     core.NewPersisted(cx, "kaji.chatOutline", true, core.PersistOptions{}),
 		Preferences:        core.NewPersisted(cx, "kaji.composerPreferences", ComposerPreferences{}, core.PersistOptions{}),
+		recovered:          core.NewPersisted(cx, "kaji.queue.recovered", map[string][]ComposerDraftEntry{}, core.PersistOptions{}),
+		Disclosure:         core.NewSignalFunc(cx, map[string]bool{}, nil),
 		store:              core.NewPersisted(cx, "kaji.composerDrafts", map[string]ComposerDraftEntry{}, core.PersistOptions{}),
 		Stash:              core.NewPersisted(cx, "kaji.promptStash", []PromptStashEntry(nil), core.PersistOptions{}),
 		PendingReplacement: core.NewSignal[*DraftReplacement](cx, nil),
@@ -660,17 +665,27 @@ func (s *AppState) EditQueuedMessage(agentID string, msg protocol.QueuedMessage)
 	if cl == nil {
 		return
 	}
+	key := s.Chat.AgentDraftKey(agentID)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
 		ag, err := cl.RemoveQueuedMessage(ctx, agentID, msg.ID)
 		s.Scope.Post(func() {
 			if err != nil {
-				s.NotifyError(locales.QueueAlreadySending(s.Scope))
+				if s.Client() != cl {
+					return
+				}
+				if strings.Contains(err.Error(), "queued message") && strings.Contains(err.Error(), "not found") {
+					s.Toasts.Show(ui.ToastContent{Title: locales.QueueLeft(s.Scope), Action: locales.QueueCopyAsNew(s.Scope), OnAction: func() { s.Chat.recoverQueued(key, msg) }})
+				} else {
+					s.NotifyError(err.Error())
+				}
 				return
 			}
-			s.upsertAgent(ag)
-			s.Chat.RestoreDraft(s.Chat.AgentDraftKey(agentID), msg.Text, msg.Attachments)
+			if s.Client() == cl {
+				s.upsertAgent(ag)
+			}
+			s.Chat.recoverQueued(key, msg)
 		})
 	}()
 }

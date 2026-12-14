@@ -140,6 +140,7 @@ func agentSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 						// Focus anywhere in the composer makes the split the focused chat pane; the composer shortcuts follow its editor's focus, as in chatPane.
 						OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneSplit) },
 						Children: []core.Node{
+							queueRecovery(cx, app, agentID),
 							chatRecipient(cx, app, agentID, "split"),
 							core.Show{
 								When: composerFocused.Get,

@@ -286,6 +286,7 @@ type AppState struct {
 	WorkspaceScripts  *core.Signal[[]protocol.ScriptStatus]
 	Terminals         *core.Signal[[]protocol.TerminalInfo]
 	terminalRevision  uint64
+	scriptRevision    uint64
 	ActiveTerminalID  *core.Signal[string]
 	// FocusedTerminalID is the terminal whose view has the keyboard focus, "" while none has; the global keys leave a focused terminal the keys it takes (shortcuts.Bindings).
 	FocusedTerminalID *core.Signal[string]
@@ -900,10 +901,18 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			s.Scope.Post(func() { s.applyStreamEvent(ev) })
 		},
 		OnTerminalUpdate: func(ti protocol.TerminalInfo) {
-			s.Scope.Post(func() { s.upsertTerminal(ti) })
+			s.Scope.Post(func() {
+				if s.ActiveHostID.GetUntracked() == host.ID {
+					s.upsertTerminal(ti)
+				}
+			})
 		},
 		OnScriptUpdate: func(st protocol.ScriptStatus) {
-			s.Scope.Post(func() { s.upsertScript(st) })
+			s.Scope.Post(func() {
+				if s.ActiveHostID.GetUntracked() == host.ID {
+					s.upsertScript(st)
+				}
+			})
 		},
 		OnScheduleUpdate: func(sc protocol.Schedule) {
 			s.Scope.Post(func() { s.upsertSchedule(sc) })
@@ -1262,6 +1271,8 @@ func (s *AppState) SelectWorkspace(wsID string) {
 		s.OpenFileContent.Set("")
 		s.OpenFileOriginal.Set("")
 		s.SelectedDiffPath.Set("")
+		s.WorkspaceScripts.Set(nil)
+		s.Terminals.Set(nil)
 		s.ActiveTerminalID.Set("")
 		s.SplitTerminalID.Set("")
 		s.WorkspaceEnv.Set(map[string]string{})
@@ -1347,6 +1358,7 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 		return
 	}
 	diffReq, diffOK := s.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: cwd, BaseRef: baseBranch, IgnoreWhitespace: s.DiffIgnoreWhitespace.GetUntracked()})
+	scriptsAtStart := s.scriptRevision
 	termsAtStart := s.terminalRevision
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -1359,7 +1371,7 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 		}
 		commits, _ := cl.CheckoutCommits(ctx, cwd, 50)
 		branches, _ := cl.CheckoutBranches(ctx, cwd)
-		scriptList, _ := cl.ListScripts(ctx, wsID, cwd)
+		scriptList, scriptErr := cl.ListScripts(ctx, wsID, cwd)
 		terms, termsErr := cl.ListTerminals(ctx, wsID)
 		notes, notesErr := cl.ListReviewNotes(ctx, wsID)
 		reviews, reviewsErr := cl.ListReviews(ctx, wsID)
@@ -1388,7 +1400,9 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 			}
 			s.GitCommits.Set(commits)
 			s.GitBranches.Set(branches)
-			s.WorkspaceScripts.Set(scriptList)
+			if scriptErr == nil && scriptsAtStart == s.scriptRevision {
+				s.WorkspaceScripts.Set(scriptList)
+			}
 			if termsErr == nil {
 				s.applyTerminalList(termsAtStart, terms)
 			}
@@ -2145,26 +2159,50 @@ func (s *AppState) SaveAllOpenFiles() {
 // KillTerminal destroys a terminal on the daemon and releases local PTY buffers.
 func (s *AppState) KillTerminal(id string) {
 	cl := s.Client()
-	s.mu.Lock()
-	lt := s.liveTerms[id]
-	delete(s.liveTerms, id)
-	s.mu.Unlock()
-	if lt != nil {
-		if lt.Session != nil {
-			_ = lt.Session.Close()
-		}
-		if lt.Conn != nil {
-			_ = lt.Conn.Close()
+	if cl == nil || id == "" {
+		return
+	}
+	ws := s.SelectedWorkspaceID.GetUntracked()
+	found := false
+	for _, term := range s.Terminals.GetUntracked() {
+		if term.ID == id && term.WorkspaceID == ws {
+			found = true
+			break
 		}
 	}
-	if cl == nil {
+	if !found {
 		return
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_ = cl.KillTerminal(ctx, id)
+		err := cl.KillTerminal(ctx, id)
 		s.Scope.Post(func() {
+			if s.Client() != cl {
+				return
+			}
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			s.mu.Lock()
+			lt := s.liveTerms[id]
+			delete(s.liveTerms, id)
+			s.mu.Unlock()
+			if lt != nil {
+				if lt.Session != nil {
+					_ = lt.Session.Close()
+				}
+				if lt.Conn != nil {
+					_ = lt.Conn.Close()
+				}
+			}
+			if s.SelectedWorkspaceID.GetUntracked() != ws {
+				return
+			}
+			if s.SplitTerminalID.GetUntracked() == id {
+				s.SplitTerminalID.Set("")
+			}
 			next := make([]protocol.TerminalInfo, 0)
 			for _, t := range s.Terminals.GetUntracked() {
 				if t.ID != id {
@@ -2601,6 +2639,9 @@ func (s *AppState) applyStreamEvent(ev protocol.AgentStreamEvent) {
 }
 
 func (s *AppState) upsertTerminal(ti protocol.TerminalInfo) {
+	if ti.WorkspaceID != "" && ti.WorkspaceID != s.SelectedWorkspaceID.GetUntracked() {
+		return
+	}
 	s.terminalRevision++
 	list := append([]protocol.TerminalInfo(nil), s.Terminals.GetUntracked()...)
 	for i := range list {
@@ -2615,14 +2656,22 @@ func (s *AppState) upsertTerminal(ti protocol.TerminalInfo) {
 }
 
 func (s *AppState) upsertScript(st protocol.ScriptStatus) {
+	if st.WorkspaceID != s.SelectedWorkspaceID.GetUntracked() {
+		return
+	}
 	list := append([]protocol.ScriptStatus(nil), s.WorkspaceScripts.GetUntracked()...)
 	for i := range list {
 		if list[i].ScriptID == st.ScriptID {
+			if prev := list[i].StartedAt; prev != nil && (st.StartedAt == nil || prev.After(*st.StartedAt) || (prev.Equal(*st.StartedAt) && !list[i].Running && st.Running)) {
+				return
+			}
+			s.scriptRevision++
 			list[i] = st
 			s.WorkspaceScripts.Set(list)
 			return
 		}
 	}
+	s.scriptRevision++
 	list = append(list, st)
 	s.WorkspaceScripts.Set(list)
 }

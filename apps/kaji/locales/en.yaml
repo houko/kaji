@@ -4499,6 +4499,16 @@ chatDemoPromptDiff:
   message: Review git diff
 chatDemoPromptPermission:
   message: Test permission flow
+queueStopAndSend:
+  message: Stop and send
+queueLeft:
+  message: No longer queued
+queueCopyAsNew:
+  message: Copy as new draft
+queueRecovered:
+  message: Recovered draft
+toolUpdated:
+  message: New output
 queueSendNow:
   message: Send now
 queueRemoveMessage:

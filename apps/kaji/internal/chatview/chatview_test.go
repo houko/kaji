@@ -203,3 +203,31 @@ func TestImageSource(t *testing.T) {
 		t.Error("anchor is no image")
 	}
 }
+
+func TestCurrentStepDoesNotRepeatPreviousTurn(t *testing.T) {
+	rows := []protocol.TimelineRow{{Sequence: 1, Item: protocol.TimelineItem{Type: protocol.TimelineToolCall, ToolStatus: protocol.ToolCallRunning, ToolName: "shell", Detail: &protocol.ToolCallDetail{Command: "go test ./..."}}}}
+	if CurrentStep(rows) != "shell · go test ./..." {
+		t.Fatal("active command missing")
+	}
+	if CurrentStep(append(rows, user(2, "next"))) != "" {
+		t.Fatal("leaked a previous turn's operation")
+	}
+}
+
+func TestProjectPreservesPinnedLogOnCompletion(t *testing.T) {
+	rows := demoTurn(1, protocol.ToolCallCompleted)
+	for _, key := range []string{"r:4", "g:4"} {
+		for _, running := range []bool{true, false} {
+			items := ProjectReading(rows, DisplayCollapseTurns, running, func(seq int64) bool { return seq == 1 }, func(k string) bool { return k == key })
+			found := false
+			for _, item := range items {
+				if item.Key == key && !item.Nested {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("lost %s in %v", key, keys(items))
+			}
+		}
+	}
+}

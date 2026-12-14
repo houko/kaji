@@ -92,17 +92,36 @@ func summaryBadge(cx *core.Scope, testID string, icon func() *core.SVG, label fu
 
 // toolGroupNode shows a run of consecutive tool calls as one summary row that opens to the calls (Paseo tool-calls/detail-level/overview/view.tsx).
 func toolGroupNode(cx *core.Scope, app *state.AppState, agentID func() string, item func() chatview.Entry, conv *chat.ConversationState, refs map[int64]*core.Ref) core.Node {
-	open := core.NewSignal(cx, false)
+	key := func() string { return app.ActiveHostID.Get() + "/" + agentID() + "/" + item().Key }
+	open := func() bool {
+		if on, ok := app.Chat.Disclosure.Get()[key()]; ok {
+			return on
+		}
+		return item().Loading
+	}
+	toggle := func() {
+		next := !open()
+		setDisclosure(app, key(), next)
+		if next && len(item().Calls) > 0 {
+			pinTurn(app, agentID(), item().Calls[0].Sequence)
+			conv.StopFollowing()
+		}
+	}
 	return core.View{
 		Style: core.Style{Gap: 8},
 		Children: []core.Node{
 			summaryBadge(cx, "tool-group", lucide.Wrench,
-				func() string { return overviewLabel(cx, item().Summary) },
-				open.Get,
+				func() string {
+					if target := chatview.CurrentStep(item().Calls); target != "" {
+						return target
+					}
+					return overviewLabel(cx, item().Summary)
+				},
+				open,
 				func() bool { return item().Loading },
-				func() { open.Update(func(v bool) bool { return !v }) }),
+				toggle),
 			motion.Reveal{
-				When: open.Get,
+				When: open,
 				Then: func(cx *core.Scope) core.Node {
 					return nestedRows(cx, core.View{
 						Style: core.Style{Gap: 8},
