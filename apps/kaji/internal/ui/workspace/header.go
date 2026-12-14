@@ -21,15 +21,18 @@ func desktopHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.Pane
 	colors := ui.ColorsOf(cx)
 	// Measure the workspace itself: the sidebar and the open tool tabs can leave far less room than the window width suggests.
 	width := core.NewSignal(cx, core.Points(0))
-	const headerWidth = 900
-	shortPath := core.NewSignal(cx, false)
-	dense := core.NewMemo(cx, func() bool { return width.Get() > 0 && width.Get() < 490 })
-	stacked := func() bool { return width.Get() > 0 && width.Get() < headerWidth }
-	// Move only temporary tabs to an extra row when space runs out. Opening tools must not push the main switcher out of its row.
+	// Keep navigation on one line at laptop widths. Below that, put the workspace and Git controls above it.
+	stacked := core.NewMemo(cx, func() bool { return width.Get() > 0 && width.Get() < 700 })
+	shortPath := func() bool { return width.Get() < 1140 }
 	inlineTools := core.NewMemo(cx, func() bool {
-		const tabWidth = 108
-		return width.Get() >= headerWidth+core.Points(tabWidth*len(app.OpenToolPanes.Get()))
+		return width.Get() >= 960+core.Points(116*len(app.OpenToolPanes.Get()))
 	})
+	divider := func() core.Node {
+		return core.View{
+			Style:     core.Style{Width: core.Pt(1), Height: core.Pt(16), Margin: core.Symmetric(0, 5), FlexShrink: core.NoShrink},
+			StyleFunc: func() core.Style { return core.Style{Background: colors.Line()} },
+		}
+	}
 	tools := func(inline bool) core.Node {
 		return core.Show{
 			When: func() bool { return len(app.OpenToolPanes.Get()) > 0 && inlineTools.Get() == inline },
@@ -41,10 +44,10 @@ func desktopHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.Pane
 			TestID:   "ws-header",
 			Desktop:  core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 			OnLayout: func(b core.Bounds) { width.Set(b.Size.Width) },
-			Style:    core.Style{Padding: core.Symmetric(6, 12), Borders: core.Edges{Bottom: 1}, Gap: 6, FlexShrink: core.NoShrink},
+			Style:    core.Style{Padding: core.Symmetric(0, 10), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
 			StyleFunc: func() core.Style {
 				s := core.Style{Background: colors.Surface(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-				if !stacked() {
+				if !stacked.Get() {
 					s.Direction = core.Row
 					s.AlignItems = core.AlignCenter
 				}
@@ -52,9 +55,9 @@ func desktopHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.Pane
 			},
 			Children: []core.Node{
 				core.View{
-					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinHeight: core.Pt(40), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 					StyleFunc: func() core.Style {
-						if stacked() {
+						if stacked.Get() {
 							return core.Style{}
 						}
 						return core.Style{FlexGrow: 1}
@@ -69,30 +72,24 @@ func desktopHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.Pane
 							OnPress:   func() { app.SidebarOpen.Update(func(open bool) bool { return !open }) },
 						},
 						shellkit.TintBar(cx, "ws-header-tint", headerTint(app)),
-						// The path takes the free width and truncates first, so the controls after it keep their places.
 						core.View{
-							Style:    core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(48)},
-							OnLayout: func(b core.Bounds) { shortPath.Set(b.Size.Width < 200) },
-							Children: []core.Node{headerBreadcrumbs(app, shortPath.Get)},
+							Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(52), FlexShrink: core.Shrink(1), MaxWidth: core.Pt(280)},
+							Children: []core.Node{headerBreadcrumbs(app, shortPath), headerStatusGlyph(cx, app)},
 						},
-						branchMenu(cx, app),
-						headerStatusGlyph(cx, app),
 						headerAutomations(cx, app),
-						PrimaryAction(cx, app, false),
+						divider(),
+						branchMenu(cx, app),
+						shipControls(cx, app, shipToolbar),
 					},
 				},
 				core.View{
-					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(0)},
-					StyleFunc: func() core.Style {
-						if stacked() {
-							return core.Style{Wrap: core.Wrap, Gap: 3}
-						}
-						return core.Style{FlexShrink: core.NoShrink}
-					},
+					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, MinWidth: core.Pt(0), FlexShrink: core.NoShrink},
 					Children: []core.Node{
+						paneSegments(cx, app, paneMeta),
 						tools(true),
-						core.Dynamic(func(cx *core.Scope) core.Node { return paneSegments(cx, app, paneMeta, dense.Get()) }),
-						headerMoreMenu(cx, app, paneMeta, width.Get),
+						core.Show{When: stacked.Get, Then: func(cx *core.Scope) core.Node { return core.View{Style: core.Style{FlexGrow: 1}} }},
+						divider(),
+						headerMoreMenu(cx, app, paneMeta),
 						splitMenu(cx, app),
 						motion.IconButton{
 							TestID:    "btn-toggle-explorer",
@@ -139,7 +136,7 @@ func headerBreadcrumbs(app *state.AppState, short func() bool) core.Node {
 			app.SelectedProjID.Set(projectID)
 			app.OpenProjects(state.ProjectsTabList)
 		}
-		if !short() {
+		if !short() && project != ws.Title {
 			return ui.Breadcrumbs{TestID: "ws-breadcrumbs", Items: items, OnSelect: selectParent}
 		}
 		// A single title stays legible when each part of a breadcrumb would be truncated.
@@ -160,28 +157,32 @@ func headerBreadcrumbs(app *state.AppState, short func() bool) core.Node {
 	})
 }
 
-// headerMenuFace draws a header menu's trigger: an icon, an optional text and a chevron, on the selection color while selected says (nil for never).
+// A named menu shows a chevron. Icon-only layout controls share the same 28 pt hit area.
 func headerMenuFace(cx *core.Scope, testID string, icon func() *core.SVG, text func() string, selected func() bool) core.Node {
 	colors := ui.ColorsOf(cx)
-	children := []core.Node{ui.Icon(icon, 14, colors.Muted)}
+	size := core.Points(16)
+	if text != nil {
+		size = 14
+	}
+	children := []core.Node{ui.Icon(icon, size, colors.Muted)}
 	if text != nil {
 		children = append(children, core.Text{
 			ContentFunc: text,
 			MaxLines:    1,
 			Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1), MaxWidth: core.Pt(180)},
 			StyleFunc:   ui.Colored(colors.Text),
-		})
+		}, ui.Icon(lucide.ChevronDown, 11, colors.Muted))
 	}
-	return core.View{
+	return motion.MenuFace{
 		TestID: testID,
-		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(4, 7), CornerRadius: 6, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Height: core.Pt(28), Gap: 4, Padding: core.Symmetric(0, 6), CornerRadius: 6, FlexShrink: core.Shrink(1), MinWidth: core.Pt(28)},
 		StyleFunc: func() core.Style {
 			if selected != nil && selected() {
 				return core.Style{Background: colors.Now().Selection}
 			}
 			return core.Style{}
 		},
-		Children: append(children, ui.Icon(lucide.ChevronDown, 11, colors.Muted)),
+		Children: children,
 	}
 }
 
@@ -246,8 +247,13 @@ func headerStatusGlyph(cx *core.Scope, app *state.AppState) core.Node {
 	return ui.Tooltip{
 		TextFunc: func() string { return theme.AttentionLabel(cx, kind()) },
 		Trigger: core.Icon{
-			TestID:    "ws-header-status",
-			SVGFunc:   func() *core.SVG { return theme.AttentionGlyph(kind())() },
+			TestID: "ws-header-status",
+			SVGFunc: func() *core.SVG {
+				if kind() == state.AttentionIdle && !app.CompactLayout.Get() {
+					return lucide.Dot()
+				}
+				return theme.AttentionGlyph(kind())()
+			},
 			LabelFunc: func() string { return theme.AttentionLabel(cx, kind()) },
 			Style:     core.Style{Width: core.Pt(14), Height: core.Pt(14), FlexShrink: core.NoShrink},
 			StyleFunc: func() core.Style { return core.Style{Color: theme.AttentionColor(kind(), cx.Dark(), colors.Faint())} },
@@ -256,21 +262,14 @@ func headerStatusGlyph(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 // paneSegments switches the main view between the four pinned panes.
-func paneSegments(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneKind) (func() *core.SVG, func() string), dense bool) core.Node {
-	colors := ui.ColorsOf(cx)
+func paneSegments(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneKind) (func() *core.SVG, func() string)) core.Node {
 	segment := func(k state.PaneKind) core.Node {
-		icon, label := paneMeta(k)
-		if dense {
-			icon = nil
-		}
-		return paneTab(cx, app, k, icon, label)
+		_, label := paneMeta(k)
+		return paneTab(cx, app, k, nil, label)
 	}
 	return core.View{
-		TestID: "ws-pane-segments",
-		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.All(2), CornerRadius: 8, FlexShrink: core.NoShrink},
-		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Inset()}
-		},
+		TestID:   "ws-pane-segments",
+		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 		Children: []core.Node{segment(state.PaneChat), segment(state.PaneDesign), segment(state.PaneDiff), segment(state.PaneGit)},
 	}
 }
@@ -303,7 +302,7 @@ func toolTabs(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneKind)
 }
 
 // The Tools menu groups temporary panes with workspace actions.
-func headerMoreMenu(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneKind) (func() *core.SVG, func() string), width func() core.Points) core.Node {
+func headerMoreMenu(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneKind) (func() *core.SVG, func() string)) core.Node {
 	open := core.NewSignal(cx, false)
 	closeThen := func(run func()) func() {
 		return func() {
@@ -329,21 +328,15 @@ func headerMoreMenu(cx *core.Scope, app *state.AppState, paneMeta func(state.Pan
 		})
 	}
 	items = append(items, ui.MenuSeparator{})
-	return ui.Menu{
+	menu := ui.Menu{
 		TestID:       "ws-header-more",
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		LabelFunc:    func() string { return locales.WorkspaceHeaderMore(cx) },
-		Trigger: ui.Button{Icon: lucide.LayoutGrid, Variant: ui.ButtonGhost, Size: ui.SizeSmall,
-			TextFunc: func() string {
-				if width() < 540 {
-					return ""
-				}
-				return locales.WorkspaceTools(cx)
-			},
-			LabelFunc: func() string { return locales.WorkspaceHeaderMore(cx) }},
-		Children: append(items, workspaceMenuItems(cx, app, closeThen)...),
+		Face:         headerMenuFace(cx, "ws-tools-icon", lucide.LayoutGrid, nil, nil),
+		Children:     append(items, workspaceMenuItems(cx, app, closeThen)...),
 	}
+	return shellkit.IconTip(cx, "ws-tools-tip", func() string { return locales.WorkspaceTools(cx) }, open.Get, menu)
 }
 
 // workspaceMenuItems are the workspace's less frequent actions, after the panes in the desktop header's ⋯ and the phone header's: its board status, external editors, labels, a new window, rename, archive, export, copy link, import session and tasks. closeThen closes the menu before an action runs.
@@ -585,7 +578,7 @@ func splitMenu(cx *core.Scope, app *state.AppState) core.Node {
 			run()
 		}
 	}
-	return ui.Menu{
+	menu := ui.Menu{
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		LabelFunc:    func() string { return locales.WorkspaceSplitMenu(cx) },
@@ -618,4 +611,5 @@ func splitMenu(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 	}
+	return shellkit.IconTip(cx, "ws-split-tip", func() string { return locales.WorkspaceSplitMenu(cx) }, open.Get, menu)
 }

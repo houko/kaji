@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/usageview"
@@ -165,27 +166,10 @@ func moreMenu(cx *core.Scope, app *state.AppState, narrow func() bool, dismiss f
 	}
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		if narrow() {
-			return iconTip(cx, "nav-more-tip", label, open.Get, menu)
+			return shellkit.IconTip(cx, "nav-more-tip", label, open.Get, menu)
 		}
 		return menu
 	})
-}
-
-// iconTip names an icon-only popup trigger in a tooltip as the pointer rests on it, as navItem names the narrow destinations; the tip closes as the trigger's popup opens and stays closed while it is open, so it does not cover the popup. It is closed rather than only hidden: the pointer or focus leaving while the popup is open goes unheard by a tip that already reads closed, so a hidden tip would come back over the trigger when the popup closes with neither on it.
-func iconTip(cx *core.Scope, testID string, label func() string, popupOpen func() bool, trigger core.Node) core.Node {
-	shown := core.NewSignal(cx, false)
-	cx.Effect(func() {
-		if popupOpen() {
-			shown.Set(false)
-		}
-	})
-	return ui.Tooltip{
-		TestID:       testID,
-		TextFunc:     label,
-		Open:         shown.Get,
-		OnOpenChange: func(o bool, _ base.Reason) { shown.Set(o && !popupOpen()) },
-		Trigger:      trigger,
-	}
 }
 
 // hostSwitcher is the active host with its connection dot; its menu switches hosts, pairs a device, adds a host and opens the hosts' settings.
@@ -301,7 +285,7 @@ func notices(cx *core.Scope, app *state.AppState) core.Node {
 			open := core.NewSignal(cx, false)
 			label := func() string { return locales.SidebarNotices(cx) }
 			// The bell is an icon alone at every width.
-			return iconTip(cx, "sidebar-notices-tip", label, open.Get, ui.Popover{
+			return shellkit.IconTip(cx, "sidebar-notices-tip", label, open.Get, ui.Popover{
 				TestID:       "sidebar-notices",
 				LabelFunc:    label,
 				Open:         open.Get,

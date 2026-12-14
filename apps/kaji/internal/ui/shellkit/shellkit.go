@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -452,5 +453,22 @@ func PaneMeta(cx *core.Scope, k state.PaneKind) (func() *core.SVG, func() string
 		return lucide.Columns2, func() string { return locales.AgentSplitOpen(cx) }
 	default:
 		return lucide.MessageSquare, func() string { return locales.PaneChat(cx) }
+	}
+}
+
+// IconTip closes the tooltip while the trigger owns a popup, so a pending hover cannot cover the menu or reopen its tip after dismissal.
+func IconTip(cx *core.Scope, testID string, label func() string, popupOpen func() bool, trigger core.Node) core.Node {
+	shown := core.NewSignal(cx, false)
+	cx.Effect(func() {
+		if popupOpen() {
+			shown.Set(false)
+		}
+	})
+	return ui.Tooltip{
+		TestID:       testID,
+		TextFunc:     label,
+		Open:         shown.Get,
+		OnOpenChange: func(o bool, _ base.Reason) { shown.Set(o && !popupOpen()) },
+		Trigger:      trigger,
 	}
 }

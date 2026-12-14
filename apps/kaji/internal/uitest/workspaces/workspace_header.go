@@ -233,3 +233,62 @@ func WorkspaceStatusBar(t *testing.T) {
 		t.Fatal("the mirror took the bar's place")
 	}
 }
+
+// SyncedToolbar exercises the quiet Git state on a clean default branch with a real local upstream.
+func SyncedToolbar(t *testing.T) {
+	root := t.TempDir()
+	repo := filepath.Join(root, "Atlas")
+	origin := filepath.Join(root, "origin.git")
+	fixture.RunGitT(t, root, "init", "-b", "main", repo)
+	fixture.RunGitT(t, repo, "commit", "--allow-empty", "-m", "Initial commit")
+	fixture.RunGitT(t, root, "init", "--bare", "-b", "main", origin)
+	fixture.RunGitT(t, repo, "remote", "add", "origin", origin)
+	fixture.RunGitT(t, repo, "push", "-q", "-u", "origin", "main")
+	app, _ := fixture.StartTestApp(t, 1280, 800, fixture.EnglishStorage(map[string]string{
+		"kaji.language": `{"version":0,"value":"zh-Hans"}`,
+	}))
+	app.WaitFor("id:welcome-open-project", 5*time.Second)
+	app.Press("id:welcome-open-project")
+	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
+	app.Type("id:new-ws-path", repo)
+	app.Type("id:new-ws-title", "Atlas")
+	app.Press("id:new-ws-submit")
+	app.WaitFor("id:btn-branch-switcher >> text:main", 10*time.Second)
+	app.WaitFor("id:ship-menu", 5*time.Second)
+	app.Settle()
+	if !fixture.Headless() {
+		app.Screenshot("toolbar-synced")
+	}
+	if app.Exists("id:ship-primary") || app.Exists("id:ship-reason") {
+		t.Error("a synced branch still shows a disabled push or redundant status")
+	}
+	for range 2 {
+		app.Press("id:ship-menu")
+		app.WaitFor("id:ship-menu-push >> text:已是最新", 3*time.Second)
+		app.Key("escape")
+		app.WaitForGone("id:ship-menu-push", 3*time.Second)
+	}
+	app.Resize(1024, 760)
+	app.Settle()
+	if !fixture.Headless() {
+		app.Screenshot("toolbar-compact")
+	}
+	if h := app.Find("id:ws-header").WindowFrame().Size.Height; h > 48 {
+		t.Errorf("toolbar wraps at laptop width: %.1f", h)
+	}
+	checkPaneBounds(t, app)
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("# Atlas"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	app.Press("id:tab-git")
+	app.Press("id:tab-diff")
+	app.WaitFor("id:ws-header >> id:ship-primary >> text:提交并推送", 10*time.Second)
+	checkPaneBounds(t, app)
+	fixture.RunGitT(t, repo, "switch", "-c", "feature/a-long-name-to-check-the-toolbar-on-a-narrow-screen")
+	app.Press("id:tab-git")
+	app.Press("id:tab-chat")
+	app.WaitFor("id:btn-branch-switcher >> text:/feature/", 10*time.Second)
+	app.Resize(640, 760)
+	app.Settle()
+	checkPaneBounds(t, app)
+}

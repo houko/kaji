@@ -340,13 +340,21 @@ func (v View) Render(cx *core.Scope) core.Node {
 	}
 }
 
+// paneTab uses an underline for the fixed text tabs and a selection fill for closable tool tabs.
 func paneTab(cx *core.Scope, app *state.AppState, kind state.PaneKind, icon func() *core.SVG, label func() string) core.Node {
 	colors := ui.ColorsOf(cx)
 	active := func() bool { return app.ActivePane.Get() == kind }
-	padding := core.Points(5)
+	style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
+	if icon == nil {
+		style.Height = core.Pt(40)
+		style.Padding = core.Edges{Left: 10, Right: 10, Top: 2}
+		style.Borders.Bottom = 2
+	} else {
+		style.Padding = core.Symmetric(5, 9)
+		style.CornerRadius = 6
+	}
 	var children []core.Node
 	if icon != nil {
-		padding = 9
 		children = append(children, ui.Icon(icon, 13.5, ui.Inherited))
 	}
 	children = append(children, core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}})
@@ -358,16 +366,16 @@ func paneTab(cx *core.Scope, app *state.AppState, kind state.PaneKind, icon func
 		OnPress: func(core.PressEvent) {
 			app.ActivePane.Set(kind)
 		},
-		Style: core.Style{
-			Direction:    core.Row,
-			AlignItems:   core.AlignCenter,
-			Gap:          5,
-			Padding:      core.Symmetric(5, padding),
-			CornerRadius: 6,
-			FlexShrink:   core.Shrink(1),
-			MinWidth:     core.Pt(0),
-		},
+		Style: style,
 		StyleFunc: func() core.Style {
+			if icon == nil {
+				s := core.Style{Color: colors.Muted(), BorderColors: core.EdgeColors{Bottom: core.Transparent}}
+				if active() {
+					s.Color = colors.Text()
+					s.BorderColors.Bottom = colors.Accent()
+				}
+				return s
+			}
 			if active() {
 				return core.Style{Background: colors.Now().Selection, Color: colors.Text()}
 			}
