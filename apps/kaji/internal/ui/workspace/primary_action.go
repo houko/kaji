@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"strconv"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -25,13 +26,31 @@ type shipActionView struct {
 
 // PrimaryAction is the Ship primary action: a button whose text is the next delivery step state.ShipAction derives from the checkout, a ▾ menu of the other steps, a confirmation layer anchored on the button for the steps that ask first, and the run's progress, result or readable failure in place. full stretches the button across its row, with the status on a line under it, as a phone shows it over the composer.
 func PrimaryAction(cx *core.Scope, app *state.AppState, full bool) core.Node {
+	if full {
+		return shipControls(cx, app, shipPhone)
+	}
+	return shipControls(cx, app, shipPanel)
+}
+
+type shipPlacement int
+
+const (
+	shipToolbar shipPlacement = iota
+	shipPanel
+	shipPhone
+)
+
+func shipControls(cx *core.Scope, app *state.AppState, placement shipPlacement) core.Node {
 	colors := ui.ColorsOf(cx)
 	view := core.NewMemoFunc(cx, func() shipActionView {
 		p, m := app.Ship.Action()
 		return shipActionView{primary: p, menu: m}
 	}, nil)
-	// confirming is the step whose confirmation layer is open, and method the merge method it shows.
 	confirming := core.NewSignal[*state.ShipStep](cx, nil)
+	// A clean branch needs only its menu in the toolbar. Keep progress, errors, the result link and any open confirmation visible.
+	synced := core.NewMemo(cx, func() bool {
+		return placement == shipToolbar && confirming.Get() == nil && app.Ship.Current().Phase == state.ShipIdle && view.Get().primary.DisabledReason == state.ShipBlockUpToDate
+	})
 	method := core.NewSignal(cx, core.Untracked(cx, app.MergeMethod.Get))
 	outputOpen := core.NewSignal(cx, false)
 	anchor := &core.Ref{}
@@ -85,10 +104,48 @@ func PrimaryAction(cx *core.Scope, app *state.AppState, full bool) core.Node {
 	outer := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0), FlexShrink: core.NoShrink}
 	buttons := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.NoShrink}
 	var button core.Style
-	if full {
+	if placement == shipPhone {
 		outer = core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760), Gap: 4, FlexShrink: core.NoShrink}
 		buttons.FlexShrink = core.Shrink(1)
 		button = core.Style{FlexGrow: 1}
+	}
+	// A failed run turns the button red with what failed; pressing it clears the failure and runs the next step again.
+	primary := core.Show{
+		When: failed,
+		Then: func(cx *core.Scope) core.Node {
+			return ui.Button{
+				Ref:    anchor,
+				TestID: "ship-primary",
+				TextFunc: func() string {
+					return locales.ShipFailed(cx, shipFailedStep(cx, app, app.Ship.Current().Kind, cr()))
+				},
+				Icon:    lucide.CircleX,
+				Variant: ui.ButtonDanger,
+				Size:    ui.SizeSmall,
+				Style:   button,
+				OnPress: pressPrimary,
+			}
+		},
+		Else: func(cx *core.Scope) core.Node {
+			return ui.Button{
+				Ref:           anchor,
+				TestID:        "ship-primary",
+				TextFunc:      func() string { return shipStepLabel(cx, app, view.Get().primary, cr()) },
+				Icon:          func() *core.SVG { return shipStepIcon(view.Get().primary.Kind)() },
+				Variant:       ui.ButtonPrimary,
+				Size:          ui.SizeSmall,
+				Busy:          app.Ship.Running,
+				BusyLabelFunc: func() string { return shipProgressLabel(cx, app.Ship.Current(), app, cr()) },
+				Disabled:      func() bool { return view.Get().primary.Disabled() },
+				Style:         button,
+				OnPress:       pressPrimary,
+			}
+		},
+	}
+	menu := shipMenu(cx, app, view, press, outputOpen, cr)
+	var actions core.Node = menu
+	if placement == shipToolbar {
+		actions = toolbarShipMenu(cx, menu, synced.Get)
 	}
 	return core.View{
 		TestID: "ship-action",
@@ -97,43 +154,14 @@ func PrimaryAction(cx *core.Scope, app *state.AppState, full bool) core.Node {
 			core.View{
 				Style: buttons,
 				Children: []core.Node{
-					// A failed run turns the button red with what failed; pressing it clears the failure and runs the next step again.
-					core.Show{
-						When: failed,
-						Then: func(cx *core.Scope) core.Node {
-							return ui.Button{
-								Ref:    anchor,
-								TestID: "ship-primary",
-								TextFunc: func() string {
-									return locales.ShipFailed(cx, shipFailedStep(cx, app, app.Ship.Current().Kind, cr()))
-								},
-								Icon:    lucide.CircleX,
-								Variant: ui.ButtonDanger,
-								Size:    ui.SizeSmall,
-								Style:   button,
-								OnPress: pressPrimary,
-							}
-						},
-						Else: func(cx *core.Scope) core.Node {
-							return ui.Button{
-								Ref:           anchor,
-								TestID:        "ship-primary",
-								TextFunc:      func() string { return shipStepLabel(cx, app, view.Get().primary, cr()) },
-								Icon:          func() *core.SVG { return shipStepIcon(view.Get().primary.Kind)() },
-								Variant:       ui.ButtonPrimary,
-								Size:          ui.SizeSmall,
-								Busy:          app.Ship.Running,
-								BusyLabelFunc: func() string { return shipProgressLabel(cx, app.Ship.Current(), app, cr()) },
-								Disabled:      func() bool { return view.Get().primary.Disabled() },
-								Style:         button,
-								OnPress:       pressPrimary,
-							}
-						},
-					},
-					shipMenu(cx, app, view, press, outputOpen, cr),
+					core.Show{When: func() bool { return !synced.Get() }, Then: func(*core.Scope) core.Node { return primary }},
+					actions,
 				},
 			},
-			shipStatusText(cx, app, view, colors),
+			core.Show{
+				When: func() bool { return !synced.Get() },
+				Then: func(cx *core.Scope) core.Node { return shipStatusText(cx, app, view, colors) },
+			},
 			motion.Reveal{
 				When: func() bool { return confirming.Get() != nil },
 				Then: func(cx *core.Scope) core.Node {
@@ -397,7 +425,7 @@ func shipStatusText(cx *core.Scope, app *state.AppState, view *core.Memo[shipAct
 }
 
 // shipMenu is the ▾ beside the button: the fixed steps, each with the reason it cannot run, the merge method Merge remembers, and a failed run's full output.
-func shipMenu(cx *core.Scope, app *state.AppState, view *core.Memo[shipActionView], press func(state.ShipStep), outputOpen *core.Signal[bool], cr func() string) core.Node {
+func shipMenu(cx *core.Scope, app *state.AppState, view *core.Memo[shipActionView], press func(state.ShipStep), outputOpen *core.Signal[bool], cr func() string) ui.Menu {
 	colors := ui.ColorsOf(cx)
 	step := func(kind state.ShipStepKind) state.ShipStep {
 		for _, s := range view.Get().menu {
@@ -468,6 +496,36 @@ func shipMenu(cx *core.Scope, app *state.AppState, view *core.Memo[shipActionVie
 			},
 		},
 	}
+}
+
+func toolbarShipMenu(cx *core.Scope, menu ui.Menu, synced func() bool) core.Node {
+	colors := ui.ColorsOf(cx)
+	label := func() string {
+		if synced() {
+			return locales.ShipBlockUpToDate(cx) + " · " + locales.ShipMore(cx)
+		}
+		return locales.ShipMore(cx)
+	}
+	menu.LabelFunc = label
+	menu.Trigger = ui.Button{
+		Variant: ui.ButtonGhost, Size: ui.SizeSmall, Side: 28, IconSize: 16,
+		Icon: func() *core.SVG {
+			if synced() {
+				return lucide.CircleCheck()
+			}
+			return lucide.ChevronDown()
+		},
+		Tint: func() core.Color {
+			if synced() {
+				return theme.StatusSuccess(cx.Dark())
+			}
+			return colors.Muted()
+		},
+	}
+	open := core.NewSignal(cx, false)
+	menu.Open = open.Get
+	menu.OnOpenChange = func(v bool, _ base.Reason) { open.Set(v) }
+	return shellkit.IconTip(cx, "ship-menu-tip", label, open.Get, menu)
 }
 
 // shipConfirmTarget is what a confirmed step acts on: the change request and the branch it merges into, or the branch and where it goes.
