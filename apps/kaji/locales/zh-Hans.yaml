@@ -1452,8 +1452,12 @@ studioBuild:
   message: "这次要做什么？我来拆任务、招人并检查成果。"
 studioShip:
   message: "上线前必须保证什么？我来组织测试和准备发布说明。"
+studioRemote:
+  message: "CEO 指挥台"
+studioOnHost:
+  message: "项目文件保存在所选电脑上，员工在该电脑上执行任务。"
 studioHint:
-  message: "点击地面行走，点击员工交流，点击电梯切换房间。"
+  message: "点击移动或找员工交谈  ·  WASD 行走  ·  Q/E 转向  ·  F 互动"
 studioSeats:
   message: "招聘上限"
 studioBrief:

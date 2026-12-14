@@ -335,7 +335,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	}
 
 	sidebarShown := core.NewMemo(cx, func() bool {
-		return !isCompact.Get() && app.SidebarOpen.Get() && app.ActiveNav.Get() != state.NavSettings
+		return !isCompact.Get() && app.SidebarOpen.Get() && app.ActiveNav.Get() != state.NavSettings && app.ActiveNav.Get() != state.NavStudio
 	})
 	// Reserve 300 points for the conversation and 280 for each side of a split. A temporary sheet must never replace the user's desktop preference.
 	explorerSheet := core.NewMemo(cx, func() bool {

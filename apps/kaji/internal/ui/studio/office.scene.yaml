@@ -1,26 +1,59 @@
-version: 1
-name: Kaji HQ
+version: 4
+name: Skyport
+environment:
+  ambientIntensity: 0.62
+  sky: {kind: gradient, zenith: "#3286dc", horizon: "#afe8ff", ground: "#cee9ff"}
+  ambientColor: "#e2f1ff"
 layers:
-  - name: shared
+  - name: light
     objects:
-      - {id: window, x: 120, "y": 10}
-      - {id: lift, x: 10, "y": 38}
-      - {id: tree, x: 64, "y": 100}
-      - {id: coffee, x: 353, "y": 103}
-      - {id: player, x: 46, "y": 161}
-      - {id: lead, x: 102, "y": 128}
-      - {id: seat1, x: 176, "y": 128}
-      - {id: seat2, x: 249, "y": 128}
-      - {id: seat3, x: 322, "y": 128}
-  - name: product
+      - {id: view, "y": 2.6, posZ: 7.2, rotX: -0.23, camera: {current: true, fov: 52}}
+      - {id: sunlight, rotX: -0.94, rotY: 0.58, light: {kind: directional, color: "#ffefd2", intensity: 1.123, shadows: true}}
+      - {id: bounce, rotX: -0.2, rotY: -2.58, light: {kind: directional, color: "#d9faff", intensity: 1.12}}
+  - name: campus
     objects:
-      - {id: board, x: 58, "y": 26}
-      - {id: books, x: 288, "y": 45}
-  - name: engineering
+      - {id: bay, model: models/bay.glb}
+      - {id: garden, model: models/garden.glb}
+      - {id: product, model: models/product.glb, posZ: -5}
+      - {id: engineering, visible: false, model: models/engineering.glb, posZ: -5}
+      - {id: launch, visible: false, model: models/launch.glb, posZ: -5}
+  - name: cast
     objects:
-      - {id: servers, x: 62, "y": 25}
-      - {id: monitor, x: 277, "y": 28}
-  - name: launch
+      - {id: ceo, x: -0.6, posZ: 3, rotY: 2.95, model: models/ceo.glb}
+      - {id: mira, x: 0.52, posZ: -1, model: models/mira.glb}
+      - {id: ken, visible: false, model: models/ken.glb}
+      - {id: luna, visible: false, model: models/luna.glb}
+      - {id: hire1, visible: false, model: models/scout.glb}
+      - {id: hire2, visible: false, model: models/pilot.glb}
+      - {id: hire3, visible: false, model: models/maker.glb}
+      - {id: shade0, model: models/shadow.glb}
+      - {id: shade1, model: models/shadow.glb}
+      - {id: shade2, model: models/shadow.glb}
+      - {id: shade3, model: models/shadow.glb}
+      - {id: shade4, model: models/shadow.glb}
+  - name: petals
     objects:
-      - {id: rocket, x: 87, "y": 17}
-      - {id: chart, x: 276, "y": 30}
+      - {id: petal0, model: models/petal.glb, visible: false}
+      - {id: petal1, model: models/petal.glb, visible: false}
+      - {id: petal2, model: models/petal.glb, visible: false}
+      - {id: petal3, model: models/petal.glb, visible: false}
+      - {id: petal4, model: models/petal.glb, visible: false}
+      - {id: petal5, model: models/petal.glb, visible: false}
+      - {id: petal6, model: models/petal.glb, visible: false}
+      - {id: petal7, model: models/petal.glb, visible: false}
+      - {id: petal8, model: models/petal.glb, visible: false}
+      - {id: petal9, model: models/petal.glb, visible: false}
+      - {id: petal10, model: models/petal.glb, visible: false}
+      - {id: petal11, model: models/petal.glb, visible: false}
+      - {id: petal12, model: models/petal.glb, visible: false}
+      - {id: petal13, model: models/petal.glb, visible: false}
+      - {id: petal14, model: models/petal.glb, visible: false}
+      - {id: petal15, model: models/petal.glb, visible: false}
+      - {id: petal16, model: models/petal.glb, visible: false}
+      - {id: petal17, model: models/petal.glb, visible: false}
+      - {id: petal18, model: models/petal.glb, visible: false}
+      - {id: petal19, model: models/petal.glb, visible: false}
+      - {id: petal20, model: models/petal.glb, visible: false}
+      - {id: petal21, model: models/petal.glb, visible: false}
+      - {id: petal22, model: models/petal.glb, visible: false}
+      - {id: petal23, model: models/petal.glb, visible: false}

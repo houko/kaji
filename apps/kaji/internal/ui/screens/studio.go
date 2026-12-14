@@ -31,7 +31,7 @@ var rooms = []studioRoom{
 func StudioScreen(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		app.ActiveHostID.Get()
-		return studioGame(cx, app)
+		return studioGame(cx, app, cx.Env().Idiom() == core.IdiomPhone || cx.Env().Idiom() == core.IdiomTablet)
 	})
 }
 
@@ -55,10 +55,17 @@ func studioPhase(cx *core.Scope, it protocol.BotItem) string {
 	return locales.StudioStopped(cx)
 }
 
-func studioGame(cx *core.Scope, app *state.AppState) core.Node {
+func StudioTerminal(cx *core.Scope, app *state.AppState) core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		app.ActiveHostID.Get()
+		return studioGame(cx, app, true)
+	})
+}
+func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	game := state.NewStudio(cx, app)
 	colors := ui.ColorsOf(cx)
 	room := core.NewSignal(cx, 0)
+	menu := core.NewSignal(cx, false)
 	selected := core.NewSignal(cx, 0)
 	lead := core.NewSignal(cx, "demo")
 	project := core.NewSignal(cx, "")
@@ -121,16 +128,29 @@ func studioGame(cx *core.Scope, app *state.AppState) core.Node {
 		lead.Set(item.BotID)
 		selected.Set(0)
 	}
-	first := true
+	// Follow new commissions from another client on this computer without
+	// interrupting a draft or jumping rooms on ordinary progress events.
+	var newest string
 	cx.Effect(func() {
-		if game.Ready.Get() && first {
-			first = false
-			cx.Untrack(func() {
-				if items := game.Items(); len(items) > 0 {
-					show(items[0])
-				}
-			})
+		items := game.Items()
+		if len(items) == 0 {
+			return
 		}
+		recent := items[0]
+		for _, it := range items[1:] {
+			if it.CreatedAt.After(recent.CreatedAt) {
+				recent = it
+			}
+		}
+		if recent.ID == newest {
+			return
+		}
+		newest = recent.ID
+		cx.Untrack(func() {
+			if !menu.Get() && brief.Get() == "" && !game.Busy.Get() {
+				show(recent)
+			}
+		})
 	})
 	candidate := func() protocol.Bot {
 		if id := lead.Get(); id != "demo" && id != "new" {
@@ -177,7 +197,7 @@ func studioGame(cx *core.Scope, app *state.AppState) core.Node {
 		return accepted
 	}
 	floor := func() studio.Floor {
-		f := studio.Floor{Room: currentRoom().id, Selected: selected.Get(), Active: -1, Accepted: progress()}
+		f := studio.Floor{Room: currentRoom().id, Selected: selected.Get(), Active: -1, Menu: menu.Get()}
 		f.Names[0] = candidate().Name
 		it := current()
 		if m := it.Studio; m != nil {
@@ -214,7 +234,7 @@ func studioGame(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		off := false
 		starter := protocol.BotCreateRequest{Name: b.Name, Purpose: currentRoom().title(cx), Provider: b.Provider, Model: b.Model, PermissionMode: protocol.BotPermAsk, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff}
-		order := protocol.StudioOrder{Room: currentRoom().id, ProjectID: project.Get(), BotID: b.ID, Seats: seats.Get(), Brief: brief.Get(), ContinueFrom: baseID.Get()}
+		order := protocol.StudioOrder{Room: currentRoom().id, ProjectID: project.Get(), BotID: b.ID, Seats: seats.Get(), Brief: brief.Get(), ContinueFrom: latest(find(baseID.Get()).WorkspaceID, "").ID}
 		game.Dispatch(order, starter, func(it protocol.BotItem) {
 			if brief.Get() == order.Brief {
 				brief.Set("")
@@ -222,22 +242,26 @@ func studioGame(cx *core.Scope, app *state.AppState) core.Node {
 			show(it)
 		})
 	}
+	white := func() core.Color { return core.RGB(0xfff9ee) }
+	gold := func() core.Color { return core.RGB(0xffdc89) }
+	midnight := func() core.Color { return core.RGB(0x152742) }
+	glass := core.RGBA(0x10223f, .86)
 	var tabs []core.Node
 	for i, r := range rooms {
 		tabs = append(tabs, motion.Button{TestID: "studio-room-" + r.id, Selected: func() bool { return room.Get() == i }, LabelFunc: func() string { return r.title(cx) },
-			OnPress: func(core.PressEvent) { chooseRoom(i) }, Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Direction: core.Row, JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 4), Gap: 5, CornerRadius: 7},
+			OnPress: func(core.PressEvent) { chooseRoom(i); menu.Set(false) }, Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Direction: core.Row, JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 4), Gap: 5, CornerRadius: 22},
 			StyleFunc: func() core.Style {
 				if room.Get() == i {
-					return core.Style{Background: ui.Alpha(colors.Accent(), 0.13)}
+					return core.Style{Background: core.RGBA(0x6989ad, .61)}
 				}
 				return core.Style{}
 			},
-			Children: []core.Node{ui.Icon(r.icon, 14, colors.Accent), ui.Textf(func() string {
+			Children: []core.Node{ui.Icon(r.icon, 14, gold), ui.Textf(func() string {
 				if progress()[i] {
 					return "✓ " + r.title(cx)
 				}
 				return r.title(cx)
-			}, 12, ui.Medium, colors.Text)}})
+			}, 12, ui.Medium, white)}})
 	}
 	row := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 6}
 	small := func(id string, icon func() *core.SVG, title func() string, press func()) core.Node {
@@ -330,9 +354,6 @@ func studioGame(cx *core.Scope, app *state.AppState) core.Node {
 		limits = append(limits, ui.MenuItem{TestID: fmt.Sprintf("studio-limit-%d", n), Text: fmt.Sprint(n), OnSelect: func() { seats.Set(n) }})
 	}
 	controls := core.View{Style: core.Style{Gap: 10, MinWidth: core.Pt(0)}, Children: []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, Gap: 4}, Children: tabs},
-		core.View{Style: core.Style{CornerRadius: 12, Overflow: core.Hidden}, Children: []core.Node{studio.View(cx, floor, selected.Set, func() { chooseRoom((room.Get() + 1) % len(rooms)) })}},
-		ui.Textf(func() string { return locales.StudioHint(cx) }, 12, ui.Regular, colors.Muted),
 		core.Show{When: func() bool { return progress() == [3]bool{true, true, true} }, Then: func(cx *core.Scope) core.Node {
 			return core.View{TestID: "studio-trophy", Style: row, Children: []core.Node{ui.Icon(lucide.Trophy, 18, colors.Accent), ui.Textf(func() string { return locales.StudioTrophy(cx) }, 14, ui.Medium, colors.Text)}}
 		}},
@@ -368,29 +389,76 @@ func studioGame(cx *core.Scope, app *state.AppState) core.Node {
 			small("studio-reset", lucide.Plus, func() string { return locales.StudioNew(cx) }, func() { fresh(project.Get()) }),
 		}},
 	}}
-	return core.View{TestID: "studio-surface", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
-		screenHeader(cx, app, lucide.Gamepad2, func() string { return locales.NavStudio(cx) }, core.View{Style: row, Children: []core.Node{
-			ui.Icon(lucide.Crown, 16, colors.Accent),
-			ui.Textf(func() string { return fmt.Sprintf("Lv.%d  ·  %d XP", 1+xp()/300, xp()) }, 13, ui.Medium, colors.Text),
-			motion.IconButton{TestID: "studio-refresh", Icon: lucide.RefreshCw, LabelFunc: func() string { return locales.ExplorerRefresh(cx) }, OnPress: game.Refresh},
-		}}),
-		core.Scroll{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
-			core.View{Style: core.Style{AlignItems: core.AlignCenter, Padding: core.All(16)}, Children: []core.Node{
-				core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(1140), Gap: 20}, StyleFunc: func() core.Style {
-					if cx.Env().Window().Width >= 1100 {
-						return core.Style{Direction: core.Row}
-					}
-					return core.Style{}
-				},
-					Children: []core.Node{core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{controls}},
-						core.View{StyleFunc: func() core.Style {
-							if cx.Env().Window().Width >= 1100 {
-								return core.Style{Width: core.Pt(242)}
+	// Phones operate the selected daemon directly. Never mount a GPU view,
+	// movement controls or a local game loop on the remote console.
+	if terminal {
+		return core.View{TestID: "studio-terminal", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
+			screenHeader(cx, app, lucide.Radio, func() string { return locales.StudioRemote(cx) }, motion.IconButton{TestID: "studio-refresh", Icon: lucide.RefreshCw, LabelFunc: func() string { return locales.ExplorerRefresh(cx) }, OnPress: game.Refresh}),
+			core.Scroll{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
+				core.View{Style: core.Style{Padding: core.All(16), Gap: 16}, Children: []core.Node{
+					core.View{Style: core.Style{Gap: 8, Padding: core.All(14), CornerRadius: 16}, StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} }, Children: []core.Node{
+						core.View{Style: row, Children: []core.Node{ui.Icon(lucide.Monitor, 18, colors.Accent), ui.Textf(func() string { return locales.HomeHost(cx) }, 13, ui.Medium, colors.Text), homeHostMenu(cx, app)}},
+						ui.Textf(func() string {
+							if app.ConnStatus.Get() != "connected" {
+								return locales.DaemonNotConnected(cx)
 							}
-							return core.Style{}
-						}, Children: []core.Node{history}},
+							return locales.StudioOnHost(cx)
+						}, 12, ui.Regular, colors.Muted),
 					}},
+					core.View{Style: core.Style{Direction: core.Row, Background: midnight(), Padding: core.All(4), CornerRadius: 26}, Children: tabs},
+					controls, history,
+				}},
 			}},
+		}}
+	}
+	open := func(i int) { selected.Set(i); menu.Set(true) }
+	panel := core.Show{When: menu.Get, Then: func(cx *core.Scope) core.Node {
+		return core.View{TestID: "studio-dialog", Style: core.Style{Position: core.Absolute, Top: core.Pt(72), Right: core.Pt(12), Bottom: core.Pt(12), Width: core.Pct(93), MaxWidth: core.Pt(418), Padding: core.All(16), CornerRadius: 21, Gap: 12, Overflow: core.Hidden}, StyleFunc: func() core.Style { return core.Style{Background: ui.Alpha(colors.Surface(), .97)} }, Children: []core.Node{
+			core.View{Style: row, Children: []core.Node{
+				ui.Icon(lucide.Sparkles, 18, colors.Accent),
+				ui.Textf(func() string { return currentRoom().title(cx) }, 17, ui.Medium, colors.Text),
+				core.View{Style: core.Style{FlexGrow: 1}},
+				motion.IconButton{TestID: "studio-refresh", Icon: lucide.RefreshCw, LabelFunc: func() string { return locales.ExplorerRefresh(cx) }, OnPress: game.Refresh},
+				motion.IconButton{TestID: "studio-close", Icon: lucide.X, LabelFunc: func() string { return locales.ActionClose(cx) }, OnPress: func() { menu.Set(false) }},
+			}},
+			core.Scroll{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{core.View{Style: core.Style{Gap: 20}, Children: []core.Node{controls, history}}}},
+		}}
+	}}
+	hud := core.Show{When: func() bool { return !menu.Get() }, Then: func(cx *core.Scope) core.Node {
+		return core.View{Style: core.Style{Position: core.Absolute, Bottom: core.Pt(20), Left: core.Pt(16), Right: core.Pt(16), AlignItems: core.AlignCenter, Gap: 10}, Children: []core.Node{
+			motion.Button{TestID: "studio-interact", LabelFunc: func() string { return locales.StudioTalk(cx) }, OnPress: func(core.PressEvent) { open(0) }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(13, 24), Background: gold(), CornerRadius: 28}, Children: []core.Node{
+				ui.Icon(lucide.MessageCircle, 18, midnight),
+				ui.Textf(func() string {
+					line := locales.StudioTalk(cx)
+					if it := current(); it.Studio != nil {
+						line = studioPhase(cx, it)
+					}
+					return candidate().Name + "   ·   " + line
+				}, 15, ui.Medium, midnight),
+			}},
+			core.View{Style: core.Style{Background: glass, Padding: core.Symmetric(7, 13), CornerRadius: 18}, Children: []core.Node{
+				ui.Textf(func() string { return locales.StudioHint(cx) }, 12, ui.Medium, white),
+			}},
+		}}
+	}}
+	return core.View{TestID: "studio-surface", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Overflow: core.Hidden, Background: colors.Background()}, Children: []core.Node{
+		core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Overflow: core.Hidden}, Children: []core.Node{
+			studio.View(cx, floor, open),
+			core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(15), Left: core.Pt(12), Right: core.Pt(12), AlignItems: core.AlignCenter}, Children: []core.Node{
+				core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(458), Direction: core.Row, Padding: core.All(5), Gap: 3, Background: glass, CornerRadius: 26}, Children: tabs},
+			}},
+			core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn}, Style: core.Style{Position: core.Absolute, Left: core.Pt(16), Gap: 6, Background: glass, CornerRadius: 17, Padding: core.Symmetric(10, 16)}, StyleFunc: func() core.Style {
+				if cx.Env().Window().Width < 970 {
+					return core.Style{Top: core.Pt(70)}
+				}
+				return core.Style{Top: core.Pt(15)}
+			}, Children: []core.Node{
+				core.View{Style: row, Children: []core.Node{ui.Icon(lucide.Crown, 18, gold), ui.Textf(func() string { return fmt.Sprintf("CEO   Lv.%d   ·   %d XP", 1+xp()/300, xp()) }, 13, ui.Medium, white)}},
+				core.View{Style: core.Style{Height: core.Pt(4), Background: core.RGBA(0xffffff, .26), CornerRadius: 2}, Children: []core.Node{core.View{StyleFunc: func() core.Style {
+					return core.Style{Width: core.Pct(float32(xp()%300) / 3), Height: core.Pt(4), Background: gold(), CornerRadius: 2}
+				}}}},
+			}},
+			hud, panel,
 		}},
 	}}
 }

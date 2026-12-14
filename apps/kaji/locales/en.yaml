@@ -1465,8 +1465,12 @@ studioBuild:
   message: "What should we build? I’ll split the work and check the result."
 studioShip:
   message: "What must work before release? I’ll organize testing and prepare release notes."
+studioRemote:
+  message: "CEO Console"
+studioOnHost:
+  message: "Files and agents stay on the selected computer."
 studioHint:
-  message: "Tap the floor to walk, a teammate to talk or the lift to change rooms."
+  message: "Tap to walk or meet a teammate  ·  WASD move  ·  Q/E turn  ·  F talk"
 studioSeats:
   message: "Hiring limit"
 studioBrief:

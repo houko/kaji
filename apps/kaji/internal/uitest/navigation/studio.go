@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm/kaji/packages/protocol"
 )
 
@@ -78,17 +80,28 @@ func StudioTeam(t *testing.T) {
 }
 
 func StudioGame(t *testing.T) {
-	app, cl, _ := startHomeTestApp(t, 1440, 960, nil)
+	// The native suite renders the Kiln meshes. Exercise the same camera,
+	// picking, movement and orders without software-rasterizing every frame in CI.
+	opts := []nsgotest.Option{fixture.FocusingViews()}
+	if fixture.Headless() {
+		opts = append(opts, nsgotest.NoGPU())
+	}
+	app, d := fixture.StartTestApp(t, 1440, 960, opts...)
+	cl := fixture.DialTestDaemon(t, d)
 	app.WaitFor("id:nav-studio", 6*time.Second)
 	app.Press("id:nav-studio")
 	app.WaitFor("id:studio-floor", 5*time.Second)
-	app.Advance(400 * time.Millisecond)
+	app.Advance(1200 * time.Millisecond)
 	app.Screenshot("studio/product")
 	floor := app.Find("id:studio-floor").WindowFrame()
 	if floor.Size.Width < 430 || floor.Size.Height < 200 {
 		t.Fatal("playfield collapsed", floor)
 	}
-	app.PressAt("id:studio-floor", core.Point{X: floor.Size.Width * 28 / 384, Y: floor.Size.Height * 58 / 192})
+	app.Press("id:studio-room-engineering")
+	app.Advance(400 * time.Millisecond)
+	app.PressAt("id:studio-floor", core.Point{X: floor.Size.Width * .55, Y: floor.Size.Height * .46})
+	app.Advance(1500 * time.Millisecond)
+	app.Screenshot("studio/approach")
 	app.WaitFor("id:studio-surface >> text:/What should we build/", 4*time.Second)
 	app.Press("id:studio-seats")
 	app.Press("id:studio-limit-2")
@@ -96,7 +109,11 @@ func StudioGame(t *testing.T) {
 	app.Press("id:studio-assign")
 	app.WaitFor("id:studio-npc-2", 15*time.Second)
 	app.WaitFor("id:studio-accept", 15*time.Second)
-	app.PressAt("id:studio-floor", core.Point{X: floor.Size.Width * 176 / 384, Y: floor.Size.Height * 105 / 192})
+	app.Press("id:studio-close")
+	app.Advance(300 * time.Millisecond)
+	app.Screenshot("studio/team")
+	app.Press("id:studio-interact")
+	app.Press("id:studio-npc-1")
 	app.WaitFor("id:studio-surface >> text:/Proposed flow/", 5*time.Second)
 	app.Advance(2 * time.Second)
 	app.Screenshot("studio/engineering")
@@ -104,12 +121,15 @@ func StudioGame(t *testing.T) {
 	app.WaitFor("id:studio-surface >> text:/150 XP/", 5*time.Second)
 	app.WaitForGone("id:studio-accept", 5*time.Second)
 	app.Press("id:studio-room-launch")
+	app.Press("id:studio-interact")
 	app.WaitFor("id:studio-surface >> text:/What must work/", 4*time.Second)
 	app.Advance(300 * time.Millisecond)
 	app.Screenshot("studio/launch")
 	app.Press("id:studio-room-engineering")
+	app.Press("id:studio-interact")
 	app.WaitFor("id:studio-npc-2", 4*time.Second)
 	app.Press("id:studio-room-launch")
+	app.Press("id:studio-interact")
 	app.Press("id:studio-lead")
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -121,6 +141,8 @@ func StudioGame(t *testing.T) {
 	app.Press("id:studio-bot-chat")
 	app.WaitForGone("id:studio-surface", 3*time.Second)
 	app.Press("id:nav-studio")
+	app.WaitFor("id:studio-interact", 5*time.Second)
+	app.Press("id:studio-interact")
 	app.WaitFor("id:studio-npc-2", 5*time.Second)
 	app.Press("id:studio-npc-2")
 	app.Press("id:studio-talk")

@@ -308,12 +308,17 @@ func MobileHomeRows(t *testing.T) {
 }
 
 func StudioMobile(t *testing.T) {
-	app, _, _ := startMobileShellApp(t)
+	app, host, _ := startMobileShellApp(t)
 	app.WaitFor("id:tabbar", 5*time.Second)
 	fixture.PressMobileTab(app, 3)
 	app.WaitFor("id:more-studio", 3*time.Second)
 	app.Press("id:more-studio")
-	app.WaitFor("id:studio-floor", 5*time.Second)
+	app.WaitFor("id:studio-terminal", 5*time.Second)
+	app.WaitFor("id:home-host", 3*time.Second)
+	if app.Exists("id:studio-gpu") || app.Exists("id:studio-floor") {
+		t.Fatal("phone should not mount a 3D scene")
+	}
+	app.Screenshot("studio/terminal")
 	for _, room := range []string{"product", "engineering", "launch"} {
 		app.Press("id:studio-room-" + room)
 		app.Type("id:studio-brief", "Calendar "+room)
@@ -323,7 +328,29 @@ func StudioMobile(t *testing.T) {
 		app.WaitForGone("id:studio-accept", 5*time.Second)
 	}
 	app.WaitFor("id:studio-trophy", 5*time.Second)
+	app.Advance(time.Second)
 	app.Screenshot("studio/phone")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	items, err := host.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
+	if err != nil || len(items) != 3 {
+		t.Fatal("missing assignments on host", len(items), err)
+	}
+	for _, it := range items {
+		if it.Status != protocol.BotItemClosed || it.WorkspaceID != items[0].WorkspaceID || it.Studio == nil {
+			t.Fatal("phone did not advance same host workspace")
+		}
+	}
 	app.Press("id:studio-reset")
 	app.WaitForGone("id:studio-trophy", 3*time.Second)
+	// The second client acts as the computer. Its changes must reach an
+	// already open phone console without a manual refresh.
+	next, err := host.StudioOrder(ctx, protocol.StudioOrder{BotID: items[0].BotID, Room: "product", Seats: 1, Brief: "Computer assignment"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:studio-item-"+next.ID, 5*time.Second)
+	app.WaitFor("id:studio-accept", 15*time.Second)
+	app.Press("id:studio-accept")
+	app.WaitForGone("id:studio-accept", 5*time.Second)
 }

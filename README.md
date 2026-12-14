@@ -6,7 +6,9 @@ Run, monitor, and orchestrate local and remote AI coding agents (**Claude Code**
 
 ## CEO Studio
 
-Open the gamepad in the desktop sidebar or choose **Settings → CEO Studio** on a phone. You play the crowned CEO. Tap the floor to walk, an employee to see their assignment, or the lift to change rooms. The office uses [NSGo Game](https://github.com/nsgo-dev/game) with a YAML scene and a fixed-step game loop.
+**Computer · CEO Studio** — Open the gamepad in the sidebar to enter Skyport. Use WASD or click the plaza to walk, Q/E to rotate the camera and F to approach the nearest employee. You can also click a character to approach them and open their assignment. Switch between Product, Engineering and Launch at the top of the scene.
+
+**Phone · CEO Console** — Connect to the computer running Kaji, open **Settings → CEO Console** and check the host selector. The phone shows the computer’s teams, projects, conversations, changes and milestones. It sends orders and approvals to that computer. The daemon keeps running the team when the console closes. The phone has its own controls and never mounts the 3D scene.
 
 1. Start with **Demo** to rehearse a product launch. Enter a goal such as “Design a one-screen calendar for shift workers” in Product. Set a hiring limit of one to three and commission the team.
 2. The lead chooses roles and assignments. Each hire gets a separate child agent conversation. Workers take turns in the same workspace and pass reports to the next person. Open a conversation to answer permission prompts or give feedback. The lead reviews the reports before asking for your decision.
@@ -14,6 +16,8 @@ Open the gamepad in the desktop sidebar or choose **Settings → CEO Studio** on
 4. Select a milestone to revisit the team. New commissions on that product use its latest handoff. Choose **New product** to start a separate workspace.
 
 Demo simulates reports and makes no product edits. For actual work, open the lead menu and select an existing Bot or hire a lead with your configured provider. Real turns can incur charges. Employees inherit the lead’s model and permission mode. New leads start in Ask mode. The practice folder is a fresh local directory, Git projects get a separate worktree, and ordinary folders are edited directly. Even a demo commission creates workspace and conversation records.
+
+The desktop scene uses [NSGo Game](https://github.com/nsgo-dev/game) with a perspective camera, a fixed-step game loop and original Kiln models. The GLBs are embedded at build time. To regenerate them with Python 3 and Kiln, run `python3 apps/kaji/internal/ui/studio/models/build.py`, then `kiln check apps/kaji/internal/ui/studio/office.scene.yaml`.
 
 ## Architecture
 
