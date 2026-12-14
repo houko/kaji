@@ -1,0 +1,142 @@
+package state
+
+import (
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+func dispatchHome(t *testing.T, disk mapBackend) *HomeState {
+	t.Helper()
+	s := newComposerTestState(disk)
+	s.Projects = core.NewSignalFunc(s.Scope, []protocol.Project{{ID: "a", Name: "Atlas", Path: "/a"}, {ID: "b", Name: "Books", Path: "/b"}}, nil)
+	s.ActiveNav = core.NewSignal(s.Scope, NavHome)
+	s.Home = newHomeState(s.Scope, s)
+	return s.Home
+}
+
+func TestHomeUnassignedAndAttachmentRecovery(t *testing.T) {
+	disk := mapBackend{}
+	h := dispatchHome(t, disk)
+	projects := h.app.Projects.GetUntracked()
+	h.app.Projects.Set(nil)
+	h.SetDraft("first")
+	if _, ok := h.takeDispatch(); ok {
+		t.Fatal("sent without a target")
+	}
+	h.app.Projects.Set(projects)
+	h.SetProject("a")
+	if h.Draft() != "first" {
+		t.Fatal("lost unassigned draft")
+	}
+	att := protocol.AgentAttachment{Type: "uploaded_file", Name: "spec.md", Path: "/a/.kaji/uploads/one-spec.md"}
+	h.addAttachment(homeKey("local", h.Project()), att)
+	h.SetProject("b")
+	h.SetDraft("other")
+	if len(h.Attachments()) > 0 {
+		t.Fatal("attachment leaked into B")
+	}
+	h = dispatchHome(t, disk)
+	h.SetProject("a")
+	if len(h.Attachments()) != 1 || h.Attachments()[0] != att {
+		t.Fatal("lost attachment after restart")
+	}
+	r, ok := h.takeDispatch()
+	if !ok || len(h.Attachments()) != 0 || len(r.Attachments) != 1 {
+		t.Fatal("dispatch did not snapshot attachments")
+	}
+	if !h.RestoreDispatch(r.Key) {
+		t.Fatal("could not restore")
+	}
+	next, ok := h.takeDispatch()
+	if !ok || next.Key != r.Key || next.Attachments[0] != att {
+		t.Fatal("recovery changed the dispatch identity")
+	}
+	h.SetProject("b")
+	if h.Draft() != "other" {
+		t.Fatal("lost B")
+	}
+}
+
+func TestHomeDraftFollowsProjectAndHost(t *testing.T) {
+	disk := mapBackend{}
+	h := dispatchHome(t, disk)
+	h.SetDraft("Atlas only")
+	h.app.Workspaces.Set([]protocol.Workspace{{ProjectID: "b", UpdatedAt: time.Now()}})
+	if h.Draft() != "Atlas only" || h.Project().ID != "a" {
+		t.Fatal("recent activity took the composer away from its target")
+	}
+	h.SetProject("b")
+	if h.Draft() != "" {
+		t.Fatal("project B saw project A's draft")
+	}
+	h.SetDraft("Books only")
+	h.app.ActiveHostID.Set("build")
+	if h.Draft() != "" {
+		t.Fatal("project IDs reused across hosts shared input")
+	}
+	h.SetProject("a")
+	h.SetDraft("Remote Atlas")
+	h = dispatchHome(t, disk)
+	h.SetProject("a")
+	if h.Draft() != "Atlas only" {
+		t.Fatalf("lost A after relaunch: %q", h.Draft())
+	}
+	h.SetProject("b")
+	if h.Draft() != "Books only" {
+		t.Fatal("lost B after relaunch")
+	}
+	h.app.ActiveHostID.Set("build")
+	h.SetProject("a")
+	if h.Draft() != "Remote Atlas" {
+		t.Fatal("lost remote A after relaunch")
+	}
+}
+
+func TestHomeDispatchRecoveryNeverOverwrites(t *testing.T) {
+	disk := mapBackend{}
+	h := dispatchHome(t, disk)
+	h.SetDraft("first")
+	record, ok := h.takeDispatch()
+	if !ok || record.Key == "" || h.Draft() != "" {
+		t.Fatal("send must record before clearing")
+	}
+	h.SetDraft("second")
+	h.SetProject("b")
+	h = dispatchHome(t, disk)
+	h.SetProject("b")
+	if h.RestoreDispatch(record.Key) || h.Draft() != "" {
+		t.Fatal("an occupied destination was overwritten or restored to B")
+	}
+	h.SetProject("a")
+	if h.Draft() != "second" {
+		t.Fatal("lost newer input")
+	}
+	h.SetDraft("")
+	if !h.RestoreDispatch(record.Key) || h.Draft() != "first" {
+		t.Fatal("could not recover interrupted dispatch at its original target")
+	}
+	if h.RestoreDispatch(record.Key) {
+		t.Fatal("record was recovered twice")
+	}
+}
+
+func TestDispatchChangedHostDoesNotRebind(t *testing.T) {
+	h := dispatchHome(t, mapBackend{})
+	h.SetDraft("first")
+	r, ok := h.takeDispatch()
+	if !ok {
+		t.Fatal("missing record")
+	}
+	h.app.ActiveHostID.Set("elsewhere")
+	if h.RestoreDispatch(r.Key) || h.RetryDispatch(r.Key) {
+		t.Fatal("cross-host restore or resend")
+	}
+	h.app.ActiveHostID.Set("local")
+	h.app.Projects.Set([]protocol.Project{{ID: "a", Name: "Other", Path: "/other"}})
+	if h.RetryDispatch(r.Key) {
+		t.Fatal("retargeted a pending dispatch")
+	}
+}

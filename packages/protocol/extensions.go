@@ -654,12 +654,14 @@ type ArenaSlot struct {
 }
 
 type ArenaLaunchRequest struct {
-	BaseWorkspaceID string      `json:"baseWorkspaceId,omitempty"`
-	Cwd             string      `json:"cwd,omitempty"`
-	Title           string      `json:"title,omitempty"`
-	Prompt          string      `json:"prompt"`
-	BaseBranch      string      `json:"baseBranch,omitempty"`
-	Slots           []ArenaSlot `json:"slots"`
+	Attachments     []AgentAttachment `json:"attachments,omitempty"`
+	IdempotencyKey  string            `json:"idempotencyKey,omitempty"`
+	BaseWorkspaceID string            `json:"baseWorkspaceId,omitempty"`
+	Cwd             string            `json:"cwd,omitempty"`
+	Title           string            `json:"title,omitempty"`
+	Prompt          string            `json:"prompt"`
+	BaseBranch      string            `json:"baseBranch,omitempty"`
+	Slots           []ArenaSlot       `json:"slots"`
 }
 
 type ArenaLane struct {
@@ -667,10 +669,17 @@ type ArenaLane struct {
 	Agent     *AgentSnapshot `json:"agent,omitempty"`
 }
 
+type ArenaLaneFailure struct {
+	Index int    `json:"index"`
+	Label string `json:"label"`
+	Error string `json:"error"`
+}
+
 type ArenaLaunchResponse struct {
-	GroupID string      `json:"groupId"`
-	Prompt  string      `json:"prompt"`
-	Lanes   []ArenaLane `json:"lanes"`
+	Failures []ArenaLaneFailure `json:"failures,omitempty"`
+	GroupID  string             `json:"groupId"`
+	Prompt   string             `json:"prompt"`
+	Lanes    []ArenaLane        `json:"lanes"`
 }
 
 type ArenaAdoptRequest struct {

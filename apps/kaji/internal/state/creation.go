@@ -22,12 +22,25 @@ func newClientMessageID() string {
 
 // callAcrossReconnect runs fn on the daemon client and, when the socket drops before the reply, waits for the reconnect and resends until window elapses. fn must be idempotent (an idempotencyKey or clientMessageId request).
 func (s *AppState) callAcrossReconnect(window time.Duration, fn func(ctx context.Context, cl *client.Client) error) error {
+	s.mu.Lock()
+	host := s.clientHostID
+	s.mu.Unlock()
+	return s.callOnHost(host, window, fn)
+}
+
+func (s *AppState) callOnHost(host string, window time.Duration, fn func(context.Context, *client.Client) error) error {
 	deadline := time.Now().Add(window)
 	cl := s.WaitClient(5 * time.Second)
 	if cl == nil {
 		return errNotConnected
 	}
 	for {
+		s.mu.Lock()
+		match := s.client == cl && s.clientHostID == host
+		s.mu.Unlock()
+		if !match {
+			return errNotConnected
+		}
 		ctx, cancel := context.WithDeadline(context.Background(), deadline)
 		err := fn(ctx, cl)
 		cancel()
@@ -56,6 +69,9 @@ func (s *AppState) waitReplacementClient(stale *client.Client, timeout time.Dura
 
 // applyCreationUpdate advances the in-flight workspace creation shown by the New Workspace dialog; stale revisions and other keys are ignored.
 func (s *AppState) applyCreationUpdate(snap protocol.CreationSnapshot) {
+	if s.Home != nil {
+		s.Home.progress(snap)
+	}
 	cur := s.WorkspaceCreation.GetUntracked()
 	if snap.Kind != protocol.CreationKindWorkspace || cur == nil || cur.IdempotencyKey != snap.IdempotencyKey || snap.Revision < cur.Revision {
 		return

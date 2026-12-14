@@ -55,17 +55,19 @@ type ClientCapabilities struct {
 
 // ServerFeatures advertises daemon capabilities returned in status.server_info.
 type ServerFeatures struct {
-	OwnedSubscriptions bool `json:"ownedSubscriptions"`
-	DirectorySync      bool `json:"directorySync"`
-	WorkspaceLabels    bool `json:"workspaceLabels"`
-	Worktrees          bool `json:"worktrees"`
-	TerminalBinary     bool `json:"terminalBinary"`
-	FileTransfer       bool `json:"fileTransfer"`
-	Schedules          bool `json:"schedules"`
-	Plugins            bool `json:"plugins"`
-	Voice              bool `json:"voice"`
-	RelayE2EE          bool `json:"relayE2EE"`
-	MCPTools           bool `json:"mcpTools"`
+	DispatchAttachments bool `json:"dispatchAttachments,omitempty"`
+	IdempotentArena     bool `json:"idempotentArena,omitempty"`
+	OwnedSubscriptions  bool `json:"ownedSubscriptions"`
+	DirectorySync       bool `json:"directorySync"`
+	WorkspaceLabels     bool `json:"workspaceLabels"`
+	Worktrees           bool `json:"worktrees"`
+	TerminalBinary      bool `json:"terminalBinary"`
+	FileTransfer        bool `json:"fileTransfer"`
+	Schedules           bool `json:"schedules"`
+	Plugins             bool `json:"plugins"`
+	Voice               bool `json:"voice"`
+	RelayE2EE           bool `json:"relayE2EE"`
+	MCPTools            bool `json:"mcpTools"`
 	// Timeline sync: selective agent_stream delivery, cursor freshness checks, and whole-turn tail/before pages.
 	SelectiveAgentTimeline bool `json:"selectiveAgentTimeline,omitempty"`
 	TimelineFreshnessCheck bool `json:"timelineFreshnessCheck,omitempty"`

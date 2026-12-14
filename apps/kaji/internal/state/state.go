@@ -451,6 +451,7 @@ type AppState struct {
 	micStream      *microphone.Stream
 	micSamples     []int16
 	client         *client.Client
+	clientHostID   string
 	localDaemon    *localdaemon.Handle
 	reconnectSeq   uint64
 	// localNetworkOK records that Local Network access was granted in this run, so later connections skip asking.
@@ -822,6 +823,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		// The connected hosts belong to the daemon the app leaves; the new one lists its own once connected.
 		if s.ActiveHostID.GetUntracked() != host.ID {
 			s.HubHosts.Set(nil)
+			s.Projects.Set(nil)
 		}
 		s.ActiveHostID.Set(host.ID)
 		s.ConnStatus.Set("connecting")
@@ -1013,6 +1015,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		return
 	}
 	s.client = cl
+	s.clientHostID = host.ID
 	s.mu.Unlock()
 	s.Browser.registerBrowserHost(cl)
 
@@ -1086,6 +1089,9 @@ func (s *AppState) refreshAll() {
 		}
 
 		s.Scope.Post(func() {
+			if s.Client() != cl {
+				return
+			}
 			s.Scope.Batch(func() {
 				if projErr == nil {
 					s.Projects.Set(projects)

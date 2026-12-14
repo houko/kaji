@@ -323,7 +323,8 @@ func agentQueueDrawer(cx *core.Scope, app *state.AppState, agentID func() string
 }
 
 // composerAttachmentChip is one attachment waiting in a composer, with the button that removes it.
-func composerAttachmentChip(cx *core.Scope, att protocol.AgentAttachment, onRemove func()) core.Node {
+// ComposerAttachmentChip displays a removable reference in any prompt editor.
+func ComposerAttachmentChip(cx *core.Scope, att protocol.AgentAttachment, onRemove func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	icon, label, testID := lucide.Paperclip, att.Name, ""
 	if protocol.IsForgeAttachment(att) {
