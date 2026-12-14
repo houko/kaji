@@ -1,6 +1,6 @@
 module github.com/yldm/kaji/apps/kaji
 
-go 1.27.4
+go 1.27.5
 
 tool github.com/nsgo-dev/nsgo/cmd/nsgo
 
@@ -9,7 +9,7 @@ require (
 	github.com/elastic/go-freelru v0.16.0
 	github.com/google/uuid v1.6.0
 	github.com/modelcontextprotocol/go-sdk v1.9.0
-	github.com/nsgo-dev/nsgo v0.5.1-nightly.20261207.0.20261208083040-42a994e14cfa
+	github.com/nsgo-dev/nsgo v0.6.0
 	github.com/nsgo-dev/nsgo-diagram v0.0.0-20261203130021-0ab7cd224942
 	github.com/nsgo-dev/nsgo-formula v0.0.0-20261203155912-c36a288be739
 	github.com/sergeymakinen/go-ico v1.0.0

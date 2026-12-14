@@ -258,7 +258,7 @@ func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 			if combo == "" {
 				continue
 			}
-			if terminal != nil && terminal[core.KeyLabel(combo, cx.Env().OS(), cx.Env().AppleKeys())] {
+			if terminal != nil && terminal[core.KeyLabel(combo, cx.Env().OS(), cx.Env().AppleKeys(), "")] {
 				continue
 			}
 			if combo == "escape" {
@@ -279,7 +279,7 @@ func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 // terminalKeys is the set of keys, as core.KeyLabel names them for os, that a focused terminal view binds itself, as base/terminal's view does while it has the focus: the named keys with any of Control, Alt and Shift, Control's chords of the text keys and, but where Option types characters (apple), Alt's, and its font size keys. NSGo neither exports them nor lets a focused view's own keys win over app-wide keys bound after them, so Kaji copies the list: https://github.com/nsgo-dev/nsgo/issues/3230
 func terminalKeys(os core.OS, apple bool) map[string]bool {
 	keys := map[string]bool{}
-	add := func(key string) { keys[core.KeyLabel(key, os, apple)] = true }
+	add := func(key string) { keys[core.KeyLabel(key, os, apple, "")] = true }
 	for _, k := range []string{"enter", "escape", "backspace", "tab", "delete", "home", "end", "pageup", "pagedown", "left", "right", "up", "down", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12"} {
 		for m := range 8 {
 			key := k
