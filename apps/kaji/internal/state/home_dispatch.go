@@ -1,6 +1,7 @@
 package state
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -30,6 +31,9 @@ type HomeDispatch struct {
 }
 
 type dispatchBook struct {
+	Layouts     map[string]projectLayout
+	Pinned      map[string]bool
+	Branches    map[string]string
 	Arenas      map[string]protocol.ArenaLaunchRequest
 	Selected    map[string]string
 	Drafts      map[string]string
@@ -39,6 +43,18 @@ type dispatchBook struct {
 }
 
 func (b dispatchBook) copy() dispatchBook {
+	b.Layouts = maps.Clone(b.Layouts)
+	if b.Layouts == nil {
+		b.Layouts = map[string]projectLayout{}
+	}
+	b.Pinned = maps.Clone(b.Pinned)
+	if b.Pinned == nil {
+		b.Pinned = map[string]bool{}
+	}
+	b.Branches = maps.Clone(b.Branches)
+	if b.Branches == nil {
+		b.Branches = map[string]string{}
+	}
 	b.Arenas = maps.Clone(b.Arenas)
 	if b.Arenas == nil {
 		b.Arenas = make(map[string]protocol.ArenaLaunchRequest)
@@ -120,19 +136,22 @@ func (h *HomeState) takeDispatch() (HomeDispatch, bool) {
 	}
 	cfg := h.Config.GetUntracked()
 	r := HomeDispatch{Rules: s.taskRules(p.ID), Attachments: b.Attachments[key], Key: newIdempotencyKey(protocol.CreationKindWorkspace), HostID: host, HostName: core.Untracked(s.Scope, s.ActiveHostName), ProjectID: p.ID, ProjectName: p.Name, Path: p.Path, Text: text, Provider: cfg.Provider, Model: cfg.Model, Mode: cfg.Mode, Thinking: cfg.ThinkingOption, Count: h.Count.GetUntracked(), Worktree: h.Worktree.GetUntracked(), Stage: protocol.CreationStageWorkspace}
+	if p.IsGitRepo && (r.Worktree || r.Count > 1) {
+		r.BaseBranch = cmp.Or(b.Branches[key], p.DefaultBranch)
+	}
 	if r.Count > 1 {
 		all := s.Workspaces.GetUntracked()
 		r.BaseWorkspaceID = projectBaseWorkspace(all, p.Path)
 		for _, w := range all {
 			if w.ID == r.BaseWorkspaceID {
-				r.BaseBranch = w.BaseBranch
+				r.BaseBranch = cmp.Or(r.BaseBranch, w.BaseBranch)
 				r.BaseTitle = w.Title
 				break
 			}
 		}
 	}
 	// Sending an unedited recovery must replay its receipt, including after a lost response.
-	if prev, ok := b.Restored[key]; ok && slices.Equal(prev.Attachments, r.Attachments) && strings.TrimSpace(prev.Text) == strings.TrimSpace(text) && prev.Provider == r.Provider && prev.Model == r.Model && prev.Mode == r.Mode && prev.Thinking == r.Thinking && prev.Count == r.Count && prev.Worktree == r.Worktree {
+	if prev, ok := b.Restored[key]; ok && prev.matchesDraft(r, b.Branches[key]) {
 		r = prev
 		r.Text = text
 	}
@@ -142,6 +161,14 @@ func (h *HomeState) takeDispatch() (HomeDispatch, bool) {
 	b.Records = append(b.Records, r)
 	h.interaction++
 	return r, h.save(b)
+}
+
+func (prev HomeDispatch) matchesDraft(r HomeDispatch, selectedBranch string) bool {
+	// Receipts from before the branch picker left the base to the daemon.
+	sameBranch := prev.BaseBranch == r.BaseBranch || (prev.BaseBranch == "" && selectedBranch == "")
+	return sameBranch && prev.Count == r.Count && prev.Worktree == r.Worktree &&
+		prev.Provider == r.Provider && prev.Model == r.Model && prev.Mode == r.Mode && prev.Thinking == r.Thinking &&
+		strings.TrimSpace(prev.Text) == strings.TrimSpace(r.Text) && slices.Equal(prev.Attachments, r.Attachments)
 }
 
 func (h *HomeState) Dispatches() []HomeDispatch {
@@ -177,6 +204,9 @@ func (h *HomeState) RestoreDispatch(key string) bool {
 	b.Attachments[k] = r.Attachments
 	b.Drafts[k] = r.Text
 	b.Restored[k] = r
+	if r.Worktree || r.Count > 1 {
+		b.Branches[k] = r.BaseBranch
+	}
 	b.Selected[r.HostID] = r.ProjectID
 	b.Records = slices.Delete(b.Records, i, i+1)
 	if !h.save(b) {
@@ -310,7 +340,7 @@ func (h *HomeState) launch(r HomeDispatch, stay bool) {
 			} else {
 				cfg := r.config()
 				cfg.Rules = r.Rules
-				one, err = cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{InitialAttachments: r.Attachments, IdempotencyKey: r.Key, Subscribe: true, ProjectID: r.ProjectID, Cwd: r.Path, CreateWorktree: r.Worktree, InitialAgent: &cfg, InitialPrompt: strings.TrimSpace(r.Text)})
+				one, err = cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{InitialAttachments: r.Attachments, IdempotencyKey: r.Key, Subscribe: true, ProjectID: r.ProjectID, Cwd: r.Path, CreateWorktree: r.Worktree, BaseBranch: r.BaseBranch, InitialAgent: &cfg, InitialPrompt: strings.TrimSpace(r.Text)})
 			}
 			return err
 		})

@@ -13,6 +13,7 @@ Kaji is organized as a Go workspace (`go.work`) monorepo split into runnable app
   - Left sidebar with multi-host switcher, workspace labels, git diff stats, status dots, context menus, and Command Center (`⌘K`)
   - Desktop task navigator with the main chat pinned above collapsible Working and Completed lists. Select a subtask to switch chats, open it in split view, or inspect a provider transcript. Hiding the sidebar restores individual chat tabs.
   - Orca-style Agent Bots home with Needs You and Working Now queues, Fleet/Kanban supervision, parallel worktree Arena comparison, and one-click lane adoption
+  - Home project picker with search by name, path, repository owner or base branch. Pin projects, reorder owner groups and return to a draft on each host. Choose a local base branch for worktrees and Arena lanes, or open Terminal, Diff or Scripts on the original checkout from the desktop dispatch bar.
   - Split/tabbed workspace panes:
     - **Agent Chat** (`ui/chat` + streaming Markdown/Mermaid/Math `ui.TextView`, collapsible reasoning, normalized tool cards, interactive permission prompts, a reorderable prompt queue with draft recovery, rewind, fork, `@file` mentions, slash commands)
     - **Terminal** (`ui/terminal` powered by `libghostty-vt` over binary WebSocket PTY frames)

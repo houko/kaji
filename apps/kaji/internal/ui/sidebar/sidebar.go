@@ -865,7 +865,7 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 	collapsed := func() bool { return sh.SectionCollapsed(item().Key) }
 	var mark core.Node = core.Group{}
 	if id := item().ProjectID; item().Kind == "project" && id != "" {
-		mark = projectMark(cx, app, id, func() string { return item().Name })
+		mark = shellkit.ProjectMark(cx, app, "sidebar", id, func() string { return item().Name })
 	}
 	header := motion.Button{
 		TestID:    "sidebar-section-" + item().Key,

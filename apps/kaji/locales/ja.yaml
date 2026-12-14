@@ -3943,6 +3943,24 @@ homeDispatch:
   message: "ディスパッチ"
 homeDispatchStay:
   message: "ディスパッチしてホームに留まる"
+homeProjectSearch:
+  message: "プロジェクト、所有者、パス、ブランチを検索"
+homeGroupOwner:
+  message: "リポジトリの所有者別にグループ化"
+homeOtherProjects:
+  message: "その他のプロジェクト"
+homeNoProjects:
+  message: "該当するプロジェクトはありません"
+homeDraft:
+  message: "下書き"
+homeBranchSearch:
+  message: "ローカルブランチを検索"
+homeBranchDefault:
+  message: "デフォルトブランチ"
+homeNoBranches:
+  message: "該当するローカルブランチはありません"
+homeProjectTools:
+  message: "プロジェクトツール"
 homeProject:
   message: "プロジェクト"
 homeHost:

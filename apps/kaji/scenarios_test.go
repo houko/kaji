@@ -173,6 +173,7 @@ func TestKajiQueueControls(t *testing.T)                { navigation.QueueContro
 func TestKajiAttentionSlot(t *testing.T)                { navigation.AttentionSlot(t) }
 func TestKajiCrossHostAttention(t *testing.T)           { navigation.CrossHostAttention(t) }
 func TestKajiDevelopmentLaunch(t *testing.T)            { navigation.DevelopmentLaunch(t) }
+func TestKajiProjectLauncher(t *testing.T)              { navigation.ProjectLauncher(t) }
 func TestKajiHomeTriage(t *testing.T)                   { navigation.HomeTriage(t) }
 func TestKajiHomeLanding(t *testing.T)                  { navigation.HomeLanding(t) }
 func TestKajiHomeRecovery(t *testing.T)                 { navigation.HomeRecovery(t) }

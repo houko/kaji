@@ -3987,6 +3987,24 @@ homeDispatch:
   description: "Button that starts the typed task in a new workspace and opens it."
 homeDispatchStay:
   message: "Dispatch and stay"
+homeProjectSearch:
+  message: "Search projects, owners, paths or branches"
+homeGroupOwner:
+  message: "Group by repository owner"
+homeOtherProjects:
+  message: "Other projects"
+homeNoProjects:
+  message: "No matching projects"
+homeDraft:
+  message: "Draft"
+homeBranchSearch:
+  message: "Search local branches"
+homeBranchDefault:
+  message: "Default branch"
+homeNoBranches:
+  message: "No matching local branches"
+homeProjectTools:
+  message: "Project tools"
 homeProject:
   message: "Project"
 homeHost:

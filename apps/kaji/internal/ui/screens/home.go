@@ -2,7 +2,6 @@ package screens
 
 import (
 	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -187,12 +186,6 @@ func DispatchBar(cx *core.Scope, app *state.AppState, autoFocus bool) core.Node 
 		})
 	})
 	suggest, triggers := workspace.DispatchCompletions(cx, app)
-	words := func(text func() string) core.Node {
-		return core.Show{
-			When: func() bool { return text() != "" },
-			Then: func(cx *core.Scope) core.Node { return ui.Textf(text, 14, ui.Medium, colors.Text) },
-		}
-	}
 	return core.View{
 		TestID: "home-dispatch-bar",
 		Style:  core.Style{Padding: core.Edges{Top: 18, Right: 20, Bottom: 10, Left: 20}, Gap: 8, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink},
@@ -206,12 +199,9 @@ func DispatchBar(cx *core.Scope, app *state.AppState, autoFocus bool) core.Node 
 							homeHostMenu(cx, app),
 							ui.Text("/", 14, ui.Regular, colors.Faint),
 							homeProjectMenu(cx, app),
-							words(func() string {
-								if p := h.Project(); p != nil && p.DefaultBranch != "" && (h.Worktree.Get() || h.Count.Get() > 1) {
-									return " / " + p.DefaultBranch
-								}
-								return ""
-							}),
+							homeBranchPicker(cx, app),
+							core.View{Style: core.Style{FlexGrow: 1}},
+							homeProjectTools(cx, app),
 						},
 					},
 					core.Show{
@@ -293,82 +283,6 @@ func homeChip(cx *core.Scope, testID string, icon func() *core.SVG, text func() 
 				StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 			},
 			ui.Icon(lucide.ChevronDown, 11, colors.Muted),
-		},
-	}
-}
-
-// homeProjectMenu picks the project the task starts in; its last two entries pick a folder that is no project yet (the New Workspace dialog) and open Projects.
-func homeProjectMenu(cx *core.Scope, app *state.AppState) core.Node {
-	h := app.Home
-	open := core.NewSignal(cx, false)
-	search := core.NewSignal(cx, "")
-	projects := func() []protocol.Project {
-		q := strings.ToLower(strings.TrimSpace(search.Get()))
-		times := map[string]time.Time{}
-		for _, w := range app.Workspaces.Get() {
-			if !w.Archived && w.UpdatedAt.After(times[w.ProjectID]) {
-				times[w.ProjectID] = w.UpdatedAt
-			}
-		}
-		var list []protocol.Project
-		for _, p := range app.Projects.Get() {
-			if strings.Contains(strings.ToLower(p.Name+" "+p.Path), q) {
-				list = append(list, p)
-			}
-		}
-		slices.SortStableFunc(list, func(a, b protocol.Project) int { return times[b.ID].Compare(times[a.ID]) })
-		return list
-	}
-	label := func(p protocol.Project) string {
-		for _, other := range app.Projects.Get() {
-			if p.ID != other.ID && p.Name == other.Name {
-				return p.Path
-			}
-		}
-		return nonEmptyStr(p.Name, p.Path)
-	}
-	return ui.Menu{
-		TestID:    "home-project",
-		LabelFunc: func() string { return locales.HomeProject(cx) },
-		Open:      open.Get,
-		OnOpenChange: func(o bool, _ base.Reason) {
-			open.Set(o)
-			if !o {
-				search.Set("")
-			}
-		},
-		Trigger: ui.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}},
-		Face: homeChip(cx, "home-project-face", lucide.FolderOpen, func() string {
-			if p := h.Project(); p != nil {
-				return label(*p)
-			}
-			return ""
-		}),
-		Children: []core.Node{
-			core.Show{When: func() bool { return len(app.Projects.Get()) > 1 }, Then: func(cx *core.Scope) core.Node {
-				return motion.Input{TestID: "home-project-search", Value: search.Get, OnChange: search.Set, PlaceholderFunc: func() string { return locales.SidebarSearch(cx) }, LabelFunc: func() string { return locales.HomeProject(cx) }, OnSubmit: func(string) {
-					if list := projects(); len(list) > 0 {
-						h.SetProject(list[0].ID)
-						open.Set(false)
-						search.Set("")
-						h.FocusDispatch.Set(true)
-					}
-				}}
-			}},
-			core.Each(projects, func(p protocol.Project) string { return p.ID }, func(cx *core.Scope, item func() protocol.Project, _ func() int) core.Node {
-				return ui.MenuItem{
-					TestID:   "home-project-" + item().ID,
-					TextFunc: func() string { return label(item()) },
-					Checked: func() bool {
-						p := h.Project()
-						return p != nil && p.ID == item().ID
-					},
-					OnSelect: func() { h.SetProject(item().ID); h.FocusDispatch.Set(true) },
-				}
-			}),
-			ui.MenuSeparator{},
-			ui.MenuItem{TestID: "home-project-other", TextFunc: func() string { return locales.HomeOtherLocation(cx) }, Icon: lucide.FolderPlus, OnSelect: func() { app.NewWorkspaceOpen.Set(true) }},
-			ui.MenuItem{TestID: "home-project-manage", TextFunc: func() string { return locales.HomeManageProjects(cx) }, Icon: lucide.Settings2, OnSelect: func() { app.OpenProjects(state.ProjectsTabList) }},
 		},
 	}
 }

@@ -3943,6 +3943,24 @@ homeDispatch:
   message: "派发"
 homeDispatchStay:
   message: "派发并留在主页"
+homeProjectSearch:
+  message: "搜索项目、所有者、路径或分支"
+homeGroupOwner:
+  message: "按仓库所有者分组"
+homeOtherProjects:
+  message: "其他项目"
+homeNoProjects:
+  message: "没有匹配的项目"
+homeDraft:
+  message: "草稿"
+homeBranchSearch:
+  message: "搜索本地分支"
+homeBranchDefault:
+  message: "默认分支"
+homeNoBranches:
+  message: "没有匹配的本地分支"
+homeProjectTools:
+  message: "项目工具"
 homeProject:
   message: "项目"
 homeHost:
