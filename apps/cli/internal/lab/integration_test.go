@@ -109,6 +109,11 @@ func TestDevelopmentHandoff(t *testing.T) {
 	if err = l.prepare(ctx, "original"); err == nil || l.Groups["original"].Move != nil {
 		t.Fatal("moved a running script")
 	}
+	results, err := l.syncGroups(ctx)
+	require(err)
+	if len(results) != 2 || results[1].State != "busy" || l.Groups["original"].Move != nil {
+		t.Fatalf("automatic migration ignored the running task: %+v", results)
+	}
 	require(cl.StopScriptRun(ctx, run))
 	wait(cl, l.Groups["original"].Child.ID)
 	cl.Close()

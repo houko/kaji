@@ -118,6 +118,7 @@ func (l *Lab) report(ctx context.Context, name string) error {
 		}
 		r.Delivered = true
 		if err = l.save(); err != nil {
+			r.Delivered = false
 			return err
 		}
 	}

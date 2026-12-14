@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"time"
 
@@ -19,16 +20,33 @@ func Command() *cobra.Command {
 	cmd := &cobra.Command{Use: "lab", Short: "Manage isolated, local-only Kaji development releases"}
 	var base string
 	cmd.PersistentFlags().StringVar(&base, "root", "", "Parent of the isolated development channel")
+	location := func() (string, error) {
+		if base == "" {
+			home, err := os.UserConfigDir()
+			if err != nil {
+				return "", err
+			}
+			base = filepath.Join(home, "KajiLab")
+		}
+		return os.Hostname()
+	}
+	var follow bool
+	var interval time.Duration
+	watcher := &cobra.Command{Use: "watch", Short: "Reconcile idle task groups until interrupted", Args: cobra.NoArgs, RunE: func(c *cobra.Command, args []string) error {
+		machine, err := location()
+		if err != nil {
+			return err
+		}
+		ctx, cancel := signal.NotifyContext(c.Context(), os.Interrupt)
+		defer cancel()
+		return watch(ctx, base, machine, follow, interval, c.OutOrStdout())
+	}}
+	watcher.Flags().DurationVar(&interval, "interval", 10*time.Second, "Time between passes")
+	watcher.Flags().BoolVar(&follow, "follow-latest", false, "Trust and trial each new local lab pack automatically, including the latest on disk")
+	cmd.AddCommand(watcher)
 	add := func(use, help string, n int, run func(context.Context, *Lab, []string) (any, error)) *cobra.Command {
 		sub := &cobra.Command{Use: use, Short: help, Args: cobra.ExactArgs(n), RunE: func(c *cobra.Command, args []string) error {
-			if base == "" {
-				home, err := os.UserConfigDir()
-				if err != nil {
-					return err
-				}
-				base = filepath.Join(home, "KajiLab")
-			}
-			machine, err := os.Hostname()
+			machine, err := location()
 			if err != nil {
 				return err
 			}
@@ -40,18 +58,17 @@ func Command() *cobra.Command {
 			ctx, cancel := context.WithTimeout(c.Context(), 15*time.Minute)
 			defer cancel()
 			v, err := run(ctx, l, args)
-			if err != nil {
-				return err
+			if v != nil && (err == nil || c.Name() == "sync") {
+				return errors.Join(err, json.NewEncoder(c.OutOrStdout()).Encode(v))
 			}
-			if v != nil {
-				return json.NewEncoder(c.OutOrStdout()).Encode(v)
-			}
-			return nil
+			return err
 		}}
 		cmd.AddCommand(sub)
 		return sub
 	}
 	add("pack REVISION", "Build both executables from a local Git commit and return their approval digest", 1, func(ctx context.Context, l *Lab, args []string) (any, error) {
+		// Packing only publishes immutable files and an atomic latest pointer. Leave the task registry available during compilation.
+		l.lock.Release()
 		id, err := l.pack(ctx, args[0])
 		if err != nil {
 			return nil, err
@@ -62,6 +79,17 @@ func Command() *cobra.Command {
 	add("activate APPROVED_DIGEST", "Trial the approved build and use it for new groups", 1, func(ctx context.Context, l *Lab, args []string) (any, error) {
 		err := l.activate(ctx, args[0])
 		return l.Active, err
+	})
+	add("sync", "Move idle groups to the active release and replay pending receipts", 0, func(ctx context.Context, l *Lab, args []string) (any, error) {
+		rows, err := l.syncGroups(ctx)
+		return syncResult{l.Active, l.Failed, rows}, err
+	})
+	add("rollback", "Trial the previous build and make it active for new groups", 0, func(ctx context.Context, l *Lab, args []string) (any, error) {
+		err := l.rollback(ctx)
+		return l.Active, err
+	})
+	add("retest GROUP APPROVED_DIGEST CHANGE", "Activate a build, transfer this group and repeat its original failed command", 3, func(ctx context.Context, l *Lab, args []string) (any, error) {
+		return nil, l.retest(ctx, args[0], args[1], args[2])
 	})
 	add("status", "Show this machine's current release and task group receipts", 0, func(_ context.Context, l *Lab, _ []string) (any, error) { return l.registry, nil })
 	add("run GROUP DIRECTORY PROVIDER PROMPT", "Create an isolated group on the active version, or resume the same request", 4, func(ctx context.Context, l *Lab, args []string) (any, error) {
@@ -94,31 +122,7 @@ func Command() *cobra.Command {
 	sub.Args = cobra.MinimumNArgs(4)
 	add("report GROUP", "Retry the saved check receipt without running its command again", 1, func(ctx context.Context, l *Lab, args []string) (any, error) { return nil, l.report(ctx, args[0]) })
 	add("stop GROUP", "Stop an idle development daemon without removing its home", 1, func(ctx context.Context, l *Lab, args []string) (any, error) {
-		name := args[0]
-		g := l.Groups[name]
-		if g == nil || g.Move != nil {
-			return nil, errors.New("expected a committed group")
-		}
-		inst, ok, err := control.Find(l.home(name))
-		if err != nil || !ok {
-			return nil, err
-		}
-		m, err := l.verify(g.Owner)
-		if err != nil {
-			return nil, err
-		}
-		if !l.owns(inst, g.Owner, m) {
-			return nil, errors.New("wrong daemon version")
-		}
-		cl, err := connect(ctx, inst)
-		if err != nil {
-			return nil, err
-		}
-		defer cl.Close()
-		if _, err = freeze(ctx, cl); err != nil {
-			return nil, err
-		}
-		return nil, shutdown(l.home(name), true)
+		return nil, l.stop(ctx, args[0])
 	})
 	add("open GROUP", "Launch this group's desktop and server with separate development storage", 1, func(ctx context.Context, l *Lab, args []string) (any, error) {
 		name := args[0]
