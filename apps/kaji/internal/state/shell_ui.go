@@ -106,6 +106,7 @@ type ShellUIState struct {
 	KeymapNoticeSeen *core.Persisted[bool]
 	// HiddenProvenance lists the sidebar provenance filters that are on (SidebarHide*).
 	HiddenProvenance *core.Persisted[[]string]
+	completions      *core.Persisted[map[string]string]
 
 	// Sidebar multi-select (Paseo sidebar-selection): Shift-click enters select mode, Cmd/Ctrl-click toggles, Shift-click selects a range from the anchor.
 	SelectedWorkspaceIDs *core.Signal[[]string]
@@ -192,11 +193,12 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		app:                       app,
 		SidebarGrouping:           core.NewPersisted(cx, "kaji.sidebarGrouping", SidebarGroupStatus, core.PersistOptions{}),
 		SidebarNested:             core.NewPersisted(cx, "kaji.sidebarNested", true, core.PersistOptions{}),
-		SidebarShowBranch:         core.NewPersisted(cx, "kaji.sidebarShowBranch", false, core.PersistOptions{}),
+		SidebarShowBranch:         core.NewPersisted(cx, "kaji.sidebarShowBranch", true, core.PersistOptions{}),
 		SidebarShowSource:         core.NewPersisted(cx, "kaji.sidebarShowSource", false, core.PersistOptions{}),
 		SidebarMigrated:           core.NewPersisted(cx, "kaji.sidebarMigrated", false, core.PersistOptions{}),
 		SidebarProjectHint:        core.NewPersisted(cx, "kaji.sidebarProjectHint", false, core.PersistOptions{}),
 		CollapsedSections:         core.NewPersisted(cx, "kaji.sidebarCollapsed", []string(nil), core.PersistOptions{}),
+		completions:               core.NewPersisted(cx, "kaji.completed", map[string]string{}, core.PersistOptions{}),
 		HiddenProvenance:          core.NewPersisted(cx, "kaji.sidebarHiddenProvenance", []string(nil), core.PersistOptions{}),
 		ThemeVariant:              core.NewPersisted(cx, "kaji.themeVariant", "", core.PersistOptions{}),
 		ShortcutOverrides:         core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{}),

@@ -1766,6 +1766,10 @@ func (s *AppState) resolvePermission(agentID, permID string, dec protocol.Permis
 		}, agentID)
 		return
 	}
+	s.resolveLocalPermission(agentID, permID, dec, message)
+}
+func (s *AppState) resolveLocalPermission(agentID, permID string, dec protocol.PermissionDecision, message string) {
+	req := protocol.PermissionResponseRequest{AgentID: agentID, PermissionID: permID, Decision: dec, Message: message}
 	cl := s.Client()
 	if cl == nil {
 		return

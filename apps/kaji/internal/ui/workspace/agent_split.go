@@ -140,6 +140,7 @@ func agentSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 						// Focus anywhere in the composer makes the split the focused chat pane; the composer shortcuts follow its editor's focus, as in chatPane.
 						OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneSplit) },
 						Children: []core.Node{
+							chatRecipient(cx, app, agentID, "split"),
 							core.Show{
 								When: composerFocused.Get,
 								Then: func(cx *core.Scope) core.Node {
@@ -278,4 +279,23 @@ func splitDropTarget(cx *core.Scope, app *state.AppState, pane func() state.Pane
 			}
 		},
 	}
+}
+
+// chatRecipient identifies the destination beside each send control when two chats are visible.
+func chatRecipient(cx *core.Scope, app *state.AppState, id func() string, pane string) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.Show{When: app.AgentSplitVisible, Then: func(cx *core.Scope) core.Node {
+		return core.Text{TestID: "recipient-" + pane, ContentFunc: func() string {
+			a := app.Agent(id())
+			if a == nil {
+				return locales.AgentNew(cx)
+			}
+			for _, w := range app.Workspaces.Get() {
+				if w.ID == a.WorkspaceID {
+					return w.Title + " / " + nonEmpty(a.Title, a.ID)
+				}
+			}
+			return nonEmpty(a.Title, a.ID)
+		}, MaxLines: 1, Style: core.Style{FontSize: 12, Margin: core.Edges{Bottom: 4}}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }}
+	}}
 }

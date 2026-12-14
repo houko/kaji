@@ -274,6 +274,13 @@ func HomeView(sections []SidebarSection, ranking []RankedWorkspace, agents []pro
 			}
 			wsID := row.Workspace.ID
 			cards := decisionCards(wsID, hostAgents)
+			for i := range cards {
+				cards[i].HostID = row.HostID
+				if row.HostID != "" {
+					cards[i].ServerID = remote[row.HostID].ServerID
+					cards[i].Key = RemoteHostKey(row.HostID, cards[i].Key)
+				}
+			}
 			if len(cards) > 0 && sec.Key == HomeNeedsYou {
 				row.Card, row.HasCard, row.Agent = cards[0], true, cards[0].Agent
 				seen := map[string]bool{cards[0].Agent.ID: true}
@@ -426,7 +433,14 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 	}, nil)
 	h.Sections = core.NewMemoFunc(cx, func() []HomeSectionView {
 		sections, expanded := FilterHomeSections(h.sections(), h.expanded.Get(), h.Filter.Get())
-		return HomeView(sections, h.ranking.Get(), s.Agents.Get(), s.RemoteAgents.Get(), expanded)
+		view := HomeView(sections, h.ranking.Get(), s.Agents.Get(), s.RemoteAgents.Get(), expanded)
+		host := s.ActiveHostID.Get()
+		for _, sec := range view {
+			for i := range sec.Rows {
+				sec.Rows[i].Card.Origin = host
+			}
+		}
+		return view
 	}, nil)
 	cx.Effect(func() {
 		if !s.HomeShown() {
@@ -505,7 +519,11 @@ func (h *HomeState) sections() []SidebarSection {
 }
 
 func (h *HomeState) freshSections() []SidebarSection {
-	return HomeSections(h.ranking.Get())
+	ranked := h.ranking.Get()
+	if h.app.Shell != nil {
+		ranked = slices.DeleteFunc(slices.Clone(ranked), func(r RankedWorkspace) bool { return r.HostID == "" && h.app.Shell.IsCompleted(r.Workspace.ID) })
+	}
+	return HomeSections(ranked)
 }
 
 // ScopeHosts narrows the hosts a ranking takes to host filter filter (HomeState.HostFilter): whether it takes the active host active, and which remote hosts. An empty filter, or one that names no host, takes them all.
@@ -784,8 +802,7 @@ func (h *HomeState) Reply(text string) bool {
 		return false
 	}
 	if r.HasCard && r.Card.Kind == SlotPermission {
-		app.DenyPermission(r.Agent.ID, r.Card.Permission.ID, text)
-		return true
+		return app.DecidePermission(r.Card, protocol.PermissionDeny, text)
 	}
 	agentID := r.Agent.ID
 	go app.sendAgentMessage(agentID, text, nil, newClientMessageID(), func(err error) {

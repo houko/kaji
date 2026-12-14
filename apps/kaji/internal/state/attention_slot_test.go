@@ -80,6 +80,7 @@ func TestAttentionSlotDenyWithReasonOnlyForPermissions(t *testing.T) {
 		t.Fatal("a question card leaves the composer's text a prompt")
 	}
 	p := testSlot([]SlotCard{{Key: "permission:p", Kind: SlotPermission, Agent: protocol.AgentSnapshot{ID: "a"}, Permission: protocol.AgentPermissionRequest{ID: "p"}}})
+	p.app.Agents.Set([]protocol.AgentSnapshot{{ID: "a", PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p"}}}})
 	if !p.DeniesOnSend() {
 		t.Fatal("a permission card denies on send")
 	}

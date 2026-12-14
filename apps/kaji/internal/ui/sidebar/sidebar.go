@@ -480,7 +480,9 @@ func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	return core.Show{
-		When: func() bool { return sh.SidebarShowBranch.Get() || sh.SidebarShowSource.Get() },
+		When: func() bool {
+			return sh.SidebarShowBranch.Get() || sh.SidebarShowSource.Get() || len(app.Hosts.Get()) > 1 || len(app.HubHosts.Get()) > 0
+		},
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(0)},
@@ -489,6 +491,9 @@ func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 						When: sh.SidebarShowSource.Get,
 						Then: func(cx *core.Scope) core.Node { return provenanceBadge(cx, app, item) },
 					},
+					core.Show{When: func() bool { return len(app.Hosts.Get()) > 1 || len(app.HubHosts.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
+						return core.Text{TestID: "ws-owner-" + item().ID, ContentFunc: app.ActiveHostName, MaxLines: 1, Style: core.Style{FontSize: 11, MaxWidth: core.Pt(88)}, StyleFunc: ui.Colored(colors.Muted)}
+					}},
 					core.Show{
 						When: sh.SidebarShowBranch.Get,
 						Then: func(cx *core.Scope) core.Node {
@@ -553,6 +558,9 @@ func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 	now := usageview.MinuteClock(cx)
 	text := func() string {
 		w := item()
+		if !w.Archived && app.Shell.IsCompleted(w.ID) {
+			return locales.InboxDone(cx)
+		}
 		switch kind() {
 		case state.AttentionPermission:
 			return locales.SidebarStatusApproval(cx)
@@ -622,10 +630,22 @@ func rowMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 			When: active,
 			Then: func(cx *core.Scope) core.Node {
 				return ui.MenuItem{
-					TestID:   "ws-menu-done-" + item().ID,
-					TextFunc: func() string { return locales.InboxMarkDone(cx) },
+					TestID: "ws-menu-done-" + item().ID,
+					TextFunc: func() string {
+						if sh.IsCompleted(item().ID) {
+							return locales.DiffNoteReopen(cx)
+						}
+						return locales.InboxMarkDone(cx)
+					},
+					Disabled: func() bool { return !sh.IsCompleted(item().ID) && !sh.CanComplete(item().ID) },
 					Icon:     lucide.Check,
-					OnSelect: func() { sh.DoneWorkspace(item().ID) },
+					OnSelect: func() {
+						if sh.IsCompleted(item().ID) {
+							sh.ReopenTask(item().ID)
+							return
+						}
+						sh.DoneWorkspace(item().ID)
+					},
 				}
 			},
 		},

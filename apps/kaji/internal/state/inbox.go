@@ -11,7 +11,7 @@ import (
 	"github.com/yldm/kaji/packages/protocol"
 )
 
-// Sections of the sidebar's status list, in the order it shows them (Cindy task inbox, split by the attention ranking): Drafts are workspaces nothing was started in yet, Pinned the ones the user pinned, Needs you waits on a permission or an answer, Failed on a look at an error or a usage limit, Ready holds finished work until the user marks it Done, Working is the agent's or an automation's move, Snoozed waits for its wake time, Done is archived.
+// Sections of the sidebar's status list, in the order it shows them (Cindy task inbox, split by the attention ranking): Drafts are workspaces nothing was started in yet, Pinned the ones the user pinned, Needs you waits on a permission or an answer, Failed on a look at an error or a usage limit, Ready holds finished work until the user marks it Done, Working is the agent's or an automation's move, Snoozed waits for its wake time, Done holds completed and archived workspaces.
 const (
 	InboxDrafts   = "drafts"
 	InboxPinned   = "pinned"
@@ -118,6 +118,7 @@ type InboxInput struct {
 	Workspaces []protocol.Workspace
 	Agents     []protocol.AgentSnapshot
 	Automated  map[string]bool
+	Completed  map[string]bool
 	Query      string
 	LabelID    string
 	Now        time.Time
@@ -147,7 +148,7 @@ func BuildInbox(in InboxInput) []SidebarSection {
 		automated := in.Automated[w.ID]
 		sec := InboxDone
 		switch {
-		case w.Archived:
+		case w.Archived || in.Completed[w.ID]:
 		case r.Kind == AttentionSnoozed:
 			sec = InboxSnoozed
 		case w.Pinned:
@@ -454,43 +455,8 @@ func (sh *ShellUIState) inboxNeedsOrder() []string {
 	return ids
 }
 
-// DoneWorkspace is the inbox's Done: it archives the workspace, or only marks it read while an automation still works on it, and when it was the open workspace opens the next Needs you row in visible order (the previous one when it was last, the new workspace page when none is left) and closes its tab. A workspace whose archive needs confirmation (uncommitted changes, unpushed work) goes through the usual archive confirmation instead, which leaves it open if the user cancels.
-func (sh *ShellUIState) DoneWorkspace(wsID string) {
-	app := sh.app
-	var target *protocol.Workspace
-	for _, w := range app.Workspaces.GetUntracked() {
-		if w.ID == wsID {
-			cp := w
-			target = &cp
-		}
-	}
-	if target == nil {
-		return
-	}
-	needs := sh.untrackedNeedsOrder()
-	automated := sh.automatedUntracked()[wsID]
-	open := app.ActiveNav.GetUntracked() == NavWorkspace && app.SelectedWorkspaceID.GetUntracked() == wsID
-	if automated {
-		if next := NextAfterDone(needs, wsID); open && next != "" {
-			app.SelectWorkspace(next)
-		}
-		app.MarkWorkspaceRead(wsID)
-		return
-	}
-	if (target.CheckoutStatus != nil && target.CheckoutStatus.Dirty) || WorkspaceArchiveRisk(*target).Risky() {
-		app.ArchiveConfirmWS.Set(target)
-		return
-	}
-	if open {
-		if next := NextAfterDone(needs, wsID); next != "" {
-			app.SelectWorkspace(next)
-		} else {
-			app.SelectedWorkspaceID.Set("")
-		}
-		app.CloseWorkspaceTab(wsID)
-	}
-	sh.ArchiveWorkspacesNow([]protocol.Workspace{*target}, false)
-}
+// DoneWorkspace completes a settled task and selects the adjacent pending workspace.
+func (sh *ShellUIState) DoneWorkspace(wsID string) { sh.DoneWorkspaces([]string{wsID}) }
 
 // DoneAndNext is Done on the open workspace followed by OpenAttention on the workspace Done opens next, the next one that needs the user (workspace.done_next). It reports false when no workspace is open.
 func (sh *ShellUIState) DoneAndNext() bool {
@@ -527,19 +493,21 @@ func (sh *ShellUIState) InboxSections() []SidebarSection {
 	app := sh.app
 	agents := app.Agents.Get()
 	hidden := sh.HiddenProvenance.Get()
+	completed := map[string]bool{}
 	var shown []protocol.Workspace
 	for _, w := range app.Workspaces.Get() {
 		if !workspaceHiddenByProvenance(w, agents, hidden) {
 			shown = append(shown, w)
+			completed[w.ID] = sh.IsCompleted(w.ID)
 		}
 	}
 	return BuildInbox(InboxInput{
-		Workspaces: shown,
-		Agents:     app.Agents.Get(),
-		Automated:  AutomatedWorkspaces(app.Schedules.Get(), sh.ChangeRequestWatches.Get(), app.Agents.Get()),
-		Query:      app.SidebarFilter.Get(),
-		LabelID:    app.SelectedLabelID.Get(),
-		Now:        time.Now(),
+		Workspaces: shown, Completed: completed,
+		Agents:    app.Agents.Get(),
+		Automated: AutomatedWorkspaces(app.Schedules.Get(), sh.ChangeRequestWatches.Get(), app.Agents.Get()),
+		Query:     app.SidebarFilter.Get(),
+		LabelID:   app.SelectedLabelID.Get(),
+		Now:       time.Now(),
 	})
 }
 
