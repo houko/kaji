@@ -97,6 +97,9 @@ func (m Manager) check(sel Selection, t Target) (string, error) {
 }
 
 func (m Manager) next(sel Selection, t Target, exe string) (Selection, error) {
+	if sel.Current.ID == t.ID {
+		return sel, nil
+	}
 	if sel.Current.ID == "" {
 		sum, err := devrelease.Digest(exe)
 		if err != nil {

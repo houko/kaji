@@ -25,6 +25,9 @@ func TestFirstRollbackVerifiesOriginal(t *testing.T) {
 	if path, err := m.check(first, first.Previous); err != nil || path != original {
 		t.Fatalf("%q: %v", path, err)
 	}
+	if repeated, err := m.next(first, first.Current, ""); err != nil || repeated != first {
+		t.Fatalf("repeated build lost the original rollback target: %+v %v", repeated, err)
+	}
 	second, err := m.next(first, Target{ID: "second"}, "")
 	if err != nil || second.Previous.ID != "first" || second.Base != first.Base {
 		t.Fatalf("%+v: %v", second, err)
