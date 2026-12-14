@@ -334,3 +334,48 @@ func TestResolveGroupAddress(t *testing.T) {
 		t.Fatal("group addresses need an agent caller")
 	}
 }
+
+func TestReorderWaitingPrompts(t *testing.T) {
+	mgr, sp, _ := newOrchestrationManager(t)
+	a, err := mgr.Create(protocol.CreateAgentRequest{Cwd: t.TempDir(), Config: protocol.AgentConfig{Provider: "scripted"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp.gate(a.ID)
+	defer func() { sp.release(a.ID); waitSettled(t, mgr, a.ID) }()
+	send := func(text string) {
+		t.Helper()
+		if _, err := mgr.SendMessage(protocol.SendAgentMessageRequest{AgentID: a.ID, Text: text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send("working")
+	waitStarted(t, sp, a.ID)
+	send("first")
+	send("second")
+	snap, ok := mgr.Get(a.ID)
+	if !ok || len(snap.QueuedMessages) != 2 {
+		t.Fatalf("queue: %v", snap.QueuedMessages)
+	}
+	ids := queueIDs(snap)
+	req := protocol.QueueReorderRequest{AgentID: a.ID, ExpectedIDs: ids, MessageIDs: []string{ids[1], ids[0]}}
+	moved, err := mgr.ReorderQueue(req)
+	if err != nil || moved.QueuedMessages[0].ID != ids[1] || moved.ActiveTurnID != snap.ActiveTurnID {
+		t.Fatalf("reorder: %v %v", moved.QueuedMessages, err)
+	}
+	var changed *QueueChangedError
+	if _, err = mgr.ReorderQueue(req); !errors.As(err, &changed) {
+		t.Fatalf("stale reorder: %v", err)
+	}
+	send("third")
+	if _, err = mgr.ReorderQueue(protocol.QueueReorderRequest{AgentID: a.ID, ExpectedIDs: req.MessageIDs, MessageIDs: ids}); !errors.As(err, &changed) {
+		t.Fatalf("stale append: %v", err)
+	}
+	if _, err = mgr.RemoveQueuedMessage(a.ID, ids[1]); err != nil {
+		t.Fatal(err)
+	}
+	latest, err := mgr.ReorderQueuedMessages(a.ID, []string{ids[1], ids[0], ids[0]})
+	if err != nil || len(latest.QueuedMessages) != 2 || latest.QueuedMessages[0].ID != ids[0] || latest.QueuedMessages[1].Text != "third" {
+		t.Fatalf("old client: %v %v", latest.QueuedMessages, err)
+	}
+}

@@ -45,7 +45,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 	case protocol.MsgAgentQueueReorderReq:
 		var req protocol.QueueReorderRequest
 		_ = json.Unmarshal(sm.Data, &req)
-		ag, err := d.agents.ReorderQueuedMessages(req.AgentID, req.MessageIDs)
+		ag, err := d.agents.ReorderQueue(req)
 		d.sendSessionReply(client, protocol.MsgAgentQueueReorderResp, sm.RequestID, ag, err)
 		return true
 

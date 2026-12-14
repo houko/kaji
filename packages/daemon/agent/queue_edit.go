@@ -109,8 +109,9 @@ func (m *Manager) editQueue(agentID string, fn func(snap protocol.AgentSnapshot)
 		la.mu.Unlock()
 		return protocol.AgentSnapshot{}, err
 	}
-	la.snap.QueuedMessages = next
-	saved, err := m.store.SaveAgent(la.snap)
+	candidate := la.snap
+	candidate.QueuedMessages = next
+	saved, err := m.store.SaveAgent(candidate)
 	if err == nil {
 		la.snap = saved
 	}
