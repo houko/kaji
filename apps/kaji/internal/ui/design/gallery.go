@@ -42,14 +42,16 @@ type gallery struct {
 	paths         *core.Signal[[]string]
 	html, problem *core.Signal[string]
 	refresh       func()
+	refreshing    *core.Signal[bool]
 }
 
 func observe(cx *core.Scope, app *state.AppState, draft *state.DesignDraft, cwd string) gallery {
 	reload := core.NewSignal(cx, 0)
-	g := gallery{
+	busy := core.NewSignal(cx, false)
+	g := gallery{refreshing: busy,
 		paths: core.NewSignalFunc(cx, []string(nil), slices.Equal[[]string]),
 		html:  core.NewSignal(cx, ""), problem: core.NewSignal(cx, ""),
-		refresh: func() { reload.Set(reload.GetUntracked() + 1) },
+		refresh: func() { busy.Set(true); reload.Set(reload.GetUntracked() + 1) },
 	}
 	status := core.NewMemo(cx, func() protocol.AgentStatus {
 		if a := app.SelectedAgent(); a != nil {
@@ -76,6 +78,7 @@ func observe(cx *core.Scope, app *state.AppState, draft *state.DesignDraft, cwd 
 		}
 		cl := app.Client()
 		if cl == nil {
+			busy.Set(false)
 			g.problem.Set(locales.DaemonNotConnected(cx))
 			return
 		}
@@ -93,6 +96,7 @@ func observe(cx *core.Scope, app *state.AppState, draft *state.DesignDraft, cwd 
 				if ctx.Err() != nil || draft.Source.GetUntracked() != source || draft.Pending.GetUntracked() != pending {
 					return
 				}
+				busy.Set(false)
 				if err != nil {
 					g.problem.Set(err.Error())
 					return

@@ -961,7 +961,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 					Else: func(cx *core.Scope) core.Node {
 						return core.Each(app.HubHosts.Get, func(h protocol.ConnectedHost) string { return h.ID },
 							func(cx *core.Scope, item func() protocol.ConnectedHost, _ func() int) core.Node {
-								return core.View{
+								return settingItem(cx, app, "hosts.target-"+item().ID, core.View{
 									TestID: "hub-host-row-" + item().Name,
 									Children: []core.Node{
 										ui.FormRow{
@@ -999,7 +999,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 											},
 										},
 									},
-								}
+								})
 							})
 					},
 				},

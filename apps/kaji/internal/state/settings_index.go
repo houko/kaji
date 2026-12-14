@@ -278,3 +278,15 @@ func (s *AppState) highlightSetting(id string) {
 		}
 	})
 }
+
+// OpenHostSettings reveals the offline machine without switching the current connection or composer.
+func (s *AppState) OpenHostSettings(host string) {
+	section := SettingsHosts
+	if remote, ok := s.RemoteAgents.GetUntracked()[host]; ok && remote.Hub {
+		section = SettingsTunnels
+	}
+	s.OpenSetting(section)
+	if host != "" {
+		s.highlightSetting("hosts.target-" + host)
+	}
+}
