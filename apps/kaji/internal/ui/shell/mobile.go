@@ -72,6 +72,7 @@ func mobileTabShell(cx *core.Scope, app *state.AppState, isCompact func() bool, 
 				}
 				return core.View{Style: fill, Children: []core.Node{
 					core.Show{When: sh.MoreOpen.Get, Then: func(cx *core.Scope) core.Node { return screens.MoreScreen(cx, app) }},
+					dest(state.NavStudio, screens.StudioScreen),
 					dest(state.NavFleet, screens.FleetScreen),
 					dest(state.NavAutomations, screens.AutomationsScreen),
 					dest(state.NavProjects, screens.ProjectsScreen),

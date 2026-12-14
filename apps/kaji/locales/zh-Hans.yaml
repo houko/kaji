@@ -1438,6 +1438,72 @@ chatFilesAttached:
   message: "{count, plural, other {已添加 # 个附件}}"
 chatDropFilesHint:
   message: 图片与源码文件将自动上传并附加到当前智能体对话
+navStudio:
+  message: "CEO 工作室"
+studioProduct:
+  message: "产品室"
+studioEngineering:
+  message: "研发室"
+studioLaunch:
+  message: "发布室"
+studioPitch:
+  message: "我们要为谁解决什么问题？给我一个想法，我来组队。"
+studioBuild:
+  message: "这次要做什么？我来拆任务、招人并检查成果。"
+studioShip:
+  message: "上线前必须保证什么？我来组织测试和准备发布说明。"
+studioHint:
+  message: "点击地面行走，点击员工交流，点击电梯切换房间。"
+studioSeats:
+  message: "招聘上限"
+studioBrief:
+  message: "描述产品目标或提出修改要求"
+studioAssign:
+  message: "委派团队"
+studioPractice:
+  message: "练习目录"
+studioDemo:
+  message: "演示团队 · 仅模拟工作"
+studioReal:
+  message: "真实员工沿用负责人的权限，可能产生模型费用。"
+studioHire:
+  message: "委派时聘用"
+studioContinue:
+  message: "沿用当前工作区"
+studioNew:
+  message: "新产品"
+studioPlanning:
+  message: "正在招聘"
+studioWorking:
+  message: "制作中"
+studioReviewing:
+  message: "负责人复核中"
+studioReview:
+  message: "等待 CEO 验收"
+studioStopped:
+  message: "已停止"
+studioAccepted:
+  message: "已验收"
+studioAccept:
+  message: "验收里程碑"
+studioTalk:
+  message: "与员工交谈"
+studioStop:
+  message: "停止任务"
+studioHistory:
+  message: "里程碑"
+studioTrophy:
+  message: "产品达成 · 三个房间的里程碑均已验收"
+studioDesk:
+  message: "团队工位"
+studioFolder:
+  message: "直接在选中目录工作"
+studioTree:
+  message: "新建独立工作树"
+studioWaiting:
+  message: "等待交接"
+studioEmpty:
+  message: "委派第一个任务，开启公司的第一段历程。"
 navFleet:
   message: 智能体调度
 navHome:

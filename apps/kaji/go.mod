@@ -9,6 +9,7 @@ require (
 	github.com/elastic/go-freelru v0.16.0
 	github.com/google/uuid v1.6.0
 	github.com/modelcontextprotocol/go-sdk v1.9.0
+	github.com/nsgo-dev/game v0.5.4
 	github.com/nsgo-dev/nsgo v0.6.1-nightly.20261213.0.20261214025002-f55a62579854
 	github.com/nsgo-dev/nsgo-diagram v0.0.0-20261203130021-0ab7cd224942
 	github.com/nsgo-dev/nsgo-formula v0.0.0-20261203155912-c36a288be739
@@ -51,6 +52,7 @@ require (
 	github.com/go-vgo/robotgo v1.3.9 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/google/licenseclassifier/v2 v2.0.0 // indirect
+	github.com/hschendel/stl v1.0.5 // indirect
 	github.com/jezek/xgb v1.3.1 // indirect
 	github.com/jezek/xgbutil v0.0.0-20260124183602-9fd151d6a51a // indirect
 	github.com/joho/godotenv v1.5.1 // indirect
@@ -73,6 +75,7 @@ require (
 	github.com/tailscale/win v0.0.0-20260619195133-2d76c33a64c1 // indirect
 	github.com/tklauser/go-sysconf v0.4.0 // indirect
 	github.com/tklauser/numcpus v0.12.0 // indirect
+	github.com/udhos/gwob v1.1.0 // indirect
 	github.com/vcaesar/keycode v0.20.0 // indirect
 	github.com/xhit/go-str2duration/v2 v2.2.0 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
@@ -83,7 +86,7 @@ require (
 	golang.org/x/exp v0.0.0-20261109185158-a52e3aef5920 // indirect
 	golang.org/x/image v0.48.0 // indirect
 	golang.org/x/mod v0.43.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect

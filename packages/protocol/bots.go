@@ -420,6 +420,7 @@ type BotItemComment struct {
 
 // BotItem represents a tracked unit of work owned by a bot or bot group.
 type BotItem struct {
+	Studio           *StudioMission   `json:"studio,omitempty"`
 	ID               string           `json:"id"`
 	Number           int              `json:"number"`
 	BotID            string           `json:"botId"`

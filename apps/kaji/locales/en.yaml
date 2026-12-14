@@ -1451,6 +1451,72 @@ chatFilesAttached:
   message: "{count, plural, one {Attached # file} other {Attached # files}}"
 chatDropFilesHint:
   message: Images and source files will be uploaded to the active agent
+navStudio:
+  message: "CEO Studio"
+studioProduct:
+  message: "Product"
+studioEngineering:
+  message: "Engineering"
+studioLaunch:
+  message: "Launch"
+studioPitch:
+  message: "Who are we building for? Give me an idea and I’ll find the right team."
+studioBuild:
+  message: "What should we build? I’ll split the work and check the result."
+studioShip:
+  message: "What must work before release? I’ll organize testing and prepare release notes."
+studioHint:
+  message: "Tap the floor to walk, a teammate to talk or the lift to change rooms."
+studioSeats:
+  message: "Hiring limit"
+studioBrief:
+  message: "Describe a product or request a revision"
+studioAssign:
+  message: "Commission team"
+studioPractice:
+  message: "Practice folder"
+studioDemo:
+  message: "Demo team · simulated work only"
+studioReal:
+  message: "Live agents use the lead’s permissions and may incur provider charges."
+studioHire:
+  message: "Hire on dispatch"
+studioContinue:
+  message: "Continue in this workspace"
+studioNew:
+  message: "New product"
+studioPlanning:
+  message: "Recruiting"
+studioWorking:
+  message: "In production"
+studioReviewing:
+  message: "Lead review"
+studioReview:
+  message: "CEO review"
+studioStopped:
+  message: "Stopped"
+studioAccepted:
+  message: "Accepted"
+studioAccept:
+  message: "Accept milestone"
+studioTalk:
+  message: "Talk to employee"
+studioStop:
+  message: "Stop assignment"
+studioHistory:
+  message: "Milestones"
+studioTrophy:
+  message: "Product complete · All three milestones accepted"
+studioDesk:
+  message: "Team desk"
+studioFolder:
+  message: "Works in the selected folder"
+studioTree:
+  message: "New isolated worktree"
+studioWaiting:
+  message: "Waiting for handoff"
+studioEmpty:
+  message: "Your first commission starts the company timeline."
 navFleet:
   message: Agent Fleet
 navHome:

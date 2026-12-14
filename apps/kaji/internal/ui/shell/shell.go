@@ -394,6 +394,9 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavWorkspace && app.SelectedWorkspaceID.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 				return workspace.View{App: app, IsCompact: isCompact.Get, ExplorerSheet: explorerSheet.Get}
 			}},
+			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavStudio }, Then: func(cx *core.Scope) core.Node {
+				return screens.StudioScreen(cx, app)
+			}},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavFleet }, Then: func(cx *core.Scope) core.Node {
 				return screens.FleetScreen(cx, app)
 			}},

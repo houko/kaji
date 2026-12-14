@@ -4,6 +4,17 @@ Kaji is a cross-platform native refactor of [Paseo](https://github.com/getpaseo/
 
 Run, monitor, and orchestrate local and remote AI coding agents (**Claude Code**, **Codex**, **OpenCode**, **Cursor**, **Kimi**, **Pi**, **OMP**, **Gemini CLI**, official provider plugins, custom **ACP** providers, and a built-in **Demo** agent) from a single native interface on macOS, Windows, Linux, iOS, Android, Web, and CLI.
 
+## CEO Studio
+
+Open the gamepad in the desktop sidebar or choose **Settings → CEO Studio** on a phone. You play the crowned CEO. Tap the floor to walk, an employee to see their assignment, or the lift to change rooms. The office uses [NSGo Game](https://github.com/nsgo-dev/game) with a YAML scene and a fixed-step game loop.
+
+1. Start with **Demo** to rehearse a product launch. Enter a goal such as “Design a one-screen calendar for shift workers” in Product. Set a hiring limit of one to three and commission the team.
+2. The lead chooses roles and assignments. Each hire gets a separate child agent conversation. Workers take turns in the same workspace and pass reports to the next person. Open a conversation to answer permission prompts or give feedback. The lead reviews the reports before asking for your decision.
+3. Inspect the changes, request revisions with another brief or accept the milestone for XP. Move to Engineering to build, then Launch to check the result. Accept a milestone in each room for a trophy. Acceptance records your decision without merging or publishing.
+4. Select a milestone to revisit the team. New commissions on that product use its latest handoff. Choose **New product** to start a separate workspace.
+
+Demo simulates reports and makes no product edits. For actual work, open the lead menu and select an existing Bot or hire a lead with your configured provider. Real turns can incur charges. Employees inherit the lead’s model and permission mode. New leads start in Ask mode. The practice folder is a fresh local directory, Git projects get a separate worktree, and ordinary folders are edited directly. Even a demo commission creates workspace and conversation records.
+
 ## Architecture
 
 Kaji is organized as a Go workspace (`go.work`) monorepo split into runnable apps (`apps/`) and shared libraries (`packages/`):

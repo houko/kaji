@@ -1438,6 +1438,72 @@ chatFilesAttached:
   message: "{count, plural, other {# 件のファイルを添付しました}}"
 chatDropFilesHint:
   message: 画像やソースファイルがアクティブなエージェントに添付されます
+navStudio:
+  message: "CEO スタジオ"
+studioProduct:
+  message: "企画室"
+studioEngineering:
+  message: "開発室"
+studioLaunch:
+  message: "リリース室"
+studioPitch:
+  message: "誰のどんな課題を解決しますか？アイデアに合うチームを集めます。"
+studioBuild:
+  message: "何を作りますか？仕事を分け、仲間を集めて成果を確認します。"
+studioShip:
+  message: "リリース前に何を確認しますか？テストとリリースノートを担当します。"
+studioHint:
+  message: "床を押して移動、社員を押して会話、エレベーターで部屋を移動できます。"
+studioSeats:
+  message: "採用枠"
+studioBrief:
+  message: "プロダクトの目標や修正依頼を入力"
+studioAssign:
+  message: "チームに依頼"
+studioPractice:
+  message: "練習フォルダ"
+studioDemo:
+  message: "デモチーム・模擬作業のみ"
+studioReal:
+  message: "担当者の権限で実行します。モデルの料金が発生する場合があります。"
+studioHire:
+  message: "依頼時に採用"
+studioContinue:
+  message: "このワークスペースで続行"
+studioNew:
+  message: "新規プロダクト"
+studioPlanning:
+  message: "採用中"
+studioWorking:
+  message: "制作中"
+studioReviewing:
+  message: "担当者の確認中"
+studioReview:
+  message: "CEO の確認待ち"
+studioStopped:
+  message: "停止"
+studioAccepted:
+  message: "承認済み"
+studioAccept:
+  message: "マイルストーンを承認"
+studioTalk:
+  message: "社員と話す"
+studioStop:
+  message: "依頼を停止"
+studioHistory:
+  message: "マイルストーン"
+studioTrophy:
+  message: "製品完成 · 3 部門の成果を承認済み"
+studioDesk:
+  message: "チームデスク"
+studioFolder:
+  message: "選択したフォルダで作業"
+studioTree:
+  message: "独立した作業ツリーを作成"
+studioWaiting:
+  message: "引き継ぎ待ち"
+studioEmpty:
+  message: "最初の依頼で会社の歩みが始まります。"
 navFleet:
   message: フリート
 navHome:

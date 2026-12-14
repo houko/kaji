@@ -79,6 +79,7 @@ func ToolStripe(cx *core.Scope, app *state.AppState) core.Node {
 							},
 							core.View{Style: core.Style{Width: core.Pt(23), Height: core.Pt(1), Margin: core.Symmetric(4, 0)}, StyleFunc: func() core.Style { return core.Style{Background: colors.Line()} }},
 							destination("rail-projects", lucide.FolderGit2, locales.NavProjects, state.NavProjects, ""),
+							destination("nav-studio", lucide.Gamepad2, locales.NavStudio, state.NavStudio, ""),
 							destination("nav-fleet", lucide.LayoutGrid, locales.NavFleet, state.NavFleet, "nav.fleet"),
 							destination("rail-bots", lucide.Bot, locales.BotsSectionTitle, state.NavBotHub, ""),
 							destination("nav-automations", lucide.Timer, locales.NavAutomations, state.NavAutomations, ""),

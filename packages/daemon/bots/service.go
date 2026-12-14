@@ -44,7 +44,9 @@ type Deps struct {
 // multi-bot groups, read-only Look Around suggestions, nightly memory upkeep, access control,
 // connectors, and safe bot import.
 type Service struct {
-	deps Deps
+	deps     Deps
+	studio   sync.WaitGroup
+	studioMu sync.Mutex
 
 	mu              sync.Mutex
 	stopCh          chan struct{}
@@ -78,6 +80,7 @@ func NewService(deps Deps) *Service {
 
 // Start launches the periodic scheduler for Look Around and Memory Upkeep runs.
 func (s *Service) Start() {
+	s.recoverStudio()
 	go s.backgroundLoop()
 }
 
@@ -97,6 +100,7 @@ func (s *Service) Close() {
 	if unsub != nil {
 		unsub()
 	}
+	s.studio.Wait()
 	<-s.doneCh
 }
 

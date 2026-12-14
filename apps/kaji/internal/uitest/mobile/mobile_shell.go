@@ -306,3 +306,24 @@ func MobileHomeRows(t *testing.T) {
 	app.Press("id:home-select-" + notes.Workspace.ID)
 	app.WaitForGone("id:home-surface", 3*time.Second)
 }
+
+func StudioMobile(t *testing.T) {
+	app, _, _ := startMobileShellApp(t)
+	app.WaitFor("id:tabbar", 5*time.Second)
+	fixture.PressMobileTab(app, 3)
+	app.WaitFor("id:more-studio", 3*time.Second)
+	app.Press("id:more-studio")
+	app.WaitFor("id:studio-floor", 5*time.Second)
+	for _, room := range []string{"product", "engineering", "launch"} {
+		app.Press("id:studio-room-" + room)
+		app.Type("id:studio-brief", "Calendar "+room)
+		app.Press("id:studio-assign")
+		app.WaitFor("id:studio-accept", 18*time.Second)
+		app.Press("id:studio-accept")
+		app.WaitForGone("id:studio-accept", 5*time.Second)
+	}
+	app.WaitFor("id:studio-trophy", 5*time.Second)
+	app.Screenshot("studio/phone")
+	app.Press("id:studio-reset")
+	app.WaitForGone("id:studio-trophy", 3*time.Second)
+}

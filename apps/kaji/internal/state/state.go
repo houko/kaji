@@ -37,6 +37,7 @@ const (
 	NavHome      NavSection = "home"
 	NavWorkspace NavSection = "workspace"
 	NavFleet     NavSection = "fleet"
+	NavStudio    NavSection = "studio"
 	// NavBots is the former Bots screen, kept as an alias that reads as NavHome (Canonical).
 	NavBots NavSection = "bots"
 	// NavBotHub shows the Orca Bots workspace or Bot Group screen.

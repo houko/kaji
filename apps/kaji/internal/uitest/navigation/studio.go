@@ -1,0 +1,129 @@
+//go:build !js
+
+package navigation
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+func StudioTeam(t *testing.T) {
+	app, cl, repo := startHomeTestApp(t, 1280, 840, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	app.WaitFor("id:home-surface", 5*time.Second)
+	b, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Ada", Provider: "demo", Model: "kaji-fast"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	projects, err := cl.ListProjects(ctx)
+	if err != nil || len(projects) != 1 {
+		t.Fatal("missing project", err)
+	}
+	order := protocol.StudioOrder{BotID: b.ID, Room: "engineering", Brief: "Build a tiny calendar", ProjectID: projects[0].ID, Seats: 4}
+	if _, err := cl.StudioOrder(ctx, order); err == nil {
+		t.Fatal("accepted excessive seats")
+	}
+	order.Seats = 2
+	item, err := cl.StudioOrder(ctx, order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result protocol.BotItem
+	wait := func(id string) {
+		app.WaitUntil(16*time.Second, func() bool {
+			items, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{BotID: b.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, it := range items {
+				if it.ID == id && it.Status != protocol.BotItemInProgress {
+					result = it
+					return true
+				}
+			}
+			return false
+		})
+	}
+	wait(item.ID)
+	if result.Studio.Phase != "review" || result.Summary == "" || len(result.Studio.Hires) != 2 {
+		t.Fatalf("team failed: %+v %+v", result, result.Studio)
+	}
+	leader, err := cl.GetAgent(ctx, item.AgentID)
+	if err != nil || leader.Cwd == repo || leader.WorkspaceID != item.WorkspaceID {
+		t.Fatal("lead is not in a product worktree", leader.Cwd, err)
+	}
+	for _, h := range result.Studio.Hires {
+		child, err := cl.GetAgent(ctx, h.AgentID)
+		if err != nil || child.ParentAgentID != leader.ID || child.Cwd != leader.Cwd || h.Report == "" || child.LastAssistantText == "" {
+			t.Fatalf("missing worker output: %+v %v", h, err)
+		}
+	}
+	order.ContinueFrom = item.ID
+	order.Room = "launch"
+	order.Brief = "test the calendar"
+	order.Seats = 1
+	next, err := cl.StudioOrder(ctx, order)
+	if err != nil || next.WorkspaceID != item.WorkspaceID {
+		t.Fatal("lost product", err)
+	}
+	wait(next.ID)
+	if result.Studio.Phase != "review" || len(result.Studio.Hires) != 1 || result.Studio.Hires[0].Role != "QA" {
+		t.Fatalf("wrong follow-up plan: %+v %+v", result, result.Studio)
+	}
+}
+
+func StudioGame(t *testing.T) {
+	app, cl, _ := startHomeTestApp(t, 1440, 960, nil)
+	app.WaitFor("id:nav-studio", 6*time.Second)
+	app.Press("id:nav-studio")
+	app.WaitFor("id:studio-floor", 5*time.Second)
+	app.Advance(400 * time.Millisecond)
+	app.Screenshot("studio/product")
+	floor := app.Find("id:studio-floor").WindowFrame()
+	if floor.Size.Width < 430 || floor.Size.Height < 200 {
+		t.Fatal("playfield collapsed", floor)
+	}
+	app.PressAt("id:studio-floor", core.Point{X: floor.Size.Width * 28 / 384, Y: floor.Size.Height * 58 / 192})
+	app.WaitFor("id:studio-surface >> text:/What should we build/", 4*time.Second)
+	app.Press("id:studio-seats")
+	app.Press("id:studio-limit-2")
+	app.Type("id:studio-brief", "Build a tiny calendar")
+	app.Press("id:studio-assign")
+	app.WaitFor("id:studio-npc-2", 15*time.Second)
+	app.WaitFor("id:studio-accept", 15*time.Second)
+	app.PressAt("id:studio-floor", core.Point{X: floor.Size.Width * 176 / 384, Y: floor.Size.Height * 105 / 192})
+	app.WaitFor("id:studio-surface >> text:/Proposed flow/", 5*time.Second)
+	app.Advance(2 * time.Second)
+	app.Screenshot("studio/engineering")
+	app.Press("id:studio-accept")
+	app.WaitFor("id:studio-surface >> text:/150 XP/", 5*time.Second)
+	app.WaitForGone("id:studio-accept", 5*time.Second)
+	app.Press("id:studio-room-launch")
+	app.WaitFor("id:studio-surface >> text:/What must work/", 4*time.Second)
+	app.Advance(300 * time.Millisecond)
+	app.Screenshot("studio/launch")
+	app.Press("id:studio-room-engineering")
+	app.WaitFor("id:studio-npc-2", 4*time.Second)
+	app.Press("id:studio-room-launch")
+	app.Press("id:studio-lead")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	list, err := cl.ListBots(ctx)
+	if err != nil || len(list) != 1 {
+		t.Fatal("no employee", err)
+	}
+	app.Press("id:studio-bot-" + list[0].ID)
+	app.Press("id:studio-bot-chat")
+	app.WaitForGone("id:studio-surface", 3*time.Second)
+	app.Press("id:nav-studio")
+	app.WaitFor("id:studio-npc-2", 5*time.Second)
+	app.Press("id:studio-npc-2")
+	app.Press("id:studio-talk")
+	app.WaitFor("id:agent-conversation", 6*time.Second)
+	app.WaitFor("id:agent-conversation >> text:/Test cases/", 6*time.Second)
+}

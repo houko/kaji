@@ -21,6 +21,7 @@ func MoreScreen(cx *core.Scope, app *state.AppState) core.Node {
 			item("more-usage", lucide.Gauge, func() string { return locales.NavUsage(cx) }, func() { app.UsageOpen.Set(true) }),
 			item("more-remote-desktop", lucide.Monitor, func() string { return locales.NavRemoteDesktop(cx) }, app.RemoteDesktop.Show),
 			item("more-projects", lucide.FolderGit2, func() string { return locales.NavProjects(cx) }, open(state.NavProjects)),
+			item("more-studio", lucide.Gamepad2, func() string { return locales.NavStudio(cx) }, open(state.NavStudio)),
 			item("more-fleet", lucide.LayoutGrid, func() string { return locales.NavFleet(cx) }, open(state.NavFleet)),
 			item("more-automations", lucide.Timer, func() string { return locales.NavAutomations(cx) }, open(state.NavAutomations)),
 		}},

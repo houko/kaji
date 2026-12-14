@@ -1,0 +1,26 @@
+version: 1
+name: Kaji HQ
+layers:
+  - name: shared
+    objects:
+      - {id: window, x: 120, "y": 10}
+      - {id: lift, x: 10, "y": 38}
+      - {id: tree, x: 64, "y": 100}
+      - {id: coffee, x: 353, "y": 103}
+      - {id: player, x: 46, "y": 161}
+      - {id: lead, x: 102, "y": 128}
+      - {id: seat1, x: 176, "y": 128}
+      - {id: seat2, x: 249, "y": 128}
+      - {id: seat3, x: 322, "y": 128}
+  - name: product
+    objects:
+      - {id: board, x: 58, "y": 26}
+      - {id: books, x: 288, "y": 45}
+  - name: engineering
+    objects:
+      - {id: servers, x: 62, "y": 25}
+      - {id: monitor, x: 277, "y": 28}
+  - name: launch
+    objects:
+      - {id: rocket, x: 87, "y": 17}
+      - {id: chart, x: 276, "y": 30}

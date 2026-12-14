@@ -1,0 +1,366 @@
+//go:build !js
+
+package bots
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/yldm/kaji/packages/daemon/agent"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+var studios = map[string]string{
+	"product":     "Discover the audience, scope the smallest product and write its acceptance criteria.",
+	"engineering": "Build the requested product in this checkout and run relevant checks.",
+	"launch":      "Test the product against the brief, resolve defects and prepare release notes. Do not publish or deploy.",
+}
+
+func (s *Service) recoverStudio() {
+	items, err := s.ListItems(protocol.BotItemListRequest{Status: protocol.BotItemInProgress})
+	if err != nil {
+		return
+	}
+	for _, item := range items {
+		if item.Studio != nil {
+			s.stopStudio(item, errors.New("daemon restarted during the assignment"))
+		}
+	}
+}
+
+func (s *Service) stopStudio(item protocol.BotItem, err error) {
+	item.Status = protocol.BotItemNeedsYou
+	item.Studio.Phase = "stopped"
+	item.Studio.ActiveID = ""
+	item.WaitReason = err.Error()
+	_, _ = s.UpsertItem(item)
+}
+
+// StudioOrder starts exactly one team per checkout at a time. The manager
+// chooses roles and assignments, never the provider, directory or permissions.
+func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (protocol.BotItem, error) {
+	var empty protocol.BotItem
+	req.Brief = strings.TrimSpace(req.Brief)
+	if !s.botsEnabled() || s.deps.Agents == nil || s.deps.CreateWorkspace == nil {
+		return empty, errors.New("Bots unavailable")
+	}
+	if studios[req.Room] == "" || req.Brief == "" || req.Seats < 1 || req.Seats > 3 {
+		return empty, errors.New("expected a studio, a brief and 1–3 seats")
+	}
+	s.mu.Lock()
+	select {
+	case <-s.stopCh:
+		s.mu.Unlock()
+		return empty, errors.New("studio closed")
+	default:
+	}
+	s.studio.Add(1)
+	s.mu.Unlock()
+	started := false
+	defer func() {
+		if !started {
+			s.studio.Done()
+		}
+	}()
+	s.studioMu.Lock()
+	defer s.studioMu.Unlock()
+	b, err := s.GetBot(req.BotID)
+	if err != nil {
+		return empty, err
+	}
+	if b.Paused {
+		return empty, errors.New("resume the bot before assigning work")
+	}
+	memory, err := ReadMemorySnapshot(b.ID, b.Dir)
+	if err != nil {
+		return empty, err
+	}
+	active, err := s.ListItems(protocol.BotItemListRequest{Status: protocol.BotItemInProgress})
+	if err != nil {
+		return empty, err
+	}
+	checkBusy := func(cwd string) error {
+		for _, other := range active {
+			if other.Studio == nil {
+				continue
+			}
+			occupied, ok, err := s.deps.Store.GetWorkspace(other.WorkspaceID)
+			if err != nil {
+				return err
+			}
+			if ok && occupied.Cwd == cwd {
+				return errors.New("this team is still working")
+			}
+		}
+		return nil
+	}
+	var ws protocol.Workspace
+	previous := ""
+	if req.ContinueFrom != "" {
+		prior, ok, err := s.deps.Store.GetBotItem(req.ContinueFrom)
+		if err != nil {
+			return empty, err
+		}
+		if !ok || prior.Studio == nil || prior.Studio.ProjectID != req.ProjectID || prior.Status == protocol.BotItemInProgress {
+			return empty, errors.New("previous assignment unavailable")
+		}
+		ws, ok, err = s.deps.Store.GetWorkspace(prior.WorkspaceID)
+		if err != nil {
+			return empty, err
+		}
+		// Provisioning a practice directory automatically registers a project.
+		// Its generated project ID differs from the empty practice selection.
+		matches := ws.ProjectID == req.ProjectID
+		if req.ProjectID == "" {
+			matches = filepath.Dir(ws.Cwd) == filepath.Clean(s.deps.HomeDir) && strings.HasPrefix(filepath.Base(ws.Cwd), "studio-")
+		}
+		if !ok || ws.Archived || !matches {
+			return empty, errors.New("product workspace unavailable")
+		}
+		if err := checkBusy(ws.Cwd); err != nil {
+			return empty, err
+		}
+		previous = prior.Title + "\n" + prior.Summary
+	} else {
+		wr := protocol.CreateWorkspaceRequest{ProjectID: req.ProjectID, Title: "Studio · " + b.Name, TitleSource: protocol.TitleSourceUser}
+		if req.ProjectID != "" {
+			p, ok, err := s.deps.Store.GetProject(req.ProjectID)
+			if err != nil {
+				return empty, err
+			}
+			if !ok {
+				return empty, errors.New("project unavailable")
+			}
+			wr.Cwd = p.Path
+			wr.CreateWorktree = p.IsGitRepo
+			if !p.IsGitRepo {
+				if err := checkBusy(p.Path); err != nil {
+					return empty, err
+				}
+			}
+		} else {
+			wr.Cwd, err = os.MkdirTemp(s.deps.HomeDir, "studio-")
+			if err != nil {
+				return empty, err
+			}
+		}
+		created, err := s.deps.CreateWorkspace(ctx, wr)
+		if err != nil {
+			return empty, err
+		}
+		ws = created.Workspace
+	}
+	item := protocol.BotItem{ID: "studio-" + uuid.NewString(), BotID: b.ID, WorkspaceID: ws.ID, Title: req.Brief, Status: protocol.BotItemInProgress, Source: "studio",
+		Studio: &protocol.StudioMission{Room: req.Room, ProjectID: req.ProjectID, Previous: req.ContinueFrom, Lead: b.Name, Provider: b.Provider, Seats: req.Seats, Phase: "planning"}}
+	run := studioRun{s: s, ws: ws, bot: b, item: item}
+	lead, err := run.create(b.Name, "", BuildBotSystemPrompt(b, memory))
+	if err != nil {
+		return empty, err
+	}
+	run.item.AgentID = lead.ID
+	run.item.Studio.ActiveID = lead.ID
+	saved, err := s.UpsertItem(run.item)
+	if err != nil {
+		return empty, err
+	}
+	// The response and the broadcast may still be encoding when the first turn ends.
+	run.item = saved
+	snapshot := *saved.Studio
+	run.item.Studio = &snapshot
+	started = true
+	go func() {
+		defer s.studio.Done()
+		if err := run.execute(previous); err != nil {
+			if cur, ok, _ := s.deps.Store.GetBotItem(saved.ID); ok && cur.Status == protocol.BotItemInProgress {
+				s.stopStudio(cur, err)
+			}
+		}
+	}()
+	return saved, nil
+}
+
+type studioRun struct {
+	s    *Service
+	ws   protocol.Workspace
+	bot  protocol.Bot
+	item protocol.BotItem
+}
+
+func (r *studioRun) create(title, parent, system string) (protocol.AgentSnapshot, error) {
+	return r.s.deps.Agents.Create(protocol.CreateAgentRequest{WorkspaceID: r.ws.ID, Cwd: r.ws.Cwd, CallerAgentID: parent, Config: protocol.AgentConfig{
+		Provider: r.bot.Provider, Model: r.bot.Model, Mode: mapBotPermToAgentMode(r.bot.PermissionMode), Title: title, TitleSource: protocol.TitleSourceUser, ParentAgentID: parent, SystemPrompt: system,
+		Labels: map[string]string{"kaji.bot_id": r.bot.ID, "kaji.bot_role": "studio", "kaji.bot_item_id": r.item.ID},
+	}})
+}
+
+func (r *studioRun) available() error {
+	select {
+	case <-r.s.stopCh:
+		return errors.New("studio closed")
+	default:
+	}
+	item, ok, err := r.s.deps.Store.GetBotItem(r.item.ID)
+	if err != nil {
+		return err
+	}
+	if !ok || item.Status != protocol.BotItemInProgress || item.BotID != r.bot.ID {
+		return errors.New("assignment withdrawn")
+	}
+	b, err := r.s.GetBot(r.bot.ID)
+	if err != nil {
+		return err
+	}
+	if b.Paused || !r.s.botsEnabled() || b.PermissionMode != r.bot.PermissionMode {
+		return errors.New("bot paused or permissions changed")
+	}
+	ws, ok, err := r.s.deps.Store.GetWorkspace(r.ws.ID)
+	if err != nil {
+		return err
+	}
+	if !ok || ws.Archived || ws.Cwd != r.ws.Cwd {
+		return errors.New("workspace unavailable")
+	}
+	return nil
+}
+
+func (r *studioRun) save() error {
+	if err := r.available(); err != nil {
+		return err
+	}
+	snapshot := *r.item.Studio
+	snapshot.Hires = slices.Clone(snapshot.Hires)
+	current, ok, err := r.s.deps.Store.GetBotItem(r.item.ID)
+	if err != nil {
+		return err
+	}
+	if !ok || current.Status != protocol.BotItemInProgress {
+		return errors.New("assignment withdrawn")
+	}
+	current.Studio = &snapshot
+	current.Summary, current.Status = r.item.Summary, r.item.Status
+	_, err = r.s.UpsertItem(current)
+	return err
+}
+
+func (r *studioRun) turn(id, prompt string) (string, error) {
+	if err := r.available(); err != nil {
+		return "", err
+	}
+	m := r.s.deps.Agents
+	before, ok := m.Get(id)
+	if !ok || before.Archived {
+		return "", errors.New("employee unavailable")
+	}
+	finished := make(chan agent.TurnSettled, 1)
+	signal := func(ev agent.TurnSettled) {
+		select {
+		case finished <- ev:
+		default:
+		}
+	}
+	unsubscribe := m.Subscribe("studio-"+r.item.ID, agent.Listener{
+		OnTurnSettled: func(ev agent.TurnSettled) {
+			if ev.Agent.ID == id && (!ev.Continues || ev.Canceled || ev.Failed) {
+				signal(ev)
+			}
+		},
+		OnDeleted: func(deleted string) {
+			if deleted == id {
+				signal(agent.TurnSettled{Canceled: true})
+			}
+		},
+	})
+	defer unsubscribe()
+	if _, err := m.SendMessage(protocol.SendAgentMessageRequest{AgentID: id, Text: prompt}); err != nil {
+		return "", err
+	}
+	select {
+	case <-r.s.stopCh:
+		return "", errors.New("studio closed")
+	case ev := <-finished:
+		if ev.Canceled {
+			return "", errors.New("assignment canceled")
+		}
+		if ev.Failed {
+			return "", fmt.Errorf("employee stopped: %s", ev.Agent.LastError)
+		}
+		reply, _ := r.s.extractGroupReplyAfter(id, before.LastSequence)
+		if strings.TrimSpace(reply) == "" {
+			return "", errors.New("employee returned no report")
+		}
+		return reply, nil
+	}
+}
+
+func studioPlan(text string, seats int) ([]protocol.StudioHire, error) {
+	start, end := strings.Index(text, "["), strings.LastIndex(text, "]")
+	var plan []struct{ Role, Task string }
+	if start < 0 || end <= start || json.Unmarshal([]byte(text[start:end+1]), &plan) != nil || len(plan) == 0 || len(plan) > seats {
+		return nil, errors.New("lead did not return a hiring plan within the seat limit")
+	}
+	var hires []protocol.StudioHire
+	for _, p := range plan {
+		role, task := strings.TrimSpace(p.Role), strings.TrimSpace(p.Task)
+		if role == "" || task == "" || len([]rune(role)) > 64 {
+			return nil, errors.New("invalid job description")
+		}
+		hires = append(hires, protocol.StudioHire{Role: role, Task: task})
+	}
+	return hires, nil
+}
+
+func (r *studioRun) execute(previous string) error {
+	mission := r.item.Studio
+	brief := studios[mission.Room] + "\nCEO: " + r.item.Title
+	if previous != "" {
+		brief += "\nPrior milestone:\n" + previous
+	}
+	plan, err := r.turn(r.item.AgentID, fmt.Sprintf("[Studio plan %s %d]\n%s\nAs team lead, hire 1 to %d specialists. Choose their roles and specific tasks. They work sequentially on the same checkout. Do not run tools, edit files or spawn agents yourself. Reply ONLY with a JSON array of objects with string fields role and task, in the CEO's language.", mission.Room, mission.Seats, brief, mission.Seats))
+	if err != nil {
+		return err
+	}
+	mission.Hires, err = studioPlan(plan, mission.Seats)
+	if err != nil {
+		return err
+	}
+	var reports strings.Builder
+	for i := range mission.Hires {
+		h := &mission.Hires[i]
+		if err := r.available(); err != nil {
+			return err
+		}
+		child, err := r.create(h.Role, r.item.AgentID, "You are a specialist reporting to "+r.bot.Name+". Stay within your assignment. Do not delegate or deploy.")
+		if err != nil {
+			return err
+		}
+		h.AgentID = child.ID
+		mission.Phase, mission.ActiveID = "building", child.ID
+		if err := r.save(); err != nil {
+			return err
+		}
+		h.Report, err = r.turn(child.ID, "[Studio work "+mission.Room+"]\n"+brief+"\nYour role: "+h.Role+"\nYour assignment: "+h.Task+"\nEarlier reports:\n"+reports.String()+"\nDo the work now. Report concrete deliverables, checks and remaining risks in the CEO's language.")
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&reports, "%s: %s\n", h.Role, h.Report)
+	}
+	mission.Phase, mission.ActiveID = "reviewing", r.item.AgentID
+	if err := r.save(); err != nil {
+		return err
+	}
+	report, err := r.turn(r.item.AgentID, "[Studio review]\n"+brief+"\nYour employees reported:\n"+reports.String()+"\nReview their work. Summarize delivered files, tests, blockers and next steps for the CEO. Do not hire, merge or deploy.")
+	if err != nil {
+		return err
+	}
+	mission.Phase, mission.ActiveID = "review", ""
+	r.item.Status = protocol.BotItemNeedsYou
+	r.item.Summary = report
+	return r.save()
+}
