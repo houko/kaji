@@ -17,8 +17,12 @@ import (
 func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 	lc := app.Lifecycle
 	cx.Effect(func() {
-		_ = app.ServerInfo.Get()
-		cx.Untrack(app.RefreshDaemonStatus)
+		// The handshake can publish ServerInfo before Connect installs the client.
+		if app.ConnStatus.Get() == "connected" {
+			cx.Untrack(app.RefreshDaemonStatus)
+		} else {
+			cx.Untrack(func() { lc.Status.Set(nil) })
+		}
 	})
 	desktop := localdaemon.Supported()
 	isLocal := func() bool { return app.ActiveHostID.Get() == "local" }

@@ -158,7 +158,11 @@ func (s *AppState) RefreshDaemonStatus() {
 		if err != nil {
 			return
 		}
-		s.Scope.Post(func() { s.Lifecycle.Status.Set(st) })
+		s.Scope.Post(func() {
+			if s.Client() == cl {
+				s.Lifecycle.Status.Set(st)
+			}
+		})
 	}()
 }
 
