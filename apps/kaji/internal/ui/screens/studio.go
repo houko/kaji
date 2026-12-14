@@ -12,6 +12,7 @@ import (
 	"github.com/yldm/kaji/apps/kaji/internal/state"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/studio"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -63,6 +64,10 @@ func StudioTerminal(cx *core.Scope, app *state.AppState) core.Node {
 	})
 }
 func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
+	if !terminal {
+		cx.SetSubtreeAppearance(core.AppearanceDark)
+		cx.SetTheme(theme.CampusTheme(""))
+	}
 	game := state.NewStudio(cx, app)
 	colors := ui.ColorsOf(cx)
 	room := core.NewSignal(cx, 0)
@@ -203,7 +208,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		return accepted
 	}
 	floor := func() studio.Floor {
-		f := studio.Floor{Room: currentRoom().id, Selected: selected.Get(), Active: -1, Menu: menu.Get()}
+		f := studio.Floor{Room: currentRoom().id, Selected: selected.Get(), Active: -1, Menu: menu.Get(), Closeup: menu.Get()}
 		f.Names[0] = candidate().Name
 		it := current()
 		if m := it.Studio; m != nil {
@@ -419,10 +424,10 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	}
 	open := func(i int) { selected.Set(i); menu.Set(true) }
 	panel := core.Show{When: menu.Get, Then: func(cx *core.Scope) core.Node {
-		return core.View{TestID: "studio-dialog", Style: core.Style{Position: core.Absolute, Top: core.Pt(72), Right: core.Pt(12), Bottom: core.Pt(12), Width: core.Pct(93), MaxWidth: core.Pt(418), Padding: core.All(16), CornerRadius: 21, Gap: 12, Overflow: core.Hidden}, StyleFunc: func() core.Style { return core.Style{Background: ui.Alpha(colors.Surface(), .97)} }, Children: []core.Node{
+		return core.View{TestID: "studio-dialog", Style: core.Style{Position: core.Absolute, Top: core.Pt(72), Right: core.Pt(20), Bottom: core.Pt(25), Width: core.Pct(54), MaxWidth: core.Pt(435), Padding: core.All(19), CornerRadius: 21, Gap: 12, Overflow: core.Hidden, Background: core.RGBA(0x101e35, .92), Borders: core.Edges{Top: 2}, BorderColors: core.EdgeColors{Top: gold()}}, Children: []core.Node{
 			core.View{Style: row, Children: []core.Node{
-				ui.Icon(lucide.Sparkles, 18, colors.Accent),
-				ui.Textf(func() string { return currentRoom().title(cx) }, 17, ui.Medium, colors.Text),
+				ui.Icon(lucide.Sparkles, 18, gold),
+				ui.Textf(func() string { return currentRoom().title(cx) }, 17, ui.Semibold, gold),
 				core.View{Style: core.Style{FlexGrow: 1}},
 				motion.IconButton{TestID: "studio-refresh", Icon: lucide.RefreshCw, LabelFunc: func() string { return locales.ExplorerRefresh(cx) }, OnPress: game.Refresh},
 				motion.IconButton{TestID: "studio-close", Icon: lucide.X, LabelFunc: func() string { return locales.ActionClose(cx) }, OnPress: func() { menu.Set(false) }},

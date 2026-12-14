@@ -14,6 +14,8 @@ layers:
     objects:
       - {id: bay, model: models/bay.glb}
       - {id: garden, model: models/garden.glb}
+      - {id: star, visible: false, model: models/star.glb}
+      - {id: spirit, visible: false, model: models/spirit.glb}
       - {id: product, model: models/product.glb, posZ: -5}
       - {id: engineering, visible: false, model: models/engineering.glb, posZ: -5}
       - {id: launch, visible: false, model: models/launch.glb, posZ: -5}

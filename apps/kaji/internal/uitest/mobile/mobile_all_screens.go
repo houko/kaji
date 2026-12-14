@@ -38,6 +38,8 @@ func MobileAllScreensVisualAcceptance(t *testing.T) {
 		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
 		"kaji.appearance": `{"version":0,"value":"dark"}`,
 	}))
+	app.WaitFor("id:radio-tools", 5*time.Second)
+	app.Press("id:radio-tools")
 
 	// Start a demo workspace so Projects, Fleet, Spaces, and Workspace sheets have real data.
 	app.WaitFor("id:home-surface", 5*time.Second)

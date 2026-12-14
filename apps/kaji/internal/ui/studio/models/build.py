@@ -650,3 +650,36 @@ for sign in [-1, 1]:
     part("steel", sign * 2.6, 0.6, 0.1, 0.53, 1.2, 0.97)
     banner(sign * 3.69, 1.54, "plum")
 export("atelier")
+
+# A compass star suspended between two brass crowns, collected by walking.
+for i in range(8):
+    a = i * math.tau / 8
+    for y in [-0.38, 0.38]:
+        part(
+            "gold", 0.23 * math.cos(a), y, 0.23 * math.sin(a), 0.068, 0.043, 0.18, ry=-a
+        )
+    oval(
+        "snow",
+        0.36 * math.cos(a),
+        0.14 * math.sin(a * 2),
+        0.36 * math.sin(a),
+        0.043,
+        0.043,
+        0.043,
+    )
+for a in [0, math.pi / 2]:
+    part("gold", 0, 0, 0, 0.422, 0.422, 0.095, ry=a, rz=math.pi / 4)
+    part("jade", 0, 0, 0, 0.305, 0.305, 0.13, ry=a, rz=math.pi / 4)
+    part("snow", 0, 0, 0, 0.144, 0.144, 0.172, ry=a, rz=math.pi / 4)
+export("star")
+
+# The last star hatches into a winged sky spirit.
+oval("snow", 0, 0, 0, 0.5, 0.45, 0.44)
+for sign in [-1, 1]:
+    oval("jade", 0.26 * sign, 0.035, 0, 0.17, 0.38, 0.1, rz=-0.88 * sign)
+    oval("ink", 0.083 * sign, 0, 0.2, 0.048, 0.086, 0.034)
+    oval("blush", 0.128 * sign, -0.047, 0.182, 0.052, 0.024, 0.029)
+    part("gold", 0.09 * sign, 0.23, 0, 0.072, 0.154, 0.086, rz=-0.4 * sign)
+part("gold", 0, 0.22, 0, 0.26, 0.075, 0.2)
+part("teal", 0, 0.28, 0, 0.096, 0.096, 0.096, rz=0.785)
+export("spirit")

@@ -49,7 +49,7 @@ func ExpireToasts(app *nsgotest.App) {
 func EnglishStorage(entries map[string]string) nsgotest.Option {
 	// Tool-specific scenarios start with the journal open. Campus tests
 	// supply fresh storage to cover the default launch and travel flow.
-	seed := map[string]string{"kaji.language": `{"version":0,"value":"en"}`, "kaji.campus.journal": `{"version":0,"value":true}`}
+	seed := map[string]string{"kaji.language": `{"version":0,"value":"en"}`, "kaji.campus.startInTools": `{"version":0,"value":true}`}
 	maps.Copy(seed, entries)
 	return nsgotest.Storage(seed)
 }

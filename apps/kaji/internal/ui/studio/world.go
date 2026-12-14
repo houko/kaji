@@ -21,11 +21,13 @@ import (
 var assets embed.FS
 
 type Floor struct {
-	Room             string
-	Names            [4]string
-	Selected, Active int
-	Menu             bool
-	Portrait         bool
+	Room                                       string
+	Names                                      [4]string
+	Selected, Active                           int
+	Menu                                       bool
+	Portrait                                   bool
+	Star, Spirit, Map, Closeup, Explore, Night bool
+	Jump, Approach                             int
 }
 
 type vec = math3d.Vec3
@@ -35,6 +37,9 @@ type world struct {
 	player, target            vec
 	yaw, orbit, gait, elapsed float32
 	walking                   bool
+	closeup, height, lift     float32
+	jumped, approached        int
+	focus                     int
 	room                      string
 	pending                   int
 	keys                      *input.Actions
@@ -47,8 +52,22 @@ var leaders = map[string]string{
 }
 var positions = [4]vec{{X: .52, Z: -1}, {X: -2.1, Z: -1.54}, {X: 2.18, Z: -1.19}, {X: -3.62, Z: -.91}}
 
+// These events are separate from the non-negative character slots.
+const (
+	PickStar    = -2
+	ToggleAtlas = -3
+)
+
+func starPosition(room string) vec {
+	// Each district places its beacon on a different part of the walkable plaza.
+	return map[string]vec{
+		"plaza": {X: 1.94, Z: 1.48}, "archive": {X: -2.55, Z: 1.24}, "guild": {X: 2.78, Z: 2.08},
+		"atelier": {X: -2.26, Z: 2.34}, "observatory": {X: 1.18, Z: .64}, "mill": {X: -1.7, Z: .5}, "relay": {X: 2.16, Z: 1.96},
+	}[room]
+}
 func (w *world) enter(room string) {
 	w.room = room
+	w.closeup, w.height, w.lift = 0, 0, 0
 	w.player = vec{X: -.6, Z: 3}
 	w.target = w.player
 	w.orbit = 0
@@ -82,6 +101,12 @@ func (w *world) camera(aspect float32) *scene3d.Camera {
 	}
 	eye := w.player.Add(vec{X: sin(w.orbit)*distance + .56, Y: 2.48, Z: cos(w.orbit) * distance})
 	focus := w.player.Add(vec{X: .56 - sin(w.orbit)*2, Y: 1.17, Z: -cos(w.orbit) * 2})
+	if w.closeup > 0 {
+		to := positions[w.focus]
+		mix := w.closeup * w.closeup * (3 - 2*w.closeup)
+		eye = eye.Scale(1 - mix).Add(to.Add(vec{X: -.26, Y: 1.34, Z: 2.85}).Scale(mix))
+		focus = focus.Scale(1 - mix).Add(to.Add(vec{X: .46, Y: .94}).Scale(mix))
+	}
 	cam := scene3d.NewPerspectiveCamera(eye, .92, aspect, .08, 105)
 	cam.LookAt(focus, vec{Y: 1})
 	return cam
@@ -98,11 +123,37 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 	}
 	w.elapsed += dt
 	w.keys.Step()
+	if f.Closeup {
+		w.focus = f.Selected
+		w.closeup = min(1, w.closeup+dt*3.8)
+	} else {
+		w.closeup = max(0, w.closeup-dt*4.7)
+	}
+	if (f.Map || (!f.Menu && f.Explore)) && w.keys.JustPressed("map") {
+		talk(ToggleAtlas)
+		return
+	}
 	if f.Menu {
 		w.walking = false
 		w.target = w.player
 		w.pending = -1
 		return
+	}
+	if w.approached != f.Approach {
+		w.approached = f.Approach
+		w.approach(0)
+	}
+	if (w.keys.JustPressed("jump") || w.jumped != f.Jump) && w.height == 0 {
+		w.lift = 5.4
+	}
+	w.jumped = f.Jump
+	w.lift -= dt * 13.8
+	w.height = max(0, w.height+w.lift*dt)
+	if w.height == 0 {
+		w.lift = 0
+	}
+	if f.Star && w.player.Sub(starPosition(f.Room)).Len() < .59 && w.height < .9 {
+		talk(PickStar)
 	}
 	w.orbit = max(-.72, min(.72, w.orbit+float32(w.keys.Axis("orbit"))*dt*1.6))
 	x, z := float32(w.keys.Axis("x")), float32(w.keys.Axis("z"))
@@ -125,7 +176,11 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 	dist := delta.Len()
 	w.walking = dist > .01
 	if w.walking {
-		stride := min(dt*3.65, dist)
+		speed := float32(3.65)
+		if w.keys.Pressed("sprint") {
+			speed = 6.6
+		}
+		stride := min(dt*speed, dist)
 		w.player = w.player.Add(delta.Scale(stride / dist))
 		w.yaw = float32(math.Atan2(float64(delta.X), float64(delta.Z)))
 		w.gait += stride * 3.8
@@ -141,6 +196,14 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 
 func (w *world) pose(f Floor) {
 	nodes := w.built.Objects
+	star := nodes["star"]
+	star.SetVisible(f.Star && !f.Portrait && !f.Closeup)
+	star.SetPosition(starPosition(f.Room).Add(vec{Y: .9 + .13*sin(3*w.elapsed)}))
+	star.SetRotation(math3d.QuatFromEuler(0, w.elapsed*2, 0))
+	pet := nodes["spirit"]
+	pet.SetVisible(f.Spirit && !f.Portrait)
+	pet.SetPosition(w.player.Add(vec{X: -.81 + .09*cos(w.elapsed), Y: 1.61 + .12*sin(w.elapsed*3) + w.height*.4, Z: -.33}))
+	pet.SetRotation(math3d.QuatFromEuler(0, -.12+.25*cos(w.elapsed), .18*sin(4*w.elapsed)))
 	for i := 0; i < 24; i++ {
 		petal := nodes[fmt.Sprint("petal", i)]
 		petal.SetVisible(true)
@@ -184,6 +247,12 @@ func (w *world) pose(f Floor) {
 			bob = .075 * float32(math.Abs(float64(sin(w.gait))))
 		}
 		shadow.SetPosition(pos.Add(vec{Y: .02}))
+		if i == 0 {
+			bob += w.height
+			if w.height > 0 {
+				swing = .62
+			}
+		}
 		pos.Y = bob + .033
 		root.SetPosition(pos)
 		root.SetRotation(math3d.QuatFromEuler(0, yaw, 0))
@@ -212,6 +281,12 @@ func (w *world) render(frame *gpu.Frame, f Floor) error {
 		// Frame the current guide at eye level above the open journal.
 		face := positions[0].Add(vec{Y: 1.37})
 		cam = scene3d.NewPerspectiveCamera(face.Add(vec{X: .06, Y: .09, Z: 2.22}), .85, float32(width)/float32(height), .08, 105)
+		if width < height {
+			// Leave headroom for the floating guide and space at their feet for text.
+			face.Y = 1.01
+			distance := max(float32(2.55), 1.1*float32(height)/float32(width))
+			cam = scene3d.NewPerspectiveCamera(face.Add(vec{X: .04, Y: .16, Z: distance}), .85, float32(width)/float32(height), .08, 105)
+		}
 		cam.LookAt(face, vec{Y: 1})
 	}
 	w.renderer.SetViewport(float32(width), float32(height))
@@ -237,6 +312,15 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 		return
 	}
 	cam := w.camera(width / height)
+	if f.Star {
+		spot := starPosition(f.Room)
+		p, _, ok := cam.WorldToScreen(spot.Add(vec{Y: .9}), width, height)
+		if ok && math.Hypot(float64(x-p.X), float64(y-p.Y)) < float64(height*.095) {
+			w.target = spot
+			w.pending = -1
+			return
+		}
+	}
 	for i, p := range positions {
 		if f.Names[i] == "" {
 			continue
@@ -256,10 +340,33 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 }
 
 func (w *world) labels(d *core.Drawing, width, height float32, f Floor) {
-	if width <= 0 || height <= 0 {
+	if width <= 0 || height <= 0 || f.Closeup || w.closeup > .15 {
 		return
 	}
 	cam := w.camera(width / height)
+	if f.Night {
+		d.SetFillColor(core.RGBA(0x1d124f, .47)).FillRect(0, 0, width, height)
+		for i := 0; i < 86; i++ {
+			t := w.elapsed + float32(i)*17
+			x := float32(i*211%1021)*width/1021 + 13*sin(t*.33)
+			y := height * (1 - float32(math.Mod(float64(t), 14))/14)
+			radius := float32(1 + i%4)
+			d.SetFillColor(core.RGBA(0xffb850, .18)).BeginPath().RoundRect(x-radius*3, y-radius*3, radius*6, radius*6, radius*3).Fill()
+			d.SetFillColor(core.RGB(0xffeb99)).BeginPath().RoundRect(x-radius, y-radius, 2*radius, 2*radius, radius).Fill()
+		}
+	}
+	if f.Star {
+		p, _, ok := cam.WorldToScreen(starPosition(f.Room).Add(vec{Y: .9}), width, height)
+		if ok {
+			d.Save().Translate(p.X, p.Y)
+			for i := 0; i < 14; i++ {
+				a := float32(i)*2.39 + w.elapsed
+				r := height * (.035 + .033*sin(a*2.2))
+				d.SetFillColor(core.RGB(0xfff2a9)).FillRect(cos(a)*r, sin(a)*r, 3, 3)
+			}
+			d.Restore()
+		}
+	}
 	font := core.Font{Size: 14, Weight: core.FontWeightSemibold}
 	for i, p := range positions {
 		if f.Names[i] == "" {
@@ -301,6 +408,9 @@ func Stage(cx *core.Scope, id string, floor func() Floor, talk func(int)) core.N
 		w.keys.Bind(key, input.Key(key))
 	}
 	w.keys.Bind("talk", input.Key("f"))
+	w.keys.Bind("jump", input.Key("space"))
+	w.keys.Bind("map", input.Key("m"))
+	w.keys.Bind("sprint", input.Key("shift"))
 	w.keys.BindAxis("x", "a", "d")
 	w.keys.BindAxis("z", "w", "s")
 	w.keys.BindAxis("orbit", "q", "e")
@@ -354,7 +464,7 @@ func Stage(cx *core.Scope, id string, floor func() Floor, talk func(int)) core.N
 						d.SetFillColor(core.RGB(0x203c55)).FillRect(0, 0, width, height)
 						d.Save().Translate(width/2, height/2).Rotate(.785)
 						for i, c := range []uint32{0x43acaf, 0x11263e, 0xffda72} {
-							r := height * (.28 - float32(i)*.085)
+							r := min(width, height) * (.28 - float32(i)*.085)
 							d.SetFillColor(core.RGB(c)).FillRect(-r, -r, r*2, r*2)
 						}
 						d.Restore()
@@ -395,6 +505,10 @@ func (w *world) chart(d *core.Drawing, width, height float32, f Floor) {
 			d.SetFillColor(core.RGB(0x11263e)).FillRect(pt.X-9, pt.Y-7, 18, 6)
 		}
 	}
-	pt, _, _ := cam.WorldToScreen(w.player.Add(vec{Y: .74}), width, height)
+	if f.Star {
+		p, _, _ := cam.WorldToScreen(starPosition(f.Room).Add(vec{Y: .9}), width, height)
+		d.Save().Translate(p.X, p.Y).Rotate(.785).SetFillColor(core.RGB(0xffdb75)).FillRect(-20, -20, 40, 40).SetFillColor(core.RGB(0x19c8bd)).FillRect(-13, -13, 26, 26).Restore()
+	}
+	pt, _, _ := cam.WorldToScreen(w.player.Add(vec{Y: .74 + w.height}), width, height)
 	d.Save().Translate(pt.X, pt.Y).Rotate(.785).SetFillColor(core.RGB(0xffcc66)).FillRect(-15, -15, 30, 30).Restore()
 }

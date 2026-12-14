@@ -122,3 +122,47 @@ func hostSelection(cx *core.Scope, app *state.AppState) core.Node {
 		}},
 	}}
 }
+
+// The radio has no camera, walking controls or local world. Its three
+// channels operate the same party draft, host commissions and reports.
+func (j *journey) fieldRadio(cx *core.Scope) core.Node {
+	a, p := j.app, j.party
+	p.game = state.NewStudio(cx, a)
+	channel := func() location { return place(j.here.Get()) }
+	guide := func() visitor { return j.guide(channel()) }
+	return core.View{TestID: "field-radio", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Background: ocean, Padding: core.Symmetric(12, 16), Gap: 14}, Children: []core.Node{
+		core.View{TestID: "campus-ribbon", Style: core.Style{Direction: core.Row, Gap: 12, AlignItems: core.AlignCenter}, Children: []core.Node{
+			ui.Icon(lucide.Radio, 24, func() core.Color {
+				if a.ConnStatus.Get() == "connected" {
+					return mint()
+				}
+				return amber()
+			}),
+			core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, Children: []core.Node{
+				ui.Textf(func() string { return locales.CampusField(cx) }, 12, ui.Medium, mint),
+				core.Text{ContentFunc: a.ActiveHostName, Style: core.Style{FontSize: 17, FontWeight: core.FontWeightSemibold, Color: ivory()}, MaxLines: 1},
+			}},
+			badge("radio-tools", lucide.Hammer, func() string { return locales.SkyTools(cx) }, false, func() { a.Shell.SelectMobileTab(state.MobileTabHome); j.setJournal(true) }),
+		}},
+		core.Scroll{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
+			core.View{Style: core.Style{Gap: 16, Padding: core.Symmetric(10, 6)}, Children: []core.Node{
+				core.View{Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter}, Children: []core.Node{
+					ui.Icon(lucide.Crown, 17, amber), ui.Textf(func() string { return "CEO    " + strconv.Itoa(j.xp()) + " XP" }, 14, ui.Medium, amber),
+					core.View{Style: core.Style{FlexGrow: 1}},
+					ui.Textf(func() string { return locales.StudioHistory(cx) + "   " + strconv.Itoa(len(p.game.Items())) }, 13, ui.Medium, mint),
+				}},
+				ui.Textf(func() string { return "◆   " + channel().title(cx) + "     /     " + guide().name }, 18, ui.Semibold, ivory),
+				core.Text{ContentFunc: func() string { return guide().line }, Style: core.Style{FontSize: 15, Color: ivory()}},
+				core.Show{When: p.writing.Get, Then: j.scroll, Else: func(cx *core.Scope) core.Node {
+					return dialogueChoices("radio-choice-", guide, core.Style{Gap: 10})
+				}},
+				ui.Textf(func() string { return locales.StudioOnHost(cx) }, 12, ui.Regular, mint),
+			}},
+		}},
+		core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceAround, Gap: 6}, Children: []core.Node{
+			orb("radio-gate", lucide.Compass, func() string { return locales.SkyContract(cx) }, 46, false, func() { j.travel(state.NavHome) }),
+			orb("radio-log", lucide.Telescope, func() string { return locales.SkyReport(cx) }, 46, false, func() { p.report.Set(""); j.travel(state.NavFleet) }),
+			badge("radio-studio", lucide.Crown, func() string { return locales.CampusOrders(cx) }, true, func() { a.SidebarOpen.Set(false); a.Shell.OpenMoreDestination(state.NavStudio); j.setJournal(true) }),
+		}},
+	}}
+}

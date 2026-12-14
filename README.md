@@ -6,22 +6,34 @@ Run, monitor, and orchestrate local and remote AI coding agents (**Claude Code**
 
 ## Skyport
 
-**Computer** — Start at the Star Gate. Walk with WASD or click the ground, turn with Q/E and press F to approach the nearest guide. Click a character to talk, or use the travel bar to go straight to another district. The map records visits locally. Meet all eight guides to earn the Skyport explorer title.
+### Play on the computer
 
-| District | What you can do |
+![The Star Gate in the macOS build](docs/skyport/gate.png)
+
+Start at the Star Gate and talk to Mira. Choose **Use the festival demo** for a short rehearsal, or choose a base at the Archive, recruit a captain in the Guild garden and meet Ken at the Atelier. Pick a crew size, write a brief and select **Seal the commission** to send it to the host. The Observatory receives the report. Accept the milestone to earn XP and unlock festival lights at the Clock tower.
+
+| Control | Action |
 | --- | --- |
-| Star Gate | Dispatch work and answer pending decisions |
-| Archive | Inspect repositories and choose a project for a mission |
-| Guild garden | Recruit employees, form groups and open conversations |
-| Product studio | Lead a team through Product, Engineering and Launch |
-| Atelier | Switch between chat, design, review, Git, terminal, editor, browser and scripts |
-| Observatory | Monitor teams, work through the board and check resource use |
-| Clock tower | Plan schedules and workflows |
-| Signal house | Connect hosts, pair devices and configure providers and controls |
+| WASD or click the ground | Walk |
+| Shift while moving, Space | Sprint, jump |
+| Q and E | Turn the camera |
+| F or click a character | Approach and talk |
+| M or click the compass | Open the star chart and travel |
+| Click the tracked objective | Travel to the next guide or approach them |
 
-Open **Mission journal** to operate the tools in the current district. The guide follows the active page. Use the guide's speech button for dialogue or **Return to the map** to walk around again. Kaji remembers whether the journal was open. The studio has its own room selector and an exit back to Skyport.
+Find a golden star in each of seven districts. Walk up to each star to collect it and hatch Pip, a flying companion. Meet the guides and enter the Product studio to earn the Skyport explorer title. Stars and visits stay on this device. Accepted commissions and XP belong to the selected host.
 
-**Phone · CEO Console** — Choose a saved computer or tap **Add host** and enter the pairing link from the computer running Kaji. Tap **Orders** or open **Settings → CEO Console** and check the host selector. The phone shows the computer’s teams, projects, conversations, changes and milestones. It sends orders and approvals to that computer. The daemon keeps running the team when the console closes. The phone has its own controls and never mounts the 3D scene.
+| [Star chart](docs/skyport/atlas.png) | [Guild conversation](docs/skyport/guild.png) | [Team report](docs/skyport/review.png) |
+| --- | --- | --- |
+| ![Travel](docs/skyport/atlas.png) | ![Recruit](docs/skyport/guild.png) | ![Review](docs/skyport/review.png) |
+
+Use the hammer in a district for detailed host tools. These include the project browser, employee conversations, the eight workspace panes, the fleet board, automations and settings. Choose **Return to the map** to resume exploration. To start in the tools on the next launch, talk to Aya at the Signal house.
+
+### Pair a phone
+
+Talk to Luna at the Signal house on the computer to start pairing. On the phone, choose a saved computer or tap **Add host** and enter the pairing link. Check the host name on the field console. It sends commissions to that computer and receives reports there, with no 3D scene or local agent. The desktop shows a report shortcut when the team is ready for review. The computer keeps working when the phone disconnects. **Orders** opens the full team controls. Use the hammer to inspect the host’s workspaces and conversations.
+
+### Lead a product through three rooms
 
 1. Start with **Demo** to rehearse a product launch. Enter a goal such as “Design a one-screen calendar for shift workers” in Product. Set a hiring limit of one to three and commission the team.
 2. The lead chooses roles and assignments. Each hire gets a separate child agent conversation. Workers take turns in the same workspace and pass reports to the next person. Open a conversation to answer permission prompts or give feedback. The lead reviews the reports before asking for your decision.
@@ -30,7 +42,7 @@ Open **Mission journal** to operate the tools in the current district. The guide
 
 Demo simulates reports and makes no product edits. For actual work, open the lead menu and select an existing Bot or hire a lead with your configured provider. Real turns can incur charges. Employees inherit the lead’s model and permission mode. New leads start in Ask mode. The practice folder is a fresh local directory, Git projects get a separate worktree, and ordinary folders are edited directly. Even a demo commission creates workspace and conversation records.
 
-The desktop scene uses [NSGo Game](https://github.com/nsgo-dev/game) with a perspective camera, a fixed-step game loop and original Kiln models. The 21 GLBs are embedded at build time. Software rendering uses a projected navigation chart with the same movement and interactions. To regenerate them with Python 3 and Kiln, run `python3 apps/kaji/internal/ui/studio/models/build.py`, then `kiln check apps/kaji/internal/ui/studio/office.scene.yaml`.
+The desktop scene uses [NSGo Game](https://github.com/nsgo-dev/game) with a perspective camera, a fixed-step game loop and original Kiln models. The 23 GLBs are embedded at build time. Software rendering uses a projected navigation chart with the same movement and interactions. To regenerate them with Python 3 and Kiln, run `python3 apps/kaji/internal/ui/studio/models/build.py`, then `kiln check apps/kaji/internal/ui/studio/office.scene.yaml`.
 
 ## Architecture
 

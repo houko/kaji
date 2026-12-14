@@ -60,6 +60,9 @@ func AcceptI18nApp(t *testing.T, lang string, w, h core.Points, idiom core.Idiom
 	}, nsgotest.Size(w, h), nsgotest.Idiom(idiom), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"` + lang + `"}`}))
 	if idiom == core.IdiomDesktop {
 		OpenJournal(app)
+	} else {
+		app.WaitFor("id:radio-tools", 5*time.Second)
+		app.Press("id:radio-tools")
 	}
 	return app, cl, ws
 }

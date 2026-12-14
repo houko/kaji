@@ -4,6 +4,7 @@ package navigation
 
 import (
 	"context"
+	"strconv"
 	"testing"
 	"time"
 
@@ -173,6 +174,7 @@ func Campus(t *testing.T) {
 	for _, r := range []struct{ room, desk string }{
 		{"plaza", "home-surface"}, {"archive", "screen-projects"}, {"guild", "screen-bots"}, {"atelier", "workspace-surface"}, {"observatory", "screen-fleet"}, {"mill", "automations-surface"}, {"relay", "screen-settings"},
 	} {
+		app.Press("id:sky-compass")
 		app.Press("id:travel-" + r.room)
 		app.Advance(300 * time.Millisecond)
 		app.Screenshot("campus/" + r.room)
@@ -184,7 +186,8 @@ func Campus(t *testing.T) {
 			app.Press("id:campus-talk")
 		}
 		app.WaitFor("id:campus-dialogue", 4*time.Second)
-		app.Press("id:campus-action-0")
+		app.Press("id:campus-dismiss")
+		app.Press("id:campus-journal")
 		app.WaitFor("id:"+r.desk, 8*time.Second)
 		app.WaitFor("id:campus-ribbon", 3*time.Second)
 		app.Advance(300 * time.Millisecond)
@@ -221,10 +224,12 @@ func Campus(t *testing.T) {
 		app.Press("id:campus-explore")
 		app.WaitFor("id:campus-map", 6*time.Second)
 	}
+	app.Press("id:sky-compass")
 	app.Press("id:travel-product")
 	app.WaitFor("id:studio-floor", 5*time.Second)
 	app.Press("id:campus-leave-studio")
 	app.WaitFor("id:campus-map", 6*time.Second)
+	app.Press("id:sky-compass")
 	app.WaitFor("id:campus >> text:Skyport explorer", 5*time.Second)
 }
 
@@ -246,4 +251,101 @@ func CampusLandscape(t *testing.T) {
 	app.Screenshot("campus/landscape")
 	app.Press("id:campus-radio")
 	app.WaitFor("id:home-surface", 3*time.Second)
+}
+
+// CampusQuest commissions and accepts a team without mounting the desktop tools.
+func CampusQuest(t *testing.T) {
+	app, daemon := fixture.StartTestApp(t, 1440, 960, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	host := fixture.DialTestDaemon(t, daemon)
+	app.WaitFor("id:campus-map", 8*time.Second)
+	app.Advance(800 * time.Millisecond)
+	app.Screenshot("quest/gate")
+	app.Press("id:sky-jump")
+	app.Advance(320 * time.Millisecond)
+	app.Screenshot("quest/jump")
+	app.Advance(650 * time.Millisecond)
+	floor := app.Find("id:campus-floor").WindowFrame()
+	app.PressAt("id:campus-floor", core.Point{X: floor.Size.Width * .729, Y: floor.Size.Height * .565})
+	app.Advance(1600 * time.Millisecond)
+	app.WaitFor("id:campus >> text:/seven lost stars   1/", 4*time.Second)
+	app.Press("id:sky-compass")
+	app.Screenshot("quest/atlas")
+	app.Press("id:atlas-close")
+	for _, id := range []string{"plaza", "archive", "guild", "atelier"} {
+		app.Press("id:campus-talk")
+		app.Advance(520 * time.Millisecond)
+		app.Screenshot("quest/" + id)
+		app.Press("id:campus-action-0")
+		if app.Exists("id:campus-desk") {
+			t.Fatal("commission escaped to tools", id)
+		}
+	}
+	app.Type("id:quest-brief", "Plan the moon festival")
+	app.WaitUntil(10*time.Second, func() bool { return app.Enabled("id:quest-seal") })
+	app.Press("id:quest-seal")
+	app.WaitFor("id:campus-talk", 15*time.Second)
+	app.Press("id:campus-talk")
+	app.WaitFor("id:campus-action-0 >> text:/Accept milestone/", 18*time.Second)
+	app.Advance(540 * time.Millisecond)
+	app.Screenshot("quest/review")
+	app.Press("id:campus-action-0")
+	app.WaitFor("id:campus-action-0 >> text:/Festival lights/", 8*time.Second)
+	app.Press("id:campus-action-0")
+	app.WaitFor("id:campus >> text:/150 XP/", 4*time.Second)
+	app.Advance(450 * time.Millisecond)
+	app.Screenshot("quest/festival")
+	if app.Exists("id:campus-desk") {
+		t.Fatal("reward escaped to tools")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	items, err := host.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
+	if err != nil || len(items) != 1 || items[0].Status != protocol.BotItemClosed || items[0].Studio == nil || len(items[0].Studio.Hires) != 2 {
+		t.Fatal("missing accepted two-person crew", err)
+	}
+	// A second client commissions the host while the desktop is exploring.
+	// Its review should surface in-world without changing districts.
+	_, err = host.StudioOrder(ctx, protocol.StudioOrder{BotID: items[0].BotID, Room: "product", Seats: 1, Brief: "A delivery from the terminal"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:sky-report", 18*time.Second)
+	app.WaitFor("id:campus-map", 2*time.Second)
+	app.Press("id:sky-report")
+	app.WaitFor("id:campus-action-0 >> text:/125 XP/", 4*time.Second)
+	app.Press("id:campus-action-0")
+	app.WaitFor("id:campus-action-0 >> text:/Festival lights/", 8*time.Second)
+	app.Press("id:campus-dismiss")
+	app.WaitFor("id:campus >> text:/275 XP/", 5*time.Second)
+	app.WaitForGone("id:sky-report", 3*time.Second)
+}
+
+// CampusStars clicks the seven visible beacons in the starting camera of
+// each district. The award requires approaching them on foot, not visiting.
+func CampusStars(t *testing.T) {
+	app, _ := fixture.StartTestApp(t, 1440, 960, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.WaitFor("id:campus-map", 8*time.Second)
+	for i, d := range []struct {
+		room string
+		x, y core.Points
+	}{
+		{"plaza", .729, .56}, {"archive", .221, .549}, {"guild", .862, .591}, {"atelier", .201, .607},
+		{"observatory", .623, .525}, {"mill", .335, .52}, {"relay", .776, .584},
+	} {
+		app.Press("id:sky-compass")
+		app.Press("id:travel-" + d.room)
+		app.Advance(200 * time.Millisecond)
+		floor := app.Find("id:campus-floor").WindowFrame()
+		app.PressAt("id:campus-floor", core.Point{X: floor.Size.Width * d.x, Y: floor.Size.Height * d.y})
+		app.Advance(1700 * time.Millisecond)
+		if i == 6 {
+			app.WaitFor("id:campus >> text:/Pip joined/", 3*time.Second)
+		} else {
+			app.WaitFor("id:campus >> text:/seven lost stars   "+strconv.Itoa(i+1)+"/", 3*time.Second)
+		}
+	}
+	app.Screenshot("quest/spirit")
+	app.Press("id:sky-compass")
+	app.Press("id:travel-plaza")
+	app.WaitFor("id:campus >> text:/Pip joined/", 3*time.Second)
 }

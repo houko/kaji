@@ -5110,3 +5110,59 @@ campusMessage:
   message: "Radio"
 campusField:
   message: "Field console"
+skyQuest:
+  message: "The seven lost stars"
+skyFind:
+  message: "Walk to the gold star in each district to hatch a flying companion."
+skyFound:
+  message: "Star recovered"
+skyHatched:
+  message: "Pip joined your party"
+skyJump:
+  message: "Jump"
+skyTools:
+  message: "Host tools"
+skyWalk:
+  message: "WASD · Move     Q/E · Look     Space · Jump     M · Map"
+skyContract:
+  message: "A commission for the guild"
+skyPitch:
+  message: "I can put together a crew. Choose where we’ll work, then meet Luna at the guild."
+skyPickBase:
+  message: "Choose a base"
+skyPickLead:
+  message: "Choose a captain"
+skyToForge:
+  message: "Meet Ken at the atelier"
+skyPrepare:
+  message: "Prepare a commission"
+skyReport:
+  message: "Read the team’s report"
+skySign:
+  message: "Seal the commission"
+skyDemo:
+  message: "Demo · Practice only. A team and a workspace will be created. No files will change."
+skyDeskStart:
+  message: "Start in host tools"
+skyGameStart:
+  message: "Start in Skyport"
+skyNext:
+  message: "Next"
+skyPrev:
+  message: "Previous"
+skyNight:
+  message: "Moonlit festival"
+skyDay:
+  message: "Morning bells"
+skyRedo:
+  message: "Another commission"
+skyStart:
+  message: "Meet Mira at the Star Gate"
+skyBrief:
+  message: "Plan a moonlight festival for Skyport. Split the work and bring me the team’s plan."
+skySample:
+  message: "Use the festival demo"
+skyOpen:
+  message: "Open star chart"
+skyReward:
+  message: "Festival lights unlocked"

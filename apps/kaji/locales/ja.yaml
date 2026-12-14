@@ -5048,3 +5048,59 @@ campusMessage:
   message: "通信"
 campusField:
   message: "携帯端末"
+skyQuest:
+  message: "失われた七つの星"
+skyFind:
+  message: "各地の金色の星に近づこう。七つ集めると空の仲間が目を覚ます。"
+skyFound:
+  message: "星を手に入れた"
+skyHatched:
+  message: "ピピが仲間になった"
+skyJump:
+  message: "ジャンプ"
+skyTools:
+  message: "ホストのツール"
+skyWalk:
+  message: "WASD 移動    Q/E 視点    Space ジャンプ    M 地図"
+skyContract:
+  message: "ギルドへの依頼"
+skyPitch:
+  message: "仕事場を選んで、ギルドのルナと仲間を集めよう。"
+skyPickBase:
+  message: "拠点を選ぶ"
+skyPickLead:
+  message: "隊長を選ぶ"
+skyToForge:
+  message: "アトリエのケンに会う"
+skyPrepare:
+  message: "依頼を準備"
+skyReport:
+  message: "チームの報告を聞く"
+skySign:
+  message: "依頼を確定"
+skyDemo:
+  message: "練習用のチームと作業場所を作成します。ファイルは変更しません。"
+skyDeskStart:
+  message: "起動時にツールを開く"
+skyGameStart:
+  message: "起動時に星港を開く"
+skyNext:
+  message: "次へ"
+skyPrev:
+  message: "前へ"
+skyNight:
+  message: "月夜の祭り"
+skyDay:
+  message: "朝の鐘"
+skyRedo:
+  message: "次の依頼"
+skyStart:
+  message: "星の広場でミラに会う"
+skyBrief:
+  message: "星港の月夜の祭りを企画し、分担とチームの案を報告してください。"
+skySample:
+  message: "月夜の祭りを練習"
+skyOpen:
+  message: "星図を開く"
+skyReward:
+  message: "祭りの灯りを獲得"

@@ -92,8 +92,28 @@ func (j *journey) objective(d location) string {
 	return j.status(d)
 }
 
+// Give the guide an eye-level viewport alongside the equipment. Leave
+// enough space for a two-column diff. Focus mode can reclaim the width.
+func (j *journey) guideWidth() core.Points {
+	win := j.cx.Env().Window()
+	// The board needs four lanes and the workspace reserves a file tree.
+	// Move the guide above these tools before either layout starts folding.
+	tools := core.Points(1080)
+	switch j.current(false).nav {
+	case state.NavWorkspace, state.NavFleet:
+		tools = 1440
+	}
+	if win.Width < tools+240 || win.Height < 650 || j.app.Shell.FocusMode.Get() {
+		return 0
+	}
+	return min(340, win.Width*.20, win.Width-tools)
+}
+
 func (j *journey) bannerHeight() core.Points {
 	h := j.cx.Env().Window().Height
+	if j.guideWidth() > 0 {
+		return 86
+	}
 	if h < 650 || j.app.Shell.FocusMode.Get() {
 		return 56
 	}
@@ -138,12 +158,7 @@ func (j *journey) ribbon(cx *core.Scope, phone bool) core.Node {
 	}
 	if phone {
 		return core.View{TestID: "campus-ribbon", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink, Gap: 8, Padding: core.Symmetric(5, 12), Background: ocean}, Children: []core.Node{
-			ui.Icon(lucide.Radio, 18, func() core.Color {
-				if a.ConnStatus.Get() == "connected" {
-					return mint()
-				}
-				return amber()
-			}),
+			orb("radio-return", lucide.Radio, func() string { return locales.CampusField(cx) }, 36, false, func() { j.travel(state.NavHome); j.setJournal(false) }),
 			core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1), Gap: 2}, Children: []core.Node{
 				line(a.ActiveHostName, mint(), 12), line(func() string {
 					if d().nav == state.NavStudio || a.Shell.MoreOpen.Get() {
@@ -195,7 +210,9 @@ func (j *journey) ribbon(cx *core.Scope, phone bool) core.Node {
 		}
 		return core.View{Style: core.Style{Direction: core.Row, Gap: 4, CornerRadius: 24, Padding: core.All(4), Background: core.RGB(0x234059), FlexShrink: core.Shrink(1)}, Children: actions}
 	})
-	return core.View{TestID: "campus-ribbon", Style: core.Style{FlexShrink: core.NoShrink, Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(0, 14), Gap: 8}, StyleFunc: func() core.Style { return core.Style{Height: core.Pt(j.bannerHeight())} }, Children: []core.Node{
+	return core.View{TestID: "campus-ribbon", Style: core.Style{FlexShrink: core.NoShrink, Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(0, 14), Gap: 8}, StyleFunc: func() core.Style {
+		return core.Style{Height: core.Pt(j.bannerHeight()), Margin: core.Edges{Left: j.guideWidth()}}
+	}, Children: []core.Node{
 		core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn}, Style: core.Style{Width: core.Pct(34), MaxWidth: core.Pt(445), MinWidth: core.Pt(0), FlexShrink: core.Shrink(1), CornerRadius: 18, Background: veil, Gap: 4}, StyleFunc: func() core.Style {
 			if j.bannerHeight() < 65 {
 				return core.Style{Padding: core.Symmetric(3, 12)}
@@ -216,7 +233,7 @@ func (j *journey) ribbon(cx *core.Scope, phone bool) core.Node {
 			j.setJournal(false)
 			j.speaking.Set(0)
 		}, Children: []core.Node{
-			core.Show{When: func() bool { return j.bannerHeight() >= 110 }, Then: func(*core.Scope) core.Node {
+			core.Show{When: func() bool { return j.bannerHeight() >= 110 || j.guideWidth() > 0 }, Then: func(*core.Scope) core.Node {
 				return core.View{Style: core.Style{Background: veil, CornerRadius: 13, Padding: core.Symmetric(4, 10), Margin: core.Edges{Bottom: 6}, Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{ui.Icon(lucide.MessageCircle, 14, amber), line(func() string { return locales.CampusTalk(cx) }, ivory(), 12)}}
 			}},
 		}},
@@ -234,5 +251,21 @@ func (j *journey) ribbon(cx *core.Scope, phone bool) core.Node {
 			}},
 			actions,
 		}},
+	}}
+}
+
+func (j *journey) companion(cx *core.Scope) core.Node {
+	return core.Show{When: func() bool { return j.guideWidth() > 0 }, Then: func(cx *core.Scope) core.Node {
+		d := func() location { return j.current(false) }
+		return motion.Button{TestID: "gear-guide", LabelFunc: func() string { return d().guide + " · " + locales.CampusTalk(cx) },
+			Style:     core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Bottom: core.Pt(0), JustifyContent: core.JustifyEnd, Padding: core.All(12)},
+			StyleFunc: func() core.Style { return core.Style{Width: core.Pt(j.guideWidth())} },
+			OnPress:   func(core.PressEvent) { j.here.Set(d().nav); j.stamp(d().room); j.setJournal(false); j.speaking.Set(0) },
+			Children: []core.Node{core.View{Style: core.Style{Gap: 7, Background: veil, Padding: core.All(14), CornerRadius: 16, Borders: core.Edges{Top: 2}, BorderColors: core.EdgeColors{Top: amber()}}, Children: []core.Node{
+				ui.Textf(func() string { return "◆   " + d().guide }, 17, ui.Semibold, amber),
+				ui.Textf(func() string { return d().prompt(cx) }, 14, ui.Medium, ivory),
+				ui.Textf(func() string { return "›   " + locales.CampusTalk(cx) }, 14, ui.Medium, mint),
+			}}},
+		}
 	}}
 }

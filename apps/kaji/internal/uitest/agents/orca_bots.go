@@ -537,6 +537,8 @@ func OrcaBotsJapaneseAndMobileVisual(t *testing.T) {
 		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
 		"kaji.appearance": `{"version":0,"value":"dark"}`,
 	}))
+	mob.WaitFor("id:radio-tools", 5*time.Second)
+	mob.Press("id:radio-tools")
 	mob.WaitFor("id:tab-bar", 10*time.Second)
 	fixture.PressMobileTab(mob, 1)
 	mob.WaitFor("id:sidebar-bot-pr-review", 10*time.Second)

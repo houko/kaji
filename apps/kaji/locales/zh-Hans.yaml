@@ -5048,3 +5048,59 @@ campusMessage:
   message: "通信"
 campusField:
   message: "随身指挥台"
+skyQuest:
+  message: "七枚失落的星晶"
+skyFind:
+  message: "走近各地的金色星晶，集齐七枚唤醒飞行伙伴。"
+skyFound:
+  message: "星晶已拾取"
+skyHatched:
+  message: "星羽加入了队伍"
+skyJump:
+  message: "跳跃"
+skyTools:
+  message: "主机工具"
+skyWalk:
+  message: "WASD 移动    Q/E 转向    空格 跳跃    M 地图"
+skyContract:
+  message: "星港公会的委托"
+skyPitch:
+  message: "要做点什么？先去档案馆选项目，再找露娜组队吧。"
+skyPickBase:
+  message: "选定据点"
+skyPickLead:
+  message: "选定队长"
+skyToForge:
+  message: "到制作台找肯"
+skyPrepare:
+  message: "准备委托"
+skyReport:
+  message: "听取小队汇报"
+skySign:
+  message: "确认派遣小队"
+skyDemo:
+  message: "演练模式会在电脑上创建小队和工作区，不修改项目文件。"
+skyDeskStart:
+  message: "启动时打开主机工具"
+skyGameStart:
+  message: "启动时进入星港"
+skyNext:
+  message: "下一个"
+skyPrev:
+  message: "上一个"
+skyNight:
+  message: "月夜庆典"
+skyDay:
+  message: "晨钟响起"
+skyRedo:
+  message: "再接一单"
+skyStart:
+  message: "去星门广场找米拉"
+skyBrief:
+  message: "为星港筹备一场月夜庆典。请分工并汇总小队的策划方案。"
+skySample:
+  message: "体验月夜庆典委托"
+skyOpen:
+  message: "展开星图"
+skyReward:
+  message: "庆典灯火已解锁"

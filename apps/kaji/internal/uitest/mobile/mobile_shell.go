@@ -376,7 +376,7 @@ func CampusPairing(t *testing.T) {
 	}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return shell.RootWithOptions(cx, state.BootOptions{SkipFirstRun: true})
-	}, nsgotest.Idiom(core.IdiomPhone), nsgotest.Size(390, 844), fixture.EnglishStorage(nil))
+	}, nsgotest.Idiom(core.IdiomPhone), nsgotest.Size(390, 844), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	app.WaitFor("id:campus-pair", 3*time.Second)
 	if app.Exists("id:campus-gpu") || app.Exists("id:home-surface") {
 		t.Fatal("unpaired phone was given a local workspace")
@@ -386,6 +386,19 @@ func CampusPairing(t *testing.T) {
 	app.Type("id:add-host-url", host.WSURL())
 	app.Press("id:add-host-submit")
 	app.WaitFor("id:campus-ribbon >> text:Host computer", 6*time.Second)
+	app.WaitFor("id:field-radio", 5*time.Second)
+	app.Press("id:radio-choice-1")
+	app.Press("id:radio-choice-0")
+	app.WaitUntil(10*time.Second, func() bool { return app.Enabled("id:quest-seal") })
+	app.Press("id:quest-seal")
+	app.WaitFor("id:radio-choice-0 >> text:/Accept milestone/", 18*time.Second)
+	app.Press("id:radio-choice-0")
+	app.WaitFor("id:field-radio >> text:/150 XP/", 5*time.Second)
+	if app.Exists("id:campus-floor") || app.Exists("id:tabbar") {
+		t.Fatal("radio opened a local game or desktop tools")
+	}
+	app.Press("id:radio-tools")
+	app.WaitFor("id:tabbar", 3*time.Second)
 	fixture.PressMobileTab(app, 1)
 	app.WaitFor("id:ws-row-"+ws.Workspace.ID, 8*time.Second)
 	app.Press("id:ws-row-" + ws.Workspace.ID)

@@ -122,11 +122,11 @@ func restoreWindowState(cx *core.Scope, app *state.AppState) {
 }
 
 // showFirstRunSheets opens onboarding on a fresh client and the what's-new sheet after an update or a change of the default keys, once the host connected (Paseo onboarding and changelog hosts).
-func showFirstRunSheets(cx *core.Scope, app *state.AppState) {
+func showFirstRunSheets(cx *core.Scope, app *state.AppState, tools func() bool) {
 	shown := false
 	cx.Effect(func() {
 		connected := app.ConnStatus.Get() == "connected"
-		if shown || !connected {
+		if shown || !connected || !tools() {
 			return
 		}
 		shown = true
