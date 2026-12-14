@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"github.com/yldm/kaji/packages/protocol"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,7 +22,13 @@ func Root(cx *core.Scope) core.Node {
 	})
 }
 
+var developmentRevision string
+
 func main() {
+	if developmentRevision != "" && len(os.Args) == 2 && os.Args[1] == "--kaji-development-probe" {
+		fmt.Printf("%s %d", developmentRevision, protocol.ProtocolVersion)
+		return
+	}
 	nsgo.Run(appMain(Root), nsgo.WindowSize(1280, 820), nsgo.WindowMaximized(), nsgo.LaunchFiles(launchProjectPaths))
 }
 

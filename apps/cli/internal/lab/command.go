@@ -1,0 +1,148 @@
+package lab
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/yldm/kaji/packages/daemon/control"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+func Command() *cobra.Command {
+	cmd := &cobra.Command{Use: "lab", Short: "Manage isolated, local-only Kaji development releases"}
+	var base string
+	cmd.PersistentFlags().StringVar(&base, "root", "", "Parent of the isolated development channel")
+	add := func(use, help string, n int, run func(context.Context, *Lab, []string) (any, error)) *cobra.Command {
+		sub := &cobra.Command{Use: use, Short: help, Args: cobra.ExactArgs(n), RunE: func(c *cobra.Command, args []string) error {
+			if base == "" {
+				home, err := os.UserConfigDir()
+				if err != nil {
+					return err
+				}
+				base = filepath.Join(home, "KajiLab")
+			}
+			machine, err := os.Hostname()
+			if err != nil {
+				return err
+			}
+			l, err := openLab(base, machine)
+			if err != nil {
+				return err
+			}
+			defer l.lock.Release()
+			ctx, cancel := context.WithTimeout(c.Context(), 15*time.Minute)
+			defer cancel()
+			v, err := run(ctx, l, args)
+			if err != nil {
+				return err
+			}
+			if v != nil {
+				return json.NewEncoder(c.OutOrStdout()).Encode(v)
+			}
+			return nil
+		}}
+		cmd.AddCommand(sub)
+		return sub
+	}
+	add("pack REVISION", "Build both executables from a local Git commit and return their approval digest", 1, func(ctx context.Context, l *Lab, args []string) (any, error) {
+		id, err := l.pack(ctx, args[0])
+		if err != nil {
+			return nil, err
+		}
+		m, err := l.verify(id)
+		return map[string]any{"digest": id, "manifest": m}, err
+	})
+	add("activate APPROVED_DIGEST", "Trial the approved build and use it for new groups", 1, func(ctx context.Context, l *Lab, args []string) (any, error) {
+		err := l.activate(ctx, args[0])
+		return l.Active, err
+	})
+	add("status", "Show this machine's current release and task group receipts", 0, func(_ context.Context, l *Lab, _ []string) (any, error) { return l.registry, nil })
+	add("run GROUP DIRECTORY PROVIDER PROMPT", "Create an isolated group on the active version, or resume the same request", 4, func(ctx context.Context, l *Lab, args []string) (any, error) {
+		return l.launch(ctx, args[0], args[1], args[2], args[3])
+	})
+	add("child GROUP PROVIDER PROMPT", "Start a child of the original task on its current owner", 3, func(ctx context.Context, l *Lab, args []string) (any, error) {
+		return nil, l.child(ctx, args[0], args[1], args[2])
+	})
+	add("collect GROUP", "Deliver the pending child result exactly once", 1, func(ctx context.Context, l *Lab, args []string) (any, error) {
+		return nil, l.deliverChild(ctx, args[0])
+	})
+	add("handoff GROUP prepare|adopt|commit|abort", "Move an idle group to the active release in recoverable steps", 2, func(ctx context.Context, l *Lab, args []string) (any, error) {
+		return nil, l.transfer(ctx, args[0], args[1])
+	})
+	add("send GROUP MESSAGE_ID TEXT", "Send a follow-up to the original task using a stable message ID", 3, func(ctx context.Context, l *Lab, args []string) (any, error) {
+		if args[1] == "" || args[2] == "" {
+			return nil, errors.New("provide a message ID and text")
+		}
+		cl, err := l.route(ctx, args[0])
+		if err != nil {
+			return nil, err
+		}
+		defer cl.Close()
+		a, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: l.Groups[args[0]].Agent, ClientMessageID: "lab-follow-" + args[1], Text: args[2]})
+		return a.ID, err
+	})
+	sub := add("check GROUP CASE CHANGE -- COMMAND [ARG...]", "Run an explicit verification and send the last 4 KiB of output to this task (three attempts maximum)", 4, func(ctx context.Context, l *Lab, args []string) (any, error) {
+		return nil, l.check(ctx, args[0], args[1], args[2], args[3:])
+	})
+	sub.Args = cobra.MinimumNArgs(4)
+	add("report GROUP", "Retry the saved check receipt without running its command again", 1, func(ctx context.Context, l *Lab, args []string) (any, error) { return nil, l.report(ctx, args[0]) })
+	add("stop GROUP", "Stop an idle development daemon without removing its home", 1, func(ctx context.Context, l *Lab, args []string) (any, error) {
+		name := args[0]
+		g := l.Groups[name]
+		if g == nil || g.Move != nil {
+			return nil, errors.New("expected a committed group")
+		}
+		inst, ok, err := control.Find(l.home(name))
+		if err != nil || !ok {
+			return nil, err
+		}
+		m, err := l.verify(g.Owner)
+		if err != nil {
+			return nil, err
+		}
+		if inst.Version != version(m) {
+			return nil, errors.New("wrong daemon version")
+		}
+		cl, err := connect(ctx, inst)
+		if err != nil {
+			return nil, err
+		}
+		defer cl.Close()
+		if _, err = freeze(ctx, cl); err != nil {
+			return nil, err
+		}
+		return nil, shutdown(l.home(name), true)
+	})
+	add("open GROUP", "Launch this group's desktop and server with separate development storage", 1, func(ctx context.Context, l *Lab, args []string) (any, error) {
+		name := args[0]
+		cl, err := l.route(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		cl.Close()
+		home := l.home(name)
+		inst, ok, err := control.Find(home)
+		if err != nil {
+			return nil, err
+		}
+		if !ok || !inst.Healthy {
+			return nil, errors.New("task owner unavailable")
+		}
+		id := l.Groups[name].Owner
+		app := exec.Command(binary(l.release(id), "kaji"))
+		app.Env = append(l.env(home, id), "HOME="+home, "CFFIXED_USER_HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, "config"), "KAJI_DAEMON_URL=ws://"+inst.ListenAddr+"/ws")
+		if err = app.Start(); err != nil {
+			return nil, err
+		}
+		pid := app.Process.Pid
+		return fmt.Sprintf("desktop %d", pid), app.Process.Release()
+	})
+	return cmd
+}
