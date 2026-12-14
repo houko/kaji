@@ -14,6 +14,7 @@ import (
 	"github.com/yldm/kaji/packages/client"
 	"github.com/yldm/kaji/packages/daemon/config"
 	"github.com/yldm/kaji/packages/daemon/control"
+	"github.com/yldm/kaji/packages/daemon/devrelease"
 	"github.com/yldm/kaji/packages/protocol"
 )
 
@@ -24,7 +25,7 @@ type registry struct {
 	Desktops                  map[int]string `json:",omitempty"`
 }
 type Lab struct {
-	root string
+	devrelease.Store
 	registry
 	lock *config.InstanceLock
 }
@@ -65,7 +66,7 @@ func openLab(dir, machine string) (*Lab, error) {
 	if dir == "" || machine == "" {
 		return nil, errors.New("missing local development identity")
 	}
-	root, err := filepath.Abs(filepath.Join(dir, "development", hash([]byte(machine))[:16]))
+	root, err := filepath.Abs(filepath.Join(dir, "development", devrelease.Hash([]byte(machine))[:16]))
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +78,7 @@ func openLab(dir, machine string) (*Lab, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := &Lab{root: root, lock: lock, registry: registry{Machine: machine, Groups: map[string]*Group{}}}
+	l := &Lab{Store: devrelease.Store{Root: root}, lock: lock, registry: registry{Machine: machine, Groups: map[string]*Group{}}}
 	data, err := os.ReadFile(filepath.Join(root, "groups.json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return l, nil
@@ -102,8 +103,12 @@ func openLab(dir, machine string) (*Lab, error) {
 	}
 	return l, nil
 }
-func (l *Lab) save() error              { return writeJSON(filepath.Join(l.root, "groups.json"), l.registry) }
-func (l *Lab) home(group string) string { return filepath.Join(l.root, "groups", hash([]byte(group))) }
+func (l *Lab) save() error {
+	return devrelease.WriteJSON(filepath.Join(l.Root, "groups.json"), l.registry)
+}
+func (l *Lab) home(group string) string {
+	return filepath.Join(l.Root, "groups", devrelease.Hash([]byte(group)))
+}
 func (l *Lab) env(home, id string) []string {
 	var env []string
 	for _, line := range os.Environ() {
@@ -111,23 +116,11 @@ func (l *Lab) env(home, id string) []string {
 			env = append(env, line)
 		}
 	}
-	return append(env, "KAJI_HOME="+home, "KAJI_CLI_PATH="+binary(l.release(id), "kaji-cli"))
-}
-
-func connect(ctx context.Context, inst control.Instance) (*client.Client, error) {
-	cl := client.New(client.Options{URL: "ws://" + inst.ListenAddr + "/ws", ClientType: protocol.ClientDesktop}, client.EventHandlers{})
-	if err := cl.Connect(ctx); err != nil {
-		return nil, err
-	}
-	if info := cl.ServerInfo(); info.Version != inst.Version || info.ProtocolVersion != protocol.ProtocolVersion || info.ServerID != inst.ServerID {
-		cl.Close()
-		return nil, errors.New("daemon identity or wire version mismatch")
-	}
-	return cl, nil
+	return append(env, "KAJI_HOME="+home, "KAJI_CLI_PATH="+devrelease.Binary(l.Release(id), "kaji-cli"))
 }
 
 func (l *Lab) start(ctx context.Context, home, id string) (*client.Client, error) {
-	m, err := l.verify(id)
+	m, err := l.Verify(id)
 	if err != nil {
 		return nil, err
 	}
@@ -148,14 +141,14 @@ func (l *Lab) start(ctx context.Context, home, id string) (*client.Client, error
 		}
 		break
 	}
-	res, err := control.Start(control.StartOptions{Home: home, Binary: binary(l.release(id), "kaji-cli"), Args: []string{"--listen", listen}, Env: l.env(home, id), Timeout: 15 * time.Second})
+	res, err := control.Start(control.StartOptions{Home: home, Binary: devrelease.Binary(l.Release(id), "kaji-cli"), Args: []string{"--listen", listen}, Env: l.env(home, id), Timeout: 15 * time.Second})
 	if err != nil {
 		return nil, err
 	}
 	if !l.owns(res.Instance, id, m) {
 		return nil, errors.New("a different release owns this task group")
 	}
-	cl, err := connect(ctx, res.Instance)
+	cl, err := devrelease.Connect(ctx, res.Instance)
 	if err != nil {
 		return nil, err
 	}
@@ -177,19 +170,6 @@ func (l *Lab) start(ctx context.Context, home, id string) (*client.Client, error
 	return cl, nil
 }
 
-func shutdown(home string, keep bool) error {
-	_, err := control.Stop(home, control.StopOptions{Timeout: 12 * time.Second, RequestShutdown: func(ctx context.Context, inst control.Instance) error {
-		cl, err := connect(ctx, inst)
-		if err != nil {
-			return err
-		}
-		defer cl.Close()
-		_, err = cl.ShutdownServer(ctx, keep)
-		return err
-	}})
-	return err
-}
-
 // Trial probes both binaries in an empty home. No existing task group is stopped or rewritten.
 func (l *Lab) activate(ctx context.Context, id string) error {
 	latest, _ := l.latest()
@@ -197,30 +177,8 @@ func (l *Lab) activate(ctx context.Context, id string) error {
 }
 
 func (l *Lab) trial(ctx context.Context, id, latest string) error {
-	m, err := l.verify(id)
+	err := l.Probe(ctx, id)
 	if err != nil {
-		return err
-	}
-	home, err := os.MkdirTemp(l.root, ".trial-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(home)
-	probe, cancel := context.WithTimeout(ctx, 12*time.Second)
-	defer cancel()
-	got, err := runIn(probe, home, l.env(home, id), binary(l.release(id), "kaji"), "--kaji-development-probe")
-	if err != nil {
-		return err
-	}
-	if got != fmt.Sprintf("%s %d", m.Revision, m.Protocol) {
-		return errors.New("desktop probe failed")
-	}
-	cl, err := l.start(ctx, home, id)
-	if err != nil {
-		return errors.Join(err, shutdown(home, false))
-	}
-	cl.Close()
-	if err = shutdown(home, false); err != nil {
 		return err
 	}
 	before := l.registry
@@ -267,7 +225,7 @@ func (l *Lab) launch(ctx context.Context, name, cwd, provider, prompt string) (s
 	if st, err := os.Stat(abs); err != nil || !st.IsDir() {
 		return "", errors.New("workspace must be an existing directory")
 	}
-	key := hash([]byte(name + "\x00" + abs + "\x00" + provider + "\x00" + prompt))
+	key := devrelease.Hash([]byte(name + "\x00" + abs + "\x00" + provider + "\x00" + prompt))
 	g := l.Groups[name]
 	if g == nil {
 		g = &Group{Owner: l.Active, Cwd: abs, Request: key}
@@ -298,11 +256,11 @@ func (l *Lab) launch(ctx context.Context, name, cwd, provider, prompt string) (s
 	return g.Agent, l.save()
 }
 
-func (l *Lab) owns(inst control.Instance, id string, m Manifest) bool {
-	if inst.Version != version(m) || inst.Executable == "" {
+func (l *Lab) owns(inst control.Instance, id string, m devrelease.Manifest) bool {
+	if inst.Version != devrelease.Version(m) || inst.Executable == "" {
 		return false
 	}
-	expected, err := os.Stat(binary(l.release(id), "kaji-cli"))
+	expected, err := os.Stat(devrelease.Binary(l.Release(id), "kaji-cli"))
 	if err != nil {
 		return false
 	}

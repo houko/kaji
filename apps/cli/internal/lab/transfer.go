@@ -5,16 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"time"
 
-	"github.com/yldm/kaji/packages/client"
 	"github.com/yldm/kaji/packages/daemon/config"
 	"github.com/yldm/kaji/packages/daemon/control"
+	"github.com/yldm/kaji/packages/daemon/devrelease"
 	"github.com/yldm/kaji/packages/daemon/store"
 	"github.com/yldm/kaji/packages/protocol"
 )
-
-var errBusy = errors.New("busy")
 
 func stoppedInventory(home string) ([]string, error) {
 	mgr, err := config.Open(home)
@@ -30,74 +27,9 @@ func stoppedInventory(home string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return idleAgents(agents)
+	return devrelease.IdleAgents(agents)
 }
 
-func idleAgents(agents []protocol.AgentSnapshot) ([]string, error) {
-	var ids []string
-	for _, a := range agents {
-		if a.Status == protocol.AgentStatusInitializing || a.Status == protocol.AgentStatusRunning || len(a.PendingQuestions)+len(a.PendingPermissions)+len(a.QueuedMessages) > 0 {
-			return nil, fmt.Errorf("%w: agent %s", errBusy, a.ID)
-		}
-		ids = append(ids, a.ID)
-	}
-	slices.Sort(ids)
-	return ids, nil
-}
-
-func idle(ctx context.Context, cl *client.Client) ([]string, error) {
-	agents, err := cl.ListAgents(ctx, "", true)
-	if err != nil {
-		return nil, err
-	}
-	ids, err := idleAgents(agents)
-	if err != nil {
-		return nil, err
-	}
-	workspaces, err := cl.ListWorkspaces(ctx, false)
-	if err != nil {
-		return nil, err
-	}
-	for _, w := range workspaces {
-		scripts, err := cl.ListScripts(ctx, w.ID, w.Cwd)
-		if err != nil {
-			return nil, err
-		}
-		for _, s := range scripts {
-			if s.Running {
-				return nil, fmt.Errorf("%w: script %s", errBusy, s.Name)
-			}
-		}
-		terminals, err := cl.ListTerminals(ctx, w.ID)
-		if err != nil {
-			return nil, err
-		}
-		for _, term := range terminals {
-			if term.Busy {
-				return nil, fmt.Errorf("%w: terminal %s", errBusy, term.Title)
-			}
-		}
-	}
-	return ids, nil
-}
-
-func freeze(ctx context.Context, cl *client.Client) ([]string, error) {
-	resp, err := cl.PrepareRestart(ctx, time.Now().Add(time.Second))
-	if err != nil {
-		return nil, err
-	}
-	if !resp.Ready {
-		return nil, fmt.Errorf("%w: %v", errBusy, resp.Busy.Reasons)
-	}
-	ids, err := idle(ctx, cl)
-	if err != nil {
-		_, cancelErr := cl.CancelPrepareRestart(ctx)
-		return nil, errors.Join(err, cancelErr)
-	}
-	return ids, nil
-}
-
-// A group owns one daemon home. Its instance lock fences the previous writer, so an adoption never copies a live database.
 func (l *Lab) prepare(ctx context.Context, name string) error {
 	return l.prepareMove(ctx, name, false)
 }
@@ -109,7 +41,7 @@ func (l *Lab) prepareMove(ctx context.Context, name string, automatic bool) erro
 	if g.Move != nil || g.Owner == l.Active {
 		return nil
 	}
-	if _, err := l.verify(l.Active); err != nil {
+	if _, err := l.Verify(l.Active); err != nil {
 		return err
 	}
 	_, running, err := control.Find(l.home(name))
@@ -145,13 +77,13 @@ func (l *Lab) prepareMove(ctx context.Context, name string, automatic bool) erro
 			return err
 		}
 		if busy.Busy {
-			return fmt.Errorf("%w: %v", errBusy, busy.Reasons)
+			return fmt.Errorf("%w: %v", devrelease.ErrBusy, busy.Reasons)
 		}
-		if _, err = idle(ctx, cl); err != nil {
+		if _, err = devrelease.Idle(ctx, cl); err != nil {
 			return err
 		}
 	}
-	ids, err := freeze(ctx, cl)
+	ids, err := devrelease.Freeze(ctx, cl)
 	if err != nil {
 		return err
 	}
@@ -172,7 +104,7 @@ func (l *Lab) prepareMove(ctx context.Context, name string, automatic bool) erro
 func (l *Lab) moveWriter(ctx context.Context, name, target string) error {
 	g := l.Groups[name]
 	m := g.Move
-	dest, err := l.verify(target)
+	dest, err := l.Verify(target)
 	if err != nil {
 		return err
 	}
@@ -186,18 +118,18 @@ func (l *Lab) moveWriter(ctx context.Context, name, target string) error {
 		if target == m.From {
 			other = m.To
 		}
-		prior, err := l.verify(other)
+		prior, err := l.Verify(other)
 		if err != nil {
 			return err
 		}
 		if !l.owns(current, other, prior) || !current.Healthy {
 			return errors.New("unexpected task owner")
 		}
-		cl, err := connect(ctx, current)
+		cl, err := devrelease.Connect(ctx, current)
 		if err != nil {
 			return err
 		}
-		ids, err := freeze(ctx, cl)
+		ids, err := devrelease.Freeze(ctx, cl)
 		if err == nil && !slices.Equal(m.Agents, ids) {
 			_, _ = cl.CancelPrepareRestart(ctx)
 			err = errors.New("group changed since prepare")
@@ -206,7 +138,7 @@ func (l *Lab) moveWriter(ctx context.Context, name, target string) error {
 		if err != nil {
 			return err
 		}
-		if err = shutdown(home, true); err != nil {
+		if err = devrelease.Shutdown(home, true); err != nil {
 			return err
 		}
 	}
@@ -259,7 +191,7 @@ func (l *Lab) transfer(ctx context.Context, name, step string) error {
 		dest = m.From
 	}
 	if err := l.moveWriter(ctx, name, dest); err != nil {
-		if step == "adopt" && !errors.Is(err, errBusy) {
+		if step == "adopt" && !errors.Is(err, devrelease.ErrBusy) {
 			if undo := l.transfer(ctx, name, "abort"); undo != nil {
 				return errors.Join(err, undo)
 			}
@@ -275,9 +207,9 @@ func (l *Lab) transfer(ctx context.Context, name, step string) error {
 		return err
 	}
 	if m.Stopped {
-		_, err = freeze(ctx, cl)
+		_, err = devrelease.Freeze(ctx, cl)
 		if err == nil {
-			err = shutdown(l.home(name), true)
+			err = devrelease.Shutdown(l.home(name), true)
 		}
 	} else {
 		_, err = cl.CancelPrepareRestart(ctx)
@@ -321,7 +253,7 @@ func (l *Lab) child(ctx context.Context, name, provider, prompt string) error {
 	if err != nil {
 		return err
 	}
-	key := hash([]byte(g.Agent + "\x00" + provider + "\x00" + prompt))
+	key := devrelease.Hash([]byte(g.Agent + "\x00" + provider + "\x00" + prompt))
 	if g.Child != nil {
 		if key == g.Child.Key {
 			return nil
@@ -359,7 +291,7 @@ func (l *Lab) deliverChild(ctx context.Context, name string) error {
 			return err
 		}
 		if a.Status != protocol.AgentStatusIdle && a.Status != protocol.AgentStatusError {
-			return fmt.Errorf("%w: child still running", errBusy)
+			return fmt.Errorf("%w: child still running", devrelease.ErrBusy)
 		}
 		page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: c.ID, Limit: 100, Direction: protocol.TimelineDirectionTail})
 		if err != nil {
@@ -397,23 +329,23 @@ func (l *Lab) stop(ctx context.Context, name string) error {
 	if err != nil || !ok {
 		return err
 	}
-	m, err := l.verify(g.Owner)
+	m, err := l.Verify(g.Owner)
 	if err != nil {
 		return err
 	}
 	if !l.owns(inst, g.Owner, m) {
 		return errors.New("wrong daemon version")
 	}
-	cl, err := connect(ctx, inst)
+	cl, err := devrelease.Connect(ctx, inst)
 	if err != nil {
 		return err
 	}
 	defer cl.Close()
-	ids, err := freeze(ctx, cl)
+	ids, err := devrelease.Freeze(ctx, cl)
 	if err != nil {
 		return err
 	}
-	if err = shutdown(l.home(name), true); err != nil {
+	if err = devrelease.Shutdown(l.home(name), true); err != nil {
 		return err
 	}
 	g.StoppedAgents = ids

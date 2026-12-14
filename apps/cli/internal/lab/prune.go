@@ -6,21 +6,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/yldm/kaji/packages/daemon/config"
 	"github.com/yldm/kaji/packages/daemon/control"
+	"github.com/yldm/kaji/packages/daemon/devrelease"
 )
 
-// The release lock protects the interval between moving a package and publishing latest.json. Compilation happens outside both locks.
-func (l *Lab) publicationLock() (*config.InstanceLock, error) {
-	mgr, err := config.Open(filepath.Join(l.root, "publication"))
-	if err != nil {
-		return nil, err
-	}
-	return mgr.AcquireLock()
-}
-
 func (l *Lab) prune(apply bool) ([]string, error) {
-	lock, err := l.publicationLock()
+	lock, err := l.PublicationLock()
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +27,7 @@ func (l *Lab) prune(apply bool) ([]string, error) {
 	keep := map[string]bool{latest: true, l.Active: true, l.Previous: true}
 	for _, g := range l.Groups {
 		keep[g.Owner] = true
-		if rel, err := filepath.Rel(filepath.Join(l.root, "versions"), g.Cwd); err == nil && filepath.IsLocal(rel) {
+		if rel, err := filepath.Rel(filepath.Join(l.Root, "versions"), g.Cwd); err == nil && filepath.IsLocal(rel) {
 			id, _, _ := strings.Cut(rel, string(os.PathSeparator))
 			keep[id] = true
 		}
@@ -50,7 +41,7 @@ func (l *Lab) prune(apply bool) ([]string, error) {
 			keep[id] = true
 		}
 	}
-	dir := filepath.Join(l.root, "versions")
+	dir := filepath.Join(l.Root, "versions")
 	info, err := os.Lstat(dir)
 	if err != nil {
 		return nil, err
@@ -75,7 +66,7 @@ func (l *Lab) prune(apply bool) ([]string, error) {
 		if !entry.IsDir() || keep[id] {
 			continue
 		}
-		path := l.release(id)
+		path := l.Release(id)
 		files, err := os.ReadDir(path)
 		if err != nil {
 			return nil, err
@@ -87,17 +78,17 @@ func (l *Lab) prune(apply bool) ([]string, error) {
 		if st, err := os.Lstat(manifest); err != nil || !st.Mode().IsRegular() {
 			continue
 		}
-		if _, err := l.verify(id); err != nil {
+		if _, err := l.Verify(id); err != nil {
 			continue
 		}
-		cli := binary(path, "kaji-cli")
+		cli := devrelease.Binary(path, "kaji-cli")
 		st, err := os.Stat(cli)
 		if err != nil || os.SameFile(st, running) {
 			continue
 		}
 		if apply {
 			// Never recursively remove a release directory. Unexpected additions must survive.
-			for _, file := range []string{manifest, cli, binary(path, "kaji"), path} {
+			for _, file := range []string{manifest, cli, devrelease.Binary(path, "kaji"), path} {
 				if err = os.Remove(file); err != nil {
 					return retired, err
 				}

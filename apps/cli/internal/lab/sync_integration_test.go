@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/yldm/kaji/packages/daemon/control"
+	"github.com/yldm/kaji/packages/daemon/devrelease"
 	"github.com/yldm/kaji/packages/protocol"
 )
 
@@ -55,8 +56,8 @@ func TestFollowAdoptAndRetest(t *testing.T) {
 	}()
 	reload := func() { t.Helper(); l.lock.Release(); l, err = openLab(base, "test-machine"); require(err) }
 	first, second := stageBuilds(t, l, require)
-	latest := filepath.Join(l.root, "latest.json")
-	require(writeJSON(latest, first))
+	latest := filepath.Join(l.Root, "latest.json")
+	require(devrelease.WriteJSON(latest, first))
 	require(l.follow(ctx))
 	if l.Active != first {
 		t.Fatal("missed first build")
@@ -66,7 +67,7 @@ func TestFollowAdoptAndRetest(t *testing.T) {
 	liveHome, stoppedHome := l.home("live"), l.home("stopped")
 	defer func() {
 		for _, h := range []string{liveHome, stoppedHome} {
-			if err := shutdown(h, false); err != nil {
+			if err := devrelease.Shutdown(h, false); err != nil {
 				t.Error(err)
 			}
 		}
@@ -98,7 +99,7 @@ func TestFollowAdoptAndRetest(t *testing.T) {
 	settle("live", false)
 	settle("stopped", false)
 	require(l.stop(ctx, "stopped"))
-	m, err := l.verify(second)
+	m, err := l.Verify(second)
 	require(err)
 	t.Setenv("LAB_EXPECTED_DIGEST", m.Server)
 	exe, err := os.Executable()
@@ -110,7 +111,7 @@ func TestFollowAdoptAndRetest(t *testing.T) {
 	if !r.Delivered || !strings.Contains(r.Output, "installed server differs from expected build") {
 		t.Fatalf("unexpected baseline %+v", r)
 	}
-	require(writeJSON(latest, second))
+	require(devrelease.WriteJSON(latest, second))
 	require(l.follow(ctx))
 	if l.Active != second || l.Previous != first {
 		t.Fatal("missed publication")
@@ -161,7 +162,7 @@ func TestFollowAdoptAndRetest(t *testing.T) {
 	require(l.save())
 	reload()
 	// Both groups have closed their daemons. Take them back without access to the previous executable.
-	require(os.Rename(l.release(second), l.release(second)+".offline"))
+	require(os.Rename(l.Release(second), l.Release(second)+".offline"))
 	rows, err = l.syncGroups(ctx)
 	require(err)
 	for _, r := range rows {

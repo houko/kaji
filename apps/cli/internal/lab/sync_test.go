@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yldm/kaji/packages/daemon/config"
+	"github.com/yldm/kaji/packages/daemon/devrelease"
 	"github.com/yldm/kaji/packages/protocol"
 )
 
@@ -34,7 +35,7 @@ func TestFailedReleaseIsNotRetriedUntilItChanges(t *testing.T) {
 	l := newLab(t)
 	l.Active = "active"
 	for _, id := range []string{strings.Repeat("a", 64), strings.Repeat("b", 64)} {
-		if err := writeJSON(filepath.Join(l.root, "latest.json"), id); err != nil {
+		if err := devrelease.WriteJSON(filepath.Join(l.Root, "latest.json"), id); err != nil {
 			t.Fatal(err)
 		}
 		if err := l.follow(t.Context()); err == nil || l.Active != "active" || l.Failed != id {
@@ -93,7 +94,7 @@ func TestRetestRequiresAFailedDeliveredRound(t *testing.T) {
 			t.Fatal("unexpected activation")
 		}
 	}
-	if _, err := os.Stat(filepath.Join(l.root, "groups.json")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(l.Root, "groups.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("invalid retest changed registry")
 	}
 }
@@ -158,7 +159,7 @@ func TestStoppedInventoryRefusesMissingOrBusyData(t *testing.T) {
 		t.Fatal("initialized a new database", err)
 	}
 	agents := []protocol.AgentSnapshot{{ID: "pending", PendingPermissions: []protocol.AgentPermissionRequest{{ID: "request"}}}}
-	if _, err := idleAgents(agents); !errors.Is(err, errBusy) {
+	if _, err := devrelease.IdleAgents(agents); !errors.Is(err, devrelease.ErrBusy) {
 		t.Fatal("ignored permission", err)
 	}
 }

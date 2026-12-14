@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yldm/kaji/packages/client"
+	"github.com/yldm/kaji/packages/daemon/devrelease"
 	"github.com/yldm/kaji/packages/protocol"
 )
 
@@ -42,10 +43,10 @@ func TestDevelopmentHandoff(t *testing.T) {
 	oldHome := l.home("original")
 	newHome := l.home("next")
 	defer func() {
-		if err := shutdown(oldHome, false); err != nil {
+		if err := devrelease.Shutdown(oldHome, false); err != nil {
 			t.Error(err)
 		}
-		if err := shutdown(newHome, false); err != nil {
+		if err := devrelease.Shutdown(newHome, false); err != nil {
 			t.Error(err)
 		}
 	}()
@@ -76,15 +77,15 @@ func TestDevelopmentHandoff(t *testing.T) {
 	draft := filepath.Join(oldHome, "unsent.txt")
 	require(os.WriteFile(draft, []byte("unfinished"), 0600))
 
-	bad, err := os.MkdirTemp(l.root, "broken-")
+	bad, err := os.MkdirTemp(l.Root, "broken-")
 	require(err)
-	m, err := l.verify(second)
+	m, err := l.Verify(second)
 	require(err)
-	require(os.Link(binary(l.release(second), "kaji"), binary(bad, "kaji")))
+	require(os.Link(devrelease.Binary(l.Release(second), "kaji"), devrelease.Binary(bad, "kaji")))
 	broken := []byte("not executable")
-	require(os.WriteFile(binary(bad, "kaji-cli"), broken, 0700))
-	m.Server = hash(broken)
-	invalid, err := l.publish(bad, m)
+	require(os.WriteFile(devrelease.Binary(bad, "kaji-cli"), broken, 0700))
+	m.Server = devrelease.Hash(broken)
+	invalid, err := l.Publish(bad, m)
 	require(err)
 	if err = l.activate(ctx, invalid); err == nil || l.Active != first {
 		t.Fatal("failed startup displaced working version")
@@ -166,10 +167,10 @@ func stageBuilds(t *testing.T, l *Lab, require func(error)) (string, string) {
 		t.Fatal("provide two distinct packaged build digests")
 	}
 	for _, id := range []string{first, second} {
-		require(os.MkdirAll(l.release(id), 0700))
-		require(os.CopyFS(l.release(id), os.DirFS(filepath.Join(versions, id))))
+		require(os.MkdirAll(l.Release(id), 0700))
+		require(os.CopyFS(l.Release(id), os.DirFS(filepath.Join(versions, id))))
 		for _, name := range []string{"kaji", "kaji-cli"} {
-			require(os.Chmod(binary(l.release(id), name), 0700))
+			require(os.Chmod(devrelease.Binary(l.Release(id), name), 0700))
 		}
 	}
 	return first, second
