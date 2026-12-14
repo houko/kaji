@@ -4,6 +4,7 @@ package agents
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,7 +34,10 @@ func MultiAgentSplit(t *testing.T) {
 	app.WaitFor("id:ws-menu-split-"+wsID, 3*time.Second)
 	app.Press("id:ws-menu-split-" + wsID)
 	app.WaitFor("id:split-pane-host >> id:pane-agent-split", 3*time.Second)
-	app.WaitFor("id:pane-agent-split >> text:Review the analysis", 3*time.Second)
+	app.WaitFor("id:recipient-main", 3*time.Second)
+	if app.Find("id:agent-split-title").Text != "Review the analysis" || !strings.Contains(app.Find("id:recipient-split").Text, "Review the analysis") || strings.Contains(app.Find("id:recipient-main").Text, "Review the analysis") {
+		t.Fatal("split header or composer addresses the wrong agent")
+	}
 	app.WaitFor("id:agent-conversation >> text:/Analysis for/ >> nth=0", 3*time.Second)
 	app.WaitFor("id:agent-split-conversation >> text:No messages yet.", 3*time.Second)
 
