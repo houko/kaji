@@ -4746,3 +4746,15 @@ workspaceTools:
   message: "工具"
 designNoFiles:
   message: "暂无 HTML 设计文件"
+navigationBack:
+  message: "后退"
+navigationForward:
+  message: "前进"
+terminalToolWindow:
+  message: "终端工具窗口"
+terminalDockHide:
+  message: "隐藏终端"
+searchScopeAll:
+  message: "全部"
+searchEverywhere:
+  message: "全局搜索"

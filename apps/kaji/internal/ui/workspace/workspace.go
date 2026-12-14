@@ -37,10 +37,13 @@ func (v View) Render(cx *core.Scope) core.Node {
 		return nil
 	}, slices.Equal)
 	tools := core.NewMemoFunc(cx, app.OpenToolPanes.Get, slices.Equal)
+	// Only a change in dock visibility should reflow the window, not every pane or agent switch.
+	dockVisible := core.NewMemo(cx, app.DockVisible)
 	motion.Reflow(cx, func() {
 		if !v.IsCompact() {
 			app.ExplorerOpen.Get()
 			app.SplitPane.Get()
+			dockVisible.Get()
 			tools.Get()
 			workspaceTabs.Get()
 		}
@@ -58,7 +61,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 	renderPane := func(kind state.PaneKind) core.Node {
 		switch kind {
 		case state.PaneTerminal:
-			return terminalPane(cx, app, v.IsCompact)
+			return terminalPane(cx, app, v.IsCompact, "")
 		case state.PaneEditor:
 			return editorPane(cx, app)
 		case state.PaneDiff:
@@ -249,8 +252,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 						},
 					},
 
-					// Workspace Body: Resizable Primary Pane + optional Split Pane + optional Right Explorer
-					core.View{
+					// The workspace row stays mounted while the bottom tool window opens and closes.
+					workspacePanels(cx, app, core.View{
 						Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 						Children: []core.Node{
 							ui.ResizablePanelGroup{
@@ -308,7 +311,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 								},
 							},
 						},
-					},
+					}),
 
 					// Keep each sheet mounted while it animates out. NSGo mounts the content only while the sheet is visible.
 					core.Show{

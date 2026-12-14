@@ -19,7 +19,7 @@ import (
 const footerNarrow = 232
 
 // sidebarFooter is the sidebar's foot: the destinations (Fleet, Automations, Settings and More with the rest), the usage bar, and the host switcher with a dot for the host's notices.
-func sidebarFooter(cx *core.Scope, app *state.AppState, onDismiss func()) core.Node {
+func sidebarFooter(cx *core.Scope, app *state.AppState, onDismiss func(), withStripe bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	width := core.NewSignal(cx, core.Points(0))
 	narrow := func() bool { w := width.Get(); return w > 0 && w < footerNarrow }
@@ -47,25 +47,26 @@ func sidebarFooter(cx *core.Scope, app *state.AppState, onDismiss func()) core.N
 			return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}}
 		},
 		Children: []core.Node{
-			// The destinations stack with their names, or line up as icons alone at a narrow width.
-			core.View{
-				Style: core.Style{Gap: 1},
-				StyleFunc: func() core.Style {
-					if narrow() {
-						return core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween}
-					}
-					return core.Style{Direction: core.Column}
-				},
-				Children: []core.Node{
-					navItem(cx, app, narrow, "nav-fleet", lucide.LayoutGrid, func() string { return locales.NavFleet(cx) }, "nav.fleet",
-						func() bool { return app.ActiveNav.Get() == state.NavFleet }, selectNav(state.NavFleet)),
-					navItem(cx, app, narrow, "nav-automations", lucide.Timer, func() string { return locales.NavAutomations(cx) }, "",
-						func() bool { return app.ActiveNav.Get() == state.NavAutomations }, selectNav(state.NavAutomations)),
-					navItem(cx, app, narrow, "nav-settings", lucide.Settings, func() string { return locales.NavSettings(cx) }, "settings.open",
-						func() bool { return app.ActiveNav.Get() == state.NavSettings }, selectNav(state.NavSettings)),
-					moreMenu(cx, app, narrow, dismiss),
-				},
-			},
+			core.Show{When: func() bool { return !withStripe }, Then: func(cx *core.Scope) core.Node {
+				return core.View{
+					Style: core.Style{Gap: 1},
+					StyleFunc: func() core.Style {
+						if narrow() {
+							return core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween}
+						}
+						return core.Style{Direction: core.Column}
+					},
+					Children: []core.Node{
+						navItem(cx, app, narrow, "nav-fleet", lucide.LayoutGrid, func() string { return locales.NavFleet(cx) }, "nav.fleet",
+							func() bool { return app.ActiveNav.Get() == state.NavFleet }, selectNav(state.NavFleet)),
+						navItem(cx, app, narrow, "nav-automations", lucide.Timer, func() string { return locales.NavAutomations(cx) }, "",
+							func() bool { return app.ActiveNav.Get() == state.NavAutomations }, selectNav(state.NavAutomations)),
+						navItem(cx, app, narrow, "nav-settings", lucide.Settings, func() string { return locales.NavSettings(cx) }, "settings.open",
+							func() bool { return app.ActiveNav.Get() == state.NavSettings }, selectNav(state.NavSettings)),
+						moreMenu(cx, app, narrow, dismiss, false),
+					},
+				}
+			}},
 			usageview.SidebarSummary(cx, app, func() {
 				app.UsageOpen.Set(true)
 				dismiss()
@@ -118,7 +119,7 @@ func navItem(cx *core.Scope, app *state.AppState, narrow func() bool, testID str
 }
 
 // moreMenu is the footer's More: the destinations and host actions used less often.
-func moreMenu(cx *core.Scope, app *state.AppState, narrow func() bool, dismiss func()) core.Node {
+func moreMenu(cx *core.Scope, app *state.AppState, narrow func() bool, dismiss func(), hasProjectsButton bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	open := core.NewSignal(cx, false)
 	item := func(testID string, icon func() *core.SVG, label func() string, run func()) core.Node {
@@ -137,7 +138,7 @@ func moreMenu(cx *core.Scope, app *state.AppState, narrow func() bool, dismiss f
 		Face: motion.MenuFace{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(5, 8), CornerRadius: 7, MinWidth: core.Pt(0)},
 			StyleFunc: func() core.Style {
-				if app.ActiveNav.Get() == state.NavProjects {
+				if !hasProjectsButton && app.ActiveNav.Get() == state.NavProjects {
 					return core.Style{Background: colors.Now().Selection, Color: colors.Text()}
 				}
 				return core.Style{Color: colors.Muted()}

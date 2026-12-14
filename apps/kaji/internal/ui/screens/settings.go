@@ -1524,6 +1524,7 @@ func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, ti
 							}
 						},
 					},
+					shellkit.HistoryButtons(cx, app),
 					// A phone title stands alone, as in a navigation bar; the desktop keeps the section's glyph.
 					core.Show{When: func() bool { return !isCompact.Get() }, Then: func(cx *core.Scope) core.Node { return ui.Icon(icon, 16, colors.Muted) }},
 					core.Text{

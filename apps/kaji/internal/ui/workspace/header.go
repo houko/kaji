@@ -71,6 +71,7 @@ func desktopHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.Pane
 							Tooltip:   shortcuts.Tooltip(cx, app, "sidebar.toggle.left"),
 							OnPress:   func() { app.SidebarOpen.Update(func(open bool) bool { return !open }) },
 						},
+						shellkit.HistoryButtons(cx, app),
 						shellkit.TintBar(cx, "ws-header-tint", headerTint(app)),
 						core.View{
 							Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(52), FlexShrink: core.Shrink(1), MaxWidth: core.Pt(280)},

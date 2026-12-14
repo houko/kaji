@@ -16,6 +16,14 @@ func TestMain(m *testing.M) {
 	nsgotest.Main(m)
 }
 
+func shortcutShell(cx *core.Scope) *state.ShellUIState {
+	return &state.ShellUIState{
+		ShortcutOverrides: core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{}),
+		CanGoBack:         core.NewSignal(cx, false), CanGoForward: core.NewSignal(cx, false),
+		TerminalDock: core.NewSignal(cx, ""), FocusMode: core.NewSignal(cx, false),
+	}
+}
+
 // startBindings renders Bindings for an app state with the default keys under idiom, recording the actions back runs; every action applies. On a platform (`go tool nsgo test -target`) the platform's idiom stays, so a test for another idiom skips there.
 func startBindings(t *testing.T, idiom core.Idiom, compact bool) (*nsgotest.App, *state.AppState, *[]string) {
 	t.Helper()
@@ -25,9 +33,10 @@ func startBindings(t *testing.T, idiom core.Idiom, compact bool) (*nsgotest.App,
 	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		got = core.Untracked(cx, func() core.Idiom { return cx.Env().Idiom() })
 		app = &state.AppState{
-			Shell:               &state.ShellUIState{ShortcutOverrides: core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{})},
+			Shell:               shortcutShell(cx),
 			CompactLayout:       core.NewSignal(cx, compact),
 			ActiveNav:           core.NewSignal(cx, state.NavWorkspace),
+			ActivePane:          core.NewSignal(cx, state.PaneChat),
 			SelectedWorkspaceID: core.NewSignal(cx, "ws-1"),
 			SplitPane:           core.NewSignal(cx, state.PaneKind("")),
 		}
@@ -40,6 +49,20 @@ func startBindings(t *testing.T, idiom core.Idiom, compact bool) (*nsgotest.App,
 		t.Skipf("the platform's idiom is %v, not %v", got, idiom)
 	}
 	return ui, app, &ran
+}
+
+func TestHistoryBindingsFollowAvailability(t *testing.T) {
+	ui, app, ran := startBindings(t, core.IdiomDesktop, false)
+	ui.Key("mod+alt+left")
+	app.Shell.CanGoBack.Set(true)
+	ui.Settle()
+	ui.Key("mod+alt+left")
+	app.CompactLayout.Set(true)
+	ui.Settle()
+	ui.Key("mod+alt+left")
+	if !slices.Equal(*ran, []string{"nav.back"}) {
+		t.Fatalf("history actions = %v, want one desktop back", *ran)
+	}
 }
 
 func TestEscapeInterruptsOnlyOnWideDesktop(t *testing.T) {
@@ -114,7 +137,7 @@ func TestSplitCloseKeyBindsOnlyWhileASplitShows(t *testing.T) {
 func TestScopedBindingsBindOnlyTheirScope(t *testing.T) {
 	var ran []string
 	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		app := &state.AppState{Shell: &state.ShellUIState{ShortcutOverrides: core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{})}}
+		app := &state.AppState{Shell: shortcutShell(cx)}
 		return ScopedBindings(app, state.ScopeComposer, func(id string) { ran = append(ran, id) })
 	})
 	ui.Key("mod+k")
@@ -129,9 +152,10 @@ func TestFindKeysAreTheAppsOutsideTextInputs(t *testing.T) {
 	var ran []string
 	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		app := &state.AppState{
-			Shell:               &state.ShellUIState{ShortcutOverrides: core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{})},
+			Shell:               shortcutShell(cx),
 			CompactLayout:       core.NewSignal(cx, false),
 			ActiveNav:           core.NewSignal(cx, state.NavWorkspace),
+			ActivePane:          core.NewSignal(cx, state.PaneChat),
 			SelectedWorkspaceID: core.NewSignal(cx, "ws-1"),
 			SplitPane:           core.NewSignal(cx, state.PaneKind("")),
 		}

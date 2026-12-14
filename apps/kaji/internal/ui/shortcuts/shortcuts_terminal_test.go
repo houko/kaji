@@ -52,9 +52,10 @@ func TestGlobalKeysLeaveTheFocusedTerminalItsKeys(t *testing.T) {
 	var ran []string
 	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		app = &state.AppState{
-			Shell:               &state.ShellUIState{ShortcutOverrides: core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{})},
+			Shell:               shortcutShell(cx),
 			CompactLayout:       core.NewSignal(cx, false),
 			ActiveNav:           core.NewSignal(cx, state.NavWorkspace),
+			ActivePane:          core.NewSignal(cx, state.PaneChat),
 			SelectedWorkspaceID: core.NewSignal(cx, "ws-1"),
 			SplitPane:           core.NewSignal(cx, state.PaneKind("")),
 			FocusedTerminalID:   core.NewSignal(cx, ""),

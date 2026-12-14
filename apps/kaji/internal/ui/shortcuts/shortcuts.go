@@ -74,6 +74,12 @@ func Label(cx *core.Scope, id string) string {
 		return locales.DiffSendToChoose(cx)
 	case "nav.fleet":
 		return locales.NavFleet(cx)
+	case "nav.back":
+		return locales.NavigationBack(cx)
+	case "nav.forward":
+		return locales.NavigationForward(cx)
+	case "terminal.dock":
+		return locales.TerminalToolWindow(cx)
 	case "nav.home":
 		return locales.NavHome(cx)
 	case "workspace.done_next":
@@ -260,7 +266,9 @@ func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 			if combo == "" {
 				continue
 			}
-			if terminal != nil && terminal[core.KeyLabel(combo, cx.Env().OS(), cx.Env().AppleKeys(), "")] {
+			// The dock owns its default toggle even when its PTY has focus. Custom bindings still yield to terminal input.
+			dockToggle := id == "terminal.dock" && combo == a.Default && app.DockVisible()
+			if !dockToggle && terminal != nil && terminal[core.KeyLabel(combo, cx.Env().OS(), cx.Env().AppleKeys(), "")] {
 				continue
 			}
 			if combo == "escape" {

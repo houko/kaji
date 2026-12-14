@@ -4808,3 +4808,15 @@ workspaceTools:
   message: "Tools"
 designNoFiles:
   message: "No HTML designs yet"
+navigationBack:
+  message: "Back"
+navigationForward:
+  message: "Forward"
+terminalToolWindow:
+  message: "Terminal tool window"
+terminalDockHide:
+  message: "Hide terminal"
+searchScopeAll:
+  message: "All"
+searchEverywhere:
+  message: "Search everywhere"

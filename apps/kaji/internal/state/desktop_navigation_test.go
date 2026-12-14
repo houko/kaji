@@ -1,0 +1,100 @@
+package state
+
+import (
+	"strconv"
+	"testing"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+func TestDesktopHistoryBranchesAndResetsPerHost(t *testing.T) {
+	var history desktopHistory
+	for i := range 80 {
+		loc := desktopLocation{nav: NavWorkspace, workspace: strconv.Itoa(i)}
+		history.visit("local", loc)
+		history.visit("local", loc)
+	}
+	if len(history.entries) != 64 || history.entries[0].workspace != "16" || history.index != 63 {
+		t.Fatal("history failed to bound or deduplicate consecutive locations")
+	}
+	history.index = 2
+	history.visit("local", desktopLocation{nav: NavFleet})
+	if len(history.entries) != 4 || history.entries[3].nav != NavFleet {
+		t.Fatal("new destination did not replace forward history")
+	}
+	history.visit("remote", desktopLocation{nav: NavHome})
+	if history.index != 0 || len(history.entries) != 1 || history.entries[0].nav != NavHome {
+		t.Fatal("locations crossed host boundary")
+	}
+}
+
+func TestDesktopNavigationRespectsAgentAndTabLifetime(t *testing.T) {
+	s := newPaneTestState(t)
+	cx, sh := s.Scope, s.Shell
+	s.Workspaces.Set([]protocol.Workspace{{ID: "ws-1"}})
+	sh.CanGoBack = core.NewSignal(cx, false)
+	sh.CanGoForward = core.NewSignal(cx, false)
+	sh.FocusMode = core.NewSignal(cx, false)
+	sh.TerminalDock = core.NewSignal(cx, "")
+	sh.watchDesktopNavigation(cx)
+	s.SelectAgent("ag-review")
+	s.ActivePane.Set(PaneDesign)
+	if !sh.Navigate(-1) || s.SelectedAgentID.GetUntracked() != "ag-review" || s.ActivePane.GetUntracked() != PaneChat {
+		t.Fatal("back did not restore the reviewer's chat")
+	}
+	if !sh.Navigate(-1) || s.SelectedAgentID.GetUntracked() != "ag-impl" {
+		t.Fatal("back did not restore the original agent")
+	}
+	if !sh.Navigate(1) || s.SelectedAgentID.GetUntracked() != "ag-review" {
+		t.Fatal("forward did not restore the selected agent")
+	}
+	s.ActivePane.Set(PaneTerminal)
+	s.ActivePane.Set(PaneChat)
+	sh.CloseToolPane(PaneTerminal)
+	if sh.Navigate(1) {
+		t.Fatal("new destination retained forward history")
+	}
+	s.Agents.Set([]protocol.AgentSnapshot{{ID: "ag-impl", WorkspaceID: "ws-1"}, {ID: "ag-review", WorkspaceID: "ws-1", Archived: true}})
+	if !sh.Navigate(-1) || s.SelectedAgentID.GetUntracked() != "ag-impl" {
+		t.Fatal("history reopened an archived agent")
+	}
+	if sh.Navigate(1) {
+		t.Fatal("forward navigated to an archived agent")
+	}
+	if !sh.ToggleTerminalDock() || sh.TerminalDock.GetUntracked() != "ws-1" {
+		t.Fatal("dock has no owner")
+	}
+	s.SelectedWorkspaceID.Set("ws-2")
+	if sh.TerminalDock.GetUntracked() != "" {
+		t.Fatal("dock followed the user to a different workspace")
+	}
+	s.ActiveHostID.Set("remote")
+	if sh.CanGoBack.GetUntracked() || sh.CanGoForward.GetUntracked() {
+		t.Fatal("host switch left navigation available")
+	}
+}
+
+func TestHistorySkipsClosedFilesAndTerminals(t *testing.T) {
+	s := newPaneTestState(t)
+	s.Workspaces.Set([]protocol.Workspace{{ID: "ws-1"}})
+	s.OpenFiles = core.NewSignalFunc(s.Scope, []OpenFileTab{{Path: "open.go"}}, nil)
+	s.ActivePane.Set(PaneEditor)
+	loc := desktopLocation{workspace: "ws-1", nav: NavWorkspace, pane: PaneEditor, file: "open.go"}
+	if !loc.available(s) {
+		t.Fatal("did not recognize the open editor")
+	}
+	loc.file = "closed.go"
+	if loc.available(s) {
+		t.Fatal("history would reopen a closed file")
+	}
+	loc.file, loc.pane = "", PaneTerminal
+	if loc.available(s) {
+		t.Fatal("history would launch a new terminal")
+	}
+	s.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Archived: true}})
+	loc.pane = PaneChat
+	if loc.available(s) {
+		t.Fatal("history would reopen an archived workspace")
+	}
+}
