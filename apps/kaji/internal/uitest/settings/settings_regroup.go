@@ -267,6 +267,9 @@ func LocalUpdate(t *testing.T) {
 	app.Settle()
 	app.WaitFor("id:local-update-source", 6*time.Second)
 	app.Screenshot("local-update/after")
+	fixture.OpenPalette(app, ",rollback")
+	app.WaitFor("id:command-center-palette >> role:option >> text:Local update", 5*time.Second)
+	fixture.ClosePalette(app)
 	app.Post(func() { st.OpenSetting("about.local-update") })
 	app.WaitFor("id:settings-item-about.local-update", 6*time.Second)
 }

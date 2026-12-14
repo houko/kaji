@@ -31,7 +31,7 @@ func Open(home string) (Manager, error) {
 	if err != nil {
 		return Manager{}, err
 	}
-	return Manager{devrelease.Store{Root: filepath.Join(dir, "desktop-builds")}}, nil
+	return Manager{devrelease.Store{Desktop: true, Root: filepath.Join(dir, "desktop-builds")}}, nil
 }
 
 func (m Manager) path() string { return filepath.Join(m.Root, "selected.json") }

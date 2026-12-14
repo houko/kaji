@@ -279,7 +279,7 @@ func (h *Handle) stop(keepTerminals bool) error {
 		return nil
 	}
 	h.mu.Lock()
-	d, mode, home, addr := h.daemon, h.mode, h.home, h.addr
+	d, mode, home, addr, update := h.daemon, h.mode, h.home, h.addr, h.forUpdate
 	h.mu.Unlock()
 	if mode == ModeEmbedded {
 		if d != nil {
@@ -289,7 +289,7 @@ func (h *Handle) stop(keepTerminals bool) error {
 	}
 	_, err := control.Stop(home, control.StopOptions{
 		Timeout: 8 * time.Second,
-		Force:   true,
+		Force:   !update,
 		RequestShutdown: func(ctx context.Context, _ control.Instance) error {
 			cl := client.New(client.Options{URL: "ws://" + addr + "/ws", ClientType: protocol.ClientDesktop}, client.EventHandlers{})
 			if err := cl.Connect(ctx); err != nil {

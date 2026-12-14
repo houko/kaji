@@ -21,7 +21,10 @@ import (
 	"github.com/yldm/kaji/packages/protocol"
 )
 
-type Store struct{ Root string }
+type Store struct {
+	Root    string
+	Desktop bool
+}
 
 type Manifest struct {
 	Revision, Source, Platform, App, Server, Channel string
@@ -121,7 +124,7 @@ func runIn(ctx context.Context, dir string, env []string, program string, args .
 	return strings.TrimSpace(string(out)), nil
 }
 
-// Pack builds a Git snapshot, so concurrent working tree changes cannot mix revisions.
+// Resolve pins the commit before the user confirms a build.
 func Resolve(ctx context.Context, directory, ref string) (string, string, error) {
 	repo, err := runIn(ctx, directory, nil, "git", "rev-parse", "--show-toplevel")
 	if err != nil {
@@ -137,6 +140,7 @@ func Resolve(ctx context.Context, directory, ref string) (string, string, error)
 	return repo, rev, nil
 }
 
+// Pack builds a Git snapshot, so concurrent working tree changes cannot mix revisions.
 func (l Store) Pack(ctx context.Context, directory, ref string) (string, error) {
 	repo, rev, err := Resolve(ctx, directory, ref)
 	if err != nil {
@@ -174,6 +178,11 @@ func (l Store) Pack(ctx context.Context, directory, ref string) (string, error) 
 	}{{"kaji", "kaji", &m.App}, {"cli", "kaji-cli", &m.Server}} {
 		path := Binary(out, target.name)
 		ld := "-X github.com/yldm/kaji/packages/daemon/server.Version=" + Version(m) + " -X main.developmentRevision=" + rev
+		// Keep the desktop launcher identity from apps/kaji/nsgo.yaml. CLI trial builds remain isolated from the installed app.
+		if l.Desktop && target.pkg == "kaji" {
+			const nsgo = " -X github.com/nsgo-dev/nsgo/core."
+			ld += nsgo + "appName=Kaji" + nsgo + "appID=dev.yldm.kaji" + nsgo + "appVersion=" + Version(m) + nsgo + "appURLSchemes=kaji,paseo"
+		}
 		if _, err = runIn(ctx, src, env, "go", "build", "-buildvcs=false", "-trimpath", "-ldflags", ld, "-o", path, "./apps/"+target.pkg); err != nil {
 			return "", err
 		}
