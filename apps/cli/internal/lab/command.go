@@ -107,7 +107,7 @@ func Command() *cobra.Command {
 		if err != nil {
 			return nil, err
 		}
-		if inst.Version != version(m) {
+		if !l.owns(inst, g.Owner, m) {
 			return nil, errors.New("wrong daemon version")
 		}
 		cl, err := connect(ctx, inst)

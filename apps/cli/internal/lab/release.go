@@ -71,7 +71,9 @@ func (l *Lab) verify(id string) (Manifest, error) {
 	if _, err := hex.DecodeString(id); err != nil || len(id) != 64 {
 		return Manifest{}, errors.New("expected the complete build digest")
 	}
-	dir := l.release(id)
+	return verifyDirectory(l.release(id), id)
+}
+func verifyDirectory(dir, id string) (Manifest, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, "release.json"))
 	if err != nil {
 		return Manifest{}, err
@@ -178,6 +180,9 @@ func (l *Lab) publish(out string, m Manifest) (string, error) {
 	}
 	id, err := digest(path)
 	if err != nil {
+		return "", err
+	}
+	if _, err = verifyDirectory(out, id); err != nil {
 		return "", err
 	}
 	if _, err = os.Stat(l.release(id)); errors.Is(err, os.ErrNotExist) {

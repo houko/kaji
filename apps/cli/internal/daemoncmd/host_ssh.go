@@ -16,6 +16,7 @@ import (
 	"github.com/yldm/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm/kaji/packages/daemon/config"
 	"github.com/yldm/kaji/packages/daemon/server"
+	"github.com/yldm/kaji/packages/protocol"
 	"github.com/yldm/kaji/packages/sshtunnel"
 )
 
@@ -28,7 +29,11 @@ func NewVersionCmd() *cobra.Command {
 		Use:   "version",
 		Short: "Print the kaji version",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			v := map[string]string{"version": server.Version, "os": runtime.GOOS, "arch": runtime.GOARCH}
+			sum, err := server.ExecutableSHA256()
+			if err != nil {
+				return err
+			}
+			v := map[string]any{"version": server.Version, "os": runtime.GOOS, "arch": runtime.GOARCH, "protocol": protocol.ProtocolVersion, "sha256": sum}
 			cmdutil.PrintOutput(v, func() { fmt.Printf("kaji %s (%s/%s)\n", server.Version, runtime.GOOS, runtime.GOARCH) })
 			return nil
 		},

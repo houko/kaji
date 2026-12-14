@@ -27,11 +27,11 @@ type Lab struct {
 }
 
 type Group struct {
-	Owner, Agent, Cwd, Request, Outcome string
-	Child                               *Child
-	Move                                *Transfer
-	History                             []Transfer
-	Rounds                              []Round
+	Owner, Agent, Cwd, Request string
+	Child                      *Child
+	Move                       *Transfer
+	History                    []Transfer
+	Rounds                     []Round
 }
 
 type Transfer struct {
@@ -105,10 +105,18 @@ func (l *Lab) start(ctx context.Context, home, id string) (*client.Client, error
 	if err != nil {
 		return nil, err
 	}
-	if res.Instance.Version != version(m) {
+	if !l.owns(res.Instance, id, m) {
 		return nil, errors.New("a different release owns this task group")
 	}
-	return connect(ctx, res.Instance)
+	cl, err := connect(ctx, res.Instance)
+	if err != nil {
+		return nil, err
+	}
+	if sha := cl.ServerInfo().BuildSHA256; sha != "" && sha != m.Server {
+		cl.Close()
+		return nil, errors.New("running server digest does not match this release")
+	}
+	return cl, nil
 }
 
 func shutdown(home string, keep bool) error {
@@ -210,4 +218,16 @@ func (l *Lab) launch(ctx context.Context, name, cwd, provider, prompt string) (s
 	}
 	g.Agent = resp.Agent.ID
 	return g.Agent, l.save()
+}
+
+func (l *Lab) owns(inst control.Instance, id string, m Manifest) bool {
+	if inst.Version != version(m) || inst.Executable == "" {
+		return false
+	}
+	expected, err := os.Stat(binary(l.release(id), "kaji-cli"))
+	if err != nil {
+		return false
+	}
+	actual, err := os.Stat(inst.Executable)
+	return err == nil && os.SameFile(expected, actual)
 }

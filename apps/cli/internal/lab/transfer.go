@@ -115,7 +115,7 @@ func (l *Lab) moveWriter(ctx context.Context, name, target string) error {
 	if err != nil {
 		return err
 	}
-	if ok && current.Version != version(dest) {
+	if ok && !l.owns(current, target, dest) {
 		other := m.From
 		if target == m.From {
 			other = m.To
@@ -124,7 +124,7 @@ func (l *Lab) moveWriter(ctx context.Context, name, target string) error {
 		if err != nil {
 			return err
 		}
-		if current.Version != version(prior) || !current.Healthy {
+		if !l.owns(current, other, prior) || !current.Healthy {
 			return errors.New("unexpected task owner")
 		}
 		cl, err := connect(ctx, current)

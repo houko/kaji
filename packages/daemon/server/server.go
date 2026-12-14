@@ -868,6 +868,7 @@ func (d *Daemon) sendServerInfo(client *wsClient) {
 		ServerID:        d.cfgMgr.ServerID(),
 		Hostname:        host,
 		Version:         Version,
+		BuildSHA256:     developmentDigest(),
 		ProtocolVersion: protocol.ProtocolVersion,
 		OS:              runtime.GOOS,
 		Arch:            runtime.GOARCH,
