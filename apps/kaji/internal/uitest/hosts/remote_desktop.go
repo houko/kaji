@@ -1,0 +1,425 @@
+//go:build !js
+
+package hosts
+
+import (
+	"context"
+	"fmt"
+	"image"
+	"image/color"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/shell"
+	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm/kaji/packages/client"
+	"github.com/yldm/kaji/packages/daemon/server"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// fakeHostScreen is an 800x500-point display that draws a few windows and records the input it is given.
+type fakeHostScreen struct {
+	mu    sync.Mutex
+	input []string
+}
+
+func (*fakeHostScreen) Supported() (bool, string) { return true, "" }
+
+func (*fakeHostScreen) Displays() []protocol.RemoteDisplay {
+	return []protocol.RemoteDisplay{{ID: 0, Width: 800, Height: 500, Scale: 1, Primary: true}}
+}
+
+func (*fakeHostScreen) Capture(protocol.RemoteDisplay) (*image.RGBA, error) {
+	img := image.NewRGBA(image.Rect(0, 0, 800, 500))
+	fill := func(r image.Rectangle, c color.RGBA) {
+		for y := r.Min.Y; y < r.Max.Y; y++ {
+			for x := r.Min.X; x < r.Max.X; x++ {
+				img.SetRGBA(x, y, c)
+			}
+		}
+	}
+	fill(img.Bounds(), color.RGBA{0x2b, 0x4c, 0x7e, 0xff})
+	fill(image.Rect(0, 0, 800, 22), color.RGBA{0xe8, 0xe8, 0xea, 0xff})
+	fill(image.Rect(60, 70, 470, 360), color.RGBA{0xfa, 0xfa, 0xfa, 0xff})
+	fill(image.Rect(60, 70, 470, 96), color.RGBA{0xd6, 0xd6, 0xda, 0xff})
+	fill(image.Rect(380, 180, 740, 440), color.RGBA{0x1e, 0x1e, 0x22, 0xff})
+	fill(image.Rect(380, 180, 740, 204), color.RGBA{0x3a, 0x3a, 0x40, 0xff})
+	return img, nil
+}
+
+func (*fakeHostScreen) Cursor() (int, int) { return 400, 250 }
+
+func (*fakeHostScreen) Permissions(bool) (string, string) {
+	return protocol.RemoteDesktopPermGranted, protocol.RemoteDesktopPermGranted
+}
+
+func (f *fakeHostScreen) record(format string, args ...any) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.input = append(f.input, fmt.Sprintf(format, args...))
+	return nil
+}
+
+func (f *fakeHostScreen) MoveTo(x, y int, held string) error {
+	return f.record("move %d,%d %s", x, y, held)
+}
+
+func (f *fakeHostScreen) Button(b string, down bool) error { return f.record("button %s %v", b, down) }
+
+func (f *fakeHostScreen) Click(b string, n int) error { return f.record("click %s %d", b, n) }
+
+func (f *fakeHostScreen) Scroll(dx, dy int) error { return f.record("scroll %d,%d", dx, dy) }
+
+func (f *fakeHostScreen) Key(k string, mods []string, _, _ bool) error {
+	return f.record("key %s %s", k, strings.Join(mods, "+"))
+}
+
+func (f *fakeHostScreen) Type(t string) error { return f.record("type %s", t) }
+
+// waitInput waits for an input matching want (a prefix) and returns it.
+func (f *fakeHostScreen) waitInput(t *testing.T, ui *nsgotest.App, want string) string {
+	t.Helper()
+	var got string
+	ui.WaitUntil(5*time.Second, func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		for _, in := range f.input {
+			if strings.HasPrefix(in, want) {
+				got = in
+				return true
+			}
+		}
+		return false
+	})
+	return got
+}
+
+func (f *fakeHostScreen) all() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.input...)
+}
+
+func (f *fakeHostScreen) reset() {
+	f.mu.Lock()
+	f.input = nil
+	f.mu.Unlock()
+}
+
+func startRemoteDesktopApp(t *testing.T, env core.Environment, w, h core.Points) (*nsgotest.App, *server.Daemon, *state.AppState, *fakeHostScreen) {
+	t.Helper()
+	screen := &fakeHostScreen{}
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", RemoteDesktopBackend: screen})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	var app *state.AppState
+	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		app = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+		return shell.Root{App: app}
+	}, nsgotest.Size(w, h), nsgotest.Idiom(env.Idiom), nsgotest.Environment(env), fixture.EnglishStorage(nil))
+	return ui, d, app, screen
+}
+
+// within reports whether an input "move x,y" lands within 3 points of x, y.
+func movedNear(in string, x, y int) bool {
+	var gx, gy int
+	if _, err := fmt.Sscanf(in, "move %d,%d", &gx, &gy); err != nil {
+		return false
+	}
+	return abs(gx-x) <= 3 && abs(gy-y) <= 3
+}
+
+func abs(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+func RemoteDesktopFromDesktop(t *testing.T) {
+	ui, d, app, screen := startRemoteDesktopApp(t, core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}, 1280, 820)
+	ui.WaitFor("id:home-surface", 5*time.Second)
+	ui.WaitUntil(5*time.Second, app.RemoteDesktop.Supported)
+
+	// The sidebar's More menu opens it. Off on the host: the view says so and turns it on in place, which connects at once.
+	ui.Press("id:nav-more")
+	ui.WaitFor("id:nav-more-remote-desktop", 3*time.Second)
+	ui.Press("id:nav-more-remote-desktop")
+	ui.WaitFor("text:Remote control is off on this computer", 5*time.Second)
+	shotBothThemes(t, ui, app, ui, "remote-desktop-off")
+	ui.Press("id:remote-desktop-enable")
+	ui.WaitUntil(5*time.Second, func() bool { return d.Config().RemoteDesktop })
+	ui.WaitFor("id:remote-desktop-frame", 10*time.Second)
+	ui.WaitFor("text:Controlling", 5*time.Second)
+	ui.Settle()
+	shotBothThemes(t, ui, app, ui, "remote-desktop-live-desktop")
+
+	// The picture fills the area centered, so its middle is the display's middle.
+	ui.HoverAt("id:remote-desktop-screen", centerOf(ui, "id:remote-desktop-screen"))
+	if in := screen.waitInput(t, ui, "move "); !movedNear(in, 400, 250) {
+		t.Fatalf("hovering the middle moved to %q", in)
+	}
+	screen.reset()
+	ui.MouseDownAt("id:remote-desktop-screen", centerOf(ui, "id:remote-desktop-screen"), core.MouseButtonRight)
+	ui.MouseUpAt("id:remote-desktop-screen", centerOf(ui, "id:remote-desktop-screen"), core.MouseButtonRight)
+	screen.waitInput(t, ui, "button right true")
+	screen.waitInput(t, ui, "button right false")
+	ui.Wheel("id:remote-desktop-screen", core.Point{Y: 80}, core.Modifiers{})
+	if in := screen.waitInput(t, ui, "scroll "); in != "scroll 0,2" {
+		t.Fatalf("two lines of wheel scrolled %q", in)
+	}
+	ui.Key("mod+c")
+	if in := screen.waitInput(t, ui, "key c"); in != "key c cmd" {
+		t.Fatalf("Command-C reached the host as %q", in)
+	}
+
+	ui.Press("id:remote-desktop-close")
+	ui.WaitForGone("id:remote-desktop", 5*time.Second)
+	cl := fixture.DialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ui.WaitUntil(5*time.Second, func() bool {
+		st, err := cl.RemoteDesktopStatus(ctx)
+		return err == nil && len(st.Sessions) == 0
+	})
+}
+
+func RemoteDesktopSettingsSwitch(t *testing.T) {
+	ui, d, app, _ := startRemoteDesktopApp(t, core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}, 1280, 820)
+	ui.WaitFor("id:home-surface", 5*time.Second)
+	ui.WaitUntil(5*time.Second, app.RemoteDesktop.Supported)
+
+	// Settings > General: the switch, and while it is on the grants the host has given.
+	ui.Post(func() { app.OpenSetting("general.browser-tools") })
+	ui.WaitFor("id:settings-remote-desktop-switch", 5*time.Second)
+	ui.Press("id:settings-remote-desktop-switch")
+	ui.WaitUntil(5*time.Second, func() bool { return d.Config().RemoteDesktop })
+	ui.WaitFor("text:Accessibility: mouse and keyboard", 5*time.Second)
+	ui.Advance(2 * time.Second)
+	ui.Settle()
+	ui.Screenshot("remote-desktop-settings")
+	ui.Press("id:settings-remote-desktop-switch")
+	ui.WaitUntil(5*time.Second, func() bool { return !d.Config().RemoteDesktop })
+	ui.WaitForGone("text:Accessibility: mouse and keyboard", 5*time.Second)
+}
+
+// RemoteDesktopHostNoticeEndsControl checks both ways the host shows it is controlled: a dot over the screen where panels dock at its edge, else a banner in the window.
+func RemoteDesktopHostNoticeEndsControl(t *testing.T) {
+	t.Run("banner", func(t *testing.T) {
+		testRemoteDesktopHostNotice(t, core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop})
+	})
+	t.Run("dot", func(t *testing.T) {
+		testRemoteDesktopHostNotice(t, core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, CanDockPanels: true})
+	})
+}
+
+func testRemoteDesktopHostNotice(t *testing.T, env core.Environment) {
+	ui, d, app, _ := startRemoteDesktopApp(t, env, 1280, 820)
+	// The platform docks panels under nsgo test -target whatever env says, so each case names its screenshots apart.
+	shot := ""
+	if !env.CanDockPanels {
+		shot = "-platform"
+	}
+	ui.WaitFor("id:home-surface", 5*time.Second)
+	ui.WaitUntil(5*time.Second, app.RemoteDesktop.Supported)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	phone := client.New(client.Options{URL: d.WSURL(), ClientName: "Test iPhone"}, client.EventHandlers{})
+	if err := phone.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = phone.Close() })
+	cfg, err := phone.GetDaemonConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.RemoteDesktop = true
+	if _, err := phone.SetDaemonConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	stream, err := phone.StartRemoteDesktop(ctx, protocol.RemoteDesktopStartRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for f := range stream.Frames() {
+			_ = stream.Ack(ctx, f.Header.Seq)
+		}
+	}()
+
+	ui.WaitUntil(5*time.Second, func() bool { return len(app.RemoteDesktop.ControlledBy()) > 0 })
+	dot := remoteControlDotSurface(ui)
+	if env.CanDockPanels && dot == nil {
+		t.Fatal("no dot floats over the screen where panels dock")
+	}
+	if dot != nil {
+		// A dot floats at the top of the screen, out of the picture the phone sees, and the window keeps no banner.
+		cfg := remoteControlDotConfig(ui)
+		if cfg.Dock.Edge != core.PlaceTop || !cfg.ExcludeFromCapture || !cfg.NoActivate || !cfg.Transparent {
+			t.Fatalf("the dot's panel opened as %+v", cfg)
+		}
+		if ui.Exists("id:remote-control-notice") {
+			t.Fatal("the window shows the banner as well as the dot")
+		}
+		shotBothThemes(t, ui, app, dot, "remote-desktop-host-dot"+shot)
+		dot.Press("id:remote-control-dot-capsule")
+		dot.WaitFor("text:Test iPhone is in control", 5*time.Second)
+		shotBothThemes(t, ui, app, dot, "remote-desktop-host-dot-open"+shot)
+		dot.Press("id:remote-control-dot-disconnect")
+	} else {
+		ui.WaitFor("id:remote-control-notice", 5*time.Second)
+		ui.WaitFor("text:This computer is being controlled remotely by Test iPhone", 5*time.Second)
+		ui.Settle()
+		ui.Screenshot("remote-desktop-host-notice")
+		ui.Press("id:remote-control-disconnect")
+		ui.WaitForGone("id:remote-control-notice", 5*time.Second)
+	}
+	ui.WaitUntil(5*time.Second, func() bool { return len(app.RemoteDesktop.ControlledBy()) == 0 })
+	ui.WaitUntil(5*time.Second, func() bool { return strings.Contains(stream.Reason(), "ended on this computer") })
+}
+
+func RemoteDesktopFromPhone(t *testing.T) {
+	ui, d, app, screen := startRemoteDesktopApp(t, core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}, 390, 844)
+	ui.WaitUntil(10*time.Second, app.RemoteDesktop.Supported)
+	cl := fixture.DialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cfg, err := cl.GetDaemonConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.RemoteDesktop = true
+	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	ui.Post(app.RemoteDesktop.Show)
+	ui.WaitFor("id:remote-desktop-frame", 10*time.Second)
+	ui.Settle()
+	shotBothThemes(t, ui, app, ui, "remote-desktop-live-phone")
+
+	if len(ui.QueryMounted("id:remote-desktop-drag")) == 0 {
+		t.Skip("the touch gestures need a touch screen")
+	}
+
+	// A tap clicks where it lands; a long press right-clicks.
+	mid := centerOf(ui, "id:remote-desktop-screen")
+	ui.PressAt("id:remote-desktop-screen", mid)
+	if in := screen.waitInput(t, ui, "move "); !movedNear(in, 400, 250) {
+		t.Fatalf("a tap in the middle moved to %q", in)
+	}
+	screen.waitInput(t, ui, "click left 1")
+	ui.LongPressAt("id:remote-desktop-screen", mid)
+	screen.waitInput(t, ui, "click right 1")
+
+	// A finger moving up scrolls the content down, as on the phone itself.
+	screen.reset()
+	ui.Drag("id:remote-desktop-screen", core.Point{Y: -20}, core.Point{Y: -60})
+	if in := screen.waitInput(t, ui, "scroll "); !strings.HasPrefix(in, "scroll 0,") || strings.HasPrefix(in, "scroll 0,-") {
+		t.Fatalf("an upward pan scrolled %q", in)
+	}
+
+	// In drag mode a pan holds the left button down.
+	ui.Press("id:remote-desktop-drag")
+	screen.reset()
+	ui.Drag("id:remote-desktop-screen", core.Point{X: 30}, core.Point{X: 60})
+	screen.waitInput(t, ui, "button left true")
+	screen.waitInput(t, ui, "button left false")
+	if all := screen.all(); !strings.Contains(strings.Join(all, "|"), " left|") {
+		t.Fatalf("no move during the drag held the button: %q", all)
+	}
+
+	// The key bar types text and sends shortcuts with a held modifier.
+	ui.Press("id:remote-desktop-keyboard")
+	ui.WaitFor("id:remote-desktop-keybar", 3*time.Second)
+	ui.Settle()
+	shotBothThemes(t, ui, app, ui, "remote-desktop-phone-keyboard")
+	ui.Type("id:remote-desktop-type", "hello")
+	ui.Submit("id:remote-desktop-type")
+	screen.waitInput(t, ui, "type hello")
+	ui.Press("id:remote-desktop-mod-cmd")
+	ui.Type("id:remote-desktop-type", "v")
+	ui.Submit("id:remote-desktop-type")
+	if in := screen.waitInput(t, ui, "key v"); in != "key v cmd" {
+		t.Fatalf("Command-V from the key bar reached the host as %q", in)
+	}
+	ui.Press("id:remote-desktop-key-esc")
+	screen.waitInput(t, ui, "key escape")
+}
+
+// centerOf is the middle of the view selector names, in its own coordinates.
+func centerOf(ui *nsgotest.App, selector string) core.Point {
+	b := ui.Find(selector).Frame
+	return core.Point{X: b.Size.Width / 2, Y: b.Size.Height / 2}
+}
+
+// remoteControlDotSurface is the panel of the dot that floats over the screen while the computer is controlled, nil where the platform shows the banner in the window instead.
+func remoteControlDotSurface(ui *nsgotest.App) *nsgotest.Surface {
+	for _, s := range ui.Surfaces() {
+		if s.Exists("id:remote-control-dot") {
+			return s
+		}
+	}
+	return nil
+}
+
+func remoteControlDotConfig(ui *nsgotest.App) nsgotest.SurfaceConfig {
+	for _, c := range ui.Opened {
+		if c.Kind == nsgotest.SurfacePanel {
+			return c
+		}
+	}
+	return nsgotest.SurfaceConfig{}
+}
+
+// shotBothThemes screenshots target as name in the light theme and as name-dark in the dark one, then puts the app's theme back. Under -target it also checks the dark picture is the darker of the two, so the view follows the app's theme rather than keeping one palette for both; headless has no pixels to compare, and a panel kept out of captures shows none either.
+func shotBothThemes(t *testing.T, ui *nsgotest.App, app *state.AppState, target interface {
+	Capture() image.Image
+	Screenshot(string)
+}, name string) {
+	t.Helper()
+	was := app.AppearancePref.Get()
+	shoot := func(theme, shot string) float64 {
+		ui.Post(func() { _ = app.AppearancePref.Set(theme) })
+		ui.Settle()
+		target.Screenshot(shot)
+		if fixture.Headless() {
+			return 0
+		}
+		return meanLuma(target.Capture())
+	}
+	light := shoot("light", name)
+	dark := shoot("dark", name+"-dark")
+	ui.Post(func() { _ = app.AppearancePref.Set(was) })
+	ui.Settle()
+	if light > 0 && dark >= light {
+		t.Fatalf("%s: the dark theme (mean luma %.0f) is no darker than the light one (%.0f)", name, dark, light)
+	}
+}
+
+// meanLuma is the mean luma, 0 to 255, of img's opaque pixels; a transparent panel's empty corners do not count.
+func meanLuma(img image.Image) float64 {
+	var sum, n float64
+	b := img.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			r, g, bl, a := img.At(x, y).RGBA()
+			if a < 0xf000 {
+				continue
+			}
+			sum += (0.299*float64(r) + 0.587*float64(g) + 0.114*float64(bl)) / 257
+			n++
+		}
+	}
+	if n == 0 {
+		return 0
+	}
+	return sum / n
+}

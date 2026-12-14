@@ -1,0 +1,201 @@
+//go:build !js
+
+package settings
+
+import (
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/shell"
+	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm/kaji/packages/daemon/server"
+)
+
+func DarkModeVisualAcceptance(t *testing.T) {
+	d, err := server.Start(server.Options{
+		HomeDir:    t.TempDir(),
+		ListenAddr: "127.0.0.1:0",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return shell.RootWithOptions(cx, state.BootOptions{
+			DaemonURL:         d.WSURL(),
+			AutoStartLocal:    false,
+			InitialAppearance: "dark",
+			SkipFirstRun:      true,
+		})
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop))
+
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Screenshot("15-desktop-dark-welcome")
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("text:Analysis for", 5*time.Second)
+	fixture.ToggleReviewSplit(app)
+	app.WaitFor("id:split-pane-host", 3*time.Second)
+	app.WaitFor("id:diff-file-main.go >> id:diff-viewer", 5*time.Second)
+	app.Screenshot("16-desktop-dark-chat-diff-split")
+
+	// Also verify live interactive Ghostty terminal in dark mode with real shell command output.
+	fixture.ToggleReviewSplit(app)
+	fixture.ShowToolPane(app, "terminal")
+	app.WaitFor("id:btn-kill-terminal", 5*time.Second)
+	app.WaitFor("label:Interactive Terminal", 5*time.Second)
+	app.Type("label:Interactive Terminal", "git status -s && echo KAJI_TERM_OK")
+	app.Key("enter")
+	time.Sleep(2500 * time.Millisecond)
+	app.Settle()
+	app.Screenshot("17-desktop-dark-terminal")
+}
+
+func ProviderCatalogVisualAcceptance(t *testing.T) {
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
+	// Keep the host's own skills and provider settings out of the screenshots.
+	t.Setenv("HOME", t.TempDir())
+	app, _ := fixture.StartTestApp(t, 1280, 820)
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("text:Analysis for", 5*time.Second)
+
+	// The agent configuration's mode and thinking submenus come from the provider snapshot.
+	app.Press("id:composer-config")
+	app.Press("id:composer-mode")
+	app.WaitFor("id:composer-mode-plan", 3*time.Second)
+	app.Settle()
+	app.Screenshot("provider-catalog/composer-mode")
+	app.Press("id:composer-mode-plan")
+	app.WaitForGone("id:composer-mode-plan", 2*time.Second)
+	app.WaitFor("id:composer-config-face >> text:/Plan/", 3*time.Second)
+	app.Press("id:composer-config")
+	app.Press("id:composer-thinking")
+	app.WaitFor("id:composer-thinking-high", 3*time.Second)
+	app.Press("id:composer-thinking-high")
+	app.WaitForGone("id:composer-thinking-high", 2*time.Second)
+
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	fixture.SelectSettingsSection(app, "providers")
+	app.WaitFor("id:provider-row-claude", 3*time.Second)
+	app.Settle()
+	app.Screenshot("provider-catalog/settings-providers")
+
+	// Provider detail: diagnostics, model curation and enablement.
+	app.Press("id:provider-detail-demo")
+	app.WaitFor("id:provider-detail-dialog", 3*time.Second)
+	app.Press("id:provider-diagnostic-btn")
+	app.WaitFor("id:provider-diagnostic-output", 5*time.Second)
+	app.WaitFor("id:provider-model-kaji-fast", 3*time.Second)
+	app.Settle()
+	app.Screenshot("provider-catalog/provider-detail")
+	app.Press("id:provider-enabled-switch")
+	app.WaitFor("id:provider-disabled-demo", 5*time.Second)
+	app.Press("id:provider-enabled-switch")
+	app.WaitForGone("id:provider-disabled-demo", 5*time.Second)
+	app.Press("id:provider-detail-close")
+	app.WaitForGone("id:provider-detail-dialog", 3*time.Second)
+
+	// ACP preset catalog: add Qwen Code as an `extends: acp` provider.
+	app.Press("id:acp-catalog-open")
+	app.WaitFor("id:acp-catalog-dialog", 3*time.Second)
+	app.WaitFor("id:acp-catalog-add-qwen-code", 5*time.Second)
+	app.Type("id:acp-catalog-filter", "qwen")
+	app.Settle()
+	app.Screenshot("provider-catalog/acp-catalog")
+	app.Press("id:acp-catalog-add-qwen-code")
+	app.WaitFor("id:provider-row-qwen-code", 5*time.Second)
+	app.Press("id:acp-catalog-close")
+	app.WaitForGone("id:acp-catalog-dialog", 3*time.Second)
+
+	// Profile editor: edit an existing profile with every field.
+	fixture.SelectSettingsSection(app, "profiles")
+	app.WaitFor("text:Architect", 3*time.Second)
+	app.Settle()
+	app.Screenshot("provider-catalog/settings-profiles")
+	app.Press("id:profile-save")
+	app.WaitFor("id:profile-form-error", 3*time.Second)
+	app.Type("id:profile-name-input", "Reviewer")
+	app.Type("id:profile-description-input", "Reviews diffs")
+	app.Type("id:profile-mcp-input", `{"docs": {"type": "http", "url": "https://example.com/mcp"}}`)
+	app.Settle()
+	app.Screenshot("provider-catalog/profile-editor")
+	app.Press("id:profile-save")
+	app.WaitFor("text:Reviews diffs", 5*time.Second)
+}
+
+func VoiceDictationVisualAcceptance(t *testing.T) {
+	app, _ := fixture.StartTestApp(t, 1280, 820)
+
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("text:Analysis for", 5*time.Second)
+
+	// 1. Realtime voice overlay, a long press on the composer's microphone.
+	app.LongPress("id:composer-mic")
+	app.WaitFor("id:realtime-voice-overlay", 3*time.Second)
+	app.WaitFor("id:voice-volume-meter", 3*time.Second)
+	app.Press("id:voice-overlay-mute")
+	app.Settle()
+	app.Screenshot("voice-overlay")
+	app.Press("id:voice-overlay-mute")
+	app.Settle()
+	app.Press("id:voice-overlay-end")
+	app.WaitForGone("id:realtime-voice-overlay", 2*time.Second)
+
+	// 2. Settings > Voice.
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-nav-voice")
+	app.WaitFor("id:settings-voice-mode-switch", 3*time.Second)
+	app.WaitFor("id:settings-voice-agent-switch", 3*time.Second)
+	app.WaitFor("id:settings-voice-language", 3*time.Second)
+	app.WaitFor("id:local-model-row-whisper-base-en", 5*time.Second)
+	app.WaitFor("id:local-model-download-whisper-base-en", 3*time.Second)
+	app.Press("id:settings-voice-agent-switch")
+	app.Settle()
+	app.Screenshot("settings-voice")
+}
+
+func ShortcutOverridesRebind(t *testing.T) {
+	// A stored override moves the command center from mod+k to mod+alt+j (Paseo shortcut-override-store).
+	app := fixture.StartShellTestApp(t, state.BootOptions{SkipFirstRun: true}, fixture.EnglishStorage(map[string]string{
+		"kaji.shortcutOverrides": `{"version":0,"value":{"command-center.toggle":"mod+alt+j","theme.cycle":""}}`,
+	}))
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Key("mod+k")
+	app.Settle()
+	if app.Exists("id:command-center-palette") {
+		t.Fatal("the default key still opens the command center after a rebind")
+	}
+	app.Key("mod+alt+j")
+	app.WaitFor("id:command-center-palette", 3*time.Second)
+	app.Key("escape")
+	app.WaitForGone("id:command-center-palette", 2*time.Second)
+
+	app.Press("id:nav-settings")
+	app.Press("id:settings-nav-shortcuts")
+	app.WaitFor("id:shortcut-key-theme.cycle >> text:Unassigned", 3*time.Second)
+	app.Press("id:shortcut-reset-command-center.toggle")
+	app.Key("mod+k")
+	app.WaitFor("id:command-center-palette", 3*time.Second)
+}
+
+func FirstRunOnboarding(t *testing.T) {
+	// A fresh client opens onboarding once the host connects; finishing it marks the release notes as seen.
+	app := fixture.StartShellTestApp(t, state.BootOptions{})
+	app.WaitFor("id:onboarding-dialog", 5*time.Second)
+	for i := 0; i < state.OnboardingStepCount; i++ {
+		app.Press("id:onboarding-next")
+	}
+	app.WaitForGone("id:onboarding-dialog", 3*time.Second)
+	app.Key("mod+k")
+	app.WaitFor("id:command-center-palette", 3*time.Second)
+}

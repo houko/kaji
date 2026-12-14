@@ -1,0 +1,146 @@
+//go:build !js
+
+package gitcmd
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/yldm/kaji/apps/cli/internal/cmdutil"
+	"github.com/yldm/kaji/packages/client"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+func NewWorktreeCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "worktree", Short: "Manage git worktrees"}
+	var cwd, branch, base, mode, newBranch string
+	var prNumber int
+	var force bool
+
+	lsCmd := &cobra.Command{
+		Use:   "ls",
+		Short: "List git worktrees",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if cwd == "" {
+				cwd, _ = os.Getwd()
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			list, err := cl.ListWorktrees(ctx, cwd)
+			if err != nil {
+				return err
+			}
+			cmdutil.PrintOutput(list, func() {
+				for _, w := range list {
+					fmt.Printf("%-24s %s\n", w.Branch, w.Path)
+				}
+			})
+			return nil
+		},
+	}
+	lsCmd.Flags().StringVar(&cwd, "cwd", "", "Repository path")
+
+	createCmd := &cobra.Command{
+		Use:   "create",
+		Short: "Create a new git worktree (honoring .worktreeinclude)",
+		Long:  "Create a git worktree. Without --mode, --branch is created off --base (or reused when it exists). --mode branch-off creates --new-branch off --base (or off --pr-number's head); --mode checkout-branch checks out --branch, fetching it from its remote when it only exists there; --mode checkout-pr checks out pull request --pr-number, forks included.",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if cwd == "" {
+				cwd, _ = os.Getwd()
+			}
+			req, err := worktreeCreateRequest(cwd, mode, branch, newBranch, base, prNumber)
+			if err != nil {
+				return err
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			defer cancel()
+			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			res, err := cl.CreateWorktreeWithOptions(ctx, req)
+			if err != nil {
+				return err
+			}
+			cmdutil.PrintOutput(res, func() {
+				fmt.Println(res.Path)
+				if res.UntrustedSource != nil {
+					fmt.Printf("Setup hooks skipped: PR #%d comes from %s\n", res.UntrustedSource.Number, res.UntrustedSource.HeadRepository)
+				}
+			})
+			return nil
+		},
+	}
+	createCmd.Flags().StringVar(&cwd, "cwd", "", "Repository path")
+	createCmd.Flags().StringVar(&mode, "mode", "", "branch-off, checkout-branch, or checkout-pr")
+	createCmd.Flags().StringVar(&branch, "branch", "", "Branch to create (no --mode) or check out (checkout-branch)")
+	createCmd.Flags().StringVar(&newBranch, "new-branch", "", "Branch to create (branch-off)")
+	createCmd.Flags().StringVar(&base, "base", "", "Base branch")
+	createCmd.Flags().IntVar(&prNumber, "pr-number", 0, "Pull request number (checkout-pr, or branch-off from its head)")
+
+	archiveCmd := &cobra.Command{
+		Use:   "archive <name>",
+		Short: "Remove a worktree's directory and keep its branch",
+		Long:  "Archive a worktree by path, directory name, or branch. Its branch is kept; a worktree with uncommitted changes, or with gitignored files the main checkout has no copy of (an edited .env), is refused unless --force. Workspaces on the worktree are archived too.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if cwd == "" {
+				cwd, _ = os.Getwd()
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			res, err := cl.ArchiveWorktree(ctx, protocol.WorktreeArchiveRequest{RepoRoot: cwd, Name: args[0], Force: force})
+			if err != nil {
+				return err
+			}
+			cmdutil.PrintOutput(res, func() {
+				fmt.Printf("Archived %s (branch %s kept)\n", res.Path, res.Branch)
+			})
+			return nil
+		},
+	}
+	archiveCmd.Flags().StringVar(&cwd, "cwd", "", "Repository path")
+	archiveCmd.Flags().BoolVar(&force, "force", false, "Archive even with uncommitted changes or local files at risk, discarding them")
+
+	rmCmd := &cobra.Command{
+		Use:   "rm <worktree-dir>",
+		Short: "Remove a git worktree",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if cwd == "" {
+				cwd, _ = os.Getwd()
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			if err := cl.RemoveWorktree(ctx, cwd, args[0], force); err != nil {
+				return err
+			}
+			fmt.Printf("Removed worktree %s\n", args[0])
+			return nil
+		},
+	}
+	rmCmd.Flags().StringVar(&cwd, "cwd", "", "Repository path")
+	rmCmd.Flags().BoolVar(&force, "force", false, "Force removal")
+
+	cmd.AddCommand(lsCmd, createCmd, archiveCmd, rmCmd)
+	return cmd
+}

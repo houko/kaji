@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yldm/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm/kaji/packages/daemon/server"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -25,7 +26,7 @@ func runCLICapture(t *testing.T, daemonAddr string, args ...string) string {
 	os.Stdout = w
 	defer func() { os.Stdout = oldStdout }()
 
-	flagHost, flagHome, flagToken, flagFormat, flagJSONOut, flagQuiet, flagNoHeaders = "", "", "", formatTable, false, false, false
+	cmdutil.FlagHost, cmdutil.FlagHome, cmdutil.FlagToken, cmdutil.FlagFormat, cmdutil.FlagJSONOut, cmdutil.FlagQuiet, cmdutil.FlagNoHeaders = "", "", "", cmdutil.FormatTable, false, false, false
 	root := newRootCmd()
 	fullArgs := append([]string{"--host", daemonAddr, "-o", "json"}, args...)
 	root.SetArgs(fullArgs)

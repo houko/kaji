@@ -1,0 +1,100 @@
+//go:build !js
+
+package fixture
+
+import (
+	"context"
+	"maps"
+	"os"
+	"os/exec"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/shell"
+	"github.com/yldm/kaji/packages/client"
+	"github.com/yldm/kaji/packages/daemon/server"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+func StartTestApp(t *testing.T, w, h core.Points, opts ...nsgotest.Option) (*nsgotest.App, *server.Daemon) {
+	t.Helper()
+	d, err := server.Start(server.Options{
+		HomeDir:    t.TempDir(),
+		ListenAddr: "127.0.0.1:0",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return shell.RootWithOptions(cx, state.BootOptions{
+			DaemonURL:      d.WSURL(),
+			AutoStartLocal: false,
+			SkipFirstRun:   true,
+		})
+	}, append([]nsgotest.Option{nsgotest.Size(w, h), nsgotest.Idiom(core.IdiomDesktop), EnglishStorage(nil)}, opts...)...)
+	return app, d
+}
+
+// ExpireToasts moves the app clock past a toast's lifetime, so toasts stop covering the bottom-right corner where buttons such as a dialog's Save sit. Under -target the clock moves only as the test moves it, so a toast never times out by itself there and a press under it lands on the toast.
+func ExpireToasts(app *nsgotest.App) {
+	app.Advance(6 * time.Second)
+}
+
+// EnglishStorage starts the app with entries in its storage and English as its language, so tests read the same words headless and under -target. Kaji forces its locale from kaji.language and follows the system's only while that is unset, which under -target macos is the build machine's. Storage replaces the whole store, so a test that seeds other entries passes them here.
+func EnglishStorage(entries map[string]string) nsgotest.Option {
+	seed := map[string]string{"kaji.language": `{"version":0,"value":"en"}`}
+	maps.Copy(seed, entries)
+	return nsgotest.Storage(seed)
+}
+
+// DialTestDaemon connects an SDK client to the test daemon, standing in for another device.
+func DialTestDaemon(t *testing.T, d *server.Daemon) *client.Client {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL(), ClientID: "attention-test"}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cl.Close() })
+	return cl
+}
+
+func AgentAttention(t *testing.T, cl *client.Client, agentID string) protocol.AgentSnapshot {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	a, err := cl.GetAgent(ctx, agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+func RunGitT(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=Kaji", "GIT_AUTHOR_EMAIL=kaji@example.com", "GIT_COMMITTER_NAME=Kaji", "GIT_COMMITTER_EMAIL=kaji@example.com")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %s (%v)", args, out, err)
+	}
+}
+
+func StartShellTestApp(t *testing.T, opts state.BootOptions, extra ...nsgotest.Option) *nsgotest.App {
+	t.Helper()
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	opts.DaemonURL = d.WSURL()
+	return nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return shell.RootWithOptions(cx, opts)
+	}, append([]nsgotest.Option{nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), EnglishStorage(nil)}, extra...)...)
+}

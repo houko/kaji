@@ -1,0 +1,71 @@
+//go:build !js
+
+package cmdutil
+
+import (
+	"context"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/yldm/kaji/packages/client"
+	"github.com/yldm/kaji/packages/daemon/config"
+)
+
+// LocalAuthToken returns the explicit --token, or the local credential published by the daemon that owns the target address in this KAJI_HOME.
+func LocalAuthToken(wsURL string) string {
+	if FlagToken != "" {
+		return FlagToken
+	}
+	home, err := config.ResolveHomeDir(FlagHome)
+	if err != nil {
+		return ""
+	}
+	return config.ReadLocalCredentialForTarget(home, wsURL)
+}
+
+// RequestTimeout bounds short request/response commands.
+const RequestTimeout = 15 * time.Second
+
+// SignalContext returns a context canceled on Ctrl+C / SIGTERM.
+func SignalContext() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+}
+
+// ResolveWSURL returns the WebSocket URL the CLI will dial first (used for display and the hooks endpoint).
+func ResolveWSURL() string {
+	t, err := resolveDaemonTarget()
+	if err != nil {
+		return localWSURL()
+	}
+	return t.primary.URL
+}
+
+func DialClient(ctx context.Context, handlers client.EventHandlers) (*client.Client, error) {
+	t, err := resolveDaemonTarget()
+	if err != nil {
+		return nil, err
+	}
+	if t.primary.AuthToken == "" {
+		t.primary.AuthToken = LocalAuthToken(t.primary.URL)
+	}
+	// A command that prints live deltas follows an agent it is about to create, before any subscription could name it.
+	t.primary.BroadcastDelivery = handlers.OnStreamEvent != nil
+	if t.fallback != nil {
+		t.fallback.BroadcastDelivery = t.primary.BroadcastDelivery
+	}
+	return dialTarget(ctx, t, handlers)
+}
+
+// WithClient dials the daemon for a short request/response command.
+func WithClient(timeout time.Duration, fn func(ctx context.Context, cl *client.Client) error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cl, err := DialClient(ctx, client.EventHandlers{})
+	if err != nil {
+		return err
+	}
+	defer cl.Close()
+	return fn(ctx, cl)
+}

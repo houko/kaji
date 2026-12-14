@@ -1,0 +1,295 @@
+//go:build !js
+
+package daemoncmd
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/yldm/kaji/apps/cli/internal/cmdutil"
+	"github.com/yldm/kaji/packages/client"
+	"github.com/yldm/kaji/packages/daemon/config"
+	"github.com/yldm/kaji/packages/daemon/control"
+	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm/kaji/packages/relay"
+)
+
+func NewHostCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "host", Short: "Manage connected remote Kaji hosts"}
+
+	lsCmd := &cobra.Command{
+		Use:   "ls",
+		Short: "List connected hosts",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			hosts, err := cl.ListHubHosts(ctx)
+			if err != nil {
+				return err
+			}
+			cmdutil.PrintOutput(hosts, func() {
+				if len(hosts) == 0 {
+					fmt.Println("No remote hosts registered.")
+					return
+				}
+				for _, h := range hosts {
+					fmt.Printf("%-14s %-10s %-20s %s\n", h.ID, h.Status, h.Name, h.URL)
+				}
+			})
+			return nil
+		},
+	}
+
+	var label, token, sshHost string
+	var sshFlags sshTargetFlags
+	var bootstrap, asService bool
+	addCmd := &cobra.Command{
+		Use:   "add <url-or-pairing-link> | --ssh <ssh-host>",
+		Short: "Register a remote Kaji daemon host, directly or over SSH (optionally installing kaji there first with --bootstrap)",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if sshHost != "" {
+				return cobra.NoArgs(cmd, args)
+			}
+			return cobra.ExactArgs(1)(cmd, args)
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if sshHost == "" && (bootstrap || asService) {
+				return errors.New("--bootstrap and --service need --ssh")
+			}
+			var h protocol.ConnectedHost
+			if sshHost != "" {
+				t, err := sshFlags.target(sshHost)
+				if err != nil {
+					return err
+				}
+				if bootstrap {
+					if err := runSSHBootstrap(t, asService, false); err != nil {
+						return err
+					}
+				}
+				h = protocol.ConnectedHost{Name: label, URL: t.URI(), AuthToken: token}
+				if h.Name == "" {
+					h.Name = t.Host
+				}
+			} else {
+				h = protocol.ConnectedHost{Name: label, URL: args[0], AuthToken: token}
+			}
+			if offer, err := relay.DecodePairingURL(h.URL); err == nil {
+				h.URL = offer.DirectURL
+				h.RelayURL = offer.RelayURL
+				h.PublicKey = offer.DaemonPublicKey
+				if h.Name == "" {
+					h.Name = offer.Hostname
+				}
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			saved, err := cl.AddHubHost(ctx, h)
+			if err != nil {
+				return err
+			}
+			cmdutil.PrintOutput(saved, func() { fmt.Printf("Added host %s (%s)\n", saved.ID, saved.Name) })
+			return nil
+		},
+	}
+	addCmd.Flags().StringVar(&label, "label", "", "Display label")
+	addCmd.Flags().StringVar(&token, "auth-token", "", "Optional auth token")
+	addCmd.Flags().StringVar(&sshHost, "ssh", "", "Reach the host through ssh: an ssh config alias, [user@]host or ssh:// URI")
+	sshFlags.register(addCmd)
+	addCmd.Flags().BoolVar(&bootstrap, "bootstrap", false, "Install, upgrade and start kaji on the --ssh host first")
+	addCmd.Flags().BoolVar(&asService, "service", false, "With --bootstrap, run the remote daemon as a launchd/systemd user service")
+
+	probeCmd := &cobra.Command{
+		Use:   "probe",
+		Short: "Probe health and latency of all registered hosts",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			hosts, err := cl.ProbeHubHosts(ctx)
+			if err != nil {
+				return err
+			}
+			cmdutil.PrintOutput(hosts, func() {
+				for _, h := range hosts {
+					fmt.Printf("%-14s %-8s %4dms  %s\n", h.ID, h.Status, h.LatencyMs, h.Name)
+				}
+			})
+			return nil
+		},
+	}
+
+	rmCmd := &cobra.Command{
+		Use:   "rm <host-id>",
+		Short: "Remove a registered host",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			if err := cl.RemoveHubHost(ctx, args[0]); err != nil {
+				return err
+			}
+			fmt.Printf("Removed host %s\n", args[0])
+			return nil
+		},
+	}
+
+	cmd.AddCommand(lsCmd, addCmd, probeCmd, rmCmd, newHostUpdateCmd(), newHostInstallCmd())
+	return cmd
+}
+
+func NewHubCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "hub", Short: "Multi-host hub status and directory sync"}
+
+	statusCmd := &cobra.Command{
+		Use:   "status",
+		Short: "Show daemon hub status, connected hosts, and active tunnels",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			st, _ := cl.DaemonStatus(ctx)
+			hosts, _ := cl.ListHubHosts(ctx)
+			tuns, _ := cl.TunnelStatus(ctx)
+			out := map[string]any{"daemon": st, "hosts": hosts, "tunnels": tuns}
+			cmdutil.PrintOutput(out, func() {
+				fmt.Printf("Server ID: %v · Hosts: %d\n", st["serverId"], len(hosts))
+				for _, t := range tuns {
+					state := "stopped"
+					if t.Running {
+						state = "running " + t.PublicURL
+					}
+					fmt.Printf("  tunnel %-12s %s\n", t.Provider, state)
+				}
+			})
+			return nil
+		},
+	}
+
+	var dryRun, delExtra bool
+	var targetHostID, direction string
+	syncCmd := &cobra.Command{
+		Use:   "sync <source-dir> <target-dir>",
+		Short: "Synchronize workspace files locally or across connected remote hosts",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+			defer cancel()
+			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{})
+			if err != nil {
+				return err
+			}
+			defer cl.Close()
+			res, err := cl.SyncDirectory(ctx, protocol.DirectorySyncRequest{
+				SourceDir:    args[0],
+				TargetDir:    args[1],
+				TargetHostID: targetHostID,
+				Direction:    direction,
+				DeleteExtra:  delExtra,
+				DryRun:       dryRun,
+			})
+			if err != nil {
+				return err
+			}
+			cmdutil.PrintOutput(res, func() {
+				scope := "local"
+				if res.Remote {
+					scope = "remote:" + res.HostName
+				}
+				fmt.Printf("Sync complete (%s, dryRun=%v): copied=%d updated=%d deleted=%d skipped=%d (%d bytes)\n",
+					scope, res.DryRun, len(res.Copied), len(res.Updated), len(res.Deleted), res.Skipped, res.Bytes)
+			})
+			return nil
+		},
+	}
+	syncCmd.Flags().BoolVar(&dryRun, "dry-run", false, "Preview sync changes without writing files")
+	syncCmd.Flags().BoolVar(&delExtra, "delete", false, "Delete files in target not present in source")
+	syncCmd.Flags().StringVar(&targetHostID, "host", "", "Connected remote host ID or name for cross-host sync")
+	syncCmd.Flags().StringVar(&direction, "direction", "push", "Remote sync direction: push or pull")
+
+	cmd.AddCommand(statusCmd, syncCmd)
+	return cmd
+}
+
+func NewOnboardCmd() *cobra.Command {
+	var listen string
+	var enableRelay, startDaemon bool
+	cmd := &cobra.Command{
+		Use:   "onboard",
+		Short: "Configure Kaji daemon settings and display pairing link",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			mgr, err := config.Open(cmdutil.FlagHome)
+			if err != nil {
+				return err
+			}
+			saved, err := mgr.UpdateConfig(func(c *protocol.DaemonConfig) {
+				if listen != "" {
+					c.ListenAddr = listen
+				}
+				c.RelayEnabled = enableRelay
+			})
+			if err != nil {
+				return err
+			}
+			offer := mgr.PairingOffer(saved.ListenAddr)
+			link, _ := relay.EncodePairingURL(offer)
+			out := map[string]any{"config": saved, "pairingUrl": link}
+			var started *control.StartResult
+			if startDaemon {
+				exe, err := os.Executable()
+				if err != nil {
+					return err
+				}
+				res, err := control.Start(control.StartOptions{Home: mgr.HomeDir(), Binary: exe})
+				if err != nil {
+					return err
+				}
+				started = &res
+				out["daemon"] = map[string]any{"spawned": res.Spawned, "pid": res.Instance.PID, "logPath": res.LogPath}
+			}
+			cmdutil.PrintOutput(out, func() {
+				fmt.Printf("Kaji configured at %s\n", mgr.HomeDir())
+				fmt.Printf("Listen: %s · Relay enabled: %v\n", saved.ListenAddr, saved.RelayEnabled)
+				if qr, err := cmdutil.TerminalQR(link); err == nil {
+					fmt.Print(qr)
+				}
+				if started != nil {
+					fmt.Printf("Daemon running: PID %d (logs: %s)\n", started.Instance.PID, started.LogPath)
+				}
+				fmt.Printf("Pairing URL:\n%s\n", link)
+			})
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&listen, "listen", "", "Daemon listen address")
+	cmd.Flags().BoolVar(&enableRelay, "relay", true, "Enable Noise NK encrypted relay")
+	cmd.Flags().BoolVar(&startDaemon, "start", true, "Start the daemon in the background when it is not running")
+	return cmd
+}

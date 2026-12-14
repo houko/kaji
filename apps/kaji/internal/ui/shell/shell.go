@@ -20,6 +20,14 @@ import (
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
 
+// RootWithOptions builds the adapted app root for both the executable and UI tests.
+func RootWithOptions(cx *core.Scope, opts state.BootOptions) core.Node {
+	// Touch screens get finger-sized controls and narrow windows get sheets for dialogs and menus; NSGo adapts neither unless the app asks.
+	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto})
+	app := state.NewAppState(cx, opts)
+	return Root{App: app}
+}
+
 // Root mounts the entire Kaji responsive UI shell, keyboard shortcuts, theme/locale sync,
 // modals, desktop menus, and toast stack.
 type Root struct {
