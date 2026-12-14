@@ -200,6 +200,7 @@ func TestKajiFirstRunOnboarding(t *testing.T)             { settings.FirstRunOnb
 func TestKajiKeymapMigrationWhatsNew(t *testing.T)        { settings.KeymapMigrationWhatsNew(t) }
 func TestKajiKeymapMigrationNewUser(t *testing.T)         { settings.KeymapMigrationNewUser(t) }
 func TestKajiKeymapMigrationNotOnPhones(t *testing.T)     { settings.KeymapMigrationNotOnPhones(t) }
+func TestKajiLocalUpdate(t *testing.T)                    { settings.LocalUpdate(t) }
 func TestKajiSettingsRegroup(t *testing.T)                { settings.SettingsRegroup(t) }
 func TestKajiSettingsRegroupOpenSettingScrolls(t *testing.T) {
 	settings.SettingsRegroupOpenSettingScrolls(t)

@@ -888,6 +888,32 @@ settingsDaemon:
   message: 守护进程
 settingsAbout:
   message: 关于
+localUpdate:
+  message: 本地更新
+localSource:
+  message: 选择 Kaji 源码…
+localBuild:
+  message: 构建并验证
+localBuilding:
+  message: 正在构建并验证…
+localRestart:
+  message: 重启并使用
+localRestore:
+  message: 回退
+localBase:
+  message: 原始版本
+localWaiting:
+  message: 等待任务空闲…
+localChecking:
+  message: 正在检查…
+localTrusted:
+  message: 仅构建可信源码。
+localManaged:
+  message: 需要连接由 Kaji 管理的本地服务。
+localVerified:
+  message: 已验证
+localHead:
+  message: 已提交版本
 settingsVersion:
   message: 版本
 settingsVersionDevelopment:

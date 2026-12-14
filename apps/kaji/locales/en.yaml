@@ -900,6 +900,32 @@ settingsDaemon:
   message: Daemon
 settingsAbout:
   message: About
+localUpdate:
+  message: Local update
+localSource:
+  message: Choose Kaji source…
+localBuild:
+  message: Build and verify
+localBuilding:
+  message: Building and verifying…
+localRestart:
+  message: Restart and use
+localRestore:
+  message: Roll back
+localBase:
+  message: Original version
+localWaiting:
+  message: Waiting for tasks to finish…
+localChecking:
+  message: Checking…
+localTrusted:
+  message: Only build source you trust.
+localManaged:
+  message: Requires the local daemon managed by Kaji.
+localVerified:
+  message: Verified
+localHead:
+  message: Committed version
 settingsVersion:
   message: Version
 settingsVersionDevelopment:

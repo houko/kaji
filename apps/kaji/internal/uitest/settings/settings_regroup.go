@@ -253,3 +253,20 @@ func SettingsDisclosure(t *testing.T) {
 	app.Press("id:settings-automation")
 	app.WaitForGone("id:settings-terminal-hooks-switch", 3*time.Second)
 }
+
+func LocalUpdate(t *testing.T) {
+	home := t.TempDir()
+	var st *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st = state.NewAppState(cx, state.BootOptions{AutoStartLocal: true, LocalHomeDir: home, LocalListenAddr: "127.0.0.1:0", SkipFirstRun: true, InitialAppearance: "light"})
+		return shell.Root{App: st}
+	}, nsgotest.Size(1280, 820), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}), fixture.EnglishStorage(nil))
+	app.WaitFor("id:home-surface", 10*time.Second)
+	app.Post(func() { st.OpenSetting(state.SettingsAbout) })
+	app.WaitFor("id:settings-item-about.version", 6*time.Second)
+	app.Settle()
+	app.WaitFor("id:local-update-source", 6*time.Second)
+	app.Screenshot("local-update/after")
+	app.Post(func() { st.OpenSetting("about.local-update") })
+	app.WaitFor("id:settings-item-about.local-update", 6*time.Second)
+}
