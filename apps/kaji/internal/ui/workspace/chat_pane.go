@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -9,7 +10,6 @@ import (
 
 	diagram "github.com/nsgo-dev/nsgo-diagram"
 	formula "github.com/nsgo-dev/nsgo-formula"
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -132,7 +132,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool, convSt
 											dotCol := func() core.Color {
 												return theme.StateBucketDot(protocol.AgentStateBucket(item()), cx.Dark(), ui.ColorsOf(cx).Faint())
 											}
-											pill := base.Button{
+											pill := motion.Button{
 												TestID:    "agent-tab-" + item().ID,
 												LabelFunc: func() string { return item().Title },
 												OnPress:   func(core.PressEvent) { app.SelectAgent(item().ID) },
@@ -192,7 +192,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool, convSt
 							},
 						},
 					},
-					ui.IconButton{
+					motion.IconButton{
 						TestID:    "btn-new-agent",
 						Icon:      lucide.Plus,
 						Size:      24,
@@ -618,7 +618,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 						core.View{
 							Style: core.Style{Direction: core.Row, Gap: 4},
 							Children: []core.Node{
-								ui.IconButton{
+								motion.IconButton{
 									Icon:      lucide.Copy,
 									Size:      24,
 									LabelFunc: func() string { return locales.AgentCopyMessage(cx) },
@@ -627,7 +627,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 										app.NotifyInfo(locales.ChatCopiedResponse(cx))
 									},
 								},
-								ui.IconButton{
+								motion.IconButton{
 									Icon:      lucide.Volume2,
 									Size:      24,
 									LabelFunc: func() string { return locales.ChatReadAloud(cx) },
@@ -635,7 +635,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 										app.SpeakText(itemFn().Item.Text)
 									},
 								},
-								ui.IconButton{
+								motion.IconButton{
 									Icon:      lucide.GitFork,
 									Size:      24,
 									LabelFunc: func() string { return locales.ChatForkFromHere(cx) },
@@ -649,7 +649,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 								core.Show{
 									When: func() bool { return agentID() == app.SelectedAgentID.Get() },
 									Then: func(cx *core.Scope) core.Node {
-										return ui.IconButton{
+										return motion.IconButton{
 											Icon:      lucide.RotateCcw,
 											Size:      24,
 											LabelFunc: func() string { return locales.ChatRewindToHere(cx) },
@@ -710,7 +710,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 				return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
 			},
 			Children: []core.Node{
-				base.Button{
+				motion.Button{
 					LabelFunc: func() string { return itemFn().Item.ToolName },
 					OnPress:   func(core.PressEvent) { expanded.Update(func(v bool) bool { return !v }) },
 					Style: core.Style{
@@ -747,7 +747,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 								core.Show{
 									When: func() bool { return providerSubagentFor(app, itemFn()) != "" },
 									Then: func(cx *core.Scope) core.Node {
-										return ui.IconButton{
+										return motion.IconButton{
 											TestID:    "tool-open-subagent",
 											Icon:      lucide.Workflow,
 											Size:      22,
@@ -761,7 +761,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 										}
 									},
 								},
-								ui.IconButton{
+								motion.IconButton{
 									TestID:    "tool-inspect-" + strings.ToLower(row.Item.ToolName),
 									Icon:      lucide.Maximize2,
 									Size:      22,
@@ -775,7 +775,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 						},
 					},
 				},
-				core.Show{
+				motion.Reveal{
 					When: expanded.Get,
 					Then: func(cx *core.Scope) core.Node {
 						return core.View{
@@ -941,7 +941,7 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			// Attach files and images (uploaded as binary file transfers).
-			ui.IconButton{
+			motion.IconButton{
 				TestID:    "btn-attach-file",
 				Icon:      lucide.Paperclip,
 				Size:      26,
@@ -983,7 +983,7 @@ func composerTrailing(cx *core.Scope, app *state.AppState) core.Node {
 				Tooltip:     ui.Textf(func() string { return locales.ComposerMicHint(cx) }, 12, ui.Regular, colors.Text),
 				OnPress:     func() { app.ToggleVoiceDictation(cx) },
 				OnLongPress: func() { app.VoiceOverlayOpen.Set(true) },
-				Style:       core.Style{Width: core.Pt(26), Height: core.Pt(26), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
+				Style:       core.Style{Transition: motion.Feedback, Width: core.Pt(26), Height: core.Pt(26), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
 				StyleFunc: func() core.Style {
 					if recording() {
 						return core.Style{Background: colors.Hover()}

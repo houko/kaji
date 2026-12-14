@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -313,7 +314,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
 										Children: []core.Node{
 											ui.Textf(func() string { return locales.ProviderDiagnostic(cx) }, 12, ui.Medium, colors.Muted),
-											ui.IconButton{
+											motion.IconButton{
 												TestID:    "provider-diagnostic-copy",
 												Icon:      lucide.Copy,
 												Size:      24,
@@ -427,7 +428,7 @@ func acpCatalogDialog(cx *core.Scope, app *state.AppState, open *core.Signal[boo
 			core.View{
 				Style: core.Style{Gap: 10},
 				Children: []core.Node{
-					ui.Input{
+					motion.Input{
 						TestID:          "acp-catalog-filter",
 						Value:           filter.Get,
 						OnChange:        filter.Set,

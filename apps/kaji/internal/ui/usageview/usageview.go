@@ -3,11 +3,11 @@ package usageview
 
 import (
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"math"
 	"strconv"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -174,7 +174,7 @@ func WindowRow(cx *core.Scope, app *state.AppState, provider func() string, prov
 	if !pinnable {
 		return core.View{TestID: "usage-window-" + provider() + "-" + metric().ID, Style: rowStyle, Children: content}
 	}
-	return base.Button{
+	return motion.Button{
 		TestID: "usage-window-" + provider() + "-" + metric().ID,
 		LabelFunc: func() string {
 			name := providerLabel() + " " + metric().Label
@@ -268,7 +268,7 @@ func SidebarSummary(cx *core.Scope, app *state.AppState, open func()) core.Node 
 	now := MinuteClock(cx)
 	groups := core.NewMemoFunc(cx, func() []pinnedGroup { return groupPinned(app.PinnedUsage()) }, nil)
 	hasGroups := func() bool { return len(groups.Get()) > 0 }
-	return base.Button{
+	return motion.Button{
 		TestID: "sidebar-usage-summary",
 		LabelFunc: func() string {
 			text := locales.NavUsage(cx)

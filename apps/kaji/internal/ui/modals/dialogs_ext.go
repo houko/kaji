@@ -2,6 +2,7 @@ package modals
 
 import (
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 
@@ -28,7 +29,7 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				StyleFunc: responsiveBodyStyle(cx, 10, core.Pt(380), core.Pt(560)),
 				Children: []core.Node{
-					ui.Input{
+					motion.Input{
 						TestID:          "chat-search-input",
 						Value:           app.ChatSearchQuery.Get,
 						OnChange:        app.SearchChats,
@@ -64,7 +65,7 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 												},
 												func(cx *core.Scope, item func() protocol.ChatSearchMatch, _ func() int) core.Node {
 													m := item()
-													return base.Button{
+													return motion.Button{
 														TestID: "chat-search-result-" + m.AgentID + "-" + strconv.FormatInt(m.Sequence, 10),
 														Label:  m.AgentTitle,
 														OnPress: func(core.PressEvent) {
@@ -138,7 +139,7 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colorBtns := make([]core.Node, 0, len(palette))
 	for _, cName := range palette {
 		cn := cName
-		colorBtns = append(colorBtns, base.Button{
+		colorBtns = append(colorBtns, motion.Button{
 			Label:   cn,
 			OnPress: func(core.PressEvent) { colorIn.Set(cn) },
 			Style: core.Style{
@@ -174,7 +175,7 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{FlexGrow: 1},
 								Children: []core.Node{
-									ui.Input{
+									motion.Input{
 										TestID:          "label-name-input",
 										Value:           nameIn.Get,
 										OnChange:        nameIn.Set,
@@ -244,7 +245,7 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 																		}
 																	},
 																},
-																ui.IconButton{
+																motion.IconButton{
 																	Icon:      lucide.Trash,
 																	Size:      24,
 																	LabelFunc: func() string { return locales.LabelsDelete(cx) },

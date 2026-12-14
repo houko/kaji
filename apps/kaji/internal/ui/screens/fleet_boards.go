@@ -2,6 +2,7 @@ package screens
 
 import (
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"slices"
 	"strings"
 
@@ -164,7 +165,7 @@ func fleetBoardColumnView(cx *core.Scope, app *state.AppState, c fleetBoardColum
 										return c.Status == protocol.BoardTodo && ok && !adding.Get()
 									},
 									Then: func(cx *core.Scope) core.Node {
-										return ui.IconButton{
+										return motion.IconButton{
 											TestID:    "board-add-card",
 											Icon:      lucide.Plus,
 											Size:      22,
@@ -175,7 +176,7 @@ func fleetBoardColumnView(cx *core.Scope, app *state.AppState, c fleetBoardColum
 								},
 							},
 						},
-						core.Show{
+						motion.Reveal{
 							When: adding.Get,
 							Then: func(cx *core.Scope) core.Node {
 								return boardCardForm(cx, app, protocol.BoardCard{}, func(card protocol.BoardCard) {
@@ -253,7 +254,7 @@ func fleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: hasBoard,
 						Then: func(cx *core.Scope) core.Node {
-							return ui.IconButton{
+							return motion.IconButton{
 								TestID:    "board-new",
 								Icon:      lucide.SquarePlus,
 								Size:      26,
@@ -309,7 +310,7 @@ func fleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 										LabelFunc: func() string { return locales.BoardConcurrency(cx) },
 										Style:     core.Style{Width: concurrencyWidth},
 									},
-									ui.IconButton{
+									motion.IconButton{
 										TestID:    "board-settings",
 										Icon:      lucide.Settings2,
 										Size:      26,
@@ -322,7 +323,7 @@ func fleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			},
-			core.Show{
+			motion.Reveal{
 				When: func() bool { return settingsOpen.Get() && hasBoard() },
 				Then: func(cx *core.Scope) core.Node {
 					return boardSettingsPanel(cx, app, current(), func() { settingsOpen.Set(false) })
@@ -350,8 +351,8 @@ func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 			core.View{
 				Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8},
 				Children: []core.Node{
-					ui.Input{TestID: "board-name", Value: name.Get, OnChange: name.Set, LabelFunc: func() string { return locales.BoardName(cx) }, PlaceholderFunc: func() string { return locales.BoardName(cx) }, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)}},
-					ui.Input{TestID: "board-base-branch", Value: baseBranch.Get, OnChange: baseBranch.Set, LabelFunc: func() string { return locales.BoardBaseBranch(cx) }, PlaceholderFunc: func() string { return locales.BoardBaseBranch(cx) }, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(140)}},
+					motion.Input{TestID: "board-name", Value: name.Get, OnChange: name.Set, LabelFunc: func() string { return locales.BoardName(cx) }, PlaceholderFunc: func() string { return locales.BoardName(cx) }, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)}},
+					motion.Input{TestID: "board-base-branch", Value: baseBranch.Get, OnChange: baseBranch.Set, LabelFunc: func() string { return locales.BoardBaseBranch(cx) }, PlaceholderFunc: func() string { return locales.BoardBaseBranch(cx) }, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(140)}},
 				},
 			},
 			boardAgentPickers(cx, app, "board", provider, model),
@@ -456,13 +457,13 @@ func boardCardForm(cx *core.Scope, app *state.AppState, card protocol.BoardCard,
 			return core.Style{Background: colors.Surface(), BorderColor: colors.Accent()}
 		},
 		Children: []core.Node{
-			ui.Input{TestID: "board-card-title", Value: title.Get, OnChange: title.Set, PlaceholderFunc: func() string { return locales.BoardCardTitle(cx) }, LabelFunc: func() string { return locales.BoardCardTitle(cx) }},
-			ui.Input{TestID: "board-card-prompt", Value: prompt.Get, OnChange: prompt.Set, Multiline: true, PlaceholderFunc: func() string { return locales.BoardCardPrompt(cx) }, LabelFunc: func() string { return locales.BoardCardPrompt(cx) }},
+			motion.Input{TestID: "board-card-title", Value: title.Get, OnChange: title.Set, PlaceholderFunc: func() string { return locales.BoardCardTitle(cx) }, LabelFunc: func() string { return locales.BoardCardTitle(cx) }},
+			motion.Input{TestID: "board-card-prompt", Value: prompt.Get, OnChange: prompt.Set, Multiline: true, PlaceholderFunc: func() string { return locales.BoardCardPrompt(cx) }, LabelFunc: func() string { return locales.BoardCardPrompt(cx) }},
 			boardAgentPickers(cx, app, "board-card", provider, model),
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 4},
 				Children: []core.Node{
-					ui.IconButton{
+					motion.IconButton{
 						TestID:    "board-card-attach",
 						Icon:      lucide.Paperclip,
 						Size:      24,
@@ -558,7 +559,7 @@ func boardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 		}
 		return locales.BoardCardIdle(cx)
 	}
-	return core.Show{
+	return motion.Reveal{
 		When: editing.Get,
 		Then: func(cx *core.Scope) core.Node {
 			return boardCardForm(cx, app, item(), func(c protocol.BoardCard) {
@@ -661,8 +662,8 @@ func boardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 								return core.View{
 									Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 									Children: []core.Node{
-										ui.Input{TestID: "board-card-send-back-input-" + id, Value: message.Get, OnChange: message.Set, OnSubmit: func(string) { send() }, PlaceholderFunc: func() string { return locales.BoardCardSendBackPlaceholder(cx) }, LabelFunc: func() string { return locales.BoardCardSendBack(cx) }, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}},
-										ui.IconButton{TestID: "board-card-send-back-submit-" + id, Icon: lucide.CornerDownLeft, Size: 24, LabelFunc: func() string { return locales.BoardCardSendBack(cx) }, OnPress: send},
+										motion.Input{TestID: "board-card-send-back-input-" + id, Value: message.Get, OnChange: message.Set, OnSubmit: func(string) { send() }, PlaceholderFunc: func() string { return locales.BoardCardSendBackPlaceholder(cx) }, LabelFunc: func() string { return locales.BoardCardSendBack(cx) }, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}},
+										motion.IconButton{TestID: "board-card-send-back-submit-" + id, Icon: lucide.CornerDownLeft, Size: 24, LabelFunc: func() string { return locales.BoardCardSendBack(cx) }, OnPress: send},
 									},
 								}
 							},
@@ -686,13 +687,13 @@ func boardCardActions(cx *core.Scope, app *state.AppState, item func() protocol.
 			core.Show{
 				When: func() bool { return prev != "" },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.IconButton{Icon: lucide.ChevronLeft, Size: 22, LabelFunc: func() string { return locales.BoardCardMoveLeft(cx) }, OnPress: func() { app.Boards.Move(item(), prev) }}
+					return motion.IconButton{Icon: lucide.ChevronLeft, Size: 22, LabelFunc: func() string { return locales.BoardCardMoveLeft(cx) }, OnPress: func() { app.Boards.Move(item(), prev) }}
 				},
 			},
 			core.Show{
 				When: func() bool { return next != "" },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.IconButton{TestID: "board-card-advance-" + id, Icon: lucide.ChevronRight, Size: 22, LabelFunc: func() string { return locales.BoardCardMoveRight(cx) }, OnPress: func() { app.Boards.Move(item(), next) }}
+					return motion.IconButton{TestID: "board-card-advance-" + id, Icon: lucide.ChevronRight, Size: 22, LabelFunc: func() string { return locales.BoardCardMoveRight(cx) }, OnPress: func() { app.Boards.Move(item(), next) }}
 				},
 			},
 			core.View{Style: core.Style{FlexGrow: 1}},
@@ -734,7 +735,7 @@ func boardCardMenu(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 		LabelFunc:    func() string { return locales.BoardCardMore(cx) },
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
-		Face: core.View{
+		Face: motion.MenuFace{
 			Style:    core.Style{Width: core.Pt(22), Height: core.Pt(22), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
 			Children: []core.Node{ui.Icon(lucide.Ellipsis, 14, colors.Muted)},
 		},
@@ -766,7 +767,7 @@ func fleetBoardColumnSwitcher(cx *core.Scope, app *state.AppState, columns []fle
 	for _, col := range columns {
 		c := col
 		selected := func() bool { return app.Boards.Column.Get() == c.Status }
-		tabs = append(tabs, base.Button{
+		tabs = append(tabs, motion.Button{
 			TestID:    "board-column-tab-" + string(c.Status),
 			LabelFunc: c.Label,
 			OnPress:   func(core.PressEvent) { app.Boards.Column.Set(c.Status) },
@@ -807,7 +808,7 @@ func fleetWorkspaceKanbanCard(cx *core.Scope, app *state.AppState, item func() p
 				return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
 			},
 			Children: []core.Node{
-				base.Button{
+				motion.Button{
 					Label:   w.Title,
 					OnPress: func(core.PressEvent) { app.SelectWorkspace(w.ID) },
 					Children: []core.Node{
@@ -854,13 +855,13 @@ func fleetWorkspaceKanbanCard(cx *core.Scope, app *state.AppState, item func() p
 								core.Show{
 									When: func() bool { return prev != "" },
 									Then: func(cx *core.Scope) core.Node {
-										return ui.IconButton{Icon: lucide.ChevronLeft, Size: 22, LabelFunc: func() string { return locales.BoardCardMoveLeft(cx) }, OnPress: func() { app.SetWorkspaceBoardStatus(w.ID, prev) }}
+										return motion.IconButton{Icon: lucide.ChevronLeft, Size: 22, LabelFunc: func() string { return locales.BoardCardMoveLeft(cx) }, OnPress: func() { app.SetWorkspaceBoardStatus(w.ID, prev) }}
 									},
 								},
 								core.Show{
 									When: func() bool { return next != "" },
 									Then: func(cx *core.Scope) core.Node {
-										return ui.IconButton{TestID: "kanban-advance-" + w.ID, Icon: lucide.ChevronRight, Size: 22, LabelFunc: func() string { return locales.BoardCardMoveRight(cx) }, OnPress: func() { app.SetWorkspaceBoardStatus(w.ID, next) }}
+										return motion.IconButton{TestID: "kanban-advance-" + w.ID, Icon: lucide.ChevronRight, Size: 22, LabelFunc: func() string { return locales.BoardCardMoveRight(cx) }, OnPress: func() { app.SetWorkspaceBoardStatus(w.ID, next) }}
 									},
 								},
 							},

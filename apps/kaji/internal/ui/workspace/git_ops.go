@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 	"time"
 
@@ -459,7 +460,7 @@ func (g *gitOps) mergeMenu(cx *core.Scope) core.Node {
 // renameForm edits the current branch name inline.
 func (g *gitOps) renameForm(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
-	return core.Show{
+	return motion.Reveal{
 		When: g.showRename.Get,
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
@@ -468,7 +469,7 @@ func (g *gitOps) renameForm(cx *core.Scope) core.Node {
 					return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 				},
 				Children: []core.Node{
-					ui.Input{
+					motion.Input{
 						TestID:    "git-rename-branch-input",
 						Value:     g.renameText.Get,
 						OnChange:  g.renameText.Set,
@@ -487,7 +488,7 @@ func (g *gitOps) renameForm(cx *core.Scope) core.Node {
 // commitDiffPanel shows the selected commit's patch beneath the graph.
 func (g *gitOps) commitDiffPanel(cx *core.Scope, selection *ui.Selection) core.Node {
 	colors := ui.ColorsOf(cx)
-	return core.Show{
+	return motion.Reveal{
 		When: func() bool { return g.commitDiff.Get() != nil },
 		Then: func(cx *core.Scope) core.Node {
 			cd := func() *protocol.CommitDiffResponse { return g.commitDiff.Get() }
@@ -540,7 +541,7 @@ func (g *gitOps) commitDiffPanel(cx *core.Scope, selection *ui.Selection) core.N
 								Style:     core.Style{FontFamily: ui.Mono, FontSize: 11},
 								StyleFunc: func() core.Style { return core.Style{Color: colors.Faint()} },
 							},
-							ui.IconButton{
+							motion.IconButton{
 								TestID:    "git-commit-diff-close",
 								Icon:      lucide.X,
 								Size:      22,
@@ -687,7 +688,7 @@ func (g *gitOps) checkDetailsDialog(cx *core.Scope) core.Node {
 // timelineSection lists the pull request's reviews and comments (Paseo's pull_request_timeline).
 func (g *gitOps) timelineSection(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
-	return core.Show{
+	return motion.Reveal{
 		When: g.showTimeline.Get,
 		Then: func(cx *core.Scope) core.Node {
 			return core.Show{

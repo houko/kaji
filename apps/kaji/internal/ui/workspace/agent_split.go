@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
@@ -99,21 +100,21 @@ func agentSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 					core.View{Style: core.Style{FlexGrow: 1}},
-					ui.IconButton{
+					motion.IconButton{
 						TestID:    "agent-split-swap",
 						Icon:      lucide.ArrowLeftRight,
 						Size:      26,
 						LabelFunc: func() string { return locales.AgentSplitSwap(cx) },
 						OnPress:   app.SwapAgentSplit,
 					},
-					ui.IconButton{
+					motion.IconButton{
 						TestID:    "agent-split-open-main",
 						Icon:      lucide.Maximize2,
 						Size:      26,
 						LabelFunc: func() string { return locales.AgentSplitOpenMain(cx) },
 						OnPress:   app.OpenAgentSplitInMain,
 					},
-					ui.IconButton{
+					motion.IconButton{
 						TestID:    "agent-split-ungroup",
 						Icon:      lucide.X,
 						Size:      26,
@@ -225,21 +226,36 @@ func splitDragOf(data any) (state.AgentSplitDrag, bool) {
 }
 
 // splitDropTarget wraps the main pane so a sidebar row dropped on its right edge opens in the split (Alma's drag a thread to an edge). The edge strip lights up while a row is over it; elsewhere the pane ignores the drag. The strip itself takes no presses, so the pane's own controls under it keep working.
-func splitDropTarget(cx *core.Scope, app *state.AppState, content core.Node) core.Node {
+func splitDropTarget(cx *core.Scope, app *state.AppState, pane func() state.PaneKind, content core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	width := core.NewSignal(cx, core.Points(0))
 	over := core.NewSignal(cx, false)
+	swap := motion.Swap(cx, func() {
+		app.SelectedWorkspaceID.Get()
+		switch pane() {
+		case state.PaneChat:
+			app.SelectedAgentID.Get()
+		case state.PaneTerminal:
+			app.ActiveTerminalID.Get()
+		case state.PaneEditor:
+			app.OpenFilePath.Get()
+		case state.PaneDiff:
+			app.DiffMode.Get()
+			app.DiffUnified.Get()
+		}
+	})
 	onEdge := func(e dragdrop.Event) bool { return e.Position.X >= width.GetUntracked()-splitDropEdge }
 	return dragdrop.Target{
 		View: core.View{
-			Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+			TestID:   "primary-pane-host",
+			Style:    core.Style{Animated: swap, FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 			OnLayout: func(b core.Bounds) { width.Set(b.Size.Width) },
 			Children: []core.Node{
 				content,
 				core.View{
 					TestID:        "agent-split-drop-zone",
 					PointerEvents: core.PointerEventsNone,
-					Style:         core.Style{Position: core.Absolute, Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Width: core.Pt(splitDropEdge), ZIndex: 40, BorderWidth: 2},
+					Style:         core.Style{Position: core.Absolute, Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Width: core.Pt(splitDropEdge), ZIndex: 40, BorderWidth: 2, Transition: motion.Feedback},
 					StyleFunc: func() core.Style {
 						if over.Get() {
 							return core.Style{Background: colors.Now().Selection, BorderColor: colors.Accent()}

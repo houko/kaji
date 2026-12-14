@@ -2,9 +2,9 @@ package design
 
 import (
 	_ "embed"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"sync"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -101,7 +101,7 @@ func styleCard(cx *core.Scope, d *state.DesignDraft, key string) core.Node {
 		return key
 	}
 	selected := func() bool { return d.Style.Get() == key }
-	return base.Button{
+	return motion.Button{
 		TestID: "design-style-" + key, LabelFunc: label, Selected: selected,
 		OnPress: func(core.PressEvent) { d.Style.Set(key) },
 		Style:   core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 6},

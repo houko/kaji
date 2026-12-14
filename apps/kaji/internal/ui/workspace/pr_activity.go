@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 
@@ -56,7 +57,7 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.Pul
 	}
 
 	attachButton := func(testID, name, key string, text func() string) core.Node {
-		return ui.IconButton{
+		return motion.IconButton{
 			TestID:    testID,
 			Icon:      lucide.MessageSquarePlus,
 			Size:      22,
@@ -100,7 +101,7 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.Pul
 			children = append(children, attachButton("btn-pr-check-attach-"+c.Name, c.Name, fmt.Sprintf("pr:%d:check:%s", pr().Number, c.Name), func() string { return state.PRCheckContext(pr(), c) }))
 		}
 		if c.URL != "" {
-			children = append(children, ui.IconButton{
+			children = append(children, motion.IconButton{
 				Icon:  lucide.ExternalLink,
 				Size:  22,
 				Label: c.Name,
@@ -172,7 +173,7 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.Pul
 				return core.Style{Background: colors.Surface(), BorderColor: colors.Line()}
 			},
 			Children: []core.Node{
-				ui.Input{
+				motion.Input{
 					TestID:          "pr-review-body",
 					Value:           reviewBody.Get,
 					OnChange:        reviewBody.Set,
@@ -249,7 +250,7 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.Pul
 				},
 			},
 			activityHeader,
-			core.Show{
+			motion.Reveal{
 				When: reviewOpen.Get,
 				Then: reviewForm,
 			},

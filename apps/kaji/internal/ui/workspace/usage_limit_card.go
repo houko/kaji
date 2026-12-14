@@ -1,9 +1,9 @@
 package workspace
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -98,7 +98,7 @@ func usageLimitCard(cx *core.Scope, app *state.AppState, agentID string) core.No
 						Size:     ui.SizeSmall,
 						OnPress:  func() { act(nil, true) },
 					},
-					base.Button{
+					motion.Button{
 						TestID:    "usage-limit-details",
 						LabelFunc: func() string { return locales.UsageLimitDetails(cx) },
 						OnPress:   func(core.PressEvent) { expanded.Set(!expanded.Get()) },
@@ -114,7 +114,7 @@ func usageLimitCard(cx *core.Scope, app *state.AppState, agentID string) core.No
 					},
 				},
 			},
-			core.Show{
+			motion.Reveal{
 				When: expanded.Get,
 				Then: func(cx *core.Scope) core.Node {
 					return core.Text{

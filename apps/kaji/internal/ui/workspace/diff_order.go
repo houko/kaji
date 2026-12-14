@@ -2,10 +2,10 @@ package workspace
 
 import (
 	"context"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -232,7 +232,7 @@ func (g *generatedLoads) load(app *state.AppState, f protocol.CheckoutDiffFile) 
 // diffGeneratedGroupHeader is the "N generated files" row that opens and closes the generated files at the end of the stack.
 func diffGeneratedGroupHeader(cx *core.Scope, count func() int, open *core.Signal[bool]) core.Node {
 	colors := ui.ColorsOf(cx)
-	return base.Button{
+	return motion.Button{
 		TestID:    "diff-generated-group",
 		LabelFunc: func() string { return locales.DiffGeneratedFiles(cx, count()) },
 		Expanded:  open.Get,

@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 	"time"
@@ -206,7 +207,7 @@ func subagentLabel(s protocol.ProviderSubagent) (label, secondary string) {
 // trackPill is one compact pill in the composer track row.
 func trackPill(cx *core.Scope, testID string, icon func() *core.SVG, text func() string, active func() bool, running func() bool, onPress func()) core.Node {
 	colors := ui.ColorsOf(cx)
-	return base.Button{
+	return motion.Button{
 		TestID:    testID,
 		LabelFunc: text,
 		OnPress:   func(core.PressEvent) { onPress() },
@@ -385,12 +386,12 @@ func (t *composerTrackSet) panel(cx *core.Scope, open func() string) core.Node {
 					return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
 				},
 				Children: []core.Node{
-					core.Show{When: func() bool { return open() == trackTasks }, Then: func(cx *core.Scope) core.Node { return taskListPanel(cx, t.todos) }},
-					core.Show{When: func() bool { return open() == trackBackground }, Then: func(cx *core.Scope) core.Node { return backgroundWorkPanel(cx, t.app, t.bgItems) }},
-					core.Show{When: func() bool { return open() == trackSubagents }, Then: func(cx *core.Scope) core.Node {
+					motion.Reveal{When: func() bool { return open() == trackTasks }, Then: func(cx *core.Scope) core.Node { return taskListPanel(cx, t.todos) }},
+					motion.Reveal{When: func() bool { return open() == trackBackground }, Then: func(cx *core.Scope) core.Node { return backgroundWorkPanel(cx, t.app, t.bgItems) }},
+					motion.Reveal{When: func() bool { return open() == trackSubagents }, Then: func(cx *core.Scope) core.Node {
 						return subagentsPanel(cx, t.app, t.children, t.providerSubs, t.finishedSubagents, t.detachTarget)
 					}},
-					core.Show{When: func() bool { return open() == trackSideChats }, Then: func(cx *core.Scope) core.Node { return sideChatsPanel(cx, t.app, t.sideChats) }},
+					motion.Reveal{When: func() bool { return open() == trackSideChats }, Then: func(cx *core.Scope) core.Node { return sideChatsPanel(cx, t.app, t.sideChats) }},
 				},
 			}
 		},
@@ -678,14 +679,14 @@ func subagentsPanel(cx *core.Scope, app *state.AppState, children func() []proto
 												return item().Provider
 											},
 											ui.Badge{TextFunc: func() string { return childStatusLabel(cx, item()) }, VariantFunc: func() ui.BadgeVariant { return childStatusVariant(item()) }},
-											ui.IconButton{TestID: "subagent-open-" + id, Icon: lucide.ExternalLink, Size: 22, LabelFunc: func() string { return locales.SubagentOpen(cx) }, OnPress: func() { app.SelectAgent(id) }},
+											motion.IconButton{TestID: "subagent-open-" + id, Icon: lucide.ExternalLink, Size: 22, LabelFunc: func() string { return locales.SubagentOpen(cx) }, OnPress: func() { app.SelectAgent(id) }},
 											core.Show{
 												When: func() bool { return childIsFinished(item()) },
 												Then: func(cx *core.Scope) core.Node {
-													return ui.IconButton{TestID: "subagent-archive-" + id, Icon: lucide.Archive, Size: 22, LabelFunc: func() string { return locales.SubagentArchive(cx) }, OnPress: func() { app.ArchiveSubagent(id) }}
+													return motion.IconButton{TestID: "subagent-archive-" + id, Icon: lucide.Archive, Size: 22, LabelFunc: func() string { return locales.SubagentArchive(cx) }, OnPress: func() { app.ArchiveSubagent(id) }}
 												},
 											},
-											ui.IconButton{TestID: "subagent-detach-" + id, Icon: lucide.Unlink, Size: 22, LabelFunc: func() string { return locales.SubagentDetach(cx) }, OnPress: func() { detachTarget.Set(detachRef{ID: item().ID, Title: item().Title}) }},
+											motion.IconButton{TestID: "subagent-detach-" + id, Icon: lucide.Unlink, Size: 22, LabelFunc: func() string { return locales.SubagentDetach(cx) }, OnPress: func() { detachTarget.Set(detachRef{ID: item().ID, Title: item().Title}) }},
 										)},
 									}
 								}),
@@ -698,13 +699,13 @@ func subagentsPanel(cx *core.Scope, app *state.AppState, children func() []proto
 											func() string { l, _ := subagentLabel(item()); return l },
 											func() string { _, s := subagentLabel(item()); return s },
 											ui.Badge{TextFunc: func() string { return subagentStatusLabel(cx, item().Status) }, VariantFunc: func() ui.BadgeVariant { return subagentStatusVariant(item().Status) }},
-											ui.IconButton{TestID: "provider-subagent-open-" + sub.ID, Icon: lucide.ExternalLink, Size: 22, LabelFunc: func() string { return locales.SubagentOpen(cx) }, OnPress: func() {
+											motion.IconButton{TestID: "provider-subagent-open-" + sub.ID, Icon: lucide.ExternalLink, Size: 22, LabelFunc: func() string { return locales.SubagentOpen(cx) }, OnPress: func() {
 												app.OpenSubagentTranscript(sub.ParentAgentID, sub.ID)
 											}},
 											core.Show{
 												When: func() bool { return item().Status.Finished() },
 												Then: func(cx *core.Scope) core.Node {
-													return ui.IconButton{TestID: "provider-subagent-dismiss-" + sub.ID, Icon: lucide.X, Size: 22, LabelFunc: func() string { return locales.SubagentDismiss(cx) }, OnPress: func() {
+													return motion.IconButton{TestID: "provider-subagent-dismiss-" + sub.ID, Icon: lucide.X, Size: 22, LabelFunc: func() string { return locales.SubagentDismiss(cx) }, OnPress: func() {
 														app.DismissProviderSubagent(sub.ParentAgentID, sub.ID)
 													}}
 												},
@@ -880,7 +881,7 @@ func subagentTranscriptDialog(cx *core.Scope, app *state.AppState) core.Node {
 								return secondary
 							}, 12, ui.Regular, colors.Muted),
 							core.View{Style: core.Style{FlexGrow: 1}},
-							ui.IconButton{
+							motion.IconButton{
 								TestID:    "subagent-transcript-close",
 								Icon:      lucide.X,
 								Size:      24,

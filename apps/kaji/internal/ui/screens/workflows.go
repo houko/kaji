@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"slices"
 	"sort"
 	"strings"
@@ -232,7 +233,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 								Children: []core.Node{
 									ui.Textf(func() string { return locales.WorkflowsSubtitle(cx) }, 12.5, ui.Regular, colors.Muted),
 									// YAML Authoring Editor
-									core.Show{
+									motion.Reveal{
 										When: showEditor.Get,
 										Then: func(cx *core.Scope) core.Node {
 											return ui.FormSection{
@@ -334,7 +335,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																			Size:     ui.SizeSmall,
 																			OnPress:  func() { runWorkflow(wf.ID) },
 																		},
-																		ui.IconButton{
+																		motion.IconButton{
 																			Icon:      lucide.Pencil,
 																			Size:      26,
 																			LabelFunc: func() string { return locales.WorkflowsEditorTitle(cx) },
@@ -346,7 +347,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																				showEditor.Set(true)
 																			},
 																		},
-																		ui.IconButton{
+																		motion.IconButton{
 																			Icon:      lucide.Trash,
 																			Size:      26,
 																			LabelFunc: func() string { return locales.ActionDelete(cx) },
@@ -497,7 +498,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																								}),
 																							core.View{
 																								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(120)},
-																								Children: []core.Node{ui.Input{
+																								Children: []core.Node{motion.Input{
 																									TestID:          "wf-gate-note",
 																									Value:           gateNote.Get,
 																									OnChange:        gateNote.Set,

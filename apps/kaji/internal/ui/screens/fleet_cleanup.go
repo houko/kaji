@@ -1,12 +1,12 @@
 package screens
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -42,7 +42,7 @@ func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 	facetChip := func(facet string, label func() string) core.Node {
 		on := func() bool { return slices.Contains(cl.Facets.Get(), facet) }
 		text := func() string { return label() + " " + strconv.Itoa(cl.FacetCount(facet)) }
-		return base.Button{
+		return motion.Button{
 			TestID:    "cleanup-facet-" + facet,
 			LabelFunc: text,
 			OnPress:   func(core.PressEvent) { cl.ToggleFacet(facet) },

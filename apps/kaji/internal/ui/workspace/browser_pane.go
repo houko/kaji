@@ -6,11 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 	"sync/atomic"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -352,9 +352,10 @@ return 'design-mode-disabled';
 		})
 	})
 
+	tab := core.NewMemo(cx, activeID)
 	return core.View{
 		TestID: "pane-browser",
-		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		Style:  core.Style{Animated: motion.Swap(cx, func() { tab.Get() }), FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			// Multi-tab strip
 			core.View{
@@ -400,7 +401,7 @@ return 'design-mode-disabled';
 													return core.Style{BorderColor: colors.Line()}
 												},
 												Children: []core.Node{
-													base.Button{
+													motion.Button{
 														TestID: fmt.Sprintf("browser-tab-%d", core.Untracked(cx, item).Seq),
 														LabelFunc: func() string {
 															if item().ByAgent {
@@ -428,7 +429,7 @@ return 'design-mode-disabled';
 													core.Show{
 														When: func() bool { return len(br.WorkspaceTabs(wsID())) > 1 },
 														Then: func(cx *core.Scope) core.Node {
-															return ui.IconButton{
+															return motion.IconButton{
 																Icon:      lucide.X,
 																Size:      16,
 																LabelFunc: func() string { return locales.ActionClose(cx) },
@@ -443,7 +444,7 @@ return 'design-mode-disabled';
 							},
 						},
 					},
-					ui.IconButton{
+					motion.IconButton{
 						TestID:    "browser-new-tab-btn",
 						Icon:      lucide.Plus,
 						Size:      22,
@@ -468,7 +469,7 @@ return 'design-mode-disabled';
 					return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 				},
 				Children: []core.Node{
-					ui.IconButton{
+					motion.IconButton{
 						Icon:      lucide.ArrowLeft,
 						Size:      26,
 						LabelFunc: func() string { return locales.BrowserBack(cx) },
@@ -478,7 +479,7 @@ return 'design-mode-disabled';
 							}
 						},
 					},
-					ui.IconButton{
+					motion.IconButton{
 						Icon:      lucide.ArrowRight,
 						Size:      26,
 						LabelFunc: func() string { return locales.BrowserForward(cx) },
@@ -488,7 +489,7 @@ return 'design-mode-disabled';
 							}
 						},
 					},
-					ui.IconButton{
+					motion.IconButton{
 						Icon:      lucide.RotateCw,
 						Size:      26,
 						LabelFunc: func() string { return locales.BrowserReload(cx) },
@@ -501,7 +502,7 @@ return 'design-mode-disabled';
 					core.View{
 						Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(140)},
 						Children: []core.Node{
-							ui.Input{
+							motion.Input{
 								TestID:          "browser-url-input",
 								Value:           urlInput.Get,
 								OnChange:        urlInput.Set,
@@ -550,7 +551,7 @@ return 'design-mode-disabled';
 							}
 						},
 					},
-					ui.IconButton{
+					motion.IconButton{
 						TestID:    "browser-mobile-toggle",
 						Icon:      lucide.Smartphone,
 						Size:      26,
@@ -558,7 +559,7 @@ return 'design-mode-disabled';
 						LabelFunc: func() string { return locales.BrowserMobileToggle(cx) },
 						OnPress:   func() { app.BrowserMobileMode.Update(func(v bool) bool { return !v }) },
 					},
-					ui.IconButton{
+					motion.IconButton{
 						TestID:    "browser-devtools-toggle",
 						Icon:      lucide.Terminal,
 						Size:      26,
@@ -651,7 +652,7 @@ return 'design-mode-disabled';
 												Size:     ui.SizeSmall,
 												OnPress:  captureActiveElement,
 											},
-											ui.IconButton{
+											motion.IconButton{
 												Icon:      lucide.X,
 												Size:      22,
 												LabelFunc: func() string { return locales.ActionClose(cx) },
@@ -661,7 +662,7 @@ return 'design-mode-disabled';
 									},
 								},
 							},
-							core.Show{
+							motion.Reveal{
 								When: func() bool { return app.BrowserPickedElement.Get() != nil },
 								Then: func(cx *core.Scope) core.Node {
 									return core.View{
@@ -685,7 +686,7 @@ return 'design-mode-disabled';
 														Style:     core.Style{FontFamily: ui.Mono, FontSize: 12, FontWeight: core.FontWeightMedium},
 														StyleFunc: func() core.Style { return core.Style{Color: colors.Accent()} },
 													},
-													ui.IconButton{
+													motion.IconButton{
 														Icon:      lucide.X,
 														Size:      20,
 														LabelFunc: func() string { return locales.BrowserClearCapture(cx) },
@@ -710,7 +711,7 @@ return 'design-mode-disabled';
 													core.View{
 														Style: core.Style{FlexGrow: 1},
 														Children: []core.Node{
-															ui.Input{
+															motion.Input{
 																TestID:          "browser-design-instruction-input",
 																Value:           designInstruction.Get,
 																OnChange:        designInstruction.Set,
@@ -784,7 +785,7 @@ return 'design-mode-disabled';
 			},
 
 			// Built-in DevTools Console & DOM Inspector drawer
-			core.Show{
+			motion.Reveal{
 				When: devToolsOpen.Get,
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
@@ -886,7 +887,7 @@ return 'design-mode-disabled';
 									core.View{
 										Style: core.Style{FlexGrow: 1},
 										Children: []core.Node{
-											ui.Input{
+											motion.Input{
 												TestID:      "browser-devtools-input",
 												Value:       jsInput.Get,
 												OnChange:    jsInput.Set,

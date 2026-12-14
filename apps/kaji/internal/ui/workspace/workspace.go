@@ -9,6 +9,7 @@ import (
 	"github.com/yldm/kaji/apps/kaji/internal/state"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/design"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/explorer"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
@@ -23,6 +24,20 @@ type View struct {
 func (v View) Render(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	app := v.App
+	motion.Reflow(cx, func() {
+		if !v.IsCompact() {
+			app.ExplorerOpen.Get()
+			app.SplitPane.Get()
+		}
+		app.SplitTerminalID.Get()
+		app.OpenToolPanes.Get()
+		app.OpenWorkspaceTabs.Get()
+		app.ShowWorkspaceTabs.Get()
+		app.TaskDrawer.Get()
+		app.PaneFindOpen.Get()
+		app.BrowserDesignMode.Get()
+		app.BrowserMobileMode.Get()
+	})
 	// rowWidth is the pane row's width, which the split's remembered ratio applies to.
 	rowWidth := core.NewSignal(cx, core.Points(0))
 	// conv is the chat's transcript, which the composer under every pane stands over while the chat shows.
@@ -56,12 +71,12 @@ func (v View) Render(cx *core.Scope) core.Node {
 	// sheetUnder is the pane a phone keeps in the main view while the active pane shows over it as a full-screen sheet; "" while no sheet shows. The active pane stays the one on screen, so Review in a sheet counts as Review shown.
 	sheetUnder := core.NewSignal(cx, state.PaneKind(""))
 	sheetShown := func() bool { return v.IsCompact() && sheetUnder.Get() != "" }
-	mainPane := func() state.PaneKind {
+	mainPane := core.NewMemo(cx, func() state.PaneKind {
 		if sheetShown() {
 			return sheetUnder.Get()
 		}
 		return app.ActivePane.Get()
-	}
+	})
 	openSheet := func(k state.PaneKind) {
 		under := sheetUnder.GetUntracked()
 		if under == "" {
@@ -194,7 +209,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 															return core.Style{BorderColor: colors.Line()}
 														},
 														Children: []core.Node{
-															base.Button{
+															motion.Button{
 																LabelFunc: title,
 																OnPress:   func(core.PressEvent) { app.SelectWorkspace(wsID) },
 																Children: []core.Node{
@@ -211,7 +226,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 																	},
 																},
 															},
-															ui.IconButton{
+															motion.IconButton{
 																Icon:      lucide.X,
 																Size:      14,
 																LabelFunc: func() string { return locales.ShellCloseTab(cx) },
@@ -259,12 +274,12 @@ func (v View) Render(cx *core.Scope) core.Node {
 										MinSize: 220,
 										Style:   core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 										Children: []core.Node{
-											splitDropTarget(cx, app, paneSwitch(mainPane, renderPane)),
+											splitDropTarget(cx, app, mainPane.Get, paneSwitch(mainPane.Get, renderPane)),
 											// The attention slot, the tray and the composer stay under whichever pane shows; a phone's pane sheet takes the slot along, and a phone shows Ship over the composer while there is something to deliver, unless the PR pane carries it.
 											ComposerDock(cx, app, conv,
 												func() bool { return !sheetShown() },
 												func() bool {
-													return v.IsCompact() && !sheetShown() && mainPane() != state.PaneGit && app.Ship.ShownOnPhone()
+													return v.IsCompact() && !sheetShown() && mainPane.Get() != state.PaneGit && app.Ship.ShownOnPhone()
 												}),
 										},
 									},
@@ -281,7 +296,11 @@ func (v View) Render(cx *core.Scope) core.Node {
 											}
 										},
 										Visible: func() bool { return !v.IsCompact() && app.SplitPane.Get() != "" },
-										Style:   core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+										Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Animated: motion.Swap(cx, func() {
+											app.SplitPane.Get()
+											app.SplitAgentID.Get()
+											app.SideChatID.Get()
+										})},
 										Children: []core.Node{
 											paneSwitch(app.SplitPane.Get, renderPane),
 										},
@@ -302,22 +321,23 @@ func (v View) Render(cx *core.Scope) core.Node {
 						},
 					},
 
-					sideChatSheet(cx, app, v.IsCompact),
-					paneSheet(cx, app, sheetShown, renderPane, paneMeta, closeSheet),
-
-					// Compact/Mobile Explorer Bottom Sheet (so tapping Explorer on mobile works smoothly!)
+					// Keep each sheet mounted while it animates out. NSGo mounts the content only while the sheet is visible.
 					core.Show{
-						When: func() bool { return v.IsCompact() && app.ExplorerOpen.Get() },
+						When: v.IsCompact,
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Sheet{
-								TestID:       "compact-explorer-sheet",
-								Open:         func() bool { return v.IsCompact() && app.ExplorerOpen.Get() },
-								CloseOnSwipe: true,
-								Label:        locales.ExplorerToggle(cx),
-								OnClose:      func() { app.ExplorerOpen.Set(false) },
-								Style:        core.Style{Height: core.Pct(72), Padding: core.All(core.Zero)},
-								Children: []core.Node{
-									explorer.View{App: app, FullWidth: true, OnNavigate: func() { app.ExplorerOpen.Set(false) }},
+							return core.Group{
+								sideChatSheet(cx, app),
+								paneSheet(cx, app, sheetShown, renderPane, paneMeta, closeSheet),
+								ui.Sheet{
+									TestID:       "compact-explorer-sheet",
+									Open:         app.ExplorerOpen.Get,
+									CloseOnSwipe: true,
+									Label:        locales.ExplorerToggle(cx),
+									OnClose:      func() { app.ExplorerOpen.Set(false) },
+									Style:        core.Style{Height: core.Pct(72), Padding: core.All(core.Zero)},
+									Children: []core.Node{
+										explorer.View{App: app, FullWidth: true, OnNavigate: func() { app.ExplorerOpen.Set(false) }},
+									},
 								},
 							}
 						},
@@ -341,7 +361,7 @@ func paneTab(cx *core.Scope, app *state.AppState, kind state.PaneKind, icon func
 		children = append(children, ui.Icon(icon, 13.5, ui.Inherited))
 	}
 	children = append(children, core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}})
-	return base.Button{
+	return motion.Button{
 		TestID:    "tab-" + string(kind),
 		Selected:  active,
 		Tooltip:   ui.Textf(shortcuts.Tooltip(cx, app, "pane."+string(kind)), 12, ui.Regular, colors.Text),
@@ -404,7 +424,7 @@ func welcomeHero(cx *core.Scope, app *state.AppState, isCompact func() bool) cor
 					return core.View{
 						Style: core.Style{Padding: core.All(12), Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
 						Children: []core.Node{
-							ui.IconButton{
+							motion.IconButton{
 								TestID:    "btn-toggle-sidebar",
 								Icon:      lucide.Menu,
 								Size:      30,

@@ -2,6 +2,7 @@ package screens
 
 import (
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"slices"
 	"strconv"
 	"strings"
@@ -204,7 +205,7 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[bool
 
 	tabBtn := func(tab state.BotGroupTab, labelFn func() string, badgeFn func() int) core.Node {
 		active := func() bool { return app.Bots.ActiveGroupTab.Get() == tab }
-		return base.Button{
+		return motion.Button{
 			TestID:    "bot-group-tab-" + string(tab),
 			LabelFunc: labelFn,
 			OnPress: func(core.PressEvent) {
@@ -432,13 +433,13 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[bool
 															}
 														},
 													},
-													ui.IconButton{
+													motion.IconButton{
 														TestID:    "bot-group-clear-btn",
 														Icon:      lucide.RefreshCw,
 														LabelFunc: func() string { return locales.BotsGroupClear(cx) },
 														OnPress:   func() { askConfirm("clear") },
 													},
-													ui.IconButton{
+													motion.IconButton{
 														TestID:    "bot-group-delete-btn",
 														Icon:      lucide.Trash,
 														LabelFunc: func() string { return locales.ActionDelete(cx) },
@@ -614,7 +615,7 @@ func botGroupChatTab(
 						TestID: "bot-group-member-chips",
 						Style:  core.Style{Width: core.Pct(100), MaxWidth: core.Pt(880), AlignSelf: core.AlignCenter, Padding: core.Edges{Right: 24, Left: 24}, Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 6},
 						Children: []core.Node{
-							base.Button{
+							motion.Button{
 								TestID:    "bot-group-mention-all",
 								LabelFunc: func() string { return locales.BotsGroupMentionAll(cx) },
 								OnPress:   func(core.PressEvent) { appendMention("all") },
@@ -637,7 +638,7 @@ func botGroupChatTab(
 										g := app.Bots.SelectedGroup()
 										return g != nil && app.Bots.IsGroupBotActive(g.ID, item().ID)
 									}
-									return base.Button{
+									return motion.Button{
 										TestID: "bot-group-mention-" + b0.Handle,
 										Label:  "@" + b0.Handle,
 										OnPress: func(core.PressEvent) {
@@ -1174,7 +1175,7 @@ func botGroupChatTab(
 															core.Each(mentionSuggestions.Get, func(o groupMentionChoice) string { return o.Key },
 																func(cx *core.Scope, item func() groupMentionChoice, _ func() int) core.Node {
 																	o0 := item()
-																	return base.Button{
+																	return motion.Button{
 																		TestID:    "bot-group-mention-opt-" + o0.Handle,
 																		LabelFunc: func() string { return item().Title },
 																		OnPress:   func(core.PressEvent) { applyMentionChoice(item().Handle) },
@@ -1222,7 +1223,7 @@ func botGroupChatTab(
 													return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 												},
 												Children: []core.Node{
-													core.Show{
+													motion.Reveal{
 														When: func() bool { return replyTo.Get() != nil },
 														Then: func(cx *core.Scope) core.Node {
 															return core.View{
@@ -1248,7 +1249,7 @@ func botGroupChatTab(
 																		Style:     core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 																		StyleFunc: ui.Colored(colors.Muted),
 																	},
-																	ui.IconButton{
+																	motion.IconButton{
 																		TestID:    "bot-group-reply-clear",
 																		Icon:      lucide.X,
 																		LabelFunc: func() string { return locales.ActionCancel(cx) },
@@ -1258,7 +1259,7 @@ func botGroupChatTab(
 															}
 														},
 													},
-													ui.Input{
+													motion.Input{
 														TestID:          "bot-group-composer",
 														Value:           draft.Get,
 														OnChange:        draft.Set,
@@ -1396,7 +1397,7 @@ func botGroupWorkTab(cx *core.Scope, app *state.AppState) core.Node {
 															},
 														},
 													},
-													ui.IconButton{
+													motion.IconButton{
 														TestID:    "bot-group-item-delete-" + it0.ID,
 														Icon:      lucide.Trash,
 														LabelFunc: func() string { return locales.ActionDelete(cx) },
@@ -1445,7 +1446,7 @@ func botGroupWorkTab(cx *core.Scope, app *state.AppState) core.Node {
 																	core.View{
 																		Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 																		Children: []core.Node{
-																			ui.Input{
+																			motion.Input{
 																				Value:           replyDraft.Get,
 																				OnChange:        replyDraft.Set,
 																				PlaceholderFunc: func() string { return locales.BotsReplyPlaceholder(cx) },
@@ -1525,7 +1526,7 @@ func botGroupMemoryTab(
 								Style:     core.Style{FontSize: 11.5, FontFamily: ui.Mono, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 								StyleFunc: ui.Colored(colors.Muted),
 							},
-							ui.IconButton{
+							motion.IconButton{
 								TestID:    "bot-group-copy-dir",
 								Icon:      lucide.Copy,
 								LabelFunc: func() string { return locales.ActionCopy(cx) },
@@ -1565,7 +1566,7 @@ func botGroupMemoryTab(
 							},
 						},
 					},
-					ui.Input{
+					motion.Input{
 						TestID:          "bot-group-memory-editor",
 						Value:           memDraft.Get,
 						OnChange:        memDraft.Set,
@@ -1638,7 +1639,7 @@ func botGroupMemoryTab(
 															},
 														},
 													},
-													ui.IconButton{
+													motion.IconButton{
 														TestID:    "bot-group-file-del-" + f0.Name,
 														Icon:      lucide.Trash,
 														LabelFunc: func() string { return locales.ActionDelete(cx) },
@@ -1661,7 +1662,7 @@ func botGroupMemoryTab(
 							core.View{
 								Style: core.Style{Width: core.Pt(160)},
 								Children: []core.Node{
-									ui.Input{
+									motion.Input{
 										TestID:          "bot-group-file-name",
 										Value:           fileName.Get,
 										OnChange:        fileName.Set,
@@ -1672,7 +1673,7 @@ func botGroupMemoryTab(
 							core.View{
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(200)},
 								Children: []core.Node{
-									ui.Input{
+									motion.Input{
 										TestID:          "bot-group-file-content",
 										Value:           fileBody.Get,
 										OnChange:        fileBody.Set,
@@ -1727,7 +1728,7 @@ func botGroupSettingsTab(
 							core.View{
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(180)},
 								Children: []core.Node{
-									ui.Input{
+									motion.Input{
 										TestID:          "bot-group-settings-name",
 										Value:           editName.Get,
 										OnChange:        editName.Set,
@@ -1738,7 +1739,7 @@ func botGroupSettingsTab(
 							core.View{
 								Style: core.Style{FlexGrow: 2, MinWidth: core.Pt(220)},
 								Children: []core.Node{
-									ui.Input{
+									motion.Input{
 										TestID:          "bot-group-settings-desc",
 										Value:           editDesc.Get,
 										OnChange:        editDesc.Set,
@@ -1903,7 +1904,7 @@ func botGroupSettingsTab(
 										g := app.Bots.SelectedGroup()
 										return g != nil && slices.Contains(g.MemberBotIDs, item().ID)
 									}
-									return base.Button{
+									return motion.Button{
 										TestID:    "bot-group-toggle-member-" + b0.Handle,
 										LabelFunc: func() string { return "@" + item().Handle },
 										OnPress:   func(core.PressEvent) { toggleGroupMember(item().ID) },

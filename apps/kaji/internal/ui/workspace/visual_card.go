@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"net/url"
 	"strings"
 	"time"
@@ -78,7 +79,7 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 						Style:     core.Style{FontSize: 12.5, FontWeight: ui.Medium, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 						StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
 					},
-					ui.IconButton{
+					motion.IconButton{
 						TestID:    "visual-copy-" + item.VisualID,
 						Icon:      lucide.Copy,
 						Size:      26,
@@ -89,7 +90,7 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 							app.NotifyInfo(locales.VisualCopied(cx))
 						},
 					},
-					ui.IconButton{
+					motion.IconButton{
 						TestID:    "visual-save-" + item.VisualID,
 						Icon:      lucide.Download,
 						Size:      26,
@@ -103,7 +104,7 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 							})
 						},
 					},
-					ui.IconButton{
+					motion.IconButton{
 						TestID:    "visual-expand-" + item.VisualID,
 						Icon:      lucide.Maximize2,
 						Size:      26,

@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"slices"
 	"strings"
 	"time"
@@ -18,6 +19,12 @@ import (
 
 // diffPane is the Review pane, Paseo's Diff & Code Review workflow powered by NSGo's ui/diff.View: the branch, a turn, the uncommitted or staged changes or the branch's commits compared, Unified vs Split view, Stage/Unstage/Discard, durable inline review notes, and the comment column (diff_notes.go) that lists them with the pull request's threads and sends them to an agent. Its keys (shortcuts_review.go) step through files and changes, write a note and send the comments. Commits go through Ship's Commit… dialog.
 func diffPane(cx *core.Scope, app *state.AppState) core.Node {
+	motion.Reflow(cx, func() {
+		app.DiffReview.HideTests.Get()
+		app.DiffReview.Order.Get()
+		app.ReviewNotes.Filter.Get()
+		app.DiffIgnoreWhitespace.Get()
+	})
 	colors := ui.ColorsOf(cx)
 	draftNote := core.NewSignal[*diffNoteDraft](cx, nil)
 	draftCommentText := core.NewSignal(cx, "")
@@ -277,7 +284,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 								OnPress:  addNoteHere,
 							},
 							reviewAgentMenu(cx, app),
-							ui.IconButton{
+							motion.IconButton{
 								Icon:      lucide.RefreshCw,
 								Size:      26,
 								LabelFunc: func() string { return locales.ExplorerRefresh(cx) },
@@ -309,7 +316,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 								Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 								Children: []core.Node{
 									// Inline comment composer bar when user clicked "+" on a diff line
-									core.Show{
+									motion.Reveal{
 										When: func() bool { return draftNote.Get() != nil },
 										Then: func(cx *core.Scope) core.Node {
 											// Return breaks a line in the note; mod+enter saves it from inside the field.
@@ -336,7 +343,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 													core.View{
 														Style: core.Style{FlexGrow: 1},
 														Children: []core.Node{
-															ui.Input{
+															motion.Input{
 																TestID:          "diff-comment-input",
 																Value:           draftCommentText.Get,
 																OnChange:        draftCommentText.Set,

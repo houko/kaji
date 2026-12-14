@@ -2,6 +2,7 @@ package screens
 
 import (
 	"context"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"slices"
 	"strings"
 	"time"
@@ -121,7 +122,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 		return locales.AccessPresetCustom(cx)
 	}
 	revokeButton := func(id string) core.Node {
-		return ui.IconButton{
+		return motion.IconButton{
 			TestID:    "access-revoke-" + id,
 			Icon:      lucide.UserX,
 			Size:      24,
@@ -171,7 +172,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	presetRow := func(p protocol.AccessPreset, title, detail func() string) core.Node {
-		return ui.FormRow{
+		return motion.FormRow{
 			TestID:     "access-preset-" + string(p),
 			TitleFunc:  title,
 			DetailFunc: detail,
@@ -380,7 +381,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 										return ui.FormRow{
 											Title:  title,
 											Detail: presetLabel(inv.Permissions) + " · " + locales.AccessInviteExpires(cx, inv.ExpiresAt.Local().Format("15:04")),
-											Control: ui.IconButton{
+											Control: motion.IconButton{
 												Icon:      lucide.X,
 												Size:      24,
 												LabelFunc: func() string { return locales.AccessRevokeInvite(cx) },

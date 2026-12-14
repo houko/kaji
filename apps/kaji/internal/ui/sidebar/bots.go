@@ -1,10 +1,10 @@
 package sidebar
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -36,7 +36,7 @@ func botsSidebarSection(cx *core.Scope, app *state.AppState, onDismiss func(), c
 							Padding:        core.Symmetric(2, 6),
 						},
 						Children: []core.Node{
-							base.Button{
+							motion.Button{
 								TestID:    "sidebar-bots-toggle",
 								LabelFunc: func() string { return locales.BotsSectionTitle(cx) },
 								OnPress:   func(core.PressEvent) { collapsed.Update(func(v bool) bool { return !v }) },
@@ -57,13 +57,13 @@ func botsSidebarSection(cx *core.Scope, app *state.AppState, onDismiss func(), c
 							core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
 								Children: []core.Node{
-									ui.IconButton{
+									motion.IconButton{
 										TestID:    "sidebar-bots-new-group",
 										Icon:      lucide.Users,
 										LabelFunc: func() string { return locales.BotsNewGroup(cx) },
 										OnPress:   func() { app.Bots.NewBotGroupOpen.Set(true) },
 									},
-									ui.IconButton{
+									motion.IconButton{
 										TestID:    "sidebar-bots-new",
 										Icon:      lucide.Plus,
 										LabelFunc: func() string { return locales.BotsNewBot(cx) },
@@ -73,7 +73,7 @@ func botsSidebarSection(cx *core.Scope, app *state.AppState, onDismiss func(), c
 							},
 						},
 					},
-					core.Show{
+					motion.Reveal{
 						When: func() bool { return !collapsed.Get() },
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{
@@ -103,7 +103,7 @@ func botSidebarRow(cx *core.Scope, app *state.AppState, item func() protocol.Bot
 	isSelected := func() bool {
 		return app.ActiveNav.Get() == state.NavBotHub && app.Bots.SelectedBotID.Get() == item().ID
 	}
-	return base.Button{
+	return motion.Button{
 		TestID:    "sidebar-bot-" + b0.Handle,
 		LabelFunc: func() string { return item().Name },
 		OnPress: func(core.PressEvent) {
@@ -199,7 +199,7 @@ func botGroupSidebarRow(cx *core.Scope, app *state.AppState, item func() protoco
 	isSelected := func() bool {
 		return app.ActiveNav.Get() == state.NavBotHub && app.Bots.SelectedGroupID.Get() == item().ID
 	}
-	return base.Button{
+	return motion.Button{
 		TestID:    "sidebar-bot-group-" + g0.ID,
 		LabelFunc: func() string { return item().Name },
 		OnPress: func(core.PressEvent) {

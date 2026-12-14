@@ -2,9 +2,9 @@ package shellkit
 
 import (
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -103,7 +103,7 @@ func LabelChips(cx *core.Scope, app *state.AppState, testPrefix string, labels f
 }
 
 func labelChip(cx *core.Scope, app *state.AppState, testID string, item func() protocol.WorkspaceLabel) core.Node {
-	return base.Button{
+	return motion.Button{
 		TestID:    testID,
 		LabelFunc: func() string { return item().Name },
 		OnPress:   func(core.PressEvent) { app.FilterByLabel(item().ID) },
@@ -143,7 +143,7 @@ func LabelFilterChip(cx *core.Scope, app *state.AppState) core.Node {
 				Children: []core.Node{
 					ui.Icon(lucide.Tag, 11, ui.Inherited),
 					core.Text{ContentFunc: func() string { return label().Name }, MaxLines: 1, Style: core.Style{FontSize: 11.5, FontWeight: core.FontWeightMedium}},
-					ui.IconButton{
+					motion.IconButton{
 						TestID:    "sidebar-label-filter-clear",
 						Icon:      lucide.X,
 						Size:      18,

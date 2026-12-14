@@ -3,11 +3,11 @@ package workspace
 import (
 	"context"
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -193,7 +193,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 									return out
 								},
 							},
-							ui.IconButton{
+							motion.IconButton{
 								TestID:    "git-new-branch-btn",
 								Icon:      lucide.Plus,
 								Size:      26,
@@ -274,7 +274,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 			},
 			ops.ship.dialog(cx),
 			// New branch inline form
-			core.Show{
+			motion.Reveal{
 				When: showNewBranch.Get,
 				Then: func(cx *core.Scope) core.Node {
 					createBranch := func() {
@@ -309,7 +309,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 							return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 						},
 						Children: []core.Node{
-							ui.Input{
+							motion.Input{
 								TestID:      "git-new-branch-input",
 								Value:       newBranchName.Get,
 								OnChange:    newBranchName.Set,
@@ -484,7 +484,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																		}
 																		return c.Status
 																	}
-																	return base.Button{
+																	return motion.Button{
 																		Label: chk.Name,
 																		OnPress: func(core.PressEvent) {
 																			chk := core.Untracked(cx, cFn)
@@ -531,7 +531,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 											},
 											prThreadsLink(cx, app),
 											ops.timelineSection(cx),
-											core.Show{
+											motion.Reveal{
 												When: showPRActivity.Get,
 												Then: func(cx *core.Scope) core.Node {
 													return core.Scroll{
@@ -544,14 +544,14 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 									}
 								},
 							},
-							core.Show{
+							motion.Reveal{
 								When: showPRForm.Get,
 								Then: func(cx *core.Scope) core.Node {
 									return core.View{
 										Style: core.Style{Gap: 8},
 										Children: []core.Node{
-											ui.Input{TestID: "git-pr-title", Value: prTitle.Get, OnChange: prTitle.Set, PlaceholderFunc: func() string { return locales.MetadataPRTitlePlaceholder(cx) }, LabelFunc: func() string { return locales.GitPRTitleLabel(cx) }},
-											ui.Input{TestID: "git-pr-body", Value: prBody.Get, OnChange: prBody.Set, Multiline: true, PlaceholderFunc: func() string { return locales.MetadataPRBodyPlaceholder(cx) }, LabelFunc: func() string { return locales.GitPRBodyLabel(cx) }},
+											motion.Input{TestID: "git-pr-title", Value: prTitle.Get, OnChange: prTitle.Set, PlaceholderFunc: func() string { return locales.MetadataPRTitlePlaceholder(cx) }, LabelFunc: func() string { return locales.GitPRTitleLabel(cx) }},
+											motion.Input{TestID: "git-pr-body", Value: prBody.Get, OnChange: prBody.Set, Multiline: true, PlaceholderFunc: func() string { return locales.MetadataPRBodyPlaceholder(cx) }, LabelFunc: func() string { return locales.GitPRBodyLabel(cx) }},
 											ui.Checkbox{
 												Checked:   prDraft.Get,
 												OnChange:  prDraft.Set,
@@ -647,7 +647,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 			},
 
 			// Open Pull Requests drawer (GitHub Forge)
-			core.Show{
+			motion.Reveal{
 				When: showOpenPRs.Get,
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
@@ -702,7 +702,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																	return core.Style{Background: colors.Surface()}
 																},
 																Children: []core.Node{
-																	base.Button{
+																	motion.Button{
 																		Label: p.Title,
 																		OnPress: func(core.PressEvent) {
 																			if p.URL != "" {
@@ -769,7 +769,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 										}
 										return fmt.Sprintf("%s (%d)", label, len(activeIssues()))
 									}, 12.5, ui.Semibold, colors.Text),
-									ui.IconButton{
+									motion.IconButton{
 										Icon:      lucide.X,
 										Size:      20,
 										LabelFunc: func() string { return locales.ActionClose(cx) },

@@ -2,6 +2,7 @@ package screens
 
 import (
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 
@@ -169,7 +170,12 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 
 	return core.View{
 		TestID: "screen-bots",
-		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Animated: motion.Swap(cx, func() {
+			app.Bots.SelectedBotID.Get()
+			app.Bots.SelectedGroupID.Get()
+			app.Bots.ActiveTab.Get()
+			app.Bots.ActiveGroupTab.Get()
+		})},
 		Children: []core.Node{
 			screenHeader(cx, app, lucide.Bot, botsPhoneTitle(cx, app, compact), headerTrailing),
 			core.Show{
@@ -222,7 +228,7 @@ func botsHubListScreen(cx *core.Scope, app *state.AppState) core.Node {
 									core.Each(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID },
 										func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 											b0 := item()
-											return base.Button{
+											return motion.Button{
 												TestID:    "bots-hub-row-" + b0.Handle,
 												LabelFunc: func() string { return item().Name },
 												OnPress:   func(core.PressEvent) { app.Bots.SelectBot(item().ID) },
@@ -299,7 +305,7 @@ func botsHubListScreen(cx *core.Scope, app *state.AppState) core.Node {
 									core.Each(app.Bots.Groups.Get, func(g protocol.BotGroup) string { return g.ID },
 										func(cx *core.Scope, item func() protocol.BotGroup, _ func() int) core.Node {
 											g0 := item()
-											return base.Button{
+											return motion.Button{
 												TestID:    "bots-hub-group-" + g0.ID,
 												LabelFunc: func() string { return item().Name },
 												OnPress:   func(core.PressEvent) { app.Bots.SelectGroup(item().ID) },
@@ -378,7 +384,7 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[
 
 	tabBtn := func(tab state.BotTab, labelFn func() string, badgeFn func() int) core.Node {
 		active := func() bool { return app.Bots.ActiveTab.Get() == tab }
-		return base.Button{
+		return motion.Button{
 			TestID:    "bot-tab-" + string(tab),
 			LabelFunc: labelFn,
 			OnPress: func(core.PressEvent) {
@@ -620,7 +626,7 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[
 															}
 														},
 													},
-													ui.IconButton{
+													motion.IconButton{
 														TestID:    "bot-delete-btn",
 														Icon:      lucide.Trash,
 														LabelFunc: func() string { return locales.ActionDelete(cx) },
@@ -1044,7 +1050,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{Padding: core.All(10), Gap: 8},
 								Children: []core.Node{
-									ui.Input{
+									motion.Input{
 										TestID:          "bot-chat-input",
 										Value:           chatPrompt.Get,
 										OnChange:        chatPrompt.Set,
@@ -1097,7 +1103,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 					},
 
 					// Inline Delegate Worker drawer
-					core.Show{
+					motion.Reveal{
 						When: workerOpen.Get,
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{
@@ -1132,7 +1138,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 											core.View{
 												Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(180)},
 												Children: []core.Node{
-													ui.Input{
+													motion.Input{
 														TestID:          "bot-worker-prompt",
 														Value:           workerPrompt.Get,
 														OnChange:        workerPrompt.Set,
@@ -1184,7 +1190,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 									core.Each(workers.Get, func(a protocol.AgentSnapshot) string { return a.ID },
 										func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
 											ag0 := item()
-											return base.Button{
+											return motion.Button{
 												TestID:    "bot-worker-row-" + ag0.ID,
 												LabelFunc: func() string { return item().Title },
 												OnPress: func(core.PressEvent) {
@@ -1358,7 +1364,7 @@ func botItemsTab(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)},
 						Children: []core.Node{
-							ui.Input{
+							motion.Input{
 								TestID:          "bot-item-new-title",
 								Value:           newTitle.Get,
 								OnChange:        newTitle.Set,
@@ -1495,7 +1501,7 @@ func botItemCard(cx *core.Scope, app *state.AppState, item func() protocol.BotIt
 									}
 								},
 							},
-							ui.IconButton{
+							motion.IconButton{
 								TestID:    "bot-item-delete-" + it0.ID,
 								Icon:      lucide.Trash,
 								LabelFunc: func() string { return locales.ActionDelete(cx) },
@@ -1567,7 +1573,7 @@ func botItemCard(cx *core.Scope, app *state.AppState, item func() protocol.BotIt
 					}
 				},
 			},
-			core.Show{
+			motion.Reveal{
 				When: func() bool { return showReplyBox },
 				Then: func(cx *core.Scope) core.Node {
 					sendReply := func() {
@@ -1584,7 +1590,7 @@ func botItemCard(cx *core.Scope, app *state.AppState, item func() protocol.BotIt
 							core.View{
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)},
 								Children: []core.Node{
-									ui.Input{
+									motion.Input{
 										TestID:          "bot-item-reply-input-" + it0.ID,
 										Value:           replyVal.Get,
 										OnChange:        replyVal.Set,
@@ -1668,7 +1674,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 								Style:     core.Style{FontSize: 11.5, FontFamily: ui.Mono, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 								StyleFunc: ui.Colored(colors.Faint),
 							},
-							ui.IconButton{
+							motion.IconButton{
 								Icon:      lucide.Copy,
 								Size:      22,
 								LabelFunc: func() string { return locales.ActionCopy(cx) },
@@ -1704,7 +1710,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					},
-					ui.Input{
+					motion.Input{
 						TestID:    "bot-soul-editor",
 						Value:     soulDraft.Get,
 						OnChange:  soulDraft.Set,
@@ -1771,7 +1777,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					},
-					ui.Input{
+					motion.Input{
 						TestID:    "bot-memory-editor",
 						Value:     memDraft.Get,
 						OnChange:  memDraft.Set,
@@ -1828,7 +1834,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 													return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 												},
 												Children: []core.Node{
-													base.Button{
+													motion.Button{
 														TestID:    "bot-topic-edit-" + t0.Slug,
 														LabelFunc: func() string { return "memory/" + item().Slug + ".md" },
 														OnPress: func(core.PressEvent) {
@@ -1842,7 +1848,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 															core.Text{ContentFunc: func() string { return protocol.PreviewText(protocol.PlainMarkdown(item().Content)) }, MaxLines: 2, Style: core.Style{FontSize: 12, Width: core.Pct(100)}, StyleFunc: ui.Colored(colors.Muted)},
 														},
 													},
-													ui.IconButton{
+													motion.IconButton{
 														TestID:    "bot-topic-delete-" + t0.Slug,
 														Icon:      lucide.Trash,
 														LabelFunc: func() string { return locales.ActionDelete(cx) },
@@ -1865,13 +1871,13 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{Width: core.Pt(160), FlexShrink: core.NoShrink},
 								Children: []core.Node{
-									ui.Input{TestID: "bot-topic-slug", Value: topicSlug.Get, OnChange: topicSlug.Set, PlaceholderFunc: func() string { return locales.BotsTopicSlugPlaceholder(cx) }},
+									motion.Input{TestID: "bot-topic-slug", Value: topicSlug.Get, OnChange: topicSlug.Set, PlaceholderFunc: func() string { return locales.BotsTopicSlugPlaceholder(cx) }},
 								},
 							},
 							core.View{
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)},
 								Children: []core.Node{
-									ui.Input{
+									motion.Input{
 										TestID:   "bot-topic-content",
 										Value:    topicBody.Get,
 										OnChange: topicBody.Set,
@@ -1938,7 +1944,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 													return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 												},
 												Children: []core.Node{
-													base.Button{
+													motion.Button{
 														TestID:    "bot-skill-edit-" + sk0.Slug,
 														LabelFunc: func() string { return "skills/" + item().Slug + "/SKILL.md" },
 														OnPress: func(core.PressEvent) {
@@ -1952,7 +1958,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 															core.Text{ContentFunc: func() string { return protocol.PreviewText(protocol.PlainMarkdown(item().Content)) }, MaxLines: 2, Style: core.Style{FontSize: 12, Width: core.Pct(100)}, StyleFunc: ui.Colored(colors.Muted)},
 														},
 													},
-													ui.IconButton{
+													motion.IconButton{
 														TestID:    "bot-skill-delete-" + sk0.Slug,
 														Icon:      lucide.Trash,
 														LabelFunc: func() string { return locales.ActionDelete(cx) },
@@ -1975,13 +1981,13 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{Width: core.Pt(160), FlexShrink: core.NoShrink},
 								Children: []core.Node{
-									ui.Input{TestID: "bot-skill-slug", Value: skillSlug.Get, OnChange: skillSlug.Set, PlaceholderFunc: func() string { return locales.BotsSkillSlugPlaceholder(cx) }},
+									motion.Input{TestID: "bot-skill-slug", Value: skillSlug.Get, OnChange: skillSlug.Set, PlaceholderFunc: func() string { return locales.BotsSkillSlugPlaceholder(cx) }},
 								},
 							},
 							core.View{
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)},
 								Children: []core.Node{
-									ui.Input{
+									motion.Input{
 										TestID:   "bot-skill-content",
 										Value:    skillBody.Get,
 										OnChange: skillBody.Set,
@@ -2071,7 +2077,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)},
 								Children: []core.Node{
-									ui.Input{
+									motion.Input{
 										TestID:          "bot-edit-name",
 										Value:           nameDraft.Get,
 										OnChange:        nameDraft.Set,
@@ -2084,7 +2090,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{FlexGrow: 2, MinWidth: core.Pt(200)},
 								Children: []core.Node{
-									ui.Input{
+									motion.Input{
 										TestID:          "bot-edit-purpose",
 										Value:           purposeDraft.Get,
 										OnChange:        purposeDraft.Set,
@@ -2319,7 +2325,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)},
 								Children: []core.Node{
-									ui.Input{TestID: "bot-connector-target", Value: connTarget.Get, OnChange: connTarget.Set, PlaceholderFunc: func() string { return locales.BotsConnectorTargetPlaceholder(cx) }},
+									motion.Input{TestID: "bot-connector-target", Value: connTarget.Get, OnChange: connTarget.Set, PlaceholderFunc: func() string { return locales.BotsConnectorTargetPlaceholder(cx) }},
 								},
 							},
 							ui.Button{
@@ -2443,7 +2449,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 															app.Bots.UpsertConnector(cp, connFailed)
 														},
 													},
-													ui.IconButton{
+													motion.IconButton{
 														TestID:    "bot-connector-delete-" + c0.ID,
 														Icon:      lucide.Trash,
 														LabelFunc: func() string { return locales.ActionDelete(cx) },
@@ -2538,13 +2544,13 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(140)},
 								Children: []core.Node{
-									ui.Input{TestID: "bot-access-principal", Value: accessPrincipal.Get, OnChange: accessPrincipal.Set, PlaceholderFunc: func() string { return locales.BotsAccessPrincipalPlaceholder(cx) }},
+									motion.Input{TestID: "bot-access-principal", Value: accessPrincipal.Get, OnChange: accessPrincipal.Set, PlaceholderFunc: func() string { return locales.BotsAccessPrincipalPlaceholder(cx) }},
 								},
 							},
 							core.View{
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(120)},
 								Children: []core.Node{
-									ui.Input{TestID: "bot-access-name", Value: accessName.Get, OnChange: accessName.Set, PlaceholderFunc: func() string { return locales.BotsAccessNamePlaceholder(cx) }},
+									motion.Input{TestID: "bot-access-name", Value: accessName.Get, OnChange: accessName.Set, PlaceholderFunc: func() string { return locales.BotsAccessNamePlaceholder(cx) }},
 								},
 							},
 							core.View{
@@ -2610,7 +2616,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 														Style:     core.Style{FontSize: 12.5},
 														StyleFunc: ui.Colored(colors.Text),
 													},
-													ui.IconButton{
+													motion.IconButton{
 														TestID:    "bot-access-rule-delete-" + r.ID,
 														Icon:      lucide.Trash,
 														LabelFunc: func() string { return locales.ActionDelete(cx) },

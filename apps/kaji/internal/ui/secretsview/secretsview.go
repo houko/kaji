@@ -2,6 +2,7 @@
 package secretsview
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -116,7 +117,7 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 	if title == nil {
 		title = func() string { return locales.SecretsTitle(cx) }
 	}
-	return ui.FormSection{
+	return ui.FormSection{DividerInset: motion.FormDivider,
 		TestID:     opts.TestID,
 		TitleFunc:  title,
 		FooterFunc: footer,
@@ -158,7 +159,7 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 													Size:     ui.SizeSmall,
 													OnPress:  func() { open(draft{name: item().Name, replace: true}) },
 												},
-												ui.IconButton{
+												motion.IconButton{
 													TestID:    opts.TestID + "-delete-" + s.Name,
 													Icon:      lucide.Trash,
 													Size:      24,
@@ -185,7 +186,7 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 					return core.Show{
 						When: canManage,
 						Then: func(cx *core.Scope) core.Node {
-							return ui.FormRow{
+							return motion.FormRow{
 								TestID:    opts.TestID + "-add",
 								Icon:      lucide.Plus,
 								TitleFunc: func() string { return locales.SecretsAdd(cx) },
@@ -204,7 +205,7 @@ func form(cx *core.Scope, testID string, editing *core.Signal[*draft], name, val
 	colors := ui.ColorsOf(cx)
 	replacing := func() bool { d := editing.Get(); return d != nil && d.replace }
 	valueInput := func(masked bool) core.Node {
-		return ui.Input{
+		return motion.Input{
 			TestID:          testID + "-value",
 			Value:           value.Get,
 			OnChange:        value.Set,
@@ -239,7 +240,7 @@ func form(cx *core.Scope, testID string, editing *core.Signal[*draft], name, val
 					core.View{
 						Style: core.Style{Width: core.Pt(200), FlexShrink: core.Shrink(1)},
 						Children: []core.Node{
-							ui.Input{
+							motion.Input{
 								TestID:          testID + "-name",
 								Value:           name.Get,
 								OnChange:        name.Set,

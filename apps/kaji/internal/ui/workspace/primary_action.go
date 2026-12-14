@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -133,7 +134,7 @@ func PrimaryAction(cx *core.Scope, app *state.AppState, full bool) core.Node {
 				},
 			},
 			shipStatusText(cx, app, view, colors),
-			core.Show{
+			motion.Reveal{
 				When: func() bool { return confirming.Get() != nil },
 				Then: func(cx *core.Scope) core.Node {
 					return shipConfirmLayer(cx, app, anchor, confirming, method, confirm, cr)
@@ -359,7 +360,7 @@ func shipStatusText(cx *core.Scope, app *state.AppState, view *core.Memo[shipAct
 	}
 	resultLink := func(cx *core.Scope) core.Node {
 		ok := func() core.Color { return theme.StatusSuccess(cx.Dark()) }
-		return base.Button{
+		return motion.Button{
 			TestID:    "ship-result",
 			LabelFunc: func() string { return shipResultText(cx, app.Ship.Current()) },
 			OnPress: func(core.PressEvent) {

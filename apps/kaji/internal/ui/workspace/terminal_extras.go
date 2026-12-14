@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -125,7 +126,7 @@ func terminalFindBar(cx *core.Scope, app *state.AppState, open *core.Signal[bool
 			core.View{
 				Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), MaxWidth: core.Pt(360)},
 				Children: []core.Node{
-					ui.Input{
+					motion.Input{
 						TestID:          "terminal-find-input",
 						Value:           query.Get,
 						AutoFocus:       true,
@@ -162,21 +163,21 @@ func terminalFindBar(cx *core.Scope, app *state.AppState, open *core.Signal[bool
 				Style:     core.Style{FontSize: 12, FlexShrink: core.NoShrink},
 				StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 			},
-			ui.IconButton{
+			motion.IconButton{
 				TestID:    "terminal-find-prev",
 				Icon:      lucide.ChevronUp,
 				LabelFunc: func() string { return locales.TerminalFindPrevious(cx) },
 				Disabled:  func() bool { return status.Get().Total == 0 },
 				OnPress:   func() { step(true) },
 			},
-			ui.IconButton{
+			motion.IconButton{
 				TestID:    "terminal-find-next",
 				Icon:      lucide.ChevronDown,
 				LabelFunc: func() string { return locales.TerminalFindNext(cx) },
 				Disabled:  func() bool { return status.Get().Total == 0 },
 				OnPress:   func() { step(false) },
 			},
-			ui.IconButton{
+			motion.IconButton{
 				TestID:    "terminal-find-close",
 				Icon:      lucide.X,
 				LabelFunc: func() string { return locales.TerminalFindClose(cx) },
@@ -206,7 +207,7 @@ func terminalRenameDialog(cx *core.Scope, app *state.AppState, open *core.Signal
 			core.View{
 				Style: core.Style{MinWidth: core.Pt(300)},
 				Children: []core.Node{
-					ui.Input{
+					motion.Input{
 						TestID:    "terminal-rename-input",
 						Value:     draft.Get,
 						OnChange:  draft.Set,

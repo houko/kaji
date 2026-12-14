@@ -2,12 +2,12 @@ package workspace
 
 import (
 	"context"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -57,7 +57,7 @@ func overviewLabel(cx *core.Scope, s chatview.Summary) string {
 // summaryBadge is the disclosure row a tool-call group or a folded turn shows: an icon, the summary and a chevron, with a spinner while work in it still runs.
 func summaryBadge(cx *core.Scope, testID string, icon func() *core.SVG, label func() string, expanded func() bool, loading func() bool, onToggle func()) core.Node {
 	colors := ui.ColorsOf(cx)
-	return base.Button{
+	return motion.Button{
 		TestID:    testID,
 		LabelFunc: label,
 		OnPress:   func(core.PressEvent) { onToggle() },
@@ -101,7 +101,7 @@ func toolGroupNode(cx *core.Scope, app *state.AppState, agentID func() string, i
 				open.Get,
 				func() bool { return item().Loading },
 				func() { open.Update(func(v bool) bool { return !v }) }),
-			core.Show{
+			motion.Reveal{
 				When: open.Get,
 				Then: func(cx *core.Scope) core.Node {
 					return nestedRows(cx, core.View{
@@ -170,14 +170,14 @@ func chatOutlineRail(cx *core.Scope, prompts func() []protocol.TimelineRow, jump
 									return ui.Tooltip{
 										TextFunc:  preview,
 										Placement: core.PlaceRight,
-										Trigger: base.Button{
+										Trigger: motion.Button{
 											TestID:    "chat-outline-tick",
 											LabelFunc: preview,
 											OnPress:   func(core.PressEvent) { jump(row().Sequence) },
 											Style:     core.Style{Group: "chat-outline-tick", Padding: core.Symmetric(3, 2), AlignItems: core.AlignStart},
 											Children: []core.Node{
 												core.View{
-													Style: core.Style{Width: core.Pt(10), Height: core.Pt(3), CornerRadius: 2},
+													Style: core.Style{Width: core.Pt(10), Height: core.Pt(3), CornerRadius: 2, Transition: motion.Outline},
 													StyleFunc: func() core.Style {
 														return core.Style{
 															Background: colors.Border(),

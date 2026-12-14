@@ -2,6 +2,7 @@ package modals
 
 import (
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"slices"
 	"strings"
 
@@ -136,7 +137,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 	tabBtn := func(id string, labelFn func() string) core.Node {
 		active := func() bool { return app.Bots.NewBotTab.Get() == id }
-		return base.Button{
+		return motion.Button{
 			TestID:    "new-bot-tab-" + id,
 			LabelFunc: labelFn,
 			OnPress:   func(core.PressEvent) { app.Bots.NewBotTab.Set(id) },
@@ -155,7 +156,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 	catBtn := func(id string, labelFn func() string) core.Node {
 		active := func() bool { return catFilter.Get() == id }
-		return base.Button{
+		return motion.Button{
 			TestID:    "bot-template-cat-" + id,
 			LabelFunc: labelFn,
 			OnPress:   func(core.PressEvent) { catFilter.Set(id) },
@@ -228,7 +229,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 					},
 
 					// Tab 1: 24 Built-in Templates
-					core.Show{
+					motion.Reveal{
 						When: func() bool { return app.Bots.NewBotTab.Get() == "templates" },
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{
@@ -338,7 +339,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 					},
 
 					// Tab 2: Start from scratch
-					core.Show{
+					motion.Reveal{
 						When: func() bool { return app.Bots.NewBotTab.Get() == "scratch" },
 						Then: func(cx *core.Scope) core.Node {
 							fieldLabel := func(fn func() string) core.Node {
@@ -355,7 +356,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Style: core.Style{Gap: 4},
 										Children: []core.Node{
 											fieldLabel(func() string { return locales.BotsFieldName(cx) }),
-											ui.Input{
+											motion.Input{
 												TestID:          "new-bot-name",
 												Value:           nameVal.Get,
 												OnChange:        nameVal.Set,
@@ -368,7 +369,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Style: core.Style{Gap: 4},
 										Children: []core.Node{
 											fieldLabel(func() string { return locales.BotsFieldHandle(cx) }),
-											ui.Input{
+											motion.Input{
 												TestID:          "new-bot-handle",
 												Value:           handleVal.Get,
 												OnChange:        handleVal.Set,
@@ -381,7 +382,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Style: core.Style{Gap: 4},
 										Children: []core.Node{
 											fieldLabel(func() string { return locales.BotsFieldPurpose(cx) }),
-											ui.Input{
+											motion.Input{
 												TestID:          "new-bot-purpose",
 												Value:           purposeVal.Get,
 												OnChange:        purposeVal.Set,
@@ -452,7 +453,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 					},
 
 					// Tab 3: Safe Import from folder
-					core.Show{
+					motion.Reveal{
 						When: func() bool { return app.Bots.NewBotTab.Get() == "import" },
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{
@@ -472,7 +473,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 													core.View{
 														Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 														Children: []core.Node{
-															ui.Input{
+															motion.Input{
 																TestID:          "bot-import-dir",
 																Value:           importDir.Get,
 																OnChange:        importDir.Set,
@@ -498,7 +499,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 											},
 										},
 									},
-									ui.Input{
+									motion.Input{
 										TestID:          "bot-import-reply",
 										Value:           importReply.Get,
 										OnChange:        importReply.Set,
@@ -627,7 +628,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 								Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
 								StyleFunc:   ui.Colored(colors.Muted),
 							},
-							ui.Input{
+							motion.Input{
 								TestID:          "new-bot-group-name",
 								Value:           nameVal.Get,
 								OnChange:        nameVal.Set,
@@ -644,7 +645,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 								Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
 								StyleFunc:   ui.Colored(colors.Muted),
 							},
-							ui.Input{
+							motion.Input{
 								TestID:          "new-bot-group-desc",
 								Value:           descVal.Get,
 								OnChange:        descVal.Set,
@@ -729,7 +730,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 												func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 													b0 := item()
 													checked := func() bool { return slices.Contains(selectedIDs.Get(), item().ID) }
-													return base.Button{
+													return motion.Button{
 														TestID:    "bot-group-member-" + b0.Handle,
 														LabelFunc: func() string { return item().Name },
 														OnPress:   func(core.PressEvent) { toggleMember(item().ID) },

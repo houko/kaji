@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 	"time"
@@ -226,11 +227,11 @@ func contextMeterMenu(cx *core.Scope, app *state.AppState) core.Node {
 		OnOpenChange: func(isOpen bool, _ base.Reason) { open.Set(isOpen) },
 		LabelFunc:    func() string { return locales.ContextWindowUsage(cx, percent()) },
 		Align:        core.AlignEnd,
-		Face: core.View{
+		Face: motion.MenuFace{
 			TestID: "context-meter-face",
 			Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Height: core.Pt(26), Padding: core.Symmetric(0, 6), CornerRadius: 6},
 			StyleFunc: func() core.Style {
-				s := core.Style{Hover: &core.Style{Background: colors.Hover()}}
+				s := core.Style{Transition: motion.Feedback, Hover: &core.Style{Background: colors.Hover()}}
 				if nearThreshold() {
 					s.Background = ui.Alpha(theme.StatusWarning(cx.Dark()), 0.2)
 				}

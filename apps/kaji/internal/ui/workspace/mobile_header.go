@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -42,7 +43,7 @@ func mobileHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneK
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(0)},
 				Children: []core.Node{
-					ui.IconButton{
+					motion.IconButton{
 						TestID:    "btn-mobile-back",
 						Icon:      lucide.ChevronLeft,
 						Size:      32,
@@ -164,44 +165,46 @@ func mobileBranchSubmenu(cx *core.Scope, app *state.AppState, closeThen func(fun
 // paneSheet shows the active pane as a full-screen sheet over the main view while shown, with the attention slot at its foot so what waits on the user stays in reach. Closing it returns the main view's pane to the active one.
 func paneSheet(cx *core.Scope, app *state.AppState, shown func() bool, render func(state.PaneKind) core.Node, paneMeta func(state.PaneKind) (func() *core.SVG, func() string), closeSheet func()) core.Node {
 	colors := ui.ColorsOf(cx)
-	label := func() string { _, l := paneMeta(app.ActivePane.Get()); return l() }
-	return core.Show{
-		When: shown,
-		Then: func(cx *core.Scope) core.Node {
-			return ui.Sheet{
-				TestID:    "pane-sheet",
-				Open:      shown,
-				LabelFunc: label,
-				OnClose:   closeSheet,
-				Style:     core.Style{Height: core.Pct(100), Padding: core.Edges{Top: 8}, Gap: 0},
+	// Keep the outgoing pane and its title stable while the chat regains focus underneath.
+	current := core.NewSignal(cx, app.ActivePane.GetUntracked())
+	cx.Effect(func() {
+		if shown() {
+			current.Set(app.ActivePane.Get())
+		}
+	})
+	label := func() string { _, l := paneMeta(current.Get()); return l() }
+	return ui.Sheet{
+		TestID:    "pane-sheet",
+		Open:      shown,
+		LabelFunc: label,
+		OnClose:   closeSheet,
+		Style:     core.Style{Height: core.Pct(100), Padding: core.Edges{Top: 8}, Gap: 0},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 12), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
+				StyleFunc: func() core.Style {
+					return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+				},
 				Children: []core.Node{
-					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 12), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
-						StyleFunc: func() core.Style {
-							return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-						},
-						Children: []core.Node{
-							ui.Textf(label, 15, ui.Semibold, colors.Text),
-							core.View{Style: core.Style{FlexGrow: 1}},
-							ui.IconButton{
-								TestID:    "pane-sheet-close",
-								Icon:      lucide.X,
-								Size:      30,
-								LabelFunc: func() string { return locales.ActionClose(cx) },
-								OnPress:   closeSheet,
-							},
-						},
-					},
-					core.View{
-						Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
-						Children: []core.Node{paneSwitch(app.ActivePane.Get, render)},
-					},
-					core.View{
-						Style:    core.Style{AlignItems: core.AlignCenter, Padding: core.Edges{Top: 6, Right: 12, Left: 12}, FlexShrink: core.NoShrink},
-						Children: []core.Node{AttentionSlot(cx, app)},
+					ui.Textf(label, 15, ui.Semibold, colors.Text),
+					core.View{Style: core.Style{FlexGrow: 1}},
+					motion.IconButton{
+						TestID:    "pane-sheet-close",
+						Icon:      lucide.X,
+						Size:      30,
+						LabelFunc: func() string { return locales.ActionClose(cx) },
+						OnPress:   closeSheet,
 					},
 				},
-			}
+			},
+			core.View{
+				Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+				Children: []core.Node{paneSwitch(current.Get, render)},
+			},
+			core.View{
+				Style:    core.Style{AlignItems: core.AlignCenter, Padding: core.Edges{Top: 6, Right: 12, Left: 12}, FlexShrink: core.NoShrink},
+				Children: []core.Node{AttentionSlot(cx, app)},
+			},
 		},
 	}
 }

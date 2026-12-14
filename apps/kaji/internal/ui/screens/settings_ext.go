@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 	"time"
@@ -177,7 +178,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 										Size:     ui.SizeSmall,
 										OnPress:  func() { app.ApplyProfile(item()) },
 									},
-									ui.IconButton{
+									motion.IconButton{
 										TestID:    "profile-edit-" + item().ID,
 										Icon:      lucide.Pencil,
 										Size:      26,
@@ -187,7 +188,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 									core.Show{
 										When: func() bool { return !item().Builtin },
 										Then: func(cx *core.Scope) core.Node {
-											return ui.IconButton{
+											return motion.IconButton{
 												Icon:      lucide.Trash,
 												Size:      26,
 												LabelFunc: func() string { return locales.ActionDelete(cx) },
@@ -222,7 +223,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 				return locales.ProfilesNewTitle(cx)
 			},
 			Children: []core.Node{
-				field(func() string { return locales.ProjectsName(cx) }, ui.Input{
+				field(func() string { return locales.ProjectsName(cx) }, motion.Input{
 					TestID: "profile-name-input",
 					Value:  nameIn.Get,
 					OnChange: func(v string) {
@@ -232,7 +233,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 					PlaceholderFunc: func() string { return locales.ProfilesNamePlaceholder(cx) },
 					LabelFunc:       func() string { return locales.ProjectsName(cx) },
 				}),
-				field(func() string { return locales.ProfilesDescription(cx) }, ui.Input{
+				field(func() string { return locales.ProfilesDescription(cx) }, motion.Input{
 					TestID:    "profile-description-input",
 					Value:     descIn.Get,
 					OnChange:  descIn.Set,
@@ -394,7 +395,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						}
 					}),
-				field(func() string { return locales.SchedulesPrompt(cx) }, ui.Input{
+				field(func() string { return locales.SchedulesPrompt(cx) }, motion.Input{
 					TestID:          "profile-prompt-input",
 					Multiline:       true,
 					Value:           sysPromptIn.Get,
@@ -449,7 +450,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 						}
 					},
 				},
-				field(func() string { return locales.ProfilesMcpServers(cx) }, ui.Input{
+				field(func() string { return locales.ProfilesMcpServers(cx) }, motion.Input{
 					TestID:      "profile-mcp-input",
 					Multiline:   true,
 					Value:       mcpIn.Get,
@@ -470,7 +471,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 				core.View{
 					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 6, Padding: core.All(12)},
 					Children: []core.Node{
-						core.Show{
+						motion.Reveal{
 							When: func() bool { return editingID.Get() != "" },
 							Then: func(cx *core.Scope) core.Node {
 								return ui.Button{TestID: "profile-cancel-edit", TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: resetForm}
@@ -618,35 +619,35 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 					TitleFunc: func() string { return locales.VoiceSTTEndpoint(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{ui.Input{Value: sttEndpoint.Get, OnChange: sttEndpoint.Set, Placeholder: "https://api.openai.com/v1/audio/transcriptions", LabelFunc: func() string { return locales.VoiceSTTEndpoint(cx) }}},
+						Children:  []core.Node{motion.Input{Value: sttEndpoint.Get, OnChange: sttEndpoint.Set, Placeholder: "https://api.openai.com/v1/audio/transcriptions", LabelFunc: func() string { return locales.VoiceSTTEndpoint(cx) }}},
 					},
 				}),
 				settingItem(cx, app, "voice.tts-endpoint", ui.FormRow{
 					TitleFunc: func() string { return locales.VoiceTTSEndpoint(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{ui.Input{Value: ttsEndpoint.Get, OnChange: ttsEndpoint.Set, Placeholder: "https://api.openai.com/v1/audio/speech", LabelFunc: func() string { return locales.VoiceTTSEndpoint(cx) }}},
+						Children:  []core.Node{motion.Input{Value: ttsEndpoint.Get, OnChange: ttsEndpoint.Set, Placeholder: "https://api.openai.com/v1/audio/speech", LabelFunc: func() string { return locales.VoiceTTSEndpoint(cx) }}},
 					},
 				}),
 				settingItem(cx, app, "voice.name", ui.FormRow{
 					TitleFunc: sectionTitle(cx, locales.SettingsVoice),
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{ui.Input{Value: voiceName.Get, OnChange: voiceName.Set, Placeholder: "alloy / nova / shimmer", Label: locales.SettingsVoice(cx)}},
+						Children:  []core.Node{motion.Input{Value: voiceName.Get, OnChange: voiceName.Set, Placeholder: "alloy / nova / shimmer", Label: locales.SettingsVoice(cx)}},
 					},
 				}),
 				settingItem(cx, app, "voice.language", ui.FormRow{
 					TitleFunc: func() string { return locales.VoiceLanguage(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{ui.Input{TestID: "settings-voice-language", Value: language.Get, OnChange: language.Set, Placeholder: "en / ja / zh", Label: locales.VoiceLanguage(cx)}},
+						Children:  []core.Node{motion.Input{TestID: "settings-voice-language", Value: language.Get, OnChange: language.Set, Placeholder: "en / ja / zh", Label: locales.VoiceLanguage(cx)}},
 					},
 				}),
 				settingItem(cx, app, "voice.assistant-provider", ui.FormRow{
 					TitleFunc: func() string { return locales.VoiceAssistantProvider(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{ui.Input{TestID: "settings-voice-agent-provider", Value: assistantProvider.Get, OnChange: assistantProvider.Set, Placeholder: app.DaemonConfig.GetUntracked().DefaultProvider, Label: locales.VoiceAssistantProvider(cx)}},
+						Children:  []core.Node{motion.Input{TestID: "settings-voice-agent-provider", Value: assistantProvider.Get, OnChange: assistantProvider.Set, Placeholder: app.DaemonConfig.GetUntracked().DefaultProvider, Label: locales.VoiceAssistantProvider(cx)}},
 					},
 				}),
 				core.View{
@@ -905,7 +906,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 					TitleFunc: func() string { return locales.HubHostName(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children: []core.Node{ui.Input{
+						Children: []core.Node{motion.Input{
 							TestID:          "hub-host-name-input",
 							Value:           hostName.Get,
 							OnChange:        hostName.Set,
@@ -918,7 +919,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 					TitleFunc: func() string { return locales.HubHostURL(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children: []core.Node{ui.Input{
+						Children: []core.Node{motion.Input{
 							TestID:          "hub-host-url-input",
 							Value:           hostURL.Get,
 							OnChange:        hostURL.Set,
@@ -975,7 +976,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 												Children: []core.Node{
 													ui.Badge{TextFunc: func() string { return item().Status }},
-													ui.IconButton{
+													motion.IconButton{
 														Icon:      lucide.Trash,
 														Size:      24,
 														LabelFunc: func() string { return locales.ActionDelete(cx) },
@@ -1006,14 +1007,14 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 					TitleFunc: func() string { return locales.DirSyncSource(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{ui.Input{Value: syncSrc.Get, OnChange: syncSrc.Set, Placeholder: "/path/to/source", LabelFunc: func() string { return locales.DirSyncSource(cx) }}},
+						Children:  []core.Node{motion.Input{Value: syncSrc.Get, OnChange: syncSrc.Set, Placeholder: "/path/to/source", LabelFunc: func() string { return locales.DirSyncSource(cx) }}},
 					},
 				}),
 				ui.FormRow{
 					TitleFunc: func() string { return locales.DirSyncTarget(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{ui.Input{Value: syncDst.Get, OnChange: syncDst.Set, Placeholder: "/path/to/target", LabelFunc: func() string { return locales.DirSyncTarget(cx) }}},
+						Children:  []core.Node{motion.Input{Value: syncDst.Get, OnChange: syncDst.Set, Placeholder: "/path/to/target", LabelFunc: func() string { return locales.DirSyncTarget(cx) }}},
 					},
 				},
 				core.View{
@@ -1058,14 +1059,14 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 					TitleFunc: func() string { return locales.PushTokenLabel(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{ui.Input{Value: pushToken.Get, OnChange: pushToken.Set, Placeholder: "ExponentPushToken[...]", LabelFunc: func() string { return locales.PushTokenLabel(cx) }}},
+						Children:  []core.Node{motion.Input{Value: pushToken.Get, OnChange: pushToken.Set, Placeholder: "ExponentPushToken[...]", LabelFunc: func() string { return locales.PushTokenLabel(cx) }}},
 					},
 				}),
 				ui.FormRow{
 					TitleFunc: func() string { return locales.PushWebhookURLLabel(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{ui.Input{Value: pushEndpoint.Get, OnChange: pushEndpoint.Set, Placeholder: "https://hooks.example.com/notify", LabelFunc: func() string { return locales.PushWebhookURLLabel(cx) }}},
+						Children:  []core.Node{motion.Input{Value: pushEndpoint.Get, OnChange: pushEndpoint.Set, Placeholder: "https://hooks.example.com/notify", LabelFunc: func() string { return locales.PushWebhookURLLabel(cx) }}},
 					},
 				},
 				core.View{
@@ -1140,7 +1141,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 								return ui.FormRow{
 									TitleFunc:  func() string { return item().Token },
 									DetailFunc: func() string { return item().EndpointURL },
-									Control: ui.IconButton{
+									Control: motion.IconButton{
 										Icon:      lucide.Trash,
 										Size:      24,
 										LabelFunc: func() string { return locales.ActionDelete(cx) },

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 	"time"
@@ -183,7 +184,7 @@ func monoValue(cx *core.Scope, testID string, value func() string) core.Node {
 }
 
 func copyButton(cx *core.Scope, app *state.AppState, testID string, value func() string) core.Node {
-	return ui.IconButton{
+	return motion.IconButton{
 		TestID:    testID,
 		Icon:      lucide.Copy,
 		Size:      28,
@@ -228,14 +229,14 @@ func (f *triggerForm) triggerRows(app *state.AppState) map[string]func(cx *core.
 		"webhookEvents": func(cx *core.Scope) core.Node {
 			return ui.FormRow{
 				TitleFunc: func() string { return locales.SchedulesWebhookEvents(cx) },
-				Control:   formControl(ui.Input{TestID: "sched-webhook-events", Value: f.webhookEvents.Get, OnChange: f.webhookEvents.Set, Placeholder: "pull_request.opened, check_run.completed", LabelFunc: func() string { return locales.SchedulesWebhookEvents(cx) }}),
+				Control:   formControl(motion.Input{TestID: "sched-webhook-events", Value: f.webhookEvents.Get, OnChange: f.webhookEvents.Set, Placeholder: "pull_request.opened, check_run.completed", LabelFunc: func() string { return locales.SchedulesWebhookEvents(cx) }}),
 			}
 		},
 		"webhookMaxRuns": func(cx *core.Scope) core.Node {
 			return ui.FormRow{
 				TitleFunc:  func() string { return locales.SchedulesWebhookMaxRuns(cx) },
 				DetailFunc: func() string { return locales.SchedulesWebhookMaxRunsDetail(cx) },
-				Control:    formControl(ui.Input{TestID: "sched-webhook-max-runs", Value: f.webhookMaxRuns.Get, OnChange: f.webhookMaxRuns.Set, Placeholder: "∞", LabelFunc: func() string { return locales.SchedulesWebhookMaxRuns(cx) }}),
+				Control:    formControl(motion.Input{TestID: "sched-webhook-max-runs", Value: f.webhookMaxRuns.Get, OnChange: f.webhookMaxRuns.Set, Placeholder: "∞", LabelFunc: func() string { return locales.SchedulesWebhookMaxRuns(cx) }}),
 			}
 		},
 		"webhookURL": func(cx *core.Scope) core.Node {
@@ -302,7 +303,7 @@ func (f *triggerForm) triggerRows(app *state.AppState) map[string]func(cx *core.
 		"prURL": func(cx *core.Scope) core.Node {
 			return ui.FormRow{
 				TitleFunc: func() string { return locales.SchedulesPRTrigger(cx) },
-				Control:   formControl(ui.Input{TestID: "sched-pr-url", Value: f.prURL.Get, OnChange: f.prURL.Set, Placeholder: "https://github.com/owner/repo/pull/1", LabelFunc: func() string { return locales.SchedulesPRTrigger(cx) }}),
+				Control:   formControl(motion.Input{TestID: "sched-pr-url", Value: f.prURL.Get, OnChange: f.prURL.Set, Placeholder: "https://github.com/owner/repo/pull/1", LabelFunc: func() string { return locales.SchedulesPRTrigger(cx) }}),
 			}
 		},
 		"prChange": func(cx *core.Scope) core.Node {

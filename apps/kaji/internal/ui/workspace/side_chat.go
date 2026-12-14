@@ -1,9 +1,9 @@
 package workspace
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -87,14 +87,14 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 						Disabled: func() bool { return state.SideChatAnswer(rows.Get()) == "" },
 						OnPress:  func() { app.AddSideChatToChat(app.SideChatID.GetUntracked()) },
 					},
-					ui.IconButton{
+					motion.IconButton{
 						TestID:    "side-chat-open-main",
 						Icon:      lucide.Maximize2,
 						Size:      26,
 						LabelFunc: func() string { return locales.SideChatOpenMain(cx) },
 						OnPress:   func() { app.OpenSideChatInMain(app.SideChatID.GetUntracked()) },
 					},
-					ui.IconButton{
+					motion.IconButton{
 						TestID:    "side-chat-close",
 						Icon:      lucide.X,
 						Size:      26,
@@ -211,23 +211,18 @@ func sideChatRow(cx *core.Scope, item func() protocol.TimelineRow) core.Node {
 }
 
 // sideChatSheet shows the side pane as a sheet on compact windows, which have no split pane.
-func sideChatSheet(cx *core.Scope, app *state.AppState, isCompact func() bool) core.Node {
+func sideChatSheet(cx *core.Scope, app *state.AppState) core.Node {
 	open := func() bool {
-		return isCompact() && app.SplitPane.Get() == state.PaneSideChat && app.SideChatID.Get() != ""
+		return app.SplitPane.Get() == state.PaneSideChat && app.SideChatID.Get() != ""
 	}
-	return core.Show{
-		When: open,
-		Then: func(cx *core.Scope) core.Node {
-			return ui.Sheet{
-				TestID:       "compact-side-chat-sheet",
-				Open:         open,
-				CloseOnSwipe: true,
-				Label:        locales.SideChatTitle(cx),
-				OnClose:      app.CloseSideChat,
-				Style:        core.Style{Height: core.Pct(80), Padding: core.All(core.Zero)},
-				Children:     []core.Node{sideChatPane(cx, app)},
-			}
-		},
+	return ui.Sheet{
+		TestID:       "compact-side-chat-sheet",
+		Open:         open,
+		CloseOnSwipe: true,
+		Label:        locales.SideChatTitle(cx),
+		OnClose:      app.CloseSideChat,
+		Style:        core.Style{Height: core.Pct(80), Padding: core.All(core.Zero)},
+		Children:     []core.Node{core.Func(func(cx *core.Scope) core.Node { return sideChatPane(cx, app) })},
 	}
 }
 
@@ -248,7 +243,7 @@ func sideChatsPanel(cx *core.Scope, app *state.AppState, sideChats func() []prot
 							core.Each(sideChats, func(a protocol.AgentSnapshot) string { return a.ID },
 								func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
 									id := item().ID
-									return base.Button{
+									return motion.Button{
 										TestID:    "side-chat-row-" + id,
 										LabelFunc: func() string { return item().Title },
 										OnPress:   func(core.PressEvent) { app.OpenSideChat(id) },

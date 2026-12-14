@@ -1,9 +1,9 @@
 package sidebar
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -63,7 +63,7 @@ func otherHostRow(cx *core.Scope, app *state.AppState, item func() state.HostWor
 	if key == "" {
 		key = hw.Workspace.Title
 	}
-	row := base.Button{
+	row := motion.Button{
 		TestID:    "host-ws-row-" + hw.HostID + "-" + hw.Workspace.ID,
 		LabelFunc: func() string { return item().Workspace.Title + ", " + item().HostName },
 		OnPress: func(core.PressEvent) {

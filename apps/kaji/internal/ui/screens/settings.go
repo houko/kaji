@@ -2,6 +2,7 @@ package screens
 
 import (
 	"context"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"maps"
 	"slices"
 	"strconv"
@@ -78,7 +79,7 @@ func SettingsSectionInfo(cx *core.Scope, sec state.SettingsSectionDef) (label, g
 }
 
 // settingsDisclosure shares the same full-row button and expansion semantics across the navigation and the General form.
-func settingsDisclosure(cx *core.Scope, id string, icon func() *core.SVG, label func() string, open func() bool, toggle func(), summary func() string) base.Button {
+func settingsDisclosure(cx *core.Scope, id string, icon func() *core.SVG, label func() string, open func() bool, toggle func(), summary func() string) motion.Button {
 	colors := ui.ColorsOf(cx)
 	title := ui.Textf(label, 14, ui.Regular, colors.Text)
 	title.Style.FlexShrink = core.Shrink(1)
@@ -89,7 +90,7 @@ func settingsDisclosure(cx *core.Scope, id string, icon func() *core.SVG, label 
 		children = append(children, ui.Textf(summary, 12, ui.Regular, colors.Muted))
 	}
 	children = append(children, settingsArrow(cx, open))
-	return base.Button{
+	return motion.Button{
 		TestID: id, LabelFunc: label, HintFunc: summary, Expanded: open,
 		OnPress:   func(core.PressEvent) { toggle() },
 		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(10, 12), MinHeight: core.Pt(44), CornerRadius: 8},
@@ -107,7 +108,7 @@ func settingsArrow(cx *core.Scope, open func() bool) core.Node {
 	}, 14, ui.ColorsOf(cx).Muted)
 }
 
-func settingsGroupButton(cx *core.Scope, g state.SettingsGroup, expanded *core.Signal[state.SettingsGroup], phone bool) base.Button {
+func settingsGroupButton(cx *core.Scope, g state.SettingsGroup, expanded *core.Signal[state.SettingsGroup], phone bool) motion.Button {
 	icon := lucide.Bot
 	switch g {
 	case state.SettingsGroupCode:
@@ -126,7 +127,7 @@ func settingsGroupButton(cx *core.Scope, g state.SettingsGroup, expanded *core.S
 		}
 	}
 	if phone {
-		return base.Button{
+		return motion.Button{
 			TestID: id, LabelFunc: label, Expanded: open,
 			OnPress:  func(core.PressEvent) { toggle() },
 			Children: []core.Node{ui.FormRow{Icon: icon, TitleFunc: label, Control: settingsArrow(cx, open), MinHeight: 44}},
@@ -152,7 +153,7 @@ func settingsPhoneGroups(cx *core.Scope, open func(id string)) []core.Node {
 	var previous state.SettingsGroup
 	for _, sec := range state.SettingsSections {
 		v := settingsSectionViews[sec.ID]
-		row := ui.FormRow{
+		row := motion.FormRow{
 			TestID: "settings-nav-" + sec.ID, Icon: v.icon,
 			TitleFunc: func() string { return v.label(cx) },
 			OnPress:   func() { open(sec.ID) },
@@ -177,17 +178,17 @@ func settingsPhoneGroups(cx *core.Scope, open func(id string)) []core.Node {
 			})
 		}
 	}
-	return []core.Node{ui.FormSection{Children: common}, ui.FormSection{Children: groups}, ui.FormSection{Children: other}}
+	return []core.Node{ui.FormSection{DividerInset: motion.FormDivider, Children: common}, ui.FormSection{DividerInset: motion.FormDivider, Children: groups}, ui.FormSection{DividerInset: motion.FormDivider, Children: other}}
 }
 
 // SettingsScreen implements Paseo's canonical list+detail Settings shell, its sections under the groups of state.SettingsSections, then Plugins and About.
 func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 
-	navRow := func(sec state.SettingsSectionDef) base.Button {
+	navRow := func(sec state.SettingsSectionDef) motion.Button {
 		v := settingsSectionViews[sec.ID]
 		label := func() string { return v.label(cx) }
-		return base.Button{
+		return motion.Button{
 			TestID:    "settings-nav-" + sec.ID,
 			LabelFunc: label,
 			OnPress:   func(core.PressEvent) { app.SettingsSection.Set(sec.ID) },
@@ -297,7 +298,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 				}
 				return locales.NavSettings(cx)
 			}, nil),
-			core.Show{
+			motion.Reveal{
 				When: listShown,
 				Then: func(cx *core.Scope) core.Node {
 					return core.Scroll{
@@ -355,7 +356,8 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 									Style: core.Style{Padding: core.All(16), AlignItems: core.AlignCenter},
 									Children: []core.Node{
 										core.View{
-											Style:    core.Style{Width: core.Pct(100), MaxWidth: core.Pt(720), Gap: 20},
+											TestID:   "settings-detail-host",
+											Style:    core.Style{Width: core.Pct(100), MaxWidth: core.Pt(720), Gap: 20, Animated: motion.Swap(cx, func() { app.SettingsSection.Get() })},
 											Children: pages,
 										},
 									},
@@ -845,7 +847,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 									core.Show{
 										When: func() bool { return h.Transport == state.HostTransportSSH },
 										Then: func(cx *core.Scope) core.Node {
-											return ui.IconButton{
+											return motion.IconButton{
 												TestID:    "host-ssh-setup-" + h.ID,
 												Icon:      lucide.Download,
 												Size:      24,
@@ -857,7 +859,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 									core.Show{
 										When: func() bool { return !h.IsLocal },
 										Then: func(cx *core.Scope) core.Node {
-											return ui.IconButton{
+											return motion.IconButton{
 												Icon:      lucide.Trash,
 												Size:      24,
 												LabelFunc: func() string { return locales.HostRemove(cx) },
@@ -870,13 +872,13 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 						}
 					}),
 				// Each row is the action itself, as a phone's settings row is, rather than a title beside a button saying it again.
-				settingItem(cx, app, "hosts.add", ui.FormRow{
+				settingItem(cx, app, "hosts.add", motion.FormRow{
 					TestID:    "settings-add-host",
 					Icon:      lucide.Server,
 					TitleFunc: func() string { return locales.HostAdd(cx) },
 					OnPress:   func() { app.AddHostOpen.Set(true) },
 				}),
-				settingItem(cx, app, "hosts.pair", ui.FormRow{
+				settingItem(cx, app, "hosts.pair", motion.FormRow{
 					TestID:     "settings-pair",
 					Icon:       lucide.QrCode,
 					TitleFunc:  func() string { return locales.HostPair(cx) },
@@ -920,13 +922,13 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 								core.View{
 									Style: core.Style{FlexGrow: 1},
 									Children: []core.Node{
-										ui.Input{Value: syncSrc.Get, OnChange: syncSrc.Set, PlaceholderFunc: func() string { return locales.DirSyncLocalPlaceholder(cx) }, LabelFunc: func() string { return locales.DirSyncLocalPlaceholder(cx) }},
+										motion.Input{Value: syncSrc.Get, OnChange: syncSrc.Set, PlaceholderFunc: func() string { return locales.DirSyncLocalPlaceholder(cx) }, LabelFunc: func() string { return locales.DirSyncLocalPlaceholder(cx) }},
 									},
 								},
 								core.View{
 									Style: core.Style{FlexGrow: 1},
 									Children: []core.Node{
-										ui.Input{Value: syncDst.Get, OnChange: syncDst.Set, PlaceholderFunc: func() string { return locales.DirSyncRemotePlaceholder(cx) }, LabelFunc: func() string { return locales.DirSyncRemotePlaceholder(cx) }},
+										motion.Input{Value: syncDst.Get, OnChange: syncDst.Set, PlaceholderFunc: func() string { return locales.DirSyncRemotePlaceholder(cx) }, LabelFunc: func() string { return locales.DirSyncRemotePlaceholder(cx) }},
 									},
 								},
 							},
@@ -937,7 +939,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 								core.View{
 									Style: core.Style{FlexGrow: 1},
 									Children: []core.Node{
-										ui.Input{Value: syncHost.Get, OnChange: syncHost.Set, PlaceholderFunc: func() string { return locales.DirSyncHostPlaceholder(cx) }, LabelFunc: func() string { return locales.DirSyncHostPlaceholder(cx) }},
+										motion.Input{Value: syncHost.Get, OnChange: syncHost.Set, PlaceholderFunc: func() string { return locales.DirSyncHostPlaceholder(cx) }, LabelFunc: func() string { return locales.DirSyncHostPlaceholder(cx) }},
 									},
 								},
 								ui.Button{
@@ -1080,7 +1082,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	return core.Group{
-		ui.FormSection{
+		ui.FormSection{DividerInset: motion.FormDivider,
 			TitleFunc: sectionTitle(cx, locales.SettingsProviders),
 			Children: []core.Node{
 				core.Each(app.Providers.Get, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
@@ -1119,14 +1121,14 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 								}
 							},
 						}
-						detailBtn := ui.IconButton{
+						detailBtn := motion.IconButton{
 							TestID:    "provider-detail-" + p.Provider,
 							Icon:      lucide.SlidersHorizontal,
 							Size:      24,
 							LabelFunc: func() string { return locales.ProviderDetails(cx) },
 							OnPress:   func() { detailProv.Set(p.Provider) },
 						}
-						configBtn := ui.IconButton{
+						configBtn := motion.IconButton{
 							TestID:    "provider-config-" + p.Provider,
 							Icon:      lucide.Settings,
 							Size:      24,
@@ -1178,7 +1180,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 								core.Show{
 									When: compact.Get,
 									Then: func(cx *core.Scope) core.Node {
-										return ui.FormRow{
+										return motion.FormRow{
 											TestID:  "provider-open-" + p.Provider,
 											Leading: leading,
 											Title:   p.Label,
@@ -1211,7 +1213,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 						}
 					}),
 				// Custom binary path override editor
-				core.Show{
+				motion.Reveal{
 					When: func() bool { return editingProv.Get() != "" },
 					Then: func(cx *core.Scope) core.Node {
 						return core.View{
@@ -1221,7 +1223,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 								core.View{
 									Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(260)},
 									Children: []core.Node{
-										ui.Input{
+										motion.Input{
 											TestID:          "provider-binary-input",
 											Value:           binOverride.Get,
 											OnChange:        binOverride.Set,
@@ -1267,14 +1269,14 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 					TitleFunc: func() string { return locales.SettingsAcpProviderId(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{ui.Input{Value: acpID.Get, OnChange: acpID.Set, Placeholder: "e.g. my-agent", LabelFunc: func() string { return locales.SettingsAcpProviderId(cx) }}},
+						Children:  []core.Node{motion.Input{Value: acpID.Get, OnChange: acpID.Set, Placeholder: "e.g. my-agent", LabelFunc: func() string { return locales.SettingsAcpProviderId(cx) }}},
 					},
 				},
 				ui.FormRow{
 					TitleFunc: func() string { return locales.SettingsAcpCommand(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{ui.Input{Value: acpCmd.Get, OnChange: acpCmd.Set, Placeholder: "e.g. my-agent --acp", LabelFunc: func() string { return locales.SettingsAcpCommand(cx) }}},
+						Children:  []core.Node{motion.Input{Value: acpCmd.Get, OnChange: acpCmd.Set, Placeholder: "e.g. my-agent --acp", LabelFunc: func() string { return locales.SettingsAcpCommand(cx) }}},
 					},
 				},
 				core.View{
@@ -1405,7 +1407,7 @@ func shortcutRow(cx *core.Scope, app *state.AppState, id string, colors ui.Color
 						},
 					},
 				},
-				ui.IconButton{
+				motion.IconButton{
 					TestID:    "shortcut-record-" + id,
 					Icon:      lucide.Keyboard,
 					Size:      26,
@@ -1415,7 +1417,7 @@ func shortcutRow(cx *core.Scope, app *state.AppState, id string, colors ui.Color
 						cx.Post(recorder.Focus)
 					},
 				},
-				ui.IconButton{
+				motion.IconButton{
 					TestID:    "shortcut-unassign-" + id,
 					Icon:      lucide.CircleSlash,
 					Size:      26,
@@ -1423,7 +1425,7 @@ func shortcutRow(cx *core.Scope, app *state.AppState, id string, colors ui.Color
 					Disabled:  func() bool { return sh.ShortcutCombo(id) == "" },
 					OnPress:   func() { sh.SetShortcut(id, "") },
 				},
-				ui.IconButton{
+				motion.IconButton{
 					TestID:    "shortcut-reset-" + id,
 					Icon:      lucide.RotateCcw,
 					Size:      26,
@@ -1488,7 +1490,7 @@ func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, ti
 							return core.Show{
 								When: func() bool { return app.ActiveNav.Get() == state.NavSettings },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.IconButton{
+									return motion.IconButton{
 										TestID:    "btn-settings-back",
 										Icon:      lucide.ChevronLeft,
 										Size:      30,
@@ -1497,7 +1499,7 @@ func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, ti
 									}
 								},
 								Else: func(cx *core.Scope) core.Node {
-									return ui.IconButton{
+									return motion.IconButton{
 										TestID:    "btn-toggle-sidebar",
 										Icon:      lucide.PanelLeft,
 										Size:      30,
@@ -1511,7 +1513,7 @@ func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, ti
 							return core.Show{
 								When: underMore,
 								Then: func(cx *core.Scope) core.Node {
-									return ui.IconButton{
+									return motion.IconButton{
 										TestID:    "btn-mobile-back",
 										Icon:      lucide.ChevronLeft,
 										Size:      30,

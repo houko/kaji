@@ -2,10 +2,10 @@ package screens
 
 import (
 	"context"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -79,7 +79,11 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 
 	return core.View{
 		TestID: "screen-projects",
-		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Animated: motion.Swap(cx, func() {
+			app.ProjectsTab.Get()
+			app.SelectedProjID.Get()
+			detailOpen.Get()
+		})},
 		Children: []core.Node{
 			screenHeader(cx, app, lucide.FolderGit2, func() string {
 				if p := selectedProj.Get(); p != nil && !listLevel() {
@@ -211,7 +215,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																			sp := selectedProj.Get()
 																			return sp != nil && sp.ID == item().ID
 																		}
-																		return base.Button{
+																		return motion.Button{
 																			TestID:    "projects-row-" + item().ID,
 																			LabelFunc: func() string { return item().Name },
 																			OnPress: func(core.PressEvent) {
@@ -274,7 +278,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																					Control: core.View{
 																						StyleFunc: fieldWidth(cx, 260),
 																						Children: []core.Node{
-																							ui.Input{Value: nameDraft.Get, OnChange: nameDraft.Set, LabelFunc: func() string { return locales.ProjectsName(cx) }},
+																							motion.Input{Value: nameDraft.Get, OnChange: nameDraft.Set, LabelFunc: func() string { return locales.ProjectsName(cx) }},
 																						},
 																					},
 																				},
@@ -292,7 +296,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																					Control: core.View{
 																						StyleFunc: fieldWidth(cx, 260),
 																						Children: []core.Node{
-																							ui.Input{Value: setupDraft.Get, OnChange: setupDraft.Set, PlaceholderFunc: func() string { return locales.ProjectsWorktreeSetupPlaceholder(cx) }, LabelFunc: func() string { return locales.ProjectsWorktreeSetup(cx) }},
+																							motion.Input{Value: setupDraft.Get, OnChange: setupDraft.Set, PlaceholderFunc: func() string { return locales.ProjectsWorktreeSetupPlaceholder(cx) }, LabelFunc: func() string { return locales.ProjectsWorktreeSetup(cx) }},
 																						},
 																					},
 																				},
@@ -301,7 +305,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																					Control: core.View{
 																						StyleFunc: fieldWidth(cx, 260),
 																						Children: []core.Node{
-																							ui.Input{TestID: "projects-shared-paths", Value: sharedDraft.Get, OnChange: sharedDraft.Set, Placeholder: "node_modules, .venv", LabelFunc: func() string { return locales.ProjectsSharedPaths(cx) }},
+																							motion.Input{TestID: "projects-shared-paths", Value: sharedDraft.Get, OnChange: sharedDraft.Set, Placeholder: "node_modules, .venv", LabelFunc: func() string { return locales.ProjectsSharedPaths(cx) }},
 																						},
 																					},
 																				},
@@ -318,7 +322,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																						},
 																					},
 																				},
-																				core.Show{
+																				motion.Reveal{
 																					When: func() bool { return cleanupModeDraft.Get() == protocol.ProjectCleanupCustom },
 																					Then: func(cx *core.Scope) core.Node {
 																						return core.Group(workspaceCleanupRuleRows(cx, "projects-cleanup", cleanupRulesDraft.Get, cleanupRulesDraft.Set, func(_ string, row core.Node) core.Node { return row }))
@@ -337,7 +341,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																						},
 																					},
 																				},
-																				core.Show{
+																				motion.Reveal{
 																					When: func() bool { return shipModeDraft.Get() == protocol.ShipCustom },
 																					Then: func(cx *core.Scope) core.Node {
 																						return ui.FormRow{
@@ -345,7 +349,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																							Control: core.View{
 																								StyleFunc: fieldWidth(cx, 260),
 																								Children: []core.Node{
-																									ui.Input{TestID: "projects-ship-prompt", Value: shipPromptDraft.Get, OnChange: shipPromptDraft.Set, Placeholder: "ship-staging", LabelFunc: func() string { return locales.ProjectsShipPrompt(cx) }},
+																									motion.Input{TestID: "projects-ship-prompt", Value: shipPromptDraft.Get, OnChange: shipPromptDraft.Set, Placeholder: "ship-staging", LabelFunc: func() string { return locales.ProjectsShipPrompt(cx) }},
 																								},
 																							},
 																						}

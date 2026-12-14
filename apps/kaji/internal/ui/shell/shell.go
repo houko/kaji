@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"os"
 	"path/filepath"
 	"strings"
@@ -306,6 +307,24 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		})
 	}
 
+	sidebarShown := core.NewMemo(cx, func() bool {
+		return !isCompact.Get() && app.SidebarOpen.Get() && app.ActiveNav.Get() != state.NavSettings
+	})
+	motion.Reflow(cx, func() {
+		sidebarShown.Get()
+		app.Shell.FocusMode.Get()
+		app.Shell.KeymapNotice.Get()
+	})
+	homeShown := core.NewMemo(cx, app.HomeShown)
+	destinationMotion := motion.Swap(cx, func() {
+		app.ActiveNav.Get()
+		homeShown.Get()
+		if isCompact.Get() {
+			app.Shell.MobileTab()
+			app.Shell.MoreOpen.Get()
+		}
+	})
+
 	destinations := core.View{
 		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
@@ -342,7 +361,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 
 	return core.View{
 		TestID: "kaji-root",
-		Style:  core.Style{FlexGrow: 1, Direction: core.Row, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		Style:  core.Style{Transition: motion.Feedback, FlexGrow: 1, Direction: core.Row, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		// Pointer and touch input anywhere in the window is user activity for notification routing at once (see state.RecordUserActivity).
 		OnMouseMove:    func(core.MouseEvent) { app.RecordUserActivity() },
 		OnTouchCapture: func(core.TouchEvent) { app.RecordUserActivity() },
@@ -370,9 +389,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		Children: []core.Node{dragdrop.Area{Children: []core.Node{
 			// Wide pinned Left Sidebar; Settings has its own list of sections in its place, and goes back from its header.
 			core.Show{
-				When: func() bool {
-					return !isCompact.Get() && app.SidebarOpen.Get() && app.ActiveNav.Get() != state.NavSettings
-				},
+				When: sidebarShown.Get,
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
 						Style: core.Style{Width: core.Pt(264), FlexShrink: core.NoShrink},
@@ -385,7 +402,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 
 			// Main screen content, under the notice that this computer is being controlled from another device.
 			core.View{
-				Style:    core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
+				TestID:   "destination-host",
+				Style:    core.Style{Animated: destinationMotion, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
 				Children: []core.Node{screens.RemoteControlNotice(cx, app), mainContent},
 			},
 

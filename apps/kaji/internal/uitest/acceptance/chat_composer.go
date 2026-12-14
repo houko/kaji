@@ -137,7 +137,8 @@ func AcceptChatComposer(t *testing.T) {
 
 	// 6. Visual reply: a chart turn publishes a visual card.
 	send("Draw a chart of the test timings")
-	app.WaitFor("text:/Analysis for/ >> nth=0", 8*time.Second)
+	// Earlier turns already contain "Analysis for" and can still report idle before the new request reaches the daemon.
+	app.WaitFor("text:Test time by package", 15*time.Second)
 	app.WaitUntil(15*time.Second, idle)
 	page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: demo.ID, Direction: protocol.TimelineDirectionTail, Limit: 200})
 	if err != nil {

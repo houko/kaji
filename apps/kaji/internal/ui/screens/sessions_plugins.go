@@ -2,6 +2,7 @@ package screens
 
 import (
 	"context"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 	"time"
 
@@ -189,7 +190,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 										core.Show{
 											When: func() bool { return item().Metadata["hasSettings"] == "true" },
 											Then: func(cx *core.Scope) core.Node {
-												return ui.IconButton{
+												return motion.IconButton{
 													TestID:    "plugin-settings-" + item().ID,
 													Icon:      lucide.Settings,
 													Size:      26,
@@ -202,7 +203,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 								}
 								controls = append(controls, toggleSwitch(cx, item))
 								if isInstalled {
-									controls = append(controls, ui.IconButton{
+									controls = append(controls, motion.IconButton{
 										TestID:    "plugin-remove-" + item().ID,
 										Icon:      lucide.Trash,
 										Size:      26,
@@ -265,7 +266,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{FlexGrow: 1},
 								Children: []core.Node{
-									ui.Input{
+									motion.Input{
 										TestID:          "plugin-dir-input",
 										Value:           sourceInput.Get,
 										OnChange:        sourceInput.Set,
@@ -323,7 +324,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 									core.View{
 										Style: core.Style{FlexGrow: 1},
 										Children: []core.Node{
-											ui.Input{
+											motion.Input{
 												TestID:          "plugin-settings-binary-input",
 												Value:           binaryPathInput.Get,
 												OnChange:        binaryPathInput.Set,

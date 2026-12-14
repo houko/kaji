@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 
@@ -188,12 +189,12 @@ func botsHubPhoneList(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return len(app.Bots.Bots.Get()) > 0 },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.FormSection{
+							return ui.FormSection{DividerInset: motion.FormDivider,
 								TitleFunc: func() string { return locales.BotsSectionTitle(cx) },
 								Children: []core.Node{
 									core.Each(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID },
 										func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
-											return ui.FormRow{
+											return motion.FormRow{
 												TestID:        "bots-hub-row-" + item().Handle,
 												Icon:          lucide.Bot,
 												TitleFunc:     func() string { return item().Name },
@@ -231,12 +232,12 @@ func botsHubPhoneList(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return len(app.Bots.Groups.Get()) > 0 },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.FormSection{
+							return ui.FormSection{DividerInset: motion.FormDivider,
 								TitleFunc: func() string { return locales.BotsGroupsHeading(cx) },
 								Children: []core.Node{
 									core.Each(app.Bots.Groups.Get, func(g protocol.BotGroup) string { return g.ID },
 										func(cx *core.Scope, item func() protocol.BotGroup, _ func() int) core.Node {
-											return ui.FormRow{
+											return motion.FormRow{
 												TestID:        "bots-hub-group-" + item().ID,
 												Icon:          lucide.Users,
 												TitleFunc:     func() string { return item().Name },

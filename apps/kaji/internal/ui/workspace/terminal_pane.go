@@ -1,9 +1,9 @@
 package workspace
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/terminal"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -150,7 +150,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool) co
 									core.Each(app.Terminals.Get, func(t protocol.TerminalInfo) string { return t.ID },
 										func(cx *core.Scope, item func() protocol.TerminalInfo, _ func() int) core.Node {
 											selected := func() bool { return app.ActiveTerminalID.Get() == item().ID }
-											return base.Button{
+											return motion.Button{
 												TestID:    "terminal-tab-" + item().ID,
 												LabelFunc: func() string { return item().Title },
 												OnPress: func(core.PressEvent) {
@@ -215,14 +215,14 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool) co
 								When: func() bool { return app.ActiveTerminalID.Get() != "" },
 								Then: func(cx *core.Scope) core.Node {
 									return core.Group{
-										ui.IconButton{
+										motion.IconButton{
 											TestID:    "btn-terminal-find",
 											Icon:      lucide.Search,
 											LabelFunc: func() string { return locales.TerminalFind(cx) },
 											Selected:  findOpen.Get,
 											OnPress:   func() { findOpen.Set(!findOpen.GetUntracked()) },
 										},
-										ui.IconButton{
+										motion.IconButton{
 											TestID:    "btn-terminal-rename",
 											Icon:      lucide.Pencil,
 											LabelFunc: func() string { return locales.TerminalRename(cx) },
@@ -242,7 +242,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool) co
 							core.Show{
 								When: func() bool { return app.ActiveTerminalID.Get() != "" },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.IconButton{
+									return motion.IconButton{
 										TestID:    "btn-kill-terminal",
 										Icon:      lucide.Trash,
 										LabelFunc: func() string { return locales.TerminalKill(cx) },
@@ -262,7 +262,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool) co
 				},
 			},
 
-			core.Show{
+			motion.Reveal{
 				When: func() bool { return findOpen.Get() && app.ActiveTerminalID.Get() != "" },
 				Then: func(cx *core.Scope) core.Node { return terminalFindBar(cx, app, findOpen) },
 			},

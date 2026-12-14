@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"sort"
 	"strings"
 	"time"
@@ -304,7 +305,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 													ui.Textf(func() string { return locales.WsEnvSyncDisk(cx) }, 11.5, ui.Regular, colors.Muted),
 												},
 											},
-											ui.IconButton{
+											motion.IconButton{
 												TestID:    "btn-ws-env-reveal",
 												Icon:      lucide.Eye,
 												Size:      26,
@@ -356,7 +357,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 													},
 												},
 											},
-											ui.IconButton{
+											motion.IconButton{
 												Icon:      lucide.Trash,
 												Size:      22,
 												LabelFunc: func() string { return locales.ActionDelete(cx) },
@@ -372,7 +373,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 									core.View{
 										Style: core.Style{FlexGrow: 1},
 										Children: []core.Node{
-											ui.Input{
+											motion.Input{
 												TestID:          "ws-env-key-input",
 												Value:           newEnvKey.Get,
 												OnChange:        newEnvKey.Set,
@@ -384,7 +385,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 									core.View{
 										Style: core.Style{FlexGrow: 1},
 										Children: []core.Node{
-											ui.Input{
+											motion.Input{
 												TestID:          "ws-env-val-input",
 												Value:           newEnvVal.Get,
 												OnChange:        newEnvVal.Set,

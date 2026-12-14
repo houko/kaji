@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -73,7 +74,7 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			}),
-			core.Show{
+			motion.Reveal{
 				When: func() bool { return mode.Get() == metadataModeManual },
 				Then: func(cx *core.Scope) core.Node {
 					return settingItem(cx, app, "metadata.model", ui.FormRow{
@@ -110,7 +111,7 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 				Children: []core.Node{
 					ui.Textf(func() string { return locales.MetadataInstructions(cx) }, 13, ui.Medium, ui.ColorsOf(cx).Text),
 					ui.Textf(func() string { return locales.MetadataInstructionsHint(cx) }, 12, ui.Regular, ui.ColorsOf(cx).Muted),
-					ui.Input{
+					motion.Input{
 						TestID:          "settings-metadata-instructions",
 						Value:           instructions.Get,
 						OnChange:        instructions.Set,

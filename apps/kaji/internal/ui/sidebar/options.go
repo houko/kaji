@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -37,7 +38,7 @@ func listOptions(cx *core.Scope, app *state.AppState, filterShown *core.Signal[b
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		// The menu owns the trigger's press, so the face is a plain view: an IconButton here would take the press with no handler.
-		Face: core.View{
+		Face: motion.MenuFace{
 			Style: core.Style{Width: core.Pt(24), Height: core.Pt(24), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6, FlexShrink: core.NoShrink, Margin: core.Edges{Right: 3}},
 			StyleFunc: func() core.Style {
 				if byProject() || len(sh.HiddenProvenance.Get()) > 0 || app.SelectedLabelID.Get() != "" {
@@ -111,13 +112,13 @@ func listOptions(cx *core.Scope, app *state.AppState, filterShown *core.Signal[b
 
 // filterRow is the field that filters the list by title, shown from the list's options and while it holds text.
 func filterRow(cx *core.Scope, app *state.AppState, filterShown *core.Signal[bool]) core.Node {
-	return core.Show{
+	return motion.Reveal{
 		When: func() bool { return filterShown.Get() || app.SidebarFilter.Get() != "" },
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
 				Style: core.Style{Padding: core.Edges{Right: 10, Bottom: 6, Left: 10}, FlexShrink: core.NoShrink},
 				Children: []core.Node{
-					ui.Input{
+					motion.Input{
 						TestID:          "sidebar-filter",
 						Value:           app.SidebarFilter.Get,
 						OnChange:        app.SidebarFilter.Set,
@@ -157,7 +158,7 @@ func projectHint(cx *core.Scope, app *state.AppState) core.Node {
 						Flex:     1,
 						OnPress:  func() { sh.AnswerProjectHint(true) },
 					},
-					ui.IconButton{
+					motion.IconButton{
 						TestID:    "sidebar-project-hint-dismiss",
 						Icon:      lucide.X,
 						Size:      24,

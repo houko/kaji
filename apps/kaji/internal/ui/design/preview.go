@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/design"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
 
@@ -31,8 +32,8 @@ func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g galler
 					return ""
 				}, OnPress: func() { d.ChangeSource("") }},
 				refreshButton(cx, g),
-				ui.IconButton{TestID: "design-source", Icon: lucide.FileCode, Size: 28, LabelFunc: func() string { return locales.DesignSource(cx) }, OnPress: func() { app.OpenFile(source) }},
-				ui.IconButton{TestID: "design-width", Size: 28,
+				motion.IconButton{TestID: "design-source", Icon: lucide.FileCode, Size: 28, LabelFunc: func() string { return locales.DesignSource(cx) }, OnPress: func() { app.OpenFile(source) }},
+				motion.IconButton{TestID: "design-width", Size: 28,
 					Icon: func() *core.SVG {
 						if phone.Get() {
 							return lucide.Monitor()
@@ -46,7 +47,7 @@ func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g galler
 						return locales.DesignPhone(cx)
 					},
 					OnPress: func() { phone.Set(!phone.GetUntracked()) }},
-				ui.IconButton{TestID: "design-interactive", Size: 28,
+				motion.IconButton{TestID: "design-interactive", Size: 28,
 					Icon: func() *core.SVG {
 						if run.Get() {
 							return lucide.MousePointerClick()
@@ -107,7 +108,7 @@ func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g galler
 				Children: []core.Node{
 					ui.Icon(lucide.MousePointerClick, 14, colors.Muted),
 					core.Text{ContentFunc: d.Element.Get, MaxLines: 1, Style: core.Style{FontSize: 12, FlexGrow: 1, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}},
-					ui.IconButton{Icon: lucide.X, Size: 24, LabelFunc: func() string { return locales.DesignClear(cx) }, OnPress: func() { d.Element.Set("") }},
+					motion.IconButton{Icon: lucide.X, Size: 24, LabelFunc: func() string { return locales.DesignClear(cx) }, OnPress: func() { d.Element.Set("") }},
 				}}
 		}},
 		core.View{Style: core.Style{Padding: core.Edges{Top: 8, Right: 12, Left: 12}, FlexShrink: core.NoShrink}, Children: []core.Node{compose(cx, app, d, source, ready)}},

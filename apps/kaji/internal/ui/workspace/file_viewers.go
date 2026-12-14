@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"path/filepath"
 	"strings"
 	"time"
@@ -70,7 +71,7 @@ func editorViewerToggle(cx *core.Scope, app *state.AppState) core.Node {
 				TestID: "editor-viewer-toggle",
 				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
 				Children: []core.Node{
-					ui.IconButton{
+					motion.IconButton{
 						TestID:    "editor-view-preview",
 						Icon:      lucide.Eye,
 						Size:      26,
@@ -78,7 +79,7 @@ func editorViewerToggle(cx *core.Scope, app *state.AppState) core.Node {
 						LabelFunc: func() string { return locales.EditorViewPreview(cx) },
 						OnPress:   func() { set(state.FileViewerPreview) },
 					},
-					ui.IconButton{
+					motion.IconButton{
 						TestID:    "editor-view-source",
 						Icon:      lucide.CodeXml,
 						Size:      26,

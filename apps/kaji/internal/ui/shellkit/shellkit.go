@@ -4,11 +4,11 @@ package shellkit
 import (
 	"context"
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -70,7 +70,7 @@ func ThemePicker(cx *core.Scope, app *state.AppState) core.Node {
 		if ch.variant != "" {
 			id += "-" + ch.variant
 		}
-		nodes = append(nodes, base.Button{
+		nodes = append(nodes, motion.Button{
 			TestID:    id,
 			LabelFunc: func() string { return ch.label(cx) },
 			OnPress: func(core.PressEvent) {
@@ -150,7 +150,7 @@ func PathField(cx *core.Scope, app *state.AppState, value *core.Signal[string], 
 	return core.View{
 		Style: core.Style{Gap: 4},
 		Children: []core.Node{
-			ui.Input{
+			motion.Input{
 				TestID:          testID,
 				Value:           value.Get,
 				OnChange:        value.Set,
@@ -211,7 +211,7 @@ func RepoField(cx *core.Scope, app *state.AppState, value *core.Signal[string], 
 	return core.View{
 		Style: core.Style{Gap: 4},
 		Children: []core.Node{
-			ui.Input{
+			motion.Input{
 				TestID:          testID,
 				Value:           value.Get,
 				OnChange:        value.Set,
@@ -251,7 +251,7 @@ func RepoField(cx *core.Scope, app *state.AppState, value *core.Signal[string], 
 
 func suggestionRow(cx *core.Scope, testID string, icon func() *core.SVG, title, detail func() string, marked func() bool, onPress func()) core.Node {
 	colors := ui.ColorsOf(cx)
-	return base.Button{
+	return motion.Button{
 		TestID:    testID,
 		LabelFunc: title,
 		OnPress:   func(core.PressEvent) { onPress() },

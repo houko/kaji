@@ -1,0 +1,134 @@
+package motion
+
+import (
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+)
+
+func testSurface(t *testing.T, reduce bool) *nsgotest.App {
+	t.Helper()
+	return nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		open := core.NewSignal(cx, false)
+		moving := Swap(cx, func() { open.Get() })
+		return core.View{Style: core.Style{Width: core.Pt(300)}, Children: []core.Node{
+			Button{TestID: "toggle", Style: core.Style{Height: core.Pt(40)}, OnPress: func(core.PressEvent) { open.Set(!open.GetUntracked()) }},
+			Reveal{When: open.Get, Then: func(*core.Scope) core.Node { return core.View{TestID: "panel", Style: core.Style{Height: core.Pt(80)}} }},
+			core.View{TestID: "surface", Style: core.Style{Height: core.Pt(50), Animated: moving}},
+			Input{TestID: "input"},
+		}}
+	}, nsgotest.ManualFrames(), nsgotest.Environment(core.Environment{ReduceMotion: reduce}))
+}
+
+func TestSwapAndReflow(t *testing.T) {
+	app := testSurface(t, false)
+	const view = "id:surface"
+	if app.LayoutAnimation != nil || app.Animated(view).Opacity != 1 {
+		t.Fatal("initial render animated")
+	}
+	app.Press("id:toggle")
+	if !app.Exists("id:panel") || app.LayoutAnimation == nil {
+		t.Fatal("missing layout transition")
+	}
+	app.Advance(55 * time.Millisecond)
+	at := app.Find(view).ShownFrame.Origin.Y
+	s := app.Animated(view)
+	if at <= 40 || at >= 120 || s.Opacity <= 0.72 || s.Opacity >= 1 || s.Transform.TranslateY <= 0 || s.Transform.TranslateY >= 5 {
+		t.Fatalf("missing intermediate frame: y=%v opacity=%v offset=%v", at, s.Opacity, s.Transform.TranslateY)
+	}
+	app.Press("id:toggle")
+	if app.Exists("id:panel") {
+		t.Fatal("outgoing control remained interactive")
+	}
+	app.Advance(300 * time.Millisecond)
+	assertSettled(t, app, 40)
+	app.LayoutAnimation = nil
+	app.Type("id:input", "no motion while typing")
+	if app.LayoutAnimation != nil {
+		t.Fatal("typing animated the layout")
+	}
+	assertSettled(t, app, 40)
+}
+
+func TestReduceMotion(t *testing.T) {
+	app := testSurface(t, true)
+	app.Press("id:toggle")
+	if app.LayoutAnimation != nil {
+		t.Fatal("unexpected motion")
+	}
+	assertSettled(t, app, 120)
+	app.SetEnvironment(core.Environment{})
+	app.Press("id:toggle")
+	app.Advance(50 * time.Millisecond)
+	if app.Animated("id:surface").Opacity == 1 {
+		t.Fatal("animation did not resume")
+	}
+	app.SetEnvironment(core.Environment{ReduceMotion: true})
+	if app.Animated("id:surface").Opacity != 1 {
+		t.Fatal("unfinished animation")
+	}
+}
+
+func assertSettled(t *testing.T, app *nsgotest.App, y core.Points) {
+	t.Helper()
+	s := app.Animated("id:surface")
+	if got := app.Find("id:surface").ShownFrame.Origin.Y; got != y || s.Transform.TranslateY != 0 || s.Opacity != 1 {
+		t.Fatalf("expected y=%v at rest, got y=%v opacity=%v offset=%v", y, got, s.Opacity, s.Transform.TranslateY)
+	}
+}
+
+func TestControlFeedback(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{Style: core.Style{Width: core.Pt(320)}, Children: []core.Node{
+			Button{TestID: "tab", Style: core.Style{Height: core.Pt(40)}, OnPress: func(core.PressEvent) {}},
+			IconButton{TestID: "icon", Label: "Show files", Icon: lucide.Folder, OnPress: func() {}},
+			FormRow{TestID: "row", Title: "Settings", OnPress: func() {}},
+			Input{TestID: "field"},
+		}}
+	}, nsgotest.ManualFrames())
+	for _, id := range []string{"tab", "icon", "row", "field"} {
+		sel := "id:" + id
+		if got := app.Find(sel).Style.Transition; got != Feedback {
+			t.Errorf("%s transition = %+v", id, got)
+		}
+	}
+	before := app.Find("id:tab").Style.Background
+	app.Hover("id:tab")
+	if app.Find("id:tab").Style.Background == before {
+		t.Fatal("missing hover feedback")
+	}
+	app.PressDown("id:tab")
+	if app.Find("id:tab").Style.Opacity >= 1 {
+		t.Fatal("missing press feedback")
+	}
+	app.PressUp("id:tab")
+	app.HoverOut()
+	if app.Find("id:tab").Style.Opacity != 1 {
+		t.Fatal("press feedback stuck")
+	}
+	rim := app.Find("id:field").Style.BorderColor
+	app.Focus("id:field")
+	if app.Find("id:field").Style.BorderColor == rim {
+		t.Fatal("missing focus feedback")
+	}
+}
+
+func TestRapidReversal(t *testing.T) {
+	app := testSurface(t, false)
+	app.Press("id:toggle")
+	app.Advance(80 * time.Millisecond)
+	before := app.Find("id:surface").ShownFrame
+	app.Press("id:toggle")
+	if now := app.Find("id:surface").ShownFrame; before != now {
+		t.Fatalf("jumped on reversal from %v to %v", before, now)
+	}
+	for range 10 {
+		app.Advance(30 * time.Millisecond)
+		app.Press("id:toggle")
+	}
+	app.Advance(350 * time.Millisecond)
+	assertSettled(t, app, 40)
+}
