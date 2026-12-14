@@ -302,3 +302,19 @@ func TestPickPromptLinkWorkspace(t *testing.T) {
 		t.Fatalf("unknown repo = %+v, %+v", ws, p)
 	}
 }
+
+func TestQueueMoveUsesStableIDs(t *testing.T) {
+	rows := []protocol.QueuedMessage{{ID: "a", Text: "same"}, {ID: "b", Text: "same"}, {ID: "c"}}
+	for _, tc := range []struct{ from, to, want string }{{"a", "c", "bca"}, {"c", "a", "cab"}, {"b", "c", "acb"}, {"b", "b", ""}, {"gone", "b", ""}, {"b", "gone", ""}} {
+		req, ok := queueMove("agent", rows, tc.from, tc.to)
+		if ok != (tc.want != "") || strings.Join(req.MessageIDs, "") != tc.want {
+			t.Fatalf("%s to %s: %+v", tc.from, tc.to, req)
+		}
+		if ok && (strings.Join(req.ExpectedIDs, "") != "abc" || req.AgentID != "agent") {
+			t.Fatalf("lost original order: %+v", req)
+		}
+	}
+	if rows[0].ID != "a" || rows[1].ID != "b" || rows[2].ID != "c" {
+		t.Fatal("changed the live snapshot")
+	}
+}

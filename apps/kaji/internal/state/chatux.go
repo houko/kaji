@@ -12,7 +12,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/client"
@@ -52,9 +51,10 @@ type ComposerPreferences struct {
 
 // ChatUXState holds the chat's per-agent composer drafts, the create-agent preferences and the chat display settings.
 type ChatUXState struct {
-	recovered  *core.Persisted[map[string][]ComposerDraftEntry]
-	Disclosure *core.Signal[map[string]bool]
-	app        *AppState
+	queueMoving *core.Signal[map[string]bool]
+	recovered   *core.Persisted[map[string][]ComposerDraftEntry]
+	Disclosure  *core.Signal[map[string]bool]
+	app         *AppState
 
 	// Display is the chat display (chatview.Display): full, collapseToolCalls or collapseTurns.
 	Display *core.Persisted[string]
@@ -93,6 +93,7 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 		Display:            core.NewPersisted(cx, "kaji.chatDisplay", string(chatview.DisplayCollapseTurns), core.PersistOptions{}),
 		OutlineEnabled:     core.NewPersisted(cx, "kaji.chatOutline", true, core.PersistOptions{}),
 		Preferences:        core.NewPersisted(cx, "kaji.composerPreferences", ComposerPreferences{}, core.PersistOptions{}),
+		queueMoving:        core.NewSignalFunc(cx, map[string]bool{}, nil),
 		recovered:          core.NewPersisted(cx, "kaji.queue.recovered", map[string][]ComposerDraftEntry{}, core.PersistOptions{}),
 		Disclosure:         core.NewSignalFunc(cx, map[string]bool{}, nil),
 		store:              core.NewPersisted(cx, "kaji.composerDrafts", map[string]ComposerDraftEntry{}, core.PersistOptions{}),
@@ -658,37 +659,6 @@ func (s *AppState) RememberProjectWorktree(dir string, worktree bool) {
 		p.WorktreeByProject = byProject
 		return p
 	})
-}
-
-// EditQueuedMessage moves a queued message back into the agent's composer (Paseo composer/queue/actions.ts editQueuedMessage). Only the daemon can say it is still queued: a message already on its way stays sent.
-func (s *AppState) EditQueuedMessage(agentID string, msg protocol.QueuedMessage) {
-	cl := s.Client()
-	if cl == nil {
-		return
-	}
-	key := s.Chat.AgentDraftKey(agentID)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
-		ag, err := cl.RemoveQueuedMessage(ctx, agentID, msg.ID)
-		s.Scope.Post(func() {
-			if err != nil {
-				if s.Client() != cl {
-					return
-				}
-				if strings.Contains(err.Error(), "queued message") && strings.Contains(err.Error(), "not found") {
-					s.Toasts.Show(ui.ToastContent{Title: locales.QueueLeft(s.Scope), Action: locales.QueueCopyAsNew(s.Scope), OnAction: func() { s.Chat.recoverQueued(key, msg) }})
-				} else {
-					s.NotifyError(err.Error())
-				}
-				return
-			}
-			if s.Client() == cl {
-				s.upsertAgent(ag)
-			}
-			s.Chat.recoverQueued(key, msg)
-		})
-	}()
 }
 
 // AttachPasted attaches the files a paste into the composer carries: images and files copied as data, files copied by URL, and text too large for the draft.

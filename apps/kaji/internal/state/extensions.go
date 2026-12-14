@@ -3,12 +3,14 @@ package state
 import (
 	"context"
 	"encoding/base64"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -70,25 +72,123 @@ func (s *AppState) SearchChats(query string) {
 	}()
 }
 
-// RemoveQueuedMessage withdraws a queued follow-up message from an agent.
-func (s *AppState) RemoveQueuedMessage(agentID, messageID string) {
+// queueMove moves the source to the target's slot without modifying the live snapshot.
+func queueMove(agentID string, rows []protocol.QueuedMessage, source, target string) (protocol.QueueReorderRequest, bool) {
+	ids := make([]string, len(rows))
+	for i, q := range rows {
+		ids[i] = q.ID
+	}
+	from, to := slices.Index(ids, source), slices.Index(ids, target)
+	if from < 0 || to < 0 || from == to {
+		return protocol.QueueReorderRequest{}, false
+	}
+	next := slices.Delete(slices.Clone(ids), from, from+1)
+	next = slices.Insert(next, to, source)
+	return protocol.QueueReorderRequest{AgentID: agentID, ExpectedIDs: ids, MessageIDs: next}, true
+}
+
+func (s *AppState) QueueMoving(agentID string) bool {
+	return s.Chat.queueMoving.Get()[s.Chat.AgentDraftKey(agentID)]
+}
+
+func (s *AppState) MoveQueuedMessage(agentID, source, target string) {
+	cl, ag := s.Client(), s.Agent(agentID)
+	if cl == nil || ag == nil || s.QueueMoving(agentID) {
+		return
+	}
+	if _, _, _, moved := protocol.AgentMovedTo(*ag); moved {
+		return
+	}
+	req, ok := queueMove(agentID, ag.QueuedMessages, source, target)
+	if !ok {
+		return
+	}
+	key := s.Chat.AgentDraftKey(agentID)
+	moving := s.Chat.queueMoving
+	pending := maps.Clone(moving.GetUntracked())
+	pending[key] = true
+	moving.Set(pending)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		_, err := cl.ReorderQueue(ctx, req)
+		s.Scope.Post(func() {
+			next := maps.Clone(moving.GetUntracked())
+			delete(next, key)
+			moving.Set(next)
+			// Agent updates are broadcast before the reply. A late reply must not replace a newer turn.
+			if s.Client() != cl || err == nil {
+				return
+			}
+			if strings.Contains(err.Error(), "QUEUE_CHANGED:") {
+				s.NotifyError(locales.QueueChanged(s.Scope))
+				return
+			}
+			s.NotifyError(err.Error())
+		})
+	}()
+}
+
+// EditQueuedMessage returns the prompt to its composer only after the daemon withdraws it.
+func (s *AppState) EditQueuedMessage(agentID string, msg protocol.QueuedMessage) {
+	s.withdrawQueuedMessage(agentID, msg, true)
+}
+
+// RemoveQueuedMessage offers to recover the withdrawn prompt as a draft.
+func (s *AppState) RemoveQueuedMessage(agentID string, msg protocol.QueuedMessage) {
+	s.withdrawQueuedMessage(agentID, msg, false)
+}
+
+func (s *AppState) withdrawQueuedMessage(agentID string, msg protocol.QueuedMessage, edit bool) {
 	cl := s.Client()
 	if cl == nil {
 		return
 	}
+	key := s.Chat.AgentDraftKey(agentID)
+	restored := false
+	restore := func() {
+		if !restored {
+			restored = true
+			s.Chat.recoverQueued(key, msg)
+		}
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
-		ag, err := cl.RemoveQueuedMessage(ctx, agentID, messageID)
+		// The agent update already carries the new queue. Reapplying the reply
+		// could overwrite changes that arrived while this callback was pending.
+		_, err := cl.RemoveQueuedMessage(ctx, agentID, msg.ID)
 		s.Scope.Post(func() {
+			if err == nil && edit {
+				restore()
+				return
+			}
 			if s.Client() != cl {
 				return
 			}
-			if err != nil {
-				s.NotifyError(err.Error())
+			if err == nil {
+				preview := strings.Join(strings.Fields(msg.Text), " ")
+				if preview == "" && len(msg.Attachments) > 0 {
+					preview = msg.Attachments[0].Name
+				}
+				s.Toasts.Show(ui.ToastContent{
+					ID:          "queue-removed-" + msg.ID,
+					Title:       locales.QueueRemoved(s.Scope),
+					Description: clipRunes(preview, 60),
+					Action:      locales.QueueRestore(s.Scope),
+					OnAction:    restore,
+				})
 				return
 			}
-			s.upsertAgent(ag)
+			if strings.Contains(err.Error(), "queued message") && strings.Contains(err.Error(), "not found") {
+				toast := ui.ToastContent{Title: locales.QueueLeft(s.Scope)}
+				if edit {
+					toast.Action, toast.OnAction = locales.QueueCopyAsNew(s.Scope), restore
+				}
+				s.Toasts.Show(toast)
+				return
+			}
+			s.NotifyError(err.Error())
 		})
 	}()
 }
@@ -102,16 +202,14 @@ func (s *AppState) SendQueuedMessageNow(agentID, messageID string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
-		ag, err := cl.SendQueuedMessageNow(ctx, agentID, messageID)
+		_, err := cl.SendQueuedMessageNow(ctx, agentID, messageID)
 		s.Scope.Post(func() {
 			if s.Client() != cl {
 				return
 			}
 			if err != nil {
 				s.NotifyError(err.Error())
-				return
 			}
-			s.upsertAgent(ag)
 		})
 	}()
 }

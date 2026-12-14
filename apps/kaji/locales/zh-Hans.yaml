@@ -3473,6 +3473,26 @@ agentArchivedToast:
   message: "已归档 {title}"
 agentNothingToArchive:
   message: 没有可归档的智能体
+queueOrder:
+  message: 调整消息顺序
+queueFirst:
+  message: 移到队首
+queueUp:
+  message: 上移
+queueDown:
+  message: 下移
+queueLast:
+  message: 移到队尾
+queueChanged:
+  message: 队列已更新，请确认顺序后重试。
+queueRemoved:
+  message: 已从队列撤回
+queueRestore:
+  message: 恢复到草稿
+queueExpand:
+  message: 展开消息
+queueCollapse:
+  message: 收起消息
 queueEdit:
   message: 编辑
 queueAlreadySending:

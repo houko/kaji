@@ -3509,6 +3509,26 @@ agentArchivedToast:
   message: "Archived {title}"
 agentNothingToArchive:
   message: No agent to archive
+queueOrder:
+  message: Reorder message
+queueFirst:
+  message: Move to front
+queueUp:
+  message: Move up
+queueDown:
+  message: Move down
+queueLast:
+  message: Move to end
+queueChanged:
+  message: The queue changed. Check the order and try again.
+queueRemoved:
+  message: Removed from queue
+queueRestore:
+  message: Restore to drafts
+queueExpand:
+  message: Show full message
+queueCollapse:
+  message: Collapse message
 queueEdit:
   message: Edit
 queueAlreadySending:
