@@ -250,8 +250,7 @@ func TestKajiAcceptMobileI18nPhone(t *testing.T) {
 		if sec.ID == state.SettingsShortcuts {
 			continue
 		}
-		app.ScrollIntoView("id:settings-nav-" + sec.ID)
-		app.Press("id:settings-nav-" + sec.ID)
+		selectSettingsSection(app, sec.ID)
 		app.WaitFor("id:settings-page-"+sec.ID, 3*time.Second)
 		if !slices.Contains(dataSections, sec.ID) {
 			acceptLocalized(t, app, "settings "+sec.ID, w)
@@ -342,7 +341,7 @@ func TestKajiAcceptMobileI18nDesktop(t *testing.T) {
 			app.Press("id:nav-settings")
 			app.WaitFor("id:screen-settings", 5*time.Second)
 			for _, sec := range state.SettingsSections {
-				app.Press("id:settings-nav-" + sec.ID)
+				selectSettingsSection(app, sec.ID)
 				app.WaitFor("id:settings-page-"+sec.ID, 3*time.Second)
 				if !slices.Contains(dataSections, sec.ID) {
 					acceptLocalized(t, app, "settings "+sec.ID, w)

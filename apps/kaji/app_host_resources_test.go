@@ -131,13 +131,13 @@ func TestKajiHostResourcesVisualAcceptance(t *testing.T) {
 	// Settings > Hosts shows each host's machine status under its address.
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
-	app.Press("id:settings-nav-hosts")
+	selectSettingsSection(app, "hosts")
 	app.WaitFor("text:/Load [0-9.]+ · .* free/", 10*time.Second)
 	app.Settle()
 	app.Screenshot("host-resources/settings-hosts")
 
 	// The warning switch writes the daemon config, which stops the sampler.
-	app.Press("id:settings-nav-daemon")
+	selectSettingsSection(app, "daemon")
 	app.WaitFor("id:settings-host-pressure", 3*time.Second)
 	app.Press("id:settings-host-pressure")
 	deadline := time.Now().Add(5 * time.Second)

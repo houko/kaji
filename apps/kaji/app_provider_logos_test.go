@@ -58,7 +58,7 @@ func TestKajiProviderLogos(t *testing.T) {
 
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
-	app.Press("id:settings-nav-providers")
+	selectSettingsSection(app, "providers")
 	app.WaitFor("id:provider-row-claude", 3*time.Second)
 	assertProviderIcons(t, app, "id:screen-settings")
 	app.Settle()
@@ -78,7 +78,7 @@ func TestKajiProviderLogosDark(t *testing.T) {
 
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
-	app.Press("id:settings-nav-providers")
+	selectSettingsSection(app, "providers")
 	app.WaitFor("id:provider-row-claude", 3*time.Second)
 	app.Settle()
 	app.Screenshot("provider-logos/settings-providers-dark")

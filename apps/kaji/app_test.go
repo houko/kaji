@@ -164,9 +164,9 @@ func TestKajiDesktopFullWorkflow(t *testing.T) {
 
 	openSettingsSection(app, "plugins")
 
-	app.Press("id:settings-nav-providers")
+	selectSettingsSection(app, "providers")
 	app.WaitFor("id:provider-row-claude", 3*time.Second)
-	app.Press("id:settings-nav-hosts")
+	selectSettingsSection(app, "hosts")
 	app.WaitFor("id:settings-relay-switch", 3*time.Second)
 	app.Screenshot("10-desktop-settings")
 
@@ -365,11 +365,11 @@ func TestKajiPhaseADVisualAcceptance(t *testing.T) {
 	// 7. Settings -> Profiles & Skills + Tunnels & Hub (add connected host!)
 	app.Press("id:settings-nav-general")
 	app.WaitFor("id:settings-check-updates", 3*time.Second)
-	app.Press("id:settings-nav-profiles")
+	selectSettingsSection(app, "profiles")
 	app.WaitFor("text:Architect", 3*time.Second)
 	app.Screenshot("24-desktop-settings-profiles")
 
-	app.Press("id:settings-nav-tunnels")
+	selectSettingsSection(app, "tunnels")
 	app.WaitFor("id:hub-add-host-btn", 3*time.Second)
 	app.Type("id:hub-host-name-input", "Mac Studio")
 	app.Type("id:hub-host-url-input", "http://127.0.0.1:6767")
@@ -542,13 +542,13 @@ func TestKajiDaemonSecurityVisual(t *testing.T) {
 	app.WaitFor("id:home-surface", 3*time.Second)
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
-	app.Press("id:settings-nav-hosts")
+	selectSettingsSection(app, "hosts")
 	app.WaitFor("id:settings-relay-switch", 3*time.Second)
 	app.WaitFor("id:settings-nav-access", 3*time.Second)
 	app.Screenshot("daemon-security/after-settings-hosts")
 
 	// Access: live sessions, paired devices, and a scoped single-use invitation.
-	app.Press("id:settings-nav-access")
+	selectSettingsSection(app, "access")
 	app.WaitFor("id:access-clients", 3*time.Second)
 	app.WaitFor("id:access-client-current", 3*time.Second)
 	app.Press("id:access-preset-viewer")
@@ -867,7 +867,7 @@ func TestKajiAgentToolsSettingsVisual(t *testing.T) {
 	app.WaitFor("id:home-surface", 3*time.Second)
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
-	app.Press("id:settings-nav-agent-tools")
+	selectSettingsSection(app, "agent-tools")
 	app.WaitFor("id:settings-kaji-tools-switch", 3*time.Second)
 	app.WaitFor("id:settings-tool-group-orchestration", 3*time.Second)
 
@@ -938,7 +938,7 @@ func TestKajiProviderCatalogVisualAcceptance(t *testing.T) {
 
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
-	app.Press("id:settings-nav-providers")
+	selectSettingsSection(app, "providers")
 	app.WaitFor("id:provider-row-claude", 3*time.Second)
 	app.Settle()
 	app.Screenshot("provider-catalog/settings-providers")
@@ -971,7 +971,7 @@ func TestKajiProviderCatalogVisualAcceptance(t *testing.T) {
 	app.WaitForGone("id:acp-catalog-dialog", 3*time.Second)
 
 	// Profile editor: edit an existing profile with every field.
-	app.Press("id:settings-nav-profiles")
+	selectSettingsSection(app, "profiles")
 	app.WaitFor("text:Architect", 3*time.Second)
 	app.Settle()
 	app.Screenshot("provider-catalog/settings-profiles")
@@ -1633,6 +1633,7 @@ func TestKajiTerminalDepthVisualAcceptance(t *testing.T) {
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
 	app.Press("id:settings-nav-general")
+	app.Press("id:settings-automation")
 	app.WaitFor("id:settings-terminal-hooks-switch", 3*time.Second)
 	app.Settle()
 	app.Screenshot("terminal-depth-02-settings-general")
@@ -1754,7 +1755,7 @@ func TestKajiDaemonLifecycleVisualAcceptance(t *testing.T) {
 	openSettingsSection(app, "general")
 	app.WaitFor("id:settings-check-updates", 3*time.Second)
 	app.WaitFor("id:settings-update-mode", 3*time.Second)
-	app.Press("id:settings-nav-daemon")
+	selectSettingsSection(app, "daemon")
 	app.WaitFor("id:settings-cli-row", 3*time.Second)
 	app.WaitFor("id:settings-daemon-status", 3*time.Second)
 	app.WaitFor("text:PID", 5*time.Second)
@@ -1879,7 +1880,7 @@ func TestKajiConnectedHostsVisualAcceptance(t *testing.T) {
 
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
-	app.Press("id:settings-nav-devices")
+	selectSettingsSection(app, "devices")
 	app.WaitFor("text:Pixel 9", 10*time.Second)
 	app.WaitFor("text:Studio Desktop", 5*time.Second)
 	app.Settle()
@@ -1906,6 +1907,7 @@ func TestKajiBrowserToolsVisualAcceptance(t *testing.T) {
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
 	app.Press("id:settings-nav-general")
+	app.Press("id:settings-control")
 	app.WaitFor("id:settings-browser-tools-switch", 3*time.Second)
 	app.Press("id:settings-browser-tools-switch")
 	app.Settle()
@@ -2158,7 +2160,7 @@ func TestKajiWorkflowsSkillsVisualAcceptance(t *testing.T) {
 
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
-	app.Press("id:settings-nav-profiles")
+	selectSettingsSection(app, "profiles")
 	app.WaitFor("id:settings-bundled-skills", 3*time.Second)
 	app.ScrollIntoView("id:settings-bundled-skills")
 	app.WaitFor("text:Not installed", 5*time.Second)

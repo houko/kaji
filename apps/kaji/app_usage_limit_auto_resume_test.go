@@ -70,6 +70,7 @@ func TestKajiUsageLimitAutoResumeBanner(t *testing.T) {
 	// The default for new limits is a daemon setting.
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-automation")
 	app.WaitFor("id:settings-usage-limit-auto-resume-switch", 3*time.Second)
 	app.Settle()
 	app.Screenshot("usage-limit/05-settings")

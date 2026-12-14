@@ -163,8 +163,7 @@ func TestKajiSavedPromptsVisualAcceptance(t *testing.T) {
 
 	// 6. Settings > Prompts lists every scope; editing a built-in prompt saves this host's copy, which Reset removes.
 	app.Press("id:nav-settings")
-	app.WaitFor("id:settings-nav-prompts", 3*time.Second)
-	app.Press("id:settings-nav-prompts")
+	selectSettingsSection(app, "prompts")
 	app.WaitFor("id:settings-prompt-review", 5*time.Second)
 	app.WaitFor("id:settings-prompt-release-notes", 3*time.Second)
 	app.Settle()

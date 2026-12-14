@@ -874,6 +874,14 @@ settingsPrompts:
   message: Prompts
 settingsTunnelsHub:
   message: Tunnels & Hub
+settingsAgentAutomation:
+  message: "Agent automation"
+settingsComputerAccess:
+  message: "Browser & computer access"
+settingsAllOff:
+  message: "All off"
+settingsEnabledCount:
+  message: "{count} enabled"
 settingsGroupAgents:
   message: Agents
 settingsGroupCode:

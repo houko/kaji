@@ -77,6 +77,67 @@ func SettingsSectionInfo(cx *core.Scope, sec state.SettingsSectionDef) (label, g
 	return v.label(cx), group, v.icon
 }
 
+// settingsDisclosure shares the same full-row button and expansion semantics across the navigation and the General form.
+func settingsDisclosure(cx *core.Scope, id string, icon func() *core.SVG, label func() string, open func() bool, toggle func(), summary func() string) base.Button {
+	colors := ui.ColorsOf(cx)
+	title := ui.Textf(label, 14, ui.Regular, colors.Text)
+	title.Style.FlexShrink = core.Shrink(1)
+	title.Style.FlexGrow = 1
+	title.Style.MinWidth = core.Pt(0)
+	children := []core.Node{ui.Icon(icon, 16, colors.Muted), title}
+	if summary != nil {
+		children = append(children, ui.Textf(summary, 12, ui.Regular, colors.Muted))
+	}
+	children = append(children, settingsArrow(cx, open))
+	return base.Button{
+		TestID: id, LabelFunc: label, HintFunc: summary, Expanded: open,
+		OnPress:   func(core.PressEvent) { toggle() },
+		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(10, 12), MinHeight: core.Pt(44), CornerRadius: 8},
+		StyleFunc: func() core.Style { return core.Style{FocusVisible: ui.FocusRing(cx, 2)} },
+		Children:  children,
+	}
+}
+
+func settingsArrow(cx *core.Scope, open func() bool) core.Node {
+	return ui.IconOf(func() *core.SVG {
+		if open() {
+			return lucide.ChevronDown()
+		}
+		return lucide.ChevronRight()
+	}, 14, ui.ColorsOf(cx).Muted)
+}
+
+func settingsGroupButton(cx *core.Scope, g state.SettingsGroup, expanded *core.Signal[state.SettingsGroup], phone bool) base.Button {
+	icon := lucide.Bot
+	switch g {
+	case state.SettingsGroupCode:
+		icon = lucide.Braces
+	case state.SettingsGroupConnections:
+		icon = lucide.Network
+	}
+	id := "settings-group-" + string(g)
+	label := func() string { return settingsGroupLabel(cx, g) }
+	open := func() bool { return expanded.Get() == g }
+	toggle := func() {
+		if expanded.GetUntracked() == g {
+			expanded.Set("")
+		} else {
+			expanded.Set(g)
+		}
+	}
+	if phone {
+		return base.Button{
+			TestID: id, LabelFunc: label, Expanded: open,
+			OnPress:  func(core.PressEvent) { toggle() },
+			Children: []core.Node{ui.FormRow{Icon: icon, TitleFunc: label, Control: settingsArrow(cx, open), MinHeight: 44}},
+		}
+	}
+	btn := settingsDisclosure(cx, id, icon, label, open, toggle, nil)
+	btn.Style.Padding = core.Symmetric(6, 10)
+	btn.Style.MinHeight = core.Pt(32)
+	return btn
+}
+
 // settingsPhoneGroups are Settings' sections as a phone's grouped list, each row opening its page through open. Shortcuts are left out where there is no keyboard.
 func settingsPhoneGroups(cx *core.Scope, open func(id string)) []core.Node {
 	keyboard := func() bool {
@@ -86,53 +147,56 @@ func settingsPhoneGroups(cx *core.Scope, open func(id string)) []core.Node {
 		}
 		return false
 	}
-	var phoneGroups []core.Node
-	for i := 0; i < len(state.SettingsSections); {
-		g := state.SettingsSections[i].Group
-		var rows []core.Node
-		for ; i < len(state.SettingsSections) && state.SettingsSections[i].Group == g; i++ {
-			sec := state.SettingsSections[i]
-			v := settingsSectionViews[sec.ID]
-			row := ui.FormRow{
-				TestID:    "settings-nav-" + sec.ID,
-				Icon:      v.icon,
-				TitleFunc: func() string { return v.label(cx) },
-				// A pressable row draws its own chevron.
-				OnPress: func() { open(sec.ID) },
-			}
+	expanded := core.NewSignal(cx, state.SettingsGroup(""))
+	var common, groups, other []core.Node
+	var previous state.SettingsGroup
+	for _, sec := range state.SettingsSections {
+		v := settingsSectionViews[sec.ID]
+		row := ui.FormRow{
+			TestID: "settings-nav-" + sec.ID, Icon: v.icon,
+			TitleFunc: func() string { return v.label(cx) },
+			OnPress:   func() { open(sec.ID) },
+		}
+		switch g := sec.Group; g {
+		case state.SettingsGroupGeneral:
 			if sec.ID == state.SettingsShortcuts {
-				rows = append(rows, core.Show{When: keyboard, Then: func(*core.Scope) core.Node { return row }})
-				continue
+				common = append(common, core.Show{When: keyboard, Then: func(*core.Scope) core.Node { return row }})
+			} else {
+				common = append(common, row)
 			}
-			rows = append(rows, row)
+		case "":
+			other = append(other, row)
+		default:
+			if g != previous {
+				groups = append(groups, settingsGroupButton(cx, g, expanded, true))
+				previous = g
+			}
+			groups = append(groups, core.Show{
+				When: func() bool { return expanded.Get() == g },
+				Then: func(*core.Scope) core.Node { return row },
+			})
 		}
-		section := ui.FormSection{Children: rows}
-		// The first group's title would only repeat its first row, General.
-		if g != "" && g != state.SettingsGroupGeneral {
-			section.TitleFunc = func() string { return settingsGroupLabel(cx, g) }
-		}
-		phoneGroups = append(phoneGroups, section)
 	}
-	return phoneGroups
+	return []core.Node{ui.FormSection{Children: common}, ui.FormSection{Children: groups}, ui.FormSection{Children: other}}
 }
 
 // SettingsScreen implements Paseo's canonical list+detail Settings shell, its sections under the groups of state.SettingsSections, then Plugins and About.
 func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 
-	navRow := func(sec state.SettingsSectionDef) core.Node {
+	navRow := func(sec state.SettingsSectionDef) base.Button {
 		v := settingsSectionViews[sec.ID]
 		label := func() string { return v.label(cx) }
 		return base.Button{
 			TestID:    "settings-nav-" + sec.ID,
 			LabelFunc: label,
 			OnPress:   func(core.PressEvent) { app.SettingsSection.Set(sec.ID) },
-			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(5, 10), CornerRadius: 8},
+			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 10), CornerRadius: 8},
 			StyleFunc: func() core.Style {
 				if app.SettingsSection.Get() == sec.ID {
 					return core.Style{Background: colors.Now().Selection, Color: colors.Text()}
 				}
-				return core.Style{Color: colors.Muted()}
+				return core.Style{Color: colors.Text()}
 			},
 			Children: []core.Node{
 				ui.Icon(v.icon, 15, ui.Inherited),
@@ -140,22 +204,42 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		}
 	}
-	// The compact strip lists the sections in order; the desktop list puts each group's under its heading, and those of no group after them.
-	var stripRows, listRows []core.Node
-	group := state.SettingsGroup("")
-	for _, sec := range state.SettingsSections {
-		stripRows = append(stripRows, navRow(sec))
-		if sec.Group != group {
-			group = sec.Group
-			heading := core.View{Style: core.Style{Padding: core.Edges{Left: 10, Right: 10, Top: 10, Bottom: 2}}}
-			if group != "" {
-				g := group
-				heading.TestID = "settings-group-" + string(g)
-				heading.Children = []core.Node{ui.Textf(func() string { return strings.ToUpper(settingsGroupLabel(cx, g)) }, 11, ui.Semibold, colors.Muted)}
+	// Follow deep links as well as clicks. Opening another group only previews its destinations until a page is selected.
+	expanded := core.NewSignal(cx, state.SettingsGroup(""))
+	cx.Effect(func() {
+		active := app.SettingsSection.Get()
+		for _, sec := range state.SettingsSections {
+			if sec.ID == active {
+				expanded.Set(sec.Group)
+				return
 			}
-			listRows = append(listRows, heading)
 		}
-		listRows = append(listRows, navRow(sec))
+	})
+	navRows := func(strip bool) []core.Node {
+		var rows []core.Node
+		var previous state.SettingsGroup
+		for _, sec := range state.SettingsSections {
+			g := sec.Group
+			if g == "" || g == state.SettingsGroupGeneral {
+				rows = append(rows, navRow(sec))
+				continue
+			}
+			if g != previous {
+				rows = append(rows, settingsGroupButton(cx, g, expanded, false))
+				previous = g
+			}
+			rows = append(rows, core.Show{
+				When: func() bool { return expanded.Get() == g },
+				Then: func(*core.Scope) core.Node {
+					row := navRow(sec)
+					if !strip {
+						row.Style.Margin.Left = 12
+					}
+					return row
+				},
+			})
+		}
+		return rows
 	}
 
 	// The section list gives way to the strip in the compact layout, and also when the screen itself, beside the sidebar of a narrow window, leaves the detail column too little room for a setting's title beside its controls.
@@ -229,13 +313,14 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 				When: func() bool { return isCompact.Get() && !phone.Get() },
 				Then: func(cx *core.Scope) core.Node {
 					return core.Scroll{
+						TestID:     "settings-section-strip",
 						Horizontal: true,
 						Style:      core.Style{Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
 						StyleFunc: func() core.Style {
 							return core.Style{Background: theme.SidebarSurface(cx), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 						},
 						Children: []core.Node{
-							core.View{Style: core.Style{Direction: core.Row, Padding: core.Symmetric(6, 8), Gap: 4}, Children: stripRows},
+							core.View{Style: core.Style{Direction: core.Row, Padding: core.Symmetric(6, 8), Gap: 4}, Children: navRows(true)},
 						},
 					}
 				},
@@ -254,7 +339,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 										return core.Style{Background: theme.SidebarSurface(cx), BorderColors: core.EdgeColors{Right: colors.Line()}}
 									},
 									Children: []core.Node{
-										core.View{Style: core.Style{Padding: core.Edges{Left: 8, Right: 8, Bottom: 8}, Gap: 2}, Children: listRows},
+										core.View{Style: core.Style{Padding: core.All(8), Gap: 2}, Children: navRows(false)},
 									},
 								}
 							},
@@ -342,6 +427,32 @@ func settingItem(cx *core.Scope, app *state.AppState, id string, row core.Node) 
 	}
 }
 
+// Keep a linked row visible after the temporary search highlight fades.
+func settingsOptions(cx *core.Scope, app *state.AppState, id string, icon func() *core.SVG, title func(*core.Scope) string, items []string, flags func(protocol.DaemonConfig) []bool, rows func(*core.Scope) core.Node) core.Node {
+	open := core.NewSignal(cx, false)
+	cx.Effect(func() {
+		if slices.Contains(items, app.SettingsHighlight.Get()) {
+			open.Set(true)
+		}
+	})
+	summary := func() string {
+		count := 0
+		for _, enabled := range flags(app.DaemonConfig.Get()) {
+			if enabled {
+				count++
+			}
+		}
+		if count == 0 {
+			return locales.SettingsAllOff(cx)
+		}
+		return locales.SettingsEnabledCount(cx, strconv.Itoa(count))
+	}
+	return core.Group{
+		settingsDisclosure(cx, id, icon, func() string { return title(cx) }, open.Get, func() { open.Set(!open.GetUntracked()) }, summary),
+		core.Show{When: open.Get, Then: rows},
+	}
+}
+
 func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Group{
 		ui.FormSection{
@@ -369,63 +480,85 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						OnChange: func(v bool) { _ = app.EnterToSend.Set(v) },
 					},
 				}),
-				settingItem(cx, app, "general.terminal-hooks", ui.FormRow{
-					TitleFunc:  func() string { return locales.SettingsTerminalHooks(cx) },
-					DetailFunc: func() string { return locales.SettingsTerminalHooksDetail(cx) },
-					Control: ui.Switch{
-						TestID:  "settings-terminal-hooks-switch",
-						Checked: func() bool { return app.DaemonConfig.Get().EnableTerminalAgentHooks },
-						OnChange: func(v bool) {
-							if app.Client() == nil {
-								return
-							}
-							app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.EnableTerminalAgentHooks = v }, nil)
-						},
+			},
+		},
+		ui.FormSection{
+			Children: []core.Node{
+				settingsOptions(cx, app, "settings-automation", lucide.Workflow, locales.SettingsAgentAutomation,
+					[]string{"general.terminal-hooks", "general.usage-limit-auto-resume", "general.review-auto-send"},
+					func(cfg protocol.DaemonConfig) []bool {
+						return []bool{cfg.EnableTerminalAgentHooks, cfg.UsageLimitAutoResume, cfg.Review.AutoSend}
 					},
-				}),
-				settingItem(cx, app, "general.browser-tools", ui.FormRow{
-					TitleFunc:  func() string { return locales.SettingsBrowserTools(cx) },
-					DetailFunc: func() string { return locales.SettingsBrowserToolsDetail(cx) },
-					Control: ui.Switch{
-						TestID:  "settings-browser-tools-switch",
-						Checked: func() bool { return app.DaemonConfig.Get().BrowserTools },
-						OnChange: func(v bool) {
-							if app.Client() == nil {
-								return
-							}
-							app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.BrowserTools = v }, nil)
-						},
+					func(cx *core.Scope) core.Node {
+						return core.Group{
+							settingItem(cx, app, "general.terminal-hooks", ui.FormRow{
+								TitleFunc:  func() string { return locales.SettingsTerminalHooks(cx) },
+								DetailFunc: func() string { return locales.SettingsTerminalHooksDetail(cx) },
+								Control: ui.Switch{
+									TestID:  "settings-terminal-hooks-switch",
+									Checked: func() bool { return app.DaemonConfig.Get().EnableTerminalAgentHooks },
+									OnChange: func(v bool) {
+										if app.Client() == nil {
+											return
+										}
+										app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.EnableTerminalAgentHooks = v }, nil)
+									},
+								},
+							}),
+							settingItem(cx, app, "general.usage-limit-auto-resume", ui.FormRow{
+								TitleFunc:  func() string { return locales.SettingsUsageLimitAutoResume(cx) },
+								DetailFunc: func() string { return locales.SettingsUsageLimitAutoResumeDetail(cx) },
+								Control: ui.Switch{
+									TestID:  "settings-usage-limit-auto-resume-switch",
+									Checked: func() bool { return app.DaemonConfig.Get().UsageLimitAutoResume },
+									OnChange: func(v bool) {
+										if app.Client() == nil {
+											return
+										}
+										app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.UsageLimitAutoResume = v }, nil)
+									},
+								},
+							}),
+							settingItem(cx, app, "general.review-auto-send", ui.FormRow{
+								TitleFunc:  func() string { return locales.SettingsReviewAutoSend(cx) },
+								DetailFunc: func() string { return locales.SettingsReviewAutoSendDetail(cx) },
+								Control: ui.Switch{
+									TestID:  "settings-review-auto-send-switch",
+									Checked: func() bool { return app.DaemonConfig.Get().Review.AutoSend },
+									OnChange: func(v bool) {
+										if app.Client() == nil {
+											return
+										}
+										app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.Review.AutoSend = v }, nil)
+									},
+								},
+							}),
+						}
+					}),
+				settingsOptions(cx, app, "settings-control", lucide.ShieldCheck, locales.SettingsComputerAccess,
+					[]string{"general.browser-tools", "general.remote-desktop", "general.agent-computer-use"},
+					func(cfg protocol.DaemonConfig) []bool {
+						return []bool{cfg.BrowserTools, cfg.RemoteDesktop, cfg.AgentComputerUse}
 					},
-				}),
-				remoteDesktopSettings(cx, app),
-				settingItem(cx, app, "general.usage-limit-auto-resume", ui.FormRow{
-					TitleFunc:  func() string { return locales.SettingsUsageLimitAutoResume(cx) },
-					DetailFunc: func() string { return locales.SettingsUsageLimitAutoResumeDetail(cx) },
-					Control: ui.Switch{
-						TestID:  "settings-usage-limit-auto-resume-switch",
-						Checked: func() bool { return app.DaemonConfig.Get().UsageLimitAutoResume },
-						OnChange: func(v bool) {
-							if app.Client() == nil {
-								return
-							}
-							app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.UsageLimitAutoResume = v }, nil)
-						},
-					},
-				}),
-				settingItem(cx, app, "general.review-auto-send", ui.FormRow{
-					TitleFunc:  func() string { return locales.SettingsReviewAutoSend(cx) },
-					DetailFunc: func() string { return locales.SettingsReviewAutoSendDetail(cx) },
-					Control: ui.Switch{
-						TestID:  "settings-review-auto-send-switch",
-						Checked: func() bool { return app.DaemonConfig.Get().Review.AutoSend },
-						OnChange: func(v bool) {
-							if app.Client() == nil {
-								return
-							}
-							app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.Review.AutoSend = v }, nil)
-						},
-					},
-				}),
+					func(cx *core.Scope) core.Node {
+						return core.Group{
+							settingItem(cx, app, "general.browser-tools", ui.FormRow{
+								TitleFunc:  func() string { return locales.SettingsBrowserTools(cx) },
+								DetailFunc: func() string { return locales.SettingsBrowserToolsDetail(cx) },
+								Control: ui.Switch{
+									TestID:  "settings-browser-tools-switch",
+									Checked: func() bool { return app.DaemonConfig.Get().BrowserTools },
+									OnChange: func(v bool) {
+										if app.Client() == nil {
+											return
+										}
+										app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.BrowserTools = v }, nil)
+									},
+								},
+							}),
+							remoteDesktopSettings(cx, app),
+						}
+					}),
 			},
 		},
 		ui.FormSection{

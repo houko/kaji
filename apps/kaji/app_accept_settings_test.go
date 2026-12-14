@@ -58,7 +58,7 @@ func TestKajiAcceptSettings(t *testing.T) {
 	}
 	section := func(id string) {
 		expireToasts(app)
-		app.Press("id:settings-nav-" + id)
+		selectSettingsSection(app, id)
 		app.WaitFor("id:settings-page-"+id, 3*time.Second)
 	}
 
@@ -68,6 +68,9 @@ func TestKajiAcceptSettings(t *testing.T) {
 	enter := st.EnterToSend.GetUntracked()
 	app.Press("id:settings-item-general.enter-to-send >> role:switch")
 	app.WaitUntil(3*time.Second, func() bool { return st.EnterToSend.GetUntracked() != enter })
+	app.WaitFor("id:settings-control >> text:All off", 3*time.Second)
+	app.Press("id:settings-automation")
+	app.Press("id:settings-control")
 	for _, sw := range []struct {
 		id  string
 		get func(protocol.DaemonConfig) bool
@@ -81,10 +84,14 @@ func TestKajiAcceptSettings(t *testing.T) {
 		app.Press("id:" + sw.id)
 		waitCfg(sw.id, func(c protocol.DaemonConfig) bool { return sw.get(c) != before })
 	}
+	app.Press("id:settings-control")
+	app.WaitForGone("id:settings-browser-tools-switch", 3*time.Second)
+	app.WaitFor("id:settings-control >> text:1 enabled", 3*time.Second)
 	app.Press("id:settings-language-select")
 	app.Press("id:settings-language-select-3")
 	app.WaitFor("id:settings-nav-general >> text:一般", 3*time.Second)
 	// The General page stays mounted while its language changes: its pickers follow the new language too.
+	app.WaitFor("id:settings-control >> text:1 件有効", 3*time.Second)
 	app.WaitFor("id:settings-update-mode >> text:通知のみ", 3*time.Second)
 	app.WaitFor("id:settings-update-channel >> text:安定版", 3*time.Second)
 	shot("02-general-japanese")
@@ -397,7 +404,7 @@ func TestKajiAcceptSettings(t *testing.T) {
 
 	// A narrow window beside the open sidebar: the section strip replaces the list, so a provider row keeps room for its title.
 	app.Resize(700, 860)
-	app.WaitForGone("id:settings-group-general", 3*time.Second)
+	app.WaitFor("id:settings-section-strip", 3*time.Second)
 	section(state.SettingsProviders)
 	if w := app.Find("id:provider-row-demo >> text:Kaji Demo Agent").Frame.Size.Width; w < 80 {
 		t.Fatalf("the demo provider's title is squeezed to %vpt", w)
