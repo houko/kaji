@@ -1,0 +1,212 @@
+//go:build !js && !ios && !android
+
+// Package localbuild manages opt-in builds beside the installed app. The CLI's isolated trial homes never become desktop homes.
+package localbuild
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"github.com/yldm/kaji/packages/daemon/config"
+	"github.com/yldm/kaji/packages/daemon/control"
+	"github.com/yldm/kaji/packages/daemon/devrelease"
+)
+
+type Manager struct{ devrelease.Store }
+type Target struct{ ID, Revision, Repo string }
+type Selection struct {
+	Current, Previous Target
+	Base, BaseHash    string
+}
+
+func Open(home string) (Manager, error) {
+	dir, err := config.ResolveHomeDir(home)
+	if err != nil {
+		return Manager{}, err
+	}
+	return Manager{devrelease.Store{Desktop: true, Root: filepath.Join(dir, "desktop-builds")}}, nil
+}
+
+func (m Manager) path() string { return filepath.Join(m.Root, "selected.json") }
+
+func (m Manager) Load() (Selection, error) {
+	var sel Selection
+	data, err := os.ReadFile(m.path())
+	if errors.Is(err, os.ErrNotExist) {
+		return sel, nil
+	}
+	if err != nil {
+		return sel, err
+	}
+	err = json.Unmarshal(data, &sel)
+	return sel, err
+}
+
+func Inspect(ctx context.Context, dir string) (Target, error) {
+	repo, rev, err := devrelease.Resolve(ctx, dir, "HEAD")
+	if err != nil {
+		return Target{}, err
+	}
+	if err = exec.CommandContext(ctx, "git", "-C", repo, "cat-file", "-e", rev+":apps/kaji/internal/localbuild/desktop.go").Run(); err != nil {
+		return Target{}, errors.New("select a Kaji checkout with desktop update support")
+	}
+	return Target{Repo: repo, Revision: rev}, nil
+}
+
+func (m Manager) Build(ctx context.Context, t Target) (Target, error) {
+	if err := os.MkdirAll(m.Root, 0700); err != nil {
+		return Target{}, err
+	}
+	id, err := m.Pack(ctx, t.Repo, t.Revision)
+	if err != nil {
+		return Target{}, err
+	}
+	if err = m.Probe(ctx, id); err != nil {
+		return Target{}, err
+	}
+	t.ID = id
+	return t, nil
+}
+
+func (m Manager) check(sel Selection, t Target) (string, error) {
+	if t.ID == "" {
+		sum, err := devrelease.Digest(sel.Base)
+		if err != nil {
+			return "", err
+		}
+		if sum != sel.BaseHash {
+			return "", errors.New("original application changed")
+		}
+		return sel.Base, nil
+	}
+	manifest, err := m.Verify(t.ID)
+	if err != nil {
+		return "", err
+	}
+	if manifest.Revision != t.Revision {
+		return "", errors.New("unexpected desktop revision")
+	}
+	return devrelease.Binary(m.Release(t.ID), "kaji"), nil
+}
+
+func (m Manager) next(sel Selection, t Target, exe string) (Selection, error) {
+	if sel.Current.ID == t.ID {
+		return sel, nil
+	}
+	if sel.Current.ID == "" {
+		sum, err := devrelease.Digest(exe)
+		if err != nil {
+			return sel, err
+		}
+		sel.Base, sel.BaseHash = exe, sum
+	}
+	sel.Previous, sel.Current = sel.Current, t
+	return sel, nil
+}
+
+type Switch struct {
+	before, after Selection
+	executable    string
+}
+
+func (m Manager) Prepare(sel Selection, t Target) (Switch, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return Switch{}, err
+	}
+	path, err := m.check(sel, t)
+	if err != nil {
+		return Switch{}, err
+	}
+	next, err := m.next(sel, t, exe)
+	if err != nil {
+		return Switch{}, err
+	}
+	return Switch{sel, next, path}, nil
+}
+
+// Start is called only while the local daemon holds its restart gate. The child waits for the old process to release its window and daemon.
+func (m Manager) Start(plan Switch, server, agent string) error {
+	lock, err := m.PublicationLock()
+	if err != nil {
+		return err
+	}
+	defer lock.Release()
+	sel, err := m.Load()
+	if err != nil {
+		return err
+	}
+	if sel != plan.before {
+		return errors.New("another window changed the selected version")
+	}
+	if err = devrelease.WriteJSON(m.path(), plan.after); err != nil {
+		return err
+	}
+	cmd := exec.Command(plan.executable)
+	cmd.Env = append(os.Environ(), "KAJI_RESTART_PARENT="+strconv.Itoa(os.Getpid()), "KAJI_RESTART_SERVER="+server, "KAJI_RESTART_AGENT="+agent)
+	if err = cmd.Start(); err != nil {
+		return errors.Join(err, devrelease.WriteJSON(m.path(), sel))
+	}
+	_ = cmd.Process.Release()
+	return nil
+}
+
+// Forward honors a verified selection on later launches through the original executable. Invalid selections fall back to the installed app.
+func Forward() bool {
+	if os.Getenv("KAJI_DAEMON_URL") != "" || os.Getenv("KAJI_DISABLE_LOCAL_UPDATE") == "1" {
+		return false
+	}
+	if pid, err := strconv.Atoi(os.Getenv("KAJI_RESTART_PARENT")); err == nil && pid > 0 {
+		_ = os.Unsetenv("KAJI_RESTART_PARENT")
+		deadline := time.Now().Add(time.Minute)
+		for control.ProcessAlive(pid) {
+			if time.Now().After(deadline) {
+				return true
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	m, err := Open("")
+	if err != nil {
+		return false
+	}
+	sel, err := m.Load()
+	if err != nil || sel.Current.ID == "" {
+		return false
+	}
+	path, err := m.check(sel, sel.Current)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return false
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	here, err := os.Stat(exe)
+	if err != nil {
+		return false
+	}
+	there, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	if os.SameFile(here, there) {
+		_ = os.Unsetenv("KAJI_CLI_PATH")
+		return false
+	}
+	cmd := exec.Command(path, os.Args[1:]...)
+	if err = cmd.Start(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return false
+	}
+	_ = cmd.Process.Release()
+	return true
+}

@@ -1,5 +1,7 @@
-// Package lab manages opt-in development builds, entirely outside the production Kaji home.
-package lab
+//go:build !js && !ios && !android
+
+// Package devrelease builds and verifies immutable local Kaji releases for the desktop and CLI.
+package devrelease
 
 import (
 	"context"
@@ -15,16 +17,22 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/yldm/kaji/packages/daemon/config"
 	"github.com/yldm/kaji/packages/protocol"
 )
+
+type Store struct {
+	Root    string
+	Desktop bool
+}
 
 type Manifest struct {
 	Revision, Source, Platform, App, Server, Channel string
 	Protocol                                         int
 }
 
-func hash(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
-func digest(path string) (string, error) {
+func Hash(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
+func Digest(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", err
@@ -36,14 +44,14 @@ func digest(path string) (string, error) {
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
-func binary(dir, name string) string {
+func Binary(dir, name string) string {
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
 	return filepath.Join(dir, name)
 }
 
-func writeJSON(path string, value any) error {
+func WriteJSON(path string, value any) error {
 	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return err
@@ -66,19 +74,19 @@ func writeJSON(path string, value any) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-func (l *Lab) release(id string) string { return filepath.Join(l.root, "versions", id) }
-func (l *Lab) verify(id string) (Manifest, error) {
+func (l Store) Release(id string) string { return filepath.Join(l.Root, "versions", id) }
+func (l Store) Verify(id string) (Manifest, error) {
 	if _, err := hex.DecodeString(id); err != nil || len(id) != 64 {
 		return Manifest{}, errors.New("expected the complete build digest")
 	}
-	return verifyDirectory(l.release(id), id)
+	return verifyDirectory(l.Release(id), id)
 }
 func verifyDirectory(dir, id string) (Manifest, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, "release.json"))
 	if err != nil {
 		return Manifest{}, err
 	}
-	if hash(raw) != id {
+	if Hash(raw) != id {
 		return Manifest{}, errors.New("release digest changed")
 	}
 	var m Manifest
@@ -89,12 +97,12 @@ func verifyDirectory(dir, id string) (Manifest, error) {
 		return m, errors.New("incompatible development release")
 	}
 	for name, want := range map[string]string{"kaji": m.App, "kaji-cli": m.Server} {
-		file := binary(dir, name)
+		file := Binary(dir, name)
 		info, err := os.Lstat(file)
 		if err != nil || !info.Mode().IsRegular() {
 			return m, fmt.Errorf("invalid release file %s", name)
 		}
-		actual, err := digest(file)
+		actual, err := Digest(file)
 		if err != nil {
 			return m, err
 		}
@@ -116,26 +124,35 @@ func runIn(ctx context.Context, dir string, env []string, program string, args .
 	return strings.TrimSpace(string(out)), nil
 }
 
-// pack builds a Git snapshot, so concurrent working tree changes cannot mix revisions.
-func (l *Lab) pack(ctx context.Context, ref string) (string, error) {
-	repo, err := runIn(ctx, "", nil, "git", "rev-parse", "--show-toplevel")
+// Resolve pins the commit before the user confirms a build.
+func Resolve(ctx context.Context, directory, ref string) (string, string, error) {
+	repo, err := runIn(ctx, directory, nil, "git", "rev-parse", "--show-toplevel")
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	rev, err := runIn(ctx, repo, nil, "git", "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if len(rev) != 40 {
-		return "", errors.New("expected one Git commit")
+		return "", "", errors.New("expected one Git commit")
 	}
-	temp, err := os.MkdirTemp(l.root, ".package-")
+	return repo, rev, nil
+}
+
+// Pack builds a Git snapshot, so concurrent working tree changes cannot mix revisions.
+func (l Store) Pack(ctx context.Context, directory, ref string) (string, error) {
+	repo, rev, err := Resolve(ctx, directory, ref)
+	if err != nil {
+		return "", err
+	}
+	temp, err := os.MkdirTemp(l.Root, ".package-")
 	if err != nil {
 		return "", err
 	}
 	defer os.RemoveAll(temp)
 	src, out := filepath.Join(temp, "source"), filepath.Join(temp, "bin")
-	for _, p := range []string{src, out, filepath.Join(l.root, "versions")} {
+	for _, p := range []string{src, out, filepath.Join(l.Root, "versions")} {
 		if err = os.MkdirAll(p, 0700); err != nil {
 			return "", err
 		}
@@ -154,51 +171,70 @@ func (l *Lab) pack(ctx context.Context, ref string) (string, error) {
 		}
 	}
 	m := Manifest{Revision: rev, Source: "github.com/yldm/kaji", Platform: runtime.GOOS + "/" + runtime.GOARCH, Protocol: protocol.ProtocolVersion, Channel: "development"}
+	// Match the physical working directory seen by Go even when the Kaji home is behind a symlink (including /var on macOS).
+	src, err = filepath.EvalSymlinks(src)
+	if err != nil {
+		return "", err
+	}
 	env := append(os.Environ(), "GOWORK="+filepath.Join(src, "go.work"), "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
 	for _, target := range []struct {
 		pkg, name string
 		sum       *string
 	}{{"kaji", "kaji", &m.App}, {"cli", "kaji-cli", &m.Server}} {
-		path := binary(out, target.name)
-		ld := "-X github.com/yldm/kaji/packages/daemon/server.Version=" + version(m) + " -X main.developmentRevision=" + rev
+		path := Binary(out, target.name)
+		ld := "-X github.com/yldm/kaji/packages/daemon/server.Version=" + Version(m) + " -X main.developmentRevision=" + rev
+		// Keep the desktop launcher identity from apps/kaji/nsgo.yaml. CLI trial builds remain isolated from the installed app.
+		if l.Desktop && target.pkg == "kaji" {
+			const nsgo = " -X github.com/nsgo-dev/nsgo/core."
+			ld += nsgo + "appName=Kaji" + nsgo + "appID=dev.yldm.kaji" + nsgo + "appVersion=" + Version(m) + nsgo + "appURLSchemes=kaji,paseo"
+		}
 		if _, err = runIn(ctx, src, env, "go", "build", "-buildvcs=false", "-trimpath", "-ldflags", ld, "-o", path, "./apps/"+target.pkg); err != nil {
 			return "", err
 		}
-		if *target.sum, err = digest(path); err != nil {
+		if *target.sum, err = Digest(path); err != nil {
 			return "", err
 		}
 	}
-	return l.publish(out, m)
+	return l.Publish(out, m)
 }
 
-func version(m Manifest) string { return "0.1.0-dev." + m.Revision }
+func Version(m Manifest) string { return "0.1.0-dev." + m.Revision }
 
-func (l *Lab) publish(out string, m Manifest) (string, error) {
-	lock, err := l.publicationLock()
+func (l Store) Publish(out string, m Manifest) (string, error) {
+	lock, err := l.PublicationLock()
 	if err != nil {
 		return "", err
 	}
 	defer lock.Release()
 	path := filepath.Join(out, "release.json")
-	if err := writeJSON(path, m); err != nil {
+	if err := WriteJSON(path, m); err != nil {
 		return "", err
 	}
-	id, err := digest(path)
+	id, err := Digest(path)
 	if err != nil {
 		return "", err
 	}
 	if _, err = verifyDirectory(out, id); err != nil {
 		return "", err
 	}
-	if _, err = os.Stat(l.release(id)); errors.Is(err, os.ErrNotExist) {
-		if err = os.Rename(out, l.release(id)); err != nil {
+	if _, err = os.Stat(l.Release(id)); errors.Is(err, os.ErrNotExist) {
+		if err = os.Rename(out, l.Release(id)); err != nil {
 			return "", err
 		}
 	} else if err != nil {
 		return "", err
 	}
-	if _, err = l.verify(id); err != nil {
+	if _, err = l.Verify(id); err != nil {
 		return "", err
 	}
-	return id, writeJSON(filepath.Join(l.root, "latest.json"), id)
+	return id, WriteJSON(filepath.Join(l.Root, "latest.json"), id)
+}
+
+// The release lock protects the interval between moving a package and publishing latest.json. Compilation happens outside both locks.
+func (l Store) PublicationLock() (*config.InstanceLock, error) {
+	mgr, err := config.Open(filepath.Join(l.Root, "publication"))
+	if err != nil {
+		return nil, err
+	}
+	return mgr.AcquireLock()
 }

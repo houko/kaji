@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yldm/kaji/packages/daemon/control"
+	"github.com/yldm/kaji/packages/daemon/devrelease"
 	"github.com/yldm/kaji/packages/protocol"
 )
 
@@ -69,11 +70,11 @@ func Command() *cobra.Command {
 	add("pack REVISION", "Build both executables from a local Git commit and return their approval digest", 1, func(ctx context.Context, l *Lab, args []string) (any, error) {
 		// Packing only publishes immutable files and an atomic latest pointer. Leave the task registry available during compilation.
 		l.lock.Release()
-		id, err := l.pack(ctx, args[0])
+		id, err := l.Pack(ctx, "", args[0])
 		if err != nil {
 			return nil, err
 		}
-		m, err := l.verify(id)
+		m, err := l.Verify(id)
 		return map[string]any{"digest": id, "manifest": m}, err
 	})
 	add("activate APPROVED_DIGEST", "Trial the approved build and use it for new groups", 1, func(ctx context.Context, l *Lab, args []string) (any, error) {
@@ -145,7 +146,7 @@ func Command() *cobra.Command {
 			return nil, errors.New("task owner unavailable")
 		}
 		id := l.Groups[name].Owner
-		app := exec.Command(binary(l.release(id), "kaji"))
+		app := exec.Command(devrelease.Binary(l.Release(id), "kaji"))
 		app.Env = append(l.env(home, id), "HOME="+home, "CFFIXED_USER_HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, "config"), "KAJI_DAEMON_URL=ws://"+inst.ListenAddr+"/ws", "KAJI_LAB_SERVER="+inst.ServerID, "KAJI_LAB_AGENT="+l.Groups[name].Agent)
 		if err = app.Start(); err != nil {
 			return nil, err

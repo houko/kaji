@@ -90,6 +90,7 @@ type Handle struct {
 	daemon      *server.Daemon
 	pid         int
 	keepRunning bool
+	forUpdate   bool
 	// pending is the update waiting to replace an adopted app-managed daemon of another version (see update_desktop.go).
 	pending *PendingUpdate
 	// startTimeout bounds a managed daemon's startup; zero uses the control default.
@@ -239,13 +240,20 @@ func (h *Handle) SetKeepRunning(keep bool) {
 	h.mu.Unlock()
 }
 
+// PreserveForUpdate stops a managed daemon on quit so its replacement can adopt the existing PTY workers.
+func (h *Handle) PreserveForUpdate() {
+	h.mu.Lock()
+	h.forUpdate = true
+	h.mu.Unlock()
+}
+
 // Close releases the daemon as the app quits: an embedded daemon closes, keeping terminals in their PTY workers; a managed daemon is stopped unless keep-running is set.
 func (h *Handle) Close() {
 	if h == nil {
 		return
 	}
 	h.mu.Lock()
-	d, mode, keep := h.daemon, h.mode, h.keepRunning
+	d, mode, keep, update := h.daemon, h.mode, h.keepRunning, h.forUpdate
 	h.mu.Unlock()
 	switch mode {
 	case ModeEmbedded:
@@ -253,7 +261,9 @@ func (h *Handle) Close() {
 			d.Close()
 		}
 	case ModeManaged:
-		if !keep {
+		if update {
+			_ = h.stop(true)
+		} else if !keep {
 			_ = h.Stop()
 		}
 	}
@@ -269,7 +279,7 @@ func (h *Handle) stop(keepTerminals bool) error {
 		return nil
 	}
 	h.mu.Lock()
-	d, mode, home, addr := h.daemon, h.mode, h.home, h.addr
+	d, mode, home, addr, update := h.daemon, h.mode, h.home, h.addr, h.forUpdate
 	h.mu.Unlock()
 	if mode == ModeEmbedded {
 		if d != nil {
@@ -279,7 +289,7 @@ func (h *Handle) stop(keepTerminals bool) error {
 	}
 	_, err := control.Stop(home, control.StopOptions{
 		Timeout: 8 * time.Second,
-		Force:   true,
+		Force:   !update,
 		RequestShutdown: func(ctx context.Context, _ control.Instance) error {
 			cl := client.New(client.Options{URL: "ws://" + addr + "/ws", ClientType: protocol.ClientDesktop}, client.EventHandlers{})
 			if err := cl.Connect(ctx); err != nil {

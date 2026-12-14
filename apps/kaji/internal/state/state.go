@@ -120,6 +120,7 @@ type LiveTerminal struct {
 
 // BootOptions configures how AppState initializes (used by both production main and nsgotest).
 type BootOptions struct {
+	LocalRevision     string
 	LaunchAgent       *AgentDeepLink
 	DaemonURL         string // if set, connects directly without spawning an embedded daemon
 	AutoStartLocal    bool   // if true on desktop and DaemonURL=="", starts an embedded daemon
@@ -133,9 +134,10 @@ type BootOptions struct {
 
 // AppState is the central reactive state graph for the entire Kaji NSGo app.
 type AppState struct {
-	Scope  *core.Scope
-	Toasts *ui.Toaster
-	opts   BootOptions
+	LocalUpdate *LocalUpdate
+	Scope       *core.Scope
+	Toasts      *ui.Toaster
+	opts        BootOptions
 
 	// Lifecycle controls the local daemon process, its logs and the CLI install.
 	Lifecycle *DaemonLifecycle
@@ -714,6 +716,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.AgentMove = newAgentMoveState(cx, s)
 	s.Mirror = newMirrorState(cx, s)
 	s.initAgentSplit(cx)
+	s.initLocalUpdate(cx)
 
 	cx.Cleanup(func() {
 		s.shutdown()

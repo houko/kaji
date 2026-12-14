@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yldm/kaji/packages/daemon/devrelease"
 	"github.com/yldm/kaji/packages/protocol"
 )
 
@@ -23,65 +24,65 @@ func newLab(t *testing.T) *Lab {
 
 func TestPublishDoesNotAdvancePartialRelease(t *testing.T) {
 	l := newLab(t)
-	if err := os.MkdirAll(filepath.Join(l.root, "versions"), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Join(l.Root, "versions"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	m := Manifest{Channel: "development", Platform: runtime.GOOS + "/" + runtime.GOARCH, Protocol: protocol.ProtocolVersion, Source: "github.com/yldm/kaji", Revision: strings.Repeat("a", 40)}
+	m := devrelease.Manifest{Channel: "development", Platform: runtime.GOOS + "/" + runtime.GOARCH, Protocol: protocol.ProtocolVersion, Source: "github.com/yldm/kaji", Revision: strings.Repeat("a", 40)}
 	stage := func(server string) string {
-		dir, err := os.MkdirTemp(l.root, "stage-")
+		dir, err := os.MkdirTemp(l.Root, "stage-")
 		if err != nil {
 			t.Fatal(err)
 		}
 		app := []byte("app")
-		if err = os.WriteFile(binary(dir, "kaji"), app, 0700); err != nil {
+		if err = os.WriteFile(devrelease.Binary(dir, "kaji"), app, 0700); err != nil {
 			t.Fatal(err)
 		}
-		m.App = hash(app)
-		m.Server = hash([]byte(server))
+		m.App = devrelease.Hash(app)
+		m.Server = devrelease.Hash([]byte(server))
 		if server != "" {
-			if err = os.WriteFile(binary(dir, "kaji-cli"), []byte(server), 0700); err != nil {
+			if err = os.WriteFile(devrelease.Binary(dir, "kaji-cli"), []byte(server), 0700); err != nil {
 				t.Fatal(err)
 			}
 		}
 		return dir
 	}
 	dir := stage("old")
-	v1, err := l.publish(dir, m)
+	v1, err := l.Publish(dir, m)
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir = stage("")
-	if _, err = l.publish(dir, m); err == nil {
+	if _, err = l.Publish(dir, m); err == nil {
 		t.Fatal("partial release published")
 	}
-	raw, err := os.ReadFile(filepath.Join(l.root, "latest.json"))
+	raw, err := os.ReadFile(filepath.Join(l.Root, "latest.json"))
 	if err != nil || !strings.Contains(string(raw), v1) {
 		t.Fatal("lost previous build")
 	}
 	dir = stage("new")
-	v2, err := l.publish(dir, m)
+	v2, err := l.Publish(dir, m)
 	if err != nil || v1 == v2 {
 		t.Fatal("server change was invisible", err)
 	}
 	l.Active = v1
-	if err = os.WriteFile(binary(l.release(v2), "kaji-cli"), []byte("corrupt"), 0700); err != nil {
+	if err = os.WriteFile(devrelease.Binary(l.Release(v2), "kaji-cli"), []byte("corrupt"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if err = l.activate(context.Background(), v2); err == nil || l.Active != v1 {
 		t.Fatal("corrupt update activated")
 	}
-	if _, err = l.verify(v1); err != nil {
+	if _, err = l.Verify(v1); err != nil {
 		t.Fatal(err)
 	}
 	m.Protocol++
 	dir = stage("other")
-	if _, err = l.publish(dir, m); err == nil {
+	if _, err = l.Publish(dir, m); err == nil {
 		t.Fatal("incompatible protocol")
 	}
 	m.Protocol--
 	m.Channel = "stable"
 	dir = stage("production")
-	if _, err = l.publish(dir, m); err == nil {
+	if _, err = l.Publish(dir, m); err == nil {
 		t.Fatal("production channel accepted")
 	}
 }

@@ -567,7 +567,12 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 			TitleFunc: func() string { return locales.SettingsUpdatesTitle(cx) },
 			Children: []core.Node{
 				settingItem(cx, app, "updates.check", ui.FormRow{
-					TitleFunc: func() string { return locales.SettingsUpToDate(cx) },
+					TitleFunc: func() string {
+						if app.LocalRevision() != "" {
+							return "Kaji · " + appVersion(cx, app)
+						}
+						return locales.SettingsUpToDate(cx)
+					},
 					Control: ui.Button{
 						TestID:   "settings-check-updates",
 						TextFunc: func() string { return locales.SettingsCheckUpdates(cx) },
@@ -592,8 +597,9 @@ func settingsAbout(cx *core.Scope, app *state.AppState) core.Node {
 		Children: []core.Node{
 			settingItem(cx, app, "about.version", ui.FormRow{
 				TitleFunc: func() string { return locales.SettingsVersion(cx) },
-				Value:     func() string { return appVersion(cx) },
+				Value:     func() string { return appVersion(cx, app) },
 			}),
+			localUpdateRow(cx, app),
 			settingItem(cx, app, "about.whats-new", ui.FormRow{
 				TitleFunc: func() string { return locales.ShellWhatsNew(cx) },
 				Control: ui.Button{
@@ -651,7 +657,10 @@ func settingsAbout(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 // appVersion is the version nsgo.yaml gives the app, marked as a development build unless nsgo build made it.
-func appVersion(cx *core.Scope) string {
+func appVersion(cx *core.Scope, app *state.AppState) string {
+	if rev := app.LocalRevision(); rev != "" {
+		return locales.SettingsVersionDevelopment(cx, rev[:min(10, len(rev))])
+	}
 	info := core.App()
 	v := info.Version
 	if v == "" {

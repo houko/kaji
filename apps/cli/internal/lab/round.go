@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm/kaji/packages/daemon/devrelease"
 	"github.com/yldm/kaji/packages/protocol"
 )
 
@@ -62,7 +63,7 @@ func (l *Lab) check(ctx context.Context, name, scenario, change string, argv []s
 			return errors.New("activate and adopt a new build before retrying")
 		}
 	}
-	m, err := l.verify(g.Owner)
+	m, err := l.Verify(g.Owner)
 	if err != nil {
 		return err
 	}
@@ -81,7 +82,7 @@ func (l *Lab) check(ctx context.Context, name, scenario, change string, argv []s
 	defer cancel()
 	cmd := exec.CommandContext(checkCtx, argv[0], argv[1:]...)
 	cmd.Dir = g.Cwd
-	cmd.Env = append(l.env(l.home(name), g.Owner), "KAJI_LAB_APP="+binary(l.release(g.Owner), "kaji"), "KAJI_LAB_REVISION="+m.Revision)
+	cmd.Env = append(l.env(l.home(name), g.Owner), "KAJI_LAB_APP="+devrelease.Binary(l.Release(g.Owner), "kaji"), "KAJI_LAB_REVISION="+m.Revision)
 	var output tail
 	cmd.Stdout = &output
 	cmd.Stderr = &output

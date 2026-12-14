@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/yldm/kaji/packages/daemon/config"
+	"github.com/yldm/kaji/packages/daemon/devrelease"
 )
 
 type groupResult struct {
@@ -25,7 +26,7 @@ type syncResult struct {
 }
 
 func (l *Lab) latest() (string, error) {
-	raw, err := os.ReadFile(filepath.Join(l.root, "latest.json"))
+	raw, err := os.ReadFile(filepath.Join(l.Root, "latest.json"))
 	if err != nil {
 		return "", err
 	}
@@ -128,7 +129,7 @@ func (l *Lab) syncGroups(ctx context.Context) ([]groupResult, error) {
 		default:
 			err := l.advance(ctx, name)
 			switch {
-			case errors.Is(err, errBusy):
+			case errors.Is(err, devrelease.ErrBusy):
 				row.State = "busy"
 				row.Detail = err.Error()
 			case err != nil:

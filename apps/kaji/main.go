@@ -10,13 +10,23 @@ import (
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
+	"github.com/yldm/kaji/apps/kaji/internal/localbuild"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shell"
 	_ "github.com/yldm/kaji/apps/kaji/locales"
 )
 
 func Root(cx *core.Scope) core.Node {
-	opts := state.BootOptions{DaemonURL: os.Getenv("KAJI_DAEMON_URL"), AutoStartLocal: true}
+	opts := state.BootOptions{DaemonURL: os.Getenv("KAJI_DAEMON_URL"), AutoStartLocal: true, LocalRevision: developmentRevision}
+	if opts.DaemonURL == "" {
+		server, agent := os.Getenv("KAJI_RESTART_SERVER"), os.Getenv("KAJI_RESTART_AGENT")
+		_ = os.Unsetenv("KAJI_RESTART_SERVER")
+		_ = os.Unsetenv("KAJI_RESTART_AGENT")
+		if server != "" && agent != "" {
+			opts.LaunchAgent = &state.AgentDeepLink{ServerID: server, AgentID: agent}
+			opts.SkipFirstRun = true
+		}
+	}
 	if developmentRevision != "" && opts.DaemonURL != "" {
 		server, agent := os.Getenv("KAJI_LAB_SERVER"), os.Getenv("KAJI_LAB_AGENT")
 		if server != "" && agent != "" {
@@ -31,7 +41,14 @@ var developmentRevision string
 
 func main() {
 	if developmentRevision != "" && len(os.Args) == 2 && os.Args[1] == "--kaji-development-probe" {
+		if os.Getenv("KAJI_DESKTOP_PROBE") == "1" && (core.App().ID != "dev.yldm.kaji" || core.App().Name != "Kaji") {
+			fmt.Fprint(os.Stderr, "unexpected desktop application identity")
+			return
+		}
 		fmt.Printf("%s %d", developmentRevision, protocol.ProtocolVersion)
+		return
+	}
+	if localbuild.Forward() {
 		return
 	}
 	nsgo.Run(appMain(Root), nsgo.WindowSize(1280, 820), nsgo.WindowMaximized(), nsgo.LaunchFiles(launchProjectPaths))
