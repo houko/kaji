@@ -37,6 +37,16 @@ var AttentionKinds = []AttentionKind{AttentionPermission, AttentionQuestion, Att
 // NeedsUser reports whether the kind asks something of the user: everything up to an unread finish. The Dock badge counts workspaces of kinds up to AttentionUsageLimited.
 func (k AttentionKind) NeedsUser() bool { return k <= AttentionReady }
 
+// Provider work can outlive the turn that launched it.
+func hasRunningSubagent(a protocol.AgentSnapshot) bool {
+	for _, sub := range a.ProviderSubagents {
+		if sub.Status == protocol.ProviderSubagentRunning && !sub.Dismissed {
+			return true
+		}
+	}
+	return false
+}
+
 // AgentAttention classifies one agent, as protocol.AgentStateBucket does, telling a question or plan apart from a permission prompt. An archived agent is idle.
 func AgentAttention(a protocol.AgentSnapshot) AttentionKind {
 	switch {
@@ -51,7 +61,7 @@ func AgentAttention(a protocol.AgentSnapshot) AttentionKind {
 		return AttentionUsageLimited
 	case a.AttentionRequired && a.AttentionReason == protocol.AttentionError:
 		return AttentionFailed
-	case a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing:
+	case a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing || hasRunningSubagent(a):
 		return AttentionWorking
 	case a.AttentionRequired:
 		return AttentionReady

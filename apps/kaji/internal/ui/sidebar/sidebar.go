@@ -150,6 +150,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 				},
 			},
 
+			core.Show{When: func() bool { return !v.Compact }, Then: func(cx *core.Scope) core.Node { return taskNavigator(cx, app) }},
+
 			// Multi-select bulk actions (Paseo sidebar-selection)
 			core.Show{
 				When: sh.SelectionActive,

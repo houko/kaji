@@ -758,19 +758,21 @@ func subagentParentCallout(cx *core.Scope, app *state.AppState) core.Node {
 						return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 					},
 					Children: []core.Node{
-						ui.Button{
-							TestID:   "subagent-parent-open",
-							TextFunc: func() string { return nonEmpty(parentTitle(), locales.SubagentParent(cx)) },
-							Icon:     lucide.ArrowLeft,
-							Variant:  ui.ButtonGhost,
-							Size:     ui.SizeSmall,
-							OnPress: func() {
+						motion.Button{
+							TestID:    "subagent-parent-open",
+							LabelFunc: func() string { return nonEmpty(parentTitle(), locales.SubagentParent(cx)) },
+							Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 6, Padding: core.Symmetric(5, 7), CornerRadius: 6},
+							Children: []core.Node{
+								ui.Icon(lucide.ArrowLeft, 13, colors.Muted),
+								core.Text{ContentFunc: func() string { return nonEmpty(parentTitle(), locales.SubagentParent(cx)) }, MaxLines: 1,
+									Style: core.Style{FontSize: 12, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, StyleFunc: ui.Colored(colors.Text)},
+							},
+							OnPress: func(core.PressEvent) {
 								if ag := app.SelectedAgent(); ag != nil && ag.ParentAgentID != "" {
-									app.SelectAgent(ag.ParentAgentID)
+									app.OpenTaskEntry(state.TaskEntry{AgentID: ag.ParentAgentID})
 								}
 							},
 						},
-						core.View{Style: core.Style{FlexGrow: 1}},
 						ui.Button{
 							TestID:   "subagent-parent-detach",
 							TextFunc: func() string { return locales.SubagentDetach(cx) },

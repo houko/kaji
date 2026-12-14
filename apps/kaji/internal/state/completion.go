@@ -40,7 +40,7 @@ func completionStamp(id string, agents []protocol.AgentSnapshot) (string, bool) 
 		if a.Archived || !inScope[a.ID] {
 			continue
 		}
-		if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing || a.ActiveTurnID != "" || len(a.PendingPermissions)+len(a.PendingQuestions)+len(a.QueuedMessages) > 0 || a.UsageLimit.WaitingForReset() {
+		if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing || a.ActiveTurnID != "" || len(a.PendingPermissions)+len(a.PendingQuestions)+len(a.QueuedMessages) > 0 || a.UsageLimit.WaitingForReset() || hasRunningSubagent(a) {
 			return "", false
 		}
 		tree[a.ID] = position{a.Epoch, a.LastSequence, a.Status, a.LastError}
