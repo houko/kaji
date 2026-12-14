@@ -36,7 +36,7 @@ func WorkspaceHeader(t *testing.T) {
 	if header.Size.Height > 52 {
 		t.Fatalf("header is %v pt tall, want one row", header.Size.Height)
 	}
-	for _, id := range []string{"btn-toggle-sidebar", "ws-breadcrumbs", "btn-branch-switcher", "ws-header-status", "ship-action", "ws-pane-segments", "ws-header-more", "btn-split-pane", "btn-toggle-explorer"} {
+	for _, id := range []string{"btn-toggle-sidebar", "ws-breadcrumbs", "btn-branch-switcher", "ws-header-status", "ship-action", "ws-pane-segments", "ws-header-more"} {
 		f := app.Find("id:ws-header >> id:" + id).WindowFrame()
 		if mid := f.Origin.Y + f.Size.Height/2; mid < header.Origin.Y || mid > header.Origin.Y+header.Size.Height {
 			t.Fatalf("%s is outside the header's row: %+v in %+v", id, f, header)
@@ -108,10 +108,10 @@ func WorkspaceHeader(t *testing.T) {
 	app.Key("mod+w")
 	app.WaitForGone("id:split-pane-host", 3*time.Second)
 	app.WaitFor("id:ws-header", 3*time.Second)
-	// The same from the header's ⧉ menu.
+	// The same from a pane tab's context menu.
 	fixture.ToggleReviewSplit(app)
 	app.WaitFor("id:split-pane-host >> id:pane-diff", 3*time.Second)
-	app.Press("id:btn-split-pane")
+	app.RightClick("id:tab-diff")
 	app.Press("id:split-close")
 	app.WaitForGone("id:split-pane-host", 3*time.Second)
 
@@ -258,6 +258,11 @@ func SyncedToolbar(t *testing.T) {
 	app.Settle()
 	if !fixture.Headless() {
 		app.Screenshot("toolbar-synced")
+	}
+	tabs := app.Find("id:ws-pane-segments").WindowFrame()
+	rail := app.Find("id:right-tool-stripe").WindowFrame()
+	if tabs.Origin.X+tabs.Size.Width > rail.Origin.X-100 {
+		t.Fatalf("workspace tabs crowd the tool window controls: %+v rail %+v", tabs, rail)
 	}
 	if app.Exists("id:ship-primary") || app.Exists("id:ship-reason") {
 		t.Error("a synced branch still shows a disabled push or redundant status")

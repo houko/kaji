@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -22,7 +23,8 @@ import (
 // View renders Paseo's Explorer sidebar/sheet: Files (with Git status badges, filter, create/delete), Git Changes, and Workspace Scripts.
 type View struct {
 	App        *state.AppState
-	FullWidth  bool   // true when hosted inside a mobile bottom sheet
+	FullWidth  bool
+	WithStripe bool   // Desktop uses the adjacent tool stripe. The mobile sheet owns its own tabs.
 	OnNavigate func() // optional callback to close mobile sheet after picking an item
 }
 
@@ -401,7 +403,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			}
 		},
 		Children: []core.Node{
-			// Explorer tabs: Files | Ports + Refresh
+			// A single title identifies the active desktop tool. Only the phone sheet needs inline tabs.
 			core.View{
 				Style: core.Style{
 					Direction:      core.Row,
@@ -415,19 +417,28 @@ func (v View) Render(cx *core.Scope) core.Node {
 					return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 				},
 				Children: []core.Node{
-					core.Scroll{
-						Horizontal: true,
-						Style:      core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
-						Children: []core.Node{
-							core.View{
-								Style: core.Style{Direction: core.Row, Gap: 3},
-								Children: []core.Node{
-									tabBtn(cx, app, "files", func() string { return locales.ExplorerFiles(cx) }),
-									tabBtn(cx, app, "ports", func() string { return locales.ExplorerPorts(cx) }),
+					core.Show{When: func() bool { return v.WithStripe }, Then: func(cx *core.Scope) core.Node {
+						return core.Text{TestID: "explorer-title", ContentFunc: func() string {
+							if app.ExplorerTab.Get() == "ports" {
+								return locales.ExplorerPorts(cx)
+							}
+							return locales.ExplorerFiles(cx)
+						}, MaxLines: 1, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FontWeight: ui.Medium, FontSize: 12.5, Padding: core.Edges{Left: 4}}, StyleFunc: ui.Colored(colors.Text)}
+					}, Else: func(cx *core.Scope) core.Node {
+						return core.Scroll{
+							Horizontal: true,
+							Style:      core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
+							Children: []core.Node{
+								core.View{
+									Style: core.Style{Direction: core.Row, Gap: 3},
+									Children: []core.Node{
+										tabBtn(cx, app, "files", func() string { return locales.ExplorerFiles(cx) }),
+										tabBtn(cx, app, "ports", func() string { return locales.ExplorerPorts(cx) }),
+									},
 								},
 							},
-						},
-					},
+						}
+					}},
 					core.View{
 						Style: core.Style{Direction: core.Row, Gap: 2},
 						Children: []core.Node{
@@ -442,6 +453,12 @@ func (v View) Render(cx *core.Scope) core.Node {
 									}
 								},
 							},
+							core.Show{When: func() bool { return v.WithStripe }, Then: func(cx *core.Scope) core.Node {
+								return motion.IconButton{TestID: "btn-toggle-explorer", Icon: lucide.Minus, Size: 24,
+									LabelFunc: func() string { return locales.ExplorerToggle(cx) }, Tooltip: shortcuts.Tooltip(cx, app, "sidebar.toggle.right"),
+									OnPress: func() { app.ExplorerOpen.Set(false) },
+								}
+							}},
 						},
 					},
 				},
@@ -811,6 +828,38 @@ func (v View) Render(cx *core.Scope) core.Node {
 					},
 				},
 			},
+		},
+	}
+}
+
+// ToolStripe stays on the same edge as its tool windows, including while they are hidden.
+func ToolStripe(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	button := func(id string, icon func() *core.SVG, label func(*core.Scope) string) core.Node {
+		return motion.IconButton{
+			TestID: "explorer-tab-" + id, Icon: icon, Size: 32, IconSize: 17, LabelFunc: func() string { return label(cx) },
+			Selected: func() bool { return app.ExplorerOpen.Get() && app.ExplorerTab.Get() == id },
+			OnPress: func() {
+				if app.ExplorerOpen.GetUntracked() && app.ExplorerTab.GetUntracked() == id {
+					app.ExplorerOpen.Set(false)
+					return
+				}
+				cx.Batch(func() {
+					app.ExplorerTab.Set(id)
+					app.ExplorerOpen.Set(true)
+				})
+			},
+		}
+	}
+	return core.View{
+		TestID: "right-tool-stripe",
+		Style:  core.Style{Width: core.Pt(40), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, Padding: core.Edges{Top: 4}, Borders: core.Edges{Left: 1}, Gap: 4},
+		StyleFunc: func() core.Style {
+			return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Left: colors.Line()}}
+		},
+		Children: []core.Node{
+			button("files", lucide.FolderTree, locales.ExplorerFiles),
+			button("ports", lucide.Network, locales.ExplorerPorts),
 		},
 	}
 }

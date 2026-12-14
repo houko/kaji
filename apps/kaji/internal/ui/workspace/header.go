@@ -1,6 +1,8 @@
 package workspace
 
 import (
+	"strings"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -75,7 +77,7 @@ func desktopHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.Pane
 						shellkit.TintBar(cx, "ws-header-tint", headerTint(app)),
 						core.View{
 							Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(52), FlexShrink: core.Shrink(1), MaxWidth: core.Pt(280)},
-							Children: []core.Node{headerBreadcrumbs(app, shortPath), headerStatusGlyph(cx, app)},
+							Children: []core.Node{headerBreadcrumbs(app, shortPath, paneMeta), headerStatusGlyph(cx, app)},
 						},
 						headerAutomations(cx, app),
 						divider(),
@@ -88,21 +90,12 @@ func desktopHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.Pane
 					Children: []core.Node{
 						paneSegments(cx, app, paneMeta),
 						tools(true),
-						core.Show{When: stacked.Get, Then: func(cx *core.Scope) core.Node { return core.View{Style: core.Style{FlexGrow: 1}} }},
-						divider(),
-						headerMoreMenu(cx, app, paneMeta),
-						splitMenu(cx, app),
-						motion.IconButton{
-							TestID:    "btn-toggle-explorer",
-							Icon:      lucide.PanelRight,
-							Size:      28,
-							Selected:  app.ExplorerOpen.Get,
-							LabelFunc: func() string { return locales.ExplorerToggle(cx) },
-							Tooltip:   shortcuts.Tooltip(cx, app, "sidebar.toggle.right"),
-							OnPress:   func() { app.ExplorerOpen.Update(func(open bool) bool { return !open }) },
-						},
 					},
 				},
+				// Keep pane tabs over the work area and reserve draggable space past them.
+				core.Show{When: func() bool { return !stacked.Get() }, Then: func(cx *core.Scope) core.Node {
+					return core.View{Style: core.Style{FlexGrow: 1, MaxWidth: core.Pt(296)}}
+				}},
 			},
 		},
 		tools(false),
@@ -110,7 +103,7 @@ func desktopHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.Pane
 }
 
 // headerBreadcrumbs is where the workspace is: its host, its project when it has one, and its title. The host opens the hosts settings and the project the Projects screen on it.
-func headerBreadcrumbs(app *state.AppState, short func() bool) core.Node {
+func headerBreadcrumbs(app *state.AppState, short func() bool, paneMeta func(state.PaneKind) (func() *core.SVG, func() string)) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		ws := app.SelectedWorkspace()
 		if ws == nil {
@@ -137,23 +130,31 @@ func headerBreadcrumbs(app *state.AppState, short func() bool) core.Node {
 			app.SelectedProjID.Set(projectID)
 			app.OpenProjects(state.ProjectsTabList)
 		}
+		title := ws.Title
 		if !short() && project != ws.Title {
-			return ui.Breadcrumbs{TestID: "ws-breadcrumbs", Items: items, OnSelect: selectParent}
+			title = strings.Join(items, " / ")
 		}
-		// A single title stays legible when each part of a breadcrumb would be truncated.
 		open := core.NewSignal(cx, false)
-		var parents []core.Node
-		for i, title := range items[:len(items)-1] {
-			parents = append(parents, ui.MenuItem{Text: title, OnSelect: func() { open.Set(false); selectParent(i) }})
+		closeThen := func(run func()) func() {
+			return func() {
+				open.Set(false)
+				run()
+			}
 		}
+		menuItems := toolPaneItems(cx, app, paneMeta, closeThen)
+		for i, title := range items[:len(items)-1] {
+			menuItems = append(menuItems, ui.MenuItem{Text: title, OnSelect: closeThen(func() { selectParent(i) })})
+		}
+		menuItems = append(menuItems, ui.MenuSeparator{})
 		return ui.Menu{
-			Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
-			Label: ws.Title,
+			TestID: "ws-header-more",
+			Open:   open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
+			Label: ws.Title + ", " + locales.WorkspaceHeaderMore(cx),
 			Face: motion.MenuFace{TestID: "ws-breadcrumbs", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, Children: []core.Node{
-				core.Text{Content: ws.Title, MaxLines: 1, Style: core.Style{FontWeight: ui.Medium, FontSize: 13, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(ui.ColorsOf(cx).Text)},
+				core.Text{Content: title, MaxLines: 1, Style: core.Style{FontWeight: ui.Medium, FontSize: 13, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(ui.ColorsOf(cx).Text)},
 				ui.Icon(lucide.ChevronDown, 11, ui.ColorsOf(cx).Muted),
 			}},
-			Children: parents,
+			Children: append(menuItems, workspaceMenuItems(cx, app, closeThen)...),
 		}
 	})
 }
@@ -302,15 +303,8 @@ func toolTabs(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneKind)
 	}
 }
 
-// The Tools menu groups temporary panes with workspace actions.
-func headerMoreMenu(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneKind) (func() *core.SVG, func() string)) core.Node {
-	open := core.NewSignal(cx, false)
-	closeThen := func(run func()) func() {
-		return func() {
-			open.Set(false)
-			run()
-		}
-	}
+// The workspace name opens the available tools, parent locations and actions for this workspace.
+func toolPaneItems(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneKind) (func() *core.SVG, func() string), closeThen func(func()) func()) []core.Node {
 	items := make([]core.Node, 0, len(toolPanes)+16)
 	for _, k := range toolPanes {
 		kind := k
@@ -329,15 +323,7 @@ func headerMoreMenu(cx *core.Scope, app *state.AppState, paneMeta func(state.Pan
 		})
 	}
 	items = append(items, ui.MenuSeparator{})
-	menu := ui.Menu{
-		TestID:       "ws-header-more",
-		Open:         open.Get,
-		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
-		LabelFunc:    func() string { return locales.WorkspaceHeaderMore(cx) },
-		Face:         headerMenuFace(cx, "ws-tools-icon", lucide.LayoutGrid, nil, nil),
-		Children:     append(items, workspaceMenuItems(cx, app, closeThen)...),
-	}
-	return shellkit.IconTip(cx, "ws-tools-tip", func() string { return locales.WorkspaceTools(cx) }, open.Get, menu)
+	return items
 }
 
 // workspaceMenuItems are the workspace's less frequent actions, after the panes in the desktop header's ⋯ and the phone header's: its board status, external editors, labels, a new window, rename, archive, export, copy link, import session and tasks. closeThen closes the menu before an action runs.
@@ -570,47 +556,33 @@ func labelsSubmenu(cx *core.Scope, app *state.AppState, closeThen func(func()) f
 	}
 }
 
-// splitMenu is the header's ⧉ ▾: Review beside the main view, the most recent other agent beside it, or the split closed.
-func splitMenu(cx *core.Scope, app *state.AppState) core.Node {
-	open := core.NewSignal(cx, false)
-	closeThen := func(run func()) func() {
-		return func() {
-			open.Set(false)
-			run()
-		}
-	}
-	menu := ui.Menu{
-		Open:         open.Get,
-		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
-		LabelFunc:    func() string { return locales.WorkspaceSplitMenu(cx) },
-		Face:         headerMenuFace(cx, "btn-split-pane", lucide.Columns2, nil, func() bool { return app.SplitPane.Get() != "" }),
-		Children: []core.Node{
-			ui.MenuItem{
-				TestID:   "split-review",
-				TextFunc: func() string { return locales.PaneSplitReview(cx) },
-				Icon:     lucide.GitCompare,
-				Shortcut: app.Shell.ShortcutCombo("split.review"),
-				Checked:  func() bool { return app.SplitPane.Get() == state.PaneDiff },
-				OnSelect: closeThen(func() { app.ToggleReviewSplit() }),
-			},
-			ui.MenuItem{
-				TestID:   "split-agent",
-				TextFunc: func() string { return locales.AgentSplitToggle(cx) },
-				Icon:     lucide.Columns2,
-				Shortcut: app.Shell.ShortcutCombo("agent.split.toggle"),
-				Checked:  func() bool { return app.SplitPane.Get() == state.PaneAgentChat },
-				OnSelect: closeThen(app.ToggleAgentSplit),
-			},
-			ui.MenuSeparator{},
-			ui.MenuItem{
-				TestID:   "split-close",
-				TextFunc: func() string { return locales.PaneSplitClose(cx) },
-				Icon:     lucide.X,
-				Shortcut: app.Shell.ShortcutCombo("split.close"),
-				Disabled: func() bool { return app.SplitPane.Get() == "" },
-				OnSelect: closeThen(func() { app.CloseSplit() }),
-			},
+// Pane tabs offer the two splits that Kaji can host beside a conversation.
+func splitItems(cx *core.Scope, app *state.AppState) []core.Node {
+	return []core.Node{
+		ui.MenuItem{
+			TestID:   "split-review",
+			TextFunc: func() string { return locales.PaneSplitReview(cx) },
+			Icon:     lucide.GitCompare,
+			Shortcut: app.Shell.ShortcutCombo("split.review"),
+			Checked:  func() bool { return app.SplitPane.Get() == state.PaneDiff },
+			OnSelect: func() { app.ToggleReviewSplit() },
+		},
+		ui.MenuItem{
+			TestID:   "split-agent",
+			TextFunc: func() string { return locales.AgentSplitToggle(cx) },
+			Icon:     lucide.Columns2,
+			Shortcut: app.Shell.ShortcutCombo("agent.split.toggle"),
+			Checked:  func() bool { return app.SplitPane.Get() == state.PaneAgentChat },
+			OnSelect: app.ToggleAgentSplit,
+		},
+		ui.MenuSeparator{},
+		ui.MenuItem{
+			TestID:   "split-close",
+			TextFunc: func() string { return locales.PaneSplitClose(cx) },
+			Icon:     lucide.X,
+			Shortcut: app.Shell.ShortcutCombo("split.close"),
+			Disabled: func() bool { return app.SplitPane.Get() == "" },
+			OnSelect: func() { app.CloseSplit() },
 		},
 	}
-	return shellkit.IconTip(cx, "ws-split-tip", func() string { return locales.WorkspaceSplitMenu(cx) }, open.Get, menu)
 }
