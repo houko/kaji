@@ -24,6 +24,7 @@ func Design(t *testing.T) {
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("id:explorer-file-README.md", 5*time.Second)
 	app.Press("id:explorer-file-README.md")
 	app.WaitFor("id:editor-markdown-preview", 5*time.Second)
 	fixture.ShowDocument(app, "design")
@@ -163,7 +164,7 @@ func DesignCompact(t *testing.T) {
 		app.Screenshot("design-compact")
 	}
 
-	app.Press("id:design-format")
+	app.WaitFor("id:design-slides", 3*time.Second)
 	app.Press("id:design-slides")
 	app.Type("id:design-brief", "周末海岸徒步指南")
 	app.Press("id:design-submit")
