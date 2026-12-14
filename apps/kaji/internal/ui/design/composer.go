@@ -62,10 +62,7 @@ func compose(cx *core.Scope, app *state.AppState, d *state.DesignDraft, source s
 						if source != "" {
 							return styleSelector(cx, d)
 						}
-						if !wide.Get() {
-							return formatSelector(cx, d)
-						}
-						return formats(cx, d)
+						return formats(cx, d, !wide.Get())
 					}),
 					core.View{Style: core.Style{FlexGrow: 1}},
 					core.Show{When: func() bool { return source != "" && wide.Get() }, Then: func(cx *core.Scope) core.Node { return agentIdentity(cx, app) }},
@@ -82,11 +79,16 @@ func compose(cx *core.Scope, app *state.AppState, d *state.DesignDraft, source s
 	}
 }
 
-func formats(cx *core.Scope, d *state.DesignDraft) core.Node {
+func formats(cx *core.Scope, d *state.DesignDraft, compact bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	option := func(key string, icon func() *core.SVG, label func(*core.Scope) string) core.Node {
 		active := func() bool { return d.Kind.Get() == key }
 		text := func() string { return label(cx) }
+		labelNode := core.Text{ContentFunc: text, Style: core.Style{FontWeight: ui.Medium, FontSize: 12.5}}
+		content := []core.Node{ui.Icon(icon, 14, ui.Inherited), labelNode}
+		if compact {
+			content = []core.Node{labelNode}
+		}
 		return motion.Button{
 			TestID: "design-" + key, LabelFunc: text, Selected: active, OnPress: func(core.PressEvent) { d.Kind.Set(key) },
 			Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignCenter, CornerRadius: 7, Padding: core.Symmetric(7, 10)},
@@ -96,24 +98,13 @@ func formats(cx *core.Scope, d *state.DesignDraft) core.Node {
 				}
 				return core.Style{Color: colors.Muted()}
 			},
-			Children: []core.Node{ui.Icon(icon, 14, ui.Inherited), core.Text{ContentFunc: text, Style: core.Style{FontWeight: ui.Medium, FontSize: 12.5}}},
+			Children: content,
 		}
 	}
 	return core.View{TestID: "design-format", Style: core.Style{Direction: core.Row, CornerRadius: 10, Padding: core.All(3), Gap: 2},
 		StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} },
 		Children:  []core.Node{option(design.Web, lucide.PanelTop, locales.DesignWeb), option(design.App, lucide.Smartphone, locales.DesignApp), option(design.Slides, lucide.Presentation, locales.DesignSlides)},
 	}
-}
-
-func formatSelector(cx *core.Scope, d *state.DesignDraft) core.Node {
-	return ui.Select[string]{TestID: "design-format", Value: d.Kind.Get, OnChange: d.Kind.Set, LabelFunc: func() string { return locales.DesignFormat(cx) },
-		OptionsFunc: func() []ui.Option[string] {
-			return []ui.Option[string]{
-				{Value: design.Web, Label: locales.DesignWeb(cx), TestID: "design-web"},
-				{Value: design.App, Label: locales.DesignApp(cx), TestID: "design-app"},
-				{Value: design.Slides, Label: locales.DesignSlides(cx), TestID: "design-slides"},
-			}
-		}}
 }
 
 func styleSelector(cx *core.Scope, d *state.DesignDraft) core.Node {

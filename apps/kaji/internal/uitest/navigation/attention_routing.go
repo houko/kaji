@@ -27,11 +27,11 @@ func OpenAttention(t *testing.T) {
 	// onImplDiff puts the user where the sibling's request finds them: the first agent selected, on the Diff pane.
 	onImplDiff := func() {
 		t.Helper()
-		app.Press("id:tab-chat")
+		fixture.ShowDocument(app, "chat")
 		app.WaitFor("id:pane-chat", 3*time.Second)
 		app.Press("id:agent-tab-" + impl.ID)
 		app.WaitFor("id:agent-conversation >> text:/Analysis for/ >> nth=0", 3*time.Second)
-		app.Press("id:tab-diff")
+		fixture.ShowDocument(app, "diff")
 		app.WaitFor("id:pane-diff", 3*time.Second)
 	}
 	// landsOnCard asserts the sibling's chat is on screen with its permission card.
@@ -97,7 +97,7 @@ func OpenAttention(t *testing.T) {
 	app.WaitFor("id:chat-more", 3*time.Second)
 
 	// 4. The row's menu references the agent and opens the split; the row dragged onto the chat's edge opens the split as well.
-	app.Press("id:tab-chat")
+	fixture.ShowDocument(app, "chat")
 	app.WaitFor("id:pane-chat", 3*time.Second)
 	app.RightClick("id:ws-row-" + wsID)
 	app.WaitFor("id:ws-menu-reference-"+wsID, 3*time.Second)

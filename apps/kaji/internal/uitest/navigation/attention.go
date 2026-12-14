@@ -59,7 +59,7 @@ func AttentionVisualAcceptance(t *testing.T) {
 	})
 
 	// Coming back to the agent reads it again.
-	app.Press("id:tab-chat")
+	fixture.ShowDocument(app, "chat")
 	app.WaitUntil(5*time.Second, func() bool { return !fixture.AgentAttention(t, cl, agentID).AttentionRequired })
 	app.Press("id:explorer-file-README.md")
 	app.WaitFor("id:pane-editor", 3*time.Second)

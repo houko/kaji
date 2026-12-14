@@ -180,12 +180,7 @@ func (sh *ShellUIState) restoreWorkspaceSession(wsID string) {
 	layouts := core.Untracked(app.Scope, sh.WorkspaceLayouts.Get)
 	l, ok := layouts[sh.layoutKey(wsID)]
 	if !ok {
-		app.OpenToolPanes.Set(nil)
-		app.ActivePane.Set(PaneChat)
-		app.SplitPane.Set("")
-		app.SideChatID.Set("")
-		app.SplitAgentID.Set("")
-		app.SplitRatio.Set(0)
+		sh.applyPanes(WorkspaceLayout{})
 		return
 	}
 	sh.applyPanes(l)
@@ -196,14 +191,14 @@ func (sh *ShellUIState) restoreWorkspaceSession(wsID string) {
 
 func (sh *ShellUIState) applyPanes(l WorkspaceLayout) {
 	// A layout saved before tool panes were tracked has them only as the shown panes.
-	// Replay saved tabs through the current tool list so formerly temporary panes cannot appear twice.
+	// Restore only supported documents, retaining the first occurrence of each tab.
 	tools := withShownToolPanes(nil, l.ToolPanes...)
-	sh.app.OpenToolPanes.Set(withShownToolPanes(tools, l.ActivePane, l.SplitPane))
+
 	active := l.ActivePane
 	if active == "" {
 		active = PaneChat
 	}
-	sh.app.ActivePane.Set(active)
+
 	split := l.SplitPane
 	// A side chat archived or deleted while the workspace was away leaves nothing to show.
 	if split == PaneSideChat && !sh.liveSideChat(l.SideChat) {
@@ -220,7 +215,12 @@ func (sh *ShellUIState) applyPanes(l WorkspaceLayout) {
 	} else {
 		sh.app.SplitAgentID.Set("")
 	}
-	sh.app.SplitPane.Set(split)
+	// Publish the three signals together so the previous workspace’s split can never be reopened in this one.
+	sh.app.Scope.Batch(func() {
+		sh.app.ActivePane.Set(active)
+		sh.app.SplitPane.Set(split)
+		sh.app.OpenToolPanes.Set(withShownToolPanes(tools, active, split))
+	})
 	if split == PaneSideChat {
 		sh.app.SideChatID.Set(l.SideChat)
 		sh.app.LoadTimeline(l.SideChat)
@@ -297,12 +297,12 @@ func (sh *ShellUIState) preferredAgent(wsID string) string {
 	return ""
 }
 
-// --- Pinned panes and temporary tools ---
+// --- Workspace document tabs ---
 
 // ToolPane reports whether the workspace shows k as a closable tab once opened.
 func ToolPane(k PaneKind) bool {
 	switch k {
-	case PaneTerminal, PaneEditor, PaneBrowser, PaneScripts:
+	case PaneDesign, PaneDiff, PaneGit, PaneTerminal, PaneEditor, PaneBrowser, PaneScripts:
 		return true
 	}
 	return false
@@ -319,7 +319,7 @@ func withShownToolPanes(open []PaneKind, shown ...PaneKind) []PaneKind {
 	return next
 }
 
-// watchToolPanes opens a tool pane's tab as it shows, in the main view or the split, whichever way it was opened: the Tools menu, a key, the command center or a link.
+// watchToolPanes opens a tool pane's tab as it shows, in the main view or the split, whichever way it was opened: the new-tab menu, a key, the command center or a link.
 func (sh *ShellUIState) watchToolPanes(cx *core.Scope) {
 	app := sh.app
 	cx.Effect(func() {

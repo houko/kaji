@@ -145,7 +145,7 @@ func WorkspaceMuteLabels(t *testing.T) {
 	app.Press("id:ws-row-" + pay.ID)
 	app.WaitFor("id:ws-header-tint", 5*time.Second)
 	// Show the diff rather than the chat, whose demo reply names the host's temp directory.
-	app.Press("id:tab-diff")
+	fixture.ShowDocument(app, "diff")
 	app.WaitFor("id:pane-diff", 3*time.Second)
 	app.Screenshot("mute-05-tinted-header")
 

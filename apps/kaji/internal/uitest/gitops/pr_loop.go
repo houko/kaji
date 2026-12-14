@@ -117,7 +117,7 @@ func PRLoopVisualAcceptance(t *testing.T) {
 	fixture.RunGitT(t, demoDir, "push", "origin", "main")
 
 	// A feature branch with one commit, so its pull request has activity and branch mode has a diff to review.
-	app.Press("id:tab-git")
+	fixture.ShowDocument(app, "git")
 	app.WaitFor("id:pane-git", 3*time.Second)
 	app.Press("id:git-new-branch-btn")
 	app.Type("id:git-new-branch-input", "feat/pr-demo")
@@ -165,7 +165,7 @@ func PRLoopVisualAcceptance(t *testing.T) {
 	waitForPRLoopRequest(t, stateDir, "unresolveReviewThread")
 
 	// Review form, in the PR pane's activity: a change request with a summary.
-	app.Press("id:tab-git")
+	fixture.ShowDocument(app, "git")
 	app.WaitFor("id:pane-git", 3*time.Second)
 	app.Press("id:btn-git-pr-activity")
 	app.WaitFor("id:git-pr-activity", 3*time.Second)
@@ -185,7 +185,7 @@ func PRLoopVisualAcceptance(t *testing.T) {
 	}
 
 	// Hand a thread to the agent from the comment column; the agent's answer links the PR to its tab.
-	app.Press("id:tab-diff")
+	fixture.ShowDocument(app, "diff")
 	app.WaitFor("id:review-comment-PRRT_2", 5*time.Second)
 	app.ScrollIntoView("id:btn-pr-thread-agent-PRRT_2")
 	app.Settle()
@@ -202,7 +202,7 @@ func PRLoopVisualAcceptance(t *testing.T) {
 	app.Screenshot("pr-loop/agent-pr-badge")
 
 	// Branch mode: inline diff comments go to the pull request as one review.
-	app.Press("id:tab-diff")
+	fixture.ShowDocument(app, "diff")
 	app.WaitFor("id:pane-diff", 3*time.Second)
 	app.Press("id:diff-mode-select")
 	app.Press("id:diff-scope-branch_base")

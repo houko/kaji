@@ -329,7 +329,7 @@ func WorkspaceShellVisual(t *testing.T) {
 	app.WaitForGone("id:ws-menu-tab-"+created.Workspace.ID, 3*time.Second)
 	app.Key("escape")
 	app.WaitForGone("id:ws-menu-rename-"+created.Workspace.ID, 3*time.Second)
-	app.Press("id:tab-chat")
+	fixture.ShowDocument(app, "chat")
 	app.Settle()
 	app.Screenshot("workspace-shell/after-sidebar")
 
@@ -366,7 +366,7 @@ func WorkspaceShellVisual(t *testing.T) {
 	app.Screenshot("workspace-shell/after-command-center")
 	app.Key("escape")
 	app.WaitForGone("id:command-center-palette", 2*time.Second)
-	app.Press("id:tab-chat")
+	fixture.ShowDocument(app, "chat")
 	app.Key("mod+p")
 	app.WaitFor("id:command-center-palette", 3*time.Second)
 	app.Type("id:command-center-palette >> role:textbox", "notes")

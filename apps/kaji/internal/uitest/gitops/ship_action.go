@@ -95,14 +95,14 @@ func ShipPrimaryAction(t *testing.T) {
 	}
 
 	// 1. The Diff pane has no commit row of its own; with changes on a feature branch without a PR, the button is Commit, push & PR.
-	app.Press("id:tab-diff")
+	fixture.ShowDocument(app, "diff")
 	app.WaitFor("id:diff-file-greet.go", 10*time.Second)
 	if app.Exists("id:diff-commit-msg") {
 		t.Fatal("the Diff pane should not keep a commit row")
 	}
 	app.Settle()
 	app.Screenshot("ship/after-diff-pane")
-	app.Press("id:tab-git")
+	fixture.ShowDocument(app, "git")
 	app.WaitFor("id:pane-git", 3*time.Second)
 	app.WaitFor("id:ship-primary >> text:Commit, push & PR", 10*time.Second)
 	app.Settle()
@@ -149,8 +149,8 @@ func ShipPrimaryAction(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := fixture.ShipGitOutput(t, cwd, "rev-parse", "origin/main")
-	app.Press("id:tab-diff")
-	app.Press("id:tab-git")
+	fixture.ShowDocument(app, "diff")
+	fixture.ShowDocument(app, "git")
 	app.WaitFor("id:ship-primary >> text:Commit & push", 15*time.Second)
 	app.Press("id:ship-primary")
 	app.WaitFor("id:ship-confirm", 3*time.Second)
@@ -179,8 +179,8 @@ func ShipPrimaryAction(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	app.Press("id:tab-diff")
-	app.Press("id:tab-git")
+	fixture.ShowDocument(app, "diff")
+	fixture.ShowDocument(app, "git")
 	app.WaitFor("id:ship-primary >> text:Commit & push", 15*time.Second)
 	app.Press("id:ship-menu")
 	app.WaitFor("id:ship-menu-commit", 3*time.Second)

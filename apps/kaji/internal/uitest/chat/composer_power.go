@@ -62,7 +62,7 @@ func ComposerPowerTools(t *testing.T) {
 	app.Clear("id:agent-composer")
 
 	// 3. Start in background: the agent is created and started while the composer stays on a fresh new-agent draft.
-	app.Press("id:btn-new-agent")
+	fixture.NewAgentDraft(app)
 	waitComposer("")
 	app.Type("id:agent-composer", "Background task: list the TODO comments")
 	app.Focus("id:agent-composer-input")
@@ -159,7 +159,7 @@ func ComposerPromptLinks(t *testing.T) {
 	app.Press("id:replace-draft-confirm")
 	waitComposer("Also check CI")
 	app.Clear("id:agent-composer")
-	app.Press("id:btn-new-agent")
+	fixture.NewAgentDraft(app)
 	waitComposer("")
 
 	// A new-agent link prefills the draft without sending it, stripped of a hidden character; an unknown provider leaves the composer's own. The link opens once: a second handling would offer its draft again after it is cleared below.

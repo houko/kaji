@@ -399,7 +399,7 @@ func MotionIsolation(t *testing.T) {
 	app.WaitFor("id:sidebar-empty-demo", 5*time.Second)
 	app.Press("id:sidebar-empty-demo")
 	app.WaitFor("text:Analysis for", 6*time.Second)
-	app.Press("id:btn-new-agent")
+	fixture.NewAgentDraft(app)
 	app.WaitForGone("text:Analysis for", 5*time.Second)
 	app.Advance(350 * time.Millisecond)
 	if fixture.Headless() {
@@ -414,7 +414,7 @@ func MotionIsolation(t *testing.T) {
 		if app.LayoutAnimation != nil {
 			t.Error("tracking a hidden workspace tab animated the whole window")
 		}
-		app.Press("id:tab-chat")
+		fixture.ShowDocument(app, "chat")
 		app.Advance(300 * time.Millisecond)
 	}
 	app.Press("id:nav-fleet")
@@ -427,7 +427,7 @@ func MotionIsolation(t *testing.T) {
 	}
 	app.Advance(300 * time.Millisecond)
 	app.Post(func() { st.ActiveNav.Set(state.NavWorkspace) })
-	app.WaitFor("id:tab-design", 3*time.Second)
+	app.WaitFor("id:ws-new-tab", 3*time.Second)
 	app.Advance(350 * time.Millisecond)
 	app.Post(func() {
 		st.ActivePane.Set(state.PaneDesign)
@@ -475,7 +475,7 @@ func PaneNavigation(t *testing.T) {
 	if fixture.Headless() && len(get().Agents.GetUntracked()) != 0 {
 		t.Fatal("creating a design launched an agent with the hidden prompt")
 	}
-	app.Press("id:tab-chat")
+	fixture.ShowDocument(app, "chat")
 	app.Press("id:nav-home")
 	app.Press("id:home-design")
 	app.WaitFor("id:design-brief", 3*time.Second)
@@ -558,9 +558,9 @@ func DesktopNavigation(t *testing.T) {
 	capture("ide-home")
 	app.Press("id:sidebar-empty-demo")
 	app.WaitFor("text:Analysis for", 8*time.Second)
-	app.Press("id:btn-new-agent")
+	fixture.NewAgentDraft(app)
 	app.WaitForGone("text:Analysis for", 5*time.Second)
-	app.Press("id:tab-design")
+	fixture.ShowDocument(app, "design")
 	app.WaitFor("id:design-brief", 5*time.Second)
 	capture("ide-design")
 	app.Key("mod+k")
@@ -595,7 +595,7 @@ func DesktopNavigation(t *testing.T) {
 	app.WaitFor("text:Analysis for", 5*time.Second)
 	app.Press("id:nav-back")
 	app.WaitFor("id:design-brief", 3*time.Second)
-	app.Press("id:tab-chat")
+	fixture.ShowDocument(app, "chat")
 	app.Press("id:rail-terminal")
 	app.WaitFor("id:terminal-dock >> id:btn-kill-terminal", 10*time.Second)
 	app.WaitFor("id:pane-chat", 3*time.Second)

@@ -260,7 +260,7 @@ func ChatUXVisualAcceptance(t *testing.T) {
 
 	// 6. Each agent keeps its own draft: a new-agent draft starts empty and the agent's text comes back.
 	app.Type("id:agent-composer", "draft for the demo agent")
-	app.Press("id:btn-new-agent")
+	fixture.NewAgentDraft(app)
 	waitComposer("")
 	app.Settle()
 	app.Screenshot("chat-ux/07-new-agent-draft")

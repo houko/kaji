@@ -507,25 +507,26 @@ func toolbarShipMenu(cx *core.Scope, menu ui.Menu, synced func() bool) core.Node
 		return locales.ShipMore(cx)
 	}
 	menu.LabelFunc = label
-	menu.Trigger = ui.Button{
-		Variant: ui.ButtonGhost, Size: ui.SizeSmall, Side: 28, IconSize: 16,
-		Icon: func() *core.SVG {
-			if synced() {
-				return lucide.CircleCheck()
-			}
-			return lucide.ChevronDown()
-		},
-		Tint: func() core.Color {
-			if synced() {
-				return theme.StatusSuccess(cx.Dark())
-			}
-			return colors.Muted()
-		},
-	}
 	open := core.NewSignal(cx, false)
 	menu.Open = open.Get
 	menu.OnOpenChange = func(v bool, _ base.Reason) { open.Set(v) }
-	return shellkit.IconTip(cx, "ship-menu-tip", label, open.Get, menu)
+	icon := func() *core.SVG {
+		if synced() {
+			return lucide.CircleCheck()
+		}
+		return lucide.ChevronDown()
+	}
+	tint := func() core.Color {
+		if synced() {
+			return theme.StatusSuccess(cx.Dark())
+		}
+		return colors.Muted()
+	}
+	menu.Face = shellkit.IconTip(cx, "ship-menu-tip", label, open.Get, motion.MenuFace{
+		Style:    core.Style{Width: core.Pt(28), Height: core.Pt(28), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
+		Children: []core.Node{ui.Icon(icon, 16, tint)},
+	})
+	return menu
 }
 
 // shipConfirmTarget is what a confirmed step acts on: the change request and the branch it merges into, or the branch and where it goes.

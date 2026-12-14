@@ -92,7 +92,7 @@ func SecretsRedactionVisual(t *testing.T) {
 	if _, err := cl.WaitForFinish(ctx, ag.ID, 20000); err != nil {
 		t.Fatal(err)
 	}
-	app.Press("id:tab-chat")
+	fixture.ShowDocument(app, "chat")
 	app.WaitFor("id:agent-tab-"+ag.ID, 5*time.Second)
 	app.Press("id:agent-tab-" + ag.ID)
 	app.WaitFor("id:redacted-chip-DEMO_TOKEN", 10*time.Second)

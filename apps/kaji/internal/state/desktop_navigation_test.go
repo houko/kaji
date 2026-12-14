@@ -98,3 +98,24 @@ func TestHistorySkipsClosedFilesAndTerminals(t *testing.T) {
 		t.Fatal("history would reopen an archived workspace")
 	}
 }
+
+func TestTerminalListCannotUndoNewerEvents(t *testing.T) {
+	s := newPaneTestState(t)
+	s.Terminals = core.NewSignalFunc(s.Scope, []protocol.TerminalInfo(nil), nil)
+	s.ActiveTerminalID = core.NewSignal(s.Scope, "")
+	before := s.terminalRevision
+	s.upsertTerminal(protocol.TerminalInfo{ID: "new", WorkspaceID: "ws-1"})
+	s.applyTerminalList(before, nil)
+	if entries := s.Terminals.GetUntracked(); len(entries) != 1 || entries[0].ID != "new" {
+		t.Fatalf("stale empty response removed the new shell: %v", entries)
+	}
+	s.applyTerminalList(s.terminalRevision, []protocol.TerminalInfo{{ID: "other", WorkspaceID: "ws-1"}})
+	if s.ActiveTerminalID.GetUntracked() != "other" {
+		t.Fatal("fresh response did not select its terminal")
+	}
+	s.SelectedWorkspaceID.Set("ws-2")
+	s.activateAttachedTerminal(protocol.TerminalInfo{ID: "late", WorkspaceID: "ws-1"})
+	if s.ActiveTerminalID.GetUntracked() == "late" {
+		t.Fatal("delayed terminal attachment changed workspaces")
+	}
+}

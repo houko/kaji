@@ -5,6 +5,7 @@ package workspaces
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -18,7 +19,7 @@ import (
 	"github.com/yldm/kaji/packages/protocol"
 )
 
-// WorkspaceHeader covers the one-row workspace header: Chat, Review and PR are its only segments, a tool pane opens as a closable tab, the pane keys sit on mod+alt+1..7 beside the Review and Terminal toggles, mod+g runs Ship's primary action, mod+\ and mod+w open and close the Review split, the attention slot stays above the composer on Review, the Explorer keeps Files and Ports with a Changes line, and the workspace tab row shows only once the setting is on.
+// WorkspaceHeader covers the single-row location bar, document strip, keyboard navigation, split actions, explorer, and attention while reviewing.
 func WorkspaceHeader(t *testing.T) {
 	app, cl, agent := fixture.StartApprovalsTestApp(t, fixture.FocusingViews())
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -36,24 +37,35 @@ func WorkspaceHeader(t *testing.T) {
 	if header.Size.Height > 52 {
 		t.Fatalf("header is %v pt tall, want one row", header.Size.Height)
 	}
-	for _, id := range []string{"btn-toggle-sidebar", "ws-breadcrumbs", "btn-branch-switcher", "ws-header-status", "ship-action", "ws-pane-segments", "ws-header-more"} {
+	for _, id := range []string{"btn-toggle-sidebar", "ws-breadcrumbs", "btn-branch-switcher", "ws-header-status", "ship-action", "ws-header-more"} {
 		f := app.Find("id:ws-header >> id:" + id).WindowFrame()
 		if mid := f.Origin.Y + f.Size.Height/2; mid < header.Origin.Y || mid > header.Origin.Y+header.Size.Height {
 			t.Fatalf("%s is outside the header's row: %+v in %+v", id, f, header)
 		}
 	}
 
-	// 2. Design is always available beside Chat, Review and PR.
-	for _, seg := range []string{"tab-chat", "tab-design", "tab-diff", "tab-git"} {
-		app.WaitFor("id:ws-pane-segments >> id:"+seg, 3*time.Second)
+	// 2. The central strip owns the agents and the documents. The workspace menu never doubles as a tool picker.
+	app.WaitFor("id:workspace-documents >> id:agent-tab-"+agent.ID, 3*time.Second)
+	if app.Exists("id:ws-header >> id:workspace-documents") {
+		t.Fatal("documents inside title bar")
 	}
-	app.WaitFor("id:tab-diff >> text:Review", 3*time.Second)
-	app.WaitFor("id:tab-git >> text:PR", 3*time.Second)
-	for _, tool := range []string{"terminal", "editor", "browser", "scripts"} {
-		if app.Exists("id:tab-" + tool) {
-			t.Fatalf("the %s pane is a segment before it was opened", tool)
+	for _, kind := range []string{"design", "diff", "git", "terminal", "editor", "browser", "scripts"} {
+		if app.Exists("id:tab-" + kind) {
+			t.Fatalf("unopened %s took a tab", kind)
 		}
 	}
+	app.Press("id:ws-header-more")
+	app.WaitFor("id:ws-more-rename", 3*time.Second)
+	if app.Exists("id:ws-more-pane-terminal") {
+		t.Fatal("workspace menu still contains tools")
+	}
+	app.Key("escape")
+	app.WaitForGone("id:ws-more-rename", 3*time.Second)
+	app.Press("id:ws-new-tab")
+	app.WaitFor("id:ws-more-pane-diff >> text:Review", 3*time.Second)
+	app.WaitFor("id:ws-more-pane-git >> text:PR", 3*time.Second)
+	app.Key("escape")
+	app.WaitForGone("id:ws-more-pane-diff", 3*time.Second)
 	app.Settle()
 	app.Screenshot("ws-header/after")
 
@@ -70,17 +82,13 @@ func WorkspaceHeader(t *testing.T) {
 	app.Screenshot("explorer/after")
 	app.Press("id:explorer-changes-link")
 	app.WaitFor("id:pane-diff", 3*time.Second)
-	app.Press("id:tab-chat")
+	app.Press("id:agent-tab-" + agent.ID)
 	app.WaitFor("id:pane-chat", 3*time.Second)
 
 	// 3. mod+j opens the terminal as a temporary tab; closing the tab removes it and goes back to the chat.
 	app.Key("mod+j")
 	app.WaitFor("id:pane-terminal", 5*time.Second)
-	// Its tab sits after the segments, not among them.
-	app.WaitFor("id:tab-terminal", 3*time.Second)
-	if app.Exists("id:ws-pane-segments >> id:tab-terminal") {
-		t.Fatal("the terminal became a segment")
-	}
+	app.WaitFor("id:workspace-documents >> id:tab-terminal", 3*time.Second)
 	app.Press("id:tab-close-terminal")
 	app.WaitForGone("id:tab-terminal", 3*time.Second)
 	app.WaitForGone("id:pane-terminal", 3*time.Second)
@@ -116,7 +124,7 @@ func WorkspaceHeader(t *testing.T) {
 	app.WaitForGone("id:split-pane-host", 3*time.Second)
 
 	// 7. A permission request while Review shows lands in the attention slot above the composer, which stays under every pane.
-	app.Press("id:tab-diff")
+	fixture.ShowDocument(app, "diff")
 	app.WaitFor("id:pane-diff", 3*time.Second)
 	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: agent.ID, Text: "Run shell verification with permission"}); err != nil {
 		t.Fatal(err)
@@ -144,8 +152,8 @@ func WorkspaceHeader(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(cwd, "README.md"), []byte("# Kaji Demo\n\nShipped with a key.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	app.Press("id:tab-git")
-	app.Press("id:tab-diff")
+	fixture.ShowDocument(app, "git")
+	fixture.ShowDocument(app, "diff")
 	app.WaitFor("id:ship-primary >> text:Commit & push", 15*time.Second)
 	app.Key("mod+g")
 	app.WaitFor("id:ship-confirm", 3*time.Second)
@@ -221,7 +229,7 @@ func WorkspaceStatusBar(t *testing.T) {
 	if app.Exists("id:workspace-mirror-bar") {
 		t.Fatal("the mirror shows beside the setup instead of behind +1")
 	}
-	app.Press("id:tab-diff")
+	fixture.ShowDocument(app, "diff")
 	app.WaitFor("id:pane-diff", 3*time.Second)
 	app.Settle()
 	app.Screenshot("ws-header/after-status-bar")
@@ -253,25 +261,31 @@ func SyncedToolbar(t *testing.T) {
 	app.Type("id:new-ws-path", repo)
 	app.Type("id:new-ws-title", "Atlas")
 	app.Press("id:new-ws-submit")
+	app.WaitForGone("id:new-workspace-dialog", 10*time.Second)
 	app.WaitFor("id:btn-branch-switcher >> text:main", 10*time.Second)
 	app.WaitFor("id:ship-menu", 5*time.Second)
 	app.Settle()
 	if !fixture.Headless() {
 		app.Screenshot("toolbar-synced")
 	}
-	tabs := app.Find("id:ws-pane-segments").WindowFrame()
-	rail := app.Find("id:right-tool-stripe").WindowFrame()
-	if tabs.Origin.X+tabs.Size.Width > rail.Origin.X-100 {
-		t.Fatalf("workspace tabs crowd the tool window controls: %+v rail %+v", tabs, rail)
-	}
 	if app.Exists("id:ship-primary") || app.Exists("id:ship-reason") {
 		t.Error("a synced branch still shows a disabled push or redundant status")
 	}
 	for range 2 {
 		app.Press("id:ship-menu")
+		app.WaitFor("id:ship-menu-push", 3*time.Second)
 		app.WaitFor("id:ship-menu-push >> text:已是最新", 3*time.Second)
 		app.Key("escape")
 		app.WaitForGone("id:ship-menu-push", 3*time.Second)
+	}
+	for _, width := range []int{1024, 1280, 1440} {
+		app.Resize(core.Points(width), 900)
+		app.Advance(350 * time.Millisecond)
+		app.Settle()
+		checkPaneBounds(t, app)
+		if !fixture.Headless() {
+			app.Screenshot(fmt.Sprintf("workbench-%d", width))
+		}
 	}
 	app.Resize(1024, 760)
 	app.Settle()
@@ -285,13 +299,13 @@ func SyncedToolbar(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("# Atlas"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	app.Press("id:tab-git")
-	app.Press("id:tab-diff")
+	fixture.ShowDocument(app, "git")
+	fixture.ShowDocument(app, "diff")
 	app.WaitFor("id:ws-header >> id:ship-primary >> text:提交并推送", 10*time.Second)
 	checkPaneBounds(t, app)
 	fixture.RunGitT(t, repo, "switch", "-c", "feature/a-long-name-to-check-the-toolbar-on-a-narrow-screen")
-	app.Press("id:tab-git")
-	app.Press("id:tab-chat")
+	fixture.ShowDocument(app, "git")
+	fixture.ShowDocument(app, "chat")
 	app.WaitFor("id:btn-branch-switcher >> text:/feature/", 10*time.Second)
 	app.Resize(640, 760)
 	app.Settle()

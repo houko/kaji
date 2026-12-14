@@ -1,0 +1,229 @@
+package workspace
+
+import (
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// The strip belongs to the main panel. A split and the file explorer have their own controls.
+func documentTabs(cx *core.Scope, app *state.AppState, compact func() bool, c *agentConversation) core.Node {
+	return core.Show{When: func() bool { return !compact() }, Then: func(cx *core.Scope) core.Node {
+		return conversationTabs(cx, app, compact, c, false)
+	}}
+}
+
+func conversationTabs(cx *core.Scope, app *state.AppState, compact func() bool, c *agentConversation, phone bool) core.Node {
+	colors := ui.ColorsOf(cx)
+	tabs := []core.Node{agentTabs(cx, app, phone)}
+	var add core.Node
+	if phone {
+		add = motion.IconButton{TestID: "btn-new-agent", Icon: lucide.Plus, Size: 24, LabelFunc: func() string { return locales.AgentNew(cx) }, OnPress: app.StartNewAgentDraft}
+	} else {
+		// An active agent already owns a tab. Keep the draft reachable when no agent is selected.
+		tabs = append(tabs, core.Show{When: func() bool { return app.SelectedAgent() == nil }, Then: func(cx *core.Scope) core.Node {
+			return documentTab(cx, app, state.PaneChat)
+		}}, core.Each(app.OpenToolPanes.Get, func(k state.PaneKind) string { return string(k) }, func(cx *core.Scope, item func() state.PaneKind, _ func() int) core.Node {
+			return documentTab(cx, app, item())
+		}))
+		add = newDocumentMenu(cx, app)
+	}
+	return core.View{
+		TestID:    "workspace-documents",
+		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinWidth: core.Pt(0), Height: core.Pt(36), FlexShrink: core.NoShrink, Padding: core.Symmetric(0, 5), Borders: core.Edges{Bottom: 1}, Gap: 3},
+		StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
+		Children: []core.Node{
+			core.Scroll{Horizontal: true, Style: core.Style{MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, Children: []core.Node{
+				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2}, Children: tabs},
+			}},
+			add,
+			core.View{Style: core.Style{FlexGrow: 1}},
+			core.Show{When: func() bool { return app.ActivePane.Get() == state.PaneChat && app.SelectedAgent() != nil }, Then: func(cx *core.Scope) core.Node {
+				rewind := func() {
+					if row, ok := lastPromptRow(c.Timeline.GetUntracked()); ok {
+						app.RewindTargetRow.Set(&row)
+					}
+				}
+				return chatHeader(cx, app, compact, c.conv, rewind, c.View.Get)
+			}},
+		},
+	}
+}
+
+func documentLabel(cx *core.Scope, app *state.AppState, k state.PaneKind) func() string {
+	if k == state.PaneGit {
+		return func() string {
+			if st := app.CheckoutStatus.Get(); st != nil && st.PullRequest != nil {
+				return changeRequestRef(st.PullRequest.Forge, st.PullRequest.Number)
+			}
+			return changeRequestAbbrev(app)
+		}
+	}
+	_, label := shellkit.PaneMeta(cx, k)
+	return label
+}
+
+func documentTab(cx *core.Scope, app *state.AppState, k state.PaneKind) core.Node {
+	colors := ui.ColorsOf(cx)
+	label := documentLabel(cx, app, k)
+	active := func() bool { return app.ActivePane.Get() == k }
+	body := motion.Button{
+		TestID: "tab-" + string(k), Selected: active, LabelFunc: label,
+		Tooltip: ui.Textf(shortcuts.Tooltip(cx, app, "pane."+string(k)), 12, ui.Regular, colors.Text),
+		OnPress: func(core.PressEvent) { app.OpenPane(k) },
+		Style:   core.Style{Padding: core.Symmetric(6, 8)},
+		StyleFunc: func() core.Style {
+			if active() {
+				return core.Style{Color: colors.Text()}
+			}
+			return core.Style{Color: colors.Muted()}
+		},
+		Children: []core.Node{core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 12.5}}},
+	}
+	children := []core.Node{ui.ContextMenu{Trigger: body, Children: splitItems(cx, app)}}
+	if k != state.PaneChat {
+		children = append(children, motion.IconButton{TestID: "tab-close-" + string(k), Icon: lucide.X, Size: 18,
+			LabelFunc: func() string { return locales.PaneCloseTab(cx) + " " + label() },
+			OnPress:   func() { app.Shell.CloseToolPane(k) }})
+	}
+	return tabFrame(cx, active, children...)
+}
+
+func tabFrame(cx *core.Scope, active func() bool, children ...core.Node) core.Node {
+	colors := ui.ColorsOf(cx)
+	ref := &core.Ref{}
+	selected := core.NewMemo(cx, active)
+	cx.Effect(func() {
+		if selected.Get() {
+			cx.Post(func() {
+				if selected.GetUntracked() {
+					ref.Reveal(core.RevealOptions{})
+				}
+			})
+		}
+	})
+	return core.View{Ref: ref, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(35), Padding: core.Edges{Right: 3, Top: 2}, Borders: core.Edges{Bottom: 2}, FlexShrink: core.NoShrink},
+		StyleFunc: func() core.Style {
+			line := core.Transparent
+			if selected.Get() {
+				line = colors.Accent()
+			}
+			return core.Style{BorderColors: core.EdgeColors{Bottom: line}}
+		}, Children: children}
+}
+
+func newDocumentMenu(cx *core.Scope, app *state.AppState) core.Node {
+	open := core.NewSignal(cx, false)
+	items := []core.Node{ui.MenuItem{
+		TestID: "btn-new-agent", TextFunc: func() string { return locales.AgentNew(cx) }, Icon: lucide.MessageSquare,
+		OnSelect: func() { open.Set(false); app.StartNewAgentDraft(); app.OpenPane(state.PaneChat) },
+	}}
+	items = append(items, core.Show{When: func() bool { return app.ActivePane.Get() != state.PaneChat }, Then: func(cx *core.Scope) core.Node {
+		return ui.MenuItem{TestID: "ws-more-pane-chat", TextFunc: func() string { return locales.PaneChat(cx) }, Icon: lucide.MessageSquare, Shortcut: app.Shell.ShortcutCombo("pane.chat"), OnSelect: func() { open.Set(false); app.OpenPane(state.PaneChat) }}
+	}})
+	for _, k := range []state.PaneKind{state.PaneDesign, state.PaneDiff, state.PaneGit, state.PaneEditor, state.PaneTerminal, state.PaneBrowser, state.PaneScripts} {
+		if k == state.PaneEditor {
+			items = append(items, ui.MenuSeparator{})
+		}
+		icon, _ := shellkit.PaneMeta(cx, k)
+		items = append(items, ui.MenuItem{
+			TestID: "ws-more-pane-" + string(k), TextFunc: documentLabel(cx, app, k), Icon: icon,
+			Shortcut: app.Shell.ShortcutCombo("pane." + string(k)), Checked: func() bool { return app.ActivePane.Get() == k },
+			OnSelect: func() { open.Set(false); app.OpenPane(k) },
+		})
+	}
+	return ui.Menu{TestID: "ws-new-tab", Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
+		LabelFunc: func() string { return locales.PaneNewTab(cx) }, Face: headerMenuFace(cx, "ws-new-tab-icon", lucide.Plus, nil, open.Get), Children: items}
+}
+
+func agentTabs(cx *core.Scope, app *state.AppState, phone bool) core.Node {
+	colors := ui.ColorsOf(cx)
+	workspaceAgents := core.NewMemoFunc(cx, func() []protocol.AgentSnapshot {
+		wsID := app.SelectedWorkspaceID.Get()
+		var out []protocol.AgentSnapshot
+		for _, a := range app.Agents.Get() {
+			// Side chats open beside their parent and are listed under it, not as tabs.
+			if a.WorkspaceID == wsID && !a.Archived && a.SideChatOf == "" {
+				out = append(out, a)
+			}
+		}
+		return out
+	}, nil)
+
+	return core.Each(workspaceAgents.Get, func(a protocol.AgentSnapshot) string { return a.ID },
+		func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
+			selected := func() bool { return app.SelectedAgentID.Get() == item().ID }
+			dotCol := func() core.Color {
+				return theme.StateBucketDot(protocol.AgentStateBucket(item()), cx.Dark(), ui.ColorsOf(cx).Faint())
+			}
+			active := func() bool { return app.ActivePane.Get() == state.PaneChat && selected() }
+			pill := motion.Button{Selected: active,
+				TestID:    "agent-tab-" + item().ID,
+				LabelFunc: func() string { return item().Title },
+				OnPress:   func(core.PressEvent) { app.SelectAgent(item().ID); app.OpenPane(state.PaneChat) },
+				Style: core.Style{
+					Direction:  core.Row,
+					MaxWidth:   core.Pt(210),
+					AlignItems: core.AlignCenter,
+					Gap:        6,
+					Padding:    core.Symmetric(4, 10),
+				},
+				StyleFunc: func() core.Style {
+					if active() {
+						return core.Style{Color: colors.Text()}
+					}
+					return core.Style{Color: colors.Muted()}
+				},
+				Children: []core.Node{
+					core.View{
+						Style:     core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3},
+						StyleFunc: func() core.Style { return core.Style{Background: dotCol()} },
+					},
+					core.Text{
+						ContentFunc: func() string { return item().Title },
+						MaxLines:    1,
+						Style:       core.Style{FontSize: 12, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pt(180)},
+					},
+					agentMutedGlyph(cx, item),
+					core.Show{
+						When: func() bool { return len(app.AgentPRRefsFor(item().ID)) > 0 },
+						Then: func(cx *core.Scope) core.Node { return agentPRBadge(cx, app, item().ID) },
+					},
+				},
+			}
+			menu := ui.ContextMenu{
+				Trigger: pill,
+				Children: []core.Node{
+					agentMenuItems(cx, app, func() string { return item().ID }, func(action string) string { return "agent-tab-" + action + "-" + item().ID }),
+					ui.MenuSeparator{},
+					openInSplitItem(cx, app, "agent-tab-split-"+item().ID, func() string { return item().ID }),
+					agentMuteMenu(cx, app, item),
+					core.Show{
+						When: func() bool { return !selected() },
+						Then: func(cx *core.Scope) core.Node {
+							return ui.MenuItem{
+								TestID:   "agent-tab-reference-" + item().ID,
+								Icon:     lucide.AtSign,
+								TextFunc: func() string { return locales.ComposerReferenceAgent(cx) },
+								OnSelect: func() { app.AttachAgentRef(item().ID) },
+							}
+						},
+					},
+				},
+			}
+			if phone {
+				return menu
+			}
+			menu.Children = append(menu.Children, ui.MenuSeparator{})
+			menu.Children = append(menu.Children, splitItems(cx, app)...)
+			return tabFrame(cx, active, menu)
+		})
+}

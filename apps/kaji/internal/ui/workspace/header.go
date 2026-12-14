@@ -16,122 +16,90 @@ import (
 	"github.com/yldm/kaji/packages/protocol"
 )
 
-// Temporary tools get a closable tab. The four primary panes are always in the switcher.
-var toolPanes = []state.PaneKind{state.PaneTerminal, state.PaneEditor, state.PaneBrowser, state.PaneScripts}
-
-func desktopHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneKind) (func() *core.SVG, func() string)) core.Node {
+func desktopHeader(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	// Measure the workspace itself: the sidebar and the open tool tabs can leave far less room than the window width suggests.
 	width := core.NewSignal(cx, core.Points(0))
-	// Keep navigation on one line at laptop widths. Below that, put the workspace and Git controls above it.
-	stacked := core.NewMemo(cx, func() bool { return width.Get() > 0 && width.Get() < 700 })
-	shortPath := func() bool { return width.Get() < 1140 }
-	inlineTools := core.NewMemo(cx, func() bool {
-		return width.Get() >= 960+core.Points(116*len(app.OpenToolPanes.Get()))
-	})
+	shortPath := func() bool { return width.Get() < 760 }
 	divider := func() core.Node {
 		return core.View{
 			Style:     core.Style{Width: core.Pt(1), Height: core.Pt(16), Margin: core.Symmetric(0, 5), FlexShrink: core.NoShrink},
 			StyleFunc: func() core.Style { return core.Style{Background: colors.Line()} },
 		}
 	}
-	tools := func(inline bool) core.Node {
-		return core.Show{
-			When: func() bool { return len(app.OpenToolPanes.Get()) > 0 && inlineTools.Get() == inline },
-			Then: func(cx *core.Scope) core.Node { return toolTabs(cx, app, paneMeta) },
-		}
-	}
-	return core.Group{
-		core.View{
-			TestID:   "ws-header",
-			Desktop:  core.DesktopViewProps{WindowDrag: core.WindowDragOn},
-			OnLayout: func(b core.Bounds) { width.Set(b.Size.Width) },
-			Style:    core.Style{Padding: core.Symmetric(0, 10), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
-			StyleFunc: func() core.Style {
-				s := core.Style{Background: colors.Surface(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-				if !stacked.Get() {
-					s.Direction = core.Row
-					s.AlignItems = core.AlignCenter
-				}
-				return s
-			},
-			Children: []core.Node{
-				core.View{
-					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinHeight: core.Pt(40), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-					StyleFunc: func() core.Style {
-						if stacked.Get() {
-							return core.Style{}
-						}
-						return core.Style{FlexGrow: 1}
-					},
-					Children: []core.Node{
-						motion.IconButton{
-							TestID:    "btn-toggle-sidebar",
-							Icon:      lucide.PanelLeft,
-							Size:      28,
-							LabelFunc: func() string { return locales.SidebarToggle(cx) },
-							Tooltip:   shortcuts.Tooltip(cx, app, "sidebar.toggle.left"),
-							OnPress:   func() { app.SidebarOpen.Update(func(open bool) bool { return !open }) },
-						},
-						shellkit.HistoryButtons(cx, app),
-						shellkit.TintBar(cx, "ws-header-tint", headerTint(app)),
-						core.View{
-							Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(52), FlexShrink: core.Shrink(1), MaxWidth: core.Pt(280)},
-							Children: []core.Node{headerBreadcrumbs(app, shortPath, paneMeta), headerStatusGlyph(cx, app)},
-						},
-						headerAutomations(cx, app),
-						divider(),
-						branchMenu(cx, app),
-						shipControls(cx, app, shipToolbar),
-					},
-				},
-				core.View{
-					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, MinWidth: core.Pt(0), FlexShrink: core.NoShrink},
-					Children: []core.Node{
-						paneSegments(cx, app, paneMeta),
-						tools(true),
-					},
-				},
-				// Keep pane tabs over the work area and reserve draggable space past them.
-				core.Show{When: func() bool { return !stacked.Get() }, Then: func(cx *core.Scope) core.Node {
-					return core.View{Style: core.Style{FlexGrow: 1, MaxWidth: core.Pt(296)}}
-				}},
-			},
+	return core.View{
+		TestID:   "ws-header",
+		Desktop:  core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+		OnLayout: func(b core.Bounds) { width.Set(b.Size.Width) },
+		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(0, 10), Height: core.Pt(40), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
+		StyleFunc: func() core.Style {
+			return core.Style{Background: colors.Surface(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 		},
-		tools(false),
+		Children: []core.Node{
+			motion.IconButton{
+				TestID:    "btn-toggle-sidebar",
+				Icon:      lucide.PanelLeft,
+				Size:      28,
+				LabelFunc: func() string { return locales.SidebarToggle(cx) },
+				Tooltip:   shortcuts.Tooltip(cx, app, "sidebar.toggle.left"),
+				OnPress:   func() { app.SidebarOpen.Update(func(open bool) bool { return !open }) },
+			},
+			shellkit.HistoryButtons(cx, app),
+			shellkit.TintBar(cx, "ws-header-tint", headerTint(app)),
+			core.View{
+				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(52), FlexShrink: core.Shrink(1), MaxWidth: core.Pt(280)},
+				Children: []core.Node{headerBreadcrumbs(cx, app, shortPath), headerStatusGlyph(cx, app)},
+			},
+			headerAutomations(cx, app),
+			divider(),
+			branchMenu(cx, app),
+			shipControls(cx, app, shipToolbar),
+			core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn}, Style: core.Style{FlexGrow: 1, Height: core.Pct(100)}},
+		},
 	}
 }
 
 // headerBreadcrumbs is where the workspace is: its host, its project when it has one, and its title. The host opens the hosts settings and the project the Projects screen on it.
-func headerBreadcrumbs(app *state.AppState, short func() bool, paneMeta func(state.PaneKind) (func() *core.SVG, func() string)) core.Node {
-	return core.Dynamic(func(cx *core.Scope) core.Node {
+func headerBreadcrumbs(cx *core.Scope, app *state.AppState, short func() bool) core.Node {
+	// Background status refreshes must not remount an open workspace menu.
+	type location struct {
+		hostID, host, projectID, project, workspaceID, title string
+		short                                                bool
+	}
+	path := core.NewMemo(cx, func() location {
 		ws := app.SelectedWorkspace()
 		if ws == nil {
-			return core.Group{}
+			return location{}
 		}
-		project := ""
+		loc := location{app.ActiveHostID.Get(), app.ActiveHostName(), ws.ProjectID, "", ws.ID, ws.Title, short()}
 		for _, p := range app.Projects.Get() {
 			if p.ID == ws.ProjectID {
-				project = p.Name
+				loc.project = p.Name
+				break
 			}
 		}
-		items := []string{app.ActiveHostName()}
-		if project != "" {
-			items = append(items, project)
+		return loc
+	})
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		loc := path.Get()
+		if loc.workspaceID == "" {
+			return core.Group{}
 		}
-		items = append(items, ws.Title)
-		projectID := ws.ProjectID
+		items := []string{loc.host}
+		if loc.project != "" {
+			items = append(items, loc.project)
+		}
+		items = append(items, loc.title)
 		selectParent := func(i int) {
 			if i == 0 {
 				app.SettingsSection.Set("hosts")
 				app.ActiveNav.Set(state.NavSettings)
 				return
 			}
-			app.SelectedProjID.Set(projectID)
+			app.SelectedProjID.Set(loc.projectID)
 			app.OpenProjects(state.ProjectsTabList)
 		}
-		title := ws.Title
-		if !short() && project != ws.Title {
+		title := loc.title
+		if !loc.short && loc.project != loc.title {
 			title = strings.Join(items, " / ")
 		}
 		open := core.NewSignal(cx, false)
@@ -141,7 +109,7 @@ func headerBreadcrumbs(app *state.AppState, short func() bool, paneMeta func(sta
 				run()
 			}
 		}
-		menuItems := toolPaneItems(cx, app, paneMeta, closeThen)
+		var menuItems []core.Node
 		for i, title := range items[:len(items)-1] {
 			menuItems = append(menuItems, ui.MenuItem{Text: title, OnSelect: closeThen(func() { selectParent(i) })})
 		}
@@ -149,7 +117,7 @@ func headerBreadcrumbs(app *state.AppState, short func() bool, paneMeta func(sta
 		return ui.Menu{
 			TestID: "ws-header-more",
 			Open:   open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
-			Label: ws.Title + ", " + locales.WorkspaceHeaderMore(cx),
+			Label: loc.title + ", " + locales.WorkspaceHeaderMore(cx),
 			Face: motion.MenuFace{TestID: "ws-breadcrumbs", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, Children: []core.Node{
 				core.Text{Content: title, MaxLines: 1, Style: core.Style{FontWeight: ui.Medium, FontSize: 13, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(ui.ColorsOf(cx).Text)},
 				ui.Icon(lucide.ChevronDown, 11, ui.ColorsOf(cx).Muted),
@@ -263,70 +231,7 @@ func headerStatusGlyph(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// paneSegments switches the main view between the four pinned panes.
-func paneSegments(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneKind) (func() *core.SVG, func() string)) core.Node {
-	segment := func(k state.PaneKind) core.Node {
-		_, label := paneMeta(k)
-		return paneTab(cx, app, k, nil, label)
-	}
-	return core.View{
-		TestID:   "ws-pane-segments",
-		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-		Children: []core.Node{segment(state.PaneChat), segment(state.PaneDesign), segment(state.PaneDiff), segment(state.PaneGit)},
-	}
-}
-
-func toolTabs(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneKind) (func() *core.SVG, func() string)) core.Node {
-	return core.View{
-		TestID: "ws-tool-tabs",
-		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Wrap: core.Wrap, Padding: core.Symmetric(3, 6), FlexShrink: core.NoShrink},
-		Children: []core.Node{
-			core.Each(app.OpenToolPanes.Get, func(k state.PaneKind) string { return string(k) },
-				func(cx *core.Scope, item func() state.PaneKind, _ func() int) core.Node {
-					k := item()
-					icon, label := paneMeta(k)
-					return core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-						Children: []core.Node{
-							paneTab(cx, app, k, icon, label),
-							motion.IconButton{
-								TestID:    "tab-close-" + string(k),
-								Icon:      lucide.X,
-								Size:      18,
-								LabelFunc: func() string { return locales.PaneCloseTab(cx) + " " + label() },
-								OnPress:   func() { app.Shell.CloseToolPane(k) },
-							},
-						},
-					}
-				}),
-		},
-	}
-}
-
-// The workspace name opens the available tools, parent locations and actions for this workspace.
-func toolPaneItems(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneKind) (func() *core.SVG, func() string), closeThen func(func()) func()) []core.Node {
-	items := make([]core.Node, 0, len(toolPanes)+16)
-	for _, k := range toolPanes {
-		kind := k
-		icon, label := paneMeta(kind)
-		key := "pane." + string(kind)
-		items = append(items, ui.MenuItem{
-			TestID:   "ws-more-pane-" + string(kind),
-			TextFunc: label,
-			Icon:     icon,
-			Shortcut: app.Shell.ShortcutCombo(key),
-			Checked:  func() bool { return app.ActivePane.Get() == kind },
-			OnSelect: closeThen(func() {
-				app.ActiveNav.Set(state.NavWorkspace)
-				app.ActivePane.Set(kind)
-			}),
-		})
-	}
-	items = append(items, ui.MenuSeparator{})
-	return items
-}
-
-// workspaceMenuItems are the workspace's less frequent actions, after the panes in the desktop header's ⋯ and the phone header's: its board status, external editors, labels, a new window, rename, archive, export, copy link, import session and tasks. closeThen closes the menu before an action runs.
+// workspaceMenuItems are the workspace's less frequent actions, in the workspace and phone menus: its board status, external editors, labels, a new window, rename, archive, export, copy link, import session and tasks. closeThen closes the menu before an action runs.
 func workspaceMenuItems(cx *core.Scope, app *state.AppState, closeThen func(func()) func()) []core.Node {
 	withWorkspace := func(run func(ws protocol.Workspace)) func() {
 		return closeThen(func() {

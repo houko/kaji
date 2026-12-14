@@ -67,6 +67,9 @@ func (s *AppState) OpenWorkspacePane(id string, k PaneKind) {
 		s.SidebarOpen.Set(false)
 		s.Shell.MoreOpen.Set(false)
 	}
+	if s.SplitPane.GetUntracked() == k {
+		s.CloseSplit()
+	}
 	s.ActivePane.Set(k)
 }
 

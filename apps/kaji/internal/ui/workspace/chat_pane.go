@@ -23,28 +23,10 @@ import (
 	"github.com/yldm/kaji/packages/protocol"
 )
 
-// chatPane renders the Paseo agent conversation surface with multi-agent tabs,
-// streaming Markdown/Mermaid/Math timeline, collapsible reasoning, tool cards,
-// interactive permission prompts, and the full-featured composer.
-// chatPane is the selected agent's conversation over convState, the transcript state the workspace keeps for the composer dock under every pane.
-func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool, convState *chat.ConversationState) core.Node {
+// chatPane renders the transcript. On desktop the workspace keeps its conversation and tabs mounted while switching documents.
+func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool, conversation *agentConversation) core.Node {
 	colors := ui.ColorsOf(cx)
 	dropActive := core.NewSignal(cx, false)
-
-	workspaceAgents := core.NewMemoFunc(cx, func() []protocol.AgentSnapshot {
-		wsID := app.SelectedWorkspaceID.Get()
-		var out []protocol.AgentSnapshot
-		for _, a := range app.Agents.Get() {
-			// Side chats open beside their parent and are listed under it, not as tabs.
-			if a.WorkspaceID == wsID && !a.Archived && a.SideChatOf == "" {
-				out = append(out, a)
-			}
-		}
-		return out
-	}, nil)
-
-	conversation := newAgentConversation(cx, app, app.SelectedAgentID.Get, convState)
-	activeTimeline, timelineView := conversation.Timeline, conversation.View
 
 	return core.View{
 		TestID: "pane-chat",
@@ -104,114 +86,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool, convSt
 					}
 				},
 			},
-			// Sub-header: the agent pills and New Agent, then find, the context ring and ⋯
-			core.View{
-				Style: core.Style{
-					Direction:      core.Row,
-					AlignItems:     core.AlignCenter,
-					JustifyContent: core.JustifySpaceBetween,
-					Padding:        core.Symmetric(6, 12),
-					Borders:        core.Edges{Bottom: 1},
-					Gap:            8,
-					FlexShrink:     core.NoShrink,
-				},
-				StyleFunc: func() core.Style {
-					return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-				},
-				Children: []core.Node{
-					core.Scroll{
-						Horizontal: true,
-						Style:      core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
-						Children: []core.Node{
-							core.View{
-								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-								Children: []core.Node{
-									core.Each(workspaceAgents.Get, func(a protocol.AgentSnapshot) string { return a.ID },
-										func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
-											selected := func() bool { return app.SelectedAgentID.Get() == item().ID }
-											dotCol := func() core.Color {
-												return theme.StateBucketDot(protocol.AgentStateBucket(item()), cx.Dark(), ui.ColorsOf(cx).Faint())
-											}
-											pill := motion.Button{
-												TestID:    "agent-tab-" + item().ID,
-												LabelFunc: func() string { return item().Title },
-												OnPress:   func(core.PressEvent) { app.SelectAgent(item().ID) },
-												Style: core.Style{
-													Direction:    core.Row,
-													AlignItems:   core.AlignCenter,
-													Gap:          6,
-													Padding:      core.Symmetric(4, 10),
-													CornerRadius: 999,
-													BorderWidth:  1,
-												},
-												StyleFunc: func() core.Style {
-													if selected() {
-														return core.Style{Background: colors.Raised(), BorderColor: colors.Border(), Color: colors.Text()}
-													}
-													return core.Style{BorderColor: colors.Line(), Color: colors.Muted()}
-												},
-												Children: []core.Node{
-													core.View{
-														Style:     core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3},
-														StyleFunc: func() core.Style { return core.Style{Background: dotCol()} },
-													},
-													core.Text{
-														ContentFunc: func() string { return item().Title },
-														MaxLines:    1,
-														Style:       core.Style{FontSize: 12, MaxWidth: core.Pt(180)},
-													},
-													agentMutedGlyph(cx, item),
-													core.Show{
-														When: func() bool { return len(app.AgentPRRefsFor(item().ID)) > 0 },
-														Then: func(cx *core.Scope) core.Node { return agentPRBadge(cx, app, item().ID) },
-													},
-												},
-											}
-											return ui.ContextMenu{
-												Trigger: pill,
-												Children: []core.Node{
-													agentMenuItems(cx, app, func() string { return item().ID }, func(action string) string { return "agent-tab-" + action + "-" + item().ID }),
-													ui.MenuSeparator{},
-													openInSplitItem(cx, app, "agent-tab-split-"+item().ID, func() string { return item().ID }),
-													agentMuteMenu(cx, app, item),
-													core.Show{
-														When: func() bool { return !selected() },
-														Then: func(cx *core.Scope) core.Node {
-															return ui.MenuItem{
-																TestID:   "agent-tab-reference-" + item().ID,
-																Icon:     lucide.AtSign,
-																TextFunc: func() string { return locales.ComposerReferenceAgent(cx) },
-																OnSelect: func() { app.AttachAgentRef(item().ID) },
-															}
-														},
-													},
-												},
-											}
-										}),
-								},
-							},
-						},
-					},
-					motion.IconButton{
-						TestID:    "btn-new-agent",
-						Icon:      lucide.Plus,
-						Size:      24,
-						LabelFunc: func() string { return locales.AgentNew(cx) },
-						OnPress:   app.StartNewAgentDraft,
-					},
-					core.Show{
-						When: func() bool { return app.SelectedAgent() != nil },
-						Then: func(cx *core.Scope) core.Node {
-							rewind := func() {
-								if row, ok := lastPromptRow(activeTimeline.GetUntracked()); ok {
-									app.RewindTargetRow.Set(&row)
-								}
-							}
-							return chatHeader(cx, app, isCompact, convState, rewind, timelineView.Get)
-						},
-					},
-				},
-			},
+			core.Show{When: isCompact, Then: func(cx *core.Scope) core.Node { return conversationTabs(cx, app, isCompact, conversation, true) }},
 
 			// Child agents link back to their parent and can detach; the parent's subagents live in the composer track.
 			subagentParentCallout(cx, app),

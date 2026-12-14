@@ -54,6 +54,26 @@ func (s *AppState) RenameTerminal(id, title string) {
 	}()
 }
 
+// A workspace refresh can finish after an attach, rename or explicit stop. Older lists cannot override those changes.
+func (s *AppState) applyTerminalList(revision uint64, terms []protocol.TerminalInfo) {
+	if revision != s.terminalRevision {
+		return
+	}
+	s.Terminals.Set(terms)
+	if len(terms) > 0 && s.ActiveTerminalID.GetUntracked() == "" {
+		s.ActiveTerminalID.Set(terms[0].ID)
+	}
+}
+
+func (s *AppState) activateAttachedTerminal(info protocol.TerminalInfo) {
+	if info.WorkspaceID != "" && info.WorkspaceID != s.SelectedWorkspaceID.GetUntracked() {
+		return
+	}
+	s.upsertTerminal(info)
+	s.ActiveTerminalID.Set(info.ID)
+	s.FocusTerminal(info.ID)
+}
+
 // FocusTerminal tells the daemon the user looks at a terminal, clearing its finished or needs-input attention.
 func (s *AppState) FocusTerminal(id string) {
 	cl := s.Client()

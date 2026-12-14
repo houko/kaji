@@ -33,12 +33,17 @@ func wantPanes(t *testing.T, s *AppState, active, split PaneKind, tools ...PaneK
 
 func TestToolPanesOpenAsTheyShowAndCloseWithTheirTab(t *testing.T) {
 	s := newPaneTestState(t)
-	// Pinned panes never become temporary tabs.
+	// Only chat stays pinned. Reopening a document selects the same tab.
 	s.ActivePane.Set(PaneDesign)
-	wantPanes(t, s, PaneDesign, "")
+	wantPanes(t, s, PaneDesign, "", PaneDesign)
 	s.ActivePane.Set(PaneDiff)
 	s.ActivePane.Set(PaneGit)
-	wantPanes(t, s, PaneGit, "")
+	s.ActivePane.Set(PaneDesign)
+	wantPanes(t, s, PaneDesign, "", PaneDesign, PaneDiff, PaneGit)
+	s.Shell.CloseToolPane(PaneDesign)
+	wantPanes(t, s, PaneChat, "", PaneDiff, PaneGit)
+	s.Shell.CloseToolPane(PaneDiff)
+	s.Shell.CloseToolPane(PaneGit)
 	s.ActivePane.Set(PaneTerminal)
 	s.SplitPane.Set(PaneEditor)
 	s.ActivePane.Set(PaneChat)
@@ -58,17 +63,17 @@ func TestTogglePaneGoesBackToThePaneBefore(t *testing.T) {
 	s := newPaneTestState(t)
 	s.ActivePane.Set(PaneGit)
 	s.Shell.TogglePane(PaneDiff)
-	wantPanes(t, s, PaneDiff, "")
+	wantPanes(t, s, PaneDiff, "", PaneGit, PaneDiff)
 	s.Shell.TogglePane(PaneDiff)
-	wantPanes(t, s, PaneGit, "")
+	wantPanes(t, s, PaneGit, "", PaneGit, PaneDiff)
 
 	// The terminal toggles open with its tab; back from Review it would go to the terminal, but its tab closed meanwhile, so it goes to the chat.
 	s.Shell.TogglePane(PaneTerminal)
-	wantPanes(t, s, PaneTerminal, "", PaneTerminal)
+	wantPanes(t, s, PaneTerminal, "", PaneGit, PaneDiff, PaneTerminal)
 	s.Shell.TogglePane(PaneDiff)
 	s.Shell.CloseToolPane(PaneTerminal)
 	s.Shell.TogglePane(PaneDiff)
-	wantPanes(t, s, PaneChat, "")
+	wantPanes(t, s, PaneChat, "", PaneGit, PaneDiff)
 
 	// Away from the workspace view, the toggle shows the pane rather than leaving it.
 	s.ActivePane.Set(PaneDiff)
@@ -77,7 +82,7 @@ func TestTogglePaneGoesBackToThePaneBefore(t *testing.T) {
 	if s.ActiveNav.GetUntracked() != NavWorkspace {
 		t.Fatal("the toggle did not bring the workspace view back")
 	}
-	wantPanes(t, s, PaneDiff, "")
+	wantPanes(t, s, PaneDiff, "", PaneGit, PaneDiff)
 
 	// Without a workspace there is nothing to toggle.
 	s.SelectedWorkspaceID.Set("")
@@ -94,7 +99,7 @@ func TestReviewSplitAndCloseSplit(t *testing.T) {
 	// Review in the main view moves aside for the chat and shows unified beside it.
 	s.ActivePane.Set(PaneDiff)
 	s.ToggleReviewSplit()
-	wantPanes(t, s, PaneChat, PaneDiff)
+	wantPanes(t, s, PaneChat, PaneDiff, PaneDiff)
 	if !s.DiffUnified.GetUntracked() {
 		t.Fatal("the Review split should show the diff unified")
 	}
@@ -102,12 +107,12 @@ func TestReviewSplitAndCloseSplit(t *testing.T) {
 		t.Fatal("SplitOpen is false with Review beside the chat")
 	}
 	s.ToggleReviewSplit()
-	wantPanes(t, s, PaneChat, "")
+	wantPanes(t, s, PaneChat, "", PaneDiff)
 
 	// It replaces an agent in the split, and CloseSplit closes either.
 	s.OpenAgentSplit("ag-review")
 	s.ToggleReviewSplit()
-	wantPanes(t, s, PaneChat, PaneDiff)
+	wantPanes(t, s, PaneChat, PaneDiff, PaneDiff)
 	if s.SplitAgentID.GetUntracked() != "" {
 		t.Fatalf("the agent split was left behind: %q", s.SplitAgentID.GetUntracked())
 	}
@@ -126,11 +131,11 @@ func TestReviewSplitAndCloseSplit(t *testing.T) {
 func TestLayoutRemembersToolPanes(t *testing.T) {
 	s := newPaneTestState(t)
 	s.Shell.applyPanes(WorkspaceLayout{ActivePane: PaneGit, ToolPanes: []PaneKind{PaneScripts, PaneTerminal}})
-	wantPanes(t, s, PaneGit, "", PaneScripts, PaneTerminal)
+	wantPanes(t, s, PaneGit, "", PaneScripts, PaneTerminal, PaneGit)
 	// Earlier versions persisted Design as a closable tool. Keep its active view without duplicating it.
 	old := WorkspaceLayout{ActivePane: PaneDesign, SplitPane: PaneDiff, ToolPanes: []PaneKind{PaneEditor, PaneDesign, PaneBrowser}}
 	s.Shell.applyPanes(old)
-	wantPanes(t, s, PaneDesign, PaneDiff, PaneEditor, PaneBrowser)
+	wantPanes(t, s, PaneDesign, PaneDiff, PaneEditor, PaneDesign, PaneBrowser, PaneDiff)
 	if !slices.Equal(old.ToolPanes, []PaneKind{PaneEditor, PaneDesign, PaneBrowser}) {
 		t.Fatal("restoring modified the saved layout")
 	}

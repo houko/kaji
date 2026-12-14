@@ -58,8 +58,8 @@ func ShipRestackVisualAcceptance(t *testing.T) {
 	}
 	oldHead := fixture.ShipGitOutput(t, cwd, "rev-parse", "HEAD")
 
-	app.Press("id:tab-diff")
-	app.Press("id:tab-git")
+	fixture.ShowDocument(app, "diff")
+	fixture.ShowDocument(app, "git")
 	app.WaitFor("id:pane-git", 3*time.Second)
 	app.WaitFor("id:git-branch-select >> text:feat/greeting", 10*time.Second)
 
@@ -100,7 +100,7 @@ func ShipRestackVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("ship-restack/02-git-menu")
 	app.Press("id:git-restack")
-	app.Press("id:tab-chat")
+	fixture.ShowDocument(app, "chat")
 	app.WaitFor("id:restack-card >> text:Restacked: 3 → 1 commit", 15*time.Second)
 	if got := fixture.ShipGitOutput(t, cwd, "rev-list", "--count", "main..HEAD"); got != "1" {
 		t.Fatalf("commits after restack = %s, want 1", got)
@@ -115,13 +115,13 @@ func ShipRestackVisualAcceptance(t *testing.T) {
 	if err := os.WriteFile(hook, []byte("#!/bin/sh\nprintf '\\n// formatted\\n' >> greet.go\ngit add greet.go\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	app.Press("id:tab-git")
+	fixture.ShowDocument(app, "git")
 	app.WaitFor("id:pane-git", 3*time.Second)
 	app.Press("id:git-merge-menu")
 	app.WaitFor("id:git-restack", 3*time.Second)
 	app.WaitUntil(10*time.Second, func() bool { return !app.Find("id:git-restack").Props.Disabled })
 	app.Press("id:git-restack")
-	app.Press("id:tab-chat")
+	fixture.ShowDocument(app, "chat")
 	app.WaitFor("text:Restack changed the code", 15*time.Second)
 	app.WaitFor("id:restack-reset", 3*time.Second)
 	resp, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: agent.ID})

@@ -22,7 +22,7 @@ func GitCheckoutOpsVisualAcceptance(t *testing.T) {
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
 	// Git pane: base branch picker and merge menu beside the branch switcher.
-	app.Press("id:tab-git")
+	fixture.ShowDocument(app, "git")
 	app.WaitFor("id:pane-git", 3*time.Second)
 	app.WaitFor("id:git-commit-graph", 5*time.Second)
 	app.WaitFor("id:git-base-branch-select", 3*time.Second)
@@ -59,7 +59,7 @@ func GitCheckoutOpsVisualAcceptance(t *testing.T) {
 	app.WaitForGone("id:git-commit-diff", 3*time.Second)
 
 	// Diff pane: the all-changes mode and the ignore-whitespace toggle.
-	app.Press("id:tab-diff")
+	fixture.ShowDocument(app, "diff")
 	app.WaitFor("id:diff-file-main.go >> id:diff-viewer", 5*time.Second)
 	app.Press("id:diff-ignore-whitespace")
 	app.WaitFor("id:diff-file-main.go >> id:diff-viewer-ignore-whitespace", 5*time.Second)
@@ -143,7 +143,7 @@ func ChangeRequestsVisualAcceptance(t *testing.T) {
 	fixture.RunGitT(t, demoDir, "push", forkDir, "main:refs/heads/dark-tokens")
 
 	// Move the demo checkout onto a feature branch so the daemon looks up its pull request.
-	app.Press("id:tab-git")
+	fixture.ShowDocument(app, "git")
 	app.WaitFor("id:pane-git", 3*time.Second)
 	app.Press("id:git-new-branch-btn")
 	app.Type("id:git-new-branch-input", "feat/pr-demo")
@@ -166,7 +166,7 @@ func ChangeRequestsVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:pane-diff", 3*time.Second)
 	app.WaitFor("id:review-comment-PRRT_1", 5*time.Second)
 	app.WaitFor("text:Use the theme spacing token instead of 18.", 3*time.Second)
-	app.Press("id:tab-git")
+	fixture.ShowDocument(app, "git")
 	app.WaitFor("id:pane-git", 3*time.Second)
 
 	app.Press("id:git-open-prs-btn")
@@ -185,7 +185,7 @@ func ChangeRequestsVisualAcceptance(t *testing.T) {
 	app.WaitForGone("id:untrusted-workspace-banner", 5*time.Second)
 
 	// The attached check reaches the chat composer as a context chip.
-	app.Press("id:tab-chat")
+	fixture.ShowDocument(app, "chat")
 	app.WaitFor("id:pane-chat", 3*time.Second)
 	app.WaitFor("text:unit-tests", 3*time.Second)
 }
