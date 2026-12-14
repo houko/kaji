@@ -862,7 +862,8 @@ func (h *HomeState) Offers(id string) bool {
 
 // --- Dispatch bar ---
 
-// Project is the project the dispatch bar starts tasks in (tracked): the one picked, else the project of the most recently active workspace, else the first; nil without projects.
+// Project returns the current or last saved selection on this host, falling
+// back to the most recently active project and then the first project.
 func (h *HomeState) Project() *protocol.Project {
 	projects := h.app.Projects.Get()
 	if len(projects) == 0 {
@@ -902,6 +903,12 @@ func (h *HomeState) SetProject(id string) {
 	h.project.Set(id)
 	if id != "" {
 		h.carryUnassigned(false)
+		host := h.app.ActiveHostID.GetUntracked()
+		if book := h.dispatches.GetUntracked(); book.Selected[host] != id {
+			b := book.copy()
+			b.Selected[host] = id
+			h.save(b)
+		}
 	}
 	h.worktreeChosen = false
 	if p := core.Untracked(h.app.Scope, h.Project); p != nil {
