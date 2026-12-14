@@ -4742,3 +4742,7 @@ designOpen:
   message: "OpenDesign 风格"
 designTitle:
   message: "想设计什么？"
+workspaceTools:
+  message: "工具"
+designNoFiles:
+  message: "暂无 HTML 设计文件"

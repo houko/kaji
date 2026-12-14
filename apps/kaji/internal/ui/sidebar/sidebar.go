@@ -196,7 +196,7 @@ func sidebarHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal
 							}},
 						},
 					},
-					listOptions(cx, app, filterShown),
+					ui.Tooltip{TextFunc: func() string { return locales.ShellSidebarView(cx) }, Trigger: listOptions(cx, app, filterShown)},
 				},
 			},
 			ui.IconButton{

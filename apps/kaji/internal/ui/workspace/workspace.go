@@ -14,7 +14,7 @@ import (
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
 
-// View renders the main Workspace surface: the one-row desktop header or the mobile header, one status bar, the optional workspace tab row, the pane with an optional side-by-side split and the toggleable Explorer (right sidebar on desktop, bottom sheet on mobile), and the composer dock under them.
+// View renders the main Workspace surface: the adaptive desktop header or the mobile header, one status bar, the optional workspace tab row, the pane with an optional side-by-side split and the toggleable Explorer (right sidebar on desktop, bottom sheet on mobile), and the composer dock under them.
 type View struct {
 	App       *state.AppState
 	IsCompact func() bool
@@ -91,7 +91,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		app.SelectedWorkspaceID.Get()
 		cx.Untrack(func() { sheetUnder.Set("") })
 	})
-	// A phone's main view is always the chat: any other pane made active, from a link, a diff chip or the file tree as much as from ⋯, shows as a sheet over it, and closing the sheet returns to the chat. The side chat and the split have phone presentations of their own.
+	// A phone's main view is always the chat: any other pane made active, from a link, a diff chip or the file tree as much as from the tools menu, shows as a sheet over it, and closing the sheet returns to the chat. The side chat and the split have phone presentations of their own.
 	cx.Effect(func() {
 		k := app.ActivePane.Get()
 		if !v.IsCompact() || sheetUnder.Get() != "" {
@@ -136,7 +136,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 				TestID: "workspace-surface",
 				Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 				Children: []core.Node{
-					// The one-row desktop header, or the phone's two-row header.
+					// Desktop navigation adapts to the space beside the sidebar. Phones open panes as sheets.
 					core.Show{
 						When: v.IsCompact,
 						Then: func(cx *core.Scope) core.Node { return mobileHeader(cx, app, paneMeta, openSheet) },
@@ -334,8 +334,17 @@ func (v View) Render(cx *core.Scope) core.Node {
 func paneTab(cx *core.Scope, app *state.AppState, kind state.PaneKind, icon func() *core.SVG, label func() string) core.Node {
 	colors := ui.ColorsOf(cx)
 	active := func() bool { return app.ActivePane.Get() == kind }
+	padding := core.Points(5)
+	var children []core.Node
+	if icon != nil {
+		padding = 9
+		children = append(children, ui.Icon(icon, 13.5, ui.Inherited))
+	}
+	children = append(children, core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}})
 	return base.Button{
 		TestID:    "tab-" + string(kind),
+		Selected:  active,
+		Tooltip:   ui.Textf(shortcuts.Tooltip(cx, app, "pane."+string(kind)), 12, ui.Regular, colors.Text),
 		LabelFunc: label,
 		OnPress: func(core.PressEvent) {
 			app.ActivePane.Set(kind)
@@ -344,7 +353,7 @@ func paneTab(cx *core.Scope, app *state.AppState, kind state.PaneKind, icon func
 			Direction:    core.Row,
 			AlignItems:   core.AlignCenter,
 			Gap:          5,
-			Padding:      core.Symmetric(5, 9),
+			Padding:      core.Symmetric(5, padding),
 			CornerRadius: 6,
 			FlexShrink:   core.Shrink(1),
 			MinWidth:     core.Pt(0),
@@ -355,10 +364,7 @@ func paneTab(cx *core.Scope, app *state.AppState, kind state.PaneKind, icon func
 			}
 			return core.Style{Color: colors.Muted()}
 		},
-		Children: []core.Node{
-			ui.Icon(icon, 13.5, ui.Inherited),
-			core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
-		},
+		Children: children,
 	}
 }
 

@@ -33,7 +33,9 @@ func wantPanes(t *testing.T, s *AppState, active, split PaneKind, tools ...PaneK
 
 func TestToolPanesOpenAsTheyShowAndCloseWithTheirTab(t *testing.T) {
 	s := newPaneTestState(t)
-	// Chat, Review and PR are always in the header; a tool pane gets a tab once it shows, in the main view or the split.
+	// Pinned panes never become temporary tabs.
+	s.ActivePane.Set(PaneDesign)
+	wantPanes(t, s, PaneDesign, "")
 	s.ActivePane.Set(PaneDiff)
 	s.ActivePane.Set(PaneGit)
 	wantPanes(t, s, PaneGit, "")
@@ -125,6 +127,13 @@ func TestLayoutRemembersToolPanes(t *testing.T) {
 	s := newPaneTestState(t)
 	s.Shell.applyPanes(WorkspaceLayout{ActivePane: PaneGit, ToolPanes: []PaneKind{PaneScripts, PaneTerminal}})
 	wantPanes(t, s, PaneGit, "", PaneScripts, PaneTerminal)
+	// Earlier versions persisted Design as a closable tool. Keep its active view without duplicating it.
+	old := WorkspaceLayout{ActivePane: PaneDesign, SplitPane: PaneDiff, ToolPanes: []PaneKind{PaneEditor, PaneDesign, PaneBrowser}}
+	s.Shell.applyPanes(old)
+	wantPanes(t, s, PaneDesign, PaneDiff, PaneEditor, PaneBrowser)
+	if !slices.Equal(old.ToolPanes, []PaneKind{PaneEditor, PaneDesign, PaneBrowser}) {
+		t.Fatal("restoring modified the saved layout")
+	}
 	// A layout saved before the tool panes were remembered has them only as the panes it shows.
 	s.Shell.applyPanes(WorkspaceLayout{ActivePane: PaneTerminal})
 	wantPanes(t, s, PaneTerminal, "", PaneTerminal)

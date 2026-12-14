@@ -26,10 +26,7 @@ func Design(t *testing.T) {
 	app.WaitFor("text:Analysis for", 5*time.Second)
 	app.Press("id:explorer-file-README.md")
 	app.WaitFor("id:editor-markdown-preview", 5*time.Second)
-	app.Press("id:ws-header-more")
-	app.WaitFor("id:ws-more-pane-design", 3*time.Second)
-	app.Settle()
-	app.Press("id:ws-more-pane-design")
+	app.Press("id:tab-design")
 	app.WaitFor("id:design-brief", 5*time.Second)
 	app.Press("id:design-slides")
 	app.Press("id:design-web")
@@ -72,7 +69,18 @@ func Design(t *testing.T) {
 	if !fixture.Headless() {
 		app.Screenshot("design-preview")
 	}
+	checkPaneBounds(t, app)
 	app.Type("id:design-brief", "Make the title smaller")
+	app.Press("id:design-new")
+	app.WaitFor("id:design-style-Bento", 3*time.Second)
+	app.Press("id:design-gallery")
+	app.WaitFor("id:design-file-designs/guide.html", 5*time.Second)
+	app.Press("id:design-file-designs/guide.html")
+	app.WaitFor("id:design-width", 5*time.Second)
+	app.WaitUntil(5*time.Second, func() bool { return !app.Find("id:design-submit").Props.Disabled })
+	if fixture.Headless() {
+		app.WaitFor("id:design-selection", 3*time.Second)
+	}
 	app.Press("id:design-submit")
 	target := app.WaitFor("id:design-target", 5*time.Second).Text
 	if !design.ValidPath(target) || target == "designs/guide.html" {
@@ -161,5 +169,79 @@ func DesignCompact(t *testing.T) {
 	app.Press("id:design-submit")
 	if name := app.WaitFor("id:design-target", 5*time.Second).Text; !strings.HasPrefix(name, "designs/slides-") {
 		t.Fatalf("wrong format: %q", name)
+	}
+}
+
+func DesignNavigation(t *testing.T) {
+	app, _, _ := fixture.StartApprovalsTestApp(t, fixture.EnglishStorage(map[string]string{
+		"kaji.language": `{"version":0,"value":"zh-Hans"}`,
+	}))
+	app.WaitFor("id:btn-branch-switcher", 5*time.Second)
+	app.Press("id:btn-new-agent")
+	app.WaitForGone("text:Analysis for", 5*time.Second)
+	app.Settle()
+	if !fixture.Headless() {
+		app.Screenshot("nav-desktop")
+	}
+	app.WaitFor("id:ws-pane-segments >> id:tab-design >> text:设计", 3*time.Second)
+	app.Press("id:tab-design")
+	app.WaitFor("id:design-brief", 3*time.Second)
+	if app.Exists("id:tab-close-design") {
+		t.Fatal("pinned Design opened a temporary tab")
+	}
+	app.Type("id:design-brief", "周末徒步路线")
+	fixture.ToggleReviewSplit(app)
+	app.WaitFor("id:split-pane-host", 3*time.Second)
+	app.WaitFor("id:design-brief", 3*time.Second)
+	fixture.ToggleReviewSplit(app)
+	app.WaitForGone("id:split-pane-host", 3*time.Second)
+	app.Press("id:tab-chat")
+	app.WaitFor("id:pane-chat", 3*time.Second)
+	app.Press("id:ws-header-more")
+	app.WaitFor("id:ws-more-pane-editor", 3*time.Second)
+	if app.Exists("id:ws-more-pane-design") {
+		t.Fatal("duplicate Design in Tools")
+	}
+	app.Press("id:ws-more-pane-editor")
+	app.WaitFor("id:tab-close-editor", 3*time.Second)
+	app.Press("id:tab-close-editor")
+	app.WaitForGone("id:tab-close-editor", 3*time.Second)
+	app.Resize(920, 780)
+	app.Settle()
+	if !fixture.Headless() {
+		app.Screenshot("nav-narrow")
+	}
+	checkPaneBounds(t, app)
+	app.Resize(640, 780)
+	app.Settle()
+	checkPaneBounds(t, app)
+	if !fixture.Headless() {
+		app.Screenshot("nav-small")
+	}
+	app.Resize(390, 844)
+	app.WaitFor("id:mobile-workspace-header", 5*time.Second)
+	app.Settle()
+	if !fixture.Headless() {
+		app.Screenshot("nav-mobile")
+	}
+
+	app.Press("id:ws-mobile-design")
+	app.WaitFor("id:pane-sheet >> id:design-brief", 3*time.Second)
+	if app.Find("id:design-submit").Props.Disabled {
+		t.Fatal("design draft lost after changing tabs and resizing")
+	}
+	app.Press("id:pane-sheet-close")
+	app.WaitForGone("id:pane-sheet", 3*time.Second)
+	app.WaitFor("id:pane-chat", 3*time.Second)
+}
+
+func checkPaneBounds(t *testing.T, app *nsgotest.App) {
+	t.Helper()
+	header := app.Find("id:ws-header").WindowFrame()
+	for _, id := range []string{"tab-design", "tab-git", "ws-header-more", "btn-split-pane", "btn-toggle-explorer", "ship-action"} {
+		f := app.Find("id:" + id).WindowFrame()
+		if f.Size.Width < 20 || f.Origin.X < header.Origin.X || f.Origin.X+f.Size.Width > header.Origin.X+header.Size.Width-8 {
+			t.Fatalf("%s outside header content: %+v in %+v", id, f, header)
+		}
 	}
 }

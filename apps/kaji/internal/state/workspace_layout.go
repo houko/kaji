@@ -196,7 +196,9 @@ func (sh *ShellUIState) restoreWorkspaceSession(wsID string) {
 
 func (sh *ShellUIState) applyPanes(l WorkspaceLayout) {
 	// A layout saved before tool panes were tracked has them only as the shown panes.
-	sh.app.OpenToolPanes.Set(withShownToolPanes(l.ToolPanes, l.ActivePane, l.SplitPane))
+	// Replay saved tabs through the current tool list so formerly temporary panes cannot appear twice.
+	tools := withShownToolPanes(nil, l.ToolPanes...)
+	sh.app.OpenToolPanes.Set(withShownToolPanes(tools, l.ActivePane, l.SplitPane))
 	active := l.ActivePane
 	if active == "" {
 		active = PaneChat
@@ -295,12 +297,12 @@ func (sh *ShellUIState) preferredAgent(wsID string) string {
 	return ""
 }
 
-// --- Panes: Chat, Review and PR always in the header, the tool panes there once opened ---
+// --- Pinned panes and temporary tools ---
 
-// ToolPane reports whether k is a tool pane, which the header shows as a closable tab only once it opened, rather than among Chat, Review and PR.
+// ToolPane reports whether the workspace shows k as a closable tab once opened.
 func ToolPane(k PaneKind) bool {
 	switch k {
-	case PaneTerminal, PaneEditor, PaneBrowser, PaneScripts, PaneDesign:
+	case PaneTerminal, PaneEditor, PaneBrowser, PaneScripts:
 		return true
 	}
 	return false
@@ -317,7 +319,7 @@ func withShownToolPanes(open []PaneKind, shown ...PaneKind) []PaneKind {
 	return next
 }
 
-// watchToolPanes opens a tool pane's tab as it shows, in the main view or the split, whichever way it was opened: the header's ⋯, a key, the command center or a link.
+// watchToolPanes opens a tool pane's tab as it shows, in the main view or the split, whichever way it was opened: the Tools menu, a key, the command center or a link.
 func (sh *ShellUIState) watchToolPanes(cx *core.Scope) {
 	app := sh.app
 	cx.Effect(func() {

@@ -12,7 +12,7 @@ import (
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
 
-// mobileHeader is the phone's workspace header, one row: back, the title, its status glyph, the diff stat that opens Review as a full-screen sheet, and ⋯ with the other panes and the branch. The main view is always the chat (workspace.go); openSheet shows a pane as a sheet over it.
+// mobileHeader is the phone's workspace header, one row: back, the title, its status glyph, the diff stat, Design and the tools menu. The main view is always the chat (workspace.go); openSheet shows a pane as a sheet over it.
 func mobileHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneKind) (func() *core.SVG, func() string), openSheet func(state.PaneKind)) core.Node {
 	colors := ui.ColorsOf(cx)
 	diffStat := func() string {
@@ -78,6 +78,13 @@ func mobileHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneK
 							}
 						},
 					},
+					ui.Button{
+						TestID:   "ws-mobile-design",
+						Icon:     lucide.PencilRuler,
+						TextFunc: func() string { return locales.PaneDesign(cx) },
+						Variant:  ui.ButtonGhost, Size: ui.SizeSmall,
+						OnPress: func() { openSheet(state.PaneDesign) },
+					},
 					mobileMoreMenu(cx, app, paneMeta, openSheet),
 				},
 			},
@@ -85,7 +92,7 @@ func mobileHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneK
 	}
 }
 
-// mobileMoreMenu is the phone header's ⋯: PR, Terminal, Files, Browser and Scripts, each as a sheet over the main view, then the workspace's other actions.
+// mobileMoreMenu opens the remaining panes and workspace actions.
 func mobileMoreMenu(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneKind) (func() *core.SVG, func() string), openSheet func(state.PaneKind)) core.Node {
 	open := core.NewSignal(cx, false)
 	closeThen := func(run func()) func() {
@@ -105,7 +112,6 @@ func mobileMoreMenu(cx *core.Scope, app *state.AppState, paneMeta func(state.Pan
 		ui.MenuItem{TestID: "ws-mobile-files", TextFunc: func() string { return locales.PaneFiles(cx) }, Icon: lucide.FolderTree, OnSelect: closeThen(func() { app.ExplorerOpen.Set(true) })},
 		pane(state.PaneBrowser),
 		pane(state.PaneScripts),
-		pane(state.PaneDesign),
 		ui.MenuSeparator{},
 	}
 	return ui.Menu{
@@ -113,12 +119,12 @@ func mobileMoreMenu(cx *core.Scope, app *state.AppState, paneMeta func(state.Pan
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		LabelFunc:    func() string { return locales.WorkspaceHeaderMore(cx) },
-		Trigger:      ui.Button{Icon: lucide.Ellipsis, Variant: ui.ButtonGhost, Size: ui.SizeSmall, LabelFunc: func() string { return locales.WorkspaceHeaderMore(cx) }},
+		Trigger:      ui.Button{Icon: lucide.LayoutGrid, Variant: ui.ButtonGhost, Size: ui.SizeSmall, LabelFunc: func() string { return locales.WorkspaceHeaderMore(cx) }},
 		Children:     append(items, workspaceMenuItems(cx, app, closeThen)...),
 	}
 }
 
-// mobileBranchSubmenu is ⋯'s Branch, shown in a git checkout: the branches to switch to, then New branch, which opens the PR pane's form as a sheet. Its title is fixed, so the open submenu does not rebuild when the branch changes (https://github.com/nsgo-dev/nsgo/issues/3362).
+// mobileBranchSubmenu is the tools menu's Branch, shown in a git checkout: the branches to switch to, then New branch, which opens the PR pane's form as a sheet. Its title is fixed, so the open submenu does not rebuild when the branch changes (https://github.com/nsgo-dev/nsgo/issues/3362).
 func mobileBranchSubmenu(cx *core.Scope, app *state.AppState, closeThen func(func()) func(), openSheet func(state.PaneKind)) core.Node {
 	return core.Show{
 		When: func() bool {
