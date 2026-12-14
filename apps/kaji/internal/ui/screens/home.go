@@ -32,12 +32,54 @@ func HomeScreen(cx *core.Scope, app *state.AppState) core.Node {
 		TestID: "home-surface",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			screenHeader(cx, app, lucide.House, func() string { return locales.NavHome(cx) }, nil),
+			screenHeader(cx, app, lucide.House, func() string { return locales.NavHome(cx) }, homePaneActions(cx, app)),
 			core.Show{
 				// A host with workspaces but no projects still triages them.
 				When: func() bool { return len(app.Projects.Get()) > 0 || len(app.Workspaces.Get()) > 0 },
 				Then: func(cx *core.Scope) core.Node { return homeBody(cx, app) },
 				Else: func(cx *core.Scope) core.Node { return homeEmpty(cx, app) },
+			},
+		},
+	}
+}
+
+func homePaneActions(cx *core.Scope, app *state.AppState) core.Node {
+	open := core.NewSignal(cx, false)
+	items := []core.Node{}
+	for _, k := range shellkit.WorkspacePanes {
+		if k == state.PaneDesign {
+			continue
+		}
+		if k == state.PaneTerminal {
+			items = append(items, ui.MenuSeparator{})
+		}
+		icon, label := shellkit.PaneMeta(cx, k)
+		items = append(items, ui.MenuItem{
+			TestID: "home-pane-" + string(k), TextFunc: label, Icon: icon,
+			Shortcut: app.Shell.ShortcutCombo("pane." + string(k)),
+			OnSelect: func() { open.Set(false); app.OpenPane(k) },
+		})
+	}
+	icon, label := shellkit.PaneMeta(cx, state.PaneDesign)
+	return core.View{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+		Children: []core.Node{
+			ui.Button{
+				TestID: "home-design", Icon: icon, TextFunc: label, Variant: ui.ButtonOutline, Size: ui.SizeSmall,
+				OnPress: func() { app.OpenPane(state.PaneDesign) },
+			},
+			ui.Menu{
+				TestID: "home-tools",
+				Open:   open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
+				LabelFunc: func() string { return locales.WorkspaceTools(cx) },
+				Trigger: ui.Button{Variant: ui.ButtonGhost, Icon: lucide.LayoutGrid, Size: ui.SizeSmall,
+					TextFunc: func() string {
+						if app.CompactLayout.Get() {
+							return ""
+						}
+						return locales.WorkspaceTools(cx)
+					}, LabelFunc: func() string { return locales.WorkspaceTools(cx) }},
+				Children: items,
 			},
 		},
 	}

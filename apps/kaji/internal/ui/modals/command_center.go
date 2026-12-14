@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/screens"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/workspace"
@@ -338,8 +339,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		case id == "action:copy-browser-host":
 			cx.SetClipboard(app.Browser.HostLabel)
 		case strings.HasPrefix(id, "pane:"):
-			app.ActiveNav.Set(state.NavWorkspace)
-			app.ActivePane.Set(state.PaneKind(strings.TrimPrefix(id, "pane:")))
+			app.OpenPane(state.PaneKind(strings.TrimPrefix(id, "pane:")))
 		case id == "tab:prev":
 			sh.NavigateWorkspaceTab(-1)
 		case id == "tab:next":
@@ -520,8 +520,8 @@ func commandRow(cx *core.Scope, e base.CommandEntry) core.Node {
 	}
 }
 
-// workspaceItems are the palette's workspace rows: the active workspaces, then the archived ones, found by title, branch or agent title (Paseo use-archived-workspace-search), which their row brings back.
-func workspaceItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
+// activeWorkspaceItems lists only workspaces that can be opened without restoring them.
+func activeWorkspaceItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 	var out []base.CommandItem
 	for _, w := range app.Workspaces.Get() {
 		if w.Archived {
@@ -535,6 +535,12 @@ func workspaceItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 			Icon:        lucide.Folder(),
 		})
 	}
+	return out
+}
+
+// workspaceItems are the palette's workspace rows: the active workspaces, then the archived ones, found by title, branch or agent title (Paseo use-archived-workspace-search), which their row brings back.
+func workspaceItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
+	out := activeWorkspaceItems(cx, app)
 	agents := app.Agents.Get()
 	for _, w := range app.Workspaces.Get() {
 		if !w.Archived {
@@ -631,21 +637,9 @@ func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem)
 
 	// Panes
 	panes := locales.ShellGroupPanes(cx)
-	for _, p := range []struct {
-		kind  state.PaneKind
-		label string
-		icon  func() *core.SVG
-	}{
-		{state.PaneChat, locales.PaneChat(cx), lucide.MessageSquare},
-		{state.PaneTerminal, locales.PaneTerminal(cx), lucide.Terminal},
-		{state.PaneEditor, locales.PaneEditor(cx), lucide.FileCode},
-		{state.PaneDiff, locales.PaneDiff(cx), lucide.GitCompare},
-		{state.PaneGit, locales.PaneGit(cx), lucide.GitBranch},
-		{state.PaneBrowser, locales.PaneBrowser(cx), lucide.Globe},
-		{state.PaneScripts, locales.PaneScripts(cx), lucide.Play},
-		{state.PaneDesign, locales.PaneDesign(cx), lucide.PencilRuler},
-	} {
-		out = append(out, base.CommandItem{ID: "pane:" + string(p.kind), Label: p.label, Group: panes, Icon: p.icon()})
+	for _, k := range shellkit.WorkspacePanes {
+		icon, label := shellkit.PaneMeta(cx, k)
+		out = append(out, base.CommandItem{ID: "pane:" + string(k), Label: label(), Group: panes, Icon: icon()})
 	}
 	// The Review pane's keys work only while it shows; their rows run them there, opening it first.
 	if app.SelectedWorkspaceID.Get() != "" {
@@ -1224,4 +1218,34 @@ func agentControlItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 		}
 	}
 	return out
+}
+
+// paneWorkspacePicker resolves a global pane action without implicitly reopening an archived workspace.
+func paneWorkspacePicker(cx *core.Scope, app *state.AppState) core.Node {
+	target := app.Shell.PanePicker
+	title := func() string {
+		_, label := shellkit.PaneMeta(cx, target.Get())
+		return label() + " · " + locales.NavWorkspaces(cx)
+	}
+	return ui.CommandDialog{
+		TestID: "pane-workspace-dialog",
+		Open:   func() bool { return target.Get() != "" },
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open {
+				target.Set("")
+			}
+		},
+		Command: ui.Command{
+			TestID:          "pane-workspaces",
+			PlaceholderFunc: title,
+			SearchLabelFunc: title,
+			EmptyTextFunc:   func() string { return locales.CommandNoResults(cx) },
+			Items:           func() []base.CommandItem { return activeWorkspaceItems(cx, app) },
+			OnSelect: func(id string) {
+				k := target.GetUntracked()
+				target.Set("")
+				app.OpenWorkspacePane(strings.TrimPrefix(id, "ws:"), k)
+			},
+		},
+	}
 }

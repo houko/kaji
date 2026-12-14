@@ -12,6 +12,7 @@ import (
 	"github.com/yldm/kaji/apps/kaji/internal/ui/design"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/explorer"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
@@ -131,28 +132,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 	})
 
 	paneMeta := func(k state.PaneKind) (func() *core.SVG, func() string) {
-		switch k {
-		case state.PaneTerminal:
-			return lucide.Terminal, func() string { return locales.PaneTerminal(cx) }
-		case state.PaneEditor:
-			return lucide.FileCode, func() string { return locales.PaneEditor(cx) }
-		case state.PaneDiff:
-			return lucide.GitCompare, func() string { return locales.PaneDiff(cx) }
-		case state.PaneGit:
-			return lucide.GitBranch, func() string { return locales.PaneGit(cx) }
-		case state.PaneBrowser:
-			return lucide.Globe, func() string { return locales.PaneBrowser(cx) }
-		case state.PaneScripts:
-			return lucide.Play, func() string { return locales.PaneScripts(cx) }
-		case state.PaneDesign:
-			return lucide.PencilRuler, func() string { return locales.PaneDesign(cx) }
-		case state.PaneSideChat:
-			return lucide.MessagesSquare, func() string { return locales.SideChatTitle(cx) }
-		case state.PaneAgentChat:
-			return lucide.Columns2, func() string { return locales.AgentSplitOpen(cx) }
-		default:
-			return lucide.MessageSquare, func() string { return locales.PaneChat(cx) }
-		}
+		return shellkit.PaneMeta(cx, k)
 	}
 
 	return core.Show{

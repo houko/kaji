@@ -24,16 +24,67 @@ var paneShortcuts = []ShortcutAction{
 	{ID: "split.close", Default: "mod+w", Group: ShortcutGroupPanes, Live: func(app *AppState) bool { return app.SplitOpen() }, Run: func(app *AppState) bool { return app.CloseSplit() }},
 }
 
+// LaunchTerminalPrefix identifies a terminal launch followed by its optional profile ID.
+const LaunchTerminalPrefix = "terminal:"
+
+// OpenPane targets the current workspace. Home has no visible target, so resolve it against active workspaces before changing the destination.
+func (s *AppState) OpenPane(k PaneKind) {
+	if id := s.SelectedWorkspaceID.GetUntracked(); id != "" && s.ActiveNav.GetUntracked() != NavHome {
+		s.OpenWorkspacePane(id, k)
+		return
+	}
+	var id string
+	for _, ws := range s.Workspaces.GetUntracked() {
+		if ws.Archived {
+			continue
+		}
+		if id != "" {
+			s.Shell.PanePicker.Set(k)
+			return
+		}
+		id = ws.ID
+	}
+	if id != "" {
+		s.OpenWorkspacePane(id, k)
+		return
+	}
+	launch := string(k)
+	if k == PaneTerminal {
+		launch = LaunchTerminalPrefix
+	}
+	s.Shell.NewWorkspaceLaunch.Set(launch)
+	s.NewWorkspaceOpen.Set(true)
+}
+
+// OpenWorkspacePane applies the destination after restoring the workspace's saved layout. Avoid reselecting the current agent when only changing panes.
+func (s *AppState) OpenWorkspacePane(id string, k PaneKind) {
+	if id != s.SelectedWorkspaceID.GetUntracked() {
+		s.SelectWorkspace(id)
+	} else {
+		s.ActiveNav.Set(NavWorkspace)
+	}
+	if s.CompactLayout.GetUntracked() {
+		s.SidebarOpen.Set(false)
+		s.Shell.MoreOpen.Set(false)
+	}
+	s.ActivePane.Set(k)
+}
+
 // showPane returns the action that opens the workspace view on pane k.
 func showPane(k PaneKind) func(app *AppState) bool {
 	return func(app *AppState) bool {
-		app.ActiveNav.Set(NavWorkspace)
-		app.ActivePane.Set(k)
+		app.OpenPane(k)
 		return true
 	}
 }
 
 // togglePane returns the action that shows pane k, or leaves it for the pane before it (ShellUIState.TogglePane).
 func togglePane(k PaneKind) func(app *AppState) bool {
-	return func(app *AppState) bool { return app.Shell.TogglePane(k) }
+	return func(app *AppState) bool {
+		if app.SelectedWorkspaceID.GetUntracked() == "" || app.ActiveNav.GetUntracked() == NavHome {
+			app.OpenPane(k)
+			return true
+		}
+		return app.Shell.TogglePane(k)
+	}
 }

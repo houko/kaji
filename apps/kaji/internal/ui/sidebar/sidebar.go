@@ -195,15 +195,28 @@ func sidebarHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal
 								Style:       core.Style{FontSize: 12.5, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 								StyleFunc:   ui.Colored(colors.Faint),
 							},
-							// A phone has no keyboard to show the shortcut for.
-							core.Show{When: func() bool { return !compact }, Then: func(cx *core.Scope) core.Node {
-								return core.Text{
-									ContentFunc: func() string { return shortcuts.Display(cx, sh.ShortcutCombo("command-center.toggle")) },
-									MaxLines:    1,
-									Style:       core.Style{FontSize: 11, FlexShrink: core.NoShrink},
-									StyleFunc:   ui.Colored(colors.Faint),
-								}
-							}},
+						},
+					},
+					ui.Tooltip{
+						TextFunc: shortcuts.Tooltip(cx, app, "command-center.toggle"),
+						Trigger: motion.Button{
+							TestID:    "sidebar-commands",
+							LabelFunc: func() string { return locales.CommandCenter(cx) },
+							OnPress:   func(core.PressEvent) { app.CommandOpen.Set(true) },
+							Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, MinWidth: core.Pt(24), Height: core.Pt(22), CornerRadius: 5, Padding: core.Symmetric(0, 4), FlexShrink: core.NoShrink},
+							StyleFunc: func() core.Style { return core.Style{Background: colors.Surface()} },
+							Children: []core.Node{
+								core.Show{
+									When: func() bool { return !compact && sh.ShortcutCombo("command-center.toggle") != "" },
+									Then: func(cx *core.Scope) core.Node {
+										return core.Text{
+											ContentFunc: func() string { return shortcuts.Display(cx, sh.ShortcutCombo("command-center.toggle")) },
+											MaxLines:    1, Style: core.Style{FontSize: 11}, StyleFunc: ui.Colored(colors.Muted),
+										}
+									},
+									Else: func(cx *core.Scope) core.Node { return ui.Icon(lucide.Command, 13, colors.Muted) },
+								},
+							},
 						},
 					},
 					ui.Tooltip{TextFunc: func() string { return locales.ShellSidebarView(cx) }, Trigger: listOptions(cx, app, filterShown)},
@@ -588,6 +601,22 @@ func rowMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 			OnSelect: func() { sh.TogglePin(item().ID) },
 		},
 		core.Show{When: active, Then: func(cx *core.Scope) core.Node { return snoozeSubmenu(cx, app, item) }},
+		core.Show{When: active, Then: func(cx *core.Scope) core.Node {
+			var panes []core.Node
+			for _, k := range shellkit.WorkspacePanes {
+				icon, label := shellkit.PaneMeta(cx, k)
+				panes = append(panes, ui.MenuItem{
+					TestID:   "ws-menu-pane-" + string(k) + "-" + item().ID,
+					TextFunc: label, Icon: icon,
+					OnSelect: func() { app.OpenWorkspacePane(item().ID, k) },
+				})
+			}
+			return ui.Submenu{
+				TestID: "ws-menu-panes-" + item().ID,
+				Text:   locales.ShellGroupPanes(cx), Icon: lucide.LayoutGrid, Back: locales.ShellBack(cx),
+				Children: panes,
+			}
+		}},
 		core.Show{
 			When: active,
 			Then: func(cx *core.Scope) core.Node {
