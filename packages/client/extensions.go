@@ -34,8 +34,12 @@ func (c *Client) RemoveQueuedMessage(ctx context.Context, agentID, messageID str
 }
 
 func (c *Client) ReorderQueuedMessages(ctx context.Context, agentID string, messageIDs []string) (protocol.AgentSnapshot, error) {
+	return c.ReorderQueue(ctx, protocol.QueueReorderRequest{AgentID: agentID, MessageIDs: messageIDs})
+}
+
+func (c *Client) ReorderQueue(ctx context.Context, req protocol.QueueReorderRequest) (protocol.AgentSnapshot, error) {
 	var out protocol.AgentSnapshot
-	err := c.Call(ctx, protocol.MsgAgentQueueReorderReq, protocol.QueueReorderRequest{AgentID: agentID, MessageIDs: messageIDs}, &out)
+	err := c.Call(ctx, protocol.MsgAgentQueueReorderReq, req, &out)
 	return out, err
 }
 

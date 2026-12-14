@@ -247,7 +247,7 @@ func (c *agentConversation) entryNode(cx *core.Scope, item func() chatview.Entry
 	return core.View{Ref: ref, Children: []core.Node{node}}
 }
 
-// agentQueueDrawer lists the messages waiting for the agent agentID names, each with Edit, Send now and Remove.
+// agentQueueDrawer shows pending messages and lets the user reorder them without interrupting the active turn.
 func agentQueueDrawer(cx *core.Scope, app *state.AppState, agentID func() string) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Show{
@@ -286,79 +286,21 @@ func agentQueueDrawer(cx *core.Scope, app *state.AppState, agentID func() string
 							}, 12, ui.Medium, colors.Muted),
 						},
 					},
-					core.Each(queued, func(q protocol.QueuedMessage) string { return agentID() + ":" + q.ID },
-						func(cx *core.Scope, item func() protocol.QueuedMessage, _ func() int) core.Node {
-							owner := agentID()
-							readOnly := func() bool {
-								a := app.Agent(owner)
-								if a == nil || owner != agentID() {
-									return true
-								}
-								_, _, _, moved := protocol.AgentMovedTo(*a)
-								return moved
-							}
-							return core.View{
-								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
+					core.Scroll{
+						Style: core.Style{MaxHeight: core.Pt(220)},
+						Children: []core.Node{
+							core.View{
+								Style: core.Style{Gap: 4},
 								Children: []core.Node{
-									core.Text{
-										ContentFunc: func() string {
-											q := item()
-											parts := []string{q.Text}
-											for _, a := range q.Attachments {
-												parts = append(parts, a.Name)
-											}
-											return strings.Join(parts, " · ")
-										},
-										MaxLines:  1,
-										Style:     core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1)},
-										StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
-									},
-									core.View{
-										Style: core.Style{Direction: core.Row, Gap: 4, FlexShrink: core.NoShrink},
-										Children: []core.Node{
-											ui.Button{
-												TestID: "queue-edit", Disabled: readOnly,
-												TextFunc: func() string { return locales.QueueEdit(cx) },
-												Icon:     lucide.Pencil,
-												Variant:  ui.ButtonGhost,
-												Size:     ui.SizeSmall,
-												OnPress: func() {
-													if ag := app.Agent(agentID()); ag != nil {
-														app.EditQueuedMessage(owner, item())
-													}
-												},
-											},
-											ui.Button{
-												TestID: "queue-promote", Disabled: readOnly,
-												TextFunc: func() string {
-													if a := app.Agent(owner); a != nil && (a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing || a.ActiveTurnID != "") {
-														return locales.QueueStopAndSend(cx)
-													}
-													return locales.QueueSendNow(cx)
-												},
-												Variant: ui.ButtonOutline,
-												Size:    ui.SizeSmall,
-												OnPress: func() {
-													if ag := app.Agent(agentID()); ag != nil {
-														app.SendQueuedMessageNow(owner, item().ID)
-													}
-												},
-											},
-											motion.IconButton{
-												Icon:   lucide.X,
-												Size:   22,
-												TestID: "queue-withdraw", Disabled: readOnly, LabelFunc: func() string { return locales.QueueRemoveMessage(cx) },
-												OnPress: func() {
-													if ag := app.Agent(agentID()); ag != nil {
-														app.RemoveQueuedMessage(owner, item().ID)
-													}
-												},
-											},
-										},
-									},
+									core.Each(queued, func(q protocol.QueuedMessage) string {
+										return app.ActiveHostID.Get() + ":" + agentID() + ":" + q.ID
+									}, func(cx *core.Scope, item func() protocol.QueuedMessage, index func() int) core.Node {
+										return queueRow(cx, app, agentID, queued, item, index)
+									}),
 								},
-							}
-						}),
+							},
+						},
+					},
 				},
 			}
 		},

@@ -13,7 +13,7 @@ Kaji is organized as a Go workspace (`go.work`) monorepo split into runnable app
   - Left sidebar with multi-host switcher, workspace labels, git diff stats, status dots, context menus, and Command Center (`⌘K`)
   - Orca-style Agent Bots home with Needs You and Working Now queues, Fleet/Kanban supervision, parallel worktree Arena comparison, and one-click lane adoption
   - Split/tabbed workspace panes:
-    - **Agent Chat** (`ui/chat` + streaming Markdown/Mermaid/Math `ui.TextView`, collapsible reasoning, normalized tool cards, interactive permission prompts, prompt queue, rewind, fork, `@file` mentions, slash commands)
+    - **Agent Chat** (`ui/chat` + streaming Markdown/Mermaid/Math `ui.TextView`, collapsible reasoning, normalized tool cards, interactive permission prompts, a reorderable prompt queue with draft recovery, rewind, fork, `@file` mentions, slash commands)
     - **Terminal** (`ui/terminal` powered by `libghostty-vt` over binary WebSocket PTY frames)
     - **Code Editor** (`ui/editor` with reactive syntax highlighting, dirty tracking, save/revert)
     - **Diff & Review** (`ui/diff` with Working Tree / Staged / Branch / All / per-turn diff scopes, a changed-file tree beside stacked collapsible file diffs, Hide tests, mark files viewed, Unified/Split reactive toggle, stage/commit, inline review annotations sent to the active agent). Each agent turn pins start and end git checkpoints (untracked files included) under `refs/kaji/checkpoints/<agent>/<turn>/`, so a turn's diff shows exactly what changed in the checkout during it; when several agents run in the same worktree at once, a turn's diff also holds the other agents' edits, and the turn is marked as a shared worktree.

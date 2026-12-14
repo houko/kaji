@@ -168,6 +168,7 @@ func TestKajiNotificationSoundBundled(t *testing.T)     { navigation.Notificatio
 func TestKajiAttentionVisualAcceptance(t *testing.T)    { navigation.AttentionVisualAcceptance(t) }
 func TestKajiAttentionNotificationRouting(t *testing.T) { navigation.AttentionNotificationRouting(t) }
 func TestKajiAttentionRank(t *testing.T)                { navigation.AttentionRank(t) }
+func TestKajiQueueControls(t *testing.T)                { navigation.QueueControls(t) }
 func TestKajiAttentionSlot(t *testing.T)                { navigation.AttentionSlot(t) }
 func TestKajiCrossHostAttention(t *testing.T)           { navigation.CrossHostAttention(t) }
 func TestKajiDevelopmentLaunch(t *testing.T)            { navigation.DevelopmentLaunch(t) }

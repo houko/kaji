@@ -28,76 +28,53 @@ func (m *Manager) ListSubagents(parentAgentID string) []protocol.AgentSnapshot {
 
 // RemoveQueuedMessage withdraws a pending follow-up prompt from an agent's queue.
 func (m *Manager) RemoveQueuedMessage(agentID, messageID string) (protocol.AgentSnapshot, error) {
-	m.mu.RLock()
-	la, ok := m.agents[agentID]
-	m.mu.RUnlock()
-	if !ok {
-		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", agentID)
-	}
-	la.mu.Lock()
-	next := make([]protocol.QueuedMessage, 0, len(la.snap.QueuedMessages))
-	found := false
-	for _, q := range la.snap.QueuedMessages {
-		if q.ID == messageID {
-			found = true
-			continue
+	return m.editQueue(agentID, func(snap protocol.AgentSnapshot) ([]protocol.QueuedMessage, error) {
+		i := queueIndex(snap.QueuedMessages, messageID)
+		if i < 0 {
+			return nil, fmt.Errorf("queued message %q not found", messageID)
 		}
-		next = append(next, q)
-	}
-	if !found {
-		la.mu.Unlock()
-		return protocol.AgentSnapshot{}, fmt.Errorf("queued message %q not found", messageID)
-	}
-	la.snap.QueuedMessages = next
-	saved, err := m.store.SaveAgent(la.snap)
-	if err == nil {
-		la.snap = saved
-	}
-	la.mu.Unlock()
-	if err != nil {
-		return protocol.AgentSnapshot{}, err
-	}
-	m.broadcastUpdate(saved)
-	return saved, nil
+		next := make([]protocol.QueuedMessage, 0, len(snap.QueuedMessages)-1)
+		next = append(next, snap.QueuedMessages[:i]...)
+		return append(next, snap.QueuedMessages[i+1:]...), nil
+	})
 }
 
-// ReorderQueuedMessages reorders pending queued prompts according to messageIDs.
 func (m *Manager) ReorderQueuedMessages(agentID string, messageIDs []string) (protocol.AgentSnapshot, error) {
-	m.mu.RLock()
-	la, ok := m.agents[agentID]
-	m.mu.RUnlock()
-	if !ok {
-		return protocol.AgentSnapshot{}, fmt.Errorf("agent %q not found", agentID)
-	}
-	la.mu.Lock()
-	byID := make(map[string]protocol.QueuedMessage, len(la.snap.QueuedMessages))
-	for _, q := range la.snap.QueuedMessages {
-		byID[q.ID] = q
-	}
-	reordered := make([]protocol.QueuedMessage, 0, len(la.snap.QueuedMessages))
-	used := make(map[string]bool)
-	for _, id := range messageIDs {
-		if q, ok := byID[id]; ok && !used[id] {
-			reordered = append(reordered, q)
-			used[id] = true
+	return m.ReorderQueue(protocol.QueueReorderRequest{AgentID: agentID, MessageIDs: messageIDs})
+}
+
+// ReorderQueue checks the caller's view and applies the order under the same lock as dispatch.
+func (m *Manager) ReorderQueue(req protocol.QueueReorderRequest) (protocol.AgentSnapshot, error) {
+	return m.editQueue(req.AgentID, func(snap protocol.AgentSnapshot) ([]protocol.QueuedMessage, error) {
+		q := snap.QueuedMessages
+		if req.ExpectedIDs != nil {
+			if len(req.ExpectedIDs) != len(q) {
+				return nil, queueChanged(snap, "", "the queue length changed")
+			}
+			for i, msg := range q {
+				if req.ExpectedIDs[i] != msg.ID {
+					return nil, queueChanged(snap, "", "the queue order changed")
+				}
+			}
 		}
-	}
-	for _, q := range la.snap.QueuedMessages {
-		if !used[q.ID] {
-			reordered = append(reordered, q)
+		byID := make(map[string]protocol.QueuedMessage, len(q))
+		for _, msg := range q {
+			byID[msg.ID] = msg
 		}
-	}
-	la.snap.QueuedMessages = reordered
-	saved, err := m.store.SaveAgent(la.snap)
-	if err == nil {
-		la.snap = saved
-	}
-	la.mu.Unlock()
-	if err != nil {
-		return protocol.AgentSnapshot{}, err
-	}
-	m.broadcastUpdate(saved)
-	return saved, nil
+		next := make([]protocol.QueuedMessage, 0, len(q))
+		for _, id := range req.MessageIDs {
+			if msg, ok := byID[id]; ok {
+				next = append(next, msg)
+				delete(byID, id)
+			}
+		}
+		for _, msg := range q {
+			if _, ok := byID[msg.ID]; ok {
+				next = append(next, msg)
+			}
+		}
+		return next, nil
+	})
 }
 
 // PromoteQueuedMessageNow removes a queued message, aborts any active turn, and sends it immediately.

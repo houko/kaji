@@ -3473,6 +3473,26 @@ agentArchivedToast:
   message: "{title} をアーカイブしました"
 agentNothingToArchive:
   message: アーカイブするエージェントがありません
+queueOrder:
+  message: メッセージを並べ替える
+queueFirst:
+  message: 先頭に移動
+queueUp:
+  message: 上に移動
+queueDown:
+  message: 下に移動
+queueLast:
+  message: 末尾に移動
+queueChanged:
+  message: キューが更新されました。順番を確認して再試行してください。
+queueRemoved:
+  message: キューから削除しました
+queueRestore:
+  message: 下書きに戻す
+queueExpand:
+  message: 全文を表示
+queueCollapse:
+  message: メッセージを折りたたむ
 queueEdit:
   message: 編集
 queueAlreadySending:

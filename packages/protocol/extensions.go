@@ -232,8 +232,10 @@ type QueueRemoveRequest struct {
 }
 
 type QueueReorderRequest struct {
-	AgentID    string   `json:"agentId"`
-	MessageIDs []string `json:"messageIds"`
+	// ExpectedIDs rejects stale edits when supplied. Older clients may still submit a partial order.
+	ExpectedIDs []string `json:"expectedIds,omitempty"`
+	AgentID     string   `json:"agentId"`
+	MessageIDs  []string `json:"messageIds"`
 }
 
 type QueueSendNowRequest struct {

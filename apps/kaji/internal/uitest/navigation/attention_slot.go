@@ -147,3 +147,93 @@ func AttentionSlot(t *testing.T) {
 		t.Fatalf("the child's answer missed the digit choice: %q", reply)
 	}
 }
+
+func QueueControls(t *testing.T) {
+	app, cl, parent := fixture.StartApprovalsTestApp(t, fixture.FocusingViews())
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	task, err := cl.CreateAgent(ctx, protocol.CreateAgentRequest{WorkspaceID: parent.WorkspaceID, Cwd: parent.Cwd, Config: protocol.AgentConfig{Provider: "demo", Title: "Release checklist"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:agent-tab-"+task.ID, 8*time.Second)
+	app.Press("id:agent-tab-" + task.ID)
+	app.Type("id:agent-composer", "Run shell verification with permission")
+	app.Key("enter")
+	app.WaitFor("id:permission-card", 10*time.Second)
+	messages := []string{"Review the changes in the workspace", "Summarize the release notes", "Run the unit tests before reviewing the changes and report any failures with the file name and line number."}
+	for _, msg := range messages {
+		if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: task.ID, Text: msg}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app.WaitFor("id:tray-queue >> text:3 queued messages", 8*time.Second)
+	app.Press("id:tray-queue")
+	app.WaitFor("id:agent-queue-drawer", 5*time.Second)
+	app.Settle()
+	snap := fixture.AgentAttention(t, cl, task.ID)
+	if len(snap.QueuedMessages) != 3 || len(snap.PendingPermissions) != 1 {
+		t.Fatal("expected a waiting turn with three follow-ups")
+	}
+	a, b, c := snap.QueuedMessages[0].ID, snap.QueuedMessages[1].ID, snap.QueuedMessages[2].ID
+	waitOrder := func(want ...string) {
+		t.Helper()
+		app.WaitUntil(6*time.Second, func() bool {
+			current := fixture.AgentAttention(t, cl, task.ID)
+			if current.ActiveTurnID != snap.ActiveTurnID || len(current.PendingPermissions) != 1 {
+				t.Fatal("queue edit interrupted the running turn")
+			}
+			if len(current.QueuedMessages) != len(want) {
+				return false
+			}
+			for i, id := range want {
+				if current.QueuedMessages[i].ID != id || !app.Exists("id:queue-row-"+id) {
+					return false
+				}
+				if i > 0 && app.Find("id:queue-row-"+want[i-1]).Frame.Origin.Y >= app.Find("id:queue-row-"+id).Frame.Origin.Y {
+					return false
+				}
+			}
+			return app.Enabled("id:queue-row-" + want[0] + " >> id:queue-edit")
+		})
+	}
+	waitOrder(a, b, c)
+	short := app.Find("id:queue-text-" + c).Frame.Size.Height
+	app.Press("id:queue-preview-" + c)
+	app.WaitUntil(4*time.Second, func() bool { return app.Find("id:queue-text-"+c).Frame.Size.Height > short })
+	app.Settle()
+	app.Screenshot("queue-controls/after")
+	app.Press("id:queue-order-" + c)
+	app.WaitFor("id:queue-first", 4*time.Second)
+	if app.Enabled("id:queue-last") || app.Enabled("id:queue-down") {
+		t.Fatal("last row can move farther down")
+	}
+	app.Settle()
+	app.Screenshot("queue-controls/menu")
+	app.Press("id:queue-first")
+	waitOrder(c, a, b)
+	app.DragTo("id:queue-grip-"+b, "id:queue-row-"+c)
+	waitOrder(b, c, a)
+	app.Press("id:queue-row-" + c + " >> id:queue-withdraw")
+	waitOrder(b, a)
+	app.WaitFor("id:queue-removed-"+c+" >> text:Restore to drafts", 4*time.Second)
+	app.Press("id:queue-removed-" + c + "-action")
+	app.WaitUntil(4*time.Second, func() bool { return app.Find("id:agent-composer-input").Text == messages[2] })
+	waitOrder(b, a)
+
+	// A second recovery must keep the current draft until the user clears it.
+	app.Press("id:queue-row-" + b + " >> id:queue-withdraw")
+	waitOrder(a)
+	app.WaitForGone("id:queue-grip-"+a, 4*time.Second)
+	app.WaitFor("id:queue-removed-"+b+" >> text:Restore to drafts", 4*time.Second)
+	app.Press("id:queue-removed-" + b + "-action")
+	app.WaitFor("id:queue-recovered", 4*time.Second)
+	if app.Enabled("id:queue-recovered") || app.Find("id:agent-composer-input").Text != messages[2] {
+		t.Fatal("restoring a second message should protect the existing draft")
+	}
+	app.Clear("id:agent-composer")
+	app.WaitUntil(4*time.Second, func() bool { return app.Enabled("id:queue-recovered") })
+	app.Press("id:queue-recovered")
+	app.WaitUntil(4*time.Second, func() bool { return app.Find("id:agent-composer-input").Text == messages[1] })
+	waitOrder(a)
+}
