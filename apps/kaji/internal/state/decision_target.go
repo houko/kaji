@@ -41,7 +41,7 @@ func (s *AppState) decisionTarget(c SlotCard) (RemoteHost, bool) {
 
 func (s *AppState) DecidePermission(c SlotCard, dec protocol.PermissionDecision, message string) bool {
 	h, ok := s.decisionTarget(c)
-	if !ok || c.Kind != SlotPermission {
+	if !ok || c.Kind != SlotPermission || (c.HostID == "" && s.Client() == nil) {
 		return false
 	}
 	if c.HostID == "" {

@@ -44,6 +44,7 @@ func testSlot(cards []SlotCard) *AttentionSlotState {
 	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
 	app := &AppState{
 		Scope:           cx,
+		SelectedAgentID: core.NewSignal(cx, "a"),
 		ComposerDraft:   core.NewSignal(cx, ""),
 		QuestionAnswers: core.NewSignalFunc(cx, map[string]QuestionAnswer(nil), nil),
 		Agents:          core.NewSignalFunc(cx, []protocol.AgentSnapshot(nil), nil),
@@ -81,6 +82,11 @@ func TestAttentionSlotDenyWithReasonOnlyForPermissions(t *testing.T) {
 	}
 	p := testSlot([]SlotCard{{Key: "permission:p", Kind: SlotPermission, Agent: protocol.AgentSnapshot{ID: "a"}, Permission: protocol.AgentPermissionRequest{ID: "p"}}})
 	p.app.Agents.Set([]protocol.AgentSnapshot{{ID: "a", PendingPermissions: []protocol.AgentPermissionRequest{{ID: "p"}}}})
+	p.app.SelectedAgentID.Set("other")
+	if p.DeniesOnSend() || p.DenyWithReason("message to other") {
+		t.Fatal("another agent intercepted the composer")
+	}
+	p.app.SelectedAgentID.Set("a")
 	if !p.DeniesOnSend() {
 		t.Fatal("a permission card denies on send")
 	}
@@ -93,8 +99,8 @@ func TestAttentionSlotDenyWithReasonOnlyForPermissions(t *testing.T) {
 	if !p.DenyWithReason("not on this branch") {
 		t.Fatal("a reason denies the permission")
 	}
-	if got := p.app.ComposerDraft.GetUntracked(); got != "" {
-		t.Fatalf("the reason stays in the composer: %q", got)
+	if got := p.app.ComposerDraft.GetUntracked(); got != "not on this branch" {
+		t.Fatalf("offline decision lost the reason: %q", got)
 	}
 }
 

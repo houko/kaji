@@ -305,14 +305,14 @@ func (s *AppState) CardOffers(c SlotCard, verb string) bool {
 // DeniesOnSend reports whether sending the composer's text denies the permission on show with the text as the reason (tracked).
 func (sl *AttentionSlotState) DeniesOnSend() bool {
 	c, _, ok := sl.Current()
-	return ok && c.Kind == SlotPermission
+	return ok && c.Kind == SlotPermission && c.HostID == "" && c.Agent.ID == sl.app.SelectedAgentID.Get()
 }
 
 // DenyWithReason denies the permission on show with text as the reason and clears the composer, when a permission is on show and text is no slash command. It reports whether it did, else the composer sends text as a prompt.
 func (sl *AttentionSlotState) DenyWithReason(text string) bool {
 	text = strings.TrimSpace(text)
 	c, _, ok := sl.currentUntracked()
-	if !ok || c.Kind != SlotPermission || text == "" || strings.HasPrefix(text, "/") {
+	if !ok || c.Kind != SlotPermission || c.HostID != "" || c.Agent.ID != sl.app.SelectedAgentID.GetUntracked() || text == "" || strings.HasPrefix(text, "/") {
 		return false
 	}
 	// A stale decision must never fall through to sending the reason as a prompt.
