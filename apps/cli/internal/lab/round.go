@@ -58,7 +58,7 @@ func (l *Lab) check(ctx context.Context, name, scenario, change string, argv []s
 		if scenario != g.Rounds[0].Case || !slices.Equal(argv, g.Rounds[0].Check) {
 			return errors.New("repeat the original verification command and scenario")
 		}
-		if g.Owner == g.Rounds[n-1].Build {
+		if g.Owner == g.Rounds[n-1].Build && g.Rounds[n-1].Result != "interrupted" {
 			return errors.New("activate and adopt a new build before retrying")
 		}
 	}
@@ -71,6 +71,12 @@ func (l *Lab) check(ctx context.Context, name, scenario, change string, argv []s
 		return err
 	}
 	cl.Close()
+	// While the command runs this process owns the registry lock. Another reader can see this provisional receipt only after an interruption.
+	g.Rounds = append(g.Rounds, Round{Case: scenario, Change: change, Build: g.Owner, Revision: m.Revision, Server: m.Server, Check: argv, Result: "interrupted", Output: "The verifier exited before recording its result. The command may have run."})
+	if err = l.save(); err != nil {
+		g.Rounds = g.Rounds[:n]
+		return err
+	}
 	checkCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(checkCtx, argv[0], argv[1:]...)
@@ -84,7 +90,8 @@ func (l *Lab) check(ctx context.Context, name, scenario, change string, argv []s
 		result = "fail"
 		_, _ = fmt.Fprintf(&output, "\n%v", err)
 	}
-	g.Rounds = append(g.Rounds, Round{Case: scenario, Change: change, Build: g.Owner, Revision: m.Revision, Server: m.Server, Check: argv, Result: result, Output: strings.ToValidUTF8(string(output), "?")})
+	g.Rounds[n].Result = result
+	g.Rounds[n].Output = strings.ToValidUTF8(string(output), "?")
 	if err = l.save(); err != nil {
 		return err
 	}
@@ -107,6 +114,9 @@ func (l *Lab) report(ctx context.Context, name string) error {
 		next := "Verification passed. Wait for follow-up."
 		if r.Result != "pass" {
 			next = "Propose a focused fix for this failure. Do not install or publish."
+			if r.Result == "interrupted" {
+				next = "Report the interruption. Do not rerun the command or assume it failed."
+			}
 			if n == attemptLimit {
 				next = "Attempt limit reached. Stop and report the remaining issue."
 			}

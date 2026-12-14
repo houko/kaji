@@ -8,23 +8,51 @@ import (
 	"time"
 
 	"github.com/yldm/kaji/packages/client"
+	"github.com/yldm/kaji/packages/daemon/config"
 	"github.com/yldm/kaji/packages/daemon/control"
+	"github.com/yldm/kaji/packages/daemon/store"
 	"github.com/yldm/kaji/packages/protocol"
 )
 
 var errBusy = errors.New("busy")
 
-func idle(ctx context.Context, cl *client.Client) ([]string, error) {
-	agents, err := cl.ListAgents(ctx, "", true)
+func stoppedInventory(home string) ([]string, error) {
+	mgr, err := config.Open(home)
 	if err != nil {
 		return nil, err
 	}
+	lock, err := mgr.AcquireLock()
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Release()
+	agents, err := store.ReadStoppedAgents(home)
+	if err != nil {
+		return nil, err
+	}
+	return idleAgents(agents)
+}
+
+func idleAgents(agents []protocol.AgentSnapshot) ([]string, error) {
 	var ids []string
 	for _, a := range agents {
 		if a.Status == protocol.AgentStatusInitializing || a.Status == protocol.AgentStatusRunning || len(a.PendingQuestions)+len(a.PendingPermissions)+len(a.QueuedMessages) > 0 {
 			return nil, fmt.Errorf("%w: agent %s", errBusy, a.ID)
 		}
 		ids = append(ids, a.ID)
+	}
+	slices.Sort(ids)
+	return ids, nil
+}
+
+func idle(ctx context.Context, cl *client.Client) ([]string, error) {
+	agents, err := cl.ListAgents(ctx, "", true)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := idleAgents(agents)
+	if err != nil {
+		return nil, err
 	}
 	workspaces, err := cl.ListWorkspaces(ctx, false)
 	if err != nil {
@@ -50,7 +78,6 @@ func idle(ctx context.Context, cl *client.Client) ([]string, error) {
 			}
 		}
 	}
-	slices.Sort(ids)
 	return ids, nil
 }
 
@@ -85,22 +112,27 @@ func (l *Lab) prepareMove(ctx context.Context, name string, automatic bool) erro
 	if _, err := l.verify(l.Active); err != nil {
 		return err
 	}
-	// A clean stop left a task inventory in the registry. The group home is independent of both executables.
-	if len(g.StoppedAgents) > 0 {
-		_, running, err := control.Find(l.home(name))
+	_, running, err := control.Find(l.home(name))
+	if err != nil {
+		return err
+	}
+	if !running {
+		ids, err := stoppedInventory(l.home(name))
 		if err != nil {
 			return err
 		}
-		if !running {
-			if !slices.Contains(g.StoppedAgents, g.Agent) {
-				return errors.New("stopped inventory lacks parent")
-			}
-			g.Move = &Transfer{From: g.Owner, To: l.Active, Phase: "prepared", Agents: slices.Clone(g.StoppedAgents), Automatic: automatic, Stopped: true}
-			if err = l.save(); err != nil {
-				g.Move = nil
-			}
-			return err
+		if !slices.Contains(ids, g.Agent) || (g.Child != nil && !g.Child.Delivered && !slices.Contains(ids, g.Child.ID)) {
+			return errors.New("stopped inventory lacks a task")
 		}
+		if len(g.StoppedAgents) > 0 && !slices.Equal(g.StoppedAgents, ids) {
+			return errors.New("group changed since stop")
+		}
+		g.StoppedAgents = ids
+		g.Move = &Transfer{From: g.Owner, To: l.Active, Phase: "prepared", Agents: ids, Automatic: automatic, Stopped: true}
+		if err = l.save(); err != nil {
+			g.Move = nil
+		}
+		return err
 	}
 	cl, err := l.route(ctx, name)
 	if err != nil {
@@ -210,6 +242,9 @@ func (l *Lab) transfer(ctx context.Context, name, step string) error {
 		if n := len(g.History); n > 0 {
 			last := g.History[n-1]
 			if step == "abort" && last.Phase == "aborted" || step != "abort" && last.Phase == "committed" && last.To == g.Owner {
+				if len(g.StoppedAgents) > 0 {
+					return nil
+				}
 				return l.deliverChild(ctx, name)
 			}
 		}

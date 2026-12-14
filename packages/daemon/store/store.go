@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -548,6 +549,25 @@ func (s *Store) GetAgent(id string) (protocol.AgentSnapshot, bool, error) {
 	}
 	var a protocol.AgentSnapshot
 	return a, true, json.Unmarshal([]byte(raw), &a)
+}
+
+// ReadStoppedAgents lists an existing daemon's snapshots without initializing or migrating its database. The caller holds the instance lock.
+func ReadStoppedAgents(homeDir string) ([]protocol.AgentSnapshot, error) {
+	path, err := filepath.Abs(filepath.Join(homeDir, "kaji.db"))
+	if err != nil {
+		return nil, err
+	}
+	path = filepath.ToSlash(path)
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	dsn := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}
+	db, err := sql.Open("sqlite", dsn.String())
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	return (&Store{db: db}).ListAgents("", true)
 }
 
 func (s *Store) ListAgents(workspaceID string, includeArchived bool) ([]protocol.AgentSnapshot, error) {

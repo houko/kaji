@@ -2,7 +2,9 @@ package lab
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yldm/kaji/packages/daemon/config"
+	"github.com/yldm/kaji/packages/protocol"
 )
 
 func TestSyncSeparatesManualAndIncompleteGroups(t *testing.T) {
@@ -46,6 +49,21 @@ func TestFailedReleaseIsNotRetriedUntilItChanges(t *testing.T) {
 	}
 }
 
+func TestForegroundCommandWaitsForWatchPass(t *testing.T) {
+	base := t.TempDir()
+	l, err := openLab(base, "host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := time.AfterFunc(120*time.Millisecond, l.lock.Release)
+	defer release.Stop()
+	next, err := waitLab(t.Context(), base, "host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	next.lock.Release()
+}
+
 func TestWatchReleasesRegistryBetweenPasses(t *testing.T) {
 	base := t.TempDir()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -77,5 +95,70 @@ func TestRetestRequiresAFailedDeliveredRound(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(l.root, "groups.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("invalid retest changed registry")
+	}
+}
+
+func TestWatcherEmitsChangesAndStops(t *testing.T) {
+	base := t.TempDir()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	reader, writer := io.Pipe()
+	defer reader.Close()
+	done := make(chan error, 1)
+	go func() {
+		err := watch(ctx, base, "host", false, time.Second, writer)
+		writer.CloseWithError(err)
+		done <- err
+	}()
+	dec := json.NewDecoder(reader)
+	var before, after syncResult
+	if err := dec.Decode(&before); err != nil || before.Active != "" {
+		t.Fatal(before, err)
+	}
+	l, err := openLab(base, "host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Active = "second"
+	err = l.save()
+	l.lock.Release()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = dec.Decode(&after); err != nil || after.Active != "second" {
+		t.Fatal(after, err)
+	}
+	cancel()
+	if err = <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInterruptedCheckCannotRunAgainOnReplay(t *testing.T) {
+	l := newLab(t)
+	g := &Group{Owner: "old", Agent: "a", Rounds: []Round{{Case: "case", Change: "test", Check: []string{"never"}, Build: "old", Result: "interrupted"}}}
+	l.Groups["a"] = g
+	if err := l.retest(t.Context(), "a", "new", "revision"); err == nil || !strings.Contains(err.Error(), "eligible") {
+		t.Fatal("automatic repeat of unknown result", err)
+	}
+	if len(g.Rounds) != 1 || g.Rounds[0].Delivered {
+		t.Fatal("modified interrupted verification")
+	}
+}
+
+func TestStoppedInventoryRefusesMissingOrBusyData(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "older #1 ?")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stoppedInventory(dir); err == nil {
+		t.Fatal("missing database accepted")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "kaji.db")); !os.IsNotExist(err) {
+		t.Fatal("initialized a new database", err)
+	}
+	agents := []protocol.AgentSnapshot{{ID: "pending", PendingPermissions: []protocol.AgentPermissionRequest{{ID: "request"}}}}
+	if _, err := idleAgents(agents); !errors.Is(err, errBusy) {
+		t.Fatal("ignored permission", err)
 	}
 }

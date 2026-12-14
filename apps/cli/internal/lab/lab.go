@@ -21,6 +21,7 @@ type registry struct {
 	Machine, Active, Previous string
 	Groups                    map[string]*Group
 	Followed, Failed          string
+	Desktops                  map[int]string `json:",omitempty"`
 }
 type Lab struct {
 	root string
@@ -41,6 +42,23 @@ type Transfer struct {
 	From, To, Phase    string
 	Agents             []string
 	Automatic, Stopped bool
+}
+
+// A foreground command can arrive during a watcher pass. Back off while the registry has an owner, but never wait indefinitely.
+func waitLab(ctx context.Context, base, machine string) (*Lab, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	for {
+		l, err := openLab(base, machine)
+		if !errors.Is(err, config.ErrDaemonRunning) {
+			return l, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, errors.Join(ctx.Err(), err)
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 }
 
 func openLab(dir, machine string) (*Lab, error) {
@@ -69,6 +87,14 @@ func openLab(dir, machine string) (*Lab, error) {
 	}
 	if err == nil && (l.Machine != machine || l.Groups == nil) {
 		err = errors.New("invalid machine registry")
+	}
+	if err == nil {
+		for name, g := range l.Groups {
+			if g == nil || name == "" || g.Owner == "" {
+				err = errors.New("invalid task group in machine registry")
+				break
+			}
+		}
 	}
 	if err != nil {
 		lock.Release()

@@ -106,7 +106,7 @@ func TestStartFindStop(t *testing.T) {
 	if stopped.Action != "stopped" || stopped.PID != res.Instance.PID {
 		t.Fatalf("unexpected stop result %+v", stopped)
 	}
-	if processAlive(res.Instance.PID) {
+	if ProcessAlive(res.Instance.PID) {
 		t.Fatal("daemon process still alive after stop")
 	}
 	if notRunning, err := Stop(home, StopOptions{}); err != nil || notRunning.Action != "not_running" {

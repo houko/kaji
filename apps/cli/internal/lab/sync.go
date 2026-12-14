@@ -72,6 +72,9 @@ func (l *Lab) advance(ctx context.Context, name string) error {
 	if g.Move != nil && !g.Move.Automatic {
 		return errors.New("manual handoff in progress")
 	}
+	if g.Move != nil && g.Move.From == l.Active {
+		return l.transfer(ctx, name, "abort")
+	}
 	if g.Move == nil && g.Owner != l.Active {
 		if err := l.prepareMove(ctx, name, true); err != nil {
 			return err
@@ -107,7 +110,7 @@ func (l *Lab) advance(ctx context.Context, name string) error {
 }
 
 func (l *Lab) syncGroups(ctx context.Context) ([]groupResult, error) {
-	var results []groupResult
+	results := make([]groupResult, 0, len(l.Groups))
 	var failures []error
 	for _, name := range slices.Sorted(maps.Keys(l.Groups)) {
 		if err := ctx.Err(); err != nil {

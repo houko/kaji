@@ -50,7 +50,7 @@ func Command() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			l, err := openLab(base, machine)
+			l, err := waitLab(c.Context(), base, machine)
 			if err != nil {
 				return err
 			}
@@ -84,6 +84,11 @@ func Command() *cobra.Command {
 		rows, err := l.syncGroups(ctx)
 		return syncResult{l.Active, l.Failed, rows}, err
 	})
+	var apply bool
+	prune := add("prune", "List unreferenced development builds eligible for removal", 0, func(_ context.Context, l *Lab, _ []string) (any, error) {
+		return l.prune(apply)
+	})
+	prune.Flags().BoolVar(&apply, "apply", false, "Remove the listed builds, preserving task data and rollback versions")
 	add("rollback", "Trial the previous build and make it active for new groups", 0, func(ctx context.Context, l *Lab, args []string) (any, error) {
 		err := l.rollback(ctx)
 		return l.Active, err
@@ -146,7 +151,16 @@ func Command() *cobra.Command {
 			return nil, err
 		}
 		pid := app.Process.Pid
-		return fmt.Sprintf("desktop %d", pid), app.Process.Release()
+		if l.Desktops == nil {
+			l.Desktops = map[int]string{}
+		}
+		for old := range l.Desktops {
+			if !control.ProcessAlive(old) {
+				delete(l.Desktops, old)
+			}
+		}
+		l.Desktops[pid] = id
+		return fmt.Sprintf("desktop %d", pid), errors.Join(l.save(), app.Process.Release())
 	})
 	return cmd
 }

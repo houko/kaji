@@ -174,6 +174,11 @@ func (l *Lab) pack(ctx context.Context, ref string) (string, error) {
 func version(m Manifest) string { return "0.1.0-dev." + m.Revision }
 
 func (l *Lab) publish(out string, m Manifest) (string, error) {
+	lock, err := l.publicationLock()
+	if err != nil {
+		return "", err
+	}
+	defer lock.Release()
 	path := filepath.Join(out, "release.json")
 	if err := writeJSON(path, m); err != nil {
 		return "", err
