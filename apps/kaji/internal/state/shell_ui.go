@@ -159,6 +159,8 @@ type ShellUIState struct {
 	CommandComposerOnly *core.Signal[bool]
 	// CommandWorkspacesOnly opens the command center on the workspaces alone, as the sidebar's search does.
 	CommandWorkspacesOnly *core.Signal[bool]
+	PanePicker            *core.Signal[PaneKind]
+	NewWorkspaceLaunch    *core.Signal[string]
 	FocusMode             *core.Signal[bool]
 	focusRestore          [2]bool
 
@@ -225,6 +227,8 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		CommandFilesOnly:          core.NewSignal(cx, false),
 		CommandComposerOnly:       core.NewSignal(cx, false),
 		CommandWorkspacesOnly:     core.NewSignal(cx, false),
+		PanePicker:                core.NewSignal(cx, PaneKind("")),
+		NewWorkspaceLaunch:        core.NewSignal(cx, string(PaneChat)),
 		FocusMode:                 core.NewSignal(cx, false),
 		DirtyClose:                core.NewSignal[*DirtyCloseRequest](cx, nil),
 		ShortcutCapture:           core.NewSignal(cx, ""),

@@ -28,6 +28,7 @@ type Root struct {
 func (r Root) Render(cx *core.Scope) core.Node {
 	return core.Group{
 		commandCenter(cx, r.App, r.RunAction),
+		paneWorkspacePicker(cx, r.App),
 		newWorkspaceDialog(cx, r.App),
 		addHostDialog(cx, r.App),
 		sshSetupDialog(cx, r.App),
@@ -72,11 +73,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	}
 }
 
-// Launch targets of the new workspace dialog.
-const (
-	launchChat           = "chat"
-	launchTerminalPrefix = "terminal:"
-)
+const launchChat = string(state.PaneChat)
 
 func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 	pathVal := core.NewSignal(cx, "")
@@ -90,6 +87,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 	cx.Effect(func() {
 		if !app.NewWorkspaceOpen.Get() {
 			providerChosen, worktreeChosen = false, false
+			app.Shell.NewWorkspaceLaunch.Set(launchChat)
 			return
 		}
 		app.Providers.Get()
@@ -104,12 +102,19 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		useWorktree.Set(app.ProjectWorktreePreference(dir))
 	})
-	// launchVal is the launch target: chat, or a terminal from a profile, "terminal:" being the default shell (Paseo's new-workspace LaunchTarget).
-	launchVal := core.NewSignal(cx, launchChat)
+	launchVal := app.Shell.NewWorkspaceLaunch
 	launchOptions := func() []ui.Option[string] {
-		opts := []ui.Option[string]{
-			{Value: launchChat, Label: locales.NewWsLaunchChat(cx)},
-			{Value: launchTerminalPrefix, Label: locales.NewWsLaunchTerminal(cx)},
+		opts := []ui.Option[string]{{Value: launchChat, Label: locales.NewWsLaunchChat(cx)}}
+		for _, k := range shellkit.WorkspacePanes {
+			switch k {
+			case state.PaneChat:
+				continue
+			case state.PaneTerminal:
+				opts = append(opts, ui.Option[string]{Value: state.LaunchTerminalPrefix, Label: locales.NewWsLaunchTerminal(cx)})
+			default:
+				_, label := shellkit.PaneMeta(cx, k)
+				opts = append(opts, ui.Option[string]{Value: string(k), Label: label()})
+			}
 		}
 		for _, p := range app.TerminalProfiles() {
 			if p.Default || p.ID == "" {
@@ -119,7 +124,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 			if label == "" {
 				label = p.ID
 			}
-			opts = append(opts, ui.Option[string]{Value: launchTerminalPrefix + p.ID, Label: label})
+			opts = append(opts, ui.Option[string]{Value: state.LaunchTerminalPrefix + p.ID, Label: label})
 		}
 		return opts
 	}
@@ -144,7 +149,13 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 			return
 		}
 		var initAgent *protocol.AgentConfig
-		if p := strings.TrimSpace(promptVal.GetUntracked()); p != "" {
+		var launch string
+		cx.Untrack(func() { launch = effectiveLaunch() })
+		var prompt string
+		if launch == launchChat {
+			prompt = strings.TrimSpace(promptVal.GetUntracked())
+		}
+		if prompt != "" {
 			cfg := app.NewAgentConfig(providerVal.GetUntracked())
 			initAgent = &cfg
 		}
@@ -155,14 +166,12 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 			CreateWorktree: useWorktree.GetUntracked(),
 			BranchName:     strings.TrimSpace(branchVal.GetUntracked()),
 			InitialAgent:   initAgent,
-			InitialPrompt:  strings.TrimSpace(promptVal.GetUntracked()),
+			InitialPrompt:  prompt,
 		}
-		var launch string
-		cx.Untrack(func() { launch = effectiveLaunch() })
-		if profileID, ok := strings.CutPrefix(launch, launchTerminalPrefix); ok {
+		if profileID, ok := strings.CutPrefix(launch, state.LaunchTerminalPrefix); ok {
 			app.CreateWorkspaceWithTerminal(req, profileID)
 		} else {
-			app.CreateWorkspace(req)
+			app.CreateWorkspaceInPane(req, state.PaneKind(launch))
 		}
 		pathVal.Set("")
 		titleVal.Set("")

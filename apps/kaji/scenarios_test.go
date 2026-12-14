@@ -260,3 +260,4 @@ func TestKajiDesignNavigation(t *testing.T) { workspaces.DesignNavigation(t) }
 func TestKajiInteractionMotion(t *testing.T) { workspaces.InteractionMotion(t) }
 
 func TestKajiMotionIsolation(t *testing.T) { acceptance.MotionIsolation(t) }
+func TestKajiPaneNavigation(t *testing.T)  { acceptance.PaneNavigation(t) }

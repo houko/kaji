@@ -86,7 +86,7 @@ func mobileHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneK
 						Variant:  ui.ButtonGhost, Size: ui.SizeSmall,
 						OnPress: func() { openSheet(state.PaneDesign) },
 					},
-					mobileMoreMenu(cx, app, paneMeta, openSheet),
+					mobileMoreMenu(cx, app, paneMeta, openSheet, diffStat),
 				},
 			},
 		},
@@ -94,7 +94,7 @@ func mobileHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneK
 }
 
 // mobileMoreMenu opens the remaining panes and workspace actions.
-func mobileMoreMenu(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneKind) (func() *core.SVG, func() string), openSheet func(state.PaneKind)) core.Node {
+func mobileMoreMenu(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneKind) (func() *core.SVG, func() string), openSheet func(state.PaneKind), diffStat func() string) core.Node {
 	open := core.NewSignal(cx, false)
 	closeThen := func(run func()) func() {
 		return func() {
@@ -108,8 +108,13 @@ func mobileMoreMenu(cx *core.Scope, app *state.AppState, paneMeta func(state.Pan
 	}
 	items := []core.Node{
 		mobileBranchSubmenu(cx, app, closeThen, openSheet),
+		core.Show{
+			When: func() bool { return diffStat() == "" },
+			Then: func(cx *core.Scope) core.Node { return pane(state.PaneDiff) },
+		},
 		pane(state.PaneGit),
 		pane(state.PaneTerminal),
+		pane(state.PaneEditor),
 		ui.MenuItem{TestID: "ws-mobile-files", TextFunc: func() string { return locales.PaneFiles(cx) }, Icon: lucide.FolderTree, OnSelect: closeThen(func() { app.ExplorerOpen.Set(true) })},
 		pane(state.PaneBrowser),
 		pane(state.PaneScripts),

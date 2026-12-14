@@ -38,7 +38,7 @@ func SidebarStatus(t *testing.T) {
 		return protocol.Workspace{}
 	}
 
-	// 1. The header holds the search box, with the list's options at its end, and + alone: no mode toggle, Arena, Command Center or group button.
+	// 1. The command key lives inside the search box with the list options. Only New workspace sits beside it.
 	app.WaitFor("id:sidebar-search", 3*time.Second)
 	app.WaitFor("id:sidebar-new", 3*time.Second)
 	for _, gone := range []string{"btn-sidebar-inbox", "btn-command-center", "btn-sidebar-arena", "btn-sidebar-group", "btn-new-workspace", "btn-toggle-archived", "btn-sidebar-active-first", "btn-manage-labels", "sidebar-filter"} {
@@ -47,10 +47,17 @@ func SidebarStatus(t *testing.T) {
 		}
 	}
 	for _, b := range app.Query("id:sidebar-header >> role:button") {
-		if !slices.Contains([]string{"Search", "Group and filter", "New workspace"}, b.Props.Label) {
+		if !slices.Contains([]string{"Search", "Command Center", "Group and filter", "New workspace"}, b.Props.Label) {
 			t.Fatalf("the sidebar header has a button %q", b.Props.Label)
 		}
 	}
+	app.Press("id:sidebar-commands")
+	app.WaitFor("id:command-center-palette", 3*time.Second)
+	app.Type("id:command-center-palette >> role:textbox", ">Design")
+	app.WaitFor("id:command-center-palette >> role:option >> text:Design", 3*time.Second)
+	app.Key("escape")
+	app.Key("escape")
+	app.WaitForGone("id:command-center-palette", 3*time.Second)
 	app.Press("id:sidebar-search")
 	app.WaitFor("id:command-center-palette", 3*time.Second)
 	app.Key("escape")

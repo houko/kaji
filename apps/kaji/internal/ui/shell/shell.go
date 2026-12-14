@@ -14,6 +14,7 @@ import (
 	"github.com/yldm/kaji/apps/kaji/internal/state"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/modals"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/screens"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/sidebar"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
@@ -76,16 +77,25 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		return w > 0 && w < theme.CompactBreakpoint
 	})
 
-	// Close sidebar by default and default Diff to Unified when shrinking into compact phone layout; the state learns it has no room for an agent split.
+	// Compact navigation reuses the desktop panel signals for Spaces and the files sheet. Keep their wide layout separate across resizes.
+	var restorePanels, wideSidebar, wideExplorer bool
 	cx.Effect(func() {
 		compact := isCompact.Get()
 		cx.Untrack(func() {
 			app.CompactLayout.Set(compact)
 			if compact {
+				wideSidebar = app.SidebarOpen.GetUntracked()
+				wideExplorer = app.ExplorerOpen.GetUntracked()
+				restorePanels = true
 				app.SidebarOpen.Set(false)
 				app.ExplorerOpen.Set(false)
 				app.DiffUnified.Set(true)
 			} else {
+				if restorePanels {
+					restorePanels = false
+					app.SidebarOpen.Set(wideSidebar)
+					app.ExplorerOpen.Set(wideExplorer)
+				}
 				// The phone's More list has no place in a wide window.
 				app.Shell.MoreOpen.Set(false)
 			}
@@ -245,6 +255,17 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		// The menu is rebuilt when a shortcut is rebound, so its key equivalents (which take the key before the window's bindings) follow the user's overrides.
 		key := app.Shell.ShortcutCombo
 		cx.Effect(func() {
+			var panes []desktop.MenuItem
+			for _, k := range shellkit.WorkspacePanes {
+				if k == state.PaneTerminal {
+					panes = append(panes, desktop.MenuItem{Separator: true})
+				}
+				_, label := shellkit.PaneMeta(cx, k)
+				panes = append(panes, desktop.MenuItem{
+					Label: label(), Shortcut: key("pane." + string(k)),
+					OnSelect: func() { app.OpenPane(k) },
+				})
+			}
 			desktop.SetApplicationMenu(cx, []desktop.MenuItem{
 				{
 					Label: locales.AppName(cx),
@@ -286,6 +307,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 					Label: locales.MenuView(cx),
 					Items: []desktop.MenuItem{
 						{Label: locales.CommandCenter(cx), Shortcut: key("command-center.toggle"), OnSelect: func() { runAction(cx, app, "command-center.toggle") }},
+						{Label: locales.ShellGroupPanes(cx), Items: panes},
 						{Label: locales.SidebarToggle(cx), Shortcut: key("sidebar.toggle.left"), OnSelect: func() { app.SidebarOpen.Update(func(v bool) bool { return !v }) }},
 						{Label: locales.ExplorerToggle(cx), Shortcut: key("sidebar.toggle.right"), OnSelect: func() { app.ExplorerOpen.Update(func(v bool) bool { return !v }) }},
 						{Label: locales.ShellFocusMode(cx), OnSelect: func() { app.Shell.ToggleFocusMode() }},

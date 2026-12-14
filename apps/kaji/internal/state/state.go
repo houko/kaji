@@ -1898,6 +1898,11 @@ func (s *AppState) CreateDemoWorkspace() {
 
 // CreateWorkspace creates a new workspace (optionally worktree) and selects it. The request is keyed, so it is resent safely if the connection drops, and its milestones drive WorkspaceCreation.
 func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
+	s.CreateWorkspaceInPane(req, "")
+}
+
+// CreateWorkspaceInPane keeps the requested destination with this creation, even if the launch selector changes before the daemon replies.
+func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pane PaneKind) {
 	if strings.TrimSpace(req.IdempotencyKey) == "" {
 		req.IdempotencyKey = newIdempotencyKey(protocol.CreationKindWorkspace)
 	}
@@ -1934,6 +1939,8 @@ func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
 			}
 			if s.hasPendingTerminalLaunch() {
 				s.ActivePane.Set(PaneTerminal)
+			} else if pane != "" {
+				s.ActivePane.Set(pane)
 			}
 		})
 		s.RefreshAll()

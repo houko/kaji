@@ -422,3 +422,35 @@ func ParseSharedPaths(text string) []string {
 	}
 	return out
 }
+
+// WorkspacePanes lists the main destinations first and then the optional tools. Split-only conversations are not launch targets.
+var WorkspacePanes = []state.PaneKind{
+	state.PaneChat, state.PaneDesign, state.PaneDiff, state.PaneGit,
+	state.PaneTerminal, state.PaneEditor, state.PaneBrowser, state.PaneScripts,
+}
+
+// PaneMeta keeps the same icon and localized name across tabs, menus and the command center.
+func PaneMeta(cx *core.Scope, k state.PaneKind) (func() *core.SVG, func() string) {
+	switch k {
+	case state.PaneTerminal:
+		return lucide.Terminal, func() string { return locales.PaneTerminal(cx) }
+	case state.PaneEditor:
+		return lucide.FileCode, func() string { return locales.PaneEditor(cx) }
+	case state.PaneDiff:
+		return lucide.GitCompare, func() string { return locales.PaneDiff(cx) }
+	case state.PaneGit:
+		return lucide.GitBranch, func() string { return locales.PaneGit(cx) }
+	case state.PaneBrowser:
+		return lucide.Globe, func() string { return locales.PaneBrowser(cx) }
+	case state.PaneScripts:
+		return lucide.Play, func() string { return locales.PaneScripts(cx) }
+	case state.PaneDesign:
+		return lucide.PencilRuler, func() string { return locales.PaneDesign(cx) }
+	case state.PaneSideChat:
+		return lucide.MessagesSquare, func() string { return locales.SideChatTitle(cx) }
+	case state.PaneAgentChat:
+		return lucide.Columns2, func() string { return locales.AgentSplitOpen(cx) }
+	default:
+		return lucide.MessageSquare, func() string { return locales.PaneChat(cx) }
+	}
+}
