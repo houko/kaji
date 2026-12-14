@@ -1,5 +1,15 @@
 .PHONY: dev dev-web test test-app check build cli site-dev site-build site-check site-test site-deploy
 
+# A shell may still point Go at a temporary directory on an unmounted volume.
+ifeq ($(origin GOTMPDIR),environment)
+ifneq ($(strip $(GOTMPDIR)),)
+ifeq ($(shell test -d "$$GOTMPDIR" && test -w "$$GOTMPDIR" && echo ok),)
+$(warning GOTMPDIR is unavailable, using Go's default temporary directory)
+unexport GOTMPDIR
+endif
+endif
+endif
+
 # The NSGo target of this machine, such as macos_arm64 or linux_x64; override with TARGET=windows_x64 or a comma-separated list.
 TARGET ?= $(subst darwin,macos,$(shell go env GOOS))_$(subst amd64,x64,$(shell go env GOARCH))
 
