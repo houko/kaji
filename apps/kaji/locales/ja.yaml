@@ -4740,3 +4740,5 @@ designGallery:
   message: "デザインファイル"
 designOpen:
   message: "OpenDesign スタイル"
+designTitle:
+  message: "何をデザインしますか？"

@@ -4740,3 +4740,5 @@ designGallery:
   message: "设计文件"
 designOpen:
   message: "OpenDesign 风格"
+designTitle:
+  message: "想设计什么？"
