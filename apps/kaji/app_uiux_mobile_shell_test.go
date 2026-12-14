@@ -103,14 +103,19 @@ func TestKajiMobileShell(t *testing.T) {
 		t.Fatal("approving on the row left Home")
 	}
 
-	// 3. More lists every destination and host action by name; Fleet opens in its place and back returns to the list, then Home.
+	// 3. More shows common destinations and groups. Fleet opens in place and back returns to the list, then Home.
 	pressMobileTab(app, 3)
 	app.WaitFor("id:more-surface", 3*time.Second)
 	tabSelected(t, app, "tab-settings")
-	for _, item := range []string{"Usage", "Projects", "Agent Fleet", "Automations", "General", "Providers"} {
+	for _, item := range []string{"Usage", "Projects", "Agent Fleet", "Automations", "General", "Agents", "Code", "Connections"} {
 		app.WaitFor("id:more-list >> text:"+item, 3*time.Second)
 	}
+	app.WaitForGone("id:settings-nav-providers", 3*time.Second)
 	app.Screenshot("mobile/after-more")
+	app.Press("id:settings-group-agents")
+	app.WaitFor("id:more-list >> text:Providers", 3*time.Second)
+	app.Press("id:settings-group-agents")
+	app.WaitForGone("id:settings-nav-providers", 3*time.Second)
 	app.Press("id:more-fleet")
 	app.WaitFor("id:screen-fleet", 3*time.Second)
 	tabSelected(t, app, "tab-settings")
