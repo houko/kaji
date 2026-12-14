@@ -4688,3 +4688,55 @@ settingsRemoteDesktopRequest:
   message: "要求"
 trayStopRemoteControl:
   message: "リモート操作を終了"
+paneDesign:
+  message: "デザイン"
+designNew:
+  message: "新規デザイン"
+designWeb:
+  message: "ウェブページ"
+designApp:
+  message: "アプリの試作"
+designSlides:
+  message: "スライド"
+designProject:
+  message: "プロジェクト"
+designKeep:
+  message: "スタイルを維持"
+designBrief:
+  message: "作りたいもの、対象ユーザー、主な操作を入力してください。"
+designChanges:
+  message: "新しいバージョンで変更する点を入力…"
+designCreate:
+  message: "生成"
+designRevise:
+  message: "新版を生成"
+designImplement:
+  message: "プロジェクトに実装"
+designConfirm:
+  message: "エージェントにプロジェクトのコード変更を依頼しますか？"
+designPhone:
+  message: "スマホ幅"
+designDesktop:
+  message: "全幅"
+designPick:
+  message: "要素を選択"
+designPlay:
+  message: "スクリプトを実行"
+designReload:
+  message: "再読み込み"
+designSource:
+  message: "HTML を編集"
+designWaiting:
+  message: "ファイルを待機中"
+designInvalid:
+  message: "この HTML はプレビューできません。"
+designClear:
+  message: "選択を解除"
+designStyle:
+  message: "スタイル"
+designFormat:
+  message: "形式"
+designGallery:
+  message: "デザインファイル"
+designOpen:
+  message: "OpenDesign スタイル"

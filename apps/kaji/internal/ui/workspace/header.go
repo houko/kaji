@@ -14,7 +14,7 @@ import (
 )
 
 // toolPanes are the panes the header's ⋯ opens, in the order of their keys; Chat, Review and PR stay in the header's segments.
-var toolPanes = []state.PaneKind{state.PaneTerminal, state.PaneEditor, state.PaneBrowser, state.PaneScripts}
+var toolPanes = []state.PaneKind{state.PaneTerminal, state.PaneEditor, state.PaneBrowser, state.PaneScripts, state.PaneDesign}
 
 // desktopHeader is the workspace's one-row header: the sidebar toggle, where the workspace is (host › project › title), its branch, its status glyph, the Ship primary action, the Chat, Review and PR segments with the tool panes opened beside them, ⋯ with the tool panes and the workspace's less frequent actions, the split menu and the Explorer toggle.
 func desktopHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneKind) (func() *core.SVG, func() string)) core.Node {
@@ -258,7 +258,7 @@ func headerMoreMenu(cx *core.Scope, app *state.AppState, paneMeta func(state.Pan
 	for _, k := range toolPanes {
 		kind := k
 		icon, label := paneMeta(kind)
-		key := map[state.PaneKind]string{state.PaneTerminal: "pane.terminal", state.PaneEditor: "pane.editor", state.PaneBrowser: "pane.browser", state.PaneScripts: "pane.scripts"}[kind]
+		key := map[state.PaneKind]string{state.PaneTerminal: "pane.terminal", state.PaneEditor: "pane.editor", state.PaneBrowser: "pane.browser", state.PaneScripts: "pane.scripts", state.PaneDesign: "pane.design"}[kind]
 		items = append(items, ui.MenuItem{
 			TestID:   "ws-more-pane-" + string(kind),
 			TextFunc: label,

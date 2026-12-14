@@ -1,0 +1,108 @@
+package design
+
+import (
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm/kaji/apps/kaji/internal/design"
+	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/locales"
+)
+
+func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g gallery, source string) core.Node {
+	colors := ui.ColorsOf(cx)
+	phone := core.NewSignal(cx, d.Kind.GetUntracked() == design.App)
+	run := core.NewSignal(cx, false)
+	confirm := core.NewSignal(cx, false)
+	pickerReady := core.NewSignal(cx, false)
+	cx.Effect(func() { g.html.Get(); run.Get(); pickerReady.Set(false) })
+	ready := func() bool { return g.html.Get() != "" && g.problem.Get() == "" }
+	return core.View{Style: fill, Children: []core.Node{
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(4, 10), FlexShrink: core.NoShrink}, Children: []core.Node{
+			ui.IconButton{TestID: "design-width", Size: 28,
+				Icon: func() *core.SVG {
+					if phone.Get() {
+						return lucide.Monitor()
+					}
+					return lucide.Smartphone()
+				},
+				LabelFunc: func() string {
+					if phone.Get() {
+						return locales.DesignDesktop(cx)
+					}
+					return locales.DesignPhone(cx)
+				},
+				OnPress: func() { phone.Set(!phone.GetUntracked()) }},
+			ui.IconButton{TestID: "design-interactive", Size: 28,
+				Icon: func() *core.SVG {
+					if run.Get() {
+						return lucide.MousePointerClick()
+					}
+					return lucide.Play()
+				},
+				LabelFunc: func() string {
+					if run.Get() {
+						return locales.DesignPick(cx)
+					}
+					return locales.DesignPlay(cx)
+				},
+				OnPress: func() { run.Set(!run.GetUntracked()) }},
+			core.Show{When: pickerReady.Get, Then: func(cx *core.Scope) core.Node {
+				return core.Text{TestID: "design-picker-ready", ContentFunc: func() string { return locales.DesignPick(cx) }, MaxLines: 1, Style: core.Style{FontSize: 12, FlexShrink: core.Shrink(1)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }}
+			}},
+			core.View{Style: core.Style{FlexGrow: 1}},
+			ui.Button{TestID: "design-implement", Size: ui.SizeSmall, Variant: ui.ButtonOutline, TextFunc: func() string { return locales.DesignImplement(cx) },
+				Disabled: func() bool { return !ready() || d.Pending.Get() != "" }, OnPress: func() { confirm.Set(true) }},
+		}},
+		core.View{Style: fill, StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} }, Children: []core.Node{
+			core.Show{When: func() bool { return cx.Env().HasWebView() }, Then: func(cx *core.Scope) core.Node {
+				page := core.NewMemo(cx, func() string {
+					if !ready() {
+						return ""
+					}
+					return design.Preview(g.html.Get(), run.Get())
+				})
+				return core.WebView{TestID: "design-preview", Incognito: true,
+					SourceFunc: func() core.WebSource { return core.WebSource{HTML: page.Get()} },
+					Style:      core.Style{Width: core.Pct(100), AlignSelf: core.AlignCenter, FlexGrow: 1, MinHeight: core.Pt(0)},
+					StyleFunc: func() core.Style {
+						if phone.Get() {
+							return core.Style{MaxWidth: core.Pt(390)}
+						}
+						return core.Style{}
+					},
+					OnMessage: func(data string) {
+						if !run.GetUntracked() && d.Source.GetUntracked() == source {
+							if data == "picker-ready" {
+								pickerReady.Set(true)
+								return
+							}
+							d.Element.Set(design.ElementHint(data))
+						}
+					}}
+			}, Else: func(cx *core.Scope) core.Node {
+				return ui.Textf(func() string { return locales.EditorWebPreviewUnavailable(cx) }, 12, ui.Regular, colors.Muted)
+			}},
+		}},
+		core.Show{When: func() bool { return d.Element.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+			return core.View{TestID: "design-selection", Style: core.Style{Direction: core.Row, Gap: 6, Padding: core.Symmetric(2, 12), AlignItems: core.AlignCenter},
+				Children: []core.Node{
+					ui.Icon(lucide.MousePointerClick, 14, colors.Muted),
+					core.Text{ContentFunc: d.Element.Get, MaxLines: 1, Style: core.Style{FontSize: 12, FlexGrow: 1, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}},
+					ui.IconButton{Icon: lucide.X, Size: 24, LabelFunc: func() string { return locales.DesignClear(cx) }, OnPress: func() { d.Element.Set("") }},
+				}}
+		}},
+		core.View{Style: core.Style{Padding: core.Symmetric(8, 12), FlexShrink: core.NoShrink}, Children: []core.Node{compose(cx, app, d, source, ready)}},
+		ui.AlertDialog{TestID: "design-confirm", Open: confirm.Get, TitleFunc: func() string { return locales.DesignConfirm(cx) }, Description: source,
+			OnOpenChange: func(v bool, _ base.Reason) { confirm.Set(v) },
+			Actions: []ui.AlertAction{
+				{TextFunc: func() string { return locales.ActionCancel(cx) }, Role: core.AlertCancel, Variant: ui.ButtonGhost, OnPress: func() { confirm.Set(false) }},
+				{TestID: "design-confirm-implement", TextFunc: func() string { return locales.DesignImplement(cx) }, OnPress: func() {
+					confirm.Set(false)
+					app.SendDesignPrompt(design.Handoff(source))
+					app.ActivePane.Set(state.PaneChat)
+				}},
+			}},
+	}}
+}

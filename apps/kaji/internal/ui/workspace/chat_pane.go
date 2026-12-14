@@ -308,6 +308,12 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 			composerTray(cx, app, timeline.Get),
 			core.Show{When: shipShown, Then: func(cx *core.Scope) core.Node { return PrimaryAction(cx, app, true) }},
 			composerDropTarget(cx, app, core.View{
+				StyleFunc: func() core.Style {
+					if app.ActivePane.Get() == state.PaneDesign {
+						return core.Style{Display: core.DisplayNone}
+					}
+					return core.Style{}
+				},
 				Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760)},
 				// Focus anywhere in the composer, its accessories included, makes this the focused chat pane; the composer's own keys, Up and Down recall over an empty or recalled draft among them, follow its editor's focus.
 				OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneMain) },

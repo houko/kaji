@@ -15,6 +15,7 @@ var paneShortcuts = []ShortcutAction{
 	{ID: "pane.git", Default: "mod+alt+5", Group: ShortcutGroupPanes, Run: showPane(PaneGit)},
 	{ID: "pane.browser", Default: "mod+alt+6", Group: ShortcutGroupPanes, Run: showPane(PaneBrowser)},
 	{ID: "pane.scripts", Default: "mod+alt+7", Group: ShortcutGroupPanes, Run: showPane(PaneScripts)},
+	{ID: "pane.design", Default: "mod+alt+8", Group: ShortcutGroupPanes, Run: showPane(PaneDesign)},
 	{ID: "pane.review.toggle", Default: "mod+d", Group: ShortcutGroupPanes, Run: togglePane(PaneDiff)},
 	{ID: "pane.terminal.toggle", Default: "mod+j", Group: ShortcutGroupPanes, Run: togglePane(PaneTerminal)},
 

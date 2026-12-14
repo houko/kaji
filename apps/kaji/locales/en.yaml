@@ -4750,3 +4750,55 @@ settingsRemoteDesktopRequest:
   message: "Request"
 trayStopRemoteControl:
   message: "Stop remote control"
+paneDesign:
+  message: "Design"
+designNew:
+  message: "New design"
+designWeb:
+  message: "Webpage"
+designApp:
+  message: "App prototype"
+designSlides:
+  message: "Slides"
+designProject:
+  message: "Project style"
+designKeep:
+  message: "Keep style"
+designBrief:
+  message: "Describe what to design, who it’s for, and what they should be able to do."
+designChanges:
+  message: "Describe the changes to make in a new version…"
+designCreate:
+  message: "Generate"
+designRevise:
+  message: "New version"
+designImplement:
+  message: "Implement in project"
+designConfirm:
+  message: "Ask the agent to change project code?"
+designPhone:
+  message: "Phone width"
+designDesktop:
+  message: "Full width"
+designPick:
+  message: "Select element"
+designPlay:
+  message: "Run prototype scripts"
+designReload:
+  message: "Refresh designs"
+designSource:
+  message: "Edit HTML"
+designWaiting:
+  message: "Waiting for the agent’s file"
+designInvalid:
+  message: "Cannot preview this HTML file."
+designClear:
+  message: "Clear selection"
+designStyle:
+  message: "Style"
+designFormat:
+  message: "Format"
+designGallery:
+  message: "Design file"
+designOpen:
+  message: "OpenDesign styles"

@@ -643,6 +643,7 @@ func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem)
 		{state.PaneGit, locales.PaneGit(cx), lucide.GitBranch},
 		{state.PaneBrowser, locales.PaneBrowser(cx), lucide.Globe},
 		{state.PaneScripts, locales.PaneScripts(cx), lucide.Play},
+		{state.PaneDesign, locales.PaneDesign(cx), lucide.PencilRuler},
 	} {
 		out = append(out, base.CommandItem{ID: "pane:" + string(p.kind), Label: p.label, Group: panes, Icon: p.icon()})
 	}
@@ -1111,6 +1112,7 @@ var commandShortcuts = map[string]string{
 	"pane:diff":              "pane.diff",
 	"pane:git":               "pane.git",
 	"pane:browser":           "pane.browser",
+	"pane:design":            "pane.design",
 	"pane:scripts":           "pane.scripts",
 	"tab:prev":               "workspace.tab.previous",
 	"tab:next":               "workspace.tab.next",

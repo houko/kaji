@@ -4688,3 +4688,55 @@ settingsRemoteDesktopRequest:
   message: "请求授权"
 trayStopRemoteControl:
   message: "结束远程控制"
+paneDesign:
+  message: "设计"
+designNew:
+  message: "新建设计"
+designWeb:
+  message: "网页"
+designApp:
+  message: "应用原型"
+designSlides:
+  message: "幻灯片"
+designProject:
+  message: "项目风格"
+designKeep:
+  message: "沿用原风格"
+designBrief:
+  message: "描述你想设计的内容、目标用户和关键操作。"
+designChanges:
+  message: "描述新版要修改的地方…"
+designCreate:
+  message: "生成设计"
+designRevise:
+  message: "生成新版"
+designImplement:
+  message: "在项目中实现"
+designConfirm:
+  message: "让智能体修改项目代码？"
+designPhone:
+  message: "手机宽度"
+designDesktop:
+  message: "全宽"
+designPick:
+  message: "点选元素"
+designPlay:
+  message: "运行原型脚本"
+designReload:
+  message: "刷新设计"
+designSource:
+  message: "编辑 HTML"
+designWaiting:
+  message: "等待智能体生成文件"
+designInvalid:
+  message: "无法预览该 HTML 文件。"
+designClear:
+  message: "取消选择"
+designStyle:
+  message: "风格"
+designFormat:
+  message: "类型"
+designGallery:
+  message: "设计文件"
+designOpen:
+  message: "OpenDesign 风格"
