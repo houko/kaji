@@ -352,8 +352,14 @@ func DevelopmentLaunch(t *testing.T) {
 				return shell.Root{App: s}
 			}, nsgotest.Size(1280, 820), fixture.EnglishStorage(nil), fixture.FocusingViews())
 			app.WaitFor("id:home-dispatch-input", 8*time.Second)
+			observe := func(read func() bool) bool {
+				var value bool
+				app.Post(func() { value = read() })
+				app.Settle()
+				return value
+			}
 			if action == "open" && !fixture.Headless() {
-				app.WaitUntil(8*time.Second, func() bool { return len(s.Workspaces.GetUntracked()) > 0 })
+				app.WaitUntil(8*time.Second, func() bool { return observe(func() bool { return len(s.Workspaces.GetUntracked()) > 0 }) })
 				app.Settle()
 				app.Screenshot("development-launch/before")
 			}
@@ -369,7 +375,7 @@ func DevelopmentLaunch(t *testing.T) {
 				t.Fatal(err)
 			}
 			app.Post(s.RefreshAll)
-			app.WaitUntil(10*time.Second, func() bool { return s.Agent(id) != nil })
+			app.WaitUntil(10*time.Second, func() bool { return observe(func() bool { return s.Agent(id) != nil }) })
 			app.Settle()
 			switch action {
 			case "open":
@@ -378,7 +384,7 @@ func DevelopmentLaunch(t *testing.T) {
 					app.Settle()
 					app.Screenshot("development-launch/after")
 				}
-				if s.SelectedAgentID.GetUntracked() != id {
+				if !observe(func() bool { return s.SelectedAgentID.GetUntracked() == id }) {
 					t.Fatal("wrong recipient")
 				}
 			case "typing":

@@ -289,6 +289,7 @@ type AppState struct {
 	WorkspaceScripts  *core.Signal[[]protocol.ScriptStatus]
 	Terminals         *core.Signal[[]protocol.TerminalInfo]
 	terminalRevision  uint64
+	pendingSplit      *terminalSplit
 	scriptRevision    uint64
 	ActiveTerminalID  *core.Signal[string]
 	// FocusedTerminalID is the terminal whose view has the keyboard focus, "" while none has; the global keys leave a focused terminal the keys it takes (shortcuts.Bindings).
@@ -1278,6 +1279,7 @@ func (s *AppState) SelectWorkspace(wsID string) {
 		s.WorkspaceScripts.Set(nil)
 		s.Terminals.Set(nil)
 		s.ActiveTerminalID.Set("")
+		s.pendingSplit = nil
 		s.SplitTerminalID.Set("")
 		s.WorkspaceEnv.Set(map[string]string{})
 		s.WorkspaceSecrets.Set(nil)
@@ -2344,9 +2346,14 @@ func (s *AppState) CreateAndAttachTerminal() {
 
 // CreateAndAttachTerminalWithProfile spawns a terminal from a terminal profile ("" for the default shell) and attaches it. Its title follows the shell until renamed.
 func (s *AppState) CreateAndAttachTerminalWithProfile(profileID string) {
+	s.createAndAttachTerminal(profileID, nil)
+}
+
+func (s *AppState) createAndAttachTerminal(profileID string, split *terminalSplit) {
 	cl := s.Client()
 	ws := s.SelectedWorkspace()
 	if cl == nil || ws == nil {
+		s.finishSplit(split)
 		return
 	}
 	go func() {
@@ -2360,11 +2367,13 @@ func (s *AppState) CreateAndAttachTerminalWithProfile(profileID string) {
 			Cols:        80,
 		})
 		if err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			s.postTerminalResult(cl, info, split, err)
 			return
 		}
 		if s.Client() == cl {
-			s.attachTerminal(cl, info)
+			s.attachTerminal(cl, info, split)
+		} else if split != nil {
+			s.Scope.Post(func() { s.finishSplit(split) })
 		}
 	}()
 }
@@ -2375,22 +2384,21 @@ func (s *AppState) AttachTerminal(info protocol.TerminalInfo) {
 	if cl == nil {
 		return
 	}
-	s.attachTerminal(cl, info)
+	s.attachTerminal(cl, info, nil)
 }
 
-func (s *AppState) attachTerminal(cl *client.Client, info protocol.TerminalInfo) {
+func (s *AppState) attachTerminal(cl *client.Client, info protocol.TerminalInfo, split *terminalSplit) {
 	s.mu.Lock()
 	if _, exists := s.liveTerms[info.ID]; exists {
 		s.mu.Unlock()
-		s.Scope.Post(func() {
-			if s.Client() == cl {
-				s.activateAttachedTerminal(info)
-			}
-		})
+		s.postTerminalResult(cl, info, split, nil)
 		return
 	}
 	if s.attachingTerms[info.ID] {
 		s.mu.Unlock()
+		if split != nil {
+			s.Scope.Post(func() { s.finishSplit(split) })
+		}
 		return
 	}
 	s.attachingTerms[info.ID] = true
@@ -2406,7 +2414,7 @@ func (s *AppState) attachTerminal(cl *client.Client, info protocol.TerminalInfo)
 		defer cancel()
 		tc, err := cl.OpenTerminalConn(ctx, info.ID)
 		if err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			s.postTerminalResult(cl, info, split, err)
 			return
 		}
 		lt := &LiveTerminal{Info: info, Conn: tc}
@@ -2417,7 +2425,7 @@ func (s *AppState) attachTerminal(cl *client.Client, info protocol.TerminalInfo)
 		})
 		if err != nil {
 			_ = tc.Close()
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			s.postTerminalResult(cl, info, split, err)
 			return
 		}
 		s.mu.Lock()
@@ -2425,17 +2433,32 @@ func (s *AppState) attachTerminal(cl *client.Client, info protocol.TerminalInfo)
 			s.mu.Unlock()
 			_ = sess.Close()
 			_ = tc.Close()
+			if split != nil {
+				s.Scope.Post(func() { s.finishSplit(split) })
+			}
 			return
 		}
 		lt.Session = sess
 		s.liveTerms[info.ID] = lt
 		s.mu.Unlock()
-		s.Scope.Post(func() {
-			if s.Client() == cl {
-				s.activateAttachedTerminal(info)
-			}
-		})
+		s.postTerminalResult(cl, info, split, nil)
 	}()
+}
+
+func (s *AppState) postTerminalResult(cl *client.Client, info protocol.TerminalInfo, split *terminalSplit, err error) {
+	s.Scope.Post(func() {
+		if s.Client() != cl {
+			s.finishSplit(split)
+			return
+		}
+		if err != nil {
+			if s.finishSplit(split) || split == nil {
+				s.NotifyError(err.Error())
+			}
+			return
+		}
+		s.activateAttachedTerminal(info, split)
+	})
 }
 
 func (s *AppState) LiveTerminal(id string) *LiveTerminal {

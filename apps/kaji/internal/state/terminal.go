@@ -65,11 +65,53 @@ func (s *AppState) applyTerminalList(revision uint64, terms []protocol.TerminalI
 	}
 }
 
-func (s *AppState) activateAttachedTerminal(info protocol.TerminalInfo) {
+type terminalSplit struct {
+	workspace, primary string
+}
+
+// ToggleTerminalSplit binds the secondary pane to this attachment, regardless of how long the PTY takes to connect.
+func (s *AppState) ToggleTerminalSplit() {
+	if s.SplitTerminalID.GetUntracked() != "" {
+		s.SplitTerminalID.Set("")
+		return
+	}
+	ws, active := s.SelectedWorkspaceID.GetUntracked(), s.ActiveTerminalID.GetUntracked()
+	cl := s.Client()
+	if ws == "" || active == "" || cl == nil || s.pendingSplit != nil {
+		return
+	}
+	req := &terminalSplit{workspace: ws, primary: active}
+	s.pendingSplit = req
+	for _, info := range s.Terminals.GetUntracked() {
+		if info.ID != active && (info.WorkspaceID == "" || info.WorkspaceID == ws) {
+			s.attachTerminal(cl, info, req)
+			return
+		}
+	}
+	s.createAndAttachTerminal("", req)
+}
+
+func (s *AppState) finishSplit(req *terminalSplit) bool {
+	if req == nil || s.pendingSplit != req {
+		return false
+	}
+	s.pendingSplit = nil
+	return req.workspace == s.SelectedWorkspaceID.GetUntracked() && req.primary == s.ActiveTerminalID.GetUntracked()
+}
+
+func (s *AppState) activateAttachedTerminal(info protocol.TerminalInfo, split *terminalSplit) {
+	current := s.finishSplit(split)
 	if info.WorkspaceID != "" && info.WorkspaceID != s.SelectedWorkspaceID.GetUntracked() {
 		return
 	}
 	s.upsertTerminal(info)
+	if split != nil {
+		if current && info.ID != split.primary {
+			s.SplitTerminalID.Set(info.ID)
+			s.FocusTerminal(info.ID)
+		}
+		return
+	}
 	s.ActiveTerminalID.Set(info.ID)
 	s.FocusTerminal(info.ID)
 }
