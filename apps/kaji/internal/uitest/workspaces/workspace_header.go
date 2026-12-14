@@ -49,7 +49,7 @@ func WorkspaceHeader(t *testing.T) {
 	}
 	app.WaitFor("id:tab-diff >> text:Review", 3*time.Second)
 	app.WaitFor("id:tab-git >> text:PR", 3*time.Second)
-	for _, tool := range []string{"terminal", "editor", "browser", "scripts"} {
+	for _, tool := range []string{"terminal", "editor", "browser", "scripts", "design"} {
 		if app.Exists("id:tab-" + tool) {
 			t.Fatalf("the %s pane is a segment before it was opened", tool)
 		}

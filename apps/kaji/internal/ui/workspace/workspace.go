@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/design"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/explorer"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
@@ -41,6 +42,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 			return browserPane(cx, app)
 		case state.PaneScripts:
 			return scriptsPane(cx, app)
+		case state.PaneDesign:
+			return design.Pane(cx, app)
 		case state.PaneSideChat:
 			return sideChatPane(cx, app)
 		case state.PaneAgentChat:
@@ -115,6 +118,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 			return lucide.Globe, func() string { return locales.PaneBrowser(cx) }
 		case state.PaneScripts:
 			return lucide.Play, func() string { return locales.PaneScripts(cx) }
+		case state.PaneDesign:
+			return lucide.PencilRuler, func() string { return locales.PaneDesign(cx) }
 		case state.PaneSideChat:
 			return lucide.MessagesSquare, func() string { return locales.SideChatTitle(cx) }
 		case state.PaneAgentChat:
@@ -366,6 +371,7 @@ func paneSwitch(active func() state.PaneKind, build func(state.PaneKind) core.No
 		state.PaneGit,
 		state.PaneBrowser,
 		state.PaneScripts,
+		state.PaneDesign,
 		state.PaneSideChat,
 		state.PaneAgentChat,
 	}

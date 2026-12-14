@@ -124,6 +124,8 @@ func Label(cx *core.Scope, id string) string {
 		return locales.PaneGit(cx)
 	case "pane.browser":
 		return locales.PaneBrowser(cx)
+	case "pane.design":
+		return locales.PaneDesign(cx)
 	case "pane.scripts":
 		return locales.PaneScripts(cx)
 	case "pane.review.toggle":

@@ -248,3 +248,7 @@ func TestKajiProviderLogosDark(t *testing.T)           { settings.ProviderLogosD
 func TestSettingsHidesTheSidebar(t *testing.T)         { settings.SettingsHidesTheSidebar(t) }
 
 func TestKajiWorkspaceStatusLineage(t *testing.T) { workspaces.WorkspaceStatusLineage(t) }
+
+func TestKajiDesign(t *testing.T) { workspaces.Design(t) }
+
+func TestKajiDesignPicker(t *testing.T) { workspaces.DesignPicker(t) }

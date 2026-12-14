@@ -105,6 +105,7 @@ func mobileMoreMenu(cx *core.Scope, app *state.AppState, paneMeta func(state.Pan
 		ui.MenuItem{TestID: "ws-mobile-files", TextFunc: func() string { return locales.PaneFiles(cx) }, Icon: lucide.FolderTree, OnSelect: closeThen(func() { app.ExplorerOpen.Set(true) })},
 		pane(state.PaneBrowser),
 		pane(state.PaneScripts),
+		pane(state.PaneDesign),
 		ui.MenuSeparator{},
 	}
 	return ui.Menu{

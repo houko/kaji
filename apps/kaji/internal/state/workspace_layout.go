@@ -300,7 +300,7 @@ func (sh *ShellUIState) preferredAgent(wsID string) string {
 // ToolPane reports whether k is a tool pane, which the header shows as a closable tab only once it opened, rather than among Chat, Review and PR.
 func ToolPane(k PaneKind) bool {
 	switch k {
-	case PaneTerminal, PaneEditor, PaneBrowser, PaneScripts:
+	case PaneTerminal, PaneEditor, PaneBrowser, PaneScripts, PaneDesign:
 		return true
 	}
 	return false

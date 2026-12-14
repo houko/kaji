@@ -68,6 +68,7 @@ var legacyVisibleActions = []struct {
 	{"tab-git", locales.PaneGit},
 	{"tab-browser", locales.PaneBrowser},
 	{"tab-scripts", locales.PaneScripts},
+	{"tab-design", locales.PaneDesign},
 	{"git-issues-btn", locales.GitIssuesTitle},
 	{"git-linear-btn", func(*core.Scope) string { return "Linear" }},
 	{"git-jira-btn", func(*core.Scope) string { return "Jira" }},

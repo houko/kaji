@@ -64,6 +64,7 @@ const (
 	PaneGit      PaneKind = "git"
 	PaneBrowser  PaneKind = "browser"
 	PaneScripts  PaneKind = "scripts"
+	PaneDesign   PaneKind = "design"
 	// PaneSideChat shows the side chat SideChatID names, only ever as the split pane (a sheet on compact windows).
 	PaneSideChat PaneKind = "side_chat"
 	// PaneAgentChat shows the agent SplitAgentID names with its own composer, only ever as the split pane (see agent_split.go).
@@ -249,7 +250,8 @@ type AppState struct {
 	PendingAttachments *core.Signal[[]protocol.AgentAttachment]
 	VoiceRecording     *core.Signal[bool]
 	// Chat holds per-agent composer drafts, create-agent preferences and chat display settings.
-	Chat *ChatUXState
+	Chat    *ChatUXState
+	designs map[designKey]*DesignDraft
 	// Outbox holds messages written while their host is disconnected (outbox.go).
 	Outbox *OutboxState
 	// Shares holds what other apps shared into Kaji until the share sheet sends or discards it (share_in.go).
