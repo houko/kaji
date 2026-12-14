@@ -18,6 +18,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm/kaji/apps/kaji/internal/browserauto"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm/kaji/packages/client"
@@ -34,7 +35,7 @@ func TestMain(m *testing.M) {
 	nsgotest.Main(m)
 }
 
-func startTestApp(t *testing.T, w, h core.Points) (*nsgotest.App, *server.Daemon) {
+func startTestApp(t *testing.T, w, h core.Points, opts ...nsgotest.Option) (*nsgotest.App, *server.Daemon) {
 	t.Helper()
 	d, err := server.Start(server.Options{
 		HomeDir:    t.TempDir(),
@@ -51,7 +52,7 @@ func startTestApp(t *testing.T, w, h core.Points) (*nsgotest.App, *server.Daemon
 			AutoStartLocal: false,
 			SkipFirstRun:   true,
 		})
-	}, nsgotest.Size(w, h), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil))
+	}, append([]nsgotest.Option{nsgotest.Size(w, h), nsgotest.Idiom(core.IdiomDesktop), englishStorage(nil)}, opts...)...)
 	return app, d
 }
 
@@ -1960,7 +1961,11 @@ func TestKajiBrowserAutomationLivePage(t *testing.T) {
 	}))
 	defer page.Close()
 
-	app, d := startTestApp(t, 1280, 820)
+	var opts []nsgotest.Option
+	if nsgotest.Target() == "" {
+		opts = append(opts, nsgotest.Environment(core.Environment{HasWebView: true}))
+	}
+	app, d := startTestApp(t, 1280, 820, opts...)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", 5*time.Second)
@@ -1999,6 +2004,21 @@ func TestKajiBrowserAutomationLivePage(t *testing.T) {
 
 	opened := must(exec(protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdNewTab, URL: page.URL}))
 	tab := opened.BrowserID
+	if nsgotest.Target() == "" {
+		// Headless WebViews record their configuration. A native target runs the page and its JavaScript.
+		selector := "id:browser-webview-" + tab
+		app.WaitUntil(3*time.Second, func() bool { return len(app.QueryMounted(selector)) == 1 })
+		web := app.QueryMounted(selector)[0].Web
+		if web.Source.Src != page.URL {
+			t.Fatalf("background tab source = %q, want %q", web.Source.Src, page.URL)
+		}
+		if web.InjectedJavaScriptBeforeContent != browserauto.RuntimeScript {
+			t.Fatal("background tab is missing the browser automation runtime")
+		}
+		app.Press("id:browser-tab-2")
+		app.WaitFor(selector, 3*time.Second)
+		return
+	}
 	waited := exec(protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdWait, BrowserID: tab, Text: "Welcome", TimeoutMs: 15000})
 	if !waited.OK && waited.Error.Code == protocol.BrowserErrUnsupported {
 		t.Skip("this target has no web view")

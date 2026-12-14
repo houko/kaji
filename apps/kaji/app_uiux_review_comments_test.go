@@ -10,13 +10,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm/kaji/packages/protocol"
 )
 
 // TestKajiReviewCommentColumn covers the Review pane's comment column and keys: the pane opens on the branch against its base, j and k step through the files, c and mod+enter write a note there, mod+enter sends the comments to the agent on screen, the pull request's threads show beside the notes with their own mark and leave under the Local filter, and → composer quotes a comment into the agent's draft.
 func TestKajiReviewCommentColumn(t *testing.T) {
 	fakePRLoopGitHubCLI(t, t.TempDir())
-	app, d := startTestApp(t, 1440, 900)
+	app, d := startTestApp(t, 1440, 900, nsgotest.Environment(core.Environment{HardwareKeyboard: true}))
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", 5*time.Second)
