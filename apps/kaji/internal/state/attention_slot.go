@@ -34,6 +34,7 @@ const (
 
 // SlotCard is one card of the attention slot: what waits, the agent that waits (the zero agent for the workspace's git recovery), and since when.
 type SlotCard struct {
+	Origin, HostID, ServerID string
 	// Key identifies the card while it waits.
 	Key        string
 	Kind       SlotCardKind
@@ -68,10 +69,15 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 		if s.GitRecovery != nil {
 			failure = s.GitRecovery.Active()
 		}
-		return slotCards(s.SelectedWorkspaceID.Get(), s.SelectedAgentID.Get(), s.Agents.Get(), failure, s.Compaction.HandoffOffer.Get())
+		cards := slotCards(s.SelectedWorkspaceID.Get(), s.SelectedAgentID.Get(), s.Agents.Get(), failure, s.Compaction.HandoffOffer.Get())
+		host := s.ActiveHostID.Get()
+		for i := range cards {
+			cards[i].Origin = host
+		}
+		return cards
 	}, func(a, b []SlotCard) bool {
 		return slices.EqualFunc(a, b, func(x, y SlotCard) bool {
-			return x.Key == y.Key && x.Agent.Title == y.Agent.Title
+			return x.Origin == y.Origin && x.Agent.ID == y.Agent.ID && x.Agent.Epoch == y.Agent.Epoch && x.Key == y.Key && x.Agent.Title == y.Agent.Title
 		})
 	})
 	// The slot offers the next workspace when its last card goes, and stops offering it when another workspace opens or a card arrives.
@@ -242,11 +248,9 @@ func (s *AppState) ApproveCard(c SlotCard, always bool) bool {
 		if always {
 			dec = protocol.PermissionAllowAlways
 		}
-		s.ResolvePermission(c.Agent.ID, c.Permission.ID, dec)
-		return true
+		return s.DecidePermission(c, dec, "")
 	case c.Kind == SlotQuestion && !always:
-		s.SubmitQuestion(c.Question)
-		return true
+		return s.answerCard(c, true)
 	}
 	return false
 }
@@ -255,18 +259,29 @@ func (s *AppState) ApproveCard(c SlotCard, always bool) bool {
 func (s *AppState) DenyCard(c SlotCard) bool {
 	switch {
 	case c.Kind == SlotPermission:
-		s.ResolvePermission(c.Agent.ID, c.Permission.ID, protocol.PermissionDeny)
-		return true
+		return s.DecidePermission(c, protocol.PermissionDeny, "")
 	case c.Kind == SlotQuestion && c.Question.Kind == QuestionKindPlan:
-		s.DeclineQuestion(c.Question)
-		return true
+		return s.answerCard(c, false)
 	}
 	return false
 }
 
 // PickCardOption picks option n (from 1) of question card c (PickQuestionDigit). It reports whether c had that option.
 func (s *AppState) PickCardOption(c SlotCard, n int) bool {
-	return c.Kind == SlotQuestion && s.PickQuestionDigit(c.Question, n)
+	if _, ok := s.decisionTarget(c); !ok || c.Kind != SlotQuestion {
+		return false
+	}
+	q := c.DraftQuestion()
+	i := s.QuestionAnswerOf(q).Active
+	if q.Kind == QuestionKindPlan || i < 0 || i >= len(q.Questions) || n < 1 || n > len(q.Questions[i].Options) {
+		return false
+	}
+	item := q.Questions[i]
+	s.PickQuestionOption(q, i, item.Options[n-1].Label)
+	if !item.MultiSelect && i == len(q.Questions)-1 {
+		return s.answerCard(c, true)
+	}
+	return true
 }
 
 // CardOffers reports whether verb applies to card c (tracked): "approve", "approve_always", "deny" or "option.N" with N from 1 to 9.
@@ -283,25 +298,27 @@ func (s *AppState) CardOffers(c SlotCard, verb string) bool {
 	if !isOption || c.Kind != SlotQuestion || c.Question.Kind == QuestionKindPlan {
 		return false
 	}
-	i := s.QuestionAnswerOf(c.Question).Active
+	i := s.QuestionAnswerOf(c.DraftQuestion()).Active
 	return i < len(c.Question.Questions) && len(n) == 1 && n[0] >= '1' && int(n[0]-'0') <= len(c.Question.Questions[i].Options)
 }
 
 // DeniesOnSend reports whether sending the composer's text denies the permission on show with the text as the reason (tracked).
 func (sl *AttentionSlotState) DeniesOnSend() bool {
 	c, _, ok := sl.Current()
-	return ok && c.Kind == SlotPermission
+	return ok && c.Kind == SlotPermission && c.HostID == "" && c.Agent.ID == sl.app.SelectedAgentID.Get()
 }
 
 // DenyWithReason denies the permission on show with text as the reason and clears the composer, when a permission is on show and text is no slash command. It reports whether it did, else the composer sends text as a prompt.
 func (sl *AttentionSlotState) DenyWithReason(text string) bool {
 	text = strings.TrimSpace(text)
 	c, _, ok := sl.currentUntracked()
-	if !ok || c.Kind != SlotPermission || text == "" || strings.HasPrefix(text, "/") {
+	if !ok || c.Kind != SlotPermission || c.HostID != "" || c.Agent.ID != sl.app.SelectedAgentID.GetUntracked() || text == "" || strings.HasPrefix(text, "/") {
 		return false
 	}
-	sl.app.ComposerDraft.Set("")
-	sl.app.DenyPermission(c.Agent.ID, c.Permission.ID, text)
+	// A stale decision must never fall through to sending the reason as a prompt.
+	if sl.app.DecidePermission(c, protocol.PermissionDeny, text) {
+		sl.app.ComposerDraft.Set("")
+	}
 	return true
 }
 

@@ -1001,7 +1001,7 @@ func homeRowMenu(cx *core.Scope, app *state.AppState, row func() state.HomeRow) 
 		return items
 	}
 	return append(items,
-		ui.MenuItem{TestID: "home-menu-done-" + key, TextFunc: func() string { return locales.InboxMarkDone(cx) }, Icon: lucide.Check, OnSelect: func() { h.DoneWorkspaces(h.SnoozeTargets(wsID)) }},
+		ui.MenuItem{TestID: "home-menu-done-" + key, Disabled: func() bool { return !app.Shell.CanComplete(wsID) }, TextFunc: func() string { return locales.InboxMarkDone(cx) }, Icon: lucide.Check, OnSelect: func() { h.DoneWorkspaces(h.SnoozeTargets(wsID)) }},
 		ui.Submenu{
 			TestID:   "home-menu-snooze-" + key,
 			Text:     locales.InboxSnooze(cx),
@@ -1088,7 +1088,7 @@ func homeRowDecisions(cx *core.Scope, app *state.AppState, row func() state.Home
 					return core.Group{}
 				}
 				qs := r.Card.Question.Questions
-				active := app.QuestionAnswerOf(r.Card.Question).Active
+				active := app.QuestionAnswerOf(r.Card.DraftQuestion()).Active
 				if active >= len(qs) {
 					return core.Group{}
 				}
@@ -1142,13 +1142,13 @@ func homeRowManage(cx *core.Scope, app *state.AppState, row func() state.HomeRow
 				Then: func(cx *core.Scope) core.Node {
 					return core.Group{
 						motion.IconButton{
-							TestID:    "home-done-" + key,
-							Icon:      lucide.Check,
-							Size:      26,
-							IconSize:  14,
-							LabelFunc: func() string { return locales.InboxMarkDone(cx) },
-							Tooltip:   func() string { return locales.InboxMarkDone(cx) },
-							OnPress:   done,
+							TestID:   "home-done-" + key,
+							Icon:     lucide.Check,
+							Size:     26,
+							IconSize: 14,
+							Disabled: func() bool { return !app.Shell.CanComplete(wsID) }, LabelFunc: func() string { return locales.InboxMarkDone(cx) },
+							Tooltip: func() string { return locales.InboxMarkDone(cx) },
+							OnPress: done,
 						},
 						snooze(cx, 26),
 					}
@@ -1157,7 +1157,7 @@ func homeRowManage(cx *core.Scope, app *state.AppState, row func() state.HomeRow
 			core.Show{
 				When: func() bool { return manages() && compact() && row().Kind == state.AttentionReady },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Button{TestID: "home-done-" + key, TextFunc: func() string { return locales.InboxMarkDone(cx) }, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: done}
+					return ui.Button{TestID: "home-done-" + key, Disabled: func() bool { return !app.Shell.CanComplete(wsID) }, TextFunc: func() string { return locales.InboxMarkDone(cx) }, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: done}
 				},
 			},
 			core.Show{

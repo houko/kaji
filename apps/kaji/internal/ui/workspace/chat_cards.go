@@ -15,14 +15,16 @@ import (
 )
 
 // questionCard is the attention slot's card of a pending question: Paseo's PlanApprovalCard (ExitPlanMode) for a plan, its QuestionFormCard (AskUserQuestion) otherwise. focused says whether the slot has the keyboard focus, which shows the keys of its actions.
-func questionCard(cx *core.Scope, app *state.AppState, q protocol.AgentQuestionRequest, focused func() bool) core.Node {
+func questionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focused func() bool) core.Node {
+	q := c.DraftQuestion()
 	if q.Kind == state.QuestionKindPlan {
-		return planApprovalCard(cx, app, q, focused)
+		return planApprovalCard(cx, app, c, focused)
 	}
-	return questionFormCard(cx, app, q, focused)
+	return questionFormCard(cx, app, c, focused)
 }
 
-func planApprovalCard(cx *core.Scope, app *state.AppState, q protocol.AgentQuestionRequest, focused func() bool) core.Node {
+func planApprovalCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focused func() bool) core.Node {
+	q := c.DraftQuestion()
 	colors := ui.ColorsOf(cx)
 	return core.View{
 		TestID: "plan-approval-card",
@@ -64,7 +66,7 @@ func planApprovalCard(cx *core.Scope, app *state.AppState, q protocol.AgentQuest
 						TextFunc: func() string { return locales.PlanReviseBtn(cx) },
 						Variant:  ui.ButtonOutline,
 						Size:     ui.SizeSmall,
-						OnPress:  func() { app.DeclineQuestion(q) },
+						OnPress:  func() { app.DenyCard(c) },
 					}),
 					slotKeyed(cx, app, focused, "attention.approve", ui.Button{
 						TestID:   "plan-approve-btn",
@@ -72,7 +74,7 @@ func planApprovalCard(cx *core.Scope, app *state.AppState, q protocol.AgentQuest
 						Icon:     lucide.Check,
 						Variant:  ui.ButtonPrimary,
 						Size:     ui.SizeSmall,
-						OnPress:  func() { app.SubmitQuestion(q) },
+						OnPress:  func() { app.ApproveCard(c, false) },
 					}),
 				},
 			},
@@ -81,7 +83,8 @@ func planApprovalCard(cx *core.Scope, app *state.AppState, q protocol.AgentQuest
 }
 
 // questionFormCard is Paseo's QuestionFormCard with t3code's answering aids: while the attention slot has the keyboard focus the digits pick the options of the active question, a single choice moving on to the next question and sending the answer on the last one, and each question keeps its own attachment draft, filled by picking or pasting files. The answer lives in the app state (AppState.QuestionAnswerOf), so the slot's keys and the card build the same one.
-func questionFormCard(cx *core.Scope, app *state.AppState, q protocol.AgentQuestionRequest, focused func() bool) core.Node {
+func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focused func() bool) core.Node {
+	q := c.DraftQuestion()
 	colors := ui.ColorsOf(cx)
 	answer := func() state.QuestionAnswer { return app.QuestionAnswerOf(q) }
 	activeKey := func() string {
@@ -167,7 +170,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, q protocol.AgentQuest
 							Children: []core.Node{ui.Text(item.Question, 13, ui.Medium, questionColor)},
 						},
 						motion.IconButton{
-							TestID:    "question-attach-" + strconv.Itoa(qIndex),
+							Disabled: func() bool { return c.HostID != "" }, TestID: "question-attach-" + strconv.Itoa(qIndex),
 							Icon:      lucide.Paperclip,
 							Size:      24,
 							LabelFunc: func() string { return locales.QuestionAttach(cx) },
@@ -216,10 +219,14 @@ func questionFormCard(cx *core.Scope, app *state.AppState, q protocol.AgentQuest
 			},
 			core.View{Style: core.Style{Gap: 10}, Children: qNodes},
 			motion.Input{
-				TestID:          "question-other-input",
-				Value:           func() string { return answer().Notes },
-				OnChange:        func(v string) { app.SetQuestionNotes(q, v) },
-				OnPaste:         func(p core.PasteEvent) { app.AttachQuestionPasted(q.AgentID, q.ID, activeKey(), p) },
+				TestID:   "question-other-input",
+				Value:    func() string { return answer().Notes },
+				OnChange: func(v string) { app.SetQuestionNotes(q, v) },
+				OnPaste: func(p core.PasteEvent) {
+					if c.HostID == "" {
+						app.AttachQuestionPasted(q.AgentID, q.ID, activeKey(), p)
+					}
+				},
 				PlaceholderFunc: func() string { return locales.QuestionOtherPlaceholder(cx) },
 				LabelFunc:       func() string { return locales.QuestionOtherPlaceholder(cx) },
 			},
@@ -232,7 +239,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, q protocol.AgentQuest
 						Icon:     lucide.Send,
 						Variant:  ui.ButtonPrimary,
 						Size:     ui.SizeSmall,
-						OnPress:  func() { app.SubmitQuestion(q) },
+						OnPress:  func() { app.ApproveCard(c, false) },
 					}),
 				},
 			},

@@ -141,13 +141,28 @@ func SidebarStatus(t *testing.T) {
 	order = f.sidebarOrder()
 	app.Press("id:ws-row-" + order[0])
 	app.WaitFor("id:workspace-surface", 3*time.Second)
-	target := order[1]
+	target := f.ready
+	index := slices.Index(order, target)
+	if index < 0 {
+		t.Fatal("ready task missing from visible order")
+	}
 	app.Focus("id:sidebar-list")
-	app.Key("j")
+	for i := 0; i < index; i++ {
+		app.Key("j")
+	}
+	completed := func() bool {
+		var yes bool
+		app.Post(func() { yes = f.st.Shell.IsCompleted(target) })
+		app.Settle()
+		return yes
+	}
 	app.Key("e")
-	app.WaitUntil(5*time.Second, func() bool { return workspace(target).Archived })
+	app.WaitUntil(5*time.Second, completed)
+	if workspace(target).Archived {
+		t.Fatal("keyboard completion archived the workspace")
+	}
 	app.Key("mod+z")
-	app.WaitUntil(5*time.Second, func() bool { return !workspace(target).Archived })
+	app.WaitUntil(5*time.Second, func() bool { return !completed() })
 
 	// 6. Grouping by project from ⋯ regroups the list, and grouping by status brings the groups back.
 	fixture.SidebarOption(app, "sidebar-group-project")

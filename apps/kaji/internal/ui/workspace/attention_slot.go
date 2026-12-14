@@ -179,9 +179,9 @@ func AttentionCard(cx *core.Scope, app *state.AppState, c state.SlotCard) core.N
 func slotCardBody(cx *core.Scope, app *state.AppState, c state.SlotCard, focused func() bool) core.Node {
 	switch c.Kind {
 	case state.SlotPermission:
-		return permissionCard(cx, app, c.Agent.ID, c.Permission, focused)
+		return permissionCard(cx, app, c, focused)
 	case state.SlotQuestion:
-		return questionCard(cx, app, c.Question, focused)
+		return questionCard(cx, app, c, focused)
 	case state.SlotTurnLimit:
 		return turnLimitCard(cx, app, c.Agent.ID)
 	case state.SlotGitRecovery:
@@ -213,10 +213,11 @@ func slotCardTone(cx *core.Scope, k state.SlotCardKind) core.Color {
 }
 
 // permissionCard is a permission request of agent agentID, with the decision buttons answering it.
-func permissionCard(cx *core.Scope, app *state.AppState, agentID string, p protocol.AgentPermissionRequest, focused func() bool) core.Node {
+func permissionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focused func() bool) core.Node {
+	p := c.Permission
 	colors := ui.ColorsOf(cx)
 	decide := func(dec protocol.PermissionDecision) func() {
-		return func() { app.ResolvePermission(agentID, p.ID, dec) }
+		return func() { app.DecidePermission(c, dec, "") }
 	}
 	return core.View{
 		TestID: "permission-card",

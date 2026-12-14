@@ -201,7 +201,9 @@ func HomeTriage(t *testing.T) {
 	app.Press("id:home-select-" + perm.Workspace.ID)
 	app.Key("e")
 	app.WaitForGone("id:home-row-"+perm.Workspace.ID, 5*time.Second)
-	app.WaitUntil(5*time.Second, func() bool { return workspaceByTitle("Deploy").Archived })
+	if workspaceByTitle("Deploy").Archived {
+		t.Fatal("Done archived the workspace")
+	}
 	app.Key("mod+z")
 	app.WaitUntil(5*time.Second, func() bool { return !workspaceByTitle("Deploy").Archived })
 	release()

@@ -1,16 +1,20 @@
 package state
 
 import (
+	"github.com/yldm/kaji/packages/protocol"
 	"slices"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 )
 
 // Each window remembers locations on its current host. Only navigation signals belong here, never transcript updates, drafts or running operations.
 type desktopLocation struct {
-	nav                         NavSection
-	workspace, agent, file, tab string
-	pane                        PaneKind
+	nav                                NavSection
+	workspace, agent, file, tab, split string
+	revealAgent                        string
+	revealSeq                          int64
+	pane                               PaneKind
 }
 
 type desktopHistory struct {
@@ -24,7 +28,9 @@ func (h *desktopHistory) visit(host string, loc desktopLocation) {
 		*h = desktopHistory{host: host}
 	}
 	if len(h.entries) > 0 {
-		if h.entries[h.index] == loc {
+		cur := h.entries[h.index]
+		cur.revealAgent, cur.revealSeq = "", 0
+		if cur == loc {
 			return
 		}
 		h.entries = h.entries[:h.index+1]
@@ -54,6 +60,9 @@ func (sh *ShellUIState) watchDesktopNavigation(cx *core.Scope) {
 			}
 			loc.pane = app.ActivePane.Get()
 			loc.agent = app.SelectedAgentID.Get()
+			if app.SplitPane.Get() == PaneAgentChat {
+				loc.split = app.SplitAgentID.Get()
+			}
 			if loc.pane == PaneEditor {
 				loc.file = app.OpenFilePath.Get()
 			}
@@ -96,6 +105,14 @@ func (sh *ShellUIState) Navigate(delta int) bool {
 				app.OpenWorkspacePane(loc.workspace, loc.pane)
 				if loc.agent != app.SelectedAgentID.GetUntracked() {
 					app.SelectAgent(loc.agent)
+				}
+				if loc.split != "" {
+					app.OpenAgentSplit(loc.split)
+				} else if app.SplitPane.GetUntracked() == PaneAgentChat {
+					app.CloseAgentSplit()
+				}
+				if loc.revealAgent != "" {
+					app.JumpToTimelinePrompt(loc.revealAgent, loc.revealSeq)
 				}
 				if loc.file != "" {
 					app.SwitchOpenFile(loc.file)
@@ -172,4 +189,37 @@ func (sh *ShellUIState) ToggleTerminalDock() bool {
 		sh.TerminalDock.Set("")
 	}
 	return true
+}
+
+// EventSource resolves only daemon-attributed deliveries. Provider subagent handles are scoped to their parent.
+func (s *AppState) EventSource(row protocol.TimelineRow) *protocol.AgentSnapshot {
+	d := row.Item.Detail
+	if row.Retired || d == nil || d.Type != protocol.ToolDetailSubAgent || d.SubAgentID == "" || !strings.HasPrefix(row.Item.CallID, "kaji-agent-message:") {
+		return nil
+	}
+	a := s.Agent(d.SubAgentID)
+	if !splitCandidate(a) {
+		return nil
+	}
+	return a
+}
+
+func (s *AppState) OpenEventSource(reader string, row protocol.TimelineRow) {
+	a := s.EventSource(row)
+	if a == nil || (row.AgentID != "" && row.AgentID != reader) || a.ID == reader {
+		return
+	}
+	h := &s.Shell.history
+	if len(h.entries) > 0 && h.host == s.ActiveHostID.GetUntracked() {
+		loc := &h.entries[h.index]
+		loc.revealAgent, loc.revealSeq = reader, row.Sequence
+	}
+	if a.ID == s.SelectedAgentID.GetUntracked() {
+		s.FocusedChatPane.Set(ChatPaneMain)
+		return
+	}
+	s.OpenAgentSplit(a.ID)
+	if s.AgentSplitVisible() {
+		s.FocusedChatPane.Set(ChatPaneSplit)
+	}
 }

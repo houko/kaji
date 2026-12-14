@@ -1,0 +1,96 @@
+package state
+
+import (
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// A rendered decision is tied to the originating host and request, even when two daemons list the same agent ID.
+func matchesDecision(c SlotCard, agents []protocol.AgentSnapshot) bool {
+	for _, a := range agents {
+		if a.Archived || a.ID != c.Agent.ID || a.WorkspaceID != c.Agent.WorkspaceID || a.Epoch != c.Agent.Epoch {
+			continue
+		}
+		if c.Kind == SlotPermission {
+			return slices.ContainsFunc(a.PendingPermissions, func(p protocol.AgentPermissionRequest) bool {
+				return p.ID == c.Permission.ID && p.CreatedAt.Equal(c.Permission.CreatedAt)
+			})
+		}
+		if c.Kind == SlotQuestion {
+			return slices.ContainsFunc(a.PendingQuestions, func(q protocol.AgentQuestionRequest) bool {
+				return q.ID == c.Question.ID && q.CreatedAt.Equal(c.Question.CreatedAt)
+			})
+		}
+	}
+	return false
+}
+
+func (s *AppState) decisionTarget(c SlotCard) (RemoteHost, bool) {
+	if c.Origin != "" && s.ActiveHostID.GetUntracked() != c.Origin {
+		return RemoteHost{}, false
+	}
+	if c.HostID == "" {
+		return RemoteHost{}, matchesDecision(c, s.Agents.GetUntracked())
+	}
+	h, ok := s.RemoteAgents.GetUntracked()[c.HostID]
+	return h, ok && h.Status != RemoteOffline && h.ServerID == c.ServerID && matchesDecision(c, h.Agents)
+}
+
+func (s *AppState) DecidePermission(c SlotCard, dec protocol.PermissionDecision, message string) bool {
+	h, ok := s.decisionTarget(c)
+	if !ok || c.Kind != SlotPermission || (c.HostID == "" && s.Client() == nil) {
+		return false
+	}
+	if c.HostID == "" {
+		s.resolveLocalPermission(c.Agent.ID, c.Permission.ID, dec, message)
+		return true
+	}
+	req := protocol.PermissionResponseRequest{AgentID: c.Agent.ID, PermissionID: c.Permission.ID, Decision: dec, Message: message}
+	s.routeToRemote(h, protocol.MsgPermissionRespReq, req, func(a *protocol.AgentSnapshot) {
+		a.PendingPermissions = slices.DeleteFunc(slices.Clone(a.PendingPermissions), func(p protocol.AgentPermissionRequest) bool { return p.ID == c.Permission.ID })
+	}, c.Agent.ID)
+	return true
+}
+
+// DraftQuestion keeps remote form answers separate without changing the request ID on the wire.
+func (c SlotCard) DraftQuestion() protocol.AgentQuestionRequest {
+	q := c.Question
+	if c.HostID != "" {
+		q.ID = hostDraftKey(c.HostID, c.Agent.ID+"/"+q.ID)
+	}
+	return q
+}
+
+func (s *AppState) answerCard(c SlotCard, approved bool) bool {
+	h, ok := s.decisionTarget(c)
+	if !ok || c.Kind != SlotQuestion {
+		return false
+	}
+	q := c.DraftQuestion()
+	if c.HostID == "" {
+		if approved {
+			s.SubmitQuestion(q)
+		} else {
+			s.DeclineQuestion(q)
+		}
+		return true
+	}
+	a := s.QuestionAnswerOf(q)
+	req := protocol.QuestionAnswerRequest{AgentID: c.Agent.ID, QuestionID: c.Question.ID, Approved: approved}
+	if q.Kind == QuestionKindPlan {
+		req.Feedback = strings.TrimSpace(a.Notes)
+	} else {
+		req.Answers = maps.Clone(a.Picked)
+		if notes := strings.TrimSpace(a.Notes); notes != "" {
+			req.Answers["Notes"] = notes
+		}
+	}
+	s.routeToRemote(h, protocol.MsgAgentQuestionAnswerReq, req, func(a *protocol.AgentSnapshot) {
+		a.PendingQuestions = slices.DeleteFunc(slices.Clone(a.PendingQuestions), func(q protocol.AgentQuestionRequest) bool { return q.ID == req.QuestionID })
+	}, c.Agent.ID)
+	s.clearQuestionDraft(q.ID)
+	return true
+}

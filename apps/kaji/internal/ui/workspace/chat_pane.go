@@ -193,6 +193,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 				// Focus anywhere in the composer, its accessories included, makes this the focused chat pane; the composer's own keys, Up and Down recall over an empty or recalled draft among them, follow its editor's focus.
 				OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneMain) },
 				Children: []core.Node{
+					chatRecipient(cx, app, app.SelectedAgentID.Get, "main"),
 					core.Show{
 						When: func() bool { return composerFocused.Get() && recall.Active(app.ComposerDraft.Get()) },
 						Then: func(cx *core.Scope) core.Node {
@@ -618,6 +619,18 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 							Children: []core.Node{
 								ui.Badge{
 									TextFunc: func() string { return string(itemFn().Item.ToolStatus) },
+								},
+								core.Show{
+									When: func() bool { return app.EventSource(itemFn()) != nil },
+									Then: func(cx *core.Scope) core.Node {
+										return motion.IconButton{TestID: "event-source-" + itemFn().Item.ID, Icon: lucide.ArrowUpRight, Size: 22, LabelFunc: func() string {
+											a := app.EventSource(itemFn())
+											if a == nil {
+												return locales.ShellOpen(cx)
+											}
+											return locales.ShellOpen(cx) + " · " + nonEmpty(a.Title, a.ID)
+										}, OnPress: func() { app.OpenEventSource(agentID(), itemFn()) }}
+									},
 								},
 								core.Show{
 									When: func() bool { return providerSubagentFor(app, itemFn()) != "" },

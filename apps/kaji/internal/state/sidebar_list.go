@@ -130,24 +130,6 @@ func (sh *ShellUIState) RunSidebarKey(id string) bool {
 	return true
 }
 
-// DoneWorkspaces is Done on the workspaces: one goes through DoneWorkspace, several archive in one step that one Undo takes back, those an automation still works on only marked read.
-func (sh *ShellUIState) DoneWorkspaces(ids []string) {
-	if len(ids) == 1 {
-		sh.DoneWorkspace(ids[0])
-		return
-	}
-	automated := sh.automatedUntracked()
-	var archive []string
-	for _, id := range ids {
-		if automated[id] {
-			sh.app.MarkWorkspaceRead(id)
-		} else {
-			archive = append(archive, id)
-		}
-	}
-	sh.RequestArchiveWorkspaces(archive)
-}
-
 // ToggleWorkspaceSelected adds the workspace to the sidebar selection or takes it out, entering select mode with the first.
 func (sh *ShellUIState) ToggleWorkspaceSelected(wsID string) {
 	cur := sh.SelectedWorkspaceIDs.GetUntracked()

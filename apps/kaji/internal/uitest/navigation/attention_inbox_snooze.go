@@ -90,7 +90,7 @@ func AttentionInboxSnooze(t *testing.T) {
 	}
 	app.Screenshot("inbox-03-snoozed")
 
-	// Done on the open workspace archives it and opens the other row that needs the user, which reads it.
+	// Done on the open workspace keeps its checkout and opens the other row that needs the user, which reads it.
 	app.Press("id:ws-row-" + release.Workspace.ID)
 	app.WaitUntil(5*time.Second, func() bool { return !fixture.AgentAttention(t, cl, release.Agent.ID).AttentionRequired })
 	// The workspace opened as a tab, which its row's menu offers to close (the tab row itself is hidden by default).
@@ -107,7 +107,9 @@ func AttentionInboxSnooze(t *testing.T) {
 	app.Hover("id:ws-row-" + release.Workspace.ID)
 	app.WaitFor("id:ws-done-"+release.Workspace.ID, 3*time.Second)
 	app.Press("id:ws-done-" + release.Workspace.ID)
-	app.WaitUntil(5*time.Second, func() bool { return workspace(release.Workspace.ID).Archived })
+	if workspace(release.Workspace.ID).Archived {
+		t.Fatal("completion archived the checkout")
+	}
 	app.WaitUntil(5*time.Second, func() bool { return !fixture.AgentAttention(t, cl, docs.Agent.ID).AttentionRequired })
 	// Show the diff rather than the chat, whose demo reply names the host's temp directory.
 	fixture.ShowDocument(app, "diff")
@@ -116,13 +118,13 @@ func AttentionInboxSnooze(t *testing.T) {
 	app.Press("id:sidebar-section-inbox:done")
 	app.WaitFor("id:ws-row-"+release.Workspace.ID, 3*time.Second)
 	app.Screenshot("inbox-04-done-next")
-	// Done closed its tab.
+	// Completed work remains open.
 	app.RightClick("id:ws-row-" + release.Workspace.ID)
 	app.WaitFor("id:ws-menu-rename-"+release.Workspace.ID, 3*time.Second)
 	app.Press("id:ws-menu-more-" + release.Workspace.ID)
 	app.WaitFor("id:ws-menu-regenerate-title-"+release.Workspace.ID, 3*time.Second)
-	if app.Exists("id:ws-menu-tab-" + release.Workspace.ID) {
-		t.Fatal("Done left the archived workspace open as a tab")
+	if !app.Exists("id:ws-menu-tab-" + release.Workspace.ID) {
+		t.Fatal("Done closed the workspace tab")
 	}
 	app.Key("escape")
 	app.WaitForGone("id:ws-menu-regenerate-title-"+release.Workspace.ID, 3*time.Second)

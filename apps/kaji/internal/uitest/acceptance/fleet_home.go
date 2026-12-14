@@ -327,7 +327,7 @@ func AcceptFleetHome(t *testing.T) {
 	app.WaitForGone("id:usage-modal", 3*time.Second)
 	app.WaitFor("id:screen-projects", 3*time.Second)
 
-	// 5. Home: sections collapse and open; a row snoozes from its alarm menu, wakes, and Done archives it.
+	// 5. Home: sections collapse and open; a row snoozes from its alarm menu, wakes, and Done leaves its checkout available.
 	app.Press("id:nav-home")
 	app.WaitFor("id:home-surface", 3*time.Second)
 	row := "id:home-row-" + checkoutID
@@ -368,7 +368,9 @@ func AcceptFleetHome(t *testing.T) {
 
 	app.Hover(row)
 	app.Press("id:home-done-" + checkoutID)
-	app.WaitUntil(5*time.Second, func() bool { return e.workspace(checkoutID).Archived })
+	if e.workspace(checkoutID).Archived {
+		t.Fatal("Done archived the checkout")
+	}
 	app.HoverOut()
 	app.WaitForGone(row, 3*time.Second)
 

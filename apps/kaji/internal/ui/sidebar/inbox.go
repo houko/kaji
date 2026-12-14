@@ -102,7 +102,7 @@ func rowFrame(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 									Children: []core.Node{shellkit.SnoozeItems(cx, app, item, nil, func() { sh.SidebarSnoozeMenu.Set("") })},
 								},
 								core.Show{
-									When: func() bool { return kind() != state.AttentionSnoozed },
+									When: func() bool { return kind() != state.AttentionSnoozed && sh.CanComplete(item().ID) },
 									Then: func(cx *core.Scope) core.Node {
 										return motion.IconButton{
 											TestID:    "ws-done-" + item().ID,
