@@ -78,7 +78,7 @@ func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g galler
 					}
 					return ""
 				},
-					Disabled: func() bool { return !ready() || d.Pending.Get() != "" }, OnPress: func() {
+					Disabled: func() bool { return review.Get() != nil || !ready() || d.Pending.Get() != "" }, OnPress: func() {
 						rec := app.NewDelivery(source, g.html.GetUntracked())
 						if !rec.Submitted {
 							rec.Agent = app.SelectedAgentID.GetUntracked()
@@ -86,45 +86,53 @@ func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g galler
 						review.Set(&rec)
 					}},
 			}},
-		core.View{Style: fill, StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} }, Children: []core.Node{
-			core.Show{When: func() bool { return cx.Env().HasWebView() }, Then: func(cx *core.Scope) core.Node {
-				page := core.NewMemo(cx, func() string {
-					if !ready() {
-						return ""
-					}
-					return design.Preview(g.html.Get(), run.Get())
-				})
-				return core.WebView{TestID: "design-preview", Incognito: true,
-					SourceFunc: func() core.WebSource { return core.WebSource{HTML: page.Get()} },
-					Style:      core.Style{Width: core.Pct(100), AlignSelf: core.AlignCenter, FlexGrow: 1, MinHeight: core.Pt(0)},
-					StyleFunc: func() core.Style {
-						if phone.Get() {
-							return core.Style{MaxWidth: core.Pt(390)}
-						}
-						return core.Style{}
-					},
-					OnMessage: func(data string) {
-						if !run.GetUntracked() && d.Source.GetUntracked() == source {
-							if data == "picker-ready" {
-								pickerReady.Set(true)
-								return
+		core.View{Style: core.Style{FlexGrow: 1, Direction: core.Row, MinHeight: core.Pt(0), JustifyContent: core.JustifyCenter}, Children: []core.Node{
+			core.Show{When: func() bool { return review.Get() == nil || wide.Get() }, Then: func(cx *core.Scope) core.Node {
+				return core.View{Style: fill, StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), Width: core.Pct(48)} }, Children: []core.Node{
+					core.Show{When: func() bool { return cx.Env().HasWebView() }, Then: func(cx *core.Scope) core.Node {
+						page := core.NewMemo(cx, func() string {
+							if !ready() {
+								return ""
 							}
-							d.Element.Set(design.ElementHint(data))
-						}
-					}}
-			}, Else: func(cx *core.Scope) core.Node {
-				return ui.Textf(func() string { return locales.EditorWebPreviewUnavailable(cx) }, 12, ui.Regular, colors.Muted)
-			}},
-		}},
-		core.Show{When: func() bool { return d.Element.Get() != "" }, Then: func(cx *core.Scope) core.Node {
-			return core.View{TestID: "design-selection", Style: core.Style{Direction: core.Row, Gap: 6, Padding: core.Symmetric(2, 12), AlignItems: core.AlignCenter},
-				Children: []core.Node{
-					ui.Icon(lucide.MousePointerClick, 14, colors.Muted),
-					core.Text{ContentFunc: d.Element.Get, MaxLines: 1, Style: core.Style{FontSize: 12, FlexGrow: 1, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}},
-					motion.IconButton{Icon: lucide.X, Size: 24, LabelFunc: func() string { return locales.DesignClear(cx) }, OnPress: func() { d.Element.Set("") }},
+							return design.Preview(g.html.Get(), run.Get())
+						})
+						return core.WebView{TestID: "design-preview", Incognito: true,
+							SourceFunc: func() core.WebSource { return core.WebSource{HTML: page.Get()} },
+							Style:      core.Style{Width: core.Pct(100), AlignSelf: core.AlignCenter, FlexGrow: 1, MinHeight: core.Pt(0)},
+							StyleFunc: func() core.Style {
+								if phone.Get() {
+									return core.Style{MaxWidth: core.Pt(390)}
+								}
+								return core.Style{}
+							},
+							OnMessage: func(data string) {
+								if !run.GetUntracked() && d.Source.GetUntracked() == source {
+									if data == "picker-ready" {
+										pickerReady.Set(true)
+										return
+									}
+									d.Element.Set(design.ElementHint(data))
+								}
+							}}
+					}, Else: func(cx *core.Scope) core.Node {
+						return ui.Textf(func() string { return locales.EditorWebPreviewUnavailable(cx) }, 12, ui.Regular, colors.Muted)
+					}},
 				}}
+			}},
+			deliveryPanel(cx, app, review, g.html.Get),
 		}},
-		core.View{Style: core.Style{Padding: core.Edges{Top: 8, Right: 12, Left: 12}, FlexShrink: core.NoShrink}, Children: []core.Node{compose(cx, app, d, source, ready)}},
-		deliveryDialog(cx, app, review, g.html.Get),
+		core.Show{When: func() bool { return review.Get() == nil }, Then: func(cx *core.Scope) core.Node {
+			return core.Group([]core.Node{
+				core.Show{When: func() bool { return d.Element.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+					return core.View{TestID: "design-selection", Style: core.Style{Direction: core.Row, Gap: 6, Padding: core.Symmetric(2, 12), AlignItems: core.AlignCenter},
+						Children: []core.Node{
+							ui.Icon(lucide.MousePointerClick, 14, colors.Muted),
+							core.Text{ContentFunc: d.Element.Get, MaxLines: 1, Style: core.Style{FontSize: 12, FlexGrow: 1, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}},
+							motion.IconButton{Icon: lucide.X, Size: 24, LabelFunc: func() string { return locales.DesignClear(cx) }, OnPress: func() { d.Element.Set("") }},
+						}}
+				}},
+				core.View{Style: core.Style{Padding: core.Edges{Top: 8, Right: 12, Left: 12}, FlexShrink: core.NoShrink}, Children: []core.Node{compose(cx, app, d, source, ready)}},
+			})
+		}},
 	}}
 }

@@ -50,6 +50,7 @@ func Design(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.Press("id:design-refresh")
+	app.WaitUntil(10*time.Second, func() bool { return !app.Find("id:design-refresh").Props.Disabled })
 	app.Settle()
 	app.Press("id:design-gallery")
 	app.WaitFor("id:design-file-designs/guide.html", 5*time.Second)
@@ -117,6 +118,24 @@ func Design(t *testing.T) {
 	}
 	app.Press("id:design-confirm-implement")
 	app.WaitFor("id:agent-composer", 5*time.Second)
+	fixture.ShowDocument(app, "design")
+	app.WaitUntil(5*time.Second, func() bool {
+		return app.Exists("id:design-implement") && !app.Find("id:design-implement").Props.Disabled
+	})
+	app.Press("id:design-implement")
+	app.WaitFor("id:delivery-evidence", 5*time.Second)
+	if !app.Find("id:delivery-result-pass").Props.Disabled {
+		t.Fatal("missing evidence")
+	}
+	app.Type("id:delivery-evidence", "Departure list opened")
+	app.Press("id:delivery-result-pass")
+	app.Press("id:delivery-state-failure")
+	app.Type("id:delivery-evidence", "Selection lost")
+	app.Press("id:delivery-result-fail")
+	app.Press("id:design-confirm-implement")
+	app.WaitForGone("id:delivery-evidence", 5*time.Second)
+	app.Press("id:design-implement")
+	app.WaitFor("text:Departure list opened", 5*time.Second)
 }
 
 // DesignPicker uses WebKit's input path because a native child web view handles its own pointer events.
@@ -300,5 +319,31 @@ func checkPaneBounds(t *testing.T, app *nsgotest.App) {
 		if f.Size.Width < 20 || f.Origin.X < header.Origin.X || f.Origin.X+f.Size.Width > header.Origin.X+header.Size.Width-8 {
 			t.Fatalf("%s outside header content: %+v in %+v", id, f, header)
 		}
+	}
+}
+
+func RuleReview(t *testing.T) {
+	app, _ := fixture.StartTestApp(t, 1280, 820)
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	app.Press("id:welcome-start-demo")
+	app.WaitFor("text:Analysis for", 5*time.Second)
+	app.WaitFor("id:rule-review", 5*time.Second)
+	app.Press("id:rule-review")
+	app.WaitFor("id:rule-body", 5*time.Second)
+	app.Type("id:rule-body", "Run the focused tests first.")
+	app.Press("id:rule-later")
+	app.WaitForGone("id:rule-body", 5*time.Second)
+	app.Press("id:rule-review")
+	app.WaitFor("id:rule-body", 5*time.Second)
+	if app.Find("id:rule-body").Text != "Run the focused tests first." {
+		t.Fatal("suggestion lost")
+	}
+	app.Press("id:rule-scope")
+	app.WaitFor("id:rule-scope-host", 5*time.Second)
+	app.Press("id:rule-scope-host")
+	app.Press("id:rule-adopt")
+	app.WaitForGone("id:rule-body", 5*time.Second)
+	if app.Exists("id:task-basis") {
+		t.Fatal("applied a rule retroactively")
 	}
 }

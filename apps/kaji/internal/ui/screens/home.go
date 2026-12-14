@@ -1040,12 +1040,7 @@ func homeRowDecisions(cx *core.Scope, app *state.AppState, row func() state.Home
 			core.Show{
 				When: offline,
 				Then: func(cx *core.Scope) core.Node {
-					return core.Text{
-						TestID:      "home-offline-" + key,
-						ContentFunc: func() string { return locales.HomeHostOffline(cx) },
-						Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
-						StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
-					}
+					return ui.Button{TestID: "home-offline-" + key, Size: ui.SizeSmall, Variant: ui.ButtonGhost, Icon: lucide.Settings2, TextFunc: func() string { return locales.HomeHostOffline(cx) }, OnPress: func() { app.OpenHostSettings(row().HostID) }}
 				},
 			},
 			core.Show{

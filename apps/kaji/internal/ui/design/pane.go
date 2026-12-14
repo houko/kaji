@@ -100,5 +100,5 @@ func galleryMenu(cx *core.Scope, d *state.DesignDraft, g gallery) core.Node {
 }
 
 func refreshButton(cx *core.Scope, g gallery) core.Node {
-	return motion.IconButton{TestID: "design-refresh", Icon: lucide.RefreshCw, Size: 28, LabelFunc: func() string { return locales.DesignReload(cx) }, OnPress: g.refresh}
+	return motion.IconButton{TestID: "design-refresh", Disabled: g.refreshing.Get, Icon: lucide.RefreshCw, Size: 28, LabelFunc: func() string { return locales.DesignReload(cx) }, OnPress: g.refresh}
 }

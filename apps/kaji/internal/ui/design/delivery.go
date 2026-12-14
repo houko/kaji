@@ -5,7 +5,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
@@ -13,7 +12,7 @@ import (
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
 
-func deliveryDialog(cx *core.Scope, app *state.AppState, review *core.Signal[*state.DesignDelivery], html func() string) core.Node {
+func deliveryPanel(cx *core.Scope, app *state.AppState, review *core.Signal[*state.DesignDelivery], html func() string) core.Node {
 	return core.Show{When: func() bool { return review.Get() != nil }, Then: func(cx *core.Scope) core.Node {
 		d := *review.GetUntracked()
 		d.Checks = append([]state.DesignCheck(nil), d.Checks...)
@@ -25,10 +24,13 @@ func deliveryDialog(cx *core.Scope, app *state.AppState, review *core.Signal[*st
 			r.Checks = append([]state.DesignCheck(nil), r.Checks...)
 			change(&r)
 			rec.Set(r)
+			if !d.Submitted {
+				app.SaveDelivery(r)
+			}
 		}
 		field := func(id string, label func(*core.Scope) string, get func(state.DesignDelivery) string, set func(*state.DesignDelivery, string)) core.Node {
 			text := func() string { return label(cx) }
-			return motion.Input{TestID: "delivery-" + id, PlaceholderFunc: text, LabelFunc: text, Value: func() string { return get(rec.Get()) }, OnChange: func(v string) { update(func(r *state.DesignDelivery) { set(r, v) }) }}
+			return core.View{Style: core.Style{Gap: 3}, Children: []core.Node{ui.Textf(text, 12, ui.Medium, colors.Muted), motion.Input{TestID: "delivery-" + id, PlaceholderFunc: text, LabelFunc: text, Value: func() string { return get(rec.Get()) }, OnChange: func(v string) { update(func(r *state.DesignDelivery) { set(r, v) }) }}}}
 		}
 		close := func() {
 			if d.Submitted || app.SaveDelivery(rec.GetUntracked()) {
@@ -166,42 +168,36 @@ func deliveryDialog(cx *core.Scope, app *state.AppState, review *core.Signal[*st
 			}
 			return core.View{Style: core.Style{Gap: 8}, Children: fields}
 		}))
-		return ui.Dialog{TestID: "design-confirm", Open: func() bool { return true }, TitleFunc: func() string {
-			if d.Submitted {
-				return locales.DeliveryReview(cx)
-			}
-			return locales.DesignConfirm(cx)
-		}, StyleFunc: func() core.Style {
-			return core.Style{Width: core.Pt(560), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}
-		},
-			OnOpenChange: func(on bool, _ base.Reason) {
-				if !on {
-					close()
+		return core.View{TestID: "design-confirm", Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), MaxWidth: core.Pt(540), Padding: core.All(14), Gap: 10}, Children: []core.Node{
+			ui.Textf(func() string {
+				if d.Submitted {
+					return locales.DeliveryReview(cx)
 				}
-			}, Children: []core.Node{
-				core.Scroll{Style: core.Style{MaxHeight: core.Pt(410)}, Children: []core.Node{core.View{Style: core.Style{Gap: 9}, Children: content}}},
-				core.View{Style: core.Style{Direction: core.Row, Gap: 8, JustifyContent: core.JustifyEnd}, Children: []core.Node{
-					ui.Button{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, OnPress: close},
-					ui.Button{TestID: "design-confirm-implement", TextFunc: func() string {
-						if d.Submitted {
-							return locales.DeliverySave(cx)
+				return locales.DesignConfirm(cx)
+			}, 15, ui.Semibold, colors.Text),
+			core.Scroll{Style: fill, Children: []core.Node{core.View{Style: core.Style{Gap: 9}, Children: content}}},
+			core.View{Style: core.Style{Direction: core.Row, Gap: 8, JustifyContent: core.JustifyEnd}, Children: []core.Node{
+				ui.Button{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, OnPress: close},
+				ui.Button{TestID: "design-confirm-implement", TextFunc: func() string {
+					if d.Submitted {
+						return locales.DeliverySave(cx)
+					}
+					return locales.DesignImplement(cx)
+				}, Disabled: func() bool { return !rec.Get().Ready() }, OnPress: func() {
+					r := rec.GetUntracked()
+					if d.Submitted {
+						if app.SaveDelivery(r) {
+							review.Set(nil)
 						}
-						return locales.DesignImplement(cx)
-					}, Disabled: func() bool { return !rec.Get().Ready() }, OnPress: func() {
-						r := rec.GetUntracked()
-						if d.Submitted {
-							if app.SaveDelivery(r) {
-								review.Set(nil)
-							}
-							return
-						}
-						if d.Agent != app.SelectedAgentID.GetUntracked() || !app.SubmitDelivery(r, html()) {
-							app.NotifyError(locales.DeliveryStale(cx))
-							return
-						}
-						review.Set(nil)
-					}},
+						return
+					}
+					if d.Agent != app.SelectedAgentID.GetUntracked() || !app.SubmitDelivery(r, html()) {
+						app.NotifyError(locales.DeliveryStale(cx))
+						return
+					}
+					review.Set(nil)
 				}},
-			}}
+			}},
+		}}
 	}}
 }

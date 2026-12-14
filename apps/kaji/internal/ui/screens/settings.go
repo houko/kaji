@@ -805,7 +805,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 				core.Each(app.Hosts.Get, func(h state.HostEntry) string { return h.ID },
 					func(cx *core.Scope, item func() state.HostEntry, _ func() int) core.Node {
 						h := item()
-						return ui.FormRow{
+						return settingItem(cx, app, "hosts.target-"+h.ID, ui.FormRow{
 							Title: h.Name,
 							DetailFunc: func() string {
 								hm, ok := app.Resources.Machines.Get()[h.ID]
@@ -869,7 +869,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 									},
 								},
 							},
-						}
+						})
 					}),
 				// Each row is the action itself, as a phone's settings row is, rather than a title beside a button saying it again.
 				settingItem(cx, app, "hosts.add", motion.FormRow{
