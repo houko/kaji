@@ -366,14 +366,18 @@ func AcceptPanes(t *testing.T) {
 	app.WaitFor("id:split-pane-host", 3*time.Second)
 	app.Settle()
 	app.Screenshot("accept-panes-13-review-split")
-	app.Press("id:btn-split-pane")
+	app.RightClick("id:tab-diff")
 	app.Press("id:split-close")
 	app.WaitForGone("id:split-pane-host", 3*time.Second)
 
 	// Explorer toggle hides and shows the right panel.
 	app.Press("id:btn-toggle-explorer")
 	app.WaitForGone("id:right-explorer", 3*time.Second)
-	app.Press("id:btn-toggle-explorer")
+	app.Press("id:explorer-tab-ports")
+	app.WaitFor("id:explorer-ports-panel", 3*time.Second)
+	app.Press("id:explorer-tab-ports")
+	app.WaitForGone("id:right-explorer", 3*time.Second)
+	app.Press("id:explorer-tab-files")
 	app.WaitFor("id:right-explorer", 3*time.Second)
 
 	// ---- Status bar ----

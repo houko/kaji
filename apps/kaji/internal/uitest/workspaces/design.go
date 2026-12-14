@@ -224,6 +224,9 @@ func DesignNavigation(t *testing.T) {
 	if !fixture.Headless() {
 		app.Screenshot("nav-mobile")
 	}
+	if app.Exists("id:right-tool-stripe") {
+		t.Fatal("phone shows a desktop tool stripe")
+	}
 
 	app.Press("id:ws-mobile-design")
 	app.WaitFor("id:pane-sheet >> id:design-brief", 3*time.Second)
@@ -238,7 +241,17 @@ func DesignNavigation(t *testing.T) {
 func checkPaneBounds(t *testing.T, app *nsgotest.App) {
 	t.Helper()
 	header := app.Find("id:ws-header").WindowFrame()
-	for _, id := range []string{"tab-design", "tab-git", "ws-header-more", "btn-split-pane", "btn-toggle-explorer", "ship-action"} {
+	for _, id := range []string{"ws-tools-icon", "btn-split-pane", "btn-toggle-explorer", "explorer-tab-files", "explorer-tab-ports"} {
+		if app.Exists("id:ws-header >> id:" + id) {
+			t.Fatalf("%s leaked back into the workspace header", id)
+		}
+	}
+	files := app.Find("id:right-tool-stripe >> id:explorer-tab-files").WindowFrame()
+	ports := app.Find("id:right-tool-stripe >> id:explorer-tab-ports").WindowFrame()
+	if files.Origin.X != ports.Origin.X || files.Origin.Y+files.Size.Height > ports.Origin.Y || files.Origin.X+files.Size.Width > header.Origin.X+header.Size.Width || files.Origin.X < header.Origin.X+header.Size.Width-48 {
+		t.Fatalf("tool buttons outside the right edge: files=%+v ports=%+v header=%+v", files, ports, header)
+	}
+	for _, id := range []string{"tab-design", "tab-git", "ws-header-more", "ship-action"} {
 		f := app.Find("id:" + id).WindowFrame()
 		if f.Size.Width < 20 || f.Origin.X < header.Origin.X || f.Origin.X+f.Size.Width > header.Origin.X+header.Size.Width-8 {
 			t.Fatalf("%s outside header content: %+v in %+v", id, f, header)

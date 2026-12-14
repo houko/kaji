@@ -310,6 +310,11 @@ func (r Root) Render(cx *core.Scope) core.Node {
 						{Label: locales.NavigationBack(cx), Shortcut: key("nav.back"), Disabled: !app.Shell.CanGoBack.Get(), OnSelect: func() { app.Shell.Navigate(-1) }},
 						{Label: locales.NavigationForward(cx), Shortcut: key("nav.forward"), Disabled: !app.Shell.CanGoForward.Get(), OnSelect: func() { app.Shell.Navigate(1) }},
 						{Label: locales.ShellGroupPanes(cx), Items: panes},
+						{Label: locales.WorkspaceSplitMenu(cx), Disabled: app.CompactLayout.Get() || app.ActiveNav.Get() != state.NavWorkspace || app.SelectedWorkspaceID.Get() == "", Items: []desktop.MenuItem{
+							{Label: locales.PaneSplitReview(cx), Shortcut: key("split.review"), Checkable: true, Checked: app.SplitPane.Get() == state.PaneDiff, OnSelect: func() { app.ToggleReviewSplit() }},
+							{Label: locales.AgentSplitToggle(cx), Shortcut: key("agent.split.toggle"), Checkable: true, Checked: app.SplitPane.Get() == state.PaneAgentChat, OnSelect: app.ToggleAgentSplit},
+							{Label: locales.PaneSplitClose(cx), Shortcut: key("split.close"), Disabled: !app.SplitOpen(), OnSelect: func() { app.CloseSplit() }},
+						}},
 						{Label: locales.TerminalToolWindow(cx), Shortcut: key("terminal.dock"), Disabled: !app.DockAvailable(), Checkable: true, Checked: app.DockVisible(), OnSelect: func() { app.Shell.ToggleTerminalDock() }},
 						{Label: locales.SidebarToggle(cx), Shortcut: key("sidebar.toggle.left"), OnSelect: func() { app.SidebarOpen.Update(func(v bool) bool { return !v }) }},
 						{Label: locales.ExplorerToggle(cx), Shortcut: key("sidebar.toggle.right"), OnSelect: func() { app.ExplorerOpen.Update(func(v bool) bool { return !v }) }},

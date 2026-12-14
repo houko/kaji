@@ -253,65 +253,68 @@ func (v View) Render(cx *core.Scope) core.Node {
 					},
 
 					// The workspace row stays mounted while the bottom tool window opens and closes.
-					workspacePanels(cx, app, core.View{
-						Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-						Children: []core.Node{
-							ui.ResizablePanelGroup{
-								Axis:        base.Horizontal,
-								HandleLabel: locales.WorkspaceResizePanes(cx),
-								Style:       core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-								OnLayout:    func(b core.Bounds) { rowWidth.Set(b.Size.Width) },
-								Panels: []base.ResizablePanel{
-									{
-										MinSize: 220,
-										Style:   core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-										Children: []core.Node{
-											splitDropTarget(cx, app, mainPane.Get, paneSwitch(mainPane.Get, renderPane)),
-											// The attention slot, the tray and the composer stay under whichever pane shows; a phone's pane sheet takes the slot along, and a phone shows Ship over the composer while there is something to deliver, unless the PR pane carries it.
-											ComposerDock(cx, app, conv,
-												func() bool { return !sheetShown() },
-												func() bool {
-													return v.IsCompact() && !sheetShown() && mainPane.Get() != state.PaneGit && app.Ship.ShownOnPhone()
-												}),
+					core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
+						workspacePanels(cx, app, core.View{
+							Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+							Children: []core.Node{
+								ui.ResizablePanelGroup{
+									Axis:        base.Horizontal,
+									HandleLabel: locales.WorkspaceResizePanes(cx),
+									Style:       core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+									OnLayout:    func(b core.Bounds) { rowWidth.Set(b.Size.Width) },
+									Panels: []base.ResizablePanel{
+										{
+											MinSize: 220,
+											Style:   core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+											Children: []core.Node{
+												splitDropTarget(cx, app, mainPane.Get, paneSwitch(mainPane.Get, renderPane)),
+												// The attention slot, the tray and the composer stay under whichever pane shows; a phone's pane sheet takes the slot along, and a phone shows Ship over the composer while there is something to deliver, unless the PR pane carries it.
+												ComposerDock(cx, app, conv,
+													func() bool { return !sheetShown() },
+													func() bool {
+														return v.IsCompact() && !sheetShown() && mainPane.Get() != state.PaneGit && app.Ship.ShownOnPhone()
+													}),
+											},
 										},
-									},
-									{
-										TestID:  "split-pane-host",
-										MinSize: 220,
-										// The workspace remembers the split's share of the row, so it keeps its proportion as the window resizes.
-										Size: func() core.Points {
-											return core.Points(app.SplitRatio.Get()) * rowWidth.Get()
+										{
+											TestID:  "split-pane-host",
+											MinSize: 220,
+											// The workspace remembers the split's share of the row, so it keeps its proportion as the window resizes.
+											Size: func() core.Points {
+												return core.Points(app.SplitRatio.Get()) * rowWidth.Get()
+											},
+											OnResize: func(size core.Points) {
+												if w := rowWidth.GetUntracked(); w > 0 {
+													app.SplitRatio.Set(float64(size / w))
+												}
+											},
+											Visible: func() bool { return !v.IsCompact() && app.SplitPane.Get() != "" },
+											Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Animated: motion.Swap(cx, func() {
+												app.SplitPane.Get()
+												app.SplitAgentID.Get()
+												app.SideChatID.Get()
+											})},
+											Children: []core.Node{
+												paneSwitch(app.SplitPane.Get, renderPane),
+											},
 										},
-										OnResize: func(size core.Points) {
-											if w := rowWidth.GetUntracked(); w > 0 {
-												app.SplitRatio.Set(float64(size / w))
-											}
-										},
-										Visible: func() bool { return !v.IsCompact() && app.SplitPane.Get() != "" },
-										Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Animated: motion.Swap(cx, func() {
-											app.SplitPane.Get()
-											app.SplitAgentID.Get()
-											app.SideChatID.Get()
-										})},
-										Children: []core.Node{
-											paneSwitch(app.SplitPane.Get, renderPane),
-										},
-									},
-									{
-										TestID:  "desktop-explorer-panel",
-										Size:    func() core.Points { return 256 },
-										MinSize: 180,
-										MaxSize: 440,
-										Visible: func() bool { return !v.IsCompact() && app.ExplorerOpen.Get() },
-										Style:   core.Style{MinHeight: core.Pt(0)},
-										Children: []core.Node{
-											explorer.View{App: app, FullWidth: true},
+										{
+											TestID:  "desktop-explorer-panel",
+											Size:    func() core.Points { return 256 },
+											MinSize: 180,
+											MaxSize: 440,
+											Visible: func() bool { return !v.IsCompact() && app.ExplorerOpen.Get() },
+											Style:   core.Style{MinHeight: core.Pt(0)},
+											Children: []core.Node{
+												explorer.View{App: app, FullWidth: true, WithStripe: true},
+											},
 										},
 									},
 								},
 							},
-						},
-					}),
+						}),
+						core.Show{When: func() bool { return !v.IsCompact() }, Then: func(cx *core.Scope) core.Node { return explorer.ToolStripe(cx, app) }},
+					}},
 
 					// Keep each sheet mounted while it animates out. NSGo mounts the content only while the sheet is visible.
 					core.Show{
@@ -361,7 +364,7 @@ func paneTab(cx *core.Scope, app *state.AppState, kind state.PaneKind, icon func
 		children = append(children, ui.Icon(icon, 13.5, ui.Inherited))
 	}
 	children = append(children, core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}})
-	return motion.Button{
+	trigger := motion.Button{
 		TestID:    "tab-" + string(kind),
 		Selected:  active,
 		Tooltip:   ui.Textf(shortcuts.Tooltip(cx, app, "pane."+string(kind)), 12, ui.Regular, colors.Text),
@@ -386,6 +389,7 @@ func paneTab(cx *core.Scope, app *state.AppState, kind state.PaneKind, icon func
 		},
 		Children: children,
 	}
+	return ui.ContextMenu{Trigger: trigger, Children: splitItems(cx, app)}
 }
 
 func paneSwitch(active func() state.PaneKind, build func(state.PaneKind) core.Node) core.Node {
