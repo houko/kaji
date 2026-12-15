@@ -242,7 +242,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		return idle
 	}
 	floor := func() studio.Floor {
-		f := studio.Floor{Room: currentRoom().id, Selected: selected.Get(), Active: -1, Menu: menu.Get(), Closeup: menu.Get()}
+		f := studio.Floor{Room: currentRoom().id, Selected: selected.Get(), Active: -1, Menu: menu.Get(), Closeup: menu.Get(), Office: true}
 		f.Names[0] = candidate().Name
 		if currentRoom().kind == roomLounge {
 			for i, b := range resting()[:min(len(f.Names), len(resting()))] {
@@ -567,7 +567,11 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	}}
 	return core.View{TestID: "studio-surface", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Overflow: core.Hidden, Background: colors.Background()}, Children: []core.Node{
 		core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Overflow: core.Hidden}, Children: []core.Node{
-			studio.View(cx, floor, open),
+			studio.View(cx, floor, open, func(id string) {
+				if i := slices.IndexFunc(rooms, func(r studioRoom) bool { return r.id == id }); i >= 0 {
+					chooseRoom(i)
+				}
+			}),
 			core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(12), Right: core.Pt(12), AlignItems: core.AlignCenter}, StyleFunc: func() core.Style {
 				return core.Style{Top: core.Pt(max(15, cx.Env().TitleBar().Top+4))}
 			}, Children: []core.Node{

@@ -753,6 +753,27 @@ for sign in [-1, 1]:
     banner(sign * 3.69, 1.54, "plum")
 export("atelier")
 
+# The studio hall: a round floor whose twelve brass spokes lead to the room sets at radius 16.
+part("stone", 0, -0.1, 0, 35, 0.2, 35, "cylinder")
+for radius, color, y in [(17.4, "brass", 0.004), (17.1, "stone", 0.008), (12.4, "tile", 0.012), (11.9, "stone", 0.016), (4.6, "tile", 0.02), (4.2, "stone", 0.024)]:
+    part(color, 0, y, 0, 2 * radius, 0.01, 2 * radius, "cylinder")
+for i in range(12):
+    a = math.pi + i * math.tau / 12
+    part("brass", -7.6 * math.sin(a), 0.03, -7.6 * math.cos(a), 0.07, 0.012, 6.6, ry=a)
+    part("gold", -12.1 * math.sin(a), 0.032, -12.1 * math.cos(a), 0.36, 0.014, 0.36, ry=a + math.pi / 4)
+for i in range(8):
+    a = i * math.pi / 4
+    part("gold" if i % 2 == 0 else "brass", 0, 0.03 + i * 0.001, 0, 0.32, 0.012, 3.4 if i % 2 == 0 else 2.2, ry=a)
+part("jade", 0, 0.04, 0, 0.9, 0.014, 0.9, ry=math.pi / 4)
+part("snow", 0, 0.046, 0, 0.42, 0.014, 0.42, ry=math.pi / 4)
+for i in range(36):
+    a = i * math.tau / 36
+    part("snow", 17.25 * math.sin(a), 0.5, 17.25 * math.cos(a), 0.16, 1, 0.16, "cylinder")
+for i in range(36):
+    a = (i + 0.5) * math.tau / 36
+    part("brass", 17.25 * math.sin(a), 1.02, 17.25 * math.cos(a), 3.04, 0.08, 0.12, ry=a)
+export("hall")
+
 # The radio has no 3D renderer. Bake original portraits and equipment from the same material library for both the phone and the desktop inventory.
 thumbnails = out.parent.parent / "motion" / "art"
 thumbnails.mkdir(exist_ok=True)

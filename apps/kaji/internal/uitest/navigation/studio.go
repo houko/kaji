@@ -125,7 +125,10 @@ func StudioGame(t *testing.T) {
 		t.Fatal("playfield collapsed", floor)
 	}
 	app.Press("id:studio-room-engineering")
-	app.Advance(400 * time.Millisecond)
+	// The CEO walks across the hall to the room before talking to its lead.
+	app.Advance(700 * time.Millisecond)
+	app.Screenshot("studio/hall")
+	app.Advance(1300 * time.Millisecond)
 	app.PressAt("id:studio-floor", core.Point{X: floor.Size.Width * .55, Y: floor.Size.Height * .46})
 	app.Advance(1500 * time.Millisecond)
 	app.Screenshot("studio/approach")
