@@ -1,0 +1,896 @@
+package studio
+
+import (
+	"cmp"
+	"fmt"
+	"hash/fnv"
+	"math"
+	"slices"
+
+	"github.com/nsgo-dev/game/pkg/math3d"
+	"github.com/nsgo-dev/game/pkg/pathfind"
+	"github.com/nsgo-dev/game/pkg/scene3d"
+)
+
+func (w *world) pose(f Floor) {
+	nodes := w.built.Objects
+	star := nodes["star"]
+	star.SetVisible(f.Star && !f.Portrait && !f.Closeup)
+	star.SetPosition(starPosition(f.Room).Add(vec{Y: .9 + .13*sin(3*w.elapsed)}))
+	star.SetRotation(math3d.QuatFromEuler(.16*sin(w.elapsed*2), w.orbit+.45*sin(w.elapsed), w.elapsed*.64))
+	pet := nodes["spirit"]
+	pet.SetVisible(f.Spirit && !f.Portrait && !f.Closeup && w.closeup < .15)
+	if pet.Visible {
+		// Stay above the cast's eye line even when the camera orbits past a guide.
+		pet.SetPosition(w.player.Add(vec{X: -.83 * cos(w.orbit), Y: 2.22 + .08*sin(w.elapsed*3) + w.height*.4, Z: .83 * sin(w.orbit)}))
+		pet.SetRotation(math3d.QuatFromEuler(0, w.orbit+.25*cos(w.elapsed), .14*sin(4*w.elapsed)))
+		flap := .33 * sin(7*w.elapsed)
+		pet.FindByName("wingL").SetRotation(math3d.QuatFromEuler(0, 0, -flap))
+		pet.FindByName("wingR").SetRotation(math3d.QuatFromEuler(0, 0, flap))
+	}
+	for i := 0; i < 24; i++ {
+		petal := nodes[fmt.Sprint("petal", i)]
+		// Blossom only drifts over the open campus; the office floor is indoors.
+		petal.SetVisible(!w.office)
+		if w.office {
+			continue
+		}
+		age := float32(math.Mod(float64(w.elapsed+float32(i)*2.39), 7))
+		x := float32(i%7)*1.5 - 5 + age*.28
+		petal.SetPosition(vec{X: x + .33*sin(age*2+float32(i)), Y: 4.72 - age*.66, Z: float32(i%9) - 4 + .36*cos(age)})
+		petal.SetRotation(math3d.QuatFromEuler(age*2, age*3, age))
+	}
+	for room := range leaders {
+		fr, ok := officeFrame(room)
+		if !w.office {
+			nodes[room].SetVisible(room == f.Room)
+			continue
+		}
+		nodes[room].SetVisible(ok)
+		if ok {
+			nodes[room].SetPosition(fr.origin)
+			nodes[room].SetRotation(math3d.QuatFromEuler(0, fr.yaw, 0))
+		}
+	}
+	nodes["hall"].SetVisible(w.office)
+	nodes["bay"].SetVisible(!w.office)
+	nodes["garden"].SetVisible(!w.office)
+	fr := w.frame()
+	actors := f.actors()
+	for _, id := range []string{"mira", "ken", "luna", "hire1", "hire2"} {
+		if !slices.Contains(actors[:], id) {
+			nodes[id].SetVisible(false)
+		}
+	}
+	for i, id := range actors {
+		// In the office only the CEO is posed here; poseOffice seats everyone else from the floor plan.
+		if w.office && i > 0 {
+			break
+		}
+		root := nodes[id]
+		shadow := nodes[fmt.Sprint("shade", i)]
+		visible := i == 0 && !f.Portrait || i > 0 && f.Names[i-1] != ""
+		if f.Portrait {
+			visible = visible && i == 1
+		} else if w.closeup > .76 {
+			visible = visible && i == w.focus+1
+		}
+		root.SetVisible(visible)
+		shadow.SetVisible(visible)
+		if !visible {
+			continue
+		}
+		pos, yaw := w.player, w.yaw
+		t := w.elapsed + float32(i)
+		swing, bob := float32(0), .012*sin(t*2.8)
+		if i > 0 {
+			pos = w.spot(i - 1)
+			yaw = fr.yaw + .68*wrap(float32(math.Atan2(float64(w.player.X-pos.X), float64(w.player.Z-pos.Z)))-fr.yaw)
+			if f.Portrait || w.closeup > 0 {
+				blend := w.closeup
+				if f.Portrait {
+					blend = 1
+				}
+				yaw += (fr.yaw - .32 - yaw) * blend
+			}
+			if f.Active == i-1 {
+				swing = .26 * sin(7*t)
+			}
+		} else if w.walking {
+			swing = .43 * sin(w.gait)
+			bob = .037 * float32(math.Abs(float64(sin(w.gait))))
+		}
+		shadow.SetPosition(pos.Add(vec{Y: .02}))
+		if i == 0 {
+			bob += w.height
+			if w.height > 0 {
+				swing = .62
+			}
+		}
+		pos.Y = bob + .033
+		root.SetPosition(pos)
+		root.SetRotation(math3d.QuatFromEuler(0, yaw, 0))
+		// Shift weight onto one foot and relax the elbows between strides.
+		rest := float32(1)
+		if i == 0 && (w.walking || w.height > 0) {
+			rest = 0
+		}
+		lean := [5]float32{.05, -.07, .11, -.10, .065}[i] * rest
+		bend := rest * (.19 + .045*sin(1.8*t))
+		for _, joint := range []struct {
+			name        string
+			pitch, roll float32
+		}{
+			{"legL", swing + lean, -.062 + lean*.45}, {"legR", -swing - lean, .062 + lean*.45},
+			{"armL", -swing*.76 + lean, -.093 + lean}, {"armR", swing*.76 - lean, .093 + lean},
+			{"bootL", max(0, swing) * .84, 0}, {"bootR", max(0, -swing) * .84, 0},
+			{"cuffL", -.12 - bend + lean*2 - max(0, swing)*.68, .09}, {"cuffR", -.12 - bend - lean*2 - max(0, -swing)*.68, -.09},
+			{"mantle", .055 + .041*sin(t*2.8) + float32(math.Abs(float64(swing)))*.48, .026 * sin(t)},
+			{"sashL", -.075 + min(0, swing), 0}, {"sashR", -.075 + min(0, -swing), 0},
+		} {
+			if n := root.FindByName(joint.name); n != nil {
+				n.SetRotation(math3d.QuatFromEuler(joint.pitch, 0, joint.roll))
+			}
+		}
+		if n := root.FindByName("head"); n != nil {
+			n.SetRotation(math3d.QuatFromEuler(.023*sin(2*t), .083*sin(t)+.16*w.closeup, lean*.54))
+		}
+	}
+}
+
+// ---- Office crew: models, instance tiers and the pose library ----
+
+// hireModels is the order in which hires take the models their room has not used yet. Bots hash into staffModels.
+var hireModels = [...]string{"scout", "pilot", "maker", "mira", "ken", "luna"}
+
+// castModels maps each model to its outlined instance, which only the current room uses.
+var castModels = map[string]string{"mira": "mira", "ken": "ken", "luna": "luna", "scout": "hire1", "pilot": "hire2", "maker": "hire3"}
+
+// slender are the models cast.py builds with long skirts (coat(): mira, luna, pilot and scout). They perch on the front of the seat so the skirt does not sink through it.
+var slender = map[string]bool{"mira": true, "luna": true, "pilot": true, "scout": true}
+
+func modelIndex(m string) int { return slices.Index(staffModels[:], m) }
+
+// crewModels picks a model for every occupied seat of a room. A bot (the lead, or anyone in the lounge) hashes its display name, probing on to the next model when the room already uses it: the name is what the room panel, the lounge and every other room show for that bot, and it stays the same when a demo or name-only lead becomes a real bot after the first commission, so one bot looks the same everywhere. The receptionist is always Mira. Hires then take the first model the room has not used. Four people and six models never repeat within a room.
+func crewModels(c Crew) [4]string {
+	var out [4]string
+	var used [len(staffModels)]bool
+	lounge := c.Room == "lounge" || c.Phase == "rest"
+	reception := c.Room == "lobby" || c.Phase == "reception"
+	for i, name := range c.Names {
+		if name == "" || i > 0 && !lounge {
+			continue
+		}
+		k := 0
+		if !reception {
+			h := fnv.New32a()
+			h.Write([]byte(name))
+			k = int(h.Sum32() % uint32(len(staffModels)))
+		}
+		for used[k] {
+			k = (k + 1) % len(staffModels)
+		}
+		used[k] = true
+		out[i] = staffModels[k]
+	}
+	for i, name := range c.Names {
+		if name == "" || out[i] != "" {
+			continue
+		}
+		for _, m := range hireModels {
+			if k := modelIndex(m); !used[k] {
+				used[k] = true
+				out[i] = m
+				break
+			}
+		}
+	}
+	return out
+}
+
+// staffSlot gives one seat of a room outside the current one the n-th staff instance of a model.
+type staffSlot struct{ crew, seat, model, n int }
+
+// staffLimit is how many staff instances may show at once. Every zoom step shows a full floor (eleven rooms of at most four outside the current room): measured at 34 m with every room busy the frame stays near 650 draw calls, far inside the 3000 budget, and the 34 m view must show people in every occupied room.
+const staffLimit = 44
+
+// allocateStaff hands the staff pool to the people outside the current room: rooms that need the CEO first, then rooms building, then the rooms nearest the player. A seat whose model has no free instance left, or that comes after the limit, is not drawn; the room's sign still counts it.
+func allocateStaff(crews []Crew, current string, player vec, limit int) []staffSlot {
+	type candidate struct {
+		i    int
+		dist float32
+	}
+	var order []candidate
+	for i, c := range crews {
+		r, ok := layoutRoom(c.Room)
+		if !ok || c.Room == current || c.Names == [4]string{} {
+			continue
+		}
+		order = append(order, candidate{i, float32(math.Hypot(float64(r.Center[0]-player.X), float64(r.Center[1]-player.Z)))})
+	}
+	slices.SortStableFunc(order, func(a, b candidate) int {
+		ca, cb := crews[a.i], crews[b.i]
+		if ca.NeedsYou != cb.NeedsYou {
+			if ca.NeedsYou {
+				return -1
+			}
+			return 1
+		}
+		if ba, bb := ca.Phase == "building", cb.Phase == "building"; ba != bb {
+			if ba {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(a.dist, b.dist)
+	})
+	var next [len(staffModels)]int
+	var out []staffSlot
+	for _, o := range order {
+		for s, m := range crewModels(crews[o.i]) {
+			if m == "" {
+				continue
+			}
+			if len(out) >= limit {
+				return out
+			}
+			if k := modelIndex(m); next[k] < staffPerModel {
+				out = append(out, staffSlot{crew: o.i, seat: s, model: k, n: next[k]})
+				next[k]++
+			}
+		}
+	}
+	return out
+}
+
+// The articulated joints every character model has (cast.py Piece names).
+const (
+	jLegL = iota
+	jLegR
+	jBootL
+	jBootR
+	jArmL
+	jArmR
+	jCuffL
+	jCuffR
+	jSashL
+	jSashR
+	jMantle
+	jHead
+	jointCount
+)
+
+var jointNames = [jointCount]string{"legL", "legR", "bootL", "bootR", "armL", "armR", "cuffL", "cuffR", "sashL", "sashR", "mantle", "head"}
+
+// stance is a whole character pose: the root on the floor (Y lowers it into a seat), its yaw, and each joint's pitch, yaw and roll.
+type stance struct {
+	pos      vec
+	yaw      float32
+	joints   [jointCount][3]float32
+	standing bool
+}
+
+func smooth(k float32) float32 { return k * k * (3 - 2*k) }
+
+func absf(v float32) float32 { return float32(math.Abs(float64(v))) }
+
+// heading is the yaw that faces from one floor point toward another.
+func heading(from, to vec) float32 {
+	return float32(math.Atan2(float64(to.X-from.X), float64(to.Z-from.Z)))
+}
+
+// mix blends toward another stance.
+func (s stance) mix(o stance, k float32) stance {
+	out := s
+	out.pos = s.pos.Add(o.pos.Sub(s.pos).Scale(k))
+	out.yaw = s.yaw + wrap(o.yaw-s.yaw)*k
+	for j := range s.joints {
+		for a := range 3 {
+			out.joints[j][a] = s.joints[j][a] + (o.joints[j][a]-s.joints[j][a])*k
+		}
+	}
+	if k >= .5 {
+		out.standing = o.standing
+	}
+	return out
+}
+
+// seated is sit_idle relative to a seat: the root drops so the hips rest at seat height (0.948 m hip pivot - 0.50 = 0.45), thighs forward, shins down, hands just above the thighs. Slender models perch: the hips stay higher so the pelvis rests on the seat's front edge and the thighs slope down. The forearm angles are tuned with world transforms (pose_test.go) because the hand sits forward of the forearm's axis.
+func seated(model string, t float32, n int) stance {
+	var s stance
+	leg, drop, arm, cuff := float32(-1.52), float32(-.50), float32(-.35), float32(-.7)
+	if slender[model] {
+		leg, drop, arm, cuff = -1.2, -.33, -.2, -.5
+	}
+	s.pos.Y = drop
+	s.joints[jLegL] = [3]float32{leg, 0, -.05}
+	s.joints[jLegR] = [3]float32{leg, 0, .05}
+	s.joints[jBootL] = [3]float32{-leg, 0, 0}
+	s.joints[jBootR] = [3]float32{-leg, 0, 0}
+	s.joints[jArmL] = [3]float32{arm, 0, -.093}
+	s.joints[jArmR] = [3]float32{arm, 0, .093}
+	s.joints[jCuffL] = [3]float32{cuff, 0, .09}
+	s.joints[jCuffR] = [3]float32{cuff, 0, -.09}
+	s.joints[jSashL] = [3]float32{-1.2, 0, 0}
+	s.joints[jSashR] = [3]float32{-1.2, 0, 0}
+	s.joints[jMantle] = [3]float32{.25, 0, 0}
+	s.joints[jHead] = [3]float32{.1, .25 * sin(.4*t+float32(n)), 0}
+	return s
+}
+
+// typing is sit_type: forearms on the desk, arms turned slightly inward, the hands tapping in turn and the head tipped toward the screen. The forearms stay just short of level so the hands land at desk height (0.70 to 0.80 m); perching models sit higher, so their arms hang lower.
+func typing(s *stance, model string, t float32) {
+	arm, cuff := float32(-.6), float32(-.88)
+	if slender[model] {
+		arm, cuff = -.35, -.75
+	}
+	key := .05 * sin(9*t)
+	s.joints[jArmL] = [3]float32{arm, 0, .08}
+	s.joints[jArmR] = [3]float32{arm, 0, -.08}
+	s.joints[jCuffL] = [3]float32{cuff + key, 0, .09}
+	s.joints[jCuffR] = [3]float32{cuff - key, 0, -.09}
+	// The hands sit behind the monitors from the 55° camera, so the head carries the cue the camera sees: it glances down to the keys and back up to the screen, sweeping between the screens instead of idling with the rest of the room.
+	s.joints[jHead][0] = .1 + .18 + typingNod*sin(2*math.Pi*typingGlance*t)
+	s.joints[jHead][1] = .3 * sin(2*math.Pi*typingSweep*t)
+}
+
+const (
+	typingNod    = .16 // rad the typist's head dips toward the keys and lifts to the screen
+	typingGlance = 1.2 // glances per second between the keys and the screen
+	typingSweep  = .45 // sweeps per second across the screens
+)
+
+// upright is the campus standing pose: swing drives a stride, lean shifts the weight and rest relaxes the elbows.
+func upright(t, swing, lean, rest float32) stance {
+	s := stance{standing: true}
+	bend := rest * (.19 + .045*sin(1.8*t))
+	s.joints[jLegL] = [3]float32{swing + lean, 0, -.062 + lean*.45}
+	s.joints[jLegR] = [3]float32{-swing - lean, 0, .062 + lean*.45}
+	s.joints[jArmL] = [3]float32{-swing*.76 + lean, 0, -.093 + lean}
+	s.joints[jArmR] = [3]float32{swing*.76 - lean, 0, .093 + lean}
+	s.joints[jBootL] = [3]float32{max(0, swing) * .84, 0, 0}
+	s.joints[jBootR] = [3]float32{max(0, -swing) * .84, 0, 0}
+	s.joints[jCuffL] = [3]float32{-.12 - bend + lean*2 - max(0, swing)*.68, 0, .09}
+	s.joints[jCuffR] = [3]float32{-.12 - bend - lean*2 - max(0, -swing)*.68, 0, -.09}
+	s.joints[jMantle] = [3]float32{.055 + .041*sin(t*2.8) + absf(swing)*.48, 0, .026 * sin(t)}
+	s.joints[jSashL] = [3]float32{-.075 + min(0, swing), 0, 0}
+	s.joints[jSashR] = [3]float32{-.075 + min(0, -swing), 0, 0}
+	s.joints[jHead] = [3]float32{.023 * sin(2*t), .083 * sin(t), lean * .54}
+	s.pos.Y = .033 + .012*sin(t*2.8)
+	return s
+}
+
+// The lead's errands: standing at the board to present, or at the door to call the CEO.
+const (
+	errandNone = iota
+	errandPresent
+	errandCall
+)
+
+const (
+	riseTime   = .4   // seconds to stand up from the seat or sit back down
+	settleTime = .3   // seconds to turn and raise the arm on arrival
+	errandPace = 3.65 // the CEO's walking speed
+	leadLean   = -.07 // the lead's weight shift when standing, as on the campus
+	turnReach  = 3    // a standing lead turns to a CEO closer than this
+)
+
+// errand is the lead's trip between the seat and the board or the door. p counts seconds along it; it runs back to zero when the lead returns.
+type errand struct {
+	goal   int
+	route  []vec // world floor points from the seat to the goal
+	length float32
+	p      float32
+	back   bool
+}
+
+// leadErrand is where a room's lead should be: at the door while the room needs the CEO, at the board while a desk team plans or reviews, otherwise seated.
+func leadErrand(r *roomLayout, c Crew) int {
+	if c.Names[0] == "" || r.Call == nil {
+		return errandNone
+	}
+	if c.NeedsYou {
+		return errandCall
+	}
+	if r.Kind == "desk" && r.Present != nil && (c.Phase == "planning" || c.Phase == "reviewing") {
+		return errandPresent
+	}
+	return errandNone
+}
+
+func (e *errand) walkTime() float32 { return e.length / errandPace }
+
+func (e *errand) total() float32 {
+	if e.goal == errandNone {
+		return 0
+	}
+	return riseTime + e.walkTime() + settleTime
+}
+
+func (e *errand) target(r *roomLayout) [3]float32 {
+	if e.goal == errandPresent {
+		return *r.Present
+	}
+	return *r.Call
+}
+
+func (e *errand) plan(r *roomLayout, goal int) {
+	e.goal, e.route, e.length, e.p = goal, nil, 0, 0
+	if goal == errandNone {
+		return
+	}
+	g := e.target(r)
+	for _, p := range leadPath(r, r.Seats[0], [2]float32{g[0], g[1]}) {
+		at := r.at(p)
+		if n := len(e.route); n > 0 {
+			e.length += at.Sub(e.route[n-1]).Len()
+		}
+		e.route = append(e.route, at)
+	}
+}
+
+// advance moves the errand on by dt toward the wanted goal. A lead with another errand first walks back to the seat.
+func (e *errand) advance(r *roomLayout, want int, dt float32) {
+	if e.goal != want && e.p <= 0 {
+		e.plan(r, want)
+	}
+	e.back = e.goal != want
+	if e.back {
+		e.p = max(0, e.p-dt)
+	} else {
+		e.p = min(e.total(), e.p+dt)
+	}
+}
+
+// along is the point d metres along the route and the yaw of the segment it lies on.
+func (e *errand) along(d float32) (vec, float32) {
+	for i := 1; i < len(e.route); i++ {
+		a, b := e.route[i-1], e.route[i]
+		seg := b.Sub(a).Len()
+		if seg < 1e-4 {
+			continue
+		}
+		if d <= seg || i == len(e.route)-1 {
+			k := math3d.Clamp(d/seg, 0, 1)
+			return a.Add(b.Sub(a).Scale(k)), heading(a, b)
+		}
+		d -= seg
+	}
+	if len(e.route) > 0 {
+		return e.route[len(e.route)-1], 0
+	}
+	return vec{}, 0
+}
+
+// stance poses the lead on the errand: rising from the seat, walking the route, then settling into the board or door gesture. At the goal the lead turns toward a CEO within turnReach.
+func (e *errand) stance(r *roomLayout, model string, t float32, player vec) stance {
+	s0 := r.Seats[0]
+	seat := r.at(s0.Pos)
+	sit := seated(model, t, 0)
+	sit.pos, sit.yaw = sit.pos.Add(seat), s0.Yaw
+	if e.goal == errandNone || e.p <= 0 || len(e.route) < 2 {
+		return sit
+	}
+	flip := float32(0)
+	if e.back {
+		flip = math.Pi
+	}
+	walk := e.walkTime()
+	if e.p < riseTime {
+		_, yaw := e.along(0)
+		rise := upright(t, 0, leadLean, 1)
+		rise.pos, rise.yaw = rise.pos.Add(seat), yaw+flip
+		return sit.mix(rise, smooth(e.p/riseTime))
+	}
+	if e.p < riseTime+walk {
+		d := (e.p - riseTime) * errandPace
+		at, yaw := e.along(d)
+		gait := d * 3.8
+		s := upright(t, .43*sin(gait), 0, 0)
+		s.pos, s.yaw = vec{X: at.X, Y: .033 + .037*absf(sin(gait)), Z: at.Z}, yaw+flip
+		return s
+	}
+	g := e.target(r)
+	goal := r.at([2]float32{g[0], g[1]})
+	final := upright(t, 0, leadLean, 1)
+	final.pos, final.yaw = final.pos.Add(goal), g[2]
+	if d := goal.Sub(vec{X: player.X, Z: player.Z}).Len(); d < turnReach+.4 {
+		final.yaw += wrap(heading(goal, player)-final.yaw) * smooth(math3d.Clamp((turnReach+.4-d)/.8, 0, 1))
+	}
+	if e.goal == errandPresent {
+		final.joints[jArmR] = [3]float32{-1.25 + .15*sin(1.3*t), 0, .093}
+		final.joints[jCuffR] = [3]float32{-.4, 0, -.09}
+	} else {
+		final.joints[jArmR] = [3]float32{-2.6, 0, .093}
+		final.joints[jCuffR] = [3]float32{-.3 + .35*sin(6*t), 0, -.09}
+	}
+	if k := (e.p - riseTime - walk) / settleTime; k < 1 {
+		_, yaw := e.along(e.length)
+		arrive := upright(t, 0, leadLean, 1)
+		arrive.pos, arrive.yaw = arrive.pos.Add(goal), yaw+flip
+		return arrive.mix(final, smooth(max(0, k)))
+	}
+	return final
+}
+
+// crossesRect reports whether the segment from a to b passes through the rectangle shrunk by inset on every side (Liang-Barsky clipping).
+func crossesRect(a, b [2]float32, o rect, inset float32) bool {
+	t0, t1 := float32(0), float32(1)
+	for axis := range 2 {
+		d := b[axis] - a[axis]
+		lo, hi := o.Min[axis]+inset, o.Max[axis]-inset
+		if d == 0 {
+			if a[axis] < lo || a[axis] > hi {
+				return false
+			}
+			continue
+		}
+		u0, u1 := (lo-a[axis])/d, (hi-a[axis])/d
+		if u0 > u1 {
+			u0, u1 = u1, u0
+		}
+		t0, t1 = max(t0, u0), min(t1, u1)
+		if t0 > t1 {
+			return false
+		}
+	}
+	return true
+}
+
+// leadPath is the lead's walk in room-local metres from a seat to a floor point, the seat first and the goal last. The lead first steps out of the seat's own furniture (backward, else sideways toward the goal), then takes the shortest way between furniture corners (Dijkstra on a visibility graph, pathfind.GraphSearch). The lead is slimmer than the CEO's collision circle, so it fits the gaps between desks; the presenting spot's marker and the goal's own marker do not block it.
+func leadPath(r *roomLayout, s seat, goal [2]float32) [][2]float32 {
+	var walls, own []rect
+	for _, b := range r.Obstacles {
+		switch {
+		case b.contains(s.Pos[0], s.Pos[1]):
+			own = append(own, b)
+		case b.contains(goal[0], goal[1]):
+		case r.Present != nil && b.contains(r.Present[0], r.Present[1]):
+		default:
+			walls = append(walls, b)
+		}
+	}
+	walls = append(walls, own...)
+	free := func(p [2]float32) bool {
+		if absf(p[0]) > r.Half[0] || absf(p[1]) > r.Half[1] {
+			return false
+		}
+		for _, b := range walls {
+			if b.contains(p[0], p[1]) {
+				return false
+			}
+		}
+		return true
+	}
+	back := [2]float32{-sin(s.Yaw), -cos(s.Yaw)}
+	side := [2]float32{cos(s.Yaw), -sin(s.Yaw)}
+	if (goal[0]-s.Pos[0])*side[0]+(goal[1]-s.Pos[1])*side[1] < 0 {
+		side = [2]float32{-side[0], -side[1]}
+	}
+	exit, found := s.Pos, false
+	for _, d := range [][2]float32{back, side, {-side[0], -side[1]}, {-back[0], -back[1]}} {
+		for k := 1; k <= 40 && !found; k++ {
+			step := .05 * float32(k)
+			p := [2]float32{s.Pos[0] + d[0]*step, s.Pos[1] + d[1]*step}
+			if slices.ContainsFunc(own, func(b rect) bool { return b.contains(p[0], p[1]) }) {
+				continue
+			}
+			p = [2]float32{p[0] + d[0]*.06, p[1] + d[1]*.06}
+			if !free(p) {
+				break
+			}
+			exit, found = p, true
+		}
+		if found {
+			break
+		}
+	}
+	nodes := [][2]float32{exit, goal}
+	const out = .06
+	for _, b := range walls {
+		for _, c := range [4][2]float32{{b.Min[0] - out, b.Min[1] - out}, {b.Max[0] + out, b.Min[1] - out}, {b.Min[0] - out, b.Max[1] + out}, {b.Max[0] + out, b.Max[1] + out}} {
+			if free(c) {
+				nodes = append(nodes, c)
+			}
+		}
+	}
+	open := func(a, b [2]float32) bool {
+		for _, o := range walls {
+			if crossesRect(a, b, o, .01) {
+				return false
+			}
+		}
+		return true
+	}
+	graph := pathfind.GraphFunc[int]{Neighbors: func(dst []pathfind.GraphEdge[int], u int) []pathfind.GraphEdge[int] {
+		for v := range nodes {
+			if v != u && open(nodes[u], nodes[v]) {
+				dst = append(dst, pathfind.GraphEdge[int]{To: v, Cost: math.Hypot(float64(nodes[v][0]-nodes[u][0]), float64(nodes[v][1]-nodes[u][1]))})
+			}
+		}
+		return dst
+	}}
+	path := [][2]float32{s.Pos}
+	route, _, ok := pathfind.NewGraphSearch[int]().FindDijkstra(graph, 0, 1)
+	if !ok {
+		return append(path, exit, goal)
+	}
+	for _, v := range route {
+		path = append(path, nodes[v])
+	}
+	return path
+}
+
+// sofaChat is sofa_chat: the pair on each sofa turn to each other now and then, nod, and every six seconds take a 1.2 s sip.
+func sofaChat(s *stance, r *roomLayout, n int, t float32) {
+	if sip := float32(math.Mod(float64(t+float32(n)*1.7), 6)); sip < 1.2 {
+		k := sin(math.Pi * sip / 1.2)
+		s.joints[jArmR][0] += (-.6 - s.joints[jArmR][0]) * k
+		s.joints[jCuffR][0] += (-1.6 - s.joints[jCuffR][0]) * k
+	}
+	me, mate := r.Seats[n], r.Seats[n^1]
+	look := math3d.Clamp(wrap(heading(r.at(me.Pos), r.at(mate.Pos))-me.Yaw), -.5, .5)
+	s.joints[jHead][1] = look * (.5 + .5*sin(.23*t+float32(n)*2))
+	nod := max(0, sin(.31*t+float32(n)*2)-.8) / .2
+	s.joints[jHead][0] += .08 * nod * sin(4*t)
+}
+
+// attend turns a seated hire toward the presenting lead by k (0 to 1). The board is behind the desks, so a head turn alone would barely move: the hire swivels the chair up to attendSwivel and turns the head the rest of the way, up to 0.5 rad.
+func attend(st *stance, lead vec, k float32) {
+	want := wrap(heading(st.pos, lead)-st.yaw) * k
+	body := math3d.Clamp(want, -attendSwivel, attendSwivel)
+	st.yaw += body
+	st.joints[jHead][1] = math3d.Clamp(want-body, -.5, .5)
+}
+
+// attendSwivel is how far a seated hire swivels toward the board; further and the knees would leave the desk's leg room.
+const attendSwivel = .9
+
+// crewStance poses one occupied seat. The lead of a room with an errand follows it; everyone else sits: typing when building and active, gesturing when active in a meeting, chatting in the lounge, and turning their head to a presenting lead.
+func crewStance(r *roomLayout, c *Crew, n int, model string, e *errand, lead *stance, t float32, player vec) stance {
+	if n == 0 && e != nil && e.goal != errandNone {
+		return e.stance(r, model, t, player)
+	}
+	st := seated(model, t, n)
+	at := r.Seats[n]
+	st.pos, st.yaw = st.pos.Add(r.at(at.Pos)), at.Yaw
+	switch r.Kind {
+	case "desk":
+		if c.Phase == "building" && c.Active == n {
+			typing(&st, model, t)
+		}
+		if lead != nil && e != nil && e.goal == errandPresent && e.p > 0 {
+			attend(&st, lead.pos, smooth(math3d.Clamp(e.p/e.total(), 0, 1)))
+		}
+	case "meeting":
+		if c.Active == n {
+			st.joints[jArmR] = [3]float32{-.9, 0, .093}
+			st.joints[jCuffR] = [3]float32{-.6 + .1*sin(2.2*t), 0, -.09}
+		}
+	case "lounge":
+		sofaChat(&st, r, n, t)
+	}
+	return st
+}
+
+// rig is a character instance's root and joints, looked up once.
+type rig struct {
+	root   *scene3d.Node
+	joints [jointCount]*scene3d.Node
+}
+
+func (g *rig) apply(s stance) {
+	g.root.SetPosition(s.pos)
+	g.root.SetRotation(math3d.QuatFromEuler(0, s.yaw, 0))
+	for j, n := range g.joints {
+		if n != nil {
+			a := s.joints[j]
+			n.SetRotation(math3d.QuatFromEuler(a[0], a[1], a[2]))
+		}
+	}
+}
+
+// crewSpot is where one office person is this frame, for the overlays and the camera.
+type crewSpot struct {
+	Pos      vec // root on the floor
+	Yaw      float32
+	Head     vec // the head joint's pivot
+	Standing bool
+	// Calling is true once the lead stands at the door calling the CEO, from the moment they raise their hand.
+	Calling bool
+	on      bool
+}
+
+// crowd is the office staff state: cached rigs, the leads' errands and this frame's poses.
+type crowd struct {
+	rigs    map[*scene3d.Node]*rig
+	errands map[string]*errand
+	spots   map[string][4]crewSpot
+	poses   [][4]stance
+	models  [][4]string
+	last    float32
+	staff   [len(staffModels)][staffPerModel]string
+	shades  [len(staffModels)][staffPerModel]string
+	// castShades are the outlined cast's seat shadows, shade1..shade4; shade0 is the CEO's.
+	castShades [4]string
+}
+
+func (w *world) crowdState() *crowd {
+	if w.crowd == nil {
+		c := &crowd{rigs: map[*scene3d.Node]*rig{}, errands: map[string]*errand{}, spots: map[string][4]crewSpot{}, last: w.elapsed}
+		for n := range c.castShades {
+			c.castShades[n] = fmt.Sprint("shade", n+1)
+		}
+		for k, m := range staffModels {
+			for n := range staffPerModel {
+				c.staff[k][n] = staffID(m, n)
+				c.shades[k][n] = fmt.Sprint("shade", staffShades+k*staffPerModel+n)
+			}
+		}
+		w.crowd = c
+	}
+	return w.crowd
+}
+
+func (c *crowd) rig(root *scene3d.Node) *rig {
+	if g, ok := c.rigs[root]; ok {
+		return g
+	}
+	g := &rig{root: root}
+	for j, name := range jointNames {
+		g.joints[j] = root.FindByName(name)
+	}
+	c.rigs[root] = g
+	return g
+}
+
+// crewSpot reports where a seat's person is this frame; false for an empty seat or before the first office frame.
+func (w *world) crewSpot(room string, n int) (crewSpot, bool) {
+	if w.crowd == nil || n < 0 || n > 3 {
+		return crewSpot{}, false
+	}
+	spots, ok := w.crowd.spots[room]
+	if !ok || !spots[n].on {
+		return crewSpot{}, false
+	}
+	return spots[n], true
+}
+
+// officeCrews is every office room's crew. The current room seats the people its panel lists (f.Names and f.Active): a room without work still has the lead the CEO is about to brief, and the panel's team buttons must match the people on screen. Models hash names (crewModels), so the panel's lead keeps the look they have in every other room.
+func officeCrews(f Floor) []Crew {
+	var crews []Crew
+	if f.Crews != nil {
+		crews = slices.Clone(f.Crews[:])
+	}
+	i := slices.IndexFunc(crews, func(c Crew) bool { return c.Room == f.Room })
+	if i < 0 {
+		return append(crews, Crew{Room: f.Room, Names: f.Names, Active: f.Active})
+	}
+	crews[i].Names, crews[i].Active = f.Names, f.Active
+	return crews
+}
+
+// poseOffice places every office person once the frame's camera is known. Everyone on the floor is posed from the layout; the current room's people take the outlined instances (tier A) and the other rooms share the staff pool (tier B). Both tiers use the same poses, so a room swaps tiers seamlessly when the CEO walks in.
+func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
+	if !w.office || w.built == nil {
+		return
+	}
+	c := w.crowdState()
+	dt := math3d.Clamp(w.elapsed-c.last, 0, .1)
+	c.last = w.elapsed
+	t := w.elapsed
+	nodes := w.built.Objects
+	crews := officeCrews(f)
+	c.poses = slices.Grow(c.poses[:0], len(crews))[:len(crews)]
+	c.models = slices.Grow(c.models[:0], len(crews))[:len(crews)]
+	for room := range c.spots {
+		delete(c.spots, room)
+	}
+	current := -1
+	for i := range crews {
+		cr := &crews[i]
+		c.models[i] = [4]string{}
+		r, ok := layoutRoom(cr.Room)
+		if !ok {
+			continue
+		}
+		if cr.Room == f.Room {
+			current = i
+		}
+		want := leadErrand(r, *cr)
+		e := c.errands[r.ID]
+		if e == nil {
+			// A lead seen for the first time is already where the work puts them.
+			e = &errand{}
+			e.plan(r, want)
+			e.p = e.total()
+			c.errands[r.ID] = e
+		}
+		e.advance(r, want, dt)
+		c.models[i] = crewModels(*cr)
+		var spots [4]crewSpot
+		var lead *stance
+		for n, m := range c.models[i] {
+			if m == "" {
+				continue
+			}
+			st := crewStance(r, cr, n, m, e, lead, t, w.player)
+			c.poses[i][n] = st
+			if n == 0 {
+				lead = &c.poses[i][0]
+			}
+			spots[n] = crewSpot{Pos: vec{X: st.pos.X, Z: st.pos.Z}, Yaw: st.yaw, Head: st.pos.Add(vec{Y: 1.62}), Standing: st.standing, Calling: n == 0 && e.goal == errandCall && e.p >= riseTime+e.walkTime() && !e.back, on: true}
+		}
+		c.spots[r.ID] = spots
+	}
+	// Tier A: the current room on the outlined cast.
+	var shown [4]bool
+	for _, m := range staffModels {
+		node := nodes[castModels[m]]
+		if node == nil {
+			continue
+		}
+		n := -1
+		if current >= 0 {
+			n = slices.Index(c.models[current][:], m)
+		}
+		visible := n >= 0
+		if visible && f.Portrait {
+			visible = n == 0
+		} else if visible && w.closeup > .76 {
+			visible = n == w.focus
+		}
+		node.SetVisible(visible)
+		if !visible {
+			continue
+		}
+		st := c.poses[current][n]
+		if f.Portrait {
+			// The portrait frames the lead standing at their seat, as on the campus.
+			st = upright(t, 0, leadLean, 1)
+			st.pos, st.yaw = st.pos.Add(w.spot(0)), w.frame().yaw-.32
+		} else if n == w.focus && w.closeup > 0 && cam != nil {
+			st.yaw += wrap(heading(st.pos, cam.Pos)-.32-st.yaw) * w.closeup
+		}
+		c.rig(node).apply(st)
+		shown[n] = true
+		if shade := nodes[c.castShades[n]]; shade != nil {
+			shade.SetPosition(vec{X: st.pos.X, Y: .02, Z: st.pos.Z})
+		}
+	}
+	for n, on := range shown {
+		if shade := nodes[c.castShades[n]]; shade != nil {
+			shade.SetVisible(on)
+		}
+	}
+	// Tier B: everyone else on the staff pool, hidden while a dialogue or portrait isolates the speaker.
+	var slots []staffSlot
+	if !f.Portrait && w.closeup <= .76 {
+		slots = allocateStaff(crews, f.Room, w.player, staffLimit)
+	}
+	var taken [len(staffModels)][staffPerModel]int
+	for i, s := range slots {
+		taken[s.model][s.n] = i + 1
+	}
+	for k := range staffModels {
+		for n := range staffPerModel {
+			node, shade := nodes[c.staff[k][n]], nodes[c.shades[k][n]]
+			if node == nil {
+				continue
+			}
+			i := taken[k][n] - 1
+			node.SetVisible(i >= 0)
+			if shade != nil {
+				shade.SetVisible(i >= 0)
+			}
+			if i < 0 {
+				continue
+			}
+			st := c.poses[slots[i].crew][slots[i].seat]
+			c.rig(node).apply(st)
+			if shade != nil {
+				shade.SetPosition(vec{X: st.pos.X, Y: .02, Z: st.pos.Z})
+			}
+		}
+	}
+}

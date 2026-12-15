@@ -1,0 +1,241 @@
+package studio
+
+import (
+	"math"
+	"slices"
+	"testing"
+
+	"github.com/nsgo-dev/game/pkg/input"
+)
+
+func officeWorld(room string) *world {
+	w := &world{keys: input.NewActions(), office: true}
+	w.keys.BindAxis("orbit", "q", "e")
+	for _, key := range []string{"a", "d", "w", "s", "q", "e"} {
+		w.keys.Bind(key, input.Key(key))
+	}
+	w.keys.BindAxis("x", "a", "d")
+	w.keys.BindAxis("z", "w", "s")
+	w.keys.Bind("zoomin", input.Key("="))
+	w.keys.Bind("zoomout", input.Key("-"))
+	w.enter(room)
+	return w
+}
+
+func TestOfficeZoomAndTilt(t *testing.T) {
+	w := officeWorld("lobby")
+	f := Floor{Room: "lobby", Office: true}
+	if w.zoomStep() != 1 {
+		t.Fatalf("the default step is 18 m, got %d", w.zoomStep())
+	}
+	w.keys.Press("zoomout")
+	w.step(1.0/60, f, func(int) {})
+	w.keys.Release("zoomout")
+	if w.zoomStep() != 2 {
+		t.Fatalf("- zooms out, got step %d", w.zoomStep())
+	}
+	for range 3 {
+		w.scroll(wheelNotch)
+	}
+	if w.zoomStep() != 0 {
+		t.Fatalf("scrolling down three notches zooms in to the closest step, got %d", w.zoomStep())
+	}
+	w.scroll(wheelNotch / 2)
+	w.scroll(-wheelNotch)
+	if w.zoomStep() != 0 {
+		t.Fatalf("half a notch back and one forward nets half a notch, got %d", w.zoomStep())
+	}
+	w.zoom(1)
+	for range 120 {
+		w.step(1.0/60, f, func(int) {})
+	}
+	if d := w.planner().dist; math.Abs(float64(d-18)) > .05 {
+		t.Fatalf("the camera eases to 18 m, at %.2f", d)
+	}
+	// The open panel brings the camera to the closest step and lets it go again.
+	f.Menu = true
+	w.step(1.0/60, f, func(int) {})
+	if w.zoomStep() != 0 {
+		t.Fatal("an open panel zooms to 11 m")
+	}
+	// The wheel does nothing while the panel holds the camera, and nothing builds up for later.
+	w.scroll(2 * wheelNotch)
+	w.scroll(-wheelNotch / 2)
+	f.Menu = false
+	w.step(1.0/60, f, func(int) {})
+	if w.zoomStep() != 1 {
+		t.Fatal("closing the panel restores the chosen step")
+	}
+	// Q and E turn at most 0.55 rad and the view returns north two seconds after.
+	w.keys.Press("e")
+	for range 120 {
+		w.step(1.0/60, f, func(int) {})
+	}
+	w.keys.Release("e")
+	if w.orbit != officeTilt {
+		t.Fatalf("E must stop at %.2f, at %.3f", officeTilt, w.orbit)
+	}
+	for range 90 {
+		w.step(1.0/60, f, func(int) {})
+	}
+	if w.orbit != officeTilt {
+		t.Fatalf("the tilt must hold for two seconds, at %.3f", w.orbit)
+	}
+	for range 120 {
+		w.step(1.0/60, f, func(int) {})
+	}
+	if math.Abs(float64(w.orbit)) > .01 {
+		t.Fatalf("the view must ease back north, at %.3f", w.orbit)
+	}
+	// Campus districts ignore the wheel.
+	c := &world{keys: input.NewActions()}
+	c.enter("plaza")
+	c.scroll(10 * wheelNotch)
+	if c.zoomStep() != 1 {
+		t.Fatal("the campus camera has no zoom steps")
+	}
+}
+
+func TestOfficeCollision(t *testing.T) {
+	r, _ := layoutRoom("product")
+	// Pushing diagonally into the back wall slides along it.
+	from := r.at([2]float32{0, -2})
+	to := slide(from, vec{X: .3, Z: -.5})
+	if l := r.local(to); math.Abs(float64(l.X-.3)) > 1e-4 || math.Abs(float64(l.Z-(-2.425+playerRadius))) > .002 || blocked(to) {
+		t.Fatalf("the CEO must slide east along the wall, ended at %v", r.local(to))
+	}
+	// The floor's edge holds the player in.
+	edge := vec{X: 16.1, Z: 0}
+	if got := slide(edge, vec{X: 1}); got.X > layout.Bounds.Max[0] {
+		t.Fatalf("the floor's edge must hold, at %v", got)
+	}
+	// Desks keep the CEO away from the people sitting at them.
+	for i, s := range r.Seats {
+		if !blocked(r.at(s.Pos)) {
+			t.Errorf("seat %d can be walked into", i)
+		}
+	}
+}
+
+func TestOfficeApproach(t *testing.T) {
+	for _, id := range officeRooms {
+		r, _ := layoutRoom(id)
+		for i := range r.Seats {
+			if waitingSofa(id, i) {
+				continue
+			}
+			w := officeWorld(id)
+			talked := -1
+			f := Floor{Room: id, Office: true, Names: [4]string{"a", "b", "c", "d"}}
+			w.approach(i)
+			at := w.player
+			for _, pt := range w.planner().route {
+				if wall, ok := crossesObstacle(at, pt); ok {
+					t.Fatalf("%s seat %d: leg %v to %v crosses %v", id, i, at, pt, wall)
+				}
+				at = pt
+			}
+			for n := 0; n < 600 && talked < 0; n++ {
+				w.step(1.0/60, f, func(k int) { talked = k })
+			}
+			if talked != i || w.player.Sub(r.at(r.Seats[i].Approach)).Len() > .01 || w.yaw != r.Seats[i].ApproachYaw {
+				t.Fatalf("%s seat %d: talked to %d from %v facing %.2f", id, i, talked, r.local(w.player), w.yaw)
+			}
+		}
+	}
+	// F only reaches people in the current room.
+	w := officeWorld("support")
+	w.keys.Bind("talk", input.Key("f"))
+	f := Floor{Room: "support", Office: true, Names: [4]string{"Lead"}}
+	sup, _ := layoutRoom("support")
+	w.player = sup.at(sup.Doorway).Add(vec{X: 1.5})
+	w.target = w.player
+	w.keys.Press("talk")
+	w.step(1.0/60, f, func(int) {})
+	w.keys.Release("talk")
+	if w.pending >= 0 {
+		t.Fatal("F must not reach into a room from the corridor")
+	}
+	w.player = sup.at(sup.Inside)
+	w.target = w.player
+	w.step(1.0/60, f, func(int) {})
+	w.keys.Press("talk")
+	w.step(1.0/60, f, func(int) {})
+	if w.pending != 0 {
+		t.Fatalf("F inside the room picks the lead, got %d", w.pending)
+	}
+}
+
+func TestOfficeCloseup(t *testing.T) {
+	w := officeWorld("engineering")
+	r, _ := layoutRoom("engineering")
+	crews := [12]Crew{}
+	for i, id := range officeRooms {
+		crews[i].Room = id
+	}
+	f := Floor{Room: "engineering", Office: true, Crews: &crews, Names: [4]string{"Ken", "Frontend", "Backend"}}
+	w.planner().floor = f
+	w.focus, w.closeup = 2, 1
+	cam := w.camera(16.0 / 9)
+	seat := r.at(r.Seats[2].Pos)
+	if want := seat.Add(vec{X: .1, Y: seatedHead + .42, Z: 1.6}); cam.Pos.Sub(want).Len() > 1e-4 {
+		t.Fatalf("seated closeup eye at %v, want %v", cam.Pos, want)
+	}
+	// The sightline from the eye to the chin passes over the monitor (top 1.14 m, 0.45 m in front of the seat), so the desk never hides the face.
+	chin := float32(seatedHead - .16)
+	if over := chin + (cam.Pos.Y-chin)*.45/(cam.Pos.Z-seat.Z); over < 1.14 {
+		t.Fatalf("the monitor hides the chin: sightline at %.2f m over the monitor", over)
+	}
+	// The lead presenting at the board is framed standing.
+	crews[2].Phase = "planning"
+	w.focus = 0
+	cam = w.camera(16.0 / 9)
+	if flat := cam.Pos.Sub(r.at([2]float32{r.Present[0], r.Present[1]})); cam.Pos.Y < standHead+.1 || math.Hypot(float64(flat.X), float64(flat.Z)) > 1.8 {
+		t.Fatalf("standing closeup eye at %v", cam.Pos)
+	}
+	// Only a desk team presents at the board: a planning meeting keeps its lead seated, as the poses and the chart do.
+	m, _ := layoutRoom("meeting")
+	w.room = "meeting"
+	crews[slices.Index(officeRooms, "meeting")].Phase = "planning"
+	w.planner().floor = Floor{Room: "meeting", Office: true, Crews: &crews, Names: [4]string{"Orin", "Product"}}
+	if at, _, head := w.cast(0, w.planner().floor); head != seatedHead || at.Sub(m.at(m.Seats[0].Pos)).Len() > 1e-4 {
+		t.Fatalf("the meeting lead is framed at %v, head %.2f, not in their chair", at, head)
+	}
+}
+
+// TestRoomRoute walks from each room's door to every free corner of the room: the route ends at the goal, no leg passes through furniture or a wall, and it is not much longer than the straight line.
+func TestRoomRoute(t *testing.T) {
+	for i := range layout.Rooms {
+		r := &layout.Rooms[i]
+		from := r.at(r.Inside)
+		for x := -r.Half[0] + .4; x < r.Half[0]; x += .5 {
+			for z := -r.Half[1] + .4; z < r.Half[1]; z += .5 {
+				goal := r.world(vec{X: x, Z: z})
+				if blocked(goal) {
+					continue
+				}
+				route := roomRoute(r, from, goal)
+				if route == nil {
+					// A pocket no walk reaches; officeWalk slides toward it and stops at the furniture.
+					continue
+				}
+				if route[len(route)-1].Sub(goal).Len() > 1e-4 {
+					t.Fatalf("%s: route to %v ends at %v", r.ID, goal, route)
+				}
+				at, length := from, float32(0)
+				for _, p := range route {
+					for _, b := range officeObstacles {
+						if crossesRect([2]float32{at.X, at.Z}, [2]float32{p.X, p.Z}, b, 0) {
+							t.Fatalf("%s: leg %v to %v crosses %v", r.ID, at, p, b)
+						}
+					}
+					length += p.Sub(at).Len()
+					at = p
+				}
+				if straight := goal.Sub(from).Len(); length > straight*2.2+1.5 {
+					t.Errorf("%s: %.2f m to reach %v, %.2f m away", r.ID, length, goal, straight)
+				}
+			}
+		}
+	}
+}

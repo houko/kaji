@@ -1,0 +1,457 @@
+package studio
+
+import (
+	"math"
+
+	"github.com/nsgo-dev/game/pkg/pathfind"
+	"github.com/nsgo-dev/game/pkg/scene3d"
+	"github.com/nsgo-dev/nsgo/core"
+)
+
+// officePlan holds the office floor's movement state: zoom, routes and collisions.
+type officePlan struct {
+	// zoom is the chosen distance step; the open panel overrides it with the closest step.
+	zoom int
+	menu bool
+	// dist and focus ease toward the chosen step and the player so the camera follows smoothly.
+	dist  float32
+	focus vec
+	ready bool
+	// idle counts the seconds since Q or E was last held; after two the view eases back north.
+	idle float32
+	// wheel accumulates scroll points until they make a whole notch.
+	wheel float32
+	// route is what remains of the walk to w.target, nearest waypoint first.
+	route []vec
+	floor Floor
+}
+
+// Office camera: a 55° isometric view from the south, three distance steps.
+var zoomDistances = [3]float32{11, 18, 34}
+
+const (
+	officePitch  = .96
+	officeFOV    = .62
+	officeTilt   = .55 // the furthest Q and E turn the view
+	playerRadius = .28
+	// The 2.4 m back walls would hide the people if the view turned further than officeTilt.
+	tiltReturn = 2 // seconds after Q and E are let go before the view turns back
+	seatedHead = 1.18
+	standHead  = 1.61
+	wheelNotch = 40 // points a wheel notch scrolls on macOS
+	travelPace = 8
+)
+
+func (w *world) planner() *officePlan {
+	if w.plan == nil {
+		w.plan = &officePlan{zoom: 1, dist: zoomDistances[1]}
+	}
+	return w.plan
+}
+
+// zoomStep is the camera distance step: 0 is 11 m, 1 is 18 m (default), 2 is 34 m. An open panel zooms to the closest step.
+func (w *world) zoomStep() int {
+	if w.plan == nil {
+		return 1
+	}
+	if w.plan.menu {
+		return 0
+	}
+	return w.plan.zoom
+}
+
+// zoom moves the camera one step closer (negative) or further (positive).
+func (w *world) zoom(by int) {
+	p := w.planner()
+	p.zoom = max(0, min(len(zoomDistances)-1, p.zoom+by))
+}
+
+// scroll turns wheel and touchpad scrolls into zoom steps: scrolling the content down zooms in.
+func (w *world) scroll(dy float32) {
+	if !w.office {
+		return
+	}
+	p := w.planner()
+	if p.menu {
+		// The open panel holds the closest step, as the +/- keys do, so the wheel neither shows nor builds up a change.
+		p.wheel = 0
+		return
+	}
+	p.wheel += dy
+	for p.wheel >= wheelNotch {
+		p.wheel -= wheelNotch
+		w.zoom(-1)
+	}
+	for p.wheel <= -wheelNotch {
+		p.wheel += wheelNotch
+		w.zoom(1)
+	}
+}
+
+// aim is what the camera looks at: just ahead of the player, or at the farthest step the middle of the floor so the overview shows every room wherever the player is.
+func (p *officePlan) aim(w *world) vec {
+	if w.zoomStep() == len(zoomDistances)-1 {
+		return vec{Y: .9, Z: .6}
+	}
+	return w.player.Add(vec{Y: .9, Z: -1.2})
+}
+
+// snapCamera puts the camera straight on its target, as when the player is placed in a room.
+func (w *world) snapCamera() {
+	p := w.planner()
+	p.dist = zoomDistances[w.zoomStep()]
+	p.focus = p.aim(w)
+	p.ready = true
+}
+
+// officeView eases the zoom, the follow and the Q/E tilt. Turning only happens with the panel closed.
+func (w *world) officeView(dt float32, f Floor) {
+	p := w.planner()
+	p.menu = f.Menu
+	p.floor = f
+	if !f.Menu {
+		if w.keys.JustPressed("zoomin") {
+			w.zoom(-1)
+		}
+		if w.keys.JustPressed("zoomout") {
+			w.zoom(1)
+		}
+	}
+	if !p.ready {
+		w.snapCamera()
+	}
+	ease := min(1, dt*6)
+	p.dist += (zoomDistances[w.zoomStep()] - p.dist) * ease
+	p.focus = p.focus.Add(p.aim(w).Sub(p.focus).Scale(ease))
+	spin := float32(0)
+	if !f.Menu {
+		spin = float32(w.keys.Axis("orbit"))
+	}
+	if spin != 0 {
+		p.idle = 0
+		w.orbit = max(-officeTilt, min(officeTilt, w.orbit+spin*dt*1.6))
+	} else if p.idle += dt; p.idle > tiltReturn {
+		w.orbit -= w.orbit * min(1, dt*3)
+	}
+}
+
+// officeCamera looks down on the floor at 55°. In a closeup it moves to the selected person's face, in front of their desk.
+func (w *world) officeCamera(aspect float32) *scene3d.Camera {
+	p := w.planner()
+	dist, focus := p.dist, p.focus
+	if !p.ready {
+		dist, focus = zoomDistances[w.zoomStep()], p.aim(w)
+	}
+	if aspect < 1 {
+		dist += 10 * (1 - aspect)
+	}
+	flat := cos(officePitch) * dist
+	eye := focus.Add(vec{X: sin(w.orbit) * flat, Y: sin(officePitch) * dist, Z: cos(w.orbit) * flat})
+	if w.closeup > 0 {
+		at, yaw, head := w.cast(w.focus, p.floor)
+		mix := smooth(w.closeup)
+		// The eye sits high enough in front of the desk to look over the monitor at the face and chin. Both eye and focus shift to the person's left so the face stays clear of the room panel on the right of the screen.
+		fr := frame{yaw: yaw}
+		face := fr.turn(vec{X: .1, Y: head + .42, Z: 1.6})
+		eye = eye.Scale(1 - mix).Add(at.Add(face).Scale(mix))
+		focus = focus.Scale(1 - mix).Add(at.Add(fr.turn(vec{X: .3, Y: head - .05})).Scale(mix))
+	}
+	cam := scene3d.NewPerspectiveCamera(eye, officeFOV, aspect, .3, 120)
+	cam.LookAt(focus, vec{Y: 1})
+	return cam
+}
+
+// cast is where person i of the current room is, which way they face and how high their head is. The lead stands at the board while a desk team plans or reviews and at the door when the CEO is needed; everyone else sits.
+func (w *world) cast(i int, f Floor) (vec, float32, float32) {
+	r, ok := layoutRoom(w.room)
+	if !ok {
+		return w.spot(i), 0, standHead
+	}
+	s := r.Seats[i]
+	// Once the office has been posed, frame the person where the pose put them, including a lead still walking to the board or the door.
+	if sp, ok := w.crewSpot(r.ID, i); ok {
+		if sp.Standing {
+			return sp.Pos, sp.Yaw, standHead
+		}
+		return sp.Pos, sp.Yaw, seatedHead
+	}
+	// Before the first office pose, and on the software adapter where nothing is posed, place them as the overlays do.
+	c, _ := f.crewFor(r.ID)
+	c.Room = r.ID
+	for _, p := range roomPeople(r, c, f.Names) {
+		if p.seat != i {
+			continue
+		}
+		if p.standing {
+			return p.pos, p.yaw, standHead
+		}
+		return p.pos, p.yaw, seatedHead
+	}
+	return r.at(s.Pos), s.Yaw, seatedHead
+}
+
+// officeObstacles are every room's furniture and wall rectangles in world metres.
+var officeObstacles = func() []rect {
+	var all []rect
+	for i := range layout.Rooms {
+		r := &layout.Rooms[i]
+		for _, b := range r.Obstacles {
+			all = append(all, r.worldRect(b))
+		}
+	}
+	return all
+}()
+
+// hits reports whether a circle of radius rad at (x, z) overlaps the rectangle.
+func (b rect) hits(x, z, rad float32) bool {
+	dx := max(b.Min[0]-x, 0, x-b.Max[0])
+	dz := max(b.Min[1]-z, 0, z-b.Max[1])
+	return dx*dx+dz*dz < rad*rad
+}
+
+// blocked reports whether the player cannot stand at p: outside the floor or against furniture or a wall.
+func blocked(p vec) bool {
+	if !layout.Bounds.contains(p.X, p.Z) {
+		return true
+	}
+	for _, b := range officeObstacles {
+		if b.hits(p.X, p.Z, playerRadius) {
+			return true
+		}
+	}
+	return false
+}
+
+// slide moves the player by d, along X and then along Z, stopping each axis at the first obstacle so the player slides along walls.
+func slide(from, d vec) vec {
+	if blocked(from) {
+		// Never trap a player who is already overlapping something.
+		return from.Add(vec{X: d.X, Z: d.Z})
+	}
+	to := sweep(from, vec{X: d.X})
+	return sweep(to, vec{Z: d.Z})
+}
+
+func sweep(from, d vec) vec {
+	if d.X == 0 && d.Z == 0 || !blocked(from.Add(d)) {
+		return from.Add(d)
+	}
+	lo, hi := float32(0), float32(1)
+	for range 10 {
+		if mid := (lo + hi) / 2; blocked(from.Add(d.Scale(mid))) {
+			hi = mid
+		} else {
+			lo = mid
+		}
+	}
+	return from.Add(d.Scale(lo))
+}
+
+// clear reports whether the player can walk the straight segment from a to b.
+func clear(a, b vec) bool {
+	d := b.Sub(a)
+	d.Y = 0
+	n := int(d.Len()/.05) + 1
+	for k := 0; k <= n; k++ {
+		if blocked(a.Add(d.Scale(float32(k) / float32(n)))) {
+			return false
+		}
+	}
+	return true
+}
+
+// roomAt is the room whose floor holds p, its doorway reaching 0.4 m out into the corridor; "" in a corridor.
+func roomAt(p vec) string {
+	for i := range layout.Rooms {
+		r := &layout.Rooms[i]
+		l := r.local(p)
+		if l.X >= -r.Half[0] && l.X <= r.Half[0] && l.Z >= -r.Half[1] && l.Z <= r.Half[1] {
+			return r.ID
+		}
+		if l.X >= r.Door[0] && l.X <= r.Door[1] && l.Z > r.Half[1] && l.Z <= r.Half[1]+.4 {
+			return r.ID
+		}
+	}
+	return ""
+}
+
+// within is the room whose walls enclose p, without the doorway's reach.
+func within(p vec) (*roomLayout, bool) {
+	for i := range layout.Rooms {
+		r := &layout.Rooms[i]
+		l := r.local(p)
+		if l.X > -r.Half[0] && l.X < r.Half[0] && l.Z > -r.Half[1] && l.Z < r.Half[1] {
+			return r, true
+		}
+	}
+	return nil, false
+}
+
+// corridorPath is the shortest run of corridor graph nodes from one node to another, both included (Dijkstra).
+func corridorPath(from, to int) []int {
+	g := layout.Graph
+	graph := pathfind.GraphFunc[int]{Neighbors: func(dst []pathfind.GraphEdge[int], u int) []pathfind.GraphEdge[int] {
+		for _, e := range g.Edges {
+			v := -1
+			if e[0] == u {
+				v = e[1]
+			} else if e[1] == u {
+				v = e[0]
+			}
+			if v >= 0 {
+				dst = append(dst, pathfind.GraphEdge[int]{To: v, Cost: float64(g.node(u).Sub(g.node(v)).Len())})
+			}
+		}
+		return dst
+	}}
+	path, _, ok := pathfind.NewGraphSearch[int]().FindDijkstra(graph, from, to)
+	if !ok {
+		return nil
+	}
+	return path
+}
+
+// Rooms are routed on a 10 cm grid that covers the room and its doorway.
+const cell = .1
+
+// roomRoute is the waypoints from one point to another inside a room, around its furniture. The first point is not included. A goal no walk reaches (a pocket behind the desks) gets no waypoints, so officeWalk heads for it with collisions and stops at the first obstacle. It searches the room's grid with 8-way A* that never cuts a blocked corner, then pulls the string through the cells in plain sight.
+func roomRoute(r *roomLayout, from, to vec) []vec {
+	if clear(from, to) {
+		return []vec{to}
+	}
+	x0, z0 := -r.Half[0], -r.Half[1]
+	cols, rows := int(2*r.Half[0]/cell), int((2*r.Half[1]+1.1)/cell)
+	local := func(c pathfind.Cell) vec {
+		return vec{X: x0 + (float32(c.Col)+.5)*cell, Z: z0 + (float32(c.Row)+.5)*cell}
+	}
+	free := make([]bool, cols*rows)
+	for k := range rows {
+		for c := range cols {
+			free[k*cols+c] = !blocked(r.world(local(pathfind.Cell{Col: c, Row: k})))
+		}
+	}
+	grid := pathfind.GridFunc{Cols: cols, Rows: rows, Walk: func(c, k int) bool { return free[k*cols+c] }}
+	nearest := func(p vec) (pathfind.Cell, bool) {
+		var best pathfind.Cell
+		bestD, found := float32(math.MaxFloat32), false
+		for i, ok := range free {
+			c := pathfind.Cell{Col: i % cols, Row: i / cols}
+			if d := r.world(local(c)).Sub(p).Len(); ok && d < bestD {
+				best, bestD, found = c, d, true
+			}
+		}
+		return best, found
+	}
+	start, okStart := nearest(from)
+	goal, okGoal := nearest(to)
+	if !okStart || !okGoal {
+		return nil
+	}
+	astar := pathfind.NewAStar()
+	astar.Diagonal = true
+	cells, _, ok := astar.Find(grid, start, goal)
+	if !ok {
+		return nil
+	}
+	points := pathfind.SmoothGridPath(grid, cells, pathfind.GridPathOptions{Origin: core.Point{X: core.Points(x0), Y: core.Points(z0)}, CellSize: cell})
+	// The first point is the start cell, a few centimetres from where the player already stands.
+	var out []vec
+	for _, p := range points[1:] {
+		out = append(out, r.world(vec{X: float32(p.X), Z: float32(p.Y)}))
+	}
+	if len(out) == 0 || !blocked(to) {
+		if len(out) > 0 {
+			out = out[:len(out)-1]
+		}
+		out = append(out, to)
+	}
+	return out
+}
+
+// routeTo plans the walk from the player to a point in a room: out of the room the player is in, along the corridors and in through the room's door.
+func (w *world) routeTo(r *roomLayout, goal vec) {
+	p := w.planner()
+	from, inRoom := within(w.player)
+	if inRoom && from.ID == r.ID {
+		p.route = roomRoute(r, w.player, goal)
+		w.target = goal
+		return
+	}
+	var route []vec
+	at, node := w.player, -1
+	if inRoom {
+		door := from.at(from.Doorway)
+		route = append(route, roomRoute(from, at, door)...)
+		at, node = door, layout.Graph.Doors[from.ID]
+	} else {
+		best := float32(math.MaxFloat32)
+		for i := range layout.Graph.Nodes {
+			n := layout.Graph.node(i)
+			if d := n.Sub(at).Len(); d < best && clear(at, n) {
+				node, best = i, d
+			}
+		}
+		if node < 0 {
+			for i := range layout.Graph.Nodes {
+				if d := layout.Graph.node(i).Sub(at).Len(); d < best {
+					node, best = i, d
+				}
+			}
+		}
+	}
+	for _, n := range corridorPath(node, layout.Graph.Doors[r.ID]) {
+		if pt := layout.Graph.node(n); pt.Sub(at).Len() > .01 {
+			route = append(route, pt)
+			at = pt
+		}
+	}
+	route = append(route, roomRoute(r, at, goal)...)
+	p.route = route
+	w.target = goal
+}
+
+// officeWalk moves the player one frame along the route or toward the target, sliding along what is in the way. It reports whether the player is still walking.
+func (w *world) officeWalk(dt float32) bool {
+	p := w.planner()
+	goal := w.target
+	if len(p.route) > 0 {
+		goal = p.route[0]
+	}
+	delta := goal.Sub(w.player)
+	delta.Y = 0
+	dist := delta.Len()
+	if dist <= .01 {
+		if len(p.route) > 0 {
+			p.route = p.route[1:]
+			return len(p.route) > 0 || w.target.Sub(w.player).Len() > .01
+		}
+		return false
+	}
+	speed := float32(3.65)
+	if w.keys.Pressed("sprint") {
+		speed = 6.6
+	}
+	if w.travel {
+		speed = travelPace
+	}
+	stride := min(dt*speed, dist)
+	step := delta.Scale(stride / dist)
+	next := w.player.Add(step)
+	if len(p.route) == 0 {
+		next = slide(w.player, step)
+	}
+	moved := next.Sub(w.player).Len()
+	w.player = next
+	w.yaw = float32(math.Atan2(float64(step.X), float64(step.Z)))
+	w.gait += moved * 3.8
+	if moved < stride*.2 {
+		// Pressed against a wall: stop here rather than walk on the spot.
+		w.target = w.player
+		p.route = nil
+		return false
+	}
+	if len(p.route) > 0 && stride >= dist {
+		p.route = p.route[1:]
+	}
+	return true
+}
