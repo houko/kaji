@@ -190,7 +190,7 @@ func TestJournalChoices(t *testing.T) {
 }
 
 func TestJournalEquipment(t *testing.T) {
-	for _, name := range []string{"astrolabe", "flask", "lockbox", "pane-editor", "pane-scripts", "pane-diff", "pane-design", "pane-terminal", "pane-chat", "pane-git", "pane-browser"} {
+	for _, name := range []string{"party-mira", "party-ken", "party-luna", "astrolabe", "flask", "lockbox", "pane-editor", "pane-scripts", "pane-diff", "pane-design", "pane-terminal", "pane-chat", "pane-git", "pane-browser"} {
 		data := miniatureData()[name]
 		img, err := png.Decode(bytes.NewReader(data))
 		if err != nil {

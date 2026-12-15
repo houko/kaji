@@ -729,7 +729,7 @@ for person in ["ceo", "mira", "ken", "luna", "pilot", "maker", "scout"]:
         "0,1.49,0",
     )
 
-for person in ["pilot", "maker", "scout"]:
+for person in ["pilot", "maker", "scout", "mira", "ken", "luna"]:
     render(
         "party-" + person,
         out / (person + ".glb"),

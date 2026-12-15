@@ -71,6 +71,7 @@ type journey struct {
 	here         *core.Signal[state.NavSection]
 	speaking     *core.Signal[int]
 	journal      *core.Signal[bool]
+	explored     *core.Signal[bool]
 	startInTools *core.Persisted[bool]
 	party        *party
 	visited      *core.Persisted[[]string]
@@ -82,6 +83,7 @@ func newJourney(cx *core.Scope, app *state.AppState) *journey {
 		journal: core.NewSignal(cx, false), party: newParty(cx), startInTools: core.NewPersisted(cx, "kaji.campus.startInTools", false, core.PersistOptions{}),
 		visited: core.NewPersisted(cx, "kaji.campus.visited", []string(nil), core.PersistOptions{})}
 	j.journal.Set(j.startInTools.GetUntracked())
+	j.explored = core.NewSignal(cx, !j.journal.GetUntracked())
 	j.details = core.NewSignal(cx, j.journal.GetUntracked())
 	j.message = core.NewSignal(cx, false)
 	cx.Effect(func() {
@@ -147,6 +149,9 @@ func (j *journey) setJournal(on bool) {
 		j.message.Set(false)
 		j.app.SidebarOpen.Set(false)
 		j.app.ExplorerOpen.Set(false)
+	}
+	if !on {
+		j.explored.Set(true)
 	}
 	j.journal.Set(on)
 }
@@ -386,8 +391,7 @@ func (j *journey) world(cx *core.Scope, journal func(*core.Scope) core.Node) cor
 		}
 		return f
 	})
-	// The renderer stays mounted through every desk and tab change. Resize
-	// its viewport to the guide portrait while the journal is open.
+	// A direct journal launch can show a guide without waiting for a drawable. After the first trip, keep the same live renderer across stations.
 	return core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Background: ocean}, Children: []core.Node{
 		core.View{StyleFunc: func() core.Style {
 			if j.journal.Get() {
@@ -397,7 +401,24 @@ func (j *journey) world(cx *core.Scope, journal func(*core.Scope) core.Node) cor
 				return core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Height: core.Pt(j.bannerHeight() - 4), CornerRadius: 12, Overflow: core.Hidden}
 			}
 			return core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)}
-		}, Children: []core.Node{studio.Stage(cx, "campus", floor.Get, talk)}},
+		}, Children: []core.Node{core.Show{When: j.explored.Get, Then: func(cx *core.Scope) core.Node {
+			return studio.Stage(cx, "campus", floor.Get, talk)
+		}, Else: func(cx *core.Scope) core.Node {
+			return core.View{TestID: "journal-guide-art", Style: core.Style{FlexGrow: 1, JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gradients: []core.Gradient{core.LinearGradient(176, core.RGB(0x24527b), core.RGB(0x297783), ocean)}}, Children: []core.Node{
+				motion.Sky(amber),
+				core.Dynamic(func(cx *core.Scope) core.Node {
+					d := room()
+					width := j.guideWidth()
+					if width == 0 {
+						return motion.Portrait(d.guide, min(108, j.bannerHeight()*.75))
+					}
+					size := min(width*.96, (cx.Env().Window().Height-260)/1.4)
+					return core.View{Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gradients: []core.Gradient{core.RadialGradient(core.RGBA(0x9ffaea, .7), core.RGBA(0x9ffaea, .35), core.Transparent, core.Transparent)}}, Children: []core.Node{
+						motion.Miniature("party-"+d.guide, size, 1.4*size),
+					}}
+				}),
+			}}
+		}}}},
 		core.Show{When: j.journal.Get, Then: journal, Else: func(cx *core.Scope) core.Node {
 			return j.hud(cx, room, cast.Get, talk)
 		}},

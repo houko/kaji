@@ -292,7 +292,7 @@ func (j *journey) companion(cx *core.Scope) core.Node {
 	return core.Show{When: func() bool { return j.guideWidth() > 0 }, Then: func(cx *core.Scope) core.Node {
 		d := func() location { return j.current(false) }
 		return motion.Button{TestID: "gear-guide", LabelFunc: func() string { return d().guide + " · " + locales.CampusTalk(cx) },
-			Style:     core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Bottom: core.Pt(0), JustifyContent: core.JustifyEnd, Padding: core.All(12)},
+			Style:     core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Bottom: core.Pt(0), JustifyContent: core.JustifyEnd, Padding: core.All(12), Hover: &core.Style{Opacity: core.Alpha(.9)}},
 			StyleFunc: func() core.Style { return core.Style{Width: core.Pt(j.guideWidth())} },
 			OnPress:   func(core.PressEvent) { j.here.Set(d().nav); j.stamp(d().room); j.setJournal(false); j.speaking.Set(0) },
 			Children: []core.Node{core.View{Style: core.Style{Gap: 7, Background: veil, Padding: core.All(14), CornerRadius: 16, Borders: core.Edges{Top: 2}, BorderColors: core.EdgeColors{Top: amber()}}, Children: []core.Node{

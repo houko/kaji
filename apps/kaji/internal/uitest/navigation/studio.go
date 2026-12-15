@@ -174,13 +174,33 @@ func JournalReturn(t *testing.T) {
 	if app.Exists("id:screen-settings") || app.Exists("id:home-detail") || app.Exists("id:left-sidebar") {
 		t.Fatal("another page obscures the task list")
 	}
-	if fixture.Headless() {
-		app.WaitFor("id:campus-guide-art", 3*time.Second)
+	app.WaitFor("id:journal-guide-art", 3*time.Second)
+	if app.Exists("id:campus-gpu") {
+		t.Fatal("direct journal launch started the map renderer")
 	}
 	app.Screenshot("campus/return-transition")
+	app.Hover("id:gear-guide")
 	app.Advance(350 * time.Millisecond)
 	app.Settle()
 	app.Screenshot("campus/return-home")
+	if !fixture.Headless() {
+		// Sample Mira's light tunic in the middle of the left pane, away from the quest and dialogue. An opaque hover layer used to cover the entire character.
+		frame := app.Capture()
+		w, h := frame.Bounds().Dx(), frame.Bounds().Dy()
+		bright, samples := 0, 0
+		for y := h * 2 / 5; y < h*3/5; y += 4 {
+			for x := w / 10; x < w*18/100; x += 4 {
+				r, g, b, _ := frame.At(x, y).RGBA()
+				if r > 0xb000 && g > 0xa000 && b > 0x9000 {
+					bright++
+				}
+				samples++
+			}
+		}
+		if bright*20 < samples {
+			t.Fatal("hover obscured the guide")
+		}
+	}
 	app.Press("id:btn-toggle-sidebar")
 	app.WaitFor("id:left-sidebar", 3*time.Second)
 	app.Press("id:btn-toggle-sidebar")
@@ -189,6 +209,9 @@ func JournalReturn(t *testing.T) {
 	app.WaitFor("id:home-detail-close", 5*time.Second)
 	app.Press("id:home-detail-close")
 	app.WaitForGone("id:home-detail", 3*time.Second)
+	app.Press("id:campus-explore")
+	app.WaitFor("id:campus-floor", 5*time.Second)
+	app.WaitForGone("id:journal-guide-art", 3*time.Second)
 }
 
 // Campus starts with the same empty game preferences as a new installation.
