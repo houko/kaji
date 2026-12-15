@@ -729,6 +729,17 @@ for person in ["ceo", "mira", "ken", "luna", "pilot", "maker", "scout"]:
         "0,1.49,0",
     )
 
+for person in ["pilot", "maker", "scout"]:
+    render(
+        "party-" + person,
+        out / (person + ".glb"),
+        "-cam-pos",
+        "0.68,1.27,3.35",
+        "-look-at",
+        "0,0.94,0",
+        size="320x448",
+    )
+
 for area in [
     "archive",
     "guild",
@@ -739,7 +750,13 @@ for area in [
     "atelier",
     "observatory",
 ]:
-    render(area, out / (area + ".glb"), "-orbit", "15,11", size="256x160")
+    render(
+        area,
+        out / (area + ".glb"),
+        "-orbit",
+        "15,11",
+        size="640x400" if area in {"mill", "archive", "observatory"} else "256x160",
+    )
 
 for mascot in ["star", "spirit"]:
     render(mascot, out / (mascot + ".glb"), "-orbit", "-16,8")

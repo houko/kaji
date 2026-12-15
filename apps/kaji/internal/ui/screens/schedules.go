@@ -682,12 +682,11 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		}
 	}
 
-	actions = motion.Action{
+	newSchedule := motion.Action{
 		TestID:   "schedules-new-btn",
 		TextFunc: func() string { return locales.SchedulesCreate(cx) },
 		Icon:     lucide.Plus,
-		Variant:  ui.ButtonSecondary,
-		Size:     ui.SizeSmall,
+		Variant:  ui.ButtonPrimary,
 		OnPress: func() {
 			if showForm.GetUntracked() {
 				showForm.Set(false)
@@ -696,6 +695,8 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			openCreate()
 		},
 	}
+	empty := func() bool { return len(app.Schedules.Get()) == 0 && !showForm.Get() }
+	actions = core.Show{When: func() bool { return !empty() }, Then: func(*core.Scope) core.Node { return newSchedule }}
 	return actions, core.View{
 		TestID: "screen-schedules",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
@@ -712,10 +713,13 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 									motion.Reveal{When: showForm.Get, Then: formView},
 
 									core.Show{
-										When: func() bool { return len(app.Schedules.Get()) == 0 && !showForm.Get() },
+										When: empty,
 										Then: func(cx *core.Scope) core.Node {
-											// The header's New schedule button is the empty state's action.
-											return centeredEmpty(cx, "mill", func() string { return locales.SchedulesEmpty(cx) }, nil)
+											return core.View{TestID: "mill-dial", Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 16}, StyleFunc: func() core.Style { return core.Style{MinHeight: core.Pt(min(600, cx.Env().Window().Height*.58))} }, Children: []core.Node{
+												motion.Dial(cx, "mill"),
+												ui.Textf(func() string { return locales.SchedulesEmpty(cx) }, 16, ui.Medium, ui.ColorsOf(cx).Text),
+												newSchedule,
+											}}
 										},
 										Else: func(cx *core.Scope) core.Node {
 											return core.View{

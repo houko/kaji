@@ -29,6 +29,8 @@ Find a golden star in each of seven districts. Walk up to each star to collect i
 
 Open the backpack to browse eight destinations, eight Atelier tools and 21 settings sections. Pin up to three items for quick access on this device. A shortcut opens the current host’s tools. Choose the guide at the bottom of the backpack to resume the tracked quest.
 
+In the plaza, open the letter to write a dispatch. Pick a bookshelf in the Archive to edit a project, or choose a party member in the Guild garden to open their workspace. The Clock tower dial creates a schedule. At the Signal house, choose a star to open a section or reveal its destinations. Pinned settings open directly.
+
 At the Atelier, choose a tool from the belt below the scene. The buttons above it open tasks, files, document controls and a message to the active agent. The browser opens on a compass. Enter an address or pick a running service to load a page.
 
 The hammer opens the current district’s tools. Choose **Return to the map** to resume exploration. Talk to Aya at the Signal house to start in the tools on the next launch. New installations use the night palette. Existing appearance preferences still apply.
@@ -46,7 +48,7 @@ Talk to Luna at the Signal house on the computer to start pairing. On the phone,
 
 Demo simulates reports and makes no product edits. For actual work, open the lead menu and select an existing Bot or hire a lead with your configured provider. Real turns can incur charges. Employees inherit the lead’s model and permission mode. New leads start in Ask mode. The practice folder is a fresh local directory, Git projects get a separate worktree, and ordinary folders are edited directly. Even a demo commission creates workspace and conversation records.
 
-The desktop scene uses [NSGo Game](https://github.com/nsgo-dev/game) with a perspective camera, a fixed-step game loop and original Kiln models. The build embeds 23 GLBs and 25 transparent Kiln renders for character portraits, landmarks and equipment. The phone uses those renders without starting the game loop. Software rendering uses a projected navigation chart with the same movement and interactions. To regenerate them with Python 3 and Kiln, run `python3 apps/kaji/internal/ui/studio/models/build.py`, then `kiln check apps/kaji/internal/ui/studio/office.scene.yaml`.
+The desktop scene uses [NSGo Game](https://github.com/nsgo-dev/game) with a perspective camera, a fixed-step game loop and original Kiln models. The build embeds 23 GLBs and 28 transparent Kiln renders for character portraits, party members, landmarks and equipment. The phone uses those renders without starting the game loop. Software rendering uses a projected navigation chart with the same movement and interactions. To regenerate them with Python 3 and Kiln, run `python3 apps/kaji/internal/ui/studio/models/build.py`, then `kiln check apps/kaji/internal/ui/studio/office.scene.yaml`.
 
 ## Architecture
 

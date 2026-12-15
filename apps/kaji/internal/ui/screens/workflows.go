@@ -183,7 +183,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 	}
 
 	actions = core.View{
-		Style: core.Style{Direction: core.Row, Gap: 6},
+		Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 6},
 		Children: []core.Node{
 			motion.Action{
 				TestID:   "workflow-machine-sample-btn",
@@ -294,6 +294,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 													return core.View{
 														Style: core.Style{Padding: core.All(20), AlignItems: core.AlignCenter, Gap: 8},
 														Children: []core.Node{
+															motion.Miniature("pane-scripts", 128, 128),
 															ui.Textf(func() string { return locales.WorkflowsEmpty(cx) }, 13, ui.Regular, colors.Muted),
 															motion.Action{
 																TextFunc: func() string { return locales.WorkflowsNewSample(cx) },

@@ -402,7 +402,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		Children: []core.Node{
 			// Home stands in for the workspace view while no workspace is selected (state.AppState.HomeShown).
 			core.Show{When: app.HomeShown, Then: func(cx *core.Scope) core.Node {
-				return screens.HomeScreen(cx, app)
+				return screens.HomeScreen(cx, app, j.details.GetUntracked())
 			}},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavWorkspace && app.SelectedWorkspaceID.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 				return workspace.View{App: app, IsCompact: isCompact.Get, ExplorerSheet: explorerSheet.Get, Details: j.details.Get, Message: j.message.Get}
@@ -414,13 +414,13 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				return screens.BotsScreen(cx, app)
 			}},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavProjects }, Then: func(cx *core.Scope) core.Node {
-				return screens.ProjectsScreen(cx, app)
+				return screens.ProjectsScreen(cx, app, j.details.GetUntracked())
 			}},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavAutomations }, Then: func(cx *core.Scope) core.Node {
 				return screens.AutomationsScreen(cx, app)
 			}},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavSettings }, Then: func(cx *core.Scope) core.Node {
-				return screens.SettingsScreen(cx, app)
+				return screens.SettingsScreen(cx, app, !j.details.GetUntracked())
 			}},
 		},
 	}
@@ -432,11 +432,11 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			core.Show{When: func() bool { return j.guideWidth() > 0 }, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(12), Top: core.Pt(26)}, StyleFunc: func() core.Style { return core.Style{Width: core.Pt(j.guideWidth() - 24)} }, Children: []core.Node{j.nextGuide(cx, "desk-quest")}}
 			}},
-			core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0), CornerRadius: 16, Overflow: core.Hidden, BorderWidth: 1, BorderColor: core.RGBA(0xffda8e, .58)}, StyleFunc: func() core.Style {
-				return core.Style{Margin: core.Edges{Left: j.guideWidth() + 6, Right: 6, Bottom: 6}, Background: colors.Background()}
+			core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0), Overflow: core.Hidden}, StyleFunc: func() core.Style {
+				return core.Style{Margin: core.Edges{Left: j.guideWidth()}, Background: colors.Background()}
 			}, Children: []core.Node{
 				motion.Sky(colors.Accent), core.Show{When: func() bool { return !isCompact.Get() && (j.details.Get() || sidebarShown.Get()) }, Then: func(cx *core.Scope) core.Node { return sidebar.ToolStripe(cx, app) }},
-				// Wide pinned Left Sidebar; Settings has its own list of sections in its place, and goes back from its header.
+				// Task history is optional. The signal house has its own navigation.
 				core.Show{
 					When: sidebarShown.Get,
 					Then: func(cx *core.Scope) core.Node {

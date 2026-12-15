@@ -159,33 +159,17 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 
 	// kpiCard is one counter; one with a Home section opens Home on that section alone (HomeState.Filter).
 	kpiCard := func(testID string, icon func() *core.SVG, label func() string, val func() string, accent func() core.Color, homeSection string) core.Node {
-		style := core.Style{
-			FlexGrow:     1,
-			Padding:      core.Symmetric(10, 12),
-			CornerRadius: 10,
-			BorderWidth:  1,
-			Gap:          4,
-		}
+		style := core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(88), AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(8, 2), CornerRadius: 24}
 		styleFunc := func() core.Style {
-			minW := core.Pt(120)
-			if isCompact.Get() {
-				minW = core.Pt(104)
-			}
-			st := core.Style{MinWidth: minW, Background: colors.Inset(), BorderColor: colors.Line()}
 			if homeSection != "" {
-				st.Hover = &core.Style{BorderColor: colors.Border()}
+				return core.Style{Hover: &core.Style{Background: ui.Alpha(accent(), .13)}}
 			}
-			return st
+			return core.Style{}
 		}
 		children := []core.Node{
-			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-				Children: []core.Node{
-					motion.Crest(icon, 24, func() bool { return val() != "0" }),
-					ui.Textf(label, 11.5, ui.Medium, colors.Muted),
-				},
-			},
-			ui.Textf(val, 22, ui.Semibold, accent),
+			motion.Crest(icon, 46, func() bool { return val() != "0" }),
+			ui.Textf(val, 23, ui.Semibold, accent),
+			core.Text{ContentFunc: label, MaxLines: 2, Style: core.Style{TextAlign: core.TextAlignCenter, FontSize: 12}, StyleFunc: ui.Colored(colors.Text)},
 		}
 		if homeSection == "" {
 			return core.View{TestID: testID, Style: style, StyleFunc: styleFunc, Children: children}
@@ -211,7 +195,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 				AlignItems:   core.AlignCenter,
 				Gap:          6,
 				Padding:      core.Symmetric(5, 10),
-				CornerRadius: 7,
+				CornerRadius: 22,
 			},
 			StyleFunc: func() core.Style {
 				if selected() {
@@ -220,7 +204,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 				return core.Style{Color: colors.Muted()}
 			},
 			Children: []core.Node{
-				ui.Icon(icon, 13, ui.Inherited),
+				motion.Crest(icon, 30, selected),
 				core.Text{ContentFunc: label, Style: core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium}},
 			},
 		}
@@ -265,62 +249,45 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 							return core.Style{Padding: core.All(20), Gap: 16}
 						},
 						Children: []core.Node{
-							// Header
-							core.View{
-								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Wrap: core.Wrap, Gap: 10},
-								Children: []core.Node{
+							core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Wrap: core.Wrap, Gap: 10}, Children: []core.Node{
+								core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Wrap: core.Wrap, Gap: 8}, Children: []core.Node{
+									core.View{Style: core.Style{Direction: core.Row, Gap: 4}, Children: []core.Node{
+										viewTab("fleet-tab-lanes", "lanes", lucide.Activity, func() string { return locales.FleetViewLanes(cx) }),
+										viewTab("fleet-tab-kanban", "kanban", lucide.LayoutGrid, func() string { return locales.FleetViewKanban(cx) }),
+									},
+									},
+									motion.Action{
+										TestID:   "fleet-open-cleanup",
+										TextFunc: func() string { return locales.FleetViewCleanup(cx) },
+										Icon:     lucide.BrushCleaning,
+										Variant:  ui.ButtonGhost,
+										Size:     ui.SizeSmall,
+										OnPress:  func() { app.OpenProjects(state.ProjectsTabCleanup) },
+									},
 									core.Show{
 										When: func() bool { return !isCompact.Get() },
 										Then: func(cx *core.Scope) core.Node {
-											return core.View{
-												Style: core.Style{Gap: 3, FlexShrink: core.Shrink(1)},
-												Children: []core.Node{
-													ui.Textf(func() string { return locales.FleetTitle(cx) }, 20, ui.Semibold, colors.Text),
-													ui.Textf(func() string { return locales.FleetSubtitle(cx) }, 12.5, ui.Regular, colors.Muted),
-												},
+											return motion.Action{
+												TestID:   "btn-fleet-launch-arena",
+												TextFunc: func() string { return locales.FleetLaunchArena(cx) },
+												Icon:     lucide.GitFork,
+												Variant:  ui.ButtonPrimary,
+												Size:     ui.SizeSmall,
+												OnPress:  func() { app.ArenaLauncherOpen.Set(true) },
 											}
 										},
 									},
-									core.View{
-										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 8},
-										Children: []core.Node{
-											core.View{
-												Style: core.Style{Direction: core.Row, Gap: 2, Padding: core.All(3), CornerRadius: 9, BorderWidth: 1},
-												StyleFunc: func() core.Style {
-													return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
-												},
-												Children: []core.Node{
-													viewTab("fleet-tab-lanes", "lanes", lucide.Activity, func() string { return locales.FleetViewLanes(cx) }),
-													viewTab("fleet-tab-kanban", "kanban", lucide.LayoutGrid, func() string { return locales.FleetViewKanban(cx) }),
-												},
-											},
-											motion.Action{
-												TestID:   "fleet-open-cleanup",
-												TextFunc: func() string { return locales.FleetViewCleanup(cx) },
-												Icon:     lucide.BrushCleaning,
-												Variant:  ui.ButtonGhost,
-												Size:     ui.SizeSmall,
-												OnPress:  func() { app.OpenProjects(state.ProjectsTabCleanup) },
-											},
-											core.Show{
-												When: func() bool { return !isCompact.Get() },
-												Then: func(cx *core.Scope) core.Node {
-													return motion.Action{
-														TestID:   "btn-fleet-launch-arena",
-														TextFunc: func() string { return locales.FleetLaunchArena(cx) },
-														Icon:     lucide.GitFork,
-														Variant:  ui.ButtonPrimary,
-														Size:     ui.SizeSmall,
-														OnPress:  func() { app.ArenaLauncherOpen.Set(true) },
-													}
-												},
-											},
-										},
-									},
+								},
 								},
 							},
+							},
 
-							// 5-Card Fleet KPI Strip
+							core.Show{When: func() bool {
+								return !isCompact.Get() && app.FleetViewMode.Get() == "lanes" && cx.Env().Window().Height >= 760
+							}, Then: func(cx *core.Scope) core.Node {
+								return core.View{TestID: "observatory-telescope", Style: core.Style{AlignItems: core.AlignCenter, Gradients: []core.Gradient{core.RadialGradient(core.RGBA(0x52decc, .2), core.Transparent)}}, Children: []core.Node{motion.Miniature("observatory", 328, 176)}}
+							}},
+							// Status markers lead to the corresponding host queue where available.
 							core.View{
 								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 10},
 								Children: []core.Node{

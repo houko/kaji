@@ -146,6 +146,9 @@ func (j *journey) toolbelt(cx *core.Scope) core.Node {
 func (j *journey) bannerHeight() core.Points {
 	h := j.cx.Env().Window().Height
 	if j.guideWidth() > 0 {
+		if n := j.current(false).nav; n != state.NavWorkspace && n != state.NavFleet {
+			return 62
+		}
 		return 86
 	}
 	if j.current(false).nav == state.NavWorkspace && h < 650 {
@@ -162,12 +165,6 @@ func (j *journey) orders(d location) []choice {
 	usage := choice{locales.NavUsage(cx), lucide.ChartColumn, func() { a.UsageOpen.Set(true) }}
 	attention := choice{locales.FleetKpiAttention(cx), lucide.Bell, func() { a.Home.ShowFiltered(state.HomeNeedsYou) }}
 	switch d.nav {
-	case state.NavHome:
-		return []choice{{locales.HomeDispatch(cx), lucide.Send, func() { a.Home.Show(true) }}, attention}
-	case state.NavProjects:
-		return []choice{{locales.ShellAddProject(cx), lucide.FolderPlus, func() { a.Shell.AddProjectTab.Set(state.AddProjectFolder); a.Shell.AddProjectOpen.Set(true) }}, {locales.SidebarArchived(cx), lucide.ClockFading, func() { a.ProjectsTab.Set(state.ProjectsTabArchived) }}}
-	case state.NavBotHub:
-		return []choice{{locales.BotsNewBot(cx), lucide.UserPlus, func() { a.Bots.OpenNewBot("templates") }}, {locales.BotsNewGroup(cx), lucide.UsersRound, func() { a.Bots.NewBotGroupOpen.Set(true) }}}
 	case state.NavWorkspace:
 		var stations []choice
 		for _, k := range shellkit.WorkspacePanes {
@@ -177,10 +174,6 @@ func (j *journey) orders(d location) []choice {
 		return stations
 	case state.NavFleet:
 		return []choice{attention, usage}
-	case state.NavAutomations:
-		return []choice{{locales.NavSchedules(cx), lucide.CalendarClock, func() { a.OpenAutomations(state.AutomationsSchedules) }}, {locales.NavWorkflows(cx), lucide.Workflow, func() { a.OpenAutomations(state.AutomationsWorkflows) }}}
-	case state.NavSettings:
-		return []choice{{locales.SettingsHosts(cx), lucide.Server, func() { a.SettingsSection.Set(state.SettingsHosts) }}, {locales.SettingsProviders(cx), lucide.Bot, func() { a.SettingsSection.Set(state.SettingsProviders) }}, usage}
 	}
 	return nil
 }
@@ -243,6 +236,9 @@ func (j *journey) ribbon(cx *core.Scope, phone bool) core.Node {
 				actions = append(actions, badge(fmt.Sprintf("order-%s-%d", room.room, i), c.icon, func() string { return c.title }, false, c.act))
 			}
 		}
+		if len(actions) == 0 {
+			return core.View{}
+		}
 		return core.View{Style: core.Style{Direction: core.Row, Gap: 4, CornerRadius: 24, Padding: core.All(4), Background: core.RGB(0x234059), FlexShrink: core.Shrink(1)}, Children: actions}
 	})
 	return core.View{TestID: "campus-ribbon", Style: core.Style{FlexShrink: core.NoShrink, Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(0, 14), Gap: 8}, StyleFunc: func() core.Style {
@@ -281,9 +277,6 @@ func (j *journey) ribbon(cx *core.Scope, phone bool) core.Node {
 			core.View{Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignCenter}, Children: []core.Node{
 				core.Show{When: func() bool { return j.bannerHeight() > 65 && cx.Env().Window().Width > 1040 }, Then: func(*core.Scope) core.Node {
 					return core.View{Style: core.Style{Background: veil, Padding: core.Symmetric(9, 14), CornerRadius: 22}, Children: []core.Node{line(j.progress, mint(), 12)}}
-				}},
-				core.Show{When: func() bool { return d().nav != state.NavWorkspace }, Then: func(cx *core.Scope) core.Node {
-					return orb("desk-tasks", lucide.UsersRound, func() string { return locales.NavWorkspaces(cx) }, 34, false, func() { a.SidebarOpen.Update(func(open bool) bool { return !open }) })
 				}},
 				j.gearKey("gear-desk", 34), badge("campus-explore", lucide.Compass, func() string { return locales.CampusReturn(cx) }, true, func() { j.here.Set(d().nav); j.speaking.Set(-1); j.setJournal(false) }),
 			}},

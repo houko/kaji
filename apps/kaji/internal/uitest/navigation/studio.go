@@ -193,6 +193,20 @@ func Campus(t *testing.T) {
 		app.Advance(300 * time.Millisecond)
 		app.Screenshot("campus/" + r.room + "-journal")
 		switch r.room {
+		case "plaza":
+			app.Press("id:plaza-letter")
+			app.WaitFor("id:home-dispatch-bar", 4*time.Second)
+		case "archive":
+			app.WaitFor("id:archive-shelf", 3*time.Second)
+			if app.Exists("id:projects-shared-paths") {
+				t.Fatal("travel opened the project editor before choosing a project")
+			}
+			app.Press("id:archive-shelf >> role:button")
+			app.WaitFor("id:projects-shared-paths", 3*time.Second)
+			app.Press("id:archive-return")
+			app.WaitFor("id:archive-shelf", 3*time.Second)
+		case "guild":
+			app.WaitFor("id:guild-party >> id:bots-hub-row-river", 3*time.Second)
 		case "atelier":
 			for _, k := range shellkit.WorkspacePanes {
 				app.Press("id:station-" + string(k))
@@ -220,11 +234,24 @@ func Campus(t *testing.T) {
 				}
 			}
 		case "mill":
-			app.Press("id:order-mill-1")
+			app.WaitFor("id:mill-dial >> id:schedules-new-btn", 3*time.Second)
+			app.Press("id:automations-tab-workflows")
 			app.WaitFor("id:campus-ribbon >> text:Workflows  ·  0", 3*time.Second)
-			app.Press("id:order-mill-0")
+			app.Press("id:automations-tab-schedules")
 			app.WaitFor("id:campus-ribbon >> text:Schedules  ·  0", 3*time.Second)
 		case "relay":
+			app.WaitFor("id:relay-chart", 3*time.Second)
+			if app.Exists("id:settings-detail-host") {
+				t.Fatal("the relay opened a form on arrival")
+			}
+			app.Press("id:settings-nav-appearance")
+			app.WaitFor("id:settings-page-appearance", 4*time.Second)
+			app.Press("id:relay-return")
+			app.WaitFor("id:relay-chart", 3*time.Second)
+			fixture.SelectSettingsSection(app, state.SettingsProviders)
+			app.WaitFor("id:settings-page-providers", 4*time.Second)
+			app.Press("id:relay-return")
+			app.WaitFor("id:relay-chart", 3*time.Second)
 			for _, sec := range state.SettingsSections {
 				fixture.SelectSettingsSection(app, sec.ID)
 				app.WaitFor("id:settings-page-"+sec.ID, 4*time.Second)

@@ -433,7 +433,8 @@ func WorkspaceShellVisual(t *testing.T) {
 	app.Type("id:add-project-name", "fresh-folder")
 	app.Press("id:add-project-submit")
 	app.WaitForGone("id:add-project-dialog", 5*time.Second)
-	app.WaitFor("label:fresh-folder", 5*time.Second)
+	app.Press("id:archive-return")
+	app.WaitFor("id:archive-shelf >> label:fresh-folder", 5*time.Second)
 	if info, err := os.Stat(filepath.Join(filepath.Dir(second), "fresh-folder")); err != nil || !info.IsDir() {
 		t.Fatalf("new folder not created: %v", err)
 	}

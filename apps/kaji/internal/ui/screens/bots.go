@@ -220,13 +220,13 @@ func botsHubListScreen(cx *core.Scope, app *state.AppState) core.Node {
 						When: func() bool { return len(app.Bots.Bots.Get()) > 0 },
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{
-								Style: core.Style{Gap: 8},
-								Children: []core.Node{
-									core.Text{
-										ContentFunc: func() string { return locales.BotsSectionTitle(cx) },
-										Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold},
-										StyleFunc:   ui.Colored(colors.Muted),
-									},
+								TestID: "guild-party", StyleFunc: func() core.Style {
+									if !app.CompactLayout.Get() && len(app.Bots.Bots.Get()) <= 3 && len(app.Bots.Groups.Get()) == 0 {
+										return core.Style{MinHeight: core.Pt(min(680, cx.Env().Window().Height*.70)), AlignItems: core.AlignCenter, AlignContent: core.AlignCenter}
+									}
+									return core.Style{}
+								},
+								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 16}, Children: []core.Node{
 									core.Each(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID },
 										func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 											b0 := item()
@@ -234,106 +234,69 @@ func botsHubListScreen(cx *core.Scope, app *state.AppState) core.Node {
 												TestID:    "bots-hub-row-" + b0.Handle,
 												LabelFunc: func() string { return item().Name },
 												OnPress:   func(core.PressEvent) { app.Bots.SelectBot(item().ID) },
-												Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(10, 12), CornerRadius: 10, BorderWidth: 1, Gap: 10},
-												StyleFunc: func() core.Style {
-													return core.Style{Background: colors.Inset(), BorderColor: colors.Border(), Color: colors.Text()}
-												},
+												Style:     core.Style{AlignItems: core.AlignCenter, Width: core.Pt(250), MaxWidth: core.Pct(100), Gap: 6, Padding: core.Symmetric(10, 8), CornerRadius: 28, Hover: &core.Style{Background: core.RGBA(0x52decc, .12)}, Gradients: []core.Gradient{core.RadialGradient(core.RGBA(0x52decc, .24), core.Transparent)}},
 												Children: []core.Node{
-													core.View{
-														Style: core.Style{Gap: 2, FlexGrow: 1, MinWidth: core.Pt(0)},
-														Children: []core.Node{
-															core.View{
-																Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-																Children: []core.Node{
-																	motion.Portrait([]string{"maker", "pilot", "scout"}[crc32.ChecksumIEEE([]byte(b0.ID))%3], 40),
-																	core.Text{ContentFunc: func() string { return item().Name }, MaxLines: 1, Style: core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold}},
-																	core.Show{
-																		When: func() bool { return item().IsPrimary },
-																		Then: func(cx *core.Scope) core.Node {
-																			return ui.Badge{
-																				TestID:   "bots-hub-primary-badge",
-																				TextFunc: func() string { return locales.BotsPrimaryBadge(cx) },
-																				Variant:  ui.BadgeAccent,
-																			}
-																		},
-																	},
-																	core.Text{ContentFunc: func() string { return "@" + item().Handle }, MaxLines: 1, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Faint)},
-																},
-															},
-															core.Show{
-																When: func() bool { return strings.TrimSpace(item().Purpose) != "" },
-																Then: func(cx *core.Scope) core.Node {
-																	return core.Text{ContentFunc: func() string { return item().Purpose }, MaxLines: 2, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)}
-																},
-															},
-														},
-													},
-													core.View{
-														Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
-														Children: []core.Node{
-															core.Show{
-																When: func() bool { return item().NeedsYouCount > 0 },
-																Then: func(cx *core.Scope) core.Node {
-																	return core.View{
-																		Style:     core.Style{Padding: core.Symmetric(2, 7), CornerRadius: 10},
-																		StyleFunc: func() core.Style { return core.Style{Background: colors.Accent()} },
-																		Children: []core.Node{
-																			core.Text{ContentFunc: func() string { return strconv.Itoa(item().NeedsYouCount) }, Style: core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, Color: core.RGB(0xffffff)}},
-																		},
-																	}
-																},
-															},
-															ui.Icon(lucide.ChevronRight, 14, colors.Faint),
-														},
-													},
+													core.Dynamic(func(cx *core.Scope) core.Node {
+														w := core.Points(162)
+														if !app.CompactLayout.Get() && len(app.Bots.Bots.Get()) <= 3 {
+															w = 230
+														}
+														return motion.Miniature([]string{"party-maker", "party-pilot", "party-scout"}[crc32.ChecksumIEEE([]byte(b0.ID))%3], w, w*1.4)
+													}),
+													core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, CornerRadius: 25, Padding: core.Symmetric(7, 14), Background: motion.Deep(), BorderWidth: 1, BorderColor: motion.Gilt()}, Children: []core.Node{
+														core.Text{ContentFunc: func() string { return item().Name }, MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 16, Color: motion.Gilt(), FontWeight: core.FontWeightSemibold}},
+														core.Show{When: func() bool { return item().NeedsYouCount > 0 }, Then: func(cx *core.Scope) core.Node {
+															return ui.Badge{TextFunc: func() string { return strconv.Itoa(item().NeedsYouCount) }, Variant: ui.BadgeAccent}
+														}},
+													}},
+													core.Text{ContentFunc: func() string { return "@" + item().Handle }, MaxLines: 1, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)},
+													core.Show{When: func() bool { return item().IsPrimary }, Then: func(cx *core.Scope) core.Node {
+														return ui.Badge{TestID: "bots-hub-primary-badge", TextFunc: func() string { return locales.BotsPrimaryBadge(cx) }, Variant: ui.BadgeAccent}
+													}},
+													core.Show{When: func() bool { return strings.TrimSpace(item().Purpose) != "" }, Then: func(cx *core.Scope) core.Node {
+														return core.Text{ContentFunc: func() string { return item().Purpose }, MaxLines: 2, Style: core.Style{FontSize: 13, TextAlign: core.TextAlignCenter}, StyleFunc: ui.Colored(colors.Text)}
+													}},
 												},
 											}
 										}),
-								},
-							}
+								}}
 						},
 					},
 					core.Show{
 						When: func() bool { return len(app.Bots.Groups.Get()) > 0 },
 						Then: func(cx *core.Scope) core.Node {
-							return core.View{
-								Style: core.Style{Gap: 8},
-								Children: []core.Node{
-									core.Text{
-										ContentFunc: func() string { return locales.BotsGroupsHeading(cx) },
-										Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold},
-										StyleFunc:   ui.Colored(colors.Muted),
-									},
-									core.Each(app.Bots.Groups.Get, func(g protocol.BotGroup) string { return g.ID },
-										func(cx *core.Scope, item func() protocol.BotGroup, _ func() int) core.Node {
-											g0 := item()
-											return motion.Button{
-												TestID:    "bots-hub-group-" + g0.ID,
-												LabelFunc: func() string { return item().Name },
-												OnPress:   func(core.PressEvent) { app.Bots.SelectGroup(item().ID) },
-												Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(10, 12), CornerRadius: 10, BorderWidth: 1, Gap: 10},
-												StyleFunc: func() core.Style {
-													return core.Style{Background: colors.Inset(), BorderColor: colors.Line(), Color: colors.Text()}
-												},
-												Children: []core.Node{
-													core.View{
-														Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0)},
-														Children: []core.Node{
-															ui.Icon(lucide.Users, 15, colors.Muted),
-															core.Text{ContentFunc: func() string { return item().Name }, MaxLines: 1, Style: core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold}},
-														},
-													},
-													core.View{
-														Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
-														Children: []core.Node{
-															core.Text{ContentFunc: func() string { return strconv.Itoa(len(item().MemberBotIDs)) }, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Faint)},
-															ui.Icon(lucide.ChevronRight, 14, colors.Faint),
-														},
+							return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
+								ui.Textf(func() string { return locales.BotsGroupsHeading(cx) }, 15, ui.Semibold, colors.Accent),
+								core.Each(app.Bots.Groups.Get, func(g protocol.BotGroup) string { return g.ID },
+									func(cx *core.Scope, item func() protocol.BotGroup, _ func() int) core.Node {
+										g0 := item()
+										return motion.Button{
+											TestID:    "bots-hub-group-" + g0.ID,
+											LabelFunc: func() string { return item().Name },
+											OnPress:   func(core.PressEvent) { app.Bots.SelectGroup(item().ID) },
+											Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(10, 12), CornerRadius: 10, BorderWidth: 1, Gap: 10},
+											StyleFunc: func() core.Style {
+												return core.Style{Background: colors.Inset(), BorderColor: colors.Line(), Color: colors.Text()}
+											},
+											Children: []core.Node{
+												core.View{
+													Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0)},
+													Children: []core.Node{
+														motion.Miniature("guild", 74, 52),
+														core.Text{ContentFunc: func() string { return item().Name }, MaxLines: 1, Style: core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold}},
 													},
 												},
-											}
-										}),
-								},
+												core.View{
+													Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
+													Children: []core.Node{
+														core.Text{ContentFunc: func() string { return strconv.Itoa(len(item().MemberBotIDs)) }, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Faint)},
+														ui.Icon(lucide.ChevronRight, 14, colors.Faint),
+													},
+												},
+											},
+										}
+									}),
+							},
 							}
 						},
 					},
@@ -349,7 +312,7 @@ func botsEmptyScreen(cx *core.Scope, app *state.AppState) core.Node {
 		TestID: "bots-empty-state",
 		Style:  core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(24), Gap: 12},
 		Children: []core.Node{
-			motion.Portrait("luna", 82),
+			motion.Miniature("guild", 206, 124),
 			core.Text{
 				ContentFunc: func() string { return locales.BotsEmptyTitle(cx) },
 				Style:       core.Style{FontSize: 20, FontWeight: core.FontWeightSemibold, TextAlign: core.TextAlignCenter},

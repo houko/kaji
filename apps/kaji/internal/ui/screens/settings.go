@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -133,10 +134,25 @@ func settingsGroupButton(cx *core.Scope, g state.SettingsGroup, expanded *core.S
 			Children: []core.Node{motion.FormRow{Icon: icon, TitleFunc: label, Control: settingsArrow(cx, open), MinHeight: 44}},
 		}
 	}
-	btn := settingsDisclosure(cx, id, icon, label, open, toggle, nil)
-	btn.Style.Padding = core.Symmetric(6, 10)
-	btn.Style.MinHeight = core.Pt(32)
+	btn := settingsStar(id, icon, label, open, toggle)
+	btn.Expanded = open
 	return btn
+}
+
+func settingsStar(id string, icon func() *core.SVG, label func() string, lit func() bool, press func()) motion.Button {
+	return motion.Button{
+		TestID: id, LabelFunc: label, Tooltip: core.Text{ContentFunc: label}, OnPress: func(core.PressEvent) { press() },
+		Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(76), AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(4, 1), CornerRadius: 16, Hover: &core.Style{Background: core.RGBA(0x52decc, .13)}},
+		Children: []core.Node{
+			motion.Crest(icon, 46, lit),
+			core.Text{ContentFunc: label, MaxLines: 2, Style: core.Style{FontSize: 12, TextAlign: core.TextAlignCenter, Color: core.RGB(0xd7eaf0)}, StyleFunc: func() core.Style {
+				if lit() {
+					return core.Style{Color: motion.Gilt(), FontWeight: core.FontWeightSemibold}
+				}
+				return core.Style{}
+			}},
+		},
+	}
 }
 
 // settingsPhoneGroups are Settings' sections as a phone's grouped list, each row opening its page through open. Shortcuts are left out where there is no keyboard.
@@ -158,15 +174,22 @@ func settingsPhoneGroups(cx *core.Scope, open func(id string)) []core.Node {
 			TitleFunc: func() string { return v.label(cx) },
 			OnPress:   func() { open(sec.ID) },
 		}
+		star := settingsStar("settings-nav-"+sec.ID, v.icon, row.TitleFunc, func() bool { return false }, row.OnPress)
+		// Four common channels fit two per row. Desktop keyboards add a fifth.
+		star.Style.FlexBasis = core.Pct(46)
+		if keyboard() {
+			star.Style.FlexBasis = core.Pct(30)
+		}
+		star.Style.Background = motion.Deep()
 		switch g := sec.Group; g {
 		case state.SettingsGroupGeneral:
 			if sec.ID == state.SettingsShortcuts {
-				common = append(common, core.Show{When: keyboard, Then: func(*core.Scope) core.Node { return row }})
+				common = append(common, core.Show{When: keyboard, Then: func(*core.Scope) core.Node { return star }})
 			} else {
-				common = append(common, row)
+				common = append(common, star)
 			}
 		case "":
-			other = append(other, row)
+			other = append(other, star)
 		default:
 			if g != previous {
 				groups = append(groups, settingsGroupButton(cx, g, expanded, true))
@@ -178,33 +201,40 @@ func settingsPhoneGroups(cx *core.Scope, open func(id string)) []core.Node {
 			})
 		}
 	}
-	return []core.Node{motion.FormSection{DividerInset: motion.FormDivider, Children: common}, motion.FormSection{DividerInset: motion.FormDivider, Children: groups}, motion.FormSection{DividerInset: motion.FormDivider, Children: other}}
+	return []core.Node{core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 5}, Children: common}, motion.FormSection{DividerInset: motion.FormDivider, Children: groups}, core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: other}}
 }
 
-// SettingsScreen implements Paseo's canonical list+detail Settings shell, its sections under the groups of state.SettingsSections, then Plugins and About.
-func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
+// Keep the buttons in keyboard order as the connected stars orbit the relay.
+func relayChart(cx *core.Scope, stars []core.Node) core.Node {
+	point := func(a float64) (float32, float32) {
+		return .5 + .36*float32(math.Sin(a)), .5 - .37*float32(math.Cos(a))
+	}
+	nodes := []core.Node{
+		core.Canvas{Style: core.Style{Position: core.Absolute, Width: core.Pct(100), Height: core.Pct(100), PointerEvents: core.PointerEventsNone}, Draw: func(d *core.Drawing, s core.Size) {
+			for i := 0; i < 240; i++ {
+				x, y := point(float64(i) * math.Pi / 120)
+				d.SetFillColor(core.RGBA(0xffda90, .65)).FillRect(x*float32(s.Width), y*float32(s.Height), 2, 2)
+			}
+		}},
+		motion.Miniature("relay", 300, 194),
+		ui.Textf(func() string { return locales.CampusRelay(cx) }, 21, ui.Semibold, motion.Gilt),
+	}
+	for i, star := range stars {
+		x, y := point(float64(i) * 2 * math.Pi / float64(len(stars)))
+		nodes = append(nodes, core.View{Style: core.Style{Position: core.Absolute, Left: core.Pct(x*100 - 9), Top: core.Pct(y * 100), Margin: core.Edges{Top: -34}, Width: core.Pct(18), Height: core.Pt(96), AlignItems: core.AlignCenter}, Children: []core.Node{star}})
+	}
+	return core.View{TestID: "relay-chart", Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(990), MaxHeight: core.Pt(670), FlexGrow: 1, AlignSelf: core.AlignCenter, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gradients: []core.Gradient{core.RadialGradient(core.RGBA(0x5eedd6, .22), core.Transparent)}}, Children: nodes}
+}
+
+// The host uses the constellation. A phone opens one destination at a time.
+func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node {
+	pageOpen := app.Shell.MoreDetailOpen
+	wide := func() bool {
+		return fromMap && !app.CompactLayout.Get() && cx.Env().Window().Width >= 920 && cx.Env().Window().Height >= 700 && !app.SidebarOpen.Get()
+	}
+	chart := func() bool { return wide() && !pageOpen.Get() }
 	colors := ui.ColorsOf(cx)
 
-	navRow := func(sec state.SettingsSectionDef) motion.Button {
-		v := settingsSectionViews[sec.ID]
-		label := func() string { return v.label(cx) }
-		return motion.Button{
-			TestID:    "settings-nav-" + sec.ID,
-			LabelFunc: label,
-			OnPress:   func(core.PressEvent) { app.SettingsSection.Set(sec.ID) },
-			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(5, 8), CornerRadius: 18},
-			StyleFunc: func() core.Style {
-				if app.SettingsSection.Get() == sec.ID {
-					return core.Style{Background: core.RGB(0x1e505e), Color: motion.Gilt(), BorderWidth: 1, BorderColor: motion.Gilt()}
-				}
-				return core.Style{Color: colors.Text()}
-			},
-			Children: []core.Node{
-				motion.Crest(v.icon, 25, func() bool { return app.SettingsSection.Get() == sec.ID }),
-				core.Text{ContentFunc: label, Style: core.Style{FontSize: 13}},
-			},
-		}
-	}
 	// Follow deep links as well as clicks. Opening another group only previews its destinations until a page is selected.
 	expanded := core.NewSignal(cx, state.SettingsGroup(""))
 	cx.Effect(func() {
@@ -216,50 +246,43 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		}
 	})
-	navRows := func(strip bool) []core.Node {
-		var rows []core.Node
-		var previous state.SettingsGroup
-		for _, sec := range state.SettingsSections {
-			g := sec.Group
-			if g == "" || g == state.SettingsGroupGeneral {
-				rows = append(rows, navRow(sec))
-				continue
+	// Primary stars stay put when a group reveals its destinations below.
+	var stars, branches []core.Node
+	var previous state.SettingsGroup
+	for _, sec := range state.SettingsSections {
+		g := sec.Group
+		v := settingsSectionViews[sec.ID]
+		selected := func() bool { return app.SettingsSection.Get() == sec.ID }
+		open := func() {
+			app.SettingsSection.Set(sec.ID)
+			expanded.Set(g)
+			if fromMap {
+				pageOpen.Set(true)
 			}
-			if g != previous {
-				rows = append(rows, settingsGroupButton(cx, g, expanded, false))
-				previous = g
-			}
-			rows = append(rows, core.Show{
-				When: func() bool { return expanded.Get() == g },
-				Then: func(*core.Scope) core.Node {
-					row := navRow(sec)
-					if !strip {
-						row.Style.Margin.Left = 12
-					}
-					return row
-				},
-			})
 		}
-		return rows
+		label := func() string { return v.label(cx) }
+		if g == "" || g == state.SettingsGroupGeneral {
+			btn := settingsStar("settings-nav-"+sec.ID, v.icon, label, selected, open)
+			btn.Selected = selected
+			stars = append(stars, btn)
+			continue
+		}
+		if previous != g {
+			stars = append(stars, settingsGroupButton(cx, g, expanded, false))
+			previous = g
+		}
+		branches = append(branches, core.Show{When: func() bool { return expanded.Get() == g }, Then: func(cx *core.Scope) core.Node {
+			return motion.Button{TestID: "settings-nav-" + sec.ID, LabelFunc: label, Selected: selected, OnPress: func(core.PressEvent) { open() },
+				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(5, 8), CornerRadius: 20, Hover: &core.Style{Background: core.RGBA(0x52decc, .15)}},
+				Children: []core.Node{motion.Crest(v.icon, 30, selected), ui.Textf(label, 13, ui.Medium, colors.Text)}}
+		}})
 	}
-
-	// The section list gives way to the strip in the compact layout, and also when the screen itself, beside the sidebar of a narrow window, leaves the detail column too little room for a setting's title beside its controls.
-	screenWidth := core.NewSignal(cx, core.Points(0))
-	isCompact := core.NewMemo(cx, func() bool {
-		w := cx.Env().Window().Width
-		if w > 0 && w < theme.CompactBreakpoint {
-			return true
-		}
-		sw := screenWidth.Get()
-		return sw > 0 && sw < settingsListMinScreenWidth
-	})
-
 	// A phone window shows Settings the way the phone's own settings do: the sections as a grouped list, each opening its page in the list's place (state.ShellUIState.MoreDetailOpen), with back to the list.
 	phone := core.NewMemo(cx, func() bool {
 		w := cx.Env().Window().Width
 		return app.CompactLayout.Get() || w > 0 && w < theme.CompactBreakpoint
 	})
-	pageOpen := app.Shell.MoreDetailOpen
+
 	listShown := func() bool { return phone.Get() && !pageOpen.Get() }
 	phoneGroups := settingsPhoneGroups(cx, func(id string) {
 		app.SettingsSection.Set(id)
@@ -269,9 +292,9 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	// Pages are built as their section shows, each one's setting rows scrolled to and highlighted from here (settingItem).
 	scroll := &settingsScroll{scroll: &core.Ref{}, content: &core.Ref{}}
 	settingsScrollKey.Provide(cx, scroll)
-	// The phone's header names the open page, so the page's sections leave that title out (sectionTitle).
+	// Suppress the duplicate title in the first section.
 	settingsHeaderKey.Provide(cx, func() string {
-		if phone.Get() && pageOpen.Get() {
+		if !phone.Get() || pageOpen.Get() {
 			return settingsSectionViews[app.SettingsSection.Get()].label(cx)
 		}
 		return ""
@@ -290,7 +313,9 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{Style: core.Style{FlexGrow: 1, Gap: 2}, Children: []core.Node{
 								core.Show{When: func() bool { return group != "" && group != label }, Then: func(*core.Scope) core.Node { return ui.Text(group, 11, ui.Medium, colors.Muted) }}, ui.Text(label, 18, ui.Semibold, colors.Accent),
 							}},
-							ui.Text("✦", 20, ui.Semibold, colors.Accent),
+							core.Show{When: wide, Then: func(cx *core.Scope) core.Node {
+								return motion.Action{TestID: "relay-return", Icon: lucide.Radio, TextFunc: func() string { return locales.CampusRelay(cx) }, Variant: ui.ButtonOutline, OnPress: func() { pageOpen.Set(false) }}
+							}},
 						}}
 					}},
 					render(cx, app),
@@ -300,9 +325,9 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	return core.View{
-		TestID:   "screen-settings",
-		Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-		OnLayout: func(b core.Bounds) { screenWidth.Set(b.Size.Width) },
+		TestID: "screen-settings",
+		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+
 		Children: []core.Node{
 			screenHeader(cx, app, lucide.Settings, func() string {
 				if phone.Get() && pageOpen.Get() {
@@ -323,44 +348,34 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 			core.Show{
-				When: func() bool { return isCompact.Get() && !phone.Get() },
+				When: func() bool { return !phone.Get() },
 				Then: func(cx *core.Scope) core.Node {
-					return core.Scroll{
-						TestID:     "settings-section-strip",
-						Horizontal: true,
-						Style:      core.Style{Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
-						StyleFunc: func() core.Style {
-							return core.Style{Background: theme.SidebarSurface(cx), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-						},
-						Children: []core.Node{
-							core.View{Style: core.Style{Direction: core.Row, Padding: core.Symmetric(6, 8), Gap: 4}, Children: navRows(true)},
-						},
-					}
+					return core.View{TestID: "settings-constellation", Style: core.Style{FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
+						if chart() {
+							return core.Style{FlexGrow: 1, JustifyContent: core.JustifyCenter, Background: motion.Deep()}
+						}
+						return core.Style{}
+					}, Children: []core.Node{
+						core.Show{When: chart, Then: func(cx *core.Scope) core.Node { return relayChart(cx, stars) }, Else: func(cx *core.Scope) core.Node {
+							return core.Scroll{TestID: "settings-section-strip", Horizontal: true, Style: core.Style{Background: motion.Deep(), FlexShrink: core.NoShrink}, Children: []core.Node{
+								core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, Padding: core.Symmetric(6, 10)}, Children: []core.Node{
+									core.View{Style: core.Style{Position: core.Absolute, Left: core.Pct(5), Right: core.Pct(5), Top: core.Pt(33), Height: core.Pt(1), Background: core.RGBA(0xffda90, .52), PointerEvents: core.PointerEventsNone}},
+									core.Group(stars),
+								}},
+							}}
+						}},
+						core.Show{When: func() bool { g := expanded.Get(); return g != "" && g != state.SettingsGroupGeneral }, Then: func(cx *core.Scope) core.Node {
+							return core.Scroll{Horizontal: true, Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{
+								core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, JustifyContent: core.JustifyCenter, Gap: 4}, Children: branches},
+							}}
+						}},
+					}}
 				},
 			},
-			core.Show{When: func() bool { return !listShown() }, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: func() bool { return !listShown() && !chart() }, Then: func(cx *core.Scope) core.Node {
 				return core.View{
 					Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0)},
 					Children: []core.Node{
-						// Desktop settings category list
-						core.Show{
-							When: func() bool { return !isCompact.Get() },
-							Then: func(cx *core.Scope) core.Node {
-								return core.Scroll{
-									Style: core.Style{Width: core.Pt(210), FlexShrink: core.NoShrink, Borders: core.Edges{Right: 1}},
-									StyleFunc: func() core.Style {
-										return core.Style{Background: theme.SidebarSurface(cx), BorderColors: core.EdgeColors{Right: colors.Line()}}
-									},
-									Children: []core.Node{
-										core.View{Style: core.Style{Padding: core.All(9), Gap: 5}, Children: []core.Node{
-											core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(29), Top: core.Pt(23), Bottom: core.Pt(23), Width: core.Pt(1)}, StyleFunc: ui.Filled(colors.Border)},
-											core.Group(navRows(false)),
-										}},
-									},
-								}
-							},
-						},
-
 						// Settings detail column (max 720pt)
 						core.Scroll{
 							Ref:   scroll.scroll,
@@ -386,16 +401,13 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// settingsListMinScreenWidth is the narrowest Settings screen that keeps the 210pt section list: below it the detail column would be narrower than a setting row's controls.
-const settingsListMinScreenWidth core.Points = 760
-
 // settingsScroll is the Settings detail column, which a setting row scrolls itself into view in.
 type settingsScroll struct{ scroll, content *core.Ref }
 
-// settingsHeaderKey gives a Settings page the title the phone's header shows above it, "" when the header names no page.
+// settingsHeaderKey identifies the title already shown by the host or field radio.
 var settingsHeaderKey = core.NewKey[func() string]("kaji.settingsHeader", nil)
 
-// sectionTitle is a section's title, or nothing on a phone page whose header already says it, as iOS Settings does not repeat a page's name above its first card.
+// Suppress duplicate section headings.
 func sectionTitle(cx *core.Scope, title func(*core.Scope) string) func() string {
 	header := settingsHeaderKey.Use(cx)
 	return func() string {
@@ -1465,7 +1477,7 @@ func shortcutRow(cx *core.Scope, app *state.AppState, id string, colors ui.Color
 
 // --- Shared screen chrome helpers ---
 
-// screenHeader is a destination's header: the sidebar toggle, its icon and title, and trailing (nil for none) at its end. In the compact layout the tab bar takes the sidebar toggle's place, and a screen More opened has back to More's list instead.
+// The host already has the guide ribbon. The field radio needs its own page title and back action.
 func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, title func() string, trailing core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	isCompact := core.NewMemo(cx, func() bool {
@@ -1492,12 +1504,11 @@ func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, ti
 			Direction:      core.Row,
 			AlignItems:     core.AlignCenter,
 			JustifyContent: core.JustifySpaceBetween,
-			Borders:        core.Edges{Bottom: 1},
 			Gap:            8,
 			FlexShrink:     core.NoShrink,
 		},
 		StyleFunc: func() core.Style {
-			st := core.Style{Padding: core.Symmetric(8, 12), Background: ui.Alpha(colors.Surface(), .88), BorderColors: core.EdgeColors{Bottom: colors.Border()}}
+			st := core.Style{Padding: core.Symmetric(4, 14)}
 			if isCompact.Get() {
 				// A phone navigation bar: at least 44pt tall, with the title at the page's 16pt inset.
 				st.Padding, st.MinHeight = core.Symmetric(0, 16), core.Pt(44)
@@ -1550,18 +1561,9 @@ func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, ti
 						},
 					},
 					shellkit.HistoryButtons(cx, app),
-					motion.Crest(icon, 28, func() bool { return true }),
-					core.Text{
-						ContentFunc: title,
-						MaxLines:    1,
-						Style:       core.Style{FlexShrink: core.Shrink(1)},
-						StyleFunc: func() core.Style {
-							if isCompact.Get() {
-								return core.Style{FontSize: 17, FontWeight: core.FontWeightSemibold, Color: colors.Text()}
-							}
-							return core.Style{FontSize: 16, FontWeight: core.FontWeightSemibold, Color: colors.Accent()}
-						},
-					},
+					core.Show{When: isCompact.Get, Then: func(cx *core.Scope) core.Node {
+						return core.Group([]core.Node{motion.Crest(icon, 32, func() bool { return true }), core.Text{ContentFunc: title, MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 17, FontWeight: core.FontWeightSemibold}, StyleFunc: ui.Colored(colors.Text)}})
+					}},
 				},
 			},
 			core.View{

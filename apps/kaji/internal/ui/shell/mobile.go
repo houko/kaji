@@ -53,7 +53,7 @@ func mobileTabShell(cx *core.Scope, app *state.AppState, isCompact func() bool, 
 			TestID: "tab-home", TextFunc: func() string { return locales.NavHome(cx) }, Icon: lucide.Compass, Badge: needsYou,
 			Content: func(cx *core.Scope) core.Node {
 				return core.View{Style: fill, Children: []core.Node{
-					core.Show{When: app.HomeShown, Then: func(cx *core.Scope) core.Node { return screens.HomeScreen(cx, app) }},
+					core.Show{When: app.HomeShown, Then: func(cx *core.Scope) core.Node { return screens.HomeScreen(cx, app, true) }},
 					core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavWorkspace && app.SelectedWorkspaceID.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 						return workspace.View{App: app, IsCompact: isCompact}
 					}},
@@ -83,8 +83,8 @@ func mobileTabShell(cx *core.Scope, app *state.AppState, isCompact func() bool, 
 					dest(state.NavStudio, screens.StudioTerminal),
 					dest(state.NavFleet, screens.FleetScreen),
 					dest(state.NavAutomations, screens.AutomationsScreen),
-					dest(state.NavProjects, screens.ProjectsScreen),
-					dest(state.NavSettings, screens.SettingsScreen),
+					dest(state.NavProjects, func(cx *core.Scope, app *state.AppState) core.Node { return screens.ProjectsScreen(cx, app, false) }),
+					dest(state.NavSettings, func(cx *core.Scope, app *state.AppState) core.Node { return screens.SettingsScreen(cx, app, false) }),
 				}}
 			},
 		},

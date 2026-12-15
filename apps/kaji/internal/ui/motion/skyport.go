@@ -168,3 +168,29 @@ func (s FormSection) Render(cx *core.Scope) core.Node {
 		}}, section,
 	}}
 }
+
+// Dial sets the current instrument inside the calibrated wheel shared by the Atelier and Clock tower.
+func Dial(cx *core.Scope, model string) core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		size := min(core.Points(328), cx.Env().Window().Width*.58, cx.Env().Window().Height*.35)
+		return core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gradients: []core.Gradient{core.RadialGradient(core.RGBA(0x55ebcf, .42), core.RGBA(0x55ebcf, .22), core.Transparent, core.Transparent)}}, Children: []core.Node{
+			core.Canvas{Style: core.Style{Position: core.Absolute, Width: core.Pct(100), Height: core.Pct(100), PointerEvents: core.PointerEventsNone}, Draw: func(d *core.Drawing, s core.Size) {
+				r := float32(s.Width) * .5
+				d.Save().Translate(r, r)
+				for _, a := range []float32{.74, .88, .94} {
+					d.SetStrokeColor(ui.Alpha(Gilt(), .62)).SetLineWidth(1).BeginPath().Arc(0, 0, r*a, 0, 2*math.Pi, false).Stroke()
+				}
+				for i := 0; i < 64; i++ {
+					if i%16 == 0 {
+						d.Save().Translate(0, -r*.91).Rotate(math.Pi/4).SetFillColor(Gilt()).FillRect(-6, -6, 12, 12).Restore()
+					} else {
+						d.SetFillColor(core.RGBA(0x7ee2cf, .86)).FillRect(-1, -r*.94, 2, 4)
+					}
+					d.Rotate(math.Pi / 32)
+				}
+				d.Restore()
+			}},
+			Miniature(model, size, size),
+		}}
+	})
+}

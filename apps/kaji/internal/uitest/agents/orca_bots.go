@@ -425,6 +425,8 @@ func AllScreensVisualAcceptance(t *testing.T) {
 
 	// 7. New Workspace Dialog (localized zh-Hans fields)
 	app.Press("id:nav-home")
+	app.WaitFor("id:plaza-letter", 5*time.Second)
+	app.Press("id:plaza-letter")
 	app.WaitFor("id:home-project", 5*time.Second)
 	app.Press("id:home-project")
 	app.WaitFor("id:home-project-other", 5*time.Second)

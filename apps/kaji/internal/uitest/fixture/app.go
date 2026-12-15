@@ -106,6 +106,6 @@ func OpenJournal(app *nsgotest.App) {
 	app.WaitFor("id:campus-journal", 8*time.Second)
 	app.Press("id:campus-journal")
 	app.WaitFor("id:campus-desk", 5*time.Second)
-	app.Press("id:desk-tasks")
+	app.Press("id:btn-toggle-sidebar")
 	app.WaitFor("id:left-sidebar", 5*time.Second)
 }

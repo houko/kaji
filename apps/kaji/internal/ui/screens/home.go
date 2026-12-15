@@ -27,7 +27,7 @@ const homeDetailMinWidth = 1100
 const homeMaxAgents = 4
 
 // HomeScreen is Home (state.HomeState): the dispatch bar that starts a task in a project, the triage list of the workspaces that need the user on the active host and the other hosts the app reaches, and from homeDetailMinWidth the selected row's detail. Before the first project or workspace it offers to add a project or try the demo.
-func HomeScreen(cx *core.Scope, app *state.AppState) core.Node {
+func HomeScreen(cx *core.Scope, app *state.AppState, dispatchOpen bool) core.Node {
 	return core.View{
 		TestID: "home-surface",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
@@ -36,7 +36,7 @@ func HomeScreen(cx *core.Scope, app *state.AppState) core.Node {
 			core.Show{
 				// A host with workspaces but no projects still triages them.
 				When: func() bool { return len(app.Projects.Get()) > 0 || len(app.Workspaces.Get()) > 0 },
-				Then: func(cx *core.Scope) core.Node { return homeBody(cx, app) },
+				Then: func(cx *core.Scope) core.Node { return homeBody(cx, app, dispatchOpen) },
 				Else: func(cx *core.Scope) core.Node { return homeEmpty(cx, app) },
 			},
 		},
@@ -128,7 +128,13 @@ func homeEmpty(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 // homeBody is the dispatch bar over the list and, in a wide window with a selected row, the detail pane beside them.
-func homeBody(cx *core.Scope, app *state.AppState) core.Node {
+func homeBody(cx *core.Scope, app *state.AppState, dispatchOpen bool) core.Node {
+	writing := core.NewSignal(cx, dispatchOpen || core.Untracked(cx, app.Home.Draft) != "")
+	cx.Effect(func() {
+		if app.Home.FocusDispatch.Get() {
+			writing.Set(true)
+		}
+	})
 	colors := ui.ColorsOf(cx)
 	motion.Reflow(cx, func() { app.Home.HostFilter.Get() })
 	showDetail := core.NewMemo(cx, func() bool {
@@ -157,7 +163,19 @@ func homeBody(cx *core.Scope, app *state.AppState) core.Node {
 						}}
 					}},
 					// On a phone the bar does not take the focus as Home shows, so the keyboard does not cover Home on every visit.
-					DispatchBar(cx, app, !app.CompactLayout.GetUntracked()),
+					core.Show{When: writing.Get, Then: func(cx *core.Scope) core.Node {
+						return DispatchBar(cx, app, !app.CompactLayout.GetUntracked())
+					}, Else: func(cx *core.Scope) core.Node {
+						return motion.Button{TestID: "plaza-letter", LabelFunc: func() string { return locales.HomeDispatch(cx) }, OnPress: func(core.PressEvent) { app.Home.Show(true) }, Style: core.Style{AlignSelf: core.AlignCenter, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(10, 36), CornerRadius: 28, Hover: &core.Style{Background: core.RGBA(0x52decc, .1)}}, Children: []core.Node{
+							core.Dynamic(func(cx *core.Scope) core.Node {
+								if cx.Env().Window().Height > 740 {
+									return motion.Dial(cx, "pane-chat")
+								}
+								return motion.Miniature("pane-chat", 144, 112)
+							}),
+							core.View{Style: core.Style{Direction: core.Row, Gap: 10, AlignItems: core.AlignCenter, Background: motion.Gilt(), CornerRadius: 24, Padding: core.Symmetric(10, 28)}, Children: []core.Node{ui.Icon(lucide.Send, 18, motion.Deep), ui.Textf(func() string { return locales.HomeDispatch(cx) }, 16, ui.Semibold, motion.Deep)}},
+						}}
+					}},
 					homeList(cx, app),
 				},
 			},

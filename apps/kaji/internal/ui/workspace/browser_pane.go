@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -753,7 +752,7 @@ return 'design-mode-disabled';
 			core.Show{When: empty, Then: func(cx *core.Scope) core.Node {
 				return core.Scroll{TestID: "browser-compass", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
 					core.View{Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 18, Padding: core.All(20)}, StyleFunc: func() core.Style { return core.Style{MinHeight: core.Pt(min(656, cx.Env().Window().Height*.7))} }, Children: []core.Node{
-						navigationGlobe(cx),
+						motion.Dial(cx, "pane-browser"),
 						ui.Textf(func() string { return locales.PaneBrowser(cx) }, 24, ui.Semibold, colors.Accent),
 						core.Show{When: landing, Then: func(cx *core.Scope) core.Node {
 							t, _ := activeTab()
@@ -948,30 +947,4 @@ return 'design-mode-disabled';
 			},
 		},
 	}
-}
-
-// navigationGlobe frames the Kiln globe with a calibrated compass rose. The destination field owns keyboard focus.
-func navigationGlobe(cx *core.Scope) core.Node {
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		size := min(core.Points(328), cx.Env().Window().Width*.58, cx.Env().Window().Height*.35)
-		return core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gradients: []core.Gradient{core.RadialGradient(core.RGBA(0x55ebcf, .42), core.RGBA(0x55ebcf, .22), core.Transparent, core.Transparent)}}, Children: []core.Node{
-			core.Canvas{Style: core.Style{Position: core.Absolute, Width: core.Pct(100), Height: core.Pct(100), PointerEvents: core.PointerEventsNone}, Draw: func(d *core.Drawing, s core.Size) {
-				r := float32(s.Width) * .5
-				d.Save().Translate(r, r)
-				for _, a := range []float32{.74, .88, .94} {
-					d.SetStrokeColor(ui.Alpha(motion.Gilt(), .62)).SetLineWidth(1).BeginPath().Arc(0, 0, r*a, 0, 2*math.Pi, false).Stroke()
-				}
-				for i := 0; i < 64; i++ {
-					if i%16 == 0 {
-						d.Save().Translate(0, -r*.91).Rotate(math.Pi/4).SetFillColor(motion.Gilt()).FillRect(-6, -6, 12, 12).Restore()
-					} else {
-						d.SetFillColor(core.RGBA(0x7ee2cf, .86)).FillRect(-1, -r*.94, 2, 4)
-					}
-					d.Rotate(math.Pi / 32)
-				}
-				d.Restore()
-			}},
-			motion.Miniature("pane-browser", size, size),
-		}}
-	})
 }
