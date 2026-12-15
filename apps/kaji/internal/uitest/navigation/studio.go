@@ -246,6 +246,10 @@ func Campus(t *testing.T) {
 			app.Press("id:campus-talk")
 		}
 		app.WaitFor("id:campus-dialogue", 4*time.Second)
+		if r.room == "plaza" {
+			app.Advance(450 * time.Millisecond)
+			app.Screenshot("campus/plaza-talk")
+		}
 		app.Press("id:campus-dismiss")
 		app.Press("id:campus-journal")
 		app.WaitFor("id:"+r.desk, 8*time.Second)

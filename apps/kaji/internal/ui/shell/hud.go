@@ -54,12 +54,20 @@ func (j *journey) hud(cx *core.Scope, room func() location, cast func() []visito
 					core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(22), Top: core.Pt(21), Direction: core.Row, Gap: 14, AlignItems: core.AlignCenter}, Children: []core.Node{
 						motion.Button{TestID: "sky-compass", LabelFunc: func() string { return locales.SkyOpen(cx) }, OnPress: func(core.PressEvent) { p.atlas.Set(true) }, Style: core.Style{Padding: core.All(5), BorderWidth: 2, BorderColor: ivory(), CornerRadius: 60, Background: veil}, Children: []core.Node{
 							core.Canvas{Style: core.Style{Width: core.Pt(90), Height: core.Pt(90)}, Draw: func(d *core.Drawing, size core.Size) {
-								d.SetFillColor(core.RGB(0x427b91)).BeginPath().RoundRect(0, 0, 90, 90, 45).Fill()
-								d.Save().Translate(45, 45).Rotate(.37)
-								d.SetFillColor(core.RGB(0x81bc99)).BeginPath().RoundRect(-35, -31, 70, 63, 22).Fill()
-								d.SetFillColor(core.RGB(0xe6d8af)).FillRect(-5, -32, 10, 64).FillRect(-35, -5, 70, 10)
-								d.SetFillColor(core.RGB(0xfff5ce)).BeginPath().RoundRect(-17, -17, 34, 34, 17).Fill()
-								d.Restore()
+								d.SetFillColor(core.RGB(0x14283f)).BeginPath().RoundRect(0, 0, 90, 90, 45).Fill()
+								for i := 0; i < 48; i++ {
+									d.Save().Translate(45, 45).Rotate(float32(i) * math.Pi / 24)
+									d.SetFillColor(amber()).FillRect(-.55, -44, 1.1, 4).Restore()
+								}
+								for i := 0; i < 8; i++ {
+									length := float32(28)
+									if i%2 != 0 {
+										length = 18
+									}
+									d.Save().Translate(45, 45).Rotate(float32(i) * math.Pi / 4)
+									d.SetFillColor(amber()).BeginPath().MoveTo(0, -length).LineTo(5, -5).LineTo(0, 0).Fill()
+									d.SetFillColor(ivory()).BeginPath().MoveTo(0, -length).LineTo(-5, -5).LineTo(0, 0).Fill().Restore()
+								}
 								for i := 0; i < 8; i++ {
 									a := float64(i) * math.Pi / 4
 									c := ivory()
@@ -161,18 +169,22 @@ func (j *journey) dialogue(cx *core.Scope, cast func() []visitor) core.Node {
 		}
 		return team[i]
 	}
-	return core.View{TestID: "campus-dialogue", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Padding: core.Symmetric(22, 28), Gap: 12, AlignItems: core.AlignCenter}, Children: []core.Node{
+	return core.View{TestID: "campus-dialogue", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Padding: core.Symmetric(22, 28), Gap: 12, AlignItems: core.AlignCenter, Gradients: []core.Gradient{core.LinearGradient(180, core.Transparent, core.Transparent, core.Transparent, core.RGBA(0x081429, .04), core.RGBA(0x081429, .80), core.RGBA(0x081429, .98))}}, Children: []core.Node{
 		core.View{Style: core.Style{AlignSelf: core.AlignEnd}, Children: []core.Node{
 			orb("campus-dismiss", lucide.X, func() string { return locales.ActionClose(cx) }, 40, false, close),
 		}},
 		core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}},
-		core.View{Style: core.Style{Width: core.Pct(94), MaxWidth: core.Pt(940), MaxHeight: core.Pct(78), Gap: 10, CornerRadius: 22, Background: core.RGBA(0x101e35, .92), Padding: core.Symmetric(17, 25), Borders: core.Edges{Top: 2}, BorderColors: core.EdgeColors{Top: amber()}}, Children: []core.Node{
-			ui.Textf(func() string { return "✦     " + actor().name + "     ✦" }, 20, ui.Semibold, amber),
+		core.View{Style: core.Style{Width: core.Pct(94), MaxWidth: core.Pt(940), MaxHeight: core.Pct(78), Gap: 13, Padding: core.Symmetric(12, 6)}, Children: []core.Node{
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 16}, Children: []core.Node{
+				core.View{Style: core.Style{Width: core.Pct(22), Height: core.Pt(1), Gradients: []core.Gradient{core.LinearGradient(90, core.Transparent, amber())}}},
+				ui.Textf(func() string { return "✦     " + actor().name + "     ✦" }, 23, ui.Semibold, amber),
+				core.View{Style: core.Style{Width: core.Pct(22), Height: core.Pt(1), Gradients: []core.Gradient{core.LinearGradient(90, amber(), core.Transparent)}}},
+			}},
 			core.Scroll{Style: core.Style{MaxHeight: core.Pt(155), MinHeight: core.Pt(22), FlexShrink: core.Shrink(1)}, Children: []core.Node{
-				core.Text{ContentFunc: func() string { return actor().line }, Style: core.Style{FontSize: 16, Color: ivory()}},
+				core.Text{ContentFunc: func() string { return actor().line }, Style: core.Style{FontSize: 18, TextAlign: core.TextAlignCenter, Color: ivory()}},
 			}},
 			core.Show{When: p.writing.Get, Then: j.scroll, Else: func(cx *core.Scope) core.Node {
-				return dialogueChoices("campus-action-", actor, core.Style{Direction: core.Row, Gap: 10, Wrap: core.Wrap})
+				return dialogueChoices("campus-action-", actor, core.Style{Direction: core.Row, Gap: 12, Wrap: core.Wrap, JustifyContent: core.JustifyCenter})
 			}},
 		}},
 	}}
@@ -196,6 +208,7 @@ func (j *journey) atlas(cx *core.Scope) core.Node {
 		}})
 	}
 	return core.View{TestID: "sky-atlas", Style: core.Style{FlexGrow: 1, Background: core.RGBA(0x091c35, .92), AlignItems: core.AlignCenter, Padding: core.All(18)}, Children: []core.Node{
+		motion.Backdrop("harbor", core.RGBA(0x0d1733, .84), core.RGBA(0x0a1a37, .67), core.RGBA(0x071024, .94)),
 		core.View{Style: core.Style{Direction: core.Row, Width: core.Pct(100), AlignItems: core.AlignCenter, Gap: 14}, Children: []core.Node{
 			ui.Icon(lucide.Compass, 28, amber), ui.Textf(func() string { return locales.CampusMap(cx) }, 23, ui.Semibold, ivory),
 			core.View{Style: core.Style{FlexGrow: 1}}, ui.Textf(j.progress, 13, ui.Medium, mint),

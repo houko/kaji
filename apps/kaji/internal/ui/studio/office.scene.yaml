@@ -1,17 +1,18 @@
 version: 4
 name: Skyport
 environment:
-  ambientIntensity: 0.62
+  ambientIntensity: 0.69
   sky: {kind: gradient, zenith: "#3286dc", horizon: "#afe8ff", ground: "#cee9ff"}
-  ambientColor: "#e2f1ff"
+  ambientColor: "#e3deff"
 layers:
   - name: light
     objects:
       - {id: view, "y": 2.6, posZ: 7.2, rotX: -0.23, camera: {current: true, fov: 52}}
-      - {id: sunlight, rotX: -0.94, rotY: 0.58, light: {kind: directional, color: "#ffefd2", intensity: 1.123, shadows: true}}
-      - {id: bounce, rotX: -0.2, rotY: -2.58, light: {kind: directional, color: "#d9faff", intensity: 1.12}}
+      - {id: sunlight, rotX: -0.82, rotY: -0.69, light: {kind: directional, color: "#ffe9c7", intensity: 1.48, shadows: true, shadow: {maxDistance: 16, softness: 1.1, opacity: 0.68}}}
+      - {id: bounce, rotX: -0.24, rotY: 2.38, light: {kind: directional, color: "#c7e5ff", intensity: 0.78}}
   - name: campus
     objects:
+      - {id: horizon, model: models/horizon.glb, castShadow: "off"}
       - {id: bay, model: models/bay.glb}
       - {id: garden, model: models/garden.glb}
       - {id: star, visible: false, model: models/star.glb}

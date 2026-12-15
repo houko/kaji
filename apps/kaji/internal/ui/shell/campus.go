@@ -412,9 +412,8 @@ func (j *journey) world(cx *core.Scope, journal func(*core.Scope) core.Node) cor
 					if width == 0 {
 						return motion.Portrait(d.guide, min(108, j.bannerHeight()*.75))
 					}
-					size := min(width*.96, (cx.Env().Window().Height-260)/1.4)
-					return core.View{Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gradients: []core.Gradient{core.RadialGradient(core.RGBA(0x9ffaea, .7), core.RGBA(0x9ffaea, .35), core.Transparent, core.Transparent)}}, Children: []core.Node{
-						motion.Miniature("party-"+d.guide, size, 1.4*size),
+					return core.View{Style: core.Style{Width: core.Pct(100), Height: core.Pct(100), Overflow: core.Hidden}, Children: []core.Node{
+						motion.Backdrop("guide-"+d.guide, core.RGBA(0x101931, .42), core.Transparent, core.Transparent, core.RGBA(0x101931, .25), ocean),
 					}}
 				}),
 			}}

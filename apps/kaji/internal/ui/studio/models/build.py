@@ -1,9 +1,11 @@
-"""Rebuild the original Skyport meshes with Python 3 and Kiln. No downloads."""
+"""Rebuild the original Skyport meshes with Python 3, Blender 5.2 and Kiln. Pass --skyport to rebuild only the world and its cast."""
 
 import json
 import math
 import random
+import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -41,6 +43,12 @@ palette = {
     "wine": "692f55",
     "red": "da526b",
     "purple": "8063d4",
+    "bronze": "9b5f42",
+    "vellum": "ffe6bb",
+    "indigo": "272441",
+    "pine": "1d5263",
+    "garnet": "822d49",
+    "brass": "d39d5a",
 }
 for key, value in palette.items():
     (root / (key + ".material.yaml")).write_text(
@@ -84,13 +92,10 @@ def oval(*args, **kw):
     part(*args, shape="sphere", **kw)
 
 
-def joint(name, x, y, z):
-    node = {"id": name, "x": x, "y": y, "posZ": z, "children": []}
-    objects.append(node)
-    return node
-
-
 def export(name, *, inventory=False):
+    if skyport_only and (inventory or name in {"petal", "shadow"}):
+        objects.clear()
+        return
     scene = root / (name + ".scene.yaml")
     scene.write_text(
         json.dumps(
@@ -116,302 +121,77 @@ def export(name, *, inventory=False):
     objects.clear()
 
 
-# Joint origins are at the hips and shoulders. Local forward is +Z.
-def actor(name, hair, fabric, trim):
-    for side, sign in [("L", -1), ("R", 1)]:
-        leg = joint("leg" + side, 0.111 * sign, 0.72, 0)
-        oval("boot", 0, -0.27, 0, 0.185, 0.67, 0.2, parent=leg)
-        part("ink", 0, -0.52, 0, 0.176, 0.195, 0.2, parent=leg)
-        oval("ink", 0, -0.63, 0.036, 0.202, 0.18, 0.3, parent=leg)
-        part(trim, 0, -0.455, 0, 0.182, 0.029, 0.206, parent=leg)
-        arm = joint("arm" + side, 0.242 * sign, 1.15, 0)
-        oval(
-            fabric,
-            sign * 0.045,
-            -0.19,
-            0,
-            0.185,
-            0.52,
-            0.213,
-            rz=0.18 * sign,
-            parent=arm,
-        )
-        oval("skin", sign * 0.087, -0.45, 0.02, 0.126, 0.18, 0.14, parent=arm)
-        part(
-            trim, sign * 0.075, -0.36, 0, 0.16, 0.053, 0.177, rz=0.18 * sign, parent=arm
-        )
-    oval(fabric, 0, 0.948, 0, 0.556, 0.74, 0.365)
-    part(fabric, 0, 0.742, 0, 0.49, 0.224, 0.342)
-    part("ink", 0, 0.827, 0, 0.52, 0.064, 0.375)
-    part("gold", 0, 0.827, 0.199, 0.114, 0.074, 0.029)
-    part(trim, 0, 1, 0.18, 0.035, 0.38, 0.022)
-    for sign in [-1, 1]:
-        part("snow", 0.068 * sign, 1.135, 0.16, 0.094, 0.235, 0.046, rz=-0.44 * sign)
-        part(
-            fabric,
-            0.138 * sign,
-            0.716,
-            -0.18,
-            0.296,
-            0.55,
-            0.068,
-            rx=0.3,
-            rz=0.18 * sign,
-        )
-        part(
-            "gold",
-            0.156 * sign,
-            0.506,
-            -0.247,
-            0.262,
-            0.024,
-            0.07,
-            rx=0.3,
-            rz=0.18 * sign,
-        )
-    oval(trim, 0, 1.246, 0, 0.526, 0.163, 0.43)
-    part(trim, -0.135, 1.055, -0.233, 0.151, 0.49, 0.055, rx=0.31, rz=-0.45)
-    part(trim, 0.064, 1.014, -0.232, 0.137, 0.531, 0.047, rx=0.32, rz=0.13)
-    part("gold", 0, 1.213, -0.239, 0.138, 0.138, 0.037, rz=0.785)
-    part("jade", 0, 1.213, -0.265, 0.081, 0.081, 0.022, rz=0.785)
-    head = joint("head", 0, 1.55, 0)
-
-    def ball(c, x, y, z, w, h, d, **kw):
-        oval(c, x, y, z, w, h, d, parent=head, **kw)
-
-    ball("skin", 0, 0, 0.036, 0.67, 0.623, 0.617)
-    ball(hair, 0, 0.085, -0.072, 0.765, 0.746, 0.681)
-    for sign in [-1, 1]:
-        ball("skin", 0.318 * sign, -0.043, 0.026, 0.102, 0.164, 0.11)
-        ball("ink", 0.133 * sign, -0.012, 0.319, 0.092, 0.154, 0.04)
-        ball(trim, 0.133 * sign, -0.037, 0.336, 0.065, 0.085, 0.022)
-        ball("snow", 0.133 * sign - 0.013, 0.023, 0.343, 0.027, 0.038, 0.016)
-        ball("blush", 0.198 * sign, -0.096, 0.273, 0.078, 0.026, 0.024)
-        ball(hair, 0.306 * sign, 0.087, 0.153, 0.151, 0.48, 0.201, rz=0.16 * sign)
-        part(
-            "gold",
-            0.338 * sign,
-            -0.146,
-            0.138,
-            0.051,
-            0.081,
-            0.051,
-            rz=0.785,
-            parent=head,
-        )
-    ball("wine", 0, -0.126, 0.321, 0.073, 0.013, 0.013)
-    for i in range(-2, 3):
-        ball(
-            hair,
-            i * 0.108,
-            0.236 + 0.03 * abs(i),
-            0.247 - 0.016 * i * i,
-            0.217,
-            0.339,
-            0.19,
-            rz=-0.53 + i * 0.08,
-        )
-    for i in range(-2, 3):
-        ball(
-            hair,
-            i * 0.134,
-            0.048,
-            -0.3 + 0.03 * i * i,
-            0.225,
-            0.57 - 0.037 * abs(i),
-            0.235,
-            rz=-0.25,
-        )
-    ball(hair, 0.062, 0.428, -0.037, 0.078, 0.274, 0.072, rz=-0.92)
-    if name == "ceo":
-        for i in [-1, 0, 1]:
-            part(
-                "gold",
-                i * 0.09,
-                0.312,
-                -0.32,
-                0.064,
-                0.105 if i else 0.155,
-                0.036,
-                rz=-i * 0.32,
-                parent=head,
-            )
-        part("gold", 0, 0.255, -0.318, 0.25, 0.048, 0.036, parent=head)
-    else:
-        ball(hair, -0.238, 0.29, -0.258, 0.317, 0.34, 0.316)
-        ball(trim, -0.293, 0.24, -0.258, 0.306, 0.094, 0.317)
-    export(name)
-
-
-actor("ceo", "hair", "ink", "jade")
-actor("mira", "wine", "snow", "red")
-actor("ken", "ink", "blue", "gold")
-actor("luna", "purple", "snow", "teal")
-actor("scout", "bark", "jade", "gold")
-actor("pilot", "teal", "ink", "rose")
-actor("maker", "gold", "wine", "jade")
-
-# A waterfront company campus, with a floating glass tramway across the bay.
-colors = ["rose", "pink", "plum"]
+# Blender supplies the joint meshes, UV-mapped faces, panoramic sky and terrace. Kiln assembles the district sets and renders all inventory models.
+skyport_only = "--skyport" in sys.argv
+blender = shutil.which("blender") or "/Applications/Blender.app/Contents/MacOS/Blender"
+subprocess.run(
+    [
+        blender,
+        "--background",
+        "--factory-startup",
+        "-t",
+        "3",
+        "--python-exit-code",
+        "1",
+        "--python",
+        str(out / "cast.py"),
+    ],
+    check=True,
+)
 rng = random.Random(38)
-part("sea", 0, -1.3, -21, 110, 1, 90)
-for i in range(24):
-    x = rng.uniform(-42, 42)
-    oval("far", x, -2, -42, rng.uniform(10, 23), rng.uniform(8, 24), 12)
-    oval("hill", x, -2, -33, rng.uniform(7, 15), rng.uniform(5, 13), 9)
-    oval("cloud", x, rng.uniform(6, 11), -33, rng.uniform(5, 13), rng.uniform(1, 3), 6)
-for i in range(-6, 7):
-    x = i * 3.6
-    if abs(i) <= 1:
-        continue
-    h = rng.uniform(3, 11)
-    part("blue", x, h / 2 - 1, -22, 3, h, 3)
-    part("glass", x, h / 2 - 1, -20.45, 2.5, h, 0.14)
-    for k in range(int(h)):
-        part("snow", x, k - 0.4, -20.33, 2.98, 0.086, 0.24)
-    part("stone", x, h - 1, -22, 3.2, 0.36, 3.2)
-part("snow", 0, 1, -14, 53, 0.32, 0.58)
-part("teal", 0, 1.02, -13.67, 53, 0.084, 0.08)
-for i in range(-4, 5):
-    part("shade", i * 6, 0.1, -14, 0.37, 2, 0.38)
-part("stone", 0, -0.23, 0, 21, 0.39, 18)
-for i in range(-4, 5):
-    for j in range(-3, 5):
-        part(
-            "tile" if abs(i) < 3 else "stone", i * 2, -0.046, j * 2, 1.986, 0.09, 1.986
-        )
-for sign in [-1, 1]:
-    part("teal", sign * 4.46, 0.002, 0, 0.084, 0.012, 14)
-    part("snow", sign * 4.59, 0.003, 0, 0.14, 0.012, 14)
-    for i in range(-2, 3):
-        part("steel", sign * 6.87, 3, i * 3, 0.26, 6, 0.32)
-        part("snow", sign * 6.66, 3, i * 3, 0.34, 6, 0.24)
-        part("glass", sign * 7, 2.8, i * 3, 0.1, 5.6, 2.97)
-    part("snow", sign * 6.7, 5.68, 0, 3, 0.32, 15)
-    part("gold", sign * 5.18, 5.61, 0, 0.06, 0.123, 15)
-for i in range(-6, 7):
-    part("steel", i * 1.1, 0.49, -6.6, 0.045, 1, 0.045)
-part("snow", 0, 1, -6.6, 14, 0.09, 0.1)
-part("steel", 0, 0.29, -6.6, 14, 0.044, 0.05)
-# Inlaid navigation rose at the arrival point.
-for radius, color, y in [
-    (2.14, "snow", 0.002),
-    (2.09, "gold", 0.005),
-    (2.055, "blue", 0.009),
-    (1.91, "ice", 0.012),
-    (1.87, "tile", 0.015),
-]:
-    part(color, 0, y, 2.1, radius * 2, 0.004, radius * 2, "cylinder")
-for i in range(32):
-    a = i * math.pi / 16
-    part(
-        "snow",
-        1.985 * math.sin(a),
-        0.017,
-        2.1 + 1.985 * math.cos(a),
-        0.033,
-        0.004,
-        0.115 if i % 4 else 0.25,
-        ry=a,
-    )
-for i in range(8):
-    a = i * math.pi / 4
-    part(
-        "snow",
-        0.76 * math.sin(a),
-        0.019,
-        2.1 + 0.76 * math.cos(a),
-        0.13,
-        0.006,
-        1.22 if i % 2 == 0 else 0.75,
-        ry=a,
-    )
-export("bay")
-
-for sign in [-1, 1]:
-    x = 4.94 * sign
-    part("snow", x, 0.24, -3.27, 2.41, 0.48, 3.8)
-    part("teal", x, 0.35, -3.27, 2.44, 0.061, 3.824)
-    part("moss", x, 0.51, -3.27, 2.32, 0.078, 3.72)
-    part("bark", x, 1.87, -3.6, 0.27, 3, 0.31, "cylinder", rz=0.14 * sign)
-    for i in [-1, 1]:
-        part(
-            "bark",
-            x + i * 0.46,
-            2.36,
-            -3.6,
-            0.21,
-            1.83,
-            0.237,
-            "cylinder",
-            rz=-i * 0.79,
-        )
-    for i in range(16):
-        a = i * 2.4
-        u = math.sqrt(i / 16)
-        oval(
-            rng.choice(colors),
-            x + 1.95 * math.sin(a) * u,
-            4.36 - 1.34 * u + rng.random() * 0.45,
-            -3.6 + math.cos(a) * u * 1.58,
-            2.27,
-            1.59,
-            2.02,
-        )
-    for i in range(17):
-        oval(
-            rng.choice(["leaf", "lime", "moss"]),
-            x + rng.uniform(-0.93, 0.93),
-            0.72,
-            rng.uniform(-4.83, -1.66),
-            0.52,
-            0.95,
-            0.57,
-            rz=rng.uniform(-1, 1),
-        )
-    for j in range(3):
-        z = -0.12 + j * 2.52
-        part("steel", 5.74 * sign, 0.426, z, 1.72, 0.85, 1.81)
-        part("snow", 5.74 * sign, 0.869, z, 1.93, 0.11, 1.98)
-        part("ink", 5.89 * sign, 1.427, z, 0.127, 0.83, 1.4)
-        part("ice", 5.815 * sign, 1.427, z, 0.035, 0.74, 1.31)
-        part("steel", 5.89 * sign, 1, z, 0.137, 0.36, 0.2)
-    for i in range(24):
-        a = i * 2.4
-        x0 = x + 1.69 * math.sin(a)
-        y0 = 3.28 + 0.5 * math.sin(i * 2.28)
-        oval(
-            "pink" if i % 2 else "rose",
-            x0,
-            y0,
-            -2.26 + 0.77 * math.cos(a),
-            0.87,
-            0.64,
-            0.78,
-        )
-    for i in range(17):
-        oval(
-            "snow" if i % 2 else "gold",
-            x + rng.uniform(-1, 1),
-            1 + rng.random() * 0.19,
-            rng.uniform(-4.83, -1.66),
-            0.16,
-            0.168,
-            0.158,
-        )
-export("garden")
 oval("rose", 0, 0, 0, 0.086, 0.023, 0.056)
 export("petal")
+
+
+def inlay(x, y, z, w, h):
+    # Recessed enamel with paired corner lozenges.
+    for s in (-1, 1):
+        part("brass", x + s * w / 2, y, z, 0.046, h, 0.06)
+        part("brass", x, y + s * h / 2, z, w, 0.046, 0.06)
+        for t in (-1, 1):
+            u, v = x + s * w / 2, y + t * h / 2
+            part("gold", u, v, z + 0.045, 0.15, 0.15, 0.05, rz=math.pi / 4)
+            part("pine", u, v, z + 0.077, 0.096, 0.096, 0.025, rz=math.pi / 4)
+            part(
+                "brass",
+                u - s * 0.125,
+                v - t * 0.125,
+                z,
+                0.35,
+                0.025,
+                0.04,
+                rz=-s * t * math.pi / 4,
+            )
+
+
+def finial(x, y, z, radius):
+    for i in range(4):
+        part(
+            "brass" if i % 2 else "gold",
+            x,
+            y,
+            z,
+            radius * 0.15,
+            radius * (1 if i % 2 else 1.75),
+            0.053,
+            rz=math.pi * i / 4,
+        )
+    part("gold", x, y, z + 0.036, radius * 0.69, radius * 0.69, 0.044, rz=math.pi / 4)
+    part("pine", x, y, z + 0.062, radius * 0.52, radius * 0.52, 0.021, rz=math.pi / 4)
+    part("ice", x, y, z + 0.085, radius * 0.31, radius * 0.31, 0.028, rz=math.pi / 4)
+
 
 # Mission stations on the far edge of the terrace.
 for sign in [-1, 1]:
     part("gold", sign * 1.67, 1.13, 0, 0.09, 2.26, 0.095)
     part("steel", sign * 1.67, 0.067, 0, 0.45, 0.134, 0.76)
 part("ink", 0, 1.96, 0, 3.66, 2, 0.14)
-part("snow", 0, 1.96, 0.077, 3.5, 1.84, 0.04)
+part("indigo", 0, 1.96, 0.077, 3.5, 1.84, 0.04)
+inlay(0, 1.96, 0.137, 3.52, 1.85)
+finial(0, 2.96, 0.19, 0.33)
 for i in range(6):
     part(
-        ["gold", "rose", "jade"][i % 3],
+        ["bronze", "garnet", "pine"][i % 3],
         i % 3 * 0.95 - 0.94,
         1.6 + i // 3 * 0.71,
         0.13,
@@ -419,6 +199,16 @@ for i in range(6):
         0.51,
         0.02,
         rz=0.075 * (-1) ** i,
+    )
+    part(
+        "brass",
+        i % 3 * 0.95 - 0.94,
+        1.793 + i // 3 * 0.71,
+        0.16,
+        0.08,
+        0.08,
+        0.031,
+        rz=0.785,
     )
     for k in range(2):
         part(
@@ -437,6 +227,8 @@ for sign in [-1, 1]:
         part("ink", sign * 1.94, 0.24 + k * 0.301, 0.421, 0.78, 0.24, 0.025)
         part("jade", sign * 1.94, 0.24 + k * 0.301, 0.446, 0.56, 0.024, 0.018)
 part("ink", 0, 1.86, 0, 3, 1.82, 0.18)
+inlay(0, 1.86, 0.129, 2.9, 1.72)
+finial(0, 2.78, 0.17, 0.24)
 for k in range(8):
     part(
         ["ice", "jade", "gold"][k % 3],
@@ -450,10 +242,13 @@ for k in range(8):
 export("engineering")
 part("steel", 0, 0.192, 0, 3.4, 0.384, 3.4, "cylinder")
 part("jade", 0, 0.413, 0, 3.1, 0.07, 3.1, "cylinder")
-oval("snow", 0, 2.23, 0, 1.61, 3.87, 1.61)
-oval("red", 0, 3.59, 0, 1.21, 1.33, 1.21)
+oval("vellum", 0, 2.23, 0, 1.61, 3.87, 1.61)
+oval("pine", 0, 3.59, 0, 1.21, 1.33, 1.21)
+for y, r in [(1.34, 1.46), (1.45, 1.5), (3.16, 1.44), (3.26, 1.39)]:
+    part("brass", 0, y, 0, r, 0.059, r, "cylinder")
+finial(0, 1.901, 0.812, 0.31)
 for sign in [-1, 1]:
-    oval("red", sign * 0.766, 1.25, 0, 0.64, 1.81, 0.59, rz=sign * 0.41)
+    oval("pine", sign * 0.766, 1.25, 0, 0.64, 1.81, 0.59, rz=sign * 0.41)
 oval("ink", 0, 2.58, 0.732, 0.83, 0.83, 0.23)
 oval("ice", 0, 2.58, 0.812, 0.67, 0.67, 0.17)
 export("launch")
@@ -466,7 +261,11 @@ export("shadow")
 def pillar(x, z, c="snow", height=4.6):
     part(c, x, height / 2, z, 0.36, height, 0.36, "cylinder")
     for y in [0.19, height - 0.19]:
-        part("gold", x, y, z, 0.51, 0.16, 0.51, "cylinder")
+        part("brass", x, y, z, 0.51, 0.16, 0.51, "cylinder")
+        for dy in [-0.127, 0.127]:
+            part("gold", x, y + dy, z, 0.416, 0.048, 0.416, "cylinder")
+    part("brass", x, height / 2, z + 0.18, 0.023, height - 0.54, 0.022)
+    finial(x, height - 0.48, z + 0.21, 0.197)
 
 
 def arc(x, y, z, radius, color, thick=0.09, steps=36):
@@ -497,37 +296,79 @@ def banner(x, z, color):
     part("snow", x, 3.71, z + 0.29, 0.24, 0.24, 0.034, rz=0.785)
 
 
-# The transit hub's star gate and compass.
+# A suspended brass astrolabe. Leave the sightline through the centre open to the sky.
 for sign in (-1, 1):
-    banner(sign * 3.29, 0.41, "teal")
-    for j in range(3):
+    pillar(sign * 3.37, 0, "stone", 4.25)
+    for j in range(4):
+        height = 1.7 - j * 0.33
+        part("snow", sign * (2.46 + j * 0.17), height / 2, 0, 0.16, height, 0.33)
+        part("gold", sign * (2.46 + j * 0.17), height, 0, 0.17, 0.063, 0.39)
+    part("gold", sign * 3.37, 4.29, 0, 0.22, 0.49, 0.22, rz=0.785)
+    part("teal", sign * 3.37, 3.26, 0.26, 0.32, 1.96, 0.04)
+for radius, c, thick in [
+    (2.38, "steel", 0.094),
+    (2.32, "gold", 0.042),
+    (2.24, "snow", 0.028),
+    (1.97, "gold", 0.024),
+]:
+    arc(0, 2.42, 0, radius, c, thick, 72)
+for i in range(48):
+    a = i * math.pi / 24
+    part(
+        "gold",
+        2.139 * math.sin(a),
+        2.42 + 2.139 * math.cos(a),
+        0.06,
+        0.027,
+        0.214 if i % 4 == 0 else 0.083,
+        0.06,
+        rz=-a,
+    )
+    if i % 6 == 0:
         part(
-            "snow",
-            sign * (2.3 + j * 0.23),
-            1.3 - j * 0.29,
-            0,
-            0.22,
-            2.6 - j * 0.58,
-            0.83,
+            "gold",
+            2.34 * math.sin(a),
+            2.42 + 2.34 * math.cos(a),
+            0.14,
+            0.19,
+            0.19,
+            0.072,
+            rz=0.785,
         )
-for k, c in enumerate(["steel", "gold", "snow"]):
-    arc(0, 2.44, 0, 2.37 - k * 0.18, c, 0.17)
+        part(
+            "teal",
+            2.34 * math.sin(a),
+            2.42 + 2.34 * math.cos(a),
+            0.185,
+            0.126,
+            0.126,
+            0.05,
+            rz=0.785,
+        )
 for i in range(8):
     a = i * math.pi / 4
     part(
         "gold",
-        1.84 * math.sin(a),
-        2.44 + 1.84 * math.cos(a),
-        0.1,
-        0.18,
-        0.18,
-        0.27,
-        rz=0.785,
+        0.28 * math.sin(a),
+        3.44 + 0.28 * math.cos(a),
+        0.06,
+        0.056,
+        0.78 if i % 2 == 0 else 0.34,
+        0.064,
+        rz=-a,
     )
-for angle in [0, math.pi / 2]:
-    part("gold", 0, 2.65, 0.04, 0.26, 2.3, 0.26, rz=angle)
-part("gold", 0, 2.65, 0.21, 0.94, 0.94, 0.14, rz=0.785)
-part("jade", 0, 2.65, 0.3, 0.63, 0.63, 0.13, rz=0.785)
+arc(0, 3.44, 0, 0.47, "brass", 0.021, 48)
+arc(0, 3.44, 0, 0.51, "gold", 0.012, 48)
+for sign in [-1, 1]:
+    for i in range(3):
+        x = sign * (1.22 + i * 0.29)
+        y = 2.42 + math.sqrt(1.97**2 - x**2)
+        length = 0.65 - i * 0.18
+        part("brass", x, y - length / 2, 0, 0.015, length, 0.013)
+        finial(x, y - length, 0.02, 0.136 - 0.017 * i)
+part("gold", 0, 3.44, 0.12, 0.383, 0.383, 0.08, rz=0.785)
+part("jade", 0, 3.44, 0.17, 0.302, 0.302, 0.068, rz=0.785)
+part("snow", 0, 3.44, 0.21, 0.105, 0.105, 0.033, rz=0.785)
 export("plaza")
 
 # Observatory for planning and checking work across the fleet.
@@ -535,6 +376,8 @@ for sign in [-1, 1]:
     banner(sign * 3.6, 1.5, "blue")
 part("steel", 0, 1.91, -0.23, 6.5, 3.8, 0.32)
 part("ink", 0, 1.91, 0, 6.15, 3.47, 0.23)
+inlay(0, 1.91, 0.158, 6.13, 3.49)
+finial(0, 3.78, 0.244, 0.427)
 for i in range(12):
     part("blue", -2.74 + i * 0.49, 1.9, 0.122, 0.009, 3.4, 0.016)
 for i in range(7):
@@ -545,13 +388,26 @@ for i in range(8):
     x = math.sin(2.39 * i) * 2.65
     y = 2 + 1.17 * math.cos(1.72 * i)
     oval("gold" if i % 3 else "red", x, y, 0.32, 0.18, 0.18, 0.14)
-part("jade", 0, 2, 0.26, 0.14, 2.74, 0.12, rz=0.62)
+part("brass", 0, 2, 0.26, 0.049, 2.74, 0.12, rz=0.62)
+for j in range(56):
+    a = j * math.tau / 56
+    part(
+        "gold",
+        1.52 * math.sin(a),
+        2 + 1.52 * math.cos(a),
+        0.27,
+        0.016,
+        0.155 if j % 7 == 0 else 0.062,
+        0.028,
+        rz=-a,
+    )
 export("observatory")
 
 # The archive stacks hold repository folios and a rolling ladder.
 for shelf in range(-1, 2):
     x = shelf * 2.3
-    part("bark", x, 2, -0.45, 2.29, 4, 0.25)
+    part("indigo", x, 2, -0.45, 2.29, 4, 0.25)
+    finial(x, 3.94, 0.51, 0.291)
     for i in range(6):
         y = 0.3 + i * 0.69
         part("ink", x, y, 0, 2.29, 0.093, 0.8)
@@ -561,14 +417,18 @@ for shelf in range(-1, 2):
         for j in range(8):
             h = rng.uniform(0.36, 0.58)
             part(
-                rng.choice(["rose", "teal", "gold", "blue", "snow", "jade", "purple"]),
+                rng.choice(
+                    ["garnet", "pine", "bark", "indigo", "vellum", "steel", "wine"]
+                ),
                 x - 0.86 + j * 0.246,
                 y + 0.05 + h / 2,
                 0.09,
-                0.218,
+                0.226,
                 h,
                 0.49,
             )
+            for dy in [0.1, h - 0.012]:
+                part("brass", x - 0.86 + j * 0.246, y + dy, 0.34, 0.203, 0.025, 0.022)
 for x in [-3.4, -1.15, 1.15, 3.4]:
     pillar(x, 0.45, "bark", 4)
 for x in [1.69, 2.58]:
@@ -582,23 +442,43 @@ for sign in (-1, 1):
     pillar(sign * 2.74, 0, "wine", 3.96)
     part("wine", sign * 1.49, 4.33, 0, 3.46, 0.31, 0.88, rz=-sign * 0.31)
     part("gold", sign * 1.49, 4.19, 0.48, 3.6, 0.06, 0.05, rz=-sign * 0.31)
-    part("wine", sign * 2.7, 1.18, 1.36, 1.45, 2.36, 0.83)
-    for i in range(3):
-        part("gold", sign * 2.7, 0.35 + i * 0.76, 1.82, 1.23, 0.1, 0.04)
+    part("indigo", sign * 2.7, 1.18, 1.36, 1.45, 2.36, 0.83)
+    inlay(sign * 2.7, 1.18, 1.80, 1.32, 2.26)
+    finial(sign * 2.7, 1.32, 1.84, 0.6)
+    for i in range(2):
+        arc(sign * 2.7, 1.32, 1.802, 0.44 + i * 0.094, "brass", 0.019)
     for j in range(5):
         x = sign * (0.36 + j * 0.55)
         y = 3.3 - 0.36 * math.sin(j * 1.9)
         part("gold", x, 4, 0, 0.022, 2, 0.025)
-        oval("gold" if j % 2 else "rose", x, y, 0.1, 0.42, 0.64, 0.42)
+        oval("vellum" if j % 2 else "garnet", x, y, 0.1, 0.34, 0.59, 0.34)
+        for dy in (-0.207, 0.207):
+            part("brass", x, y + dy, 0.1, 0.271, 0.048, 0.271, "cylinder")
+        finial(x, y, 0.267, 0.14)
         part("wine", x, y - 0.31, 0.1, 0.22, 0.1, 0.22, "cylinder")
         part("gold", x, y - 0.49, 0.1, 0.055, 0.32, 0.05)
-part("plum", 0, 3.84, 0, 6.65, 0.2, 0.58)
+part("wine", 0, 3.84, 0, 6.65, 0.2, 0.58)
+part("brass", 0, 3.91, 0.31, 6.75, 0.042, 0.03)
+finial(0, 4.1, 0.48, 0.454)
 export("guild")
 
 # Clockwork mill with selectable schedules and workflows.
 for x, y, r in [(-2, 2.68, 1.07), (1.9, 1.6, 1.38), (-0.19, 1.42, 0.88)]:
     part("steel", x, y, 0, 2 * r, 0.18, 2 * r, "cylinder", rx=math.pi / 2)
-    arc(x, y, 0.16, r * 0.85, "gold")
+    arc(x, y, 0.16, r * 0.91, "brass", 0.054, 48)
+    arc(x, y, 0.16, r * 0.65, "gold", 0.021, 48)
+    for k in range(48):
+        a = math.tau * k / 48
+        part(
+            "vellum",
+            x + r * 0.78 * math.sin(a),
+            y + r * 0.78 * math.cos(a),
+            0.18,
+            0.026,
+            r * (0.17 if k % 4 == 0 else 0.06),
+            0.05,
+            rz=-a,
+        )
     for k in range(12):
         a = math.tau * k / 12
         part(
@@ -627,11 +507,15 @@ for sign in (-1, 1):
         x = sign * (1.92 + i * 0.59)
         h = 2.85 + math.cos(i * 2.3)
         part("steel", x, h / 2, 0, 0.47, h, 0.56)
+        part("brass", x, h, 0, 0.58, 0.09, 0.63)
+        finial(x, h + 0.166, 0, 0.24)
         for k in range(6):
             part("jade", x, h - 0.22 - k * 0.24, 0.29, 0.32, 0.084, 0.036)
 arc(0, 2.48, 0, 1.42, "teal", 0.14)
 arc(0, 2.48, 0.08, 1.17, "gold", 0.052)
-oval("glass", 0, 2.48, 0, 1.83, 1.83, 1.83)
+oval("pine", 0, 2.48, 0, 1.83, 1.83, 1.83)
+arc(0, 2.48, 0.75, 0.669, "brass", 0.031)
+finial(0, 2.48, 0.96, 0.65)
 for i in range(5):
     a = i * math.tau / 5
     oval("snow", 1.42 * math.cos(a), 2.48 + 1.42 * math.sin(a), 0.16, 0.27, 0.27, 0.27)
@@ -643,7 +527,9 @@ for i in range(2):
     x = -1.42 + i * 2.84
     part("steel", x, 1.51, 0, 0.156, 3, 0.17)
     part("ink", x, 2.59, 0.06, 2.77, 1.96, 0.22)
-    part("blue" if i else "teal", x, 2.59, 0.176, 2.55, 1.75, 0.035)
+    part("indigo" if i else "pine", x, 2.59, 0.176, 2.55, 1.75, 0.035)
+    inlay(x, 2.59, 0.202, 2.59, 1.82)
+    finial(x, 3.56, 0.248, 0.267)
     for k in range(7):
         part(
             "snow" if k % 2 else "gold",
@@ -651,7 +537,7 @@ for i in range(2):
             3.24 - k * 0.216,
             0.22,
             1.05 + 0.25 * math.sin(k),
-            0.064,
+            0.034,
             0.038,
         )
 part("bark", 0, 1.23, 0.15, 6.6, 0.21, 1.4)
@@ -659,39 +545,6 @@ for sign in [-1, 1]:
     part("steel", sign * 2.6, 0.6, 0.1, 0.53, 1.2, 0.97)
     banner(sign * 3.69, 1.54, "plum")
 export("atelier")
-
-# A compass star suspended between two brass crowns, collected by walking.
-for i in range(8):
-    a = i * math.tau / 8
-    for y in [-0.38, 0.38]:
-        part(
-            "gold", 0.23 * math.cos(a), y, 0.23 * math.sin(a), 0.068, 0.043, 0.18, ry=-a
-        )
-    oval(
-        "snow",
-        0.36 * math.cos(a),
-        0.14 * math.sin(a * 2),
-        0.36 * math.sin(a),
-        0.043,
-        0.043,
-        0.043,
-    )
-for a in [0, math.pi / 2]:
-    part("gold", 0, 0, 0, 0.422, 0.422, 0.095, ry=a, rz=math.pi / 4)
-    part("jade", 0, 0, 0, 0.305, 0.305, 0.13, ry=a, rz=math.pi / 4)
-    part("snow", 0, 0, 0, 0.144, 0.144, 0.172, ry=a, rz=math.pi / 4)
-export("star")
-
-# The last star hatches into a winged sky spirit.
-oval("snow", 0, 0, 0, 0.5, 0.45, 0.44)
-for sign in [-1, 1]:
-    oval("jade", 0.26 * sign, 0.035, 0, 0.17, 0.38, 0.1, rz=-0.88 * sign)
-    oval("ink", 0.083 * sign, 0, 0.2, 0.048, 0.086, 0.034)
-    oval("blush", 0.128 * sign, -0.047, 0.182, 0.052, 0.024, 0.029)
-    part("gold", 0.09 * sign, 0.23, 0, 0.072, 0.154, 0.086, rz=-0.4 * sign)
-part("gold", 0, 0.22, 0, 0.26, 0.075, 0.2)
-part("teal", 0, 0.28, 0, 0.096, 0.096, 0.096, rz=0.785)
-export("spirit")
 
 # The radio has no 3D renderer. Bake original portraits and equipment from the same material library for both the phone and the desktop inventory.
 thumbnails = out.parent.parent / "motion" / "art"
@@ -718,16 +571,6 @@ def render(name, model, *camera, size="192x192"):
         check=True,
     )
 
-
-for person in ["ceo", "mira", "ken", "luna", "pilot", "maker", "scout"]:
-    render(
-        person,
-        out / (person + ".glb"),
-        "-cam-pos",
-        "0.28,1.55,1.94",
-        "-look-at",
-        "0,1.49,0",
-    )
 
 for person in ["pilot", "maker", "scout", "mira", "ken", "luna"]:
     render(

@@ -9,7 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-//go:embed art/*.png
+//go:embed art/*.png art/*.jpg
 var art embed.FS
 
 var miniatureData = sync.OnceValue(func() map[string][]byte {
@@ -23,18 +23,24 @@ var miniatureData = sync.OnceValue(func() map[string][]byte {
 		if err != nil {
 			panic(err)
 		}
-		images[strings.TrimSuffix(entry.Name(), ".png")] = data
+		name, _, _ := strings.Cut(entry.Name(), ".")
+		images[name] = data
 	}
 	return images
 })
 
-// Miniature uses a Kiln render, so showing an inventory or a radio transmission never allocates a second 3D scene. All names come from the built-in roster.
+// Artwork also supplies the software map with the same portraits as the 3D cast.
+func Artwork(name string) core.ImageSource {
+	return core.ImageSource{Data: miniatureData()[strings.ToLower(name)]}
+}
+
+// Miniature shares the illustrated cast and Kiln renders, so showing an inventory or a radio transmission never allocates a second 3D scene. All names come from the built-in roster.
 func Miniature(name string, width, height core.Points) core.Node {
-	data := miniatureData()[strings.ToLower(name)]
-	if data == nil {
+	source := Artwork(name)
+	if source.Data == nil {
 		return core.View{}
 	}
-	return core.Image{Source: core.ImageSource{Data: data}, ResizeMode: core.Contain, Style: core.Style{Width: core.Pt(width), Height: core.Pt(height), FlexShrink: core.NoShrink, PointerEvents: core.PointerEventsNone}}
+	return core.Image{Source: source, ResizeMode: core.Contain, Style: core.Style{Width: core.Pt(width), Height: core.Pt(height), FlexShrink: core.NoShrink, PointerEvents: core.PointerEventsNone}}
 }
 
 func Portrait(name string, size core.Points) core.Node {
@@ -50,4 +56,13 @@ func Plaque(name string, heading, detail func() string) core.Node {
 			core.Text{ContentFunc: detail, Style: core.Style{FontSize: 13, Color: core.RGB(0xfff7e1)}},
 		}},
 	}}
+}
+
+// Backdrop fills its container without taking gestures away from the controls above it.
+func Backdrop(name string, stops ...core.Color) core.Node {
+	fill := core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Width: core.Pct(100), Height: core.Pct(100), PointerEvents: core.PointerEventsNone}
+	return core.Group{
+		core.Image{Source: Artwork(name), ResizeMode: core.Cover, Style: fill},
+		core.View{Style: fill.Merge(core.Style{Gradients: []core.Gradient{core.LinearGradient(180, stops...)}})},
+	}
 }

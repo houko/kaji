@@ -170,6 +170,7 @@ func (j *journey) fieldRadio(cx *core.Scope) core.Node {
 	channel := func() location { return place(j.here.Get()) }
 	guide := func() visitor { return j.guide(channel()) }
 	return core.View{TestID: "field-radio", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Background: ocean, Padding: core.Symmetric(12, 16), Gap: 14}, Children: []core.Node{
+		motion.Backdrop("harbor", core.RGBA(0x09132a, .85), core.RGBA(0x10233f, .48), core.RGBA(0x0b152e, .88), ocean),
 		motion.Sky(mint), core.View{TestID: "campus-ribbon", Style: core.Style{Direction: core.Row, Gap: 12, AlignItems: core.AlignCenter}, Children: []core.Node{
 			motion.Crest(lucide.Radio, 46, func() bool { return a.ConnStatus.Get() == "connected" }),
 			core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, Children: []core.Node{
@@ -185,13 +186,16 @@ func (j *journey) fieldRadio(cx *core.Scope) core.Node {
 					core.View{Style: core.Style{FlexGrow: 1}},
 					ui.Textf(func() string { return locales.StudioHistory(cx) + "   " + strconv.Itoa(len(p.game.Items())) }, 13, ui.Medium, mint),
 				}},
-				j.hotbar(cx), core.View{TestID: "radio-transmission", Style: core.Style{CornerRadius: 17, Gap: 12, Padding: core.All(18), BorderWidth: 1, BorderColor: core.RGB(0xa7936a), Background: core.RGBA(0x172e4b, .92)}, Children: []core.Node{
-					motion.Trim(),
+				j.hotbar(cx), core.View{TestID: "radio-transmission", Style: core.Style{CornerRadius: 12, Overflow: core.Hidden, Gap: 12, Padding: core.All(18), BorderWidth: 1, BorderColor: core.RGB(0xd7b377), Background: core.RGBA(0x111c34, .95)}, Children: []core.Node{
 					core.Dynamic(func(cx *core.Scope) core.Node {
-						return core.View{Style: core.Style{Direction: core.Row, Gap: 11, AlignItems: core.AlignCenter}, Children: []core.Node{motion.Portrait(channel().guide, 72), core.View{Style: core.Style{Gap: 3, FlexShrink: core.Shrink(1)}, Children: []core.Node{
-							ui.Textf(func() string { return channel().title(cx) }, 12, ui.Medium, mint), ui.Textf(func() string { return guide().name }, 18, ui.Semibold, amber),
-						}}, core.View{Style: core.Style{FlexGrow: 1}}, motion.Miniature(channel().room, 98, 76)}}
+						return core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Height: core.Pt(min(272, cx.Env().Window().Height*.32)), Overflow: core.Hidden, PointerEvents: core.PointerEventsNone}, Children: []core.Node{
+							motion.Backdrop(channel().guide, core.Transparent, core.Transparent, core.RGBA(0x111c34, .23), core.RGB(0x111c34)),
+						}}
 					}),
+					motion.Trim(),
+					core.View{Style: core.Style{Gap: 4}, StyleFunc: func() core.Style { return core.Style{Margin: core.Edges{Top: min(213, cx.Env().Window().Height*.25)}} }, Children: []core.Node{
+						ui.Textf(func() string { return channel().title(cx) }, 13, ui.Medium, mint), ui.Textf(func() string { return guide().name }, 23, ui.Semibold, amber),
+					}},
 					core.Text{ContentFunc: func() string { return guide().line }, Style: core.Style{FontSize: 15, Color: ivory()}},
 				}},
 				core.Show{When: p.writing.Get, Then: j.scroll, Else: func(cx *core.Scope) core.Node {
