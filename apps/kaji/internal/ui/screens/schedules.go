@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -715,7 +715,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 										When: func() bool { return len(app.Schedules.Get()) == 0 && !showForm.Get() },
 										Then: func(cx *core.Scope) core.Node {
 											// The header's New schedule button is the empty state's action.
-											return centeredEmpty(cx, lucide.Clock, func() string { return locales.SchedulesEmpty(cx) }, nil)
+											return centeredEmpty(cx, "mill", func() string { return locales.SchedulesEmpty(cx) }, nil)
 										},
 										Else: func(cx *core.Scope) core.Node {
 											return core.View{

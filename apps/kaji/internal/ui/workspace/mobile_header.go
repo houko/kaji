@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -9,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
@@ -120,7 +120,7 @@ func mobileMoreMenu(cx *core.Scope, app *state.AppState, paneMeta func(state.Pan
 		pane(state.PaneScripts),
 		ui.MenuSeparator{},
 	}
-	return ui.Menu{
+	return motion.Menu{
 		TestID:       "ws-mobile-more",
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },

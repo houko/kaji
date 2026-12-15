@@ -129,7 +129,7 @@ func moreMenu(cx *core.Scope, app *state.AppState, narrow func() bool, dismiss f
 		}}
 	}
 	label := func() string { return locales.NavMore(cx) }
-	menu := ui.Menu{
+	menu := motion.Menu{
 		TestID:       "nav-more",
 		LabelFunc:    label,
 		Open:         open.Get,
@@ -193,7 +193,7 @@ func hostSwitcher(cx *core.Scope, app *state.AppState) core.Node {
 			run()
 		}
 	}
-	return ui.Menu{
+	return motion.Menu{
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		TestID:       "btn-host-status",

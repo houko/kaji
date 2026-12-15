@@ -2,7 +2,6 @@ package modals
 
 import (
 	"context"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 	"time"
 
@@ -12,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	qrcode "github.com/skip2/go-qrcode"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
@@ -404,7 +404,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return state.SSHHostsSupported() },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Tabs[string]{
+							return motion.Tabs[string]{
 								TestID:    "add-host-method",
 								LabelFunc: func() string { return locales.HostAdd(cx) },
 								Equal:     true,

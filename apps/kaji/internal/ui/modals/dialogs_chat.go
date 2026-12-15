@@ -3,7 +3,6 @@ package modals
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"path/filepath"
 	"strings"
 
@@ -13,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	uidiff "github.com/nsgo-dev/nsgo/ui/diff"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
 

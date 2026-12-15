@@ -280,7 +280,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	}
 	picker := func(id string, icon func() *core.SVG, label func() string, items []core.Node) core.Node {
 		open := core.NewSignal(cx, false)
-		return ui.Menu{TestID: id, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) }, LabelFunc: label,
+		return motion.Menu{TestID: id, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) }, LabelFunc: label,
 			Trigger: ui.Button{Icon: icon, TextFunc: label, Variant: ui.ButtonOutline, Size: ui.SizeSmall}, Children: items}
 	}
 	newLead := func(id string) { choseRoom = true; lead.Set(id); selected.Set(0); milestone.Set("") }

@@ -2,7 +2,6 @@ package screens
 
 import (
 	"context"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 	"time"
 
@@ -10,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/secretsview"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
@@ -162,7 +162,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 													core.View{
 														Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(640), Gap: 16},
 														Children: []core.Node{
-															centeredEmpty(cx, lucide.FolderGit2, func() string { return locales.ProjectsEmpty(cx) },
+															centeredEmpty(cx, "archive", func() string { return locales.ProjectsEmpty(cx) },
 																motion.Action{
 																	TestID:   "projects-empty-add",
 																	TextFunc: func() string { return locales.ProjectsAdd(cx) },

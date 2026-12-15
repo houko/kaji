@@ -48,7 +48,7 @@ func AutomationsScreen(cx *core.Scope, app *state.AppState) core.Node {
 func screenTabs(cx *core.Scope, testID string, options func() []ui.Option[string], tab *core.Signal[string], trailing core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	children := []core.Node{
-		ui.Tabs[string]{TestID: testID, OptionsFunc: options, Value: tab.Get, OnChange: tab.Set},
+		motion.Tabs[string]{TestID: testID, OptionsFunc: options, Value: tab.Get, OnChange: tab.Set},
 	}
 	if trailing != nil {
 		children = append(children, trailing)
@@ -96,7 +96,7 @@ func projectsArchived(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{
 		When: func() bool { return len(archived.Get()) == 0 },
 		Then: func(cx *core.Scope) core.Node {
-			return centeredEmpty(cx, lucide.Archive, func() string { return locales.ProjectsArchivedEmpty(cx) }, nil)
+			return centeredEmpty(cx, "archive", func() string { return locales.ProjectsArchivedEmpty(cx) }, nil)
 		},
 		Else: func(cx *core.Scope) core.Node {
 			return core.Scroll{

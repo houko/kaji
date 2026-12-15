@@ -2,7 +2,6 @@ package modals
 
 import (
 	"context"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -164,7 +164,7 @@ func mcpClientDialog(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 				modalField(cx, func() string { return locales.AccessMCPExpiry(cx) }, "",
-					ui.Tabs[int]{
+					motion.Tabs[int]{
 						TestID:    "mcp-client-days",
 						LabelFunc: func() string { return locales.AccessMCPExpiry(cx) },
 						Equal:     true,

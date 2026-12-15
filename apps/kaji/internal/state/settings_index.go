@@ -281,18 +281,27 @@ func (s *AppState) OpenSetting(id string) {
 	s.ActiveNav.Set(NavSettings)
 }
 
-// highlightSetting marks the setting row of id until settingHighlightTime passes or another is marked; the app's clock times it.
+// Keep the target pending while the host loads its rows. Selecting the same visible row restarts the timer.
 func (s *AppState) highlightSetting(id string) {
+	visible := s.stopSettingHighlight != nil && s.SettingsHighlight.GetUntracked() == id
 	if s.stopSettingHighlight != nil {
 		s.stopSettingHighlight()
 		s.stopSettingHighlight = nil
 	}
 	s.SettingsHighlight.Set(id)
-	if id == "" {
+	if visible {
+		s.SettingVisible(id)
+	}
+}
+
+// SettingVisible starts the highlight interval after layout. A stale measurement cannot expire a newer destination.
+func (s *AppState) SettingVisible(id string) {
+	if id == "" || s.SettingsHighlight.GetUntracked() != id || s.stopSettingHighlight != nil {
 		return
 	}
 	s.stopSettingHighlight = s.Scope.AfterFunc(settingHighlightTime, func() {
 		if s.SettingsHighlight.GetUntracked() == id {
+			s.stopSettingHighlight = nil
 			s.SettingsHighlight.Set("")
 		}
 	})

@@ -17,14 +17,10 @@ func TabSelected(t *testing.T, app *nsgotest.App, tab string) {
 	app.WaitUntil(3*time.Second, func() bool { return app.Find(MobileTabSelector(i)).Props.Selected })
 }
 
-// MobileTabSelector names tab i of the phone's tab bar as headless tests draw it (ui.TabShell, whose tabs carry no TestID: https://github.com/nsgo-dev/nsgo/issues/3226).
+// MobileTabSelector names tab i of the phone's tab bar in the field radio.
 func MobileTabSelector(i int) string { return "id:tab-bar >> role:tab >> nth=" + strconv.Itoa(i) }
 
-// PressMobileTab picks tab i of the phone's tab bar: the system bar on an iOS or Android target, the drawn one headless.
+// PressMobileTab picks tab i of the phone's tab bar using the same controls on all targets.
 func PressMobileTab(app *nsgotest.App, i int) {
-	if app.FindMounted("id:tab-bar").Kind == nsgotest.KindNative {
-		app.SelectTab("id:tab-bar", i)
-		return
-	}
 	app.Press(MobileTabSelector(i))
 }

@@ -7,8 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-// The same enamel and compass engraving is used on handheld equipment,
-// station panels and confirmation prompts. Artwork never takes a hit or focus.
+// The same enamel and compass engraving is used on handheld equipment, station panels and confirmation prompts. Artwork never takes a hit or focus.
 func Gilt() core.Color { return core.RGB(0xffda90) }
 func Deep() core.Color { return core.RGB(0x102039) }
 
@@ -20,19 +19,16 @@ func diamond(d *core.Drawing, x, y, r float32, c core.Color) {
 	d.Save().Translate(x, y).Rotate(math.Pi/4).SetFillColor(c).FillRect(-r, -r, 2*r, 2*r).Restore()
 }
 
-// Sky paints the distant star field under transparent controls. Positions
-// are deterministic so scrolling, edits and native repaints never cause flicker.
+// Sky paints the distant star field under transparent controls. Positions are deterministic so scrolling, edits and native repaints never cause flicker.
 func Sky(tint func() core.Color) core.Node {
-	return core.Canvas{Style: fillCanvas(), Draw: func(d *core.Drawing, s core.Size) {
+	return core.Canvas{Style: fillCanvas(), StyleFunc: func() core.Style {
+		return core.Style{Gradients: []core.Gradient{core.LinearGradient(214, ui.Alpha(tint(), .12), core.Transparent, core.RGBA(0x5ca6b9, .08))}}
+	}, Draw: func(d *core.Drawing, s core.Size) {
 		w, h := float32(s.Width), float32(s.Height)
 		if w < 1 || h < 1 {
 			return
 		}
 		color := tint()
-		for i := 0; i < 28; i++ {
-			r := min(w, h) * (.16 + float32(i)*.028)
-			d.SetFillColor(ui.Alpha(color, .008)).BeginPath().Arc(w*.78, h*.1, r, 0, 2*math.Pi, false).Fill()
-		}
 		for i := 1; i <= int(w*h/4400)+9; i++ {
 			x, y := float32((i*631)%997)/997*w, float32((i*271+i*i)%983)/983*h
 			if i%9 == 0 {
@@ -99,8 +95,7 @@ func Trim() core.Node {
 	}}
 }
 
-// Use NSGo for focus trapping, dismissal, keyboard handling, safe areas and
-// destructive actions. The game frame only owns paint and ornament.
+// Use NSGo for focus trapping, dismissal, keyboard handling, safe areas and destructive actions. The game frame only owns paint and ornament.
 type Dialog ui.Dialog
 type Sheet ui.Sheet
 type AlertDialog ui.AlertDialog
@@ -108,7 +103,7 @@ type CommandDialog ui.CommandDialog
 type FormSection ui.FormSection
 
 func frame(s core.Style) core.Style {
-	return core.Style{CornerRadius: 18, BorderWidth: 1, BorderColor: core.RGB(0xbea576), Overflow: core.Hidden}.Merge(s)
+	return core.Style{CornerRadius: 18, Gradients: []core.Gradient{core.LinearGradient(145, core.RGBA(0x73cecb, .13), core.Transparent, core.RGBA(0xf5b950, .05))}, BorderWidth: 1, BorderColor: core.RGB(0xbea576), Overflow: core.Hidden}.Merge(s)
 }
 func (d Dialog) Render(cx *core.Scope) core.Node {
 	d.Style = frame(d.Style)
@@ -128,8 +123,11 @@ func (d Sheet) Render(cx *core.Scope) core.Node {
 	return ui.Sheet(d)
 }
 func (d AlertDialog) Render(cx *core.Scope) core.Node {
-	d.Style = frame(d.Style)
-	return ui.AlertDialog(d)
+	node := ui.AlertDialog(d).Render(cx)
+	if dialog, ok := node.(ui.Dialog); ok {
+		return Dialog(dialog)
+	}
+	return node
 }
 func (d CommandDialog) Render(cx *core.Scope) core.Node {
 	d.Style = frame(d.Style)
@@ -139,15 +137,14 @@ func (s FormSection) Render(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	own := s.CardStyleFunc
 	s.CardStyleFunc = func() core.Style {
-		st := core.Style{Background: colors.Inset(), BorderWidth: 1, BorderColor: colors.Border(), CornerRadius: 12}
+		st := core.Style{Background: colors.Inset(), BorderWidth: 1, BorderColor: colors.Border(), CornerRadius: 12}.Merge(s.CardStyle)
 		if own != nil {
 			st = st.Merge(own())
 		}
 		return st
 	}
 	section := ui.FormSection(s)
-	// Render section headings as a divider with the same gold lozenge as
-	// dialogue choices. Preserve the heading's actual accessible title.
+	// Render section headings as a divider with the same gold lozenge as dialogue choices. Preserve the heading's actual accessible title.
 	if s.Title == "" && s.TitleFunc == nil {
 		return ui.FormSection(s)
 	}
@@ -160,7 +157,8 @@ func (s FormSection) Render(cx *core.Scope) core.Node {
 	}
 	id := section.TestID
 	section.TestID = ""
-	return core.View{TestID: id, Style: core.Style{Gap: 7}, Children: []core.Node{
+	section.Style = core.Style{}
+	return core.View{TestID: id, Style: core.Style{Gap: 7}.Merge(s.Style), Children: []core.Node{
 		core.Show{When: func() bool { return title() != "" }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter}, Children: []core.Node{
 				ui.Text("✦", 16, ui.Semibold, colors.Accent),

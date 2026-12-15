@@ -3,7 +3,6 @@ package explorer
 import (
 	"context"
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -14,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
@@ -996,7 +996,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 					},
 				},
 			},
-			ui.Menu{
+			motion.Menu{
 				TestID: "explorer-menu-" + e.Name,
 				Open:   func() bool { return d.openMenuPath.Get() == e.Path },
 				OnOpenChange: func(open bool, _ base.Reason) {

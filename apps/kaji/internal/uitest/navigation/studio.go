@@ -201,6 +201,8 @@ func Campus(t *testing.T) {
 					target = "design-brief"
 				}
 				app.WaitFor("id:"+target, 5*time.Second)
+				app.Advance(300 * time.Millisecond)
+				app.Screenshot("campus/pane-" + string(k))
 			}
 		case "mill":
 			app.Press("id:order-mill-1")
@@ -212,6 +214,8 @@ func Campus(t *testing.T) {
 				fixture.SelectSettingsSection(app, sec.ID)
 				app.WaitFor("id:settings-page-"+sec.ID, 4*time.Second)
 				app.WaitFor("id:campus-ribbon", 2*time.Second)
+				app.Advance(300 * time.Millisecond)
+				app.Screenshot("campus/setting-" + sec.ID)
 			}
 		case "observatory":
 			app.Press("id:order-observatory-1")
@@ -350,8 +354,7 @@ func CampusStars(t *testing.T) {
 	app.WaitFor("id:campus >> text:/Pip joined/", 3*time.Second)
 }
 
-// CampusEquipment checks navigation from the world, the quick slots and the
-// compact radio against one host. Looking through equipment must never run work.
+// CampusEquipment checks navigation from the world, the quick slots and the compact radio against one host. Looking through equipment must never run work.
 func CampusEquipment(t *testing.T) {
 	app, daemon := fixture.StartTestApp(t, 1440, 960, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	host := fixture.DialTestDaemon(t, daemon)
@@ -368,6 +371,10 @@ func CampusEquipment(t *testing.T) {
 	for _, id := range []string{"plaza", "archive", "guild", "product", "atelier", "observatory", "mill", "relay"} {
 		wait("gear-" + id)
 	}
+	press("gear-quest")
+	wait("campus-dialogue")
+	press("campus-dismiss")
+	press("sky-pack")
 	press("equip-archive")
 	shot("routes")
 	press("gear-page-1")
@@ -419,6 +426,20 @@ func CampusEquipment(t *testing.T) {
 	fixture.PressMobileTab(app, 3)
 	wait("more-surface")
 	shot("links")
+	press("gear-radio")
+	press("gear-page-0")
+	press("equip-guild")
+	press("gear-page-2")
+	press("gear-setting-bots")
+	press("settings-bots-enabled-switch")
+	app.WaitForGone("id:tab-bots", 5*time.Second)
+	press("gear-radio")
+	press("gear-page-0")
+	if app.Enabled("id:gear-guild") || !app.Enabled("id:equip-guild") {
+		t.Fatal("a disabled guild must still allow removing the pin")
+	}
+	press("equip-guild")
+	closeMenu()
 	if app.Exists("id:campus-floor") || app.Exists("id:studio-gpu") {
 		t.Fatal("phone mounted a local world")
 	}

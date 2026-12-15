@@ -196,7 +196,7 @@ func reviewAgentMenu(cx *core.Scope, app *state.AppState) core.Node {
 		a := app.SelectedAgent()
 		return a != nil && a.SideChatOf == "" && !protocol.IsReviewAgent(*a) && !a.Archived
 	}
-	return ui.Menu{
+	return motion.Menu{
 		TestID: "btn-review-agent",
 		Open:   open.Get,
 		OnOpenChange: func(v bool, _ base.Reason) {

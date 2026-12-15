@@ -2,11 +2,12 @@ package workspace
 
 import (
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 
 	diagram "github.com/nsgo-dev/nsgo-diagram"
 	formula "github.com/nsgo-dev/nsgo-formula"

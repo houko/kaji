@@ -83,7 +83,7 @@ func queueRow(cx *core.Scope, app *state.AppState, agentID func() string, queued
 						Data: func() any { return queuedDrag{key, item().ID} },
 						View: core.View{
 							TestID: "queue-grip-" + item().ID, LabelFunc: text, Disabled: disabled,
-							Children: []core.Node{ui.Menu{
+							Children: []core.Node{motion.Menu{
 								TestID: "queue-order-" + item().ID,
 								Open:   open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v && !disabled()) },
 								LabelFunc: func() string { return locales.QueueOrder(cx) + " " + strconv.Itoa(index()+1) },

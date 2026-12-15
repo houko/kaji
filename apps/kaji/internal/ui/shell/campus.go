@@ -88,6 +88,7 @@ func newJourney(cx *core.Scope, app *state.AppState) *journey {
 	cx.Effect(func() {
 		if id := app.ActiveHostID.Get(); id != host {
 			host = id
+			j.gear.open.Set(false)
 			j.party.reset()
 			j.party.night.Set(false)
 			j.speaking.Set(-1)

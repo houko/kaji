@@ -1,7 +1,6 @@
 package design
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -9,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/design"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 )

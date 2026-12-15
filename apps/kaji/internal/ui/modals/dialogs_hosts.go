@@ -1,7 +1,6 @@
 package modals
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 
@@ -10,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -295,7 +295,7 @@ func agentMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) 
 			core.View{
 				Style: core.Style{Gap: 6},
 				Children: []core.Node{
-					ui.Tabs[string]{
+					motion.Tabs[string]{
 						TestID:    "agent-move-mode",
 						LabelFunc: func() string { return locales.AgentMoveTitle(cx) },
 						Equal:     true,

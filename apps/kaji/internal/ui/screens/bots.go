@@ -2,7 +2,7 @@ package screens
 
 import (
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
+	"hash/crc32"
 	"strconv"
 	"strings"
 
@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -244,7 +245,7 @@ func botsHubListScreen(cx *core.Scope, app *state.AppState) core.Node {
 															core.View{
 																Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 																Children: []core.Node{
-																	motion.Portrait([]string{"maker", "pilot", "scout"}[len(b0.Name)%3], 40),
+																	motion.Portrait([]string{"maker", "pilot", "scout"}[crc32.ChecksumIEEE([]byte(b0.ID))%3], 40),
 																	core.Text{ContentFunc: func() string { return item().Name }, MaxLines: 1, Style: core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold}},
 																	core.Show{
 																		When: func() bool { return item().IsPrimary },

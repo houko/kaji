@@ -46,7 +46,7 @@ func (j *journey) objective(d location) string {
 		for _, sec := range state.SettingsSections {
 			if sec.ID == a.SettingsSection.Get() {
 				label, group, _ := screens.SettingsSectionInfo(cx, sec)
-				if group != "" {
+				if group != "" && group != label {
 					return group + "  /  " + label
 				}
 				return label
@@ -197,8 +197,8 @@ func (j *journey) ribbon(cx *core.Scope, phone bool) core.Node {
 					break
 				}
 				b := badge("station-"+string(k), c.icon, func() string { return c.title }, active, c.act)
-				b.Style.Padding = core.All(10)
-				b.Children = b.Children[:1]
+				b.Style.Padding = core.All(5)
+				b.Children = []core.Node{motion.Miniature("pane-"+string(k), 28, 28)}
 				b.Tooltip = core.Text{Content: c.title}
 				actions = append(actions, b)
 			} else {

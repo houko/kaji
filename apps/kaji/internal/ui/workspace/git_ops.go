@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	uidiff "github.com/nsgo-dev/nsgo/ui/diff"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/client"
@@ -421,7 +421,7 @@ func (g *gitOps) baseBranchSelect(cx *core.Scope) core.Node {
 func (g *gitOps) mergeMenu(cx *core.Scope) core.Node {
 	noOpenPR := func() bool { return g.openPR() == nil }
 	autoMergeOn := func() bool { pr := g.openPR(); return pr != nil && pr.AutoMerge }
-	return ui.Menu{
+	return motion.Menu{
 		TestID:    "git-merge-menu",
 		LabelFunc: func() string { return locales.GitMergeMenu(cx) },
 		Trigger: ui.Button{

@@ -1,7 +1,6 @@
 package screens
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
@@ -68,7 +68,7 @@ func homePaneActions(cx *core.Scope, app *state.AppState) core.Node {
 				TestID: "home-design", Icon: icon, TextFunc: label, Variant: ui.ButtonOutline, Size: ui.SizeSmall,
 				OnPress: func() { app.OpenPane(state.PaneDesign) },
 			},
-			ui.Menu{
+			motion.Menu{
 				TestID: "home-tools",
 				Open:   open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
 				LabelFunc: func() string { return locales.WorkspaceTools(cx) },
@@ -149,7 +149,7 @@ func homeBody(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
 				Children: []core.Node{
-					core.Show{When: func() bool { return cx.Env().Window().Height > 675 }, Then: func(cx *core.Scope) core.Node {
+					core.Show{When: func() bool { return app.CompactLayout.Get() && cx.Env().Window().Height > 675 }, Then: func(cx *core.Scope) core.Node {
 						return core.View{Style: core.Style{Padding: core.Edges{Top: 12, Left: 16, Right: 16}, AlignItems: core.AlignCenter}, Children: []core.Node{
 							core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760)}, Children: []core.Node{
 								motion.Plaque("mira", func() string { return "Mira    ◆    " + locales.CampusMission(cx) }, func() string { return locales.CampusWelcome(cx) }),
@@ -304,7 +304,7 @@ func homeChip(cx *core.Scope, testID string, icon func() *core.SVG, text func() 
 // homeHostMenu switches the host whose projects and workspaces Home shows.
 func homeHostMenu(cx *core.Scope, app *state.AppState) core.Node {
 	open := core.NewSignal(cx, false)
-	return ui.Menu{
+	return motion.Menu{
 		TestID:       "home-host",
 		LabelFunc:    func() string { return locales.HomeHost(cx) },
 		Open:         open.Get,
@@ -363,7 +363,7 @@ func homeConfigMenu(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return cur
 	}
-	return ui.Menu{
+	return motion.Menu{
 		TestID:       "home-config",
 		LabelFunc:    func() string { return locales.HomeAgentConfig(cx) },
 		Open:         open.Get,
@@ -470,7 +470,7 @@ func homeCountMenu(cx *core.Scope, app *state.AppState) core.Node {
 			OnSelect: func() { h.Count.Set(n) },
 		})
 	}
-	return ui.Menu{
+	return motion.Menu{
 		TestID:       "home-count",
 		LabelFunc:    func() string { return locales.HomeAgentCount(cx, h.Count.Get()) },
 		Open:         open.Get,
@@ -594,7 +594,7 @@ func homeHostFilter(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return locales.HomeAllHosts(cx)
 	}
-	return ui.Menu{
+	return motion.Menu{
 		TestID:       "home-hosts",
 		LabelFunc:    func() string { return locales.HomeHostFilter(cx) },
 		Open:         open.Get,
@@ -801,8 +801,11 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core
 		TestID: "home-row-" + key,
 		Style:  core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 8), CornerRadius: 8, MinWidth: core.Pt(0)},
 		StyleFunc: func() core.Style {
-			s := core.Style{Background: colors.Surface(), Borders: core.Edges{Left: 3}, BorderColors: core.EdgeColors{Left: colors.Line()}}
-			if row().Answers() || selected() {
+			s := core.Style{Borders: core.Edges{Left: 3}, BorderColors: core.EdgeColors{Left: colors.Line()}}
+			if !touch {
+				s.Background = colors.Surface()
+			}
+			if row().Answers() || (!touch && selected()) {
 				s.BorderColors.Left = colors.Accent()
 			}
 			if !touch {
@@ -1005,7 +1008,7 @@ func homeRowDecisions(cx *core.Scope, app *state.AppState, row func() state.Home
 				When: func() bool { return offers("approve_always") && !offline() },
 				Then: func(cx *core.Scope) core.Node {
 					open := core.NewSignal(cx, false)
-					return ui.Menu{
+					return motion.Menu{
 						TestID:       "home-more-" + key,
 						LabelFunc:    func() string { return locales.HomeMoreActions(cx) },
 						Open:         open.Get,
@@ -1055,7 +1058,7 @@ func homeRowManage(cx *core.Scope, app *state.AppState, row func() state.HomeRow
 	done := func() { h.DoneWorkspaces(h.SnoozeTargets(wsID)) }
 	manages := func() bool { return !row().Sub && row().HostID == "" }
 	snooze := func(cx *core.Scope, size core.Points) core.Node {
-		return ui.Menu{
+		return motion.Menu{
 			TestID:    "home-snooze-" + key,
 			LabelFunc: func() string { return locales.InboxSnooze(cx) },
 			Open:      func() bool { return h.SnoozeMenu.Get() == wsID && !row().Sub },

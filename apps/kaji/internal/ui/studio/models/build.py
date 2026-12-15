@@ -687,8 +687,7 @@ part("gold", 0, 0.22, 0, 0.26, 0.075, 0.2)
 part("teal", 0, 0.28, 0, 0.096, 0.096, 0.096, rz=0.785)
 export("spirit")
 
-# The radio has no 3D renderer. Bake original portraits and equipment from
-# the same material library for both the phone and the desktop inventory.
+# The radio has no 3D renderer. Bake original portraits and equipment from the same material library for both the phone and the desktop inventory.
 thumbnails = out.parent.parent / "motion" / "art"
 thumbnails.mkdir(exist_ok=True)
 
@@ -740,8 +739,7 @@ for mascot in ["star", "spirit"]:
     render(mascot, out / (mascot + ".glb"), "-orbit", "-16,8")
 
 
-# Eight objects for the Atelier slots. Only the final transparent miniatures
-# ship with the radio. The source geometric models live in the temporary build.
+# Eight objects for the Atelier slots. Only the final transparent miniatures ship with the radio. The source geometric models live in the temporary build.
 def book(color, x):
     part("snow", x, 0, 0, 0.86, 1.02, 0.22)
     for z in [-0.14, 0.14]:

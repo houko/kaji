@@ -1,7 +1,6 @@
 package modals
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -13,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/changelog"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
@@ -257,7 +257,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{Gap: 12, MinWidth: core.Pt(360)},
 				Children: []core.Node{
-					ui.Tabs[string]{
+					motion.Tabs[string]{
 						TestID: "add-project-tabs",
 						OptionsFunc: func() []ui.Option[string] {
 							return []ui.Option[string]{

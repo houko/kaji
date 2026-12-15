@@ -16,8 +16,7 @@ import (
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
 
-// The radio channels belong to the paired computer. A terminal never
-// starts a local world, even when the phone rotates or the OS resizes it.
+// The radio channels belong to the paired computer. A terminal never starts a local world, even when the phone rotates or the OS resizes it.
 func mobileShell(cx *core.Scope, app *state.AppState, isCompact func() bool) core.Node {
 	needsYou := func() mobile.TabBadge {
 		if n := len(app.Home.Waiting()); n > 0 {
@@ -42,9 +41,16 @@ func mobileTabShell(cx *core.Scope, app *state.AppState, isCompact func() bool, 
 		tabs = slices.Delete(tabs, 2, 3)
 	}
 	selected := func() int { return slices.Index(tabs, sh.MobileTab()) }
-	shellTabs := []ui.ShellTab{
+	type channel struct {
+		TestID   string
+		TextFunc func() string
+		Icon     func() *core.SVG
+		Badge    func() mobile.TabBadge
+		Content  func(*core.Scope) core.Node
+	}
+	shellTabs := []channel{
 		{
-			TestID: "tab-home", TextFunc: func() string { return locales.NavHome(cx) }, Icon: lucide.House, SystemIcon: "house", Badge: needsYou,
+			TestID: "tab-home", TextFunc: func() string { return locales.NavHome(cx) }, Icon: lucide.Compass, Badge: needsYou,
 			Content: func(cx *core.Scope) core.Node {
 				return core.View{Style: fill, Children: []core.Node{
 					core.Show{When: app.HomeShown, Then: func(cx *core.Scope) core.Node { return screens.HomeScreen(cx, app) }},
@@ -55,11 +61,11 @@ func mobileTabShell(cx *core.Scope, app *state.AppState, isCompact func() bool, 
 			},
 		},
 		{
-			TestID: "tab-spaces", TextFunc: func() string { return locales.NavSpaces(cx) }, Icon: lucide.LayoutList, SystemIcon: "square.stack",
+			TestID: "tab-spaces", TextFunc: func() string { return locales.NavSpaces(cx) }, Icon: lucide.Layers,
 			Content: func(cx *core.Scope) core.Node { return mobileSpaces(app) },
 		},
 		{
-			TestID: "tab-bots", TextFunc: func() string { return locales.BotsSectionTitle(cx) }, Icon: lucide.Bot, SystemIcon: "bubble.left.and.bubble.right",
+			TestID: "tab-bots", TextFunc: func() string { return locales.BotsSectionTitle(cx) }, Icon: lucide.Crown,
 			Content: func(cx *core.Scope) core.Node {
 				return core.View{Style: fill, Children: []core.Node{
 					core.Show{When: func() bool { return sh.MobileTab() == state.MobileTabBots }, Then: func(cx *core.Scope) core.Node { return screens.BotsScreen(cx, app) }},
@@ -67,7 +73,7 @@ func mobileTabShell(cx *core.Scope, app *state.AppState, isCompact func() bool, 
 			},
 		},
 		{
-			TestID: "tab-settings", TextFunc: func() string { return locales.NavSettings(cx) }, Icon: lucide.Settings, SystemIcon: "gearshape",
+			TestID: "tab-settings", TextFunc: func() string { return locales.NavSettings(cx) }, Icon: lucide.Radio,
 			Content: func(cx *core.Scope) core.Node {
 				dest := func(nav state.NavSection, screen func(*core.Scope, *state.AppState) core.Node) core.Node {
 					return core.Show{When: func() bool { return !sh.MoreOpen.Get() && app.ActiveNav.Get().Canonical() == nav }, Then: func(cx *core.Scope) core.Node { return screen(cx, app) }}
@@ -86,11 +92,9 @@ func mobileTabShell(cx *core.Scope, app *state.AppState, isCompact func() bool, 
 	if !bots {
 		shellTabs = slices.Delete(shellTabs, 2, 3)
 	}
-	// Keep a channel's scroll and input state when tuning to another one.
-	// The radio owns its controls on both native phones and compact desktops.
+	// Keep a channel's scroll and input state when tuning to another one. The radio owns its controls on both native phones and compact desktops.
 	sections := []core.Node{motion.Sky(mint)}
 	var keys []core.Node
-	glyphs := map[string]func() *core.SVG{"tab-home": lucide.Compass, "tab-spaces": lucide.Layers, "tab-bots": lucide.Crown, "tab-settings": lucide.Radio}
 	for i, tab := range shellTabs {
 		active := func() bool { return selected() == i }
 		seen := false
@@ -100,7 +104,6 @@ func mobileTabShell(cx *core.Scope, app *state.AppState, isCompact func() bool, 
 			}
 			return core.Style{}
 		}, Children: []core.Node{core.Show{When: func() bool { seen = seen || active(); return seen }, Then: tab.Content}}})
-		glyph := glyphs[tab.TestID]
 		keys = append(keys, motion.Button{Role: core.RoleTab, TestID: tab.TestID, LabelFunc: tab.TextFunc, Selected: active,
 			OnPress: func(core.PressEvent) { sh.SelectMobileTab(tabs[i]) },
 			Style:   core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), MinHeight: core.Pt(50), Gap: 3, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 16},
@@ -111,7 +114,7 @@ func mobileTabShell(cx *core.Scope, app *state.AppState, isCompact func() bool, 
 				return core.Style{}
 			},
 			Children: []core.Node{
-				motion.Crest(glyph, 29, active),
+				motion.Crest(tab.Icon, 29, active),
 				core.Text{ContentFunc: tab.TextFunc, MaxLines: 1, Style: core.Style{FontWeight: core.FontWeightSemibold, FontSize: 11}, StyleFunc: func() core.Style {
 					if active() {
 						return core.Style{Color: amber()}
@@ -178,16 +181,16 @@ func (j *journey) fieldRadio(cx *core.Scope) core.Node {
 		core.Scroll{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
 			core.View{Style: core.Style{Gap: 16, Padding: core.Symmetric(10, 6)}, Children: []core.Node{
 				core.View{Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter}, Children: []core.Node{
-					ui.Icon(lucide.Crown, 17, amber), ui.Textf(func() string { return "CEO    " + strconv.Itoa(j.xp()) + " XP" }, 14, ui.Medium, amber),
+					motion.Portrait("ceo", 32), ui.Textf(func() string { return "CEO    " + strconv.Itoa(j.xp()) + " XP" }, 14, ui.Medium, amber),
 					core.View{Style: core.Style{FlexGrow: 1}},
 					ui.Textf(func() string { return locales.StudioHistory(cx) + "   " + strconv.Itoa(len(p.game.Items())) }, 13, ui.Medium, mint),
 				}},
 				j.hotbar(cx), core.View{TestID: "radio-transmission", Style: core.Style{CornerRadius: 17, Gap: 12, Padding: core.All(18), BorderWidth: 1, BorderColor: core.RGB(0xa7936a), Background: core.RGBA(0x172e4b, .92)}, Children: []core.Node{
 					motion.Trim(),
 					core.Dynamic(func(cx *core.Scope) core.Node {
-						return core.View{Style: core.Style{Direction: core.Row, Gap: 11, AlignItems: core.AlignCenter}, Children: []core.Node{motion.Portrait(channel().guide, 66), core.View{Style: core.Style{Gap: 3, FlexShrink: core.Shrink(1)}, Children: []core.Node{
+						return core.View{Style: core.Style{Direction: core.Row, Gap: 11, AlignItems: core.AlignCenter}, Children: []core.Node{motion.Portrait(channel().guide, 72), core.View{Style: core.Style{Gap: 3, FlexShrink: core.Shrink(1)}, Children: []core.Node{
 							ui.Textf(func() string { return channel().title(cx) }, 12, ui.Medium, mint), ui.Textf(func() string { return guide().name }, 18, ui.Semibold, amber),
-						}}}}
+						}}, core.View{Style: core.Style{FlexGrow: 1}}, motion.Miniature(channel().room, 98, 76)}}
 					}),
 					core.Text{ContentFunc: func() string { return guide().line }, Style: core.Style{FontSize: 15, Color: ivory()}},
 				}},

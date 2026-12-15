@@ -15,8 +15,7 @@ import (
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
 
-// Slots store only navigation keys. Activating one resolves the current
-// host and current workspace at that moment. A slot cannot issue an order.
+// Slots store only navigation keys. Activating one resolves the current host and current workspace at that moment. A slot cannot issue an order.
 type equipment struct {
 	open  *core.Signal[bool]
 	page  *core.Signal[int]
@@ -95,6 +94,10 @@ func (j *journey) relics(page int) []relic {
 	return out
 }
 
+func (j *journey) unavailable(id string) bool {
+	return id == place(state.NavBotHub).room && !j.app.Bots.Enabled()
+}
+
 func (j *journey) gearKey(id string, size core.Points) core.Node {
 	return orb(id, lucide.Backpack, func() string { return locales.CampusEquip(j.cx) }, size, false, func() { j.gear.open.Set(true) })
 }
@@ -113,11 +116,34 @@ func (j *journey) hotbar(cx *core.Scope) core.Node {
 		}
 		var slots []core.Node
 		for _, id := range ids {
-			if r, ok := all[id]; ok {
+			if r, ok := all[id]; ok && !j.unavailable(id) {
 				slots = append(slots, orb("slot-"+id, r.icon, func() string { return r.title }, 40, false, r.activate))
 			}
 		}
 		return core.View{TestID: "gear-hotbar", Style: core.Style{Direction: core.Row, Gap: 6, Padding: core.All(5), Background: veil, CornerRadius: 25}, Children: slots}
+	})
+}
+
+// A quest shortcut changes location without choosing a base or sending a commission.
+func (j *journey) nextGuide(cx *core.Scope, id string) core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		objective, destination := j.contract()
+		d := place(destination)
+		return motion.Button{TestID: id, Label: objective, OnPress: func(core.PressEvent) {
+			j.gear.open.Set(false)
+			j.travel(destination)
+			j.setJournal(false)
+			if !j.app.CompactLayout.GetUntracked() {
+				j.speaking.Set(0)
+			}
+		}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, FlexShrink: core.NoShrink, Background: veil, BorderWidth: 1, BorderColor: core.RGB(0x9b885e), CornerRadius: 16, Padding: core.Symmetric(7, 12)}, Children: []core.Node{
+			motion.Trim(), motion.Portrait(d.guide, 46),
+			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 4}, Children: []core.Node{
+				ui.Text(d.guide+"    ◆    "+d.title(cx), 12, ui.Medium, amber),
+				core.Text{Content: objective, MaxLines: 2, Style: core.Style{Color: ivory(), FontSize: 14, FontWeight: core.FontWeightSemibold}},
+			}},
+			ui.Icon(lucide.ChevronRight, 18, mint),
+		}}
 	})
 }
 
@@ -151,7 +177,7 @@ func (j *journey) equipmentMenu(cx *core.Scope) core.Node {
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}, Children: []core.Node{
 				ui.Icon(lucide.Backpack, 24, amber),
 				core.Text{ContentFunc: func() string { return locales.CampusEquip(cx) }, MaxLines: 1, Style: core.Style{FontSize: 19, Color: amber(), FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1)}},
-				ui.Icon(lucide.Pin, 14, mint), ui.Textf(func() string { return fmt.Sprintf("%d / 3", len(e.slots.Get())) }, 14, ui.Medium, mint),
+				motion.Miniature("star", 24, 24), ui.Textf(func() string { return fmt.Sprintf("%d / 3", len(e.slots.Get())) }, 14, ui.Medium, mint),
 				orb("gear-close", lucide.X, func() string { return locales.ActionClose(cx) }, 36, false, closeMenu),
 			}},
 			core.View{Style: core.Style{Direction: core.Row, Gap: 5, FlexShrink: core.NoShrink}, Children: tabs},
@@ -175,9 +201,9 @@ func (j *journey) equipmentMenu(cx *core.Scope) core.Node {
 							}
 							return core.Style{BorderColor: core.RGB(0x54758c)}
 						}, Children: []core.Node{
-							motion.Button{TestID: "gear-" + item.id, LabelFunc: func() string { return item.title }, OnPress: func(core.PressEvent) { closeMenu(); item.activate() },
-								Style: core.Style{Padding: core.Symmetric(10, 6), Gap: 5, AlignItems: core.AlignCenter, MinHeight: core.Pt(115)},
-								Children: []core.Node{equipmentArt(item, e.page.GetUntracked(), equipped), core.Text{Content: item.title, MaxLines: 2, Style: core.Style{FontSize: 14, TextAlign: core.TextAlignCenter, FontWeight: core.FontWeightSemibold, Color: ivory()}},
+							motion.Button{TestID: "gear-" + item.id, Disabled: func() bool { return j.unavailable(item.id) }, LabelFunc: func() string { return item.title }, OnPress: func(core.PressEvent) { closeMenu(); item.activate() },
+								Style: core.Style{Padding: core.Symmetric(10, 6), Gap: 5, AlignItems: core.AlignCenter, MinHeight: core.Pt(115), Disabled: &core.Style{Opacity: core.Alpha(.38)}},
+								Children: []core.Node{equipmentArt(cx, item, e.page.GetUntracked(), equipped), core.Text{Content: item.title, MaxLines: 2, Style: core.Style{FontSize: 14, TextAlign: core.TextAlignCenter, FontWeight: core.FontWeightSemibold, Color: ivory()}},
 									core.Text{Content: item.group, MaxLines: 1, Style: core.Style{FontSize: 11, Color: mint()}},
 								},
 							},
@@ -187,7 +213,7 @@ func (j *journey) equipmentMenu(cx *core.Scope) core.Node {
 								}
 								return locales.ActionPin(cx) + " " + item.title
 							},
-								Selected: equipped, Disabled: func() bool { return !equipped() && len(e.slots.Get()) >= 3 }, OnPress: func(core.PressEvent) { e.equip(item.id) },
+								Selected: equipped, Disabled: func() bool { return !equipped() && (len(e.slots.Get()) >= 3 || j.unavailable(item.id)) }, OnPress: func(core.PressEvent) { e.equip(item.id) },
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 13, Gap: 5, MinHeight: core.Pt(38), Background: core.RGBA(0x051429, .44), Disabled: &core.Style{Opacity: core.Alpha(.38)}},
 								Children: []core.Node{ui.Icon(lucide.Pin, 13, amber), ui.Textf(func() string {
 									if equipped() {
@@ -201,16 +227,21 @@ func (j *journey) equipmentMenu(cx *core.Scope) core.Node {
 				}
 				return core.Scroll{TestID: "gear-items", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap}, Children: cards}}}
 			}),
+			core.Show{When: func() bool { return cx.Env().Window().Height > 560 }, Then: func(cx *core.Scope) core.Node { return j.nextGuide(cx, "gear-quest") }},
 		}}},
 	}
 }
 
-func equipmentArt(item relic, page int, equipped func() bool) core.Node {
+func equipmentArt(cx *core.Scope, item relic, page int, equipped func() bool) core.Node {
 	switch page {
-	case 0:
-		return motion.Miniature(item.id, 116, 76)
-	case 1:
-		return motion.Miniature(item.id, 76, 76)
+	case 0, 1:
+		return core.Dynamic(func(cx *core.Scope) core.Node {
+			size := core.Points(80)
+			if w := cx.Env().Window(); w.Width > 780 && w.Height > 780 {
+				size = 112
+			}
+			return core.View{Style: core.Style{Width: core.Pct(100), AlignItems: core.AlignCenter, Gradients: []core.Gradient{core.RadialGradient(core.RGBA(0x81efd3, .23), core.Transparent)}}, Children: []core.Node{motion.Miniature(item.id, size*1.2, size)}}
+		})
 	}
 	return motion.Crest(item.icon, 46, equipped)
 }

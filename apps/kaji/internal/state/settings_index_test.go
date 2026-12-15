@@ -4,8 +4,29 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
+
+func TestSettingsHighlightWaitsForLayout(t *testing.T) {
+	s := newMobileTestState(t)
+	s.SettingsSection = core.NewSignal(s.Scope, "")
+	s.SettingsHighlight = core.NewSignal(s.Scope, "")
+	s.OpenSetting("tunnels.cloudflared")
+	s.OpenSetting("tunnels.tailscale")
+	s.SettingVisible("tunnels.cloudflared")
+	if s.stopSettingHighlight != nil || s.SettingsHighlight.GetUntracked() != "tunnels.tailscale" {
+		t.Fatal("a stale layout started the pending highlight timer")
+	}
+	s.SettingVisible("tunnels.tailscale")
+	if s.stopSettingHighlight == nil {
+		t.Fatal("the visible row did not start its highlight timer")
+	}
+	s.OpenSetting("general")
+	if s.stopSettingHighlight != nil || s.SettingsHighlight.GetUntracked() != "" {
+		t.Fatal("leaving a section retained its highlight")
+	}
+}
 
 func TestSettingsSectionsGrouped(t *testing.T) {
 	seen := map[string]bool{}

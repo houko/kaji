@@ -2,10 +2,11 @@ package workspace
 
 import (
 	"context"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 
 	basediff "github.com/nsgo-dev/nsgo/base/diff"
 	"github.com/nsgo-dev/nsgo/core"

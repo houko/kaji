@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 
@@ -10,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -54,7 +54,7 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 	open := core.NewSignal(cx, false)
 	empty := func() bool { return strings.TrimSpace(app.ComposerDraft.Get()) == "" }
 	key := func(id string) string { return app.Shell.ShortcutCombo(id) }
-	return ui.Menu{
+	return motion.Menu{
 		TestID:       "composer-send-options",
 		LabelFunc:    func() string { return locales.ComposerSendOptions(cx) },
 		Open:         open.Get,

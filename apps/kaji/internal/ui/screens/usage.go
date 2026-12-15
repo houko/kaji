@@ -2,13 +2,13 @@ package screens
 
 import (
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/usageview"
@@ -59,7 +59,7 @@ func UsageDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
 						Children: []core.Node{
-							ui.Tabs[string]{
+							motion.Tabs[string]{
 								TestID: "usage-tabs",
 								OptionsFunc: func() []ui.Option[string] {
 									return []ui.Option[string]{
@@ -134,7 +134,7 @@ func usageQuotas(cx *core.Scope, app *state.AppState) core.Node {
 			core.Show{
 				When: func() bool { return len(app.UsageSnapshots.Get()) == 0 },
 				Then: func(cx *core.Scope) core.Node {
-					return centeredEmpty(cx, lucide.Gauge, func() string { return locales.UsageNoSources(cx) },
+					return centeredEmpty(cx, "observatory", func() string { return locales.UsageNoSources(cx) },
 						motion.Action{
 							TextFunc: func() string { return locales.UsageRefresh(cx) },
 							Variant:  ui.ButtonPrimary,

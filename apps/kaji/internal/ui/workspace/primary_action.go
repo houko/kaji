@@ -1,9 +1,10 @@
 package workspace
 
 import (
+	"strconv"
+
 	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
-	"strconv"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -425,7 +426,7 @@ func shipStatusText(cx *core.Scope, app *state.AppState, view *core.Memo[shipAct
 }
 
 // shipMenu is the ▾ beside the button: the fixed steps, each with the reason it cannot run, the merge method Merge remembers, and a failed run's full output.
-func shipMenu(cx *core.Scope, app *state.AppState, view *core.Memo[shipActionView], press func(state.ShipStep), outputOpen *core.Signal[bool], cr func() string) ui.Menu {
+func shipMenu(cx *core.Scope, app *state.AppState, view *core.Memo[shipActionView], press func(state.ShipStep), outputOpen *core.Signal[bool], cr func() string) motion.Menu {
 	colors := ui.ColorsOf(cx)
 	step := func(kind state.ShipStepKind) state.ShipStep {
 		for _, s := range view.Get().menu {
@@ -458,7 +459,7 @@ func shipMenu(cx *core.Scope, app *state.AppState, view *core.Memo[shipActionVie
 			OnSelect: func() { _ = app.MergeMethod.Set(m) },
 		}
 	}
-	return ui.Menu{
+	return motion.Menu{
 		TestID:    "ship-menu",
 		LabelFunc: func() string { return locales.ShipMore(cx) },
 		Align:     core.AlignEnd,
@@ -498,7 +499,7 @@ func shipMenu(cx *core.Scope, app *state.AppState, view *core.Memo[shipActionVie
 	}
 }
 
-func toolbarShipMenu(cx *core.Scope, menu ui.Menu, synced func() bool) core.Node {
+func toolbarShipMenu(cx *core.Scope, menu motion.Menu, synced func() bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	label := func() string {
 		if synced() {

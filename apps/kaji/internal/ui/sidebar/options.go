@@ -32,7 +32,7 @@ func listOptions(cx *core.Scope, app *state.AppState, filterShown *core.Signal[b
 	persisted := func(p *core.Persisted[bool]) func() {
 		return func() { _ = p.Set(!p.GetUntracked()) }
 	}
-	return ui.Menu{
+	return motion.Menu{
 		TestID:       "sidebar-options",
 		LabelFunc:    func() string { return locales.ShellSidebarView(cx) },
 		Open:         open.Get,

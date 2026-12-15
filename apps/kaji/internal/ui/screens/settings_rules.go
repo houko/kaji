@@ -2,13 +2,14 @@ package screens
 
 import (
 	"fmt"
+	"sort"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm/kaji/apps/kaji/locales"
-	"sort"
 )
 
 func settingsTaskRules(cx *core.Scope, app *state.AppState) core.Node {

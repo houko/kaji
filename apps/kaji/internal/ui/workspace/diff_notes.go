@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -11,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -129,7 +129,7 @@ func reviewNoteCard(cx *core.Scope, app *state.AppState, path func() string, id 
 						Style:       core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 						StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "review-note-reopen-" + id,
 						TextFunc: func() string { return locales.DiffNoteReopen(cx) },
 						Variant:  ui.ButtonGhost,
@@ -154,7 +154,7 @@ func reviewNoteCard(cx *core.Scope, app *state.AppState, path func() string, id 
 							ui.Textf(func() string { n := note.Get(); return noteLines(n.StartLine, n.EndLine) }, 11.5, ui.Medium, colors.Muted),
 							reviewNoteBadges(cx, note.Get),
 							core.View{Style: core.Style{FlexGrow: 1}},
-							ui.Button{
+							motion.Action{
 								TestID:   "review-note-resolve-" + id,
 								TextFunc: func() string { return locales.DiffNoteResolve(cx) },
 								Icon:     lucide.Check,
@@ -330,7 +330,7 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 				sendKey, sendToKey := app.Shell.ShortcutCombo("review.sendNotes"), app.Shell.ShortcutCombo("review.sendNotesTo")
 				return core.Group{
 					// The agent's title can be a whole prompt: the button takes the room Send to… leaves and cuts its label there.
-					ui.Button{
+					motion.Action{
 						TestID:    "btn-send-review",
 						Flex:      1,
 						Style:     core.Style{MinWidth: core.Pt(0)},
@@ -349,7 +349,7 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 						Disabled: func() bool { return len(notes.Sendable()) == 0 },
 						OnPress:  func() { notes.SendTo(app.SelectedAgentID.GetUntracked()) },
 					},
-					ui.Menu{
+					motion.Menu{
 						TestID:       "btn-send-review-to",
 						Open:         notes.SendMenuOpen.Get,
 						OnOpenChange: func(open bool, _ base.Reason) { notes.SendMenuOpen.Set(open) },
@@ -464,8 +464,8 @@ func reviewCommentRow(cx *core.Scope, app *state.AppState, item func() state.Rev
 	id := first.ID()
 	isThread := first.Thread != nil
 	busy := func() bool { return isThread && notes.ThreadPending(id) }
-	action := func(testID string, text func() string, icon func() *core.SVG, press func()) ui.Button {
-		return ui.Button{TestID: testID, TextFunc: text, Icon: icon, Variant: ui.ButtonGhost, Size: ui.SizeSmall, Disabled: busy, OnPress: press}
+	action := func(testID string, text func() string, icon func() *core.SVG, press func()) motion.Action {
+		return motion.Action{TestID: testID, TextFunc: text, Icon: icon, Variant: ui.ButtonGhost, Size: ui.SizeSmall, Disabled: busy, OnPress: press}
 	}
 	toComposer := action("review-comment-quote-"+id, func() string { return locales.DiffCommentToComposer(cx) }, lucide.ArrowRight, func() {
 		notes.QuoteToComposer(item())
@@ -645,7 +645,7 @@ func reviewCommentRow(cx *core.Scope, app *state.AppState, item func() state.Rev
 				core.View{
 					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 6},
 					Children: []core.Node{
-						ui.Button{
+						motion.Action{
 							TextFunc: func() string { return locales.ActionCancel(cx) },
 							Variant:  ui.ButtonGhost,
 							Size:     ui.SizeSmall,
@@ -654,7 +654,7 @@ func reviewCommentRow(cx *core.Scope, app *state.AppState, item func() state.Rev
 								replyText.Set("")
 							},
 						},
-						ui.Button{
+						motion.Action{
 							TestID:   "btn-pr-thread-send-" + id,
 							TextFunc: func() string { return locales.GitPRThreadSend(cx) },
 							Icon:     lucide.Send,

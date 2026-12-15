@@ -79,7 +79,7 @@ func Resources(cx *core.Scope, app *state.AppState) core.Node {
 							StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 						}},
 					},
-					ui.Tabs[string]{
+					motion.Tabs[string]{
 						TestID: "usage-resources-sort",
 						Size:   ui.SizeSmall,
 						OptionsFunc: func() []ui.Option[string] {

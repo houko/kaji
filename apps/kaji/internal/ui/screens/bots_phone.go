@@ -1,7 +1,6 @@
 package screens
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 
@@ -10,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -48,7 +48,7 @@ func phoneMenu(cx *core.Scope, testID string, icon func() *core.SVG, label func(
 			run()
 		}
 	}
-	return ui.Menu{
+	return motion.Menu{
 		TestID:       testID,
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
@@ -267,7 +267,7 @@ func phoneTabs[T comparable](cx *core.Scope, testID string, value func() T, onCh
 		Style:     core.Style{Padding: core.Edges{Top: 8, Right: 16, Bottom: 8, Left: 16}, Borders: core.Edges{Bottom: 1}},
 		StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
 		Children: []core.Node{
-			ui.Tabs[T]{TestID: testID, Variant: ui.TabsSegmented, Equal: true, Options: options, Value: value, OnChange: onChange},
+			motion.Tabs[T]{TestID: testID, Variant: ui.TabsSegmented, Equal: true, Options: options, Value: value, OnChange: onChange},
 		},
 	}
 }

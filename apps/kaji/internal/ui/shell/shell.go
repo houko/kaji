@@ -1,7 +1,6 @@
 package shell
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/updater"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/modals"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/screens"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
@@ -429,6 +429,9 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	journal := func(cx *core.Scope) core.Node {
 		return core.View{TestID: "campus-desk", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
 			j.companion(cx), j.ribbon(cx, false),
+			core.Show{When: func() bool { return j.guideWidth() > 0 }, Then: func(cx *core.Scope) core.Node {
+				return core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(12), Top: core.Pt(26)}, StyleFunc: func() core.Style { return core.Style{Width: core.Pt(j.guideWidth() - 24)} }, Children: []core.Node{j.nextGuide(cx, "desk-quest")}}
+			}},
 			core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0), CornerRadius: 16, Overflow: core.Hidden, BorderWidth: 1, BorderColor: core.RGBA(0xffda8e, .58)}, StyleFunc: func() core.Style {
 				return core.Style{Margin: core.Edges{Left: j.guideWidth() + 6, Right: 6, Bottom: 6}, Background: colors.Background()}
 			}, Children: []core.Node{

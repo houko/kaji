@@ -83,7 +83,7 @@ func workspaceMirrorDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Gap: 6},
 						Children: []core.Node{
-							ui.Tabs[string]{
+							motion.Tabs[string]{
 								TestID:    "workspace-mirror-mode",
 								LabelFunc: func() string { return locales.WorkspaceMirrorTitle(cx) },
 								Equal:     true,

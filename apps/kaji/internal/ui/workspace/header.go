@@ -121,7 +121,7 @@ func headerBreadcrumbs(cx *core.Scope, app *state.AppState, short func() bool) c
 			menuItems = append(menuItems, ui.MenuItem{Text: title, OnSelect: closeThen(func() { selectParent(i) })})
 		}
 		menuItems = append(menuItems, ui.MenuSeparator{})
-		return ui.Menu{
+		return motion.Menu{
 			TestID: "ws-header-more",
 			Open:   open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
 			Label: loc.title + ", " + locales.WorkspaceHeaderMore(cx),
@@ -172,7 +172,7 @@ func branchMenu(cx *core.Scope, app *state.AppState) core.Node {
 			return st != nil && st.Branch != ""
 		},
 		Then: func(cx *core.Scope) core.Node {
-			return ui.Menu{
+			return motion.Menu{
 				Open:         open.Get,
 				OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 				LabelFunc:    func() string { return locales.GitBranch(cx) },

@@ -140,7 +140,7 @@ func newDocumentMenu(cx *core.Scope, app *state.AppState) core.Node {
 			OnSelect: func() { open.Set(false); app.OpenPane(k) },
 		})
 	}
-	return ui.Menu{TestID: "ws-new-tab", Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
+	return motion.Menu{TestID: "ws-new-tab", Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
 		LabelFunc: func() string { return locales.PaneNewTab(cx) }, Face: headerMenuFace(cx, "ws-new-tab-icon", lucide.Plus, nil, open.Get), Children: items}
 }
 

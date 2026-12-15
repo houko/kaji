@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -10,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -125,7 +125,7 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState) core.Node {
 		return strings.Join(parts, " · ")
 	}
 
-	return ui.Menu{
+	return motion.Menu{
 		TestID:       "composer-config",
 		LabelFunc:    func() string { return locales.ComposerAgentConfig(cx) },
 		Open:         open.Get,

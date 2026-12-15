@@ -1,11 +1,12 @@
 package modals
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"maps"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 
 	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo/base"

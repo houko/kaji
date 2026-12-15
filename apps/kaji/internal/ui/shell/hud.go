@@ -99,7 +99,7 @@ func (j *journey) hud(cx *core.Scope, room func() location, cast func() []visito
 					}},
 					core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(24), Bottom: core.Pt(22), Gap: 8, Background: core.RGBA(0x102039, .72), CornerRadius: 18, Padding: core.Symmetric(10, 16)}, Children: []core.Node{
 						core.View{Style: core.Style{Direction: core.Row, Gap: 10, AlignItems: core.AlignCenter}, Children: []core.Node{
-							ui.Icon(lucide.Crown, 18, amber), ui.Textf(func() string { return fmt.Sprintf("CEO    Lv.%d       %d XP", 1+j.xp()/300, j.xp()) }, 14, ui.Semibold, ivory),
+							motion.Portrait("ceo", 34), ui.Textf(func() string { return fmt.Sprintf("CEO    Lv.%d       %d XP", 1+j.xp()/300, j.xp()) }, 14, ui.Semibold, ivory),
 						}},
 						core.View{Style: core.Style{Height: core.Pt(5), CornerRadius: 4, Background: core.RGBA(0xffffff, .22)}, Children: []core.Node{
 							core.View{StyleFunc: func() core.Style {

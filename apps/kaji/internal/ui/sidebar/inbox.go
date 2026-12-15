@@ -83,7 +83,7 @@ func rowFrame(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 						When: func() bool { return hovered.Get() || isSelected() || menuOpen() },
 						Then: func(cx *core.Scope) core.Node {
 							return core.Group{
-								ui.Menu{
+								motion.Menu{
 									TestID:    "ws-snooze-" + item().ID,
 									LabelFunc: func() string { return locales.InboxSnooze(cx) },
 									Open:      menuOpen,

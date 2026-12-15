@@ -108,23 +108,34 @@ func (in Input) Render(cx *core.Scope) core.Node {
 	return ui.Input(in)
 }
 
-// Action keeps the standard busy, focus, label and keyboard semantics. Menu
-// triggers still use the toolkit's concrete button type for focus ownership.
+// Action keeps the standard busy, focus, label and keyboard semantics. Menu triggers still use the toolkit's concrete button type for focus ownership.
 type Action ui.Button
 
-func (b Action) Render(cx *core.Scope) core.Node {
+func (b Action) face() ui.Button {
 	if b.Style.CornerRadius == 0 {
 		b.Style.CornerRadius = 18
 	}
 	if b.Variant == ui.ButtonPrimary {
 		b.TextStyle.FontWeight = core.FontWeightSemibold
+		b.Style = core.Style{Shadows: []core.BoxShadow{core.Ring(1, core.RGBA(0x493116, .68)), core.Ring(2, core.RGBA(0xe9c27f, .66))}}.Merge(b.Style)
 	}
 	b.Style.Transition = Feedback
 	return ui.Button(b)
 }
 
-// Switch uses the platform animation and reduced-motion preference with an
-// enamel slider. Retain the larger hit target on both mouse and touch.
+func (b Action) Render(cx *core.Scope) core.Node { return b.face() }
+
+// Menu shares the action finish while keeping the toolkit's focus, dismissal and placement logic.
+type Menu ui.Menu
+
+func (m Menu) Render(cx *core.Scope) core.Node {
+	if m.Face == nil {
+		m.Trigger = Action(m.Trigger).face()
+	}
+	return ui.Menu(m)
+}
+
+// Switch uses the platform animation and reduced-motion preference with an enamel slider. Retain the larger hit target on both mouse and touch.
 type Switch ui.Switch
 
 func (s Switch) Render(cx *core.Scope) core.Node {
@@ -150,4 +161,16 @@ func (s Switch) Render(cx *core.Scope) core.Node {
 			return knob
 		},
 	}
+}
+
+// Tabs keeps roving focus, keyboard selection and the native indicator animation in the host tool pages.
+type Tabs[T comparable] ui.Tabs[T]
+
+func (t Tabs[T]) Render(cx *core.Scope) core.Node {
+	if t.Variant == ui.TabsSegmented {
+		t.Style = core.Style{CornerRadius: 18, Background: Deep()}.Merge(t.Style)
+		t.IndicatorStyle = core.Style{CornerRadius: 16, Background: core.RGB(0x225562), BorderWidth: 1, BorderColor: Gilt()}.Merge(t.IndicatorStyle)
+		t.TabStyle = core.Style{CornerRadius: 16, Color: core.RGB(0xd4e3f2), Selected: &core.Style{Color: Gilt()}}.Merge(t.TabStyle)
+	}
+	return ui.Tabs[T](t)
 }

@@ -2,7 +2,6 @@ package screens
 
 import (
 	"context"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"maps"
 	"slices"
 	"strconv"
@@ -16,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/updater"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
@@ -288,7 +288,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 						return core.View{TestID: "sigil-" + id, Style: core.Style{Direction: core.Row, Gap: 12, AlignItems: core.AlignCenter}, Children: []core.Node{
 							motion.Crest(icon, 44, func() bool { return true }),
 							core.View{Style: core.Style{FlexGrow: 1, Gap: 2}, Children: []core.Node{
-								ui.Text(group, 11, ui.Medium, colors.Muted), ui.Text(label, 18, ui.Semibold, colors.Accent),
+								core.Show{When: func() bool { return group != "" && group != label }, Then: func(*core.Scope) core.Node { return ui.Text(group, 11, ui.Medium, colors.Muted) }}, ui.Text(label, 18, ui.Semibold, colors.Accent),
 							}},
 							ui.Text("✦", 20, ui.Semibold, colors.Accent),
 						}}
@@ -422,9 +422,10 @@ func settingItem(cx *core.Scope, app *state.AppState, id string, row core.Node) 
 		}
 		cx.Untrack(func() {
 			ref.Measure(func(_, page core.Bounds, ok bool) {
-				if !ok {
+				if !ok || app.SettingsHighlight.GetUntracked() != id {
 					return
 				}
+				app.SettingVisible(id)
 				if content, ok := scroll.content.Bounds(); ok {
 					scroll.scroll.ScrollTo(core.Point{Y: max(page.Origin.Y-content.Origin.Y-48, 0)}, true)
 				}
@@ -1571,10 +1572,10 @@ func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, ti
 	}
 }
 
-func centeredEmpty(cx *core.Scope, icon func() *core.SVG, text func() string, action core.Node) core.Node {
+func centeredEmpty(cx *core.Scope, model string, text func() string, action core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	children := []core.Node{
-		motion.Crest(icon, 68, func() bool { return true }),
+		motion.Miniature(model, 180, 112),
 		ui.Textf(text, 14, ui.Regular, colors.Muted),
 	}
 	if action != nil {

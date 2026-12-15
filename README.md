@@ -27,11 +27,13 @@ Find a golden star in each of seven districts. Walk up to each star to collect i
 | --- | --- | --- |
 | ![Travel](docs/skyport/atlas.png) | ![Recruit](docs/skyport/guild.png) | ![Review](docs/skyport/review.png) |
 
-Use the hammer in a district for detailed host tools. These include the project browser, employee conversations, the eight workspace panes, the fleet board, automations and settings. Choose **Return to the map** to resume exploration. To start in the tools on the next launch, talk to Aya at the Signal house.
+Open the backpack to browse eight destinations, eight Atelier tools and 21 settings sections. Pin up to three items for quick access on this device. A shortcut opens the current host’s tools. Choose the guide at the bottom of the backpack to resume the tracked quest.
+
+The hammer opens the current district’s tools. Choose **Return to the map** to resume exploration. Talk to Aya at the Signal house to start in the tools on the next launch. New installations use the night palette. Existing appearance preferences still apply.
 
 ### Pair a phone
 
-Talk to Luna at the Signal house on the computer to start pairing. On the phone, choose a saved computer or tap **Add host** and enter the pairing link. Check the host name on the field console. It sends commissions to that computer and receives reports there, with no 3D scene or local agent. The desktop shows a report shortcut when the team is ready for review. The computer keeps working when the phone disconnects. **Orders** opens the full team controls. Use the hammer to inspect the host’s workspaces and conversations.
+Talk to Luna at the Signal house on the computer to start pairing. On the phone, choose a saved computer or tap **Add host** and enter the pairing link. Check the host name on the field console. It sends commissions to that computer and receives reports there, with no 3D scene or local agent. The desktop shows a report shortcut when the team is ready for review. The computer keeps working when the phone disconnects. **Orders** opens the full team controls. Use the hammer to tune into Home, Spaces, Bots or Settings on the host. The Bots channel follows the host’s configuration. The radio button returns to the field console.
 
 ### Lead a product through three rooms
 
@@ -42,7 +44,7 @@ Talk to Luna at the Signal house on the computer to start pairing. On the phone,
 
 Demo simulates reports and makes no product edits. For actual work, open the lead menu and select an existing Bot or hire a lead with your configured provider. Real turns can incur charges. Employees inherit the lead’s model and permission mode. New leads start in Ask mode. The practice folder is a fresh local directory, Git projects get a separate worktree, and ordinary folders are edited directly. Even a demo commission creates workspace and conversation records.
 
-The desktop scene uses [NSGo Game](https://github.com/nsgo-dev/game) with a perspective camera, a fixed-step game loop and original Kiln models. The 23 GLBs are embedded at build time. Software rendering uses a projected navigation chart with the same movement and interactions. To regenerate them with Python 3 and Kiln, run `python3 apps/kaji/internal/ui/studio/models/build.py`, then `kiln check apps/kaji/internal/ui/studio/office.scene.yaml`.
+The desktop scene uses [NSGo Game](https://github.com/nsgo-dev/game) with a perspective camera, a fixed-step game loop and original Kiln models. The build embeds 23 GLBs and 25 transparent Kiln renders for character portraits, landmarks and equipment. The phone uses those renders without starting the game loop. Software rendering uses a projected navigation chart with the same movement and interactions. To regenerate them with Python 3 and Kiln, run `python3 apps/kaji/internal/ui/studio/models/build.py`, then `kiln check apps/kaji/internal/ui/studio/office.scene.yaml`.
 
 ## Architecture
 

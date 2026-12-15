@@ -1,7 +1,6 @@
 package sidebar
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"math"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -9,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/usageview"
 	"github.com/yldm/kaji/apps/kaji/locales"
@@ -83,7 +83,7 @@ func hostPressureNotice(cx *core.Scope, app *state.AppState, onDismiss func()) c
 								Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 								StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 							},
-							ui.Menu{
+							motion.Menu{
 								TestID:       "host-pressure-hide",
 								LabelFunc:    func() string { return locales.PressureHide(cx) },
 								Open:         hideOpen.Get,

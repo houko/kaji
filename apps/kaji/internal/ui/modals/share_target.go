@@ -1,7 +1,6 @@
 package modals
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -9,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -154,7 +154,7 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 								})
 						},
 					},
-					ui.Tabs[string]{
+					motion.Tabs[string]{
 						TestID:    "share-target",
 						LabelFunc: func() string { return locales.ShareTitle(cx) },
 						Equal:     true,

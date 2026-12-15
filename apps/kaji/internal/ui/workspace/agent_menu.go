@@ -69,7 +69,7 @@ func chatHeader(cx *core.Scope, app *state.AppState, isCompact func() bool, conv
 			},
 			contextMeterMenu(cx, app),
 			core.Dynamic(func(cx *core.Scope) core.Node {
-				return ui.Menu{
+				return motion.Menu{
 					TestID:    "chat-more",
 					LabelFunc: func() string { return locales.ChatMoreActions(cx) },
 					Open:      open.Get,
