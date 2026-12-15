@@ -252,6 +252,111 @@ for sign in [-1, 1]:
 oval("ink", 0, 2.58, 0.732, 0.83, 0.83, 0.23)
 oval("ice", 0, 2.58, 0.812, 0.67, 0.67, 0.17)
 export("launch")
+
+
+def plant(x, z, scale=1):
+    part("bronze", x, 0.27 * scale, z, 0.42 * scale, 0.54 * scale, 0.42 * scale, "cylinder")
+    part("brass", x, 0.55 * scale, z, 0.47 * scale, 0.05 * scale, 0.47 * scale, "cylinder")
+    for k in range(5):
+        a = k * math.tau / 5
+        oval(
+            "leaf" if k % 2 else "moss",
+            x + 0.17 * scale * math.sin(a),
+            (0.86 + 0.12 * (k % 3)) * scale,
+            z + 0.17 * scale * math.cos(a),
+            0.4 * scale,
+            0.52 * scale,
+            0.4 * scale,
+        )
+
+
+# Design studio: a swatch wall between two drafting easels.
+part("ink", 0, 1.96, 0, 3.66, 2, 0.14)
+inlay(0, 1.96, 0.087, 3.52, 1.85)
+finial(0, 2.96, 0.14, 0.33)
+for i in range(15):
+    part(
+        ["rose", "gold", "jade", "blue", "plum"][i % 5],
+        -1.32 + (i % 5) * 0.66,
+        1.42 + (i // 5) * 0.52,
+        0.1,
+        0.5,
+        0.38,
+        0.025,
+    )
+for sign in [-1, 1]:
+    x = sign * 2.55
+    for leg in [-1, 1]:
+        part("bark", x + leg * 0.38, 0.95, 0.5, 0.06, 1.9, 0.06, rz=leg * 0.18)
+    part("bark", x, 0.88, 0.62, 0.06, 1.76, 0.06, rx=-0.32)
+    part("bark", x, 0.92, 0.36, 1.05, 0.06, 0.12)
+    part("snow", x, 1.58, 0.4, 1.12, 1.24, 0.035, rx=-0.08)
+    part("brass", x, 1.58, 0.37, 1.2, 1.32, 0.02, rx=-0.08)
+    oval("sea" if sign < 0 else "rose", x - 0.15, 1.7, 0.44, 0.42, 0.42, 0.04)
+    part("ink", x + 0.2, 1.38, 0.44, 0.5, 0.04, 0.02, rz=0.3)
+export("design")
+
+# Meeting room: a round table before a whiteboard of sticky notes.
+part("steel", 0, 1.86, -0.1, 4.2, 2.1, 0.12)
+part("snow", 0, 1.86, -0.02, 4, 1.92, 0.05)
+finial(0, 3.05, 0.04, 0.3)
+for i in range(12):
+    part(
+        ["gold", "rose", "ice", "lime"][i % 4],
+        -1.5 + (i % 6) * 0.6,
+        2.36 - (i // 6) * 0.62,
+        0.02,
+        0.4,
+        0.4,
+        0.018,
+        rz=0.06 * (-1) ** i,
+    )
+part("ink", -0.4, 1.12, 0.02, 2.4, 0.03, 0.012)
+part("steel", 0, 0.9, 0, 4.1, 0.05, 0.16)
+part("bark", 0, 0.78, 1.6, 2, 0.08, 2, "cylinder")
+part("brass", 0, 0.8, 1.6, 2.04, 0.03, 2.04, "cylinder")
+part("steel", 0, 0.38, 1.6, 0.24, 0.76, 0.24, "cylinder")
+part("steel", 0, 0.03, 1.6, 0.9, 0.06, 0.9, "cylinder")
+# Chairs ring the far half of the table so the near side stays open to the cast.
+for k in range(5):
+    a = math.pi * (0.1 + 0.2 * k)
+    for radius, y, h, d in [(1.25, 0.46, 0.07, 0.48), (1.5, 0.78, 0.6, 0.07)]:
+        part("teal", radius * math.cos(a), y, 1.6 - radius * math.sin(a), 0.48, h, d, ry=a - math.pi / 2)
+    part("steel", 1.25 * math.cos(a), 0.22, 1.6 - 1.25 * math.sin(a), 0.07, 0.44, 0.07)
+part("brass", 0, 3.4, 1.6, 0.03, 1.6, 0.03)
+part("gold", 0, 2.55, 1.6, 0.7, 0.12, 0.7, "cylinder")
+oval("vellum", 0, 2.45, 1.6, 0.5, 0.18, 0.5)
+export("meeting")
+
+# Lounge: sofa, coffee bar and plants under an arched window.
+part("ice", 0, 2.3, -0.1, 2.6, 2.2, 0.06)
+for i in range(19):
+    a = math.pi * (i / 18 - 0.5)
+    part("brass", 1.3 * math.sin(a), 3.4 + 1.3 * math.cos(a), -0.06, 0.24, 0.07, 0.07, rz=-a)
+part("ice", 0, 3.6, -0.1, 2.3, 0.9, 0.06)
+for x in [-1.3, 0, 1.3]:
+    part("brass", x, 2.3, -0.04, 0.06, 2.2, 0.05)
+part("brass", 0, 2.3, -0.04, 2.6, 0.06, 0.05)
+part("plum", 0, 0.32, 1.1, 2.6, 0.36, 0.95)
+part("plum", 0, 0.82, 0.7, 2.6, 0.7, 0.24)
+for sign in [-1, 1]:
+    part("wine", sign * 1.38, 0.5, 1.1, 0.24, 0.62, 0.98)
+for k in range(3):
+    oval("pink", -0.8 + k * 0.8, 0.62, 1.1, 0.7, 0.22, 0.7)
+    oval("rose" if k % 2 else "vellum", -0.8 + k * 0.8, 0.92, 0.88, 0.36, 0.36, 0.14)
+part("bark", 2.65, 0.55, 0.6, 1.1, 1.1, 0.7)
+part("brass", 2.65, 1.12, 0.6, 1.18, 0.05, 0.78)
+part("steel", 2.5, 1.42, 0.45, 0.4, 0.56, 0.36)
+part("ink", 2.5, 1.38, 0.64, 0.24, 0.14, 0.02)
+for k in range(3):
+    part("snow", 2.4 + k * 0.22, 1.21, 0.86, 0.12, 0.13, 0.12, "cylinder")
+part("bark", 0, 0.36, 2.15, 1.2, 0.06, 0.6)
+for leg in [-1, 1]:
+    part("bark", leg * 0.5, 0.17, 2.15, 0.06, 0.34, 0.5)
+part("snow", 0.2, 0.44, 2.15, 0.14, 0.12, 0.14, "cylinder")
+plant(-2.6, 0.5, 1.2)
+plant(-3.4, 1.4, 0.9)
+export("lounge")
 part("shade", 0, 0.006, 0, 0.99, 0.008, 0.634, "cylinder")
 export("shadow")
 

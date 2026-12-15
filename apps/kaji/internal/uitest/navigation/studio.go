@@ -33,6 +33,11 @@ func StudioTeam(t *testing.T) {
 	if _, err := cl.StudioOrder(ctx, order); err == nil {
 		t.Fatal("accepted excessive seats")
 	}
+	order.Room = "lounge"
+	if _, err := cl.StudioOrder(ctx, order); err == nil {
+		t.Fatal("assigned work to the lounge")
+	}
+	order.Room = "engineering"
 	order.Seats = 2
 	item, err := cl.StudioOrder(ctx, order)
 	if err != nil {
@@ -129,6 +134,21 @@ func StudioGame(t *testing.T) {
 	app.WaitFor("id:studio-surface >> text:/What must work/", 4*time.Second)
 	app.Advance(300 * time.Millisecond)
 	app.Screenshot("studio/launch")
+	for _, room := range []string{"design", "meeting"} {
+		app.Press("id:studio-room-" + room)
+		app.Press("id:studio-interact")
+		app.WaitFor("id:studio-brief", 4*time.Second)
+		app.Advance(300 * time.Millisecond)
+		app.Screenshot("studio/" + room)
+	}
+	app.Press("id:studio-room-lounge")
+	app.Press("id:studio-interact")
+	app.WaitFor("id:studio-lounge >> text:/Resting/", 4*time.Second)
+	if app.Exists("id:studio-brief") || app.Exists("id:studio-assign") {
+		t.Fatal("the lounge takes no assignments")
+	}
+	app.Advance(300 * time.Millisecond)
+	app.Screenshot("studio/lounge")
 	app.Press("id:studio-room-engineering")
 	app.Press("id:studio-interact")
 	app.WaitFor("id:studio-npc-2", 4*time.Second)

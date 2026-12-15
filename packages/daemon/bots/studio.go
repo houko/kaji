@@ -19,8 +19,10 @@ import (
 
 var studios = map[string]string{
 	"product":     "Discover the audience, scope the smallest product and write its acceptance criteria.",
+	"design":      "Design the user flow, screens and visual details for the brief. Keep design notes and assets in this checkout; do not implement production code.",
 	"engineering": "Build the requested product in this checkout and run relevant checks.",
 	"launch":      "Test the product against the brief, resolve defects and prepare release notes. Do not publish or deploy.",
+	"meeting":     "Hold a decision meeting on the brief: weigh the options, then record decisions, owners and open questions. Do not edit files.",
 }
 
 func (s *Service) recoverStudio() {

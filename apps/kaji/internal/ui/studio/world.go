@@ -49,7 +49,7 @@ type world struct {
 }
 
 var leaders = map[string]string{
-	"product": "mira", "engineering": "ken", "launch": "luna",
+	"product": "mira", "design": "luna", "engineering": "ken", "launch": "luna", "meeting": "mira", "lounge": "ken",
 	"plaza": "mira", "archive": "ken", "guild": "luna", "observatory": "ken",
 	"mill": "mira", "relay": "luna", "atelier": "ken",
 }

@@ -1459,6 +1459,24 @@ studioEngineering:
   message: "Engineering"
 studioLaunch:
   message: "Launch"
+studioDesign:
+  message: "Design"
+studioMeeting:
+  message: "Meeting room"
+studioLounge:
+  message: "Lounge"
+studioSketch:
+  message: "Who is it for and how should it feel? I’ll sketch the flow, screens and visual details."
+studioAgenda:
+  message: "What do we need to decide? I’ll gather the team, weigh the options and record decisions and owners."
+studioRest:
+  message: "Take a break. Everyone off duty is here. Pick someone to chat with."
+studioResting:
+  message: "Resting"
+studioBusy:
+  message: "At work"
+studioNoStaff:
+  message: "No one is hired yet. Hire a lead in any department."
 studioPitch:
   message: "Who are we building for? Give me an idea and I’ll find the right team."
 studioBuild:
@@ -1510,7 +1528,7 @@ studioStop:
 studioHistory:
   message: "Milestones"
 studioTrophy:
-  message: "Product complete · All three milestones accepted"
+  message: "Product complete · All four departments accepted"
 studioDesk:
   message: "Team desk"
 studioFolder:
