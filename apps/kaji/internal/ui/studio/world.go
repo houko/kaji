@@ -5,13 +5,11 @@ import (
 	"embed"
 	"fmt"
 	"math"
-	"slices"
 	"time"
 
 	"github.com/nsgo-dev/game/pkg/gameloop"
 	"github.com/nsgo-dev/game/pkg/input"
 	"github.com/nsgo-dev/game/pkg/math3d"
-	"github.com/nsgo-dev/game/pkg/render3d"
 	"github.com/nsgo-dev/game/pkg/scene3d"
 	"github.com/nsgo-dev/game/pkg/sceneformat"
 	"github.com/nsgo-dev/game/pkg/scenemodel"
@@ -20,7 +18,7 @@ import (
 	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 )
 
-//go:embed office.scene.yaml models/*.glb
+//go:embed office.scene.yaml models/*.glb models/office.layout.json
 var assets embed.FS
 
 type Floor struct {
@@ -33,6 +31,18 @@ type Floor struct {
 	Jump, Approach                             int
 	// Office lays the rooms out around one hall instead of swapping a single set.
 	Office bool
+	// Crews holds every office room's people in the studio's room order when Office; nil when !Office. It is a pointer so Floor stays comparable for core.NewMemo: build a new array when anything changes and never mutate a published one.
+	Crews *[12]Crew
+}
+
+// Crew is who sits in one office room and what they are doing.
+type Crew struct {
+	Room, Title string    // Title = rooms[i].title(cx), localized
+	Names       [4]string // 0 lead/receptionist, 1..3 hires; lounge: up to 4 resting bots
+	Keys        [4]string // bot ID (lead, lounge bots) or agent ID (hires); "" = empty seat
+	Active      int       // -1 none, 0 lead, 1..3 hire
+	Phase       string    // planning|building|reviewing|review|"" ; "rest" lounge; "reception" lobby
+	NeedsYou    bool
 }
 
 type vec = math3d.Vec3
@@ -48,9 +58,13 @@ type world struct {
 	room                      string
 	pending                   int
 	keys                      *input.Actions
-	// In the office the player travels between rooms and the camera turns freely.
-	office, travel, turn bool
-	arrive               func(room string)
+	// In the office the player walks the corridors between rooms; travel is a trip a tab started.
+	office, travel bool
+	arrive         func(room string)
+	// Office mode state, owned by officescene.go, pose.go and officeplan.go.
+	scn   *officeScene
+	crowd *crowd
+	plan  *officePlan
 }
 
 // frame places a room's set: the origin of its back edge and the yaw that turns its front, local +Z, toward the player.
@@ -68,51 +82,50 @@ func (fr frame) at(local vec) vec { return fr.origin.Add(fr.turn(local)) }
 // A campus district sits north of a fixed terrace.
 var district = frame{origin: vec{Z: -5}}
 
-// The studio rooms ring the hall like the hours on a dial, starting with reception in the south.
-var officeRooms = []string{"lobby", "product", "design", "engineering", "launch", "data", "marketing", "support", "ops", "security", "meeting", "lounge"}
+// The office rooms in the floor plan's order, row by row from the north.
+var officeRooms = []string{"product", "design", "engineering", "launch", "data", "marketing", "support", "ops", "lobby", "security", "meeting", "lounge"}
 
-const (
-	officeBack  = 16   // radius of the set backs
-	officeReach = 11.2 // the player stays in front of the cast
-	officeEnter = 6.5  // beyond this radius the player is in a room
-)
-
-func officeYaw(i int) float32 { return math.Pi + float32(i)*2*math.Pi/float32(len(officeRooms)) }
-
+// officeFrame places an office room's set at its centre on the floor plan.
 func officeFrame(room string) (frame, bool) {
-	i := slices.Index(officeRooms, room)
-	if i < 0 {
+	r, ok := layoutRoom(room)
+	if !ok {
 		return frame{}, false
 	}
-	o := officeYaw(i)
-	return frame{origin: vec{X: -sin(o) * officeBack, Z: -cos(o) * officeBack}, yaw: o}, true
-}
-
-// officeRoom is the room whose sector holds a point in the hall.
-func officeRoom(p vec) string {
-	o := float32(math.Atan2(float64(-p.X), float64(-p.Z)))
-	step := 2 * math.Pi / float64(len(officeRooms))
-	i := int(math.Round(float64(wrap(o-math.Pi))/step)) % len(officeRooms)
-	if i < 0 {
-		i += len(officeRooms)
-	}
-	return officeRooms[i]
+	return r.frame(), true
 }
 
 func wrap(a float32) float32 { return float32(math.Remainder(float64(a), 2*math.Pi)) }
 
+// officeRoom is the current room's layout when the player is on the office floor.
+func (w *world) officeRoom() (*roomLayout, bool) {
+	if !w.office {
+		return nil, false
+	}
+	return layoutRoom(w.room)
+}
+
 func (w *world) frame() frame {
-	if fr, ok := officeFrame(w.room); ok && w.office {
-		return fr
+	if r, ok := w.officeRoom(); ok {
+		return r.frame()
 	}
 	return district
 }
 
-// spot is where cast member i stands in the current room.
-func (w *world) spot(i int) vec { return w.frame().at(positions[i].Add(vec{Z: 5})) }
+// spot is where cast member i sits in the current room.
+func (w *world) spot(i int) vec {
+	if r, ok := w.officeRoom(); ok {
+		return r.at(r.Seats[i].Pos)
+	}
+	return w.frame().at(positions[i].Add(vec{Z: 5}))
+}
 
 // doorway is where the player arrives in front of a room.
-func (w *world) doorway() vec { return w.frame().at(vec{X: -.6, Z: 8}) }
+func (w *world) doorway() vec {
+	if r, ok := w.officeRoom(); ok {
+		return r.at(r.Doorway)
+	}
+	return w.frame().at(vec{X: -.6, Z: 8})
+}
 
 var leaders = map[string]string{
 	"product": "mira", "design": "luna", "engineering": "ken", "launch": "luna", "meeting": "mira", "lounge": "ken",
@@ -143,24 +156,39 @@ func (w *world) enter(room string) {
 	w.orbit = w.frame().yaw
 	w.yaw = w.frame().yaw + 2.95
 	w.pending = -1
-	w.travel, w.turn = false, false
+	w.travel = false
+	if r, ok := w.officeRoom(); ok {
+		// The player starts just inside the door, facing into the room.
+		w.player = r.at(r.Inside)
+		w.target = w.player
+		w.yaw = math.Pi
+		w.planner().route = nil
+		w.snapCamera()
+	}
 }
 
-// visit walks across the hall to another room. A campus district is a separate stage, so the player arrives at once.
+// visit walks along the corridors to another room. A campus district is a separate stage, so the player arrives at once.
 func (w *world) visit(room string) {
-	if _, ok := officeFrame(room); !ok || !w.office {
+	r, ok := layoutRoom(room)
+	if !ok || !w.office {
 		w.enter(room)
 		return
 	}
 	w.room = room
-	w.target = w.doorway()
 	w.pending = -1
-	w.travel, w.turn = true, true
+	w.travel = true
+	w.routeTo(r, r.at(r.Inside))
 }
 
 func (w *world) arrived() {
 	w.player = w.target
-	w.travel, w.turn = false, false
+	w.travel = false
+	if w.office {
+		// The view keeps its tilt; the player faces into the room.
+		w.planner().route = nil
+		w.yaw = math.Pi
+		return
+	}
 	w.orbit = w.frame().yaw
 	w.yaw = w.frame().yaw + 2.95
 }
@@ -179,54 +207,25 @@ func (w *world) setup(cx *core.Scope, dev *gpu.Device) error {
 		return err
 	}
 	shadeCast(w.built)
-	w.renderer, err = scenemodel.NewRenderer(cx, dev, w.built, scenemodel.RendererOptions{Retained: true})
-	return err
-}
-
-// Painted surfaces carry their own lighting. The remaining meshes share the sun and its moving shadow bands.
-func shadeCast(scene *scenemodel.Built) {
-	for _, drawable := range scene.Drawables {
-		switch drawable.Object {
-		case "ceo", "mira", "ken", "luna", "hire1", "hire2", "hire3", "horizon", "garden":
-		default:
-			continue
-		}
-		for i := range drawable.Parts {
-			m := &drawable.Parts[i].Material
-			if drawable.Object == "garden" {
-				if m.BaseColorTexture != nil {
-					m.AlphaMode, m.AlphaCutoff = render3d.AlphaMask, .44
-					m.DoubleSided, m.Unlit = true, true
-				}
-				continue
-			}
-			if m.BaseColorTexture != nil {
-				m.Unlit = true
-				continue
-			}
-			m.BaseColor.X *= .72
-			m.BaseColor.Y *= .72
-			m.BaseColor.Z *= .72
-			m.Shading = scenemodel.MaterialToon
-			m.Toon = scenemodel.ToonShading{Bands: 3, Smoothness: .04, Rim: .065, ShadowColor: vec{X: .16, Y: .13, Z: .24}}
-			m.OutlineColor = math3d.Vec4{X: .015, Y: .01, Z: .036, W: .82}
-			m.OutlineWidth, m.OutlineScreen = 1.05, true
-		}
+	w.renderer, err = scenemodel.NewRenderer(cx, dev, w.built, w.rendererOptions())
+	if err != nil {
+		return err
 	}
+	w.setupOffice()
+	return nil
 }
 
 func sin(v float32) float32 { return float32(math.Sin(float64(v))) }
 func cos(v float32) float32 { return float32(math.Cos(float64(v))) }
 func (w *world) camera(aspect float32) *scene3d.Camera {
+	if w.office {
+		return w.officeCamera(aspect)
+	}
 	distance := float32(4.1)
 	if aspect < 1 {
 		distance += 6 * (1 - aspect)
 	}
 	side := vec{X: .56}
-	if w.office {
-		// The camera turns all the way round the hall, so its shoulder offset turns with it.
-		side = vec{X: .56 * cos(w.orbit), Z: -.56 * sin(w.orbit)}
-	}
 	eye := w.player.Add(side).Add(vec{X: sin(w.orbit) * distance, Y: 1.91, Z: cos(w.orbit) * distance})
 	focus := w.player.Add(side).Add(vec{X: -sin(w.orbit) * 2, Y: 1.16, Z: -cos(w.orbit) * 2})
 	if w.closeup > 0 {
@@ -240,9 +239,14 @@ func (w *world) camera(aspect float32) *scene3d.Camera {
 	return cam
 }
 
+// approach walks to cast member i: in the office to the seat's talking spot, around the furniture.
 func (w *world) approach(i int) {
 	w.pending = i
-	w.travel, w.turn = false, false
+	w.travel = false
+	if r, ok := w.officeRoom(); ok {
+		w.routeTo(r, r.at(r.Seats[i].Approach))
+		return
+	}
 	w.target = w.frame().at(positions[i].Add(vec{X: -.76, Z: 5 + 1.63}))
 }
 
@@ -259,6 +263,9 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 	} else {
 		w.closeup = max(0, w.closeup-dt*4.7)
 	}
+	if w.office {
+		w.officeView(dt, f)
+	}
 	if (f.Map || (!f.Menu && f.Explore)) && w.keys.JustPressed("map") {
 		talk(ToggleAtlas)
 		return
@@ -271,6 +278,9 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 		w.walking = false
 		w.target = w.player
 		w.pending = -1
+		if w.office {
+			w.planner().route = nil
+		}
 		return
 	}
 	if w.approached != f.Approach {
@@ -289,23 +299,18 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 	if f.Star && w.player.Sub(starPosition(f.Room)).Len() < .59 && w.height < .9 {
 		talk(PickStar)
 	}
+	if w.office {
+		w.officeStep(dt, f, talk)
+		return
+	}
 	if spin := float32(w.keys.Axis("orbit")); spin != 0 {
-		w.turn = false
 		w.orbit += spin * dt * 1.6
 	}
-	if !w.office {
-		w.orbit = max(-.72, min(.72, w.orbit))
-	} else if w.turn {
-		d := wrap(w.frame().yaw - w.orbit)
-		w.orbit += d * min(1, dt*5)
-		if float32(math.Abs(float64(d))) < .005 {
-			w.orbit, w.turn = w.frame().yaw, false
-		}
-	}
+	w.orbit = max(-.72, min(.72, w.orbit))
 	x, z := float32(w.keys.Axis("x")), float32(w.keys.Axis("z"))
 	if x != 0 || z != 0 {
 		w.pending = -1
-		w.travel, w.turn = false, false
+		w.travel = false
 		w.target = w.player.Add(vec{X: x*cos(w.orbit) + z*sin(w.orbit), Z: z*cos(w.orbit) - x*sin(w.orbit)})
 	}
 	if w.keys.JustPressed("talk") {
@@ -317,14 +322,8 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 			}
 		}
 	}
-	if w.office {
-		if r := w.target.Len(); r > officeReach {
-			w.target = w.target.Scale(officeReach / r)
-		}
-	} else {
-		w.target.X = max(-3.35, min(3.35, w.target.X))
-		w.target.Z = max(.18, min(4.45, w.target.Z))
-	}
+	w.target.X = max(-3.35, min(3.35, w.target.X))
+	w.target.Z = max(.18, min(4.45, w.target.Z))
 	delta := w.target.Sub(w.player)
 	dist := delta.Len()
 	w.walking = dist > .01
@@ -350,9 +349,48 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 			talk(i)
 		}
 	}
-	// Walking into another room's sector makes it the current room.
-	if w.office && !w.travel && w.player.Len() > officeEnter {
-		if room := officeRoom(w.player); room != w.room {
+}
+
+// officeStep moves the player on the office floor: keys and clicks slide along walls, trips and approaches follow routes, and walking into a room makes it the current one.
+func (w *world) officeStep(dt float32, f Floor, talk func(int)) {
+	x, z := float32(w.keys.Axis("x")), float32(w.keys.Axis("z"))
+	if x != 0 || z != 0 {
+		// Any movement key takes over from a trip or an approach.
+		w.pending = -1
+		w.travel = false
+		w.planner().route = nil
+		w.target = w.player.Add(vec{X: x*cos(w.orbit) + z*sin(w.orbit), Z: z*cos(w.orbit) - x*sin(w.orbit)})
+	}
+	if w.keys.JustPressed("talk") && roomAt(w.player) == w.room {
+		// Talk to the nearest person in this room only.
+		nearest, pick := float32(math.MaxFloat32), -1
+		for i := range positions {
+			if dist := w.spot(i).Sub(w.player).Len(); f.Names[i] != "" && dist < nearest {
+				pick, nearest = i, dist
+			}
+		}
+		if pick >= 0 {
+			w.approach(pick)
+		}
+	}
+	w.walking = w.officeWalk(dt)
+	if !w.walking {
+		if w.travel {
+			w.arrived()
+		} else if w.pending >= 0 {
+			i := w.pending
+			w.pending = -1
+			if r, ok := w.officeRoom(); ok {
+				w.yaw = r.Seats[i].ApproachYaw
+			}
+			if f.Names[i] != "" {
+				talk(i)
+			}
+		}
+	}
+	// Walking into another room makes it the current room; in a corridor the last room stays.
+	if !w.travel {
+		if room := roomAt(w.player); room != "" && room != w.room {
 			w.room = room
 			if w.arrive != nil {
 				w.arrive(room)
@@ -369,130 +407,13 @@ func (f Floor) actors() [5]string {
 	return actors
 }
 
-func (w *world) pose(f Floor) {
-	nodes := w.built.Objects
-	star := nodes["star"]
-	star.SetVisible(f.Star && !f.Portrait && !f.Closeup)
-	star.SetPosition(starPosition(f.Room).Add(vec{Y: .9 + .13*sin(3*w.elapsed)}))
-	star.SetRotation(math3d.QuatFromEuler(.16*sin(w.elapsed*2), w.orbit+.45*sin(w.elapsed), w.elapsed*.64))
-	pet := nodes["spirit"]
-	pet.SetVisible(f.Spirit && !f.Portrait && !f.Closeup && w.closeup < .15)
-	if pet.Visible {
-		// Stay above the cast's eye line even when the camera orbits past a guide.
-		pet.SetPosition(w.player.Add(vec{X: -.83 * cos(w.orbit), Y: 2.22 + .08*sin(w.elapsed*3) + w.height*.4, Z: .83 * sin(w.orbit)}))
-		pet.SetRotation(math3d.QuatFromEuler(0, w.orbit+.25*cos(w.elapsed), .14*sin(4*w.elapsed)))
-		flap := .33 * sin(7*w.elapsed)
-		pet.FindByName("wingL").SetRotation(math3d.QuatFromEuler(0, 0, -flap))
-		pet.FindByName("wingR").SetRotation(math3d.QuatFromEuler(0, 0, flap))
-	}
-	for i := 0; i < 24; i++ {
-		petal := nodes[fmt.Sprint("petal", i)]
-		petal.SetVisible(true)
-		age := float32(math.Mod(float64(w.elapsed+float32(i)*2.39), 7))
-		x := float32(i%7)*1.5 - 5 + age*.28
-		petal.SetPosition(vec{X: x + .33*sin(age*2+float32(i)), Y: 4.72 - age*.66, Z: float32(i%9) - 4 + .36*cos(age)})
-		petal.SetRotation(math3d.QuatFromEuler(age*2, age*3, age))
-	}
-	for room := range leaders {
-		fr, ok := officeFrame(room)
-		if !w.office {
-			nodes[room].SetVisible(room == f.Room)
-			continue
-		}
-		nodes[room].SetVisible(ok)
-		if ok {
-			nodes[room].SetPosition(fr.origin)
-			nodes[room].SetRotation(math3d.QuatFromEuler(0, fr.yaw, 0))
-		}
-	}
-	nodes["hall"].SetVisible(w.office)
-	nodes["bay"].SetVisible(!w.office)
-	nodes["garden"].SetVisible(!w.office)
-	fr := w.frame()
-	actors := f.actors()
-	for _, id := range []string{"mira", "ken", "luna", "hire1", "hire2"} {
-		if !slices.Contains(actors[:], id) {
-			nodes[id].SetVisible(false)
-		}
-	}
-	for i, id := range actors {
-		root := nodes[id]
-		shadow := nodes[fmt.Sprint("shade", i)]
-		visible := i == 0 && !f.Portrait || i > 0 && f.Names[i-1] != ""
-		if f.Portrait {
-			visible = visible && i == 1
-		} else if w.closeup > .76 {
-			visible = visible && i == w.focus+1
-		}
-		root.SetVisible(visible)
-		shadow.SetVisible(visible)
-		if !visible {
-			continue
-		}
-		pos, yaw := w.player, w.yaw
-		t := w.elapsed + float32(i)
-		swing, bob := float32(0), .012*sin(t*2.8)
-		if i > 0 {
-			pos = w.spot(i - 1)
-			yaw = fr.yaw + .68*wrap(float32(math.Atan2(float64(w.player.X-pos.X), float64(w.player.Z-pos.Z)))-fr.yaw)
-			if f.Portrait || w.closeup > 0 {
-				blend := w.closeup
-				if f.Portrait {
-					blend = 1
-				}
-				yaw += (fr.yaw - .32 - yaw) * blend
-			}
-			if f.Active == i-1 {
-				swing = .26 * sin(7*t)
-			}
-		} else if w.walking {
-			swing = .43 * sin(w.gait)
-			bob = .037 * float32(math.Abs(float64(sin(w.gait))))
-		}
-		shadow.SetPosition(pos.Add(vec{Y: .02}))
-		if i == 0 {
-			bob += w.height
-			if w.height > 0 {
-				swing = .62
-			}
-		}
-		pos.Y = bob + .033
-		root.SetPosition(pos)
-		root.SetRotation(math3d.QuatFromEuler(0, yaw, 0))
-		// Shift weight onto one foot and relax the elbows between strides.
-		rest := float32(1)
-		if i == 0 && (w.walking || w.height > 0) {
-			rest = 0
-		}
-		lean := [5]float32{.05, -.07, .11, -.10, .065}[i] * rest
-		bend := rest * (.19 + .045*sin(1.8*t))
-		for _, joint := range []struct {
-			name        string
-			pitch, roll float32
-		}{
-			{"legL", swing + lean, -.062 + lean*.45}, {"legR", -swing - lean, .062 + lean*.45},
-			{"armL", -swing*.76 + lean, -.093 + lean}, {"armR", swing*.76 - lean, .093 + lean},
-			{"bootL", max(0, swing) * .84, 0}, {"bootR", max(0, -swing) * .84, 0},
-			{"cuffL", -.12 - bend + lean*2 - max(0, swing)*.68, .09}, {"cuffR", -.12 - bend - lean*2 - max(0, -swing)*.68, -.09},
-			{"mantle", .055 + .041*sin(t*2.8) + float32(math.Abs(float64(swing)))*.48, .026 * sin(t)},
-			{"sashL", -.075 + min(0, swing), 0}, {"sashR", -.075 + min(0, -swing), 0},
-		} {
-			if n := root.FindByName(joint.name); n != nil {
-				n.SetRotation(math3d.QuatFromEuler(joint.pitch, 0, joint.roll))
-			}
-		}
-		if n := root.FindByName("head"); n != nil {
-			n.SetRotation(math3d.QuatFromEuler(.023*sin(2*t), .083*sin(t)+.16*w.closeup, lean*.54))
-		}
-	}
-}
-
 func (w *world) render(frame *gpu.Frame, f Floor) error {
 	width, height := frame.Size()
 	if width <= 0 || height <= 0 || w.renderer == nil {
 		return nil
 	}
 	w.pose(f)
+	w.sceneMode(f)
 	cam := w.camera(float32(width) / float32(height))
 	if f.Portrait {
 		// Frame the current guide at eye level above the open journal.
@@ -507,15 +428,24 @@ func (w *world) render(frame *gpu.Frame, f Floor) error {
 		}
 		cam.LookAt(face, vec{Y: 1})
 	}
+	w.poseOffice(f, cam)
 	w.renderer.SetViewport(float32(width), float32(height))
-	if _, err := w.renderer.PrepareScene(cam); err != nil {
+	stats, err := w.renderer.PrepareScene(cam)
+	if err != nil {
 		return err
 	}
+	w.logStats(stats)
 	w.renderer.RecordShadows(frame)
 	pass := frame.BeginRenderPass(gpu.RenderPassDesc{Label: "Skyport"})
-	pass.ClearColor(core.RGB(0x72caf6))
+	bg, sky := uint32(0x72caf6), true
+	if c, ok := w.officeClear(); ok {
+		bg, sky = c, false
+	}
+	pass.ClearColor(core.RGB(bg))
 	pass.ClearDepth(1)
-	w.renderer.DrawSky(pass)
+	if sky {
+		w.renderer.DrawSky(pass)
+	}
 	w.renderer.Draw(pass)
 	pass.End()
 	frame.Submit()
@@ -537,6 +467,9 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 		if ok && math.Hypot(float64(x-p.X), float64(y-p.Y)) < float64(height*.095) {
 			w.target = spot
 			w.pending = -1
+			if w.office {
+				w.planner().route = nil
+			}
 			return
 		}
 	}
@@ -544,10 +477,19 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 		if f.Names[i] == "" {
 			continue
 		}
-		p := w.spot(i)
+		p, top, reach := w.spot(i), float32(2.4), float32(36)
+		if w.office {
+			// The office looks down from far away: hit the person where the pose put them, as wide as they look.
+			var head float32
+			p, _, head = w.cast(i, f)
+			top = head + .3
+		}
 		foot, _, _ := cam.WorldToScreen(p, width, height)
-		head, _, _ := cam.WorldToScreen(p.Add(vec{Y: 2.4}), width, height)
-		if x > head.X-36 && x < head.X+36 && y >= head.Y-20 && y <= foot.Y+8 {
+		head, _, _ := cam.WorldToScreen(p.Add(vec{Y: top}), width, height)
+		if w.office {
+			reach = max(14, (foot.Y-head.Y)*.4)
+		}
+		if x > head.X-reach && x < head.X+reach && y >= head.Y-20 && y <= foot.Y+8 {
 			w.approach(i)
 			return
 		}
@@ -556,62 +498,10 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 	if ray.Dir.Y < -.01 {
 		w.target = ray.At(-ray.Origin.Y / ray.Dir.Y)
 		w.pending = -1
-		w.travel, w.turn = false, false
-	}
-}
-
-func (w *world) labels(d *core.Drawing, width, height float32, f Floor) {
-	if width <= 0 || height <= 0 || f.Closeup || w.closeup > .15 {
-		return
-	}
-	cam := w.camera(width / height)
-	if f.Night {
-		d.SetFillColor(core.RGBA(0x1d124f, .47)).FillRect(0, 0, width, height)
-		for i := 0; i < 86; i++ {
-			t := w.elapsed + float32(i)*17
-			x := float32(i*211%1021)*width/1021 + 13*sin(t*.33)
-			y := height * (1 - float32(math.Mod(float64(t), 14))/14)
-			radius := float32(1 + i%4)
-			d.SetFillColor(core.RGBA(0xffb850, .18)).BeginPath().RoundRect(x-radius*3, y-radius*3, radius*6, radius*6, radius*3).Fill()
-			d.SetFillColor(core.RGB(0xffeb99)).BeginPath().RoundRect(x-radius, y-radius, 2*radius, 2*radius, radius).Fill()
-		}
-	}
-	if f.Star {
-		p, _, ok := cam.WorldToScreen(starPosition(f.Room).Add(vec{Y: .9}), width, height)
-		if ok {
-			d.Save().Translate(p.X, p.Y)
-			for i := 0; i < 14; i++ {
-				a := float32(i)*2.39 + w.elapsed
-				r := height * (.035 + .033*sin(a*2.2))
-				d.SetFillColor(core.RGB(0xfff2a9)).FillRect(cos(a)*r, sin(a)*r, 3, 3)
-			}
-			d.Restore()
-		}
-	}
-	font := core.Font{Size: 14, Weight: core.FontWeightSemibold}
-	for i := range positions {
-		if f.Names[i] == "" {
-			continue
-		}
-		pt, _, visible := cam.WorldToScreen(w.spot(i).Add(vec{Y: 2.31}), width, height)
-		if !visible {
-			continue
-		}
-		name := f.Names[i]
-		if r := []rune(name); len(r) > 12 {
-			name = string(r[:11]) + "…"
-		}
-		tw := float32(d.TextMetrics(name, font).Width)
-		x, y := pt.X, pt.Y
-		d.SetFillColor(core.RGBA(0x142543, .86)).BeginPath().RoundRect(x-tw/2-13, y-19, tw+26, 26, 13).Fill()
-		d.SetFillColor(core.RGB(0xffffff)).FillText(name, x-tw/2, y, font)
-		c := core.RGB(0xffda72)
-		if i == f.Active {
-			c = core.RGB(0x46ffcd)
-		}
-		if i == 0 || i == f.Selected || i == f.Active {
-			d.Save().Translate(x, y-37+4*sin(w.elapsed*3)).Rotate(.785)
-			d.SetFillColor(c).FillRect(-9, -9, 18, 18).SetFillColor(core.RGB(0x364369)).FillRect(-5, -5, 10, 10).Restore()
+		w.travel = false
+		if w.office {
+			// A click walks straight there and stops at the first wall, like the keys.
+			w.planner().route = nil
 		}
 	}
 }
@@ -640,6 +530,9 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	w.keys.BindAxis("x", "a", "d")
 	w.keys.BindAxis("z", "w", "s")
 	w.keys.BindAxis("orbit", "q", "e")
+	// The office camera zooms between its distance steps with + and -, with or without shift.
+	w.keys.Bind("zoomin", input.Key("="), input.Key("+"))
+	w.keys.Bind("zoomout", input.Key("-"), input.Key("_"))
 	w.keys.WatchKeys(cx)
 	frame := core.NewSignal(cx, 0)
 	chart := core.NewSignal(cx, true)
@@ -655,7 +548,11 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	loop.Run(cx)
 	fill := core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)}
 	var width, height float32
-	return core.View{Style: fill, Children: []core.Node{
+	return core.View{Style: fill, OnWheel: func(e core.WheelEvent) {
+		if e.Phase != core.GestureEnded && e.Phase != core.GestureCancelled {
+			w.scroll(float32(e.Delta.Y))
+		}
+	}, Children: []core.Node{
 		gpu.View(cx, gpu.ViewProps{Style: fill, TestID: id + "-gpu", DepthFormat: gpu.FormatDepth24Plus, RetainResources: true,
 			OnResize:     func(int, int) { painted.Set(false) },
 			OnSuspend:    func() { painted.Set(false) },
@@ -714,56 +611,4 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 			})
 		}},
 	}}
-}
-
-// The chart uses the same camera, ray picking and movement as the 3D view.
-func (w *world) chart(d *core.Drawing, width, height float32, f Floor) {
-	if width <= 0 || height <= 0 {
-		return
-	}
-	cam := w.camera(width / height)
-	// Match the panorama's 3:2 framing on the software adapter.
-	wall := max(width, 1.5*height)
-	d.Save().BeginPath().Rect(0, 0, width, height).Clip()
-	d.DrawImageIn(motion.Artwork("harbor"), (width-wall)/2, (height-wall/1.5)/2, wall, wall/1.5)
-	d.SetFillColor(core.RGBA(0x11263e, .53)).FillRect(0, 0, width, height).Restore()
-	for i := -8; i <= 8; i++ {
-		for j := -5; j <= 5; j++ {
-			pt, _, ok := cam.WorldToScreen(vec{X: float32(i), Z: float32(j)}, width, height)
-			if ok {
-				d.SetFillColor(core.RGBA(0xffeac5, .54)).FillRect(pt.X, pt.Y, 3, 3)
-			}
-		}
-	}
-	portrait := func(id string, x, y, r float32) {
-		d.Save().Translate(x, y)
-		d.SetFillColor(motion.Gilt()).BeginPath().RoundRect(-r-2, -r-2, 2*r+4, 2*r+4, r+2).Fill()
-		d.BeginPath().RoundRect(-r, -r, 2*r, 2*r, r).Clip()
-		d.DrawImageIn(motion.Artwork(id), -r, -r, 2*r, 2*r).Restore()
-	}
-	actors := f.actors()
-	portraits := map[string]string{"hire1": "scout", "hire2": "pilot", "hire3": "maker"}
-	for i := range positions {
-		if f.Names[i] == "" || w.closeup > .76 && i != w.focus {
-			continue
-		}
-		p := w.spot(i)
-		id := actors[i+1]
-		if name := portraits[id]; name != "" {
-			id = name
-		}
-		pt, _, ok := cam.WorldToScreen(p.Add(vec{Y: 1.23 + .29*w.closeup}), width, height)
-		if ok {
-			portrait(id, pt.X, pt.Y, 30+(min(width, height)*.24-30)*w.closeup)
-		}
-	}
-	if w.closeup > .76 {
-		return
-	}
-	if f.Star {
-		p, _, _ := cam.WorldToScreen(starPosition(f.Room).Add(vec{Y: .9}), width, height)
-		d.DrawImageIn(motion.Artwork("star"), p.X-33, p.Y-33, 66, 66)
-	}
-	pt, _, _ := cam.WorldToScreen(w.player.Add(vec{Y: .74 + w.height}), width, height)
-	portrait("ceo", pt.X, pt.Y, 25)
 }

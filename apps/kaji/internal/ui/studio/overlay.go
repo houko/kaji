@@ -1,0 +1,489 @@
+package studio
+
+import (
+	"fmt"
+	"math"
+	"sort"
+
+	"github.com/nsgo-dev/game/pkg/math3d"
+	"github.com/nsgo-dev/game/pkg/scene3d"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
+)
+
+func (w *world) labels(d *core.Drawing, width, height float32, f Floor) {
+	if width <= 0 || height <= 0 || f.Closeup || w.closeup > .15 {
+		return
+	}
+	cam := w.camera(width / height)
+	if f.Night {
+		d.SetFillColor(core.RGBA(0x1d124f, .47)).FillRect(0, 0, width, height)
+		for i := 0; i < 86; i++ {
+			t := w.elapsed + float32(i)*17
+			x := float32(i*211%1021)*width/1021 + 13*sin(t*.33)
+			y := height * (1 - float32(math.Mod(float64(t), 14))/14)
+			radius := float32(1 + i%4)
+			d.SetFillColor(core.RGBA(0xffb850, .18)).BeginPath().RoundRect(x-radius*3, y-radius*3, radius*6, radius*6, radius*3).Fill()
+			d.SetFillColor(core.RGB(0xffeb99)).BeginPath().RoundRect(x-radius, y-radius, 2*radius, 2*radius, radius).Fill()
+		}
+	}
+	if f.Star {
+		p, _, ok := cam.WorldToScreen(starPosition(f.Room).Add(vec{Y: .9}), width, height)
+		if ok {
+			d.Save().Translate(p.X, p.Y)
+			for i := 0; i < 14; i++ {
+				a := float32(i)*2.39 + w.elapsed
+				r := height * (.035 + .033*sin(a*2.2))
+				d.SetFillColor(core.RGB(0xfff2a9)).FillRect(cos(a)*r, sin(a)*r, 3, 3)
+			}
+			d.Restore()
+		}
+	}
+	if w.officeLabels(d, cam, width, height, f) {
+		return
+	}
+	font := core.Font{Size: 14, Weight: core.FontWeightSemibold}
+	for i := range positions {
+		if f.Names[i] == "" {
+			continue
+		}
+		pt, _, visible := cam.WorldToScreen(w.spot(i).Add(vec{Y: 2.31}), width, height)
+		if !visible {
+			continue
+		}
+		name := f.Names[i]
+		if r := []rune(name); len(r) > 12 {
+			name = string(r[:11]) + "…"
+		}
+		tw := float32(d.TextMetrics(name, font).Width)
+		x, y := pt.X, pt.Y
+		d.SetFillColor(core.RGBA(0x142543, .86)).BeginPath().RoundRect(x-tw/2-13, y-19, tw+26, 26, 13).Fill()
+		d.SetFillColor(core.RGB(0xffffff)).FillText(name, x-tw/2, y, font)
+		c := core.RGB(0xffda72)
+		if i == f.Active {
+			c = core.RGB(0x46ffcd)
+		}
+		if i == 0 || i == f.Selected || i == f.Active {
+			d.Save().Translate(x, y-37+4*sin(w.elapsed*3)).Rotate(.785)
+			d.SetFillColor(c).FillRect(-9, -9, 18, 18).SetFillColor(core.RGB(0x364369)).FillRect(-5, -5, 10, 10).Restore()
+		}
+	}
+}
+
+// The chart uses the same camera, ray picking and movement as the 3D view.
+func (w *world) chart(d *core.Drawing, width, height float32, f Floor) {
+	if width <= 0 || height <= 0 {
+		return
+	}
+	cam := w.camera(width / height)
+	if w.officeChart(d, cam, width, height, f) {
+		return
+	}
+	// Match the panorama's 3:2 framing on the software adapter.
+	wall := max(width, 1.5*height)
+	d.Save().BeginPath().Rect(0, 0, width, height).Clip()
+	d.DrawImageIn(motion.Artwork("harbor"), (width-wall)/2, (height-wall/1.5)/2, wall, wall/1.5)
+	d.SetFillColor(core.RGBA(0x11263e, .53)).FillRect(0, 0, width, height).Restore()
+	for i := -8; i <= 8; i++ {
+		for j := -5; j <= 5; j++ {
+			pt, _, ok := cam.WorldToScreen(vec{X: float32(i), Z: float32(j)}, width, height)
+			if ok {
+				d.SetFillColor(core.RGBA(0xffeac5, .54)).FillRect(pt.X, pt.Y, 3, 3)
+			}
+		}
+	}
+	portrait := func(id string, x, y, r float32) {
+		d.Save().Translate(x, y)
+		d.SetFillColor(motion.Gilt()).BeginPath().RoundRect(-r-2, -r-2, 2*r+4, 2*r+4, r+2).Fill()
+		d.BeginPath().RoundRect(-r, -r, 2*r, 2*r, r).Clip()
+		d.DrawImageIn(motion.Artwork(id), -r, -r, 2*r, 2*r).Restore()
+	}
+	actors := f.actors()
+	portraits := map[string]string{"hire1": "scout", "hire2": "pilot", "hire3": "maker"}
+	for i := range positions {
+		if f.Names[i] == "" || w.closeup > .76 && i != w.focus {
+			continue
+		}
+		p := w.spot(i)
+		id := actors[i+1]
+		if name := portraits[id]; name != "" {
+			id = name
+		}
+		pt, _, ok := cam.WorldToScreen(p.Add(vec{Y: 1.23 + .29*w.closeup}), width, height)
+		if ok {
+			portrait(id, pt.X, pt.Y, 30+(min(width, height)*.24-30)*w.closeup)
+		}
+	}
+	if w.closeup > .76 {
+		return
+	}
+	if f.Star {
+		p, _, _ := cam.WorldToScreen(starPosition(f.Room).Add(vec{Y: .9}), width, height)
+		d.DrawImageIn(motion.Artwork("star"), p.X-33, p.Y-33, 66, 66)
+	}
+	pt, _, _ := cam.WorldToScreen(w.player.Add(vec{Y: .74 + w.height}), width, height)
+	portrait("ceo", pt.X, pt.Y, 25)
+}
+
+// Headcount is how many of the room's four seats are taken.
+func (c Crew) Headcount() int {
+	n := 0
+	for _, name := range c.Names {
+		if name != "" {
+			n++
+		}
+	}
+	return n
+}
+
+// Dot is the colour of a room's status dot: amber when it needs the CEO, violet while the lead plans or reviews, cyan while the team builds and grey otherwise.
+func (c Crew) Dot() core.Color {
+	switch {
+	case c.NeedsYou:
+		return core.RGB(0xffb648)
+	case c.Phase == "planning" || c.Phase == "reviewing":
+		return core.RGB(0xb995ff)
+	case c.Phase == "building":
+		return core.RGB(0x46e3ff)
+	}
+	return core.RGB(0x8a94aa)
+}
+
+// The room signs use the same icons as the studio's room tabs.
+var roomIcons = map[string]func() *core.SVG{
+	"lobby": lucide.ConciergeBell, "product": lucide.NotebookPen, "design": lucide.Palette, "engineering": lucide.Hammer,
+	"launch": lucide.Rocket, "data": lucide.ChartLine, "marketing": lucide.Megaphone, "support": lucide.Headset,
+	"ops": lucide.Server, "security": lucide.ShieldCheck, "meeting": lucide.Presentation, "lounge": lucide.Coffee,
+}
+
+// screenAnchor projects a world point and reports whether it is in front of the camera and inside the view; labels anchored anywhere else are skipped.
+func screenAnchor(cam *scene3d.Camera, p vec, width, height float32) (math3d.Vec2, float32, bool) {
+	pt, depth, ok := cam.WorldToScreen(p, width, height)
+	if !ok || pt.X < 0 || pt.X > width || pt.Y < 0 || pt.Y > height {
+		return pt, depth, false
+	}
+	return pt, depth, true
+}
+
+// crewFor is the office crew of a room.
+func (f Floor) crewFor(room string) (Crew, bool) {
+	if f.Crews == nil {
+		return Crew{}, false
+	}
+	for _, c := range f.Crews {
+		if c.Room == room {
+			return c, true
+		}
+	}
+	return Crew{}, false
+}
+
+// person is one occupied seat as the overlay sees it: where the person is on the floor, which way they face and whether they stand.
+type person struct {
+	seat     int
+	name     string
+	pos      vec
+	yaw      float32
+	standing bool
+}
+
+// roomPeople places the named seats of a room. The lead stands where leadErrand sends them (at the door while the room needs the CEO, at the board while a desk team plans or reviews), matching the office poses.
+func roomPeople(r *roomLayout, c Crew, names [4]string) []person {
+	c.Names = names
+	var goal *[3]float32
+	switch leadErrand(r, c) {
+	case errandCall:
+		goal = r.Call
+	case errandPresent:
+		goal = r.Present
+	}
+	var out []person
+	for i, name := range names {
+		if name == "" {
+			continue
+		}
+		p := person{seat: i, name: name, pos: r.at(r.Seats[i].Pos), yaw: r.Seats[i].Yaw}
+		if i == 0 && goal != nil {
+			p.pos, p.yaw, p.standing = r.at([2]float32{goal[0], goal[1]}), goal[2], true
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// livePeople is roomPeople with each person moved to where this frame's pose put them, so tags follow a lead walking to the board or the door.
+func (w *world) livePeople(r *roomLayout, c Crew, names [4]string) []person {
+	people := roomPeople(r, c, names)
+	for i := range people {
+		if sp, ok := w.crewSpot(r.ID, people[i].seat); ok {
+			people[i].pos, people[i].standing = sp.Pos, sp.Standing
+		}
+	}
+	return people
+}
+
+// tagHeight is where a name tag floats above a seated or standing person.
+func tagHeight(standing bool) float32 {
+	if standing {
+		return 2.31
+	}
+	return 1.82
+}
+
+// roomDistance is how far a floor point is from a room's rectangle.
+func roomDistance(r *roomLayout, p vec) float32 {
+	dx := max(0, float32(math.Abs(float64(p.X-r.Center[0])))-r.Half[0])
+	dz := max(0, float32(math.Abs(float64(p.Z-r.Center[1])))-r.Half[1])
+	return float32(math.Hypot(float64(dx), float64(dz)))
+}
+
+// nearbyRoom is the room other than the current one closest to the player, if it is within reach of a name tag.
+func nearbyRoom(f Floor, player vec, reach float32) string {
+	best, room := reach, ""
+	for i := range layout.Rooms {
+		r := &layout.Rooms[i]
+		if r.ID == f.Room {
+			continue
+		}
+		if d := roomDistance(r, player); d <= best {
+			best, room = d, r.ID
+		}
+	}
+	return room
+}
+
+// officeLabels draws the office floor's signs and name tags in place of the single-room name tags. It reports whether it drew them.
+func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height float32, f Floor) bool {
+	if !f.Office || f.Crews == nil {
+		return false
+	}
+	type sign struct {
+		c     Crew
+		pt    math3d.Vec2
+		depth float32
+	}
+	var signs []sign
+	for _, c := range f.Crews {
+		r, ok := layoutRoom(c.Room)
+		if !ok {
+			continue
+		}
+		if pt, depth, ok := screenAnchor(cam, r.at3(r.Sign), width, height); ok {
+			signs = append(signs, sign{c, pt, depth})
+		}
+	}
+	// Nearer signs draw last so they stay on top.
+	sort.SliceStable(signs, func(i, j int) bool { return signs[i].depth > signs[j].depth })
+	small := w.zoomStep() >= 2
+	for _, s := range signs {
+		w.drawSign(d, s.pt.X, s.pt.Y, s.c, small)
+	}
+	if r, ok := layoutRoom(f.Room); ok {
+		c, _ := f.crewFor(f.Room)
+		for _, p := range w.livePeople(r, c, f.Names) {
+			marked := p.seat == 0 || p.seat == f.Selected || p.seat == f.Active
+			w.drawTag(d, cam, width, height, p, marked, p.seat == f.Active)
+		}
+	}
+	if id := nearbyRoom(f, w.player, 9); id != "" {
+		r, _ := layoutRoom(id)
+		c, _ := f.crewFor(id)
+		for _, p := range w.livePeople(r, c, c.Names) {
+			w.drawTag(d, cam, width, height, p, false, false)
+		}
+	}
+	for _, c := range f.Crews {
+		r, ok := layoutRoom(c.Room)
+		if !ok || !c.NeedsYou || r.Call == nil {
+			continue
+		}
+		names := c.Names
+		if c.Room == f.Room {
+			names = f.Names
+		}
+		if names[0] == "" {
+			continue
+		}
+		// Present and Call are [x, z, yaw].
+		head := r.at([2]float32{r.Call[0], r.Call[1]}).Add(vec{Y: tagHeight(true) + .55})
+		if sp, ok := w.crewSpot(c.Room, 0); ok {
+			// The bubble goes up with the lead's raised hand, once they reach the door.
+			if !sp.Calling {
+				continue
+			}
+			head = sp.Pos.Add(vec{Y: tagHeight(sp.Standing) + .55})
+		}
+		if pt, _, ok := screenAnchor(cam, head, width, height); ok {
+			w.drawBubble(d, pt.X, pt.Y)
+		}
+	}
+	return true
+}
+
+// drawSign draws a room's capsule sign with its bottom centre at (x, y): status dot, icon, room name and headcount.
+func (w *world) drawSign(d *core.Drawing, x, y float32, c Crew, small bool) {
+	size, iconSize, h := float32(13), float32(14), float32(26)
+	if small {
+		size, iconSize, h = 11, 12, 22
+	}
+	font := core.Font{Size: core.Points(size), Weight: core.FontWeightSemibold}
+	count := fmt.Sprintf("%d/4", c.Headcount())
+	countFont := core.Font{Size: core.Points(size - 1), Weight: core.FontWeightMedium}
+	tw := float32(d.TextMetrics(c.Title, font).Width)
+	cw := float32(d.TextMetrics(count, countFont).Width)
+	pad, dot := h*.42, h*.17
+	width := pad + 2*dot + 7 + iconSize + 6 + tw + 9 + cw + pad
+	left, top := x-width/2, y-h-6
+	alpha := float32(.9)
+	text := core.RGB(0xffffff)
+	if c.Headcount() == 0 {
+		alpha, text = .7, core.RGB(0xb9c2d6)
+	}
+	d.SetFillColor(core.RGBA(0x142543, alpha)).BeginPath().RoundRect(left, top, width, h, h/2).Fill()
+	d.SetStrokeColor(core.RGBA(0xffffff, .14)).SetLineWidth(1).BeginPath().RoundRect(left+.5, top+.5, width-1, h-1, h/2).Stroke()
+	cx, cy := left+pad+dot, top+h/2
+	if c.NeedsYou {
+		pulse := .5 + .5*sin(w.elapsed*5)
+		d.SetFillColor(core.RGBA(0xffb648, .4*(1-pulse))).BeginPath().Ellipse(cx, cy, dot+5*pulse, dot+5*pulse).Fill()
+	}
+	d.SetFillColor(c.Dot()).BeginPath().Ellipse(cx, cy, dot, dot).Fill()
+	ix := cx + dot + 7
+	if icon := roomIcons[c.Room]; icon != nil {
+		d.SetFillColor(core.RGB(0xffdc89)).DrawSVGIn(icon(), ix, cy-iconSize/2, iconSize, iconSize)
+	}
+	tx := ix + iconSize + 6
+	d.SetFillColor(text).FillText(c.Title, tx, cy+size*.36, font)
+	d.SetFillColor(core.RGBA(0xffffff, .62)).FillText(count, tx+tw+9, cy+size*.34, countFont)
+}
+
+// drawTag draws a person's name capsule, with the bobbing diamond over the lead, the selected seat and the active worker.
+func (w *world) drawTag(d *core.Drawing, cam *scene3d.Camera, width, height float32, p person, marked, active bool) {
+	pt, _, ok := screenAnchor(cam, p.pos.Add(vec{Y: tagHeight(p.standing)}), width, height)
+	if !ok {
+		return
+	}
+	font := core.Font{Size: 14, Weight: core.FontWeightSemibold}
+	name := p.name
+	if r := []rune(name); len(r) > 12 {
+		name = string(r[:11]) + "…"
+	}
+	tw := float32(d.TextMetrics(name, font).Width)
+	x, y := pt.X, pt.Y
+	d.SetFillColor(core.RGBA(0x142543, .86)).BeginPath().RoundRect(x-tw/2-13, y-19, tw+26, 26, 13).Fill()
+	d.SetFillColor(core.RGB(0xffffff)).FillText(name, x-tw/2, y, font)
+	if !marked {
+		return
+	}
+	c := core.RGB(0xffda72)
+	if active {
+		c = core.RGB(0x46ffcd)
+	}
+	d.Save().Translate(x, y-37+4*sin(w.elapsed*3)).Rotate(.785)
+	d.SetFillColor(c).FillRect(-9, -9, 18, 18).SetFillColor(core.RGB(0x364369)).FillRect(-5, -5, 10, 10).Restore()
+}
+
+// drawBubble draws the "!" a lead raises while the room waits for the CEO.
+func (w *world) drawBubble(d *core.Drawing, x, y float32) {
+	y += 3 * sin(w.elapsed*4)
+	font := core.Font{Size: 17, Weight: core.FontWeightBold}
+	d.SetFillColor(core.RGB(0xffb648)).BeginPath().Ellipse(x, y, 14, 14).Fill()
+	d.BeginPath().MoveTo(x-5, y+11).LineTo(x, y+21).LineTo(x+5, y+11).ClosePath().Fill()
+	tw := float32(d.TextMetrics("!", font).Width)
+	d.SetFillColor(core.RGB(0x2a1a05)).FillText("!", x-tw/2, y+6, font)
+}
+
+// chartFaces picks the software chart's portraits for a room: the same models the 3D floor seats there (crewModels), whose names match the portrait artwork.
+func chartFaces(c Crew, names [4]string) [4]string {
+	c.Names = names
+	return crewModels(c)
+}
+
+// officeChart draws the office floor plan on the software adapter. It reports whether it drew it.
+func (w *world) officeChart(d *core.Drawing, cam *scene3d.Camera, width, height float32, f Floor) bool {
+	if !f.Office || f.Crews == nil {
+		return false
+	}
+	project := func(x, z float32) math3d.Vec2 {
+		pt, _, _ := cam.WorldToScreen(vec{X: x, Z: z}, width, height)
+		return pt
+	}
+	quad := func(x0, z0, x1, z1 float32) {
+		a, b, c, e := project(x0, z0), project(x1, z0), project(x1, z1), project(x0, z1)
+		d.BeginPath().MoveTo(a.X, a.Y).LineTo(b.X, b.Y).LineTo(c.X, c.Y).LineTo(e.X, e.Y).ClosePath().Fill()
+	}
+	line := func(x0, z0, x1, z1 float32) {
+		a, b := project(x0, z0), project(x1, z1)
+		d.BeginPath().MoveTo(a.X, a.Y).LineTo(b.X, b.Y).Stroke()
+	}
+	d.SetFillColor(core.RGB(0x1a2236)).FillRect(0, 0, width, height)
+	d.SetFillColor(core.RGB(0x2b3550))
+	quad(-16.5, -11, 16.5, 11)
+	d.SetStrokeColor(core.RGBA(0xffeac5, .16)).SetLineWidth(2)
+	for _, e := range layout.Graph.Edges {
+		a, b := layout.Graph.Nodes[e[0]], layout.Graph.Nodes[e[1]]
+		line(a[0], a[1], b[0], b[1])
+	}
+	for i := range layout.Rooms {
+		r := &layout.Rooms[i]
+		c, _ := f.crewFor(r.ID)
+		lit := c.Headcount() > 0
+		fill := core.RGB(0x232c42)
+		if lit {
+			fill = core.RGB(0x3d4c6e)
+		}
+		x0, z0, x1, z1 := r.Center[0]-r.Half[0], r.Center[1]-r.Half[1], r.Center[0]+r.Half[0], r.Center[1]+r.Half[1]
+		d.SetFillColor(fill)
+		quad(x0, z0, x1, z1)
+		wall := core.RGBA(0xdfe6f5, .55)
+		if r.ID == f.Room {
+			wall = motion.Gilt()
+		}
+		d.SetStrokeColor(wall).SetLineWidth(3)
+		line(x0, z0, x1, z0)
+		line(x0, z0, x0, z1)
+		line(x1, z0, x1, z1)
+		// The front wall is open across the door.
+		line(x0, z1, r.Center[0]+r.Door[0], z1)
+		line(r.Center[0]+r.Door[1], z1, x1, z1)
+	}
+	if w.closeup <= .76 {
+		pt, _, _ := cam.WorldToScreen(w.player.Add(vec{Y: .74 + w.height}), width, height)
+		w.chartPortrait(d, "ceo", pt.X, pt.Y, 20)
+	}
+	for i := range layout.Rooms {
+		r := &layout.Rooms[i]
+		c, _ := f.crewFor(r.ID)
+		names, current := c.Names, r.ID == f.Room
+		if current {
+			names = f.Names
+		}
+		faces := chartFaces(c, names)
+		for _, p := range roomPeople(r, c, names) {
+			focus := current && p.seat == w.focus
+			if w.closeup > .76 && !focus {
+				continue
+			}
+			head := p.pos.Add(vec{Y: tagHeight(p.standing) - .6})
+			pt, _, ok := screenAnchor(cam, head, width, height)
+			if !ok {
+				continue
+			}
+			edge, _, _ := cam.WorldToScreen(head.Add(vec{X: .34}), width, height)
+			radius := max(7, min(28, edge.X-pt.X))
+			if focus {
+				radius += (min(width, height)*.24 - radius) * w.closeup
+			}
+			w.chartPortrait(d, faces[p.seat], pt.X, pt.Y, radius)
+		}
+	}
+	return true
+}
+
+// chartPortrait draws a round gilt-framed portrait centred on (x, y).
+func (w *world) chartPortrait(d *core.Drawing, id string, x, y, r float32) {
+	d.Save().Translate(x, y)
+	d.SetFillColor(motion.Gilt()).BeginPath().RoundRect(-r-2, -r-2, 2*r+4, 2*r+4, r+2).Fill()
+	d.BeginPath().RoundRect(-r, -r, 2*r, 2*r, r).Clip()
+	d.DrawImageIn(motion.Artwork(id), -r, -r, 2*r, 2*r).Restore()
+}

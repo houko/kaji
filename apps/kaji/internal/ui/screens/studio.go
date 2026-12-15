@@ -102,8 +102,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	baseID := core.NewSignal(cx, "")
 
 	currentRoom := func() studioRoom { return rooms[room.Get()] }
+	items := func() []protocol.BotItem { return withStudioFixture(game.Items()) }
 	find := func(id string) protocol.BotItem {
-		for _, it := range game.Items() {
+		for _, it := range items() {
 			if it.ID == id {
 				return it
 			}
@@ -114,7 +115,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	// Looking at a room must not rewind the handoff to the next team.
 	latest := func(workspace, roomID string) protocol.BotItem {
 		var last protocol.BotItem
-		for _, it := range game.Items() {
+		for _, it := range items() {
 			if it.WorkspaceID == workspace && (roomID == "" || it.Studio.Room == roomID) && (last.ID == "" || it.CreatedAt.After(last.CreatedAt)) {
 				last = it
 			}
@@ -161,12 +162,12 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	// interrupting a draft or jumping rooms on ordinary progress events.
 	var newest string
 	cx.Effect(func() {
-		items := game.Items()
-		if len(items) == 0 {
+		list := items()
+		if len(list) == 0 {
 			return
 		}
-		recent := items[0]
-		for _, it := range items[1:] {
+		recent := list[0]
+		for _, it := range list[1:] {
 			if it.CreatedAt.After(recent.CreatedAt) {
 				recent = it
 			}
@@ -207,7 +208,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	}
 	xp := func() int {
 		total := 0
-		for _, it := range game.Items() {
+		for _, it := range items() {
 			if it.Status == protocol.BotItemClosed && it.Studio.Phase == "review" {
 				total += 100 + 25*len(it.Studio.Hires)
 			}
@@ -217,7 +218,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	progress := func() []bool {
 		accepted := make([]bool, len(rooms))
 		ws := find(baseID.Get()).WorkspaceID
-		for _, it := range game.Items() {
+		for _, it := range items() {
 			if ws != "" && it.WorkspaceID == ws && it.Status == protocol.BotItemClosed && it.Studio.Phase == "review" {
 				for i, r := range rooms {
 					if r.id == it.Studio.Room {
@@ -229,20 +230,23 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		return accepted
 	}
 	busy := func(id string) bool {
-		return slices.ContainsFunc(game.Items(), func(it protocol.BotItem) bool { return it.BotID == id && it.Status == protocol.BotItemInProgress })
+		return slices.ContainsFunc(items(), func(it protocol.BotItem) bool { return it.BotID == id && it.Status == protocol.BotItemInProgress })
 	}
 	// Staff on a break: hired bots without an assignment in progress.
 	resting := func() []protocol.Bot {
 		var idle []protocol.Bot
-		for _, b := range app.Bots.SortedBots() {
+		for _, b := range withStudioFixtureBots(app.Bots.SortedBots()) {
 			if !busy(b.ID) {
 				idle = append(idle, b)
 			}
 		}
 		return idle
 	}
+	// Every office room's crew is rebuilt only when the items, the staff, the project or the language change, never per frame.
+	crews := crewMemo(cx, items, resting, project.Get, func(r studioRoom) string { return r.title(cx) })
+	crewOf := func(i int) studio.Crew { return crews.Get()[i] }
 	floor := func() studio.Floor {
-		f := studio.Floor{Room: currentRoom().id, Selected: selected.Get(), Active: -1, Menu: menu.Get(), Closeup: menu.Get(), Office: true}
+		f := studio.Floor{Room: currentRoom().id, Selected: selected.Get(), Active: -1, Menu: menu.Get(), Closeup: menu.Get(), Office: true, Crews: crews.Get()}
 		f.Names[0] = candidate().Name
 		if currentRoom().kind == roomLounge {
 			for i, b := range resting()[:min(len(f.Names), len(resting()))] {
@@ -317,7 +321,12 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 					return "✓ " + r.title(cx)
 				}
 				return r.title(cx)
-			}, 12, ui.Medium, white)}})
+			}, 12, ui.Medium, white),
+				core.View{Style: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 3.5, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Background: crewOf(i).Dot()} }},
+				core.Show{When: func() bool { return crewOf(i).Headcount() > 0 }, Then: func(cx *core.Scope) core.Node {
+					return ui.Textf(func() string { return fmt.Sprint(crewOf(i).Headcount()) }, 11, ui.Medium, func() core.Color { return core.RGBA(0xfff9ee, .7) })
+				}},
+			}})
 	}
 	row := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 6}
 	small := func(id string, icon func() *core.SVG, title func() string, press func()) core.Node {
@@ -345,10 +354,10 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	})
 	history := core.View{TestID: "studio-history", Style: core.Style{Gap: 8}, Children: []core.Node{
 		ui.Textf(func() string { return locales.StudioHistory(cx) }, 15, ui.Medium, colors.Text),
-		core.Show{When: func() bool { return len(game.Items()) == 0 }, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { return len(items()) == 0 }, Then: func(cx *core.Scope) core.Node {
 			return ui.Textf(func() string { return locales.StudioEmpty(cx) }, 12, ui.Regular, colors.Muted)
 		}},
-		core.Each(game.Items, func(it protocol.BotItem) string { return it.ID }, func(cx *core.Scope, item func() protocol.BotItem, _ func() int) core.Node {
+		core.Each(items, func(it protocol.BotItem) string { return it.ID }, func(cx *core.Scope, item func() protocol.BotItem, _ func() int) core.Node {
 			return motion.Button{TestID: "studio-item-" + item().ID, OnPress: func(core.PressEvent) { show(item()) }, LabelFunc: func() string { return item().Title },
 				Style: core.Style{Padding: core.All(10), Gap: 4, CornerRadius: 8}, StyleFunc: func() core.Style {
 					if milestone.Get() == item().ID {
@@ -485,7 +494,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 				ui.Textf(func() string { return r.title(cx) }, 13, ui.Medium, colors.Text),
 				core.Text{ContentFunc: func() string {
 					var last protocol.BotItem
-					for _, it := range game.Items() {
+					for _, it := range items() {
 						if it.Studio != nil && it.Studio.Room == r.id && (last.ID == "" || it.CreatedAt.After(last.CreatedAt)) {
 							last = it
 						}
@@ -591,4 +600,65 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			hud, panel,
 		}},
 	}}
+}
+
+// crewMemo keeps the office crews of every room. Crews compare by value, so an item update that changes nobody's seat or status leaves the floor untouched.
+func crewMemo(cx *core.Scope, items func() []protocol.BotItem, resting func() []protocol.Bot, project func() string, title func(studioRoom) string) *core.Memo[*[12]studio.Crew] {
+	return core.NewMemoFunc(cx, func() *[12]studio.Crew { return studioCrews(items(), resting(), project(), title) }, func(a, b *[12]studio.Crew) bool { return *a == *b })
+}
+
+// studioCrews seats every office room in rooms[] order. Rooms that take assignments show the newest assignment of the selected project, or of every workspace when none is selected; the lounge shows up to four resting bots and reception always has its receptionist.
+func studioCrews(items []protocol.BotItem, resting []protocol.Bot, project string, title func(studioRoom) string) *[12]studio.Crew {
+	var crews [12]studio.Crew
+	newest := map[string]protocol.BotItem{}
+	for _, it := range items {
+		if it.Studio == nil || project != "" && it.Studio.ProjectID != project {
+			continue
+		}
+		if last, ok := newest[it.Studio.Room]; !ok || it.CreatedAt.After(last.CreatedAt) {
+			newest[it.Studio.Room] = it
+		}
+	}
+	for i, r := range rooms {
+		c := studio.Crew{Room: r.id, Title: title(r), Active: -1}
+		switch r.kind {
+		case roomLobby:
+			c.Names[0], c.Phase = r.name, "reception"
+		case roomLounge:
+			c.Phase = "rest"
+			for j, b := range resting[:min(len(c.Names), len(resting))] {
+				c.Names[j], c.Keys[j] = b.Name, b.ID
+			}
+		default:
+			seatCrew(&c, newest[r.id])
+		}
+		crews[i] = c
+	}
+	return &crews
+}
+
+// seatCrew fills a department from its newest assignment. A closed or stopped assignment, or none, leaves the room empty; one that is waiting or planned seats the team idle.
+func seatCrew(c *studio.Crew, it protocol.BotItem) {
+	m := it.Studio
+	if m == nil || it.Status == protocol.BotItemClosed || m.Phase == "stopped" {
+		return
+	}
+	c.Names[0], c.Keys[0] = m.Lead, it.BotID
+	if m.ActiveID != "" && m.ActiveID == it.AgentID {
+		c.Active = 0
+	}
+	for i, h := range m.Hires[:min(3, len(m.Hires))] {
+		if h.AgentID == "" {
+			continue
+		}
+		c.Names[i+1], c.Keys[i+1] = h.Role, h.AgentID
+		if m.ActiveID == h.AgentID {
+			c.Active = i + 1
+		}
+	}
+	switch it.Status {
+	case protocol.BotItemInProgress, protocol.BotItemNeedsYou:
+		c.Phase = m.Phase
+	}
+	c.NeedsYou = it.Status == protocol.BotItemNeedsYou || m.Phase == "review"
 }
