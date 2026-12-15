@@ -192,8 +192,7 @@ func paneSheet(cx *core.Scope, app *state.AppState, shown func() bool, render fu
 				},
 				Children: []core.Node{
 					core.Dynamic(func(cx *core.Scope) core.Node {
-						icon, _ := paneMeta(current.Get())
-						return motion.Crest(icon, 30, func() bool { return true })
+						return core.View{TestID: "radio-instrument", Children: []core.Node{motion.Miniature("pane-"+string(current.Get()), 44, 38)}}
 					}),
 					ui.Textf(label, 15, ui.Semibold, colors.Accent),
 					core.View{Style: core.Style{FlexGrow: 1}},

@@ -112,6 +112,25 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 		}()
 	}
 
+	page := core.NewSignal(cx, "runbook")
+	details := toolDetails.Use(cx)
+	choose := func(name string, icon func() *core.SVG, title func() string) core.Node {
+		selected := func() bool { return page.Get() == name }
+		return motion.Button{TestID: "script-" + name, LabelFunc: title, OnPress: func(core.PressEvent) { page.Set(name) }, Style: core.Style{AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(6, 12), CornerRadius: 16}, StyleFunc: func() core.Style {
+			if selected() {
+				return core.Style{Background: ui.Alpha(colors.Accent(), .15)}
+			}
+			return core.Style{}
+		}, Children: []core.Node{motion.Crest(icon, 46, selected), ui.Textf(title, 13, ui.Medium, colors.Text)}}
+	}
+	entry := func(name string, content core.Node) core.Node {
+		return core.View{StyleFunc: func() core.Style {
+			if !details() && page.Get() != name {
+				return core.Style{Display: core.DisplayNone}
+			}
+			return core.Style{}
+		}, Children: []core.Node{content}}
+	}
 	return core.Scroll{
 		TestID: "pane-scripts",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
@@ -122,17 +141,20 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 					// Worktree setup status, per-command logs and re-run
 					setupSection(cx, app),
 
-					// Section 1: Workspace Scripts
-					core.Show{
+					core.Show{When: func() bool { return !details() }, Then: func(cx *core.Scope) core.Node {
+						return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 14}, Children: []core.Node{
+							choose("runbook", lucide.Play, func() string { return locales.PaneScripts(cx) }),
+							choose("env", lucide.SlidersHorizontal, func() string { return locales.WsEnvTitle(cx) }),
+							choose("secrets", lucide.KeyRound, func() string { return locales.SecretsTitle(cx) }),
+						}}
+					}},
+					entry("runbook", core.Show{
 						When: func() bool { return len(app.WorkspaceScripts.Get()) == 0 },
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{
-								Style: core.Style{Padding: core.All(18), CornerRadius: 10, BorderWidth: 1, AlignItems: core.AlignCenter, Gap: 6},
-								StyleFunc: func() core.Style {
-									return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
-								},
+								Style: core.Style{AlignItems: core.AlignCenter, Gap: 8},
 								Children: []core.Node{
-									motion.Miniature("pane-scripts", 118, 118),
+									motion.Dial(cx, "pane-scripts"),
 									ui.Textf(func() string { return locales.ScriptsEmpty(cx) }, 12.5, ui.Regular, colors.Muted),
 								},
 							}
@@ -289,10 +311,8 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							}
 						},
-					},
-
-					// Section 2: Orca Per-Workspace Environment (.env) Editor
-					core.View{
+					}),
+					entry("env", core.View{
 						TestID: "ws-env-section",
 						Style:  core.Style{Padding: core.All(14), CornerRadius: 10, BorderWidth: 1, Gap: 10},
 						StyleFunc: func() core.Style {
@@ -424,9 +444,9 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							},
 						},
-					},
+					}),
 					// Secrets in effect: inherited names locked, the workspace's own replaceable; values are never shown
-					secretsview.Section(cx, app, secretsview.Options{
+					entry("secrets", secretsview.Section(cx, app, secretsview.Options{
 						TestID: "ws-secrets",
 						Scope:  protocol.SecretScopeWorkspace,
 						ScopeID: func() string {
@@ -436,7 +456,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 							return ""
 						},
 						Effective: app.WorkspaceSecrets.Get,
-					}),
+					})),
 				},
 			},
 		},

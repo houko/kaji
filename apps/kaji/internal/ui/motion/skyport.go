@@ -2,6 +2,9 @@ package motion
 
 import (
 	"math"
+	"strings"
+
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -95,7 +98,7 @@ func Trim() core.Node {
 	}}
 }
 
-// Use NSGo for focus trapping, dismissal, keyboard handling, safe areas and destructive actions. The game frame only owns paint and ornament.
+// NSGo owns focus, safe areas, dismissal and confirmation. The game presents each request as an order from its district.
 type Dialog ui.Dialog
 type Sheet ui.Sheet
 type AlertDialog ui.AlertDialog
@@ -105,17 +108,50 @@ type FormSection ui.FormSection
 func frame(s core.Style) core.Style {
 	return core.Style{CornerRadius: 18, Gradients: []core.Gradient{core.LinearGradient(145, core.RGBA(0x73cecb, .13), core.Transparent, core.RGBA(0xf5b950, .05))}, BorderWidth: 1, BorderColor: core.RGB(0xbea576), Overflow: core.Hidden}.Merge(s)
 }
+
+// Dialogs keep a localized accessible title even when their visual title moves onto the banner.
 func (d Dialog) Render(cx *core.Scope) core.Node {
 	d.Style = frame(d.Style)
-	d.BackdropStyle = core.Style{Background: core.RGBA(0x040e20, .69)}.Merge(d.BackdropStyle)
-	d.TitleStyle = core.Style{FontWeight: core.FontWeightSemibold, FontSize: 18}.Merge(d.TitleStyle)
-	if d.TitleStyleFunc == nil {
-		d.TitleStyleFunc = ui.Colored(ui.ColorsOf(cx).Accent)
+	d.BackdropStyle = core.Style{Background: core.RGBA(0x030c20, .76)}.Merge(d.BackdropStyle)
+	if d.Bare {
+		return ui.Dialog(d)
 	}
-	if !d.Bare {
-		d.Children = append([]core.Node{Trim()}, d.Children...)
+	colors := ui.ColorsOf(cx)
+	head := []core.Node{Trim()}
+	if (d.Title != "" || d.TitleFunc != nil) && d.Leading == nil && d.Trailing == nil {
+		if d.Description != "" || d.DescriptionFunc != nil {
+			d.Leading = []core.Node{Portrait(guideFor(d.TestID), 36)}
+			d.TitleStyle = core.Style{FontWeight: core.FontWeightSemibold, FontSize: 17}.Merge(d.TitleStyle)
+			d.Children = append(head, d.Children...)
+			return ui.Dialog(d)
+		}
+		if d.Label == "" && d.LabelFunc == nil {
+			d.Label, d.LabelFunc = d.Title, d.TitleFunc
+		}
+		title := core.Text{Content: d.Title, ContentFunc: d.TitleFunc, Role: core.RoleHeader, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), FontWeight: core.FontWeightSemibold, FontSize: 18}.Merge(d.TitleStyle), StyleFunc: d.TitleStyleFunc}
+		if title.StyleFunc == nil {
+			title.StyleFunc = ui.Colored(colors.Text)
+		}
+		d.Title, d.TitleFunc = "", nil
+		heading := []core.Node{title}
+		head = append(head, core.View{Style: core.Style{Direction: core.Row, Gap: 12, AlignItems: core.AlignCenter, Padding: core.Symmetric(5, 2), FlexShrink: core.NoShrink}, Children: []core.Node{
+			Portrait(guideFor(d.TestID), 42),
+			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 3}, Children: heading},
+		}})
 	}
+	d.Children = append(head, d.Children...)
 	return ui.Dialog(d)
+}
+
+func guideFor(id string) string {
+	switch {
+	case strings.Contains(id, "host"), strings.Contains(id, "pair"), strings.Contains(id, "bot"), strings.Contains(id, "provider"), strings.Contains(id, "ssh"):
+		return "luna"
+	case strings.Contains(id, "workspace"), strings.Contains(id, "git"), strings.Contains(id, "branch"), strings.Contains(id, "project"), strings.Contains(id, "commit"):
+		return "ken"
+	default:
+		return "mira"
+	}
 }
 func (d Sheet) Render(cx *core.Scope) core.Node {
 	d.Style = frame(d.Style)
@@ -133,40 +169,60 @@ func (d CommandDialog) Render(cx *core.Scope) core.Node {
 	d.Style = frame(d.Style)
 	return ui.CommandDialog(d)
 }
+
+// RevealChapter carries a pending deep link from the settings scroll host.
+var RevealChapter = core.NewKey[func() string]("kaji.revealChapter", nil)
+
+// The body stays mounted when folded, so drafts, selections and subscriptions survive a page turn.
 func (s FormSection) Render(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
-	own := s.CardStyleFunc
-	s.CardStyleFunc = func() core.Style {
-		st := core.Style{Background: colors.Inset(), BorderWidth: 1, BorderColor: colors.Border(), CornerRadius: 12}.Merge(s.CardStyle)
-		if own != nil {
-			st = st.Merge(own())
-		}
-		return st
-	}
-	section := ui.FormSection(s)
-	// Render section headings as a divider with the same gold lozenge as dialogue choices. Preserve the heading's actual accessible title.
-	if s.Title == "" && s.TitleFunc == nil {
-		return ui.FormSection(s)
-	}
-	section.Title, section.TitleFunc = "", nil
+	open := core.NewSignal(cx, true)
 	title := func() string {
 		if s.TitleFunc != nil {
 			return s.TitleFunc()
 		}
 		return s.Title
 	}
-	id := section.TestID
-	section.TestID = ""
-	section.Style = core.Style{}
-	return core.View{TestID: id, Style: core.Style{Gap: 7}.Merge(s.Style), Children: []core.Node{
-		core.Show{When: func() bool { return title() != "" }, Then: func(cx *core.Scope) core.Node {
-			return core.View{Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter}, Children: []core.Node{
-				ui.Text("✦", 16, ui.Semibold, colors.Accent),
-				core.Text{Role: core.RoleHeader, ContentFunc: title, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 14, FontWeight: core.FontWeightSemibold}, StyleFunc: ui.Colored(colors.Text)},
-				core.View{Style: core.Style{Height: core.Pt(1), FlexGrow: 1}, StyleFunc: ui.Filled(colors.Border)},
-			}}
-		}}, section,
-	}}
+	if target := RevealChapter.Use(cx); target != nil {
+		cx.Effect(func() {
+			if target() != "" {
+				open.Set(true)
+			}
+		})
+	}
+	id := ""
+	if s.TestID != "" {
+		id = s.TestID + "-fold"
+	}
+	children := []core.Node{}
+	if s.Title != "" || s.TitleFunc != nil {
+		children = append(children, core.Show{When: func() bool { return title() != "" }, Then: func(cx *core.Scope) core.Node {
+			return Button{TestID: id, LabelFunc: title, Expanded: open.Get, OnPress: func(core.PressEvent) { open.Update(func(was bool) bool { return !was }) },
+				Style: core.Style{Direction: core.Row, Gap: 10, AlignItems: core.AlignCenter, MinHeight: core.Pt(38), Padding: core.Symmetric(3, 8), CornerRadius: 18, Hover: &core.Style{Background: core.RGBA(0x52decc, .14)}},
+				Children: []core.Node{
+					Crest(lucide.BookOpen, 30, open.Get),
+					core.Text{Role: core.RoleHeader, ContentFunc: title, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold, FlexShrink: core.Shrink(1)}, StyleFunc: ui.Colored(colors.Accent)},
+					core.View{Style: core.Style{FlexGrow: 1, Height: core.Pt(1)}, StyleFunc: func() core.Style { return core.Style{Background: ui.Alpha(colors.Accent(), .48)} }},
+					ui.IconOf(func() *core.SVG {
+						if open.Get() {
+							return lucide.ChevronDown()
+						}
+						return lucide.ChevronRight()
+					}, 16, colors.Accent),
+				}}
+		}})
+	}
+	body := []core.Node{core.View{Style: core.Style{Gap: 5, MinWidth: core.Pt(0)}.Merge(s.CardStyle), StyleFunc: s.CardStyleFunc, Children: s.Children}}
+	if s.Footer != "" || s.FooterFunc != nil {
+		body = append(body, core.Text{Content: s.Footer, ContentFunc: s.FooterFunc, Style: core.Style{FontSize: 12, LineHeight: 16, Padding: core.Symmetric(0, 12)}, StyleFunc: ui.Colored(colors.Muted)})
+	}
+	children = append(children, core.View{Style: core.Style{Gap: 6, MinWidth: core.Pt(0)}, StyleFunc: func() core.Style {
+		if !open.Get() && title() != "" {
+			return core.Style{Display: core.DisplayNone}
+		}
+		return core.Style{}
+	}, Children: body})
+	return core.View{TestID: s.TestID, Style: core.Style{Gap: 6, MinWidth: core.Pt(0)}.Merge(s.Style), Children: children}
 }
 
 // Dial sets the current instrument inside the calibrated wheel shared by the Atelier and Clock tower.

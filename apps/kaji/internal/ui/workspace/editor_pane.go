@@ -30,12 +30,13 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 		return false
 	}
 
+	instrumentOpen, toggleInstrument := instrumentState(cx)
 	return core.View{
 		TestID: "pane-editor",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			// Multi-tab strip + Save/Revert actions
-			core.View{
+			equipment(cx, state.PaneEditor, instrumentOpen, toggleInstrument, core.View{
 				Style: core.Style{
 					Direction:      core.Row,
 					AlignItems:     core.AlignCenter,
@@ -193,8 +194,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				},
-			},
-
+			}),
 			editorConflictBanner(cx, app),
 			editorOfflineBanner(cx, app),
 
@@ -311,7 +311,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 							return core.View{
 								Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8},
 								Children: []core.Node{
-									motion.Miniature("pane-editor", 164, 164),
+									motion.Button{TestID: "editor-book", LabelFunc: func() string { return locales.PaneFiles(cx) }, OnPress: func(core.PressEvent) { app.ExplorerTab.Set("files"); app.ExplorerOpen.Set(true) }, Children: []core.Node{motion.Dial(cx, "pane-editor")}},
 									ui.Textf(func() string { return locales.EditorNoFile(cx) }, 14, ui.Regular, colors.Text),
 									motion.Action{TestID: "editor-open-files", Icon: lucide.FolderOpen, TextFunc: func() string { return locales.PaneFiles(cx) }, OnPress: func() { app.ExplorerTab.Set("files"); app.ExplorerOpen.Set(true) }},
 								},

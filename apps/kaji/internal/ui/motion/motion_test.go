@@ -140,3 +140,27 @@ func TestRapidReversal(t *testing.T) {
 	app.Advance(350 * time.Millisecond)
 	assertSettled(t, app, 40)
 }
+
+func TestJournalChapterRetainsDraft(t *testing.T) {
+	var reveal *core.Signal[string]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		reveal = core.NewSignal(cx, "")
+		RevealChapter.Provide(cx, reveal.Get)
+		draft := core.NewSignal(cx, "")
+		return FormSection{TestID: "page", Title: "Mission", Children: []core.Node{
+			Input{TestID: "order", Value: draft.Get, OnChange: draft.Set},
+		}}
+	})
+	app.Type("id:order", "Prepare a report")
+	app.Press("id:page-fold")
+	app.WaitForGone("id:order", time.Second)
+	app.Press("id:page-fold")
+	app.WaitFor("id:order", time.Second)
+	if got := app.Find("id:order").Text; got != "Prepare a report" {
+		t.Fatalf("lost draft on returning to chapter: %q", got)
+	}
+	app.Press("id:page-fold")
+	app.WaitForGone("id:order", time.Second)
+	app.Post(func() { reveal.Set("mission.report") })
+	app.WaitFor("id:order", time.Second)
+}

@@ -227,6 +227,8 @@ func relayChart(cx *core.Scope, stars []core.Node) core.Node {
 }
 
 // The host uses the constellation. A phone opens one destination at a time.
+var relayInventory = core.NewKey[bool]("kaji.relayInventory", false)
+
 func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node {
 	pageOpen := app.Shell.MoreDetailOpen
 	wide := func() bool {
@@ -292,6 +294,8 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 	// Pages are built as their section shows, each one's setting rows scrolled to and highlighted from here (settingItem).
 	scroll := &settingsScroll{scroll: &core.Ref{}, content: &core.Ref{}}
 	settingsScrollKey.Provide(cx, scroll)
+	motion.RevealChapter.Provide(cx, app.SettingsHighlight.Get)
+	relayInventory.Provide(cx, fromMap)
 	// Suppress the duplicate title in the first section.
 	settingsHeaderKey.Provide(cx, func() string {
 		if !phone.Get() || pageOpen.Get() {
@@ -1033,6 +1037,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 	installLog := core.NewSignal(cx, "")
 	detailProv := core.NewSignal(cx, "")
 	compact := compactMemo(cx)
+	inventory := func() bool { return relayInventory.Use(cx) || compact.Get() }
 	acpCatalogOpen := core.NewSignal(cx, false)
 	actions := providerActions{
 		install: func(pid string) {
@@ -1122,133 +1127,145 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 		motion.FormSection{DividerInset: motion.FormDivider,
 			TitleFunc: sectionTitle(cx, locales.SettingsProviders),
 			Children: []core.Node{
-				core.Each(app.Providers.Get, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
-					func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
-						p := item()
-						statusBadgeStyle := core.Style{
-							Width:          core.Pct(100),
-							AlignSelf:      core.AlignStretch,
-							AlignItems:     core.AlignCenter,
-							JustifyContent: core.JustifyCenter,
-						}
-						detail := p.Description
-						if p.BinaryPath != "" {
-							detail = tildePath(p.BinaryPath)
-							if p.Version != "" {
-								detail += " · " + p.Version
+				core.View{Style: core.Style{Gap: 8, MinWidth: core.Pt(0)}, StyleFunc: func() core.Style {
+					if inventory() {
+						return core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter}
+					}
+					return core.Style{}
+				}, Children: []core.Node{
+					core.Each(app.Providers.Get, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
+						func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
+							p := item()
+							statusBadgeStyle := core.Style{
+								Width:          core.Pct(100),
+								AlignSelf:      core.AlignStretch,
+								AlignItems:     core.AlignCenter,
+								JustifyContent: core.JustifyCenter,
 							}
-						}
-						updateBadge := core.Show{
-							When: func() bool { return item().UpdateAvailable },
-							Then: func(cx *core.Scope) core.Node {
-								return ui.Badge{TextFunc: func() string { return locales.ProviderUpdateBadge(cx) }, Variant: ui.BadgeWarn}
-							},
-						}
-						installBtn := core.Show{
-							When: func() bool {
-								return item().InstallCommand != ""
-							},
-							Then: func(cx *core.Scope) core.Node {
-								return motion.Action{
-									TestID:   "provider-install-" + p.Provider,
-									TextFunc: func() string { return locales.ProviderInstallRun(cx) },
-									Variant:  ui.ButtonOutline,
-									Size:     ui.SizeSmall,
-									OnPress:  func() { actions.install(item().Provider) },
+							detail := p.Description
+							if p.BinaryPath != "" {
+								detail = tildePath(p.BinaryPath)
+								if p.Version != "" {
+									detail += " · " + p.Version
 								}
-							},
-						}
-						detailBtn := motion.IconButton{
-							TestID:    "provider-detail-" + p.Provider,
-							Icon:      lucide.SlidersHorizontal,
-							Size:      24,
-							LabelFunc: func() string { return locales.ProviderDetails(cx) },
-							OnPress:   func() { detailProv.Set(p.Provider) },
-						}
-						configBtn := motion.IconButton{
-							TestID:    "provider-config-" + p.Provider,
-							Icon:      lucide.Settings,
-							Size:      24,
-							LabelFunc: func() string { return locales.ProviderCustomBinary(cx) },
-							OnPress:   func() { actions.editBinary(p.Provider) },
-						}
-						statusSlot := core.View{
-							StyleFunc: func() core.Style {
-								return core.Style{
-									Width:          core.Pt(providerStatusSlotWidth(cx)),
-									FlexShrink:     core.NoShrink,
-									AlignItems:     core.AlignStretch,
-									JustifyContent: core.JustifyCenter,
-								}
-							},
-							Children: []core.Node{
-								core.Show{
-									When: func() bool { return !item().Enabled },
-									Then: func(cx *core.Scope) core.Node {
-										return ui.Badge{
-											TestID:   "provider-disabled-" + item().Provider,
-											TextFunc: func() string { return locales.ProviderDisabledBadge(cx) },
-											Style:    statusBadgeStyle,
-										}
-									},
-									Else: func(cx *core.Scope) core.Node {
-										return ui.Badge{
-											TestID: "provider-status-" + p.Provider,
-											TextFunc: func() string {
-												if item().Status == protocol.ProviderStatusReady {
-													return locales.SettingsProviderAvailable(cx)
-												}
-												return locales.SettingsProviderUnavailable(cx)
-											},
-											Style: statusBadgeStyle,
-										}
+							}
+							updateBadge := core.Show{
+								When: func() bool { return item().UpdateAvailable },
+								Then: func(cx *core.Scope) core.Node {
+									return ui.Badge{TextFunc: func() string { return locales.ProviderUpdateBadge(cx) }, Variant: ui.BadgeWarn}
+								},
+							}
+							installBtn := core.Show{
+								When: func() bool {
+									return item().InstallCommand != ""
+								},
+								Then: func(cx *core.Scope) core.Node {
+									return motion.Action{
+										TestID:   "provider-install-" + p.Provider,
+										TextFunc: func() string { return locales.ProviderInstallRun(cx) },
+										Variant:  ui.ButtonOutline,
+										Size:     ui.SizeSmall,
+										OnPress:  func() { actions.install(item().Provider) },
+									}
+								},
+							}
+							detailBtn := motion.IconButton{
+								TestID:    "provider-detail-" + p.Provider,
+								Icon:      lucide.SlidersHorizontal,
+								Size:      24,
+								LabelFunc: func() string { return locales.ProviderDetails(cx) },
+								OnPress:   func() { detailProv.Set(p.Provider) },
+							}
+							configBtn := motion.IconButton{
+								TestID:    "provider-config-" + p.Provider,
+								Icon:      lucide.Settings,
+								Size:      24,
+								LabelFunc: func() string { return locales.ProviderCustomBinary(cx) },
+								OnPress:   func() { actions.editBinary(p.Provider) },
+							}
+							statusSlot := core.View{
+								StyleFunc: func() core.Style {
+									return core.Style{
+										Width:          core.Pt(providerStatusSlotWidth(cx)),
+										FlexShrink:     core.NoShrink,
+										AlignItems:     core.AlignStretch,
+										JustifyContent: core.JustifyCenter,
+									}
+								},
+								Children: []core.Node{
+									core.Show{
+										When: func() bool { return !item().Enabled },
+										Then: func(cx *core.Scope) core.Node {
+											return ui.Badge{
+												TestID:   "provider-disabled-" + item().Provider,
+												TextFunc: func() string { return locales.ProviderDisabledBadge(cx) },
+												Style:    statusBadgeStyle,
+											}
+										},
+										Else: func(cx *core.Scope) core.Node {
+											return ui.Badge{
+												TestID: "provider-status-" + p.Provider,
+												TextFunc: func() string {
+													if item().Status == protocol.ProviderStatusReady {
+														return locales.SettingsProviderAvailable(cx)
+													}
+													return locales.SettingsProviderUnavailable(cx)
+												},
+												Style: statusBadgeStyle,
+											}
+										},
 									},
 								},
-							},
-						}
-						leading := core.View{
-							Style:    core.Style{Width: core.Pt(24), Height: core.Pt(24), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-							Children: []core.Node{theme.ProviderMark{Provider: p.Provider, Extends: p.Extends, Size: 18, TestID: "provider-icon-" + p.Provider}},
-						}
-						// A phone gives the name the row's width: the status stays at its end, the row opens the provider's details, and installing and the custom path sit under the name.
-						return core.View{
-							TestID: "provider-row-" + p.Provider,
-							Children: []core.Node{
-								core.Show{
-									When: compact.Get,
-									Then: func(cx *core.Scope) core.Node {
-										return motion.FormRow{
-											TestID:  "provider-open-" + p.Provider,
-											Leading: leading,
-											Title:   p.Label,
-											Below: core.Text{
-												Content:   detail,
-												MaxLines:  1,
-												Style:     core.Style{FontSize: 13},
-												StyleFunc: ui.Colored(colors.Muted),
-											},
-											Control: core.View{
-												Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-												Children: []core.Node{updateBadge, statusSlot},
-											},
-											OnPress: func() { detailProv.Set(p.Provider) },
-										}
-									},
-									Else: func(cx *core.Scope) core.Node {
-										return motion.FormRow{
-											Leading: leading,
-											Title:   p.Label,
-											Detail:  detail,
-											Control: core.View{
-												Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-												Children: []core.Node{updateBadge, installBtn, detailBtn, configBtn, statusSlot},
-											},
-										}
+							}
+							leading := core.View{
+								Style:    core.Style{Width: core.Pt(24), Height: core.Pt(24), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+								Children: []core.Node{theme.ProviderMark{Provider: p.Provider, Extends: p.Extends, Size: 18, TestID: "provider-icon-" + p.Provider}},
+							}
+							return core.View{
+								TestID: "provider-row-" + p.Provider,
+								StyleFunc: func() core.Style {
+									if inventory() {
+										return core.Style{Width: core.Pct(46), MaxWidth: core.Pt(164), MinWidth: core.Pt(122)}
+									}
+									return core.Style{}
+								},
+								Children: []core.Node{
+									core.Show{
+										When: inventory,
+										Then: func(cx *core.Scope) core.Node {
+											id := "provider-detail-" + p.Provider
+											if compact.Get() {
+												id = "provider-open-" + p.Provider
+											}
+											return motion.Button{TestID: id, Label: p.Label, OnPress: func(core.PressEvent) { detailProv.Set(p.Provider) },
+												Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 6, Padding: core.Symmetric(10, 4), CornerRadius: 18, BorderWidth: 1, Hover: &core.Style{Background: core.RGBA(0x61dfce, .2)}},
+												StyleFunc: func() core.Style {
+													tint := colors.Muted()
+													if item().Enabled && item().Status == protocol.ProviderStatusReady {
+														tint = colors.Accent()
+													}
+													return core.Style{BorderColor: ui.Alpha(tint, .52), Gradients: []core.Gradient{core.RadialGradient(ui.Alpha(tint, .27), core.Transparent)}}
+												}, Children: []core.Node{
+													core.View{Style: core.Style{Width: core.Pt(48), Height: core.Pt(48), CornerRadius: 24, BorderColor: motion.Gilt(), BorderWidth: 1.5, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: motion.Deep()}, Children: []core.Node{theme.ProviderMark{Provider: p.Provider, Extends: p.Extends, Size: 28, TestID: "provider-icon-" + p.Provider}}},
+													core.Text{Content: p.Label, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, MaxWidth: core.Pct(100)}, StyleFunc: ui.Colored(colors.Text)},
+													statusSlot, updateBadge,
+												}}
+										},
+										Else: func(cx *core.Scope) core.Node {
+											return motion.FormRow{
+												Leading: leading,
+												Title:   p.Label,
+												Detail:  detail,
+												Control: core.View{
+													Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+													Children: []core.Node{updateBadge, installBtn, detailBtn, configBtn, statusSlot},
+												},
+											}
+										},
 									},
 								},
-							},
-						}
-					}),
+							}
+						})}},
 				// Custom binary path override editor
 				motion.Reveal{
 					When: func() bool { return editingProv.Get() != "" },

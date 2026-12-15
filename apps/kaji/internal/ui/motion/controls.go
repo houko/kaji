@@ -3,6 +3,7 @@ package motion
 import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
@@ -68,19 +69,72 @@ func (b IconButton) Render(cx *core.Scope) core.Node {
 	return withFeedback(ui.IconButton(b).Render(cx))
 }
 
-// FormRow keeps native form controls intact and transitions the highlight of actionable rows.
+// Each entry is a separate slot. The framework still binds its native radio, button or accessory to the original accessibility tree.
 type FormRow ui.FormRow
 
 func (r FormRow) Render(cx *core.Scope) core.Node {
-	if r.Icon != nil && r.Leading == nil && r.Variant != ui.FormRowDanger {
-		size := r.TileSize
-		if size <= 0 {
-			size = 24
+	colors := ui.ColorsOf(cx)
+	r.TitleStyle = core.Style{FontWeight: core.FontWeightSemibold, FontSize: 13.5}.Merge(r.TitleStyle)
+	if r.Leading == nil && r.Variant != ui.FormRowDanger {
+		if r.Icon != nil {
+			size := r.TileSize
+			if size <= 0 {
+				size = 28
+			}
+			r.LeadingWidth = size
+			r.Leading = Crest(r.Icon, size, r.Checked)
+		} else if r.OnPress != nil {
+			r.LeadingWidth = 24
+			r.Leading = Crest(lucide.Compass, 24, r.Checked)
 		}
-		r.LeadingWidth = size
-		r.Leading = Crest(r.Icon, size, r.Checked)
 	}
-	return withFeedback(ui.FormRow(r).Render(cx))
+	slot := func(st core.Style) core.Style {
+		st.CornerRadius = 10
+		st.Transition = Feedback
+		st.Padding = core.Symmetric(8, 12)
+		st.Gap = 8
+		return st
+	}
+	finish := func(own func() core.Style) func() core.Style {
+		return func() core.Style {
+			accent := colors.Accent()
+			if r.Variant == ui.FormRowDanger {
+				accent = colors.Danger()
+			}
+			lit := r.Checked != nil && r.Checked()
+			if sw, ok := r.Control.(Switch); ok && sw.Checked != nil {
+				lit = sw.Checked()
+			}
+			st := core.Style{Background: ui.Alpha(colors.Inset(), .85), Gradients: []core.Gradient{core.LinearGradient(100, ui.Alpha(accent, .105), core.Transparent)}, Borders: core.Edges{Left: 3}, BorderColors: core.EdgeColors{Left: ui.Alpha(accent, .36)}}
+			if lit {
+				st.BorderColors.Left = accent
+				st.Background = ui.Alpha(accent, .16)
+			}
+			if r.OnPress != nil {
+				st.Hover = &core.Style{Background: ui.Alpha(accent, .18)}
+			}
+			if own != nil {
+				return st.Merge(own())
+			}
+			return st
+		}
+	}
+	node := ui.FormRow(r).Render(cx)
+	switch n := node.(type) {
+	case base.Button:
+		n.Style = slot(n.Style)
+		n.StyleFunc = finish(n.StyleFunc)
+		return n
+	case base.Radio:
+		n.Style = slot(n.Style)
+		n.StyleFunc = finish(n.StyleFunc)
+		return n
+	case core.View:
+		n.Style = slot(n.Style)
+		n.StyleFunc = finish(n.StyleFunc)
+		return n
+	}
+	return node
 }
 
 // FormDivider preserves NSGo's title inset for the standard 24 pt icon tile on actionable rows. FormSection recognizes only its own concrete row type.
@@ -104,6 +158,7 @@ func withFeedback(node core.Node) core.Node {
 type Input ui.Input
 
 func (in Input) Render(cx *core.Scope) core.Node {
+	in.Style = core.Style{CornerRadius: 12, Gradients: []core.Gradient{core.LinearGradient(100, core.RGBA(0x52decc, .085), core.Transparent)}}.Merge(in.Style)
 	in.Style.Transition = Feedback
 	return ui.Input(in)
 }
@@ -145,12 +200,12 @@ func (s Switch) Render(cx *core.Scope) core.Node {
 		Style: core.Style{Padding: core.All(8), Margin: core.All(-8)},
 		TrackStyleFunc: func() core.Style {
 			track := look.Track()
-			track.CornerRadius = 6
+			track.CornerRadius = 16
 			return track
 		},
 		ThumbStyleFunc: func() core.Style {
 			knob := look.Thumb()
-			knob.CornerRadius = 4
+			knob.CornerRadius = 16
 			knob.BorderWidth = 1
 			knob.BorderColor = colors.Border()
 			if s.Checked() {

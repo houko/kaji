@@ -284,16 +284,17 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 		{func() string { return locales.ChatDemoPromptPermission(cx) }, "Run shell verification check with permission."},
 	}
 	exampleChips := make([]core.Node, 0, len(examples))
-	for _, ex := range examples {
+	for i, ex := range examples {
 		e := ex
 		exampleChips = append(exampleChips, motion.Action{
+			Icon:     []func() *core.SVG{lucide.FolderOpen, lucide.GitBranch, lucide.KeyRound}[i],
 			TextFunc: e.label,
 			Variant:  ui.ButtonOutline,
 			Size:     ui.SizeSmall,
 			OnPress:  func() { app.SendPrompt(e.prompt) },
 		})
 	}
-	chipRow := core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 8, Margin: core.Edges{Top: 8}}
+	chipRow := core.Style{Gap: 10, Margin: core.Edges{Top: 10}, MinWidth: core.Pt(208)}
 	return core.View{
 		Style: core.Style{
 			Padding:        core.Symmetric(48, 24),
@@ -302,7 +303,7 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 			Gap:            10,
 		},
 		Children: []core.Node{
-			motion.Portrait("ken", 68),
+			motion.Miniature("pane-chat", 140, 108),
 			ui.Textf(func() string { return locales.AgentNoMessages(cx) }, 16, ui.Medium, colors.Text),
 			ui.Textf(func() string { return locales.AgentNoMessagesHint(cx) }, 13, ui.Regular, colors.Muted),
 			core.Show{
@@ -347,6 +348,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 		message := chat.Message{
 			Outgoing: true,
 			Children: []core.Node{
+				core.View{Style: core.Style{AlignSelf: core.AlignEnd}, Children: []core.Node{motion.Portrait("mira", 32)}},
 				chat.Bubble{
 					Children: []core.Node{
 						// A TextView, not a Text, so the transcript's find reaches prompts; the prompt shows as written.
@@ -446,9 +448,19 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 		}
 
 	case protocol.TimelineAssistantMessage:
+		speaker := func() string {
+			if a := app.Agent(agentID()); a != nil {
+				return nonEmpty(a.Title, a.Provider)
+			}
+			return agentID()
+		}
 		selection := core.NewSignalFunc(cx, core.TextSelection{}, nil)
 		return chat.Message{
 			Children: []core.Node{
+				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Padding: core.Symmetric(4, 0)}, Children: []core.Node{
+					motion.Portrait("ken", 34), ui.Textf(speaker, 14, ui.Semibold, ui.ColorsOf(cx).Accent),
+					core.View{Style: core.Style{Height: core.Pt(1), FlexGrow: 1, Background: core.RGBA(0xcca65e, .48)}},
+				}},
 				core.View{
 					Style: core.Style{Position: core.Relative},
 					Children: []core.Node{

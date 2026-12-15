@@ -99,12 +99,13 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, do
 		}
 	}
 
+	instrumentOpen, toggleInstrument := instrumentState(cx)
 	return core.View{
 		TestID: "pane-terminal",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			// Terminal tabs toolbar
-			core.View{
+			equipment(cx, state.PaneTerminal, instrumentOpen, toggleInstrument, core.View{
 				Style: core.Style{
 					Direction:      core.Row,
 					AlignItems:     core.AlignCenter,
@@ -238,8 +239,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, do
 						},
 					},
 				},
-			},
-
+			}),
 			motion.Reveal{
 				When: func() bool { return findOpen.Get() && app.ActiveTerminalID.Get() != "" },
 				Then: func(cx *core.Scope) core.Node { return terminalFindBar(cx, app, findOpen) },

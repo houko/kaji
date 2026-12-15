@@ -190,12 +190,13 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 		}()
 	}
 
+	instrumentOpen, toggleInstrument := instrumentState(cx)
 	return core.View{
 		TestID: "pane-diff",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			// Diff toolbar
-			core.View{
+			equipment(cx, state.PaneDiff, instrumentOpen, toggleInstrument, core.View{
 				Style: core.Style{
 					Direction:      core.Row,
 					AlignItems:     core.AlignCenter,
@@ -294,8 +295,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				},
-			},
-
+			}),
 			diffSharedWorktreeHint(cx, app),
 
 			// Changed file tree + stacked diffs, with the comment column beside them, or under them in a narrow pane
@@ -386,6 +386,9 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 					},
 					core.View{
 						StyleFunc: func() core.Style {
+							if !instrumentOpen() && len(app.DiffFiles.Get()) == 0 && len(app.ReviewNotes.Listed()) == 0 && app.ReviewNotes.PR() == nil {
+								return core.Style{Display: core.DisplayNone}
+							}
 							if columnBeside() {
 								return core.Style{Width: core.Pt(reviewCommentColumnWidth), FlexShrink: core.NoShrink, MinHeight: core.Pt(0), Borders: core.Edges{Left: 1}, BorderColors: core.EdgeColors{Left: colors.Line()}}
 							}

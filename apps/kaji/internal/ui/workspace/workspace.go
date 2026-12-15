@@ -26,10 +26,50 @@ type View struct {
 	Details, Message func() bool
 }
 
+var toolDetails = core.NewKey[func() bool]("kaji.toolDetails", func() bool { return true })
+
+// Keep the controls mounted while the instrument is closed. The editor and terminal retain their own focus and state.
+func equipment(cx *core.Scope, kind state.PaneKind, open func() bool, toggle func(), controls core.View) core.Node {
+	_, title := shellkit.PaneMeta(cx, kind)
+	id := "equipment-" + string(kind)
+	colors := ui.ColorsOf(cx)
+	controls.TestID = id + "-actions"
+	controls.Style.Borders = core.Edges{}
+	controls.Style.CornerRadius = 14
+	controls.StyleFunc = func() core.Style {
+		if !open() {
+			return core.Style{Display: core.DisplayNone}
+		}
+		return core.Style{Gradients: []core.Gradient{core.LinearGradient(95, ui.Alpha(colors.Accent(), .13), ui.Alpha(colors.Inset(), .82))}}
+	}
+	return core.View{Style: core.Style{FlexShrink: core.NoShrink, MinWidth: core.Pt(0)}, Children: []core.Node{
+		core.Show{When: func() bool { return !toolDetails.Use(cx)() }, Then: func(cx *core.Scope) core.Node {
+			return motion.Button{TestID: id, LabelFunc: title, Expanded: open, OnPress: func(core.PressEvent) { toggle() }, Style: core.Style{Direction: core.Row, AlignSelf: core.AlignCenter, AlignItems: core.AlignCenter, Gap: 9, Padding: core.Symmetric(1, 16), CornerRadius: 25, Hover: &core.Style{Background: core.RGBA(0x57e5c9, .16)}}, Children: []core.Node{
+				motion.Miniature("pane-"+string(kind), 46, 42),
+				ui.Textf(title, 15, ui.Semibold, colors.Accent),
+				ui.IconOf(func() *core.SVG {
+					if open() {
+						return lucide.ChevronUp()
+					}
+					return lucide.ChevronDown()
+				}, 16, colors.Accent),
+			}}
+		}},
+		controls,
+	}}
+}
+
+func instrumentState(cx *core.Scope) (func() bool, func()) {
+	details := toolDetails.Use(cx)
+	expanded := core.NewSignal(cx, false)
+	return func() bool { return details() || expanded.Get() }, func() { expanded.Update(func(old bool) bool { return !old }) }
+}
+
 func (v View) Render(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	app := v.App
 	details := func() bool { return v.Details == nil || v.Details() }
+	toolDetails.Provide(cx, func() bool { return v.IsCompact() || details() })
 	explorerSheet := v.ExplorerSheet
 	if explorerSheet == nil {
 		explorerSheet = v.IsCompact

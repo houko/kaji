@@ -217,6 +217,25 @@ func Campus(t *testing.T) {
 				app.WaitFor("id:"+target, 5*time.Second)
 				app.Advance(300 * time.Millisecond)
 				app.Screenshot("campus/pane-" + string(k))
+				switch k {
+				case state.PaneDiff, state.PaneGit, state.PaneEditor, state.PaneTerminal:
+					id := "id:equipment-" + string(k)
+					app.WaitFor(id, 3*time.Second)
+					if app.Exists(id + "-actions") {
+						t.Fatal("unopened equipment obscured the station", k)
+					}
+					app.Press(id)
+					app.WaitFor(id+"-actions", 3*time.Second)
+					app.Press(id)
+					app.WaitForGone(id+"-actions", 3*time.Second)
+				case state.PaneScripts:
+					app.Press("id:script-env")
+					app.WaitFor("id:ws-env-key-input", 3*time.Second)
+					app.Press("id:script-secrets")
+					app.WaitFor("id:ws-secrets", 3*time.Second)
+					app.WaitForGone("id:ws-env-key-input", 3*time.Second)
+					app.Press("id:script-runbook")
+				}
 				if k == state.PaneBrowser {
 					app.WaitFor("id:browser-compass", 3*time.Second)
 					for _, id := range []string{"left-sidebar", "desktop-explorer-panel", "workspace-documents", "ws-header", "browser-navigation"} {
@@ -250,6 +269,10 @@ func Campus(t *testing.T) {
 			app.WaitFor("id:relay-chart", 3*time.Second)
 			fixture.SelectSettingsSection(app, state.SettingsProviders)
 			app.WaitFor("id:settings-page-providers", 4*time.Second)
+			app.Press("id:provider-detail-demo")
+			app.WaitFor("id:provider-detail-dialog", 3*time.Second)
+			app.Press("id:provider-detail-close")
+			app.WaitForGone("id:provider-detail-dialog", 3*time.Second)
 			app.Press("id:relay-return")
 			app.WaitFor("id:relay-chart", 3*time.Second)
 			for _, sec := range state.SettingsSections {

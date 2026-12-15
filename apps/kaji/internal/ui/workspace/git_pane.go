@@ -121,6 +121,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 		return out
 	}, nil)
 
+	instrumentOpen, toggleInstrument := instrumentState(cx)
 	return core.View{
 		TestID: "pane-git",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
@@ -139,7 +140,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 			// Branch + Pull toolbar
-			core.View{
+			equipment(cx, state.PaneGit, instrumentOpen, toggleInstrument, core.View{
 				Style: core.Style{
 					Direction:      core.Row,
 					AlignItems:     core.AlignCenter,
@@ -271,7 +272,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				},
-			},
+			}),
 			ops.ship.dialog(cx),
 			// New branch inline form
 			motion.Reveal{
@@ -848,7 +849,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 						Empty: core.View{
 							Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 							Children: []core.Node{
-								motion.Miniature("pane-git", 148, 148),
+								motion.Dial(cx, "pane-git"),
 								ui.Textf(func() string { return locales.GitNoCommits(cx) }, 14, ui.Medium, colors.Text),
 							},
 						},
