@@ -104,7 +104,13 @@ def export(name, *, inventory=False):
     dest = root / (name + ".glb")
     subprocess.run(["kiln", "export", str(scene), "-o", str(dest)], check=True)
     if inventory:
-        render(name, dest, "-orbit", "19,13")
+        render(
+            name,
+            dest,
+            "-orbit",
+            "19,13",
+            size="640x640" if name == "pane-browser" else "192x192",
+        )
     else:
         (out / dest.name).write_bytes(dest.read_bytes())
     objects.clear()

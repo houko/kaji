@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -262,9 +263,6 @@ return 'design-mode-disabled';
 		cx.Untrack(func() {
 			if len(br.WorkspaceTabs(ws)) == 0 {
 				initial := app.BrowserURL.GetUntracked()
-				if initial == "" {
-					initial = "https://paseo.sh"
-				}
 				br.OpenTab(ws, initial, true, false)
 			}
 		})
@@ -274,6 +272,9 @@ return 'design-mode-disabled';
 	cx.Effect(func() {
 		if t, ok := activeTab(); ok {
 			u := t.URL
+			if u == "about:blank" {
+				u = ""
+			}
 			cx.Untrack(func() { urlInput.Set(u) })
 		}
 	})
@@ -353,223 +354,227 @@ return 'design-mode-disabled';
 	})
 
 	tab := core.NewMemo(cx, activeID)
+	empty := func() bool {
+		t, ok := activeTab()
+		return ok && t.SourceURL == "" && (t.URL == "" || t.URL == "about:blank") && !t.ByAgent
+	}
+	landing := func() bool {
+		return empty() && !app.BrowserDesignMode.Get() && !devToolsOpen.Get() && len(br.WorkspaceTabs(wsID())) == 1
+	}
+	address := func() core.Node {
+		return motion.Input{TestID: "browser-url-input", Value: urlInput.Get, OnChange: urlInput.Set, OnSubmit: navigate, PlaceholderFunc: func() string { return locales.BrowserUrlPlaceholder(cx) }, LabelFunc: func() string { return locales.PaneBrowser(cx) }}
+	}
+	goButton := func(variant ui.ButtonVariant) core.Node {
+		return motion.Action{TestID: "browser-go-btn", TextFunc: func() string { return locales.BrowserGo(cx) }, Variant: variant, Size: ui.SizeSmall, OnPress: func() { navigate(urlInput.GetUntracked()) }}
+	}
+
 	return core.View{
 		TestID: "pane-browser",
 		Style:  core.Style{Animated: motion.Swap(cx, func() { tab.Get() }), FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			// Multi-tab strip
-			core.View{
-				Style: core.Style{
-					Direction:  core.Row,
-					AlignItems: core.AlignCenter,
-					Gap:        4,
-					Padding:    core.Symmetric(4, 8),
-					Borders:    core.Edges{Bottom: 1},
-					FlexShrink: core.NoShrink,
-				},
-				StyleFunc: func() core.Style {
-					return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-				},
-				Children: []core.Node{
-					core.Scroll{
-						Horizontal: true,
-						Style:      core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
+			core.Show{When: func() bool { return !landing() }, Then: func(cx *core.Scope) core.Node {
+				return core.Group{
+					// Multi-tab strip
+					core.View{
+						Style: core.Style{
+							Direction:  core.Row,
+							AlignItems: core.AlignCenter,
+							Gap:        4,
+							Padding:    core.Symmetric(4, 8),
+							Borders:    core.Edges{Bottom: 1},
+							FlexShrink: core.NoShrink,
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+						},
 						Children: []core.Node{
-							core.View{
-								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
+							core.Scroll{
+								Horizontal: true,
+								Style:      core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 								Children: []core.Node{
-									core.Each(func() []state.BrowserTab { return br.WorkspaceTabs(wsID()) }, func(t state.BrowserTab) string { return t.ID },
-										func(cx *core.Scope, item func() state.BrowserTab, _ func() int) core.Node {
-											isActive := func() bool { return activeID() == item().ID }
-											tabIcon := lucide.Globe
-											if core.Untracked(cx, item).ByAgent {
-												tabIcon = lucide.Bot
-											}
-											return core.View{
-												Style: core.Style{
-													Direction:    core.Row,
-													AlignItems:   core.AlignCenter,
-													Gap:          4,
-													Padding:      core.Symmetric(3, 8),
-													CornerRadius: 6,
-													BorderWidth:  1,
-												},
-												StyleFunc: func() core.Style {
-													if isActive() {
-														return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
+									core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
+										Children: []core.Node{
+											core.Each(func() []state.BrowserTab { return br.WorkspaceTabs(wsID()) }, func(t state.BrowserTab) string { return t.ID },
+												func(cx *core.Scope, item func() state.BrowserTab, _ func() int) core.Node {
+													isActive := func() bool { return activeID() == item().ID }
+													tabIcon := lucide.Globe
+													if core.Untracked(cx, item).ByAgent {
+														tabIcon = lucide.Bot
 													}
-													return core.Style{BorderColor: colors.Line()}
-												},
-												Children: []core.Node{
-													motion.Button{
-														TestID: fmt.Sprintf("browser-tab-%d", core.Untracked(cx, item).Seq),
-														LabelFunc: func() string {
-															if item().ByAgent {
-																return item().Label() + " · " + locales.BrowserAgentTab(cx)
-															}
-															return item().Label()
+													return core.View{
+														Style: core.Style{
+															Direction:    core.Row,
+															AlignItems:   core.AlignCenter,
+															Gap:          4,
+															Padding:      core.Symmetric(3, 8),
+															CornerRadius: 6,
+															BorderWidth:  1,
 														},
-														OnPress: func(core.PressEvent) { br.Activate(item().WorkspaceID, item().ID) },
-														Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
+														StyleFunc: func() core.Style {
+															if isActive() {
+																return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
+															}
+															return core.Style{BorderColor: colors.Line()}
+														},
 														Children: []core.Node{
-															ui.Icon(tabIcon, 12, colors.Muted),
-															core.Text{
-																ContentFunc: func() string { return state.BrowserURLLabel(item().URL) },
-																MaxLines:    1,
-																Style:       core.Style{FontSize: 11.5},
-																StyleFunc: func() core.Style {
-																	if isActive() {
-																		return core.Style{Color: colors.Text()}
+															motion.Button{
+																TestID: fmt.Sprintf("browser-tab-%d", core.Untracked(cx, item).Seq),
+																LabelFunc: func() string {
+																	if item().ByAgent {
+																		return item().Label() + " · " + locales.BrowserAgentTab(cx)
 																	}
-																	return core.Style{Color: colors.Muted()}
+																	return item().Label()
+																},
+																OnPress: func(core.PressEvent) { br.Activate(item().WorkspaceID, item().ID) },
+																Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
+																Children: []core.Node{
+																	ui.Icon(tabIcon, 12, colors.Muted),
+																	core.Text{
+																		ContentFunc: func() string { return state.BrowserURLLabel(item().URL) },
+																		MaxLines:    1,
+																		Style:       core.Style{FontSize: 11.5},
+																		StyleFunc: func() core.Style {
+																			if isActive() {
+																				return core.Style{Color: colors.Text()}
+																			}
+																			return core.Style{Color: colors.Muted()}
+																		},
+																	},
+																},
+															},
+															core.Show{
+																When: func() bool { return len(br.WorkspaceTabs(wsID())) > 1 },
+																Then: func(cx *core.Scope) core.Node {
+																	return motion.IconButton{
+																		Icon:      lucide.X,
+																		Size:      16,
+																		LabelFunc: func() string { return locales.ActionClose(cx) },
+																		OnPress:   func() { br.CloseTab(item().ID) },
+																	}
 																},
 															},
 														},
-													},
-													core.Show{
-														When: func() bool { return len(br.WorkspaceTabs(wsID())) > 1 },
-														Then: func(cx *core.Scope) core.Node {
-															return motion.IconButton{
-																Icon:      lucide.X,
-																Size:      16,
-																LabelFunc: func() string { return locales.ActionClose(cx) },
-																OnPress:   func() { br.CloseTab(item().ID) },
-															}
-														},
-													},
-												},
-											}
-										}),
+													}
+												}),
+										},
+									},
 								},
+							},
+							motion.IconButton{
+								TestID:    "browser-new-tab-btn",
+								Icon:      lucide.Plus,
+								Size:      22,
+								LabelFunc: func() string { return locales.BrowserNewTab(cx) },
+								OnPress:   func() { addTab("") },
 							},
 						},
 					},
-					motion.IconButton{
-						TestID:    "browser-new-tab-btn",
-						Icon:      lucide.Plus,
-						Size:      22,
-						LabelFunc: func() string { return locales.BrowserNewTab(cx) },
-						OnPress:   func() { addTab("http://127.0.0.1:3000") },
-					},
-				},
-			},
 
-			// Browser navigation toolbar
-			core.View{
-				Style: core.Style{
-					Direction:  core.Row,
-					AlignItems: core.AlignCenter,
-					Wrap:       core.Wrap,
-					Gap:        6,
-					Padding:    core.Symmetric(6, 10),
-					Borders:    core.Edges{Bottom: 1},
-					FlexShrink: core.NoShrink,
-				},
-				StyleFunc: func() core.Style {
-					return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-				},
-				Children: []core.Node{
-					motion.IconButton{
-						Icon:      lucide.ArrowLeft,
-						Size:      26,
-						LabelFunc: func() string { return locales.BrowserBack(cx) },
-						OnPress: func() {
-							if ref := activeRef(); ref != nil {
-								ref.GoBack()
-							}
+					// Browser navigation toolbar
+					core.View{TestID: "browser-navigation",
+						Style: core.Style{
+							Direction:  core.Row,
+							AlignItems: core.AlignCenter,
+							Wrap:       core.Wrap,
+							Gap:        6,
+							Padding:    core.Symmetric(6, 10),
+							Borders:    core.Edges{Bottom: 1},
+							FlexShrink: core.NoShrink,
 						},
-					},
-					motion.IconButton{
-						Icon:      lucide.ArrowRight,
-						Size:      26,
-						LabelFunc: func() string { return locales.BrowserForward(cx) },
-						OnPress: func() {
-							if ref := activeRef(); ref != nil {
-								ref.GoForward()
-							}
+						StyleFunc: func() core.Style {
+							return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 						},
-					},
-					motion.IconButton{
-						Icon:      lucide.RotateCw,
-						Size:      26,
-						LabelFunc: func() string { return locales.BrowserReload(cx) },
-						OnPress: func() {
-							if ref := activeRef(); ref != nil {
-								ref.Reload()
-							}
-						},
-					},
-					core.View{
-						Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(140)},
 						Children: []core.Node{
-							motion.Input{
-								TestID:          "browser-url-input",
-								Value:           urlInput.Get,
-								OnChange:        urlInput.Set,
-								OnSubmit:        func(v string) { navigate(v) },
-								PlaceholderFunc: func() string { return locales.BrowserUrlPlaceholder(cx) },
-								LabelFunc:       func() string { return locales.PaneBrowser(cx) },
-							},
-						},
-					},
-					motion.Action{
-						TestID:   "browser-go-btn",
-						TextFunc: func() string { return locales.BrowserGo(cx) },
-						Variant:  ui.ButtonSecondary,
-						Size:     ui.SizeSmall,
-						OnPress:  func() { navigate(urlInput.GetUntracked()) },
-					},
-					motion.Action{
-						TestID:   "btn-browser-design-mode",
-						TextFunc: func() string { return locales.BrowserDesignMode(cx) },
-						Icon:     lucide.Crosshair,
-						Variant:  ui.ButtonOutline,
-						Size:     ui.SizeSmall,
-						OnPress:  toggleDesignMode,
-					},
-					core.Show{
-						When: func() bool {
-							t, ok := activeTab()
-							return ok && t.ViewportW > 0 && t.ViewportH > 0
-						},
-						Then: func(cx *core.Scope) core.Node {
-							return motion.Action{
-								TestID: "browser-viewport-reset",
-								TextFunc: func() string {
-									t, _ := activeTab()
-									return fmt.Sprintf("%d × %d", t.ViewportW, t.ViewportH)
-								},
-								LabelFunc: func() string { return locales.BrowserViewportReset(cx) },
-								Icon:      lucide.Minimize2,
-								Variant:   ui.ButtonOutline,
-								Size:      ui.SizeSmall,
+							motion.IconButton{
+								Icon:      lucide.ArrowLeft,
+								Size:      26,
+								LabelFunc: func() string { return locales.BrowserBack(cx) },
 								OnPress: func() {
-									if t, ok := activeTab(); ok {
-										br.SetViewport(t.ID, 0, 0)
+									if ref := activeRef(); ref != nil {
+										ref.GoBack()
 									}
 								},
-							}
+							},
+							motion.IconButton{
+								Icon:      lucide.ArrowRight,
+								Size:      26,
+								LabelFunc: func() string { return locales.BrowserForward(cx) },
+								OnPress: func() {
+									if ref := activeRef(); ref != nil {
+										ref.GoForward()
+									}
+								},
+							},
+							motion.IconButton{
+								Icon:      lucide.RotateCw,
+								Size:      26,
+								LabelFunc: func() string { return locales.BrowserReload(cx) },
+								OnPress: func() {
+									if ref := activeRef(); ref != nil {
+										ref.Reload()
+									}
+								},
+							},
+							core.View{
+								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(140)},
+								Children: []core.Node{
+									address(),
+								},
+							},
+							goButton(ui.ButtonSecondary),
+							motion.Action{
+								TestID:   "btn-browser-design-mode",
+								TextFunc: func() string { return locales.BrowserDesignMode(cx) },
+								Icon:     lucide.Crosshair,
+								Variant:  ui.ButtonOutline,
+								Size:     ui.SizeSmall,
+								OnPress:  toggleDesignMode,
+							},
+							core.Show{
+								When: func() bool {
+									t, ok := activeTab()
+									return ok && t.ViewportW > 0 && t.ViewportH > 0
+								},
+								Then: func(cx *core.Scope) core.Node {
+									return motion.Action{
+										TestID: "browser-viewport-reset",
+										TextFunc: func() string {
+											t, _ := activeTab()
+											return fmt.Sprintf("%d × %d", t.ViewportW, t.ViewportH)
+										},
+										LabelFunc: func() string { return locales.BrowserViewportReset(cx) },
+										Icon:      lucide.Minimize2,
+										Variant:   ui.ButtonOutline,
+										Size:      ui.SizeSmall,
+										OnPress: func() {
+											if t, ok := activeTab(); ok {
+												br.SetViewport(t.ID, 0, 0)
+											}
+										},
+									}
+								},
+							},
+							motion.IconButton{
+								TestID:    "browser-mobile-toggle",
+								Icon:      lucide.Smartphone,
+								Size:      26,
+								Selected:  app.BrowserMobileMode.Get,
+								LabelFunc: func() string { return locales.BrowserMobileToggle(cx) },
+								OnPress:   func() { app.BrowserMobileMode.Update(func(v bool) bool { return !v }) },
+							},
+							motion.IconButton{
+								TestID:    "browser-devtools-toggle",
+								Icon:      lucide.Terminal,
+								Size:      26,
+								Selected:  devToolsOpen.Get,
+								LabelFunc: func() string { return locales.BrowserDevtoolsTitle(cx) },
+								OnPress:   func() { devToolsOpen.Update(func(v bool) bool { return !v }) },
+							},
 						},
 					},
-					motion.IconButton{
-						TestID:    "browser-mobile-toggle",
-						Icon:      lucide.Smartphone,
-						Size:      26,
-						Selected:  app.BrowserMobileMode.Get,
-						LabelFunc: func() string { return locales.BrowserMobileToggle(cx) },
-						OnPress:   func() { app.BrowserMobileMode.Update(func(v bool) bool { return !v }) },
-					},
-					motion.IconButton{
-						TestID:    "browser-devtools-toggle",
-						Icon:      lucide.Terminal,
-						Size:      26,
-						Selected:  devToolsOpen.Get,
-						LabelFunc: func() string { return locales.BrowserDevtoolsTitle(cx) },
-						OnPress:   func() { devToolsOpen.Update(func(v bool) bool { return !v }) },
-					},
-				},
-			},
-
+				}
+			}},
 			// Quick localhost pills from running scripts
 			core.Show{
 				When: func() bool {
@@ -744,9 +749,36 @@ return 'design-mode-disabled';
 				},
 			},
 
+			// Only an explicit address or a running service starts a page load.
+			core.Show{When: empty, Then: func(cx *core.Scope) core.Node {
+				return core.Scroll{TestID: "browser-compass", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
+					core.View{Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 18, Padding: core.All(20)}, StyleFunc: func() core.Style { return core.Style{MinHeight: core.Pt(min(656, cx.Env().Window().Height*.7))} }, Children: []core.Node{
+						navigationGlobe(cx),
+						ui.Textf(func() string { return locales.PaneBrowser(cx) }, 24, ui.Semibold, colors.Accent),
+						core.Show{When: landing, Then: func(cx *core.Scope) core.Node {
+							t, _ := activeTab()
+							return core.View{Style: core.Style{Gap: 18, Width: core.Pct(100), MaxWidth: core.Pt(540)}, Children: []core.Node{
+								core.View{TestID: fmt.Sprintf("browser-tab-%d", t.Seq), Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(10, 16), Gap: 12, CornerRadius: 28, BorderWidth: 1, BorderColor: motion.Gilt()}, StyleFunc: ui.Filled(colors.Inset), Children: []core.Node{
+									motion.Crest(lucide.Compass, 32, nil), core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{address()}}, goButton(ui.ButtonPrimary),
+								}},
+								core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyCenter, Wrap: core.Wrap, Gap: 10}, Children: []core.Node{
+									motion.Action{TestID: "browser-new-tab-btn", Icon: lucide.Plus, Variant: ui.ButtonOutline, TextFunc: func() string { return locales.BrowserNewTab(cx) }, OnPress: func() { addTab("") }},
+									motion.Action{TestID: "btn-browser-design-mode", Icon: lucide.Crosshair, Variant: ui.ButtonOutline, TextFunc: func() string { return locales.BrowserDesignMode(cx) }, OnPress: toggleDesignMode},
+									motion.IconButton{TestID: "browser-devtools-toggle", Icon: lucide.Terminal, Size: 30, LabelFunc: func() string { return locales.BrowserDevtoolsTitle(cx) }, OnPress: func() { devToolsOpen.Set(true) }},
+								}},
+							}}
+						}},
+					}},
+				}}
+			}},
 			// Native WebView surface
-			core.View{
-				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+			core.View{StyleFunc: func() core.Style {
+				if empty() {
+					return core.Style{Height: core.Pt(0), FlexBasis: core.Pt(0), Overflow: core.Hidden, Visibility: core.VisibilityHidden}
+				}
+				return core.Style{FlexGrow: 1}
+			},
+				Style: core.Style{MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 				Children: []core.Node{
 					core.Show{
 						When: func() bool { return cx.Env().HasWebView() },
@@ -759,7 +791,7 @@ return 'design-mode-disabled';
 									core.Each(br.Tabs.Get, func(t state.BrowserTab) string { return t.ID },
 										func(cx *core.Scope, item func() state.BrowserTab, _ func() int) core.Node {
 											return browserTabLayer(cx, app, core.Untracked(cx, item).ID, browserTabLayerHooks{
-												visible:   func() bool { return item().WorkspaceID == wsID() && activeID() == item().ID },
+												visible:   func() bool { return !empty() && item().WorkspaceID == wsID() && activeID() == item().ID },
 												onMessage: handleWebMessage,
 												onLoad: func() {
 													if app.BrowserDesignMode.GetUntracked() && core.Untracked(cx, activeID) == item().ID {
@@ -916,4 +948,30 @@ return 'design-mode-disabled';
 			},
 		},
 	}
+}
+
+// navigationGlobe frames the Kiln globe with a calibrated compass rose. The destination field owns keyboard focus.
+func navigationGlobe(cx *core.Scope) core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		size := min(core.Points(328), cx.Env().Window().Width*.58, cx.Env().Window().Height*.35)
+		return core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gradients: []core.Gradient{core.RadialGradient(core.RGBA(0x55ebcf, .42), core.RGBA(0x55ebcf, .22), core.Transparent, core.Transparent)}}, Children: []core.Node{
+			core.Canvas{Style: core.Style{Position: core.Absolute, Width: core.Pct(100), Height: core.Pct(100), PointerEvents: core.PointerEventsNone}, Draw: func(d *core.Drawing, s core.Size) {
+				r := float32(s.Width) * .5
+				d.Save().Translate(r, r)
+				for _, a := range []float32{.74, .88, .94} {
+					d.SetStrokeColor(ui.Alpha(motion.Gilt(), .62)).SetLineWidth(1).BeginPath().Arc(0, 0, r*a, 0, 2*math.Pi, false).Stroke()
+				}
+				for i := 0; i < 64; i++ {
+					if i%16 == 0 {
+						d.Save().Translate(0, -r*.91).Rotate(math.Pi/4).SetFillColor(motion.Gilt()).FillRect(-6, -6, 12, 12).Restore()
+					} else {
+						d.SetFillColor(core.RGBA(0x7ee2cf, .86)).FillRect(-1, -r*.94, 2, 4)
+					}
+					d.Rotate(math.Pi / 32)
+				}
+				d.Restore()
+			}},
+			motion.Miniature("pane-browser", size, size),
+		}}
+	})
 }

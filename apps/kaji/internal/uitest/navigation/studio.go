@@ -203,6 +203,21 @@ func Campus(t *testing.T) {
 				app.WaitFor("id:"+target, 5*time.Second)
 				app.Advance(300 * time.Millisecond)
 				app.Screenshot("campus/pane-" + string(k))
+				if k == state.PaneBrowser {
+					app.WaitFor("id:browser-compass", 3*time.Second)
+					for _, id := range []string{"left-sidebar", "desktop-explorer-panel", "workspace-documents", "ws-header", "browser-navigation"} {
+						if app.Exists("id:" + id) {
+							t.Fatal("a parked tool covered the scene", id)
+						}
+					}
+					for _, pair := range [][2]string{{"atelier-files", "desktop-explorer-panel"}, {"atelier-tasks", "left-sidebar"}, {"atelier-details", "workspace-documents"}} {
+						app.Press("id:" + pair[0])
+						app.WaitFor("id:"+pair[1], 4*time.Second)
+						app.Press("id:" + pair[0])
+						app.WaitForGone("id:"+pair[1], 4*time.Second)
+					}
+					app.WaitFor("id:browser-compass", 3*time.Second)
+				}
 			}
 		case "mill":
 			app.Press("id:order-mill-1")

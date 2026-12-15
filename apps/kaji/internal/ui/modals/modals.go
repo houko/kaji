@@ -248,7 +248,8 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					},
-					motion.Reveal{
+					// A centered dialog moves its origin when the branch field folds. Commit the new field positions together so a click cannot land in the previous row.
+					core.Show{
 						When: useWorktree.Get,
 						Then: func(cx *core.Scope) core.Node {
 							return modalField(cx, func() string { return locales.GitBranch(cx) }, "",

@@ -102,7 +102,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool, conver
 }
 
 // ComposerDock is the dock at the bottom of the workspace: the attention slot while slotShown, the tray of what goes on without the user, the phone's full-width Ship button while shipShown, and the selected agent's composer, over conv's transcript when it stands over one (nil for none). A sent draft denies the permission on show in the slot with the draft as the reason, as its placeholder says.
-func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationState, slotShown, shipShown func() bool) core.Node {
+func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationState, writing, slotShown, shipShown func() bool) core.Node {
 	timeline := core.NewMemoFunc(cx, func() []protocol.TimelineRow {
 		if id := app.SelectedAgentID.Get(); id != "" {
 			return app.TimelineSignal(id).Get()
@@ -185,7 +185,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 			core.Show{When: shipShown, Then: func(cx *core.Scope) core.Node { return PrimaryAction(cx, app, true) }},
 			composerDropTarget(cx, app, core.View{
 				StyleFunc: func() core.Style {
-					if app.ActivePane.Get() == state.PaneDesign {
+					if !writing() || app.ActivePane.Get() == state.PaneDesign {
 						return core.Style{Display: core.DisplayNone}
 					}
 					return core.Style{}

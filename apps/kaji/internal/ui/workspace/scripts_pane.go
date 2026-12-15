@@ -132,7 +132,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 									return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 								},
 								Children: []core.Node{
-									ui.Icon(lucide.Play, 20, colors.Muted),
+									motion.Miniature("pane-scripts", 118, 118),
 									ui.Textf(func() string { return locales.ScriptsEmpty(cx) }, 12.5, ui.Regular, colors.Muted),
 								},
 							}

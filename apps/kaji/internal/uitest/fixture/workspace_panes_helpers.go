@@ -10,6 +10,10 @@ import (
 
 // ShowToolPane exercises the public document picker on desktop.
 func ShowToolPane(app *nsgotest.App, kind string) {
+	if !app.Exists("id:ws-new-tab") && app.Exists("id:atelier-details") {
+		app.Press("id:atelier-details")
+		app.WaitFor("id:ws-new-tab", 3*time.Second)
+	}
 	app.Press("id:ws-new-tab")
 	app.WaitFor("id:ws-more-pane-"+kind, 3*time.Second)
 	app.Press("id:ws-more-pane-" + kind)

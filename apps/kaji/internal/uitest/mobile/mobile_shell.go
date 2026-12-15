@@ -299,7 +299,11 @@ func MobileHomeRows(t *testing.T) {
 		return
 	}
 	app.Resize(844, 390)
-	app.WaitForGone("id:tab-bar", 3*time.Second)
+	// A landscape handset keeps the radio channels and the same host.
+	app.WaitFor("id:tab-bar", 3*time.Second)
+	if app.Exists("id:campus-floor") {
+		t.Fatal("a rotated phone mounted the desktop world")
+	}
 	app.Settle()
 	unmarked("sideways", notes.Workspace.ID)
 	app.WaitFor("id:home-row-"+notes.Workspace.ID+" >> id:home-snooze-"+notes.Workspace.ID, 3*time.Second)

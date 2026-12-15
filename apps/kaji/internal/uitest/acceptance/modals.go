@@ -62,8 +62,16 @@ func AcceptModals(t *testing.T) {
 	app.Screenshot("accept-modals/02-new-workspace-worktree")
 	app.Press("id:new-ws-worktree-switch")
 	app.WaitForGone("id:new-ws-branch", 3*time.Second)
+	// The branch field disappears before the centered dialog has settled at its new origin.
+	app.Settle()
 	app.Type("id:new-ws-path", dir)
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:new-ws-path").Text == dir })
+	app.Focus("id:new-ws-title")
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:new-ws-title").Focused })
 	app.Type("id:new-ws-title", "Accept modals")
+	if app.Find("id:new-ws-title").Text != "Accept modals" || app.Find("id:new-ws-path").Text != dir {
+		t.Fatal("the title and folder must keep separate focus after folding the branch field")
+	}
 	fixture.ChooseNewWorkspaceProvider(app, "Kaji Demo Agent")
 	// The provider select spans the dialog like the fields above it, so its label is not cut.
 	if sel, title := app.Find("id:new-ws-provider").WindowFrame(), app.Find("id:new-ws-title").WindowFrame(); sel.Size.Width+1 < title.Size.Width {

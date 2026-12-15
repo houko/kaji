@@ -20,14 +20,16 @@ import (
 
 // View renders the main Workspace surface: the adaptive desktop header or the mobile header, one status bar, the optional workspace tab row, the pane with an optional side-by-side split and the toggleable Explorer (right sidebar on desktop, bottom sheet on mobile), and the composer dock under them.
 type View struct {
-	App           *state.AppState
-	IsCompact     func() bool
-	ExplorerSheet func() bool
+	App              *state.AppState
+	IsCompact        func() bool
+	ExplorerSheet    func() bool
+	Details, Message func() bool
 }
 
 func (v View) Render(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	app := v.App
+	details := func() bool { return v.Details == nil || v.Details() }
 	explorerSheet := v.ExplorerSheet
 	if explorerSheet == nil {
 		explorerSheet = v.IsCompact
@@ -155,7 +157,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 					core.Show{
 						When: v.IsCompact,
 						Then: func(cx *core.Scope) core.Node { return mobileHeader(cx, app, paneMeta, openSheet) },
-						Else: func(cx *core.Scope) core.Node { return desktopHeader(cx, app) },
+						Else: func(cx *core.Scope) core.Node {
+							return core.Show{When: details, Then: func(cx *core.Scope) core.Node { return desktopHeader(cx, app) }}
+						},
 					},
 
 					// One status bar for the workspace's notices, the most pressing first.
@@ -163,7 +167,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 
 					// Multi-Workspace Tab Strip (desktop, when the setting shows it and 2+ workspaces are open)
 					core.Show{
-						When: func() bool { return len(workspaceTabs.Get()) > 1 },
+						When: func() bool { return details() && len(workspaceTabs.Get()) > 1 },
 						Then: func(cx *core.Scope) core.Node {
 							return core.Scroll{
 								Horizontal: true,
@@ -273,10 +277,10 @@ func (v View) Render(cx *core.Scope) core.Node {
 											MinSize: 220,
 											Style:   core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 											Children: []core.Node{
-												documentTabs(cx, app, v.IsCompact, conversation),
+												core.Show{When: details, Then: func(cx *core.Scope) core.Node { return documentTabs(cx, app, v.IsCompact, conversation) }},
 												splitDropTarget(cx, app, mainPane.Get, paneSwitch(mainPane.Get, renderPane)),
 												// The attention slot, the tray and the composer stay under whichever pane shows; a phone's pane sheet takes the slot along, and a phone shows Ship over the composer while there is something to deliver, unless the PR pane carries it.
-												ComposerDock(cx, app, conv,
+												ComposerDock(cx, app, conv, func() bool { return mainPane.Get() == state.PaneChat || details() || v.Message == nil || v.Message() },
 													func() bool { return !sheetShown() },
 													func() bool {
 														return v.IsCompact() && !sheetShown() && mainPane.Get() != state.PaneGit && app.Ship.ShownOnPhone()
@@ -320,7 +324,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 								},
 							},
 						}),
-						core.Show{When: func() bool { return !v.IsCompact() }, Then: func(cx *core.Scope) core.Node { return explorer.ToolStripe(cx, app) }},
+						core.Show{When: func() bool { return !v.IsCompact() && (details() || app.ExplorerOpen.Get()) }, Then: func(cx *core.Scope) core.Node { return explorer.ToolStripe(cx, app) }},
 					}},
 
 					// Keep each sheet mounted while it animates out. NSGo mounts the content only while the sheet is visible.

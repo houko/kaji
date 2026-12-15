@@ -284,7 +284,7 @@ func (w *world) render(frame *gpu.Frame, f Floor) error {
 		if width < height {
 			// Leave headroom for the floating guide and space at their feet for text.
 			face.Y = 1.01
-			distance := max(float32(2.55), 1.1*float32(height)/float32(width))
+			distance := max(float32(3.6), 1.12*float32(height)/float32(width))
 			cam = scene3d.NewPerspectiveCamera(face.Add(vec{X: .04, Y: .16, Z: distance}), .85, float32(width)/float32(height), .08, 105)
 		}
 		cam.LookAt(face, vec{Y: 1})

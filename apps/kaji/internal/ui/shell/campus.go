@@ -62,9 +62,10 @@ var (
 )
 
 type journey struct {
-	gear *equipment
-	app  *state.AppState
-	cx   *core.Scope
+	gear             *equipment
+	details, message *core.Signal[bool]
+	app              *state.AppState
+	cx               *core.Scope
 	// The destination is independent of the operational panel. Walking around
 	// must never change the user's current checkout or create a workspace.
 	here         *core.Signal[state.NavSection]
@@ -81,7 +82,21 @@ func newJourney(cx *core.Scope, app *state.AppState) *journey {
 		journal: core.NewSignal(cx, false), party: newParty(cx), startInTools: core.NewPersisted(cx, "kaji.campus.startInTools", false, core.PersistOptions{}),
 		visited: core.NewPersisted(cx, "kaji.campus.visited", []string(nil), core.PersistOptions{})}
 	j.journal.Set(j.startInTools.GetUntracked())
+	j.details = core.NewSignal(cx, j.journal.GetUntracked())
+	j.message = core.NewSignal(cx, false)
+	cx.Effect(func() {
+		app.ActivePane.Get()
+		app.SelectedWorkspaceID.Get()
+		j.message.Set(false)
+	})
+	cx.Effect(func() {
+		if app.Shell.FocusComposer.Get() {
+			j.message.Set(true)
+		}
+	})
 	if !j.journal.GetUntracked() {
+		app.SidebarOpen.Set(false)
+		app.ExplorerOpen.Set(false)
 		j.here.Set(state.NavHome)
 	}
 	host := app.ActiveHostID.GetUntracked()
@@ -127,6 +142,12 @@ func newJourney(cx *core.Scope, app *state.AppState) *journey {
 }
 
 func (j *journey) setJournal(on bool) {
+	if !on && !j.app.CompactLayout.GetUntracked() {
+		j.details.Set(false)
+		j.message.Set(false)
+		j.app.SidebarOpen.Set(false)
+		j.app.ExplorerOpen.Set(false)
+	}
 	j.journal.Set(on)
 }
 func (j *journey) stamp(room string) {

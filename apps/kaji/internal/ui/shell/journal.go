@@ -92,27 +92,64 @@ func (j *journey) objective(d location) string {
 	return j.status(d)
 }
 
-// Give the guide an eye-level viewport alongside the equipment. Leave
-// enough space for a two-column diff. Focus mode can reclaim the width.
+// Reserve space for the equipped tool before framing the live guide.
 func (j *journey) guideWidth() core.Points {
 	win := j.cx.Env().Window()
-	// The board needs four lanes and the workspace reserves a file tree.
-	// Move the guide above these tools before either layout starts folding.
-	tools := core.Points(1080)
-	switch j.current(false).nav {
-	case state.NavWorkspace, state.NavFleet:
-		tools = 1440
-	}
-	if win.Width < tools+240 || win.Height < 650 || j.app.Shell.FocusMode.Get() {
+	if win.Height < 650 || j.app.Shell.FocusMode.Get() {
 		return 0
 	}
-	return min(340, win.Width*.20, win.Width-tools)
+	needed := core.Points(780)
+	if j.current(false).nav == state.NavFleet {
+		needed = 1080
+	}
+	if j.app.SidebarOpen.Get() || j.details.Get() {
+		needed += 260
+	}
+	if j.current(false).nav == state.NavWorkspace && (j.app.ExplorerOpen.Get() || j.app.SplitPane.Get() != "") {
+		needed += 260
+	}
+	if win.Width < needed+260 {
+		return 0
+	}
+	return min(400, win.Width*.28, win.Width-needed)
+}
+
+// The tool belt is outside the document. Switching tools keeps the live workspace and its unsent drafts mounted.
+func (j *journey) toolbelt(cx *core.Scope) core.Node {
+	a := j.app
+	var tools []core.Node
+	for i, c := range j.orders(place(state.NavWorkspace)) {
+		k := shellkit.WorkspacePanes[i]
+		active := func() bool { return a.ActivePane.Get() == k }
+		tools = append(tools, motion.Button{TestID: "station-" + string(k), Label: c.title, Tooltip: core.Text{Content: c.title}, Selected: active, OnPress: func(core.PressEvent) { c.act() },
+			Style: core.Style{FlexBasis: core.Pt(0), FlexGrow: 1, MinWidth: core.Pt(0), MaxWidth: core.Pt(96), AlignItems: core.AlignCenter, Gap: 2, Padding: core.Symmetric(4, 1), CornerRadius: 16, BorderWidth: 1, BorderColor: core.Transparent},
+			StyleFunc: func() core.Style {
+				if active() {
+					return core.Style{Background: core.RGB(0x205461), BorderColor: amber()}
+				}
+				return core.Style{}
+			},
+			Children: []core.Node{
+				motion.Miniature("pane-"+string(k), 44, 40),
+				core.Text{Content: c.title, MaxLines: 1, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold}, StyleFunc: func() core.Style {
+					if active() {
+						return core.Style{Color: amber()}
+					}
+					return core.Style{Color: ivory()}
+				}},
+			},
+		})
+	}
+	return core.View{TestID: "atelier-belt", Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(4, 10), FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Margin: core.Edges{Left: j.guideWidth()}} }, Children: tools}
 }
 
 func (j *journey) bannerHeight() core.Points {
 	h := j.cx.Env().Window().Height
 	if j.guideWidth() > 0 {
 		return 86
+	}
+	if j.current(false).nav == state.NavWorkspace && h < 650 {
+		return 90
 	}
 	if h < 650 || j.app.Shell.FocusMode.Get() {
 		return 56
@@ -184,23 +221,21 @@ func (j *journey) ribbon(cx *core.Scope, phone bool) core.Node {
 	}
 	actions := core.Dynamic(func(cx *core.Scope) core.Node {
 		w := cx.Env().Window().Width
-		if w < 885 {
+		if w < 885 && d().nav != state.NavWorkspace {
 			return core.View{}
 		}
 		room := d()
 		var actions []core.Node
 		for i, c := range j.orders(room) {
 			if room.nav == state.NavWorkspace {
-				k := shellkit.WorkspacePanes[i]
-				active := a.ActivePane.Get() == k
-				if w < 1190 && i > 3 {
-					break
+				toggle := func(id string, icon func() *core.SVG, caption func(*core.Scope) string, open *core.Signal[bool]) core.Node {
+					return orb("atelier-"+id, icon, func() string { return caption(cx) }, 34, open.Get(), func() { open.Update(func(on bool) bool { return !on }) })
 				}
-				b := badge("station-"+string(k), c.icon, func() string { return c.title }, active, c.act)
-				b.Style.Padding = core.All(5)
-				b.Children = []core.Node{motion.Miniature("pane-"+string(k), 28, 28)}
-				b.Tooltip = core.Text{Content: c.title}
-				actions = append(actions, b)
+				actions = append(actions, toggle("tasks", lucide.UsersRound, locales.NavWorkspaces, a.SidebarOpen), toggle("files", lucide.FolderTree, locales.PaneFiles, a.ExplorerOpen), toggle("details", lucide.BookOpen, locales.SkyTools, j.details))
+				if a.ActivePane.Get() != state.PaneChat && a.ActivePane.Get() != state.PaneDesign && !j.details.Get() {
+					actions = append(actions, toggle("message", lucide.MessageCircle, locales.PaneChat, j.message))
+				}
+				break
 			} else {
 				if i >= 2 || (w < 1100 && i >= 1) {
 					break
@@ -238,7 +273,7 @@ func (j *journey) ribbon(cx *core.Scope, phone bool) core.Node {
 			}},
 		}},
 		core.View{Style: core.Style{AlignItems: core.AlignEnd, Gap: 8, Width: core.Pct(34)}, StyleFunc: func() core.Style {
-			if j.bannerHeight() < 65 {
+			if j.bannerHeight() < 65 && d().nav != state.NavWorkspace {
 				return core.Style{Direction: core.Row, Width: core.Pct(58), JustifyContent: core.JustifyEnd, AlignItems: core.AlignCenter}
 			}
 			return core.Style{}
@@ -246,6 +281,9 @@ func (j *journey) ribbon(cx *core.Scope, phone bool) core.Node {
 			core.View{Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignCenter}, Children: []core.Node{
 				core.Show{When: func() bool { return j.bannerHeight() > 65 && cx.Env().Window().Width > 1040 }, Then: func(*core.Scope) core.Node {
 					return core.View{Style: core.Style{Background: veil, Padding: core.Symmetric(9, 14), CornerRadius: 22}, Children: []core.Node{line(j.progress, mint(), 12)}}
+				}},
+				core.Show{When: func() bool { return d().nav != state.NavWorkspace }, Then: func(cx *core.Scope) core.Node {
+					return orb("desk-tasks", lucide.UsersRound, func() string { return locales.NavWorkspaces(cx) }, 34, false, func() { a.SidebarOpen.Update(func(open bool) bool { return !open }) })
 				}},
 				j.gearKey("gear-desk", 34), badge("campus-explore", lucide.Compass, func() string { return locales.CampusReturn(cx) }, true, func() { j.here.Set(d().nav); j.speaking.Set(-1); j.setJournal(false) }),
 			}},

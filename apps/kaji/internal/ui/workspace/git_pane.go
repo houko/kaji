@@ -848,7 +848,8 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 						Empty: core.View{
 							Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 							Children: []core.Node{
-								ui.Textf(func() string { return locales.GitNoCommits(cx) }, 13, ui.Regular, colors.Muted),
+								motion.Miniature("pane-git", 148, 148),
+								ui.Textf(func() string { return locales.GitNoCommits(cx) }, 14, ui.Medium, colors.Text),
 							},
 						},
 						Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0), MinWidth: core.Pt(0)},

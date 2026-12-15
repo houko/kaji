@@ -202,6 +202,7 @@ func diffEmptyState(cx *core.Scope, app *state.AppState) core.Node {
 		TestID: "diff-empty",
 		Style:  core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8, Padding: core.All(16)},
 		Children: []core.Node{
+			core.Show{When: func() bool { return !problem() }, Then: func(*core.Scope) core.Node { return motion.Miniature("pane-diff", 142, 142) }},
 			ui.IconOf(func() *core.SVG {
 				if problem() {
 					return lucide.TriangleAlert()

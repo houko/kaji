@@ -29,6 +29,8 @@ Find a golden star in each of seven districts. Walk up to each star to collect i
 
 Open the backpack to browse eight destinations, eight Atelier tools and 21 settings sections. Pin up to three items for quick access on this device. A shortcut opens the current host’s tools. Choose the guide at the bottom of the backpack to resume the tracked quest.
 
+At the Atelier, choose a tool from the belt below the scene. The buttons above it open tasks, files, document controls and a message to the active agent. The browser opens on a compass. Enter an address or pick a running service to load a page.
+
 The hammer opens the current district’s tools. Choose **Return to the map** to resume exploration. Talk to Aya at the Signal house to start in the tools on the next launch. New installations use the night palette. Existing appearance preferences still apply.
 
 ### Pair a phone

@@ -255,7 +255,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 		OnConfirm: submit,
 		Children: []core.Node{
 			core.View{
-				Style: core.Style{Gap: 12, MinWidth: core.Pt(360)},
+				Style: core.Style{Gap: 12, MinWidth: core.Pt(0)},
 				Children: []core.Node{
 					motion.Tabs[string]{
 						TestID: "add-project-tabs",
@@ -276,7 +276,9 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 								modalField(cx, func() string { return locales.ProjectsPath(cx) }, "",
 									shellkit.PathField(cx, app, folder, "add-project-path", func() string { return locales.ShellFolderPlaceholder(cx) })),
 								ui.Textf(func() string { return locales.ShellSuggested(cx) }, 12.5, ui.Medium, colors.Text),
-								shellkit.SuggestionList(cx, app, func() { sh.AddProjectOpen.Set(false); app.OpenProjects(state.ProjectsTabList) }),
+								core.Scroll{TestID: "add-project-suggestions", StyleFunc: func() core.Style {
+									return core.Style{MaxHeight: core.Pt(min(304, max(72, cx.Env().Window().Height-420))), MinHeight: core.Pt(0)}
+								}, Children: []core.Node{shellkit.SuggestionList(cx, app, func() { sh.AddProjectOpen.Set(false); app.OpenProjects(state.ProjectsTabList) })}},
 							},
 						}
 					}),
@@ -375,108 +377,110 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		},
 		Children: []core.Node{
-			core.View{
-				Style: core.Style{Gap: 12, MinWidth: core.Pt(0)},
-				Children: []core.Node{
-					shellkit.MissionHeading("onboarding-route", lucide.Compass, func() string { return locales.CampusMap(cx) + "  ◆  " + stepTitle() }, func() string {
-						return locales.ShellStepOf(cx, strconv.Itoa(step.Get()+1), strconv.Itoa(state.OnboardingStepCount))
-					}),
-					core.Dynamic(func(*core.Scope) core.Node {
-						var segments []core.Node
-						for i := 0; i < state.OnboardingStepCount; i++ {
-							color := colors.Line()
-							if i <= step.Get() {
-								color = colors.Accent()
+			core.Scroll{TestID: "onboarding-pages", Style: core.Style{MinHeight: core.Pt(0), FlexShrink: core.Shrink(1)}, Children: []core.Node{
+				core.View{
+					Style: core.Style{Gap: 12, MinWidth: core.Pt(0)},
+					Children: []core.Node{
+						shellkit.MissionHeading("onboarding-route", lucide.Compass, func() string { return locales.CampusMap(cx) + "  ◆  " + stepTitle() }, func() string {
+							return locales.ShellStepOf(cx, strconv.Itoa(step.Get()+1), strconv.Itoa(state.OnboardingStepCount))
+						}),
+						core.Dynamic(func(*core.Scope) core.Node {
+							var segments []core.Node
+							for i := 0; i < state.OnboardingStepCount; i++ {
+								color := colors.Line()
+								if i <= step.Get() {
+									color = colors.Accent()
+								}
+								segments = append(segments, core.View{Style: core.Style{Background: color, Height: core.Pt(5), CornerRadius: 3, FlexGrow: 1}})
 							}
-							segments = append(segments, core.View{Style: core.Style{Background: color, Height: core.Pt(5), CornerRadius: 3, FlexGrow: 1}})
-						}
-						return core.View{Style: core.Style{Direction: core.Row, Gap: 5}, Children: segments}
-					}),
-					page(state.OnboardingAppearance, func(cx *core.Scope) core.Node {
-						return shellkit.ThemePicker(cx, app)
-					}),
-					page(state.OnboardingProviders, func(cx *core.Scope) core.Node {
-						return core.View{
-							TestID: "onboarding-providers",
-							Style:  core.Style{Gap: 6},
-							Children: []core.Node{
-								core.Each(app.Providers.Get, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
-									func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
-										return core.View{
-											Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(6, 8), CornerRadius: 8, BorderWidth: 1},
-											StyleFunc: func() core.Style {
-												return core.Style{BorderColor: colors.Line()}
-											},
-											Children: []core.Node{
-												core.View{
-													Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-													Children: []core.Node{
-														theme.ProviderMark{Provider: item().Provider, Extends: item().Extends, Size: 16, TestID: "provider-icon-" + item().Provider},
-														ui.Textf(func() string {
-															p := item()
-															if p.Label != "" {
-																return p.Label
-															}
-															return p.Provider
-														}, 13, ui.Regular, colors.Text),
-													},
+							return core.View{Style: core.Style{Direction: core.Row, Gap: 5}, Children: segments}
+						}),
+						page(state.OnboardingAppearance, func(cx *core.Scope) core.Node {
+							return shellkit.ThemePicker(cx, app)
+						}),
+						page(state.OnboardingProviders, func(cx *core.Scope) core.Node {
+							return core.View{
+								TestID: "onboarding-providers",
+								Style:  core.Style{Gap: 6},
+								Children: []core.Node{
+									core.Each(app.Providers.Get, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
+										func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
+											return core.View{
+												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(6, 8), CornerRadius: 8, BorderWidth: 1},
+												StyleFunc: func() core.Style {
+													return core.Style{BorderColor: colors.Line()}
 												},
-												ui.Badge{TextFunc: func() string { return providerStatusText(cx, item()) }},
-											},
-										}
-									}),
-								motion.Action{
-									TestID:   "onboarding-open-providers",
-									TextFunc: func() string { return locales.ShellProviderSettings(cx) },
-									Icon:     lucide.Settings,
-									Variant:  ui.ButtonGhost,
-									Size:     ui.SizeSmall,
-									OnPress: func() {
-										app.SettingsSection.Set("providers")
-										app.ActiveNav.Set(state.NavSettings)
-										complete()
+												Children: []core.Node{
+													core.View{
+														Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+														Children: []core.Node{
+															theme.ProviderMark{Provider: item().Provider, Extends: item().Extends, Size: 16, TestID: "provider-icon-" + item().Provider},
+															ui.Textf(func() string {
+																p := item()
+																if p.Label != "" {
+																	return p.Label
+																}
+																return p.Provider
+															}, 13, ui.Regular, colors.Text),
+														},
+													},
+													ui.Badge{TextFunc: func() string { return providerStatusText(cx, item()) }},
+												},
+											}
+										}),
+									motion.Action{
+										TestID:   "onboarding-open-providers",
+										TextFunc: func() string { return locales.ShellProviderSettings(cx) },
+										Icon:     lucide.Settings,
+										Variant:  ui.ButtonGhost,
+										Size:     ui.SizeSmall,
+										OnPress: func() {
+											app.SettingsSection.Set("providers")
+											app.ActiveNav.Set(state.NavSettings)
+											complete()
+										},
 									},
 								},
-							},
-						}
-					}),
-					page(state.OnboardingProjects, func(cx *core.Scope) core.Node {
-						return core.View{
-							Style: core.Style{Gap: 8},
-							Children: []core.Node{
-								shellkit.SuggestionList(cx, app, nil),
-								motion.Action{
-									TestID:   "onboarding-add-project",
-									TextFunc: func() string { return locales.ShellAddProject(cx) },
-									Icon:     lucide.Plus,
-									Variant:  ui.ButtonOutline,
-									Size:     ui.SizeSmall,
-									OnPress: func() {
-										sh.AddProjectTab.Set(state.AddProjectFolder)
-										sh.AddProjectOpen.Set(true)
+							}
+						}),
+						page(state.OnboardingProjects, func(cx *core.Scope) core.Node {
+							return core.View{
+								Style: core.Style{Gap: 8},
+								Children: []core.Node{
+									shellkit.SuggestionList(cx, app, nil),
+									motion.Action{
+										TestID:   "onboarding-add-project",
+										TextFunc: func() string { return locales.ShellAddProject(cx) },
+										Icon:     lucide.Plus,
+										Variant:  ui.ButtonOutline,
+										Size:     ui.SizeSmall,
+										OnPress: func() {
+											sh.AddProjectTab.Set(state.AddProjectFolder)
+											sh.AddProjectOpen.Set(true)
+										},
 									},
 								},
-							},
-						}
-					}),
-					page(state.OnboardingPhone, func(cx *core.Scope) core.Node {
-						return core.View{
-							Style: core.Style{Gap: 8},
-							Children: []core.Node{
-								ui.Textf(func() string { return locales.ShellPhoneHint(cx) }, 12.5, ui.Regular, colors.Muted),
-								motion.Action{
-									TestID:   "onboarding-pair",
-									TextFunc: func() string { return locales.HostPair(cx) },
-									Icon:     lucide.QrCode,
-									Variant:  ui.ButtonOutline,
-									Size:     ui.SizeSmall,
-									OnPress:  func() { app.PairDialogOpen.Set(true) },
+							}
+						}),
+						page(state.OnboardingPhone, func(cx *core.Scope) core.Node {
+							return core.View{
+								Style: core.Style{Gap: 8},
+								Children: []core.Node{
+									ui.Textf(func() string { return locales.ShellPhoneHint(cx) }, 12.5, ui.Regular, colors.Muted),
+									motion.Action{
+										TestID:   "onboarding-pair",
+										TextFunc: func() string { return locales.HostPair(cx) },
+										Icon:     lucide.QrCode,
+										Variant:  ui.ButtonOutline,
+										Size:     ui.SizeSmall,
+										OnPress:  func() { app.PairDialogOpen.Set(true) },
+									},
 								},
-							},
-						}
-					}),
+							}
+						}),
+					},
 				},
-			},
+			}},
 		},
 		Footer: []core.Node{
 			motion.Action{

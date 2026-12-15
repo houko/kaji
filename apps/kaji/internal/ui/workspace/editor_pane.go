@@ -311,8 +311,9 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 							return core.View{
 								Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8},
 								Children: []core.Node{
-									ui.Icon(lucide.FileCode, 24, colors.Muted),
-									ui.Textf(func() string { return locales.EditorNoFile(cx) }, 13, ui.Regular, colors.Muted),
+									motion.Miniature("pane-editor", 164, 164),
+									ui.Textf(func() string { return locales.EditorNoFile(cx) }, 14, ui.Regular, colors.Text),
+									motion.Action{TestID: "editor-open-files", Icon: lucide.FolderOpen, TextFunc: func() string { return locales.PaneFiles(cx) }, OnPress: func() { app.ExplorerTab.Set("files"); app.ExplorerOpen.Set(true) }},
 								},
 							}
 						},

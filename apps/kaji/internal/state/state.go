@@ -579,7 +579,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		SelectedDiffPath:     core.NewSignal(cx, ""),
 		GitCommits:           core.NewSignalFunc(cx, []protocol.GitCommit(nil), nil),
 		GitBranches:          core.NewSignalFunc(cx, []string(nil), nil),
-		BrowserURL:           core.NewSignal(cx, "https://paseo.sh"),
+		BrowserURL:           core.NewSignal(cx, ""),
 		BrowserMobileMode:    core.NewSignal(cx, false),
 		WorkspaceScripts:     core.NewSignalFunc(cx, []protocol.ScriptStatus(nil), nil),
 		Terminals:            core.NewSignalFunc(cx, []protocol.TerminalInfo(nil), nil),
