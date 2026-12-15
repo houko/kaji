@@ -22,15 +22,22 @@ def _rect(x0, z0, x1, z1):
     return {"min": [min(x0, x1), min(z0, z1)], "max": [max(x0, x1), max(z0, z1)]}
 
 
-def _room_walls(door):
-    # Back wall 0.15 thick, side partitions 0.12 thick, front kerb 0.12 thick with the door gap left open.
-    walls = [
-        _rect(-3, -2.575, 3, -2.425),
-        _rect(-3.06, -2.575, -2.94, 2.5),
-        _rect(2.94, -2.575, 3.06, 2.5),
-    ]
-    walls.append(_rect(-3.06, 2.44, door[0], 2.56))
-    walls.append(_rect(door[1], 2.44, 3.06, 2.56))
+# Only the meeting room and security close their glass walls around the room; every other department is an open zone on the floor, its back edge a low cabinet under a glass screen.
+_ENCLOSED = {"meeting", "security"}
+# Reception keeps a solid brand wall with the lift doors behind its desk.
+_SOLID_BACK = _ENCLOSED | {"lobby"}
+
+
+def _room_walls(rid, door):
+    # The back line, 0.15 thick, is the cabinet and screen in an open zone and the wall of a closed room. A closed room adds side walls 0.12 thick and a front wall 0.12 thick with the door gap left open.
+    walls = [_rect(-3, -2.575, 3, -2.425)]
+    if rid in _ENCLOSED:
+        walls += [
+            _rect(-3.06, -2.575, -2.94, 2.5),
+            _rect(2.94, -2.575, 3.06, 2.5),
+            _rect(-3.06, 2.44, door[0], 2.56),
+            _rect(door[1], 2.44, 3.06, 2.56),
+        ]
     return walls
 
 
@@ -140,7 +147,7 @@ _ROOMS = [
 
 
 def _corridor_props():
-    # Plants, benches, water coolers and vending machines along the three north-south corridors, against the rooms' 1.1 m side partitions where the camera, looking north, sees them whole (the east-west corridors run behind 2.4 m back walls that would hide them). Each keeps 0.5 m or more off its corridor's centre line, the route every walk follows; yaw turns its front toward that line.
+    # Plants, benches, water coolers and vending machines along the three north-south corridors, between the open zones, where the camera, looking north, sees them whole. Each keeps 0.5 m or more off its corridor's centre line, the route every walk follows; yaw turns its front toward that line.
     kinds = ["bench", "cooler", "vending", "bench", "cooler", "bench", "vending", "bench", "cooler"]
     props = []
     k = 0
@@ -208,8 +215,11 @@ def _layout():
             room["present"] = [-1.2, -2.05, math.pi / 2]
             # The lead calls from beside the door, not in it: the CEO arrives at the inside point and would stand on top of them.
             room["call"] = [round(dx - 1.05, 4), 1.75, 0.5]
-        room["obstacles"] = obstacles + _room_walls(door)
-        room["occluders"] = [dict(_rect(-3, -2.575, 3, -2.425), height=2.4)]
+        if rid in _ENCLOSED:
+            room["closed"] = True
+        room["obstacles"] = obstacles + _room_walls(rid, door)
+        # Glass hides nothing; only a closed room's solid back wall does.
+        room["occluders"] = [dict(_rect(-3, -2.575, 3, -2.425), height=2.4)] if rid in _SOLID_BACK else []
         rooms.append(room)
 
     # Corridor graph: 20 junctions (row-major, north to south, west to east), then one node per room doorway in rooms order.
@@ -405,6 +415,10 @@ def _glow(name, color, strength):
 
 
 _glow("screen", "9fe8ff", 0.7)
+# Glass blends over what stands behind it: kiln exports the opacity as glTF's BLEND alpha mode.
+(root / "glass.material.yaml").write_text(
+    json.dumps({"type": "material", "version": 1, "name": "glass", "baseColor": "#d4f1fb", "roughness": 0.08, "opacity": 0.3})
+)
 _glow("lamp", "fff1d6", 0.8)
 for _room in LAYOUT["rooms"]:
     _glow("sign_" + _room["accent"], palette[_room["accent"]], 0.6)
@@ -427,24 +441,6 @@ def box(color, x0, y0, z0, x1, y1, z1, parent=None):
     part(color, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, abs(x1 - x0), abs(y1 - y0), abs(z1 - z0), parent=parent)
 
 
-def wall(x0, z0, x1, z1, h, thick=0.12, color="snow", cap=None):
-    # An axis-aligned wall run between two floor points, centred on the line; cap tops it with a 0.04 rail that overhangs each face by 0.02.
-    if abs(x1 - x0) >= abs(z1 - z0):
-        xa, xb, za, zb = min(x0, x1), max(x0, x1), z0 - thick / 2, z0 + thick / 2
-        box(color, xa, 0, za, xb, h, zb)
-        if cap:
-            box(cap, xa, h, za - 0.02, xb, h + 0.04, zb + 0.02)
-    else:
-        xa, xb, za, zb = x0 - thick / 2, x0 + thick / 2, min(z0, z1), max(z0, z1)
-        box(color, xa, 0, za, xb, h, zb)
-        if cap:
-            box(cap, xa - 0.02, h, za, xb + 0.02, h + 0.04, zb)
-
-
-def kerb(x0, x1, z, h=0.45):
-    wall(x0, z, x1, z, h, cap="brass")
-
-
 def doorway(x0, x1, z, post_h=0.8, lintel="ink"):
     # Low posts stand just outside the opening x0..x1. There is no lintel: seen from the high office camera a 2.1 m door frame would hide whoever stands just inside the door.
     box(lintel, x0 - 0.1, 0, z - 0.07, x0, post_h, z + 0.07)
@@ -461,22 +457,67 @@ def carpet(w, d, color):
     box(color, -w / 2, 0, -d / 2, w / 2, 0.012, d / 2)
 
 
+def glass_wall(x0, z0, x1, z1, h=2.2, panes=3):
+    # A steel-framed glass partition between two floor points, centred on the line, with a brass base and mullions between its panes.
+    along_x = abs(x1 - x0) >= abs(z1 - z0)
+    if along_x:
+        xa, xb, za, zb = min(x0, x1), max(x0, x1), z0 - 0.04, z0 + 0.04
+    else:
+        xa, xb, za, zb = x0 - 0.04, x0 + 0.04, min(z0, z1), max(z0, z1)
+    box("glass", xa, 0.08, za, xb, h - 0.06, zb)
+    box("steel", xa, 0, za - 0.01, xb, 0.08, zb + 0.01)
+    box("steel", xa, h - 0.06, za - 0.01, xb, h, zb + 0.01)
+    for k in range(panes + 1):
+        t = k / panes
+        if along_x:
+            x = xa + (xb - xa) * t
+            box("steel", x - 0.025, 0, za - 0.01, x + 0.025, h, zb + 0.01)
+        else:
+            z = za + (zb - za) * t
+            box("steel", xa - 0.01, 0, z - 0.025, xb + 0.01, h, z + 0.025)
+
+
 def room_shell(room):
     door = room["door"]
-    # Back wall: steel frame, snow face above an ink skirting.
-    box("steel", -3, 0, -2.575, 3, 2.4, -2.425)
-    box("ink", -2.93, 0, -2.585, 2.93, 0.5, -2.415)
-    box("snow", -2.9, 0.55, -2.425, 2.9, 2.3, -2.405)
-    for s in (-1, 1):
-        wall(s * 3, -2.575, s * 3, 2.5, 1.1, cap="brass")
-    kerb(-3.06, door[0], 2.5)
-    kerb(door[1], 3.06, 2.5)
-    doorway(door[0], door[1], 2.5)
-    # The name plate sits on the front face of the kerb under the 2D sign.
-    sign_plate(room["sign"][0], 0.24, room["sign"][2], 1.4, 0.32, room["accent"])
+    if room["id"] in _SOLID_BACK:
+        # Steel frame, snow face above an ink skirting.
+        box("steel", -3, 0, -2.575, 3, 2.4, -2.425)
+        box("ink", -2.93, 0, -2.585, 2.93, 0.5, -2.415)
+        box("snow", -2.9, 0.55, -2.425, 2.9, 2.3, -2.405)
+    if room["id"] in _ENCLOSED:
+        # A closed room: glass on the three sides around its solid back wall, the door gap framed in steel.
+        for s in (-1, 1):
+            glass_wall(s * 3, -2.5, s * 3, 2.5, panes=3)
+        glass_wall(-3, 2.5, door[0], 2.5, panes=2)
+        glass_wall(door[1], 2.5, 3, 2.5, panes=1)
+        doorway(door[0], door[1], 2.5, post_h=2.2, lintel="steel")
+        box("steel", door[0] - 0.1, 2.14, 2.43, door[1] + 0.1, 2.2, 2.57)
+        # The name plate stands on the glass beside the door, under the 2D sign.
+        sign_plate(room["sign"][0], 0.24, room["sign"][2], 1.4, 0.32, room["accent"])
+    else:
+        if room["id"] not in _SOLID_BACK:
+            # An open zone: a low oak cabinet along the back edge under a glass screen that the department's boards hang on, so the floor beyond shows through.
+            _open_back()
+        # The zone's name stands on a low totem at its front edge, under the 2D sign.
+        sx = room["sign"][0]
+        box("steel", sx - 0.72, 0, 2.47, sx + 0.72, 0.42, 2.55)
+        sign_plate(sx, 0.24, room["sign"][2], 1.4, 0.32, room["accent"])
     carpet(5.8, 4.8, room["carpet"])
-    box("brass", door[0] + 0.12, 0.002, 2.66, door[1] - 0.12, 0.008, 3.12)
-    box(room["accent"], door[0] + 0.17, 0.004, 2.71, door[1] - 0.17, 0.011, 3.07)
+    # A brass inlay borders the zone's carpet.
+    for s in (-1, 1):
+        box("brass", -2.92, 0, s * 2.42 - 0.02, 2.92, 0.014, s * 2.42 + 0.02)
+        box("brass", s * 2.92 - 0.02, 0, -2.42, s * 2.92 + 0.02, 0.014, 2.42)
+
+
+def _open_back():
+    box("vellum", -3, 0, -2.575, 3, 0.9, -2.425)
+    box("brass", -3.02, 0.9, -2.595, 3.02, 0.94, -2.405)
+    for x in (-1.5, 0, 1.5):
+        box("ink", x - 0.6, 0.15, -2.43, x + 0.6, 0.75, -2.42)
+    box("glass", -2.98, 0.94, -2.52, 2.98, 2.32, -2.48)
+    for x in (-3, -1, 1, 3):
+        box("steel", x - 0.03, 0.94, -2.53, x + 0.03, 2.4, -2.47)
+    box("steel", -3.03, 2.32, -2.53, 3.03, 2.4, -2.47)
 
 
 def monitor(x, y, z, w, h, yaw, tilt=0, post=0.08, strip=True, parent=None):

@@ -19,8 +19,21 @@ func TestLayoutContract(t *testing.T) {
 		if (r.Kind == "desk" || r.Kind == "meeting") != (r.Present != nil && r.Call != nil) {
 			t.Errorf("%s: present and call belong to rooms that take assignments", id)
 		}
-		if len(r.Occluders) == 0 || len(r.Obstacles) < 5 {
-			t.Errorf("%s: walls missing", id)
+		if r.Closed != (id == "meeting" || id == "security") {
+			t.Errorf("%s: closed is %v; only the meeting room and security close their walls", id, r.Closed)
+		}
+		// A closed room has its back, side and two front walls; an open zone only its back edge, and reception's solid wall alone hides what stands behind it.
+		walls := 0
+		for _, o := range r.Obstacles {
+			if o.Min[0] <= -2.9 && o.Max[0] >= -2.9 || o.Max[0] >= 2.9 && o.Min[0] <= 2.9 || o.Min[1] <= -2.4 {
+				walls++
+			}
+		}
+		if r.Closed && walls < 5 || !r.Closed && walls < 1 {
+			t.Errorf("%s: %d walls", id, walls)
+		}
+		if solid := r.Closed || id == "lobby"; solid != (len(r.Occluders) == 1) {
+			t.Errorf("%s: %d occluders", id, len(r.Occluders))
 		}
 		door, ok := layout.Graph.Doors[id]
 		if !ok || layout.Graph.node(door).Sub(r.at(r.Doorway)).Len() > 1e-4 {

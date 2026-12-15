@@ -347,8 +347,12 @@ func TestOfficeSceneLayout(t *testing.T) {
 		if lamp.X != r.Lamp[0] || lamp.Y != r.Lamp[1] || lamp.PosZ != r.Lamp[2] {
 			t.Errorf("lamp_%s at (%v, %v, %v), layout %v", r.ID, lamp.X, lamp.Y, lamp.PosZ, r.Lamp)
 		}
-		if len(r.Occluders) != 1 {
-			t.Fatalf("%s: %d occluders", r.ID, len(r.Occluders))
+		// Only a solid back wall hides what stands behind it; glass and open zones carry no occluder.
+		if len(r.Occluders) == 0 {
+			if _, ok := objects["wall_"+r.ID]; ok {
+				t.Errorf("wall_%s occludes an open room", r.ID)
+			}
+			continue
 		}
 		oc, wall := r.Occluders[0], objects["wall_"+r.ID]
 		want := [3]float32{oc.Max[0] - oc.Min[0], oc.Height, oc.Max[1] - oc.Min[1]}

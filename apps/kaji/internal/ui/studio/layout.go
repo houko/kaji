@@ -47,7 +47,9 @@ type roomLayout struct {
 	Half   [2]float32 `json:"half"`
 	Accent string     `json:"accent"`
 	Carpet string     `json:"carpet"`
-	// Door is the local x range of the front wall's opening.
+	// Closed rooms (the meeting room and security) have glass walls on three sides; every other room is an open zone whose only wall is its back edge.
+	Closed bool `json:"closed,omitempty"`
+	// Door is the local x range of the way in: a closed room's opening in its front wall, an open zone's entrance from the corridor.
 	Door    [2]float32 `json:"door"`
 	Doorway [2]float32 `json:"doorway"`
 	Inside  [2]float32 `json:"inside"`

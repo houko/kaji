@@ -89,7 +89,6 @@ layers:
         posZ: -7
         children:
           - {id: lamp_product, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
-          - {id: wall_product, x: 0, posZ: -2.5, occluder: {mode: box, center: [0, 1.2, 0], size: [6, 2.4, 0.15]}}
       - id: room_design
         visible: false
         model: models/office_design.glb
@@ -97,7 +96,6 @@ layers:
         posZ: -7
         children:
           - {id: lamp_design, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
-          - {id: wall_design, x: 0, posZ: -2.5, occluder: {mode: box, center: [0, 1.2, 0], size: [6, 2.4, 0.15]}}
       - id: room_engineering
         visible: false
         model: models/office_engineering.glb
@@ -105,7 +103,6 @@ layers:
         posZ: -7
         children:
           - {id: lamp_engineering, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
-          - {id: wall_engineering, x: 0, posZ: -2.5, occluder: {mode: box, center: [0, 1.2, 0], size: [6, 2.4, 0.15]}}
       - id: room_launch
         visible: false
         model: models/office_launch.glb
@@ -113,7 +110,6 @@ layers:
         posZ: -7
         children:
           - {id: lamp_launch, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
-          - {id: wall_launch, x: 0, posZ: -2.5, occluder: {mode: box, center: [0, 1.2, 0], size: [6, 2.4, 0.15]}}
       - id: room_data
         visible: false
         model: models/office_data.glb
@@ -121,7 +117,6 @@ layers:
         posZ: 0
         children:
           - {id: lamp_data, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
-          - {id: wall_data, x: 0, posZ: -2.5, occluder: {mode: box, center: [0, 1.2, 0], size: [6, 2.4, 0.15]}}
       - id: room_marketing
         visible: false
         model: models/office_marketing.glb
@@ -129,7 +124,6 @@ layers:
         posZ: 0
         children:
           - {id: lamp_marketing, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
-          - {id: wall_marketing, x: 0, posZ: -2.5, occluder: {mode: box, center: [0, 1.2, 0], size: [6, 2.4, 0.15]}}
       - id: room_support
         visible: false
         model: models/office_support.glb
@@ -137,7 +131,6 @@ layers:
         posZ: 0
         children:
           - {id: lamp_support, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
-          - {id: wall_support, x: 0, posZ: -2.5, occluder: {mode: box, center: [0, 1.2, 0], size: [6, 2.4, 0.15]}}
       - id: room_ops
         visible: false
         model: models/office_ops.glb
@@ -145,7 +138,6 @@ layers:
         posZ: 0
         children:
           - {id: lamp_ops, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
-          - {id: wall_ops, x: 0, posZ: -2.5, occluder: {mode: box, center: [0, 1.2, 0], size: [6, 2.4, 0.15]}}
       - id: room_lobby
         visible: false
         model: models/office_lobby.glb
@@ -177,7 +169,6 @@ layers:
         posZ: 7
         children:
           - {id: lamp_lounge, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
-          - {id: wall_lounge, x: 0, posZ: -2.5, occluder: {mode: box, center: [0, 1.2, 0], size: [6, 2.4, 0.15]}}
   - name: staff
     objects:
       - {id: staff_mira_0, visible: false, model: models/mira.glb, castShadow: "off", visibilityRange: {end: 60, endMargin: 3}}
