@@ -360,11 +360,12 @@ func upright(t, swing, lean, rest float32) stance {
 	return s
 }
 
-// The lead's errands: standing at the board to present, or at the door to call the CEO.
+// The errands: the lead stands at the board to present or at the door to call the CEO; anyone in the lounge may get up for a break at the coffee bar or the arcade.
 const (
 	errandNone = iota
 	errandPresent
 	errandCall
+	errandBreak
 )
 
 const (
@@ -375,10 +376,13 @@ const (
 	turnReach  = 3    // a standing lead turns to a CEO closer than this
 )
 
-// errand is the lead's trip between the seat and the board or the door. p counts seconds along it; it runs back to zero when the lead returns.
+// errand is one person's trip between their seat and a goal: the lead's to the board or the door, a lounge break's to its spot. p counts seconds along it; it runs back to zero when the person returns.
 type errand struct {
 	goal   int
-	route  []vec // world floor points from the seat to the goal
+	seat   int        // the seat the trip starts from: 0 for the lead
+	spot   [3]float32 // a break's goal as room-local [x, z, yaw]
+	pace   float32    // walking speed in m/s; zero walks at errandPace
+	route  []vec      // world floor points from the seat to the goal
 	length float32
 	p      float32
 	back   bool
@@ -398,7 +402,14 @@ func leadErrand(r *roomLayout, c Crew) int {
 	return errandNone
 }
 
-func (e *errand) walkTime() float32 { return e.length / errandPace }
+func (e *errand) walkTime() float32 { return e.length / e.speed() }
+
+func (e *errand) speed() float32 {
+	if e.pace > 0 {
+		return e.pace
+	}
+	return errandPace
+}
 
 func (e *errand) total() float32 {
 	if e.goal == errandNone {
@@ -408,8 +419,11 @@ func (e *errand) total() float32 {
 }
 
 func (e *errand) target(r *roomLayout) [3]float32 {
-	if e.goal == errandPresent {
+	switch e.goal {
+	case errandPresent:
 		return *r.Present
+	case errandBreak:
+		return e.spot
 	}
 	return *r.Call
 }
@@ -420,7 +434,7 @@ func (e *errand) plan(r *roomLayout, goal int) {
 		return
 	}
 	g := e.target(r)
-	for _, p := range leadPath(r, r.Seats[0], [2]float32{g[0], g[1]}) {
+	for _, p := range leadPath(r, r.Seats[e.seat], [2]float32{g[0], g[1]}) {
 		at := r.at(p)
 		if n := len(e.route); n > 0 {
 			e.length += at.Sub(e.route[n-1]).Len()
@@ -462,11 +476,11 @@ func (e *errand) along(d float32) (vec, float32) {
 	return vec{}, 0
 }
 
-// stance poses the lead on the errand: rising from the seat, walking the route, then settling into the board or door gesture. At the goal the lead turns toward a CEO within turnReach.
+// stance poses the person on the errand: rising from the seat, walking the route, then settling into the board or door gesture, or a sip at a break. At the goal they turn toward a CEO within turnReach.
 func (e *errand) stance(r *roomLayout, model string, t float32, player vec) stance {
-	s0 := r.Seats[0]
+	s0 := r.Seats[e.seat]
 	seat := r.at(s0.Pos)
-	sit := seated(model, t, 0)
+	sit := seated(model, t, e.seat)
 	sit.pos, sit.yaw = sit.pos.Add(seat), s0.Yaw
 	if e.goal == errandNone || e.p <= 0 || len(e.route) < 2 {
 		return sit
@@ -483,7 +497,7 @@ func (e *errand) stance(r *roomLayout, model string, t float32, player vec) stan
 		return sit.mix(rise, smooth(e.p/riseTime))
 	}
 	if e.p < riseTime+walk {
-		d := (e.p - riseTime) * errandPace
+		d := (e.p - riseTime) * e.speed()
 		at, yaw := e.along(d)
 		gait := d * 3.8
 		s := upright(t, .43*sin(gait), 0, 0)
@@ -497,10 +511,19 @@ func (e *errand) stance(r *roomLayout, model string, t float32, player vec) stan
 	if d := goal.Sub(vec{X: player.X, Z: player.Z}).Len(); d < turnReach+.4 {
 		final.yaw += wrap(heading(goal, player)-final.yaw) * smooth(math3d.Clamp((turnReach+.4-d)/.8, 0, 1))
 	}
-	if e.goal == errandPresent {
+	switch e.goal {
+	case errandPresent:
 		final.joints[jArmR] = [3]float32{-1.25 + .15*sin(1.3*t), 0, .093}
 		final.joints[jCuffR] = [3]float32{-.4, 0, -.09}
-	} else {
+	case errandBreak:
+		// A cup held at the chest, raised for a sip every three seconds.
+		k := float32(0)
+		if sip := float32(math.Mod(float64(t+float32(e.seat)), 3)); sip < 1 {
+			k = sin(math.Pi * sip)
+		}
+		final.joints[jArmR] = [3]float32{-.6 - .2*k, 0, .093}
+		final.joints[jCuffR] = [3]float32{-1.3 - .5*k, 0, -.09}
+	default:
 		final.joints[jArmR] = [3]float32{-2.6, 0, .093}
 		final.joints[jCuffR] = [3]float32{-.3 + .35*sin(6*t), 0, -.09}
 	}
@@ -511,6 +534,38 @@ func (e *errand) stance(r *roomLayout, model string, t float32, player vec) stan
 		return arrive.mix(final, smooth(max(0, k)))
 	}
 	return final
+}
+
+// Lounge breaks: each sitter gets up once per breakPeriod, staggered by seat, strolls to their spot, lingers about breakDwell seconds with a drink and walks back.
+const (
+	breakPeriod = 32  // seconds between one sitter's breaks
+	breakWindow = 10  // seconds a break is wanted: rise, walk, linger; the walk back follows
+	breakPace   = 1.5 // a stroll, well under the CEO's errandPace
+)
+
+// breakSpot is where seat n of the lounge goes on a break, as room-local [x, z, yaw]: the coffee bar for most, the arcade cabinet for the second seat on the left sofa. Other rooms have none.
+func breakSpot(r *roomLayout, n int) ([3]float32, bool) {
+	if r.Kind != "lounge" {
+		return [3]float32{}, false
+	}
+	switch n {
+	case 0:
+		return [3]float32{-.45, -1.55, math.Pi}, true
+	case 1:
+		return [3]float32{-1.4, 1.3, float32(math.Atan2(-.5, .65))}, true
+	case 2:
+		return [3]float32{.45, -1.55, math.Pi}, true
+	case 3:
+		return [3]float32{1, -1.55, math.Pi}, true
+	}
+	return [3]float32{}, false
+}
+
+// breakWanted reports whether seat n should be on its break at time t. Breaks start a quarter period apart, and the two seats of a sofa (0 and 1, 2 and 3) are half a period apart, so a sitter never leaves while their partner is away.
+func breakWanted(t float32, n int) bool {
+	slot := [4]float64{0, 2, 1, 3}[n&3]
+	ph := math.Mod(float64(t)+slot*breakPeriod/4+3, breakPeriod)
+	return ph < breakWindow
 }
 
 // crossesRect reports whether the segment from a to b passes through the rectangle shrunk by inset on every side (Liang-Barsky clipping).
@@ -646,10 +701,13 @@ func attend(st *stance, lead vec, k float32) {
 // attendSwivel is how far a seated hire swivels toward the board; further and the knees would leave the desk's leg room.
 const attendSwivel = .9
 
-// crewStance poses one occupied seat. The lead of a room with an errand follows it; everyone else sits: typing when building and active, gesturing when active in a meeting, chatting in the lounge, and turning their head to a presenting lead.
-func crewStance(r *roomLayout, c *Crew, n int, model string, e *errand, lead *stance, t float32, player vec) stance {
+// crewStance poses one occupied seat. The lead of a room with an errand follows it, as does a lounge sitter on a break; everyone else sits: typing when building and active, gesturing when active in a meeting, chatting in the lounge, and turning their head to a presenting lead.
+func crewStance(r *roomLayout, c *Crew, n int, model string, e, brk *errand, lead *stance, t float32, player vec) stance {
 	if n == 0 && e != nil && e.goal != errandNone {
 		return e.stance(r, model, t, player)
+	}
+	if brk != nil && brk.goal != errandNone && brk.p > 0 {
+		return brk.stance(r, model, t, player)
 	}
 	st := seated(model, t, n)
 	at := r.Seats[n]
@@ -670,7 +728,24 @@ func crewStance(r *roomLayout, c *Crew, n int, model string, e *errand, lead *st
 	case "lounge":
 		sofaChat(&st, r, n, t)
 	}
+	if lead == nil || e == nil || e.goal != errandPresent || e.p <= 0 {
+		greet(&st, player)
+	}
 	return st
+}
+
+// greetReach is how close the CEO comes before a seated person looks up at them.
+const greetReach = 2.2
+
+// greet turns a seated person's head toward a CEO within greetReach, fading in over the last 0.8 m and stopping at 0.6 rad either way, past which the body would have to turn.
+func greet(st *stance, player vec) {
+	d := (vec{X: st.pos.X, Z: st.pos.Z}).Sub(vec{X: player.X, Z: player.Z}).Len()
+	if d >= greetReach {
+		return
+	}
+	k := smooth(math3d.Clamp((greetReach-d)/.8, 0, 1))
+	look := math3d.Clamp(wrap(heading(st.pos, player)-st.yaw), -.6, .6)
+	st.joints[jHead][1] += (look - st.joints[jHead][1]) * k
 }
 
 // rig is a character instance's root and joints, looked up once.
@@ -705,6 +780,7 @@ type crewSpot struct {
 type crowd struct {
 	rigs    map[*scene3d.Node]*rig
 	errands map[string]*errand
+	breaks  map[string]*[4]errand
 	spots   map[string][4]crewSpot
 	poses   [][4]stance
 	models  [][4]string
@@ -717,7 +793,7 @@ type crowd struct {
 
 func (w *world) crowdState() *crowd {
 	if w.crowd == nil {
-		c := &crowd{rigs: map[*scene3d.Node]*rig{}, errands: map[string]*errand{}, spots: map[string][4]crewSpot{}, last: w.elapsed}
+		c := &crowd{rigs: map[*scene3d.Node]*rig{}, errands: map[string]*errand{}, breaks: map[string]*[4]errand{}, spots: map[string][4]crewSpot{}, last: w.elapsed}
 		for n := range c.castShades {
 			c.castShades[n] = fmt.Sprint("shade", n+1)
 		}
@@ -808,13 +884,38 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 		}
 		e.advance(r, want, dt)
 		c.models[i] = crewModels(*cr)
+		var breaks *[4]errand
+		if _, ok := breakSpot(r, 0); ok {
+			breaks = c.breaks[r.ID]
+			if breaks == nil {
+				breaks = &[4]errand{}
+				for n := range breaks {
+					breaks[n].seat, breaks[n].pace = n, breakPace
+					breaks[n].spot, _ = breakSpot(r, n)
+				}
+				c.breaks[r.ID] = breaks
+			}
+			for n, m := range c.models[i] {
+				want := errandNone
+				// The person the CEO is talking to stays put, and an empty seat goes nowhere.
+				talking := cr.Room == f.Room && w.closeup > 0 && n == w.focus
+				if m != "" && !talking && breakWanted(t, n) {
+					want = errandBreak
+				}
+				breaks[n].advance(r, want, dt)
+			}
+		}
 		var spots [4]crewSpot
 		var lead *stance
 		for n, m := range c.models[i] {
 			if m == "" {
 				continue
 			}
-			st := crewStance(r, cr, n, m, e, lead, t, w.player)
+			var brk *errand
+			if breaks != nil {
+				brk = &breaks[n]
+			}
+			st := crewStance(r, cr, n, m, e, brk, lead, t, w.player)
 			c.poses[i][n] = st
 			if n == 0 {
 				lead = &c.poses[i][0]

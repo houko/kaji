@@ -372,3 +372,68 @@ func TestTypingCue(t *testing.T) {
 		}
 	}
 }
+
+// TestLoungeBreaks walks each lounge sitter to their break spot and back: the spot is free floor, the path leaves the sofa without crossing furniture, the sitter arrives within the break window and stands there facing the spot's yaw, then sits back down in their own seat. Sofa partners are never away together.
+func TestLoungeBreaks(t *testing.T) {
+	r, _ := layoutRoom("lounge")
+	for n := range r.Seats {
+		g, ok := breakSpot(r, n)
+		if !ok {
+			t.Fatalf("seat %d has no break spot", n)
+		}
+		for _, b := range r.Obstacles {
+			if b.contains(g[0], g[1]) {
+				t.Fatalf("seat %d: break spot %v is inside %v", n, g, b)
+			}
+		}
+		path := leadPath(r, r.Seats[n], [2]float32{g[0], g[1]})
+		if path[0] != r.Seats[n].Pos || path[len(path)-1] != [2]float32{g[0], g[1]} {
+			t.Fatalf("seat %d: path %v does not join the seat to the spot", n, path)
+		}
+		for i := 2; i < len(path); i++ {
+			for _, b := range r.Obstacles {
+				if crossesRect(path[i-1], path[i], b, .01) {
+					t.Errorf("seat %d: leg %v-%v crosses %v", n, path[i-1], path[i], b)
+				}
+			}
+		}
+		e := errand{seat: n, spot: g, pace: breakPace}
+		var tm float32
+		for ; tm < breakWindow; tm += .05 {
+			e.advance(r, errandBreak, .05)
+		}
+		if e.p < e.total() {
+			t.Fatalf("seat %d: still walking (%.2f of %.2f s) when the break window closes", n, e.p, e.total())
+		}
+		st := e.stance(r, "mira", tm, vec{X: 100})
+		if !st.standing || st.pos.Sub(r.at([2]float32{g[0], g[1]})).Len() > .05 || absf(wrap(st.yaw-g[2])) > 1e-3 {
+			t.Fatalf("seat %d: at the spot the sitter is at %v yaw %.2f standing %v", n, st.pos, st.yaw, st.standing)
+		}
+		for i := 0; i < 400 && e.p > 0; i++ {
+			e.advance(r, errandNone, .05)
+		}
+		home := e.stance(r, "mira", tm, vec{X: 100})
+		if e.p != 0 || home.standing || (vec{X: home.pos.X, Z: home.pos.Z}).Sub(r.at(r.Seats[n].Pos)).Len() > .3 {
+			t.Fatalf("seat %d: after the break the sitter is at %v standing %v, not back on the sofa", n, home.pos, home.standing)
+		}
+	}
+	for tm := float32(0); tm < 2*breakPeriod; tm += .25 {
+		if (breakWanted(tm, 0) && breakWanted(tm, 1)) || (breakWanted(tm, 2) && breakWanted(tm, 3)) {
+			t.Fatalf("both sitters of a sofa are on a break at %.2f s", tm)
+		}
+	}
+}
+
+// TestGreet turns a seated head toward a nearby CEO, up to its limit, and leaves it alone once the CEO walks away.
+func TestGreet(t *testing.T) {
+	st := stance{pos: vec{X: 0, Z: 0}, yaw: 0}
+	greet(&st, vec{X: 1, Z: .2})
+	if st.joints[jHead][1] < .55 {
+		t.Fatalf("a CEO one metre to the side gets a head turn of %.2f", st.joints[jHead][1])
+	}
+	far := stance{}
+	greet(&far, vec{X: 5})
+	if far.joints[jHead][1] != 0 {
+		t.Fatalf("a CEO five metres away gets a head turn of %.2f", far.joints[jHead][1])
+	}
+}
