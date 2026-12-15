@@ -1,0 +1,61 @@
+package studio
+
+import (
+	"testing"
+
+	"github.com/nsgo-dev/game/pkg/scene3d"
+	"github.com/nsgo-dev/game/pkg/sceneformat"
+	"github.com/nsgo-dev/game/pkg/scenemodel"
+)
+
+func TestSkyportCast(t *testing.T) {
+	data, err := assets.ReadFile("office.scene.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := sceneformat.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scene, err := scenemodel.Build(doc, scene3d.NewScene().Root(), scenemodel.NewAssets(assets))
+	if err != nil {
+		t.Fatal(err)
+	}
+	shadeCast(scene)
+	textures, shaded := map[string]bool{}, map[string]bool{}
+	for _, d := range scene.Drawables {
+		for _, p := range d.Parts {
+			m := p.Material
+			if m.BaseColorTexture != nil && m.Unlit {
+				textures[d.Object] = true
+			}
+			if m.Shading == scenemodel.MaterialToon && m.HasOutline() {
+				shaded[d.Object] = true
+			}
+		}
+	}
+	if !textures["horizon"] {
+		t.Fatal("missing sky panorama")
+	}
+	for _, id := range []string{"ceo", "mira", "ken", "luna", "hire1", "hire2", "hire3"} {
+		if !shaded[id] || !textures[id] {
+			t.Errorf("%s: missing cel material or face texture", id)
+		}
+		root := scene.Objects[id]
+		for _, joint := range []string{"head", "mantle", "armL", "armR", "cuffL", "cuffR", "legL", "legR", "bootL", "bootR", "sashL", "sashR"} {
+			if root.FindByName(joint) == nil {
+				t.Errorf("%s: missing %s", id, joint)
+			}
+		}
+	}
+	w := world{built: scene}
+	w.enter("plaza")
+	w.pose(Floor{Room: "plaza", Names: [4]string{"Mira", "Ken", "Luna"}})
+	if !scene.Objects["mira"].Visible || !scene.Objects["ken"].Visible || !scene.Objects["luna"].Visible || scene.Objects["hire1"].Visible || scene.Objects["hire2"].Visible {
+		t.Fatal("plaza labels must match the three guides")
+	}
+	w.pose(Floor{Room: "archive", Names: [4]string{"Ken", "one", "two", "three"}})
+	if scene.Objects["mira"].Visible || !scene.Objects["ken"].Visible || scene.Objects["luna"].Visible || !scene.Objects["hire1"].Visible || !scene.Objects["hire2"].Visible || !scene.Objects["hire3"].Visible {
+		t.Fatal("changing districts left the wrong cast on stage")
+	}
+}

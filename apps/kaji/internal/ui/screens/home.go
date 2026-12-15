@@ -92,6 +92,7 @@ func homeEmpty(cx *core.Scope, app *state.AppState) core.Node {
 		TestID: "home-empty",
 		Style:  core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(32), Gap: 14},
 		Children: []core.Node{
+			motion.Backdrop("harbor", ui.Alpha(colors.Background(), .55), ui.Alpha(colors.Background(), .90), ui.Alpha(colors.Background(), .89), ui.Alpha(colors.Background(), .50)),
 			core.View{Style: core.Style{Padding: core.All(17), CornerRadius: 52, BorderWidth: 2, BorderColor: motion.Gilt(), Background: motion.Deep()}, Children: []core.Node{theme.KajiMark{Size: 52, TestID: "home-brand-mark"}}},
 			ui.Textf(func() string { return locales.WelcomeTitle(cx) }, 22, ui.Medium, colors.Text),
 			core.View{

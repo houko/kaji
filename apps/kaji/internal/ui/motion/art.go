@@ -9,7 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-//go:embed art/*.png
+//go:embed art/*.png art/*.jpg
 var art embed.FS
 
 var miniatureData = sync.OnceValue(func() map[string][]byte {
@@ -23,12 +23,13 @@ var miniatureData = sync.OnceValue(func() map[string][]byte {
 		if err != nil {
 			panic(err)
 		}
-		images[strings.TrimSuffix(entry.Name(), ".png")] = data
+		name, _, _ := strings.Cut(entry.Name(), ".")
+		images[name] = data
 	}
 	return images
 })
 
-// Miniature uses a Kiln render, so showing an inventory or a radio transmission never allocates a second 3D scene. All names come from the built-in roster.
+// Miniature shares the illustrated cast and Kiln renders, so showing an inventory or a radio transmission never allocates a second 3D scene. All names come from the built-in roster.
 func Miniature(name string, width, height core.Points) core.Node {
 	data := miniatureData()[strings.ToLower(name)]
 	if data == nil {
@@ -50,4 +51,13 @@ func Plaque(name string, heading, detail func() string) core.Node {
 			core.Text{ContentFunc: detail, Style: core.Style{FontSize: 13, Color: core.RGB(0xfff7e1)}},
 		}},
 	}}
+}
+
+// Backdrop fills its container without taking gestures away from the controls above it.
+func Backdrop(name string, stops ...core.Color) core.Node {
+	fill := core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Width: core.Pct(100), Height: core.Pct(100), PointerEvents: core.PointerEventsNone}
+	return core.Group{
+		core.Image{Source: core.ImageSource{Data: miniatureData()[strings.ToLower(name)]}, ResizeMode: core.Cover, Style: fill},
+		core.View{Style: fill.Merge(core.Style{Gradients: []core.Gradient{core.LinearGradient(180, stops...)}})},
+	}
 }

@@ -89,8 +89,31 @@ func (w *world) setup(cx *core.Scope, dev *gpu.Device) error {
 	if err != nil {
 		return err
 	}
+	shadeCast(w.built)
 	w.renderer, err = scenemodel.NewRenderer(cx, dev, w.built, scenemodel.RendererOptions{Retained: true})
 	return err
+}
+
+// The sky and hand-painted faces carry their own lighting. Cloth, skin and hair share the sun and its moving shadow bands.
+func shadeCast(scene *scenemodel.Built) {
+	for _, drawable := range scene.Drawables {
+		switch drawable.Object {
+		case "ceo", "mira", "ken", "luna", "hire1", "hire2", "hire3", "horizon":
+		default:
+			continue
+		}
+		for i := range drawable.Parts {
+			m := &drawable.Parts[i].Material
+			if m.BaseColorTexture != nil {
+				m.Unlit = true
+				continue
+			}
+			m.Shading = scenemodel.MaterialToon
+			m.Toon = scenemodel.ToonShading{Bands: 3, Smoothness: .04, Rim: .12, ShadowColor: vec{X: .16, Y: .13, Z: .24}}
+			m.OutlineColor = math3d.Vec4{X: .015, Y: .01, Z: .036, W: .82}
+			m.OutlineWidth, m.OutlineScreen = 1.05, true
+		}
+	}
 }
 
 func sin(v float32) float32 { return float32(math.Sin(float64(v))) }
@@ -100,13 +123,13 @@ func (w *world) camera(aspect float32) *scene3d.Camera {
 	if aspect < 1 {
 		distance += 6 * (1 - aspect)
 	}
-	eye := w.player.Add(vec{X: sin(w.orbit)*distance + .56, Y: 2.48, Z: cos(w.orbit) * distance})
-	focus := w.player.Add(vec{X: .56 - sin(w.orbit)*2, Y: 1.17, Z: -cos(w.orbit) * 2})
+	eye := w.player.Add(vec{X: sin(w.orbit)*distance + .56, Y: 1.91, Z: cos(w.orbit) * distance})
+	focus := w.player.Add(vec{X: .56 - sin(w.orbit)*2, Y: 1.16, Z: -cos(w.orbit) * 2})
 	if w.closeup > 0 {
 		to := positions[w.focus]
 		mix := w.closeup * w.closeup * (3 - 2*w.closeup)
-		eye = eye.Scale(1 - mix).Add(to.Add(vec{X: -.26, Y: 1.34, Z: 2.85}).Scale(mix))
-		focus = focus.Scale(1 - mix).Add(to.Add(vec{X: .46, Y: .94}).Scale(mix))
+		eye = eye.Scale(1 - mix).Add(to.Add(vec{X: -.16, Y: 1.61, Z: 1.48}).Scale(mix))
+		focus = focus.Scale(1 - mix).Add(to.Add(vec{X: .11, Y: 1.38}).Scale(mix))
 	}
 	cam := scene3d.NewPerspectiveCamera(eye, .92, aspect, .08, 105)
 	cam.LookAt(focus, vec{Y: 1})
@@ -216,10 +239,14 @@ func (w *world) pose(f Floor) {
 	for room := range leaders {
 		nodes[room].SetVisible(room == f.Room)
 	}
-	for _, id := range []string{"mira", "ken", "luna"} {
-		nodes[id].SetVisible(id == leaders[f.Room])
+	for _, id := range []string{"mira", "ken", "luna", "hire1", "hire2"} {
+		nodes[id].SetVisible(false)
 	}
-	for i, id := range []string{"ceo", leaders[f.Room], "hire1", "hire2", "hire3"} {
+	actors := [5]string{"ceo", leaders[f.Room], "hire1", "hire2", "hire3"}
+	if f.Room == "plaza" {
+		actors[2], actors[3] = "ken", "luna"
+	}
+	for i, id := range actors {
 		root := nodes[id]
 		shadow := nodes[fmt.Sprint("shade", i)]
 		visible := i == 0 && !f.Portrait || i > 0 && f.Names[i-1] != ""
@@ -244,8 +271,8 @@ func (w *world) pose(f Floor) {
 				swing = .26 * sin(7*t)
 			}
 		} else if w.walking {
-			swing = .58 * sin(w.gait)
-			bob = .075 * float32(math.Abs(float64(sin(w.gait))))
+			swing = .43 * sin(w.gait)
+			bob = .037 * float32(math.Abs(float64(sin(w.gait))))
 		}
 		shadow.SetPosition(pos.Add(vec{Y: .02}))
 		if i == 0 {
@@ -260,7 +287,11 @@ func (w *world) pose(f Floor) {
 		for _, joint := range []struct {
 			name  string
 			angle float32
-		}{{"legL", swing}, {"legR", -swing}, {"armL", -swing * .76}, {"armR", swing * .76}} {
+		}{{"legL", swing}, {"legR", -swing}, {"armL", -swing * .76}, {"armR", swing * .76},
+			{"bootL", max(0, swing) * .84}, {"bootR", max(0, -swing) * .84},
+			{"cuffL", -.12 - max(0, swing)*.68}, {"cuffR", -.12 - max(0, -swing)*.68},
+			{"mantle", .055 + .041*sin(t*2.8) + float32(math.Abs(float64(swing)))*.48},
+			{"sashL", -.075 + min(0, swing)}, {"sashR", -.075 + min(0, -swing)}} {
 			if n := root.FindByName(joint.name); n != nil {
 				n.SetRotation(math3d.QuatFromEuler(joint.angle, 0, 0))
 			}
@@ -280,8 +311,8 @@ func (w *world) render(frame *gpu.Frame, f Floor) error {
 	cam := w.camera(float32(width) / float32(height))
 	if f.Portrait {
 		// Frame the current guide at eye level above the open journal.
-		face := positions[0].Add(vec{Y: 1.37})
-		cam = scene3d.NewPerspectiveCamera(face.Add(vec{X: .06, Y: .09, Z: 2.22}), .85, float32(width)/float32(height), .08, 105)
+		face := positions[0].Add(vec{Y: 1.585})
+		cam = scene3d.NewPerspectiveCamera(face.Add(vec{X: .06, Y: .07, Z: .99}), .85, float32(width)/float32(height), .08, 105)
 		if width < height {
 			// Leave headroom for the floating guide and space at their feet for text.
 			face.Y = 1.01
