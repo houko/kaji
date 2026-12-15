@@ -1,5 +1,6 @@
 """Blender 5.2 mesh authoring for Kiln's Skyport scene. Run through build.py."""
 
+import itertools
 import math
 import random
 from pathlib import Path
@@ -18,15 +19,15 @@ gold, gleam, ink, linen, leather, skin = (
     "ffc6a4",
 )
 
-# Hair shadow, light, tunic, mantle, jewel, eye centre and chin on the portrait atlas (288 px).
+# Hair shadow, light, tunic, mantle, jewel, eye centre and chin in the original square artwork, including its four-pixel gutter.
 cast = {
-    "ceo": ("776987", "f7eee6", "23294c", "0a797e", "57ffe4", 145, 108, 204),
-    "mira": ("530e29", "cc4252", "fff1de", "a61537", "ff3350", 150, 164, 239),
-    "ken": ("12142c", "394574", "203879", "e39b3b", "45bcff", 147, 148, 226),
-    "luna": ("362052", "a673c5", "f2e9ff", "3b306b", "24e4ef", 143, 165, 239),
-    "pilot": ("0c334c", "3aa9bc", "222846", "a72e52", "72daff", 148, 122, 219),
-    "scout": ("472036", "9a5435", "12473e", "498060", "eaff81", 146, 138, 221),
-    "maker": ("885650", "f4cc8f", "6a273e", "401931", "4aefc0", 151, 106, 208),
+    "ceo": ("978a92", "eee6df", "23294c", "17707b", "57ffe4", 324, 310, 520),
+    "mira": ("692034", "a6394b", "fff1de", "9d293d", "ff5550", 319, 316, 513),
+    "ken": ("27233e", "453d68", "203879", "c68a3b", "45bcff", 321, 310, 527),
+    "luna": ("624171", "b397cb", "f2e9ff", "49306b", "24e4ef", 324, 321, 517),
+    "pilot": ("1b3044", "34606c", "222846", "a72e52", "72daff", 366, 360, 575),
+    "scout": ("4d2927", "844738", "12473e", "498060", "eaff81", 405, 366, 580),
+    "maker": ("996950", "e2bf8f", "6a273e", "401931", "4aefc0", 376, 321, 570),
 }
 
 
@@ -40,7 +41,12 @@ def material(key):
     shader.inputs["Roughness"].default_value = 0.82
     if "." in key:
         texture = m.node_tree.nodes.new("ShaderNodeTexImage")
-        texture.image = bpy.data.images.load(str(art / key))
+        texture.image = bpy.data.images.load(
+            str((out if key in ("blossom.png", "silk.jpg") else art) / key)
+        )
+        if key == "blossom.png":
+            m.node_tree.links.new(texture.outputs["Alpha"], shader.inputs["Alpha"])
+            m.use_backface_culling = False
         m.node_tree.links.new(texture.outputs["Color"], shader.inputs["Base Color"])
     else:
         rgb = [pow(int(key[i : i + 2], 16) / 255, 2.2) for i in (0, 2, 4)]
@@ -49,6 +55,10 @@ def material(key):
 
 
 # Coordinates in this file match the game (+Y up, +Z forward). Group surfaces by joint to keep the runtime draw list small.
+def silk_uv(tile, u, v):
+    return ((tile % 3 + 0.022 + 0.956 * u) / 3, (1 - tile // 3 + 0.022 + 0.956 * v) / 2)
+
+
 class Piece:
     def __init__(self, name, pivot=(0, 0, 0), parent=None):
         self.pivot = Vector(pivot)
@@ -88,7 +98,7 @@ class Piece:
             layer.data[loop.index].uv = self.uv[loop.vertex_index]
         self.mesh.update()
 
-    def rings(self, color, levels, n=16, phase=0):
+    def rings(self, color, levels, n=16, phase=0, silk=None):
         rows = []
         for x, y, z, w, d in levels:
             rows.append(
@@ -101,7 +111,24 @@ class Piece:
                     for i in range(n)
                 ]
             )
-        self.grid(color, rows, True, levels[0][1] > levels[-1][1])
+        reverse = levels[0][1] > levels[-1][1]
+        if silk is None:
+            self.grid(color, rows, True, reverse)
+            return
+        # Mirrored front and back keep both side seams on the same texels.
+        low, high = sorted([levels[0][1], levels[-1][1]])
+        uv = [
+            [
+                silk_uv(
+                    silk,
+                    0.5 + 0.5 * math.sin(i * math.tau / n),
+                    (y - low) / (high - low),
+                )
+                for i in range(n)
+            ]
+            for _, y, *_ in levels
+        ]
+        self.grid("silk.jpg", rows, True, reverse, uv)
 
     def gem(self, color, x, y, z, w, h, d, n=6):
         self.rings(
@@ -116,6 +143,20 @@ class Piece:
 
     def braid(self, color, points, n=5):
         # Parallel-transport the cross section along each tapered lock, piping or branch.
+        if self.obj.name == "head" or color == "513147":
+            # Round the hair locks and branch joints while keeping their roots and tips fixed.
+            smooth = [(*p[:4], p[-1]) for p in points]
+            for _ in range(2 if self.obj.name == "head" else 1):
+                smooth = (
+                    [smooth[0]]
+                    + [
+                        tuple(a + (b - a) * t for a, b in zip(left, right))
+                        for left, right in itertools.pairwise(smooth)
+                        for t in (0.25, 0.75)
+                    ]
+                    + [smooth[-1]]
+                )
+            points = smooth
         pts = [Vector(p[:3]) for p in points]
         side = Vector((1, 0, 0))
         rows = []
@@ -158,12 +199,22 @@ def save(name):
 def head(name):
     shadow, light, _, _, jewel, u, v, chin = cast[name]
     h = Piece("head", (0, 1.62, 0))
+    extent = 619 if name in ("ceo", "mira", "ken", "luna") else 716
+    face_width = {
+        "ceo": 132,
+        "mira": 138,
+        "ken": 131,
+        "luna": 144,
+        "pilot": 155,
+        "scout": 152,
+        "maker": 156,
+    }[name]
     # A sculpted jaw, cheeks and brow; UVs follow the same eye line as the journal portrait.
     rows, uv = [], []
     for height, w, d, dy, ratio in [
-        (1.575, 0.006, 0.084, 1, 0.06),
-        (1.594, 0.043, 0.101, 0.84, 0.42),
-        (1.632, 0.08, 0.113, 0.51, 0.78),
+        (1.575, 0.011, 0.084, 1, 0.07),
+        (1.594, 0.044, 0.101, 0.84, 0.35),
+        (1.632, 0.081, 0.113, 0.51, 0.75),
         (1.67, 0.097, 0.121, 0.2, 0.96),
         (1.693, 0.101, 0.12, 0, 1),
         (1.733, 0.104, 0.123, -0.32, 1.04),
@@ -179,8 +230,8 @@ def head(name):
             )
             tex.append(
                 (
-                    (u + t * ratio * (chin - v) * 0.83) / 288,
-                    1 - (v + dy * (chin - v)) / 288,
+                    (u - 4 + t * ratio * face_width) / extent,
+                    1 - (v - 4 + dy * (chin - v)) / extent,
                 )
             )
         rows.append(row)
@@ -208,15 +259,20 @@ def head(name):
         for j in range(5):
             t = (j + 0.3) / 5
             x = s * (0.013 + 0.108 * t)
-            end = 1.737 - 0.08 * t**4 + rng.uniform(-0.015, 0.018)
+            end = 1.762 - 0.078 * t**4 + rng.uniform(-0.008, 0.016)
+            if name in ("mira", "luna", "pilot"):
+                x += s * 0.026
+                end += 0.017
+            if j == 0 and s == -1:
+                end -= 0.056
             h.braid(
                 light if j % 3 else shadow,
                 [
                     (0.027, 1.841, 0.006, 0.032, 0.026),
                     (0.027 + x * 0.22, 1.85, 0.037, 0.043, 0.021),
-                    (x * 0.6, 1.824, 0.078, 0.041, 0.02),
-                    (x, 1.783, 0.122 - 0.058 * t * t, 0.028, 0.014),
-                    (x + s * 0.016, end, 0.132 - 0.064 * t * t, 0.001),
+                    (x * 0.6, 1.824, 0.078, 0.034, 0.016),
+                    (x, 1.783, 0.122 - 0.058 * t * t, 0.019, 0.009),
+                    (x + s * 0.026, end, 0.134 - 0.064 * t * t, 0.0004),
                 ],
                 6,
             )
@@ -240,8 +296,8 @@ def head(name):
             h.gem(gold, 0.119, 1.748, 0.091, 0.011, 0.046, 0.009)
             h.gem(gleam, 0.119, 1.748, 0.091, 0.036, 0.01, 0.009)
             h.gem(jewel, 0.119, 1.748, 0.099, 0.008, 0.012, 0.006)
-    for i in range(23):
-        a = math.pi / 2 + i * math.pi / 22
+    for i in range(25):
+        a = math.pi / 2 + i * math.pi / 24
         x, z = math.sin(a), math.cos(a)
         reach = rng.uniform(0.03, 0.105)
         end = 1.587 + rng.uniform(-0.064, 0.088)
@@ -258,11 +314,20 @@ def head(name):
                 (0.136 * x, 1.72, z * 0.145, 0.034, 0.02),
                 (0.134 * x, 1.675, z * 0.14, 0.032, 0.015),
                 (
-                    0.142 * x + length * 0.12,
+                    0.153 * x
+                    + length * 0.13
+                    + (0.05 * math.sin(a * 3) if name == "luna" else 0),
                     1.63 - length * 0.6,
                     z * 0.125 - length * 0.33,
                     0.022,
                     0.014,
+                ),
+                (
+                    (0.118 + reach * 0.51) * x + length * 0.29,
+                    1.611 - length * 0.82,
+                    z * 0.148 - length * 0.475,
+                    0.013,
+                    0.009,
                 ),
                 (
                     (0.111 + reach) * x + length * 0.38,
@@ -291,6 +356,19 @@ def head(name):
                     ),
                 ],
             )
+    if name == "ken":
+        h.gem("c79342", 0, 1.84, -0.09, 0.052, 0.046, 0.063)
+        for i in range(9):
+            a = math.tau * i / 9
+            h.braid(
+                light if i % 3 else shadow,
+                [
+                    (0, 1.82, -0.091, 0.018),
+                    (0.04 * math.sin(a), 1.93, -0.14, 0.033),
+                    (0.12 * math.sin(a), 1.856, -0.23, 0.032),
+                    (0.18 * math.sin(a), 1.714 + 0.064 * math.cos(a), -0.32, 0.0004),
+                ],
+            )
     if name == "scout":
         for i in range(8):
             a = math.tau * i / 8
@@ -312,8 +390,18 @@ def head(name):
 def coat(name):
     _, _, cloth, accent, jewel, *_ = cast[name]
     slender = name in ("mira", "luna", "pilot", "scout")
+    silk, trim = {
+        "mira": (0, 1),
+        "ken": (2, 5),
+        "luna": (0, 4),
+        "ceo": (2, 3),
+        "scout": (3, 5),
+        "maker": (1, 2),
+        "pilot": (2, 1),
+    }[name]
     shoulder = 0.182 if slender else 0.216
     waist = 0.111 if slender else 0.136
+    hem, span, depth = (0.762, 0.263, 0.181) if slender else (0.915, 0.202, 0.128)
     t = Piece("coat")
     t.rings(skin, [(0, 1.427, 0, 0.077, 0.064), (0, 1.62, 0, 0.061, 0.065)])
     t.rings(
@@ -327,8 +415,8 @@ def coat(name):
     t.rings(
         cloth,
         [
-            (0, 0.762, 0, 0.263, 0.181),
-            (0, 0.964, 0, 0.207, 0.151),
+            (0, hem, 0, span, depth),
+            (0, 0.964, 0, 0.207 if slender else 0.189, 0.151 if slender else 0.12),
             (0, 1.106, 0, waist, 0.087),
             (0, 1.21, 0.003, waist + 0.024, 0.106),
             (0, 1.32, 0.016, shoulder - 0.018, 0.127),
@@ -336,6 +424,7 @@ def coat(name):
             (0, 1.471, 0, 0.134, 0.092),
             (0, 1.51, 0, 0.07, 0.067),
         ],
+        silk=silk,
     )
     t.rings(
         accent,
@@ -344,13 +433,14 @@ def coat(name):
             (0, 1.54, 0, 0.103, 0.089),
             (0, 1.548, 0, 0.061, 0.071),
         ],
+        silk=trim,
     )
     for y, w, d, c in [
         (1.532, 0.108, 0.097, gold),
         (1.072, waist + 0.018, 0.1, leather),
         (1.094, waist + 0.012, 0.097, gold),
         (1.046, waist + 0.026, 0.103, gold),
-        (0.773, 0.266, 0.182, gold),
+        (hem + 0.011, span + 0.003, depth + 0.001, gold),
     ]:
         dy = 0.024 if c == leather else 0.006
         t.rings(c, [(0, y - dy, 0, w, d), (0, y + dy, 0, w, d)])
@@ -361,7 +451,7 @@ def coat(name):
                 (0.02 * s, 1.475, 0.115),
                 (0.079 * s, 1.32, 0.159),
                 (0.019 * s, 1.106, 0.103),
-                (0.212 * s, 0.777, 0.111),
+                (0.8 * span * s, hem + 0.015, 0.62 * depth),
             ],
         )
         t.braid(
@@ -383,6 +473,7 @@ def coat(name):
                 (x + 0.054 * s, 1.147, 0, 0.065, 0.067),
                 (x + 0.065 * s, 1.115, 0.009, 0.052, 0.062),
             ],
+            silk=silk,
         )
         arm.rings(
             accent,
@@ -391,23 +482,38 @@ def coat(name):
                 (x, 1.459, 0, 0.082, 0.107),
                 (x, 1.372, 0, 0.108, 0.116),
             ],
+            silk=trim,
         )
         arm.rings(gold, [(x, 1.361, 0, 0.108, 0.117), (x, 1.379, 0, 0.11, 0.117)])
         arm.gem(gold, x, 1.394, 0.116, 0.026, 0.06, 0.008)
         arm.gem(jewel, x, 1.393, 0.124, 0.015, 0.033, 0.006)
+        arm.rings(
+            gold,
+            [
+                (x + 0.047 * s, 1.261, 0, 0.069, 0.073),
+                (x + 0.046 * s, 1.27, 0, 0.069, 0.074),
+            ],
+        )
+        arm.gem(accent, x + 0.045 * s, 1.262, 0.074, 0.017, 0.038, 0.007)
         fore = Piece("cuff" + tag, (x + 0.054 * s, 1.156, 0), arm)
         x += s * 0.069
         fore.rings(
             ink,
             [
-                (x, 1.184, 0, 0.056, 0.061),
-                (x, 1.11, 0.009, 0.063, 0.063),
+                (x, 1.148, 0.009, 0.043, 0.048),
+                (x, 1.11, 0.019, 0.049, 0.05),
                 (x + 0.011 * s, 0.928, 0.049, 0.043, 0.044),
                 (x + 0.011 * s, 0.9, 0.052, 0.046, 0.05),
             ],
         )
         fore.rings(
-            cloth, [(x, 1.167, 0.012, 0.065, 0.071), (x, 1.02, 0.038, 0.083, 0.084)]
+            cloth,
+            [
+                (x - 0.015 * s, 1.2, 0, 0.048, 0.051),
+                (x - 0.01 * s, 1.154, 0.004, 0.071, 0.074),
+                (x, 1.02, 0.038, 0.083, 0.084),
+            ],
+            silk=silk,
         )
         fore.rings(
             gold, [(x, 1.012, 0.039, 0.084, 0.086), (x, 1.031, 0.036, 0.084, 0.086)]
@@ -477,18 +583,29 @@ def coat(name):
         for i in range(4):
             y = 1.32 - 0.055 * i
             t.gem(gold, 0.029 * s, y, 0.162 - 0.012 * i, 0.007, 0.01, 0.008)
-        t.seam(
-            gold,
-            [
-                (0.005 * s, 0.793, 0.182),
-                (0.106 * s, 0.837, 0.151),
-                (0.166 * s, 0.901, 0.101),
-                (0.188 * s, 0.966, 0.065),
-            ],
-            0.005,
-        )
-        t.gem(gold, 0.084 * s, 0.906, 0.151, 0.021, 0.052, 0.01)
-        t.gem(jewel, 0.084 * s, 0.906, 0.159, 0.011, 0.029, 0.006)
+        if slender:
+            t.seam(
+                gold,
+                [
+                    (0.005 * s, 0.793, 0.182),
+                    (0.106 * s, 0.837, 0.151),
+                    (0.166 * s, 0.901, 0.101),
+                    (0.188 * s, 0.966, 0.065),
+                ],
+                0.005,
+            )
+            t.gem(gold, 0.084 * s, 0.906, 0.151, 0.021, 0.052, 0.01)
+            t.gem(jewel, 0.084 * s, 0.906, 0.159, 0.011, 0.029, 0.006)
+        else:
+            t.seam(
+                gold,
+                [
+                    (s * 0.055, 1.062, 0.104),
+                    (s * 0.108, 0.968, 0.1),
+                    (s * 0.143, 0.924, 0.092),
+                ],
+            )
+            t.gem(jewel, s * 0.107, 0.964, 0.107, 0.012, 0.024, 0.007)
         capelet = Piece("sash" + tag, (0, 1.076, 0))
         capelet.braid(
             accent,
@@ -501,8 +618,18 @@ def coat(name):
             ],
         )
         capelet.gem(gold, 0.31 * s, 0.593, 0.047, 0.027, 0.066, 0.009)
-    t.gem(gold, 0, 1.405, 0.162, 0.063, 0.083, 0.038)
-    t.gem(jewel, 0, 1.405, 0.187, 0.038, 0.053, 0.023)
+    for i in range(8):
+        a = math.tau * i / 8
+        t.braid(
+            gold,
+            [
+                (0, 1.405, 0.174, 0.009),
+                (0.046 * math.cos(a), 1.405 + 0.046 * math.sin(a), 0.186, 0.013),
+                (0.083 * math.cos(a), 1.405 + 0.083 * math.sin(a), 0.176, 0.001),
+            ],
+        )
+    t.gem(gold, 0, 1.405, 0.162, 0.048, 0.06, 0.038)
+    t.gem(jewel, 0, 1.405, 0.187, 0.029, 0.039, 0.023)
     t.gem(gleam, -0.012, 1.42, 0.21, 0.007, 0.013, 0.004)
     cape = Piece("mantle", (0, 1.46, -0.087))
     # Panelled silk with an asymmetric split hem and narrow gold binding.
@@ -535,11 +662,16 @@ def coat(name):
                 )
                 row.append((x, y, z))
             rows.append(row)
-        for k, c in enumerate([accent if s == 1 else cloth, ink]):
+        atlas = [
+            [silk_uv(trim if s == 1 else silk, j / 12, 1 - i / 16) for j in range(13)]
+            for i in range(17)
+        ]
+        for k, c in enumerate(["silk.jpg", ink]):
             cape.grid(
                 c,
                 [[(x, y, z + 0.005 * k) for x, y, z in row] for row in rows],
                 flip=(s == 1) == bool(k),
+                uv=atlas if not k else None,
             )
         for k in (0, 11, 12):
             cape.seam(
@@ -758,6 +890,28 @@ save("bay")
 p = Piece("sakura")
 
 
+def bloom(x, y, z, angle, radius, flip):
+    # Bow each cluster around the branch and stagger the tips to preserve parallax from the path.
+    rows, uv = [], []
+    for i in range(5):
+        row, tex = [], []
+        for j in range(9):
+            u, v = j / 8, i / 4
+            lateral = (u - 0.5) * radius * 2
+            forward = (1 - (2 * u - 1) ** 2 - (2 * v - 1) ** 2) * radius * 0.25
+            row.append(
+                (
+                    x + lateral * math.cos(angle) - forward * math.sin(angle),
+                    y + (v - 0.5) * radius * 1.23 + 0.08 * lateral,
+                    z + lateral * math.sin(angle) + forward * math.cos(angle),
+                )
+            )
+            tex.append((1 - u if flip else u, v))
+        rows.append(row)
+        uv.append(tex)
+    p.grid("blossom.png", rows, uv=uv)
+
+
 def spray(x, y, z, r, count, colors):
     for _ in range(count):
         a = rng.random() * math.tau
@@ -765,7 +919,27 @@ def spray(x, y, z, r, count, colors):
         px, pz = x + math.cos(a) * u, z + math.sin(a) * u
         py = y + rng.uniform(-0.17, 0.18) * r - 0.13 * u
         w = rng.uniform(0.065, 0.17) * r
-        p.gem(rng.choice(colors), px, py, pz, w * 1.4, w * 0.59, w, 4)
+        tilt = rng.uniform(-0.68, 0.68)
+        p.braid(
+            rng.choice(colors),
+            [
+                (px - w * 1.36, py - tilt * w, pz, 0.001),
+                (px, py, pz, w, w * 0.61),
+                (px + w * 1.36, py + tilt * w, pz, 0.001),
+            ],
+            5,
+        )
+        if rng.random() < 0.46:
+            p.gem(
+                rng.choice(colors),
+                px + w,
+                py + tilt * w,
+                pz + w * 0.6,
+                w * 0.44,
+                w * 0.35,
+                w * 0.53,
+                5,
+            )
 
 
 for s in (-1, 1):
@@ -796,8 +970,8 @@ for s in (-1, 1):
                 (tip, y, z, 0.009),
             ],
         )
-        spray(tip, y, z, 1.34, 105, ["b65984", "e481a4", "da799e"])
-        spray(tip, y + 0.166, z, 1.19, 105, ["ffa8c3", "ffc2ce", "ffe1d4", "ff98b4"])
+        bloom(tip, y, z, 0.39 * math.sin(a), 1.31 + 0.16 * math.cos(a), s < 0)
+        bloom(tip + 0.16 * s, y + 0.08, z - 0.24, a + 1.4, 1.09, s > 0)
         for k in range(3):
             u, z0 = tip + rng.uniform(-0.68, 0.68), z + rng.uniform(-0.77, 0.77)
             h = rng.uniform(0.24, 1.19)

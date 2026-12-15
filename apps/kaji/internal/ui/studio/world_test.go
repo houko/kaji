@@ -3,6 +3,7 @@ package studio
 import (
 	"testing"
 
+	"github.com/nsgo-dev/game/pkg/render3d"
 	"github.com/nsgo-dev/game/pkg/scene3d"
 	"github.com/nsgo-dev/game/pkg/sceneformat"
 	"github.com/nsgo-dev/game/pkg/scenemodel"
@@ -28,11 +29,17 @@ func TestSkyportCast(t *testing.T) {
 			m := p.Material
 			if m.BaseColorTexture != nil && m.Unlit {
 				textures[d.Object] = true
+				if d.Object == "garden" && (m.AlphaMode != render3d.AlphaMask || !m.DoubleSided) {
+					t.Error("canopy must have a cutout silhouette on both sides")
+				}
 			}
 			if m.Shading == scenemodel.MaterialToon && m.HasOutline() {
 				shaded[d.Object] = true
 			}
 		}
+	}
+	if !textures["garden"] {
+		t.Fatal("missing cherry blossom texture")
 	}
 	if !textures["horizon"] {
 		t.Fatal("missing sky panorama")
@@ -54,6 +61,12 @@ func TestSkyportCast(t *testing.T) {
 	if !scene.Objects["mira"].Visible || !scene.Objects["ken"].Visible || !scene.Objects["luna"].Visible || scene.Objects["hire1"].Visible || scene.Objects["hire2"].Visible {
 		t.Fatal("plaza labels must match the three guides")
 	}
+	w.focus, w.closeup = 1, 1
+	w.pose(Floor{Room: "plaza", Closeup: true, Names: [4]string{"Mira", "Ken", "Luna"}})
+	if !scene.Objects["ken"].Visible || scene.Objects["mira"].Visible || scene.Objects["ceo"].Visible || scene.Objects["shade1"].Visible {
+		t.Fatal("the dialogue must isolate the speaker and their shadow")
+	}
+	w.closeup = 0
 	w.pose(Floor{Room: "archive", Names: [4]string{"Ken", "one", "two", "three"}})
 	if scene.Objects["mira"].Visible || !scene.Objects["ken"].Visible || scene.Objects["luna"].Visible || !scene.Objects["hire1"].Visible || !scene.Objects["hire2"].Visible || !scene.Objects["hire3"].Visible {
 		t.Fatal("changing districts left the wrong cast on stage")

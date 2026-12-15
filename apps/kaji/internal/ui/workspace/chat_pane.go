@@ -303,7 +303,7 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 			Gap:            10,
 		},
 		Children: []core.Node{
-			motion.Miniature("pane-chat", 140, 108),
+			motion.Miniature("commission", 140, 108),
 			ui.Textf(func() string { return locales.AgentNoMessages(cx) }, 16, ui.Medium, colors.Text),
 			ui.Textf(func() string { return locales.AgentNoMessagesHint(cx) }, 13, ui.Regular, colors.Muted),
 			core.Show{

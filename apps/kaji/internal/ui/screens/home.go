@@ -87,21 +87,19 @@ func homePaneActions(cx *core.Scope, app *state.AppState) core.Node {
 
 // homeEmpty is Home before the first project: the Kaji mark, what Kaji is, and the two ways to start.
 func homeEmpty(cx *core.Scope, app *state.AppState) core.Node {
-	colors := ui.ColorsOf(cx)
 	return core.View{
 		TestID: "home-empty",
 		Style:  core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(32), Gap: 14},
 		Children: []core.Node{
-			motion.Backdrop("harbor", ui.Alpha(colors.Background(), .55), ui.Alpha(colors.Background(), .90), ui.Alpha(colors.Background(), .89), ui.Alpha(colors.Background(), .50)),
+			motion.Backdrop("harbor", core.RGBA(0x0c1831, .18), core.RGBA(0x0c1831, .77), core.RGBA(0x0c1831, .82), core.RGBA(0x0c1831, .28)),
 			core.View{Style: core.Style{Padding: core.All(17), CornerRadius: 52, BorderWidth: 2, BorderColor: motion.Gilt(), Background: motion.Deep()}, Children: []core.Node{theme.KajiMark{Size: 52, TestID: "home-brand-mark"}}},
-			ui.Textf(func() string { return locales.WelcomeTitle(cx) }, 22, ui.Medium, colors.Text),
+			ui.Textf(func() string { return locales.WelcomeTitle(cx) }, 28, ui.Semibold, func() core.Color { return core.RGB(0xfff6df) }),
 			core.View{
 				Style: core.Style{MaxWidth: core.Pt(460)},
 				Children: []core.Node{
 					core.Text{
 						ContentFunc: func() string { return locales.WelcomeSubtitle(cx) },
-						Style:       core.Style{FontSize: 14, TextAlign: core.TextAlignCenter},
-						StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+						Style:       core.Style{FontSize: 15, TextAlign: core.TextAlignCenter, Color: core.RGB(0xe4edff)},
 					},
 				},
 			},
@@ -178,9 +176,9 @@ func homeBody(cx *core.Scope, app *state.AppState, dispatchOpen bool) core.Node 
 						return motion.Button{TestID: "plaza-letter", LabelFunc: func() string { return locales.HomeDispatch(cx) }, OnPress: func(core.PressEvent) { app.Home.Show(true) }, Style: core.Style{AlignSelf: core.AlignCenter, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(10, 36), CornerRadius: 28, Hover: &core.Style{Background: core.RGBA(0x52decc, .1)}}, Children: []core.Node{
 							core.Dynamic(func(cx *core.Scope) core.Node {
 								if cx.Env().Window().Height > 740 {
-									return motion.Dial(cx, "pane-chat")
+									return motion.Dial(cx, "commission")
 								}
-								return motion.Miniature("pane-chat", 144, 112)
+								return motion.Miniature("commission", 144, 112)
 							}),
 							core.View{Style: core.Style{Direction: core.Row, Gap: 10, AlignItems: core.AlignCenter, Background: motion.Gilt(), CornerRadius: 24, Padding: core.Symmetric(10, 28)}, Children: []core.Node{ui.Icon(lucide.Send, 18, motion.Deep), ui.Textf(func() string { return locales.HomeDispatch(cx) }, 16, ui.Semibold, motion.Deep)}},
 						}}
@@ -239,7 +237,7 @@ func DispatchBar(cx *core.Scope, app *state.AppState, autoFocus bool) core.Node 
 					core.View{
 						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 6},
 						Children: []core.Node{
-							core.Show{When: func() bool { return !app.CompactLayout.Get() }, Then: func(*core.Scope) core.Node { return motion.Miniature("pane-chat", 54, 38) }},
+							core.Show{When: func() bool { return !app.CompactLayout.Get() }, Then: func(*core.Scope) core.Node { return motion.Miniature("commission", 54, 38) }},
 							homeHostMenu(cx, app),
 							ui.Text("◆", 11, ui.Medium, colors.Accent),
 							homeProjectMenu(cx, app),

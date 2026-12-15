@@ -169,18 +169,22 @@ func (j *journey) dialogue(cx *core.Scope, cast func() []visitor) core.Node {
 		}
 		return team[i]
 	}
-	return core.View{TestID: "campus-dialogue", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Padding: core.Symmetric(22, 28), Gap: 12, AlignItems: core.AlignCenter}, Children: []core.Node{
+	return core.View{TestID: "campus-dialogue", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Padding: core.Symmetric(22, 28), Gap: 12, AlignItems: core.AlignCenter, Gradients: []core.Gradient{core.LinearGradient(180, core.Transparent, core.Transparent, core.Transparent, core.RGBA(0x081429, .04), core.RGBA(0x081429, .80), core.RGBA(0x081429, .98))}}, Children: []core.Node{
 		core.View{Style: core.Style{AlignSelf: core.AlignEnd}, Children: []core.Node{
 			orb("campus-dismiss", lucide.X, func() string { return locales.ActionClose(cx) }, 40, false, close),
 		}},
 		core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}},
-		core.View{Style: core.Style{Width: core.Pct(94), MaxWidth: core.Pt(940), MaxHeight: core.Pct(78), Gap: 10, CornerRadius: 22, Background: core.RGBA(0x101e35, .92), Padding: core.Symmetric(17, 25), Borders: core.Edges{Top: 2}, BorderColors: core.EdgeColors{Top: amber()}}, Children: []core.Node{
-			ui.Textf(func() string { return "✦     " + actor().name + "     ✦" }, 20, ui.Semibold, amber),
+		core.View{Style: core.Style{Width: core.Pct(94), MaxWidth: core.Pt(940), MaxHeight: core.Pct(78), Gap: 13, Padding: core.Symmetric(12, 6)}, Children: []core.Node{
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 16}, Children: []core.Node{
+				core.View{Style: core.Style{Width: core.Pct(22), Height: core.Pt(1), Gradients: []core.Gradient{core.LinearGradient(90, core.Transparent, amber())}}},
+				ui.Textf(func() string { return "✦     " + actor().name + "     ✦" }, 23, ui.Semibold, amber),
+				core.View{Style: core.Style{Width: core.Pct(22), Height: core.Pt(1), Gradients: []core.Gradient{core.LinearGradient(90, amber(), core.Transparent)}}},
+			}},
 			core.Scroll{Style: core.Style{MaxHeight: core.Pt(155), MinHeight: core.Pt(22), FlexShrink: core.Shrink(1)}, Children: []core.Node{
-				core.Text{ContentFunc: func() string { return actor().line }, Style: core.Style{FontSize: 16, Color: ivory()}},
+				core.Text{ContentFunc: func() string { return actor().line }, Style: core.Style{FontSize: 18, TextAlign: core.TextAlignCenter, Color: ivory()}},
 			}},
 			core.Show{When: p.writing.Get, Then: j.scroll, Else: func(cx *core.Scope) core.Node {
-				return dialogueChoices("campus-action-", actor, core.Style{Direction: core.Row, Gap: 10, Wrap: core.Wrap})
+				return dialogueChoices("campus-action-", actor, core.Style{Direction: core.Row, Gap: 12, Wrap: core.Wrap, JustifyContent: core.JustifyCenter})
 			}},
 		}},
 	}}

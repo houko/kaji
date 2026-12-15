@@ -2,6 +2,7 @@ package motion
 
 import (
 	"bytes"
+	"image/jpeg"
 	"image/png"
 	"testing"
 	"time"
@@ -190,7 +191,7 @@ func TestJournalChoices(t *testing.T) {
 }
 
 func TestJournalEquipment(t *testing.T) {
-	for _, name := range []string{"party-mira", "party-ken", "party-luna", "astrolabe", "flask", "lockbox", "pane-editor", "pane-scripts", "pane-diff", "pane-design", "pane-terminal", "pane-chat", "pane-git", "pane-browser"} {
+	for _, name := range []string{"commission", "party-mira", "party-ken", "party-luna", "astrolabe", "flask", "lockbox", "pane-editor", "pane-scripts", "pane-diff", "pane-design", "pane-terminal", "pane-chat", "pane-git", "pane-browser"} {
 		data := miniatureData()[name]
 		img, err := png.Decode(bytes.NewReader(data))
 		if err != nil {
@@ -198,6 +199,33 @@ func TestJournalEquipment(t *testing.T) {
 		}
 		if _, _, _, a := img.At(0, 0).RGBA(); a != 0 {
 			t.Errorf("%s needs a transparent background", name)
+		}
+	}
+}
+
+func TestSkyportArtwork(t *testing.T) {
+	for _, name := range []string{"CEO", "Mira", "Ken", "Luna", "Pilot", "Scout", "Maker"} {
+		img, err := png.Decode(bytes.NewReader(Artwork(name).Data))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		b := img.Bounds()
+		if b.Dx() < 256 || b.Dx() != b.Dy() {
+			t.Errorf("%s: expected a square portrait, got %v", name, b)
+		}
+	}
+	for _, name := range []string{"guide-Mira", "guide-Ken", "guide-Luna", "harbor"} {
+		img, err := jpeg.Decode(bytes.NewReader(Artwork(name).Data))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		b := img.Bounds()
+		if name == "harbor" {
+			if b.Dx() < 1536 || b.Dx()*2 != b.Dy()*3 {
+				t.Errorf("unexpected panorama dimensions %v", b)
+			}
+		} else if b.Dx() < 512 || b.Dy() != 2*b.Dx() {
+			t.Errorf("%s: unexpected guide dimensions %v", name, b)
 		}
 	}
 }

@@ -5,11 +5,13 @@ import (
 	"embed"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/nsgo-dev/game/pkg/gameloop"
 	"github.com/nsgo-dev/game/pkg/input"
 	"github.com/nsgo-dev/game/pkg/math3d"
+	"github.com/nsgo-dev/game/pkg/render3d"
 	"github.com/nsgo-dev/game/pkg/scene3d"
 	"github.com/nsgo-dev/game/pkg/sceneformat"
 	"github.com/nsgo-dev/game/pkg/scenemodel"
@@ -94,22 +96,32 @@ func (w *world) setup(cx *core.Scope, dev *gpu.Device) error {
 	return err
 }
 
-// The sky and hand-painted faces carry their own lighting. Cloth, skin and hair share the sun and its moving shadow bands.
+// Painted surfaces carry their own lighting. The remaining meshes share the sun and its moving shadow bands.
 func shadeCast(scene *scenemodel.Built) {
 	for _, drawable := range scene.Drawables {
 		switch drawable.Object {
-		case "ceo", "mira", "ken", "luna", "hire1", "hire2", "hire3", "horizon":
+		case "ceo", "mira", "ken", "luna", "hire1", "hire2", "hire3", "horizon", "garden":
 		default:
 			continue
 		}
 		for i := range drawable.Parts {
 			m := &drawable.Parts[i].Material
+			if drawable.Object == "garden" {
+				if m.BaseColorTexture != nil {
+					m.AlphaMode, m.AlphaCutoff = render3d.AlphaMask, .44
+					m.DoubleSided, m.Unlit = true, true
+				}
+				continue
+			}
 			if m.BaseColorTexture != nil {
 				m.Unlit = true
 				continue
 			}
+			m.BaseColor.X *= .72
+			m.BaseColor.Y *= .72
+			m.BaseColor.Z *= .72
 			m.Shading = scenemodel.MaterialToon
-			m.Toon = scenemodel.ToonShading{Bands: 3, Smoothness: .04, Rim: .12, ShadowColor: vec{X: .16, Y: .13, Z: .24}}
+			m.Toon = scenemodel.ToonShading{Bands: 3, Smoothness: .04, Rim: .065, ShadowColor: vec{X: .16, Y: .13, Z: .24}}
 			m.OutlineColor = math3d.Vec4{X: .015, Y: .01, Z: .036, W: .82}
 			m.OutlineWidth, m.OutlineScreen = 1.05, true
 		}
@@ -128,8 +140,8 @@ func (w *world) camera(aspect float32) *scene3d.Camera {
 	if w.closeup > 0 {
 		to := positions[w.focus]
 		mix := w.closeup * w.closeup * (3 - 2*w.closeup)
-		eye = eye.Scale(1 - mix).Add(to.Add(vec{X: -.16, Y: 1.61, Z: 1.48}).Scale(mix))
-		focus = focus.Scale(1 - mix).Add(to.Add(vec{X: .11, Y: 1.38}).Scale(mix))
+		eye = eye.Scale(1 - mix).Add(to.Add(vec{X: -.16, Y: 1.61, Z: 1.14}).Scale(mix))
+		focus = focus.Scale(1 - mix).Add(to.Add(vec{X: .045, Y: 1.47}).Scale(mix))
 	}
 	cam := scene3d.NewPerspectiveCamera(eye, .92, aspect, .08, 105)
 	cam.LookAt(focus, vec{Y: 1})
@@ -218,6 +230,14 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 	}
 }
 
+func (f Floor) actors() [5]string {
+	actors := [5]string{"ceo", leaders[f.Room], "hire1", "hire2", "hire3"}
+	if f.Room == "plaza" {
+		actors[2], actors[3] = "ken", "luna"
+	}
+	return actors
+}
+
 func (w *world) pose(f Floor) {
 	nodes := w.built.Objects
 	star := nodes["star"]
@@ -239,17 +259,21 @@ func (w *world) pose(f Floor) {
 	for room := range leaders {
 		nodes[room].SetVisible(room == f.Room)
 	}
+	actors := f.actors()
 	for _, id := range []string{"mira", "ken", "luna", "hire1", "hire2"} {
-		nodes[id].SetVisible(false)
-	}
-	actors := [5]string{"ceo", leaders[f.Room], "hire1", "hire2", "hire3"}
-	if f.Room == "plaza" {
-		actors[2], actors[3] = "ken", "luna"
+		if !slices.Contains(actors[:], id) {
+			nodes[id].SetVisible(false)
+		}
 	}
 	for i, id := range actors {
 		root := nodes[id]
 		shadow := nodes[fmt.Sprint("shade", i)]
 		visible := i == 0 && !f.Portrait || i > 0 && f.Names[i-1] != ""
+		if f.Portrait {
+			visible = visible && i == 1
+		} else if w.closeup > .76 {
+			visible = visible && i == w.focus+1
+		}
 		root.SetVisible(visible)
 		shadow.SetVisible(visible)
 		if !visible {
@@ -260,12 +284,13 @@ func (w *world) pose(f Floor) {
 		swing, bob := float32(0), .012*sin(t*2.8)
 		if i > 0 {
 			pos = positions[i-1]
-			if f.Portrait {
-				pos.X = positions[0].X + [4]float32{0, -1.18, 1.18, -2.4}[i-1]
-			}
-			yaw = .42 * float32(math.Atan2(float64(w.player.X-pos.X), float64(w.player.Z-pos.Z)))
-			if f.Portrait {
-				yaw = -.2 * (pos.X - positions[0].X)
+			yaw = .68 * float32(math.Atan2(float64(w.player.X-pos.X), float64(w.player.Z-pos.Z)))
+			if f.Portrait || w.closeup > 0 {
+				blend := w.closeup
+				if f.Portrait {
+					blend = 1
+				}
+				yaw += (-.32 - yaw) * blend
 			}
 			if f.Active == i-1 {
 				swing = .26 * sin(7*t)
@@ -284,20 +309,30 @@ func (w *world) pose(f Floor) {
 		pos.Y = bob + .033
 		root.SetPosition(pos)
 		root.SetRotation(math3d.QuatFromEuler(0, yaw, 0))
+		// Shift weight onto one foot and relax the elbows between strides.
+		rest := float32(1)
+		if i == 0 && (w.walking || w.height > 0) {
+			rest = 0
+		}
+		lean := [5]float32{.05, -.07, .11, -.10, .065}[i] * rest
+		bend := rest * (.19 + .045*sin(1.8*t))
 		for _, joint := range []struct {
-			name  string
-			angle float32
-		}{{"legL", swing}, {"legR", -swing}, {"armL", -swing * .76}, {"armR", swing * .76},
-			{"bootL", max(0, swing) * .84}, {"bootR", max(0, -swing) * .84},
-			{"cuffL", -.12 - max(0, swing)*.68}, {"cuffR", -.12 - max(0, -swing)*.68},
-			{"mantle", .055 + .041*sin(t*2.8) + float32(math.Abs(float64(swing)))*.48},
-			{"sashL", -.075 + min(0, swing)}, {"sashR", -.075 + min(0, -swing)}} {
+			name        string
+			pitch, roll float32
+		}{
+			{"legL", swing + lean, -.062 + lean*.45}, {"legR", -swing - lean, .062 + lean*.45},
+			{"armL", -swing*.76 + lean, -.093 + lean}, {"armR", swing*.76 - lean, .093 + lean},
+			{"bootL", max(0, swing) * .84, 0}, {"bootR", max(0, -swing) * .84, 0},
+			{"cuffL", -.12 - bend + lean*2 - max(0, swing)*.68, .09}, {"cuffR", -.12 - bend - lean*2 - max(0, -swing)*.68, -.09},
+			{"mantle", .055 + .041*sin(t*2.8) + float32(math.Abs(float64(swing)))*.48, .026 * sin(t)},
+			{"sashL", -.075 + min(0, swing), 0}, {"sashR", -.075 + min(0, -swing), 0},
+		} {
 			if n := root.FindByName(joint.name); n != nil {
-				n.SetRotation(math3d.QuatFromEuler(joint.angle, 0, 0))
+				n.SetRotation(math3d.QuatFromEuler(joint.pitch, 0, joint.roll))
 			}
 		}
 		if n := root.FindByName("head"); n != nil {
-			n.SetRotation(math3d.QuatFromEuler(.035*sin(3*t), .12*sin(t), 0))
+			n.SetRotation(math3d.QuatFromEuler(.023*sin(2*t), .083*sin(t)+.16*w.closeup, lean*.54))
 		}
 	}
 }
@@ -314,9 +349,9 @@ func (w *world) render(frame *gpu.Frame, f Floor) error {
 		face := positions[0].Add(vec{Y: 1.585})
 		cam = scene3d.NewPerspectiveCamera(face.Add(vec{X: .06, Y: .07, Z: .99}), .85, float32(width)/float32(height), .08, 105)
 		if width < height {
-			// Leave headroom for the floating guide and space at their feet for text.
-			face.Y = 1.01
-			distance := max(float32(3.6), 1.12*float32(height)/float32(width))
+			// Keep the eyes below the floating quest and leave the torso clear of the dialogue.
+			face.Y = 1.17
+			distance := max(float32(2.33), .79*float32(height)/float32(width))
 			cam = scene3d.NewPerspectiveCamera(face.Add(vec{X: .04, Y: .16, Z: distance}), .85, float32(width)/float32(height), .08, 105)
 		}
 		cam.LookAt(face, vec{Y: 1})
@@ -537,20 +572,34 @@ func (w *world) chart(d *core.Drawing, width, height float32, f Floor) {
 			}
 		}
 	}
+	portrait := func(id string, x, y, r float32) {
+		d.Save().Translate(x, y)
+		d.SetFillColor(motion.Gilt()).BeginPath().RoundRect(-r-2, -r-2, 2*r+4, 2*r+4, r+2).Fill()
+		d.BeginPath().RoundRect(-r, -r, 2*r, 2*r, r).Clip()
+		d.DrawImageIn(motion.Artwork(id), -r, -r, 2*r, 2*r).Restore()
+	}
+	actors := f.actors()
+	portraits := map[string]string{"hire1": "scout", "hire2": "pilot", "hire3": "maker"}
 	for i, p := range positions {
-		if f.Names[i] == "" {
+		if f.Names[i] == "" || w.closeup > .76 && i != w.focus {
 			continue
 		}
-		pt, _, ok := cam.WorldToScreen(p.Add(vec{Y: 1.23}), width, height)
-		if ok {
-			d.SetFillColor(core.RGB(0x57dccf)).BeginPath().RoundRect(pt.X-16, pt.Y-20, 32, 40, 13).Fill()
-			d.SetFillColor(core.RGB(0x11263e)).FillRect(pt.X-9, pt.Y-7, 18, 6)
+		id := actors[i+1]
+		if name := portraits[id]; name != "" {
+			id = name
 		}
+		pt, _, ok := cam.WorldToScreen(p.Add(vec{Y: 1.23 + .29*w.closeup}), width, height)
+		if ok {
+			portrait(id, pt.X, pt.Y, 30+(min(width, height)*.24-30)*w.closeup)
+		}
+	}
+	if w.closeup > .76 {
+		return
 	}
 	if f.Star {
 		p, _, _ := cam.WorldToScreen(starPosition(f.Room).Add(vec{Y: .9}), width, height)
 		d.Save().Translate(p.X, p.Y).Rotate(.785).SetFillColor(core.RGB(0xffdb75)).FillRect(-20, -20, 40, 40).SetFillColor(core.RGB(0x19c8bd)).FillRect(-13, -13, 26, 26).Restore()
 	}
 	pt, _, _ := cam.WorldToScreen(w.player.Add(vec{Y: .74 + w.height}), width, height)
-	d.Save().Translate(pt.X, pt.Y).Rotate(.785).SetFillColor(core.RGB(0xffcc66)).FillRect(-15, -15, 30, 30).Restore()
+	portrait("ceo", pt.X, pt.Y, 25)
 }
