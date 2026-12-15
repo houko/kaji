@@ -18,7 +18,7 @@ import (
 
 func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "chat-search-dialog",
 		Open:      app.ChatSearchOpen.Get,
 		TitleFunc: func() string { return locales.SearchChatsTitle(cx) },
@@ -115,7 +115,7 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
 						Children: []core.Node{
-							ui.Button{
+							motion.Action{
 								TestID:   "chat-search-close",
 								TextFunc: func() string { return locales.ActionClose(cx) },
 								Variant:  ui.ButtonGhost,
@@ -158,7 +158,7 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "label-manager-dialog",
 		Open:      app.LabelManagerOpen.Get,
 		TitleFunc: func() string { return locales.LabelsTitle(cx) },
@@ -184,7 +184,7 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 									},
 								},
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "label-create-btn",
 								TextFunc: func() string { return locales.ActionCreate(cx) },
 								Variant:  ui.ButtonPrimary,
@@ -207,7 +207,7 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return len(app.Labels.Get()) > 0 },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.FormSection{
+							return motion.FormSection{
 								TitleFunc: func() string { return locales.LabelsAssignCurrent(cx) },
 								Children: []core.Node{
 									core.Each(app.Labels.Get, func(l protocol.WorkspaceLabel) string { return l.ID },
@@ -215,7 +215,7 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 											return core.View{
 												TestID: "label-row-" + item().Name,
 												Children: []core.Node{
-													ui.FormRow{
+													motion.FormRow{
 														TitleFunc: func() string { return item().Name },
 														Control: core.View{
 															Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
@@ -223,7 +223,7 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 																core.Show{
 																	When: func() bool { return app.SelectedWorkspace() != nil },
 																	Then: func(cx *core.Scope) core.Node {
-																		return ui.Switch{
+																		return motion.Switch{
 																			Checked: func() bool {
 																				ws := app.SelectedWorkspace()
 																				if ws == nil {
@@ -264,7 +264,7 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
 						Children: []core.Node{
-							ui.Button{
+							motion.Action{
 								TestID:   "label-manager-close",
 								TextFunc: func() string { return locales.ActionClose(cx) },
 								Variant:  ui.ButtonGhost,

@@ -70,7 +70,7 @@ func usageLimitCard(cx *core.Scope, app *state.AppState, agentID string) core.No
 					core.Show{
 						When: func() bool { l := limit(); return l.WaitingForReset() },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Button{
+							return motion.Action{
 								TestID:   "usage-limit-cancel",
 								TextFunc: func() string { return locales.UsageLimitCancelResume(cx) },
 								Variant:  ui.ButtonOutline,
@@ -82,7 +82,7 @@ func usageLimitCard(cx *core.Scope, app *state.AppState, agentID string) core.No
 					core.Show{
 						When: func() bool { l := limit(); return l.ResetAt != nil && !l.AutoResume },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Button{
+							return motion.Action{
 								TestID:   "usage-limit-resume-at-reset",
 								TextFunc: func() string { return locales.UsageLimitResumeAtReset(cx) },
 								Variant:  ui.ButtonSecondary,
@@ -91,7 +91,7 @@ func usageLimitCard(cx *core.Scope, app *state.AppState, agentID string) core.No
 							}
 						},
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "usage-limit-resume-now",
 						TextFunc: func() string { return locales.UsageLimitResumeNow(cx) },
 						Variant:  ui.ButtonSecondary,

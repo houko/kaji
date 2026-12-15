@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/sshtunnel"
 )
@@ -134,7 +135,7 @@ func sshSetupPanel(cx *core.Scope, app *state.AppState, start func()) core.Node 
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10},
 				Children: []core.Node{
-					ui.Button{
+					motion.Action{
 						TestID: "ssh-setup-install",
 						TextFunc: func() string {
 							if running() {
@@ -149,7 +150,7 @@ func sshSetupPanel(cx *core.Scope, app *state.AppState, start func()) core.Node 
 						OnPress:  start,
 					},
 					ui.Spacer{},
-					ui.Switch{
+					motion.Switch{
 						TestID:    "ssh-setup-service",
 						Checked:   st.AsService.Get,
 						OnChange:  st.AsService.Set,
@@ -245,7 +246,7 @@ func sshSetupDialog(cx *core.Scope, app *state.AppState) core.Node {
 		st.HostID.Set("")
 		app.ResetSSHSetup()
 	}
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID: "ssh-setup-dialog",
 		Open:   func() bool { return st.HostID.Get() != "" },
 		TitleFunc: func() string {
@@ -266,7 +267,7 @@ func sshSetupDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			ui.Button{
+			motion.Action{
 				TestID: "ssh-setup-close",
 				TextFunc: func() string {
 					if st.Run.Get().Running {

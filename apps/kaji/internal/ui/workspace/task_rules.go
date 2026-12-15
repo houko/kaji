@@ -36,7 +36,7 @@ func ruleBasis(cx *core.Scope, app *state.AppState, id func() string) core.Node 
 	}
 	return core.Show{When: func() bool { return len(rules()) > 0 }, Then: func(cx *core.Scope) core.Node {
 		return core.View{Style: core.Style{Gap: 6, AlignItems: core.AlignStart}, Children: []core.Node{
-			ui.Button{TestID: "task-basis", Size: ui.SizeSmall, Variant: ui.ButtonGhost, TextFunc: func() string { return fmt.Sprintf("%s · %d", locales.TaskRuleBasis(cx), len(rules())) }, OnPress: func() { open.Set(!open.GetUntracked()) }},
+			motion.Action{TestID: "task-basis", Size: ui.SizeSmall, Variant: ui.ButtonGhost, TextFunc: func() string { return fmt.Sprintf("%s · %d", locales.TaskRuleBasis(cx), len(rules())) }, OnPress: func() { open.Set(!open.GetUntracked()) }},
 			core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
 				return core.Each(rules, func(r protocol.AppliedRule) string { return r.ID }, func(cx *core.Scope, get func() protocol.AppliedRule, _ func() int) core.Node {
 					return core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
@@ -105,7 +105,7 @@ func RuleDialog(cx *core.Scope, app *state.AppState, p state.RuleSuggestion, clo
 		}
 		return state.ScopedRule{}
 	}
-	return ui.Dialog{TestID: "rule-dialog", Open: func() bool { return true }, TitleFunc: func() string { return locales.TaskRuleReview(cx) }, OnOpenChange: func(on bool, _ base.Reason) {
+	return motion.Dialog{TestID: "rule-dialog", Open: func() bool { return true }, TitleFunc: func() string { return locales.TaskRuleReview(cx) }, OnOpenChange: func(on bool, _ base.Reason) {
 		if !on {
 			save()
 		}
@@ -145,13 +145,13 @@ func RuleDialog(cx *core.Scope, app *state.AppState, p state.RuleSuggestion, clo
 				}},
 			}}}},
 			core.View{Style: core.Style{Direction: core.Row, Gap: 6, Wrap: core.Wrap}, Children: []core.Node{
-				ui.Button{TestID: "rule-reject", Variant: ui.ButtonGhost, TextFunc: func() string { return locales.TaskRuleReject(cx) }, OnPress: func() {
+				motion.Action{TestID: "rule-reject", Variant: ui.ButtonGhost, TextFunc: func() string { return locales.TaskRuleReject(cx) }, OnPress: func() {
 					if _, ok := app.Instructions.GetUntracked().Suggestions[p.Source]; !ok || app.ReviewSuggestion(p.Source, false) {
 						close()
 					}
 				}},
-				ui.Button{TestID: "rule-later", Variant: ui.ButtonOutline, TextFunc: func() string { return locales.TaskRuleLater(cx) }, OnPress: save},
-				ui.Button{TestID: "rule-adopt", TextFunc: func() string { return locales.TaskRuleAdopt(cx) }, Disabled: func() bool {
+				motion.Action{TestID: "rule-later", Variant: ui.ButtonOutline, TextFunc: func() string { return locales.TaskRuleLater(cx) }, OnPress: save},
+				motion.Action{TestID: "rule-adopt", TextFunc: func() string { return locales.TaskRuleAdopt(cx) }, Disabled: func() bool {
 					return strings.TrimSpace(body.Get()) == "" || strings.TrimSpace(reason.Get()) == "" || scope.Get() == ""
 				}, OnPress: func() {
 					if app.SaveSuggestion(value()) && app.ReviewSuggestion(p.Source, true) {

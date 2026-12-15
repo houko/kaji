@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -26,7 +27,7 @@ func timelineHistoryStart(cx *core.Scope, app *state.AppState, agentID func() st
 			return core.View{
 				Style: core.Style{AlignItems: core.AlignCenter},
 				Children: []core.Node{
-					ui.Button{
+					motion.Action{
 						TestID:   "timeline-load-older",
 						TextFunc: func() string { return locales.TimelineLoadOlder(cx) },
 						Icon:     lucide.ChevronsUp,
@@ -103,7 +104,7 @@ func timelineSyncStatus(cx *core.Scope, app *state.AppState, agentID func() stri
 							core.Show{
 								When: failed,
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Button{
+									return motion.Action{
 										TestID:   "timeline-sync-retry",
 										TextFunc: func() string { return locales.TimelineSyncRetry(cx) },
 										Variant:  ui.ButtonGhost,

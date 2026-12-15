@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -142,7 +143,7 @@ func settingsBundledSkills(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 
-	return ui.FormSection{
+	return motion.FormSection{
 		TitleFunc: func() string { return locales.SkillsBundleTitle(cx) },
 		Children: []core.Node{
 			settingItem(cx, app, "skills.bundle", core.View{
@@ -156,7 +157,7 @@ func settingsBundledSkills(cx *core.Scope, app *state.AppState) core.Node {
 							core.Show{
 								When: func() bool { return len(current().Installed) > 0 },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Button{
+									return motion.Action{
 										TestID:   "skills-bundle-uninstall",
 										TextFunc: func() string { return locales.SkillsBundleUninstall(cx) },
 										Variant:  ui.ButtonOutline,
@@ -173,7 +174,7 @@ func settingsBundledSkills(cx *core.Scope, app *state.AppState) core.Node {
 							core.Show{
 								When: func() bool { return len(current().Ops) > 0 },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Button{
+									return motion.Action{
 										TestID: "skills-bundle-install",
 										TextFunc: func() string {
 											if current().State == protocol.SkillsStateNotInstalled {
@@ -213,13 +214,13 @@ func settingsBundledSkills(cx *core.Scope, app *state.AppState) core.Node {
 									return ""
 								}, 12.5, ui.Medium, colors.Text)},
 							},
-							ui.Button{
+							motion.Action{
 								TextFunc: func() string { return locales.SkillsBundleKeep(cx) },
 								Variant:  ui.ButtonGhost,
 								Size:     ui.SizeSmall,
 								OnPress:  func() { pending.Set(nil) },
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "skills-bundle-confirm-remove",
 								TextFunc: func() string { return locales.SkillsBundleRemove(cx) },
 								Variant:  ui.ButtonDanger,
@@ -237,10 +238,10 @@ func settingsBundledSkills(cx *core.Scope, app *state.AppState) core.Node {
 			core.Each(func() []protocol.BundledSkill { return current().Catalog }, func(sk protocol.BundledSkill) string { return sk.Name },
 				func(cx *core.Scope, item func() protocol.BundledSkill, _ func() int) core.Node {
 					name := item().Name
-					return ui.FormRow{
+					return motion.FormRow{
 						TitleFunc:  func() string { return item().Name },
 						DetailFunc: func() string { return item().Description },
-						Control: ui.Switch{
+						Control: motion.Switch{
 							TestID:   "skills-bundle-toggle-" + name,
 							Label:    name,
 							Checked:  func() bool { return selected(name) },

@@ -285,7 +285,7 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 	exampleChips := make([]core.Node, 0, len(examples))
 	for _, ex := range examples {
 		e := ex
-		exampleChips = append(exampleChips, ui.Button{
+		exampleChips = append(exampleChips, motion.Action{
 			TextFunc: e.label,
 			Variant:  ui.ButtonOutline,
 			Size:     ui.SizeSmall,
@@ -301,7 +301,7 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 			Gap:            10,
 		},
 		Children: []core.Node{
-			ui.Icon(lucide.Sparkles, 24, colors.Muted),
+			motion.Portrait("ken", 68),
 			ui.Textf(func() string { return locales.AgentNoMessages(cx) }, 16, ui.Medium, colors.Text),
 			ui.Textf(func() string { return locales.AgentNoMessagesHint(cx) }, 13, ui.Regular, colors.Muted),
 			core.Show{
@@ -311,7 +311,7 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 					return core.View{Style: chipRow, Children: []core.Node{
 						core.Each(func() []protocol.SavedPrompt { return app.Prompts.Recent(3) }, func(sp protocol.SavedPrompt) string { return sp.Name },
 							func(cx *core.Scope, item func() protocol.SavedPrompt, _ func() int) core.Node {
-								return ui.Button{
+								return motion.Action{
 									TestID:   "empty-chat-prompt-" + item().Name,
 									TextFunc: func() string { return item().DisplayTitle() },
 									Icon:     lucide.ScrollText,
@@ -365,7 +365,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 											func(cx *core.Scope, aFn func() protocol.AgentAttachment, _ func() int) core.Node {
 												att := aFn()
 												if att.Type == protocol.AttachmentAgentRef {
-													return ui.Button{
+													return motion.Action{
 														Text:    state.ContextAttachmentLabel(att),
 														Icon:    contextAttachmentIcon(att),
 														Variant: ui.ButtonOutline,
@@ -383,7 +383,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 													if att.Type == protocol.AttachmentForgeChangeRequest {
 														icon = lucide.GitPullRequest
 													}
-													return ui.Button{
+													return motion.Action{
 														Text:    state.ForgeAttachmentLabel(att),
 														Icon:    icon,
 														Variant: ui.ButtonOutline,
@@ -395,7 +395,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 														},
 													}
 												}
-												return ui.Button{
+												return motion.Action{
 													Text:    nonEmpty(att.Name, filepath.Base(att.Path)),
 													Icon:    lucide.Paperclip,
 													Variant: ui.ButtonOutline,
@@ -475,7 +475,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 						chips := make([]core.Node, 0, len(links))
 						for _, lnk := range links {
 							path := lnk
-							chips = append(chips, ui.Button{
+							chips = append(chips, motion.Action{
 								Text:    path,
 								Icon:    lucide.FileCode,
 								Variant: ui.ButtonOutline,
@@ -773,7 +773,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 		}
 		// Error rows never change once appended, so the optional detail line is decided when the row is built.
 		if target := state.RepairSetting(timelineErrorText(cx, itemFn().Item)+" "+timelineErrorDetail(cx, itemFn().Item), ""); target != "" {
-			message = append(message, ui.Button{TestID: "chat-repair", TextFunc: func() string { return locales.TaskRepair(cx) }, Size: ui.SizeSmall, Variant: ui.ButtonGhost, OnPress: func() { app.OpenSetting(target) }})
+			message = append(message, motion.Action{TestID: "chat-repair", TextFunc: func() string { return locales.TaskRepair(cx) }, Size: ui.SizeSmall, Variant: ui.ButtonGhost, OnPress: func() { app.OpenSetting(target) }})
 		}
 		if timelineErrorDetail(cx, itemFn().Item) != "" {
 			message = append(message, core.Text{

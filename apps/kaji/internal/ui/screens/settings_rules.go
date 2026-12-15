@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"sort"
@@ -31,11 +32,11 @@ func settingsTaskRules(cx *core.Scope, app *state.AppState) core.Node {
 		return result
 	}
 	return core.Show{When: func() bool { return len(suggestions())+len(rules()) > 0 }, Then: func(cx *core.Scope) core.Node {
-		return ui.FormSection{TitleFunc: func() string { return locales.TaskRuleManage(cx) }, Children: []core.Node{
+		return motion.FormSection{TitleFunc: func() string { return locales.TaskRuleManage(cx) }, Children: []core.Node{
 			core.Each(suggestions, func(p state.RuleSuggestion) string { return p.Source }, func(cx *core.Scope, get func() state.RuleSuggestion, _ func() int) core.Node {
 				open := core.NewSignal(cx, false)
 				return core.Group([]core.Node{
-					ui.Button{Variant: ui.ButtonOutline, TextFunc: func() string { return fmt.Sprintf("%s · %.42s", locales.TaskRuleReview(cx), get().Reason) }, OnPress: func() { open.Set(true) }},
+					motion.Action{Variant: ui.ButtonOutline, TextFunc: func() string { return fmt.Sprintf("%s · %.42s", locales.TaskRuleReview(cx), get().Reason) }, OnPress: func() { open.Set(true) }},
 					core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
 						return workspace.RuleDialog(cx, app, get(), func() { open.Set(false) })
 					}},
@@ -48,7 +49,7 @@ func settingsTaskRules(cx *core.Scope, app *state.AppState) core.Node {
 						return fmt.Sprintf("%s %s · v%d · %s", r.Scope, r.Project, r.Version, r.Source)
 					}, 12, ui.Medium, ui.ColorsOf(cx).Muted),
 					ui.TextView{MarkdownFunc: func() string { return get().Body }, Selectable: true},
-					ui.Button{Size: ui.SizeSmall, Variant: ui.ButtonGhost, TextFunc: func() string {
+					motion.Action{Size: ui.SizeSmall, Variant: ui.ButtonGhost, TextFunc: func() string {
 						if get().Disabled {
 							return locales.TaskRuleEnable(cx)
 						}

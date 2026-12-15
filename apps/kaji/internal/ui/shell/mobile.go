@@ -9,13 +9,15 @@ import (
 	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/screens"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/sidebar"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
 
-// mobileShell is the compact (phone) layout: Home, Spaces, Bots and Settings under the platform's tab bar (UITabBar on iOS, the bottom navigation on Android, a drawn bar elsewhere). Home holds the workspace that opens from any tab, which hides the bar; Settings holds its list, which also opens Usage, Projects, Fleet and Automations, and the pages it opens. New work starts from the ＋ in Home's and Spaces' headers, as a compose button, rather than from a tab.
+// The radio channels belong to the paired computer. A terminal never
+// starts a local world, even when the phone rotates or the OS resizes it.
 func mobileShell(cx *core.Scope, app *state.AppState, isCompact func() bool) core.Node {
 	needsYou := func() mobile.TabBadge {
 		if n := len(app.Home.Waiting()); n > 0 {
@@ -84,14 +86,48 @@ func mobileTabShell(cx *core.Scope, app *state.AppState, isCompact func() bool, 
 	if !bots {
 		shellTabs = slices.Delete(shellTabs, 2, 3)
 	}
-	return ui.TabShell{
-		TestID:    "tabbar",
-		LabelFunc: func() string { return locales.AppName(cx) },
-		Selected:  selected,
-		OnChange:  func(i int) { sh.SelectMobileTab(tabs[i]) },
-		BarHidden: sh.MobileBarHidden,
-		Tabs:      shellTabs,
+	// Keep a channel's scroll and input state when tuning to another one.
+	// The radio owns its controls on both native phones and compact desktops.
+	sections := []core.Node{motion.Sky(mint)}
+	var keys []core.Node
+	glyphs := map[string]func() *core.SVG{"tab-home": lucide.Compass, "tab-spaces": lucide.Layers, "tab-bots": lucide.Crown, "tab-settings": lucide.Radio}
+	for i, tab := range shellTabs {
+		active := func() bool { return selected() == i }
+		seen := false
+		sections = append(sections, core.View{Style: fill, StyleFunc: func() core.Style {
+			if !active() {
+				return core.Style{Display: core.DisplayNone}
+			}
+			return core.Style{}
+		}, Children: []core.Node{core.Show{When: func() bool { seen = seen || active(); return seen }, Then: tab.Content}}})
+		glyph := glyphs[tab.TestID]
+		keys = append(keys, motion.Button{Role: core.RoleTab, TestID: tab.TestID, LabelFunc: tab.TextFunc, Selected: active,
+			OnPress: func(core.PressEvent) { sh.SelectMobileTab(tabs[i]) },
+			Style:   core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), MinHeight: core.Pt(50), Gap: 3, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 16},
+			StyleFunc: func() core.Style {
+				if active() {
+					return core.Style{Background: core.RGBA(0x64d3be, .14)}
+				}
+				return core.Style{}
+			},
+			Children: []core.Node{
+				motion.Crest(glyph, 29, active),
+				core.Text{ContentFunc: tab.TextFunc, MaxLines: 1, Style: core.Style{FontWeight: core.FontWeightSemibold, FontSize: 11}, StyleFunc: func() core.Style {
+					if active() {
+						return core.Style{Color: amber()}
+					}
+					return core.Style{Color: ivory()}
+				}},
+				core.Show{When: func() bool { return tab.Badge != nil && tab.Badge().Text != "" }, Then: func(*core.Scope) core.Node {
+					return core.Text{ContentFunc: func() string { return tab.Badge().Text }, Style: core.Style{Position: core.Absolute, Top: core.Pt(1), Right: core.Pt(8), FontSize: 11, CornerRadius: 10, Color: ocean, Background: amber(), Padding: core.Symmetric(2, 5)}}
+				}},
+			},
+		})
 	}
+	sections = append(sections, core.Show{When: func() bool { return !sh.MobileBarHidden() && cx.Env().KeyboardHeight() == 0 }, Then: func(cx *core.Scope) core.Node {
+		return core.View{TestID: "tab-bar", Role: core.RoleTabList, LabelFunc: func() string { return locales.CampusField(cx) }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(5, 8), Gap: 4, Background: ocean, Borders: core.Edges{Top: 1}, BorderColors: core.EdgeColors{Top: core.RGB(0xb29762)}, FlexShrink: core.NoShrink}, Children: keys}
+	}})
+	return core.View{TestID: "tabbar", Style: fill, StyleFunc: ui.Filled(ui.ColorsOf(cx).Background), Children: sections}
 }
 
 // mobileSpaces is the compact layout's Spaces page: the sidebar's workspace list in full, which makes way for whatever a row or destination in it opens.
@@ -109,9 +145,9 @@ func mobileSpaces(app *state.AppState) core.Node {
 // the terminal has a host, and are always read from that daemon.
 func hostSelection(cx *core.Scope, app *state.AppState) core.Node {
 	return core.View{TestID: "campus-pair", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Background: ocean}, Children: []core.Node{
-		core.Scroll{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
+		motion.Sky(mint), core.Scroll{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
 			core.View{Style: core.Style{Padding: core.All(30), Gap: 16, AlignItems: core.AlignCenter}, Children: []core.Node{
-				ui.Icon(lucide.Radio, 52, mint),
+				motion.Miniature("relay", 220, 138),
 				ui.Textf(func() string { return locales.CampusField(cx) }, 22, ui.Semibold, amber),
 				core.Text{ContentFunc: func() string { return locales.StudioOnHost(cx) }, Style: core.Style{TextAlign: core.TextAlignCenter, MaxWidth: core.Pt(380), Color: ivory(), FontSize: 14}},
 				core.Each(app.Hosts.Get, func(h state.HostEntry) string { return h.ID }, func(cx *core.Scope, item func() state.HostEntry, _ func() int) core.Node {
@@ -131,18 +167,13 @@ func (j *journey) fieldRadio(cx *core.Scope) core.Node {
 	channel := func() location { return place(j.here.Get()) }
 	guide := func() visitor { return j.guide(channel()) }
 	return core.View{TestID: "field-radio", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Background: ocean, Padding: core.Symmetric(12, 16), Gap: 14}, Children: []core.Node{
-		core.View{TestID: "campus-ribbon", Style: core.Style{Direction: core.Row, Gap: 12, AlignItems: core.AlignCenter}, Children: []core.Node{
-			ui.Icon(lucide.Radio, 24, func() core.Color {
-				if a.ConnStatus.Get() == "connected" {
-					return mint()
-				}
-				return amber()
-			}),
+		motion.Sky(mint), core.View{TestID: "campus-ribbon", Style: core.Style{Direction: core.Row, Gap: 12, AlignItems: core.AlignCenter}, Children: []core.Node{
+			motion.Crest(lucide.Radio, 46, func() bool { return a.ConnStatus.Get() == "connected" }),
 			core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, Children: []core.Node{
 				ui.Textf(func() string { return locales.CampusField(cx) }, 12, ui.Medium, mint),
 				core.Text{ContentFunc: a.ActiveHostName, Style: core.Style{FontSize: 17, FontWeight: core.FontWeightSemibold, Color: ivory()}, MaxLines: 1},
 			}},
-			badge("radio-tools", lucide.Hammer, func() string { return locales.SkyTools(cx) }, false, func() { a.Shell.SelectMobileTab(state.MobileTabHome); j.setJournal(true) }),
+			j.gearKey("radio-pack", 38), badge("radio-tools", lucide.Hammer, func() string { return locales.SkyTools(cx) }, false, func() { a.Shell.SelectMobileTab(state.MobileTabHome); j.setJournal(true) }),
 		}},
 		core.Scroll{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
 			core.View{Style: core.Style{Gap: 16, Padding: core.Symmetric(10, 6)}, Children: []core.Node{
@@ -151,8 +182,15 @@ func (j *journey) fieldRadio(cx *core.Scope) core.Node {
 					core.View{Style: core.Style{FlexGrow: 1}},
 					ui.Textf(func() string { return locales.StudioHistory(cx) + "   " + strconv.Itoa(len(p.game.Items())) }, 13, ui.Medium, mint),
 				}},
-				ui.Textf(func() string { return "◆   " + channel().title(cx) + "     /     " + guide().name }, 18, ui.Semibold, ivory),
-				core.Text{ContentFunc: func() string { return guide().line }, Style: core.Style{FontSize: 15, Color: ivory()}},
+				j.hotbar(cx), core.View{TestID: "radio-transmission", Style: core.Style{CornerRadius: 17, Gap: 12, Padding: core.All(18), BorderWidth: 1, BorderColor: core.RGB(0xa7936a), Background: core.RGBA(0x172e4b, .92)}, Children: []core.Node{
+					motion.Trim(),
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						return core.View{Style: core.Style{Direction: core.Row, Gap: 11, AlignItems: core.AlignCenter}, Children: []core.Node{motion.Portrait(channel().guide, 66), core.View{Style: core.Style{Gap: 3, FlexShrink: core.Shrink(1)}, Children: []core.Node{
+							ui.Textf(func() string { return channel().title(cx) }, 12, ui.Medium, mint), ui.Textf(func() string { return guide().name }, 18, ui.Semibold, amber),
+						}}}}
+					}),
+					core.Text{ContentFunc: func() string { return guide().line }, Style: core.Style{FontSize: 15, Color: ivory()}},
+				}},
 				core.Show{When: p.writing.Get, Then: j.scroll, Else: func(cx *core.Scope) core.Node {
 					return dialogueChoices("radio-choice-", guide, core.Style{Gap: 10})
 				}},

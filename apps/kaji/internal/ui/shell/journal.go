@@ -158,7 +158,7 @@ func (j *journey) ribbon(cx *core.Scope, phone bool) core.Node {
 	}
 	if phone {
 		return core.View{TestID: "campus-ribbon", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink, Gap: 8, Padding: core.Symmetric(5, 12), Background: ocean}, Children: []core.Node{
-			orb("radio-return", lucide.Radio, func() string { return locales.CampusField(cx) }, 36, false, func() { j.travel(state.NavHome); j.setJournal(false) }),
+			j.gearKey("gear-radio", 34), orb("radio-return", lucide.Radio, func() string { return locales.CampusField(cx) }, 36, false, func() { j.travel(state.NavHome); j.setJournal(false) }),
 			core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1), Gap: 2}, Children: []core.Node{
 				line(a.ActiveHostName, mint(), 12), line(func() string {
 					if d().nav == state.NavStudio || a.Shell.MoreOpen.Get() {
@@ -247,7 +247,7 @@ func (j *journey) ribbon(cx *core.Scope, phone bool) core.Node {
 				core.Show{When: func() bool { return j.bannerHeight() > 65 && cx.Env().Window().Width > 1040 }, Then: func(*core.Scope) core.Node {
 					return core.View{Style: core.Style{Background: veil, Padding: core.Symmetric(9, 14), CornerRadius: 22}, Children: []core.Node{line(j.progress, mint(), 12)}}
 				}},
-				badge("campus-explore", lucide.Compass, func() string { return locales.CampusReturn(cx) }, true, func() { j.here.Set(d().nav); j.speaking.Set(-1); j.setJournal(false) }),
+				j.gearKey("gear-desk", 34), badge("campus-explore", lucide.Compass, func() string { return locales.CampusReturn(cx) }, true, func() { j.here.Set(d().nav); j.speaking.Set(-1); j.setJournal(false) }),
 			}},
 			actions,
 		}},

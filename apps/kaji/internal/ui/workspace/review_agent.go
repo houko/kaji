@@ -21,7 +21,7 @@ func reviewRunBar(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return protocol.ReviewRun{}
 	}
-	openReviewer := ui.Button{
+	openReviewer := motion.Action{
 		TestID:   "review-open-reviewer",
 		TextFunc: func() string { return locales.ReviewOpenReviewer(cx) },
 		Icon:     lucide.Bot,
@@ -140,7 +140,7 @@ func reviewRunBar(cx *core.Scope, app *state.AppState) core.Node {
 						core.Show{
 							When: hasFindings,
 							Then: func(cx *core.Scope) core.Node {
-								return ui.Button{
+								return motion.Action{
 									TestID:   "review-open-diff",
 									TextFunc: func() string { return locales.ReviewOpenInDiff(cx) },
 									Icon:     lucide.FileDiff,
@@ -153,7 +153,7 @@ func reviewRunBar(cx *core.Scope, app *state.AppState) core.Node {
 						core.Show{
 							When: func() bool { r := run(); return hasFindings() && r.SentAt.IsZero() && !r.SendPending },
 							Then: func(cx *core.Scope) core.Node {
-								return ui.Button{
+								return motion.Action{
 									TestID:   "review-send",
 									TextFunc: func() string { return locales.ReviewSendToAgent(cx) },
 									Icon:     lucide.Send,

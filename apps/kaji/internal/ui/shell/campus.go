@@ -62,8 +62,9 @@ var (
 )
 
 type journey struct {
-	app *state.AppState
-	cx  *core.Scope
+	gear *equipment
+	app  *state.AppState
+	cx   *core.Scope
 	// The destination is independent of the operational panel. Walking around
 	// must never change the user's current checkout or create a workspace.
 	here         *core.Signal[state.NavSection]
@@ -76,7 +77,7 @@ type journey struct {
 }
 
 func newJourney(cx *core.Scope, app *state.AppState) *journey {
-	j := &journey{app: app, cx: cx, here: core.NewSignal(cx, app.ActiveNav.GetUntracked().Canonical()), speaking: core.NewSignal(cx, -1),
+	j := &journey{gear: newEquipment(cx), app: app, cx: cx, here: core.NewSignal(cx, app.ActiveNav.GetUntracked().Canonical()), speaking: core.NewSignal(cx, -1),
 		journal: core.NewSignal(cx, false), party: newParty(cx), startInTools: core.NewPersisted(cx, "kaji.campus.startInTools", false, core.PersistOptions{}),
 		visited: core.NewPersisted(cx, "kaji.campus.visited", []string(nil), core.PersistOptions{})}
 	j.journal.Set(j.startInTools.GetUntracked())
@@ -347,7 +348,7 @@ func (j *journey) world(cx *core.Scope, journal func(*core.Scope) core.Node) cor
 		}
 		f := studio.Floor{Room: room().room, Selected: j.speaking.Get(), Active: -1, Explore: true, Map: p.atlas.Get(), Jump: p.jump.Get(), Approach: p.approach.Get(), Closeup: j.speaking.Get() >= 0,
 			Star: !slices.Contains(p.stars.Get(), room().room), Spirit: len(p.stars.Get()) >= 7, Night: p.night.Get(),
-			Menu: p.atlas.Get() || j.speaking.Get() >= 0 || a.ImportSessionOpen.Get() || a.Bots.NewBotGroupOpen.Get() || a.Shell.PanePicker.Get() != "" || a.PairDialogOpen.Get() || a.CommandOpen.Get() || a.UsageOpen.Get() || a.NewWorkspaceOpen.Get() || a.Shell.OnboardingOpen.Get() || a.Bots.NewBotOpen.Get() || a.Shell.AddProjectOpen.Get() || a.RemoteDesktop.Open.Get()}
+			Menu: j.gear.open.Get() || p.atlas.Get() || j.speaking.Get() >= 0 || a.ImportSessionOpen.Get() || a.Bots.NewBotGroupOpen.Get() || a.Shell.PanePicker.Get() != "" || a.PairDialogOpen.Get() || a.CommandOpen.Get() || a.UsageOpen.Get() || a.NewWorkspaceOpen.Get() || a.Shell.OnboardingOpen.Get() || a.Bots.NewBotOpen.Get() || a.Shell.AddProjectOpen.Get() || a.RemoteDesktop.Open.Get()}
 		if f.Selected < 0 {
 			f.Selected = 0
 		}

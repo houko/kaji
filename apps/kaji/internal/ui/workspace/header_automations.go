@@ -47,7 +47,7 @@ func headerAutomations(cx *core.Scope, app *state.AppState) core.Node {
 						Style:     core.Style{Height: core.Pt(1), Margin: core.Symmetric(4, 0)},
 						StyleFunc: func() core.Style { return core.Style{Background: colors.Line()} },
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "ws-automations-open",
 						TextFunc: func() string { return locales.WorkspaceAutomationsOpen(cx) },
 						Icon:     lucide.ArrowRight,

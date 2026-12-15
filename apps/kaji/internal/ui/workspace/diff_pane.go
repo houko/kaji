@@ -228,7 +228,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 								OnChange: func(v bool) { _ = app.DiffReview.HideTests.Set(v) },
 								TextFunc: func() string { return locales.DiffHideTests(cx) },
 							},
-							ui.Button{
+							motion.Action{
 								TestID: "diff-toggle-unified",
 								TextFunc: func() string {
 									if app.DiffUnified.Get() {
@@ -248,7 +248,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 						// Shrinkable like the row above, so the actions wrap inside a narrow pane instead of running past its edge.
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						Children: []core.Node{
-							ui.Button{
+							motion.Action{
 								TestID:   "diff-stage-all",
 								TextFunc: func() string { return locales.DiffStageAll(cx) },
 								Variant:  ui.ButtonOutline,
@@ -261,7 +261,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 									runGitOp(func(ctx context.Context, cwd string) error { return cl.StageFiles(ctx, cwd, nil) }, locales.DiffStageAll(cx))
 								},
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "diff-unstage-all",
 								TextFunc: func() string { return locales.DiffUnstageAll(cx) },
 								Variant:  ui.ButtonOutline,
@@ -274,7 +274,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 									runGitOp(func(ctx context.Context, cwd string) error { return cl.UnstageFiles(ctx, cwd, nil) }, locales.DiffUnstageAll(cx))
 								},
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "btn-diff-add-comment",
 								TextFunc: func() string { return locales.DiffReviewComment(cx) },
 								Icon:     lucide.MessageSquarePlus,
@@ -356,14 +356,14 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 														},
 													},
 													ui.Text(cx.KeyLabel("mod+enter"), 11, ui.Regular, colors.Faint),
-													ui.Button{
+													motion.Action{
 														TestID:   "diff-comment-save",
 														TextFunc: func() string { return locales.ActionSave(cx) },
 														Variant:  ui.ButtonPrimary,
 														Size:     ui.SizeSmall,
 														OnPress:  saveNote,
 													},
-													ui.Button{
+													motion.Action{
 														TextFunc: func() string { return locales.ActionCancel(cx) },
 														Variant:  ui.ButtonGhost,
 														Size:     ui.SizeSmall,

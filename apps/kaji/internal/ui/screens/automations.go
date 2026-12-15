@@ -109,12 +109,12 @@ func projectsArchived(cx *core.Scope, app *state.AppState) core.Node {
 								TestID: "projects-archived",
 								Style:  core.Style{Width: core.Pct(100), MaxWidth: core.Pt(720)},
 								Children: []core.Node{
-									ui.FormSection{
+									motion.FormSection{
 										Children: []core.Node{
 											core.Each(archived.Get, func(w protocol.Workspace) string { return w.ID },
 												func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
 													id := item().ID
-													return ui.FormRow{
+													return motion.FormRow{
 														TestID:    "projects-archived-" + id,
 														TitleFunc: func() string { return item().Title },
 														DetailFunc: func() string {
@@ -131,14 +131,14 @@ func projectsArchived(cx *core.Scope, app *state.AppState) core.Node {
 														Control: core.View{
 															Style: core.Style{Direction: core.Row, Gap: 6},
 															Children: []core.Node{
-																ui.Button{
+																motion.Action{
 																	TestID:   "projects-archived-open-" + id,
 																	TextFunc: func() string { return locales.ShellOpen(cx) },
 																	Variant:  ui.ButtonGhost,
 																	Size:     ui.SizeSmall,
 																	OnPress:  func() { app.SelectWorkspace(id) },
 																},
-																ui.Button{
+																motion.Action{
 																	TestID:   "projects-archived-restore-" + id,
 																	TextFunc: func() string { return locales.ActionUnarchive(cx) },
 																	Icon:     lucide.RotateCcw,

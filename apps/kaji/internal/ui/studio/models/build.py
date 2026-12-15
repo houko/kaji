@@ -90,7 +90,7 @@ def joint(name, x, y, z):
     return node
 
 
-def export(name):
+def export(name, *, inventory=False):
     scene = root / (name + ".scene.yaml")
     scene.write_text(
         json.dumps(
@@ -103,7 +103,10 @@ def export(name):
     )
     dest = root / (name + ".glb")
     subprocess.run(["kiln", "export", str(scene), "-o", str(dest)], check=True)
-    (out / dest.name).write_bytes(dest.read_bytes())
+    if inventory:
+        render(name, dest, "-orbit", "19,13")
+    else:
+        (out / dest.name).write_bytes(dest.read_bytes())
     objects.clear()
 
 
@@ -683,3 +686,136 @@ for sign in [-1, 1]:
 part("gold", 0, 0.22, 0, 0.26, 0.075, 0.2)
 part("teal", 0, 0.28, 0, 0.096, 0.096, 0.096, rz=0.785)
 export("spirit")
+
+# The radio has no 3D renderer. Bake original portraits and equipment from
+# the same material library for both the phone and the desktop inventory.
+thumbnails = out.parent.parent / "motion" / "art"
+thumbnails.mkdir(exist_ok=True)
+
+
+def render(name, model, *camera, size="192x192"):
+    subprocess.run(
+        [
+            "kiln",
+            "render",
+            "-device",
+            "cpu",
+            "-transparent",
+            "-ss",
+            "2",
+            "-size",
+            size,
+            *camera,
+            "-o",
+            str(thumbnails / (name + ".png")),
+            str(model),
+        ],
+        check=True,
+    )
+
+
+for person in ["ceo", "mira", "ken", "luna", "pilot", "maker", "scout"]:
+    render(
+        person,
+        out / (person + ".glb"),
+        "-cam-pos",
+        "0.28,1.55,1.94",
+        "-look-at",
+        "0,1.49,0",
+    )
+
+for area in [
+    "archive",
+    "guild",
+    "product",
+    "plaza",
+    "relay",
+    "mill",
+    "atelier",
+    "observatory",
+]:
+    render(area, out / (area + ".glb"), "-orbit", "15,11", size="256x160")
+
+for mascot in ["star", "spirit"]:
+    render(mascot, out / (mascot + ".glb"), "-orbit", "-16,8")
+
+
+# Eight objects for the Atelier slots. Only the final transparent miniatures
+# ship with the radio. The source geometric models live in the temporary build.
+def book(color, x):
+    part("snow", x, 0, 0, 0.86, 1.02, 0.22)
+    for z in [-0.14, 0.14]:
+        part(color, x, 0, z, 0.96, 1.12, 0.064)
+    part("gold", x - 0.46, 0, 0, 0.09, 1.12, 0.34)
+    for y in [-0.43, 0.43]:
+        part("gold", x, y, 0.178, 0.92, 0.042, 0.036)
+    part("gold", x, 0, 0.183, 0.35, 0.35, 0.046, rz=math.pi / 4)
+    part("ice", x, 0, 0.224, 0.22, 0.22, 0.056, rz=math.pi / 4)
+
+
+book("teal", 0)
+export("pane-editor", inventory=True)
+book("red", -0.54)
+book("blue", 0.54)
+export("pane-diff", inventory=True)
+
+# The guild courier carries sealed letters.
+part("snow", 0, 0, 0, 1.6, 0.96, 0.19)
+for sign in [-1, 1]:
+    part("gold", sign * 0.4, 0.21, 0.105, 0.93, 0.064, 0.033, rz=sign * 0.53)
+    part("gold", sign * 0.4, -0.21, 0.105, 0.93, 0.064, 0.033, rz=-sign * 0.53)
+oval("red", 0, 0, 0.17, 0.42, 0.42, 0.16)
+part("gold", 0, 0, 0.26, 0.18, 0.18, 0.05, rz=0.785)
+export("pane-chat", inventory=True)
+
+# A glass computer terminal on brass feet.
+part("gold", 0, 0, 0, 1.52, 1.04, 0.23)
+part("ink", 0, 0, 0.12, 1.41, 0.93, 0.08)
+for sign in [-1, 1]:
+    part("jade", -0.31, sign * 0.12, 0.18, 0.36, 0.085, 0.05, rz=-sign * 0.72)
+    part("steel", sign * 0.42, -0.57, 0, 0.26, 0.17, 0.15)
+part("ice", 0.20, -0.19, 0.18, 0.52, 0.09, 0.05)
+export("pane-terminal", inventory=True)
+
+# A forked branch token, the world globe and a sealed script.
+for x, y, c in [(-0.38, -0.5, "gold"), (-0.38, 0.5, "jade"), (0.38, 0.5, "rose")]:
+    oval("gold", x, y, 0, 0.5, 0.5, 0.42)
+    oval(c, x, y, 0.1, 0.34, 0.34, 0.31)
+part("gold", -0.38, 0, 0, 0.081, 1, 0.16)
+part("gold", 0, 0, 0, 0.095, 1.2, 0.14, rz=-0.65)
+export("pane-git", inventory=True)
+
+oval("blue", 0, 0, 0, 1.17, 1.17, 1.17)
+for i in range(32):
+    a = i * math.tau / 32
+    part(
+        "gold",
+        0.64 * math.cos(a),
+        0.64 * math.sin(a),
+        0,
+        0.14,
+        0.06,
+        0.08,
+        rz=a + math.pi / 2,
+    )
+    part("ice", 0.59 * math.cos(a), 0, 0.59 * math.sin(a), 0.06, 0.04, 0.13, ry=-a)
+    part("ice", 0, 0.59 * math.cos(a), 0.59 * math.sin(a), 0.04, 0.06, 0.13, rx=a)
+part("gold", 0, -0.71, 0, 0.13, 0.18, 0.12)
+part("steel", 0, -0.82, 0, 0.72, 0.08, 0.26)
+export("pane-browser", inventory=True)
+
+part("stone", 0, 0, 0, 0.93, 1.05, 0.23)
+for sign in [-1, 1]:
+    oval("gold", 0, sign * 0.5, 0, 1.32, 0.22, 0.26)
+    part("red", sign * 0.24, 0, 0.14, 0.095, 0.95, 0.07)
+for i in range(3):
+    part("teal", 0, i * 0.16 - 0.16, 0.14, 0.26, 0.06, 0.04)
+export("pane-scripts", inventory=True)
+
+oval("snow", 0, 0, 0, 1.52, 1.18, 0.25)
+for i, c in enumerate(["red", "gold", "jade", "blue", "purple"]):
+    a = i * math.pi / 4
+    oval(c, 0.52 * math.cos(a), 0.42 * math.sin(a), 0.16, 0.26, 0.23, 0.14)
+part("teal", 0.15, -0.18, 0.24, 1.42, 0.088, 0.1, rz=0.7)
+oval("plum", 0.71, 0.31, 0.24, 0.37, 0.17, 0.17, rz=0.7)
+export("pane-design", inventory=True)

@@ -182,7 +182,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 		launchVal.Set(launchChat)
 	}
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "new-workspace-dialog",
 		Open:      app.NewWorkspaceOpen.Get,
 		TitleFunc: func() string { return locales.NewWorkspace(cx) },
@@ -209,7 +209,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 									// The local folder picker only names folders on this machine.
 									When: func() bool { return app.ActiveHostID.Get() == "local" },
 									Then: func(cx *core.Scope) core.Node {
-										return ui.Button{
+										return motion.Action{
 											TextFunc: func() string { return locales.WorkspaceMirrorBrowse(cx) },
 											Variant:  ui.ButtonOutline,
 											OnPress: func() {
@@ -232,12 +232,12 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 							PlaceholderFunc: func() string { return locales.NewWsTitlePlaceholder(cx) },
 							LabelFunc:       func() string { return locales.ProjectsName(cx) },
 						}),
-					ui.FormSection{
+					motion.FormSection{
 						Children: []core.Node{
-							ui.FormRow{
+							motion.FormRow{
 								TitleFunc:  func() string { return locales.NewWsWorktreeTitle(cx) },
 								DetailFunc: func() string { return locales.NewWsWorktreeDetail(cx) },
-								Control: ui.Switch{
+								Control: motion.Switch{
 									TestID:  "new-ws-worktree-switch",
 									Checked: useWorktree.Get,
 									OnChange: func(v bool) {
@@ -318,12 +318,12 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			ui.Button{
+			motion.Action{
 				TextFunc: func() string { return locales.ActionCancel(cx) },
 				Variant:  ui.ButtonSecondary,
 				OnPress:  func() { app.NewWorkspaceOpen.Set(false) },
 			},
-			ui.Button{
+			motion.Action{
 				TestID:        "new-ws-submit",
 				TextFunc:      func() string { return locales.ActionCreate(cx) },
 				Variant:       ui.ButtonPrimary,
@@ -386,7 +386,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 		app.AddHostOpen.Set(false)
 	}
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "add-host-dialog",
 		Open:      app.AddHostOpen.Get,
 		TitleFunc: func() string { return locales.HostAdd(cx) },
@@ -450,7 +450,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return cx.Env().CanScanCode() && method.Get() != state.HostTransportSSH },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Button{
+							return motion.Action{
 								TextFunc: func() string { return locales.SettingsPairingScan(cx) },
 								Icon:     lucide.QrCode,
 								Variant:  ui.ButtonOutline,
@@ -468,7 +468,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			ui.Button{
+			motion.Action{
 				TextFunc: func() string { return locales.ActionCancel(cx) },
 				Variant:  ui.ButtonSecondary,
 				OnPress: func() {
@@ -476,7 +476,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 					app.ResetSSHSetup()
 				},
 			},
-			ui.Button{
+			motion.Action{
 				TestID:   "add-host-submit",
 				TextFunc: func() string { return locales.HostAdd(cx) },
 				Variant:  ui.ButtonPrimary,
@@ -501,7 +501,7 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return png
 	}, nil)
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "pair-device-dialog",
 		Open:      app.PairDialogOpen.Get,
 		TitleFunc: func() string { return locales.HostPair(cx) },
@@ -552,7 +552,7 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			ui.Button{
+			motion.Action{
 				TextFunc: func() string { return locales.SettingsCopyLink(cx) },
 				Icon:     lucide.Copy,
 				Variant:  ui.ButtonSecondary,
@@ -563,7 +563,7 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 					}
 				},
 			},
-			ui.Button{
+			motion.Action{
 				TextFunc: func() string { return locales.ActionClose(cx) },
 				Variant:  ui.ButtonPrimary,
 				OnPress:  func() { app.PairDialogOpen.Set(false) },
@@ -592,7 +592,7 @@ func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
 			}()
 		}
 	}
-	folder := ui.AlertDialog{
+	folder := motion.AlertDialog{
 		TestID:          "archive-confirm-dialog",
 		Open:            func() bool { return app.ArchiveConfirmWS.Get() != nil && !isWorktree() },
 		TitleFunc:       func() string { return locales.ConfirmArchiveTitle(cx) },
@@ -617,7 +617,7 @@ func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 	}
-	return core.Group{folder, ui.AlertDialog{
+	return core.Group{folder, motion.AlertDialog{
 		TestID:          "archive-confirm-dialog",
 		Open:            isWorktree,
 		TitleFunc:       func() string { return locales.ConfirmArchiveTitle(cx) },

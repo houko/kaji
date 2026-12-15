@@ -213,7 +213,7 @@ func quoteSelectionButton(cx *core.Scope, app *state.AppState, agentID func() st
 					return core.Style{Top: core.Pt(top), Left: core.Pt(b.Origin.X)}
 				},
 				Children: []core.Node{
-					ui.Button{
+					motion.Action{
 						TestID:   "quote-selection",
 						TextFunc: func() string { return locales.ComposerQuote(cx) },
 						Icon:     lucide.TextQuote,

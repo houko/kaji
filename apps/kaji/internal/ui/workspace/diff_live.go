@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	uidiff "github.com/nsgo-dev/nsgo/ui/diff"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -152,7 +153,7 @@ func diffFileNotice(cx *core.Scope, file func() *protocol.CheckoutDiffFile, hook
 					core.Show{
 						When: func() bool { f := file(); return f != nil && f.Deferred && !f.Binary },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Button{
+							return motion.Action{
 								TestID:   "diff-file-load-" + core.Untracked(cx, file).Path,
 								TextFunc: func() string { return locales.DiffLoadDiff(cx) },
 								Variant:  ui.ButtonOutline,

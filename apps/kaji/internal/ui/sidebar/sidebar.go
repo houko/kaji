@@ -99,7 +99,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			}
 		},
 		Children: []core.Node{
-			sidebarHeader(cx, app, filterShown, v.OnDismiss, v.Compact),
+			motion.Sky(colors.Accent), sidebarHeader(cx, app, filterShown, v.OnDismiss, v.Compact),
 			projectHint(cx, app),
 			filterRow(cx, app, filterShown),
 			// The label the list is filtered by, clearable wherever the filter came from (the list's options, a chip on a row or the workspace header).
@@ -314,14 +314,14 @@ func emptyList(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Margin: core.Edges{Top: 4}},
 				Children: []core.Node{
-					ui.Button{
+					motion.Action{
 						TestID:   "sidebar-empty-new",
 						TextFunc: func() string { return locales.NewWorkspace(cx) },
 						Variant:  ui.ButtonSecondary,
 						Size:     ui.SizeSmall,
 						OnPress:  func() { app.Home.Show(true) },
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "sidebar-empty-demo",
 						TextFunc: func() string { return locales.WelcomeStartDemo(cx) },
 						Variant:  ui.ButtonOutline,
@@ -396,7 +396,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 		},
 		StyleFunc: func() core.Style {
 			border := core.Transparent
-			if isPicked() || isCursor() {
+			if isPicked() || isCursor() || isSelected() {
 				border = colors.Accent()
 			}
 			if isPicked() || isSelected() {

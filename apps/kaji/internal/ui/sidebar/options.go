@@ -149,7 +149,7 @@ func projectHint(cx *core.Scope, app *state.AppState) core.Node {
 					return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 				},
 				Children: []core.Node{
-					ui.Button{
+					motion.Action{
 						TestID:   "sidebar-project-hint-apply",
 						TextFunc: func() string { return locales.SidebarProjectHint(cx) },
 						Icon:     lucide.FolderGit2,

@@ -24,7 +24,7 @@ func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g galler
 			StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
 			Children: []core.Node{
 				core.View{Style: core.Style{MinWidth: core.Pt(0), FlexGrow: 1, FlexShrink: core.Shrink(1), Direction: core.Row}, Children: []core.Node{galleryMenu(cx, d, g)}},
-				ui.Button{TestID: "design-new", Icon: lucide.Plus, Variant: ui.ButtonGhost, Size: ui.SizeSmall, LabelFunc: func() string { return locales.DesignNew(cx) }, TextFunc: func() string {
+				motion.Action{TestID: "design-new", Icon: lucide.Plus, Variant: ui.ButtonGhost, Size: ui.SizeSmall, LabelFunc: func() string { return locales.DesignNew(cx) }, TextFunc: func() string {
 					if wide.Get() {
 						return locales.DesignNew(cx)
 					}
@@ -64,7 +64,7 @@ func preview(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g galler
 					return core.Text{TestID: "design-picker-ready", ContentFunc: func() string { return locales.DesignPick(cx) }, MaxLines: 1, Style: core.Style{FontSize: 12, FlexShrink: core.Shrink(1)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }}
 				}},
 
-				ui.Button{TestID: "design-implement", Size: ui.SizeSmall, Icon: lucide.ArrowUpRight, LabelFunc: func() string {
+				motion.Action{TestID: "design-implement", Size: ui.SizeSmall, Icon: lucide.ArrowUpRight, LabelFunc: func() string {
 					if app.NewDelivery(source, g.html.Get()).Submitted {
 						return locales.DeliveryReview(cx)
 					}

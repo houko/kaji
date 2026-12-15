@@ -123,7 +123,7 @@ func goalChip(cx *core.Scope, app *state.AppState, agentID func() string) core.N
 							core.Show{
 								When: func() bool { s := current().Status; return s == protocol.GoalActive || s == protocol.GoalUsageLimited },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Button{
+									return motion.Action{
 										TestID:   "goal-pause",
 										TextFunc: func() string { return locales.GoalPause(cx) },
 										Icon:     lucide.Pause,
@@ -133,7 +133,7 @@ func goalChip(cx *core.Scope, app *state.AppState, agentID func() string) core.N
 									}
 								},
 								Else: func(cx *core.Scope) core.Node {
-									return ui.Button{
+									return motion.Action{
 										TestID:   "goal-resume",
 										TextFunc: func() string { return locales.GoalResume(cx) },
 										Icon:     lucide.Play,

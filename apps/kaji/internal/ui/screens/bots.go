@@ -137,14 +137,14 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 							return core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 								Children: []core.Node{
-									ui.Button{
+									motion.Action{
 										TestID:   "bots-header-new-group-btn",
 										TextFunc: func() string { return locales.BotsNewGroup(cx) },
 										Variant:  ui.ButtonSecondary,
 										Size:     ui.SizeSmall,
 										OnPress:  func() { app.Bots.NewBotGroupOpen.Set(true) },
 									},
-									ui.Button{
+									motion.Action{
 										TestID:   "bots-header-new-btn",
 										TextFunc: func() string { return locales.BotsNewBot(cx) },
 										Variant:  ui.ButtonPrimary,
@@ -178,7 +178,7 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		})},
 		Children: []core.Node{
-			screenHeader(cx, app, lucide.Bot, botsPhoneTitle(cx, app, compact), headerTrailing),
+			screenHeader(cx, app, lucide.Crown, botsPhoneTitle(cx, app, compact), headerTrailing),
 			core.Show{
 				When: func() bool { return app.Bots.SelectedGroup() != nil },
 				Then: func(cx *core.Scope) core.Node { return botGroupScreen(cx, app, compact, confirms.group) },
@@ -235,7 +235,7 @@ func botsHubListScreen(cx *core.Scope, app *state.AppState) core.Node {
 												OnPress:   func(core.PressEvent) { app.Bots.SelectBot(item().ID) },
 												Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(10, 12), CornerRadius: 10, BorderWidth: 1, Gap: 10},
 												StyleFunc: func() core.Style {
-													return core.Style{Background: colors.Inset(), BorderColor: colors.Line(), Color: colors.Text()}
+													return core.Style{Background: colors.Inset(), BorderColor: colors.Border(), Color: colors.Text()}
 												},
 												Children: []core.Node{
 													core.View{
@@ -244,7 +244,7 @@ func botsHubListScreen(cx *core.Scope, app *state.AppState) core.Node {
 															core.View{
 																Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 																Children: []core.Node{
-																	ui.Icon(lucide.Bot, 15, colors.Accent),
+																	motion.Portrait([]string{"maker", "pilot", "scout"}[len(b0.Name)%3], 40),
 																	core.Text{ContentFunc: func() string { return item().Name }, MaxLines: 1, Style: core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold}},
 																	core.Show{
 																		When: func() bool { return item().IsPrimary },
@@ -348,7 +348,7 @@ func botsEmptyScreen(cx *core.Scope, app *state.AppState) core.Node {
 		TestID: "bots-empty-state",
 		Style:  core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(24), Gap: 12},
 		Children: []core.Node{
-			ui.Icon(lucide.Bot, 36, colors.Accent),
+			motion.Portrait("luna", 82),
 			core.Text{
 				ContentFunc: func() string { return locales.BotsEmptyTitle(cx) },
 				Style:       core.Style{FontSize: 20, FontWeight: core.FontWeightSemibold, TextAlign: core.TextAlignCenter},
@@ -362,13 +362,13 @@ func botsEmptyScreen(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 8},
 				Children: []core.Node{
-					ui.Button{
+					motion.Action{
 						TestID:   "bots-empty-new-btn",
 						TextFunc: func() string { return locales.BotsNewBot(cx) },
 						Variant:  ui.ButtonPrimary,
 						OnPress:  func() { app.Bots.OpenNewBot("templates") },
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "bots-empty-import-btn",
 						TextFunc: func() string { return locales.BotsModalTabImport(cx) },
 						Variant:  ui.ButtonSecondary,
@@ -447,7 +447,7 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[
 		TestID: "bot-workspace",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			ui.AlertDialog{
+			motion.AlertDialog{
 				TestID: "bot-delete-dialog",
 				Open:   func() bool { return confirmDeleteID.Get() != "" },
 				TitleFunc: func() string {
@@ -594,7 +594,7 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[
 											core.View{
 												Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 												Children: []core.Node{
-													ui.Button{
+													motion.Action{
 														TestID:   "bot-look-around-btn",
 														TextFunc: func() string { return locales.BotsLookAround(cx) },
 														Variant:  ui.ButtonSecondary,
@@ -610,7 +610,7 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[
 															}
 														},
 													},
-													ui.Button{
+													motion.Action{
 														TestID: "bot-pause-toggle-btn",
 														TextFunc: func() string {
 															if b := app.Bots.SelectedBot(); b != nil && b.Paused {
@@ -862,7 +862,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 															return ag != nil && (ag.Status == protocol.AgentStatusRunning || ag.Status == protocol.AgentStatusInitializing)
 														},
 														Then: func(cx *core.Scope) core.Node {
-															return ui.Button{
+															return motion.Action{
 																TestID:   "bot-home-stop-btn",
 																TextFunc: func() string { return locales.AgentStop(cx) },
 																Variant:  ui.ButtonSecondary,
@@ -911,7 +911,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 																			core.View{
 																				Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
 																				Children: []core.Node{
-																					ui.Button{
+																					motion.Action{
 																						TestID:   "bot-home-perm-allow-" + p0.ID,
 																						TextFunc: func() string { return locales.PermissionAllowOnce(cx) },
 																						Variant:  ui.ButtonPrimary,
@@ -922,7 +922,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 																							}
 																						},
 																					},
-																					ui.Button{
+																					motion.Action{
 																						TestID:   "bot-home-perm-always-" + p0.ID,
 																						TextFunc: func() string { return locales.PermissionAllowAlways(cx) },
 																						Variant:  ui.ButtonSecondary,
@@ -933,7 +933,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 																							}
 																						},
 																					},
-																					ui.Button{
+																					motion.Action{
 																						TestID:   "bot-home-perm-deny-" + p0.ID,
 																						TextFunc: func() string { return locales.PermissionDeny(cx) },
 																						Variant:  ui.ButtonGhost,
@@ -1064,7 +1064,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 											core.View{
 												Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 6},
 												Children: []core.Node{
-													ui.Button{
+													motion.Action{
 														TestID:   "bot-worker-toggle-btn",
 														Icon:     lucide.GitBranch,
 														TextFunc: func() string { return locales.BotsSpawnWorker(cx) },
@@ -1078,7 +1078,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 															return b != nil && b.HomeAgentID != ""
 														},
 														Then: func(cx *core.Scope) core.Node {
-															return ui.Button{
+															return motion.Action{
 																TestID:   "bot-chat-new-btn",
 																TextFunc: func() string { return locales.BotsNewChat(cx) },
 																Variant:  ui.ButtonGhost,
@@ -1089,7 +1089,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 													},
 												},
 											},
-											ui.Button{
+											motion.Action{
 												TestID:   "bot-chat-send-btn",
 												TextFunc: func() string { return locales.BotsSendChat(cx) },
 												Variant:  ui.ButtonPrimary,
@@ -1147,7 +1147,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 													},
 												},
 											},
-											ui.Button{
+											motion.Action{
 												TestID:   "bot-worker-spawn-btn",
 												TextFunc: func() string { return locales.BotsWorkerStart(cx) },
 												Variant:  ui.ButtonPrimary,
@@ -1290,14 +1290,14 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 													core.View{
 														Style: core.Style{Direction: core.Row, Gap: 6},
 														Children: []core.Node{
-															ui.Button{
+															motion.Action{
 																TestID:   "bot-suggestion-accept-" + sug.ID,
 																TextFunc: func() string { return locales.BotsSuggestionAccept(cx) },
 																Variant:  ui.ButtonPrimary,
 																Size:     ui.SizeSmall,
 																OnPress:  func() { app.Bots.AcceptSuggestion(sug.ID) },
 															},
-															ui.Button{
+															motion.Action{
 																TestID:   "bot-suggestion-dismiss-" + sug.ID,
 																TextFunc: func() string { return locales.BotsSuggestionDismiss(cx) },
 																Variant:  ui.ButtonGhost,
@@ -1386,7 +1386,7 @@ func botItemsTab(cx *core.Scope, app *state.AppState) core.Node {
 							}
 						},
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "bot-item-create-btn",
 						TextFunc: func() string { return locales.BotsCreateItemAdd(cx) },
 						Variant:  ui.ButtonPrimary,
@@ -1479,7 +1479,7 @@ func botItemCard(cx *core.Scope, app *state.AppState, item func() protocol.BotIt
 									}
 								},
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "bot-item-reassign-owner-" + it0.ID,
 								TextFunc: func() string { return locales.BotsReassignOwner(cx) },
 								Variant:  ui.ButtonGhost,
@@ -1489,7 +1489,7 @@ func botItemCard(cx *core.Scope, app *state.AppState, item func() protocol.BotIt
 							core.Show{
 								When: func() bool { return item().Status != protocol.BotItemClosed },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Button{
+									return motion.Action{
 										TestID:   "bot-item-close-" + it0.ID,
 										TextFunc: func() string { return locales.BotsCloseItem(cx) },
 										Variant:  ui.ButtonGhost,
@@ -1562,7 +1562,7 @@ func botItemCard(cx *core.Scope, app *state.AppState, item func() protocol.BotIt
 						Children: []core.Node{
 							core.Each(func() []string { return item().SuggestedReplies }, func(s string) string { return s },
 								func(cx *core.Scope, opt func() string, idx func() int) core.Node {
-									return ui.Button{
+									return motion.Action{
 										TestID:   fmt.Sprintf("bot-item-reply-chip-%s-%d", it0.ID, idx()),
 										TextFunc: opt,
 										Variant:  ui.ButtonSecondary,
@@ -1600,7 +1600,7 @@ func botItemCard(cx *core.Scope, app *state.AppState, item func() protocol.BotIt
 									},
 								},
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "bot-item-reply-send-" + it0.ID,
 								TextFunc: func() string { return locales.BotsSendReply(cx) },
 								Variant:  ui.ButtonPrimary,
@@ -1698,7 +1698,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
 						Children: []core.Node{
 							core.Text{ContentFunc: func() string { return locales.BotsSoulTitle(cx) }, Style: core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold}, StyleFunc: ui.Colored(colors.Text)},
-							ui.Button{
+							motion.Action{
 								TestID:   "bot-soul-save-btn",
 								TextFunc: func() string { return locales.ActionSave(cx) },
 								Variant:  ui.ButtonPrimary,
@@ -1732,7 +1732,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
 								Children: []core.Node{
-									ui.Button{
+									motion.Action{
 										TestID:   "bot-memory-upkeep-btn",
 										TextFunc: func() string { return locales.BotsMemoryUpkeep(cx) },
 										Variant:  ui.ButtonSecondary,
@@ -1750,7 +1750,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 											return s != nil && s.CanUndoMemory
 										},
 										Then: func(cx *core.Scope) core.Node {
-											return ui.Button{
+											return motion.Action{
 												TestID:   "bot-memory-undo-btn",
 												TextFunc: func() string { return locales.BotsMemoryUndo(cx) },
 												Variant:  ui.ButtonSecondary,
@@ -1763,7 +1763,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 											}
 										},
 									},
-									ui.Button{
+									motion.Action{
 										TestID:   "bot-memory-save-btn",
 										TextFunc: func() string { return locales.ActionSave(cx) },
 										Variant:  ui.ButtonPrimary,
@@ -1896,7 +1896,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{FlexShrink: core.NoShrink},
 								Children: []core.Node{
-									ui.Button{
+									motion.Action{
 										TestID:   "bot-topic-save-btn",
 										TextFunc: func() string { return locales.ActionSave(cx) },
 										Variant:  ui.ButtonSecondary,
@@ -2006,7 +2006,7 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{FlexShrink: core.NoShrink},
 								Children: []core.Node{
-									ui.Button{
+									motion.Action{
 										TestID:   "bot-skill-save-btn",
 										TextFunc: func() string { return locales.ActionSave(cx) },
 										Variant:  ui.ButtonSecondary,
@@ -2069,7 +2069,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 		Style:  core.Style{Gap: 20},
 		Children: []core.Node{
 			// Bot Settings (Identity, Provider, Model, Permissions, Look Around, Memory Upkeep)
-			ui.FormSection{
+			motion.FormSection{
 				TitleFunc: func() string { return locales.BotsProfileTitle(cx) },
 				Children: []core.Node{
 					core.View{
@@ -2101,7 +2101,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 									},
 								},
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "bot-edit-profile-save",
 								TextFunc: func() string { return locales.ActionSave(cx) },
 								Variant:  ui.ButtonSecondary,
@@ -2110,10 +2110,10 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					},
-					ui.FormRow{
+					motion.FormRow{
 						TitleFunc:  func() string { return locales.BotsPrimarySwitchLabel(cx) },
 						DetailFunc: func() string { return locales.BotsPrimarySwitchDetail(cx) },
-						Control: ui.Switch{
+						Control: motion.Switch{
 							TestID: "bot-primary-switch",
 							Checked: func() bool {
 								b := app.Bots.SelectedBot()
@@ -2132,7 +2132,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					},
-					ui.FormRow{
+					motion.FormRow{
 						TitleFunc: func() string { return locales.ComposerProvider(cx) },
 						Control: ui.Select[string]{
 							TestID: "bot-provider-select",
@@ -2173,7 +2173,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					},
-					ui.FormRow{
+					motion.FormRow{
 						TitleFunc: func() string { return locales.ComposerModel(cx) },
 						Control: ui.Select[string]{
 							TestID: "bot-model-select",
@@ -2215,7 +2215,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					},
-					ui.FormRow{
+					motion.FormRow{
 						TitleFunc: func() string { return locales.BotsPermissionMode(cx) },
 						Control: ui.Select[string]{
 							TestID: "bot-permission-select",
@@ -2241,7 +2241,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					},
-					ui.FormRow{
+					motion.FormRow{
 						TitleFunc: func() string { return locales.BotsLookAroundInterval(cx) },
 						Control: ui.Select[string]{
 							TestID: "bot-lookaround-select",
@@ -2274,7 +2274,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					},
-					ui.FormRow{
+					motion.FormRow{
 						TitleFunc: func() string { return locales.BotsMemoryUpkeepLabel(cx) },
 						Control: ui.Select[string]{
 							TestID: "bot-upkeep-select",
@@ -2329,7 +2329,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 									motion.Input{TestID: "bot-connector-target", Value: connTarget.Get, OnChange: connTarget.Set, PlaceholderFunc: func() string { return locales.BotsConnectorTargetPlaceholder(cx) }},
 								},
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "bot-connector-add-btn",
 								TextFunc: func() string { return locales.BotsConnectorAdd(cx) },
 								Variant:  ui.ButtonPrimary,
@@ -2365,14 +2365,14 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 											core.View{
 												Style: core.Style{Direction: core.Row, Gap: 6},
 												Children: []core.Node{
-													ui.Button{
+													motion.Action{
 														TestID:   "bot-secret-copy-btn",
 														TextFunc: func() string { return locales.BotsCopySecret(cx) },
 														Variant:  ui.ButtonSecondary,
 														Size:     ui.SizeSmall,
 														OnPress:  func() { cx.SetClipboard(app.Bots.RotatedWebhookSecret.GetUntracked()) },
 													},
-													ui.Button{
+													motion.Action{
 														TestID:   "bot-secret-dismiss-btn",
 														TextFunc: func() string { return locales.BotsDismissBanner(cx) },
 														Variant:  ui.ButtonGhost,
@@ -2427,7 +2427,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 													core.Show{
 														When: func() bool { return item().WebhookURL != "" },
 														Then: func(cx *core.Scope) core.Node {
-															return ui.Button{
+															return motion.Action{
 																TestID:   "bot-connector-rotate-" + c0.ID,
 																TextFunc: func() string { return locales.BotsConnectorRotateKey(cx) },
 																Variant:  ui.ButtonSecondary,
@@ -2439,7 +2439,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 															}
 														},
 													},
-													ui.Switch{
+													motion.Switch{
 														TestID:    "bot-connector-enabled-" + c0.ID,
 														LabelFunc: func() string { return strings.ToUpper(string(item().Kind)) + " " + locales.ProviderEnabled(cx) },
 														Checked:   connChecked,
@@ -2484,7 +2484,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 														Style:     core.Style{FontSize: 11.5, FontFamily: ui.Mono, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 														StyleFunc: ui.Colored(colors.Faint),
 													},
-													ui.Button{
+													motion.Action{
 														TestID:   "bot-connector-copy-url-" + c0.ID,
 														Icon:     lucide.Copy,
 														TextFunc: func() string { return locales.BotsCopyUrl(cx) },
@@ -2511,7 +2511,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
 						Children: []core.Node{
 							core.Text{ContentFunc: func() string { return locales.BotsWhoCanAskTitle(cx) }, Style: core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold}, StyleFunc: ui.Colored(colors.Text)},
-							ui.Button{
+							motion.Action{
 								TestID:   "bot-keep-only-me-btn",
 								TextFunc: func() string { return locales.BotsKeepOnlyMe(cx) },
 								Variant:  ui.ButtonSecondary,
@@ -2557,7 +2557,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{FlexShrink: core.NoShrink},
 								Children: []core.Node{
-									ui.Button{
+									motion.Action{
 										TestID:   "bot-access-add-btn",
 										TextFunc: func() string { return locales.BotsWhoCanAskAdd(cx) },
 										Variant:  ui.ButtonPrimary,

@@ -148,7 +148,7 @@ func agentMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return ""
 	}
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "agent-move-dialog",
 		Open:      func() bool { return mv.AgentID.Get() != "" },
 		TitleFunc: func() string { return locales.AgentMoveTitle(cx) },
@@ -175,12 +175,12 @@ func agentMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
 				When: func() bool { return move() == nil },
 				Then: func(cx *core.Scope) core.Node {
 					return core.Group{
-						ui.Button{
+						motion.Action{
 							TextFunc: func() string { return locales.ActionCancel(cx) },
 							Variant:  ui.ButtonSecondary,
 							OnPress:  mv.Close,
 						},
-						ui.Button{
+						motion.Action{
 							TestID: "agent-move-start",
 							TextFunc: func() string {
 								if mv.Mode.Get() == protocol.AgentMoveModeCopy {
@@ -206,7 +206,7 @@ func agentMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
 						core.Show{
 							When: func() bool { return m().Cancelable() },
 							Then: func(cx *core.Scope) core.Node {
-								return ui.Button{
+								return motion.Action{
 									TestID:   "agent-move-cancel",
 									TextFunc: func() string { return locales.AgentMoveCancel(cx) },
 									Variant:  ui.ButtonSecondary,
@@ -217,7 +217,7 @@ func agentMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
 						core.Show{
 							When: func() bool { p := m().Phase; return p == protocol.AgentMoveFailed || p == protocol.AgentMoveCanceled },
 							Then: func(cx *core.Scope) core.Node {
-								return ui.Button{
+								return motion.Action{
 									TestID:   "agent-move-retry",
 									TextFunc: func() string { return locales.AgentMoveRetry(cx) },
 									Variant:  ui.ButtonSecondary,
@@ -228,7 +228,7 @@ func agentMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
 						core.Show{
 							When: func() bool { return m().Phase == protocol.AgentMoveDone && m().Result != nil },
 							Then: func(cx *core.Scope) core.Node {
-								return ui.Button{
+								return motion.Action{
 									TestID:   "agent-move-open",
 									TextFunc: func() string { return locales.AgentMoveOpen(cx, m().HostName) },
 									Icon:     lucide.ExternalLink,
@@ -241,7 +241,7 @@ func agentMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
 								}
 							},
 						},
-						ui.Button{
+						motion.Action{
 							TestID:   "agent-move-close",
 							TextFunc: func() string { return locales.ActionClose(cx) },
 							Variant:  ui.ButtonPrimary,

@@ -130,7 +130,7 @@ func queueActions(cx *core.Scope, app *state.AppState, owner string, item func()
 	return core.View{
 		Style: core.Style{Direction: core.Row, Gap: 4, FlexShrink: core.NoShrink},
 		Children: []core.Node{
-			ui.Button{
+			motion.Action{
 				TestID: "queue-edit", Disabled: disabled,
 				TextFunc: func() string { return locales.QueueEdit(cx) },
 				Icon:     lucide.Pencil,
@@ -142,7 +142,7 @@ func queueActions(cx *core.Scope, app *state.AppState, owner string, item func()
 					}
 				},
 			},
-			ui.Button{
+			motion.Action{
 				TestID: "queue-promote", Disabled: disabled,
 				TextFunc: func() string {
 					if a := app.Agent(owner); a != nil && (a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing || a.ActiveTurnID != "") {

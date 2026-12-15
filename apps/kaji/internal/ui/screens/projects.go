@@ -88,7 +88,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		})},
 		Children: []core.Node{
-			screenHeader(cx, app, lucide.FolderGit2, func() string {
+			screenHeader(cx, app, lucide.BookOpen, func() string {
 				if p := selectedProj.Get(); p != nil && !listLevel() {
 					return p.Name
 				}
@@ -113,7 +113,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 						}},
 						core.Show{When: func() bool { return !isCompact.Get() }, Then: func(cx *core.Scope) core.Node {
 							return core.View{Style: core.Style{Direction: core.Row, Gap: 6}, Children: []core.Node{
-								ui.Button{
+								motion.Action{
 									TestID:   "projects-clone-toggle",
 									TextFunc: func() string { return locales.ProjectsCloneGitHub(cx) },
 									Icon:     lucide.GitBranch,
@@ -121,7 +121,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 									Size:     ui.SizeSmall,
 									OnPress:  func() { openAddProject(state.AddProjectClone) },
 								},
-								ui.Button{
+								motion.Action{
 									TestID:   "projects-add-btn",
 									TextFunc: func() string { return locales.ProjectsAdd(cx) },
 									Icon:     lucide.Plus,
@@ -163,14 +163,14 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 														Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(640), Gap: 16},
 														Children: []core.Node{
 															centeredEmpty(cx, lucide.FolderGit2, func() string { return locales.ProjectsEmpty(cx) },
-																ui.Button{
+																motion.Action{
 																	TestID:   "projects-empty-add",
 																	TextFunc: func() string { return locales.ProjectsAdd(cx) },
 																	Variant:  ui.ButtonGhost,
 																	OnPress:  func() { openAddProject(state.AddProjectFolder) },
 																}),
 															// Folders the user already ran agents in (Paseo project-suggestions in the projects empty state).
-															ui.FormSection{
+															motion.FormSection{
 																TitleFunc: func() string { return locales.ShellSuggested(cx) },
 																Children: []core.Node{
 																	core.View{Style: core.Style{Padding: core.All(10)}, Children: []core.Node{shellkit.SuggestionList(cx, app, nil)}},
@@ -230,13 +230,13 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 10), CornerRadius: 8},
 																			StyleFunc: func() core.Style {
 																				if sel() && !isCompact.Get() { // a phone list has no current row: the project opens in its place
-																					return core.Style{Background: colors.Now().Selection, Color: colors.Text()}
+																					return core.Style{Background: colors.Now().Selection, Color: colors.Accent(), BorderWidth: 1, BorderColor: colors.Accent()}
 																				}
 																				return core.Style{Color: colors.Muted()}
 																			},
 																			Children: []core.Node{
 																				core.View{
-																					Style: core.Style{Width: core.Pt(22), Height: core.Pt(22), CornerRadius: 5, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+																					Style: core.Style{Width: core.Pt(28), Height: core.Pt(28), BorderWidth: 1, BorderColor: motion.Gilt(), CornerRadius: 14, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 																					StyleFunc: func() core.Style {
 																						return core.Style{Background: theme.IdentityFill(theme.DeriveIdentityName(item().ID))}
 																					},
@@ -273,10 +273,10 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																core.View{
 																	Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(720), Gap: 20},
 																	Children: []core.Node{
-																		ui.FormSection{
+																		motion.FormSection{
 																			TitleFunc: func() string { return locales.ProjectsTitle(cx) },
 																			Children: []core.Node{
-																				ui.FormRow{
+																				motion.FormRow{
 																					TitleFunc: func() string { return locales.ProjectsName(cx) },
 																					Control: core.View{
 																						StyleFunc: fieldWidth(cx, 260),
@@ -285,7 +285,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																						},
 																					},
 																				},
-																				ui.FormRow{
+																				motion.FormRow{
 																					TitleFunc: func() string { return locales.ProjectsPath(cx) },
 																					DetailFunc: func() string {
 																						if p := selectedProj.Get(); p != nil {
@@ -294,7 +294,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																						return ""
 																					},
 																				},
-																				ui.FormRow{
+																				motion.FormRow{
 																					TitleFunc: func() string { return locales.ProjectsWorktreeSetup(cx) },
 																					Control: core.View{
 																						StyleFunc: fieldWidth(cx, 260),
@@ -303,7 +303,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																						},
 																					},
 																				},
-																				ui.FormRow{
+																				motion.FormRow{
 																					TitleFunc: func() string { return locales.ProjectsSharedPaths(cx) },
 																					Control: core.View{
 																						StyleFunc: fieldWidth(cx, 260),
@@ -312,7 +312,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																						},
 																					},
 																				},
-																				ui.FormRow{
+																				motion.FormRow{
 																					TitleFunc: func() string { return locales.ProjectsCleanup(cx) },
 																					Control: ui.Select[protocol.ProjectCleanupMode]{
 																						TestID:   "projects-cleanup-mode",
@@ -331,7 +331,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																						return core.Group(workspaceCleanupRuleRows(cx, "projects-cleanup", cleanupRulesDraft.Get, cleanupRulesDraft.Set, func(_ string, row core.Node) core.Node { return row }))
 																					},
 																				},
-																				ui.FormRow{
+																				motion.FormRow{
 																					TitleFunc: func() string { return locales.ProjectsShipMode(cx) },
 																					Control: ui.Select[protocol.ShipMode]{
 																						TestID:   "projects-ship-mode",
@@ -347,7 +347,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																				motion.Reveal{
 																					When: func() bool { return shipModeDraft.Get() == protocol.ShipCustom },
 																					Then: func(cx *core.Scope) core.Node {
-																						return ui.FormRow{
+																						return motion.FormRow{
 																							TitleFunc: func() string { return locales.ProjectsShipPrompt(cx) },
 																							Control: core.View{
 																								StyleFunc: fieldWidth(cx, 260),
@@ -363,7 +363,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																		core.View{
 																			Style: core.Style{Direction: core.Row, Gap: 8},
 																			Children: []core.Node{
-																				ui.Button{
+																				motion.Action{
 																					TextFunc: func() string { return locales.ActionSave(cx) },
 																					Variant:  ui.ButtonPrimary,
 																					OnPress: func() {
@@ -402,7 +402,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																						}()
 																					},
 																				},
-																				ui.Button{
+																				motion.Action{
 																					TextFunc: func() string { return locales.NewWorkspace(cx) },
 																					Variant:  ui.ButtonSecondary,
 																					OnPress: func() {
@@ -415,7 +415,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState) core.Node {
 																						}
 																					},
 																				},
-																				ui.Button{
+																				motion.Action{
 																					TextFunc: func() string { return locales.ProjectsRemove(cx) },
 																					Variant:  ui.ButtonOutline,
 																					OnPress: func() {

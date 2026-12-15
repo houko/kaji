@@ -76,11 +76,11 @@ func (j *journey) hud(cx *core.Scope, room func() location, cast func() []visito
 						}},
 					}},
 					core.View{Style: core.Style{Position: core.Absolute, Right: core.Pt(20), Top: core.Pt(22), Direction: core.Row, Gap: 12}, Children: []core.Node{
-						j.pendingReport(cx),
+						j.pendingReport(cx), j.gearKey("sky-pack", 42),
 						orb("campus-search", lucide.Search, func() string { return locales.SearchEverywhere(cx) }, 42, false, func() { j.app.CommandOpen.Set(true) }),
 						orb("campus-journal", lucide.Hammer, func() string { return locales.SkyTools(cx) }, 42, false, func() { j.desk(room().nav) }),
 					}},
-					motion.Button{TestID: "track-mission", LabelFunc: func() string { s, _ := j.contract(); return s }, OnPress: func(core.PressEvent) {
+					core.View{Style: core.Style{Position: core.Absolute, Right: core.Pt(20), Top: core.Pt(78)}, Children: []core.Node{j.hotbar(cx)}}, motion.Button{TestID: "track-mission", LabelFunc: func() string { s, _ := j.contract(); return s }, OnPress: func(core.PressEvent) {
 						_, dest := j.contract()
 						if room().nav == dest {
 							p.approach.Update(func(i int) int { return i + 1 })

@@ -185,7 +185,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 	actions = core.View{
 		Style: core.Style{Direction: core.Row, Gap: 6},
 		Children: []core.Node{
-			ui.Button{
+			motion.Action{
 				TestID:   "workflow-machine-sample-btn",
 				TextFunc: func() string { return locales.WorkflowsNewMachineSample(cx) },
 				Variant:  ui.ButtonOutline,
@@ -195,7 +195,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 					showEditor.Set(true)
 				},
 			},
-			ui.Button{
+			motion.Action{
 				TestID:   "workflow-gate-sample-btn",
 				TextFunc: func() string { return locales.WorkflowsNewGateSample(cx) },
 				Variant:  ui.ButtonOutline,
@@ -205,7 +205,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 					showEditor.Set(true)
 				},
 			},
-			ui.Button{
+			motion.Action{
 				TestID:   "workflow-new-btn",
 				TextFunc: func() string { return locales.WorkflowsNewSample(cx) },
 				Icon:     lucide.Plus,
@@ -236,7 +236,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 									motion.Reveal{
 										When: showEditor.Get,
 										Then: func(cx *core.Scope) core.Node {
-											return ui.FormSection{
+											return motion.FormSection{
 												TitleFunc: func() string { return locales.WorkflowsEditorTitle(cx) },
 												Children: []core.Node{
 													core.View{
@@ -261,13 +261,13 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 															core.View{
 																Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
 																Children: []core.Node{
-																	ui.Button{
+																	motion.Action{
 																		TextFunc: func() string { return locales.ActionCancel(cx) },
 																		Variant:  ui.ButtonGhost,
 																		Size:     ui.SizeSmall,
 																		OnPress:  func() { showEditor.Set(false) },
 																	},
-																	ui.Button{
+																	motion.Action{
 																		TestID:   "workflow-save-btn",
 																		TextFunc: func() string { return locales.WorkflowsSave(cx) },
 																		Icon:     lucide.Save,
@@ -285,7 +285,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 									},
 
 									// Saved Workflows List
-									ui.FormSection{
+									motion.FormSection{
 										TitleFunc: func() string { return locales.WorkflowsSaved(cx) },
 										Children: []core.Node{
 											core.Show{
@@ -295,7 +295,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 														Style: core.Style{Padding: core.All(20), AlignItems: core.AlignCenter, Gap: 8},
 														Children: []core.Node{
 															ui.Textf(func() string { return locales.WorkflowsEmpty(cx) }, 13, ui.Regular, colors.Muted),
-															ui.Button{
+															motion.Action{
 																TextFunc: func() string { return locales.WorkflowsNewSample(cx) },
 																Variant:  ui.ButtonSecondary,
 																Size:     ui.SizeSmall,
@@ -311,7 +311,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 													return core.Each(app.Workflows.Get, func(w protocol.WorkflowSpec) string { return w.ID },
 														func(cx *core.Scope, item func() protocol.WorkflowSpec, _ func() int) core.Node {
 															wf := item()
-															return ui.FormRow{
+															return motion.FormRow{
 																TitleFunc: func() string { return item().Name },
 																DetailFunc: func() string {
 																	w := item()
@@ -327,7 +327,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																Control: core.View{
 																	Style: core.Style{Direction: core.Row, Gap: 6},
 																	Children: []core.Node{
-																		ui.Button{
+																		motion.Action{
 																			TestID:   "wf-run-" + wf.ID,
 																			TextFunc: func() string { return locales.WorkflowsRunNow(cx) },
 																			Icon:     lucide.Play,
@@ -380,7 +380,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 									core.Show{
 										When: func() bool { return len(app.WorkflowRuns.Get()) > 0 },
 										Then: func(cx *core.Scope) core.Node {
-											return ui.FormSection{
+											return motion.FormSection{
 												TitleFunc: func() string { return locales.WorkflowsRunsTitle(cx) },
 												Children: []core.Node{
 													core.Each(app.WorkflowRuns.Get, func(r protocol.WorkflowRun) string { return r.ID },
@@ -415,7 +415,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																							return st == "running" || st == "waiting_gate"
 																						},
 																						Then: func(cx *core.Scope) core.Node {
-																							return ui.Button{
+																							return motion.Action{
 																								TextFunc: func() string { return locales.WorkflowsCancel(cx) },
 																								Variant:  ui.ButtonGhost,
 																								Size:     ui.SizeSmall,
@@ -488,7 +488,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																									case low != "reject" && low != "deny" && low != "cancel":
 																										variant = ui.ButtonPrimary
 																									}
-																									return ui.Button{
+																									return motion.Action{
 																										TestID:  "wf-gate-choice-" + low,
 																										Text:    choice.Label,
 																										Variant: variant,

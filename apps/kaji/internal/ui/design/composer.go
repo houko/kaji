@@ -67,7 +67,7 @@ func compose(cx *core.Scope, app *state.AppState, d *state.DesignDraft, source s
 					}),
 					core.View{Style: core.Style{FlexGrow: 1}},
 					core.Show{When: func() bool { return source != "" && wide.Get() }, Then: func(cx *core.Scope) core.Node { return agentIdentity(cx, app) }},
-					ui.Button{TestID: "design-submit", Icon: lucide.ArrowUp, Style: core.Style{CornerRadius: 10, Height: core.Pt(34)},
+					motion.Action{TestID: "design-submit", Icon: lucide.ArrowUp, Style: core.Style{CornerRadius: 10, Height: core.Pt(34)},
 						TextFunc: func() string {
 							if source != "" {
 								return locales.DesignRevise(cx)

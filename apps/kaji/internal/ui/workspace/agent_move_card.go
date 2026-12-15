@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -39,7 +40,7 @@ func agentMovedCard(cx *core.Scope, app *state.AppState, agentID string) core.No
 	host := func() string { _, _, h, _ := movedTo(); return h }
 	return agentMoveCardRow(cx, "agent-moved-banner", lucide.ArrowRightLeft, colors.Border,
 		func() string { return locales.AgentMovedBanner(cx, host()) },
-		ui.Button{
+		motion.Action{
 			TestID:   "agent-moved-open",
 			TextFunc: func() string { return locales.AgentMoveOpen(cx, host()) },
 			Icon:     lucide.ExternalLink,
@@ -74,14 +75,14 @@ func agentMoveProposalCard(cx *core.Scope, app *state.AppState, agentID string) 
 			}
 			return text
 		},
-		ui.Button{
+		motion.Action{
 			TestID:   "agent-move-proposal-dismiss",
 			TextFunc: func() string { return locales.AgentMoveProposalDismiss(cx) },
 			Variant:  ui.ButtonGhost,
 			Size:     ui.SizeSmall,
 			OnPress:  func() { app.AgentMove.DismissProposal(agentID) },
 		},
-		ui.Button{
+		motion.Action{
 			TestID:   "agent-move-proposal-review",
 			TextFunc: func() string { return locales.AgentMoveProposalReview(cx) },
 			Variant:  ui.ButtonPrimary,

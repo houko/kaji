@@ -208,7 +208,7 @@ func (f *triggerForm) triggerRows(app *state.AppState) map[string]func(cx *core.
 	}
 	return map[string]func(cx *core.Scope) core.Node{
 		"webhook": func(cx *core.Scope) core.Node {
-			return ui.FormRow{
+			return motion.FormRow{
 				TitleFunc: func() string { return locales.SchedulesWebhook(cx) },
 				Control: formControl(ui.Select[string]{
 					TestID: "sched-webhook",
@@ -227,20 +227,20 @@ func (f *triggerForm) triggerRows(app *state.AppState) map[string]func(cx *core.
 			}
 		},
 		"webhookEvents": func(cx *core.Scope) core.Node {
-			return ui.FormRow{
+			return motion.FormRow{
 				TitleFunc: func() string { return locales.SchedulesWebhookEvents(cx) },
 				Control:   formControl(motion.Input{TestID: "sched-webhook-events", Value: f.webhookEvents.Get, OnChange: f.webhookEvents.Set, Placeholder: "pull_request.opened, check_run.completed", LabelFunc: func() string { return locales.SchedulesWebhookEvents(cx) }}),
 			}
 		},
 		"webhookMaxRuns": func(cx *core.Scope) core.Node {
-			return ui.FormRow{
+			return motion.FormRow{
 				TitleFunc:  func() string { return locales.SchedulesWebhookMaxRuns(cx) },
 				DetailFunc: func() string { return locales.SchedulesWebhookMaxRunsDetail(cx) },
 				Control:    formControl(motion.Input{TestID: "sched-webhook-max-runs", Value: f.webhookMaxRuns.Get, OnChange: f.webhookMaxRuns.Set, Placeholder: "∞", LabelFunc: func() string { return locales.SchedulesWebhookMaxRuns(cx) }}),
 			}
 		},
 		"webhookURL": func(cx *core.Scope) core.Node {
-			return ui.FormRow{
+			return motion.FormRow{
 				TitleFunc: func() string { return locales.SchedulesWebhookURL(cx) },
 				DetailFunc: func() string {
 					switch ep := f.endpoint.Get(); {
@@ -256,7 +256,7 @@ func (f *triggerForm) triggerRows(app *state.AppState) map[string]func(cx *core.
 			}
 		},
 		"webhookSecret": func(cx *core.Scope) core.Node {
-			return ui.FormRow{
+			return motion.FormRow{
 				TitleFunc: func() string { return locales.SchedulesWebhookSecret(cx) },
 				DetailFunc: func() string {
 					switch ep := f.endpoint.Get(); {
@@ -280,7 +280,7 @@ func (f *triggerForm) triggerRows(app *state.AppState) map[string]func(cx *core.
 								return copyButton(cx, app, "sched-webhook-secret-copy", f.secret.GetUntracked)
 							},
 						},
-						ui.Button{
+						motion.Action{
 							TestID: "sched-webhook-secret-btn",
 							TextFunc: func() string {
 								if ep := f.endpoint.Get(); ep != nil && ep.SecretRevealed {
@@ -301,13 +301,13 @@ func (f *triggerForm) triggerRows(app *state.AppState) map[string]func(cx *core.
 			}
 		},
 		"prURL": func(cx *core.Scope) core.Node {
-			return ui.FormRow{
+			return motion.FormRow{
 				TitleFunc: func() string { return locales.SchedulesPRTrigger(cx) },
 				Control:   formControl(motion.Input{TestID: "sched-pr-url", Value: f.prURL.Get, OnChange: f.prURL.Set, Placeholder: "https://github.com/owner/repo/pull/1", LabelFunc: func() string { return locales.SchedulesPRTrigger(cx) }}),
 			}
 		},
 		"prChange": func(cx *core.Scope) core.Node {
-			return ui.FormRow{
+			return motion.FormRow{
 				TitleFunc: func() string { return locales.SchedulesPRChange(cx) },
 				Control: formControl(ui.Select[string]{
 					TestID: "sched-pr-change",

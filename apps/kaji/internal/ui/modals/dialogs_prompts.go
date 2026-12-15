@@ -49,7 +49,7 @@ func promptFormDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		app.Prompts.Submit(values.GetUntracked())
 	}
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "prompt-form-dialog",
 		Open:      func() bool { return form.Get() != nil },
 		StyleFunc: responsiveDialogStyle(cx, core.Pt(440), core.Pt(520)),
@@ -85,13 +85,13 @@ func promptFormDialog(cx *core.Scope, app *state.AppState) core.Node {
 			}),
 		},
 		Footer: []core.Node{
-			ui.Button{
+			motion.Action{
 				TextFunc: func() string { return locales.ActionCancel(cx) },
 				Variant:  ui.ButtonGhost,
 				Size:     ui.SizeSmall,
 				OnPress:  func() { form.Set(nil) },
 			},
-			ui.Button{
+			motion.Action{
 				TestID: "prompt-form-submit",
 				TextFunc: func() string {
 					if f := form.Get(); f != nil && f.Action == state.PromptRun {
@@ -118,9 +118,9 @@ func promptFieldControl(cx *core.Scope, f protocol.PromptField, value func() str
 	var control core.Node
 	switch f.EffectiveType() {
 	case protocol.PromptFieldBool:
-		return ui.FormSection{Children: []core.Node{ui.FormRow{
+		return motion.FormSection{Children: []core.Node{motion.FormRow{
 			Title: f.DisplayLabel(),
-			Control: ui.Switch{
+			Control: motion.Switch{
 				TestID:   testID,
 				Checked:  func() bool { b, _ := strconv.ParseBool(value()); return b },
 				OnChange: func(v bool) { set(strconv.FormatBool(v)) },
@@ -275,7 +275,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 	for _, v := range protocol.PromptVariables {
 		variables = append(variables, "{{"+v+"}}")
 	}
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "prompt-editor-dialog",
 		Open:      func() bool { return editor.Get() != nil },
 		StyleFunc: responsiveDialogStyle(cx, core.Pt(640), core.Pt(720)),
@@ -335,7 +335,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Margin: core.Edges{Top: 4}},
 							Children: []core.Node{
 								ui.Textf(func() string { return locales.SavedPromptFields(cx) }, 12.5, ui.Medium, colors.Text),
-								ui.Button{
+								motion.Action{
 									TestID:   "prompt-editor-add-field",
 									TextFunc: func() string { return locales.SavedPromptAddField(cx) },
 									Icon:     lucide.Plus,
@@ -432,11 +432,11 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							}
 						}),
-						ui.FormSection{
+						motion.FormSection{
 							TitleFunc:  func() string { return locales.SavedPromptRunSettings(cx) },
 							FooterFunc: func() string { return locales.SavedPromptRunSettingsDetail(cx) },
 							Children: []core.Node{
-								ui.FormRow{
+								motion.FormRow{
 									TitleFunc: func() string { return locales.ComposerProvider(cx) },
 									Control: ui.Select[string]{
 										TestID: "prompt-editor-provider",
@@ -466,7 +466,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 									When: func() bool { return providerEntry() != nil },
 									Then: func(cx *core.Scope) core.Node {
 										return core.Group{
-											ui.FormRow{
+											motion.FormRow{
 												TitleFunc: func() string { return locales.ComposerModel(cx) },
 												Control: ui.Select[string]{
 													Value: model.Get,
@@ -485,7 +485,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 													},
 												},
 											},
-											ui.FormRow{
+											motion.FormRow{
 												TitleFunc: func() string { return locales.ComposerMode(cx) },
 												Control: ui.Select[string]{
 													Value:    mode.Get,
@@ -504,7 +504,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 											core.Show{
 												When: func() bool { m := modelEntry(); return m != nil && len(m.ThinkingOptions) > 0 },
 												Then: func(cx *core.Scope) core.Node {
-													return ui.FormRow{
+													return motion.FormRow{
 														TitleFunc: func() string { return locales.ComposerThinking(cx) },
 														Control: ui.Select[string]{
 															Value:    thinking.Get,
@@ -543,13 +543,13 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			ui.Button{
+			motion.Action{
 				TextFunc: func() string { return locales.ActionCancel(cx) },
 				Variant:  ui.ButtonGhost,
 				Size:     ui.SizeSmall,
 				OnPress:  func() { editor.Set(nil) },
 			},
-			ui.Button{
+			motion.Action{
 				TestID:   "prompt-editor-save",
 				TextFunc: func() string { return locales.ActionSave(cx) },
 				Variant:  ui.ButtonPrimary,
@@ -583,7 +583,7 @@ func promptVariableChips(cx *core.Scope, variables []string) []core.Node {
 func promptDeleteDialog(cx *core.Scope, app *state.AppState) core.Node {
 	pending := app.Prompts.PendingDelete
 	reset := func() bool { sp := pending.Get(); return sp != nil && sp.ShadowsBuiltin() }
-	return ui.AlertDialog{
+	return motion.AlertDialog{
 		TestID: "prompt-delete-dialog",
 		Open:   func() bool { return pending.Get() != nil },
 		TitleFunc: func() string {

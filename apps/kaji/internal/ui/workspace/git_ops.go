@@ -477,8 +477,8 @@ func (g *gitOps) renameForm(cx *core.Scope) core.Node {
 						LabelFunc: func() string { return locales.GitRenameBranch(cx) },
 						Style:     core.Style{FlexGrow: 1, Height: core.Pt(28)},
 					},
-					ui.Button{TestID: "git-rename-branch-submit", TextFunc: func() string { return locales.ActionRename(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { g.renameBranch(cx) }},
-					ui.Button{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { g.showRename.Set(false) }},
+					motion.Action{TestID: "git-rename-branch-submit", TextFunc: func() string { return locales.ActionRename(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { g.renameBranch(cx) }},
+					motion.Action{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { g.showRename.Set(false) }},
 				},
 			}
 		},
@@ -583,7 +583,7 @@ func isFailedCheck(c protocol.CICheck) bool {
 func (g *gitOps) checkDetailsDialog(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	details := func() *protocol.CheckDetails { return g.checkDetails.Get() }
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "git-check-details-dialog",
 		Open:      g.checkOpen.Get,
 		TitleFunc: g.checkName.Get,
@@ -649,7 +649,7 @@ func (g *gitOps) checkDetailsDialog(cx *core.Scope) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			ui.Button{
+			motion.Action{
 				TestID:   "git-check-send-logs",
 				TextFunc: func() string { return locales.GitSendLogsToAgent(cx) },
 				Icon:     lucide.Bot,
@@ -670,7 +670,7 @@ func (g *gitOps) checkDetailsDialog(cx *core.Scope) core.Node {
 					g.app.SendRawPrompt(b.String())
 				},
 			},
-			ui.Button{
+			motion.Action{
 				TextFunc: func() string { return locales.GitOpenInBrowser(cx) },
 				Variant:  ui.ButtonOutline,
 				Disabled: func() bool { d := details(); return d == nil || d.URL == "" },
@@ -680,7 +680,7 @@ func (g *gitOps) checkDetailsDialog(cx *core.Scope) core.Node {
 					}
 				},
 			},
-			ui.Button{TextFunc: func() string { return locales.ActionClose(cx) }, Variant: ui.ButtonGhost, OnPress: func() { g.checkOpen.Set(false) }},
+			motion.Action{TextFunc: func() string { return locales.ActionClose(cx) }, Variant: ui.ButtonGhost, OnPress: func() { g.checkOpen.Set(false) }},
 		},
 	}
 }

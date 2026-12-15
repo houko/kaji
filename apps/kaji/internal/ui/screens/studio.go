@@ -276,7 +276,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	}
 	row := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 6}
 	small := func(id string, icon func() *core.SVG, title func() string, press func()) core.Node {
-		return ui.Button{TestID: id, Icon: icon, TextFunc: title, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: press}
+		return motion.Action{TestID: id, Icon: icon, TextFunc: title, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: press}
 	}
 	picker := func(id string, icon func() *core.SVG, label func() string, items []core.Node) core.Node {
 		open := core.NewSignal(cx, false)
@@ -350,7 +350,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			actions = append(actions, small("studio-stop", lucide.Square, func() string { return locales.StudioStop(cx) }, func() { app.Bots.StopAgent(m.ActiveID) }))
 		}
 		if m.Phase == "review" && it.Status == protocol.BotItemNeedsYou {
-			actions = append(actions, ui.Button{TestID: "studio-accept", Icon: lucide.CheckCheck, Size: ui.SizeSmall, TextFunc: func() string { return fmt.Sprintf("%s  +%d XP", locales.StudioAccept(cx), 100+len(m.Hires)*25) }, OnPress: func() { game.Accept(it) }})
+			actions = append(actions, motion.Action{TestID: "studio-accept", Icon: lucide.CheckCheck, Size: ui.SizeSmall, TextFunc: func() string { return fmt.Sprintf("%s  +%d XP", locales.StudioAccept(cx), 100+len(m.Hires)*25) }, OnPress: func() { game.Accept(it) }})
 		}
 		return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
 			core.View{Style: row, Children: team},
@@ -393,7 +393,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		}, 12, ui.Regular, colors.Muted),
 		motion.Input{TestID: "studio-brief", Value: brief.Get, OnChange: brief.Set, LabelFunc: func() string { return locales.StudioBrief(cx) }, PlaceholderFunc: func() string { return locales.StudioBrief(cx) }},
 		core.View{Style: row, Children: []core.Node{
-			ui.Button{TestID: "studio-assign", Icon: lucide.Send, Busy: game.Busy.Get, TextFunc: func() string { return locales.StudioAssign(cx) }, OnPress: dispatch,
+			motion.Action{TestID: "studio-assign", Icon: lucide.Send, Busy: game.Busy.Get, TextFunc: func() string { return locales.StudioAssign(cx) }, OnPress: dispatch,
 				Disabled: func() bool {
 					return !game.Ready.Get() || candidate().Paused || strings.TrimSpace(brief.Get()) == "" || find(baseID.Get()).Status == protocol.BotItemInProgress
 				}},

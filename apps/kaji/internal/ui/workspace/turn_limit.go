@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -139,7 +140,7 @@ func turnLimitCard(cx *core.Scope, app *state.AppState, agentID string) core.Nod
 				Children: []core.Node{
 					raiseLimitInput(cx, lim, value),
 					ui.Textf(func() string { return limitUnit(cx, lim) }, 12, ui.Regular, colors.Muted),
-					ui.Button{
+					motion.Action{
 						TestID:   "turn-limit-raise-save",
 						TextFunc: func() string { return locales.ActionSave(cx) },
 						Variant:  ui.ButtonSecondary,
@@ -147,7 +148,7 @@ func turnLimitCard(cx *core.Scope, app *state.AppState, agentID string) core.Nod
 						Disabled: func() bool { return value.Get() <= lim.Limit },
 						OnPress:  submit,
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "turn-limit-raise-cancel",
 						TextFunc: func() string { return locales.ActionCancel(cx) },
 						Variant:  ui.ButtonGhost,
@@ -161,14 +162,14 @@ func turnLimitCard(cx *core.Scope, app *state.AppState, agentID string) core.Nod
 			return core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap, Margin: core.Edges{Top: 2}},
 				Children: []core.Node{
-					ui.Button{
+					motion.Action{
 						TestID:   "turn-limit-raise",
 						TextFunc: func() string { return locales.TurnLimitRaise(cx) },
 						Variant:  ui.ButtonSecondary,
 						Size:     ui.SizeSmall,
 						OnPress:  func() { value.Set(suggestedLimit(lim)); raising.Set(true) },
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "turn-limit-continue",
 						TextFunc: func() string { return locales.TurnLimitContinueOnce(cx) },
 						Variant:  ui.ButtonOutline,

@@ -237,7 +237,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return out
 	}
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "arena-launcher-dialog",
 		Open:      app.ArenaLauncherOpen.Get,
 		TitleFunc: func() string { return locales.ArenaTitle(cx) },
@@ -311,7 +311,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
 								Children: []core.Node{
 									ui.Textf(func() string { return locales.ArenaLanesHeading(cx, fmt.Sprint(len(slots.Get())), "4") }, 12, ui.Medium, colors.Text),
-									ui.Button{
+									motion.Action{
 										TestID:   "btn-arena-add-slot",
 										TextFunc: func() string { return locales.ArenaAddSlot(cx) },
 										Icon:     lucide.Plus,
@@ -352,7 +352,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 											core.View{
 												Style: core.Style{Direction: core.Row, Gap: 4, FlexShrink: core.NoShrink},
 												Children: []core.Node{
-													ui.Button{
+													motion.Action{
 														TextFunc: func() string { return locales.ArenaSwitchProvider(cx) },
 														Variant:  ui.ButtonOutline,
 														Size:     ui.SizeSmall,
@@ -376,14 +376,14 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8, Margin: core.Edges{Top: 4}},
 						Children: []core.Node{
-							ui.Button{
+							motion.Action{
 								TestID:   "arena-launch-cancel",
 								TextFunc: func() string { return locales.ActionCancel(cx) },
 								Variant:  ui.ButtonGhost,
 								Size:     ui.SizeSmall,
 								OnPress:  func() { app.ArenaLauncherOpen.Set(false) },
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "arena-launch-submit",
 								TextFunc: func() string { return locales.ArenaLaunchBtn(cx) },
 								Icon:     lucide.GitFork,

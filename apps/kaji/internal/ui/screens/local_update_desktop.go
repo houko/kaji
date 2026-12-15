@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
 
@@ -52,14 +53,14 @@ func localUpdateRow(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return ""
 	}
-	return settingItem(cx, app, "about.local-update", ui.FormRow{
+	return settingItem(cx, app, "about.local-update", motion.FormRow{
 		TitleFunc:  func() string { return locales.LocalUpdate(cx) },
 		DetailFunc: detail,
 		Control: core.Dynamic(func(cx *core.Scope) core.Node {
 			v := u.View.Get()
 			var buttons []core.Node
 			add := func(id string, label func(*core.Scope) string, onPress func()) {
-				buttons = append(buttons, ui.Button{TestID: "local-update-" + id, TextFunc: func() string { return label(cx) }, Size: ui.SizeSmall, Variant: ui.ButtonOutline, Disabled: func() bool { return id != "cancel" && !app.LocalManaged() }, OnPress: onPress})
+				buttons = append(buttons, motion.Action{TestID: "local-update-" + id, TextFunc: func() string { return label(cx) }, Size: ui.SizeSmall, Variant: ui.ButtonOutline, Disabled: func() bool { return id != "cancel" && !app.LocalManaged() }, OnPress: onPress})
 			}
 			if v.Phase != "" {
 				add("cancel", locales.ActionCancel, u.Cancel)

@@ -3,7 +3,7 @@ package screens
 import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/nsgo-dev/nsgo/ui"
+
 	"github.com/yldm/kaji/apps/kaji/internal/state"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
@@ -17,7 +17,7 @@ func MoreScreen(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	open := func(nav state.NavSection) func() { return func() { sh.OpenMoreDestination(nav) } }
 	groups := []core.Node{
-		ui.FormSection{DividerInset: motion.FormDivider, Children: []core.Node{
+		motion.FormSection{DividerInset: motion.FormDivider, Children: []core.Node{
 			item("more-usage", lucide.Gauge, func() string { return locales.NavUsage(cx) }, func() { app.UsageOpen.Set(true) }),
 			item("more-remote-desktop", lucide.Monitor, func() string { return locales.NavRemoteDesktop(cx) }, app.RemoteDesktop.Show),
 			item("more-projects", lucide.FolderGit2, func() string { return locales.NavProjects(cx) }, open(state.NavProjects)),

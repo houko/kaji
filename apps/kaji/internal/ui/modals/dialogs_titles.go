@@ -5,13 +5,14 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
 
 // titleRegenerateDialog asks before Regenerate title replaces a title the user chose.
 func titleRegenerateDialog(cx *core.Scope, app *state.AppState) core.Node {
 	pending := app.Titles.Pending
-	return ui.AlertDialog{
+	return motion.AlertDialog{
 		TestID: "title-regenerate-dialog",
 		Open:   func() bool { return pending.Get() != nil },
 		TitleFunc: func() string {

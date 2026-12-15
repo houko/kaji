@@ -430,9 +430,9 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		return core.View{TestID: "campus-desk", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
 			j.companion(cx), j.ribbon(cx, false),
 			core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0), CornerRadius: 16, Overflow: core.Hidden, BorderWidth: 1, BorderColor: core.RGBA(0xffda8e, .58)}, StyleFunc: func() core.Style {
-				return core.Style{Margin: core.Edges{Left: j.guideWidth() + 6, Right: 6, Bottom: 6}, Background: colors.Surface()}
+				return core.Style{Margin: core.Edges{Left: j.guideWidth() + 6, Right: 6, Bottom: 6}, Background: colors.Background()}
 			}, Children: []core.Node{
-				core.Show{When: func() bool { return !isCompact.Get() }, Then: func(cx *core.Scope) core.Node { return sidebar.ToolStripe(cx, app) }},
+				motion.Sky(colors.Accent), core.Show{When: func() bool { return !isCompact.Get() }, Then: func(cx *core.Scope) core.Node { return sidebar.ToolStripe(cx, app) }},
 				// Wide pinned Left Sidebar; Settings has its own list of sections in its place, and goes back from its header.
 				core.Show{
 					When: sidebarShown.Get,
@@ -481,10 +481,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		StyleFunc: func() core.Style {
 			sa := cx.Env().SafeArea()
 			bottom := sa.Bottom
-			// The phone's tab bar keeps itself clear of the home indicator; only a page that hides the bar needs the inset.
-			if isCompact.Get() && !app.Shell.MobileBarHidden() {
-				bottom = 0
-			}
+			// The drawn radio controls stay above the home indicator.
 			if kb := cx.Env().KeyboardHeight(); kb > bottom {
 				bottom = kb
 			}
@@ -507,6 +504,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				Children: []core.Node{screens.RemoteControlNotice(cx, app), mainContent},
 			},
 
+			j.equipmentMenu(cx),
 			// Global modals, dialogs & Command Center
 			modals.Root{App: app, RunAction: dispatchAction},
 			// Usage shows as a dialog over whatever destination shows.

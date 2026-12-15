@@ -388,7 +388,7 @@ func SuggestionList(cx *core.Scope, app *state.AppState, onAdded func()) core.No
 					return core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
 						Children: []core.Node{
-							ui.Button{
+							motion.Action{
 								TestID: "suggestions-add",
 								TextFunc: func() string {
 									return locales.ShellAddSelected(cx, len(selectedPaths()))

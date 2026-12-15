@@ -68,7 +68,7 @@ func mobileHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneK
 					core.Show{
 						When: func() bool { return diffStat() != "" },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Button{
+							return motion.Action{
 								TestID:    "ws-mobile-review",
 								TextFunc:  diffStat,
 								LabelFunc: func() string { return locales.PaneDiff(cx) + " " + diffStat() },
@@ -79,7 +79,7 @@ func mobileHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneK
 							}
 						},
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "ws-mobile-design",
 						Icon:     lucide.PencilRuler,
 						TextFunc: func() string { return locales.PaneDesign(cx) },
@@ -178,7 +178,7 @@ func paneSheet(cx *core.Scope, app *state.AppState, shown func() bool, render fu
 		}
 	})
 	label := func() string { _, l := paneMeta(current.Get()); return l() }
-	return ui.Sheet{
+	return motion.Sheet{
 		TestID:    "pane-sheet",
 		Open:      shown,
 		LabelFunc: label,
@@ -191,7 +191,11 @@ func paneSheet(cx *core.Scope, app *state.AppState, shown func() bool, render fu
 					return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 				},
 				Children: []core.Node{
-					ui.Textf(label, 15, ui.Semibold, colors.Text),
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						icon, _ := paneMeta(current.Get())
+						return motion.Crest(icon, 30, func() bool { return true })
+					}),
+					ui.Textf(label, 15, ui.Semibold, colors.Accent),
 					core.View{Style: core.Style{FlexGrow: 1}},
 					motion.IconButton{
 						TestID:    "pane-sheet-close",

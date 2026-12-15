@@ -74,7 +74,7 @@ func diffApplyOrderButton(cx *core.Scope, app *state.AppState, files func() []pr
 			return app.DiffReview.Order.Get() == state.DiffOrderImportance && app.DiffReview.PendingOrder(files()) != nil
 		},
 		Then: func(cx *core.Scope) core.Node {
-			return ui.Button{
+			return motion.Action{
 				TestID:   "diff-apply-order",
 				TextFunc: func() string { return locales.DiffApplyFileOrder(cx) },
 				Icon:     lucide.ListOrdered,

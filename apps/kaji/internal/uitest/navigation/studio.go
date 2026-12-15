@@ -349,3 +349,81 @@ func CampusStars(t *testing.T) {
 	app.Press("id:travel-plaza")
 	app.WaitFor("id:campus >> text:/Pip joined/", 3*time.Second)
 }
+
+// CampusEquipment checks navigation from the world, the quick slots and the
+// compact radio against one host. Looking through equipment must never run work.
+func CampusEquipment(t *testing.T) {
+	app, daemon := fixture.StartTestApp(t, 1440, 960, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	host := fixture.DialTestDaemon(t, daemon)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	if _, err := host.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "Moonlight workshop", InitialAgent: &protocol.AgentConfig{Provider: "demo"}}); err != nil {
+		t.Fatal(err)
+	}
+	wait := func(id string) { t.Helper(); app.WaitFor("id:"+id, 8*time.Second) }
+	press := func(id string) { t.Helper(); wait(id); app.Press("id:" + id) }
+	shot := func(name string) { app.Advance(450 * time.Millisecond); app.Screenshot("equipment/" + name) }
+	closeMenu := func() { press("gear-close"); app.WaitForGone("id:gear-inventory", 4*time.Second) }
+	press("sky-pack")
+	for _, id := range []string{"plaza", "archive", "guild", "product", "atelier", "observatory", "mill", "relay"} {
+		wait("gear-" + id)
+	}
+	press("equip-archive")
+	shot("routes")
+	press("gear-page-1")
+	for _, k := range shellkit.WorkspacePanes {
+		wait("gear-pane-" + string(k))
+	}
+	press("equip-pane-chat")
+	shot("tools")
+	press("gear-page-2")
+	for _, sec := range state.SettingsSections {
+		if !app.Exists("id:gear-setting-" + sec.ID) {
+			t.Fatal("missing section", sec.ID)
+		}
+	}
+	press("equip-setting-general")
+	if app.Enabled("id:equip-setting-appearance") {
+		t.Fatal("fourth slot replaced equipment")
+	}
+	shot("settings")
+	closeMenu()
+	shot("quick")
+	press("slot-setting-general")
+	wait("settings-page-general")
+	shot("general")
+	press("gear-desk")
+	press("gear-setting-appearance")
+	wait("settings-page-appearance")
+	shot("appearance")
+	press("campus-explore")
+	press("slot-pane-chat")
+	wait("pane-chat")
+	shot("chat")
+	press("campus-explore")
+	press("slot-archive")
+	wait("screen-projects")
+	shot("archive")
+	press("campus-explore")
+	app.Resize(390, 844)
+	wait("field-radio")
+	shot("radio")
+	press("radio-pack")
+	shot("pack-phone")
+	press("equip-setting-general")
+	closeMenu()
+	app.WaitForGone("id:slot-setting-general", 3*time.Second)
+	press("radio-tools")
+	wait("tab-bar")
+	shot("channels")
+	fixture.PressMobileTab(app, 3)
+	wait("more-surface")
+	shot("links")
+	if app.Exists("id:campus-floor") || app.Exists("id:studio-gpu") {
+		t.Fatal("phone mounted a local world")
+	}
+	items, err := host.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
+	if err != nil || len(items) != 0 {
+		t.Fatal("navigation commissioned a team", err)
+	}
+}

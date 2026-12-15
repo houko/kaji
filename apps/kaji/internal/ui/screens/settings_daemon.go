@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/updater"
 	"github.com/yldm/kaji/apps/kaji/internal/localdaemon"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
@@ -57,15 +58,15 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 	busy := func() bool { return lc.Busy.Get() != "" }
 
 	rows := []core.Node{
-		settingItem(cx, app, "daemon.server-id", ui.FormRow{
+		settingItem(cx, app, "daemon.server-id", motion.FormRow{
 			TitleFunc: func() string { return locales.DaemonServerId(cx) },
 			Value:     func() string { return app.ServerInfo.Get().ServerID },
 		}),
-		settingItem(cx, app, "daemon.version", ui.FormRow{
+		settingItem(cx, app, "daemon.version", motion.FormRow{
 			TitleFunc: func() string { return locales.DaemonVersionLabel(cx) },
 			Value:     func() string { return app.ServerInfo.Get().Version },
 		}),
-		settingItem(cx, app, "daemon.host-machine", ui.FormRow{
+		settingItem(cx, app, "daemon.host-machine", motion.FormRow{
 			TitleFunc: func() string { return locales.DaemonHostMachine(cx) },
 			Value: func() string {
 				info := app.ServerInfo.Get()
@@ -75,7 +76,7 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 				return fmt.Sprintf("%s (%s/%s)", info.Hostname, info.OS, info.Arch)
 			},
 		}),
-		settingItem(cx, app, "daemon.status", ui.FormRow{
+		settingItem(cx, app, "daemon.status", motion.FormRow{
 			TitleFunc: func() string { return locales.DaemonStatus(cx) },
 			Value:     statusText,
 			TestID:    "settings-daemon-status",
@@ -85,7 +86,7 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return !stopped() },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Button{
+							return motion.Action{
 								TestID: "settings-daemon-restart",
 								TextFunc: func() string {
 									if lc.Busy.Get() == "restart" {
@@ -110,7 +111,7 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 							return false
 						},
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Button{
+							return motion.Action{
 								TestID: "settings-daemon-stop-start",
 								TextFunc: func() string {
 									if stopped() {
@@ -139,10 +140,10 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 		app.RefreshDaemonService()
 		rows = append(rows,
 			cliToolRow(cx, app),
-			settingItem(cx, app, "daemon.service", ui.FormRow{
+			settingItem(cx, app, "daemon.service", motion.FormRow{
 				TitleFunc:  func() string { return locales.DaemonRunAsService(cx) },
 				DetailFunc: func() string { return locales.DaemonRunAsServiceDetail(cx) },
-				Control: ui.Switch{
+				Control: motion.Switch{
 					TestID:    "settings-daemon-service",
 					Checked:   func() bool { return lc.Service.Get().Installed },
 					OnChange:  app.SetDaemonService,
@@ -152,20 +153,20 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			}),
-			settingItem(cx, app, "daemon.keep-running", ui.FormRow{
+			settingItem(cx, app, "daemon.keep-running", motion.FormRow{
 				TitleFunc:  func() string { return locales.DaemonKeepRunning(cx) },
 				DetailFunc: func() string { return locales.DaemonKeepRunningDetail(cx) },
-				Control: ui.Switch{
+				Control: motion.Switch{
 					TestID:   "settings-daemon-keep-running",
 					Checked:  lc.KeepRunning.Get,
 					OnChange: app.SetKeepDaemonRunning,
 					Disabled: func() bool { return !localdaemon.ManagedSupported() || !lc.ManageBuiltIn.Get() },
 				},
 			}),
-			settingItem(cx, app, "daemon.manage-built-in", ui.FormRow{
+			settingItem(cx, app, "daemon.manage-built-in", motion.FormRow{
 				TitleFunc:  func() string { return locales.DaemonManageBuiltIn(cx) },
 				DetailFunc: func() string { return locales.DaemonManageBuiltInDetail(cx) },
-				Control: ui.Switch{
+				Control: motion.Switch{
 					TestID:   "settings-daemon-manage",
 					Checked:  lc.ManageBuiltIn.Get,
 					OnChange: app.SetManageBuiltInDaemon,
@@ -177,19 +178,19 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 		rows = append(rows, daemonUpdateRows(cx, app)...)
 	}
 	rows = append(rows,
-		settingItem(cx, app, "daemon.resource-warnings", ui.FormRow{
+		settingItem(cx, app, "daemon.resource-warnings", motion.FormRow{
 			TitleFunc:  func() string { return locales.SettingsHostPressure(cx) },
 			DetailFunc: func() string { return locales.SettingsHostPressureDetail(cx) },
-			Control: ui.Switch{
+			Control: motion.Switch{
 				TestID:   "settings-host-pressure",
 				Checked:  func() bool { return app.DaemonConfig.Get().HostPressureWarnings },
 				OnChange: app.SetHostPressureWarnings,
 				Disabled: func() bool { return app.ConnStatus.Get() != "connected" },
 			},
 		}),
-		settingItem(cx, app, "daemon.logs", ui.FormRow{
+		settingItem(cx, app, "daemon.logs", motion.FormRow{
 			TitleFunc: func() string { return locales.DaemonLogs(cx) },
-			Control: ui.Button{
+			Control: motion.Action{
 				TestID:   "settings-daemon-logs",
 				TextFunc: func() string { return locales.DaemonViewLogs(cx) },
 				Icon:     lucide.ScrollText,
@@ -202,9 +203,9 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 		}),
-		settingItem(cx, app, "daemon.diagnostics", ui.FormRow{
+		settingItem(cx, app, "daemon.diagnostics", motion.FormRow{
 			TitleFunc: func() string { return locales.DiagnosticsTitle(cx) },
-			Control: ui.Button{
+			Control: motion.Action{
 				TestID:   "settings-open-diagnostics",
 				TextFunc: func() string { return locales.DiagnosticsOpen(cx) },
 				Icon:     lucide.Activity,
@@ -214,14 +215,14 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		}),
 	)
-	return ui.FormSection{TitleFunc: sectionTitle(cx, locales.SettingsDaemon), Children: rows}
+	return motion.FormSection{TitleFunc: sectionTitle(cx, locales.SettingsDaemon), Children: rows}
 }
 
 // cliToolRow installs the bundled kaji CLI into ~/.local/bin, as Paseo's desktop "Install CLI" integration does.
 func cliToolRow(cx *core.Scope, app *state.AppState) core.Node {
 	lc := app.Lifecycle
 	app.RefreshCLIStatus()
-	return settingItem(cx, app, "daemon.cli", ui.FormRow{
+	return settingItem(cx, app, "daemon.cli", motion.FormRow{
 		TitleFunc: func() string { return locales.CliToolTitle(cx) },
 		TestID:    "settings-cli-row",
 		DetailFunc: func() string {
@@ -235,7 +236,7 @@ func cliToolRow(cx *core.Scope, app *state.AppState) core.Node {
 				return locales.CliNotInstalled(cx)
 			}
 		},
-		Control: ui.Button{
+		Control: motion.Action{
 			TestID: "settings-cli-install",
 			TextFunc: func() string {
 				if lc.CLI.Get().Owned {
@@ -282,7 +283,7 @@ func updateModeRow(cx *core.Scope, app *state.AppState) core.Node {
 			return "notify"
 		}
 	}
-	return settingItem(cx, app, "updates.mode", ui.FormRow{
+	return settingItem(cx, app, "updates.mode", motion.FormRow{
 		TitleFunc: func() string { return locales.UpdateMode(cx) },
 		Disabled:  func() bool { return !selfUpdating(cx) },
 		Control: ui.Select[string]{
@@ -307,7 +308,7 @@ const updateChannelBeta = "beta"
 
 // updateChannelRow is Paseo's release channel: the stable releases, or beta ones too (updater.SetChannel). It applies only where this copy reads an appcast (updater.Capability.Channels), so an App Store copy, which looks the app up in the store, keeps it disabled. A phased rollout is the release's own (nsgo build's -phased-rollout), which automatic checks wait their turn for.
 func updateChannelRow(cx *core.Scope, app *state.AppState) core.Node {
-	return settingItem(cx, app, "updates.channel", ui.FormRow{
+	return settingItem(cx, app, "updates.channel", motion.FormRow{
 		TitleFunc: func() string { return locales.UpdateChannel(cx) },
 		Disabled:  func() bool { return !updater.CapabilityOf(cx).Channels },
 		Control: ui.Select[string]{

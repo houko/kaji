@@ -512,14 +512,14 @@ return 'design-mode-disabled';
 							},
 						},
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "browser-go-btn",
 						TextFunc: func() string { return locales.BrowserGo(cx) },
 						Variant:  ui.ButtonSecondary,
 						Size:     ui.SizeSmall,
 						OnPress:  func() { navigate(urlInput.GetUntracked()) },
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "btn-browser-design-mode",
 						TextFunc: func() string { return locales.BrowserDesignMode(cx) },
 						Icon:     lucide.Crosshair,
@@ -533,7 +533,7 @@ return 'design-mode-disabled';
 							return ok && t.ViewportW > 0 && t.ViewportH > 0
 						},
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Button{
+							return motion.Action{
 								TestID: "browser-viewport-reset",
 								TextFunc: func() string {
 									t, _ := activeTab()
@@ -601,7 +601,7 @@ return 'design-mode-disabled';
 										Then: func(cx *core.Scope) core.Node {
 											sc := item()
 											target := fmt.Sprintf("http://127.0.0.1:%d", sc.Port)
-											return ui.Button{
+											return motion.Action{
 												Text:    fmt.Sprintf("%s :%d", sc.Name, sc.Port),
 												Variant: ui.ButtonOutline,
 												Size:    ui.SizeSmall,
@@ -644,7 +644,7 @@ return 'design-mode-disabled';
 									core.View{
 										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 										Children: []core.Node{
-											ui.Button{
+											motion.Action{
 												TestID:   "btn-browser-design-pick",
 												TextFunc: func() string { return locales.BrowserDesignCaptureSample(cx) },
 												Icon:     lucide.Sparkles,
@@ -720,7 +720,7 @@ return 'design-mode-disabled';
 															},
 														},
 													},
-													ui.Button{
+													motion.Action{
 														TestID:   "btn-browser-design-send",
 														TextFunc: func() string { return locales.BrowserDesignSend(cx) },
 														Icon:     lucide.Send,
@@ -821,7 +821,7 @@ return 'design-mode-disabled';
 										Children: []core.Node{
 											ui.Icon(lucide.Terminal, 13, colors.Accent),
 											ui.Text(locales.BrowserDevtoolsTitle(cx), 11.5, ui.Semibold, colors.Text),
-											ui.Button{
+											motion.Action{
 												TextFunc: func() string { return locales.BrowserInspectDom(cx) },
 												Variant:  ui.ButtonGhost,
 												Size:     ui.SizeSmall,
@@ -829,7 +829,7 @@ return 'design-mode-disabled';
 													evalJS(`JSON.stringify({title: document.title, url: location.href, elements: document.querySelectorAll('*').length, headings: Array.from(document.querySelectorAll('h1,h2')).slice(0,5).map(e=>e.textContent.trim())})`)
 												},
 											},
-											ui.Button{
+											motion.Action{
 												TextFunc: func() string { return locales.BrowserListLinks(cx) },
 												Variant:  ui.ButtonGhost,
 												Size:     ui.SizeSmall,
@@ -839,7 +839,7 @@ return 'design-mode-disabled';
 											},
 										},
 									},
-									ui.Button{
+									motion.Action{
 										TextFunc: func() string { return locales.BrowserClearLogs(cx) },
 										Variant:  ui.ButtonGhost,
 										Size:     ui.SizeSmall,
@@ -897,7 +897,7 @@ return 'design-mode-disabled';
 											},
 										},
 									},
-									ui.Button{
+									motion.Action{
 										TestID:   "browser-devtools-run",
 										TextFunc: func() string { return locales.BrowserEvalBtn(cx) },
 										Variant:  ui.ButtonSecondary,

@@ -197,7 +197,7 @@ func terminalRenameDialog(cx *core.Scope, app *state.AppState, open *core.Signal
 		app.RenameTerminal(app.ActiveTerminalID.GetUntracked(), title)
 		open.Set(false)
 	}
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:       "terminal-rename-dialog",
 		Open:         open.Get,
 		TitleFunc:    func() string { return locales.TerminalRename(cx) },
@@ -219,12 +219,12 @@ func terminalRenameDialog(cx *core.Scope, app *state.AppState, open *core.Signal
 			},
 		},
 		Footer: []core.Node{
-			ui.Button{
+			motion.Action{
 				TextFunc: func() string { return locales.ActionCancel(cx) },
 				Variant:  ui.ButtonSecondary,
 				OnPress:  func() { open.Set(false) },
 			},
-			ui.Button{
+			motion.Action{
 				TestID:   "terminal-rename-submit",
 				TextFunc: func() string { return locales.TerminalRename(cx) },
 				Variant:  ui.ButtonPrimary,

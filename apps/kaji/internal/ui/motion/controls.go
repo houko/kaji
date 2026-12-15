@@ -72,6 +72,14 @@ func (b IconButton) Render(cx *core.Scope) core.Node {
 type FormRow ui.FormRow
 
 func (r FormRow) Render(cx *core.Scope) core.Node {
+	if r.Icon != nil && r.Leading == nil && r.Variant != ui.FormRowDanger {
+		size := r.TileSize
+		if size <= 0 {
+			size = 24
+		}
+		r.LeadingWidth = size
+		r.Leading = Crest(r.Icon, size, r.Checked)
+	}
 	return withFeedback(ui.FormRow(r).Render(cx))
 }
 
@@ -98,4 +106,48 @@ type Input ui.Input
 func (in Input) Render(cx *core.Scope) core.Node {
 	in.Style.Transition = Feedback
 	return ui.Input(in)
+}
+
+// Action keeps the standard busy, focus, label and keyboard semantics. Menu
+// triggers still use the toolkit's concrete button type for focus ownership.
+type Action ui.Button
+
+func (b Action) Render(cx *core.Scope) core.Node {
+	if b.Style.CornerRadius == 0 {
+		b.Style.CornerRadius = 18
+	}
+	if b.Variant == ui.ButtonPrimary {
+		b.TextStyle.FontWeight = core.FontWeightSemibold
+	}
+	b.Style.Transition = Feedback
+	return ui.Button(b)
+}
+
+// Switch uses the platform animation and reduced-motion preference with an
+// enamel slider. Retain the larger hit target on both mouse and touch.
+type Switch ui.Switch
+
+func (s Switch) Render(cx *core.Scope) core.Node {
+	look := ui.NewSwitchLook(cx, s.Checked, s.Size)
+	colors := ui.ColorsOf(cx)
+	return base.Switch{Ref: s.Ref, LabelledBy: s.LabelledBy, Invalid: s.Invalid, Disabled: s.Disabled, Checked: s.Checked, OnChange: s.OnChange, Label: s.Label, LabelFunc: s.LabelFunc, TestID: s.TestID,
+		Style: core.Style{Padding: core.All(8), Margin: core.All(-8)},
+		TrackStyleFunc: func() core.Style {
+			track := look.Track()
+			track.CornerRadius = 6
+			return track
+		},
+		ThumbStyleFunc: func() core.Style {
+			knob := look.Thumb()
+			knob.CornerRadius = 4
+			knob.BorderWidth = 1
+			knob.BorderColor = colors.Border()
+			if s.Checked() {
+				knob.Background = colors.OnAccent()
+			} else {
+				knob.Background = colors.Muted()
+			}
+			return knob
+		},
+	}
 }

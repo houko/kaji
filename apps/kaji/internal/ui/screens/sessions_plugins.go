@@ -146,7 +146,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 
 	toggleSwitch := func(cx *core.Scope, item func() protocol.PluginManifest) core.Node {
 		checked, pressed, failed := pressedSwitch(cx, func() bool { return item().Enabled })
-		return ui.Switch{
+		return motion.Switch{
 			TestID:  "plugin-toggle-" + item().ID,
 			Checked: checked,
 			OnChange: func(on bool) {
@@ -175,7 +175,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 		return core.Show{
 			When: func() bool { return len(items()) > 0 },
 			Then: func(cx *core.Scope) core.Node {
-				return ui.FormSection{
+				return motion.FormSection{
 					TestID:    testID,
 					TitleFunc: title,
 					Children: []core.Node{
@@ -232,7 +232,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 										},
 									})
 								}
-								return ui.FormRow{
+								return motion.FormRow{
 									TitleFunc: func() string { return item().Name + " v" + item().Version },
 									DetailFunc: func() string {
 										p := item()
@@ -257,7 +257,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 		TestID: "settings-plugins",
 		Style:  core.Style{Gap: 20},
 		Children: []core.Node{
-			ui.FormSection{
+			motion.FormSection{
 				TitleFunc: func() string { return locales.SettingsPluginInstall(cx) },
 				Children: []core.Node{
 					settingItem(cx, app, "plugins.install", core.View{
@@ -276,7 +276,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 									},
 								},
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "plugin-install-btn",
 								TextFunc: func() string { return locales.SettingsPluginInstall(cx) },
 								Variant:  ui.ButtonPrimary,
@@ -285,10 +285,10 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					}),
-					settingItem(cx, app, "plugins.enabled", ui.FormRow{
+					settingItem(cx, app, "plugins.enabled", motion.FormRow{
 						TitleFunc:  func() string { return locales.PluginsGlobalTitle(cx) },
 						DetailFunc: func() string { return locales.PluginsGlobalDetail(cx) },
-						Control: ui.Switch{
+						Control: motion.Switch{
 							TestID:    "plugin-global-switch",
 							LabelFunc: func() string { return locales.PluginsGlobalTitle(cx) },
 							Checked:   globalOn,
@@ -315,7 +315,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 					if p, ok := findPlugin(app, id); ok && len(p.Settings) > 0 {
 						return pluginSettingsForm(cx, app, id, func() { editingPluginID.Set("") })
 					}
-					return ui.FormSection{
+					return motion.FormSection{
 						TitleFunc: func() string { return locales.PluginsSettingsTitle(cx) + " · " + id },
 						Children: []core.Node{
 							core.View{
@@ -333,14 +333,14 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 											},
 										},
 									},
-									ui.Button{
+									motion.Action{
 										TestID:   "plugin-settings-save-btn",
 										TextFunc: func() string { return locales.ActionSave(cx) },
 										Variant:  ui.ButtonPrimary,
 										Size:     ui.SizeSmall,
 										OnPress:  savePluginSettings,
 									},
-									ui.Button{
+									motion.Action{
 										TextFunc: func() string { return locales.ActionCancel(cx) },
 										Variant:  ui.ButtonGhost,
 										Size:     ui.SizeSmall,

@@ -197,7 +197,7 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.Pul
 								{Value: protocol.PRReviewRequestChanges, Label: locales.GitPRReviewEventRequestChanges(cx)},
 							},
 						},
-						ui.Button{
+						motion.Action{
 							TestID:   "btn-pr-review-submit",
 							TextFunc: func() string { return locales.GitPRReviewSubmit(cx) },
 							Variant:  ui.ButtonPrimary,
@@ -220,7 +220,7 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.Pul
 		Children: []core.Node{
 			sectionTitle(func() string { return locales.GitPRActivity(cx) }),
 			core.View{Style: core.Style{FlexGrow: 1}},
-			ui.Button{
+			motion.Action{
 				TestID:   "btn-pr-review",
 				TextFunc: func() string { return locales.GitPRReview(cx) },
 				Icon:     lucide.ListChecks,
@@ -297,7 +297,7 @@ func prThreadsLink(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{
 		When: func() bool { return app.ReviewNotes.UnresolvedThreads() > 0 },
 		Then: func(cx *core.Scope) core.Node {
-			return ui.Button{
+			return motion.Action{
 				TestID:   "git-pr-threads-review",
 				TextFunc: func() string { return locales.GitPRThreadsUnresolved(cx, app.ReviewNotes.UnresolvedThreads()) },
 				Icon:     lucide.MessageSquareText,
@@ -327,7 +327,7 @@ func untrustedWorkspaceBanner(cx *core.Scope, app *state.AppState) core.Node {
 				}, 12, ui.Medium, colors.Text),
 			},
 		},
-		ui.Button{
+		motion.Action{
 			TestID:   "btn-trust-workspace",
 			TextFunc: func() string { return locales.WorkspaceTrustAction(cx) },
 			Icon:     lucide.ShieldCheck,

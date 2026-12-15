@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -167,7 +168,7 @@ func archivedBanner(cx *core.Scope, app *state.AppState) core.Node {
 				ui.Text(locales.ArchivedWorkspaceBanner(cx), 12, ui.Medium, colors.Text),
 			},
 		},
-		ui.Button{
+		motion.Action{
 			TestID:   "btn-unarchive-workspace",
 			TextFunc: func() string { return locales.ActionUnarchive(cx) },
 			Icon:     lucide.RotateCcw,

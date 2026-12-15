@@ -61,14 +61,14 @@ func planApprovalCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 			core.View{
 				Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
 				Children: []core.Node{
-					slotKeyed(cx, app, focused, "attention.deny", ui.Button{
+					slotKeyed(cx, app, focused, "attention.deny", motion.Action{
 						TestID:   "plan-revise-btn",
 						TextFunc: func() string { return locales.PlanReviseBtn(cx) },
 						Variant:  ui.ButtonOutline,
 						Size:     ui.SizeSmall,
 						OnPress:  func() { app.DenyCard(c) },
 					}),
-					slotKeyed(cx, app, focused, "attention.approve", ui.Button{
+					slotKeyed(cx, app, focused, "attention.approve", motion.Action{
 						TestID:   "plan-approve-btn",
 						TextFunc: func() string { return locales.PlanApproveBtn(cx) },
 						Icon:     lucide.Check,
@@ -233,7 +233,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 			core.View{
 				Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
 				Children: []core.Node{
-					slotKeyed(cx, app, focused, "attention.approve", ui.Button{
+					slotKeyed(cx, app, focused, "attention.approve", motion.Action{
 						TestID:   "question-submit-btn",
 						TextFunc: func() string { return locales.QuestionSubmit(cx) },
 						Icon:     lucide.Send,

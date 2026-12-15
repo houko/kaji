@@ -156,7 +156,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, do
 												},
 											}
 										}),
-									ui.Button{
+									motion.Action{
 										TestID:   "btn-new-terminal",
 										TextFunc: func() string { return locales.TerminalNew(cx) },
 										Icon:     lucide.Plus,
@@ -175,7 +175,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, do
 							core.Show{
 								When: func() bool { return app.ActiveTerminalID.Get() != "" && (isCompact == nil || !isCompact()) },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Button{
+									return motion.Action{
 										TestID: "btn-terminal-split",
 										Icon:   lucide.Columns2,
 										TextFunc: func() string {
@@ -309,7 +309,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, do
 										Children: []core.Node{
 											ui.Icon(lucide.Terminal, 24, colors.Muted),
 											ui.Textf(func() string { return locales.PaneTerminal(cx) }, 14, ui.Medium, colors.Text),
-											ui.Button{
+											motion.Action{
 												TestID:   "btn-start-terminal",
 												TextFunc: func() string { return locales.TerminalNew(cx) },
 												Icon:     lucide.Plus,
@@ -402,7 +402,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, do
 					btns := make([]core.Node, 0, len(keys))
 					for _, k := range keys {
 						item := k
-						btns = append(btns, ui.Button{
+						btns = append(btns, motion.Action{
 							Text:    item.label,
 							Variant: ui.ButtonSecondary,
 							Size:    ui.SizeSmall,

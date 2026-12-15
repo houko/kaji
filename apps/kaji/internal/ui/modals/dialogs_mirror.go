@@ -21,7 +21,7 @@ func workspaceMirrorDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return state.MirrorSource{}
 	}
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "workspace-mirror-dialog",
 		Open:      func() bool { return mr.Source.Get() != nil },
 		TitleFunc: func() string { return locales.WorkspaceMirrorTitle(cx) },
@@ -66,7 +66,7 @@ func workspaceMirrorDialog(cx *core.Scope, app *state.AppState) core.Node {
 										},
 									},
 								},
-								ui.Button{
+								motion.Action{
 									TestID:   "workspace-mirror-browse",
 									TextFunc: func() string { return locales.WorkspaceMirrorBrowse(cx) },
 									Variant:  ui.ButtonOutline,
@@ -152,12 +152,12 @@ func workspaceMirrorDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			ui.Button{
+			motion.Action{
 				TextFunc: func() string { return locales.ActionCancel(cx) },
 				Variant:  ui.ButtonSecondary,
 				OnPress:  mr.Close,
 			},
-			ui.Button{
+			motion.Action{
 				TestID:   "workspace-mirror-start",
 				TextFunc: func() string { return locales.WorkspaceMirrorStart(cx) },
 				Icon:     lucide.FolderSync,

@@ -365,13 +365,13 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 	formView := func(cx *core.Scope) core.Node {
 		rowNodes := map[string]func(cx *core.Scope) core.Node{
 			"name": func(cx *core.Scope) core.Node {
-				return ui.FormRow{
+				return motion.FormRow{
 					TitleFunc: func() string { return locales.ProjectsName(cx) },
 					Control:   formControl(motion.Input{TestID: "sched-name", Value: form.name.Get, OnChange: form.name.Set, PlaceholderFunc: func() string { return locales.SchedulesNamePlaceholder(cx) }, LabelFunc: func() string { return locales.ProjectsName(cx) }}),
 				}
 			},
 			"target": func(cx *core.Scope) core.Node {
-				return ui.FormRow{
+				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesTarget(cx) },
 					Control: formControl(ui.Select[string]{
 						TestID: "sched-target",
@@ -387,7 +387,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				}
 			},
 			"agent": func(cx *core.Scope) core.Node {
-				return ui.FormRow{
+				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesAgent(cx) },
 					Control: formControl(ui.Select[string]{
 						TestID: "sched-agent",
@@ -409,7 +409,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				}
 			},
 			"cadence": func(cx *core.Scope) core.Node {
-				return ui.FormRow{
+				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesCadence(cx) },
 					Control: formControl(ui.Select[string]{
 						TestID: "sched-cadence",
@@ -434,25 +434,25 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				}
 			},
 			"cron": func(cx *core.Scope) core.Node {
-				return ui.FormRow{
+				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesCron(cx) },
 					Control:   formControl(motion.Input{TestID: "sched-cron", Value: form.cron.Get, OnChange: form.cron.Set, Placeholder: "0 9 * * 1-5", LabelFunc: func() string { return locales.SchedulesCron(cx) }}),
 				}
 			},
 			"interval": func(cx *core.Scope) core.Node {
-				return ui.FormRow{
+				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesInterval(cx) },
 					Control:   formControl(motion.Input{TestID: "sched-interval", Value: form.interval.Get, OnChange: form.interval.Set, Placeholder: "30m", LabelFunc: func() string { return locales.SchedulesInterval(cx) }}),
 				}
 			},
 			"timezone": func(cx *core.Scope) core.Node {
-				return ui.FormRow{
+				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesTimezone(cx) },
 					Control:   formControl(motion.Input{TestID: "sched-timezone", Value: form.timezone.Get, OnChange: form.timezone.Set, Placeholder: time.Local.String(), LabelFunc: func() string { return locales.SchedulesTimezone(cx) }}),
 				}
 			},
 			"provider": func(cx *core.Scope) core.Node {
-				return ui.FormRow{
+				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesProvider(cx) },
 					Control: formControl(ui.Select[string]{
 						TestID: "sched-provider",
@@ -478,7 +478,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				}
 			},
 			"model": func(cx *core.Scope) core.Node {
-				return ui.FormRow{
+				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesModel(cx) },
 					Control: formControl(ui.Select[string]{
 						TestID: "sched-model",
@@ -502,7 +502,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				}
 			},
 			"mode": func(cx *core.Scope) core.Node {
-				return ui.FormRow{
+				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesMode(cx) },
 					Control: formControl(ui.Select[string]{
 						TestID: "sched-mode",
@@ -522,7 +522,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				}
 			},
 			"thinking": func(cx *core.Scope) core.Node {
-				return ui.FormRow{
+				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesThinking(cx) },
 					Control: formControl(ui.Select[string]{
 						TestID: "sched-thinking",
@@ -542,7 +542,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				}
 			},
 			"isolation": func(cx *core.Scope) core.Node {
-				return ui.FormRow{
+				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesRunIn(cx) },
 					Control: formControl(ui.Select[string]{
 						TestID: "sched-isolation",
@@ -559,9 +559,9 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				}
 			},
 			"archive": func(cx *core.Scope) core.Node {
-				return ui.FormRow{
+				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesArchiveOnFinish(cx) },
-					Control: ui.Switch{
+					Control: motion.Switch{
 						TestID:    "sched-archive",
 						Checked:   form.archive.Get,
 						OnChange:  form.archive.Set,
@@ -570,29 +570,29 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				}
 			},
 			"maxRuns": func(cx *core.Scope) core.Node {
-				return ui.FormRow{
+				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesMaxRuns(cx) },
 					Control:   formControl(motion.Input{TestID: "sched-max-runs", Value: form.maxRuns.Get, OnChange: form.maxRuns.Set, Placeholder: "∞", LabelFunc: func() string { return locales.SchedulesMaxRuns(cx) }}),
 				}
 			},
 			"preRun": func(cx *core.Scope) core.Node {
-				return ui.FormRow{
+				return motion.FormRow{
 					TitleFunc:  func() string { return locales.SchedulesPreRun(cx) },
 					DetailFunc: func() string { return locales.SchedulesPreRunDetail(cx) },
 					Control:    formControl(motion.Input{TestID: "sched-pre-run", Value: form.preRun.Get, OnChange: form.setPreRun, Placeholder: "./scripts/has-new-work.sh", LabelFunc: func() string { return locales.SchedulesPreRun(cx) }}),
 				}
 			},
 			"preRunTimeout": func(cx *core.Scope) core.Node {
-				return ui.FormRow{
+				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesPreRunTimeout(cx) },
 					Control:   formControl(motion.Input{TestID: "sched-pre-run-timeout", Value: form.preRunTimeout.Get, OnChange: form.preRunTimeout.Set, Placeholder: "2m", LabelFunc: func() string { return locales.SchedulesPreRunTimeout(cx) }}),
 				}
 			},
 			"silent": func(cx *core.Scope) core.Node {
-				return ui.FormRow{
+				return motion.FormRow{
 					TitleFunc:  func() string { return locales.SchedulesSilent(cx) },
 					DetailFunc: func() string { return locales.SchedulesSilentDetail(cx) },
-					Control: ui.Switch{
+					Control: motion.Switch{
 						TestID:    "sched-silent",
 						Checked:   form.silent.Get,
 						OnChange:  form.setSilent,
@@ -601,7 +601,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				}
 			},
 			"prompt": func(cx *core.Scope) core.Node {
-				return ui.FormRow{
+				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesPrompt(cx) },
 					Control:   formControl(motion.Input{TestID: "sched-prompt", Value: form.prompt.Get, OnChange: form.prompt.Set, Multiline: true, PlaceholderFunc: func() string { return locales.SchedulesPromptPlaceholder(cx) }, LabelFunc: func() string { return locales.SchedulesPrompt(cx) }}),
 				}
@@ -652,7 +652,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		for _, k := range rowOrder {
 			rows = append(rows, core.Show{When: func() bool { return slices.Contains(visibleRows(), k) }, Then: rowNodes[k]})
 		}
-		return ui.FormSection{
+		return motion.FormSection{
 			TitleFunc: func() string {
 				if form.editingID.Get() != "" {
 					return locales.SchedulesEdit(cx)
@@ -663,8 +663,8 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				core.View{
 					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8, Padding: core.All(12)},
 					Children: []core.Node{
-						ui.Button{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { showForm.Set(false) }},
-						ui.Button{
+						motion.Action{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { showForm.Set(false) }},
+						motion.Action{
 							TestID: "sched-create-submit",
 							TextFunc: func() string {
 								if form.editingID.Get() != "" {
@@ -682,7 +682,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		}
 	}
 
-	actions = ui.Button{
+	actions = motion.Action{
 		TestID:   "schedules-new-btn",
 		TextFunc: func() string { return locales.SchedulesCreate(cx) },
 		Icon:     lucide.Plus,
@@ -732,13 +732,13 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 													core.Show{
 														When: func() bool { return len(app.ScheduleRuns.Get()) > 0 },
 														Then: func(cx *core.Scope) core.Node {
-															return ui.FormSection{
+															return motion.FormSection{
 																TitleFunc: func() string { return locales.NavSessions(cx) },
 																Children: []core.Node{
 																	core.Each(app.ScheduleRuns.Get, func(r protocol.ScheduleRun) string { return r.ID },
 																		func(cx *core.Scope, rItem func() protocol.ScheduleRun, _ func() int) core.Node {
 																			// A run keeps its key while it moves from running to its outcome, so the row reads it reactively.
-																			return ui.FormRow{
+																			return motion.FormRow{
 																				Title: rItem().StartedAt.Local().Format("2006-01-02 15:04:05"),
 																				DetailFunc: func() string {
 																					r := rItem()
@@ -896,7 +896,7 @@ func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Sche
 					core.View{
 						Style: core.Style{Direction: core.Row, Gap: 6, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter},
 						Children: []core.Node{
-							ui.Button{
+							motion.Action{
 								TextFunc: func() string { return locales.NavSessions(cx) },
 								Icon:     lucide.ClockFading,
 								Variant:  ui.ButtonGhost,
@@ -909,14 +909,14 @@ func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Sche
 									return core.View{
 										Style: core.Style{Direction: core.Row, Gap: 6},
 										Children: []core.Node{
-											ui.Button{
+											motion.Action{
 												TextFunc: func() string { return locales.SchedulesRunNow(cx) },
 												Icon:     lucide.Play,
 												Variant:  ui.ButtonSecondary,
 												Size:     ui.SizeSmall,
 												OnPress:  func() { app.RunScheduleNow(item().ID) },
 											},
-											ui.Button{
+											motion.Action{
 												TestID: "schedule-pause-" + item().ID,
 												TextFunc: func() string {
 													if item().Paused {

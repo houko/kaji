@@ -85,7 +85,7 @@ func settingsDisclosure(cx *core.Scope, id string, icon func() *core.SVG, label 
 	title.Style.FlexShrink = core.Shrink(1)
 	title.Style.FlexGrow = 1
 	title.Style.MinWidth = core.Pt(0)
-	children := []core.Node{ui.Icon(icon, 16, colors.Muted), title}
+	children := []core.Node{motion.Crest(icon, 24, open), title}
 	if summary != nil {
 		children = append(children, ui.Textf(summary, 12, ui.Regular, colors.Muted))
 	}
@@ -130,7 +130,7 @@ func settingsGroupButton(cx *core.Scope, g state.SettingsGroup, expanded *core.S
 		return motion.Button{
 			TestID: id, LabelFunc: label, Expanded: open,
 			OnPress:  func(core.PressEvent) { toggle() },
-			Children: []core.Node{ui.FormRow{Icon: icon, TitleFunc: label, Control: settingsArrow(cx, open), MinHeight: 44}},
+			Children: []core.Node{motion.FormRow{Icon: icon, TitleFunc: label, Control: settingsArrow(cx, open), MinHeight: 44}},
 		}
 	}
 	btn := settingsDisclosure(cx, id, icon, label, open, toggle, nil)
@@ -178,7 +178,7 @@ func settingsPhoneGroups(cx *core.Scope, open func(id string)) []core.Node {
 			})
 		}
 	}
-	return []core.Node{ui.FormSection{DividerInset: motion.FormDivider, Children: common}, ui.FormSection{DividerInset: motion.FormDivider, Children: groups}, ui.FormSection{DividerInset: motion.FormDivider, Children: other}}
+	return []core.Node{motion.FormSection{DividerInset: motion.FormDivider, Children: common}, motion.FormSection{DividerInset: motion.FormDivider, Children: groups}, motion.FormSection{DividerInset: motion.FormDivider, Children: other}}
 }
 
 // SettingsScreen implements Paseo's canonical list+detail Settings shell, its sections under the groups of state.SettingsSections, then Plugins and About.
@@ -192,15 +192,15 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 			TestID:    "settings-nav-" + sec.ID,
 			LabelFunc: label,
 			OnPress:   func(core.PressEvent) { app.SettingsSection.Set(sec.ID) },
-			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 10), CornerRadius: 18},
+			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(5, 8), CornerRadius: 18},
 			StyleFunc: func() core.Style {
 				if app.SettingsSection.Get() == sec.ID {
-					return core.Style{Background: core.RGB(0x18314c), Color: core.RGB(0xffda8e)}
+					return core.Style{Background: core.RGB(0x1e505e), Color: motion.Gilt(), BorderWidth: 1, BorderColor: motion.Gilt()}
 				}
 				return core.Style{Color: colors.Text()}
 			},
 			Children: []core.Node{
-				ui.Icon(v.icon, 15, ui.Inherited),
+				motion.Crest(v.icon, 25, func() bool { return app.SettingsSection.Get() == sec.ID }),
 				core.Text{ContentFunc: label, Style: core.Style{FontSize: 13}},
 			},
 		}
@@ -282,7 +282,19 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 		pages = append(pages, core.Show{
 			When: func() bool { return app.SettingsSection.Get() == id },
 			Then: func(cx *core.Scope) core.Node {
-				return core.View{TestID: "settings-page-" + id, Style: core.Style{Gap: 20}, Children: []core.Node{render(cx, app)}}
+				return core.View{TestID: "settings-page-" + id, Style: core.Style{Gap: 16}, Children: []core.Node{
+					core.Show{When: func() bool { return !phone.Get() }, Then: func(cx *core.Scope) core.Node {
+						label, group, icon := SettingsSectionInfo(cx, sec)
+						return core.View{TestID: "sigil-" + id, Style: core.Style{Direction: core.Row, Gap: 12, AlignItems: core.AlignCenter}, Children: []core.Node{
+							motion.Crest(icon, 44, func() bool { return true }),
+							core.View{Style: core.Style{FlexGrow: 1, Gap: 2}, Children: []core.Node{
+								ui.Text(group, 11, ui.Medium, colors.Muted), ui.Text(label, 18, ui.Semibold, colors.Accent),
+							}},
+							ui.Text("✦", 20, ui.Semibold, colors.Accent),
+						}}
+					}},
+					render(cx, app),
+				}}
 			},
 		})
 	}
@@ -340,7 +352,10 @@ func SettingsScreen(cx *core.Scope, app *state.AppState) core.Node {
 										return core.Style{Background: theme.SidebarSurface(cx), BorderColors: core.EdgeColors{Right: colors.Line()}}
 									},
 									Children: []core.Node{
-										core.View{Style: core.Style{Padding: core.All(8), Gap: 2}, Children: navRows(false)},
+										core.View{Style: core.Style{Padding: core.All(9), Gap: 5}, Children: []core.Node{
+											core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(29), Top: core.Pt(23), Bottom: core.Pt(23), Width: core.Pt(1)}, StyleFunc: ui.Filled(colors.Border)},
+											core.Group(navRows(false)),
+										}},
 									},
 								}
 							},
@@ -457,10 +472,10 @@ func settingsOptions(cx *core.Scope, app *state.AppState, id string, icon func()
 
 func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Group{
-		ui.FormSection{
+		motion.FormSection{
 			TitleFunc: sectionTitle(cx, locales.SettingsGeneral),
 			Children: []core.Node{
-				settingItem(cx, app, "general.language", ui.FormRow{
+				settingItem(cx, app, "general.language", motion.FormRow{
 					TitleFunc: func() string { return locales.Language(cx) },
 					Control: ui.Select[string]{
 						TestID:   "settings-language-select",
@@ -474,17 +489,17 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				}),
-				settingItem(cx, app, "general.enter-to-send", ui.FormRow{
+				settingItem(cx, app, "general.enter-to-send", motion.FormRow{
 					TitleFunc:  func() string { return locales.SettingsEnterToSend(cx) },
 					DetailFunc: func() string { return locales.SettingsEnterToSendDetail(cx) },
-					Control: ui.Switch{
+					Control: motion.Switch{
 						Checked:  app.EnterToSend.Get,
 						OnChange: func(v bool) { _ = app.EnterToSend.Set(v) },
 					},
 				}),
 			},
 		},
-		ui.FormSection{
+		motion.FormSection{
 			Children: []core.Node{
 				settingsOptions(cx, app, "settings-automation", lucide.Workflow, locales.SettingsAgentAutomation,
 					[]string{"general.terminal-hooks", "general.usage-limit-auto-resume", "general.review-auto-send"},
@@ -493,10 +508,10 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 					},
 					func(cx *core.Scope) core.Node {
 						return core.Group{
-							settingItem(cx, app, "general.terminal-hooks", ui.FormRow{
+							settingItem(cx, app, "general.terminal-hooks", motion.FormRow{
 								TitleFunc:  func() string { return locales.SettingsTerminalHooks(cx) },
 								DetailFunc: func() string { return locales.SettingsTerminalHooksDetail(cx) },
-								Control: ui.Switch{
+								Control: motion.Switch{
 									TestID:  "settings-terminal-hooks-switch",
 									Checked: func() bool { return app.DaemonConfig.Get().EnableTerminalAgentHooks },
 									OnChange: func(v bool) {
@@ -507,10 +522,10 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 									},
 								},
 							}),
-							settingItem(cx, app, "general.usage-limit-auto-resume", ui.FormRow{
+							settingItem(cx, app, "general.usage-limit-auto-resume", motion.FormRow{
 								TitleFunc:  func() string { return locales.SettingsUsageLimitAutoResume(cx) },
 								DetailFunc: func() string { return locales.SettingsUsageLimitAutoResumeDetail(cx) },
-								Control: ui.Switch{
+								Control: motion.Switch{
 									TestID:  "settings-usage-limit-auto-resume-switch",
 									Checked: func() bool { return app.DaemonConfig.Get().UsageLimitAutoResume },
 									OnChange: func(v bool) {
@@ -521,10 +536,10 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 									},
 								},
 							}),
-							settingItem(cx, app, "general.review-auto-send", ui.FormRow{
+							settingItem(cx, app, "general.review-auto-send", motion.FormRow{
 								TitleFunc:  func() string { return locales.SettingsReviewAutoSend(cx) },
 								DetailFunc: func() string { return locales.SettingsReviewAutoSendDetail(cx) },
-								Control: ui.Switch{
+								Control: motion.Switch{
 									TestID:  "settings-review-auto-send-switch",
 									Checked: func() bool { return app.DaemonConfig.Get().Review.AutoSend },
 									OnChange: func(v bool) {
@@ -544,10 +559,10 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 					},
 					func(cx *core.Scope) core.Node {
 						return core.Group{
-							settingItem(cx, app, "general.browser-tools", ui.FormRow{
+							settingItem(cx, app, "general.browser-tools", motion.FormRow{
 								TitleFunc:  func() string { return locales.SettingsBrowserTools(cx) },
 								DetailFunc: func() string { return locales.SettingsBrowserToolsDetail(cx) },
-								Control: ui.Switch{
+								Control: motion.Switch{
 									TestID:  "settings-browser-tools-switch",
 									Checked: func() bool { return app.DaemonConfig.Get().BrowserTools },
 									OnChange: func(v bool) {
@@ -563,17 +578,17 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 					}),
 			},
 		},
-		ui.FormSection{
+		motion.FormSection{
 			TitleFunc: func() string { return locales.SettingsUpdatesTitle(cx) },
 			Children: []core.Node{
-				settingItem(cx, app, "updates.check", ui.FormRow{
+				settingItem(cx, app, "updates.check", motion.FormRow{
 					TitleFunc: func() string {
 						if app.LocalRevision() != "" {
 							return "Kaji · " + appVersion(cx, app)
 						}
 						return locales.SettingsUpToDate(cx)
 					},
-					Control: ui.Button{
+					Control: motion.Action{
 						TestID:   "settings-check-updates",
 						TextFunc: func() string { return locales.SettingsCheckUpdates(cx) },
 						Icon:     lucide.RefreshCw,
@@ -592,17 +607,17 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 // settingsAbout is Settings → About: the app's version, what changed, the welcome tour and the open-source licenses of what the app is built from.
 func settingsAbout(cx *core.Scope, app *state.AppState) core.Node {
 	noticesOpen := core.NewSignal(cx, false)
-	return core.Group{ui.FormSection{
+	return core.Group{motion.FormSection{
 		TitleFunc: func() string { return locales.ShellAboutKaji(cx) },
 		Children: []core.Node{
-			settingItem(cx, app, "about.version", ui.FormRow{
+			settingItem(cx, app, "about.version", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsVersion(cx) },
 				Value:     func() string { return appVersion(cx, app) },
 			}),
 			localUpdateRow(cx, app),
-			settingItem(cx, app, "about.whats-new", ui.FormRow{
+			settingItem(cx, app, "about.whats-new", motion.FormRow{
 				TitleFunc: func() string { return locales.ShellWhatsNew(cx) },
-				Control: ui.Button{
+				Control: motion.Action{
 					TestID:   "settings-whats-new",
 					TextFunc: func() string { return locales.ShellOpen(cx) },
 					Variant:  ui.ButtonOutline,
@@ -610,9 +625,9 @@ func settingsAbout(cx *core.Scope, app *state.AppState) core.Node {
 					OnPress:  func() { app.Shell.ChangelogOpen.Set(true) },
 				},
 			}),
-			settingItem(cx, app, "about.onboarding", ui.FormRow{
+			settingItem(cx, app, "about.onboarding", motion.FormRow{
 				TitleFunc: func() string { return locales.ShellOnboardWelcome(cx) },
-				Control: ui.Button{
+				Control: motion.Action{
 					TestID:   "settings-onboarding",
 					TextFunc: func() string { return locales.ShellOpen(cx) },
 					Variant:  ui.ButtonOutline,
@@ -627,9 +642,9 @@ func settingsAbout(cx *core.Scope, app *state.AppState) core.Node {
 			core.Show{
 				When: func() bool { return core.ThirdPartyNotices() != "" },
 				Then: func(cx *core.Scope) core.Node {
-					return settingItem(cx, app, "about.licenses", ui.FormRow{
+					return settingItem(cx, app, "about.licenses", motion.FormRow{
 						TitleFunc: func() string { return locales.SettingsLicenses(cx) },
-						Control: ui.Button{
+						Control: motion.Action{
 							TestID:   "settings-licenses",
 							TextFunc: func() string { return locales.ShellOpen(cx) },
 							Variant:  ui.ButtonOutline,
@@ -640,7 +655,7 @@ func settingsAbout(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 		},
-	}, ui.Dialog{
+	}, motion.Dialog{
 		TestID:       "settings-licenses-dialog",
 		Open:         noticesOpen.Get,
 		OnOpenChange: func(open bool, _ base.Reason) { noticesOpen.Set(open) },
@@ -677,7 +692,7 @@ func appVersion(cx *core.Scope, app *state.AppState) string {
 
 // settingsAppearance is Settings → Appearance: theme, sizes and the workspace tab row, the color themes, and how the chat shows an agent's work.
 func settingsAppearance(cx *core.Scope, app *state.AppState) core.Node {
-	return core.Group{settingsAppearanceForm(cx, app), ui.FormSection{
+	return core.Group{settingsAppearanceForm(cx, app), motion.FormSection{
 		TitleFunc: func() string { return locales.ShellThemes(cx) },
 		Children: []core.Node{
 			settingItem(cx, app, "appearance.color-theme", core.View{Style: core.Style{Padding: core.All(12)}, Children: []core.Node{shellkit.ThemePicker(cx, app)}}),
@@ -686,10 +701,10 @@ func settingsAppearance(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
-	return ui.FormSection{
+	return motion.FormSection{
 		TitleFunc: sectionTitle(cx, locales.SettingsAppearance),
 		Children: []core.Node{
-			settingItem(cx, app, "appearance.theme", ui.FormRow{
+			settingItem(cx, app, "appearance.theme", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsTheme(cx) },
 				Control: ui.Select[string]{
 					TestID: "settings-theme-select",
@@ -710,7 +725,7 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 			core.Show{
 				When: func() bool { return len(theme.PluginThemeChoices(app.Plugins.Get())) > 0 },
 				Then: func(cx *core.Scope) core.Node {
-					return settingItem(cx, app, "appearance.plugin-theme", ui.FormRow{
+					return settingItem(cx, app, "appearance.plugin-theme", motion.FormRow{
 						TitleFunc: func() string { return locales.PluginsColorTheme(cx) },
 						Control: ui.Select[string]{
 							TestID:   "settings-plugin-theme-select",
@@ -727,7 +742,7 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 					})
 				},
 			},
-			settingItem(cx, app, "appearance.interface-size", ui.FormRow{
+			settingItem(cx, app, "appearance.interface-size", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsInterfaceSize(cx) },
 				Control: ui.Select[int]{
 					Value:    app.InterfaceSize.Get,
@@ -740,7 +755,7 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			}),
-			settingItem(cx, app, "appearance.code-size", ui.FormRow{
+			settingItem(cx, app, "appearance.code-size", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsCodeSize(cx) },
 				Control: ui.Select[int]{
 					Value:    app.CodeSize.Get,
@@ -753,9 +768,9 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			}),
-			settingItem(cx, app, "appearance.workspace-tabs", ui.FormRow{
+			settingItem(cx, app, "appearance.workspace-tabs", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsShowWorkspaceTabs(cx) },
-				Control: ui.Switch{
+				Control: motion.Switch{
 					TestID:    "settings-show-workspace-tabs",
 					LabelFunc: func() string { return locales.SettingsShowWorkspaceTabs(cx) },
 					Checked:   app.ShowWorkspaceTabs.Get,
@@ -808,13 +823,13 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	return core.Group{
-		ui.FormSection{
+		motion.FormSection{
 			TitleFunc: sectionTitle(cx, locales.SettingsHosts),
 			Children: []core.Node{
 				core.Each(app.Hosts.Get, func(h state.HostEntry) string { return h.ID },
 					func(cx *core.Scope, item func() state.HostEntry, _ func() int) core.Node {
 						h := item()
-						return settingItem(cx, app, state.HostSettingID(state.SettingsHosts, h.ID), ui.FormRow{
+						return settingItem(cx, app, state.HostSettingID(state.SettingsHosts, h.ID), motion.FormRow{
 							Title: h.Name,
 							DetailFunc: func() string {
 								hm, ok := app.Resources.Machines.Get()[h.ID]
@@ -845,7 +860,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 											}}
 										},
 										Else: func(cx *core.Scope) core.Node {
-											return ui.Button{
+											return motion.Action{
 												TextFunc: func() string { return locales.HostConnect(cx) },
 												Variant:  ui.ButtonOutline,
 												Size:     ui.SizeSmall,
@@ -897,15 +912,15 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		// The relay's one row names it, so its card has no title saying it again.
-		ui.FormSection{
+		motion.FormSection{
 			Children: []core.Node{
-				settingItem(cx, app, "hosts.relay", ui.FormRow{
+				settingItem(cx, app, "hosts.relay", motion.FormRow{
 					TitleFunc:  func() string { return locales.SettingsRelayEnabled(cx) },
 					DetailFunc: func() string { return locales.SettingsRelayDesc(cx) },
 					Control: core.View{
 						TestID: "settings-relay-switch",
 						Children: []core.Node{
-							ui.Switch{
+							motion.Switch{
 								Checked: func() bool { return app.DaemonConfig.Get().RelayEnabled },
 								OnChange: func(on bool) {
 									if app.Client() == nil {
@@ -919,7 +934,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 				}),
 			},
 		},
-		ui.FormSection{
+		motion.FormSection{
 			TitleFunc: func() string { return locales.DirSyncTitle(cx) },
 			Children: []core.Node{
 				settingItem(cx, app, "hosts.directory-sync", core.View{
@@ -951,13 +966,13 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 										motion.Input{Value: syncHost.Get, OnChange: syncHost.Set, PlaceholderFunc: func() string { return locales.DirSyncHostPlaceholder(cx) }, LabelFunc: func() string { return locales.DirSyncHostPlaceholder(cx) }},
 									},
 								},
-								ui.Button{
+								motion.Action{
 									TextFunc: func() string { return locales.DirSyncPush(cx) },
 									Variant:  ui.ButtonPrimary,
 									Size:     ui.SizeSmall,
 									OnPress:  func() { runDirSync("push") },
 								},
-								ui.Button{
+								motion.Action{
 									TextFunc: func() string { return locales.DirSyncPull(cx) },
 									Variant:  ui.ButtonSecondary,
 									Size:     ui.SizeSmall,
@@ -1091,7 +1106,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	return core.Group{
-		ui.FormSection{DividerInset: motion.FormDivider,
+		motion.FormSection{DividerInset: motion.FormDivider,
 			TitleFunc: sectionTitle(cx, locales.SettingsProviders),
 			Children: []core.Node{
 				core.Each(app.Providers.Get, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
@@ -1121,7 +1136,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 								return item().InstallCommand != ""
 							},
 							Then: func(cx *core.Scope) core.Node {
-								return ui.Button{
+								return motion.Action{
 									TestID:   "provider-install-" + p.Provider,
 									TextFunc: func() string { return locales.ProviderInstallRun(cx) },
 									Variant:  ui.ButtonOutline,
@@ -1207,7 +1222,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 										}
 									},
 									Else: func(cx *core.Scope) core.Node {
-										return ui.FormRow{
+										return motion.FormRow{
 											Leading: leading,
 											Title:   p.Label,
 											Detail:  detail,
@@ -1244,8 +1259,8 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 								core.View{
 									Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 									Children: []core.Node{
-										ui.Button{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { editingProv.Set("") }},
-										ui.Button{TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: saveBinaryOverride},
+										motion.Action{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { editingProv.Set("") }},
+										motion.Action{TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: saveBinaryOverride},
 									},
 								},
 							},
@@ -1271,17 +1286,17 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 		},
-		ui.FormSection{
+		motion.FormSection{
 			TitleFunc: func() string { return locales.SettingsProviderCustom(cx) },
 			Children: []core.Node{
-				ui.FormRow{
+				motion.FormRow{
 					TitleFunc: func() string { return locales.SettingsAcpProviderId(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
 						Children:  []core.Node{motion.Input{Value: acpID.Get, OnChange: acpID.Set, Placeholder: "e.g. my-agent", LabelFunc: func() string { return locales.SettingsAcpProviderId(cx) }}},
 					},
 				},
-				ui.FormRow{
+				motion.FormRow{
 					TitleFunc: func() string { return locales.SettingsAcpCommand(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
@@ -1291,8 +1306,8 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 				core.View{
 					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 6, Padding: core.All(12)},
 					Children: []core.Node{
-						ui.Button{TestID: "acp-catalog-open", Icon: lucide.LayoutGrid, TextFunc: func() string { return locales.AcpCatalogTitle(cx) }, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { acpCatalogOpen.Set(true) }},
-						ui.Button{TextFunc: func() string { return locales.ActionCreate(cx) }, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: addCustomACP},
+						motion.Action{TestID: "acp-catalog-open", Icon: lucide.LayoutGrid, TextFunc: func() string { return locales.AcpCatalogTitle(cx) }, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { acpCatalogOpen.Set(true) }},
+						motion.Action{TextFunc: func() string { return locales.ActionCreate(cx) }, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: addCustomACP},
 					},
 				},
 			},
@@ -1320,7 +1335,7 @@ func settingsShortcuts(cx *core.Scope, app *state.AppState) core.Node {
 		core.View{
 			Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
 			Children: []core.Node{
-				ui.Button{
+				motion.Action{
 					TestID:   "shortcuts-reset-all",
 					TextFunc: func() string { return locales.ShellResetAll(cx) },
 					Variant:  ui.ButtonGhost,
@@ -1341,7 +1356,7 @@ func settingsShortcuts(cx *core.Scope, app *state.AppState) core.Node {
 		if len(rows) == 0 {
 			continue
 		}
-		sectionsOut = append(sectionsOut, ui.FormSection{
+		sectionsOut = append(sectionsOut, motion.FormSection{
 			TestID:    "shortcut-scope-" + scope.String(),
 			TitleFunc: func() string { return shortcuts.ScopeLabel(cx, scope) },
 			Children:  rows,
@@ -1354,7 +1369,7 @@ func shortcutRow(cx *core.Scope, app *state.AppState, id string, colors ui.Color
 	sh := app.Shell
 	recording := func() bool { return sh.ShortcutCapture.Get() == id }
 	recorder := &core.Ref{}
-	return ui.FormRow{
+	return motion.FormRow{
 		TitleFunc: func() string { return shortcuts.Label(cx, id) },
 		Control: core.View{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
@@ -1481,7 +1496,7 @@ func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, ti
 			FlexShrink:     core.NoShrink,
 		},
 		StyleFunc: func() core.Style {
-			st := core.Style{Padding: core.Symmetric(8, 12), Background: colors.Surface(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+			st := core.Style{Padding: core.Symmetric(8, 12), Background: ui.Alpha(colors.Surface(), .88), BorderColors: core.EdgeColors{Bottom: colors.Border()}}
 			if isCompact.Get() {
 				// A phone navigation bar: at least 44pt tall, with the title at the page's 16pt inset.
 				st.Padding, st.MinHeight = core.Symmetric(0, 16), core.Pt(44)
@@ -1534,8 +1549,7 @@ func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, ti
 						},
 					},
 					shellkit.HistoryButtons(cx, app),
-					// A phone title stands alone, as in a navigation bar; the desktop keeps the section's glyph.
-					core.Show{When: func() bool { return !isCompact.Get() }, Then: func(cx *core.Scope) core.Node { return ui.Icon(icon, 16, colors.Muted) }},
+					motion.Crest(icon, 28, func() bool { return true }),
 					core.Text{
 						ContentFunc: title,
 						MaxLines:    1,
@@ -1544,7 +1558,7 @@ func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, ti
 							if isCompact.Get() {
 								return core.Style{FontSize: 17, FontWeight: core.FontWeightSemibold, Color: colors.Text()}
 							}
-							return core.Style{FontSize: 14, FontWeight: core.FontWeightMedium, Color: colors.Text()}
+							return core.Style{FontSize: 16, FontWeight: core.FontWeightSemibold, Color: colors.Accent()}
 						},
 					},
 				},
@@ -1560,7 +1574,7 @@ func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, ti
 func centeredEmpty(cx *core.Scope, icon func() *core.SVG, text func() string, action core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	children := []core.Node{
-		ui.Icon(icon, 24, colors.Muted),
+		motion.Crest(icon, 68, func() bool { return true }),
 		ui.Textf(text, 14, ui.Regular, colors.Muted),
 	}
 	if action != nil {

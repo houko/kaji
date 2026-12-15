@@ -4,8 +4,9 @@ import (
 	"slices"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/ui"
+
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -21,11 +22,11 @@ func settingsAgentTools(cx *core.Scope, app *state.AppState) core.Node {
 
 	toolsOff := func() bool { return !app.DaemonConfig.Get().InjectKajiTools }
 	groupRow := func(group string, title, detail func() string) core.Node {
-		return settingItem(cx, app, "agent-tools.group-"+group, ui.FormRow{
+		return settingItem(cx, app, "agent-tools.group-"+group, motion.FormRow{
 			TitleFunc:  title,
 			DetailFunc: detail,
 			Disabled:   toolsOff,
-			Control: ui.Switch{
+			Control: motion.Switch{
 				TestID:    "settings-tool-group-" + group,
 				LabelFunc: title,
 				Disabled:  toolsOff,
@@ -42,13 +43,13 @@ func settingsAgentTools(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}
 
-	return ui.FormSection{
+	return motion.FormSection{
 		TitleFunc: sectionTitle(cx, locales.SettingsAgentTools),
 		Children: []core.Node{
-			settingItem(cx, app, "agent-tools.enabled", ui.FormRow{
+			settingItem(cx, app, "agent-tools.enabled", motion.FormRow{
 				TitleFunc:  func() string { return locales.SettingsKajiTools(cx) },
 				DetailFunc: func() string { return locales.SettingsKajiToolsDesc(cx) },
-				Control: ui.Switch{
+				Control: motion.Switch{
 					TestID:    "settings-kaji-tools-switch",
 					LabelFunc: func() string { return locales.SettingsKajiTools(cx) },
 					Checked:   func() bool { return app.DaemonConfig.Get().InjectKajiTools },

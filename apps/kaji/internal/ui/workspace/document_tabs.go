@@ -74,19 +74,20 @@ func documentLabel(cx *core.Scope, app *state.AppState, k state.PaneKind) func()
 func documentTab(cx *core.Scope, app *state.AppState, k state.PaneKind) core.Node {
 	colors := ui.ColorsOf(cx)
 	label := documentLabel(cx, app, k)
+	icon, _ := shellkit.PaneMeta(cx, k)
 	active := func() bool { return app.ActivePane.Get() == k }
 	body := motion.Button{
 		TestID: "tab-" + string(k), Selected: active, LabelFunc: label,
 		Tooltip: ui.Textf(shortcuts.Tooltip(cx, app, "pane."+string(k)), 12, ui.Regular, colors.Text),
 		OnPress: func(core.PressEvent) { app.OpenPane(k) },
-		Style:   core.Style{Padding: core.Symmetric(6, 8)},
+		Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(3, 6), Gap: 4},
 		StyleFunc: func() core.Style {
 			if active() {
 				return core.Style{Color: colors.Text()}
 			}
 			return core.Style{Color: colors.Muted()}
 		},
-		Children: []core.Node{core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 12.5}}},
+		Children: []core.Node{motion.Crest(icon, 23, active), core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 12.5}}},
 	}
 	children := []core.Node{ui.ContextMenu{Trigger: body, Children: splitItems(cx, app)}}
 	if k != state.PaneChat {
@@ -112,11 +113,10 @@ func tabFrame(cx *core.Scope, active func() bool, children ...core.Node) core.No
 	})
 	return core.View{Ref: ref, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(35), Padding: core.Edges{Right: 3, Top: 2}, Borders: core.Edges{Bottom: 2}, FlexShrink: core.NoShrink},
 		StyleFunc: func() core.Style {
-			line := core.Transparent
 			if selected.Get() {
-				line = colors.Accent()
+				return core.Style{Background: colors.Now().Selection, CornerRadius: 14, BorderColors: core.EdgeColors{Bottom: colors.Accent()}}
 			}
-			return core.Style{BorderColors: core.EdgeColors{Bottom: line}}
+			return core.Style{BorderColors: core.EdgeColors{Bottom: core.Transparent}}
 		}, Children: children}
 }
 

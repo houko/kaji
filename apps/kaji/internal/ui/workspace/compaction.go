@@ -276,14 +276,14 @@ func compactHandoffCard(cx *core.Scope, app *state.AppState, agentID string) cor
 			core.View{
 				Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
 				Children: []core.Node{
-					ui.Button{
+					motion.Action{
 						TestID:   "compact-handoff-cancel",
 						TextFunc: func() string { return locales.ActionCancel(cx) },
 						Variant:  ui.ButtonGhost,
 						Size:     ui.SizeSmall,
 						OnPress:  func() { offer.Set("") },
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "compact-handoff-confirm",
 						TextFunc: func() string { return locales.CompactStartFresh(cx) },
 						Variant:  ui.ButtonPrimary,

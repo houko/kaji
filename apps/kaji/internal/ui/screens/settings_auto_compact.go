@@ -34,19 +34,19 @@ func settingsAutoCompact(cx *core.Scope, app *state.AppState) core.Node {
 	for _, p := range autoCompactThresholdChoices {
 		options = append(options, ui.Option[int]{Value: p, Label: strconv.Itoa(p) + "%"})
 	}
-	return ui.FormSection{
+	return motion.FormSection{
 		TitleFunc: func() string { return locales.AutoCompactMenu(cx) },
 		Children: []core.Node{
-			settingItem(cx, app, "auto-compact.enabled", ui.FormRow{
+			settingItem(cx, app, "auto-compact.enabled", motion.FormRow{
 				TitleFunc:  func() string { return locales.SettingsAutoCompact(cx) },
 				DetailFunc: func() string { return locales.SettingsAutoCompactDetail(cx) },
-				Control: ui.Switch{
+				Control: motion.Switch{
 					TestID:   "settings-auto-compact-switch",
 					Checked:  func() bool { return cfg().Enabled },
 					OnChange: func(v bool) { edit(func(c *protocol.AutoCompactConfig) { c.Enabled = v }) },
 				},
 			}),
-			settingItem(cx, app, "auto-compact.threshold", ui.FormRow{
+			settingItem(cx, app, "auto-compact.threshold", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsAutoCompactThreshold(cx) },
 				Control: ui.Select[int]{
 					TestID:   "settings-auto-compact-threshold",
@@ -56,7 +56,7 @@ func settingsAutoCompact(cx *core.Scope, app *state.AppState) core.Node {
 					OnChange: func(v int) { edit(func(c *protocol.AutoCompactConfig) { c.ThresholdPercent = v }) },
 				},
 			}),
-			settingItem(cx, app, "auto-compact.instructions", ui.FormRow{
+			settingItem(cx, app, "auto-compact.instructions", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsAutoCompactInstructions(cx) },
 				Control: motion.Input{
 					TestID:          "settings-auto-compact-instructions",

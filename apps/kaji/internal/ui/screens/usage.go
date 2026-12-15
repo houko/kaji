@@ -32,7 +32,7 @@ func UsageDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	})
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:       "usage-modal",
 		Open:         app.UsageOpen.Get,
 		OnOpenChange: func(open bool, _ base.Reason) { app.UsageOpen.Set(open) },
@@ -135,7 +135,7 @@ func usageQuotas(cx *core.Scope, app *state.AppState) core.Node {
 				When: func() bool { return len(app.UsageSnapshots.Get()) == 0 },
 				Then: func(cx *core.Scope) core.Node {
 					return centeredEmpty(cx, lucide.Gauge, func() string { return locales.UsageNoSources(cx) },
-						ui.Button{
+						motion.Action{
 							TextFunc: func() string { return locales.UsageRefresh(cx) },
 							Variant:  ui.ButtonPrimary,
 							Size:     ui.SizeSmall,

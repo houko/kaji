@@ -208,7 +208,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 																			core.Show{
 																				When: func() bool { return item().Running && item().Port > 0 },
 																				Then: func(cx *core.Scope) core.Node {
-																					return ui.Button{
+																					return motion.Action{
 																						TextFunc: func() string { return fmt.Sprintf(":%d", item().Port) },
 																						Variant:  ui.ButtonGhost,
 																						Size:     ui.SizeSmall,
@@ -234,7 +234,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 																	core.Show{
 																		When: func() bool { return item().Running },
 																		Then: func(cx *core.Scope) core.Node {
-																			return ui.Button{
+																			return motion.Action{
 																				TextFunc: func() string { return locales.ScriptsStop(cx) },
 																				Icon:     lucide.Square,
 																				Variant:  ui.ButtonOutline,
@@ -243,7 +243,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 																			}
 																		},
 																		Else: func(cx *core.Scope) core.Node {
-																			return ui.Button{
+																			return motion.Action{
 																				TestID:   "script-run-" + item().ScriptID,
 																				TextFunc: func() string { return locales.ScriptsRun(cx) },
 																				Icon:     lucide.Play,
@@ -259,7 +259,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 													},
 													core.Show{
 														When: func() bool { return item().OutputTail != "" }, Then: func(cx *core.Scope) core.Node {
-															return ui.Button{TestID: "toggle-script-log-" + instance.ScriptID, Variant: ui.ButtonGhost, Size: ui.SizeSmall, TextFunc: func() string {
+															return motion.Action{TestID: "toggle-script-log-" + instance.ScriptID, Variant: ui.ButtonGhost, Size: ui.SizeSmall, TextFunc: func() string {
 																if hidden.Get() {
 																	return locales.ShipShowOutput(cx)
 																}
@@ -413,7 +413,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 											},
 										},
 									},
-									ui.Button{
+									motion.Action{
 										TestID:   "btn-ws-env-add",
 										TextFunc: func() string { return locales.WsEnvAddVar(cx) },
 										Icon:     lucide.Plus,

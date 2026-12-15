@@ -334,7 +334,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 						},
 					},
 					core.Show{When: explorerSheet, Then: func(cx *core.Scope) core.Node {
-						return ui.Sheet{
+						return motion.Sheet{
 							TestID:       "compact-explorer-sheet",
 							Open:         app.ExplorerOpen.Get,
 							CloseOnSwipe: true,
@@ -401,7 +401,7 @@ func welcomeHero(cx *core.Scope, app *state.AppState, isCompact func() bool) cor
 								Tooltip:   shortcuts.Tooltip(cx, app, "sidebar.toggle.left"),
 								OnPress:   func() { app.SidebarOpen.Set(true) },
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "welcome-pair-host",
 								TextFunc: func() string { return locales.HostPair(cx) },
 								Icon:     lucide.QrCode,
@@ -437,14 +437,14 @@ func welcomeHero(cx *core.Scope, app *state.AppState, isCompact func() bool) cor
 					core.View{
 						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 10, Margin: core.Edges{Top: 8}},
 						Children: []core.Node{
-							ui.Button{
+							motion.Action{
 								TestID:   "welcome-open-project",
 								TextFunc: func() string { return locales.WelcomeGetStarted(cx) },
 								Icon:     lucide.FolderOpen,
 								Variant:  ui.ButtonPrimary,
 								OnPress:  func() { app.NewWorkspaceOpen.Set(true) },
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "welcome-start-demo",
 								TextFunc: func() string { return locales.WelcomeStartDemo(cx) },
 								Icon:     lucide.Sparkles,

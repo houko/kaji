@@ -163,7 +163,7 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 
 	return core.Group{
 		card,
-		ui.Dialog{
+		motion.Dialog{
 			TestID:       "visual-expanded-" + item.VisualID,
 			Open:         expanded.Get,
 			Title:        title,
@@ -190,7 +190,7 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 				},
 			},
 			Footer: []core.Node{
-				ui.Button{
+				motion.Action{
 					TextFunc: func() string { return locales.ActionClose(cx) },
 					Variant:  ui.ButtonGhost,
 					Size:     ui.SizeSmall,
@@ -198,7 +198,7 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 				},
 			},
 		},
-		ui.AlertDialog{
+		motion.AlertDialog{
 			TestID:          "visual-link-dialog-" + item.VisualID,
 			Open:            func() bool { return link.Get() != "" },
 			TitleFunc:       func() string { return locales.VisualOpenLinkTitle(cx) },

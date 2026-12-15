@@ -112,7 +112,7 @@ func mcpClientDialog(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							},
 						},
-						ui.Button{
+						motion.Action{
 							TestID:   "mcp-client-copy-" + id,
 							TextFunc: func() string { return locales.AccessMCPCopy(cx) },
 							Icon:     lucide.Copy,
@@ -155,7 +155,7 @@ func mcpClientDialog(cx *core.Scope, app *state.AppState) core.Node {
 						PlaceholderFunc: func() string { return locales.AccessMCPNamePlaceholder(cx) },
 						LabelFunc:       func() string { return locales.AccessMCPName(cx) },
 					}),
-				ui.FormSection{
+				motion.FormSection{
 					TestID: "mcp-client-presets",
 					Children: []core.Node{
 						presetRow(protocol.MCPClientRead, func() string { return locales.AccessMCPPresetRead(cx) }, func() string { return locales.AccessMCPPresetReadDesc(cx) }),
@@ -234,7 +234,7 @@ func mcpClientDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:       "mcp-client-dialog",
 		Open:         app.MCPClientDialogOpen.Get,
 		TitleFunc:    func() string { return locales.AccessMCPTitle(cx) },
@@ -257,12 +257,12 @@ func mcpClientDialog(cx *core.Scope, app *state.AppState) core.Node {
 				When: func() bool { return created.Get() == nil },
 				Then: func(cx *core.Scope) core.Node {
 					return core.Group{
-						ui.Button{
+						motion.Action{
 							TextFunc: func() string { return locales.ActionCancel(cx) },
 							Variant:  ui.ButtonSecondary,
 							OnPress:  func() { setOpen(false) },
 						},
-						ui.Button{
+						motion.Action{
 							TestID:   "mcp-client-create",
 							TextFunc: func() string { return locales.AccessMCPCreate(cx) },
 							Icon:     lucide.KeyRound,
@@ -273,7 +273,7 @@ func mcpClientDialog(cx *core.Scope, app *state.AppState) core.Node {
 					}
 				},
 				Else: func(cx *core.Scope) core.Node {
-					return ui.Button{
+					return motion.Action{
 						TestID:   "mcp-client-done",
 						TextFunc: func() string { return locales.ActionClose(cx) },
 						Variant:  ui.ButtonPrimary,

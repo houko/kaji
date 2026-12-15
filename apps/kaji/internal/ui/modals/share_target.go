@@ -125,7 +125,7 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "share-target-dialog",
 		Open:      func() bool { return sh.Current() != nil },
 		TitleFunc: func() string { return locales.ShareTitle(cx) },
@@ -231,13 +231,13 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			ui.Button{
+			motion.Action{
 				TestID:   "share-discard",
 				TextFunc: func() string { return locales.ShareDiscard(cx) },
 				Variant:  ui.ButtonSecondary,
 				OnPress:  discard,
 			},
-			ui.Button{
+			motion.Action{
 				TestID:   "share-send",
 				TextFunc: func() string { return locales.ShareSend(cx) },
 				Icon:     lucide.Send,

@@ -273,7 +273,7 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[bool
 		TestID: "bot-group-screen",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			ui.AlertDialog{
+			motion.AlertDialog{
 				TestID: "bot-group-confirm-dialog",
 				Open:   func() bool { return confirm.Get().action != "" },
 				TitleFunc: func() string {
@@ -406,7 +406,7 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[bool
 													core.Show{
 														When: func() bool { return len(activeAgents.Get()) > 0 },
 														Then: func(cx *core.Scope) core.Node {
-															return ui.Button{
+															return motion.Action{
 																TestID:   "bot-group-stop-btn",
 																TextFunc: func() string { return locales.AgentStop(cx) },
 																Variant:  ui.ButtonSecondary,
@@ -419,7 +419,7 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[bool
 															}
 														},
 													},
-													ui.Button{
+													motion.Action{
 														TestID:   "bot-group-edit-members-btn",
 														Icon:     lucide.Settings,
 														TextFunc: func() string { return locales.BotsGroupSettings(cx) },
@@ -837,7 +837,7 @@ func botGroupChatTab(
 																							return g == nil || !g.ReadOnly
 																						},
 																						Then: func(cx *core.Scope) core.Node {
-																							return ui.Button{
+																							return motion.Action{
 																								TestID:   "bot-group-reply-" + m0.ID,
 																								TextFunc: func() string { return locales.BotsGroupReplyAction(cx) },
 																								Variant:  ui.ButtonGhost,
@@ -852,7 +852,7 @@ func botGroupChatTab(
 																					core.Show{
 																						When: func() bool { return !isOwner && item().SenderID != "" },
 																						Then: func(cx *core.Scope) core.Node {
-																							return ui.Button{
+																							return motion.Action{
 																								TestID:   "bot-group-continue-" + m0.ID,
 																								Icon:     lucide.ArrowRight,
 																								TextFunc: func() string { return locales.BotsGroupContinueDirect(cx) },
@@ -965,7 +965,7 @@ func botGroupChatTab(
 																			},
 																		},
 																	},
-																	ui.Button{
+																	motion.Action{
 																		TestID:   "bot-group-live-stop-" + ag0.ID,
 																		TextFunc: func() string { return locales.AgentStop(cx) },
 																		Variant:  ui.ButtonSecondary,
@@ -1008,21 +1008,21 @@ func botGroupChatTab(
 																							core.View{
 																								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
 																								Children: []core.Node{
-																									ui.Button{
+																									motion.Action{
 																										TestID:   "bot-group-perm-allow-" + p0.ID,
 																										TextFunc: func() string { return locales.PermissionAllowOnce(cx) },
 																										Variant:  ui.ButtonPrimary,
 																										Size:     ui.SizeSmall,
 																										OnPress:  func() { app.ResolvePermission(item().ID, pItem().ID, protocol.PermissionAllowOnce) },
 																									},
-																									ui.Button{
+																									motion.Action{
 																										TestID:   "bot-group-perm-always-" + p0.ID,
 																										TextFunc: func() string { return locales.PermissionAllowAlways(cx) },
 																										Variant:  ui.ButtonSecondary,
 																										Size:     ui.SizeSmall,
 																										OnPress:  func() { app.ResolvePermission(item().ID, pItem().ID, protocol.PermissionAllowAlways) },
 																									},
-																									ui.Button{
+																									motion.Action{
 																										TestID:   "bot-group-perm-deny-" + p0.ID,
 																										TextFunc: func() string { return locales.PermissionDeny(cx) },
 																										Variant:  ui.ButtonGhost,
@@ -1139,7 +1139,7 @@ func botGroupChatTab(
 													core.Each(members.Get, func(b protocol.Bot) string { return b.ID },
 														func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 															b0 := item()
-															return ui.Button{
+															return motion.Action{
 																TestID:   "bot-group-archive-continue-" + b0.Handle,
 																Icon:     lucide.ArrowRight,
 																TextFunc: func() string { return locales.BotsGroupContinueDirect(cx) + " · " + item().Name },
@@ -1282,7 +1282,7 @@ func botGroupChatTab(
 															core.View{
 																Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 																Children: []core.Node{
-																	ui.Button{
+																	motion.Action{
 																		TestID:   "bot-group-send-btn",
 																		TextFunc: func() string { return locales.BotsSendChat(cx) },
 																		Variant:  ui.ButtonPrimary,
@@ -1429,7 +1429,7 @@ func botGroupWorkTab(cx *core.Scope, app *state.AppState) core.Node {
 																		Children: []core.Node{
 																			core.Each(func() []string { return item().SuggestedReplies }, func(s string) string { return s },
 																				func(cx *core.Scope, chip func() string, _ func() int) core.Node {
-																					return ui.Button{
+																					return motion.Action{
 																						TextFunc: chip,
 																						Variant:  ui.ButtonSecondary,
 																						Size:     ui.SizeSmall,
@@ -1459,7 +1459,7 @@ func botGroupWorkTab(cx *core.Scope, app *state.AppState) core.Node {
 																			},
 																		},
 																	},
-																	ui.Button{
+																	motion.Action{
 																		TextFunc: func() string { return locales.BotsSendReply(cx) },
 																		Variant:  ui.ButtonPrimary,
 																		Size:     ui.SizeSmall,
@@ -1553,7 +1553,7 @@ func botGroupMemoryTab(
 								Style:       core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold},
 								StyleFunc:   ui.Colored(colors.Text),
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "bot-group-memory-save",
 								TextFunc: func() string { return locales.ActionSave(cx) },
 								Variant:  ui.ButtonPrimary,
@@ -1681,7 +1681,7 @@ func botGroupMemoryTab(
 									},
 								},
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "bot-group-file-save",
 								TextFunc: func() string { return locales.ActionSave(cx) },
 								Variant:  ui.ButtonSecondary,
@@ -1719,7 +1719,7 @@ func botGroupSettingsTab(
 		TestID: "bot-group-members-panel",
 		Style:  core.Style{Gap: 18},
 		Children: []core.Node{
-			ui.FormSection{
+			motion.FormSection{
 				TitleFunc: func() string { return locales.BotsGroupSettings(cx) },
 				Children: []core.Node{
 					core.View{
@@ -1747,7 +1747,7 @@ func botGroupSettingsTab(
 									},
 								},
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "bot-group-settings-save",
 								TextFunc: func() string { return locales.ActionSave(cx) },
 								Variant:  ui.ButtonSecondary,
@@ -1765,7 +1765,7 @@ func botGroupSettingsTab(
 							},
 						},
 					},
-					ui.FormRow{
+					motion.FormRow{
 						TitleFunc: func() string { return locales.BotsGroupRoutingLabel(cx) },
 						Control: ui.Select[string]{
 							TestID: "bot-group-routing-select",
@@ -1790,7 +1790,7 @@ func botGroupSettingsTab(
 							},
 						},
 					},
-					ui.FormRow{
+					motion.FormRow{
 						TitleFunc: func() string { return locales.BotsGroupLeadLabel(cx) },
 						Control: ui.Select[string]{
 							TestID: "bot-group-lead-select",
@@ -1814,7 +1814,7 @@ func botGroupSettingsTab(
 							},
 						},
 					},
-					ui.FormRow{
+					motion.FormRow{
 						TitleFunc: func() string { return locales.BotsGroupMaxHopsLabel(cx) },
 						Control: ui.Select[string]{
 							TestID: "bot-group-max-hops-select",
@@ -1851,10 +1851,10 @@ func botGroupSettingsTab(
 							},
 						},
 					},
-					ui.FormRow{
+					motion.FormRow{
 						TitleFunc:  func() string { return locales.BotsGroupReadOnlyLabel(cx) },
 						DetailFunc: func() string { return locales.BotsGroupReadOnlyDetail(cx) },
-						Control: ui.Switch{
+						Control: motion.Switch{
 							TestID: "bot-group-readonly-switch",
 							Checked: func() bool {
 								if g := app.Bots.SelectedGroup(); g != nil {
@@ -1884,7 +1884,7 @@ func botGroupSettingsTab(
 								Style:       core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold},
 								StyleFunc:   ui.Colored(colors.Text),
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "bot-group-new-bot-btn",
 								Icon:     lucide.Plus,
 								TextFunc: func() string { return locales.BotsNewBot(cx) },

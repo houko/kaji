@@ -86,7 +86,7 @@ func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 						Value:    cl.Sort.Get,
 						OnChange: cl.Sort.Set,
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "cleanup-scan",
 						Icon:     lucide.HardDrive,
 						Variant:  ui.ButtonGhost,
@@ -103,7 +103,7 @@ func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return len(cl.KeptBranches.Get()) > 0 },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Button{
+							return motion.Action{
 								TestID:   "cleanup-review-branches",
 								Icon:     lucide.GitBranch,
 								Variant:  ui.ButtonSecondary,
@@ -113,7 +113,7 @@ func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 							}
 						},
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "cleanup-run-rules",
 						Icon:     lucide.Play,
 						Variant:  ui.ButtonSecondary,
@@ -122,7 +122,7 @@ func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 						TextFunc: func() string { return locales.CleanupRunRules(cx) },
 						OnPress:  cl.RunRules,
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "cleanup-selected",
 						Icon:     lucide.Trash,
 						Variant:  ui.ButtonDanger,
@@ -265,7 +265,7 @@ func cleanupRow(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 							Style:     core.Style{FontSize: 11.5, FlexShrink: core.Shrink(1)},
 							StyleFunc: func() core.Style { return core.Style{Color: colors.Danger()} },
 						},
-						ui.Button{
+						motion.Action{
 							TestID:   "cleanup-retry-" + id,
 							Icon:     lucide.RotateCw,
 							Variant:  ui.ButtonGhost,

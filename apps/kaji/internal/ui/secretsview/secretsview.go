@@ -117,7 +117,7 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 	if title == nil {
 		title = func() string { return locales.SecretsTitle(cx) }
 	}
-	return ui.FormSection{DividerInset: motion.FormDivider,
+	return motion.FormSection{DividerInset: motion.FormDivider,
 		TestID:     opts.TestID,
 		TitleFunc:  title,
 		FooterFunc: footer,
@@ -125,13 +125,13 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 			core.Show{
 				When: func() bool { return len(rows()) == 0 && editing.Get() == nil },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.FormRow{TestID: opts.TestID + "-empty", Icon: lucide.KeyRound, TitleFunc: func() string { return locales.SecretsEmpty(cx) }}
+					return motion.FormRow{TestID: opts.TestID + "-empty", Icon: lucide.KeyRound, TitleFunc: func() string { return locales.SecretsEmpty(cx) }}
 				},
 			},
 			core.Each(rows, func(s protocol.SecretInfo) string { return string(s.Scope) + "/" + s.Name },
 				func(cx *core.Scope, item func() protocol.SecretInfo, _ func() int) core.Node {
 					s := item()
-					return ui.FormRow{
+					return motion.FormRow{
 						TestID:     opts.TestID + "-row-" + s.Name,
 						Icon:       lucide.Lock,
 						Title:      s.Name,
@@ -152,7 +152,7 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 										return core.View{
 											Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 											Children: []core.Node{
-												ui.Button{
+												motion.Action{
 													TestID:   opts.TestID + "-replace-" + s.Name,
 													TextFunc: func() string { return locales.SecretsReplace(cx) },
 													Variant:  ui.ButtonOutline,
@@ -278,14 +278,14 @@ func form(cx *core.Scope, testID string, editing *core.Signal[*draft], name, val
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 						Children: []core.Node{
-							ui.Button{
+							motion.Action{
 								TestID:   testID + "-cancel",
 								TextFunc: func() string { return locales.ActionCancel(cx) },
 								Variant:  ui.ButtonGhost,
 								Size:     ui.SizeSmall,
 								OnPress:  cancel,
 							},
-							ui.Button{
+							motion.Action{
 								TestID: testID + "-save",
 								TextFunc: func() string {
 									if replacing() {

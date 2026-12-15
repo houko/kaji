@@ -32,7 +32,7 @@ func desktopHeader(cx *core.Scope, app *state.AppState) core.Node {
 		OnLayout: func(b core.Bounds) { width.Set(b.Size.Width) },
 		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(0, 10), Height: core.Pt(40), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
 		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Surface(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+			return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Border()}}
 		},
 		Children: []core.Node{
 			motion.IconButton{
@@ -44,6 +44,13 @@ func desktopHeader(cx *core.Scope, app *state.AppState) core.Node {
 				OnPress:   func() { app.SidebarOpen.Update(func(open bool) bool { return !open }) },
 			},
 			shellkit.HistoryButtons(cx, app),
+			core.Show{When: func() bool { return !shortPath() }, Then: func(cx *core.Scope) core.Node {
+				return core.Dynamic(func(cx *core.Scope) core.Node {
+					k := app.ActivePane.Get()
+					icon, label := shellkit.PaneMeta(cx, k)
+					return motion.Button{TestID: "ws-active-sigil", LabelFunc: label, Tooltip: core.Text{ContentFunc: label}, OnPress: func(core.PressEvent) { app.CommandOpen.Set(true) }, Children: []core.Node{motion.Crest(icon, 32, func() bool { return true })}}
+				})
+			}},
 			shellkit.TintBar(cx, "ws-header-tint", headerTint(app)),
 			core.View{
 				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(52), FlexShrink: core.Shrink(1), MaxWidth: core.Pt(280)},

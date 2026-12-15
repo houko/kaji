@@ -78,7 +78,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 						Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "side-chat-add-to-chat",
 						TextFunc: func() string { return locales.SideChatAddToChat(cx) },
 						Icon:     lucide.MessageSquareShare,
@@ -156,7 +156,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 						Children: []core.Node{
 							ui.Textf(func() string { return locales.SideChatAwaitingInput(cx) }, 12, ui.Medium, colors.Text),
 							core.View{Style: core.Style{FlexGrow: 1}},
-							ui.Button{
+							motion.Action{
 								TextFunc: func() string { return locales.SideChatOpenMain(cx) },
 								Variant:  ui.ButtonOutline,
 								Size:     ui.SizeSmall,
@@ -215,7 +215,7 @@ func sideChatSheet(cx *core.Scope, app *state.AppState) core.Node {
 	open := func() bool {
 		return app.SplitPane.Get() == state.PaneSideChat && app.SideChatID.Get() != ""
 	}
-	return ui.Sheet{
+	return motion.Sheet{
 		TestID:       "compact-side-chat-sheet",
 		Open:         open,
 		CloseOnSwipe: true,

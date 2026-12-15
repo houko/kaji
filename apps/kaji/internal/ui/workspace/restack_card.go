@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -167,12 +168,12 @@ func restackTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() prot
 						When: func() bool { return restack().Status == protocol.RestackMismatch },
 						Then: func(cx *core.Scope) core.Node {
 							return core.Group([]core.Node{
-								ui.Button{TestID: "restack-reset", TextFunc: func() string { return locales.GitRestackReset(cx) }, Icon: lucide.Undo2, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { confirmReset.Set(true) }},
-								ui.Button{TestID: "restack-keep", TextFunc: func() string { return locales.GitRestackKeep(cx) }, Icon: lucide.Check, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { resolve(protocol.RestackActionKeep) }},
+								motion.Action{TestID: "restack-reset", TextFunc: func() string { return locales.GitRestackReset(cx) }, Icon: lucide.Undo2, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { confirmReset.Set(true) }},
+								motion.Action{TestID: "restack-keep", TextFunc: func() string { return locales.GitRestackKeep(cx) }, Icon: lucide.Check, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { resolve(protocol.RestackActionKeep) }},
 							})
 						},
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "restack-view-commits",
 						TextFunc: func() string { return locales.GitRestackViewCommits(cx) },
 						Icon:     lucide.GitCommitVertical,
@@ -182,7 +183,7 @@ func restackTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() prot
 					},
 				},
 			},
-			ui.AlertDialog{
+			motion.AlertDialog{
 				TestID:    "restack-reset-dialog",
 				Open:      confirmReset.Get,
 				TitleFunc: func() string { return locales.GitRestackResetTitle(cx) },

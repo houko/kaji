@@ -88,7 +88,7 @@ func archiveDeleteLabel(cx *core.Scope, localFilesAtRisk bool, fallback func(*co
 // bulkArchiveDialog confirms archiving several workspaces when some could lose work (Paseo confirmRiskyBulkWorktreeArchive).
 func bulkArchiveDialog(cx *core.Scope, app *state.AppState) core.Node {
 	sh := app.Shell
-	return ui.AlertDialog{
+	return motion.AlertDialog{
 		TestID:    "bulk-archive-dialog",
 		Open:      func() bool { return len(sh.BulkArchiveRisks.Get()) > 0 },
 		TitleFunc: func() string { return locales.ShellArchiveCountTitle(cx, len(sh.BulkArchiveRisks.Get())) },
@@ -129,7 +129,7 @@ func bulkArchiveDialog(cx *core.Scope, app *state.AppState) core.Node {
 // dirtyCloseDialog confirms closing editor tabs with unsaved edits.
 func dirtyCloseDialog(cx *core.Scope, app *state.AppState) core.Node {
 	sh := app.Shell
-	return ui.AlertDialog{
+	return motion.AlertDialog{
 		TestID:    "dirty-close-dialog",
 		Open:      func() bool { return sh.DirtyClose.Get() != nil },
 		TitleFunc: func() string { return locales.ShellDiscardTitle(cx) },
@@ -242,7 +242,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return motion.Reveal{When: func() bool { return sh.AddProjectTab.Get() == id }, Then: build}
 	}
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "add-project-dialog",
 		Open:      sh.AddProjectOpen.Get,
 		TitleFunc: func() string { return locales.ShellAddProject(cx) },
@@ -316,12 +316,12 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			ui.Button{
+			motion.Action{
 				TextFunc: func() string { return locales.ActionCancel(cx) },
 				Variant:  ui.ButtonSecondary,
 				OnPress:  func() { sh.AddProjectOpen.Set(false) },
 			},
-			ui.Button{
+			motion.Action{
 				TestID: "add-project-submit",
 				TextFunc: func() string {
 					switch sh.AddProjectTab.Get() {
@@ -365,7 +365,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	complete := func() { sh.CompleteOnboarding(changelog.Latest()) }
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "onboarding-dialog",
 		Open:      sh.OnboardingOpen.Get,
 		TitleFunc: func() string { return locales.ShellOnboardWelcome(cx) },
@@ -425,7 +425,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 											},
 										}
 									}),
-								ui.Button{
+								motion.Action{
 									TestID:   "onboarding-open-providers",
 									TextFunc: func() string { return locales.ShellProviderSettings(cx) },
 									Icon:     lucide.Settings,
@@ -445,7 +445,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 							Style: core.Style{Gap: 8},
 							Children: []core.Node{
 								shellkit.SuggestionList(cx, app, nil),
-								ui.Button{
+								motion.Action{
 									TestID:   "onboarding-add-project",
 									TextFunc: func() string { return locales.ShellAddProject(cx) },
 									Icon:     lucide.Plus,
@@ -464,7 +464,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 							Style: core.Style{Gap: 8},
 							Children: []core.Node{
 								ui.Textf(func() string { return locales.ShellPhoneHint(cx) }, 12.5, ui.Regular, colors.Muted),
-								ui.Button{
+								motion.Action{
 									TestID:   "onboarding-pair",
 									TextFunc: func() string { return locales.HostPair(cx) },
 									Icon:     lucide.QrCode,
@@ -479,7 +479,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			ui.Button{
+			motion.Action{
 				TestID:   "onboarding-skip",
 				TextFunc: func() string { return locales.ShellSkip(cx) },
 				Variant:  ui.ButtonGhost,
@@ -488,7 +488,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 			core.Show{
 				When: func() bool { return step.Get() > 0 },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Button{
+					return motion.Action{
 						TestID:   "onboarding-back",
 						TextFunc: func() string { return locales.ShellBack(cx) },
 						Variant:  ui.ButtonSecondary,
@@ -496,7 +496,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 					}
 				},
 			},
-			ui.Button{
+			motion.Action{
 				TestID: "onboarding-next",
 				TextFunc: func() string {
 					if step.Get() == state.OnboardingStepCount-1 {
@@ -541,7 +541,7 @@ func changelogDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return releases[:n]
 	}
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "changelog-dialog",
 		Open:      sh.ChangelogOpen.Get,
 		TitleFunc: func() string { return locales.ShellWhatsNew(cx) },
@@ -586,7 +586,7 @@ func changelogDialog(cx *core.Scope, app *state.AppState) core.Node {
 							motion.Reveal{
 								When: func() bool { return shown.Get() < len(releases) },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Button{
+									return motion.Action{
 										TextFunc: func() string { return locales.ShellShowMore(cx) },
 										Variant:  ui.ButtonGhost,
 										Size:     ui.SizeSmall,
@@ -600,7 +600,7 @@ func changelogDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			ui.Button{
+			motion.Action{
 				TestID:   "changelog-close",
 				TextFunc: func() string { return locales.ActionClose(cx) },
 				Variant:  ui.ButtonPrimary,
@@ -653,7 +653,7 @@ func keymapComparison(cx *core.Scope, app *state.AppState) core.Node {
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 0)},
 		Children: []core.Node{
 			label(func() string { return locales.ShellKeepLegacyKeys(cx) }),
-			ui.Switch{
+			motion.Switch{
 				TestID:    "whats-new-keep-legacy",
 				LabelFunc: func() string { return locales.ShellKeepLegacyKeys(cx) },
 				Checked:   sh.LegacyKeysKept,

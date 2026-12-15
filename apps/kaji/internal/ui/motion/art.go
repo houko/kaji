@@ -1,0 +1,38 @@
+package motion
+
+import (
+	"embed"
+	"strings"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
+)
+
+//go:embed art/*.png
+var art embed.FS
+
+// Miniature uses a Kiln render, so showing an inventory or a radio transmission
+// never allocates a second 3D scene. All names come from the built-in roster.
+func Miniature(name string, width, height core.Points) core.Node {
+	data, err := art.ReadFile("art/" + strings.ToLower(name) + ".png")
+	if err != nil {
+		return core.View{}
+	}
+	return core.Image{Source: core.ImageSource{Data: data}, ResizeMode: core.Contain, Style: core.Style{Width: core.Pt(width), Height: core.Pt(height), FlexShrink: core.NoShrink, PointerEvents: core.PointerEventsNone}}
+}
+
+func Portrait(name string, size core.Points) core.Node {
+	return core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2, FlexShrink: core.NoShrink, Overflow: core.Hidden, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: core.RGB(0x285472), BorderWidth: 1.5, BorderColor: Gilt()}, Children: []core.Node{Miniature(name, size, size)}}
+}
+
+// Plaque combines a character or tool and its local action. The text wraps
+// independently so the same component can label a wide room or phone sheet.
+func Plaque(name string, heading, detail func() string) core.Node {
+	return core.View{Style: core.Style{Direction: core.Row, Gap: 12, CornerRadius: 16, AlignItems: core.AlignCenter, Padding: core.Symmetric(9, 14), Background: Deep(), BorderWidth: 1, BorderColor: core.RGB(0xb39969)}, Children: []core.Node{
+		Trim(), Portrait(name, 52),
+		core.View{Style: core.Style{Gap: 4, FlexGrow: 1, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, Children: []core.Node{
+			ui.Textf(heading, 15, ui.Semibold, Gilt),
+			core.Text{ContentFunc: detail, Style: core.Style{FontSize: 13, Color: core.RGB(0xfff7e1)}},
+		}},
+	}}
+}

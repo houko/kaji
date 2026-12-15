@@ -133,7 +133,7 @@ func pressureRow(cx *core.Scope, app *state.AppState, notice func() *protocol.Ho
 				StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 			},
 			ui.Textf(amount, 11.5, ui.Regular, colors.Muted),
-			ui.Button{
+			motion.Action{
 				TestID:   "host-pressure-stop-" + item().ID,
 				TextFunc: func() string { return locales.PressureStop(cx) },
 				Variant:  ui.ButtonGhost,

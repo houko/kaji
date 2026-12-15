@@ -403,7 +403,7 @@ func (t *composerTrackSet) dialogs(cx *core.Scope) core.Node {
 	detachTarget, app := t.detachTarget, t.app
 	return core.Group{
 		subagentTranscriptDialog(cx, app),
-		ui.AlertDialog{
+		motion.AlertDialog{
 			TestID:    "subagent-detach-dialog",
 			Open:      func() bool { return detachTarget.Get().ID != "" },
 			TitleFunc: func() string { return locales.SubagentDetachTitle(cx) },
@@ -561,7 +561,7 @@ func backgroundWorkPanel(cx *core.Scope, app *state.AppState, items func() []pro
 											core.Show{
 												When: func() bool { return item().CanStop },
 												Then: func(cx *core.Scope) core.Node {
-													return ui.Button{
+													return motion.Action{
 														TestID: "background-work-stop-" + it.ID,
 														TextFunc: func() string {
 															if stopping.Get()[item().StopToken] {
@@ -644,7 +644,7 @@ func subagentsPanel(cx *core.Scope, app *state.AppState, children func() []proto
 				core.Show{
 					When: func() bool { return finished() > 0 },
 					Then: func(cx *core.Scope) core.Node {
-						return ui.Button{
+						return motion.Action{
 							TestID:   "subagents-archive-finished",
 							TextFunc: func() string { return locales.SubagentsArchiveFinished(cx) },
 							Icon:     lucide.Archive,
@@ -773,7 +773,7 @@ func subagentParentCallout(cx *core.Scope, app *state.AppState) core.Node {
 								}
 							},
 						},
-						ui.Button{
+						motion.Action{
 							TestID:   "subagent-parent-detach",
 							TextFunc: func() string { return locales.SubagentDetach(cx) },
 							Icon:     lucide.Unlink,
@@ -785,7 +785,7 @@ func subagentParentCallout(cx *core.Scope, app *state.AppState) core.Node {
 				}
 			},
 		},
-		ui.AlertDialog{
+		motion.AlertDialog{
 			TestID:    "subagent-parent-detach-dialog",
 			Open:      confirm.Get,
 			TitleFunc: func() string { return locales.SubagentDetachTitle(cx) },
@@ -845,7 +845,7 @@ func subagentTranscriptDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return app.SubagentTimelineSignal(ref.ParentAgentID, ref.SubagentID).Get()
 	}
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID: "subagent-transcript-dialog",
 		Open:   func() bool { return viewer.Get().SubagentID != "" },
 		TitleFunc: func() string {

@@ -20,7 +20,7 @@ import (
 
 func settingsIntegrations(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	return ui.FormSection{
+	return motion.FormSection{
 		TitleFunc: func() string { return locales.IntegrationsTaskTitle(cx) },
 		Children: []core.Node{
 			settingItem(cx, app, "integrations.github-issues", core.View{Style: core.Style{Padding: core.All(14), Gap: 8}, Children: []core.Node{
@@ -30,12 +30,12 @@ func settingsIntegrations(cx *core.Scope, app *state.AppState) core.Node {
 			settingItem(cx, app, "integrations.linear", core.View{Style: core.Style{Padding: core.All(14), Gap: 8}, Children: []core.Node{
 				ui.Textf(func() string { return "Linear" }, 14, ui.Semibold, colors.Text),
 				ui.Textf(func() string { return locales.IntegrationsLinearDetail(cx) }, 12.5, ui.Regular, colors.Muted),
-				ui.Button{TestID: "settings-linear-refresh", TextFunc: func() string { return locales.IntegrationsLinearRefresh(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.RefreshLinearIssues},
+				motion.Action{TestID: "settings-linear-refresh", TextFunc: func() string { return locales.IntegrationsLinearRefresh(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.RefreshLinearIssues},
 			}}),
 			settingItem(cx, app, "integrations.jira", core.View{Style: core.Style{Padding: core.All(14), Gap: 8}, Children: []core.Node{
 				ui.Textf(func() string { return "Jira" }, 14, ui.Semibold, colors.Text),
 				ui.Textf(func() string { return locales.IntegrationsJiraDetail(cx) }, 12.5, ui.Regular, colors.Muted),
-				ui.Button{TestID: "settings-jira-refresh", TextFunc: func() string { return locales.IntegrationsJiraRefresh(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.RefreshJiraIssues},
+				motion.Action{TestID: "settings-jira-refresh", TextFunc: func() string { return locales.IntegrationsJiraRefresh(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.RefreshJiraIssues},
 			}}),
 		},
 	}
@@ -142,7 +142,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	field := func(title func() string, control core.Node) core.Node {
-		return ui.FormRow{
+		return motion.FormRow{
 			TitleFunc: title,
 			Control: core.View{
 				StyleFunc: fieldWidth(cx, 260),
@@ -152,12 +152,12 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	return core.Group{
-		ui.FormSection{
+		motion.FormSection{
 			TitleFunc: func() string { return locales.ProfilesTitle(cx) },
 			Children: []core.Node{
 				core.Each(func() []protocol.AgentProfile { return app.Profiles.Get() }, func(p protocol.AgentProfile) string { return p.ID },
 					func(cx *core.Scope, item func() protocol.AgentProfile, _ func() int) core.Node {
-						return ui.FormRow{
+						return motion.FormRow{
 							TitleFunc: func() string { return item().Name },
 							DetailFunc: func() string {
 								p := item()
@@ -172,7 +172,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 							Control: core.View{
 								Style: core.Style{Direction: core.Row, Gap: 6},
 								Children: []core.Node{
-									ui.Button{
+									motion.Action{
 										TextFunc: func() string { return locales.ProfilesApply(cx) },
 										Variant:  ui.ButtonOutline,
 										Size:     ui.SizeSmall,
@@ -214,7 +214,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 					}),
 			},
 		},
-		ui.FormSection{
+		motion.FormSection{
 			TestID: "profile-editor",
 			TitleFunc: func() string {
 				if editingID.Get() != "" {
@@ -384,10 +384,10 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 								Label:    c.Label,
 							})
 						}
-						return ui.FormRow{
+						return motion.FormRow{
 							TitleFunc:  func() string { return item().Label },
 							DetailFunc: func() string { return item().Description },
-							Control: ui.Switch{
+							Control: motion.Switch{
 								TestID:   "profile-option-" + c.Key,
 								Label:    c.Label,
 								Checked:  func() bool { v, _ := optionsIn.Get()[c.Key].(bool); return v },
@@ -406,7 +406,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 				core.Show{
 					When: func() bool { return len(app.Skills.Get()) > 0 },
 					Then: func(cx *core.Scope) core.Node {
-						return ui.FormRow{
+						return motion.FormRow{
 							TitleFunc: func() string { return locales.SkillsTitle(cx) },
 							Below: core.View{
 								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 10, Padding: core.Edges{Top: 6}},
@@ -474,17 +474,17 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 						motion.Reveal{
 							When: func() bool { return editingID.Get() != "" },
 							Then: func(cx *core.Scope) core.Node {
-								return ui.Button{TestID: "profile-cancel-edit", TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: resetForm}
+								return motion.Action{TestID: "profile-cancel-edit", TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: resetForm}
 							},
 						},
-						ui.Button{TestID: "profile-save", TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: saveProfile},
+						motion.Action{TestID: "profile-save", TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: saveProfile},
 					},
 				},
 			},
 		},
 		settingsBundledSkills(cx, app),
 		settingsTaskRules(cx, app),
-		ui.FormSection{
+		motion.FormSection{
 			TitleFunc: func() string { return locales.SkillsTitle(cx) },
 			Children: []core.Node{
 				core.Show{
@@ -499,7 +499,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 						return core.Each(app.Skills.Get, func(sk protocol.AgentSkill) string { return sk.ID },
 							func(cx *core.Scope, item func() protocol.AgentSkill, _ func() int) core.Node {
 								sk := item()
-								return ui.FormRow{
+								return motion.FormRow{
 									Title:   sk.Name,
 									Detail:  sk.Description,
 									Control: ui.Badge{Text: sk.Source},
@@ -554,55 +554,55 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	return core.Group{
-		ui.FormSection{
+		motion.FormSection{
 			TitleFunc: func() string { return locales.VoiceTitle(cx) },
 			Children: []core.Node{
-				settingItem(cx, app, "voice.mode", ui.FormRow{
+				settingItem(cx, app, "voice.mode", motion.FormRow{
 					TitleFunc:  func() string { return locales.VoiceModeToggle(cx) },
 					DetailFunc: func() string { return locales.VoiceSubtitle(cx) },
-					Control: ui.Switch{
+					Control: motion.Switch{
 						TestID:   "settings-voice-mode-switch",
 						Checked:  app.VoiceModeEnabled.Get,
 						OnChange: app.VoiceModeEnabled.Set,
 					},
 				}),
-				settingItem(cx, app, "voice.server-stt", ui.FormRow{
+				settingItem(cx, app, "voice.server-stt", motion.FormRow{
 					TitleFunc: func() string { return locales.VoiceServerSTTToggle(cx) },
-					Control: ui.Switch{
+					Control: motion.Switch{
 						TestID:   "settings-server-stt-switch",
 						Checked:  app.UseServerSTT.Get,
 						OnChange: app.UseServerSTT.Set,
 					},
 				}),
-				settingItem(cx, app, "voice.assistant", ui.FormRow{
+				settingItem(cx, app, "voice.assistant", motion.FormRow{
 					TitleFunc: func() string { return locales.VoiceAssistantToggle(cx) },
-					Control: ui.Switch{
+					Control: motion.Switch{
 						TestID:   "settings-voice-agent-switch",
 						Checked:  app.Speech.UseAgent.Get,
 						OnChange: app.Speech.UseAgent.Set,
 					},
 				}),
-				ui.FormRow{
+				motion.FormRow{
 					Title: "STT",
 					Value: func() string { return speechSiteSummary(app.SpeechStatus.Get()) },
 				},
-				ui.FormRow{
+				motion.FormRow{
 					Title: "TTS",
 					Value: func() string { return app.SpeechStatus.Get().TTSProvider },
 				},
-				ui.FormRow{
+				motion.FormRow{
 					TitleFunc: func() string { return locales.VoiceTestTTS(cx) },
 					Control: core.View{
 						Style: core.Style{Direction: core.Row, Gap: 6},
 						Children: []core.Node{
-							ui.Button{
+							motion.Action{
 								TextFunc: func() string { return locales.VoiceTestTTS(cx) },
 								Icon:     lucide.Volume2,
 								Variant:  ui.ButtonOutline,
 								Size:     ui.SizeSmall,
 								OnPress:  func() { app.SpeakText("Kaji voice engine is ready.") },
 							},
-							ui.Button{
+							motion.Action{
 								TextFunc: func() string { return locales.VoiceStopAudio(cx) },
 								Variant:  ui.ButtonGhost,
 								Size:     ui.SizeSmall,
@@ -613,38 +613,38 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 		},
-		ui.FormSection{
+		motion.FormSection{
 			Title: "OpenAI / Whisper",
 			Children: []core.Node{
-				settingItem(cx, app, "voice.stt-endpoint", ui.FormRow{
+				settingItem(cx, app, "voice.stt-endpoint", motion.FormRow{
 					TitleFunc: func() string { return locales.VoiceSTTEndpoint(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
 						Children:  []core.Node{motion.Input{Value: sttEndpoint.Get, OnChange: sttEndpoint.Set, Placeholder: "https://api.openai.com/v1/audio/transcriptions", LabelFunc: func() string { return locales.VoiceSTTEndpoint(cx) }}},
 					},
 				}),
-				settingItem(cx, app, "voice.tts-endpoint", ui.FormRow{
+				settingItem(cx, app, "voice.tts-endpoint", motion.FormRow{
 					TitleFunc: func() string { return locales.VoiceTTSEndpoint(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
 						Children:  []core.Node{motion.Input{Value: ttsEndpoint.Get, OnChange: ttsEndpoint.Set, Placeholder: "https://api.openai.com/v1/audio/speech", LabelFunc: func() string { return locales.VoiceTTSEndpoint(cx) }}},
 					},
 				}),
-				settingItem(cx, app, "voice.name", ui.FormRow{
+				settingItem(cx, app, "voice.name", motion.FormRow{
 					TitleFunc: sectionTitle(cx, locales.SettingsVoice),
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
 						Children:  []core.Node{motion.Input{Value: voiceName.Get, OnChange: voiceName.Set, Placeholder: "alloy / nova / shimmer", Label: locales.SettingsVoice(cx)}},
 					},
 				}),
-				settingItem(cx, app, "voice.language", ui.FormRow{
+				settingItem(cx, app, "voice.language", motion.FormRow{
 					TitleFunc: func() string { return locales.VoiceLanguage(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
 						Children:  []core.Node{motion.Input{TestID: "settings-voice-language", Value: language.Get, OnChange: language.Set, Placeholder: "en / ja / zh", Label: locales.VoiceLanguage(cx)}},
 					},
 				}),
-				settingItem(cx, app, "voice.assistant-provider", ui.FormRow{
+				settingItem(cx, app, "voice.assistant-provider", motion.FormRow{
 					TitleFunc: func() string { return locales.VoiceAssistantProvider(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
@@ -654,7 +654,7 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 				core.View{
 					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Padding: core.All(12)},
 					Children: []core.Node{
-						ui.Button{TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: saveSpeechCfg},
+						motion.Action{TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: saveSpeechCfg},
 					},
 				},
 			},
@@ -680,12 +680,12 @@ func speechSiteSummary(st protocol.SpeechStatus) string {
 
 // localSpeechModelsSection lists downloadable whisper.cpp models for the whisper-cli provider with download progress and delete.
 func localSpeechModelsSection(cx *core.Scope, app *state.AppState) core.Node {
-	return ui.FormSection{
+	return motion.FormSection{
 		TitleFunc: func() string { return locales.VoiceLocalModels(cx) },
 		Children: []core.Node{
 			core.Each(app.Speech.LocalModels.Get, func(m protocol.LocalSpeechModel) string { return m.ID },
 				func(cx *core.Scope, item func() protocol.LocalSpeechModel, _ func() int) core.Node {
-					return ui.FormRow{
+					return motion.FormRow{
 						TestID:    "local-model-row-" + item().ID,
 						TitleFunc: func() string { return item().Label },
 						DetailFunc: func() string {
@@ -709,7 +709,7 @@ func localSpeechModelsSection(cx *core.Scope, app *state.AppState) core.Node {
 												}
 												return locales.VoiceModelInstalled(cx)
 											}},
-											ui.Button{
+											motion.Action{
 												TestID:   "local-model-delete-" + item().ID,
 												TextFunc: func() string { return locales.VoiceModelDelete(cx) },
 												Variant:  ui.ButtonGhost,
@@ -732,7 +732,7 @@ func localSpeechModelsSection(cx *core.Scope, app *state.AppState) core.Node {
 												}}
 											},
 											Else: func(cx *core.Scope) core.Node {
-												return ui.Button{
+												return motion.Action{
 													TestID: "local-model-download-" + item().ID,
 													TextFunc: func() string {
 														if item().Status == "failed" {
@@ -813,12 +813,12 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	return core.Group{
-		ui.FormSection{
+		motion.FormSection{
 			TitleFunc: func() string { return locales.TunnelsTitle(cx) },
 			Children: []core.Node{
 				core.Each(app.Tunnels.Get, func(t protocol.TunnelStatus) string { return t.Provider },
 					func(cx *core.Scope, item func() protocol.TunnelStatus, _ func() int) core.Node {
-						row := ui.FormRow{
+						row := motion.FormRow{
 							TitleFunc: func() string { return item().Provider },
 							DetailFunc: func() string {
 								t := item()
@@ -839,7 +839,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 									core.Show{
 										When: func() bool { return item().Running },
 										Then: func(cx *core.Scope) core.Node {
-											return ui.Button{
+											return motion.Action{
 												TextFunc: func() string { return locales.TunnelsStop(cx) },
 												Variant:  ui.ButtonOutline,
 												Size:     ui.SizeSmall,
@@ -859,7 +859,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 											}
 										},
 										Else: func(cx *core.Scope) core.Node {
-											return ui.Button{
+											return motion.Action{
 												TextFunc: func() string { return locales.TunnelsStart(cx) },
 												Variant:  ui.ButtonSecondary,
 												Size:     ui.SizeSmall,
@@ -900,10 +900,10 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 		},
 
 		// Hub Connected Hosts CRUD + Probe
-		ui.FormSection{
+		motion.FormSection{
 			TitleFunc: func() string { return locales.HubTitle(cx) },
 			Children: []core.Node{
-				settingItem(cx, app, "hub.add-host", ui.FormRow{
+				settingItem(cx, app, "hub.add-host", motion.FormRow{
 					TitleFunc: func() string { return locales.HubHostName(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
@@ -916,7 +916,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 						}},
 					},
 				}),
-				ui.FormRow{
+				motion.FormRow{
 					TitleFunc: func() string { return locales.HubHostURL(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
@@ -932,7 +932,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 				core.View{
 					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8, Padding: core.All(12)},
 					Children: []core.Node{
-						ui.Button{
+						motion.Action{
 							TestID:   "hub-probe-btn",
 							TextFunc: func() string { return locales.HubProbeAll(cx) },
 							Icon:     lucide.RefreshCw,
@@ -940,7 +940,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 							Size:     ui.SizeSmall,
 							OnPress:  probeHubHosts,
 						},
-						ui.Button{
+						motion.Action{
 							TestID:   "hub-add-host-btn",
 							TextFunc: func() string { return locales.HubAddHost(cx) },
 							Icon:     lucide.Plus,
@@ -964,7 +964,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 								return settingItem(cx, app, state.HostSettingID(state.SettingsTunnels, item().ID), core.View{
 									TestID: "hub-host-row-" + item().Name,
 									Children: []core.Node{
-										ui.FormRow{
+										motion.FormRow{
 											TitleFunc: func() string { return item().Name },
 											DetailFunc: func() string {
 												h := item()
@@ -1004,14 +1004,14 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 				// Directory Sync controls
-				settingItem(cx, app, "hub.directory-sync", ui.FormRow{
+				settingItem(cx, app, "hub.directory-sync", motion.FormRow{
 					TitleFunc: func() string { return locales.DirSyncSource(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
 						Children:  []core.Node{motion.Input{Value: syncSrc.Get, OnChange: syncSrc.Set, Placeholder: "/path/to/source", LabelFunc: func() string { return locales.DirSyncSource(cx) }}},
 					},
 				}),
-				ui.FormRow{
+				motion.FormRow{
 					TitleFunc: func() string { return locales.DirSyncTarget(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
@@ -1021,7 +1021,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 				core.View{
 					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Padding: core.All(12)},
 					Children: []core.Node{
-						ui.Button{
+						motion.Action{
 							TextFunc: func() string { return locales.DirSyncRun(cx) },
 							Icon:     lucide.RefreshCw,
 							Variant:  ui.ButtonSecondary,
@@ -1053,17 +1053,17 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 		},
 
 		// Push Notifications & Registered Devices list
-		ui.FormSection{
+		motion.FormSection{
 			TitleFunc: func() string { return locales.PushTitle(cx) },
 			Children: []core.Node{
-				settingItem(cx, app, "push.register-device", ui.FormRow{
+				settingItem(cx, app, "push.register-device", motion.FormRow{
 					TitleFunc: func() string { return locales.PushTokenLabel(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
 						Children:  []core.Node{motion.Input{Value: pushToken.Get, OnChange: pushToken.Set, Placeholder: "ExponentPushToken[...]", LabelFunc: func() string { return locales.PushTokenLabel(cx) }}},
 					},
 				}),
-				ui.FormRow{
+				motion.FormRow{
 					TitleFunc: func() string { return locales.PushWebhookURLLabel(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
@@ -1073,7 +1073,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 				core.View{
 					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8, Padding: core.All(12)},
 					Children: []core.Node{
-						ui.Button{
+						motion.Action{
 							TextFunc: func() string { return locales.ActionSave(cx) },
 							Variant:  ui.ButtonSecondary,
 							Size:     ui.SizeSmall,
@@ -1101,7 +1101,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 								}()
 							},
 						},
-						ui.Button{
+						motion.Action{
 							TextFunc: func() string { return locales.PushSendTest(cx) },
 							Icon:     lucide.Bell,
 							Variant:  ui.ButtonOutline,
@@ -1139,7 +1139,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 					Else: func(cx *core.Scope) core.Node {
 						return core.Each(app.PushDevices.Get, func(d protocol.PushDevice) string { return d.Token },
 							func(cx *core.Scope, item func() protocol.PushDevice, _ func() int) core.Node {
-								return ui.FormRow{
+								return motion.FormRow{
 									TitleFunc:  func() string { return item().Token },
 									DetailFunc: func() string { return item().EndpointURL },
 									Control: motion.IconButton{

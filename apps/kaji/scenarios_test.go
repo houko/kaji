@@ -279,3 +279,4 @@ func TestKajiCampusQuest(t *testing.T)       { navigation.CampusQuest(t) }
 func TestKajiCampusPairing(t *testing.T)     { mobile.CampusPairing(t) }
 func TestKajiCampusLandscape(t *testing.T)   { navigation.CampusLandscape(t) }
 func TestKajiCampus(t *testing.T)            { navigation.Campus(t) }
+func TestKajiCampusEquipment(t *testing.T)   { navigation.CampusEquipment(t) }

@@ -70,7 +70,7 @@ func recoveryBanner(cx *core.Scope, app *state.AppState) core.Node {
 		core.Show{
 			When: restorable,
 			Then: func(cx *core.Scope) core.Node {
-				return ui.Button{
+				return motion.Action{
 					TestID:   "btn-restore-worktree",
 					TextFunc: func() string { return locales.RecoveryRestoreWorktree(cx) },
 					Icon:     lucide.RotateCcw,
@@ -143,7 +143,7 @@ func setupBanner(cx *core.Scope, app *state.AppState) core.Node {
 		core.View{
 			Style: core.Style{Direction: core.Row, Gap: 6, FlexShrink: core.NoShrink},
 			Children: []core.Node{
-				ui.Button{
+				motion.Action{
 					TestID:   "btn-setup-details",
 					TextFunc: func() string { return locales.SetupDetails(cx) },
 					Variant:  ui.ButtonGhost,
@@ -160,7 +160,7 @@ func setupBanner(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 func setupRunButton(cx *core.Scope, app *state.AppState, status func() protocol.WorkspaceSetupStatus, testID string) core.Node {
-	return ui.Button{
+	return motion.Action{
 		TestID: testID,
 		TextFunc: func() string {
 			if status() == protocol.SetupBlocked {

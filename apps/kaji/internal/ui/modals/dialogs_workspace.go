@@ -62,7 +62,7 @@ func modelBrowserDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return out
 	}, nil)
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "model-browser-dialog",
 		Open:      app.ModelBrowserOpen.Get,
 		TitleFunc: func() string { return locales.ModelBrowserTitle(cx) },
@@ -165,7 +165,7 @@ func modelBrowserDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
 						Children: []core.Node{
-							ui.Button{
+							motion.Action{
 								TestID:   "model-browser-close",
 								TextFunc: func() string { return locales.ActionClose(cx) },
 								Variant:  ui.ButtonGhost,
@@ -200,7 +200,7 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return out
 	}, nil)
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "import-session-dialog",
 		Open:      app.ImportSessionOpen.Get,
 		TitleFunc: func() string { return locales.ImportSessionTitle(cx) },
@@ -284,7 +284,7 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 																	ui.Text(s.Provider+" · "+s.UpdatedAt.Format("2006-01-02 15:04")+" · "+s.Cwd, 11, ui.Regular, colors.Muted),
 																},
 															},
-															ui.Button{
+															motion.Action{
 																TextFunc: func() string { return locales.SessionsImport(cx) },
 																Variant:  ui.ButtonPrimary,
 																Size:     ui.SizeSmall,
@@ -328,7 +328,7 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
 						Children: []core.Node{
-							ui.Button{
+							motion.Action{
 								TestID:   "import-session-close",
 								TextFunc: func() string { return locales.ActionClose(cx) },
 								Variant:  ui.ButtonGhost,
@@ -391,7 +391,7 @@ func realtimeVoiceOverlay(cx *core.Scope, app *state.AppState) core.Node {
 		return locales.VoiceStateListening(cx)
 	}
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "realtime-voice-overlay",
 		Open:      app.VoiceOverlayOpen.Get,
 		TitleFunc: func() string { return locales.VoiceOverlayTitle(cx) },
@@ -427,7 +427,7 @@ func realtimeVoiceOverlay(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, Gap: 8},
 						Children: []core.Node{
-							ui.Button{
+							motion.Action{
 								TestID: "voice-overlay-mic-toggle",
 								TextFunc: func() string {
 									if app.VoiceRecording.Get() {
@@ -443,7 +443,7 @@ func realtimeVoiceOverlay(cx *core.Scope, app *state.AppState) core.Node {
 									app.ToggleVoiceDictation(cx)
 								},
 							},
-							ui.Button{
+							motion.Action{
 								TestID: "voice-overlay-mute",
 								TextFunc: func() string {
 									if app.VoiceMuted.Get() {
@@ -455,7 +455,7 @@ func realtimeVoiceOverlay(cx *core.Scope, app *state.AppState) core.Node {
 								Size:    ui.SizeSmall,
 								OnPress: func() { app.VoiceMuted.Update(func(v bool) bool { return !v }) },
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "voice-overlay-end",
 								TextFunc: func() string { return locales.VoiceEndSession(cx) },
 								Variant:  ui.ButtonGhost,
@@ -527,7 +527,7 @@ func workspaceRenameDialog(cx *core.Scope, app *state.AppState) core.Node {
 		d.Title, d.Comment = draft.GetUntracked(), comment.GetUntracked()
 		app.SaveWorkspaceDetails(app.RenameWorkspaceID.GetUntracked(), d)
 	}
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "workspace-rename-dialog",
 		Open:      func() bool { return app.RenameWorkspaceID.Get() != "" },
 		TitleFunc: func() string { return locales.WorkspaceDetailsTitle(cx) },
@@ -568,13 +568,13 @@ func workspaceRenameDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
 						Children: []core.Node{
-							ui.Button{
+							motion.Action{
 								TextFunc: func() string { return locales.ActionCancel(cx) },
 								Variant:  ui.ButtonGhost,
 								Size:     ui.SizeSmall,
 								OnPress:  func() { app.RenameWorkspaceID.Set("") },
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "workspace-rename-save",
 								TextFunc: func() string { return locales.ActionSave(cx) },
 								Variant:  ui.ButtonPrimary,
@@ -640,7 +640,7 @@ func projectEditDialog(cx *core.Scope, app *state.AppState) core.Node {
 			app.RefreshAll()
 		}()
 	}
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "project-edit-dialog",
 		Open:      func() bool { return app.EditingProjectID.Get() != "" },
 		TitleFunc: func() string { return locales.ProjectEditTitle(cx) },
@@ -659,8 +659,8 @@ func projectEditDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
 						Children: []core.Node{
-							ui.Button{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { app.EditingProjectID.Set("") }},
-							ui.Button{TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: save},
+							motion.Action{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { app.EditingProjectID.Set("") }},
+							motion.Action{TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: save},
 						},
 					},
 				},
@@ -689,7 +689,7 @@ func shortcutsDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return out
 	}
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "shortcuts-dialog",
 		Open:      app.ShortcutsDialogOpen.Get,
 		TitleFunc: func() string { return locales.ShortcutsModalTitle(cx) },
@@ -735,7 +735,7 @@ func shortcutsDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween},
 						Children: []core.Node{
-							ui.Button{
+							motion.Action{
 								TestID:   "shortcuts-customize",
 								TextFunc: func() string { return locales.ShellCustomize(cx) },
 								Variant:  ui.ButtonGhost,
@@ -746,7 +746,7 @@ func shortcutsDialog(cx *core.Scope, app *state.AppState) core.Node {
 									app.ActiveNav.Set(state.NavSettings)
 								},
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "shortcuts-close",
 								TextFunc: func() string { return locales.ActionClose(cx) },
 								Variant:  ui.ButtonGhost,
@@ -791,7 +791,7 @@ func contextWindowDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return protocol.AgentUsage{}
 	}
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "context-window-dialog",
 		Open:      app.ContextWindowOpen.Get,
 		TitleFunc: func() string { return locales.ContextWindowTitle(cx) },
@@ -871,7 +871,7 @@ func contextWindowDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, AlignItems: core.AlignCenter},
 						Children: []core.Node{
-							ui.Button{
+							motion.Action{
 								TestID:   "btn-compact-context",
 								TextFunc: func() string { return locales.ContextCompactNow(cx) },
 								Icon:     lucide.Sparkles,
@@ -882,7 +882,7 @@ func contextWindowDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 									app.SendPrompt("/compact")
 								},
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "context-window-close",
 								TextFunc: func() string { return locales.ActionClose(cx) },
 								Variant:  ui.ButtonGhost,
@@ -945,7 +945,7 @@ func diagnosticsDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "diagnostics-dialog",
 		Open:      app.DiagnosticsOpen.Get,
 		TitleFunc: func() string { return locales.DiagnosticsTitle(cx) },
@@ -989,7 +989,7 @@ func diagnosticsDialog(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{Direction: core.Row, Gap: 6},
 								Children: []core.Node{
-									ui.Button{
+									motion.Action{
 										TestID:   "btn-copy-diagnostics",
 										TextFunc: func() string { return locales.DiagnosticsCopy(cx) },
 										Icon:     lucide.Copy,
@@ -1001,7 +1001,7 @@ func diagnosticsDialog(cx *core.Scope, app *state.AppState) core.Node {
 											app.NotifyInfo(locales.DiagnosticsCopied(cx))
 										},
 									},
-									ui.Button{
+									motion.Action{
 										TestID:   "btn-copy-daemon-diagnostics",
 										TextFunc: func() string { return locales.DiagnosticsCopyDaemon(cx) },
 										Icon:     lucide.FileText,
@@ -1012,7 +1012,7 @@ func diagnosticsDialog(cx *core.Scope, app *state.AppState) core.Node {
 									},
 								},
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "diagnostics-close",
 								TextFunc: func() string { return locales.ActionClose(cx) },
 								Variant:  ui.ButtonGhost,

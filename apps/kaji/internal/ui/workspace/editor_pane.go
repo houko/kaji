@@ -165,7 +165,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 										Tooltip:   shortcuts.Tooltip(cx, app, "pane.find"),
 										OnPress:   func() { app.PaneFindOpen.Update(func(v bool) bool { return !v }) },
 									},
-									ui.Button{
+									motion.Action{
 										TestID:   "editor-revert",
 										TextFunc: func() string { return locales.EditorRevert(cx) },
 										Variant:  ui.ButtonOutline,
@@ -173,7 +173,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 										Disabled: func() bool { return !isDirty() },
 										OnPress:  func() { app.UpdateOpenFileContent(app.OpenFileOriginal.GetUntracked()) },
 									},
-									ui.Button{
+									motion.Action{
 										TestID:   "editor-save",
 										TextFunc: func() string { return locales.EditorSave(cx) },
 										Icon:     lucide.Save,
@@ -273,14 +273,14 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 								Style:           core.Style{FlexGrow: 1, MinWidth: core.Pt(120), Height: core.Pt(26)},
 							},
 							ui.Textf(matchSummary, 11.5, ui.Medium, colors.Muted),
-							ui.Button{
+							motion.Action{
 								TestID:   "editor-replace-one",
 								TextFunc: func() string { return locales.EditorReplace(cx) },
 								Variant:  ui.ButtonOutline,
 								Size:     ui.SizeSmall,
 								OnPress:  replaceOne,
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "editor-replace-all",
 								TextFunc: func() string { return locales.EditorReplaceAll(cx) },
 								Variant:  ui.ButtonOutline,

@@ -43,12 +43,12 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 		return list[0].Provider + metadataModelSep + list[0].Model
 	}
 
-	return ui.FormSection{
+	return motion.FormSection{
 		TestID:     "settings-metadata-generation",
 		TitleFunc:  func() string { return locales.MetadataTitle(cx) },
 		FooterFunc: func() string { return locales.MetadataDescription(cx) },
 		Children: []core.Node{
-			settingItem(cx, app, "metadata.selection", ui.FormRow{
+			settingItem(cx, app, "metadata.selection", motion.FormRow{
 				TitleFunc: func() string { return locales.MetadataSelection(cx) },
 				DetailFunc: func() string {
 					if mode.Get() == metadataModeManual {
@@ -77,7 +77,7 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 			motion.Reveal{
 				When: func() bool { return mode.Get() == metadataModeManual },
 				Then: func(cx *core.Scope) core.Node {
-					return settingItem(cx, app, "metadata.model", ui.FormRow{
+					return settingItem(cx, app, "metadata.model", motion.FormRow{
 						TitleFunc:  func() string { return locales.MetadataModel(cx) },
 						DetailFunc: func() string { return locales.MetadataModelHint(cx) },
 						Control: ui.Select[string]{
@@ -122,7 +122,7 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
 						Children: []core.Node{
-							ui.Button{
+							motion.Action{
 								TestID:   "settings-metadata-instructions-save",
 								TextFunc: func() string { return locales.ActionSave(cx) },
 								Variant:  ui.ButtonSecondary,

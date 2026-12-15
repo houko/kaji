@@ -426,7 +426,7 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 			status,
 			list,
 			footer,
-			ui.AlertDialog{
+			motion.AlertDialog{
 				TestID:    "review-notes-clear-dialog",
 				Open:      confirmClear.Get,
 				TitleFunc: func() string { return locales.DiffNotesClearTitle(cx) },

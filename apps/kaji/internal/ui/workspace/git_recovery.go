@@ -134,7 +134,7 @@ func gitRecoveryCard(cx *core.Scope, app *state.AppState) core.Node {
 							return append(out, ui.Option[string]{Value: state.GitRecoveryNewAgent, Label: locales.AgentNew(cx)})
 						},
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "git-recovery-send",
 						TextFunc: func() string { return locales.GitRecoveryFix(cx) },
 						Icon:     lucide.Bot,

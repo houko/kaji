@@ -6,19 +6,20 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
 
 func settingsBots(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Group{
-		ui.FormSection{
+		motion.FormSection{
 			TitleFunc: sectionTitle(cx, locales.BotsSettingsTitle),
 			Children: []core.Node{
-				settingItem(cx, app, "bots.enabled", ui.FormRow{
+				settingItem(cx, app, "bots.enabled", motion.FormRow{
 					TitleFunc:  func() string { return locales.BotsSettingsEnable(cx) },
 					DetailFunc: func() string { return locales.BotsSettingsEnableDetail(cx) },
-					Control: ui.Switch{
+					Control: motion.Switch{
 						TestID:  "settings-bots-enabled-switch",
 						Checked: func() bool { return app.DaemonConfig.Get().Bots.EffectiveEnabled() },
 						OnChange: func(enabled bool) {
@@ -28,7 +29,7 @@ func settingsBots(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				}),
-				settingItem(cx, app, "bots.primary", ui.FormRow{
+				settingItem(cx, app, "bots.primary", motion.FormRow{
 					TitleFunc:  func() string { return locales.BotsSettingsPrimaryBot(cx) },
 					DetailFunc: func() string { return locales.BotsPrimarySwitchDetail(cx) },
 					Control: ui.Select[string]{
@@ -56,7 +57,7 @@ func settingsBots(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				}),
-				settingItem(cx, app, "bots.permission", ui.FormRow{
+				settingItem(cx, app, "bots.permission", motion.FormRow{
 					TitleFunc: func() string { return locales.BotsSettingsDefaultPerm(cx) },
 					Control: ui.Select[string]{
 						TestID: "settings-bots-permission-select",
@@ -76,7 +77,7 @@ func settingsBots(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				}),
-				settingItem(cx, app, "bots.look-around", ui.FormRow{
+				settingItem(cx, app, "bots.look-around", motion.FormRow{
 					TitleFunc: func() string { return locales.BotsSettingsLookAround(cx) },
 					Control: ui.Select[string]{
 						TestID: "settings-bots-lookaround-select",
@@ -104,7 +105,7 @@ func settingsBots(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				}),
-				settingItem(cx, app, "bots.memory-upkeep", ui.FormRow{
+				settingItem(cx, app, "bots.memory-upkeep", motion.FormRow{
 					TitleFunc: func() string { return locales.BotsSettingsMemoryUpkeep(cx) },
 					Control: ui.Select[string]{
 						TestID: "settings-bots-upkeep-select",

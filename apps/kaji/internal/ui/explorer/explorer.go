@@ -553,7 +553,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 															OnSubmit:        func(string) { createEntry() },
 															Style:           core.Style{FlexGrow: 1, Height: core.Pt(28), FontSize: 12},
 														},
-														ui.Button{
+														motion.Action{
 															TestID:   "explorer-create-submit",
 															TextFunc: func() string { return locales.ActionCreate(cx) },
 															Variant:  ui.ButtonPrimary,
@@ -584,7 +584,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 															OnSubmit: func(string) { submitRename() },
 															Style:    core.Style{FlexGrow: 1, Height: core.Pt(28), FontSize: 12},
 														},
-														ui.Button{
+														motion.Action{
 															TextFunc: func() string { return locales.ActionSave(cx) },
 															Variant:  ui.ButtonPrimary,
 															Size:     ui.SizeSmall,
@@ -758,7 +758,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 																			core.View{
 																				Style: core.Style{Direction: core.Row, Gap: 3, FlexShrink: core.NoShrink},
 																				Children: []core.Node{
-																					ui.Button{
+																					motion.Action{
 																						TestID:   fmt.Sprintf("btn-port-preview-%d", p.Port),
 																						TextFunc: func() string { return locales.ExplorerPortsPreview(cx) },
 																						Variant:  ui.ButtonSecondary,
@@ -798,7 +798,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			},
 
 			// Delete removes the entry from disk, a folder with everything in it, so it asks first.
-			ui.AlertDialog{
+			motion.AlertDialog{
 				TestID:          "explorer-delete-confirm",
 				Open:            func() bool { return deletingPath.Get() != "" },
 				TitleFunc:       func() string { return locales.ConfirmDeleteTitle(cx) },

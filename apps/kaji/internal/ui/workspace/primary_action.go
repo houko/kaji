@@ -113,7 +113,7 @@ func shipControls(cx *core.Scope, app *state.AppState, placement shipPlacement) 
 	primary := core.Show{
 		When: failed,
 		Then: func(cx *core.Scope) core.Node {
-			return ui.Button{
+			return motion.Action{
 				Ref:    anchor,
 				TestID: "ship-primary",
 				TextFunc: func() string {
@@ -127,7 +127,7 @@ func shipControls(cx *core.Scope, app *state.AppState, placement shipPlacement) 
 			}
 		},
 		Else: func(cx *core.Scope) core.Node {
-			return ui.Button{
+			return motion.Action{
 				Ref:           anchor,
 				TestID:        "ship-primary",
 				TextFunc:      func() string { return shipStepLabel(cx, app, view.Get().primary, cr()) },
@@ -650,8 +650,8 @@ func shipConfirmLayer(cx *core.Scope, app *state.AppState, anchor *core.Ref, con
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 6},
 						Children: []core.Node{
-							ui.Button{TestID: "ship-confirm-cancel", TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: cancel},
-							ui.Button{TestID: "ship-confirm-run", TextFunc: label, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, AutoFocus: true, OnPress: confirm},
+							motion.Action{TestID: "ship-confirm-cancel", TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: cancel},
+							motion.Action{TestID: "ship-confirm-run", TextFunc: label, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, AutoFocus: true, OnPress: confirm},
 						},
 					},
 				},
@@ -662,7 +662,7 @@ func shipConfirmLayer(cx *core.Scope, app *state.AppState, anchor *core.Ref, con
 
 // shipOutputDialog shows a failed run's full output, which the button sums up in one line.
 func shipOutputDialog(cx *core.Scope, app *state.AppState, open *core.Signal[bool]) core.Node {
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "ship-output-dialog",
 		Open:      open.Get,
 		TitleFunc: func() string { return locales.ShipOutputTitle(cx) },
@@ -681,7 +681,7 @@ func shipOutputDialog(cx *core.Scope, app *state.AppState, open *core.Signal[boo
 			},
 		},
 		Footer: []core.Node{
-			ui.Button{TextFunc: func() string { return locales.ActionClose(cx) }, Variant: ui.ButtonGhost, OnPress: func() { open.Set(false) }},
+			motion.Action{TextFunc: func() string { return locales.ActionClose(cx) }, Variant: ui.ButtonGhost, OnPress: func() { open.Set(false) }},
 		},
 	}
 }

@@ -189,7 +189,7 @@ func botsHubPhoneList(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return len(app.Bots.Bots.Get()) > 0 },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.FormSection{DividerInset: motion.FormDivider,
+							return motion.FormSection{DividerInset: motion.FormDivider,
 								TitleFunc: func() string { return locales.BotsSectionTitle(cx) },
 								Children: []core.Node{
 									core.Each(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID },
@@ -232,7 +232,7 @@ func botsHubPhoneList(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return len(app.Bots.Groups.Get()) > 0 },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.FormSection{DividerInset: motion.FormDivider,
+							return motion.FormSection{DividerInset: motion.FormDivider,
 								TitleFunc: func() string { return locales.BotsGroupsHeading(cx) },
 								Children: []core.Node{
 									core.Each(app.Bots.Groups.Get, func(g protocol.BotGroup) string { return g.ID },

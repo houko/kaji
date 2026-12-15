@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -229,7 +230,7 @@ func contentSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 	if !ui.Touch(cx) {
 		style = core.Style{Width: core.Pt(760)}
 	}
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:       "content-search-dialog",
 		Open:         cs.Open.Get,
 		OnOpenChange: func(open bool, _ base.Reason) { cs.Open.Set(open) },

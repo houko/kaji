@@ -192,14 +192,14 @@ func editorConflictBanner(cx *core.Scope, app *state.AppState) core.Node {
 							return core.View{
 								Style: core.Style{Direction: core.Row, Gap: 6},
 								Children: []core.Node{
-									ui.Button{
+									motion.Action{
 										TestID:   "editor-conflict-overwrite",
 										TextFunc: func() string { return locales.FileOverwrite(cx) },
 										Variant:  ui.ButtonOutline,
 										Size:     ui.SizeSmall,
 										OnPress:  func() { app.OverwriteOpenFile(app.OpenFilePath.GetUntracked()) },
 									},
-									ui.Button{
+									motion.Action{
 										TestID:   "editor-conflict-reload",
 										TextFunc: func() string { return locales.FileReload(cx) },
 										Variant:  ui.ButtonOutline,

@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -19,7 +20,7 @@ func keptBranchesDialog(cx *core.Scope, app *state.AppState) core.Node {
 		cl.KeptBranchesOpen.Set(false)
 		cl.BranchPicks.Set(nil)
 	}
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:          "cleanup-kept-branches-dialog",
 		Open:            cl.KeptBranchesOpen.Get,
 		TitleFunc:       func() string { return locales.CleanupKeptBranchesTitle(cx) },
@@ -64,8 +65,8 @@ func keptBranchesDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8, Margin: core.Edges{Top: 6}},
 						Children: []core.Node{
-							ui.Button{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: closeDialog},
-							ui.Button{
+							motion.Action{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: closeDialog},
+							motion.Action{
 								TestID:   "cleanup-kept-branches-delete",
 								TextFunc: func() string { return locales.CleanupDeleteBranches(cx, len(cl.BranchPicks.Get())) },
 								Variant:  ui.ButtonDanger,

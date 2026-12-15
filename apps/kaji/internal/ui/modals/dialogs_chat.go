@@ -20,7 +20,7 @@ import (
 // syntax-highlighted Diff for Edit tools, and scrollable output with one-click copy.
 func toolCallDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "tool-details-dialog",
 		Open:      func() bool { return app.InspectedToolRow.Get() != nil },
 		TitleFunc: func() string { return locales.ToolInspectTitle(cx) },
@@ -127,7 +127,7 @@ func toolCallDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
 												Children: []core.Node{
 													ui.Textf(func() string { return locales.ToolOutputLabel(cx) }, 12, ui.Medium, colors.Muted),
-													ui.Button{
+													motion.Action{
 														TextFunc: func() string { return locales.ToolCopyOutput(cx) },
 														Icon:     lucide.Copy,
 														Variant:  ui.ButtonGhost,
@@ -151,7 +151,7 @@ func toolCallDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
 								Children: []core.Node{
-									ui.Button{
+									motion.Action{
 										TestID:   "tool-details-close",
 										TextFunc: func() string { return locales.ActionClose(cx) },
 										Variant:  ui.ButtonGhost,
@@ -172,7 +172,7 @@ func toolCallDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	mode := core.NewSignal(cx, "both")
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "rewind-modal-dialog",
 		Open:      func() bool { return app.RewindTargetRow.Get() != nil },
 		TitleFunc: func() string { return locales.RewindModalTitle(cx) },
@@ -228,13 +228,13 @@ func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
 								Children: []core.Node{
-									ui.Button{
+									motion.Action{
 										TextFunc: func() string { return locales.ActionCancel(cx) },
 										Variant:  ui.ButtonGhost,
 										Size:     ui.SizeSmall,
 										OnPress:  func() { app.RewindTargetRow.Set(nil) },
 									},
-									ui.Button{
+									motion.Action{
 										TestID:   "rewind-confirm-btn",
 										TextFunc: func() string { return locales.RewindConfirmBtn(cx) },
 										Icon:     lucide.RotateCcw,
@@ -259,7 +259,7 @@ func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 // attachmentLightboxDialog previews an attached image or workspace file.
 func attachmentLightboxDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "attachment-lightbox-dialog",
 		Open:      func() bool { return app.LightboxAttachment.Get() != nil },
 		TitleFunc: func() string { return locales.LightboxTitle(cx) },
@@ -303,7 +303,7 @@ func attachmentLightboxDialog(cx *core.Scope, app *state.AppState) core.Node {
 									core.Show{
 										When: func() bool { return !isImg && att.Path != "" },
 										Then: func(cx *core.Scope) core.Node {
-											return ui.Button{
+											return motion.Action{
 												TextFunc: func() string { return locales.PaneEditor(cx) },
 												Variant:  ui.ButtonSecondary,
 												Size:     ui.SizeSmall,
@@ -314,7 +314,7 @@ func attachmentLightboxDialog(cx *core.Scope, app *state.AppState) core.Node {
 											}
 										},
 									},
-									ui.Button{
+									motion.Action{
 										TextFunc: func() string { return locales.ActionClose(cx) },
 										Variant:  ui.ButtonGhost,
 										Size:     ui.SizeSmall,
