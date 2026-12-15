@@ -246,3 +246,36 @@ func crossesObstacle(a, b vec) (rect, bool) {
 
 // waitingSofa is one of reception's waiting sofa seats. Nobody is ever seated there, and the layout's counter rectangle is the bounding box of the counter arc, which covers their approach points.
 func waitingSofa(room string, seat int) bool { return room == "lobby" && seat > 0 }
+
+// TestSignTap walks into a room whose sign is tapped: the CEO follows the corridors, the room becomes current only on entering it, through arrive, and a tap beside the sign walks on the floor instead.
+func TestSignTap(t *testing.T) {
+	crews := fullCrews()
+	f := Floor{Office: true, Room: "data", Crews: &crews}
+	var arrived []string
+	w := officeWorld("data")
+	w.arrive = func(room string) { arrived = append(arrived, room); f.Room = room }
+	w.signs = []signHit{{room: "security", x0: 100, y0: 200, x1: 260, y1: 230}}
+	w.tap(180, 215, 1280, 720, f)
+	sec, _ := layoutRoom("security")
+	if w.target.Sub(sec.at(sec.Inside)).Len() > 1e-4 || len(w.planner().route) == 0 {
+		t.Fatalf("a sign tap must route to the security room's inside point, target %v route %v", w.target, w.planner().route)
+	}
+	if w.room != "data" || w.travel {
+		t.Fatalf("the room must change only on arrival, room %s travel %v", w.room, w.travel)
+	}
+	for i := 0; i < 900 && (i == 0 || w.walking); i++ {
+		w.step(1.0/60, f, func(int) {})
+	}
+	if w.room != "security" || len(arrived) != 1 || arrived[0] != "security" {
+		t.Fatalf("walking in through the sign did not select security: %s %v", w.room, arrived)
+	}
+	if w.player.Sub(sec.at(sec.Inside)).Len() > .05 {
+		t.Fatalf("the CEO stopped at %v, short of the security room", w.player)
+	}
+	// Off the sign, the tap falls through to the floor and no corridor route is planned.
+	w.signs = []signHit{{room: "lobby", x0: 100, y0: 200, x1: 260, y1: 230}}
+	w.tap(640, 500, 1280, 720, f)
+	if len(w.planner().route) != 0 {
+		t.Fatalf("a floor tap planned a corridor route %v", w.planner().route)
+	}
+}
