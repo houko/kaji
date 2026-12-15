@@ -2,13 +2,13 @@ package screens
 
 import (
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"sort"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -159,33 +159,17 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 
 	// kpiCard is one counter; one with a Home section opens Home on that section alone (HomeState.Filter).
 	kpiCard := func(testID string, icon func() *core.SVG, label func() string, val func() string, accent func() core.Color, homeSection string) core.Node {
-		style := core.Style{
-			FlexGrow:     1,
-			Padding:      core.Symmetric(10, 12),
-			CornerRadius: 10,
-			BorderWidth:  1,
-			Gap:          4,
-		}
+		style := core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(88), AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(8, 2), CornerRadius: 24}
 		styleFunc := func() core.Style {
-			minW := core.Pt(120)
-			if isCompact.Get() {
-				minW = core.Pt(104)
-			}
-			st := core.Style{MinWidth: minW, Background: colors.Inset(), BorderColor: colors.Line()}
 			if homeSection != "" {
-				st.Hover = &core.Style{BorderColor: colors.Border()}
+				return core.Style{Hover: &core.Style{Background: ui.Alpha(accent(), .13)}}
 			}
-			return st
+			return core.Style{}
 		}
 		children := []core.Node{
-			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-				Children: []core.Node{
-					ui.Icon(icon, 14, accent),
-					ui.Textf(label, 11.5, ui.Medium, colors.Muted),
-				},
-			},
-			ui.Textf(val, 20, ui.Semibold, colors.Text),
+			motion.Crest(icon, 46, func() bool { return val() != "0" }),
+			ui.Textf(val, 23, ui.Semibold, accent),
+			core.Text{ContentFunc: label, MaxLines: 2, Style: core.Style{TextAlign: core.TextAlignCenter, FontSize: 12}, StyleFunc: ui.Colored(colors.Text)},
 		}
 		if homeSection == "" {
 			return core.View{TestID: testID, Style: style, StyleFunc: styleFunc, Children: children}
@@ -211,7 +195,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 				AlignItems:   core.AlignCenter,
 				Gap:          6,
 				Padding:      core.Symmetric(5, 10),
-				CornerRadius: 7,
+				CornerRadius: 22,
 			},
 			StyleFunc: func() core.Style {
 				if selected() {
@@ -220,7 +204,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 				return core.Style{Color: colors.Muted()}
 			},
 			Children: []core.Node{
-				ui.Icon(icon, 13, ui.Inherited),
+				motion.Crest(icon, 30, selected),
 				core.Text{ContentFunc: label, Style: core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium}},
 			},
 		}
@@ -238,11 +222,11 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		})},
 		Children: []core.Node{
-			screenHeader(cx, app, lucide.LayoutGrid, func() string { return locales.NavFleet(cx) },
+			screenHeader(cx, app, lucide.Telescope, func() string { return locales.NavFleet(cx) },
 				core.Show{
 					When: isCompact.Get,
 					Then: func(cx *core.Scope) core.Node {
-						return ui.Button{
+						return motion.Action{
 							TestID:   "btn-fleet-launch-arena-mobile",
 							TextFunc: func() string { return locales.FleetLaunchArena(cx) },
 							Icon:     lucide.GitFork,
@@ -265,62 +249,45 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 							return core.Style{Padding: core.All(20), Gap: 16}
 						},
 						Children: []core.Node{
-							// Header
-							core.View{
-								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Wrap: core.Wrap, Gap: 10},
-								Children: []core.Node{
+							core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Wrap: core.Wrap, Gap: 10}, Children: []core.Node{
+								core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Wrap: core.Wrap, Gap: 8}, Children: []core.Node{
+									core.View{Style: core.Style{Direction: core.Row, Gap: 4}, Children: []core.Node{
+										viewTab("fleet-tab-lanes", "lanes", lucide.Activity, func() string { return locales.FleetViewLanes(cx) }),
+										viewTab("fleet-tab-kanban", "kanban", lucide.LayoutGrid, func() string { return locales.FleetViewKanban(cx) }),
+									},
+									},
+									motion.Action{
+										TestID:   "fleet-open-cleanup",
+										TextFunc: func() string { return locales.FleetViewCleanup(cx) },
+										Icon:     lucide.BrushCleaning,
+										Variant:  ui.ButtonGhost,
+										Size:     ui.SizeSmall,
+										OnPress:  func() { app.OpenProjects(state.ProjectsTabCleanup) },
+									},
 									core.Show{
 										When: func() bool { return !isCompact.Get() },
 										Then: func(cx *core.Scope) core.Node {
-											return core.View{
-												Style: core.Style{Gap: 3, FlexShrink: core.Shrink(1)},
-												Children: []core.Node{
-													ui.Textf(func() string { return locales.FleetTitle(cx) }, 20, ui.Semibold, colors.Text),
-													ui.Textf(func() string { return locales.FleetSubtitle(cx) }, 12.5, ui.Regular, colors.Muted),
-												},
+											return motion.Action{
+												TestID:   "btn-fleet-launch-arena",
+												TextFunc: func() string { return locales.FleetLaunchArena(cx) },
+												Icon:     lucide.GitFork,
+												Variant:  ui.ButtonPrimary,
+												Size:     ui.SizeSmall,
+												OnPress:  func() { app.ArenaLauncherOpen.Set(true) },
 											}
 										},
 									},
-									core.View{
-										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 8},
-										Children: []core.Node{
-											core.View{
-												Style: core.Style{Direction: core.Row, Gap: 2, Padding: core.All(3), CornerRadius: 9, BorderWidth: 1},
-												StyleFunc: func() core.Style {
-													return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
-												},
-												Children: []core.Node{
-													viewTab("fleet-tab-lanes", "lanes", lucide.Activity, func() string { return locales.FleetViewLanes(cx) }),
-													viewTab("fleet-tab-kanban", "kanban", lucide.LayoutGrid, func() string { return locales.FleetViewKanban(cx) }),
-												},
-											},
-											ui.Button{
-												TestID:   "fleet-open-cleanup",
-												TextFunc: func() string { return locales.FleetViewCleanup(cx) },
-												Icon:     lucide.BrushCleaning,
-												Variant:  ui.ButtonGhost,
-												Size:     ui.SizeSmall,
-												OnPress:  func() { app.OpenProjects(state.ProjectsTabCleanup) },
-											},
-											core.Show{
-												When: func() bool { return !isCompact.Get() },
-												Then: func(cx *core.Scope) core.Node {
-													return ui.Button{
-														TestID:   "btn-fleet-launch-arena",
-														TextFunc: func() string { return locales.FleetLaunchArena(cx) },
-														Icon:     lucide.GitFork,
-														Variant:  ui.ButtonPrimary,
-														Size:     ui.SizeSmall,
-														OnPress:  func() { app.ArenaLauncherOpen.Set(true) },
-													}
-												},
-											},
-										},
-									},
+								},
 								},
 							},
+							},
 
-							// 5-Card Fleet KPI Strip
+							core.Show{When: func() bool {
+								return !isCompact.Get() && app.FleetViewMode.Get() == "lanes" && cx.Env().Window().Height >= 760
+							}, Then: func(cx *core.Scope) core.Node {
+								return core.View{TestID: "observatory-telescope", Style: core.Style{AlignItems: core.AlignCenter, Gradients: []core.Gradient{core.RadialGradient(core.RGBA(0x52decc, .2), core.Transparent)}}, Children: []core.Node{motion.Miniature("observatory", 328, 176)}}
+							}},
+							// Status markers lead to the corresponding host queue where available.
 							core.View{
 								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 10},
 								Children: []core.Node{
@@ -376,7 +343,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 																		Style:     core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 																		StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
 																	},
-																	ui.Badge{TextFunc: func() string { return locales.FleetArenaLaneCount(cx, len(item().Lanes)) }},
+																	motion.Badge{TextFunc: func() string { return locales.FleetArenaLaneCount(cx, len(item().Lanes)) }},
 																},
 															},
 															core.View{
@@ -440,21 +407,21 @@ func arenaLaneCard(cx *core.Scope, app *state.AppState, item func() protocol.Wor
 						Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, FlexShrink: core.Shrink(1)},
 						StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 					},
-					core.View{TestID: "arena-diff-" + w.ID, Children: []core.Node{ui.Badge{TextFunc: diffSummary}}},
+					core.View{TestID: "arena-diff-" + w.ID, Children: []core.Node{motion.Badge{TextFunc: diffSummary}}},
 				},
 			},
 			ui.Textf(func() string { return item().Branch }, 11.5, ui.Regular, colors.Muted),
 			core.View{
 				Style: core.Style{Direction: core.Row, Gap: 6, Margin: core.Edges{Top: 2}},
 				Children: []core.Node{
-					ui.Button{
+					motion.Action{
 						TestID:   "arena-open-" + w.ID,
 						TextFunc: func() string { return locales.FleetOpenLane(cx) },
 						Variant:  ui.ButtonSecondary,
 						Size:     ui.SizeSmall,
 						OnPress:  func() { app.SelectWorkspace(w.ID) },
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "arena-adopt-" + w.ID,
 						TextFunc: func() string { return locales.FleetAdoptWinner(cx) },
 						Icon:     lucide.Check,
@@ -484,13 +451,13 @@ func fleetActiveLanes(cx *core.Scope, app *state.AppState, listFn func() []proto
 					core.View{
 						Style: core.Style{Direction: core.Row, Gap: 8, Margin: core.Edges{Top: 4}},
 						Children: []core.Node{
-							ui.Button{
+							motion.Action{
 								TextFunc: func() string { return locales.WelcomeStartDemo(cx) },
 								Variant:  ui.ButtonPrimary,
 								Size:     ui.SizeSmall,
 								OnPress:  func() { app.CreateDemoWorkspace() },
 							},
-							ui.Button{
+							motion.Action{
 								TextFunc: func() string { return locales.FleetLaunchArena(cx) },
 								Icon:     lucide.GitFork,
 								Variant:  ui.ButtonSecondary,
@@ -582,14 +549,14 @@ func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol
 										Style:       core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold},
 										StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 									},
-									ui.Badge{TextFunc: func() string { return boardStatusLabel(cx, app.EffectiveBoardStatus(item())) }},
+									motion.Badge{TextFunc: func() string { return boardStatusLabel(cx, app.EffectiveBoardStatus(item())) }},
 									core.Show{
 										When: func() bool {
 											st := item().CheckoutStatus
 											return st != nil && (st.Additions > 0 || st.Deletions > 0)
 										},
 										Then: func(cx *core.Scope) core.Node {
-											return ui.Badge{TextFunc: func() string {
+											return motion.Badge{TextFunc: func() string {
 												if st := item().CheckoutStatus; st != nil {
 													return fmt.Sprintf("+%d -%d", st.Additions, st.Deletions)
 												}
@@ -634,7 +601,7 @@ func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol
 					core.Show{
 						When: func() bool { return app.EffectiveBoardStatus(item()) != protocol.BoardInReview },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Button{
+							return motion.Action{
 								TextFunc: func() string { return locales.BoardInReview(cx) },
 								Variant:  ui.ButtonGhost,
 								Size:     ui.SizeSmall,
@@ -645,7 +612,7 @@ func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol
 					core.Show{
 						When: func() bool { return app.EffectiveBoardStatus(item()) != protocol.BoardDone },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Button{
+							return motion.Action{
 								TextFunc: func() string { return locales.BoardDone(cx) },
 								Variant:  ui.ButtonGhost,
 								Size:     ui.SizeSmall,
@@ -653,7 +620,7 @@ func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol
 							}
 						},
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "fleet-open-" + w.ID,
 						TextFunc: func() string { return locales.FleetOpenLane(cx) },
 						Variant:  ui.ButtonSecondary,

@@ -97,6 +97,13 @@ func (m *MockProvider) sleep(ctx context.Context, d time.Duration) error {
 func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
 	// The demo agent keeps no memory between turns, so chat history handed to a forked, rewound or switched agent only gets in the way of its prompt keywords.
 	req.Prompt = stripChatHistoryHandoff(req.Prompt)
+	if reply := studioDemo(req.Prompt); reply != "" {
+		if err := m.sleep(ctx, 8*m.StepDelay); err != nil {
+			return TurnResult{}, err
+		}
+		sink.OnAssistantDelta(reply)
+		return TurnResult{LastText: reply}, nil
+	}
 	// A goal turn is answered for its objective, and the verdict closes the reply.
 	goal, isGoal := parseDemoGoal(req.Prompt)
 	if isGoal {

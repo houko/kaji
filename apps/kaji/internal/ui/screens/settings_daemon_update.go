@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
@@ -21,7 +22,7 @@ func daemonUpdateRows(cx *core.Scope, app *state.AppState) []core.Node {
 		options = append(options, ui.Option[int]{Value: n, Label: strconv.Itoa(n)})
 	}
 	return []core.Node{
-		settingItem(cx, app, "daemon.running-work", ui.FormRow{
+		settingItem(cx, app, "daemon.running-work", motion.FormRow{
 			TitleFunc:  func() string { return locales.DaemonRunningWork(cx) },
 			DetailFunc: func() string { return locales.DaemonRunningWorkDetail(cx) },
 			TestID:     "settings-daemon-running-work",
@@ -35,11 +36,11 @@ func daemonUpdateRows(cx *core.Scope, app *state.AppState) []core.Node {
 				return locales.DaemonBusyIdle(cx)
 			},
 		}),
-		settingItem(cx, app, "daemon.update-restarts", ui.FormRow{
+		settingItem(cx, app, "daemon.update-restarts", motion.FormRow{
 			TitleFunc:  func() string { return locales.DaemonUpdateRestartsPerDay(cx) },
 			DetailFunc: func() string { return locales.DaemonUpdateRestartsPerDayDetail(cx) },
 			TestID:     "settings-daemon-update-restarts-row",
-			Control: ui.Select[int]{
+			Control: motion.Select[int]{
 				TestID:   "settings-daemon-update-restarts",
 				Value:    func() int { return app.DaemonConfig.Get().UpdateRestartWindow.EffectiveMaxPerDay() },
 				Disabled: func() bool { return !connected() },

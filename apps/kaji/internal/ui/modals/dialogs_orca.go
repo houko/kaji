@@ -2,7 +2,6 @@ package modals
 
 import (
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"slices"
 	"strings"
 
@@ -11,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -237,7 +237,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return out
 	}
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "arena-launcher-dialog",
 		Open:      app.ArenaLauncherOpen.Get,
 		TitleFunc: func() string { return locales.ArenaTitle(cx) },
@@ -311,7 +311,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
 								Children: []core.Node{
 									ui.Textf(func() string { return locales.ArenaLanesHeading(cx, fmt.Sprint(len(slots.Get())), "4") }, 12, ui.Medium, colors.Text),
-									ui.Button{
+									motion.Action{
 										TestID:   "btn-arena-add-slot",
 										TextFunc: func() string { return locales.ArenaAddSlot(cx) },
 										Icon:     lucide.Plus,
@@ -346,13 +346,13 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 													ui.Icon(lucide.GitBranch, 13, colors.Accent),
 													ui.Textf(func() string { return item().Label }, 12.5, ui.Medium, colors.Text),
 													theme.ProviderMark{Provider: item().Provider, Extends: app.ProviderExtends(item().Provider), Size: 14},
-													ui.Badge{Text: item().Provider + " · " + item().Model},
+													motion.Badge{Text: item().Provider + " · " + item().Model},
 												},
 											},
 											core.View{
 												Style: core.Style{Direction: core.Row, Gap: 4, FlexShrink: core.NoShrink},
 												Children: []core.Node{
-													ui.Button{
+													motion.Action{
 														TextFunc: func() string { return locales.ArenaSwitchProvider(cx) },
 														Variant:  ui.ButtonOutline,
 														Size:     ui.SizeSmall,
@@ -376,14 +376,14 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8, Margin: core.Edges{Top: 4}},
 						Children: []core.Node{
-							ui.Button{
+							motion.Action{
 								TestID:   "arena-launch-cancel",
 								TextFunc: func() string { return locales.ActionCancel(cx) },
 								Variant:  ui.ButtonGhost,
 								Size:     ui.SizeSmall,
 								OnPress:  func() { app.ArenaLauncherOpen.Set(false) },
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "arena-launch-submit",
 								TextFunc: func() string { return locales.ArenaLaunchBtn(cx) },
 								Icon:     lucide.GitFork,

@@ -1,0 +1,579 @@
+//go:build !js
+
+package navigation
+
+import (
+	"context"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
+	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+func StudioTeam(t *testing.T) {
+	app, cl, repo := startHomeTestApp(t, 1280, 840, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	app.WaitFor("id:home-surface", 5*time.Second)
+	b, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Ada", Provider: "demo", Model: "kaji-fast"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	projects, err := cl.ListProjects(ctx)
+	if err != nil || len(projects) != 1 {
+		t.Fatal("missing project", err)
+	}
+	order := protocol.StudioOrder{BotID: b.ID, Room: "engineering", Brief: "Build a tiny calendar", ProjectID: projects[0].ID, Seats: 4}
+	if _, err := cl.StudioOrder(ctx, order); err == nil {
+		t.Fatal("accepted excessive seats")
+	}
+	order.Seats = 2
+	item, err := cl.StudioOrder(ctx, order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result protocol.BotItem
+	wait := func(id string) {
+		app.WaitUntil(16*time.Second, func() bool {
+			items, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{BotID: b.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, it := range items {
+				if it.ID == id && it.Status != protocol.BotItemInProgress {
+					result = it
+					return true
+				}
+			}
+			return false
+		})
+	}
+	wait(item.ID)
+	if result.Studio.Phase != "review" || result.Summary == "" || len(result.Studio.Hires) != 2 {
+		t.Fatalf("team failed: %+v %+v", result, result.Studio)
+	}
+	leader, err := cl.GetAgent(ctx, item.AgentID)
+	if err != nil || leader.Cwd == repo || leader.WorkspaceID != item.WorkspaceID {
+		t.Fatal("lead is not in a product worktree", leader.Cwd, err)
+	}
+	for _, h := range result.Studio.Hires {
+		child, err := cl.GetAgent(ctx, h.AgentID)
+		if err != nil || child.ParentAgentID != leader.ID || child.Cwd != leader.Cwd || h.Report == "" || child.LastAssistantText == "" {
+			t.Fatalf("missing worker output: %+v %v", h, err)
+		}
+	}
+	order.ContinueFrom = item.ID
+	order.Room = "launch"
+	order.Brief = "test the calendar"
+	order.Seats = 1
+	next, err := cl.StudioOrder(ctx, order)
+	if err != nil || next.WorkspaceID != item.WorkspaceID {
+		t.Fatal("lost product", err)
+	}
+	wait(next.ID)
+	if result.Studio.Phase != "review" || len(result.Studio.Hires) != 1 || result.Studio.Hires[0].Role != "QA" {
+		t.Fatalf("wrong follow-up plan: %+v %+v", result, result.Studio)
+	}
+}
+
+func StudioGame(t *testing.T) {
+	// The native suite renders the Kiln meshes. Exercise the same camera,
+	// picking, movement and orders without software-rasterizing every frame in CI.
+	opts := []nsgotest.Option{fixture.FocusingViews()}
+	if fixture.Headless() {
+		opts = append(opts, nsgotest.NoGPU())
+	}
+	app, d := fixture.StartTestApp(t, 1440, 960, opts...)
+	cl := fixture.DialTestDaemon(t, d)
+	app.WaitFor("id:nav-studio", 6*time.Second)
+	app.Press("id:nav-studio")
+	app.WaitFor("id:studio-floor", 5*time.Second)
+	app.Advance(1200 * time.Millisecond)
+	app.Screenshot("studio/product")
+	floor := app.Find("id:studio-floor").WindowFrame()
+	if floor.Size.Width < 430 || floor.Size.Height < 200 {
+		t.Fatal("playfield collapsed", floor)
+	}
+	app.Press("id:studio-room-engineering")
+	app.Advance(400 * time.Millisecond)
+	app.PressAt("id:studio-floor", core.Point{X: floor.Size.Width * .55, Y: floor.Size.Height * .46})
+	app.Advance(1500 * time.Millisecond)
+	app.Screenshot("studio/approach")
+	app.WaitFor("id:studio-surface >> text:/What should we build/", 4*time.Second)
+	app.Press("id:studio-seats")
+	app.Press("id:studio-limit-2")
+	app.Type("id:studio-brief", "Build a tiny calendar")
+	app.WaitUntil(10*time.Second, func() bool { return app.Enabled("id:studio-assign") })
+	app.Press("id:studio-assign")
+	app.WaitFor("id:studio-npc-2", 15*time.Second)
+	app.WaitFor("id:studio-accept", 15*time.Second)
+	app.Press("id:studio-close")
+	app.Advance(300 * time.Millisecond)
+	app.Screenshot("studio/team")
+	app.Press("id:studio-interact")
+	app.Press("id:studio-npc-1")
+	app.WaitFor("id:studio-surface >> text:/Proposed flow/", 5*time.Second)
+	app.Advance(2 * time.Second)
+	app.Screenshot("studio/engineering")
+	app.Press("id:studio-accept")
+	app.WaitFor("id:studio-surface >> text:/150 XP/", 5*time.Second)
+	app.WaitForGone("id:studio-accept", 5*time.Second)
+	app.Press("id:studio-room-launch")
+	app.Press("id:studio-interact")
+	app.WaitFor("id:studio-surface >> text:/What must work/", 4*time.Second)
+	app.Advance(300 * time.Millisecond)
+	app.Screenshot("studio/launch")
+	app.Press("id:studio-room-engineering")
+	app.Press("id:studio-interact")
+	app.WaitFor("id:studio-npc-2", 4*time.Second)
+	app.Press("id:studio-room-launch")
+	app.Press("id:studio-interact")
+	app.Press("id:studio-lead")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	list, err := cl.ListBots(ctx)
+	if err != nil || len(list) != 1 {
+		t.Fatal("no employee", err)
+	}
+	app.Press("id:studio-bot-" + list[0].ID)
+	app.Press("id:studio-bot-chat")
+	app.WaitForGone("id:studio-surface", 3*time.Second)
+	app.Press("id:nav-studio")
+	app.WaitFor("id:studio-interact", 5*time.Second)
+	app.Press("id:studio-interact")
+	app.WaitFor("id:studio-npc-2", 5*time.Second)
+	app.Press("id:studio-npc-2")
+	app.Press("id:studio-talk")
+	app.WaitFor("id:agent-conversation", 6*time.Second)
+	app.WaitFor("id:agent-conversation >> text:/Test cases/", 6*time.Second)
+}
+
+// Returning from settings used to retain the outgoing page over the inbox and automatically open the first task.
+func JournalReturn(t *testing.T) {
+	app, cl, repo := startHomeTestApp(t, 1280, 855, map[string]string{"kaji.home.pinTasks": `{"version":0,"value":false}`})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Star Gate", InitialAgent: &protocol.AgentConfig{Provider: "demo"}, InitialPrompt: "Look around"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:home-surface", 8*time.Second)
+	// Finish the same demo turn as the modal flow before leaving Home. A pending question navigates to its agent.
+	app.WaitFor("id:home-section-ready >> id:home-select-"+ws.Workspace.ID, 15*time.Second)
+	fixture.OpenSettingsSection(app, state.SettingsDaemon)
+	app.Settle()
+	app.Press("id:btn-settings-back")
+	app.WaitFor("id:home-surface", 5*time.Second)
+	app.Advance(45 * time.Millisecond)
+	if app.Exists("id:screen-settings") || app.Exists("id:home-detail") || app.Exists("id:left-sidebar") {
+		t.Fatal("another page obscures the task list")
+	}
+	app.WaitFor("id:journal-guide-art", 3*time.Second)
+	if app.Exists("id:campus-gpu") {
+		t.Fatal("direct journal launch started the map renderer")
+	}
+	app.Screenshot("campus/return-transition")
+	app.Hover("id:gear-guide")
+	app.Advance(350 * time.Millisecond)
+	app.Settle()
+	app.Screenshot("campus/return-home")
+	if !fixture.Headless() {
+		// Sample Mira's light tunic in the middle of the left pane, away from the quest and dialogue. An opaque hover layer used to cover the entire character.
+		frame := app.Capture()
+		w, h := frame.Bounds().Dx(), frame.Bounds().Dy()
+		bright, samples := 0, 0
+		for y := h * 2 / 5; y < h*3/5; y += 4 {
+			for x := w / 10; x < w*18/100; x += 4 {
+				r, g, b, _ := frame.At(x, y).RGBA()
+				if r > 0xb000 && g > 0xa000 && b > 0x9000 {
+					bright++
+				}
+				samples++
+			}
+		}
+		if bright*20 < samples {
+			t.Fatal("hover obscured the guide")
+		}
+	}
+	app.Press("id:btn-toggle-sidebar")
+	app.WaitFor("id:left-sidebar", 3*time.Second)
+	app.Press("id:btn-toggle-sidebar")
+	app.WaitForGone("id:left-sidebar", 3*time.Second)
+	app.Press("id:home-select-" + ws.Workspace.ID)
+	app.WaitFor("id:home-detail-close", 5*time.Second)
+	app.Press("id:home-detail-close")
+	app.WaitForGone("id:home-detail", 3*time.Second)
+	app.Press("id:campus-explore")
+	app.WaitFor("id:campus-floor", 5*time.Second)
+	app.WaitForGone("id:journal-guide-art", 3*time.Second)
+}
+
+// Campus starts with the same empty game preferences as a new installation.
+// Every destination has a reachable operational panel and a return route.
+func Campus(t *testing.T) {
+	// Seed the project before the initial snapshot. The tour must not race project discovery when it reaches the archive.
+	app, host, repo := startHomeTestApp(t, 1440, 960, map[string]string{"kaji.campus.startInTools": `{"version":0,"value":false}`, "kaji.home.pinTasks": `{"version":0,"value":false}`})
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	if _, err := host.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Skyport tests", InitialAgent: &protocol.AgentConfig{Provider: "demo"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.CreateBot(ctx, protocol.BotCreateRequest{Name: "River", Provider: "demo"}); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:campus-map", 10*time.Second)
+	if app.Exists("id:campus-desk") {
+		t.Fatal("first launch covered by tools")
+	}
+	for _, r := range []struct{ room, desk string }{
+		{"plaza", "home-surface"}, {"archive", "screen-projects"}, {"guild", "screen-bots"}, {"atelier", "workspace-surface"}, {"observatory", "screen-fleet"}, {"mill", "automations-surface"}, {"relay", "screen-settings"},
+	} {
+		app.Press("id:sky-compass")
+		app.Press("id:travel-" + r.room)
+		app.Advance(300 * time.Millisecond)
+		app.Screenshot("campus/" + r.room)
+		if r.room == "plaza" {
+			floor := app.Find("id:campus-floor").WindowFrame()
+			app.PressAt("id:campus-floor", core.Point{X: floor.Size.Width * .55, Y: floor.Size.Height * .46})
+			app.Advance(1500 * time.Millisecond)
+		} else {
+			app.Press("id:campus-talk")
+		}
+		app.WaitFor("id:campus-dialogue", 4*time.Second)
+		if r.room == "plaza" {
+			app.Advance(450 * time.Millisecond)
+			app.Screenshot("campus/plaza-talk")
+		}
+		app.Press("id:campus-dismiss")
+		app.Press("id:campus-journal")
+		app.WaitFor("id:"+r.desk, 8*time.Second)
+		app.WaitFor("id:campus-ribbon", 3*time.Second)
+		app.Advance(300 * time.Millisecond)
+		app.Screenshot("campus/" + r.room + "-journal")
+		switch r.room {
+		case "plaza":
+			app.Press("id:plaza-letter")
+			app.WaitFor("id:home-dispatch-bar", 4*time.Second)
+		case "archive":
+			app.WaitFor("id:archive-shelf", 3*time.Second)
+			if app.Exists("id:projects-shared-paths") {
+				t.Fatal("travel opened the project editor before choosing a project")
+			}
+			app.Press("id:archive-shelf >> role:button")
+			app.WaitFor("id:projects-shared-paths", 3*time.Second)
+			app.Press("id:archive-return")
+			app.WaitFor("id:archive-shelf", 3*time.Second)
+		case "guild":
+			app.WaitFor("id:guild-party >> id:bots-hub-row-river", 3*time.Second)
+		case "atelier":
+			for _, k := range shellkit.WorkspacePanes {
+				app.Press("id:station-" + string(k))
+				target := "pane-" + string(k)
+				if k == state.PaneDesign {
+					target = "design-brief"
+				}
+				app.WaitFor("id:"+target, 5*time.Second)
+				app.Advance(300 * time.Millisecond)
+				app.Screenshot("campus/pane-" + string(k))
+				switch k {
+				case state.PaneDiff, state.PaneGit, state.PaneEditor, state.PaneTerminal:
+					id := "id:equipment-" + string(k)
+					app.WaitFor(id, 3*time.Second)
+					if app.Exists(id + "-actions") {
+						t.Fatal("unopened equipment obscured the station", k)
+					}
+					app.Press(id)
+					app.WaitFor(id+"-actions", 3*time.Second)
+					app.Press(id)
+					app.WaitForGone(id+"-actions", 3*time.Second)
+				case state.PaneScripts:
+					app.Press("id:script-env")
+					app.WaitFor("id:ws-env-key-input", 3*time.Second)
+					app.Press("id:script-secrets")
+					app.WaitFor("id:ws-secrets", 3*time.Second)
+					app.WaitForGone("id:ws-env-key-input", 3*time.Second)
+					app.Press("id:script-runbook")
+				}
+				if k == state.PaneBrowser {
+					app.WaitFor("id:browser-compass", 3*time.Second)
+					for _, id := range []string{"left-sidebar", "desktop-explorer-panel", "workspace-documents", "ws-header", "browser-navigation"} {
+						if app.Exists("id:" + id) {
+							t.Fatal("a parked tool covered the scene", id)
+						}
+					}
+					for _, pair := range [][2]string{{"atelier-files", "desktop-explorer-panel"}, {"atelier-tasks", "left-sidebar"}, {"atelier-details", "workspace-documents"}} {
+						app.Press("id:" + pair[0])
+						app.WaitFor("id:"+pair[1], 4*time.Second)
+						app.Press("id:" + pair[0])
+						app.WaitForGone("id:"+pair[1], 4*time.Second)
+					}
+					app.WaitFor("id:browser-compass", 3*time.Second)
+				}
+			}
+		case "mill":
+			app.WaitFor("id:mill-dial >> id:schedules-new-btn", 3*time.Second)
+			app.Press("id:automations-tab-workflows")
+			app.WaitFor("id:campus-ribbon >> text:Workflows  ·  0", 3*time.Second)
+			app.Press("id:automations-tab-schedules")
+			app.WaitFor("id:campus-ribbon >> text:Schedules  ·  0", 3*time.Second)
+		case "relay":
+			app.WaitFor("id:relay-chart", 3*time.Second)
+			if app.Exists("id:settings-detail-host") {
+				t.Fatal("the relay opened a form on arrival")
+			}
+			app.Press("id:settings-nav-appearance")
+			app.WaitFor("id:settings-page-appearance", 4*time.Second)
+			app.Press("id:relay-return")
+			app.WaitFor("id:relay-chart", 3*time.Second)
+			fixture.SelectSettingsSection(app, state.SettingsProviders)
+			app.WaitFor("id:settings-page-providers", 4*time.Second)
+			app.Press("id:provider-detail-demo")
+			app.WaitFor("id:provider-detail-dialog", 3*time.Second)
+			app.Press("id:provider-detail-close")
+			app.WaitForGone("id:provider-detail-dialog", 3*time.Second)
+			app.Press("id:relay-return")
+			app.WaitFor("id:relay-chart", 3*time.Second)
+			for _, sec := range state.SettingsSections {
+				fixture.SelectSettingsSection(app, sec.ID)
+				app.WaitFor("id:settings-page-"+sec.ID, 4*time.Second)
+				app.WaitFor("id:campus-ribbon", 2*time.Second)
+				app.Advance(300 * time.Millisecond)
+				app.Screenshot("campus/setting-" + sec.ID)
+			}
+		case "observatory":
+			app.Press("id:order-observatory-1")
+			app.WaitFor("id:resource-ledger", 3*time.Second)
+			app.Press("id:usage-tab-resources")
+			app.WaitFor("id:resource-ledger >> text:/Resources/", 3*time.Second)
+			app.Key("Escape")
+			app.WaitForGone("id:screen-usage", 3*time.Second)
+		}
+		app.Press("id:campus-explore")
+		app.WaitFor("id:campus-map", 6*time.Second)
+	}
+	app.Press("id:sky-compass")
+	app.Press("id:travel-product")
+	app.WaitFor("id:studio-floor", 5*time.Second)
+	app.Press("id:campus-leave-studio")
+	app.WaitFor("id:campus-map", 6*time.Second)
+	app.Press("id:sky-compass")
+	app.WaitFor("id:campus >> text:Skyport explorer", 5*time.Second)
+}
+
+func CampusLandscape(t *testing.T) {
+	app, _ := fixture.StartTestApp(t, 844, 390, nsgotest.Idiom(core.IdiomPhone))
+	// Native desktop targets keep their real idiom. Check their wide view,
+	// then resize to the compact console. Headless runs a landscape phone.
+	switch nsgotest.Target() {
+	case "macos", "windows", "linux":
+		app.WaitFor("id:campus-desk", 6*time.Second)
+		app.Resize(390, 844)
+	}
+	app.WaitFor("id:tabbar", 6*time.Second)
+	app.Press("id:campus-radio")
+	app.WaitFor("id:studio-terminal", 5*time.Second)
+	if app.Exists("id:campus-gpu") || app.Exists("id:studio-gpu") {
+		t.Fatal("landscape console mounted the game")
+	}
+	app.Screenshot("campus/landscape")
+	app.Press("id:campus-radio")
+	app.WaitFor("id:home-surface", 3*time.Second)
+}
+
+// CampusQuest commissions and accepts a team without mounting the desktop tools.
+func CampusQuest(t *testing.T) {
+	app, daemon := fixture.StartTestApp(t, 1440, 960, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	host := fixture.DialTestDaemon(t, daemon)
+	app.WaitFor("id:campus-map", 8*time.Second)
+	app.Advance(800 * time.Millisecond)
+	app.Screenshot("quest/gate")
+	app.Press("id:sky-jump")
+	app.Advance(320 * time.Millisecond)
+	app.Screenshot("quest/jump")
+	app.Advance(650 * time.Millisecond)
+	floor := app.Find("id:campus-floor").WindowFrame()
+	app.PressAt("id:campus-floor", core.Point{X: floor.Size.Width * .729, Y: floor.Size.Height * .565})
+	app.Advance(1600 * time.Millisecond)
+	app.WaitFor("id:campus >> text:/seven lost stars   1/", 4*time.Second)
+	app.Press("id:sky-compass")
+	app.Screenshot("quest/atlas")
+	app.Press("id:atlas-close")
+	for _, id := range []string{"plaza", "archive", "guild", "atelier"} {
+		app.Press("id:campus-talk")
+		app.Advance(520 * time.Millisecond)
+		app.Screenshot("quest/" + id)
+		app.Press("id:campus-action-0")
+		if app.Exists("id:campus-desk") {
+			t.Fatal("commission escaped to tools", id)
+		}
+	}
+	app.Type("id:quest-brief", "Plan the moon festival")
+	app.WaitUntil(10*time.Second, func() bool { return app.Enabled("id:quest-seal") })
+	app.Press("id:quest-seal")
+	app.WaitFor("id:campus-talk", 15*time.Second)
+	app.Press("id:campus-talk")
+	app.WaitFor("id:campus-action-0 >> text:/Accept milestone/", 18*time.Second)
+	app.Advance(540 * time.Millisecond)
+	app.Screenshot("quest/review")
+	app.Press("id:campus-action-0")
+	app.WaitFor("id:campus-action-0 >> text:/Festival lights/", 8*time.Second)
+	app.Press("id:campus-action-0")
+	app.WaitFor("id:campus >> text:/150 XP/", 4*time.Second)
+	app.Advance(450 * time.Millisecond)
+	app.Screenshot("quest/festival")
+	if app.Exists("id:campus-desk") {
+		t.Fatal("reward escaped to tools")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	items, err := host.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
+	if err != nil || len(items) != 1 || items[0].Status != protocol.BotItemClosed || items[0].Studio == nil || len(items[0].Studio.Hires) != 2 {
+		t.Fatal("missing accepted two-person crew", err)
+	}
+	// A second client commissions the host while the desktop is exploring.
+	// Its review should surface in-world without changing districts.
+	_, err = host.StudioOrder(ctx, protocol.StudioOrder{BotID: items[0].BotID, Room: "product", Seats: 1, Brief: "A delivery from the terminal"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:sky-report", 18*time.Second)
+	app.WaitFor("id:campus-map", 2*time.Second)
+	app.Press("id:sky-report")
+	app.WaitFor("id:campus-action-0 >> text:/125 XP/", 4*time.Second)
+	app.Press("id:campus-action-0")
+	app.WaitFor("id:campus-action-0 >> text:/Festival lights/", 8*time.Second)
+	app.Press("id:campus-dismiss")
+	app.WaitFor("id:campus >> text:/275 XP/", 5*time.Second)
+	app.WaitForGone("id:sky-report", 3*time.Second)
+}
+
+// CampusStars clicks the seven visible beacons in the starting camera of
+// each district. The award requires approaching them on foot, not visiting.
+func CampusStars(t *testing.T) {
+	app, _ := fixture.StartTestApp(t, 1440, 960, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.WaitFor("id:campus-map", 8*time.Second)
+	for i, d := range []struct {
+		room string
+		x, y core.Points
+	}{
+		{"plaza", .729, .56}, {"archive", .221, .549}, {"guild", .862, .591}, {"atelier", .201, .607},
+		{"observatory", .623, .525}, {"mill", .335, .52}, {"relay", .776, .584},
+	} {
+		app.Press("id:sky-compass")
+		app.Press("id:travel-" + d.room)
+		app.Advance(200 * time.Millisecond)
+		floor := app.Find("id:campus-floor").WindowFrame()
+		app.PressAt("id:campus-floor", core.Point{X: floor.Size.Width * d.x, Y: floor.Size.Height * d.y})
+		app.Advance(1700 * time.Millisecond)
+		if i == 6 {
+			app.WaitFor("id:campus >> text:/Pip joined/", 3*time.Second)
+		} else {
+			app.WaitFor("id:campus >> text:/seven lost stars   "+strconv.Itoa(i+1)+"/", 3*time.Second)
+		}
+	}
+	app.Screenshot("quest/spirit")
+	app.Press("id:sky-compass")
+	app.Press("id:travel-plaza")
+	app.WaitFor("id:campus >> text:/Pip joined/", 3*time.Second)
+}
+
+// CampusEquipment checks navigation from the world, the quick slots and the compact radio against one host. Looking through equipment must never run work.
+func CampusEquipment(t *testing.T) {
+	app, daemon := fixture.StartTestApp(t, 1440, 960, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	host := fixture.DialTestDaemon(t, daemon)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	if _, err := host.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "Moonlight workshop", InitialAgent: &protocol.AgentConfig{Provider: "demo"}}); err != nil {
+		t.Fatal(err)
+	}
+	wait := func(id string) { t.Helper(); app.WaitFor("id:"+id, 8*time.Second) }
+	press := func(id string) { t.Helper(); wait(id); app.Press("id:" + id) }
+	shot := func(name string) { app.Advance(450 * time.Millisecond); app.Screenshot("equipment/" + name) }
+	closeMenu := func() { press("gear-close"); app.WaitForGone("id:gear-inventory", 4*time.Second) }
+	press("sky-pack")
+	for _, id := range []string{"plaza", "archive", "guild", "product", "atelier", "observatory", "mill", "relay"} {
+		wait("gear-" + id)
+	}
+	press("gear-quest")
+	wait("campus-dialogue")
+	press("campus-dismiss")
+	press("sky-pack")
+	press("equip-archive")
+	shot("routes")
+	press("gear-page-1")
+	for _, k := range shellkit.WorkspacePanes {
+		wait("gear-pane-" + string(k))
+	}
+	press("equip-pane-chat")
+	shot("tools")
+	press("gear-page-2")
+	for _, sec := range state.SettingsSections {
+		if !app.Exists("id:gear-setting-" + sec.ID) {
+			t.Fatal("missing section", sec.ID)
+		}
+	}
+	press("equip-setting-general")
+	if app.Enabled("id:equip-setting-appearance") {
+		t.Fatal("fourth slot replaced equipment")
+	}
+	shot("settings")
+	closeMenu()
+	shot("quick")
+	press("slot-setting-general")
+	wait("settings-page-general")
+	shot("general")
+	press("gear-desk")
+	press("gear-setting-appearance")
+	wait("settings-page-appearance")
+	shot("appearance")
+	press("campus-explore")
+	press("slot-pane-chat")
+	wait("pane-chat")
+	shot("chat")
+	press("campus-explore")
+	press("slot-archive")
+	wait("screen-projects")
+	shot("archive")
+	press("campus-explore")
+	app.Resize(390, 844)
+	wait("field-radio")
+	shot("radio")
+	press("radio-pack")
+	shot("pack-phone")
+	press("equip-setting-general")
+	closeMenu()
+	app.WaitForGone("id:slot-setting-general", 3*time.Second)
+	press("radio-tools")
+	wait("tab-bar")
+	shot("channels")
+	fixture.PressMobileTab(app, 3)
+	wait("more-surface")
+	shot("links")
+	press("gear-radio")
+	press("gear-page-0")
+	press("equip-guild")
+	press("gear-page-2")
+	press("gear-setting-bots")
+	press("settings-bots-enabled-switch")
+	app.WaitForGone("id:tab-bots", 5*time.Second)
+	press("gear-radio")
+	press("gear-page-0")
+	if app.Enabled("id:gear-guild") || !app.Enabled("id:equip-guild") {
+		t.Fatal("a disabled guild must still allow removing the pin")
+	}
+	press("equip-guild")
+	closeMenu()
+	if app.Exists("id:campus-floor") || app.Exists("id:studio-gpu") {
+		t.Fatal("phone mounted a local world")
+	}
+	items, err := host.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
+	if err != nil || len(items) != 0 {
+		t.Fatal("navigation commissioned a team", err)
+	}
+}

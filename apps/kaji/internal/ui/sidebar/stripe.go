@@ -28,7 +28,7 @@ func ToolStripe(cx *core.Scope, app *state.AppState) core.Node {
 		TestID: "nav-home", LabelFunc: homeLabel, Selected: app.HomeShown,
 		Tooltip: core.Text{ContentFunc: shortcuts.Tooltip(cx, app, "nav.home")},
 		OnPress: func(core.PressEvent) { app.Home.Show(false) },
-		Style:   core.Style{Width: core.Pt(34), Height: core.Pt(34), CornerRadius: 7, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+		Style:   core.Style{Width: core.Pt(34), Height: core.Pt(34), CornerRadius: 17, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 		StyleFunc: func() core.Style {
 			if app.HomeShown() {
 				return core.Style{Background: colors.Now().Selection}
@@ -53,18 +53,18 @@ func ToolStripe(cx *core.Scope, app *state.AppState) core.Node {
 		if shortcut != "" {
 			tip = shortcuts.Tooltip(cx, app, shortcut)
 		}
-		return motion.IconButton{
-			TestID: id, Icon: icon, Size: 34, IconSize: 18,
-			LabelFunc: label, Tooltip: tip,
-			Selected: func() bool { return app.ActiveNav.Get() == nav },
-			OnPress:  func() { app.ActiveNav.Set(nav) },
+		selected := func() bool { return app.ActiveNav.Get() == nav }
+		return motion.Button{TestID: id, LabelFunc: label, Selected: selected, Tooltip: core.Text{ContentFunc: tip},
+			Style:    core.Style{CornerRadius: 20, Padding: core.All(1), Hover: &core.Style{Background: core.RGBA(0xffda90, .25)}},
+			OnPress:  func(core.PressEvent) { app.ActiveNav.Set(nav) },
+			Children: []core.Node{motion.Crest(icon, 35, selected)},
 		}
 	}
 	return core.View{
 		TestID: "tool-stripe",
 		Style:  core.Style{Width: core.Pt(45), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 0), Borders: core.Edges{Right: 1}, Gap: 4},
 		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Right: colors.Line()}}
+			return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Right: colors.Border()}}
 		},
 		Children: []core.Node{
 			core.Scroll{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Width: core.Pt(44)},
@@ -78,9 +78,10 @@ func ToolStripe(cx *core.Scope, app *state.AppState) core.Node {
 								OnPress: func() { app.CommandOpen.Set(true) },
 							},
 							core.View{Style: core.Style{Width: core.Pt(23), Height: core.Pt(1), Margin: core.Symmetric(4, 0)}, StyleFunc: func() core.Style { return core.Style{Background: colors.Line()} }},
-							destination("rail-projects", lucide.FolderGit2, locales.NavProjects, state.NavProjects, ""),
-							destination("nav-fleet", lucide.LayoutGrid, locales.NavFleet, state.NavFleet, "nav.fleet"),
-							destination("rail-bots", lucide.Bot, locales.BotsSectionTitle, state.NavBotHub, ""),
+							destination("rail-projects", lucide.BookOpen, locales.NavProjects, state.NavProjects, ""),
+							destination("nav-studio", lucide.Gamepad2, locales.NavStudio, state.NavStudio, ""),
+							destination("nav-fleet", lucide.Telescope, locales.NavFleet, state.NavFleet, "nav.fleet"),
+							destination("rail-bots", lucide.Crown, locales.BotsSectionTitle, state.NavBotHub, ""),
 							destination("nav-automations", lucide.Timer, locales.NavAutomations, state.NavAutomations, ""),
 							moreMenu(cx, app, func() bool { return true }, func() {}, true),
 						}},
@@ -97,6 +98,6 @@ func ToolStripe(cx *core.Scope, app *state.AppState) core.Node {
 				LabelFunc: func() string { return locales.ShellFocusMode(cx) }, Tooltip: shortcuts.Tooltip(cx, app, "view.toggle.focus"),
 				Selected: sh.FocusMode.Get, OnPress: sh.ToggleFocusMode,
 			},
-			destination("nav-settings", lucide.Settings, locales.NavSettings, state.NavSettings, "settings.open"),
+			destination("nav-settings", lucide.Radio, locales.NavSettings, state.NavSettings, "settings.open"),
 		}}
 }

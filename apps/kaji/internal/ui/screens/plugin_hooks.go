@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -27,7 +28,7 @@ func pluginHooksSection(cx *core.Scope, pluginID string, hooks []protocol.Plugin
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
 					core.Text{Content: hook.Name, Style: core.Style{FontFamily: ui.Mono, FontSize: 12}},
-					ui.Badge{TextFunc: func() string { return locales.PluginsHookPriority(cx, strconv.Itoa(hook.Priority)) }},
+					motion.Badge{TextFunc: func() string { return locales.PluginsHookPriority(cx, strconv.Itoa(hook.Priority)) }},
 				},
 			},
 		}

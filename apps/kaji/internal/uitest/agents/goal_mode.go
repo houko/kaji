@@ -29,6 +29,7 @@ func GoalModeChip(t *testing.T) {
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Storage(map[string]string{
 		"kaji.language": `{"version":0,"value":"en"}`,
 	}))
+	fixture.OpenJournal(app)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", 5*time.Second)

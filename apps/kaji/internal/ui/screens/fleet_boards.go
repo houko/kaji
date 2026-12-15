@@ -2,7 +2,6 @@ package screens
 
 import (
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"slices"
 	"strings"
 
@@ -12,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -214,7 +214,7 @@ func fleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 				TestID: "board-header",
 				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 8},
 				Children: []core.Node{
-					ui.Select[string]{
+					motion.Select[string]{
 						TestID: "board-project",
 						OptionsFunc: func() []ui.Option[string] {
 							var out []ui.Option[string]
@@ -235,7 +235,7 @@ func fleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return len(boards.Boards(boards.CurrentProjectID())) > 1 },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Select[string]{
+							return motion.Select[string]{
 								TestID: "board-select",
 								OptionsFunc: func() []ui.Option[string] {
 									var out []ui.Option[string]
@@ -287,7 +287,7 @@ func fleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 									core.View{
 										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 										Children: []core.Node{
-											ui.Switch{
+											motion.Switch{
 												TestID:  "board-autorun",
 												Checked: autoRun,
 												OnChange: func(on bool) {
@@ -359,15 +359,15 @@ func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
-					ui.Switch{TestID: "board-archive-on-accept", Checked: archive.Get, OnChange: archive.Set, LabelFunc: func() string { return locales.BoardArchiveOnAccept(cx) }, Size: ui.SizeSmall},
+					motion.Switch{TestID: "board-archive-on-accept", Checked: archive.Get, OnChange: archive.Set, LabelFunc: func() string { return locales.BoardArchiveOnAccept(cx) }, Size: ui.SizeSmall},
 					ui.Textf(func() string { return locales.BoardArchiveOnAccept(cx) }, 12.5, ui.Regular, colors.Text),
 				},
 			},
 			core.View{
 				Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 6},
 				Children: []core.Node{
-					ui.Button{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: done},
-					ui.Button{
+					motion.Action{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: done},
+					motion.Action{
 						TestID:   "board-settings-save",
 						TextFunc: func() string { return locales.ActionSave(cx) },
 						Variant:  ui.ButtonPrimary,
@@ -399,7 +399,7 @@ func boardAgentPickers(cx *core.Scope, app *state.AppState, idPrefix string, pro
 	return core.View{
 		Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8},
 		Children: []core.Node{
-			ui.Select[string]{
+			motion.Select[string]{
 				TestID: idPrefix + "-provider",
 				OptionsFunc: func() []ui.Option[string] {
 					var out []ui.Option[string]
@@ -420,7 +420,7 @@ func boardAgentPickers(cx *core.Scope, app *state.AppState, idPrefix string, pro
 				LabelFunc:   func() string { return locales.BoardProvider(cx) },
 				Style:       core.Style{FlexGrow: 1, MinWidth: core.Pt(140)},
 			},
-			ui.Select[string]{
+			motion.Select[string]{
 				TestID: idPrefix + "-model",
 				OptionsFunc: func() []ui.Option[string] {
 					var out []ui.Option[string]
@@ -484,7 +484,7 @@ func boardCardForm(cx *core.Scope, app *state.AppState, card protocol.BoardCard,
 					core.Each(attachments.Get, func(a protocol.AgentAttachment) string { return a.Path },
 						func(cx *core.Scope, item func() protocol.AgentAttachment, _ func() int) core.Node {
 							a := item()
-							return ui.Button{
+							return motion.Action{
 								Text:    a.Name,
 								Icon:    lucide.X,
 								Variant: ui.ButtonSecondary,
@@ -499,8 +499,8 @@ func boardCardForm(cx *core.Scope, app *state.AppState, card protocol.BoardCard,
 			core.View{
 				Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 6},
 				Children: []core.Node{
-					ui.Button{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: cancel},
-					ui.Button{
+					motion.Action{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: cancel},
+					motion.Action{
 						TestID:   "board-card-save",
 						TextFunc: func() string { return locales.ActionSave(cx) },
 						Variant:  ui.ButtonPrimary,
@@ -601,7 +601,7 @@ func boardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 								core.Show{
 									When: func() bool { return liveState() != "" },
 									Then: func(cx *core.Scope) core.Node {
-										return ui.Badge{TextFunc: liveState, VariantFunc: func() ui.BadgeVariant {
+										return motion.Badge{TextFunc: liveState, VariantFunc: func() ui.BadgeVariant {
 											if a, ok := cardAgent(); ok && (a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing) {
 												return ui.BadgeAccent
 											}
@@ -613,7 +613,7 @@ func boardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 									When: needsYou,
 									Then: func(cx *core.Scope) core.Node {
 										return core.View{TestID: "board-card-needs-you-" + id, Children: []core.Node{
-											ui.Badge{TextFunc: func() string { return locales.BoardCardNeedsYou(cx) }, Variant: ui.BadgeWarn},
+											motion.Badge{TextFunc: func() string { return locales.BoardCardNeedsYou(cx) }, Variant: ui.BadgeWarn},
 										}}
 									},
 								},
@@ -700,25 +700,25 @@ func boardCardActions(cx *core.Scope, app *state.AppState, item func() protocol.
 			core.Show{
 				When: func() bool { return status() == protocol.BoardTodo && !item().Started() },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Button{TestID: "board-card-start-" + id, TextFunc: func() string { return locales.BoardCardStart(cx) }, Icon: lucide.Play, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { app.Boards.Start(id) }}
+					return motion.Action{TestID: "board-card-start-" + id, TextFunc: func() string { return locales.BoardCardStart(cx) }, Icon: lucide.Play, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { app.Boards.Start(id) }}
 				},
 			},
 			core.Show{
 				When: func() bool { return item().AgentID != "" || item().WorkspaceID != "" },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Button{TestID: "board-card-open-" + id, TextFunc: func() string { return locales.BoardCardOpenChat(cx) }, Icon: lucide.MessageSquare, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { app.Boards.OpenChat(item()) }}
+					return motion.Action{TestID: "board-card-open-" + id, TextFunc: func() string { return locales.BoardCardOpenChat(cx) }, Icon: lucide.MessageSquare, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { app.Boards.OpenChat(item()) }}
 				},
 			},
 			core.Show{
 				When: func() bool { return status() == protocol.BoardInReview && !sendingBack.Get() },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Button{TestID: "board-card-send-back-" + id, TextFunc: func() string { return locales.BoardCardSendBack(cx) }, Icon: lucide.Undo2, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() { sendingBack.Set(true) }}
+					return motion.Action{TestID: "board-card-send-back-" + id, TextFunc: func() string { return locales.BoardCardSendBack(cx) }, Icon: lucide.Undo2, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() { sendingBack.Set(true) }}
 				},
 			},
 			core.Show{
 				When: func() bool { return status() == protocol.BoardInReview },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Button{TestID: "board-card-accept-" + id, TextFunc: func() string { return locales.BoardCardAccept(cx) }, Icon: lucide.Check, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { app.Boards.Accept(id) }}
+					return motion.Action{TestID: "board-card-accept-" + id, TextFunc: func() string { return locales.BoardCardAccept(cx) }, Icon: lucide.Check, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { app.Boards.Accept(id) }}
 				},
 			},
 		},
@@ -730,7 +730,7 @@ func boardCardMenu(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 	colors := ui.ColorsOf(cx)
 	open := core.NewSignal(cx, false)
 	id := item().ID
-	return ui.Menu{
+	return motion.Menu{
 		TestID:       "board-card-menu-" + id,
 		LabelFunc:    func() string { return locales.BoardCardMore(cx) },
 		Open:         open.Get,
@@ -740,8 +740,8 @@ func boardCardMenu(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 			Children: []core.Node{ui.Icon(lucide.Ellipsis, 14, colors.Muted)},
 		},
 		Children: []core.Node{
-			ui.MenuItem{TestID: "board-card-edit-" + id, TextFunc: func() string { return locales.BoardCardEdit(cx) }, Icon: lucide.Pencil, OnSelect: func() { open.Set(false); editing.Set(true) }},
-			ui.MenuItem{TestID: "board-card-delete-" + id, TextFunc: func() string { return locales.ActionDelete(cx) }, Icon: lucide.Trash, Variant: ui.MenuItemDanger, OnSelect: func() { open.Set(false); app.Boards.DeleteCard(id) }},
+			motion.MenuItem{TestID: "board-card-edit-" + id, TextFunc: func() string { return locales.BoardCardEdit(cx) }, Icon: lucide.Pencil, OnSelect: func() { open.Set(false); editing.Set(true) }},
+			motion.MenuItem{TestID: "board-card-delete-" + id, TextFunc: func() string { return locales.ActionDelete(cx) }, Icon: lucide.Trash, Variant: ui.MenuItemDanger, OnSelect: func() { open.Set(false); app.Boards.DeleteCard(id) }},
 		},
 	}
 }
@@ -866,7 +866,7 @@ func fleetWorkspaceKanbanCard(cx *core.Scope, app *state.AppState, item func() p
 								},
 							},
 						},
-						ui.Button{
+						motion.Action{
 							TextFunc: func() string { return locales.FleetOpenLane(cx) },
 							Variant:  ui.ButtonGhost,
 							Size:     ui.SizeSmall,

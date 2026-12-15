@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -403,7 +403,7 @@ func (t *composerTrackSet) dialogs(cx *core.Scope) core.Node {
 	detachTarget, app := t.detachTarget, t.app
 	return core.Group{
 		subagentTranscriptDialog(cx, app),
-		ui.AlertDialog{
+		motion.AlertDialog{
 			TestID:    "subagent-detach-dialog",
 			Open:      func() bool { return detachTarget.Get().ID != "" },
 			TitleFunc: func() string { return locales.SubagentDetachTitle(cx) },
@@ -561,7 +561,7 @@ func backgroundWorkPanel(cx *core.Scope, app *state.AppState, items func() []pro
 											core.Show{
 												When: func() bool { return item().CanStop },
 												Then: func(cx *core.Scope) core.Node {
-													return ui.Button{
+													return motion.Action{
 														TestID: "background-work-stop-" + it.ID,
 														TextFunc: func() string {
 															if stopping.Get()[item().StopToken] {
@@ -644,7 +644,7 @@ func subagentsPanel(cx *core.Scope, app *state.AppState, children func() []proto
 				core.Show{
 					When: func() bool { return finished() > 0 },
 					Then: func(cx *core.Scope) core.Node {
-						return ui.Button{
+						return motion.Action{
 							TestID:   "subagents-archive-finished",
 							TextFunc: func() string { return locales.SubagentsArchiveFinished(cx) },
 							Icon:     lucide.Archive,
@@ -678,7 +678,7 @@ func subagentsPanel(cx *core.Scope, app *state.AppState, children func() []proto
 												}
 												return item().Provider
 											},
-											ui.Badge{TextFunc: func() string { return childStatusLabel(cx, item()) }, VariantFunc: func() ui.BadgeVariant { return childStatusVariant(item()) }},
+											motion.Badge{TextFunc: func() string { return childStatusLabel(cx, item()) }, VariantFunc: func() ui.BadgeVariant { return childStatusVariant(item()) }},
 											motion.IconButton{TestID: "subagent-open-" + id, Icon: lucide.ExternalLink, Size: 22, LabelFunc: func() string { return locales.SubagentOpen(cx) }, OnPress: func() { app.SelectAgent(id) }},
 											core.Show{
 												When: func() bool { return childIsFinished(item()) },
@@ -698,7 +698,7 @@ func subagentsPanel(cx *core.Scope, app *state.AppState, children func() []proto
 										Children: []core.Node{row(lucide.Workflow,
 											func() string { l, _ := subagentLabel(item()); return l },
 											func() string { _, s := subagentLabel(item()); return s },
-											ui.Badge{TextFunc: func() string { return subagentStatusLabel(cx, item().Status) }, VariantFunc: func() ui.BadgeVariant { return subagentStatusVariant(item().Status) }},
+											motion.Badge{TextFunc: func() string { return subagentStatusLabel(cx, item().Status) }, VariantFunc: func() ui.BadgeVariant { return subagentStatusVariant(item().Status) }},
 											motion.IconButton{TestID: "provider-subagent-open-" + sub.ID, Icon: lucide.ExternalLink, Size: 22, LabelFunc: func() string { return locales.SubagentOpen(cx) }, OnPress: func() {
 												app.OpenSubagentTranscript(sub.ParentAgentID, sub.ID)
 											}},
@@ -773,7 +773,7 @@ func subagentParentCallout(cx *core.Scope, app *state.AppState) core.Node {
 								}
 							},
 						},
-						ui.Button{
+						motion.Action{
 							TestID:   "subagent-parent-detach",
 							TextFunc: func() string { return locales.SubagentDetach(cx) },
 							Icon:     lucide.Unlink,
@@ -785,7 +785,7 @@ func subagentParentCallout(cx *core.Scope, app *state.AppState) core.Node {
 				}
 			},
 		},
-		ui.AlertDialog{
+		motion.AlertDialog{
 			TestID:    "subagent-parent-detach-dialog",
 			Open:      confirm.Get,
 			TitleFunc: func() string { return locales.SubagentDetachTitle(cx) },
@@ -845,7 +845,7 @@ func subagentTranscriptDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return app.SubagentTimelineSignal(ref.ParentAgentID, ref.SubagentID).Get()
 	}
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID: "subagent-transcript-dialog",
 		Open:   func() bool { return viewer.Get().SubagentID != "" },
 		TitleFunc: func() string {
@@ -873,7 +873,7 @@ func subagentTranscriptDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 						Children: []core.Node{
-							ui.Badge{
+							motion.Badge{
 								TextFunc:    func() string { s, _ := descriptor(); return subagentStatusLabel(cx, s.Status) },
 								VariantFunc: func() ui.BadgeVariant { s, _ := descriptor(); return subagentStatusVariant(s.Status) },
 							},
@@ -941,7 +941,7 @@ func subagentTimelineRow(cx *core.Scope, item func() protocol.TimelineRow) core.
 				ui.Icon(toolIcon(item().Item.Detail), 13, colors.Muted),
 				core.Text{ContentFunc: func() string { return item().Item.ToolName }, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightMedium}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 				core.Text{ContentFunc: func() string { return toolSummary(item().Item.Detail) }, MaxLines: 1, Style: core.Style{FontSize: 11.5, FontFamily: ui.Mono, FlexGrow: 1, FlexShrink: core.Shrink(1)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }},
-				ui.Badge{TextFunc: func() string { return string(item().Item.ToolStatus) }},
+				motion.Badge{TextFunc: func() string { return string(item().Item.ToolStatus) }},
 			},
 		}
 	default:

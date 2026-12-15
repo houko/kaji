@@ -1,7 +1,6 @@
 package modals
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -13,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/changelog"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
@@ -88,7 +88,7 @@ func archiveDeleteLabel(cx *core.Scope, localFilesAtRisk bool, fallback func(*co
 // bulkArchiveDialog confirms archiving several workspaces when some could lose work (Paseo confirmRiskyBulkWorktreeArchive).
 func bulkArchiveDialog(cx *core.Scope, app *state.AppState) core.Node {
 	sh := app.Shell
-	return ui.AlertDialog{
+	return motion.AlertDialog{
 		TestID:    "bulk-archive-dialog",
 		Open:      func() bool { return len(sh.BulkArchiveRisks.Get()) > 0 },
 		TitleFunc: func() string { return locales.ShellArchiveCountTitle(cx, len(sh.BulkArchiveRisks.Get())) },
@@ -129,7 +129,7 @@ func bulkArchiveDialog(cx *core.Scope, app *state.AppState) core.Node {
 // dirtyCloseDialog confirms closing editor tabs with unsaved edits.
 func dirtyCloseDialog(cx *core.Scope, app *state.AppState) core.Node {
 	sh := app.Shell
-	return ui.AlertDialog{
+	return motion.AlertDialog{
 		TestID:    "dirty-close-dialog",
 		Open:      func() bool { return sh.DirtyClose.Get() != nil },
 		TitleFunc: func() string { return locales.ShellDiscardTitle(cx) },
@@ -239,10 +239,10 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 	tab := func(id string, build func(cx *core.Scope) core.Node) core.Node {
-		return motion.Reveal{When: func() bool { return sh.AddProjectTab.Get() == id }, Then: build}
+		return core.Show{When: func() bool { return sh.AddProjectTab.Get() == id }, Then: build}
 	}
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "add-project-dialog",
 		Open:      sh.AddProjectOpen.Get,
 		TitleFunc: func() string { return locales.ShellAddProject(cx) },
@@ -255,9 +255,9 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 		OnConfirm: submit,
 		Children: []core.Node{
 			core.View{
-				Style: core.Style{Gap: 12, MinWidth: core.Pt(360)},
+				Style: core.Style{Gap: 12, MinWidth: core.Pt(0)},
 				Children: []core.Node{
-					ui.Tabs[string]{
+					motion.Tabs[string]{
 						TestID: "add-project-tabs",
 						OptionsFunc: func() []ui.Option[string] {
 							return []ui.Option[string]{
@@ -276,7 +276,10 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 								modalField(cx, func() string { return locales.ProjectsPath(cx) }, "",
 									shellkit.PathField(cx, app, folder, "add-project-path", func() string { return locales.ShellFolderPlaceholder(cx) })),
 								ui.Textf(func() string { return locales.ShellSuggested(cx) }, 12.5, ui.Medium, colors.Text),
-								shellkit.SuggestionList(cx, app, func() { sh.AddProjectOpen.Set(false); app.OpenProjects(state.ProjectsTabList) }),
+								core.Scroll{TestID: "add-project-suggestions", StyleFunc: func() core.Style {
+									// Keep the centered dialog steady as provider history arrives.
+									return core.Style{Height: core.Pt(min(208, max(72, cx.Env().Window().Height-420))), MinHeight: core.Pt(0)}
+								}, Children: []core.Node{shellkit.SuggestionList(cx, app, func() { sh.AddProjectOpen.Set(false); app.OpenProjects(state.ProjectsTabList) })}},
 							},
 						}
 					}),
@@ -316,12 +319,12 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			ui.Button{
+			motion.Action{
 				TextFunc: func() string { return locales.ActionCancel(cx) },
 				Variant:  ui.ButtonSecondary,
 				OnPress:  func() { sh.AddProjectOpen.Set(false) },
 			},
-			ui.Button{
+			motion.Action{
 				TestID: "add-project-submit",
 				TextFunc: func() string {
 					switch sh.AddProjectTab.Get() {
@@ -365,7 +368,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	complete := func() { sh.CompleteOnboarding(changelog.Latest()) }
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "onboarding-dialog",
 		Open:      sh.OnboardingOpen.Get,
 		TitleFunc: func() string { return locales.ShellOnboardWelcome(cx) },
@@ -375,106 +378,113 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		},
 		Children: []core.Node{
-			core.View{
-				Style: core.Style{Gap: 14, MinWidth: core.Pt(360)},
-				Children: []core.Node{
-					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
-						Children: []core.Node{
-							ui.Textf(stepTitle, 15, ui.Semibold, colors.Text),
-							ui.Textf(func() string {
-								return locales.ShellStepOf(cx, strconv.Itoa(step.Get()+1), strconv.Itoa(state.OnboardingStepCount))
-							}, 12, ui.Regular, colors.Muted),
-						},
-					},
-					page(state.OnboardingAppearance, func(cx *core.Scope) core.Node {
-						return shellkit.ThemePicker(cx, app)
-					}),
-					page(state.OnboardingProviders, func(cx *core.Scope) core.Node {
-						return core.View{
-							TestID: "onboarding-providers",
-							Style:  core.Style{Gap: 6},
-							Children: []core.Node{
-								core.Each(app.Providers.Get, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
-									func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
-										return core.View{
-											Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(6, 8), CornerRadius: 8, BorderWidth: 1},
-											StyleFunc: func() core.Style {
-												return core.Style{BorderColor: colors.Line()}
-											},
-											Children: []core.Node{
-												core.View{
-													Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-													Children: []core.Node{
-														theme.ProviderMark{Provider: item().Provider, Extends: item().Extends, Size: 16, TestID: "provider-icon-" + item().Provider},
-														ui.Textf(func() string {
-															p := item()
-															if p.Label != "" {
-																return p.Label
-															}
-															return p.Provider
-														}, 13, ui.Regular, colors.Text),
-													},
+			core.Scroll{TestID: "onboarding-pages", Style: core.Style{MinHeight: core.Pt(0), FlexShrink: core.Shrink(1)}, Children: []core.Node{
+				core.View{
+					Style: core.Style{Gap: 12, MinWidth: core.Pt(0)},
+					Children: []core.Node{
+						shellkit.MissionHeading("onboarding-route", lucide.Compass, func() string { return locales.CampusMap(cx) + "  ◆  " + stepTitle() }, func() string {
+							return locales.ShellStepOf(cx, strconv.Itoa(step.Get()+1), strconv.Itoa(state.OnboardingStepCount))
+						}),
+						core.Dynamic(func(*core.Scope) core.Node {
+							var segments []core.Node
+							for i := 0; i < state.OnboardingStepCount; i++ {
+								color := colors.Line()
+								if i <= step.Get() {
+									color = colors.Accent()
+								}
+								segments = append(segments, core.View{Style: core.Style{Background: color, Height: core.Pt(5), CornerRadius: 3, FlexGrow: 1}})
+							}
+							return core.View{Style: core.Style{Direction: core.Row, Gap: 5}, Children: segments}
+						}),
+						page(state.OnboardingAppearance, func(cx *core.Scope) core.Node {
+							return shellkit.ThemePicker(cx, app)
+						}),
+						page(state.OnboardingProviders, func(cx *core.Scope) core.Node {
+							return core.View{
+								TestID: "onboarding-providers",
+								Style:  core.Style{Gap: 6},
+								Children: []core.Node{
+									core.Each(app.Providers.Get, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
+										func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
+											return core.View{
+												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(6, 8), CornerRadius: 8, BorderWidth: 1},
+												StyleFunc: func() core.Style {
+													return core.Style{BorderColor: colors.Line()}
 												},
-												ui.Badge{TextFunc: func() string { return providerStatusText(cx, item()) }},
-											},
-										}
-									}),
-								ui.Button{
-									TestID:   "onboarding-open-providers",
-									TextFunc: func() string { return locales.ShellProviderSettings(cx) },
-									Icon:     lucide.Settings,
-									Variant:  ui.ButtonGhost,
-									Size:     ui.SizeSmall,
-									OnPress: func() {
-										app.SettingsSection.Set("providers")
-										app.ActiveNav.Set(state.NavSettings)
-										complete()
+												Children: []core.Node{
+													core.View{
+														Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+														Children: []core.Node{
+															theme.ProviderMark{Provider: item().Provider, Extends: item().Extends, Size: 16, TestID: "provider-icon-" + item().Provider},
+															ui.Textf(func() string {
+																p := item()
+																if p.Label != "" {
+																	return p.Label
+																}
+																return p.Provider
+															}, 13, ui.Regular, colors.Text),
+														},
+													},
+													motion.Badge{TextFunc: func() string { return providerStatusText(cx, item()) }},
+												},
+											}
+										}),
+									motion.Action{
+										TestID:   "onboarding-open-providers",
+										TextFunc: func() string { return locales.ShellProviderSettings(cx) },
+										Icon:     lucide.Settings,
+										Variant:  ui.ButtonGhost,
+										Size:     ui.SizeSmall,
+										OnPress: func() {
+											app.SettingsSection.Set("providers")
+											app.ActiveNav.Set(state.NavSettings)
+											complete()
+										},
 									},
 								},
-							},
-						}
-					}),
-					page(state.OnboardingProjects, func(cx *core.Scope) core.Node {
-						return core.View{
-							Style: core.Style{Gap: 8},
-							Children: []core.Node{
-								shellkit.SuggestionList(cx, app, nil),
-								ui.Button{
-									TestID:   "onboarding-add-project",
-									TextFunc: func() string { return locales.ShellAddProject(cx) },
-									Icon:     lucide.Plus,
-									Variant:  ui.ButtonOutline,
-									Size:     ui.SizeSmall,
-									OnPress: func() {
-										sh.AddProjectTab.Set(state.AddProjectFolder)
-										sh.AddProjectOpen.Set(true)
+							}
+						}),
+						page(state.OnboardingProjects, func(cx *core.Scope) core.Node {
+							return core.View{
+								Style: core.Style{Gap: 8},
+								Children: []core.Node{
+									shellkit.SuggestionList(cx, app, nil),
+									motion.Action{
+										TestID:   "onboarding-add-project",
+										TextFunc: func() string { return locales.ShellAddProject(cx) },
+										Icon:     lucide.Plus,
+										Variant:  ui.ButtonOutline,
+										Size:     ui.SizeSmall,
+										OnPress: func() {
+											sh.AddProjectTab.Set(state.AddProjectFolder)
+											sh.AddProjectOpen.Set(true)
+										},
 									},
 								},
-							},
-						}
-					}),
-					page(state.OnboardingPhone, func(cx *core.Scope) core.Node {
-						return core.View{
-							Style: core.Style{Gap: 8},
-							Children: []core.Node{
-								ui.Textf(func() string { return locales.ShellPhoneHint(cx) }, 12.5, ui.Regular, colors.Muted),
-								ui.Button{
-									TestID:   "onboarding-pair",
-									TextFunc: func() string { return locales.HostPair(cx) },
-									Icon:     lucide.QrCode,
-									Variant:  ui.ButtonOutline,
-									Size:     ui.SizeSmall,
-									OnPress:  func() { app.PairDialogOpen.Set(true) },
+							}
+						}),
+						page(state.OnboardingPhone, func(cx *core.Scope) core.Node {
+							return core.View{
+								Style: core.Style{Gap: 8},
+								Children: []core.Node{
+									ui.Textf(func() string { return locales.ShellPhoneHint(cx) }, 12.5, ui.Regular, colors.Muted),
+									motion.Action{
+										TestID:   "onboarding-pair",
+										TextFunc: func() string { return locales.HostPair(cx) },
+										Icon:     lucide.QrCode,
+										Variant:  ui.ButtonOutline,
+										Size:     ui.SizeSmall,
+										OnPress:  func() { app.PairDialogOpen.Set(true) },
+									},
 								},
-							},
-						}
-					}),
+							}
+						}),
+					},
 				},
-			},
+			}},
 		},
 		Footer: []core.Node{
-			ui.Button{
+			motion.Action{
 				TestID:   "onboarding-skip",
 				TextFunc: func() string { return locales.ShellSkip(cx) },
 				Variant:  ui.ButtonGhost,
@@ -483,7 +493,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 			core.Show{
 				When: func() bool { return step.Get() > 0 },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Button{
+					return motion.Action{
 						TestID:   "onboarding-back",
 						TextFunc: func() string { return locales.ShellBack(cx) },
 						Variant:  ui.ButtonSecondary,
@@ -491,7 +501,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 					}
 				},
 			},
-			ui.Button{
+			motion.Action{
 				TestID: "onboarding-next",
 				TextFunc: func() string {
 					if step.Get() == state.OnboardingStepCount-1 {
@@ -536,7 +546,7 @@ func changelogDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return releases[:n]
 	}
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "changelog-dialog",
 		Open:      sh.ChangelogOpen.Get,
 		TitleFunc: func() string { return locales.ShellWhatsNew(cx) },
@@ -581,7 +591,7 @@ func changelogDialog(cx *core.Scope, app *state.AppState) core.Node {
 							motion.Reveal{
 								When: func() bool { return shown.Get() < len(releases) },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Button{
+									return motion.Action{
 										TextFunc: func() string { return locales.ShellShowMore(cx) },
 										Variant:  ui.ButtonGhost,
 										Size:     ui.SizeSmall,
@@ -595,7 +605,7 @@ func changelogDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			ui.Button{
+			motion.Action{
 				TestID:   "changelog-close",
 				TextFunc: func() string { return locales.ActionClose(cx) },
 				Variant:  ui.ButtonPrimary,
@@ -613,7 +623,7 @@ func keymapComparison(cx *core.Scope, app *state.AppState) core.Node {
 	keyCell := func(keys string, width core.Points, justify core.Justify) core.Node {
 		cell := core.View{Style: core.Style{Width: core.Pt(width), Direction: core.Row, JustifyContent: justify}}
 		if keys != "" {
-			cell.Children = []core.Node{ui.Badge{Text: keys}}
+			cell.Children = []core.Node{motion.Badge{Text: keys}}
 		}
 		return cell
 	}
@@ -648,7 +658,7 @@ func keymapComparison(cx *core.Scope, app *state.AppState) core.Node {
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 0)},
 		Children: []core.Node{
 			label(func() string { return locales.ShellKeepLegacyKeys(cx) }),
-			ui.Switch{
+			motion.Switch{
 				TestID:    "whats-new-keep-legacy",
 				LabelFunc: func() string { return locales.ShellKeepLegacyKeys(cx) },
 				Checked:   sh.LegacyKeysKept,

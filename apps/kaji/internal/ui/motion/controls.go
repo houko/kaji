@@ -3,6 +3,7 @@ package motion
 import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
@@ -68,20 +69,72 @@ func (b IconButton) Render(cx *core.Scope) core.Node {
 	return withFeedback(ui.IconButton(b).Render(cx))
 }
 
-// FormRow keeps native form controls intact and transitions the highlight of actionable rows.
+// Each entry is a separate slot. The framework still binds its native radio, button or accessory to the original accessibility tree.
 type FormRow ui.FormRow
 
 func (r FormRow) Render(cx *core.Scope) core.Node {
-	return withFeedback(ui.FormRow(r).Render(cx))
-}
-
-// FormDivider preserves NSGo's title inset for the standard 24 pt icon tile on actionable rows. FormSection recognizes only its own concrete row type.
-func FormDivider(node core.Node) (core.Points, bool) {
-	r, ok := node.(FormRow)
-	if !ok || r.Icon == nil && r.Leading == nil {
-		return 0, false
+	colors := ui.ColorsOf(cx)
+	r.TitleStyle = core.Style{FontWeight: core.FontWeightSemibold, FontSize: 13.5}.Merge(r.TitleStyle)
+	if r.Leading == nil && r.Variant != ui.FormRowDanger {
+		if r.Icon != nil {
+			size := r.TileSize
+			if size <= 0 {
+				size = 28
+			}
+			r.LeadingWidth = size
+			r.Leading = Crest(r.Icon, size, r.Checked)
+		} else if r.OnPress != nil {
+			r.LeadingWidth = 24
+			r.Leading = Crest(lucide.Compass, 24, r.Checked)
+		}
 	}
-	return 12 + 24 + 10, true
+	slot := func(st core.Style) core.Style {
+		st.CornerRadius = 10
+		st.Transition = Feedback
+		st.Padding = core.Symmetric(8, 12)
+		st.Gap = 8
+		return st
+	}
+	finish := func(own func() core.Style) func() core.Style {
+		return func() core.Style {
+			accent := colors.Accent()
+			if r.Variant == ui.FormRowDanger {
+				accent = colors.Danger()
+			}
+			lit := r.Checked != nil && r.Checked()
+			if sw, ok := r.Control.(Switch); ok && sw.Checked != nil {
+				lit = sw.Checked()
+			}
+			st := core.Style{Background: ui.Alpha(colors.Inset(), .85), Gradients: []core.Gradient{core.LinearGradient(100, ui.Alpha(accent, .105), core.Transparent)}, Borders: core.Edges{Left: 3}, BorderColors: core.EdgeColors{Left: ui.Alpha(accent, .36)}}
+			if lit {
+				st.BorderColors.Left = accent
+				st.Background = ui.Alpha(accent, .16)
+			}
+			if r.OnPress != nil {
+				st.Hover = &core.Style{Background: ui.Alpha(accent, .18)}
+			}
+			if own != nil {
+				return st.Merge(own())
+			}
+			return st
+		}
+	}
+	node := ui.FormRow(r).Render(cx)
+	switch n := node.(type) {
+	case base.Button:
+		n.Style = slot(n.Style)
+		n.StyleFunc = finish(n.StyleFunc)
+		return n
+	case base.Radio:
+		n.Style = slot(n.Style)
+		n.StyleFunc = finish(n.StyleFunc)
+		return n
+	case core.View:
+		n.Style = slot(n.Style)
+		n.StyleFunc = finish(n.StyleFunc)
+		return n
+	}
+	return node
 }
 
 func withFeedback(node core.Node) core.Node {
@@ -96,6 +149,146 @@ func withFeedback(node core.Node) core.Node {
 type Input ui.Input
 
 func (in Input) Render(cx *core.Scope) core.Node {
+	in.Style = core.Style{CornerRadius: 12, Gradients: []core.Gradient{core.LinearGradient(100, core.RGBA(0x52decc, .085), core.Transparent)}}.Merge(in.Style)
 	in.Style.Transition = Feedback
 	return ui.Input(in)
+}
+
+// Action keeps the standard busy, focus, label and keyboard semantics. Menu triggers still use the toolkit's concrete button type for focus ownership.
+type Action ui.Button
+
+func (b Action) face() ui.Button {
+	if b.Style.CornerRadius == 0 {
+		b.Style.CornerRadius = 18
+	}
+	if b.Variant == ui.ButtonPrimary {
+		b.TextStyle.FontWeight = core.FontWeightSemibold
+		b.Style = core.Style{Shadows: []core.BoxShadow{core.Ring(1, core.RGBA(0x493116, .68)), core.Ring(2, core.RGBA(0xe9c27f, .66))}}.Merge(b.Style)
+	}
+	b.Style.Transition = Feedback
+	return ui.Button(b)
+}
+
+func (b Action) Render(cx *core.Scope) core.Node { return b.face() }
+
+// Menu shares the action finish while keeping the toolkit's focus, dismissal and placement logic.
+type Menu ui.Menu
+
+func (m Menu) Render(cx *core.Scope) core.Node {
+	if m.Face == nil {
+		m.Trigger = Action(m.Trigger).face()
+	}
+	return ui.Menu(m)
+}
+
+// Switch uses the platform animation and reduced-motion preference with an enamel slider. Retain the larger hit target on both mouse and touch.
+type Switch ui.Switch
+
+func (s Switch) Render(cx *core.Scope) core.Node {
+	look := ui.NewSwitchLook(cx, s.Checked, s.Size)
+	colors := ui.ColorsOf(cx)
+	return base.Switch{Ref: s.Ref, LabelledBy: s.LabelledBy, Invalid: s.Invalid, Disabled: s.Disabled, Checked: s.Checked, OnChange: s.OnChange, Label: s.Label, LabelFunc: s.LabelFunc, TestID: s.TestID,
+		Style: core.Style{Padding: core.All(8), Margin: core.All(-8)},
+		TrackStyleFunc: func() core.Style {
+			track := look.Track()
+			track.CornerRadius = 16
+			return track
+		},
+		ThumbStyleFunc: func() core.Style {
+			knob := look.Thumb()
+			knob.CornerRadius = 16
+			knob.BorderWidth = 1
+			knob.BorderColor = colors.Border()
+			if s.Checked() {
+				knob.Background = colors.OnAccent()
+			} else {
+				knob.Background = colors.Muted()
+			}
+			return knob
+		},
+	}
+}
+
+// Tabs keeps roving focus, keyboard selection and the native indicator animation in the host tool pages.
+type Tabs[T comparable] ui.Tabs[T]
+
+func (t Tabs[T]) Render(cx *core.Scope) core.Node {
+	if t.Variant == ui.TabsSegmented {
+		t.Style = core.Style{CornerRadius: 18, Background: Deep()}.Merge(t.Style)
+		t.IndicatorStyle = core.Style{CornerRadius: 16, Background: core.RGB(0x225562), BorderWidth: 1, BorderColor: Gilt()}.Merge(t.IndicatorStyle)
+		t.TabStyle = core.Style{CornerRadius: 16, Color: core.RGB(0xd4e3f2), Selected: &core.Style{Color: Gilt()}}.Merge(t.TabStyle)
+	}
+	return ui.Tabs[T](t)
+}
+
+// The platform still owns option virtualization, searchable lists, sheet presentation and keyboard traversal.
+type Select[T comparable] ui.Select[T]
+
+func (s Select[T]) Render(cx *core.Scope) core.Node {
+	colors := ui.ColorsOf(cx)
+	s.Style = core.Style{CornerRadius: 16, Transition: Feedback, Gradients: []core.Gradient{core.LinearGradient(100, ui.Alpha(colors.Accent(), .14), core.Transparent)}}.Merge(s.Style)
+	s.PopupStyle = frame(s.PopupStyle)
+	return ui.Select[T](s)
+}
+
+// Keep the framework's indeterminate state, modifier clicks and accessibility relationships on the original checkbox.
+type Checkbox ui.Checkbox
+
+func (c Checkbox) Render(cx *core.Scope) core.Node {
+	node := ui.Checkbox(c).Render(cx)
+	if box, ok := node.(base.Checkbox); ok {
+		box.IndicatorStyle.CornerRadius = 12
+		box.IndicatorStyle.Shadows = []core.BoxShadow{core.Ring(1, core.RGBA(0xccac6c, .66))}
+		box.Style.Transition = Feedback
+		return box
+	}
+	return node
+}
+
+type Badge ui.Badge
+
+func (b Badge) Render(cx *core.Scope) core.Node {
+	b.Style = core.Style{CornerRadius: 6, Gradients: []core.Gradient{core.LinearGradient(125, core.RGBA(0xe9c27f, .19), core.Transparent)}}.Merge(b.Style)
+	return ui.Badge(b)
+}
+
+type MenuItem ui.MenuItem
+
+func (m MenuItem) Render(cx *core.Scope) core.Node {
+	if m.Icon != nil && m.Leading == nil && m.Variant != ui.MenuItemDanger {
+		m.Leading = Crest(m.Icon, 24, m.Checked)
+		m.Icon = nil
+	}
+	return ui.MenuItem(m)
+}
+
+// Only the leading sign changes. The submenu key, back row and focus handoff remain owned by NSGo.
+type Submenu ui.Submenu
+
+func (m Submenu) Render(cx *core.Scope) core.Node {
+	icon := m.Icon
+	if icon == nil {
+		return ui.Submenu(m)
+	}
+	m.Icon = nil
+	node := ui.Submenu(m).Render(cx)
+	if branch, ok := node.(base.Submenu); ok {
+		branch.Trigger = core.Group{Crest(icon, 24, nil), branch.Trigger}
+		return branch
+	}
+	m.Icon = icon
+	return ui.Submenu(m)
+}
+
+type ToggleButton ui.ToggleButton
+
+func (t ToggleButton) Render(cx *core.Scope) core.Node {
+	node := ui.ToggleButton(t).Render(cx)
+	if toggle, ok := node.(base.Toggle); ok {
+		toggle.Style.CornerRadius = 14
+		toggle.Style.Overflow = core.Hidden
+		toggle.Style.Transition = Feedback
+		return toggle
+	}
+	return node
 }

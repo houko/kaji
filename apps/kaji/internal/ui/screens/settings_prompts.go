@@ -14,14 +14,14 @@ import (
 func settingsPrompts(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	cx.Post(app.Prompts.Refresh)
-	return ui.FormSection{
+	return motion.FormSection{
 		TitleFunc: func() string { return locales.SavedPromptsSection(cx) },
 		TestID:    "settings-prompts",
 		Children: []core.Node{
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Padding: core.Symmetric(10, 12)},
 				Children: []core.Node{
-					ui.Button{
+					motion.Action{
 						TestID:   "settings-prompt-new",
 						TextFunc: func() string { return locales.SavedPromptNew(cx) },
 						Icon:     lucide.Plus,
@@ -45,7 +45,7 @@ func settingsPrompts(cx *core.Scope, app *state.AppState) core.Node {
 			core.Each(app.Prompts.List.Get, func(sp protocol.SavedPrompt) string { return sp.Name },
 				func(cx *core.Scope, item func() protocol.SavedPrompt, _ func() int) core.Node {
 					name := item().Name
-					return ui.FormRow{
+					return motion.FormRow{
 						TestID:    "settings-prompt-" + name,
 						Icon:      lucide.ScrollText,
 						TitleFunc: func() string { return item().DisplayTitle() },
@@ -97,7 +97,7 @@ func settingsPrompts(cx *core.Scope, app *state.AppState) core.Node {
 								core.Show{
 									When: func() bool { return item().Editable() },
 									Then: func(cx *core.Scope) core.Node {
-										return ui.Button{
+										return motion.Action{
 											TestID:   "settings-prompt-edit-" + name,
 											TextFunc: func() string { return locales.SavedPromptEdit(cx) },
 											Icon:     lucide.Pencil,

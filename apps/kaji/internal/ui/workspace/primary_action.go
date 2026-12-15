@@ -1,9 +1,10 @@
 package workspace
 
 import (
+	"strconv"
+
 	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
-	"strconv"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -113,7 +114,7 @@ func shipControls(cx *core.Scope, app *state.AppState, placement shipPlacement) 
 	primary := core.Show{
 		When: failed,
 		Then: func(cx *core.Scope) core.Node {
-			return ui.Button{
+			return motion.Action{
 				Ref:    anchor,
 				TestID: "ship-primary",
 				TextFunc: func() string {
@@ -127,7 +128,7 @@ func shipControls(cx *core.Scope, app *state.AppState, placement shipPlacement) 
 			}
 		},
 		Else: func(cx *core.Scope) core.Node {
-			return ui.Button{
+			return motion.Action{
 				Ref:           anchor,
 				TestID:        "ship-primary",
 				TextFunc:      func() string { return shipStepLabel(cx, app, view.Get().primary, cr()) },
@@ -425,7 +426,7 @@ func shipStatusText(cx *core.Scope, app *state.AppState, view *core.Memo[shipAct
 }
 
 // shipMenu is the ▾ beside the button: the fixed steps, each with the reason it cannot run, the merge method Merge remembers, and a failed run's full output.
-func shipMenu(cx *core.Scope, app *state.AppState, view *core.Memo[shipActionView], press func(state.ShipStep), outputOpen *core.Signal[bool], cr func() string) ui.Menu {
+func shipMenu(cx *core.Scope, app *state.AppState, view *core.Memo[shipActionView], press func(state.ShipStep), outputOpen *core.Signal[bool], cr func() string) motion.Menu {
 	colors := ui.ColorsOf(cx)
 	step := func(kind state.ShipStepKind) state.ShipStep {
 		for _, s := range view.Get().menu {
@@ -436,7 +437,7 @@ func shipMenu(cx *core.Scope, app *state.AppState, view *core.Memo[shipActionVie
 		return state.ShipStep{Kind: kind, DisabledReason: state.ShipBlockNotRepo}
 	}
 	item := func(kind state.ShipStepKind, testID string) core.Node {
-		return ui.MenuItem{
+		return motion.MenuItem{
 			TestID:   testID,
 			Icon:     shipStepIcon(kind),
 			TextFunc: func() string { return shipStepLabel(cx, app, state.ShipStep{Kind: kind}, cr()) },
@@ -451,14 +452,14 @@ func shipMenu(cx *core.Scope, app *state.AppState, view *core.Memo[shipActionVie
 		}
 	}
 	methodItem := func(m string) core.Node {
-		return ui.MenuItem{
+		return motion.MenuItem{
 			TestID:   "ship-menu-method-" + m,
 			TextFunc: func() string { return shipMethodLabel(cx, m) },
 			Checked:  func() bool { return app.MergeMethod.Get() == m },
 			OnSelect: func() { _ = app.MergeMethod.Set(m) },
 		}
 	}
-	return ui.Menu{
+	return motion.Menu{
 		TestID:    "ship-menu",
 		LabelFunc: func() string { return locales.ShipMore(cx) },
 		Align:     core.AlignEnd,
@@ -485,7 +486,7 @@ func shipMenu(cx *core.Scope, app *state.AppState, view *core.Memo[shipActionVie
 				Then: func(cx *core.Scope) core.Node {
 					return core.Group{
 						ui.MenuSeparator{},
-						ui.MenuItem{
+						motion.MenuItem{
 							TestID:   "ship-menu-output",
 							Icon:     lucide.ScrollText,
 							TextFunc: func() string { return locales.ShipShowOutput(cx) },
@@ -498,7 +499,7 @@ func shipMenu(cx *core.Scope, app *state.AppState, view *core.Memo[shipActionVie
 	}
 }
 
-func toolbarShipMenu(cx *core.Scope, menu ui.Menu, synced func() bool) core.Node {
+func toolbarShipMenu(cx *core.Scope, menu motion.Menu, synced func() bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	label := func() string {
 		if synced() {
@@ -586,7 +587,7 @@ func shipConfirmLayer(cx *core.Scope, app *state.AppState, anchor *core.Ref, con
 		method.Set(shipMergeMethods[0])
 	}
 	methodButton := func(m string) core.Node {
-		return ui.ToggleButton{
+		return motion.ToggleButton{
 			TestID:   "ship-confirm-method-" + m,
 			Text:     shipMethodLabel(cx, m),
 			On:       func() bool { return method.Get() == m },
@@ -650,8 +651,8 @@ func shipConfirmLayer(cx *core.Scope, app *state.AppState, anchor *core.Ref, con
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 6},
 						Children: []core.Node{
-							ui.Button{TestID: "ship-confirm-cancel", TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: cancel},
-							ui.Button{TestID: "ship-confirm-run", TextFunc: label, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, AutoFocus: true, OnPress: confirm},
+							motion.Action{TestID: "ship-confirm-cancel", TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: cancel},
+							motion.Action{TestID: "ship-confirm-run", TextFunc: label, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, AutoFocus: true, OnPress: confirm},
 						},
 					},
 				},
@@ -662,7 +663,7 @@ func shipConfirmLayer(cx *core.Scope, app *state.AppState, anchor *core.Ref, con
 
 // shipOutputDialog shows a failed run's full output, which the button sums up in one line.
 func shipOutputDialog(cx *core.Scope, app *state.AppState, open *core.Signal[bool]) core.Node {
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "ship-output-dialog",
 		Open:      open.Get,
 		TitleFunc: func() string { return locales.ShipOutputTitle(cx) },
@@ -681,7 +682,7 @@ func shipOutputDialog(cx *core.Scope, app *state.AppState, open *core.Signal[boo
 			},
 		},
 		Footer: []core.Node{
-			ui.Button{TextFunc: func() string { return locales.ActionClose(cx) }, Variant: ui.ButtonGhost, OnPress: func() { open.Set(false) }},
+			motion.Action{TextFunc: func() string { return locales.ActionClose(cx) }, Variant: ui.ButtonGhost, OnPress: func() { open.Set(false) }},
 		},
 	}
 }

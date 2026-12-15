@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
 
@@ -58,7 +59,7 @@ func outboxDrawer(cx *core.Scope, app *state.AppState) core.Node {
 											}
 										},
 									},
-									ui.Button{
+									motion.Action{
 										TestID:   "outbox-cancel",
 										TextFunc: func() string { return locales.ActionCancel(cx) },
 										Variant:  ui.ButtonGhost,

@@ -4,6 +4,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -21,7 +22,7 @@ func remoteDesktopSettings(cx *core.Scope, app *state.AppState) core.Node {
 			}
 			return perm(s)
 		}
-		return ui.FormRow{
+		return motion.FormRow{
 			TitleFunc: title,
 			Control: core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
@@ -38,7 +39,7 @@ func remoteDesktopSettings(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return value() == protocol.RemoteDesktopPermDenied },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Button{TestID: "settings-remote-desktop-request-" + id, TextFunc: func() string { return locales.SettingsRemoteDesktopRequest(cx) }, Size: ui.SizeSmall, Variant: ui.ButtonSecondary, OnPress: func() { rd.RefreshStatus(true) }}
+							return motion.Action{TestID: "settings-remote-desktop-request-" + id, TextFunc: func() string { return locales.SettingsRemoteDesktopRequest(cx) }, Size: ui.SizeSmall, Variant: ui.ButtonSecondary, OnPress: func() { rd.RefreshStatus(true) }}
 						},
 					},
 				},
@@ -47,20 +48,20 @@ func remoteDesktopSettings(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	return core.View{
 		Children: []core.Node{
-			settingItem(cx, app, "general.remote-desktop", ui.FormRow{
+			settingItem(cx, app, "general.remote-desktop", motion.FormRow{
 				TitleFunc:  func() string { return locales.SettingsRemoteDesktop(cx) },
 				DetailFunc: func() string { return locales.SettingsRemoteDesktopDetail(cx) },
-				Control: ui.Switch{
+				Control: motion.Switch{
 					TestID:   "settings-remote-desktop-switch",
 					Checked:  func() bool { return app.DaemonConfig.Get().RemoteDesktop },
 					Disabled: func() bool { return !rd.Supported() },
 					OnChange: rd.SetEnabled,
 				},
 			}),
-			settingItem(cx, app, "general.agent-computer-use", ui.FormRow{
+			settingItem(cx, app, "general.agent-computer-use", motion.FormRow{
 				TitleFunc:  func() string { return locales.SettingsAgentComputerUse(cx) },
 				DetailFunc: func() string { return locales.SettingsAgentComputerUseDetail(cx) },
-				Control: ui.Switch{
+				Control: motion.Switch{
 					TestID:   "settings-agent-computer-use-switch",
 					Checked:  func() bool { return app.DaemonConfig.Get().AgentComputerUse },
 					Disabled: func() bool { return !rd.Supported() },

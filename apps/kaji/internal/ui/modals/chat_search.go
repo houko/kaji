@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -129,7 +130,7 @@ func chatSearchHints(cx *core.Scope, app *state.AppState) core.Node {
 								func(s chatSearchSuggestion) string { return s.label },
 								func(cx *core.Scope, item func() chatSearchSuggestion, _ func() int) core.Node {
 									s := item()
-									return ui.Button{
+									return motion.Action{
 										TestID:  "chat-search-suggest-" + s.label,
 										Text:    s.label,
 										Variant: ui.ButtonOutline,

@@ -30,6 +30,8 @@ func CompactMobileLayout(t *testing.T) {
 			SkipFirstRun:   true,
 		})
 	}, nsgotest.Size(390, 844))
+	app.WaitFor("id:radio-tools", 5*time.Second)
+	app.Press("id:radio-tools")
 
 	app.WaitFor("id:home-surface", 3*time.Second)
 	app.Press("id:welcome-start-demo")

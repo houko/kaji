@@ -96,8 +96,11 @@ func AcceptAutomations(t *testing.T) {
 	app.Settle()
 	app.Screenshot("accept-automations-01-schedules-empty")
 
-	// The empty state has no button of its own: the header's New schedule opens the form.
-	app.WaitForGone("id:screen-schedules >> role:button >> text:New schedule", 3*time.Second)
+	// Only the dial offers creation before the first schedule exists.
+	app.WaitFor("id:mill-dial >> id:schedules-new-btn", 3*time.Second)
+	if n := len(app.Query("id:automations-surface >> role:button >> text:New schedule")); n != 1 {
+		t.Fatalf("expected a single schedule action on the dial, found %d", n)
+	}
 	app.Press("id:schedules-new-btn")
 	app.WaitFor("id:sched-name", 3*time.Second)
 	// Name and prompt are required.

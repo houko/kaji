@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base/textview"
@@ -10,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -78,7 +78,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 						Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "side-chat-add-to-chat",
 						TextFunc: func() string { return locales.SideChatAddToChat(cx) },
 						Icon:     lucide.MessageSquareShare,
@@ -156,7 +156,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 						Children: []core.Node{
 							ui.Textf(func() string { return locales.SideChatAwaitingInput(cx) }, 12, ui.Medium, colors.Text),
 							core.View{Style: core.Style{FlexGrow: 1}},
-							ui.Button{
+							motion.Action{
 								TextFunc: func() string { return locales.SideChatOpenMain(cx) },
 								Variant:  ui.ButtonOutline,
 								Size:     ui.SizeSmall,
@@ -215,7 +215,7 @@ func sideChatSheet(cx *core.Scope, app *state.AppState) core.Node {
 	open := func() bool {
 		return app.SplitPane.Get() == state.PaneSideChat && app.SideChatID.Get() != ""
 	}
-	return ui.Sheet{
+	return motion.Sheet{
 		TestID:       "compact-side-chat-sheet",
 		Open:         open,
 		CloseOnSwipe: true,
@@ -262,7 +262,7 @@ func sideChatsPanel(cx *core.Scope, app *state.AppState, sideChats func() []prot
 													},
 												},
 											},
-											ui.Badge{TextFunc: func() string { return childStatusLabel(cx, item()) }, VariantFunc: func() ui.BadgeVariant { return childStatusVariant(item()) }},
+											motion.Badge{TextFunc: func() string { return childStatusLabel(cx, item()) }, VariantFunc: func() ui.BadgeVariant { return childStatusVariant(item()) }},
 										},
 									}
 								}),

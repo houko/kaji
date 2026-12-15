@@ -2,13 +2,14 @@ package screens
 
 import (
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/usageview"
 	"github.com/yldm/kaji/apps/kaji/locales"
@@ -31,7 +32,7 @@ func UsageDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	})
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:       "usage-modal",
 		Open:         app.UsageOpen.Get,
 		OnOpenChange: func(open bool, _ base.Reason) { app.UsageOpen.Set(open) },
@@ -48,10 +49,17 @@ func UsageDialog(cx *core.Scope, app *state.AppState) core.Node {
 				TestID: "screen-usage",
 				Style:  core.Style{Gap: 16, Width: core.Pct(100)},
 				Children: []core.Node{
+					shellkit.MissionHeading("resource-ledger", lucide.Gauge, func() string { return locales.CampusEnergy(cx) }, func() string {
+						label := locales.UsageTabQuotas(cx)
+						if tab.Get() == state.UsageTabResources {
+							label = locales.UsageTabResources(cx)
+						}
+						return app.ActiveHostName() + "  ·  " + label
+					}),
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
 						Children: []core.Node{
-							ui.Tabs[string]{
+							motion.Tabs[string]{
 								TestID: "usage-tabs",
 								OptionsFunc: func() []ui.Option[string] {
 									return []ui.Option[string]{
@@ -126,8 +134,8 @@ func usageQuotas(cx *core.Scope, app *state.AppState) core.Node {
 			core.Show{
 				When: func() bool { return len(app.UsageSnapshots.Get()) == 0 },
 				Then: func(cx *core.Scope) core.Node {
-					return centeredEmpty(cx, lucide.Gauge, func() string { return locales.UsageNoSources(cx) },
-						ui.Button{
+					return centeredEmpty(cx, "observatory", func() string { return locales.UsageNoSources(cx) },
+						motion.Action{
 							TextFunc: func() string { return locales.UsageRefresh(cx) },
 							Variant:  ui.ButtonPrimary,
 							Size:     ui.SizeSmall,
@@ -216,7 +224,7 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 							core.Show{
 								When: func() bool { return item().Plan != "" },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Badge{TextFunc: func() string { return usageview.PlanLabel(cx, item().Plan) }}
+									return motion.Badge{TextFunc: func() string { return usageview.PlanLabel(cx, item().Plan) }}
 								},
 							},
 						},
@@ -230,7 +238,7 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 									return ui.Textf(func() string { return fmt.Sprintf("$%.4f", item().CostUSD) }, 12.5, ui.Medium, colors.Text)
 								},
 							},
-							ui.Badge{TextFunc: func() string { return usageview.StatusLabel(cx, item().Status) }},
+							motion.Badge{TextFunc: func() string { return usageview.StatusLabel(cx, item().Status) }},
 						},
 					},
 				},

@@ -2,13 +2,13 @@ package screens
 
 import (
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"math"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -69,7 +69,10 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Gap: 2},
 						Children: []core.Node{
-							ui.Textf(app.ActiveHostName, 15, ui.Semibold, func() core.Color { return remoteTheme(cx).Text }),
+							core.View{TestID: "relay-channel", Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignCenter}, Children: []core.Node{
+								motion.Portrait("luna", 30),
+								core.Text{ContentFunc: func() string { return locales.CampusMessage(cx) + "  ·  " + app.ActiveHostName() }, MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 15, FontWeight: core.FontWeightSemibold}, StyleFunc: ui.Colored(func() core.Color { return remoteTheme(cx).Text })},
+							}},
 							core.View{
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5},
 								Children: []core.Node{
@@ -84,7 +87,7 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return st(rd) != nil && len(st(rd).Displays) > 1 },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Select[int]{
+							return motion.Select[int]{
 								TestID: "remote-desktop-display",
 								OptionsFunc: func() []ui.Option[int] {
 									var out []ui.Option[int]
@@ -345,22 +348,22 @@ func remoteNotice(cx *core.Scope, app *state.AppState) core.Node {
 									core.Show{
 										When: func() bool { s := st(rd); return s != nil && s.Supported && !s.Enabled },
 										Then: func(cx *core.Scope) core.Node {
-											return ui.Button{TestID: "remote-desktop-enable", TextFunc: func() string { return locales.RemoteDesktopEnable(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { rd.SetEnabled(true) }}
+											return motion.Action{TestID: "remote-desktop-enable", TextFunc: func() string { return locales.RemoteDesktopEnable(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { rd.SetEnabled(true) }}
 										},
 									},
 									core.Show{
 										When: func() bool { return remoteNeedsGrant(st(rd)) },
 										Then: func(cx *core.Scope) core.Node {
-											return ui.Button{TestID: "remote-desktop-grant", TextFunc: func() string { return locales.RemoteDesktopRequestGrant(cx) }, Size: ui.SizeSmall, OnPress: func() { rd.RefreshStatus(true) }}
+											return motion.Action{TestID: "remote-desktop-grant", TextFunc: func() string { return locales.RemoteDesktopRequestGrant(cx) }, Size: ui.SizeSmall, OnPress: func() { rd.RefreshStatus(true) }}
 										},
 									},
 									core.Show{
 										When: func() bool { s := st(rd); return (s != nil && s.Supported && !s.Enabled) || remoteNeedsGrant(s) },
 										Then: func(cx *core.Scope) core.Node {
-											return ui.Button{TestID: "remote-desktop-retry", TextFunc: func() string { return locales.RemoteDesktopRetry(cx) }, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: rd.Start}
+											return motion.Action{TestID: "remote-desktop-retry", TextFunc: func() string { return locales.RemoteDesktopRetry(cx) }, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: rd.Start}
 										},
 										Else: func(cx *core.Scope) core.Node {
-											return ui.Button{TestID: "remote-desktop-retry", TextFunc: func() string { return locales.RemoteDesktopRetry(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: rd.Start}
+											return motion.Action{TestID: "remote-desktop-retry", TextFunc: func() string { return locales.RemoteDesktopRetry(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: rd.Start}
 										},
 									},
 								},

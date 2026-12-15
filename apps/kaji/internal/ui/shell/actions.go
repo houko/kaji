@@ -28,7 +28,7 @@ func runAction(cx *core.Scope, app *state.AppState, id string) bool {
 		sh.CommandFilesOnly.Set(true)
 		app.CommandOpen.Set(true)
 	case "sidebar.toggle.left":
-		app.SidebarOpen.Update(func(v bool) bool { return !v })
+		app.ToggleTasks()
 	case "sidebar.toggle.right":
 		app.ExplorerOpen.Update(func(v bool) bool { return !v })
 	case "view.toggle.focus":

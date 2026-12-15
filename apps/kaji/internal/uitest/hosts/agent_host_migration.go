@@ -146,6 +146,7 @@ func AgentHostMigrationVisualAcceptance(t *testing.T) {
 	}, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Storage(map[string]string{
 		"kaji.language": `{"version":0,"value":"en"}`,
 	}))
+	fixture.OpenJournal(app)
 	agentID := seed.ws.Agent.ID
 
 	// The agent menu opens the sheet with the connected host picked and the estimate of what moves.

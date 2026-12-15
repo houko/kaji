@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 	"time"
@@ -11,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -154,7 +154,7 @@ func contextMeterMenu(cx *core.Scope, app *state.AppState) core.Node {
 		app.SetAgentAutoCompact(app.SelectedAgentID.GetUntracked(), setting)
 	}
 	items := []core.Node{
-		ui.MenuItem{
+		motion.MenuItem{
 			TestID:   "context-meter-details",
 			Icon:     lucide.Gauge,
 			TextFunc: func() string { return locales.ContextWindowTitle(cx) },
@@ -167,7 +167,7 @@ func contextMeterMenu(cx *core.Scope, app *state.AppState) core.Node {
 			}, 11.5, ui.Regular, colors.Muted),
 			OnSelect: func() { app.ContextWindowOpen.Set(true) },
 		},
-		ui.MenuItem{
+		motion.MenuItem{
 			TestID:   "auto-compact-now",
 			Icon:     lucide.FoldVertical,
 			TextFunc: func() string { return locales.ContextCompactNow(cx) },
@@ -187,7 +187,7 @@ func contextMeterMenu(cx *core.Scope, app *state.AppState) core.Node {
 			}
 			return core.View{TestID: "auto-compact-summary", Children: []core.Node{ui.MenuLabel{Text: text}}}
 		}),
-		ui.MenuItem{
+		motion.MenuItem{
 			TestID: "auto-compact-default",
 			TextFunc: func() string {
 				def := app.DaemonConfig.Get().AutoCompact
@@ -199,7 +199,7 @@ func contextMeterMenu(cx *core.Scope, app *state.AppState) core.Node {
 			Checked:  func() bool { return override() == nil },
 			OnSelect: func() { set(nil) },
 		},
-		ui.MenuItem{
+		motion.MenuItem{
 			TestID:   "auto-compact-off",
 			TextFunc: func() string { return locales.AutoCompactOff(cx) },
 			Checked:  func() bool { o := override(); return o != nil && !o.Enabled },
@@ -207,7 +207,7 @@ func contextMeterMenu(cx *core.Scope, app *state.AppState) core.Node {
 		},
 	}
 	for _, percent := range autoCompactThresholds {
-		items = append(items, ui.MenuItem{
+		items = append(items, motion.MenuItem{
 			TestID:   "auto-compact-" + strconv.Itoa(percent),
 			TextFunc: func() string { return locales.AutoCompactAt(cx, strconv.Itoa(percent)) },
 			Checked: func() bool {
@@ -221,7 +221,7 @@ func contextMeterMenu(cx *core.Scope, app *state.AppState) core.Node {
 			OnSelect: func() { set(&protocol.AutoCompactSetting{Enabled: true, ThresholdPercent: percent}) },
 		})
 	}
-	return ui.Menu{
+	return motion.Menu{
 		TestID:       "context-meter",
 		Open:         open.Get,
 		OnOpenChange: func(isOpen bool, _ base.Reason) { open.Set(isOpen) },
@@ -276,14 +276,14 @@ func compactHandoffCard(cx *core.Scope, app *state.AppState, agentID string) cor
 			core.View{
 				Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
 				Children: []core.Node{
-					ui.Button{
+					motion.Action{
 						TestID:   "compact-handoff-cancel",
 						TextFunc: func() string { return locales.ActionCancel(cx) },
 						Variant:  ui.ButtonGhost,
 						Size:     ui.SizeSmall,
 						OnPress:  func() { offer.Set("") },
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "compact-handoff-confirm",
 						TextFunc: func() string { return locales.CompactStartFresh(cx) },
 						Variant:  ui.ButtonPrimary,

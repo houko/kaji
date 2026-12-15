@@ -139,6 +139,7 @@ func PhaseADVisualAcceptance(t *testing.T) {
 			SkipFirstRun:   true,
 		})
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop))
+	fixture.OpenJournal(app)
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")

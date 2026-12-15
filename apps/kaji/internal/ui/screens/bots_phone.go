@@ -1,7 +1,6 @@
 package screens
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 
@@ -10,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -48,7 +48,7 @@ func phoneMenu(cx *core.Scope, testID string, icon func() *core.SVG, label func(
 			run()
 		}
 	}
-	return ui.Menu{
+	return motion.Menu{
 		TestID:       testID,
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
@@ -62,8 +62,8 @@ func phoneMenu(cx *core.Scope, testID string, icon func() *core.SVG, label func(
 func botsPhoneAddMenu(cx *core.Scope, app *state.AppState) core.Node {
 	return phoneMenu(cx, "bots-header-add", lucide.Plus, func() string { return locales.BotsNewBot(cx) }, func(closeThen func(func()) func()) []core.Node {
 		return []core.Node{
-			ui.MenuItem{TestID: "bots-header-new-btn", Icon: lucide.Bot, TextFunc: func() string { return locales.BotsNewBot(cx) }, OnSelect: closeThen(func() { app.Bots.OpenNewBot("templates") })},
-			ui.MenuItem{TestID: "bots-header-new-group-btn", Icon: lucide.Users, TextFunc: func() string { return locales.BotsNewGroup(cx) }, OnSelect: closeThen(func() { app.Bots.NewBotGroupOpen.Set(true) })},
+			motion.MenuItem{TestID: "bots-header-new-btn", Icon: lucide.Bot, TextFunc: func() string { return locales.BotsNewBot(cx) }, OnSelect: closeThen(func() { app.Bots.OpenNewBot("templates") })},
+			motion.MenuItem{TestID: "bots-header-new-group-btn", Icon: lucide.Users, TextFunc: func() string { return locales.BotsNewGroup(cx) }, OnSelect: closeThen(func() { app.Bots.NewBotGroupOpen.Set(true) })},
 		}
 	})
 }
@@ -73,7 +73,7 @@ func botPhoneMenu(cx *core.Scope, app *state.AppState, confirms botsConfirms) co
 	more := func() string { return locales.WorkspaceHeaderMore(cx) }
 	return phoneMenu(cx, "bot-more", lucide.Ellipsis, more, func(closeThen func(func()) func()) []core.Node {
 		return []core.Node{
-			ui.MenuItem{
+			motion.MenuItem{
 				TestID: "bot-look-around-btn",
 				Icon:   lucide.Telescope,
 				TextFunc: func() string {
@@ -92,7 +92,7 @@ func botPhoneMenu(cx *core.Scope, app *state.AppState, confirms botsConfirms) co
 					}
 				}),
 			},
-			ui.MenuItem{
+			motion.MenuItem{
 				TestID: "bot-pause-toggle-btn",
 				Icon:   lucide.Pause,
 				TextFunc: func() string {
@@ -109,7 +109,7 @@ func botPhoneMenu(cx *core.Scope, app *state.AppState, confirms botsConfirms) co
 				}),
 			},
 			ui.MenuSeparator{},
-			ui.MenuItem{
+			motion.MenuItem{
 				TestID:   "bot-delete-btn",
 				Icon:     lucide.Trash,
 				Variant:  ui.MenuItemDanger,
@@ -140,7 +140,7 @@ func botGroupPhoneMenu(cx *core.Scope, app *state.AppState, confirms botsConfirm
 					return g != nil && len(app.Bots.GroupActiveAgents(g.ID)) > 0
 				},
 				Then: func(cx *core.Scope) core.Node {
-					return ui.MenuItem{
+					return motion.MenuItem{
 						TestID:   "bot-group-stop-btn",
 						Icon:     lucide.Square,
 						TextFunc: func() string { return locales.AgentStop(cx) },
@@ -152,9 +152,9 @@ func botGroupPhoneMenu(cx *core.Scope, app *state.AppState, confirms botsConfirm
 					}
 				},
 			},
-			ui.MenuItem{TestID: "bot-group-clear-btn", Icon: lucide.RefreshCw, TextFunc: func() string { return locales.BotsGroupClear(cx) }, OnSelect: closeThen(func() { ask("clear") })},
+			motion.MenuItem{TestID: "bot-group-clear-btn", Icon: lucide.RefreshCw, TextFunc: func() string { return locales.BotsGroupClear(cx) }, OnSelect: closeThen(func() { ask("clear") })},
 			ui.MenuSeparator{},
-			ui.MenuItem{TestID: "bot-group-delete-btn", Icon: lucide.Trash, Variant: ui.MenuItemDanger, TextFunc: func() string { return locales.ActionDelete(cx) }, OnSelect: closeThen(func() { ask("delete") })},
+			motion.MenuItem{TestID: "bot-group-delete-btn", Icon: lucide.Trash, Variant: ui.MenuItemDanger, TextFunc: func() string { return locales.ActionDelete(cx) }, OnSelect: closeThen(func() { ask("delete") })},
 		}
 	})
 }
@@ -189,7 +189,7 @@ func botsHubPhoneList(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return len(app.Bots.Bots.Get()) > 0 },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.FormSection{DividerInset: motion.FormDivider,
+							return motion.FormSection{
 								TitleFunc: func() string { return locales.BotsSectionTitle(cx) },
 								Children: []core.Node{
 									core.Each(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID },
@@ -216,7 +216,7 @@ func botsHubPhoneList(cx *core.Scope, app *state.AppState) core.Node {
 														core.Show{
 															When: func() bool { return item().IsPrimary },
 															Then: func(cx *core.Scope) core.Node {
-																return ui.Badge{TestID: "bots-hub-primary-badge", TextFunc: func() string { return locales.BotsPrimaryBadge(cx) }, Variant: ui.BadgeAccent}
+																return motion.Badge{TestID: "bots-hub-primary-badge", TextFunc: func() string { return locales.BotsPrimaryBadge(cx) }, Variant: ui.BadgeAccent}
 															},
 														},
 														countBubble(cx, func() int { return item().NeedsYouCount }),
@@ -232,7 +232,7 @@ func botsHubPhoneList(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return len(app.Bots.Groups.Get()) > 0 },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.FormSection{DividerInset: motion.FormDivider,
+							return motion.FormSection{
 								TitleFunc: func() string { return locales.BotsGroupsHeading(cx) },
 								Children: []core.Node{
 									core.Each(app.Bots.Groups.Get, func(g protocol.BotGroup) string { return g.ID },
@@ -267,7 +267,7 @@ func phoneTabs[T comparable](cx *core.Scope, testID string, value func() T, onCh
 		Style:     core.Style{Padding: core.Edges{Top: 8, Right: 16, Bottom: 8, Left: 16}, Borders: core.Edges{Bottom: 1}},
 		StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
 		Children: []core.Node{
-			ui.Tabs[T]{TestID: testID, Variant: ui.TabsSegmented, Equal: true, Options: options, Value: value, OnChange: onChange},
+			motion.Tabs[T]{TestID: testID, Variant: ui.TabsSegmented, Equal: true, Options: options, Value: value, OnChange: onChange},
 		},
 	}
 }

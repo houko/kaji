@@ -350,3 +350,10 @@ func (c *Client) ApplyBotImport(ctx context.Context, req protocol.BotImportApply
 	err := c.Call(ctx, protocol.MsgBotImportApplyReq, req, &out)
 	return out, err
 }
+
+// StudioOrder commissions a team in one product workspace.
+func (c *Client) StudioOrder(ctx context.Context, req protocol.StudioOrder) (protocol.BotItem, error) {
+	var out protocol.BotItem
+	err := c.Call(ctx, protocol.MsgStudioOrderReq, req, &out)
+	return out, err
+}

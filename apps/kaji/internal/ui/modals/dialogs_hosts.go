@@ -1,7 +1,6 @@
 package modals
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 
@@ -10,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -148,7 +148,7 @@ func agentMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return ""
 	}
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "agent-move-dialog",
 		Open:      func() bool { return mv.AgentID.Get() != "" },
 		TitleFunc: func() string { return locales.AgentMoveTitle(cx) },
@@ -175,12 +175,12 @@ func agentMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
 				When: func() bool { return move() == nil },
 				Then: func(cx *core.Scope) core.Node {
 					return core.Group{
-						ui.Button{
+						motion.Action{
 							TextFunc: func() string { return locales.ActionCancel(cx) },
 							Variant:  ui.ButtonSecondary,
 							OnPress:  mv.Close,
 						},
-						ui.Button{
+						motion.Action{
 							TestID: "agent-move-start",
 							TextFunc: func() string {
 								if mv.Mode.Get() == protocol.AgentMoveModeCopy {
@@ -206,7 +206,7 @@ func agentMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
 						core.Show{
 							When: func() bool { return m().Cancelable() },
 							Then: func(cx *core.Scope) core.Node {
-								return ui.Button{
+								return motion.Action{
 									TestID:   "agent-move-cancel",
 									TextFunc: func() string { return locales.AgentMoveCancel(cx) },
 									Variant:  ui.ButtonSecondary,
@@ -217,7 +217,7 @@ func agentMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
 						core.Show{
 							When: func() bool { p := m().Phase; return p == protocol.AgentMoveFailed || p == protocol.AgentMoveCanceled },
 							Then: func(cx *core.Scope) core.Node {
-								return ui.Button{
+								return motion.Action{
 									TestID:   "agent-move-retry",
 									TextFunc: func() string { return locales.AgentMoveRetry(cx) },
 									Variant:  ui.ButtonSecondary,
@@ -228,7 +228,7 @@ func agentMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
 						core.Show{
 							When: func() bool { return m().Phase == protocol.AgentMoveDone && m().Result != nil },
 							Then: func(cx *core.Scope) core.Node {
-								return ui.Button{
+								return motion.Action{
 									TestID:   "agent-move-open",
 									TextFunc: func() string { return locales.AgentMoveOpen(cx, m().HostName) },
 									Icon:     lucide.ExternalLink,
@@ -241,7 +241,7 @@ func agentMoveDialog(cx *core.Scope, app *state.AppState) core.Node {
 								}
 							},
 						},
-						ui.Button{
+						motion.Action{
 							TestID:   "agent-move-close",
 							TextFunc: func() string { return locales.ActionClose(cx) },
 							Variant:  ui.ButtonPrimary,
@@ -274,7 +274,7 @@ func agentMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) 
 				},
 				Else: func(cx *core.Scope) core.Node {
 					return modalField(cx, func() string { return locales.AgentMoveHost(cx) }, "",
-						ui.Select[string]{
+						motion.Select[string]{
 							TestID:   "agent-move-host",
 							Value:    mv.HostID.Get,
 							OnChange: mv.SetHost,
@@ -295,7 +295,7 @@ func agentMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) 
 			core.View{
 				Style: core.Style{Gap: 6},
 				Children: []core.Node{
-					ui.Tabs[string]{
+					motion.Tabs[string]{
 						TestID:    "agent-move-mode",
 						LabelFunc: func() string { return locales.AgentMoveTitle(cx) },
 						Equal:     true,
@@ -412,7 +412,7 @@ func agentMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) 
 							core.Show{
 								When: func() bool { return est().HasBlocker(protocol.AgentMoveBlockProjectMissing) },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Checkbox{
+									return motion.Checkbox{
 										TestID:   "agent-move-add-project",
 										Checked:  mv.AddProject.Get,
 										OnChange: mv.AddProject.Set,

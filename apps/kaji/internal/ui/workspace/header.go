@@ -32,7 +32,7 @@ func desktopHeader(cx *core.Scope, app *state.AppState) core.Node {
 		OnLayout: func(b core.Bounds) { width.Set(b.Size.Width) },
 		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(0, 10), Height: core.Pt(40), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
 		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Surface(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+			return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Border()}}
 		},
 		Children: []core.Node{
 			motion.IconButton{
@@ -44,6 +44,13 @@ func desktopHeader(cx *core.Scope, app *state.AppState) core.Node {
 				OnPress:   func() { app.SidebarOpen.Update(func(open bool) bool { return !open }) },
 			},
 			shellkit.HistoryButtons(cx, app),
+			core.Show{When: func() bool { return !shortPath() }, Then: func(cx *core.Scope) core.Node {
+				return core.Dynamic(func(cx *core.Scope) core.Node {
+					k := app.ActivePane.Get()
+					icon, label := shellkit.PaneMeta(cx, k)
+					return motion.Button{TestID: "ws-active-sigil", LabelFunc: label, Tooltip: core.Text{ContentFunc: label}, OnPress: func(core.PressEvent) { app.CommandOpen.Set(true) }, Children: []core.Node{motion.Crest(icon, 32, func() bool { return true })}}
+				})
+			}},
 			shellkit.TintBar(cx, "ws-header-tint", headerTint(app)),
 			core.View{
 				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(52), FlexShrink: core.Shrink(1), MaxWidth: core.Pt(280)},
@@ -111,10 +118,10 @@ func headerBreadcrumbs(cx *core.Scope, app *state.AppState, short func() bool) c
 		}
 		var menuItems []core.Node
 		for i, title := range items[:len(items)-1] {
-			menuItems = append(menuItems, ui.MenuItem{Text: title, OnSelect: closeThen(func() { selectParent(i) })})
+			menuItems = append(menuItems, motion.MenuItem{Text: title, OnSelect: closeThen(func() { selectParent(i) })})
 		}
 		menuItems = append(menuItems, ui.MenuSeparator{})
-		return ui.Menu{
+		return motion.Menu{
 			TestID: "ws-header-more",
 			Open:   open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
 			Label: loc.title + ", " + locales.WorkspaceHeaderMore(cx),
@@ -165,7 +172,7 @@ func branchMenu(cx *core.Scope, app *state.AppState) core.Node {
 			return st != nil && st.Branch != ""
 		},
 		Then: func(cx *core.Scope) core.Node {
-			return ui.Menu{
+			return motion.Menu{
 				Open:         open.Get,
 				OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 				LabelFunc:    func() string { return locales.GitBranch(cx) },
@@ -180,7 +187,7 @@ func branchMenu(cx *core.Scope, app *state.AppState) core.Node {
 					core.Each(app.GitBranches.Get, func(b string) string { return b },
 						func(cx *core.Scope, item func() string, _ func() int) core.Node {
 							br := item()
-							return ui.MenuItem{
+							return motion.MenuItem{
 								Text:    br,
 								Icon:    lucide.GitBranch,
 								Checked: func() bool { st := app.CheckoutStatus.Get(); return st != nil && st.Branch == br },
@@ -191,7 +198,7 @@ func branchMenu(cx *core.Scope, app *state.AppState) core.Node {
 							}
 						}),
 					ui.MenuSeparator{},
-					ui.MenuItem{
+					motion.MenuItem{
 						TextFunc: func() string { return locales.GitNewBranch(cx) },
 						Icon:     lucide.Plus,
 						OnSelect: func() {
@@ -264,7 +271,7 @@ func workspaceMenuItems(cx *core.Scope, app *state.AppState, closeThen func(func
 		ui.MenuSeparator{},
 		// A platform without windows, such as a phone, leaves the item out rather than showing it disabled.
 		core.Show{When: func() bool { return app.Shell.OpenWindowWithWS != nil }, Then: func(cx *core.Scope) core.Node {
-			return ui.MenuItem{
+			return motion.MenuItem{
 				TestID:   "ws-more-new-window",
 				TextFunc: func() string { return locales.ShellOpenInNewWindow(cx) },
 				Icon:     lucide.AppWindow,
@@ -275,13 +282,13 @@ func workspaceMenuItems(cx *core.Scope, app *state.AppState, closeThen func(func
 				}),
 			}
 		}},
-		ui.MenuItem{
+		motion.MenuItem{
 			TestID:   "ws-more-rename",
 			TextFunc: func() string { return locales.ShellRename(cx) },
 			Icon:     lucide.Pencil,
 			OnSelect: withWorkspace(func(ws protocol.Workspace) { app.RenameWorkspaceID.Set(ws.ID) }),
 		},
-		ui.MenuItem{
+		motion.MenuItem{
 			TestID:   "ws-more-archive",
 			TextFunc: func() string { return locales.ShellArchiveWorkspace(cx) },
 			Icon:     lucide.Archive,
@@ -289,35 +296,35 @@ func workspaceMenuItems(cx *core.Scope, app *state.AppState, closeThen func(func
 			Disabled: func() bool { ws := app.SelectedWorkspace(); return ws == nil || ws.Archived },
 			OnSelect: withWorkspace(func(ws protocol.Workspace) { app.Shell.ConfirmArchiveWorkspace(ws, false) }),
 		},
-		ui.MenuItem{
+		motion.MenuItem{
 			TestID:   "ws-more-export",
 			TextFunc: func() string { return locales.ChatExportMarkdown(cx) },
 			Icon:     lucide.Download,
 			Disabled: noAgent,
 			OnSelect: closeThen(app.CopyActiveConversation),
 		},
-		ui.MenuItem{
+		motion.MenuItem{
 			TestID:   "ws-more-copy-link",
 			TextFunc: func() string { return locales.ComposerCopyAgentLink(cx) },
 			Icon:     lucide.Link,
 			Disabled: noAgent,
 			OnSelect: withAgent(app.CopyAgentLink),
 		},
-		ui.MenuItem{
+		motion.MenuItem{
 			TestID:   "ws-more-import-session",
 			TextFunc: func() string { return locales.ImportSessionTitle(cx) },
 			Icon:     lucide.ClockFading,
 			OnSelect: closeThen(func() { app.ImportSessionOpen.Set(true) }),
 		},
-		ui.Submenu{
+		motion.Submenu{
 			TestID: "ws-more-tasks",
 			Text:   locales.WorkspaceTasks(cx),
 			Icon:   lucide.ListTodo,
 			Back:   locales.WorkspaceHeaderMore(cx),
 			Children: []core.Node{
-				ui.MenuItem{TestID: "ws-more-tasks-" + state.TaskSourceForge, TextFunc: func() string { return locales.GitIssuesTitle(cx) }, Icon: lucide.CircleDot, OnSelect: closeThen(func() { app.OpenTaskDrawer(state.TaskSourceForge) })},
-				ui.MenuItem{TestID: "ws-more-tasks-" + state.TaskSourceLinear, Text: "Linear", Icon: lucide.ListTodo, OnSelect: closeThen(func() { app.OpenTaskDrawer(state.TaskSourceLinear) })},
-				ui.MenuItem{TestID: "ws-more-tasks-" + state.TaskSourceJira, Text: "Jira", Icon: lucide.ListTodo, OnSelect: closeThen(func() { app.OpenTaskDrawer(state.TaskSourceJira) })},
+				motion.MenuItem{TestID: "ws-more-tasks-" + state.TaskSourceForge, TextFunc: func() string { return locales.GitIssuesTitle(cx) }, Icon: lucide.CircleDot, OnSelect: closeThen(func() { app.OpenTaskDrawer(state.TaskSourceForge) })},
+				motion.MenuItem{TestID: "ws-more-tasks-" + state.TaskSourceLinear, Text: "Linear", Icon: lucide.ListTodo, OnSelect: closeThen(func() { app.OpenTaskDrawer(state.TaskSourceLinear) })},
+				motion.MenuItem{TestID: "ws-more-tasks-" + state.TaskSourceJira, Text: "Jira", Icon: lucide.ListTodo, OnSelect: closeThen(func() { app.OpenTaskDrawer(state.TaskSourceJira) })},
 			},
 		},
 	}
@@ -332,7 +339,7 @@ func boardStatusSubmenu(cx *core.Scope, app *state.AppState, closeThen func(func
 		return protocol.BoardTodo
 	}
 	item := func(s protocol.WorkspaceBoardStatus, icon func() *core.SVG) core.Node {
-		return ui.MenuItem{
+		return motion.MenuItem{
 			TestID:   "ws-board-" + string(s),
 			TextFunc: func() string { return boardStatusLabel(cx, s) },
 			Icon:     icon,
@@ -347,7 +354,7 @@ func boardStatusSubmenu(cx *core.Scope, app *state.AppState, closeThen func(func
 	// The submenu's text names the column, so it is made again as the selected workspace moves or another one opens; the menu itself stays mounted with the header.
 	current := core.NewMemo(cx, status)
 	return core.Dynamic(func(cx *core.Scope) core.Node {
-		return ui.Submenu{
+		return motion.Submenu{
 			TestID: "btn-ws-board-status",
 			Text:   locales.WorkspaceBoardStatus(cx, boardStatusLabel(cx, current.Get())),
 			Icon:   lucide.SquareKanban,
@@ -384,7 +391,7 @@ func externalEditorSubmenu(cx *core.Scope, app *state.AppState, closeThen func(f
 			_, isSSH, remote := app.ActiveHostLocation()
 			return remote && !(isSSH && editor.SupportsRemoteSSH())
 		}
-		item := ui.MenuItem{
+		item := motion.MenuItem{
 			TextFunc: func() string { return locales.HeaderOpenInEditor(cx, editor.Label) },
 			Icon:     lucide.ExternalLink,
 			TestID:   "open-external-editor-" + editor.ID,
@@ -421,7 +428,7 @@ func externalEditorSubmenu(cx *core.Scope, app *state.AppState, closeThen func(f
 			Else: func(cx *core.Scope) core.Node { return item },
 		})
 	}
-	return ui.Submenu{
+	return motion.Submenu{
 		TestID:   "btn-open-external-editor",
 		Text:     locales.WorkspaceOpenExternal(cx),
 		Icon:     lucide.ExternalLink,
@@ -438,7 +445,7 @@ func labelsSubmenu(cx *core.Scope, app *state.AppState, closeThen func(func()) f
 		}
 		return nil
 	}
-	return ui.Submenu{
+	return motion.Submenu{
 		TestID: "ws-more-labels",
 		Text:   locales.WorkspaceLabelsMenu(cx),
 		Icon:   lucide.Tag,
@@ -447,7 +454,7 @@ func labelsSubmenu(cx *core.Scope, app *state.AppState, closeThen func(func()) f
 			core.Each(labels, func(l protocol.WorkspaceLabel) string { return l.ID },
 				func(cx *core.Scope, item func() protocol.WorkspaceLabel, _ func() int) core.Node {
 					l := item()
-					return ui.MenuItem{
+					return motion.MenuItem{
 						TestID: "ws-header-label-" + l.ID,
 						Text:   l.Name,
 						Leading: core.View{
@@ -464,7 +471,7 @@ func labelsSubmenu(cx *core.Scope, app *state.AppState, closeThen func(func()) f
 // Pane tabs offer the two splits that Kaji can host beside a conversation.
 func splitItems(cx *core.Scope, app *state.AppState) []core.Node {
 	return []core.Node{
-		ui.MenuItem{
+		motion.MenuItem{
 			TestID:   "split-review",
 			TextFunc: func() string { return locales.PaneSplitReview(cx) },
 			Icon:     lucide.GitCompare,
@@ -472,7 +479,7 @@ func splitItems(cx *core.Scope, app *state.AppState) []core.Node {
 			Checked:  func() bool { return app.SplitPane.Get() == state.PaneDiff },
 			OnSelect: func() { app.ToggleReviewSplit() },
 		},
-		ui.MenuItem{
+		motion.MenuItem{
 			TestID:   "split-agent",
 			TextFunc: func() string { return locales.AgentSplitToggle(cx) },
 			Icon:     lucide.Columns2,
@@ -481,7 +488,7 @@ func splitItems(cx *core.Scope, app *state.AppState) []core.Node {
 			OnSelect: app.ToggleAgentSplit,
 		},
 		ui.MenuSeparator{},
-		ui.MenuItem{
+		motion.MenuItem{
 			TestID:   "split-close",
 			TextFunc: func() string { return locales.PaneSplitClose(cx) },
 			Icon:     lucide.X,

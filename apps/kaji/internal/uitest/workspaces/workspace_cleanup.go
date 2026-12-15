@@ -140,6 +140,7 @@ func WorkspaceCleanupVisual(t *testing.T) {
 	}, nsgotest.Size(1360, 860), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{
 		"kaji.language": `{"version":0,"value":"en"}`,
 	}))
+	fixture.OpenJournal(app)
 	// Wait for the first refresh, which lists the workspaces on Home, before going to Fleet.
 	app.WaitFor("id:home-surface >> id:home-list", 30*time.Second)
 	row := func(title string) string { return "id:cleanup-row-" + byTitle[title].ID }

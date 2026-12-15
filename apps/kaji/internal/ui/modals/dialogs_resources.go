@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -12,7 +13,7 @@ import (
 // resourceEndDialog confirms ending an agent, terminal or script from the pressure notice or the Resources tab (Orca resource-usage-kill-dialog).
 func resourceEndDialog(cx *core.Scope, app *state.AppState) core.Node {
 	res := app.Resources
-	return ui.AlertDialog{
+	return motion.AlertDialog{
 		TestID: "resource-end-dialog",
 		Open:   func() bool { return res.EndTarget.Get() != nil },
 		TitleFunc: func() string {

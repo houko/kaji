@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -29,7 +30,7 @@ func mirrorBar(cx *core.Scope, app *state.AppState) core.Node {
 		return colors.Accent()
 	}
 	action := func(testID string, text func() string, icon func() *core.SVG, run func(protocol.MirrorSnapshot)) core.Node {
-		return ui.Button{
+		return motion.Action{
 			TestID:   testID,
 			TextFunc: text,
 			Icon:     icon,

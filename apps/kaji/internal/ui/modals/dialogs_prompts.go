@@ -1,11 +1,12 @@
 package modals
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"maps"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 
 	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo/base"
@@ -49,7 +50,7 @@ func promptFormDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		app.Prompts.Submit(values.GetUntracked())
 	}
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "prompt-form-dialog",
 		Open:      func() bool { return form.Get() != nil },
 		StyleFunc: responsiveDialogStyle(cx, core.Pt(440), core.Pt(520)),
@@ -85,13 +86,13 @@ func promptFormDialog(cx *core.Scope, app *state.AppState) core.Node {
 			}),
 		},
 		Footer: []core.Node{
-			ui.Button{
+			motion.Action{
 				TextFunc: func() string { return locales.ActionCancel(cx) },
 				Variant:  ui.ButtonGhost,
 				Size:     ui.SizeSmall,
 				OnPress:  func() { form.Set(nil) },
 			},
-			ui.Button{
+			motion.Action{
 				TestID: "prompt-form-submit",
 				TextFunc: func() string {
 					if f := form.Get(); f != nil && f.Action == state.PromptRun {
@@ -118,9 +119,9 @@ func promptFieldControl(cx *core.Scope, f protocol.PromptField, value func() str
 	var control core.Node
 	switch f.EffectiveType() {
 	case protocol.PromptFieldBool:
-		return ui.FormSection{Children: []core.Node{ui.FormRow{
+		return motion.FormSection{Children: []core.Node{motion.FormRow{
 			Title: f.DisplayLabel(),
-			Control: ui.Switch{
+			Control: motion.Switch{
 				TestID:   testID,
 				Checked:  func() bool { b, _ := strconv.ParseBool(value()); return b },
 				OnChange: func(v bool) { set(strconv.FormatBool(v)) },
@@ -134,7 +135,7 @@ func promptFieldControl(cx *core.Scope, f protocol.PromptField, value func() str
 		for _, o := range f.Options {
 			opts = append(opts, ui.Option[string]{Value: o, Label: o})
 		}
-		control = ui.Select[string]{TestID: testID, Value: value, OnChange: set, Options: opts, Label: f.DisplayLabel()}
+		control = motion.Select[string]{TestID: testID, Value: value, OnChange: set, Options: opts, Label: f.DisplayLabel()}
 	case protocol.PromptFieldMultiline:
 		control = motion.Input{TestID: testID, Value: value, OnChange: set, Multiline: true, Label: f.DisplayLabel(), Style: core.Style{MinHeight: core.Pt(84)}}
 	case protocol.PromptFieldNumber:
@@ -275,7 +276,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 	for _, v := range protocol.PromptVariables {
 		variables = append(variables, "{{"+v+"}}")
 	}
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "prompt-editor-dialog",
 		Open:      func() bool { return editor.Get() != nil },
 		StyleFunc: responsiveDialogStyle(cx, core.Pt(640), core.Pt(720)),
@@ -335,7 +336,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Margin: core.Edges{Top: 4}},
 							Children: []core.Node{
 								ui.Textf(func() string { return locales.SavedPromptFields(cx) }, 12.5, ui.Medium, colors.Text),
-								ui.Button{
+								motion.Action{
 									TestID:   "prompt-editor-add-field",
 									TextFunc: func() string { return locales.SavedPromptAddField(cx) },
 									Icon:     lucide.Plus,
@@ -378,7 +379,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 												}),
 											}},
 											core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
-												modalField(cx, func() string { return locales.SavedPromptFieldType(cx) }, "", ui.Select[protocol.PromptFieldType]{
+												modalField(cx, func() string { return locales.SavedPromptFieldType(cx) }, "", motion.Select[protocol.PromptFieldType]{
 													TestID:      "prompt-editor-field-type-" + strconv.Itoa(index()),
 													Value:       func() protocol.PromptFieldType { return field().EffectiveType() },
 													OnChange:    func(v protocol.PromptFieldType) { updateRow(key, func(f *protocol.PromptField) { f.Type = v }) },
@@ -414,7 +415,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 													OnChange: func(v string) { updateRow(key, func(f *protocol.PromptField) { f.Default = v }) },
 												}),
 											}},
-											ui.Checkbox{
+											motion.Checkbox{
 												Checked:  func() bool { return field().Required },
 												OnChange: func(v bool) { updateRow(key, func(f *protocol.PromptField) { f.Required = v }) },
 												TextFunc: func() string { return locales.SavedPromptFieldRequired(cx) },
@@ -432,13 +433,13 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							}
 						}),
-						ui.FormSection{
+						motion.FormSection{
 							TitleFunc:  func() string { return locales.SavedPromptRunSettings(cx) },
 							FooterFunc: func() string { return locales.SavedPromptRunSettingsDetail(cx) },
 							Children: []core.Node{
-								ui.FormRow{
+								motion.FormRow{
 									TitleFunc: func() string { return locales.ComposerProvider(cx) },
-									Control: ui.Select[string]{
+									Control: motion.Select[string]{
 										TestID: "prompt-editor-provider",
 										Value:  provider.Get,
 										OnChange: func(v string) {
@@ -466,9 +467,9 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 									When: func() bool { return providerEntry() != nil },
 									Then: func(cx *core.Scope) core.Node {
 										return core.Group{
-											ui.FormRow{
+											motion.FormRow{
 												TitleFunc: func() string { return locales.ComposerModel(cx) },
-												Control: ui.Select[string]{
+												Control: motion.Select[string]{
 													Value: model.Get,
 													OnChange: func(v string) {
 														model.Set(v)
@@ -485,9 +486,9 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 													},
 												},
 											},
-											ui.FormRow{
+											motion.FormRow{
 												TitleFunc: func() string { return locales.ComposerMode(cx) },
-												Control: ui.Select[string]{
+												Control: motion.Select[string]{
 													Value:    mode.Get,
 													OnChange: mode.Set,
 													OptionsFunc: func() []ui.Option[string] {
@@ -504,9 +505,9 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 											core.Show{
 												When: func() bool { m := modelEntry(); return m != nil && len(m.ThinkingOptions) > 0 },
 												Then: func(cx *core.Scope) core.Node {
-													return ui.FormRow{
+													return motion.FormRow{
 														TitleFunc: func() string { return locales.ComposerThinking(cx) },
-														Control: ui.Select[string]{
+														Control: motion.Select[string]{
 															Value:    thinking.Get,
 															OnChange: thinking.Set,
 															OptionsFunc: func() []ui.Option[string] {
@@ -543,13 +544,13 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			ui.Button{
+			motion.Action{
 				TextFunc: func() string { return locales.ActionCancel(cx) },
 				Variant:  ui.ButtonGhost,
 				Size:     ui.SizeSmall,
 				OnPress:  func() { editor.Set(nil) },
 			},
-			ui.Button{
+			motion.Action{
 				TestID:   "prompt-editor-save",
 				TextFunc: func() string { return locales.ActionSave(cx) },
 				Variant:  ui.ButtonPrimary,
@@ -583,7 +584,7 @@ func promptVariableChips(cx *core.Scope, variables []string) []core.Node {
 func promptDeleteDialog(cx *core.Scope, app *state.AppState) core.Node {
 	pending := app.Prompts.PendingDelete
 	reset := func() bool { sp := pending.Get(); return sp != nil && sp.ShadowsBuiltin() }
-	return ui.AlertDialog{
+	return motion.AlertDialog{
 		TestID: "prompt-delete-dialog",
 		Open:   func() bool { return pending.Get() != nil },
 		TitleFunc: func() string {

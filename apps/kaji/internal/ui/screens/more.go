@@ -3,26 +3,32 @@ package screens
 import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/nsgo-dev/nsgo/ui"
+
 	"github.com/yldm/kaji/apps/kaji/internal/state"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
 
-// MoreScreen is the root of the compact layout's Settings tab: Usage, Projects, Fleet and Automations, then Settings' own sections, as the phone's Settings draws grouped rows. Each opens in the list's place, with back to it; Usage opens as a sheet.
+// The field radio sends each channel to the paired host and keeps the native mobile back stack.
 func MoreScreen(cx *core.Scope, app *state.AppState) core.Node {
 	sh := app.Shell
-	item := func(testID string, icon func() *core.SVG, label func() string, run func()) core.Node {
-		return motion.FormRow{TestID: testID, Icon: icon, TitleFunc: label, OnPress: run}
+	item := func(testID, model string, label func() string, run func()) core.Node {
+		return motion.Button{TestID: testID, LabelFunc: label, OnPress: func(core.PressEvent) { run() },
+			Style: core.Style{Width: core.Pct(32), AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(6, 2), CornerRadius: 16, Hover: &core.Style{Background: core.RGBA(0x52decc, .14)}, Gradients: []core.Gradient{core.RadialGradient(core.RGBA(0x5ac6d9, .23), core.Transparent)}},
+			Children: []core.Node{
+				motion.Miniature(model, 86, 56),
+				core.Text{ContentFunc: label, Style: core.Style{TextAlign: core.TextAlignCenter, FontSize: 12, Color: motion.Gilt(), FontWeight: core.FontWeightSemibold}},
+			}}
 	}
 	open := func(nav state.NavSection) func() { return func() { sh.OpenMoreDestination(nav) } }
 	groups := []core.Node{
-		ui.FormSection{DividerInset: motion.FormDivider, Children: []core.Node{
-			item("more-usage", lucide.Gauge, func() string { return locales.NavUsage(cx) }, func() { app.UsageOpen.Set(true) }),
-			item("more-remote-desktop", lucide.Monitor, func() string { return locales.NavRemoteDesktop(cx) }, app.RemoteDesktop.Show),
-			item("more-projects", lucide.FolderGit2, func() string { return locales.NavProjects(cx) }, open(state.NavProjects)),
-			item("more-fleet", lucide.LayoutGrid, func() string { return locales.NavFleet(cx) }, open(state.NavFleet)),
-			item("more-automations", lucide.Timer, func() string { return locales.NavAutomations(cx) }, open(state.NavAutomations)),
+		core.View{TestID: "radio-channels", Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, Wrap: core.Wrap, Padding: core.All(8), Background: motion.Deep(), CornerRadius: 22}, Children: []core.Node{motion.Sky(motion.Gilt),
+			item("more-usage", "star", func() string { return locales.NavUsage(cx) }, func() { app.UsageOpen.Set(true) }),
+			item("more-remote-desktop", "pane-terminal", func() string { return locales.NavRemoteDesktop(cx) }, app.RemoteDesktop.Show),
+			item("more-projects", "archive", func() string { return locales.NavProjects(cx) }, open(state.NavProjects)),
+			item("more-studio", "product", func() string { return locales.StudioRemote(cx) }, open(state.NavStudio)),
+			item("more-fleet", "observatory", func() string { return locales.NavFleet(cx) }, open(state.NavFleet)),
+			item("more-automations", "mill", func() string { return locales.NavAutomations(cx) }, open(state.NavAutomations)),
 		}},
 	}
 	groups = append(groups, settingsPhoneGroups(cx, func(id string) {

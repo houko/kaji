@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 
@@ -9,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -61,14 +61,14 @@ func planApprovalCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 			core.View{
 				Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
 				Children: []core.Node{
-					slotKeyed(cx, app, focused, "attention.deny", ui.Button{
+					slotKeyed(cx, app, focused, "attention.deny", motion.Action{
 						TestID:   "plan-revise-btn",
 						TextFunc: func() string { return locales.PlanReviseBtn(cx) },
 						Variant:  ui.ButtonOutline,
 						Size:     ui.SizeSmall,
 						OnPress:  func() { app.DenyCard(c) },
 					}),
-					slotKeyed(cx, app, focused, "attention.approve", ui.Button{
+					slotKeyed(cx, app, focused, "attention.approve", motion.Action{
 						TestID:   "plan-approve-btn",
 						TextFunc: func() string { return locales.PlanApproveBtn(cx) },
 						Icon:     lucide.Check,
@@ -163,7 +163,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 					Children: []core.Node{
 						core.Show{
 							When: func() bool { return item.Header != "" },
-							Then: func(cx *core.Scope) core.Node { return ui.Badge{Text: item.Header} },
+							Then: func(cx *core.Scope) core.Node { return motion.Badge{Text: item.Header} },
 						},
 						core.View{
 							Style:    core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
@@ -233,7 +233,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 			core.View{
 				Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
 				Children: []core.Node{
-					slotKeyed(cx, app, focused, "attention.approve", ui.Button{
+					slotKeyed(cx, app, focused, "attention.approve", motion.Action{
 						TestID:   "question-submit-btn",
 						TextFunc: func() string { return locales.QuestionSubmit(cx) },
 						Icon:     lucide.Send,

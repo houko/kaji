@@ -29,6 +29,7 @@ func startScheduleRunnerApp(t *testing.T) (*nsgotest.App, *server.Daemon) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
 	}, nsgotest.Size(1280, 900), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Idiom(core.IdiomDesktop))
+	fixture.OpenJournal(app)
 	return app, d
 }
 

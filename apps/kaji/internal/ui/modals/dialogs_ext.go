@@ -2,7 +2,6 @@ package modals
 
 import (
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 
@@ -11,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -18,7 +18,7 @@ import (
 
 func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "chat-search-dialog",
 		Open:      app.ChatSearchOpen.Get,
 		TitleFunc: func() string { return locales.SearchChatsTitle(cx) },
@@ -90,10 +90,10 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 																Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 																Children: []core.Node{
 																	core.Text{Content: m.AgentTitle, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)},
-																	ui.Badge{Text: chatSearchKindLabel(cx, m.MatchKind), Variant: ui.BadgeAccent},
+																	motion.Badge{Text: chatSearchKindLabel(cx, m.MatchKind), Variant: ui.BadgeAccent},
 																	core.View{
 																		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-																		Children: []core.Node{theme.ProviderMark{Provider: m.Provider, Extends: app.ProviderExtends(m.Provider), Size: 14}, ui.Badge{Text: m.Provider}},
+																		Children: []core.Node{theme.ProviderMark{Provider: m.Provider, Extends: app.ProviderExtends(m.Provider), Size: 14}, motion.Badge{Text: m.Provider}},
 																	},
 																},
 															},
@@ -115,7 +115,7 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
 						Children: []core.Node{
-							ui.Button{
+							motion.Action{
 								TestID:   "chat-search-close",
 								TextFunc: func() string { return locales.ActionClose(cx) },
 								Variant:  ui.ButtonGhost,
@@ -158,7 +158,7 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "label-manager-dialog",
 		Open:      app.LabelManagerOpen.Get,
 		TitleFunc: func() string { return locales.LabelsTitle(cx) },
@@ -184,7 +184,7 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 									},
 								},
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "label-create-btn",
 								TextFunc: func() string { return locales.ActionCreate(cx) },
 								Variant:  ui.ButtonPrimary,
@@ -207,7 +207,7 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return len(app.Labels.Get()) > 0 },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.FormSection{
+							return motion.FormSection{
 								TitleFunc: func() string { return locales.LabelsAssignCurrent(cx) },
 								Children: []core.Node{
 									core.Each(app.Labels.Get, func(l protocol.WorkspaceLabel) string { return l.ID },
@@ -215,7 +215,7 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 											return core.View{
 												TestID: "label-row-" + item().Name,
 												Children: []core.Node{
-													ui.FormRow{
+													motion.FormRow{
 														TitleFunc: func() string { return item().Name },
 														Control: core.View{
 															Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
@@ -223,7 +223,7 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 																core.Show{
 																	When: func() bool { return app.SelectedWorkspace() != nil },
 																	Then: func(cx *core.Scope) core.Node {
-																		return ui.Switch{
+																		return motion.Switch{
 																			Checked: func() bool {
 																				ws := app.SelectedWorkspace()
 																				if ws == nil {
@@ -264,7 +264,7 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
 						Children: []core.Node{
-							ui.Button{
+							motion.Action{
 								TestID:   "label-manager-close",
 								TextFunc: func() string { return locales.ActionClose(cx) },
 								Variant:  ui.ButtonGhost,

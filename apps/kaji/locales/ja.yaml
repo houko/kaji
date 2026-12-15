@@ -1438,6 +1438,76 @@ chatFilesAttached:
   message: "{count, plural, other {# 件のファイルを添付しました}}"
 chatDropFilesHint:
   message: 画像やソースファイルがアクティブなエージェントに添付されます
+navStudio:
+  message: "CEO スタジオ"
+studioProduct:
+  message: "企画室"
+studioEngineering:
+  message: "開発室"
+studioLaunch:
+  message: "リリース室"
+studioPitch:
+  message: "誰のどんな課題を解決しますか？アイデアに合うチームを集めます。"
+studioBuild:
+  message: "何を作りますか？仕事を分け、仲間を集めて成果を確認します。"
+studioShip:
+  message: "リリース前に何を確認しますか？テストとリリースノートを担当します。"
+studioRemote:
+  message: "CEO コンソール"
+studioOnHost:
+  message: "ファイルの保存と作業は選択したパソコンで行います。"
+studioHint:
+  message: "タップで移動・会話  ·  WASD 移動  ·  Q/E 視点  ·  F 会話"
+studioSeats:
+  message: "採用枠"
+studioBrief:
+  message: "プロダクトの目標や修正依頼を入力"
+studioAssign:
+  message: "チームに依頼"
+studioPractice:
+  message: "練習フォルダ"
+studioDemo:
+  message: "デモチーム・模擬作業のみ"
+studioReal:
+  message: "担当者の権限で実行します。モデルの料金が発生する場合があります。"
+studioHire:
+  message: "依頼時に採用"
+studioContinue:
+  message: "このワークスペースで続行"
+studioNew:
+  message: "新規プロダクト"
+studioPlanning:
+  message: "採用中"
+studioWorking:
+  message: "制作中"
+studioReviewing:
+  message: "担当者の確認中"
+studioReview:
+  message: "CEO の確認待ち"
+studioStopped:
+  message: "停止"
+studioAccepted:
+  message: "承認済み"
+studioAccept:
+  message: "マイルストーンを承認"
+studioTalk:
+  message: "社員と話す"
+studioStop:
+  message: "依頼を停止"
+studioHistory:
+  message: "マイルストーン"
+studioTrophy:
+  message: "製品完成 · 3 部門の成果を承認済み"
+studioDesk:
+  message: "チームデスク"
+studioFolder:
+  message: "選択したフォルダで作業"
+studioTree:
+  message: "独立した作業ツリーを作成"
+studioWaiting:
+  message: "引き継ぎ待ち"
+studioEmpty:
+  message: "最初の依頼で会社の歩みが始まります。"
 navFleet:
   message: フリート
 navHome:
@@ -4906,3 +4976,131 @@ deliverySave:
   message: "結果を保存"
 deliveryStale:
   message: "デザインまたは宛先が変わりました。開き直してください。"
+campusMap:
+  message: "星港マップ"
+campusJournal:
+  message: "任務手帳"
+campusExplore:
+  message: "探索"
+campusPlaza:
+  message: "星の広場"
+campusProjects:
+  message: "資料館"
+campusBots:
+  message: "ギルド庭園"
+campusFleet:
+  message: "観測所"
+campusMill:
+  message: "時計工房"
+campusRelay:
+  message: "通信局"
+campusAtelier:
+  message: "アトリエ"
+campusWelcome:
+  message: "おかえりなさい、CEO。プロジェクトを選ぶか、スタジオでチームを組みましょう。"
+campusFind:
+  message: "次の任務のリポジトリを選びましょう。新しいプロジェクトも登録できます。"
+campusRecruit:
+  message: "社員と話したり、専門家を雇ったり、チームを組んだりできます。"
+campusWatch:
+  message: "判断を待つチームを探し、成果を確認しましょう。"
+campusCraft:
+  message: "社員との対話、変更の確認、プロジェクトの編集ができます。"
+campusClock:
+  message: "次のシフトを計画するか、定期任務の流れを作りましょう。"
+campusTune:
+  message: "パソコンを接続し、モデルや操作方法を設定しましょう。"
+campusReturn:
+  message: "マップに戻る"
+campusStamps:
+  message: "訪問済み"
+campusComplete:
+  message: "星港の探検家"
+campusOrders:
+  message: "指令"
+campusSelect:
+  message: "目的地を選ぶ"
+campusTalk:
+  message: "話す"
+campusHost:
+  message: "ホスト"
+campusGuide:
+  message: "キャラをクリックまたは F で会話、WASD で移動、Q/E で視点移動。"
+campusVisit:
+  message: "移動"
+campusInspect:
+  message: "詳細"
+campusStudio:
+  message: "製品スタジオ"
+campusSession:
+  message: "会話記録"
+campusEnergy:
+  message: "資源台帳"
+campusEquip:
+  message: "装備"
+campusSquad:
+  message: "チーム"
+campusRoutes:
+  message: "ルート"
+campusMission:
+  message: "任務"
+campusMessage:
+  message: "通信"
+campusField:
+  message: "携帯端末"
+skyQuest:
+  message: "失われた七つの星"
+skyFind:
+  message: "各地の金色の星に近づこう。七つ集めると空の仲間が目を覚ます。"
+skyFound:
+  message: "星を手に入れた"
+skyHatched:
+  message: "ピピが仲間になった"
+skyJump:
+  message: "ジャンプ"
+skyTools:
+  message: "ホストのツール"
+skyWalk:
+  message: "WASD 移動    Q/E 視点    Space ジャンプ    M 地図"
+skyContract:
+  message: "ギルドへの依頼"
+skyPitch:
+  message: "仕事場を選んで、ギルドのルナと仲間を集めよう。"
+skyPickBase:
+  message: "拠点を選ぶ"
+skyPickLead:
+  message: "隊長を選ぶ"
+skyToForge:
+  message: "アトリエのケンに会う"
+skyPrepare:
+  message: "依頼を準備"
+skyReport:
+  message: "チームの報告を聞く"
+skySign:
+  message: "依頼を確定"
+skyDemo:
+  message: "練習用のチームと作業場所を作成します。ファイルは変更しません。"
+skyDeskStart:
+  message: "起動時にツールを開く"
+skyGameStart:
+  message: "起動時に星港を開く"
+skyNext:
+  message: "次へ"
+skyPrev:
+  message: "前へ"
+skyNight:
+  message: "月夜の祭り"
+skyDay:
+  message: "朝の鐘"
+skyRedo:
+  message: "次の依頼"
+skyStart:
+  message: "星の広場でミラに会う"
+skyBrief:
+  message: "星港の月夜の祭りを企画し、分担とチームの案を報告してください。"
+skySample:
+  message: "月夜の祭りを練習"
+skyOpen:
+  message: "星図を開く"
+skyReward:
+  message: "祭りの灯りを獲得"

@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -78,7 +79,7 @@ func Resources(cx *core.Scope, app *state.AppState) core.Node {
 							StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 						}},
 					},
-					ui.Tabs[string]{
+					motion.Tabs[string]{
 						TestID: "usage-resources-sort",
 						Size:   ui.SizeSmall,
 						OptionsFunc: func() []ui.Option[string] {
@@ -202,7 +203,7 @@ func resourceRow(cx *core.Scope, app *state.AppState, item func() protocol.Resou
 				Style:    core.Style{Width: core.Pt(72), AlignItems: core.AlignEnd},
 				Children: []core.Node{ui.Textf(func() string { return state.FormatBytes(item().MemoryBytes) }, 12.5, ui.Medium, colors.Text)},
 			},
-			ui.Button{
+			motion.Action{
 				TestID:   "usage-resource-end-" + item().ID,
 				TextFunc: func() string { return locales.ResourcesEnd(cx) },
 				Variant:  ui.ButtonOutline,

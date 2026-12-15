@@ -26,7 +26,10 @@ func InstallFakeCodex(t *testing.T) {
 func ChooseNewWorkspaceProvider(app *nsgotest.App, label string) {
 	// Until the host's providers arrive the select offers a lone demo option, which they replace; an option pressed as the list is rebuilt is lost, and the dialog then settles on the first ready provider.
 	app.WaitFor("id:new-ws-provider >> text:/\\(Ready\\)/", 10*time.Second)
+	app.Settle()
 	app.Press("id:new-ws-provider")
-	app.Press("role:option /" + label + "/")
+	option := "role:option /" + label + "/"
+	app.WaitFor(option, 5*time.Second)
+	app.Press(option)
 	app.WaitFor("id:new-ws-provider >> text:/"+label+"/", 10*time.Second)
 }

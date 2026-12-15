@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -30,14 +31,14 @@ func agentRefMenuItems(cx *core.Scope, app *state.AppState, item func() protocol
 		When: func() bool { return agentID() != "" },
 		Then: func(cx *core.Scope) core.Node {
 			return core.Group([]core.Node{
-				ui.MenuItem{
+				motion.MenuItem{
 					TestID:   "ws-menu-reference-" + item().ID,
 					Icon:     lucide.AtSign,
 					TextFunc: func() string { return locales.ComposerReferenceAgent(cx) },
 					Disabled: func() bool { return agentID() == app.SelectedAgentID.Get() },
 					OnSelect: func() { app.MentionAgent(core.Untracked(cx, agentID)) },
 				},
-				ui.MenuItem{
+				motion.MenuItem{
 					TestID:   "ws-menu-copy-agent-link-" + item().ID,
 					Icon:     lucide.Link,
 					TextFunc: func() string { return locales.ComposerCopyAgentLink(cx) },

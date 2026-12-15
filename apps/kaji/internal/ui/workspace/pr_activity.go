@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 
@@ -10,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -119,11 +119,11 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.Pul
 	reviewBadge := func(cx *core.Scope, stateName string) core.Node {
 		switch stateName {
 		case "approved":
-			return ui.Badge{TextFunc: func() string { return locales.GitPRReviewApproved(cx) }, Variant: ui.BadgeSuccess}
+			return motion.Badge{TextFunc: func() string { return locales.GitPRReviewApproved(cx) }, Variant: ui.BadgeSuccess}
 		case "changes_requested":
-			return ui.Badge{TextFunc: func() string { return locales.GitPRReviewChangesRequested(cx) }, Variant: ui.BadgeDanger}
+			return motion.Badge{TextFunc: func() string { return locales.GitPRReviewChangesRequested(cx) }, Variant: ui.BadgeDanger}
 		default:
-			return ui.Badge{TextFunc: func() string { return locales.GitPRReviewCommented(cx) }}
+			return motion.Badge{TextFunc: func() string { return locales.GitPRReviewCommented(cx) }}
 		}
 	}
 
@@ -185,7 +185,7 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.Pul
 				core.View{
 					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Gap: 6},
 					Children: []core.Node{
-						ui.Select[string]{
+						motion.Select[string]{
 							TestID:   "pr-review-event",
 							Style:    core.Style{Width: core.Pt(150), Height: core.Pt(28), FontSize: 12},
 							Value:    reviewEvent.Get,
@@ -197,7 +197,7 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.Pul
 								{Value: protocol.PRReviewRequestChanges, Label: locales.GitPRReviewEventRequestChanges(cx)},
 							},
 						},
-						ui.Button{
+						motion.Action{
 							TestID:   "btn-pr-review-submit",
 							TextFunc: func() string { return locales.GitPRReviewSubmit(cx) },
 							Variant:  ui.ButtonPrimary,
@@ -220,7 +220,7 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.Pul
 		Children: []core.Node{
 			sectionTitle(func() string { return locales.GitPRActivity(cx) }),
 			core.View{Style: core.Style{FlexGrow: 1}},
-			ui.Button{
+			motion.Action{
 				TestID:   "btn-pr-review",
 				TextFunc: func() string { return locales.GitPRReview(cx) },
 				Icon:     lucide.ListChecks,
@@ -297,7 +297,7 @@ func prThreadsLink(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{
 		When: func() bool { return app.ReviewNotes.UnresolvedThreads() > 0 },
 		Then: func(cx *core.Scope) core.Node {
-			return ui.Button{
+			return motion.Action{
 				TestID:   "git-pr-threads-review",
 				TextFunc: func() string { return locales.GitPRThreadsUnresolved(cx, app.ReviewNotes.UnresolvedThreads()) },
 				Icon:     lucide.MessageSquareText,
@@ -327,7 +327,7 @@ func untrustedWorkspaceBanner(cx *core.Scope, app *state.AppState) core.Node {
 				}, 12, ui.Medium, colors.Text),
 			},
 		},
-		ui.Button{
+		motion.Action{
 			TestID:   "btn-trust-workspace",
 			TextFunc: func() string { return locales.WorkspaceTrustAction(cx) },
 			Icon:     lucide.ShieldCheck,

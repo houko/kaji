@@ -14,8 +14,8 @@ import (
 func AutomationsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	tabs := func() []ui.Option[string] {
 		return []ui.Option[string]{
-			{Value: state.AutomationsSchedules, Label: locales.NavSchedules(cx), TestID: "automations-tab-schedules"},
-			{Value: state.AutomationsWorkflows, Label: locales.NavWorkflows(cx), TestID: "automations-tab-workflows"},
+			{Value: state.AutomationsSchedules, Icon: lucide.CalendarClock, Label: locales.NavSchedules(cx), TestID: "automations-tab-schedules"},
+			{Value: state.AutomationsWorkflows, Icon: lucide.Workflow, Label: locales.NavWorkflows(cx), TestID: "automations-tab-workflows"},
 		}
 	}
 	layout := func(cx *core.Scope, tab func(*core.Scope, *state.AppState) (core.Node, core.Node)) core.Node {
@@ -46,9 +46,8 @@ func AutomationsScreen(cx *core.Scope, app *state.AppState) core.Node {
 
 // screenTabs is the row of a destination's tabs under its header, with trailing (nil for none) at its end.
 func screenTabs(cx *core.Scope, testID string, options func() []ui.Option[string], tab *core.Signal[string], trailing core.Node) core.Node {
-	colors := ui.ColorsOf(cx)
 	children := []core.Node{
-		ui.Tabs[string]{TestID: testID, OptionsFunc: options, Value: tab.Get, OnChange: tab.Set},
+		motion.Tabs[string]{TestID: testID, OptionsFunc: options, Value: tab.Get, OnChange: tab.Set, TabStyle: core.Style{MinHeight: core.Pt(38), Padding: core.Symmetric(6, 12)}},
 	}
 	if trailing != nil {
 		children = append(children, trailing)
@@ -57,15 +56,15 @@ func screenTabs(cx *core.Scope, testID string, options func() []ui.Option[string
 		Style: core.Style{
 			Direction:      core.Row,
 			AlignItems:     core.AlignCenter,
-			JustifyContent: core.JustifySpaceBetween,
+			JustifyContent: core.JustifyCenter,
 			Wrap:           core.Wrap,
 			Gap:            8,
 			Padding:        core.Symmetric(8, 16),
-			Borders:        core.Edges{Bottom: 1},
-			FlexShrink:     core.NoShrink,
+
+			FlexShrink: core.NoShrink,
 		},
-		StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
-		Children:  children,
+
+		Children: children,
 	}
 }
 
@@ -96,7 +95,7 @@ func projectsArchived(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{
 		When: func() bool { return len(archived.Get()) == 0 },
 		Then: func(cx *core.Scope) core.Node {
-			return centeredEmpty(cx, lucide.Archive, func() string { return locales.ProjectsArchivedEmpty(cx) }, nil)
+			return centeredEmpty(cx, "archive", func() string { return locales.ProjectsArchivedEmpty(cx) }, nil)
 		},
 		Else: func(cx *core.Scope) core.Node {
 			return core.Scroll{
@@ -109,12 +108,12 @@ func projectsArchived(cx *core.Scope, app *state.AppState) core.Node {
 								TestID: "projects-archived",
 								Style:  core.Style{Width: core.Pct(100), MaxWidth: core.Pt(720)},
 								Children: []core.Node{
-									ui.FormSection{
+									motion.FormSection{
 										Children: []core.Node{
 											core.Each(archived.Get, func(w protocol.Workspace) string { return w.ID },
 												func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
 													id := item().ID
-													return ui.FormRow{
+													return motion.FormRow{
 														TestID:    "projects-archived-" + id,
 														TitleFunc: func() string { return item().Title },
 														DetailFunc: func() string {
@@ -131,14 +130,14 @@ func projectsArchived(cx *core.Scope, app *state.AppState) core.Node {
 														Control: core.View{
 															Style: core.Style{Direction: core.Row, Gap: 6},
 															Children: []core.Node{
-																ui.Button{
+																motion.Action{
 																	TestID:   "projects-archived-open-" + id,
 																	TextFunc: func() string { return locales.ShellOpen(cx) },
 																	Variant:  ui.ButtonGhost,
 																	Size:     ui.SizeSmall,
 																	OnPress:  func() { app.SelectWorkspace(id) },
 																},
-																ui.Button{
+																motion.Action{
 																	TestID:   "projects-archived-restore-" + id,
 																	TextFunc: func() string { return locales.ActionUnarchive(cx) },
 																	Icon:     lucide.RotateCcw,

@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -24,7 +25,7 @@ func composerPromptItems(cx *core.Scope, app *state.AppState, closeMenu func()) 
 				ui.MenuLabel{Text: locales.SavedPromptsSection(cx)},
 				core.Each(app.Prompts.List.Get, func(sp protocol.SavedPrompt) string { return sp.Name },
 					func(cx *core.Scope, item func() protocol.SavedPrompt, _ func() int) core.Node {
-						return ui.MenuItem{
+						return motion.MenuItem{
 							TestID:   "composer-prompt-" + item().Name,
 							Icon:     lucide.ScrollText,
 							TextFunc: func() string { return item().DisplayTitle() },

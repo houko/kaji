@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"maps"
 	"strconv"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/yldm/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -351,7 +351,7 @@ func ComposerAttachmentChip(cx *core.Scope, att protocol.AgentAttachment, onRemo
 func queueRecovery(cx *core.Scope, app *state.AppState, id func() string) core.Node {
 	key := func() string { return app.ActiveHostID.Get() + "/agent:" + id() }
 	return core.Show{When: func() bool { return id() != "" && len(app.Chat.Recovered(key())) > 0 }, Then: func(cx *core.Scope) core.Node {
-		return ui.Button{TestID: "queue-recovered", Variant: ui.ButtonGhost, Size: ui.SizeSmall, Icon: lucide.Undo2, TextFunc: func() string {
+		return motion.Action{TestID: "queue-recovered", Variant: ui.ButtonGhost, Size: ui.SizeSmall, Icon: lucide.Undo2, TextFunc: func() string {
 			rows := app.Chat.Recovered(key())
 			if len(rows) == 0 {
 				return ""

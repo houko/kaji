@@ -1,0 +1,126 @@
+package state
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// StudioState belongs to one mounted host. A team continues on the daemon
+// when the player opens an employee's conversation or leaves the game.
+type StudioState struct {
+	app   *AppState
+	cx    *core.Scope
+	Busy  *core.Signal[bool]
+	Ready *core.Signal[bool]
+}
+
+func NewStudio(cx *core.Scope, app *AppState) *StudioState {
+	s := &StudioState{app: app, cx: cx, Busy: core.NewSignal(cx, false), Ready: core.NewSignal(cx, false)}
+	cx.Effect(func() {
+		if app.ConnStatus.Get() == "connected" {
+			cx.Untrack(s.Refresh)
+		} else {
+			s.Ready.Set(false)
+		}
+	})
+	return s
+}
+func (b *BotsState) noteStudio(item protocol.BotItem) {
+	current := b.StudioItems.GetUntracked()
+	for _, v := range current {
+		if v.ID == item.ID && v.UpdatedAt.After(item.UpdatedAt) {
+			return
+		}
+	}
+	list := slices.DeleteFunc(slices.Clone(current), func(v protocol.BotItem) bool { return v.ID == item.ID })
+	b.StudioItems.Set(append([]protocol.BotItem{item}, list...))
+}
+func (s *StudioState) Refresh() {
+	b := s.app.Bots
+	cl := s.app.Client()
+	if cl == nil {
+		return
+	}
+	b.Refresh()
+	since := b.writes.Load()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		list, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
+		s.cx.Post(func() {
+			if cl != s.app.Client() {
+				return
+			}
+			if err != nil {
+				s.app.NotifyError(err.Error())
+				return
+			}
+			list = slices.DeleteFunc(list, func(it protocol.BotItem) bool { return it.Studio == nil })
+			b.StudioItems.Set(b.itemsAfter(list, since, func(it protocol.BotItem) bool { return it.Studio != nil }))
+			s.Ready.Set(true)
+		})
+	}()
+}
+
+func (s *StudioState) Items() []protocol.BotItem {
+	if !s.Ready.Get() {
+		return nil
+	}
+	return s.app.Bots.StudioItems.Get()
+}
+
+// Dispatch creates a starter bot only when the player explicitly commissions
+// that candidate. Existing employees always use their own provider settings.
+func (s *StudioState) Dispatch(order protocol.StudioOrder, starter protocol.BotCreateRequest, done func(protocol.BotItem)) {
+	cl := s.app.Client()
+	if cl == nil {
+		s.app.NotifyError(locales.DaemonNotConnected(s.cx))
+		return
+	}
+	if s.Busy.GetUntracked() || !s.Ready.GetUntracked() {
+		return
+	}
+	s.Busy.Set(true)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		defer cancel()
+		var err error
+		var item protocol.BotItem
+		if order.BotID == "" {
+			var b protocol.Bot
+			b, err = cl.CreateBot(ctx, starter)
+			if err == nil {
+				order.BotID = b.ID
+			}
+		}
+		if err == nil {
+			item, err = cl.StudioOrder(ctx, order)
+		}
+		s.cx.Post(func() {
+			s.Busy.Set(false)
+			if cl != s.app.Client() {
+				return
+			}
+			if err != nil {
+				s.app.NotifyError(err.Error())
+				s.Refresh()
+				return
+			}
+			s.app.Bots.noteStudio(item)
+			s.app.RefreshAll()
+			done(item)
+		})
+	}()
+}
+func (s *StudioState) Accept(item protocol.BotItem) {
+	if item.Studio == nil || item.Studio.Phase != "review" || item.Status != protocol.BotItemNeedsYou {
+		return
+	}
+	item.Status = protocol.BotItemClosed
+	s.app.Bots.UpsertItem(item)
+}

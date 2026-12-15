@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"context"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"time"
 
@@ -10,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -46,7 +46,7 @@ func orderedDiffFiles(app *state.AppState, files []protocol.CheckoutDiffFile) []
 
 // diffOrderSelect switches the stack between the file tree's order and the importance order (Amp's smart diff file ordering).
 func diffOrderSelect(cx *core.Scope, app *state.AppState) core.Node {
-	return ui.Select[string]{
+	return motion.Select[string]{
 		TestID:    "diff-order-select",
 		Style:     core.Style{Width: core.Pt(170), Height: core.Pt(28), FontSize: 12},
 		LabelFunc: func() string { return locales.DiffFileOrder(cx) },
@@ -74,7 +74,7 @@ func diffApplyOrderButton(cx *core.Scope, app *state.AppState, files func() []pr
 			return app.DiffReview.Order.Get() == state.DiffOrderImportance && app.DiffReview.PendingOrder(files()) != nil
 		},
 		Then: func(cx *core.Scope) core.Node {
-			return ui.Button{
+			return motion.Action{
 				TestID:   "diff-apply-order",
 				TextFunc: func() string { return locales.DiffApplyFileOrder(cx) },
 				Icon:     lucide.ListOrdered,

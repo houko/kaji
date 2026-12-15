@@ -18,7 +18,7 @@ func listOptions(cx *core.Scope, app *state.AppState, filterShown *core.Signal[b
 	open := core.NewSignal(cx, false)
 	byProject := func() bool { return sh.SidebarGrouping.Get() == state.SidebarGroupProject }
 	toggle := func(testID string, label func() string, on func() bool, flip func()) core.Node {
-		return ui.MenuItem{TestID: testID, TextFunc: label, Checked: on, OnSelect: flip}
+		return motion.MenuItem{TestID: testID, TextFunc: label, Checked: on, OnSelect: flip}
 	}
 	group := func(mode, testID string, label func() string) core.Node {
 		return toggle(testID, label, func() bool { return sh.SidebarGrouping.Get() == mode }, func() {
@@ -32,7 +32,7 @@ func listOptions(cx *core.Scope, app *state.AppState, filterShown *core.Signal[b
 	persisted := func(p *core.Persisted[bool]) func() {
 		return func() { _ = p.Set(!p.GetUntracked()) }
 	}
-	return ui.Menu{
+	return motion.Menu{
 		TestID:       "sidebar-options",
 		LabelFunc:    func() string { return locales.ShellSidebarView(cx) },
 		Open:         open.Get,
@@ -60,7 +60,7 @@ func listOptions(cx *core.Scope, app *state.AppState, filterShown *core.Signal[b
 				}
 				filterShown.Set(true)
 			}),
-			ui.Submenu{
+			motion.Submenu{
 				TestID: "sidebar-labels",
 				Text:   locales.LabelsTitle(cx),
 				Icon:   lucide.Tag,
@@ -73,14 +73,14 @@ func listOptions(cx *core.Scope, app *state.AppState, filterShown *core.Signal[b
 							return toggle("sidebar-label-"+id, func() string { return item().Name }, func() bool { return app.SelectedLabelID.Get() == id }, func() { app.SelectedLabelID.Set(id) })
 						}),
 					ui.MenuSeparator{},
-					ui.MenuItem{
+					motion.MenuItem{
 						TestID:   "sidebar-manage-labels",
 						TextFunc: func() string { return locales.SidebarManageLabels(cx) },
 						OnSelect: func() { app.LabelManagerOpen.Set(true) },
 					},
 				},
 			},
-			ui.Submenu{
+			motion.Submenu{
 				TestID: "sidebar-display",
 				Text:   locales.SidebarDisplay(cx),
 				Icon:   lucide.Eye,
@@ -149,7 +149,7 @@ func projectHint(cx *core.Scope, app *state.AppState) core.Node {
 					return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 				},
 				Children: []core.Node{
-					ui.Button{
+					motion.Action{
 						TestID:   "sidebar-project-hint-apply",
 						TextFunc: func() string { return locales.SidebarProjectHint(cx) },
 						Icon:     lucide.FolderGit2,

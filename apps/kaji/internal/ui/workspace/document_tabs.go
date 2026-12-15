@@ -74,19 +74,20 @@ func documentLabel(cx *core.Scope, app *state.AppState, k state.PaneKind) func()
 func documentTab(cx *core.Scope, app *state.AppState, k state.PaneKind) core.Node {
 	colors := ui.ColorsOf(cx)
 	label := documentLabel(cx, app, k)
+	icon, _ := shellkit.PaneMeta(cx, k)
 	active := func() bool { return app.ActivePane.Get() == k }
 	body := motion.Button{
 		TestID: "tab-" + string(k), Selected: active, LabelFunc: label,
 		Tooltip: ui.Textf(shortcuts.Tooltip(cx, app, "pane."+string(k)), 12, ui.Regular, colors.Text),
 		OnPress: func(core.PressEvent) { app.OpenPane(k) },
-		Style:   core.Style{Padding: core.Symmetric(6, 8)},
+		Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(3, 6), Gap: 4},
 		StyleFunc: func() core.Style {
 			if active() {
 				return core.Style{Color: colors.Text()}
 			}
 			return core.Style{Color: colors.Muted()}
 		},
-		Children: []core.Node{core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 12.5}}},
+		Children: []core.Node{motion.Crest(icon, 23, active), core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 12.5}}},
 	}
 	children := []core.Node{ui.ContextMenu{Trigger: body, Children: splitItems(cx, app)}}
 	if k != state.PaneChat {
@@ -112,35 +113,34 @@ func tabFrame(cx *core.Scope, active func() bool, children ...core.Node) core.No
 	})
 	return core.View{Ref: ref, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(35), Padding: core.Edges{Right: 3, Top: 2}, Borders: core.Edges{Bottom: 2}, FlexShrink: core.NoShrink},
 		StyleFunc: func() core.Style {
-			line := core.Transparent
 			if selected.Get() {
-				line = colors.Accent()
+				return core.Style{Background: colors.Now().Selection, CornerRadius: 14, BorderColors: core.EdgeColors{Bottom: colors.Accent()}}
 			}
-			return core.Style{BorderColors: core.EdgeColors{Bottom: line}}
+			return core.Style{BorderColors: core.EdgeColors{Bottom: core.Transparent}}
 		}, Children: children}
 }
 
 func newDocumentMenu(cx *core.Scope, app *state.AppState) core.Node {
 	open := core.NewSignal(cx, false)
-	items := []core.Node{ui.MenuItem{
+	items := []core.Node{motion.MenuItem{
 		TestID: "btn-new-agent", TextFunc: func() string { return locales.AgentNew(cx) }, Icon: lucide.MessageSquare,
 		OnSelect: func() { open.Set(false); app.StartNewAgentDraft(); app.OpenPane(state.PaneChat) },
 	}}
 	items = append(items, core.Show{When: func() bool { return app.ActivePane.Get() != state.PaneChat }, Then: func(cx *core.Scope) core.Node {
-		return ui.MenuItem{TestID: "ws-more-pane-chat", TextFunc: func() string { return locales.PaneChat(cx) }, Icon: lucide.MessageSquare, Shortcut: app.Shell.ShortcutCombo("pane.chat"), OnSelect: func() { open.Set(false); app.OpenPane(state.PaneChat) }}
+		return motion.MenuItem{TestID: "ws-more-pane-chat", TextFunc: func() string { return locales.PaneChat(cx) }, Icon: lucide.MessageSquare, Shortcut: app.Shell.ShortcutCombo("pane.chat"), OnSelect: func() { open.Set(false); app.OpenPane(state.PaneChat) }}
 	}})
 	for _, k := range []state.PaneKind{state.PaneDesign, state.PaneDiff, state.PaneGit, state.PaneEditor, state.PaneTerminal, state.PaneBrowser, state.PaneScripts} {
 		if k == state.PaneEditor {
 			items = append(items, ui.MenuSeparator{})
 		}
 		icon, _ := shellkit.PaneMeta(cx, k)
-		items = append(items, ui.MenuItem{
+		items = append(items, motion.MenuItem{
 			TestID: "ws-more-pane-" + string(k), TextFunc: documentLabel(cx, app, k), Icon: icon,
 			Shortcut: app.Shell.ShortcutCombo("pane." + string(k)), Checked: func() bool { return app.ActivePane.Get() == k },
 			OnSelect: func() { open.Set(false); app.OpenPane(k) },
 		})
 	}
-	return ui.Menu{TestID: "ws-new-tab", Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
+	return motion.Menu{TestID: "ws-new-tab", Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
 		LabelFunc: func() string { return locales.PaneNewTab(cx) }, Face: headerMenuFace(cx, "ws-new-tab-icon", lucide.Plus, nil, open.Get), Children: items}
 }
 
@@ -224,7 +224,7 @@ func agentTabs(cx *core.Scope, app *state.AppState, phone bool) core.Node {
 					core.Show{
 						When: func() bool { return !selected() },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.MenuItem{
+							return motion.MenuItem{
 								TestID:   "agent-tab-reference-" + item().ID,
 								Icon:     lucide.AtSign,
 								TextFunc: func() string { return locales.ComposerReferenceAgent(cx) },

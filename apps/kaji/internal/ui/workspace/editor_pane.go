@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -11,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
@@ -30,12 +30,13 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 		return false
 	}
 
+	instrumentOpen, toggleInstrument := instrumentState(cx)
 	return core.View{
 		TestID: "pane-editor",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			// Multi-tab strip + Save/Revert actions
-			core.View{
+			equipment(cx, state.PaneEditor, instrumentOpen, toggleInstrument, core.View{
 				Style: core.Style{
 					Direction:      core.Row,
 					AlignItems:     core.AlignCenter,
@@ -117,7 +118,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 													return tabContextMenu(cx, chip, "editor-tab-menu-"+filepath.Base(item().Path),
 														func() { app.Shell.RequestCloseFiles([]string{item().Path}) },
 														func(side string) { app.Shell.RequestCloseFiles(app.Shell.FileTabsBeside(item().Path, side)) },
-														ui.MenuItem{
+														motion.MenuItem{
 															TextFunc: func() string { return locales.ShellCopyFilePath(cx) },
 															Icon:     lucide.Copy,
 															OnSelect: func() {
@@ -165,7 +166,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 										Tooltip:   shortcuts.Tooltip(cx, app, "pane.find"),
 										OnPress:   func() { app.PaneFindOpen.Update(func(v bool) bool { return !v }) },
 									},
-									ui.Button{
+									motion.Action{
 										TestID:   "editor-revert",
 										TextFunc: func() string { return locales.EditorRevert(cx) },
 										Variant:  ui.ButtonOutline,
@@ -173,7 +174,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 										Disabled: func() bool { return !isDirty() },
 										OnPress:  func() { app.UpdateOpenFileContent(app.OpenFileOriginal.GetUntracked()) },
 									},
-									ui.Button{
+									motion.Action{
 										TestID:   "editor-save",
 										TextFunc: func() string { return locales.EditorSave(cx) },
 										Icon:     lucide.Save,
@@ -193,8 +194,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				},
-			},
-
+			}),
 			editorConflictBanner(cx, app),
 			editorOfflineBanner(cx, app),
 
@@ -273,14 +273,14 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 								Style:           core.Style{FlexGrow: 1, MinWidth: core.Pt(120), Height: core.Pt(26)},
 							},
 							ui.Textf(matchSummary, 11.5, ui.Medium, colors.Muted),
-							ui.Button{
+							motion.Action{
 								TestID:   "editor-replace-one",
 								TextFunc: func() string { return locales.EditorReplace(cx) },
 								Variant:  ui.ButtonOutline,
 								Size:     ui.SizeSmall,
 								OnPress:  replaceOne,
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "editor-replace-all",
 								TextFunc: func() string { return locales.EditorReplaceAll(cx) },
 								Variant:  ui.ButtonOutline,
@@ -311,8 +311,9 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 							return core.View{
 								Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8},
 								Children: []core.Node{
-									ui.Icon(lucide.FileCode, 24, colors.Muted),
-									ui.Textf(func() string { return locales.EditorNoFile(cx) }, 13, ui.Regular, colors.Muted),
+									motion.Button{TestID: "editor-book", LabelFunc: func() string { return locales.PaneFiles(cx) }, OnPress: func(core.PressEvent) { app.ExplorerTab.Set("files"); app.ExplorerOpen.Set(true) }, Children: []core.Node{motion.Dial(cx, "pane-editor")}},
+									ui.Textf(func() string { return locales.EditorNoFile(cx) }, 14, ui.Regular, colors.Text),
+									motion.Action{TestID: "editor-open-files", Icon: lucide.FolderOpen, TextFunc: func() string { return locales.PaneFiles(cx) }, OnPress: func() { app.ExplorerTab.Set("files"); app.ExplorerOpen.Set(true) }},
 								},
 							}
 						},

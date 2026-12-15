@@ -21,7 +21,7 @@ func reviewRunBar(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return protocol.ReviewRun{}
 	}
-	openReviewer := ui.Button{
+	openReviewer := motion.Action{
 		TestID:   "review-open-reviewer",
 		TextFunc: func() string { return locales.ReviewOpenReviewer(cx) },
 		Icon:     lucide.Bot,
@@ -105,13 +105,13 @@ func reviewRunBar(cx *core.Scope, app *state.AppState) core.Node {
 						core.Show{
 							When: func() bool { return run().SendPending },
 							Then: func(cx *core.Scope) core.Node {
-								return ui.Badge{TextFunc: func() string { return locales.ReviewSendPending(cx) }}
+								return motion.Badge{TextFunc: func() string { return locales.ReviewSendPending(cx) }}
 							},
 						},
 						core.Show{
 							When: func() bool { return !run().SentAt.IsZero() },
 							Then: func(cx *core.Scope) core.Node {
-								return ui.Badge{TextFunc: func() string { return locales.DiffNoteSent(cx) }, Variant: ui.BadgeSuccess}
+								return motion.Badge{TextFunc: func() string { return locales.DiffNoteSent(cx) }, Variant: ui.BadgeSuccess}
 							},
 						},
 						motion.IconButton{
@@ -140,7 +140,7 @@ func reviewRunBar(cx *core.Scope, app *state.AppState) core.Node {
 						core.Show{
 							When: hasFindings,
 							Then: func(cx *core.Scope) core.Node {
-								return ui.Button{
+								return motion.Action{
 									TestID:   "review-open-diff",
 									TextFunc: func() string { return locales.ReviewOpenInDiff(cx) },
 									Icon:     lucide.FileDiff,
@@ -153,7 +153,7 @@ func reviewRunBar(cx *core.Scope, app *state.AppState) core.Node {
 						core.Show{
 							When: func() bool { r := run(); return hasFindings() && r.SentAt.IsZero() && !r.SendPending },
 							Then: func(cx *core.Scope) core.Node {
-								return ui.Button{
+								return motion.Action{
 									TestID:   "review-send",
 									TextFunc: func() string { return locales.ReviewSendToAgent(cx) },
 									Icon:     lucide.Send,
@@ -196,7 +196,7 @@ func reviewAgentMenu(cx *core.Scope, app *state.AppState) core.Node {
 		a := app.SelectedAgent()
 		return a != nil && a.SideChatOf == "" && !protocol.IsReviewAgent(*a) && !a.Archived
 	}
-	return ui.Menu{
+	return motion.Menu{
 		TestID: "btn-review-agent",
 		Open:   open.Get,
 		OnOpenChange: func(v bool, _ base.Reason) {
@@ -214,7 +214,7 @@ func reviewAgentMenu(cx *core.Scope, app *state.AppState) core.Node {
 		},
 		Children: []core.Node{
 			ui.MenuLabel{Text: locales.DiffReviewAgentChecks(cx)},
-			ui.MenuItem{
+			motion.MenuItem{
 				TestID:          "review-check-all",
 				TextFunc:        func() string { return locales.DiffReviewAgentAllChecks(cx) },
 				Checked:         func() bool { return len(app.Reviews.Picked.Get()) == 0 },
@@ -224,7 +224,7 @@ func reviewAgentMenu(cx *core.Scope, app *state.AppState) core.Node {
 			core.Each(app.Reviews.Checks.Get, func(c protocol.ReviewCheck) string { return c.Name },
 				func(cx *core.Scope, item func() protocol.ReviewCheck, _ func() int) core.Node {
 					name := core.Untracked(cx, item).Name
-					return ui.MenuItem{
+					return motion.MenuItem{
 						TestID:   "review-check-" + name,
 						TextFunc: func() string { return item().Name },
 						Trailing: core.Show{
@@ -252,7 +252,7 @@ func reviewAgentMenu(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 			ui.MenuSeparator{},
-			ui.MenuItem{
+			motion.MenuItem{
 				TestID:   "review-run",
 				TextFunc: func() string { return locales.DiffReviewAgentRun(cx) },
 				Icon:     lucide.ScanSearch,
@@ -296,7 +296,7 @@ func reviewNoteAuthor(cx *core.Scope, app *state.AppState, note func() protocol.
 					core.Show{
 						When: func() bool { return note().Severity != "" },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Badge{
+							return motion.Badge{
 								TextFunc: func() string {
 									switch note().Severity {
 									case protocol.ReviewSeverityError:

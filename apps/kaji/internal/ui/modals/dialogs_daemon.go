@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
 
@@ -15,7 +16,7 @@ import (
 func daemonLogsDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	lc := app.Lifecycle
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "daemon-logs-dialog",
 		Open:      lc.LogsOpen.Get,
 		TitleFunc: func() string { return locales.DaemonLogsTitle(cx) },
@@ -58,7 +59,7 @@ func daemonLogsDialog(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{Direction: core.Row, Gap: 6},
 								Children: []core.Node{
-									ui.Button{
+									motion.Action{
 										TestID:   "daemon-logs-refresh",
 										TextFunc: func() string { return locales.DaemonLogsRefresh(cx) },
 										Icon:     lucide.RefreshCw,
@@ -66,7 +67,7 @@ func daemonLogsDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Size:     ui.SizeSmall,
 										OnPress:  app.LoadDaemonLogs,
 									},
-									ui.Button{
+									motion.Action{
 										TestID:   "daemon-logs-copy",
 										TextFunc: func() string { return locales.DaemonLogsCopy(cx) },
 										Icon:     lucide.Copy,
@@ -80,7 +81,7 @@ func daemonLogsDialog(cx *core.Scope, app *state.AppState) core.Node {
 									},
 								},
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "daemon-logs-close",
 								TextFunc: func() string { return locales.ActionClose(cx) },
 								Variant:  ui.ButtonGhost,

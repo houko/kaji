@@ -37,6 +37,8 @@ const (
 // work items, Look Around suggestions, Soul/Memory files, connectors, Who Can Ask rules,
 // and modal/import state.
 type BotsState struct {
+	StudioItems *core.Signal[[]protocol.BotItem]
+
 	app *AppState
 
 	Bots      *core.Signal[[]protocol.Bot]
@@ -117,6 +119,7 @@ func (b *BotsState) noteMemory(botID string) {
 
 func newBotsState(cx *core.Scope, app *AppState) *BotsState {
 	return &BotsState{
+		StudioItems:          core.NewSignalFunc(cx, []protocol.BotItem(nil), nil),
 		app:                  app,
 		Bots:                 core.NewSignalFunc(cx, []protocol.Bot(nil), nil),
 		Groups:               core.NewSignalFunc(cx, []protocol.BotGroup(nil), nil),
@@ -518,6 +521,9 @@ func (b *BotsState) ApplyBotChanged(ev protocol.BotChangedEvent) {
 // ApplyItemChanged handles real-time bot.item.changed broadcast events.
 func (b *BotsState) ApplyItemChanged(item protocol.BotItem) {
 	b.noteItem(item, false)
+	if item.Studio != nil {
+		b.noteStudio(item)
+	}
 	if selGroup := b.SelectedGroupID.GetUntracked(); selGroup != "" && item.GroupID == selGroup {
 		glist := append([]protocol.BotItem(nil), b.GroupItems.GetUntracked()...)
 		replaced := false

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"net/url"
 	"strings"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -163,7 +163,7 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 
 	return core.Group{
 		card,
-		ui.Dialog{
+		motion.Dialog{
 			TestID:       "visual-expanded-" + item.VisualID,
 			Open:         expanded.Get,
 			Title:        title,
@@ -190,7 +190,7 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 				},
 			},
 			Footer: []core.Node{
-				ui.Button{
+				motion.Action{
 					TextFunc: func() string { return locales.ActionClose(cx) },
 					Variant:  ui.ButtonGhost,
 					Size:     ui.SizeSmall,
@@ -198,7 +198,7 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 				},
 			},
 		},
-		ui.AlertDialog{
+		motion.AlertDialog{
 			TestID:          "visual-link-dialog-" + item.VisualID,
 			Open:            func() bool { return link.Get() != "" },
 			TitleFunc:       func() string { return locales.VisualOpenLinkTitle(cx) },

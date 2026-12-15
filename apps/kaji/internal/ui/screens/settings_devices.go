@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -23,7 +24,7 @@ func deviceTitle(c protocol.ConnectedClient) string {
 
 // connectedDevicesSection lists the apps and devices connected to the active daemon, with a disconnect action for every session but this one (Paseo devices/connected-devices-view.tsx).
 func connectedDevicesSection(cx *core.Scope, app *state.AppState) core.Node {
-	return ui.FormSection{
+	return motion.FormSection{
 		TitleFunc: func() string { return locales.DevicesTitle(cx) },
 		Children: []core.Node{
 			core.Each(app.ConnectedClients.Get, func(c protocol.ConnectedClient) string { return c.SessionID },
@@ -40,16 +41,16 @@ func connectedDevicesSection(cx *core.Scope, app *state.AppState) core.Node {
 					return core.View{
 						TestID: "device-row-" + c.SessionID,
 						Children: []core.Node{
-							ui.FormRow{
+							motion.FormRow{
 								TitleFunc:  func() string { return deviceTitle(item()) },
 								DetailFunc: detail,
 								Control: core.Show{
 									When: func() bool { return item().IsCurrentSession },
 									Then: func(cx *core.Scope) core.Node {
-										return ui.Badge{TextFunc: func() string { return locales.DevicesThisDevice(cx) }}
+										return motion.Badge{TextFunc: func() string { return locales.DevicesThisDevice(cx) }}
 									},
 									Else: func(cx *core.Scope) core.Node {
-										return ui.Button{
+										return motion.Action{
 											TestID:   "device-disconnect-" + c.SessionID,
 											TextFunc: func() string { return locales.DevicesDisconnect(cx) },
 											Variant:  ui.ButtonOutline,

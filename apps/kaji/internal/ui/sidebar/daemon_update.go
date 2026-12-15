@@ -129,7 +129,7 @@ func daemonUpdateNotice(cx *core.Scope, app *state.AppState, onDismiss func()) c
 							return core.View{
 								Style: core.Style{Direction: core.Row, Padding: core.Edges{Left: 15, Top: 2}},
 								Children: []core.Node{
-									ui.Button{
+									motion.Action{
 										TestID:   "daemon-update-restart-now",
 										TextFunc: func() string { return locales.DaemonUpdateRestartNow(cx) },
 										Icon:     lucide.RotateCw,
@@ -157,7 +157,7 @@ func daemonUpdateNotice(cx *core.Scope, app *state.AppState, onDismiss func()) c
 // daemonUpdateConfirm asks before Restart now stops the work the daemon runs, naming it.
 func daemonUpdateConfirm(cx *core.Scope, app *state.AppState) core.Node {
 	u := app.Lifecycle.Updates
-	return ui.AlertDialog{
+	return motion.AlertDialog{
 		TestID:    "daemon-update-confirm",
 		Open:      u.ConfirmOpen.Get,
 		TitleFunc: func() string { return locales.DaemonUpdateConfirmTitle(cx) },

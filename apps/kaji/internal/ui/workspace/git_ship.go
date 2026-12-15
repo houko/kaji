@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -158,7 +159,7 @@ func (s *shipOps) restack(cx *core.Scope) {
 
 // button is the git pane header's primary Ship action.
 func (s *shipOps) button(cx *core.Scope) core.Node {
-	return ui.Button{
+	return motion.Action{
 		TestID:   "git-ship-btn",
 		TextFunc: func() string { return locales.GitShip(cx) },
 		Icon:     lucide.Rocket,
@@ -192,7 +193,7 @@ func (s *shipOps) dialog(cx *core.Scope) core.Node {
 		}
 		return protocol.WorkspaceShipResponse{}
 	}
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "git-ship-dialog",
 		Open:      func() bool { return s.preview.Get() != nil },
 		TitleFunc: func() string { return locales.GitShipTitle(cx) },
@@ -233,8 +234,8 @@ func (s *shipOps) dialog(cx *core.Scope) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			ui.Button{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { s.preview.Set(nil) }},
-			ui.Button{TestID: "git-ship-confirm", TextFunc: func() string { return locales.GitShip(cx) }, Icon: lucide.Rocket, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { s.confirm(cx) }},
+			motion.Action{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { s.preview.Set(nil) }},
+			motion.Action{TestID: "git-ship-confirm", TextFunc: func() string { return locales.GitShip(cx) }, Icon: lucide.Rocket, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { s.confirm(cx) }},
 		},
 	}
 }

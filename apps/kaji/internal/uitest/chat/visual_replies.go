@@ -32,6 +32,7 @@ func startVisualTestApp(t *testing.T, w, h core.Points) (*nsgotest.App, *server.
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
 	}, nsgotest.Size(w, h), nsgotest.Environment(core.Environment{HasWebView: true}), nsgotest.Idiom(core.IdiomDesktop))
+	fixture.OpenJournal(app)
 	return app, d
 }
 

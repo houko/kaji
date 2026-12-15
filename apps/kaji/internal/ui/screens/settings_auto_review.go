@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -31,15 +32,15 @@ func settingsAutoReview(cx *core.Scope, app *state.AppState) core.Node {
 		return list[0].Provider + metadataModelSep + list[0].Model
 	}
 
-	return ui.FormSection{
+	return motion.FormSection{
 		TestID:     "settings-auto-review",
 		TitleFunc:  func() string { return locales.AutoReviewTitle(cx) },
 		FooterFunc: func() string { return locales.AutoReviewDescription(cx) },
 		Children: []core.Node{
-			settingItem(cx, app, "auto-review.model", ui.FormRow{
+			settingItem(cx, app, "auto-review.model", motion.FormRow{
 				TitleFunc:  func() string { return locales.AutoReviewModel(cx) },
 				DetailFunc: func() string { return locales.AutoReviewModelHint(cx) },
-				Control: ui.Select[string]{
+				Control: motion.Select[string]{
 					TestID:      "settings-auto-review-model",
 					LabelFunc:   func() string { return locales.AutoReviewModel(cx) },
 					Value:       selected,

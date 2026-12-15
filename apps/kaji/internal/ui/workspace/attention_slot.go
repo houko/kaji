@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"time"
 
@@ -9,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
@@ -239,21 +239,21 @@ func permissionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focus
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 8},
 				Children: []core.Node{
-					slotKeyed(cx, app, focused, "attention.approve", ui.Button{
+					slotKeyed(cx, app, focused, "attention.approve", motion.Action{
 						TestID:   "perm-allow-once",
 						TextFunc: func() string { return locales.PermissionAllowOnce(cx) },
 						Variant:  ui.ButtonPrimary,
 						Size:     ui.SizeSmall,
 						OnPress:  decide(protocol.PermissionAllowOnce),
 					}),
-					slotKeyed(cx, app, focused, "attention.approve_always", ui.Button{
+					slotKeyed(cx, app, focused, "attention.approve_always", motion.Action{
 						TestID:   "perm-allow-always",
 						TextFunc: func() string { return locales.PermissionAllowAlways(cx) },
 						Variant:  ui.ButtonSecondary,
 						Size:     ui.SizeSmall,
 						OnPress:  decide(protocol.PermissionAllowAlways),
 					}),
-					slotKeyed(cx, app, focused, "attention.deny", ui.Button{
+					slotKeyed(cx, app, focused, "attention.deny", motion.Action{
 						TestID:   "perm-deny",
 						TextFunc: func() string { return locales.PermissionDeny(cx) },
 						Variant:  ui.ButtonOutline,
@@ -297,7 +297,7 @@ func slotNextLine(cx *core.Scope, app *state.AppState, focused func() bool) core
 				Style:     core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 				StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
 			},
-			slotKeyed(cx, app, focused, "attention.primary", ui.Button{
+			slotKeyed(cx, app, focused, "attention.primary", motion.Action{
 				TestID:   "attention-next-open",
 				TextFunc: func() string { return locales.AttentionOpenNext(cx) },
 				Variant:  ui.ButtonSecondary,

@@ -2,7 +2,6 @@ package screens
 
 import (
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"math"
 	"path/filepath"
 
@@ -10,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -45,10 +45,10 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	eventRow := func(id string, title, detail func() string, get func(protocol.NotificationEventPreferences) bool, set func(*protocol.NotificationEventPreferences, bool)) core.Node {
-		return settingItem(cx, app, "notifications.event-"+id, ui.FormRow{
+		return settingItem(cx, app, "notifications.event-"+id, motion.FormRow{
 			TitleFunc:  title,
 			DetailFunc: detail,
-			Control: ui.Switch{
+			Control: motion.Switch{
 				TestID:    "settings-notify-" + id,
 				LabelFunc: title,
 				Disabled:  disabled,
@@ -64,11 +64,11 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	return core.Group{
-		ui.FormSection{
+		motion.FormSection{
 			TestID:    "settings-notifications",
 			TitleFunc: sectionTitle(cx, locales.SettingsNotifications),
 			Children: []core.Node{
-				settingItem(cx, app, "notifications.enabled", ui.FormRow{
+				settingItem(cx, app, "notifications.enabled", motion.FormRow{
 					TitleFunc: func() string { return locales.NotifyEnabled(cx) },
 					DetailFunc: func() string {
 						if prefs().Enabled {
@@ -76,7 +76,7 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 						}
 						return locales.NotifyPausedDetail(cx)
 					},
-					Control: ui.Switch{
+					Control: motion.Switch{
 						TestID:    "settings-notify-enabled",
 						LabelFunc: func() string { return locales.NotifyEnabled(cx) },
 						Checked:   func() bool { return prefs().Enabled },
@@ -88,7 +88,7 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				}),
-				settingItem(cx, app, "notifications.permission", ui.FormRow{
+				settingItem(cx, app, "notifications.permission", motion.FormRow{
 					TitleFunc: func() string { return locales.NotifyPermission(cx) },
 					DetailFunc: func() string {
 						if permission.Get() == core.NotificationsDenied {
@@ -110,7 +110,7 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 					Control: core.Show{
 						When: func() bool { return permission.Get() == core.NotificationsNotAsked },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Button{
+							return motion.Action{
 								TestID:   "settings-notify-allow",
 								TextFunc: func() string { return locales.NotifyPermissionAllow(cx) },
 								Variant:  ui.ButtonOutline,
@@ -120,10 +120,10 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				}),
-				settingItem(cx, app, "notifications.play-sound", ui.FormRow{
+				settingItem(cx, app, "notifications.play-sound", motion.FormRow{
 					TitleFunc:  func() string { return locales.NotifyPlaySound(cx) },
 					DetailFunc: func() string { return locales.NotifyPlaySoundDetail(cx) },
-					Control: ui.Switch{
+					Control: motion.Switch{
 						TestID:    "settings-notify-sound",
 						LabelFunc: func() string { return locales.NotifyPlaySound(cx) },
 						Disabled:  disabled,
@@ -131,12 +131,12 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 						OnChange:  func(v bool) { _ = app.NotificationSound.Set(v) },
 					},
 				}),
-				settingItem(cx, app, "notifications.sound", ui.FormRow{
+				settingItem(cx, app, "notifications.sound", motion.FormRow{
 					TitleFunc: func() string { return locales.NotifySound(cx) },
 					Control: core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 						Children: []core.Node{
-							ui.Select[string]{
+							motion.Select[string]{
 								TestID:      "settings-notify-sound-picker",
 								LabelFunc:   func() string { return locales.NotifySound(cx) },
 								Disabled:    soundOff,
@@ -184,7 +184,7 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 				core.Show{
 					When: func() bool { return app.AppPlaysNotificationSound(prefs().Sound) },
 					Then: func(cx *core.Scope) core.Node {
-						return settingItem(cx, app, "notifications.volume", ui.FormRow{
+						return settingItem(cx, app, "notifications.volume", motion.FormRow{
 							TitleFunc: func() string { return locales.NotifyVolume(cx) },
 							Value:     func() string { return fmt.Sprintf("%d%%", int(math.Round(prefs().Volume*100))) },
 							Control: ui.Slider{
@@ -201,7 +201,7 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 						})
 					},
 				},
-				settingItem(cx, app, "notifications.test", ui.FormRow{
+				settingItem(cx, app, "notifications.test", motion.FormRow{
 					TitleFunc: func() string { return locales.NotifyTest(cx) },
 					Value: func() string {
 						switch testResult.Get() {
@@ -212,7 +212,7 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 						}
 						return ""
 					},
-					Control: ui.Button{
+					Control: motion.Action{
 						TestID:   "settings-notify-test",
 						TextFunc: func() string { return locales.NotifyTestSend(cx) },
 						Icon:     lucide.BellRing,
@@ -234,7 +234,7 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 				}),
 			},
 		},
-		ui.FormSection{
+		motion.FormSection{
 			TitleFunc: func() string { return locales.NotifyEvents(cx) },
 			Children: []core.Node{
 				eventRow("agent-permission",
@@ -262,10 +262,10 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 					func() string { return locales.NotifyTerminalFinishedDetail(cx) },
 					func(e protocol.NotificationEventPreferences) bool { return e.TerminalFinished },
 					func(e *protocol.NotificationEventPreferences, v bool) { e.TerminalFinished = v }),
-				settingItem(cx, app, "notifications.muted-urgent", ui.FormRow{
+				settingItem(cx, app, "notifications.muted-urgent", motion.FormRow{
 					TitleFunc:  func() string { return locales.NotifyMutedUrgent(cx) },
 					DetailFunc: func() string { return locales.NotifyMutedUrgentDetail(cx) },
-					Control: ui.Switch{
+					Control: motion.Switch{
 						TestID:    "settings-notify-muted-urgent",
 						LabelFunc: func() string { return locales.NotifyMutedUrgent(cx) },
 						Disabled:  disabled,

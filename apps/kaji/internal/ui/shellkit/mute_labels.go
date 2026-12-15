@@ -21,7 +21,7 @@ func MuteMenu(cx *core.Scope, testID string, muted func() bool, set func(muted b
 	return core.Show{
 		When: muted,
 		Then: func(cx *core.Scope) core.Node {
-			return ui.MenuItem{
+			return motion.MenuItem{
 				TestID:   testID + "-off",
 				TextFunc: func() string { return locales.WorkspaceUnmute(cx) },
 				Icon:     lucide.BellRing,
@@ -30,7 +30,7 @@ func MuteMenu(cx *core.Scope, testID string, muted func() bool, set func(muted b
 		},
 		Else: func(cx *core.Scope) core.Node {
 			choice := func(id string, label func(*core.Scope) string) core.Node {
-				return ui.MenuItem{
+				return motion.MenuItem{
 					TestID:   testID + "-" + id,
 					TextFunc: func() string { return label(cx) },
 					OnSelect: func() {
@@ -42,7 +42,7 @@ func MuteMenu(cx *core.Scope, testID string, muted func() bool, set func(muted b
 					},
 				}
 			}
-			return ui.Submenu{
+			return motion.Submenu{
 				TestID: testID,
 				Text:   locales.WorkspaceMute(cx),
 				Icon:   lucide.BellOff,
@@ -170,7 +170,7 @@ func ColorMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 		if name == "" {
 			name = "none"
 		}
-		return ui.MenuItem{
+		return motion.MenuItem{
 			TestID:   "ws-color-" + name + "-" + id,
 			TextFunc: func() string { return label(cx) },
 			Leading:  swatch,
@@ -182,7 +182,7 @@ func ColorMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 	for _, token := range protocol.ColorTokens {
 		children = append(children, choice(token, colorName(token)))
 	}
-	return ui.Submenu{
+	return motion.Submenu{
 		TestID:   "ws-menu-color-" + id,
 		Text:     locales.WorkspaceColor(cx),
 		Icon:     lucide.Palette,

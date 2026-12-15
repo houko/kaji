@@ -2,7 +2,6 @@ package modals
 
 import (
 	"context"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/client"
 	"github.com/yldm/kaji/packages/protocol"
@@ -130,7 +130,7 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "ship-commit-dialog",
 		Open:      open.Get,
 		TitleFunc: func() string { return locales.ShipCommitTitle(cx) },
@@ -167,7 +167,7 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 															return core.View{
 																Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(3, 2)},
 																Children: []core.Node{
-																	ui.Checkbox{
+																	motion.Checkbox{
 																		TestID:    "ship-commit-file-" + f.Path,
 																		Checked:   func() bool { return !excluded.Get()[f.Path] },
 																		LabelFunc: func() string { return locales.ShipCommitFileToggle(cx, f.Path) },
@@ -215,7 +215,7 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 									},
 								},
 							},
-							ui.Button{
+							motion.Action{
 								TestID:    "ship-commit-generate",
 								Icon:      lucide.Sparkles,
 								Variant:   ui.ButtonGhost,
@@ -231,8 +231,8 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			ui.Button{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, OnPress: func() { open.Set(false) }},
-			ui.Button{
+			motion.Action{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, OnPress: func() { open.Set(false) }},
+			motion.Action{
 				TestID:   "ship-commit-submit",
 				TextFunc: func() string { return locales.DiffCommit(cx) + " · " + locales.GitCommitFiles(cx, chosen()) },
 				Icon:     lucide.GitCommitHorizontal,

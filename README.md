@@ -4,12 +4,58 @@ Kaji is a cross-platform native refactor of [Paseo](https://github.com/getpaseo/
 
 Run, monitor, and orchestrate local and remote AI coding agents (**Claude Code**, **Codex**, **OpenCode**, **Cursor**, **Kimi**, **Pi**, **OMP**, **Gemini CLI**, official provider plugins, custom **ACP** providers, and a built-in **Demo** agent) from a single native interface on macOS, Windows, Linux, iOS, Android, Web, and CLI.
 
+## Skyport
+
+### Play on the computer
+
+![The Star Gate in the macOS build](docs/skyport/gate.png)
+
+Start at the Star Gate and talk to Mira. Choose **Use the festival demo** for a short rehearsal, or choose a base at the Archive, recruit a captain in the Guild garden and meet Ken at the Atelier. Pick a crew size, write a brief and select **Seal the commission** to send it to the host. The Observatory receives the report. Accept the milestone to earn XP and unlock festival lights at the Clock tower.
+
+| Control | Action |
+| --- | --- |
+| WASD or click the ground | Walk |
+| Shift while moving, Space | Sprint, jump |
+| Q and E | Turn the camera |
+| F or click a character | Approach and talk |
+| M or click the compass | Open the star chart and travel |
+| Click the tracked objective | Travel to the next guide or approach them |
+
+Find a golden star in each of seven districts. Walk up to each star to collect it and hatch Pip, a flying companion. Meet the guides and enter the Product studio to earn the Skyport explorer title. Stars and visits stay on this device. Accepted commissions and XP belong to the selected host.
+
+| [Star chart](docs/skyport/atlas.png) | [Guild conversation](docs/skyport/guild.png) | [Team report](docs/skyport/review.png) |
+| --- | --- | --- |
+| ![Travel](docs/skyport/atlas.png) | ![Recruit](docs/skyport/guild.png) | ![Review](docs/skyport/review.png) |
+
+Open the backpack to browse eight destinations, eight Atelier tools and 21 settings sections. Pin up to three items for quick access on this device. A shortcut opens the current host’s tools. Choose the guide at the bottom of the backpack to resume the tracked quest.
+
+In the plaza, open the letter to write a dispatch. Pick a bookshelf in the Archive to edit a project, or choose a party member in the Guild garden to open their workspace. The Clock tower dial creates a schedule. At the Signal house, choose a star to open a section or reveal its destinations. Pinned settings open directly.
+
+At the Atelier, choose a tool from the belt below the scene. The buttons above it open tasks, files, document controls and a message to the active agent. The browser opens on a compass. Enter an address or pick a running service to load a page.
+
+The hammer opens the current district’s tools. Choose **Return to the map** to resume exploration. Talk to Aya at the Signal house to start in the tools on the next launch. New installations use the night palette. Existing appearance preferences still apply.
+
+### Pair a phone
+
+Talk to Luna at the Signal house on the computer to start pairing. On the phone, choose a saved computer or tap **Add host** and enter the pairing link. Check the host name on the field console. It sends commissions to that computer and receives reports there, with no 3D scene or local agent. The desktop shows a report shortcut when the team is ready for review. The computer keeps working when the phone disconnects. **Orders** opens the full team controls. Use the hammer to tune into Home, Spaces, Bots or Settings on the host. The Bots channel follows the host’s configuration. The radio button returns to the field console.
+
+### Lead a product through three rooms
+
+1. Start with **Demo** to rehearse a product launch. Enter a goal such as “Design a one-screen calendar for shift workers” in Product. Set a hiring limit of one to three and commission the team.
+2. The lead chooses roles and assignments. Each hire gets a separate child agent conversation. Workers take turns in the same workspace and pass reports to the next person. Open a conversation to answer permission prompts or give feedback. The lead reviews the reports before asking for your decision.
+3. Inspect the changes, request revisions with another brief or accept the milestone for XP. Move to Engineering to build, then Launch to check the result. Accept a milestone in each room for a trophy. Acceptance records your decision without merging or publishing.
+4. Select a milestone to revisit the team. New commissions on that product use its latest handoff. Choose **New product** to start a separate workspace.
+
+Demo simulates reports and makes no product edits. For actual work, open the lead menu and select an existing Bot or hire a lead with your configured provider. Real turns can incur charges. Employees inherit the lead’s model and permission mode. New leads start in Ask mode. The practice folder is a fresh local directory, Git projects get a separate worktree, and ordinary folders are edited directly. Even a demo commission creates workspace and conversation records.
+
+The desktop scene uses [NSGo Game](https://github.com/nsgo-dev/game) with a perspective camera, a fixed-step game loop and original Kiln models. The build embeds 23 GLBs and 28 transparent Kiln renders for character portraits, party members, landmarks and equipment. The phone uses those renders without starting the game loop. Software rendering uses a projected navigation chart with the same movement and interactions. To regenerate them with Python 3 and Kiln, run `python3 apps/kaji/internal/ui/studio/models/build.py`, then `kiln check apps/kaji/internal/ui/studio/office.scene.yaml`.
+
 ## Architecture
 
 Kaji is organized as a Go workspace (`go.work`) monorepo split into runnable apps (`apps/`) and shared libraries (`packages/`):
 
 - **`apps/kaji/`** — Native cross-platform NSGo app (`main.go`, `nsgo.yaml`, `assets/`, `locales/`, `resources/`, `internal/`):
-  - Responsive desktop (`>= 600pt`) and compact mobile (`< 600pt`) shells
+  - Desktop and compact shells. Phones and tablets keep the console in both orientations. Desktop windows below 600 pt also use compact controls
   - Left sidebar with multi-host switcher, workspace labels, git diff stats, status dots, context menus, and Command Center (`⌘K`)
   - Desktop task navigator with the main chat pinned above collapsible Working and Completed lists. Select a subtask to switch chats, open it in split view, or inspect a provider transcript. Hiding the sidebar restores individual chat tabs.
   - Orca-style Agent Bots home with Needs You and Working Now queues, Fleet/Kanban supervision, parallel worktree Arena comparison, and one-click lane adoption

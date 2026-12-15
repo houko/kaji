@@ -2,7 +2,6 @@ package sidebar
 
 import (
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
@@ -99,7 +99,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			}
 		},
 		Children: []core.Node{
-			sidebarHeader(cx, app, filterShown, v.OnDismiss, v.Compact),
+			motion.Sky(colors.Accent), sidebarHeader(cx, app, filterShown, v.OnDismiss, v.Compact),
 			projectHint(cx, app),
 			filterRow(cx, app, filterShown),
 			// The label the list is filtered by, clearable wherever the filter came from (the list's options, a chip on a row or the workspace header).
@@ -191,7 +191,7 @@ func sidebarHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal
 						OnPress:   func(core.PressEvent) { sh.OpenWorkspaceSearch() },
 						Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1, MinWidth: core.Pt(0), Height: core.Pct(100), Padding: core.Edges{Left: 9, Right: 4}},
 						Children: []core.Node{
-							ui.Icon(lucide.Search, 13, colors.Faint),
+							motion.Crest(lucide.Search, 24, filterShown.Get),
 							core.Text{
 								ContentFunc: func() string { return locales.SidebarSearch(cx) },
 								MaxLines:    1,
@@ -314,14 +314,14 @@ func emptyList(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Margin: core.Edges{Top: 4}},
 				Children: []core.Node{
-					ui.Button{
+					motion.Action{
 						TestID:   "sidebar-empty-new",
 						TextFunc: func() string { return locales.NewWorkspace(cx) },
 						Variant:  ui.ButtonSecondary,
 						Size:     ui.SizeSmall,
 						OnPress:  func() { app.Home.Show(true) },
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "sidebar-empty-demo",
 						TextFunc: func() string { return locales.WelcomeStartDemo(cx) },
 						Variant:  ui.ButtonOutline,
@@ -396,7 +396,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 		},
 		StyleFunc: func() core.Style {
 			border := core.Transparent
-			if isPicked() || isCursor() {
+			if isPicked() || isCursor() || isSelected() {
 				border = colors.Accent()
 			}
 			if isPicked() || isSelected() {
@@ -600,7 +600,7 @@ func rowMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 	sh := app.Shell
 	active := func() bool { return !item().Archived }
 	return []core.Node{
-		ui.MenuItem{
+		motion.MenuItem{
 			TestID: "ws-menu-pin-" + item().ID,
 			TextFunc: func() string {
 				if item().Pinned {
@@ -616,13 +616,13 @@ func rowMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 			var panes []core.Node
 			for _, k := range shellkit.WorkspacePanes {
 				icon, label := shellkit.PaneMeta(cx, k)
-				panes = append(panes, ui.MenuItem{
+				panes = append(panes, motion.MenuItem{
 					TestID:   "ws-menu-pane-" + string(k) + "-" + item().ID,
 					TextFunc: label, Icon: icon,
 					OnSelect: func() { app.OpenWorkspacePane(item().ID, k) },
 				})
 			}
-			return ui.Submenu{
+			return motion.Submenu{
 				TestID: "ws-menu-panes-" + item().ID,
 				Text:   locales.ShellGroupPanes(cx), Icon: lucide.LayoutGrid, Back: locales.ShellBack(cx),
 				Children: panes,
@@ -631,7 +631,7 @@ func rowMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 		core.Show{
 			When: active,
 			Then: func(cx *core.Scope) core.Node {
-				return ui.MenuItem{
+				return motion.MenuItem{
 					TestID: "ws-menu-done-" + item().ID,
 					TextFunc: func() string {
 						if sh.IsCompleted(item().ID) {
@@ -651,7 +651,7 @@ func rowMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 				}
 			},
 		},
-		ui.MenuItem{
+		motion.MenuItem{
 			TestID:   "ws-menu-rename-" + item().ID,
 			TextFunc: func() string { return locales.ShellRename(cx) },
 			Icon:     lucide.Pencil,
@@ -660,7 +660,7 @@ func rowMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 		core.Show{
 			When: active,
 			Then: func(cx *core.Scope) core.Node {
-				return ui.MenuItem{
+				return motion.MenuItem{
 					TestID:   "ws-menu-archive-" + item().ID,
 					TextFunc: func() string { return locales.AgentArchive(cx) },
 					Icon:     lucide.Archive,
@@ -674,7 +674,7 @@ func rowMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 				return app.ActiveNav.Get() == state.NavWorkspace && app.CanOpenWorkspaceInSplit(item().ID)
 			},
 			Then: func(cx *core.Scope) core.Node {
-				return ui.MenuItem{
+				return motion.MenuItem{
 					TestID:   "ws-menu-split-" + item().ID,
 					TextFunc: func() string { return locales.AgentSplitOpen(cx) },
 					Icon:     lucide.Columns2,
@@ -682,7 +682,7 @@ func rowMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 				}
 			},
 		},
-		ui.Submenu{
+		motion.Submenu{
 			TestID:   "ws-menu-more-" + item().ID,
 			Text:     locales.NavMore(cx),
 			Icon:     lucide.Ellipsis,
@@ -702,7 +702,7 @@ func rowMoreMenu(cx *core.Scope, app *state.AppState, item func() protocol.Works
 				return b == protocol.BucketAttention || b == protocol.BucketFailed || b == protocol.BucketWaitingReset
 			},
 			Then: func(cx *core.Scope) core.Node {
-				return ui.MenuItem{
+				return motion.MenuItem{
 					TestID:   "ws-mark-read-" + item().ID,
 					TextFunc: func() string { return locales.WorkspaceMarkRead(cx) },
 					Icon:     lucide.CheckCheck,
@@ -713,7 +713,7 @@ func rowMoreMenu(cx *core.Scope, app *state.AppState, item func() protocol.Works
 		core.Show{
 			When: func() bool { return bucket() == protocol.BucketDone && hasSettledAgent(app, item().ID) },
 			Then: func(cx *core.Scope) core.Node {
-				return ui.MenuItem{
+				return motion.MenuItem{
 					TestID:   "ws-mark-unread-" + item().ID,
 					TextFunc: func() string { return locales.WorkspaceMarkUnread(cx) },
 					Icon:     lucide.CircleDot,
@@ -729,14 +729,14 @@ func rowMoreMenu(cx *core.Scope, app *state.AppState, item func() protocol.Works
 			When: func() bool { return !item().Archived },
 			Then: func(cx *core.Scope) core.Node { return shellkit.ColorMenu(cx, app, item) },
 		},
-		ui.MenuItem{
+		motion.MenuItem{
 			TestID:   "ws-menu-regenerate-title-" + item().ID,
 			TextFunc: func() string { return locales.TitleRegenerate(cx) },
 			Icon:     lucide.Sparkles,
 			Disabled: func() bool { return app.Titles.WorkspaceRunning(item().ID) },
 			OnSelect: func() { app.Titles.RegenerateWorkspace(item().ID) },
 		},
-		ui.MenuItem{
+		motion.MenuItem{
 			TextFunc: func() string { return locales.ShellOpenInNewWindow(cx) },
 			Icon:     lucide.AppWindow,
 			Disabled: func() bool { return sh.OpenWindowWithWS == nil },
@@ -751,21 +751,21 @@ func rowMoreMenu(cx *core.Scope, app *state.AppState, item func() protocol.Works
 			When: func() bool { return slices.Contains(app.OpenWorkspaceTabs.Get(), item().ID) },
 			Then: func(cx *core.Scope) core.Node {
 				id := item().ID
-				return ui.Submenu{
+				return motion.Submenu{
 					TestID: "ws-menu-tab-" + id,
 					Text:   locales.ShellWorkspaceTab(cx),
 					Icon:   lucide.PanelTop,
 					Back:   locales.ShellWorkspaceTab(cx),
 					Children: []core.Node{
-						ui.MenuItem{TestID: "ws-menu-tab-close-" + id, TextFunc: func() string { return locales.ShellCloseTab(cx) }, Icon: lucide.X, OnSelect: func() { app.CloseWorkspaceTab(id) }},
-						ui.MenuItem{TestID: "ws-menu-tab-close-others-" + id, TextFunc: func() string { return locales.ShellCloseOthers(cx) }, OnSelect: func() { sh.CloseWorkspaceTabs(sh.WorkspaceTabsBeside(id, "others")) }},
-						ui.MenuItem{TestID: "ws-menu-tab-close-left-" + id, TextFunc: func() string { return locales.ShellCloseLeft(cx) }, Icon: lucide.ArrowLeftToLine, OnSelect: func() { sh.CloseWorkspaceTabs(sh.WorkspaceTabsBeside(id, "left")) }},
-						ui.MenuItem{TestID: "ws-menu-tab-close-right-" + id, TextFunc: func() string { return locales.ShellCloseRight(cx) }, Icon: lucide.ArrowRightToLine, OnSelect: func() { sh.CloseWorkspaceTabs(sh.WorkspaceTabsBeside(id, "right")) }},
+						motion.MenuItem{TestID: "ws-menu-tab-close-" + id, TextFunc: func() string { return locales.ShellCloseTab(cx) }, Icon: lucide.X, OnSelect: func() { app.CloseWorkspaceTab(id) }},
+						motion.MenuItem{TestID: "ws-menu-tab-close-others-" + id, TextFunc: func() string { return locales.ShellCloseOthers(cx) }, OnSelect: func() { sh.CloseWorkspaceTabs(sh.WorkspaceTabsBeside(id, "others")) }},
+						motion.MenuItem{TestID: "ws-menu-tab-close-left-" + id, TextFunc: func() string { return locales.ShellCloseLeft(cx) }, Icon: lucide.ArrowLeftToLine, OnSelect: func() { sh.CloseWorkspaceTabs(sh.WorkspaceTabsBeside(id, "left")) }},
+						motion.MenuItem{TestID: "ws-menu-tab-close-right-" + id, TextFunc: func() string { return locales.ShellCloseRight(cx) }, Icon: lucide.ArrowRightToLine, OnSelect: func() { sh.CloseWorkspaceTabs(sh.WorkspaceTabsBeside(id, "right")) }},
 					},
 				}
 			},
 		},
-		ui.MenuItem{
+		motion.MenuItem{
 			TestID:   "ws-menu-select-" + item().ID,
 			TextFunc: func() string { return locales.ShellSelect(cx) },
 			Icon:     lucide.SquareCheck,
@@ -777,7 +777,7 @@ func rowMoreMenu(cx *core.Scope, app *state.AppState, item func() protocol.Works
 				return app.ActiveHostID.Get() != "local" && !item().Archived && app.Mirror.CanMirror(app.ServerInfo.Get().ServerID)
 			},
 			Then: func(cx *core.Scope) core.Node {
-				return ui.MenuItem{
+				return motion.MenuItem{
 					TestID:   "ws-menu-mirror-" + item().ID,
 					TextFunc: func() string { return locales.WorkspaceMirrorAction(cx) },
 					Icon:     lucide.FolderSync,
@@ -785,7 +785,7 @@ func rowMoreMenu(cx *core.Scope, app *state.AppState, item func() protocol.Works
 				}
 			},
 		},
-		ui.MenuItem{
+		motion.MenuItem{
 			TextFunc: func() string { return locales.ShellArchiveProject(cx) },
 			Icon:     lucide.FolderArchive,
 			Disabled: func() bool { return item().ProjectID == "" },
@@ -794,7 +794,7 @@ func rowMoreMenu(cx *core.Scope, app *state.AppState, item func() protocol.Works
 		core.Show{
 			When: func() bool { return !item().Archived && len(sh.ActiveDescendants([]string{item().ID})) > 0 },
 			Then: func(cx *core.Scope) core.Node {
-				return ui.MenuItem{
+				return motion.MenuItem{
 					TestID:   "ws-menu-archive-tree-" + item().ID,
 					TextFunc: func() string { return locales.ShellArchiveWithDescendants(cx) },
 					Icon:     lucide.FolderTree,
@@ -900,7 +900,7 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 		headerNode = ui.ContextMenu{
 			Trigger: header,
 			Children: []core.Node{
-				ui.MenuItem{
+				motion.MenuItem{
 					TextFunc: func() string { return locales.ShellArchiveProject(cx) },
 					Icon:     lucide.FolderArchive,
 					OnSelect: func() { sh.ArchiveProjectWorkspaces(item().ProjectID) },

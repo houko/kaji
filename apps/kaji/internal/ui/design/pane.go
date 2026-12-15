@@ -1,7 +1,6 @@
 package design
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"path"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -9,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
 
@@ -68,7 +68,7 @@ func galleryMenu(cx *core.Scope, d *state.DesignDraft, g gallery) core.Node {
 		}
 		return locales.DesignGallery(cx)
 	}
-	return ui.Menu{
+	return motion.Menu{
 		Open:         open.Get,
 		OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
 		LabelFunc:    label,
@@ -84,11 +84,11 @@ func galleryMenu(cx *core.Scope, d *state.DesignDraft, g gallery) core.Node {
 		Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				if len(g.paths.Get()) == 0 {
-					return ui.MenuItem{TextFunc: func() string { return locales.DesignNoFiles(cx) }, Disabled: func() bool { return true }}
+					return motion.MenuItem{TextFunc: func() string { return locales.DesignNoFiles(cx) }, Disabled: func() bool { return true }}
 				}
 				var rows []core.Node
 				for _, file := range g.paths.Get() {
-					rows = append(rows, ui.MenuItem{TestID: "design-file-" + file, Text: file, Icon: lucide.FileCode,
+					rows = append(rows, motion.MenuItem{TestID: "design-file-" + file, Text: file, Icon: lucide.FileCode,
 						Checked:  func() bool { return d.Source.Get() == file },
 						OnSelect: func() { open.Set(false); d.ChangeSource(file) },
 					})

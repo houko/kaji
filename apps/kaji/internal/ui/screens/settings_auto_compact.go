@@ -1,13 +1,13 @@
 package screens
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -34,21 +34,21 @@ func settingsAutoCompact(cx *core.Scope, app *state.AppState) core.Node {
 	for _, p := range autoCompactThresholdChoices {
 		options = append(options, ui.Option[int]{Value: p, Label: strconv.Itoa(p) + "%"})
 	}
-	return ui.FormSection{
+	return motion.FormSection{
 		TitleFunc: func() string { return locales.AutoCompactMenu(cx) },
 		Children: []core.Node{
-			settingItem(cx, app, "auto-compact.enabled", ui.FormRow{
+			settingItem(cx, app, "auto-compact.enabled", motion.FormRow{
 				TitleFunc:  func() string { return locales.SettingsAutoCompact(cx) },
 				DetailFunc: func() string { return locales.SettingsAutoCompactDetail(cx) },
-				Control: ui.Switch{
+				Control: motion.Switch{
 					TestID:   "settings-auto-compact-switch",
 					Checked:  func() bool { return cfg().Enabled },
 					OnChange: func(v bool) { edit(func(c *protocol.AutoCompactConfig) { c.Enabled = v }) },
 				},
 			}),
-			settingItem(cx, app, "auto-compact.threshold", ui.FormRow{
+			settingItem(cx, app, "auto-compact.threshold", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsAutoCompactThreshold(cx) },
-				Control: ui.Select[int]{
+				Control: motion.Select[int]{
 					TestID:   "settings-auto-compact-threshold",
 					Value:    func() int { return cfg().Threshold() },
 					Options:  options,
@@ -56,7 +56,7 @@ func settingsAutoCompact(cx *core.Scope, app *state.AppState) core.Node {
 					OnChange: func(v int) { edit(func(c *protocol.AutoCompactConfig) { c.ThresholdPercent = v }) },
 				},
 			}),
-			settingItem(cx, app, "auto-compact.instructions", ui.FormRow{
+			settingItem(cx, app, "auto-compact.instructions", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsAutoCompactInstructions(cx) },
 				Control: motion.Input{
 					TestID:          "settings-auto-compact-instructions",

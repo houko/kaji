@@ -73,7 +73,7 @@ func deliveryPanel(cx *core.Scope, app *state.AppState, review *core.Signal[*sta
 		}
 		if len(history) > 0 {
 			sort.Strings(history)
-			content = append(content, ui.Button{Size: ui.SizeSmall, Variant: ui.ButtonGhost, TextFunc: func() string { return locales.DeliveryHistory(cx) }, OnPress: func() { previous.Set(!previous.GetUntracked()) }},
+			content = append(content, motion.Action{Size: ui.SizeSmall, Variant: ui.ButtonGhost, TextFunc: func() string { return locales.DeliveryHistory(cx) }, OnPress: func() { previous.Set(!previous.GetUntracked()) }},
 				core.Show{When: previous.Get, Then: func(cx *core.Scope) core.Node {
 					return ui.Textf(func() string { return strings.Join(history, "\n\n") }, 12, ui.Regular, colors.Muted)
 				}})
@@ -95,7 +95,7 @@ func deliveryPanel(cx *core.Scope, app *state.AppState, review *core.Signal[*sta
 				return -1
 			}
 			tabs = append(tabs, core.Show{When: func() bool { return !d.Submitted || index(rec.Get()) >= 0 }, Then: func(cx *core.Scope) core.Node {
-				return ui.Button{TestID: "delivery-state-" + key, Size: ui.SizeSmall, Variant: ui.ButtonOutline, TextFunc: func() string {
+				return motion.Action{TestID: "delivery-state-" + key, Size: ui.SizeSmall, Variant: ui.ButtonOutline, TextFunc: func() string {
 					r := rec.Get()
 					i := index(r)
 					name := labels[key](cx)
@@ -150,7 +150,7 @@ func deliveryPanel(cx *core.Scope, app *state.AppState, review *core.Signal[*sta
 					checkField("target", locales.DeliveryTarget, func(c *state.DesignCheck) *string { return &c.Target }),
 					checkField("step", locales.DeliveryStep, func(c *state.DesignCheck) *string { return &c.Step }))
 				if i > 0 {
-					fields = append(fields, ui.Button{Size: ui.SizeSmall, Variant: ui.ButtonGhost, TextFunc: func() string { return locales.ShellDiscard(cx) }, OnPress: func() {
+					fields = append(fields, motion.Action{Size: ui.SizeSmall, Variant: ui.ButtonGhost, TextFunc: func() string { return locales.ShellDiscard(cx) }, OnPress: func() {
 						active.Set(0)
 						update(func(r *state.DesignDelivery) { r.Checks = append(r.Checks[:i], r.Checks[i+1:]...) })
 					}})
@@ -160,7 +160,7 @@ func deliveryPanel(cx *core.Scope, app *state.AppState, review *core.Signal[*sta
 					checkField("evidence", locales.DeliveryEvidence, func(c *state.DesignCheck) *string { return &c.Evidence }))
 				var actions []core.Node
 				for _, outcome := range []string{"pass", "fail", ""} {
-					actions = append(actions, ui.Button{TestID: "delivery-result-" + outcome, Size: ui.SizeSmall, Variant: ui.ButtonOutline, TextFunc: func() string { return status(outcome) }, Disabled: func() bool {
+					actions = append(actions, motion.Action{TestID: "delivery-result-" + outcome, Size: ui.SizeSmall, Variant: ui.ButtonOutline, TextFunc: func() string { return status(outcome) }, Disabled: func() bool {
 						return check().Result == outcome || outcome != "" && strings.TrimSpace(check().Evidence) == ""
 					}, OnPress: func() { update(func(r *state.DesignDelivery) { r.Checks[i].Result = outcome }) }})
 				}
@@ -177,8 +177,8 @@ func deliveryPanel(cx *core.Scope, app *state.AppState, review *core.Signal[*sta
 			}, 15, ui.Semibold, colors.Text),
 			core.Scroll{Style: fill, Children: []core.Node{core.View{Style: core.Style{Gap: 9}, Children: content}}},
 			core.View{Style: core.Style{Direction: core.Row, Gap: 8, JustifyContent: core.JustifyEnd}, Children: []core.Node{
-				ui.Button{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, OnPress: close},
-				ui.Button{TestID: "design-confirm-implement", TextFunc: func() string {
+				motion.Action{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, OnPress: close},
+				motion.Action{TestID: "design-confirm-implement", TextFunc: func() string {
 					if d.Submitted {
 						return locales.DeliverySave(cx)
 					}

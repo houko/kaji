@@ -25,7 +25,7 @@ func startDiffNotesApp(t *testing.T, d *server.Daemon) *nsgotest.App {
 	t.Helper()
 	return nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
-	}, nsgotest.Size(1280, 820), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Idiom(core.IdiomDesktop))
+	}, fixture.EnglishStorage(nil), nsgotest.Size(1280, 820), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Idiom(core.IdiomDesktop))
 }
 
 // openDiffNotesWorkspace opens the workspace's diff pane on app.go.

@@ -1,7 +1,6 @@
 package modals
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -9,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -125,7 +125,7 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "share-target-dialog",
 		Open:      func() bool { return sh.Current() != nil },
 		TitleFunc: func() string { return locales.ShareTitle(cx) },
@@ -140,7 +140,7 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 						When: func() bool { return len(app.Hosts.Get()) > 1 },
 						Then: func(cx *core.Scope) core.Node {
 							return modalField(cx, func() string { return locales.ShareHost(cx) }, "",
-								ui.Select[string]{
+								motion.Select[string]{
 									TestID:   "share-host",
 									Value:    app.ActiveHostID.Get,
 									OnChange: sh.SelectHost,
@@ -154,7 +154,7 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 								})
 						},
 					},
-					ui.Tabs[string]{
+					motion.Tabs[string]{
 						TestID:    "share-target",
 						LabelFunc: func() string { return locales.ShareTitle(cx) },
 						Equal:     true,
@@ -231,13 +231,13 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			ui.Button{
+			motion.Action{
 				TestID:   "share-discard",
 				TextFunc: func() string { return locales.ShareDiscard(cx) },
 				Variant:  ui.ButtonSecondary,
 				OnPress:  discard,
 			},
-			ui.Button{
+			motion.Action{
 				TestID:   "share-send",
 				TextFunc: func() string { return locales.ShareSend(cx) },
 				Icon:     lucide.Send,
@@ -261,7 +261,7 @@ func shareNewAgentFields(cx *core.Scope, app *state.AppState, workspaceID *core.
 		Style: core.Style{Gap: 12},
 		Children: []core.Node{
 			modalField(cx, func() string { return locales.ShareWorkspace(cx) }, "",
-				ui.Select[string]{
+				motion.Select[string]{
 					TestID:   "share-workspace",
 					Value:    effectiveWorkspace,
 					OnChange: workspaceID.Set,
@@ -276,7 +276,7 @@ func shareNewAgentFields(cx *core.Scope, app *state.AppState, workspaceID *core.
 					},
 				}),
 			modalField(cx, func() string { return locales.ComposerProvider(cx) }, "",
-				ui.Select[string]{
+				motion.Select[string]{
 					TestID:   "share-provider",
 					Value:    effectiveProvider,
 					OnChange: provider.Set,

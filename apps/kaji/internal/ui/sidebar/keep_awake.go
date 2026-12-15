@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
@@ -14,7 +15,7 @@ func keepAwakeIndicator(cx *core.Scope, app *state.AppState, done func()) core.N
 	return core.Show{
 		When: func() bool { return keepAwakeShown(app) },
 		Then: func(cx *core.Scope) core.Node {
-			return ui.Button{
+			return motion.Action{
 				TestID:   "sidebar-keep-awake",
 				TextFunc: func() string { return locales.DaemonKeepAwakeActive(cx) },
 				Icon:     lucide.Coffee,

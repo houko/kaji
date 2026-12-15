@@ -45,10 +45,10 @@ type WindowState struct {
 
 const windowStateKey = "kaji.windowState"
 
-// SavedWindowFrame is the main window's frame at the last quit, for desktop.SetMainWindowFrame before the main window opens; a zero frame when none was saved.
+// Older versions also saved the zoomed desktop bounds. Use the default restore size for those records.
 func SavedWindowFrame(cx *core.Scope) core.WindowFrame {
 	s := core.NewPersisted(cx, windowStateKey, WindowState{}, core.PersistOptions{}).GetUntracked()
-	if !s.Saved || s.Width <= 0 || s.Height <= 0 {
+	if !s.Saved || s.Maximized || s.Width <= 0 || s.Height <= 0 {
 		return core.WindowFrame{}
 	}
 	return core.WindowFrame{X: core.Points(s.X), Y: core.Points(s.Y), Move: true, Width: core.Points(s.Width), Height: core.Points(s.Height)}

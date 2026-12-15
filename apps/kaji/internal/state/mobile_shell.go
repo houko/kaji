@@ -22,7 +22,7 @@ const (
 )
 
 // MoreDestinations are the screens the Settings tab opens in place of its list.
-var MoreDestinations = []NavSection{NavFleet, NavAutomations, NavProjects, NavSettings}
+var MoreDestinations = []NavSection{NavStudio, NavFleet, NavAutomations, NavProjects, NavSettings}
 
 // mobileOrigin is the root page a workspace was opened from, which back returns to.
 type mobileOrigin struct {

@@ -1,12 +1,16 @@
 package motion
 
 import (
+	"bytes"
+	"image/jpeg"
+	"image/png"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/nsgo-dev/nsgo/ui"
 )
 
 func testSurface(t *testing.T, reduce bool) *nsgotest.App {
@@ -32,6 +36,9 @@ func TestSwapAndReflow(t *testing.T) {
 	app.Press("id:toggle")
 	if !app.Exists("id:panel") || app.LayoutAnimation == nil {
 		t.Fatal("missing layout transition")
+	}
+	if app.LayoutAnimation.Delete != nil || app.LayoutAnimation.Create != nil {
+		t.Fatal("reflow would draw an outgoing screen over its replacement")
 	}
 	app.Advance(55 * time.Millisecond)
 	at := app.Find(view).ShownFrame.Origin.Y
@@ -139,4 +146,95 @@ func TestRapidReversal(t *testing.T) {
 	}
 	app.Advance(350 * time.Millisecond)
 	assertSettled(t, app, 40)
+}
+
+func TestJournalChapterRetainsDraft(t *testing.T) {
+	var reveal *core.Signal[string]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		reveal = core.NewSignal(cx, "")
+		RevealChapter.Provide(cx, reveal.Get)
+		draft := core.NewSignal(cx, "")
+		return FormSection{TestID: "page", Title: "Mission", Children: []core.Node{
+			Input{TestID: "order", Value: draft.Get, OnChange: draft.Set},
+		}}
+	})
+	app.Type("id:order", "Prepare a report")
+	app.Press("id:page-fold")
+	app.WaitForGone("id:order", time.Second)
+	app.Press("id:page-fold")
+	app.WaitFor("id:order", time.Second)
+	if got := app.Find("id:order").Text; got != "Prepare a report" {
+		t.Fatalf("lost draft on returning to chapter: %q", got)
+	}
+	app.Press("id:page-fold")
+	app.WaitForGone("id:order", time.Second)
+	app.Post(func() { reveal.Set("mission.report") })
+	app.WaitFor("id:order", time.Second)
+}
+
+func TestJournalChoices(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		level := core.NewSignal(cx, 1)
+		checked := core.NewSignal(cx, false)
+		return core.View{Children: []core.Node{
+			Select[int]{TestID: "rank", Options: []ui.Option[int]{{Label: "First", Value: 1}, {Label: "Second", Value: 2, TestID: "second"}}, Value: level.Get, OnChange: level.Set},
+			Checkbox{TestID: "equip", Text: "Equip", Checked: checked.Get, OnChange: checked.Set},
+			core.Show{When: func() bool { return checked.Get() && level.Get() == 2 }, Then: func(*core.Scope) core.Node { return Badge{TestID: "equipped", Text: "Equipped"} }},
+		}}
+	})
+	app.Press("id:rank")
+	app.Press("id:second")
+	app.Press("id:equip")
+	app.WaitFor("id:equipped", time.Second)
+	app.Press("id:equip")
+	app.WaitForGone("id:equipped", time.Second)
+}
+
+func TestJournalEquipment(t *testing.T) {
+	for _, name := range []string{"commission", "party-mira", "party-ken", "party-luna", "astrolabe", "flask", "lockbox", "pane-editor", "pane-scripts", "pane-diff", "pane-design", "pane-terminal", "pane-chat", "pane-git", "pane-browser"} {
+		data := miniatureData()[name]
+		img, err := png.Decode(bytes.NewReader(data))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if _, _, _, a := img.At(0, 0).RGBA(); a != 0 {
+			t.Errorf("%s needs a transparent background", name)
+		}
+	}
+}
+
+func TestSkyportArtwork(t *testing.T) {
+	for _, name := range []string{"commission", "star", "spirit", "party-mira", "party-ken", "party-luna", "party-maker", "party-pilot", "party-scout"} {
+		img, err := png.Decode(bytes.NewReader(Artwork(name).Data))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if _, _, _, alpha := img.At(0, 0).RGBA(); alpha != 0 {
+			t.Errorf("%s: missing transparent silhouette", name)
+		}
+	}
+	for _, name := range []string{"CEO", "Mira", "Ken", "Luna", "Pilot", "Scout", "Maker"} {
+		img, err := png.Decode(bytes.NewReader(Artwork(name).Data))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		b := img.Bounds()
+		if b.Dx() < 256 || b.Dx() != b.Dy() {
+			t.Errorf("%s: expected a square portrait, got %v", name, b)
+		}
+	}
+	for _, name := range []string{"guide-Mira", "guide-Ken", "guide-Luna", "harbor"} {
+		img, err := jpeg.Decode(bytes.NewReader(Artwork(name).Data))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		b := img.Bounds()
+		if name == "harbor" {
+			if b.Dx() < 1536 || b.Dx()*2 != b.Dy()*3 {
+				t.Errorf("unexpected panorama dimensions %v", b)
+			}
+		} else if b.Dx() < 512 || b.Dy() != 2*b.Dx() {
+			t.Errorf("%s: unexpected guide dimensions %v", name, b)
+		}
+	}
 }

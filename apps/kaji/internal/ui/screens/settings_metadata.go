@@ -1,12 +1,12 @@
 package screens
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -43,12 +43,12 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 		return list[0].Provider + metadataModelSep + list[0].Model
 	}
 
-	return ui.FormSection{
+	return motion.FormSection{
 		TestID:     "settings-metadata-generation",
 		TitleFunc:  func() string { return locales.MetadataTitle(cx) },
 		FooterFunc: func() string { return locales.MetadataDescription(cx) },
 		Children: []core.Node{
-			settingItem(cx, app, "metadata.selection", ui.FormRow{
+			settingItem(cx, app, "metadata.selection", motion.FormRow{
 				TitleFunc: func() string { return locales.MetadataSelection(cx) },
 				DetailFunc: func() string {
 					if mode.Get() == metadataModeManual {
@@ -56,7 +56,7 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 					}
 					return locales.MetadataAutomaticHint(cx)
 				},
-				Control: ui.Select[string]{
+				Control: motion.Select[string]{
 					TestID:    "settings-metadata-mode",
 					LabelFunc: func() string { return locales.MetadataSelection(cx) },
 					Value:     mode.Get,
@@ -77,10 +77,10 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 			motion.Reveal{
 				When: func() bool { return mode.Get() == metadataModeManual },
 				Then: func(cx *core.Scope) core.Node {
-					return settingItem(cx, app, "metadata.model", ui.FormRow{
+					return settingItem(cx, app, "metadata.model", motion.FormRow{
 						TitleFunc:  func() string { return locales.MetadataModel(cx) },
 						DetailFunc: func() string { return locales.MetadataModelHint(cx) },
-						Control: ui.Select[string]{
+						Control: motion.Select[string]{
 							TestID:          "settings-metadata-model",
 							LabelFunc:       func() string { return locales.MetadataModel(cx) },
 							PlaceholderFunc: func() string { return locales.MetadataModelPlaceholder(cx) },
@@ -122,7 +122,7 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
 						Children: []core.Node{
-							ui.Button{
+							motion.Action{
 								TestID:   "settings-metadata-instructions-save",
 								TextFunc: func() string { return locales.ActionSave(cx) },
 								Variant:  ui.ButtonSecondary,

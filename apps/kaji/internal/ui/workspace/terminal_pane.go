@@ -1,8 +1,6 @@
 package workspace
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
-
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/terminal"
 	"github.com/nsgo-dev/nsgo/core"
@@ -10,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	uiterm "github.com/nsgo-dev/nsgo/ui/terminal"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -100,12 +99,13 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, do
 		}
 	}
 
+	instrumentOpen, toggleInstrument := instrumentState(cx)
 	return core.View{
 		TestID: "pane-terminal",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			// Terminal tabs toolbar
-			core.View{
+			equipment(cx, state.PaneTerminal, instrumentOpen, toggleInstrument, core.View{
 				Style: core.Style{
 					Direction:      core.Row,
 					AlignItems:     core.AlignCenter,
@@ -156,7 +156,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, do
 												},
 											}
 										}),
-									ui.Button{
+									motion.Action{
 										TestID:   "btn-new-terminal",
 										TextFunc: func() string { return locales.TerminalNew(cx) },
 										Icon:     lucide.Plus,
@@ -175,7 +175,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, do
 							core.Show{
 								When: func() bool { return app.ActiveTerminalID.Get() != "" && (isCompact == nil || !isCompact()) },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Button{
+									return motion.Action{
 										TestID: "btn-terminal-split",
 										Icon:   lucide.Columns2,
 										TextFunc: func() string {
@@ -239,8 +239,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, do
 						},
 					},
 				},
-			},
-
+			}),
 			motion.Reveal{
 				When: func() bool { return findOpen.Get() && app.ActiveTerminalID.Get() != "" },
 				Then: func(cx *core.Scope) core.Node { return terminalFindBar(cx, app, findOpen) },
@@ -309,7 +308,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, do
 										Children: []core.Node{
 											ui.Icon(lucide.Terminal, 24, colors.Muted),
 											ui.Textf(func() string { return locales.PaneTerminal(cx) }, 14, ui.Medium, colors.Text),
-											ui.Button{
+											motion.Action{
 												TestID:   "btn-start-terminal",
 												TextFunc: func() string { return locales.TerminalNew(cx) },
 												Icon:     lucide.Plus,
@@ -402,7 +401,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, do
 					btns := make([]core.Node, 0, len(keys))
 					for _, k := range keys {
 						item := k
-						btns = append(btns, ui.Button{
+						btns = append(btns, motion.Action{
 							Text:    item.label,
 							Variant: ui.ButtonSecondary,
 							Size:    ui.SizeSmall,

@@ -1,7 +1,6 @@
 package screens
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -9,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -122,7 +122,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 	}
 
 	actionButton := func(testID string, icon func() *core.SVG, text func() string, onPress func()) core.Node {
-		return ui.Button{
+		return motion.Action{
 			TestID:   testID,
 			Icon:     icon,
 			TextFunc: text,
@@ -133,7 +133,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 		}
 	}
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID: "provider-detail-dialog",
 		StyleFunc: func() core.Style {
 			if w := cx.Env().Window().Width; w > 0 && w >= theme.CompactBreakpoint {
@@ -158,11 +158,11 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 			core.View{
 				Style: core.Style{Gap: 12},
 				Children: []core.Node{
-					ui.FormSection{
+					motion.FormSection{
 						Children: []core.Node{
-							ui.FormRow{
+							motion.FormRow{
 								TitleFunc: func() string { return locales.ProviderEnabled(cx) },
-								Control: ui.Switch{
+								Control: motion.Switch{
 									TestID:  "provider-enabled-switch",
 									Checked: func() bool { p := entry(); return p != nil && p.Enabled },
 									OnChange: func(on bool) {
@@ -174,12 +174,12 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 							core.Show{
 								When: func() bool { return updateText() != "" },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.FormRow{
+									return motion.FormRow{
 										TitleFunc: updateText,
 										Control: core.Show{
 											When: canUpdate,
 											Then: func(cx *core.Scope) core.Node {
-												return ui.Button{
+												return motion.Action{
 													TestID:   "provider-update-btn",
 													Icon:     lucide.Download,
 													TextFunc: func() string { return locales.ProviderUpdateRun(cx) },
@@ -270,7 +270,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 							core.Show{
 								When: func() bool { p := entry(); return p != nil && p.Source == "custom" },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Button{
+									return motion.Action{
 										TestID:   "provider-remove-btn",
 										Icon:     lucide.Trash,
 										TextFunc: func() string { return locales.ProviderRemove(cx) },
@@ -336,7 +336,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 					core.Show{
 						When: func() bool { p := entry(); return p != nil && len(p.Models) > 0 },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.FormSection{
+							return motion.FormSection{
 								TitleFunc: func() string { return locales.ProviderShownModels(cx) },
 								Children: []core.Node{
 									core.Scroll{
@@ -349,10 +349,10 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 												return nil
 											}, func(m protocol.AgentModelDefinition) string { return m.ID },
 												func(cx *core.Scope, item func() protocol.AgentModelDefinition, _ func() int) core.Node {
-													return ui.FormRow{
+													return motion.FormRow{
 														TitleFunc:  func() string { return item().Label },
 														DetailFunc: func() string { return item().ID },
-														Control: ui.Checkbox{
+														Control: motion.Checkbox{
 															TestID:    "provider-model-" + item().ID,
 															LabelFunc: func() string { return item().Label },
 															Checked:   func() bool { return isShown(item().ID) },
@@ -370,7 +370,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 			},
 		},
 		Footer: []core.Node{
-			ui.Button{
+			motion.Action{
 				TestID:   "provider-detail-close",
 				TextFunc: func() string { return locales.ActionClose(cx) },
 				Variant:  ui.ButtonGhost,
@@ -411,7 +411,7 @@ func acpCatalogDialog(cx *core.Scope, app *state.AppState, open *core.Signal[boo
 		}
 		return out
 	}
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID: "acp-catalog-dialog",
 		StyleFunc: func() core.Style {
 			if w := cx.Env().Window().Width; w > 0 && w >= theme.CompactBreakpoint {
@@ -438,11 +438,11 @@ func acpCatalogDialog(cx *core.Scope, app *state.AppState, open *core.Signal[boo
 					core.Scroll{
 						Style: core.Style{MaxHeight: core.Pt(420)},
 						Children: []core.Node{
-							ui.FormSection{
+							motion.FormSection{
 								Children: []core.Node{
 									core.Each(visible, func(e protocol.ACPCatalogEntry) string { return e.ID },
 										func(cx *core.Scope, item func() protocol.ACPCatalogEntry, _ func() int) core.Node {
-											return ui.FormRow{
+											return motion.FormRow{
 												TitleFunc:  func() string { return item().Title },
 												DetailFunc: func() string { return item().Description },
 												Below: core.Text{
@@ -451,7 +451,7 @@ func acpCatalogDialog(cx *core.Scope, app *state.AppState, open *core.Signal[boo
 													Style:       core.Style{FontFamily: ui.Mono, FontSize: 11},
 													StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 												},
-												Control: ui.Button{
+												Control: motion.Action{
 													TestID: "acp-catalog-add-" + item().ID,
 													TextFunc: func() string {
 														if item().Added {
@@ -485,7 +485,7 @@ func acpCatalogDialog(cx *core.Scope, app *state.AppState, open *core.Signal[boo
 			},
 		},
 		Footer: []core.Node{
-			ui.Button{
+			motion.Action{
 				TestID:   "acp-catalog-close",
 				TextFunc: func() string { return locales.ActionClose(cx) },
 				Variant:  ui.ButtonGhost,

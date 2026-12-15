@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -11,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -70,7 +70,7 @@ func recoveryBanner(cx *core.Scope, app *state.AppState) core.Node {
 		core.Show{
 			When: restorable,
 			Then: func(cx *core.Scope) core.Node {
-				return ui.Button{
+				return motion.Action{
 					TestID:   "btn-restore-worktree",
 					TextFunc: func() string { return locales.RecoveryRestoreWorktree(cx) },
 					Icon:     lucide.RotateCcw,
@@ -143,7 +143,7 @@ func setupBanner(cx *core.Scope, app *state.AppState) core.Node {
 		core.View{
 			Style: core.Style{Direction: core.Row, Gap: 6, FlexShrink: core.NoShrink},
 			Children: []core.Node{
-				ui.Button{
+				motion.Action{
 					TestID:   "btn-setup-details",
 					TextFunc: func() string { return locales.SetupDetails(cx) },
 					Variant:  ui.ButtonGhost,
@@ -160,7 +160,7 @@ func setupBanner(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 func setupRunButton(cx *core.Scope, app *state.AppState, status func() protocol.WorkspaceSetupStatus, testID string) core.Node {
-	return ui.Button{
+	return motion.Action{
 		TestID: testID,
 		TextFunc: func() string {
 			if status() == protocol.SetupBlocked {
@@ -260,7 +260,7 @@ func setupSection(cx *core.Scope, app *state.AppState) core.Node {
 								Children: []core.Node{
 									ui.Icon(lucide.Hammer, 14, colors.Muted),
 									ui.Textf(func() string { return locales.SetupTitle(cx) }, 13.5, ui.Medium, colors.Text),
-									ui.Badge{TextFunc: func() string { return setupStatusLabel(cx, status()) }, VariantFunc: func() ui.BadgeVariant { return setupBadgeVariant(status()) }},
+									motion.Badge{TextFunc: func() string { return setupStatusLabel(cx, status()) }, VariantFunc: func() ui.BadgeVariant { return setupBadgeVariant(status()) }},
 								},
 							},
 							core.Show{

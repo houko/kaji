@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"path/filepath"
 	"strings"
 	"time"
@@ -11,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -192,14 +192,14 @@ func editorConflictBanner(cx *core.Scope, app *state.AppState) core.Node {
 							return core.View{
 								Style: core.Style{Direction: core.Row, Gap: 6},
 								Children: []core.Node{
-									ui.Button{
+									motion.Action{
 										TestID:   "editor-conflict-overwrite",
 										TextFunc: func() string { return locales.FileOverwrite(cx) },
 										Variant:  ui.ButtonOutline,
 										Size:     ui.SizeSmall,
 										OnPress:  func() { app.OverwriteOpenFile(app.OpenFilePath.GetUntracked()) },
 									},
-									ui.Button{
+									motion.Action{
 										TestID:   "editor-conflict-reload",
 										TextFunc: func() string { return locales.FileReload(cx) },
 										Variant:  ui.ButtonOutline,

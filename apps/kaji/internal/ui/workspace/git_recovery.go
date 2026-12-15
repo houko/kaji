@@ -1,13 +1,13 @@
 package workspace
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -115,7 +115,7 @@ func gitRecoveryCard(cx *core.Scope, app *state.AppState) core.Node {
 						LabelFunc:       func() string { return locales.GitRecoveryInstruction(cx) },
 						Style:           core.Style{FlexGrow: 1, Height: core.Pt(28)},
 					},
-					ui.Select[string]{
+					motion.Select[string]{
 						TestID:    "git-recovery-target",
 						Style:     core.Style{Width: core.Pt(150), Height: core.Pt(28), FontSize: 12},
 						LabelFunc: func() string { return locales.GitRecoveryTarget(cx) },
@@ -134,7 +134,7 @@ func gitRecoveryCard(cx *core.Scope, app *state.AppState) core.Node {
 							return append(out, ui.Option[string]{Value: state.GitRecoveryNewAgent, Label: locales.AgentNew(cx)})
 						},
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "git-recovery-send",
 						TextFunc: func() string { return locales.GitRecoveryFix(cx) },
 						Icon:     lucide.Bot,

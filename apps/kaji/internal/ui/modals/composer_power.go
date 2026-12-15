@@ -8,13 +8,14 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
 
 // replaceDraftDialog asks before a stashed prompt or a prompt link replaces a composer's draft.
 func replaceDraftDialog(cx *core.Scope, app *state.AppState) core.Node {
 	pending := app.Chat.PendingReplacement
-	return ui.AlertDialog{
+	return motion.AlertDialog{
 		TestID:          "replace-draft-dialog",
 		Open:            func() bool { return pending.Get() != nil },
 		TitleFunc:       func() string { return locales.ComposerReplaceDraftTitle(cx) },

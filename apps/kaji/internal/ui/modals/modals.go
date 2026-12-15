@@ -2,7 +2,6 @@ package modals
 
 import (
 	"context"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 	"time"
 
@@ -12,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	qrcode "github.com/skip2/go-qrcode"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
@@ -182,7 +182,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 		launchVal.Set(launchChat)
 	}
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "new-workspace-dialog",
 		Open:      app.NewWorkspaceOpen.Get,
 		TitleFunc: func() string { return locales.NewWorkspace(cx) },
@@ -209,7 +209,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 									// The local folder picker only names folders on this machine.
 									When: func() bool { return app.ActiveHostID.Get() == "local" },
 									Then: func(cx *core.Scope) core.Node {
-										return ui.Button{
+										return motion.Action{
 											TextFunc: func() string { return locales.WorkspaceMirrorBrowse(cx) },
 											Variant:  ui.ButtonOutline,
 											OnPress: func() {
@@ -232,12 +232,12 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 							PlaceholderFunc: func() string { return locales.NewWsTitlePlaceholder(cx) },
 							LabelFunc:       func() string { return locales.ProjectsName(cx) },
 						}),
-					ui.FormSection{
+					motion.FormSection{
 						Children: []core.Node{
-							ui.FormRow{
+							motion.FormRow{
 								TitleFunc:  func() string { return locales.NewWsWorktreeTitle(cx) },
 								DetailFunc: func() string { return locales.NewWsWorktreeDetail(cx) },
-								Control: ui.Switch{
+								Control: motion.Switch{
 									TestID:  "new-ws-worktree-switch",
 									Checked: useWorktree.Get,
 									OnChange: func(v bool) {
@@ -248,7 +248,8 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					},
-					motion.Reveal{
+					// A centered dialog moves its origin when the branch field folds. Commit the new field positions together so a click cannot land in the previous row.
+					core.Show{
 						When: useWorktree.Get,
 						Then: func(cx *core.Scope) core.Node {
 							return modalField(cx, func() string { return locales.GitBranch(cx) }, "",
@@ -262,7 +263,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 					modalField(cx, func() string { return locales.NewWsLaunch(cx) }, "",
-						ui.Select[string]{
+						motion.Select[string]{
 							TestID:      "new-ws-launch",
 							Style:       core.Style{Width: core.Pct(100)},
 							Value:       effectiveLaunch,
@@ -274,7 +275,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 						Then: func(cx *core.Scope) core.Node {
 							return core.Group{
 								modalField(cx, func() string { return locales.ComposerProvider(cx) }, "",
-									ui.Select[string]{
+									motion.Select[string]{
 										TestID: "new-ws-provider",
 										// Full width like the fields above, so a provider's name and its "(Ready)" are not cut at the select's default 200 pt.
 										Style: core.Style{Width: core.Pct(100)},
@@ -318,12 +319,12 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			ui.Button{
+			motion.Action{
 				TextFunc: func() string { return locales.ActionCancel(cx) },
 				Variant:  ui.ButtonSecondary,
 				OnPress:  func() { app.NewWorkspaceOpen.Set(false) },
 			},
-			ui.Button{
+			motion.Action{
 				TestID:        "new-ws-submit",
 				TextFunc:      func() string { return locales.ActionCreate(cx) },
 				Variant:       ui.ButtonPrimary,
@@ -386,7 +387,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 		app.AddHostOpen.Set(false)
 	}
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "add-host-dialog",
 		Open:      app.AddHostOpen.Get,
 		TitleFunc: func() string { return locales.HostAdd(cx) },
@@ -404,7 +405,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return state.SSHHostsSupported() },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Tabs[string]{
+							return motion.Tabs[string]{
 								TestID:    "add-host-method",
 								LabelFunc: func() string { return locales.HostAdd(cx) },
 								Equal:     true,
@@ -450,7 +451,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return cx.Env().CanScanCode() && method.Get() != state.HostTransportSSH },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Button{
+							return motion.Action{
 								TextFunc: func() string { return locales.SettingsPairingScan(cx) },
 								Icon:     lucide.QrCode,
 								Variant:  ui.ButtonOutline,
@@ -468,7 +469,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			ui.Button{
+			motion.Action{
 				TextFunc: func() string { return locales.ActionCancel(cx) },
 				Variant:  ui.ButtonSecondary,
 				OnPress: func() {
@@ -476,7 +477,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 					app.ResetSSHSetup()
 				},
 			},
-			ui.Button{
+			motion.Action{
 				TestID:   "add-host-submit",
 				TextFunc: func() string { return locales.HostAdd(cx) },
 				Variant:  ui.ButtonPrimary,
@@ -501,7 +502,7 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return png
 	}, nil)
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "pair-device-dialog",
 		Open:      app.PairDialogOpen.Get,
 		TitleFunc: func() string { return locales.HostPair(cx) },
@@ -552,7 +553,7 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			ui.Button{
+			motion.Action{
 				TextFunc: func() string { return locales.SettingsCopyLink(cx) },
 				Icon:     lucide.Copy,
 				Variant:  ui.ButtonSecondary,
@@ -563,7 +564,7 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 					}
 				},
 			},
-			ui.Button{
+			motion.Action{
 				TextFunc: func() string { return locales.ActionClose(cx) },
 				Variant:  ui.ButtonPrimary,
 				OnPress:  func() { app.PairDialogOpen.Set(false) },
@@ -592,7 +593,7 @@ func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
 			}()
 		}
 	}
-	folder := ui.AlertDialog{
+	folder := motion.AlertDialog{
 		TestID:          "archive-confirm-dialog",
 		Open:            func() bool { return app.ArchiveConfirmWS.Get() != nil && !isWorktree() },
 		TitleFunc:       func() string { return locales.ConfirmArchiveTitle(cx) },
@@ -617,7 +618,7 @@ func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 	}
-	return core.Group{folder, ui.AlertDialog{
+	return core.Group{folder, motion.AlertDialog{
 		TestID:          "archive-confirm-dialog",
 		Open:            isWorktree,
 		TitleFunc:       func() string { return locales.ConfirmArchiveTitle(cx) },
@@ -669,29 +670,27 @@ func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 func modalField(cx *core.Scope, label func() string, _ string, control core.Node) core.Node {
-	colors := ui.ColorsOf(cx)
-	return core.View{
-		Style: core.Style{Gap: 5},
-		Children: []core.Node{
-			ui.Textf(label, 12.5, ui.Medium, colors.Text),
-			control,
-		},
-	}
+	return modalFieldErr(cx, label, nil, control)
 }
 
 func modalFieldErr(cx *core.Scope, label func() string, errFn func() string, control core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.View{
-		Style: core.Style{Gap: 5},
+		Style: core.Style{Direction: core.Row, Gap: 10, MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			ui.Textf(label, 12.5, ui.Medium, colors.Text),
-			control,
-			core.Show{
-				When: func() bool { return errFn() != "" },
-				Then: func(cx *core.Scope) core.Node {
-					return ui.Textf(errFn, 12, ui.Regular, colors.Danger)
-				},
-			},
+			core.View{Style: core.Style{AlignItems: core.AlignCenter}, Children: []core.Node{
+				motion.Crest(lucide.Compass, 26, func() bool { return errFn == nil || errFn() == "" }),
+				core.View{Style: core.Style{Width: core.Pt(1), FlexGrow: 1, Background: core.RGBA(0xcda866, .58)}},
+			}},
+			core.View{Style: core.Style{Gap: 5, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
+				ui.Textf(label, 13, ui.Semibold, colors.Accent),
+				control,
+				core.Show{
+					When: func() bool { return errFn != nil && errFn() != "" },
+					Then: func(cx *core.Scope) core.Node {
+						return ui.Textf(errFn, 12, ui.Regular, colors.Danger)
+					},
+				}}},
 		},
 	}
 }

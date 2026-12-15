@@ -117,7 +117,7 @@ func otherHostRow(cx *core.Scope, app *state.AppState, item func() state.HostWor
 			return ui.ContextMenu{
 				Trigger: row,
 				Children: []core.Node{
-					ui.MenuItem{
+					motion.MenuItem{
 						TestID:   "host-ws-mirror-" + hw.HostID + "-" + hw.Workspace.ID,
 						TextFunc: func() string { return locales.WorkspaceMirrorAction(cx) },
 						Icon:     lucide.FolderSync,

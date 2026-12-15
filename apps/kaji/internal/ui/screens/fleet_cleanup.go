@@ -1,7 +1,6 @@
 package screens
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -72,7 +72,7 @@ func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)},
 				Children: []core.Node{
-					ui.Tabs[string]{
+					motion.Tabs[string]{
 						TestID: "cleanup-sort",
 						Size:   ui.SizeSmall,
 						OptionsFunc: func() []ui.Option[string] {
@@ -86,7 +86,7 @@ func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 						Value:    cl.Sort.Get,
 						OnChange: cl.Sort.Set,
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "cleanup-scan",
 						Icon:     lucide.HardDrive,
 						Variant:  ui.ButtonGhost,
@@ -103,7 +103,7 @@ func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return len(cl.KeptBranches.Get()) > 0 },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Button{
+							return motion.Action{
 								TestID:   "cleanup-review-branches",
 								Icon:     lucide.GitBranch,
 								Variant:  ui.ButtonSecondary,
@@ -113,7 +113,7 @@ func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 							}
 						},
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "cleanup-run-rules",
 						Icon:     lucide.Play,
 						Variant:  ui.ButtonSecondary,
@@ -122,7 +122,7 @@ func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 						TextFunc: func() string { return locales.CleanupRunRules(cx) },
 						OnPress:  cl.RunRules,
 					},
-					ui.Button{
+					motion.Action{
 						TestID:   "cleanup-selected",
 						Icon:     lucide.Trash,
 						Variant:  ui.ButtonDanger,
@@ -164,7 +164,7 @@ func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 		Children: []core.Node{
 			core.View{
 				Style: core.Style{Width: core.Pt(cleanupColCheck), FlexShrink: core.NoShrink},
-				Children: []core.Node{ui.Checkbox{
+				Children: []core.Node{motion.Checkbox{
 					TestID:    "cleanup-select-all",
 					LabelFunc: func() string { return locales.CleanupSelectAll(cx) },
 					Checked:   allSelected,
@@ -265,7 +265,7 @@ func cleanupRow(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 							Style:     core.Style{FontSize: 11.5, FlexShrink: core.Shrink(1)},
 							StyleFunc: func() core.Style { return core.Style{Color: colors.Danger()} },
 						},
-						ui.Button{
+						motion.Action{
 							TestID:   "cleanup-retry-" + id,
 							Icon:     lucide.RotateCw,
 							Variant:  ui.ButtonGhost,
@@ -289,7 +289,7 @@ func cleanupRow(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 			return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 		},
 		Children: []core.Node{
-			cell(cleanupColCheck, ui.Checkbox{
+			cell(cleanupColCheck, motion.Checkbox{
 				TestID:    "cleanup-select-" + id,
 				LabelFunc: func() string { return locales.CleanupSelectRow(cx, item().Title) },
 				Checked:   func() bool { return slices.Contains(cl.Selected.Get(), item().WorkspaceID) },
@@ -308,7 +308,7 @@ func cleanupRow(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 						core.Show{
 							When: func() bool { return item().Archived },
 							Then: func(cx *core.Scope) core.Node {
-								return ui.Badge{TextFunc: func() string { return locales.CleanupArchived(cx) }}
+								return motion.Badge{TextFunc: func() string { return locales.CleanupArchived(cx) }}
 							},
 						},
 					},
@@ -342,7 +342,7 @@ func cleanupRow(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 					}}
 				}},
 			),
-			cell(cleanupColVerdict, ui.Badge{
+			cell(cleanupColVerdict, motion.Badge{
 				TextFunc:    func() string { return cleanupActionLabel(cx, item().Action) },
 				VariantFunc: func() ui.BadgeVariant { return cleanupActionVariant(item().Action) },
 			}),

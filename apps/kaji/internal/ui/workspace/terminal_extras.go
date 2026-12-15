@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -13,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -197,7 +197,7 @@ func terminalRenameDialog(cx *core.Scope, app *state.AppState, open *core.Signal
 		app.RenameTerminal(app.ActiveTerminalID.GetUntracked(), title)
 		open.Set(false)
 	}
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:       "terminal-rename-dialog",
 		Open:         open.Get,
 		TitleFunc:    func() string { return locales.TerminalRename(cx) },
@@ -219,12 +219,12 @@ func terminalRenameDialog(cx *core.Scope, app *state.AppState, open *core.Signal
 			},
 		},
 		Footer: []core.Node{
-			ui.Button{
+			motion.Action{
 				TextFunc: func() string { return locales.ActionCancel(cx) },
 				Variant:  ui.ButtonSecondary,
 				OnPress:  func() { open.Set(false) },
 			},
-			ui.Button{
+			motion.Action{
 				TestID:   "terminal-rename-submit",
 				TextFunc: func() string { return locales.TerminalRename(cx) },
 				Variant:  ui.ButtonPrimary,
@@ -241,7 +241,7 @@ func terminalProfileMenu(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{
 		When: func() bool { return len(app.TerminalProfiles()) > 1 },
 		Then: func(cx *core.Scope) core.Node {
-			return ui.Menu{
+			return motion.Menu{
 				TestID:       "btn-new-terminal-profile",
 				Open:         open.Get,
 				OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
@@ -254,7 +254,7 @@ func terminalProfileMenu(cx *core.Scope, app *state.AppState) core.Node {
 				Children: []core.Node{
 					core.Each(app.TerminalProfiles, func(p protocol.TerminalProfile) string { return p.ID },
 						func(cx *core.Scope, item func() protocol.TerminalProfile, _ func() int) core.Node {
-							return ui.MenuItem{
+							return motion.MenuItem{
 								TestID:   "terminal-profile-" + item().ID,
 								TextFunc: func() string { return profileLabel(item()) },
 								Icon:     lucide.Terminal,

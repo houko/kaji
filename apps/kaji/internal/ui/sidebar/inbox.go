@@ -49,7 +49,7 @@ func allClear(cx *core.Scope) core.Node {
 
 // snoozeSubmenu is the row context menu's Snooze entry.
 func snoozeSubmenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace) core.Node {
-	return ui.Submenu{
+	return motion.Submenu{
 		TestID:   "ws-menu-snooze-" + item().ID,
 		Text:     locales.InboxSnooze(cx),
 		Icon:     lucide.AlarmClock,
@@ -83,7 +83,7 @@ func rowFrame(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 						When: func() bool { return hovered.Get() || isSelected() || menuOpen() },
 						Then: func(cx *core.Scope) core.Node {
 							return core.Group{
-								ui.Menu{
+								motion.Menu{
 									TestID:    "ws-snooze-" + item().ID,
 									LabelFunc: func() string { return locales.InboxSnooze(cx) },
 									Open:      menuOpen,

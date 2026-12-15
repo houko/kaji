@@ -3,7 +3,6 @@ package workspace
 import (
 	"context"
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"sort"
 	"strings"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/secretsview"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
@@ -112,6 +112,30 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 		}()
 	}
 
+	page := core.NewSignal(cx, "runbook")
+	cx.Effect(func() {
+		if page.Get() != "env" {
+			revealEnv.Set(false)
+		}
+	})
+	details := toolDetails.Use(cx)
+	choose := func(name, model string, title func() string) core.Node {
+		selected := func() bool { return page.Get() == name }
+		return motion.Button{TestID: "script-" + name, LabelFunc: title, Selected: selected, OnPress: func(core.PressEvent) { page.Set(name) }, Style: core.Style{AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(6, 12), CornerRadius: 16}, StyleFunc: func() core.Style {
+			if selected() {
+				return core.Style{Background: ui.Alpha(colors.Accent(), .15)}
+			}
+			return core.Style{}
+		}, Children: []core.Node{motion.Miniature(model, 76, 68), ui.Textf(title, 13, ui.Medium, colors.Text)}}
+	}
+	entry := func(name string, content core.Node) core.Node {
+		return core.View{StyleFunc: func() core.Style {
+			if !details() && page.Get() != name {
+				return core.Style{Display: core.DisplayNone}
+			}
+			return core.Style{}
+		}, Children: []core.Node{content}}
+	}
 	return core.Scroll{
 		TestID: "pane-scripts",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
@@ -122,17 +146,20 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 					// Worktree setup status, per-command logs and re-run
 					setupSection(cx, app),
 
-					// Section 1: Workspace Scripts
-					core.Show{
+					core.Show{When: func() bool { return !details() }, Then: func(cx *core.Scope) core.Node {
+						return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 14}, Children: []core.Node{
+							choose("runbook", "pane-scripts", func() string { return locales.PaneScripts(cx) }),
+							choose("env", "flask", func() string { return locales.WsEnvTitle(cx) }),
+							choose("secrets", "lockbox", func() string { return locales.SecretsTitle(cx) }),
+						}}
+					}},
+					entry("runbook", core.Show{
 						When: func() bool { return len(app.WorkspaceScripts.Get()) == 0 },
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{
-								Style: core.Style{Padding: core.All(18), CornerRadius: 10, BorderWidth: 1, AlignItems: core.AlignCenter, Gap: 6},
-								StyleFunc: func() core.Style {
-									return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
-								},
+								Style: core.Style{AlignItems: core.AlignCenter, Gap: 8},
 								Children: []core.Node{
-									ui.Icon(lucide.Play, 20, colors.Muted),
+									motion.Dial(cx, "pane-scripts"),
 									ui.Textf(func() string { return locales.ScriptsEmpty(cx) }, 12.5, ui.Regular, colors.Muted),
 								},
 							}
@@ -208,7 +235,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 																			core.Show{
 																				When: func() bool { return item().Running && item().Port > 0 },
 																				Then: func(cx *core.Scope) core.Node {
-																					return ui.Button{
+																					return motion.Action{
 																						TextFunc: func() string { return fmt.Sprintf(":%d", item().Port) },
 																						Variant:  ui.ButtonGhost,
 																						Size:     ui.SizeSmall,
@@ -234,7 +261,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 																	core.Show{
 																		When: func() bool { return item().Running },
 																		Then: func(cx *core.Scope) core.Node {
-																			return ui.Button{
+																			return motion.Action{
 																				TextFunc: func() string { return locales.ScriptsStop(cx) },
 																				Icon:     lucide.Square,
 																				Variant:  ui.ButtonOutline,
@@ -243,7 +270,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 																			}
 																		},
 																		Else: func(cx *core.Scope) core.Node {
-																			return ui.Button{
+																			return motion.Action{
 																				TestID:   "script-run-" + item().ScriptID,
 																				TextFunc: func() string { return locales.ScriptsRun(cx) },
 																				Icon:     lucide.Play,
@@ -259,7 +286,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 													},
 													core.Show{
 														When: func() bool { return item().OutputTail != "" }, Then: func(cx *core.Scope) core.Node {
-															return ui.Button{TestID: "toggle-script-log-" + instance.ScriptID, Variant: ui.ButtonGhost, Size: ui.SizeSmall, TextFunc: func() string {
+															return motion.Action{TestID: "toggle-script-log-" + instance.ScriptID, Variant: ui.ButtonGhost, Size: ui.SizeSmall, TextFunc: func() string {
 																if hidden.Get() {
 																	return locales.ShipShowOutput(cx)
 																}
@@ -289,10 +316,8 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							}
 						},
-					},
-
-					// Section 2: Orca Per-Workspace Environment (.env) Editor
-					core.View{
+					}),
+					entry("env", core.View{
 						TestID: "ws-env-section",
 						Style:  core.Style{Padding: core.All(14), CornerRadius: 10, BorderWidth: 1, Gap: 10},
 						StyleFunc: func() core.Style {
@@ -315,7 +340,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 											core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5},
 												Children: []core.Node{
-													ui.Checkbox{
+													motion.Checkbox{
 														LabelFunc: func() string { return locales.WsEnvSyncDisk(cx) },
 														Checked:   syncDotEnv.Get,
 														OnChange:  syncDotEnv.Set,
@@ -413,7 +438,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 											},
 										},
 									},
-									ui.Button{
+									motion.Action{
 										TestID:   "btn-ws-env-add",
 										TextFunc: func() string { return locales.WsEnvAddVar(cx) },
 										Icon:     lucide.Plus,
@@ -424,9 +449,9 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							},
 						},
-					},
+					}),
 					// Secrets in effect: inherited names locked, the workspace's own replaceable; values are never shown
-					secretsview.Section(cx, app, secretsview.Options{
+					entry("secrets", secretsview.Section(cx, app, secretsview.Options{
 						TestID: "ws-secrets",
 						Scope:  protocol.SecretScopeWorkspace,
 						ScopeID: func() string {
@@ -436,7 +461,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 							return ""
 						},
 						Effective: app.WorkspaceSecrets.Get,
-					}),
+					})),
 				},
 			},
 		},
@@ -445,7 +470,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 
 // scriptHealthBadge labels a running service's probe state so the colored dot is not the only signal.
 func scriptHealthBadge(cx *core.Scope, health func() string) core.Node {
-	return ui.Badge{
+	return motion.Badge{
 		TextFunc: func() string {
 			switch health() {
 			case protocol.ScriptHealthPending:

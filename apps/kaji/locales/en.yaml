@@ -1451,6 +1451,76 @@ chatFilesAttached:
   message: "{count, plural, one {Attached # file} other {Attached # files}}"
 chatDropFilesHint:
   message: Images and source files will be uploaded to the active agent
+navStudio:
+  message: "CEO Studio"
+studioProduct:
+  message: "Product"
+studioEngineering:
+  message: "Engineering"
+studioLaunch:
+  message: "Launch"
+studioPitch:
+  message: "Who are we building for? Give me an idea and I’ll find the right team."
+studioBuild:
+  message: "What should we build? I’ll split the work and check the result."
+studioShip:
+  message: "What must work before release? I’ll organize testing and prepare release notes."
+studioRemote:
+  message: "CEO Console"
+studioOnHost:
+  message: "Files and agents stay on the selected computer."
+studioHint:
+  message: "Tap to walk or meet a teammate  ·  WASD move  ·  Q/E turn  ·  F talk"
+studioSeats:
+  message: "Hiring limit"
+studioBrief:
+  message: "Describe a product or request a revision"
+studioAssign:
+  message: "Commission team"
+studioPractice:
+  message: "Practice folder"
+studioDemo:
+  message: "Demo team · simulated work only"
+studioReal:
+  message: "Live agents use the lead’s permissions and may incur provider charges."
+studioHire:
+  message: "Hire on dispatch"
+studioContinue:
+  message: "Continue in this workspace"
+studioNew:
+  message: "New product"
+studioPlanning:
+  message: "Recruiting"
+studioWorking:
+  message: "In production"
+studioReviewing:
+  message: "Lead review"
+studioReview:
+  message: "CEO review"
+studioStopped:
+  message: "Stopped"
+studioAccepted:
+  message: "Accepted"
+studioAccept:
+  message: "Accept milestone"
+studioTalk:
+  message: "Talk to employee"
+studioStop:
+  message: "Stop assignment"
+studioHistory:
+  message: "Milestones"
+studioTrophy:
+  message: "Product complete · All three milestones accepted"
+studioDesk:
+  message: "Team desk"
+studioFolder:
+  message: "Works in the selected folder"
+studioTree:
+  message: "New isolated worktree"
+studioWaiting:
+  message: "Waiting for handoff"
+studioEmpty:
+  message: "Your first commission starts the company timeline."
 navFleet:
   message: Agent Fleet
 navHome:
@@ -4968,3 +5038,131 @@ deliverySave:
   message: "Save results"
 deliveryStale:
   message: "The design or recipient changed. Reopen to verify."
+campusMap:
+  message: "Skyport"
+campusJournal:
+  message: "Mission journal"
+campusExplore:
+  message: "Explore"
+campusPlaza:
+  message: "Star Gate"
+campusProjects:
+  message: "Archive"
+campusBots:
+  message: "Guild garden"
+campusFleet:
+  message: "Observatory"
+campusMill:
+  message: "Clock tower"
+campusRelay:
+  message: "Signal house"
+campusAtelier:
+  message: "Atelier"
+campusWelcome:
+  message: "Welcome back, CEO. Pick a project or visit the studio to put a team to work."
+campusFind:
+  message: "Choose a repository for your next mission. I can also bring a new project into the archive."
+campusRecruit:
+  message: "Meet your employees, recruit a specialist or assemble a group."
+campusWatch:
+  message: "Find the teams waiting for your decision and inspect their work before signing off."
+campusCraft:
+  message: "Open a conversation, inspect a change or work directly in your project."
+campusClock:
+  message: "Plan the next shift or build a workflow for recurring missions."
+campusTune:
+  message: "Connect a computer, equip your team with models or customize the controls."
+campusReturn:
+  message: "Return to the map"
+campusStamps:
+  message: "Places visited"
+campusComplete:
+  message: "Skyport explorer"
+campusOrders:
+  message: "Orders"
+campusSelect:
+  message: "Choose a destination"
+campusTalk:
+  message: "Talk"
+campusHost:
+  message: "Host"
+campusGuide:
+  message: "Click a character or press F to talk. Move with WASD and turn with Q/E."
+campusVisit:
+  message: "Travel"
+campusInspect:
+  message: "Inspect"
+campusStudio:
+  message: "Product studio"
+campusSession:
+  message: "Recovered reports"
+campusEnergy:
+  message: "Resource ledger"
+campusEquip:
+  message: "Equipment"
+campusSquad:
+  message: "Squad"
+campusRoutes:
+  message: "Routes"
+campusMission:
+  message: "Mission"
+campusMessage:
+  message: "Radio"
+campusField:
+  message: "Field console"
+skyQuest:
+  message: "The seven lost stars"
+skyFind:
+  message: "Walk to the gold star in each district to hatch a flying companion."
+skyFound:
+  message: "Star recovered"
+skyHatched:
+  message: "Pip joined your party"
+skyJump:
+  message: "Jump"
+skyTools:
+  message: "Host tools"
+skyWalk:
+  message: "WASD · Move     Q/E · Look     Space · Jump     M · Map"
+skyContract:
+  message: "A commission for the guild"
+skyPitch:
+  message: "I can put together a crew. Choose where we’ll work, then meet Luna at the guild."
+skyPickBase:
+  message: "Choose a base"
+skyPickLead:
+  message: "Choose a captain"
+skyToForge:
+  message: "Meet Ken at the atelier"
+skyPrepare:
+  message: "Prepare a commission"
+skyReport:
+  message: "Read the team’s report"
+skySign:
+  message: "Seal the commission"
+skyDemo:
+  message: "Demo · Practice only. A team and a workspace will be created. No files will change."
+skyDeskStart:
+  message: "Start in host tools"
+skyGameStart:
+  message: "Start in Skyport"
+skyNext:
+  message: "Next"
+skyPrev:
+  message: "Previous"
+skyNight:
+  message: "Moonlit festival"
+skyDay:
+  message: "Morning bells"
+skyRedo:
+  message: "Another commission"
+skyStart:
+  message: "Meet Mira at the Star Gate"
+skyBrief:
+  message: "Plan a moonlight festival for Skyport. Split the work and bring me the team’s plan."
+skySample:
+  message: "Use the festival demo"
+skyOpen:
+  message: "Open star chart"
+skyReward:
+  message: "Festival lights unlocked"

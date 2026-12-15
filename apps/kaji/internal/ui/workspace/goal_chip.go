@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"time"
 
@@ -9,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -123,7 +123,7 @@ func goalChip(cx *core.Scope, app *state.AppState, agentID func() string) core.N
 							core.Show{
 								When: func() bool { s := current().Status; return s == protocol.GoalActive || s == protocol.GoalUsageLimited },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Button{
+									return motion.Action{
 										TestID:   "goal-pause",
 										TextFunc: func() string { return locales.GoalPause(cx) },
 										Icon:     lucide.Pause,
@@ -133,7 +133,7 @@ func goalChip(cx *core.Scope, app *state.AppState, agentID func() string) core.N
 									}
 								},
 								Else: func(cx *core.Scope) core.Node {
-									return ui.Button{
+									return motion.Action{
 										TestID:   "goal-resume",
 										TextFunc: func() string { return locales.GoalResume(cx) },
 										Icon:     lucide.Play,

@@ -159,6 +159,12 @@ func MobileShell(t *testing.T) {
 	app.Press("id:ws-mobile-review")
 	app.WaitFor("id:pane-sheet", 3*time.Second)
 	app.WaitFor("id:pane-sheet >> id:pane-diff", 5*time.Second)
+	app.WaitFor("id:pane-sheet >> id:radio-instrument", 3*time.Second)
+	app.WaitForGone("id:pane-sheet >> id:diff-mode-select", 3*time.Second)
+	app.Press("id:radio-instrument")
+	app.WaitFor("id:pane-sheet >> id:diff-mode-select", 3*time.Second)
+	app.Press("id:radio-instrument")
+	app.WaitForGone("id:pane-sheet >> id:diff-mode-select", 3*time.Second)
 	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: build.Agent.ID, Text: "Run shell verification with permission"}); err != nil {
 		t.Fatal(err)
 	}
@@ -299,10 +305,112 @@ func MobileHomeRows(t *testing.T) {
 		return
 	}
 	app.Resize(844, 390)
-	app.WaitForGone("id:tab-bar", 3*time.Second)
+	// A landscape handset keeps the radio channels and the same host.
+	app.WaitFor("id:tab-bar", 3*time.Second)
+	if app.Exists("id:campus-floor") {
+		t.Fatal("a rotated phone mounted the desktop world")
+	}
 	app.Settle()
 	unmarked("sideways", notes.Workspace.ID)
 	app.WaitFor("id:home-row-"+notes.Workspace.ID+" >> id:home-snooze-"+notes.Workspace.ID, 3*time.Second)
 	app.Press("id:home-select-" + notes.Workspace.ID)
 	app.WaitForGone("id:home-surface", 3*time.Second)
+}
+
+func StudioMobile(t *testing.T) {
+	app, host, _ := startMobileShellApp(t)
+	app.WaitFor("id:tabbar", 5*time.Second)
+	fixture.PressMobileTab(app, 3)
+	app.WaitFor("id:more-studio", 3*time.Second)
+	app.Press("id:more-studio")
+	app.WaitFor("id:studio-terminal", 5*time.Second)
+	app.WaitFor("id:home-host", 3*time.Second)
+	if app.Exists("id:studio-gpu") || app.Exists("id:studio-floor") {
+		t.Fatal("phone should not mount a 3D scene")
+	}
+	app.Screenshot("studio/terminal")
+	for _, room := range []string{"product", "engineering", "launch"} {
+		app.Press("id:studio-room-" + room)
+		app.Type("id:studio-brief", "Calendar "+room)
+		app.WaitUntil(10*time.Second, func() bool { return app.Enabled("id:studio-assign") })
+		app.Press("id:studio-assign")
+		app.WaitFor("id:studio-accept", 18*time.Second)
+		app.Press("id:studio-accept")
+		app.WaitForGone("id:studio-accept", 5*time.Second)
+	}
+	app.WaitFor("id:studio-trophy", 5*time.Second)
+	app.Advance(time.Second)
+	app.Screenshot("studio/phone")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	items, err := host.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
+	if err != nil || len(items) != 3 {
+		t.Fatal("missing assignments on host", len(items), err)
+	}
+	for _, it := range items {
+		if it.Status != protocol.BotItemClosed || it.WorkspaceID != items[0].WorkspaceID || it.Studio == nil {
+			t.Fatal("phone did not advance same host workspace")
+		}
+	}
+	app.Press("id:studio-reset")
+	app.WaitForGone("id:studio-trophy", 3*time.Second)
+	// The second client acts as the computer. Its changes must reach an
+	// already open phone console without a manual refresh.
+	next, err := host.StudioOrder(ctx, protocol.StudioOrder{BotID: items[0].BotID, Room: "product", Seats: 1, Brief: "Computer assignment"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:studio-item-"+next.ID, 5*time.Second)
+	app.WaitFor("id:studio-accept", 15*time.Second)
+	app.Press("id:studio-accept")
+	app.WaitForGone("id:studio-accept", 5*time.Second)
+}
+
+// CampusPairing starts with no daemon URL or preselected host. The only
+// workspace comes from the daemon the player pairs from the console.
+func CampusPairing(t *testing.T) {
+	if !fixture.Headless() {
+		t.Skip("requires the simulated phone idiom with no preconfigured host")
+	}
+	host, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { host.Close() })
+	cl := fixture.DialTestDaemon(t, host)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "Host assignment", InitialAgent: &protocol.AgentConfig{Provider: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return shell.RootWithOptions(cx, state.BootOptions{SkipFirstRun: true})
+	}, nsgotest.Idiom(core.IdiomPhone), nsgotest.Size(390, 844), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.WaitFor("id:campus-pair", 3*time.Second)
+	if app.Exists("id:campus-gpu") || app.Exists("id:home-surface") {
+		t.Fatal("unpaired phone was given a local workspace")
+	}
+	app.Press("id:campus-add-host")
+	app.Type("id:add-host-name", "Host computer")
+	app.Type("id:add-host-url", host.WSURL())
+	app.Press("id:add-host-submit")
+	app.WaitFor("id:campus-ribbon >> text:Host computer", 6*time.Second)
+	app.WaitFor("id:field-radio", 5*time.Second)
+	app.Press("id:radio-choice-1")
+	app.Press("id:radio-choice-0")
+	app.WaitUntil(10*time.Second, func() bool { return app.Enabled("id:quest-seal") })
+	app.Press("id:quest-seal")
+	app.WaitFor("id:radio-choice-0 >> text:/Accept milestone/", 18*time.Second)
+	app.Press("id:radio-choice-0")
+	app.WaitFor("id:field-radio >> text:/150 XP/", 5*time.Second)
+	if app.Exists("id:campus-floor") || app.Exists("id:tabbar") {
+		t.Fatal("radio opened a local game or desktop tools")
+	}
+	app.Press("id:radio-tools")
+	app.WaitFor("id:tabbar", 3*time.Second)
+	fixture.PressMobileTab(app, 1)
+	app.WaitFor("id:ws-row-"+ws.Workspace.ID, 8*time.Second)
+	app.Press("id:ws-row-" + ws.Workspace.ID)
+	app.WaitFor("id:workspace-surface", 4*time.Second)
 }

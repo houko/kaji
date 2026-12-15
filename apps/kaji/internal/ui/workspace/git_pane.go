@@ -3,7 +3,6 @@ package workspace
 import (
 	"context"
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/commitgraph"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -121,6 +121,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 		return out
 	}, nil)
 
+	instrumentOpen, toggleInstrument := instrumentState(cx)
 	return core.View{
 		TestID: "pane-git",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
@@ -139,7 +140,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 			// Branch + Pull toolbar
-			core.View{
+			equipment(cx, state.PaneGit, instrumentOpen, toggleInstrument, core.View{
 				Style: core.Style{
 					Direction:      core.Row,
 					AlignItems:     core.AlignCenter,
@@ -158,7 +159,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						Children: []core.Node{
 							ui.Icon(lucide.GitBranch, 15, colors.Muted),
-							ui.Select[string]{
+							motion.Select[string]{
 								TestID: "git-branch-select",
 								Style:  core.Style{Width: core.Pt(148), Height: core.Pt(28), FontSize: 12},
 								Value: func() string {
@@ -209,7 +210,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						Children: []core.Node{
 							ops.ship.button(cx),
-							ui.Button{
+							motion.Action{
 								TextFunc: func() string { return locales.ShipStash(cx) },
 								Icon:     lucide.Archive,
 								Variant:  ui.ButtonOutline,
@@ -231,7 +232,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 									}()
 								},
 							},
-							ui.Button{
+							motion.Action{
 								TextFunc: func() string { return locales.GitPull(cx) },
 								Icon:     lucide.ArrowDown,
 								Variant:  ui.ButtonOutline,
@@ -254,7 +255,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 									}()
 								},
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "git-open-prs-btn",
 								TextFunc: openCRsLabel,
 								Icon:     lucide.ListChecks,
@@ -271,7 +272,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				},
-			},
+			}),
 			ops.ship.dialog(cx),
 			// New branch inline form
 			motion.Reveal{
@@ -317,13 +318,13 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 								OnSubmit:    func(string) { createBranch() },
 								Style:       core.Style{FlexGrow: 1, Height: core.Pt(28)},
 							},
-							ui.Button{
+							motion.Action{
 								TextFunc: func() string { return locales.ActionCreate(cx) },
 								Variant:  ui.ButtonPrimary,
 								Size:     ui.SizeSmall,
 								OnPress:  createBranch,
 							},
-							ui.Button{
+							motion.Action{
 								TextFunc: func() string { return locales.ActionCancel(cx) },
 								Variant:  ui.ButtonGhost,
 								Size:     ui.SizeSmall,
@@ -378,15 +379,15 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 														Children: []core.Node{
 															ui.Icon(lucide.GitPullRequest, 15, func() core.Color { return theme.StatusSuccess(cx.Dark()) }),
 															ui.Textf(func() string { return pr().Title }, 13, ui.Medium, colors.Text),
-															ui.Badge{TextFunc: func() string {
+															motion.Badge{TextFunc: func() string {
 																p := pr()
 																return protocol.ForgeItemLabel(p.Forge, protocol.ForgeItemChangeRequest, p.Number)
 															}},
-															ui.Badge{TextFunc: func() string { return pr().State }},
+															motion.Badge{TextFunc: func() string { return pr().State }},
 															core.Show{
 																When: func() bool { return len(pr().Checks) > 0 },
 																Then: func(cx *core.Scope) core.Node {
-																	return ui.Badge{TextFunc: func() string {
+																	return motion.Badge{TextFunc: func() string {
 																		passed, failed, pending := 0, 0, 0
 																		for _, c := range pr().Checks {
 																			switch c.Conclusion {
@@ -422,7 +423,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																	return false
 																},
 																Then: func(cx *core.Scope) core.Node {
-																	return ui.Button{
+																	return motion.Action{
 																		TestID:   "btn-git-send-failed-checks",
 																		TextFunc: func() string { return locales.GitChecksSendAgent(cx) },
 																		Icon:     lucide.Bot,
@@ -435,7 +436,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																	}
 																},
 															},
-															ui.Button{
+															motion.Action{
 																TestID:   "git-pr-reviews-btn",
 																TextFunc: func() string { return locales.GitReviews(cx) },
 																Icon:     lucide.MessageSquare,
@@ -443,7 +444,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																Size:     ui.SizeSmall,
 																OnPress:  ops.toggleTimeline,
 															},
-															ui.Button{
+															motion.Action{
 																TestID:   "btn-git-pr-activity",
 																TextFunc: func() string { return locales.GitPRActivity(cx) },
 																Icon:     lucide.MessageSquare,
@@ -451,7 +452,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																Size:     ui.SizeSmall,
 																OnPress:  func() { showPRActivity.Update(func(v bool) bool { return !v }) },
 															},
-															ui.Button{
+															motion.Action{
 																TextFunc: func() string { return locales.ShellOpen(cx) },
 																Variant:  ui.ButtonOutline,
 																Size:     ui.SizeSmall,
@@ -552,7 +553,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 										Children: []core.Node{
 											motion.Input{TestID: "git-pr-title", Value: prTitle.Get, OnChange: prTitle.Set, PlaceholderFunc: func() string { return locales.MetadataPRTitlePlaceholder(cx) }, LabelFunc: func() string { return locales.GitPRTitleLabel(cx) }},
 											motion.Input{TestID: "git-pr-body", Value: prBody.Get, OnChange: prBody.Set, Multiline: true, PlaceholderFunc: func() string { return locales.MetadataPRBodyPlaceholder(cx) }, LabelFunc: func() string { return locales.GitPRBodyLabel(cx) }},
-											ui.Checkbox{
+											motion.Checkbox{
 												Checked:   prDraft.Get,
 												OnChange:  prDraft.Set,
 												LabelFunc: func() string { return locales.GitPRDraftLabel(cx) },
@@ -560,7 +561,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 											core.View{
 												Style: core.Style{Direction: core.Row, Gap: 6},
 												Children: []core.Node{
-													ui.Button{
+													motion.Action{
 														TestID:   "git-pr-submit",
 														TextFunc: createCRLabel,
 														Variant:  ui.ButtonPrimary,
@@ -597,7 +598,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 															}()
 														},
 													},
-													ui.Button{
+													motion.Action{
 														TestID:        "git-pr-generate",
 														TextFunc:      func() string { return locales.MetadataGenerate(cx) },
 														Icon:          lucide.Sparkles,
@@ -629,7 +630,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 															}()
 														},
 													},
-													ui.Button{
+													motion.Action{
 														TextFunc: func() string { return locales.ActionCancel(cx) },
 														Variant:  ui.ButtonGhost,
 														Size:     ui.SizeSmall,
@@ -667,7 +668,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween},
 								Children: []core.Node{
 									ui.Textf(openCRsLabel, 12, ui.Semibold, colors.Text),
-									ui.Button{
+									motion.Action{
 										TextFunc: func() string { return locales.GitLoadPRs(cx) },
 										Icon:     lucide.RefreshCw,
 										Variant:  ui.ButtonGhost,
@@ -712,10 +713,10 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8, Padding: core.Symmetric(4, 8), FlexGrow: 1, FlexShrink: core.Shrink(1)},
 																		Children: []core.Node{
 																			ui.Text(protocol.LookupForgeDefinition(p.Forge).ChangeRequestPrefix+strconv.Itoa(p.Number)+" "+p.Title, 12, ui.Medium, colors.Text),
-																			ui.Badge{Text: p.HeadBranch},
+																			motion.Badge{Text: p.HeadBranch},
 																		},
 																	},
-																	ui.Button{
+																	motion.Action{
 																		TestID:   fmt.Sprintf("btn-pr-checkout-%d", p.Number),
 																		TextFunc: func() string { return locales.GitPRCheckout(cx) },
 																		Icon:     lucide.GitPullRequestArrow,
@@ -814,7 +815,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																		Style:     core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 																		StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
 																	},
-																	ui.Button{
+																	motion.Action{
 																		TestID:   "btn-issue-start-" + nonEmptyIssueID(is),
 																		TextFunc: func() string { return locales.GitIssueStartWorktree(cx) },
 																		Icon:     lucide.GitFork,
@@ -848,7 +849,8 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 						Empty: core.View{
 							Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 							Children: []core.Node{
-								ui.Textf(func() string { return locales.GitNoCommits(cx) }, 13, ui.Regular, colors.Muted),
+								motion.Dial(cx, "pane-git"),
+								ui.Textf(func() string { return locales.GitNoCommits(cx) }, 14, ui.Medium, colors.Text),
 							},
 						},
 						Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0), MinWidth: core.Pt(0)},

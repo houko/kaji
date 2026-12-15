@@ -488,7 +488,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		if narrowed.Get() {
 			placeholder = locales.CommandSearchPlaceholder(cx)
 		}
-		return ui.CommandDialog{
+		return motion.CommandDialog{
 			TestID: "command-center-dialog",
 			Open:   app.CommandOpen.Get,
 			OnOpenChange: func(open bool, _ base.Reason) {
@@ -1304,7 +1304,7 @@ func paneWorkspacePicker(cx *core.Scope, app *state.AppState) core.Node {
 		_, label := shellkit.PaneMeta(cx, target.Get())
 		return label() + " · " + locales.NavWorkspaces(cx)
 	}
-	return ui.CommandDialog{
+	return motion.CommandDialog{
 		TestID: "pane-workspace-dialog",
 		Open:   func() bool { return target.Get() != "" },
 		OnOpenChange: func(open bool, _ base.Reason) {

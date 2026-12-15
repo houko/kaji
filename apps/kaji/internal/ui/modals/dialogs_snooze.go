@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -42,7 +43,7 @@ func snoozeCustomDialog(cx *core.Scope, app *state.AppState) core.Node {
 		sh.SnoozeWorkspaces([]string{sh.SnoozeCustomWS.GetUntracked()}, wake(), false)
 		closeDialog()
 	}
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "snooze-custom-dialog",
 		Open:      func() bool { return sh.SnoozeCustomWS.Get() != "" },
 		TitleFunc: func() string { return locales.InboxSnoozeCustomTitle(cx) },
@@ -86,13 +87,13 @@ func snoozeCustomDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
 						Children: []core.Node{
-							ui.Button{
+							motion.Action{
 								TextFunc: func() string { return locales.ActionCancel(cx) },
 								Variant:  ui.ButtonGhost,
 								Size:     ui.SizeSmall,
 								OnPress:  closeDialog,
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "snooze-custom-save",
 								TextFunc: func() string { return locales.InboxSnooze(cx) },
 								Variant:  ui.ButtonPrimary,

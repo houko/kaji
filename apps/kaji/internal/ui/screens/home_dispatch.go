@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -53,14 +54,14 @@ func homeDispatchRecords(cx *core.Scope, h *state.HomeState) core.Node {
 					core.Show{When: func() bool { return !busy() }, Then: func(cx *core.Scope) core.Node {
 						return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 5}, Children: []core.Node{
 							core.Show{When: unavailable, Then: func(cx *core.Scope) core.Node {
-								return ui.Button{Size: ui.SizeSmall, Variant: ui.ButtonOutline, TextFunc: func() string { return item().ProjectName }, OnPress: func() { h.SetProject(item().ProjectID) }}
+								return motion.Action{Size: ui.SizeSmall, Variant: ui.ButtonOutline, TextFunc: func() string { return item().ProjectName }, OnPress: func() { h.SetProject(item().ProjectID) }}
 							}},
-							ui.Button{TestID: "home-retry-" + key, TextFunc: func() string { return locales.AgentMoveRetry(cx) }, Disabled: unavailable, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { h.RetryDispatch(key) }},
+							motion.Action{TestID: "home-retry-" + key, TextFunc: func() string { return locales.AgentMoveRetry(cx) }, Disabled: unavailable, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { h.RetryDispatch(key) }},
 							core.Show{When: func() bool { return item().RepairTarget() != "" }, Then: func(cx *core.Scope) core.Node {
-								return ui.Button{TestID: "home-repair-" + key, TextFunc: func() string { return locales.TaskRepair(cx) }, Size: ui.SizeSmall, Variant: ui.ButtonGhost, OnPress: func() { h.Repair(key) }}
+								return motion.Action{TestID: "home-repair-" + key, TextFunc: func() string { return locales.TaskRepair(cx) }, Size: ui.SizeSmall, Variant: ui.ButtonGhost, OnPress: func() { h.Repair(key) }}
 							}},
-							ui.Button{TestID: "home-restore-" + key, TextFunc: func() string { return locales.ComposerRestorePrompt(cx) }, Disabled: func() bool { return unavailable() || h.Draft() != "" || h.Uploading() || len(h.Attachments()) > 0 }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { h.RestoreDispatch(key) }},
-							ui.Button{TestID: "home-dismiss-" + key, TextFunc: func() string {
+							motion.Action{TestID: "home-restore-" + key, TextFunc: func() string { return locales.ComposerRestorePrompt(cx) }, Disabled: func() bool { return unavailable() || h.Draft() != "" || h.Uploading() || len(h.Attachments()) > 0 }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { h.RestoreDispatch(key) }},
+							motion.Action{TestID: "home-dismiss-" + key, TextFunc: func() string {
 								if confirm.Get() {
 									return locales.ActionConfirm(cx)
 								}
@@ -73,7 +74,7 @@ func homeDispatchRecords(cx *core.Scope, h *state.HomeState) core.Node {
 								}
 							}},
 							core.Show{When: confirm.Get, Then: func(cx *core.Scope) core.Node {
-								return ui.Button{Size: ui.SizeSmall, Variant: ui.ButtonGhost, TextFunc: func() string { return locales.ActionCancel(cx) }, OnPress: func() { confirm.Set(false) }}
+								return motion.Action{Size: ui.SizeSmall, Variant: ui.ButtonGhost, TextFunc: func() string { return locales.ActionCancel(cx) }, OnPress: func() { confirm.Set(false) }}
 							}},
 						}}
 					}},

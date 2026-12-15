@@ -4,6 +4,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/chat"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
 
@@ -30,7 +31,7 @@ func selectableToolLog(cx *core.Scope, output func() string, conv *chat.Conversa
 			}},
 		}},
 		core.Show{When: func() bool { return held.Get() != "" && held.Get() != output() }, Then: func(cx *core.Scope) core.Node {
-			return ui.Button{TestID: "tool-new-output", Variant: ui.ButtonGhost, Size: ui.SizeSmall, TextFunc: func() string { return locales.ToolUpdated(cx) }, OnPress: func() { held.Set("") }}
+			return motion.Action{TestID: "tool-new-output", Variant: ui.ButtonGhost, Size: ui.SizeSmall, TextFunc: func() string { return locales.ToolUpdated(cx) }, OnPress: func() { held.Set("") }}
 		}},
 	}}
 }

@@ -47,6 +47,7 @@ func SideChats(t *testing.T) {
 	}, nsgotest.Size(1440, 860), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Storage(map[string]string{
 		"kaji.language": `{"version":0,"value":"en"}`,
 	}))
+	fixture.OpenJournal(app)
 	cl := fixture.DialTestDaemon(t, d)
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)

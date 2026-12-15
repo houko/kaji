@@ -123,13 +123,13 @@ func moreMenu(cx *core.Scope, app *state.AppState, narrow func() bool, dismiss f
 	colors := ui.ColorsOf(cx)
 	open := core.NewSignal(cx, false)
 	item := func(testID string, icon func() *core.SVG, label func() string, run func()) core.Node {
-		return ui.MenuItem{TestID: testID, TextFunc: label, Icon: icon, OnSelect: func() {
+		return motion.MenuItem{TestID: testID, TextFunc: label, Icon: icon, OnSelect: func() {
 			open.Set(false)
 			run()
 		}}
 	}
 	label := func() string { return locales.NavMore(cx) }
-	menu := ui.Menu{
+	menu := motion.Menu{
 		TestID:       "nav-more",
 		LabelFunc:    label,
 		Open:         open.Get,
@@ -193,7 +193,7 @@ func hostSwitcher(cx *core.Scope, app *state.AppState) core.Node {
 			run()
 		}
 	}
-	return ui.Menu{
+	return motion.Menu{
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		TestID:       "btn-host-status",
@@ -220,7 +220,7 @@ func hostSwitcher(cx *core.Scope, app *state.AppState) core.Node {
 			core.Each(app.Hosts.Get, func(h state.HostEntry) string { return h.ID },
 				func(cx *core.Scope, item func() state.HostEntry, _ func() int) core.Node {
 					h := item()
-					return ui.MenuItem{
+					return motion.MenuItem{
 						Text: h.Name,
 						OnSelect: closeThen(func() {
 							app.ActiveHostID.Set(h.ID)
@@ -231,25 +231,25 @@ func hostSwitcher(cx *core.Scope, app *state.AppState) core.Node {
 			core.Each(app.HubHosts.Get, func(h protocol.ConnectedHost) string { return h.ID },
 				func(cx *core.Scope, item func() protocol.ConnectedHost, _ func() int) core.Node {
 					h := item()
-					return ui.MenuItem{
+					return motion.MenuItem{
 						Text:     h.Name + " (" + h.Status + ")",
 						OnSelect: closeThen(func() { app.ConnectToHubHost(h) }),
 					}
 				}),
 			ui.MenuSeparator{},
-			ui.MenuItem{
+			motion.MenuItem{
 				TestID:   "host-menu-pair",
 				TextFunc: func() string { return locales.HostPair(cx) },
 				Icon:     lucide.QrCode,
 				OnSelect: closeThen(func() { app.PairDialogOpen.Set(true) }),
 			},
-			ui.MenuItem{
+			motion.MenuItem{
 				TestID:   "host-menu-add-host",
 				TextFunc: func() string { return locales.HostAdd(cx) },
 				Icon:     lucide.Server,
 				OnSelect: closeThen(func() { app.AddHostOpen.Set(true) }),
 			},
-			ui.MenuItem{
+			motion.MenuItem{
 				TextFunc: func() string { return locales.SettingsHosts(cx) + "…" },
 				OnSelect: closeThen(func() {
 					app.SettingsSection.Set("hosts")

@@ -68,7 +68,7 @@ func queueRow(cx *core.Scope, app *state.AppState, agentID func() string, queued
 				core.Show{When: func() bool { return len(queued()) > 1 }, Then: func(cx *core.Scope) core.Node {
 					open := core.NewSignal(cx, false)
 					move := func(id string, icon func() *core.SVG, label func(*core.Scope) string, to func() int) core.Node {
-						return ui.MenuItem{TestID: "queue-" + id, Icon: icon, TextFunc: func() string { return label(cx) },
+						return motion.MenuItem{TestID: "queue-" + id, Icon: icon, TextFunc: func() string { return label(cx) },
 							Disabled: func() bool { return disabled() || to() < 0 || to() >= len(queued()) || to() == index() },
 							OnSelect: func() {
 								open.Set(false)
@@ -83,7 +83,7 @@ func queueRow(cx *core.Scope, app *state.AppState, agentID func() string, queued
 						Data: func() any { return queuedDrag{key, item().ID} },
 						View: core.View{
 							TestID: "queue-grip-" + item().ID, LabelFunc: text, Disabled: disabled,
-							Children: []core.Node{ui.Menu{
+							Children: []core.Node{motion.Menu{
 								TestID: "queue-order-" + item().ID,
 								Open:   open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v && !disabled()) },
 								LabelFunc: func() string { return locales.QueueOrder(cx) + " " + strconv.Itoa(index()+1) },
@@ -130,7 +130,7 @@ func queueActions(cx *core.Scope, app *state.AppState, owner string, item func()
 	return core.View{
 		Style: core.Style{Direction: core.Row, Gap: 4, FlexShrink: core.NoShrink},
 		Children: []core.Node{
-			ui.Button{
+			motion.Action{
 				TestID: "queue-edit", Disabled: disabled,
 				TextFunc: func() string { return locales.QueueEdit(cx) },
 				Icon:     lucide.Pencil,
@@ -142,7 +142,7 @@ func queueActions(cx *core.Scope, app *state.AppState, owner string, item func()
 					}
 				},
 			},
-			ui.Button{
+			motion.Action{
 				TestID: "queue-promote", Disabled: disabled,
 				TextFunc: func() string {
 					if a := app.Agent(owner); a != nil && (a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing || a.ActiveTurnID != "") {

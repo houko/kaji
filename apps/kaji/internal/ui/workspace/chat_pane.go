@@ -2,11 +2,12 @@ package workspace
 
 import (
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 
 	diagram "github.com/nsgo-dev/nsgo-diagram"
 	formula "github.com/nsgo-dev/nsgo-formula"
@@ -101,7 +102,7 @@ func chatPane(cx *core.Scope, app *state.AppState, isCompact func() bool, conver
 }
 
 // ComposerDock is the dock at the bottom of the workspace: the attention slot while slotShown, the tray of what goes on without the user, the phone's full-width Ship button while shipShown, and the selected agent's composer, over conv's transcript when it stands over one (nil for none). A sent draft denies the permission on show in the slot with the draft as the reason, as its placeholder says.
-func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationState, slotShown, shipShown func() bool) core.Node {
+func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationState, writing, slotShown, shipShown func() bool) core.Node {
 	timeline := core.NewMemoFunc(cx, func() []protocol.TimelineRow {
 		if id := app.SelectedAgentID.Get(); id != "" {
 			return app.TimelineSignal(id).Get()
@@ -184,7 +185,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 			core.Show{When: shipShown, Then: func(cx *core.Scope) core.Node { return PrimaryAction(cx, app, true) }},
 			composerDropTarget(cx, app, core.View{
 				StyleFunc: func() core.Style {
-					if app.ActivePane.Get() == state.PaneDesign {
+					if !writing() || app.ActivePane.Get() == state.PaneDesign {
 						return core.Style{Display: core.DisplayNone}
 					}
 					return core.Style{}
@@ -283,16 +284,17 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 		{func() string { return locales.ChatDemoPromptPermission(cx) }, "Run shell verification check with permission."},
 	}
 	exampleChips := make([]core.Node, 0, len(examples))
-	for _, ex := range examples {
+	for i, ex := range examples {
 		e := ex
-		exampleChips = append(exampleChips, ui.Button{
+		exampleChips = append(exampleChips, motion.Action{
+			Icon:     []func() *core.SVG{lucide.FolderOpen, lucide.GitBranch, lucide.KeyRound}[i],
 			TextFunc: e.label,
 			Variant:  ui.ButtonOutline,
 			Size:     ui.SizeSmall,
 			OnPress:  func() { app.SendPrompt(e.prompt) },
 		})
 	}
-	chipRow := core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 8, Margin: core.Edges{Top: 8}}
+	chipRow := core.Style{Gap: 10, Margin: core.Edges{Top: 10}, MinWidth: core.Pt(208)}
 	return core.View{
 		Style: core.Style{
 			Padding:        core.Symmetric(48, 24),
@@ -301,7 +303,7 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 			Gap:            10,
 		},
 		Children: []core.Node{
-			ui.Icon(lucide.Sparkles, 24, colors.Muted),
+			motion.Miniature("commission", 140, 108),
 			ui.Textf(func() string { return locales.AgentNoMessages(cx) }, 16, ui.Medium, colors.Text),
 			ui.Textf(func() string { return locales.AgentNoMessagesHint(cx) }, 13, ui.Regular, colors.Muted),
 			core.Show{
@@ -311,7 +313,7 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 					return core.View{Style: chipRow, Children: []core.Node{
 						core.Each(func() []protocol.SavedPrompt { return app.Prompts.Recent(3) }, func(sp protocol.SavedPrompt) string { return sp.Name },
 							func(cx *core.Scope, item func() protocol.SavedPrompt, _ func() int) core.Node {
-								return ui.Button{
+								return motion.Action{
 									TestID:   "empty-chat-prompt-" + item().Name,
 									TextFunc: func() string { return item().DisplayTitle() },
 									Icon:     lucide.ScrollText,
@@ -346,7 +348,13 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 		message := chat.Message{
 			Outgoing: true,
 			Children: []core.Node{
-				chat.Bubble{
+				motion.Portrait("ceo", 32),
+				core.View{
+					Style: core.Style{MinWidth: core.Pt(0), MaxWidth: core.Pt(540), Margin: core.Edges{Top: 5}, Padding: core.Symmetric(10, 14), Gap: 7, CornerRadius: 14, Borders: core.Edges{Right: 3}},
+					StyleFunc: func() core.Style {
+						colors := ui.ColorsOf(cx)
+						return core.Style{Background: ui.Alpha(colors.Accent(), .12), BorderColors: core.EdgeColors{Right: colors.Accent()}, Color: colors.Text()}
+					},
 					Children: []core.Node{
 						// A TextView, not a Text, so the transcript's find reaches prompts; the prompt shows as written.
 						ui.TextView{
@@ -365,7 +373,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 											func(cx *core.Scope, aFn func() protocol.AgentAttachment, _ func() int) core.Node {
 												att := aFn()
 												if att.Type == protocol.AttachmentAgentRef {
-													return ui.Button{
+													return motion.Action{
 														Text:    state.ContextAttachmentLabel(att),
 														Icon:    contextAttachmentIcon(att),
 														Variant: ui.ButtonOutline,
@@ -383,7 +391,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 													if att.Type == protocol.AttachmentForgeChangeRequest {
 														icon = lucide.GitPullRequest
 													}
-													return ui.Button{
+													return motion.Action{
 														Text:    state.ForgeAttachmentLabel(att),
 														Icon:    icon,
 														Variant: ui.ButtonOutline,
@@ -395,7 +403,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 														},
 													}
 												}
-												return ui.Button{
+												return motion.Action{
 													Text:    nonEmpty(att.Name, filepath.Base(att.Path)),
 													Icon:    lucide.Paperclip,
 													Variant: ui.ButtonOutline,
@@ -418,7 +426,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 		return core.View{Ref: ref, TestID: "user-message", Children: []core.Node{ui.ContextMenu{
 			Trigger: message,
 			Children: []core.Node{
-				ui.MenuItem{
+				motion.MenuItem{
 					TestID:   "message-copy-prompt-link",
 					Icon:     lucide.Link,
 					TextFunc: func() string { return locales.ComposerCopyPromptLink(cx) },
@@ -445,9 +453,19 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 		}
 
 	case protocol.TimelineAssistantMessage:
+		speaker := func() string {
+			if a := app.Agent(agentID()); a != nil {
+				return nonEmpty(a.Title, a.Provider)
+			}
+			return agentID()
+		}
 		selection := core.NewSignalFunc(cx, core.TextSelection{}, nil)
 		return chat.Message{
 			Children: []core.Node{
+				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Padding: core.Symmetric(4, 0)}, Children: []core.Node{
+					motion.Portrait("ken", 34), ui.Textf(speaker, 14, ui.Semibold, ui.ColorsOf(cx).Accent),
+					core.View{Style: core.Style{Height: core.Pt(1), FlexGrow: 1, Background: core.RGBA(0xcca65e, .48)}},
+				}},
 				core.View{
 					Style: core.Style{Position: core.Relative},
 					Children: []core.Node{
@@ -475,7 +493,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 						chips := make([]core.Node, 0, len(links))
 						for _, lnk := range links {
 							path := lnk
-							chips = append(chips, ui.Button{
+							chips = append(chips, motion.Action{
 								Text:    path,
 								Icon:    lucide.FileCode,
 								Variant: ui.ButtonOutline,
@@ -663,7 +681,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 						core.View{
 							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 							Children: []core.Node{
-								ui.Badge{
+								motion.Badge{
 									TextFunc: func() string { return string(itemFn().Item.ToolStatus) },
 								},
 								core.Show{
@@ -773,7 +791,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 		}
 		// Error rows never change once appended, so the optional detail line is decided when the row is built.
 		if target := state.RepairSetting(timelineErrorText(cx, itemFn().Item)+" "+timelineErrorDetail(cx, itemFn().Item), ""); target != "" {
-			message = append(message, ui.Button{TestID: "chat-repair", TextFunc: func() string { return locales.TaskRepair(cx) }, Size: ui.SizeSmall, Variant: ui.ButtonGhost, OnPress: func() { app.OpenSetting(target) }})
+			message = append(message, motion.Action{TestID: "chat-repair", TextFunc: func() string { return locales.TaskRepair(cx) }, Size: ui.SizeSmall, Variant: ui.ButtonGhost, OnPress: func() { app.OpenSetting(target) }})
 		}
 		if timelineErrorDetail(cx, itemFn().Item) != "" {
 			message = append(message, core.Text{

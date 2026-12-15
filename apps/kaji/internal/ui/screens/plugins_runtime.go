@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -40,7 +40,7 @@ func pluginStatusBadge(cx *core.Scope, item func() protocol.PluginManifest) core
 	return core.Show{
 		When: func() bool { return item().Status != "" },
 		Then: func(cx *core.Scope) core.Node {
-			return ui.Badge{
+			return motion.Badge{
 				TextFunc: func() string {
 					switch item().Status {
 					case protocol.PluginStatusRunning:
@@ -168,7 +168,7 @@ func pluginSettingsForm(cx *core.Scope, app *state.AppState, pluginID string, on
 		var control core.Node
 		switch f.Type {
 		case "boolean":
-			control = ui.Switch{
+			control = motion.Switch{
 				TestID:  "plugin-setting-" + f.Key,
 				Label:   label,
 				Checked: func() bool { b, _ := valueOf(f).(bool); return b },
@@ -184,7 +184,7 @@ func pluginSettingsForm(cx *core.Scope, app *state.AppState, pluginID string, on
 			// The same width as the text fields, so the form's controls line up.
 			control = core.View{
 				StyleFunc: fieldWidth(cx, 260),
-				Children: []core.Node{ui.Select[string]{
+				Children: []core.Node{motion.Select[string]{
 					TestID:   "plugin-setting-" + f.Key,
 					Label:    label,
 					Options:  opts,
@@ -205,16 +205,16 @@ func pluginSettingsForm(cx *core.Scope, app *state.AppState, pluginID string, on
 				}},
 			}
 		}
-		rows = append(rows, ui.FormRow{Title: label, Detail: f.Description, Control: control})
+		rows = append(rows, motion.FormRow{Title: label, Detail: f.Description, Control: control})
 	}
 	rows = append(rows, core.View{
 		Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8, Padding: core.All(12)},
 		Children: []core.Node{
-			ui.Button{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: onClose},
-			ui.Button{TestID: "plugin-settings-save-btn", TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: save},
+			motion.Action{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: onClose},
+			motion.Action{TestID: "plugin-settings-save-btn", TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: save},
 		},
 	})
-	return ui.FormSection{
+	return motion.FormSection{
 		TestID:    "plugin-settings-form",
 		TitleFunc: func() string { return locales.PluginsSettingsTitle(cx) + " · " + p.Name },
 		Children:  rows,
@@ -260,7 +260,7 @@ func pluginViewNode(cx *core.Scope, app *state.AppState, pluginID string, view p
 			action := *b.Action
 			children = append(children, core.View{
 				Style: core.Style{Direction: core.Row},
-				Children: []core.Node{ui.Button{
+				Children: []core.Node{motion.Action{
 					TestID:  fmt.Sprintf("plugin-view-action-%s-%d", pluginID, i),
 					Text:    b.Text,
 					Variant: ui.ButtonSecondary,
@@ -452,7 +452,7 @@ func pluginDetail(cx *core.Scope, app *state.AppState, pluginID string) core.Nod
 		buttons := make([]core.Node, 0, len(p.Buttons))
 		for _, btn := range p.Buttons {
 			b := btn
-			buttons = append(buttons, ui.Button{
+			buttons = append(buttons, motion.Action{
 				TestID:  "plugin-button-" + pluginID + "-" + b.ID,
 				Text:    b.Label,
 				Variant: ui.ButtonSecondary,
@@ -466,13 +466,13 @@ func pluginDetail(cx *core.Scope, app *state.AppState, pluginID string) core.Nod
 				},
 			})
 		}
-		children = append(children, ui.FormRow{
+		children = append(children, motion.FormRow{
 			TitleFunc: func() string { return locales.PluginsActions(cx) },
 			Control:   core.View{Style: core.Style{Direction: core.Row, Gap: 8, Wrap: core.Wrap}, Children: buttons},
 		})
 	}
 	if p.Installation != nil && (p.Installation.Kind == "git" || p.Installation.Kind == "npm") {
-		children = append(children, ui.FormRow{
+		children = append(children, motion.FormRow{
 			TitleFunc: func() string { return p.Installation.Kind + " · " + shortRevision(p.Installation.Revision) },
 			DetailFunc: func() string {
 				pv := preview.Get()
@@ -492,11 +492,11 @@ func pluginDetail(cx *core.Scope, app *state.AppState, pluginID string) core.Nod
 			Control: core.View{
 				Style: core.Style{Direction: core.Row, Gap: 8},
 				Children: []core.Node{
-					ui.Button{TestID: "plugin-check-updates-" + pluginID, TextFunc: func() string { return locales.PluginsCheckUpdates(cx) }, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, Busy: busy.Get, OnPress: checkUpdates},
+					motion.Action{TestID: "plugin-check-updates-" + pluginID, TextFunc: func() string { return locales.PluginsCheckUpdates(cx) }, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, Busy: busy.Get, OnPress: checkUpdates},
 					core.Show{
 						When: func() bool { pv := preview.Get(); return pv != nil && pv.Proposal != nil },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Button{TestID: "plugin-apply-update-" + pluginID, TextFunc: func() string { return locales.PluginsApplyUpdate(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, Busy: busy.Get, OnPress: applyUpdate}
+							return motion.Action{TestID: "plugin-apply-update-" + pluginID, TextFunc: func() string { return locales.PluginsApplyUpdate(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, Busy: busy.Get, OnPress: applyUpdate}
 						},
 					},
 				},
@@ -537,7 +537,7 @@ func pluginDetail(cx *core.Scope, app *state.AppState, pluginID string) core.Nod
 			},
 		},
 	})
-	return ui.FormSection{
+	return motion.FormSection{
 		TestID: "plugin-detail-" + pluginID,
 		TitleFunc: func() string {
 			if cur, ok := findPlugin(app, pluginID); ok {

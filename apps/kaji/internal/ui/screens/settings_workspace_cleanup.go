@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -15,7 +16,7 @@ var cleanupInactiveDayChoices = []int{0, 7, 14, 30, 60, 90}
 
 // settingsWorkspaceCleanup edits the daemon-wide workspace cleanup rules (Orca workspace cleanup policy, T3 Code storage cleanup).
 func settingsWorkspaceCleanup(cx *core.Scope, app *state.AppState) core.Node {
-	return ui.FormSection{
+	return motion.FormSection{
 		TitleFunc: func() string { return locales.SettingsCleanupTitle(cx) },
 		Children: workspaceCleanupRuleRows(cx, "settings-cleanup",
 			func() protocol.WorkspaceCleanupRules { return app.DaemonConfig.Get().WorkspaceCleanupRules() },
@@ -32,10 +33,10 @@ func workspaceCleanupRuleRows(cx *core.Scope, testPrefix string, rules func() pr
 		set(r)
 	}
 	toggle := func(id string, title, detail func() string, get func(protocol.WorkspaceCleanupRules) bool, put func(*protocol.WorkspaceCleanupRules, bool)) core.Node {
-		return item(id, ui.FormRow{
+		return item(id, motion.FormRow{
 			TitleFunc:  title,
 			DetailFunc: detail,
-			Control: ui.Switch{
+			Control: motion.Switch{
 				TestID:   testPrefix + "-" + id,
 				Checked:  func() bool { return get(rules()) },
 				OnChange: func(v bool) { edit(func(r *protocol.WorkspaceCleanupRules) { put(r, v) }) },
@@ -62,9 +63,9 @@ func workspaceCleanupRuleRows(cx *core.Scope, testPrefix string, rules func() pr
 		toggle("merged", func() string { return locales.SettingsCleanupMerged(cx) }, func() string { return locales.SettingsCleanupMergedDetail(cx) },
 			func(r protocol.WorkspaceCleanupRules) bool { return r.Merged },
 			func(r *protocol.WorkspaceCleanupRules, v bool) { r.Merged = v }),
-		item("inactive-days", ui.FormRow{
+		item("inactive-days", motion.FormRow{
 			TitleFunc: func() string { return locales.SettingsCleanupInactive(cx) },
-			Control: ui.Select[int]{
+			Control: motion.Select[int]{
 				TestID:      testPrefix + "-inactive-days",
 				Value:       func() int { return rules().Inactive.Days },
 				OptionsFunc: dayOptions,
@@ -74,9 +75,9 @@ func workspaceCleanupRuleRows(cx *core.Scope, testPrefix string, rules func() pr
 		core.Show{
 			When: func() bool { return rules().Inactive.Days > 0 },
 			Then: func(cx *core.Scope) core.Node {
-				return item("inactive-action", ui.FormRow{
+				return item("inactive-action", motion.FormRow{
 					TitleFunc: func() string { return locales.SettingsCleanupInactiveAction(cx) },
-					Control: ui.Select[protocol.WorkspaceCleanupAction]{
+					Control: motion.Select[protocol.WorkspaceCleanupAction]{
 						TestID: testPrefix + "-inactive-action",
 						Value:  func() protocol.WorkspaceCleanupAction { return rules().InactiveAction() },
 						OnChange: func(v protocol.WorkspaceCleanupAction) {
@@ -96,9 +97,9 @@ func workspaceCleanupRuleRows(cx *core.Scope, testPrefix string, rules func() pr
 		toggle("arena-lanes", func() string { return locales.SettingsCleanupArenaLanes(cx) }, nil,
 			func(r protocol.WorkspaceCleanupRules) bool { return r.FinishedArenaLanes },
 			func(r *protocol.WorkspaceCleanupRules, v bool) { r.FinishedArenaLanes = v }),
-		item("keep-when", ui.FormRow{
+		item("keep-when", motion.FormRow{
 			TitleFunc: func() string { return locales.SettingsCleanupKeepWhen(cx) },
-			Control: ui.Select[protocol.WorkspaceCleanupKeepWhen]{
+			Control: motion.Select[protocol.WorkspaceCleanupKeepWhen]{
 				TestID: testPrefix + "-keep-when",
 				Value:  func() protocol.WorkspaceCleanupKeepWhen { return rules().EffectiveKeepWhen() },
 				OnChange: func(v protocol.WorkspaceCleanupKeepWhen) {

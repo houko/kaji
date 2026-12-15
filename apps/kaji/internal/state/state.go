@@ -37,6 +37,7 @@ const (
 	NavHome      NavSection = "home"
 	NavWorkspace NavSection = "workspace"
 	NavFleet     NavSection = "fleet"
+	NavStudio    NavSection = "studio"
 	// NavBots is the former Bots screen, kept as an alias that reads as NavHome (Canonical).
 	NavBots NavSection = "bots"
 	// NavBotHub shows the Orca Bots workspace or Bot Group screen.
@@ -499,8 +500,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		Scope:                cx,
 		Toasts:               ui.NewToaster(cx),
 		opts:                 opts,
-		AppearancePref:       core.NewPersisted(cx, "kaji.appearance", "system", core.PersistOptions{}),
-		LanguagePref:         core.NewPersisted(cx, "kaji.language", "", core.PersistOptions{}),
+		AppearancePref:       core.NewPersisted(cx, "kaji.appearance", "dark", core.PersistOptions{}),
+		LanguagePref:         core.NewPersisted(cx, "kaji.language", "zh-Hans", core.PersistOptions{}),
 		InterfaceSize:        core.NewPersisted(cx, "kaji.interfaceSize", 14, core.PersistOptions{}),
 		CodeSize:             core.NewPersisted(cx, "kaji.codeSize", 13, core.PersistOptions{}),
 		ShowWorkspaceTabs:    core.NewPersisted(cx, "kaji.showWorkspaceTabs", false, core.PersistOptions{}),
@@ -578,7 +579,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		SelectedDiffPath:     core.NewSignal(cx, ""),
 		GitCommits:           core.NewSignalFunc(cx, []protocol.GitCommit(nil), nil),
 		GitBranches:          core.NewSignalFunc(cx, []string(nil), nil),
-		BrowserURL:           core.NewSignal(cx, "https://paseo.sh"),
+		BrowserURL:           core.NewSignal(cx, ""),
 		BrowserMobileMode:    core.NewSignal(cx, false),
 		WorkspaceScripts:     core.NewSignalFunc(cx, []protocol.ScriptStatus(nil), nil),
 		Terminals:            core.NewSignalFunc(cx, []protocol.TerminalInfo(nil), nil),
@@ -722,7 +723,29 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		s.shutdown()
 	})
 
-	go s.bootstrap()
+	// A native phone or tablet controls a computer. With no configured
+	// endpoint, let the user select a paired host instead of dialing the
+	// device's own loopback address or starting a local daemon.
+	if cx.Env().Idiom() == core.IdiomPhone || cx.Env().Idiom() == core.IdiomTablet {
+		endpoint := opts.DaemonURL
+		if endpoint == "" {
+			endpoint = sameOriginDaemonURL()
+		}
+		hosts := s.Hosts.GetUntracked()
+		if endpoint == "" {
+			s.Hosts.Set(hosts[1:])
+			s.ActiveHostID.Set("")
+			s.ConnStatus.Set("disconnected")
+		} else {
+			host := hosts[0]
+			host.Name = locales.CampusHost(cx)
+			host.URL = endpoint
+			s.Hosts.Set(append([]HostEntry{host}, hosts[1:]...))
+			go s.ConnectHost(host)
+		}
+	} else {
+		go s.bootstrap()
+	}
 	return s
 }
 
@@ -832,6 +855,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		// The connected hosts belong to the daemon the app leaves; the new one lists its own once connected.
 		if s.ActiveHostID.GetUntracked() != host.ID {
 			s.Home.directoryReady = false
+			s.Bots.StudioItems.Set(nil)
 			s.HubHosts.Set(nil)
 			s.Projects.Set(nil)
 		}
@@ -2329,8 +2353,27 @@ func (s *AppState) RemoveHost(id string) {
 	s.persistRemoteHosts(next)
 	s.closeSSHProxy(id)
 	s.SyncBackgroundHosts()
-	if s.ActiveHostID.GetUntracked() == id && len(next) > 0 {
+	if s.ActiveHostID.GetUntracked() != id {
+		return
+	}
+	if len(next) > 0 {
 		go s.ConnectHost(next[0])
+		return
+	}
+	// Removing the console's last paired computer also ends its session.
+	s.mu.Lock()
+	s.reconnectSeq++
+	old := s.client
+	s.client = nil
+	s.clientHostID = ""
+	s.mu.Unlock()
+	s.ActiveHostID.Set("")
+	s.ConnStatus.Set("disconnected")
+	s.Bots.StudioItems.Set(nil)
+	s.HubHosts.Set(nil)
+	s.Projects.Set(nil)
+	if old != nil {
+		go old.Close()
 	}
 }
 

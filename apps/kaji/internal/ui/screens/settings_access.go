@@ -2,7 +2,6 @@ package screens
 
 import (
 	"context"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"slices"
 	"strings"
 	"time"
@@ -11,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -187,16 +187,16 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{
 		When: canManage,
 		Else: func(cx *core.Scope) core.Node {
-			return ui.FormSection{
+			return motion.FormSection{
 				TitleFunc: sectionTitle(cx, locales.SettingsAccess),
 				Children: []core.Node{
-					ui.FormRow{TitleFunc: func() string { return locales.AccessNotAllowed(cx) }, Icon: lucide.Shield},
+					motion.FormRow{TitleFunc: func() string { return locales.AccessNotAllowed(cx) }, Icon: lucide.Shield},
 				},
 			}
 		},
 		Then: func(cx *core.Scope) core.Node {
 			return core.Group{
-				ui.FormSection{
+				motion.FormSection{
 					TestID:    "access-clients",
 					TitleFunc: func() string { return locales.AccessClientsTitle(cx) },
 					Children: []core.Node{
@@ -216,7 +216,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 								if c.IsCurrentSession {
 									testID = "access-client-current"
 								}
-								return ui.FormRow{
+								return motion.FormRow{
 									TestID: testID,
 									Icon:   clientIcon(c.ClientType),
 									Title:  title,
@@ -224,21 +224,21 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 									Control: core.Show{
 										When: func() bool { return c.IsCurrentSession },
 										Then: func(cx *core.Scope) core.Node {
-											return ui.Badge{TextFunc: func() string { return locales.AccessThisSession(cx) }}
+											return motion.Badge{TextFunc: func() string { return locales.AccessThisSession(cx) }}
 										},
 									},
 								}
 							}),
 					},
 				},
-				ui.FormSection{
+				motion.FormSection{
 					TestID:    "access-devices",
 					TitleFunc: func() string { return locales.AccessDevicesTitle(cx) },
 					Children: []core.Node{
 						core.Show{
 							When: func() bool { return len(pairedDevices()) == 0 },
 							Then: func(cx *core.Scope) core.Node {
-								return ui.FormRow{
+								return motion.FormRow{
 									TitleFunc:  func() string { return locales.AccessNoDevices(cx) },
 									TitleStyle: core.Style{Color: colors.Muted()},
 								}
@@ -255,7 +255,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 								if p.Online {
 									status = locales.AccessOnline(cx)
 								}
-								return ui.FormRow{
+								return motion.FormRow{
 									TestID:  "access-device-" + p.ID,
 									Icon:    clientIcon(p.ClientType),
 									Title:   name,
@@ -265,14 +265,14 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 							}),
 					},
 				},
-				ui.FormSection{
+				motion.FormSection{
 					TestID:    "access-mcp-clients",
 					TitleFunc: func() string { return locales.AccessMCPTitle(cx) },
 					Children: []core.Node{
 						core.Show{
 							When: func() bool { return len(mcpClients()) == 0 },
 							Then: func(cx *core.Scope) core.Node {
-								return ui.FormRow{
+								return motion.FormRow{
 									TitleFunc:  func() string { return locales.AccessMCPNone(cx) },
 									TitleStyle: core.Style{Color: colors.Muted()},
 								}
@@ -288,7 +288,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 								case p.ExpiresAt != nil:
 									detail += " · " + locales.AccessMCPExpires(cx, p.ExpiresAt.Local().Format("2006-01-02"))
 								}
-								return ui.FormRow{
+								return motion.FormRow{
 									TestID:  "access-mcp-client-" + p.ID,
 									Icon:    lucide.Plug,
 									Title:   p.Name,
@@ -296,8 +296,8 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 									Control: revokeButton(p.ID),
 								}
 							}),
-						settingItem(cx, app, "access.connect-mcp", ui.FormRow{
-							Control: ui.Button{
+						settingItem(cx, app, "access.connect-mcp", motion.FormRow{
+							Control: motion.Action{
 								TestID:   "access-mcp-connect",
 								TextFunc: func() string { return locales.AccessMCPConnect(cx) },
 								Icon:     lucide.Plug,
@@ -308,7 +308,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 						}),
 					},
 				},
-				ui.FormSection{
+				motion.FormSection{
 					TestID:    "access-invite",
 					TitleFunc: func() string { return locales.AccessInviteTitle(cx) },
 					Children: []core.Node{
@@ -318,7 +318,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 						core.Show{
 							When: func() bool { return created.Get() != nil },
 							Then: func(cx *core.Scope) core.Node {
-								return ui.FormRow{
+								return motion.FormRow{
 									TestID: "access-invite-link",
 									Icon:   lucide.Link,
 									TitleFunc: func() string {
@@ -335,7 +335,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 										}
 										return ""
 									},
-									Control: ui.Button{
+									Control: motion.Action{
 										TestID:   "access-copy-link",
 										TextFunc: func() string { return locales.AccessCopyLink(cx) },
 										Icon:     lucide.Copy,
@@ -351,8 +351,8 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 								}
 							},
 						},
-						settingItem(cx, app, "access.create-invite", ui.FormRow{
-							Control: ui.Button{
+						settingItem(cx, app, "access.create-invite", motion.FormRow{
+							Control: motion.Action{
 								TestID:   "access-create-invite",
 								TextFunc: func() string { return locales.AccessCreateInvite(cx) },
 								Icon:     lucide.KeyRound,
@@ -367,7 +367,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 				core.Show{
 					When: func() bool { return len(invites.Get()) > 0 },
 					Then: func(cx *core.Scope) core.Node {
-						return ui.FormSection{
+						return motion.FormSection{
 							TestID:    "access-pending",
 							TitleFunc: func() string { return locales.AccessPendingTitle(cx) },
 							Children: []core.Node{
@@ -378,7 +378,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 										if title == "" {
 											title = inv.ID
 										}
-										return ui.FormRow{
+										return motion.FormRow{
 											Title:  title,
 											Detail: presetLabel(inv.Permissions) + " · " + locales.AccessInviteExpires(cx, inv.ExpiresAt.Local().Format("15:04")),
 											Control: motion.IconButton{

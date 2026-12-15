@@ -2,7 +2,6 @@ package modals
 
 import (
 	"fmt"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"slices"
 	"strings"
 
@@ -11,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
@@ -173,7 +173,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "new-bot-dialog",
 		Open:      app.Bots.NewBotOpen.Get,
 		TitleFunc: func() string { return locales.BotsNewBot(cx) },
@@ -204,7 +204,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 							core.Show{
 								When: func() bool { return len(app.Providers.Get()) > 0 },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Select[string]{
+									return motion.Select[string]{
 										TestID:   "new-bot-provider",
 										Value:    providerVal.Get,
 										OnChange: providerVal.Set,
@@ -296,7 +296,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 																			core.View{
 																				Style: core.Style{FlexShrink: core.NoShrink},
 																				Children: []core.Node{
-																					ui.Button{
+																					motion.Action{
 																						TestID:   "bot-template-use-" + tpl.ID,
 																						TextFunc: func() string { return locales.BotsTemplateUse(cx) },
 																						Variant:  ui.ButtonPrimary,
@@ -397,7 +397,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Style: core.Style{Gap: 4},
 										Children: []core.Node{
 											fieldLabel(func() string { return locales.BotsPermissionMode(cx) }),
-											ui.Select[string]{
+											motion.Select[string]{
 												TestID:   "new-bot-permission",
 												Value:    permVal.Get,
 												OnChange: permVal.Set,
@@ -415,13 +415,13 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 									core.View{
 										Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
 										Children: []core.Node{
-											ui.Button{
+											motion.Action{
 												TextFunc: func() string { return locales.ActionCancel(cx) },
 												Variant:  ui.ButtonGhost,
 												Size:     ui.SizeSmall,
 												OnPress:  func() { app.Bots.NewBotOpen.Set(false) },
 											},
-											ui.Button{
+											motion.Action{
 												TestID:   "new-bot-create-submit",
 												TextFunc: func() string { return locales.BotsNewBot(cx) },
 												Variant:  ui.ButtonPrimary,
@@ -485,7 +485,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 													core.View{
 														Style: core.Style{FlexShrink: core.NoShrink},
 														Children: []core.Node{
-															ui.Button{
+															motion.Action{
 																TestID:   "bot-import-scan-btn",
 																TextFunc: func() string { return locales.BotsImportScan(cx) },
 																Variant:  ui.ButtonSecondary,
@@ -536,7 +536,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 													core.View{
 														Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
 														Children: []core.Node{
-															ui.Button{
+															motion.Action{
 																TestID:   "bot-import-apply-btn",
 																TextFunc: func() string { return locales.BotsImportApply(cx) },
 																Variant:  ui.ButtonPrimary,
@@ -603,7 +603,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return opts
 	}
 
-	return ui.Dialog{
+	return motion.Dialog{
 		TestID:    "new-bot-group-dialog",
 		Open:      app.Bots.NewBotGroupOpen.Get,
 		TitleFunc: func() string { return locales.BotsGroupCreateTitle(cx) },
@@ -665,7 +665,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
 										StyleFunc:   ui.Colored(colors.Muted),
 									},
-									ui.Select[string]{
+									motion.Select[string]{
 										TestID: "new-bot-group-routing",
 										Value:  routingVal.Get,
 										OptionsFunc: func() []ui.Option[string] {
@@ -693,7 +693,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 												Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
 												StyleFunc:   ui.Colored(colors.Muted),
 											},
-											ui.Select[string]{
+											motion.Select[string]{
 												TestID:      "new-bot-group-lead",
 												Value:       leadVal.Get,
 												OptionsFunc: leadOptions,
@@ -786,13 +786,13 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
 						Children: []core.Node{
-							ui.Button{
+							motion.Action{
 								TextFunc: func() string { return locales.ActionCancel(cx) },
 								Variant:  ui.ButtonGhost,
 								Size:     ui.SizeSmall,
 								OnPress:  func() { app.Bots.NewBotGroupOpen.Set(false) },
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "new-bot-group-submit",
 								TextFunc: func() string { return locales.BotsNewGroup(cx) },
 								Variant:  ui.ButtonPrimary,

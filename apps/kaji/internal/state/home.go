@@ -26,7 +26,7 @@ func MigrateActiveNav(raw string) (NavSection, func(*AppState)) {
 	switch nav := NavSection(raw); nav {
 	case NavHome, NavBots:
 		return NavHome, nil
-	case NavWorkspace, NavFleet, NavBotHub, NavProjects, NavAutomations, NavSettings:
+	case NavWorkspace, NavStudio, NavFleet, NavBotHub, NavProjects, NavAutomations, NavSettings:
 		return nav, nil
 	case NavPlugins:
 		return NavSettings, func(s *AppState) { s.SettingsSection.Set(SettingsPlugins) }
@@ -79,6 +79,23 @@ func (s *AppState) LeaveSettings() {
 		nav = NavHome
 	}
 	s.ActiveNav.Set(nav)
+}
+
+// Home already lists tasks. Pinning a second list there is independent of the workspace sidebar and the phone's Spaces tab.
+func (s *AppState) DesktopTasksShown() bool {
+	return s.SidebarOpen.Get() && (!s.HomeShown() || s.Home.pinTasks.Get())
+}
+
+func (s *AppState) ToggleTasks() {
+	if !s.CompactLayout.GetUntracked() && core.Untracked(s.Scope, s.HomeShown) {
+		open := !core.Untracked(s.Scope, s.DesktopTasksShown)
+		_ = s.Home.pinTasks.Set(open)
+		if open {
+			s.SidebarOpen.Set(true)
+		}
+		return
+	}
+	s.SidebarOpen.Update(func(was bool) bool { return !was })
 }
 
 // HomeShown reports whether the window shows Home (tracked): Home itself, or the workspace view while no workspace is selected, which Home stands in for.
@@ -376,6 +393,7 @@ type HomeState struct {
 	Filter *core.Signal[string]
 	// HostFilter is the one host whose workspaces Home, the command center's Needs you and the Dock badge rank: "" for all hosts, the active host's ID for it alone, a remote host's for that one. A host that is gone counts as all.
 	HostFilter *core.Persisted[string]
+	pinTasks   *core.Persisted[bool]
 	// ranking is the ranking of the hosts HostFilter keeps (tracked).
 	ranking *core.Memo[[]RankedWorkspace]
 
@@ -408,6 +426,7 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		SnoozeMenu:     core.NewSignal(cx, ""),
 		Filter:         core.NewSignal(cx, ""),
 		HostFilter:     core.NewPersisted(cx, "kaji.home.hostFilter", "", core.PersistOptions{}),
+		pinTasks:       core.NewPersisted(cx, "kaji.home.pinTasks", false, core.PersistOptions{}),
 		FocusDispatch:  core.NewSignal(cx, false),
 		FocusList:      core.NewSignal(cx, false),
 		FocusReply:     core.NewSignal(cx, false),
@@ -663,6 +682,12 @@ func (h *HomeState) selectedUntracked() (r HomeRow, ok bool) {
 func (h *HomeState) IsSelected(key string) bool {
 	r, ok := h.Selected()
 	return ok && r.Key == key
+}
+
+// Inspecting reports an explicit choice. The fallback cursor for keyboard shortcuts must not open the first task on arrival.
+func (h *HomeState) Inspecting() bool {
+	r, ok := h.Selected()
+	return ok && r.Key == h.selected.Get()
 }
 
 // Select selects row key.

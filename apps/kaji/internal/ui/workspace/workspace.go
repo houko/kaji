@@ -20,14 +20,57 @@ import (
 
 // View renders the main Workspace surface: the adaptive desktop header or the mobile header, one status bar, the optional workspace tab row, the pane with an optional side-by-side split and the toggleable Explorer (right sidebar on desktop, bottom sheet on mobile), and the composer dock under them.
 type View struct {
-	App           *state.AppState
-	IsCompact     func() bool
-	ExplorerSheet func() bool
+	App              *state.AppState
+	IsCompact        func() bool
+	ExplorerSheet    func() bool
+	Details, Message func() bool
+}
+
+var radioSheet = core.NewKey[func() bool]("kaji.radioSheet", func() bool { return false })
+var toolDetails = core.NewKey[func() bool]("kaji.toolDetails", func() bool { return true })
+
+// Keep the controls mounted while the instrument is closed. The editor and terminal retain their own focus and state.
+func equipment(cx *core.Scope, kind state.PaneKind, open func() bool, toggle func(), controls core.View) core.Node {
+	_, title := shellkit.PaneMeta(cx, kind)
+	id := "equipment-" + string(kind)
+	colors := ui.ColorsOf(cx)
+	controls.TestID = id + "-actions"
+	controls.Style.Borders = core.Edges{}
+	controls.Style.CornerRadius = 14
+	controls.StyleFunc = func() core.Style {
+		if !open() {
+			return core.Style{Display: core.DisplayNone}
+		}
+		return core.Style{Gradients: []core.Gradient{core.LinearGradient(95, ui.Alpha(colors.Accent(), .13), ui.Alpha(colors.Inset(), .82))}}
+	}
+	return core.View{Style: core.Style{FlexShrink: core.NoShrink, MinWidth: core.Pt(0)}, Children: []core.Node{
+		core.Show{When: func() bool { return !toolDetails.Use(cx)() && !radioSheet.Use(cx)() }, Then: func(cx *core.Scope) core.Node {
+			return motion.Button{TestID: id, LabelFunc: title, Expanded: open, OnPress: func(core.PressEvent) { toggle() }, Style: core.Style{Direction: core.Row, AlignSelf: core.AlignCenter, AlignItems: core.AlignCenter, Gap: 9, Padding: core.Symmetric(1, 16), CornerRadius: 25, Hover: &core.Style{Background: core.RGBA(0x57e5c9, .16)}}, Children: []core.Node{
+				motion.Miniature("pane-"+string(kind), 46, 42),
+				ui.Textf(title, 15, ui.Semibold, colors.Accent),
+				ui.IconOf(func() *core.SVG {
+					if open() {
+						return lucide.ChevronUp()
+					}
+					return lucide.ChevronDown()
+				}, 16, colors.Accent),
+			}}
+		}},
+		controls,
+	}}
+}
+
+func instrumentState(cx *core.Scope) (func() bool, func()) {
+	details := toolDetails.Use(cx)
+	expanded := core.NewSignal(cx, false)
+	return func() bool { return details() || expanded.Get() }, func() { expanded.Update(func(old bool) bool { return !old }) }
 }
 
 func (v View) Render(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	app := v.App
+	details := func() bool { return v.Details == nil || v.Details() }
+
 	explorerSheet := v.ExplorerSheet
 	if explorerSheet == nil {
 		explorerSheet = v.IsCompact
@@ -92,6 +135,19 @@ func (v View) Render(cx *core.Scope) core.Node {
 	// sheetUnder is the pane a phone keeps in the main view while the active pane shows over it as a full-screen sheet; "" while no sheet shows. The active pane stays the one on screen, so Review in a sheet counts as Review shown.
 	sheetUnder := core.NewSignal(cx, state.PaneKind(""))
 	sheetShown := func() bool { return v.IsCompact() && sheetUnder.Get() != "" }
+	radioOpen := core.NewSignal(cx, false)
+	radioSheet.Provide(cx, sheetShown)
+	toolDetails.Provide(cx, func() bool {
+		if sheetShown() {
+			return radioOpen.Get()
+		}
+		return details()
+	})
+	cx.Effect(func() {
+		if !sheetShown() {
+			radioOpen.Set(false)
+		}
+	})
 	mainPane := core.NewMemo(cx, func() state.PaneKind {
 		if sheetShown() {
 			return sheetUnder.Get()
@@ -155,7 +211,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 					core.Show{
 						When: v.IsCompact,
 						Then: func(cx *core.Scope) core.Node { return mobileHeader(cx, app, paneMeta, openSheet) },
-						Else: func(cx *core.Scope) core.Node { return desktopHeader(cx, app) },
+						Else: func(cx *core.Scope) core.Node {
+							return core.Show{When: details, Then: func(cx *core.Scope) core.Node { return desktopHeader(cx, app) }}
+						},
 					},
 
 					// One status bar for the workspace's notices, the most pressing first.
@@ -163,7 +221,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 
 					// Multi-Workspace Tab Strip (desktop, when the setting shows it and 2+ workspaces are open)
 					core.Show{
-						When: func() bool { return len(workspaceTabs.Get()) > 1 },
+						When: func() bool { return details() && len(workspaceTabs.Get()) > 1 },
 						Then: func(cx *core.Scope) core.Node {
 							return core.Scroll{
 								Horizontal: true,
@@ -235,7 +293,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 													return tabContextMenu(cx, chip, "ws-tab-menu-"+wsID,
 														func() { app.CloseWorkspaceTab(wsID) },
 														func(side string) { app.Shell.CloseWorkspaceTabs(app.Shell.WorkspaceTabsBeside(wsID, side)) },
-														ui.MenuItem{
+														motion.MenuItem{
 															TextFunc: func() string { return locales.ShellOpenInNewWindow(cx) },
 															Icon:     lucide.AppWindow,
 															Disabled: func() bool { return app.Shell.OpenWindowWithWS == nil },
@@ -245,7 +303,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 																}
 															},
 														},
-														ui.MenuItem{
+														motion.MenuItem{
 															TextFunc: func() string { return locales.ShellRename(cx) },
 															Icon:     lucide.Pencil,
 															OnSelect: func() { app.RenameWorkspaceID.Set(wsID) },
@@ -273,10 +331,10 @@ func (v View) Render(cx *core.Scope) core.Node {
 											MinSize: 220,
 											Style:   core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 											Children: []core.Node{
-												documentTabs(cx, app, v.IsCompact, conversation),
+												core.Show{When: details, Then: func(cx *core.Scope) core.Node { return documentTabs(cx, app, v.IsCompact, conversation) }},
 												splitDropTarget(cx, app, mainPane.Get, paneSwitch(mainPane.Get, renderPane)),
 												// The attention slot, the tray and the composer stay under whichever pane shows; a phone's pane sheet takes the slot along, and a phone shows Ship over the composer while there is something to deliver, unless the PR pane carries it.
-												ComposerDock(cx, app, conv,
+												ComposerDock(cx, app, conv, func() bool { return mainPane.Get() == state.PaneChat || details() || v.Message == nil || v.Message() },
 													func() bool { return !sheetShown() },
 													func() bool {
 														return v.IsCompact() && !sheetShown() && mainPane.Get() != state.PaneGit && app.Ship.ShownOnPhone()
@@ -320,7 +378,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 								},
 							},
 						}),
-						core.Show{When: func() bool { return !v.IsCompact() }, Then: func(cx *core.Scope) core.Node { return explorer.ToolStripe(cx, app) }},
+						core.Show{When: func() bool { return !v.IsCompact() && (details() || app.ExplorerOpen.Get()) }, Then: func(cx *core.Scope) core.Node { return explorer.ToolStripe(cx, app) }},
 					}},
 
 					// Keep each sheet mounted while it animates out. NSGo mounts the content only while the sheet is visible.
@@ -329,12 +387,12 @@ func (v View) Render(cx *core.Scope) core.Node {
 						Then: func(cx *core.Scope) core.Node {
 							return core.Group{
 								sideChatSheet(cx, app),
-								paneSheet(cx, app, sheetShown, renderPane, paneMeta, closeSheet),
+								paneSheet(cx, app, sheetShown, radioOpen, renderPane, paneMeta, closeSheet),
 							}
 						},
 					},
 					core.Show{When: explorerSheet, Then: func(cx *core.Scope) core.Node {
-						return ui.Sheet{
+						return motion.Sheet{
 							TestID:       "compact-explorer-sheet",
 							Open:         app.ExplorerOpen.Get,
 							CloseOnSwipe: true,
@@ -401,7 +459,7 @@ func welcomeHero(cx *core.Scope, app *state.AppState, isCompact func() bool) cor
 								Tooltip:   shortcuts.Tooltip(cx, app, "sidebar.toggle.left"),
 								OnPress:   func() { app.SidebarOpen.Set(true) },
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "welcome-pair-host",
 								TextFunc: func() string { return locales.HostPair(cx) },
 								Icon:     lucide.QrCode,
@@ -437,14 +495,14 @@ func welcomeHero(cx *core.Scope, app *state.AppState, isCompact func() bool) cor
 					core.View{
 						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 10, Margin: core.Edges{Top: 8}},
 						Children: []core.Node{
-							ui.Button{
+							motion.Action{
 								TestID:   "welcome-open-project",
 								TextFunc: func() string { return locales.WelcomeGetStarted(cx) },
 								Icon:     lucide.FolderOpen,
 								Variant:  ui.ButtonPrimary,
 								OnPress:  func() { app.NewWorkspaceOpen.Set(true) },
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "welcome-start-demo",
 								TextFunc: func() string { return locales.WelcomeStartDemo(cx) },
 								Icon:     lucide.Sparkles,
@@ -462,10 +520,10 @@ func welcomeHero(cx *core.Scope, app *state.AppState, isCompact func() bool) cor
 // tabContextMenu wraps a tab in Paseo's tab menu: close, close others, close to the left and to the right (workspace-tabs/close/internal/bulk.ts), plus any extra items.
 func tabContextMenu(cx *core.Scope, trigger core.Node, testID string, closeTab func(), closeSide func(side string), extra ...core.Node) core.Node {
 	items := []core.Node{
-		ui.MenuItem{TestID: testID + "-close", TextFunc: func() string { return locales.ShellCloseTab(cx) }, Icon: lucide.X, OnSelect: closeTab},
-		ui.MenuItem{TestID: testID + "-close-others", TextFunc: func() string { return locales.ShellCloseOthers(cx) }, OnSelect: func() { closeSide("others") }},
-		ui.MenuItem{TestID: testID + "-close-left", TextFunc: func() string { return locales.ShellCloseLeft(cx) }, Icon: lucide.ArrowLeftToLine, OnSelect: func() { closeSide("left") }},
-		ui.MenuItem{TestID: testID + "-close-right", TextFunc: func() string { return locales.ShellCloseRight(cx) }, Icon: lucide.ArrowRightToLine, OnSelect: func() { closeSide("right") }},
+		motion.MenuItem{TestID: testID + "-close", TextFunc: func() string { return locales.ShellCloseTab(cx) }, Icon: lucide.X, OnSelect: closeTab},
+		motion.MenuItem{TestID: testID + "-close-others", TextFunc: func() string { return locales.ShellCloseOthers(cx) }, OnSelect: func() { closeSide("others") }},
+		motion.MenuItem{TestID: testID + "-close-left", TextFunc: func() string { return locales.ShellCloseLeft(cx) }, Icon: lucide.ArrowLeftToLine, OnSelect: func() { closeSide("left") }},
+		motion.MenuItem{TestID: testID + "-close-right", TextFunc: func() string { return locales.ShellCloseRight(cx) }, Icon: lucide.ArrowRightToLine, OnSelect: func() { closeSide("right") }},
 	}
 	return ui.ContextMenu{Trigger: trigger, Children: append(items, extra...)}
 }

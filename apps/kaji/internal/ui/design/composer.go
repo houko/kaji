@@ -1,7 +1,6 @@
 package design
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -9,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/design"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
@@ -67,7 +67,7 @@ func compose(cx *core.Scope, app *state.AppState, d *state.DesignDraft, source s
 					}),
 					core.View{Style: core.Style{FlexGrow: 1}},
 					core.Show{When: func() bool { return source != "" && wide.Get() }, Then: func(cx *core.Scope) core.Node { return agentIdentity(cx, app) }},
-					ui.Button{TestID: "design-submit", Icon: lucide.ArrowUp, Style: core.Style{CornerRadius: 10, Height: core.Pt(34)},
+					motion.Action{TestID: "design-submit", Icon: lucide.ArrowUp, Style: core.Style{CornerRadius: 10, Height: core.Pt(34)},
 						TextFunc: func() string {
 							if source != "" {
 								return locales.DesignRevise(cx)
@@ -109,7 +109,7 @@ func formats(cx *core.Scope, d *state.DesignDraft, compact bool) core.Node {
 }
 
 func styleSelector(cx *core.Scope, d *state.DesignDraft) core.Node {
-	return ui.Select[string]{TestID: "design-style", LabelFunc: func() string { return locales.DesignStyle(cx) }, Value: d.Style.Get, OnChange: d.Style.Set,
+	return motion.Select[string]{TestID: "design-style", LabelFunc: func() string { return locales.DesignStyle(cx) }, Value: d.Style.Get, OnChange: d.Style.Set,
 		OptionsFunc: func() []ui.Option[string] {
 			return []ui.Option[string]{
 				{Label: locales.DesignKeep(cx), Value: ""}, {Label: "Minimal", Value: "Minimal"}, {Label: "Bento", Value: "Bento"}, {Label: "Neon", Value: "Neon"},

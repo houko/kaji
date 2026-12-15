@@ -2,10 +2,11 @@ package workspace
 
 import (
 	"context"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 
 	basediff "github.com/nsgo-dev/nsgo/base/diff"
 	"github.com/nsgo-dev/nsgo/core"
@@ -189,12 +190,13 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 		}()
 	}
 
+	instrumentOpen, toggleInstrument := instrumentState(cx)
 	return core.View{
 		TestID: "pane-diff",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			// Diff toolbar
-			core.View{
+			equipment(cx, state.PaneDiff, instrumentOpen, toggleInstrument, core.View{
 				Style: core.Style{
 					Direction:      core.Row,
 					AlignItems:     core.AlignCenter,
@@ -213,7 +215,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						Children: []core.Node{
 							diffScopeSelect(cx, app, refreshDiff),
-							ui.Checkbox{
+							motion.Checkbox{
 								TestID:  "diff-ignore-whitespace",
 								Checked: app.DiffIgnoreWhitespace.Get,
 								OnChange: func(v bool) {
@@ -222,13 +224,13 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 								},
 								TextFunc: func() string { return locales.DiffIgnoreWhitespace(cx) },
 							},
-							ui.Checkbox{
+							motion.Checkbox{
 								TestID:   "diff-hide-tests",
 								Checked:  app.DiffReview.HideTests.Get,
 								OnChange: func(v bool) { _ = app.DiffReview.HideTests.Set(v) },
 								TextFunc: func() string { return locales.DiffHideTests(cx) },
 							},
-							ui.Button{
+							motion.Action{
 								TestID: "diff-toggle-unified",
 								TextFunc: func() string {
 									if app.DiffUnified.Get() {
@@ -248,7 +250,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 						// Shrinkable like the row above, so the actions wrap inside a narrow pane instead of running past its edge.
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						Children: []core.Node{
-							ui.Button{
+							motion.Action{
 								TestID:   "diff-stage-all",
 								TextFunc: func() string { return locales.DiffStageAll(cx) },
 								Variant:  ui.ButtonOutline,
@@ -261,7 +263,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 									runGitOp(func(ctx context.Context, cwd string) error { return cl.StageFiles(ctx, cwd, nil) }, locales.DiffStageAll(cx))
 								},
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "diff-unstage-all",
 								TextFunc: func() string { return locales.DiffUnstageAll(cx) },
 								Variant:  ui.ButtonOutline,
@@ -274,7 +276,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 									runGitOp(func(ctx context.Context, cwd string) error { return cl.UnstageFiles(ctx, cwd, nil) }, locales.DiffUnstageAll(cx))
 								},
 							},
-							ui.Button{
+							motion.Action{
 								TestID:   "btn-diff-add-comment",
 								TextFunc: func() string { return locales.DiffReviewComment(cx) },
 								Icon:     lucide.MessageSquarePlus,
@@ -293,8 +295,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				},
-			},
-
+			}),
 			diffSharedWorktreeHint(cx, app),
 
 			// Changed file tree + stacked diffs, with the comment column beside them, or under them in a narrow pane
@@ -356,14 +357,14 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 														},
 													},
 													ui.Text(cx.KeyLabel("mod+enter"), 11, ui.Regular, colors.Faint),
-													ui.Button{
+													motion.Action{
 														TestID:   "diff-comment-save",
 														TextFunc: func() string { return locales.ActionSave(cx) },
 														Variant:  ui.ButtonPrimary,
 														Size:     ui.SizeSmall,
 														OnPress:  saveNote,
 													},
-													ui.Button{
+													motion.Action{
 														TextFunc: func() string { return locales.ActionCancel(cx) },
 														Variant:  ui.ButtonGhost,
 														Size:     ui.SizeSmall,
@@ -385,6 +386,9 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 					},
 					core.View{
 						StyleFunc: func() core.Style {
+							if !instrumentOpen() && len(app.ReviewNotes.Listed()) == 0 && app.ReviewNotes.PR() == nil && app.ReviewNotes.Filter.Get() == state.ReviewCommentsAll {
+								return core.Style{Display: core.DisplayNone}
+							}
 							if columnBeside() {
 								return core.Style{Width: core.Pt(reviewCommentColumnWidth), FlexShrink: core.NoShrink, MinHeight: core.Pt(0), Borders: core.Edges{Left: 1}, BorderColors: core.EdgeColors{Left: colors.Line()}}
 							}

@@ -12,6 +12,13 @@ import (
 // SelectSettingsSection follows the same disclosure and selection steps on desktop and phone.
 func SelectSettingsSection(app *nsgotest.App, id string) {
 	row := "id:settings-nav-" + id
+	press := func(target string) {
+		// Stars are absolute buttons on a fixed chart. Strip entries and phone rows can scroll.
+		if !app.Exists("id:relay-chart >> " + target) {
+			app.ScrollIntoView(target)
+		}
+		app.Press(target)
+	}
 	for _, sec := range state.SettingsSections {
 		if sec.ID != id || sec.Group == "" || sec.Group == state.SettingsGroupGeneral {
 			continue
@@ -19,14 +26,12 @@ func SelectSettingsSection(app *nsgotest.App, id string) {
 		group := "id:settings-group-" + string(sec.Group)
 		app.WaitFor(group, 5*time.Second)
 		if len(app.QueryMounted(row)) == 0 {
-			app.ScrollIntoView(group)
-			app.Press(group)
+			press(group)
 		}
 		break
 	}
 	app.WaitFor(row, 5*time.Second)
-	app.ScrollIntoView(row)
-	app.Press(row)
+	press(row)
 }
 
 // OpenSettingsSection goes to Settings from the sidebar and shows the section with the id (state.SettingsSections).

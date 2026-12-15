@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 	"strings"
 
@@ -10,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -54,7 +54,7 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 	open := core.NewSignal(cx, false)
 	empty := func() bool { return strings.TrimSpace(app.ComposerDraft.Get()) == "" }
 	key := func(id string) string { return app.Shell.ShortcutCombo(id) }
-	return ui.Menu{
+	return motion.Menu{
 		TestID:       "composer-send-options",
 		LabelFunc:    func() string { return locales.ComposerSendOptions(cx) },
 		Open:         open.Get,
@@ -69,7 +69,7 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 		Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				if app.SelectedAgentID.Get() == "" {
-					return ui.MenuItem{
+					return motion.MenuItem{
 						TestID:   "composer-send-background",
 						Icon:     lucide.Layers,
 						TextFunc: func() string { return locales.ComposerSendBackground(cx) },
@@ -81,7 +81,7 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					}
 				}
-				return ui.MenuItem{
+				return motion.MenuItem{
 					TestID:   "composer-send-and-new",
 					Icon:     lucide.SquarePen,
 					TextFunc: func() string { return locales.ComposerSendAndNew(cx) },
@@ -96,7 +96,7 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 			core.Show{
 				When: app.SelectedAgentRunning,
 				Then: func(cx *core.Scope) core.Node {
-					return ui.MenuItem{
+					return motion.MenuItem{
 						TestID:   "composer-send-steer",
 						Icon:     lucide.Navigation,
 						TextFunc: func() string { return locales.ComposerSendSteer(cx) },
@@ -109,7 +109,7 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 					}
 				},
 			},
-			ui.MenuItem{
+			motion.MenuItem{
 				TestID:   "composer-stash-prompt",
 				Icon:     lucide.Archive,
 				TextFunc: func() string { return locales.ComposerStash(cx) },
@@ -123,7 +123,7 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 			composerStashItems(cx, app, func() { open.Set(false) }),
 			composerPromptItems(cx, app, func() { open.Set(false) }),
 			ui.MenuSeparator{},
-			ui.MenuItem{
+			motion.MenuItem{
 				TestID:   "composer-send-more",
 				Icon:     lucide.Ellipsis,
 				TextFunc: func() string { return locales.ComposerSendMore(cx) },
@@ -146,7 +146,7 @@ func composerStashItems(cx *core.Scope, app *state.AppState, closeMenu func()) c
 				ui.MenuLabel{Text: locales.ComposerStashList(cx)},
 				core.Each(app.Chat.StashEntries, func(e state.PromptStashEntry) string { return e.ID },
 					func(cx *core.Scope, item func() state.PromptStashEntry, index func() int) core.Node {
-						return ui.MenuItem{
+						return motion.MenuItem{
 							TestID: "composer-stash-entry-" + strconv.Itoa(index()),
 							Icon:   lucide.ArchiveRestore,
 							TextFunc: func() string {
@@ -213,7 +213,7 @@ func quoteSelectionButton(cx *core.Scope, app *state.AppState, agentID func() st
 					return core.Style{Top: core.Pt(top), Left: core.Pt(b.Origin.X)}
 				},
 				Children: []core.Node{
-					ui.Button{
+					motion.Action{
 						TestID:   "quote-selection",
 						TextFunc: func() string { return locales.ComposerQuote(cx) },
 						Icon:     lucide.TextQuote,
