@@ -58,6 +58,8 @@ type world struct {
 	room                      string
 	pending                   int
 	keys                      *input.Actions
+	// signs are the office room signs as drawn last frame, nearest last, for taps.
+	signs []signHit
 	// In the office the player walks the corridors between rooms; travel is a trip a tab started.
 	office, travel bool
 	arrive         func(room string)
@@ -178,6 +180,23 @@ func (w *world) visit(room string) {
 	w.pending = -1
 	w.travel = true
 	w.routeTo(r, r.at(r.Inside))
+}
+
+// walkInto walks along the corridors into a room whose sign was tapped. Unlike visit it does not make the room current up front: entering it does, through arrive, exactly as walking in by hand would.
+func (w *world) walkInto(room string) {
+	r, ok := layoutRoom(room)
+	if !ok {
+		return
+	}
+	w.pending = -1
+	w.travel = false
+	w.routeTo(r, r.at(r.Inside))
+}
+
+// signHit is a drawn room sign's screen rectangle.
+type signHit struct {
+	room           string
+	x0, y0, x1, y1 float32
 }
 
 func (w *world) arrived() {
@@ -459,6 +478,14 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 	}
 	if width <= 0 || height <= 0 || f.Menu {
 		return
+	}
+	if w.office {
+		for i := len(w.signs) - 1; i >= 0; i-- {
+			if s := w.signs[i]; x >= s.x0 && x <= s.x1 && y >= s.y0 && y <= s.y1 {
+				w.walkInto(s.room)
+				return
+			}
+		}
 	}
 	cam := w.camera(width / height)
 	if f.Star {

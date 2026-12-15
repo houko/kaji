@@ -255,6 +255,7 @@ func nearbyRoom(f Floor, player vec, reach float32) string {
 
 // officeLabels draws the office floor's signs and name tags in place of the single-room name tags. It reports whether it drew them.
 func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height float32, f Floor) bool {
+	w.signs = w.signs[:0]
 	if !f.Office || f.Crews == nil {
 		return false
 	}
@@ -277,7 +278,9 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 	sort.SliceStable(signs, func(i, j int) bool { return signs[i].depth > signs[j].depth })
 	small := w.zoomStep() >= 2
 	for _, s := range signs {
-		w.drawSign(d, s.pt.X, s.pt.Y, s.c, small)
+		left, top, sw, sh := w.drawSign(d, s.pt.X, s.pt.Y, s.c, small)
+		// A few pixels of slack around the capsule make it easier to hit.
+		w.signs = append(w.signs, signHit{room: s.c.Room, x0: left - 4, y0: top - 4, x1: left + sw + 4, y1: top + sh + 4})
 	}
 	var tags []tag
 	if r, ok := layoutRoom(f.Room); ok {
@@ -351,8 +354,8 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 	return true
 }
 
-// drawSign draws a room's capsule sign with its bottom centre at (x, y): status dot, icon, room name and headcount.
-func (w *world) drawSign(d *core.Drawing, x, y float32, c Crew, small bool) {
+// drawSign draws a room's capsule sign with its bottom centre at (x, y): status dot, icon, room name and headcount. It returns the capsule's left, top, width and height.
+func (w *world) drawSign(d *core.Drawing, x, y float32, c Crew, small bool) (float32, float32, float32, float32) {
 	size, iconSize, h := float32(13), float32(14), float32(26)
 	if small {
 		size, iconSize, h = 11, 12, 22
@@ -385,6 +388,7 @@ func (w *world) drawSign(d *core.Drawing, x, y float32, c Crew, small bool) {
 	tx := ix + iconSize + 6
 	d.SetFillColor(text).FillText(c.Title, tx, cy+size*.36, font)
 	d.SetFillColor(core.RGBA(0xffffff, .62)).FillText(count, tx+tw+9, cy+size*.34, countFont)
+	return left, top, width, h
 }
 
 // tag is a person's name capsule laid out on screen: (x, y) is the text baseline centre and w the capsule width.
