@@ -309,6 +309,8 @@ func AcceptModals(t *testing.T) {
 	app.Settle()
 	app.Screenshot("accept-modals/17-add-project-folder-error")
 	app.Press("id:add-project-tab-clone")
+	app.WaitFor("id:add-project-repo", 3*time.Second)
+	app.Settle()
 	app.Press("id:add-project-submit")
 	app.Settle()
 	app.WaitFor("id:add-project-dialog >> text:Enter a repository", 3*time.Second)

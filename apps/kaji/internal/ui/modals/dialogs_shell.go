@@ -239,7 +239,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 	tab := func(id string, build func(cx *core.Scope) core.Node) core.Node {
-		return motion.Reveal{When: func() bool { return sh.AddProjectTab.Get() == id }, Then: build}
+		return core.Show{When: func() bool { return sh.AddProjectTab.Get() == id }, Then: build}
 	}
 
 	return motion.Dialog{
@@ -277,7 +277,8 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 									shellkit.PathField(cx, app, folder, "add-project-path", func() string { return locales.ShellFolderPlaceholder(cx) })),
 								ui.Textf(func() string { return locales.ShellSuggested(cx) }, 12.5, ui.Medium, colors.Text),
 								core.Scroll{TestID: "add-project-suggestions", StyleFunc: func() core.Style {
-									return core.Style{MaxHeight: core.Pt(min(304, max(72, cx.Env().Window().Height-420))), MinHeight: core.Pt(0)}
+									// Keep the centered dialog steady as provider history arrives.
+									return core.Style{Height: core.Pt(min(208, max(72, cx.Env().Window().Height-420))), MinHeight: core.Pt(0)}
 								}, Children: []core.Node{shellkit.SuggestionList(cx, app, func() { sh.AddProjectOpen.Set(false); app.OpenProjects(state.ProjectsTabList) })}},
 							},
 						}
