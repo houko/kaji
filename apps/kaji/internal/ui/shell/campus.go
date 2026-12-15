@@ -398,7 +398,7 @@ func (j *journey) world(cx *core.Scope, journal func(*core.Scope) core.Node) cor
 				if w := j.guideWidth(); w > 0 {
 					return core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Bottom: core.Pt(0), Width: core.Pt(w), Overflow: core.Hidden}
 				}
-				return core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Height: core.Pt(j.bannerHeight() - 4), CornerRadius: 12, Overflow: core.Hidden}
+				return core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Height: core.Pt(j.bannerHeight() + cx.Env().TitleBar().Top - 4), CornerRadius: 12, Overflow: core.Hidden}
 			}
 			return core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)}
 		}, Children: []core.Node{core.Show{When: j.explored.Get, Then: func(cx *core.Scope) core.Node {

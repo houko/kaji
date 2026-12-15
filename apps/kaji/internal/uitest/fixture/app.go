@@ -45,7 +45,7 @@ func ExpireToasts(app *nsgotest.App) {
 	app.Advance(6 * time.Second)
 }
 
-// EnglishStorage starts the app with entries in its storage and English as its language, so tests read the same words headless and under -target. Kaji forces its locale from kaji.language and follows the system's only while that is unset, which under -target macos is the build machine's. Storage replaces the whole store, so a test that seeds other entries passes them here.
+// EnglishStorage explicitly selects English for tests. A missing preference defaults to Simplified Chinese and an empty value follows the system. Storage replaces the whole store, so a test that seeds other entries passes them here.
 func EnglishStorage(entries map[string]string) nsgotest.Option {
 	// Tool scenarios pin the task list explicitly. Campus uses fresh storage and JournalReturn checks an unpinned tool launch.
 	seed := map[string]string{"kaji.language": `{"version":0,"value":"en"}`, "kaji.campus.startInTools": `{"version":0,"value":true}`, "kaji.home.pinTasks": `{"version":0,"value":true}`}

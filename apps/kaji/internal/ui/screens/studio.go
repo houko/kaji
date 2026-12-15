@@ -455,14 +455,16 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	return core.View{TestID: "studio-surface", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Overflow: core.Hidden, Background: colors.Background()}, Children: []core.Node{
 		core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Overflow: core.Hidden}, Children: []core.Node{
 			studio.View(cx, floor, open),
-			core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(15), Left: core.Pt(12), Right: core.Pt(12), AlignItems: core.AlignCenter}, Children: []core.Node{
+			core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(12), Right: core.Pt(12), AlignItems: core.AlignCenter}, StyleFunc: func() core.Style {
+				return core.Style{Top: core.Pt(max(15, cx.Env().TitleBar().Top+4))}
+			}, Children: []core.Node{
 				core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(458), Direction: core.Row, Padding: core.All(5), Gap: 3, Background: glass, CornerRadius: 26}, Children: tabs},
 			}},
 			core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn}, Style: core.Style{Position: core.Absolute, Left: core.Pt(16), Gap: 6, Background: glass, CornerRadius: 17, Padding: core.Symmetric(10, 16)}, StyleFunc: func() core.Style {
 				if cx.Env().Window().Width < 970 {
 					return core.Style{Top: core.Pt(70)}
 				}
-				return core.Style{Top: core.Pt(15)}
+				return core.Style{Top: core.Pt(max(15, cx.Env().TitleBar().Top+4))}
 			}, Children: []core.Node{
 				core.View{Style: row, Children: []core.Node{ui.Icon(lucide.Crown, 18, gold), ui.Textf(func() string { return fmt.Sprintf("CEO   Lv.%d   ·   %d XP", 1+xp()/300, xp()) }, 13, ui.Medium, white)}},
 				core.View{Style: core.Style{Height: core.Pt(4), Background: core.RGBA(0xffffff, .26), CornerRadius: 2}, Children: []core.Node{core.View{StyleFunc: func() core.Style {

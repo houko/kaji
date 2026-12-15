@@ -45,7 +45,9 @@ func (j *journey) pendingReport(cx *core.Scope) core.Node {
 
 func (j *journey) hud(cx *core.Scope, room func() location, cast func() []visitor, talk func(int)) core.Node {
 	p := j.party
-	return core.View{TestID: "campus", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), PointerEvents: core.PointerEventsBoxNone, Overflow: core.Hidden}, Children: []core.Node{
+	return core.View{TestID: "campus", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), PointerEvents: core.PointerEventsBoxNone, Overflow: core.Hidden}, StyleFunc: func() core.Style {
+		return core.Style{Margin: core.Edges{Top: max(0, cx.Env().TitleBar().Top-12)}}
+	}, Children: []core.Node{
 		core.Show{When: p.atlas.Get, Then: j.atlas, Else: func(cx *core.Scope) core.Node {
 			return core.Show{When: func() bool { return j.speaking.Get() >= 0 }, Then: func(cx *core.Scope) core.Node { return j.dialogue(cx, cast) }, Else: func(cx *core.Scope) core.Node {
 				return core.View{TestID: "campus-map", Style: core.Style{FlexGrow: 1, PointerEvents: core.PointerEventsBoxNone}, Children: []core.Node{

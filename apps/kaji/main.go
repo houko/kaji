@@ -51,10 +51,10 @@ func main() {
 	if localbuild.Forward() {
 		return
 	}
-	nsgo.Run(appMain(Root), nsgo.WindowSize(1280, 820), nsgo.WindowMaximized(), nsgo.LaunchFiles(launchProjectPaths))
+	nsgo.Run(appMain(Root), nsgo.WindowSize(1280, 820), nsgo.WindowMaximized(), nsgo.WindowTitleBar(core.TitleBarHidden, 0), nsgo.LaunchFiles(launchProjectPaths))
 }
 
-// appMain opens the main window at the frame it had at the last quit, then shows view in it.
+// The saved regular frame is the restore target of the maximized main window.
 func appMain(view func(cx *core.Scope) core.Node) func(app *core.Scope) {
 	return func(app *core.Scope) {
 		desktop.SetMainWindowFrame(app, state.SavedWindowFrame(app))

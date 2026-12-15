@@ -145,7 +145,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	selectInitialWorkspace(cx, app, r.InitialWorkspaceID)
 	if !r.Secondary {
 		installNewWindow(cx, app)
-		restoreWindowState(cx, app)
+		rememberWindowFrame(cx, app)
 		showFirstRunSheets(cx, app, j.journal.Get)
 		installQuitGuard(cx, app)
 	}
@@ -427,7 +427,9 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	// Phone and tablet clients operate the host through their own console.
 	// Desk tools can be opened from the world and dismissed without stopping work.
 	journal := func(cx *core.Scope) core.Node {
-		return core.View{TestID: "campus-desk", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
+		return core.View{TestID: "campus-desk", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}, StyleFunc: func() core.Style {
+			return core.Style{Margin: core.Edges{Top: desktop.TitleBar(cx).Top}}
+		}, Children: []core.Node{
 			j.companion(cx), j.ribbon(cx, false),
 			core.Show{When: func() bool { return j.guideWidth() > 0 }, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(12), Top: core.Pt(26)}, StyleFunc: func() core.Style { return core.Style{Width: core.Pt(j.guideWidth() - 24)} }, Children: []core.Node{j.nextGuide(cx, "desk-quest")}}
@@ -464,7 +466,9 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		}}
 	}, Else: func(cx *core.Scope) core.Node {
 		return core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavStudio }, Then: func(cx *core.Scope) core.Node {
-			return core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{screens.StudioScreen(cx, app), core.View{Style: core.Style{Position: core.Absolute, Right: core.Pt(12), Top: core.Pt(15)}, Children: []core.Node{
+			return core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{screens.StudioScreen(cx, app), core.View{Style: core.Style{Position: core.Absolute, Right: core.Pt(12)}, StyleFunc: func() core.Style {
+				return core.Style{Top: core.Pt(max(15, desktop.TitleBar(cx).Top+4))}
+			}, Children: []core.Node{
 				badge("campus-leave-studio", lucide.Compass, func() string { return locales.CampusMap(cx) }, true, func() {
 					j.returning = true
 					app.ActiveNav.Set(state.NavHome)
@@ -503,9 +507,21 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		Children: []core.Node{dragdrop.Area{Children: []core.Node{
 			// Main screen content, under the notice that this computer is being controlled from another device.
 			core.View{
-				TestID:   "destination-host",
-				Style:    core.Style{Animated: destinationMotion, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
-				Children: []core.Node{screens.RemoteControlNotice(cx, app), mainContent},
+				TestID: "destination-host",
+				Style:  core.Style{Animated: destinationMotion, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
+				StyleFunc: func() core.Style {
+					if top := desktop.TitleBar(cx).Top; top > 0 && (isCompact.Get() || len(app.RemoteDesktop.ControlledBy()) > 0) {
+						return core.Style{Padding: core.Edges{Top: top}, Background: ocean}
+					}
+					return core.Style{}
+				},
+				Children: []core.Node{
+					screens.RemoteControlNotice(cx, app), mainContent,
+					// Keep the scene under the native controls and reserve just their height for dragging.
+					core.View{TestID: "window-drag", Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn}, StyleFunc: func() core.Style {
+						return core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Top: core.Pt(0), Height: core.Pt(desktop.TitleBar(cx).Top)}
+					}},
+				},
 			},
 
 			j.equipmentMenu(cx),

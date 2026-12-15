@@ -29,7 +29,7 @@ func installNewWindow(cx *core.Scope, app *state.AppState) {
 			key = "workspace:" + wsID
 		}
 		frame := desktop.Frame(cx)
-		desktop.OpenWindow(cx, desktop.WindowOptions{Title: title, Key: key, Width: frame.Width, Height: frame.Height}, func(wcx *core.Scope) core.Node {
+		desktop.OpenWindow(cx, desktop.WindowOptions{Title: title, Key: key, Width: frame.Width, Height: frame.Height, TitleBar: desktop.TitleBarHidden}, func(wcx *core.Scope) core.Node {
 			win := state.NewAppState(wcx, opts)
 			if relayHost != nil {
 				// A relay host needs its Noise keys, which a plain URL does not carry: connect the new window the way the host list does.
@@ -89,23 +89,19 @@ func selectInitialWorkspace(cx *core.Scope, app *state.AppState, wsID string) {
 	})
 }
 
-// restoreWindowState maximizes the main window as it was at the last quit, before it first shows, and keeps its frame up to date (Paseo desktop settings/window-state.ts); main opens it at the saved frame with desktop.SetMainWindowFrame.
-func restoreWindowState(cx *core.Scope, app *state.AppState) {
+// Keep the last regular frame for Restore. The launch options own the initial zoom even when the previous session ended in a smaller window.
+func rememberWindowFrame(cx *core.Scope, app *state.AppState) {
 	if !desktop.IsAvailable(cx) {
 		return
-	}
-	if saved := core.Untracked(cx, app.Shell.WindowState.Get); saved.Saved && saved.Width > 0 && saved.Height > 0 {
-		desktop.SetMaximized(cx, saved.Maximized)
 	}
 
 	var timer *time.Timer
 	cx.Effect(func() {
 		f := desktop.Frame(cx)
-		maximized := desktop.Maximized(cx)
-		if f.Width <= 0 || f.Height <= 0 {
+		if desktop.Maximized(cx) || desktop.FullScreen(cx) || f.Width <= 0 || f.Height <= 0 {
 			return
 		}
-		next := state.WindowState{X: float64(f.X), Y: float64(f.Y), Width: float64(f.Width), Height: float64(f.Height), Maximized: maximized, Saved: true}
+		next := state.WindowState{X: float64(f.X), Y: float64(f.Y), Width: float64(f.Width), Height: float64(f.Height), Saved: true}
 		if timer != nil {
 			timer.Stop()
 		}

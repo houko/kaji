@@ -501,7 +501,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		Toasts:               ui.NewToaster(cx),
 		opts:                 opts,
 		AppearancePref:       core.NewPersisted(cx, "kaji.appearance", "dark", core.PersistOptions{}),
-		LanguagePref:         core.NewPersisted(cx, "kaji.language", "", core.PersistOptions{}),
+		LanguagePref:         core.NewPersisted(cx, "kaji.language", "zh-Hans", core.PersistOptions{}),
 		InterfaceSize:        core.NewPersisted(cx, "kaji.interfaceSize", 14, core.PersistOptions{}),
 		CodeSize:             core.NewPersisted(cx, "kaji.codeSize", 13, core.PersistOptions{}),
 		ShowWorkspaceTabs:    core.NewPersisted(cx, "kaji.showWorkspaceTabs", false, core.PersistOptions{}),
