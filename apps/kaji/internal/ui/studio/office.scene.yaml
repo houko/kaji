@@ -23,6 +23,12 @@ layers:
       - {id: design, visible: false, model: models/design.glb, posZ: -5}
       - {id: meeting, visible: false, model: models/meeting.glb, posZ: -5}
       - {id: lounge, visible: false, model: models/lounge.glb, posZ: -5}
+      - {id: lobby, visible: false, model: models/lobby.glb, posZ: -5}
+      - {id: data, visible: false, model: models/data.glb, posZ: -5}
+      - {id: marketing, visible: false, model: models/marketing.glb, posZ: -5}
+      - {id: support, visible: false, model: models/support.glb, posZ: -5}
+      - {id: ops, visible: false, model: models/ops.glb, posZ: -5}
+      - {id: security, visible: false, model: models/security.glb, posZ: -5}
       - {id: plaza, visible: false, model: models/plaza.glb, posZ: -5}
       - {id: archive, visible: false, model: models/archive.glb, posZ: -5}
       - {id: guild, visible: false, model: models/guild.glb, posZ: -5}

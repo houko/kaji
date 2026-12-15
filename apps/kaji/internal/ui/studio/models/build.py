@@ -357,6 +357,108 @@ part("snow", 0.2, 0.44, 2.15, 0.14, 0.12, 0.14, "cylinder")
 plant(-2.6, 0.5, 1.2)
 plant(-3.4, 1.4, 0.9)
 export("lounge")
+
+# Reception: a curved front desk below the company crest.
+part("stone", 0, 2.2, -0.1, 4.4, 2.6, 0.12)
+finial(0, 2.75, 0.02, 0.62)
+for sign in [-1, 1]:
+    part("teal", sign * 1.75, 2.2, -0.02, 0.32, 2.4, 0.05)
+for k in range(9):
+    a = math.pi * (k / 8 - 0.5) * 0.7
+    part("bark", 1.7 * math.sin(a), 0.5, 1.4 - 1.7 * math.cos(a) * 0.45, 0.62, 1, 0.3, ry=-a)
+    part("brass", 1.7 * math.sin(a), 1.02, 1.4 - 1.7 * math.cos(a) * 0.45, 0.66, 0.05, 0.36, ry=-a)
+part("steel", -0.5, 1.22, 0.75, 0.5, 0.36, 0.04, rx=-0.2)
+part("glass", -0.5, 1.22, 0.78, 0.44, 0.3, 0.02, rx=-0.2)
+oval("rose", 0.6, 1.16, 0.8, 0.22, 0.2, 0.22)
+plant(-2.9, 0.6, 1.1)
+plant(2.9, 0.6, 1.1)
+export("lobby")
+
+# Data: a dashboard wall of bar and line charts above two analyst desks.
+part("ink", 0, 2.1, -0.1, 4.6, 2.5, 0.12)
+inlay(0, 2.1, -0.02, 4.45, 2.35)
+for i, h in enumerate([0.5, 0.8, 0.65, 1.1, 0.9, 1.35]):
+    part("jade" if i % 2 else "sea", -1.9 + i * 0.3, 1.25 + h / 2, 0.02, 0.2, h, 0.03)
+pts = [(0.3, 1.5), (0.75, 1.9), (1.2, 1.7), (1.65, 2.35), (2.0, 2.6)]
+for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+    a = math.atan2(y1 - y0, x1 - x0)
+    part("gold", (x0 + x1) / 2, (y0 + y1) / 2, 0.03, math.hypot(x1 - x0, y1 - y0), 0.05, 0.03, rz=a)
+for x, y in pts:
+    oval("snow", x, y, 0.05, 0.1, 0.1, 0.05)
+for sign in [-1, 1]:
+    part("bark", sign * 1.3, 0.72, 1.2, 1.6, 0.06, 0.7)
+    part("steel", sign * 1.3, 0.36, 1.2, 0.08, 0.72, 0.5)
+    part("ink", sign * 1.3, 1.05, 1.0, 0.7, 0.44, 0.04)
+    part("ice", sign * 1.3, 1.05, 1.03, 0.62, 0.36, 0.01)
+export("data")
+
+# Marketing: campaign posters, a display stand and a brass megaphone.
+for i, c in enumerate(["rose", "gold", "sea", "plum"]):
+    x = -2.1 + i * 1.4
+    part("snow", x, 2.3, -0.08, 1.1, 1.5, 0.04, rz=0.04 * (-1) ** i)
+    part(c, x, 2.45, -0.05, 0.9, 0.8, 0.02, rz=0.04 * (-1) ** i)
+    part("ink", x, 1.85, -0.05, 0.7, 0.08, 0.02)
+    part("ink", x, 1.72, -0.05, 0.5, 0.06, 0.02)
+part("steel", 0, 0.42, 1.3, 1.2, 0.84, 1.2, "cylinder")
+part("gold", 0, 0.86, 1.3, 1.26, 0.05, 1.26, "cylinder")
+part("vellum", -0.2, 1.1, 1.3, 0.3, 0.44, 0.3)
+part("rose", 0.25, 1.02, 1.25, 0.24, 0.28, 0.24, "cylinder")
+part("brass", 2.4, 0.6, 1.1, 0.08, 1.2, 0.08)
+part("brass", 2.4, 1.3, 1.25, 0.36, 0.2, 0.36, "cylinder", rx=1.2)
+part("gold", 2.4, 1.38, 1.5, 0.6, 0.06, 0.6, "cylinder", rx=1.2)
+export("marketing")
+
+# Support: headset stations facing a ticket board.
+part("steel", 0, 2.2, -0.1, 4.4, 2, 0.1)
+part("snow", 0, 2.2, -0.04, 4.2, 1.82, 0.03)
+for col, c in enumerate(["red", "gold", "jade"]):
+    part(c, -1.4 + col * 1.4, 3.0, -0.01, 1.2, 0.14, 0.02)
+    for row in range(3 - col % 2):
+        part("vellum", -1.4 + col * 1.4, 2.6 - row * 0.4, -0.01, 1.0, 0.3, 0.02)
+for k in range(3):
+    x = -1.8 + k * 1.8
+    part("bark", x, 0.72, 1.2, 1.3, 0.06, 0.66)
+    part("steel", x, 0.36, 1.2, 0.08, 0.72, 0.5)
+    part("ink", x, 1.0, 1.0, 0.56, 0.36, 0.04)
+    for s in [-1, 1]:
+        oval("ink", x + 0.45 + s * 0.12, 0.84, 1.3, 0.08, 0.1, 0.08)
+    part("ink", x + 0.45, 0.94, 1.3, 0.28, 0.03, 0.04)
+export("support")
+
+# Operations: server racks with status lights around a monitoring screen.
+for sign in [-1, 1]:
+    for j in range(2):
+        x = sign * (1.7 + j * 0.75)
+        part("ink", x, 1.1, 0.2, 0.66, 2.2, 0.7)
+        for k in range(8):
+            part("steel", x, 0.3 + k * 0.24, 0.56, 0.58, 0.18, 0.02)
+            oval("jade" if (k + j) % 3 else "gold", x + 0.2, 0.3 + k * 0.24, 0.58, 0.04, 0.04, 0.02)
+part("ink", 0, 2.0, -0.05, 2.2, 1.4, 0.1)
+part("pine", 0, 2.0, 0.01, 2.05, 1.25, 0.02)
+for i in range(16):
+    part("jade", -0.9 + i * 0.12, 2.0 + 0.3 * math.sin(i * 0.8), 0.03, 0.1, 0.04, 0.02)
+part("bark", 0, 0.72, 1.3, 1.8, 0.06, 0.7)
+part("steel", 0, 0.36, 1.3, 0.08, 0.72, 0.5)
+export("ops")
+
+# Security: a round vault door flanked by locked cabinets and a shield crest.
+part("steel", 0, 1.9, -0.05, 3.2, 3.6, 0.12)
+part("steel", 0, 1.7, 0.05, 2.1, 0.22, 2.1, "cylinder", rx=math.pi / 2)
+part("shade", 0, 1.7, 0.18, 1.8, 0.06, 1.8, "cylinder", rx=math.pi / 2)
+for i in range(6):
+    a = i * math.pi / 3
+    part("brass", 0.42 * math.sin(a), 1.7 + 0.42 * math.cos(a), 0.24, 0.07, 0.62, 0.05, rz=-a)
+oval("gold", 0, 1.7, 0.26, 0.24, 0.24, 0.1)
+part("blue", 0, 3.3, 0.02, 0.6, 0.5, 0.04)
+part("blue", 0, 3.0, 0.02, 0.42, 0.42, 0.04, rz=math.pi / 4)
+part("gold", 0, 3.2, 0.05, 0.12, 0.4, 0.02)
+for sign in [-1, 1]:
+    x = sign * 2.5
+    part("steel", x, 1.0, 0.3, 0.9, 2, 0.6)
+    for k in range(3):
+        part("shade", x, 0.4 + k * 0.6, 0.61, 0.8, 0.5, 0.02)
+        part("gold", x + 0.3, 0.4 + k * 0.6, 0.63, 0.06, 0.06, 0.02)
+export("security")
 part("shade", 0, 0.006, 0, 0.99, 0.008, 0.634, "cylinder")
 export("shadow")
 

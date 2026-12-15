@@ -17,21 +17,37 @@ import (
 	"github.com/yldm/kaji/packages/protocol"
 )
 
+type roomKind int
+
+const (
+	roomStage  roomKind = iota // one milestone of the product pipeline
+	roomDesk                   // a department that takes assignments outside the pipeline
+	roomLobby                  // reception: an overview of every department
+	roomLounge                 // resting staff; takes no assignments
+)
+
 type studioRoom struct {
 	id, name     string
 	title, pitch func(*core.Scope) string
 	icon         func() *core.SVG
-	// A stage is one milestone of the product pipeline. The lounge takes no assignments.
-	stage, lounge bool
+	kind         roomKind
 }
 
+func (r studioRoom) assignable() bool { return r.kind == roomStage || r.kind == roomDesk }
+
 var rooms = []studioRoom{
-	{"product", "Mira", locales.StudioProduct, locales.StudioPitch, lucide.NotebookPen, true, false},
-	{"design", "Luna", locales.StudioDesign, locales.StudioSketch, lucide.Palette, true, false},
-	{"engineering", "Ken", locales.StudioEngineering, locales.StudioBuild, lucide.Hammer, true, false},
-	{"launch", "Luna", locales.StudioLaunch, locales.StudioShip, lucide.Rocket, true, false},
-	{"meeting", "Mira", locales.StudioMeeting, locales.StudioAgenda, lucide.Presentation, false, false},
-	{"lounge", "Ken", locales.StudioLounge, locales.StudioRest, lucide.Coffee, false, true},
+	{"lobby", "Mira", locales.StudioLobby, locales.StudioWelcome, lucide.ConciergeBell, roomLobby},
+	{"product", "Mira", locales.StudioProduct, locales.StudioPitch, lucide.NotebookPen, roomStage},
+	{"design", "Luna", locales.StudioDesign, locales.StudioSketch, lucide.Palette, roomStage},
+	{"engineering", "Ken", locales.StudioEngineering, locales.StudioBuild, lucide.Hammer, roomStage},
+	{"launch", "Luna", locales.StudioLaunch, locales.StudioShip, lucide.Rocket, roomStage},
+	{"data", "Ken", locales.StudioData, locales.StudioMeasure, lucide.ChartLine, roomDesk},
+	{"marketing", "Luna", locales.StudioMarketing, locales.StudioPromote, lucide.Megaphone, roomDesk},
+	{"support", "Mira", locales.StudioSupport, locales.StudioHelp, lucide.Headset, roomDesk},
+	{"ops", "Ken", locales.StudioOps, locales.StudioRun, lucide.Server, roomDesk},
+	{"security", "Luna", locales.StudioSecurity, locales.StudioGuard, lucide.ShieldCheck, roomDesk},
+	{"meeting", "Mira", locales.StudioMeeting, locales.StudioAgenda, lucide.Presentation, roomDesk},
+	{"lounge", "Ken", locales.StudioLounge, locales.StudioRest, lucide.Coffee, roomLounge},
 }
 
 func StudioScreen(cx *core.Scope, app *state.AppState) core.Node {
@@ -228,7 +244,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	floor := func() studio.Floor {
 		f := studio.Floor{Room: currentRoom().id, Selected: selected.Get(), Active: -1, Menu: menu.Get(), Closeup: menu.Get()}
 		f.Names[0] = candidate().Name
-		if currentRoom().lounge {
+		if currentRoom().kind == roomLounge {
 			for i, b := range resting()[:min(len(f.Names), len(resting()))] {
 				f.Names[i] = b.Name
 			}
@@ -282,8 +298,8 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	midnight := func() core.Color { return core.RGB(0x152742) }
 	glass := core.RGBA(0x10223f, .86)
 	var tabs []core.Node
-	// Six rooms do not fit one row on a phone. The console lays them out three per row.
-	basis := core.Pt(0)
+	// Rooms wrap into rows: six per row on the desktop and three on a phone.
+	basis := core.Pct(15)
 	if terminal {
 		basis = core.Pct(30)
 	}
@@ -396,7 +412,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	pipeline := func() bool {
 		done := progress()
 		for i, r := range rooms {
-			if r.stage && !done[i] {
+			if r.kind == roomStage && !done[i] {
 				return false
 			}
 		}
@@ -457,7 +473,44 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			small("studio-reset", lucide.Plus, func() string { return locales.StudioNew(cx) }, func() { fresh(project.Get()) }),
 		}},
 	}}
-	controls := core.Show{When: func() bool { return currentRoom().lounge }, Then: func(*core.Scope) core.Node { return lounge }, Else: func(*core.Scope) core.Node { return work }}
+	// Reception lists the newest assignment of every department and walks to it.
+	var desks []core.Node
+	for i, r := range rooms {
+		if !r.assignable() {
+			continue
+		}
+		desks = append(desks, core.View{Style: row, Children: []core.Node{
+			ui.Icon(r.icon, 15, colors.Accent),
+			core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{
+				ui.Textf(func() string { return r.title(cx) }, 13, ui.Medium, colors.Text),
+				core.Text{ContentFunc: func() string {
+					var last protocol.BotItem
+					for _, it := range game.Items() {
+						if it.Studio != nil && it.Studio.Room == r.id && (last.ID == "" || it.CreatedAt.After(last.CreatedAt)) {
+							last = it
+						}
+					}
+					if last.ID == "" {
+						return locales.StudioNoWork(cx)
+					}
+					return last.Title + " · " + studioPhase(cx, last)
+				}, MaxLines: 1, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)},
+			}},
+			small("studio-go-"+r.id, lucide.ArrowRight, func() string { return locales.StudioGo(cx) }, func() { chooseRoom(i) }),
+		}})
+	}
+	lobby := core.View{TestID: "studio-lobby", Style: core.Style{Gap: 10, MinWidth: core.Pt(0)}, Children: append([]core.Node{
+		ui.Textf(func() string { return currentRoom().pitch(cx) }, 14, ui.Regular, colors.Text),
+	}, desks...)}
+	controls := core.Dynamic(func(*core.Scope) core.Node {
+		switch currentRoom().kind {
+		case roomLobby:
+			return lobby
+		case roomLounge:
+			return lounge
+		}
+		return work
+	})
 	// Phones operate the selected daemon directly. Never mount a GPU view,
 	// movement controls or a local game loop on the remote console.
 	if terminal {
@@ -481,8 +534,10 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		}}
 	}
 	open := func(i int) { selected.Set(i); menu.Set(true) }
+	// The first edge below the two rows of room tabs.
+	below := func() core.Points { return max(15, cx.Env().TitleBar().Top+4) + 86 }
 	panel := core.Show{When: menu.Get, Then: func(cx *core.Scope) core.Node {
-		return core.View{TestID: "studio-dialog", Style: core.Style{Position: core.Absolute, Top: core.Pt(72), Right: core.Pt(20), Bottom: core.Pt(25), Width: core.Pct(54), MaxWidth: core.Pt(435), Padding: core.All(19), CornerRadius: 21, Gap: 12, Overflow: core.Hidden, Background: core.RGBA(0x101e35, .92), Borders: core.Edges{Top: 2}, BorderColors: core.EdgeColors{Top: gold()}}, Children: []core.Node{
+		return core.View{TestID: "studio-dialog", StyleFunc: func() core.Style { return core.Style{Top: core.Pt(below())} }, Style: core.Style{Position: core.Absolute, Right: core.Pt(20), Bottom: core.Pt(25), Width: core.Pct(54), MaxWidth: core.Pt(435), Padding: core.All(19), CornerRadius: 21, Gap: 12, Overflow: core.Hidden, Background: core.RGBA(0x101e35, .92), Borders: core.Edges{Top: 2}, BorderColors: core.EdgeColors{Top: gold()}}, Children: []core.Node{
 			core.View{Style: row, Children: []core.Node{
 				ui.Icon(lucide.Sparkles, 18, gold),
 				ui.Textf(func() string { return currentRoom().title(cx) }, 17, ui.Semibold, gold),
@@ -516,11 +571,11 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(12), Right: core.Pt(12), AlignItems: core.AlignCenter}, StyleFunc: func() core.Style {
 				return core.Style{Top: core.Pt(max(15, cx.Env().TitleBar().Top+4))}
 			}, Children: []core.Node{
-				core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(660), Direction: core.Row, Padding: core.All(5), Gap: 3, Background: glass, CornerRadius: 26}, Children: tabs},
+				core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(780), Direction: core.Row, Wrap: core.Wrap, Padding: core.All(5), Gap: 3, Background: glass, CornerRadius: 22}, Children: tabs},
 			}},
 			core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn}, Style: core.Style{Position: core.Absolute, Left: core.Pt(16), Gap: 6, Background: glass, CornerRadius: 17, Padding: core.Symmetric(10, 16)}, StyleFunc: func() core.Style {
 				if cx.Env().Window().Width < 970 {
-					return core.Style{Top: core.Pt(70)}
+					return core.Style{Top: core.Pt(below())}
 				}
 				return core.Style{Top: core.Pt(max(15, cx.Env().TitleBar().Top+4))}
 			}, Children: []core.Node{

@@ -74,6 +74,18 @@ func StudioTeam(t *testing.T) {
 		}
 	}
 	order.ContinueFrom = item.ID
+	order.Room = "security"
+	order.Brief = "review the calendar"
+	order.Seats = 3
+	audit, err := cl.StudioOrder(ctx, order)
+	if err != nil || audit.WorkspaceID != item.WorkspaceID {
+		t.Fatal("security review lost the product", err)
+	}
+	wait(audit.ID)
+	if result.Studio.Phase != "review" || len(result.Studio.Hires) != 3 || result.Studio.Hires[0].Role != "Security Engineer" {
+		t.Fatalf("wrong security plan: %+v %+v", result, result.Studio)
+	}
+	order.ContinueFrom = audit.ID
 	order.Room = "launch"
 	order.Brief = "test the calendar"
 	order.Seats = 1
@@ -101,6 +113,13 @@ func StudioGame(t *testing.T) {
 	app.WaitFor("id:studio-floor", 5*time.Second)
 	app.Advance(1200 * time.Millisecond)
 	app.Screenshot("studio/product")
+	app.Press("id:studio-interact")
+	app.WaitFor("id:studio-lobby >> text:/Security/", 4*time.Second)
+	app.Advance(300 * time.Millisecond)
+	app.Screenshot("studio/lobby")
+	app.Press("id:studio-go-data")
+	app.WaitFor("id:studio-surface >> text:/define the metrics/", 4*time.Second)
+	app.Press("id:studio-close")
 	floor := app.Find("id:studio-floor").WindowFrame()
 	if floor.Size.Width < 430 || floor.Size.Height < 200 {
 		t.Fatal("playfield collapsed", floor)
@@ -134,7 +153,7 @@ func StudioGame(t *testing.T) {
 	app.WaitFor("id:studio-surface >> text:/What must work/", 4*time.Second)
 	app.Advance(300 * time.Millisecond)
 	app.Screenshot("studio/launch")
-	for _, room := range []string{"design", "meeting"} {
+	for _, room := range []string{"design", "data", "marketing", "support", "ops", "security", "meeting"} {
 		app.Press("id:studio-room-" + room)
 		app.Press("id:studio-interact")
 		app.WaitFor("id:studio-brief", 4*time.Second)

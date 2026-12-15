@@ -1452,6 +1452,34 @@ studioMeeting:
   message: "会议室"
 studioLounge:
   message: "休息室"
+studioLobby:
+  message: "前台"
+studioData:
+  message: "数据部"
+studioMarketing:
+  message: "市场部"
+studioSupport:
+  message: "客服部"
+studioOps:
+  message: "运维部"
+studioSecurity:
+  message: "安全部"
+studioWelcome:
+  message: "欢迎回来。各部门正在忙的事都在这里。"
+studioMeasure:
+  message: "怎么判断它有没有用？我来定指标、核对埋点并解读数据。"
+studioPromote:
+  message: "要让谁知道它？我来写定位、上线文案和公告草稿，不会对外发布。"
+studioHelp:
+  message: "用户会问什么？我来写常见问题、排障步骤和回复模板。"
+studioRun:
+  message: "怎么让它稳定运行？我来完善构建、CI、配置和监控，不会部署。"
+studioGuard:
+  message: "哪里可能出问题？我来排查风险，能安全修的直接修，其余按严重程度列出。"
+studioNoWork:
+  message: "暂无任务"
+studioGo:
+  message: "前往"
 studioSketch:
   message: "这是给谁用的、要什么感觉？我来画流程、界面和视觉细节。"
 studioAgenda:
