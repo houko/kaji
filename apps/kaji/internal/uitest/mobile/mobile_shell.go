@@ -329,7 +329,7 @@ func StudioMobile(t *testing.T) {
 		t.Fatal("phone should not mount a 3D scene")
 	}
 	app.Screenshot("studio/terminal")
-	for _, room := range []string{"product", "engineering", "launch"} {
+	for _, room := range []string{"product", "design", "engineering", "launch"} {
 		app.Press("id:studio-room-" + room)
 		app.Type("id:studio-brief", "Calendar "+room)
 		app.WaitUntil(10*time.Second, func() bool { return app.Enabled("id:studio-assign") })
@@ -344,7 +344,7 @@ func StudioMobile(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	items, err := host.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
-	if err != nil || len(items) != 3 {
+	if err != nil || len(items) != 4 {
 		t.Fatal("missing assignments on host", len(items), err)
 	}
 	for _, it := range items {

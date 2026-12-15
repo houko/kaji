@@ -21,12 +21,17 @@ type studioRoom struct {
 	id, name     string
 	title, pitch func(*core.Scope) string
 	icon         func() *core.SVG
+	// A stage is one milestone of the product pipeline. The lounge takes no assignments.
+	stage, lounge bool
 }
 
 var rooms = []studioRoom{
-	{"product", "Mira", locales.StudioProduct, locales.StudioPitch, lucide.NotebookPen},
-	{"engineering", "Ken", locales.StudioEngineering, locales.StudioBuild, lucide.Hammer},
-	{"launch", "Luna", locales.StudioLaunch, locales.StudioShip, lucide.Rocket},
+	{"product", "Mira", locales.StudioProduct, locales.StudioPitch, lucide.NotebookPen, true, false},
+	{"design", "Luna", locales.StudioDesign, locales.StudioSketch, lucide.Palette, true, false},
+	{"engineering", "Ken", locales.StudioEngineering, locales.StudioBuild, lucide.Hammer, true, false},
+	{"launch", "Luna", locales.StudioLaunch, locales.StudioShip, lucide.Rocket, true, false},
+	{"meeting", "Mira", locales.StudioMeeting, locales.StudioAgenda, lucide.Presentation, false, false},
+	{"lounge", "Ken", locales.StudioLounge, locales.StudioRest, lucide.Coffee, false, true},
 }
 
 func StudioScreen(cx *core.Scope, app *state.AppState) core.Node {
@@ -193,8 +198,8 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		}
 		return total
 	}
-	progress := func() [3]bool {
-		var accepted [3]bool
+	progress := func() []bool {
+		accepted := make([]bool, len(rooms))
 		ws := find(baseID.Get()).WorkspaceID
 		for _, it := range game.Items() {
 			if ws != "" && it.WorkspaceID == ws && it.Status == protocol.BotItemClosed && it.Studio.Phase == "review" {
@@ -207,9 +212,28 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		}
 		return accepted
 	}
+	busy := func(id string) bool {
+		return slices.ContainsFunc(game.Items(), func(it protocol.BotItem) bool { return it.BotID == id && it.Status == protocol.BotItemInProgress })
+	}
+	// Staff on a break: hired bots without an assignment in progress.
+	resting := func() []protocol.Bot {
+		var idle []protocol.Bot
+		for _, b := range app.Bots.SortedBots() {
+			if !busy(b.ID) {
+				idle = append(idle, b)
+			}
+		}
+		return idle
+	}
 	floor := func() studio.Floor {
 		f := studio.Floor{Room: currentRoom().id, Selected: selected.Get(), Active: -1, Menu: menu.Get(), Closeup: menu.Get()}
 		f.Names[0] = candidate().Name
+		if currentRoom().lounge {
+			for i, b := range resting()[:min(len(f.Names), len(resting()))] {
+				f.Names[i] = b.Name
+			}
+			return f
+		}
 		it := current()
 		if m := it.Studio; m != nil {
 			f.Names[0] = m.Lead
@@ -258,9 +282,14 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	midnight := func() core.Color { return core.RGB(0x152742) }
 	glass := core.RGBA(0x10223f, .86)
 	var tabs []core.Node
+	// Six rooms do not fit one row on a phone. The console lays them out three per row.
+	basis := core.Pt(0)
+	if terminal {
+		basis = core.Pct(30)
+	}
 	for i, r := range rooms {
 		tabs = append(tabs, motion.Button{TestID: "studio-room-" + r.id, Selected: func() bool { return room.Get() == i }, LabelFunc: func() string { return r.title(cx) },
-			OnPress: func(core.PressEvent) { chooseRoom(i); menu.Set(false) }, Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Direction: core.Row, JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 4), Gap: 5, CornerRadius: 22},
+			OnPress: func(core.PressEvent) { chooseRoom(i); menu.Set(false) }, Style: core.Style{FlexGrow: 1, FlexBasis: basis, MinWidth: core.Pt(0), Direction: core.Row, JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 4), Gap: 5, CornerRadius: 22},
 			StyleFunc: func() core.Style {
 				if room.Get() == i {
 					return core.Style{Background: core.RGBA(0x6989ad, .61)}
@@ -364,8 +393,36 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		n := i
 		limits = append(limits, motion.MenuItem{TestID: fmt.Sprintf("studio-limit-%d", n), Text: fmt.Sprint(n), OnSelect: func() { seats.Set(n) }})
 	}
-	controls := core.View{Style: core.Style{Gap: 10, MinWidth: core.Pt(0)}, Children: []core.Node{
-		core.Show{When: func() bool { return progress() == [3]bool{true, true, true} }, Then: func(cx *core.Scope) core.Node {
+	pipeline := func() bool {
+		done := progress()
+		for i, r := range rooms {
+			if r.stage && !done[i] {
+				return false
+			}
+		}
+		return true
+	}
+	lounge := core.View{TestID: "studio-lounge", Style: core.Style{Gap: 10, MinWidth: core.Pt(0)}, Children: []core.Node{
+		ui.Textf(func() string { return currentRoom().pitch(cx) }, 14, ui.Regular, colors.Text),
+		core.Show{When: func() bool { return len(app.Bots.SortedBots()) == 0 }, Then: func(cx *core.Scope) core.Node {
+			return ui.Textf(func() string { return locales.StudioNoStaff(cx) }, 12, ui.Regular, colors.Muted)
+		}},
+		core.Each(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, b func() protocol.Bot, _ func() int) core.Node {
+			return core.View{Style: row, Children: []core.Node{
+				ui.Icon(lucide.Bot, 15, colors.Accent),
+				core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{ui.Textf(func() string {
+					status := locales.StudioResting(cx)
+					if busy(b().ID) {
+						status = locales.StudioBusy(cx)
+					}
+					return b().Name + " · " + status
+				}, 13, ui.Medium, colors.Text)}},
+				small("studio-lounge-"+b().ID, lucide.MessageCircle, func() string { return locales.StudioTalk(cx) }, func() { app.Bots.SelectBot(b().ID) }),
+			}}
+		}),
+	}}
+	work := core.View{Style: core.Style{Gap: 10, MinWidth: core.Pt(0)}, Children: []core.Node{
+		core.Show{When: pipeline, Then: func(cx *core.Scope) core.Node {
 			return core.View{TestID: "studio-trophy", Style: row, Children: []core.Node{ui.Icon(lucide.Trophy, 18, colors.Accent), ui.Textf(func() string { return locales.StudioTrophy(cx) }, 14, ui.Medium, colors.Text)}}
 		}},
 		desk,
@@ -400,6 +457,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			small("studio-reset", lucide.Plus, func() string { return locales.StudioNew(cx) }, func() { fresh(project.Get()) }),
 		}},
 	}}
+	controls := core.Show{When: func() bool { return currentRoom().lounge }, Then: func(*core.Scope) core.Node { return lounge }, Else: func(*core.Scope) core.Node { return work }}
 	// Phones operate the selected daemon directly. Never mount a GPU view,
 	// movement controls or a local game loop on the remote console.
 	if terminal {
@@ -416,7 +474,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 							return locales.StudioOnHost(cx)
 						}, 12, ui.Regular, colors.Muted),
 					}},
-					core.View{Style: core.Style{Direction: core.Row, Background: midnight(), Padding: core.All(4), CornerRadius: 26}, Children: tabs},
+					core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 4, Background: midnight(), Padding: core.All(4), CornerRadius: 22}, Children: tabs},
 					controls, history,
 				}},
 			}},
@@ -458,7 +516,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(12), Right: core.Pt(12), AlignItems: core.AlignCenter}, StyleFunc: func() core.Style {
 				return core.Style{Top: core.Pt(max(15, cx.Env().TitleBar().Top+4))}
 			}, Children: []core.Node{
-				core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(458), Direction: core.Row, Padding: core.All(5), Gap: 3, Background: glass, CornerRadius: 26}, Children: tabs},
+				core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(660), Direction: core.Row, Padding: core.All(5), Gap: 3, Background: glass, CornerRadius: 26}, Children: tabs},
 			}},
 			core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn}, Style: core.Style{Position: core.Absolute, Left: core.Pt(16), Gap: 6, Background: glass, CornerRadius: 17, Padding: core.Symmetric(10, 16)}, StyleFunc: func() core.Style {
 				if cx.Env().Window().Width < 970 {

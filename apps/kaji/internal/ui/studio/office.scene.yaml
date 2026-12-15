@@ -20,6 +20,9 @@ layers:
       - {id: product, model: models/product.glb, posZ: -5}
       - {id: engineering, visible: false, model: models/engineering.glb, posZ: -5}
       - {id: launch, visible: false, model: models/launch.glb, posZ: -5}
+      - {id: design, visible: false, model: models/design.glb, posZ: -5}
+      - {id: meeting, visible: false, model: models/meeting.glb, posZ: -5}
+      - {id: lounge, visible: false, model: models/lounge.glb, posZ: -5}
       - {id: plaza, visible: false, model: models/plaza.glb, posZ: -5}
       - {id: archive, visible: false, model: models/archive.glb, posZ: -5}
       - {id: guild, visible: false, model: models/guild.glb, posZ: -5}

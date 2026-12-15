@@ -1441,11 +1441,29 @@ chatDropFilesHint:
 navStudio:
   message: "CEO 工作室"
 studioProduct:
-  message: "产品室"
+  message: "产品部"
 studioEngineering:
-  message: "研发室"
+  message: "研发部"
 studioLaunch:
-  message: "发布室"
+  message: "发布部"
+studioDesign:
+  message: "设计部"
+studioMeeting:
+  message: "会议室"
+studioLounge:
+  message: "休息室"
+studioSketch:
+  message: "这是给谁用的、要什么感觉？我来画流程、界面和视觉细节。"
+studioAgenda:
+  message: "今天要定什么？我来召集大家、权衡方案，并记下结论和负责人。"
+studioRest:
+  message: "歇一会儿。手头没活的同事都在这里，挑一位聊聊。"
+studioResting:
+  message: "休息中"
+studioBusy:
+  message: "工作中"
+studioNoStaff:
+  message: "还没有员工。去任意部门招一位负责人吧。"
 studioPitch:
   message: "我们要为谁解决什么问题？给我一个想法，我来组队。"
 studioBuild:
@@ -1497,7 +1515,7 @@ studioStop:
 studioHistory:
   message: "里程碑"
 studioTrophy:
-  message: "产品达成 · 三个房间的里程碑均已验收"
+  message: "产品达成 · 四个部门的里程碑均已验收"
 studioDesk:
   message: "团队工位"
 studioFolder:

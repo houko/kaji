@@ -1441,11 +1441,29 @@ chatDropFilesHint:
 navStudio:
   message: "CEO スタジオ"
 studioProduct:
-  message: "企画室"
+  message: "企画部"
 studioEngineering:
-  message: "開発室"
+  message: "開発部"
 studioLaunch:
-  message: "リリース室"
+  message: "リリース部"
+studioDesign:
+  message: "デザイン部"
+studioMeeting:
+  message: "会議室"
+studioLounge:
+  message: "休憩室"
+studioSketch:
+  message: "誰のための、どんな体験にしますか？フローと画面、ビジュアルの細部を描きます。"
+studioAgenda:
+  message: "何を決めますか？チームを集めて選択肢を比べ、決定事項と担当者を記録します。"
+studioRest:
+  message: "ひと休みしましょう。手が空いているメンバーはここにいます。話しかけてみてください。"
+studioResting:
+  message: "休憩中"
+studioBusy:
+  message: "作業中"
+studioNoStaff:
+  message: "まだ誰も採用していません。どの部門でもリーダーを採用できます。"
 studioPitch:
   message: "誰のどんな課題を解決しますか？アイデアに合うチームを集めます。"
 studioBuild:
@@ -1497,7 +1515,7 @@ studioStop:
 studioHistory:
   message: "マイルストーン"
 studioTrophy:
-  message: "製品完成 · 3 部門の成果を承認済み"
+  message: "製品完成 · 4 部門の成果を承認済み"
 studioDesk:
   message: "チームデスク"
 studioFolder:
