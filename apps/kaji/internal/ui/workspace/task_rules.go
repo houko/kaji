@@ -117,7 +117,7 @@ func RuleDialog(cx *core.Scope, app *state.AppState, p state.RuleSuggestion, clo
 			core.Scroll{Style: core.Style{MaxHeight: core.Pt(440)}, Children: []core.Node{core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
 				ui.Textf(func() string { return locales.TaskRuleReason(cx) }, 12, ui.Medium, colors.Muted),
 				ruleText(cx, "rule-reason", reason, locales.TaskRuleReason),
-				ui.Select[string]{TestID: "rule-scope", Value: scope.Get, LabelFunc: func() string { return locales.TaskRuleScope(cx) }, OptionsFunc: func() []ui.Option[string] {
+				motion.Select[string]{TestID: "rule-scope", Value: scope.Get, LabelFunc: func() string { return locales.TaskRuleScope(cx) }, OptionsFunc: func() []ui.Option[string] {
 					opts := []ui.Option[string]{{Value: "", Label: locales.TaskRuleScope(cx)}}
 					for _, sc := range []string{"project", "host", "global"} {
 						if sc != "project" || p.Project != "" {
@@ -126,7 +126,7 @@ func RuleDialog(cx *core.Scope, app *state.AppState, p state.RuleSuggestion, clo
 					}
 					return opts
 				}, OnChange: func(sc string) { scope.Set(sc); ruleID.Set(""); p.Version = 0; stale.Set(false) }},
-				ui.Select[string]{TestID: "rule-destination", Value: ruleID.Get, LabelFunc: func() string { return locales.TaskRuleManage(cx) }, OptionsFunc: func() []ui.Option[string] {
+				motion.Select[string]{TestID: "rule-destination", Value: ruleID.Get, LabelFunc: func() string { return locales.TaskRuleManage(cx) }, OptionsFunc: func() []ui.Option[string] {
 					opts := []ui.Option[string]{{Value: "", Label: locales.TaskRuleNew(cx)}}
 					for _, r := range app.Instructions.Get().Rules {
 						if !r.Disabled && r.Scope == scope.Get() && (r.Scope == "global" || r.Host == p.Host && (r.Scope == "host" || r.Project == p.Project)) {

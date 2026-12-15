@@ -438,7 +438,7 @@ func AgentAccountUsage(cx *core.Scope, app *state.AppState, provider func() stri
 							core.Show{
 								When: func() bool { return snap().Plan != "" },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Badge{TextFunc: func() string { return PlanLabel(cx, snap().Plan) }}
+									return motion.Badge{TextFunc: func() string { return PlanLabel(cx, snap().Plan) }}
 								},
 							},
 						},

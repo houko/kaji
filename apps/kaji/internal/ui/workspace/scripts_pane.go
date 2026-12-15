@@ -113,15 +113,20 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	page := core.NewSignal(cx, "runbook")
+	cx.Effect(func() {
+		if page.Get() != "env" {
+			revealEnv.Set(false)
+		}
+	})
 	details := toolDetails.Use(cx)
-	choose := func(name string, icon func() *core.SVG, title func() string) core.Node {
+	choose := func(name, model string, title func() string) core.Node {
 		selected := func() bool { return page.Get() == name }
-		return motion.Button{TestID: "script-" + name, LabelFunc: title, OnPress: func(core.PressEvent) { page.Set(name) }, Style: core.Style{AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(6, 12), CornerRadius: 16}, StyleFunc: func() core.Style {
+		return motion.Button{TestID: "script-" + name, LabelFunc: title, Selected: selected, OnPress: func(core.PressEvent) { page.Set(name) }, Style: core.Style{AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(6, 12), CornerRadius: 16}, StyleFunc: func() core.Style {
 			if selected() {
 				return core.Style{Background: ui.Alpha(colors.Accent(), .15)}
 			}
 			return core.Style{}
-		}, Children: []core.Node{motion.Crest(icon, 46, selected), ui.Textf(title, 13, ui.Medium, colors.Text)}}
+		}, Children: []core.Node{motion.Miniature(model, 76, 68), ui.Textf(title, 13, ui.Medium, colors.Text)}}
 	}
 	entry := func(name string, content core.Node) core.Node {
 		return core.View{StyleFunc: func() core.Style {
@@ -143,9 +148,9 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 
 					core.Show{When: func() bool { return !details() }, Then: func(cx *core.Scope) core.Node {
 						return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 14}, Children: []core.Node{
-							choose("runbook", lucide.Play, func() string { return locales.PaneScripts(cx) }),
-							choose("env", lucide.SlidersHorizontal, func() string { return locales.WsEnvTitle(cx) }),
-							choose("secrets", lucide.KeyRound, func() string { return locales.SecretsTitle(cx) }),
+							choose("runbook", "pane-scripts", func() string { return locales.PaneScripts(cx) }),
+							choose("env", "flask", func() string { return locales.WsEnvTitle(cx) }),
+							choose("secrets", "lockbox", func() string { return locales.SecretsTitle(cx) }),
 						}}
 					}},
 					entry("runbook", core.Show{
@@ -335,7 +340,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 											core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5},
 												Children: []core.Node{
-													ui.Checkbox{
+													motion.Checkbox{
 														LabelFunc: func() string { return locales.WsEnvSyncDisk(cx) },
 														Checked:   syncDotEnv.Get,
 														OnChange:  syncDotEnv.Set,
@@ -465,7 +470,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 
 // scriptHealthBadge labels a running service's probe state so the colored dot is not the only signal.
 func scriptHealthBadge(cx *core.Scope, health func() string) core.Node {
-	return ui.Badge{
+	return motion.Badge{
 		TextFunc: func() string {
 			switch health() {
 			case protocol.ScriptHealthPending:

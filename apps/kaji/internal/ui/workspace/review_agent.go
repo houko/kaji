@@ -105,13 +105,13 @@ func reviewRunBar(cx *core.Scope, app *state.AppState) core.Node {
 						core.Show{
 							When: func() bool { return run().SendPending },
 							Then: func(cx *core.Scope) core.Node {
-								return ui.Badge{TextFunc: func() string { return locales.ReviewSendPending(cx) }}
+								return motion.Badge{TextFunc: func() string { return locales.ReviewSendPending(cx) }}
 							},
 						},
 						core.Show{
 							When: func() bool { return !run().SentAt.IsZero() },
 							Then: func(cx *core.Scope) core.Node {
-								return ui.Badge{TextFunc: func() string { return locales.DiffNoteSent(cx) }, Variant: ui.BadgeSuccess}
+								return motion.Badge{TextFunc: func() string { return locales.DiffNoteSent(cx) }, Variant: ui.BadgeSuccess}
 							},
 						},
 						motion.IconButton{
@@ -214,7 +214,7 @@ func reviewAgentMenu(cx *core.Scope, app *state.AppState) core.Node {
 		},
 		Children: []core.Node{
 			ui.MenuLabel{Text: locales.DiffReviewAgentChecks(cx)},
-			ui.MenuItem{
+			motion.MenuItem{
 				TestID:          "review-check-all",
 				TextFunc:        func() string { return locales.DiffReviewAgentAllChecks(cx) },
 				Checked:         func() bool { return len(app.Reviews.Picked.Get()) == 0 },
@@ -224,7 +224,7 @@ func reviewAgentMenu(cx *core.Scope, app *state.AppState) core.Node {
 			core.Each(app.Reviews.Checks.Get, func(c protocol.ReviewCheck) string { return c.Name },
 				func(cx *core.Scope, item func() protocol.ReviewCheck, _ func() int) core.Node {
 					name := core.Untracked(cx, item).Name
-					return ui.MenuItem{
+					return motion.MenuItem{
 						TestID:   "review-check-" + name,
 						TextFunc: func() string { return item().Name },
 						Trailing: core.Show{
@@ -252,7 +252,7 @@ func reviewAgentMenu(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 			ui.MenuSeparator{},
-			ui.MenuItem{
+			motion.MenuItem{
 				TestID:   "review-run",
 				TextFunc: func() string { return locales.DiffReviewAgentRun(cx) },
 				Icon:     lucide.ScanSearch,
@@ -296,7 +296,7 @@ func reviewNoteAuthor(cx *core.Scope, app *state.AppState, note func() protocol.
 					core.Show{
 						When: func() bool { return note().Severity != "" },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Badge{
+							return motion.Badge{
 								TextFunc: func() string {
 									switch note().Severity {
 									case protocol.ReviewSeverityError:

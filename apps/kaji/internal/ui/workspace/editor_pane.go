@@ -118,7 +118,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 													return tabContextMenu(cx, chip, "editor-tab-menu-"+filepath.Base(item().Path),
 														func() { app.Shell.RequestCloseFiles([]string{item().Path}) },
 														func(side string) { app.Shell.RequestCloseFiles(app.Shell.FileTabsBeside(item().Path, side)) },
-														ui.MenuItem{
+														motion.MenuItem{
 															TextFunc: func() string { return locales.ShellCopyFilePath(cx) },
 															Icon:     lucide.Copy,
 															OnSelect: func() {

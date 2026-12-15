@@ -129,7 +129,7 @@ func timelinePromptsSubmenu(cx *core.Scope, app *state.AppState, agentID func() 
 		}
 		return nil
 	}
-	return ui.Submenu{
+	return motion.Submenu{
 		TestID: "chat-more-timeline",
 		Text:   locales.TimelineJumpToPrompt(cx),
 		Icon:   lucide.ListOrdered,
@@ -138,7 +138,7 @@ func timelinePromptsSubmenu(cx *core.Scope, app *state.AppState, agentID func() 
 			core.Show{
 				When: func() bool { return len(prompts()) == 0 },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.MenuItem{
+					return motion.MenuItem{
 						TextFunc: func() string { return locales.TimelineNoPrompts(cx) },
 						Disabled: func() bool { return true },
 					}
@@ -146,7 +146,7 @@ func timelinePromptsSubmenu(cx *core.Scope, app *state.AppState, agentID func() 
 			},
 			core.Each(prompts, func(p protocol.TimelinePrompt) int64 { return p.Seq },
 				func(cx *core.Scope, item func() protocol.TimelinePrompt, _ func() int) core.Node {
-					return ui.MenuItem{
+					return motion.MenuItem{
 						TestID:   fmt.Sprintf("timeline-prompt-%d", item().Seq),
 						TextFunc: func() string { return item().Preview },
 						OnSelect: func() { app.JumpToTimelinePrompt(core.Untracked(cx, agentID), item().Seq) },

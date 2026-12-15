@@ -254,7 +254,7 @@ func terminalProfileMenu(cx *core.Scope, app *state.AppState) core.Node {
 				Children: []core.Node{
 					core.Each(app.TerminalProfiles, func(p protocol.TerminalProfile) string { return p.ID },
 						func(cx *core.Scope, item func() protocol.TerminalProfile, _ func() int) core.Node {
-							return ui.MenuItem{
+							return motion.MenuItem{
 								TestID:   "terminal-profile-" + item().ID,
 								TextFunc: func() string { return profileLabel(item()) },
 								Icon:     lucide.Terminal,

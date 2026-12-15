@@ -373,7 +373,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			"target": func(cx *core.Scope) core.Node {
 				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesTarget(cx) },
-					Control: formControl(ui.Select[string]{
+					Control: formControl(motion.Select[string]{
 						TestID: "sched-target",
 						Options: []ui.Option[string]{
 							{Value: targetNewAgent, LabelFunc: func() string { return locales.SchedulesTargetNewAgent(cx) }},
@@ -389,7 +389,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			"agent": func(cx *core.Scope) core.Node {
 				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesAgent(cx) },
-					Control: formControl(ui.Select[string]{
+					Control: formControl(motion.Select[string]{
 						TestID: "sched-agent",
 						OptionsFunc: func() []ui.Option[string] {
 							var out []ui.Option[string]
@@ -411,7 +411,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			"cadence": func(cx *core.Scope) core.Node {
 				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesCadence(cx) },
-					Control: formControl(ui.Select[string]{
+					Control: formControl(motion.Select[string]{
 						TestID: "sched-cadence",
 						OptionsFunc: func() []ui.Option[string] {
 							out := make([]ui.Option[string], 0, len(cadencePresets)+2)
@@ -454,7 +454,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			"provider": func(cx *core.Scope) core.Node {
 				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesProvider(cx) },
-					Control: formControl(ui.Select[string]{
+					Control: formControl(motion.Select[string]{
 						TestID: "sched-provider",
 						OptionsFunc: func() []ui.Option[string] {
 							var out []ui.Option[string]
@@ -480,7 +480,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			"model": func(cx *core.Scope) core.Node {
 				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesModel(cx) },
-					Control: formControl(ui.Select[string]{
+					Control: formControl(motion.Select[string]{
 						TestID: "sched-model",
 						OptionsFunc: func() []ui.Option[string] {
 							var out []ui.Option[string]
@@ -504,7 +504,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			"mode": func(cx *core.Scope) core.Node {
 				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesMode(cx) },
-					Control: formControl(ui.Select[string]{
+					Control: formControl(motion.Select[string]{
 						TestID: "sched-mode",
 						OptionsFunc: func() []ui.Option[string] {
 							var out []ui.Option[string]
@@ -524,7 +524,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			"thinking": func(cx *core.Scope) core.Node {
 				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesThinking(cx) },
-					Control: formControl(ui.Select[string]{
+					Control: formControl(motion.Select[string]{
 						TestID: "sched-thinking",
 						OptionsFunc: func() []ui.Option[string] {
 							var out []ui.Option[string]
@@ -544,7 +544,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			"isolation": func(cx *core.Scope) core.Node {
 				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesRunIn(cx) },
-					Control: formControl(ui.Select[string]{
+					Control: formControl(motion.Select[string]{
 						TestID: "sched-isolation",
 						Options: []ui.Option[string]{
 							{Value: protocol.ScheduleIsolationNone, LabelFunc: func() string { return locales.SchedulesIsolationNone(cx) }},
@@ -756,7 +756,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																					}
 																					return detail
 																				},
-																				Control: ui.Badge{
+																				Control: motion.Badge{
 																					TextFunc: func() string {
 																						text, _ := scheduleRunBadge(cx, rItem())
 																						return text
@@ -841,11 +841,11 @@ func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Sche
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 								Children: []core.Node{
 									ui.Textf(func() string { return item().Name }, 14, ui.Medium, colors.Text),
-									ui.Badge{TextFunc: func() string { return scheduleCadenceLabel(cx, item()) }},
+									motion.Badge{TextFunc: func() string { return scheduleCadenceLabel(cx, item()) }},
 									core.Show{
 										When: func() bool { return scheduleDeferred(item()) },
 										Then: func(cx *core.Scope) core.Node {
-											return ui.Badge{
+											return motion.Badge{
 												TextFunc: func() string {
 													if d := item().Deferred; d != nil {
 														return locales.SchedulesDeferredBadge(cx, strconv.Itoa(d.Count))
@@ -859,7 +859,7 @@ func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Sche
 									core.Show{
 										When: func() bool { return item().Completed || item().Paused },
 										Then: func(cx *core.Scope) core.Node {
-											return ui.Badge{
+											return motion.Badge{
 												TextFunc: func() string {
 													if item().Completed {
 														return locales.SchedulesStatusCompleted(cx)

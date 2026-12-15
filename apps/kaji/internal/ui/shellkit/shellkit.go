@@ -347,7 +347,7 @@ func SuggestionList(cx *core.Scope, app *state.AppState, onAdded func()) core.No
 							return core.Style{BorderColor: colors.Line()}
 						},
 						Children: []core.Node{
-							ui.Checkbox{
+							motion.Checkbox{
 								TestID:    "suggestion-check-" + item().DisplayName,
 								Checked:   func() bool { return checked(item()) },
 								LabelFunc: func() string { return item().DisplayName },

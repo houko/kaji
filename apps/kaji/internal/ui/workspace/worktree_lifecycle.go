@@ -260,7 +260,7 @@ func setupSection(cx *core.Scope, app *state.AppState) core.Node {
 								Children: []core.Node{
 									ui.Icon(lucide.Hammer, 14, colors.Muted),
 									ui.Textf(func() string { return locales.SetupTitle(cx) }, 13.5, ui.Medium, colors.Text),
-									ui.Badge{TextFunc: func() string { return setupStatusLabel(cx, status()) }, VariantFunc: func() ui.BadgeVariant { return setupBadgeVariant(status()) }},
+									motion.Badge{TextFunc: func() string { return setupStatusLabel(cx, status()) }, VariantFunc: func() ui.BadgeVariant { return setupBadgeVariant(status()) }},
 								},
 							},
 							core.Show{

@@ -326,7 +326,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 							{Label: locales.PaneSplitClose(cx), Shortcut: key("split.close"), Disabled: !app.SplitOpen(), OnSelect: func() { app.CloseSplit() }},
 						}},
 						{Label: locales.TerminalToolWindow(cx), Shortcut: key("terminal.dock"), Disabled: !app.DockAvailable(), Checkable: true, Checked: app.DockVisible(), OnSelect: func() { app.Shell.ToggleTerminalDock() }},
-						{Label: locales.SidebarToggle(cx), Shortcut: key("sidebar.toggle.left"), OnSelect: func() { app.SidebarOpen.Update(func(v bool) bool { return !v }) }},
+						{Label: locales.SidebarToggle(cx), Shortcut: key("sidebar.toggle.left"), OnSelect: app.ToggleTasks},
 						{Label: locales.ExplorerToggle(cx), Shortcut: key("sidebar.toggle.right"), OnSelect: func() { app.ExplorerOpen.Update(func(v bool) bool { return !v }) }},
 						{Label: locales.ShellFocusMode(cx), OnSelect: func() { app.Shell.ToggleFocusMode() }},
 						{Label: locales.ShellCycleTheme(cx), OnSelect: func() { app.Shell.CycleTheme() }},
@@ -348,7 +348,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	}
 
 	sidebarShown := core.NewMemo(cx, func() bool {
-		return !isCompact.Get() && app.SidebarOpen.Get() && app.ActiveNav.Get() != state.NavSettings && app.ActiveNav.Get() != state.NavStudio
+		return !isCompact.Get() && app.DesktopTasksShown() && app.ActiveNav.Get() != state.NavSettings && app.ActiveNav.Get() != state.NavStudio
 	})
 	// Reserve 300 points for the conversation and 280 for each side of a split. A temporary sheet must never replace the user's desktop preference.
 	explorerSheet := core.NewMemo(cx, func() bool {

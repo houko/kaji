@@ -201,7 +201,7 @@ func mcpClientDialog(cx *core.Scope, app *state.AppState) core.Node {
 									Style:      core.Style{FontFamily: ui.Mono, FontSize: 12, FlexShrink: core.Shrink(1)},
 									StyleFunc:  func() core.Style { return core.Style{Color: colors.Text()} },
 								},
-								ui.Badge{
+								motion.Badge{
 									TextFunc: func() string {
 										if res := created.Get(); res != nil && res.URLSource == protocol.MCPURLSourceTunnel {
 											return locales.AccessMCPEndpointTunnel(cx)

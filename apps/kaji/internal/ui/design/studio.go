@@ -58,7 +58,7 @@ func start(cx *core.Scope, app *state.AppState, d *state.DesignDraft, g gallery)
 					},
 					Children: []core.Node{
 						core.View{Style: core.Style{AlignItems: core.AlignCenter, Gap: 14}, Children: []core.Node{
-							core.SVGView{SVG: artwork()["mark"], Style: core.Style{Width: core.Pt(74), Height: core.Pt(52)}},
+							motion.Miniature("pane-design", 116, 86),
 							core.Text{ContentFunc: func() string { return locales.DesignTitle(cx) }, Style: core.Style{FontWeight: ui.Semibold},
 								StyleFunc: func() core.Style {
 									size := core.Points(28)

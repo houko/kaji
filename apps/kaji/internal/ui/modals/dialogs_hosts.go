@@ -274,7 +274,7 @@ func agentMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) 
 				},
 				Else: func(cx *core.Scope) core.Node {
 					return modalField(cx, func() string { return locales.AgentMoveHost(cx) }, "",
-						ui.Select[string]{
+						motion.Select[string]{
 							TestID:   "agent-move-host",
 							Value:    mv.HostID.Get,
 							OnChange: mv.SetHost,
@@ -412,7 +412,7 @@ func agentMoveForm(cx *core.Scope, app *state.AppState, hostName func() string) 
 							core.Show{
 								When: func() bool { return est().HasBlocker(protocol.AgentMoveBlockProjectMissing) },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Checkbox{
+									return motion.Checkbox{
 										TestID:   "agent-move-add-project",
 										Checked:  mv.AddProject.Get,
 										OnChange: mv.AddProject.Set,

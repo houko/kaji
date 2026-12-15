@@ -185,13 +185,13 @@ func reviewNoteBadges(cx *core.Scope, note func() protocol.ReviewNote) core.Node
 			core.Show{
 				When: func() bool { return note().Outdated },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Badge{TextFunc: func() string { return locales.DiffNoteOutdated(cx) }, Variant: ui.BadgeWarn}
+					return motion.Badge{TextFunc: func() string { return locales.DiffNoteOutdated(cx) }, Variant: ui.BadgeWarn}
 				},
 			},
 			core.Show{
 				When: func() bool { return !note().SentAt.IsZero() },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Badge{TextFunc: func() string { return locales.DiffNoteSent(cx) }}
+					return motion.Badge{TextFunc: func() string { return locales.DiffNoteSent(cx) }}
 				},
 			},
 		},
@@ -218,7 +218,7 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 		cx.Untrack(func() { replyThread.Set(""); replyText.Set("") })
 	})
 	filterButton := func(f state.ReviewCommentFilter, text string) core.Node {
-		return ui.ToggleButton{
+		return motion.ToggleButton{
 			TestID:   "review-comments-filter-" + string(f),
 			Text:     text,
 			On:       func() bool { return notes.Filter.Get() == f },
@@ -367,7 +367,7 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 							core.Each(notes.TargetAgents, func(a protocol.AgentSnapshot) string { return a.ID },
 								func(cx *core.Scope, item func() protocol.AgentSnapshot, _ func() int) core.Node {
 									id := core.Untracked(cx, item).ID
-									return ui.MenuItem{
+									return motion.MenuItem{
 										TestID: "review-send-agent-" + id,
 										TextFunc: func() string {
 											if a := item(); a.Title != "" {
@@ -382,7 +382,7 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 									}
 								}),
 							ui.MenuSeparator{},
-							ui.MenuItem{
+							motion.MenuItem{
 								TestID:   "review-send-new-agent",
 								TextFunc: func() string { return locales.DiffSendNotesNewAgent(cx) },
 								Icon:     lucide.Plus,
@@ -394,7 +394,7 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 								Then: func(cx *core.Scope) core.Node {
 									return core.Group{
 										ui.MenuSeparator{},
-										ui.MenuItem{
+										motion.MenuItem{
 											TestID:   "review-send-pr-review",
 											TextFunc: func() string { return locales.DiffPostPRReview(cx) },
 											Icon:     lucide.GitPullRequest,
@@ -511,13 +511,13 @@ func reviewCommentRow(cx *core.Scope, app *state.AppState, item func() state.Rev
 			core.Show{
 				When: func() bool { return item().Resolved() },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Badge{TextFunc: func() string { return locales.DiffNoteResolved(cx) }, Variant: ui.BadgeSuccess}
+					return motion.Badge{TextFunc: func() string { return locales.DiffNoteResolved(cx) }, Variant: ui.BadgeSuccess}
 				},
 			},
 			core.Show{
 				When: func() bool { c := item(); return c.Thread != nil && c.Thread.IsOutdated },
 				Then: func(cx *core.Scope) core.Node {
-					return ui.Badge{TextFunc: func() string { return locales.GitPRThreadOutdated(cx) }, Variant: ui.BadgeWarn}
+					return motion.Badge{TextFunc: func() string { return locales.GitPRThreadOutdated(cx) }, Variant: ui.BadgeWarn}
 				},
 			},
 			core.Show{

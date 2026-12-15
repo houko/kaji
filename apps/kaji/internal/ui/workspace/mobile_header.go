@@ -104,7 +104,7 @@ func mobileMoreMenu(cx *core.Scope, app *state.AppState, paneMeta func(state.Pan
 	}
 	pane := func(kind state.PaneKind) core.Node {
 		icon, label := paneMeta(kind)
-		return ui.MenuItem{TestID: "ws-mobile-pane-" + string(kind), TextFunc: label, Icon: icon, OnSelect: closeThen(func() { openSheet(kind) })}
+		return motion.MenuItem{TestID: "ws-mobile-pane-" + string(kind), TextFunc: label, Icon: icon, OnSelect: closeThen(func() { openSheet(kind) })}
 	}
 	items := []core.Node{
 		mobileBranchSubmenu(cx, app, closeThen, openSheet),
@@ -115,7 +115,7 @@ func mobileMoreMenu(cx *core.Scope, app *state.AppState, paneMeta func(state.Pan
 		pane(state.PaneGit),
 		pane(state.PaneTerminal),
 		pane(state.PaneEditor),
-		ui.MenuItem{TestID: "ws-mobile-files", TextFunc: func() string { return locales.PaneFiles(cx) }, Icon: lucide.FolderTree, OnSelect: closeThen(func() { app.ExplorerOpen.Set(true) })},
+		motion.MenuItem{TestID: "ws-mobile-files", TextFunc: func() string { return locales.PaneFiles(cx) }, Icon: lucide.FolderTree, OnSelect: closeThen(func() { app.ExplorerOpen.Set(true) })},
 		pane(state.PaneBrowser),
 		pane(state.PaneScripts),
 		ui.MenuSeparator{},
@@ -138,7 +138,7 @@ func mobileBranchSubmenu(cx *core.Scope, app *state.AppState, closeThen func(fun
 			return st != nil && st.Branch != ""
 		},
 		Then: func(cx *core.Scope) core.Node {
-			return ui.Submenu{
+			return motion.Submenu{
 				TestID: "ws-mobile-branch",
 				Text:   locales.GitBranch(cx),
 				Icon:   lucide.GitBranch,
@@ -147,7 +147,7 @@ func mobileBranchSubmenu(cx *core.Scope, app *state.AppState, closeThen func(fun
 					core.Each(app.GitBranches.Get, func(b string) string { return b },
 						func(cx *core.Scope, item func() string, _ func() int) core.Node {
 							br := item()
-							return ui.MenuItem{
+							return motion.MenuItem{
 								TestID:   "ws-mobile-branch-" + br,
 								Text:     br,
 								Icon:     lucide.GitBranch,
@@ -156,7 +156,7 @@ func mobileBranchSubmenu(cx *core.Scope, app *state.AppState, closeThen func(fun
 							}
 						}),
 					ui.MenuSeparator{},
-					ui.MenuItem{
+					motion.MenuItem{
 						TextFunc: func() string { return locales.GitNewBranch(cx) },
 						Icon:     lucide.Plus,
 						OnSelect: closeThen(func() { openSheet(state.PaneGit) }),
@@ -168,7 +168,7 @@ func mobileBranchSubmenu(cx *core.Scope, app *state.AppState, closeThen func(fun
 }
 
 // paneSheet shows the active pane as a full-screen sheet over the main view while shown, with the attention slot at its foot so what waits on the user stays in reach. Closing it returns the main view's pane to the active one.
-func paneSheet(cx *core.Scope, app *state.AppState, shown func() bool, render func(state.PaneKind) core.Node, paneMeta func(state.PaneKind) (func() *core.SVG, func() string), closeSheet func()) core.Node {
+func paneSheet(cx *core.Scope, app *state.AppState, shown func() bool, radioOpen *core.Signal[bool], render func(state.PaneKind) core.Node, paneMeta func(state.PaneKind) (func() *core.SVG, func() string), closeSheet func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	// Keep the outgoing pane and its title stable while the chat regains focus underneath.
 	current := core.NewSignal(cx, app.ActivePane.GetUntracked())
@@ -185,6 +185,7 @@ func paneSheet(cx *core.Scope, app *state.AppState, shown func() bool, render fu
 		OnClose:   closeSheet,
 		Style:     core.Style{Height: core.Pct(100), Padding: core.Edges{Top: 8}, Gap: 0},
 		Children: []core.Node{
+			motion.Sky(colors.Accent),
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 12), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
 				StyleFunc: func() core.Style {
@@ -192,9 +193,25 @@ func paneSheet(cx *core.Scope, app *state.AppState, shown func() bool, render fu
 				},
 				Children: []core.Node{
 					core.Dynamic(func(cx *core.Scope) core.Node {
-						return core.View{TestID: "radio-instrument", Children: []core.Node{motion.Miniature("pane-"+string(current.Get()), 44, 38)}}
+						kind := current.Get()
+						model := "pane-" + string(kind)
+						if kind == state.PaneAgentChat || kind == state.PaneSideChat {
+							model = "pane-chat"
+						}
+						children := []core.Node{motion.Miniature(model, 44, 38), ui.Textf(label, 15, ui.Semibold, colors.Accent)}
+						style := core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter, MinHeight: core.Pt(44)}
+						switch kind {
+						case state.PaneDiff, state.PaneGit, state.PaneTerminal, state.PaneEditor:
+							children = append(children, ui.IconOf(func() *core.SVG {
+								if radioOpen.Get() {
+									return lucide.ChevronUp()
+								}
+								return lucide.ChevronDown()
+							}, 16, colors.Accent))
+							return motion.Button{TestID: "radio-instrument", LabelFunc: label, Expanded: radioOpen.Get, OnPress: func(core.PressEvent) { radioOpen.Update(func(was bool) bool { return !was }) }, Style: style, Children: children}
+						}
+						return core.View{Style: style, Children: children}
 					}),
-					ui.Textf(label, 15, ui.Semibold, colors.Accent),
 					core.View{Style: core.Style{FlexGrow: 1}},
 					motion.IconButton{
 						TestID:    "pane-sheet-close",

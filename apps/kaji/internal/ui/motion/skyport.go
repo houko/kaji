@@ -4,9 +4,8 @@ import (
 	"math"
 	"strings"
 
-	"github.com/nsgo-dev/nsgo/icons/lucide"
-
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 )
 

@@ -99,10 +99,13 @@ func (j *journey) guideWidth() core.Points {
 		return 0
 	}
 	needed := core.Points(780)
+	if j.app.HomeShown() {
+		needed = 610
+	}
 	if j.current(false).nav == state.NavFleet {
 		needed = 1080
 	}
-	if j.app.SidebarOpen.Get() || j.details.Get() {
+	if j.app.DesktopTasksShown() || (j.details.Get() && !j.app.HomeShown()) {
 		needed += 260
 	}
 	if j.current(false).nav == state.NavWorkspace && (j.app.ExplorerOpen.Get() || j.app.SplitPane.Get() != "") {

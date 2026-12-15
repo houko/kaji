@@ -263,7 +263,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 					modalField(cx, func() string { return locales.NewWsLaunch(cx) }, "",
-						ui.Select[string]{
+						motion.Select[string]{
 							TestID:      "new-ws-launch",
 							Style:       core.Style{Width: core.Pct(100)},
 							Value:       effectiveLaunch,
@@ -275,7 +275,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 						Then: func(cx *core.Scope) core.Node {
 							return core.Group{
 								modalField(cx, func() string { return locales.ComposerProvider(cx) }, "",
-									ui.Select[string]{
+									motion.Select[string]{
 										TestID: "new-ws-provider",
 										// Full width like the fields above, so a provider's name and its "(Ready)" are not cut at the select's default 200 pt.
 										Style: core.Style{Width: core.Pct(100)},

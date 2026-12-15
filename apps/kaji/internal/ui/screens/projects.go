@@ -112,8 +112,8 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 						core.Show{When: isCompact.Get, Then: func(cx *core.Scope) core.Node {
 							return phoneMenu(cx, "projects-header-add", lucide.Plus, func() string { return locales.ProjectsAdd(cx) }, func(closeThen func(func()) func()) []core.Node {
 								return []core.Node{
-									ui.MenuItem{TestID: "projects-add-folder-item", Icon: lucide.FolderPlus, TextFunc: func() string { return locales.ProjectsAdd(cx) }, OnSelect: closeThen(func() { openAddProject(state.AddProjectFolder) })},
-									ui.MenuItem{TestID: "projects-clone-item", Icon: lucide.GitBranch, TextFunc: func() string { return locales.ProjectsCloneGitHub(cx) }, OnSelect: closeThen(func() { openAddProject(state.AddProjectClone) })},
+									motion.MenuItem{TestID: "projects-add-folder-item", Icon: lucide.FolderPlus, TextFunc: func() string { return locales.ProjectsAdd(cx) }, OnSelect: closeThen(func() { openAddProject(state.AddProjectFolder) })},
+									motion.MenuItem{TestID: "projects-clone-item", Icon: lucide.GitBranch, TextFunc: func() string { return locales.ProjectsCloneGitHub(cx) }, OnSelect: closeThen(func() { openAddProject(state.AddProjectClone) })},
 								}
 							})
 						}},
@@ -283,7 +283,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 																				},
 																				motion.FormRow{
 																					TitleFunc: func() string { return locales.ProjectsCleanup(cx) },
-																					Control: ui.Select[protocol.ProjectCleanupMode]{
+																					Control: motion.Select[protocol.ProjectCleanupMode]{
 																						TestID:   "projects-cleanup-mode",
 																						Value:    cleanupModeDraft.Get,
 																						OnChange: cleanupModeDraft.Set,
@@ -302,7 +302,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 																				},
 																				motion.FormRow{
 																					TitleFunc: func() string { return locales.ProjectsShipMode(cx) },
-																					Control: ui.Select[protocol.ShipMode]{
+																					Control: motion.Select[protocol.ShipMode]{
 																						TestID:   "projects-ship-mode",
 																						Value:    shipModeDraft.Get,
 																						OnChange: shipModeDraft.Set,

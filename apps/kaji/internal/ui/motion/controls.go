@@ -137,15 +137,6 @@ func (r FormRow) Render(cx *core.Scope) core.Node {
 	return node
 }
 
-// FormDivider preserves NSGo's title inset for the standard 24 pt icon tile on actionable rows. FormSection recognizes only its own concrete row type.
-func FormDivider(node core.Node) (core.Points, bool) {
-	r, ok := node.(FormRow)
-	if !ok || r.Icon == nil && r.Leading == nil {
-		return 0, false
-	}
-	return 12 + 24 + 10, true
-}
-
 func withFeedback(node core.Node) core.Node {
 	if button, ok := node.(base.Button); ok {
 		button.Style.Transition = Feedback
@@ -228,4 +219,76 @@ func (t Tabs[T]) Render(cx *core.Scope) core.Node {
 		t.TabStyle = core.Style{CornerRadius: 16, Color: core.RGB(0xd4e3f2), Selected: &core.Style{Color: Gilt()}}.Merge(t.TabStyle)
 	}
 	return ui.Tabs[T](t)
+}
+
+// The platform still owns option virtualization, searchable lists, sheet presentation and keyboard traversal.
+type Select[T comparable] ui.Select[T]
+
+func (s Select[T]) Render(cx *core.Scope) core.Node {
+	colors := ui.ColorsOf(cx)
+	s.Style = core.Style{CornerRadius: 16, Transition: Feedback, Gradients: []core.Gradient{core.LinearGradient(100, ui.Alpha(colors.Accent(), .14), core.Transparent)}}.Merge(s.Style)
+	s.PopupStyle = frame(s.PopupStyle)
+	return ui.Select[T](s)
+}
+
+// Keep the framework's indeterminate state, modifier clicks and accessibility relationships on the original checkbox.
+type Checkbox ui.Checkbox
+
+func (c Checkbox) Render(cx *core.Scope) core.Node {
+	node := ui.Checkbox(c).Render(cx)
+	if box, ok := node.(base.Checkbox); ok {
+		box.IndicatorStyle.CornerRadius = 12
+		box.IndicatorStyle.Shadows = []core.BoxShadow{core.Ring(1, core.RGBA(0xccac6c, .66))}
+		box.Style.Transition = Feedback
+		return box
+	}
+	return node
+}
+
+type Badge ui.Badge
+
+func (b Badge) Render(cx *core.Scope) core.Node {
+	b.Style = core.Style{CornerRadius: 6, Gradients: []core.Gradient{core.LinearGradient(125, core.RGBA(0xe9c27f, .19), core.Transparent)}}.Merge(b.Style)
+	return ui.Badge(b)
+}
+
+type MenuItem ui.MenuItem
+
+func (m MenuItem) Render(cx *core.Scope) core.Node {
+	if m.Icon != nil && m.Leading == nil && m.Variant != ui.MenuItemDanger {
+		m.Leading = Crest(m.Icon, 24, m.Checked)
+		m.Icon = nil
+	}
+	return ui.MenuItem(m)
+}
+
+// Only the leading sign changes. The submenu key, back row and focus handoff remain owned by NSGo.
+type Submenu ui.Submenu
+
+func (m Submenu) Render(cx *core.Scope) core.Node {
+	icon := m.Icon
+	if icon == nil {
+		return ui.Submenu(m)
+	}
+	m.Icon = nil
+	node := ui.Submenu(m).Render(cx)
+	if branch, ok := node.(base.Submenu); ok {
+		branch.Trigger = core.Group{Crest(icon, 24, nil), branch.Trigger}
+		return branch
+	}
+	m.Icon = icon
+	return ui.Submenu(m)
+}
+
+type ToggleButton ui.ToggleButton
+
+func (t ToggleButton) Render(cx *core.Scope) core.Node {
+	node := ui.ToggleButton(t).Render(cx)
+	if toggle, ok := node.(base.Toggle); ok {
+		toggle.Style.CornerRadius = 14
+		toggle.Style.Overflow = core.Hidden
+		toggle.Style.Transition = Feedback
+		return toggle
+	}
+	return node
 }

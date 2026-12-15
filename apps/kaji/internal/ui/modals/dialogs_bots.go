@@ -204,7 +204,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 							core.Show{
 								When: func() bool { return len(app.Providers.Get()) > 0 },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Select[string]{
+									return motion.Select[string]{
 										TestID:   "new-bot-provider",
 										Value:    providerVal.Get,
 										OnChange: providerVal.Set,
@@ -397,7 +397,7 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Style: core.Style{Gap: 4},
 										Children: []core.Node{
 											fieldLabel(func() string { return locales.BotsPermissionMode(cx) }),
-											ui.Select[string]{
+											motion.Select[string]{
 												TestID:   "new-bot-permission",
 												Value:    permVal.Get,
 												OnChange: permVal.Set,
@@ -665,7 +665,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
 										StyleFunc:   ui.Colored(colors.Muted),
 									},
-									ui.Select[string]{
+									motion.Select[string]{
 										TestID: "new-bot-group-routing",
 										Value:  routingVal.Get,
 										OptionsFunc: func() []ui.Option[string] {
@@ -693,7 +693,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 												Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
 												StyleFunc:   ui.Colored(colors.Muted),
 											},
-											ui.Select[string]{
+											motion.Select[string]{
 												TestID:      "new-bot-group-lead",
 												Value:       leadVal.Get,
 												OptionsFunc: leadOptions,

@@ -136,7 +136,7 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 					Control: core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 						Children: []core.Node{
-							ui.Select[string]{
+							motion.Select[string]{
 								TestID:      "settings-notify-sound-picker",
 								LabelFunc:   func() string { return locales.NotifySound(cx) },
 								Disabled:    soundOff,

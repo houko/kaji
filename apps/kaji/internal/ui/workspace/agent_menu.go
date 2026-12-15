@@ -17,26 +17,26 @@ import (
 func agentMenuItems(cx *core.Scope, app *state.AppState, agentID func() string, testID func(action string) string) core.Node {
 	id := func() string { return core.Untracked(cx, agentID) }
 	return core.Group{
-		ui.MenuItem{
+		motion.MenuItem{
 			TestID:   testID("regenerate-title"),
 			Icon:     lucide.Sparkles,
 			TextFunc: func() string { return locales.TitleRegenerate(cx) },
 			Disabled: func() bool { return app.Titles.AgentRunning(agentID()) },
 			OnSelect: func() { app.Titles.RegenerateAgent(id()) },
 		},
-		ui.MenuItem{
+		motion.MenuItem{
 			TestID:   testID("move"),
 			Icon:     lucide.ArrowRightLeft,
 			TextFunc: func() string { return locales.AgentMoveAction(cx) },
 			OnSelect: func() { app.AgentMove.Open(id(), "", "") },
 		},
-		ui.MenuItem{
+		motion.MenuItem{
 			TestID:   testID("copy-link"),
 			Icon:     lucide.Link,
 			TextFunc: func() string { return locales.ComposerCopyAgentLink(cx) },
 			OnSelect: func() { app.CopyAgentLink(id()) },
 		},
-		ui.MenuItem{
+		motion.MenuItem{
 			TestID:   testID("archive"),
 			Icon:     lucide.Archive,
 			TextFunc: func() string { return locales.AgentArchive(cx) },
@@ -86,39 +86,39 @@ func chatHeader(cx *core.Scope, app *state.AppState, isCompact func() bool, conv
 						Size:    ui.SizeSmall,
 					},
 					Children: []core.Node{
-						ui.MenuItem{
+						motion.MenuItem{
 							TestID:   "chat-more-search",
 							Icon:     lucide.Search,
 							TextFunc: func() string { return shortcuts.Label(cx, "search.chats") },
 							Shortcut: app.Shell.ShortcutCombo("search.chats"),
 							OnSelect: func() { app.ChatSearchOpen.Set(true) },
 						},
-						ui.MenuItem{
+						motion.MenuItem{
 							TestID:   "chat-more-export",
 							Icon:     lucide.Download,
 							TextFunc: func() string { return locales.ChatExportMarkdown(cx) },
 							OnSelect: app.CopyActiveConversation,
 						},
-						ui.MenuItem{
+						motion.MenuItem{
 							TestID:   "chat-more-import",
 							Icon:     lucide.ClockFading,
 							TextFunc: func() string { return locales.ImportSessionTitle(cx) },
 							OnSelect: func() { app.ImportSessionOpen.Set(true) },
 						},
 						ui.MenuSeparator{},
-						ui.MenuItem{
+						motion.MenuItem{
 							TestID:   "chat-more-side-chat",
 							Icon:     lucide.MessageSquarePlus,
 							TextFunc: func() string { return locales.SideChatAsk(cx) },
 							OnSelect: app.AskInSideChat,
 						},
-						ui.MenuItem{
+						motion.MenuItem{
 							TestID:   "chat-more-fork",
 							Icon:     lucide.GitFork,
 							TextFunc: func() string { return locales.AgentFork(cx) },
 							OnSelect: func() { app.ForkAgent(app.SelectedAgentID.GetUntracked(), 0) },
 						},
-						ui.MenuItem{
+						motion.MenuItem{
 							TestID:   "chat-more-rewind",
 							Icon:     lucide.RotateCcw,
 							TextFunc: func() string { return locales.AgentRewind(cx) },

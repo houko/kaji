@@ -17,7 +17,7 @@ func settingsChatDisplay(cx *core.Scope, app *state.AppState) core.Node {
 			settingItem(cx, app, "chat.display", motion.FormRow{
 				TitleFunc:  func() string { return locales.ChatDisplayLabel(cx) },
 				DetailFunc: func() string { return locales.ChatDisplayDescription(cx) },
-				Control: ui.Select[string]{
+				Control: motion.Select[string]{
 					TestID:   "settings-chat-display-select",
 					Value:    func() string { return string(chatview.ParseDisplay(app.Chat.Display.Get())) },
 					OnChange: func(v string) { _ = app.Chat.Display.Set(v) },

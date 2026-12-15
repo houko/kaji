@@ -355,7 +355,7 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[bool
 																Style:     core.Style{FontSize: 18, FontWeight: core.FontWeightSemibold},
 																StyleFunc: ui.Colored(colors.Text),
 															},
-															ui.Badge{
+															motion.Badge{
 																TestID: "bot-group-routing-badge",
 																TextFunc: func() string {
 																	if g := app.Bots.SelectedGroup(); g != nil {
@@ -370,7 +370,7 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[bool
 																	return g != nil && g.ReadOnly
 																},
 																Then: func(cx *core.Scope) core.Node {
-																	return ui.Badge{
+																	return motion.Badge{
 																		TestID:   "bot-group-readonly-badge",
 																		TextFunc: func() string { return locales.BotsGroupReadOnlyLabel(cx) },
 																		Variant:  ui.BadgeWarn,
@@ -789,7 +789,7 @@ func botGroupChatTab(
 																					core.Show{
 																						When: func() bool { return !isOwner && item().Hop >= 2 },
 																						Then: func(cx *core.Scope) core.Node {
-																							return ui.Badge{
+																							return motion.Badge{
 																								TextFunc: func() string {
 																									return fmt.Sprintf("%s #%d", locales.BotsGroupHandoffBadge(cx), item().Hop)
 																								},
@@ -1382,7 +1382,7 @@ func botGroupWorkTab(cx *core.Scope, app *state.AppState) core.Node {
 																Style:       core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold},
 																StyleFunc:   ui.Colored(colors.Text),
 															},
-															ui.Badge{
+															motion.Badge{
 																TextFunc: func() string { return botGroupItemStatusLabel(cx, item().Status) },
 															},
 															core.Show{
@@ -1767,7 +1767,7 @@ func botGroupSettingsTab(
 					},
 					motion.FormRow{
 						TitleFunc: func() string { return locales.BotsGroupRoutingLabel(cx) },
-						Control: ui.Select[string]{
+						Control: motion.Select[string]{
 							TestID: "bot-group-routing-select",
 							Value: func() string {
 								if g := app.Bots.SelectedGroup(); g != nil {
@@ -1792,7 +1792,7 @@ func botGroupSettingsTab(
 					},
 					motion.FormRow{
 						TitleFunc: func() string { return locales.BotsGroupLeadLabel(cx) },
-						Control: ui.Select[string]{
+						Control: motion.Select[string]{
 							TestID: "bot-group-lead-select",
 							Value: func() string {
 								if g := app.Bots.SelectedGroup(); g != nil {
@@ -1816,7 +1816,7 @@ func botGroupSettingsTab(
 					},
 					motion.FormRow{
 						TitleFunc: func() string { return locales.BotsGroupMaxHopsLabel(cx) },
-						Control: ui.Select[string]{
+						Control: motion.Select[string]{
 							TestID: "bot-group-max-hops-select",
 							Value: func() string {
 								if g := app.Bots.SelectedGroup(); g != nil {

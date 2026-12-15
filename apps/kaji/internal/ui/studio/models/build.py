@@ -840,3 +840,61 @@ for i, c in enumerate(["red", "gold", "jade", "blue", "purple"]):
 part("teal", 0.15, -0.18, 0.24, 1.42, 0.088, 0.1, rz=0.7)
 oval("plum", 0.71, 0.31, 0.24, 0.37, 0.17, 0.17, rz=0.7)
 export("pane-design", inventory=True)
+
+# The field kit uses a brass lockbox for secrets, a reagent flask for environment variables and an astrolabe for the signal house.
+part("teal", 0, -0.15, 0, 1.42, 0.76, 0.83)
+part("steel", 0, 0.35, 0, 1.42, 0.24, 0.83)
+for x in [-0.52, 0.52]:
+    part("gold", x, -0.02, 0, 0.11, 1.03, 0.88)
+    oval("gold", x, -0.52, 0, 0.23, 0.18, 0.68)
+for y in [-0.43, 0.20, 0.46]:
+    part("gold", 0, y, 0, 1.49, 0.076, 0.9)
+part("gold", 0, 0.1, 0.48, 0.35, 0.35, 0.09, rz=math.pi / 4)
+oval("ink", 0, 0.15, 0.54, 0.11, 0.11, 0.05)
+part("ink", 0, 0.065, 0.54, 0.05, 0.12, 0.04)
+export("lockbox", inventory=True)
+
+oval("ice", 0, -0.05, 0, 1.09, 1.1, 1.09)
+oval("teal", 0, -0.17, 0, 1.13, 0.91, 1.13)
+oval("jade", 0, -0.05, 0, 1.15, 0.15, 1.15)
+oval("glass", 0, 0.43, 0, 0.5, 0.55, 0.5)
+oval("gold", 0, 0.6, 0, 0.62, 0.18, 0.62)
+part("bark", 0, 0.74, 0, 0.33, 0.25, 0.32)
+oval("gold", 0, -0.56, 0, 0.8, 0.16, 0.8)
+for x, y, z, r in [
+    (-0.21, 0.24, 0.42, 0.16),
+    (-0.32, 0.10, 0.42, 0.07),
+    (0.17, -0.19, 0.53, 0.17),
+]:
+    oval("snow", x, y, z, r, r, 0.05)
+export("flask", inventory=True)
+
+oval("gold", 0, 0, 0, 1.52, 1.52, 0.33)
+oval("ink", 0, 0, 0.08, 1.4, 1.4, 0.32)
+for i in range(24):
+    angle = i * math.tau / 24
+    part(
+        "gold" if i % 6 == 0 else "ice",
+        0.62 * math.cos(angle),
+        0.62 * math.sin(angle),
+        0.18,
+        0.16 if i % 6 == 0 else 0.065,
+        0.035,
+        0.06,
+        rz=angle,
+    )
+for i in range(4):
+    angle = i * math.pi / 2 + 0.39
+    part(
+        ["red", "gold", "snow", "gold"][i],
+        0.29 * math.cos(angle),
+        0.29 * math.sin(angle),
+        0.26,
+        0.55,
+        0.12,
+        0.066,
+        rz=angle,
+    )
+oval("gold", 0, 0, 0.32, 0.36, 0.36, 0.17)
+oval("jade", 0, 0, 0.4, 0.21, 0.21, 0.12)
+export("astrolabe", inventory=True)

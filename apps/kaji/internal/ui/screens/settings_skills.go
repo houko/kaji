@@ -150,7 +150,7 @@ func settingsBundledSkills(cx *core.Scope, app *state.AppState) core.Node {
 				TestID: "settings-bundled-skills",
 				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(10, 12), Gap: 8},
 				Children: []core.Node{
-					ui.Badge{TextFunc: stateText, VariantFunc: stateVariant},
+					motion.Badge{TextFunc: stateText, VariantFunc: stateVariant},
 					core.View{
 						Style: core.Style{Direction: core.Row, Gap: 6},
 						Children: []core.Node{

@@ -2,6 +2,7 @@ package shellkit
 
 import (
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -56,7 +57,7 @@ func SnoozeItems(cx *core.Scope, app *state.AppState, item func() protocol.Works
 		}
 		nodes := []core.Node{}
 		if ws.IsSnoozed(now) {
-			nodes = append(nodes, ui.MenuItem{
+			nodes = append(nodes, motion.MenuItem{
 				TestID:   "ws-wake-" + ws.ID,
 				TextFunc: func() string { return locales.InboxWakeNow(cx) },
 				Icon:     lucide.Sunrise,
@@ -65,7 +66,7 @@ func SnoozeItems(cx *core.Scope, app *state.AppState, item func() protocol.Works
 		}
 		for _, p := range state.SnoozePresets(now) {
 			preset := p
-			nodes = append(nodes, ui.MenuItem{
+			nodes = append(nodes, motion.MenuItem{
 				TestID:   "ws-snooze-" + preset.ID + "-" + ws.ID,
 				TextFunc: func() string { return snoozePresetName(cx, preset.ID) },
 				Trailing: core.Text{Content: WakeLabel(cx, preset.Until, now), MaxLines: 1, Style: core.Style{FontSize: 11.5, Margin: core.Edges{Left: 16}}, StyleFunc: ui.Colored(colors.Muted)},
@@ -79,13 +80,13 @@ func SnoozeItems(cx *core.Scope, app *state.AppState, item func() protocol.Works
 			})
 		}
 		nodes = append(nodes,
-			ui.MenuItem{
+			motion.MenuItem{
 				TestID:   "ws-snooze-indefinite-" + ws.ID,
 				TextFunc: func() string { return locales.InboxSnoozeIndefinite(cx) },
 				OnSelect: choose(func() { app.Shell.SnoozeWorkspaces(ids, time.Time{}, true) }),
 			},
 			ui.MenuSeparator{},
-			ui.MenuItem{
+			motion.MenuItem{
 				TestID:   "ws-snooze-custom-" + ws.ID,
 				TextFunc: func() string { return locales.InboxSnoozeCustom(cx) },
 				Icon:     lucide.CalendarClock,

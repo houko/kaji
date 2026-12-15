@@ -406,10 +406,10 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																					core.Show{
 																						When: func() bool { return item().CurrentState != "" && item().FinishedAt == nil },
 																						Then: func(cx *core.Scope) core.Node {
-																							return ui.Badge{TextFunc: func() string { return item().CurrentState }, Variant: ui.BadgeAccent}
+																							return motion.Badge{TextFunc: func() string { return item().CurrentState }, Variant: ui.BadgeAccent}
 																						},
 																					},
-																					ui.Badge{TextFunc: func() string { return item().Status }},
+																					motion.Badge{TextFunc: func() string { return item().Status }},
 																					core.Show{
 																						When: func() bool {
 																							st := item().Status

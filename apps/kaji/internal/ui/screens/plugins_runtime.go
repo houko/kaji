@@ -40,7 +40,7 @@ func pluginStatusBadge(cx *core.Scope, item func() protocol.PluginManifest) core
 	return core.Show{
 		When: func() bool { return item().Status != "" },
 		Then: func(cx *core.Scope) core.Node {
-			return ui.Badge{
+			return motion.Badge{
 				TextFunc: func() string {
 					switch item().Status {
 					case protocol.PluginStatusRunning:
@@ -184,7 +184,7 @@ func pluginSettingsForm(cx *core.Scope, app *state.AppState, pluginID string, on
 			// The same width as the text fields, so the form's controls line up.
 			control = core.View{
 				StyleFunc: fieldWidth(cx, 260),
-				Children: []core.Node{ui.Select[string]{
+				Children: []core.Node{motion.Select[string]{
 					TestID:   "plugin-setting-" + f.Key,
 					Label:    label,
 					Options:  opts,

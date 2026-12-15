@@ -159,7 +159,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						Children: []core.Node{
 							ui.Icon(lucide.GitBranch, 15, colors.Muted),
-							ui.Select[string]{
+							motion.Select[string]{
 								TestID: "git-branch-select",
 								Style:  core.Style{Width: core.Pt(148), Height: core.Pt(28), FontSize: 12},
 								Value: func() string {
@@ -379,15 +379,15 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 														Children: []core.Node{
 															ui.Icon(lucide.GitPullRequest, 15, func() core.Color { return theme.StatusSuccess(cx.Dark()) }),
 															ui.Textf(func() string { return pr().Title }, 13, ui.Medium, colors.Text),
-															ui.Badge{TextFunc: func() string {
+															motion.Badge{TextFunc: func() string {
 																p := pr()
 																return protocol.ForgeItemLabel(p.Forge, protocol.ForgeItemChangeRequest, p.Number)
 															}},
-															ui.Badge{TextFunc: func() string { return pr().State }},
+															motion.Badge{TextFunc: func() string { return pr().State }},
 															core.Show{
 																When: func() bool { return len(pr().Checks) > 0 },
 																Then: func(cx *core.Scope) core.Node {
-																	return ui.Badge{TextFunc: func() string {
+																	return motion.Badge{TextFunc: func() string {
 																		passed, failed, pending := 0, 0, 0
 																		for _, c := range pr().Checks {
 																			switch c.Conclusion {
@@ -553,7 +553,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 										Children: []core.Node{
 											motion.Input{TestID: "git-pr-title", Value: prTitle.Get, OnChange: prTitle.Set, PlaceholderFunc: func() string { return locales.MetadataPRTitlePlaceholder(cx) }, LabelFunc: func() string { return locales.GitPRTitleLabel(cx) }},
 											motion.Input{TestID: "git-pr-body", Value: prBody.Get, OnChange: prBody.Set, Multiline: true, PlaceholderFunc: func() string { return locales.MetadataPRBodyPlaceholder(cx) }, LabelFunc: func() string { return locales.GitPRBodyLabel(cx) }},
-											ui.Checkbox{
+											motion.Checkbox{
 												Checked:   prDraft.Get,
 												OnChange:  prDraft.Set,
 												LabelFunc: func() string { return locales.GitPRDraftLabel(cx) },
@@ -713,7 +713,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8, Padding: core.Symmetric(4, 8), FlexGrow: 1, FlexShrink: core.Shrink(1)},
 																		Children: []core.Node{
 																			ui.Text(protocol.LookupForgeDefinition(p.Forge).ChangeRequestPrefix+strconv.Itoa(p.Number)+" "+p.Title, 12, ui.Medium, colors.Text),
-																			ui.Badge{Text: p.HeadBranch},
+																			motion.Badge{Text: p.HeadBranch},
 																		},
 																	},
 																	motion.Action{

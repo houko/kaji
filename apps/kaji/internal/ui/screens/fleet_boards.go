@@ -214,7 +214,7 @@ func fleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 				TestID: "board-header",
 				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 8},
 				Children: []core.Node{
-					ui.Select[string]{
+					motion.Select[string]{
 						TestID: "board-project",
 						OptionsFunc: func() []ui.Option[string] {
 							var out []ui.Option[string]
@@ -235,7 +235,7 @@ func fleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return len(boards.Boards(boards.CurrentProjectID())) > 1 },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Select[string]{
+							return motion.Select[string]{
 								TestID: "board-select",
 								OptionsFunc: func() []ui.Option[string] {
 									var out []ui.Option[string]
@@ -399,7 +399,7 @@ func boardAgentPickers(cx *core.Scope, app *state.AppState, idPrefix string, pro
 	return core.View{
 		Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8},
 		Children: []core.Node{
-			ui.Select[string]{
+			motion.Select[string]{
 				TestID: idPrefix + "-provider",
 				OptionsFunc: func() []ui.Option[string] {
 					var out []ui.Option[string]
@@ -420,7 +420,7 @@ func boardAgentPickers(cx *core.Scope, app *state.AppState, idPrefix string, pro
 				LabelFunc:   func() string { return locales.BoardProvider(cx) },
 				Style:       core.Style{FlexGrow: 1, MinWidth: core.Pt(140)},
 			},
-			ui.Select[string]{
+			motion.Select[string]{
 				TestID: idPrefix + "-model",
 				OptionsFunc: func() []ui.Option[string] {
 					var out []ui.Option[string]
@@ -601,7 +601,7 @@ func boardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 								core.Show{
 									When: func() bool { return liveState() != "" },
 									Then: func(cx *core.Scope) core.Node {
-										return ui.Badge{TextFunc: liveState, VariantFunc: func() ui.BadgeVariant {
+										return motion.Badge{TextFunc: liveState, VariantFunc: func() ui.BadgeVariant {
 											if a, ok := cardAgent(); ok && (a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing) {
 												return ui.BadgeAccent
 											}
@@ -613,7 +613,7 @@ func boardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 									When: needsYou,
 									Then: func(cx *core.Scope) core.Node {
 										return core.View{TestID: "board-card-needs-you-" + id, Children: []core.Node{
-											ui.Badge{TextFunc: func() string { return locales.BoardCardNeedsYou(cx) }, Variant: ui.BadgeWarn},
+											motion.Badge{TextFunc: func() string { return locales.BoardCardNeedsYou(cx) }, Variant: ui.BadgeWarn},
 										}}
 									},
 								},
@@ -740,8 +740,8 @@ func boardCardMenu(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 			Children: []core.Node{ui.Icon(lucide.Ellipsis, 14, colors.Muted)},
 		},
 		Children: []core.Node{
-			ui.MenuItem{TestID: "board-card-edit-" + id, TextFunc: func() string { return locales.BoardCardEdit(cx) }, Icon: lucide.Pencil, OnSelect: func() { open.Set(false); editing.Set(true) }},
-			ui.MenuItem{TestID: "board-card-delete-" + id, TextFunc: func() string { return locales.ActionDelete(cx) }, Icon: lucide.Trash, Variant: ui.MenuItemDanger, OnSelect: func() { open.Set(false); app.Boards.DeleteCard(id) }},
+			motion.MenuItem{TestID: "board-card-edit-" + id, TextFunc: func() string { return locales.BoardCardEdit(cx) }, Icon: lucide.Pencil, OnSelect: func() { open.Set(false); editing.Set(true) }},
+			motion.MenuItem{TestID: "board-card-delete-" + id, TextFunc: func() string { return locales.ActionDelete(cx) }, Icon: lucide.Trash, Variant: ui.MenuItemDanger, OnSelect: func() { open.Set(false); app.Boards.DeleteCard(id) }},
 		},
 	}
 }

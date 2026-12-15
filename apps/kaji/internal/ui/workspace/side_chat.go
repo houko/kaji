@@ -262,7 +262,7 @@ func sideChatsPanel(cx *core.Scope, app *state.AppState, sideChats func() []prot
 													},
 												},
 											},
-											ui.Badge{TextFunc: func() string { return childStatusLabel(cx, item()) }, VariantFunc: func() ui.BadgeVariant { return childStatusVariant(item()) }},
+											motion.Badge{TextFunc: func() string { return childStatusLabel(cx, item()) }, VariantFunc: func() ui.BadgeVariant { return childStatusVariant(item()) }},
 										},
 									}
 								}),

@@ -117,7 +117,7 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 	if title == nil {
 		title = func() string { return locales.SecretsTitle(cx) }
 	}
-	return motion.FormSection{DividerInset: motion.FormDivider,
+	return motion.FormSection{
 		TestID:     opts.TestID,
 		TitleFunc:  title,
 		FooterFunc: footer,
@@ -145,7 +145,7 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 						Control: core.View{
 							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 							Children: []core.Node{
-								ui.Badge{TextFunc: func() string { return scopeLabel(item().Scope) }, Variant: ui.BadgeNeutral},
+								motion.Badge{TextFunc: func() string { return scopeLabel(item().Scope) }, Variant: ui.BadgeNeutral},
 								core.Show{
 									When: func() bool { return own(item()) && canManage() },
 									Then: func(cx *core.Scope) core.Node {
@@ -269,7 +269,7 @@ func form(cx *core.Scope, testID string, editing *core.Signal[*draft], name, val
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Wrap: core.Wrap, Gap: 8},
 				Children: []core.Node{
-					ui.Checkbox{
+					motion.Checkbox{
 						TestID:   testID + "-reveal",
 						TextFunc: func() string { return locales.SecretsShowValue(cx) },
 						Checked:  reveal.Get,

@@ -215,7 +215,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						Children: []core.Node{
 							diffScopeSelect(cx, app, refreshDiff),
-							ui.Checkbox{
+							motion.Checkbox{
 								TestID:  "diff-ignore-whitespace",
 								Checked: app.DiffIgnoreWhitespace.Get,
 								OnChange: func(v bool) {
@@ -224,7 +224,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 								},
 								TextFunc: func() string { return locales.DiffIgnoreWhitespace(cx) },
 							},
-							ui.Checkbox{
+							motion.Checkbox{
 								TestID:   "diff-hide-tests",
 								Checked:  app.DiffReview.HideTests.Get,
 								OnChange: func(v bool) { _ = app.DiffReview.HideTests.Set(v) },
@@ -386,7 +386,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 					},
 					core.View{
 						StyleFunc: func() core.Style {
-							if !instrumentOpen() && len(app.DiffFiles.Get()) == 0 && len(app.ReviewNotes.Listed()) == 0 && app.ReviewNotes.PR() == nil {
+							if !instrumentOpen() && len(app.ReviewNotes.Listed()) == 0 && app.ReviewNotes.PR() == nil && app.ReviewNotes.Filter.Get() == state.ReviewCommentsAll {
 								return core.Style{Display: core.DisplayNone}
 							}
 							if columnBeside() {

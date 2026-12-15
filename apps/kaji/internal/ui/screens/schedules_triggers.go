@@ -210,7 +210,7 @@ func (f *triggerForm) triggerRows(app *state.AppState) map[string]func(cx *core.
 		"webhook": func(cx *core.Scope) core.Node {
 			return motion.FormRow{
 				TitleFunc: func() string { return locales.SchedulesWebhook(cx) },
-				Control: formControl(ui.Select[string]{
+				Control: formControl(motion.Select[string]{
 					TestID: "sched-webhook",
 					OptionsFunc: func() []ui.Option[string] {
 						out := []ui.Option[string]{{Value: "", LabelFunc: func() string { return locales.SchedulesWebhookOff(cx) }}}
@@ -309,7 +309,7 @@ func (f *triggerForm) triggerRows(app *state.AppState) map[string]func(cx *core.
 		"prChange": func(cx *core.Scope) core.Node {
 			return motion.FormRow{
 				TitleFunc: func() string { return locales.SchedulesPRChange(cx) },
-				Control: formControl(ui.Select[string]{
+				Control: formControl(motion.Select[string]{
 					TestID: "sched-pr-change",
 					Options: []ui.Option[string]{
 						{Value: protocol.PRChangeAny, LabelFunc: func() string { return locales.SchedulesPRChangeAny(cx) }},

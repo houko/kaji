@@ -47,7 +47,7 @@ func connectedDevicesSection(cx *core.Scope, app *state.AppState) core.Node {
 								Control: core.Show{
 									When: func() bool { return item().IsCurrentSession },
 									Then: func(cx *core.Scope) core.Node {
-										return ui.Badge{TextFunc: func() string { return locales.DevicesThisDevice(cx) }}
+										return motion.Badge{TextFunc: func() string { return locales.DevicesThisDevice(cx) }}
 									},
 									Else: func(cx *core.Scope) core.Node {
 										return motion.Action{

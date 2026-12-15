@@ -164,7 +164,7 @@ func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 		Children: []core.Node{
 			core.View{
 				Style: core.Style{Width: core.Pt(cleanupColCheck), FlexShrink: core.NoShrink},
-				Children: []core.Node{ui.Checkbox{
+				Children: []core.Node{motion.Checkbox{
 					TestID:    "cleanup-select-all",
 					LabelFunc: func() string { return locales.CleanupSelectAll(cx) },
 					Checked:   allSelected,
@@ -289,7 +289,7 @@ func cleanupRow(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 			return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 		},
 		Children: []core.Node{
-			cell(cleanupColCheck, ui.Checkbox{
+			cell(cleanupColCheck, motion.Checkbox{
 				TestID:    "cleanup-select-" + id,
 				LabelFunc: func() string { return locales.CleanupSelectRow(cx, item().Title) },
 				Checked:   func() bool { return slices.Contains(cl.Selected.Get(), item().WorkspaceID) },
@@ -308,7 +308,7 @@ func cleanupRow(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 						core.Show{
 							When: func() bool { return item().Archived },
 							Then: func(cx *core.Scope) core.Node {
-								return ui.Badge{TextFunc: func() string { return locales.CleanupArchived(cx) }}
+								return motion.Badge{TextFunc: func() string { return locales.CleanupArchived(cx) }}
 							},
 						},
 					},
@@ -342,7 +342,7 @@ func cleanupRow(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 					}}
 				}},
 			),
-			cell(cleanupColVerdict, ui.Badge{
+			cell(cleanupColVerdict, motion.Badge{
 				TextFunc:    func() string { return cleanupActionLabel(cx, item().Action) },
 				VariantFunc: func() ui.BadgeVariant { return cleanupActionVariant(item().Action) },
 			}),

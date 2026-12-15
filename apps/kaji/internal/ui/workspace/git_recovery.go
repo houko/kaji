@@ -115,7 +115,7 @@ func gitRecoveryCard(cx *core.Scope, app *state.AppState) core.Node {
 						LabelFunc:       func() string { return locales.GitRecoveryInstruction(cx) },
 						Style:           core.Style{FlexGrow: 1, Height: core.Pt(28)},
 					},
-					ui.Select[string]{
+					motion.Select[string]{
 						TestID:    "git-recovery-target",
 						Style:     core.Style{Width: core.Pt(150), Height: core.Pt(28), FontSize: 12},
 						LabelFunc: func() string { return locales.GitRecoveryTarget(cx) },

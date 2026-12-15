@@ -42,7 +42,7 @@ func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
 			settingItem(cx, app, "limits.turn-time", motion.FormRow{
 				TitleFunc:  func() string { return locales.SettingsLimitsTurnTime(cx) },
 				DetailFunc: func() string { return locales.SettingsLimitsTurnTimeDetail(cx) },
-				Control: ui.Select[int]{
+				Control: motion.Select[int]{
 					TestID:    "settings-limits-turn-minutes",
 					LabelFunc: func() string { return locales.SettingsLimitsTurnTime(cx) },
 					Value:     func() int { return cfg().TurnMaxMinutes },
@@ -60,7 +60,7 @@ func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
 			settingItem(cx, app, "limits.turn-cost", motion.FormRow{
 				TitleFunc:  func() string { return locales.SettingsLimitsTurnCost(cx) },
 				DetailFunc: func() string { return locales.SettingsLimitsCostDetail(cx) },
-				Control: ui.Select[float64]{
+				Control: motion.Select[float64]{
 					TestID:      "settings-limits-turn-cost",
 					LabelFunc:   func() string { return locales.SettingsLimitsTurnCost(cx) },
 					Value:       func() float64 { return cfg().TurnMaxCostUSD },
@@ -71,7 +71,7 @@ func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
 			settingItem(cx, app, "limits.agent-cost", motion.FormRow{
 				TitleFunc:  func() string { return locales.SettingsLimitsAgentCost(cx) },
 				DetailFunc: func() string { return locales.SettingsLimitsAgentCostDetail(cx) },
-				Control: ui.Select[float64]{
+				Control: motion.Select[float64]{
 					TestID:      "settings-limits-agent-cost",
 					LabelFunc:   func() string { return locales.SettingsLimitsAgentCost(cx) },
 					Value:       func() float64 { return cfg().AgentMaxCostUSD },
@@ -82,7 +82,7 @@ func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
 			settingItem(cx, app, "limits.subagent-turns", motion.FormRow{
 				TitleFunc:  func() string { return locales.SettingsLimitsChildTurns(cx) },
 				DetailFunc: func() string { return locales.SettingsLimitsChildDetail(cx) },
-				Control: ui.Select[int]{
+				Control: motion.Select[int]{
 					TestID:    "settings-limits-child-turns",
 					LabelFunc: func() string { return locales.SettingsLimitsChildTurns(cx) },
 					Value:     func() int { return cfg().ChildAgentDefaultBudget.Turns },
@@ -99,7 +99,7 @@ func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
 			}),
 			settingItem(cx, app, "limits.subagent-tokens", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsLimitsChildTokens(cx) },
-				Control: ui.Select[int]{
+				Control: motion.Select[int]{
 					TestID:    "settings-limits-child-tokens",
 					LabelFunc: func() string { return locales.SettingsLimitsChildTokens(cx) },
 					Value:     func() int { return cfg().ChildAgentDefaultBudget.Tokens },
@@ -116,7 +116,7 @@ func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
 			}),
 			settingItem(cx, app, "limits.subagent-cost", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsLimitsChildCost(cx) },
-				Control: ui.Select[float64]{
+				Control: motion.Select[float64]{
 					TestID:    "settings-limits-child-cost",
 					LabelFunc: func() string { return locales.SettingsLimitsChildCost(cx) },
 					Value:     func() float64 { return cfg().ChildAgentDefaultBudget.CostUSD },

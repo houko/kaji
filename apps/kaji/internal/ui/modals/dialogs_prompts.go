@@ -135,7 +135,7 @@ func promptFieldControl(cx *core.Scope, f protocol.PromptField, value func() str
 		for _, o := range f.Options {
 			opts = append(opts, ui.Option[string]{Value: o, Label: o})
 		}
-		control = ui.Select[string]{TestID: testID, Value: value, OnChange: set, Options: opts, Label: f.DisplayLabel()}
+		control = motion.Select[string]{TestID: testID, Value: value, OnChange: set, Options: opts, Label: f.DisplayLabel()}
 	case protocol.PromptFieldMultiline:
 		control = motion.Input{TestID: testID, Value: value, OnChange: set, Multiline: true, Label: f.DisplayLabel(), Style: core.Style{MinHeight: core.Pt(84)}}
 	case protocol.PromptFieldNumber:
@@ -379,7 +379,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 												}),
 											}},
 											core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
-												modalField(cx, func() string { return locales.SavedPromptFieldType(cx) }, "", ui.Select[protocol.PromptFieldType]{
+												modalField(cx, func() string { return locales.SavedPromptFieldType(cx) }, "", motion.Select[protocol.PromptFieldType]{
 													TestID:      "prompt-editor-field-type-" + strconv.Itoa(index()),
 													Value:       func() protocol.PromptFieldType { return field().EffectiveType() },
 													OnChange:    func(v protocol.PromptFieldType) { updateRow(key, func(f *protocol.PromptField) { f.Type = v }) },
@@ -415,7 +415,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 													OnChange: func(v string) { updateRow(key, func(f *protocol.PromptField) { f.Default = v }) },
 												}),
 											}},
-											ui.Checkbox{
+											motion.Checkbox{
 												Checked:  func() bool { return field().Required },
 												OnChange: func(v bool) { updateRow(key, func(f *protocol.PromptField) { f.Required = v }) },
 												TextFunc: func() string { return locales.SavedPromptFieldRequired(cx) },
@@ -439,7 +439,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 							Children: []core.Node{
 								motion.FormRow{
 									TitleFunc: func() string { return locales.ComposerProvider(cx) },
-									Control: ui.Select[string]{
+									Control: motion.Select[string]{
 										TestID: "prompt-editor-provider",
 										Value:  provider.Get,
 										OnChange: func(v string) {
@@ -469,7 +469,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 										return core.Group{
 											motion.FormRow{
 												TitleFunc: func() string { return locales.ComposerModel(cx) },
-												Control: ui.Select[string]{
+												Control: motion.Select[string]{
 													Value: model.Get,
 													OnChange: func(v string) {
 														model.Set(v)
@@ -488,7 +488,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 											},
 											motion.FormRow{
 												TitleFunc: func() string { return locales.ComposerMode(cx) },
-												Control: ui.Select[string]{
+												Control: motion.Select[string]{
 													Value:    mode.Get,
 													OnChange: mode.Set,
 													OptionsFunc: func() []ui.Option[string] {
@@ -507,7 +507,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 												Then: func(cx *core.Scope) core.Node {
 													return motion.FormRow{
 														TitleFunc: func() string { return locales.ComposerThinking(cx) },
-														Control: ui.Select[string]{
+														Control: motion.Select[string]{
 															Value:    thinking.Get,
 															OnChange: thinking.Set,
 															OptionsFunc: func() []ui.Option[string] {

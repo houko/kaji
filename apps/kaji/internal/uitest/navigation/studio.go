@@ -154,14 +154,51 @@ func StudioGame(t *testing.T) {
 	app.WaitFor("id:agent-conversation >> text:/Test cases/", 6*time.Second)
 }
 
+// Returning from settings used to retain the outgoing page over the inbox and automatically open the first task.
+func JournalReturn(t *testing.T) {
+	app, cl, repo := startHomeTestApp(t, 1280, 855, map[string]string{"kaji.home.pinTasks": `{"version":0,"value":false}`})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Star Gate", InitialAgent: &protocol.AgentConfig{Provider: "demo"}, InitialPrompt: "Look around"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:home-surface", 8*time.Second)
+	// Finish the same demo turn as the modal flow before leaving Home. A pending question navigates to its agent.
+	app.WaitFor("id:home-section-ready >> id:home-select-"+ws.Workspace.ID, 15*time.Second)
+	fixture.OpenSettingsSection(app, state.SettingsDaemon)
+	app.Settle()
+	app.Press("id:btn-settings-back")
+	app.WaitFor("id:home-surface", 5*time.Second)
+	app.Advance(45 * time.Millisecond)
+	if app.Exists("id:screen-settings") || app.Exists("id:home-detail") || app.Exists("id:left-sidebar") {
+		t.Fatal("another page obscures the task list")
+	}
+	if fixture.Headless() {
+		app.WaitFor("id:campus-guide-art", 3*time.Second)
+	}
+	app.Screenshot("campus/return-transition")
+	app.Advance(350 * time.Millisecond)
+	app.Settle()
+	app.Screenshot("campus/return-home")
+	app.Press("id:btn-toggle-sidebar")
+	app.WaitFor("id:left-sidebar", 3*time.Second)
+	app.Press("id:btn-toggle-sidebar")
+	app.WaitForGone("id:left-sidebar", 3*time.Second)
+	app.Press("id:home-select-" + ws.Workspace.ID)
+	app.WaitFor("id:home-detail-close", 5*time.Second)
+	app.Press("id:home-detail-close")
+	app.WaitForGone("id:home-detail", 3*time.Second)
+}
+
 // Campus starts with the same empty game preferences as a new installation.
 // Every destination has a reachable operational panel and a return route.
 func Campus(t *testing.T) {
-	app, d := fixture.StartTestApp(t, 1440, 960, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
-	host := fixture.DialTestDaemon(t, d)
+	// Seed the project before the initial snapshot. The tour must not race project discovery when it reaches the archive.
+	app, host, repo := startHomeTestApp(t, 1440, 960, map[string]string{"kaji.campus.startInTools": `{"version":0,"value":false}`, "kaji.home.pinTasks": `{"version":0,"value":false}`})
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	if _, err := host.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "Skyport tests", InitialAgent: &protocol.AgentConfig{Provider: "demo"}}); err != nil {
+	if _, err := host.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "Skyport tests", InitialAgent: &protocol.AgentConfig{Provider: "demo"}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := host.CreateBot(ctx, protocol.BotCreateRequest{Name: "River", Provider: "demo"}); err != nil {

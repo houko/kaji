@@ -224,7 +224,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 									Control: core.Show{
 										When: func() bool { return c.IsCurrentSession },
 										Then: func(cx *core.Scope) core.Node {
-											return ui.Badge{TextFunc: func() string { return locales.AccessThisSession(cx) }}
+											return motion.Badge{TextFunc: func() string { return locales.AccessThisSession(cx) }}
 										},
 									},
 								}

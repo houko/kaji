@@ -87,7 +87,7 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return st(rd) != nil && len(st(rd).Displays) > 1 },
 						Then: func(cx *core.Scope) core.Node {
-							return ui.Select[int]{
+							return motion.Select[int]{
 								TestID: "remote-desktop-display",
 								OptionsFunc: func() []ui.Option[int] {
 									var out []ui.Option[int]

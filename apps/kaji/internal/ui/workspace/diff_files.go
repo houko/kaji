@@ -107,7 +107,7 @@ type gitOp func(op func(ctx context.Context, cwd string) error, okMsg string)
 
 // diffScopeSelect picks what the Review pane compares, remembered per workspace: the branch against its base with uncommitted edits (the default), the latest agent turn or one earlier turn, the uncommitted changes, the index, or the branch's commits (t3code's DiffPanel scope picker).
 func diffScopeSelect(cx *core.Scope, app *state.AppState, refresh func()) core.Node {
-	return ui.Select[string]{
+	return motion.Select[string]{
 		TestID: "diff-mode-select",
 		Style:  core.Style{Width: core.Pt(220), Height: core.Pt(28), FontSize: 12},
 		Value: func() string {
@@ -608,7 +608,7 @@ func diffFileSection(cx *core.Scope, app *state.AppState, file func() protocol.C
 							core.Show{
 								When: func() bool { return app.DiffReview.ViewedChanged(wsID(), file()) },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Badge{TextFunc: func() string { return locales.DiffFileChanged(cx) }, Variant: ui.BadgeWarn}
+									return motion.Badge{TextFunc: func() string { return locales.DiffFileChanged(cx) }, Variant: ui.BadgeWarn}
 								},
 							},
 						},
@@ -646,7 +646,7 @@ func diffFileSection(cx *core.Scope, app *state.AppState, file func() protocol.C
 									return gitButton("discard", lucide.Undo2, func() string { return locales.DiffDiscard(cx) }, (*client.Client).DiscardFiles)
 								},
 							},
-							ui.Checkbox{
+							motion.Checkbox{
 								TestID:   id("viewed"),
 								Checked:  func() bool { return app.DiffReview.Viewed(wsID(), file()) },
 								OnChange: func(v bool) { app.DiffReview.SetViewed(wsID(), file(), v) },

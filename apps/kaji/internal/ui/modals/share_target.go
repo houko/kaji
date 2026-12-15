@@ -140,7 +140,7 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 						When: func() bool { return len(app.Hosts.Get()) > 1 },
 						Then: func(cx *core.Scope) core.Node {
 							return modalField(cx, func() string { return locales.ShareHost(cx) }, "",
-								ui.Select[string]{
+								motion.Select[string]{
 									TestID:   "share-host",
 									Value:    app.ActiveHostID.Get,
 									OnChange: sh.SelectHost,
@@ -261,7 +261,7 @@ func shareNewAgentFields(cx *core.Scope, app *state.AppState, workspaceID *core.
 		Style: core.Style{Gap: 12},
 		Children: []core.Node{
 			modalField(cx, func() string { return locales.ShareWorkspace(cx) }, "",
-				ui.Select[string]{
+				motion.Select[string]{
 					TestID:   "share-workspace",
 					Value:    effectiveWorkspace,
 					OnChange: workspaceID.Set,
@@ -276,7 +276,7 @@ func shareNewAgentFields(cx *core.Scope, app *state.AppState, workspaceID *core.
 					},
 				}),
 			modalField(cx, func() string { return locales.ComposerProvider(cx) }, "",
-				ui.Select[string]{
+				motion.Select[string]{
 					TestID:   "share-provider",
 					Value:    effectiveProvider,
 					OnChange: provider.Set,

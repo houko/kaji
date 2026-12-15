@@ -40,7 +40,7 @@ func settingsAutoReview(cx *core.Scope, app *state.AppState) core.Node {
 			settingItem(cx, app, "auto-review.model", motion.FormRow{
 				TitleFunc:  func() string { return locales.AutoReviewModel(cx) },
 				DetailFunc: func() string { return locales.AutoReviewModelHint(cx) },
-				Control: ui.Select[string]{
+				Control: motion.Select[string]{
 					TestID:      "settings-auto-review-model",
 					LabelFunc:   func() string { return locales.AutoReviewModel(cx) },
 					Value:       selected,

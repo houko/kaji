@@ -48,7 +48,7 @@ func settingsAutoCompact(cx *core.Scope, app *state.AppState) core.Node {
 			}),
 			settingItem(cx, app, "auto-compact.threshold", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsAutoCompactThreshold(cx) },
-				Control: ui.Select[int]{
+				Control: motion.Select[int]{
 					TestID:   "settings-auto-compact-threshold",
 					Value:    func() int { return cfg().Threshold() },
 					Options:  options,

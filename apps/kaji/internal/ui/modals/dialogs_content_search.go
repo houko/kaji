@@ -62,7 +62,7 @@ func contentSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}, maps.Equal)
 
 	toggle := func(id string, icon func() *core.SVG, label string, on func(state.ContentSearchOptions) bool, flip func(*state.ContentSearchOptions)) core.Node {
-		return ui.ToggleButton{
+		return motion.ToggleButton{
 			TestID:   "content-search-" + id,
 			Icon:     icon,
 			Label:    label,
@@ -158,7 +158,7 @@ func contentSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		children = append(children,
 			core.View{Style: core.Style{FlexGrow: 1}},
-			ui.Badge{TextFunc: func() string { return strconv.Itoa(fileCounts.Get()[g.Heading]) }},
+			motion.Badge{TextFunc: func() string { return strconv.Itoa(fileCounts.Get()[g.Heading]) }},
 		)
 		return core.View{
 			TestID:   "content-search-file-" + g.Heading,

@@ -239,7 +239,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 					OnChange:  descIn.Set,
 					LabelFunc: func() string { return locales.ProfilesDescription(cx) },
 				}),
-				field(func() string { return locales.SettingsProviders(cx) }, ui.Select[string]{
+				field(func() string { return locales.SettingsProviders(cx) }, motion.Select[string]{
 					TestID: "profile-provider-select",
 					Style:  core.Style{Width: core.Pt(260)},
 					Value:  provIn.Get,
@@ -268,7 +268,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 					},
 					LabelFunc: func() string { return locales.SettingsProviders(cx) },
 				}),
-				field(func() string { return locales.ProfilesModel(cx) }, ui.Select[string]{
+				field(func() string { return locales.ProfilesModel(cx) }, motion.Select[string]{
 					TestID:      "profile-model-select",
 					Style:       core.Style{Width: core.Pt(260)},
 					Value:       modelIn.Get,
@@ -295,7 +295,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 				core.Show{
 					When: func() bool { p := formProvider(); return p != nil && len(p.Modes) > 0 },
 					Then: func(cx *core.Scope) core.Node {
-						return field(func() string { return locales.ProfilesMode(cx) }, ui.Select[string]{
+						return field(func() string { return locales.ProfilesMode(cx) }, motion.Select[string]{
 							TestID:   "profile-mode-select",
 							Style:    core.Style{Width: core.Pt(260)},
 							Value:    modeIn.Get,
@@ -318,7 +318,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 				core.Show{
 					When: func() bool { m := formModel(); return m != nil && len(m.ThinkingOptions) > 0 },
 					Then: func(cx *core.Scope) core.Node {
-						return field(func() string { return locales.ProfilesThinking(cx) }, ui.Select[string]{
+						return field(func() string { return locales.ProfilesThinking(cx) }, motion.Select[string]{
 							TestID:      "profile-thinking-select",
 							Style:       core.Style{Width: core.Pt(260)},
 							Value:       thinkIn.Get,
@@ -369,7 +369,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 							for _, ch := range c.Choices {
 								choices = append(choices, ui.Option[string]{Value: ch.Value, Label: ch.Label})
 							}
-							return field(func() string { return item().Label }, ui.Select[string]{
+							return field(func() string { return item().Label }, motion.Select[string]{
 								TestID:  "profile-option-" + c.Key,
 								Style:   core.Style{Width: core.Pt(260)},
 								Options: choices,
@@ -424,7 +424,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 											return core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5},
 												Children: []core.Node{
-													ui.Checkbox{
+													motion.Checkbox{
 														TestID:    "profile-skill-" + sk().Name,
 														LabelFunc: func() string { return sk().Name },
 														Checked:   has,
@@ -502,7 +502,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 								return motion.FormRow{
 									Title:   sk.Name,
 									Detail:  sk.Description,
-									Control: ui.Badge{Text: sk.Source},
+									Control: motion.Badge{Text: sk.Source},
 								}
 							})
 					},
@@ -703,7 +703,7 @@ func localSpeechModelsSection(cx *core.Scope, app *state.AppState) core.Node {
 									When: func() bool { return item().Status == "installed" },
 									Then: func(cx *core.Scope) core.Node {
 										return core.Group{
-											ui.Badge{TextFunc: func() string {
+											motion.Badge{TextFunc: func() string {
 												if item().InUse {
 													return locales.VoiceModelInUse(cx)
 												}
@@ -722,7 +722,7 @@ func localSpeechModelsSection(cx *core.Scope, app *state.AppState) core.Node {
 										return core.Show{
 											When: func() bool { return item().Status == "downloading" },
 											Then: func(cx *core.Scope) core.Node {
-												return ui.Badge{TextFunc: func() string {
+												return motion.Badge{TextFunc: func() string {
 													m := item()
 													pct := 0
 													if m.TotalBytes > 0 {
@@ -976,7 +976,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 											Control: core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 												Children: []core.Node{
-													ui.Badge{TextFunc: func() string { return item().Status }},
+													motion.Badge{TextFunc: func() string { return item().Status }},
 													motion.IconButton{
 														Icon:      lucide.Trash,
 														Size:      24,

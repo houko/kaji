@@ -206,7 +206,7 @@ func openInSplitItem(cx *core.Scope, app *state.AppState, testID string, agentID
 	return core.Show{
 		When: func() bool { return app.CanOpenAgentSplit(agentID()) },
 		Then: func(cx *core.Scope) core.Node {
-			return ui.MenuItem{
+			return motion.MenuItem{
 				TestID:   testID,
 				Icon:     lucide.Columns2,
 				TextFunc: func() string { return locales.AgentSplitOpen(cx) },

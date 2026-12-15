@@ -163,7 +163,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 					Children: []core.Node{
 						core.Show{
 							When: func() bool { return item.Header != "" },
-							Then: func(cx *core.Scope) core.Node { return ui.Badge{Text: item.Header} },
+							Then: func(cx *core.Scope) core.Node { return motion.Badge{Text: item.Header} },
 						},
 						core.View{
 							Style:    core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},

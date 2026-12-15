@@ -32,7 +32,7 @@ func settingsBots(cx *core.Scope, app *state.AppState) core.Node {
 				settingItem(cx, app, "bots.primary", motion.FormRow{
 					TitleFunc:  func() string { return locales.BotsSettingsPrimaryBot(cx) },
 					DetailFunc: func() string { return locales.BotsPrimarySwitchDetail(cx) },
-					Control: ui.Select[string]{
+					Control: motion.Select[string]{
 						TestID: "settings-bots-primary-select",
 						Value: func() string {
 							if p := app.Bots.PrimaryBot(); p != nil {
@@ -59,7 +59,7 @@ func settingsBots(cx *core.Scope, app *state.AppState) core.Node {
 				}),
 				settingItem(cx, app, "bots.permission", motion.FormRow{
 					TitleFunc: func() string { return locales.BotsSettingsDefaultPerm(cx) },
-					Control: ui.Select[string]{
+					Control: motion.Select[string]{
 						TestID: "settings-bots-permission-select",
 						Value:  func() string { return string(app.DaemonConfig.Get().Bots.EffectivePermissionMode()) },
 						OnChange: func(v string) {
@@ -79,7 +79,7 @@ func settingsBots(cx *core.Scope, app *state.AppState) core.Node {
 				}),
 				settingItem(cx, app, "bots.look-around", motion.FormRow{
 					TitleFunc: func() string { return locales.BotsSettingsLookAround(cx) },
-					Control: ui.Select[string]{
+					Control: motion.Select[string]{
 						TestID: "settings-bots-lookaround-select",
 						Value: func() string {
 							hrs := app.DaemonConfig.Get().Bots.EffectiveLookAroundHours()
@@ -107,7 +107,7 @@ func settingsBots(cx *core.Scope, app *state.AppState) core.Node {
 				}),
 				settingItem(cx, app, "bots.memory-upkeep", motion.FormRow{
 					TitleFunc: func() string { return locales.BotsSettingsMemoryUpkeep(cx) },
-					Control: ui.Select[string]{
+					Control: motion.Select[string]{
 						TestID: "settings-bots-upkeep-select",
 						Value:  func() string { return string(app.DaemonConfig.Get().Bots.EffectiveMemoryUpkeep()) },
 						OnChange: func(v string) {

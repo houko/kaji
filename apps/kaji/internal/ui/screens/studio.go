@@ -285,17 +285,17 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	}
 	newLead := func(id string) { choseRoom = true; lead.Set(id); selected.Set(0); milestone.Set("") }
 	botPicker := picker("studio-lead", lucide.UsersRound, func() string { return candidate().Name + " · " + candidate().Provider }, []core.Node{
-		ui.MenuItem{TestID: "studio-demo", Icon: lucide.Gamepad2, TextFunc: func() string { return currentRoom().name + " · " + locales.StudioDemo(cx) }, OnSelect: func() { newLead("demo") }},
-		ui.MenuItem{TestID: "studio-new-lead", Icon: lucide.Plus, TextFunc: func() string { return locales.StudioHire(cx) + " · " + app.Home.Config.Get().Provider }, OnSelect: func() { newLead("new") }},
+		motion.MenuItem{TestID: "studio-demo", Icon: lucide.Gamepad2, TextFunc: func() string { return currentRoom().name + " · " + locales.StudioDemo(cx) }, OnSelect: func() { newLead("demo") }},
+		motion.MenuItem{TestID: "studio-new-lead", Icon: lucide.Plus, TextFunc: func() string { return locales.StudioHire(cx) + " · " + app.Home.Config.Get().Provider }, OnSelect: func() { newLead("new") }},
 		core.Each(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, b func() protocol.Bot, _ func() int) core.Node {
-			return ui.MenuItem{TestID: "studio-bot-" + b().ID, Icon: lucide.Bot, TextFunc: func() string { return b().Name + " · " + b().Provider }, Disabled: func() bool { return b().Paused }, OnSelect: func() { newLead(b().ID) }}
+			return motion.MenuItem{TestID: "studio-bot-" + b().ID, Icon: lucide.Bot, TextFunc: func() string { return b().Name + " · " + b().Provider }, Disabled: func() bool { return b().Paused }, OnSelect: func() { newLead(b().ID) }}
 		}),
 	})
 	fresh := func(id string) { choseRoom = true; project.Set(id); baseID.Set(""); milestone.Set(""); selected.Set(0) }
 	projectPicker := picker("studio-project", lucide.FolderOpen, projectName, []core.Node{
-		ui.MenuItem{TestID: "studio-practice", TextFunc: func() string { return locales.StudioPractice(cx) }, OnSelect: func() { fresh("") }},
+		motion.MenuItem{TestID: "studio-practice", TextFunc: func() string { return locales.StudioPractice(cx) }, OnSelect: func() { fresh("") }},
 		core.Each(app.Projects.Get, func(p protocol.Project) string { return p.ID }, func(cx *core.Scope, p func() protocol.Project, _ func() int) core.Node {
-			return ui.MenuItem{TestID: "studio-project-" + p().ID, TextFunc: func() string { return p().Name + " · " + p().Path }, OnSelect: func() { fresh(p().ID) }}
+			return motion.MenuItem{TestID: "studio-project-" + p().ID, TextFunc: func() string { return p().Name + " · " + p().Path }, OnSelect: func() { fresh(p().ID) }}
 		}),
 	})
 	history := core.View{TestID: "studio-history", Style: core.Style{Gap: 8}, Children: []core.Node{
@@ -362,7 +362,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	var limits []core.Node
 	for i := 1; i <= 3; i++ {
 		n := i
-		limits = append(limits, ui.MenuItem{TestID: fmt.Sprintf("studio-limit-%d", n), Text: fmt.Sprint(n), OnSelect: func() { seats.Set(n) }})
+		limits = append(limits, motion.MenuItem{TestID: fmt.Sprintf("studio-limit-%d", n), Text: fmt.Sprint(n), OnSelect: func() { seats.Set(n) }})
 	}
 	controls := core.View{Style: core.Style{Gap: 10, MinWidth: core.Pt(0)}, Children: []core.Node{
 		core.Show{When: func() bool { return progress() == [3]bool{true, true, true} }, Then: func(cx *core.Scope) core.Node {

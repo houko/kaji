@@ -246,12 +246,12 @@ func botsHubListScreen(cx *core.Scope, app *state.AppState) core.Node {
 													core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, CornerRadius: 25, Padding: core.Symmetric(7, 14), Background: motion.Deep(), BorderWidth: 1, BorderColor: motion.Gilt()}, Children: []core.Node{
 														core.Text{ContentFunc: func() string { return item().Name }, MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 16, Color: motion.Gilt(), FontWeight: core.FontWeightSemibold}},
 														core.Show{When: func() bool { return item().NeedsYouCount > 0 }, Then: func(cx *core.Scope) core.Node {
-															return ui.Badge{TextFunc: func() string { return strconv.Itoa(item().NeedsYouCount) }, Variant: ui.BadgeAccent}
+															return motion.Badge{TextFunc: func() string { return strconv.Itoa(item().NeedsYouCount) }, Variant: ui.BadgeAccent}
 														}},
 													}},
 													core.Text{ContentFunc: func() string { return "@" + item().Handle }, MaxLines: 1, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)},
 													core.Show{When: func() bool { return item().IsPrimary }, Then: func(cx *core.Scope) core.Node {
-														return ui.Badge{TestID: "bots-hub-primary-badge", TextFunc: func() string { return locales.BotsPrimaryBadge(cx) }, Variant: ui.BadgeAccent}
+														return motion.Badge{TestID: "bots-hub-primary-badge", TextFunc: func() string { return locales.BotsPrimaryBadge(cx) }, Variant: ui.BadgeAccent}
 													}},
 													core.Show{When: func() bool { return strings.TrimSpace(item().Purpose) != "" }, Then: func(cx *core.Scope) core.Node {
 														return core.Text{ContentFunc: func() string { return item().Purpose }, MaxLines: 2, Style: core.Style{FontSize: 13, TextAlign: core.TextAlignCenter}, StyleFunc: ui.Colored(colors.Text)}
@@ -495,7 +495,7 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[
 																	return b != nil && b.IsPrimary
 																},
 																Then: func(cx *core.Scope) core.Node {
-																	return ui.Badge{
+																	return motion.Badge{
 																		TestID:   "bot-header-primary-badge",
 																		TextFunc: func() string { return locales.BotsPrimaryBadge(cx) },
 																		Variant:  ui.BadgeAccent,
@@ -508,7 +508,7 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[
 																	return b != nil && b.Provider != ""
 																},
 																Then: func(cx *core.Scope) core.Node {
-																	return ui.Badge{
+																	return motion.Badge{
 																		TestID: "bot-header-provider-badge",
 																		TextFunc: func() string {
 																			b := app.Bots.SelectedBot()
@@ -533,7 +533,7 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[
 																	return b != nil && b.Paused
 																},
 																Then: func(cx *core.Scope) core.Node {
-																	return ui.Badge{
+																	return motion.Badge{
 																		TestID:   "bot-paused-badge",
 																		TextFunc: func() string { return locales.BotsPausedBadge(cx) },
 																		Variant:  ui.BadgeWarn,
@@ -1084,7 +1084,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 											core.Show{
 												When: func() bool { return len(app.Projects.Get()) > 0 },
 												Then: func(cx *core.Scope) core.Node {
-													return ui.Select[string]{
+													return motion.Select[string]{
 														TestID:   "bot-worker-project",
 														Value:    workerProject.Get,
 														OnChange: workerProject.Set,
@@ -1337,7 +1337,7 @@ func botItemsTab(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					},
-					ui.Select[string]{
+					motion.Select[string]{
 						TestID:   "bot-item-new-status",
 						Value:    newStatus.Get,
 						OnChange: newStatus.Set,
@@ -1421,7 +1421,7 @@ func botItemCard(cx *core.Scope, app *state.AppState, item func() protocol.BotIt
 							core.Show{
 								When: func() bool { return len(otherBots.Get()) > 0 && item().Status != protocol.BotItemClosed },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Select[string]{
+									return motion.Select[string]{
 										TestID: "bot-item-handoff-" + it0.ID,
 										Value:  handoffTarget.Get,
 										OnChange: func(targetID string) {
@@ -2098,7 +2098,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 					},
 					motion.FormRow{
 						TitleFunc: func() string { return locales.ComposerProvider(cx) },
-						Control: ui.Select[string]{
+						Control: motion.Select[string]{
 							TestID: "bot-provider-select",
 							Value: func() string {
 								if b := app.Bots.SelectedBot(); b != nil {
@@ -2139,7 +2139,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 					},
 					motion.FormRow{
 						TitleFunc: func() string { return locales.ComposerModel(cx) },
-						Control: ui.Select[string]{
+						Control: motion.Select[string]{
 							TestID: "bot-model-select",
 							Value: func() string {
 								if b := app.Bots.SelectedBot(); b != nil {
@@ -2181,7 +2181,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 					},
 					motion.FormRow{
 						TitleFunc: func() string { return locales.BotsPermissionMode(cx) },
-						Control: ui.Select[string]{
+						Control: motion.Select[string]{
 							TestID: "bot-permission-select",
 							Value: func() string {
 								if b := app.Bots.SelectedBot(); b != nil {
@@ -2207,7 +2207,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 					},
 					motion.FormRow{
 						TitleFunc: func() string { return locales.BotsLookAroundInterval(cx) },
-						Control: ui.Select[string]{
+						Control: motion.Select[string]{
 							TestID: "bot-lookaround-select",
 							Value: func() string {
 								b := app.Bots.SelectedBot()
@@ -2240,7 +2240,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 					},
 					motion.FormRow{
 						TitleFunc: func() string { return locales.BotsMemoryUpkeepLabel(cx) },
-						Control: ui.Select[string]{
+						Control: motion.Select[string]{
 							TestID: "bot-upkeep-select",
 							Value: func() string {
 								if b := app.Bots.SelectedBot(); b != nil && b.MemoryUpkeep != "" {
@@ -2274,7 +2274,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8},
 						Children: []core.Node{
-							ui.Select[string]{
+							motion.Select[string]{
 								TestID:   "bot-connector-kind",
 								Value:    connKind.Get,
 								OnChange: connKind.Set,
@@ -2369,7 +2369,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 											core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(160)},
 												Children: []core.Node{
-													ui.Badge{
+													motion.Badge{
 														TextFunc: func() string { return strings.ToUpper(string(item().Kind)) },
 													},
 													core.Text{
@@ -2494,7 +2494,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{FlexShrink: core.NoShrink},
 								Children: []core.Node{
-									ui.Select[string]{
+									motion.Select[string]{
 										TestID:   "bot-access-source",
 										Value:    accessSource.Get,
 										OnChange: accessSource.Set,

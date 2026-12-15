@@ -109,7 +109,7 @@ func formats(cx *core.Scope, d *state.DesignDraft, compact bool) core.Node {
 }
 
 func styleSelector(cx *core.Scope, d *state.DesignDraft) core.Node {
-	return ui.Select[string]{TestID: "design-style", LabelFunc: func() string { return locales.DesignStyle(cx) }, Value: d.Style.Get, OnChange: d.Style.Set,
+	return motion.Select[string]{TestID: "design-style", LabelFunc: func() string { return locales.DesignStyle(cx) }, Value: d.Style.Get, OnChange: d.Style.Set,
 		OptionsFunc: func() []ui.Option[string] {
 			return []ui.Option[string]{
 				{Label: locales.DesignKeep(cx), Value: ""}, {Label: "Minimal", Value: "Minimal"}, {Label: "Bento", Value: "Bento"}, {Label: "Neon", Value: "Neon"},

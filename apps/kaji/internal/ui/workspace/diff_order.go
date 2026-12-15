@@ -46,7 +46,7 @@ func orderedDiffFiles(app *state.AppState, files []protocol.CheckoutDiffFile) []
 
 // diffOrderSelect switches the stack between the file tree's order and the importance order (Amp's smart diff file ordering).
 func diffOrderSelect(cx *core.Scope, app *state.AppState) core.Node {
-	return ui.Select[string]{
+	return motion.Select[string]{
 		TestID:    "diff-order-select",
 		Style:     core.Style{Width: core.Pt(170), Height: core.Pt(28), FontSize: 12},
 		LabelFunc: func() string { return locales.DiffFileOrder(cx) },

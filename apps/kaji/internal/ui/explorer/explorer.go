@@ -403,6 +403,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			}
 		},
 		Children: []core.Node{
+			motion.Sky(colors.Accent),
 			// A single title identifies the active desktop tool. Only the phone sheet needs inline tabs.
 			core.View{
 				Style: core.Style{
@@ -417,6 +418,13 @@ func (v View) Render(cx *core.Scope) core.Node {
 					return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 				},
 				Children: []core.Node{
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						model := "pane-editor"
+						if app.ExplorerTab.Get() == "ports" {
+							model = "relay"
+						}
+						return motion.Miniature(model, 42, 36)
+					}),
 					core.Show{When: func() bool { return v.WithStripe }, Then: func(cx *core.Scope) core.Node {
 						return core.Text{TestID: "explorer-title", ContentFunc: func() string {
 							if app.ExplorerTab.Get() == "ports" {
@@ -836,10 +844,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 func ToolStripe(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	button := func(id string, icon func() *core.SVG, label func(*core.Scope) string) core.Node {
-		return motion.IconButton{
-			TestID: "explorer-tab-" + id, Icon: icon, Size: 32, IconSize: 17, LabelFunc: func() string { return label(cx) },
-			Selected: func() bool { return app.ExplorerOpen.Get() && app.ExplorerTab.Get() == id },
-			OnPress: func() {
+		active := func() bool { return app.ExplorerOpen.Get() && app.ExplorerTab.Get() == id }
+		return motion.Button{TestID: "explorer-tab-" + id, Selected: active, LabelFunc: func() string { return label(cx) }, Children: []core.Node{motion.Crest(icon, 34, active)},
+			OnPress: func(core.PressEvent) {
 				if app.ExplorerOpen.GetUntracked() && app.ExplorerTab.GetUntracked() == id {
 					app.ExplorerOpen.Set(false)
 					return
@@ -1018,7 +1025,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 						When: func() bool { return e.IsDir },
 						Then: func(cx *core.Scope) core.Node {
 							return core.Group{
-								ui.MenuItem{
+								motion.MenuItem{
 									TestID:   "explorer-new-file-in-" + e.Name,
 									TextFunc: func() string { return locales.ExplorerNewFile(cx) },
 									Icon:     lucide.FilePlus,
@@ -1027,7 +1034,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 										d.onCreate("file", e.Path)
 									},
 								},
-								ui.MenuItem{
+								motion.MenuItem{
 									TestID:   "explorer-new-folder-in-" + e.Name,
 									TextFunc: func() string { return locales.ExplorerNewFolder(cx) },
 									Icon:     lucide.FolderPlus,
@@ -1040,7 +1047,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 							}
 						},
 						Else: func(cx *core.Scope) core.Node {
-							return ui.MenuItem{
+							return motion.MenuItem{
 								TextFunc: func() string { return locales.ExplorerAttachChat(cx) },
 								Icon:     lucide.Paperclip,
 								OnSelect: func() {
@@ -1050,7 +1057,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 							}
 						},
 					},
-					ui.MenuItem{
+					motion.MenuItem{
 						TextFunc: func() string { return locales.ExplorerCopyPath(cx) },
 						Icon:     lucide.Copy,
 						OnSelect: func() {
@@ -1059,7 +1066,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 							app.NotifyInfo(locales.ShellCopied(cx, e.Path))
 						},
 					},
-					ui.MenuItem{
+					motion.MenuItem{
 						TextFunc: func() string { return locales.ExplorerRevealFinder(cx) },
 						Icon:     lucide.FolderOpen,
 						OnSelect: func() {
@@ -1069,7 +1076,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 							}
 						},
 					},
-					ui.MenuItem{
+					motion.MenuItem{
 						TestID:   "explorer-duplicate-" + e.Name,
 						TextFunc: func() string { return locales.ExplorerDuplicate(cx) },
 						Icon:     lucide.CopyPlus,
@@ -1078,7 +1085,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 							d.onDuplicate(e)
 						},
 					},
-					ui.MenuItem{
+					motion.MenuItem{
 						TextFunc: func() string { return locales.ExplorerRename(cx) },
 						Icon:     lucide.Pencil,
 						OnSelect: func() {
@@ -1087,7 +1094,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 						},
 					},
 					ui.MenuSeparator{},
-					ui.MenuItem{
+					motion.MenuItem{
 						TextFunc: func() string { return locales.ActionDelete(cx) },
 						Icon:     lucide.Trash,
 						OnSelect: func() {

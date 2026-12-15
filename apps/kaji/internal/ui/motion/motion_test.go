@@ -1,12 +1,15 @@
 package motion
 
 import (
+	"bytes"
+	"image/png"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/nsgo-dev/nsgo/ui"
 )
 
 func testSurface(t *testing.T, reduce bool) *nsgotest.App {
@@ -32,6 +35,9 @@ func TestSwapAndReflow(t *testing.T) {
 	app.Press("id:toggle")
 	if !app.Exists("id:panel") || app.LayoutAnimation == nil {
 		t.Fatal("missing layout transition")
+	}
+	if app.LayoutAnimation.Delete != nil || app.LayoutAnimation.Create != nil {
+		t.Fatal("reflow would draw an outgoing screen over its replacement")
 	}
 	app.Advance(55 * time.Millisecond)
 	at := app.Find(view).ShownFrame.Origin.Y
@@ -163,4 +169,35 @@ func TestJournalChapterRetainsDraft(t *testing.T) {
 	app.WaitForGone("id:order", time.Second)
 	app.Post(func() { reveal.Set("mission.report") })
 	app.WaitFor("id:order", time.Second)
+}
+
+func TestJournalChoices(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		level := core.NewSignal(cx, 1)
+		checked := core.NewSignal(cx, false)
+		return core.View{Children: []core.Node{
+			Select[int]{TestID: "rank", Options: []ui.Option[int]{{Label: "First", Value: 1}, {Label: "Second", Value: 2, TestID: "second"}}, Value: level.Get, OnChange: level.Set},
+			Checkbox{TestID: "equip", Text: "Equip", Checked: checked.Get, OnChange: checked.Set},
+			core.Show{When: func() bool { return checked.Get() && level.Get() == 2 }, Then: func(*core.Scope) core.Node { return Badge{TestID: "equipped", Text: "Equipped"} }},
+		}}
+	})
+	app.Press("id:rank")
+	app.Press("id:second")
+	app.Press("id:equip")
+	app.WaitFor("id:equipped", time.Second)
+	app.Press("id:equip")
+	app.WaitForGone("id:equipped", time.Second)
+}
+
+func TestJournalEquipment(t *testing.T) {
+	for _, name := range []string{"astrolabe", "flask", "lockbox", "pane-editor", "pane-scripts", "pane-diff", "pane-design", "pane-terminal", "pane-chat", "pane-git", "pane-browser"} {
+		data := miniatureData()[name]
+		img, err := png.Decode(bytes.NewReader(data))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if _, _, _, a := img.At(0, 0).RGBA(); a != 0 {
+			t.Errorf("%s needs a transparent background", name)
+		}
+	}
 }

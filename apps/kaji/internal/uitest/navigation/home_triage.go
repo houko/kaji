@@ -168,11 +168,21 @@ func HomeTriage(t *testing.T) {
 	fixture.ExpireToasts(app)
 	app.Settle()
 	app.Screenshot("home/after-triage")
+	if app.Exists("id:home-detail") {
+		t.Fatal("the keyboard cursor opened a task before selection")
+	}
 	app.Press("id:home-select-" + ask.Workspace.ID)
 	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:home-detail >> id:home-detail-title").Text == "Storage" })
 	app.WaitFor("id:home-detail >> id:home-detail-card", 3*time.Second)
 	app.Settle()
 	app.Screenshot("home/after-detail")
+	detail := app.Find("id:home-detail").WindowFrame()
+	bar := app.Find("id:home-dispatch-bar").WindowFrame()
+	if detail.Origin.Y < bar.Origin.Y+bar.Size.Height {
+		t.Fatal("detail covers the composer")
+	}
+	app.Press("id:home-detail-close")
+	app.WaitForGone("id:home-detail", 3*time.Second)
 
 	// a on the list allows the permission without opening the workspace.
 	app.Press("id:home-select-" + perm.Workspace.ID)

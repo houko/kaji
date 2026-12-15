@@ -54,11 +54,11 @@ func toolCallDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 									core.View{
 										Style: core.Style{Direction: core.Row, Gap: 6},
 										Children: []core.Node{
-											ui.Badge{Text: string(row.Item.ToolStatus)},
+											motion.Badge{Text: string(row.Item.ToolStatus)},
 											core.Show{
 												When: func() bool { return d != nil && d.ExitCode != nil },
 												Then: func(cx *core.Scope) core.Node {
-													return ui.Badge{Text: fmt.Sprintf("exit %d", *d.ExitCode)}
+													return motion.Badge{Text: fmt.Sprintf("exit %d", *d.ExitCode)}
 												},
 											},
 										},
@@ -221,7 +221,7 @@ func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 									if len(ref) > 10 {
 										ref = ref[:10]
 									}
-									return ui.Badge{TextFunc: func() string { return locales.RewindGitCheckpoint(cx, ref) }}
+									return motion.Badge{TextFunc: func() string { return locales.RewindGitCheckpoint(cx, ref) }}
 								},
 							},
 							core.View{Style: core.Style{Gap: 6}, Children: btns},

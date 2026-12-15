@@ -437,7 +437,7 @@ func shipMenu(cx *core.Scope, app *state.AppState, view *core.Memo[shipActionVie
 		return state.ShipStep{Kind: kind, DisabledReason: state.ShipBlockNotRepo}
 	}
 	item := func(kind state.ShipStepKind, testID string) core.Node {
-		return ui.MenuItem{
+		return motion.MenuItem{
 			TestID:   testID,
 			Icon:     shipStepIcon(kind),
 			TextFunc: func() string { return shipStepLabel(cx, app, state.ShipStep{Kind: kind}, cr()) },
@@ -452,7 +452,7 @@ func shipMenu(cx *core.Scope, app *state.AppState, view *core.Memo[shipActionVie
 		}
 	}
 	methodItem := func(m string) core.Node {
-		return ui.MenuItem{
+		return motion.MenuItem{
 			TestID:   "ship-menu-method-" + m,
 			TextFunc: func() string { return shipMethodLabel(cx, m) },
 			Checked:  func() bool { return app.MergeMethod.Get() == m },
@@ -486,7 +486,7 @@ func shipMenu(cx *core.Scope, app *state.AppState, view *core.Memo[shipActionVie
 				Then: func(cx *core.Scope) core.Node {
 					return core.Group{
 						ui.MenuSeparator{},
-						ui.MenuItem{
+						motion.MenuItem{
 							TestID:   "ship-menu-output",
 							Icon:     lucide.ScrollText,
 							TextFunc: func() string { return locales.ShipShowOutput(cx) },
@@ -587,7 +587,7 @@ func shipConfirmLayer(cx *core.Scope, app *state.AppState, anchor *core.Ref, con
 		method.Set(shipMergeMethods[0])
 	}
 	methodButton := func(m string) core.Node {
-		return ui.ToggleButton{
+		return motion.ToggleButton{
 			TestID:   "ship-confirm-method-" + m,
 			Text:     shipMethodLabel(cx, m),
 			On:       func() bool { return method.Get() == m },

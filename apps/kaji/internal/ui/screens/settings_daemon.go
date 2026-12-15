@@ -286,7 +286,7 @@ func updateModeRow(cx *core.Scope, app *state.AppState) core.Node {
 	return settingItem(cx, app, "updates.mode", motion.FormRow{
 		TitleFunc: func() string { return locales.UpdateMode(cx) },
 		Disabled:  func() bool { return !selfUpdating(cx) },
-		Control: ui.Select[string]{
+		Control: motion.Select[string]{
 			TestID:   "settings-update-mode",
 			Value:    current,
 			Disabled: func() bool { return !selfUpdating(cx) },
@@ -311,7 +311,7 @@ func updateChannelRow(cx *core.Scope, app *state.AppState) core.Node {
 	return settingItem(cx, app, "updates.channel", motion.FormRow{
 		TitleFunc: func() string { return locales.UpdateChannel(cx) },
 		Disabled:  func() bool { return !updater.CapabilityOf(cx).Channels },
-		Control: ui.Select[string]{
+		Control: motion.Select[string]{
 			TestID:   "settings-update-channel",
 			Value:    func() string { return updater.Status(cx).Channel },
 			Disabled: func() bool { return !updater.CapabilityOf(cx).Channels },

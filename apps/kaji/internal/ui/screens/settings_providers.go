@@ -352,7 +352,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 													return motion.FormRow{
 														TitleFunc:  func() string { return item().Label },
 														DetailFunc: func() string { return item().ID },
-														Control: ui.Checkbox{
+														Control: motion.Checkbox{
 															TestID:    "provider-model-" + item().ID,
 															LabelFunc: func() string { return item().Label },
 															Checked:   func() bool { return isShown(item().ID) },

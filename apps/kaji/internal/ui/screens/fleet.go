@@ -343,7 +343,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 																		Style:     core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 																		StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
 																	},
-																	ui.Badge{TextFunc: func() string { return locales.FleetArenaLaneCount(cx, len(item().Lanes)) }},
+																	motion.Badge{TextFunc: func() string { return locales.FleetArenaLaneCount(cx, len(item().Lanes)) }},
 																},
 															},
 															core.View{
@@ -407,7 +407,7 @@ func arenaLaneCard(cx *core.Scope, app *state.AppState, item func() protocol.Wor
 						Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, FlexShrink: core.Shrink(1)},
 						StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 					},
-					core.View{TestID: "arena-diff-" + w.ID, Children: []core.Node{ui.Badge{TextFunc: diffSummary}}},
+					core.View{TestID: "arena-diff-" + w.ID, Children: []core.Node{motion.Badge{TextFunc: diffSummary}}},
 				},
 			},
 			ui.Textf(func() string { return item().Branch }, 11.5, ui.Regular, colors.Muted),
@@ -549,14 +549,14 @@ func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol
 										Style:       core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold},
 										StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 									},
-									ui.Badge{TextFunc: func() string { return boardStatusLabel(cx, app.EffectiveBoardStatus(item())) }},
+									motion.Badge{TextFunc: func() string { return boardStatusLabel(cx, app.EffectiveBoardStatus(item())) }},
 									core.Show{
 										When: func() bool {
 											st := item().CheckoutStatus
 											return st != nil && (st.Additions > 0 || st.Deletions > 0)
 										},
 										Then: func(cx *core.Scope) core.Node {
-											return ui.Badge{TextFunc: func() string {
+											return motion.Badge{TextFunc: func() string {
 												if st := item().CheckoutStatus; st != nil {
 													return fmt.Sprintf("+%d -%d", st.Additions, st.Deletions)
 												}

@@ -56,7 +56,7 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 					}
 					return locales.MetadataAutomaticHint(cx)
 				},
-				Control: ui.Select[string]{
+				Control: motion.Select[string]{
 					TestID:    "settings-metadata-mode",
 					LabelFunc: func() string { return locales.MetadataSelection(cx) },
 					Value:     mode.Get,
@@ -80,7 +80,7 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 					return settingItem(cx, app, "metadata.model", motion.FormRow{
 						TitleFunc:  func() string { return locales.MetadataModel(cx) },
 						DetailFunc: func() string { return locales.MetadataModelHint(cx) },
-						Control: ui.Select[string]{
+						Control: motion.Select[string]{
 							TestID:          "settings-metadata-model",
 							LabelFunc:       func() string { return locales.MetadataModel(cx) },
 							PlaceholderFunc: func() string { return locales.MetadataModelPlaceholder(cx) },

@@ -65,7 +65,7 @@ func workspaceCleanupRuleRows(cx *core.Scope, testPrefix string, rules func() pr
 			func(r *protocol.WorkspaceCleanupRules, v bool) { r.Merged = v }),
 		item("inactive-days", motion.FormRow{
 			TitleFunc: func() string { return locales.SettingsCleanupInactive(cx) },
-			Control: ui.Select[int]{
+			Control: motion.Select[int]{
 				TestID:      testPrefix + "-inactive-days",
 				Value:       func() int { return rules().Inactive.Days },
 				OptionsFunc: dayOptions,
@@ -77,7 +77,7 @@ func workspaceCleanupRuleRows(cx *core.Scope, testPrefix string, rules func() pr
 			Then: func(cx *core.Scope) core.Node {
 				return item("inactive-action", motion.FormRow{
 					TitleFunc: func() string { return locales.SettingsCleanupInactiveAction(cx) },
-					Control: ui.Select[protocol.WorkspaceCleanupAction]{
+					Control: motion.Select[protocol.WorkspaceCleanupAction]{
 						TestID: testPrefix + "-inactive-action",
 						Value:  func() protocol.WorkspaceCleanupAction { return rules().InactiveAction() },
 						OnChange: func(v protocol.WorkspaceCleanupAction) {
@@ -99,7 +99,7 @@ func workspaceCleanupRuleRows(cx *core.Scope, testPrefix string, rules func() pr
 			func(r *protocol.WorkspaceCleanupRules, v bool) { r.FinishedArenaLanes = v }),
 		item("keep-when", motion.FormRow{
 			TitleFunc: func() string { return locales.SettingsCleanupKeepWhen(cx) },
-			Control: ui.Select[protocol.WorkspaceCleanupKeepWhen]{
+			Control: motion.Select[protocol.WorkspaceCleanupKeepWhen]{
 				TestID: testPrefix + "-keep-when",
 				Value:  func() protocol.WorkspaceCleanupKeepWhen { return rules().EffectiveKeepWhen() },
 				OnChange: func(v protocol.WorkspaceCleanupKeepWhen) {

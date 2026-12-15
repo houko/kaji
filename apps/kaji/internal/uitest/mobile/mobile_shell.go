@@ -160,6 +160,11 @@ func MobileShell(t *testing.T) {
 	app.WaitFor("id:pane-sheet", 3*time.Second)
 	app.WaitFor("id:pane-sheet >> id:pane-diff", 5*time.Second)
 	app.WaitFor("id:pane-sheet >> id:radio-instrument", 3*time.Second)
+	app.WaitForGone("id:pane-sheet >> id:diff-mode-select", 3*time.Second)
+	app.Press("id:radio-instrument")
+	app.WaitFor("id:pane-sheet >> id:diff-mode-select", 3*time.Second)
+	app.Press("id:radio-instrument")
+	app.WaitForGone("id:pane-sheet >> id:diff-mode-select", 3*time.Second)
 	if _, err := cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: build.Agent.ID, Text: "Run shell verification with permission"}); err != nil {
 		t.Fatal(err)
 	}

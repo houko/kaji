@@ -119,11 +119,11 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.Pul
 	reviewBadge := func(cx *core.Scope, stateName string) core.Node {
 		switch stateName {
 		case "approved":
-			return ui.Badge{TextFunc: func() string { return locales.GitPRReviewApproved(cx) }, Variant: ui.BadgeSuccess}
+			return motion.Badge{TextFunc: func() string { return locales.GitPRReviewApproved(cx) }, Variant: ui.BadgeSuccess}
 		case "changes_requested":
-			return ui.Badge{TextFunc: func() string { return locales.GitPRReviewChangesRequested(cx) }, Variant: ui.BadgeDanger}
+			return motion.Badge{TextFunc: func() string { return locales.GitPRReviewChangesRequested(cx) }, Variant: ui.BadgeDanger}
 		default:
-			return ui.Badge{TextFunc: func() string { return locales.GitPRReviewCommented(cx) }}
+			return motion.Badge{TextFunc: func() string { return locales.GitPRReviewCommented(cx) }}
 		}
 	}
 
@@ -185,7 +185,7 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.Pul
 				core.View{
 					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Gap: 6},
 					Children: []core.Node{
-						ui.Select[string]{
+						motion.Select[string]{
 							TestID:   "pr-review-event",
 							Style:    core.Style{Width: core.Pt(150), Height: core.Pt(28), FontSize: 12},
 							Value:    reviewEvent.Get,

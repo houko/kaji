@@ -678,7 +678,7 @@ func subagentsPanel(cx *core.Scope, app *state.AppState, children func() []proto
 												}
 												return item().Provider
 											},
-											ui.Badge{TextFunc: func() string { return childStatusLabel(cx, item()) }, VariantFunc: func() ui.BadgeVariant { return childStatusVariant(item()) }},
+											motion.Badge{TextFunc: func() string { return childStatusLabel(cx, item()) }, VariantFunc: func() ui.BadgeVariant { return childStatusVariant(item()) }},
 											motion.IconButton{TestID: "subagent-open-" + id, Icon: lucide.ExternalLink, Size: 22, LabelFunc: func() string { return locales.SubagentOpen(cx) }, OnPress: func() { app.SelectAgent(id) }},
 											core.Show{
 												When: func() bool { return childIsFinished(item()) },
@@ -698,7 +698,7 @@ func subagentsPanel(cx *core.Scope, app *state.AppState, children func() []proto
 										Children: []core.Node{row(lucide.Workflow,
 											func() string { l, _ := subagentLabel(item()); return l },
 											func() string { _, s := subagentLabel(item()); return s },
-											ui.Badge{TextFunc: func() string { return subagentStatusLabel(cx, item().Status) }, VariantFunc: func() ui.BadgeVariant { return subagentStatusVariant(item().Status) }},
+											motion.Badge{TextFunc: func() string { return subagentStatusLabel(cx, item().Status) }, VariantFunc: func() ui.BadgeVariant { return subagentStatusVariant(item().Status) }},
 											motion.IconButton{TestID: "provider-subagent-open-" + sub.ID, Icon: lucide.ExternalLink, Size: 22, LabelFunc: func() string { return locales.SubagentOpen(cx) }, OnPress: func() {
 												app.OpenSubagentTranscript(sub.ParentAgentID, sub.ID)
 											}},
@@ -873,7 +873,7 @@ func subagentTranscriptDialog(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 						Children: []core.Node{
-							ui.Badge{
+							motion.Badge{
 								TextFunc:    func() string { s, _ := descriptor(); return subagentStatusLabel(cx, s.Status) },
 								VariantFunc: func() ui.BadgeVariant { s, _ := descriptor(); return subagentStatusVariant(s.Status) },
 							},
@@ -941,7 +941,7 @@ func subagentTimelineRow(cx *core.Scope, item func() protocol.TimelineRow) core.
 				ui.Icon(toolIcon(item().Item.Detail), 13, colors.Muted),
 				core.Text{ContentFunc: func() string { return item().Item.ToolName }, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightMedium}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 				core.Text{ContentFunc: func() string { return toolSummary(item().Item.Detail) }, MaxLines: 1, Style: core.Style{FontSize: 11.5, FontFamily: ui.Mono, FlexGrow: 1, FlexShrink: core.Shrink(1)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }},
-				ui.Badge{TextFunc: func() string { return string(item().Item.ToolStatus) }},
+				motion.Badge{TextFunc: func() string { return string(item().Item.ToolStatus) }},
 			},
 		}
 	default:

@@ -41,7 +41,7 @@ func keptBranchesDialog(cx *core.Scope, app *state.AppState) core.Node {
 								TestID: "cleanup-kept-branch-" + id,
 								Style:  core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 8},
 								Children: []core.Node{
-									ui.Checkbox{
+									motion.Checkbox{
 										TestID:    "cleanup-kept-branch-pick-" + id,
 										LabelFunc: func() string { return item().BranchKept },
 										Checked:   func() bool { return slices.Contains(cl.BranchPicks.Get(), item().WorkspaceID) },

@@ -425,7 +425,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 															}, 13, ui.Regular, colors.Text),
 														},
 													},
-													ui.Badge{TextFunc: func() string { return providerStatusText(cx, item()) }},
+													motion.Badge{TextFunc: func() string { return providerStatusText(cx, item()) }},
 												},
 											}
 										}),
@@ -623,7 +623,7 @@ func keymapComparison(cx *core.Scope, app *state.AppState) core.Node {
 	keyCell := func(keys string, width core.Points, justify core.Justify) core.Node {
 		cell := core.View{Style: core.Style{Width: core.Pt(width), Direction: core.Row, JustifyContent: justify}}
 		if keys != "" {
-			cell.Children = []core.Node{ui.Badge{Text: keys}}
+			cell.Children = []core.Node{motion.Badge{Text: keys}}
 		}
 		return cell
 	}

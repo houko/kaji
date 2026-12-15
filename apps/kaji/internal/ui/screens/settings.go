@@ -201,7 +201,7 @@ func settingsPhoneGroups(cx *core.Scope, open func(id string)) []core.Node {
 			})
 		}
 	}
-	return []core.Node{core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 5}, Children: common}, motion.FormSection{DividerInset: motion.FormDivider, Children: groups}, core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: other}}
+	return []core.Node{core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 5}, Children: common}, motion.FormSection{Children: groups}, core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: other}}
 }
 
 // Keep the buttons in keyboard order as the connected stars orbit the relay.
@@ -226,9 +226,34 @@ func relayChart(cx *core.Scope, stars []core.Node) core.Node {
 	return core.View{TestID: "relay-chart", Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(990), MaxHeight: core.Pt(670), FlexGrow: 1, AlignSelf: core.AlignCenter, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gradients: []core.Gradient{core.RadialGradient(core.RGBA(0x5eedd6, .22), core.Transparent)}}, Children: nodes}
 }
 
-// The host uses the constellation. A phone opens one destination at a time.
+func stationInstrument(id string) string {
+	switch id {
+	case state.SettingsAppearance:
+		return "pane-design"
+	case state.SettingsSecrets, state.SettingsAccess:
+		return "lockbox"
+	case state.SettingsProviders, state.SettingsBots, state.SettingsProfiles:
+		return "guild"
+	case state.SettingsModels, state.SettingsAgentTools, state.SettingsPlugins:
+		return "flask"
+	case state.SettingsWorktrees:
+		return "pane-git"
+	case state.SettingsHosts, state.SettingsDevices, state.SettingsVoice:
+		return "relay"
+	case state.SettingsDaemon, state.SettingsShortcuts:
+		return "pane-terminal"
+	case state.SettingsTunnels, state.SettingsIntegrations:
+		return "pane-browser"
+	case state.SettingsPrompts, state.SettingsNotifications:
+		return "pane-chat"
+	default:
+		return "astrolabe"
+	}
+}
+
 var relayInventory = core.NewKey[bool]("kaji.relayInventory", false)
 
+// The host uses the constellation. A phone opens one destination at a time.
 func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node {
 	pageOpen := app.Shell.MoreDetailOpen
 	wide := func() bool {
@@ -311,9 +336,9 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 			Then: func(cx *core.Scope) core.Node {
 				return core.View{TestID: "settings-page-" + id, Style: core.Style{Gap: 16}, Children: []core.Node{
 					core.Show{When: func() bool { return !phone.Get() }, Then: func(cx *core.Scope) core.Node {
-						label, group, icon := SettingsSectionInfo(cx, sec)
+						label, group, _ := SettingsSectionInfo(cx, sec)
 						return core.View{TestID: "sigil-" + id, Style: core.Style{Direction: core.Row, Gap: 12, AlignItems: core.AlignCenter}, Children: []core.Node{
-							motion.Crest(icon, 44, func() bool { return true }),
+							motion.Miniature(stationInstrument(id), 84, 74),
 							core.View{Style: core.Style{FlexGrow: 1, Gap: 2}, Children: []core.Node{
 								core.Show{When: func() bool { return group != "" && group != label }, Then: func(*core.Scope) core.Node { return ui.Text(group, 11, ui.Medium, colors.Muted) }}, ui.Text(label, 18, ui.Semibold, colors.Accent),
 							}},
@@ -494,7 +519,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 			Children: []core.Node{
 				settingItem(cx, app, "general.language", motion.FormRow{
 					TitleFunc: func() string { return locales.Language(cx) },
-					Control: ui.Select[string]{
+					Control: motion.Select[string]{
 						TestID:   "settings-language-select",
 						Value:    app.LanguagePref.Get,
 						OnChange: func(v string) { _ = app.LanguagePref.Set(v) },
@@ -723,7 +748,7 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 		Children: []core.Node{
 			settingItem(cx, app, "appearance.theme", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsTheme(cx) },
-				Control: ui.Select[string]{
+				Control: motion.Select[string]{
 					TestID: "settings-theme-select",
 					Value:  app.AppearancePref.Get,
 					OnChange: func(v string) {
@@ -744,7 +769,7 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 				Then: func(cx *core.Scope) core.Node {
 					return settingItem(cx, app, "appearance.plugin-theme", motion.FormRow{
 						TitleFunc: func() string { return locales.PluginsColorTheme(cx) },
-						Control: ui.Select[string]{
+						Control: motion.Select[string]{
 							TestID:   "settings-plugin-theme-select",
 							Value:    app.PluginTheme.Get,
 							OnChange: func(v string) { _ = app.PluginTheme.Set(v) },
@@ -761,7 +786,7 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 			},
 			settingItem(cx, app, "appearance.interface-size", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsInterfaceSize(cx) },
-				Control: ui.Select[int]{
+				Control: motion.Select[int]{
 					Value:    app.InterfaceSize.Get,
 					OnChange: func(v int) { _ = app.InterfaceSize.Set(v) },
 					Options: []ui.Option[int]{
@@ -774,7 +799,7 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 			}),
 			settingItem(cx, app, "appearance.code-size", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsCodeSize(cx) },
-				Control: ui.Select[int]{
+				Control: motion.Select[int]{
 					Value:    app.CodeSize.Get,
 					OnChange: func(v int) { _ = app.CodeSize.Set(v) },
 					Options: []ui.Option[int]{
@@ -864,7 +889,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 									core.Show{
 										When: func() bool { return app.ActiveHostID.Get() == h.ID },
 										Then: func(cx *core.Scope) core.Node {
-											return ui.Badge{TextFunc: func() string {
+											return motion.Badge{TextFunc: func() string {
 												switch app.ConnStatus.Get() {
 												case "connected":
 													return locales.HostConnected(cx)
@@ -1124,7 +1149,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	return core.Group{
-		motion.FormSection{DividerInset: motion.FormDivider,
+		motion.FormSection{
 			TitleFunc: sectionTitle(cx, locales.SettingsProviders),
 			Children: []core.Node{
 				core.View{Style: core.Style{Gap: 8, MinWidth: core.Pt(0)}, StyleFunc: func() core.Style {
@@ -1152,7 +1177,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 							updateBadge := core.Show{
 								When: func() bool { return item().UpdateAvailable },
 								Then: func(cx *core.Scope) core.Node {
-									return ui.Badge{TextFunc: func() string { return locales.ProviderUpdateBadge(cx) }, Variant: ui.BadgeWarn}
+									return motion.Badge{TextFunc: func() string { return locales.ProviderUpdateBadge(cx) }, Variant: ui.BadgeWarn}
 								},
 							}
 							installBtn := core.Show{
@@ -1196,14 +1221,14 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 									core.Show{
 										When: func() bool { return !item().Enabled },
 										Then: func(cx *core.Scope) core.Node {
-											return ui.Badge{
+											return motion.Badge{
 												TestID:   "provider-disabled-" + item().Provider,
 												TextFunc: func() string { return locales.ProviderDisabledBadge(cx) },
 												Style:    statusBadgeStyle,
 											}
 										},
 										Else: func(cx *core.Scope) core.Node {
-											return ui.Badge{
+											return motion.Badge{
 												TestID: "provider-status-" + p.Provider,
 												TextFunc: func() string {
 													if item().Status == protocol.ProviderStatusReady {
@@ -1557,7 +1582,7 @@ func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, ti
 										Icon:      lucide.PanelLeft,
 										Size:      30,
 										LabelFunc: func() string { return locales.SidebarToggle(cx) },
-										OnPress:   func() { app.SidebarOpen.Update(func(v bool) bool { return !v }) },
+										OnPress:   app.ToggleTasks,
 									}
 								},
 							}

@@ -186,7 +186,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 									controls = append(controls, pluginRowControls(cx, app, item, func(id string) bool { return detailPluginID.Get() == id }, openDetail, openPluginSettings)...)
 								} else {
 									controls = append(controls,
-										ui.Badge{TextFunc: func() string { return item().Metadata["kind"] }},
+										motion.Badge{TextFunc: func() string { return item().Metadata["kind"] }},
 										core.Show{
 											When: func() bool { return item().Metadata["hasSettings"] == "true" },
 											Then: func(cx *core.Scope) core.Node {

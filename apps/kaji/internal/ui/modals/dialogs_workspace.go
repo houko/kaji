@@ -144,13 +144,13 @@ func modelBrowserDialog(cx *core.Scope, app *state.AppState) core.Node {
 															core.Show{
 																When: func() bool { return e.Model.ContextWindowMaxTokens > 0 },
 																Then: func(cx *core.Scope) core.Node {
-																	return ui.Badge{Text: fmt.Sprintf("%dK", e.Model.ContextWindowMaxTokens/1000)}
+																	return motion.Badge{Text: fmt.Sprintf("%dK", e.Model.ContextWindowMaxTokens/1000)}
 																},
 															},
 															core.Show{
 																When: func() bool { return len(e.Model.ThinkingOptions) > 0 },
 																Then: func(cx *core.Scope) core.Node {
-																	return ui.Badge{TextFunc: func() string { return locales.ModelBadgeReasoning(cx) }}
+																	return motion.Badge{TextFunc: func() string { return locales.ModelBadgeReasoning(cx) }}
 																},
 															},
 														},
@@ -405,7 +405,7 @@ func realtimeVoiceOverlay(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{AlignItems: core.AlignCenter, Gap: 16, Padding: core.Symmetric(12, 16), MinWidth: core.Pt(340)},
 				Children: []core.Node{
-					ui.Badge{TextFunc: statusLabel},
+					motion.Badge{TextFunc: statusLabel},
 					// Live animated 7-bar audio level meter
 					core.View{
 						TestID: "voice-volume-meter",
@@ -726,7 +726,7 @@ func shortcutsDialog(cx *core.Scope, app *state.AppState) core.Node {
 										},
 										Children: []core.Node{
 											ui.Textf(func() string { return shortcuts.Label(cx, item().ID) }, 12.5, ui.Regular, colors.Text),
-											ui.Badge{TextFunc: func() string { return shortcuts.Display(cx, app.Shell.ShortcutCombo(item().ID)) }},
+											motion.Badge{TextFunc: func() string { return shortcuts.Display(cx, app.Shell.ShortcutCombo(item().ID)) }},
 										},
 									}
 								}),

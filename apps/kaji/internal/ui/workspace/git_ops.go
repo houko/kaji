@@ -393,7 +393,7 @@ func (g *gitOps) baseBranchSelect(cx *core.Scope) core.Node {
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 		Children: []core.Node{
 			ui.Icon(lucide.GitCompare, 14, colors.Muted),
-			ui.Select[string]{
+			motion.Select[string]{
 				TestID:    "git-base-branch-select",
 				Style:     core.Style{Width: core.Pt(124), Height: core.Pt(28), FontSize: 12},
 				LabelFunc: func() string { return locales.GitBaseBranch(cx) },
@@ -431,22 +431,22 @@ func (g *gitOps) mergeMenu(cx *core.Scope) core.Node {
 			Size:     ui.SizeSmall,
 		},
 		Children: []core.Node{
-			ui.MenuItem{TestID: "git-ship", Icon: lucide.Rocket, TextFunc: func() string { return locales.GitShip(cx) }, Disabled: g.ship.disabled, OnSelect: func() { g.ship.start(cx) }},
-			ui.MenuItem{TestID: "git-restack", Icon: lucide.Layers, TextFunc: func() string { return locales.GitRestack(cx) }, Disabled: func() bool { return g.ship.restackDisabled() || g.onBaseBranch() }, OnSelect: func() { g.ship.restack(cx) }},
+			motion.MenuItem{TestID: "git-ship", Icon: lucide.Rocket, TextFunc: func() string { return locales.GitShip(cx) }, Disabled: g.ship.disabled, OnSelect: func() { g.ship.start(cx) }},
+			motion.MenuItem{TestID: "git-restack", Icon: lucide.Layers, TextFunc: func() string { return locales.GitRestack(cx) }, Disabled: func() bool { return g.ship.restackDisabled() || g.onBaseBranch() }, OnSelect: func() { g.ship.restack(cx) }},
 			ui.MenuSeparator{},
-			ui.MenuItem{TestID: "git-auto-merge-squash", TextFunc: func() string { return locales.GitAutoMergeSquash(cx) }, Disabled: func() bool { return noOpenPR() || autoMergeOn() }, OnSelect: func() { g.setAutoMerge(cx, true, protocol.MergeMethodSquash) }},
-			ui.MenuItem{TestID: "git-auto-merge-merge", TextFunc: func() string { return locales.GitAutoMergeCommit(cx) }, Disabled: func() bool { return noOpenPR() || autoMergeOn() }, OnSelect: func() { g.setAutoMerge(cx, true, protocol.MergeMethodMerge) }},
-			ui.MenuItem{TestID: "git-auto-merge-rebase", TextFunc: func() string { return locales.GitAutoMergeRebase(cx) }, Disabled: func() bool { return noOpenPR() || autoMergeOn() }, OnSelect: func() { g.setAutoMerge(cx, true, protocol.MergeMethodRebase) }},
-			ui.MenuItem{TestID: "git-auto-merge-disable", TextFunc: func() string { return locales.GitAutoMergeDisable(cx) }, Disabled: func() bool { return !autoMergeOn() }, OnSelect: func() { g.setAutoMerge(cx, false, "") }},
+			motion.MenuItem{TestID: "git-auto-merge-squash", TextFunc: func() string { return locales.GitAutoMergeSquash(cx) }, Disabled: func() bool { return noOpenPR() || autoMergeOn() }, OnSelect: func() { g.setAutoMerge(cx, true, protocol.MergeMethodSquash) }},
+			motion.MenuItem{TestID: "git-auto-merge-merge", TextFunc: func() string { return locales.GitAutoMergeCommit(cx) }, Disabled: func() bool { return noOpenPR() || autoMergeOn() }, OnSelect: func() { g.setAutoMerge(cx, true, protocol.MergeMethodMerge) }},
+			motion.MenuItem{TestID: "git-auto-merge-rebase", TextFunc: func() string { return locales.GitAutoMergeRebase(cx) }, Disabled: func() bool { return noOpenPR() || autoMergeOn() }, OnSelect: func() { g.setAutoMerge(cx, true, protocol.MergeMethodRebase) }},
+			motion.MenuItem{TestID: "git-auto-merge-disable", TextFunc: func() string { return locales.GitAutoMergeDisable(cx) }, Disabled: func() bool { return !autoMergeOn() }, OnSelect: func() { g.setAutoMerge(cx, false, "") }},
 			ui.MenuSeparator{},
-			ui.MenuItem{TestID: "git-merge-into-base", Icon: lucide.GitMerge, TextFunc: func() string { return locales.GitMergeIntoBase(cx, g.baseBranch()) }, Disabled: g.onBaseBranch, OnSelect: func() { g.mergeToBase(cx, protocol.MergeMethodMerge) }},
-			ui.MenuItem{TestID: "git-squash-into-base", TextFunc: func() string { return locales.GitSquashIntoBase(cx, g.baseBranch()) }, Disabled: g.onBaseBranch, OnSelect: func() { g.mergeToBase(cx, protocol.MergeMethodSquash) }},
-			ui.MenuItem{TestID: "git-merge-from-base", Icon: lucide.GitPullRequestArrow, TextFunc: func() string { return locales.GitMergeFromBase(cx, g.baseBranch()) }, Disabled: g.onBaseBranch, OnSelect: func() { g.mergeFromBase(cx) }},
+			motion.MenuItem{TestID: "git-merge-into-base", Icon: lucide.GitMerge, TextFunc: func() string { return locales.GitMergeIntoBase(cx, g.baseBranch()) }, Disabled: g.onBaseBranch, OnSelect: func() { g.mergeToBase(cx, protocol.MergeMethodMerge) }},
+			motion.MenuItem{TestID: "git-squash-into-base", TextFunc: func() string { return locales.GitSquashIntoBase(cx, g.baseBranch()) }, Disabled: g.onBaseBranch, OnSelect: func() { g.mergeToBase(cx, protocol.MergeMethodSquash) }},
+			motion.MenuItem{TestID: "git-merge-from-base", Icon: lucide.GitPullRequestArrow, TextFunc: func() string { return locales.GitMergeFromBase(cx, g.baseBranch()) }, Disabled: g.onBaseBranch, OnSelect: func() { g.mergeFromBase(cx) }},
 			ui.MenuSeparator{},
-			ui.MenuItem{TestID: "git-rename-branch", Icon: lucide.Pencil, TextFunc: func() string { return locales.GitRenameBranch(cx) },
+			motion.MenuItem{TestID: "git-rename-branch", Icon: lucide.Pencil, TextFunc: func() string { return locales.GitRenameBranch(cx) },
 				Disabled: func() bool { st := g.status(); return st == nil || st.Branch == "" || st.Branch == "(detached)" },
 				OnSelect: func() { g.showRename.Set(true) }},
-			ui.MenuItem{TestID: "git-archive-workspace", Icon: lucide.Archive, TextFunc: func() string { return locales.GitArchiveWorkspace(cx) },
+			motion.MenuItem{TestID: "git-archive-workspace", Icon: lucide.Archive, TextFunc: func() string { return locales.GitArchiveWorkspace(cx) },
 				Disabled: func() bool { return !g.mergedPR() },
 				OnSelect: func() {
 					if ws := g.app.SelectedWorkspace(); ws != nil {
@@ -626,7 +626,7 @@ func (g *gitOps) checkDetailsDialog(cx *core.Scope) core.Node {
 																		StyleFunc: func() core.Style { return core.Style{Background: theme.DotDanger(cx.Dark())} },
 																	},
 																	ui.Text(j.Name, 12.5, ui.Semibold, colors.Text),
-																	ui.Badge{Text: j.Conclusion},
+																	motion.Badge{Text: j.Conclusion},
 																},
 															},
 															core.View{

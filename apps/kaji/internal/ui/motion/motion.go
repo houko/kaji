@@ -52,13 +52,11 @@ func Swap(cx *core.Scope, track func()) *core.AnimatedStyle {
 	}
 }
 
-// Reflow animates one layout commit. Keep continuous signals (pointer position, split ratios, text and scroll offsets) out of track.
+// Layout animations apply to the whole commit. Move surviving views only, since a disclosure can change in the same commit as navigation and a deletion transition would retain the previous screen over the new one.
 func Reflow(cx *core.Scope, track func()) {
 	onChange(cx, track, func() {
 		cx.AnimateLayout(core.LayoutAnimation{
-			Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Duration: swapDuration},
 			Update: &core.LayoutTransition{Curve: core.LayoutEaseInEaseOut, Duration: reflowDuration},
-			Delete: &core.LayoutTransition{Curve: core.LayoutEaseOut, Duration: feedbackDuration},
 		})
 	})
 }

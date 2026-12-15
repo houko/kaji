@@ -25,7 +25,7 @@ func sshAliasPicker(cx *core.Scope, app *state.AppState, target, sshPort *core.S
 				core.View{
 					Style: core.Style{Gap: 4},
 					Children: []core.Node{
-						ui.Select[string]{
+						motion.Select[string]{
 							TestID:     "add-host-ssh-alias",
 							Style:      core.Style{Width: core.Pct(100)},
 							Searchable: true,

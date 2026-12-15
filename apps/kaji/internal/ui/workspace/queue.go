@@ -68,7 +68,7 @@ func queueRow(cx *core.Scope, app *state.AppState, agentID func() string, queued
 				core.Show{When: func() bool { return len(queued()) > 1 }, Then: func(cx *core.Scope) core.Node {
 					open := core.NewSignal(cx, false)
 					move := func(id string, icon func() *core.SVG, label func(*core.Scope) string, to func() int) core.Node {
-						return ui.MenuItem{TestID: "queue-" + id, Icon: icon, TextFunc: func() string { return label(cx) },
+						return motion.MenuItem{TestID: "queue-" + id, Icon: icon, TextFunc: func() string { return label(cx) },
 							Disabled: func() bool { return disabled() || to() < 0 || to() >= len(queued()) || to() == index() },
 							OnSelect: func() {
 								open.Set(false)

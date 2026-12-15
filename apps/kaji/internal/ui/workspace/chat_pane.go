@@ -348,8 +348,13 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 		message := chat.Message{
 			Outgoing: true,
 			Children: []core.Node{
-				core.View{Style: core.Style{AlignSelf: core.AlignEnd}, Children: []core.Node{motion.Portrait("mira", 32)}},
-				chat.Bubble{
+				motion.Portrait("ceo", 32),
+				core.View{
+					Style: core.Style{MinWidth: core.Pt(0), MaxWidth: core.Pt(540), Margin: core.Edges{Top: 5}, Padding: core.Symmetric(10, 14), Gap: 7, CornerRadius: 14, Borders: core.Edges{Right: 3}},
+					StyleFunc: func() core.Style {
+						colors := ui.ColorsOf(cx)
+						return core.Style{Background: ui.Alpha(colors.Accent(), .12), BorderColors: core.EdgeColors{Right: colors.Accent()}, Color: colors.Text()}
+					},
 					Children: []core.Node{
 						// A TextView, not a Text, so the transcript's find reaches prompts; the prompt shows as written.
 						ui.TextView{
@@ -421,7 +426,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 		return core.View{Ref: ref, TestID: "user-message", Children: []core.Node{ui.ContextMenu{
 			Trigger: message,
 			Children: []core.Node{
-				ui.MenuItem{
+				motion.MenuItem{
 					TestID:   "message-copy-prompt-link",
 					Icon:     lucide.Link,
 					TextFunc: func() string { return locales.ComposerCopyPromptLink(cx) },
@@ -676,7 +681,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 						core.View{
 							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 							Children: []core.Node{
-								ui.Badge{
+								motion.Badge{
 									TextFunc: func() string { return string(itemFn().Item.ToolStatus) },
 								},
 								core.Show{

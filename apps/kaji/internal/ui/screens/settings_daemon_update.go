@@ -40,7 +40,7 @@ func daemonUpdateRows(cx *core.Scope, app *state.AppState) []core.Node {
 			TitleFunc:  func() string { return locales.DaemonUpdateRestartsPerDay(cx) },
 			DetailFunc: func() string { return locales.DaemonUpdateRestartsPerDayDetail(cx) },
 			TestID:     "settings-daemon-update-restarts-row",
-			Control: ui.Select[int]{
+			Control: motion.Select[int]{
 				TestID:   "settings-daemon-update-restarts",
 				Value:    func() int { return app.DaemonConfig.Get().UpdateRestartWindow.EffectiveMaxPerDay() },
 				Disabled: func() bool { return !connected() },

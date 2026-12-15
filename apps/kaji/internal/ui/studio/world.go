@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/game/pkg/scenemodel"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/gpu"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 )
 
 //go:embed office.scene.yaml models/*.glb
@@ -417,6 +418,8 @@ func Stage(cx *core.Scope, id string, floor func() Floor, talk func(int)) core.N
 	w.keys.WatchKeys(cx)
 	frame := core.NewSignal(cx, 0)
 	chart := core.NewSignal(cx, true)
+	// A ready device does not yet have a drawable. Keep the Kiln portrait until the scene has submitted its first frame at this size.
+	painted := core.NewSignal(cx, false)
 	// With the journal open, the software chart is static. Let the display
 	// sleep and let the loop follow the OS lifecycle across backgrounding.
 	loop := &gameloop.Loop{Rate: 60, OnDemand: true, Idle: func() bool { return chart.GetUntracked() && floor().Portrait }, Update: func(dt time.Duration) {
@@ -429,7 +432,11 @@ func Stage(cx *core.Scope, id string, floor func() Floor, talk func(int)) core.N
 	var width, height float32
 	return core.View{Style: fill, Children: []core.Node{
 		gpu.View(cx, gpu.ViewProps{Style: fill, TestID: id + "-gpu", DepthFormat: gpu.FormatDepth24Plus, RetainResources: true,
+			OnResize:     func(int, int) { painted.Set(false) },
+			OnSuspend:    func() { painted.Set(false) },
+			OnDeviceLost: func(gpu.DeviceLostEvent) { painted.Set(false) },
 			OnReady: func(dev *gpu.Device) {
+				painted.Set(false)
 				if dev.Adapter().API == gpu.APISoftware {
 					chart.Set(true)
 					return
@@ -442,12 +449,17 @@ func Stage(cx *core.Scope, id string, floor func() Floor, talk func(int)) core.N
 				chart.Set(false)
 			},
 			OnFrame: func(fr *gpu.Frame) {
-				if chart.GetUntracked() {
+				fw, fh := fr.Size()
+				if chart.GetUntracked() || fw <= 0 || fh <= 0 || w.renderer == nil {
 					return
 				}
 				if err := w.render(fr, floor()); err != nil {
 					chart.Set(true)
 					fmt.Printf("Skyport frame: %v\n", err)
+					return
+				}
+				if !painted.GetUntracked() {
+					painted.Set(true)
 				}
 			},
 			OnError: func(err gpu.Error) { chart.Set(true); fmt.Printf("Skyport GPU: %v\n", err) },
@@ -459,16 +471,6 @@ func Stage(cx *core.Scope, id string, floor func() Floor, talk func(int)) core.N
 				width, height = float32(size.Width), float32(size.Height)
 				f := floor()
 				if f.Portrait {
-					if chart.Get() {
-						// The software chart shows a radio beacon for the guide.
-						d.SetFillColor(core.RGB(0x203c55)).FillRect(0, 0, width, height)
-						d.Save().Translate(width/2, height/2).Rotate(.785)
-						for i, c := range []uint32{0x43acaf, 0x11263e, 0xffda72} {
-							r := min(width, height) * (.28 - float32(i)*.085)
-							d.SetFillColor(core.RGB(c)).FillRect(-r, -r, r*2, r*2)
-						}
-						d.Restore()
-					}
 					return
 				}
 				if chart.Get() {
@@ -477,6 +479,15 @@ func Stage(cx *core.Scope, id string, floor func() Floor, talk func(int)) core.N
 				w.labels(d, width, height, f)
 			},
 		},
+		core.Show{When: func() bool { return floor().Portrait && (chart.Get() || !painted.Get()) }, Then: func(cx *core.Scope) core.Node {
+			return core.Dynamic(func(cx *core.Scope) core.Node {
+				f := floor()
+				size := min(core.Points(174), cx.Env().Window().Height*.21)
+				return core.View{TestID: id + "-guide-art", Style: fill.Merge(core.Style{PointerEvents: core.PointerEventsNone, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: motion.Deep(), Gradients: []core.Gradient{core.RadialGradient(core.RGBA(0x51cacf, .36), core.Transparent)}}), Children: []core.Node{
+					motion.Sky(motion.Gilt), motion.Portrait(f.Names[0], size),
+				}}
+			})
+		}},
 	}}
 }
 

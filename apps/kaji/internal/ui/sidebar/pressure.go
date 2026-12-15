@@ -50,7 +50,7 @@ func hostPressureNotice(cx *core.Scope, app *state.AppState, onDismiss func()) c
 				return locales.PressureMemoryTitle(cx)
 			}
 			hideItem := func(span, testID string, label func() string) core.Node {
-				return ui.MenuItem{
+				return motion.MenuItem{
 					TestID:   testID,
 					TextFunc: label,
 					OnSelect: func() {

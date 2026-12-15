@@ -167,7 +167,7 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 															return core.View{
 																Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(3, 2)},
 																Children: []core.Node{
-																	ui.Checkbox{
+																	motion.Checkbox{
 																		TestID:    "ship-commit-file-" + f.Path,
 																		Checked:   func() bool { return !excluded.Get()[f.Path] },
 																		LabelFunc: func() string { return locales.ShipCommitFileToggle(cx, f.Path) },

@@ -32,7 +32,7 @@ func keepAwakeRow(cx *core.Scope, app *state.AppState) core.Node {
 			return ""
 		},
 		TestID: "settings-daemon-keep-awake-row",
-		Control: ui.Select[protocol.KeepAwakeMode]{
+		Control: motion.Select[protocol.KeepAwakeMode]{
 			TestID: "settings-daemon-keep-awake",
 			Value: func() protocol.KeepAwakeMode {
 				if m := lc.KeepAwake.Get().Mode; m != "" {

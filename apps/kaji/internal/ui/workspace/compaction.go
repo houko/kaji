@@ -154,7 +154,7 @@ func contextMeterMenu(cx *core.Scope, app *state.AppState) core.Node {
 		app.SetAgentAutoCompact(app.SelectedAgentID.GetUntracked(), setting)
 	}
 	items := []core.Node{
-		ui.MenuItem{
+		motion.MenuItem{
 			TestID:   "context-meter-details",
 			Icon:     lucide.Gauge,
 			TextFunc: func() string { return locales.ContextWindowTitle(cx) },
@@ -167,7 +167,7 @@ func contextMeterMenu(cx *core.Scope, app *state.AppState) core.Node {
 			}, 11.5, ui.Regular, colors.Muted),
 			OnSelect: func() { app.ContextWindowOpen.Set(true) },
 		},
-		ui.MenuItem{
+		motion.MenuItem{
 			TestID:   "auto-compact-now",
 			Icon:     lucide.FoldVertical,
 			TextFunc: func() string { return locales.ContextCompactNow(cx) },
@@ -187,7 +187,7 @@ func contextMeterMenu(cx *core.Scope, app *state.AppState) core.Node {
 			}
 			return core.View{TestID: "auto-compact-summary", Children: []core.Node{ui.MenuLabel{Text: text}}}
 		}),
-		ui.MenuItem{
+		motion.MenuItem{
 			TestID: "auto-compact-default",
 			TextFunc: func() string {
 				def := app.DaemonConfig.Get().AutoCompact
@@ -199,7 +199,7 @@ func contextMeterMenu(cx *core.Scope, app *state.AppState) core.Node {
 			Checked:  func() bool { return override() == nil },
 			OnSelect: func() { set(nil) },
 		},
-		ui.MenuItem{
+		motion.MenuItem{
 			TestID:   "auto-compact-off",
 			TextFunc: func() string { return locales.AutoCompactOff(cx) },
 			Checked:  func() bool { o := override(); return o != nil && !o.Enabled },
@@ -207,7 +207,7 @@ func contextMeterMenu(cx *core.Scope, app *state.AppState) core.Node {
 		},
 	}
 	for _, percent := range autoCompactThresholds {
-		items = append(items, ui.MenuItem{
+		items = append(items, motion.MenuItem{
 			TestID:   "auto-compact-" + strconv.Itoa(percent),
 			TextFunc: func() string { return locales.AutoCompactAt(cx, strconv.Itoa(percent)) },
 			Checked: func() bool {
