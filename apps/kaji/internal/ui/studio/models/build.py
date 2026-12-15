@@ -87,7 +87,7 @@ def oval(*args, **kw):
 
 
 def export(name, *, inventory=False):
-    if skyport_only and name not in {"plaza", "spirit"}:
+    if skyport_only and name != "plaza":
         objects.clear()
         return
     scene = root / (name + ".scene.yaml")
@@ -426,59 +426,6 @@ for sign in [-1, 1]:
     banner(sign * 3.69, 1.54, "plum")
 export("atelier")
 
-# A compass star suspended between two brass crowns, collected by walking.
-for i in range(8):
-    a = i * math.tau / 8
-    for y in [-0.38, 0.38]:
-        part(
-            "gold", 0.23 * math.cos(a), y, 0.23 * math.sin(a), 0.068, 0.043, 0.18, ry=-a
-        )
-    oval(
-        "snow",
-        0.36 * math.cos(a),
-        0.14 * math.sin(a * 2),
-        0.36 * math.sin(a),
-        0.043,
-        0.043,
-        0.043,
-    )
-for a in [0, math.pi / 2]:
-    part("gold", 0, 0, 0, 0.422, 0.422, 0.095, ry=a, rz=math.pi / 4)
-    part("jade", 0, 0, 0, 0.305, 0.305, 0.13, ry=a, rz=math.pi / 4)
-    part("snow", 0, 0, 0, 0.144, 0.144, 0.172, ry=a, rz=math.pi / 4)
-export("star")
-
-# The last star hatches into a winged sky spirit.
-for side in [-1, 1]:
-    for i in range(3):
-        part(
-            "gold",
-            side * (0.241 - i * 0.026),
-            0.16 - i * 0.124,
-            0,
-            0.074,
-            0.363 - 0.06 * i,
-            0.061,
-            rz=-side * (0.81 + 0.45 * i),
-        )
-        part(
-            "ice",
-            side * (0.241 - i * 0.026),
-            0.16 - i * 0.124,
-            0.034,
-            0.048,
-            0.305 - 0.06 * i,
-            0.032,
-            rz=-side * (0.81 + 0.45 * i),
-        )
-for yaw in [0, math.pi / 2]:
-    part("gold", 0, 0, 0, 0.215, 0.215, 0.058, ry=yaw, rz=0.785)
-    part("teal", 0, 0, 0, 0.169, 0.169, 0.078, ry=yaw, rz=0.785)
-    part("ice", 0, 0, 0, 0.077, 0.077, 0.098, ry=yaw, rz=0.785)
-part("gold", 0, -0.237, 0, 0.017, 0.214, 0.017)
-part("jade", 0, -0.365, 0, 0.068, 0.068, 0.068, rz=0.785)
-export("spirit")
-
 # The radio has no 3D renderer. Bake original portraits and equipment from the same material library for both the phone and the desktop inventory.
 thumbnails = out.parent.parent / "motion" / "art"
 thumbnails.mkdir(exist_ok=True)
@@ -537,8 +484,6 @@ for area in [
     )
 
 for mascot in ["star", "spirit"]:
-    if skyport_only and mascot != "spirit":
-        continue
     render(mascot, out / (mascot + ".glb"), "-orbit", "-16,8")
 
 

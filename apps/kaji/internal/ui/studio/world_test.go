@@ -57,12 +57,22 @@ func TestSkyportCast(t *testing.T) {
 	}
 	w := world{built: scene}
 	w.enter("plaza")
-	w.pose(Floor{Room: "plaza", Names: [4]string{"Mira", "Ken", "Luna"}})
+	pet := scene.Objects["spirit"]
+	if pet.FindByName("wingL") == nil || pet.FindByName("wingR") == nil {
+		t.Fatal("missing articulated wings")
+	}
+	w.pose(Floor{Room: "plaza", Spirit: true, Names: [4]string{"Mira", "Ken", "Luna"}})
+	if !pet.Visible {
+		t.Fatal("the companion must follow the player")
+	}
 	if !scene.Objects["mira"].Visible || !scene.Objects["ken"].Visible || !scene.Objects["luna"].Visible || scene.Objects["hire1"].Visible || scene.Objects["hire2"].Visible {
 		t.Fatal("plaza labels must match the three guides")
 	}
 	w.focus, w.closeup = 1, 1
-	w.pose(Floor{Room: "plaza", Closeup: true, Names: [4]string{"Mira", "Ken", "Luna"}})
+	w.pose(Floor{Room: "plaza", Spirit: true, Closeup: true, Names: [4]string{"Mira", "Ken", "Luna"}})
+	if pet.Visible {
+		t.Fatal("the companion obscures the dialogue")
+	}
 	if !scene.Objects["ken"].Visible || scene.Objects["mira"].Visible || scene.Objects["ceo"].Visible || scene.Objects["shade1"].Visible {
 		t.Fatal("the dialogue must isolate the speaker and their shadow")
 	}

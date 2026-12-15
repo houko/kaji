@@ -204,6 +204,15 @@ func TestJournalEquipment(t *testing.T) {
 }
 
 func TestSkyportArtwork(t *testing.T) {
+	for _, name := range []string{"commission", "star", "spirit", "party-mira", "party-ken", "party-luna", "party-maker", "party-pilot", "party-scout"} {
+		img, err := png.Decode(bytes.NewReader(Artwork(name).Data))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if _, _, _, alpha := img.At(0, 0).RGBA(); alpha != 0 {
+			t.Errorf("%s: missing transparent silhouette", name)
+		}
+	}
 	for _, name := range []string{"CEO", "Mira", "Ken", "Luna", "Pilot", "Scout", "Maker"} {
 		img, err := png.Decode(bytes.NewReader(Artwork(name).Data))
 		if err != nil {

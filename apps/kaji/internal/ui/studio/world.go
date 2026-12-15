@@ -243,11 +243,17 @@ func (w *world) pose(f Floor) {
 	star := nodes["star"]
 	star.SetVisible(f.Star && !f.Portrait && !f.Closeup)
 	star.SetPosition(starPosition(f.Room).Add(vec{Y: .9 + .13*sin(3*w.elapsed)}))
-	star.SetRotation(math3d.QuatFromEuler(0, w.elapsed*2, 0))
+	star.SetRotation(math3d.QuatFromEuler(.16*sin(w.elapsed*2), w.orbit+.45*sin(w.elapsed), w.elapsed*.64))
 	pet := nodes["spirit"]
-	pet.SetVisible(f.Spirit && !f.Portrait)
-	pet.SetPosition(w.player.Add(vec{X: -.81 + .09*cos(w.elapsed), Y: 1.61 + .12*sin(w.elapsed*3) + w.height*.4, Z: -.33}))
-	pet.SetRotation(math3d.QuatFromEuler(0, -.12+.25*cos(w.elapsed), .18*sin(4*w.elapsed)))
+	pet.SetVisible(f.Spirit && !f.Portrait && !f.Closeup && w.closeup < .15)
+	if pet.Visible {
+		// Stay above the cast's eye line even when the camera orbits past a guide.
+		pet.SetPosition(w.player.Add(vec{X: -.83 * cos(w.orbit), Y: 2.22 + .08*sin(w.elapsed*3) + w.height*.4, Z: .83 * sin(w.orbit)}))
+		pet.SetRotation(math3d.QuatFromEuler(0, w.orbit+.25*cos(w.elapsed), .14*sin(4*w.elapsed)))
+		flap := .33 * sin(7*w.elapsed)
+		pet.FindByName("wingL").SetRotation(math3d.QuatFromEuler(0, 0, -flap))
+		pet.FindByName("wingR").SetRotation(math3d.QuatFromEuler(0, 0, flap))
+	}
 	for i := 0; i < 24; i++ {
 		petal := nodes[fmt.Sprint("petal", i)]
 		petal.SetVisible(true)
@@ -484,7 +490,7 @@ func Stage(cx *core.Scope, id string, floor func() Floor, talk func(int)) core.N
 	w.keys.WatchKeys(cx)
 	frame := core.NewSignal(cx, 0)
 	chart := core.NewSignal(cx, true)
-	// A ready device does not yet have a drawable. Keep the Kiln portrait until the scene has submitted its first frame at this size.
+	// Keep the illustrated portrait until the first drawable at this size is ready.
 	painted := core.NewSignal(cx, false)
 	// With the journal open, the software chart is static. Let the display
 	// sleep and let the loop follow the OS lifecycle across backgrounding.
@@ -563,12 +569,16 @@ func (w *world) chart(d *core.Drawing, width, height float32, f Floor) {
 		return
 	}
 	cam := w.camera(width / height)
-	d.SetFillColor(core.RGB(0x11263e)).FillRect(0, 0, width, height)
+	// Match the panorama's 3:2 framing on the software adapter.
+	wall := max(width, 1.5*height)
+	d.Save().BeginPath().Rect(0, 0, width, height).Clip()
+	d.DrawImageIn(motion.Artwork("harbor"), (width-wall)/2, (height-wall/1.5)/2, wall, wall/1.5)
+	d.SetFillColor(core.RGBA(0x11263e, .53)).FillRect(0, 0, width, height).Restore()
 	for i := -8; i <= 8; i++ {
 		for j := -5; j <= 5; j++ {
 			pt, _, ok := cam.WorldToScreen(vec{X: float32(i), Z: float32(j)}, width, height)
 			if ok {
-				d.SetFillColor(core.RGB(0x42637b)).FillRect(pt.X, pt.Y, 3, 3)
+				d.SetFillColor(core.RGBA(0xffeac5, .54)).FillRect(pt.X, pt.Y, 3, 3)
 			}
 		}
 	}
@@ -598,7 +608,7 @@ func (w *world) chart(d *core.Drawing, width, height float32, f Floor) {
 	}
 	if f.Star {
 		p, _, _ := cam.WorldToScreen(starPosition(f.Room).Add(vec{Y: .9}), width, height)
-		d.Save().Translate(p.X, p.Y).Rotate(.785).SetFillColor(core.RGB(0xffdb75)).FillRect(-20, -20, 40, 40).SetFillColor(core.RGB(0x19c8bd)).FillRect(-13, -13, 26, 26).Restore()
+		d.DrawImageIn(motion.Artwork("star"), p.X-33, p.Y-33, 66, 66)
 	}
 	pt, _, _ := cam.WorldToScreen(w.player.Add(vec{Y: .74 + w.height}), width, height)
 	portrait("ceo", pt.X, pt.Y, 25)
