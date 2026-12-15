@@ -1,8 +1,10 @@
 package studio
 
 import (
+	"math"
 	"testing"
 
+	"github.com/nsgo-dev/game/pkg/input"
 	"github.com/nsgo-dev/game/pkg/render3d"
 	"github.com/nsgo-dev/game/pkg/scene3d"
 	"github.com/nsgo-dev/game/pkg/sceneformat"
@@ -82,3 +84,165 @@ func TestSkyportCast(t *testing.T) {
 		t.Fatal("changing districts left the wrong cast on stage")
 	}
 }
+
+func TestOfficeLayout(t *testing.T) {
+	// Campus districts keep the original terrace coordinates.
+	w := world{keys: input.NewActions()}
+	w.enter("archive")
+	if w.player != (vec{X: -.6, Z: 3}) || w.spot(0) != positions[0] || w.orbit != 0 {
+		t.Fatalf("campus stage moved: %v %v %v", w.player, w.spot(0), w.orbit)
+	}
+	for _, id := range officeRooms {
+		r, _ := layoutRoom(id)
+		in := func(p [2]float32) bool {
+			return p[0] > -r.Half[0] && p[0] < r.Half[0] && p[1] > -r.Half[1] && p[1] < r.Half[1]
+		}
+		for i, s := range r.Seats {
+			if !in(s.Pos) || !in(s.Approach) {
+				t.Errorf("%s: seat %d or its approach lies outside the room", id, i)
+			}
+			if blocked(r.at(s.Approach)) && !waitingSofa(id, i) {
+				t.Errorf("%s: the CEO cannot stand at seat %d's approach %v", id, i, s.Approach)
+			}
+		}
+		if blocked(r.at(r.Inside)) || blocked(r.at(r.Doorway)) {
+			t.Errorf("%s: the inside or doorway point is blocked", id)
+		}
+		if roomAt(r.at(r.Inside)) != id || roomAt(r.at(r.Doorway)) != "" {
+			t.Errorf("%s: inside belongs to %q, doorway to %q", id, roomAt(r.at(r.Inside)), roomAt(r.at(r.Doorway)))
+		}
+	}
+	// Reception is where the CEO starts, in the south-west, facing north.
+	w = world{keys: input.NewActions(), office: true}
+	w.enter("lobby")
+	if w.player.Sub(vec{X: -12, Z: 8.6}).Len() > 1e-4 || w.yaw != math.Pi {
+		t.Fatalf("the CEO must start inside reception facing north: %v %v", w.player, w.yaw)
+	}
+	// Every door is reachable from reception along the corridors.
+	lobby := layout.Graph.Doors["lobby"]
+	for id, door := range layout.Graph.Doors {
+		if path := corridorPath(lobby, door); len(path) == 0 || path[0] != lobby || path[len(path)-1] != door {
+			t.Errorf("no corridor from reception to %s: %v", id, path)
+		}
+	}
+	// A trip from any room to any room ends inside the target, and no leg cuts through a wall or furniture.
+	for _, a := range officeRooms {
+		for _, b := range officeRooms {
+			w = world{keys: input.NewActions(), office: true}
+			w.enter(a)
+			w.visit(b)
+			r, _ := layoutRoom(b)
+			route := w.planner().route
+			if len(route) == 0 || route[len(route)-1].Sub(r.at(r.Inside)).Len() > 1e-4 || !w.travel {
+				t.Fatalf("%s to %s: route %v", a, b, route)
+			}
+			at := w.player
+			for _, pt := range route {
+				if wall, ok := crossesObstacle(at, pt); ok {
+					t.Fatalf("%s to %s: leg %v to %v crosses %v", a, b, at, pt, wall)
+				}
+				at = pt
+			}
+		}
+	}
+	// Following a tab, the CEO walks to security at speed 8 without passing for another room on the way.
+	var arrived []string
+	f := Floor{Room: "security", Office: true}
+	w = *officeWorld("launch")
+	w.arrive = func(room string) { arrived = append(arrived, room); f.Room = room }
+	sec, _ := layoutRoom("security")
+	frames := 0
+	for ; frames < 1200 && (frames == 0 || w.travel); frames++ {
+		w.step(1.0/60, f, func(int) {})
+	}
+	if w.travel || w.player.Sub(sec.at(sec.Inside)).Len() > .01 || len(arrived) != 0 || w.room != "security" {
+		t.Fatalf("the trip to security did not finish inside it: %v %v %v", w.player, arrived, w.room)
+	}
+	if frames < 60*25/8 {
+		t.Fatalf("the trip took %d frames, faster than walking the corridors at speed 8", frames)
+	}
+	// A movement key cancels a trip.
+	f.Room = "lounge"
+	w.step(1.0/60, f, func(int) {})
+	w.keys.Press("a")
+	w.step(1.0/60, f, func(int) {})
+	w.keys.Release("a")
+	if w.travel || w.planner().route != nil {
+		t.Fatal("a movement key must cancel the trip")
+	}
+	// Walking into the back wall stops at it.
+	f = Floor{Room: "data", Office: true}
+	w = *officeWorld("data")
+	w.arrive = func(room string) { arrived = append(arrived, room); f.Room = room }
+	data, _ := layoutRoom("data")
+	w.player = data.at([2]float32{-2.5, 1})
+	w.target = w.player
+	for i := 0; i < 240; i++ {
+		w.keys.Press("a")
+		w.step(1.0/60, f, func(int) {})
+	}
+	w.keys.Release("a")
+	if l := data.local(w.player); l.X < -3+.12 || l.X > -2.6 {
+		t.Fatalf("the west wall must stop the CEO, who is at %v", l)
+	}
+	// Leaving through the door and walking into the next room east selects it.
+	arrived = nil
+	w.player = data.at(data.Inside)
+	w.target = data.at(data.Doorway)
+	for i := 0; i < 240 && (i == 0 || w.walking); i++ {
+		w.step(1.0/60, f, func(int) {})
+	}
+	if w.room != "data" || roomAt(w.player) != "" {
+		t.Fatalf("the corridor must keep the last room: %s at %v", w.room, w.player)
+	}
+	mkt, _ := layoutRoom("marketing")
+	w.routeTo(mkt, mkt.at(mkt.Inside))
+	for i := 0; i < 600 && (i == 0 || w.walking); i++ {
+		w.step(1.0/60, f, func(int) {})
+	}
+	if w.room != "marketing" || len(arrived) != 1 || arrived[0] != "marketing" {
+		t.Fatalf("walking into marketing did not select it: %s %v", w.room, arrived)
+	}
+	// The camera stays above the building at 55° for every zoom step and tilt.
+	for step := range zoomDistances {
+		for tilt := float32(-officeTilt); tilt <= officeTilt; tilt += .05 {
+			w.planner().zoom, w.orbit = step, tilt
+			w.snapCamera()
+			cam := w.camera(16.0 / 9)
+			focus := w.planner().focus
+			d := cam.Pos.Sub(focus)
+			pitch := math.Atan2(float64(d.Y), math.Hypot(float64(d.X), float64(d.Z)))
+			if cam.Pos.Y < 8 || math.Abs(pitch-officePitch) > 1e-4 || math.Abs(float64(d.Len()-zoomDistances[step])) > 1e-3 {
+				t.Fatalf("zoom %d tilt %.2f: eye %v pitch %.4f", step, tilt, cam.Pos, pitch)
+			}
+		}
+	}
+}
+
+// crossesObstacle reports the first wall or furniture rectangle the segment from a to b passes through.
+func crossesObstacle(a, b vec) (rect, bool) {
+	for _, r := range officeObstacles {
+		lo, hi := float32(0), float32(1)
+		ok := true
+		for axis, d := range [2][2]float32{{a.X, b.X - a.X}, {a.Z, b.Z - a.Z}} {
+			if d[1] == 0 {
+				if d[0] <= r.Min[axis] || d[0] >= r.Max[axis] {
+					ok = false
+				}
+				continue
+			}
+			t0, t1 := (r.Min[axis]-d[0])/d[1], (r.Max[axis]-d[0])/d[1]
+			if t0 > t1 {
+				t0, t1 = t1, t0
+			}
+			lo, hi = max(lo, t0), min(hi, t1)
+		}
+		if ok && lo < hi {
+			return r, true
+		}
+	}
+	return rect{}, false
+}
+
+// waitingSofa is one of reception's waiting sofa seats. Nobody is ever seated there, and the layout's counter rectangle is the bounding box of the counter arc, which covers their approach points.
+func waitingSofa(room string, seat int) bool { return room == "lobby" && seat > 0 }

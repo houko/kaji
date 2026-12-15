@@ -1,4 +1,4 @@
-"""Rebuild the original Skyport meshes with Python 3, Blender 5.2 and Kiln. Pass --skyport to rebuild only the world and its cast."""
+"""Rebuild the original Skyport meshes with Python 3, Blender 5.2 and Kiln. Pass --skyport to rebuild only the world and its cast, --layout to write only office.layout.json, or --office to export only the office floor and room models without Blender."""
 
 import json
 import math
@@ -10,6 +10,199 @@ import tempfile
 from pathlib import Path
 
 out = Path(__file__).resolve().parent
+
+
+# ---- Office floor layout ----
+# LAYOUT is the single source for the office floor. Room geometry here is in room-local metres: origin at the room centre, local +Z toward the door and the camera, yaw 0 faces +Z and turns like math3d rotY. Room centres and the corridor graph are world metres. `python3 build.py --layout` writes office.layout.json without Blender or Kiln.
+def _yaw_to(src, dst):
+    return math.atan2(dst[0] - src[0], dst[1] - src[1])
+
+
+def _rect(x0, z0, x1, z1):
+    return {"min": [min(x0, x1), min(z0, z1)], "max": [max(x0, x1), max(z0, z1)]}
+
+
+def _room_walls(door):
+    # Back wall 0.15 thick, side partitions 0.12 thick, front kerb 0.12 thick with the door gap left open.
+    walls = [
+        _rect(-3, -2.575, 3, -2.425),
+        _rect(-3.06, -2.575, -2.94, 2.5),
+        _rect(2.94, -2.575, 3.06, 2.5),
+    ]
+    walls.append(_rect(-3.06, 2.44, door[0], 2.56))
+    walls.append(_rect(door[1], 2.44, 3.06, 2.56))
+    return walls
+
+
+_DESK_X = [-2.25, -0.75, 0.75, 2.25]
+
+
+def _desk_seats():
+    seats = [
+        {"pos": [x, -1.25], "yaw": 0, "kind": "chair", "approach": [x, 0.45], "approachYaw": math.pi}
+        for x in _DESK_X
+    ]
+    obstacles = [_rect(x - 0.62, -1.6, x + 0.62, -0.25) for x in _DESK_X]
+    # The presenter's spot is a 0.4 m circle, kept clear as its bounding square.
+    obstacles.append(_rect(-1.6, -2.45, -0.8, -1.65))
+    return seats, obstacles
+
+
+# Rooms with a free-standing prop in the back-right (north-east) corner.
+_CORNER_PROP = {"design", "engineering", "launch", "marketing", "ops", "security"}
+
+
+def _meeting_seats():
+    centre = (0, -0.6)
+
+    def ring(deg, r):
+        a = math.radians(deg)
+        return [centre[0] + r * math.sin(a), centre[1] - r * math.cos(a)]
+
+    # Chairs at 0, -60, +60 and -120 degrees from -Z; the +120 chair, on the door's side (the door is at local x 0.9..2.3), stays empty. Each approach is the gap beside its chair.
+    seats = []
+    for deg, gap in [(0, 30), (-60, -90), (60, 90), (-120, -150)]:
+        pos, near = ring(deg, 1.5), ring(gap, 1.55)
+        seats.append({"pos": pos, "yaw": _yaw_to(pos, centre), "kind": "chair", "approach": near, "approachYaw": _yaw_to(near, pos)})
+    obstacles = [_rect(-1.0, -1.6, 1.0, 0.4)]
+    for deg in (0, -60, 60, 120, -120):
+        x, z = ring(deg, 1.5)
+        obstacles.append(_rect(x - 0.3, z - 0.3, x + 0.3, z + 0.3))
+    return seats, obstacles
+
+
+def _lounge_seats():
+    seats = []
+    for side, yaw in ((-1, math.pi / 2), (1, -math.pi / 2)):
+        for z in (-1.05, -0.15):
+            seats.append({"pos": [side * 1.35, z], "yaw": yaw, "kind": "sofa", "approach": [side * 0.75, z], "approachYaw": -yaw})
+    obstacles = [
+        _rect(-2.0, -1.5, -1.2, 0.3),
+        _rect(1.2, -1.5, 2.0, 0.3),
+        _rect(-0.45, -0.9, 0.45, -0.3),
+        # Coffee bar along the back wall and the two back-corner plants.
+        _rect(-1.2, -2.425, 1.2, -1.9),
+        _rect(-2.8, -2.425, -2.3, -1.8),
+        _rect(2.3, -2.425, 2.8, -1.8),
+    ]
+    return seats, obstacles
+
+
+def _lobby_seats():
+    seats = [{"pos": [0, -1.3], "yaw": 0, "kind": "stool", "approach": [0, 1.25], "approachYaw": math.pi}]
+    # The waiting sofa by the door seats three, facing +X.
+    for z in (0.8, 1.4, 2.0):
+        seats.append({"pos": [-1.75, z], "yaw": math.pi / 2, "kind": "sofa", "approach": [-1.05, z], "approachYaw": -math.pi / 2})
+    obstacles = [
+        # Curved desk: 9 segments of radius 1.4 around (0, -0.6), as its bounding box.
+        _rect(-1.5, -0.45, 1.5, 0.9),
+        _rect(-0.35, -1.65, 0.35, -0.95),
+        _rect(-2.4, 0.5, -1.6, 2.3),
+        _rect(2.3, 1.7, 2.8, 2.2),
+        _rect(-2.8, -0.75, -2.3, -0.25),
+    ]
+    return seats, obstacles
+
+
+# id, kind, column x, row z, accent (sign colour), carpet colour
+_ROOMS = [
+    ("product", "desk", -12, -7, "gold", "apricot"),
+    ("design", "desk", -4, -7, "rose", "lilac"),
+    ("engineering", "desk", 4, -7, "blue", "slate"),
+    ("launch", "desk", 12, -7, "red", "coral"),
+    ("data", "desk", -12, 0, "purple", "mint"),
+    ("marketing", "desk", -4, 0, "plum", "blush2"),
+    ("support", "desk", 4, 0, "jade", "sand"),
+    ("ops", "desk", 12, 0, "pine", "sage"),
+    ("lobby", "lobby", -12, 7, "teal", "stone"),
+    ("security", "desk", -4, 7, "steel", "navy"),
+    ("meeting", "meeting", 4, 7, "vellum", "vellum"),
+    ("lounge", "lounge", 12, 7, "moss", "moss2"),
+]
+
+
+def _round(v):
+    if isinstance(v, float):
+        r = round(v, 4)
+        return 0 if r == 0 else r
+    if isinstance(v, list):
+        return [_round(x) for x in v]
+    if isinstance(v, dict):
+        return {k: _round(x) for k, x in v.items()}
+    return v
+
+
+def _layout():
+    rooms = []
+    for rid, kind, cx, cz, accent, carpet in _ROOMS:
+        door = [-1.2, 1.2] if kind == "lobby" else [0.9, 2.3]
+        dx = (door[0] + door[1]) / 2
+        seats, obstacles = {"desk": _desk_seats, "meeting": _meeting_seats, "lounge": _lounge_seats, "lobby": _lobby_seats}[kind]()
+        if rid in _CORNER_PROP:
+            obstacles.append(_rect(2.0, -2.425, 2.9, -1.75))
+        room = {
+            "id": rid,
+            "kind": kind,
+            "center": [cx, cz],
+            "half": [3, 2.5],
+            "accent": accent,
+            "carpet": carpet,
+            "door": door,
+            "doorway": [dx, 3.3],
+            "inside": [dx, 1.6],
+            # The 2D sign floats over the name plate on the kerb beside the door, clear of anyone standing just inside it: left of the door, or right of the lobby's, which would otherwise sit on the floor's west edge.
+            "sign": [round(door[1] + 0.95 if kind == "lobby" else door[0] - 0.95, 4), 0.75, 2.56],
+            "lamp": [0, 2.6, -0.3],
+            "seats": seats,
+        }
+        # Only rooms that take assignments have a lead who presents at the board or calls the CEO from the door.
+        if kind in ("desk", "meeting"):
+            room["present"] = [-1.2, -2.05, math.pi / 2]
+            # The lead calls from beside the door, not in it: the CEO arrives at the inside point and would stand on top of them.
+            room["call"] = [round(dx - 1.05, 4), 1.75, 0.5]
+        room["obstacles"] = obstacles + _room_walls(door)
+        room["occluders"] = [dict(_rect(-3, -2.575, 3, -2.425), height=2.4)]
+        rooms.append(room)
+
+    # Corridor graph: 20 junctions (row-major, north to south, west to east), then one node per room doorway in rooms order.
+    xs, zs = [-15.75, -8, 0, 8, 15.75], [-10.25, -3.5, 3.5, 10.25]
+    nodes = [[x, z] for z in zs for x in xs]
+    edges = []
+    for zi in range(len(zs)):
+        for xi in range(len(xs)):
+            i = zi * len(xs) + xi
+            if xi + 1 < len(xs):
+                edges.append([i, i + 1])
+            if zi + 1 < len(zs):
+                edges.append([i, i + len(xs)])
+    doors = {}
+    for room in rooms:
+        x = room["center"][0] + room["doorway"][0]
+        z = room["center"][1] + room["doorway"][1]
+        n = len(nodes)
+        nodes.append([x, z])
+        doors[room["id"]] = n
+        # Link the door to the junctions on either side of it along the nearest east-west corridor.
+        zi = min(range(len(zs)), key=lambda k: abs(zs[k] - z))
+        west = max(k for k in range(len(xs)) if xs[k] < x)
+        edges.append([zi * len(xs) + west, n])
+        edges.append([n, zi * len(xs) + west + 1])
+    return _round(
+        {
+            "version": 1,
+            "bounds": {"min": [-16.2, -10.7], "max": [16.2, 10.7]},
+            "rooms": rooms,
+            "graph": {"nodes": nodes, "edges": edges, "doors": doors},
+        }
+    )
+
+
+LAYOUT = _layout()
+
+if "--layout" in sys.argv:
+    (out / "office.layout.json").write_text(json.dumps(LAYOUT, indent=1) + "\n")
+    sys.exit(0)
+
 tmp = tempfile.TemporaryDirectory()
 root = Path(tmp.name)
 palette = {
@@ -49,6 +242,17 @@ palette = {
     "pine": "1d5263",
     "garnet": "822d49",
     "brass": "d39d5a",
+    "screenoff": "2b3550",
+    "apricot": "f6c98a",
+    "lilac": "c9b5f0",
+    "slate": "7f93b5",
+    "coral": "f2a0a0",
+    "mint": "a8e0c8",
+    "blush2": "f7b6c8",
+    "sand": "e9d6ad",
+    "sage": "9cc3a8",
+    "navy": "4a5a7d",
+    "moss2": "8fc7a0",
 }
 for key, value in palette.items():
     (root / (key + ".material.yaml")).write_text(
@@ -82,7 +286,7 @@ def part(color, x, y, z, w, h, d, shape="box", rx=0, ry=0, rz=0, parent=None):
         "rotZ": rz,
     }
     if parent is not None:
-        node["id"] = parent["id"] + str(len(parent["children"]))
+        node["id"] = parent["id"] + "_" + str(len(parent["children"]))
         parent["children"].append(node)
     else:
         objects.append(node)
@@ -123,6 +327,536 @@ def export(name, *, inventory=False):
 
 # Blender supplies the joint meshes, UV-mapped faces, panoramic sky and terrace. Kiln assembles the district sets and renders all inventory models.
 skyport_only = "--skyport" in sys.argv
+
+
+def plant(x, z, scale=1):
+    part("bronze", x, 0.27 * scale, z, 0.42 * scale, 0.54 * scale, 0.42 * scale, "cylinder")
+    part("brass", x, 0.55 * scale, z, 0.47 * scale, 0.05 * scale, 0.47 * scale, "cylinder")
+    for k in range(5):
+        a = k * math.tau / 5
+        oval(
+            "leaf" if k % 2 else "moss",
+            x + 0.17 * scale * math.sin(a),
+            (0.86 + 0.12 * (k % 3)) * scale,
+            z + 0.17 * scale * math.cos(a),
+            0.4 * scale,
+            0.52 * scale,
+            0.4 * scale,
+        )
+
+
+# ---- Office floor models ----
+# Each office_<id>.glb shares LAYOUT's room-local frame: origin at the room centre, floor at y=0, local +Z toward the door and the camera. office_floor.glb is in world metres around the floor centre. Furniture sits on the obstacle rects in LAYOUT, so the walkable floor and the models agree.
+# Glowing surfaces use their own materials (screen, lamp, sign_<accent>) carrying an emissive colour, which kiln keeps in the glb and the engine reads back as Material.Emissive.
+def _glow(name, color, strength):
+    emissive = "".join(f"{round(int(color[i:i + 2], 16) * strength):02x}" for i in (0, 2, 4))
+    (root / (name + ".material.yaml")).write_text(
+        json.dumps({"type": "material", "version": 1, "name": name, "baseColor": "#" + color, "roughness": 0.72, "emissive": "#" + emissive})
+    )
+
+
+_glow("screen", "9fe8ff", 0.7)
+_glow("lamp", "fff1d6", 0.8)
+for _room in LAYOUT["rooms"]:
+    _glow("sign_" + _room["accent"], palette[_room["accent"]], 0.6)
+
+
+def group(x, y, z, ry=0, rx=0, parent=None):
+    # An empty transform node; parts and groups placed in it compose its yaw and tilt in order.
+    node = {"x": x, "y": y, "posZ": z, "rotX": rx, "rotY": ry, "children": []}
+    if parent is not None:
+        node["id"] = parent["id"] + "_" + str(len(parent["children"]))
+        parent["children"].append(node)
+    else:
+        node["id"] = f"part{len(objects)}"
+        objects.append(node)
+    return node
+
+
+def box(color, x0, y0, z0, x1, y1, z1, parent=None):
+    # An axis-aligned box between two corners given in any order.
+    part(color, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, abs(x1 - x0), abs(y1 - y0), abs(z1 - z0), parent=parent)
+
+
+def wall(x0, z0, x1, z1, h, thick=0.12, color="snow", cap=None):
+    # An axis-aligned wall run between two floor points, centred on the line; cap tops it with a 0.04 rail that overhangs each face by 0.02.
+    if abs(x1 - x0) >= abs(z1 - z0):
+        xa, xb, za, zb = min(x0, x1), max(x0, x1), z0 - thick / 2, z0 + thick / 2
+        box(color, xa, 0, za, xb, h, zb)
+        if cap:
+            box(cap, xa, h, za - 0.02, xb, h + 0.04, zb + 0.02)
+    else:
+        xa, xb, za, zb = x0 - thick / 2, x0 + thick / 2, min(z0, z1), max(z0, z1)
+        box(color, xa, 0, za, xb, h, zb)
+        if cap:
+            box(cap, xa - 0.02, h, za, xb + 0.02, h + 0.04, zb)
+
+
+def kerb(x0, x1, z, h=0.45):
+    wall(x0, z, x1, z, h, cap="brass")
+
+
+def doorway(x0, x1, z, post_h=0.8, lintel="ink"):
+    # Low posts stand just outside the opening x0..x1. There is no lintel: seen from the high office camera a 2.1 m door frame would hide whoever stands just inside the door.
+    box(lintel, x0 - 0.1, 0, z - 0.07, x0, post_h, z + 0.07)
+    box(lintel, x1, 0, z - 0.07, x1 + 0.1, post_h, z + 0.07)
+
+
+def sign_plate(x, y, z, w=1.6, h=0.32, accent="gold"):
+    # A glowing name plate and a status light on a face of width w centred at x; z is that face.
+    box("sign_" + accent, x - w / 2 + 0.1, y - h / 2 + 0.07, z, x + w / 2 - 0.28, y + h / 2 - 0.07, z + 0.02)
+    box("lamp", x + w / 2 - 0.22, y - 0.05, z, x + w / 2 - 0.12, y + 0.05, z + 0.03)
+
+
+def carpet(w, d, color):
+    box(color, -w / 2, 0, -d / 2, w / 2, 0.012, d / 2)
+
+
+def room_shell(room):
+    door = room["door"]
+    # Back wall: steel frame, snow face above an ink skirting.
+    box("steel", -3, 0, -2.575, 3, 2.4, -2.425)
+    box("ink", -2.93, 0, -2.585, 2.93, 0.5, -2.415)
+    box("snow", -2.9, 0.55, -2.425, 2.9, 2.3, -2.405)
+    for s in (-1, 1):
+        wall(s * 3, -2.575, s * 3, 2.5, 1.1, cap="brass")
+    kerb(-3.06, door[0], 2.5)
+    kerb(door[1], 3.06, 2.5)
+    doorway(door[0], door[1], 2.5)
+    # The name plate sits on the front face of the kerb under the 2D sign.
+    sign_plate(room["sign"][0], 0.24, room["sign"][2], 1.4, 0.32, room["accent"])
+    carpet(5.8, 4.8, room["carpet"])
+    box("ink", door[0], 0.002, 2.62, door[1], 0.014, 3.2)
+
+
+def monitor(x, y, z, w, h, yaw, tilt=0, post=0.08, strip=True, parent=None):
+    # Base on the desk at (x, y, z). The screen faces the monitor's local +Z, so yaw aims it at the viewer; the status strip is on the back. tilt leans it back about its base.
+    g = group(x, y, z, ry=yaw, parent=parent)
+    part("ink", 0, post / 2, 0, 0.05, post, 0.05, parent=g)
+    base = post
+    if tilt:
+        g = group(0, post, 0, rx=tilt, parent=g)
+        base = 0
+    part("ink", 0, base + h / 2, 0, w, h, 0.03, parent=g)
+    part("screen", 0, base + h / 2, 0.018, w - 0.05, h - 0.05, 0.006, parent=g)
+    if strip:
+        part("screen", 0, base + 0.05, -0.018, w * 0.7, 0.025, 0.006, parent=g)
+
+
+def desk_station(x, z, yaw=0, kind="single"):
+    # Desk centre at (x, z). The seated user is on local -Z facing +Z; the modesty panel on +Z faces the camera and hides the sitter's legs.
+    g = group(x, 0, z, ry=yaw)
+    part("vellum", 0, 0.70, 0, 1.2, 0.04, 0.7, parent=g)
+    for s in (-1, 1):
+        part("steel", s * 0.56, 0.34, 0, 0.04, 0.68, 0.6, parent=g)
+    part("steel", 0, 0.385, 0.33, 1.12, 0.63, 0.03, parent=g)
+    if kind == "dual":
+        for s in (-1, 1):
+            monitor(s * 0.29, 0.72, -0.17, 0.52, 0.32, math.pi + s * 0.3, strip=s > 0, parent=g)
+    elif kind == "tablet":
+        monitor(0, 0.72, -0.15, 0.55, 0.34, math.pi, tilt=-0.5, post=0.06, parent=g)
+    else:
+        monitor(0, 0.72, -0.2, 0.55, 0.34, math.pi, parent=g)
+    part("ink", 0, 0.73, -0.3, 0.42, 0.02, 0.11, parent=g)
+    if kind == "headset":
+        part("ink", -0.42, 0.79, 0.05, 0.03, 0.14, 0.03, parent=g)
+        part("ink", -0.42, 0.87, 0.05, 0.24, 0.03, 0.04, parent=g)
+        for s in (-1, 1):
+            oval("ink", -0.42 + s * 0.11, 0.81, 0.05, 0.06, 0.1, 0.08, parent=g)
+    else:
+        part("snow", 0.45, 0.77, -0.05, 0.08, 0.1, 0.08, "cylinder", parent=g)
+
+
+def chair(x, z, yaw=0, back=0.30):
+    # Seat top at 0.45 facing local +Z; the back rises only `back` above the seat so a cape clears it.
+    g = group(x, 0, z, ry=yaw)
+    part("steel", 0, 0.415, 0, 0.46, 0.07, 0.46, parent=g)
+    part("steel", 0, 0.45 + back / 2, -0.21, 0.44, back, 0.05, parent=g)
+    part("ink", 0, 0.215, 0, 0.06, 0.33, 0.06, "cylinder", parent=g)
+    for a in (math.pi / 4, -math.pi / 4):
+        part("ink", 0, 0.03, 0, 0.5, 0.04, 0.07, ry=a, parent=g)
+
+
+def rack(x, z, units=3, yaw=0):
+    # A server cabinet facing local +Z with one LED per unit.
+    g = group(x, 0, z, ry=yaw)
+    part("ink", 0, 0.95, 0, 0.42, 1.9, 0.6, parent=g)
+    for k in range(units):
+        y = 0.4 + k * 1.3 / max(units - 1, 1)
+        part("steel", -0.03, y, 0.305, 0.3, 0.14, 0.01, parent=g)
+        part("jade" if k % 2 == 0 else "gold", 0.15, y, 0.31, 0.04, 0.04, 0.02, parent=g)
+
+
+def sofa(x, z, yaw, length=1.8, front=0.55, color="plum"):
+    # Seat faces local +Z with its cushion top at 0.45; the front lip rises to `front` to screen the sitter's thighs.
+    g = group(x, 0, z, ry=yaw)
+    half = length / 2
+    part(color, 0, 0.165, 0, length - 0.02, 0.33, 0.8, parent=g)
+    part("pink", 0, 0.39, 0.06, length - 0.24, 0.12, 0.6, parent=g)
+    part(color, 0, 0.605, -0.3, length - 0.02, 0.55, 0.2, parent=g)
+    for s in (-1, 1):
+        part("wine", s * (half - 0.06), 0.3, 0, 0.12, 0.6, 0.82, parent=g)
+        oval("rose" if s < 0 else "vellum", s * length / 4, 0.62, -0.16, 0.34, 0.32, 0.12, parent=g)
+    part(color, 0, (0.43 + front) / 2, 0.37, length - 0.24, front - 0.43, 0.06, parent=g)
+
+
+def round_table(x, z, r):
+    part("bark", x, 0.695, z, 2 * r, 0.05, 2 * r, "cylinder")
+    part("brass", x, 0.68, z, 2 * r + 0.04, 0.02, 2 * r + 0.04, "cylinder")
+    part("steel", x, 0.335, z, 0.2, 0.65, 0.2, "cylinder")
+    part("steel", x, 0.02, z, 0.8, 0.04, 0.8, "cylinder")
+
+
+def counter_arc(x, z, r, segments=9, sweep=0.35):
+    # The old reception desk's arc, bowed toward +Z around (x, z) and spanning +-sweep*pi; its top is at 1.05.
+    for k in range(segments):
+        a = math.pi * sweep * (2 * k / (segments - 1) - 1)
+        px, pz = x + r * math.sin(a), z + r * math.cos(a)
+        part("bark", px, 0.5, pz, 0.44, 1.0, 0.2, ry=a)
+        part("brass", px, 1.025, pz, 0.48, 0.05, 0.24, ry=a)
+
+
+def _stroke(color, x0, y0, x1, y1, z, width=0.08, depth=0.03):
+    # A flat bar from (x0, y0) to (x1, y1) on a wall-facing plane at z.
+    part(color, (x0 + x1) / 2, (y0 + y1) / 2, z, math.hypot(x1 - x0, y1 - y0) + width, width, depth, rz=math.atan2(y1 - y0, x1 - x0))
+
+
+_GLYPHS = {
+    # Unit strokes in a 0.75 x 1 cell centred on the origin.
+    "K": [(-0.25, -0.5, -0.25, 0.5), (-0.2, 0.0, 0.3, 0.5), (-0.05, 0.12, 0.3, -0.5)],
+    "A": [(-0.33, -0.5, 0.0, 0.5), (0.33, -0.5, 0.0, 0.5), (-0.17, -0.12, 0.17, -0.12)],
+    "J": [(0.22, 0.5, 0.22, -0.38), (-0.25, -0.5, 0.22, -0.5), (-0.25, -0.5, -0.25, -0.22), (-0.05, 0.5, 0.36, 0.5)],
+    "I": [(0.0, 0.5, 0.0, -0.5), (-0.2, 0.5, 0.2, 0.5), (-0.2, -0.5, 0.2, -0.5)],
+}
+
+
+def logo_letters(x, y, z, h=0.6, color="gold", text="KAJI"):
+    pitch = h * 1.1
+    for i, ch in enumerate(text):
+        cx = x + (i - (len(text) - 1) / 2) * pitch
+        for x0, y0, x1, y1 in _GLYPHS[ch]:
+            _stroke(color, cx + x0 * h, y + y0 * h, cx + x1 * h, y + y1 * h, z, width=h * 0.14)
+
+
+def lift_door(x, z):
+    # A 1.0 x 2.1 lift on the wall face at z with a floor indicator above and a call button on its outer side.
+    box("steel", x - 0.5, 0, z, x + 0.5, 2.1, z + 0.02)
+    for s in (-1, 1):
+        box("shade", x + s * 0.01, 0, z + 0.02, x + s * 0.48, 2.0, z + 0.03)
+    box("lamp", x - 0.15, 2.16, z, x + 0.15, 2.24, z + 0.01)
+    side = 1 if x > 0 else -1
+    box("brass", x + side * 0.54, 1.02, z, x + side * 0.6, 1.18, z + 0.02)
+
+
+def clock(x, y, z):
+    part("ink", x, y, z + 0.015, 0.46, 0.03, 0.46, "cylinder", rx=math.pi / 2)
+    part("snow", x, y, z + 0.035, 0.4, 0.01, 0.4, "cylinder", rx=math.pi / 2)
+    for theta, length in ((0.6, 0.16), (-1.9, 0.11)):
+        part("ink", x + length / 2 * math.sin(theta), y + length / 2 * math.cos(theta), z + 0.045, 0.025, length, 0.01, rz=-theta)
+
+
+_WALL = -2.405  # the back wall's front face
+
+
+def board(x, y, z, w, h, kind):
+    # A wall board centred at (x, y) on the wall face at z, built outward toward +Z: frame, face, then content one layer proud.
+    face = {"status": "ink", "countdown": "screen", "chart": "screenoff"}.get(kind, "snow")
+    front = z + 0.04
+
+    def item(color, u, v, du, dv, layer=0, rz=0):
+        part(color, x + u, y + v, front + 0.005 + layer * 0.01, du, dv, 0.01, rz=rz)
+
+    if kind == "poster":
+        cols = ["rose", "gold", "sea", "plum", "jade", "blue"]
+        for i in range(6):
+            u, v = (i % 3 - 1) * w / 3, (0.5 - i // 3) * h / 2
+            tilt = 0.03 * (-1) ** i
+            part("snow", x + u, y + v, z + 0.01, w / 3 - 0.2, h / 2 - 0.12, 0.02, rz=tilt)
+            part(cols[i], x + u, y + v + 0.06, z + 0.025, w / 3 - 0.32, h / 4 - 0.02, 0.01, rz=tilt)
+        return
+    if kind == "screens":
+        part("ink", x, y, z + 0.02, w + 0.1, h + 0.1, 0.04)
+        for i in range(6):
+            u, v = (i % 3 - 1) * w / 3, (0.5 - i // 3) * h / 2
+            item("screen", u, v, w / 3 - 0.08, h / 2 - 0.08)
+            item("jade", u, v - 0.02 * (i % 2), w / 3 - 0.3, 0.04, layer=1, rz=0.25 * math.sin(i * 1.7))
+        return
+    if kind == "cctv":
+        part("ink", x, y, z + 0.02, w + 0.1, h + 0.1, 0.04)
+        for i in range(4):
+            u, v = (i % 2 - 0.5) * w / 2, (0.5 - i // 2) * h / 2
+            item("screen", u, v, w / 2 - 0.08, h / 2 - 0.08)
+            item("screenoff", u + (0.25 if i % 2 else -0.2), v - 0.04, 0.16, 0.26, layer=1)
+        return
+    part("steel", x, y, z + 0.015, w + 0.08, h + 0.08, 0.03)
+    part(face, x, y, z + 0.035, w, h, 0.01)
+    if kind in ("kanban", "whiteboard"):
+        heads = ["red", "gold", "jade"] if kind == "kanban" else []
+        for c, head in enumerate(heads):
+            item(head, (c - 1) * w / 3, h / 2 - 0.09, w / 3 - 0.12, 0.08)
+        notes = ["gold", "rose", "ice", "lime"]
+        if kind == "kanban":
+            for c in range(3):
+                for k in range(4):
+                    u = (c - 1) * w / 3 + (k % 2 - 0.5) * 0.36
+                    item(notes[(c + k) % 4], u, h / 2 - 0.33 - (k // 2) * 0.34, 0.3, 0.26, rz=0.06 * (-1) ** (k + c))
+        else:
+            for k in range(8):
+                item(notes[k % 4], -w / 2 + 0.3 + (k % 4) * 0.36, h / 2 - 0.25 - (k // 4) * 0.34, 0.28, 0.26, rz=0.06 * (-1) ** k)
+            item("ink", w / 4 + 0.05, 0.05, w / 2 - 0.5, 0.02)
+            part("steel", x, y - h / 2 - 0.06, z + 0.05, w, 0.04, 0.08)
+    elif kind == "swatch":
+        cols = ["rose", "gold", "jade", "blue", "plum"]
+        for i in range(15):
+            item(cols[(i + i // 5) % 5], (i % 5 - 2) * w / 5, (1 - i // 5) * h / 3, w / 5 - 0.12, h / 3 - 0.1)
+    elif kind == "status":
+        fills = [(0.9, "jade"), (0.55, "gold"), (0.75, "jade"), (0.3, "red"), (1.0, "jade"), (0.65, "gold")]
+        for i, (frac, color) in enumerate(fills):
+            u, v = (i % 3 - 1) * w / 3, (0.5 - i // 3) * h / 2
+            cw = w / 3 - 0.14
+            item("screenoff", u, v, cw, h / 2 - 0.14)
+            item(color, u - cw / 2 + 0.05 + (cw - 0.1) * frac / 2, v, (cw - 0.1) * frac, 0.12, layer=1)
+    elif kind == "countdown":
+        for u in (-0.72, -0.34, 0.34, 0.72):
+            item("ink", u * w / 2.2, 0.1, 0.3, 0.42)
+        for v in (0.2, 0.0):
+            item("ink", 0, v, 0.07, 0.07)
+        item("screenoff", 0, -0.32, w - 0.4, 0.1)
+        item("gold", -(w - 0.4) / 2 + (w - 0.4) * 0.33, -0.32, (w - 0.4) * 0.66, 0.1, layer=1)
+    elif kind == "chart":
+        item("snow", -w / 4, -0.42, w / 2 - 0.1, 0.02)
+        item("snow", -w / 2 + 0.1, -0.02, 0.02, 0.8)
+        for i, bar in enumerate([0.5, 0.8, 0.65, 1.1, 0.9, 1.35]):
+            bh = bar * 0.6
+            item("jade" if i % 2 else "sea", -w / 2 + 0.25 + i * 0.18, -0.41 + bh / 2, 0.12, bh, layer=1)
+        pts = [(0.15, -0.3), (0.42, -0.02), (0.68, -0.12), (0.95, 0.18), (1.18, 0.34)]
+        for (u0, v0), (u1, v1) in zip(pts, pts[1:]):
+            part("gold", x + (u0 + u1) / 2, y + (v0 + v1) / 2, front + 0.005, math.hypot(u1 - u0, v1 - v0) + 0.04, 0.04, 0.01, rz=math.atan2(v1 - v0, u1 - u0))
+    elif kind == "ticket":
+        for c, head in enumerate(["red", "gold", "jade"]):
+            u = (c - 1) * w / 3
+            item(head, u, h / 2 - 0.1, w / 3 - 0.15, 0.1)
+            for row in range(3 - c % 2):
+                item("vellum", u, h / 2 - 0.32 - row * 0.26, w / 3 - 0.25, 0.2)
+
+
+# Corner props stand in LAYOUT's back-right corner rect (2.0..2.9, -2.425..-1.75), centred near (2.45, -2.09).
+def easel(x, z):
+    g = group(x, 0, z, ry=-0.4)
+    for s in (-1, 1):
+        part("bark", s * 0.24, 0.8, 0.08, 0.04, 1.62, 0.04, rz=s * 0.14, parent=g)
+    part("bark", 0, 0.75, -0.1, 0.04, 1.5, 0.04, rx=0.3, parent=g)
+    part("bark", 0, 0.68, 0.12, 0.66, 0.04, 0.1, parent=g)
+    part("snow", 0, 1.06, 0.1, 0.62, 0.62, 0.03, rx=-0.1, parent=g)
+    oval("sea", -0.1, 1.12, 0.13, 0.24, 0.24, 0.03, rx=-0.1, parent=g)
+    part("rose", 0.12, 0.96, 0.13, 0.26, 0.04, 0.02, rz=0.4, rx=-0.1, parent=g)
+
+
+def rocket(x, z):
+    part("steel", x, 0.125, z, 0.64, 0.25, 0.64, "cylinder")
+    part("jade", x, 0.27, z, 0.58, 0.04, 0.58, "cylinder")
+    oval("vellum", x, 0.79, z, 0.3, 1.0, 0.3)
+    oval("pine", x, 1.25, z, 0.2, 0.34, 0.2)
+    for s in (-1, 1):
+        oval("pine", x + s * 0.15, 0.55, z, 0.18, 0.5, 0.16, rz=s * 0.4)
+    oval("ice", x, 0.95, z + 0.135, 0.12, 0.12, 0.06)
+
+
+def megaphone(x, z):
+    part("steel", x - 0.2, 0.02, z + 0.1, 0.4, 0.04, 0.4, "cylinder")
+    part("brass", x - 0.2, 0.67, z + 0.1, 0.05, 1.3, 0.05)
+    part("brass", x - 0.2, 1.35, z + 0.1, 0.18, 0.3, 0.18, "cylinder", rx=1.2)
+    part("gold", x - 0.2, 1.41, z + 0.26, 0.4, 0.05, 0.4, "cylinder", rx=1.2)
+    part("steel", x + 0.22, 0.4, z - 0.07, 0.4, 0.8, 0.4, "cylinder")
+    part("vellum", x + 0.22, 0.92, z - 0.07, 0.26, 0.24, 0.2, ry=0.3)
+
+
+def cabinet(x):
+    box("steel", x - 0.4, 0, -2.4, x + 0.4, 1.5, -1.9)
+    for k in range(3):
+        y = 0.3 + k * 0.45
+        part("shade", x, y, -1.895, 0.7, 0.4, 0.01)
+        part("gold", x + 0.25, y, -1.885, 0.06, 0.06, 0.02)
+
+
+def vault(x, y, z):
+    part("steel", x, y, z + 0.06, 1.1, 0.12, 1.1, "cylinder", rx=math.pi / 2)
+    part("shade", x, y, z + 0.14, 0.92, 0.04, 0.92, "cylinder", rx=math.pi / 2)
+    for k in range(4):
+        part("brass", x, y, z + 0.17, 0.06, 0.62, 0.03, rz=k * math.pi / 4)
+    oval("gold", x, y, z + 0.18, 0.2, 0.2, 0.08)
+
+
+def shield(x, y, z):
+    part("blue", x, y + 0.06, z + 0.02, 0.42, 0.3, 0.04)
+    part("blue", x, y - 0.1, z + 0.02, 0.3, 0.3, 0.04, rz=math.pi / 4)
+    part("gold", x, y, z + 0.045, 0.07, 0.4, 0.01)
+
+
+_DESK_KIND = {
+    "product": "single",
+    "design": "tablet",
+    "engineering": "dual",
+    "launch": "single",
+    "data": "dual",
+    "marketing": "single",
+    "support": "headset",
+    "ops": "dual",
+    "security": "single",
+}
+
+
+def _theme(rid):
+    # The department's wall board sits behind the lead's presenting spot (x -2.6..0.2); corner props and secondary wall pieces fill the right half.
+    corner = (2.45, -2.09)
+    if rid == "product":
+        board(-1.2, 1.5, _WALL, 2.6, 1.1, "kanban")
+        clock(1.2, 1.75, _WALL)
+    elif rid == "design":
+        board(-1.2, 1.5, _WALL, 2.6, 1.1, "swatch")
+        easel(*corner)
+    elif rid == "engineering":
+        board(-1.2, 1.5, _WALL, 2.6, 1.1, "status")
+        clock(1.0, 1.75, _WALL)
+        for dx in (-0.22, 0.22):
+            rack(corner[0] + dx, -2.1)
+    elif rid == "launch":
+        board(-1.2, 1.5, _WALL, 2.2, 1.0, "countdown")
+        rocket(*corner)
+    elif rid == "data":
+        board(-1.2, 1.5, _WALL, 2.6, 1.1, "chart")
+        for x in (1.0, 2.1):
+            part("ink", x, 1.6, _WALL + 0.02, 0.8, 0.55, 0.04)
+            part("screen", x, 1.62, _WALL + 0.045, 0.5, 0.12, 0.01)
+    elif rid == "marketing":
+        board(-1.2, 1.55, _WALL, 2.6, 1.3, "poster")
+        megaphone(*corner)
+    elif rid == "support":
+        board(-1.2, 1.5, _WALL, 2.6, 1.1, "ticket")
+        clock(1.2, 1.75, _WALL)
+    elif rid == "ops":
+        board(-1.2, 1.5, _WALL, 2.6, 1.1, "screens")
+        rack(corner[0], -2.1, units=4)
+    elif rid == "security":
+        board(-1.2, 1.5, _WALL, 2.4, 1.1, "cctv")
+        vault(0.95, 1.4, _WALL)
+        shield(2.45, 1.95, _WALL)
+        cabinet(corner[0])
+
+
+def _desk_room(room):
+    for s in room["seats"]:
+        desk_station(s["pos"][0], -0.6, kind=_DESK_KIND[room["id"]])
+        chair(s["pos"][0], s["pos"][1], s["yaw"])
+    _theme(room["id"])
+
+
+def _meeting_room(room):
+    round_table(0, -0.6, 1.0)
+    # The four assignable seats plus the chair at +120 degrees, by the door, that always stays empty.
+    for s in room["seats"]:
+        chair(s["pos"][0], s["pos"][1], s["yaw"])
+    a = math.radians(120)
+    x, z = 1.5 * math.sin(a), -0.6 - 1.5 * math.cos(a)
+    chair(x, z, math.atan2(-x, -0.6 - z))
+    board(-1.2, 1.5, _WALL, 2.6, 1.1, "whiteboard")
+    part("ink", 1.55, 1.55, _WALL + 0.02, 1.5, 0.9, 0.04)
+    part("screen", 1.55, 1.55, _WALL + 0.043, 1.4, 0.8, 0.006)
+
+
+def _lounge_room(room):
+    for s in (-1, 1):
+        sofa(s * 1.6, -0.6, -s * math.pi / 2)
+    part("bark", 0, 0.4, -0.6, 0.9, 0.05, 0.6)
+    for s in (-1, 1):
+        part("bark", s * 0.38, 0.19, -0.6, 0.05, 0.38, 0.5)
+    part("snow", 0.15, 0.475, -0.55, 0.08, 0.1, 0.08, "cylinder")
+    # Coffee bar along the back wall under a low arched window.
+    box("bark", -1.2, 0, -2.42, 1.2, 0.95, -1.92)
+    box("brass", -1.22, 0.95, -2.44, 1.22, 0.99, -1.9)
+    part("steel", -0.6, 1.24, -2.25, 0.4, 0.5, 0.32)
+    part("ink", -0.6, 1.12, -2.06, 0.12, 0.06, 0.1)
+    for k in range(3):
+        part("snow", 0.2 + k * 0.25, 1.05, -2.1, 0.1, 0.12, 0.1, "cylinder")
+    part("ice", 0, 1.825, _WALL + 0.01, 2.2, 0.55, 0.02)
+    part("ice", 0, 2.1, _WALL + 0.008, 2.2, 0.016, 0.5, "cylinder", rx=math.pi / 2)
+    part("brass", 0, 1.95, _WALL + 0.03, 0.05, 0.8, 0.02)
+    part("brass", 0, 2.1, _WALL + 0.03, 2.2, 0.04, 0.02)
+    part("brass", 0, 1.55, _WALL + 0.03, 2.3, 0.05, 0.06)
+    for s in (-1, 1):
+        plant(s * 2.55, -2.1)
+
+
+def _lobby_room(room):
+    # Gold inlay around the stone carpet.
+    for s in (-1, 1):
+        box("gold", -2.8, 0.012, s * 2.3 - 0.04, 2.8, 0.016, s * 2.3 + 0.04)
+        box("gold", s * 2.8 - 0.04, 0.012, -2.26, s * 2.8 + 0.04, 0.016, 2.26)
+    counter_arc(0, -0.6, 1.4)
+    recep = room["seats"][0]
+    chair(recep["pos"][0], recep["pos"][1], recep["yaw"])
+    monitor(-0.45, 1.05, 0.62, 0.4, 0.26, math.atan2(0.45, -1.92), post=0.05)
+    # KAJI brand wall between the two lifts.
+    part("teal", 0, 1.45, _WALL + 0.015, 3.4, 1.6, 0.03)
+    logo_letters(0, 1.45, _WALL + 0.045, 0.6, "gold")
+    for s in (-1, 1):
+        lift_door(s * 2.3, _WALL + 0.01)
+    sofa(-2.0, 1.4, math.pi / 2)
+    plant(2.55, 1.95)
+    plant(-2.55, -0.5)
+
+
+def _office_floor():
+    # Slab and the indigo ground disc that replaces the sky around the building.
+    box("tile", -16.5, -0.2, -11, 16.5, 0, 11)
+    part("indigo", 0, -0.35, 0, 80, 0.3, 80, "cylinder")
+    # Stone perimeter walkway, 1.5 m wide.
+    for s in (-1, 1):
+        box("stone", -16.5, 0, s * 10.25 - 0.75, 16.5, 0.008, s * 10.25 + 0.75)
+        box("stone", s * 15.75 - 0.75, 0, -9.5, s * 15.75 + 0.75, 0.008, 9.5)
+    # Brass centre lines down the corridors, gold diamonds at the inner junctions.
+    for x in (-8, 0, 8):
+        box("brass", x - 0.025, 0, -9.5, x + 0.025, 0.006, 9.5)
+    for z in (-3.5, 3.5):
+        box("brass", -15, 0, z - 0.025, 15, 0.006, z + 0.025)
+        for x in (-8, 0, 8):
+            part("gold", x, 0.005, z, 0.36, 0.01, 0.36, ry=math.pi / 4)
+    # Corner columns.
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            part("snow", sx * 16.3, 1.5, sz * 10.8, 0.44, 3.0, 0.44)
+            part("brass", sx * 16.3, 3.04, sz * 10.8, 0.52, 0.08, 0.52)
+    # North wall: sill, opaque window band, header and mullions.
+    box("snow", -16.5, 0, -11, 16.5, 0.9, -10.85)
+    box("ice", -16.5, 0.9, -10.965, 16.5, 2.6, -10.885)
+    box("steel", -16.5, 2.6, -11.005, 16.5, 2.76, -10.845)
+    for k in range(11):
+        box("steel", -15 + 3 * k - 0.04, 0.9, -10.985, -15 + 3 * k + 0.04, 2.6, -10.865)
+    # East and west sills.
+    for s in (-1, 1):
+        box("snow", s * 16.425 - 0.075, 0, -10.85, s * 16.425 + 0.075, 0.9, 10.85)
+        box("brass", s * 16.425 - 0.095, 0.9, -10.85, s * 16.425 + 0.095, 0.94, 10.85)
+    # South kerb, low so it never blocks the camera, open in front of the lobby.
+    for x0, x1 in ((-16.5, -13.4), (-10.6, 16.5)):
+        box("snow", x0, 0, 10.85, x1, 0.3, 11)
+        box("brass", x0, 0.3, 10.83, x1, 0.34, 11.02)
+    box("brass", -13.4, 0, 10.86, -10.6, 0.02, 10.99)
+
+
+def build_office():
+    _office_floor()
+    export("office_floor")
+    for room in LAYOUT["rooms"]:
+        room_shell(room)
+        {"desk": _desk_room, "meeting": _meeting_room, "lounge": _lounge_room, "lobby": _lobby_room}[room["kind"]](room)
+        export("office_" + room["id"])
+
+
+build_office()
+if "--office" in sys.argv:
+    sys.exit(0)
+
+
 blender = shutil.which("blender") or "/Applications/Blender.app/Contents/MacOS/Blender"
 subprocess.run(
     [
@@ -252,23 +986,6 @@ for sign in [-1, 1]:
 oval("ink", 0, 2.58, 0.732, 0.83, 0.83, 0.23)
 oval("ice", 0, 2.58, 0.812, 0.67, 0.67, 0.17)
 export("launch")
-
-
-def plant(x, z, scale=1):
-    part("bronze", x, 0.27 * scale, z, 0.42 * scale, 0.54 * scale, 0.42 * scale, "cylinder")
-    part("brass", x, 0.55 * scale, z, 0.47 * scale, 0.05 * scale, 0.47 * scale, "cylinder")
-    for k in range(5):
-        a = k * math.tau / 5
-        oval(
-            "leaf" if k % 2 else "moss",
-            x + 0.17 * scale * math.sin(a),
-            (0.86 + 0.12 * (k % 3)) * scale,
-            z + 0.17 * scale * math.cos(a),
-            0.4 * scale,
-            0.52 * scale,
-            0.4 * scale,
-        )
-
 
 # Design studio: a swatch wall between two drafting easels.
 part("ink", 0, 1.96, 0, 3.66, 2, 0.14)
@@ -752,6 +1469,27 @@ for sign in [-1, 1]:
     part("steel", sign * 2.6, 0.6, 0.1, 0.53, 1.2, 0.97)
     banner(sign * 3.69, 1.54, "plum")
 export("atelier")
+
+# The studio hall: a round floor whose twelve brass spokes lead to the room sets at radius 16.
+part("stone", 0, -0.1, 0, 35, 0.2, 35, "cylinder")
+for radius, color, y in [(17.4, "brass", 0.004), (17.1, "stone", 0.008), (12.4, "tile", 0.012), (11.9, "stone", 0.016), (4.6, "tile", 0.02), (4.2, "stone", 0.024)]:
+    part(color, 0, y, 0, 2 * radius, 0.01, 2 * radius, "cylinder")
+for i in range(12):
+    a = math.pi + i * math.tau / 12
+    part("brass", -7.6 * math.sin(a), 0.03, -7.6 * math.cos(a), 0.07, 0.012, 6.6, ry=a)
+    part("gold", -12.1 * math.sin(a), 0.032, -12.1 * math.cos(a), 0.36, 0.014, 0.36, ry=a + math.pi / 4)
+for i in range(8):
+    a = i * math.pi / 4
+    part("gold" if i % 2 == 0 else "brass", 0, 0.03 + i * 0.001, 0, 0.32, 0.012, 3.4 if i % 2 == 0 else 2.2, ry=a)
+part("jade", 0, 0.04, 0, 0.9, 0.014, 0.9, ry=math.pi / 4)
+part("snow", 0, 0.046, 0, 0.42, 0.014, 0.42, ry=math.pi / 4)
+for i in range(36):
+    a = i * math.tau / 36
+    part("snow", 17.25 * math.sin(a), 0.5, 17.25 * math.cos(a), 0.16, 1, 0.16, "cylinder")
+for i in range(36):
+    a = (i + 0.5) * math.tau / 36
+    part("brass", 17.25 * math.sin(a), 1.02, 17.25 * math.cos(a), 3.04, 0.08, 0.12, ry=a)
+export("hall")
 
 # The radio has no 3D renderer. Bake original portraits and equipment from the same material library for both the phone and the desktop inventory.
 thumbnails = out.parent.parent / "motion" / "art"

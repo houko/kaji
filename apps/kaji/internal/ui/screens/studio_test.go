@@ -1,0 +1,180 @@
+package screens
+
+import (
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/studio"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+func studioItem(id, room string, status protocol.BotItemStatus, phase, active string, age int) protocol.BotItem {
+	return protocol.BotItem{ID: id, BotID: "bot-" + id, AgentID: "lead-" + id, WorkspaceID: "ws", Status: status, CreatedAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(age) * time.Minute),
+		Studio: &protocol.StudioMission{Room: room, Lead: "Lead " + id, Phase: phase, ActiveID: active, Hires: []protocol.StudioHire{{Role: "Frontend", AgentID: "h1-" + id}, {Role: "Backend", AgentID: "h2-" + id}, {Role: "Pending"}, {Role: "Extra", AgentID: "h4-" + id}}}}
+}
+
+func roomTitle(r studioRoom) string { return r.id }
+
+func crewByRoom(t *testing.T, crews *[12]studio.Crew, room string) studio.Crew {
+	t.Helper()
+	for _, c := range crews {
+		if c.Room == room {
+			return c
+		}
+	}
+	t.Fatalf("no crew for %s", room)
+	return studio.Crew{}
+}
+
+func TestStudioCrews(t *testing.T) {
+	if len(rooms) != 12 {
+		t.Fatalf("Floor.Crews holds 12 rooms, the studio has %d", len(rooms))
+	}
+	items := []protocol.BotItem{
+		studioItem("eng", "engineering", protocol.BotItemInProgress, "building", "h2-eng", 1),
+		studioItem("prod-old", "product", protocol.BotItemInProgress, "building", "", 1),
+		studioItem("prod", "product", protocol.BotItemInProgress, "planning", "lead-prod", 2),
+		studioItem("data", "data", protocol.BotItemNeedsYou, "review", "", 1),
+		studioItem("ops", "ops", protocol.BotItemInProgress, "review", "", 1),
+		studioItem("design", "design", protocol.BotItemClosed, "review", "", 1),
+		studioItem("launch", "launch", protocol.BotItemNeedsYou, "stopped", "", 1),
+		studioItem("mkt", "marketing", protocol.BotItemWaiting, "building", "", 1),
+		studioItem("sup", "support", protocol.BotItemPlanned, "planning", "", 1),
+		{ID: "plain", Status: protocol.BotItemInProgress},
+	}
+	resting := []protocol.Bot{{ID: "b1", Name: "Ava"}, {ID: "b2", Name: "Bo"}, {ID: "b3", Name: "Cy"}, {ID: "b4", Name: "Di"}, {ID: "b5", Name: "Ed"}}
+	crews := studioCrews(items, resting, "", roomTitle)
+	for i, c := range crews {
+		if c.Room != rooms[i].id || c.Title != rooms[i].id {
+			t.Errorf("crew %d is %q titled %q, want rooms[] order", i, c.Room, c.Title)
+		}
+	}
+
+	eng := crewByRoom(t, crews, "engineering")
+	if eng.Active != 2 || eng.Phase != "building" || eng.NeedsYou {
+		t.Errorf("engineering = %+v, want hire 2 building", eng)
+	}
+	if eng.Names != [4]string{"Lead eng", "Frontend", "Backend", ""} || eng.Keys != [4]string{"bot-eng", "h1-eng", "h2-eng", ""} {
+		t.Errorf("engineering seats %v keys %v", eng.Names, eng.Keys)
+	}
+	if prod := crewByRoom(t, crews, "product"); prod.Active != 0 || prod.Phase != "planning" || prod.Names[0] != "Lead prod" {
+		t.Errorf("product = %+v, want the newest assignment with the lead active", prod)
+	}
+	if data := crewByRoom(t, crews, "data"); !data.NeedsYou || data.Phase != "review" || data.Active != -1 {
+		t.Errorf("needs_you room = %+v", data)
+	}
+	if ops := crewByRoom(t, crews, "ops"); !ops.NeedsYou {
+		t.Errorf("review phase must need the CEO: %+v", ops)
+	}
+	for _, room := range []string{"design", "launch", "security", "meeting"} {
+		if c := crewByRoom(t, crews, room); c.Headcount() != 0 || c.Keys != [4]string{} || c.NeedsYou || c.Phase != "" {
+			t.Errorf("%s should be empty, got %+v", room, c)
+		}
+	}
+	for _, room := range []string{"marketing", "support"} {
+		if c := crewByRoom(t, crews, room); c.Phase != "" || c.Headcount() != 3 || c.NeedsYou {
+			t.Errorf("%s waits idle, got %+v", room, c)
+		}
+	}
+	lounge := crewByRoom(t, crews, "lounge")
+	if lounge.Names != [4]string{"Ava", "Bo", "Cy", "Di"} || lounge.Keys != [4]string{"b1", "b2", "b3", "b4"} || lounge.Phase != "rest" {
+		t.Errorf("lounge = %+v", lounge)
+	}
+	lobby := crewByRoom(t, crews, "lobby")
+	if lobby.Names[0] == "" || lobby.Keys[0] != "" || lobby.Phase != "reception" || lobby.Headcount() != 1 {
+		t.Errorf("lobby = %+v", lobby)
+	}
+
+	empty := studioCrews(nil, nil, "", roomTitle)
+	if c := crewByRoom(t, empty, "lobby"); c.Names[0] == "" {
+		t.Error("reception is staffed even without data")
+	}
+	if c := crewByRoom(t, empty, "lounge"); c.Headcount() != 0 {
+		t.Errorf("lounge without staff = %+v", c)
+	}
+}
+
+func TestStudioCrewsProjectScope(t *testing.T) {
+	a := studioItem("a", "design", protocol.BotItemInProgress, "building", "", 1)
+	a.Studio.ProjectID = "p1"
+	b := studioItem("b", "design", protocol.BotItemInProgress, "planning", "", 2)
+	b.Studio.ProjectID = "p2"
+	items := []protocol.BotItem{a, b}
+	if c := crewByRoom(t, studioCrews(items, nil, "p1", roomTitle), "design"); c.Names[0] != "Lead a" {
+		t.Errorf("project p1 shows %q", c.Names[0])
+	}
+	if c := crewByRoom(t, studioCrews(items, nil, "p3", roomTitle), "design"); c.Headcount() != 0 {
+		t.Errorf("another project's work leaked in: %+v", c)
+	}
+	if c := crewByRoom(t, studioCrews(items, nil, "", roomTitle), "design"); c.Names[0] != "Lead b" {
+		t.Errorf("without a project the newest of every workspace wins, got %q", c.Names[0])
+	}
+}
+
+func TestStudioCrewMemo(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{})
+	items := core.NewSignalFunc(cx, []protocol.BotItem{studioItem("eng", "engineering", protocol.BotItemInProgress, "building", "", 1)}, nil)
+	project := core.NewSignal(cx, "")
+	other := core.NewSignal(cx, 0)
+	runs := 0
+	memo := crewMemo(cx, func() []protocol.BotItem { runs++; return items.Get() }, func() []protocol.Bot { return nil }, project.Get, roomTitle)
+	first := memo.Get()
+	other.Set(1)
+	for range 5 {
+		memo.Get()
+	}
+	if runs != 1 {
+		t.Fatalf("crews rebuilt %d times without a change", runs)
+	}
+	if len(first) != 12 {
+		t.Fatalf("crews = %d", len(first))
+	}
+	// A new snapshot with the same seats rebuilds once but keeps the published crews.
+	items.Set([]protocol.BotItem{studioItem("eng", "engineering", protocol.BotItemInProgress, "building", "", 1)})
+	if memo.Get() != first || runs != 2 {
+		t.Errorf("equal crews replaced the published array (runs %d)", runs)
+	}
+	items.Set([]protocol.BotItem{studioItem("eng", "engineering", protocol.BotItemNeedsYou, "review", "", 1)})
+	if next := memo.Get(); next == first || !crewByRoom(t, next, "engineering").NeedsYou {
+		t.Error("a status change must publish new crews")
+	}
+	if *first != *studioCrews([]protocol.BotItem{studioItem("eng", "engineering", protocol.BotItemInProgress, "building", "", 1)}, nil, "", roomTitle) {
+		t.Error("a published crews array was mutated")
+	}
+}
+
+func TestStudioFixtureOffByDefault(t *testing.T) {
+	if StudioFixture() {
+		t.Skip("built with kajistudiofixture")
+	}
+	in := []protocol.BotItem{{ID: "x"}}
+	if got := withStudioFixture(in); len(got) != 1 {
+		t.Errorf("release builds must not inject items: %v", got)
+	}
+}
+
+func TestStudioFixtureFillsEveryRoom(t *testing.T) {
+	if !StudioFixture() {
+		t.Skip("run with -tags kajistudiofixture")
+	}
+	items, bots := withStudioFixture(nil), withStudioFixtureBots(nil)
+	crews := studioCrews(items, bots, "", roomTitle)
+	phases := map[string]bool{}
+	needs := false
+	for _, c := range crews {
+		if c.Headcount() == 0 {
+			t.Errorf("%s is empty in the fixture", c.Room)
+		}
+		phases[c.Phase] = true
+		needs = needs || c.NeedsYou
+	}
+	for _, p := range []string{"planning", "building", "reviewing", "review", "", "rest", "reception"} {
+		if !phases[p] {
+			t.Errorf("the fixture has no room in phase %q", p)
+		}
+	}
+	if !needs || len(items) != 10 {
+		t.Errorf("fixture items %d, needs you %v", len(items), needs)
+	}
+}

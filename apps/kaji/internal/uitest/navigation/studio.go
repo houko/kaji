@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/screens"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm/kaji/packages/protocol"
@@ -125,8 +126,12 @@ func StudioGame(t *testing.T) {
 		t.Fatal("playfield collapsed", floor)
 	}
 	app.Press("id:studio-room-engineering")
-	app.Advance(400 * time.Millisecond)
-	app.PressAt("id:studio-floor", core.Point{X: floor.Size.Width * .55, Y: floor.Size.Height * .46})
+	// The CEO walks along the corridors to the room before talking to its lead.
+	app.Advance(700 * time.Millisecond)
+	app.Screenshot("studio/hall")
+	app.Advance(4800 * time.Millisecond)
+	// Click the engineering lead at the leftmost desk. The office camera looks down from 18 m, so the lead's screen offset from the centre scales with the view's height.
+	app.PressAt("id:studio-floor", core.Point{X: floor.Size.Width/2 - floor.Size.Height*.306, Y: floor.Size.Height * .41})
 	app.Advance(1500 * time.Millisecond)
 	app.Screenshot("studio/approach")
 	app.WaitFor("id:studio-surface >> text:/What should we build/", 4*time.Second)
@@ -138,8 +143,15 @@ func StudioGame(t *testing.T) {
 	app.WaitFor("id:studio-npc-2", 15*time.Second)
 	app.WaitFor("id:studio-accept", 15*time.Second)
 	app.Press("id:studio-close")
-	app.Advance(300 * time.Millisecond)
+	// The lead that needs the CEO stands up, walks to the door and raises a hand before the bubble goes up (rise 0.4 s, about a second of walking, 0.3 s to settle).
+	app.Advance(2500 * time.Millisecond)
 	app.Screenshot("studio/team")
+	// From 34 m only engineering has people; every other room's lamp is off and its surfaces are dark.
+	app.Key("-")
+	app.Advance(1500 * time.Millisecond)
+	app.Screenshot("studio/overview")
+	app.Key("=")
+	app.Advance(1500 * time.Millisecond)
 	app.Press("id:studio-interact")
 	app.Press("id:studio-npc-1")
 	app.WaitFor("id:studio-surface >> text:/Proposed flow/", 5*time.Second)
@@ -191,6 +203,57 @@ func StudioGame(t *testing.T) {
 	app.Press("id:studio-talk")
 	app.WaitFor("id:agent-conversation", 6*time.Second)
 	app.WaitFor("id:agent-conversation >> text:/Test cases/", 6*time.Second)
+}
+
+// StudioOffice photographs the busy office floor for review. It needs the screenshot fixture (-tags kajistudiofixture), which fills every room with a fake assignment in a different phase and rests four bots in the lounge.
+func StudioOffice(t *testing.T) {
+	if !screens.StudioFixture() {
+		t.Skip("needs -tags kajistudiofixture")
+	}
+	opts := []nsgotest.Option{fixture.FocusingViews()}
+	if fixture.Headless() {
+		opts = append(opts, nsgotest.NoGPU())
+	}
+	app, _ := fixture.StartTestApp(t, 1440, 960, opts...)
+	app.WaitFor("id:nav-studio", 6*time.Second)
+	app.Press("id:nav-studio")
+	app.WaitFor("id:studio-floor", 5*time.Second)
+	app.Advance(1200 * time.Millisecond)
+	// Walk room to room along the corridors, photographing each phase.
+	visit := func(room string) {
+		t.Helper()
+		app.Press("id:studio-room-" + room)
+		app.Advance(6 * time.Second)
+	}
+	visit("lobby")
+	app.Screenshot("office/lobby")
+	// The wheel is reported only headless, so zoom with the keyboard: - steps out to 34 m, = back to 18 m.
+	app.Key("-")
+	app.Advance(1500 * time.Millisecond)
+	app.Screenshot("office/overview")
+	app.Key("=")
+	app.Advance(1500 * time.Millisecond)
+	visit("engineering")
+	app.Screenshot("office/engineering")
+	// Half a glance later (pose.go typingGlance) the active typist's head has moved from the screen to the keys.
+	app.Advance(420 * time.Millisecond)
+	app.Screenshot("office/engineering-typing")
+	for _, room := range []string{"product", "data", "launch", "ops", "meeting", "lounge"} {
+		visit(room)
+		app.Screenshot("office/" + room)
+	}
+	// Halfway along a long trip the CEO is in a corridor.
+	app.Press("id:studio-room-security")
+	app.Advance(1200 * time.Millisecond)
+	app.Screenshot("office/walk")
+	app.Advance(5 * time.Second)
+	app.Screenshot("office/security")
+	visit("support")
+	app.Press("id:studio-interact")
+	app.WaitFor("id:studio-npc-3", 4*time.Second)
+	app.Press("id:studio-npc-3")
+	app.Advance(2 * time.Second)
+	app.Screenshot("office/closeup")
 }
 
 // Returning from settings used to retain the outgoing page over the inbox and automatically open the first task.
