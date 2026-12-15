@@ -105,3 +105,32 @@ func TestOfficeOverlayCoversEveryRoom(t *testing.T) {
 		t.Error("the office overlay needs both office mode and crews; campus districts keep their own")
 	}
 }
+
+// TestSpreadTags lifts the further of two overlapping name tags clear of the nearer one, leaving room for the nearer one's diamond, and leaves tags that do not overlap alone.
+func TestSpreadTags(t *testing.T) {
+	tags := []tag{
+		{name: "Vale", x: 100, y: 300, w: 60},
+		{name: "Audit", x: 130, y: 302, w: 70, marked: true},
+		{name: "Far", x: 400, y: 300, w: 60},
+	}
+	spreadTags(tags)
+	if tags[1].y != 302 {
+		t.Fatalf("the nearer tag moved to %.0f", tags[1].y)
+	}
+	if want := float32(302 - tagH - 4 - 30); tags[0].y > want {
+		t.Fatalf("the further tag sits at %.0f, overlapping the nearer tag and its diamond (want <= %.0f)", tags[0].y, want)
+	}
+	if tags[2].y != 300 {
+		t.Fatalf("a tag clear of the others moved to %.0f", tags[2].y)
+	}
+	// A chain of three seated neighbours ends with every pair clear.
+	chain := []tag{{x: 0, y: 300, w: 60}, {x: 20, y: 298, w: 60}, {x: 40, y: 296, w: 60}}
+	spreadTags(chain)
+	for i := range chain {
+		for j := i + 1; j < len(chain); j++ {
+			if absf(chain[i].y-chain[j].y) < tagH {
+				t.Fatalf("tags %d and %d still overlap: %v", i, j, chain)
+			}
+		}
+	}
+}

@@ -36,3 +36,19 @@ func TestLayoutContract(t *testing.T) {
 		t.Fatalf("product sign at %v", r.at3(r.Sign))
 	}
 }
+
+// TestCorridorsClear walks every corridor edge at the player's radius: the corridor props and the rooms' furniture leave each one open.
+func TestCorridorsClear(t *testing.T) {
+	if len(layout.Props) == 0 {
+		t.Fatal("no corridor props")
+	}
+	for _, e := range layout.Graph.Edges {
+		a, b := layout.Graph.node(e[0]), layout.Graph.node(e[1])
+		for _, o := range officeObstacles {
+			grown := rect{Min: [2]float32{o.Min[0] - playerRadius, o.Min[1] - playerRadius}, Max: [2]float32{o.Max[0] + playerRadius, o.Max[1] + playerRadius}}
+			if crossesRect([2]float32{a.X, a.Z}, [2]float32{b.X, b.Z}, grown, 0) {
+				t.Errorf("edge %v (%v to %v) passes within the player's radius of %v", e, a, b, o)
+			}
+		}
+	}
+}

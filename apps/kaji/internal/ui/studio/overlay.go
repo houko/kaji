@@ -279,20 +279,26 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 	for _, s := range signs {
 		w.drawSign(d, s.pt.X, s.pt.Y, s.c, small)
 	}
+	var tags []tag
 	if r, ok := layoutRoom(f.Room); ok {
 		c, _ := f.crewFor(f.Room)
 		for _, p := range w.livePeople(r, c, f.Names) {
 			marked := p.seat == 0 || p.seat == f.Selected || p.seat == f.Active
-			w.drawTag(d, cam, width, height, p, marked, p.seat == f.Active)
+			tags = w.addTag(d, cam, width, height, tags, f.Room, p, marked, p.seat == f.Active)
 		}
 	}
 	if id := nearbyRoom(f, w.player, 9); id != "" {
 		r, _ := layoutRoom(id)
 		c, _ := f.crewFor(id)
 		for _, p := range w.livePeople(r, c, c.Names) {
-			w.drawTag(d, cam, width, height, p, false, false)
+			tags = w.addTag(d, cam, width, height, tags, id, p, false, false)
 		}
 	}
+	type call struct {
+		room string
+		pt   math3d.Vec2
+	}
+	var calls []call
 	for _, c := range f.Crews {
 		r, ok := layoutRoom(c.Room)
 		if !ok || !c.NeedsYou || r.Call == nil {
@@ -315,7 +321,31 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 			head = sp.Pos.Add(vec{Y: tagHeight(sp.Standing) + .55})
 		}
 		if pt, _, ok := screenAnchor(cam, head, width, height); ok {
-			w.drawBubble(d, pt.X, pt.Y)
+			calls = append(calls, call{c.Room, pt})
+		}
+	}
+	// A calling lead's bubble replaces their diamond and sits on top of their name tag, so the two never cover each other.
+	for _, cl := range calls {
+		for i := range tags {
+			if tags[i].room == cl.room && tags[i].p.seat == 0 {
+				tags[i].bubble = true
+			}
+		}
+	}
+	spreadTags(tags)
+	for _, t := range tags {
+		w.drawTag(d, t)
+	}
+	for _, cl := range calls {
+		placed := false
+		for _, t := range tags {
+			if t.bubble && t.room == cl.room {
+				w.drawBubble(d, t.x, t.y-46)
+				placed = true
+			}
+		}
+		if !placed {
+			w.drawBubble(d, cl.pt.X, cl.pt.Y)
 		}
 	}
 	return true
@@ -357,26 +387,77 @@ func (w *world) drawSign(d *core.Drawing, x, y float32, c Crew, small bool) {
 	d.SetFillColor(core.RGBA(0xffffff, .62)).FillText(count, tx+tw+9, cy+size*.34, countFont)
 }
 
-// drawTag draws a person's name capsule, with the bobbing diamond over the lead, the selected seat and the active worker.
-func (w *world) drawTag(d *core.Drawing, cam *scene3d.Camera, width, height float32, p person, marked, active bool) {
+// tag is a person's name capsule laid out on screen: (x, y) is the text baseline centre and w the capsule width.
+type tag struct {
+	room           string
+	p              person
+	name           string
+	x, y, w        float32
+	marked, active bool
+	bubble         bool
+}
+
+const tagH = 26
+
+// addTag projects a person's name tag and appends it to tags; people behind the camera or off screen get none.
+func (w *world) addTag(d *core.Drawing, cam *scene3d.Camera, width, height float32, tags []tag, room string, p person, marked, active bool) []tag {
 	pt, _, ok := screenAnchor(cam, p.pos.Add(vec{Y: tagHeight(p.standing)}), width, height)
 	if !ok {
-		return
+		return tags
 	}
-	font := core.Font{Size: 14, Weight: core.FontWeightSemibold}
 	name := p.name
 	if r := []rune(name); len(r) > 12 {
 		name = string(r[:11]) + "…"
 	}
-	tw := float32(d.TextMetrics(name, font).Width)
-	x, y := pt.X, pt.Y
-	d.SetFillColor(core.RGBA(0x142543, .86)).BeginPath().RoundRect(x-tw/2-13, y-19, tw+26, 26, 13).Fill()
-	d.SetFillColor(core.RGB(0xffffff)).FillText(name, x-tw/2, y, font)
-	if !marked {
+	tw := float32(d.TextMetrics(name, tagFont).Width)
+	return append(tags, tag{room: room, p: p, name: name, x: pt.X, y: pt.Y, w: tw + 26, marked: marked, active: active})
+}
+
+var tagFont = core.Font{Size: 14, Weight: core.FontWeightSemibold}
+
+// spreadTags lifts overlapping name tags apart. Seated neighbours and a sofa pair project to nearly the same spot, so the tag higher on screen (further from the camera) moves up until the capsules clear by a few pixels, with the room for a bubble or diamond above it counted in.
+func spreadTags(tags []tag) {
+	const gap = 4
+	order := make([]int, len(tags))
+	for i := range order {
+		order[i] = i
+	}
+	// Bottom-most first: nearer tags keep their place and push the ones behind them upward.
+	sort.SliceStable(order, func(a, b int) bool { return tags[order[a]].y > tags[order[b]].y })
+	for k, i := range order {
+		for pass := 0; pass < len(order); pass++ {
+			moved := false
+			for _, j := range order[:k] {
+				a, b := &tags[i], &tags[j]
+				if absf(a.x-b.x) >= (a.w+b.w)/2+gap {
+					continue
+				}
+				top := b.y - tagH - gap
+				if b.bubble || b.marked {
+					top -= 30
+				}
+				if a.y > top {
+					a.y = top
+					moved = true
+				}
+			}
+			if !moved {
+				break
+			}
+		}
+	}
+}
+
+// drawTag draws a person's name capsule, with the bobbing diamond over the lead, the selected seat and the active worker; a calling lead shows the bubble instead of the diamond.
+func (w *world) drawTag(d *core.Drawing, t tag) {
+	x, y := t.x, t.y
+	d.SetFillColor(core.RGBA(0x142543, .86)).BeginPath().RoundRect(x-t.w/2, y-19, t.w, tagH, 13).Fill()
+	d.SetFillColor(core.RGB(0xffffff)).FillText(t.name, x-(t.w-26)/2, y, tagFont)
+	if !t.marked || t.bubble {
 		return
 	}
 	c := core.RGB(0xffda72)
-	if active {
+	if t.active {
 		c = core.RGB(0x46ffcd)
 	}
 	d.Save().Translate(x, y-37+4*sin(w.elapsed*3)).Rotate(.785)

@@ -7,10 +7,12 @@ import (
 
 // officeLayout is models/office.layout.json, written by `python3 models/build.py --layout` from its LAYOUT dict. Room geometry is in room-local metres (origin at the room centre, local +Z toward the door and the camera); room centres and the corridor graph are world metres on the floor plane (X east, Z south).
 type officeLayout struct {
-	Version int          `json:"version"`
-	Bounds  rect         `json:"bounds"`
-	Rooms   []roomLayout `json:"rooms"`
-	Graph   corridors    `json:"graph"`
+	Version int  `json:"version"`
+	Bounds  rect `json:"bounds"`
+	// Props are corridor furniture (plants, benches, water coolers, vending machines) as world-metre rectangles; the kind each was built as is in the JSON for the model builder only.
+	Props []rect       `json:"props"`
+	Rooms []roomLayout `json:"rooms"`
+	Graph corridors    `json:"graph"`
 }
 
 // rect is an axis-aligned floor rectangle as [x, z] corners.
