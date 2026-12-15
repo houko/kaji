@@ -1,0 +1,107 @@
+package studio
+
+import (
+	"testing"
+
+	"github.com/nsgo-dev/game/pkg/scene3d"
+	"github.com/nsgo-dev/nsgo/core"
+)
+
+func TestScreenAnchor(t *testing.T) {
+	cam := scene3d.NewPerspectiveCamera(vec{Y: 14, Z: 10}, .62, 1.5, .3, 120)
+	cam.LookAt(vec{}, vec{Y: 1})
+	if pt, _, ok := screenAnchor(cam, vec{}, 900, 600); !ok || pt.X < 440 || pt.X > 460 {
+		t.Errorf("the focus point must be drawn near the centre, got %v %v", pt, ok)
+	}
+	for name, p := range map[string]vec{"behind the camera": {Y: 14, Z: 30}, "off to the side": {X: 80}, "beyond the far plane": {Z: -400}} {
+		if _, _, ok := screenAnchor(cam, p, 900, 600); ok {
+			t.Errorf("a sign %s must not be drawn", name)
+		}
+	}
+}
+
+func TestCrewStatus(t *testing.T) {
+	c := Crew{Names: [4]string{"Mira", "", "Ops", ""}, Phase: "building"}
+	if c.Headcount() != 2 {
+		t.Errorf("headcount = %d", c.Headcount())
+	}
+	if c.Dot() != core.RGB(0x46e3ff) {
+		t.Error("building is cyan")
+	}
+	if c.Phase = "reviewing"; c.Dot() != core.RGB(0xb995ff) {
+		t.Error("reviewing is violet")
+	}
+	if c.NeedsYou = true; c.Dot() != core.RGB(0xffb648) {
+		t.Error("needing the CEO outranks the phase")
+	}
+	if (Crew{Phase: "rest"}).Dot() != core.RGB(0x8a94aa) {
+		t.Error("idle rooms are grey")
+	}
+}
+
+func TestRoomPeople(t *testing.T) {
+	r, _ := layoutRoom("engineering")
+	names := [4]string{"Ken", "", "QA", ""}
+	people := roomPeople(r, Crew{Phase: "building"}, names)
+	if len(people) != 2 || people[0].standing || people[1].seat != 2 || people[1].pos != r.at(r.Seats[2].Pos) {
+		t.Fatalf("seated team = %+v", people)
+	}
+	if p := roomPeople(r, Crew{Phase: "planning"}, names)[0]; !p.standing || p.pos.X != r.Center[0]+r.Present[0] || p.pos.Z != r.Center[1]+r.Present[1] {
+		t.Errorf("a planning lead presents at the board: %+v", p)
+	}
+	if p := roomPeople(r, Crew{Phase: "review", NeedsYou: true}, names)[0]; !p.standing || p.pos.Z != r.Center[1]+r.Call[1] || p.pos.Y != 0 {
+		t.Errorf("a lead who needs the CEO calls from the door: %+v", p)
+	}
+	m, _ := layoutRoom("meeting")
+	if p := roomPeople(m, Crew{Phase: "planning"}, names)[0]; p.standing {
+		t.Error("the meeting room stays seated round the table")
+	}
+}
+
+func TestNearbyRoom(t *testing.T) {
+	product, _ := layoutRoom("product")
+	door := product.at(product.Doorway)
+	if got := nearbyRoom(Floor{Room: "lobby"}, door, 9); got != "product" {
+		t.Errorf("outside the product door the nearby room is %q", got)
+	}
+	if got := nearbyRoom(Floor{Room: "product"}, product.at([2]float32{}), 9); got == "product" || got == "" {
+		t.Errorf("the current room is never the nearby one, got %q", got)
+	}
+	if got := nearbyRoom(Floor{Room: "lobby"}, vec{X: 60}, 9); got != "" {
+		t.Errorf("nothing is in reach far outside, got %q", got)
+	}
+}
+
+func TestChartFaces(t *testing.T) {
+	a := chartFaces(Crew{Room: "product"}, [4]string{"Lead", "A", "B", "C"})
+	b := chartFaces(Crew{Room: "lounge", Phase: "rest"}, [4]string{"", "Lead", "", ""})
+	if a[0] != b[1] {
+		t.Errorf("one bot has one face in every room: %q and %q", a[0], b[1])
+	}
+	seen := map[string]bool{}
+	for _, face := range a {
+		if face == "" || seen[face] {
+			t.Errorf("faces repeat or are missing: %v", a)
+		}
+		seen[face] = true
+	}
+	if b[0] != "" || b[2] != "" || b[3] != "" {
+		t.Errorf("empty seats have no face: %v", b)
+	}
+	if got := chartFaces(Crew{Phase: "reception"}, [4]string{"Mira"}); got[0] != "mira" {
+		t.Errorf("the receptionist is %q", got[0])
+	}
+}
+
+func TestOfficeOverlayCoversEveryRoom(t *testing.T) {
+	for _, r := range layout.Rooms {
+		if roomIcons[r.ID] == nil {
+			t.Errorf("%s has no sign icon", r.ID)
+		}
+	}
+	w := &world{}
+	cam := scene3d.NewPerspectiveCamera(vec{Y: 14, Z: 10}, .62, 1.5, .3, 120)
+	if w.officeLabels(nil, cam, 900, 600, Floor{Office: true}) || w.officeChart(nil, cam, 900, 600, Floor{Crews: &[12]Crew{}}) {
+		t.Error("the office overlay needs both office mode and crews; campus districts keep their own")
+	}
+}

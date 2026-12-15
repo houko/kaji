@@ -22,6 +22,11 @@ var studios = map[string]string{
 	"design":      "Design the user flow, screens and visual details for the brief. Keep design notes and assets in this checkout; do not implement production code.",
 	"engineering": "Build the requested product in this checkout and run relevant checks.",
 	"launch":      "Test the product against the brief, resolve defects and prepare release notes. Do not publish or deploy.",
+	"data":        "Define the success metrics for the brief, add or verify analytics events in this checkout and report what to measure. Do not send data to external services.",
+	"marketing":   "Write the positioning, launch copy and an announcement draft for the brief. Keep drafts in this checkout; do not publish or post anywhere.",
+	"support":     "Write user help for the brief: FAQ, troubleshooting steps and reply templates. Keep them in this checkout.",
+	"ops":         "Improve the build, CI, configuration and monitoring for the brief in this checkout and run relevant checks. Do not deploy or change remote infrastructure.",
+	"security":    "Review this checkout for security risks related to the brief, fix what is safe to fix and report the rest by severity. Do not test against external systems.",
 	"meeting":     "Hold a decision meeting on the brief: weigh the options, then record decisions, owners and open questions. Do not edit files.",
 }
 

@@ -1465,6 +1465,34 @@ studioMeeting:
   message: "Meeting room"
 studioLounge:
   message: "Lounge"
+studioLobby:
+  message: "Reception"
+studioData:
+  message: "Data"
+studioMarketing:
+  message: "Marketing"
+studioSupport:
+  message: "Support"
+studioOps:
+  message: "Operations"
+studioSecurity:
+  message: "Security"
+studioWelcome:
+  message: "Welcome back. Here is what every department is working on."
+studioMeasure:
+  message: "How will we know it works? I’ll define the metrics, check the tracking and read the numbers."
+studioPromote:
+  message: "Who should hear about it? I’ll write the positioning, launch copy and an announcement draft. Nothing gets published."
+studioHelp:
+  message: "What will users ask? I’ll write the FAQ, troubleshooting steps and reply templates."
+studioRun:
+  message: "What keeps it running? I’ll tighten the build, CI, configuration and monitoring. Nothing gets deployed."
+studioGuard:
+  message: "What could go wrong? I’ll review the risks, fix what is safe to fix and rank the rest."
+studioNoWork:
+  message: "No assignment yet"
+studioGo:
+  message: "Go"
 studioSketch:
   message: "Who is it for and how should it feel? I’ll sketch the flow, screens and visual details."
 studioAgenda:

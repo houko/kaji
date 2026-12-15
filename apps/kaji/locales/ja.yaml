@@ -1452,6 +1452,34 @@ studioMeeting:
   message: "会議室"
 studioLounge:
   message: "休憩室"
+studioLobby:
+  message: "受付"
+studioData:
+  message: "データ部"
+studioMarketing:
+  message: "マーケティング部"
+studioSupport:
+  message: "サポート部"
+studioOps:
+  message: "運用部"
+studioSecurity:
+  message: "セキュリティ部"
+studioWelcome:
+  message: "おかえりなさい。各部門の取り組みをここで確認できます。"
+studioMeasure:
+  message: "うまくいったかをどう判断しますか？指標を決め、計測を確認し、数字を読み解きます。"
+studioPromote:
+  message: "誰に届けますか？ポジショニング、ローンチ文案、告知の下書きを用意します。公開はしません。"
+studioHelp:
+  message: "ユーザーは何を尋ねそうですか？FAQ、トラブルシューティング、返信テンプレートを書きます。"
+studioRun:
+  message: "安定して動かすには？ビルド、CI、設定、監視を整えます。デプロイはしません。"
+studioGuard:
+  message: "何が起こりえますか？リスクを洗い出し、安全に直せるものは直し、残りを重大度順に並べます。"
+studioNoWork:
+  message: "まだ依頼はありません"
+studioGo:
+  message: "移動"
 studioSketch:
   message: "誰のための、どんな体験にしますか？フローと画面、ビジュアルの細部を描きます。"
 studioAgenda:

@@ -1,0 +1,393 @@
+package studio
+
+import (
+	"fmt"
+	"math"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/nsgo-dev/game/pkg/gltf"
+	"github.com/nsgo-dev/game/pkg/math3d"
+	"github.com/nsgo-dev/game/pkg/render3d"
+	"github.com/nsgo-dev/game/pkg/scene3d"
+	"github.com/nsgo-dev/game/pkg/scenemodel"
+)
+
+// officeScene holds the office floor's scene nodes and lighting state.
+type officeScene struct {
+	// office are the floor, room sets and office lights, shown only in office mode.
+	office []*scene3d.Node
+	// campus are the open-air backdrop, the old room sets and the campus lights, hidden in office mode.
+	campus []*scene3d.Node
+	// staff are the staff pool and their blob shadows; pose.go shows them in office mode, campus mode keeps them hidden.
+	staff []*scene3d.Node
+	// lamps are the room lamps by room id.
+	lamps map[string]*scene3d.Node
+	// paint is every material of each room's model with its lit colour, so an empty room can be darkened and lit again; dark is which rooms are darkened now.
+	paint map[string][]roomPaint
+	dark  map[string]bool
+	// strips are each desk's status strips by room and seat; the active typist's pulses (typingStrip).
+	strips map[string]*[4][]roomPaint
+	// ambient is the scene's own ambient intensity, which campus mode keeps.
+	ambient float32
+	// stats reports render statistics every statsEvery when KAJI_STUDIO_STATS=1.
+	stats    bool
+	reported time.Time
+}
+
+// roomPaint is one material of a room's model and the colour it has with the lights on.
+type roomPaint struct {
+	m        *scenemodel.Material
+	lit      math3d.Vec4
+	emissive vec
+}
+
+// glows reports whether the material lights itself: an exported emissive screen or lamp face, or a sign shadeCast made unlit.
+func (p roomPaint) glows() bool { return p.m.Unlit || p.emissive != (vec{}) }
+
+const (
+	// An empty room's lamp is off. The point lamp alone barely changes a room under the ambient light and the office sun, so the room's own surfaces darken too: lit surfaces to emptyShade, and the self-lit screens and signs further, to emptyGlow, so they read as switched off.
+	emptyShade = .32
+	emptyGlow  = .2
+	// officeAmbient replaces the campus ambient indoors; the warm tone comes from office_fill.
+	officeAmbient = .5
+	// officeBackground is the clear colour around the floor; the office draws no sky.
+	officeBackground = 0x1a2236
+	statsEvery       = 2 * time.Second
+)
+
+// staffModels are the character models of the staff pool, staffPerModel instances each: staff_<model>_<n>.
+var staffModels = [...]string{"mira", "ken", "luna", "scout", "pilot", "maker"}
+
+const (
+	// staffPerModel covers the worst case: every room but the current one (eleven) can seat the same model, since hires take scout and pilot first in nearly every busy room and a lead or a lounge bot may hash to the same model.
+	staffPerModel = 11
+	// staffShades is the first blob shadow of the staff pool; shade0..4 belong to the cast.
+	staffShades = 5
+)
+
+// rendererOptions are the renderer settings for this stage, chosen once in setup because w.office is fixed when the stage is created.
+func (w *world) rendererOptions() scenemodel.RendererOptions {
+	if !w.office {
+		return scenemodel.RendererOptions{Retained: true}
+	}
+	officeShadows(w.built)
+	return scenemodel.RendererOptions{Retained: true, ShadowResolution: 2048}
+}
+
+// officeShadows stops the campus sun casting on the office stage. The renderer sizes its directional shadow map from the first shadow-casting directional light in document order, and the campus sun comes first, so without this office_sun's cascades would be ignored. The campus stage builds its own scene and keeps its sun's shadows.
+func officeShadows(b *scenemodel.Built) {
+	for _, l := range b.Lights {
+		if l.Object == "sunlight" {
+			l.Doc.Shadows = false
+		}
+	}
+}
+
+// setupOffice prepares the office scene after the renderer is created.
+func (w *world) setupOffice() {
+	s := w.officeNodes()
+	s.stats = os.Getenv("KAJI_STUDIO_STATS") == "1"
+}
+
+// officeNodes finds the office and campus nodes once.
+func (w *world) officeNodes() *officeScene {
+	if w.scn != nil {
+		return w.scn
+	}
+	nodes := w.built.Objects
+	s := &officeScene{lamps: map[string]*scene3d.Node{}, paint: map[string][]roomPaint{}, dark: map[string]bool{}, ambient: w.built.Environment.Ambient.Intensity}
+	for _, d := range w.built.Drawables {
+		if id, ok := strings.CutPrefix(d.Object, "room_"); ok {
+			for i := range d.Parts {
+				m := &d.Parts[i].Material
+				s.paint[id] = append(s.paint[id], roomPaint{m: m, lit: m.BaseColor, emissive: m.Emissive})
+			}
+		}
+	}
+	s.office = append(s.office, nodes["office_sun"], nodes["office_fill"], nodes["office_floor"])
+	for _, r := range layout.Rooms {
+		s.office = append(s.office, nodes["room_"+r.ID])
+		s.lamps[r.ID] = nodes["lamp_"+r.ID]
+	}
+	s.strips = map[string]*[4][]roomPaint{}
+	for id, seats := range statusStrips(w.built) {
+		s.strips[id] = &[4][]roomPaint{}
+		for n, ms := range seats {
+			for _, m := range ms {
+				s.strips[id][n] = append(s.strips[id][n], roomPaint{m: m, lit: m.BaseColor, emissive: m.Emissive})
+			}
+		}
+	}
+	for _, id := range []string{"horizon", "bay", "garden", "hall", "sunlight", "bounce"} {
+		s.campus = append(s.campus, nodes[id])
+	}
+	for room := range leaders {
+		s.campus = append(s.campus, nodes[room])
+	}
+	for i := range 24 {
+		s.campus = append(s.campus, nodes[fmt.Sprint("petal", i)])
+	}
+	for _, m := range staffModels {
+		for n := range staffPerModel {
+			s.staff = append(s.staff, nodes[staffID(m, n)])
+		}
+	}
+	for i := range len(staffModels) * staffPerModel {
+		s.staff = append(s.staff, nodes[fmt.Sprint("shade", staffShades+i)])
+	}
+	w.scn = s
+	return s
+}
+
+// staffID is the scene object of the n-th instance of a staff model.
+func staffID(model string, n int) string { return fmt.Sprintf("staff_%s_%d", model, n) }
+
+// sceneMode switches between the office and campus object sets each frame, after pose.
+func (w *world) sceneMode(f Floor) {
+	s := w.officeNodes()
+	for _, n := range s.office {
+		n.SetVisible(w.office)
+	}
+	if !w.office {
+		// Campus districts keep exactly the state pose leaves them in; only the always-on backdrop and lights are restored.
+		for _, id := range []string{"horizon", "sunlight", "bounce"} {
+			w.built.Objects[id].SetVisible(true)
+		}
+		for _, n := range s.staff {
+			n.SetVisible(false)
+		}
+		w.built.Environment.Ambient.Intensity = s.ambient
+		return
+	}
+	for _, n := range s.campus {
+		n.SetVisible(false)
+	}
+	for id, lamp := range s.lamps {
+		lit := id == f.Room || lampLit(id, f.Crews)
+		lamp.SetVisible(lit)
+		s.shadeRoom(id, !lit)
+	}
+	w.built.Environment.Ambient.Intensity = officeAmbient
+	s.pulseStrips(officeCrews(f), w.elapsed)
+}
+
+// stripMint is the colour the active typist's status strip pulses to, a green apart from the idle strips' cyan; between pulses it dims to stripRest of its own colour.
+var stripMint = vec{X: .3, Y: 1, Z: .25}
+
+const stripRest = .3
+
+// pulseStrips makes the status strip on the monitor backs of whoever is typing (building and active) pulse in step with their glances at the keys, the cue the 55° camera sees above the monitors. Every other strip keeps its colour; an empty room's were darkened with the rest of the room.
+func (s *officeScene) pulseStrips(crews []Crew, t float32) {
+	for _, c := range crews {
+		seats := s.strips[c.Room]
+		if seats == nil || s.dark[c.Room] {
+			continue
+		}
+		for n, strip := range seats {
+			typing := c.Phase == "building" && c.Active == n && c.Names[n] != ""
+			// A near-square blink reads better than a slow fade from 18 m.
+			k := math3d.Clamp(.5+1.5*sin(2*math.Pi*typingGlance*t), 0, 1)
+			for _, p := range strip {
+				if !typing {
+					p.m.BaseColor, p.m.Emissive = p.lit, p.emissive
+					continue
+				}
+				rest := p.lit.XYZ().Scale(stripRest)
+				col := rest.Add(stripMint.Sub(rest).Scale(k))
+				p.m.BaseColor = math3d.Vec4{X: col.X, Y: col.Y, Z: col.Z, W: p.lit.W}
+				p.m.Emissive = col.Scale(.8)
+			}
+		}
+	}
+}
+
+// shadeRoom darkens an empty room's surfaces, or restores them once someone sits there again.
+func (s *officeScene) shadeRoom(id string, dark bool) {
+	if s.dark[id] == dark {
+		return
+	}
+	s.dark[id] = dark
+	for _, p := range s.paint[id] {
+		k := float32(1)
+		if dark {
+			k = emptyShade
+			if p.glows() {
+				k = emptyGlow
+			}
+		}
+		p.m.BaseColor = math3d.Vec4{X: p.lit.X * k, Y: p.lit.Y * k, Z: p.lit.Z * k, W: p.lit.W}
+		p.m.Emissive = p.emissive.Scale(k)
+	}
+}
+
+// lampLit reports whether a room's lamp is on: reception and the lounge stay lit, other rooms only while someone sits there. Without crew data every lamp is on.
+func lampLit(room string, crews *[12]Crew) bool {
+	if room == "lobby" || room == "lounge" || crews == nil {
+		return true
+	}
+	for _, c := range crews {
+		if c.Room != room {
+			continue
+		}
+		for _, name := range c.Names {
+			if name != "" {
+				return true
+			}
+		}
+		return false
+	}
+	return true
+}
+
+// officeClear is the clear colour that replaces the sky, and whether it applies.
+func (w *world) officeClear() (uint32, bool) { return officeBackground, w.office }
+
+// logStats reports render statistics for the frame just prepared.
+func (w *world) logStats(stats render3d.RenderStats) {
+	s := w.scn
+	if s == nil || !s.stats || time.Since(s.reported) < statsEvery {
+		return
+	}
+	s.reported = time.Now()
+	fmt.Printf("Skyport stats: office=%v zoom=%d draws=%d opaque=%d transparent=%d batches=%d items=%d visible=%d culled=%d occluded=%d triangles=%d materials=%d pipelines=%d gpu=%.2fms\n",
+		w.office, w.zoomStep(), stats.TotalDrawCalls, stats.OpaqueDraws, stats.TransparentDraws, stats.InstancedBatches, stats.TotalItems, stats.VisibleItems, stats.CulledItems, stats.Occluded, stats.Triangles, stats.MaterialSwitches, stats.PipelineSwitches, stats.GPUMs)
+}
+
+// castShading is the cel look shared by the cast and the staff pool.
+var castShading = scenemodel.ToonShading{Bands: 3, Smoothness: .04, Rim: .065, ShadowColor: vec{X: .16, Y: .13, Z: .24}}
+
+// Painted surfaces carry their own lighting. The remaining meshes share the sun and its moving shadow bands. The staff pool draws like the cast without outlines, and the office's screens, lamps and door signs glow.
+func shadeCast(scene *scenemodel.Built) {
+	glow := glowingParts(scene)
+	for _, drawable := range scene.Drawables {
+		staff := strings.HasPrefix(drawable.Object, "staff_")
+		switch drawable.Object {
+		case "ceo", "mira", "ken", "luna", "hire1", "hire2", "hire3", "horizon", "garden":
+		default:
+			if !staff {
+				for _, i := range glow[drawable] {
+					m := &drawable.Parts[i].Material
+					if m.Emissive != (vec{}) {
+						// The exported material already glows under the lights.
+						continue
+					}
+					m.Unlit = true
+					m.BaseColor.X = min(1, m.BaseColor.X*1.12)
+					m.BaseColor.Y = min(1, m.BaseColor.Y*1.12)
+					m.BaseColor.Z = min(1, m.BaseColor.Z*1.12)
+				}
+				continue
+			}
+		}
+		for i := range drawable.Parts {
+			m := &drawable.Parts[i].Material
+			if drawable.Object == "garden" {
+				if m.BaseColorTexture != nil {
+					m.AlphaMode, m.AlphaCutoff = render3d.AlphaMask, .44
+					m.DoubleSided, m.Unlit = true, true
+				}
+				continue
+			}
+			if m.BaseColorTexture != nil {
+				m.Unlit = true
+				continue
+			}
+			m.BaseColor.X *= .72
+			m.BaseColor.Y *= .72
+			m.BaseColor.Z *= .72
+			m.Shading = scenemodel.MaterialToon
+			m.Toon = castShading
+			if staff {
+				// Distant staff stay outline-free so the current room's cast stands out.
+				m.OutlineWidth = 0
+				continue
+			}
+			m.OutlineColor = math3d.Vec4{X: .015, Y: .01, Z: .036, W: .82}
+			m.OutlineWidth, m.OutlineScreen = 1.05, true
+		}
+	}
+}
+
+// glowingParts finds the parts of the office models whose glTF material is a screen, a lamp face or a door sign (screen, lamp, sign_<accent>).
+func glowingParts(scene *scenemodel.Built) map[*scenemodel.Drawable][]int {
+	glow := map[*scenemodel.Drawable][]int{}
+	officeParts(scene, func(d *scenemodel.Drawable, part int, material string) {
+		if glowing(material) {
+			glow[d] = append(glow[d], part)
+		}
+	})
+	return glow
+}
+
+// officeParts visits every triangle part of the office models with its glTF material name. Build does not keep material names on parts, so each drawable is traced back to its glTF node, whose triangle primitives become its parts in order.
+func officeParts(scene *scenemodel.Built, visit func(d *scenemodel.Drawable, part int, material string)) {
+	byNode := map[*scene3d.Node]*scenemodel.Drawable{}
+	for _, d := range scene.Drawables {
+		if d.Object == "office_floor" || strings.HasPrefix(d.Object, "room_") {
+			byNode[d.Node] = d
+		}
+	}
+	for obj, model := range scene.Models {
+		if obj != "office_floor" && !strings.HasPrefix(obj, "room_") {
+			continue
+		}
+		for gi, node := range model.Nodes {
+			d := byNode[node]
+			if d == nil || gi >= len(model.Doc.Nodes) {
+				continue
+			}
+			mi := model.Doc.Nodes[gi].Mesh
+			if mi < 0 || mi >= len(model.Doc.Meshes) {
+				continue
+			}
+			part := 0
+			for _, prim := range model.Doc.Meshes[mi].Primitives {
+				if prim.Mode != gltf.ModeTriangles && prim.Mode != gltf.ModeTriangleStrip && prim.Mode != gltf.ModeTriangleFan {
+					continue
+				}
+				if part < len(d.Parts) && prim.Material >= 0 && prim.Material < len(model.Doc.Materials) {
+					visit(d, part, strings.TrimSuffix(model.Doc.Materials[prim.Material].Name, ".material.yaml"))
+				}
+				part++
+			}
+		}
+	}
+}
+
+// stripTop is the highest a monitor's status strip sits (build.py monitor(): 5 cm above the stand on a 0.72 m desk); the screens themselves are centred higher.
+const stripTop = .9
+
+// statusStrips finds each desk's status strip, the screen-coloured bar on the monitor backs that faces the camera, by desk room and seat.
+func statusStrips(scene *scenemodel.Built) map[string]*[4][]*scenemodel.Material {
+	strips := map[string]*[4][]*scenemodel.Material{}
+	officeParts(scene, func(d *scenemodel.Drawable, part int, material string) {
+		id, ok := strings.CutPrefix(d.Object, "room_")
+		r, found := layoutRoom(id)
+		if !ok || !found || r.Kind != "desk" || material != "screen" {
+			return
+		}
+		at := d.Node.WorldMatrix().TransformPoint(vec{})
+		if at.Y > stripTop {
+			return
+		}
+		seat, best := -1, float32(math.MaxFloat32)
+		for n, st := range r.Seats {
+			if dx := absf(at.X - r.Center[0] - st.Pos[0]); dx < best {
+				seat, best = n, dx
+			}
+		}
+		if strips[id] == nil {
+			strips[id] = &[4][]*scenemodel.Material{}
+		}
+		strips[id][seat] = append(strips[id][seat], &d.Parts[part].Material)
+	})
+	return strips
+}
+
+// glowing reports whether a material name, as kiln exports it ("screen.material.yaml") or bare ("screen"), is one the office lights itself.
+func glowing(name string) bool {
+	name = strings.TrimSuffix(name, ".material.yaml")
+	return name == "screen" || name == "lamp" || strings.HasPrefix(name, "sign_")
+}
