@@ -41,6 +41,7 @@ type Floor struct {
 
 // Crew is who sits in one office room and what they are doing.
 type Crew struct {
+	Reporting   bool // The lead presenting the oldest outstanding sign-off at the executive desk.
 	Job         string
 	Employees   [4]string // Stable roster identity, independent of per-assignment conversation IDs.
 	Room, Title string    // Title = rooms[i].title(cx), localized

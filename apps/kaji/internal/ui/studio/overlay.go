@@ -196,6 +196,9 @@ func roomPeople(r *roomLayout, c Crew, names [4]string) []person {
 	c.Names = names
 	var goal *[3]float32
 	switch leadErrand(r, c) {
+	case errandReport:
+		at := reportTarget(r)
+		goal = &at
 	case errandCall:
 		goal = r.Call
 	case errandPresent:
@@ -362,7 +365,11 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 			continue
 		}
 		// Present and Call are [x, z, yaw].
-		head := r.at([2]float32{r.Call[0], r.Call[1]}).Add(vec{Y: tagHeight(true) + .55})
+		at := r.at([2]float32{r.Call[0], r.Call[1]})
+		if c.Reporting {
+			at = reportPoint
+		}
+		head := at.Add(vec{Y: tagHeight(true) + .55})
 		if sp, ok := w.crewSpot(c.Room, 0); ok {
 			// The bubble goes up with the lead's raised hand, once they reach the door.
 			if !sp.Calling {
@@ -387,9 +394,11 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 		w.drawTag(d, t)
 	}
 	for _, cl := range calls {
+		anchor := cl.pt
 		placed := false
 		for _, t := range tags {
 			if t.bubble && t.room == cl.room {
+				anchor = math3d.Vec2{X: t.x, Y: t.y - 46}
 				w.drawBubble(d, t.x, t.y-46)
 				placed = true
 			}
@@ -397,6 +406,7 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 		if !placed {
 			w.drawBubble(d, cl.pt.X, cl.pt.Y)
 		}
+		w.signs = append(w.signs, signHit{room: cl.room, x0: anchor.X - 18, y0: anchor.Y - 18, x1: anchor.X + 18, y1: anchor.Y + 18})
 	}
 	return true
 }

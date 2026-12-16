@@ -478,3 +478,37 @@ func TestOfficeTransfer(t *testing.T) {
 		}
 	}
 }
+
+func TestReportDeskRoutes(t *testing.T) {
+	for i := range layout.Rooms {
+		r := &layout.Rooms[i]
+		if r.Call == nil {
+			continue
+		}
+		c := Crew{Room: r.ID, Reporting: true, NeedsYou: true, Names: [4]string{"Lead"}}
+		e := errand{}
+		e.plan(r, leadErrand(r, c))
+		if e.goal != errandReport || e.length == 0 || e.route[len(e.route)-1] != reportPoint {
+			t.Fatalf("%s: missing report walk", r.ID)
+		}
+		inHall := false
+		for j := 1; j < len(e.route); j++ {
+			a, b := e.route[j-1], e.route[j]
+			if a.Sub(r.at(r.Doorway)).Len() < .001 {
+				inHall = true
+			}
+			if inHall && !legClear(a, b) {
+				t.Errorf("%s: obstructed hall route %v to %v", r.ID, a, b)
+			}
+		}
+		if !inHall {
+			t.Errorf("%s skips doorway", r.ID)
+		}
+		e.p = e.total()
+		st := e.stance(r, "ken", 0, vec{X: 11})
+		people := roomPeople(r, c, c.Names)
+		if len(people) != 1 || !st.standing || absf(st.pos.X-people[0].pos.X) > .001 || absf(st.pos.Z-people[0].pos.Z) > .001 {
+			t.Errorf("%s: 3D and chart disagree on report desk", r.ID)
+		}
+	}
+}

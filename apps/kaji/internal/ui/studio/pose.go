@@ -374,6 +374,7 @@ const (
 	errandCall
 	errandBreak
 	errandTransfer
+	errandReport
 )
 
 const (
@@ -396,10 +397,13 @@ type errand struct {
 	back   bool
 }
 
-// leadErrand is where a room's lead should be: at the door while the room needs the CEO, at the board while a desk team plans or reviews, otherwise seated.
+// A lead presents a decision at the executive desk, flags other blockers at the door, or walks through a plan at the team board.
 func leadErrand(r *roomLayout, c Crew) int {
 	if c.Names[0] == "" || r.Call == nil {
 		return errandNone
+	}
+	if c.Reporting && c.NeedsYou {
+		return errandReport
 	}
 	if c.NeedsYou {
 		return errandCall
@@ -426,8 +430,18 @@ func (e *errand) total() float32 {
 	return riseTime + e.walkTime() + settleTime
 }
 
+// The report point is beside the decision tray, on the public side of the desk.
+var reportPoint = vec{X: -1.16, Z: .62}
+
+func reportTarget(r *roomLayout) [3]float32 {
+	p := r.local(reportPoint)
+	return [3]float32{p.X, p.Z, math.Pi}
+}
+
 func (e *errand) target(r *roomLayout) [3]float32 {
 	switch e.goal {
+	case errandReport:
+		return reportTarget(r)
 	case errandPresent:
 		return *r.Present
 	case errandBreak:
@@ -439,6 +453,21 @@ func (e *errand) target(r *roomLayout) [3]float32 {
 func (e *errand) plan(r *roomLayout, goal int) {
 	e.goal, e.route, e.length, e.p = goal, nil, 0, 0
 	if goal == errandNone {
+		return
+	}
+	if goal == errandReport {
+		for _, p := range leadPath(r, r.Seats[0], r.Inside) {
+			e.route = append(e.route, r.at(p))
+		}
+		// Enter from the west aisle so the route never clips the coffee bar or desk.
+		aisle := slices.Index(layout.Graph.Nodes, [2]float32{-5.4, 3.5})
+		for _, i := range corridorPath(layout.Graph.Doors[r.ID], aisle) {
+			e.route = append(e.route, layout.Graph.node(i))
+		}
+		e.route = append(e.route, vec{X: -5.4, Z: reportPoint.Z}, reportPoint)
+		for i := 1; i < len(e.route); i++ {
+			e.length += e.route[i].Sub(e.route[i-1]).Len()
+		}
 		return
 	}
 	g := e.target(r)
@@ -1038,7 +1067,7 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 			if n == 0 {
 				lead = &c.poses[i][0]
 			}
-			spots[n] = crewSpot{Pos: vec{X: st.pos.X, Z: st.pos.Z}, Yaw: st.yaw, Head: st.pos.Add(vec{Y: 1.62}), Standing: st.standing, Calling: n == 0 && e.goal == errandCall && e.p >= riseTime+e.walkTime() && !e.back, on: true}
+			spots[n] = crewSpot{Pos: vec{X: st.pos.X, Z: st.pos.Z}, Yaw: st.yaw, Head: st.pos.Add(vec{Y: 1.62}), Standing: st.standing, Calling: n == 0 && (e.goal == errandCall || e.goal == errandReport) && e.p >= riseTime+e.walkTime() && !e.back, on: true}
 		}
 		c.spots[r.ID] = spots
 	}

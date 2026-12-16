@@ -133,7 +133,11 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	selected := core.NewSignal(cx, 0)
 	lead := core.NewSignal(cx, "demo")
 	project := core.NewSignal(cx, "")
-	brief := core.NewSignal(cx, "")
+	type draftKey struct {
+		workspace, project, room string
+		floor                    int
+	}
+	drafts := map[draftKey]*core.Signal[string]{}
 	seats := core.NewSignal(cx, 2)
 	milestone := core.NewSignal(cx, "")
 	baseID := core.NewSignal(cx, "")
@@ -151,11 +155,20 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		return protocol.BotItem{}
 	}
 	current := func() protocol.BotItem { return find(milestone.Get()) }
+	// A draft stays with the selected product and department even when an inbox item interrupts it.
+	draft := func() *core.Signal[string] {
+		key := draftKey{find(baseID.Get()).WorkspaceID, project.Get(), currentRoom().id, floorIndex.Get()}
+		if drafts[key] == nil {
+			drafts[key] = core.NewSignal(cx, "")
+		}
+		return drafts[key]
+	}
+	brief := func() string { return draft().Get() }
 	// Looking at a room must not rewind the handoff to the next team.
-	latest := func(workspace, roomID string) protocol.BotItem {
+	latest := func(workspace string) protocol.BotItem {
 		var last protocol.BotItem
 		for _, it := range items() {
-			if it.WorkspaceID == workspace && (roomID == "" || it.Studio.Room == roomID) && (last.ID == "" || it.CreatedAt.After(last.CreatedAt)) {
+			if workspace != "" && it.WorkspaceID == workspace && (last.ID == "" || it.CreatedAt.After(last.CreatedAt)) {
 				last = it
 			}
 		}
@@ -198,7 +211,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		}
 		departmentView()
 		pinFloor(item.WorkspaceID)
-		baseID.Set(latest(item.WorkspaceID, "").ID)
+		baseID.Set(latest(item.WorkspaceID).ID)
 		milestone.Set(item.ID)
 		project.Set(item.Studio.ProjectID)
 		lead.Set(item.BotID)
@@ -226,10 +239,10 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		restore := newest == "" && !choseRoom
 		newest = recent.ID
 		cx.Untrack(func() {
-			if (restore || terminal || (!menu.Get() && recent.WorkspaceID == find(baseID.Get()).WorkspaceID)) && brief.Get() == "" && !game.Busy.Get() {
+			if (restore || terminal || (!menu.Get() && recent.WorkspaceID == find(baseID.Get()).WorkspaceID)) && brief() == "" && !game.Busy.Get() {
 				if restore && !terminal {
 					prefs := house.GetUntracked()
-					if saved := latest(prefs.Products[0], ""); saved.ID != "" {
+					if saved := latest(prefs.Products[0]); saved.ID != "" {
 						recent = saved
 					}
 				}
@@ -339,17 +352,20 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	}
 	dispatch := func() {
 		b := candidate()
-		if b.Paused || strings.TrimSpace(brief.Get()) == "" {
+		if b.Paused || strings.TrimSpace(brief()) == "" {
 			return
 		}
 		off := false
 		starter := protocol.BotCreateRequest{Name: b.Name, Purpose: currentRoom().title(cx), Provider: b.Provider, Model: b.Model, PermissionMode: protocol.BotPermAsk, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff}
-		order := protocol.StudioOrder{Room: currentRoom().id, ProjectID: project.Get(), BotID: b.ID, Seats: seats.Get(), Brief: brief.Get(), ContinueFrom: latest(find(baseID.Get()).WorkspaceID, "").ID}
+		order := protocol.StudioOrder{Room: currentRoom().id, ProjectID: project.Get(), BotID: b.ID, Seats: seats.Get(), Brief: brief(), ContinueFrom: latest(find(baseID.Get()).WorkspaceID).ID}
+		submitted := draft()
 		game.Dispatch(order, starter, func(it protocol.BotItem) {
-			if brief.Get() == order.Brief {
-				brief.Set("")
+			if submitted.Get() == order.Brief {
+				submitted.Set("")
 			}
-			show(it)
+			if submitted == draft() {
+				show(it)
+			}
 		})
 	}
 	white := func() core.Color { return core.RGB(0xfff9ee) }
@@ -509,8 +525,8 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		if m.Phase == "stopped" {
 			actions = append(actions, small("studio-retry", lucide.NotebookPen, func() string { return locales.StudioRetry(cx) }, func() {
 				departmentView()
-				if brief.Get() == "" {
-					brief.Set(it.Title)
+				if brief() == "" {
+					draft().Set(it.Title)
 				}
 			}))
 		}
@@ -592,11 +608,11 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			}
 			return info
 		}, 12, ui.Regular, colors.Muted),
-		motion.Input{TestID: "studio-brief", Value: brief.Get, OnChange: brief.Set, LabelFunc: func() string { return locales.StudioBrief(cx) }, PlaceholderFunc: func() string { return locales.StudioBrief(cx) }},
+		motion.Input{TestID: "studio-brief", Value: brief, OnChange: func(v string) { draft().Set(v) }, LabelFunc: func() string { return locales.StudioBrief(cx) }, PlaceholderFunc: func() string { return locales.StudioBrief(cx) }},
 		core.View{Style: row, Children: []core.Node{
 			motion.Action{TestID: "studio-assign", Icon: lucide.Send, Busy: game.Busy.Get, TextFunc: func() string { return locales.StudioAssign(cx) }, OnPress: dispatch,
 				Disabled: func() bool {
-					return !game.Ready.Get() || candidate().Paused || strings.TrimSpace(brief.Get()) == "" || slices.ContainsFunc(scoped(), func(it protocol.BotItem) bool {
+					return !game.Ready.Get() || candidate().Paused || strings.TrimSpace(brief()) == "" || slices.ContainsFunc(scoped(), func(it protocol.BotItem) bool {
 						return it.Status == protocol.BotItemInProgress || it.Studio.ActiveID != ""
 					})
 				}},
@@ -762,7 +778,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 				app.NotifyError(err.Error())
 			}
 		}),
-		motion.Action{TestID: "studio-elevator", Size: ui.SizeSmall, Variant: ui.ButtonOutline, Icon: lucide.ArrowRight, Disabled: func() bool { return (floorIndex.Get() == 0 && xp() < 300) || brief.Get() != "" || game.Busy.Get() }, TextFunc: func() string {
+		motion.Action{TestID: "studio-elevator", Size: ui.SizeSmall, Variant: ui.ButtonOutline, Icon: lucide.ArrowRight, Disabled: func() bool { return (floorIndex.Get() == 0 && xp() < 300) || brief() != "" || game.Busy.Get() }, TextFunc: func() string {
 			if floorIndex.Get() == 1 {
 				return locales.StudioGround(cx)
 			}
@@ -775,7 +791,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			ws := house.GetUntracked().Products[next]
 			floorIndex.Set(next)
 			choseRoom = true
-			if it := latest(ws, ""); it.ID != "" {
+			if it := latest(ws); it.ID != "" {
 				show(it)
 			} else {
 				fresh("")
@@ -1088,6 +1104,17 @@ func studioCrews(items []protocol.BotItem, resting []protocol.Bot, project strin
 			}
 		}
 		crews[i] = c
+	}
+	// One lead presents at the executive desk. Other decisions keep their door markers and remain in the inbox.
+	for i := len(list) - 1; i >= 0; i-- {
+		it := list[i]
+		if it.Status != protocol.BotItemNeedsYou || it.Studio.Phase != "review" {
+			continue
+		}
+		if n := slices.IndexFunc(crews[:], func(c studio.Crew) bool { return c.Job == it.ID && c.Names[0] != "" }); n >= 0 {
+			crews[n].Reporting = true
+			break
+		}
 	}
 	return &crews
 }

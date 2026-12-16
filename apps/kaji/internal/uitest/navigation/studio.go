@@ -100,6 +100,61 @@ func StudioTeam(t *testing.T) {
 	}
 }
 
+// StudioFloors exercises the two product slots against a real local demo host.
+func StudioFloors(t *testing.T) {
+	opts := []nsgotest.Option{fixture.FocusingViews()}
+	if fixture.Headless() {
+		opts = append(opts, nsgotest.NoGPU())
+	}
+	app, d := fixture.StartTestApp(t, 1100, 760, opts...)
+	host := fixture.DialTestDaemon(t, d)
+	app.WaitFor("id:nav-studio", 6*time.Second)
+	app.Press("id:nav-studio")
+	app.WaitFor("id:studio-map", 6*time.Second)
+	commission := func(room, brief string) {
+		t.Helper()
+		app.Press("id:studio-map")
+		app.Press("id:studio-room-" + room)
+		app.WaitFor("id:studio-brief", 4*time.Second)
+		app.Type("id:studio-brief", brief)
+		app.WaitUntil(8*time.Second, func() bool { return app.Enabled("id:studio-assign") })
+		app.Press("id:studio-assign")
+		app.WaitFor("id:studio-accept", 20*time.Second)
+		app.Press("id:studio-accept")
+		app.WaitForGone("id:studio-accept", 5*time.Second)
+	}
+	commission("product", "Scope the calendar")
+	commission("engineering", "Build the calendar")
+	swap := func() {
+		t.Helper()
+		app.Press("id:studio-company")
+		app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:studio-elevator") })
+		app.Press("id:studio-elevator")
+		app.WaitForGone("id:studio-dialog", 3*time.Second)
+	}
+	swap()
+	app.WaitFor("id:studio-surface >> text:/Upper floor/", 4*time.Second)
+	commission("design", "Sketch the notebook")
+	swap()
+	app.Press("id:studio-interact")
+	app.WaitFor("id:studio-dialog >> text:/^Build the calendar$/", 4*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	items, err := host.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	floors := map[string]string{}
+	for _, it := range items {
+		if it.Studio != nil {
+			floors[it.Studio.Room] = it.WorkspaceID
+		}
+	}
+	if floors["product"] == "" || floors["product"] != floors["engineering"] || floors["design"] == "" || floors["design"] == floors["product"] {
+		t.Fatalf("wrong workspaces: %v", floors)
+	}
+}
+
 func StudioGame(t *testing.T) {
 	// The native suite renders the Kiln meshes. Exercise the same camera,
 	// picking, movement and orders without software-rasterizing every frame in CI.
@@ -226,6 +281,55 @@ func StudioGame(t *testing.T) {
 	app.Press("id:studio-talk")
 	app.WaitFor("id:agent-conversation", 6*time.Second)
 	app.WaitFor("id:agent-conversation >> text:/Test cases/", 6*time.Second)
+}
+
+// StudioDecisions checks the cross-product inbox and the three independent detail views.
+func StudioDecisions(t *testing.T) {
+	if !screens.StudioFixture() {
+		t.Skip("needs -tags kajistudiofixture")
+	}
+	opts := []nsgotest.Option{fixture.FocusingViews()}
+	if fixture.Headless() {
+		opts = append(opts, nsgotest.NoGPU())
+	}
+	app, _ := fixture.StartTestApp(t, 1440, 960, opts...)
+	app.WaitFor("id:nav-studio", 6*time.Second)
+	app.Press("id:nav-studio")
+	app.WaitFor("id:studio-floor", 6*time.Second)
+	app.Press("id:studio-map")
+	app.Press("id:studio-room-lobby")
+	app.Press("id:studio-close")
+	app.Key("-")
+	app.Advance(5700 * time.Millisecond)
+	app.Screenshot("decisions/overview")
+	app.Press("id:studio-company")
+	app.WaitFor("id:studio-pending-fixture-security", 5*time.Second)
+	app.Screenshot("decisions/company")
+	app.Press("id:studio-pending-fixture-security")
+	app.WaitFor("id:studio-dialog >> text:/Workspace unavailable/", 4*time.Second)
+	if app.Exists("id:studio-accept") {
+		t.Fatal("stopped assignments cannot be accepted")
+	}
+	app.Press("id:studio-retry")
+	app.WaitFor("id:studio-brief", 4*time.Second)
+	app.WaitUntil(4*time.Second, func() bool { return app.Find("id:studio-brief").Text == "Fixture security" })
+	app.Screenshot("decisions/stopped")
+	app.Press("id:studio-alerts")
+	app.Press("id:studio-pending-fixture-launch")
+	app.WaitFor("id:studio-accept", 4*time.Second)
+	if app.Find("id:studio-brief").Text != "" {
+		t.Fatal("security retry draft leaked into launch")
+	}
+	app.Press("id:studio-npc-1")
+	app.WaitFor("id:studio-back-dept", 4*time.Second)
+	if app.Exists("id:studio-brief") {
+		t.Fatal("employee view exposes unrelated assignment controls")
+	}
+	app.Press("id:studio-back-dept")
+	app.WaitFor("id:studio-brief", 4*time.Second)
+	app.Press("id:studio-alerts")
+	app.Press("id:studio-pending-fixture-security")
+	app.WaitUntil(4*time.Second, func() bool { return app.Find("id:studio-brief").Text == "Fixture security" })
 }
 
 // StudioOffice photographs the busy office floor for review. It needs the screenshot fixture (-tags kajistudiofixture), which fills every room with a fake assignment in a different phase and rests four bots in the lounge.
