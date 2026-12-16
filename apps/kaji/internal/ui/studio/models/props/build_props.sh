@@ -13,6 +13,7 @@ cad() {
 
 cad chair.cad.yaml chair.glb
 cad desk.cad.yaml desk.glb
+cad meridian.cad.yaml meridian.glb
 cad monitor.cad.yaml monitor.glb
 # desk_station(kind="dual"): two 0.52 x 0.32 screens; build.py drops the strip from the left one.
 cad monitor.cad.yaml monitor_dual.glb -param w=0.52 -param h=0.32

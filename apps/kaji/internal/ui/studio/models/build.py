@@ -50,7 +50,7 @@ def _room_walls(rid, hw, door):
 
 
 # Rows run along X for the shared and split benches, along Z for the spine and perimeter desks. Seat order stays back-left, back-right, front-left, front-right.
-_SPLIT = {"product", "launch"}
+_SPLIT = {"product", "launch", "engineering"}
 _SPINE = {"data", "design", "marketing"}
 _PERIMETER = {"support", "ops"}
 _ROW_Z = -0.3
@@ -251,7 +251,8 @@ def _layout():
             "carpet": carpet,
             "door": door,
             "doorway": [mid, 3.3],
-            "inside": [mid, 1.6],
+            # Stand in the clear aisle when inspecting the engineering pairs so the CEO does not cover a seated employee.
+            "inside": [0 if rid == "engineering" else mid, 1.6],
             # The 2D sign floats over the name plate on its totem beside the way in, clear of anyone standing just inside: left of it, or right of reception's.
             "sign": [round(door[1] + 0.95 if kind == "lobby" else door[0] - 0.8, 4), 0.75, 2.56],
             "lamp": [0, 2.6, -0.3],
@@ -1051,7 +1052,6 @@ def shield(x, y, z):
 _DESK_KIND = {
     "product": "single",
     "design": "tablet",
-    "engineering": "dual",
     "launch": "single",
     "data": "dual",
     "marketing": "single",
@@ -1118,6 +1118,18 @@ def _theme_floor(rid, corner):
         cabinet(corner[0])
 
 
+def _engineering_station(x, z, yaw, front):
+    # The packed workstation includes a seat at local z=-0.65. Only the front pair has armillaries, leaving the rear desks free for the build log.
+    if front:
+        _place("meridian", x, 0, z, ry=yaw)
+    else:
+        _place("meridian_log", x, 0, z, ry=yaw, source="meridian", drop=("pedestal", "brass", "meridian", "equator", "jewel"))
+        g = group(x, 0, z, ry=yaw)
+        for i, color in enumerate(("ink", "gold", "blue")):
+            part(color, 0.564, 0.74 + i * 0.04, 0.037, 0.20, 0.04, 0.25, ry=i * 0.16, parent=g)
+            part("snow", 0.564, 0.743 + i * 0.04, 0.037, 0.202, 0.022, 0.253, ry=i * 0.16, parent=g)
+
+
 def _desk_room(room):
     rid = room["id"]
     along_z = rid in _SPINE or rid in _PERIMETER
@@ -1128,6 +1140,9 @@ def _desk_room(room):
         yaw = seat["yaw"]
         # The exported layout rounds angles to four decimals. Snap cardinal headings to keep the monitor, keyboard and hands on the seat axis.
         yaw = round(yaw / (math.pi / 2)) * (math.pi / 2)
+        if rid == "engineering":
+            _engineering_station(x, z + reach * math.cos(yaw), yaw, z > _ROW_Z)
+            continue
         desk_station(x + reach * math.sin(yaw), z + reach * math.cos(yaw), yaw, _DESK_KIND[rid], high[0] - low[0], high[1] - low[1])
         chair(x, z, yaw)
 
@@ -1140,11 +1155,15 @@ def _desk_room(room):
             part("snow", px, 0.98, 0, 0.235, 0.22, 0.21, "cylinder", parent=g)
             for side in (-1, 1):
                 oval("leaf" if side > 0 else "moss", px + side * 0.062, 1.15, 0, 0.155, 0.245, 0.15, parent=g)
-        if rid in {"ops", "data", "engineering"}:
+        if rid in {"ops", "data"}:
             for i in range(7):
-                part("ice" if rid == "engineering" else "jade", -1.05 + i * 0.35, 1.05, 0, 0.24, 0.09 + 0.08 * ((i * 3) % 4), 0.055, parent=g)
+                part("jade", -1.05 + i * 0.35, 1.05, 0, 0.24, 0.09 + 0.08 * ((i * 3) % 4), 0.055, parent=g)
         return g
 
+    if rid == "engineering":
+        # The two opposing stations already have their own desk rails and status strips.
+        _theme(rid, room["half"][0])
+        return
     if rid in _SPLIT:
         for side in (-1, 1):
             divider(side * _PAIR_X, _ROW_Z, 1.54)

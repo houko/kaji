@@ -324,7 +324,7 @@ func TestOfficeSceneGlow(t *testing.T) {
 	}
 }
 
-// Every desk seat finds the one status strip on its monitor's back, and no screen face is mistaken for one.
+// Each desk has one status strip. A display or an armillary jewel must never count as one.
 func TestOfficeSceneStatusStrips(t *testing.T) {
 	_, scene := officeSceneFixture(t)
 	// Check the exported geometry, not just the seat count. A rotated monitor belongs in front of its operator.

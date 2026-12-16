@@ -445,7 +445,7 @@ var stripMint = vec{X: .3, Y: 1, Z: .25}
 
 const stripRest = .3
 
-// pulseStrips makes the status strip on the monitor backs of whoever is typing (building and active) pulse in step with their glances at the keys, the cue the 55° camera sees above the monitors. Every other strip keeps its colour; an empty room's were darkened with the rest of the room.
+// pulseStrips pulses each active typist's light in step with their glances at the keys. Idle strips retain the room's lighting.
 func (s *officeScene) pulseStrips(crews []Crew, t float32) {
 	for _, c := range crews {
 		seats := s.strips[c.Room]
@@ -641,10 +641,10 @@ func officeParts(scene *scenemodel.Built, visit func(d *scenemodel.Drawable, par
 	}
 }
 
-// stripTop separates a monitor's status strip from its screen by height. The strip is the head.strip part of props/monitor.cad.yaml, which _pack_prop in build.py keeps as its own mesh; on a 0.72 m desk it sits at about 0.81 m, while the lowest screen centre, the tablet variant's, is at about 0.94 m.
+// stripTop separates the keyboard light (0.73 m) and monitor strips (0.81 m) from screen centres (at least 0.94 m). The prop packer preserves each strip as a separate mesh.
 const stripTop = .9
 
-// statusStrips finds each desk's status strip, the screen-coloured bar on the monitor's back, by desk room and seat.
+// statusStrips groups the screen-coloured activity lights by room and seat.
 func statusStrips(scene *scenemodel.Built) map[string]*[4][]*scenemodel.Material {
 	strips := map[string]*[4][]*scenemodel.Material{}
 	officeParts(scene, func(d *scenemodel.Drawable, part int, material string) {
@@ -658,7 +658,7 @@ func statusStrips(scene *scenemodel.Built) map[string]*[4][]*scenemodel.Material
 			return
 		}
 		seat, best := -1, float32(math.MaxFloat32)
-		// Match each monitor to the nearest chair across all desk orientations.
+		// Match each strip to the nearest chair across all desk orientations.
 		for n, st := range r.Seats {
 			if d := (vec{X: at.X - r.Center[0] - st.Pos[0], Z: at.Z - r.Center[1] - st.Pos[1]}).Len(); d < best {
 				seat, best = n, d

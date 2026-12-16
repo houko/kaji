@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/game/pkg/input"
+	"github.com/nsgo-dev/game/pkg/scenemodel"
 )
 
 func officeWorld(room string) *world {
@@ -124,7 +125,7 @@ func TestOfficeCollision(t *testing.T) {
 
 // Split benches and perimeter desks must leave a continuous walkable lane for the CEO.
 func TestDepartmentAisles(t *testing.T) {
-	for _, id := range []string{"product", "launch", "support", "ops"} {
+	for _, id := range []string{"product", "launch", "support", "ops", "engineering"} {
 		r, _ := layoutRoom(id)
 		for step := -14; step <= 15; step++ {
 			if blocked(r.at([2]float32{0, float32(step) / 10})) {
@@ -243,6 +244,34 @@ func TestOfficeCloseup(t *testing.T) {
 	w.planner().floor = Floor{Room: "meeting", Office: true, Crews: &crews, Names: [4]string{"Orin", "Product"}}
 	if at, _, head := w.cast(0, w.planner().floor); head != seatedHead || at.Sub(m.at(m.Seats[0].Pos)).Len() > 1e-4 {
 		t.Fatalf("the meeting lead is framed at %v, head %.2f, not in their chair", at, head)
+	}
+}
+
+func TestEngineeringEntryAndTypingLights(t *testing.T) {
+	r, _ := layoutRoom("engineering")
+	if absf(r.Inside[0]) > .15 {
+		t.Errorf("CEO arrives behind a chair instead of in the aisle: %v", r.Inside)
+	}
+	// The light belongs on the upward-facing desk mat, between the keyboard and the monitor.
+	count := 0
+	officeParts(buildStudio(t), func(d *scenemodel.Drawable, _ int, material string) {
+		if d.Object != "room_engineering" || material != "screen" {
+			return
+		}
+		at := d.Node.WorldMatrix().TransformPoint(vec{})
+		if at.Y > stripTop {
+			return
+		}
+		for _, seat := range r.Seats {
+			local := frame{yaw: -seat.Yaw}.turn(at.Sub(r.at(seat.Pos)))
+			if absf(local.X) < .2 && local.Z > .55 && local.Z < .63 && local.Y > .72 && local.Y < .75 {
+				count++
+				return
+			}
+		}
+	})
+	if count != len(r.Seats) {
+		t.Errorf("engineering has %d exposed typing lights for %d seats", count, len(r.Seats))
 	}
 }
 
