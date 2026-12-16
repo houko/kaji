@@ -689,9 +689,9 @@ func TestStudioStaffSurvivesRestart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		service:=NewService(Deps{HomeDir: home, Store: db, Config: func() protocol.DaemonConfig { return protocol.DaemonConfig{DefaultProvider: "demo"} }})
- service.Start()
- return service, db
+		service := NewService(Deps{HomeDir: home, Store: db, Config: func() protocol.DaemonConfig { return protocol.DaemonConfig{DefaultProvider: "demo"} }})
+		service.Start()
+		return service, db
 	}
 	s, db := open()
 	hire := protocol.StudioEmployee{Room: "design", Name: "Ari", Skill: "Interaction design", Look: 19}
@@ -713,6 +713,25 @@ func TestStudioStaffSurvivesRestart(t *testing.T) {
 	staff, err := s.StudioStaff()
 	if err != nil || len(staff) != 1 || staff[0] != original {
 		t.Fatal(staff, err)
+	}
+	duplicate := original
+	duplicate.ID = "other"
+	extra := protocol.StudioEmployee{ID: "first", Room: "design", Seat: 2}
+	if err := db.SaveStudioEmployees([]protocol.StudioEmployee{extra, duplicate}); err == nil {
+		t.Fatal("overbooked hiring round")
+	}
+	if after, err := s.StudioStaff(); err != nil || len(after) != 1 || after[0] != original {
+		t.Fatal("partial hire persisted", after, err)
+	}
+	manager := protocol.StudioEmployee{ID: "lead", Room: "design", Name: "Manager"}
+	if err := db.SaveStudioEmployee(manager); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeleteBot(manager.ID); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := s.StudioStaff(); err != nil || len(after) != 1 || after[0] != original {
+		t.Fatal("manager seat not released", after, err)
 	}
 	moved := original
 	moved.Room = "engineering"

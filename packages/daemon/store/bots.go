@@ -184,6 +184,7 @@ func (s *Store) DeleteBot(id string) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, stmt := range []string{
+		`DELETE FROM studio_employees WHERE id = ? AND seat = 0`,
 		`DELETE FROM bot_items WHERE bot_id = ?`,
 		`DELETE FROM bot_suggestions WHERE bot_id = ?`,
 		`DELETE FROM bot_access_rules WHERE bot_id = ?`,
@@ -674,12 +675,29 @@ func (s *Store) StudioStaff() ([]protocol.StudioEmployee, error) {
 }
 
 func (s *Store) SaveStudioEmployee(employee protocol.StudioEmployee) error {
-	raw, err := json.Marshal(employee)
-	if err != nil {
-		return err
+	return s.SaveStudioEmployees([]protocol.StudioEmployee{employee})
+}
+
+// SaveStudioEmployees commits a recruitment round as a single unit, even when departments share a hiring plan.
+func (s *Store) SaveStudioEmployees(staff []protocol.StudioEmployee) error {
+	if len(staff) == 0 {
+		return nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err = s.db.Exec("INSERT INTO studio_employees(id,room,seat,data) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET room=excluded.room, seat=excluded.seat, data=excluded.data", employee.ID, employee.Room, employee.Seat, raw)
-	return err
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, employee := range staff {
+		raw, err := json.Marshal(employee)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec("INSERT INTO studio_employees(id,room,seat,data) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET room=excluded.room, seat=excluded.seat, data=excluded.data", employee.ID, employee.Room, employee.Seat, raw); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

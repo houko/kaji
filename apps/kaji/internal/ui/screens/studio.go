@@ -281,6 +281,17 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			}
 			return protocol.Bot{ID: id, Name: name, Paused: true}
 		}
+		if lead.Get() == "demo" {
+			for _, p := range game.Staff.Get() {
+				if p.Room == currentRoom().id && p.Seat == 0 {
+					for _, b := range app.Bots.Bots.Get() {
+						if b.ID == p.ID && b.Provider == "demo" {
+							return b
+						}
+					}
+				}
+			}
+		}
 		b := protocol.Bot{Name: currentRoom().name, Provider: "demo", Model: "kaji-fast"}
 		if lead.Get() == "new" {
 			cfg := app.Home.Config.Get()
@@ -1559,7 +1570,7 @@ func officeStaffFloor(base *[12]studio.Crew, staff []protocol.StudioEmployee, al
 		}
 	}
 	var job protocol.BotItem
-	for _, it := range scoped {
+	for _, it := range officeQueue(scoped) {
 		if it.Studio.Delivery && it.Status != protocol.BotItemClosed && len(it.Studio.Steps) > 0 {
 			job = it
 			break

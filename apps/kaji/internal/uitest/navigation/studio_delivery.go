@@ -104,7 +104,7 @@ func StudioDelivery(t *testing.T) {
 	wait := func(id string) protocol.BotItem {
 		t.Helper()
 		for ctx.Err() == nil {
-			items, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{BotID: b.ID})
+			items, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -155,6 +155,25 @@ func StudioDelivery(t *testing.T) {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+	second, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Other Lead", Provider: provider.ID()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	concurrent := protocol.StudioOrder{BotID: second.ID, Room: "engineering", Brief: "Second calendar", Seats: 2, ContinueFrom: item.ID}
+	if _, err := cl.StudioOrder(ctx, concurrent); err == nil {
+		t.Fatal("second manager entered a busy workspace")
+	}
+	concurrent.ContinueFrom = ""
+	other, err := cl.StudioOrder(ctx, concurrent)
+	if err != nil || other.WorkspaceID == item.WorkspaceID {
+		t.Fatal("independent commission blocked", err)
+	}
+	if done := wait(other.ID); done.Summary != "Verified Tiny Calendar" {
+		t.Fatal("independent team did not finish during the first assignment", done)
+	}
+	if a, err := cl.GetAgent(ctx, item.AgentID); err != nil || a.Status != protocol.AgentStatusRunning {
+		t.Fatal("first assignment was interrupted", err)
 	}
 	if err := cl.AbortAgent(ctx, item.AgentID); err != nil {
 		t.Fatal(err)

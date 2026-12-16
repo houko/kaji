@@ -303,3 +303,41 @@ func TestOfficeRosterAfterRetry(t *testing.T) {
 		t.Fatal("building the roster changed the original failure")
 	}
 }
+
+func TestStudioDepartmentAttendance(t *testing.T) {
+	it := studioItem("a", "product", protocol.BotItemInProgress, "building", "h1-a", 1)
+	m := it.Studio
+	m.Delivery = true
+	m.Steps = []protocol.StudioStep{{Room: "meeting", AgentID: "h1-a"}}
+	m.Hires = m.Hires[:1]
+	m.Hires[0].EmployeeID, m.Hires[0].Department = "ada", "design"
+	staff := []protocol.StudioEmployee{{ID: it.BotID, Name: "Ken", Room: "product"}, {ID: "ada", Name: "Ada", Room: "design", Seat: 2, Look: 7}}
+	items := []protocol.BotItem{it}
+	check := func(scoped []protocol.BotItem, want string, seat int) {
+		t.Helper()
+		floor := officeStaffFloor(studioCrews(scoped, nil, "", roomTitle), staff, items, scoped)
+		found := 0
+		for _, c := range floor {
+			for n, id := range c.Employees {
+				if id != "ada" {
+					continue
+				}
+				found++
+				if c.Room != want || n != seat || c.Names[n] != "Ada" || c.Looks[n] != 8 || (len(scoped) > 0 && c.Active != n) {
+					t.Fatalf("incorrect employee placement: %+v", c)
+				}
+			}
+		}
+		if (want == "" && found != 0) || (want != "" && found != 1) {
+			t.Fatalf("expected %q, found %d copies", want, found)
+		}
+	}
+	check(items, "meeting", 1)
+	m.Steps[0].Room = "design"
+	check(items, "design", 2)
+	check(nil, "", 0)
+	items[0].Status = protocol.BotItemClosed
+	check(nil, "design", 2)
+	staff[1].OffDuty = true
+	check(nil, "", 0)
+}

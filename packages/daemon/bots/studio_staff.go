@@ -86,17 +86,10 @@ func (s *Service) Employ(e protocol.StudioEmployee) (protocol.StudioEmployee, er
 }
 
 // The first manager becomes the department head. A visiting manager retains their home department.
-func (s *Service) registerLead(b protocol.Bot, room string) error {
-	staff, err := s.StudioStaff()
-	if err != nil {
-		return err
-	}
+func (s *Service) registerLead(b protocol.Bot, room string, staff []protocol.StudioEmployee) error {
 	occupied := false
 	for _, p := range staff {
 		if p.ID == b.ID {
-			if p.OffDuty {
-				return errors.New("manager is off duty")
-			}
 			return nil
 		}
 		occupied = occupied || p.Room == room && p.Seat == 0
@@ -105,7 +98,7 @@ func (s *Service) registerLead(b protocol.Bot, room string) error {
 		return nil
 	}
 	now := time.Now().UTC()
-	return s.deps.Store.SaveStudioEmployee(protocol.StudioEmployee{ID: b.ID, Room: room, Name: b.Name, Skill: room, Look: len(staff) % 24, HiredAt: now, UpdatedAt: now})
+	return s.deps.Store.SaveStudioEmployee(protocol.StudioEmployee{ID: b.ID, Room: room, Name: b.Name, Skill: room, Look: len(staff) * 7 % 24, HiredAt: now, UpdatedAt: now})
 }
 
 // Bind planned roles to on-duty specialists, recruiting only vacant seats. A job title may change without replacing the person.
@@ -129,6 +122,7 @@ func (r *studioRun) staffTeam() error {
 			}
 		}
 	}
+	prior := len(staff)
 	for i := range r.item.Studio.Hires {
 		h := &r.item.Studio.Hires[i]
 		room := r.item.Studio.Room
@@ -161,14 +155,32 @@ func (r *studioRun) staffTeam() error {
 				return fmt.Errorf("%s has no available specialists", room)
 			}
 			now := time.Now().UTC()
-			candidate = protocol.StudioEmployee{ID: "employee-" + uuid.NewString(), Name: h.Role, Skill: h.Role, Room: room, Seat: seat, Look: len(staff) % 24, HiredAt: now, UpdatedAt: now}
-			if err := s.deps.Store.SaveStudioEmployee(candidate); err != nil {
-				return err
-			}
+			candidate = protocol.StudioEmployee{ID: "employee-" + uuid.NewString(), Name: specialistName(staff), Skill: h.Role, Room: room, Seat: seat, Look: len(staff) * 7 % 24, HiredAt: now, UpdatedAt: now}
 			staff = append(staff, candidate)
 		}
 		h.EmployeeID, h.Name, h.Skill, h.Department = candidate.ID, candidate.Name, candidate.Skill, room
 		busy[candidate.ID] = true
 	}
+	if err := s.deps.Store.SaveStudioEmployees(staff[prior:]); err != nil {
+		return err
+	}
 	return r.save()
+}
+
+// Assign a persistent name independently of the role on the first brief.
+func specialistName(staff []protocol.StudioEmployee) string {
+	names := [...]string{"Ren", "Nora", "Ivo", "Mina", "Emi", "Leon", "Sora", "Mae", "Rin", "Kai", "Jun", "Theo", "Rui", "Ena", "Faye", "Nico", "Rio", "Noel", "Aya", "Arlo", "Hana", "Rei", "Kei", "Yuna", "Jin", "Elle", "Finn", "Mei", "Lio", "Naomi", "Haru", "Aoi", "Ellis", "Zoe", "Lou", "Mio"}
+	for _, name := range names {
+		found := false
+		for _, e := range staff {
+			if strings.EqualFold(e.Name, name) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return name
+		}
+	}
+	return fmt.Sprintf("Crew %d", len(staff)+1)
 }

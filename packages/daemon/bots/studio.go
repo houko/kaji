@@ -88,6 +88,15 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 	if b.Paused {
 		return empty, errors.New("resume the bot before assigning work")
 	}
+	staff, err := s.StudioStaff()
+	if err != nil {
+		return empty, err
+	}
+	for _, p := range staff {
+		if p.ID == b.ID && p.OffDuty {
+			return empty, errors.New("manager is off duty")
+		}
+	}
 	memory, err := ReadMemorySnapshot(b.ID, b.Dir)
 	if err != nil {
 		return empty, err
@@ -172,7 +181,7 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 		}
 		ws = created.Workspace
 	}
-	if err := s.registerLead(b, req.Room); err != nil {
+	if err := s.registerLead(b, req.Room, staff); err != nil {
 		return empty, err
 	}
 	item := protocol.BotItem{ID: "studio-" + uuid.NewString(), BotID: b.ID, WorkspaceID: ws.ID, Title: req.Brief, Status: protocol.BotItemInProgress, Source: "studio",
