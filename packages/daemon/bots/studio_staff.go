@@ -98,7 +98,7 @@ func (s *Service) registerLead(b protocol.Bot, room string, staff []protocol.Stu
 		return nil
 	}
 	now := time.Now().UTC()
-	return s.deps.Store.SaveStudioEmployee(protocol.StudioEmployee{ID: b.ID, Room: room, Name: b.Name, Skill: room, Look: len(staff) * 7 % 24, HiredAt: now, UpdatedAt: now})
+	return s.deps.Store.SaveStudioEmployee(protocol.StudioEmployee{ID: b.ID, Room: room, Name: b.Name, Skill: room, Look: protocol.DefaultStudioLeadLook(room, b.Name), HiredAt: now, UpdatedAt: now})
 }
 
 // Bind planned roles to on-duty specialists, recruiting only vacant seats. A job title may change without replacing the person.
@@ -155,7 +155,7 @@ func (r *studioRun) staffTeam() error {
 				return fmt.Errorf("%s has no available specialists", room)
 			}
 			now := time.Now().UTC()
-			candidate = protocol.StudioEmployee{ID: "employee-" + uuid.NewString(), Name: specialistName(staff), Skill: h.Role, Room: room, Seat: seat, Look: len(staff) * 7 % 24, HiredAt: now, UpdatedAt: now}
+			candidate = protocol.StudioEmployee{ID: "employee-" + uuid.NewString(), Name: specialistName(staff), Skill: h.Role, Room: room, Seat: seat, Look: protocol.DefaultStudioHireLook(room, staff), HiredAt: now, UpdatedAt: now}
 			staff = append(staff, candidate)
 		}
 		h.EmployeeID, h.Name, h.Skill, h.Department = candidate.ID, candidate.Name, candidate.Skill, room

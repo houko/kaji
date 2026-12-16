@@ -292,8 +292,27 @@ func StudioGame(t *testing.T) {
 	app.Press("id:studio-assign")
 	app.WaitFor("id:studio-npc-2", 15*time.Second)
 	app.WaitFor("id:studio-accept", 15*time.Second)
+	rosterCtx, stopRead := context.WithTimeout(context.Background(), 5*time.Second)
+	staff, readErr := cl.StudioStaff(rosterCtx)
+	stopRead()
+	if readErr != nil || len(staff) != 3 {
+		t.Fatalf("first assignment roster: %v (%v)", staff, readErr)
+	}
+	faces := map[int]string{}
+	for _, employee := range staff {
+		if employee.Seat == 0 && (employee.Name != "Ken" || employee.Look != protocol.DefaultStudioLeadLook("engineering", "Ken")) {
+			t.Fatalf("lead no longer matches preview: %+v", employee)
+		}
+		if other := faces[employee.Look%6]; other != "" {
+			t.Fatalf("auto-hired team shares a face: %s and %s", other, employee.Name)
+		}
+		faces[employee.Look%6] = employee.Name
+	}
+	app.Press("id:studio-npc-0")
+	app.Advance(1200 * time.Millisecond)
+	app.Screenshot("studio/lead-review")
 	app.Press("id:studio-close")
-	// The lead that needs the CEO stands up, walks to the door and raises a hand before the bubble goes up (rise 0.4 s, about a second of walking, 0.3 s to settle).
+	// Let the lead walk to the executive desk before checking the rest of the team.
 	app.Advance(2500 * time.Millisecond)
 	app.Screenshot("studio/team")
 	// The overview includes the staffed reception, lounge and current team.

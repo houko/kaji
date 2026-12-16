@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"fmt"
+	"hash/fnv"
 	"strings"
 	"time"
 )
@@ -38,6 +39,48 @@ type StudioEmployee struct {
 	OffDuty   bool      `json:"offDuty,omitempty"`
 	HiredAt   time.Time `json:"hiredAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// DefaultStudioLeadLook returns the zero-based look used before a manager has a saved profile. The low digit in base six identifies the face. A department selects the initial office outfit.
+func DefaultStudioLeadLook(room, name string) int {
+	face := -1
+	for n, model := range [...]string{"Mira", "Ken", "Luna", "Scout", "Pilot", "Maker"} {
+		if strings.EqualFold(strings.TrimSpace(name), model) {
+			face = n
+			break
+		}
+	}
+	if face < 0 {
+		h := fnv.New32a()
+		h.Write([]byte(name))
+		face = int(h.Sum32() % 6)
+	}
+	switch room {
+	case "support", "ops", "design":
+		return 12 + face
+	case "launch", "marketing", "data":
+		return 18 + face
+	default:
+		return 6 + face
+	}
+}
+
+// DefaultStudioHireLook keeps the rotating outfit but avoids faces already assigned in this room. Explicit wardrobe choices always take precedence.
+func DefaultStudioHireLook(room string, staff []StudioEmployee) int {
+	var used [6]bool
+	for _, p := range staff {
+		if p.Room == room && p.Look >= 0 {
+			used[p.Look%len(used)] = true
+		}
+	}
+	start := len(staff) * 7 % 24
+	for i := range used {
+		face := (start + i) % len(used)
+		if !used[face] {
+			return start - start%len(used) + face
+		}
+	}
+	return start
 }
 
 type StudioStep struct {

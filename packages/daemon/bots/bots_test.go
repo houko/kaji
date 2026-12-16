@@ -745,3 +745,33 @@ func TestStudioStaffSurvivesRestart(t *testing.T) {
 		t.Fatalf("vacated seat still occupied: %v", err)
 	}
 }
+
+func TestStudioLeadInitialLook(t *testing.T) {
+	home := t.TempDir()
+	db, err := store.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := NewService(Deps{HomeDir: home, Store: db, Config: func() protocol.DaemonConfig { return protocol.DaemonConfig{DefaultProvider: "demo"} }})
+	s.Start()
+	defer s.Close()
+	b := protocol.Bot{ID: "first-lead", Name: "Ken"}
+	if err := s.registerLead(b, "engineering", nil); err != nil {
+		t.Fatal(err)
+	}
+	roster, err := s.StudioStaff()
+	if err != nil || len(roster) != 1 || roster[0].Look != 7 {
+		t.Fatalf("Ken preview changed on first assignment: %+v %v", roster, err)
+	}
+	roster[0].Look = 21
+	if err := db.SaveStudioEmployee(roster[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.registerLead(b, "design", roster); err != nil {
+		t.Fatal(err)
+	}
+	if staff, err := s.StudioStaff(); err != nil || len(staff) != 1 || staff[0].Look != 21 || staff[0].Room != "engineering" {
+		t.Fatal(staff, err)
+	}
+}

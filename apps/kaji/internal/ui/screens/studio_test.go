@@ -341,3 +341,38 @@ func TestStudioDepartmentAttendance(t *testing.T) {
 	staff[1].OffDuty = true
 	check(nil, "", 0)
 }
+
+func TestOfficeLeadBeforeRosterRefresh(t *testing.T) {
+	it := studioItem("new-lead", "engineering", protocol.BotItemInProgress, "planning", "", 1)
+	it.Studio.Lead = "Ken"
+	items := []protocol.BotItem{it}
+	base := studioCrews(items, nil, "", roomTitle)
+	if c := crewByRoom(t, base, "engineering"); c.Looks[0] != 8 {
+		t.Fatalf("missing preview while loading roster: %v", c.Looks)
+	}
+	staff := []protocol.StudioEmployee{{ID: it.BotID, Name: "Ken", Room: "engineering", Look: 21}}
+	if c := crewByRoom(t, officeStaffFloor(base, staff, items, items), "engineering"); c.Looks[0] != 22 {
+		t.Fatalf("saved style lost: %v", c.Looks)
+	}
+}
+
+func TestOfficePreviewDoesNotHireOrChangeFaces(t *testing.T) {
+	empty := studioCrews(nil, nil, "", roomTitle)
+	original := *empty
+	for i, r := range rooms {
+		if !r.assignable() {
+			continue
+		}
+		f := studio.Floor{Room: r.id, Crews: empty}
+		previewOfficeLead(&f, i, r.name)
+		it := studioItem("first", r.id, protocol.BotItemInProgress, "planning", "", 1)
+		it.Studio.Lead = r.name
+		c := crewByRoom(t, studioCrews([]protocol.BotItem{it}, nil, "", roomTitle), r.id)
+		if f.Names[0] != r.name || f.Crews[i].Headcount() != 0 || f.Crews[i].Looks[0] != c.Looks[0] || c.Looks[0] < 1 || c.Looks[0] > 24 {
+			t.Errorf("%s preview %+v first assignment %+v", r.id, f.Crews[i], c)
+		}
+		if *empty != original {
+			t.Fatal("preview mutated the live roster")
+		}
+	}
+}

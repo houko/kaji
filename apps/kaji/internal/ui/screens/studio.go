@@ -363,7 +363,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			}
 		}
 		if c.Headcount() == 0 && currentRoom().assignable() && current().ID == "" && candidate().ID == "" {
-			f.Names[0] = candidate().Name
+			previewOfficeLead(&f, room.Get(), candidate().Name)
 		}
 		return f
 	}).Get
@@ -1040,7 +1040,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			if !currentRoom().assignable() {
 				id = "product"
 			}
-			openFile(protocol.StudioEmployee{Room: id, Look: len(game.Staff.Get()) % 24})
+			openFile(protocol.StudioEmployee{Room: id, Look: protocol.DefaultStudioHireLook(id, game.Staff.Get())})
 		}))
 		for _, p := range game.Staff.Get() {
 			links = append(links, small("studio-person-"+p.ID, lucide.Bot, func() string {
@@ -1369,7 +1369,7 @@ func studioCrews(items []protocol.BotItem, resting []protocol.Bot, project strin
 			seatCrew(&c, it)
 			for n, id := range c.Employees {
 				if id != "" && owner[id] != r.id {
-					c.Names[n], c.Keys[n], c.Employees[n] = "", "", ""
+					c.Names[n], c.Keys[n], c.Employees[n], c.Looks[n] = "", "", "", 0
 					if c.Active == n {
 						c.Active = -1
 					}
@@ -1392,6 +1392,13 @@ func studioCrews(items []protocol.BotItem, resting []protocol.Bot, project strin
 	return &crews
 }
 
+// A preview has no employee ID and does not count as a hire. Keep its look in the floor snapshot without mutating the published roster.
+func previewOfficeLead(f *studio.Floor, index int, name string) {
+	rooms := *f.Crews
+	rooms[index].Looks[0] = protocol.DefaultStudioLeadLook(f.Room, name) + 1
+	f.Names[0], f.Crews = name, &rooms
+}
+
 // Accepted teams stay at their desks. Failures remain actionable even when no agent started.
 func seatCrew(c *studio.Crew, it protocol.BotItem) {
 	m := it.Studio
@@ -1400,6 +1407,7 @@ func seatCrew(c *studio.Crew, it protocol.BotItem) {
 	}
 	c.Job = it.ID
 	c.Names[0], c.Keys[0] = m.Lead, it.BotID
+	c.Looks[0] = protocol.DefaultStudioLeadLook(m.Room, m.Lead) + 1
 	c.Employees[0] = it.BotID
 	if m.ActiveID != "" && m.ActiveID == it.AgentID {
 		c.Active = 0
@@ -1561,7 +1569,7 @@ func officeAttendance(crews *[12]studio.Crew, off map[string]string) *[12]studio
 		}
 		for n, id := range c.Employees {
 			if off[id] == c.Job {
-				c.Names[n], c.Keys[n], c.Employees[n] = "", "", ""
+				c.Names[n], c.Keys[n], c.Employees[n], c.Looks[n] = "", "", "", 0
 			}
 		}
 	}
@@ -1613,7 +1621,7 @@ func officeStaffFloor(base *[12]studio.Crew, staff []protocol.StudioEmployee, al
 			}
 			home := c.Phase == "idle" || c.Phase == "rest"
 			if home || p.OffDuty || busyElsewhere[id] || (c.Job == job.ID && job.ID != "" && seat > 0) {
-				c.Names[seat], c.Employees[seat], c.Keys[seat] = "", "", ""
+				c.Names[seat], c.Employees[seat], c.Keys[seat], c.Looks[seat] = "", "", "", 0
 				if c.Active == seat {
 					c.Active = -1
 				}
