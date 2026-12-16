@@ -493,7 +493,7 @@ func StudioOffice(t *testing.T) {
 	visit("engineering")
 	app.Screenshot("office/engineering")
 	// Half a glance later (pose.go typingGlance) the active typist's head has moved from the screen to the keys.
-	app.Advance(420 * time.Millisecond)
+	app.Advance(1390 * time.Millisecond)
 	app.Screenshot("office/engineering-typing")
 	// Seen from the windows the room's back wall and boards are cut away.
 	turn()
@@ -520,6 +520,13 @@ func StudioOffice(t *testing.T) {
 	app.Press("id:studio-npc-3")
 	app.Advance(2 * time.Second)
 	app.Screenshot("office/closeup")
+	app.Advance(460 * time.Millisecond)
+	app.Screenshot("office/portrait-3")
+	for _, seat := range []string{"0", "1", "2"} {
+		app.Press("id:studio-npc-" + seat)
+		app.Advance(1300 * time.Millisecond)
+		app.Screenshot("office/portrait-" + seat)
+	}
 }
 
 // Returning from settings used to retain the outgoing page over the inbox and automatically open the first task.

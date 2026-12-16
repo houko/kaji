@@ -253,7 +253,7 @@ def portrait(h, name, rows, uv):
         return (
             width * t,
             lerp(rows[i - 1][8][1], rows[i][8][1]),
-            middle + (edge - middle) * abs(t) ** 2.8 + depth,
+            middle + (edge - middle) * abs(t) ** 2.8 + depth + .006 * math.exp(-((t/.14)**2 + ((y-175)/10)**2)),
         )
 
     def curve(t):
@@ -475,12 +475,13 @@ def head(name):
     rng = random.Random(name)
     for s in (-1, 1):
         h.gem(skin, 0.101 * s, 1.665, 0.039, 0.018, 0.034, 0.019)
-        h.gem(gold, 0.112 * s, 1.615, 0.06, 0.009, 0.034, 0.009)
-        h.gem(jewel, 0.112 * s, 1.596, 0.06, 0.006, 0.013, 0.008)
+        h.gem(gold, 0.108 * s, 1.639, 0.06, 0.006, 0.009, 0.006)
+        h.gem(jewel, 0.108 * s, 1.632, 0.06, 0.005, 0.006, 0.005)
         # Swept fringe. Short, asymmetric tips stop above the eye line.
         for j in range(5):
             t = (j + 0.3) / 5
             x = s * (0.013 + 0.108 * t)
+            parting = {"mira": -.035, "luna": .045, "maker": -.049, "ken": .033, "ceo": -.02}.get(name, .016)
             end = 1.751 - 0.078 * t**4 + rng.uniform(-0.008, 0.016)
             if name in ("mira", "luna", "pilot"):
                 x += s * 0.026
@@ -490,11 +491,11 @@ def head(name):
             h.braid(
                 light if j % 3 else shadow,
                 [
-                    (0.027, 1.841, 0.006, 0.032, 0.026),
-                    (0.027 + x * 0.22, 1.85, 0.037, 0.043, 0.021),
-                    (x * 0.6, 1.824, 0.078, 0.034, 0.016),
-                    (x, 1.783, 0.136 - 0.058 * t * t, 0.022, 0.013),
-                    (x + s * 0.026, end, 0.141 - 0.064 * t * t, 0.0004),
+                    (parting, 1.841, 0.006, 0.032, 0.026),
+                    (parting + x * 0.22, 1.85, 0.037, 0.043, 0.021),
+                    (x * 0.64 + parting * .65, 1.824, 0.078, 0.034, 0.016),
+                    (x + parting * .33, 1.783, 0.136 - 0.058 * t * t, 0.022, 0.013),
+                    (x + s * 0.018 - parting * .39, end, 0.141 - 0.064 * t * t, 0.0004),
                 ],
                 8,
             )
@@ -507,8 +508,8 @@ def head(name):
                     (x, 1.74, 0.059, 0.023, 0.037),
                     (x + s * 0.008, 1.636, 0.062, 0.011, 0.02),
                     (
-                        x + s * 0.036,
-                        1.49 + j * 0.06 if long else 1.61 + j * 0.013,
+                        x + s * 0.009,
+                        1.534 + j * 0.049 if long else 1.61 + j * 0.013,
                         0.094,
                         0.0004,
                     ),
@@ -536,10 +537,10 @@ def head(name):
     for i in range(25):
         a = math.pi / 2 + i * math.pi / 24
         x, z = math.sin(a), math.cos(a)
-        reach = rng.uniform(0.03, 0.105)
+        reach = rng.uniform(0.012, 0.047)
         end = 1.587 + rng.uniform(-0.064, 0.088)
         if long and name != "scout":
-            end = 1.03 + rng.uniform(-0.14, 0.3)
+            end = (1.235 if name == "luna" else 1.37) + rng.uniform(-0.036, 0.086)
         length = 1.6 - end
         locks.braid(
             light if i % 4 else shadow,
@@ -555,21 +556,21 @@ def head(name):
                     + length * 0.13
                     + (0.05 * math.sin(a * 3) if name == "luna" else 0),
                     1.63 - length * 0.6,
-                    z * 0.125 - length * 0.33,
+                    z * 0.125 - length * 0.23,
                     0.022,
                     0.014,
                 ),
                 (
                     (0.118 + reach * 0.51) * x + length * 0.29,
                     1.611 - length * 0.82,
-                    z * 0.148 - length * 0.475,
+                    z * 0.148 - length * 0.29,
                     0.013,
                     0.009,
                 ),
                 (
-                    (0.111 + reach) * x + length * 0.38,
+                    (0.111 + reach) * x + length * 0.14,
                     end,
-                    z * 0.154 - length * 0.51,
+                    z * 0.154 - length * 0.27,
                     0.0004,
                 ),
             ],
@@ -586,7 +587,7 @@ def head(name):
                     (0.126 * x, 1.796, 0.146 * z, 0.035, 0.023),
                     (0.151 * x, 1.747, 0.16 * z, 0.024, 0.013),
                     (
-                        0.166 * x - 0.042,
+                        0.14 * x - 0.018,
                         1.69 + 0.054 * math.sin(i * 2),
                         0.181 * z,
                         0.0004,
@@ -601,9 +602,9 @@ def head(name):
                 light if i % 3 else shadow,
                 [
                     (0, 1.82, -0.091, 0.018),
-                    (0.04 * math.sin(a), 1.93, -0.14, 0.033),
-                    (0.12 * math.sin(a), 1.856, -0.23, 0.032),
-                    (0.18 * math.sin(a), 1.714 + 0.064 * math.cos(a), -0.32, 0.0004),
+                    (0.04 * math.sin(a), 1.887, -0.14, 0.033),
+                    (0.076 * math.sin(a), 1.84, -0.21, 0.032),
+                    (0.085 * math.sin(a), 1.676 + 0.04 * math.cos(a), -0.23, 0.0004),
                 ],
             )
     if name == "scout":
@@ -614,11 +615,11 @@ def head(name):
                 [
                     (0, 1.807, -0.098, 0.03),
                     (0.05 * math.sin(a), 1.823, -0.213, 0.05),
-                    (0.07 * math.sin(a), 1.577, -0.309, 0.039),
-                    (0.135, 1.18 + 0.1 * math.sin(a), -0.42, 0.001),
+                    (0.086 * math.sin(a), 1.59, -0.214, 0.039),
+                    (0.143, 1.374 + 0.05 * math.sin(a), -0.237, 0.001),
                 ],
             )
-    if name in ("maker", "pilot"):
+    if name == "pilot":
         h.rings(
             ink,
             [
@@ -643,7 +644,6 @@ def head(name):
             ],
         )
 
-
     if name == "ceo":
         return
     # One articulated head supports four workplace silhouettes. The accessories follow the head through typing, greeting and walking.
@@ -651,440 +651,415 @@ def head(name):
     audio = Piece("studioHeadphones", h.pivot, h)
     bun = Piece("pinnedHair", h.pivot, h)
     for side in (-1, 1):
-        specs.seam(ink, [(side * 0.045 + 0.037 * math.cos(a * math.tau / 24), 1.695 + 0.029 * math.sin(a * math.tau / 24), 0.134) for a in range(25)], 0.003)
-        specs.seam(gold, [(side * 0.081, 1.698, 0.134), (side * 0.117, 1.711, 0.015)], 0.003)
-        audio.gem(ink, side * 0.154, 1.687, 0, 0.048, 0.082, 0.068, 14)
-        audio.gem(jewel, side * 0.189, 1.687, 0, 0.017, 0.045, 0.045, 12)
-        bun.gem(light, side * 0.112, 1.85, -0.127, 0.087, 0.084, 0.074, 14)
-        bun.gem(gold, side * 0.162, 1.838, -0.066, 0.027, 0.03, 0.022)
-    specs.seam(ink, [(-0.011, 1.704, 0.134), (0.011, 1.704, 0.134)], 0.003)
-    audio.seam(ink, [(0.173 * math.cos(i * math.pi / 22), 1.697 + 0.246 * math.sin(i * math.pi / 22), -0.014) for i in range(23)], 0.014)
-    audio.seam(ink, [(-0.165, 1.67, 0.028), (-0.124, 1.61, 0.138), (-0.039, 1.61, 0.151)], 0.006)
-    for style, fabric in enumerate(("214c56", "623751", "244473")):
-        jacket = Piece("officeJacket" + str(style))
-        jacket.rings(fabric, [(0, 1.025, 0, 0.226, 0.172), (0, 1.2, 0, 0.201, 0.152), (0, 1.34, 0, 0.22, 0.185), (0, 1.425, 0, 0.235, 0.16), (0, 1.52, 0, 0.104, 0.113)])
-        for side in (-1, 1):
-            collar = [(side * 0.092, 1.492, 0.104), (side * 0.064, 1.425, 0.161)]
-            if name == "ken":
-                # Both lapels end underneath the pointed scarf.
-                collar = [(side * 0.034, 1.386, 0.17), (side * 0.019, 1.345, 0.188)]
-            jacket.seam(linen, [*collar, (0, 1.307, 0.189)], 0.009)
-        jacket.gem(gold, 0, 1.293, 0.19, 0.016, 0.02, 0.006)
-        jacket.gem(linen, -0.104, 1.358, 0.168, 0.051, 0.03, 0.006, 4)
-        if name == "ken":
-            jacket.rings("e4a34d", [(0, 1.467, 0, 0.158, 0.142), (0, 1.5, 0, 0.153, 0.142), (0, 1.531, 0, 0.113, 0.118)])
-            folds = [
-                [(-0.149, 1.508, 0.073), (-0.078, 1.487, 0.151), (-0.03, 1.482, 0.171), (0.067, 1.497, 0.159), (0.135, 1.511, 0.094)],
-                [(-0.125, 1.454, 0.136), (-0.068, 1.439, 0.172), (-0.026, 1.427, 0.19), (0.05, 1.445, 0.18), (0.118, 1.467, 0.148)],
-                [(-0.035, 1.365, 0.20), (-0.024, 1.355, 0.203), (-0.014, 1.343, 0.206), (0.001, 1.358, 0.202), (0.016, 1.37, 0.199)],
-            ]
-            jacket.grid("efb253", folds[:2], flip=True)
-            jacket.grid("d58931", folds[1:], flip=True)
-            jacket.seam("a45c27", folds[1], 0.002)
-            jacket.gem(gleam, 0.059, 1.464, 0.175, 0.017, 0.023, 0.009, 4)
-            jacket.gem(jewel, 0.059, 1.464, 0.181, 0.011, 0.016, 0.008, 4)
-
-
-def coat(name):
-    _, _, cloth, accent, jewel, *_ = cast[name]
-    slender = name in ("mira", "luna", "pilot", "scout")
-    silk, trim = {
-        "mira": (0, 1),
-        "ken": (2, 5),
-        "luna": (0, 4),
-        "ceo": (2, 3),
-        "scout": (3, 5),
-        "maker": (1, 2),
-        "pilot": (2, 1),
-    }[name]
-    shoulder = 0.166 if slender else 0.208
-    waist = 0.111 if slender else 0.136
-    hem, span, depth = (0.762, 0.263, 0.181) if slender else (0.915, 0.202, 0.128)
-    if name == "luna":
-        # End the bodice at the belt so it cannot poke through the pleats.
-        hem, span, depth = 1.052, 0.13, 0.097
-    shawl = name in ("mira", "luna", "ken")
-    t = Piece("coat")
-    t.rings(skin, [(0, 1.427, 0, 0.067, 0.064), (0, 1.62, 0, 0.049, 0.057)])
-    t.rings(
-        ink,
-        [
-            (0, 0.82, 0, 0.154, 0.09),
-            (0, 0.92, 0, 0.167, 0.105),
-            (0, 1.085, 0, waist, 0.092),
-        ],
-    )
-    t.rings(
-        cloth,
-        [
-            (0, hem, 0, span, depth),
-            (0, 1.072, 0, waist, 0.091)
-            if name == "luna"
-            else (0, 0.964, 0, 0.207 if slender else 0.189, 0.151 if slender else 0.12),
-            (0, 1.106, 0, waist, 0.087),
-            (0, 1.21, 0.003, waist + 0.024, 0.106),
-            (0, 1.32, 0.016, shoulder - 0.018, 0.127),
-            (0, 1.424, 0, shoulder, 0.114),
-            (0, 1.471, 0, 0.134, 0.092),
-            (0, 1.51, 0, 0.07, 0.067),
-        ],
-    )
-    t.rings(
-        accent,
-        [
-            (0, 1.427, 0, 0.133, 0.106),
-            (0, 1.54, 0, 0.103, 0.089),
-            (0, 1.548, 0, 0.061, 0.071),
-        ],
-    )
-    # A folded shoulder mantle with a pointed front for the guides. Ken wears a high wrapped scarf.
-    if shawl:
-        wrap = Piece("dressShawl")
-        rows = []
-        for f in (0, 0.23, 0.54, 0.86, 1):
-            row = []
-            for j in range(49):
-                a = j * math.tau / 48
-                front = max(0, math.cos(a))
-                drape = 0.205 if name == "luna" else 0.156
-                if name == "ken":
-                    drape = 0.125 + 0.055 * math.sin(a + 0.67)
-                x = (0.09 + (shoulder + 0.045) * math.sin(f * 1.52)) * math.sin(a)
-                y = 1.524 - f * (drape + 0.073 * front**6) + 0.007 * math.cos(6 * a) * f
-                z = (0.098 + 0.085 * math.sin(f * 1.52)) * math.cos(a)
-                row.append((x, y, z))
-            rows.append(row)
-        wrap.grid(accent, rows[:-1], flip=True)
-        border = [
-            [silk_uv(trim, abs((i % 12) / 6 - 1), v) for i in range(49)]
-            for v in (0.19, 0)
-        ]
-        wrap.grid("silk.jpg", rows[-2:], flip=True, uv=border)
-        wrap.seam(gold, rows[-1], 0.006)
-        wrap.seam(gleam, rows[-2], 0.0025)
-        if name == "ken":
-            for i in range(3):
-                wrap.braid(
-                    "e2a146" if i != 1 else "bc6525",
-                    [
-                        (-0.177, 1.502, -0.05, 0.028),
-                        (-0.13, 1.477 + i * 0.024, 0.107, 0.035),
-                        (0.036, 1.451 + i * 0.032, 0.145, 0.033),
-                        (0.153, 1.494 + i * 0.019, 0.067, 0.033),
-                        (0.12, 1.51, -0.07, 0.021),
-                    ],
-                    8,
-                )
-        if name == "luna":
-            # A fluted overskirt with a separate inset silk hem.
-            pleats, atlas = [], []
-            for f in (0, 0.35, 0.64, 0.9, 1):
-                row, coords = [], []
-                for i in range(65):
-                    a = i * math.tau / 64
-                    wave = math.cos(16 * a)
-                    radius = 0.134 + 0.238 * math.sin(1.54 * f) + 0.018 * wave * f
-                    y = 1.052 - f * (0.61 - 0.163 * math.cos(a) + 0.012 * wave)
-                    row.append((radius * math.sin(a), y, radius * 0.79 * math.cos(a)))
-                    coords.append(silk_uv(trim, abs((i % 32) / 16 - 1), 1 - f))
-                pleats.append(row)
-                atlas.append(coords)
-            t.grid(accent, pleats[:3], flip=True)
-            t.grid("silk.jpg", pleats[2:], flip=True, uv=atlas[2:])
-            t.grid(
-                ink, [[(x * 0.992, y, z * 0.992) for x, y, z in row] for row in pleats]
-            )
-            t.seam(gold, pleats[-1], 0.007)
-    for y, w, d, c in [
-        (1.532, 0.108, 0.097, gold),
-        (1.072, waist + 0.018, 0.1, leather),
-        (1.094, waist + 0.012, 0.097, gold),
-        (1.046, waist + 0.026, 0.103, gold),
-        (hem + 0.011, span + 0.003, depth + 0.001, gold),
-    ]:
-        dy = 0.024 if c == leather else 0.006
-        t.rings(c, [(0, y - dy, 0, w, d), (0, y + dy, 0, w, d)])
-    for s, tag in [(-1, "L"), (1, "R")]:
-        t.seam(
-            gold,
-            [
-                (0.02 * s, 1.475, 0.115),
-                (0.055 * s, 1.32, 0.137),
-                (0.019 * s, 1.106, 0.103),
-                (0.8 * span * s, hem + 0.015, 0.62 * depth),
-            ],
-        )
-        # Under a shawl the lapel starts inside the shawl's collar, so its top cannot poke through it.
-        t.braid(
-            accent,
-            [
-                (0.085 * s, 1.476, 0.068, 0.028, 0.018)
-                if shawl
-                else (0.118 * s, 1.481, 0.079, 0.05, 0.029),
-                (0.073 * s, 1.34, 0.138, 0.038, 0.022),
-                (0.0, 1.154, 0.105, 0.001),
-            ],
-        )
-        arm = Piece("arm" + tag, (s * shoulder, 1.417, 0))
-        x = s * shoulder
-        arm.rings(
-            cloth,
-            [
-                (x, 1.477, 0, 0.015, 0.042),
-                (x, 1.406, 0, 0.085, 0.086),
-                (x + 0.036 * s, 1.313, 0, 0.068, 0.071),
-                (x + 0.054 * s, 1.147, 0, 0.065, 0.067),
-                (x + 0.065 * s, 1.115, 0.009, 0.052, 0.062),
-            ],
-        )
-        if not shawl:
-            arm.rings(
-                accent,
-                [
-                    (x, 1.498, 0, 0.014, 0.033),
-                    (x, 1.459, 0, 0.082, 0.107),
-                    (x, 1.372, 0, 0.108, 0.116),
-                ],
-            )
-            arm.rings(gold, [(x, 1.361, 0, 0.108, 0.117), (x, 1.379, 0, 0.11, 0.117)])
-            arm.gem(gold, x, 1.394, 0.116, 0.026, 0.06, 0.008)
-            arm.gem(jewel, x, 1.393, 0.124, 0.015, 0.033, 0.006)
-        arm.rings(
-            gold,
-            [
-                (x + 0.047 * s, 1.261, 0, 0.069, 0.073),
-                (x + 0.046 * s, 1.27, 0, 0.069, 0.074),
-            ],
-        )
-        arm.gem(accent, x + 0.045 * s, 1.262, 0.074, 0.017, 0.038, 0.007)
-        fore = Piece("cuff" + tag, (x + 0.054 * s, 1.156, 0), arm)
-        x += s * 0.069
-        fore.rings(
+        specs.seam(
             ink,
             [
-                (x, 1.148, 0.009, 0.043, 0.048),
-                (x, 1.11, 0.019, 0.049, 0.05),
-                (x + 0.011 * s, 0.928, 0.049, 0.043, 0.044),
-                (x + 0.011 * s, 0.9, 0.052, 0.046, 0.05),
+                (
+                    side * 0.045 + 0.037 * math.cos(a * math.tau / 24),
+                    1.695 + 0.029 * math.sin(a * math.tau / 24),
+                    0.134,
+                )
+                for a in range(25)
             ],
+            0.003,
         )
-        fore.rings(
-            cloth,
+        specs.seam(gold, [(side * 0.081, 1.698, 0.134), (side * 0.117, 1.711, 0.015)], 0.003)
+        audio.rings(
+            "344454",
             [
-                (x - 0.015 * s, 1.2, 0, 0.048, 0.051),
-                (x - 0.01 * s, 1.154, 0.004, 0.071, 0.074),
-                (x, 1.02, 0.038, 0.083, 0.084),
+                (side * 0.152, 1.625, 0, 0.018, 0.022),
+                (side * 0.152, 1.64, 0, 0.031, 0.047),
+                (side * 0.152, 1.69, 0, 0.035, 0.055),
+                (side * 0.152, 1.74, 0, 0.029, 0.044),
+                (side * 0.152, 1.748, 0, 0.013, 0.02),
             ],
         )
-        fore.rings(
-            gold, [(x, 1.012, 0.039, 0.084, 0.086), (x, 1.031, 0.036, 0.084, 0.086)]
-        )
-        fore.rings(
-            leather,
+        audio.seam(
+            "adc2c5",
             [
-                (x + 0.011 * s, 0.938, 0.053, 0.037, 0.048),
-                (x + 0.01 * s, 0.858, 0.069, 0.038, 0.055),
-                (x, 0.778, 0.092, 0.023, 0.035),
-                (x, 0.77, 0.1, 0.001, 0.001),
+                (side * 0.184, 1.686 + 0.027 * math.cos(i * math.pi / 12), 0.027 * math.sin(i * math.pi / 12))
+                for i in range(25)
+            ],
+            0.0025,
+        )
+        bun.rings(
+            light,
+            [
+                (side * 0.073, 1.776, -0.108, 0.018, 0.018),
+                (side * 0.073, 1.8, -0.12, 0.056, 0.058),
+                (side * 0.073, 1.84, -0.128, 0.063, 0.061),
+                (side * 0.073, 1.879, -0.125, 0.045, 0.046),
+                (side * 0.073, 1.896, -0.118, 0.003, 0.003),
             ],
         )
+        bun.seam(gold, [(side * 0.127, 1.823, -0.091), (side * 0.121, 1.845, -0.083)], 0.004)
+    specs.seam(ink, [(-0.011, 1.704, 0.134), (0.011, 1.704, 0.134)], 0.003)
+    audio.seam(
+        ink,
+        [
+            (0.158 * math.cos(i * math.pi / 22), 1.697 + 0.213 * math.sin(i * math.pi / 22), -0.014)
+            for i in range(23)
+        ],
+        0.009,
+    )
+    audio.seam(ink, [(-0.165, 1.67, 0.028), (-0.124, 1.61, 0.138), (-0.039, 1.61, 0.151)], 0.003)
+
+
+# Tailored layers share the same body block. The base shirt never needs to hide an earlier costume.
+def coat(name):
+    palette = {
+        # Suit, lining, shirt, neckwear, trousers.
+        "ceo": ("273447", "465771", "fff9ee", "277d7a", "252d40"),
+        "mira": ("9c4751", "c77369", "fff4df", "3b5162", "493441"),
+        "ken": ("344667", "52698c", "f8f5ed", "b06b36", "2c3449"),
+        "luna": ("62547c", "9186ac", "faf3ff", "3a686e", "383347"),
+        "pilot": ("315964", "527881", "eef4f3", "913f53", "26394b"),
+        "scout": ("386459", "638475", "fff4de", "b56c42", "303f41"),
+        "maker": ("765043", "a3755b", "fcf1dc", "345067", "3a3541"),
+    }
+    cloth, facing, shirt, tie, pants = palette[name]
+    slim = name in ("luna", "mira", "scout", "pilot")
+    shoulder = {
+        "scout": 0.168,
+        "mira": 0.174,
+        "luna": 0.165,
+        "pilot": 0.18,
+        "ken": 0.193,
+        "maker": 0.20,
+        "ceo": 0.203,
+    }[name]
+    casual = name in ("scout", "maker", "ken", "pilot")
+    rolled = name in ("scout", "maker")
+    sleeve = shirt if name == "scout" else cloth
+    if name == "ken":
+        shirt = "b4c6d2"
+    elif name == "pilot":
+        shirt = "263544"
+    brass, sole, shoe = "c6a373", "272433", "513b39" if name in ("maker", "scout", "mira") else "313344"
+    t = Piece("coat")
+    t.rings(skin, [(0, 1.435, 0, 0.064, 0.062), (0, 1.55, 0.004, 0.053, 0.055), (0, 1.625, 0, 0.049, 0.057)])
+    t.rings(pants, [(0, 0.885, 0, 0.123, 0.072), (0, 0.956, 0, 0.168, 0.098), (0, 1.074, 0, 0.138, 0.093)])
+    t.rings(
+        shirt,
+        [
+            (0, 1.01, 0, 0.14, 0.091),
+            (0, 1.2, 0, 0.134, 0.094),
+            (0, 1.34, 0, 0.164, 0.112),
+            (0, 1.432, 0, shoulder, 0.095),
+            (0, 1.48, 0, 0.081, 0.074),
+            (0, 1.516, 0, 0.071, 0.067),
+            (0, 1.521, 0, 0.056, 0.056),
+        ],
+        24,
+    )
+    if name in ("ken", "maker"):
+        t.rings(shoe, [(0, 1.042, 0, 0.156, 0.102), (0, 1.079, 0, 0.15, 0.102), (0, 1.082, 0, 0.14, 0.095)], 24)
+        t.grid(brass, [[(-0.027, y, 0.104), (0.027, y, 0.104)] for y in (1.048, 1.072)])
+        for y, z in ((1.14, 0.098), (1.23, 0.102), (1.31, 0.111), (1.395, 0.108)):
+            t.gem(facing, 0, y, z, 0.0045, 0.0045, 0.0045, 8)
+    # The fronts open into a V. Each lapel follows the actual chest contour.
+    for style in range(1 if name == "ceo" else 4):
+        shell, lapel = [(cloth, facing), ("435e65", "62818a"), ("75495c", "9b6576"), ("405577", "647da2")][
+            style
+        ]
+        jacket = Piece("dressPin" if style == 0 else "officeJacket" + str(style - 1))
+        opening = [0.04, 0.25, 0.39, 0.12][style]
+        hem = {"maker": 0.965, "scout": 1.046, "luna": 0.976, "pilot": 1.034, "ken": 1.018}.get(name, 1.002)
+        if name == "maker":
+            opening = 0.31
+        if name == "pilot":
+            opening = 0.0
+        layers = [
+            (hem if style != 2 else 1.055, 0.182, 0.119, 0.06),
+            (1.071, 0.169, 0.11, 0.0),
+            (1.175, 0.149 if slim else 0.157, 0.108, opening * 0.26),
+            (1.246, 0.164, 0.117, opening),
+            (1.352, shoulder + 0.002, 0.13, 0.36 + opening),
+            (1.435, shoulder + 0.015, 0.116, 0.43 + opening),
+            (1.467, shoulder - 0.023, 0.101, 0.55),
+            (1.49, 0.082, 0.077, 0.72),
+            (1.50, 0.064, 0.065, 0.92),
+        ]
+        if name in ("ken", "pilot", "maker"):
+            # Work jackets have an open placket, a raised collar and a straighter cut.
+            gap = {"ken": 0.38, "pilot": 0.04, "maker": 0.5}[name]
+            layers = [
+                (y, max(w, 0.177) if y < 1.35 else w, d, gap if y < 1.465 else gap + 0.18)
+                for y, w, d, a in layers
+            ]
+        elif name == "luna":
+            layers = [(y, w * (1.1 if y < 1.07 else 0.98), d, a) for y, w, d, a in layers]
+
+        def surface(y, width, depth, a):
+            return width * math.sin(a), y, depth * math.cos(a)
+
+        jacket.grid(
+            shell,
+            [[surface(y, w, d, a + (math.tau - 2 * a) * j / 32) for j in range(33)] for y, w, d, a in layers],
+        )
+        for side in (-1, 1):
+            rows = []
+            for (y, w, d, a), breadth in zip(layers[2:], (0.012, 0.18, 0.36, 0.44, 0.28, 0.34, 0.16)):
+                rows.append(
+                    [
+                        surface(y, w + 0.004, d + 0.005, side * (a + (0.054 if casual else breadth) * j / 4))
+                        for j in range(5)
+                    ]
+                )
+            jacket.grid(lapel, rows, flip=side < 0)
+            jacket.seam(lapel, [(side * 0.062, 1.12, 0.104), (side * 0.121, 1.133, 0.08)], 0.003)
+        if name == "ceo":
+            for side in (-1, 1):
+                for y in (1.07, 1.145, 1.22):
+                    jacket.gem(brass, side * 0.052, y, 0.107, 0.008, 0.008, 0.004, 10)
+        elif name == "luna":
+            jacket.rings("44395e", [(0, 1.089, 0, 0.174, 0.114), (0, 1.131, 0, 0.169, 0.114)], 32)
+            jacket.gem(brass, -0.056, 1.11, 0.11, 0.02, 0.018, 0.006, 8)
+        elif name == "scout":
+            jacket.rings(lapel, [(0, 1.034, 0, 0.181, 0.12), (0, 1.076, 0, 0.175, 0.116)], 32)
+        elif name in ("ken", "maker", "pilot"):
+            for side in (-1, 1):
+                jacket.seam(
+                    lapel,
+                    [(side * w * math.sin(a), y, d * math.cos(a) + 0.003) for y, w, d, a in layers],
+                    0.004,
+                )
+            if name == "pilot":
+                jacket.rings(
+                    shell,
+                    [(0, 1.448, 0, 0.114, 0.101), (0, 1.518, 0, 0.095, 0.085), (0, 1.525, 0, 0.075, 0.071)],
+                    24,
+                )
+                jacket.rings(lapel, [(0, 1.016, 0, 0.176, 0.117), (0, 1.066, 0, 0.18, 0.122)], 24)
+            else:
+                # A patch pocket with a pen on the chore coat.
+                jacket.grid(
+                    lapel, [[(0.086, y, d), (0.154, y, d - 0.027)] for y, d in [(1.252, 0.108), (1.344, 0.122)]]
+                )
+                jacket.seam(brass, [(0.103, 1.312, 0.119), (0.103, 1.377, 0.118)], 0.006)
+        else:
+            for y in (1.076, 1.151):
+                jacket.gem(brass, 0, y, 0.111, 0.008, 0.008, 0.003, 10)
+        if style == 1 or name == "ceo":
+            jacket.seam(shirt, [(-0.144, 1.325, 0.086), (-0.102, 1.323, 0.117)], 0.006)
+    if name in ("mira", "luna"):
+        scarf = Piece("dressShawl")
+        scarf.rings(
+            tie, [(0, 1.454, 0, 0.094, 0.086), (0, 1.469, 0, 0.1, 0.087), (0, 1.488, 0, 0.087, 0.08)], 24
+        )
+        for s in (-1, 1):
+            scarf.braid(
+                tie,
+                [
+                    (0, 1.471, 0.086, 0.018),
+                    (0.032 * s, 1.435, 0.117, 0.025, 0.009),
+                    (0.042 * s, 1.373 + 0.032 * s, 0.136, 0.012, 0.003),
+                ],
+                8,
+            )
+        scarf.gem(brass, 0, 1.46, 0.105, 0.014, 0.014, 0.006)
+    elif name == "ceo":
+        t.braid(
+            tie,
+            [
+                (0, 1.478, 0.082, 0.015),
+                (0, 1.453, 0.102, 0.021, 0.008),
+                (0, 1.43, 0.111, 0.012, 0.007),
+                (0, 1.348, 0.12, 0.019, 0.005),
+                (0, 1.246, 0.109, 0.021, 0.004),
+                (0, 1.228, 0.104, 0.003),
+            ],
+            10,
+        )
+    for s, tag in [(-1, "L"), (1, "R")]:
+        if name not in ("ken", "pilot"):
+            t.braid(
+                shirt,
+                [
+                    (s * 0.053, 1.501, 0.05, 0.018),
+                    (s * 0.04, 1.463, 0.084, 0.023, 0.01),
+                    (s * 0.033, 1.419, 0.114, 0.002),
+                ],
+                8,
+            )
+        # The elbow and wrist are separate, with a small overlap at the bend.
+        x = s * shoulder
+        arm = Piece("arm" + tag, (x, 1.417, 0))
+        elbow = x + s * 0.028
+        arm.rings(
+            sleeve,
+            [
+                (x - 0.034 * s, 1.467, 0, 0.003, 0.006),
+                (x - 0.024 * s, 1.46, 0, 0.045, 0.064),
+                (x - 0.006 * s, 1.444, 0, 0.058, 0.073),
+                (x + 0.005 * s, 1.42, 0, 0.063, 0.077),
+                (x + 0.019 * s, 1.343, 0, 0.062, 0.068),
+                (elbow, 1.225, 0, 0.05, 0.058),
+                (elbow, 1.176, 0, 0.056, 0.059),
+                (elbow, 1.128, 0, 0.045, 0.045),
+                (elbow, 1.113, 0, 0.001, 0.002),
+            ],
+        )
+        fore = Piece("cuff" + tag, (elbow, 1.156, 0), arm)
+        if rolled:
+            fore.rings(
+                skin,
+                [
+                    (elbow, 1.11, 0.018, 0.047, 0.053),
+                    (elbow, 1.035, 0.026, 0.04, 0.044),
+                    (elbow, 0.919, 0.056, 0.032, 0.029),
+                ],
+            )
+            fore.rings(
+                sleeve,
+                [
+                    (elbow, 1.202, 0, 0.019, 0.025),
+                    (elbow, 1.164, 0, 0.056, 0.062),
+                    (elbow, 1.111, 0.012, 0.059, 0.062),
+                ],
+            )
+            fore.rings(
+                "dbe3da" if name == "scout" else facing,
+                [
+                    (elbow, 1.135, 0.01, 0.062, 0.065),
+                    (elbow, 1.082, 0.017, 0.062, 0.064),
+                    (elbow, 1.078, 0.017, 0.044, 0.046),
+                ],
+            )
+            if s == -1:
+                fore.rings(shoe, [(elbow, 0.93, 0.051, 0.036, 0.037), (elbow, 0.958, 0.048, 0.037, 0.04)])
+                fore.gem(brass, elbow - 0.033, 0.945, 0.054, 0.009, 0.02, 0.019, 12)
+        else:
+            fore.rings(
+                sleeve,
+                [
+                    (elbow, 1.204, 0, 0.018, 0.022),
+                    (elbow, 1.17, 0, 0.051, 0.055),
+                    (elbow, 1.125, 0.008, 0.057, 0.065),
+                    (elbow, 1.045, 0.024, 0.05, 0.057),
+                    (elbow, 0.956, 0.046, 0.043, 0.049),
+                    (elbow, 0.95, 0.046, 0.032, 0.038),
+                ],
+            )
+            fore.rings(
+                shirt,
+                [
+                    (elbow, 0.969, 0.044, 0.039, 0.045),
+                    (elbow, 0.925, 0.054, 0.038, 0.042),
+                    (elbow, 0.921, 0.054, 0.03, 0.033),
+                ],
+            )
+            fore.gem(brass, elbow + s * 0.038, 0.938, 0.054, 0.005, 0.006, 0.006)
+        # Hands rest palm down over the keys when the forearm rotates forward.
+        fore.rings(
+            skin,
+            [
+                (elbow, 0.94, 0.052, 0.032, 0.031),
+                (elbow, 0.904, 0.057, 0.031, 0.023),
+                (elbow, 0.865, 0.068, 0.044, 0.024),
+                (elbow, 0.836, 0.074, 0.043, 0.019),
+                (elbow, 0.825, 0.074, 0.036, 0.01),
+            ],
+        )
+        for i, length in enumerate((0.065, 0.076, 0.07, 0.054)):
+            fx = elbow + s * (i - 1.5) * 0.0205
+            fore.braid(
+                skin,
+                [
+                    (fx, 0.85, 0.073, 0.011),
+                    (fx, 0.818, 0.078, 0.0105),
+                    (fx, 0.839 - length, 0.072, 0.008),
+                    (fx, 0.835 - length, 0.069, 0.004),
+                ],
+                8,
+            )
         fore.braid(
-            leather,
+            skin,
             [
-                (x, 0.898, 0.093, 0.022),
-                (x - 0.011 * s, 0.852, 0.137, 0.017),
-                (x - 0.015 * s, 0.825, 0.139, 0.004),
+                (elbow - s * 0.019, 0.89, 0.059, 0.016),
+                (elbow - s * 0.049, 0.861, 0.068, 0.015),
+                (elbow - s * 0.057, 0.832, 0.071, 0.012),
+                (elbow - s * 0.054, 0.823, 0.073, 0.006),
+            ],
+            8,
+        )
+        # Short side vents and the back yoke follow the existing cloth joints.
+        vent = Piece("sash" + tag, (s * 0.159, 1.092, -0.008))
+        vent.braid(
+            facing,
+            [
+                (s * 0.163, 1.088, -0.009, 0.005),
+                (s * 0.177, 1.023, -0.008, 0.008),
+                (s * 0.181, 1.002, -0.008, 0.003),
             ],
         )
-        fore.gem(gold, x + s * 0.041, 0.866, 0.071, 0.008, 0.024, 0.017)
         x = s * 0.094
         leg = Piece("leg" + tag, (x, 0.948, 0))
         leg.rings(
-            ink,
+            pants,
             [
-                (x, 0.994, 0, 0.084, 0.095),
-                (x, 0.859, 0, 0.095, 0.099),
-                (x, 0.633, 0.012, 0.067, 0.071),
-                (x, 0.522, 0.019, 0.056, 0.054),
-                (x, 0.478, 0.015, 0.043, 0.043),
+                (x, 1.012, 0, 0.052, 0.061),
+                (x, 0.965, 0, 0.085, 0.091),
+                (x, 0.86, 0, 0.089, 0.092),
+                (x, 0.682, 0.012, 0.073, 0.08),
+                (x, 0.545, 0.019, 0.065, 0.068),
+                (x, 0.486, 0.015, 0.055, 0.056),
+                (x, 0.465, 0.015, 0.006, 0.009),
             ],
-        )
-        leg.rings(
-            accent, [(x, 0.656, 0.012, 0.074, 0.076), (x, 0.702, 0.012, 0.078, 0.081)]
         )
         boot = Piece("boot" + tag, (x, 0.514, 0.019), leg)
         boot.rings(
-            leather,
+            pants,
             [
-                (x, 0.55, 0.013, 0.062, 0.063),
-                (x, 0.422, -0.003, 0.065, 0.077),
-                (x, 0.326, -0.014, 0.062, 0.079),
-                (x, 0.124, 0, 0.043, 0.054),
-                (x, 0.064, 0.01, 0.048, 0.069),
+                (x, 0.571, 0.014, 0.023, 0.025),
+                (x, 0.538, 0.014, 0.064, 0.068),
+                (x, 0.47, 0.007, 0.065, 0.067),
+                (x, 0.354, -0.009, 0.061, 0.071),
+                (x, 0.185, 0, 0.054, 0.06),
+                (x, 0.133, 0.006, 0.059, 0.068),
+                (x, 0.115, 0.005, 0.055, 0.061),
             ],
         )
-        boot.rings(
-            gold, [(x, 0.536, 0.014, 0.067, 0.069), (x, 0.551, 0.014, 0.068, 0.069)]
-        )
-        boot.gem(gold, x, 0.483, 0.082, 0.021, 0.068, 0.01)
-        boot.rings(
-            ink,
+        foot = Piece("shoe" + tag, (x, 0.10, 0), boot)
+        foot.rings(
+            shoe,
             [
-                (x, 0.004, 0.058, 0.058, 0.128),
-                (x, 0.033, 0.059, 0.064, 0.137),
-                (x, 0.074, 0.07, 0.064, 0.139),
-                (x, 0.117, 0.025, 0.046, 0.068),
-                (x, 0.156, 0, 0.039, 0.05),
+                (x, 0.026, 0.056, 0.061, 0.134),
+                (x, 0.064, 0.058, 0.06, 0.129),
+                (x, 0.083, 0.05, 0.056, 0.115),
+                (x, 0.111, 0.021, 0.049, 0.078),
+                (x, 0.143, 0, 0.044, 0.055),
             ],
+            20,
         )
-        boot.rings(
-            gold, [(x, 0.035, 0.061, 0.065, 0.139), (x, 0.044, 0.061, 0.065, 0.139)]
+        foot.rings(
+            sole,
+            [
+                (x, 0.004, 0.056, 0.057, 0.128),
+                (x, 0.011, 0.056, 0.063, 0.136),
+                (x, 0.032, 0.056, 0.063, 0.136),
+                (x, 0.036, 0.056, 0.06, 0.131),
+            ],
+            20,
         )
-        t.gem(gold, s * 0.023, 1.072, 0.109, 0.028, 0.036, 0.01)
-        for i in range(4):
-            y = 1.32 - 0.055 * i
-            t.gem(gold, 0.029 * s, y, 0.162 - 0.012 * i, 0.007, 0.01, 0.008)
-        if name == "luna":
-            t.seam(gold, [pleats[i][(s * 6) % 64] for i in range(5)])
-        elif slender:
-            t.seam(
-                gold,
+        for j in range(3):
+            foot.seam(
+                "92867b",
                 [
-                    (0.005 * s, 0.793, 0.182),
-                    (0.106 * s, 0.837, 0.151),
-                    (0.166 * s, 0.901, 0.101),
-                    (0.188 * s, 0.966, 0.065),
+                    (x - 0.03, 0.088 + j * 0.007, 0.138 - j * 0.016),
+                    (x + 0.03, 0.088 + j * 0.007, 0.138 - j * 0.016),
                 ],
-                0.005,
+                0.002,
             )
-            t.gem(gold, 0.084 * s, 0.906, 0.151, 0.021, 0.052, 0.01)
-            t.gem(jewel, 0.084 * s, 0.906, 0.159, 0.011, 0.029, 0.006)
-        else:
-            t.seam(
-                gold,
-                [
-                    (s * 0.055, 1.062, 0.104),
-                    (s * 0.108, 0.968, 0.1),
-                    (s * 0.143, 0.924, 0.092),
-                ],
-            )
-            t.gem(jewel, s * 0.107, 0.964, 0.107, 0.012, 0.024, 0.007)
-        capelet = Piece("sash" + tag, (0, 1.076, 0))
-        length = {"ken": 0.48, "luna": 0.77, "scout": 0.54, "maker": 0.61}.get(name, 1)
-        capelet.braid(
-            accent,
-            [
-                (0.111 * s, 1.077, 0.056, 0.021),
-                (0.196 * s, 1.004, 0.092, 0.033, 0.012),
-                (0.238 * s, 1.004 - 0.147 * length, 0.092, 0.041, 0.012),
-                (0.285 * s, 1.004 - 0.381 * length, 0.03, 0.049, 0.012),
-                (0.325 * s, 1.004 - 0.548 * length, -0.042, 0.002),
-            ],
-        )
-        capelet.gem(gold, 0.285 * s, 1.004 - 0.381 * length, 0.044, 0.018, 0.04, 0.006)
-    # The brooch rays stay faceted like the gems, under the auto-smooth angle their pentagonal sections would fall below.
-    pin = Piece("dressPin")
-    start = len(pin.faces)
-    for i in range(8):
-        a = math.tau * i / 8
-        pin.braid(
-            gold,
-            [
-                (0, 1.405, 0.174, 0.009),
-                (0.034 * math.cos(a), 1.405 + 0.034 * math.sin(a), 0.194, 0.009),
-                (0.065 * math.cos(a), 1.405 + 0.065 * math.sin(a), 0.189, 0.001),
-            ],
-        )
-    pin.flat.update(range(start, len(pin.faces)))
-    pin.gem(gold, 0, 1.405, 0.162, 0.048, 0.06, 0.038)
-    pin.gem(jewel, 0, 1.405, 0.187, 0.029, 0.039, 0.023)
-    pin.gem(gleam, -0.012, 1.42, 0.21, 0.007, 0.013, 0.004)
-    cape = Piece("mantle", (0, 1.46, -0.087))
-    # Panelled silk with an asymmetric split hem and narrow gold binding.
-    for s in [-1, 1]:
-        rows = []
-        for i in range(17):
-            f = i / 16
-            row = []
-            for j in range(13):
-                u = j / 12
-                spread = 0.245 + f * 0.11 + 0.056 * math.sin(6 * f)
-                x = s * (spread * u + 0.122 * f * f) + f * f * 0.133
-                y = (
-                    1.477
-                    - f
-                    * (
-                        1.09
-                        + 0.122 * s
-                        - 0.22 * abs(u - 0.34)
-                        + 0.067 * math.sin(u * 7)
-                    )
-                    - 0.047 * u
-                )
-                z = (
-                    -0.128
-                    - 0.39 * f * f
-                    - 0.06 * f
-                    + 0.03 * math.cos(10 * u + 3 * f) * f
-                    + 0.054 * u * u
-                )
-                row.append((x, y, z))
-            rows.append(row)
-        atlas = [
-            [silk_uv(trim if s == 1 else silk, j / 12, 1 - i / 16) for j in range(13)]
-            for i in range(17)
-        ]
-        for k, c in enumerate(["silk.jpg", ink]):
-            cape.grid(
-                c,
-                [[(x, y, z + 0.005 * k) for x, y, z in row] for row in rows],
-                flip=(s == 1) == bool(k),
-                uv=atlas if not k else None,
-            )
-        for k in (0, 11, 12):
-            cape.seam(
-                gold,
-                [(r[k][0], r[k][1], r[k][2] - 0.005) for r in rows],
-                0.004 if k != 12 else 0.009,
-            )
-        cape.seam(gold, rows[-1], 0.008)
-        cape.seam(gold, rows[-2], 0.003)
-        for i in (7, 12, 15):
-            x, y, z = rows[i][4]
-            cape.gem(gold, x, y, z - 0.007, 0.023, 0.057, 0.008)
-            cape.gem(jewel, x, y, z - 0.014, 0.012, 0.032, 0.007)
-        cape.seam(
-            gold, [(0, 1.373, -0.16), (s * 0.114, 1.203, -0.184), (0, 1.038, -0.229)]
-        )
-        cape.seam(
-            gleam,
-            [(0, 1.333, -0.164), (s * 0.077, 1.208, -0.19), (0, 1.094, -0.221)],
-            0.003,
-        )
-        for i in range(6):
-            cape.gem(
-                gold,
-                s * (0.123 + i * 0.01),
-                1.309 - i * 0.026,
-                -0.19,
-                0.012,
-                0.021,
-                0.007,
-            )
-    cape.gem(gold, 0, 1.214, -0.203, 0.042, 0.125, 0.016)
-    cape.gem(gleam, 0, 1.214, -0.203, 0.101, 0.036, 0.014)
-    cape.gem(jewel, 0, 1.214, -0.226, 0.024, 0.054, 0.014)
-    for i in range(2 if name in ("ken", "pilot", "ceo") else 0):
-        cape.braid(
-            accent if i else gold,
-            [
-                (0.088, 1.468, -0.086, 0.034),
-                (0.286, 1.385, -0.174, 0.048, 0.019),
-                (0.379, 1.255, -0.239, 0.038, 0.008),
-                (0.558 + i * 0.032, 1.218 - 0.083 * i, -0.269, 0.033, 0.009),
-                (0.651 + i * 0.052, 1.265 - 0.091 * i, -0.298, 0.001),
-            ],
-        )
+    back = Piece("mantle", (0, 1.47, -0.103))
+    back.grid(
+        facing,
+        [
+            [(x * w, y, z + 0.038 * x * x) for x in (-1, -0.5, 0, 0.5, 1)]
+            for y, w, z in [(1.34, 0.16, -0.134), (1.416, 0.193, -0.125), (1.46, 0.15, -0.11)]
+        ],
+        flip=True,
+    )
 
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -1094,9 +1069,17 @@ for name in cast:
         continue
     head(name)
     coat(name)
+    # A waist pivot lets the shoulder line counter-rotate without dragging the planted foot.
+    torso = bpy.data.objects.new("torso", None)
+    bpy.context.collection.objects.link(torso)
+    torso.location.z = 1.045
+    for joint in pieces:
+        if joint.obj.parent is None and joint.obj.name not in ("legL", "legR"):
+            joint.obj.parent = torso
+            joint.obj.location.z -= torso.location.z
     save(name)
 
-if "--office-staff" in sys.argv:
+if "--office-staff" in sys.argv or "--cast-only" in sys.argv:
     sys.exit(0)
 
 # The panorama wraps around the playable terrace, with mirrored spans to close the seam behind the camera.

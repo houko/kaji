@@ -88,7 +88,7 @@ func (w *world) pose(f Floor) {
 		}
 		pos, yaw := w.player, w.yaw
 		t := w.elapsed + float32(i)
-		swing, bob := float32(0), .012*sin(t*2.8)
+		swing, bob := float32(0), float32(0)
 		if i > 0 {
 			pos = w.spot(i - 1)
 			yaw = fr.yaw + .68*wrap(float32(math.Atan2(float64(w.player.X-pos.X), float64(w.player.Z-pos.Z)))-fr.yaw)
@@ -102,18 +102,24 @@ func (w *world) pose(f Floor) {
 			if f.Active == i-1 {
 				swing = .26 * sin(7*t)
 			}
-		} else if w.walking {
-			swing = .43 * sin(w.gait)
-			bob = .037 * float32(math.Abs(float64(sin(w.gait))))
 		}
 		shadow.SetPosition(pos.Add(vec{Y: .02}))
+		if i == 0 && w.height == 0 {
+			st := upright(t, 0, .022, 1)
+			if w.walking || w.strideMix > 0 {
+				st = st.mix(walkingPose(w.gait, w.gaitSpeed), smooth(w.strideMix))
+			}
+			st.pos, st.yaw = st.pos.Add(pos), yaw
+			w.crowdState().rig(root).apply(st)
+			continue
+		}
 		if i == 0 {
 			bob += w.height
 			if w.height > 0 {
 				swing = .62
 			}
 		}
-		pos.Y = bob + .033
+		pos.Y = bob + .008
 		root.SetPosition(pos)
 		root.SetRotation(math3d.QuatFromEuler(0, yaw, 0))
 		// Shift weight onto one foot and relax the elbows between strides.
@@ -130,6 +136,7 @@ func (w *world) pose(f Floor) {
 			{"legL", swing + lean, -.062 + lean*.45}, {"legR", -swing - lean, .062 + lean*.45},
 			{"armL", -swing*.76 + lean, -.093 + lean}, {"armR", swing*.76 - lean, .093 + lean},
 			{"bootL", max(0, swing) * .84, 0}, {"bootR", max(0, -swing) * .84, 0},
+			{"shoeL", 0, 0}, {"shoeR", 0, 0}, {"torso", 0, 0},
 			{"cuffL", -.12 - bend + lean*2 - max(0, swing)*.68, .09}, {"cuffR", -.12 - bend - lean*2 - max(0, -swing)*.68, -.09},
 			{"mantle", .055 + .041*sin(t*2.8) + float32(math.Abs(float64(swing)))*.48, .026 * sin(t)},
 			{"sashL", -.075 + min(0, swing), 0}, {"sashR", -.075 + min(0, -swing), 0},
@@ -154,9 +161,6 @@ var hireModels = [...]string{"scout", "pilot", "maker", "mira", "ken", "luna"}
 
 // castModels maps each model to its outlined instance, which only the current room uses.
 var castModels = map[string]string{"mira": "mira", "ken": "ken", "luna": "luna", "scout": "hire1", "pilot": "hire2", "maker": "hire3"}
-
-// slender are the models cast.py builds with long skirts (coat(): mira, luna, pilot and scout). They perch on the front of the seat so the skirt does not sink through it.
-var slender = map[string]bool{"mira": true, "luna": true, "pilot": true, "scout": true}
 
 func modelIndex(m string) int { return slices.Index(staffModels[:], m) }
 
@@ -281,10 +285,13 @@ const (
 	jSashR
 	jMantle
 	jHead
+	jShoeL
+	jShoeR
+	jTorso
 	jointCount
 )
 
-var jointNames = [jointCount]string{"legL", "legR", "bootL", "bootR", "armL", "armR", "cuffL", "cuffR", "sashL", "sashR", "mantle", "head"}
+var jointNames = [jointCount]string{"legL", "legR", "bootL", "bootR", "armL", "armR", "cuffL", "cuffR", "sashL", "sashR", "mantle", "head", "shoeL", "shoeR", "torso"}
 
 // stance is a whole character pose: the root on the floor (Y lowers it into a seat), its yaw, and each joint's pitch, yaw and roll.
 type stance struct {
@@ -321,51 +328,113 @@ func (s stance) mix(o stance, k float32) stance {
 	return out
 }
 
-// seated is sit_idle relative to a seat: the root drops so the hips rest at seat height (0.948 m hip pivot - 0.50 = 0.45), thighs forward, shins down, hands just above the thighs. Slender models perch: the hips stay higher so the pelvis rests on the seat's front edge and the thighs slope down. The forearm angles are tuned with world transforms (pose_test.go) because the hand sits forward of the forearm's axis.
+// The shared trouser cut puts the hip joint 92 mm above the cushion and the soles on the floor.
 func seated(model string, t float32, n int) stance {
 	var s stance
-	leg, drop, arm, cuff := float32(-1.52), float32(-.50), float32(-.35), float32(-.7)
-	if slender[model] {
-		leg, drop, arm, cuff = -1.2, -.33, -.2, -.5
-	}
-	s.pos.Y = drop
+	leg, arm, cuff := float32(-1.454), float32(-.28), float32(-.56)
+	s.pos.Y = -.406
 	s.tuck = 1
 	s.joints[jLegL] = [3]float32{leg, 0, -.05}
 	s.joints[jLegR] = [3]float32{leg, 0, .05}
 	s.joints[jBootL] = [3]float32{-leg, 0, 0}
 	s.joints[jBootR] = [3]float32{-leg, 0, 0}
-	s.joints[jArmL] = [3]float32{arm, 0, -.093}
-	s.joints[jArmR] = [3]float32{arm, 0, .093}
-	s.joints[jCuffL] = [3]float32{cuff, 0, .09}
-	s.joints[jCuffR] = [3]float32{cuff, 0, -.09}
+	s.joints[jArmL] = [3]float32{arm, 0, .045}
+	s.joints[jArmR] = [3]float32{arm, 0, -.045}
+	s.joints[jCuffL] = [3]float32{cuff, 0, .21}
+	s.joints[jCuffR] = [3]float32{cuff, 0, -.21}
 	s.joints[jSashL] = [3]float32{-1.2, 0, 0}
 	s.joints[jSashR] = [3]float32{-1.2, 0, 0}
 	s.joints[jMantle] = [3]float32{.04, 0, 0}
-	s.joints[jHead] = [3]float32{.1, .25 * sin(.4*t+float32(n)), 0}
+	s.joints[jHead] = [3]float32{.065, .14 * sin(.4*t+float32(n+modelIndex(model))), 0}
 	return s
 }
 
-// typing is sit_type: forearms on the desk, arms turned slightly inward, the hands tapping in turn and the head tipped toward the screen. The forearms stay just short of level so the hands land at desk height (0.70 to 0.80 m); perching models sit higher, so their arms hang lower.
+// Keep the palms above the keyboard while the eyes alternate between the keys and the display.
 func typing(s *stance, model string, t float32) {
-	arm, cuff := float32(-.6), float32(-.88)
-	if slender[model] {
-		arm, cuff = -.35, -.75
-	}
+	arm, cuff := float32(-.47), float32(-.85)
 	key := .05 * sin(9*t)
 	s.joints[jArmL] = [3]float32{arm, 0, .08}
 	s.joints[jArmR] = [3]float32{arm, 0, -.08}
 	s.joints[jCuffL] = [3]float32{cuff + key, 0, .09}
 	s.joints[jCuffR] = [3]float32{cuff - key, 0, -.09}
 	// The hands sit behind the monitors from the 55° camera, so the head carries the cue the camera sees: it glances down to the keys and back up to the screen, sweeping between the screens instead of idling with the rest of the room.
-	s.joints[jHead][0] = .1 + .18 + typingNod*sin(2*math.Pi*typingGlance*t)
-	s.joints[jHead][1] = .3 * sin(2*math.Pi*typingSweep*t)
+	s.joints[jHead][0] = .13 + typingNod*sin(2*math.Pi*typingGlance*t)
+	s.joints[jHead][1] = .13 * sin(2*math.Pi*typingSweep*t+float32(modelIndex(model)))
 }
 
 const (
-	typingNod    = .16 // rad the typist's head dips toward the keys and lifts to the screen
-	typingGlance = 1.2 // glances per second between the keys and the screen
-	typingSweep  = .45 // sweeps per second across the screens
+	typingNod    = .066 // rad the typist's head dips toward the keys and lifts to the screen
+	typingGlance = .36  // glances per second between the keys and the screen
+	typingSweep  = .21  // sweeps per second across the screens
 )
+
+// Animation time is separate from route speed. Accelerated trips should read as a brisk stride, even when the map compresses travel time.
+func stepRate(speed float32) float32 {
+	return min(speed/.72, 2.04+max(0, speed-1.5)*.195)
+}
+
+func (w *world) stride(moved, speed float32) {
+	w.gait += math.Pi * stepRate(speed) * moved / speed
+	w.gaitSpeed = speed
+}
+
+// A foot rolls from heel to toe during support. On the return arc it clears the floor and swings through with a bent knee.
+// Offsets are the hip, knee and newly articulated shoe pivots in models/cast.py.
+func walkingPose(phase, speed float32) stance {
+	pace := math3d.Clamp((speed-1.5)/6.5, 0, 1)
+	reach := float32(.317) + .039*pace
+	wave := cos(phase)
+	s := stance{standing: true}
+	s.pos.Y = -.007 - (.052+.014*pace)*wave*wave
+	for i := range 2 {
+		p := phase/float32(2*math.Pi) + float32(i)*.5
+		p -= float32(math.Floor(float64(p)))
+		u := p * 2
+		z := reach * (1 - 2*u)
+		lift := float32(0)
+		pitch := -.105*(1-smooth(min(1, u*4))) + .23*smooth(math3d.Clamp((u-.73)/.27, 0, 1))
+		if u > 1 {
+			v := u - 1
+			z = reach * (2*smooth(v) - 1)
+			lift = (.096 + .042*pace) * sin(math.Pi*v)
+			pitch = .23 + .22*sin(math.Pi*v) - .335*smooth(v)
+		}
+		// Support the lower end of the sole, including the heel and toe roll.
+		ankle := .096*cos(pitch) + max(.184*sin(pitch), -.072*sin(pitch)) + lift
+		dy := .948 + s.pos.Y - ankle
+		d := float32(math.Hypot(float64(dy), float64(z)))
+		const thigh, shin = .434416, .414436
+		angle := func(a, b float32) float32 {
+			return float32(math.Acos(float64(math3d.Clamp((d*d+a*a-b*b)/(2*d*a), -1, 1))))
+		}
+		direction := float32(math.Atan2(float64(z), float64(dy)))
+		upper := .04375 - direction - angle(thigh, shin)
+		lower := -.04586 - direction + angle(shin, thigh)
+		side := float32(1 - 2*i)
+		s.joints[jLegL+i] = [3]float32{upper, 0, side * .018}
+		s.joints[jBootL+i][0] = lower - upper
+		s.joints[jShoeL+i][0] = pitch - lower
+		// The arm opposite the leading knee swings forward. Keep elbows softly bent through the pass.
+		swing := side * cos(phase-.14)
+		s.joints[jArmL+i] = [3]float32{.082 + (.216+.069*pace)*swing, 0, -side * .047}
+		s.joints[jCuffL+i] = [3]float32{-.259 - .17*pace + .067*swing, 0, side * .065}
+		s.joints[jSashL+i][0] = -.06 + .035*swing
+	}
+	s.joints[jTorso] = [3]float32{.046 + .029*pace, -.078 * wave, .014 * sin(phase)}
+	s.joints[jHead] = [3]float32{-.044 + .012*sin(2*phase), .066 * wave, -.012 * sin(phase)}
+	s.joints[jMantle][0] = .06
+	return s
+}
+
+// Walk the return route in the opposite direction without running the animation backwards. Ease the last step into the standing pose.
+func routeStride(t, distance, length, speed float32, back bool) stance {
+	if back {
+		distance = length - distance
+	}
+	phase := distance / speed * math.Pi * stepRate(speed)
+	k := smooth(math3d.Clamp(min(distance, length-distance)/.32, 0, 1))
+	return upright(t, 0, leadLean, 1).mix(walkingPose(phase, speed), k)
+}
 
 // upright is the campus standing pose: swing drives a stride, lean shifts the weight and rest relaxes the elbows.
 func upright(t, swing, lean, rest float32) stance {
@@ -383,7 +452,7 @@ func upright(t, swing, lean, rest float32) stance {
 	s.joints[jSashL] = [3]float32{-.075 + min(0, swing), 0, 0}
 	s.joints[jSashR] = [3]float32{-.075 + min(0, -swing), 0, 0}
 	s.joints[jHead] = [3]float32{.023 * sin(2*t), .083 * sin(t), lean * .54}
-	s.pos.Y = .033 + .012*sin(t*2.8)
+	s.pos.Y = .008 - .05*absf(swing)
 	return s
 }
 
@@ -556,9 +625,8 @@ func (e *errand) stance(r *roomLayout, model string, t float32, player vec) stan
 	if e.p < riseTime+walk {
 		d := (e.p - riseTime) * e.speed()
 		at, yaw := e.along(d)
-		gait := d * 3.8
-		s := upright(t, .43*sin(gait), 0, 0)
-		s.pos, s.yaw = vec{X: at.X, Y: .033 + .037*absf(sin(gait)), Z: at.Z}, yaw+flip
+		s := routeStride(t, d, e.length, e.speed(), e.back)
+		s.pos, s.yaw = vec{X: at.X, Y: s.pos.Y, Z: at.Z}, yaw+flip
 		return s
 	}
 	g := e.target(r)
@@ -868,14 +936,17 @@ func facialPose(cr Crew, seat int, t float32) [5]float32 {
 	case cr.Phase == "review":
 		smile = .9 + .08*sin(t*2)
 	case cr.Phase == "rest" || cr.Phase == "reception" || cr.Phase == "idle":
-		smile = .46 + .12*sin(t*1.4)
+		smile = .62 + .11*sin(t*1.4)
+	default:
+		// A slight response when addressed, with a pause between smiles.
+		smile = .2 + .27*smooth(math3d.Clamp(.9*sin(t*1.1)+.3, 0, 1))
 	}
 	if cr.Room == "meeting" && cr.Active == seat || cr.Phase == "reviewing" && seat == 0 || cr.Phase == "reception" || cr.Phase == "review" && seat == 0 {
-		voice = math3d.Clamp(.49+.34*sin(17*t)+.18*sin(29*t), 0, 1) * smooth(math3d.Clamp((sin(t*3.3)+.76)*2, 0, 1))
+		voice = math3d.Clamp(.37+.29*sin(14*t)+.13*sin(23*t), 0, 1) * smooth(math3d.Clamp((sin(t*3.3)+.76)*2, 0, 1))
 	}
 	// Brief fixations, separated by a short saccade, instead of perpetual eye movement.
 	glance := smooth(math3d.Clamp(sin(t*1.35)*10, -1, 1)*.5+.5)*2 - 1
-	return [5]float32{blink, voice, smile, concern, glance * (1 - blink)}
+	return [5]float32{blink, voice, smile, concern, glance * (1 - blink) * .61}
 }
 
 // Blend out the desk pose as the employee looks up to answer, then return to work as the camera leaves.
@@ -886,10 +957,10 @@ func (s *stance) address(cr Crew, seat int, t, close float32) {
 		s.joints[jArmR][0] += (-.15 - .13*beat - s.joints[jArmR][0]) * close
 		s.joints[jCuffR][0] += (-.66 - .52*beat - s.joints[jCuffR][0]) * close
 	}
-	pitch, yaw, roll := float32(-.25), float32(.32), float32(0)
+	pitch, yaw, roll := float32(-.19), float32(.23), float32(0)
 	switch {
 	case cr.Phase == "stopped":
-		pitch, roll = -.15, -.08
+		pitch, roll = -.12, -.05
 	case cr.Room == "meeting" && cr.Active == seat || cr.Phase == "reviewing" && seat == 0:
 		pitch += .055 * sin(5*t)
 		yaw += .09 * sin(2*t)
@@ -897,7 +968,9 @@ func (s *stance) address(cr Crew, seat int, t, close float32) {
 		pitch += .08 * sin(3*t)
 		roll = .05
 	default:
-		yaw += .036 * sin(1.6*t)
+		yaw += .026 * sin(1.6*t)
+		roll = .036 * sin(t+float32(seat))
+		pitch += .021 * sin(2.4*t)
 	}
 	for i, goal := range [3]float32{pitch, yaw, roll} {
 		s.joints[jHead][i] += (goal - s.joints[jHead][i]) * close
@@ -909,7 +982,7 @@ func (g *rig) apply(s stance) {
 	g.root.SetRotation(math3d.QuatFromEuler(0, s.yaw, 0))
 	for j, n := range g.joints {
 		if n != nil {
-			// Short shoulder capes and tucked sashes keep the silhouette clear of the chair.
+			// Fold the back yoke and side vents clear of the chair.
 			if j == jMantle {
 				n.SetScale(vec{X: .87 - .21*s.tuck, Y: .38 - .24*s.tuck, Z: .68 - .49*s.tuck})
 			}
@@ -994,7 +1067,7 @@ func (c *crowd) transfer(id string, at crewLocation, model string, target stance
 	}
 	d := math3d.Clamp((path.p-riseTime)*path.speed(), 0, path.length)
 	pos, yaw := path.along(d)
-	step := upright(t, .43*sin(d*3.8), 0, 0)
+	step := routeStride(t, d, path.length, path.speed(), false)
 	step.pos, step.yaw = step.pos.Add(pos), yaw
 	if path.p < riseTime {
 		origin, _ := layoutRoom(trip.from.room)

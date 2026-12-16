@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/nsgo-dev/game/pkg/input"
 	"github.com/nsgo-dev/game/pkg/math3d"
 	"github.com/nsgo-dev/game/pkg/scene3d"
 	"github.com/nsgo-dev/game/pkg/sceneformat"
@@ -158,6 +159,49 @@ var handTip = vec{Y: -.35, Z: .08}
 
 func worldPoint(n *scene3d.Node, local vec) vec { return n.WorldMatrix().TransformPoint(local) }
 
+func TestOfficeTravelCadence(t *testing.T) {
+	w := world{office: true, travel: true, keys: input.NewActions(), player: vec{X: -6.7, Z: -4}, target: vec{X: -6.7, Z: 6}}
+	w.planner().route = []vec{w.target}
+	for range 60 {
+		if !w.officeWalk(1.0 / 60) {
+			t.Fatal("travel ended early")
+		}
+	}
+	if steps := w.gait / math.Pi; steps < 2.2 || steps > 3.6 || absf(w.player.Z-4) > .001 {
+		t.Errorf("fast travel %.2f steps/s at z=%.3f", steps, w.player.Z)
+	}
+}
+
+func TestStepContact(t *testing.T) {
+	scene := buildStudio(t)
+	c := &crowd{rigs: map[*scene3d.Node]*rig{}}
+	for _, id := range []string{"ceo", "mira", "ken", "luna", "hire1", "hire2", "hire3"} {
+		g := c.rig(scene.Objects[id])
+		for _, speed := range []float32{breakPace, errandPace, travelPace} {
+			for i := range 120 {
+				p := walkingPose(float32(i)*math.Pi/60, speed)
+				g.apply(p)
+				for side := range 2 {
+					foot := g.joints[jShoeL+side]
+					if foot == nil {
+						t.Fatalf("%s: missing ankle", id)
+					}
+					toe := worldPoint(foot, vec{Y: -.096, Z: .184})
+					heel := worldPoint(foot, vec{Y: -.096, Z: -.072})
+					y := min(toe.Y, heel.Y)
+					phase := (i + 60*side) % 120
+					if y < -.008 || phase < 60 && y > .012 || phase == 90 && y < .083 {
+						t.Fatalf("%s speed %.2f phase %d: sole at %.3f", id, speed, phase, y)
+					}
+					if phase == 15 && p.joints[jArmL+side][0] <= 0 {
+						t.Fatalf("%s: arm follows the leading foot", id)
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestSeatedPose(t *testing.T) {
 	scene := buildStudio(t)
 	c := &crowd{rigs: map[*scene3d.Node]*rig{}}
@@ -170,13 +214,15 @@ func TestSeatedPose(t *testing.T) {
 		}
 		g.apply(seated(m, 0, 1))
 		hip := worldPoint(g.joints[jLegL], vec{}).Y
-		if slender[m] {
-			// Perching: the bottom of the pelvis (12.8 cm under the hip pivot) sits on the 0.45 m seat instead of in it.
-			if bottom := hip - .128; bottom < .44 || bottom > .52 {
-				t.Errorf("%s perches with the pelvis at %.3f", m, bottom)
+		// The hip joint sits one thigh radius above the cushion. Soles must meet the floor on both sides.
+		if bottom := hip - .092; absf(bottom-.45) > .015 {
+			t.Errorf("%s: seat contact at %.3f", m, bottom)
+		}
+		for _, boot := range []int{jBootL, jBootR} {
+			sole := worldPoint(g.joints[boot], vec{Y: -.51, Z: .04})
+			if absf(sole.Y) > .025 {
+				t.Errorf("%s: seated sole at %.3f", m, sole.Y)
 			}
-		} else if hip < .42 || hip > .48 {
-			t.Errorf("%s sits with the hips at %.3f", m, hip)
 		}
 		// Typing: both hands over the desk (0.3 to 1.0 m in front of the seat) at desk height, tapping no more than 6 cm.
 		lo, hi := vec{X: 9, Y: 9, Z: 9}, vec{X: -9, Y: -9, Z: -9}
@@ -197,6 +243,24 @@ func TestSeatedPose(t *testing.T) {
 		}
 		if d := hi.Sub(lo).Len(); d > .06 || d < .005 {
 			t.Errorf("%s: keystrokes move the hand %.3f m", m, d)
+		}
+	}
+}
+
+func TestOfficeContactAndExpression(t *testing.T) {
+	for k := range 120 {
+		now := float32(k) / 30
+		if h := upright(now, 0, 0, 1).pos.Y; h < 0 || h > .012 {
+			t.Fatalf("standing root floats %.3f above floor", h)
+		}
+		for _, phase := range []string{"building", "idle", "review", "stopped"} {
+			weights := facialPose(Crew{Phase: phase}, 2, now)
+			if phase != "stopped" && weights[2] < .1 || phase == "stopped" && (weights[2] > 0 || weights[3] < .6) {
+				t.Fatalf("%s: expression %v", phase, weights)
+			}
+			if weights[1] != 0 {
+				t.Fatalf("a listener is speaking: %v", weights)
+			}
 		}
 	}
 }
@@ -429,6 +493,9 @@ func TestLeadErrands(t *testing.T) {
 
 // TestTypingCue checks the active typist moves where the 55° camera sees them: above the monitors the head glances between the keys and the screen, while an idle sitter's head keeps its pitch.
 func TestTypingCue(t *testing.T) {
+	if typingNod > .09 || typingGlance > .55 || typingSweep > .35 {
+		t.Fatal("typing head motion exceeds the reading cadence")
+	}
 	half := float32(.5 / typingGlance)
 	for _, m := range staffModels {
 		a, b := seated(m, 1, 2), seated(m, 1+half, 2)

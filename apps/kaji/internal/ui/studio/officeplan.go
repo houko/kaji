@@ -34,8 +34,8 @@ const (
 	playerRadius = .28
 	// overviewSide is how much further the overview steps back when the view looks along the floor's long axis (east or west) instead of across it, so the whole floor stays in frame.
 	overviewSide = 19
-	seatedHead   = 1.18
-	standHead    = 1.61
+	seatedHead   = 1.214
+	standHead    = 1.628
 	wheelNotch   = 40 // points a wheel notch scrolls on macOS
 	travelPace   = 8
 )
@@ -161,7 +161,7 @@ func (w *world) officeCamera(aspect float32) *scene3d.Camera {
 		fr := frame{yaw: yaw}
 		face := fr.turn(vec{X: .34, Y: head + .77, Z: 1.76})
 		eye = eye.Scale(1 - mix).Add(at.Add(face).Scale(mix))
-		focus = focus.Scale(1 - mix).Add(at.Add(fr.turn(vec{X: .46, Y: head - .14})).Scale(mix))
+		focus = focus.Scale(1 - mix).Add(at.Add(fr.turn(vec{X: .365, Y: head - .092})).Scale(mix))
 	}
 	cam := scene3d.NewPerspectiveCamera(eye, officeFOV, aspect, .3, 200)
 	cam.LookAt(focus, vec{Y: 1})
@@ -450,7 +450,7 @@ func (w *world) officeWalk(dt float32) bool {
 	moved := next.Sub(w.player).Len()
 	w.player = next
 	w.yaw = float32(math.Atan2(float64(step.X), float64(step.Z)))
-	w.gait += moved * 3.8
+	w.stride(moved, speed)
 	if moved < stride*.2 {
 		// Pressed against a wall: stop here rather than walk on the spot.
 		w.target = w.player

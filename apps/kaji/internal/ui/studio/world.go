@@ -62,6 +62,7 @@ type world struct {
 	renderer                  *scenemodel.Renderer
 	player, target            vec
 	yaw, orbit, gait, elapsed float32
+	gaitSpeed, strideMix      float32
 	walking                   bool
 	closeup, height, lift     float32
 	jumped, approached        int
@@ -172,6 +173,7 @@ func starPosition(room string) vec {
 func (w *world) enter(room string) {
 	w.room = room
 	w.closeup, w.height, w.lift = 0, 0, 0
+	w.gait, w.strideMix = 0, 0
 	w.player = w.doorway()
 	w.target = w.player
 	w.orbit = w.frame().yaw
@@ -313,6 +315,13 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 		w.visit(f.Room)
 	}
 	w.elapsed += dt
+	defer func() {
+		if w.walking {
+			w.strideMix = min(1, w.strideMix+dt*8)
+		} else {
+			w.strideMix = max(0, w.strideMix-dt*7)
+		}
+	}()
 	w.keys.Step()
 	if f.Closeup {
 		w.focus = f.Selected
@@ -402,7 +411,7 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 		stride := min(dt*speed, dist)
 		w.player = w.player.Add(delta.Scale(stride / dist))
 		w.yaw = float32(math.Atan2(float64(delta.X), float64(delta.Z)))
-		w.gait += stride * 3.8
+		w.stride(stride, speed)
 	} else if w.travel {
 		w.arrived()
 	} else if w.pending >= 0 {
