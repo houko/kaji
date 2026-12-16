@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/nsgo-dev/game/pkg/math3d"
 	"github.com/nsgo-dev/game/pkg/scene3d"
 	"github.com/nsgo-dev/game/pkg/sceneformat"
 	"github.com/nsgo-dev/game/pkg/scenemodel"
@@ -336,16 +337,21 @@ func TestLeadErrands(t *testing.T) {
 	if !lead.Standing || lead.Pos.Sub(present).Len() > 1e-3 {
 		t.Fatalf("the lead must present at the board: %+v", lead)
 	}
-	// Hires swivel toward the presenting lead behind them and turn their heads the rest of the way.
+	// Hires swivel toward the presenting lead, up to attendSwivel, and turn their heads the rest of the way. The hire beside the lead has the board behind them and turns furthest.
 	for n := 1; n < 4; n++ {
 		st := w.crowd.poses[product][n]
 		seat := r.Seats[n]
+		want := wrap(heading(r.at(seat.Pos), lead.Pos) - seat.Yaw)
+		body := math3d.Clamp(want, -attendSwivel, attendSwivel)
 		swivel := wrap(st.yaw - seat.Yaw)
-		if math.Abs(float64(swivel)) < attendSwivel-1e-3 || math.Abs(float64(swivel)) > attendSwivel+1e-3 {
-			t.Errorf("seat %d swivels %.2f rad toward the lead", n, swivel)
+		if math.Abs(float64(swivel-body)) > .05 {
+			t.Errorf("seat %d swivels %.2f rad toward the lead, want %.2f", n, swivel, body)
 		}
-		if look := st.joints[jHead][1]; look*swivel <= 0 || math.Abs(float64(look)) < .2 {
-			t.Errorf("seat %d turns its head %.2f rad on top of a %.2f swivel", n, look, swivel)
+		if look := st.joints[jHead][1]; math.Abs(float64(look-math3d.Clamp(want-body, -.5, .5))) > .05 {
+			t.Errorf("seat %d turns its head %.2f rad on top of a %.2f swivel, want %.2f in all", n, look, swivel, want)
+		}
+		if n == 1 && math.Abs(float64(swivel)) < attendSwivel-1e-3 {
+			t.Errorf("the hire beside the lead swivels only %.2f rad", swivel)
 		}
 	}
 	// Back at the desk, the hires face the camera again.

@@ -359,7 +359,7 @@ func officeParts(scene *scenemodel.Built, visit func(d *scenemodel.Drawable, par
 // stripTop is the highest a monitor's status strip sits (build.py monitor(): 5 cm above the stand on a 0.72 m desk); the screens themselves are centred higher.
 const stripTop = .9
 
-// statusStrips finds each desk's status strip, the screen-coloured bar on the monitor backs that faces the camera, by desk room and seat.
+// statusStrips finds each desk's status strip, the screen-coloured bar on the monitor's back, by desk room and seat.
 func statusStrips(scene *scenemodel.Built) map[string]*[4][]*scenemodel.Material {
 	strips := map[string]*[4][]*scenemodel.Material{}
 	officeParts(scene, func(d *scenemodel.Drawable, part int, material string) {
@@ -373,9 +373,10 @@ func statusStrips(scene *scenemodel.Built) map[string]*[4][]*scenemodel.Material
 			return
 		}
 		seat, best := -1, float32(math.MaxFloat32)
+		// The nearest seat across the floor: a bench seats two along x and two along z.
 		for n, st := range r.Seats {
-			if dx := absf(at.X - r.Center[0] - st.Pos[0]); dx < best {
-				seat, best = n, dx
+			if d := (vec{X: at.X - r.Center[0] - st.Pos[0], Z: at.Z - r.Center[1] - st.Pos[1]}).Len(); d < best {
+				seat, best = n, d
 			}
 		}
 		if strips[id] == nil {

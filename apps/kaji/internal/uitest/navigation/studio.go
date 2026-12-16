@@ -130,8 +130,8 @@ func StudioGame(t *testing.T) {
 	app.Advance(700 * time.Millisecond)
 	app.Screenshot("studio/hall")
 	app.Advance(4800 * time.Millisecond)
-	// Click the engineering lead at the leftmost desk. The office camera looks down from 18 m, so the lead's screen offset from the centre scales with the view's height.
-	app.PressAt("id:studio-floor", core.Point{X: floor.Size.Width/2 - floor.Size.Height*.306, Y: floor.Size.Height * .41})
+	// Click the engineering lead at the back-left desk of the bench. The office camera looks down from 18 m, so the lead's screen offset from the centre scales with the view's height.
+	app.PressAt("id:studio-floor", core.Point{X: floor.Size.Width/2 - floor.Size.Height*.183, Y: floor.Size.Height * .405})
 	app.Advance(1500 * time.Millisecond)
 	app.Screenshot("studio/approach")
 	app.WaitFor("id:studio-surface >> text:/What should we build/", 4*time.Second)
