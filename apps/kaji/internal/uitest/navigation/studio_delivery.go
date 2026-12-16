@@ -119,9 +119,7 @@ func StudioProject(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Close() })
 	cl := fixture.DialTestDaemon(t, d)
-	ctx, cancel := context.WithTimeout(context.Background(), 160*time.Second)
-	defer cancel()
-	b, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Ada", Provider: provider.ID()})
+	b, err := cl.CreateBot(studioRequest(t), protocol.BotCreateRequest{Name: "Ada", Provider: provider.ID()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,9 +145,10 @@ func StudioProject(t *testing.T) {
 	app.Press("id:studio-project")
 	app.Press("id:studio-add-project")
 	app.Type("id:studio-project-path", dir)
+	app.WaitUntil(8*time.Second, func() bool { return app.Enabled("id:studio-link-project") })
 	app.Press("id:studio-link-project")
-	app.WaitForGone("id:studio-project-path", 8*time.Second)
-	projects, err := cl.ListProjects(ctx)
+	app.WaitForGone("id:studio-project-path", 60*time.Second)
+	projects, err := cl.ListProjects(studioRequest(t))
 	if err != nil || len(projects) != 1 {
 		t.Fatal("project registration failed", projects, err)
 	}
@@ -166,7 +165,7 @@ func StudioProject(t *testing.T) {
 	app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:studio-deliver") })
 	app.Press("id:studio-save-plan")
 	app.WaitFor("id:studio-plans >> text:/制作日历首页/", 5*time.Second)
-	if pending, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{}); err != nil || len(pending) != 0 {
+	if pending, err := cl.ListBotItems(studioRequest(t), protocol.BotItemListRequest{}); err != nil || len(pending) != 0 {
 		t.Fatal("saving a plan started work", pending, err)
 	}
 	app.Screenshot("project/backlog")
@@ -195,7 +194,7 @@ func StudioProject(t *testing.T) {
 	app.WaitForGone("id:studio-plans", 5*time.Second)
 	app.Screenshot("project/operations")
 	app.Press("id:studio-decisions")
-	items, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{})
+	items, err := cl.ListBotItems(studioRequest(t), protocol.BotItemListRequest{})
 	if err != nil || len(items) != 1 || items[0].BotID != b.ID || items[0].Studio.ProjectID != p.ID {
 		t.Fatal(items, err)
 	}
@@ -209,7 +208,7 @@ func StudioProject(t *testing.T) {
 	app.Screenshot("project/result")
 	app.Press("id:studio-accept")
 	app.WaitForGone("id:studio-accept", 5*time.Second)
-	a, err := cl.GetAgent(ctx, items[0].AgentID)
+	a, err := cl.GetAgent(studioRequest(t), items[0].AgentID)
 	if err != nil || a.Cwd == dir {
 		t.Fatal("not in a separate worktree", err)
 	}

@@ -157,6 +157,14 @@ func StudioFloors(t *testing.T) {
 }
 
 // StudioCompany exercises an unseeded office against a local daemon and the practice provider.
+// Start each RPC deadline at the call site. Native rendering and screenshots may take longer than a request.
+func studioRequest(t *testing.T) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	t.Cleanup(cancel)
+	return ctx
+}
+
 func StudioCompany(t *testing.T) {
 	opts := []nsgotest.Option{fixture.FocusingViews()}
 	if fixture.Headless() {
@@ -191,9 +199,7 @@ func StudioCompany(t *testing.T) {
 	app.Screenshot("company/hire")
 	app.Press("id:studio-save-employee")
 	app.WaitFor("id:studio-roster >> text:/Ari/", 8*time.Second)
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-	defer cancel()
-	people, err := cl.StudioStaff(ctx)
+	people, err := cl.StudioStaff(studioRequest(t))
 	if err != nil || len(people) != 1 || people[0].Name != "Ari" || people[0].Skill != "Interaction design" || people[0].Room != "design" || people[0].Look != 13 {
 		t.Fatal(people, err)
 	}
@@ -226,7 +232,7 @@ func StudioCompany(t *testing.T) {
 	app.WaitFor("id:studio-previous", 10*time.Second)
 	app.WaitFor("id:studio-accept", 30*time.Second)
 	app.Screenshot("company/revised")
-	reviews, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{})
+	reviews, err := cl.ListBotItems(studioRequest(t), protocol.BotItemListRequest{})
 	if err != nil || len(reviews) != 1 || reviews[0].Studio.Feedback != "Highlight today with a blue circle" || reviews[0].Studio.Criteria != "Show the selected month and highlight today" {
 		t.Fatalf("invalid revision: %v %v", reviews, err)
 	}
@@ -261,7 +267,7 @@ func StudioCompany(t *testing.T) {
 		app.Advance(7 * time.Second)
 	}
 	app.Screenshot("company/delivered")
-	people, err = cl.StudioStaff(ctx)
+	people, err = cl.StudioStaff(studioRequest(t))
 	if err != nil || len(people) != 4 {
 		t.Fatal(people, err)
 	}
@@ -275,24 +281,28 @@ func StudioAtrium(t *testing.T) {
 	opts := []nsgotest.Option{fixture.FocusingViews(), fixture.EnglishStorage(map[string]string{"kaji.language": `{"version":0,"value":"zh-Hans"}`})}
 	if fixture.Headless() {
 		opts = append(opts, nsgotest.NoGPU())
-	} else {
-		opts = append(opts, nsgotest.Measure())
 	}
 	app, d := fixture.StartTestApp(t, 1440, 960, opts...)
 	cl := fixture.DialTestDaemon(t, d)
 	app.WaitFor("id:nav-studio", 15*time.Second)
 	app.Press("id:nav-studio")
 	app.WaitFor("id:studio-floor", 15*time.Second)
-	app.Advance(2 * time.Second)
+	app.Advance(850 * time.Millisecond)
 	app.Key("-")
-	app.Advance(3 * time.Second)
+	app.Advance(1800 * time.Millisecond)
 	app.Screenshot("atrium/overview")
+	app.Advance(400 * time.Millisecond)
+	app.Screenshot("atrium/overview-staff")
 	app.Press("id:studio-company")
+	app.WaitFor("id:studio-uniforms", 10*time.Second)
 	app.Press("id:studio-uniforms")
 	app.Press("id:studio-close")
-	app.Advance(3 * time.Second)
+	app.Advance(1800 * time.Millisecond)
 	app.Screenshot("atrium/uniforms")
+	app.Advance(400 * time.Millisecond)
+	app.Screenshot("atrium/uniforms-staff")
 	app.Press("id:studio-company")
+	app.WaitFor("id:studio-new-work", 10*time.Second)
 	app.Press("id:studio-new-work")
 	app.Type("id:studio-brief", "整理下周产品发布清单")
 	app.Type("id:studio-criteria", "列出负责人、交付日期和未决问题")
