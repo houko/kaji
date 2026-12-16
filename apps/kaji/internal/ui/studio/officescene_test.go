@@ -625,6 +625,9 @@ func TestStudioOfficeWardrobeAndFurniture(t *testing.T) {
 			rig := w.crowdState().rig(w.built.Objects[id])
 			for style := 0; style < 4; style++ {
 				rig.dress(1 + i + style*len(staffModels))
+				if rig.pin == nil || rig.pin.Visible != (style == 0) || rig.shawl != nil && rig.shawl.Visible != (style == 0) {
+					t.Fatalf("%s has overlapping outfit layers at style %d", id, style)
+				}
 				for k, a := range rig.accessories {
 					j := rig.jackets[k]
 					if a == nil || j == nil || a.Visible != (style == k+1) || j.Visible != a.Visible {
@@ -633,9 +636,29 @@ func TestStudioOfficeWardrobeAndFurniture(t *testing.T) {
 				}
 			}
 			rig.dress(0)
-			if rig.locks == nil || rig.locks.Local.Scale.Y != 1 || rig.jackets[2].Visible {
+			if rig.locks == nil || rig.locks.Local.Scale.Y != 1 || rig.jackets[2].Visible || !rig.pin.Visible || rig.shawl != nil && !rig.shawl.Visible {
 				t.Fatalf("campus did not restore %s", id)
 			}
 		}
+	}
+}
+
+func TestOfficeCloseupAddress(t *testing.T) {
+	a := stance{}
+	a.joints[jHead] = [3]float32{.28, .1, .12}
+	work := a
+	talk := Crew{Room: "meeting", Active: 1}
+	a.address(talk, 1, .25, 0)
+	if a != work {
+		t.Fatal("desk pose changed before approaching")
+	}
+	a.address(talk, 1, .25, 1)
+	if a.joints[jHead][0] >= 0 {
+		t.Fatal("speaker still looking at the desk")
+	}
+	previous := a
+	a.address(talk, 1, .7, 1)
+	if a == previous {
+		t.Fatal("speaker never nods")
 	}
 }

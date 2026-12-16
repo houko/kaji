@@ -797,6 +797,7 @@ type rig struct {
 	accessories [3]*scene3d.Node
 	jackets     [3]*scene3d.Node
 	locks       *scene3d.Node
+	shawl, pin  *scene3d.Node
 	look        int
 }
 
@@ -809,6 +810,11 @@ func (g *rig) dress(look int) {
 	style := -1
 	if look > 0 {
 		style = (look-1)/len(staffModels) - 1
+	}
+	for _, p := range []*scene3d.Node{g.shawl, g.pin} {
+		if p != nil {
+			p.SetVisible(style < 0)
+		}
 	}
 	for n, p := range g.accessories {
 		if p != nil {
@@ -831,6 +837,26 @@ func (g *rig) dress(look int) {
 		if p := g.joints[j]; p != nil {
 			p.SetVisible(style < 0)
 		}
+	}
+}
+
+// Blend out the desk pose as the employee looks up to answer, then return to work as the camera leaves.
+func (s *stance) address(cr Crew, seat int, t, close float32) {
+	pitch, yaw, roll := float32(-.25), float32(.32), float32(0)
+	switch {
+	case cr.Phase == "stopped":
+		pitch, roll = -.15, -.08
+	case cr.Room == "meeting" && cr.Active == seat || cr.Phase == "reviewing" && seat == 0:
+		pitch += .055 * sin(5*t)
+		yaw += .09 * sin(2*t)
+	case cr.Phase == "review":
+		pitch += .08 * sin(3*t)
+		roll = .05
+	default:
+		yaw += .036 * sin(1.6*t)
+	}
+	for i, goal := range [3]float32{pitch, yaw, roll} {
+		s.joints[jHead][i] += (goal - s.joints[jHead][i]) * close
 	}
 }
 
@@ -977,7 +1003,7 @@ func (c *crowd) rig(root *scene3d.Node) *rig {
 	if g, ok := c.rigs[root]; ok {
 		return g
 	}
-	g := &rig{root: root, look: -1, locks: root.FindByName("looseHair")}
+	g := &rig{root: root, look: -1, locks: root.FindByName("looseHair"), shawl: root.FindByName("dressShawl"), pin: root.FindByName("dressPin")}
 	for i, name := range []string{"readingFrames", "studioHeadphones", "pinnedHair"} {
 		g.accessories[i] = root.FindByName(name)
 		g.jackets[i] = root.FindByName(fmt.Sprint("officeJacket", i))
@@ -1146,6 +1172,7 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 			st.pos, st.yaw = st.pos.Add(w.spot(0)), w.frame().yaw-.32
 		} else if n == w.focus && w.closeup > 0 && cam != nil {
 			st.yaw += wrap(heading(st.pos, cam.Pos)-.32-st.yaw) * w.closeup
+			st.address(crews[current], n, t, w.closeup)
 		}
 		c.rig(node).dress(crews[current].Looks[n])
 		c.rig(node).apply(st)

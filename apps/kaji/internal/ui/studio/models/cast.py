@@ -258,7 +258,7 @@ def head(name):
                 x += s * 0.026
                 end += 0.009
             if j == 0 and s == -1:
-                end -= 0.056
+                end = max(1.727, end - 0.023)
             h.braid(
                 light if j % 3 else shadow,
                 [
@@ -439,6 +439,17 @@ def head(name):
             jacket.seam(linen, [(side * 0.092, 1.492, 0.104), (side * 0.064, 1.425, 0.161), (0, 1.307, 0.189)], 0.009)
         jacket.gem(gold, 0, 1.293, 0.19, 0.016, 0.02, 0.006)
         jacket.gem(linen, -0.104, 1.358, 0.168, 0.051, 0.03, 0.006, 4)
+        if name == "ken":
+            jacket.rings("e4a34d", [(0, 1.467, 0, 0.158, 0.142), (0, 1.5, 0, 0.153, 0.142), (0, 1.531, 0, 0.113, 0.118)])
+            folds = [
+                [(-0.149, 1.508, 0.073), (-0.078, 1.487, 0.151), (-0.03, 1.482, 0.171), (0.067, 1.497, 0.159), (0.135, 1.511, 0.094)],
+                [(-0.125, 1.454, 0.136), (-0.068, 1.439, 0.172), (-0.026, 1.427, 0.19), (0.05, 1.445, 0.18), (0.118, 1.467, 0.148)],
+                [(-0.035, 1.365, 0.20), (-0.024, 1.355, 0.203), (-0.014, 1.343, 0.206), (0.001, 1.358, 0.202), (0.016, 1.37, 0.199)],
+            ]
+            jacket.grid("efb253", folds[:2], flip=True)
+            jacket.grid("d58931", folds[1:], flip=True)
+            jacket.seam("a45c27", folds[1], 0.002)
+            jacket.gem(gold, 0.079, 1.482, 0.137, 0.021, 0.021, 0.009, 10)
 
 
 def coat(name):
@@ -495,6 +506,7 @@ def coat(name):
     )
     # A folded shoulder mantle with a pointed front for the guides. Ken wears a high wrapped scarf.
     if shawl:
+        wrap = Piece("dressShawl")
         rows = []
         for f in (0, 0.23, 0.54, 0.86, 1):
             row = []
@@ -509,17 +521,17 @@ def coat(name):
                 z = (0.098 + 0.085 * math.sin(f * 1.52)) * math.cos(a)
                 row.append((x, y, z))
             rows.append(row)
-        t.grid(accent, rows[:-1], flip=True)
+        wrap.grid(accent, rows[:-1], flip=True)
         border = [
             [silk_uv(trim, abs((i % 12) / 6 - 1), v) for i in range(49)]
             for v in (0.19, 0)
         ]
-        t.grid("silk.jpg", rows[-2:], flip=True, uv=border)
-        t.seam(gold, rows[-1], 0.006)
-        t.seam(gleam, rows[-2], 0.0025)
+        wrap.grid("silk.jpg", rows[-2:], flip=True, uv=border)
+        wrap.seam(gold, rows[-1], 0.006)
+        wrap.seam(gleam, rows[-2], 0.0025)
         if name == "ken":
             for i in range(3):
-                t.braid(
+                wrap.braid(
                     "e2a146" if i != 1 else "bc6525",
                     [
                         (-0.177, 1.502, -0.05, 0.028),
@@ -738,10 +750,11 @@ def coat(name):
         )
         capelet.gem(gold, 0.285 * s, 1.004 - 0.381 * length, 0.044, 0.018, 0.04, 0.006)
     # The brooch rays stay faceted like the gems, under the auto-smooth angle their pentagonal sections would fall below.
-    start = len(t.faces)
+    pin = Piece("dressPin")
+    start = len(pin.faces)
     for i in range(8):
         a = math.tau * i / 8
-        t.braid(
+        pin.braid(
             gold,
             [
                 (0, 1.405, 0.174, 0.009),
@@ -749,10 +762,10 @@ def coat(name):
                 (0.065 * math.cos(a), 1.405 + 0.065 * math.sin(a), 0.189, 0.001),
             ],
         )
-    t.flat.update(range(start, len(t.faces)))
-    t.gem(gold, 0, 1.405, 0.162, 0.048, 0.06, 0.038)
-    t.gem(jewel, 0, 1.405, 0.187, 0.029, 0.039, 0.023)
-    t.gem(gleam, -0.012, 1.42, 0.21, 0.007, 0.013, 0.004)
+    pin.flat.update(range(start, len(pin.faces)))
+    pin.gem(gold, 0, 1.405, 0.162, 0.048, 0.06, 0.038)
+    pin.gem(jewel, 0, 1.405, 0.187, 0.029, 0.039, 0.023)
+    pin.gem(gleam, -0.012, 1.42, 0.21, 0.007, 0.013, 0.004)
     cape = Piece("mantle", (0, 1.46, -0.087))
     # Panelled silk with an asymmetric split hem and narrow gold binding.
     for s in [-1, 1]:

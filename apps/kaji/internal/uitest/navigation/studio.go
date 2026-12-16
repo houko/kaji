@@ -13,6 +13,7 @@ import (
 	"github.com/yldm/kaji/apps/kaji/internal/state"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/screens"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/studio"
 	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -166,6 +167,14 @@ func StudioCompany(t *testing.T) {
 	app.WaitFor("id:nav-studio", 6*time.Second)
 	app.Press("id:nav-studio")
 	app.WaitFor("id:studio-company", 5*time.Second)
+	if !fixture.Headless() {
+		app.Advance(2 * time.Second)
+		app.Key("-")
+		app.Advance(1800 * time.Millisecond)
+		app.Screenshot("company/empty")
+		app.Key("=")
+		app.Advance(1500 * time.Millisecond)
+	}
 	app.Press("id:studio-company")
 	app.Press("id:studio-people")
 	app.Press("id:studio-recruit")
@@ -173,6 +182,7 @@ func StudioCompany(t *testing.T) {
 	app.Type("id:studio-name", "Ari")
 	app.Type("id:studio-skill", "Interaction design")
 	app.Press("id:studio-home")
+	app.WaitFor("id:studio-home-design", 4*time.Second)
 	app.Press("id:studio-home-design")
 	app.Press("id:studio-look")
 	app.Press("id:studio-outfit")
@@ -189,9 +199,11 @@ func StudioCompany(t *testing.T) {
 	}
 	person := "id:studio-person-" + people[0].ID
 	app.Press(person)
+	app.WaitFor("id:studio-shift", 5*time.Second)
 	app.Press("id:studio-shift")
-	app.WaitFor("id:studio-roster", 6*time.Second)
+	app.WaitFor("id:studio-roster >> text:/Off duty/", 6*time.Second)
 	app.Press(person)
+	app.WaitFor("id:studio-shift", 5*time.Second)
 	app.Press("id:studio-shift")
 	app.WaitFor("id:studio-roster", 6*time.Second)
 	app.Press("id:studio-map")
@@ -911,5 +923,33 @@ func CampusEquipment(t *testing.T) {
 	items, err := host.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
 	if err != nil || len(items) != 0 {
 		t.Fatal("navigation commissioned a team", err)
+	}
+}
+
+// StudioReactions keeps one employee and a fixed camera while the work phase changes.
+func StudioReactions(t *testing.T) {
+	if fixture.Headless() {
+		t.Skip("requires the native 3D renderer")
+	}
+	var set func(string)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		phase := core.NewSignal(cx, "building")
+		set = func(value string) { cx.Post(func() { phase.Set(value) }) }
+		return studio.View(cx, func() studio.Floor {
+			c := studio.Crew{Room: "meeting", Phase: phase.Get(), Active: -1}
+			if c.Phase == "talking" {
+				c.Active = 1
+			}
+			c.Names[1], c.Employees[1], c.Looks[1] = "Ari", "employee-ari", 14
+			crews := &[12]studio.Crew{c}
+			return studio.Floor{Room: c.Room, Names: c.Names, Active: c.Active, Selected: 1, Closeup: true, Menu: true, Office: true, Crews: crews}
+		}, func(int) {}, func(string) {})
+	}, nsgotest.Size(1220, 920), fixture.FocusingViews())
+	app.WaitFor("id:studio-floor", 6*time.Second)
+	app.Advance(time.Second)
+	for _, phase := range []string{"building", "stopped", "talking", "review", "idle"} {
+		set(phase)
+		app.Advance(460 * time.Millisecond)
+		app.Screenshot("reactions/" + phase)
 	}
 }

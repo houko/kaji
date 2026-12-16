@@ -533,6 +533,18 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		}
 		if p, ok := record(it.StudioEmployeeID(idx)); ok && !terminal {
 			actions = append(actions, small("studio-file", lucide.NotebookPen, func() string { return locales.StudioRecord(cx) }, func() { employee.Set(p); openPanel(personnel) }))
+			if it.Status == protocol.BotItemClosed && panelMode.Get() == profile {
+				actions = append(actions, small("studio-shift", lucide.Coffee, func() string {
+					if p.OffDuty {
+						return locales.StudioResumeShift(cx)
+					}
+					return locales.StudioEndShift(cx)
+				}, func() {
+					updated := p
+					updated.OffDuty = !p.OffDuty
+					game.Employ(updated, func(protocol.StudioEmployee) {})
+				}))
+			}
 		} else if !terminal && it.Status == protocol.BotItemClosed && panelMode.Get() == profile {
 			identity := it.StudioEmployeeID(idx)
 			if identity != "" {
@@ -591,13 +603,19 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			actions = append(actions, small("studio-stop", lucide.Square, func() string { return locales.StudioStop(cx) }, func() { app.Bots.StopAgent(m.ActiveID) }))
 		}
 		if m.Phase == "review" && it.Status == protocol.BotItemNeedsYou {
-			actions = append(actions, motion.Action{TestID: "studio-accept", Icon: lucide.CheckCheck, Size: ui.SizeSmall, TextFunc: func() string { return fmt.Sprintf("%s  +%d XP", locales.StudioAccept(cx), 100+len(m.Hires)*25) }, OnPress: func() { game.Accept(it) }})
+			approve := motion.Action{TestID: "studio-accept", Icon: lucide.CheckCheck, Size: ui.SizeSmall, TextFunc: func() string { return fmt.Sprintf("%s  +%d XP", locales.StudioAccept(cx), 100+len(m.Hires)*25) }, OnPress: func() { game.Accept(it) }}
+			if terminal {
+				actions = append([]core.Node{approve}, actions...)
+			} else {
+				actions = append(actions, approve)
+			}
 		}
 		return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
 			core.View{Style: row, Children: team},
 			ui.Textf(func() string { return it.Title }, 15, ui.Semibold, colors.Text),
 			ui.Textf(func() string {
-				if it.Status == protocol.BotItemClosed && shifts.Get()[it.StudioEmployeeID(idx)] == it.ID {
+				p, known := record(it.StudioEmployeeID(idx))
+				if it.Status == protocol.BotItemClosed && (p.OffDuty || !known && shifts.Get()[it.StudioEmployeeID(idx)] == it.ID) {
 					return actor + " · " + locales.StudioOffDuty(cx)
 				}
 				if m.ActiveID != "" && agentID != m.ActiveID {
