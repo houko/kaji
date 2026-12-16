@@ -735,9 +735,9 @@ def _ai_prop(name, dst):
     _glb_write(dst, doc, blob)
 
 
-def _prop(name, source=None, drop=()):
-    # The packed model of a prop, exported from props/ on first use, as a path relative to the scene files beside it (kiln takes no absolute model paths). source names the exported file when the prop is a variant of it with parts dropped.
-    if name in _AI_PROPS:
+def _prop(name, source=None, drop=(), cad=False):
+    # The packed model of a prop, exported from props/ on first use, as a path relative to the scene files beside it (kiln takes no absolute model paths). source names the exported file when the prop is a variant of it with parts dropped. cad picks the CAD model of a prop that is otherwise generated.
+    if name in _AI_PROPS and not cad:
         if name not in _packed:
             _packed[name] = root / (name + ".prop.glb")
             _ai_prop(name, _packed[name])
@@ -745,10 +745,11 @@ def _prop(name, source=None, drop=()):
     if not _props.exists():
         _props.mkdir()
         subprocess.run(["sh", str(out / "props" / "build_props.sh"), str(_props)], check=True)
-    if name not in _packed:
-        _packed[name] = root / (name + ".prop.glb")
-        _pack_prop(_props / ((source or name) + ".glb"), _packed[name], drop)
-    return _packed[name].name
+    key = name + ".cad" if name in _AI_PROPS else name
+    if key not in _packed:
+        _packed[key] = root / (key + ".prop.glb")
+        _pack_prop(_props / ((source or name) + ".glb"), _packed[key], drop)
+    return _packed[key].name
 
 
 def _merge_materials(path):
@@ -770,10 +771,18 @@ def _merge_materials(path):
     _glb_write(path, doc, blob)
 
 
+def _walled(parent=None):
+    # Whether a part placed now lands inside a wall or decor group: _wall names its group wall.* or decor.*, and every node under it takes its id as a prefix.
+    group = parent or _into
+    return group is not None and group["id"].startswith(("wall.", "decor."))
+
+
 def _place(name, x, y, z, ry=0, scale=1, parent=None, **pack):
     # A prop's model placed with its origin at (x, y, z), turned ry, scaled uniformly.
-    node = {"id": f"part{len(objects)}", "model": _prop(name, **pack), "x": x, "y": y, "posZ": z, "rotY": ry}
-    if _office and name in _AI_PROPS:
+    # A prop inside a wall or decor group (_wall) keeps its CAD model and is baked into the room: officescene.go lowers and hides that group as a whole when the wall faces the camera, so a generated prop lifted out of it would be left standing, and baking the generated one would embed its texture in every room that hangs it.
+    walled = _walled(parent)
+    node = {"id": f"part{len(objects)}", "model": _prop(name, cad=walled, **pack), "x": x, "y": y, "posZ": z, "rotY": ry}
+    if _office and name in _AI_PROPS and not walled:
         # export() lifts it out of the room into office.scene.yaml (see the hero props note above).
         node["_scene"] = _AI_FILE.get(name, name)
     if scale != 1:
@@ -996,8 +1005,8 @@ def board(x, y, z, w, h, kind):
             item("screen", u, v, w / 2 - 0.08, h / 2 - 0.08)
             item("screenoff", u + (0.25 if i % 2 else -0.2), v - 0.04, 0.16, 0.26, layer=1)
         return
-    if kind == "kanban" and (round(w, 2), round(h, 2)) == (2.6, 1.1):
-        # The product wall's kanban is one generated model with its notes painted on (props/ai/board.glb), its back on the wall like the frame's.
+    if kind == "kanban" and (round(w, 2), round(h, 2)) == (2.6, 1.1) and not _walled():
+        # A free-standing 2.6 m kanban is one generated model with its notes painted on (props/ai/board.glb). One hung in a wall group keeps the CAD frame and notes below (see _place).
         _place("kanban", x, y, z)
         return
     # The frame (props/board.cad.yaml) comes in the three sizes the boards use.

@@ -85,21 +85,19 @@ layers:
         visible: false
         model: models/office_floor.glb
         children:
-          - {id: prop_floor_0, model: models/prop_lift_door_l.glb, x: -0.65, posZ: -2.35}
-          - {id: prop_floor_1, model: models/prop_lift_door.glb, x: 1.15, posZ: -2.35}
-          - {id: prop_floor_2, model: models/prop_rack.glb, x: 2.35, posZ: -1.9}
-          - {id: prop_floor_3, model: models/prop_rack.glb, x: 2.97, posZ: -1.9}
-          - {id: prop_floor_4, model: models/prop_rack.glb, x: 3.59, posZ: -1.9}
-          - {id: prop_floor_5, model: models/prop_plant.glb, x: -4.75, posZ: -2.075, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
-          - {id: prop_floor_6, model: models/prop_vending.glb, x: -4.75, posZ: -0.45, rotY: -1.5708}
-          - {id: prop_floor_7, model: models/prop_cooler.glb, x: -4.7, posZ: 1.4}
-          - {id: prop_floor_8, model: models/prop_plant.glb, x: -4.75, posZ: 2.075, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
-          - {id: prop_floor_9, model: models/prop_plant.glb, x: 4.75, posZ: -2.075, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
-          - {id: prop_floor_10, model: models/prop_cooler.glb, x: 4.7, posZ: 1.4}
-          - {id: prop_floor_11, model: models/prop_plant.glb, x: 4.75, posZ: 2.075, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
-          - {id: prop_floor_12, model: models/prop_plant.glb, x: -3.2, posZ: -2.77, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
-          - {id: prop_floor_13, model: models/prop_plant.glb, x: 3.2, posZ: -2.77, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
-          - {id: prop_floor_14, model: models/prop_plant.glb, x: 2.25, posZ: 2.775, scaleX: 0.6, scaleY: 0.6, scaleZ: 0.6}
+          - {id: prop_floor_0, model: models/prop_rack.glb, x: 2.35, posZ: -1.9}
+          - {id: prop_floor_1, model: models/prop_rack.glb, x: 2.97, posZ: -1.9}
+          - {id: prop_floor_2, model: models/prop_rack.glb, x: 3.59, posZ: -1.9}
+          - {id: prop_floor_3, model: models/prop_plant.glb, x: -4.75, posZ: -2.075, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
+          - {id: prop_floor_4, model: models/prop_vending.glb, x: -4.75, posZ: -0.45, rotY: -1.5708}
+          - {id: prop_floor_5, model: models/prop_cooler.glb, x: -4.7, posZ: 1.4}
+          - {id: prop_floor_6, model: models/prop_plant.glb, x: -4.75, posZ: 2.075, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
+          - {id: prop_floor_7, model: models/prop_plant.glb, x: 4.75, posZ: -2.075, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
+          - {id: prop_floor_8, model: models/prop_cooler.glb, x: 4.7, posZ: 1.4}
+          - {id: prop_floor_9, model: models/prop_plant.glb, x: 4.75, posZ: 2.075, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
+          - {id: prop_floor_10, model: models/prop_plant.glb, x: -3.2, posZ: -2.77, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
+          - {id: prop_floor_11, model: models/prop_plant.glb, x: 3.2, posZ: -2.77, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
+          - {id: prop_floor_12, model: models/prop_plant.glb, x: 2.25, posZ: 2.775, scaleX: 0.6, scaleY: 0.6, scaleZ: 0.6}
       - id: room_product
         visible: false
         model: models/office_product.glb
@@ -114,8 +112,7 @@ layers:
           - {id: prop_product_5, model: models/prop_chair.glb, x: -0.7, posZ: 0.7, rotY: 3.1416}
           - {id: prop_product_6, model: models/prop_monitor.glb, x: 0.7, "y": 0.72, posZ: 0.25, rotY: 6.2832}
           - {id: prop_product_7, model: models/prop_chair.glb, x: 0.7, posZ: 0.7, rotY: 3.1416}
-          - {id: prop_product_8, model: models/prop_board.glb, x: -1.2, "y": 1.5, posZ: -2.405}
-          - {id: prop_product_9, model: models/prop_plant.glb, x: 2.65, posZ: 2.11, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
+          - {id: prop_product_8, model: models/prop_plant.glb, x: 2.65, posZ: 2.11, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
           - {id: lamp_product, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
       - id: room_design
         visible: false
@@ -250,11 +247,9 @@ layers:
         children:
           - {id: prop_lobby_0, model: models/prop_chair.glb, posZ: -1.3}
           - {id: prop_lobby_1, model: models/prop_monitor_lobby.glb, x: -0.45, "y": 1.05, posZ: 0.62, rotY: 2.9114}
-          - {id: prop_lobby_2, model: models/prop_lift_door_l.glb, x: -2.3, posZ: -2.395}
-          - {id: prop_lobby_3, model: models/prop_lift_door.glb, x: 2.3, posZ: -2.395}
-          - {id: prop_lobby_4, model: models/prop_sofa.glb, x: -2, posZ: 1.4, rotY: 1.5708}
-          - {id: prop_lobby_5, model: models/prop_plant.glb, x: 2.55, posZ: 1.95}
-          - {id: prop_lobby_6, model: models/prop_plant.glb, x: -2.55, posZ: -0.5}
+          - {id: prop_lobby_2, model: models/prop_sofa.glb, x: -2, posZ: 1.4, rotY: 1.5708}
+          - {id: prop_lobby_3, model: models/prop_plant.glb, x: 2.55, posZ: 1.95}
+          - {id: prop_lobby_4, model: models/prop_plant.glb, x: -2.55, posZ: -0.5}
           - {id: lamp_lobby, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
           - {id: wall_lobby, x: 0, posZ: -2.5, occluder: {mode: box, center: [0, 1.2, 0], size: [6.6, 2.4, 0.15]}}
       - id: room_security
