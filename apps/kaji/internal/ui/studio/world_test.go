@@ -112,10 +112,10 @@ func TestOfficeLayout(t *testing.T) {
 			t.Errorf("%s: inside belongs to %q, doorway to %q", id, roomAt(r.at(r.Inside)), roomAt(r.at(r.Doorway)))
 		}
 	}
-	// Reception is where the CEO starts, in the south-west, facing north.
+	// Reception is where the CEO starts, by the entrance in the middle of the south side, facing north.
 	w = world{keys: input.NewActions(), office: true}
 	w.enter("lobby")
-	if w.player.Sub(vec{X: -12, Z: 8.6}).Len() > 1e-4 || w.yaw != math.Pi {
+	if w.player.Sub(vec{X: -1.4, Z: 8.6}).Len() > 1e-4 || w.yaw != math.Pi {
 		t.Fatalf("the CEO must start inside reception facing north: %v %v", w.player, w.yaw)
 	}
 	// Every door is reachable from reception along the corridors.
@@ -158,8 +158,9 @@ func TestOfficeLayout(t *testing.T) {
 	if w.travel || w.player.Sub(sec.at(sec.Inside)).Len() > .01 || len(arrived) != 0 || w.room != "security" {
 		t.Fatalf("the trip to security did not finish inside it: %v %v %v", w.player, arrived, w.room)
 	}
-	if frames < 60*25/8 {
-		t.Fatalf("the trip took %d frames, faster than walking the corridors at speed 8", frames)
+	launch, _ := layoutRoom("launch")
+	if crow := launch.at(launch.Inside).Sub(sec.at(sec.Inside)).Len(); float32(frames) < 60*crow/8 {
+		t.Fatalf("the trip took %d frames, faster than covering the %.1f m between the rooms at speed 8", frames, crow)
 	}
 	// A movement key cancels a trip.
 	f.Room = "lounge"
@@ -174,13 +175,13 @@ func TestOfficeLayout(t *testing.T) {
 	fs := Floor{Room: "security", Office: true}
 	ws := *officeWorld("security")
 	sec, _ = layoutRoom("security")
-	ws.player = sec.at([2]float32{-2.5, .6})
+	ws.player = sec.at([2]float32{-sec.Half[0] + .4, .6})
 	ws.target = ws.player
 	for i := 0; i < 240; i++ {
 		ws.keys.Press("a")
 		ws.step(1.0/60, fs, func(int) {})
 	}
-	if l := sec.local(ws.player); l.X < -3+.12 || l.X > -2.6 {
+	if l := sec.local(ws.player); l.X < -sec.Half[0]+.12 || l.X > -sec.Half[0]+.4 {
 		t.Fatalf("the glass wall must stop the CEO, who is at %v", l)
 	}
 	// An open zone has no side wall: walking west leaves it for the corridor.

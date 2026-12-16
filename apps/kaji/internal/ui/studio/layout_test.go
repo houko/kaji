@@ -25,7 +25,8 @@ func TestLayoutContract(t *testing.T) {
 		// A closed room has its back, side and two front walls; an open zone only its back edge, and reception's solid wall alone hides what stands behind it.
 		walls := 0
 		for _, o := range r.Obstacles {
-			if o.Min[0] <= -2.9 && o.Max[0] >= -2.9 || o.Max[0] >= 2.9 && o.Min[0] <= 2.9 || o.Min[1] <= -2.4 {
+			side := r.Half[0] - .1
+			if o.Min[0] <= -side && o.Max[0] >= -side || o.Max[0] >= side && o.Min[0] <= side || o.Min[1] <= -2.4 {
 				walls++
 			}
 		}
@@ -45,7 +46,7 @@ func TestLayoutContract(t *testing.T) {
 			t.Fatalf("edge %v out of range", e)
 		}
 	}
-	if r, _ := layoutRoom("product"); r.at3(r.Sign).Sub(vec{X: -12.05, Y: .75, Z: -4.44}).Len() > 1e-4 {
+	if r, _ := layoutRoom("product"); r.at3(r.Sign).Sub(vec{X: -5.9, Y: .75, Z: -4.44}).Len() > 1e-4 {
 		t.Fatalf("product sign at %v", r.at3(r.Sign))
 	}
 }

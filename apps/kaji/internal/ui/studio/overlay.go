@@ -509,6 +509,9 @@ func (w *world) officeChart(d *core.Drawing, cam *scene3d.Camera, width, height 
 		a, b := layout.Graph.Nodes[e[0]], layout.Graph.Nodes[e[1]]
 		line(a[0], a[1], b[0], b[1])
 	}
+	// The service core in the middle of the floor.
+	d.SetFillColor(core.RGB(0x5a6684))
+	quad(layout.Core.Min[0], layout.Core.Min[1], layout.Core.Max[0], layout.Core.Max[1])
 	for i := range layout.Rooms {
 		r := &layout.Rooms[i]
 		c, _ := f.crewFor(r.ID)
