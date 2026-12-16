@@ -1,0 +1,174 @@
+//go:build !js
+
+package bots
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+func (s *Service) StudioStaff() ([]protocol.StudioEmployee, error) {
+	return s.deps.Store.StudioStaff()
+}
+
+// Employ changes a permanent home seat. Running assignments own their participants until the turn has settled.
+func (s *Service) Employ(e protocol.StudioEmployee) (protocol.StudioEmployee, error) {
+	s.studioMu.Lock()
+	defer s.studioMu.Unlock()
+	var empty protocol.StudioEmployee
+	e.Name, e.Skill = strings.TrimSpace(e.Name), strings.TrimSpace(e.Skill)
+	if !s.botsEnabled() || studios[e.Room] == "" || e.Name == "" || e.Skill == "" || len([]rune(e.Name)) > 40 || len([]rune(e.Skill)) > 120 || e.Look < 0 || e.Look >= 24 || e.Seat < 0 || e.Seat > 3 {
+		return empty, errors.New("invalid employee details")
+	}
+	staff, err := s.StudioStaff()
+	if err != nil {
+		return empty, err
+	}
+	var prior protocol.StudioEmployee
+	var taken [4]bool
+	for _, p := range staff {
+		if p.ID == e.ID {
+			prior = p
+			continue
+		}
+		if p.Room == e.Room {
+			taken[p.Seat] = true
+		}
+	}
+	now := time.Now().UTC()
+	if e.ID != "" {
+		if prior.ID == "" || !prior.UpdatedAt.Equal(e.UpdatedAt) {
+			return empty, errors.New("employee changed, refresh the company")
+		}
+		if prior.Seat == 0 && (e.Seat != 0 || e.Name != prior.Name) {
+			return empty, errors.New("rename a manager in Bots")
+		}
+		live, err := s.ListItems(protocol.BotItemListRequest{Status: protocol.BotItemInProgress})
+		if err != nil {
+			return empty, err
+		}
+		for _, it := range live {
+			if it.Studio == nil {
+				continue
+			}
+			for seat := 0; seat <= len(it.Studio.Hires); seat++ {
+				if it.StudioEmployeeID(seat) == e.ID {
+					return empty, errors.New("employee is on assignment")
+				}
+			}
+		}
+		e.HiredAt = prior.HiredAt
+	} else {
+		e.ID = "employee-" + uuid.NewString()
+		e.HiredAt = now
+	}
+	if e.Seat == 0 && (prior.ID == "" || prior.Seat != 0) {
+		for i := 1; i <= 3; i++ {
+			if !taken[i] {
+				e.Seat = i
+				break
+			}
+		}
+		if e.Seat == 0 {
+			return empty, errors.New("all specialist seats are occupied")
+		}
+	}
+	if taken[e.Seat] {
+		return empty, errors.New("seat already occupied")
+	}
+	e.UpdatedAt = now
+	return e, s.deps.Store.SaveStudioEmployee(e)
+}
+
+// The first manager becomes the department head. A visiting manager retains their home department.
+func (s *Service) registerLead(b protocol.Bot, room string) error {
+	staff, err := s.StudioStaff()
+	if err != nil {
+		return err
+	}
+	occupied := false
+	for _, p := range staff {
+		if p.ID == b.ID {
+			if p.OffDuty {
+				return errors.New("manager is off duty")
+			}
+			return nil
+		}
+		occupied = occupied || p.Room == room && p.Seat == 0
+	}
+	if occupied {
+		return nil
+	}
+	now := time.Now().UTC()
+	return s.deps.Store.SaveStudioEmployee(protocol.StudioEmployee{ID: b.ID, Room: room, Name: b.Name, Skill: room, Look: len(staff) % 24, HiredAt: now, UpdatedAt: now})
+}
+
+// Bind planned roles to on-duty specialists, recruiting only vacant seats. A job title may change without replacing the person.
+func (r *studioRun) staffTeam() error {
+	s := r.s
+	s.studioMu.Lock()
+	defer s.studioMu.Unlock()
+	staff, err := s.StudioStaff()
+	if err != nil {
+		return err
+	}
+	live, err := s.ListItems(protocol.BotItemListRequest{Status: protocol.BotItemInProgress})
+	if err != nil {
+		return err
+	}
+	busy := map[string]bool{}
+	for _, it := range live {
+		if it.Studio != nil && it.ID != r.item.ID {
+			for _, h := range it.Studio.Hires {
+				busy[h.EmployeeID] = true
+			}
+		}
+	}
+	for i := range r.item.Studio.Hires {
+		h := &r.item.Studio.Hires[i]
+		room := r.item.Studio.Room
+		if h.Department != "" {
+			room = h.Department
+		}
+		var candidate protocol.StudioEmployee
+		var taken [4]bool
+		for _, e := range staff {
+			if e.Room != room || e.Seat == 0 {
+				continue
+			}
+			taken[e.Seat] = true
+			if e.OffDuty || busy[e.ID] {
+				continue
+			}
+			if candidate.ID == "" || strings.EqualFold(e.Skill, h.Role) {
+				candidate = e
+			}
+			if strings.EqualFold(e.Skill, h.Role) {
+				break
+			}
+		}
+		if candidate.ID == "" {
+			seat := 1
+			for seat <= 3 && taken[seat] {
+				seat++
+			}
+			if seat > 3 {
+				return fmt.Errorf("%s has no available specialists", room)
+			}
+			now := time.Now().UTC()
+			candidate = protocol.StudioEmployee{ID: "employee-" + uuid.NewString(), Name: h.Role, Skill: h.Role, Room: room, Seat: seat, Look: len(staff) % 24, HiredAt: now, UpdatedAt: now}
+			if err := s.deps.Store.SaveStudioEmployee(candidate); err != nil {
+				return err
+			}
+			staff = append(staff, candidate)
+		}
+		h.EmployeeID, h.Name, h.Skill, h.Department = candidate.ID, candidate.Name, candidate.Skill, room
+		busy[candidate.ID] = true
+	}
+	return r.save()
+}

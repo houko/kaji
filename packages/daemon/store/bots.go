@@ -21,6 +21,14 @@ CREATE TABLE IF NOT EXISTS bots (
 	updated_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS studio_employees (
+	id TEXT PRIMARY KEY,
+	room TEXT NOT NULL,
+	seat INTEGER NOT NULL,
+	data TEXT NOT NULL,
+	UNIQUE(room, seat)
+);
+
 CREATE TABLE IF NOT EXISTS bot_items (
 	id TEXT PRIMARY KEY,
 	bot_id TEXT NOT NULL,
@@ -639,5 +647,39 @@ func (s *Store) DeleteBotConnector(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err := s.db.Exec(`DELETE FROM bot_connectors WHERE id = ?`, id)
+	return err
+}
+
+func (s *Store) StudioStaff() ([]protocol.StudioEmployee, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.Query("SELECT data FROM studio_employees ORDER BY room, seat")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var staff []protocol.StudioEmployee
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var employee protocol.StudioEmployee
+		if err := json.Unmarshal(raw, &employee); err != nil {
+			return nil, err
+		}
+		staff = append(staff, employee)
+	}
+	return staff, rows.Err()
+}
+
+func (s *Store) SaveStudioEmployee(employee protocol.StudioEmployee) error {
+	raw, err := json.Marshal(employee)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err = s.db.Exec("INSERT INTO studio_employees(id,room,seat,data) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET room=excluded.room, seat=excluded.seat, data=excluded.data", employee.ID, employee.Room, employee.Seat, raw)
 	return err
 }

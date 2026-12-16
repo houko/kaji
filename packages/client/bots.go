@@ -357,3 +357,15 @@ func (c *Client) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pro
 	err := c.Call(ctx, protocol.MsgStudioOrderReq, req, &out)
 	return out, err
 }
+
+func (c *Client) StudioStaff(ctx context.Context) ([]protocol.StudioEmployee, error) {
+	var out []protocol.StudioEmployee
+	err := c.Call(ctx, protocol.MsgStudioStaffReq, struct{}{}, &out)
+	return out, err
+}
+
+func (c *Client) Employ(ctx context.Context, e protocol.StudioEmployee) (protocol.StudioEmployee, error) {
+	var out protocol.StudioEmployee
+	err := c.Call(ctx, protocol.MsgStudioEmployReq, e, &out)
+	return out, err
+}

@@ -151,6 +151,18 @@ func (d *Daemon) handleBotsRPC(ctx context.Context, client *wsClient, sm protoco
 			}
 			return d.bots.Chat(context.WithoutCancel(ctx), req)
 		}
+	case protocol.MsgStudioStaffReq:
+		respType = protocol.MsgStudioStaffResp
+		run = func() (any, error) { return d.bots.StudioStaff() }
+	case protocol.MsgStudioEmployReq:
+		respType = protocol.MsgStudioEmployResp
+		run = func() (any, error) {
+			var req protocol.StudioEmployee
+			if err := decode(&req); err != nil {
+				return nil, err
+			}
+			return d.bots.Employ(req)
+		}
 	case protocol.MsgStudioOrderReq:
 		respType = protocol.MsgStudioOrderResp
 		run = func() (any, error) {
