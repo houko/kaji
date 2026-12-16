@@ -1,0 +1,28 @@
+# Open bookcase carcass, built by build_props.sh (shelf for the data room's 1.2 x 0.9 x 0.45 case, shelf_tall for the lounge's empty 0.35 x 1.1 x 0.35 one); books.cad.yaml fills the data room's. Origin at the floor at the centre of its front face, open toward +Z: build.py's shelf(x0, x1, z) maps to x (x0 + x1) / 2, z, with w = x1 - x0. Two shelves at h/3 and 2h/3 carry brass front edges like the old strips.
+version: 1
+name: shelf
+params: {w: 1.2, h: 0.9, depth: 0.45, t: 0.022}
+materials:
+  bark: {color: '#795365', roughness: 0.72}
+  brass: {color: '#d39d5a', roughness: 0.72}
+parts:
+  - name: carcass
+    material: bark
+    primitive: box
+    size: [w, h, depth]
+    move: [0, h / 2, 0 - depth / 2]
+    ops:
+      - {op: shell, thickness: t, openFaces: front}
+      - {op: bevel, edges: outer_rim, width: 0.008, segments: 1}
+  - name: shelves
+    material: bark
+    primitive: box
+    size: [w - 2 * t, 0.02, depth - t]
+    move: [0, h / 3 - 0.01, (t - depth) / 2]
+    pattern: {kind: linear, count: 2, step: [0, h / 3, 0]}
+  - name: edges
+    material: brass
+    primitive: box
+    size: [w - 0.06, 0.02, 0.01]
+    move: [0, h / 3 - 0.01, 0]
+    pattern: {kind: linear, count: 2, step: [0, h / 3, 0]}

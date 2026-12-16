@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/game/pkg/input"
+	"github.com/nsgo-dev/game/pkg/render3d"
 	"github.com/nsgo-dev/game/pkg/scene3d"
 	"github.com/nsgo-dev/game/pkg/sceneformat"
 	"github.com/nsgo-dev/game/pkg/scenemodel"
@@ -26,7 +27,7 @@ func officeSceneFixture(t *testing.T) (*sceneformat.SceneDoc, *scenemodel.Built)
 	if err != nil {
 		t.Fatal(err)
 	}
-	shadeCast(scene)
+	shadeCast(scene, campusCast)
 	return doc, scene
 }
 
@@ -64,8 +65,12 @@ func light(scene *scenemodel.Built, id string) *scenemodel.Light {
 func TestOfficeSceneCampus(t *testing.T) {
 	_, scene := officeSceneFixture(t)
 	w := world{built: scene, keys: input.NewActions()}
-	if opts := w.rendererOptions(); opts != (scenemodel.RendererOptions{Retained: true}) {
-		t.Fatalf("campus renderer options changed: %+v", opts)
+	env := scene.Environment
+	if opts := w.rendererOptions(); opts != (scenemodel.RendererOptions{Retained: true}) || w.sampleCount() != 1 {
+		t.Fatalf("campus renderer options changed: %+v, %d samples", opts, w.sampleCount())
+	}
+	if scene.Environment.ToneMap != env.ToneMap || scene.Environment.ToneMap.Operator != render3d.ToneMapNone || scene.Environment.HasSSAO {
+		t.Fatalf("campus environment changed: tone map %+v, ssao %v", scene.Environment.ToneMap, scene.Environment.HasSSAO)
 	}
 	sun := light(scene, "sunlight")
 	if sun == nil || !sun.Doc.Shadows || sun.Doc.EffectiveIntensity() != 1.48 || sun.Doc.Shadow.MaxDistance != 16 || sun.Doc.Shadow.Softness != 1.1 || sun.Doc.Shadow.Opacity != .68 || sun.Doc.Shadow.Cascades != 0 {
@@ -118,8 +123,14 @@ func TestOfficeSceneOffice(t *testing.T) {
 	w := world{built: scene, keys: input.NewActions(), office: true}
 	ambient := scene.Environment.Ambient.Intensity
 	opts := w.rendererOptions()
-	if opts.ShadowResolution != 2048 || !opts.Retained {
-		t.Fatalf("office renderer options: %+v", opts)
+	if opts.ShadowResolution != 4096 || !opts.Retained || opts.SampleCount != 4 || w.sampleCount() != opts.SampleCount {
+		t.Fatalf("office renderer options: %+v, view samples %d", opts, w.sampleCount())
+	}
+	if tm := scene.Environment.ToneMap; tm.Operator != render3d.ToneMapNeutral || tm.Exposure != 1.1 {
+		t.Errorf("office tone map: %+v", tm)
+	}
+	if ao := scene.Environment.SSAO; !scene.Environment.HasSSAO || ao.Radius != .35 || ao.Intensity != 2 || ao.SampleCount != 16 || ao.Validate() != nil {
+		t.Errorf("office ssao: %v %+v", scene.Environment.HasSSAO, ao)
 	}
 	for _, l := range scene.Lights {
 		if l.Doc.Shadows && l.Doc.Kind == sceneformat.LightDirectional {
@@ -220,7 +231,7 @@ func TestOfficeSceneLights(t *testing.T) {
 				t.Errorf("office_fill must not cast: %+v", l.Doc)
 			}
 		case l.Object == "office_sun":
-			if s := l.Doc.Shadow; !l.Doc.Shadows || s.Cascades != 2 || s.MaxDistance != 60 || s.Opacity != .45 {
+			if s := l.Doc.Shadow; !l.Doc.Shadows || s.Cascades != 2 || s.MaxDistance != 40 || s.Opacity != .65 || s.Softness != 1.5 {
 				t.Errorf("office_sun: %+v", l.Doc)
 			}
 		}
@@ -310,6 +321,32 @@ func TestOfficeSceneGlow(t *testing.T) {
 		if glowing(name) {
 			t.Errorf("%s must not glow", name)
 		}
+	}
+}
+
+// Every desk seat finds the one status strip on its monitor's back, and no screen face is mistaken for one.
+func TestOfficeSceneStatusStrips(t *testing.T) {
+	_, scene := officeSceneFixture(t)
+	strips := statusStrips(scene)
+	desks := 0
+	for _, r := range layout.Rooms {
+		if r.Kind != "desk" {
+			continue
+		}
+		desks++
+		seats := strips[r.ID]
+		if seats == nil {
+			t.Errorf("%s: no status strips", r.ID)
+			continue
+		}
+		for n := range r.Seats {
+			if got := len(seats[n]); got != 1 {
+				t.Errorf("%s seat %d: %d status strips, want 1", r.ID, n, got)
+			}
+		}
+	}
+	if desks == 0 || len(strips) != desks {
+		t.Errorf("status strips in %d rooms, want the %d desk rooms", len(strips), desks)
 	}
 }
 
@@ -429,5 +466,51 @@ func TestStatusStrips(t *testing.T) {
 	s.pulseStrips(crews, 0)
 	if p := seats[2][0]; p.m.BaseColor != p.lit || p.m.Emissive != p.emissive {
 		t.Error("a strip keeps pulsing after the typing stops")
+	}
+}
+
+// The office grades the cel bands and keeps the painted colours; campus keeps its hard bands and darkened colours.
+func TestOfficeSceneCastLook(t *testing.T) {
+	if (&world{office: true}).look() != officeCast || (&world{}).look() != campusCast {
+		t.Fatal("each stage must use its own cast look")
+	}
+	_, campus := officeSceneFixture(t)
+	data, err := assets.ReadFile("office.scene.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := sceneformat.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	office, err := scenemodel.Build(doc, scene3d.NewScene().Root(), scenemodel.NewAssets(assets))
+	if err != nil {
+		t.Fatal(err)
+	}
+	shadeCast(office, officeCast)
+	checked := 0
+	for i, d := range office.Drawables {
+		if d.Object != "mira" && d.Object != "staff_ken_0" {
+			continue
+		}
+		for j, p := range d.Parts {
+			m, c := p.Material, campus.Drawables[i].Parts[j].Material
+			if m.BaseColorTexture != nil {
+				continue
+			}
+			if m.Shading != scenemodel.MaterialToon || m.Toon != officeCast.toon || c.Toon != campusCast.toon {
+				t.Fatalf("%s: toon %+v, campus %+v", d.Object, m.Toon, c.Toon)
+			}
+			if !officeNear(c.BaseColor.X, m.BaseColor.X*campusCast.shade) || c.BaseColor.W != m.BaseColor.W {
+				t.Fatalf("%s: office colour %v, campus %v", d.Object, m.BaseColor, c.BaseColor)
+			}
+			checked++
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no cel-shaded cast parts checked")
+	}
+	if officeCast.toon.Smoothness <= campusCast.toon.Smoothness || officeCast.toon.Rim <= campusCast.toon.Rim {
+		t.Errorf("the office ramp must be softer than campus: %+v", officeCast.toon)
 	}
 }

@@ -52,6 +52,8 @@ const (
 	emptyGlow  = .2
 	// officeAmbient replaces the campus ambient indoors; the warm tone comes from office_fill.
 	officeAmbient = .5
+	// officeExposure brightens the office a little ahead of the neutral tone mapping.
+	officeExposure = 1.1
 	// officeBackground is the clear colour around the floor; the office draws no sky.
 	officeBackground = 0x1a2236
 	statsEvery       = 2 * time.Second
@@ -67,13 +69,40 @@ const (
 	staffShades = 5
 )
 
+const (
+	// officeSamples is the office stage's MSAA sample count. The stage's gpu.View and its renderer must agree on it, because NSGo skips every draw whose pipeline's sample count differs from the pass's.
+	officeSamples = 4
+	// officeShadowResolution sizes the office sun's cascades: the 4 cm desk legs and monitor stands still cast a shadow from the far zoom.
+	officeShadowResolution = 4096
+)
+
+// sampleCount is the MSAA sample count of this stage's view and renderer. Campus stays single-sampled so its look does not change, and the office drops to one sample on a device without 4x MSAA.
+func (w *world) sampleCount() int {
+	if w.office && !w.singleSample {
+		return officeSamples
+	}
+	return 1
+}
+
 // rendererOptions are the renderer settings for this stage, chosen once in setup because w.office is fixed when the stage is created.
 func (w *world) rendererOptions() scenemodel.RendererOptions {
 	if !w.office {
 		return scenemodel.RendererOptions{Retained: true}
 	}
 	officeShadows(w.built)
-	return scenemodel.RendererOptions{Retained: true, ShadowResolution: 2048}
+	officeEnvironment(w.built)
+	return scenemodel.RendererOptions{Retained: true, ShadowResolution: officeShadowResolution, SampleCount: w.sampleCount()}
+}
+
+// officeEnvironment gives the office stage its own tone mapping and ambient occlusion. Campus and office build from the same scene document, so these are set on the office stage's Built rather than in the document's environment, which would change campus too. The renderer reads both every frame; the occlusion only runs because render calls RecordDepthPrepass.
+func officeEnvironment(b *scenemodel.Built) {
+	env := &b.Environment
+	// Neutral keeps the pastel hues while rolling the lit highlights off; agx washes the palette out.
+	env.ToneMap.Operator = render3d.ToneMapNeutral
+	env.ToneMap.Exposure = officeExposure
+	ao := render3d.DefaultSSAOConfig()
+	ao.Radius, ao.Intensity, ao.SampleCount = .35, 2, 16
+	env.SSAO, env.HasSSAO = ao, true
 }
 
 // officeShadows stops the campus sun casting on the office stage. The renderer sizes its directional shadow map from the first shadow-casting directional light in document order, and the campus sun comes first, so without this office_sun's cascades would be ignored. The campus stage builds its own scene and keeps its sun's shadows.
@@ -255,11 +284,29 @@ func (w *world) logStats(stats render3d.RenderStats) {
 		w.office, w.zoomStep(), stats.TotalDrawCalls, stats.OpaqueDraws, stats.TransparentDraws, stats.InstancedBatches, stats.TotalItems, stats.VisibleItems, stats.CulledItems, stats.Occluded, stats.Triangles, stats.MaterialSwitches, stats.PipelineSwitches, stats.GPUMs)
 }
 
-// castShading is the cel look shared by the cast and the staff pool.
-var castShading = scenemodel.ToonShading{Bands: 3, Smoothness: .04, Rim: .065, ShadowColor: vec{X: .16, Y: .13, Z: .24}}
+// castLook is the cel look shared by the cast and the staff pool: the toon ramp and the factor every untextured base colour is multiplied by.
+type castLook struct {
+	toon  scenemodel.ToonShading
+	shade float32
+}
+
+var (
+	// campusCast keeps the hard three-band look with every colour darkened.
+	campusCast = castLook{toon: scenemodel.ToonShading{Bands: 3, Smoothness: .04, Rim: .065, ShadowColor: vec{X: .16, Y: .13, Z: .24}}, shade: .72}
+	// officeCast grades the bands into each other so the smooth-shaded faces, hair and capes read as gradients, and leaves the colours as painted: only the dark band and cast shadows dim, to their ShadowColor share of the light.
+	officeCast = castLook{toon: scenemodel.ToonShading{Bands: 3, Smoothness: .18, Rim: .12, ShadowColor: vec{X: .16, Y: .13, Z: .24}}, shade: 1}
+)
+
+// look is this stage's cel look, chosen once in setup like rendererOptions.
+func (w *world) look() castLook {
+	if w.office {
+		return officeCast
+	}
+	return campusCast
+}
 
 // Painted surfaces carry their own lighting. The remaining meshes share the sun and its moving shadow bands. The staff pool draws like the cast without outlines, and the office's screens, lamps and door signs glow.
-func shadeCast(scene *scenemodel.Built) {
+func shadeCast(scene *scenemodel.Built, look castLook) {
 	glow := glowingParts(scene)
 	for _, drawable := range scene.Drawables {
 		staff := strings.HasPrefix(drawable.Object, "staff_")
@@ -294,11 +341,11 @@ func shadeCast(scene *scenemodel.Built) {
 				m.Unlit = true
 				continue
 			}
-			m.BaseColor.X *= .72
-			m.BaseColor.Y *= .72
-			m.BaseColor.Z *= .72
+			m.BaseColor.X *= look.shade
+			m.BaseColor.Y *= look.shade
+			m.BaseColor.Z *= look.shade
 			m.Shading = scenemodel.MaterialToon
-			m.Toon = castShading
+			m.Toon = look.toon
 			if staff {
 				// Distant staff stay outline-free so the current room's cast stands out.
 				m.OutlineWidth = 0
@@ -356,7 +403,7 @@ func officeParts(scene *scenemodel.Built, visit func(d *scenemodel.Drawable, par
 	}
 }
 
-// stripTop is the highest a monitor's status strip sits (build.py monitor(): 5 cm above the stand on a 0.72 m desk); the screens themselves are centred higher.
+// stripTop separates a monitor's status strip from its screen by height. The strip is the head.strip part of props/monitor.cad.yaml, which _pack_prop in build.py keeps as its own mesh; on a 0.72 m desk it sits at about 0.81 m, while the lowest screen centre, the tablet variant's, is at about 0.94 m.
 const stripTop = .9
 
 // statusStrips finds each desk's status strip, the screen-coloured bar on the monitor's back, by desk room and seat.

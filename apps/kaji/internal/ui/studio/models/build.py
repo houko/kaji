@@ -3,8 +3,10 @@
 import json
 import math
 import random
+import re
 import shutil
 import subprocess
+import struct
 import sys
 import tempfile
 from pathlib import Path
@@ -300,7 +302,7 @@ palette = {
     "stone": "e8e3d9",
     "tile": "bfc9da",
     "blue": "438cbe",
-    "glass": "73cbe1",
+    "tint": "73cbe1",
     "sea": "39bcca",
     "ice": "abedff",
     "cloud": "fffcf8",
@@ -334,23 +336,74 @@ palette = {
     "navy": "4a5a7d",
     "moss2": "8fc7a0",
 }
-for key, value in palette.items():
-    (root / (key + ".material.yaml")).write_text(
-        json.dumps(
-            {
-                "type": "material",
-                "version": 1,
-                "name": key,
-                "baseColor": "#" + value,
-                "roughness": 0.72,
-            }
-        )
-    )
+# The office finishes its surfaces by material, as (roughness, metallic): brushed steel and brass, glossy screens and glass, satin wood and lacquer, soft fabric. Every other material, and the whole campus, keeps the flat 0.72 it was lit for.
+_OFFICE_FINISH = {
+    "steel": (0.4, 0.8),
+    "brass": (0.35, 0.9),
+    "screen": (0.1, 0),
+    "screenoff": (0.08, 0),
+    "ice": (0.1, 0),
+    "ink": (0.5, 0),
+    "bark": (0.6, 0),
+    "vellum": (0.6, 0),
+    "bronze": (0.6, 0),
+    "plum": (0.85, 0),
+    "pink": (0.85, 0),
+    "wine": (0.85, 0),
+}
+# The finish table in force, and every material file as last written, by name.
+_finish = {}
+_materials = {}
+
+
+def _material(name, color, roughness=0.72, **extra):
+    roughness, metallic = _finish.get(name, (roughness, 0))
+    doc = {"type": "material", "version": 1, "name": name, "baseColor": "#" + color, "roughness": roughness}
+    if metallic:
+        doc["metallic"] = metallic
+    doc.update(extra)
+    _materials[name] = doc
+    (root / (name + ".material.yaml")).write_text(json.dumps(doc))
+
+
+def _glow(name, color, strength):
+    # Glowing surfaces use their own materials (screen, lamp, sign_<accent>) carrying an emissive colour, which kiln keeps in the glb and the engine reads back as Material.Emissive.
+    emissive = "".join(f"{round(int(color[i:i + 2], 16) * strength):02x}" for i in (0, 2, 4))
+    _material(name, color, emissive="#" + emissive)
+
+
+def _write_materials(finish):
+    global _finish
+    _finish = finish
+    for key, value in palette.items():
+        _material(key, value)
+    _glow("screen", "9fe8ff", 0.7)
+    # Glass blends over what stands behind it: kiln exports the opacity as glTF's BLEND alpha mode. The campus reception screen and the flask use the opaque palette tint instead, so their look stays as it was.
+    _material("glass", "d4f1fb", roughness=0.08, opacity=0.3)
+    _glow("lamp", "fff1d6", 0.8)
+    for room in LAYOUT["rooms"]:
+        _glow("sign_" + room["accent"], palette[room["accent"]], 0.6)
+
+
+_write_materials({})
 
 objects = []
+# Set while the office models build: their furniture-scale boxes get bevelled edges.
+_office = False
+_FLAT = {"screen", "lamp", "glass"}
 
 
-def part(color, x, y, z, w, h, d, shape="box", rx=0, ry=0, rz=0, parent=None):
+def _bevel(color, w, h, d):
+    # A box at least 5 cm thick and at most 2.5 m long is furniture: round its edges 1-2 cm. Thin plates (boards, carpets, inlays, sign faces), walls, floors and glowing or glass faces stay sharp, where a bevel adds triangles nobody sees.
+    if not _office or color in _FLAT or color.startswith("sign_"):
+        return 0
+    thin, long = min(w, h, d), max(w, h, d)
+    if thin < 0.05 or long > 2.5:
+        return 0
+    return round(min(0.02, thin * 0.2), 4)
+
+
+def part(color, x, y, z, w, h, d, shape="box", rx=0, ry=0, rz=0, parent=None, bevel=None):
     node = {
         "id": f"part{len(objects)}",
         "mesh": shape,
@@ -365,6 +418,11 @@ def part(color, x, y, z, w, h, d, shape="box", rx=0, ry=0, rz=0, parent=None):
         "rotY": ry,
         "rotZ": rz,
     }
+    if shape == "box" and (b := _bevel(color, w, h, d) if bevel is None else bevel):
+        # A bevelled box takes its real size: scaling one would stretch its rounded edges.
+        for key in ("mesh", "scaleX", "scaleY", "scaleZ"):
+            del node[key]
+        node["csg"] = {"shape": "box", "size": [w, h, d], "bevel": b, "bevelSegments": 2}
     if parent is not None:
         node["id"] = parent["id"] + "_" + str(len(parent["children"]))
         parent["children"].append(node)
@@ -392,6 +450,8 @@ def export(name, *, inventory=False):
     )
     dest = root / (name + ".glb")
     subprocess.run(["kiln", "export", str(scene), "-o", str(dest)], check=True)
+    if _office:
+        _merge_materials(dest)
     if inventory:
         render(
             name,
@@ -410,6 +470,9 @@ skyport_only = "--skyport" in sys.argv
 
 
 def plant(x, z, scale=1):
+    if _office:
+        _place("plant", x, 0, z, scale=scale)
+        return
     part("bronze", x, 0.27 * scale, z, 0.42 * scale, 0.54 * scale, 0.42 * scale, "cylinder")
     part("brass", x, 0.55 * scale, z, 0.47 * scale, 0.05 * scale, 0.47 * scale, "cylinder")
     for k in range(5):
@@ -427,24 +490,6 @@ def plant(x, z, scale=1):
 
 # ---- Office floor models ----
 # Each office_<id>.glb shares LAYOUT's room-local frame: origin at the room centre, floor at y=0, local +Z toward the door and the camera. office_floor.glb is in world metres around the floor centre. Furniture sits on the obstacle rects in LAYOUT, so the walkable floor and the models agree.
-# Glowing surfaces use their own materials (screen, lamp, sign_<accent>) carrying an emissive colour, which kiln keeps in the glb and the engine reads back as Material.Emissive.
-def _glow(name, color, strength):
-    emissive = "".join(f"{round(int(color[i:i + 2], 16) * strength):02x}" for i in (0, 2, 4))
-    (root / (name + ".material.yaml")).write_text(
-        json.dumps({"type": "material", "version": 1, "name": name, "baseColor": "#" + color, "roughness": 0.72, "emissive": "#" + emissive})
-    )
-
-
-_glow("screen", "9fe8ff", 0.7)
-# Glass blends over what stands behind it: kiln exports the opacity as glTF's BLEND alpha mode.
-(root / "glass.material.yaml").write_text(
-    json.dumps({"type": "material", "version": 1, "name": "glass", "baseColor": "#d4f1fb", "roughness": 0.08, "opacity": 0.3})
-)
-_glow("lamp", "fff1d6", 0.8)
-for _room in LAYOUT["rooms"]:
-    _glow("sign_" + _room["accent"], palette[_room["accent"]], 0.6)
-
-
 def group(x, y, z, ry=0, rx=0, parent=None):
     # An empty transform node; parts and groups placed in it compose its yaw and tilt in order.
     node = {"x": x, "y": y, "posZ": z, "rotX": rx, "rotY": ry, "children": []}
@@ -457,9 +502,166 @@ def group(x, y, z, ry=0, rx=0, parent=None):
     return node
 
 
-def box(color, x0, y0, z0, x1, y1, z1, parent=None):
+def box(color, x0, y0, z0, x1, y1, z1, parent=None, bevel=None):
     # An axis-aligned box between two corners given in any order.
-    part(color, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, abs(x1 - x0), abs(y1 - y0), abs(z1 - z0), parent=parent)
+    part(color, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, abs(x1 - x0), abs(y1 - y0), abs(z1 - z0), parent=parent, bevel=bevel)
+
+
+# ---- Hero props ----
+# Chairs, monitors, desks, plants, sofas, beanbags, board frames, racks, coolers, bookcases and lift doors are kiln CAD models (props/*.cad.yaml, exported by props/build_props.sh). Each is placed as a model node, so kiln export bakes it into the room and shares one mesh between its repeats there.
+def _glb_read(path):
+    data = Path(path).read_bytes()
+    size = struct.unpack_from("<I", data, 12)[0]
+    doc = json.loads(data[20 : 20 + size])
+    rest = 20 + size
+    blob = data[rest + 8 : rest + 8 + struct.unpack_from("<I", data, rest)[0]] if rest < len(data) else b""
+    return doc, bytes(blob)
+
+
+def _glb_write(path, doc, blob):
+    text = json.dumps(doc, separators=(",", ":")).encode()
+    text += b" " * (-len(text) % 4)
+    blob += b"\0" * (-len(blob) % 4)
+    chunks = struct.pack("<II", len(text), 0x4E4F534A) + text + struct.pack("<II", len(blob), 0x004E4942) + blob
+    Path(path).write_bytes(struct.pack("<III", 0x46546C67, 2, 12 + len(chunks)) + chunks)
+
+
+def _linear(hexcolor):
+    # A #rrggbb colour as glTF's linear factors.
+    out = []
+    for i in (1, 3, 5):
+        c = int(hexcolor[i : i + 2], 16) / 255
+        out.append(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4)
+    return out
+
+
+def _gltf_material(name):
+    # The glTF material kiln export writes for build.py's material file of that name.
+    doc = _materials[name]
+    m = {
+        "name": name + ".material.yaml",
+        "pbrMetallicRoughness": {"baseColorFactor": _linear(doc["baseColor"]) + [1], "metallicFactor": doc.get("metallic", 0), "roughnessFactor": doc["roughness"]},
+    }
+    if "emissive" in doc:
+        m["emissiveFactor"] = _linear(doc["emissive"])
+    return m
+
+
+def _palette_name(material):
+    # The build.py material a kiln cad material was written as: the one of the same colour that glows, or not, like it.
+    color = material["pbrMetallicRoughness"]["baseColorFactor"][:3]
+    for name, doc in _materials.items():
+        if ("emissive" in doc) == ("emissiveFactor" in material) and "opacity" not in doc:
+            if all(abs(a - b) < 1e-4 for a, b in zip(_linear(doc["baseColor"]), color)):
+                return name
+    raise ValueError(f"prop colour {color} is not in the palette")
+
+
+_ACCESSOR = {5126: "f", 5123: "H", 5125: "I"}
+
+
+def _accessor(doc, blob, index):
+    a = doc["accessors"][index]
+    view = doc["bufferViews"][a["bufferView"]]
+    n = a["count"] * {"SCALAR": 1, "VEC3": 3}[a["type"]]
+    return list(struct.unpack_from(f"<{n}{_ACCESSOR[a['componentType']]}", blob, view.get("byteOffset", 0) + a.get("byteOffset", 0)))
+
+
+def _pack_prop(src, dst, drop):
+    # kiln cad drops material names and turns every pattern copy into its own mesh. Merge the prop into one mesh per material, named and finished like build.py's own material of that colour, so the room merges it with its other parts and the engine draws it in a few batches. A status strip keeps a mesh of its own, so officescene.go's statusStrips finds it by height. Each mesh node sits at the centre of its bounds.
+    doc, blob = _glb_read(src)
+    groups = {}
+    for node in doc["nodes"]:
+        leaf = node.get("name", "").rsplit(".", 1)[-1]
+        if "mesh" not in node or leaf in drop:
+            continue
+        for prim in doc["meshes"][node["mesh"]]["primitives"]:
+            key = (_palette_name(doc["materials"][prim["material"]]), leaf == "strip")
+            pos, nrm, idx = groups.setdefault(key, ([], [], []))
+            base = len(pos) // 3
+            pos += _accessor(doc, blob, prim["attributes"]["POSITION"])
+            nrm += _accessor(doc, blob, prim["attributes"]["NORMAL"])
+            idx += [i + base for i in _accessor(doc, blob, prim["indices"])]
+    packed = {"asset": {"version": "2.0", "generator": "build.py"}, "scene": 0, "scenes": [{"nodes": []}], "nodes": [], "meshes": [], "accessors": [], "bufferViews": []}
+    data = bytearray()
+
+    def accessor(fmt, values, target, **fields):
+        packed["bufferViews"].append({"buffer": 0, "byteOffset": len(data), "byteLength": struct.calcsize(f"<{len(values)}{fmt}"), "target": target})
+        data.extend(struct.pack(f"<{len(values)}{fmt}", *values))
+        data.extend(b"\0" * (-len(data) % 4))
+        packed["accessors"].append({"bufferView": len(packed["bufferViews"]) - 1, **fields})
+        return len(packed["accessors"]) - 1
+
+    names = []
+    for (name, strip), (pos, nrm, idx) in groups.items():
+        lo = [min(pos[k::3]) for k in range(3)]
+        hi = [max(pos[k::3]) for k in range(3)]
+        mid = [(a + b) / 2 for a, b in zip(lo, hi)]
+        pos = [v - mid[k % 3] for k, v in enumerate(pos)]
+        count = len(pos) // 3
+        wide = count > 0xFFFF
+        if name not in names:
+            names.append(name)
+        prim = {
+            "attributes": {
+                "POSITION": accessor("f", pos, 34962, componentType=5126, count=count, type="VEC3", min=[a - m for a, m in zip(lo, mid)], max=[b - m for b, m in zip(hi, mid)]),
+                "NORMAL": accessor("f", nrm, 34962, componentType=5126, count=count, type="VEC3"),
+            },
+            "indices": accessor("I" if wide else "H", idx, 34963, componentType=5125 if wide else 5123, count=len(idx), type="SCALAR"),
+            "material": names.index(name),
+        }
+        packed["meshes"].append({"primitives": [prim]})
+        packed["nodes"].append({"name": "strip" if strip else name, "mesh": len(packed["meshes"]) - 1, "translation": mid})
+        packed["scenes"][0]["nodes"].append(len(packed["nodes"]) - 1)
+    packed["materials"] = [_gltf_material(name) for name in names]
+    packed["buffers"] = [{"byteLength": len(data)}]
+    _glb_write(dst, packed, bytes(data))
+
+
+_props = root / "props"
+_packed = {}
+
+
+def _prop(name, source=None, drop=()):
+    # The packed model of a prop, exported from props/ on first use, as a path relative to the scene files beside it (kiln takes no absolute model paths). source names the exported file when the prop is a variant of it with parts dropped.
+    if not _props.exists():
+        _props.mkdir()
+        subprocess.run(["sh", str(out / "props" / "build_props.sh"), str(_props)], check=True)
+    if name not in _packed:
+        _packed[name] = root / (name + ".prop.glb")
+        _pack_prop(_props / ((source or name) + ".glb"), _packed[name], drop)
+    return _packed[name].name
+
+
+def _merge_materials(path):
+    # kiln export keeps each embedded model's materials apart, suffixing repeated names (steel.material.yaml.001). Every prop material is a copy of build.py's own, so fold each back into the first of its name: the office lookups in officescene.go match exact names, and fewer materials draw in fewer batches.
+    doc, blob = _glb_read(path)
+    keep, index = [], {}
+    remap = []
+    for m in doc.get("materials", []):
+        name = re.sub(r"(\.\d{3})+$", "", m.get("name", ""))
+        if name not in index:
+            index[name] = len(keep)
+            keep.append(dict(m, name=name))
+        remap.append(index[name])
+    for mesh in doc.get("meshes", []):
+        for prim in mesh["primitives"]:
+            if "material" in prim:
+                prim["material"] = remap[prim["material"]]
+    doc["materials"] = keep
+    _glb_write(path, doc, blob)
+
+
+def _place(name, x, y, z, ry=0, scale=1, parent=None, **pack):
+    # A prop's model placed with its origin at (x, y, z), turned ry, scaled uniformly.
+    node = {"id": f"part{len(objects)}", "model": _prop(name, **pack), "x": x, "y": y, "posZ": z, "rotY": ry}
+    if scale != 1:
+        node.update(scaleX=scale, scaleY=scale, scaleZ=scale)
+    if parent is not None:
+        node["id"] = parent["id"] + "_" + str(len(parent["children"]))
+        parent["children"].append(node)
+    else:
+        objects.append(node)
 
 
 def doorway(x0, x1, z, post_h=0.8, lintel="ink"):
@@ -546,34 +748,19 @@ def _open_back(hw):
     box("steel", -hw - 0.03, 2.32, -2.53, hw + 0.03, 2.4, -2.47)
 
 
-def monitor(x, y, z, w, h, yaw, tilt=0, post=0.08, strip=True, parent=None):
-    # Base on the desk at (x, y, z). The screen faces the monitor's local +Z, so yaw aims it at the viewer; the status strip is on the back. tilt leans it back about its base.
-    g = group(x, y, z, ry=yaw, parent=parent)
-    part("ink", 0, post / 2, 0, 0.05, post, 0.05, parent=g)
-    base = post
-    if tilt:
-        g = group(0, post, 0, rx=tilt, parent=g)
-        base = 0
-    part("ink", 0, base + h / 2, 0, w, h, 0.03, parent=g)
-    part("screen", 0, base + h / 2, 0.018, w - 0.05, h - 0.05, 0.006, parent=g)
-    if strip:
-        part("screen", 0, base + 0.05, -0.018, w * 0.7, 0.025, 0.006, parent=g)
-
-
 def desk_station(x, z, yaw=0, kind="single"):
-    # Desk centre at (x, z). The seated user is on local -Z facing +Z; the modesty panel on +Z faces the camera and hides the sitter's legs.
+    # Desk centre at (x, z). The seated user is on local -Z facing +Z; the desk's modesty panel on +Z faces the camera and hides the sitter's legs. A monitor (props/monitor.cad.yaml) stands with its base on the 0.72 desk top and its screen toward the sitter, so its status strip on the back faces the camera.
     g = group(x, 0, z, ry=yaw)
-    part("vellum", 0, 0.70, 0, 1.2, 0.04, 0.7, parent=g)
-    for s in (-1, 1):
-        part("steel", s * 0.56, 0.34, 0, 0.04, 0.68, 0.6, parent=g)
-    part("steel", 0, 0.385, 0.33, 1.12, 0.63, 0.03, parent=g)
+    _place("desk", 0, 0, 0, parent=g)
     if kind == "dual":
-        for s in (-1, 1):
-            monitor(s * 0.29, 0.72, -0.17, 0.52, 0.32, math.pi + s * 0.3, strip=s > 0, parent=g)
+        # Two 0.52 x 0.32 screens angled in; only the right one carries a status strip.
+        _place("monitor_dual_bare", -0.29, 0.72, -0.17, ry=math.pi - 0.3, parent=g, source="monitor_dual", drop=("strip",))
+        _place("monitor_dual", 0.29, 0.72, -0.17, ry=math.pi + 0.3, parent=g)
     elif kind == "tablet":
-        monitor(0, 0.72, -0.15, 0.55, 0.34, math.pi, tilt=-0.5, post=0.06, parent=g)
+        # Leaned back 0.5 rad on a 0.06 post.
+        _place("monitor_tablet", 0, 0.72, -0.15, ry=math.pi, parent=g)
     else:
-        monitor(0, 0.72, -0.2, 0.55, 0.34, math.pi, parent=g)
+        _place("monitor", 0, 0.72, -0.2, ry=math.pi, parent=g)
     part("ink", 0, 0.73, -0.3, 0.42, 0.02, 0.11, parent=g)
     if kind == "headset":
         part("ink", -0.42, 0.79, 0.05, 0.03, 0.14, 0.03, parent=g)
@@ -584,37 +771,19 @@ def desk_station(x, z, yaw=0, kind="single"):
         part("snow", 0.45, 0.77, -0.05, 0.08, 0.1, 0.08, "cylinder", parent=g)
 
 
-def chair(x, z, yaw=0, back=0.30):
-    # Seat top at 0.45 facing local +Z; the back rises only `back` above the seat so a cape clears it.
-    g = group(x, 0, z, ry=yaw)
-    part("steel", 0, 0.415, 0, 0.46, 0.07, 0.46, parent=g)
-    part("steel", 0, 0.45 + back / 2, -0.21, 0.44, back, 0.05, parent=g)
-    part("ink", 0, 0.215, 0, 0.06, 0.33, 0.06, "cylinder", parent=g)
-    for a in (math.pi / 4, -math.pi / 4):
-        part("ink", 0, 0.03, 0, 0.5, 0.04, 0.07, ry=a, parent=g)
+def chair(x, z, yaw=0):
+    # Seat top at 0.45 facing local +Z; the back rises only 0.30 above the seat so a cape clears it (props/chair.cad.yaml).
+    _place("chair", x, 0, z, ry=yaw)
 
 
 def rack(x, z, units=3, yaw=0):
-    # A server cabinet facing local +Z with one LED per unit.
-    g = group(x, 0, z, ry=yaw)
-    part("ink", 0, 0.95, 0, 0.42, 1.9, 0.6, parent=g)
-    for k in range(units):
-        y = 0.4 + k * 1.3 / max(units - 1, 1)
-        part("steel", -0.03, y, 0.305, 0.3, 0.14, 0.01, parent=g)
-        part("jade" if k % 2 == 0 else "gold", 0.15, y, 0.31, 0.04, 0.04, 0.02, parent=g)
+    # A server cabinet facing local +Z with one LED per unit, 3 or 4 units (props/rack.cad.yaml).
+    _place({3: "rack", 4: "rack4"}[units], x, 0, z, ry=yaw)
 
 
-def sofa(x, z, yaw, length=1.8, front=0.55, color="plum"):
-    # Seat faces local +Z with its cushion top at 0.45; the front lip rises to `front` to screen the sitter's thighs.
-    g = group(x, 0, z, ry=yaw)
-    half = length / 2
-    part(color, 0, 0.165, 0, length - 0.02, 0.33, 0.8, parent=g)
-    part("pink", 0, 0.39, 0.06, length - 0.24, 0.12, 0.6, parent=g)
-    part(color, 0, 0.605, -0.3, length - 0.02, 0.55, 0.2, parent=g)
-    for s in (-1, 1):
-        part("wine", s * (half - 0.06), 0.3, 0, 0.12, 0.6, 0.82, parent=g)
-        oval("rose" if s < 0 else "vellum", s * length / 4, 0.62, -0.16, 0.34, 0.32, 0.12, parent=g)
-    part(color, 0, (0.43 + front) / 2, 0.37, length - 0.24, front - 0.43, 0.06, parent=g)
+def sofa(x, z, yaw, length=1.8):
+    # Seat faces local +Z with its cushion top at 0.45; the front lip rises to 0.55 to screen the sitter's thighs. 1.8 or 2.2 long (props/sofa.cad.yaml).
+    _place({1.8: "sofa", 2.2: "sofa_long"}[length], x, 0, z, ry=yaw)
 
 
 def round_table(x, z, r):
@@ -656,13 +825,8 @@ def logo_letters(x, y, z, h=0.6, color="gold", text="KAJI"):
 
 
 def lift_door(x, z):
-    # A 1.0 x 2.1 lift on the wall face at z with a floor indicator above and a call button on its outer side.
-    box("steel", x - 0.5, 0, z, x + 0.5, 2.1, z + 0.02)
-    for s in (-1, 1):
-        box("shade", x + s * 0.01, 0, z + 0.02, x + s * 0.48, 2.0, z + 0.03)
-    box("lamp", x - 0.15, 2.16, z, x + 0.15, 2.24, z + 0.01)
-    side = 1 if x > 0 else -1
-    box("brass", x + side * 0.54, 1.02, z, x + side * 0.6, 1.18, z + 0.02)
+    # A 1.0 x 2.1 lift on the wall face at z with a floor indicator above and a call button on its outer side (props/lift_door.cad.yaml).
+    _place("lift_door" if x > 0 else "lift_door_l", x, 0, z)
 
 
 def clock(x, y, z):
@@ -705,7 +869,8 @@ def board(x, y, z, w, h, kind):
             item("screen", u, v, w / 2 - 0.08, h / 2 - 0.08)
             item("screenoff", u + (0.25 if i % 2 else -0.2), v - 0.04, 0.16, 0.26, layer=1)
         return
-    part("steel", x, y, z + 0.015, w + 0.08, h + 0.08, 0.03)
+    # The frame (props/board.cad.yaml) comes in the three sizes the boards use.
+    _place({(2.6, 1.1): "board", (2.2, 1.0): "board_countdown", (1.32, 0.8): "board_mobile"}[(round(w, 2), round(h, 2))], x, y, z)
     part(face, x, y, z + 0.035, w, h, 0.01)
     if kind in ("kanban", "whiteboard"):
         heads = ["red", "gold", "jade"] if kind == "kanban" else []
@@ -926,7 +1091,7 @@ def _lobby_room(room):
     counter_arc(0, -0.6, 1.4)
     recep = room["seats"][0]
     chair(recep["pos"][0], recep["pos"][1], recep["yaw"])
-    monitor(-0.45, 1.05, 0.62, 0.4, 0.26, math.atan2(0.45, -1.92), post=0.05)
+    _place("monitor_lobby", -0.45, 1.05, 0.62, ry=math.atan2(0.45, -1.92))
     # KAJI brand wall between the two lifts.
     part("teal", 0, 1.45, _WALL + 0.015, 3.4, 1.6, 0.03)
     logo_letters(0, 1.45, _WALL + 0.045, 0.6, "gold")
@@ -940,28 +1105,15 @@ def _lobby_room(room):
 # ---- Front-of-room and corridor props ----
 # Each sits inside its rect in LAYOUT (_FRONT, _FRONT_PLANT or the floor's props), so the collision and the model agree.
 def beanbag(x, z, color):
-    oval(color, x, 0.2, z, 0.72, 0.4, 0.72)
-    oval(color, x, 0.38, z - 0.12, 0.5, 0.32, 0.36)
+    # A jade, gold or rose sack (props/beanbag.cad.yaml).
+    _place("beanbag_" + color, x, 0, z)
 
 
-def shelf(x0, x1, z, h=0.9, depth=0.36, books=True):
-    # A low bookcase between x0 and x1, its open front facing +Z from z.
-    box("bark", x0, 0, z - depth, x1, h, z)
-    for k in range(1, 3):
-        box("brass", x0 + 0.03, k * h / 3 - 0.02, z - depth + 0.02, x1 - 0.03, k * h / 3, z + 0.005)
-    if not books:
-        return
-    colors = ["red", "blue", "gold", "jade", "plum", "snow"]
-    for row in range(2):
-        x = x0 + 0.08
-        k = row
-        while x < x1 - 0.12:
-            w = 0.05 + 0.02 * (k % 3)
-            hb = h / 3 - 0.08 - 0.03 * (k % 2)
-            y = row * h / 3 + hb / 2 + 0.01
-            part(colors[k % len(colors)], x + w / 2, y, z - depth / 2, w, hb, depth - 0.1)
-            x += w + 0.015
-            k += 1
+def shelf(x0, x1, z, books=True):
+    # A bookcase between x0 and x1, its open front facing +Z from z (props/shelf.cad.yaml): the data room's 1.2 x 0.9 x 0.45 case filled with books, or the lounge's empty 0.35 x 1.1 x 0.35 one.
+    _place("shelf" if books else "shelf_tall", (x0 + x1) / 2, 0, z)
+    if books:
+        _place("books", (x0 + x1) / 2, 0, z)
 
 
 def mobile_board(x0, x1, z, kind):
@@ -1052,11 +1204,8 @@ def camera_tripod(x, z, yaw):
 
 
 def cooler(x, z):
-    part("snow", x, 0.5, z, 0.32, 1.0, 0.32)
-    part("ice", x, 1.18, z, 0.26, 0.36, 0.26, "cylinder")
-    part("steel", x, 0.78, z + 0.17, 0.12, 0.06, 0.04)
-    part("blue", x - 0.04, 0.72, z + 0.17, 0.03, 0.04, 0.04)
-    part("red", x + 0.04, 0.72, z + 0.17, 0.03, 0.04, 0.04)
+    # A water cooler, its taps on +Z (props/cooler.cad.yaml).
+    _place("cooler", x, 0, z)
 
 
 def printer(x, z):
@@ -1230,7 +1379,7 @@ def _front_pieces(rid):
         crates(-2.2, 1.85)
         bell(-1.0, 2.0)
     elif rid == "data":
-        shelf(-2.8, -1.6, 2.15, h=0.9, depth=0.45)
+        shelf(-2.8, -1.6, 2.15)
         globe(-1.0, 1.95)
     elif rid == "marketing":
         backdrop(-2.8, -1.7, 1.33, "plum")
@@ -1249,7 +1398,7 @@ def _front_pieces(rid):
         flipchart(-2.3, 1.75)
         side_table(-1.3, 2.1)
     elif rid == "lounge":
-        shelf(-2.9, -2.55, 2.35, h=1.1, depth=0.35, books=False)
+        shelf(-2.9, -2.55, 2.35, books=False)
         arcade(-1.9, 1.95, math.pi / 4)
         beanbag(-1.2, 2.12, "rose")
 
@@ -1311,6 +1460,9 @@ def _office_floor():
 
 
 def build_office():
+    global _office
+    _write_materials(_OFFICE_FINISH)
+    _office = True
     _office_floor()
     export("office_floor")
     for room in LAYOUT["rooms"]:
@@ -1318,6 +1470,8 @@ def build_office():
         {"desk": _desk_room, "meeting": _meeting_room, "lounge": _lounge_room, "lobby": _lobby_room}[room["kind"]](room)
         _front(room["id"], room["half"][0], room["kind"])
         export("office_" + room["id"])
+    _office = False
+    _write_materials({})
 
 
 build_office()
@@ -1553,7 +1707,7 @@ for k in range(9):
     part("bark", 1.7 * math.sin(a), 0.5, 1.4 - 1.7 * math.cos(a) * 0.45, 0.62, 1, 0.3, ry=-a)
     part("brass", 1.7 * math.sin(a), 1.02, 1.4 - 1.7 * math.cos(a) * 0.45, 0.66, 0.05, 0.36, ry=-a)
 part("steel", -0.5, 1.22, 0.75, 0.5, 0.36, 0.04, rx=-0.2)
-part("glass", -0.5, 1.22, 0.78, 0.44, 0.3, 0.02, rx=-0.2)
+part("tint", -0.5, 1.22, 0.78, 0.44, 0.3, 0.02, rx=-0.2)
 oval("rose", 0.6, 1.16, 0.8, 0.22, 0.2, 0.22)
 plant(-2.9, 0.6, 1.1)
 plant(2.9, 0.6, 1.1)
@@ -2113,7 +2267,7 @@ export("lockbox", inventory=True)
 oval("ice", 0, -0.05, 0, 1.09, 1.1, 1.09)
 oval("teal", 0, -0.17, 0, 1.13, 0.91, 1.13)
 oval("jade", 0, -0.05, 0, 1.15, 0.15, 1.15)
-oval("glass", 0, 0.43, 0, 0.5, 0.55, 0.5)
+oval("tint", 0, 0.43, 0, 0.5, 0.55, 0.5)
 oval("gold", 0, 0.6, 0, 0.62, 0.18, 0.62)
 part("bark", 0, 0.74, 0, 0.33, 0.25, 0.32)
 oval("gold", 0, -0.56, 0, 0.8, 0.16, 0.8)
