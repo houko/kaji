@@ -30,7 +30,7 @@ def _shift(b, dx, dz=0):
     return {"min": [b["min"][0] + dx, b["min"][1] + dz], "max": [b["max"][0] + dx, b["max"][1] + dz]}
 
 
-# Only the meeting room and security close their glass walls around the room; every other department is an open zone on the floor, its back edge a low cabinet under a glass screen.
+# Only the meeting room and security close their glass walls around the room; every other department is an open zone on the floor, its back edge a glass screen.
 _ENCLOSED = {"meeting", "security"}
 # Reception keeps a solid brand wall with the lift doors behind its desk.
 _SOLID_BACK = _ENCLOSED | {"lobby"}
@@ -49,24 +49,44 @@ def _room_walls(rid, hw, door):
     return walls
 
 
-# A department works at a four-seat bench with a narrow acoustic screen. The bench is centred on the zone's x at _POD_Z; the lead sits at the back-left desk, facing the camera.
-_POD_Z = -0.3
-_POD_X = [-0.84, 0.84]
-# The bench with its chairs, and how far beside it a seat is walked up to.
-_POD_HALF = (1.65, 1.3)
-_POD_REACH = 0.45
+# Rows run along X for the shared and split benches, along Z for the spine and perimeter desks. Seat order stays back-left, back-right, front-left, front-right.
+_SPLIT = {"product", "launch"}
+_SPINE = {"data", "design", "marketing"}
+_PERIMETER = {"support", "ops"}
+_ROW_Z = -0.3
+_SPINE_Z = -0.17
+_PAIR_X = 1.39
+_SIDE_X = 0.87
 
 
-def _desk_seats():
+def _desk_seats(rid):
     seats = []
-    for z, yaw in ((_POD_Z - 1.0, 0), (_POD_Z + 1.0, math.pi)):
-        for x in _POD_X:
-            # Each seat is walked up to from the aisle on its own side of the bench.
-            side = -1 if x < 0 else 1
-            ax = side * (_POD_HALF[0] + _POD_REACH)
-            seats.append({"pos": [x, z], "yaw": yaw, "kind": "chair", "approach": [ax, z], "approachYaw": -side * math.pi / 2})
-    obstacles = [_rect(-_POD_HALF[0], _POD_Z - _POD_HALF[1], _POD_HALF[0], _POD_Z + _POD_HALF[1])]
-    # The presenter's spot is a 0.4 m circle, kept clear as its bounding square.
+    if rid in _SPINE or rid in _PERIMETER:
+        outward = rid in _PERIMETER
+        for z in (_SPINE_Z - 0.75, _SPINE_Z + 0.75):
+            for side in (-1, 1):
+                x = side * (_SIDE_X if outward else 1.0)
+                yaw = side * (1 if outward else -1) * math.pi / 2
+                # Walk up behind the chair, from the middle aisle or the outside edge of the team.
+                ax = side * (0.08 if outward else 1.83)
+                seats.append({"pos": [x, z], "yaw": yaw, "kind": "chair", "approach": [ax, z], "approachYaw": yaw})
+        if outward:
+            obstacles = [_rect(side * (_SIDE_X - 0.32), _SPINE_Z - 1.47, side * (_SIDE_X + 1), _SPINE_Z + 1.47) for side in (-1, 1)]
+        else:
+            obstacles = [_rect(-0.71, _SPINE_Z - 1.47, 0.71, _SPINE_Z + 1.47)]
+            # The shorter chair rows leave a path around the ends of the long tabletop.
+            obstacles += [_rect(side * 0.71, _SPINE_Z - 1.08, side * 1.31, _SPINE_Z + 1.08) for side in (-1, 1)]
+    else:
+        split = rid in _SPLIT
+        for z, yaw in ((_ROW_Z - 1, 0), (_ROW_Z + 1, math.pi)):
+            for side in (-1, 1):
+                x = side * (_PAIR_X if split else 0.84)
+                ax = side * (0.16 if split else 2.1)
+                seats.append({"pos": [x, z], "yaw": yaw, "kind": "chair", "approach": [ax, z], "approachYaw": math.copysign(math.pi / 2, x - ax)})
+        if split:
+            obstacles = [_rect(side * _PAIR_X - 0.81, _ROW_Z - 1.3, side * _PAIR_X + 0.81, _ROW_Z + 1.3) for side in (-1, 1)]
+        else:
+            obstacles = [_rect(-1.65, _ROW_Z - 1.3, 1.65, _ROW_Z + 1.3)]
     obstacles.append(_rect(-1.6, -2.45, -0.8, -1.65))
     return seats, obstacles
 
@@ -208,7 +228,10 @@ def _layout():
         # A zone's way in is near its front-right corner (reception's in the middle, facing the entrance).
         door = [-1.2, 1.2] if kind == "lobby" else [round(hw - 2.1, 4), round(hw - 0.7, 4)]
         mid = (door[0] + door[1]) / 2
-        seats, obstacles = {"desk": _desk_seats, "meeting": _meeting_seats, "lounge": _lounge_seats, "lobby": _lobby_seats}[kind]()
+        if kind == "desk":
+            seats, obstacles = _desk_seats(rid)
+        else:
+            seats, obstacles = {"meeting": _meeting_seats, "lounge": _lounge_seats, "lobby": _lobby_seats}[kind]()
         # The corner prop, the front pieces and the plant keep to the zone's corners; a glass office is too narrow for any of them.
         dx = hw - 3
         roomy = hw >= 3
@@ -234,6 +257,10 @@ def _layout():
             "lamp": [0, 2.6, -0.3],
             "seats": seats,
         }
+        if kind == "desk":
+            # The 3D model and the software map share this tabletop footprint in seat coordinates.
+            half = 0.72 if rid in _SPINE or rid in _PERIMETER else 0.78
+            room["desk"] = _rect(-half, 0.305, half, 0.995)
         # Only rooms that take assignments have a lead who presents at the board or calls the CEO from the door.
         if kind in ("desk", "meeting"):
             room["present"] = [-1.2, -2.05, math.pi / 2]
@@ -787,10 +814,11 @@ def _open_back_parts(hw):
     box("steel", -hw, 2.32, -2.535, hw, 2.36, -2.465)
 
 
-def desk_station(x, z, yaw=0, kind="single"):
+def desk_station(x, z, yaw, kind, width, depth):
     # Desk centre at (x, z). The seated user is on local -Z facing +Z; the desk's modesty panel on +Z faces the camera and hides the sitter's legs. A monitor (props/monitor.cad.yaml) stands with its base on the 0.72 desk top and its screen toward the sitter, so its status strip on the back faces the camera.
     g = group(x, 0, z, ry=yaw)
-    _place("desk", 0, 0, 0, scale=(1.30, 1, 1.12), parent=g)
+    # Opposing centres are 0.70 m apart. A 0.69 m top leaves a seam below the divider.
+    _place("desk", 0, 0, 0, scale=(width / 1.2, 1, depth / 0.7), parent=g)
     if kind == "dual":
         # Two wide screens angled in; only the right one carries a status strip.
         _place("monitor_dual_bare", -0.344, 0.72, 0.035, scale=1.22, ry=math.pi - 0.26, parent=g, source="monitor_dual", drop=("strip",))
@@ -1091,29 +1119,45 @@ def _theme_floor(rid, corner):
 
 
 def _desk_room(room):
-    # The two desk rows meet at the acoustic screen.
-    for s in room["seats"]:
-        x, z = s["pos"]
-        toward = 1 if z < _POD_Z else -1
-        desk_station(x, _POD_Z - toward * 0.35, yaw=0 if toward > 0 else math.pi, kind=_DESK_KIND[room["id"]])
-        chair(x, z, s["yaw"])
-    # Put the department colour on the acoustic divider and leave the floor neutral.
-    box("steel", -1.61, 0.722, _POD_Z - 0.054, 1.61, 0.81, _POD_Z + 0.054)
-    box(room["accent"], -1.60, 0.81, _POD_Z - 0.027, 1.60, 0.98, _POD_Z + 0.027)
-    for x in (-1.45, 1.45):
-        part("snow", x, 0.98, _POD_Z, 0.235, 0.22, 0.21, "cylinder")
-        for s in (-1, 1):
-            oval("leaf" if s > 0 else "moss", x + s * 0.062, 1.15, _POD_Z, 0.155, 0.245, 0.15)
-    # Department equipment sits within the existing bench footprint.
     rid = room["id"]
-    if rid == "support":
-        box("teal", -0.035, 0.72, _POD_Z - 0.67, 0.035, 1.28, _POD_Z + 0.67)
-    elif rid == "design":
-        for i, color in enumerate(("rose", "gold", "jade", "blue", "purple")):
-            part(color, -1 + i * 0.5, 1.11, _POD_Z, 0.44, 0.16, 0.05)
-    elif rid in {"data", "ops", "engineering"}:
-        for i in range(7):
-            part("ice" if rid == "engineering" else "jade", -1.05 + i * 0.35, 1.05, _POD_Z, 0.24, 0.09 + 0.08 * ((i * 3) % 4), 0.055)
+    along_z = rid in _SPINE or rid in _PERIMETER
+    low, high = room["desk"]["min"], room["desk"]["max"]
+    reach = (high[1] + low[1]) / 2
+    for seat in room["seats"]:
+        x, z = seat["pos"]
+        yaw = seat["yaw"]
+        # The exported layout rounds angles to four decimals. Snap cardinal headings to keep the monitor, keyboard and hands on the seat axis.
+        yaw = round(yaw / (math.pi / 2)) * (math.pi / 2)
+        desk_station(x + reach * math.sin(yaw), z + reach * math.cos(yaw), yaw, _DESK_KIND[rid], high[0] - low[0], high[1] - low[1])
+        chair(x, z, yaw)
+
+    def divider(x, z, length, yaw=0):
+        g = group(x, 0, z, ry=yaw)
+        part("steel", 0, 0.766, 0, length, 0.088, 0.108, parent=g)
+        part(room["accent"], 0, 0.895, 0, length - 0.02, 0.17, 0.054, parent=g)
+        for end in (-1, 1):
+            px = end * (length / 2 - 0.16)
+            part("snow", px, 0.98, 0, 0.235, 0.22, 0.21, "cylinder", parent=g)
+            for side in (-1, 1):
+                oval("leaf" if side > 0 else "moss", px + side * 0.062, 1.15, 0, 0.155, 0.245, 0.15, parent=g)
+        if rid in {"ops", "data", "engineering"}:
+            for i in range(7):
+                part("ice" if rid == "engineering" else "jade", -1.05 + i * 0.35, 1.05, 0, 0.24, 0.09 + 0.08 * ((i * 3) % 4), 0.055, parent=g)
+        return g
+
+    if rid in _SPLIT:
+        for side in (-1, 1):
+            divider(side * _PAIR_X, _ROW_Z, 1.54)
+    elif rid in _PERIMETER:
+        for side in (-1, 1):
+            # Keep the screen and trailing edge of the desk clear of the centre aisle.
+            divider(side * (_SIDE_X + 1), _SPINE_Z, 2.91, math.pi / 2)
+            part(room["accent"], side * (_SIDE_X + 0.65), 0.98, _SPINE_Z, 0.68, 0.52, 0.048)
+    else:
+        g = divider(0, _SPINE_Z, 2.91, math.pi / 2) if along_z else divider(0, _ROW_Z, 3.22)
+        if rid == "design":
+            for i, color in enumerate(("rose", "gold", "jade", "blue", "purple")):
+                part(color, -0.96 + i * 0.48, 1.06, 0, 0.42, 0.16, 0.05, parent=g)
     _theme(rid, room["half"][0])
 
 

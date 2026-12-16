@@ -60,6 +60,8 @@ type roomLayout struct {
 	Lamp [3]float32 `json:"lamp"`
 	// Seat 0 is the lead or receptionist, seats 1 to 3 the hires; in the lounge all four are resting places.
 	Seats [4]seat `json:"seats"`
+	// Desk is the tabletop footprint relative to each chair and its facing direction.
+	Desk rect `json:"desk"`
 	// Present and Call are [x, z, yaw]: where the lead presents at the board and where the lead calls the CEO from the door. Only rooms that take assignments (desk and meeting) have them.
 	Present   *[3]float32 `json:"present,omitempty"`
 	Call      *[3]float32 `json:"call,omitempty"`

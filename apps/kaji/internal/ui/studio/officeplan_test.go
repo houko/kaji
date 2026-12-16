@@ -122,6 +122,41 @@ func TestOfficeCollision(t *testing.T) {
 	}
 }
 
+// Split benches and perimeter desks must leave a continuous walkable lane for the CEO.
+func TestDepartmentAisles(t *testing.T) {
+	for _, id := range []string{"product", "launch", "support", "ops"} {
+		r, _ := layoutRoom(id)
+		for step := -14; step <= 15; step++ {
+			if blocked(r.at([2]float32{0, float32(step) / 10})) {
+				t.Errorf("%s: center aisle blocked at z=%.1f", id, float32(step)/10)
+				break
+			}
+		}
+	}
+	for _, r := range layout.Rooms {
+		if r.Kind != "desk" {
+			continue
+		}
+		if r.Desk.Min[0] != -r.Desk.Max[0] || r.Desk.Max[0] < .70 || r.Desk.Min[1] <= 0 || r.Desk.Max[1] > 1 || r.Desk.Max[1]-r.Desk.Min[1] < .65 {
+			t.Errorf("%s: missing or invalid tabletop footprint %v", r.ID, r.Desk)
+		}
+		for i, s := range r.Seats {
+			pos := r.at(s.Pos)
+			approach := r.at(s.Approach)
+			reach := (r.Desk.Min[1] + r.Desk.Max[1]) / 2
+			if !blocked(pos) || !blocked(pos.Add(frame{yaw: s.Yaw}.turn(vec{Z: reach}))) {
+				t.Errorf("%s: seat %d or its desk has no collision bounds", r.ID, i)
+			}
+			if absf(wrap(heading(approach, pos)-s.ApproachYaw)) > .001 {
+				t.Errorf("%s: approach for seat %d faces away from its occupant", r.ID, i)
+			}
+			if (r.ID == "design" || r.ID == "data" || r.ID == "marketing") && absf(sin(s.Yaw)) < .99 {
+				t.Errorf("%s: seat %d must face across the lengthwise bench", r.ID, i)
+			}
+		}
+	}
+}
+
 func TestOfficeApproach(t *testing.T) {
 	for _, id := range officeRooms {
 		r, _ := layoutRoom(id)

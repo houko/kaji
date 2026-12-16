@@ -588,7 +588,7 @@ func statusStrips(scene *scenemodel.Built) map[string]*[4][]*scenemodel.Material
 			return
 		}
 		seat, best := -1, float32(math.MaxFloat32)
-		// The nearest seat across the floor: a bench seats two along x and two along z.
+		// Match each monitor to the nearest chair across all desk orientations.
 		for n, st := range r.Seats {
 			if d := (vec{X: at.X - r.Center[0] - st.Pos[0], Z: at.Z - r.Center[1] - st.Pos[1]}).Len(); d < best {
 				seat, best = n, d

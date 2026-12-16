@@ -607,6 +607,40 @@ func (w *world) officeChart(d *core.Drawing, cam *scene3d.Camera, width, height 
 		x0, z0, x1, z1 := r.Center[0]-r.Half[0], r.Center[1]-r.Half[1], r.Center[0]+r.Half[0], r.Center[1]+r.Half[1]
 		d.SetFillColor(fill)
 		quad(x0, z0, x1, z1)
+		if w.closeup < .76 {
+			// The low-contrast footprints show impassable areas, including furniture beyond the desks. Wall segments extend past the room bounds and are drawn separately.
+			d.SetFillColor(core.RGB(0x495d78))
+			for _, b := range r.Obstacles {
+				if b.Min[0] < -r.Half[0] || b.Max[0] > r.Half[0] || b.Min[1] < -r.Half[1] || b.Max[1] > r.Half[1] {
+					continue
+				}
+				area := r.worldRect(b)
+				quad(area.Min[0], area.Min[1], area.Max[0], area.Max[1])
+			}
+		}
+		if r.Kind == "desk" && w.closeup < .76 {
+			// Draw individual desks in seat coordinates so the open lanes stay visible on the software floor plan.
+			for _, s := range r.Seats {
+				axis := frame{origin: r.at(s.Pos), yaw: s.Yaw}
+				slab := func(half, near, far float32) {
+					a := axis.at(vec{X: -half, Z: near})
+					b := axis.at(vec{X: half, Z: far})
+					quad(a.X, a.Z, b.X, b.Z)
+				}
+				d.SetFillColor(core.RGB(0x162335))
+				slab(.29, -.29, .23)
+				d.SetFillColor(core.RGB(0x59708b))
+				slab(.24, -.22, .17)
+				d.SetFillColor(core.RGB(0x92a4b2))
+				if lit {
+					d.SetFillColor(core.RGB(0xe4c795))
+				}
+				slab(r.Desk.Max[0], r.Desk.Min[1], r.Desk.Max[1])
+				d.SetFillColor(core.RGB(0x1b2b40))
+				slab(.44, .69, .85)
+				slab(.22, .37, .48)
+			}
+		}
 		wall := core.RGBA(0xdfe6f5, .55)
 		if r.ID == f.Room {
 			wall = motion.Gilt()

@@ -327,6 +327,26 @@ func TestOfficeSceneGlow(t *testing.T) {
 // Every desk seat finds the one status strip on its monitor's back, and no screen face is mistaken for one.
 func TestOfficeSceneStatusStrips(t *testing.T) {
 	_, scene := officeSceneFixture(t)
+	// Check the exported geometry, not just the seat count. A rotated monitor belongs in front of its operator.
+	officeParts(scene, func(d *scenemodel.Drawable, part int, material string) {
+		id, found := strings.CutPrefix(d.Object, "room_")
+		r, ok := layoutRoom(id)
+		if !found || !ok || r.Kind != "desk" || material != "screen" {
+			return
+		}
+		at := d.Node.WorldMatrix().TransformPoint(vec{})
+		if at.Y > stripTop {
+			return
+		}
+		for _, s := range r.Seats {
+			delta := at.Sub(r.at(s.Pos))
+			local := frame{yaw: -s.Yaw}.turn(delta)
+			if absf(local.X) < .48 && local.Z > .45 && local.Z < .94 {
+				return
+			}
+		}
+		t.Errorf("%s: status strip at %v faces no workstation", id, r.local(at))
+	})
 	strips := statusStrips(scene)
 	desks := 0
 	for _, r := range layout.Rooms {

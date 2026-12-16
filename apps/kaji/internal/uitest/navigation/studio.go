@@ -482,7 +482,7 @@ func StudioOffice(t *testing.T) {
 	app.Screenshot("office/engineering-turned")
 	turn()
 	turn()
-	for _, room := range []string{"product", "data", "launch", "ops", "meeting", "lounge"} {
+	for _, room := range []string{"design", "product", "data", "launch", "marketing", "ops", "meeting", "lounge"} {
 		visit(room)
 		app.Screenshot("office/" + room)
 	}
