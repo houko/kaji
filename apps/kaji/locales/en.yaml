@@ -1459,6 +1459,46 @@ studioResumeShift:
   message: "Return to desk"
 studioOffDuty:
   message: "Off duty"
+studioCriteria:
+  message: "Acceptance criteria"
+studioCriteriaHint:
+  message: "What will you check at sign-off?"
+studioReturn:
+  message: "Request changes"
+studioReturned:
+  message: "Returned"
+studioFeedback:
+  message: "Revision notes"
+studioFeedbackHint:
+  message: "What should change, and how?"
+studioResubmit:
+  message: "Send to original team"
+studioPrevious:
+  message: "Previous delivery"
+studioOperations:
+  message: "Operations"
+studioNewTask:
+  message: "Assign work"
+studioTodayDone:
+  message: "Accepted today"
+studioAwaiting:
+  message: "To review"
+studioActiveStage:
+  message: "Current stage"
+studioSelectLead:
+  message: "Choose a live lead for this project"
+studioAllWork:
+  message: "All work"
+studioPracticeTag:
+  message: "Demo"
+studioOpenFiles:
+  message: "Deliverables"
+studioFullReport:
+  message: "Full report"
+studioLess:
+  message: "Collapse"
+studioInFlight:
+  message: "In progress"
 studioOffice:
   message: "Company"
 studioMap:

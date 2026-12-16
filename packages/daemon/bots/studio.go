@@ -55,14 +55,14 @@ func (s *Service) stopStudio(item protocol.BotItem, err error) {
 func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (protocol.BotItem, error) {
 	var empty protocol.BotItem
 	req.Brief = strings.TrimSpace(req.Brief)
+	req.Criteria = strings.TrimSpace(req.Criteria)
+	revising := req.Feedback != ""
+	req.Feedback = strings.TrimSpace(req.Feedback)
 	if !s.botsEnabled() || s.deps.Agents == nil || s.deps.CreateWorkspace == nil {
 		return empty, errors.New("Bots unavailable")
 	}
-	if req.Delivery && (req.Room != "product" || req.Seats != 3) {
-		return empty, errors.New("delivery requires product and three specialist seats")
-	}
-	if studios[req.Room] == "" || req.Brief == "" || req.Seats < 1 || req.Seats > 3 {
-		return empty, errors.New("expected a studio, a brief and 1–3 seats")
+	if revising && (req.Feedback == "" || req.ContinueFrom == "") {
+		return empty, errors.New("a revision requires feedback and a pending delivery")
 	}
 	s.mu.Lock()
 	select {
@@ -81,6 +81,34 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 	}()
 	s.studioMu.Lock()
 	defer s.studioMu.Unlock()
+	var prior protocol.BotItem
+	if req.ContinueFrom != "" {
+		it, ok, err := s.deps.Store.GetBotItem(req.ContinueFrom)
+		if err != nil {
+			return empty, err
+		}
+		if !ok || it.Studio == nil || it.Status == protocol.BotItemInProgress || it.Studio.Phase == "returned" {
+			return empty, errors.New("previous assignment unavailable")
+		}
+		prior = it
+		if revising {
+			m := it.Studio
+			if it.BotID != req.BotID || m.Phase != "review" || it.Status != protocol.BotItemNeedsYou {
+				return empty, errors.New("delivery is no longer awaiting this team's review")
+			}
+			req.Room, req.ProjectID, req.Delivery, req.Seats = m.Room, m.ProjectID, m.Delivery, m.Seats
+			req.Brief, req.Criteria = it.Title, m.Criteria
+		}
+		if it.Studio.ProjectID != req.ProjectID {
+			return empty, errors.New("previous assignment unavailable")
+		}
+	}
+	if req.Delivery && (req.Room != "product" || req.Seats != 3) {
+		return empty, errors.New("delivery requires product and three specialist seats")
+	}
+	if studios[req.Room] == "" || req.Brief == "" || req.Seats < 1 || req.Seats > 3 {
+		return empty, errors.New("expected a studio, a brief and 1–3 seats")
+	}
 	b, err := s.GetBot(req.BotID)
 	if err != nil {
 		return empty, err
@@ -128,13 +156,7 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 	var ws protocol.Workspace
 	previous := ""
 	if req.ContinueFrom != "" {
-		prior, ok, err := s.deps.Store.GetBotItem(req.ContinueFrom)
-		if err != nil {
-			return empty, err
-		}
-		if !ok || prior.Studio == nil || prior.Studio.ProjectID != req.ProjectID || prior.Status == protocol.BotItemInProgress {
-			return empty, errors.New("previous assignment unavailable")
-		}
+		var ok bool
 		ws, ok, err = s.deps.Store.GetWorkspace(prior.WorkspaceID)
 		if err != nil {
 			return empty, err
@@ -185,7 +207,7 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 		return empty, err
 	}
 	item := protocol.BotItem{ID: "studio-" + uuid.NewString(), BotID: b.ID, WorkspaceID: ws.ID, Title: req.Brief, Status: protocol.BotItemInProgress, Source: "studio",
-		Studio: &protocol.StudioMission{Delivery: req.Delivery, Room: req.Room, ProjectID: req.ProjectID, Previous: req.ContinueFrom, Lead: b.Name, Provider: b.Provider, Seats: req.Seats, Phase: "planning"}}
+		Studio: &protocol.StudioMission{Delivery: req.Delivery, Room: req.Room, ProjectID: req.ProjectID, Previous: req.ContinueFrom, Criteria: req.Criteria, Feedback: req.Feedback, Lead: b.Name, Provider: b.Provider, Seats: req.Seats, Phase: "planning"}}
 	run := studioRun{s: s, ws: ws, bot: b, item: item}
 	lead, err := run.create(b.Name, "", BuildBotSystemPrompt(b, memory))
 	if err != nil {
@@ -193,7 +215,22 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 	}
 	run.item.AgentID = lead.ID
 	run.item.Studio.ActiveID = lead.ID
-	saved, err := s.UpsertItem(run.item)
+	var saved protocol.BotItem
+	if revising {
+		run.item.AssigneeType, run.item.AssigneeID = "bot", b.ID
+		prior, saved, err = s.deps.Store.SaveStudioRevision(prior, run.item)
+		if err == nil {
+			if s.deps.OnItemChanged != nil {
+				s.deps.OnItemChanged(prior)
+				s.deps.OnItemChanged(saved)
+			}
+			if refreshed, err := s.GetBot(b.ID); err == nil {
+				s.emitBot(&refreshed, refreshed.ID, false)
+			}
+		}
+	} else {
+		saved, err = s.UpsertItem(run.item)
+	}
 	if err != nil {
 		return empty, err
 	}
@@ -368,6 +405,12 @@ func (r *studioRun) execute(previous string) error {
 	if previous != "" {
 		brief += "\nPrior milestone:\n" + previous
 	}
+	if mission.Criteria != "" {
+		brief += "\nCEO acceptance criteria: " + mission.Criteria + "\nCheck each criterion against the actual result. Include evidence for each check and identify anything unverified."
+	}
+	if mission.Feedback != "" {
+		brief += "\nCEO revision: " + mission.Feedback + "\nAddress the feedback on the existing checkout, preserve prior work and report what changed."
+	}
 	if mission.Delivery {
 		return r.deliver(brief)
 	}
@@ -419,6 +462,9 @@ func (r *studioRun) review(brief, reports string) error {
 	report, err := r.turn(r.item.AgentID, "[Studio review]\n"+brief+"\nYour employees reported:\n"+reports+"\nReview their work. Summarize delivered files, tests, blockers and next steps for the CEO. Do not hire, merge or deploy.")
 	if err != nil {
 		return err
+	}
+	if strings.TrimSpace(report) == "" {
+		return errors.New("the team lead submitted an empty delivery report")
 	}
 	mission.Phase, mission.ActiveID = "review", ""
 	r.item.Status = protocol.BotItemNeedsYou
