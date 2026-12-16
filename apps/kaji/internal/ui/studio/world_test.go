@@ -24,7 +24,7 @@ func TestSkyportCast(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shadeCast(scene)
+	shadeCast(scene, campusCast)
 	textures, shaded := map[string]bool{}, map[string]bool{}
 	for _, d := range scene.Drawables {
 		for _, p := range d.Parts {

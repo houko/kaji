@@ -1,0 +1,75 @@
+# Office task chair, built by build_props.sh. Origin at the floor under the seat centre, facing +Z like build.py's chair(): seat top at 0.45, the back rises 0.30 above the seat (cape clearance) and nothing reaches past the 0.46 m seat square or behind z -0.235. Materials reuse build.py's palette entries by name and value so they batch with the rooms.
+version: 1
+name: chair
+params: {seat: 0.45, back: 0.30}
+materials:
+  steel: {color: '#506384', roughness: 0.72}
+  ink: {color: '#192140', roughness: 0.72}
+  shade: {color: '#93a7c4', roughness: 0.72}
+parts:
+  - name: base
+    material: ink
+    primitive: cylinder
+    radius: 0.04
+    height: 0.05
+    segments: 12
+    move: [0, 0.075, 0]
+    ops:
+      - op: union
+        parts:
+          - {primitive: box, size: [0.036, 0.03, 0.19], move: [0, -0.009, 0.115], rot: [-0.09, 0, 0], pattern: {kind: radial, count: 5, axis: y, rotate: true}}
+  - name: casters
+    material: ink
+    primitive: sphere
+    radius: 0.024
+    segments: 8
+    rings: 5
+    move: [0, 0.024, 0.2]
+    pattern: {kind: radial, count: 5, axis: y, rotate: true}
+  - name: lift
+    material: shade
+    primitive: cylinder
+    radius: 0.017
+    height: 0.2
+    segments: 12
+    move: [0, 0.2, 0]
+  - name: sleeve
+    material: ink
+    primitive: cone
+    radiusBottom: 0.03
+    radiusTop: 0.023
+    height: 0.12
+    segments: 12
+    move: [0, 0.16, 0]
+  - name: pan
+    material: ink
+    primitive: box
+    size: [0.3, 0.03, 0.3]
+    move: [0, seat - 0.09, 0]
+    ops: [{op: bevel, edges: vertical, width: 0.05, segments: 2}]
+  - name: cushion
+    material: steel
+    primitive: box
+    size: [0.46, 0.075, 0.46]
+    move: [0, seat - 0.0375, 0]
+    ops:
+      - {op: bevel, edges: vertical, width: 0.07, segments: 2}
+      - {op: bevel, edges: [top_rim, bottom_rim], width: 0.022, segments: 2}
+  - name: spine
+    material: ink
+    primitive: box
+    size: [0.06, 0.25, 0.02]
+    move: [0, seat + 0.03, -0.2]
+    rot: [-0.1, 0, 0]
+    ops: [{op: bevel, edges: {select: all}, width: 0.007, segments: 1}]
+  - name: backrest
+    material: steel
+    primitive: extrude2d
+    profile:
+      - [-0.215, 0.18]
+      - {arc: [0.215, 0.18], through: [0, 0.235], segments: 28}
+      - [0.215, 0.14]
+      - {arc: [-0.215, 0.14], through: [0, 0.195], segments: 28}
+    height: back - 0.035
+    move: [0, seat + 0.035 + (back - 0.035) / 2, 0]
+    ops: [{op: bevel, edges: {select: all}, width: 0.011, segments: 2}]
