@@ -231,7 +231,7 @@ func TestOfficeSceneLights(t *testing.T) {
 				t.Errorf("office_fill must not cast: %+v", l.Doc)
 			}
 		case l.Object == "office_sun":
-			if s := l.Doc.Shadow; !l.Doc.Shadows || s.Cascades != 2 || s.MaxDistance != 40 || s.Opacity != .65 || s.Softness != 1.5 {
+			if s := l.Doc.Shadow; !l.Doc.Shadows || s.Cascades != 2 || s.MaxDistance != 48 || s.Opacity != .65 || s.Softness != 1.5 {
 				t.Errorf("office_sun: %+v", l.Doc)
 			}
 		}

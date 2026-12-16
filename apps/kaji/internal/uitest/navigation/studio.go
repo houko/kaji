@@ -146,7 +146,7 @@ func StudioGame(t *testing.T) {
 	// The lead that needs the CEO stands up, walks to the door and raises a hand before the bubble goes up (rise 0.4 s, about a second of walking, 0.3 s to settle).
 	app.Advance(2500 * time.Millisecond)
 	app.Screenshot("studio/team")
-	// From 34 m only engineering has people; every other room's lamp is off and its surfaces are dark.
+	// From 41 m only engineering has people; every other room's lamp is off and its surfaces are dark.
 	app.Key("-")
 	app.Advance(1500 * time.Millisecond)
 	app.Screenshot("studio/overview")
@@ -227,7 +227,7 @@ func StudioOffice(t *testing.T) {
 	}
 	visit("lobby")
 	app.Screenshot("office/lobby")
-	// The wheel is reported only headless, so zoom with the keyboard: - steps out to 34 m, = back to 18 m.
+	// The wheel is reported only headless, so zoom with the keyboard: - steps out to 41 m, = back to 18 m.
 	app.Key("-")
 	app.Advance(1500 * time.Millisecond)
 	app.Screenshot("office/overview")

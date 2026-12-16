@@ -146,29 +146,29 @@ def _lobby_seats():
     return seats, obstacles
 
 
-# The floor plan: a service core in the middle with a corridor around it. The north row, along the windows, is the lounge and four departments side by side; the west of the core is the boardroom, the east the data team; the south row, by the entrance, is two glass offices, reception, launch and support. Every zone is 5 m deep and opens south, toward the camera; only its width varies.
+# The floor plan: a service core in the middle with a corridor around it. The north row, along the windows, is the lounge and four departments side by side; the west of the core is the boardroom, the east the data team; the south row, by the entrance, is two glass offices, reception, launch and support. Every zone is 5 m deep and opens south, toward the camera; only its width varies. The corridors between the rows and the core are 3.6 m from zone edge to core wall and those beside it 4.4 m, and an aisle of 1.3 m (north) or 1.5 m (south) separates neighbouring zones in a row.
 # id, kind, centre x, centre z, half width, accent (sign colour), carpet colour
 _ROOMS = [
-    ("product", "desk", -6, -7, 3, "gold", "apricot"),
-    ("design", "desk", 0, -7, 3, "rose", "lilac"),
-    ("engineering", "desk", 6, -7, 3, "blue", "slate"),
-    ("launch", "desk", 5.45, 7, 3, "red", "coral"),
-    ("data", "desk", 10.65, 0, 4.35, "purple", "mint"),
-    ("marketing", "desk", 12, -7, 3, "plum", "blush2"),
-    ("support", "desk", 12, 7, 3, "jade", "sand"),
-    ("ops", "desk", -7.55, 7, 2.3, "pine", "sage"),
-    ("lobby", "lobby", -1.4, 7, 3.3, "teal", "stone"),
-    ("security", "desk", -12.7, 7, 2.3, "steel", "navy"),
-    ("meeting", "meeting", -10.65, 0, 4.35, "vellum", "vellum"),
-    ("lounge", "lounge", -12, -7, 3, "moss", "moss2"),
+    ("product", "desk", -7.3, -8.6, 3, "gold", "apricot"),
+    ("design", "desk", 0, -8.6, 3, "rose", "lilac"),
+    ("engineering", "desk", 7.3, -8.6, 3, "blue", "slate"),
+    ("launch", "desk", 6.4, 8.6, 3, "red", "coral"),
+    ("data", "desk", 13.25, 0, 4.35, "purple", "mint"),
+    ("marketing", "desk", 14.6, -8.6, 3, "plum", "blush2"),
+    ("support", "desk", 13.9, 8.6, 3, "jade", "sand"),
+    ("ops", "desk", -8.5, 8.6, 2.3, "pine", "sage"),
+    ("lobby", "lobby", -1.4, 8.6, 3.3, "teal", "stone"),
+    ("security", "desk", -14.6, 8.6, 2.3, "steel", "navy"),
+    ("meeting", "meeting", -13.25, 0, 4.35, "vellum", "vellum"),
+    ("lounge", "lounge", -14.6, -8.6, 3, "moss", "moss2"),
 ]
 
-# The service core: restrooms, the lift lobby and a server room, walled and cut away like the rest. The corridor runs 0.9 m off each face.
+# The service core: restrooms, the lift lobby and a server room, walled and cut away like the rest. The corridor's centre line runs 1.8 m off its north and south faces and 2.2 m off its east and west faces.
 _CORE = (-4.5, -2.5, 4.5, 2.5)
 
 
 def _corridor_props():
-    # Plants, benches, water coolers and vending machines against the core's faces, where the corridor around it passes 0.9 m away; the coffee bar runs along its south face. Each keeps 0.4 m or more off the corridor's centre line, the route every walk follows; yaw turns its front toward that line.
+    # Plants, benches, water coolers and vending machines against the core's faces; the coffee bar runs along its south face. Each stands at most 0.55 m deep, so the corridor keeps 2.4 m or more of clear floor beside it and the centre line, the route every walk follows, stays well away; yaw turns its front toward that line.
     x0, z0, x1, z1 = _CORE
     props = []
     for side in (-1, 1):
@@ -187,6 +187,17 @@ def _corridor_props():
     # The coffee bar along the south face, its stools on the corridor side.
     props.append({"kind": "bar", "rect": [-2.6, z1, 2.6, z1 + 0.55], "yaw": 0})
     return props
+
+
+# The corridor graph's junction grid: the walkways along the floor's west and east edges and the corridors beside the core, crossed by the corridors behind the north row, either side of the core and along the south edge.
+_GRID_X = [-18.35, -6.7, 6.7, 18.35]
+_GRID_Z = [-11.85, -4.3, 4.3, 11.85]
+
+
+def _aisles(north):
+    # The middle of each aisle between neighbouring zones of the north or south row, west to east.
+    row = sorted((cx - hw, cx + hw) for _, _, cx, cz, hw, _, _ in _ROOMS if (cz < 0 if north else cz > 0))
+    return [round((row[k][1] + row[k + 1][0]) / 2, 4) for k in range(len(row) - 1)]
 
 
 def _round(v):
@@ -244,17 +255,27 @@ def _layout():
         room["occluders"] = [dict(_rect(-hw, -2.575, hw, -2.425), height=2.4)] if rid in _SOLID_BACK else []
         rooms.append(room)
 
-    # Corridor graph: 16 junctions (row-major, north to south, west to east), then one node per room doorway in rooms order. Four east-west corridors cross the floor: behind the north row, on either side of the core and along the south edge. The walkways at the east and west edges join them all; the corridors beside the core join only the two that pass it.
-    xs, zs = [-15.75, -5.4, 5.4, 15.75], [-10.25, -3.5, 3.5, 10.25]
+    # Corridor graph: 16 junctions (row-major, north to south, west to east), then one junction per aisle between neighbouring zones on each corridor the aisle joins, then one node per room doorway in rooms order. Four east-west corridors cross the floor: behind the north row, on either side of the core and along the south edge. The walkways at the east and west edges join them all; the corridors beside the core join only the two that pass it; each aisle in the north row joins the corridor behind it to the one in front, and each aisle in the south row the corridor south of the core to the one along the south edge.
+    xs, zs = _GRID_X, _GRID_Z
     nodes = [[x, z] for z in zs for x in xs]
     edges = []
     for zi in range(len(zs)):
         for xi in range(len(xs)):
             i = zi * len(xs) + xi
-            if xi + 1 < len(xs):
-                edges.append([i, i + 1])
             if zi + 1 < len(zs) and (xi in (0, len(xs) - 1) or zi == 1):
                 edges.append([i, i + len(xs)])
+    rows = [[zi * len(xs) + xi for xi in range(len(xs))] for zi in range(len(zs))]
+    for north, row in ((True, 0), (False, 2)):
+        for x in _aisles(north):
+            pair = []
+            for zi in (row, row + 1):
+                pair.append(len(nodes))
+                rows[zi].append(len(nodes))
+                nodes.append([x, zs[zi]])
+            edges.append(pair)
+    for row in rows:
+        row.sort(key=lambda i: nodes[i][0])
+        edges += [[row[k], row[k + 1]] for k in range(len(row) - 1)]
     doors = {}
     for room in rooms:
         x = room["center"][0] + room["doorway"][0]
@@ -263,14 +284,14 @@ def _layout():
         nodes.append([x, z])
         doors[room["id"]] = n
         # Link the door to the junctions on either side of it along the nearest east-west corridor.
-        zi = min(range(len(zs)), key=lambda k: abs(zs[k] - z))
-        west = max(k for k in range(len(xs)) if xs[k] < x)
-        edges.append([zi * len(xs) + west, n])
-        edges.append([n, zi * len(xs) + west + 1])
+        row = rows[min(range(len(zs)), key=lambda k: abs(zs[k] - z))]
+        west = max(k for k in range(len(row)) if nodes[row[k]][0] < x)
+        edges.append([row[west], n])
+        edges.append([n, row[west + 1]])
     return _round(
         {
             "version": 1,
-            "bounds": {"min": [-16.2, -10.7], "max": [16.2, 10.7]},
+            "bounds": {"min": [-18.8, -12.3], "max": [18.8, 12.3]},
             "props": [dict(_rect(*p["rect"]), kind=p["kind"], yaw=p["yaw"]) for p in _corridor_props()],
             "core": _rect(*_CORE),
             "rooms": rooms,
@@ -1421,41 +1442,54 @@ def _corridor_props_model():
 
 
 def _office_floor():
+    # The shell follows the layout: the slab reaches 0.3 m past the walkable bounds, and the walls, columns and window band stand on its edge.
+    bx1, bz1 = LAYOUT["bounds"]["max"]
+    sx, sz = bx1 + 0.3, bz1 + 0.3
+    xs, zs = _GRID_X, _GRID_Z
+    # The corridor ring reaches from the core to the rows north and south and to the boardroom and the data team west and east.
+    rows = [r for r in LAYOUT["rooms"] if r["center"][1] == 0]
+    ring_x = min(abs(r["center"][0]) - r["half"][0] for r in rows)
+    north = [r for r in LAYOUT["rooms"] if r["center"][1] < 0]
+    ring_z = min(abs(r["center"][1]) - r["half"][1] for r in north)
+    row_x = max(abs(r["center"][0]) + r["half"][0] for r in LAYOUT["rooms"])
     # Slab and the indigo ground disc that replaces the sky around the building.
-    box("tile", -16.5, -0.2, -11, 16.5, 0, 11)
+    box("tile", -sx, -0.2, -sz, sx, 0, sz)
     part("indigo", 0, -0.35, 0, 80, 0.3, 80, "cylinder")
     # Stone perimeter walkway, 1.5 m wide.
     for s in (-1, 1):
-        box("stone", -16.5, 0, s * 10.25 - 0.75, 16.5, 0.008, s * 10.25 + 0.75)
-        box("stone", s * 15.75 - 0.75, 0, -9.5, s * 15.75 + 0.75, 0.008, 9.5)
+        box("stone", -sx, 0, s * zs[-1] - 0.75, sx, 0.008, s * zs[-1] + 0.75)
+        box("stone", s * xs[-1] - 0.75, 0, -(zs[-1] - 0.75), s * xs[-1] + 0.75, 0.008, zs[-1] - 0.75)
     # Oak floor in the corridor ring around the core, brass centre lines along it, gold diamonds at its corners.
-    box("vellum", -6.3, 0, -4.5, 6.3, 0.004, 4.5)
-    for x in (-5.4, 5.4):
-        box("brass", x - 0.025, 0, -3.5, x + 0.025, 0.007, 3.5)
-    for z in (-3.5, 3.5):
-        box("brass", -15, 0, z - 0.025, 15, 0.007, z + 0.025)
-        for x in (-5.4, 5.4):
+    box("vellum", -ring_x, 0, -ring_z, ring_x, 0.004, ring_z)
+    for x in (xs[1], xs[2]):
+        box("brass", x - 0.025, 0, zs[1], x + 0.025, 0.007, zs[2])
+    for z in (zs[1], zs[2]):
+        box("brass", -row_x, 0, z - 0.025, row_x, 0.007, z + 0.025)
+        for x in (xs[1], xs[2]):
             part("gold", x, 0.006, z, 0.36, 0.01, 0.36, ry=math.pi / 4)
     # Corner columns.
-    for sx in (-1, 1):
-        for sz in (-1, 1):
-            part("snow", sx * 16.3, 1.5, sz * 10.8, 0.44, 3.0, 0.44)
-            part("brass", sx * 16.3, 3.04, sz * 10.8, 0.52, 0.08, 0.52)
-    # North wall: sill, opaque window band, header and mullions.
-    box("snow", -16.5, 0, -11, 16.5, 0.9, -10.85)
-    box("ice", -16.5, 0.9, -10.965, 16.5, 2.6, -10.885)
-    box("steel", -16.5, 2.6, -11.005, 16.5, 2.76, -10.845)
-    for k in range(11):
-        box("steel", -15 + 3 * k - 0.04, 0.9, -10.985, -15 + 3 * k + 0.04, 2.6, -10.865)
+    for cx in (-1, 1):
+        for cz in (-1, 1):
+            part("snow", cx * (bx1 + 0.1), 1.5, cz * (bz1 + 0.1), 0.44, 3.0, 0.44)
+            part("brass", cx * (bx1 + 0.1), 3.04, cz * (bz1 + 0.1), 0.52, 0.08, 0.52)
+    # North wall: sill, opaque window band, header and mullions every 3 m.
+    box("snow", -sx, 0, -sz, sx, 0.9, -sz + 0.15)
+    box("ice", -sx, 0.9, -sz + 0.035, sx, 2.6, -sz + 0.115)
+    box("steel", -sx, 2.6, -sz - 0.005, sx, 2.76, -sz + 0.155)
+    n = int(sx // 3)
+    for k in range(-n, n + 1):
+        box("steel", 3 * k - 0.04, 0.9, -sz + 0.015, 3 * k + 0.04, 2.6, -sz + 0.135)
     # East and west sills.
     for s in (-1, 1):
-        box("snow", s * 16.425 - 0.075, 0, -10.85, s * 16.425 + 0.075, 0.9, 10.85)
-        box("brass", s * 16.425 - 0.095, 0.9, -10.85, s * 16.425 + 0.095, 0.94, 10.85)
+        box("snow", s * (sx - 0.075) - 0.075, 0, -sz + 0.15, s * (sx - 0.075) + 0.075, 0.9, sz - 0.15)
+        box("brass", s * (sx - 0.075) - 0.095, 0.9, -sz + 0.15, s * (sx - 0.075) + 0.095, 0.94, sz - 0.15)
     # South kerb, low so it never blocks the camera, open in front of the lobby.
-    for x0, x1 in ((-16.5, -2.6), (-0.2, 16.5)):
-        box("snow", x0, 0, 10.85, x1, 0.3, 11)
-        box("brass", x0, 0.3, 10.83, x1, 0.34, 11.02)
-    box("brass", -2.6, 0, 10.86, -0.2, 0.02, 10.99)
+    lobby = next(r for r in LAYOUT["rooms"] if r["id"] == "lobby")
+    g0, g1 = lobby["center"][0] + lobby["door"][0], lobby["center"][0] + lobby["door"][1]
+    for x0, x1 in ((-sx, g0), (g1, sx)):
+        box("snow", x0, 0, sz - 0.15, x1, 0.3, sz)
+        box("brass", x0, 0.3, sz - 0.17, x1, 0.34, sz + 0.02)
+    box("brass", g0, 0, sz - 0.14, g1, 0.02, sz - 0.01)
     _corridor_props_model()
 
 

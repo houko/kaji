@@ -105,7 +105,7 @@ func TestOfficeCollision(t *testing.T) {
 		t.Fatalf("the CEO must slide east along the wall, ended at %v", r.local(to))
 	}
 	// The floor's edge holds the player in.
-	edge := vec{X: 16.1, Z: 0}
+	edge := vec{X: layout.Bounds.Max[0] - .1, Z: 0}
 	if got := slide(edge, vec{X: 1}); got.X > layout.Bounds.Max[0] {
 		t.Fatalf("the floor's edge must hold, at %v", got)
 	}

@@ -79,85 +79,85 @@ layers:
       - {id: petal23, model: models/petal.glb, visible: false}
   - name: office
     objects:
-      - {id: office_sun, visible: false, rotX: -0.96, rotY: 1.05, light: {kind: directional, color: "#fff1dc", intensity: 1.2, shadows: true, shadow: {cascades: 2, maxDistance: 40, opacity: 0.65, softness: 1.5}}}
+      - {id: office_sun, visible: false, rotX: -0.96, rotY: 1.05, light: {kind: directional, color: "#fff1dc", intensity: 1.2, shadows: true, shadow: {cascades: 2, maxDistance: 48, opacity: 0.65, softness: 1.5}}}
       - {id: office_fill, visible: false, rotX: -0.62, rotY: 2.42, light: {kind: directional, color: "#fff4e0", intensity: 0.5}}
       - {id: office_floor, visible: false, model: models/office_floor.glb}
       - id: room_product
         visible: false
         model: models/office_product.glb
-        x: -6
-        posZ: -7
+        x: -7.3
+        posZ: -8.6
         children:
           - {id: lamp_product, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
       - id: room_design
         visible: false
         model: models/office_design.glb
         x: 0
-        posZ: -7
+        posZ: -8.6
         children:
           - {id: lamp_design, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
       - id: room_engineering
         visible: false
         model: models/office_engineering.glb
-        x: 6
-        posZ: -7
+        x: 7.3
+        posZ: -8.6
         children:
           - {id: lamp_engineering, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
       - id: room_launch
         visible: false
         model: models/office_launch.glb
-        x: 5.45
-        posZ: 7
+        x: 6.4
+        posZ: 8.6
         children:
           - {id: lamp_launch, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
       - id: room_data
         visible: false
         model: models/office_data.glb
-        x: 10.65
+        x: 13.25
         posZ: 0
         children:
           - {id: lamp_data, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
       - id: room_marketing
         visible: false
         model: models/office_marketing.glb
-        x: 12
-        posZ: -7
+        x: 14.6
+        posZ: -8.6
         children:
           - {id: lamp_marketing, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
       - id: room_support
         visible: false
         model: models/office_support.glb
-        x: 12
-        posZ: 7
+        x: 13.9
+        posZ: 8.6
         children:
           - {id: lamp_support, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
       - id: room_ops
         visible: false
         model: models/office_ops.glb
-        x: -7.55
-        posZ: 7
+        x: -8.5
+        posZ: 8.6
         children:
           - {id: lamp_ops, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
       - id: room_lobby
         visible: false
         model: models/office_lobby.glb
         x: -1.4
-        posZ: 7
+        posZ: 8.6
         children:
           - {id: lamp_lobby, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
           - {id: wall_lobby, x: 0, posZ: -2.5, occluder: {mode: box, center: [0, 1.2, 0], size: [6.6, 2.4, 0.15]}}
       - id: room_security
         visible: false
         model: models/office_security.glb
-        x: -12.7
-        posZ: 7
+        x: -14.6
+        posZ: 8.6
         children:
           - {id: lamp_security, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
           - {id: wall_security, x: 0, posZ: -2.5, occluder: {mode: box, center: [0, 1.2, 0], size: [4.6, 2.4, 0.15]}}
       - id: room_meeting
         visible: false
         model: models/office_meeting.glb
-        x: -10.65
+        x: -13.25
         posZ: 0
         children:
           - {id: lamp_meeting, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
@@ -165,8 +165,8 @@ layers:
       - id: room_lounge
         visible: false
         model: models/office_lounge.glb
-        x: -12
-        posZ: -7
+        x: -14.6
+        posZ: -8.6
         children:
           - {id: lamp_lounge, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
   - name: staff

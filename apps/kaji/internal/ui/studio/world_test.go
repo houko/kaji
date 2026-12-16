@@ -115,7 +115,7 @@ func TestOfficeLayout(t *testing.T) {
 	// Reception is where the CEO starts, by the entrance in the middle of the south side, facing north.
 	w = world{keys: input.NewActions(), office: true}
 	w.enter("lobby")
-	if w.player.Sub(vec{X: -1.4, Z: 8.6}).Len() > 1e-4 || w.yaw != math.Pi {
+	if w.player.Sub(vec{X: -1.4, Z: 10.2}).Len() > 1e-4 || w.yaw != math.Pi {
 		t.Fatalf("the CEO must start inside reception facing north: %v %v", w.player, w.yaw)
 	}
 	// Every door is reachable from reception along the corridors.

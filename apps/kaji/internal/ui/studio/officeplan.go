@@ -27,7 +27,7 @@ type officePlan struct {
 }
 
 // Office camera: a 55° isometric view from the south, three distance steps.
-var zoomDistances = [3]float32{11, 18, 34}
+var zoomDistances = [3]float32{11, 18, 41}
 
 const (
 	officePitch  = .96
@@ -49,7 +49,7 @@ func (w *world) planner() *officePlan {
 	return w.plan
 }
 
-// zoomStep is the camera distance step: 0 is 11 m, 1 is 18 m (default), 2 is 34 m. An open panel zooms to the closest step.
+// zoomStep is the camera distance step: 0 is 11 m, 1 is 18 m (default), 2 is 41 m. An open panel zooms to the closest step.
 func (w *world) zoomStep() int {
 	if w.plan == nil {
 		return 1
@@ -91,7 +91,7 @@ func (w *world) scroll(dy float32) {
 // aim is what the camera looks at: just ahead of the player, or at the farthest step the middle of the floor so the overview shows every room wherever the player is.
 func (p *officePlan) aim(w *world) vec {
 	if w.zoomStep() == len(zoomDistances)-1 {
-		return vec{Y: .9, Z: .6}
+		return vec{Y: .9, Z: .9}
 	}
 	return w.player.Add(vec{Y: .9, Z: -1.2})
 }

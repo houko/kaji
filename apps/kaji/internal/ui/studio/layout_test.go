@@ -46,7 +46,7 @@ func TestLayoutContract(t *testing.T) {
 			t.Fatalf("edge %v out of range", e)
 		}
 	}
-	if r, _ := layoutRoom("product"); r.at3(r.Sign).Sub(vec{X: -5.9, Y: .75, Z: -4.44}).Len() > 1e-4 {
+	if r, _ := layoutRoom("product"); r.at3(r.Sign).Sub(vec{X: -7.2, Y: .75, Z: -6.04}).Len() > 1e-4 {
 		t.Fatalf("product sign at %v", r.at3(r.Sign))
 	}
 }
@@ -62,6 +62,77 @@ func TestCorridorsClear(t *testing.T) {
 			grown := rect{Min: [2]float32{o.Min[0] - playerRadius, o.Min[1] - playerRadius}, Max: [2]float32{o.Max[0] + playerRadius, o.Max[1] + playerRadius}}
 			if crossesRect([2]float32{a.X, a.Z}, [2]float32{b.X, b.Z}, grown, 0) {
 				t.Errorf("edge %v (%v to %v) passes within the player's radius of %v", e, a, b, o)
+			}
+		}
+	}
+}
+
+// Corridor widths around the core: wall to wall between the core, the rooms' footprints and the floor's edge, and clear of every piece of furniture and corridor prop.
+const (
+	corridorWallWidth  = 3.2
+	corridorClearWidth = 2.4
+)
+
+// TestCorridorWidths samples each corridor around the core, the east-west ones across the whole floor, every 0.25 m along its centre line and measures across it in both directions.
+func TestCorridorWidths(t *testing.T) {
+	core := layout.Core
+	var walls []rect
+	walls = append(walls, core)
+	for i := range layout.Rooms {
+		r := &layout.Rooms[i]
+		walls = append(walls, r.worldRect(rect{Min: [2]float32{-r.Half[0], -r.Half[1]}, Max: [2]float32{r.Half[0], r.Half[1]}}))
+	}
+	// span is how far a point can go along one axis (dir ±1) before it meets a rectangle that covers it on the other axis, or the floor's edge.
+	span := func(p [2]float32, axis int, dir float32, rects []rect) float32 {
+		other := 1 - axis
+		best := float32(0)
+		if dir > 0 {
+			best = layout.Bounds.Max[axis] - p[axis]
+		} else {
+			best = p[axis] - layout.Bounds.Min[axis]
+		}
+		for _, b := range rects {
+			if p[other] < b.Min[other] || p[other] > b.Max[other] {
+				continue
+			}
+			var d float32
+			if dir > 0 {
+				d = b.Min[axis] - p[axis]
+			} else {
+				d = p[axis] - b.Max[axis]
+			}
+			if d >= 0 && d < best {
+				best = d
+			}
+		}
+		return best
+	}
+	g := layout.Graph
+	xs := [2]float32{g.Nodes[1][0], g.Nodes[2][0]}
+	zs := [2]float32{g.Nodes[4][1], g.Nodes[8][1]}
+	type run struct {
+		name   string
+		axis   int // the axis the corridor is measured across
+		at     float32
+		lo, hi float32
+	}
+	// The east-west corridors run the floor's width, between the walkways along its east and west edges.
+	edge := g.Nodes[3][0] - .75
+	runs := []run{
+		{"north", 1, zs[0], -edge, edge},
+		{"south", 1, zs[1], -edge, edge},
+		{"west", 0, xs[0], core.Min[1], core.Max[1]},
+		{"east", 0, xs[1], core.Min[1], core.Max[1]},
+	}
+	for _, c := range runs {
+		for s := c.lo; s <= c.hi; s += .25 {
+			var p [2]float32
+			p[c.axis], p[1-c.axis] = c.at, s
+			if w := span(p, c.axis, 1, walls) + span(p, c.axis, -1, walls); w < corridorWallWidth {
+				t.Errorf("%s corridor at %.2f is %.2f m wall to wall, want %.1f", c.name, s, w, corridorWallWidth)
+			}
+			if w := span(p, c.axis, 1, officeObstacles) + span(p, c.axis, -1, officeObstacles); w < corridorClearWidth {
+				t.Errorf("%s corridor at %.2f has %.2f m of clear floor, want %.1f", c.name, s, w, corridorClearWidth)
 			}
 		}
 	}
