@@ -70,6 +70,7 @@ class Piece:
         x, y, z = self.pivot - (parent.pivot if parent else Vector())
         self.obj.location = (x, -z, y)
         self.points, self.faces, self.slots, self.uv = [], [], [], []
+        self.flat = set()
         pieces.append(self)
 
     def grid(self, color, rows, wrap=False, flip=False, uv=None):
@@ -96,6 +97,12 @@ class Piece:
         layer = self.mesh.uv_layers.new()
         for loop in self.mesh.loops:
             layer.data[loop.index].uv = self.uv[loop.vertex_index]
+        # Smooth every surface but keep creases above 80 degrees, so the five- to eight-sided hair tubes round off while collars and hems stay crisp. Gems keep their flat facets.
+        self.mesh.shade_smooth()
+        self.mesh.set_sharp_from_angle(angle=math.radians(80))
+        self.mesh.polygons.foreach_set(
+            "use_smooth", [i not in self.flat for i in range(len(self.faces))]
+        )
         self.mesh.update()
 
     def rings(self, color, levels, n=16, phase=0):
@@ -115,6 +122,7 @@ class Piece:
         self.grid(color, rows, True, reverse)
 
     def gem(self, color, x, y, z, w, h, d, n=6):
+        start = len(self.faces)
         self.rings(
             color,
             [
@@ -124,6 +132,7 @@ class Piece:
             ],
             n,
         )
+        self.flat.update(range(start, len(self.faces)))
 
     def braid(self, color, points, n=5):
         # Parallel-transport the cross section along each tapered lock, piping or branch.
@@ -258,7 +267,7 @@ def head(name):
                     (x, 1.783, 0.136 - 0.058 * t * t, 0.022, 0.013),
                     (x + s * 0.026, end, 0.141 - 0.064 * t * t, 0.0004),
                 ],
-                6,
+                8,
             )
         for j in range(3):
             x = s * (0.116 + j * 0.008)
@@ -334,7 +343,7 @@ def head(name):
                     0.0004,
                 ),
             ],
-            6,
+            8,
         )
     if not long:
         for i in range(17):
@@ -533,10 +542,13 @@ def coat(name):
                 (0.8 * span * s, hem + 0.015, 0.62 * depth),
             ],
         )
+        # Under a shawl the lapel starts inside the shawl's collar, so its top cannot poke through it.
         t.braid(
             accent,
             [
-                (0.118 * s, 1.481, 0.079, 0.05, 0.029),
+                (0.085 * s, 1.476, 0.068, 0.028, 0.018)
+                if shawl
+                else (0.118 * s, 1.481, 0.079, 0.05, 0.029),
                 (0.073 * s, 1.34, 0.138, 0.038, 0.022),
                 (0.0, 1.154, 0.105, 0.001),
             ],
@@ -698,6 +710,8 @@ def coat(name):
             ],
         )
         capelet.gem(gold, 0.285 * s, 1.004 - 0.381 * length, 0.044, 0.018, 0.04, 0.006)
+    # The brooch rays stay faceted like the gems, under the auto-smooth angle their pentagonal sections would fall below.
+    start = len(t.faces)
     for i in range(8):
         a = math.tau * i / 8
         t.braid(
@@ -708,6 +722,7 @@ def coat(name):
                 (0.065 * math.cos(a), 1.405 + 0.065 * math.sin(a), 0.189, 0.001),
             ],
         )
+    t.flat.update(range(start, len(t.faces)))
     t.gem(gold, 0, 1.405, 0.162, 0.048, 0.06, 0.038)
     t.gem(jewel, 0, 1.405, 0.187, 0.029, 0.039, 0.023)
     t.gem(gleam, -0.012, 1.42, 0.21, 0.007, 0.013, 0.004)

@@ -67,7 +67,7 @@ type roomLayout struct {
 	Occluders []occluder  `json:"occluders"`
 }
 
-// corridors is the walkable graph: 20 junctions first, then one node per room doorway.
+// corridors is the walkable graph: 16 grid junctions first, then a pair of junctions per aisle between neighbouring zones, then one node per room doorway.
 type corridors struct {
 	Nodes [][2]float32   `json:"nodes"`
 	Edges [][2]int       `json:"edges"`

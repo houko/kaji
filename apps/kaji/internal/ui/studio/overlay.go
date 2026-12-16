@@ -583,7 +583,7 @@ func (w *world) officeChart(d *core.Drawing, cam *scene3d.Camera, width, height 
 		base = 0x271f3c
 	}
 	d.SetFillColor(core.RGB(base))
-	quad(-16.5, -11, 16.5, 11)
+	quad(layout.Bounds.Min[0]-.3, layout.Bounds.Min[1]-.3, layout.Bounds.Max[0]+.3, layout.Bounds.Max[1]+.3)
 	d.SetStrokeColor(core.RGBA(0xffeac5, .16)).SetLineWidth(2)
 	for _, e := range layout.Graph.Edges {
 		a, b := layout.Graph.Nodes[e[0]], layout.Graph.Nodes[e[1]]

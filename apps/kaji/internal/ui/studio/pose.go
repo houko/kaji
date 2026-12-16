@@ -198,7 +198,7 @@ func crewModels(c Crew) [4]string {
 // staffSlot gives one seat of a room outside the current one the n-th staff instance of a model.
 type staffSlot struct{ crew, seat, model, n int }
 
-// staffLimit is how many staff instances may show at once. Every zoom step shows a full floor (eleven rooms of at most four outside the current room): measured at 34 m with every room busy the frame stays near 650 draw calls, far inside the 3000 budget, and the 34 m view must show people in every occupied room.
+// staffLimit is how many staff instances may show at once. Every zoom step shows a full floor (eleven rooms of at most four outside the current room): measured at the farthest step with every room busy the frame stays near 650 draw calls, far inside the 3000 budget, and the overview must show people in every occupied room.
 const staffLimit = 44
 
 // allocateStaff hands the staff pool to the people outside the current room: rooms that need the CEO first, then rooms building, then the rooms nearest the player. A seat whose model has no free instance left, or that comes after the limit, is not drawn; the room's sign still counts it.
@@ -460,11 +460,11 @@ func (e *errand) plan(r *roomLayout, goal int) {
 			e.route = append(e.route, r.at(p))
 		}
 		// Enter from the west aisle so the route never clips the coffee bar or desk.
-		aisle := slices.Index(layout.Graph.Nodes, [2]float32{-5.4, 3.5})
+		const aisle = 2*4 + 1 // South-west atrium junction in the row-major corridor grid.
 		for _, i := range corridorPath(layout.Graph.Doors[r.ID], aisle) {
 			e.route = append(e.route, layout.Graph.node(i))
 		}
-		e.route = append(e.route, vec{X: -5.4, Z: reportPoint.Z}, reportPoint)
+		e.route = append(e.route, vec{X: layout.Graph.node(aisle).X, Z: reportPoint.Z}, reportPoint)
 		for i := 1; i < len(e.route); i++ {
 			e.length += e.route[i].Sub(e.route[i-1]).Len()
 		}

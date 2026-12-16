@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/game/pkg/input"
+	"github.com/nsgo-dev/game/pkg/render3d"
 	"github.com/nsgo-dev/game/pkg/scene3d"
 	"github.com/nsgo-dev/game/pkg/sceneformat"
 	"github.com/nsgo-dev/game/pkg/scenemodel"
@@ -26,7 +27,7 @@ func officeSceneFixture(t *testing.T) (*sceneformat.SceneDoc, *scenemodel.Built)
 	if err != nil {
 		t.Fatal(err)
 	}
-	shadeCast(scene)
+	shadeCast(scene, campusCast)
 	return doc, scene
 }
 
@@ -64,8 +65,12 @@ func light(scene *scenemodel.Built, id string) *scenemodel.Light {
 func TestOfficeSceneCampus(t *testing.T) {
 	_, scene := officeSceneFixture(t)
 	w := world{built: scene, keys: input.NewActions()}
-	if opts := w.rendererOptions(); opts != (scenemodel.RendererOptions{Retained: true}) {
-		t.Fatalf("campus renderer options changed: %+v", opts)
+	env := scene.Environment
+	if opts := w.rendererOptions(); opts != (scenemodel.RendererOptions{Retained: true}) || w.sampleCount() != 1 {
+		t.Fatalf("campus renderer options changed: %+v, %d samples", opts, w.sampleCount())
+	}
+	if scene.Environment.ToneMap != env.ToneMap || scene.Environment.ToneMap.Operator != render3d.ToneMapNone || scene.Environment.HasSSAO {
+		t.Fatalf("campus environment changed: tone map %+v, ssao %v", scene.Environment.ToneMap, scene.Environment.HasSSAO)
 	}
 	sun := light(scene, "sunlight")
 	if sun == nil || !sun.Doc.Shadows || sun.Doc.EffectiveIntensity() != 1.48 || sun.Doc.Shadow.MaxDistance != 16 || sun.Doc.Shadow.Softness != 1.1 || sun.Doc.Shadow.Opacity != .68 || sun.Doc.Shadow.Cascades != 0 {
@@ -118,8 +123,14 @@ func TestOfficeSceneOffice(t *testing.T) {
 	w := world{built: scene, keys: input.NewActions(), office: true}
 	ambient := scene.Environment.Ambient.Intensity
 	opts := w.rendererOptions()
-	if opts.ShadowResolution != 2048 || !opts.Retained {
-		t.Fatalf("office renderer options: %+v", opts)
+	if opts.ShadowResolution != 4096 || !opts.Retained || opts.SampleCount != 4 || w.sampleCount() != opts.SampleCount {
+		t.Fatalf("office renderer options: %+v, view samples %d", opts, w.sampleCount())
+	}
+	if tm := scene.Environment.ToneMap; tm.Operator != render3d.ToneMapNeutral || tm.Exposure != 1.1 {
+		t.Errorf("office tone map: %+v", tm)
+	}
+	if ao := scene.Environment.SSAO; !scene.Environment.HasSSAO || ao.Radius != .35 || ao.Intensity != 2 || ao.SampleCount != 16 || ao.Validate() != nil {
+		t.Errorf("office ssao: %v %+v", scene.Environment.HasSSAO, ao)
 	}
 	for _, l := range scene.Lights {
 		if l.Doc.Shadows && l.Doc.Kind == sceneformat.LightDirectional {
@@ -220,7 +231,7 @@ func TestOfficeSceneLights(t *testing.T) {
 				t.Errorf("office_fill must not cast: %+v", l.Doc)
 			}
 		case l.Object == "office_sun":
-			if s := l.Doc.Shadow; !l.Doc.Shadows || s.Cascades != 2 || s.MaxDistance != 60 || s.Opacity != .45 {
+			if s := l.Doc.Shadow; !l.Doc.Shadows || s.Cascades != 2 || s.MaxDistance != 48 || s.Opacity != .65 || s.Softness != 1.5 {
 				t.Errorf("office_sun: %+v", l.Doc)
 			}
 		}
@@ -240,8 +251,8 @@ func TestOfficeSceneStaff(t *testing.T) {
 		if d.Shadow.CastsShadow() {
 			t.Errorf("%s casts a shadow", d.Object)
 		}
-		if d.VisibilityRange.End <= 0 {
-			t.Errorf("%s has no visibility range", d.Object)
+		if d.VisibilityRange.End < overviewReach {
+			t.Errorf("%s is drawn only %.1f m out; the turned overview sees people %.1f m away", d.Object, d.VisibilityRange.End, overviewReach)
 		}
 		for _, p := range d.Parts {
 			m := p.Material
@@ -310,6 +321,32 @@ func TestOfficeSceneGlow(t *testing.T) {
 		if glowing(name) {
 			t.Errorf("%s must not glow", name)
 		}
+	}
+}
+
+// Every desk seat finds the one status strip on its monitor's back, and no screen face is mistaken for one.
+func TestOfficeSceneStatusStrips(t *testing.T) {
+	_, scene := officeSceneFixture(t)
+	strips := statusStrips(scene)
+	desks := 0
+	for _, r := range layout.Rooms {
+		if r.Kind != "desk" {
+			continue
+		}
+		desks++
+		seats := strips[r.ID]
+		if seats == nil {
+			t.Errorf("%s: no status strips", r.ID)
+			continue
+		}
+		for n := range r.Seats {
+			if got := len(seats[n]); got != 1 {
+				t.Errorf("%s seat %d: %d status strips, want 1", r.ID, n, got)
+			}
+		}
+	}
+	if desks == 0 || len(strips) != desks {
+		t.Errorf("status strips in %d rooms, want the %d desk rooms", len(strips), desks)
 	}
 }
 
@@ -431,3 +468,138 @@ func TestStatusStrips(t *testing.T) {
 		t.Error("a strip keeps pulsing after the typing stops")
 	}
 }
+
+// The office grades the cel bands and keeps the painted colours; campus keeps its hard bands and darkened colours.
+func TestOfficeSceneCastLook(t *testing.T) {
+	if (&world{office: true}).look() != officeCast || (&world{}).look() != campusCast {
+		t.Fatal("each stage must use its own cast look")
+	}
+	_, campus := officeSceneFixture(t)
+	data, err := assets.ReadFile("office.scene.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := sceneformat.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	office, err := scenemodel.Build(doc, scene3d.NewScene().Root(), scenemodel.NewAssets(assets))
+	if err != nil {
+		t.Fatal(err)
+	}
+	shadeCast(office, officeCast)
+	checked := 0
+	for i, d := range office.Drawables {
+		if d.Object != "mira" && d.Object != "staff_ken_0" {
+			continue
+		}
+		for j, p := range d.Parts {
+			m, c := p.Material, campus.Drawables[i].Parts[j].Material
+			if m.BaseColorTexture != nil {
+				continue
+			}
+			if m.Shading != scenemodel.MaterialToon || m.Toon != officeCast.toon || c.Toon != campusCast.toon {
+				t.Fatalf("%s: toon %+v, campus %+v", d.Object, m.Toon, c.Toon)
+			}
+			if !officeNear(c.BaseColor.X, m.BaseColor.X*campusCast.shade) || c.BaseColor.W != m.BaseColor.W {
+				t.Fatalf("%s: office colour %v, campus %v", d.Object, m.BaseColor, c.BaseColor)
+			}
+			checked++
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no cel-shaded cast parts checked")
+	}
+	if officeCast.toon.Smoothness <= campusCast.toon.Smoothness || officeCast.toon.Rim <= campusCast.toon.Rim {
+		t.Errorf("the office ramp must be softer than campus: %+v", officeCast.toon)
+	}
+}
+
+// TestWallCut decides which wall sides are cut away as the view turns: the sides facing the camera go down, the far sides and those seen edge-on stay up.
+func TestWallCut(t *testing.T) {
+	for _, c := range []struct {
+		orbit float32
+		cut   string
+	}{
+		{0, "s"},                // looking north from the south
+		{math.Pi / 2, "e"},      // looking west from the east
+		{math.Pi, "n"},          // looking south from the north
+		{-math.Pi / 2, "w"},     // looking east from the west
+		{3 * math.Pi / 4, "ne"}, // looking south-west from the north-east
+		{-math.Pi / 4, "sw"},    // looking north-east from the south-west
+	} {
+		for side, n := range sideNormal {
+			if got, want := wallCut(n, c.orbit), strings.Contains(c.cut, side); got != want {
+				t.Errorf("orbit %.2f: side %s cut %v, want %v", c.orbit, side, got, want)
+			}
+		}
+	}
+}
+
+// TestOfficeCutaway finds the wall groups the models export and lowers the ones facing the camera, easing over cutEase, with decor hidden once its wall is down.
+func TestOfficeCutaway(t *testing.T) {
+	w := &world{built: buildStudio(t), office: true, room: "lobby"}
+	s := w.officeNodes()
+	sides := map[string]int{}
+	for _, c := range s.walls {
+		for side, n := range sideNormal {
+			if n == c.normal {
+				sides[side]++
+			}
+		}
+		if c.height < 2 || c.height > 3 {
+			t.Errorf("a wall %.2f m high", c.height)
+		}
+	}
+	// Every room has a back wall and decor on it, the two glass rooms three glass walls more, and the floor its window wall, the CEO wall and logo, and the project board.
+	if want := map[string]int{"n": 2*len(layout.Rooms) + 4, "s": 2, "w": 2, "e": 2}; fmt.Sprint(sides) != fmt.Sprint(want) {
+		t.Fatalf("wall sides %v, want %v", sides, want)
+	}
+	f := Floor{Office: true, Room: "lobby"}
+	w.orbit = math.Pi
+	w.sceneMode(f)
+	for _, c := range s.walls {
+		low := c.normal == sideNormal["n"]
+		if sy := c.node.Local.Scale.Y; low != (sy < 1) || low && math.Abs(float64(sy*c.height-wainscot)) > 1e-3 {
+			t.Errorf("looking south, a wall facing %v is %.2f of its height", c.normal, sy)
+		}
+		if c.decor && c.node.Visible == low {
+			t.Errorf("decor facing %v visible %v", c.normal, c.node.Visible)
+		}
+	}
+	// Turning back north raises them over cutEase, not at once.
+	w.orbit = 0
+	w.elapsed += cutEase / 2
+	w.sceneMode(f)
+	var back *cutWall
+	for i := range s.walls {
+		if c := &s.walls[i]; c.normal == sideNormal["n"] && !c.decor {
+			back = c
+		}
+	}
+	if sy := back.node.Local.Scale.Y; sy <= wainscot/back.height || sy >= 1 {
+		t.Fatalf("halfway through the ease a back wall is %.2f of its height", sy)
+	}
+	w.elapsed += cutEase
+	w.sceneMode(f)
+	if sy := back.node.Local.Scale.Y; sy != 1 {
+		t.Fatalf("after the ease a back wall is %.2f of its height", sy)
+	}
+}
+
+// overviewReach is the furthest a corner of the floor is from the overview camera at any turn of the view.
+var overviewReach = func() float32 {
+	w := &world{office: true}
+	w.planner().zoom = len(zoomDistances) - 1
+	b := layout.Bounds
+	var far float32
+	for o := float32(-math.Pi); o <= math.Pi; o += .05 {
+		w.orbit = o
+		w.snapCamera()
+		cam := w.camera(1.5)
+		for _, c := range [][2]float32{b.Min, b.Max, {b.Min[0], b.Max[1]}, {b.Max[0], b.Min[1]}} {
+			far = max(far, cam.Pos.Sub(vec{X: c[0], Y: 1, Z: c[1]}).Len())
+		}
+	}
+	return far
+}()

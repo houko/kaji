@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/game/pkg/gameloop"
 	"github.com/nsgo-dev/game/pkg/input"
 	"github.com/nsgo-dev/game/pkg/math3d"
+	"github.com/nsgo-dev/game/pkg/render3d"
 	"github.com/nsgo-dev/game/pkg/scene3d"
 	"github.com/nsgo-dev/game/pkg/sceneformat"
 	"github.com/nsgo-dev/game/pkg/scenemodel"
@@ -69,8 +70,12 @@ type world struct {
 	signs []signHit
 	// In the office the player walks the corridors between rooms; travel is a trip a tab started.
 	office, travel bool
-	arrive         func(room string)
-	inspect        func(int)
+	// singleSample is set once the device turns out to lack 4x MSAA, so the office view and renderer both drop to one sample.
+	singleSample bool
+	// prepassFailed records that the ambient occlusion prepass failed once, so the error is logged only once.
+	prepassFailed bool
+	arrive        func(room string)
+	inspect       func(int)
 	// Office mode state, owned by officescene.go, pose.go and officeplan.go.
 	scn   *officeScene
 	crowd *crowd
@@ -239,10 +244,16 @@ func (w *world) setup(cx *core.Scope, dev *gpu.Device) error {
 	if err != nil {
 		return err
 	}
-	shadeCast(w.built)
+	shadeCast(w.built, w.look())
 	w.renderer, err = scenemodel.NewRenderer(cx, dev, w.built, w.rendererOptions())
 	if err != nil {
 		return err
+	}
+	if got := w.renderer.SampleCount(); got != w.sampleCount() {
+		// A renderer clamped to another sample count than the view's would draw nothing, so fall back to the chart instead of a blank stage.
+		_ = w.renderer.Close()
+		w.renderer = nil
+		return fmt.Errorf("renderer draws %d samples per pixel, the view has %d", got, w.sampleCount())
 	}
 	w.setupOffice()
 	return nil
@@ -476,6 +487,12 @@ func (w *world) render(frame *gpu.Frame, f Floor) error {
 	}
 	w.logStats(stats)
 	w.renderer.RecordShadows(frame)
+	// The depth prepass feeds the office's ambient occlusion; without environment SSAO (campus) it only binds an unoccluded texture.
+	if err := w.renderer.RecordDepthPrepass(frame); err != nil && !w.prepassFailed {
+		// The renderer has already bound an unoccluded texture, so the frame still draws, just without ambient occlusion.
+		w.prepassFailed = true
+		fmt.Printf("Skyport ambient occlusion: %v\n", err)
+	}
 	pass := frame.BeginRenderPass(gpu.RenderPassDesc{Label: "Skyport"})
 	bg, sky := uint32(0x72caf6), true
 	if c, ok := w.officeClear(); ok {
@@ -632,6 +649,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	chart := core.NewSignal(cx, true)
 	// Keep the illustrated portrait until the first drawable at this size is ready.
 	painted := core.NewSignal(cx, false)
+	samples := core.NewSignal(cx, w.sampleCount())
 	// With the journal open, the software chart is static. Let the display
 	// sleep and let the loop follow the OS lifecycle across backgrounding.
 	loop := &gameloop.Loop{Rate: 60, OnDemand: true, Idle: func() bool { return chart.GetUntracked() && floor().Portrait }, Update: func(dt time.Duration) {
@@ -647,38 +665,46 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 			w.scroll(float32(e.Delta.Y))
 		}
 	}, Children: []core.Node{
-		gpu.View(cx, gpu.ViewProps{Style: fill, TestID: id + "-gpu", DepthFormat: gpu.FormatDepth24Plus, RetainResources: true,
-			OnResize:     func(int, int) { painted.Set(false) },
-			OnSuspend:    func() { painted.Set(false) },
-			OnDeviceLost: func(gpu.DeviceLostEvent) { painted.Set(false) },
-			OnReady: func(dev *gpu.Device) {
-				painted.Set(false)
-				if dev.Adapter().API == gpu.APISoftware {
-					chart.Set(true)
-					return
-				}
-				if err := w.setup(cx, dev); err != nil {
-					fmt.Printf("Skyport renderer: %v\n", err)
-					chart.Set(true)
-					return
-				}
-				chart.Set(false)
-			},
-			OnFrame: func(fr *gpu.Frame) {
-				fw, fh := fr.Size()
-				if chart.GetUntracked() || fw <= 0 || fh <= 0 || w.renderer == nil {
-					return
-				}
-				if err := w.render(fr, floor()); err != nil {
-					chart.Set(true)
-					fmt.Printf("Skyport frame: %v\n", err)
-					return
-				}
-				if !painted.GetUntracked() {
-					painted.Set(true)
-				}
-			},
-			OnError: func(err gpu.Error) { chart.Set(true); fmt.Printf("Skyport GPU: %v\n", err) },
+		// A gpu.View fixes its sample count when it mounts, so the view is mounted again with one sample when the device lacks 4x MSAA.
+		core.Dynamic(func(vcx *core.Scope) core.Node {
+			return gpu.View(vcx, gpu.ViewProps{Style: fill, TestID: id + "-gpu", DepthFormat: gpu.FormatDepth24Plus, SampleCount: samples.Get(), RetainResources: true,
+				OnResize:     func(int, int) { painted.Set(false) },
+				OnSuspend:    func() { painted.Set(false) },
+				OnDeviceLost: func(gpu.DeviceLostEvent) { painted.Set(false) },
+				OnReady: func(dev *gpu.Device) {
+					painted.Set(false)
+					if dev.Adapter().API == gpu.APISoftware {
+						chart.Set(true)
+						return
+					}
+					if got := render3d.ClampSampleCount(dev, w.sampleCount()); got != w.sampleCount() {
+						w.singleSample = true
+						samples.Set(w.sampleCount())
+						return
+					}
+					if err := w.setup(cx, dev); err != nil {
+						fmt.Printf("Skyport renderer: %v\n", err)
+						chart.Set(true)
+						return
+					}
+					chart.Set(false)
+				},
+				OnFrame: func(fr *gpu.Frame) {
+					fw, fh := fr.Size()
+					if chart.GetUntracked() || fw <= 0 || fh <= 0 || w.renderer == nil {
+						return
+					}
+					if err := w.render(fr, floor()); err != nil {
+						chart.Set(true)
+						fmt.Printf("Skyport frame: %v\n", err)
+						return
+					}
+					if !painted.GetUntracked() {
+						painted.Set(true)
+					}
+				},
+				OnError: func(err gpu.Error) { chart.Set(true); fmt.Printf("Skyport GPU: %v\n", err) },
+			})
 		}),
 		core.Canvas{Style: fill, TestID: id + "-floor", Label: "Skyport",
 			OnPress: func(e core.PressEvent) { w.tap(float32(e.Position.X), float32(e.Position.Y), width, height, floor()) },

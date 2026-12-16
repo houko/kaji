@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,6 +31,10 @@ type officeScene struct {
 	dark  map[string]bool
 	// strips are each desk's status strips by room and seat; the active typist's pulses (typingStrip).
 	strips map[string]*[4][]roomPaint
+	// walls are the office's cutaway walls and what hangs on them; cutAt is w.elapsed when they last moved and cutReady whether they have been placed once.
+	walls    []cutWall
+	cutAt    float32
+	cutReady bool
 	// ambient is the scene's own ambient intensity, which campus mode keeps.
 	ambient        float32
 	wood           []roomPaint
@@ -54,6 +60,8 @@ const (
 	emptyGlow  = .2
 	// officeAmbient replaces the campus ambient indoors; the warm tone comes from office_fill.
 	officeAmbient = .5
+	// officeExposure brightens the office a little ahead of the neutral tone mapping.
+	officeExposure = 1.1
 	// officeBackground is the clear colour around the floor; the office draws no sky.
 	officeBackground = 0x1a2236
 	statsEvery       = 2 * time.Second
@@ -69,13 +77,40 @@ const (
 	staffShades = 5
 )
 
+const (
+	// officeSamples is the office stage's MSAA sample count. The stage's gpu.View and its renderer must agree on it, because NSGo skips every draw whose pipeline's sample count differs from the pass's.
+	officeSamples = 4
+	// officeShadowResolution sizes the office sun's cascades: the 4 cm desk legs and monitor stands still cast a shadow from the far zoom.
+	officeShadowResolution = 4096
+)
+
+// sampleCount is the MSAA sample count of this stage's view and renderer. Campus stays single-sampled so its look does not change, and the office drops to one sample on a device without 4x MSAA.
+func (w *world) sampleCount() int {
+	if w.office && !w.singleSample {
+		return officeSamples
+	}
+	return 1
+}
+
 // rendererOptions are the renderer settings for this stage, chosen once in setup because w.office is fixed when the stage is created.
 func (w *world) rendererOptions() scenemodel.RendererOptions {
 	if !w.office {
 		return scenemodel.RendererOptions{Retained: true}
 	}
 	officeShadows(w.built)
-	return scenemodel.RendererOptions{Retained: true, ShadowResolution: 2048}
+	officeEnvironment(w.built)
+	return scenemodel.RendererOptions{Retained: true, ShadowResolution: officeShadowResolution, SampleCount: w.sampleCount()}
+}
+
+// officeEnvironment gives the office stage its own tone mapping and ambient occlusion. Campus and office build from the same scene document, so these are set on the office stage's Built rather than in the document's environment, which would change campus too. The renderer reads both every frame; the occlusion only runs because render calls RecordDepthPrepass.
+func officeEnvironment(b *scenemodel.Built) {
+	env := &b.Environment
+	// Neutral keeps the pastel hues while rolling the lit highlights off; agx washes the palette out.
+	env.ToneMap.Operator = render3d.ToneMapNeutral
+	env.ToneMap.Exposure = officeExposure
+	ao := render3d.DefaultSSAOConfig()
+	ao.Radius, ao.Intensity, ao.SampleCount = .35, 2, 16
+	env.SSAO, env.HasSSAO = ao, true
 }
 
 // officeShadows stops the campus sun casting on the office stage. The renderer sizes its directional shadow map from the first shadow-casting directional light in document order, and the campus sun comes first, so without this office_sun's cascades would be ignored. The campus stage builds its own scene and keeps its sun's shadows.
@@ -108,6 +143,7 @@ func (w *world) officeNodes() *officeScene {
 			}
 		}
 	}
+	s.walls = cutWalls(w.built)
 	s.office = append(s.office, nodes["office_sun"], nodes["office_fill"], nodes["office_floor"])
 	for _, r := range layout.Rooms {
 		s.office = append(s.office, nodes["room_"+r.ID])
@@ -197,6 +233,84 @@ func (w *world) sceneMode(f Floor) {
 		}
 	}
 	s.pulseStrips(officeCrews(f), w.elapsed)
+	s.cutaway(w.orbit, w.elapsed)
+}
+
+const (
+	// wainscot is how high a cut-away wall stays, in metres.
+	wainscot = .35
+	// cutFacing is how squarely a wall must face the camera before it is cut away: the dot product of its outward normal with the view's horizontal direction has to fall below minus this. A wall seen nearly edge-on stays up.
+	cutFacing = .3
+	// cutEase is how long a wall takes to go down or come back up, in seconds.
+	cutEase = .2
+)
+
+// cutWall is one wall group of the office models (build.py's _wall): its node, its outward normal on the floor, its full height, whether it is decor hanging on a wall rather than the wall itself, and how far down it is now (0 up, 1 cut away).
+type cutWall struct {
+	node   *scene3d.Node
+	normal [2]float32
+	height float32
+	decor  bool
+	low    float32
+}
+
+// cutName matches build.py's wall group names: wall.<side>.<height cm>.<n> and decor.<side>.<height cm>.<n>.
+var cutName = regexp.MustCompile(`^(wall|decor)\.([nsew])\.(\d+)\.\d+$`)
+
+// sideNormal is the outward normal of a wall side on the floor plan: north is -Z.
+var sideNormal = map[string][2]float32{"n": {0, -1}, "s": {0, 1}, "w": {-1, 0}, "e": {1, 0}}
+
+// cutWalls finds the wall groups of the office floor and room models.
+func cutWalls(scene *scenemodel.Built) []cutWall {
+	var walls []cutWall
+	for obj, model := range scene.Models {
+		if obj != "office_floor" && !strings.HasPrefix(obj, "room_") {
+			continue
+		}
+		for gi, node := range model.Nodes {
+			if node == nil || gi >= len(model.Doc.Nodes) {
+				continue
+			}
+			m := cutName.FindStringSubmatch(model.Doc.Nodes[gi].Name)
+			if m == nil {
+				continue
+			}
+			cm, _ := strconv.Atoi(m[3])
+			walls = append(walls, cutWall{node: node, normal: sideNormal[m[2]], height: float32(cm) / 100, decor: m[1] == "decor"})
+		}
+	}
+	return walls
+}
+
+// wallCut reports whether a wall with this outward normal faces a camera turned orbit from north, and so is cut away. The view looks along (-sin orbit, -cos orbit) on the floor.
+func wallCut(normal [2]float32, orbit float32) bool {
+	return -normal[0]*sin(orbit)-normal[1]*cos(orbit) < -cutFacing
+}
+
+// cutaway lowers the walls that face the camera to a wainscot and raises the others, easing over cutEase; the first call places them at once. Decor goes down with its wall and hides once halfway, so nothing hangs in the air over a low wall. A lowered wall's shadow shrinks with it, since the shadow pass draws the same scaled node.
+func (s *officeScene) cutaway(orbit, now float32) {
+	step := float32(1)
+	if s.cutReady {
+		step = max(0, now-s.cutAt) / cutEase
+	}
+	s.cutAt, s.cutReady = now, true
+	for i := range s.walls {
+		c := &s.walls[i]
+		want := float32(0)
+		if wallCut(c.normal, orbit) {
+			want = 1
+		}
+		if c.low < want {
+			c.low = min(want, c.low+step)
+		} else {
+			c.low = max(want, c.low-step)
+		}
+		k := smooth(c.low)
+		c.node.SetScale(vec{X: 1, Y: 1 - k*(1-min(1, wainscot/c.height)), Z: 1})
+		if c.decor {
+			c.node.SetVisible(c.low < .5)
+		}
+	}
 }
 
 // stripMint is the colour the active typist's status strip pulses to, a green apart from the idle strips' cyan; between pulses it dims to stripRest of its own colour.
@@ -281,11 +395,29 @@ func (w *world) logStats(stats render3d.RenderStats) {
 		w.office, w.zoomStep(), stats.TotalDrawCalls, stats.OpaqueDraws, stats.TransparentDraws, stats.InstancedBatches, stats.TotalItems, stats.VisibleItems, stats.CulledItems, stats.Occluded, stats.Triangles, stats.MaterialSwitches, stats.PipelineSwitches, stats.GPUMs)
 }
 
-// castShading is the cel look shared by the cast and the staff pool.
-var castShading = scenemodel.ToonShading{Bands: 3, Smoothness: .04, Rim: .065, ShadowColor: vec{X: .16, Y: .13, Z: .24}}
+// castLook is the cel look shared by the cast and the staff pool: the toon ramp and the factor every untextured base colour is multiplied by.
+type castLook struct {
+	toon  scenemodel.ToonShading
+	shade float32
+}
+
+var (
+	// campusCast keeps the hard three-band look with every colour darkened.
+	campusCast = castLook{toon: scenemodel.ToonShading{Bands: 3, Smoothness: .04, Rim: .065, ShadowColor: vec{X: .16, Y: .13, Z: .24}}, shade: .72}
+	// officeCast grades the bands into each other so the smooth-shaded faces, hair and capes read as gradients, and leaves the colours as painted: only the dark band and cast shadows dim, to their ShadowColor share of the light.
+	officeCast = castLook{toon: scenemodel.ToonShading{Bands: 3, Smoothness: .18, Rim: .12, ShadowColor: vec{X: .16, Y: .13, Z: .24}}, shade: 1}
+)
+
+// look is this stage's cel look, chosen once in setup like rendererOptions.
+func (w *world) look() castLook {
+	if w.office {
+		return officeCast
+	}
+	return campusCast
+}
 
 // Painted surfaces carry their own lighting. The remaining meshes share the sun and its moving shadow bands. The staff pool draws like the cast without outlines, and the office's screens, lamps and door signs glow.
-func shadeCast(scene *scenemodel.Built) {
+func shadeCast(scene *scenemodel.Built, look castLook) {
 	glow := glowingParts(scene)
 	for _, drawable := range scene.Drawables {
 		staff := strings.HasPrefix(drawable.Object, "staff_")
@@ -320,11 +452,11 @@ func shadeCast(scene *scenemodel.Built) {
 				m.Unlit = true
 				continue
 			}
-			m.BaseColor.X *= .72
-			m.BaseColor.Y *= .72
-			m.BaseColor.Z *= .72
+			m.BaseColor.X *= look.shade
+			m.BaseColor.Y *= look.shade
+			m.BaseColor.Z *= look.shade
 			m.Shading = scenemodel.MaterialToon
-			m.Toon = castShading
+			m.Toon = look.toon
 			if staff {
 				// Distant staff stay outline-free so the current room's cast stands out.
 				m.OutlineWidth = 0
@@ -382,7 +514,7 @@ func officeParts(scene *scenemodel.Built, visit func(d *scenemodel.Drawable, par
 	}
 }
 
-// stripTop is the highest a monitor's status strip sits (build.py monitor(): 5 cm above the stand on a 0.72 m desk); the screens themselves are centred higher.
+// stripTop separates a monitor's status strip from its screen by height. The strip is the head.strip part of props/monitor.cad.yaml, which _pack_prop in build.py keeps as its own mesh; on a 0.72 m desk it sits at about 0.81 m, while the lowest screen centre, the tablet variant's, is at about 0.94 m.
 const stripTop = .9
 
 // statusStrips finds each desk's status strip, the screen-coloured bar on the monitor's back, by desk room and seat.
