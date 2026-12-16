@@ -2,11 +2,13 @@
 version: 1
 name: meridian
 materials:
+  coffee: {color: '#452718'}
   oak: {color: '#e3bc8b'}
   chalk: {color: '#e8e3d9'}
   graphite: {color: '#343b42'}
   felt: {color: '#738783'}
   fabric: {color: '#a5b5b1'}
+  weave: {color: '#95a8a2'}
   glass: {color: '#2b3550'}
   mint: {color: '#a8e0c8'}
   blue: {color: '#73cbe1'}
@@ -30,6 +32,30 @@ parts:
   - {name: bridge, material: graphite, primitive: box, size: [0.62,0.045,0.033], move: [-0.19,1.025,0.278]}
   - {name: hinge, material: graphite, primitive: box, size: [0.078,0.068,0.076], move: [0.066,1.025,0.2235]}
   - {name: pivot, material: graphite, primitive: box, size: [0.079,0.068,0.147], move: [-0.463,1.025,0.188]}
+  # The two display cables join the rear column and descend into the tray.
+  - {name: vesa, material: graphite, primitive: box, size: [0.138,0.119,0.012], move: [0.066,1.025,0.1915], ops: [{op: bevel, edges: {select: all}, width: 0.004, segments: 1}]}
+  - {name: joint, material: felt, primitive: cylinder, segments: 12, radius: 0.032, height: 0.082, move: [0.066,1.025,0.222], rot: [0,0,1.5707963]}
+  - {name: collar, material: felt, primitive: cylinder, segments: 12, radius: 0.027, height: 0.059, move: [-0.14,1.025,0.29]}
+  - {name: tie, material: graphite, primitive: box, size: [0.064,0.023,0.058], move: [-0.146,0.894,0.29]}
+  - {name: sleeve, material: graphite, primitive: cylinder, segments: 12, radius: 0.031, height: 0.006, move: [-0.248,0.723,0.236]}
+  - name: video
+    material: graphite
+    primitive: sweep
+    radius: 0.005
+    segments: 6
+    path: [[0.111,0.934,0.181],[0.111,0.934,0.219],[0.091,0.932,0.244],[0.045,0.928,0.265],[-0.109,0.923,0.27],[-0.156,0.912,0.268],[-0.171,0.89,0.267],[-0.191,0.843,0.259],[-0.236,0.792,0.241],[-0.241,0.724,0.236]]
+  - name: power
+    material: graphite
+    primitive: sweep
+    radius: 0.005
+    segments: 6
+    path: [[-0.471,0.917,0.104],[-0.474,0.917,0.174],[-0.466,0.92,0.227],[-0.438,0.937,0.259],[-0.382,0.974,0.272],[-0.329,0.989,0.274],[-0.229,0.989,0.274],[-0.194,0.964,0.27],[-0.181,0.902,0.266],[-0.207,0.843,0.26],[-0.252,0.792,0.24],[-0.255,0.724,0.236]]
+  - {name: clip, material: graphite, primitive: box, size: [0.021,0.072,0.046], move: [-0.342,1.004,0.277]}
+  - {name: raceway, material: chalk, primitive: box, size: [0.85,0.035,0.135], move: [-0.093,0.633,0.235]}
+  - {name: lip, material: chalk, primitive: box, size: [0.85,0.027,0.011], move: [-0.093,0.664,0.297]}
+  - {name: controls, material: graphite, primitive: box, size: [0.14,0.029,0.051], move: [-0.521,0.6705,-0.311]}
+  - {name: switch, material: chalk, primitive: box, size: [0.023,0.009,0.004], move: [-0.562,0.67,-0.338], pattern: {kind: linear, count: 2, step: [0.032,0,0]}}
+  - {name: dial, material: blue, primitive: box, size: [0.034,0.012,0.004], move: [-0.482,0.67,-0.338]}
   - name: editor
     move: [0.066,1.025,0.166]
     parts:
@@ -57,9 +83,14 @@ parts:
     pattern: {kind: linear, count: 4, step: [0,0,-0.026]}
     parts:
       - {name: key, material: paper, primitive: box, size: [0.025,0.009,0.022], pattern: {kind: linear, count: 12, step: [0.028,0,0]}}
-  - {name: arrows, material: graphite, primitive: box, size: [0.044,0.009,0.065], move: [-0.173,0.7465,-0.159]}
+  - {name: arrows, material: graphite, primitive: box, size: [0.019,0.009,0.021], move: [-0.193,0.7465,-0.219], pattern: {kind: linear, count: 3, step: [0.023,0,0]}}
+  - {name: upKey, material: graphite, primitive: box, size: [0.019,0.009,0.021], move: [-0.17,0.7465,-0.193]}
+  - {name: returnKey, material: felt, primitive: box, size: [0.056,0.009,0.021], move: [-0.171,0.7465,-0.16]}
+  - {name: deleteKey, material: chalk, primitive: box, size: [0.056,0.009,0.021], move: [-0.171,0.7465,-0.113]}
+  - {name: option, material: chalk, primitive: box, size: [0.028,0.009,0.022], move: [-0.108,0.7465,-0.219], pattern: {kind: points, points: [[0,0,0],[0.034,0,0],[0.246,0,0],[0.280,0,0]]}}
   - {name: space, material: paper, primitive: box, size: [0.159,0.009,0.022], move: [0.03,0.7465,-0.219]}
-  - {name: mouse, material: chalk, primitive: box, size: [0.072,0.033,0.119], move: [-0.333,0.7415,-0.17], ops: [{op: bevel, edges: vertical, width: 0.031, segments: 3}]}
+  - {name: mouse, material: chalk, primitive: box, size: [0.072,0.033,0.119], move: [-0.333,0.7415,-0.17], ops: [{op: bevel, edges: vertical, width: 0.031, segments: 3}, {op: bevel, edges: horizontal, width: 0.009, segments: 2}]}
+  - {name: split, material: felt, primitive: box, size: [0.002,0.001,0.045], move: [-0.333,0.7585,-0.139]}
   - {name: wheel, material: graphite, primitive: box, size: [0.01,0.005,0.025], move: [-0.333,0.7605,-0.141]}
   - name: notes
     move: [0.564,0.72,-0.132]
@@ -68,6 +99,16 @@ parts:
       - {name: cover, material: felt, primitive: box, size: [0.158,0.021,0.212], move: [0,0.0105,0]}
       - {name: pages, material: paper, primitive: box, size: [0.156,0.015,0.21], move: [-0.002,0.0105,0]}
       - {name: band, material: graphite, primitive: box, size: [0.012,0.002,0.214], move: [-0.056,0.022,0]}
+      - {name: pen, material: graphite, primitive: cylinder, segments: 8, height: 0.148, radius: 0.006, rot: [1.5707963,0.27,0], move: [0.033,0.027,0]}
+      - {name: cap, material: chalk, primitive: cylinder, segments: 8, height: 0.033, radius: 0.0065, rot: [1.5707963,0.27,0], move: [0.048,0.027,0.056]}
+  - name: coffee
+    move: [0.594,0.72,0.081]
+    parts:
+      - {name: coaster, material: felt, primitive: cylinder, radius: 0.077, height: 0.006, segments: 18, move: [0,0.003,0]}
+      - {name: mug, material: paper, primitive: cylinder, radius: 0.053, height: 0.102, segments: 20, move: [0,0.057,0]}
+      - {name: rim, material: paper, primitive: torus, majorRadius: 0.0495, minorRadius: 0.0035, majorSegments: 20, minorSegments: 6, move: [0,0.108,0]}
+      - {name: roast, material: coffee, primitive: cylinder, radius: 0.0465, height: 0.001, segments: 20, move: [0,0.1085,0]}
+      - {name: handle, material: paper, primitive: sweep, radius: 0.0085, segments: 6, path: [[0.047,0.089,0],[0.072,0.089,0],[0.084,0.083,0],[0.088,0.074,0],[0.088,0.051,0],[0.081,0.042,0],[0.069,0.038,0],[0.048,0.038,0]]}
   - name: chair
     move: [0,0,-0.65]
     parts:
@@ -88,7 +129,7 @@ parts:
         rot: [1.4247963,0,0]
         parts:
           - {name: shell, material: graphite, primitive: box, size: [0.469,0.043,0.374], ops: [{op: bevel, edges: vertical, width: 0.085, segments: 3}]}
-          - {name: weave, material: fabric, primitive: box, size: [0.428,0.052,0.331], ops: [{op: bevel, edges: vertical, width: 0.068, segments: 3}]}
+          - {name: weave, material: weave, primitive: box, size: [0.428,0.052,0.331], ops: [{op: bevel, edges: vertical, width: 0.068, segments: 3}]}
           - {name: lumbar, material: graphite, primitive: box, size: [0.36,0.023,0.047], move: [0,-0.033,0.109]}
       - {name: armMount, material: graphite, primitive: box, size: [0.582,0.032,0.06], move: [0,0.337,-0.029]}
       - name: arms

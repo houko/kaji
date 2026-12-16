@@ -376,10 +376,12 @@ palette = {
     "sage": "9cc3a8",
     "navy": "4a5a7d",
     "moss2": "8fc7a0",
+    "roast": "452718",
     "oak": "e3bc8b",
     "graphite": "343b42",
     "felt": "738783",
     "fabric": "a5b5b1",
+    "weave": "95a8a2",
 }
 # The office finishes its surfaces by material, as (roughness, metallic): brushed steel and brass, glossy screens and glass, satin wood and lacquer, soft fabric. Every other material, and the whole campus, keeps the flat 0.72 it was lit for.
 _OFFICE_FINISH = {
@@ -387,6 +389,7 @@ _OFFICE_FINISH = {
     "graphite": (0.52, 0.1),
     "felt": (0.91, 0),
     "fabric": (0.88, 0),
+    "weave": (0.88, 0),
     "steel": (0.4, 0.8),
     "brass": (0.35, 0.9),
     "screen": (0.1, 0),
@@ -636,16 +639,16 @@ def _accessor(doc, blob, index):
     return list(struct.unpack_from(f"<{n}{_ACCESSOR[a['componentType']]}", blob, view.get("byteOffset", 0) + a.get("byteOffset", 0)))
 
 
-def _pack_prop(src, dst, drop):
+def _pack_prop(src, dst, drop, only):
     # kiln cad drops material names and turns every pattern copy into its own mesh. Merge the prop into one mesh per material, named and finished like build.py's own material of that colour, so the room merges it with its other parts and the engine draws it in a few batches. A status strip keeps a mesh of its own, so officescene.go's statusStrips finds it by height. Each mesh node sits at the centre of its bounds.
     doc, blob = _glb_read(src)
     groups = {}
     for node in doc["nodes"]:
-        leaf = node.get("name", "").rsplit(".", 1)[-1]
-        if "mesh" not in node or leaf in drop:
+        path = node.get("name", "").split(".")
+        if "mesh" not in node or path[-1] in drop or path[0] in drop or (only and path[0] != only):
             continue
         for prim in doc["meshes"][node["mesh"]]["primitives"]:
-            key = (_palette_name(doc["materials"][prim["material"]]), leaf == "strip")
+            key = (_palette_name(doc["materials"][prim["material"]]), path[-1] == "strip")
             pos, nrm, idx = groups.setdefault(key, ([], [], []))
             base = len(pos) // 3
             pos += _accessor(doc, blob, prim["attributes"]["POSITION"])
@@ -679,10 +682,35 @@ def _pack_prop(src, dst, drop):
             "indices": accessor("I" if wide else "H", idx, 34963, componentType=5125 if wide else 5123, count=len(idx), type="SCALAR"),
             "material": names.index(name),
         }
+        # Project in prop space so the finish rotates with each desk. Roll the weave onto the inclined back.
+        if name in ("oak", "weave"):
+            uv = []
+            for x, y, z in zip(pos[0::3], pos[1::3], pos[2::3]):
+                if name == "oak":
+                    uv.extend((0.5 + x / 1.56, 0.5 + (z + 0.0175 - y) / 0.69))
+                else:
+                    uv.extend((0.5 + x / 0.428, 0.5 - (y * math.cos(0.146) - z * math.sin(0.146)) / 0.331))
+            prim["attributes"]["TEXCOORD_0"] = accessor("f", uv, 34962, componentType=5126, count=count, type="VEC2")
         packed["meshes"].append({"primitives": [prim]})
         packed["nodes"].append({"name": "strip" if strip else name, "mesh": len(packed["meshes"]) - 1, "translation": mid})
         packed["scenes"][0]["nodes"].append(len(packed["nodes"]) - 1)
     packed["materials"] = [_gltf_material(name) for name in names]
+    for name in ("oak", "weave"):
+        if name not in names:
+            continue
+        texture = root / name / (name + "_basecolor.png")
+        if not texture.exists():
+            subprocess.run(["kiln", "texture", str(out / "props" / (name + ".texture.yaml")), "-o", str(texture.parent)], check=True, stdout=subprocess.DEVNULL)
+        png = texture.read_bytes()
+        image = len(packed.setdefault("images", []))
+        packed["images"].append({"bufferView": len(packed["bufferViews"]), "mimeType": "image/png", "name": name})
+        packed["bufferViews"].append({"buffer": 0, "byteOffset": len(data), "byteLength": len(png)})
+        data.extend(png)
+        data.extend(b"\0" * (-len(data) % 4))
+        packed.setdefault("textures", []).append({"source": image})
+        pbr = packed["materials"][names.index(name)]["pbrMetallicRoughness"]
+        pbr["baseColorFactor"] = [1, 1, 1, 1]
+        pbr["baseColorTexture"] = {"index": image}
     packed["buffers"] = [{"byteLength": len(data)}]
     _glb_write(dst, packed, bytes(data))
 
@@ -691,14 +719,14 @@ _props = root / "props"
 _packed = {}
 
 
-def _prop(name, source=None, drop=()):
-    # The packed model of a prop, exported from props/ on first use, as a path relative to the scene files beside it (kiln takes no absolute model paths). source names the exported file when the prop is a variant of it with parts dropped.
+def _prop(name, source=None, drop=(), only=None):
+    # The packed model of a prop, exported from props/ on first use, as a path relative to the scene files beside it (kiln takes no absolute model paths). source names the exported file when the prop is a variant with parts dropped or a single group selected.
     if not _props.exists():
         _props.mkdir()
         subprocess.run(["sh", str(out / "props" / "build_props.sh"), str(_props)], check=True)
     if name not in _packed:
         _packed[name] = root / (name + ".prop.glb")
-        _pack_prop(_props / ((source or name) + ".glb"), _packed[name], drop)
+        _pack_prop(_props / ((source or name) + ".glb"), _packed[name], drop, only)
     return _packed[name].name
 
 
@@ -1126,19 +1154,49 @@ def _theme_floor(rid, corner):
         cabinet(corner[0])
 
 
+def _engineering_station(x, z, yaw, seat):
+    # Keep the hand targets, light and chair shared. Personal effects sit outside the keyboard mat.
+    _place("meridian", x, 0, z, ry=yaw, drop=("notes", "coffee"))
+    g = group(x, 0, z, ry=yaw)
+    if seat in (0, 1):
+        _place("journal", 0, 0, 0, parent=g, source="meridian", only="notes")
+    if seat in (0, 3):
+        _place("coffee_mug", 0, 0, 0, parent=g, source="meridian", only="coffee")
+    if seat == 1:
+        _place("plant", 0.596, 0.72, 0.113, scale=0.205, parent=g)
+    elif seat == 2:
+        # The angled tablet rests on a folding cover with a stylus beside it.
+        pad = group(0.553, 0.761, -0.083, ry=-0.19, rx=-0.23, parent=g)
+        part("graphite", 0, 0, 0, 0.232, 0.015, 0.288, parent=pad)
+        part("cloud", 0, 0.009, 0, 0.209, 0.004, 0.26, parent=pad)
+        part("moss", 0, 0.012, 0.088, 0.175, 0.003, 0.033, parent=pad)
+        for row, length in enumerate((0.138, 0.095, 0.157)):
+            part("slate", 0.084 - length / 2, 0.012, 0.028 - row * 0.034, length, 0.003, 0.009, parent=pad)
+        part("felt", 0.536, 0.748, 0.012, 0.165, 0.056, 0.034, ry=-0.19, parent=g, bevel=0)
+        part("snow", 0.709, 0.727, -0.084, 0.013, 0.014, 0.197, ry=-0.12, parent=g)
+    elif seat == 3:
+        # A pair of marked-up printouts and a coral page tab.
+        for i in range(2):
+            sheet = group(0.56 + i * 0.035, 0.722 + i * 0.004, -0.132, ry=0.23 - i * 0.37, parent=g)
+            part("cloud", 0, 0, 0, 0.179, 0.004, 0.23, parent=sheet)
+        for line in range(4):
+            part("slate", 0, 0.003, 0.075 - line * 0.035, 0.134, 0.002, 0.008, parent=sheet)
+        part("coral", -0.079, 0.005, 0.049, 0.058, 0.004, 0.038, parent=sheet)
+
+
 def _desk_room(room):
     rid = room["id"]
     along_z = rid in _SPINE or rid in _PERIMETER
     low, high = room["desk"]["min"], room["desk"]["max"]
     reach = (high[1] + low[1]) / 2
-    for seat in room["seats"]:
+    for seat_index, seat in enumerate(room["seats"]):
         x, z = seat["pos"]
         yaw = seat["yaw"]
         # The exported layout rounds angles to four decimals. Snap cardinal headings to keep the monitor, keyboard and hands on the seat axis.
         yaw = round(yaw / (math.pi / 2)) * (math.pi / 2)
         if rid == "engineering":
             # The desk and swivel chair share one model with the seat at local z=-0.65.
-            _place("meridian", x, 0, z + reach * math.cos(yaw), ry=yaw)
+            _engineering_station(x, z + reach * math.cos(yaw), yaw, seat_index)
             continue
         desk_station(x + reach * math.sin(yaw), z + reach * math.cos(yaw), yaw, _DESK_KIND[rid], high[0] - low[0], high[1] - low[1])
         chair(x, z, yaw)

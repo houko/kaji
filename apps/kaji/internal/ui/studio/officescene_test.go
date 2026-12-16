@@ -324,7 +324,35 @@ func TestOfficeSceneGlow(t *testing.T) {
 	}
 }
 
-// Each desk has one status strip. A display or an armillary jewel must never count as one.
+func TestEngineeringWorktopAndChairTextures(t *testing.T) {
+	_, scene := officeSceneFixture(t)
+	count := map[string]int{"oak": 0, "weave": 0}
+	shared := make(map[string]*scenemodel.Texture)
+	officeParts(scene, func(d *scenemodel.Drawable, part int, material string) {
+		if _, ok := count[material]; !ok || d.Object != "room_engineering" {
+			return
+		}
+		texture := d.Parts[part].Material.BaseColorTexture
+		if texture == nil {
+			t.Errorf("engineering %s lost its base colour map", material)
+		}
+		if first := shared[material]; first != nil && first != texture {
+			t.Errorf("%s texture was duplicated across seats", material)
+		}
+		shared[material] = texture
+		count[material]++
+	})
+	if shared["oak"] == shared["weave"] {
+		t.Error("table and backrest share the same finish")
+	}
+	for material, n := range count {
+		if n != 4 {
+			t.Errorf("got %d %s surfaces, want one per workstation", n, material)
+		}
+	}
+}
+
+// Each desk has one activity strip, independent of monitor and desk accessories.
 func TestOfficeSceneStatusStrips(t *testing.T) {
 	_, scene := officeSceneFixture(t)
 	// Check the exported geometry, not just the seat count. A rotated monitor belongs in front of its operator.
