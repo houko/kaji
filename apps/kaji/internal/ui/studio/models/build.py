@@ -22,27 +22,47 @@ def _rect(x0, z0, x1, z1):
     return {"min": [min(x0, x1), min(z0, z1)], "max": [max(x0, x1), max(z0, z1)]}
 
 
-def _room_walls(door):
-    # Back wall 0.15 thick, side partitions 0.12 thick, front kerb 0.12 thick with the door gap left open.
-    walls = [
-        _rect(-3, -2.575, 3, -2.425),
-        _rect(-3.06, -2.575, -2.94, 2.5),
-        _rect(2.94, -2.575, 3.06, 2.5),
-    ]
-    walls.append(_rect(-3.06, 2.44, door[0], 2.56))
-    walls.append(_rect(door[1], 2.44, 3.06, 2.56))
+def _shift(b, dx, dz=0):
+    # b moved dx along x and dz along z, as a corner piece follows the corner of a wider or narrower zone.
+    return {"min": [b["min"][0] + dx, b["min"][1] + dz], "max": [b["max"][0] + dx, b["max"][1] + dz]}
+
+
+# Only the meeting room and security close their glass walls around the room; every other department is an open zone on the floor, its back edge a low cabinet under a glass screen.
+_ENCLOSED = {"meeting", "security"}
+# Reception keeps a solid brand wall with the lift doors behind its desk.
+_SOLID_BACK = _ENCLOSED | {"lobby"}
+
+
+def _room_walls(rid, hw, door):
+    # The back line, 0.15 thick, is the cabinet and screen in an open zone and the wall of a closed room. A closed room adds side walls 0.12 thick and a front wall 0.12 thick with the door gap left open.
+    walls = [_rect(-hw, -2.575, hw, -2.425)]
+    if rid in _ENCLOSED:
+        walls += [
+            _rect(-hw - 0.06, -2.575, -hw + 0.06, 2.5),
+            _rect(hw - 0.06, -2.575, hw + 0.06, 2.5),
+            _rect(-hw - 0.06, 2.44, door[0], 2.56),
+            _rect(door[1], 2.44, hw + 0.06, 2.56),
+        ]
     return walls
 
 
-_DESK_X = [-2.25, -0.75, 0.75, 2.25]
+# A department works at one bench of four desks, two facing two across a planter. The bench is centred on the zone's x at _POD_Z; the lead sits at the back-left desk, facing the camera.
+_POD_Z = -0.3
+_POD_X = [-0.7, 0.7]
+# The bench with its chairs, and how far beside it a seat is walked up to.
+_POD_HALF = (1.33, 1.3)
+_POD_REACH = 0.45
 
 
 def _desk_seats():
-    seats = [
-        {"pos": [x, -1.25], "yaw": 0, "kind": "chair", "approach": [x, 0.45], "approachYaw": math.pi}
-        for x in _DESK_X
-    ]
-    obstacles = [_rect(x - 0.62, -1.6, x + 0.62, -0.25) for x in _DESK_X]
+    seats = []
+    for z, yaw in ((_POD_Z - 1.0, 0), (_POD_Z + 1.0, math.pi)):
+        for x in _POD_X:
+            # Each seat is walked up to from the aisle on its own side of the bench.
+            side = -1 if x < 0 else 1
+            ax = side * (_POD_HALF[0] + _POD_REACH)
+            seats.append({"pos": [x, z], "yaw": yaw, "kind": "chair", "approach": [ax, z], "approachYaw": -side * math.pi / 2})
+    obstacles = [_rect(-_POD_HALF[0], _POD_Z - _POD_HALF[1], _POD_HALF[0], _POD_Z + _POD_HALF[1])]
     # The presenter's spot is a 0.4 m circle, kept clear as its bounding square.
     obstacles.append(_rect(-1.6, -2.45, -0.8, -1.65))
     return seats, obstacles
@@ -51,7 +71,7 @@ def _desk_seats():
 # Every room except the lobby keeps a plant in its front-right corner, beside the door.
 _FRONT_PLANT = _rect(2.42, 1.86, 2.88, 2.36)
 
-# Department pieces in the front-left of each room (x -2.85..-0.35, z 1.15..2.38), clear of the walk-up row at z 0.45, the lead's call spot and the door. They are low enough that the 55 degree camera still sees every desk over them.
+# Department pieces in the front-left of each room (x -2.85..-0.35, z 1.15..2.38), clear of the lead's call spot and the door; a desk zone moves them _FRONT_DZ toward the corridor to leave a walkway in front of its bench. They are low enough that the 55 degree camera still sees every desk over them.
 _FRONT = {
     "product": [_rect(-2.75, 1.2, -1.25, 1.5), _rect(-1.25, 1.6, -0.55, 2.3)],
     "design": [_rect(-2.55, 1.4, -1.25, 2.3), _rect(-1.05, 1.75, -0.55, 2.25)],
@@ -65,6 +85,8 @@ _FRONT = {
     "meeting": [_rect(-2.6, 1.45, -2.0, 2.05), _rect(-1.55, 1.85, -1.05, 2.35)],
     "lounge": [_rect(-2.9, 0.95, -2.55, 2.35), _rect(-2.25, 1.6, -1.55, 2.3), _rect(-1.5, 1.85, -0.9, 2.38)],
 }
+
+_FRONT_DZ = 0.5
 
 # Rooms with a free-standing prop in the back-right (north-east) corner.
 _CORNER_PROP = {"design", "engineering", "launch", "marketing", "ops", "security"}
@@ -122,47 +144,46 @@ def _lobby_seats():
     return seats, obstacles
 
 
-# id, kind, column x, row z, accent (sign colour), carpet colour
+# The floor plan: a service core in the middle with a corridor around it. The north row, along the windows, is the lounge and four departments side by side; the west of the core is the boardroom, the east the data team; the south row, by the entrance, is two glass offices, reception, launch and support. Every zone is 5 m deep and opens south, toward the camera; only its width varies.
+# id, kind, centre x, centre z, half width, accent (sign colour), carpet colour
 _ROOMS = [
-    ("product", "desk", -12, -7, "gold", "apricot"),
-    ("design", "desk", -4, -7, "rose", "lilac"),
-    ("engineering", "desk", 4, -7, "blue", "slate"),
-    ("launch", "desk", 12, -7, "red", "coral"),
-    ("data", "desk", -12, 0, "purple", "mint"),
-    ("marketing", "desk", -4, 0, "plum", "blush2"),
-    ("support", "desk", 4, 0, "jade", "sand"),
-    ("ops", "desk", 12, 0, "pine", "sage"),
-    ("lobby", "lobby", -12, 7, "teal", "stone"),
-    ("security", "desk", -4, 7, "steel", "navy"),
-    ("meeting", "meeting", 4, 7, "vellum", "vellum"),
-    ("lounge", "lounge", 12, 7, "moss", "moss2"),
+    ("product", "desk", -6, -7, 3, "gold", "apricot"),
+    ("design", "desk", 0, -7, 3, "rose", "lilac"),
+    ("engineering", "desk", 6, -7, 3, "blue", "slate"),
+    ("launch", "desk", 5.45, 7, 3, "red", "coral"),
+    ("data", "desk", 10.65, 0, 4.35, "purple", "mint"),
+    ("marketing", "desk", 12, -7, 3, "plum", "blush2"),
+    ("support", "desk", 12, 7, 3, "jade", "sand"),
+    ("ops", "desk", -7.55, 7, 2.3, "pine", "sage"),
+    ("lobby", "lobby", -1.4, 7, 3.3, "teal", "stone"),
+    ("security", "desk", -12.7, 7, 2.3, "steel", "navy"),
+    ("meeting", "meeting", -10.65, 0, 4.35, "vellum", "vellum"),
+    ("lounge", "lounge", -12, -7, 3, "moss", "moss2"),
 ]
+
+# The service core: restrooms, the lift lobby and a server room, walled and cut away like the rest. The corridor runs 0.9 m off each face.
+_CORE = (-4.5, -2.5, 4.5, 2.5)
 
 
 def _corridor_props():
-    # Plants, benches, water coolers and vending machines along the three north-south corridors, against the rooms' 1.1 m side partitions where the camera, looking north, sees them whole (the east-west corridors run behind 2.4 m back walls that would hide them). Each keeps 0.5 m or more off its corridor's centre line, the route every walk follows; yaw turns its front toward that line.
-    kinds = ["bench", "cooler", "vending", "bench", "cooler", "bench", "vending", "bench", "cooler"]
+    # Plants, benches, water coolers and vending machines against the core's faces, where the corridor around it passes 0.9 m away; the coffee bar runs along its south face. Each keeps 0.4 m or more off the corridor's centre line, the route every walk follows; yaw turns its front toward that line.
+    x0, z0, x1, z1 = _CORE
     props = []
-    k = 0
-    for x in (-8, 0, 8):
-        for z0, z1 in ((-9.5, -4.5), (-2.5, 2.5), (4.5, 9.5)):
-            side = -1 if k % 2 == 0 else 1
-            near, far = x + side * 0.5, x + side * 0.94
-            xa, xb = min(near, far), max(near, far)
-            yaw = math.pi / 2 if side < 0 else -math.pi / 2
-            props.append({"kind": "plant", "rect": [xa + 0.02, z0 + 0.25, xb, z0 + 0.7], "yaw": yaw})
-            kind = kinds[k]
-            zc = (z0 + z1) / 2 + 0.4
-            half = {"bench": 0.7, "cooler": 0.2, "vending": 0.45}[kind]
-            if kind == "cooler":
-                xa2, xb2 = (xa, xa + 0.4) if side > 0 else (xb - 0.4, xb)
-            else:
-                xa2, xb2 = xa, xb
-            props.append({"kind": kind, "rect": [xa2, zc - half, xb2, zc + half], "yaw": yaw})
-            # A second plant closes the far end of the longer middle-row runs.
-            if z0 == -2.5:
-                props.append({"kind": "plant", "rect": [xa + 0.02, z1 - 0.7, xb, z1 - 0.25], "yaw": yaw})
-            k += 1
+    for side in (-1, 1):
+        face = x1 if side > 0 else x0
+        xa, xb = (face, face + 0.5) if side > 0 else (face - 0.5, face)
+        yaw = math.pi / 2 if side > 0 else -math.pi / 2
+        props.append({"kind": "plant", "rect": [xa + 0.02, z0 + 0.2, xb - 0.02, z0 + 0.65], "yaw": yaw})
+        props.append({"kind": "vending" if side < 0 else "bench", "rect": [xa, -0.9 if side < 0 else -0.7, xb, 0 if side < 0 else 0.7], "yaw": yaw})
+        cx = xb - 0.4 if side < 0 else xa
+        props.append({"kind": "cooler", "rect": [cx, 1.2, cx + 0.4, 1.6], "yaw": yaw})
+        props.append({"kind": "plant", "rect": [xa + 0.02, z1 - 0.65, xb - 0.02, z1 - 0.2], "yaw": yaw})
+    # Benches and plants along the north face.
+    for x in (-3.2, 3.2):
+        props.append({"kind": "plant", "rect": [x - 0.23, z0 - 0.5, x + 0.23, z0 - 0.04], "yaw": math.pi})
+    props.append({"kind": "bench", "rect": [-1.4, z0 - 0.5, 1.4, z0], "yaw": math.pi})
+    # The coffee bar along the south face, its stools on the corridor side.
+    props.append({"kind": "bar", "rect": [-2.6, z1, 2.6, z1 + 0.55], "yaw": 0})
     return props
 
 
@@ -179,27 +200,33 @@ def _round(v):
 
 def _layout():
     rooms = []
-    for rid, kind, cx, cz, accent, carpet in _ROOMS:
-        door = [-1.2, 1.2] if kind == "lobby" else [0.9, 2.3]
-        dx = (door[0] + door[1]) / 2
+    for rid, kind, cx, cz, hw, accent, carpet in _ROOMS:
+        # A zone's way in is near its front-right corner (reception's in the middle, facing the entrance).
+        door = [-1.2, 1.2] if kind == "lobby" else [round(hw - 2.1, 4), round(hw - 0.7, 4)]
+        mid = (door[0] + door[1]) / 2
         seats, obstacles = {"desk": _desk_seats, "meeting": _meeting_seats, "lounge": _lounge_seats, "lobby": _lobby_seats}[kind]()
-        if rid in _CORNER_PROP:
-            obstacles.append(_rect(2.0, -2.425, 2.9, -1.75))
-        obstacles = obstacles + _FRONT.get(rid, [])
+        # The corner prop, the front pieces and the plant keep to the zone's corners; a glass office is too narrow for any of them.
+        dx = hw - 3
+        roomy = hw >= 3
+        if rid in _CORNER_PROP and roomy:
+            obstacles.append(_shift(_rect(2.0, -2.425, 2.9, -1.75), dx))
+        if roomy:
+            dz = _FRONT_DZ if kind == "desk" else 0
+            obstacles = obstacles + [_shift(b, -dx, dz) for b in _FRONT.get(rid, [])]
         if kind != "lobby":
-            obstacles.append(_FRONT_PLANT)
+            obstacles.append(_shift(_FRONT_PLANT, dx))
         room = {
             "id": rid,
             "kind": kind,
             "center": [cx, cz],
-            "half": [3, 2.5],
+            "half": [hw, 2.5],
             "accent": accent,
             "carpet": carpet,
             "door": door,
-            "doorway": [dx, 3.3],
-            "inside": [dx, 1.6],
-            # The 2D sign floats over the name plate on the kerb beside the door, clear of anyone standing just inside it: left of the door, or right of the lobby's, which would otherwise sit on the floor's west edge.
-            "sign": [round(door[1] + 0.95 if kind == "lobby" else door[0] - 0.95, 4), 0.75, 2.56],
+            "doorway": [mid, 3.3],
+            "inside": [mid, 1.6],
+            # The 2D sign floats over the name plate on its totem beside the way in, clear of anyone standing just inside: left of it, or right of reception's.
+            "sign": [round(door[1] + 0.95 if kind == "lobby" else door[0] - 0.8, 4), 0.75, 2.56],
             "lamp": [0, 2.6, -0.3],
             "seats": seats,
         }
@@ -207,13 +234,16 @@ def _layout():
         if kind in ("desk", "meeting"):
             room["present"] = [-1.2, -2.05, math.pi / 2]
             # The lead calls from beside the door, not in it: the CEO arrives at the inside point and would stand on top of them.
-            room["call"] = [round(dx - 1.05, 4), 1.75, 0.5]
-        room["obstacles"] = obstacles + _room_walls(door)
-        room["occluders"] = [dict(_rect(-3, -2.575, 3, -2.425), height=2.4)]
+            room["call"] = [round(mid - 1.05, 4), 1.75, 0.5]
+        if rid in _ENCLOSED:
+            room["closed"] = True
+        room["obstacles"] = obstacles + _room_walls(rid, hw, door)
+        # Glass hides nothing; only a solid back wall does.
+        room["occluders"] = [dict(_rect(-hw, -2.575, hw, -2.425), height=2.4)] if rid in _SOLID_BACK else []
         rooms.append(room)
 
-    # Corridor graph: 20 junctions (row-major, north to south, west to east), then one node per room doorway in rooms order.
-    xs, zs = [-15.75, -8, 0, 8, 15.75], [-10.25, -3.5, 3.5, 10.25]
+    # Corridor graph: 16 junctions (row-major, north to south, west to east), then one node per room doorway in rooms order. Four east-west corridors cross the floor: behind the north row, on either side of the core and along the south edge. The walkways at the east and west edges join them all; the corridors beside the core join only the two that pass it.
+    xs, zs = [-15.75, -5.4, 5.4, 15.75], [-10.25, -3.5, 3.5, 10.25]
     nodes = [[x, z] for z in zs for x in xs]
     edges = []
     for zi in range(len(zs)):
@@ -221,7 +251,7 @@ def _layout():
             i = zi * len(xs) + xi
             if xi + 1 < len(xs):
                 edges.append([i, i + 1])
-            if zi + 1 < len(zs):
+            if zi + 1 < len(zs) and (xi in (0, len(xs) - 1) or zi == 1):
                 edges.append([i, i + len(xs)])
     doors = {}
     for room in rooms:
@@ -240,6 +270,7 @@ def _layout():
             "version": 1,
             "bounds": {"min": [-16.2, -10.7], "max": [16.2, 10.7]},
             "props": [dict(_rect(*p["rect"]), kind=p["kind"], yaw=p["yaw"]) for p in _corridor_props()],
+            "core": _rect(*_CORE),
             "rooms": rooms,
             "graph": {"nodes": nodes, "edges": edges, "doors": doors},
         }
@@ -405,6 +436,10 @@ def _glow(name, color, strength):
 
 
 _glow("screen", "9fe8ff", 0.7)
+# Glass blends over what stands behind it: kiln exports the opacity as glTF's BLEND alpha mode.
+(root / "glass.material.yaml").write_text(
+    json.dumps({"type": "material", "version": 1, "name": "glass", "baseColor": "#d4f1fb", "roughness": 0.08, "opacity": 0.3})
+)
 _glow("lamp", "fff1d6", 0.8)
 for _room in LAYOUT["rooms"]:
     _glow("sign_" + _room["accent"], palette[_room["accent"]], 0.6)
@@ -427,24 +462,6 @@ def box(color, x0, y0, z0, x1, y1, z1, parent=None):
     part(color, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, abs(x1 - x0), abs(y1 - y0), abs(z1 - z0), parent=parent)
 
 
-def wall(x0, z0, x1, z1, h, thick=0.12, color="snow", cap=None):
-    # An axis-aligned wall run between two floor points, centred on the line; cap tops it with a 0.04 rail that overhangs each face by 0.02.
-    if abs(x1 - x0) >= abs(z1 - z0):
-        xa, xb, za, zb = min(x0, x1), max(x0, x1), z0 - thick / 2, z0 + thick / 2
-        box(color, xa, 0, za, xb, h, zb)
-        if cap:
-            box(cap, xa, h, za - 0.02, xb, h + 0.04, zb + 0.02)
-    else:
-        xa, xb, za, zb = x0 - thick / 2, x0 + thick / 2, min(z0, z1), max(z0, z1)
-        box(color, xa, 0, za, xb, h, zb)
-        if cap:
-            box(cap, xa - 0.02, h, za, xb + 0.02, h + 0.04, zb)
-
-
-def kerb(x0, x1, z, h=0.45):
-    wall(x0, z, x1, z, h, cap="brass")
-
-
 def doorway(x0, x1, z, post_h=0.8, lintel="ink"):
     # Low posts stand just outside the opening x0..x1. There is no lintel: seen from the high office camera a 2.1 m door frame would hide whoever stands just inside the door.
     box(lintel, x0 - 0.1, 0, z - 0.07, x0, post_h, z + 0.07)
@@ -461,22 +478,72 @@ def carpet(w, d, color):
     box(color, -w / 2, 0, -d / 2, w / 2, 0.012, d / 2)
 
 
+def glass_wall(x0, z0, x1, z1, h=2.2, panes=3):
+    # A steel-framed glass partition between two floor points, centred on the line, with a brass base and mullions between its panes.
+    along_x = abs(x1 - x0) >= abs(z1 - z0)
+    if along_x:
+        xa, xb, za, zb = min(x0, x1), max(x0, x1), z0 - 0.04, z0 + 0.04
+    else:
+        xa, xb, za, zb = x0 - 0.04, x0 + 0.04, min(z0, z1), max(z0, z1)
+    box("glass", xa, 0.08, za, xb, h - 0.06, zb)
+    box("steel", xa, 0, za - 0.01, xb, 0.08, zb + 0.01)
+    box("steel", xa, h - 0.06, za - 0.01, xb, h, zb + 0.01)
+    for k in range(panes + 1):
+        t = k / panes
+        if along_x:
+            x = xa + (xb - xa) * t
+            box("steel", x - 0.025, 0, za - 0.01, x + 0.025, h, zb + 0.01)
+        else:
+            z = za + (zb - za) * t
+            box("steel", xa - 0.01, 0, z - 0.025, xb + 0.01, h, z + 0.025)
+
+
 def room_shell(room):
     door = room["door"]
-    # Back wall: steel frame, snow face above an ink skirting.
-    box("steel", -3, 0, -2.575, 3, 2.4, -2.425)
-    box("ink", -2.93, 0, -2.585, 2.93, 0.5, -2.415)
-    box("snow", -2.9, 0.55, -2.425, 2.9, 2.3, -2.405)
+    hw = room["half"][0]
+    if room["id"] in _SOLID_BACK:
+        # Steel frame, snow face above an ink skirting.
+        box("steel", -hw, 0, -2.575, hw, 2.4, -2.425)
+        box("ink", -hw + 0.07, 0, -2.585, hw - 0.07, 0.5, -2.415)
+        box("snow", -hw + 0.1, 0.55, -2.425, hw - 0.1, 2.3, -2.405)
+    if room["id"] in _ENCLOSED:
+        # A closed room: glass on the three sides around its solid back wall, the door gap framed in steel.
+        for s in (-1, 1):
+            glass_wall(s * hw, -2.5, s * hw, 2.5, panes=3)
+        glass_wall(-hw, 2.5, door[0], 2.5, panes=max(1, round((door[0] + hw) / 1.4)))
+        glass_wall(door[1], 2.5, hw, 2.5, panes=1)
+        doorway(door[0], door[1], 2.5, post_h=2.2, lintel="steel")
+        box("steel", door[0] - 0.1, 2.14, 2.43, door[1] + 0.1, 2.2, 2.57)
+        # The name plate stands on the glass beside the door, under the 2D sign.
+        sign_plate(room["sign"][0], 0.24, room["sign"][2], 1.4, 0.32, room["accent"])
+    else:
+        if room["id"] not in _SOLID_BACK:
+            # An open zone: a low oak cabinet along the back edge under a glass screen that the department's boards hang on, so the floor beyond shows through.
+            _open_back(hw)
+        # The zone's name stands on a low totem at its front edge, under the 2D sign.
+        sx = room["sign"][0]
+        box("steel", sx - 0.6, 0, 2.47, sx + 0.6, 0.42, 2.55)
+        sign_plate(sx, 0.24, room["sign"][2], 1.2, 0.32, room["accent"])
+    carpet(2 * hw - 0.2, 4.8, room["carpet"])
+    # A brass inlay borders the zone's carpet.
     for s in (-1, 1):
-        wall(s * 3, -2.575, s * 3, 2.5, 1.1, cap="brass")
-    kerb(-3.06, door[0], 2.5)
-    kerb(door[1], 3.06, 2.5)
-    doorway(door[0], door[1], 2.5)
-    # The name plate sits on the front face of the kerb under the 2D sign.
-    sign_plate(room["sign"][0], 0.24, room["sign"][2], 1.4, 0.32, room["accent"])
-    carpet(5.8, 4.8, room["carpet"])
-    box("brass", door[0] + 0.12, 0.002, 2.66, door[1] - 0.12, 0.008, 3.12)
-    box(room["accent"], door[0] + 0.17, 0.004, 2.71, door[1] - 0.17, 0.011, 3.07)
+        box("brass", -hw + 0.08, 0, s * 2.42 - 0.02, hw - 0.08, 0.014, s * 2.42 + 0.02)
+        box("brass", s * (hw - 0.08) - 0.02, 0, -2.42, s * (hw - 0.08) + 0.02, 0.014, 2.42)
+
+
+def _open_back(hw):
+    box("vellum", -hw, 0, -2.575, hw, 0.9, -2.425)
+    box("brass", -hw - 0.02, 0.9, -2.595, hw + 0.02, 0.94, -2.405)
+    doors = max(2, round(2 * hw / 1.5))
+    for k in range(doors):
+        x = -hw + (k + 0.5) * 2 * hw / doors
+        box("ink", x - 0.6, 0.15, -2.43, x + 0.6, 0.75, -2.42)
+    box("glass", -hw + 0.02, 0.94, -2.52, hw - 0.02, 2.32, -2.48)
+    panes = max(2, round(2 * hw / 2))
+    for k in range(panes + 1):
+        x = -hw + k * 2 * hw / panes
+        box("steel", x - 0.03, 0.94, -2.53, x + 0.03, 2.4, -2.47)
+    box("steel", -hw - 0.03, 2.32, -2.53, hw + 0.03, 2.4, -2.47)
 
 
 def monitor(x, y, z, w, h, yaw, tilt=0, post=0.08, strip=True, parent=None):
@@ -756,9 +823,16 @@ _DESK_KIND = {
 }
 
 
-def _theme(rid):
-    # The department's wall board sits behind the lead's presenting spot (x -2.6..0.2); corner props and secondary wall pieces fill the right half.
-    corner = (2.45, -2.09)
+def _theme(rid, hw):
+    # The department's wall board sits behind the lead's presenting spot (x -2.6..0.2); corner props and secondary wall pieces fill the right half, following the zone's back-right corner. A glass office, 4.6 m wide, hangs a narrower board and keeps one piece beside it.
+    corner = (hw - 0.55, -2.09)
+    if hw < 3:
+        board(-0.9, 1.5, _WALL, 1.8, 1.0, {"ops": "screens", "security": "cctv"}[rid])
+        if rid == "security":
+            vault(1.25, 1.4, _WALL)
+        else:
+            clock(1.25, 1.75, _WALL)
+        return
     if rid == "product":
         board(-1.2, 1.5, _WALL, 2.6, 1.1, "kanban")
         clock(1.2, 1.75, _WALL)
@@ -775,7 +849,7 @@ def _theme(rid):
         rocket(*corner)
     elif rid == "data":
         board(-1.2, 1.5, _WALL, 2.6, 1.1, "chart")
-        for x in (1.0, 2.1):
+        for x in (1.0, 2.1, 3.2):
             part("ink", x, 1.6, _WALL + 0.02, 0.8, 0.55, 0.04)
             part("screen", x, 1.62, _WALL + 0.045, 0.5, 0.12, 0.01)
     elif rid == "marketing":
@@ -795,10 +869,17 @@ def _theme(rid):
 
 
 def _desk_room(room):
+    # The bench: each desk sits 0.35 m from the planter on its sitter's side, facing them.
     for s in room["seats"]:
-        desk_station(s["pos"][0], -0.6, kind=_DESK_KIND[room["id"]])
-        chair(s["pos"][0], s["pos"][1], s["yaw"])
-    _theme(room["id"])
+        x, z = s["pos"]
+        toward = 1 if z < _POD_Z else -1
+        desk_station(x, _POD_Z - toward * 0.35, yaw=0 if toward > 0 else math.pi, kind=_DESK_KIND[room["id"]])
+        chair(x, z, s["yaw"])
+    # A planter runs down the middle of the bench, between the two pairs of screens.
+    box("bark", -1.3, 0.72, _POD_Z - 0.06, 1.3, 0.86, _POD_Z + 0.06)
+    for k in range(5):
+        oval("moss", -1.0 + k * 0.5, 0.95, _POD_Z, 0.22, 0.2, 0.14)
+    _theme(room["id"], room["half"][0])
 
 
 def _meeting_room(room):
@@ -1075,7 +1156,63 @@ def vending(x, z, yaw):
     part("ink", -0.12, 0.24, 0.226, 0.5, 0.22, 0.01, parent=g)
 
 
-def _front(rid):
+def core(x0, z0, x1, z1):
+    # The service core, cut away: 2.4 m outer walls, restrooms on the west, the lift lobby in the middle, the server room on the east.
+    box("stone", x0, 0, z0, x1, 0.01, z1)
+    t = 0.15
+    for xa, za, xb, zb in ((x0, z0, x1, z0 + t), (x0, z1 - t, x1, z1), (x0, z0, x0 + t, z1), (x1 - t, z0, x1, z1)):
+        box("snow", xa, 0, za, xb, 2.4, zb)
+        box("steel", xa, 2.4, za, xb, 2.46, zb)
+    # Inner walls, lower than the shell so the rooms read from above.
+    w0, w1 = x0 + 3.2, x1 - 2.7
+    for x in (w0, w1):
+        box("snow", x - 0.06, 0, z0 + t, x + 0.06, 1.9, z1 - t)
+    box("snow", x0 + t, 0, -0.06, w0, 1.9, 0.06)
+    # Two restrooms, each with three stalls and a vanity.
+    for zc, s in ((z0 + 1.2, 1), (z1 - 1.2, -1)):
+        for k in range(3):
+            xs = x0 + 0.5 + k * 0.85
+            box("shade", xs - 0.03, 0, zc - 0.55, xs + 0.03, 1.6, zc + 0.55)
+            part("snow", xs + 0.42, 0.22, zc - s * 0.25, 0.36, 0.44, 0.5, "cylinder")
+        box("vellum", w0 - 0.55, 0, zc - 0.8, w0 - 0.06, 0.85, zc + 0.8)
+        for dz in (-0.4, 0.4):
+            part("snow", w0 - 0.3, 0.88, zc + dz, 0.28, 0.06, 0.34)
+    # The lift lobby: two lifts on its north wall facing south, a bench opposite.
+    for x in (-0.9, 0.9):
+        lift_door(x + (w0 + w1) / 2 - 0.0, z0 + t)
+    box("bark", (w0 + w1) / 2 - 0.9, 0, z1 - t - 0.45, (w0 + w1) / 2 + 0.9, 0.45, z1 - t)
+    # The server room.
+    for k in range(3):
+        rack(w1 + 0.55 + k * 0.62, z0 + 0.6, units=4)
+    part("ink", x1 - 0.8, 0.5, z1 - 0.7, 0.8, 1.0, 0.6)
+    part("jade", x1 - 0.8, 0.85, z1 - 0.395, 0.5, 0.06, 0.01)
+
+
+def coffee_bar(x0, z0, x1, z1):
+    # A coffee bar along the core's south face, its counter toward the corridor.
+    box("bark", x0, 0, z0, x1, 1.0, z1)
+    box("brass", x0 - 0.02, 1.0, z0, x1 + 0.02, 1.04, z1 + 0.03)
+    part("steel", x0 + 0.6, 1.3, (z0 + z1) / 2, 0.45, 0.5, 0.34)
+    for k in range(4):
+        part("snow", x0 + 1.4 + k * 0.22, 1.1, (z0 + z1) / 2, 0.1, 0.12, 0.1, "cylinder")
+    plant(x1 - 0.35, (z0 + z1) / 2, 0.6)
+
+
+def _front(rid, hw, kind):
+    # The pieces keep to the zone's front-left corner and the plant to its front-right; a glass office is too narrow for either.
+    if hw < 3:
+        return
+    start = len(objects)
+    _front_pieces(rid)
+    for o in objects[start:]:
+        o["x"] -= hw - 3
+        if kind == "desk":
+            o["posZ"] += _FRONT_DZ
+    if rid != "lobby":
+        plant(2.65 + (hw - 3), 2.11, 0.95)
+
+
+def _front_pieces(rid):
     if rid == "product":
         mobile_board(-2.7, -1.3, 1.35, "kanban")
         high_table(-0.9, 1.95)
@@ -1115,22 +1252,23 @@ def _front(rid):
         shelf(-2.9, -2.55, 2.35, h=1.1, depth=0.35, books=False)
         arcade(-1.9, 1.95, math.pi / 4)
         beanbag(-1.2, 2.12, "rose")
-    if rid != "lobby":
-        plant(2.65, 2.11, 0.95)
 
 
 def _corridor_props_model():
+    core(*LAYOUT["core"]["min"], *LAYOUT["core"]["max"])
     for p in LAYOUT["props"]:
         (x0, z0), (x1, z1) = p["min"], p["max"]
         x, z, yaw = (x0 + x1) / 2, (z0 + z1) / 2, p["yaw"]
         if p["kind"] == "plant":
             plant(x, z, 0.95)
         elif p["kind"] == "bench":
-            bench(x, z, yaw, length=z1 - z0)
+            bench(x, z, yaw, length=max(x1 - x0, z1 - z0))
         elif p["kind"] == "cooler":
             cooler(x, z)
         elif p["kind"] == "vending":
             vending(x, z, yaw)
+        elif p["kind"] == "bar":
+            coffee_bar(x0, z0, x1, z1)
 
 
 def _office_floor():
@@ -1141,13 +1279,14 @@ def _office_floor():
     for s in (-1, 1):
         box("stone", -16.5, 0, s * 10.25 - 0.75, 16.5, 0.008, s * 10.25 + 0.75)
         box("stone", s * 15.75 - 0.75, 0, -9.5, s * 15.75 + 0.75, 0.008, 9.5)
-    # Brass centre lines down the corridors, gold diamonds at the inner junctions.
-    for x in (-8, 0, 8):
-        box("brass", x - 0.025, 0, -9.5, x + 0.025, 0.006, 9.5)
+    # Oak floor in the corridor ring around the core, brass centre lines along it, gold diamonds at its corners.
+    box("vellum", -6.3, 0, -4.5, 6.3, 0.004, 4.5)
+    for x in (-5.4, 5.4):
+        box("brass", x - 0.025, 0, -3.5, x + 0.025, 0.007, 3.5)
     for z in (-3.5, 3.5):
-        box("brass", -15, 0, z - 0.025, 15, 0.006, z + 0.025)
-        for x in (-8, 0, 8):
-            part("gold", x, 0.005, z, 0.36, 0.01, 0.36, ry=math.pi / 4)
+        box("brass", -15, 0, z - 0.025, 15, 0.007, z + 0.025)
+        for x in (-5.4, 5.4):
+            part("gold", x, 0.006, z, 0.36, 0.01, 0.36, ry=math.pi / 4)
     # Corner columns.
     for sx in (-1, 1):
         for sz in (-1, 1):
@@ -1164,10 +1303,10 @@ def _office_floor():
         box("snow", s * 16.425 - 0.075, 0, -10.85, s * 16.425 + 0.075, 0.9, 10.85)
         box("brass", s * 16.425 - 0.095, 0.9, -10.85, s * 16.425 + 0.095, 0.94, 10.85)
     # South kerb, low so it never blocks the camera, open in front of the lobby.
-    for x0, x1 in ((-16.5, -13.4), (-10.6, 16.5)):
+    for x0, x1 in ((-16.5, -2.6), (-0.2, 16.5)):
         box("snow", x0, 0, 10.85, x1, 0.3, 11)
         box("brass", x0, 0.3, 10.83, x1, 0.34, 11.02)
-    box("brass", -13.4, 0, 10.86, -10.6, 0.02, 10.99)
+    box("brass", -2.6, 0, 10.86, -0.2, 0.02, 10.99)
     _corridor_props_model()
 
 
@@ -1177,7 +1316,7 @@ def build_office():
     for room in LAYOUT["rooms"]:
         room_shell(room)
         {"desk": _desk_room, "meeting": _meeting_room, "lounge": _lounge_room, "lobby": _lobby_room}[room["kind"]](room)
-        _front(room["id"])
+        _front(room["id"], room["half"][0], room["kind"])
         export("office_" + room["id"])
 
 

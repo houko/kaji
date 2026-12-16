@@ -509,6 +509,9 @@ func (w *world) officeChart(d *core.Drawing, cam *scene3d.Camera, width, height 
 		a, b := layout.Graph.Nodes[e[0]], layout.Graph.Nodes[e[1]]
 		line(a[0], a[1], b[0], b[1])
 	}
+	// The service core in the middle of the floor.
+	d.SetFillColor(core.RGB(0x5a6684))
+	quad(layout.Core.Min[0], layout.Core.Min[1], layout.Core.Max[0], layout.Core.Max[1])
 	for i := range layout.Rooms {
 		r := &layout.Rooms[i]
 		c, _ := f.crewFor(r.ID)
@@ -526,11 +529,13 @@ func (w *world) officeChart(d *core.Drawing, cam *scene3d.Camera, width, height 
 		}
 		d.SetStrokeColor(wall).SetLineWidth(3)
 		line(x0, z0, x1, z0)
-		line(x0, z0, x0, z1)
-		line(x1, z0, x1, z1)
-		// The front wall is open across the door.
-		line(x0, z1, r.Center[0]+r.Door[0], z1)
-		line(r.Center[0]+r.Door[1], z1, x1, z1)
+		if r.Closed {
+			line(x0, z0, x0, z1)
+			line(x1, z0, x1, z1)
+			// The front wall is open across the door.
+			line(x0, z1, r.Center[0]+r.Door[0], z1)
+			line(r.Center[0]+r.Door[1], z1, x1, z1)
+		}
 	}
 	if w.closeup <= .76 {
 		pt, _, _ := cam.WorldToScreen(w.player.Add(vec{Y: .74 + w.height}), width, height)

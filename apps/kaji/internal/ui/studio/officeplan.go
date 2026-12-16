@@ -192,7 +192,7 @@ func (w *world) cast(i int, f Floor) (vec, float32, float32) {
 
 // officeObstacles are every room's furniture and wall rectangles, plus the corridor props, in world metres.
 var officeObstacles = func() []rect {
-	all := append([]rect(nil), layout.Props...)
+	all := append(append([]rect(nil), layout.Props...), layout.Core)
 	for i := range layout.Rooms {
 		r := &layout.Rooms[i]
 		for _, b := range r.Obstacles {

@@ -10,7 +10,9 @@ type officeLayout struct {
 	Version int  `json:"version"`
 	Bounds  rect `json:"bounds"`
 	// Props are corridor furniture (plants, benches, water coolers, vending machines) as world-metre rectangles; the kind each was built as is in the JSON for the model builder only.
-	Props []rect       `json:"props"`
+	Props []rect `json:"props"`
+	// Core is the walled service core in the middle of the floor, which nobody walks into.
+	Core  rect         `json:"core"`
 	Rooms []roomLayout `json:"rooms"`
 	Graph corridors    `json:"graph"`
 }
@@ -47,7 +49,9 @@ type roomLayout struct {
 	Half   [2]float32 `json:"half"`
 	Accent string     `json:"accent"`
 	Carpet string     `json:"carpet"`
-	// Door is the local x range of the front wall's opening.
+	// Closed rooms (the meeting room and security) have glass walls on three sides; every other room is an open zone whose only wall is its back edge.
+	Closed bool `json:"closed,omitempty"`
+	// Door is the local x range of the way in: a closed room's opening in its front wall, an open zone's entrance from the corridor.
 	Door    [2]float32 `json:"door"`
 	Doorway [2]float32 `json:"doorway"`
 	Inside  [2]float32 `json:"inside"`
