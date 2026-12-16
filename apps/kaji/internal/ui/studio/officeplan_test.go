@@ -66,27 +66,32 @@ func TestOfficeZoomAndTilt(t *testing.T) {
 	if w.zoomStep() != 1 {
 		t.Fatal("closing the panel restores the chosen step")
 	}
-	// Q and E turn at most 0.55 rad and the view returns north two seconds after.
+	// Q and E turn the view freely, all the way round, and it stays where it was left.
 	w.keys.Press("e")
-	for range 120 {
+	frames := int(math.Ceil(2*math.Pi/officeSpin*60)) + 30
+	for range frames {
 		w.step(1.0/60, f, func(int) {})
 	}
 	w.keys.Release("e")
-	if w.orbit != officeTilt {
-		t.Fatalf("E must stop at %.2f, at %.3f", officeTilt, w.orbit)
+	if want := wrap(float32(frames) / 60 * officeSpin); math.Abs(float64(wrap(w.orbit-want))) > .01 {
+		t.Fatalf("E must turn past a full circle to %.3f, at %.3f", want, w.orbit)
 	}
-	for range 90 {
+	held := w.orbit
+	for range 300 {
 		w.step(1.0/60, f, func(int) {})
 	}
-	if w.orbit != officeTilt {
-		t.Fatalf("the tilt must hold for two seconds, at %.3f", w.orbit)
+	if w.orbit != held {
+		t.Fatalf("the view must stay turned, moved from %.3f to %.3f", held, w.orbit)
 	}
-	for range 120 {
-		w.step(1.0/60, f, func(int) {})
+	// The open panel holds the turn.
+	f.Menu = true
+	w.keys.Press("q")
+	w.step(1.0/60, f, func(int) {})
+	w.keys.Release("q")
+	if w.orbit != held {
+		t.Fatal("Q must not turn the view while the panel is open")
 	}
-	if math.Abs(float64(w.orbit)) > .01 {
-		t.Fatalf("the view must ease back north, at %.3f", w.orbit)
-	}
+	f.Menu = false
 	// Campus districts ignore the wheel.
 	c := &world{keys: input.NewActions()}
 	c.enter("plaza")
@@ -105,7 +110,7 @@ func TestOfficeCollision(t *testing.T) {
 		t.Fatalf("the CEO must slide east along the wall, ended at %v", r.local(to))
 	}
 	// The floor's edge holds the player in.
-	edge := vec{X: 16.1, Z: 0}
+	edge := vec{X: layout.Bounds.Max[0] - .1, Z: 0}
 	if got := slide(edge, vec{X: 1}); got.X > layout.Bounds.Max[0] {
 		t.Fatalf("the floor's edge must hold, at %v", got)
 	}
@@ -239,6 +244,39 @@ func TestRoomRoute(t *testing.T) {
 					t.Errorf("%s: %.2f m to reach %v, %.2f m away", r.ID, length, goal, straight)
 				}
 			}
+		}
+	}
+}
+
+// TestOfficeTurnedView taps and walks with the view turned: a tap walks to the floor point under it, and W walks away from the camera.
+func TestOfficeTurnedView(t *testing.T) {
+	for _, orbit := range []float32{math.Pi / 2, math.Pi, -2.2} {
+		w := officeWorld("lobby")
+		f := Floor{Room: "lobby", Office: true}
+		w.orbit = orbit
+		w.snapCamera()
+		goal := w.player.Add(vec{X: 1.5, Z: -.8})
+		cam := w.camera(1.5)
+		pt, _, ok := cam.WorldToScreen(goal, 900, 600)
+		if !ok {
+			t.Fatalf("orbit %.2f: the goal is off screen", orbit)
+		}
+		w.tap(pt.X, pt.Y, 900, 600, f)
+		if d := w.target.Sub(goal); math.Hypot(float64(d.X), float64(d.Z)) > .02 {
+			t.Fatalf("orbit %.2f: a tap at the goal walks to %v, want %v", orbit, w.target, goal)
+		}
+		w.target = w.player
+		from := w.player
+		w.keys.Press("w")
+		w.step(1.0/60, f, func(int) {})
+		w.keys.Release("w")
+		away := vec{X: -sin(orbit), Z: -cos(orbit)}
+		if d := w.target.Sub(from); math.Abs(float64(d.X-away.X)) > 1e-4 || math.Abs(float64(d.Z-away.Z)) > 1e-4 {
+			t.Fatalf("orbit %.2f: W heads %v, want %v", orbit, d, away)
+		}
+		// The follow aims ahead of the player along the view.
+		if a := w.planner().aim(w).Sub(w.player); math.Abs(float64(a.X-1.2*away.X)) > 1e-4 || math.Abs(float64(a.Z-1.2*away.Z)) > 1e-4 {
+			t.Fatalf("orbit %.2f: the camera aims %v off the player", orbit, a)
 		}
 	}
 }

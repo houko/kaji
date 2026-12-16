@@ -146,7 +146,7 @@ func StudioGame(t *testing.T) {
 	// The lead that needs the CEO stands up, walks to the door and raises a hand before the bubble goes up (rise 0.4 s, about a second of walking, 0.3 s to settle).
 	app.Advance(2500 * time.Millisecond)
 	app.Screenshot("studio/team")
-	// From 34 m only engineering has people; every other room's lamp is off and its surfaces are dark.
+	// From 41 m only engineering has people; every other room's lamp is off and its surfaces are dark.
 	app.Key("-")
 	app.Advance(1500 * time.Millisecond)
 	app.Screenshot("studio/overview")
@@ -227,10 +227,23 @@ func StudioOffice(t *testing.T) {
 	}
 	visit("lobby")
 	app.Screenshot("office/lobby")
-	// The wheel is reported only headless, so zoom with the keyboard: - steps out to 34 m, = back to 18 m.
+	// The wheel is reported only headless, so zoom with the keyboard: - steps out to 41 m, = back to 18 m.
 	app.Key("-")
 	app.Advance(1500 * time.Millisecond)
 	app.Screenshot("office/overview")
+	// Holding E turns the view a quarter turn at a time (officeplan.go officeSpin, 1.6 rad/s), so the walls facing the camera come down; the last turn brings it back north.
+	turn := func() {
+		t.Helper()
+		app.KeyDown("e")
+		app.Advance(982 * time.Millisecond) // a quarter turn: pi/2 at 1.6 rad/s
+		app.KeyUp("e")
+		app.Advance(800 * time.Millisecond)
+	}
+	for _, deg := range []string{"90", "180", "270"} {
+		turn()
+		app.Screenshot("office/overview-" + deg)
+	}
+	turn()
 	app.Key("=")
 	app.Advance(1500 * time.Millisecond)
 	visit("engineering")
@@ -238,6 +251,12 @@ func StudioOffice(t *testing.T) {
 	// Half a glance later (pose.go typingGlance) the active typist's head has moved from the screen to the keys.
 	app.Advance(420 * time.Millisecond)
 	app.Screenshot("office/engineering-typing")
+	// Seen from the windows the room's back wall and boards are cut away.
+	turn()
+	turn()
+	app.Screenshot("office/engineering-turned")
+	turn()
+	turn()
 	for _, room := range []string{"product", "data", "launch", "ops", "meeting", "lounge"} {
 		visit(room)
 		app.Screenshot("office/" + room)
