@@ -1467,6 +1467,58 @@ studioBoard:
   message: "Project board"
 studioCEO:
   message: "CEO office"
+studioRecruit:
+  message: "Hire a specialist"
+studioPersonName:
+  message: "Employee name"
+studioSkill:
+  message: "Expertise"
+studioLook:
+  message: "Appearance"
+studioRecord:
+  message: "Employee file"
+studioSaveStaff:
+  message: "Save employee"
+studioManager:
+  message: "Manager"
+studioHomeSeat:
+  message: "Home seat"
+studioFullDelivery:
+  message: "Deliver across teams"
+studioDeliveryNote:
+  message: "3 specialists · Meeting → Design → Engineering → Testing → Review"
+studioHandoffs:
+  message: "Handoffs"
+studioMaterials:
+  message: "Floor finish"
+studioOak:
+  message: "Oak"
+studioStone:
+  message: "Slate"
+studioSea:
+  message: "Sea glass"
+studioPlanters:
+  message: "Planters"
+studioFurniture:
+  message: "Atrium"
+studioGallery:
+  message: "Exhibition"
+studioLibrary:
+  message: "Library"
+studioCafe:
+  message: "Coffee bar"
+studioLookStyle:
+  message: "Outfit"
+studioJoin:
+  message: "Hired"
+studioActivity:
+  message: "Assignments"
+studioFreeSeat:
+  message: "Next open seat"
+studioNoSeats:
+  message: "All seats filled"
+studioBackRoster:
+  message: "All employees"
 studioStaff:
   message: "Staff"
 studioRunning:

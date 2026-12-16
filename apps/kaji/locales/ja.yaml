@@ -1454,6 +1454,58 @@ studioBoard:
   message: "プロジェクトボード"
 studioCEO:
   message: "社長室"
+studioRecruit:
+  message: "専門職を採用"
+studioPersonName:
+  message: "氏名"
+studioSkill:
+  message: "得意分野"
+studioLook:
+  message: "外見"
+studioRecord:
+  message: "社員情報"
+studioSaveStaff:
+  message: "社員情報を保存"
+studioManager:
+  message: "責任者"
+studioHomeSeat:
+  message: "固定席"
+studioFullDelivery:
+  message: "部門をまたいで制作"
+studioDeliveryNote:
+  message: "専門職3名 · 会議 → デザイン → 開発 → テスト → 確認"
+studioHandoffs:
+  message: "引き継ぎ"
+studioMaterials:
+  message: "床の仕上げ"
+studioOak:
+  message: "オーク"
+studioStone:
+  message: "スレート"
+studioSea:
+  message: "シーグラス"
+studioPlanters:
+  message: "観葉植物"
+studioFurniture:
+  message: "アトリウム"
+studioGallery:
+  message: "展示"
+studioLibrary:
+  message: "図書室"
+studioCafe:
+  message: "カフェ"
+studioLookStyle:
+  message: "服装"
+studioJoin:
+  message: "入社日"
+studioActivity:
+  message: "担当業務"
+studioFreeSeat:
+  message: "空席に配置"
+studioNoSeats:
+  message: "満席"
+studioBackRoster:
+  message: "社員一覧"
 studioStaff:
   message: "社員"
 studioRunning:

@@ -1489,6 +1489,41 @@ def _front_pieces(rid):
         beanbag(-1.2, 2.12, "rose")
 
 
+@contextmanager
+def furnishing(name):
+    global _into
+    node = group(0, 0, 0)
+    node["id"] = name
+    outer, _into = _into, node
+    try:
+        yield
+    finally:
+        _into = outer
+
+
+def _atrium(x0, z0, x1, z1):
+    # Keep all three options within the same footprint so changing a furnishing cannot block an existing route.
+    with furnishing("atriumCafe"):
+        coffee_bar(x0, z0, x1, z1)
+    with furnishing("atriumLibrary"):
+        box("bark", x0, 0, z0, x1, 1.3, z0 + 0.08)
+        for x in (x0, x1 - 0.07):
+            box("bark", x, 0, z0, x + 0.07, 1.3, z1)
+        for y in (0.05, 0.45, 0.85, 1.25):
+            box("bark", x0, y, z0, x1, y + 0.05, z1)
+            if y < 1:
+                for i in range(15):
+                    x = x0 + 0.1 + i * 0.133
+                    box(("jade", "gold", "coral", "vellum", "blue")[i % 5], x, y + 0.05, z0 + 0.15, x + 0.12, y + 0.3 + 0.03 * (i % 3), z1 - 0.03)
+    with furnishing("atriumGallery"):
+        for k, color in enumerate(("rose", "gold", "teal")):
+            x, z = x0 + 0.4 + k * 0.7, (z0 + z1) / 2
+            part("vellum", x, 0.39, z, 0.46, 0.78, 0.46, "cylinder")
+            part("brass", x, 0.8, z, 0.5, 0.04, 0.5, "cylinder")
+            for n in range(5):
+                part(color, x, 0.89 + 0.135 * n, z, 0.4 - n * 0.044, 0.15, 0.32, ry=0.57 * n)
+
+
 def _corridor_props_model():
     core(*LAYOUT["core"]["min"], *LAYOUT["core"]["max"])
     for p in LAYOUT["props"]:
@@ -1499,7 +1534,8 @@ def _corridor_props_model():
         elif p["kind"] in {"facilities", "servers"}:
             facilities(x0, z0, x1, z1, p["kind"] == "servers")
         elif p["kind"] == "plant":
-            plant(x, z, 0.95)
+            with furnishing("atriumPlantW" if x < 0 else "atriumPlantE"):
+                plant(x, z, 0.95)
         elif p["kind"] == "bench":
             bench(x, z, yaw, length=max(x1 - x0, z1 - z0))
         elif p["kind"] == "cooler":
@@ -1507,7 +1543,7 @@ def _corridor_props_model():
         elif p["kind"] == "vending":
             vending(x, z, yaw)
         elif p["kind"] == "bar":
-            coffee_bar(x0, z0, x1, z1)
+            _atrium(x0, z0, x1, z1)
 
 
 def _office_floor():

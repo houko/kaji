@@ -68,6 +68,9 @@ func (w *world) pose(f Floor) {
 			break
 		}
 		root := nodes[id]
+		if !w.office && i > 0 {
+			w.crowdState().rig(root).dress(0)
+		}
 		shadow := nodes[fmt.Sprint("shade", i)]
 		visible := i == 0 && !f.Portrait || i > 0 && f.Names[i-1] != ""
 		if f.Portrait {
@@ -165,7 +168,9 @@ func crewModels(c Crew) [4]string {
 			continue
 		}
 		k := 0
-		if !reception {
+		if c.Looks[i] > 0 {
+			k = (c.Looks[i] - 1) % len(staffModels)
+		} else if !reception {
 			h := fnv.New32a()
 			identity := c.Employees[i]
 			if identity == "" {
@@ -787,8 +792,46 @@ func greet(st *stance, player vec) {
 
 // rig is a character instance's root and joints, looked up once.
 type rig struct {
-	root   *scene3d.Node
-	joints [jointCount]*scene3d.Node
+	root        *scene3d.Node
+	joints      [jointCount]*scene3d.Node
+	accessories [3]*scene3d.Node
+	jackets     [3]*scene3d.Node
+	locks       *scene3d.Node
+	look        int
+}
+
+// dress changes only the instance. Returning to the campus restores the original costume and hair.
+func (g *rig) dress(look int) {
+	if g.look == look {
+		return
+	}
+	g.look = look
+	style := -1
+	if look > 0 {
+		style = (look-1)/len(staffModels) - 1
+	}
+	for n, p := range g.accessories {
+		if p != nil {
+			p.SetVisible(n == style)
+		}
+		if j := g.jackets[n]; j != nil {
+			j.SetVisible(n == style)
+		}
+	}
+	if g.locks != nil {
+		scale := float32(1)
+		if style == 2 {
+			scale = .44
+		} else if look > 0 {
+			scale = .76
+		}
+		g.locks.SetScale(vec{X: 1, Y: scale, Z: scale})
+	}
+	for _, j := range []int{jSashL, jSashR, jMantle} {
+		if p := g.joints[j]; p != nil {
+			p.SetVisible(style < 0)
+		}
+	}
 }
 
 func (g *rig) apply(s stance) {
@@ -934,7 +977,11 @@ func (c *crowd) rig(root *scene3d.Node) *rig {
 	if g, ok := c.rigs[root]; ok {
 		return g
 	}
-	g := &rig{root: root}
+	g := &rig{root: root, look: -1, locks: root.FindByName("looseHair")}
+	for i, name := range []string{"readingFrames", "studioHeadphones", "pinnedHair"} {
+		g.accessories[i] = root.FindByName(name)
+		g.jackets[i] = root.FindByName(fmt.Sprint("officeJacket", i))
+	}
 	for j, name := range jointNames {
 		g.joints[j] = root.FindByName(name)
 	}
@@ -1100,6 +1147,7 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 		} else if n == w.focus && w.closeup > 0 && cam != nil {
 			st.yaw += wrap(heading(st.pos, cam.Pos)-.32-st.yaw) * w.closeup
 		}
+		c.rig(node).dress(crews[current].Looks[n])
 		c.rig(node).apply(st)
 		shown[n] = true
 		if shade := nodes[c.castShades[n]]; shade != nil {
@@ -1135,6 +1183,7 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 				continue
 			}
 			st := c.poses[slots[i].crew][slots[i].seat]
+			c.rig(node).dress(crews[slots[i].crew].Looks[slots[i].seat])
 			c.rig(node).apply(st)
 			if shade != nil {
 				shade.SetPosition(vec{X: st.pos.X, Y: .02, Z: st.pos.Z})

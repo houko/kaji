@@ -39,6 +39,9 @@ type officeScene struct {
 	ambient        float32
 	wood           []roomPaint
 	evening, upper bool
+	finish         int
+	furniture      [3]*scene3d.Node
+	plants         [2]*scene3d.Node
 	// stats reports render statistics every statsEvery when KAJI_STUDIO_STATS=1.
 	stats    bool
 	reported time.Time
@@ -144,6 +147,13 @@ func (w *world) officeNodes() *officeScene {
 		}
 	}
 	s.walls = cutWalls(w.built)
+	floor := nodes["office_floor"]
+	for i, id := range []string{"atriumCafe", "atriumLibrary", "atriumGallery"} {
+		s.furniture[i] = floor.FindByName(id)
+	}
+	for i, id := range []string{"atriumPlantW", "atriumPlantE"} {
+		s.plants[i] = floor.FindByName(id)
+	}
 	s.office = append(s.office, nodes["office_sun"], nodes["office_fill"], nodes["office_floor"])
 	for _, r := range layout.Rooms {
 		s.office = append(s.office, nodes["room_"+r.ID])
@@ -217,10 +227,31 @@ func (w *world) sceneMode(f Floor) {
 	if f.Evening {
 		w.built.Environment.Ambient.Intensity *= .62
 	}
-	if s.evening != f.Evening || s.upper != f.Upper {
+	for i, node := range s.furniture {
+		if node != nil {
+			node.SetVisible(i == f.Furniture)
+		}
+	}
+	for _, node := range s.plants {
+		if node != nil {
+			node.SetVisible(!f.HidePlants)
+		}
+	}
+	if s.evening != f.Evening || s.upper != f.Upper || s.finish != f.Finish {
+		s.finish = f.Finish
 		s.evening, s.upper = f.Evening, f.Upper
 		for _, p := range s.wood {
 			color := p.lit
+			switch f.Finish {
+			case 1:
+				color.X *= .48
+				color.Y *= .63
+				color.Z *= .82
+			case 2:
+				color.X *= .54
+				color.Y = min(1, color.Y*1.18)
+				color.Z = min(1, color.Z*1.22)
+			}
 			if f.Upper {
 				color.X, color.Y, color.Z = color.Z, color.X, color.Y
 			}

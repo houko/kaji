@@ -13,19 +13,35 @@ import (
 // StudioState belongs to one mounted host. A team continues on the daemon
 // when the player opens an employee's conversation or leaves the game.
 type StudioState struct {
-	app   *AppState
-	cx    *core.Scope
-	Busy  *core.Signal[bool]
-	Ready *core.Signal[bool]
+	app       *AppState
+	cx        *core.Scope
+	Busy      *core.Signal[bool]
+	Ready     *core.Signal[bool]
+	Staff     *core.Signal[[]protocol.StudioEmployee]
+	staffRead uint64
 }
 
 func NewStudio(cx *core.Scope, app *AppState) *StudioState {
-	s := &StudioState{app: app, cx: cx, Busy: core.NewSignal(cx, false), Ready: core.NewSignal(cx, false)}
+	s := &StudioState{app: app, cx: cx, Busy: core.NewSignal(cx, false), Ready: core.NewSignal(cx, false), Staff: core.NewSignalFunc(cx, []protocol.StudioEmployee(nil), nil)}
 	cx.Effect(func() {
 		if app.ConnStatus.Get() == "connected" {
 			cx.Untrack(s.Refresh)
 		} else {
 			s.Ready.Set(false)
+		}
+	})
+	// Reconcile staff after a team hires, including commissions from another client.
+	last := ""
+	cx.Effect(func() {
+		items := s.Items()
+		if len(items) == 0 {
+			return
+		}
+		it := items[0]
+		key := it.ID + ":" + it.Studio.Phase + ":" + it.Studio.ActiveID
+		if last != key {
+			last = key
+			cx.Untrack(s.refreshStaff)
 		}
 	})
 	return s
@@ -47,6 +63,7 @@ func (s *StudioState) Refresh() {
 		return
 	}
 	b.Refresh()
+	s.refreshStaff()
 	since := b.writes.Load()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
@@ -123,4 +140,55 @@ func (s *StudioState) Accept(item protocol.BotItem) {
 	}
 	item.Status = protocol.BotItemClosed
 	s.app.Bots.UpsertItem(item)
+}
+
+func (s *StudioState) refreshStaff() {
+	cl := s.app.Client()
+	if cl == nil {
+		return
+	}
+	s.staffRead++
+	read := s.staffRead
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		people, err := cl.StudioStaff(ctx)
+		s.cx.Post(func() {
+			if s.app.Client() != cl || read != s.staffRead {
+				return
+			}
+			if err != nil {
+				s.app.NotifyError(err.Error())
+				return
+			}
+			s.Staff.Set(people)
+		})
+	}()
+}
+
+func (s *StudioState) Employ(person protocol.StudioEmployee, done func(protocol.StudioEmployee)) {
+	cl := s.app.Client()
+	if cl == nil || s.Busy.GetUntracked() {
+		return
+	}
+	s.Busy.Set(true)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		employee, err := cl.Employ(ctx, person)
+		s.cx.Post(func() {
+			s.Busy.Set(false)
+			if cl != s.app.Client() {
+				return
+			}
+			s.refreshStaff()
+			if err != nil {
+				s.app.NotifyError(err.Error())
+				return
+			}
+			staff := slices.DeleteFunc(slices.Clone(s.Staff.GetUntracked()), func(p protocol.StudioEmployee) bool { return p.ID == employee.ID })
+			s.Staff.Set(append(staff, employee))
+			done(employee)
+		})
+	}()
 }

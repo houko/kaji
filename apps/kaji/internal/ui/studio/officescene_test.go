@@ -603,3 +603,39 @@ var overviewReach = func() float32 {
 	}
 	return far
 }()
+
+func TestStudioOfficeWardrobeAndFurniture(t *testing.T) {
+	w := &world{built: buildStudio(t), office: true, room: "lobby"}
+	s := w.officeNodes()
+	for style := 0; style < 3; style++ {
+		w.sceneMode(Floor{Office: true, Room: "lobby", Furniture: style, Finish: style, HidePlants: style == 2})
+		for i, p := range s.furniture {
+			if p == nil || p.Visible != (style == i) {
+				t.Fatalf("furniture %d at style %d", i, style)
+			}
+		}
+		for _, p := range s.plants {
+			if p == nil || p.Visible == (style == 2) {
+				t.Fatalf("plants at style %d", style)
+			}
+		}
+	}
+	for i, model := range staffModels {
+		for _, id := range []string{castModels[model], staffID(model, 0)} {
+			rig := w.crowdState().rig(w.built.Objects[id])
+			for style := 0; style < 4; style++ {
+				rig.dress(1 + i + style*len(staffModels))
+				for k, a := range rig.accessories {
+					j := rig.jackets[k]
+					if a == nil || j == nil || a.Visible != (style == k+1) || j.Visible != a.Visible {
+						t.Fatalf("%s does not wear style %d", id, style)
+					}
+				}
+			}
+			rig.dress(0)
+			if rig.locks == nil || rig.locks.Local.Scale.Y != 1 || rig.jackets[2].Visible {
+				t.Fatalf("campus did not restore %s", id)
+			}
+		}
+	}
+}

@@ -3,6 +3,7 @@
 import itertools
 import math
 import random
+import sys
 from pathlib import Path
 
 import bpy
@@ -303,6 +304,7 @@ def head(name):
             h.gem(gold, 0.119, 1.748, 0.091, 0.011, 0.046, 0.009)
             h.gem(gleam, 0.119, 1.748, 0.091, 0.036, 0.01, 0.009)
             h.gem(jewel, 0.119, 1.748, 0.099, 0.008, 0.012, 0.006)
+    locks = Piece("looseHair", (0, 1.77, -0.04), h) if name != "ceo" else h
     for i in range(25):
         a = math.pi / 2 + i * math.pi / 24
         x, z = math.sin(a), math.cos(a)
@@ -311,7 +313,7 @@ def head(name):
         if long and name != "scout":
             end = 1.03 + rng.uniform(-0.14, 0.3)
         length = 1.6 - end
-        h.braid(
+        locks.braid(
             light if i % 4 else shadow,
             [
                 (0.024, 1.853, -0.016, 0.022),
@@ -379,7 +381,7 @@ def head(name):
     if name == "scout":
         for i in range(8):
             a = math.tau * i / 8
-            h.braid(
+            locks.braid(
                 light if i % 2 else shadow,
                 [
                     (0, 1.807, -0.098, 0.03),
@@ -412,6 +414,31 @@ def head(name):
                 (-0.084, 1.9, 0, 0.0002),
             ],
         )
+
+
+    if name == "ceo":
+        return
+    # One articulated head supports four workplace silhouettes. The accessories follow the head through typing, greeting and walking.
+    specs = Piece("readingFrames", h.pivot, h)
+    audio = Piece("studioHeadphones", h.pivot, h)
+    bun = Piece("pinnedHair", h.pivot, h)
+    for side in (-1, 1):
+        specs.seam(ink, [(side * 0.045 + 0.037 * math.cos(a * math.tau / 24), 1.695 + 0.029 * math.sin(a * math.tau / 24), 0.134) for a in range(25)], 0.003)
+        specs.seam(gold, [(side * 0.081, 1.698, 0.134), (side * 0.117, 1.711, 0.015)], 0.003)
+        audio.gem(ink, side * 0.154, 1.687, 0, 0.048, 0.082, 0.068, 14)
+        audio.gem(jewel, side * 0.189, 1.687, 0, 0.017, 0.045, 0.045, 12)
+        bun.gem(light, side * 0.112, 1.85, -0.127, 0.087, 0.084, 0.074, 14)
+        bun.gem(gold, side * 0.162, 1.838, -0.066, 0.027, 0.03, 0.022)
+    specs.seam(ink, [(-0.011, 1.704, 0.134), (0.011, 1.704, 0.134)], 0.003)
+    audio.seam(ink, [(0.173 * math.cos(i * math.pi / 22), 1.697 + 0.246 * math.sin(i * math.pi / 22), -0.014) for i in range(23)], 0.014)
+    audio.seam(ink, [(-0.165, 1.67, 0.028), (-0.124, 1.61, 0.138), (-0.039, 1.61, 0.151)], 0.006)
+    for style, fabric in enumerate(("214c56", "623751", "244473")):
+        jacket = Piece("officeJacket" + str(style))
+        jacket.rings(fabric, [(0, 1.025, 0, 0.226, 0.172), (0, 1.2, 0, 0.201, 0.152), (0, 1.34, 0, 0.22, 0.185), (0, 1.425, 0, 0.235, 0.16), (0, 1.52, 0, 0.104, 0.113)])
+        for side in (-1, 1):
+            jacket.seam(linen, [(side * 0.092, 1.492, 0.104), (side * 0.064, 1.425, 0.161), (0, 1.307, 0.189)], 0.009)
+        jacket.gem(gold, 0, 1.293, 0.19, 0.016, 0.02, 0.006)
+        jacket.gem(linen, -0.104, 1.358, 0.168, 0.051, 0.03, 0.006, 4)
 
 
 def coat(name):
@@ -817,9 +844,14 @@ def coat(name):
 bpy.ops.wm.read_factory_settings(use_empty=True)
 pieces = []
 for name in cast:
+    if "--office-staff" in sys.argv and name == "ceo":
+        continue
     head(name)
     coat(name)
     save(name)
+
+if "--office-staff" in sys.argv:
+    sys.exit(0)
 
 # The panorama wraps around the playable terrace, with mirrored spans to close the seam behind the camera.
 sky = Piece("cloudSea")

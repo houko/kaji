@@ -155,6 +155,82 @@ func StudioFloors(t *testing.T) {
 	}
 }
 
+// StudioCompany exercises an unseeded office against a local daemon and the practice provider.
+func StudioCompany(t *testing.T) {
+	opts := []nsgotest.Option{fixture.FocusingViews()}
+	if fixture.Headless() {
+		opts = append(opts, nsgotest.NoGPU())
+	}
+	app, d := fixture.StartTestApp(t, 1440, 960, opts...)
+	cl := fixture.DialTestDaemon(t, d)
+	app.WaitFor("id:nav-studio", 6*time.Second)
+	app.Press("id:nav-studio")
+	app.WaitFor("id:studio-company", 5*time.Second)
+	app.Press("id:studio-company")
+	app.Press("id:studio-people")
+	app.Press("id:studio-recruit")
+	app.WaitFor("id:studio-name", 4*time.Second)
+	app.Type("id:studio-name", "Ari")
+	app.Type("id:studio-skill", "Interaction design")
+	app.Press("id:studio-home")
+	app.Press("id:studio-home-design")
+	app.Press("id:studio-look")
+	app.Press("id:studio-outfit")
+	app.Press("id:studio-outfit")
+	app.WaitUntil(4*time.Second, func() bool { return app.Enabled("id:studio-save-employee") })
+	app.Screenshot("company/hire")
+	app.Press("id:studio-save-employee")
+	app.WaitFor("id:studio-roster >> text:/Ari/", 8*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	people, err := cl.StudioStaff(ctx)
+	if err != nil || len(people) != 1 || people[0].Name != "Ari" || people[0].Skill != "Interaction design" || people[0].Room != "design" || people[0].Look != 13 {
+		t.Fatal(people, err)
+	}
+	person := "id:studio-person-" + people[0].ID
+	app.Press(person)
+	app.Press("id:studio-shift")
+	app.WaitFor("id:studio-roster", 6*time.Second)
+	app.Press(person)
+	app.Press("id:studio-shift")
+	app.WaitFor("id:studio-roster", 6*time.Second)
+	app.Press("id:studio-map")
+	app.Press("id:studio-room-product")
+	app.Type("id:studio-brief", "Plan and build a calendar")
+	app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:studio-deliver") })
+	app.Press("id:studio-deliver")
+	app.WaitFor("id:studio-step-7", 35*time.Second)
+	app.WaitFor("id:studio-accept", 20*time.Second)
+	app.Screenshot("company/review")
+	app.Press("id:studio-accept")
+	app.WaitForGone("id:studio-accept", 5*time.Second)
+	app.WaitFor("id:studio-trophy", 5*time.Second)
+	app.Press("id:studio-company")
+	app.Press("id:studio-finish")
+	app.Press("id:studio-furniture")
+	app.Screenshot("company/management")
+	app.Press("id:studio-people")
+	app.WaitFor(person, 4*time.Second)
+	app.Press(person)
+	app.WaitFor("id:studio-save-employee", 4*time.Second)
+	if !fixture.Headless() {
+		app.Advance(7 * time.Second)
+	}
+	app.Screenshot("company/file")
+	app.Press("id:studio-map")
+	app.Press("id:studio-room-lobby")
+	app.Press("id:studio-close")
+	app.Key("-")
+	if !fixture.Headless() {
+		app.Advance(7 * time.Second)
+	}
+	app.Screenshot("company/delivered")
+	people, err = cl.StudioStaff(ctx)
+	if err != nil || len(people) != 4 {
+		t.Fatal(people, err)
+	}
+}
+
 func StudioGame(t *testing.T) {
 	// The native suite renders the Kiln meshes. Exercise the same camera,
 	// picking, movement and orders without software-rasterizing every frame in CI.

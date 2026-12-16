@@ -1454,6 +1454,58 @@ studioBoard:
   message: "项目看板"
 studioCEO:
   message: "总裁办公室"
+studioRecruit:
+  message: "招聘员工"
+studioPersonName:
+  message: "员工姓名"
+studioSkill:
+  message: "专业技能"
+studioLook:
+  message: "形象"
+studioRecord:
+  message: "员工档案"
+studioSaveStaff:
+  message: "保存档案"
+studioManager:
+  message: "负责人"
+studioHomeSeat:
+  message: "固定工位"
+studioFullDelivery:
+  message: "跨部门交付"
+studioDeliveryNote:
+  message: "3 名员工 · 会议 → 设计 → 研发 → 测试 → 验收"
+studioHandoffs:
+  message: "交接记录"
+studioMaterials:
+  message: "地面材质"
+studioOak:
+  message: "橡木"
+studioStone:
+  message: "岩板"
+studioSea:
+  message: "海玻璃"
+studioPlanters:
+  message: "绿植"
+studioFurniture:
+  message: "中庭布置"
+studioGallery:
+  message: "展览区"
+studioLibrary:
+  message: "阅读区"
+studioCafe:
+  message: "咖啡吧"
+studioLookStyle:
+  message: "服装"
+studioJoin:
+  message: "入职日期"
+studioActivity:
+  message: "工作记录"
+studioFreeSeat:
+  message: "自动分配工位"
+studioNoSeats:
+  message: "工位已满"
+studioBackRoster:
+  message: "全体员工"
 studioStaff:
   message: "员工"
 studioRunning:

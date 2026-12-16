@@ -681,3 +681,48 @@ func TestStudioChargeCountsOnlySettledIncrement(t *testing.T) {
 		t.Fatalf("first charged turn = %v", got)
 	}
 }
+
+func TestStudioStaffSurvivesRestart(t *testing.T) {
+	home := t.TempDir()
+	open := func() (*Service, *store.Store) {
+		db, err := store.Open(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		service:=NewService(Deps{HomeDir: home, Store: db, Config: func() protocol.DaemonConfig { return protocol.DaemonConfig{DefaultProvider: "demo"} }})
+ service.Start()
+ return service, db
+	}
+	s, db := open()
+	hire := protocol.StudioEmployee{Room: "design", Name: "Ari", Skill: "Interaction design", Look: 19}
+	original, err := s.Employ(hire)
+	if err != nil || original.ID == "" || original.Seat != 1 {
+		t.Fatal(original, err)
+	}
+	hire.Seat = 1
+	if _, err = s.Employ(hire); err == nil {
+		t.Fatal("duplicate seat")
+	}
+	s.Close()
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, db = open()
+	defer db.Close()
+	defer s.Close()
+	staff, err := s.StudioStaff()
+	if err != nil || len(staff) != 1 || staff[0] != original {
+		t.Fatal(staff, err)
+	}
+	moved := original
+	moved.Room = "engineering"
+	moved.OffDuty = true
+	updated, err := s.Employ(moved)
+	if err != nil || updated.ID != original.ID || !updated.OffDuty {
+		t.Fatal(updated, err)
+	}
+	hire.Room = "design"
+	if _, err = s.Employ(hire); err != nil {
+		t.Fatalf("vacated seat still occupied: %v", err)
+	}
+}
