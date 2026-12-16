@@ -1503,7 +1503,7 @@ studioRemote:
 studioOnHost:
   message: "项目文件保存在所选电脑上，员工在该电脑上执行任务。"
 studioHint:
-  message: "点击移动或找员工交谈  ·  WASD 行走  ·  Q/E 转向  ·  F 互动"
+  message: "点击移动或找员工交谈  ·  拖动调整视角  ·  WASD 行走  ·  F 互动"
 studioSeats:
   message: "招聘上限"
 studioBrief:

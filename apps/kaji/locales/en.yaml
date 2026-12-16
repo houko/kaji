@@ -1516,7 +1516,7 @@ studioRemote:
 studioOnHost:
   message: "Files and agents stay on the selected computer."
 studioHint:
-  message: "Tap to walk or meet a teammate  ·  WASD move  ·  Q/E turn  ·  F talk"
+  message: "Tap to walk or meet a teammate  ·  Drag to look around  ·  WASD move  ·  F talk"
 studioSeats:
   message: "Hiring limit"
 studioBrief:

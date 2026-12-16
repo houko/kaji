@@ -2,11 +2,15 @@ package studio
 
 import (
 	"fmt"
+	"io/fs"
 	"math"
+	"path"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/game/pkg/input"
+	"github.com/nsgo-dev/game/pkg/math3d"
 	"github.com/nsgo-dev/game/pkg/render3d"
 	"github.com/nsgo-dev/game/pkg/scene3d"
 	"github.com/nsgo-dev/game/pkg/sceneformat"
@@ -33,7 +37,7 @@ func officeSceneFixture(t *testing.T) (*sceneformat.SceneDoc, *scenemodel.Built)
 
 // officeObject reports whether a scene object belongs to the office floor and must stay hidden on campus.
 func officeObject(id string) bool {
-	for _, prefix := range []string{"office_", "room_", "lamp_", "wall_", "staff_"} {
+	for _, prefix := range []string{"office_", "room_", "prop_", "lamp_", "wall_", "staff_"} {
 		if strings.HasPrefix(id, prefix) {
 			return true
 		}
@@ -241,12 +245,22 @@ func TestOfficeSceneLights(t *testing.T) {
 	}
 }
 
+// staffTriangles is the most triangles one staff instance may draw: rig.py's STAFF_FACES (2,500) with room for a config whose collapse stops short of it. The engine skins every visible staff instance on the CPU each frame.
+const staffTriangles = 3000
+
 func TestOfficeSceneStaff(t *testing.T) {
-	_, scene := officeSceneFixture(t)
+	doc, scene := officeSceneFixture(t)
 	toon := map[string]bool{}
+	triangles := map[string]int{}
 	for _, d := range scene.Drawables {
 		if !strings.HasPrefix(d.Object, "staff_") {
 			continue
+		}
+		if d.Skin == nil {
+			t.Errorf("%s is not skinned", d.Object)
+		}
+		for _, p := range d.Parts {
+			triangles[d.Object] += len(p.Mesh.Indices) / 3
 		}
 		if d.Shadow.CastsShadow() {
 			t.Errorf("%s casts a shadow", d.Object)
@@ -259,14 +273,22 @@ func TestOfficeSceneStaff(t *testing.T) {
 			if m.HasOutline() || m.OutlineWidth != 0 {
 				t.Errorf("%s has an outline", d.Object)
 			}
-			if m.BaseColorTexture == nil {
+			switch {
+			case m.BaseColorTexture == nil || d.Skin != nil && !m.Unlit:
+				// rig.py exports a skinned character's face unlit; the rest of its texture is cel shaded.
 				if m.Shading != scenemodel.MaterialToon {
 					t.Errorf("%s is not cel shaded", d.Object)
 				}
 				toon[d.Object] = true
-			} else if !m.Unlit {
+			case !m.Unlit:
 				t.Errorf("%s: painted face must be unlit", d.Object)
 			}
+		}
+	}
+	models := map[string]string{}
+	for _, l := range doc.Layers {
+		for _, o := range l.Objects {
+			models[o.ID] = o.Model
 		}
 	}
 	for _, m := range staffModels {
@@ -274,6 +296,13 @@ func TestOfficeSceneStaff(t *testing.T) {
 			id := staffID(m, n)
 			if !toon[id] {
 				t.Errorf("missing staff %s", id)
+			}
+			// The staff pool draws rig.py's coarse staff copy of each model, not the full one.
+			if want := "models/" + m + "_staff.glb"; models[id] != want {
+				t.Errorf("%s draws %s, want %s", id, models[id], want)
+			}
+			if triangles[id] == 0 || triangles[id] > staffTriangles {
+				t.Errorf("%s draws %d triangles, want at most %d", id, triangles[id], staffTriangles)
 			}
 			if scene.Objects[id].FindByName("head") == nil {
 				t.Errorf("%s: missing head joint", id)
@@ -296,6 +325,86 @@ func TestOfficeSceneStaff(t *testing.T) {
 				t.Fatal("the current room's cast lost its outline")
 			}
 		}
+	}
+}
+
+// TestSkinnedInstances checks that every skinned character instance, the cast and the staff pool, deforms on its own: its skin binds the joint nodes pose.go finds by name under that instance, and posing one instance moves only its joint matrices.
+func TestSkinnedInstances(t *testing.T) {
+	_, scene := officeSceneFixture(t)
+	skins := map[string]*scenemodel.Drawable{}
+	for _, d := range scene.Drawables {
+		if d.Skin != nil {
+			skins[d.Object] = d
+		}
+	}
+	ids := []string{"ceo", "mira", "ken", "luna", "hire1", "hire2", "hire3"}
+	for _, m := range staffModels {
+		for n := range staffPerModel {
+			ids = append(ids, staffID(m, n))
+		}
+	}
+	seen := map[*scene3d.Node]string{}
+	for _, id := range ids {
+		d := skins[id]
+		if d == nil {
+			t.Fatalf("%s is not skinned", id)
+		}
+		root := scene.Objects[id]
+		for _, name := range jointNames {
+			n := root.FindByName(name)
+			if n == nil || !slices.Contains(d.Skin.Joints, n) {
+				t.Fatalf("%s: %s is not a joint of its skin", id, name)
+			}
+			if other, ok := seen[n]; ok {
+				t.Fatalf("%s shares its %s joint with %s", id, name, other)
+			}
+			seen[n] = id
+			if q := n.Local.Rot; q != math3d.QuatIdentity() {
+				t.Fatalf("%s: %s rest rotation %v, pose.go expects identity", id, name, q)
+			}
+		}
+	}
+	before := make([][]math3d.Mat4, len(ids))
+	for i, id := range ids {
+		before[i] = skins[id].Skin.JointMatrices(nil, skins[id].Node)
+	}
+	posed := slices.Index(ids, staffID("mira", 0))
+	scene.Objects[ids[posed]].FindByName("cuffL").SetRotation(math3d.QuatFromEuler(-1.2, 0, 0))
+	for i, id := range ids {
+		after := skins[id].Skin.JointMatrices(nil, skins[id].Node)
+		if moved := !slices.Equal(before[i], after); moved != (i == posed) {
+			t.Errorf("%s: joint matrices moved %v after posing %s", id, moved, ids[posed])
+		}
+	}
+}
+
+// Embedded model budgets, in bytes. The office rooms hold only their own geometry; the generated props they share are embedded once, as models/prop_*.glb.
+const (
+	modelsBudget      = 22_470_000 // every embedded models/*.glb
+	officeRoomsBudget = 3_000_000  // models/office_*.glb
+)
+
+func TestModelBudgets(t *testing.T) {
+	files, err := fs.Glob(assets, "models/*.glb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all, rooms int64
+	for _, f := range files {
+		info, err := fs.Stat(assets, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all += info.Size()
+		if strings.HasPrefix(path.Base(f), "office_") {
+			rooms += info.Size()
+		}
+	}
+	if all > modelsBudget {
+		t.Errorf("models/*.glb total %d bytes, budget %d", all, modelsBudget)
+	}
+	if rooms > officeRoomsBudget {
+		t.Errorf("models/office_*.glb total %d bytes, budget %d", rooms, officeRoomsBudget)
 	}
 }
 
@@ -403,8 +512,9 @@ func TestOfficeSceneLayout(t *testing.T) {
 			t.Errorf("wall_%s does not match its layout occluder %+v", r.ID, oc)
 		}
 	}
+	// Lamps, walls and generated props are children of a room or floor object and hide with it.
 	for id, o := range objects {
-		if officeObject(id) && !strings.HasPrefix(id, "lamp_") && !strings.HasPrefix(id, "wall_") && (o.Visible == nil || *o.Visible) {
+		if officeObject(id) && !strings.HasPrefix(id, "lamp_") && !strings.HasPrefix(id, "wall_") && !strings.HasPrefix(id, "prop_") && (o.Visible == nil || *o.Visible) {
 			t.Errorf("%s must start hidden", id)
 		}
 	}
@@ -495,7 +605,8 @@ func TestOfficeSceneCastLook(t *testing.T) {
 		}
 		for j, p := range d.Parts {
 			m, c := p.Material, campus.Drawables[i].Parts[j].Material
-			if m.BaseColorTexture != nil {
+			if m.Unlit {
+				// Painted faces and sashes stay as painted.
 				continue
 			}
 			if m.Shading != scenemodel.MaterialToon || m.Toon != officeCast.toon || c.Toon != campusCast.toon {

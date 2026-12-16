@@ -22,9 +22,15 @@ type officePlan struct {
 	// route is what remains of the walk to w.target, nearest waypoint first.
 	route []vec
 	floor Floor
+	// pitch is how steeply the camera looks down, which a vertical drag changes.
+	pitch float32
+	// pan is the drag translation already applied to the view.
+	pan core.Point
+	// twist is the trackpad rotation already applied to the view.
+	twist float32
 }
 
-// Office camera: a 55° isometric view, three distance steps. It starts looking north and Q and E turn it freely around the floor; walls that face it are cut away (officescene.go).
+// Office camera: an isometric view, three distance steps. It starts looking north at 55°. Dragging turns it round the floor and tilts it, a two-finger trackpad rotation and Q and E turn it too; walls that face it are cut away (officescene.go).
 var zoomDistances = [3]float32{11, 18, 41}
 
 const (
@@ -35,14 +41,19 @@ const (
 	// overviewSide is how much further the overview steps back when the view looks along the floor's long axis (east or west) instead of across it, so the whole floor stays in frame.
 	overviewSide = 19
 	seatedHead   = 1.18
-	standHead  = 1.61
-	wheelNotch = 40 // points a wheel notch scrolls on macOS
-	travelPace = 8
+	standHead    = 1.61
+	wheelNotch   = 40 // points a wheel notch scrolls on macOS
+	travelPace   = 8
+	// A drag across the view turns it once round per dragTurn points and tilts it by dragTilt radians a point, between pitchMin (34°) and pitchMax (75°).
+	dragTurn = 640
+	dragTilt = .005
+	pitchMin = .6
+	pitchMax = 1.3
 )
 
 func (w *world) planner() *officePlan {
 	if w.plan == nil {
-		w.plan = &officePlan{zoom: 1, dist: zoomDistances[1]}
+		w.plan = &officePlan{zoom: 1, dist: zoomDistances[1], pitch: officePitch}
 	}
 	return w.plan
 }
@@ -92,7 +103,60 @@ func (p *officePlan) aim(w *world) vec {
 	if w.zoomStep() == len(zoomDistances)-1 {
 		return back.Scale(.9).Add(vec{Y: .9})
 	}
-	return w.player.Add(back.Scale(-1.2)).Add(vec{Y: .9})
+	return inFrame(w.player.Add(back.Scale(-1.2)).Add(vec{Y: .9}), back, w.zoomDistance()*viewNear(p.pitch))
+}
+
+// viewNear is how far in front of the focus, as a share of the camera distance, the bottom edge of the screen meets the floor at this pitch.
+func viewNear(pitch float32) float32 {
+	low := min(pitch+officeFOV/2, 1.55)
+	return cos(pitch) - sin(pitch)/float32(math.Tan(float64(low)))
+}
+
+// drag turns the view round by a drag's horizontal travel and, on the office floor, tilts it by the vertical travel. On a campus district the turn keeps its limits.
+func (w *world) drag(e core.PanEvent) {
+	p := w.planner()
+	if e.Phase == core.GestureBegan {
+		p.pan = core.Point{}
+	}
+	dx, dy := float32(e.Translation.X-p.pan.X), float32(e.Translation.Y-p.pan.Y)
+	p.pan = e.Translation
+	w.turn(-dx * 2 * math.Pi / dragTurn)
+	if w.office && !p.menu {
+		p.pitch = max(pitchMin, min(pitchMax, p.pitch+dy*dragTilt))
+	}
+}
+
+// rotate turns the view with a two-finger trackpad rotation.
+func (w *world) rotate(e core.GestureEvent) {
+	p := w.planner()
+	if e.Phase == core.GestureBegan {
+		p.twist = 0
+	}
+	w.turn(e.Value - p.twist)
+	p.twist = e.Value
+}
+
+func (w *world) turn(by float32) {
+	if !w.office {
+		w.orbit = max(-.72, min(.72, w.orbit+by))
+		return
+	}
+	if !w.planner().menu {
+		w.orbit = wrap(w.orbit + by)
+	}
+}
+
+// inFrame keeps the focus and the floor point at the bottom edge of the screen on the floor, so the view never shows the dark beyond the floor's edge on the camera side.
+func inFrame(focus, back vec, ahead float32) vec {
+	b := layout.Bounds
+	near := back.Scale(ahead)
+	fit := func(v, n, lo, hi float32) float32 {
+		v = max(lo, min(hi, v))
+		return max(lo, min(hi, v+n)) - n
+	}
+	focus.X = fit(focus.X, near.X, b.Min[0], b.Max[0])
+	focus.Z = fit(focus.Z, near.Z, b.Min[1], b.Max[1])
+	return focus
 }
 
 // zoomDistance is the camera distance of the current step at the current turn of the view.
@@ -140,7 +204,7 @@ func (w *world) officeView(dt float32, f Floor) {
 	p.focus = p.focus.Add(p.aim(w).Sub(p.focus).Scale(ease))
 }
 
-// officeCamera looks down on the floor at 55°. In a closeup it moves to the selected person's face, in front of their desk.
+// officeCamera looks down on the floor at the chosen pitch, 55° to start. In a closeup it moves to the selected person's face, in front of their desk.
 func (w *world) officeCamera(aspect float32) *scene3d.Camera {
 	p := w.planner()
 	dist, focus := p.dist, p.focus
@@ -150,8 +214,8 @@ func (w *world) officeCamera(aspect float32) *scene3d.Camera {
 	if aspect < 1 {
 		dist += 10 * (1 - aspect)
 	}
-	flat := cos(officePitch) * dist
-	eye := focus.Add(vec{X: sin(w.orbit) * flat, Y: sin(officePitch) * dist, Z: cos(w.orbit) * flat})
+	flat := cos(p.pitch) * dist
+	eye := focus.Add(vec{X: sin(w.orbit) * flat, Y: sin(p.pitch) * dist, Z: cos(w.orbit) * flat})
 	if w.closeup > 0 {
 		at, yaw, head := w.cast(w.focus, p.floor)
 		mix := smooth(w.closeup)

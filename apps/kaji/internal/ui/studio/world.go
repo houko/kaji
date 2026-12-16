@@ -442,6 +442,7 @@ func (w *world) render(frame *gpu.Frame, f Floor) error {
 	if width <= 0 || height <= 0 || w.renderer == nil {
 		return nil
 	}
+	defer w.timeFrame(time.Now())
 	w.pose(f)
 	w.sceneMode(f)
 	cam := w.camera(float32(width) / float32(height))
@@ -597,7 +598,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 		if e.Phase != core.GestureEnded && e.Phase != core.GestureCancelled {
 			w.scroll(float32(e.Delta.Y))
 		}
-	}, Children: []core.Node{
+	}, OnPan: w.drag, OnRotation: w.rotate, Children: []core.Node{
 		// A gpu.View fixes its sample count when it mounts, so the view is mounted again with one sample when the device lacks 4x MSAA.
 		core.Dynamic(func(vcx *core.Scope) core.Node {
 			return gpu.View(vcx, gpu.ViewProps{Style: fill, TestID: id + "-gpu", DepthFormat: gpu.FormatDepth24Plus, SampleCount: samples.Get(), RetainResources: true,
