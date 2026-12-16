@@ -1,180 +1,98 @@
-# Meridian, engineering workstation in metres. The seated user faces +Z, 0.65 m behind the desk centre.
+# Engineering workstation in metres. The sitter faces +Z and the seat centre is 0.65 m behind the desk.
 version: 1
 name: meridian
 materials:
-  ink: {color: '#192140'}
-  steel: {color: '#506384'}
-  teal: {color: '#077f95'}
-  jade: {color: '#18c5b6'}
-  gold: {color: '#ffbb45'}
-  cream: {color: '#fffbee'}
-  ice: {color: '#abedff'}
+  oak: {color: '#e3bc8b'}
+  chalk: {color: '#e8e3d9'}
+  graphite: {color: '#343b42'}
+  felt: {color: '#738783'}
+  fabric: {color: '#a5b5b1'}
+  glass: {color: '#2b3550'}
+  mint: {color: '#a8e0c8'}
+  blue: {color: '#73cbe1'}
+  paper: {color: '#fffbee'}
   screen: {color: '#9fe8ff', emissive: '#6fa2b2'}
 parts:
-  # The inlaid top is 1.56 by 0.69 m. The inner edge bows away from the typist.
-  - name: rim
-    primitive: extrude2d
-    material: gold
-    profile: [[-0.78,-0.19],[-0.74,-0.29],[-0.60,-0.345],[0.60,-0.345],[0.74,-0.29],[0.78,-0.19],[0.78,0.21],[0.73,0.305],[0.61,0.345],[0.38,0.32],[0,0.28],[-0.38,0.32],[-0.61,0.345],[-0.73,0.305],[-0.78,0.21]]
-    height: 0.024
-    move: [0,0.668,0]
-  - name: ceramic
-    primitive: extrude2d
-    material: cream
-    profile: [[-0.776,-0.19],[-0.736,-0.286],[-0.60,-0.341],[0.60,-0.341],[0.736,-0.286],[0.776,-0.19],[0.776,0.21],[0.726,0.301],[0.61,0.341],[0.38,0.316],[0,0.276],[-0.38,0.316],[-0.61,0.341],[-0.726,0.301],[-0.776,0.21]]
-    height: 0.035
-    move: [0,0.6975,0]
-  - name: inset
-    primitive: extrude2d
-    material: teal
-    profile: [[-0.748,-0.19],[-0.71,-0.26],[-0.59,-0.314],[0.59,-0.314],[0.71,-0.26],[0.748,-0.19],[0.748,0.2],[0.70,0.276],[0.61,0.314],[0.38,0.289],[0,0.249],[-0.38,0.289],[-0.61,0.314],[-0.70,0.276],[-0.748,0.2]]
-    height: 0.005
-    move: [0,0.7175,0]
-  - {name: rail, material: ink, primitive: box, size: [1.16,0.21,0.038], move: [0,0.551,0.26]}
-  - {name: edging, material: gold, primitive: box, size: [1.16,0.018,0.038], move: [0,0.437,0.26]}
-  - name: piers
-    pattern: {kind: points, points: [[-0.625,0,0],[0.625,0,0]]}
+  - {name: worktop, material: oak, primitive: box, size: [1.56,0.035,0.69], move: [0,0.7025,0], ops: [{op: bevel, edges: vertical, width: 0.038, segments: 3}]}
+  - {name: tray, material: chalk, primitive: box, size: [1.225,0.064,0.105], move: [0,0.653,0.115]}
+  - name: legs
+    pattern: {kind: points, points: [[-0.65,0,0],[0.65,0,0]]}
     parts:
-      - {name: foot, material: ink, primitive: box, size: [0.106,0.046,0.59], move: [0,0.023,0]}
-      - {name: shoe, material: gold, primitive: box, size: [0.092,0.02,0.55], move: [0,0.056,0]}
-      - name: lyre
-        material: ink
-        primitive: extrude2d
-        rot: [0,0,1.5707963267948966]
-        profile: [[0.066,0.26],[0.066,0.13],[0.232,0.034],[0.306,0],[0.232,-0.034],[0.066,-0.13],[0.066,-0.26],[0.248,-0.123],[0.35,-0.1],[0.52,-0.15],[0.656,-0.263],[0.656,-0.115],[0.42,0],[0.656,0.115],[0.656,0.263],[0.52,0.15],[0.35,0.1],[0.248,0.123]]
-        height: 0.07
-      - {name: collar, material: gold, primitive: cylinder, radius: 0.076, height: 0.01, segments: 10, rot: [0,0,1.5707963267948966], pattern: {kind: points, points: [[-0.04,0.35,0],[0.04,0.35,0]]}}
-      - {name: lens, material: teal, primitive: cylinder, radius: 0.048, height: 0.006, segments: 8, rot: [0,0,1.5707963267948966], pattern: {kind: points, points: [[-0.048,0.35,0],[0.048,0.35,0]]}}
-  # The keyboard's activity light faces up so the opposite monitor cannot hide it.
-  - {name: console, material: ink, primitive: box, size: [1.02,0.052,0.13], move: [-0.091,0.746,0.139]}
-  - {name: strip, material: screen, primitive: box, size: [0.38,0.008,0.026], move: [0,0.73,-0.071]}
-  - {name: mount, material: gold, primitive: box, size: [0.093,0.062,0.043], move: [0.062,0.803,0.142]}
-  - name: main
-    move: [0.062,1.019,0.142]
+      - {name: base, material: chalk, primitive: box, size: [0.088,0.042,0.616], move: [0,0.029,0], ops: [{op: bevel, edges: vertical, width: 0.031, segments: 2}]}
+      - {name: glide, material: graphite, primitive: box, size: [0.06,0.008,0.056], move: [0,0.004,0], pattern: {kind: points, points: [[0,0,-0.25],[0,0,0.25]]}}
+      - {name: column, material: chalk, primitive: box, size: [0.084,0.341,0.106], move: [0,0.2205,0.046]}
+      - {name: collar, material: felt, primitive: box, size: [0.082,0.011,0.104], move: [0,0.3965,0.046]}
+      - {name: lift, material: chalk, primitive: box, size: [0.070,0.254,0.092], move: [0,0.529,0.046]}
+      - {name: support, material: chalk, primitive: box, size: [0.075,0.029,0.49], move: [0,0.6705,0]}
+  # A common rail supports the landscape editor and the portrait terminal.
+  - {name: clamp, material: graphite, primitive: box, size: [0.119,0.025,0.102], move: [-0.14,0.7325,0.293]}
+  - {name: post, material: graphite, primitive: cylinder, radius: 0.021, height: 0.33, segments: 10, move: [-0.14,0.91,0.29]}
+  - {name: bridge, material: graphite, primitive: box, size: [0.62,0.045,0.033], move: [-0.19,1.025,0.278]}
+  - {name: hinge, material: graphite, primitive: box, size: [0.078,0.068,0.076], move: [0.066,1.025,0.2235]}
+  - {name: pivot, material: graphite, primitive: box, size: [0.079,0.068,0.147], move: [-0.463,1.025,0.188]}
+  - name: editor
+    move: [0.066,1.025,0.166]
     parts:
-      - name: frame
-        material: gold
-        primitive: box
-        size: [0.683,0.37,0.048]
-        ops: [{op: bevel, edges: {select: all}, width: 0.014, segments: 1}]
-      - {name: panel, material: ink, primitive: box, size: [0.656,0.344,0.007], move: [0,0,-0.0275]}
-      - {name: shell, material: ink, primitive: box, size: [0.656,0.344,0.007], move: [0,0,0.0275]}
-      - {name: badge, material: gold, primitive: box, size: [0.105,0.105,0.008], rot: [0,0,0.785398], move: [0,0,0.035]}
-      - {name: core, material: teal, primitive: box, size: [0.061,0.061,0.004], rot: [0,0,0.785398], move: [0,0,0.041]}
-      - {name: rail, material: teal, primitive: box, size: [0.032,0.304,0.004], move: [0.29,0,-0.033]}
-      - {name: header, material: gold, primitive: box, size: [0.18,0.017,0.004], move: [0.146,0.126,-0.033]}
-      - {name: line1, material: ice, primitive: box, size: [0.28,0.012,0.004], move: [0.06,0.079,-0.033]}
-      - {name: line2, material: jade, primitive: box, size: [0.16,0.013,0.004], move: [0.10,0.036,-0.033]}
-      - {name: line3, material: ice, primitive: box, size: [0.207,0.012,0.004], move: [0.077,-0.007,-0.033]}
-      - {name: line4, material: gold, primitive: box, size: [0.096,0.014,0.004], move: [0.153,-0.05,-0.033]}
-      - {name: line5, material: jade, primitive: box, size: [0.21,0.012,0.004], move: [0.129,-0.093,-0.033]}
-      - {name: orbit, material: teal, primitive: cylinder, radius: 0.112, height: 0.004, segments: 16, rot: [1.5707963267948966,0,0], move: [-0.194,0,-0.033]}
-      - {name: sky, material: ink, primitive: cylinder, radius: 0.102, height: 0.004, segments: 16, rot: [1.5707963267948966,0,0], move: [-0.194,0,-0.037]}
-      - {name: star, material: screen, primitive: box, size: [0.082,0.082,0.005], rot: [0,0,0.785398], move: [-0.194,0,-0.0415]}
-  - {name: strut, material: steel, primitive: box, size: [0.07,0.035,0.034], move: [-0.482,0.7895,0.14]}
-  - name: telemetry
-    move: [-0.482,1.018,0.125]
-    rot: [0,-0.30,0]
+      - {name: case, material: graphite, primitive: box, size: [0.662,0.382,0.039], ops: [{op: bevel, edges: {select: all}, width: 0.008, segments: 1}]}
+      - {name: display, material: glass, primitive: box, size: [0.637,0.351,0.004], move: [0,0.004,-0.021]}
+      - {name: sidebar, material: felt, primitive: box, size: [0.113,0.349,0.002], move: [0.261,0.004,-0.0235]}
+      - {name: tabs, material: blue, primitive: box, size: [0.094,0.01,0.003], move: [0.147,0.14,-0.0235]}
+      - {name: row, material: mint, primitive: box, size: [0.134,0.009,0.003], move: [0.101,0.078,-0.0235], pattern: {kind: linear, count: 3, step: [0,-0.077,0]}}
+      - {name: code, material: blue, primitive: box, size: [0.241,0.009,0.003], move: [-0.002,0.046,-0.0235], pattern: {kind: linear, count: 3, step: [0,-0.077,0]}}
+      - {name: minimap, material: felt, primitive: box, size: [0.043,0.15,0.002], move: [-0.28,0.085,-0.0235]}
+  - name: terminal
+    move: [-0.445,1.058,0.087]
+    rot: [0,-0.38,0]
     parts:
-      - name: outline
-        material: gold
-        primitive: box
-        size: [0.313,0.422,0.048]
-        ops: [{op: bevel, edges: {select: all}, width: 0.012, segments: 1}]
-      - {name: display, material: ink, primitive: box, size: [0.289,0.398,0.008], move: [0,0,-0.028]}
-      - {name: shell, material: ink, primitive: box, size: [0.289,0.398,0.008], move: [0,0,0.028]}
-      - {name: slot, material: jade, primitive: box, size: [0.135,0.023,0.004], move: [0,0.13,0.034]}
-      - {name: ring, material: jade, primitive: cylinder, radius: 0.09, height: 0.004, segments: 12, rot: [1.5707963,0,0], move: [0,0.08,-0.034]}
-      - {name: field, material: ink, primitive: cylinder, radius: 0.067, height: 0.004, segments: 12, rot: [1.5707963,0,0], move: [0,0.08,-0.038]}
-      - {name: status, material: gold, primitive: box, size: [0.046,0.046,0.004], move: [0,0.08,-0.042], rot: [0,0,0.785398]}
-      - {name: barA, material: jade, primitive: box, size: [0.036,0.09,0.005], move: [-0.09,-0.12,-0.0345]}
-      - {name: barB, material: ice, primitive: box, size: [0.036,0.127,0.005], move: [-0.03,-0.1015,-0.0345]}
-      - {name: barC, material: gold, primitive: box, size: [0.036,0.04,0.005], move: [0.03,-0.145,-0.0345]}
-      - {name: barD, material: jade, primitive: box, size: [0.036,0.085,0.005], move: [0.09,-0.1225,-0.0345]}
-  - {name: mat, material: ink, primitive: box, size: [0.91,0.006,0.208], move: [-0.062,0.723,-0.155]}
-  - {name: keyboard, material: gold, primitive: box, size: [0.468,0.017,0.154], move: [0,0.7345,-0.169]}
+      - {name: case, material: graphite, primitive: box, size: [0.323,0.544,0.036], ops: [{op: bevel, edges: {select: all}, width: 0.008, segments: 1}]}
+      - {name: display, material: glass, primitive: box, size: [0.298,0.52,0.004], move: [0,0,-0.020]}
+      - {name: prompt, material: mint, primitive: box, size: [0.069,0.01,0.003], move: [0.087,0.211,-0.0235]}
+      - {name: log, material: fabric, primitive: box, size: [0.194,0.01,0.003], move: [0.025,0.158,-0.0235], pattern: {kind: linear, count: 5, step: [0,-0.039,0]}}
+      - {name: cursor, material: mint, primitive: box, size: [0.022,0.015,0.003], move: [0.112,-0.059,-0.0235]}
+  - {name: mat, material: felt, primitive: box, size: [0.851,0.005,0.239], move: [-0.068,0.7225,-0.157], ops: [{op: bevel, edges: vertical, width: 0.024, segments: 2}]}
+  - {name: strip, material: screen, primitive: box, size: [0.32,0.008,0.016], move: [0,0.729,-0.055]}
+  - {name: keyboard, material: fabric, primitive: box, size: [0.431,0.017,0.146], move: [0,0.7335,-0.166], ops: [{op: bevel, edges: vertical, width: 0.014, segments: 2}]}
   - name: keys
-    material: cream
-    primitive: box
-    size: [0.358,0.01,0.022]
-    pattern: {kind: points, points: [[0.033,0.748,-0.205],[0.033,0.748,-0.168],[0.033,0.748,-0.131]]}
-  - {name: enter, material: teal, primitive: box, size: [0.048,0.01,0.096], move: [-0.187,0.748,-0.168]}
-  - {name: pad, material: steel, primitive: cylinder, radius: 0.08, height: 0.024, segments: 10, move: [-0.368,0.738,-0.168]}
-  - {name: trackball, material: jade, primitive: cylinder, radius: 0.049, height: 0.034, segments: 10, move: [-0.368,0.767,-0.168]}
-  # An armillary for the outer desks. Its smaller rings disappear at floor scale, so keep just two.
-  - name: pedestal
-    material: ink
-    primitive: cylinder
-    radius: 0.115
-    height: 0.032
-    segments: 12
-    move: [0.563,0.736,0.04]
-  - {name: brass, material: gold, primitive: cylinder, radius: 0.082, height: 0.046, segments: 12, move: [0.563,0.775,0.04]}
-  - name: meridian
-    material: gold
-    primitive: extrude2d
-    profile: {rect: [0.322,0.322], radius: 0.16, segments: 20}
-    holes: [{rect: [0.286,0.286], radius: 0.142, segments: 20}]
-    height: 0.019
-    rot: [1.5707963,0,0]
-    move: [0.563,0.959,0.04]
-  - name: equator
-    material: cream
-    primitive: extrude2d
-    profile: {rect: [0.269,0.269], radius: 0.134, segments: 16}
-    holes: [{rect: [0.244,0.244], radius: 0.121, segments: 16}]
-    height: 0.012
-    rot: [0.14,0,0.54]
-    move: [0.563,0.959,0.04]
-  - name: jewel
-    material: screen
-    primitive: box
-    size: [0.115,0.115,0.06]
-    rot: [0,0,0.785398]
-    move: [0.563,0.959,0.04]
-  # Low chair back for the seated cloak and a clear view over the user's shoulders.
-  - name: seat
+    move: [-0.117,0.7465,-0.113]
+    pattern: {kind: linear, count: 4, step: [0,0,-0.026]}
+    parts:
+      - {name: key, material: paper, primitive: box, size: [0.025,0.009,0.022], pattern: {kind: linear, count: 12, step: [0.028,0,0]}}
+  - {name: arrows, material: graphite, primitive: box, size: [0.044,0.009,0.065], move: [-0.173,0.7465,-0.159]}
+  - {name: space, material: paper, primitive: box, size: [0.159,0.009,0.022], move: [0.03,0.7465,-0.219]}
+  - {name: mouse, material: chalk, primitive: box, size: [0.072,0.033,0.119], move: [-0.333,0.7415,-0.17], ops: [{op: bevel, edges: vertical, width: 0.031, segments: 3}]}
+  - {name: wheel, material: graphite, primitive: box, size: [0.01,0.005,0.025], move: [-0.333,0.7605,-0.141]}
+  - name: notes
+    move: [0.564,0.72,-0.132]
+    rot: [0,-0.17,0]
+    parts:
+      - {name: cover, material: felt, primitive: box, size: [0.158,0.021,0.212], move: [0,0.0105,0]}
+      - {name: pages, material: paper, primitive: box, size: [0.156,0.015,0.21], move: [-0.002,0.0105,0]}
+      - {name: band, material: graphite, primitive: box, size: [0.012,0.002,0.214], move: [-0.056,0.022,0]}
+  - name: chair
     move: [0,0,-0.65]
     parts:
-      - {name: foot, material: ink, primitive: cylinder, radius: 0.23, height: 0.035, segments: 10, move: [0,0.0175,0]}
-      - {name: trim, material: gold, primitive: cylinder, radius: 0.155, height: 0.018, segments: 10, move: [0,0.044,0]}
-      - {name: seatPost, material: steel, primitive: cylinder, radius: 0.047, height: 0.306, segments: 8, move: [0,0.206,0]}
-      - name: shell
-        material: gold
-        primitive: box
-        size: [0.526,0.025,0.486]
-        move: [0,0.3715,0]
-        ops: [{op: bevel, edges: vertical, width: 0.078, segments: 2}]
-      - name: cushion
-        material: teal
-        primitive: box
-        size: [0.532,0.066,0.493]
-        move: [0,0.417,0]
-        ops: [{op: bevel, edges: vertical, width: 0.08, segments: 2}, {op: bevel, edges: top_rim, width: 0.02, segments: 1}]
-      - name: back
-        material: ink
-        primitive: extrude2d
-        height: 0.052
-        rot: [1.5707963,0,0]
-        move: [0,0,-0.212]
-        profile: [[-0.19,0.45],[0.19,0.45],[0.245,0.67],[0.216,0.743],[0.11,0.794],[-0.11,0.794],[-0.216,0.743],[-0.245,0.67]]
-      - name: crown
-        material: gold
-        primitive: extrude2d
-        height: 0.058
-        rot: [1.5707963,0,0]
-        move: [0,0,-0.212]
-        profile: [[-0.216,0.743],[-0.11,0.794],[0.11,0.794],[0.216,0.743],[0.217,0.768],[0.11,0.818],[-0.11,0.818],[-0.217,0.768]]
-      - name: pads
-        material: jade
-        primitive: box
-        size: [0.178,0.288,0.052]
-        pattern: {kind: points, points: [[-0.101,0.606,-0.16],[0.101,0.606,-0.16]]}
-        ops: [{op: bevel, edges: {select: all}, width: 0.022, segments: 2}]
-      - {name: badge, material: gold, primitive: box, size: [0.134,0.134,0.018], move: [0,0.629,-0.247], rot: [0,0,0.785398]}
-      - {name: inset, material: jade, primitive: box, size: [0.079,0.079,0.008], move: [0,0.629,-0.26], rot: [0,0,0.785398]}
-      - name: arm
-        pattern: {kind: points, points: [[-0.283,0,0],[0.283,0,0]]}
+      - name: casters
+        pattern: {kind: radial, count: 5, axis: y}
         parts:
-          - {name: bar, material: gold, primitive: box, size: [0.034,0.224,0.034], move: [0,0.492,0.013]}
-          - {name: pad, material: teal, primitive: box, size: [0.064,0.036,0.255], move: [0,0.622,0.013], ops: [{op: bevel, edges: vertical, width: 0.028, segments: 2}]}
+          - {name: spoke, material: graphite, primitive: box, size: [0.044,0.033,0.26], move: [0,0.092,0.136], rot: [0.185,0,0]}
+          - {name: axle, material: graphite, primitive: cylinder, radius: 0.021, height: 0.05, segments: 8, move: [0,0.053,0.248]}
+          - {name: wheel, material: graphite, primitive: cylinder, radius: 0.032, height: 0.047, segments: 10, rot: [0,0,1.5707963], move: [0,0.032,0.257]}
+      - {name: gasLift, material: graphite, primitive: cylinder, radius: 0.046, height: 0.145, segments: 10, move: [0,0.165,0]}
+      - {name: piston, material: chalk, primitive: cylinder, radius: 0.027, height: 0.116, segments: 10, move: [0,0.294,0]}
+      - {name: pan, material: graphite, primitive: box, size: [0.457,0.054,0.435], move: [0,0.371,0], ops: [{op: bevel, edges: vertical, width: 0.083, segments: 3}]}
+      - {name: cushion, material: felt, primitive: box, size: [0.489,0.072,0.455], move: [0,0.414,0.005], ops: [{op: bevel, edges: vertical, width: 0.089, segments: 3}, {op: bevel, edges: horizontal, width: 0.018, segments: 1}]}
+      - {name: bracket, material: graphite, primitive: box, size: [0.1,0.044,0.182], move: [0,0.371,-0.198]}
+      - {name: spine, material: graphite, primitive: box, size: [0.092,0.297,0.044], move: [0,0.494,-0.272], rot: [-0.045,0,0]}
+      - name: back
+        move: [0,0.721,-0.242]
+        rot: [1.4247963,0,0]
+        parts:
+          - {name: shell, material: graphite, primitive: box, size: [0.469,0.043,0.374], ops: [{op: bevel, edges: vertical, width: 0.085, segments: 3}]}
+          - {name: weave, material: fabric, primitive: box, size: [0.428,0.052,0.331], ops: [{op: bevel, edges: vertical, width: 0.068, segments: 3}]}
+          - {name: lumbar, material: graphite, primitive: box, size: [0.36,0.023,0.047], move: [0,-0.033,0.109]}
+      - {name: armMount, material: graphite, primitive: box, size: [0.582,0.032,0.06], move: [0,0.337,-0.029]}
+      - name: arms
+        pattern: {kind: points, points: [[-0.275,0,0],[0.275,0,0]]}
+        parts:
+          - {name: upright, material: graphite, primitive: box, size: [0.032,0.2535,0.054], move: [0,0.47975,-0.029]}
+          - {name: armrest, material: graphite, primitive: box, size: [0.063,0.031,0.237], move: [0,0.622,0.01], ops: [{op: bevel, edges: vertical, width: 0.027, segments: 2}]}

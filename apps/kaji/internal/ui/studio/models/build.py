@@ -376,9 +376,17 @@ palette = {
     "sage": "9cc3a8",
     "navy": "4a5a7d",
     "moss2": "8fc7a0",
+    "oak": "e3bc8b",
+    "graphite": "343b42",
+    "felt": "738783",
+    "fabric": "a5b5b1",
 }
 # The office finishes its surfaces by material, as (roughness, metallic): brushed steel and brass, glossy screens and glass, satin wood and lacquer, soft fabric. Every other material, and the whole campus, keeps the flat 0.72 it was lit for.
 _OFFICE_FINISH = {
+    "oak": (0.58, 0),
+    "graphite": (0.52, 0.1),
+    "felt": (0.91, 0),
+    "fabric": (0.88, 0),
     "steel": (0.4, 0.8),
     "brass": (0.35, 0.9),
     "screen": (0.1, 0),
@@ -1118,18 +1126,6 @@ def _theme_floor(rid, corner):
         cabinet(corner[0])
 
 
-def _engineering_station(x, z, yaw, front):
-    # The packed workstation includes a seat at local z=-0.65. Only the front pair has armillaries, leaving the rear desks free for the build log.
-    if front:
-        _place("meridian", x, 0, z, ry=yaw)
-    else:
-        _place("meridian_log", x, 0, z, ry=yaw, source="meridian", drop=("pedestal", "brass", "meridian", "equator", "jewel"))
-        g = group(x, 0, z, ry=yaw)
-        for i, color in enumerate(("ink", "gold", "blue")):
-            part(color, 0.564, 0.74 + i * 0.04, 0.037, 0.20, 0.04, 0.25, ry=i * 0.16, parent=g)
-            part("snow", 0.564, 0.743 + i * 0.04, 0.037, 0.202, 0.022, 0.253, ry=i * 0.16, parent=g)
-
-
 def _desk_room(room):
     rid = room["id"]
     along_z = rid in _SPINE or rid in _PERIMETER
@@ -1141,7 +1137,8 @@ def _desk_room(room):
         # The exported layout rounds angles to four decimals. Snap cardinal headings to keep the monitor, keyboard and hands on the seat axis.
         yaw = round(yaw / (math.pi / 2)) * (math.pi / 2)
         if rid == "engineering":
-            _engineering_station(x, z + reach * math.cos(yaw), yaw, z > _ROW_Z)
+            # The desk and swivel chair share one model with the seat at local z=-0.65.
+            _place("meridian", x, 0, z + reach * math.cos(yaw), ry=yaw)
             continue
         desk_station(x + reach * math.sin(yaw), z + reach * math.cos(yaw), yaw, _DESK_KIND[rid], high[0] - low[0], high[1] - low[1])
         chair(x, z, yaw)
