@@ -1235,7 +1235,13 @@ func officeRoster(items []protocol.BotItem, bots []protocol.Bot) []officeEmploye
 	for _, b := range bots {
 		staff[b.ID] = officeEmployee{key: b.ID, name: b.Name}
 	}
-	for _, it := range officeItems(items, "") {
+	list := officeItems(items, "")
+	// A replaced failure is history. Rank it alongside closed work so the latest assignment wins.
+	priority := make(map[string]int, len(list))
+	for _, it := range officeQueue(list) {
+		priority[it.ID] = officePriority(it)
+	}
+	for _, it := range list {
 		for n := 0; n <= len(it.Studio.Hires); n++ {
 			name := it.Studio.Lead
 			if n > 0 {
@@ -1249,7 +1255,7 @@ func officeRoster(items []protocol.BotItem, bots []protocol.Bot) []officeEmploye
 			if key == "" {
 				continue
 			}
-			if prev := staff[key]; prev.item.Studio != nil && officePriority(prev.item) >= officePriority(it) {
+			if prev := staff[key]; prev.item.Studio != nil && priority[prev.item.ID] >= priority[it.ID] {
 				continue
 			}
 			staff[key] = officeEmployee{key, name, n, it}

@@ -283,3 +283,23 @@ func TestOfficeInboxHidesRetriedFailuresOnly(t *testing.T) {
 		t.Errorf("summary %+v", summary)
 	}
 }
+
+func TestOfficeRosterAfterRetry(t *testing.T) {
+	failed := studioItem("failed", "ops", protocol.BotItemNeedsYou, "stopped", "", 1)
+	retry := studioItem("retry", "ops", protocol.BotItemClosed, "review", "", 2)
+	retry.BotID = failed.BotID
+	retry.Studio.Previous = failed.ID
+	items := []protocol.BotItem{failed, retry}
+	staff := officeRoster(items, nil)
+	if len(staff) != 4 {
+		t.Fatalf("retry changed the team size to %d", len(staff))
+	}
+	for _, person := range staff {
+		if person.item.ID != retry.ID {
+			t.Errorf("%s still points to %s after the retry was accepted", person.key, person.item.ID)
+		}
+	}
+	if items[0].Studio.Phase != "stopped" || items[0].Status != protocol.BotItemNeedsYou {
+		t.Fatal("building the roster changed the original failure")
+	}
+}
