@@ -350,7 +350,7 @@ func TestSkinnedInstances(t *testing.T) {
 			t.Fatalf("%s is not skinned", id)
 		}
 		root := scene.Objects[id]
-		for _, name := range jointNames {
+		for _, name := range jointNames[:jShoeL] {
 			n := root.FindByName(name)
 			if n == nil || !slices.Contains(d.Skin.Joints, n) {
 				t.Fatalf("%s: %s is not a joint of its skin", id, name)
@@ -662,8 +662,8 @@ func TestOfficeCutaway(t *testing.T) {
 			t.Errorf("a wall %.2f m high", c.height)
 		}
 	}
-	// Every room has a back wall and decor on it, the two glass rooms three glass walls more, and the floor its window wall, the core's four walls and the lifts.
-	if want := map[string]int{"n": 2*len(layout.Rooms) + 3, "s": 3, "w": 3, "e": 3}; fmt.Sprint(sides) != fmt.Sprint(want) {
+	// Every room has a back wall and decor on it, the two glass rooms three glass walls more, and the floor its window wall, the project wall and lift surrounds.
+	if want := map[string]int{"n": 2*len(layout.Rooms) + 4, "s": 2, "w": 2, "e": 2}; fmt.Sprint(sides) != fmt.Sprint(want) {
 		t.Fatalf("wall sides %v, want %v", sides, want)
 	}
 	f := Floor{Office: true, Room: "lobby"}
@@ -714,3 +714,22 @@ var overviewReach = func() float32 {
 	}
 	return far
 }()
+
+func TestAtriumFurnishings(t *testing.T) {
+	w := &world{built: buildStudio(t), office: true, room: "lobby"}
+	scene := w.officeNodes()
+	for i := range scene.furniture {
+		f := Floor{Office: true, Room: "lobby", Furniture: i, HidePlants: i == 1}
+		w.sceneMode(f)
+		for j, node := range scene.furniture {
+			if node == nil || node.Visible != (i == j) {
+				t.Fatalf("setting %d did not isolate furnishing %d", i, j)
+			}
+		}
+		for _, plant := range scene.plants {
+			if plant == nil || plant.Visible == f.HidePlants {
+				t.Fatal("atrium plant visibility does not match the floor preference")
+			}
+		}
+	}
+}

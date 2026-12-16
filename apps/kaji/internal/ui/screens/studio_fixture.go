@@ -42,7 +42,7 @@ func studioFixtureData() ([]protocol.BotItem, []protocol.Bot) {
 		{"marketing", "Juno", protocol.BotItemWaiting, "building", -1, []string{"Copy", "Social", "Video"}},
 		{"support", "Sage", protocol.BotItemInProgress, "building", 3, []string{"Triage", "Billing", "Docs"}},
 		{"ops", "Rook", protocol.BotItemNeedsYou, "building", -1, []string{"SRE", "Network"}},
-		{"security", "Vale", protocol.BotItemPlanned, "planning", -1, []string{"Audit"}},
+		{"security", "Vale", protocol.BotItemNeedsYou, "stopped", -1, []string{"Audit"}},
 		{"meeting", "Orin", protocol.BotItemInProgress, "building", 1, []string{"Product", "Design", "Engineering"}},
 	}
 	var items []protocol.BotItem
@@ -50,6 +50,9 @@ func studioFixtureData() ([]protocol.BotItem, []protocol.Bot) {
 		id := "fixture-" + d.room
 		it := protocol.BotItem{ID: id, BotID: id + "-lead", AgentID: id + "-agent", WorkspaceID: "fixture", Title: "Fixture " + d.room, Status: d.status, CreatedAt: at.Add(time.Duration(i) * time.Minute), UpdatedAt: at,
 			Studio: &protocol.StudioMission{Room: d.room, Lead: d.lead, Provider: "demo", Phase: d.phase, Seats: len(d.hires)}}
+		if d.phase == "stopped" {
+			it.WaitReason = "Workspace unavailable"
+		}
 		for j, role := range d.hires {
 			it.Studio.Hires = append(it.Studio.Hires, protocol.StudioHire{Role: role, Task: role, AgentID: id + "-" + role})
 			if d.active == j+1 {

@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -13,17 +14,20 @@ import (
 	"github.com/nsgo-dev/game/pkg/math3d"
 	"github.com/nsgo-dev/game/pkg/render3d"
 	"github.com/nsgo-dev/game/pkg/scene3d"
+	"github.com/nsgo-dev/game/pkg/sceneformat"
 	"github.com/nsgo-dev/game/pkg/scenemodel"
 )
 
 // officeScene holds the office floor's scene nodes and lighting state.
 type officeScene struct {
+	// Only the near cast needs independent expression weights. Distant copies keep their neutral shape.
+	faces map[string]*scenemodel.Drawable
 	// office are the floor, room sets and office lights, shown only in office mode.
 	office []*scene3d.Node
 	// campus are the open-air backdrop, the old room sets and the campus lights, hidden in office mode.
 	campus []*scene3d.Node
 	// staff are the staff pool and their blob shadows; pose.go shows them in office mode, campus mode keeps them hidden.
-	staff []*scene3d.Node
+	staff [len(staffModels)][]staffActor
 	// lamps are the room lamps by room id.
 	lamps map[string]*scene3d.Node
 	// paint is every material of each room's model with its lit colour, so an empty room can be darkened and lit again; dark is which rooms are darkened now.
@@ -36,7 +40,12 @@ type officeScene struct {
 	cutAt    float32
 	cutReady bool
 	// ambient is the scene's own ambient intensity, which campus mode keeps.
-	ambient float32
+	ambient        float32
+	wood           []roomPaint
+	evening, upper bool
+	finish         int
+	furniture      [3]*scene3d.Node
+	plants         [2]*scene3d.Node
 	// stats reports render statistics every statsEvery when KAJI_STUDIO_STATS=1.
 	stats    bool
 	reported time.Time
@@ -57,7 +66,7 @@ func (p roomPaint) glows() bool { return p.m.Unlit || p.emissive != (vec{}) }
 
 const (
 	// An empty room's lamp is off. The point lamp alone barely changes a room under the ambient light and the office sun, so the room's own surfaces darken too: lit surfaces to emptyShade, and the self-lit screens and signs further, to emptyGlow, so they read as switched off.
-	emptyShade = .32
+	emptyShade = .67
 	emptyGlow  = .2
 	// officeAmbient replaces the campus ambient indoors; the warm tone comes from office_fill.
 	officeAmbient = .5
@@ -68,11 +77,13 @@ const (
 	statsEvery       = 2 * time.Second
 )
 
-// staffModels are the character models of the staff pool, staffPerModel instances each: staff_<model>_<n>, drawn with models/<model>_staff.glb, the coarse copy rig.py makes for the pool.
+type staffActor struct{ body, shade *scene3d.Node }
+
+// staffModels indexes stored looks and the scene's staff_<model>_<n> instances.
 var staffModels = [...]string{"mira", "ken", "luna", "scout", "pilot", "maker"}
 
 const (
-	// staffPerModel covers the worst case: every room but the current one (eleven) can seat the same model, since hires take scout and pilot first in nearly every busy room and a lead or a lounge bot may hash to the same model.
+	// staffPerModel is the number of instances per model in office.scene.yaml.
 	staffPerModel = 11
 	// staffShades is the first blob shadow of the staff pool; shade0..4 belong to the cast.
 	staffShades = 5
@@ -123,6 +134,28 @@ func officeShadows(b *scenemodel.Built) {
 	}
 }
 
+func (s *officeScene) validateFaces() error {
+	for _, model := range staffModels {
+		id := castModels[model]
+		if s.faces[id] == nil {
+			return fmt.Errorf("studio: missing expression mesh for %s", model)
+		}
+		if got := s.faces[id].MorphTargetNames(); !slices.Equal(got, []string{"Blink", "Speak", "Smile", "Concern", "Glance"}) {
+			return fmt.Errorf("studio: invalid expression targets for %s: %v", model, got)
+		}
+	}
+	return nil
+}
+
+// The importer verifies the target order once. Passing nil returns a hidden actor to the neutral shape.
+func (s *officeScene) setExpression(id string, weights []float32) {
+	if face := s.faces[id]; face != nil {
+		if err := face.SetMorphWeights(weights); err != nil {
+			panic(err)
+		}
+	}
+}
+
 // setupOffice prepares the office scene after the renderer is created.
 func (w *world) setupOffice() {
 	s := w.officeNodes()
@@ -136,7 +169,11 @@ func (w *world) officeNodes() *officeScene {
 	}
 	nodes := w.built.Objects
 	s := &officeScene{lamps: map[string]*scene3d.Node{}, paint: map[string][]roomPaint{}, dark: map[string]bool{}, ambient: w.built.Environment.Ambient.Intensity}
+	s.faces = make(map[string]*scenemodel.Drawable)
 	for _, d := range w.built.Drawables {
+		if d.Node.Name == "expressionFace" && !strings.HasPrefix(d.Object, "staff_") {
+			s.faces[d.Object] = d
+		}
 		if id, ok := officeRoom(d.Object); ok && id != "floor" {
 			for i := range d.Parts {
 				m := &d.Parts[i].Material
@@ -145,11 +182,24 @@ func (w *world) officeNodes() *officeScene {
 		}
 	}
 	s.walls = cutWalls(w.built)
+	floor := nodes["office_floor"]
+	for i, id := range []string{"atriumCafe", "atriumLibrary", "atriumGallery"} {
+		s.furniture[i] = floor.FindByName(id)
+	}
+	for i, id := range []string{"prop_floor_3", "prop_floor_4"} {
+		s.plants[i] = nodes[id]
+	}
 	s.office = append(s.office, nodes["office_sun"], nodes["office_fill"], nodes["office_floor"])
 	for _, r := range layout.Rooms {
 		s.office = append(s.office, nodes["room_"+r.ID])
 		s.lamps[r.ID] = nodes["lamp_"+r.ID]
 	}
+	officeParts(w.built, func(d *scenemodel.Drawable, i int, name string) {
+		if d.Object == "office_floor" && (name == "bark" || name == "brass" || name == "vellum" || name == "mint" || name == "tile" || name == "pine") {
+			m := &d.Parts[i].Material
+			s.wood = append(s.wood, roomPaint{m: m, lit: m.BaseColor})
+		}
+	})
 	s.strips = map[string]*[4][]roomPaint{}
 	for id, seats := range statusStrips(w.built) {
 		s.strips[id] = &[4][]roomPaint{}
@@ -168,16 +218,80 @@ func (w *world) officeNodes() *officeScene {
 	for i := range 24 {
 		s.campus = append(s.campus, nodes[fmt.Sprint("petal", i)])
 	}
-	for _, m := range staffModels {
-		for n := range staffPerModel {
-			s.staff = append(s.staff, nodes[staffID(m, n)])
+	for k, m := range staffModels {
+		for n := range staffLimit {
+			body := nodes[staffID(m, n)]
+			if body == nil {
+				break
+			}
+			s.staff[k] = append(s.staff[k], staffActor{body, nodes[staffShadeID(k, n)]})
 		}
-	}
-	for i := range len(staffModels) * staffPerModel {
-		s.staff = append(s.staff, nodes[fmt.Sprint("shade", staffShades+i)])
 	}
 	w.scn = s
 	return s
+}
+
+// The scene has eleven copies per face. Grow only the exhausted pools, in blocks, so walking between rooms or opening a dialogue does not rebuild the renderer.
+type staffCapacity [len(staffModels)]int
+
+func (capacity staffCapacity) grow(f Floor) staffCapacity {
+	if !f.Office || f.Crews == nil {
+		return capacity
+	}
+	var count staffCapacity
+	for _, crew := range officeCrews(f) {
+		for _, face := range crewModels(crew) {
+			if face != "" {
+				count[modelIndex(face)]++
+			}
+		}
+	}
+	for k, needed := range count {
+		if needed > max(capacity[k], staffPerModel) {
+			capacity[k] = min(staffLimit, ((needed+11)/12)*12)
+		}
+	}
+	return capacity
+}
+
+func staffShadeID(k, n int) string {
+	if n < staffPerModel {
+		return fmt.Sprint("shade", staffShades+k*staffPerModel+n)
+	}
+	return fmt.Sprintf("shade_%s_%d", staffModels[k], n)
+}
+
+// Extra actors use the same mesh, visibility range and material settings as the authored instances.
+func (capacity staffCapacity) expand(doc *sceneformat.SceneDoc) error {
+	if capacity == (staffCapacity{}) {
+		return nil
+	}
+	for i := range doc.Layers {
+		layer := &doc.Layers[i]
+		if layer.Name != "staff" {
+			continue
+		}
+		templates := map[string]sceneformat.ObjectDoc{}
+		for _, obj := range layer.Objects {
+			templates[obj.ID] = obj
+		}
+		for k, size := range capacity {
+			if size <= staffPerModel {
+				continue
+			}
+			actor, ok := templates[staffID(staffModels[k], 0)]
+			shadow, hasShadow := templates[staffShadeID(k, 0)]
+			if !ok || !hasShadow {
+				return fmt.Errorf("missing office staff template for %s", staffModels[k])
+			}
+			for n := staffPerModel; n < size; n++ {
+				actor.ID, shadow.ID = staffID(staffModels[k], n), staffShadeID(k, n)
+				layer.Objects = append(layer.Objects, actor, shadow)
+			}
+		}
+		return nil
+	}
+	return fmt.Errorf("missing office staff layer")
 }
 
 // staffID is the scene object of the n-th instance of a staff model.
@@ -194,8 +308,11 @@ func (w *world) sceneMode(f Floor) {
 		for _, id := range []string{"horizon", "sunlight", "bounce"} {
 			w.built.Objects[id].SetVisible(true)
 		}
-		for _, n := range s.staff {
-			n.SetVisible(false)
+		for _, pool := range s.staff {
+			for _, actor := range pool {
+				actor.body.SetVisible(false)
+				actor.shade.SetVisible(false)
+			}
 		}
 		w.built.Environment.Ambient.Intensity = s.ambient
 		return
@@ -209,6 +326,45 @@ func (w *world) sceneMode(f Floor) {
 		s.shadeRoom(id, !lit)
 	}
 	w.built.Environment.Ambient.Intensity = officeAmbient
+	if f.Evening {
+		w.built.Environment.Ambient.Intensity *= .62
+	}
+	for i, node := range s.furniture {
+		if node != nil {
+			node.SetVisible(i == f.Furniture)
+		}
+	}
+	for _, node := range s.plants {
+		if node != nil {
+			node.SetVisible(!f.HidePlants)
+		}
+	}
+	if s.evening != f.Evening || s.upper != f.Upper || s.finish != f.Finish {
+		s.finish = f.Finish
+		s.evening, s.upper = f.Evening, f.Upper
+		for _, p := range s.wood {
+			color := p.lit
+			switch f.Finish {
+			case 1:
+				color.X *= .48
+				color.Y *= .63
+				color.Z *= .82
+			case 2:
+				color.X *= .54
+				color.Y = min(1, color.Y*1.18)
+				color.Z = min(1, color.Z*1.22)
+			}
+			if f.Upper {
+				color.X, color.Y, color.Z = color.Z, color.X, color.Y
+			}
+			if f.Evening {
+				color.X *= .44
+				color.Y *= .56
+				color.Z = min(1, color.Z*1.35)
+			}
+			p.m.BaseColor = color
+		}
+	}
 	s.pulseStrips(officeCrews(f), w.elapsed)
 	s.cutaway(w.orbit, w.elapsed)
 }
@@ -295,7 +451,7 @@ var stripMint = vec{X: .3, Y: 1, Z: .25}
 
 const stripRest = .3
 
-// pulseStrips makes the status strip on the monitor backs of whoever is typing (building and active) pulse in step with their glances at the keys, the cue the 55° camera sees above the monitors. Every other strip keeps its colour; an empty room's were darkened with the rest of the room.
+// pulseStrips pulses each active typist's light in step with their glances at the keys. Idle strips retain the room's lighting.
 func (s *officeScene) pulseStrips(crews []Crew, t float32) {
 	for _, c := range crews {
 		seats := s.strips[c.Room]
@@ -509,10 +665,10 @@ func officeParts(scene *scenemodel.Built, visit func(d *scenemodel.Drawable, par
 	}
 }
 
-// stripTop separates a monitor's status strip from its screen by height. The strip is the head.strip part of props/monitor.cad.yaml, which _pack_prop in build.py keeps as its own mesh; on a 0.72 m desk it sits at about 0.81 m, while the lowest screen centre, the tablet variant's, is at about 0.94 m.
+// stripTop separates the keyboard light (0.73 m) and monitor strips (0.81 m) from screen centres (at least 0.94 m). The prop packer preserves each strip as a separate mesh.
 const stripTop = .9
 
-// statusStrips finds each desk's status strip, the screen-coloured bar on the monitor's back, by desk room and seat.
+// statusStrips groups the screen-coloured activity lights by room and seat.
 func statusStrips(scene *scenemodel.Built) map[string]*[4][]*scenemodel.Material {
 	strips := map[string]*[4][]*scenemodel.Material{}
 	officeParts(scene, func(d *scenemodel.Drawable, part int, material string) {
@@ -526,7 +682,7 @@ func statusStrips(scene *scenemodel.Built) map[string]*[4][]*scenemodel.Material
 			return
 		}
 		seat, best := -1, float32(math.MaxFloat32)
-		// The nearest seat across the floor: a bench seats two along x and two along z.
+		// Match each strip to the nearest chair across all desk orientations.
 		for n, st := range r.Seats {
 			if d := (vec{X: at.X - r.Center[0] - st.Pos[0], Z: at.Z - r.Center[1] - st.Pos[1]}).Len(); d < best {
 				seat, best = n, d

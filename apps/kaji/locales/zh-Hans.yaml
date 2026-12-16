@@ -1440,6 +1440,168 @@ chatDropFilesHint:
   message: 图片与源码文件将自动上传并附加到当前智能体对话
 navStudio:
   message: "CEO 工作室"
+studioEndShift:
+  message: "下班"
+studioResumeShift:
+  message: "返回工位"
+studioOffDuty:
+  message: "已下班"
+studioCriteria:
+  message: "验收标准"
+studioCriteriaHint:
+  message: "怎样判断任务完成？"
+studioReturn:
+  message: "退回修改"
+studioReturned:
+  message: "已退回"
+studioFeedback:
+  message: "修改意见"
+studioFeedbackHint:
+  message: "写明哪里不符合预期和期望结果"
+studioResubmit:
+  message: "交回原团队"
+studioPrevious:
+  message: "上次交付"
+studioOperations:
+  message: "工作概况"
+studioNewTask:
+  message: "派发任务"
+studioTodayDone:
+  message: "今日验收"
+studioAwaiting:
+  message: "待验收"
+studioActiveStage:
+  message: "当前环节"
+studioSelectLead:
+  message: "为这个项目选择一名真实负责人"
+studioAllWork:
+  message: "全部任务"
+studioPracticeTag:
+  message: "演示"
+studioOpenFiles:
+  message: "交付文件"
+studioFullReport:
+  message: "展开报告"
+studioLess:
+  message: "收起"
+studioInFlight:
+  message: "执行中"
+studioOffice:
+  message: "公司总览"
+studioMap:
+  message: "楼层地图"
+studioBoard:
+  message: "项目看板"
+studioCEO:
+  message: "总裁办公室"
+studioRecruit:
+  message: "招聘员工"
+studioPersonName:
+  message: "员工姓名"
+studioSkill:
+  message: "专业技能"
+studioLook:
+  message: "形象"
+studioRecord:
+  message: "员工档案"
+studioSaveStaff:
+  message: "保存档案"
+studioManager:
+  message: "负责人"
+studioHomeSeat:
+  message: "固定工位"
+studioFullDelivery:
+  message: "跨部门交付"
+studioDeliveryNote:
+  message: "3 名员工 · 会议 → 设计 → 研发 → 测试 → 验收"
+studioHandoffs:
+  message: "交接记录"
+studioMaterials:
+  message: "地面材质"
+studioOak:
+  message: "橡木"
+studioStone:
+  message: "岩板"
+studioSea:
+  message: "海玻璃"
+studioPlanters:
+  message: "绿植"
+studioFurniture:
+  message: "中庭布置"
+studioGallery:
+  message: "展览区"
+studioLibrary:
+  message: "阅读区"
+studioCafe:
+  message: "咖啡吧"
+studioOriginal:
+  message: "角色原装"
+studioUniform:
+  message: "职业装"
+studioSavePlan:
+  message: "存入待办"
+studioPlans:
+  message: "待办任务"
+studioLoadPlan:
+  message: "继续编辑"
+studioConfirmDelete:
+  message: "确认删除"
+studioPlanConflict:
+  message: "请先保存这个部门正在编辑的任务。"
+studioPlanUnavailable:
+  message: "原项目或工作区不可用。"
+studioLookStyle:
+  message: "服装"
+studioJoin:
+  message: "入职日期"
+studioActivity:
+  message: "工作记录"
+studioFreeSeat:
+  message: "自动分配工位"
+studioNoSeats:
+  message: "工位已满"
+studioBackRoster:
+  message: "全体员工"
+studioStaff:
+  message: "员工"
+studioRunning:
+  message: "执行中"
+studioApprovals:
+  message: "待处理"
+studioIssues:
+  message: "异常"
+studioProfile:
+  message: "员工档案"
+studioDepartment:
+  message: "部门管理"
+studioProgress:
+  message: "已验收阶段"
+studioDaily:
+  message: "今日已上报费用（美元）"
+studioIdle:
+  message: "待命"
+studioInbox:
+  message: "待办"
+studioClear:
+  message: "暂无待处理事项"
+studioAll:
+  message: "全部产品"
+studioRetry:
+  message: "修改委托"
+studioRoomHistory:
+  message: "部门历史"
+studioTeam:
+  message: "团队"
+studioStyle:
+  message: "装修"
+studioDay:
+  message: "日光"
+studioNight:
+  message: "夜间"
+studioAnnex:
+  message: "楼上"
+studioGround:
+  message: "主楼层"
 studioProduct:
   message: "产品部"
 studioEngineering:

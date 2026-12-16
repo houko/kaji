@@ -185,7 +185,7 @@ func TestOfficeCloseup(t *testing.T) {
 	cam := w.camera(16.0 / 9)
 	// Seat 2 faces north across the bench, so the eye comes round in front of them.
 	seat := r.at(r.Seats[2].Pos)
-	if want := seat.Add(frame{yaw: r.Seats[2].Yaw}.turn(vec{X: .1, Y: seatedHead + .42, Z: 1.6})); cam.Pos.Sub(want).Len() > 1e-4 {
+	if want := seat.Add(frame{yaw: r.Seats[2].Yaw}.turn(vec{X: .34, Y: seatedHead + .77, Z: 1.76})); cam.Pos.Sub(want).Len() > 1e-4 {
 		t.Fatalf("seated closeup eye at %v, want %v", cam.Pos, want)
 	}
 	// The sightline from the eye to the chin passes over the monitor (top 1.14 m, 0.45 m in front of the seat), so the desk never hides the face.

@@ -211,7 +211,9 @@ func (w *world) officeCamera(aspect float32) *scene3d.Camera {
 	if !p.ready {
 		dist, focus = w.zoomDistance(), p.aim(w)
 	}
-	if aspect < 1 {
+	if w.zoomStep() == 2 && aspect > 0 {
+		dist *= max(1, 1.72/aspect)
+	} else if aspect < 1 {
 		dist += 10 * (1 - aspect)
 	}
 	flat := cos(p.pitch) * dist
@@ -221,9 +223,9 @@ func (w *world) officeCamera(aspect float32) *scene3d.Camera {
 		mix := smooth(w.closeup)
 		// The eye sits high enough in front of the desk to look over the monitor at the face and chin. Both eye and focus shift to the person's left so the face stays clear of the room panel on the right of the screen.
 		fr := frame{yaw: yaw}
-		face := fr.turn(vec{X: .1, Y: head + .42, Z: 1.6})
+		face := fr.turn(vec{X: .34, Y: head + .77, Z: 1.76})
 		eye = eye.Scale(1 - mix).Add(at.Add(face).Scale(mix))
-		focus = focus.Scale(1 - mix).Add(at.Add(fr.turn(vec{X: .3, Y: head - .05})).Scale(mix))
+		focus = focus.Scale(1 - mix).Add(at.Add(fr.turn(vec{X: .365, Y: head - .092})).Scale(mix))
 	}
 	cam := scene3d.NewPerspectiveCamera(eye, officeFOV, aspect, .3, 200)
 	cam.LookAt(focus, vec{Y: 1})
@@ -316,8 +318,8 @@ func sweep(from, d vec) vec {
 	return from.Add(d.Scale(lo))
 }
 
-// clear reports whether the player can walk the straight segment from a to b.
-func clear(a, b vec) bool {
+// legClear reports whether the player can walk the straight segment from a to b.
+func legClear(a, b vec) bool {
 	d := b.Sub(a)
 	d.Y = 0
 	n := int(d.Len()/.05) + 1
@@ -385,7 +387,7 @@ const cell = .1
 
 // roomRoute is the waypoints from one point to another inside a room, around its furniture. The first point is not included. A goal no walk reaches (a pocket behind the desks) gets no waypoints, so officeWalk heads for it with collisions and stops at the first obstacle. It searches the room's grid with 8-way A* that never cuts a blocked corner, then pulls the string through the cells in plain sight.
 func roomRoute(r *roomLayout, from, to vec) []vec {
-	if clear(from, to) {
+	if legClear(from, to) {
 		return []vec{to}
 	}
 	x0, z0 := -r.Half[0], -r.Half[1]
@@ -456,7 +458,7 @@ func (w *world) routeTo(r *roomLayout, goal vec) {
 		best := float32(math.MaxFloat32)
 		for i := range layout.Graph.Nodes {
 			n := layout.Graph.node(i)
-			if d := n.Sub(at).Len(); d < best && clear(at, n) {
+			if d := n.Sub(at).Len(); d < best && legClear(at, n) {
 				node, best = i, d
 			}
 		}
@@ -512,7 +514,7 @@ func (w *world) officeWalk(dt float32) bool {
 	moved := next.Sub(w.player).Len()
 	w.player = next
 	w.yaw = float32(math.Atan2(float64(step.X), float64(step.Z)))
-	w.gait += moved * 3.8
+	w.stride(moved, speed)
 	if moved < stride*.2 {
 		// Pressed against a wall: stop here rather than walk on the spot.
 		w.target = w.player

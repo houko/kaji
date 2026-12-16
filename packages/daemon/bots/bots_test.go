@@ -667,3 +667,111 @@ func TestPrimaryBotSetClearDeleteAndKickoffRouting(t *testing.T) {
 		t.Fatalf("SetPrimaryBot(clear): bot=%+v primaryID=%q err=%v", cleared, primaryID, err)
 	}
 }
+
+func TestStudioChargeCountsOnlySettledIncrement(t *testing.T) {
+	first := protocol.AgentSnapshot{ID: "lead", Limits: &protocol.AgentLimits{CostUsedUSD: 1.25}}
+	next := protocol.AgentSnapshot{ID: "lead", Limits: &protocol.AgentLimits{CostUsedUSD: 2.75}}
+	if got := studioCharge(first, next); got != 1.5 {
+		t.Fatalf("charged %v instead of the settled delta", got)
+	}
+	if studioCharge(next, first) != 0 || studioCharge(first, protocol.AgentSnapshot{ID: "lead"}) != 0 || studioCharge(protocol.AgentSnapshot{ID: "worker"}, next) != 0 {
+		t.Fatal("counted missing, stale or unrelated usage")
+	}
+	if got := studioCharge(protocol.AgentSnapshot{ID: "lead"}, first); got != 1.25 {
+		t.Fatalf("first charged turn = %v", got)
+	}
+}
+
+func TestStudioStaffSurvivesRestart(t *testing.T) {
+	home := t.TempDir()
+	open := func() (*Service, *store.Store) {
+		db, err := store.Open(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		service := NewService(Deps{HomeDir: home, Store: db, Config: func() protocol.DaemonConfig { return protocol.DaemonConfig{DefaultProvider: "demo"} }})
+		service.Start()
+		return service, db
+	}
+	s, db := open()
+	hire := protocol.StudioEmployee{Room: "design", Name: "Ari", Skill: "Interaction design", Look: 19}
+	original, err := s.Employ(hire)
+	if err != nil || original.ID == "" || original.Seat != 1 {
+		t.Fatal(original, err)
+	}
+	hire.Seat = 1
+	if _, err = s.Employ(hire); err == nil {
+		t.Fatal("duplicate seat")
+	}
+	s.Close()
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, db = open()
+	defer db.Close()
+	defer s.Close()
+	staff, err := s.StudioStaff()
+	if err != nil || len(staff) != 1 || staff[0] != original {
+		t.Fatal(staff, err)
+	}
+	duplicate := original
+	duplicate.ID = "other"
+	extra := protocol.StudioEmployee{ID: "first", Room: "design", Seat: 2}
+	if err := db.SaveStudioEmployees([]protocol.StudioEmployee{extra, duplicate}); err == nil {
+		t.Fatal("overbooked hiring round")
+	}
+	if after, err := s.StudioStaff(); err != nil || len(after) != 1 || after[0] != original {
+		t.Fatal("partial hire persisted", after, err)
+	}
+	manager := protocol.StudioEmployee{ID: "lead", Room: "design", Name: "Manager"}
+	if err := db.SaveStudioEmployee(manager); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeleteBot(manager.ID); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := s.StudioStaff(); err != nil || len(after) != 1 || after[0] != original {
+		t.Fatal("manager seat not released", after, err)
+	}
+	moved := original
+	moved.Room = "engineering"
+	moved.OffDuty = true
+	updated, err := s.Employ(moved)
+	if err != nil || updated.ID != original.ID || !updated.OffDuty {
+		t.Fatal(updated, err)
+	}
+	hire.Room = "design"
+	if _, err = s.Employ(hire); err != nil {
+		t.Fatalf("vacated seat still occupied: %v", err)
+	}
+}
+
+func TestStudioLeadInitialLook(t *testing.T) {
+	home := t.TempDir()
+	db, err := store.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := NewService(Deps{HomeDir: home, Store: db, Config: func() protocol.DaemonConfig { return protocol.DaemonConfig{DefaultProvider: "demo"} }})
+	s.Start()
+	defer s.Close()
+	b := protocol.Bot{ID: "first-lead", Name: "Ken"}
+	if err := s.registerLead(b, "engineering", nil); err != nil {
+		t.Fatal(err)
+	}
+	roster, err := s.StudioStaff()
+	if err != nil || len(roster) != 1 || roster[0].Look != 7 {
+		t.Fatalf("Ken preview changed on first assignment: %+v %v", roster, err)
+	}
+	roster[0].Look = 21
+	if err := db.SaveStudioEmployee(roster[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.registerLead(b, "design", roster); err != nil {
+		t.Fatal(err)
+	}
+	if staff, err := s.StudioStaff(); err != nil || len(staff) != 1 || staff[0].Look != 21 || staff[0].Room != "engineering" {
+		t.Fatal(staff, err)
+	}
+}

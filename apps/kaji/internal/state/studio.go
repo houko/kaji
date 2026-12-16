@@ -13,19 +13,35 @@ import (
 // StudioState belongs to one mounted host. A team continues on the daemon
 // when the player opens an employee's conversation or leaves the game.
 type StudioState struct {
-	app   *AppState
-	cx    *core.Scope
-	Busy  *core.Signal[bool]
-	Ready *core.Signal[bool]
+	app       *AppState
+	cx        *core.Scope
+	Busy      *core.Signal[bool]
+	Ready     *core.Signal[bool]
+	Staff     *core.Signal[[]protocol.StudioEmployee]
+	staffRead uint64
 }
 
 func NewStudio(cx *core.Scope, app *AppState) *StudioState {
-	s := &StudioState{app: app, cx: cx, Busy: core.NewSignal(cx, false), Ready: core.NewSignal(cx, false)}
+	s := &StudioState{app: app, cx: cx, Busy: core.NewSignal(cx, false), Ready: core.NewSignal(cx, false), Staff: core.NewSignalFunc(cx, []protocol.StudioEmployee(nil), slices.Equal[[]protocol.StudioEmployee])}
 	cx.Effect(func() {
 		if app.ConnStatus.Get() == "connected" {
 			cx.Untrack(s.Refresh)
 		} else {
 			s.Ready.Set(false)
+		}
+	})
+	// Reconcile staff after a team hires, including commissions from another client.
+	last := ""
+	cx.Effect(func() {
+		items := s.Items()
+		if len(items) == 0 {
+			return
+		}
+		it := items[0]
+		key := it.ID + ":" + it.Studio.Phase + ":" + it.Studio.ActiveID
+		if last != key {
+			last = key
+			cx.Untrack(s.refreshStaff)
 		}
 	})
 	return s
@@ -47,6 +63,7 @@ func (s *StudioState) Refresh() {
 		return
 	}
 	b.Refresh()
+	s.refreshStaff()
 	since := b.writes.Load()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
@@ -74,8 +91,37 @@ func (s *StudioState) Items() []protocol.BotItem {
 	return s.app.Bots.StudioItems.Get()
 }
 
-// Dispatch creates a starter bot only when the player explicitly commissions
-// that candidate. Existing employees always use their own provider settings.
+// LinkProject registers the selected folder without leaving the office or starting a team.
+func (s *StudioState) LinkProject(path string, done func(string)) {
+	cl := s.app.Client()
+	if cl == nil {
+		s.app.NotifyError(locales.DaemonNotConnected(s.cx))
+		return
+	}
+	if s.Busy.GetUntracked() || path == "" {
+		return
+	}
+	s.Busy.Set(true)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		p, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: path})
+		s.cx.Post(func() {
+			s.Busy.Set(false)
+			if cl != s.app.Client() {
+				return
+			}
+			if err != nil {
+				s.app.NotifyError(err.Error())
+				return
+			}
+			s.app.upsertProject(p)
+			done(p.ID)
+		})
+	}()
+}
+
+// Dispatch creates a starter bot only when the player explicitly commissions that candidate. Existing employees always use their own provider settings.
 func (s *StudioState) Dispatch(order protocol.StudioOrder, starter protocol.BotCreateRequest, done func(protocol.BotItem)) {
 	cl := s.app.Client()
 	if cl == nil {
@@ -123,4 +169,55 @@ func (s *StudioState) Accept(item protocol.BotItem) {
 	}
 	item.Status = protocol.BotItemClosed
 	s.app.Bots.UpsertItem(item)
+}
+
+func (s *StudioState) refreshStaff() {
+	cl := s.app.Client()
+	if cl == nil {
+		return
+	}
+	s.staffRead++
+	read := s.staffRead
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		people, err := cl.StudioStaff(ctx)
+		s.cx.Post(func() {
+			if s.app.Client() != cl || read != s.staffRead {
+				return
+			}
+			if err != nil {
+				s.app.NotifyError(err.Error())
+				return
+			}
+			s.Staff.Set(people)
+		})
+	}()
+}
+
+func (s *StudioState) Employ(person protocol.StudioEmployee, done func(protocol.StudioEmployee)) {
+	cl := s.app.Client()
+	if cl == nil || s.Busy.GetUntracked() {
+		return
+	}
+	s.Busy.Set(true)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		employee, err := cl.Employ(ctx, person)
+		s.cx.Post(func() {
+			s.Busy.Set(false)
+			if cl != s.app.Client() {
+				return
+			}
+			s.refreshStaff()
+			if err != nil {
+				s.app.NotifyError(err.Error())
+				return
+			}
+			staff := slices.DeleteFunc(slices.Clone(s.Staff.GetUntracked()), func(p protocol.StudioEmployee) bool { return p.ID == employee.ID })
+			s.Staff.Set(append(staff, employee))
+			done(employee)
+		})
+	}()
 }

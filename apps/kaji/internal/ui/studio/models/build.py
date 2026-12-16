@@ -164,31 +164,18 @@ _ROOMS = [
     ("lounge", "lounge", -14.6, -8.6, 3, "moss", "moss2"),
 ]
 
-# The service core: restrooms, the lift lobby and a server room, walled and cut away like the rest. The corridor's centre line runs 1.8 m off its north and south faces and 2.2 m off its east and west faces.
-_CORE = (-4.5, -2.5, 4.5, 2.5)
+# The desk and the project wall face a common open space for reporting.
+_CORE = (-4.45, -2.5, -1.2, -0.5)
 
 
 def _corridor_props():
-    # Plants, benches, water coolers and vending machines against the core's faces; the coffee bar runs along its south face. Each stands at most 0.55 m deep, so the corridor keeps 2.4 m or more of clear floor beside it and the centre line, the route every walk follows, stays well away; yaw turns its front toward that line.
-    x0, z0, x1, z1 = _CORE
-    props = []
-    for side in (-1, 1):
-        face = x1 if side > 0 else x0
-        xa, xb = (face, face + 0.5) if side > 0 else (face - 0.5, face)
-        yaw = math.pi / 2 if side > 0 else -math.pi / 2
-        props.append({"kind": "plant", "rect": [xa + 0.02, z0 + 0.2, xb - 0.02, z0 + 0.65], "yaw": yaw})
-        props.append({"kind": "vending" if side < 0 else "bench", "rect": [xa, -0.9 if side < 0 else -0.7, xb, 0 if side < 0 else 0.7], "yaw": yaw})
-        cx = xb - 0.4 if side < 0 else xa
-        props.append({"kind": "cooler", "rect": [cx, 1.2, cx + 0.4, 1.6], "yaw": yaw})
-        props.append({"kind": "plant", "rect": [xa + 0.02, z1 - 0.65, xb - 0.02, z1 - 0.2], "yaw": yaw})
-    # Benches and plants along the north face.
-    for x in (-3.2, 3.2):
-        props.append({"kind": "plant", "rect": [x - 0.23, z0 - 0.5, x + 0.23, z0 - 0.04], "yaw": math.pi})
-    props.append({"kind": "bench", "rect": [-1.4, z0 - 0.5, 1.4, z0], "yaw": math.pi})
-    # The coffee bar along the south face, its stools on the corridor side.
-    props.append({"kind": "bar", "rect": [-2.6, z1, 2.6, z1 + 0.55], "yaw": 0})
-    return props
-
+    return [
+        {"kind": "project", "rect": [-0.55, -2.5, 4.25, -1.95], "yaw": 0},
+        {"kind": "plant", "rect": [-4.55, 1.9, -4.1, 2.38], "yaw": 0},
+        {"kind": "plant", "rect": [4.1, 1.9, 4.55, 2.38], "yaw": 0},
+        {"kind": "bar", "rect": [-3.8, 1.95, -1.6, 2.5], "yaw": 0},
+        {"kind": "bench", "rect": [1.55, 1.95, 3.9, 2.5], "yaw": math.pi},
+    ]
 
 # The corridor graph's junction grid: the walkways along the floor's west and east edges and the corridors beside the core, crossed by the corridors behind the north row, either side of the core and along the south edge.
 _GRID_X = [-18.35, -6.7, 6.7, 18.35]
@@ -1443,37 +1430,55 @@ def vending(x, z, yaw):
     _place("vending", x, 0, z, ry=yaw)
 
 def core(x0, z0, x1, z1):
-    # The service core, cut away: 2.4 m outer walls, restrooms on the west, the lift lobby in the middle, the server room on the east.
-    box("stone", x0, 0, z0, x1, 0.01, z1)
-    t = 0.15
-    for side, (xa, za, xb, zb) in zip("nswe", ((x0, z0, x1, z0 + t), (x0, z1 - t, x1, z1), (x0, z0, x0 + t, z1), (x1 - t, z0, x1, z1))):
-        with _wall(side, 2.46):
-            box("snow", xa, 0, za, xb, 2.4, zb)
-            box("steel", xa, 2.4, za, xb, 2.46, zb)
-    # Inner walls, lower than the shell so the rooms read from above.
-    w0, w1 = x0 + 3.2, x1 - 2.7
-    for x in (w0, w1):
-        box("snow", x - 0.06, 0, z0 + t, x + 0.06, 1.9, z1 - t)
-    box("snow", x0 + t, 0, -0.06, w0, 1.9, 0.06)
-    # Two restrooms, each with three stalls and a vanity.
-    for zc, s in ((z0 + 1.2, 1), (z1 - 1.2, -1)):
-        for k in range(3):
-            xs = x0 + 0.5 + k * 0.85
-            box("shade", xs - 0.03, 0, zc - 0.55, xs + 0.03, 1.6, zc + 0.55)
-            part("snow", xs + 0.42, 0.22, zc - s * 0.25, 0.36, 0.44, 0.5, "cylinder")
-        box("vellum", w0 - 0.55, 0, zc - 0.8, w0 - 0.06, 0.85, zc + 0.8)
-        for dz in (-0.4, 0.4):
-            part("snow", w0 - 0.3, 0.88, zc + dz, 0.28, 0.06, 0.34)
-    # The lift lobby: two lifts on its north wall facing south, a bench opposite.
-    with _wall("n", 2.46, decor=True):
-        for x in (-0.9, 0.9):
-            lift_door(x + (w0 + w1) / 2 - 0.0, z0 + t)
-    box("bark", (w0 + w1) / 2 - 0.9, 0, z1 - t - 0.45, (w0 + w1) / 2 + 0.9, 0.45, z1 - t)
-    # The server room.
+    # Keep the executive desktop and decision tray inside the original footprint.
+    box("slate", x0, 0, z0, x1, 0.014, 0.5)
+    with _wall("n", 2.08):
+        box("pine", x0, 0, z0, x1, 2.05, z0 + 0.12)
+    for x in (x0, x1):
+        box("brass", x, 0, z0, x + 0.06, 2.08, z0 + 0.15)
+        box("glass", x, 0, z0 + 0.15, x + 0.05, 1.12, z1)
+    with _wall("n", 2.08, decor=True):
+        logo_letters(-2.82, 1.43, z0 + 0.14, .32, "snow")
+        for x in (x0+.12, x1-.12):
+            for k in range(4):
+                part("vellum", x+(.11*k if x < -2.82 else -.11*k), 1.025, z0+.14, .069, 2.05, .045)
+        part("lamp", (x0+x1)/2, 1.995, z0+.145, x1-x0-1.13, .023, .035)
+    chair(-2.8, -1.68, 0)
+    part("bark", -2.8, .765, -.905, 2.62, .09, .79)
+    part("brass", -2.8, .814, -.905, 2.62, .009, .79)
+    part("pine", -2.8, .82, -.905, 2.605, .013, .775)
+    part("steel", -2.8, .843, -1.02, .31, .023, .16)
+    part("steel", -2.8, .952, -1.02, .055, .22, .054)
+    part("ink", -2.8, 1.213, -1.02, .744, .411, .042)
+    part("sea", -2.8, 1.213, -1.044, .705, .371, .009)
+    for x in (-3.826, -1.774):
+        part("ink", x, 0.041, -0.901, 0.421, 0.082, 0.642)
+        part("stone", x, 0.431, -0.901, 0.449, 0.71, 0.674)
+    part("pine", -2.8, 0.475, -0.596, 1.638, 0.519, 0.045)
+    _place("plant", -3.749, 0.82, -0.826, scale=0.31)
     for k in range(3):
-        rack(w1 + 0.55 + k * 0.62, z0 + 0.6, units=4)
-    part("ink", x1 - 0.8, 0.5, z1 - 0.7, 0.8, 1.0, 0.6)
-    part("jade", x1 - 0.8, 0.85, z1 - 0.395, 0.5, 0.06, 0.01)
+        part(("ink", "snow", "moss")[k], -2.0, 0.837 + k * 0.034, -0.928, 0.431, 0.034, 0.337, ry=0.06 * k)
+    plant(-4.1, -2, 1.05)
+
+
+def project_wall(x0, z0, x1, z1):
+    with _wall("n", 2.21):
+        box("pine", x0, 0, z0, x1, 2.15, z1 - 0.09)
+        box("brass", x0, 2.15, z0, x1, 2.21, z1)
+        box("ink", x0 + 0.12, 0.34, z1 - 0.09, x1 - 0.12, 2.03, z1)
+        for i, color in enumerate(("gold", "rose", "blue", "jade")):
+            x = x0 + 0.75 + i * 1.1
+            part(color, x, 1.68, z1 + 0.02, 0.83, 0.09, 0.04)
+            for j in range(3):
+                cy = 1.35 - j * .31
+                part("steel", x, cy, z1+.016, .83, .22, .032)
+                part(color, x-.322, cy, z1+.039, .072, .014, .072, "cylinder", rx=math.pi/2)
+                part("cloud", x-.015, cy+.025, z1+.042, .4, .024, .009)
+                part("stone", x-.101, cy-.037, z1+.042, .23, .021, .009)
+    part("teal", 1.82, 0.014, 0, 4.05, 0.015, 2.66, "cylinder")
+    part("mint", 1.82, 0.023, 0, 3.9, 0.015, 2.51, "cylinder")
+
+
 
 
 def coffee_bar(x0, z0, x1, z1):
@@ -1482,8 +1487,8 @@ def coffee_bar(x0, z0, x1, z1):
     box("brass", x0 - 0.02, 1.0, z0, x1 + 0.02, 1.04, z1 + 0.03)
     part("steel", x0 + 0.6, 1.3, (z0 + z1) / 2, 0.45, 0.5, 0.34)
     for k in range(4):
-        part("snow", x0 + 1.4 + k * 0.22, 1.1, (z0 + z1) / 2, 0.1, 0.12, 0.1, "cylinder")
-    plant(x1 - 0.35, (z0 + z1) / 2, 0.6)
+        part("snow", x0 + 1.05 + k * 0.18, 1.1, (z0 + z1) / 2, 0.1, 0.12, 0.1, "cylinder")
+
 
 
 def _front(rid, hw, kind):
@@ -1542,12 +1547,49 @@ def _front_pieces(rid):
         beanbag(-1.2, 2.12, "rose")
 
 
+@contextmanager
+def furnishing(name):
+    global _into
+    node = group(0, 0, 0)
+    node["id"] = name
+    outer, _into = _into, node
+    try:
+        yield
+    finally:
+        _into = outer
+
+
+def _atrium(x0, z0, x1, z1):
+    # Keep all three options within the same footprint so changing a furnishing cannot block an existing route.
+    with furnishing("atriumCafe"):
+        coffee_bar(x0, z0, x1, z1)
+    with furnishing("atriumLibrary"):
+        box("bark", x0, 0, z0, x1, 1.3, z0 + 0.08)
+        for x in (x0, x1 - 0.07):
+            box("bark", x, 0, z0, x + 0.07, 1.3, z1)
+        for y in (0.05, 0.45, 0.85, 1.25):
+            box("bark", x0, y, z0, x1, y + 0.05, z1)
+            if y < 1:
+                for i in range(15):
+                    x = x0 + 0.1 + i * 0.133
+                    box(("jade", "gold", "coral", "vellum", "blue")[i % 5], x, y + 0.05, z0 + 0.15, x + 0.12, y + 0.3 + 0.03 * (i % 3), z1 - 0.03)
+    with furnishing("atriumGallery"):
+        for k, color in enumerate(("rose", "gold", "teal")):
+            x, z = x0 + 0.4 + k * 0.7, (z0 + z1) / 2
+            part("vellum", x, 0.39, z, 0.46, 0.78, 0.46, "cylinder")
+            part("brass", x, 0.8, z, 0.5, 0.04, 0.5, "cylinder")
+            for n in range(5):
+                part(color, x, 0.89 + 0.135 * n, z, 0.4 - n * 0.044, 0.15, 0.32, ry=0.57 * n)
+
+
 def _corridor_props_model():
     core(*LAYOUT["core"]["min"], *LAYOUT["core"]["max"])
     for p in LAYOUT["props"]:
         (x0, z0), (x1, z1) = p["min"], p["max"]
         x, z, yaw = (x0 + x1) / 2, (z0 + z1) / 2, p["yaw"]
-        if p["kind"] == "plant":
+        if p["kind"] == "project":
+            project_wall(x0, z0, x1, z1)
+        elif p["kind"] == "plant":
             plant(x, z, 0.95)
         elif p["kind"] == "bench":
             bench(x, z, yaw, length=max(x1 - x0, z1 - z0))
@@ -1556,7 +1598,9 @@ def _corridor_props_model():
         elif p["kind"] == "vending":
             vending(x, z, yaw)
         elif p["kind"] == "bar":
-            coffee_bar(x0, z0, x1, z1)
+            _atrium(x0, z0, x1, z1)
+
+
 
 
 def _office_floor():

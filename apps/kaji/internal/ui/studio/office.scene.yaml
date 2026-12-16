@@ -85,19 +85,11 @@ layers:
         visible: false
         model: models/office_floor.glb
         children:
-          - {id: prop_floor_0, model: models/prop_rack.glb, x: 2.35, posZ: -1.9}
-          - {id: prop_floor_1, model: models/prop_rack.glb, x: 2.97, posZ: -1.9}
-          - {id: prop_floor_2, model: models/prop_rack.glb, x: 3.59, posZ: -1.9}
-          - {id: prop_floor_3, model: models/prop_plant.glb, x: -4.75, posZ: -2.075, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
-          - {id: prop_floor_4, model: models/prop_vending.glb, x: -4.75, posZ: -0.45, rotY: -1.5708}
-          - {id: prop_floor_5, model: models/prop_cooler.glb, x: -4.7, posZ: 1.4}
-          - {id: prop_floor_6, model: models/prop_plant.glb, x: -4.75, posZ: 2.075, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
-          - {id: prop_floor_7, model: models/prop_plant.glb, x: 4.75, posZ: -2.075, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
-          - {id: prop_floor_8, model: models/prop_cooler.glb, x: 4.7, posZ: 1.4}
-          - {id: prop_floor_9, model: models/prop_plant.glb, x: 4.75, posZ: 2.075, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
-          - {id: prop_floor_10, model: models/prop_plant.glb, x: -3.2, posZ: -2.77, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
-          - {id: prop_floor_11, model: models/prop_plant.glb, x: 3.2, posZ: -2.77, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
-          - {id: prop_floor_12, model: models/prop_plant.glb, x: 2.25, posZ: 2.775, scaleX: 0.6, scaleY: 0.6, scaleZ: 0.6}
+          - {id: prop_floor_0, model: models/prop_chair.glb, x: -2.8, posZ: -1.68}
+          - {id: prop_floor_1, model: models/prop_plant.glb, x: -3.749, "y": 0.82, posZ: -0.826, scaleX: 0.31, scaleY: 0.31, scaleZ: 0.31}
+          - {id: prop_floor_2, model: models/prop_plant.glb, x: -4.1, posZ: -2, scaleX: 1.05, scaleY: 1.05, scaleZ: 1.05}
+          - {id: prop_floor_3, model: models/prop_plant.glb, x: -4.325, posZ: 2.14, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
+          - {id: prop_floor_4, model: models/prop_plant.glb, x: 4.325, posZ: 2.14, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
       - id: room_product
         visible: false
         model: models/office_product.glb

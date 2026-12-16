@@ -1453,6 +1453,168 @@ chatDropFilesHint:
   message: Images and source files will be uploaded to the active agent
 navStudio:
   message: "CEO Studio"
+studioEndShift:
+  message: "End shift"
+studioResumeShift:
+  message: "Return to desk"
+studioOffDuty:
+  message: "Off duty"
+studioCriteria:
+  message: "Acceptance criteria"
+studioCriteriaHint:
+  message: "What will you check at sign-off?"
+studioReturn:
+  message: "Request changes"
+studioReturned:
+  message: "Returned"
+studioFeedback:
+  message: "Revision notes"
+studioFeedbackHint:
+  message: "What should change, and how?"
+studioResubmit:
+  message: "Send to original team"
+studioPrevious:
+  message: "Previous delivery"
+studioOperations:
+  message: "Operations"
+studioNewTask:
+  message: "Assign work"
+studioTodayDone:
+  message: "Accepted today"
+studioAwaiting:
+  message: "To review"
+studioActiveStage:
+  message: "Current stage"
+studioSelectLead:
+  message: "Choose a live lead for this project"
+studioAllWork:
+  message: "All work"
+studioPracticeTag:
+  message: "Demo"
+studioOpenFiles:
+  message: "Deliverables"
+studioFullReport:
+  message: "Full report"
+studioLess:
+  message: "Collapse"
+studioInFlight:
+  message: "In progress"
+studioOffice:
+  message: "Company"
+studioMap:
+  message: "Floor map"
+studioBoard:
+  message: "Project board"
+studioCEO:
+  message: "CEO office"
+studioRecruit:
+  message: "Hire a specialist"
+studioPersonName:
+  message: "Employee name"
+studioSkill:
+  message: "Expertise"
+studioLook:
+  message: "Appearance"
+studioRecord:
+  message: "Employee file"
+studioSaveStaff:
+  message: "Save employee"
+studioManager:
+  message: "Manager"
+studioHomeSeat:
+  message: "Home seat"
+studioFullDelivery:
+  message: "Deliver across teams"
+studioDeliveryNote:
+  message: "3 specialists · Meeting → Design → Engineering → Testing → Review"
+studioHandoffs:
+  message: "Handoffs"
+studioMaterials:
+  message: "Floor finish"
+studioOak:
+  message: "Oak"
+studioStone:
+  message: "Slate"
+studioSea:
+  message: "Sea glass"
+studioPlanters:
+  message: "Planters"
+studioFurniture:
+  message: "Atrium"
+studioGallery:
+  message: "Exhibition"
+studioLibrary:
+  message: "Library"
+studioCafe:
+  message: "Coffee bar"
+studioOriginal:
+  message: "Original cast"
+studioUniform:
+  message: "Office uniforms"
+studioSavePlan:
+  message: "Save for later"
+studioPlans:
+  message: "Backlog"
+studioLoadPlan:
+  message: "Open brief"
+studioConfirmDelete:
+  message: "Confirm deletion"
+studioPlanConflict:
+  message: "Save the open brief in this department first."
+studioPlanUnavailable:
+  message: "The original project or workspace is unavailable."
+studioLookStyle:
+  message: "Outfit"
+studioJoin:
+  message: "Hired"
+studioActivity:
+  message: "Assignments"
+studioFreeSeat:
+  message: "Next open seat"
+studioNoSeats:
+  message: "All seats filled"
+studioBackRoster:
+  message: "All employees"
+studioStaff:
+  message: "Staff"
+studioRunning:
+  message: "Running"
+studioApprovals:
+  message: "Decisions"
+studioIssues:
+  message: "Blocked"
+studioProfile:
+  message: "Employee"
+studioDepartment:
+  message: "Department"
+studioProgress:
+  message: "Milestones accepted"
+studioDaily:
+  message: "Reported today (USD)"
+studioIdle:
+  message: "Available"
+studioInbox:
+  message: "Inbox"
+studioClear:
+  message: "No pending decisions"
+studioAll:
+  message: "All products"
+studioRetry:
+  message: "Revise brief"
+studioRoomHistory:
+  message: "Department history"
+studioTeam:
+  message: "Team"
+studioStyle:
+  message: "Furnishings"
+studioDay:
+  message: "Daylight"
+studioNight:
+  message: "After hours"
+studioAnnex:
+  message: "Upper floor"
+studioGround:
+  message: "Main floor"
 studioProduct:
   message: "Product"
 studioEngineering:

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/yldm/kaji/packages/daemon/agent"
@@ -50,16 +51,18 @@ func (s *Service) stopStudio(item protocol.BotItem, err error) {
 	_, _ = s.UpsertItem(item)
 }
 
-// StudioOrder starts exactly one team per checkout at a time. The manager
-// chooses roles and assignments, never the provider, directory or permissions.
+// StudioOrder starts one team per checkout. The manager chooses roles and assignments, never the provider, directory or permissions.
 func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (protocol.BotItem, error) {
 	var empty protocol.BotItem
 	req.Brief = strings.TrimSpace(req.Brief)
+	req.Criteria = strings.TrimSpace(req.Criteria)
+	revising := req.Feedback != ""
+	req.Feedback = strings.TrimSpace(req.Feedback)
 	if !s.botsEnabled() || s.deps.Agents == nil || s.deps.CreateWorkspace == nil {
 		return empty, errors.New("Bots unavailable")
 	}
-	if studios[req.Room] == "" || req.Brief == "" || req.Seats < 1 || req.Seats > 3 {
-		return empty, errors.New("expected a studio, a brief and 1–3 seats")
+	if revising && (req.Feedback == "" || req.ContinueFrom == "") {
+		return empty, errors.New("a revision requires feedback and a pending delivery")
 	}
 	s.mu.Lock()
 	select {
@@ -78,12 +81,49 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 	}()
 	s.studioMu.Lock()
 	defer s.studioMu.Unlock()
+	var prior protocol.BotItem
+	if req.ContinueFrom != "" {
+		it, ok, err := s.deps.Store.GetBotItem(req.ContinueFrom)
+		if err != nil {
+			return empty, err
+		}
+		if !ok || it.Studio == nil || it.Status == protocol.BotItemInProgress || it.Studio.Phase == "returned" {
+			return empty, errors.New("previous assignment unavailable")
+		}
+		prior = it
+		if revising {
+			m := it.Studio
+			if it.BotID != req.BotID || m.Phase != "review" || it.Status != protocol.BotItemNeedsYou {
+				return empty, errors.New("delivery is no longer awaiting this team's review")
+			}
+			req.Room, req.ProjectID, req.Delivery, req.Seats = m.Room, m.ProjectID, m.Delivery, m.Seats
+			req.Brief, req.Criteria = it.Title, m.Criteria
+		}
+		if it.Studio.ProjectID != req.ProjectID {
+			return empty, errors.New("previous assignment unavailable")
+		}
+	}
+	if req.Delivery && (req.Room != "product" || req.Seats != 3) {
+		return empty, errors.New("delivery requires product and three specialist seats")
+	}
+	if studios[req.Room] == "" || req.Brief == "" || req.Seats < 1 || req.Seats > 3 {
+		return empty, errors.New("expected a studio, a brief and 1–3 seats")
+	}
 	b, err := s.GetBot(req.BotID)
 	if err != nil {
 		return empty, err
 	}
 	if b.Paused {
 		return empty, errors.New("resume the bot before assigning work")
+	}
+	staff, err := s.StudioStaff()
+	if err != nil {
+		return empty, err
+	}
+	for _, p := range staff {
+		if p.ID == b.ID && p.OffDuty {
+			return empty, errors.New("manager is off duty")
+		}
 	}
 	memory, err := ReadMemorySnapshot(b.ID, b.Dir)
 	if err != nil {
@@ -92,6 +132,11 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 	active, err := s.ListItems(protocol.BotItemListRequest{Status: protocol.BotItemInProgress})
 	if err != nil {
 		return empty, err
+	}
+	for _, it := range active {
+		if it.Studio != nil && it.BotID == b.ID {
+			return empty, errors.New("manager is already on assignment")
+		}
 	}
 	checkBusy := func(cwd string) error {
 		for _, other := range active {
@@ -111,13 +156,7 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 	var ws protocol.Workspace
 	previous := ""
 	if req.ContinueFrom != "" {
-		prior, ok, err := s.deps.Store.GetBotItem(req.ContinueFrom)
-		if err != nil {
-			return empty, err
-		}
-		if !ok || prior.Studio == nil || prior.Studio.ProjectID != req.ProjectID || prior.Status == protocol.BotItemInProgress {
-			return empty, errors.New("previous assignment unavailable")
-		}
+		var ok bool
 		ws, ok, err = s.deps.Store.GetWorkspace(prior.WorkspaceID)
 		if err != nil {
 			return empty, err
@@ -164,8 +203,11 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 		}
 		ws = created.Workspace
 	}
+	if err := s.registerLead(b, req.Room, staff); err != nil {
+		return empty, err
+	}
 	item := protocol.BotItem{ID: "studio-" + uuid.NewString(), BotID: b.ID, WorkspaceID: ws.ID, Title: req.Brief, Status: protocol.BotItemInProgress, Source: "studio",
-		Studio: &protocol.StudioMission{Room: req.Room, ProjectID: req.ProjectID, Previous: req.ContinueFrom, Lead: b.Name, Provider: b.Provider, Seats: req.Seats, Phase: "planning"}}
+		Studio: &protocol.StudioMission{Delivery: req.Delivery, Room: req.Room, ProjectID: req.ProjectID, Previous: req.ContinueFrom, Criteria: req.Criteria, Feedback: req.Feedback, Lead: b.Name, Provider: b.Provider, Seats: req.Seats, Phase: "planning"}}
 	run := studioRun{s: s, ws: ws, bot: b, item: item}
 	lead, err := run.create(b.Name, "", BuildBotSystemPrompt(b, memory))
 	if err != nil {
@@ -173,7 +215,22 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 	}
 	run.item.AgentID = lead.ID
 	run.item.Studio.ActiveID = lead.ID
-	saved, err := s.UpsertItem(run.item)
+	var saved protocol.BotItem
+	if revising {
+		run.item.AssigneeType, run.item.AssigneeID = "bot", b.ID
+		prior, saved, err = s.deps.Store.SaveStudioRevision(prior, run.item)
+		if err == nil {
+			if s.deps.OnItemChanged != nil {
+				s.deps.OnItemChanged(prior)
+				s.deps.OnItemChanged(saved)
+			}
+			if refreshed, err := s.GetBot(b.ID); err == nil {
+				s.emitBot(&refreshed, refreshed.ID, false)
+			}
+		}
+	} else {
+		saved, err = s.UpsertItem(run.item)
+	}
 	if err != nil {
 		return empty, err
 	}
@@ -243,6 +300,8 @@ func (r *studioRun) save() error {
 	}
 	snapshot := *r.item.Studio
 	snapshot.Hires = slices.Clone(snapshot.Hires)
+	snapshot.Charges = slices.Clone(snapshot.Charges)
+	snapshot.Steps = slices.Clone(snapshot.Steps)
 	current, ok, err := r.s.deps.Store.GetBotItem(r.item.ID)
 	if err != nil {
 		return err
@@ -292,6 +351,12 @@ func (r *studioRun) turn(id, prompt string) (string, error) {
 	case <-r.s.stopCh:
 		return "", errors.New("studio closed")
 	case ev := <-finished:
+		if cost := studioCharge(before, ev.Agent); cost > 0 {
+			r.item.Studio.Charges = append(r.item.Studio.Charges, protocol.StudioCharge{At: time.Now().UTC(), USD: cost})
+			if err := r.save(); err != nil {
+				return "", err
+			}
+		}
 		if ev.Canceled {
 			return "", errors.New("assignment canceled")
 		}
@@ -304,6 +369,17 @@ func (r *studioRun) turn(id, prompt string) (string, error) {
 		}
 		return reply, nil
 	}
+}
+
+func studioCharge(before, after protocol.AgentSnapshot) float64 {
+	if after.Limits == nil || before.ID != after.ID {
+		return 0
+	}
+	cost := after.Limits.CostUsedUSD
+	if before.Limits != nil {
+		cost -= before.Limits.CostUsedUSD
+	}
+	return max(0, cost)
 }
 
 func studioPlan(text string, seats int) ([]protocol.StudioHire, error) {
@@ -329,6 +405,15 @@ func (r *studioRun) execute(previous string) error {
 	if previous != "" {
 		brief += "\nPrior milestone:\n" + previous
 	}
+	if mission.Criteria != "" {
+		brief += "\nCEO acceptance criteria: " + mission.Criteria + "\nCheck each criterion against the actual result. Include evidence for each check and identify anything unverified."
+	}
+	if mission.Feedback != "" {
+		brief += "\nCEO revision: " + mission.Feedback + "\nAddress the feedback on the existing checkout, preserve prior work and report what changed."
+	}
+	if mission.Delivery {
+		return r.deliver(brief)
+	}
 	plan, err := r.turn(r.item.AgentID, fmt.Sprintf("[Studio plan %s %d]\n%s\nAs team lead, hire 1 to %d specialists. Choose their roles and specific tasks. They work sequentially on the same checkout. Do not run tools, edit files or spawn agents yourself. Reply ONLY with a JSON array of objects with string fields role and task, in the CEO's language.", mission.Room, mission.Seats, brief, mission.Seats))
 	if err != nil {
 		return err
@@ -337,13 +422,16 @@ func (r *studioRun) execute(previous string) error {
 	if err != nil {
 		return err
 	}
+	if err := r.staffTeam(); err != nil {
+		return err
+	}
 	var reports strings.Builder
 	for i := range mission.Hires {
 		h := &mission.Hires[i]
 		if err := r.available(); err != nil {
 			return err
 		}
-		child, err := r.create(h.Role, r.item.AgentID, "You are a specialist reporting to "+r.bot.Name+". Stay within your assignment. Do not delegate or deploy.")
+		child, err := r.specialist(*h)
 		if err != nil {
 			return err
 		}
@@ -358,16 +446,92 @@ func (r *studioRun) execute(previous string) error {
 		}
 		fmt.Fprintf(&reports, "%s: %s\n", h.Role, h.Report)
 	}
+	return r.review(brief, reports.String())
+}
+
+func (r *studioRun) specialist(h protocol.StudioHire) (protocol.AgentSnapshot, error) {
+	return r.create(h.Name, r.item.AgentID, fmt.Sprintf("You are %q, a specialist in %q reporting to %q. Use this expertise for your assigned role. Stay within your assignment. Do not delegate or deploy.", h.Name, h.Skill, r.bot.Name))
+}
+
+func (r *studioRun) review(brief, reports string) error {
+	mission := r.item.Studio
 	mission.Phase, mission.ActiveID = "reviewing", r.item.AgentID
 	if err := r.save(); err != nil {
 		return err
 	}
-	report, err := r.turn(r.item.AgentID, "[Studio review]\n"+brief+"\nYour employees reported:\n"+reports.String()+"\nReview their work. Summarize delivered files, tests, blockers and next steps for the CEO. Do not hire, merge or deploy.")
+	report, err := r.turn(r.item.AgentID, "[Studio review]\n"+brief+"\nYour employees reported:\n"+reports+"\nReview their work. Summarize delivered files, tests, blockers and next steps for the CEO. Do not hire, merge or deploy.")
 	if err != nil {
 		return err
+	}
+	if strings.TrimSpace(report) == "" {
+		return errors.New("the team lead submitted an empty delivery report")
 	}
 	mission.Phase, mission.ActiveID = "review", ""
 	r.item.Status = protocol.BotItemNeedsYou
 	r.item.Summary = report
 	return r.save()
+}
+
+// deliver holds one checkout lease through the entire job. Participants reuse their meeting conversations when carrying out their own stage.
+func (r *studioRun) deliver(brief string) error {
+	m := r.item.Studio
+	m.Hires = []protocol.StudioHire{
+		{Department: "design", Role: "Designer", Task: studios["design"]},
+		{Department: "engineering", Role: "Engineer", Task: studios["engineering"]},
+		{Department: "launch", Role: "Tester", Task: studios["launch"]},
+	}
+	if err := r.staffTeam(); err != nil {
+		return err
+	}
+	for i := range m.Hires {
+		h := &m.Hires[i]
+		if err := r.available(); err != nil {
+			return err
+		}
+		a, err := r.specialist(*h)
+		if err != nil {
+			return err
+		}
+		h.AgentID = a.ID
+	}
+	var notes strings.Builder
+	step := func(room, agentID, role, instruction string) (string, error) {
+		m.ActiveID = agentID
+		m.Steps = append(m.Steps, protocol.StudioStep{Room: room, AgentID: agentID})
+		if err := r.save(); err != nil {
+			return "", err
+		}
+		prompt := "[Studio work " + room + "]\n" + brief + "\nYour role: " + role + "\nYour assignment: " + instruction + "\nPrior decisions and deliverables:\n" + notes.String() + "\nReply in the CEO's language. Report blockers explicitly. Never publish, deploy or delegate."
+		report, err := r.turn(agentID, prompt)
+		if err != nil {
+			return "", err
+		}
+		if strings.TrimSpace(report) == "" {
+			return "", fmt.Errorf("%s returned no handoff", room)
+		}
+		m.Steps[len(m.Steps)-1].Report = report
+		fmt.Fprintf(&notes, "%s / %s: %s\n", room, role, report)
+		return report, nil
+	}
+	if _, err := step("product", r.item.AgentID, "Product lead", studios["product"]+" Open a design and engineering meeting. Do not edit files."); err != nil {
+		return err
+	}
+	for _, h := range m.Hires {
+		if _, err := step("meeting", h.AgentID, h.Role, "Discuss the brief with the other departments. Propose constraints and acceptance checks from your perspective. Do not edit files."); err != nil {
+			return err
+		}
+	}
+	if _, err := step("meeting", r.item.AgentID, "Product lead", "Resolve open questions using the proposals. Record the agreed scope, owners and test plan. Do not edit files."); err != nil {
+		return err
+	}
+	m.Phase = "building"
+	for i := range m.Hires {
+		h := &m.Hires[i]
+		report, err := step(h.Department, h.AgentID, h.Role, h.Task+" Carry out this stage now. Check the preceding deliverables in this workspace. Report concrete files, actual checks and unresolved issues.")
+		if err != nil {
+			return err
+		}
+		h.Report = report
+	}
+	return r.review(brief, notes.String())
 }

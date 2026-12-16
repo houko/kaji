@@ -23,6 +23,7 @@ import (
 var assets embed.FS
 
 type Floor struct {
+	Uniforms                                   bool
 	Room                                       string
 	Names                                      [4]string
 	Selected, Active                           int
@@ -33,11 +34,21 @@ type Floor struct {
 	// Office lays the rooms out around one hall instead of swapping a single set.
 	Office bool
 	// Crews holds every office room's people in the studio's room order when Office; nil when !Office. It is a pointer so Floor stays comparable for core.NewMemo: build a new array when anything changes and never mutate a published one.
-	Crews *[12]Crew
+	Crews             *[12]Crew
+	Board, Executive  string
+	Accepted          [4]bool
+	Product           string
+	Evening, Upper    bool
+	Finish, Furniture int
+	HidePlants        bool
 }
 
 // Crew is who sits in one office room and what they are doing.
 type Crew struct {
+	Reporting   bool // The lead presenting the oldest outstanding sign-off at the executive desk.
+	Job         string
+	Looks       [4]int    // One-based wardrobe number. Zero uses the legacy identity.
+	Employees   [4]string // Stable roster identity, independent of per-assignment conversation IDs.
 	Room, Title string    // Title = rooms[i].title(cx), localized
 	Names       [4]string // 0 lead/receptionist, 1..3 hires; lounge: up to 4 resting bots
 	Keys        [4]string // bot ID (lead, lounge bots) or agent ID (hires); "" = empty seat
@@ -52,6 +63,7 @@ type world struct {
 	renderer                  *scenemodel.Renderer
 	player, target            vec
 	yaw, orbit, gait, elapsed float32
+	gaitSpeed, strideMix      float32
 	walking                   bool
 	closeup, height, lift     float32
 	jumped, approached        int
@@ -68,6 +80,7 @@ type world struct {
 	// prepassFailed records that the ambient occlusion prepass failed once, so the error is logged only once.
 	prepassFailed bool
 	arrive        func(room string)
+	inspect       func(int)
 	// Office mode state, owned by officescene.go, pose.go and officeplan.go.
 	scn   *officeScene
 	crowd *crowd
@@ -144,8 +157,11 @@ var positions = [4]vec{{X: .52, Z: -1}, {X: -2.1, Z: -1.54}, {X: 2.18, Z: -1.19}
 
 // These events are separate from the non-negative character slots.
 const (
-	PickStar    = -2
-	ToggleAtlas = -3
+	PickStar     = -2
+	ToggleAtlas  = -3
+	Department   = -4
+	ProjectBoard = -5
+	CEOOffice    = -6
 )
 
 func starPosition(room string) vec {
@@ -158,6 +174,7 @@ func starPosition(room string) vec {
 func (w *world) enter(room string) {
 	w.room = room
 	w.closeup, w.height, w.lift = 0, 0, 0
+	w.gait, w.strideMix = 0, 0
 	w.player = w.doorway()
 	w.target = w.player
 	w.orbit = w.frame().yaw
@@ -187,15 +204,18 @@ func (w *world) visit(room string) {
 	w.routeTo(r, r.at(r.Inside))
 }
 
-// walkInto walks along the corridors into a room whose sign was tapped. Unlike visit it does not make the room current up front: entering it does, through arrive, exactly as walking in by hand would.
+// Door signs and the directory both select immediately. Navigation continues independently.
 func (w *world) walkInto(room string) {
-	r, ok := layoutRoom(room)
-	if !ok {
+	if _, ok := layoutRoom(room); !ok {
 		return
 	}
-	w.pending = -1
-	w.travel = false
-	w.routeTo(r, r.at(r.Inside))
+	w.visit(room)
+	if w.arrive != nil {
+		w.arrive(room)
+	}
+	if w.inspect != nil {
+		w.inspect(Department)
+	}
 }
 
 // signHit is a drawn room sign's screen rectangle.
@@ -217,7 +237,7 @@ func (w *world) arrived() {
 	w.yaw = w.frame().yaw + 2.95
 }
 
-func (w *world) setup(cx *core.Scope, dev *gpu.Device) error {
+func (w *world) setup(cx *core.Scope, dev *gpu.Device, capacity staffCapacity, uniforms bool) error {
 	data, err := assets.ReadFile("office.scene.yaml")
 	if err != nil {
 		return err
@@ -226,11 +246,27 @@ func (w *world) setup(cx *core.Scope, dev *gpu.Device) error {
 	if err != nil {
 		return err
 	}
+	if err := capacity.expand(doc); err != nil {
+		return err
+	}
+	if uniforms {
+		applyUniforms(doc)
+	}
+	w.scn = nil
+	if w.crowd != nil {
+		clear(w.crowd.rigs)
+		clear(w.crowd.posed)
+	}
 	w.built, err = scenemodel.Build(doc, scene3d.NewScene().Root(), scenemodel.NewAssets(assets))
 	if err != nil {
 		return err
 	}
 	shadeCast(w.built, w.look())
+	if uniforms {
+		if err := w.officeNodes().validateFaces(); err != nil {
+			return err
+		}
+	}
 	w.renderer, err = scenemodel.NewRenderer(cx, dev, w.built, w.rendererOptions())
 	if err != nil {
 		return err
@@ -286,6 +322,13 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 		w.visit(f.Room)
 	}
 	w.elapsed += dt
+	defer func() {
+		if w.walking {
+			w.strideMix = min(1, w.strideMix+dt*8)
+		} else {
+			w.strideMix = max(0, w.strideMix-dt*7)
+		}
+	}()
 	w.keys.Step()
 	if f.Closeup {
 		w.focus = f.Selected
@@ -298,6 +341,13 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 	}
 	if (f.Map || (!f.Menu && f.Explore)) && w.keys.JustPressed("map") {
 		talk(ToggleAtlas)
+		return
+	}
+	if f.Menu && w.office && w.travel {
+		w.walking = w.officeWalk(dt)
+		if !w.walking {
+			w.arrived()
+		}
 		return
 	}
 	if f.Menu {
@@ -368,7 +418,7 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 		stride := min(dt*speed, dist)
 		w.player = w.player.Add(delta.Scale(stride / dist))
 		w.yaw = float32(math.Atan2(float64(delta.X), float64(delta.Z)))
-		w.gait += stride * 3.8
+		w.stride(stride, speed)
 	} else if w.travel {
 		w.arrived()
 	} else if w.pending >= 0 {
@@ -500,12 +550,58 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 	if w.office {
 		for i := len(w.signs) - 1; i >= 0; i-- {
 			if s := w.signs[i]; x >= s.x0 && x <= s.x1 && y >= s.y0 && y <= s.y1 {
-				w.walkInto(s.room)
+				switch s.room {
+				case "@board":
+					if w.inspect != nil {
+						w.inspect(ProjectBoard)
+					}
+				case "@ceo":
+					if w.inspect != nil {
+						w.inspect(CEOOffice)
+					}
+				default:
+					w.walkInto(s.room)
+				}
 				return
 			}
 		}
 	}
 	cam := w.camera(width / height)
+	if f.Office && f.Crews != nil && w.inspect != nil {
+		best := float32(math.MaxFloat32)
+		room, seat := "", -1
+		for _, c := range f.Crews {
+			r, ok := layoutRoom(c.Room)
+			if !ok {
+				continue
+			}
+			names := c.Names
+			if c.Room == f.Room {
+				names = f.Names
+			}
+			for _, p := range w.livePeople(r, c, names) {
+				foot, depth, ok := cam.WorldToScreen(p.pos, width, height)
+				if !ok {
+					continue
+				}
+				head, _, visible := cam.WorldToScreen(p.pos.Add(vec{Y: tagHeight(p.standing)}), width, height)
+				reach := max(12, (foot.Y-head.Y)*.38)
+				if visible && absf(x-head.X) < reach && y >= head.Y-15 && y <= foot.Y+5 && depth < best {
+					room, seat, best = c.Room, p.seat, depth
+				}
+			}
+		}
+		if seat >= 0 {
+			if room != w.room {
+				w.visit(room)
+				if w.arrive != nil {
+					w.arrive(room)
+				}
+			}
+			w.inspect(seat)
+			return
+		}
+	}
 	if f.Star {
 		spot := starPosition(f.Room)
 		p, _, ok := cam.WorldToScreen(spot.Add(vec{Y: .9}), width, height)
@@ -563,7 +659,7 @@ func Stage(cx *core.Scope, id string, floor func() Floor, talk func(int)) core.N
 }
 
 func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive func(string)) core.Node {
-	w := &world{keys: input.NewActions(), arrive: arrive}
+	w := &world{keys: input.NewActions(), arrive: arrive, inspect: talk}
 	cx.Untrack(func() { w.office = floor().Office; w.enter(floor().Room) })
 	for _, key := range []string{"a", "d", "w", "s", "q", "e"} {
 		w.keys.Bind(key, input.Key(key))
@@ -584,6 +680,12 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	// Keep the illustrated portrait until the first drawable at this size is ready.
 	painted := core.NewSignal(cx, false)
 	samples := core.NewSignal(cx, w.sampleCount())
+	wardrobe := core.NewMemo(cx, func() bool { return floor().Uniforms })
+	var reserved staffCapacity
+	capacity := core.NewMemo(cx, func() staffCapacity {
+		reserved = reserved.grow(floor())
+		return reserved
+	})
 	// With the journal open, the software chart is static. Let the display
 	// sleep and let the loop follow the OS lifecycle across backgrounding.
 	loop := &gameloop.Loop{Rate: 60, OnDemand: true, Idle: func() bool { return chart.GetUntracked() && floor().Portrait }, Update: func(dt time.Duration) {
@@ -601,6 +703,8 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	}, OnPan: w.drag, OnRotation: w.rotate, Children: []core.Node{
 		// A gpu.View fixes its sample count when it mounts, so the view is mounted again with one sample when the device lacks 4x MSAA.
 		core.Dynamic(func(vcx *core.Scope) core.Node {
+			pool := capacity.Get()
+			uniforms := wardrobe.Get()
 			return gpu.View(vcx, gpu.ViewProps{Style: fill, TestID: id + "-gpu", DepthFormat: gpu.FormatDepth24Plus, SampleCount: samples.Get(), RetainResources: true,
 				OnResize:     func(int, int) { painted.Set(false) },
 				OnSuspend:    func() { painted.Set(false) },
@@ -616,7 +720,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 						samples.Set(w.sampleCount())
 						return
 					}
-					if err := w.setup(cx, dev); err != nil {
+					if err := w.setup(vcx, dev, pool, uniforms); err != nil {
 						fmt.Printf("Skyport renderer: %v\n", err)
 						chart.Set(true)
 						return
@@ -665,4 +769,20 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 			})
 		}},
 	}}
+}
+
+func applyUniforms(doc *sceneformat.SceneDoc) {
+	for i := range doc.Layers {
+		for j := range doc.Layers[i].Objects {
+			obj := &doc.Layers[i].Objects[j]
+			if obj.Model == "models/ceo.glb" {
+				obj.Model = "models/uniform_ceo.glb"
+			}
+			for _, m := range staffModels {
+				if obj.Model == "models/"+m+".glb" || obj.Model == "models/"+m+"_staff.glb" {
+					obj.Model = "models/uniform_" + m + ".glb"
+				}
+			}
+		}
+	}
 }
