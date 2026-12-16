@@ -201,6 +201,71 @@ func TestSeatedPose(t *testing.T) {
 	}
 }
 
+func TestOfficeMantleAndGreeting(t *testing.T) {
+	scene := buildStudio(t)
+	c := &crowd{rigs: map[*scene3d.Node]*rig{}}
+	for i, model := range staffModels {
+		for _, id := range []string{castModels[model], staffID(model, 0)} {
+			g := c.rig(scene.Objects[id])
+			g.dress(1 + i)
+			seatedPose, standingPose := seated(model, 0, 0), upright(0, 0, leadLean, 1)
+			mantle := g.joints[jMantle]
+			g.apply(standingPose)
+			original := mantle.Local.Scale
+			g.apply(seatedPose)
+			// Sample the long panel near the hem in the mantle's local frame.
+			hem := worldPoint(mantle, vec{Y: -1.1, Z: -.45}).Sub(seatedPose.pos)
+			if hem.Z < -.24 || hem.Y < 1.23 {
+				t.Errorf("%s: seated mantle covers the chair at %v", id, hem)
+			}
+			tucked := mantle.Local.Scale
+			g.apply(seatedPose.mix(standingPose, .5))
+			if mid := mantle.Local.Scale; !(tucked.Y < mid.Y && mid.Y < original.Y && tucked.Z < mid.Z && mid.Z < original.Z) {
+				t.Fatalf("%s: abrupt mantle change %v -> %v -> %v", id, tucked, mid, original)
+			}
+			g.apply(standingPose)
+			if mantle.Local.Scale != original || !mantle.Visible {
+				t.Fatalf("%s: standing mantle not restored", id)
+			}
+			g.dress(1 + i + len(staffModels))
+			g.apply(seatedPose)
+			if mantle.Visible {
+				t.Fatalf("%s: jacket acquired a mantle", id)
+			}
+		}
+	}
+}
+
+func TestOfficeReviewHand(t *testing.T) {
+	scene := buildStudio(t)
+	c := &crowd{rigs: map[*scene3d.Node]*rig{}}
+	cr := Crew{Room: "engineering", NeedsYou: true, Phase: "review"}
+	r, _ := layoutRoom(cr.Room)
+	e := errand{}
+	e.advance(r, errandCall, 60)
+	for _, model := range staffModels {
+		g := c.rig(scene.Objects[castModels[model]])
+		for k := range 30 {
+			now := float32(k) / 10
+			wave := e.stance(r, model, now, vec{})
+			st := wave
+			st.address(cr, 0, now, 0)
+			if st != wave {
+				t.Fatal("approach changed the greeting at a distance")
+			}
+			g.apply(wave)
+			if worldPoint(g.joints[jCuffR], handTip).Y < 1.6 {
+				t.Fatalf("%s: missing distant wave", model)
+			}
+			st.address(cr, 0, now, 1)
+			g.apply(st)
+			if hand := worldPoint(g.joints[jCuffR], handTip); hand.Y > 1.32 || hand.Y < .72 {
+				t.Fatalf("%s: hand at %v in a close conversation", model, hand)
+			}
+		}
+	}
+}
+
 func TestPoseOfficeTiers(t *testing.T) {
 	scene := buildStudio(t)
 	crews := fullCrews()

@@ -292,6 +292,7 @@ type stance struct {
 	yaw      float32
 	joints   [jointCount][3]float32
 	standing bool
+	tuck     float32 // 0 when upright, 1 when seated
 }
 
 func smooth(k float32) float32 { return k * k * (3 - 2*k) }
@@ -306,6 +307,7 @@ func heading(from, to vec) float32 {
 // mix blends toward another stance.
 func (s stance) mix(o stance, k float32) stance {
 	out := s
+	out.tuck += (o.tuck - s.tuck) * k
 	out.pos = s.pos.Add(o.pos.Sub(s.pos).Scale(k))
 	out.yaw = s.yaw + wrap(o.yaw-s.yaw)*k
 	for j := range s.joints {
@@ -327,6 +329,7 @@ func seated(model string, t float32, n int) stance {
 		leg, drop, arm, cuff = -1.2, -.33, -.2, -.5
 	}
 	s.pos.Y = drop
+	s.tuck = 1
 	s.joints[jLegL] = [3]float32{leg, 0, -.05}
 	s.joints[jLegR] = [3]float32{leg, 0, .05}
 	s.joints[jBootL] = [3]float32{-leg, 0, 0}
@@ -337,7 +340,7 @@ func seated(model string, t float32, n int) stance {
 	s.joints[jCuffR] = [3]float32{cuff, 0, -.09}
 	s.joints[jSashL] = [3]float32{-1.2, 0, 0}
 	s.joints[jSashR] = [3]float32{-1.2, 0, 0}
-	s.joints[jMantle] = [3]float32{.25, 0, 0}
+	s.joints[jMantle] = [3]float32{.04, 0, 0}
 	s.joints[jHead] = [3]float32{.1, .25 * sin(.4*t+float32(n)), 0}
 	return s
 }
@@ -877,6 +880,12 @@ func facialPose(cr Crew, seat int, t float32) [5]float32 {
 
 // Blend out the desk pose as the employee looks up to answer, then return to work as the camera leaves.
 func (s *stance) address(cr Crew, seat int, t, close float32) {
+	// A lead signals from across the floor, then lowers the hand to speak.
+	if seat == 0 && cr.NeedsYou && s.standing {
+		beat := smooth(math3d.Clamp((sin(3.3*t)-.1)*1.12, 0, 1))
+		s.joints[jArmR][0] += (-.15 - .13*beat - s.joints[jArmR][0]) * close
+		s.joints[jCuffR][0] += (-.66 - .52*beat - s.joints[jCuffR][0]) * close
+	}
 	pitch, yaw, roll := float32(-.25), float32(.32), float32(0)
 	switch {
 	case cr.Phase == "stopped":
@@ -902,7 +911,7 @@ func (g *rig) apply(s stance) {
 		if n != nil {
 			// Short shoulder capes and tucked sashes keep the silhouette clear of the chair.
 			if j == jMantle {
-				n.SetScale(vec{X: .87, Y: .38, Z: .68})
+				n.SetScale(vec{X: .87 - .21*s.tuck, Y: .38 - .24*s.tuck, Z: .68 - .49*s.tuck})
 			}
 			if j == jSashL || j == jSashR {
 				n.SetScale(vec{X: .86, Y: .58, Z: .82})
