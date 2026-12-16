@@ -1,0 +1,10 @@
+version: 1
+name: ash
+size: [512, 256]
+seed: 147
+roughness: 0.66
+layers:
+  - {name: fibre, pattern: perlin, period: [3, 4], octaves: 3}
+  - {pattern: perlin, period: [2, 16], octaves: 3, color: ['#cba987', '#e4c8a4', '#f4e1c5']}
+  - {pattern: ridged, period: [4, 67], octaves: 2, warp: fibre, warpAmount: 4, color: ['#fce2be', '#bf9168'], opacity: 0.2}
+  - {pattern: stripes, period: [0, 6], pow: 120, color: '#936c4a', opacity: 0.29}

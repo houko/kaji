@@ -15,6 +15,8 @@ cad chair.cad.yaml chair.glb
 cad desk.cad.yaml desk.glb
 cad meridian.cad.yaml meridian.glb
 cad meridian.cad.yaml meridian_short.glb -param width=1.44
+cad hoops.cad.yaml hoops.glb
+cad finish.cad.yaml finish.glb
 cad round_top.cad.yaml round_top.glb
 cad monitor.cad.yaml monitor.glb
 # Alternate standalone 0.52 x 0.32 display.

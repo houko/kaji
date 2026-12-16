@@ -1,15 +1,14 @@
-# Potted plant, built by build_props.sh. Origin at the floor under the pot centre like build.py's plant() at scale 1 (the scene scales it uniformly): a tapered clay pot 0.42 across up to 0.52 with a brass rim 0.46 across, and three rings of arching leaves reaching about 0.44 out and 1.2 up. The leaf template lofts 6-point lens sections along an arching midrib, offset along its normal; its numbered params are that midrib sampled at fixed fractions of its length.
+# Ceramic planter with three tiers of arched leaves. Each loft follows a midrib sampled at eight sections and carries a thin folded blade.
 version: 1
 name: plant
 materials:
-  bronze: {color: '#9b5f42', roughness: 0.72}
-  brass: {color: '#d39d5a', roughness: 0.72}
+  ceramic: {color: '#e8e3d9', roughness: 0.72}
   bark: {color: '#795365', roughness: 0.72}
   moss: {color: '#257d78', roughness: 0.72}
   leaf: {color: '#6fbd65', roughness: 0.72}
 templates:
   leaf:
-    params: {H: '0.4', R: '0.4', W: '0.07', B: '0.5', th: '0.005', f0: '0.080', y0: 'B + H * 0.1289', z0: 'R * 0.04', l0: 'hypot(R, H * 3.1111)', ny0: 'R / l0', nz0: '0 - H * 3.1111 / l0', f1: '0.120', y1: 'B + H * 0.5555', z1: 'R * 0.2', l1: 'hypot(R, H * 2.2223)', ny1: 'R / l1', nz1: '0 - H * 2.2223 / l1', f2: '0.550', y2: 'B + H * 0.8263', z2: 'R * 0.35', l2: 'hypot(R, H * 1.3891)', ny2: 'R / l2', nz2: '0 - H * 1.3891 / l2', f3: '0.950', y3: 'B + H * 0.9721', z3: 'R * 0.5', l3: 'hypot(R, H * 0.5558)', ny3: 'R / l3', nz3: '0 - H * 0.5558 / l3', f4: '1.000', y4: 'B + H * 0.9928', z4: 'R * 0.65', l4: 'hypot(R, H * 0.2774)', ny4: 'R / l4', nz4: 'H * 0.2774 / l4', f5: '0.800', y5: 'B + H * 0.8885', z5: 'R * 0.8', l5: 'hypot(R, H * 1.1107)', ny5: 'R / l5', nz5: 'H * 1.1107 / l5', f6: '0.450', y6: 'B + H * 0.6970', z6: 'R * 0.93', l6: 'hypot(R, H * 1.8328)', ny6: 'R / l6', nz6: 'H * 1.8328 / l6', f7: '0.080', y7: 'B + H * 0.5770', z7: 'R * 0.99', l7: 'hypot(R, H * 2.1661)', ny7: 'R / l7', nz7: 'H * 2.1661 / l7'}
+    params: {H: '0.4', R: '0.4', W: '0.07', B: '0.5', th: '0.002', f0: '0.080', y0: 'B + H * 0.1289', z0: 'R * 0.04', l0: 'hypot(R, H * 3.1111)', ny0: 'R / l0', nz0: '0 - H * 3.1111 / l0', f1: '0.120', y1: 'B + H * 0.5555', z1: 'R * 0.2', l1: 'hypot(R, H * 2.2223)', ny1: 'R / l1', nz1: '0 - H * 2.2223 / l1', f2: '0.550', y2: 'B + H * 0.8263', z2: 'R * 0.35', l2: 'hypot(R, H * 1.3891)', ny2: 'R / l2', nz2: '0 - H * 1.3891 / l2', f3: '0.950', y3: 'B + H * 0.9721', z3: 'R * 0.5', l3: 'hypot(R, H * 0.5558)', ny3: 'R / l3', nz3: '0 - H * 0.5558 / l3', f4: '1.000', y4: 'B + H * 0.9928', z4: 'R * 0.65', l4: 'hypot(R, H * 0.2774)', ny4: 'R / l4', nz4: 'H * 0.2774 / l4', f5: '0.800', y5: 'B + H * 0.8885', z5: 'R * 0.8', l5: 'hypot(R, H * 1.1107)', ny5: 'R / l5', nz5: 'H * 1.1107 / l5', f6: '0.450', y6: 'B + H * 0.6970', z6: 'R * 0.93', l6: 'hypot(R, H * 1.8328)', ny6: 'R / l6', nz6: 'H * 1.8328 / l6', f7: '0.080', y7: 'B + H * 0.5770', z7: 'R * 0.99', l7: 'hypot(R, H * 2.1661)', ny7: 'R / l7', nz7: 'H * 2.1661 / l7'}
     parts:
       - primitive: loft
         sections:
@@ -24,7 +23,7 @@ templates:
 
 parts:
   - name: pot
-    material: bronze
+    material: ceramic
     primitive: revolve
     segments: 20
     profile:
@@ -36,7 +35,7 @@ parts:
       - [0.182, 0.46]
       - [0, 0.46]
   - name: rim
-    material: brass
+    material: bark
     primitive: torus
     majorRadius: 0.207
     minorRadius: 0.022
@@ -53,15 +52,15 @@ parts:
   - name: low
     material: moss
     use: leaf
-    with: {B: 0.47, H: 0.22, R: 0.44, W: 0.18}
-    pattern: {kind: radial, count: 6, axis: y, rotate: true}
+    with: {B: 0.47, H: 0.47, R: 0.395, W: 0.087}
+    pattern: {kind: radial, count: 9, axis: y, rotate: true}
   - name: mid
     material: leaf
     use: leaf
-    with: {B: 0.52, H: 0.66, R: 0.38, W: 0.16}
-    pattern: {kind: radial, count: 5, axis: y, startAngle: 0.45, rotate: true}
+    with: {B: 0.52, H: 0.81, R: 0.32, W: 0.089}
+    pattern: {kind: radial, count: 7, axis: y, startAngle: 0.45, rotate: true}
   - name: crown
     material: moss
     use: leaf
-    with: {B: 0.5, H: 0.6, R: 0.26, W: 0.12}
+    with: {B: 0.49, H: 0.73, R: 0.31, W: 0.09}
     pattern: {kind: radial, count: 4, axis: y, startAngle: 1.0, rotate: true}

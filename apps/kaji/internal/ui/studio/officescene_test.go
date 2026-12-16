@@ -324,6 +324,22 @@ func TestOfficeSceneGlow(t *testing.T) {
 	}
 }
 
+func TestOfficeArchitecturalFinishes(t *testing.T) {
+	_, scene := officeSceneFixture(t)
+	seen := map[string]bool{}
+	officeParts(scene, func(d *scenemodel.Drawable, part int, material string) {
+		if d.Object == "office_floor" && (material == "limestone" || material == "ash") {
+			if d.Parts[part].Material.BaseColorTexture == nil {
+				t.Errorf("%s has no surface texture", material)
+			}
+			seen[material] = true
+		}
+	})
+	if !seen["limestone"] || !seen["ash"] {
+		t.Fatalf("missing architectural surfaces: %v", seen)
+	}
+}
+
 func TestOfficeWorkstationFinishes(t *testing.T) {
 	_, scene := officeSceneFixture(t)
 	for _, room := range layout.Rooms {

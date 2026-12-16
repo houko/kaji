@@ -1,0 +1,9 @@
+# Unit floor surfaces scaled in plan by the layout. Only one layer is packed per instance.
+version: 1
+name: finish
+materials:
+  limestone: {color: '#dbdad3', roughness: 0.84}
+  ash: {color: '#cda97e', roughness: 0.66}
+parts:
+  - {name: paving, material: limestone, primitive: box, size: [1, 0.20, 1], move: [0, -0.10, 0]}
+  - {name: parquet, material: ash, primitive: box, size: [1, 0.004, 1], move: [0, 0.002, 0]}

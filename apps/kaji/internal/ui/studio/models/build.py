@@ -382,6 +382,8 @@ palette = {
     "felt": "738783",
     "fabric": "a5b5b1",
     "weave": "95a8a2",
+    "limestone": "dbdad3",
+    "ash": "cda97e",
 }
 # The office finishes its surfaces by material, as (roughness, metallic): brushed steel and brass, glossy screens and glass, satin wood and lacquer, soft fabric. Every other material, and the whole campus, keeps the flat 0.72 it was lit for.
 _OFFICE_FINISH = {
@@ -390,7 +392,9 @@ _OFFICE_FINISH = {
     "felt": (0.91, 0),
     "fabric": (0.88, 0),
     "weave": (0.88, 0),
-    "steel": (0.4, 0.8),
+    "steel": (0.54, 0.24),
+    "limestone": (0.84, 0),
+    "ash": (0.66, 0),
     "brass": (0.35, 0.9),
     "screen": (0.1, 0),
     "screenoff": (0.08, 0),
@@ -542,7 +546,7 @@ skyport_only = "--skyport" in sys.argv
 
 def plant(x, z, scale=1):
     if _office:
-        _place("plant", x, 0, z, scale=scale)
+        _place("plant", x, 0, z, ry=(x+z)*.6, scale=(scale, scale*(.91+.115*math.sin(3*x+z)), scale))
         return
     part("bronze", x, 0.27 * scale, z, 0.42 * scale, 0.54 * scale, 0.42 * scale, "cylinder")
     part("brass", x, 0.55 * scale, z, 0.47 * scale, 0.05 * scale, 0.47 * scale, "cylinder")
@@ -683,10 +687,14 @@ def _pack_prop(src, dst, drop, only):
             "material": names.index(name),
         }
         # Project in prop space so the finish rotates with each desk. Roll the weave onto the inclined back.
-        if name in ("oak", "weave"):
+        if name in ("oak", "weave", "limestone", "ash"):
             uv = []
             for x, y, z in zip(pos[0::3], pos[1::3], pos[2::3]):
-                if name == "oak":
+                if name == "limestone":
+                    uv.extend((x * 12, z * 8))
+                elif name == "ash":
+                    uv.extend((x * 6, z * 7))
+                elif name == "oak":
                     uv.extend((0.5 + x / 1.56, 0.5 + (z + 0.0175 - y) / 0.69))
                 else:
                     uv.extend((0.5 + x / 0.428, 0.5 - (y * math.cos(0.146) - z * math.sin(0.146)) / 0.331))
@@ -695,7 +703,7 @@ def _pack_prop(src, dst, drop, only):
         packed["nodes"].append({"name": "strip" if strip else name, "mesh": len(packed["meshes"]) - 1, "translation": mid})
         packed["scenes"][0]["nodes"].append(len(packed["nodes"]) - 1)
     packed["materials"] = [_gltf_material(name) for name in names]
-    for name in ("oak", "weave"):
+    for name in ("oak", "weave", "limestone", "ash"):
         if name not in names:
             continue
         texture = root / name / (name + "_basecolor.png")
@@ -730,6 +738,18 @@ def _prop(name, source=None, drop=(), only=None):
     return _packed[name].name
 
 
+# Apply the interior finishes after matching the original CAD swatches, so the outdoor palette stays independent.
+_INTERIOR = {
+    "indigo": "425762", "steel": "718183", "brass": "b9a281", "ink": "334451",
+    "vellum": "e1c6a4", "snow": "faf7ee", "stone": "e4dfd4", "shade": "a5b6b3",
+    "gold": "e6ad66", "pine": "345d62", "teal": "437a77", "jade": "59ab99",
+    "rose": "dc958b", "plum": "ae6970", "purple": "637b86", "blue": "6b99ad",
+    "leaf": "79a57a", "moss": "417963", "lime": "c6cc83", "bark": "775c47",
+    "slate": "9aaeb1", "ice": "cce5ec", "mint": "c0d4c8", "navy": "536971",
+    "lilac": "b6a7bd", "coral": "ce8d7a", "wine": "844e4d", "red": "be6961",
+}
+
+
 def _merge_materials(path):
     # kiln export keeps each embedded model's materials apart, suffixing repeated names (steel.material.yaml.001). Every prop material is a copy of build.py's own, so fold each back into the first of its name: the office lookups in officescene.go match exact names, and fewer materials draw in fewer batches.
     doc, blob = _glb_read(path)
@@ -739,6 +759,9 @@ def _merge_materials(path):
         name = re.sub(r"(\.\d{3})+$", "", m.get("name", ""))
         if name not in index:
             index[name] = len(keep)
+            finish = _INTERIOR.get(name.removesuffix(".material.yaml"))
+            if finish:
+                m["pbrMetallicRoughness"]["baseColorFactor"] = _linear("#" + finish) + [1]
             keep.append(dict(m, name=name))
         remap.append(index[name])
     for mesh in doc.get("meshes", []):
@@ -788,6 +811,8 @@ def glass_wall(x0, z0, x1, z1, h=2.2, panes=3):
     else:
         xa, xb, za, zb = x0 - 0.04, x0 + 0.04, min(z0, z1), max(z0, z1)
     box("glass", xa, 0.08, za, xb, h - 0.06, zb)
+    for y in (.86, .945):
+        box("stone", xa-.002, y, za-.002, xb+.002, y+.024, zb+.002)
     box("steel", xa, 0, za - 0.01, xb, 0.08, zb + 0.01)
     box("steel", xa, h - 0.06, za - 0.01, xb, h, zb + 0.01)
     for k in range(panes + 1):
@@ -844,11 +869,15 @@ def _open_back(hw):
 def _open_back_parts(hw):
     box("glass", -hw + 0.02, 0.085, -2.52, hw - 0.02, 2.32, -2.48)
     box("steel", -hw, 0, -2.545, hw, 0.085, -2.455)
+    # A low oak sill and two narrow ceramic frit bands catch light without closing off the view.
+    part("vellum", 0, .14, -2.48, 2*hw, .105, .125)
+    for y in (.87, .945):
+        part("stone", 0, y, -2.453, 2*hw-.05, .022, .01)
     panes = max(2, round(2 * hw / 2))
     for k in range(panes + 1):
         x = -hw + k * 2 * hw / panes
         box("steel", x - 0.023, 0, -2.535, x + 0.023, 2.36, -2.465)
-    box("steel", -hw, 2.32, -2.535, hw, 2.36, -2.465)
+    box("stone", -hw, 2.32, -2.555, hw, 2.38, -2.445)
 
 
 def _display(g, rid, seat):
@@ -1012,7 +1041,10 @@ def board(x, y, z, w, h, kind):
             u, v = (i % 3 - 1) * w / 3, (0.5 - i // 3) * h / 2
             tilt = 0.03 * (-1) ** i
             part("snow", x + u, y + v, z + 0.01, w / 3 - 0.2, h / 2 - 0.12, 0.02, rz=tilt)
-            part(cols[i], x + u, y + v + 0.06, z + 0.025, w / 3 - 0.32, h / 4 - 0.02, 0.01, rz=tilt)
+            part(cols[i], x+u, y+v+.06, z+.025, w/3-.32, h/4-.02, .01, rz=tilt)
+            part("vellum", x+u-.123, y+v+.095, z+.033, .131, .009, .131, "cylinder", rx=math.pi/2)
+            part("snow", x+u+.093, y+v+.007, z+.036, .152, .093, .01, rz=.34)
+            part("graphite", x+u-.07, y+v-.151, z+.025, .338, .023, .009)
         return
     if kind == "screens":
         part("ink", x, y, z + 0.02, w + 0.1, h + 0.1, 0.04)
@@ -1040,7 +1072,10 @@ def board(x, y, z, w, h, kind):
             for c in range(3):
                 for k in range(4):
                     u = (c - 1) * w / 3 + (k % 2 - 0.5) * 0.36
-                    item(notes[(c + k) % 4], u, h / 2 - 0.33 - (k // 2) * 0.34, 0.3, 0.26, rz=0.06 * (-1) ** (k + c))
+                    v = h/2-.33-(k//2)*.34
+                    item(notes[(c+k)%4], u, v, .3, .26, rz=.06*(-1)**(k+c))
+                    item("felt", u-.018, v+.038, .187, .018, layer=1)
+                    item("felt", u-.05, v-.023, .119, .014, layer=1)
         else:
             for k in range(8):
                 item(notes[k % 4], -w / 2 + 0.3 + (k % 4) * 0.36, h / 2 - 0.25 - (k // 4) * 0.34, 0.28, 0.26, rz=0.06 * (-1) ** k)
@@ -1058,8 +1093,11 @@ def board(x, y, z, w, h, kind):
             item("screenoff", u, v, cw, h / 2 - 0.14)
             item(color, u - cw / 2 + 0.05 + (cw - 0.1) * frac / 2, v, (cw - 0.1) * frac, 0.12, layer=1)
     elif kind == "countdown":
-        for u in (-0.72, -0.34, 0.34, 0.72):
-            item("ink", u * w / 2.2, 0.1, 0.3, 0.42)
+        for u, strokes in zip((-.72, -.34, .34, .72), ("abcdef", "bc", "abcdg", "abcdef")):
+            item("ink", u, .1, .3, .42)
+            for segment, dx, dy in (("a",0,.155), ("b",.085,.078), ("c",.085,-.078), ("d",0,-.155), ("e",-.085,-.078), ("f",-.085,.078), ("g",0,0)):
+                if segment in strokes:
+                    item("mint", u+dx, .1+dy, .024 if dx else .156, .137 if dx else .024, layer=1)
         for v in (0.2, 0.0):
             item("ink", 0, v, 0.07, 0.07)
         item("screenoff", 0, -0.32, w - 0.4, 0.1)
@@ -1078,7 +1116,10 @@ def board(x, y, z, w, h, kind):
             u = (c - 1) * w / 3
             item(head, u, h / 2 - 0.1, w / 3 - 0.15, 0.1)
             for row in range(3 - c % 2):
-                item("vellum", u, h / 2 - 0.32 - row * 0.26, w / 3 - 0.25, 0.2)
+                v = h/2-.32-row*.26
+                item("stone", u, v, w/3-.25, .2)
+                item(head, u-.214, v, .063, .074, layer=1)
+                item("graphite", u+.022, v, .267, .031, layer=1)
 
 
 # Corner props stand in LAYOUT's back-right corner rect (2.0..2.9, -2.425..-1.75), centred near (2.45, -2.09).
@@ -1287,7 +1328,11 @@ def _meeting_room(room):
     with _wall("n", 2.4, decor=True):
         board(-1.2, 1.5, _WALL, 2.6, 1.1, "whiteboard")
         part("ink", 1.55, 1.55, _WALL + 0.02, 1.5, 0.9, 0.04)
-        part("screen", 1.55, 1.55, _WALL + 0.043, 1.4, 0.8, 0.006)
+        part("screenoff", 1.55, 1.55, _WALL+.043, 1.4, .8, .006)
+        part("screen", 1.311, 1.819, _WALL+.053, .691, .046, .008)
+        for i, height in enumerate((.112, .218, .151, .301, .344, .438)):
+            part("jade" if i < 5 else "gold", 1.046+i*.191, 1.282+height/2, _WALL+.054, .133, height, .009)
+        part("stone", 1.55, 1.262, _WALL+.056, 1.16, .02, .01)
 
 
 def _lounge_room(room):
@@ -1304,10 +1349,10 @@ def _lounge_room(room):
     for x in (-0.8, 0, 0.8):
         part("fabric", x, 0.493, -1.915, 0.769, 0.898, 0.021)
         part("graphite", x, 0.793, -1.891, 0.178, 0.022, 0.03)
-    part("steel", -0.6, 1.24, -2.25, 0.4, 0.5, 0.32)
-    part("ink", -0.6, 1.12, -2.06, 0.12, 0.06, 0.1)
+    espresso_machine(-.63, .99, -2.162)
+    part("felt", .462, 1.0, -2.12, .857, .02, .249)
     for k in range(3):
-        part("snow", 0.2 + k * 0.25, 1.05, -2.1, 0.1, 0.12, 0.1, "cylinder")
+        part("snow", 0.2 + k * 0.25, 1.07, -2.1, 0.1, 0.12, 0.1, "cylinder")
     with _wall("n", 2.32, decor=True):
         part("ice", 0, 1.825, _WALL + 0.01, 2.2, 0.55, 0.02)
         part("ice", 0, 2.1, _WALL + 0.008, 2.2, 0.016, 0.5, "cylinder", rx=math.pi / 2)
@@ -1324,8 +1369,13 @@ def _lobby_room(room):
     chair(recep["pos"][0], recep["pos"][1], recep["yaw"])
     # KAJI brand wall between the two lifts.
     with _wall("n", 2.4, decor=True):
-        part("teal", 0, 1.45, _WALL + 0.015, 3.4, 1.6, 0.03)
-        logo_letters(0, 1.45, _WALL + 0.045, 0.6, "gold")
+        part("pine", 0, 1.17, _WALL + .014, 3.4, 2.34, .035)
+        logo_letters(0, 1.51, _WALL + .048, .47, "snow")
+        for side in (-1, 1):
+            for k in range(4):
+                part("vellum", side * (1.31 + k*.106), 1.17, _WALL+.052, .064, 2.34, .055)
+        part("lamp", 0, 2.29, _WALL+.088, 2.49, .025, .052)
+        part("vellum", 0, 2.35, _WALL+.068, 3.4, .07, .16)
         for s in (-1, 1):
             lift_door(s * 2.3, _WALL + 0.01)
     sofa(-2.0, 1.4, math.pi / 2)
@@ -1405,7 +1455,7 @@ def globe(x, z):
     oval("sea", x, 0.98, z, 0.42, 0.42, 0.42)
     oval("leaf", x + 0.08, 1.05, z + 0.14, 0.18, 0.14, 0.1)
     oval("leaf", x - 0.12, 0.92, z + 0.12, 0.12, 0.16, 0.1)
-    part("brass", x, 0.98, z, 0.5, 0.5, 0.03, "cylinder", rx=math.pi / 2, rz=0.4)
+    _place("globe_hoop", x, .98, z, ry=-.42, source="hoops", only="meridian")
 
 
 def backdrop(x0, x1, z, color):
@@ -1420,16 +1470,21 @@ def ring_light(x, z):
     part("ink", x, 0.65, z, 0.04, 1.3, 0.04, "cylinder")
     for a in (0, math.tau / 3, 2 * math.tau / 3):
         part("ink", x + 0.14 * math.sin(a), 0.1, z + 0.14 * math.cos(a), 0.03, 0.22, 0.03, rx=0.6 * math.cos(a), rz=-0.6 * math.sin(a))
-    part("lamp", x, 1.45, z, 0.46, 0.46, 0.04, "cylinder", rx=math.pi / 2)
-    part("ink", x, 1.45, z - 0.01, 0.3, 0.3, 0.05, "cylinder", rx=math.pi / 2)
+    _place("diffuser", x, 1.45, z, source="hoops", only="diffuser")
+    part("graphite", x, 1.346, z, .019, .196, .019)
+    part("ink", x, 1.45, z, .085, .147, .02)
+    part("tint", x, 1.45, z+.012, .074, .124, .006)
 
 
 def camera_tripod(x, z, yaw):
     g = group(x, 0, z, ry=yaw)
     for a in (0, math.tau / 3, 2 * math.tau / 3):
         part("ink", 0.16 * math.sin(a), 0.5, 0.16 * math.cos(a), 0.03, 1.0, 0.03, rx=0.3 * math.cos(a), rz=-0.3 * math.sin(a), parent=g)
-    part("ink", 0, 1.07, 0, 0.22, 0.15, 0.3, parent=g)
-    part("steel", 0, 1.07, 0.19, 0.1, 0.1, 0.1, "cylinder", rx=math.pi / 2, parent=g)
+    part("graphite", 0, 1.07, 0, .246, .158, .163, parent=g)
+    part("ink", 0, 1.07, .114, .141, .134, .141, "cylinder", rx=math.pi/2, parent=g)
+    part("ink", .06, 1.17, 0, .071, .041, .077, parent=g)
+    part("screen", 0, 1.07, -.086, .175, .094, .008, parent=g)
+    part("pine", 0, 1.07, .19, .102, .017, .102, "cylinder", rx=math.pi/2, parent=g)
 
 
 def cooler(x, z):
@@ -1439,6 +1494,9 @@ def cooler(x, z):
 
 def printer(x, z):
     box("steel", x - 0.4, 0, z - 0.25, x + 0.4, 0.6, z + 0.25)
+    for row in range(3):
+        part("stone", x, .136+row*.178, z+.25, .745, .163, .026)
+        part("felt", x, .172+row*.178, z+.27, .185, .022, .014)
     box("snow", x - 0.32, 0.6, z - 0.22, x + 0.32, 0.88, z + 0.2)
     box("ink", x - 0.25, 0.8, z + 0.2, x + 0.25, 0.83, z + 0.24)
     box("snow", x - 0.18, 0.885, z - 0.15, x + 0.18, 0.895, z + 0.1)
@@ -1450,7 +1508,8 @@ def tool_cart(x, z):
         box("red", x - 0.42, y - 0.03, z - 0.27, x + 0.42, y + 0.03, z + 0.27)
     for sx in (-1, 1):
         for sz in (-1, 1):
-            part("steel", x + sx * 0.4, 0.45, z + sz * 0.25, 0.03, 0.9, 0.03)
+            part("steel", x+sx*.4, .47, z+sz*.25, .03, .818, .03)
+            part("graphite", x+sx*.4, .055, z+sz*.25, .11, .056, .11, "cylinder", rx=math.pi/2)
     part("steel", x - 0.15, 0.95, z, 0.3, 0.08, 0.12)
     part("gold", x + 0.2, 0.93, z + 0.05, 0.08, 0.06, 0.2)
     part("ink", x, 0.58, z + 0.05, 0.6, 0.12, 0.3)
@@ -1478,7 +1537,7 @@ def lockers(x0, x1, z, h=1.5):
 def safe(x, z):
     part("ink", x, 0.38, z, 0.46, 0.76, 0.46)
     part("steel", x, 0.4, z + 0.235, 0.36, 0.6, 0.01)
-    part("brass", x + 0.06, 0.45, z + 0.25, 0.12, 0.12, 0.03, "cylinder", rx=math.pi / 2)
+    part("brass", x + 0.06, 0.45, z + 0.25, 0.12, 0.03, 0.12, "cylinder", rx=math.pi / 2)
     part("brass", x - 0.1, 0.45, z + 0.25, 0.03, 0.14, 0.03)
 
 
@@ -1503,7 +1562,15 @@ def arcade(x, z, yaw):
     g = group(x, 0, z, ry=yaw)
     part("purple", 0, 0.8, 0, 0.6, 1.6, 0.55, parent=g)
     part("ink", 0, 1.22, 0.28, 0.5, 0.42, 0.02, parent=g)
-    part("screen", 0, 1.22, 0.295, 0.44, 0.36, 0.006, parent=g)
+    part("screenoff", 0, 1.22, .295, .44, .36, .006, parent=g)
+    for i in range(9):
+        part(("jade","gold","rose")[i%3], .093*(i%3-1), 1.354-.038*(i//3), .302, .084, .027, .006, parent=g)
+    part("screen", -.055, 1.096, .302, .103, .016, .008, parent=g)
+    oval("lamp", .024, 1.172, .302, .024, .024, .008, parent=g)
+    part("graphite", 0, .485, .278, .339, .47, .016, parent=g)
+    part("brass", .09, .634, .292, .068, .027, .016, parent=g)
+    for side in (-1, 1):
+        part("vellum", side*.292, .799, .281, .018, 1.561, .024, parent=g)
     part("purple", 0, 0.92, 0.33, 0.6, 0.08, 0.2, rx=-0.3, parent=g)
     part("red", -0.12, 0.98, 0.37, 0.05, 0.08, 0.05, "cylinder", parent=g)
     for k in range(2):
@@ -1543,7 +1610,11 @@ def core(x0, z0, x1, z1):
         box("brass", x, 0, z0, x + 0.06, 2.08, z0 + 0.15)
         box("glass", x, 0, z0 + 0.15, x + 0.05, 1.12, z1)
     with _wall("n", 2.08, decor=True):
-        logo_letters(-2.82, 1.43, z0 + 0.14, 0.38, "gold")
+        logo_letters(-2.82, 1.43, z0 + 0.14, .32, "snow")
+        for x in (x0+.12, x1-.12):
+            for k in range(4):
+                part("vellum", x+(.11*k if x < -2.82 else -.11*k), 1.025, z0+.14, .069, 2.05, .045)
+        part("lamp", (x0+x1)/2, 1.995, z0+.145, x1-x0-1.13, .023, .035)
     chair(-2.8, -1.68, 0)
     _work_surface(-2.8, -0.905, 0.82, 2.62, 0.79)
     for x in (-3.826, -1.774):
@@ -1571,7 +1642,15 @@ def facilities(x0, z0, x1, z1, servers):
     for z in (-1.5, 0, 1.5):
         part("snow", x1 - 0.34, 0.85, z, 0.42, 0.1, 0.52)
     box("steel", x0, 0, z1 - 0.08, x1, 1.45, z1)
-    box("snow", x0, 1.48, z0, x1, 1.58, z1)
+    # An opaque, ribbed canopy keeps the stalls out of view even from a vertical camera.
+    box("stone", x0, 1.48, z0, x1, 1.58, z1)
+    for i in range(8):
+        x = x0 + (x1-x0)*(i+.5)/8
+        part("vellum", x, 1.597, (z0+z1)/2, (x1-x0)/8-.021, .034, z1-z0-.09)
+    for z in (z0+.57, z1-.57):
+        part("felt", (x0+x1)/2, 1.633, z, x1-x0-.3, .044, .44)
+        for side in (-1,1):
+            _place("plant", (x0+x1)/2+side*.44, 1.655, z, scale=.39)
 
 
 def project_wall(x0, z0, x1, z1):
@@ -1583,19 +1662,43 @@ def project_wall(x0, z0, x1, z1):
             x = x0 + 0.75 + i * 1.1
             part(color, x, 1.68, z1 + 0.02, 0.83, 0.09, 0.04)
             for j in range(3):
-                part("steel", x, 1.35 - j * 0.31, z1 + 0.02, 0.83, 0.18, 0.04)
+                cy = 1.35 - j * .31
+                part("steel", x, cy, z1+.016, .83, .22, .032)
+                part(color, x-.322, cy, z1+.039, .072, .014, .072, "cylinder", rx=math.pi/2)
+                part("cloud", x-.015, cy+.025, z1+.042, .4, .024, .009)
+                part("fabric", x-.101, cy-.037, z1+.042, .23, .021, .009)
     part("teal", 1.82, 0.014, 0, 4.05, 0.015, 2.66, "cylinder")
     part("mint", 1.82, 0.023, 0, 3.9, 0.015, 2.51, "cylinder")
+
+
+def espresso_machine(x, y, z):
+    g = group(x, y, z)
+    part("graphite", 0, .238, -.072, .395, .468, .2, parent=g)
+    part("steel", 0, .037, .024, .39, .066, .36, parent=g)
+    part("felt", 0, .071, .123, .307, .009, .131, parent=g)
+    part("stone", 0, .373, .034, .409, .181, .307, parent=g)
+    part("graphite", 0, .249, .115, .125, .078, .105, parent=g)
+    part("ink", 0, .376, .192, .198, .079, .012, parent=g)
+    for side in (-1, 1):
+        part("lamp", side*.055, .378, .2, .044, .015, .005, parent=g)
+        part("steel", side*.149, .375, .199, .056, .021, .056, "cylinder", rx=math.pi/2, parent=g)
+    part("snow", 0, .129, .108, .106, .107, .106, "cylinder", parent=g)
+    part("roast", 0, .183, .108, .085, .004, .085, "cylinder", parent=g)
+    part("snow", .061, .138, .108, .034, .042, .016, parent=g)
 
 
 def coffee_bar(x0, z0, x1, z1):
     # A coffee bar along the core's south face, its counter toward the corridor.
     box("stone", x0, 0, z0, x1, 1.005, z1)
     oak_top((x0 + x1) / 2, 1.04, (z0 + z1) / 2, x1 - x0, z1 - z0)
-    part("steel", x0 + 0.6, 1.3, (z0 + z1) / 2, 0.45, 0.5, 0.34)
+    espresso_machine(x0+.55, 1.04, (z0+z1)/2)
+    for i in range(3):
+        x = x0 + (i+.5)*(x1-x0)/3
+        part("fabric", x, .512, z1+.008, (x1-x0)/3-.025, .893, .022)
+        part("graphite", x, .858, z1+.035, .152, .016, .04)
     for k in range(4):
-        part("snow", x0 + 1.4 + k * 0.22, 1.1, (z0 + z1) / 2, 0.1, 0.12, 0.1, "cylinder")
-    plant(x1 - 0.35, (z0 + z1) / 2, 0.6)
+        part("snow", x0 + 1.09 + k * 0.17, 1.1, (z0 + z1) / 2, 0.1, 0.12, 0.1, "cylinder")
+    _place("plant", x1-.25, 1.04, (z0+z1)/2, scale=.36)
 
 
 def _front(rid, hw, kind):
@@ -1624,8 +1727,8 @@ def _front_pieces(rid):
     elif rid == "engineering":
         beanbag(-2.2, 1.82, "jade")
         beanbag(-1.3, 2.0, "gold")
-        part("gold", -1.75, 0.06, 2.12, 0.14, 0.12, 0.16)
-        oval("gold", -1.75, 0.16, 2.14, 0.12, 0.12, 0.12)
+        round_table(-1.76, 2.18, .192, .423)
+        part("felt", -1.76, .438, 2.18, .166, .028, .207, ry=.221)
     elif rid == "launch":
         crates(-2.2, 1.85)
         bell(-1.0, 2.0)
@@ -1721,22 +1824,18 @@ def _office_floor():
     ring_x = min(abs(r["center"][0]) - r["half"][0] for r in rows)
     north = [r for r in LAYOUT["rooms"] if r["center"][1] < 0]
     ring_z = min(abs(r["center"][1]) - r["half"][1] for r in north)
-    row_x = max(abs(r["center"][0]) + r["half"][0] for r in LAYOUT["rooms"])
     # Slab and the indigo ground disc that replaces the sky around the building, wide enough that its edge stays beyond the far plane of the overview turned east or west.
-    box("tile", -sx, -0.2, -sz, sx, 0, sz)
+    _place("limestone_floor", 0, 0, 0, scale=(2*sx, 1, 2*sz), source="finish", only="paving")
     part("indigo", 0, -0.35, 0, 240, 0.3, 240, "cylinder")
     # Stone perimeter walkway, 1.5 m wide.
     for s in (-1, 1):
         box("stone", -sx, 0, s * zs[-1] - 0.75, sx, 0.008, s * zs[-1] + 0.75)
         box("stone", s * xs[-1] - 0.75, 0, -(zs[-1] - 0.75), s * xs[-1] + 0.75, 0.008, zs[-1] - 0.75)
-    # Oak floor in the corridor ring around the core, brass centre lines along it, gold diamonds at its corners.
-    box("vellum", -ring_x, 0, -ring_z, ring_x, 0.004, ring_z)
-    for x in (xs[1], xs[2]):
-        box("brass", x - 0.025, 0, zs[1], x + 0.025, 0.007, zs[2])
-    for z in (zs[1], zs[2]):
-        box("brass", -row_x, 0, z - 0.025, row_x, 0.007, z + 0.025)
-        for x in (xs[1], xs[2]):
-            part("gold", x, 0.006, z, 0.36, 0.01, 0.36, ry=math.pi / 4)
+    # A flush timber insert marks the central hall. The movement grid has no physical rails.
+    _place("ash_floor", 0, 0, 0, scale=(2*ring_x, 1, 2*ring_z), source="finish", only="parquet")
+    for side in (-1, 1):
+        part("bark", side*ring_x, .003, 0, .024, .006, 2*ring_z)
+        part("bark", 0, .003, side*ring_z, 2*ring_x, .006, .024)
     # Corner columns.
     for cx in (-1, 1):
         for cz in (-1, 1):
@@ -1746,7 +1845,18 @@ def _office_floor():
     with _wall("n", 2.76):
         box("snow", -sx, 0, -sz, sx, 0.9, -sz + 0.15)
         box("ice", -sx, 0.9, -sz + 0.035, sx, 2.6, -sz + 0.115)
-        box("steel", -sx, 2.6, -sz - 0.005, sx, 2.76, -sz + 0.155)
+        box("stone", -sx, 2.6, -sz - 0.005, sx, 2.76, -sz + 0.155)
+        box("vellum", -sx, .88, -sz, sx, .95, -sz+.28)
+        box("snow", -sx, 2.23, -sz+.114, sx, 2.27, -sz+.16)
+        # A two-depth skyline within the glazing recess, lowered with the window wall.
+        skyline = random.Random(67)
+        for layer in range(2):
+            for i in range(44):
+                height = skyline.uniform(.25, 1.12) - layer*.19
+                x = (i-21.5)*.835 + layer*.27
+                part("far" if layer else "tint", x, .9+height/2, -sz+.12+layer*.01, skyline.uniform(.49,.83), height, .008)
+        for i in range(-5, 6):
+            part("snow", 3*i, 1.745, -sz+.185, .092, 1.7, .08)
         n = int(sx // 3)
         for k in range(-n, n + 1):
             box("steel", 3 * k - 0.04, 0.9, -sz + 0.015, 3 * k + 0.04, 2.6, -sz + 0.135)
