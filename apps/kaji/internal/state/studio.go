@@ -22,7 +22,7 @@ type StudioState struct {
 }
 
 func NewStudio(cx *core.Scope, app *AppState) *StudioState {
-	s := &StudioState{app: app, cx: cx, Busy: core.NewSignal(cx, false), Ready: core.NewSignal(cx, false), Staff: core.NewSignalFunc(cx, []protocol.StudioEmployee(nil), nil)}
+	s := &StudioState{app: app, cx: cx, Busy: core.NewSignal(cx, false), Ready: core.NewSignal(cx, false), Staff: core.NewSignalFunc(cx, []protocol.StudioEmployee(nil), slices.Equal[[]protocol.StudioEmployee])}
 	cx.Effect(func() {
 		if app.ConnStatus.Get() == "connected" {
 			cx.Untrack(s.Refresh)

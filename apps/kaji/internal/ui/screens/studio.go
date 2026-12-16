@@ -2,6 +2,7 @@ package screens
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -172,7 +173,10 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		}
 		return protocol.BotItem{}
 	}
-	current := func() protocol.BotItem { return find(milestone.Get()) }
+	// Keep the mounted controls when a different agent or milestone refreshes during a press.
+	current := core.NewMemoFunc(cx, func() protocol.BotItem { return find(milestone.Get()) }, func(a, b protocol.BotItem) bool {
+		return reflect.DeepEqual(a, b)
+	}).Get
 	// A draft stays with the selected product and department even when an inbox item interrupts it.
 	draft := func() *core.Signal[string] {
 		key := draftKey{find(baseID.Get()).WorkspaceID, project.Get(), currentRoom().id, floorIndex.Get()}
@@ -531,42 +535,44 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		if agentID == "" {
 			actions = actions[1:]
 		}
-		if p, ok := record(it.StudioEmployeeID(idx)); ok && !terminal {
-			actions = append(actions, small("studio-file", lucide.NotebookPen, func() string { return locales.StudioRecord(cx) }, func() { employee.Set(p); openPanel(personnel) }))
-			if it.Status == protocol.BotItemClosed && panelMode.Get() == profile {
-				actions = append(actions, small("studio-shift", lucide.Coffee, func() string {
-					if p.OffDuty {
-						return locales.StudioResumeShift(cx)
-					}
-					return locales.StudioEndShift(cx)
-				}, func() {
-					updated := p
-					updated.OffDuty = !p.OffDuty
-					game.Employ(updated, func(protocol.StudioEmployee) {})
-				}))
-			}
-		} else if !terminal && it.Status == protocol.BotItemClosed && panelMode.Get() == profile {
-			identity := it.StudioEmployeeID(idx)
-			if identity != "" {
-				actions = append(actions, small("studio-shift", lucide.Coffee, func() string {
-					if shifts.Get()[identity] == it.ID {
-						return locales.StudioResumeShift(cx)
-					}
-					return locales.StudioEndShift(cx)
-				}, func() {
-					next := map[string]string{}
-					for id, job := range shifts.GetUntracked() {
-						if id != identity {
-							next[id] = job
+		if !terminal {
+			if p, ok := record(it.StudioEmployeeID(idx)); ok {
+				actions = append(actions, small("studio-file", lucide.NotebookPen, func() string { return locales.StudioRecord(cx) }, func() { employee.Set(p); openPanel(personnel) }))
+				if it.Status == protocol.BotItemClosed && panelMode.Get() == profile {
+					actions = append(actions, small("studio-shift", lucide.Coffee, func() string {
+						if p.OffDuty {
+							return locales.StudioResumeShift(cx)
 						}
-					}
-					if shifts.GetUntracked()[identity] != it.ID {
-						next[identity] = it.ID
-					}
-					if err := shifts.Set(next); err != nil {
-						app.NotifyError(err.Error())
-					}
-				}))
+						return locales.StudioEndShift(cx)
+					}, func() {
+						updated := p
+						updated.OffDuty = !p.OffDuty
+						game.Employ(updated, func(protocol.StudioEmployee) {})
+					}))
+				}
+			} else if it.Status == protocol.BotItemClosed && panelMode.Get() == profile {
+				identity := it.StudioEmployeeID(idx)
+				if identity != "" {
+					actions = append(actions, small("studio-shift", lucide.Coffee, func() string {
+						if shifts.Get()[identity] == it.ID {
+							return locales.StudioResumeShift(cx)
+						}
+						return locales.StudioEndShift(cx)
+					}, func() {
+						next := map[string]string{}
+						for id, job := range shifts.GetUntracked() {
+							if id != identity {
+								next[id] = job
+							}
+						}
+						if shifts.GetUntracked()[identity] != it.ID {
+							next[identity] = it.ID
+						}
+						if err := shifts.Set(next); err != nil {
+							app.NotifyError(err.Error())
+						}
+					}))
+				}
 			}
 		}
 		var handoffs []core.Node
@@ -614,9 +620,11 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			core.View{Style: row, Children: team},
 			ui.Textf(func() string { return it.Title }, 15, ui.Semibold, colors.Text),
 			ui.Textf(func() string {
-				p, known := record(it.StudioEmployeeID(idx))
-				if it.Status == protocol.BotItemClosed && (p.OffDuty || !known && shifts.Get()[it.StudioEmployeeID(idx)] == it.ID) {
-					return actor + " · " + locales.StudioOffDuty(cx)
+				if it.Status == protocol.BotItemClosed {
+					p, known := record(it.StudioEmployeeID(idx))
+					if p.OffDuty || !known && shifts.Get()[it.StudioEmployeeID(idx)] == it.ID {
+						return actor + " · " + locales.StudioOffDuty(cx)
+					}
 				}
 				if m.ActiveID != "" && agentID != m.ActiveID {
 					return actor + " · " + locales.StudioIdle(cx)
