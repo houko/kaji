@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/game/pkg/input"
+	"github.com/nsgo-dev/nsgo/core"
 )
 
 func officeWorld(room string) *world {
@@ -253,8 +254,7 @@ func TestOfficeTurnedView(t *testing.T) {
 	for _, orbit := range []float32{math.Pi / 2, math.Pi, -2.2} {
 		w := officeWorld("lobby")
 		f := Floor{Room: "lobby", Office: true}
-		// The view was turned with Q or E, which holds it there.
-		w.orbit, w.planner().manual, w.planner().autoRoom = orbit, true, "lobby"
+		w.orbit = orbit
 		w.snapCamera()
 		goal := w.player.Add(vec{X: 1.5, Z: -.8})
 		cam := w.camera(1.5)
@@ -282,51 +282,6 @@ func TestOfficeTurnedView(t *testing.T) {
 	}
 }
 
-// TestOfficeAutoView checks the view turns by itself: behind the player on a trip, into the room once the player stands in one, and not after a turn with Q or E until the next room.
-func TestOfficeAutoView(t *testing.T) {
-	f := Floor{Room: "lobby", Office: true}
-	run := func(w *world, frames int) {
-		for range frames {
-			w.step(1.0/60, f, func(int) {})
-		}
-	}
-	w := officeWorld("lobby")
-	w.orbit = 2
-	w.snapCamera()
-	run(w, 240)
-	if math.Abs(float64(wrap(w.orbit))) > .02 {
-		t.Fatalf("standing in the lobby the view turns to %.2f, want 0 (looking in from the doorway)", w.orbit)
-	}
-
-	// The screen asks for the meeting room, which starts the trip there.
-	f.Room = "meeting"
-	trip := false
-	for range 600 {
-		run(w, 1)
-		if w.walking && len(w.planner().route) > 0 {
-			if d := math.Abs(float64(wrap(w.orbit - (w.yaw + math.Pi)))); d < .3 {
-				trip = true
-			}
-		}
-	}
-	if !trip {
-		t.Fatal("on a trip the view never came round behind the player")
-	}
-	run(w, 240)
-	if roomAt(w.player) != "meeting" || math.Abs(float64(wrap(w.orbit))) > .02 {
-		t.Fatalf("after the trip the player is in %q with the view at %.2f, want the meeting room at 0", roomAt(w.player), w.orbit)
-	}
-
-	w.keys.Press("q")
-	run(w, 30)
-	w.keys.Release("q")
-	held := w.orbit
-	run(w, 240)
-	if w.orbit != held {
-		t.Fatalf("a turn with Q drifted from %.2f to %.2f", held, w.orbit)
-	}
-}
-
 // TestOfficeInFrame checks the bottom edge of the screen stays on the floor at every turn of the view.
 func TestOfficeInFrame(t *testing.T) {
 	b := layout.Bounds
@@ -334,14 +289,54 @@ func TestOfficeInFrame(t *testing.T) {
 		for _, at := range []vec{{X: b.Max[0], Z: b.Max[1]}, {X: b.Min[0], Z: b.Min[1]}, {}} {
 			back := vec{X: sin(orbit), Z: cos(orbit)}
 			for _, dist := range zoomDistances[:2] {
-				focus := inFrame(at, back, dist)
-				near := focus.Add(back.Scale(dist * viewNear))
+				ahead := dist * viewNear(officePitch)
+				focus := inFrame(at, back, ahead)
+				near := focus.Add(back.Scale(ahead))
 				for _, p := range []vec{focus, near} {
 					if p.X < b.Min[0]-1e-3 || p.X > b.Max[0]+1e-3 || p.Z < b.Min[1]-1e-3 || p.Z > b.Max[1]+1e-3 {
 						t.Fatalf("orbit %.2f at %v, %.0f m: %v is off the floor", orbit, at, dist, p)
 					}
 				}
 			}
+		}
+	}
+}
+
+// TestOfficeDrag checks a drag turns the view all the way round and tilts it within its limits, and a trackpad rotation turns it.
+func TestOfficeDrag(t *testing.T) {
+	w := officeWorld("lobby")
+	p := w.planner()
+	pan := func(x, y core.Points) {
+		w.drag(core.PanEvent{Phase: core.GestureBegan})
+		w.drag(core.PanEvent{Phase: core.GestureChanged, Translation: core.Point{X: x, Y: y}})
+		w.drag(core.PanEvent{Phase: core.GestureEnded, Translation: core.Point{X: x, Y: y}})
+	}
+	pan(-dragTurn/4, 0)
+	if d := math.Abs(float64(wrap(w.orbit - math.Pi/2))); d > 1e-3 {
+		t.Fatalf("a quarter drag to the left turns the view to %.3f, want %.3f", w.orbit, math.Pi/2)
+	}
+	pan(-dragTurn, 0)
+	if d := math.Abs(float64(wrap(w.orbit - math.Pi/2))); d > 1e-3 {
+		t.Fatalf("a whole drag round turns the view to %.3f, want it back at %.3f", w.orbit, math.Pi/2)
+	}
+	pan(0, 1e4)
+	if p.pitch != pitchMax {
+		t.Fatalf("a long drag down tilts the view to %.2f, want %.2f", p.pitch, pitchMax)
+	}
+	pan(0, -1e4)
+	if p.pitch != pitchMin {
+		t.Fatalf("a long drag up tilts the view to %.2f, want %.2f", p.pitch, pitchMin)
+	}
+	from := w.orbit
+	w.rotate(core.GestureEvent{Phase: core.GestureBegan})
+	w.rotate(core.GestureEvent{Phase: core.GestureChanged, Value: .5})
+	if d := math.Abs(float64(wrap(w.orbit - from - .5))); d > 1e-4 {
+		t.Fatalf("a rotation of 0.5 turns the view by %.3f", wrap(w.orbit-from))
+	}
+	// At every pitch the bottom edge of the screen stays on the floor.
+	for _, pitch := range []float32{pitchMin, officePitch, pitchMax} {
+		if n := viewNear(pitch); n < 0 || n > cos(pitch) {
+			t.Fatalf("pitch %.2f: the bottom edge meets the floor %.2f of the distance ahead", pitch, n)
 		}
 	}
 }
