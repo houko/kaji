@@ -37,7 +37,7 @@ _SOLID_BACK = _ENCLOSED | {"lobby"}
 
 
 def _room_walls(rid, hw, door):
-    # The back line, 0.15 thick, is the cabinet and screen in an open zone and the wall of a closed room. A closed room adds side walls 0.12 thick and a front wall 0.12 thick with the door gap left open.
+    # The back line, 0.15 thick, covers the glass partition in an open zone and the wall of a closed room. A closed room adds side walls 0.12 thick and a front wall 0.12 thick with the door gap left open.
     walls = [_rect(-hw, -2.575, hw, -2.425)]
     if rid in _ENCLOSED:
         walls += [
@@ -49,11 +49,11 @@ def _room_walls(rid, hw, door):
     return walls
 
 
-# A department works at one bench of four desks, two facing two across a planter. The bench is centred on the zone's x at _POD_Z; the lead sits at the back-left desk, facing the camera.
+# A department works at a four-seat bench with a narrow acoustic screen. The bench is centred on the zone's x at _POD_Z; the lead sits at the back-left desk, facing the camera.
 _POD_Z = -0.3
-_POD_X = [-0.7, 0.7]
+_POD_X = [-0.84, 0.84]
 # The bench with its chairs, and how far beside it a seat is walked up to.
-_POD_HALF = (1.33, 1.3)
+_POD_HALF = (1.65, 1.3)
 _POD_REACH = 0.45
 
 
@@ -686,9 +686,11 @@ def _merge_materials(path):
 
 
 def _place(name, x, y, z, ry=0, scale=1, parent=None, **pack):
-    # A prop's model placed with its origin at (x, y, z), turned ry, scaled uniformly.
+    # A prop's model placed with its origin at (x, y, z), turned ry, with a uniform scale or three axis factors.
     node = {"id": f"part{len(objects)}", "model": _prop(name, **pack), "x": x, "y": y, "posZ": z, "rotY": ry}
-    if scale != 1:
+    if isinstance(scale, tuple):
+        node.update(scaleX=scale[0], scaleY=scale[1], scaleZ=scale[2])
+    elif scale != 1:
         node.update(scaleX=scale, scaleY=scale, scaleZ=scale)
     parent = parent or _into
     if parent is not None:
@@ -757,17 +759,17 @@ def room_shell(room):
         sign_plate(room["sign"][0], 0.24, room["sign"][2], 1.4, 0.32, room["accent"])
     else:
         if room["id"] not in _SOLID_BACK:
-            # An open zone: a low oak cabinet along the back edge under a glass screen that the department's boards hang on, so the floor beyond shows through.
+            # Mount boards on a clear glass partition so the floor surface remains continuous.
             _open_back(hw)
         # The zone's name stands on a low totem at its front edge, under the 2D sign.
         sx = room["sign"][0]
         box("steel", sx - 0.6, 0, 2.47, sx + 0.6, 0.42, 2.55)
         sign_plate(sx, 0.24, room["sign"][2], 1.2, 0.32, room["accent"])
-    carpet(2 * hw - 0.2, 4.8, room["carpet"])
-    # A brass inlay borders the zone's carpet.
-    for s in (-1, 1):
-        box("brass", -hw + 0.08, 0, s * 2.42 - 0.02, hw - 0.08, 0.014, s * 2.42 + 0.02)
-        box("brass", s * (hw - 0.08) - 0.02, 0, -2.42, s * (hw - 0.08) + 0.02, 0.014, 2.42)
+    # Keep open work areas on the continuous floor. Only social spaces have soft floor finishes.
+    if room["kind"] in ("lounge", "meeting"):
+        part(room["carpet"], 0, 0.008, -0.45, 4.75, 0.016, 3.66, "cylinder")
+    elif room["kind"] == "lobby":
+        carpet(2 * hw - 0.2, 4.8, room["carpet"])
 
 
 def _open_back(hw):
@@ -776,41 +778,42 @@ def _open_back(hw):
 
 
 def _open_back_parts(hw):
-    box("vellum", -hw, 0, -2.575, hw, 0.9, -2.425)
-    box("brass", -hw - 0.02, 0.9, -2.595, hw + 0.02, 0.94, -2.405)
-    doors = max(2, round(2 * hw / 1.5))
-    for k in range(doors):
-        x = -hw + (k + 0.5) * 2 * hw / doors
-        box("ink", x - 0.6, 0.15, -2.43, x + 0.6, 0.75, -2.42)
-    box("glass", -hw + 0.02, 0.94, -2.52, hw - 0.02, 2.32, -2.48)
+    box("glass", -hw + 0.02, 0.085, -2.52, hw - 0.02, 2.32, -2.48)
+    box("steel", -hw, 0, -2.545, hw, 0.085, -2.455)
     panes = max(2, round(2 * hw / 2))
     for k in range(panes + 1):
         x = -hw + k * 2 * hw / panes
-        box("steel", x - 0.03, 0.94, -2.53, x + 0.03, 2.4, -2.47)
-    box("steel", -hw - 0.03, 2.32, -2.53, hw + 0.03, 2.4, -2.47)
+        box("steel", x - 0.023, 0, -2.535, x + 0.023, 2.36, -2.465)
+    box("steel", -hw, 2.32, -2.535, hw, 2.36, -2.465)
 
 
 def desk_station(x, z, yaw=0, kind="single"):
     # Desk centre at (x, z). The seated user is on local -Z facing +Z; the desk's modesty panel on +Z faces the camera and hides the sitter's legs. A monitor (props/monitor.cad.yaml) stands with its base on the 0.72 desk top and its screen toward the sitter, so its status strip on the back faces the camera.
     g = group(x, 0, z, ry=yaw)
-    _place("desk", 0, 0, 0, parent=g)
+    _place("desk", 0, 0, 0, scale=(1.30, 1, 1.12), parent=g)
     if kind == "dual":
-        # Two 0.52 x 0.32 screens angled in; only the right one carries a status strip.
-        _place("monitor_dual_bare", -0.29, 0.72, -0.17, ry=math.pi - 0.3, parent=g, source="monitor_dual", drop=("strip",))
-        _place("monitor_dual", 0.29, 0.72, -0.17, ry=math.pi + 0.3, parent=g)
+        # Two wide screens angled in; only the right one carries a status strip.
+        _place("monitor_dual_bare", -0.344, 0.72, 0.035, scale=1.22, ry=math.pi - 0.26, parent=g, source="monitor_dual", drop=("strip",))
+        _place("monitor_dual", 0.344, 0.72, 0.035, scale=1.22, ry=math.pi + 0.26, parent=g)
     elif kind == "tablet":
         # Leaned back 0.5 rad on a 0.06 post.
-        _place("monitor_tablet", 0, 0.72, -0.15, ry=math.pi, parent=g)
+        _place("monitor_tablet", 0, 0.72, 0.012, scale=1.28, ry=math.pi, parent=g)
     else:
-        _place("monitor", 0, 0.72, -0.2, ry=math.pi, parent=g)
-    part("ink", 0, 0.73, -0.3, 0.42, 0.02, 0.11, parent=g)
+        _place("monitor", 0, 0.72, 0.055, scale=1.43, ry=math.pi, parent=g)
+    # Give the hands a clear work surface in front of the monitors.
+    part("ink", 0, 0.735, -0.252, 0.48, 0.029, 0.154, parent=g)
+    for zkey in (-0.292, -0.252, -0.212):
+        part("shade", 0, 0.752, zkey, 0.436, 0.006, 0.022, parent=g)
+    part("steel", -0.422, 0.725, -0.216, 0.25, 0.009, 0.27, parent=g)
+    oval("cloud", -0.404, 0.751, -0.233, 0.073, 0.048, 0.111, parent=g)
+    part("cloud", 0.505, 0.73, -0.21, 0.196, 0.016, 0.256, ry=0.18, parent=g)
     if kind == "headset":
         part("ink", -0.42, 0.79, 0.05, 0.03, 0.14, 0.03, parent=g)
         part("ink", -0.42, 0.87, 0.05, 0.24, 0.03, 0.04, parent=g)
         for s in (-1, 1):
             oval("ink", -0.42 + s * 0.11, 0.81, 0.05, 0.06, 0.1, 0.08, parent=g)
     else:
-        part("snow", 0.45, 0.77, -0.05, 0.08, 0.1, 0.08, "cylinder", parent=g)
+        part("snow", 0.65, 0.789, -0.039, 0.103, 0.138, 0.103, "cylinder", parent=g)
 
 
 def chair(x, z, yaw=0):
@@ -1088,16 +1091,19 @@ def _theme_floor(rid, corner):
 
 
 def _desk_room(room):
-    # The bench: each desk sits 0.35 m from the planter on its sitter's side, facing them.
+    # The two desk rows meet at the acoustic screen.
     for s in room["seats"]:
         x, z = s["pos"]
         toward = 1 if z < _POD_Z else -1
         desk_station(x, _POD_Z - toward * 0.35, yaw=0 if toward > 0 else math.pi, kind=_DESK_KIND[room["id"]])
         chair(x, z, s["yaw"])
-    # A planter runs down the middle of the bench, between the two pairs of screens.
-    box("bark", -1.3, 0.72, _POD_Z - 0.06, 1.3, 0.86, _POD_Z + 0.06)
-    for k in range(5):
-        oval("moss", -1.0 + k * 0.5, 0.95, _POD_Z, 0.22, 0.2, 0.14)
+    # Put the department colour on the acoustic divider and leave the floor neutral.
+    box("steel", -1.61, 0.722, _POD_Z - 0.054, 1.61, 0.81, _POD_Z + 0.054)
+    box(room["accent"], -1.60, 0.81, _POD_Z - 0.027, 1.60, 0.98, _POD_Z + 0.027)
+    for x in (-1.45, 1.45):
+        part("snow", x, 0.98, _POD_Z, 0.235, 0.22, 0.21, "cylinder")
+        for s in (-1, 1):
+            oval("leaf" if s > 0 else "moss", x + s * 0.062, 1.15, _POD_Z, 0.155, 0.245, 0.15)
     # Department equipment sits within the existing bench footprint.
     rid = room["id"]
     if rid == "support":

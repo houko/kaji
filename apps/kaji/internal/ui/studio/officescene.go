@@ -59,7 +59,7 @@ func (p roomPaint) glows() bool { return p.m.Unlit || p.emissive != (vec{}) }
 
 const (
 	// An empty room's lamp is off. The point lamp alone barely changes a room under the ambient light and the office sun, so the room's own surfaces darken too: lit surfaces to emptyShade, and the self-lit screens and signs further, to emptyGlow, so they read as switched off.
-	emptyShade = .32
+	emptyShade = .67
 	emptyGlow  = .2
 	// officeAmbient replaces the campus ambient indoors; the warm tone comes from office_fill.
 	officeAmbient = .5
