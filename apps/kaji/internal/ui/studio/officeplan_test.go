@@ -253,7 +253,8 @@ func TestOfficeTurnedView(t *testing.T) {
 	for _, orbit := range []float32{math.Pi / 2, math.Pi, -2.2} {
 		w := officeWorld("lobby")
 		f := Floor{Room: "lobby", Office: true}
-		w.orbit = orbit
+		// The view was turned with Q or E, which holds it there.
+		w.orbit, w.planner().manual, w.planner().autoRoom = orbit, true, "lobby"
 		w.snapCamera()
 		goal := w.player.Add(vec{X: 1.5, Z: -.8})
 		cam := w.camera(1.5)
@@ -277,6 +278,70 @@ func TestOfficeTurnedView(t *testing.T) {
 		// The follow aims ahead of the player along the view.
 		if a := w.planner().aim(w).Sub(w.player); math.Abs(float64(a.X-1.2*away.X)) > 1e-4 || math.Abs(float64(a.Z-1.2*away.Z)) > 1e-4 {
 			t.Fatalf("orbit %.2f: the camera aims %v off the player", orbit, a)
+		}
+	}
+}
+
+// TestOfficeAutoView checks the view turns by itself: behind the player on a trip, into the room once the player stands in one, and not after a turn with Q or E until the next room.
+func TestOfficeAutoView(t *testing.T) {
+	f := Floor{Room: "lobby", Office: true}
+	run := func(w *world, frames int) {
+		for range frames {
+			w.step(1.0/60, f, func(int) {})
+		}
+	}
+	w := officeWorld("lobby")
+	w.orbit = 2
+	w.snapCamera()
+	run(w, 240)
+	if math.Abs(float64(wrap(w.orbit))) > .02 {
+		t.Fatalf("standing in the lobby the view turns to %.2f, want 0 (looking in from the doorway)", w.orbit)
+	}
+
+	// The screen asks for the meeting room, which starts the trip there.
+	f.Room = "meeting"
+	trip := false
+	for range 600 {
+		run(w, 1)
+		if w.walking && len(w.planner().route) > 0 {
+			if d := math.Abs(float64(wrap(w.orbit - (w.yaw + math.Pi)))); d < .3 {
+				trip = true
+			}
+		}
+	}
+	if !trip {
+		t.Fatal("on a trip the view never came round behind the player")
+	}
+	run(w, 240)
+	if roomAt(w.player) != "meeting" || math.Abs(float64(wrap(w.orbit))) > .02 {
+		t.Fatalf("after the trip the player is in %q with the view at %.2f, want the meeting room at 0", roomAt(w.player), w.orbit)
+	}
+
+	w.keys.Press("q")
+	run(w, 30)
+	w.keys.Release("q")
+	held := w.orbit
+	run(w, 240)
+	if w.orbit != held {
+		t.Fatalf("a turn with Q drifted from %.2f to %.2f", held, w.orbit)
+	}
+}
+
+// TestOfficeInFrame checks the bottom edge of the screen stays on the floor at every turn of the view.
+func TestOfficeInFrame(t *testing.T) {
+	b := layout.Bounds
+	for _, orbit := range []float32{0, math.Pi / 2, math.Pi, -math.Pi / 2, .7} {
+		for _, at := range []vec{{X: b.Max[0], Z: b.Max[1]}, {X: b.Min[0], Z: b.Min[1]}, {}} {
+			back := vec{X: sin(orbit), Z: cos(orbit)}
+			for _, dist := range zoomDistances[:2] {
+				focus := inFrame(at, back, dist)
+				near := focus.Add(back.Scale(dist * viewNear))
+				for _, p := range []vec{focus, near} {
+					if p.X < b.Min[0]-1e-3 || p.X > b.Max[0]+1e-3 || p.Z < b.Min[1]-1e-3 || p.Z > b.Max[1]+1e-3 {
+						t.Fatalf("orbit %.2f at %v, %.0f m: %v is off the floor", orbit, at, dist, p)
+					}
+				}
+			}
 		}
 	}
 }
