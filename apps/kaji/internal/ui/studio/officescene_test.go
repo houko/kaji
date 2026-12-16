@@ -251,8 +251,8 @@ func TestOfficeSceneStaff(t *testing.T) {
 		if d.Shadow.CastsShadow() {
 			t.Errorf("%s casts a shadow", d.Object)
 		}
-		if d.VisibilityRange.End <= 0 {
-			t.Errorf("%s has no visibility range", d.Object)
+		if d.VisibilityRange.End < overviewReach {
+			t.Errorf("%s is drawn only %.1f m out; the turned overview sees people %.1f m away", d.Object, d.VisibilityRange.End, overviewReach)
 		}
 		for _, p := range d.Parts {
 			m := p.Material
@@ -514,3 +514,92 @@ func TestOfficeSceneCastLook(t *testing.T) {
 		t.Errorf("the office ramp must be softer than campus: %+v", officeCast.toon)
 	}
 }
+
+// TestWallCut decides which wall sides are cut away as the view turns: the sides facing the camera go down, the far sides and those seen edge-on stay up.
+func TestWallCut(t *testing.T) {
+	for _, c := range []struct {
+		orbit float32
+		cut   string
+	}{
+		{0, "s"},                // looking north from the south
+		{math.Pi / 2, "e"},      // looking west from the east
+		{math.Pi, "n"},          // looking south from the north
+		{-math.Pi / 2, "w"},     // looking east from the west
+		{3 * math.Pi / 4, "ne"}, // looking south-west from the north-east
+		{-math.Pi / 4, "sw"},    // looking north-east from the south-west
+	} {
+		for side, n := range sideNormal {
+			if got, want := wallCut(n, c.orbit), strings.Contains(c.cut, side); got != want {
+				t.Errorf("orbit %.2f: side %s cut %v, want %v", c.orbit, side, got, want)
+			}
+		}
+	}
+}
+
+// TestOfficeCutaway finds the wall groups the models export and lowers the ones facing the camera, easing over cutEase, with decor hidden once its wall is down.
+func TestOfficeCutaway(t *testing.T) {
+	w := &world{built: buildStudio(t), office: true, room: "lobby"}
+	s := w.officeNodes()
+	sides := map[string]int{}
+	for _, c := range s.walls {
+		for side, n := range sideNormal {
+			if n == c.normal {
+				sides[side]++
+			}
+		}
+		if c.height < 2 || c.height > 3 {
+			t.Errorf("a wall %.2f m high", c.height)
+		}
+	}
+	// Every room has a back wall and decor on it, the two glass rooms three glass walls more, and the floor its window wall, the core's four walls and the lifts.
+	if want := map[string]int{"n": 2*len(layout.Rooms) + 3, "s": 3, "w": 3, "e": 3}; fmt.Sprint(sides) != fmt.Sprint(want) {
+		t.Fatalf("wall sides %v, want %v", sides, want)
+	}
+	f := Floor{Office: true, Room: "lobby"}
+	w.orbit = math.Pi
+	w.sceneMode(f)
+	for _, c := range s.walls {
+		low := c.normal == sideNormal["n"]
+		if sy := c.node.Local.Scale.Y; low != (sy < 1) || low && math.Abs(float64(sy*c.height-wainscot)) > 1e-3 {
+			t.Errorf("looking south, a wall facing %v is %.2f of its height", c.normal, sy)
+		}
+		if c.decor && c.node.Visible == low {
+			t.Errorf("decor facing %v visible %v", c.normal, c.node.Visible)
+		}
+	}
+	// Turning back north raises them over cutEase, not at once.
+	w.orbit = 0
+	w.elapsed += cutEase / 2
+	w.sceneMode(f)
+	var back *cutWall
+	for i := range s.walls {
+		if c := &s.walls[i]; c.normal == sideNormal["n"] && !c.decor {
+			back = c
+		}
+	}
+	if sy := back.node.Local.Scale.Y; sy <= wainscot/back.height || sy >= 1 {
+		t.Fatalf("halfway through the ease a back wall is %.2f of its height", sy)
+	}
+	w.elapsed += cutEase
+	w.sceneMode(f)
+	if sy := back.node.Local.Scale.Y; sy != 1 {
+		t.Fatalf("after the ease a back wall is %.2f of its height", sy)
+	}
+}
+
+// overviewReach is the furthest a corner of the floor is from the overview camera at any turn of the view.
+var overviewReach = func() float32 {
+	w := &world{office: true}
+	w.planner().zoom = len(zoomDistances) - 1
+	b := layout.Bounds
+	var far float32
+	for o := float32(-math.Pi); o <= math.Pi; o += .05 {
+		w.orbit = o
+		w.snapCamera()
+		cam := w.camera(1.5)
+		for _, c := range [][2]float32{b.Min, b.Max, {b.Min[0], b.Max[1]}, {b.Max[0], b.Min[1]}} {
+			far = max(far, cam.Pos.Sub(vec{X: c[0], Y: 1, Z: c[1]}).Len())
+		}
+	}
+	return far
+}()

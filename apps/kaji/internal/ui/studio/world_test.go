@@ -217,16 +217,16 @@ func TestOfficeLayout(t *testing.T) {
 	if w.room != "marketing" || len(arrived) != 1 || arrived[0] != "marketing" {
 		t.Fatalf("walking into marketing did not select it: %s %v", w.room, arrived)
 	}
-	// The camera stays above the building at 55° for every zoom step and tilt.
+	// The camera stays above the building at 55° for every zoom step and every turn of the view.
 	for step := range zoomDistances {
-		for tilt := float32(-officeTilt); tilt <= officeTilt; tilt += .05 {
+		for tilt := float32(-math.Pi); tilt <= math.Pi; tilt += .1 {
 			w.planner().zoom, w.orbit = step, tilt
 			w.snapCamera()
 			cam := w.camera(16.0 / 9)
 			focus := w.planner().focus
 			d := cam.Pos.Sub(focus)
 			pitch := math.Atan2(float64(d.Y), math.Hypot(float64(d.X), float64(d.Z)))
-			if cam.Pos.Y < 8 || math.Abs(pitch-officePitch) > 1e-4 || math.Abs(float64(d.Len()-zoomDistances[step])) > 1e-3 {
+			if cam.Pos.Y < 8 || math.Abs(pitch-officePitch) > 1e-4 || math.Abs(float64(d.Len()-w.zoomDistance())) > 1e-3 {
 				t.Fatalf("zoom %d tilt %.2f: eye %v pitch %.4f", step, tilt, cam.Pos, pitch)
 			}
 		}

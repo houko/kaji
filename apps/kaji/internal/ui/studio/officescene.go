@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,6 +31,10 @@ type officeScene struct {
 	dark  map[string]bool
 	// strips are each desk's status strips by room and seat; the active typist's pulses (typingStrip).
 	strips map[string]*[4][]roomPaint
+	// walls are the office's cutaway walls and what hangs on them; cutAt is w.elapsed when they last moved and cutReady whether they have been placed once.
+	walls    []cutWall
+	cutAt    float32
+	cutReady bool
 	// ambient is the scene's own ambient intensity, which campus mode keeps.
 	ambient float32
 	// stats reports render statistics every statsEvery when KAJI_STUDIO_STATS=1.
@@ -135,6 +141,7 @@ func (w *world) officeNodes() *officeScene {
 			}
 		}
 	}
+	s.walls = cutWalls(w.built)
 	s.office = append(s.office, nodes["office_sun"], nodes["office_fill"], nodes["office_floor"])
 	for _, r := range layout.Rooms {
 		s.office = append(s.office, nodes["room_"+r.ID])
@@ -200,6 +207,84 @@ func (w *world) sceneMode(f Floor) {
 	}
 	w.built.Environment.Ambient.Intensity = officeAmbient
 	s.pulseStrips(officeCrews(f), w.elapsed)
+	s.cutaway(w.orbit, w.elapsed)
+}
+
+const (
+	// wainscot is how high a cut-away wall stays, in metres.
+	wainscot = .35
+	// cutFacing is how squarely a wall must face the camera before it is cut away: the dot product of its outward normal with the view's horizontal direction has to fall below minus this. A wall seen nearly edge-on stays up.
+	cutFacing = .3
+	// cutEase is how long a wall takes to go down or come back up, in seconds.
+	cutEase = .2
+)
+
+// cutWall is one wall group of the office models (build.py's _wall): its node, its outward normal on the floor, its full height, whether it is decor hanging on a wall rather than the wall itself, and how far down it is now (0 up, 1 cut away).
+type cutWall struct {
+	node   *scene3d.Node
+	normal [2]float32
+	height float32
+	decor  bool
+	low    float32
+}
+
+// cutName matches build.py's wall group names: wall.<side>.<height cm>.<n> and decor.<side>.<height cm>.<n>.
+var cutName = regexp.MustCompile(`^(wall|decor)\.([nsew])\.(\d+)\.\d+$`)
+
+// sideNormal is the outward normal of a wall side on the floor plan: north is -Z.
+var sideNormal = map[string][2]float32{"n": {0, -1}, "s": {0, 1}, "w": {-1, 0}, "e": {1, 0}}
+
+// cutWalls finds the wall groups of the office floor and room models.
+func cutWalls(scene *scenemodel.Built) []cutWall {
+	var walls []cutWall
+	for obj, model := range scene.Models {
+		if obj != "office_floor" && !strings.HasPrefix(obj, "room_") {
+			continue
+		}
+		for gi, node := range model.Nodes {
+			if node == nil || gi >= len(model.Doc.Nodes) {
+				continue
+			}
+			m := cutName.FindStringSubmatch(model.Doc.Nodes[gi].Name)
+			if m == nil {
+				continue
+			}
+			cm, _ := strconv.Atoi(m[3])
+			walls = append(walls, cutWall{node: node, normal: sideNormal[m[2]], height: float32(cm) / 100, decor: m[1] == "decor"})
+		}
+	}
+	return walls
+}
+
+// wallCut reports whether a wall with this outward normal faces a camera turned orbit from north, and so is cut away. The view looks along (-sin orbit, -cos orbit) on the floor.
+func wallCut(normal [2]float32, orbit float32) bool {
+	return -normal[0]*sin(orbit)-normal[1]*cos(orbit) < -cutFacing
+}
+
+// cutaway lowers the walls that face the camera to a wainscot and raises the others, easing over cutEase; the first call places them at once. Decor goes down with its wall and hides once halfway, so nothing hangs in the air over a low wall. A lowered wall's shadow shrinks with it, since the shadow pass draws the same scaled node.
+func (s *officeScene) cutaway(orbit, now float32) {
+	step := float32(1)
+	if s.cutReady {
+		step = max(0, now-s.cutAt) / cutEase
+	}
+	s.cutAt, s.cutReady = now, true
+	for i := range s.walls {
+		c := &s.walls[i]
+		want := float32(0)
+		if wallCut(c.normal, orbit) {
+			want = 1
+		}
+		if c.low < want {
+			c.low = min(want, c.low+step)
+		} else {
+			c.low = max(want, c.low-step)
+		}
+		k := smooth(c.low)
+		c.node.SetScale(vec{X: 1, Y: 1 - k*(1-min(1, wainscot/c.height)), Z: 1})
+		if c.decor {
+			c.node.SetVisible(c.low < .5)
+		}
+	}
 }
 
 // stripMint is the colour the active typist's status strip pulses to, a green apart from the idle strips' cyan; between pulses it dims to stripRest of its own colour.

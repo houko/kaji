@@ -231,6 +231,19 @@ func StudioOffice(t *testing.T) {
 	app.Key("-")
 	app.Advance(1500 * time.Millisecond)
 	app.Screenshot("office/overview")
+	// Holding E turns the view a quarter turn at a time (officeplan.go officeSpin, 1.6 rad/s), so the walls facing the camera come down; the last turn brings it back north.
+	turn := func() {
+		t.Helper()
+		app.KeyDown("e")
+		app.Advance(982 * time.Millisecond) // a quarter turn: pi/2 at 1.6 rad/s
+		app.KeyUp("e")
+		app.Advance(800 * time.Millisecond)
+	}
+	for _, deg := range []string{"90", "180", "270"} {
+		turn()
+		app.Screenshot("office/overview-" + deg)
+	}
+	turn()
 	app.Key("=")
 	app.Advance(1500 * time.Millisecond)
 	visit("engineering")
@@ -238,6 +251,12 @@ func StudioOffice(t *testing.T) {
 	// Half a glance later (pose.go typingGlance) the active typist's head has moved from the screen to the keys.
 	app.Advance(420 * time.Millisecond)
 	app.Screenshot("office/engineering-typing")
+	// Seen from the windows the room's back wall and boards are cut away.
+	turn()
+	turn()
+	app.Screenshot("office/engineering-turned")
+	turn()
+	turn()
 	for _, room := range []string{"product", "data", "launch", "ops", "meeting", "lounge"} {
 		visit(room)
 		app.Screenshot("office/" + room)
