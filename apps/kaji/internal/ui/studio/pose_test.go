@@ -89,7 +89,7 @@ func TestAllocateStaff(t *testing.T) {
 	crews := fullCrews()
 	crews[slices.Index(officeRooms, "lounge")].NeedsYou = true
 	player := vec{X: 5.3, Z: -8.6} // in engineering, across the atrium from the lounge
-	slots := allocateStaff(crews[:], "engineering", player, staffLimit)
+	slots := allocateStaff(crews[:], "engineering", [4]bool{true, true, true, true}, player, staffLimit)
 	if len(slots) > staffLimit || len(slots) == 0 {
 		t.Fatalf("%d slots for a limit of %d", len(slots), staffLimit)
 	}
@@ -119,7 +119,7 @@ func TestAllocateStaff(t *testing.T) {
 	}
 }
 
-// TestStaffPoolSameModel seats one person of the same model in each of the eleven rooms around the CEO, the worst case for one model's pool: every seat must still be drawn.
+// TestStaffPoolSameModel seats one person of the same model in each of the eleven rooms around the CEO, the limit of the default pool: every seat must still be drawn.
 func TestStaffPoolSameModel(t *testing.T) {
 	// A lounge bot whose name hashes to scout, the first hire model.
 	var rester string
@@ -142,7 +142,7 @@ func TestStaffPoolSameModel(t *testing.T) {
 		}
 		crews[i] = c
 	}
-	slots := allocateStaff(crews[:], "lobby", vec{X: 0, Z: 10.2}, staffLimit)
+	slots := allocateStaff(crews[:], "lobby", [4]bool{true, true, true, true}, vec{X: 0, Z: 10.2}, staffLimit)
 	if len(slots) != len(officeRooms)-1 {
 		t.Fatalf("%d of %d seats drawn", len(slots), len(officeRooms)-1)
 	}

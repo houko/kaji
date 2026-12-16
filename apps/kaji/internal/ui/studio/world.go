@@ -234,7 +234,7 @@ func (w *world) arrived() {
 	w.yaw = w.frame().yaw + 2.95
 }
 
-func (w *world) setup(cx *core.Scope, dev *gpu.Device) error {
+func (w *world) setup(cx *core.Scope, dev *gpu.Device, capacity staffCapacity) error {
 	data, err := assets.ReadFile("office.scene.yaml")
 	if err != nil {
 		return err
@@ -242,6 +242,13 @@ func (w *world) setup(cx *core.Scope, dev *gpu.Device) error {
 	doc, err := sceneformat.Parse(data)
 	if err != nil {
 		return err
+	}
+	if err := capacity.expand(doc); err != nil {
+		return err
+	}
+	w.scn = nil
+	if w.crowd != nil {
+		clear(w.crowd.rigs)
 	}
 	w.built, err = scenemodel.Build(doc, scene3d.NewScene().Root(), scenemodel.NewAssets(assets))
 	if err != nil {
@@ -656,6 +663,11 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	// Keep the illustrated portrait until the first drawable at this size is ready.
 	painted := core.NewSignal(cx, false)
 	samples := core.NewSignal(cx, w.sampleCount())
+	var reserved staffCapacity
+	capacity := core.NewMemo(cx, func() staffCapacity {
+		reserved = reserved.grow(floor())
+		return reserved
+	})
 	// With the journal open, the software chart is static. Let the display
 	// sleep and let the loop follow the OS lifecycle across backgrounding.
 	loop := &gameloop.Loop{Rate: 60, OnDemand: true, Idle: func() bool { return chart.GetUntracked() && floor().Portrait }, Update: func(dt time.Duration) {
@@ -673,6 +685,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	}, Children: []core.Node{
 		// A gpu.View fixes its sample count when it mounts, so the view is mounted again with one sample when the device lacks 4x MSAA.
 		core.Dynamic(func(vcx *core.Scope) core.Node {
+			pool := capacity.Get()
 			return gpu.View(vcx, gpu.ViewProps{Style: fill, TestID: id + "-gpu", DepthFormat: gpu.FormatDepth24Plus, SampleCount: samples.Get(), RetainResources: true,
 				OnResize:     func(int, int) { painted.Set(false) },
 				OnSuspend:    func() { painted.Set(false) },
@@ -688,7 +701,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 						samples.Set(w.sampleCount())
 						return
 					}
-					if err := w.setup(cx, dev); err != nil {
+					if err := w.setup(vcx, dev, pool); err != nil {
 						fmt.Printf("Skyport renderer: %v\n", err)
 						chart.Set(true)
 						return

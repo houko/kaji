@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/game/pkg/math3d"
 	"github.com/nsgo-dev/game/pkg/render3d"
 	"github.com/nsgo-dev/game/pkg/scene3d"
+	"github.com/nsgo-dev/game/pkg/sceneformat"
 	"github.com/nsgo-dev/game/pkg/scenemodel"
 )
 
@@ -26,7 +27,7 @@ type officeScene struct {
 	// campus are the open-air backdrop, the old room sets and the campus lights, hidden in office mode.
 	campus []*scene3d.Node
 	// staff are the staff pool and their blob shadows; pose.go shows them in office mode, campus mode keeps them hidden.
-	staff []*scene3d.Node
+	staff [len(staffModels)][]staffActor
 	// lamps are the room lamps by room id.
 	lamps map[string]*scene3d.Node
 	// paint is every material of each room's model with its lit colour, so an empty room can be darkened and lit again; dark is which rooms are darkened now.
@@ -73,11 +74,13 @@ const (
 	statsEvery       = 2 * time.Second
 )
 
-// staffModels are the character models of the staff pool, staffPerModel instances each: staff_<model>_<n>.
+type staffActor struct{ body, shade *scene3d.Node }
+
+// staffModels indexes stored looks and the scene's staff_<model>_<n> instances.
 var staffModels = [...]string{"mira", "ken", "luna", "scout", "pilot", "maker"}
 
 const (
-	// staffPerModel covers the worst case: every room but the current one (eleven) can seat the same model, since hires take scout and pilot first in nearly every busy room and a lead or a lounge bot may hash to the same model.
+	// staffPerModel is the number of instances per model in office.scene.yaml.
 	staffPerModel = 11
 	// staffShades is the first blob shadow of the staff pool; shade0..4 belong to the cast.
 	staffShades = 5
@@ -209,16 +212,80 @@ func (w *world) officeNodes() *officeScene {
 	for i := range 24 {
 		s.campus = append(s.campus, nodes[fmt.Sprint("petal", i)])
 	}
-	for _, m := range staffModels {
-		for n := range staffPerModel {
-			s.staff = append(s.staff, nodes[staffID(m, n)])
+	for k, m := range staffModels {
+		for n := range staffLimit {
+			body := nodes[staffID(m, n)]
+			if body == nil {
+				break
+			}
+			s.staff[k] = append(s.staff[k], staffActor{body, nodes[staffShadeID(k, n)]})
 		}
-	}
-	for i := range len(staffModels) * staffPerModel {
-		s.staff = append(s.staff, nodes[fmt.Sprint("shade", staffShades+i)])
 	}
 	w.scn = s
 	return s
+}
+
+// The scene has eleven copies per face. Grow only the exhausted pools, in blocks, so walking between rooms or opening a dialogue does not rebuild the renderer.
+type staffCapacity [len(staffModels)]int
+
+func (capacity staffCapacity) grow(f Floor) staffCapacity {
+	if !f.Office || f.Crews == nil {
+		return capacity
+	}
+	var count staffCapacity
+	for _, crew := range officeCrews(f) {
+		for _, face := range crewModels(crew) {
+			if face != "" {
+				count[modelIndex(face)]++
+			}
+		}
+	}
+	for k, needed := range count {
+		if needed > max(capacity[k], staffPerModel) {
+			capacity[k] = min(staffLimit, ((needed+11)/12)*12)
+		}
+	}
+	return capacity
+}
+
+func staffShadeID(k, n int) string {
+	if n < staffPerModel {
+		return fmt.Sprint("shade", staffShades+k*staffPerModel+n)
+	}
+	return fmt.Sprintf("shade_%s_%d", staffModels[k], n)
+}
+
+// Extra actors use the same mesh, visibility range and material settings as the authored instances.
+func (capacity staffCapacity) expand(doc *sceneformat.SceneDoc) error {
+	if capacity == (staffCapacity{}) {
+		return nil
+	}
+	for i := range doc.Layers {
+		layer := &doc.Layers[i]
+		if layer.Name != "staff" {
+			continue
+		}
+		templates := map[string]sceneformat.ObjectDoc{}
+		for _, obj := range layer.Objects {
+			templates[obj.ID] = obj
+		}
+		for k, size := range capacity {
+			if size <= staffPerModel {
+				continue
+			}
+			actor, ok := templates[staffID(staffModels[k], 0)]
+			shadow, hasShadow := templates[staffShadeID(k, 0)]
+			if !ok || !hasShadow {
+				return fmt.Errorf("missing office staff template for %s", staffModels[k])
+			}
+			for n := staffPerModel; n < size; n++ {
+				actor.ID, shadow.ID = staffID(staffModels[k], n), staffShadeID(k, n)
+				layer.Objects = append(layer.Objects, actor, shadow)
+			}
+		}
+		return nil
+	}
+	return fmt.Errorf("missing office staff layer")
 }
 
 // staffID is the scene object of the n-th instance of a staff model.
@@ -235,8 +302,11 @@ func (w *world) sceneMode(f Floor) {
 		for _, id := range []string{"horizon", "sunlight", "bounce"} {
 			w.built.Objects[id].SetVisible(true)
 		}
-		for _, n := range s.staff {
-			n.SetVisible(false)
+		for _, pool := range s.staff {
+			for _, actor := range pool {
+				actor.body.SetVisible(false)
+				actor.shade.SetVisible(false)
+			}
 		}
 		w.built.Environment.Ambient.Intensity = s.ambient
 		return

@@ -160,20 +160,24 @@ var slender = map[string]bool{"mira": true, "luna": true, "pilot": true, "scout"
 
 func modelIndex(m string) int { return slices.Index(staffModels[:], m) }
 
-// Persistent identities keep their model across conversations. Legacy and preview seats fall back to the original name and hire order. A room uses each rig at most once.
+// Persistent identities keep their model across conversations. Legacy and preview seats fall back to the original name and hire order. Only unsaved seats need a distinct fallback.
 func crewModels(c Crew) [4]string {
 	var out [4]string
 	var used [len(staffModels)]bool
 	lounge := c.Room == "lounge" || c.Phase == "rest"
 	reception := c.Room == "lobby" || c.Phase == "reception"
+	for i, look := range c.Looks {
+		if look > 0 && c.Names[i] != "" {
+			k := (look - 1) % len(staffModels)
+			out[i], used[k] = staffModels[k], true
+		}
+	}
 	for i, name := range c.Names {
-		if name == "" || i > 0 && !lounge && c.Employees[i] == "" {
+		if out[i] != "" || name == "" || i > 0 && !lounge && c.Employees[i] == "" {
 			continue
 		}
 		k := 0
-		if c.Looks[i] > 0 {
-			k = (c.Looks[i] - 1) % len(staffModels)
-		} else if !reception {
+		if !reception {
 			h := fnv.New32a()
 			identity := c.Employees[i]
 			if identity == "" {
@@ -203,14 +207,14 @@ func crewModels(c Crew) [4]string {
 	return out
 }
 
-// staffSlot gives one seat of a room outside the current one the n-th staff instance of a model.
+// A staffSlot assigns a pooled instance to a seat without an outlined actor.
 type staffSlot struct{ crew, seat, model, n int }
 
-// staffLimit is how many staff instances may show at once. Every zoom step shows a full floor (eleven rooms of at most four outside the current room): measured at the farthest step with every room busy the frame stays near 650 draw calls, far inside the 3000 budget, and the overview must show people in every occupied room.
-const staffLimit = 44
+// A full floor can have twelve rooms with four people each, including multiple employees with the same face.
+const staffLimit = 12 * 4
 
-// allocateStaff hands the staff pool to the people outside the current room: rooms that need the CEO first, then rooms building, then the rooms nearest the player. A seat whose model has no free instance left, or that comes after the limit, is not drawn; the room's sign still counts it.
-func allocateStaff(crews []Crew, current string, player vec, limit int) []staffSlot {
+// Reserve the current room's extra seats first, then prioritise decisions, active work and nearby rooms.
+func allocateStaff(crews []Crew, current string, shown [4]bool, player vec, limit int) []staffSlot {
 	type candidate struct {
 		i    int
 		dist float32
@@ -218,13 +222,19 @@ func allocateStaff(crews []Crew, current string, player vec, limit int) []staffS
 	var order []candidate
 	for i, c := range crews {
 		r, ok := layoutRoom(c.Room)
-		if !ok || c.Room == current || c.Names == [4]string{} {
+		if !ok || c.Names == [4]string{} {
 			continue
 		}
 		order = append(order, candidate{i, float32(math.Hypot(float64(r.Center[0]-player.X), float64(r.Center[1]-player.Z)))})
 	}
 	slices.SortStableFunc(order, func(a, b candidate) int {
 		ca, cb := crews[a.i], crews[b.i]
+		if (ca.Room == current) != (cb.Room == current) {
+			if ca.Room == current {
+				return -1
+			}
+			return 1
+		}
 		if ca.NeedsYou != cb.NeedsYou {
 			if ca.NeedsYou {
 				return -1
@@ -243,16 +253,15 @@ func allocateStaff(crews []Crew, current string, player vec, limit int) []staffS
 	var out []staffSlot
 	for _, o := range order {
 		for s, m := range crewModels(crews[o.i]) {
-			if m == "" {
+			if m == "" || (crews[o.i].Room == current && shown[s]) {
 				continue
 			}
 			if len(out) >= limit {
 				return out
 			}
-			if k := modelIndex(m); next[k] < staffPerModel {
-				out = append(out, staffSlot{crew: o.i, seat: s, model: k, n: next[k]})
-				next[k]++
-			}
+			k := modelIndex(m)
+			out = append(out, staffSlot{crew: o.i, seat: s, model: k, n: next[k]})
+			next[k]++
 		}
 	}
 	return out
@@ -1002,8 +1011,6 @@ type crowd struct {
 	poses     [][4]stance
 	models    [][4]string
 	last      float32
-	staff     [len(staffModels)][staffPerModel]string
-	shades    [len(staffModels)][staffPerModel]string
 	// castShades are the outlined cast's seat shadows, shade1..shade4; shade0 is the CEO's.
 	castShades [4]string
 }
@@ -1013,12 +1020,6 @@ func (w *world) crowdState() *crowd {
 		c := &crowd{locations: map[string]crewLocation{}, trips: map[string]*commute{}, rigs: map[*scene3d.Node]*rig{}, errands: map[string]*errand{}, breaks: map[string]*[4]errand{}, spots: map[string][4]crewSpot{}, last: w.elapsed}
 		for n := range c.castShades {
 			c.castShades[n] = fmt.Sprint("shade", n+1)
-		}
-		for k, m := range staffModels {
-			for n := range staffPerModel {
-				c.staff[k][n] = staffID(m, n)
-				c.shades[k][n] = fmt.Sprint("shade", staffShades+k*staffPerModel+n)
-			}
 		}
 		w.crowd = c
 	}
@@ -1180,6 +1181,9 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 		n := -1
 		if current >= 0 {
 			n = slices.Index(c.models[current][:], m)
+			if !f.Portrait && w.focus >= 0 && w.focus < len(shown) && c.models[current][w.focus] == m {
+				n = w.focus
+			}
 		}
 		visible := n >= 0
 		if visible && f.Portrait {
@@ -1221,18 +1225,15 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 	// Tier B: everyone else on the staff pool, hidden while a dialogue or portrait isolates the speaker.
 	var slots []staffSlot
 	if !f.Portrait && w.closeup <= .76 {
-		slots = allocateStaff(crews, f.Room, w.player, staffLimit)
+		slots = allocateStaff(crews, f.Room, shown, w.player, staffLimit)
 	}
-	var taken [len(staffModels)][staffPerModel]int
+	var taken [len(staffModels)][staffLimit]int
 	for i, s := range slots {
 		taken[s.model][s.n] = i + 1
 	}
-	for k := range staffModels {
-		for n := range staffPerModel {
-			node, shade := nodes[c.staff[k][n]], nodes[c.shades[k][n]]
-			if node == nil {
-				continue
-			}
+	for k, pool := range w.officeNodes().staff {
+		for n, actor := range pool {
+			node, shade := actor.body, actor.shade
 			i := taken[k][n] - 1
 			node.SetVisible(i >= 0)
 			if shade != nil {
