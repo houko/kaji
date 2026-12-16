@@ -1440,6 +1440,12 @@ chatDropFilesHint:
   message: 画像やソースファイルがアクティブなエージェントに添付されます
 navStudio:
   message: "CEO スタジオ"
+studioEndShift:
+  message: "退勤"
+studioResumeShift:
+  message: "席に戻る"
+studioOffDuty:
+  message: "勤務外"
 studioOffice:
   message: "会社概要"
 studioMap:

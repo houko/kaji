@@ -249,8 +249,8 @@ func sweep(from, d vec) vec {
 	return from.Add(d.Scale(lo))
 }
 
-// clear reports whether the player can walk the straight segment from a to b.
-func clear(a, b vec) bool {
+// legClear reports whether the player can walk the straight segment from a to b.
+func legClear(a, b vec) bool {
 	d := b.Sub(a)
 	d.Y = 0
 	n := int(d.Len()/.05) + 1
@@ -318,7 +318,7 @@ const cell = .1
 
 // roomRoute is the waypoints from one point to another inside a room, around its furniture. The first point is not included. A goal no walk reaches (a pocket behind the desks) gets no waypoints, so officeWalk heads for it with collisions and stops at the first obstacle. It searches the room's grid with 8-way A* that never cuts a blocked corner, then pulls the string through the cells in plain sight.
 func roomRoute(r *roomLayout, from, to vec) []vec {
-	if clear(from, to) {
+	if legClear(from, to) {
 		return []vec{to}
 	}
 	x0, z0 := -r.Half[0], -r.Half[1]
@@ -389,7 +389,7 @@ func (w *world) routeTo(r *roomLayout, goal vec) {
 		best := float32(math.MaxFloat32)
 		for i := range layout.Graph.Nodes {
 			n := layout.Graph.node(i)
-			if d := n.Sub(at).Len(); d < best && clear(at, n) {
+			if d := n.Sub(at).Len(); d < best && legClear(at, n) {
 				node, best = i, d
 			}
 		}

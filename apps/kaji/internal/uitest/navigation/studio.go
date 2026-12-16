@@ -153,7 +153,7 @@ func StudioGame(t *testing.T) {
 	// The lead that needs the CEO stands up, walks to the door and raises a hand before the bubble goes up (rise 0.4 s, about a second of walking, 0.3 s to settle).
 	app.Advance(2500 * time.Millisecond)
 	app.Screenshot("studio/team")
-	// From 34 m only engineering has people; every other room's lamp is off and its surfaces are dark.
+	// The overview includes the staffed reception, lounge and current team.
 	app.Key("-")
 	app.Advance(1500 * time.Millisecond)
 	app.Screenshot("studio/overview")
@@ -169,6 +169,17 @@ func StudioGame(t *testing.T) {
 	app.Press("id:studio-company")
 	app.WaitFor("id:studio-surface >> text:/150 XP/", 5*time.Second)
 	app.Screenshot("studio/company")
+	if app.Enabled("id:studio-elevator") {
+		t.Fatal("upper floor unlocked before level two")
+	}
+	app.Press("id:studio-decor")
+	app.Press("id:studio-decor")
+	app.Press("id:studio-people")
+	app.WaitFor("id:studio-roster", 5*time.Second)
+	app.Press("id:studio-board")
+	app.WaitFor("id:studio-history", 5*time.Second)
+	app.Press("id:studio-alerts")
+	app.WaitFor("id:studio-inbox", 5*time.Second)
 	visit("launch")
 	app.WaitFor("id:studio-surface >> text:/What must work/", 4*time.Second)
 	app.Advance(300 * time.Millisecond)
@@ -191,6 +202,11 @@ func StudioGame(t *testing.T) {
 	app.Screenshot("studio/lounge")
 	visit("engineering")
 	app.WaitFor("id:studio-npc-2", 4*time.Second)
+	app.Press("id:studio-npc-2")
+	app.Press("id:studio-shift")
+	app.WaitFor("id:studio-dialog >> text:/Off duty/", 4*time.Second)
+	app.Press("id:studio-shift")
+	app.WaitForGone("id:studio-dialog >> text:/Off duty/", 4*time.Second)
 	visit("launch")
 	app.Press("id:studio-lead")
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -236,7 +252,7 @@ func StudioOffice(t *testing.T) {
 	}
 	visit("lobby")
 	app.Screenshot("office/lobby")
-	// The wheel is reported only headless, so zoom with the keyboard: - steps out to 34 m, = back to 18 m.
+	// Use the keyboard to alternate between the overview and the normal follow camera.
 	app.Key("-")
 	app.Advance(1500 * time.Millisecond)
 	app.Screenshot("office/overview")
@@ -260,7 +276,9 @@ func StudioOffice(t *testing.T) {
 		app.Screenshot("office/" + room)
 	}
 	// Halfway along a long trip the CEO is in a corridor.
+	app.Press("id:studio-map")
 	app.Press("id:studio-room-security")
+	app.Press("id:studio-close")
 	app.Advance(1200 * time.Millisecond)
 	app.Screenshot("office/walk")
 	app.Advance(5 * time.Second)

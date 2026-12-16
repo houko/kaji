@@ -34,11 +34,14 @@ type Floor struct {
 	// Crews holds every office room's people in the studio's room order when Office; nil when !Office. It is a pointer so Floor stays comparable for core.NewMemo: build a new array when anything changes and never mutate a published one.
 	Crews            *[12]Crew
 	Board, Executive string
+	Accepted         [4]bool
+	Product          string
 	Evening, Upper   bool
 }
 
 // Crew is who sits in one office room and what they are doing.
 type Crew struct {
+	Job         string
 	Employees   [4]string // Stable roster identity, independent of per-assignment conversation IDs.
 	Room, Title string    // Title = rooms[i].title(cx), localized
 	Names       [4]string // 0 lead/receptionist, 1..3 hires; lounge: up to 4 resting bots

@@ -667,3 +667,17 @@ func TestPrimaryBotSetClearDeleteAndKickoffRouting(t *testing.T) {
 		t.Fatalf("SetPrimaryBot(clear): bot=%+v primaryID=%q err=%v", cleared, primaryID, err)
 	}
 }
+
+func TestStudioChargeCountsOnlySettledIncrement(t *testing.T) {
+	first := protocol.AgentSnapshot{ID: "lead", Limits: &protocol.AgentLimits{CostUsedUSD: 1.25}}
+	next := protocol.AgentSnapshot{ID: "lead", Limits: &protocol.AgentLimits{CostUsedUSD: 2.75}}
+	if got := studioCharge(first, next); got != 1.5 {
+		t.Fatalf("charged %v instead of the settled delta", got)
+	}
+	if studioCharge(next, first) != 0 || studioCharge(first, protocol.AgentSnapshot{ID: "lead"}) != 0 || studioCharge(protocol.AgentSnapshot{ID: "worker"}, next) != 0 {
+		t.Fatal("counted missing, stale or unrelated usage")
+	}
+	if got := studioCharge(protocol.AgentSnapshot{ID: "lead"}, first); got != 1.25 {
+		t.Fatalf("first charged turn = %v", got)
+	}
+}

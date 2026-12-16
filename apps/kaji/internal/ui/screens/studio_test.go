@@ -252,3 +252,34 @@ func TestOfficeEmployeeHandoff(t *testing.T) {
 		t.Fatal("handoff has no destination")
 	}
 }
+
+func TestOfficeShiftAndRoster(t *testing.T) {
+	it := studioItem("closed", "design", protocol.BotItemClosed, "review", "", 1)
+	items := []protocol.BotItem{it}
+	staff := officeRoster(items, []protocol.Bot{{ID: it.BotID, Name: it.Studio.Lead}})
+	if len(staff) != 4 {
+		t.Fatalf("expected one lead and three actual conversations, got %+v", staff)
+	}
+	floor := studioCrews(items, nil, "", roomTitle)
+	off := map[string]string{it.BotID: it.ID}
+	absent := officeAttendance(floor, off)
+	if crewByRoom(t, absent, "design").Names[0] != "" || crewByRoom(t, floor, "design").Names[0] == "" {
+		t.Fatal("off-duty employee still seated or state mutated")
+	}
+	next := studioItem("new", "design", protocol.BotItemInProgress, "planning", "lead-new", 2)
+	next.BotID = it.BotID
+	if got := crewByRoom(t, officeAttendance(studioCrews(append(items, next), nil, "", roomTitle), off), "design"); got.Names[0] == "" || got.Active != 0 {
+		t.Fatal("new assignment did not restore lead")
+	}
+}
+
+func TestOfficeInboxHidesRetriedFailuresOnly(t *testing.T) {
+	a := studioItem("original", "ops", protocol.BotItemNeedsYou, "stopped", "", 1)
+	b := studioItem("review", "launch", protocol.BotItemNeedsYou, "review", "", 2)
+	c := studioItem("latest", "ops", protocol.BotItemInProgress, "building", "lead-latest", 3)
+	c.Studio.Previous = a.ID
+	summary := summarizeOffice([]protocol.BotItem{a, b, c}, nil, time.Now())
+	if summary.running != 1 || summary.decisions != 1 || summary.blocked != 0 {
+		t.Errorf("summary %+v", summary)
+	}
+}

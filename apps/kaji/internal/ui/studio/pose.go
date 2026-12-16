@@ -154,7 +154,7 @@ var slender = map[string]bool{"mira": true, "luna": true, "pilot": true, "scout"
 
 func modelIndex(m string) int { return slices.Index(staffModels[:], m) }
 
-// crewModels picks a model for every occupied seat of a room. A bot (the lead, or anyone in the lounge) hashes its display name, probing on to the next model when the room already uses it: the name is what the room panel, the lounge and every other room show for that bot, and it stays the same when a demo or name-only lead becomes a real bot after the first commission, so one bot looks the same everywhere. The receptionist is always Mira. Hires then take the first model the room has not used. Four people and six models never repeat within a room.
+// Persistent identities keep their model across conversations. Legacy and preview seats fall back to the original name and hire order. A room uses each rig at most once.
 func crewModels(c Crew) [4]string {
 	var out [4]string
 	var used [len(staffModels)]bool
@@ -373,6 +373,7 @@ const (
 	errandPresent
 	errandCall
 	errandBreak
+	errandTransfer
 )
 
 const (
@@ -791,23 +792,101 @@ type crewSpot struct {
 }
 
 // crowd is the office staff state: cached rigs, the leads' errands and this frame's poses.
+type crewLocation struct {
+	room string
+	seat int
+}
+type commute struct {
+	from, to crewLocation
+	path     errand
+}
+
+// Join the same furniture-aware approaches used for gestures to the CEO's corridor graph.
+func staffRoute(from, to crewLocation) errand {
+	a, _ := layoutRoom(from.room)
+	b, _ := layoutRoom(to.room)
+	trip := errand{goal: errandTransfer}
+	add := func(p vec) {
+		if n := len(trip.route); n > 0 {
+			d := p.Sub(trip.route[n-1]).Len()
+			if d < .001 {
+				return
+			}
+			trip.length += d
+		}
+		trip.route = append(trip.route, p)
+	}
+	for _, p := range leadPath(a, a.Seats[from.seat], a.Inside) {
+		add(a.at(p))
+	}
+	for _, n := range corridorPath(layout.Graph.Doors[a.ID], layout.Graph.Doors[b.ID]) {
+		add(layout.Graph.node(n))
+	}
+	approach := leadPath(b, b.Seats[to.seat], b.Inside)
+	slices.Reverse(approach)
+	for _, p := range approach {
+		add(b.at(p))
+	}
+	return trip
+}
+
+// A real reassignment animates once. Mounting a snapshot or changing product floors never creates a stream of fictional arrivals.
+func (c *crowd) transfer(id string, at crewLocation, model string, target stance, t, dt float32) stance {
+	if id == "" {
+		return target
+	}
+	from, seen := c.locations[id]
+	c.locations[id] = at
+	if seen && from.room != at.room {
+		c.trips[id] = &commute{from, at, staffRoute(from, at)}
+	}
+	trip := c.trips[id]
+	if trip == nil {
+		return target
+	}
+	path := &trip.path
+	path.p += dt
+	if trip.to != at || path.p >= path.total() {
+		delete(c.trips, id)
+		return target
+	}
+	d := math3d.Clamp((path.p-riseTime)*path.speed(), 0, path.length)
+	pos, yaw := path.along(d)
+	step := upright(t, .43*sin(d*3.8), 0, 0)
+	step.pos, step.yaw = step.pos.Add(pos), yaw
+	if path.p < riseTime {
+		origin, _ := layoutRoom(trip.from.room)
+		chair := origin.Seats[trip.from.seat]
+		sit := seated(model, t, trip.from.seat)
+		sit.pos, sit.yaw = sit.pos.Add(origin.at(chair.Pos)), chair.Yaw
+		return sit.mix(step, smooth(path.p/riseTime))
+	}
+	if left := path.total() - path.p; left < settleTime {
+		return step.mix(target, smooth(1-left/settleTime))
+	}
+	return step
+}
+
 type crowd struct {
-	rigs    map[*scene3d.Node]*rig
-	errands map[string]*errand
-	breaks  map[string]*[4]errand
-	spots   map[string][4]crewSpot
-	poses   [][4]stance
-	models  [][4]string
-	last    float32
-	staff   [len(staffModels)][staffPerModel]string
-	shades  [len(staffModels)][staffPerModel]string
+	locations map[string]crewLocation
+	trips     map[string]*commute
+	product   string
+	rigs      map[*scene3d.Node]*rig
+	errands   map[string]*errand
+	breaks    map[string]*[4]errand
+	spots     map[string][4]crewSpot
+	poses     [][4]stance
+	models    [][4]string
+	last      float32
+	staff     [len(staffModels)][staffPerModel]string
+	shades    [len(staffModels)][staffPerModel]string
 	// castShades are the outlined cast's seat shadows, shade1..shade4; shade0 is the CEO's.
 	castShades [4]string
 }
 
 func (w *world) crowdState() *crowd {
 	if w.crowd == nil {
-		c := &crowd{rigs: map[*scene3d.Node]*rig{}, errands: map[string]*errand{}, breaks: map[string]*[4]errand{}, spots: map[string][4]crewSpot{}, last: w.elapsed}
+		c := &crowd{locations: map[string]crewLocation{}, trips: map[string]*commute{}, rigs: map[*scene3d.Node]*rig{}, errands: map[string]*errand{}, breaks: map[string]*[4]errand{}, spots: map[string][4]crewSpot{}, last: w.elapsed}
 		for n := range c.castShades {
 			c.castShades[n] = fmt.Sprint("shade", n+1)
 		}
@@ -871,6 +950,26 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 	t := w.elapsed
 	nodes := w.built.Objects
 	crews := officeCrews(f)
+	if f.Product != c.product {
+		clear(c.locations)
+		clear(c.trips)
+		clear(c.errands)
+		clear(c.breaks)
+		c.product = f.Product
+	}
+	for id := range c.locations {
+		present := false
+		for _, cr := range crews {
+			if slices.Contains(cr.Employees[:], id) {
+				present = true
+				break
+			}
+		}
+		if !present {
+			delete(c.locations, id)
+			delete(c.trips, id)
+		}
+	}
 	c.poses = slices.Grow(c.poses[:0], len(crews))[:len(crews)]
 	c.models = slices.Grow(c.models[:0], len(crews))[:len(crews)]
 	for room := range c.spots {
@@ -888,6 +987,10 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 			current = i
 		}
 		want := leadErrand(r, *cr)
+		id := cr.Employees[0]
+		if before, ok := c.locations[id]; ok && (before.room != cr.Room || c.trips[id] != nil) {
+			want = errandNone
+		}
 		e := c.errands[r.ID]
 		if e == nil {
 			// A lead seen for the first time is already where the work puts them.
@@ -930,6 +1033,7 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 				brk = &breaks[n]
 			}
 			st := crewStance(r, cr, n, m, e, brk, lead, t, w.player)
+			st = c.transfer(cr.Employees[n], crewLocation{r.ID, n}, m, st, t, dt)
 			c.poses[i][n] = st
 			if n == 0 {
 				lead = &c.poses[i][0]

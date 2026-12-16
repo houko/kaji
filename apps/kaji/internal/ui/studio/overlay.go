@@ -273,6 +273,14 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 		if !ok {
 			continue
 		}
+		if r.Call != nil {
+			at := r.at3([3]float32{-1.2, 1.5, -2.35})
+			if pt, _, visible := screenAnchor(cam, at, width, height); visible {
+				edge, _, _ := cam.WorldToScreen(at.Add(vec{X: 1.27}), width, height)
+				half := absf(edge.X - pt.X)
+				w.signs = append(w.signs, signHit{room: r.ID, x0: pt.X - half, y0: pt.Y - half*.32, x1: pt.X + half, y1: pt.Y + half*.32})
+			}
+		}
 		if pt, depth, ok := screenAnchor(cam, r.at3(r.Sign), width, height); ok {
 			signs = append(signs, sign{c, pt, depth})
 		}
@@ -286,6 +294,31 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 	} {
 		if pt, depth, ok := screenAnchor(cam, hub.at, width, height); ok && hub.title != "" {
 			signs = append(signs, sign{Crew{Room: hub.id, Title: hub.title}, pt, depth})
+		}
+	}
+	// The four inlaid milestones lead directly to their departments, including in the software view.
+	if f.Board != "" {
+		var previous math3d.Vec2
+		for i, id := range []string{"product", "design", "engineering", "launch"} {
+			pt, _, ok := screenAnchor(cam, vec{X: .5 + .88*float32(i), Y: .06, Z: .14}, width, height)
+			if !ok {
+				previous = math3d.Vec2{}
+				continue
+			}
+			radius := min(float32(16), max(float32(8), height*.011))
+			if previous.X != 0 {
+				d.SetStrokeColor(core.RGB(0x426472)).SetLineWidth(2).BeginPath().MoveTo(previous.X+radius, previous.Y).LineTo(pt.X-radius, pt.Y).Stroke()
+			}
+			previous = pt
+			bg := core.RGB(0x233652)
+			icon := roomIcons[id]
+			if f.Accepted[i] {
+				bg = core.RGB(0x117861)
+				icon = lucide.CheckCheck
+			}
+			d.SetFillColor(bg).BeginPath().Ellipse(pt.X, pt.Y, radius, radius).Fill()
+			d.SetFillColor(core.RGB(0xffedba)).DrawSVGIn(icon(), pt.X-radius*.6, pt.Y-radius*.6, radius*1.2, radius*1.2)
+			w.signs = append(w.signs, signHit{room: id, x0: pt.X - radius, y0: pt.Y - radius, x1: pt.X + radius, y1: pt.Y + radius})
 		}
 	}
 	// Nearer signs draw last so they stay on top.

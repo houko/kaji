@@ -443,3 +443,38 @@ func TestGreet(t *testing.T) {
 		t.Fatalf("a CEO five metres away gets a head turn of %.2f", far.joints[jHead][1])
 	}
 }
+
+func TestOfficeTransfer(t *testing.T) {
+	from, to := crewLocation{"product", 0}, crewLocation{"meeting", 0}
+	trip := staffRoute(from, to)
+	product, _ := layoutRoom(from.room)
+	meeting, _ := layoutRoom(to.room)
+	if trip.length <= 0 || trip.route[0] != product.at(product.Seats[0].Pos) || trip.route[len(trip.route)-1] != meeting.at(meeting.Seats[0].Pos) {
+		t.Fatalf("transfer path %v", trip.route)
+	}
+	for _, r := range []*roomLayout{product, meeting} {
+		if !slices.ContainsFunc(trip.route, func(p vec) bool { return p.Sub(r.at(r.Doorway)).Len() < 1e-4 }) {
+			t.Errorf("missed door for %s", r.ID)
+		}
+	}
+	var w world
+	c := w.crowdState()
+	base := seated("ken", 0, 0)
+	base.pos = base.pos.Add(product.at(product.Seats[0].Pos))
+	if got := c.transfer("person", from, "ken", base, 0, .05); got.pos != base.pos {
+		t.Fatal("a snapshot must not invent a commute")
+	}
+	target := seated("ken", 0, 0)
+	target.pos = target.pos.Add(meeting.at(meeting.Seats[0].Pos))
+	var crossed bool
+	for i := 0; i < 600; i++ {
+		now := float32(i) / 30
+		got := c.transfer("person", to, "ken", target, now, 1.0/30)
+		if roomAt(got.pos) == "" && got.standing {
+			crossed = true
+		}
+		if i == 599 && (got.pos != target.pos || !crossed || len(c.trips) != 0) {
+			t.Fatalf("transfer did not finish: %+v", got)
+		}
+	}
+}

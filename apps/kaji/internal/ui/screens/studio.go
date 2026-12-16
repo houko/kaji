@@ -99,6 +99,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	game := state.NewStudio(cx, app)
 	house := core.NewPersisted(cx, "kaji.studio.floors."+app.ActiveHostID.Get(), officeFloors{}, core.PersistOptions{})
 	floorIndex := core.NewSignal(cx, 0)
+	shifts := core.NewPersisted(cx, "kaji.studio.shifts."+app.ActiveHostID.Get(), map[string]string{}, core.PersistOptions{})
 	pinFloor := func(ws string) {
 		if terminal {
 			return
@@ -124,6 +125,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		board
 		inbox
 		executive
+		people
 	)
 	panelMode := core.NewSignal(cx, department)
 	departmentView := func() { panelMode.Set(department) }
@@ -297,8 +299,11 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		return idle
 	}
 	crews := crewMemo(cx, scoped, resting, project.Get, func(r studioRoom) string { return r.title(cx) })
-	crewOf := func(i int) studio.Crew { return crews.Get()[i] }
-	floor := func() studio.Floor {
+	present := core.NewMemoFunc(cx, func() *[12]studio.Crew {
+		return officeAttendance(crews.Get(), shifts.Get())
+	}, func(a, b *[12]studio.Crew) bool { return *a == *b })
+	crewOf := func(i int) studio.Crew { return present.Get()[i] }
+	floor := core.NewMemo(cx, func() studio.Floor {
 		c := crewOf(room.Get())
 		focus := selected.Get()
 		if menu.Get() && panelMode.Get() == profile {
@@ -307,12 +312,20 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 				focus = slices.Index(c.Employees[:], key)
 			}
 		}
-		f := studio.Floor{Evening: house.Get().Evening[floorIndex.Get()], Upper: floorIndex.Get() == 1, Room: c.Room, Selected: max(0, focus), Active: c.Active, Names: c.Names, Menu: menu.Get(), Closeup: menu.Get() && panelMode.Get() == profile && focus >= 0, Office: true, Crews: crews.Get(), Explore: true, Board: fmt.Sprintf("%s  %d/4", locales.StudioBoard(cx), acceptedStages(progress())), Executive: locales.StudioCEO(cx)}
+		done := progress()
+		f := studio.Floor{Product: find(baseID.Get()).WorkspaceID, Evening: house.Get().Evening[floorIndex.Get()], Upper: floorIndex.Get() == 1, Room: c.Room, Selected: max(0, focus), Active: c.Active, Names: c.Names, Menu: menu.Get(), Closeup: menu.Get() && panelMode.Get() == profile && focus >= 0, Office: true, Crews: present.Get(), Explore: true, Board: fmt.Sprintf("%s  %d/4", locales.StudioBoard(cx), acceptedStages(done)), Executive: locales.StudioCEO(cx)}
+		stage := 0
+		for i, r := range rooms {
+			if r.kind == roomStage {
+				f.Accepted[stage] = done[i]
+				stage++
+			}
+		}
 		if c.Headcount() == 0 && currentRoom().assignable() && current().ID == "" && candidate().ID == "" {
 			f.Names[0] = candidate().Name
 		}
 		return f
-	}
+	}).Get
 	projectName := func() string {
 		if project.Get() == "" {
 			return locales.StudioPractice(cx)
@@ -469,6 +482,30 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		if agentID == "" {
 			actions = actions[1:]
 		}
+		if !terminal && it.Status == protocol.BotItemClosed && panelMode.Get() == profile {
+			identity := it.StudioEmployeeID(idx)
+			if identity != "" {
+				actions = append(actions, small("studio-shift", lucide.Coffee, func() string {
+					if shifts.Get()[identity] == it.ID {
+						return locales.StudioResumeShift(cx)
+					}
+					return locales.StudioEndShift(cx)
+				}, func() {
+					next := map[string]string{}
+					for id, job := range shifts.GetUntracked() {
+						if id != identity {
+							next[id] = job
+						}
+					}
+					if shifts.GetUntracked()[identity] != it.ID {
+						next[identity] = it.ID
+					}
+					if err := shifts.Set(next); err != nil {
+						app.NotifyError(err.Error())
+					}
+				}))
+			}
+		}
 		if m.Phase == "stopped" {
 			actions = append(actions, small("studio-retry", lucide.NotebookPen, func() string { return locales.StudioRetry(cx) }, func() {
 				departmentView()
@@ -487,6 +524,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			core.View{Style: row, Children: team},
 			ui.Textf(func() string { return it.Title }, 15, ui.Semibold, colors.Text),
 			ui.Textf(func() string {
+				if it.Status == protocol.BotItemClosed && shifts.Get()[it.StudioEmployeeID(idx)] == it.ID {
+					return actor + " · " + locales.StudioOffDuty(cx)
+				}
 				if m.ActiveID != "" && agentID != m.ActiveID {
 					return actor + " · " + locales.StudioIdle(cx)
 				}
@@ -744,8 +784,38 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			menu.Set(false)
 		}},
 	}}
+	peopleView := core.Dynamic(func(cx *core.Scope) core.Node {
+		var links []core.Node
+		for _, person := range officeRoster(items(), roster()) {
+			it := person.item
+			if it.Studio == nil {
+				links = append(links, small("studio-person-"+person.key, lucide.Bot, func() string { return person.name + " · " + locales.StudioResting(cx) }, func() { app.Bots.SelectBot(person.key) }))
+				continue
+			}
+			links = append(links, small("studio-person-"+person.key, lucide.Bot, func() string {
+				status := studioPhase(cx, it)
+				if it.Status == protocol.BotItemClosed {
+					status = locales.StudioIdle(cx)
+					if shifts.Get()[person.key] == it.ID {
+						status = locales.StudioOffDuty(cx)
+					}
+				}
+				for _, r := range rooms {
+					if r.id == it.Studio.Room {
+						return person.name + " · " + r.title(cx) + " · " + status
+					}
+				}
+				return person.name + " · " + status
+			}, func() { choseRoom = true; show(it); selected.Set(person.seat); openPanel(profile) }))
+		}
+		if len(links) == 0 {
+			return ui.Textf(func() string { return locales.StudioNoStaff(cx) }, 14, ui.Medium, colors.Muted)
+		}
+		return core.View{TestID: "studio-roster", Style: core.Style{Gap: 10}, Children: links}
+	})
 	dashboard := stacked(
 		suite,
+		small("studio-people", lucide.Users, func() string { return locales.StudioTeam(cx) + " · " + fmt.Sprint(total().staff) }, func() { openPanel(people) }),
 		ui.Textf(func() string {
 			return projectName() + " · " + locales.StudioProgress(cx) + "  " + fmt.Sprint(acceptedStages(progress())) + "/4"
 		}, 15, ui.Semibold, colors.Text),
@@ -756,7 +826,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			if v.cost > 0 {
 				cost = fmt.Sprintf("%.4f", v.cost)
 			}
-			return fmt.Sprintf("%s %d   ·   %s %s", locales.StudioStaff(cx), v.staff, locales.StudioDaily(cx), cost)
+			return locales.StudioDaily(cx) + "  " + cost
 		}, 13, ui.Medium, colors.Muted),
 		queue)
 	employeeHistory := core.Dynamic(func(cx *core.Scope) core.Node {
@@ -785,6 +855,8 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			return stacked(ui.Textf(func() string { return projectName() + " · " + fmt.Sprint(acceptedStages(progress())) + "/4" }, 15, ui.Semibold, gold), lobby, history)
 		case inbox:
 			return queue
+		case people:
+			return peopleView
 		case executive:
 			return dashboard
 		case profile:
@@ -815,6 +887,8 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			return locales.StudioBoard(cx)
 		case inbox:
 			return locales.StudioInbox(cx)
+		case people:
+			return locales.StudioStaff(cx)
 		case executive:
 			return locales.StudioCEO(cx)
 		case profile:
@@ -1024,6 +1098,7 @@ func seatCrew(c *studio.Crew, it protocol.BotItem) {
 	if m == nil {
 		return
 	}
+	c.Job = it.ID
 	c.Names[0], c.Keys[0] = m.Lead, it.BotID
 	c.Employees[0] = it.BotID
 	if m.ActiveID != "" && m.ActiveID == it.AgentID {
@@ -1059,18 +1134,9 @@ type officeSummary struct {
 
 func summarizeOffice(items []protocol.BotItem, bots []protocol.Bot, now time.Time) officeSummary {
 	var s officeSummary
-	seen := map[string]bool{}
-	for _, b := range bots {
-		seen[b.ID] = true
-	}
 	list := officeItems(items, "")
+	s.staff = len(officeRoster(list, bots))
 	for _, it := range list {
-		seen[it.BotID] = true
-		for i, h := range it.Studio.Hires {
-			if h.AgentID != "" {
-				seen[it.StudioEmployeeID(i+1)] = true
-			}
-		}
 		for _, charge := range it.Studio.Charges {
 			at := charge.At.In(now.Location())
 			if at.Year() == now.Year() && at.YearDay() == now.YearDay() {
@@ -1078,8 +1144,7 @@ func summarizeOffice(items []protocol.BotItem, bots []protocol.Bot, now time.Tim
 			}
 		}
 	}
-	delete(seen, "")
-	s.staff = len(seen)
+
 	for _, it := range officeQueue(list) {
 		switch officePriority(it) {
 		case 4:
@@ -1129,4 +1194,68 @@ func officeAttention(items []protocol.BotItem, agents []protocol.AgentSnapshot, 
 type officeFloors struct {
 	Products [2]string
 	Evening  [2]bool
+}
+
+type officeEmployee struct {
+	key, name string
+	seat      int
+	item      protocol.BotItem
+}
+
+// Each entry opens its latest live conversation, including people between assignments who no longer have a visible desk.
+func officeRoster(items []protocol.BotItem, bots []protocol.Bot) []officeEmployee {
+	staff := map[string]officeEmployee{}
+	for _, b := range bots {
+		staff[b.ID] = officeEmployee{key: b.ID, name: b.Name}
+	}
+	for _, it := range officeItems(items, "") {
+		for n := 0; n <= len(it.Studio.Hires); n++ {
+			name := it.Studio.Lead
+			if n > 0 {
+				h := it.Studio.Hires[n-1]
+				if h.AgentID == "" {
+					continue
+				}
+				name = h.Role
+			}
+			key := it.StudioEmployeeID(n)
+			if key == "" {
+				continue
+			}
+			if prev := staff[key]; prev.item.Studio != nil && officePriority(prev.item) >= officePriority(it) {
+				continue
+			}
+			staff[key] = officeEmployee{key, name, n, it}
+		}
+	}
+	out := make([]officeEmployee, 0, len(staff))
+	for _, person := range staff {
+		out = append(out, person)
+	}
+	slices.SortFunc(out, func(a, b officeEmployee) int {
+		if a.name == b.name {
+			return strings.Compare(a.key, b.key)
+		}
+		return strings.Compare(a.name, b.name)
+	})
+	return out
+}
+
+func officeAttendance(crews *[12]studio.Crew, off map[string]string) *[12]studio.Crew {
+	if len(off) == 0 {
+		return crews
+	}
+	out := *crews
+	for i := range out {
+		c := &out[i]
+		if c.Phase != "idle" || c.Job == "" {
+			continue
+		}
+		for n, id := range c.Employees {
+			if off[id] == c.Job {
+				c.Names[n], c.Keys[n], c.Employees[n] = "", "", ""
+			}
+		}
+	}
+	return &out
 }

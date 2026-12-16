@@ -1440,6 +1440,12 @@ chatDropFilesHint:
   message: 图片与源码文件将自动上传并附加到当前智能体对话
 navStudio:
   message: "CEO 工作室"
+studioEndShift:
+  message: "下班"
+studioResumeShift:
+  message: "返回工位"
+studioOffDuty:
+  message: "已下班"
 studioOffice:
   message: "公司总览"
 studioMap:

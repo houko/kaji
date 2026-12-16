@@ -1453,6 +1453,12 @@ chatDropFilesHint:
   message: Images and source files will be uploaded to the active agent
 navStudio:
   message: "CEO Studio"
+studioEndShift:
+  message: "End shift"
+studioResumeShift:
+  message: "Return to desk"
+studioOffDuty:
+  message: "Off duty"
 studioOffice:
   message: "Company"
 studioMap:
