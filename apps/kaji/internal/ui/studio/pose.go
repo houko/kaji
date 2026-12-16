@@ -129,6 +129,9 @@ func (w *world) pose(f Floor) {
 			{"sashL", -.075 + min(0, swing), 0}, {"sashR", -.075 + min(0, -swing), 0},
 		} {
 			if n := root.FindByName(joint.name); n != nil {
+				if joint.name == "mantle" || joint.name == "sashL" || joint.name == "sashR" {
+					n.SetScale(vec{X: 1, Y: 1, Z: 1})
+				}
 				n.SetRotation(math3d.QuatFromEuler(joint.pitch, 0, joint.roll))
 			}
 		}
@@ -158,13 +161,17 @@ func crewModels(c Crew) [4]string {
 	lounge := c.Room == "lounge" || c.Phase == "rest"
 	reception := c.Room == "lobby" || c.Phase == "reception"
 	for i, name := range c.Names {
-		if name == "" || i > 0 && !lounge {
+		if name == "" || i > 0 && !lounge && c.Employees[i] == "" {
 			continue
 		}
 		k := 0
 		if !reception {
 			h := fnv.New32a()
-			h.Write([]byte(name))
+			identity := c.Employees[i]
+			if identity == "" {
+				identity = name
+			}
+			h.Write([]byte(identity))
 			k = int(h.Sum32() % uint32(len(staffModels)))
 		}
 		for used[k] {
@@ -759,6 +766,13 @@ func (g *rig) apply(s stance) {
 	g.root.SetRotation(math3d.QuatFromEuler(0, s.yaw, 0))
 	for j, n := range g.joints {
 		if n != nil {
+			// Short shoulder capes and tucked sashes keep the silhouette clear of the chair.
+			if j == jMantle {
+				n.SetScale(vec{X: .87, Y: .38, Z: .68})
+			}
+			if j == jSashL || j == jSashR {
+				n.SetScale(vec{X: .86, Y: .58, Z: .82})
+			}
 			a := s.joints[j]
 			n.SetRotation(math3d.QuatFromEuler(a[0], a[1], a[2]))
 		}

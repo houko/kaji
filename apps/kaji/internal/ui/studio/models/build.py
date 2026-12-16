@@ -144,47 +144,37 @@ def _lobby_seats():
     return seats, obstacles
 
 
-# The floor plan: a service core in the middle with a corridor around it. The north row, along the windows, is the lounge and four departments side by side; the west of the core is the boardroom, the east the data team; the south row, by the entrance, is two glass offices, reception, launch and support. Every zone is 5 m deep and opens south, toward the camera; only its width varies.
+# North is production, east is infrastructure. The meeting room, executive suite and project wall face the public atrium. Reception links the lounge to launch and marketing.
 # id, kind, centre x, centre z, half width, accent (sign colour), carpet colour
 _ROOMS = [
     ("product", "desk", -6, -7, 3, "gold", "apricot"),
     ("design", "desk", 0, -7, 3, "rose", "lilac"),
     ("engineering", "desk", 6, -7, 3, "blue", "slate"),
-    ("launch", "desk", 5.45, 7, 3, "red", "coral"),
-    ("data", "desk", 10.65, 0, 4.35, "purple", "mint"),
-    ("marketing", "desk", 12, -7, 3, "plum", "blush2"),
-    ("support", "desk", 12, 7, 3, "jade", "sand"),
-    ("ops", "desk", -7.55, 7, 2.3, "pine", "sage"),
-    ("lobby", "lobby", -1.4, 7, 3.3, "teal", "stone"),
-    ("security", "desk", -12.7, 7, 2.3, "steel", "navy"),
-    ("meeting", "meeting", -10.65, 0, 4.35, "vellum", "vellum"),
-    ("lounge", "lounge", -12, -7, 3, "moss", "moss2"),
+    ("launch", "desk", 6, 7, 3, "red", "coral"),
+    ("data", "desk", -12, -7, 3, "purple", "mint"),
+    ("marketing", "desk", 12, 7, 3, "plum", "blush2"),
+    ("support", "desk", -12, 7, 3, "jade", "sand"),
+    ("ops", "desk", 12, -7, 3, "pine", "sage"),
+    ("lobby", "lobby", 0, 7, 3, "teal", "stone"),
+    ("security", "desk", 9.35, 0, 3.05, "steel", "navy"),
+    ("meeting", "meeting", -9.35, 0, 3.05, "vellum", "vellum"),
+    ("lounge", "lounge", -6, 7, 3, "moss", "moss2"),
 ]
 
-# The service core: restrooms, the lift lobby and a server room, walled and cut away like the rest. The corridor runs 0.9 m off each face.
-_CORE = (-4.5, -2.5, 4.5, 2.5)
+# Only the executive desk is solid. The public floor in front of it is walkable.
+_CORE = (-4.45, -2.5, -1.2, -0.5)
 
 
 def _corridor_props():
-    # Plants, benches, water coolers and vending machines against the core's faces, where the corridor around it passes 0.9 m away; the coffee bar runs along its south face. Each keeps 0.4 m or more off the corridor's centre line, the route every walk follows; yaw turns its front toward that line.
-    x0, z0, x1, z1 = _CORE
-    props = []
-    for side in (-1, 1):
-        face = x1 if side > 0 else x0
-        xa, xb = (face, face + 0.5) if side > 0 else (face - 0.5, face)
-        yaw = math.pi / 2 if side > 0 else -math.pi / 2
-        props.append({"kind": "plant", "rect": [xa + 0.02, z0 + 0.2, xb - 0.02, z0 + 0.65], "yaw": yaw})
-        props.append({"kind": "vending" if side < 0 else "bench", "rect": [xa, -0.9 if side < 0 else -0.7, xb, 0 if side < 0 else 0.7], "yaw": yaw})
-        cx = xb - 0.4 if side < 0 else xa
-        props.append({"kind": "cooler", "rect": [cx, 1.2, cx + 0.4, 1.6], "yaw": yaw})
-        props.append({"kind": "plant", "rect": [xa + 0.02, z1 - 0.65, xb - 0.02, z1 - 0.2], "yaw": yaw})
-    # Benches and plants along the north face.
-    for x in (-3.2, 3.2):
-        props.append({"kind": "plant", "rect": [x - 0.23, z0 - 0.5, x + 0.23, z0 - 0.04], "yaw": math.pi})
-    props.append({"kind": "bench", "rect": [-1.4, z0 - 0.5, 1.4, z0], "yaw": math.pi})
-    # The coffee bar along the south face, its stools on the corridor side.
-    props.append({"kind": "bar", "rect": [-2.6, z1, 2.6, z1 + 0.55], "yaw": 0})
-    return props
+    return [
+        {"kind": "facilities", "rect": [-15, -2.5, -12.4, 2.5], "yaw": 0},
+        {"kind": "servers", "rect": [12.4, -2.5, 15, 2.5], "yaw": 0},
+        {"kind": "project", "rect": [-0.55, -2.5, 4.25, -1.95], "yaw": 0},
+        {"kind": "plant", "rect": [-4.55, 1.9, -4.1, 2.38], "yaw": 0},
+        {"kind": "plant", "rect": [4.1, 1.9, 4.55, 2.38], "yaw": 0},
+        {"kind": "bar", "rect": [-3.8, 1.95, -1.6, 2.5], "yaw": 0},
+        {"kind": "bench", "rect": [1.55, 1.95, 3.9, 2.5], "yaw": math.pi},
+    ]
 
 
 def _round(v):
@@ -279,8 +269,9 @@ def _layout():
 
 LAYOUT = _layout()
 
-if "--layout" in sys.argv:
+if "--layout" in sys.argv or "--office" in sys.argv:
     (out / "office.layout.json").write_text(json.dumps(LAYOUT, indent=1) + "\n")
+if "--layout" in sys.argv:
     sys.exit(0)
 
 tmp = tempfile.TemporaryDirectory()
@@ -849,7 +840,7 @@ def _theme(rid, hw):
         rocket(*corner)
     elif rid == "data":
         board(-1.2, 1.5, _WALL, 2.6, 1.1, "chart")
-        for x in (1.0, 2.1, 3.2):
+        for x in (0.58, 1.55, 2.52):
             part("ink", x, 1.6, _WALL + 0.02, 0.8, 0.55, 0.04)
             part("screen", x, 1.62, _WALL + 0.045, 0.5, 0.12, 0.01)
     elif rid == "marketing":
@@ -879,7 +870,17 @@ def _desk_room(room):
     box("bark", -1.3, 0.72, _POD_Z - 0.06, 1.3, 0.86, _POD_Z + 0.06)
     for k in range(5):
         oval("moss", -1.0 + k * 0.5, 0.95, _POD_Z, 0.22, 0.2, 0.14)
-    _theme(room["id"], room["half"][0])
+    # Department equipment sits within the existing bench footprint.
+    rid = room["id"]
+    if rid == "support":
+        box("teal", -0.035, 0.72, _POD_Z - 0.67, 0.035, 1.28, _POD_Z + 0.67)
+    elif rid == "design":
+        for i, color in enumerate(("rose", "gold", "jade", "blue", "purple")):
+            part(color, -1 + i * 0.5, 1.11, _POD_Z, 0.44, 0.16, 0.05)
+    elif rid in {"data", "ops", "engineering"}:
+        for i in range(7):
+            part("ice" if rid == "engineering" else "jade", -1.05 + i * 0.35, 1.05, _POD_Z, 0.24, 0.09 + 0.08 * ((i * 3) % 4), 0.055)
+    _theme(rid, room["half"][0])
 
 
 def _meeting_room(room):
@@ -1157,35 +1158,51 @@ def vending(x, z, yaw):
 
 
 def core(x0, z0, x1, z1):
-    # The service core, cut away: 2.4 m outer walls, restrooms on the west, the lift lobby in the middle, the server room on the east.
-    box("stone", x0, 0, z0, x1, 0.01, z1)
-    t = 0.15
-    for xa, za, xb, zb in ((x0, z0, x1, z0 + t), (x0, z1 - t, x1, z1), (x0, z0, x0 + t, z1), (x1 - t, z0, x1, z1)):
-        box("snow", xa, 0, za, xb, 2.4, zb)
-        box("steel", xa, 2.4, za, xb, 2.46, zb)
-    # Inner walls, lower than the shell so the rooms read from above.
-    w0, w1 = x0 + 3.2, x1 - 2.7
-    for x in (w0, w1):
-        box("snow", x - 0.06, 0, z0 + t, x + 0.06, 1.9, z1 - t)
-    box("snow", x0 + t, 0, -0.06, w0, 1.9, 0.06)
-    # Two restrooms, each with three stalls and a vanity.
-    for zc, s in ((z0 + 1.2, 1), (z1 - 1.2, -1)):
-        for k in range(3):
-            xs = x0 + 0.5 + k * 0.85
-            box("shade", xs - 0.03, 0, zc - 0.55, xs + 0.03, 1.6, zc + 0.55)
-            part("snow", xs + 0.42, 0.22, zc - s * 0.25, 0.36, 0.44, 0.5, "cylinder")
-        box("vellum", w0 - 0.55, 0, zc - 0.8, w0 - 0.06, 0.85, zc + 0.8)
-        for dz in (-0.4, 0.4):
-            part("snow", w0 - 0.3, 0.88, zc + dz, 0.28, 0.06, 0.34)
-    # The lift lobby: two lifts on its north wall facing south, a bench opposite.
-    for x in (-0.9, 0.9):
-        lift_door(x + (w0 + w1) / 2 - 0.0, z0 + t)
-    box("bark", (w0 + w1) / 2 - 0.9, 0, z1 - t - 0.45, (w0 + w1) / 2 + 0.9, 0.45, z1 - t)
-    # The server room.
+    # The executive suite opens onto the atrium. Brass reveals frame a walnut desk and the decision tray.
+    box("slate", x0, 0, z0, x1, 0.014, 0.5)
+    box("pine", x0, 0, z0, x1, 2.05, z0 + 0.12)
+    for x in (x0, x1):
+        box("brass", x, 0, z0, x + 0.06, 2.08, z0 + 0.15)
+        box("glass", x, 0, z0 + 0.15, x + 0.05, 1.12, z1)
+    logo_letters(-2.82, 1.43, z0 + 0.14, 0.38, "gold")
+    chair(-2.8, -1.68, 0)
+    box("bark", -4.04, 0, -1.23, -1.56, 0.76, -0.57)
+    box("brass", -4.11, 0.76, -1.3, -1.49, 0.82, -0.51)
+    monitor(-3.35, 0.82, -0.83, 0.64, 0.36, math.pi)
     for k in range(3):
-        rack(w1 + 0.55 + k * 0.62, z0 + 0.6, units=4)
-    part("ink", x1 - 0.8, 0.5, z1 - 0.7, 0.8, 1.0, 0.6)
-    part("jade", x1 - 0.8, 0.85, z1 - 0.395, 0.5, 0.06, 0.01)
+        part(("teal", "snow", "gold")[k], -2.1, 0.84 + k * 0.04, -0.85, 0.43, 0.04, 0.32)
+    plant(-4.1, -2, 1.05)
+
+
+def facilities(x0, z0, x1, z1, servers):
+    box("slate" if servers else "stone", x0, 0, z0, x1, 0.02, z1)
+    box("steel", x0, 0, z0, x1, 1.82, z0 + 0.14)
+    if servers:
+        for x in (13.1, 14.12):
+            for z in (-1.8, -0.45, 0.9):
+                rack(x, z, units=5)
+        return
+    for z in (-2.2, -0.66, 0.88):
+        box("shade", x0, 0, z, x1 - 0.75, 1.44, z + 0.08)
+        part("snow", x0 + 0.63, 0.24, z + 0.72, 0.46, 0.48, 0.65, "cylinder")
+    box("vellum", x1 - 0.6, 0, -2.2, x1, 0.8, 2.3)
+    for z in (-1.5, 0, 1.5):
+        part("snow", x1 - 0.34, 0.85, z, 0.42, 0.1, 0.52)
+    box("steel", x0, 0, z1 - 0.08, x1, 1.45, z1)
+    box("snow", x0, 1.48, z0, x1, 1.58, z1)
+
+
+def project_wall(x0, z0, x1, z1):
+    box("pine", x0, 0, z0, x1, 2.15, z1 - 0.09)
+    box("brass", x0, 2.15, z0, x1, 2.21, z1)
+    box("ink", x0 + 0.12, 0.34, z1 - 0.09, x1 - 0.12, 2.03, z1)
+    for i, color in enumerate(("gold", "rose", "blue", "jade")):
+        x = x0 + 0.75 + i * 1.1
+        part(color, x, 1.68, z1 + 0.02, 0.83, 0.09, 0.04)
+        for j in range(3):
+            part("steel", x, 1.35 - j * 0.31, z1 + 0.02, 0.83, 0.18, 0.04)
+    part("teal", 1.82, 0.014, 0, 4.05, 0.015, 2.66, "cylinder")
+    part("mint", 1.82, 0.023, 0, 3.9, 0.015, 2.51, "cylinder")
 
 
 def coffee_bar(x0, z0, x1, z1):
@@ -1259,7 +1276,11 @@ def _corridor_props_model():
     for p in LAYOUT["props"]:
         (x0, z0), (x1, z1) = p["min"], p["max"]
         x, z, yaw = (x0 + x1) / 2, (z0 + z1) / 2, p["yaw"]
-        if p["kind"] == "plant":
+        if p["kind"] == "project":
+            project_wall(x0, z0, x1, z1)
+        elif p["kind"] in {"facilities", "servers"}:
+            facilities(x0, z0, x1, z1, p["kind"] == "servers")
+        elif p["kind"] == "plant":
             plant(x, z, 0.95)
         elif p["kind"] == "bench":
             bench(x, z, yaw, length=max(x1 - x0, z1 - z0))
@@ -1303,10 +1324,10 @@ def _office_floor():
         box("snow", s * 16.425 - 0.075, 0, -10.85, s * 16.425 + 0.075, 0.9, 10.85)
         box("brass", s * 16.425 - 0.095, 0.9, -10.85, s * 16.425 + 0.095, 0.94, 10.85)
     # South kerb, low so it never blocks the camera, open in front of the lobby.
-    for x0, x1 in ((-16.5, -2.6), (-0.2, 16.5)):
+    for x0, x1 in ((-16.5, -1.2), (1.2, 16.5)):
         box("snow", x0, 0, 10.85, x1, 0.3, 11)
         box("brass", x0, 0.3, 10.83, x1, 0.34, 11.02)
-    box("brass", -2.6, 0, 10.86, -0.2, 0.02, 10.99)
+    box("brass", -1.2, 0, 10.86, 1.2, 0.02, 10.99)
     _corridor_props_model()
 
 

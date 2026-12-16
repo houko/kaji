@@ -1440,6 +1440,54 @@ chatDropFilesHint:
   message: 图片与源码文件将自动上传并附加到当前智能体对话
 navStudio:
   message: "CEO 工作室"
+studioOffice:
+  message: "公司总览"
+studioMap:
+  message: "楼层地图"
+studioBoard:
+  message: "项目看板"
+studioCEO:
+  message: "总裁办公室"
+studioStaff:
+  message: "员工"
+studioRunning:
+  message: "执行中"
+studioApprovals:
+  message: "待处理"
+studioIssues:
+  message: "异常"
+studioProfile:
+  message: "员工档案"
+studioDepartment:
+  message: "部门管理"
+studioProgress:
+  message: "已验收阶段"
+studioDaily:
+  message: "今日已上报费用（美元）"
+studioIdle:
+  message: "待命"
+studioInbox:
+  message: "待办"
+studioClear:
+  message: "暂无待处理事项"
+studioAll:
+  message: "全部产品"
+studioRetry:
+  message: "修改委托"
+studioRoomHistory:
+  message: "部门历史"
+studioTeam:
+  message: "团队"
+studioStyle:
+  message: "装修"
+studioDay:
+  message: "日光"
+studioNight:
+  message: "夜间"
+studioAnnex:
+  message: "楼上"
+studioGround:
+  message: "主楼层"
 studioProduct:
   message: "产品部"
 studioEngineering:

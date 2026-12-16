@@ -142,7 +142,9 @@ func (w *world) officeCamera(aspect float32) *scene3d.Camera {
 	if !p.ready {
 		dist, focus = zoomDistances[w.zoomStep()], p.aim(w)
 	}
-	if aspect < 1 {
+	if w.zoomStep() == 2 && aspect > 0 {
+		dist *= max(1, 1.72/aspect)
+	} else if aspect < 1 {
 		dist += 10 * (1 - aspect)
 	}
 	flat := cos(officePitch) * dist
@@ -152,9 +154,9 @@ func (w *world) officeCamera(aspect float32) *scene3d.Camera {
 		mix := smooth(w.closeup)
 		// The eye sits high enough in front of the desk to look over the monitor at the face and chin. Both eye and focus shift to the person's left so the face stays clear of the room panel on the right of the screen.
 		fr := frame{yaw: yaw}
-		face := fr.turn(vec{X: .1, Y: head + .42, Z: 1.6})
+		face := fr.turn(vec{X: .65, Y: head + 1.42, Z: 3.25})
 		eye = eye.Scale(1 - mix).Add(at.Add(face).Scale(mix))
-		focus = focus.Scale(1 - mix).Add(at.Add(fr.turn(vec{X: .3, Y: head - .05})).Scale(mix))
+		focus = focus.Scale(1 - mix).Add(at.Add(fr.turn(vec{X: .82, Y: head - .26})).Scale(mix))
 	}
 	cam := scene3d.NewPerspectiveCamera(eye, officeFOV, aspect, .3, 120)
 	cam.LookAt(focus, vec{Y: 1})

@@ -1453,6 +1453,54 @@ chatDropFilesHint:
   message: Images and source files will be uploaded to the active agent
 navStudio:
   message: "CEO Studio"
+studioOffice:
+  message: "Company"
+studioMap:
+  message: "Floor map"
+studioBoard:
+  message: "Project board"
+studioCEO:
+  message: "CEO office"
+studioStaff:
+  message: "Staff"
+studioRunning:
+  message: "Running"
+studioApprovals:
+  message: "Decisions"
+studioIssues:
+  message: "Blocked"
+studioProfile:
+  message: "Employee"
+studioDepartment:
+  message: "Department"
+studioProgress:
+  message: "Milestones accepted"
+studioDaily:
+  message: "Reported today (USD)"
+studioIdle:
+  message: "Available"
+studioInbox:
+  message: "Inbox"
+studioClear:
+  message: "No pending decisions"
+studioAll:
+  message: "All products"
+studioRetry:
+  message: "Revise brief"
+studioRoomHistory:
+  message: "Department history"
+studioTeam:
+  message: "Team"
+studioStyle:
+  message: "Furnishings"
+studioDay:
+  message: "Daylight"
+studioNight:
+  message: "After hours"
+studioAnnex:
+  message: "Upper floor"
+studioGround:
+  message: "Main floor"
 studioProduct:
   message: "Product"
 studioEngineering:

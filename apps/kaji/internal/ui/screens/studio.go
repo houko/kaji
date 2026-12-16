@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -65,6 +66,12 @@ func studioPhase(cx *core.Scope, it protocol.BotItem) string {
 	if it.Studio == nil {
 		return ""
 	}
+	if it.Status == protocol.BotItemNeedsYou && it.Studio.Phase != "stopped" && it.Studio.Phase != "review" {
+		return locales.StudioApprovals(cx)
+	}
+	if it.Status == protocol.BotItemWaiting || it.Status == protocol.BotItemPlanned {
+		return locales.StudioIdle(cx)
+	}
 	switch it.Studio.Phase {
 	case "planning":
 		return locales.StudioPlanning(cx)
@@ -90,9 +97,37 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		cx.SetTheme(theme.CampusTheme(""))
 	}
 	game := state.NewStudio(cx, app)
+	house := core.NewPersisted(cx, "kaji.studio.floors."+app.ActiveHostID.Get(), officeFloors{}, core.PersistOptions{})
+	floorIndex := core.NewSignal(cx, 0)
+	pinFloor := func(ws string) {
+		if terminal {
+			return
+		}
+		prefs := house.GetUntracked()
+		if ws != "" && prefs.Products[1-floorIndex.Get()] == ws {
+			floorIndex.Set(1 - floorIndex.Get())
+		}
+		if prefs.Products[floorIndex.Get()] != ws {
+			prefs.Products[floorIndex.Get()] = ws
+			if err := house.Set(prefs); err != nil {
+				app.NotifyError(err.Error())
+			}
+		}
+	}
 	colors := ui.ColorsOf(cx)
 	room := core.NewSignal(cx, 0)
 	menu := core.NewSignal(cx, false)
+	const (
+		department = iota
+		profile
+		directory
+		board
+		inbox
+		executive
+	)
+	panelMode := core.NewSignal(cx, department)
+	departmentView := func() { panelMode.Set(department) }
+	openPanel := func(mode int) { panelMode.Set(mode); menu.Set(true) }
 	selected := core.NewSignal(cx, 0)
 	lead := core.NewSignal(cx, "demo")
 	project := core.NewSignal(cx, "")
@@ -102,7 +137,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	baseID := core.NewSignal(cx, "")
 
 	currentRoom := func() studioRoom { return rooms[room.Get()] }
-	items := func() []protocol.BotItem { return withStudioFixture(game.Items()) }
+	items := core.NewMemoFunc(cx, func() []protocol.BotItem {
+		return officeAttention(withStudioFixture(game.Items()), app.Agents.Get(), locales.StudioApprovals(cx))
+	}, func(a, b []protocol.BotItem) bool { return false }).Get
 	find := func(id string) protocol.BotItem {
 		for _, it := range items() {
 			if it.ID == id {
@@ -122,16 +159,21 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		}
 		return last
 	}
+	scoped := func() []protocol.BotItem {
+		base := find(baseID.Get())
+		if base.WorkspaceID == "" {
+			return nil
+		}
+		return officeItems(items(), base.WorkspaceID)
+	}
+	desksForScope := func() map[string]protocol.BotItem { return officeDesks(scoped()) }
 	choseRoom := false
 	chooseRoom := func(i int) {
 		choseRoom = true
 		selected.Set(0)
-		if room.Get() == i {
-			return
-		}
 		room.Set(i)
 		base := find(baseID.Get())
-		last := latest(base.WorkspaceID, rooms[i].id)
+		last := desksForScope()[rooms[i].id]
 		milestone.Set(last.ID)
 		if last.ID != "" {
 			lead.Set(last.BotID)
@@ -152,6 +194,8 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 				room.Set(i)
 			}
 		}
+		departmentView()
+		pinFloor(item.WorkspaceID)
 		baseID.Set(latest(item.WorkspaceID, "").ID)
 		milestone.Set(item.ID)
 		project.Set(item.Studio.ProjectID)
@@ -180,7 +224,13 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		restore := newest == "" && !choseRoom
 		newest = recent.ID
 		cx.Untrack(func() {
-			if (!menu.Get() || restore) && brief.Get() == "" && !game.Busy.Get() {
+			if (restore || terminal || (!menu.Get() && recent.WorkspaceID == find(baseID.Get()).WorkspaceID)) && brief.Get() == "" && !game.Busy.Get() {
+				if restore && !terminal {
+					prefs := house.GetUntracked()
+					if saved := latest(prefs.Products[0], ""); saved.ID != "" {
+						recent = saved
+					}
+				}
 				show(recent)
 			}
 		})
@@ -229,45 +279,37 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		}
 		return accepted
 	}
-	busy := func(id string) bool {
-		return slices.ContainsFunc(items(), func(it protocol.BotItem) bool { return it.BotID == id && it.Status == protocol.BotItemInProgress })
-	}
-	// Staff on a break: hired bots without an assignment in progress.
+	roster := func() []protocol.Bot { return withStudioFixtureBots(app.Bots.SortedBots()) }
 	resting := func() []protocol.Bot {
+		claimed := map[string]bool{}
+		for _, it := range officeQueue(officeItems(items(), "")) {
+			claimed[it.BotID] = true
+		}
+		for _, it := range desksForScope() {
+			claimed[it.BotID] = true
+		}
 		var idle []protocol.Bot
-		for _, b := range withStudioFixtureBots(app.Bots.SortedBots()) {
-			if !busy(b.ID) {
+		for _, b := range roster() {
+			if !claimed[b.ID] {
 				idle = append(idle, b)
 			}
 		}
 		return idle
 	}
-	// Every office room's crew is rebuilt only when the items, the staff, the project or the language change, never per frame.
-	crews := crewMemo(cx, items, resting, project.Get, func(r studioRoom) string { return r.title(cx) })
+	crews := crewMemo(cx, scoped, resting, project.Get, func(r studioRoom) string { return r.title(cx) })
 	crewOf := func(i int) studio.Crew { return crews.Get()[i] }
 	floor := func() studio.Floor {
-		f := studio.Floor{Room: currentRoom().id, Selected: selected.Get(), Active: -1, Menu: menu.Get(), Closeup: menu.Get(), Office: true, Crews: crews.Get()}
-		f.Names[0] = candidate().Name
-		if currentRoom().kind == roomLounge {
-			for i, b := range resting()[:min(len(f.Names), len(resting()))] {
-				f.Names[i] = b.Name
+		c := crewOf(room.Get())
+		focus := selected.Get()
+		if menu.Get() && panelMode.Get() == profile {
+			key := current().StudioEmployeeID(focus)
+			if key != "" {
+				focus = slices.Index(c.Employees[:], key)
 			}
-			return f
 		}
-		it := current()
-		if m := it.Studio; m != nil {
-			f.Names[0] = m.Lead
-			if m.ActiveID == it.AgentID {
-				f.Active = 0
-			}
-			for i, h := range m.Hires[:min(3, len(m.Hires))] {
-				if h.AgentID != "" {
-					f.Names[i+1] = h.Role
-					if m.ActiveID == h.AgentID {
-						f.Active = i + 1
-					}
-				}
-			}
+		f := studio.Floor{Evening: house.Get().Evening[floorIndex.Get()], Upper: floorIndex.Get() == 1, Room: c.Room, Selected: max(0, focus), Active: c.Active, Names: c.Names, Menu: menu.Get(), Closeup: menu.Get() && panelMode.Get() == profile && focus >= 0, Office: true, Crews: crews.Get(), Explore: true, Board: fmt.Sprintf("%s  %d/4", locales.StudioBoard(cx), acceptedStages(progress())), Executive: locales.StudioCEO(cx)}
+		if c.Headcount() == 0 && currentRoom().assignable() && current().ID == "" && candidate().ID == "" {
+			f.Names[0] = candidate().Name
 		}
 		return f
 	}
@@ -302,14 +344,19 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	midnight := func() core.Color { return core.RGB(0x152742) }
 	glass := core.RGBA(0x10223f, .86)
 	var tabs []core.Node
-	// Rooms wrap into rows: six per row on the desktop and three on a phone.
-	basis := core.Pct(15)
+	// Keep room navigation in the desktop map and the phone console.
+	basis := core.Pct(46)
 	if terminal {
 		basis = core.Pct(30)
 	}
 	for i, r := range rooms {
 		tabs = append(tabs, motion.Button{TestID: "studio-room-" + r.id, Selected: func() bool { return room.Get() == i }, LabelFunc: func() string { return r.title(cx) },
-			OnPress: func(core.PressEvent) { chooseRoom(i); menu.Set(false) }, Style: core.Style{FlexGrow: 1, FlexBasis: basis, MinWidth: core.Pt(0), Direction: core.Row, JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 4), Gap: 5, CornerRadius: 22},
+			OnPress: func(core.PressEvent) {
+				chooseRoom(i)
+				if !terminal {
+					openPanel(department)
+				}
+			}, Style: core.Style{FlexGrow: 1, FlexBasis: basis, MinWidth: core.Pt(0), Direction: core.Row, JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 4), Gap: 5, CornerRadius: 22},
 			StyleFunc: func() core.Style {
 				if room.Get() == i {
 					return core.Style{Background: core.RGBA(0x6989ad, .61)}
@@ -345,7 +392,15 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			return motion.MenuItem{TestID: "studio-bot-" + b().ID, Icon: lucide.Bot, TextFunc: func() string { return b().Name + " · " + b().Provider }, Disabled: func() bool { return b().Paused }, OnSelect: func() { newLead(b().ID) }}
 		}),
 	})
-	fresh := func(id string) { choseRoom = true; project.Set(id); baseID.Set(""); milestone.Set(""); selected.Set(0) }
+	fresh := func(id string) {
+		choseRoom = true
+		pinFloor("")
+		lead.Set("demo")
+		project.Set(id)
+		baseID.Set("")
+		milestone.Set("")
+		selected.Set(0)
+	}
 	projectPicker := picker("studio-project", lucide.FolderOpen, projectName, []core.Node{
 		motion.MenuItem{TestID: "studio-practice", TextFunc: func() string { return locales.StudioPractice(cx) }, OnSelect: func() { fresh("") }},
 		core.Each(app.Projects.Get, func(p protocol.Project) string { return p.ID }, func(cx *core.Scope, p func() protocol.Project, _ func() int) core.Node {
@@ -357,8 +412,8 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		core.Show{When: func() bool { return len(items()) == 0 }, Then: func(cx *core.Scope) core.Node {
 			return ui.Textf(func() string { return locales.StudioEmpty(cx) }, 12, ui.Regular, colors.Muted)
 		}},
-		core.Each(items, func(it protocol.BotItem) string { return it.ID }, func(cx *core.Scope, item func() protocol.BotItem, _ func() int) core.Node {
-			return motion.Button{TestID: "studio-item-" + item().ID, OnPress: func(core.PressEvent) { show(item()) }, LabelFunc: func() string { return item().Title },
+		core.Each(func() []protocol.BotItem { return officeItems(items(), "") }, func(it protocol.BotItem) string { return it.ID }, func(cx *core.Scope, item func() protocol.BotItem, _ func() int) core.Node {
+			return motion.Button{TestID: "studio-item-" + item().ID, OnPress: func(core.PressEvent) { choseRoom = true; show(item()) }, LabelFunc: func() string { return item().Title },
 				Style: core.Style{Padding: core.All(10), Gap: 4, CornerRadius: 8}, StyleFunc: func() core.Style {
 					if milestone.Get() == item().ID {
 						return core.Style{Background: ui.Alpha(colors.Accent(), 0.1)}
@@ -388,11 +443,22 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			actor, agentID, report = h.Role, h.AgentID, strings.TrimSpace(h.Task+"\n"+h.Report)
 		}
 		var team, actions []core.Node
-		for i, name := range floor().Names {
+		names := [4]string{m.Lead}
+		for j, h := range m.Hires[:min(3, len(m.Hires))] {
+			if h.AgentID != "" {
+				names[j+1] = h.Role
+			}
+		}
+		for i, name := range names {
 			if name == "" {
 				continue
 			}
-			team = append(team, small(fmt.Sprintf("studio-npc-%d", i), lucide.Bot, func() string { return name }, func() { selected.Set(i) }))
+			team = append(team, small(fmt.Sprintf("studio-npc-%d", i), lucide.Bot, func() string { return name }, func() {
+				selected.Set(i)
+				if !terminal {
+					openPanel(profile)
+				}
+			}))
 		}
 		actions = append(actions, small("studio-talk", lucide.MessageCircle, func() string { return locales.StudioTalk(cx) }, func() {
 			if !app.OpenAgent(agentID) {
@@ -400,6 +466,17 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 				app.SelectAgent(agentID)
 			}
 		}), small("studio-diff", lucide.GitBranch, func() string { return locales.PaneDiff(cx) }, func() { app.OpenWorkspacePane(it.WorkspaceID, state.PaneDiff) }))
+		if agentID == "" {
+			actions = actions[1:]
+		}
+		if m.Phase == "stopped" {
+			actions = append(actions, small("studio-retry", lucide.NotebookPen, func() string { return locales.StudioRetry(cx) }, func() {
+				departmentView()
+				if brief.Get() == "" {
+					brief.Set(it.Title)
+				}
+			}))
+		}
 		if m.ActiveID != "" {
 			actions = append(actions, small("studio-stop", lucide.Square, func() string { return locales.StudioStop(cx) }, func() { app.Bots.StopAgent(m.ActiveID) }))
 		}
@@ -408,8 +485,14 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		}
 		return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
 			core.View{Style: row, Children: team},
-			ui.Textf(func() string { return actor + " · " + studioPhase(cx, it) }, 14, ui.Medium, colors.Accent),
-			core.Text{Content: nonEmptyStr(it.WaitReason, nonEmptyStr(report, it.Title)), MaxLines: 6, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Text)},
+			ui.Textf(func() string { return it.Title }, 15, ui.Semibold, colors.Text),
+			ui.Textf(func() string {
+				if m.ActiveID != "" && agentID != m.ActiveID {
+					return actor + " · " + locales.StudioIdle(cx)
+				}
+				return actor + " · " + studioPhase(cx, it)
+			}, 14, ui.Medium, colors.Accent),
+			core.Text{Content: nonEmptyStr(it.WaitReason, nonEmptyStr(report, it.Title)), MaxLines: 20, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Text)},
 			core.View{Style: row, Children: actions},
 		}}
 	})
@@ -429,18 +512,14 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	}
 	lounge := core.View{TestID: "studio-lounge", Style: core.Style{Gap: 10, MinWidth: core.Pt(0)}, Children: []core.Node{
 		ui.Textf(func() string { return currentRoom().pitch(cx) }, 14, ui.Regular, colors.Text),
-		core.Show{When: func() bool { return len(app.Bots.SortedBots()) == 0 }, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { return len(resting()) == 0 }, Then: func(cx *core.Scope) core.Node {
 			return ui.Textf(func() string { return locales.StudioNoStaff(cx) }, 12, ui.Regular, colors.Muted)
 		}},
-		core.Each(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, b func() protocol.Bot, _ func() int) core.Node {
+		core.Each(resting, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, b func() protocol.Bot, _ func() int) core.Node {
 			return core.View{Style: row, Children: []core.Node{
 				ui.Icon(lucide.Bot, 15, colors.Accent),
 				core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{ui.Textf(func() string {
-					status := locales.StudioResting(cx)
-					if busy(b().ID) {
-						status = locales.StudioBusy(cx)
-					}
-					return b().Name + " · " + status
+					return b().Name + " · " + locales.StudioResting(cx)
 				}, 13, ui.Medium, colors.Text)}},
 				small("studio-lounge-"+b().ID, lucide.MessageCircle, func() string { return locales.StudioTalk(cx) }, func() { app.Bots.SelectBot(b().ID) }),
 			}}
@@ -477,7 +556,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		core.View{Style: row, Children: []core.Node{
 			motion.Action{TestID: "studio-assign", Icon: lucide.Send, Busy: game.Busy.Get, TextFunc: func() string { return locales.StudioAssign(cx) }, OnPress: dispatch,
 				Disabled: func() bool {
-					return !game.Ready.Get() || candidate().Paused || strings.TrimSpace(brief.Get()) == "" || find(baseID.Get()).Status == protocol.BotItemInProgress
+					return !game.Ready.Get() || candidate().Paused || strings.TrimSpace(brief.Get()) == "" || slices.ContainsFunc(scoped(), func(it protocol.BotItem) bool {
+						return it.Status == protocol.BotItemInProgress || it.Studio.ActiveID != ""
+					})
 				}},
 			small("studio-reset", lucide.Plus, func() string { return locales.StudioNew(cx) }, func() { fresh(project.Get()) }),
 		}},
@@ -493,23 +574,18 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{
 				ui.Textf(func() string { return r.title(cx) }, 13, ui.Medium, colors.Text),
 				core.Text{ContentFunc: func() string {
-					var last protocol.BotItem
-					for _, it := range items() {
-						if it.Studio != nil && it.Studio.Room == r.id && (last.ID == "" || it.CreatedAt.After(last.CreatedAt)) {
-							last = it
-						}
-					}
+					last := desksForScope()[r.id]
 					if last.ID == "" {
 						return locales.StudioNoWork(cx)
 					}
 					return last.Title + " · " + studioPhase(cx, last)
 				}, MaxLines: 1, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)},
 			}},
-			small("studio-go-"+r.id, lucide.ArrowRight, func() string { return locales.StudioGo(cx) }, func() { chooseRoom(i) }),
+			small("studio-go-"+r.id, lucide.ArrowRight, func() string { return locales.StudioGo(cx) }, func() { chooseRoom(i); openPanel(department) }),
 		}})
 	}
 	lobby := core.View{TestID: "studio-lobby", Style: core.Style{Gap: 10, MinWidth: core.Pt(0)}, Children: append([]core.Node{
-		ui.Textf(func() string { return currentRoom().pitch(cx) }, 14, ui.Regular, colors.Text),
+		ui.Textf(func() string { return locales.StudioWelcome(cx) }, 14, ui.Regular, colors.Text),
 	}, desks...)}
 	controls := core.Dynamic(func(*core.Scope) core.Node {
 		switch currentRoom().kind {
@@ -542,31 +618,234 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			}},
 		}}
 	}
-	open := func(i int) { selected.Set(i); menu.Set(true) }
-	// The first edge below the two rows of room tabs.
-	below := func() core.Points { return max(15, cx.Env().TitleBar().Top+4) + 86 }
+	open := func(i int) {
+		switch i {
+		case studio.ToggleAtlas:
+			openPanel(directory)
+		case studio.ProjectBoard:
+			openPanel(board)
+		case studio.CEOOffice:
+			openPanel(executive)
+		case studio.Department:
+			openPanel(department)
+		default:
+			selected.Set(i)
+			if currentRoom().kind == roomLounge {
+				if i >= 0 && i < 4 && crewOf(room.Get()).Keys[i] != "" {
+					app.Bots.SelectBot(crewOf(room.Get()).Keys[i])
+					return
+				}
+			}
+			if it := desksForScope()[currentRoom().id]; it.Studio != nil && i >= 0 && i < 4 && crewOf(room.Get()).Names[i] != "" {
+				show(it)
+				selected.Set(i)
+				openPanel(profile)
+			} else {
+				openPanel(department)
+			}
+		}
+	}
+	pending := func() []protocol.BotItem {
+		list := officeQueue(officeItems(items(), ""))
+		slices.SortStableFunc(list, func(a, b protocol.BotItem) int {
+			rank := func(it protocol.BotItem) int {
+				switch officePriority(it) {
+				case 2:
+					return 0
+				case 3:
+					return 1
+				case 4:
+					return 2
+				}
+				return 3
+			}
+			return rank(a) - rank(b)
+		})
+		return list
+	}
+	total := func() officeSummary { return summarizeOffice(items(), roster(), time.Now()) }
+	queue := core.View{TestID: "studio-inbox", Style: core.Style{Gap: 8}, Children: []core.Node{
+		ui.Textf(func() string { return locales.StudioAll(cx) }, 13, ui.Medium, colors.Muted),
+		core.Show{When: func() bool { return len(pending()) == 0 }, Then: func(cx *core.Scope) core.Node {
+			return ui.Textf(func() string { return locales.StudioClear(cx) }, 14, ui.Medium, colors.Text)
+		}},
+		core.Each(pending, func(it protocol.BotItem) string { return it.ID }, func(cx *core.Scope, item func() protocol.BotItem, _ func() int) core.Node {
+			return motion.Button{TestID: "studio-pending-" + item().ID, OnPress: func(core.PressEvent) {
+				choseRoom = true
+				show(item())
+				if m := item().Studio; m.ActiveID != "" {
+					for i, h := range m.Hires {
+						if h.AgentID == m.ActiveID {
+							selected.Set(i + 1)
+						}
+					}
+				}
+			}, LabelFunc: func() string { return item().Title }, Style: core.Style{Padding: core.All(12), Gap: 6, CornerRadius: 12}, StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} }, Children: []core.Node{
+				ui.Textf(func() string {
+					it := item()
+					line := it.Studio.Lead
+					for _, r := range rooms {
+						if r.id == it.Studio.Room {
+							line = r.title(cx) + " · " + line
+						}
+					}
+					return line + " · " + studioPhase(cx, it)
+				}, 13, ui.Semibold, func() core.Color {
+					if item().Studio.Phase == "stopped" {
+						return core.RGB(0xff918a)
+					}
+					if officePriority(item()) == 3 {
+						return gold()
+					}
+					return colors.Accent()
+				}),
+				core.Text{ContentFunc: func() string { return item().Title }, MaxLines: 2, Style: core.Style{FontSize: 14}, StyleFunc: ui.Colored(colors.Text)},
+				core.Show{When: func() bool { return item().WaitReason != "" }, Then: func(cx *core.Scope) core.Node {
+					return ui.Textf(func() string { return item().WaitReason }, 12, ui.Regular, colors.Muted)
+				}},
+			}}
+		}),
+	}}
+	stacked := func(nodes ...core.Node) core.Node { return core.View{Style: core.Style{Gap: 14}, Children: nodes} }
+	mapView := core.View{TestID: "studio-directory", Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6}, Children: tabs}
+	suite := core.View{Style: row, Children: []core.Node{
+		small("studio-decor", lucide.Palette, func() string {
+			mode := locales.StudioDay(cx)
+			if house.Get().Evening[floorIndex.Get()] {
+				mode = locales.StudioNight(cx)
+			}
+			return locales.StudioStyle(cx) + " · " + mode
+		}, func() {
+			prefs := house.GetUntracked()
+			prefs.Evening[floorIndex.Get()] = !prefs.Evening[floorIndex.Get()]
+			if err := house.Set(prefs); err != nil {
+				app.NotifyError(err.Error())
+			}
+		}),
+		motion.Action{TestID: "studio-elevator", Size: ui.SizeSmall, Variant: ui.ButtonOutline, Icon: lucide.ArrowRight, Disabled: func() bool { return (floorIndex.Get() == 0 && xp() < 300) || brief.Get() != "" || game.Busy.Get() }, TextFunc: func() string {
+			if floorIndex.Get() == 1 {
+				return locales.StudioGround(cx)
+			}
+			if xp() < 300 {
+				return locales.StudioAnnex(cx) + " · 300 XP"
+			}
+			return locales.StudioAnnex(cx)
+		}, OnPress: func() {
+			next := 1 - floorIndex.Get()
+			ws := house.GetUntracked().Products[next]
+			floorIndex.Set(next)
+			choseRoom = true
+			if it := latest(ws, ""); it.ID != "" {
+				show(it)
+			} else {
+				fresh("")
+				chooseRoom(1)
+			}
+			menu.Set(false)
+		}},
+	}}
+	dashboard := stacked(
+		suite,
+		ui.Textf(func() string {
+			return projectName() + " · " + locales.StudioProgress(cx) + "  " + fmt.Sprint(acceptedStages(progress())) + "/4"
+		}, 15, ui.Semibold, colors.Text),
+		ui.Textf(func() string { return fmt.Sprintf("CEO   Lv.%d   ·   %d XP", 1+xp()/300, xp()) }, 13, ui.Medium, gold),
+		ui.Textf(func() string {
+			v := total()
+			cost := "—"
+			if v.cost > 0 {
+				cost = fmt.Sprintf("%.4f", v.cost)
+			}
+			return fmt.Sprintf("%s %d   ·   %s %s", locales.StudioStaff(cx), v.staff, locales.StudioDaily(cx), cost)
+		}, 13, ui.Medium, colors.Muted),
+		queue)
+	employeeHistory := core.Dynamic(func(cx *core.Scope) core.Node {
+		it := current()
+		key := it.StudioEmployeeID(selected.Get())
+		var nodes []core.Node
+		for _, old := range officeItems(items(), "") {
+			if old.ID == it.ID || key == "" {
+				continue
+			}
+			for seat := 0; seat <= len(old.Studio.Hires); seat++ {
+				if old.StudioEmployeeID(seat) != key {
+					continue
+				}
+				nodes = append(nodes, small("studio-past-"+old.ID, lucide.NotebookPen, func() string { return old.Title }, func() { show(old); selected.Set(seat); openPanel(profile) }))
+				break
+			}
+		}
+		return stacked(nodes...)
+	})
+	contents := core.Dynamic(func(cx *core.Scope) core.Node {
+		switch panelMode.Get() {
+		case directory:
+			return mapView
+		case board:
+			return stacked(ui.Textf(func() string { return projectName() + " · " + fmt.Sprint(acceptedStages(progress())) + "/4" }, 15, ui.Semibold, gold), lobby, history)
+		case inbox:
+			return queue
+		case executive:
+			return dashboard
+		case profile:
+			return stacked(desk, small("studio-back-dept", lucide.ArrowRight, func() string { return locales.StudioDepartment(cx) }, departmentView), employeeHistory)
+		}
+		if currentRoom().assignable() {
+			return stacked(controls, core.Dynamic(func(cx *core.Scope) core.Node {
+				var links []core.Node
+				for _, old := range scoped() {
+					if old.Studio.Room != currentRoom().id || old.ID == milestone.Get() {
+						continue
+					}
+					if len(links) == 0 {
+						links = append(links, ui.Textf(func() string { return locales.StudioRoomHistory(cx) }, 13, ui.Semibold, colors.Muted))
+					}
+					links = append(links, small("studio-room-item-"+old.ID, lucide.NotebookPen, func() string { return old.Title + " · " + studioPhase(cx, old) }, func() { show(old) }))
+				}
+				return stacked(links...)
+			}))
+		}
+		return controls
+	})
+	panelTitle := func() string {
+		switch panelMode.Get() {
+		case directory:
+			return locales.StudioMap(cx)
+		case board:
+			return locales.StudioBoard(cx)
+		case inbox:
+			return locales.StudioInbox(cx)
+		case executive:
+			return locales.StudioCEO(cx)
+		case profile:
+			return currentRoom().title(cx) + " · " + locales.StudioProfile(cx)
+		}
+		return currentRoom().title(cx)
+	}
+
+	below := func() core.Points { return max(15, cx.Env().TitleBar().Top+4) + 56 }
 	panel := core.Show{When: menu.Get, Then: func(cx *core.Scope) core.Node {
-		return core.View{TestID: "studio-dialog", StyleFunc: func() core.Style { return core.Style{Top: core.Pt(below())} }, Style: core.Style{Position: core.Absolute, Right: core.Pt(20), Bottom: core.Pt(25), Width: core.Pct(54), MaxWidth: core.Pt(435), Padding: core.All(19), CornerRadius: 21, Gap: 12, Overflow: core.Hidden, Background: core.RGBA(0x101e35, .92), Borders: core.Edges{Top: 2}, BorderColors: core.EdgeColors{Top: gold()}}, Children: []core.Node{
+		return core.View{TestID: "studio-dialog", StyleFunc: func() core.Style { return core.Style{Top: core.Pt(below())} }, Style: core.Style{Position: core.Absolute, Right: core.Pt(20), Bottom: core.Pt(25), Width: core.Pct(54), MaxWidth: core.Pt(486), Padding: core.All(19), CornerRadius: 21, Gap: 12, Overflow: core.Hidden, Background: core.RGBA(0x101e35, .92), Borders: core.Edges{Top: 2}, BorderColors: core.EdgeColors{Top: gold()}}, Children: []core.Node{
 			core.View{Style: row, Children: []core.Node{
 				ui.Icon(lucide.Sparkles, 18, gold),
-				ui.Textf(func() string { return currentRoom().title(cx) }, 17, ui.Semibold, gold),
+				ui.Textf(panelTitle, 17, ui.Semibold, gold),
 				core.View{Style: core.Style{FlexGrow: 1}},
 				motion.IconButton{TestID: "studio-refresh", Icon: lucide.RefreshCw, LabelFunc: func() string { return locales.ExplorerRefresh(cx) }, OnPress: game.Refresh},
 				motion.IconButton{TestID: "studio-close", Icon: lucide.X, LabelFunc: func() string { return locales.ActionClose(cx) }, OnPress: func() { menu.Set(false) }},
 			}},
-			core.Scroll{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{core.View{Style: core.Style{Gap: 20}, Children: []core.Node{controls, history}}}},
+			core.Scroll{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{core.View{Style: core.Style{Gap: 20}, Children: []core.Node{contents}}}},
 		}}
 	}}
 	hud := core.Show{When: func() bool { return !menu.Get() }, Then: func(cx *core.Scope) core.Node {
 		return core.View{Style: core.Style{Position: core.Absolute, Bottom: core.Pt(20), Left: core.Pt(16), Right: core.Pt(16), AlignItems: core.AlignCenter, Gap: 10}, Children: []core.Node{
-			motion.Button{TestID: "studio-interact", LabelFunc: func() string { return locales.StudioTalk(cx) }, OnPress: func(core.PressEvent) { open(0) }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(13, 24), Background: gold(), CornerRadius: 28}, Children: []core.Node{
+			motion.Button{TestID: "studio-interact", LabelFunc: func() string { return locales.StudioTalk(cx) }, OnPress: func(core.PressEvent) { openPanel(department) }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(13, 24), Background: gold(), CornerRadius: 28}, Children: []core.Node{
 				ui.Icon(lucide.MessageCircle, 18, midnight),
 				ui.Textf(func() string {
-					line := locales.StudioTalk(cx)
+					line := currentRoom().title(cx)
 					if it := current(); it.Studio != nil {
-						line = studioPhase(cx, it)
+						return line + "   ·   " + studioPhase(cx, it)
 					}
-					return candidate().Name + "   ·   " + line
+					return line
 				}, 15, ui.Medium, midnight),
 			}},
 			core.View{Style: core.Style{Background: glass, Padding: core.Symmetric(7, 13), CornerRadius: 18}, Children: []core.Node{
@@ -581,21 +860,24 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 					chooseRoom(i)
 				}
 			}),
-			core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(12), Right: core.Pt(12), AlignItems: core.AlignCenter}, StyleFunc: func() core.Style {
-				return core.Style{Top: core.Pt(max(15, cx.Env().TitleBar().Top+4))}
-			}, Children: []core.Node{
-				core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(780), Direction: core.Row, Wrap: core.Wrap, Padding: core.All(5), Gap: 3, Background: glass, CornerRadius: 22}, Children: tabs},
-			}},
-			core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn}, Style: core.Style{Position: core.Absolute, Left: core.Pt(16), Gap: 6, Background: glass, CornerRadius: 17, Padding: core.Symmetric(10, 16)}, StyleFunc: func() core.Style {
-				if cx.Env().Window().Width < 970 {
-					return core.Style{Top: core.Pt(below())}
-				}
-				return core.Style{Top: core.Pt(max(15, cx.Env().TitleBar().Top+4))}
-			}, Children: []core.Node{
-				core.View{Style: row, Children: []core.Node{ui.Icon(lucide.Crown, 18, gold), ui.Textf(func() string { return fmt.Sprintf("CEO   Lv.%d   ·   %d XP", 1+xp()/300, xp()) }, 13, ui.Medium, white)}},
-				core.View{Style: core.Style{Height: core.Pt(4), Background: core.RGBA(0xffffff, .26), CornerRadius: 2}, Children: []core.Node{core.View{StyleFunc: func() core.Style {
-					return core.Style{Width: core.Pct(float32(xp()%300) / 3), Height: core.Pt(4), Background: gold(), CornerRadius: 2}
-				}}}},
+			core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(14), Right: core.Pt(116), AlignItems: core.AlignStart}, StyleFunc: func() core.Style { return core.Style{Top: core.Pt(max(15, cx.Env().TitleBar().Top+4))} }, Children: []core.Node{
+				core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 5, Padding: core.All(5), CornerRadius: 19, Background: glass}, Children: []core.Node{
+					small("studio-company", lucide.Crown, func() string {
+						if floorIndex.Get() == 1 {
+							return locales.StudioAnnex(cx)
+						}
+						return locales.StudioOffice(cx)
+					}, func() { openPanel(executive) }),
+					small("studio-board", lucide.NotebookPen, func() string { return projectName() }, func() { openPanel(board) }),
+					small("studio-alerts", lucide.ConciergeBell, func() string {
+						v := total()
+						if cx.Env().Window().Width < 860 {
+							return fmt.Sprintf("%s %d", locales.StudioInbox(cx), v.decisions+v.blocked)
+						}
+						return fmt.Sprintf("%s %d   ·   %s %d   ·   %s %d   ·   %s %d", locales.StudioRunning(cx), v.running, locales.StudioApprovals(cx), v.decisions, locales.StudioIssues(cx), v.blocked, locales.StudioStaff(cx), v.staff)
+					}, func() { openPanel(inbox) }),
+					small("studio-map", lucide.Map, func() string { return locales.StudioMap(cx) }, func() { openPanel(directory) }),
+				}},
 			}},
 			hud, panel,
 		}},
@@ -607,16 +889,98 @@ func crewMemo(cx *core.Scope, items func() []protocol.BotItem, resting func() []
 	return core.NewMemoFunc(cx, func() *[12]studio.Crew { return studioCrews(items(), resting(), project(), title) }, func(a, b *[12]studio.Crew) bool { return *a == *b })
 }
 
-// studioCrews seats every office room in rooms[] order. Rooms that take assignments show the newest assignment of the selected project, or of every workspace when none is selected; the lounge shows up to four resting bots and reception always has its receptionist.
+// A workspace is one product. An empty selection is the host-wide view.
+func officeItems(items []protocol.BotItem, workspace string) []protocol.BotItem {
+	out := make([]protocol.BotItem, 0, len(items))
+	for _, it := range items {
+		if it.Studio != nil && (workspace == "" || it.WorkspaceID == workspace) {
+			out = append(out, it)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b protocol.BotItem) int {
+		if n := b.CreatedAt.Compare(a.CreatedAt); n != 0 {
+			return n
+		}
+		return strings.Compare(b.ID, a.ID)
+	})
+	return out
+}
+
+func officePriority(it protocol.BotItem) int {
+	if it.Studio == nil {
+		return -1
+	}
+	if it.Status == protocol.BotItemClosed {
+		return 0
+	}
+	if it.Studio.Phase == "stopped" {
+		return 2
+	}
+	if it.Status == protocol.BotItemInProgress {
+		return 4
+	}
+
+	if it.Status == protocol.BotItemNeedsYou || it.Studio.Phase == "review" {
+		return 3
+	}
+	return 1
+}
+
+// A retry replaces the failed attempt on the floor, while history keeps both.
+func officeQueue(list []protocol.BotItem) []protocol.BotItem {
+	replaced := map[string]bool{}
+	for _, it := range list {
+		if it.Studio.Previous != "" {
+			replaced[it.Studio.Previous] = true
+		}
+	}
+	out := make([]protocol.BotItem, 0, len(list))
+	for _, it := range list {
+		if officePriority(it) > 0 && !(replaced[it.ID] && it.Studio.Phase == "stopped") {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+func officeDesks(list []protocol.BotItem) map[string]protocol.BotItem {
+	desks := map[string]protocol.BotItem{}
+	for _, it := range officeQueue(list) {
+		room := it.Studio.Room
+		if officePriority(it) > officePriority(desks[room]) {
+			desks[room] = it
+		}
+	}
+	for _, it := range list {
+		if _, ok := desks[it.Studio.Room]; !ok && it.Status == protocol.BotItemClosed {
+			desks[it.Studio.Room] = it
+		}
+	}
+	return desks
+}
+
 func studioCrews(items []protocol.BotItem, resting []protocol.Bot, project string, title func(studioRoom) string) *[12]studio.Crew {
 	var crews [12]studio.Crew
-	newest := map[string]protocol.BotItem{}
-	for _, it := range items {
-		if it.Studio == nil || project != "" && it.Studio.ProjectID != project {
+	list := officeItems(items, "")
+	if project != "" {
+		list = slices.DeleteFunc(list, func(it protocol.BotItem) bool { return it.Studio.ProjectID != project })
+	}
+	newest := officeDesks(list)
+	owner := map[string]string{}
+	// A transfer changes a person's desk, never their history or the owner of an old report.
+	for _, it := range list {
+		room := it.Studio.Room
+		if newest[room].ID != it.ID {
 			continue
 		}
-		if last, ok := newest[it.Studio.Room]; !ok || it.CreatedAt.After(last.CreatedAt) {
-			newest[it.Studio.Room] = it
+		for n := 0; n <= min(len(it.Studio.Hires), 3); n++ {
+			if n > 0 && it.Studio.Hires[n-1].AgentID == "" {
+				continue
+			}
+			id := it.StudioEmployeeID(n)
+			if id != "" && officePriority(it) > officePriority(newest[owner[id]]) {
+				owner[id] = room
+			}
 		}
 	}
 	for i, r := range rooms {
@@ -626,24 +990,42 @@ func studioCrews(items []protocol.BotItem, resting []protocol.Bot, project strin
 			c.Names[0], c.Phase = r.name, "reception"
 		case roomLounge:
 			c.Phase = "rest"
-			for j, b := range resting[:min(len(c.Names), len(resting))] {
-				c.Names[j], c.Keys[j] = b.Name, b.ID
+			j := 0
+			for _, b := range resting {
+				if owner[b.ID] != "" {
+					continue
+				}
+				c.Names[j], c.Keys[j], c.Employees[j] = b.Name, b.ID, b.ID
+				j++
+				if j == len(c.Keys) {
+					break
+				}
 			}
 		default:
-			seatCrew(&c, newest[r.id])
+			it := newest[r.id]
+			seatCrew(&c, it)
+			for n, id := range c.Employees {
+				if id != "" && owner[id] != r.id {
+					c.Names[n], c.Keys[n], c.Employees[n] = "", "", ""
+					if c.Active == n {
+						c.Active = -1
+					}
+				}
+			}
 		}
 		crews[i] = c
 	}
 	return &crews
 }
 
-// seatCrew fills a department from its newest assignment. A closed or stopped assignment, or none, leaves the room empty; one that is waiting or planned seats the team idle.
+// Accepted teams stay at their desks. Failures remain actionable even when no agent started.
 func seatCrew(c *studio.Crew, it protocol.BotItem) {
 	m := it.Studio
-	if m == nil || it.Status == protocol.BotItemClosed || m.Phase == "stopped" {
+	if m == nil {
 		return
 	}
 	c.Names[0], c.Keys[0] = m.Lead, it.BotID
+	c.Employees[0] = it.BotID
 	if m.ActiveID != "" && m.ActiveID == it.AgentID {
 		c.Active = 0
 	}
@@ -652,13 +1034,99 @@ func seatCrew(c *studio.Crew, it protocol.BotItem) {
 			continue
 		}
 		c.Names[i+1], c.Keys[i+1] = h.Role, h.AgentID
+		c.Employees[i+1] = it.StudioEmployeeID(i + 1)
 		if m.ActiveID == h.AgentID {
 			c.Active = i + 1
 		}
 	}
 	switch it.Status {
+	case protocol.BotItemClosed:
+		c.Phase, c.Active = "idle", -1
+		return
 	case protocol.BotItemInProgress, protocol.BotItemNeedsYou:
 		c.Phase = m.Phase
 	}
-	c.NeedsYou = it.Status == protocol.BotItemNeedsYou || m.Phase == "review"
+	if m.Phase == "stopped" {
+		c.Phase, c.Active = "stopped", -1
+	}
+	c.NeedsYou = it.Status == protocol.BotItemNeedsYou || m.Phase == "review" || m.Phase == "stopped"
+}
+
+type officeSummary struct {
+	running, decisions, blocked, staff int
+	cost                               float64
+}
+
+func summarizeOffice(items []protocol.BotItem, bots []protocol.Bot, now time.Time) officeSummary {
+	var s officeSummary
+	seen := map[string]bool{}
+	for _, b := range bots {
+		seen[b.ID] = true
+	}
+	list := officeItems(items, "")
+	for _, it := range list {
+		seen[it.BotID] = true
+		for i, h := range it.Studio.Hires {
+			if h.AgentID != "" {
+				seen[it.StudioEmployeeID(i+1)] = true
+			}
+		}
+		for _, charge := range it.Studio.Charges {
+			at := charge.At.In(now.Location())
+			if at.Year() == now.Year() && at.YearDay() == now.YearDay() {
+				s.cost += charge.USD
+			}
+		}
+	}
+	delete(seen, "")
+	s.staff = len(seen)
+	for _, it := range officeQueue(list) {
+		switch officePriority(it) {
+		case 4:
+			s.running++
+		case 3:
+			s.decisions++
+		case 2:
+			s.blocked++
+		}
+	}
+	return s
+}
+
+func acceptedStages(done []bool) int {
+	n := 0
+	for i, r := range rooms {
+		if r.kind == roomStage && done[i] {
+			n++
+		}
+	}
+	return n
+}
+
+// Permission and question prompts belong to the active agent. The underlying job remains in progress on the host.
+func officeAttention(items []protocol.BotItem, agents []protocol.AgentSnapshot, reason string) []protocol.BotItem {
+	waiting := map[string]bool{}
+	for _, a := range agents {
+		if len(a.PendingPermissions) > 0 || len(a.PendingQuestions) > 0 {
+			waiting[a.ID] = true
+		}
+	}
+	if len(waiting) == 0 {
+		return items
+	}
+	out := slices.Clone(items)
+	for i, it := range out {
+		if it.Studio != nil && it.Status == protocol.BotItemInProgress && waiting[it.Studio.ActiveID] {
+			out[i].Status = protocol.BotItemNeedsYou
+			if it.WaitReason == "" {
+				out[i].WaitReason = reason
+			}
+		}
+	}
+	return out
+}
+
+type officeFloors struct {
+	Products [2]string
+	Evening  [2]bool
 }

@@ -67,7 +67,7 @@ func TestStudioCrews(t *testing.T) {
 	if ops := crewByRoom(t, crews, "ops"); !ops.NeedsYou {
 		t.Errorf("review phase must need the CEO: %+v", ops)
 	}
-	for _, room := range []string{"design", "launch", "security", "meeting"} {
+	for _, room := range []string{"security", "meeting"} {
 		if c := crewByRoom(t, crews, room); c.Headcount() != 0 || c.Keys != [4]string{} || c.NeedsYou || c.Phase != "" {
 			t.Errorf("%s should be empty, got %+v", room, c)
 		}
@@ -176,5 +176,79 @@ func TestStudioFixtureFillsEveryRoom(t *testing.T) {
 	}
 	if !needs || len(items) != 10 {
 		t.Errorf("fixture items %d, needs you %v", len(items), needs)
+	}
+}
+
+func TestOfficeRetainsStaffAndEscalatesFailures(t *testing.T) {
+	done := studioItem("done", "design", protocol.BotItemClosed, "review", "", 1)
+	failed := studioItem("fail", "engineering", protocol.BotItemNeedsYou, "stopped", "", 2)
+	waiting := studioItem("check", "ops", protocol.BotItemNeedsYou, "review", "", 3)
+	bots := []protocol.Bot{{ID: waiting.BotID, Name: waiting.Studio.Lead}, {ID: done.BotID, Name: done.Studio.Lead}, {ID: failed.BotID, Name: failed.Studio.Lead}}
+	floor := studioCrews([]protocol.BotItem{done, failed, waiting}, bots, "", roomTitle)
+	if c := crewByRoom(t, floor, "design"); c.Headcount() != 3 || c.Phase != "idle" || c.NeedsYou {
+		t.Errorf("accepted team lost: %+v", c)
+	}
+	if c := crewByRoom(t, floor, "engineering"); c.Phase != "stopped" || !c.NeedsYou || c.Active != -1 {
+		t.Errorf("failure hidden: %+v", c)
+	}
+	if c := crewByRoom(t, floor, "lounge"); c.Headcount() != 0 {
+		t.Errorf("staff in two places: %+v", c)
+	}
+}
+
+func TestOfficeScopeAndInbox(t *testing.T) {
+	a := studioItem("a", "design", protocol.BotItemNeedsYou, "stopped", "", 1)
+	b := studioItem("b", "design", protocol.BotItemClosed, "review", "", 2)
+	c := studioItem("c", "design", protocol.BotItemInProgress, "building", "h1-c", 3)
+	c.WorkspaceID = "other"
+	list := []protocol.BotItem{b, c, a}
+	desks := officeDesks(officeItems(list, "ws"))
+	if desks["design"].ID != "a" {
+		t.Fatalf("a newer closed or unrelated job masked an exception: %v", desks)
+	}
+	b.Studio.Previous = a.ID
+	if got := officeDesks(officeItems(list, "ws"))["design"]; got.ID != "b" {
+		t.Fatalf("completed retry left stale alert: %v", got)
+	}
+	agents := []protocol.AgentSnapshot{{ID: c.Studio.ActiveID, PendingPermissions: []protocol.AgentPermissionRequest{{ID: "ask"}}}}
+	shown := officeAttention(list, agents, "approval")
+	if shown[1].Status != protocol.BotItemNeedsYou || shown[1].WaitReason != "approval" || list[1].Status != protocol.BotItemInProgress {
+		t.Fatal("approval must be a derived status")
+	}
+	now := time.Date(2026, 12, 16, 0, 30, 0, 0, time.FixedZone("JST", 9*3600))
+	c.Studio.Charges = []protocol.StudioCharge{{At: now.UTC(), USD: 1.25}, {At: now.Add(-time.Hour), USD: 4}}
+	got := summarizeOffice(shown, nil, now)
+	if got.cost != 1.25 || got.running != 0 || got.blocked != 0 || got.decisions != 1 {
+		t.Fatalf("summary: %+v", got)
+	}
+}
+
+func TestOfficeEmployeeHandoff(t *testing.T) {
+	a := studioItem("a", "design", protocol.BotItemClosed, "review", "", 1)
+	b := studioItem("b", "engineering", protocol.BotItemInProgress, "planning", "lead-b", 2)
+	b.BotID = a.BotID
+	b.Studio.Hires[0].Role = " FRONTEND "
+	if a.StudioEmployeeID(1) != b.StudioEmployeeID(1) || a.Studio.Hires[0].AgentID == b.Studio.Hires[0].AgentID {
+		t.Fatal("handoff lost identity or reused a conversation")
+	}
+	b.Studio.Hires[1].Role = "Frontend"
+	if b.StudioEmployeeID(1) == b.StudioEmployeeID(2) {
+		t.Fatal("duplicate roles collapsed")
+	}
+	floor := studioCrews([]protocol.BotItem{a, b}, nil, "", roomTitle)
+	seen := map[string]string{}
+	for _, room := range floor {
+		for _, id := range room.Employees {
+			if id == "" {
+				continue
+			}
+			if old := seen[id]; old != "" {
+				t.Errorf("%s is in both %s and %s", id, old, room.Room)
+			}
+			seen[id] = room.Room
+		}
+	}
+	if seen[a.BotID] != "engineering" || seen[a.StudioEmployeeID(1)] != "engineering" {
+		t.Fatal("handoff has no destination")
 	}
 }

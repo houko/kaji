@@ -115,7 +115,7 @@ func TestOfficeLayout(t *testing.T) {
 	// Reception is where the CEO starts, by the entrance in the middle of the south side, facing north.
 	w = world{keys: input.NewActions(), office: true}
 	w.enter("lobby")
-	if w.player.Sub(vec{X: -1.4, Z: 8.6}).Len() > 1e-4 || w.yaw != math.Pi {
+	if w.player.Sub(vec{X: 0, Z: 8.6}).Len() > 1e-4 || w.yaw != math.Pi {
 		t.Fatalf("the CEO must start inside reception facing north: %v %v", w.player, w.yaw)
 	}
 	// Every door is reachable from reception along the corridors.
@@ -199,7 +199,7 @@ func TestOfficeLayout(t *testing.T) {
 	if l := data.local(w.player); l.X > -3.2 {
 		t.Fatalf("an open zone must let the CEO walk out sideways, who is at %v", l)
 	}
-	// Leaving through the door and walking into the next room east selects it.
+	// A trip on foot from the northwest to the southeast corner keeps its old room until entry.
 	arrived = nil
 	w.player = data.at(data.Inside)
 	w.target = data.at(data.Doorway)
@@ -211,7 +211,14 @@ func TestOfficeLayout(t *testing.T) {
 	}
 	mkt, _ := layoutRoom("marketing")
 	w.routeTo(mkt, mkt.at(mkt.Inside))
-	for i := 0; i < 600 && (i == 0 || w.walking); i++ {
+	distance := float32(0)
+	at := w.player
+	for _, pt := range w.planner().route {
+		distance += pt.Sub(at).Len()
+		at = pt
+	}
+	framesForRoute := int(distance*60/3.65) + len(w.planner().route) + 3
+	for i := 0; i < framesForRoute && (i == 0 || w.walking); i++ {
 		w.step(1.0/60, f, func(int) {})
 	}
 	if w.room != "marketing" || len(arrived) != 1 || arrived[0] != "marketing" {
@@ -274,8 +281,8 @@ func TestSignTap(t *testing.T) {
 	if w.target.Sub(sec.at(sec.Inside)).Len() > 1e-4 || len(w.planner().route) == 0 {
 		t.Fatalf("a sign tap must route to the security room's inside point, target %v route %v", w.target, w.planner().route)
 	}
-	if w.room != "data" || w.travel {
-		t.Fatalf("the room must change only on arrival, room %s travel %v", w.room, w.travel)
+	if w.room != "security" || !w.travel || len(arrived) != 1 {
+		t.Fatalf("the room must be selected immediately while walking, room %s travel %v", w.room, w.travel)
 	}
 	for i := 0; i < 900 && (i == 0 || w.walking); i++ {
 		w.step(1.0/60, f, func(int) {})

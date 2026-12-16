@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/yldm/kaji/packages/daemon/agent"
@@ -243,6 +244,7 @@ func (r *studioRun) save() error {
 	}
 	snapshot := *r.item.Studio
 	snapshot.Hires = slices.Clone(snapshot.Hires)
+	snapshot.Charges = slices.Clone(snapshot.Charges)
 	current, ok, err := r.s.deps.Store.GetBotItem(r.item.ID)
 	if err != nil {
 		return err
@@ -292,6 +294,12 @@ func (r *studioRun) turn(id, prompt string) (string, error) {
 	case <-r.s.stopCh:
 		return "", errors.New("studio closed")
 	case ev := <-finished:
+		if cost := studioCharge(before, ev.Agent); cost > 0 {
+			r.item.Studio.Charges = append(r.item.Studio.Charges, protocol.StudioCharge{At: time.Now().UTC(), USD: cost})
+			if err := r.save(); err != nil {
+				return "", err
+			}
+		}
 		if ev.Canceled {
 			return "", errors.New("assignment canceled")
 		}
@@ -304,6 +312,17 @@ func (r *studioRun) turn(id, prompt string) (string, error) {
 		}
 		return reply, nil
 	}
+}
+
+func studioCharge(before, after protocol.AgentSnapshot) float64 {
+	if after.Limits == nil || before.ID != after.ID {
+		return 0
+	}
+	cost := after.Limits.CostUsedUSD
+	if before.Limits != nil {
+		cost -= before.Limits.CostUsedUSD
+	}
+	return max(0, cost)
 }
 
 func studioPlan(text string, seats int) ([]protocol.StudioHire, error) {

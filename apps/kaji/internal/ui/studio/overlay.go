@@ -140,6 +140,8 @@ func (c Crew) Headcount() int {
 // Dot is the colour of a room's status dot: amber when it needs the CEO, violet while the lead plans or reviews, cyan while the team builds and grey otherwise.
 func (c Crew) Dot() core.Color {
 	switch {
+	case c.Phase == "stopped":
+		return core.RGB(0xff6b60)
 	case c.NeedsYou:
 		return core.RGB(0xffb648)
 	case c.Phase == "planning" || c.Phase == "reviewing":
@@ -152,6 +154,7 @@ func (c Crew) Dot() core.Color {
 
 // The room signs use the same icons as the studio's room tabs.
 var roomIcons = map[string]func() *core.SVG{
+	"@board": lucide.NotebookPen, "@ceo": lucide.Crown,
 	"lobby": lucide.ConciergeBell, "product": lucide.NotebookPen, "design": lucide.Palette, "engineering": lucide.Hammer,
 	"launch": lucide.Rocket, "data": lucide.ChartLine, "marketing": lucide.Megaphone, "support": lucide.Headset,
 	"ops": lucide.Server, "security": lucide.ShieldCheck, "meeting": lucide.Presentation, "lounge": lucide.Coffee,
@@ -274,11 +277,22 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 			signs = append(signs, sign{c, pt, depth})
 		}
 	}
+	for _, hub := range []struct {
+		id, title string
+		at        vec
+	}{
+		{"@board", f.Board, vec{X: 1.85, Y: .24, Z: -1.42}},
+		{"@ceo", f.Executive, vec{X: -2.86, Y: .4, Z: .16}},
+	} {
+		if pt, depth, ok := screenAnchor(cam, hub.at, width, height); ok && hub.title != "" {
+			signs = append(signs, sign{Crew{Room: hub.id, Title: hub.title}, pt, depth})
+		}
+	}
 	// Nearer signs draw last so they stay on top.
 	sort.SliceStable(signs, func(i, j int) bool { return signs[i].depth > signs[j].depth })
 	small := w.zoomStep() >= 2
 	for _, s := range signs {
-		left, top, sw, sh := w.drawSign(d, s.pt.X, s.pt.Y, s.c, small)
+		left, top, sw, sh := w.drawSign(d, s.pt.X, s.pt.Y, s.c, small, width)
 		// A few pixels of slack around the capsule make it easier to hit.
 		w.signs = append(w.signs, signHit{room: s.c.Room, x0: left - 4, y0: top - 4, x1: left + sw + 4, y1: top + sh + 4})
 	}
@@ -355,22 +369,30 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 }
 
 // drawSign draws a room's capsule sign with its bottom centre at (x, y): status dot, icon, room name and headcount. It returns the capsule's left, top, width and height.
-func (w *world) drawSign(d *core.Drawing, x, y float32, c Crew, small bool) (float32, float32, float32, float32) {
+func (w *world) drawSign(d *core.Drawing, x, y float32, c Crew, small bool, viewport float32) (float32, float32, float32, float32) {
 	size, iconSize, h := float32(13), float32(14), float32(26)
 	if small {
 		size, iconSize, h = 11, 12, 22
 	}
 	font := core.Font{Size: core.Points(size), Weight: core.FontWeightSemibold}
-	count := fmt.Sprintf("%d/4", c.Headcount())
+	count := ""
+	if c.NeedsYou {
+		count = "!"
+	} else if c.Headcount() > 0 && c.Room != "lobby" {
+		count = fmt.Sprintf("  %d", c.Headcount())
+	}
 	countFont := core.Font{Size: core.Points(size - 1), Weight: core.FontWeightMedium}
 	tw := float32(d.TextMetrics(c.Title, font).Width)
 	cw := float32(d.TextMetrics(count, countFont).Width)
 	pad, dot := h*.42, h*.17
 	width := pad + 2*dot + 7 + iconSize + 6 + tw + 9 + cw + pad
-	left, top := x-width/2, y-h-6
+	if count == "" {
+		width -= 9 + cw
+	}
+	left, top := max(5, min(viewport-width-5, x-width/2)), y-h-6
 	alpha := float32(.9)
 	text := core.RGB(0xffffff)
-	if c.Headcount() == 0 {
+	if c.Headcount() == 0 && c.Room != "@board" && c.Room != "@ceo" && !c.NeedsYou {
 		alpha, text = .7, core.RGB(0xb9c2d6)
 	}
 	d.SetFillColor(core.RGBA(0x142543, alpha)).BeginPath().RoundRect(left, top, width, h, h/2).Fill()
@@ -387,7 +409,15 @@ func (w *world) drawSign(d *core.Drawing, x, y float32, c Crew, small bool) (flo
 	}
 	tx := ix + iconSize + 6
 	d.SetFillColor(text).FillText(c.Title, tx, cy+size*.36, font)
-	d.SetFillColor(core.RGBA(0xffffff, .62)).FillText(count, tx+tw+9, cy+size*.34, countFont)
+	if count != "" {
+		color := core.RGBA(0xffffff, .75)
+		if c.NeedsYou {
+			color = c.Dot()
+		} else {
+			d.SetFillColor(color).DrawSVGIn(lucide.Users(), tx+tw+4, cy-5, 10, 10)
+		}
+		d.SetFillColor(color).FillText(count, tx+tw+9, cy+size*.34, countFont)
+	}
 	return left, top, width, h
 }
 
@@ -502,14 +532,25 @@ func (w *world) officeChart(d *core.Drawing, cam *scene3d.Camera, width, height 
 		d.BeginPath().MoveTo(a.X, a.Y).LineTo(b.X, b.Y).Stroke()
 	}
 	d.SetFillColor(core.RGB(0x1a2236)).FillRect(0, 0, width, height)
-	d.SetFillColor(core.RGB(0x2b3550))
+	base := uint32(0x2b3550)
+	if f.Upper {
+		base = 0x264654
+	}
+	if f.Evening {
+		base = 0x271f3c
+	}
+	d.SetFillColor(core.RGB(base))
 	quad(-16.5, -11, 16.5, 11)
 	d.SetStrokeColor(core.RGBA(0xffeac5, .16)).SetLineWidth(2)
 	for _, e := range layout.Graph.Edges {
 		a, b := layout.Graph.Nodes[e[0]], layout.Graph.Nodes[e[1]]
 		line(a[0], a[1], b[0], b[1])
 	}
-	// The service core in the middle of the floor.
+	// The executive suite, project wall and service wings share the 3D collision plan.
+	for _, prop := range layout.Props {
+		d.SetFillColor(core.RGB(0x45657a))
+		quad(prop.Min[0], prop.Min[1], prop.Max[0], prop.Max[1])
+	}
 	d.SetFillColor(core.RGB(0x5a6684))
 	quad(layout.Core.Min[0], layout.Core.Min[1], layout.Core.Max[0], layout.Core.Max[1])
 	for i := range layout.Rooms {

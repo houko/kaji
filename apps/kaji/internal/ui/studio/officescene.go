@@ -30,7 +30,9 @@ type officeScene struct {
 	// strips are each desk's status strips by room and seat; the active typist's pulses (typingStrip).
 	strips map[string]*[4][]roomPaint
 	// ambient is the scene's own ambient intensity, which campus mode keeps.
-	ambient float32
+	ambient        float32
+	wood           []roomPaint
+	evening, upper bool
 	// stats reports render statistics every statsEvery when KAJI_STUDIO_STATS=1.
 	stats    bool
 	reported time.Time
@@ -111,6 +113,12 @@ func (w *world) officeNodes() *officeScene {
 		s.office = append(s.office, nodes["room_"+r.ID])
 		s.lamps[r.ID] = nodes["lamp_"+r.ID]
 	}
+	officeParts(w.built, func(d *scenemodel.Drawable, i int, name string) {
+		if d.Object == "office_floor" && (name == "bark" || name == "brass" || name == "vellum" || name == "mint" || name == "tile" || name == "pine") {
+			m := &d.Parts[i].Material
+			s.wood = append(s.wood, roomPaint{m: m, lit: m.BaseColor})
+		}
+	})
 	s.strips = map[string]*[4][]roomPaint{}
 	for id, seats := range statusStrips(w.built) {
 		s.strips[id] = &[4][]roomPaint{}
@@ -170,6 +178,24 @@ func (w *world) sceneMode(f Floor) {
 		s.shadeRoom(id, !lit)
 	}
 	w.built.Environment.Ambient.Intensity = officeAmbient
+	if f.Evening {
+		w.built.Environment.Ambient.Intensity *= .62
+	}
+	if s.evening != f.Evening || s.upper != f.Upper {
+		s.evening, s.upper = f.Evening, f.Upper
+		for _, p := range s.wood {
+			color := p.lit
+			if f.Upper {
+				color.X, color.Y, color.Z = color.Z, color.X, color.Y
+			}
+			if f.Evening {
+				color.X *= .44
+				color.Y *= .56
+				color.Z = min(1, color.Z*1.35)
+			}
+			p.m.BaseColor = color
+		}
+	}
 	s.pulseStrips(officeCrews(f), w.elapsed)
 }
 

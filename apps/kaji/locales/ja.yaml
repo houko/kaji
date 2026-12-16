@@ -1440,6 +1440,54 @@ chatDropFilesHint:
   message: 画像やソースファイルがアクティブなエージェントに添付されます
 navStudio:
   message: "CEO スタジオ"
+studioOffice:
+  message: "会社概要"
+studioMap:
+  message: "フロアマップ"
+studioBoard:
+  message: "プロジェクトボード"
+studioCEO:
+  message: "社長室"
+studioStaff:
+  message: "社員"
+studioRunning:
+  message: "作業中"
+studioApprovals:
+  message: "要確認"
+studioIssues:
+  message: "停止中"
+studioProfile:
+  message: "社員情報"
+studioDepartment:
+  message: "部門管理"
+studioProgress:
+  message: "承認済み工程"
+studioDaily:
+  message: "本日の報告額（米ドル）"
+studioIdle:
+  message: "待機中"
+studioInbox:
+  message: "受信箱"
+studioClear:
+  message: "確認事項はありません"
+studioAll:
+  message: "すべての製品"
+studioRetry:
+  message: "依頼を修正"
+studioRoomHistory:
+  message: "部門履歴"
+studioTeam:
+  message: "チーム"
+studioStyle:
+  message: "内装"
+studioDay:
+  message: "昼光"
+studioNight:
+  message: "夜間"
+studioAnnex:
+  message: "上の階"
+studioGround:
+  message: "メインフロア"
 studioProduct:
   message: "企画部"
 studioEngineering:

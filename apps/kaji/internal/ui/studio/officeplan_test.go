@@ -179,7 +179,7 @@ func TestOfficeCloseup(t *testing.T) {
 	cam := w.camera(16.0 / 9)
 	// Seat 2 faces north across the bench, so the eye comes round in front of them.
 	seat := r.at(r.Seats[2].Pos)
-	if want := seat.Add(frame{yaw: r.Seats[2].Yaw}.turn(vec{X: .1, Y: seatedHead + .42, Z: 1.6})); cam.Pos.Sub(want).Len() > 1e-4 {
+	if want := seat.Add(frame{yaw: r.Seats[2].Yaw}.turn(vec{X: .65, Y: seatedHead + 1.42, Z: 3.25})); cam.Pos.Sub(want).Len() > 1e-4 {
 		t.Fatalf("seated closeup eye at %v, want %v", cam.Pos, want)
 	}
 	// The sightline from the eye to the chin passes over the monitor (top 1.14 m, 0.45 m in front of the seat), so the desk never hides the face.
@@ -193,7 +193,7 @@ func TestOfficeCloseup(t *testing.T) {
 	crews[2].Phase = "planning"
 	w.focus = 0
 	cam = w.camera(16.0 / 9)
-	if flat := cam.Pos.Sub(r.at([2]float32{r.Present[0], r.Present[1]})); cam.Pos.Y < standHead+.1 || math.Hypot(float64(flat.X), float64(flat.Z)) > 1.8 {
+	if flat := cam.Pos.Sub(r.at([2]float32{r.Present[0], r.Present[1]})); cam.Pos.Y < standHead+.1 || math.Hypot(float64(flat.X), float64(flat.Z)) > 3.4 {
 		t.Fatalf("standing closeup eye at %v", cam.Pos)
 	}
 	// Only a desk team presents at the board: a planning meeting keeps its lead seated, as the poses and the chart do.

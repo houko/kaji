@@ -125,7 +125,14 @@ func StudioGame(t *testing.T) {
 	if floor.Size.Width < 430 || floor.Size.Height < 200 {
 		t.Fatal("playfield collapsed", floor)
 	}
-	app.Press("id:studio-room-engineering")
+	visit := func(room string) {
+		app.Press("id:studio-map")
+		app.Press("id:studio-room-" + room)
+		app.WaitFor("id:studio-dialog", 3*time.Second)
+	}
+	visit("engineering")
+	app.WaitFor("id:studio-surface >> text:/What should we build/", 4*time.Second)
+	app.Press("id:studio-close")
 	// The CEO walks along the corridors to the room before talking to its lead.
 	app.Advance(700 * time.Millisecond)
 	app.Screenshot("studio/hall")
@@ -158,33 +165,33 @@ func StudioGame(t *testing.T) {
 	app.Advance(2 * time.Second)
 	app.Screenshot("studio/engineering")
 	app.Press("id:studio-accept")
-	app.WaitFor("id:studio-surface >> text:/150 XP/", 5*time.Second)
 	app.WaitForGone("id:studio-accept", 5*time.Second)
-	app.Press("id:studio-room-launch")
-	app.Press("id:studio-interact")
+	app.Press("id:studio-company")
+	app.WaitFor("id:studio-surface >> text:/150 XP/", 5*time.Second)
+	app.Screenshot("studio/company")
+	visit("launch")
 	app.WaitFor("id:studio-surface >> text:/What must work/", 4*time.Second)
 	app.Advance(300 * time.Millisecond)
 	app.Screenshot("studio/launch")
 	for _, room := range []string{"design", "data", "marketing", "support", "ops", "security", "meeting"} {
-		app.Press("id:studio-room-" + room)
-		app.Press("id:studio-interact")
+		visit(room)
 		app.WaitFor("id:studio-brief", 4*time.Second)
 		app.Advance(300 * time.Millisecond)
 		app.Screenshot("studio/" + room)
 	}
-	app.Press("id:studio-room-lounge")
-	app.Press("id:studio-interact")
-	app.WaitFor("id:studio-lounge >> text:/Resting/", 4*time.Second)
+	visit("lounge")
+	app.WaitFor("id:studio-lounge", 4*time.Second)
+	if app.Exists("id:studio-lounge >> text:/Resting/") {
+		t.Fatal("an employee at their desk cannot also be resting")
+	}
 	if app.Exists("id:studio-brief") || app.Exists("id:studio-assign") {
 		t.Fatal("the lounge takes no assignments")
 	}
 	app.Advance(300 * time.Millisecond)
 	app.Screenshot("studio/lounge")
-	app.Press("id:studio-room-engineering")
-	app.Press("id:studio-interact")
+	visit("engineering")
 	app.WaitFor("id:studio-npc-2", 4*time.Second)
-	app.Press("id:studio-room-launch")
-	app.Press("id:studio-interact")
+	visit("launch")
 	app.Press("id:studio-lead")
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -222,7 +229,9 @@ func StudioOffice(t *testing.T) {
 	// Walk room to room along the corridors, photographing each phase.
 	visit := func(room string) {
 		t.Helper()
+		app.Press("id:studio-map")
 		app.Press("id:studio-room-" + room)
+		app.Press("id:studio-close")
 		app.Advance(6 * time.Second)
 	}
 	visit("lobby")
@@ -231,6 +240,14 @@ func StudioOffice(t *testing.T) {
 	app.Key("-")
 	app.Advance(1500 * time.Millisecond)
 	app.Screenshot("office/overview")
+	app.Press("id:studio-company")
+	app.WaitFor("id:studio-inbox", 3*time.Second)
+	app.Screenshot("office/company")
+	app.Press("id:studio-close")
+	app.Press("id:studio-board")
+	app.WaitFor("id:studio-history", 3*time.Second)
+	app.Screenshot("office/board")
+	app.Press("id:studio-close")
 	app.Key("=")
 	app.Advance(1500 * time.Millisecond)
 	visit("engineering")

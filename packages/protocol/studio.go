@@ -1,5 +1,11 @@
 package protocol
 
+import (
+	"fmt"
+	"strings"
+	"time"
+)
+
 const (
 	MsgStudioOrderReq  = "bot.studio.order.request"
 	MsgStudioOrderResp = "bot.studio.order.response"
@@ -23,15 +29,40 @@ type StudioHire struct {
 	Report  string `json:"report,omitempty"`
 }
 
+// StudioCharge records only the provider-reported increase for one settled turn.
+type StudioCharge struct {
+	At  time.Time `json:"at"`
+	USD float64   `json:"usd"`
+}
+
+// StudioEmployeeID keeps the employee distinct from the per-assignment conversation. Repeated roles on a team get separate seats.
+func (it BotItem) StudioEmployeeID(seat int) string {
+	if seat == 0 {
+		return it.BotID
+	}
+	if it.Studio == nil || seat < 1 || seat > len(it.Studio.Hires) {
+		return ""
+	}
+	role := strings.ToLower(strings.TrimSpace(it.Studio.Hires[seat-1].Role))
+	rank := 1
+	for _, h := range it.Studio.Hires[:seat-1] {
+		if strings.ToLower(strings.TrimSpace(h.Role)) == role {
+			rank++
+		}
+	}
+	return fmt.Sprintf("staff/%s/%s/%d/%s", it.WorkspaceID, it.BotID, rank, role)
+}
+
 // StudioMission is stored with its BotItem and streamed on the existing item feed.
 type StudioMission struct {
-	Room      string       `json:"room"`
-	ProjectID string       `json:"projectId,omitempty"`
-	Previous  string       `json:"previous,omitempty"`
-	Seats     int          `json:"seats"`
-	Lead      string       `json:"lead"`
-	Provider  string       `json:"provider"`
-	Phase     string       `json:"phase"`
-	ActiveID  string       `json:"activeId,omitempty"`
-	Hires     []StudioHire `json:"hires,omitempty"`
+	Room      string         `json:"room"`
+	ProjectID string         `json:"projectId,omitempty"`
+	Previous  string         `json:"previous,omitempty"`
+	Seats     int            `json:"seats"`
+	Lead      string         `json:"lead"`
+	Provider  string         `json:"provider"`
+	Phase     string         `json:"phase"`
+	ActiveID  string         `json:"activeId,omitempty"`
+	Charges   []StudioCharge `json:"charges,omitempty"`
+	Hires     []StudioHire   `json:"hires,omitempty"`
 }
