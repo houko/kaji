@@ -662,3 +662,47 @@ func TestOfficeCloseupAddress(t *testing.T) {
 		t.Fatal("speaker never nods")
 	}
 }
+
+func TestOfficeFaceRig(t *testing.T) {
+	w := world{built: buildStudio(t), office: true, room: "meeting"}
+	faces := w.officeNodes().faces
+	if err := w.officeNodes().validateFaces(); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range castModels {
+		d := faces[id]
+		if d == nil {
+			t.Fatalf("missing facial mesh for %s", id)
+		}
+		for _, v := range d.MorphWeights() {
+			if v != 0 {
+				t.Fatalf("non-neutral rest expression on %s", id)
+			}
+		}
+		for i, name := range []string{"Blink", "Speak", "Smile", "Concern", "Glance"} {
+			if d.MorphTargetIndex(name) != i {
+				t.Fatalf("%s: %s at %d in %v", id, name, i, d.MorphTargetNames())
+			}
+		}
+	}
+	c := Crew{Room: "meeting", Phase: "building", Active: 1}
+	c.Names[1], c.Employees[1], c.Looks[1] = "Ari", "employee-ari", 14
+	f := Floor{Room: c.Room, Active: c.Active, Names: c.Names, Office: true, Crews: &[12]Crew{c}}
+	w.focus, w.closeup, w.elapsed = 1, 1, 1.52
+	w.poseOffice(f, w.camera(1.6))
+	if weights := faces["ken"].MorphWeights(); weights[0] < .99 || weights[1] <= 0 {
+		t.Fatalf("speaker %v", weights)
+	}
+	f.Crews[0].Looks[1] = 18
+	w.poseOffice(f, w.camera(1.6))
+	if faces["ken"].MorphWeights()[0] != 0 || faces["hire3"].MorphWeights()[0] < .99 {
+		t.Fatal("expression did not follow the selected employee")
+	}
+	w.closeup = 0
+	w.poseOffice(f, w.camera(1.6))
+	for _, v := range faces["hire3"].MorphWeights() {
+		if v != 0 {
+			t.Fatalf("expression leaked to overview %v close=%v seat=%v room=%v", faces["hire3"].MorphWeights(), w.closeup, w.crowd.models[0], w.office)
+		}
+	}
+}

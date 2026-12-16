@@ -105,6 +105,15 @@ class Piece:
             "use_smooth", [i not in self.flat for i in range(len(self.faces))]
         )
         self.mesh.update()
+        if hasattr(self, "shapes"):
+            self.obj.shape_key_add(name="Basis")
+            for label, points in self.shapes.items():
+                assert len(points) == len(self.points)
+                key = self.obj.shape_key_add(name=label, from_mix=False)
+                key.value = 0
+                for vert, pos in zip(key.data, points):
+                    x, y, z = Vector(pos) - self.pivot
+                    vert.co = (x, -z, y)
 
     def rings(self, color, levels, n=16, phase=0):
         rows = []
@@ -190,6 +199,222 @@ def save(name):
     pieces.clear()
 
 
+# Artwork landmarks in the 300-unit portrait frame: eye corners (outer, inner, lash crest, lower lid), lip endpoints and lip centre.
+portraits = {
+    "mira": (
+        ((86, 146, 134, 149, 135, 164), (217, 146, 170, 149, 135, 164)),
+        (136, 202, 171, 202, 199),
+    ),
+    "luna": (
+        ((87, 144, 137, 151, 140, 164), (219, 143, 174, 151, 139, 163)),
+        (141, 208, 173, 207, 210),
+    ),
+    "scout": (
+        ((103, 142, 152, 150, 138, 163), (229, 142, 184, 149, 137, 162)),
+        (151, 200, 190, 198, 203),
+    ),
+    "pilot": (
+        ((87, 140, 136, 148, 134, 160), (217, 140, 168, 148, 134, 160)),
+        (135, 198, 171, 198, 202),
+    ),
+    "maker": (
+        ((94, 125, 138, 131, 122, 140), (214, 125, 170, 131, 122, 140)),
+        (133, 194, 182, 190, 193),
+    ),
+    "ken": (
+        ((94, 138, 137, 145, 136, 156), (212, 138, 165, 145, 136, 156)),
+        (137, 212, 174, 212, 211),
+    ),
+}
+
+
+def portrait(h, name, rows, uv):
+    # Evaluate the cheek and jaw in portrait coordinates, including the original wrap at the temples.
+    face = Piece("expressionFace", h.pivot, h)
+    eyes, lips = portraits[name]
+    left, ly, right, ry, mid = lips
+    center = (left + right) / 2
+    radius = (right - left) / 2
+    bands = [300 * (1 - line[8][1]) for line in uv]
+
+    def point(x, y, depth=0):
+        i = next((j for j in range(1, len(bands)) if bands[j] <= y), len(bands) - 1)
+        mix = (y - bands[i - 1]) / (bands[i] - bands[i - 1])
+
+        def lerp(a, b):
+            return a + (b - a) * mix
+
+        width = lerp(rows[i - 1][-1][0], rows[i][-1][0])
+        middle = lerp(rows[i - 1][8][2], rows[i][8][2])
+        edge = lerp(rows[i - 1][0][2], rows[i][0][2])
+        r = lerp(uv[i - 1][-1][0], uv[i][-1][0])
+        c = uv[0][8][0]
+        t = (x / 300 - c) / (r - c)
+        return (
+            width * t,
+            lerp(rows[i - 1][8][1], rows[i][8][1]),
+            middle + (edge - middle) * abs(t) ** 2.8 + depth,
+        )
+
+    def curve(t):
+        return mid + (ry - ly) * t / 2 + ((ry + ly) / 2 - mid) * t * t
+
+    # Track each target on the same vertex indices. The jaw rotates down and back, the cheeks lift the lip corners, and the eyelids glide over the eyes.
+    def surface(x, y, lid=None, lip=0):
+        depth = lid[0] if lid else 0
+        pos = point(x, y, depth)
+        t = (x - center) / radius
+        fall = max(0, 1 - abs(t) ** 2)
+        distance = y - curve(max(-1, min(1, t)))
+        local = max(0, 1 - abs(distance) / 19)
+        jaw = max(0, min(1, distance / 25))
+        rim = lip * fall * local
+        down = 0.009 * jaw + 0.015 * rim - 0.002 * fall * local
+        smile = math.sin(min(abs(t), 2) * math.pi * 0.5) ** 2 * max(
+            0, 1 - abs(distance) / 22
+        )
+        eye = eyes[0 if x < center else 1]
+        brow = max(0, 1 - abs(y - (eye[4] - 8)) / 12) * max(
+            0, 1 - abs(abs(x - center) - 22) / 29
+        )
+        eye_dist = y - (eye[4] + eye[5]) / 2
+        pupil = max(0, 1 - abs(eye_dist) / 11) * max(
+            0, min(1, (22 - abs(x - (eye[0] + eye[2]) / 2)) / 10)
+        )
+        if lid:
+            brow = pupil = 0
+        face.shapes["Blink"].append(point(x, lid[1], lid[2]) if lid else pos)
+        face.shapes["Speak"].append((pos[0], pos[1] - down, pos[2] - down * 0.33))
+        face.shapes["Smile"].append(
+            (
+                pos[0] + 0.004 * t * smile,
+                pos[1] + 0.007 * smile + 0.004 * brow,
+                pos[2] + 0.001 * smile,
+            )
+        )
+        face.shapes["Concern"].append(
+            (pos[0], pos[1] + 0.010 * brow - 0.006 * smile, pos[2])
+        )
+        face.shapes["Glance"].append(
+            (pos[0] + 0.003 * pupil, pos[1] + 0.0016 * pupil, pos[2])
+        )
+        return pos
+
+    face.shapes = {key: [] for key in ("Blink", "Speak", "Smile", "Concern", "Glance")}
+
+    # Use a common lip edge on the upper and lower halves, with an inset oral cavity between them.
+    def patch(levels, lip):
+        coords, verts = [], []
+        for level in levels:
+            line, tex = [], []
+            for u in range(41):
+                t = (u - 20) / 20
+                if abs(level - mid) <= 3:
+                    level_y = level - mid + curve(max(-1, min(1, t * 2)))
+                else:
+                    level_y = level
+                i = next(
+                    (j for j in range(1, len(bands)) if bands[j] <= level_y),
+                    len(bands) - 1,
+                )
+                k = (level_y - bands[i - 1]) / (bands[i] - bands[i - 1])
+                half = 300 * (
+                    (1 - k) * uv[i - 1][-1][0] + k * uv[i][-1][0] - uv[0][8][0]
+                )
+                x = 300 * uv[0][8][0] + t * half
+                # Keep the common lip boundary aligned to the artwork, rather than the tapered jaw.
+                if abs(level - mid) < 10:
+                    if abs(t) <= 0.5:
+                        x = center + t * 2 * radius
+                    else:
+                        x = (
+                            center
+                            + math.copysign(radius, t)
+                            + (abs(t) * 2 - 1)
+                            * (
+                                300 * uv[0][8][0]
+                                + math.copysign(half, t)
+                                - center
+                                - math.copysign(radius, t)
+                            )
+                        )
+                line.append(surface(x, level_y, lip=lip))
+                # Mira's portrait is painted with an open smile. Collapse that opening in the resting UVs, so the moving jaw reveals only one mouth.
+                sample_y = level_y
+                if name == "mira" and lip:
+                    open_height = (
+                        22 * max(0, 1 - ((x - center) / (radius + 1)) ** 2) ** 0.7
+                    )
+                    sample_y += open_height * max(0, 1 - (level - mid) / 40)
+                tex.append((x / 300, 1 - sample_y / 300))
+            verts.append(line)
+            coords.append(tex)
+        face.grid(name + ".png", verts, uv=coords)
+
+    below = [b for b in bands if b > mid + 8]
+    above = [b for b in bands if b < mid - 8]
+    for _, _, _, _, crest, base in eyes:
+        above.extend([crest - 17, crest - 8, crest, (crest + base) / 2, base])
+    patch(below + [mid + 8, mid + 3, mid], 1)
+    patch([mid, mid - 3, mid - 8] + sorted(set(above), reverse=True), 0)
+    for a, b, color in (
+        (1, 0.55, "a64b51"),
+        (0.55, 0.08, "612738"),
+        (0.08, 0, "fff4d9"),
+    ):
+        cavity = []
+        for f in (a, b):
+            line = []
+            for j in range(-10, 11):
+                t = j / 10
+                x = center + t * radius
+                y = curve(t)
+                pos = surface(x, y, lip=f)
+                line.append((pos[0], pos[1] - 0.0001 * f, pos[2] - 0.0004))
+            cavity.append(line)
+        face.grid(color, cavity)
+
+    if name == "mira":
+        # Preserve a tapered lip line along the moving edge of the original open smile.
+        contour = []
+        for offset in (0.65, -0.65):
+            line = []
+            for j in range(-10, 11):
+                t = j / 10
+                x = center + t * radius
+                y = curve(t) + offset * (1 - t * t)
+                pos = surface(x, y)
+                line.append((pos[0], pos[1], pos[2] + 0.0006))
+            contour.append(line)
+        face.grid("612738", contour)
+
+    for outer, oy, inner, iy, crest, base in eyes:
+        # Folded upper lids rest just beneath the painted lash line. Their curved leading edge carries the lash down.
+        for rim in (False, True):
+            verts, coords = [], []
+            for f in (1, 0) if rim else (1, 0.72, 0.36, 0):
+                line, tex = [], []
+                for j in range(21):
+                    t = j / 20
+                    x = min(inner, outer) + t * abs(inner - outer)
+                    q = t if outer < inner else 1 - t
+                    arc = math.sin(math.pi * t) ** 0.66
+                    top = oy + (iy - oy) * q + (crest - (oy + iy) / 2) * arc - 1.1
+                    stop = base - 4 + 6 * arc
+                    closed = (
+                        stop + (f - 0.5) * 2.25 * arc if rim else top + (stop - top) * f
+                    )
+                    depth = 0.0027 if rim else 0.0018 + 0.0012 * math.sin(math.pi * f)
+                    line.append(surface(x, top + f * 0.09, (-0.0015, closed, depth)))
+                    tex.append((x / 300, 1 - (base + 5) / 300))
+                verts.append(line)
+                coords.append(tex)
+            if rim:
+                face.grid("412331", verts)
+            else:
+                face.grid(name + ".png", verts, uv=coords)
+
+
 def head(name):
     shadow, light, _, _, jewel, u, v, chin = cast[name]
     h = Piece("head", (0, 1.62, 0))
@@ -230,7 +455,10 @@ def head(name):
             )
         rows.append(row)
         uv.append(tex)
-    h.grid(name + ".png", rows, uv=uv)
+    if name in portraits:
+        portrait(h, name, rows, uv)
+    else:
+        h.grid(name + ".png", rows, uv=uv)
     h.rings(
         shadow,
         [
@@ -436,7 +664,11 @@ def head(name):
         jacket = Piece("officeJacket" + str(style))
         jacket.rings(fabric, [(0, 1.025, 0, 0.226, 0.172), (0, 1.2, 0, 0.201, 0.152), (0, 1.34, 0, 0.22, 0.185), (0, 1.425, 0, 0.235, 0.16), (0, 1.52, 0, 0.104, 0.113)])
         for side in (-1, 1):
-            jacket.seam(linen, [(side * 0.092, 1.492, 0.104), (side * 0.064, 1.425, 0.161), (0, 1.307, 0.189)], 0.009)
+            collar = [(side * 0.092, 1.492, 0.104), (side * 0.064, 1.425, 0.161)]
+            if name == "ken":
+                # Both lapels end underneath the pointed scarf.
+                collar = [(side * 0.034, 1.386, 0.17), (side * 0.019, 1.345, 0.188)]
+            jacket.seam(linen, [*collar, (0, 1.307, 0.189)], 0.009)
         jacket.gem(gold, 0, 1.293, 0.19, 0.016, 0.02, 0.006)
         jacket.gem(linen, -0.104, 1.358, 0.168, 0.051, 0.03, 0.006, 4)
         if name == "ken":
@@ -449,7 +681,8 @@ def head(name):
             jacket.grid("efb253", folds[:2], flip=True)
             jacket.grid("d58931", folds[1:], flip=True)
             jacket.seam("a45c27", folds[1], 0.002)
-            jacket.gem(gold, 0.079, 1.482, 0.137, 0.021, 0.021, 0.009, 10)
+            jacket.gem(gleam, 0.059, 1.464, 0.175, 0.017, 0.023, 0.009, 4)
+            jacket.gem(jewel, 0.059, 1.464, 0.181, 0.011, 0.016, 0.008, 4)
 
 
 def coat(name):

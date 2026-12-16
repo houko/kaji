@@ -35,9 +35,9 @@ const (
 	// overviewSide is how much further the overview steps back when the view looks along the floor's long axis (east or west) instead of across it, so the whole floor stays in frame.
 	overviewSide = 19
 	seatedHead   = 1.18
-	standHead  = 1.61
-	wheelNotch = 40 // points a wheel notch scrolls on macOS
-	travelPace = 8
+	standHead    = 1.61
+	wheelNotch   = 40 // points a wheel notch scrolls on macOS
+	travelPace   = 8
 )
 
 func (w *world) planner() *officePlan {
@@ -159,9 +159,9 @@ func (w *world) officeCamera(aspect float32) *scene3d.Camera {
 		mix := smooth(w.closeup)
 		// The eye sits high enough in front of the desk to look over the monitor at the face and chin. Both eye and focus shift to the person's left so the face stays clear of the room panel on the right of the screen.
 		fr := frame{yaw: yaw}
-		face := fr.turn(vec{X: .65, Y: head + 1.42, Z: 3.25})
+		face := fr.turn(vec{X: .34, Y: head + .77, Z: 1.76})
 		eye = eye.Scale(1 - mix).Add(at.Add(face).Scale(mix))
-		focus = focus.Scale(1 - mix).Add(at.Add(fr.turn(vec{X: .82, Y: head - .26})).Scale(mix))
+		focus = focus.Scale(1 - mix).Add(at.Add(fr.turn(vec{X: .46, Y: head - .14})).Scale(mix))
 	}
 	cam := scene3d.NewPerspectiveCamera(eye, officeFOV, aspect, .3, 200)
 	cam.LookAt(focus, vec{Y: 1})

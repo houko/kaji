@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +19,8 @@ import (
 
 // officeScene holds the office floor's scene nodes and lighting state.
 type officeScene struct {
+	// Only the near cast needs independent expression weights. Distant copies keep their neutral shape.
+	faces map[string]*scenemodel.Drawable
 	// office are the floor, room sets and office lights, shown only in office mode.
 	office []*scene3d.Node
 	// campus are the open-air backdrop, the old room sets and the campus lights, hidden in office mode.
@@ -125,6 +128,25 @@ func officeShadows(b *scenemodel.Built) {
 	}
 }
 
+func (s *officeScene) validateFaces() error {
+	for _, model := range staffModels {
+		id := castModels[model]
+		if got := s.faces[id].MorphTargetNames(); !slices.Equal(got, []string{"Blink", "Speak", "Smile", "Concern", "Glance"}) {
+			return fmt.Errorf("studio: invalid expression targets for %s: %v", model, got)
+		}
+	}
+	return nil
+}
+
+// The importer verifies the target order once. Passing nil returns a hidden actor to the neutral shape.
+func (s *officeScene) setExpression(id string, weights []float32) {
+	if face := s.faces[id]; face != nil {
+		if err := face.SetMorphWeights(weights); err != nil {
+			panic(err)
+		}
+	}
+}
+
 // setupOffice prepares the office scene after the renderer is created.
 func (w *world) setupOffice() {
 	s := w.officeNodes()
@@ -138,7 +160,11 @@ func (w *world) officeNodes() *officeScene {
 	}
 	nodes := w.built.Objects
 	s := &officeScene{lamps: map[string]*scene3d.Node{}, paint: map[string][]roomPaint{}, dark: map[string]bool{}, ambient: w.built.Environment.Ambient.Intensity}
+	s.faces = make(map[string]*scenemodel.Drawable)
 	for _, d := range w.built.Drawables {
+		if d.Node.Name == "expressionFace" && !strings.HasPrefix(d.Object, "staff_") {
+			s.faces[d.Object] = d
+		}
 		if id, ok := strings.CutPrefix(d.Object, "room_"); ok {
 			for i := range d.Parts {
 				m := &d.Parts[i].Material

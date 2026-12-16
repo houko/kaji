@@ -248,6 +248,9 @@ func (w *world) setup(cx *core.Scope, dev *gpu.Device) error {
 		return err
 	}
 	shadeCast(w.built, w.look())
+	if err := w.officeNodes().validateFaces(); err != nil {
+		return err
+	}
 	w.renderer, err = scenemodel.NewRenderer(cx, dev, w.built, w.rendererOptions())
 	if err != nil {
 		return err

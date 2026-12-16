@@ -57,7 +57,10 @@ func (w *world) pose(f Floor) {
 	nodes["garden"].SetVisible(!w.office)
 	fr := w.frame()
 	actors := f.actors()
-	for _, id := range []string{"mira", "ken", "luna", "hire1", "hire2"} {
+	for _, id := range castModels {
+		if !w.office {
+			w.officeNodes().setExpression(id, nil)
+		}
 		if !slices.Contains(actors[:], id) {
 			nodes[id].SetVisible(false)
 		}
@@ -840,6 +843,29 @@ func (g *rig) dress(look int) {
 	}
 }
 
+// facialPose returns the blend weights authored in cast.py. Pauses between phrases let the jaw settle.
+func facialPose(cr Crew, seat int, t float32) [5]float32 {
+	t += float32(seat) * .73
+	period := float32(3.15) + .19*float32(seat)
+	d := float32(math.Mod(float64(t), float64(period))) - 2.25
+	blink := 1 - smooth(math3d.Clamp((absf(d)-.026)/.082, 0, 1))
+	var voice, smile, concern float32
+	switch {
+	case cr.Phase == "stopped":
+		concern = .85 + .1*sin(t*2)
+	case cr.Phase == "review":
+		smile = .9 + .08*sin(t*2)
+	case cr.Phase == "rest" || cr.Phase == "reception" || cr.Phase == "idle":
+		smile = .46 + .12*sin(t*1.4)
+	}
+	if cr.Room == "meeting" && cr.Active == seat || cr.Phase == "reviewing" && seat == 0 || cr.Phase == "reception" || cr.Phase == "review" && seat == 0 {
+		voice = math3d.Clamp(.49+.34*sin(17*t)+.18*sin(29*t), 0, 1) * smooth(math3d.Clamp((sin(t*3.3)+.76)*2, 0, 1))
+	}
+	// Brief fixations, separated by a short saccade, instead of perpetual eye movement.
+	glance := smooth(math3d.Clamp(sin(t*1.35)*10, -1, 1)*.5+.5)*2 - 1
+	return [5]float32{blink, voice, smile, concern, glance * (1 - blink)}
+}
+
 // Blend out the desk pose as the employee looks up to answer, then return to work as the camera leaves.
 func (s *stance) address(cr Crew, seat int, t, close float32) {
 	pitch, yaw, roll := float32(-.25), float32(.32), float32(0)
@@ -1162,6 +1188,12 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 			visible = n == w.focus
 		}
 		node.SetVisible(visible)
+		if visible && n == w.focus && w.closeup > .05 {
+			weights := facialPose(crews[current], n, t)
+			w.officeNodes().setExpression(castModels[m], weights[:])
+		} else {
+			w.officeNodes().setExpression(castModels[m], nil)
+		}
 		if !visible {
 			continue
 		}
