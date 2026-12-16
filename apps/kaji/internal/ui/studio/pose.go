@@ -194,7 +194,7 @@ type staffSlot struct{ crew, seat, model, n int }
 // staffLimit is how many staff instances may show at once. Every zoom step shows a full floor (eleven rooms of at most four outside the current room): measured at the farthest step with every room busy the frame stays near 650 draw calls, far inside the 3000 budget, and the overview must show people in every occupied room.
 const staffLimit = 44
 
-// staffHalfRate is the distance from the camera past which a staff member is reposed only every other frame, half of them on each, so the CPU skins about half the distant staff per frame: the engine skips skinning a figure whose joints did not move (game scenemodel renderer_skin.go poseSkinnedMesh). From that far a pose a frame old does not show; the widest zoom puts every staff member past it.
+// staffHalfRate is the distance from the camera past which a staff member is reposed only every other frame, half of them on each, so the CPU skins about half the distant staff per frame: the engine skips skinning a figure whose joints did not move (game scenemodel renderer_skin.go poseSkinnedMesh). From that far a pose a frame old does not show; the widest zoom puts every staff member past it. This works around the engine skinning every visible figure before culling, on one goroutine: https://github.com/nsgo-dev/nsgo-game/issues/4028
 const staffHalfRate = 15
 
 // staffBound is the radius of a sphere about a staff member's waist that holds the whole figure and its blob shadow in any pose, cape and raised arms included.
