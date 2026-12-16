@@ -1563,6 +1563,44 @@ studioPlanConflict:
   message: "Save the open brief in this department first."
 studioPlanUnavailable:
   message: "The original project or workspace is unavailable."
+studioCheck:
+  message: "Verification command"
+studioChecking:
+  message: "Running checks"
+studioUnchecked:
+  message: "No checks run"
+studioCheckHint:
+  message: "Run in the checkout after delivery, e.g. go test ./..."
+studioPassedCheck:
+  message: "Checks passed"
+studioFailedCheck:
+  message: "Check failed"
+studioRecheck:
+  message: "Recheck"
+studioChangedFiles:
+  message: "files"
+studioResumeTask:
+  message: "Resume task"
+studioWorkerProvider:
+  message: "Provider · blank inherits lead"
+studioWorkerModel:
+  message: "Model · optional"
+studioTasks:
+  message: "Implementation"
+studioQueuedTask:
+  message: "Waiting"
+studioReadyTask:
+  message: "Integrating"
+studioIntegratedTask:
+  message: "Integrated"
+studioBlockedTask:
+  message: "Blocked"
+studioDepends:
+  message: "After"
+studioReviewCommit:
+  message: "Review & commit"
+studioShipping:
+  message: "Pull request & CI"
 studioLookStyle:
   message: "Outfit"
 studioJoin:

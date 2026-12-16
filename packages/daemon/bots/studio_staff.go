@@ -21,6 +21,10 @@ func (s *Service) Employ(e protocol.StudioEmployee) (protocol.StudioEmployee, er
 	s.studioMu.Lock()
 	defer s.studioMu.Unlock()
 	var empty protocol.StudioEmployee
+	e.Provider, e.Model = strings.TrimSpace(e.Provider), strings.TrimSpace(e.Model)
+	if len(e.Provider) > 80 || len(e.Model) > 160 || strings.ContainsAny(e.Provider+e.Model, "\r\n\x00") || e.Provider == "demo" {
+		return empty, errors.New("invalid employee model")
+	}
 	e.Name, e.Skill = strings.TrimSpace(e.Name), strings.TrimSpace(e.Skill)
 	if !s.botsEnabled() || studios[e.Room] == "" || e.Name == "" || e.Skill == "" || len([]rune(e.Name)) > 40 || len([]rune(e.Skill)) > 120 || e.Look < 0 || e.Look >= 24 || e.Seat < 0 || e.Seat > 3 {
 		return empty, errors.New("invalid employee details")
@@ -125,6 +129,10 @@ func (r *studioRun) staffTeam() error {
 	prior := len(staff)
 	for i := range r.item.Studio.Hires {
 		h := &r.item.Studio.Hires[i]
+		if h.EmployeeID != "" {
+			busy[h.EmployeeID] = true
+			continue
+		}
 		room := r.item.Studio.Room
 		if h.Department != "" {
 			room = h.Department
@@ -159,6 +167,7 @@ func (r *studioRun) staffTeam() error {
 			staff = append(staff, candidate)
 		}
 		h.EmployeeID, h.Name, h.Skill, h.Department = candidate.ID, candidate.Name, candidate.Skill, room
+		h.Provider, h.Model = candidate.Provider, candidate.Model
 		busy[candidate.ID] = true
 	}
 	if err := s.deps.Store.SaveStudioEmployees(staff[prior:]); err != nil {

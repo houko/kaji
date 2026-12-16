@@ -1550,6 +1550,44 @@ studioPlanConflict:
   message: "この部署で編集中の依頼を先に保存してください。"
 studioPlanUnavailable:
   message: "元のプロジェクトまたは作業場所を開けません。"
+studioCheck:
+  message: "検証コマンド"
+studioChecking:
+  message: "検証中"
+studioUnchecked:
+  message: "検証未実行"
+studioCheckHint:
+  message: "納品時に作業場所で実行（例 go test ./...）"
+studioPassedCheck:
+  message: "検証成功"
+studioFailedCheck:
+  message: "検証失敗"
+studioRecheck:
+  message: "再検証"
+studioChangedFiles:
+  message: "ファイル"
+studioResumeTask:
+  message: "中断箇所から再開"
+studioWorkerProvider:
+  message: "プロバイダー · 空欄でリーダーと同じ"
+studioWorkerModel:
+  message: "モデル · 任意"
+studioTasks:
+  message: "開発タスク"
+studioQueuedTask:
+  message: "待機中"
+studioReadyTask:
+  message: "統合待ち"
+studioIntegratedTask:
+  message: "統合済み"
+studioBlockedTask:
+  message: "停止中"
+studioDepends:
+  message: "依存"
+studioReviewCommit:
+  message: "確認してコミット"
+studioShipping:
+  message: "プルリクエストと CI"
 studioLookStyle:
   message: "服装"
 studioJoin:

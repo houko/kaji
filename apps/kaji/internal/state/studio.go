@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -38,7 +39,7 @@ func NewStudio(cx *core.Scope, app *AppState) *StudioState {
 			return
 		}
 		it := items[0]
-		key := it.ID + ":" + it.Studio.Phase + ":" + it.Studio.ActiveID
+		key := it.ID + ":" + it.Studio.Phase + ":" + it.Studio.ActiveID + ":" + strconv.Itoa(len(it.Studio.Hires))
 		if last != key {
 			last = key
 			cx.Untrack(s.refreshStaff)
@@ -163,6 +164,31 @@ func (s *StudioState) Dispatch(order protocol.StudioOrder, starter protocol.BotC
 		})
 	}()
 }
+func (s *StudioState) Control(item protocol.BotItem, action, check string) {
+	cl := s.app.Client()
+	if cl == nil || s.Busy.GetUntracked() {
+		return
+	}
+	s.Busy.Set(true)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		saved, err := cl.StudioControl(ctx, protocol.StudioControl{ItemID: item.ID, UpdatedAt: item.UpdatedAt, Action: action, Check: check})
+		s.cx.Post(func() {
+			s.Busy.Set(false)
+			if s.app.Client() != cl {
+				return
+			}
+			if err != nil {
+				s.app.NotifyError(err.Error())
+				s.Refresh()
+				return
+			}
+			s.app.Bots.noteStudio(saved)
+		})
+	}()
+}
+
 func (s *StudioState) Accept(item protocol.BotItem) {
 	if item.Studio == nil || item.Studio.Phase != "review" || item.Status != protocol.BotItemNeedsYou {
 		return

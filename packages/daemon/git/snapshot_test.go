@@ -160,3 +160,46 @@ func TestSnapshotTreeSeesSameSizeEditInTheIndexsSecond(t *testing.T) {
 		t.Fatalf("snapshot same.txt = %q, want the edit", got)
 	}
 }
+
+func TestApplyTaskConflictAndReplay(t *testing.T) {
+	r := newTestRepo(t)
+	r.write("shared.txt", "base\n")
+	r.commitAll("initial")
+	pin := func(key string) string {
+		t.Helper()
+		id, err := PinSnapshot(r.ctx, r.dir, "refs/kaji/studio/test/"+key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	base := pin("base")
+	r.write("shared.txt", "worker\n")
+	r.write("new.txt", "new\n")
+	result := pin("result")
+	if err := os.Remove(filepath.Join(r.dir, "new.txt")); err != nil {
+		t.Fatal(err)
+	}
+	r.write("shared.txt", "local change\n")
+	if err := ApplyTask(r.ctx, r.dir, base, result); err == nil {
+		t.Fatal("overwrote conflict")
+	}
+	if _, err := os.Stat(filepath.Join(r.dir, "new.txt")); !os.IsNotExist(err) {
+		t.Fatal("partial patch")
+	}
+	r.write("shared.txt", "base\n")
+	r.write("staged.txt", "keep\n")
+	r.git("add", "staged.txt")
+	index := r.git("write-tree")
+	for range 2 {
+		if err := ApplyTask(r.ctx, r.dir, base, result); err != nil {
+			t.Fatal(err)
+		}
+		if r.git("write-tree") != index {
+			t.Fatal("changed user index")
+		}
+		if data, err := os.ReadFile(filepath.Join(r.dir, "shared.txt")); err != nil || string(data) != "worker\n" {
+			t.Fatal(string(data), err)
+		}
+	}
+}

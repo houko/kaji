@@ -8,17 +8,20 @@ import (
 )
 
 const (
-	MsgStudioStaffReq   = "bot.studio.staff.request"
-	MsgStudioStaffResp  = "bot.studio.staff.response"
-	MsgStudioEmployReq  = "bot.studio.employ.request"
-	MsgStudioEmployResp = "bot.studio.employ.response"
-	MsgStudioOrderReq   = "bot.studio.order.request"
-	MsgStudioOrderResp  = "bot.studio.order.response"
+	MsgStudioStaffReq    = "bot.studio.staff.request"
+	MsgStudioStaffResp   = "bot.studio.staff.response"
+	MsgStudioEmployReq   = "bot.studio.employ.request"
+	MsgStudioEmployResp  = "bot.studio.employ.response"
+	MsgStudioControlReq  = "bot.studio.control.request"
+	MsgStudioControlResp = "bot.studio.control.response"
+	MsgStudioOrderReq    = "bot.studio.order.request"
+	MsgStudioOrderResp   = "bot.studio.order.response"
 )
 
 // StudioOrder gives one bot a product brief. ContinueFrom keeps later stages
 // on the same checkout. A blank project starts a fresh practice directory.
 type StudioOrder struct {
+	Check        string `json:"check,omitempty"`
 	Delivery     bool   `json:"delivery,omitempty"`
 	BotID        string `json:"botId"`
 	ProjectID    string `json:"projectId,omitempty"`
@@ -32,6 +35,8 @@ type StudioOrder struct {
 
 // StudioEmployee is a permanent office identity. Seat zero belongs to a manager bot.
 type StudioEmployee struct {
+	Provider  string    `json:"provider,omitempty"`
+	Model     string    `json:"model,omitempty"`
 	ID        string    `json:"id"`
 	Name      string    `json:"name"`
 	Room      string    `json:"room"`
@@ -92,6 +97,8 @@ type StudioStep struct {
 }
 
 type StudioHire struct {
+	Provider   string `json:"provider,omitempty"`
+	Model      string `json:"model,omitempty"`
 	EmployeeID string `json:"employeeId,omitempty"`
 	Name       string `json:"name,omitempty"`
 	Skill      string `json:"skill,omitempty"`
@@ -130,8 +137,52 @@ func (it BotItem) StudioEmployeeID(seat int) string {
 	return fmt.Sprintf("staff/%s/%s/%d/%s", it.WorkspaceID, it.BotID, rank, role)
 }
 
+// StudioControl acts on an observed revision. The daemon owns all execution state.
+type StudioControl struct {
+	ItemID    string    `json:"itemId"`
+	UpdatedAt time.Time `json:"updatedAt"`
+	Action    string    `json:"action"`
+	Check     string    `json:"check,omitempty"`
+}
+
+// StudioEvidence binds the observed command result to a Git tree, including untracked source files.
+type StudioEvidence struct {
+	Tree       string       `json:"tree,omitempty"`
+	Diff       TurnDiffStat `json:"diff"`
+	FinishedAt time.Time    `json:"finishedAt"`
+	DurationMS int64        `json:"durationMs"`
+	ExitCode   *int         `json:"exitCode,omitempty"`
+	Output     string       `json:"output,omitempty"`
+	Failure    string       `json:"failure,omitempty"`
+}
+
+func (e *StudioEvidence) Passed() bool {
+	return e != nil && e.Failure == "" && e.ExitCode != nil && *e.ExitCode == 0
+}
+
+// StudioTask IDs are one-based positions in topological order. Only the daemon assigns workspaces, employees and execution state.
+type StudioTask struct {
+	Title       string `json:"title"`
+	DependsOn   []int  `json:"dependsOn,omitempty"`
+	Status      string `json:"status"`
+	EmployeeID  string `json:"employeeId,omitempty"`
+	AgentID     string `json:"agentId,omitempty"`
+	WorkspaceID string `json:"workspaceId,omitempty"`
+	Branch      string `json:"branch,omitempty"`
+	Base        string `json:"base,omitempty"`
+	Result      string `json:"result,omitempty"`
+	Report      string `json:"report,omitempty"`
+	Failure     string `json:"failure,omitempty"`
+}
+
 // StudioMission is stored with its BotItem and streamed on the existing item feed.
 type StudioMission struct {
+	Tasks    []StudioTask    `json:"tasks,omitempty"`
+	BaseTree string          `json:"baseTree,omitempty"`
+	Check    string          `json:"check,omitempty"`
+	Evidence *StudioEvidence `json:"evidence,omitempty"`
+	Model    string          `json:"model,omitempty"`
+
 	Delivery  bool           `json:"delivery,omitempty"`
 	Steps     []StudioStep   `json:"steps,omitempty"`
 	Room      string         `json:"room"`

@@ -1550,6 +1550,44 @@ studioPlanConflict:
   message: "请先保存这个部门正在编辑的任务。"
 studioPlanUnavailable:
   message: "原项目或工作区不可用。"
+studioCheck:
+  message: "验收命令"
+studioChecking:
+  message: "执行检查中"
+studioUnchecked:
+  message: "未运行检查"
+studioCheckHint:
+  message: "交付后在工作区执行，例如 go test ./..."
+studioPassedCheck:
+  message: "检查通过"
+studioFailedCheck:
+  message: "检查未通过"
+studioRecheck:
+  message: "重新检查"
+studioChangedFiles:
+  message: "个文件"
+studioResumeTask:
+  message: "从中断处继续"
+studioWorkerProvider:
+  message: "服务商 · 留空跟随主管"
+studioWorkerModel:
+  message: "模型 · 可选"
+studioTasks:
+  message: "开发任务"
+studioQueuedTask:
+  message: "待执行"
+studioReadyTask:
+  message: "待汇总"
+studioIntegratedTask:
+  message: "已汇总"
+studioBlockedTask:
+  message: "受阻"
+studioDepends:
+  message: "依赖"
+studioReviewCommit:
+  message: "审查并提交"
+studioShipping:
+  message: "拉取请求与 CI"
 studioLookStyle:
   message: "服装"
 studioJoin:

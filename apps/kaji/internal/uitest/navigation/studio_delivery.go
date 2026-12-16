@@ -56,6 +56,26 @@ func (deliveryProvider) RunTurn(ctx context.Context, r providers.TurnRequest, si
 			return providers.TurnResult{}, err
 		}
 		text = "Prototype in design.txt"
+	case strings.HasPrefix(r.Prompt, "[Studio tasks]"):
+		text = `[{"title":"Build heading"},{"title":"Build stylesheet"},{"title":"Write manifest","dependsOn":[1,2]}]`
+		if strings.Contains(r.Prompt, "CEO revision:") {
+			text = `[{"title":"Revise heading"}]`
+		}
+	case strings.Contains(r.Prompt, "Your sole assignment #2: Build stylesheet"):
+		if err := os.WriteFile(filepath.Join(r.Cwd, "calendar.css"), []byte("h1 { color: navy }"), 0644); err != nil {
+			return providers.TurnResult{}, err
+		}
+		text = "Built calendar.css"
+	case strings.Contains(r.Prompt, "Your sole assignment #3: Write manifest"):
+		for _, filename := range []string{"index.html", "calendar.css"} {
+			if _, err := os.Stat(filepath.Join(r.Cwd, filename)); err != nil {
+				return providers.TurnResult{}, err
+			}
+		}
+		if err := os.WriteFile(filepath.Join(r.Cwd, "manifest.txt"), []byte("index.html calendar.css"), 0644); err != nil {
+			return providers.TurnResult{}, err
+		}
+		text = "Built manifest.txt"
 	case strings.HasPrefix(r.Prompt, "[Studio work engineering]") && strings.Contains(r.Prompt, "Prototype in design.txt"):
 		data, err := os.ReadFile(filepath.Join(r.Cwd, "design.txt"))
 		if err != nil {
@@ -94,6 +114,15 @@ func (deliveryProvider) RunTurn(ctx context.Context, r providers.TurnRequest, si
 		}
 		text = "Built index.html"
 	case strings.Contains(r.Prompt, "Your role: Inspector"):
+		if strings.Contains(r.Prompt, "Resume calendar") {
+			if _, err := os.Stat(filepath.Join(r.Cwd, "continue.txt")); os.IsNotExist(err) {
+				if err := os.WriteFile(filepath.Join(r.Cwd, "interrupted.txt"), []byte("waiting"), 0644); err != nil {
+					return providers.TurnResult{}, err
+				}
+				<-ctx.Done()
+				return providers.TurnResult{}, ctx.Err()
+			}
+		}
 		data, err := os.ReadFile(filepath.Join(r.Cwd, "index.html"))
 		if err != nil || string(data) != "<h1>Tiny Calendar</h1>" || !strings.Contains(r.Prompt, "Built index.html") {
 			return providers.TurnResult{}, errors.New("missing handoff")
@@ -155,6 +184,7 @@ func StudioProject(t *testing.T) {
 	p := projects[0]
 	app.Type("id:studio-brief", "制作日历首页")
 	app.Type("id:studio-criteria", "首页标题与设计稿一致")
+	app.Type("id:studio-check", `git grep --no-index -q December -- index.html`)
 	if app.Enabled("id:studio-deliver") {
 		t.Fatal("a demo lead can submit real project work")
 	}
@@ -189,6 +219,11 @@ func StudioProject(t *testing.T) {
 	}
 	app.Press("id:studio-deliver")
 	waitForReview()
+	app.WaitFor("id:studio-surface >> text:/检查未通过/", 8*time.Second)
+	if app.Enabled("id:studio-accept") {
+		t.Fatal("accepted failing check")
+	}
+	app.Screenshot("project/tasks")
 	app.Press("id:studio-company")
 	app.WaitFor("id:studio-inbox >> text:/制作日历首页/", 5*time.Second)
 	app.WaitForGone("id:studio-plans", 5*time.Second)
@@ -198,6 +233,16 @@ func StudioProject(t *testing.T) {
 	if err != nil || len(items) != 1 || items[0].BotID != b.ID || items[0].Studio.ProjectID != p.ID {
 		t.Fatal(items, err)
 	}
+	tasks := items[0].Studio.Tasks
+	if len(tasks) != 3 || tasks[0].WorkspaceID == tasks[1].WorkspaceID || tasks[0].EmployeeID == tasks[1].EmployeeID || tasks[2].Status != "integrated" {
+		t.Fatal(tasks)
+	}
+	for _, task := range tasks {
+		agent, err := cl.GetAgent(studioRequest(t), task.AgentID)
+		if err != nil || agent.WorkspaceID != task.WorkspaceID || agent.Cwd == dir || task.WorkspaceID == items[0].WorkspaceID {
+			t.Fatal("task isolation", err)
+		}
+	}
 	app.Press("id:studio-pending-" + items[0].ID)
 	app.WaitFor("id:studio-files", 5*time.Second)
 	app.Press("id:studio-return")
@@ -205,9 +250,14 @@ func StudioProject(t *testing.T) {
 	app.Press("id:studio-resubmit")
 	app.WaitFor("id:studio-previous", 20*time.Second)
 	waitForReview()
+	app.WaitFor("id:studio-surface >> text:/检查通过/", 8*time.Second)
 	app.Screenshot("project/result")
 	app.Press("id:studio-accept")
 	app.WaitForGone("id:studio-accept", 5*time.Second)
+	app.WaitFor("id:studio-commit", 8*time.Second)
+	app.Press("id:studio-commit")
+	app.WaitFor("id:ship-commit-dialog", 8*time.Second)
+	app.WaitFor("id:ship-commit-file-index.html", 10*time.Second)
 	a, err := cl.GetAgent(studioRequest(t), items[0].AgentID)
 	if err != nil || a.Cwd == dir {
 		t.Fatal("not in a separate worktree", err)
@@ -391,4 +441,158 @@ func StudioDelivery(t *testing.T) {
 		t.Fatal("stale transfer overwrote employee")
 	}
 
+}
+
+// StudioRecovery restarts the daemon with a specialist mid-turn. A completed stage must not overwrite a manual edit on resume.
+func StudioRecovery(t *testing.T) {
+	home := t.TempDir()
+	start := func() *server.Daemon {
+		d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{deliveryProvider{providers.NewMockProvider()}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(d.Close)
+		return d
+	}
+	d := start()
+	cl := fixture.DialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	b, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Lead", Provider: "studio-fixture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	item, err := cl.StudioOrder(ctx, protocol.StudioOrder{BotID: b.ID, Room: "engineering", Brief: "Resume calendar", Seats: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := cl.GetAgent(ctx, item.AgentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cl.Close(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor := func(ready func() bool) {
+		t.Helper()
+		for !ready() {
+			select {
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			case <-time.After(60 * time.Millisecond):
+			}
+		}
+	}
+	waitFor(func() bool { _, err := os.Stat(filepath.Join(a.Cwd, "interrupted.txt")); return err == nil })
+	d.Close()
+	cl = fixture.DialTestDaemon(t, start())
+	get := func() protocol.BotItem {
+		rows, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{})
+		if err != nil || len(rows) != 1 {
+			t.Fatal(rows, err)
+		}
+		return rows[0]
+	}
+	stopped := get()
+	if stopped.Studio.Phase != "stopped" || len(stopped.Studio.Hires) != 2 || stopped.Studio.Hires[0].Report == "" {
+		t.Fatal(stopped.Studio)
+	}
+	if err := os.WriteFile(filepath.Join(a.Cwd, "continue.txt"), []byte("review"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(a.Cwd, "index.html"), []byte("manual change"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	resume := func(it protocol.BotItem) {
+		_, err := cl.StudioControl(ctx, protocol.StudioControl{ItemID: item.ID, Action: "resume", UpdatedAt: it.UpdatedAt})
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitFor(func() bool { return get().Status != protocol.BotItemInProgress })
+	}
+	resume(stopped)
+	next := get()
+	if next.Studio.Phase != "stopped" || !strings.Contains(next.WaitReason, "missing handoff") {
+		t.Fatal("replayed completed work or lost session", next.WaitReason)
+	}
+	if err := os.WriteFile(filepath.Join(a.Cwd, "index.html"), []byte("<h1>Tiny Calendar</h1>"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	resume(next)
+	done := get()
+	if done.Studio.Phase != "review" || done.Studio.Hires[1].AgentID != stopped.Studio.Hires[1].AgentID || done.Summary == "" {
+		t.Fatal(done.WaitReason, done.Studio)
+	}
+}
+
+// StudioLiveCodex is opt-in because it consumes real model quota. The temporary repository has no remote.
+func StudioLiveCodex(t *testing.T) {
+	if os.Getenv("KAJI_STUDIO_LIVE_CODEX") != "1" {
+		t.Skip("set KAJI_STUDIO_LIVE_CODEX=1 to run a live project delivery")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
+	defer cancel()
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{providers.NewCodexProvider(protocol.ProviderUserConf{})}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	cl := fixture.DialTestDaemon(t, d)
+	dir := filepath.Join(t.TempDir(), "calendar")
+	if err := os.Mkdir(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	fixture.RunGitT(t, dir, "init", "-b", "main")
+	fixture.RunGitT(t, dir, "commit", "--allow-empty", "-m", "initial")
+	p, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Calendar", Provider: "codex", PermissionMode: protocol.BotPermAsk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	order, err := cl.StudioOrder(ctx, protocol.StudioOrder{ProjectID: p.ID, BotID: b.ID, Room: "product", Seats: 3, Delivery: true,
+		Brief:    "Implement a tiny standalone calendar heading in index.html. No dependencies, remote services or other files. Keep discussion and reports to one sentence. Design is advisory only. Engineering should implement in a single task.",
+		Criteria: "index.html contains the literal HTML <h1>Tiny Calendar</h1>.",
+		Check:    `git grep --no-index -Fq '<h1>Tiny Calendar</h1>' -- index.html`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := ""
+	for {
+		list, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{})
+		if err != nil || len(list) != 1 || list[0].ID != order.ID {
+			t.Fatal("assignment missing", err)
+		}
+		item := list[0]
+		m := item.Studio
+		progress := m.Phase + " / handoffs " + strconv.Itoa(len(m.Steps)) + " / tasks " + strconv.Itoa(len(m.Tasks))
+		if progress != previous {
+			t.Log(progress)
+			previous = progress
+		}
+		if item.Status == protocol.BotItemNeedsYou {
+			if m.Phase != "review" || !m.Evidence.Passed() || len(m.Tasks) == 0 || m.Evidence.Diff.Files == 0 {
+				t.Fatal("unverified delivery", item.WaitReason, m.Evidence)
+			}
+			a, err := cl.GetAgent(ctx, item.AgentID)
+			if err != nil || a.Cwd == dir {
+				t.Fatal("checkout isolation", err)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "index.html")); !os.IsNotExist(err) {
+				t.Fatal("original checkout changed")
+			}
+			item.Status = protocol.BotItemClosed
+			if _, err := cl.UpsertBotItem(ctx, item); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(time.Second):
+		}
+	}
 }
