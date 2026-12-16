@@ -40,6 +40,9 @@ type officeScene struct {
 	// stats reports render statistics every statsEvery when KAJI_STUDIO_STATS=1.
 	stats    bool
 	reported time.Time
+	// cpu and cpuPeak are the total and the longest CPU time render spent on the frames since the last report (posing, skinning and recording included), frames how many there were.
+	cpu, cpuPeak time.Duration
+	frames       int
 }
 
 // roomPaint is one material of a room's model and the colour it has with the lights on.
@@ -65,7 +68,7 @@ const (
 	statsEvery       = 2 * time.Second
 )
 
-// staffModels are the character models of the staff pool, staffPerModel instances each: staff_<model>_<n>.
+// staffModels are the character models of the staff pool, staffPerModel instances each: staff_<model>_<n>, drawn with models/<model>_staff.glb, the coarse copy rig.py makes for the pool.
 var staffModels = [...]string{"mira", "ken", "luna", "scout", "pilot", "maker"}
 
 const (
@@ -134,7 +137,7 @@ func (w *world) officeNodes() *officeScene {
 	nodes := w.built.Objects
 	s := &officeScene{lamps: map[string]*scene3d.Node{}, paint: map[string][]roomPaint{}, dark: map[string]bool{}, ambient: w.built.Environment.Ambient.Intensity}
 	for _, d := range w.built.Drawables {
-		if id, ok := strings.CutPrefix(d.Object, "room_"); ok {
+		if id, ok := officeRoom(d.Object); ok && id != "floor" {
 			for i := range d.Parts {
 				m := &d.Parts[i].Material
 				s.paint[id] = append(s.paint[id], roomPaint{m: m, lit: m.BaseColor, emissive: m.Emissive})
@@ -365,11 +368,28 @@ func (w *world) logStats(stats render3d.RenderStats) {
 		return
 	}
 	s.reported = time.Now()
-	fmt.Printf("Skyport stats: office=%v zoom=%d draws=%d opaque=%d transparent=%d batches=%d items=%d visible=%d culled=%d occluded=%d triangles=%d materials=%d pipelines=%d gpu=%.2fms\n",
-		w.office, w.zoomStep(), stats.TotalDrawCalls, stats.OpaqueDraws, stats.TransparentDraws, stats.InstancedBatches, stats.TotalItems, stats.VisibleItems, stats.CulledItems, stats.Occluded, stats.Triangles, stats.MaterialSwitches, stats.PipelineSwitches, stats.GPUMs)
+	cpu := 0.0
+	if s.frames > 0 {
+		cpu = float64(s.cpu.Microseconds()) / 1000 / float64(s.frames)
+	}
+	fmt.Printf("Skyport stats: office=%v zoom=%d draws=%d opaque=%d transparent=%d batches=%d items=%d visible=%d culled=%d occluded=%d triangles=%d materials=%d pipelines=%d gpu=%.2fms cpu=%.2fms cpupeak=%.2fms frames=%d\n",
+		w.office, w.zoomStep(), stats.TotalDrawCalls, stats.OpaqueDraws, stats.TransparentDraws, stats.InstancedBatches, stats.TotalItems, stats.VisibleItems, stats.CulledItems, stats.Occluded, stats.Triangles, stats.MaterialSwitches, stats.PipelineSwitches, stats.GPUMs, cpu, float64(s.cpuPeak.Microseconds())/1000, s.frames)
+	s.cpu, s.cpuPeak, s.frames = 0, 0, 0
 }
 
-// castLook is the cel look shared by the cast and the staff pool: the toon ramp and the factor every untextured base colour is multiplied by.
+// timeFrame adds the CPU time of the frame render started at start to the next stats report.
+func (w *world) timeFrame(start time.Time) {
+	s := w.scn
+	if s == nil || !s.stats {
+		return
+	}
+	d := time.Since(start)
+	s.cpu += d
+	s.cpuPeak = max(s.cpuPeak, d)
+	s.frames++
+}
+
+// castLook is the cel look shared by the cast and the staff pool: the toon ramp and the factor every cel-shaded base colour is multiplied by, a skinned character's textured one included.
 type castLook struct {
 	toon  scenemodel.ToonShading
 	shade float32
@@ -422,7 +442,8 @@ func shadeCast(scene *scenemodel.Built, look castLook) {
 				}
 				continue
 			}
-			if m.BaseColorTexture != nil {
+			if m.BaseColorTexture != nil && (drawable.Skin == nil || m.Unlit) {
+				// A rigid character's painted face and silk sash carry their own shading. A skinned character (rig.py) paints its whole body in one texture, so it is cel shaded and outlined like the flat colours, its base colour tinting the texture; only its face, which rig.py exports unlit, stays as painted.
 				m.Unlit = true
 				continue
 			}
@@ -453,16 +474,16 @@ func glowingParts(scene *scenemodel.Built) map[*scenemodel.Drawable][]int {
 	return glow
 }
 
-// officeParts visits every triangle part of the office models with its glTF material name. Build does not keep material names on parts, so each drawable is traced back to its glTF node, whose triangle primitives become its parts in order.
+// officeParts visits every triangle part of the office models (the floor, the rooms and the generated props placed in them) with its glTF material name. Build does not keep material names on parts, so each drawable is traced back to its glTF node, whose triangle primitives become its parts in order.
 func officeParts(scene *scenemodel.Built, visit func(d *scenemodel.Drawable, part int, material string)) {
 	byNode := map[*scene3d.Node]*scenemodel.Drawable{}
 	for _, d := range scene.Drawables {
-		if d.Object == "office_floor" || strings.HasPrefix(d.Object, "room_") {
+		if _, ok := officeRoom(d.Object); ok {
 			byNode[d.Node] = d
 		}
 	}
 	for obj, model := range scene.Models {
-		if obj != "office_floor" && !strings.HasPrefix(obj, "room_") {
+		if _, ok := officeRoom(obj); !ok {
 			continue
 		}
 		for gi, node := range model.Nodes {
@@ -495,7 +516,7 @@ const stripTop = .9
 func statusStrips(scene *scenemodel.Built) map[string]*[4][]*scenemodel.Material {
 	strips := map[string]*[4][]*scenemodel.Material{}
 	officeParts(scene, func(d *scenemodel.Drawable, part int, material string) {
-		id, ok := strings.CutPrefix(d.Object, "room_")
+		id, ok := officeRoom(d.Object)
 		r, found := layoutRoom(id)
 		if !ok || !found || r.Kind != "desk" || material != "screen" {
 			return
@@ -517,6 +538,22 @@ func statusStrips(scene *scenemodel.Built) map[string]*[4][]*scenemodel.Material
 		strips[id][seat] = append(strips[id][seat], &d.Parts[part].Material)
 	})
 	return strips
+}
+
+// officeRoom reports which part of the office floor a scene object draws: the room id for room_<id> and for the generated props placed in it (prop_<id>_<n>, children of the room's object written by models/build.py), and floor for office_floor and its props.
+func officeRoom(object string) (string, bool) {
+	if object == "office_floor" {
+		return "floor", true
+	}
+	if id, ok := strings.CutPrefix(object, "room_"); ok {
+		return id, true
+	}
+	if rest, ok := strings.CutPrefix(object, "prop_"); ok {
+		if i := strings.LastIndexByte(rest, '_'); i > 0 {
+			return rest[:i], true
+		}
+	}
+	return "", false
 }
 
 // glowing reports whether a material name, as kiln exports it ("screen.material.yaml") or bare ("screen"), is one the office lights itself.

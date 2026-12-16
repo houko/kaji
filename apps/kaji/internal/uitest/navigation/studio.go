@@ -362,7 +362,10 @@ func Campus(t *testing.T) {
 		if r.room == "plaza" {
 			floor := app.Find("id:campus-floor").WindowFrame()
 			app.PressAt("id:campus-floor", core.Point{X: floor.Size.Width * .55, Y: floor.Size.Height * .46})
-			app.Advance(1500 * time.Millisecond)
+			// 750 ms after the tap the dialogue has opened while the camera is still wide: the CEO faces Mira, Ken and Luna standing full length with their capes hanging, which checks the skinned rigs' rest pose, scale and cape layers on the real renderer. plaza-talk below is the close-up.
+			app.Advance(750 * time.Millisecond)
+			app.Screenshot("campus/plaza-greet")
+			app.Advance(750 * time.Millisecond)
 		} else {
 			app.Press("id:campus-talk")
 		}

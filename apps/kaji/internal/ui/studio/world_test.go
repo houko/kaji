@@ -2,6 +2,7 @@ package studio
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/game/pkg/input"
@@ -25,10 +26,26 @@ func TestSkyportCast(t *testing.T) {
 		t.Fatal(err)
 	}
 	shadeCast(scene, campusCast)
-	textures, shaded := map[string]bool{}, map[string]bool{}
+	textures, shaded, skinned, capes := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+	faces := map[string]int{}
 	for _, d := range scene.Drawables {
+		if d.Skin != nil {
+			skinned[d.Object] = true
+		}
 		for _, p := range d.Parts {
 			m := p.Material
+			if d.Skin != nil && m.BaseColorTexture != nil {
+				// rig.py exports a skinned character's face unlit, like the rigid characters' painted faces. The rest of its texture, the double-sided cape included, is cel shaded and outlined unless it is staff.
+				switch {
+				case m.Unlit:
+					faces[d.Object]++
+				case m.Shading != scenemodel.MaterialToon || m.HasOutline() == strings.HasPrefix(d.Object, "staff_"):
+					t.Errorf("%s: skinned body texture: shading %v, outline %v", d.Object, m.Shading, m.HasOutline())
+				case m.DoubleSided:
+					capes[d.Object] = true
+				}
+				textures[d.Object] = true
+			}
 			if m.BaseColorTexture != nil && m.Unlit {
 				textures[d.Object] = true
 				if d.Object == "garden" && (m.AlphaMode != render3d.AlphaMask || !m.DoubleSided) {
@@ -46,9 +63,18 @@ func TestSkyportCast(t *testing.T) {
 	if !textures["horizon"] {
 		t.Fatal("missing sky panorama")
 	}
+	// Every character is a rig.py character: one textured mesh skinned to the same joint names the rigid cast.py characters used. cast.py would quietly rebuild a rigid one if its GLB went missing.
+	for _, id := range []string{"ceo", "mira", "ken", "luna", "hire1", "hire2", "hire3"} {
+		if !skinned[id] {
+			t.Errorf("%s: missing skin", id)
+		}
+		if faces[id] != 1 || !capes[id] {
+			t.Errorf("%s: %d unlit face parts, double-sided cape %v; rig.py exports one of each", id, faces[id], capes[id])
+		}
+	}
 	for _, id := range []string{"ceo", "mira", "ken", "luna", "hire1", "hire2", "hire3"} {
 		if !shaded[id] || !textures[id] {
-			t.Errorf("%s: missing cel material or face texture", id)
+			t.Errorf("%s: missing cel material or texture", id)
 		}
 		root := scene.Objects[id]
 		for _, joint := range []string{"head", "mantle", "armL", "armR", "cuffL", "cuffR", "legL", "legR", "bootL", "bootR", "sashL", "sashR"} {

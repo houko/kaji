@@ -475,10 +475,69 @@ def oval(*args, **kw):
     part(*args, shape="sphere", **kw)
 
 
+# The generated props export() lifted out of each office model, by model name: (file, packed model, x, y, z, yaw, scale) in the model's frame.
+_scene_props = {}
+
+
+def _lift_props(nodes, frame=(0.0, 0.0, 0.0, 0.0)):
+    # Take the generated props out of a room's node tree and return where they stand in the room's frame. frame is the parent group's position and yaw; the office's groups only turn about Y, which a tilted group holding a generated prop would break, so that is refused.
+    fx, fy, fz, fyaw = frame
+    c, s = math.cos(fyaw), math.sin(fyaw)
+    lifted, keep = [], []
+    for n in nodes:
+        x, y, z, ry = n.get("x", 0), n.get("y", 0), n.get("posZ", 0), n.get("rotY", 0)
+        at = (fx + x * c + z * s, fy + y, fz - x * s + z * c, fyaw + ry)
+        if "_scene" in n:
+            lifted.append((n["_scene"], root / n["model"], *at, n.get("scaleX", 1)))
+            continue
+        if "children" in n:
+            inner = _lift_props(n["children"], at)
+            if inner and (n.get("rotX") or n.get("rotZ")):
+                sys.exit(f"build.py: group {n['id']} is tilted and holds generated props")
+            lifted += inner
+        keep.append(n)
+    nodes[:] = keep
+    return lifted
+
+
+def _num(v):
+    v = round(v, 4)
+    return "0" if v == 0 else repr(v).removesuffix(".0")
+
+
+def _write_scene_props():
+    # Write each generated prop the office uses as models/prop_<name>.glb and place every lifted prop in office.scene.yaml as a child of its model's object: office_floor's or room_<id>'s. Only the prop_ lines are rewritten; everything else in the scene file is left as it is.
+    for props in _scene_props.values():
+        for file, packed, *_ in props:
+            (out / f"prop_{file}.glb").write_bytes(packed.read_bytes())
+    path = out.parent / "office.scene.yaml"
+    lines = [l for l in path.read_text().splitlines() if not l.lstrip().startswith("- {id: prop_")]
+    for model, props in _scene_props.items():
+        if not props:
+            continue
+        obj = "office_floor" if model == "office_floor" else "room_" + model.removeprefix("office_")
+        tag = model.removeprefix("office_")
+        start = lines.index(f"      - id: {obj}")
+        at = next(i for i in range(start + 1, len(lines)) if lines[i] == "        children:")
+        rows = []
+        for k, (file, _, x, y, z, yaw, scale) in enumerate(props):
+            fields = [f"id: prop_{tag}_{k}", f"model: models/prop_{file}.glb"]
+            for key, v in (("x", x), ('"y"', y), ("posZ", z), ("rotY", yaw)):
+                if round(v, 4) != 0:
+                    fields.append(f"{key}: {_num(v)}")
+            if scale != 1:
+                fields += [f"scale{a}: {_num(scale)}" for a in "XYZ"]
+            rows.append("          - {" + ", ".join(fields) + "}")
+        lines[at + 1 : at + 1] = rows
+    path.write_text("\n".join(lines) + "\n")
+
+
 def export(name, *, inventory=False):
     if skyport_only and (inventory or name in {"petal", "shadow"}):
         objects.clear()
         return
+    if _office:
+        _scene_props[name] = _lift_props(objects)
     scene = root / (name + ".scene.yaml")
     scene.write_text(
         json.dumps(
@@ -550,7 +609,7 @@ def box(color, x0, y0, z0, x1, y1, z1, parent=None, bevel=None):
 
 
 # ---- Hero props ----
-# Chairs, monitors, desks, plants, sofas, beanbags, board frames, racks, coolers, bookcases and lift doors are kiln CAD models (props/*.cad.yaml, exported by props/build_props.sh). Each is placed as a model node, so kiln export bakes it into the room and shares one mesh between its repeats there.
+# Chairs, monitors, desks, plants, sofas, beanbags, board frames, racks, coolers, bookcases and lift doors are kiln CAD models (props/*.cad.yaml, exported by props/build_props.sh). Most of them, and the meeting table, the arcade cabinet and the vending machine, are placed from generated textured models instead (props/ai, see _AI_PROPS); the CAD files stay as the reference for their footprints. A CAD prop is placed as a model node, so kiln export bakes it into the room and shares one mesh between its repeats there. A generated prop is not baked: each room repeating the same textured mesh would embed it, texture and all, once per room, and the GPU would hold a copy per room. export() lifts it out of the room instead, and office.scene.yaml places models/prop_<name>.glb as a child of the room's object (_lift_props, _write_scene_props), so the engine loads each generated prop once for the whole floor.
 def _glb_read(path):
     data = Path(path).read_bytes()
     size = struct.unpack_from("<I", data, 12)[0]
@@ -662,10 +721,27 @@ def _pack_prop(src, dst, drop):
 
 _props = root / "props"
 _packed = {}
+# Props placed from the generated furniture in props/ai (written by props_ai.py, committed) instead of their kiln CAD export. Each reads the file of its own name; the four-unit rack reuses the rack. The desk, the tablet monitor, the frames of every board but the kanban and the lounge's tall empty shelf stay CAD.
+_AI_PROPS = {"chair", "monitor", "monitor_dual", "monitor_dual_bare", "monitor_lobby", "plant", "sofa", "sofa_long", "beanbag_jade", "beanbag_gold", "beanbag_rose", "kanban", "rack", "rack4", "cooler", "shelf_books", "lift_door", "lift_door_l", "round_table", "arcade", "vending"}
+_AI_FILE = {"rack4": "rack", "kanban": "board"}
+
+
+def _ai_prop(name, dst):
+    # A generated prop keeps its own textured material. Its glowing parts carry placeholder materials named screen and lamp; give them build.py's own, so officescene.go lights and dims them like every other screen.
+    doc, blob = _glb_read(out / "props" / "ai" / (_AI_FILE.get(name, name) + ".glb"))
+    for i, m in enumerate(doc["materials"]):
+        if m["name"] in ("screen", "lamp"):
+            doc["materials"][i] = _gltf_material(m["name"])
+    _glb_write(dst, doc, blob)
 
 
 def _prop(name, source=None, drop=()):
     # The packed model of a prop, exported from props/ on first use, as a path relative to the scene files beside it (kiln takes no absolute model paths). source names the exported file when the prop is a variant of it with parts dropped.
+    if name in _AI_PROPS:
+        if name not in _packed:
+            _packed[name] = root / (name + ".prop.glb")
+            _ai_prop(name, _packed[name])
+        return _packed[name].name
     if not _props.exists():
         _props.mkdir()
         subprocess.run(["sh", str(out / "props" / "build_props.sh"), str(_props)], check=True)
@@ -697,6 +773,9 @@ def _merge_materials(path):
 def _place(name, x, y, z, ry=0, scale=1, parent=None, **pack):
     # A prop's model placed with its origin at (x, y, z), turned ry, scaled uniformly.
     node = {"id": f"part{len(objects)}", "model": _prop(name, **pack), "x": x, "y": y, "posZ": z, "rotY": ry}
+    if _office and name in _AI_PROPS:
+        # export() lifts it out of the room into office.scene.yaml (see the hero props note above).
+        node["_scene"] = _AI_FILE.get(name, name)
     if scale != 1:
         node.update(scaleX=scale, scaleY=scale, scaleZ=scale)
     parent = parent or _into
@@ -800,7 +879,7 @@ def _open_back_parts(hw):
 
 
 def desk_station(x, z, yaw=0, kind="single"):
-    # Desk centre at (x, z). The seated user is on local -Z facing +Z; the desk's modesty panel on +Z faces the camera and hides the sitter's legs. A monitor (props/monitor.cad.yaml) stands with its base on the 0.72 desk top and its screen toward the sitter, so its status strip on the back faces the camera.
+    # Desk centre at (x, z). The seated user is on local -Z facing +Z; the desk's modesty panel on +Z faces the camera and hides the sitter's legs. A monitor (props/ai/monitor*.glb; the tablet is props/monitor.cad.yaml) stands with its base on the 0.72 desk top and its screen toward the sitter, so its status strip on the back faces the camera.
     g = group(x, 0, z, ry=yaw)
     _place("desk", 0, 0, 0, parent=g)
     if kind == "dual":
@@ -823,26 +902,23 @@ def desk_station(x, z, yaw=0, kind="single"):
 
 
 def chair(x, z, yaw=0):
-    # Seat top at 0.45 facing local +Z; the back rises only 0.30 above the seat so a cape clears it (props/chair.cad.yaml).
+    # Seat top at 0.45 facing local +Z; the back rises only 0.30 above the seat so a cape clears it (props/ai/chair.glb, sized after props/chair.cad.yaml).
     _place("chair", x, 0, z, ry=yaw)
 
 
 def rack(x, z, units=3, yaw=0):
-    # A server cabinet facing local +Z with one LED per unit, 3 or 4 units (props/rack.cad.yaml).
+    # A server cabinet facing local +Z. The layout asks for 3 or 4 units; both place props/ai/rack.glb, whose generated front has its own units.
     _place({3: "rack", 4: "rack4"}[units], x, 0, z, ry=yaw)
 
 
 def sofa(x, z, yaw, length=1.8):
-    # Seat faces local +Z with its cushion top at 0.45; the front lip rises to 0.55 to screen the sitter's thighs. 1.8 or 2.2 long (props/sofa.cad.yaml).
+    # Seat faces local +Z with its cushion top at 0.45; the front lip rises to 0.55 to screen the sitter's thighs. 1.8 or 2.2 long (props/ai/sofa.glb and sofa_long.glb).
     _place({1.8: "sofa", 2.2: "sofa_long"}[length], x, 0, z, ry=yaw)
 
 
-def round_table(x, z, r):
-    part("bark", x, 0.695, z, 2 * r, 0.05, 2 * r, "cylinder")
-    part("brass", x, 0.68, z, 2 * r + 0.04, 0.02, 2 * r + 0.04, "cylinder")
-    part("steel", x, 0.335, z, 0.2, 0.65, 0.2, "cylinder")
-    part("steel", x, 0.02, z, 0.8, 0.04, 0.8, "cylinder")
-
+def round_table(x, z):
+    # The meeting table, 2.0 across at 0.72 with a 2.04 rim, on a steel pedestal (props/ai/round_table.glb).
+    _place("round_table", x, 0, z)
 
 def counter_arc(x, z, r, segments=9, sweep=0.35):
     # The old reception desk's arc, bowed toward +Z around (x, z) and spanning +-sweep*pi; its top is at 1.05.
@@ -876,7 +952,7 @@ def logo_letters(x, y, z, h=0.6, color="gold", text="KAJI"):
 
 
 def lift_door(x, z):
-    # A 1.0 x 2.1 lift on the wall face at z with a floor indicator above and a call button on its outer side (props/lift_door.cad.yaml).
+    # A 1.0 x 2.1 lift on the wall face at z with a floor indicator above and a call button on its outer side (props/ai/lift_door.glb, mirrored as lift_door_l.glb).
     _place("lift_door" if x > 0 else "lift_door_l", x, 0, z)
 
 
@@ -919,6 +995,10 @@ def board(x, y, z, w, h, kind):
             u, v = (i % 2 - 0.5) * w / 2, (0.5 - i // 2) * h / 2
             item("screen", u, v, w / 2 - 0.08, h / 2 - 0.08)
             item("screenoff", u + (0.25 if i % 2 else -0.2), v - 0.04, 0.16, 0.26, layer=1)
+        return
+    if kind == "kanban" and (round(w, 2), round(h, 2)) == (2.6, 1.1):
+        # The product wall's kanban is one generated model with its notes painted on (props/ai/board.glb), its back on the wall like the frame's.
+        _place("kanban", x, y, z)
         return
     # The frame (props/board.cad.yaml) comes in the three sizes the boards use.
     _place({(2.6, 1.1): "board", (2.2, 1.0): "board_countdown", (1.32, 0.8): "board_mobile"}[(round(w, 2), round(h, 2))], x, y, z)
@@ -1111,7 +1191,7 @@ def _desk_room(room):
 
 
 def _meeting_room(room):
-    round_table(0, -0.6, 1.0)
+    round_table(0, -0.6)
     # The four assignable seats plus the chair at +120 degrees, by the door, that always stays empty.
     for s in room["seats"]:
         chair(s["pos"][0], s["pos"][1], s["yaw"])
@@ -1171,15 +1251,14 @@ def _lobby_room(room):
 # ---- Front-of-room and corridor props ----
 # Each sits inside its rect in LAYOUT (_FRONT, _FRONT_PLANT or the floor's props), so the collision and the model agree.
 def beanbag(x, z, color):
-    # A jade, gold or rose sack (props/beanbag.cad.yaml).
+    # A jade, gold or rose sack, its backrest toward -Z (props/ai/beanbag_<colour>.glb).
     _place("beanbag_" + color, x, 0, z)
 
 
 def shelf(x0, x1, z, books=True):
-    # A bookcase between x0 and x1, its open front facing +Z from z (props/shelf.cad.yaml): the data room's 1.2 x 0.9 x 0.45 case filled with books, or the lounge's empty 0.35 x 1.1 x 0.35 one.
-    _place("shelf" if books else "shelf_tall", (x0 + x1) / 2, 0, z)
-    if books:
-        _place("books", (x0 + x1) / 2, 0, z)
+    # A bookcase between x0 and x1, its open front facing +Z from z: the data room's 1.2 x 0.9 x 0.45 case filled with books, or the lounge's empty 0.35 x 1.1 x 0.35 one.
+    # The filled case is one generated model (props/ai/shelf_books.glb); the empty one stays CAD.
+    _place("shelf_books" if books else "shelf_tall", (x0 + x1) / 2, 0, z)
 
 
 def mobile_board(x0, x1, z, kind):
@@ -1270,7 +1349,7 @@ def camera_tripod(x, z, yaw):
 
 
 def cooler(x, z):
-    # A water cooler, its taps on +Z (props/cooler.cad.yaml).
+    # A water cooler, its taps on +Z (props/ai/cooler.glb).
     _place("cooler", x, 0, z)
 
 
@@ -1338,16 +1417,8 @@ def side_table(x, z):
 
 
 def arcade(x, z, yaw):
-    g = group(x, 0, z, ry=yaw)
-    part("purple", 0, 0.8, 0, 0.6, 1.6, 0.55, parent=g)
-    part("ink", 0, 1.22, 0.28, 0.5, 0.42, 0.02, parent=g)
-    part("screen", 0, 1.22, 0.295, 0.44, 0.36, 0.006, parent=g)
-    part("purple", 0, 0.92, 0.33, 0.6, 0.08, 0.2, rx=-0.3, parent=g)
-    part("red", -0.12, 0.98, 0.37, 0.05, 0.08, 0.05, "cylinder", parent=g)
-    for k in range(2):
-        part("gold", 0.06 + 0.1 * k, 0.97, 0.37, 0.05, 0.03, 0.05, "cylinder", parent=g)
-    part("lamp", 0, 1.53, 0.28, 0.5, 0.1, 0.02, parent=g)
-
+    # A 0.6 x 0.73 x 1.6 cabinet, its screen on local +Z (props/ai/arcade.glb).
+    _place("arcade", x, 0, z, ry=yaw)
 
 def bench(x, z, yaw, length=1.4):
     # A slatted bench facing local +Z with its back rest behind.
@@ -1359,17 +1430,8 @@ def bench(x, z, yaw, length=1.4):
 
 
 def vending(x, z, yaw):
-    # A drinks machine 0.9 wide, its glass front on local +Z.
-    g = group(x, 0, z, ry=yaw)
-    part("teal", 0, 0.925, 0, 0.9, 1.85, 0.44, parent=g)
-    part("ink", -0.12, 1.15, 0.225, 0.6, 1.2, 0.01, parent=g)
-    colors = ["red", "gold", "jade", "rose", "blue"]
-    for row in range(4):
-        for col in range(3):
-            part(colors[(row + col) % len(colors)], -0.32 + 0.2 * col, 0.72 + row * 0.28, 0.232, 0.12, 0.16, 0.01, parent=g)
-    part("lamp", 0.33, 1.4, 0.226, 0.14, 0.4, 0.01, parent=g)
-    part("ink", -0.12, 0.24, 0.226, 0.5, 0.22, 0.01, parent=g)
-
+    # A drinks machine 0.9 wide, its glass front on local +Z (props/ai/vending.glb).
+    _place("vending", x, 0, z, ry=yaw)
 
 def core(x0, z0, x1, z1):
     # The service core, cut away: 2.4 m outer walls, restrooms on the west, the lift lobby in the middle, the server room on the east.
@@ -1552,6 +1614,7 @@ def build_office():
         {"desk": _desk_room, "meeting": _meeting_room, "lounge": _lounge_room, "lobby": _lobby_room}[room["kind"]](room)
         _front(room["id"], room["half"][0], room["kind"])
         export("office_" + room["id"])
+    _write_scene_props()
     _office = False
     _write_materials({})
 

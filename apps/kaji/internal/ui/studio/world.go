@@ -442,6 +442,7 @@ func (w *world) render(frame *gpu.Frame, f Floor) error {
 	if width <= 0 || height <= 0 || w.renderer == nil {
 		return nil
 	}
+	defer w.timeFrame(time.Now())
 	w.pose(f)
 	w.sceneMode(f)
 	cam := w.camera(float32(width) / float32(height))

@@ -1,6 +1,7 @@
 """Blender 5.2 mesh authoring for Kiln's Skyport scene. Run through build.py."""
 
 import itertools
+import json
 import math
 import random
 from pathlib import Path
@@ -814,9 +815,22 @@ def coat(name):
         )
 
 
+def rigged(name):
+    # rig.py writes a skinned character (a generated mesh bound to this file's joint names), which replaces the rigid one this file builds. Its source mesh is not in the repository, so a rebuild keeps the rigged file instead of overwriting it.
+    path = out / (name + ".glb")
+    if not path.exists():
+        return False
+    data = path.read_bytes()
+    length = int.from_bytes(data[12:16], "little")
+    return bool(json.loads(data[20 : 20 + length]).get("skins"))
+
+
 bpy.ops.wm.read_factory_settings(use_empty=True)
 pieces = []
 for name in cast:
+    if rigged(name):
+        print(f"cast.py: keeping rigged {name}.glb (rig.py)")
+        continue
     head(name)
     coat(name)
     save(name)

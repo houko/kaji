@@ -209,7 +209,8 @@ func TestPoseOfficeTiers(t *testing.T) {
 	r, _ := layoutRoom("engineering")
 	w := &world{built: scene, office: true, room: "engineering", player: r.at(r.Inside)}
 	f := Floor{Office: true, Room: "engineering", Crews: &crews, Names: crews[eng].Names, Active: 2}
-	cam := scene3d.NewPerspectiveCamera(w.player.Add(vec{Y: 12, Z: 9}), .62, 1.6, .3, 120)
+	// The stage camera at the default zoom: poseOffice hides staff outside its view.
+	cam := w.camera(1.6)
 	w.poseOffice(f, cam)
 	models := crewModels(crews[eng])
 	for _, m := range staffModels {
@@ -249,6 +250,21 @@ func TestPoseOfficeTiers(t *testing.T) {
 	if visible == 0 || visible > staffLimit {
 		t.Fatalf("%d staff visible at the default zoom", visible)
 	}
+	// Closer in, the staff out of view are hidden, so the engine does not skin them.
+	w.zoom(-1)
+	w.poseOffice(f, w.camera(1.6))
+	close := 0
+	for _, m := range staffModels {
+		for n := range staffPerModel {
+			if scene.Objects[staffID(m, n)].Visible {
+				close++
+			}
+		}
+	}
+	if close >= visible {
+		t.Fatalf("%d staff visible at the closest zoom, %d at the default", close, visible)
+	}
+	w.zoom(1)
 	// A dialogue isolates the speaker: one outlined seat, no staff.
 	w.closeup, w.focus = 1, 2
 	w.poseOffice(f, cam)
@@ -262,6 +278,64 @@ func TestPoseOfficeTiers(t *testing.T) {
 				t.Fatal("staff stay visible during a dialogue")
 			}
 		}
+	}
+}
+
+// TestPoseOfficeHalfRate checks that staff past staffHalfRate from the camera are reposed on alternate frames, half of them on each, while nearer ones are reposed every frame.
+func TestPoseOfficeHalfRate(t *testing.T) {
+	scene := buildStudio(t)
+	crews := fullCrews()
+	r, _ := layoutRoom("engineering")
+	w := &world{built: scene, office: true, room: "engineering", player: r.at(r.Inside), elapsed: 10}
+	f := Floor{Office: true, Room: "engineering", Crews: &crews, Names: crews[slices.Index(officeRooms, "engineering")].Names}
+	cam := w.camera(1.6)
+	heads := func() map[string]math3d.Quat {
+		out := map[string]math3d.Quat{}
+		for _, m := range staffModels {
+			for n := range staffPerModel {
+				if node := scene.Objects[staffID(m, n)]; node.Visible {
+					out[staffID(m, n)] = node.FindByName("head").Local.Rot
+				}
+			}
+		}
+		return out
+	}
+	w.poseOffice(f, cam)
+	before := heads()
+	far := map[string]bool{}
+	for id := range before {
+		far[id] = scene.Objects[id].Local.Pos.Sub(cam.Pos).Len() > staffHalfRate
+	}
+	frame := func() (moved map[string]bool) {
+		w.elapsed += 1. / 60
+		w.poseOffice(f, cam)
+		after := heads()
+		moved = map[string]bool{}
+		for id, q := range after {
+			moved[id] = q != before[id]
+		}
+		before = after
+		return moved
+	}
+	first, second := frame(), frame()
+	distant, skipped := 0, 0
+	for id, isFar := range far {
+		if !isFar {
+			if !first[id] || !second[id] {
+				t.Errorf("%s, nearer than %v m, skipped a frame", id, staffHalfRate)
+			}
+			continue
+		}
+		distant++
+		if first[id] == second[id] {
+			t.Errorf("%s moved %v then %v; a distant one is reposed every other frame", id, first[id], second[id])
+		}
+		if !first[id] {
+			skipped++
+		}
+	}
+	if distant < 4 || skipped == 0 || skipped == distant {
+		t.Fatalf("%d of %d distant staff skipped the first frame; want about half", skipped, distant)
 	}
 }
 

@@ -81,13 +81,41 @@ layers:
     objects:
       - {id: office_sun, visible: false, rotX: -0.96, rotY: 1.05, light: {kind: directional, color: "#fff1dc", intensity: 1.2, shadows: true, shadow: {cascades: 2, maxDistance: 48, opacity: 0.65, softness: 1.5}}}
       - {id: office_fill, visible: false, rotX: -0.62, rotY: 2.42, light: {kind: directional, color: "#fff4e0", intensity: 0.5}}
-      - {id: office_floor, visible: false, model: models/office_floor.glb}
+      - id: office_floor
+        visible: false
+        model: models/office_floor.glb
+        children:
+          - {id: prop_floor_0, model: models/prop_lift_door_l.glb, x: -0.65, posZ: -2.35}
+          - {id: prop_floor_1, model: models/prop_lift_door.glb, x: 1.15, posZ: -2.35}
+          - {id: prop_floor_2, model: models/prop_rack.glb, x: 2.35, posZ: -1.9}
+          - {id: prop_floor_3, model: models/prop_rack.glb, x: 2.97, posZ: -1.9}
+          - {id: prop_floor_4, model: models/prop_rack.glb, x: 3.59, posZ: -1.9}
+          - {id: prop_floor_5, model: models/prop_plant.glb, x: -4.75, posZ: -2.075, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
+          - {id: prop_floor_6, model: models/prop_vending.glb, x: -4.75, posZ: -0.45, rotY: -1.5708}
+          - {id: prop_floor_7, model: models/prop_cooler.glb, x: -4.7, posZ: 1.4}
+          - {id: prop_floor_8, model: models/prop_plant.glb, x: -4.75, posZ: 2.075, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
+          - {id: prop_floor_9, model: models/prop_plant.glb, x: 4.75, posZ: -2.075, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
+          - {id: prop_floor_10, model: models/prop_cooler.glb, x: 4.7, posZ: 1.4}
+          - {id: prop_floor_11, model: models/prop_plant.glb, x: 4.75, posZ: 2.075, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
+          - {id: prop_floor_12, model: models/prop_plant.glb, x: -3.2, posZ: -2.77, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
+          - {id: prop_floor_13, model: models/prop_plant.glb, x: 3.2, posZ: -2.77, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
+          - {id: prop_floor_14, model: models/prop_plant.glb, x: 2.25, posZ: 2.775, scaleX: 0.6, scaleY: 0.6, scaleZ: 0.6}
       - id: room_product
         visible: false
         model: models/office_product.glb
         x: -7.3
         posZ: -8.6
         children:
+          - {id: prop_product_0, model: models/prop_monitor.glb, x: -0.7, "y": 0.72, posZ: -0.85, rotY: 3.1416}
+          - {id: prop_product_1, model: models/prop_chair.glb, x: -0.7, posZ: -1.3}
+          - {id: prop_product_2, model: models/prop_monitor.glb, x: 0.7, "y": 0.72, posZ: -0.85, rotY: 3.1416}
+          - {id: prop_product_3, model: models/prop_chair.glb, x: 0.7, posZ: -1.3}
+          - {id: prop_product_4, model: models/prop_monitor.glb, x: -0.7, "y": 0.72, posZ: 0.25, rotY: 6.2832}
+          - {id: prop_product_5, model: models/prop_chair.glb, x: -0.7, posZ: 0.7, rotY: 3.1416}
+          - {id: prop_product_6, model: models/prop_monitor.glb, x: 0.7, "y": 0.72, posZ: 0.25, rotY: 6.2832}
+          - {id: prop_product_7, model: models/prop_chair.glb, x: 0.7, posZ: 0.7, rotY: 3.1416}
+          - {id: prop_product_8, model: models/prop_board.glb, x: -1.2, "y": 1.5, posZ: -2.405}
+          - {id: prop_product_9, model: models/prop_plant.glb, x: 2.65, posZ: 2.11, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
           - {id: lamp_product, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
       - id: room_design
         visible: false
@@ -95,6 +123,11 @@ layers:
         x: 0
         posZ: -8.6
         children:
+          - {id: prop_design_0, model: models/prop_chair.glb, x: -0.7, posZ: -1.3}
+          - {id: prop_design_1, model: models/prop_chair.glb, x: 0.7, posZ: -1.3}
+          - {id: prop_design_2, model: models/prop_chair.glb, x: -0.7, posZ: 0.7, rotY: 3.1416}
+          - {id: prop_design_3, model: models/prop_chair.glb, x: 0.7, posZ: 0.7, rotY: 3.1416}
+          - {id: prop_design_4, model: models/prop_plant.glb, x: 2.65, posZ: 2.11, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
           - {id: lamp_design, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
       - id: room_engineering
         visible: false
@@ -102,6 +135,23 @@ layers:
         x: 7.3
         posZ: -8.6
         children:
+          - {id: prop_engineering_0, model: models/prop_monitor_dual_bare.glb, x: -0.99, "y": 0.72, posZ: -0.82, rotY: 2.8416}
+          - {id: prop_engineering_1, model: models/prop_monitor_dual.glb, x: -0.41, "y": 0.72, posZ: -0.82, rotY: 3.4416}
+          - {id: prop_engineering_2, model: models/prop_chair.glb, x: -0.7, posZ: -1.3}
+          - {id: prop_engineering_3, model: models/prop_monitor_dual_bare.glb, x: 0.41, "y": 0.72, posZ: -0.82, rotY: 2.8416}
+          - {id: prop_engineering_4, model: models/prop_monitor_dual.glb, x: 0.99, "y": 0.72, posZ: -0.82, rotY: 3.4416}
+          - {id: prop_engineering_5, model: models/prop_chair.glb, x: 0.7, posZ: -1.3}
+          - {id: prop_engineering_6, model: models/prop_monitor_dual_bare.glb, x: -0.41, "y": 0.72, posZ: 0.22, rotY: 5.9832}
+          - {id: prop_engineering_7, model: models/prop_monitor_dual.glb, x: -0.99, "y": 0.72, posZ: 0.22, rotY: 6.5832}
+          - {id: prop_engineering_8, model: models/prop_chair.glb, x: -0.7, posZ: 0.7, rotY: 3.1416}
+          - {id: prop_engineering_9, model: models/prop_monitor_dual_bare.glb, x: 0.99, "y": 0.72, posZ: 0.22, rotY: 5.9832}
+          - {id: prop_engineering_10, model: models/prop_monitor_dual.glb, x: 0.41, "y": 0.72, posZ: 0.22, rotY: 6.5832}
+          - {id: prop_engineering_11, model: models/prop_chair.glb, x: 0.7, posZ: 0.7, rotY: 3.1416}
+          - {id: prop_engineering_12, model: models/prop_rack.glb, x: 2.23, posZ: -2.1}
+          - {id: prop_engineering_13, model: models/prop_rack.glb, x: 2.67, posZ: -2.1}
+          - {id: prop_engineering_14, model: models/prop_beanbag_jade.glb, x: -2.2, posZ: 2.32}
+          - {id: prop_engineering_15, model: models/prop_beanbag_gold.glb, x: -1.3, posZ: 2.5}
+          - {id: prop_engineering_16, model: models/prop_plant.glb, x: 2.65, posZ: 2.11, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
           - {id: lamp_engineering, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
       - id: room_launch
         visible: false
@@ -109,6 +159,15 @@ layers:
         x: 6.4
         posZ: 8.6
         children:
+          - {id: prop_launch_0, model: models/prop_monitor.glb, x: -0.7, "y": 0.72, posZ: -0.85, rotY: 3.1416}
+          - {id: prop_launch_1, model: models/prop_chair.glb, x: -0.7, posZ: -1.3}
+          - {id: prop_launch_2, model: models/prop_monitor.glb, x: 0.7, "y": 0.72, posZ: -0.85, rotY: 3.1416}
+          - {id: prop_launch_3, model: models/prop_chair.glb, x: 0.7, posZ: -1.3}
+          - {id: prop_launch_4, model: models/prop_monitor.glb, x: -0.7, "y": 0.72, posZ: 0.25, rotY: 6.2832}
+          - {id: prop_launch_5, model: models/prop_chair.glb, x: -0.7, posZ: 0.7, rotY: 3.1416}
+          - {id: prop_launch_6, model: models/prop_monitor.glb, x: 0.7, "y": 0.72, posZ: 0.25, rotY: 6.2832}
+          - {id: prop_launch_7, model: models/prop_chair.glb, x: 0.7, posZ: 0.7, rotY: 3.1416}
+          - {id: prop_launch_8, model: models/prop_plant.glb, x: 2.65, posZ: 2.11, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
           - {id: lamp_launch, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
       - id: room_data
         visible: false
@@ -116,6 +175,20 @@ layers:
         x: 13.25
         posZ: 0
         children:
+          - {id: prop_data_0, model: models/prop_monitor_dual_bare.glb, x: -0.99, "y": 0.72, posZ: -0.82, rotY: 2.8416}
+          - {id: prop_data_1, model: models/prop_monitor_dual.glb, x: -0.41, "y": 0.72, posZ: -0.82, rotY: 3.4416}
+          - {id: prop_data_2, model: models/prop_chair.glb, x: -0.7, posZ: -1.3}
+          - {id: prop_data_3, model: models/prop_monitor_dual_bare.glb, x: 0.41, "y": 0.72, posZ: -0.82, rotY: 2.8416}
+          - {id: prop_data_4, model: models/prop_monitor_dual.glb, x: 0.99, "y": 0.72, posZ: -0.82, rotY: 3.4416}
+          - {id: prop_data_5, model: models/prop_chair.glb, x: 0.7, posZ: -1.3}
+          - {id: prop_data_6, model: models/prop_monitor_dual_bare.glb, x: -0.41, "y": 0.72, posZ: 0.22, rotY: 5.9832}
+          - {id: prop_data_7, model: models/prop_monitor_dual.glb, x: -0.99, "y": 0.72, posZ: 0.22, rotY: 6.5832}
+          - {id: prop_data_8, model: models/prop_chair.glb, x: -0.7, posZ: 0.7, rotY: 3.1416}
+          - {id: prop_data_9, model: models/prop_monitor_dual_bare.glb, x: 0.99, "y": 0.72, posZ: 0.22, rotY: 5.9832}
+          - {id: prop_data_10, model: models/prop_monitor_dual.glb, x: 0.41, "y": 0.72, posZ: 0.22, rotY: 6.5832}
+          - {id: prop_data_11, model: models/prop_chair.glb, x: 0.7, posZ: 0.7, rotY: 3.1416}
+          - {id: prop_data_12, model: models/prop_shelf_books.glb, x: -3.55, posZ: 2.65}
+          - {id: prop_data_13, model: models/prop_plant.glb, x: 4, posZ: 2.11, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
           - {id: lamp_data, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
       - id: room_marketing
         visible: false
@@ -123,6 +196,15 @@ layers:
         x: 14.6
         posZ: -8.6
         children:
+          - {id: prop_marketing_0, model: models/prop_monitor.glb, x: -0.7, "y": 0.72, posZ: -0.85, rotY: 3.1416}
+          - {id: prop_marketing_1, model: models/prop_chair.glb, x: -0.7, posZ: -1.3}
+          - {id: prop_marketing_2, model: models/prop_monitor.glb, x: 0.7, "y": 0.72, posZ: -0.85, rotY: 3.1416}
+          - {id: prop_marketing_3, model: models/prop_chair.glb, x: 0.7, posZ: -1.3}
+          - {id: prop_marketing_4, model: models/prop_monitor.glb, x: -0.7, "y": 0.72, posZ: 0.25, rotY: 6.2832}
+          - {id: prop_marketing_5, model: models/prop_chair.glb, x: -0.7, posZ: 0.7, rotY: 3.1416}
+          - {id: prop_marketing_6, model: models/prop_monitor.glb, x: 0.7, "y": 0.72, posZ: 0.25, rotY: 6.2832}
+          - {id: prop_marketing_7, model: models/prop_chair.glb, x: 0.7, posZ: 0.7, rotY: 3.1416}
+          - {id: prop_marketing_8, model: models/prop_plant.glb, x: 2.65, posZ: 2.11, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
           - {id: lamp_marketing, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
       - id: room_support
         visible: false
@@ -130,6 +212,16 @@ layers:
         x: 13.9
         posZ: 8.6
         children:
+          - {id: prop_support_0, model: models/prop_monitor.glb, x: -0.7, "y": 0.72, posZ: -0.85, rotY: 3.1416}
+          - {id: prop_support_1, model: models/prop_chair.glb, x: -0.7, posZ: -1.3}
+          - {id: prop_support_2, model: models/prop_monitor.glb, x: 0.7, "y": 0.72, posZ: -0.85, rotY: 3.1416}
+          - {id: prop_support_3, model: models/prop_chair.glb, x: 0.7, posZ: -1.3}
+          - {id: prop_support_4, model: models/prop_monitor.glb, x: -0.7, "y": 0.72, posZ: 0.25, rotY: 6.2832}
+          - {id: prop_support_5, model: models/prop_chair.glb, x: -0.7, posZ: 0.7, rotY: 3.1416}
+          - {id: prop_support_6, model: models/prop_monitor.glb, x: 0.7, "y": 0.72, posZ: 0.25, rotY: 6.2832}
+          - {id: prop_support_7, model: models/prop_chair.glb, x: 0.7, posZ: 0.7, rotY: 3.1416}
+          - {id: prop_support_8, model: models/prop_cooler.glb, x: -2.55, posZ: 2.4}
+          - {id: prop_support_9, model: models/prop_plant.glb, x: 2.65, posZ: 2.11, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
           - {id: lamp_support, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
       - id: room_ops
         visible: false
@@ -137,6 +229,18 @@ layers:
         x: -8.5
         posZ: 8.6
         children:
+          - {id: prop_ops_0, model: models/prop_monitor_dual_bare.glb, x: -0.99, "y": 0.72, posZ: -0.82, rotY: 2.8416}
+          - {id: prop_ops_1, model: models/prop_monitor_dual.glb, x: -0.41, "y": 0.72, posZ: -0.82, rotY: 3.4416}
+          - {id: prop_ops_2, model: models/prop_chair.glb, x: -0.7, posZ: -1.3}
+          - {id: prop_ops_3, model: models/prop_monitor_dual_bare.glb, x: 0.41, "y": 0.72, posZ: -0.82, rotY: 2.8416}
+          - {id: prop_ops_4, model: models/prop_monitor_dual.glb, x: 0.99, "y": 0.72, posZ: -0.82, rotY: 3.4416}
+          - {id: prop_ops_5, model: models/prop_chair.glb, x: 0.7, posZ: -1.3}
+          - {id: prop_ops_6, model: models/prop_monitor_dual_bare.glb, x: -0.41, "y": 0.72, posZ: 0.22, rotY: 5.9832}
+          - {id: prop_ops_7, model: models/prop_monitor_dual.glb, x: -0.99, "y": 0.72, posZ: 0.22, rotY: 6.5832}
+          - {id: prop_ops_8, model: models/prop_chair.glb, x: -0.7, posZ: 0.7, rotY: 3.1416}
+          - {id: prop_ops_9, model: models/prop_monitor_dual_bare.glb, x: 0.99, "y": 0.72, posZ: 0.22, rotY: 5.9832}
+          - {id: prop_ops_10, model: models/prop_monitor_dual.glb, x: 0.41, "y": 0.72, posZ: 0.22, rotY: 6.5832}
+          - {id: prop_ops_11, model: models/prop_chair.glb, x: 0.7, posZ: 0.7, rotY: 3.1416}
           - {id: lamp_ops, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
       - id: room_lobby
         visible: false
@@ -144,6 +248,13 @@ layers:
         x: -1.4
         posZ: 8.6
         children:
+          - {id: prop_lobby_0, model: models/prop_chair.glb, posZ: -1.3}
+          - {id: prop_lobby_1, model: models/prop_monitor_lobby.glb, x: -0.45, "y": 1.05, posZ: 0.62, rotY: 2.9114}
+          - {id: prop_lobby_2, model: models/prop_lift_door_l.glb, x: -2.3, posZ: -2.395}
+          - {id: prop_lobby_3, model: models/prop_lift_door.glb, x: 2.3, posZ: -2.395}
+          - {id: prop_lobby_4, model: models/prop_sofa.glb, x: -2, posZ: 1.4, rotY: 1.5708}
+          - {id: prop_lobby_5, model: models/prop_plant.glb, x: 2.55, posZ: 1.95}
+          - {id: prop_lobby_6, model: models/prop_plant.glb, x: -2.55, posZ: -0.5}
           - {id: lamp_lobby, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
           - {id: wall_lobby, x: 0, posZ: -2.5, occluder: {mode: box, center: [0, 1.2, 0], size: [6.6, 2.4, 0.15]}}
       - id: room_security
@@ -152,6 +263,14 @@ layers:
         x: -14.6
         posZ: 8.6
         children:
+          - {id: prop_security_0, model: models/prop_monitor.glb, x: -0.7, "y": 0.72, posZ: -0.85, rotY: 3.1416}
+          - {id: prop_security_1, model: models/prop_chair.glb, x: -0.7, posZ: -1.3}
+          - {id: prop_security_2, model: models/prop_monitor.glb, x: 0.7, "y": 0.72, posZ: -0.85, rotY: 3.1416}
+          - {id: prop_security_3, model: models/prop_chair.glb, x: 0.7, posZ: -1.3}
+          - {id: prop_security_4, model: models/prop_monitor.glb, x: -0.7, "y": 0.72, posZ: 0.25, rotY: 6.2832}
+          - {id: prop_security_5, model: models/prop_chair.glb, x: -0.7, posZ: 0.7, rotY: 3.1416}
+          - {id: prop_security_6, model: models/prop_monitor.glb, x: 0.7, "y": 0.72, posZ: 0.25, rotY: 6.2832}
+          - {id: prop_security_7, model: models/prop_chair.glb, x: 0.7, posZ: 0.7, rotY: 3.1416}
           - {id: lamp_security, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
           - {id: wall_security, x: 0, posZ: -2.5, occluder: {mode: box, center: [0, 1.2, 0], size: [4.6, 2.4, 0.15]}}
       - id: room_meeting
@@ -160,6 +279,13 @@ layers:
         x: -13.25
         posZ: 0
         children:
+          - {id: prop_meeting_0, model: models/prop_round_table.glb, posZ: -0.6}
+          - {id: prop_meeting_1, model: models/prop_chair.glb, posZ: -2.1}
+          - {id: prop_meeting_2, model: models/prop_chair.glb, x: -1.299, posZ: -1.35, rotY: 1.0472}
+          - {id: prop_meeting_3, model: models/prop_chair.glb, x: 1.299, posZ: -1.35, rotY: -1.0472}
+          - {id: prop_meeting_4, model: models/prop_chair.glb, x: -1.299, posZ: 0.15, rotY: 2.0944}
+          - {id: prop_meeting_5, model: models/prop_chair.glb, x: 1.299, posZ: 0.15, rotY: -2.0944}
+          - {id: prop_meeting_6, model: models/prop_plant.glb, x: 4, posZ: 2.11, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
           - {id: lamp_meeting, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
           - {id: wall_meeting, x: 0, posZ: -2.5, occluder: {mode: box, center: [0, 1.2, 0], size: [8.7, 2.4, 0.15]}}
       - id: room_lounge
@@ -168,75 +294,82 @@ layers:
         x: -14.6
         posZ: -8.6
         children:
+          - {id: prop_lounge_0, model: models/prop_sofa_long.glb, x: -1.6, posZ: -0.55, rotY: 1.5708}
+          - {id: prop_lounge_1, model: models/prop_sofa_long.glb, x: 1.6, posZ: -0.55, rotY: -1.5708}
+          - {id: prop_lounge_2, model: models/prop_plant.glb, x: -2.55, posZ: -2.1}
+          - {id: prop_lounge_3, model: models/prop_plant.glb, x: 2.55, posZ: -2.1}
+          - {id: prop_lounge_4, model: models/prop_arcade.glb, x: -1.9, posZ: 1.95, rotY: 0.7854}
+          - {id: prop_lounge_5, model: models/prop_beanbag_rose.glb, x: -1.2, posZ: 2.12}
+          - {id: prop_lounge_6, model: models/prop_plant.glb, x: 2.65, posZ: 2.11, scaleX: 0.95, scaleY: 0.95, scaleZ: 0.95}
           - {id: lamp_lounge, x: 0, "y": 2.6, posZ: -0.3, light: {kind: point, color: "#ffe2b8", intensity: 1.2, range: 6}}
   - name: staff
     objects:
-      - {id: staff_mira_0, visible: false, model: models/mira.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_mira_1, visible: false, model: models/mira.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_mira_2, visible: false, model: models/mira.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_mira_3, visible: false, model: models/mira.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_mira_4, visible: false, model: models/mira.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_mira_5, visible: false, model: models/mira.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_mira_6, visible: false, model: models/mira.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_mira_7, visible: false, model: models/mira.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_mira_8, visible: false, model: models/mira.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_mira_9, visible: false, model: models/mira.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_mira_10, visible: false, model: models/mira.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_ken_0, visible: false, model: models/ken.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_ken_1, visible: false, model: models/ken.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_ken_2, visible: false, model: models/ken.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_ken_3, visible: false, model: models/ken.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_ken_4, visible: false, model: models/ken.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_ken_5, visible: false, model: models/ken.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_ken_6, visible: false, model: models/ken.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_ken_7, visible: false, model: models/ken.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_ken_8, visible: false, model: models/ken.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_ken_9, visible: false, model: models/ken.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_ken_10, visible: false, model: models/ken.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_luna_0, visible: false, model: models/luna.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_luna_1, visible: false, model: models/luna.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_luna_2, visible: false, model: models/luna.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_luna_3, visible: false, model: models/luna.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_luna_4, visible: false, model: models/luna.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_luna_5, visible: false, model: models/luna.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_luna_6, visible: false, model: models/luna.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_luna_7, visible: false, model: models/luna.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_luna_8, visible: false, model: models/luna.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_luna_9, visible: false, model: models/luna.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_luna_10, visible: false, model: models/luna.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_scout_0, visible: false, model: models/scout.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_scout_1, visible: false, model: models/scout.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_scout_2, visible: false, model: models/scout.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_scout_3, visible: false, model: models/scout.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_scout_4, visible: false, model: models/scout.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_scout_5, visible: false, model: models/scout.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_scout_6, visible: false, model: models/scout.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_scout_7, visible: false, model: models/scout.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_scout_8, visible: false, model: models/scout.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_scout_9, visible: false, model: models/scout.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_scout_10, visible: false, model: models/scout.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_pilot_0, visible: false, model: models/pilot.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_pilot_1, visible: false, model: models/pilot.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_pilot_2, visible: false, model: models/pilot.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_pilot_3, visible: false, model: models/pilot.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_pilot_4, visible: false, model: models/pilot.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_pilot_5, visible: false, model: models/pilot.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_pilot_6, visible: false, model: models/pilot.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_pilot_7, visible: false, model: models/pilot.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_pilot_8, visible: false, model: models/pilot.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_pilot_9, visible: false, model: models/pilot.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_pilot_10, visible: false, model: models/pilot.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_maker_0, visible: false, model: models/maker.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_maker_1, visible: false, model: models/maker.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_maker_2, visible: false, model: models/maker.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_maker_3, visible: false, model: models/maker.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_maker_4, visible: false, model: models/maker.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_maker_5, visible: false, model: models/maker.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_maker_6, visible: false, model: models/maker.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_maker_7, visible: false, model: models/maker.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_maker_8, visible: false, model: models/maker.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_maker_9, visible: false, model: models/maker.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
-      - {id: staff_maker_10, visible: false, model: models/maker.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_mira_0, visible: false, model: models/mira_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_mira_1, visible: false, model: models/mira_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_mira_2, visible: false, model: models/mira_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_mira_3, visible: false, model: models/mira_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_mira_4, visible: false, model: models/mira_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_mira_5, visible: false, model: models/mira_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_mira_6, visible: false, model: models/mira_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_mira_7, visible: false, model: models/mira_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_mira_8, visible: false, model: models/mira_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_mira_9, visible: false, model: models/mira_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_mira_10, visible: false, model: models/mira_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_ken_0, visible: false, model: models/ken_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_ken_1, visible: false, model: models/ken_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_ken_2, visible: false, model: models/ken_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_ken_3, visible: false, model: models/ken_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_ken_4, visible: false, model: models/ken_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_ken_5, visible: false, model: models/ken_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_ken_6, visible: false, model: models/ken_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_ken_7, visible: false, model: models/ken_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_ken_8, visible: false, model: models/ken_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_ken_9, visible: false, model: models/ken_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_ken_10, visible: false, model: models/ken_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_luna_0, visible: false, model: models/luna_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_luna_1, visible: false, model: models/luna_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_luna_2, visible: false, model: models/luna_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_luna_3, visible: false, model: models/luna_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_luna_4, visible: false, model: models/luna_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_luna_5, visible: false, model: models/luna_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_luna_6, visible: false, model: models/luna_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_luna_7, visible: false, model: models/luna_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_luna_8, visible: false, model: models/luna_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_luna_9, visible: false, model: models/luna_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_luna_10, visible: false, model: models/luna_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_scout_0, visible: false, model: models/scout_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_scout_1, visible: false, model: models/scout_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_scout_2, visible: false, model: models/scout_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_scout_3, visible: false, model: models/scout_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_scout_4, visible: false, model: models/scout_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_scout_5, visible: false, model: models/scout_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_scout_6, visible: false, model: models/scout_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_scout_7, visible: false, model: models/scout_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_scout_8, visible: false, model: models/scout_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_scout_9, visible: false, model: models/scout_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_scout_10, visible: false, model: models/scout_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_pilot_0, visible: false, model: models/pilot_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_pilot_1, visible: false, model: models/pilot_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_pilot_2, visible: false, model: models/pilot_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_pilot_3, visible: false, model: models/pilot_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_pilot_4, visible: false, model: models/pilot_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_pilot_5, visible: false, model: models/pilot_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_pilot_6, visible: false, model: models/pilot_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_pilot_7, visible: false, model: models/pilot_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_pilot_8, visible: false, model: models/pilot_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_pilot_9, visible: false, model: models/pilot_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_pilot_10, visible: false, model: models/pilot_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_maker_0, visible: false, model: models/maker_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_maker_1, visible: false, model: models/maker_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_maker_2, visible: false, model: models/maker_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_maker_3, visible: false, model: models/maker_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_maker_4, visible: false, model: models/maker_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_maker_5, visible: false, model: models/maker_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_maker_6, visible: false, model: models/maker_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_maker_7, visible: false, model: models/maker_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_maker_8, visible: false, model: models/maker_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_maker_9, visible: false, model: models/maker_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
+      - {id: staff_maker_10, visible: false, model: models/maker_staff.glb, castShadow: "off", visibilityRange: {end: 90, endMargin: 3}}
       - {id: shade5, visible: false, model: models/shadow.glb}
       - {id: shade6, visible: false, model: models/shadow.glb}
       - {id: shade7, visible: false, model: models/shadow.glb}

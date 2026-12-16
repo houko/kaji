@@ -194,6 +194,12 @@ type staffSlot struct{ crew, seat, model, n int }
 // staffLimit is how many staff instances may show at once. Every zoom step shows a full floor (eleven rooms of at most four outside the current room): measured at the farthest step with every room busy the frame stays near 650 draw calls, far inside the 3000 budget, and the overview must show people in every occupied room.
 const staffLimit = 44
 
+// staffHalfRate is the distance from the camera past which a staff member is reposed only every other frame, half of them on each, so the CPU skins about half the distant staff per frame: the engine skips skinning a figure whose joints did not move (game scenemodel renderer_skin.go poseSkinnedMesh). From that far a pose a frame old does not show; the widest zoom puts every staff member past it.
+const staffHalfRate = 15
+
+// staffBound is the radius of a sphere about a staff member's waist that holds the whole figure and its blob shadow in any pose, cape and raised arms included.
+const staffBound = 1.3
+
 // allocateStaff hands the staff pool to the people outside the current room: rooms that need the CEO first, then rooms building, then the rooms nearest the player. A seat whose model has no free instance left, or that comes after the limit, is not drawn; the room's sign still counts it.
 func allocateStaff(crews []Crew, current string, player vec, limit int) []staffSlot {
 	type candidate struct {
@@ -789,11 +795,14 @@ type crowd struct {
 	shades  [len(staffModels)][staffPerModel]string
 	// castShades are the outlined cast's seat shadows, shade1..shade4; shade0 is the CEO's.
 	castShades [4]string
+	// tick counts office frames, and posed is the seat each staff instance was last posed for, so a distant one may keep last frame's pose (staffHalfRate); an instance that was hidden or moved to another seat is never in it.
+	tick  int
+	posed map[*scene3d.Node]staffSlot
 }
 
 func (w *world) crowdState() *crowd {
 	if w.crowd == nil {
-		c := &crowd{rigs: map[*scene3d.Node]*rig{}, errands: map[string]*errand{}, breaks: map[string]*[4]errand{}, spots: map[string][4]crewSpot{}, last: w.elapsed}
+		c := &crowd{rigs: map[*scene3d.Node]*rig{}, posed: map[*scene3d.Node]staffSlot{}, errands: map[string]*errand{}, breaks: map[string]*[4]errand{}, spots: map[string][4]crewSpot{}, last: w.elapsed}
 		for n := range c.castShades {
 			c.castShades[n] = fmt.Sprint("shade", n+1)
 		}
@@ -852,6 +861,12 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 		return
 	}
 	c := w.crowdState()
+	if w.elapsed-c.last > .1 {
+		// The office was not posed for a while (campus, or a stall): every staff instance takes its pose afresh.
+		for node := range c.posed {
+			delete(c.posed, node)
+		}
+	}
 	dt := math3d.Clamp(w.elapsed-c.last, 0, .1)
 	c.last = w.elapsed
 	t := w.elapsed
@@ -969,6 +984,12 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 	if !f.Portrait && w.closeup <= .76 {
 		slots = allocateStaff(crews, f.Room, w.player, staffLimit)
 	}
+	// The engine skins every visible skinned model on the CPU each frame before it culls (game scenemodel renderer_skin.go poseSkinnedParts), so staff outside the view are hidden here instead of being left to the renderer's culling. Staff cast no shadow, so nothing on screen changes.
+	var view math3d.Frustum
+	if cam != nil {
+		view = cam.Frustum()
+	}
+	c.tick++
 	var taken [len(staffModels)][staffPerModel]int
 	for i, s := range slots {
 		taken[s.model][s.n] = i + 1
@@ -985,9 +1006,22 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 				shade.SetVisible(i >= 0)
 			}
 			if i < 0 {
+				delete(c.posed, node)
 				continue
 			}
 			st := c.poses[slots[i].crew][slots[i].seat]
+			if cam != nil && !view.IntersectsSphere(math3d.Sphere{Center: st.pos.Add(vec{Y: .95}), Radius: staffBound}) {
+				node.SetVisible(false)
+				if shade != nil {
+					shade.SetVisible(false)
+				}
+				delete(c.posed, node)
+				continue
+			}
+			if last, ok := c.posed[node]; ok && last == slots[i] && cam != nil && (c.tick+k*staffPerModel+n)%2 == 1 && st.pos.Sub(cam.Pos).Len() > staffHalfRate {
+				continue
+			}
+			c.posed[node] = slots[i]
 			c.rig(node).apply(st)
 			if shade != nil {
 				shade.SetPosition(vec{X: st.pos.X, Y: .02, Z: st.pos.Z})
