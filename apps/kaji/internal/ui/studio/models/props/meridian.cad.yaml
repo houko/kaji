@@ -1,6 +1,7 @@
-# Engineering workstation in metres. The sitter faces +Z and the seat centre is 0.65 m behind the desk.
+# Office workstation in metres. The sitter faces +Z and the seat centre is 0.65 m behind the desk.
 version: 1
 name: meridian
+params: {width: 1.56}
 materials:
   coffee: {color: '#452718'}
   oak: {color: '#e3bc8b'}
@@ -15,10 +16,10 @@ materials:
   paper: {color: '#fffbee'}
   screen: {color: '#9fe8ff', emissive: '#6fa2b2'}
 parts:
-  - {name: worktop, material: oak, primitive: box, size: [1.56,0.035,0.69], move: [0,0.7025,0], ops: [{op: bevel, edges: vertical, width: 0.038, segments: 3}]}
-  - {name: tray, material: chalk, primitive: box, size: [1.225,0.064,0.105], move: [0,0.653,0.115]}
+  - {name: worktop, material: oak, primitive: box, size: [width,0.035,0.69], move: [0,0.7025,0], ops: [{op: bevel, edges: vertical, width: 0.038, segments: 3}]}
+  - {name: tray, material: chalk, primitive: box, size: [width - 0.335,0.064,0.105], move: [0,0.653,0.115]}
   - name: legs
-    pattern: {kind: points, points: [[-0.65,0,0],[0.65,0,0]]}
+    pattern: {kind: points, points: [[0.13 - width/2,0,0],[width/2 - 0.13,0,0]]}
     parts:
       - {name: base, material: chalk, primitive: box, size: [0.088,0.042,0.616], move: [0,0.029,0], ops: [{op: bevel, edges: vertical, width: 0.031, segments: 2}]}
       - {name: glide, material: graphite, primitive: box, size: [0.06,0.008,0.056], move: [0,0.004,0], pattern: {kind: points, points: [[0,0,-0.25],[0,0,0.25]]}}

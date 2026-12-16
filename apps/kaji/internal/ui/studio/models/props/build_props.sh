@@ -14,10 +14,12 @@ cad() {
 cad chair.cad.yaml chair.glb
 cad desk.cad.yaml desk.glb
 cad meridian.cad.yaml meridian.glb
+cad meridian.cad.yaml meridian_short.glb -param width=1.44
+cad round_top.cad.yaml round_top.glb
 cad monitor.cad.yaml monitor.glb
-# desk_station(kind="dual"): two 0.52 x 0.32 screens; build.py drops the strip from the left one.
+# Alternate standalone 0.52 x 0.32 display.
 cad monitor.cad.yaml monitor_dual.glb -param w=0.52 -param h=0.32
-# desk_station(kind="tablet"): leaned back 0.5 rad on a 0.06 post.
+# Angled display on a 0.06 m post.
 cad monitor.cad.yaml monitor_tablet.glb -param post=0.06 -param tilt=-0.5
 # The lobby reception screen.
 cad monitor.cad.yaml monitor_lobby.glb -param w=0.4 -param h=0.26 -param post=0.05

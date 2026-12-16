@@ -324,31 +324,68 @@ func TestOfficeSceneGlow(t *testing.T) {
 	}
 }
 
-func TestEngineeringWorktopAndChairTextures(t *testing.T) {
+func TestOfficeWorkstationFinishes(t *testing.T) {
 	_, scene := officeSceneFixture(t)
-	count := map[string]int{"oak": 0, "weave": 0}
-	shared := make(map[string]*scenemodel.Texture)
+	for _, room := range layout.Rooms {
+		if room.Kind != "desk" {
+			continue
+		}
+		var tops, chairs [4]int
+		shared := make(map[string]*scenemodel.Texture)
+		officeParts(scene, func(d *scenemodel.Drawable, part int, material string) {
+			if d.Object != "room_"+room.ID || (material != "oak" && material != "weave") {
+				return
+			}
+			at := d.Node.WorldMatrix().TransformPoint(vec{})
+			texture := d.Parts[part].Material.BaseColorTexture
+			if texture == nil {
+				t.Errorf("%s: missing %s texture", room.ID, material)
+			}
+			if first := shared[material]; first != nil && first != texture {
+				t.Errorf("%s: duplicated %s texture", room.ID, material)
+			}
+			shared[material] = texture
+			for i, seat := range room.Seats {
+				p := frame{yaw: -seat.Yaw}.turn(at.Sub(room.at(seat.Pos)))
+				if absf(p.X) > 0.01 {
+					continue
+				}
+				if material == "oak" && absf(p.Z-.65) < .01 && absf(p.Y-.7025) < .01 {
+					tops[i]++
+				}
+				if material == "weave" && absf(p.Z+.242) < .01 && absf(p.Y-.721) < .01 {
+					chairs[i]++
+				}
+			}
+		})
+		if shared["oak"] == shared["weave"] || tops != [4]int{1, 1, 1, 1} || chairs != [4]int{1, 1, 1, 1} {
+			t.Errorf("%s: misaligned or missing desk/seat finishes, tops %v, chairs %v", room.ID, tops, chairs)
+		}
+	}
+}
+
+func TestOfficeSharedFurniture(t *testing.T) {
+	_, scene := officeSceneFixture(t)
+	chairs := map[string]int{"room_lobby": 1, "room_meeting": 5, "office_floor": 1}
+	oak := map[string]bool{"room_lobby": false, "room_meeting": false, "room_lounge": false, "office_floor": false}
 	officeParts(scene, func(d *scenemodel.Drawable, part int, material string) {
-		if _, ok := count[material]; !ok || d.Object != "room_engineering" {
+		if _, check := oak[d.Object]; !check || d.Parts[part].Material.BaseColorTexture == nil {
 			return
 		}
-		texture := d.Parts[part].Material.BaseColorTexture
-		if texture == nil {
-			t.Errorf("engineering %s lost its base colour map", material)
+		if material == "oak" {
+			oak[d.Object] = true
+		} else if material == "weave" {
+			chairs[d.Object]--
 		}
-		if first := shared[material]; first != nil && first != texture {
-			t.Errorf("%s texture was duplicated across seats", material)
-		}
-		shared[material] = texture
-		count[material]++
 	})
-	if shared["oak"] == shared["weave"] {
-		t.Error("table and backrest share the same finish")
-	}
-	for material, n := range count {
-		if n != 4 {
-			t.Errorf("got %d %s surfaces, want one per workstation", n, material)
+	for id, hasOak := range oak {
+		if !hasOak || chairs[id] != 0 {
+			t.Errorf("%s: oak %t, missing chairs %d", id, hasOak, chairs[id])
 		}
+	}
+	lobby, _ := layoutRoom("lobby")
+	if gap := lobby.Obstacles[0].Min[1] - lobby.Seats[0].Pos[1]; gap < .29 || gap > .38 {
+		t.Errorf("receptionist is %.2f m from the work surface", gap)
 	}
 }
 

@@ -152,14 +152,14 @@ def _lounge_seats():
 
 
 def _lobby_seats():
-    seats = [{"pos": [0, -1.3], "yaw": 0, "kind": "stool", "approach": [0, 1.25], "approachYaw": math.pi}]
+    seats = [{"pos": [0, -0.78], "yaw": 0, "kind": "chair", "approach": [0, 1.25], "approachYaw": math.pi}]
     # The waiting sofa by the door seats three, facing +X.
     for z in (0.8, 1.4, 2.0):
         seats.append({"pos": [-1.75, z], "yaw": math.pi / 2, "kind": "sofa", "approach": [-1.05, z], "approachYaw": -math.pi / 2})
     obstacles = [
-        # Curved desk: 9 segments of radius 1.4 around (0, -0.6), as its bounding box.
+        # Visitor counter, low work surface and operator chair.
         _rect(-1.5, -0.45, 1.5, 0.9),
-        _rect(-0.35, -1.65, 0.35, -0.95),
+        _rect(-0.35, -1.105, 0.35, -0.45),
         _rect(-2.4, 0.5, -1.6, 2.3),
         _rect(2.3, 1.7, 2.8, 2.2),
         _rect(-2.8, -0.75, -2.3, -0.25),
@@ -851,39 +851,61 @@ def _open_back_parts(hw):
     box("steel", -hw, 2.32, -2.535, hw, 2.36, -2.465)
 
 
-def desk_station(x, z, yaw, kind, width, depth):
-    # Desk centre at (x, z). The seated user is on local -Z facing +Z; the desk's modesty panel on +Z faces the camera and hides the sitter's legs. A monitor (props/monitor.cad.yaml) stands with its base on the 0.72 desk top and its screen toward the sitter, so its status strip on the back faces the camera.
-    g = group(x, 0, z, ry=yaw)
-    # Opposing centres are 0.70 m apart. A 0.69 m top leaves a seam below the divider.
-    _place("desk", 0, 0, 0, scale=(width / 1.2, 1, depth / 0.7), parent=g)
-    if kind == "dual":
-        # Two wide screens angled in; only the right one carries a status strip.
-        _place("monitor_dual_bare", -0.344, 0.72, 0.035, scale=1.22, ry=math.pi - 0.26, parent=g, source="monitor_dual", drop=("strip",))
-        _place("monitor_dual", 0.344, 0.72, 0.035, scale=1.22, ry=math.pi + 0.26, parent=g)
-    elif kind == "tablet":
-        # Leaned back 0.5 rad on a 0.06 post.
-        _place("monitor_tablet", 0, 0.72, 0.012, scale=1.28, ry=math.pi, parent=g)
+def _display(g, rid, seat):
+    # Keep the display anchored to the same VESA bracket as the engineering monitor.
+    dual = rid in {"ops", "data"}
+    w = 0.662 if dual else 0.8
+    if not dual:
+        part("graphite", -0.038, 1.025, 0.278, 0.27, 0.045, 0.033, parent=g)
+    part("graphite", 0.066, 1.025, 0.166, w, 0.402, 0.039, parent=g, bevel=0.009)
+    face = group(0.066, 1.025, 0.145, parent=g)
+    part("screenoff", 0, 0, 0, w - 0.026, 0.372, 0.004, parent=face)
+
+    def panel(color, x, y, width, height):
+        part(color, x, y, -0.004, width, height, 0.003, parent=face)
+
+    panel("slate", 0, 0.151, w - 0.074, 0.02)
+    if rid in {"data", "ops"}:
+        for k in range(7):
+            height = 0.06 + 0.031 * ((k * 5 + seat) % 7)
+            panel("tint" if rid == "data" else "mint", 0.202 - k * 0.067, -0.127 + height / 2, 0.043, height)
+    elif rid in {"design", "marketing"}:
+        panel("snow", 0.09, -0.011, 0.408, 0.256)
+        for k, color in enumerate(("coral", "sage", "tint", "sand")):
+            panel(color, -0.208, 0.087 - k * 0.064, 0.099, 0.049)
+        part(("moss", "coral", "steel", "sage")[seat], 0.136, -0.015, -0.008, 0.168, 0.163, 0.004, parent=face)
+        part("sand", 0.014, -0.047, -0.011, 0.132, 0.095, 0.003, parent=face)
+    elif rid == "product":
+        for col, color in enumerate(("tint", "coral", "mint")):
+            for row in range(1 + (col + seat) % 3):
+                panel(color, 0.216 - col * 0.216, 0.067 - row * 0.082, 0.18, 0.06)
+    elif rid == "support":
+        for k in range(4):
+            panel("tint" if k % 2 else "fabric", 0.115 if k % 2 else -0.115, 0.089 - k * 0.068, 0.36 - k * 0.036, 0.046)
     else:
-        _place("monitor", 0, 0.72, 0.055, scale=1.43, ry=math.pi, parent=g)
-    # Give the hands a clear work surface in front of the monitors.
-    part("ink", 0, 0.735, -0.252, 0.48, 0.029, 0.154, parent=g)
-    for zkey in (-0.292, -0.252, -0.212):
-        part("shade", 0, 0.752, zkey, 0.436, 0.006, 0.022, parent=g)
-    part("steel", -0.422, 0.725, -0.216, 0.25, 0.009, 0.27, parent=g)
-    oval("cloud", -0.404, 0.751, -0.233, 0.073, 0.048, 0.111, parent=g)
-    part("cloud", 0.505, 0.73, -0.21, 0.196, 0.016, 0.256, ry=0.18, parent=g)
-    if kind == "headset":
-        part("ink", -0.42, 0.79, 0.05, 0.03, 0.14, 0.03, parent=g)
-        part("ink", -0.42, 0.87, 0.05, 0.24, 0.03, 0.04, parent=g)
-        for s in (-1, 1):
-            oval("ink", -0.42 + s * 0.11, 0.81, 0.05, 0.06, 0.1, 0.08, parent=g)
-    else:
-        part("snow", 0.65, 0.789, -0.039, 0.103, 0.138, 0.103, "cylinder", parent=g)
+        for k in range(4):
+            panel("mint" if k != seat else "apricot", 0.286, 0.08 - k * 0.067, 0.031, 0.031)
+            panel("shade", 0.055 - k * 0.031, 0.08 - k * 0.067, 0.337 + k * 0.062, 0.015)
+
+
+def _headset(g):
+    # A padded headset hangs on the free side opposite the mouse.
+    stand = group(-0.554, 0.72, 0.115, ry=0.23, parent=g)
+    part("graphite", 0, 0.008, 0, 0.166, 0.016, 0.113, parent=stand)
+    part("graphite", 0, 0.142, 0.022, 0.016, 0.258, 0.018, parent=stand)
+    part("felt", 0, 0.269, 0, 0.084, 0.018, 0.099, parent=stand)
+    for k in range(9):
+        a = math.pi * (k - 4) / 9
+        part("graphite", 0.097 * math.sin(a), 0.183 + 0.097 * math.cos(a), -0.026, 0.037, 0.016, 0.035, rz=-a, parent=stand)
+    for side in (-1, 1):
+        part("graphite", side * 0.098, 0.15, -0.026, 0.017, 0.076, 0.027, parent=stand)
+        oval("felt", side * 0.091, 0.114, -0.026, 0.061, 0.114, 0.086, parent=stand)
+        oval("graphite", side * 0.107, 0.114, -0.026, 0.04, 0.105, 0.084, parent=stand)
 
 
 def chair(x, z, yaw=0):
-    # Seat top at 0.45 facing local +Z; the back rises only 0.30 above the seat so a cape clears it (props/chair.cad.yaml).
-    _place("chair", x, 0, z, ry=yaw)
+    # Compensate for the task chair's offset from the workstation pivot.
+    _place("task_chair", x + 0.65 * math.sin(yaw), 0, z + 0.65 * math.cos(yaw), ry=yaw, source="meridian", only="chair")
 
 
 def rack(x, z, units=3, yaw=0):
@@ -892,24 +914,51 @@ def rack(x, z, units=3, yaw=0):
 
 
 def sofa(x, z, yaw, length=1.8):
-    # Seat faces local +Z with its cushion top at 0.45; the front lip rises to 0.55 to screen the sitter's thighs. 1.8 or 2.2 long (props/sofa.cad.yaml).
+    # Seat faces local +Z with its cushion top at 0.45; the low front seam sits below the cushion. 1.8 or 2.2 long (props/sofa.cad.yaml).
     _place({1.8: "sofa", 2.2: "sofa_long"}[length], x, 0, z, ry=yaw)
 
 
-def round_table(x, z, r):
-    part("bark", x, 0.695, z, 2 * r, 0.05, 2 * r, "cylinder")
-    part("brass", x, 0.68, z, 2 * r + 0.04, 0.02, 2 * r + 0.04, "cylinder")
-    part("steel", x, 0.335, z, 0.2, 0.65, 0.2, "cylinder")
-    part("steel", x, 0.02, z, 0.8, 0.04, 0.8, "cylinder")
+def oak_top(x, y, z, width, depth, parent=None):
+    # Resize only the slab, never the equipment or seat. y is the finished surface.
+    _place("oak_slab", x, y - 0.72, z, scale=(width / 1.56, 1, depth / 0.69), parent=parent, source="meridian", only="worktop")
 
 
-def counter_arc(x, z, r, segments=9, sweep=0.35):
-    # The old reception desk's arc, bowed toward +Z around (x, z) and spanning +-sweep*pi; its top is at 1.05.
-    for k in range(segments):
-        a = math.pi * sweep * (2 * k / (segments - 1) - 1)
-        px, pz = x + r * math.sin(a), z + r * math.cos(a)
-        part("bark", px, 0.5, pz, 0.44, 1.0, 0.2, ry=a)
-        part("brass", px, 1.025, pz, 0.48, 0.05, 0.24, ry=a)
+def round_table(x, z, r, height=0.72):
+    _place("round_top", x, height - 0.022, z, scale=(r, 1, r))
+    post = min(0.204, r * 0.28)
+    part("graphite", x, (height - 0.044) / 2, z, post, height - 0.044, post, "cylinder")
+    part("graphite", x, 0.015, z, r * 0.95, 0.03, r * 0.95, "cylinder")
+
+
+def _work_surface(x, z, y, width, depth):
+    oak_top(x, y, z, width, depth)
+    part("felt", x, y + 0.004, z - 0.11, 1.04, 0.008, 0.39)
+    part("graphite", x, y + 0.021, z - 0.16, 0.504, 0.026, 0.154)
+    for i in range(4):
+        part("stone", x, y + 0.037, z - 0.208 + i * 0.032, 0.466, 0.006, 0.023)
+    oval("snow", x - 0.383, y + 0.029, z - 0.16, 0.076, 0.046, 0.115)
+    _place("monitor_lobby", x + 0.04, y, z + 0.18, ry=math.pi)
+
+
+def _reception_counter():
+    # Two levels keep the seated operator's keyboard low and the guest check-in shelf accessible.
+    _work_surface(0, -0.105, 0.72, 2.87, 0.69)
+    for s in (-1, 1):
+        part("stone", 1.145 * s, 0.356, -0.054, 0.49, 0.656, 0.599)
+    part("graphite", 0, 0.065, 0.483, 2.72, 0.13, 0.6)
+    part("stone", 0, 0.532, 0.488, 2.88, 0.869, 0.671, bevel=0.058)
+    part("felt", 0, 0.525, 0.829, 1.39, 0.7, 0.016)
+    logo_letters(0, 0.535, 0.857, 0.236, "snow")
+    for side in (-1, 1):
+        for i in range(7):
+            part("sand", side * (0.764 + i * 0.093), 0.527, 0.835, 0.064, 0.79, 0.036)
+    oak_top(0, 1.0, 0.526, 2.98, 0.746)
+    _place("plant", -1.136, 1.0, 0.573, scale=0.35)
+    part("graphite", 0.762, 1.013, 0.578, 0.345, 0.026, 0.252, ry=0.15)
+    part("tint", 0.762, 1.028, 0.578, 0.306, 0.005, 0.21, ry=0.15)
+    part("graphite", 0.322, 1.018, 0.596, 0.196, 0.036, 0.196, "cylinder")
+    oval("stone", 0.322, 1.039, 0.596, 0.156, 0.137, 0.156)
+    part("graphite", 0.322, 1.112, 0.596, 0.052, 0.026, 0.052, "cylinder")
 
 
 def _stroke(color, x0, y0, x1, y1, z, width=0.08, depth=0.03):
@@ -1085,18 +1134,6 @@ def shield(x, y, z):
     part("gold", x, y, z + 0.045, 0.07, 0.4, 0.01)
 
 
-_DESK_KIND = {
-    "product": "single",
-    "design": "tablet",
-    "launch": "single",
-    "data": "dual",
-    "marketing": "single",
-    "support": "headset",
-    "ops": "dual",
-    "security": "single",
-}
-
-
 def _theme(rid, hw):
     # The department's wall board sits behind the lead's presenting spot (x -2.6..0.2); corner props and secondary wall pieces fill the right half, following the zone's back-right corner. A glass office, 4.6 m wide, hangs a narrower board and keeps one piece beside it.
     corner = (hw - 0.55, -2.09)
@@ -1154,17 +1191,43 @@ def _theme_floor(rid, corner):
         cabinet(corner[0])
 
 
-def _engineering_station(x, z, yaw, seat):
-    # Keep the hand targets, light and chair shared. Personal effects sit outside the keyboard mat.
-    _place("meridian", x, 0, z, ry=yaw, drop=("notes", "coffee"))
+# Prop variants are packed once. The room uses instances of the same tabletop, chair and accessories.
+def desk_station(x, z, yaw, rid, seat, width):
+    source = "meridian_short" if width < 1.5 else "meridian"
+    omit = ("notes", "coffee")
+    if rid != "engineering":
+        omit += ("editor",)
+        if rid not in {"data", "ops"}:
+            omit += ("terminal", "pivot", "power", "clip", "bridge")
+    _place(rid + "_desk", x, 0, z, ry=yaw, source=source, drop=omit)
     g = group(x, 0, z, ry=yaw)
-    if seat in (0, 1):
+    if rid != "engineering":
+        _display(g, rid, seat)
+    if rid == "support":
+        _headset(g)
+    if rid == "design":
+        for i, color in enumerate(("sand", "coral", "sage", "steel")):
+            part(color, -0.558, 0.725 + i * 0.006, 0.06 + i * 0.03, 0.157, 0.009, 0.089, ry=0.13 * i, parent=g)
+    if rid == "security":
+        part("graphite", -0.55, 0.741, 0.081, 0.177, 0.042, 0.125, parent=g)
+        part("mint", -0.55, 0.765, 0.049, 0.121, 0.007, 0.013, parent=g)
+    if rid in {"product", "launch", "marketing"}:
+        # A compact phone on a leaning dock.
+        part("graphite", -0.52, 0.729, 0.063, 0.127, 0.018, 0.104, parent=g)
+        part("graphite", -0.52, 0.819, 0.053, 0.099, 0.186, 0.019, rx=0.27, parent=g)
+        part("tint" if seat % 2 else "sage", -0.52, 0.821, 0.042, 0.085, 0.151, 0.005, rx=0.27, parent=g)
+
+    # Alternate personal effects without putting anything in the keyboard or mouse reach.
+    setting = (seat + {"product": 1, "launch": 2, "marketing": 3, "data": 2, "ops": 1, "security": 3}.get(rid, 0)) % 4
+    if rid == "design" and seat < 2:
+        setting = 2
+    if setting in (0, 1):
         _place("journal", 0, 0, 0, parent=g, source="meridian", only="notes")
-    if seat in (0, 3):
+    if setting in (0, 3):
         _place("coffee_mug", 0, 0, 0, parent=g, source="meridian", only="coffee")
-    if seat == 1:
+    if setting == 1:
         _place("plant", 0.596, 0.72, 0.113, scale=0.205, parent=g)
-    elif seat == 2:
+    elif setting == 2:
         # The angled tablet rests on a folding cover with a stylus beside it.
         pad = group(0.553, 0.761, -0.083, ry=-0.19, rx=-0.23, parent=g)
         part("graphite", 0, 0, 0, 0.232, 0.015, 0.288, parent=pad)
@@ -1173,8 +1236,8 @@ def _engineering_station(x, z, yaw, seat):
         for row, length in enumerate((0.138, 0.095, 0.157)):
             part("slate", 0.084 - length / 2, 0.012, 0.028 - row * 0.034, length, 0.003, 0.009, parent=pad)
         part("felt", 0.536, 0.748, 0.012, 0.165, 0.056, 0.034, ry=-0.19, parent=g, bevel=0)
-        part("snow", 0.709, 0.727, -0.084, 0.013, 0.014, 0.197, ry=-0.12, parent=g)
-    elif seat == 3:
+        part("snow", 0.694, 0.727, -0.084, 0.013, 0.014, 0.197, ry=-0.12, parent=g)
+    elif setting == 3:
         # A pair of marked-up printouts and a coral page tab.
         for i in range(2):
             sheet = group(0.56 + i * 0.035, 0.722 + i * 0.004, -0.132, ry=0.23 - i * 0.37, parent=g)
@@ -1186,57 +1249,35 @@ def _engineering_station(x, z, yaw, seat):
 
 def _desk_room(room):
     rid = room["id"]
-    along_z = rid in _SPINE or rid in _PERIMETER
     low, high = room["desk"]["min"], room["desk"]["max"]
     reach = (high[1] + low[1]) / 2
     for seat_index, seat in enumerate(room["seats"]):
         x, z = seat["pos"]
-        yaw = seat["yaw"]
-        # The exported layout rounds angles to four decimals. Snap cardinal headings to keep the monitor, keyboard and hands on the seat axis.
-        yaw = round(yaw / (math.pi / 2)) * (math.pi / 2)
-        if rid == "engineering":
-            # The desk and swivel chair share one model with the seat at local z=-0.65.
-            _engineering_station(x, z + reach * math.cos(yaw), yaw, seat_index)
-            continue
-        desk_station(x + reach * math.sin(yaw), z + reach * math.cos(yaw), yaw, _DESK_KIND[rid], high[0] - low[0], high[1] - low[1])
-        chair(x, z, yaw)
-
-    def divider(x, z, length, yaw=0):
-        g = group(x, 0, z, ry=yaw)
-        part("steel", 0, 0.766, 0, length, 0.088, 0.108, parent=g)
-        part(room["accent"], 0, 0.895, 0, length - 0.02, 0.17, 0.054, parent=g)
-        for end in (-1, 1):
-            px = end * (length / 2 - 0.16)
-            part("snow", px, 0.98, 0, 0.235, 0.22, 0.21, "cylinder", parent=g)
-            for side in (-1, 1):
-                oval("leaf" if side > 0 else "moss", px + side * 0.062, 1.15, 0, 0.155, 0.245, 0.15, parent=g)
-        if rid in {"ops", "data"}:
-            for i in range(7):
-                part("jade", -1.05 + i * 0.35, 1.05, 0, 0.24, 0.09 + 0.08 * ((i * 3) % 4), 0.055, parent=g)
-        return g
-
-    if rid == "engineering":
-        # The two opposing stations already have their own desk rails and status strips.
-        _theme(rid, room["half"][0])
-        return
-    if rid in _SPLIT:
-        for side in (-1, 1):
-            divider(side * _PAIR_X, _ROW_Z, 1.54)
-    elif rid in _PERIMETER:
-        for side in (-1, 1):
-            # Keep the screen and trailing edge of the desk clear of the centre aisle.
-            divider(side * (_SIDE_X + 1), _SPINE_Z, 2.91, math.pi / 2)
-            part(room["accent"], side * (_SIDE_X + 0.65), 0.98, _SPINE_Z, 0.68, 0.52, 0.048)
-    else:
-        g = divider(0, _SPINE_Z, 2.91, math.pi / 2) if along_z else divider(0, _ROW_Z, 3.22)
-        if rid == "design":
-            for i, color in enumerate(("rose", "gold", "jade", "blue", "purple")):
-                part(color, -0.96 + i * 0.48, 1.06, 0, 0.42, 0.16, 0.05, parent=g)
+        # Snap rounded layout angles to keep the screen, seat and typing light on one axis.
+        yaw = round(seat["yaw"] / (math.pi / 2)) * (math.pi / 2)
+        desk_station(x + reach * math.sin(yaw), z + reach * math.cos(yaw), yaw, rid, seat_index, high[0] - low[0])
     _theme(rid, room["half"][0])
 
 
 def _meeting_room(room):
     round_table(0, -0.6, 1.0)
+    # Conference hub with a recessed power ring, two open pads and the facilitator's notebook.
+    part("graphite", 0, 0.741, -0.6, 0.31, 0.042, 0.31, "cylinder")
+    part("felt", 0, 0.765, -0.6, 0.252, 0.009, 0.252, "cylinder")
+    part("mint", 0, 0.772, -0.6, 0.111, 0.006, 0.111, "cylinder")
+    for index in (0, 1, 2):
+        seat = room["seats"][index]
+        x, z = seat["pos"]
+        g = group(x, 0.72, z, ry=seat["yaw"])
+        if index == 0:
+            part("graphite", 0, 0.012, 0.72, 0.453, 0.024, 0.29, parent=g)
+            part("slate", 0, 0.027, 0.744, 0.389, 0.006, 0.153, parent=g)
+            part("graphite", 0, 0.152, 0.898, 0.453, 0.288, 0.019, rx=0.22, parent=g)
+            part("tint", 0, 0.153, 0.886, 0.425, 0.256, 0.004, rx=0.22, parent=g)
+        else:
+            part("snow", 0, 0.005, 0.75, 0.255, 0.01, 0.331, ry=0.1, parent=g)
+            part("felt", 0.11, 0.016, 0.73, 0.014, 0.012, 0.204, ry=0.1, parent=g)
+            part("ice", -0.278, 0.088, 0.77, 0.105, 0.176, 0.105, "cylinder", parent=g)
     # The four assignable seats plus the chair at +120 degrees, by the door, that always stays empty.
     for s in room["seats"]:
         chair(s["pos"][0], s["pos"][1], s["yaw"])
@@ -1252,13 +1293,17 @@ def _meeting_room(room):
 def _lounge_room(room):
     for s in (-1, 1):
         sofa(s * 1.6, -0.55, -s * math.pi / 2, length=2.2)
-    part("bark", 0, 0.4, -0.6, 0.9, 0.05, 0.6)
-    for s in (-1, 1):
-        part("bark", s * 0.38, 0.19, -0.6, 0.05, 0.38, 0.5)
-    part("snow", 0.15, 0.475, -0.55, 0.08, 0.1, 0.08, "cylinder")
-    # Coffee bar along the back wall under a low arched window.
-    box("bark", -1.2, 0, -2.42, 1.2, 0.95, -1.92)
-    box("brass", -1.22, 0.95, -2.44, 1.22, 0.99, -1.9)
+    oak_top(0, 0.425, -0.6, 0.9, 0.6)
+    for side in (-1, 1):
+        part("graphite", side * 0.36, 0.195, -0.6, 0.038, 0.39, 0.48)
+    _place("coffee_mug", -0.373, -0.295, -0.648, source="meridian", only="coffee")
+    part("moss", -0.132, 0.439, -0.603, 0.248, 0.028, 0.325, ry=-0.21)
+    part("snow", -0.132, 0.458, -0.603, 0.21, 0.01, 0.271, ry=-0.21)
+    box("stone", -1.2, 0, -2.42, 1.2, 0.955, -1.92)
+    oak_top(0, 0.99, -2.17, 2.44, 0.54)
+    for x in (-0.8, 0, 0.8):
+        part("fabric", x, 0.493, -1.915, 0.769, 0.898, 0.021)
+        part("graphite", x, 0.793, -1.891, 0.178, 0.022, 0.03)
     part("steel", -0.6, 1.24, -2.25, 0.4, 0.5, 0.32)
     part("ink", -0.6, 1.12, -2.06, 0.12, 0.06, 0.1)
     for k in range(3):
@@ -1274,14 +1319,9 @@ def _lounge_room(room):
 
 
 def _lobby_room(room):
-    # Gold inlay around the stone carpet.
-    for s in (-1, 1):
-        box("gold", -2.8, 0.012, s * 2.3 - 0.04, 2.8, 0.016, s * 2.3 + 0.04)
-        box("gold", s * 2.8 - 0.04, 0.012, -2.26, s * 2.8 + 0.04, 0.016, 2.26)
-    counter_arc(0, -0.6, 1.4)
+    _reception_counter()
     recep = room["seats"][0]
     chair(recep["pos"][0], recep["pos"][1], recep["yaw"])
-    _place("monitor_lobby", -0.45, 1.05, 0.62, ry=math.atan2(0.45, -1.92))
     # KAJI brand wall between the two lifts.
     with _wall("n", 2.4, decor=True):
         part("teal", 0, 1.45, _WALL + 0.015, 3.4, 1.6, 0.03)
@@ -1318,9 +1358,7 @@ def mobile_board(x0, x1, z, kind):
 
 
 def high_table(x, z, r=0.32):
-    part("vellum", x, 1.02, z, 2 * r, 0.04, 2 * r, "cylinder")
-    part("steel", x, 0.5, z, 0.06, 1.0, 0.06, "cylinder")
-    part("steel", x, 0.02, z, 0.45, 0.04, 0.45, "cylinder")
+    round_table(x, z, r, 1.04)
 
 
 def drafting_table(x, z):
@@ -1329,7 +1367,7 @@ def drafting_table(x, z):
         for sz in (-1, 1):
             part("steel", sx * 0.55, 0.42, sz * 0.32, 0.04, 0.84, 0.04, parent=g)
     t = group(0, 0.86, 0, rx=0.35, parent=g)
-    part("vellum", 0, 0, 0, 1.24, 0.04, 0.78, parent=t)
+    oak_top(0, 0.02, 0, 1.24, 0.78, parent=t)
     part("snow", -0.1, 0.025, 0.02, 0.7, 0.01, 0.5, parent=t)
     part("rose", 0.15, 0.033, -0.05, 0.22, 0.01, 0.16, parent=t)
     part("jade", -0.3, 0.033, 0.12, 0.18, 0.01, 0.12, parent=t)
@@ -1455,8 +1493,7 @@ def flipchart(x, z):
 
 
 def side_table(x, z):
-    part("bark", x, 0.55, z, 0.5, 0.04, 0.5, "cylinder")
-    part("bark", x, 0.27, z, 0.06, 0.54, 0.06, "cylinder")
+    round_table(x, z, 0.25, 0.57)
     part("ice", x - 0.05, 0.68, z, 0.12, 0.22, 0.12, "cylinder")
     for dx in (0.12, 0.15):
         part("snow", x + dx, 0.6, z + (0.1 if dx < 0.13 else -0.08), 0.07, 0.08, 0.07, "cylinder")
@@ -1477,10 +1514,11 @@ def arcade(x, z, yaw):
 def bench(x, z, yaw, length=1.4):
     # A slatted bench facing local +Z with its back rest behind.
     g = group(x, 0, z, ry=yaw)
-    part("bark", 0, 0.43, 0.04, length, 0.06, 0.36, parent=g)
+    oak_top(0, 0.46, 0.04, length, 0.36, parent=g)
     for s in (-1, 1):
-        part("ink", s * (length / 2 - 0.1), 0.2, 0.04, 0.06, 0.4, 0.3, parent=g)
-    part("bark", 0, 0.68, -0.17, length, 0.32, 0.06, parent=g)
+        part("graphite", s * (length / 2 - 0.11), 0.214, 0.04, 0.06, 0.428, 0.314, parent=g)
+        part("graphite", s * (length / 2 - 0.11), 0.567, -0.153, 0.041, 0.378, 0.04, parent=g)
+        part("fabric", s * length / 4, 0.671, -0.13, length / 2 - 0.025, 0.282, 0.087, parent=g)
 
 
 def vending(x, z, yaw):
@@ -1497,7 +1535,7 @@ def vending(x, z, yaw):
 
 
 def core(x0, z0, x1, z1):
-    # The executive suite opens onto the atrium. Brass reveals frame a walnut desk and the decision tray.
+    # Keep the executive desktop and decision tray inside the original footprint.
     box("slate", x0, 0, z0, x1, 0.014, 0.5)
     with _wall("n", 2.08):
         box("pine", x0, 0, z0, x1, 2.05, z0 + 0.12)
@@ -1507,11 +1545,14 @@ def core(x0, z0, x1, z1):
     with _wall("n", 2.08, decor=True):
         logo_letters(-2.82, 1.43, z0 + 0.14, 0.38, "gold")
     chair(-2.8, -1.68, 0)
-    box("bark", -4.04, 0, -1.23, -1.56, 0.76, -0.57)
-    box("brass", -4.11, 0.76, -1.3, -1.49, 0.82, -0.51)
-    _place("monitor_lobby", -3.35, 0.82, -0.83, ry=math.pi)
+    _work_surface(-2.8, -0.905, 0.82, 2.62, 0.79)
+    for x in (-3.826, -1.774):
+        part("graphite", x, 0.041, -0.901, 0.421, 0.082, 0.642)
+        part("stone", x, 0.431, -0.901, 0.449, 0.71, 0.674)
+    part("felt", -2.8, 0.475, -0.596, 1.638, 0.519, 0.045)
+    _place("plant", -3.749, 0.82, -0.826, scale=0.31)
     for k in range(3):
-        part(("teal", "snow", "gold")[k], -2.1, 0.84 + k * 0.04, -0.85, 0.43, 0.04, 0.32)
+        part(("graphite", "snow", "moss")[k], -2.0, 0.837 + k * 0.034, -0.928, 0.431, 0.034, 0.337, ry=0.06 * k)
     plant(-4.1, -2, 1.05)
 
 
@@ -1549,8 +1590,8 @@ def project_wall(x0, z0, x1, z1):
 
 def coffee_bar(x0, z0, x1, z1):
     # A coffee bar along the core's south face, its counter toward the corridor.
-    box("bark", x0, 0, z0, x1, 1.0, z1)
-    box("brass", x0 - 0.02, 1.0, z0, x1 + 0.02, 1.04, z1 + 0.03)
+    box("stone", x0, 0, z0, x1, 1.005, z1)
+    oak_top((x0 + x1) / 2, 1.04, (z0 + z1) / 2, x1 - x0, z1 - z0)
     part("steel", x0 + 0.6, 1.3, (z0 + z1) / 2, 0.45, 0.5, 0.34)
     for k in range(4):
         part("snow", x0 + 1.4 + k * 0.22, 1.1, (z0 + z1) / 2, 0.1, 0.12, 0.1, "cylinder")

@@ -514,6 +514,7 @@ func StudioOffice(t *testing.T) {
 	app.Advance(5 * time.Second)
 	app.Screenshot("office/security")
 	visit("support")
+	app.Screenshot("office/support")
 	app.Press("id:studio-interact")
 	app.WaitFor("id:studio-npc-3", 4*time.Second)
 	app.Press("id:studio-npc-3")
