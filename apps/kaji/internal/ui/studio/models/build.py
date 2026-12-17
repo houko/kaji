@@ -147,21 +147,21 @@ def _lobby_seats():
     return seats, obstacles
 
 
-# The floor plan: a service core in the middle with a corridor around it. The north row, along the windows, is five departments side by side; the west of the core is the boardroom, the east the data team; the south row, by the entrance, is two glass offices, reception, lounge and support. Every zone is 5 m deep and opens south, toward the camera; only its width varies. The corridors between the rows and the core are 3.6 m from zone edge to core wall and those beside it 4.4 m, and an aisle of 1.3 m (north) or 1.5 m (south) separates neighbouring zones in a row.
+# The floor plan: a service core in the middle with a corridor around it. The north row, along the windows, is five departments side by side; the west of the core is the boardroom, the east the data team; the south row, by the entrance, is two glass offices, reception, lounge and support. Every zone is 5 m deep and opens south, toward the camera; only its width varies. The corridors between the rows and the core are 5.2 m from zone edge to core wall and those beside it over 7 m, and an aisle of 2.8 m separates neighbouring zones in a row.
 # id, kind, centre x, centre z, half width, accent (sign colour), carpet colour
 _ROOMS = [
-    ("product", "desk", -7.3, -8.6, 3, "gold", "apricot"),
-    ("design", "desk", 0, -8.6, 3, "rose", "lilac"),
-    ("engineering", "desk", 7.3, -8.6, 3, "blue", "slate"),
-    ("launch", "desk", -14.6, -8.6, 3, "red", "coral"),
-    ("data", "desk", 13.25, 0, 4.35, "purple", "mint"),
-    ("marketing", "desk", 14.6, -8.6, 3, "plum", "blush2"),
-    ("support", "desk", 13.9, 8.6, 3, "jade", "sand"),
-    ("ops", "desk", -8.5, 8.6, 2.3, "pine", "sage"),
-    ("lobby", "lobby", -1.4, 8.6, 3.3, "teal", "stone"),
-    ("security", "desk", -14.6, 8.6, 2.3, "steel", "navy"),
-    ("meeting", "meeting", -13.25, 0, 4.35, "vellum", "vellum"),
-    ("lounge", "lounge", 6.4, 8.6, 3, "moss", "moss2"),
+    ("product", "desk", -8.8, -10.2, 3, "gold", "apricot"),
+    ("design", "desk", 0, -10.2, 3, "rose", "lilac"),
+    ("engineering", "desk", 8.8, -10.2, 3, "blue", "slate"),
+    ("launch", "desk", -17.6, -10.2, 3, "red", "coral"),
+    ("data", "desk", 15.95, 0, 4.35, "purple", "mint"),
+    ("marketing", "desk", 17.6, -10.2, 3, "plum", "blush2"),
+    ("support", "desk", 16.5, 10.2, 3, "jade", "sand"),
+    ("ops", "desk", -9.8, 10.2, 2.3, "pine", "sage"),
+    ("lobby", "lobby", -1.4, 10.2, 3.3, "teal", "stone"),
+    ("security", "desk", -17.2, 10.2, 2.3, "steel", "navy"),
+    ("meeting", "meeting", -15.95, 0, 4.35, "vellum", "vellum"),
+    ("lounge", "lounge", 7.7, 10.2, 3, "moss", "moss2"),
 ]
 
 # The desk and the project wall face a common open space for reporting.
@@ -178,8 +178,12 @@ def _corridor_props():
     ]
 
 # The corridor graph's junction grid: the walkways along the floor's west and east edges and the corridors beside the core, crossed by the corridors behind the north row, either side of the core and along the south edge.
-_GRID_X = [-18.35, -6.7, 6.7, 18.35]
-_GRID_Z = [-11.85, -4.3, 4.3, 11.85]
+_PERIMETER = 3.0
+_SLAB_X = max(abs(x) + hw for _, _, x, _, hw, _, _ in _ROOMS) + _PERIMETER
+_SLAB_Z = max(abs(z) for _, _, _, z, _, _, _ in _ROOMS) + 2.5 + _PERIMETER
+_EDGE_X, _EDGE_Z = _SLAB_X - _PERIMETER / 2, _SLAB_Z - _PERIMETER / 2
+_GRID_X = [-_EDGE_X, -8.05, 8.05, _EDGE_X]
+_GRID_Z = [-_EDGE_Z, -5.1, 5.1, _EDGE_Z]
 
 
 def _aisles(north):
@@ -224,7 +228,7 @@ def _layout():
             "accent": accent,
             "carpet": carpet,
             "door": door,
-            "doorway": [mid, 3.3],
+            "doorway": [mid, _EDGE_Z - cz if cz > 0 else 3.3],
             "inside": [mid, 1.6],
             # The 2D sign floats over the name plate on its totem beside the way in, clear of anyone standing just inside: left of it, or right of reception's.
             "sign": [round(door[1] + 0.75 if kind == "lounge" else door[1] + 0.95 if kind == "lobby" else door[0] - 0.8, 4), 0.75, 2.56],
@@ -282,8 +286,8 @@ def _layout():
         {
             "version": 1,
             "lifts": [foyer["center"][0] + dx for dx in (-1.42, 1.42)],
-            "terrace": _rect(center - 3.4, 12.6, center + 3.4, 16.5),
-            "bounds": {"min": [-18.8, -12.3], "max": [18.8, 12.3]},
+            "terrace": _rect(center - 3.4, _SLAB_Z, center + 3.4, _SLAB_Z + 3.9),
+            "bounds": {"min": [-_SLAB_X + 0.3, -_SLAB_Z + 0.3], "max": [_SLAB_X - 0.3, _SLAB_Z - 0.3]},
             "props": [dict(_rect(*p["rect"]), kind=p["kind"], yaw=p["yaw"]) for p in _corridor_props()],
             "core": _rect(*_CORE),
             "rooms": rooms,
@@ -1754,10 +1758,11 @@ def _office_floor():
     box("tile", -sx, -0.2, -sz, sx, 0, sz)
     _skyport_below(sx, sz)
     _terrace()
-    # Stone perimeter walkway, 1.5 m wide.
+    # Centre each stone walkway on the navigation grid.
+    inset = _PERIMETER / 2
     for s in (-1, 1):
-        box("stone", -sx, 0, s * zs[-1] - 0.75, sx, 0.008, s * zs[-1] + 0.75)
-        box("stone", s * xs[-1] - 0.75, 0, -(zs[-1] - 0.75), s * xs[-1] + 0.75, 0.008, zs[-1] - 0.75)
+        box("stone", -sx, 0, s * zs[-1] - inset, sx, 0.008, s * zs[-1] + inset)
+        box("stone", s * xs[-1] - inset, 0, -(zs[-1] - inset), s * xs[-1] + inset, 0.008, zs[-1] - inset)
     # Oak floor in the corridor ring around the core, brass centre lines along it, gold diamonds at its corners.
     box("vellum", -ring_x, 0, -ring_z, ring_x, 0.004, ring_z)
     for x in (xs[1], xs[2]):

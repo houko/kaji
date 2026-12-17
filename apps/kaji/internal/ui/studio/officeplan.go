@@ -33,7 +33,7 @@ type officePlan struct {
 }
 
 // Office camera: an isometric view, three distance steps. It starts looking north at 55°. Dragging turns it round the floor and tilts it, a two-finger trackpad rotation and Q and E turn it too; walls that face it are cut away (officescene.go).
-var zoomDistances = [3]float32{11, 18, 41}
+var zoomDistances = [3]float32{11, 18, 53}
 
 const (
 	officePitch  = .96
@@ -41,7 +41,7 @@ const (
 	officeSpin   = 1.6 // radians per second Q and E turn the view
 	playerRadius = .28
 	// overviewSide is how much further the overview steps back when the view looks along the floor's long axis (east or west) instead of across it, so the whole floor stays in frame.
-	overviewSide = 19
+	overviewSide = 24
 	seatedHead   = 1.18
 	standHead    = 1.61
 	wheelNotch   = 40 // points a wheel notch scrolls on macOS
@@ -60,7 +60,7 @@ func (w *world) planner() *officePlan {
 	return w.plan
 }
 
-// zoomStep is the camera distance step: 0 is 11 m, 1 is 18 m (default), 2 is 41 m. An open panel zooms to the closest step.
+// zoomStep is the camera distance step: 0 is 11 m, 1 is 18 m (default), 2 is 53 m. An open panel zooms to the closest step.
 func (w *world) zoomStep() int {
 	if w.plan == nil {
 		return 1
@@ -544,7 +544,7 @@ func (w *world) routeTo(r *roomLayout, goal vec) {
 func (w *world) callLift(car int) {
 	lobby, _ := layoutRoom("lobby")
 	entry := lobby.at(lobby.Doorway)
-	target := vec{X: layout.Lifts[car], Z: entry.Z}
+	target := vec{X: layout.Lifts[car], Z: layout.Bounds.Max[1] - .4}
 	if w.player.Z >= layout.Bounds.Max[1]-1.3 && w.player.Z <= layout.Bounds.Max[1] && legClear(w.player, target) {
 		w.planner().route = nil
 	} else {

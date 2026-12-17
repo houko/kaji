@@ -94,7 +94,8 @@ func TestCrewModels(t *testing.T) {
 func TestAllocateStaff(t *testing.T) {
 	crews := fullCrews()
 	crews[slices.Index(officeRooms, "lounge")].NeedsYou = true
-	player := vec{X: 5.3, Z: -8.6} // in engineering, across the atrium from the lounge
+	engineering, _ := layoutRoom("engineering")
+	player := engineering.at(engineering.Inside)
 	slots := allocateStaff(crews[:], "engineering", [4]bool{true, true, true, true}, player, staffLimit)
 	if len(slots) > staffLimit || len(slots) == 0 {
 		t.Fatalf("%d slots for a limit of %d", len(slots), staffLimit)
@@ -116,7 +117,7 @@ func TestAllocateStaff(t *testing.T) {
 	if crews[slots[0].crew].Room != "lounge" {
 		t.Fatalf("a room that needs the CEO comes first, not %s", crews[slots[0].crew].Room)
 	}
-	// Every zoom step, the 41 m overview included, draws everyone on a full floor outside the current room: ten rooms of four plus the receptionist.
+	// Every zoom step, the 53 m overview included, draws everyone on a full floor outside the current room: ten rooms of four plus the receptionist.
 	if staffLimit > len(staffModels)*staffPerModel {
 		t.Fatal("the staff limit exceeds the pool")
 	}

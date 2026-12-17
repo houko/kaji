@@ -46,7 +46,7 @@ func TestLayoutContract(t *testing.T) {
 			t.Fatalf("edge %v out of range", e)
 		}
 	}
-	if r, _ := layoutRoom("product"); r.at3(r.Sign).Sub(vec{X: -7.2, Y: .75, Z: -6.04}).Len() > 1e-4 {
+	if r, _ := layoutRoom("product"); r.at3(r.Sign).Sub(vec{X: -8.7, Y: .75, Z: -7.64}).Len() > 1e-4 {
 		t.Fatalf("product sign at %v", r.at3(r.Sign))
 	}
 }
@@ -69,8 +69,8 @@ func TestCorridorsClear(t *testing.T) {
 
 // Corridor widths around the core: wall to wall between the core, the rooms' footprints and the floor's edge, and clear of every piece of furniture and corridor prop.
 const (
-	corridorWallWidth  = 3.2
-	corridorClearWidth = 2.4
+	corridorWallWidth  = 5.19
+	corridorClearWidth = 4.0
 )
 
 // TestCorridorWidths samples each corridor around the core, the east-west ones across the whole floor, every 0.25 m along its centre line and measures across it in both directions.
@@ -117,7 +117,7 @@ func TestCorridorWidths(t *testing.T) {
 		lo, hi float32
 	}
 	// The east-west corridors run the floor's width, between the walkways along its east and west edges.
-	edge := g.Nodes[3][0] - .75
+	edge := g.Nodes[3][0] - 1.5
 	runs := []run{
 		{"north", 1, zs[0], -edge, edge},
 		{"south", 1, zs[1], -edge, edge},
@@ -133,6 +133,37 @@ func TestCorridorWidths(t *testing.T) {
 			}
 			if w := span(p, c.axis, 1, officeObstacles) + span(p, c.axis, -1, officeObstacles); w < corridorClearWidth {
 				t.Errorf("%s corridor at %.2f has %.2f m of clear floor, want %.1f", c.name, s, w, corridorClearWidth)
+			}
+		}
+	}
+}
+
+func TestOfficeAisleClearance(t *testing.T) {
+	for i, a := range layout.Rooms {
+		for axis, center := range a.Center {
+			if gap := layout.Bounds.Max[axis] + .3 - absf(center) - a.Half[axis]; gap < 3-.001 {
+				t.Errorf("%s perimeter on axis %d: %.2f m", a.ID, axis, gap)
+			}
+		}
+		for _, b := range layout.Rooms[:i] {
+			if a.Center[1] != b.Center[1] || a.Center[1] == 0 {
+				continue
+			}
+			if gap := absf(a.Center[0]-b.Center[0]) - a.Half[0] - b.Half[0]; gap < 2.8-.001 {
+				t.Errorf("%s to %s: %.2f m", a.ID, b.ID, gap)
+			}
+		}
+	}
+	// Two independent walking lines must fit along each aisle between departments.
+	for _, edge := range layout.Graph.Edges {
+		a, b := layout.Graph.node(edge[0]), layout.Graph.node(edge[1])
+		if a.X != b.X || absf(a.Z-b.Z) < 8 {
+			continue
+		}
+		for _, x := range []float32{-.75, .75} {
+			offset := vec{X: x}
+			if !legClear(a.Add(offset), b.Add(offset)) {
+				t.Errorf("blocked path at x=%.2f, z=%.2f to %.2f", a.X+x, a.Z, b.Z)
 			}
 		}
 	}
