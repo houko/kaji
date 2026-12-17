@@ -5,7 +5,10 @@ package providers
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
+
+	"github.com/yldm/kaji/packages/protocol"
 )
 
 // studioDemo is a deterministic practice team. It returns text only, so a
@@ -20,7 +23,7 @@ func studioDemo(prompt string) string {
 	if strings.HasPrefix(header, "[Studio plan ") {
 		var room string
 		var seats int
-		if n, _ := fmt.Sscanf(header, "[Studio plan %s %d]", &room, &seats); n != 2 || seats < 1 || seats > 3 {
+		if n, _ := fmt.Sscanf(header, "[Studio plan %s %d]", &room, &seats); n != 2 || seats < 1 || seats > protocol.MaxSwarmMembers {
 			return ""
 		}
 		roles := map[string][][2]string{
@@ -45,10 +48,67 @@ func studioDemo(prompt string) string {
 		for _, role := range roles[:min(len(roles), seats)] {
 			team = append(team, map[string]string{"role": role[0], "task": role[1]})
 		}
+		if strings.Contains(body, "Assign exactly ") {
+			// Practice plans use a concrete release scenario. Real teams come from the coordinator.
+			team = nil
+			topics := []string{"movement", "camera", "input", "save data", "dialogue", "audio", "interface", "performance"}
+			checks := []string{"Define scope", "List edge cases", "Identify risks", "Outline a test", "Specify acceptance criteria", "Map dependencies", "Estimate effort", "Plan follow-up"}
+			for i := range seats {
+				group, role, task := "Design", roles[0][0], roles[0][1]
+				if i == 1 {
+					role, task = roles[1][0], roles[1][1]
+				}
+				if i >= 2 {
+					j := i - 2
+					group, role, task = "Development", topics[j%8], checks[j/8]+" for "+topics[j%8]+"."
+				}
+				if seats >= 16 && i >= seats/3 && i < seats*3/4 {
+					if i < seats*9/16 {
+						group = "Server"
+					} else {
+						group = "Art"
+					}
+				}
+				if i >= max(2, seats*3/4) {
+					group, role, task = "QA", "QA", "Test "+topics[i%8]+" · "+checks[i/8]+"."
+				}
+				if i == seats-1 && seats >= 6 {
+					group, role, task = "Release", "Release Engineer", "Check the release checklist and rollback plan."
+				}
+				team = append(team, map[string]string{"group": group, "role": role, "task": task})
+			}
+		}
+		if _, rest, ok := strings.Cut(body, "\nExact team sizes: "); ok {
+			raw, _, _ := strings.Cut(rest, "\n")
+			quotas, err := protocol.StudioQuotas(raw, seats)
+			if err == nil && len(quotas) > 0 {
+				var groups []string
+				for k := range quotas {
+					groups = append(groups, k)
+				}
+				sort.Strings(groups)
+				i := 0
+				for _, k := range groups {
+					for range quotas[k] {
+						team[i]["group"] = k
+						i++
+					}
+				}
+				for ; i < len(team); i++ {
+					if quotas[team[i]["group"]] > 0 {
+						team[i]["group"] = "Support " + team[i]["group"]
+					}
+				}
+			}
+		}
 		data, _ := json.Marshal(team)
 		return string(data)
 	}
 	if strings.HasPrefix(header, "[Studio work ") {
+		if _, peer, ok := strings.Cut(body, "\nPeer assignment: "); ok {
+			task, _, _ := strings.Cut(peer, "\n")
+			return "Demo · " + task + " — Check this proposal against the acceptance criteria in a playtest. No build was executed."
+		}
 		_, role, _ := strings.Cut(body, "Your role: ")
 		role, _, _ = strings.Cut(role, "\n")
 		report := map[string]string{
@@ -83,7 +143,19 @@ func studioDemo(prompt string) string {
 			"Auditor":           "No secrets in the repository; pin dependency versions and review updates.",
 			"Privacy Reviewer":  "Store only what the feature needs and document how users delete it.",
 		}[role]
+		if report == "" {
+			_, assignment, _ := strings.Cut(body, "\nYour assignment: ")
+			report, _, _ = strings.Cut(assignment, "\n")
+		}
 		return "Demo · " + brief + " — " + report
+	}
+	if header == "[Studio discussion]" {
+		_, team, _ := strings.Cut(body, "\nTeam: ")
+		team, _, _ = strings.Cut(team, "\n")
+		return "Demo · " + team + " — Confirm the playable path and send a review build to QA. Block release on any reproducible crash."
+	}
+	if header == "[Studio minutes]" {
+		return "Demo · Agreement: prepare the playable path first, review the test build, then verify the release checklist. Each lead owns the handoffs on the task board."
 	}
 	if header == "[Studio review]" {
 		return "Demo · " + brief + " — Review the team's proposals below. No code was changed or published."

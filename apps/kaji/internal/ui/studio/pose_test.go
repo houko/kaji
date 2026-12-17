@@ -94,7 +94,8 @@ func TestCrewModels(t *testing.T) {
 func TestAllocateStaff(t *testing.T) {
 	crews := fullCrews()
 	crews[slices.Index(officeRooms, "lounge")].NeedsYou = true
-	player := vec{X: 5.3, Z: -8.6} // in engineering, across the atrium from the lounge
+	engineering, _ := layoutRoom("engineering")
+	player := engineering.at(engineering.Inside)
 	slots := allocateStaff(crews[:], "engineering", [4]bool{true, true, true, true}, player, staffLimit)
 	if len(slots) > staffLimit || len(slots) == 0 {
 		t.Fatalf("%d slots for a limit of %d", len(slots), staffLimit)
@@ -116,7 +117,7 @@ func TestAllocateStaff(t *testing.T) {
 	if crews[slots[0].crew].Room != "lounge" {
 		t.Fatalf("a room that needs the CEO comes first, not %s", crews[slots[0].crew].Room)
 	}
-	// Every zoom step, the 41 m overview included, draws everyone on a full floor outside the current room: ten rooms of four plus the receptionist.
+	// Every zoom level, including the full overview, draws everyone on a full floor outside the current room: ten rooms of four plus the receptionist.
 	if staffLimit > len(staffModels)*staffPerModel {
 		t.Fatal("the staff limit exceeds the pool")
 	}
@@ -385,7 +386,7 @@ func TestPoseOfficeTiers(t *testing.T) {
 		t.Fatalf("%d staff visible at the default zoom", visible)
 	}
 	// Closer in, the staff out of view are hidden, so the engine does not skin them.
-	w.zoom(-1)
+	w.planner().zoom = 9
 	w.poseOffice(f, w.camera(1.6))
 	close := 0
 	for _, m := range staffModels {
@@ -398,7 +399,7 @@ func TestPoseOfficeTiers(t *testing.T) {
 	if close >= visible {
 		t.Fatalf("%d staff visible at the closest zoom, %d at the default", close, visible)
 	}
-	w.zoom(1)
+	w.planner().zoom = 18
 	// A dialogue isolates the speaker: one outlined seat, no staff.
 	w.closeup, w.focus = 1, 2
 	w.poseOffice(f, cam)
@@ -764,5 +765,44 @@ func TestSeatedPose(t *testing.T) {
 		if d := hi.Sub(lo).Len(); d > .06 || d < .005 {
 			t.Errorf("%s: keystrokes move the hand %.3f m", m, d)
 		}
+	}
+}
+
+func BenchmarkOfficeUpdate(b *testing.B) {
+	for level := 0; level < 5; level++ {
+		b.Run(fmt.Sprintf("%dF", level+1), func(b *testing.B) {
+			crews := fullCrews()
+			var names [4]string
+			for i := range crews {
+				c := &crews[i]
+				c.Employees = c.Keys
+				c.Phase = "building"
+				c.Working = [4]bool{true, true, true, true}
+				if c.Room == "product" {
+					names = c.Names
+				}
+			}
+			f := Floor{Office: true, Room: "product", Names: names, Crews: &crews, Level: level, Upper: level > 0}
+			w := officeWorld(f.Room)
+			built, err := prepareLevel(true, staffCapacity{}.grow(f), false, building(level, f.Upper))
+			if err != nil {
+				b.Fatal(err)
+			}
+			w.built = built
+			tick := func() {
+				w.step(1.0/60, f, func(int) {})
+				w.pose(f)
+				w.sceneMode(f)
+				cam := w.camera(1.6)
+				w.poseOffice(f, cam)
+				w.cullOffice(cam)
+			}
+			tick()
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				tick()
+			}
+		})
 	}
 }

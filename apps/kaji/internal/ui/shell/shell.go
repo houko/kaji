@@ -466,15 +466,16 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		}}
 	}, Else: func(cx *core.Scope) core.Node {
 		return core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavStudio }, Then: func(cx *core.Scope) core.Node {
-			return core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{screens.StudioScreen(cx, app), core.View{Style: core.Style{Position: core.Absolute, Right: core.Pt(12)}, StyleFunc: func() core.Style {
+			playtest := func() {
+				j.returning = true
+				app.ActiveNav.Set(state.NavHome)
+				j.here.Set(state.NavHome)
+				j.setJournal(false)
+			}
+			return core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{screens.StudioScreen(cx, app, playtest), core.View{Style: core.Style{Position: core.Absolute, Right: core.Pt(12)}, StyleFunc: func() core.Style {
 				return core.Style{Top: core.Pt(max(15, desktop.TitleBar(cx).Top+4))}
 			}, Children: []core.Node{
-				badge("campus-leave-studio", lucide.Compass, func() string { return locales.CampusMap(cx) }, true, func() {
-					j.returning = true
-					app.ActiveNav.Set(state.NavHome)
-					j.here.Set(state.NavHome)
-					j.setJournal(false)
-				}),
+				badge("campus-leave-studio", lucide.Compass, func() string { return locales.CampusMap(cx) }, true, playtest),
 			}}}}
 		}, Else: func(cx *core.Scope) core.Node {
 			return j.world(cx, journal)

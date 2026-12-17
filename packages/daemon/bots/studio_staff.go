@@ -12,6 +12,8 @@ import (
 	"github.com/yldm/kaji/packages/protocol"
 )
 
+var errNoSpecialists = errors.New("no available specialists")
+
 func (s *Service) StudioStaff() ([]protocol.StudioEmployee, error) {
 	return s.deps.Store.StudioStaff()
 }
@@ -21,6 +23,17 @@ func (s *Service) Employ(e protocol.StudioEmployee) (protocol.StudioEmployee, er
 	s.studioMu.Lock()
 	defer s.studioMu.Unlock()
 	var empty protocol.StudioEmployee
+	if e.Level < 0 || e.Level >= protocol.StudioFloors {
+		return empty, errors.New("invalid floor")
+	}
+	if e.Upper && e.Level == 0 {
+		e.Level = 1
+	}
+	e.Upper = e.Level > 0
+	e.Provider, e.Model = strings.TrimSpace(e.Provider), strings.TrimSpace(e.Model)
+	if len(e.Provider) > 80 || len(e.Model) > 160 || strings.ContainsAny(e.Provider+e.Model, "\r\n\x00") || e.Provider == "demo" {
+		return empty, errors.New("invalid employee model")
+	}
 	e.Name, e.Skill = strings.TrimSpace(e.Name), strings.TrimSpace(e.Skill)
 	if !s.botsEnabled() || studios[e.Room] == "" || e.Name == "" || e.Skill == "" || len([]rune(e.Name)) > 40 || len([]rune(e.Skill)) > 120 || e.Look < 0 || e.Look >= 24 || e.Seat < 0 || e.Seat > 3 {
 		return empty, errors.New("invalid employee details")
@@ -36,7 +49,7 @@ func (s *Service) Employ(e protocol.StudioEmployee) (protocol.StudioEmployee, er
 			prior = p
 			continue
 		}
-		if p.Room == e.Room {
+		if p.Level == e.Level && p.Room == e.Room {
 			taken[p.Seat] = true
 		}
 	}
@@ -86,19 +99,19 @@ func (s *Service) Employ(e protocol.StudioEmployee) (protocol.StudioEmployee, er
 }
 
 // The first manager becomes the department head. A visiting manager retains their home department.
-func (s *Service) registerLead(b protocol.Bot, room string, staff []protocol.StudioEmployee) error {
+func (s *Service) registerLead(b protocol.Bot, room string, level int, staff []protocol.StudioEmployee) error {
 	occupied := false
 	for _, p := range staff {
 		if p.ID == b.ID {
 			return nil
 		}
-		occupied = occupied || p.Room == room && p.Seat == 0
+		occupied = occupied || p.Level == level && p.Room == room && p.Seat == 0
 	}
 	if occupied {
 		return nil
 	}
 	now := time.Now().UTC()
-	return s.deps.Store.SaveStudioEmployee(protocol.StudioEmployee{ID: b.ID, Room: room, Name: b.Name, Skill: room, Look: protocol.DefaultStudioLeadLook(room, b.Name), HiredAt: now, UpdatedAt: now})
+	return s.deps.Store.SaveStudioEmployee(protocol.StudioEmployee{ID: b.ID, Level: level, Upper: level > 0, Room: room, Name: b.Name, Skill: room, Look: protocol.DefaultStudioLeadLook(room, b.Name), HiredAt: now, UpdatedAt: now})
 }
 
 // Bind planned roles to on-duty specialists, recruiting only vacant seats. A job title may change without replacing the person.
@@ -125,6 +138,10 @@ func (r *studioRun) staffTeam() error {
 	prior := len(staff)
 	for i := range r.item.Studio.Hires {
 		h := &r.item.Studio.Hires[i]
+		if h.EmployeeID != "" {
+			busy[h.EmployeeID] = true
+			continue
+		}
 		room := r.item.Studio.Room
 		if h.Department != "" {
 			room = h.Department
@@ -132,7 +149,7 @@ func (r *studioRun) staffTeam() error {
 		var candidate protocol.StudioEmployee
 		var taken [4]bool
 		for _, e := range staff {
-			if e.Room != room || e.Seat == 0 {
+			if e.Level != r.item.Studio.Level || e.Room != room || e.Seat == 0 {
 				continue
 			}
 			taken[e.Seat] = true
@@ -151,14 +168,24 @@ func (r *studioRun) staffTeam() error {
 			for seat <= 3 && taken[seat] {
 				seat++
 			}
+			if seat > 3 && r.item.Studio.NativeSwarm {
+				// Assignment-scoped members never consume permanent office seats.
+				h.EmployeeID = fmt.Sprintf("%s-member-%d", r.item.ID, i+1)
+				h.Name = fmt.Sprintf("#%02d", i+1)
+				h.Skill, h.Department = h.Role, room
+				continue
+			}
 			if seat > 3 {
-				return fmt.Errorf("%s has no available specialists", room)
+				return fmt.Errorf("%s has %w", room, errNoSpecialists)
 			}
 			now := time.Now().UTC()
-			candidate = protocol.StudioEmployee{ID: "employee-" + uuid.NewString(), Name: specialistName(staff), Skill: h.Role, Room: room, Seat: seat, Look: protocol.DefaultStudioHireLook(room, staff), HiredAt: now, UpdatedAt: now}
+			candidate = protocol.StudioEmployee{ID: "employee-" + uuid.NewString(), Name: specialistName(staff), Skill: h.Role, Level: r.item.Studio.Level, Upper: r.item.Studio.Upper, Room: room, Seat: seat, Look: protocol.DefaultStudioHireLook(room, staff), HiredAt: now, UpdatedAt: now}
 			staff = append(staff, candidate)
 		}
 		h.EmployeeID, h.Name, h.Skill, h.Department = candidate.ID, candidate.Name, candidate.Skill, room
+		if r.bot.Provider != "demo" {
+			h.Provider, h.Model = candidate.Provider, candidate.Model
+		}
 		busy[candidate.ID] = true
 	}
 	if err := s.deps.Store.SaveStudioEmployees(staff[prior:]); err != nil {

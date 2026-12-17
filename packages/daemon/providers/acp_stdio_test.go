@@ -44,6 +44,7 @@ func runFakeLargeACPServer() {
 			send(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": map[string]any{"protocolVersion": 1}})
 		case "session/new":
 			send(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": map[string]any{"sessionId": "large-1"}})
+			send(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": "large-1", "update": map[string]any{"sessionUpdate": "available_commands_update", "availableCommands": []map[string]string{{"name": "swarm"}}}}})
 		case "session/prompt":
 			var params struct {
 				Prompt []struct {
@@ -55,10 +56,33 @@ func runFakeLargeACPServer() {
 				send(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "error": map[string]any{"code": -32603, "message": "Internal error", "data": map[string]any{"details": "model quota exceeded"}}})
 				continue
 			}
+			text := ""
+			if len(params.Prompt) > 0 && params.Prompt[0].Text == "big" {
+				text = strings.Repeat("a", acpLargeChunk)
+			} else {
+				for _, part := range params.Prompt {
+					text += part.Text
+				}
+			}
 			send(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": "large-1", "update": map[string]any{
-				"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": strings.Repeat("a", acpLargeChunk)},
+				"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": text},
 			}}})
 			send(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": map[string]any{"stopReason": "end_turn"}})
+		}
+	}
+}
+
+func TestAntigravitySwarmCommandPrecedesSystemContext(t *testing.T) {
+	bin := writeHelperWrapper(t, "acp-large")
+	for _, id := range []string{"antigravity", "other"} {
+		p := NewACPProvider(ACPProviderSpec{ID: id, Label: id, Command: bin, Args: []string{"acp"}}, protocol.ProviderUserConf{})
+		res, err := p.RunTurn(context.Background(), TurnRequest{Cwd: t.TempDir(), Prompt: "/swarm verify build", SystemPrompt: "workspace only"}, newRecordingSink())
+		want := "<system-instructions>\nworkspace only\n</system-instructions>/swarm verify build"
+		if id == "antigravity" {
+			want = "/swarm <system-instructions>\nworkspace only\n</system-instructions>\nverify build"
+		}
+		if err != nil || res.LastText != want {
+			t.Fatalf("%s: %q, %v", id, res.LastText, err)
 		}
 	}
 }

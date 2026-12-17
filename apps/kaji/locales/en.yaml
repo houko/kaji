@@ -1501,6 +1501,232 @@ studioInFlight:
   message: "In progress"
 studioOffice:
   message: "Company"
+studioMemberCount:
+  message: "Members · 2–64"
+studioBudgetUSD:
+  message: "Budget · USD"
+studioQuotas:
+  message: "Team sizes · Dev=5,QA=3"
+studioTeamLeader:
+  message: "Lead"
+studioInvalidLimits:
+  message: "Invalid budget or team sizes"
+studioBudgetHint:
+  message: "Pauses on reported cost. In-flight turns may cost more."
+studioRaiseBudget:
+  message: "Raise budget and resume"
+studioAdjust:
+  message: "Manage"
+studioReinforce:
+  message: "Add member"
+studioTransfer:
+  message: "Transfer"
+studioReplace:
+  message: "Replace"
+studioWithdraw:
+  message: "Withdraw"
+studioRework:
+  message: "Rework"
+studioGroupName:
+  message: "Group"
+studioRole:
+  message: "Role"
+studioAssignment:
+  message: "Assignment"
+studioCapacity:
+  message: "Set concurrency"
+studioApplyChange:
+  message: "Confirm change"
+studioPrerequisites:
+  message: "Prerequisite IDs · comma separated"
+studioRestoreBase:
+  message: "Restore baseline"
+studioRestoreResult:
+  message: "Restore delivery"
+studioRestoreCopy:
+  message: "Restore in new workspace"
+studioOpenRestore:
+  message: "Open restored version"
+studioWallCompany:
+  message: "Company"
+studioWallProjects:
+  message: "Projects"
+studioWallTeams:
+  message: "Teams"
+studioWallTech:
+  message: "Systems"
+studioWallPrev:
+  message: "Previous"
+studioWallNext:
+  message: "Next"
+studioWallTurns:
+  message: "Turns"
+studioWallLatency:
+  message: "Avg time"
+studioWallFailures:
+  message: "Failure rate"
+studioWallMilestones:
+  message: "Milestones"
+studioLevel2Title:
+  message: "Production"
+studioLevel2Lobby:
+  message: "Project hub"
+studioLevel2Product:
+  message: "Game design"
+studioLevel2Design:
+  message: "Art direction"
+studioLevel2Engineering:
+  message: "Technical direction"
+studioLevel2Launch:
+  message: "Version planning"
+studioLevel2Data:
+  message: "User research"
+studioLevel2Marketing:
+  message: "Narrative design"
+studioLevel2Support:
+  message: "Production support"
+studioLevel2Ops:
+  message: "Scheduling"
+studioLevel2Security:
+  message: "Quality planning"
+studioLevel2Meeting:
+  message: "Review room"
+studioLevel2Lounge:
+  message: "Prototype lounge"
+studioLevel3Title:
+  message: "Engineering"
+studioLevel3Lobby:
+  message: "Engineering hub"
+studioLevel3Product:
+  message: "Engine"
+studioLevel3Design:
+  message: "Technical art"
+studioLevel3Engineering:
+  message: "Game client"
+studioLevel3Launch:
+  message: "Game servers"
+studioLevel3Data:
+  message: "Profiling lab"
+studioLevel3Marketing:
+  message: "Tools"
+studioLevel3Support:
+  message: "Platform support"
+studioLevel3Ops:
+  message: "Build operations"
+studioLevel3Security:
+  message: "Networking"
+studioLevel3Meeting:
+  message: "Integration room"
+studioLevel3Lounge:
+  message: "Multiplayer lab"
+studioLevel4Title:
+  message: "Creative"
+studioLevel4Lobby:
+  message: "Gallery"
+studioLevel4Product:
+  message: "Storyboards"
+studioLevel4Design:
+  message: "Character art"
+studioLevel4Engineering:
+  message: "Environment models"
+studioLevel4Launch:
+  message: "Visual effects"
+studioLevel4Data:
+  message: "Render lab"
+studioLevel4Marketing:
+  message: "Motion capture"
+studioLevel4Support:
+  message: "UI design"
+studioLevel4Ops:
+  message: "Asset library"
+studioLevel4Security:
+  message: "Sound effects"
+studioLevel4Meeting:
+  message: "Recording studio"
+studioLevel4Lounge:
+  message: "Screening room"
+studioLevel5Title:
+  message: "QA & publishing"
+studioLevel5Lobby:
+  message: "Launch control"
+studioLevel5Product:
+  message: "Acceptance QA"
+studioLevel5Design:
+  message: "Store design"
+studioLevel5Engineering:
+  message: "Test automation"
+studioLevel5Launch:
+  message: "Release"
+studioLevel5Data:
+  message: "Analytics"
+studioLevel5Marketing:
+  message: "Marketing"
+studioLevel5Support:
+  message: "Device lab"
+studioLevel5Ops:
+  message: "Live operations"
+studioLevel5Security:
+  message: "Compliance"
+studioLevel5Meeting:
+  message: "Launch review"
+studioLevel5Lounge:
+  message: "Player lab"
+studioKickoff:
+  message: "Meet leads before dispatch"
+studioMinutes:
+  message: "Minutes"
+studioLessons:
+  message: "Project experience"
+studioExtraTurns:
+  message: "plus one turn per lead and one for minutes"
+studioProjectLibrary:
+  message: "Project library"
+studioContinuous:
+  message: "Continuous checks"
+studioReleaseFlow:
+  message: "Release workflows"
+studioAgendaTitle:
+  message: "Meeting agenda"
+studioParallel:
+  message: "Parallel turns"
+studioTurns:
+  message: "Estimated agent turns"
+studioSwarmRange:
+  message: "Enter 2–64 members and a parallel limit from 1 to the team size."
+studioSwarmOffice:
+  message: "Swarm office"
+studioNative:
+  message: "Kaji swarm"
+studioNativeNote:
+  message: "Parallel work and peer review"
+studioNativeCost:
+  message: "Multiple model calls · Higher quota use"
+studioNativeBoard:
+  message: "Shared board"
+studioPeer:
+  message: "Review"
+studioSwarm:
+  message: "Delegate to AGY"
+studioSwarmNote:
+  message: "Parallel work and review · High quota use"
+studioSwarmSetup:
+  message: "Enable the Antigravity plugin and install agy"
+studioSwarmRun:
+  message: "Run swarm"
+studioLiveBoard:
+  message: "Live board"
+studioWeekDone:
+  message: "Accepted · 7 days"
+studioRecentUpdates:
+  message: "Latest updates"
+studioFloorWork:
+  message: "Work by floor"
+studioLiveSync:
+  message: "Live"
+studioSyncing:
+  message: "Syncing"
+studioClosedItem:
+  message: "Closed"
 studioMap:
   message: "Floor map"
 studioBoard:
@@ -1526,7 +1752,7 @@ studioHomeSeat:
 studioFullDelivery:
   message: "Deliver across teams"
 studioDeliveryNote:
-  message: "3 specialists · Meeting → Design → Engineering → Testing → Review"
+  message: "Meeting → Design → Engineering → Testing → Review · Up to 3 parallel engineers on Git projects"
 studioHandoffs:
   message: "Handoffs"
 studioMaterials:
@@ -1563,6 +1789,44 @@ studioPlanConflict:
   message: "Save the open brief in this department first."
 studioPlanUnavailable:
   message: "The original project or workspace is unavailable."
+studioCheck:
+  message: "Verification command"
+studioChecking:
+  message: "Running checks"
+studioUnchecked:
+  message: "No checks run"
+studioCheckHint:
+  message: "Run in the checkout after delivery, e.g. go test ./..."
+studioPassedCheck:
+  message: "Checks passed"
+studioFailedCheck:
+  message: "Check failed"
+studioRecheck:
+  message: "Recheck"
+studioChangedFiles:
+  message: "files"
+studioResumeTask:
+  message: "Resume task"
+studioWorkerProvider:
+  message: "Provider · blank inherits lead"
+studioWorkerModel:
+  message: "Model · optional"
+studioTasks:
+  message: "Implementation"
+studioQueuedTask:
+  message: "Waiting"
+studioReadyTask:
+  message: "Integrating"
+studioIntegratedTask:
+  message: "Integrated"
+studioBlockedTask:
+  message: "Blocked"
+studioDepends:
+  message: "After"
+studioReviewCommit:
+  message: "Review & commit"
+studioShipping:
+  message: "Pull request & CI"
 studioLookStyle:
   message: "Outfit"
 studioJoin:
@@ -1612,9 +1876,9 @@ studioDay:
 studioNight:
   message: "After hours"
 studioAnnex:
-  message: "Upper floor"
+  message: "Game R&D"
 studioGround:
-  message: "Main floor"
+  message: "Headquarters"
 studioProduct:
   message: "Product"
 studioEngineering:
@@ -1677,6 +1941,10 @@ studioRemote:
   message: "CEO Console"
 studioOnHost:
   message: "Files and agents stay on the selected computer."
+studioFirstPerson:
+  message: "First person · V"
+studioOverhead:
+  message: "Overhead · V"
 studioHint:
   message: "Tap to walk or meet a teammate  ·  Drag to look around  ·  WASD move  ·  F talk"
 studioSeats:
@@ -5374,3 +5642,199 @@ skyOpen:
   message: "Open star chart"
 skyReward:
   message: "Festival lights unlocked"
+studioShowroom:
+  message: "Showroom"
+studioShowcase:
+  message: "Plan a demo route, highlights and goals."
+studioGalleryHall:
+  message: "IP Gallery"
+studioCurate:
+  message: "Curate character art, worldbuilding and exhibits."
+studioDemoLab:
+  message: "Interactive demos"
+studioPrototype:
+  message: "Build a playable demo and check the core experience."
+studioPublishing:
+  message: "Publishing"
+studioBusiness:
+  message: "Business meetings"
+studioCoffee:
+  message: "Café"
+studioWelcomeDesk:
+  message: "Reception"
+studioProgressHub:
+  message: "Production hub"
+studioHubPitch:
+  message: "Review milestones and pending approvals."
+studioLevelDesign:
+  message: "Level design"
+studioLevelBrief:
+  message: "Design mechanics, level layouts and playtest criteria."
+studioArtTeam:
+  message: "Concept art"
+studioArtBrief:
+  message: "Develop silhouettes, colors and concept sheets."
+studioClientTeam:
+  message: "Game client"
+studioClientBrief:
+  message: "Implement and verify controls, gameplay and rendering."
+studioServerTeam:
+  message: "Game server"
+studioServerBrief:
+  message: "Build server logic and verify contracts locally."
+studioQaLab:
+  message: "QA lab"
+studioQaBrief:
+  message: "Reproduce issues and run regression checks."
+studioAnimationTeam:
+  message: "3D & animation"
+studioAnimationBrief:
+  message: "Model, rig and animate assets, then check exports."
+studioDevices:
+  message: "Device lab"
+studioDeviceBrief:
+  message: "Check input, visuals and performance across devices."
+studioBuildRoom:
+  message: "Build systems"
+studioPackageLab:
+  message: "Package QA"
+studioPackageBrief:
+  message: "Inspect local packages, versions and integrity."
+studioSoundRoom:
+  message: "Recording studio"
+studioSoundBrief:
+  message: "Plan voice lines, sound effects and mixing."
+studioPlayRoom:
+  message: "Playtest lounge"
+studioPlayBrief:
+  message: "Explore Starport and discuss the playtest."
+googleWorkImport:
+  message: "Import desktop OAuth JSON"
+googleWorkClient:
+  message: "Choose the desktop client JSON downloaded from Google Cloud."
+googleWorkConnect:
+  message: "Authorize with Google"
+googleWorkDisconnect:
+  message: "Disconnect on this device"
+googleWorkRevoke:
+  message: "Manage Google permissions"
+googleWorkFiles:
+  message: "Drive · Docs · Sheets · Slides"
+googleWorkFileScope:
+  message: "List file metadata and create new files"
+googleWorkMailScope:
+  message: "Read headers, manage drafts and send after confirmation"
+googleWorkEventScope:
+  message: "Read and create events on calendars you own"
+googleWorkPending:
+  message: "Complete authorization in your browser"
+googleWorkInvalid:
+  message: "Select a valid Google desktop OAuth client JSON."
+googleWorkAuthError:
+  message: "Authorization incomplete or expired. Reconnect and grant the selected permissions."
+googleWorkStoreError:
+  message: "Cannot access the system secure store."
+googleWorkFields:
+  message: "Check the form, recipient and start time."
+googleWorkFailed:
+  message: "Request failed. Check Google before retrying a write."
+googleWorkForbidden:
+  message: "Check API enablement and account permissions in Google Cloud."
+googleWorkChanged:
+  message: "Draft changed or unavailable. Review it in Gmail."
+googleWorkBusy:
+  message: "Working…"
+googleWorkEmpty:
+  message: "No recent items"
+googleWorkName:
+  message: "Title"
+googleWorkFolder:
+  message: "New folder"
+googleWorkStart:
+  message: "Start · YYYY-MM-DD HH:mm"
+googleWorkDuration:
+  message: "Minutes"
+googleWorkTo:
+  message: "Recipient email"
+googleWorkSubject:
+  message: "Subject"
+googleWorkBody:
+  message: "Message"
+googleWorkDraft:
+  message: "Save to Gmail drafts"
+googleWorkReview:
+  message: "Review before sending"
+googleWorkSend:
+  message: "Confirm and send"
+googleWorkSent:
+  message: "Email sent"
+googleWorkSaved:
+  message: "Saved in Gmail drafts"
+googleWorkCreated:
+  message: "Created · Open in Google"
+googleWorkOnly:
+  message: "Only remove the local connection? Existing Google files and drafts will be kept."
+googleWorkMeetNote:
+  message: "A Meet link may take a moment to appear in Calendar."
+kilnTitle:
+  message: "Kiln + Stage · 3D workshop"
+stageExport:
+  message: "Export MP4 with Stage"
+stageReveal:
+  message: "Show MP4 in folder"
+stageReady:
+  message: "NSGo Stage · Video cover"
+stageCover:
+  message: "Video cover"
+stageMissing:
+  message: "Install the desktop edition with kaji-stage to render videos."
+kilnNew:
+  message: "Start from a template"
+kilnArcade:
+  message: "Orbit arcade"
+kilnCharacter:
+  message: "Character"
+kilnScene:
+  message: "Scene"
+kilnPick:
+  message: "Build or inspect a local file"
+kilnPickHint:
+  message: "Kiln YAML · GLB · glTF · OBJ · STL"
+kilnMissing:
+  message: "Install Kiln locally and reopen this panel."
+kilnInput:
+  message: "Choose a Kiln scene, CAD, sculpt, assembly or a supported model file."
+kilnBrief:
+  message: "Model brief"
+kilnPrepare:
+  message: "Fill design assignment"
+kilnInstruction:
+  message: "Use Kiln for this asset. Read kiln spec scene, author editable source and materials in a new assets/kiln subfolder, check the source, export a GLB, then check and inspect the GLB and render kiln views. Report paths, triangles, materials and draw calls. Keep existing assets intact."
+kilnCriteria:
+  message: "Editable Kiln sources, validated GLB, six-view sheet and geometry report"
+kilnSource:
+  message: "Reveal source"
+kilnOutput:
+  message: "Reveal output"
+kilnExport:
+  message: "Save GLB as…"
+kilnAgain:
+  message: "Rebuild"
+kilnTriangle:
+  message: "Triangles"
+kilnMaterial:
+  message: "Materials"
+kilnDraw:
+  message: "Draw calls"
+kilnTimeout:
+  message: "Build exceeded five minutes."
+kilnStop:
+  message: "Build cancelled"
+kilnReady:
+  message: "Six-view review"
+kilnSaved:
+  message: "GLB saved"
+kilnLocal:
+  message: "Build on this Mac or PC"
+kilnDemo:
+  message: "Practice mode cannot run a real design assignment."
