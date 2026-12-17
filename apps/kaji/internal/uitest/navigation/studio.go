@@ -119,8 +119,20 @@ func StudioFloors(t *testing.T) {
 			app.Press("id:studio-room-lobby")
 			app.Press("id:studio-call-lift")
 			app.WaitFor("id:studio-lift-picker >> text:/"+floor+"/", 3*time.Second)
+			// Native WaitUntil settles UI transitions without ticking the game's manual frame clock.
+			if !fixture.Headless() {
+				for range 12 {
+					app.Advance(time.Second)
+					if app.Enabled("id:studio-ride") {
+						break
+					}
+				}
+			}
 			app.WaitUntil(12*time.Second, func() bool { return app.Enabled("id:studio-ride") })
 			app.Press("id:studio-ride")
+			if !fixture.Headless() {
+				app.Advance(3 * time.Second)
+			}
 			app.WaitForGone("id:studio-lift-picker", 9*time.Second)
 
 			if floor == "1F" {
