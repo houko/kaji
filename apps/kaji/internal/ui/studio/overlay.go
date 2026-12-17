@@ -154,7 +154,7 @@ func (c Crew) Dot() core.Color {
 
 // The room signs use the same icons as the studio's room tabs.
 var roomIcons = map[string]func() *core.SVG{
-	"@board": lucide.NotebookPen, "@ceo": lucide.Crown,
+	"@board": lucide.NotebookPen, "@ceo": lucide.Crown, "@lift": lucide.ArrowRight,
 	"lobby": lucide.ConciergeBell, "product": lucide.NotebookPen, "design": lucide.Palette, "engineering": lucide.Hammer,
 	"launch": lucide.Rocket, "data": lucide.ChartLine, "marketing": lucide.Megaphone, "support": lucide.Headset,
 	"ops": lucide.Server, "security": lucide.ShieldCheck, "meeting": lucide.Presentation, "lounge": lucide.Coffee,
@@ -288,10 +288,18 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 			signs = append(signs, sign{c, pt, depth})
 		}
 	}
+	liftTitle := "1F ↑ 2F"
+	if f.Upper {
+		liftTitle = "2F ↓ 1F"
+	}
+	if f.Lift != 0 {
+		liftTitle = ""
+	}
 	for _, hub := range []struct {
 		id, title string
 		at        vec
 	}{
+		{"@lift", liftTitle, vec{X: liftCenter(), Y: .38, Z: layout.Bounds.Max[1]}},
 		{"@board", f.Board, vec{X: 1.85, Y: .24, Z: -1.42}},
 		{"@ceo", f.Executive, vec{X: -2.86, Y: .4, Z: .16}},
 	} {
@@ -435,7 +443,7 @@ func (w *world) drawSign(d *core.Drawing, x, y float32, c Crew, small bool, view
 	left, top := max(5, min(viewport-width-5, x-width/2)), y-h-6
 	alpha := float32(.9)
 	text := core.RGB(0xffffff)
-	if c.Headcount() == 0 && c.Room != "@board" && c.Room != "@ceo" && !c.NeedsYou {
+	if c.Headcount() == 0 && c.Room != "@board" && c.Room != "@ceo" && c.Room != "@lift" && !c.NeedsYou {
 		alpha, text = .7, core.RGB(0xb9c2d6)
 	}
 	d.SetFillColor(core.RGBA(0x142543, alpha)).BeginPath().RoundRect(left, top, width, h, h/2).Fill()

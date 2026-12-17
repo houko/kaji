@@ -39,6 +39,7 @@ type Floor struct {
 	Accepted          [4]bool
 	Product           string
 	Evening, Upper    bool
+	Lift              int // 0 closed, 1 or 2 for the called car
 	Finish, Furniture int
 	HidePlants        bool
 }
@@ -162,6 +163,8 @@ const (
 	Department   = -4
 	ProjectBoard = -5
 	CEOOffice    = -6
+	LiftA        = -7
+	LiftB        = -8
 )
 
 func starPosition(room string) vec {
@@ -441,7 +444,9 @@ func (w *world) officeStep(dt float32, f Floor, talk func(int)) {
 		w.planner().route = nil
 		w.target = w.player.Add(vec{X: x*cos(w.orbit) + z*sin(w.orbit), Z: z*cos(w.orbit) - x*sin(w.orbit)})
 	}
-	if w.keys.JustPressed("talk") && roomAt(w.player) == w.room {
+	if w.keys.JustPressed("talk") && w.player.Z >= layout.Bounds.Max[1]-1.0 && w.player.Z <= layout.Bounds.Max[1] && absf(w.player.X-liftCenter()) <= 2.6 {
+		w.callLift(nearestLift(w.player.X))
+	} else if w.keys.JustPressed("talk") && roomAt(w.player) == w.room {
 		// Talk to the nearest person in this room only.
 		nearest, pick := float32(math.MaxFloat32), -1
 		for i := range positions {
@@ -455,7 +460,14 @@ func (w *world) officeStep(dt float32, f Floor, talk func(int)) {
 	}
 	w.walking = w.officeWalk(dt)
 	if !w.walking {
-		if w.travel {
+		if w.pending == LiftA || w.pending == LiftB {
+			event := w.pending
+			w.pending = -1
+			w.yaw = 0
+			if w.player.Sub(w.target).Len() < .05 {
+				talk(event)
+			}
+		} else if w.travel {
 			w.arrived()
 		} else if w.pending >= 0 {
 			i := w.pending
@@ -551,6 +563,8 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 		for i := len(w.signs) - 1; i >= 0; i-- {
 			if s := w.signs[i]; x >= s.x0 && x <= s.x1 && y >= s.y0 && y <= s.y1 {
 				switch s.room {
+				case "@lift":
+					w.callLift(nearestLift(w.player.X))
 				case "@board":
 					if w.inspect != nil {
 						w.inspect(ProjectBoard)
@@ -645,6 +659,10 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 			if ray.Dir.Z > .001 && w.player.Z <= layout.Bounds.Max[1] && !onTerrace(w.target) {
 				t := (layout.Terrace.Min[1] - ray.Origin.Z) / ray.Dir.Z
 				hit := ray.At(t)
+				if t > 0 && hit.Y >= 0 && hit.Y <= 2.65 && absf(hit.X-liftCenter()) <= 2.3 {
+					w.callLift(nearestLift(hit.X))
+					return
+				}
 				if t > 0 && hit.Y >= 0 && hit.Y <= 2.35 && absf(hit.X-terraceCenter(0).X) <= terraceHalfWidth() {
 					w.target = terraceCenter(layout.Terrace.Min[1] + 1.6)
 				}

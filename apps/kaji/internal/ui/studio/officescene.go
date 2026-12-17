@@ -37,6 +37,9 @@ type officeScene struct {
 	strips map[string]*[4][]roomPaint
 	// walls are the office's cutaway walls and what hangs on them; cutAt is w.elapsed when they last moved and cutReady whether they have been placed once.
 	terraceLeaves [2]*scene3d.Node
+	liftLeaves    [2][2]*scene3d.Node
+	liftDigits    [2][2]*scene3d.Node
+	liftOpen      [2]float32
 	walls         []cutWall
 	cutAt         float32
 	cutReady      bool
@@ -184,6 +187,11 @@ func (w *world) officeNodes() *officeScene {
 	}
 	s.walls = cutWalls(w.built)
 	floor := nodes["office_floor"]
+	for i := range s.liftLeaves {
+		prefix := fmt.Sprintf("lift%d", i)
+		s.liftLeaves[i] = [2]*scene3d.Node{floor.FindByName(prefix + "Left"), floor.FindByName(prefix + "Right")}
+		s.liftDigits[i] = [2]*scene3d.Node{floor.FindByName(prefix + "Floor1"), floor.FindByName(prefix + "Floor2")}
+	}
 	s.terraceLeaves = [2]*scene3d.Node{floor.FindByName("terraceLeft"), floor.FindByName("terraceRight")}
 	for i, id := range []string{"atriumCafe", "atriumLibrary", "atriumGallery"} {
 		s.furniture[i] = floor.FindByName(id)
@@ -368,6 +376,18 @@ func (w *world) sceneMode(f Floor) {
 		}
 	}
 	s.pulseStrips(officeCrews(f), w.elapsed)
+	for i, leaves := range s.liftLeaves {
+		s.liftDigits[i][0].SetVisible(!f.Upper)
+		s.liftDigits[i][1].SetVisible(f.Upper)
+		delta := max(0, w.elapsed-s.cutAt) / .42
+		if f.Lift != i+1 {
+			delta = -delta
+		}
+		s.liftOpen[i] = max(0, min(1, s.liftOpen[i]+delta))
+		travel := .76 * smooth(s.liftOpen[i])
+		leaves[0].SetPosition(vec{X: -travel})
+		leaves[1].SetPosition(vec{X: travel})
+	}
 	s.slideTerraceDoor(w.player)
 	s.cutaway(w.orbit, w.elapsed)
 }

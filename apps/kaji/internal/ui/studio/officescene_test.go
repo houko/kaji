@@ -784,3 +784,24 @@ func TestAtriumFurnishings(t *testing.T) {
 		}
 	}
 }
+
+func TestLiftDoorsAndIndicators(t *testing.T) {
+	w := &world{built: buildStudio(t), office: true, room: "lobby"}
+	s := w.officeNodes()
+	for _, car := range []int{1, 2, 0} {
+		w.elapsed++
+		w.sceneMode(Floor{Office: true, Room: "lobby", Upper: car == 2, Lift: car})
+		for i, pair := range s.liftLeaves {
+			travel := float32(0)
+			if car == i+1 {
+				travel = .76
+			}
+			if pair[0].Local.Pos.X != -travel || pair[1].Local.Pos.X != travel {
+				t.Fatalf("wrong door position for lift %d", i)
+			}
+			if s.liftDigits[i][0].Visible != (car != 2) || s.liftDigits[i][1].Visible != (car == 2) {
+				t.Fatal("incorrect floor indicator")
+			}
+		}
+	}
+}

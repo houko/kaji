@@ -133,7 +133,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		executive
 		people
 		personnel
+		liftPanel
 	)
+	liftCar := core.NewSignal(cx, 0)
 	panelMode := core.NewSignal(cx, department)
 	employee := core.NewSignal(cx, protocol.StudioEmployee{})
 	record := func(id string) (protocol.StudioEmployee, bool) {
@@ -383,6 +385,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		prefs := house.Get()
 		idx := floorIndex.Get()
 		f := studio.Floor{Uniforms: prefs.Uniforms[idx], Finish: prefs.Finish[idx], Furniture: prefs.Furniture[idx], HidePlants: prefs.HidePlants[idx], Product: find(baseID.Get()).WorkspaceID, Evening: house.Get().Evening[floorIndex.Get()], Upper: floorIndex.Get() == 1, Room: c.Room, Selected: max(0, focus), Active: c.Active, Names: c.Names, Menu: menu.Get(), Closeup: menu.Get() && (panelMode.Get() == profile || panelMode.Get() == personnel && employee.Get().ID != "") && focus >= 0, Office: true, Crews: present.Get(), Explore: true, Board: fmt.Sprintf("%s  %d/4", locales.StudioBoard(cx), acceptedStages(done)), Executive: locales.StudioCEO(cx)}
+		if f.Menu && panelMode.Get() == liftPanel {
+			f.Lift = liftCar.Get()
+		}
 		stage := 0
 		for i, r := range rooms {
 			if r.kind == roomStage {
@@ -1280,13 +1285,51 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			small("studio-go-"+r.id, lucide.ArrowRight, func() string { return locales.StudioGo(cx) }, func() { chooseRoom(i); openPanel(department) }),
 		}})
 	}
+	liftAction := func(id string, fromHall bool) motion.Action {
+		return motion.Action{TestID: id, Size: ui.SizeSmall, Variant: ui.ButtonOutline, Icon: lucide.ArrowRight, Disabled: func() bool { return (floorIndex.Get() == 0 && xp() < 300) || hasDraft() || game.Busy.Get() }, TextFunc: func() string {
+			if floorIndex.Get() == 1 {
+				return locales.StudioGround(cx)
+			}
+			if xp() < 300 {
+				if fromHall {
+					return fmt.Sprintf("%s · %d / 300 XP", locales.StudioAnnex(cx), xp())
+				}
+				return locales.StudioAnnex(cx) + " · 300 XP"
+			}
+			return locales.StudioAnnex(cx)
+		}, OnPress: func() {
+			next := 1 - floorIndex.Get()
+			ws := house.GetUntracked().Products[next]
+			floorIndex.Set(next)
+			choseRoom = true
+			if it := latest(ws); it.ID != "" {
+				show(it)
+			} else {
+				fresh("")
+				chooseRoom(1)
+			}
+			if fromHall {
+				chooseRoom(0)
+			}
+			menu.Set(false)
+		}}
+	}
 	lobby := core.View{TestID: "studio-lobby", Style: core.Style{Gap: 10, MinWidth: core.Pt(0)}, Children: append([]core.Node{
 		ui.Textf(func() string { return locales.StudioWelcome(cx) }, 14, ui.Regular, colors.Text),
 	}, desks...)}
 	controls := core.Dynamic(func(*core.Scope) core.Node {
 		switch currentRoom().kind {
 		case roomLobby:
-			return lobby
+			if terminal {
+				return lobby
+			}
+			return core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
+				small("studio-call-lift", lucide.ArrowRight, func() string {
+					if floorIndex.Get() == 1 {
+						return "2F ↓ 1F"
+					}
+					return "1F ↑ 2F"
+				}, func() { liftCar.Set(1); openPanel(liftPanel) }), lobby}}
 		case roomLounge:
 			return lounge
 		}
@@ -1316,6 +1359,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	}
 	open := func(i int) {
 		switch i {
+		case studio.LiftA, studio.LiftB:
+			liftCar.Set(studio.LiftA - i + 1)
+			openPanel(liftPanel)
 		case studio.ToggleAtlas:
 			openPanel(directory)
 		case studio.ProjectBoard:
@@ -1518,27 +1564,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 				app.NotifyError(err.Error())
 			}
 		}),
-		motion.Action{TestID: "studio-elevator", Size: ui.SizeSmall, Variant: ui.ButtonOutline, Icon: lucide.ArrowRight, Disabled: func() bool { return (floorIndex.Get() == 0 && xp() < 300) || hasDraft() || game.Busy.Get() }, TextFunc: func() string {
-			if floorIndex.Get() == 1 {
-				return locales.StudioGround(cx)
-			}
-			if xp() < 300 {
-				return locales.StudioAnnex(cx) + " · 300 XP"
-			}
-			return locales.StudioAnnex(cx)
-		}, OnPress: func() {
-			next := 1 - floorIndex.Get()
-			ws := house.GetUntracked().Products[next]
-			floorIndex.Set(next)
-			choseRoom = true
-			if it := latest(ws); it.ID != "" {
-				show(it)
-			} else {
-				fresh("")
-				chooseRoom(1)
-			}
-			menu.Set(false)
-		}},
+		liftAction("studio-elevator", false),
 	}}
 	openFile := func(p protocol.StudioEmployee) {
 		employee.Set(p)
@@ -1841,7 +1867,15 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	}
 
 	below := func() core.Points { return max(15, cx.Env().TitleBar().Top+4) + 56 }
-	panel := core.Show{When: menu.Get, Then: func(cx *core.Scope) core.Node {
+	liftPicker := core.Show{When: func() bool { return menu.Get() && panelMode.Get() == liftPanel }, Then: func(cx *core.Scope) core.Node {
+		return core.View{TestID: "studio-lift-picker", Style: core.Style{Position: core.Absolute, Bottom: core.Pt(40), Left: core.Pt(16), Right: core.Pt(16), AlignItems: core.AlignCenter}, Children: []core.Node{
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.All(14), Gap: 14, CornerRadius: 18, Background: glass}, Children: []core.Node{
+				ui.Textf(func() string { return fmt.Sprintf("%c · %dF", 'A'+liftCar.Get()-1, floorIndex.Get()+1) }, 16, ui.Semibold, gold),
+				liftAction("studio-ride", true),
+				motion.IconButton{TestID: "studio-lift-close", Icon: lucide.X, LabelFunc: func() string { return locales.ActionClose(cx) }, OnPress: func() { menu.Set(false) }},
+			}}}}
+	}}
+	panel := core.Show{When: func() bool { return menu.Get() && panelMode.Get() != liftPanel }, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "studio-dialog", StyleFunc: func() core.Style { return core.Style{Top: core.Pt(below())} }, Style: core.Style{Position: core.Absolute, Right: core.Pt(20), Bottom: core.Pt(25), Width: core.Pct(54), MaxWidth: core.Pt(486), Padding: core.All(19), CornerRadius: 21, Gap: 12, Overflow: core.Hidden, Background: core.RGBA(0x101e35, .92), Borders: core.Edges{Top: 2}, BorderColors: core.EdgeColors{Top: gold()}}, Children: []core.Node{
 			core.View{Style: row, Children: []core.Node{
 				ui.Icon(lucide.Sparkles, 18, gold),
@@ -1896,7 +1930,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 					small("studio-map", lucide.Map, func() string { return locales.StudioMap(cx) }, func() { openPanel(directory) }),
 				}},
 			}},
-			hud, panel,
+			hud, panel, liftPicker,
 		}},
 	}}
 }

@@ -102,11 +102,60 @@ func TestOfficeZoomAndTilt(t *testing.T) {
 	}
 }
 
-func TestTerraceClick(t *testing.T) {
+func TestLiftView(t *testing.T) {
 	w := officeWorld("lobby")
+	w.orbit = .8
+	pitch := w.planner().pitch
+	w.officeView(.016, Floor{Office: true, Menu: true, Lift: 1})
+	for _, x := range layout.Lifts {
+		if _, _, ok := w.camera(1.5).WorldToScreen(vec{X: x, Y: 2.4, Z: layout.Terrace.Min[1]}, 900, 600); !ok || cos(w.orbit) > -.95 {
+			t.Fatal("car display outside view")
+		}
+	}
+	w.officeView(.016, Floor{Office: true})
+	if w.orbit != .8 || w.planner().pitch != pitch {
+		t.Fatal("picker lost camera angle")
+	}
+}
+
+func TestLiftApproach(t *testing.T) {
+	for i, x := range layout.Lifts {
+		w := officeWorld("lobby")
+		w.orbit = math.Pi
+		w.snapCamera()
+		f := Floor{Office: true, Room: "lobby"}
+		point, _, ok := w.camera(1.5).WorldToScreen(vec{X: x, Y: 1.2, Z: layout.Terrace.Min[1]}, 900, 600)
+		if !ok {
+			t.Fatal("lift outside view")
+		}
+		w.tap(point.X, point.Y, 900, 600, f)
+		check := func() {
+			event := -1
+			for range 600 {
+				w.step(1.0/60, f, func(n int) { event = n })
+				if blocked(w.player) {
+					t.Fatal("crossed wall", w.player)
+				}
+				if event != -1 {
+					break
+				}
+			}
+			if event != LiftA-i || absf(w.player.X-x) > .05 {
+				t.Fatalf("car %d: event %d at %v, target %v", i, event, w.player, w.target)
+			}
+		}
+		check()
+		w.keys.Bind("talk", input.Key("f"))
+		w.keys.Press("talk")
+		check()
+	}
+}
+
+func TestTerraceClick(t *testing.T) {
+	w := officeWorld("lounge")
 	w.orbit = math.Pi
 	w.snapCamera()
-	f := Floor{Office: true, Room: "lobby"}
+	f := Floor{Office: true, Room: "lounge"}
 	point, _, ok := w.camera(1.5).WorldToScreen(terraceCenter(layout.Terrace.Min[1]).Add(vec{Y: 1.4}), 900, 600)
 	if !ok {
 		t.Fatal("door outside view")
@@ -134,17 +183,17 @@ func TestTerraceClick(t *testing.T) {
 	}
 	w.clickFloor(terraceCenter(layout.Terrace.Min[1] + 2).Add(vec{X: 2}))
 	walk()
-	lobby, _ := layoutRoom("lobby")
-	w.clickFloor(lobby.at(lobby.Inside))
+	lounge, _ := layoutRoom("lounge")
+	w.clickFloor(lounge.at(lounge.Inside))
 	walk()
-	if roomAt(w.player) != "lobby" {
-		t.Fatal("did not return through reception", w.player)
+	if roomAt(w.player) != "lounge" {
+		t.Fatal("did not return through lounge", w.player)
 	}
 }
 
 func TestTerraceAccess(t *testing.T) {
-	lobby, _ := layoutRoom("lobby")
-	entrance := lobby.at(lobby.Doorway)
+	lounge, _ := layoutRoom("lounge")
+	entrance := lounge.at(lounge.Doorway)
 	outside := entrance.Add(vec{Z: 2.6})
 	if blocked(outside) || !legClear(entrance, outside) {
 		t.Fatal("front door does not lead onto the terrace")
@@ -162,11 +211,11 @@ func TestTerraceAccess(t *testing.T) {
 			t.Fatalf("rail failed at %v", p)
 		}
 	}
-	w := officeWorld("lobby")
+	w := officeWorld("lounge")
 	w.player = entrance
 	w.keys.Press("s")
 	for range 120 {
-		w.step(1.0/60, Floor{Office: true, Room: "lobby"}, func(int) {})
+		w.step(1.0/60, Floor{Office: true, Room: "lounge"}, func(int) {})
 	}
 	w.keys.Release("s")
 	if w.player.Z <= outside.Z || blocked(w.player) {

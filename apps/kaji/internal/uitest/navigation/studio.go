@@ -139,6 +139,14 @@ func StudioFloors(t *testing.T) {
 	swap()
 	app.Press("id:studio-interact")
 	app.WaitFor("id:studio-dialog >> text:/^Build the calendar$/", 4*time.Second)
+	for _, floor := range []string{"1F", "2F"} {
+		app.Press("id:studio-map")
+		app.Press("id:studio-room-lobby")
+		app.Press("id:studio-call-lift")
+		app.WaitFor("id:studio-lift-picker >> text:/"+floor+"/", 3*time.Second)
+		app.Press("id:studio-ride")
+		app.WaitForGone("id:studio-lift-picker", 3*time.Second)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	items, err := host.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})

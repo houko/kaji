@@ -7,9 +7,10 @@ import (
 
 // officeLayout is models/office.layout.json, written by `python3 models/build.py --layout` from its LAYOUT dict. Room geometry is in room-local metres (origin at the room centre, local +Z toward the door and the camera); room centres and the corridor graph are world metres on the floor plane (X east, Z south).
 type officeLayout struct {
-	Version int  `json:"version"`
-	Bounds  rect `json:"bounds"`
-	Terrace rect `json:"terrace"`
+	Version int        `json:"version"`
+	Bounds  rect       `json:"bounds"`
+	Lifts   [2]float32 `json:"lifts"`
+	Terrace rect       `json:"terrace"`
 	// Props are corridor furniture (plants, benches, water coolers, vending machines) as world-metre rectangles; the kind each was built as is in the JSON for the model builder only.
 	Props []rect `json:"props"`
 	// Core is the executive desk footprint in the atrium.
@@ -87,6 +88,15 @@ func mustLayout() officeLayout {
 		panic(fmt.Errorf("office layout: %w", err))
 	}
 	return l
+}
+
+func liftCenter() float32 { return (layout.Lifts[0] + layout.Lifts[1]) / 2 }
+
+func nearestLift(x float32) int {
+	if x > liftCenter() {
+		return 1
+	}
+	return 0
 }
 
 // layoutRoom is the office room with this id.

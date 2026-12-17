@@ -24,6 +24,8 @@ type officePlan struct {
 	floor Floor
 	// pitch is how steeply the camera looks down, which a vertical drag changes.
 	pitch float32
+	// Keep the player’s chosen angle while the lift picker frames the doors.
+	savedOrbit, savedPitch float32
 	// pan is the drag translation already applied to the view.
 	pan core.Point
 	// twist is the trackpad rotation already applied to the view.
@@ -99,6 +101,9 @@ func (w *world) scroll(dy float32) {
 
 // aim is what the camera looks at: just ahead of the player in the view's direction, or at the farthest step the middle of the floor, nudged toward the camera, so the overview shows every room wherever the player is.
 func (p *officePlan) aim(w *world) vec {
+	if p.floor.Lift != 0 {
+		return vec{X: liftCenter(), Y: 1.1, Z: layout.Bounds.Max[1] - .6}
+	}
 	back := vec{X: sin(w.orbit), Z: cos(w.orbit)}
 	if w.zoomStep() == len(zoomDistances)-1 {
 		return back.Scale(.9).Add(vec{Y: .9})
@@ -190,6 +195,14 @@ func (w *world) snapCamera() {
 func (w *world) officeView(dt float32, f Floor) {
 	p := w.planner()
 	p.menu = f.Menu
+	if f.Lift != 0 && p.floor.Lift == 0 {
+		p.savedOrbit, p.savedPitch = w.orbit, p.pitch
+		w.orbit, p.pitch = math.Pi, .55
+		p.ready = false
+	} else if f.Lift == 0 && p.floor.Lift != 0 {
+		w.orbit, p.pitch = p.savedOrbit, p.savedPitch
+		p.ready = false
+	}
 	p.floor = f
 	if !f.Menu {
 		if w.keys.JustPressed("zoomin") {
@@ -288,10 +301,10 @@ func (b rect) hits(x, z, rad float32) bool {
 	return dx*dx+dz*dz < rad*rad
 }
 
-// The opening is aligned with reception. Allow enough space on both sides for the player and the door jambs.
+// The opening is aligned with the lounge. Allow enough space on both sides for the player and the door jambs.
 var terraceDoor = func() rect {
-	lobby, _ := layoutRoom("lobby")
-	return rect{Min: [2]float32{lobby.Center[0] + lobby.Door[0] + playerRadius + .04, layout.Bounds.Max[1]}, Max: [2]float32{lobby.Center[0] + lobby.Door[1] - playerRadius - .04, layout.Terrace.Min[1] + playerRadius + .09}}
+	lounge, _ := layoutRoom("lounge")
+	return rect{Min: [2]float32{lounge.Center[0] + lounge.Door[0] + playerRadius + .04, layout.Bounds.Max[1]}, Max: [2]float32{lounge.Center[0] + lounge.Door[1] - playerRadius - .04, layout.Terrace.Min[1] + playerRadius + .09}}
 }()
 
 func terraceHalfWidth() float32 {
@@ -487,7 +500,7 @@ func (w *world) routeTo(r *roomLayout, goal vec) {
 	var route []vec
 	at, node := w.player, -1
 	if at.Z > layout.Bounds.Max[1] {
-		node = layout.Graph.Doors["lobby"]
+		node = layout.Graph.Doors["lounge"]
 		at = layout.Graph.node(node)
 		if onTerrace(w.player) {
 			route = append(route, terraceCenter(terraceDoor.Max[1]+.16))
@@ -524,17 +537,33 @@ func (w *world) routeTo(r *roomLayout, goal vec) {
 	w.target = goal
 }
 
-// Direct floor clicks normally stop at walls. Only a change of side warrants routing through reception.
+// Approach the selected car through the reception corridor before showing the floor controls.
+func (w *world) callLift(car int) {
+	lobby, _ := layoutRoom("lobby")
+	entry := lobby.at(lobby.Doorway)
+	target := vec{X: layout.Lifts[car], Z: entry.Z}
+	if w.player.Z >= layout.Bounds.Max[1]-1.3 && w.player.Z <= layout.Bounds.Max[1] && legClear(w.player, target) {
+		w.planner().route = nil
+	} else {
+		w.routeTo(lobby, entry)
+	}
+	w.target = target
+	w.planner().route = append(w.planner().route, w.target)
+	w.pending = LiftA - car
+	w.travel = false
+}
+
+// Direct floor clicks normally stop at walls. Only a change of side warrants routing through the lounge.
 func (w *world) clickFloor(goal vec) {
 	p := w.planner()
 	p.route = nil
 	w.target = goal
-	entry := layout.Graph.node(layout.Graph.Doors["lobby"])
+	entry := layout.Graph.node(layout.Graph.Doors["lounge"])
 	landing := terraceCenter(terraceDoor.Max[1] + .16)
 	if onTerrace(goal) && !onTerrace(w.player) {
 		if w.player.Z <= layout.Bounds.Max[1] {
-			lobby, _ := layoutRoom("lobby")
-			w.routeTo(lobby, entry)
+			lounge, _ := layoutRoom("lounge")
+			w.routeTo(lounge, entry)
 		}
 		p.route = append(p.route, landing)
 		w.target = goal

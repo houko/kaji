@@ -147,13 +147,13 @@ def _lobby_seats():
     return seats, obstacles
 
 
-# The floor plan: a service core in the middle with a corridor around it. The north row, along the windows, is the lounge and four departments side by side; the west of the core is the boardroom, the east the data team; the south row, by the entrance, is two glass offices, reception, launch and support. Every zone is 5 m deep and opens south, toward the camera; only its width varies. The corridors between the rows and the core are 3.6 m from zone edge to core wall and those beside it 4.4 m, and an aisle of 1.3 m (north) or 1.5 m (south) separates neighbouring zones in a row.
+# The floor plan: a service core in the middle with a corridor around it. The north row, along the windows, is five departments side by side; the west of the core is the boardroom, the east the data team; the south row, by the entrance, is two glass offices, reception, lounge and support. Every zone is 5 m deep and opens south, toward the camera; only its width varies. The corridors between the rows and the core are 3.6 m from zone edge to core wall and those beside it 4.4 m, and an aisle of 1.3 m (north) or 1.5 m (south) separates neighbouring zones in a row.
 # id, kind, centre x, centre z, half width, accent (sign colour), carpet colour
 _ROOMS = [
     ("product", "desk", -7.3, -8.6, 3, "gold", "apricot"),
     ("design", "desk", 0, -8.6, 3, "rose", "lilac"),
     ("engineering", "desk", 7.3, -8.6, 3, "blue", "slate"),
-    ("launch", "desk", 6.4, 8.6, 3, "red", "coral"),
+    ("launch", "desk", -14.6, -8.6, 3, "red", "coral"),
     ("data", "desk", 13.25, 0, 4.35, "purple", "mint"),
     ("marketing", "desk", 14.6, -8.6, 3, "plum", "blush2"),
     ("support", "desk", 13.9, 8.6, 3, "jade", "sand"),
@@ -161,7 +161,7 @@ _ROOMS = [
     ("lobby", "lobby", -1.4, 8.6, 3.3, "teal", "stone"),
     ("security", "desk", -14.6, 8.6, 2.3, "steel", "navy"),
     ("meeting", "meeting", -13.25, 0, 4.35, "vellum", "vellum"),
-    ("lounge", "lounge", -14.6, -8.6, 3, "moss", "moss2"),
+    ("lounge", "lounge", 6.4, 8.6, 3, "moss", "moss2"),
 ]
 
 # The desk and the project wall face a common open space for reporting.
@@ -202,8 +202,8 @@ def _round(v):
 def _layout():
     rooms = []
     for rid, kind, cx, cz, hw, accent, carpet in _ROOMS:
-        # A zone's way in is near its front-right corner (reception's in the middle, facing the entrance).
-        door = [-1.2, 1.2] if kind == "lobby" else [round(hw - 2.1, 4), round(hw - 0.7, 4)]
+        # A zone's way in is near its front-right corner (reception and lounge face their own central entrances).
+        door = [-1.2, 1.2] if kind in ("lobby", "lounge") else [round(hw - 2.1, 4), round(hw - 0.7, 4)]
         mid = (door[0] + door[1]) / 2
         seats, obstacles = {"desk": _desk_seats, "meeting": _meeting_seats, "lounge": _lounge_seats, "lobby": _lobby_seats}[kind]()
         # The corner prop, the front pieces and the plant keep to the zone's corners; a glass office is too narrow for any of them.
@@ -227,7 +227,7 @@ def _layout():
             "doorway": [mid, 3.3],
             "inside": [mid, 1.6],
             # The 2D sign floats over the name plate on its totem beside the way in, clear of anyone standing just inside: left of it, or right of reception's.
-            "sign": [round(door[1] + 0.95 if kind == "lobby" else door[0] - 0.8, 4), 0.75, 2.56],
+            "sign": [round(door[1] + 0.75 if kind == "lounge" else door[1] + 0.95 if kind == "lobby" else door[0] - 0.8, 4), 0.75, 2.56],
             "lamp": [0, 2.6, -0.3],
             "seats": seats,
         }
@@ -277,10 +277,11 @@ def _layout():
         edges.append([row[west], n])
         edges.append([n, row[west + 1]])
     foyer = next(r for r in rooms if r["id"] == "lobby")
-    center = foyer["center"][0] + foyer["doorway"][0]
+    center = next(r["center"][0] for r in rooms if r["id"] == "lounge")
     return _round(
         {
             "version": 1,
+            "lifts": [foyer["center"][0] + dx for dx in (-1.42, 1.42)],
             "terrace": _rect(center - 3.4, 12.6, center + 3.4, 16.5),
             "bounds": {"min": [-18.8, -12.3], "max": [18.8, 12.3]},
             "props": [dict(_rect(*p["rect"]), kind=p["kind"], yaw=p["yaw"]) for p in _corridor_props()],
@@ -1237,12 +1238,14 @@ def _lobby_room(room):
     recep = room["seats"][0]
     chair(recep["pos"][0], recep["pos"][1], recep["yaw"])
     _place("monitor_lobby", -0.45, 1.05, 0.62, ry=math.atan2(0.45, -1.92))
-    # KAJI brand wall between the two lifts.
+    # Reception faces the lift bank across the arrival hall.
     with _wall("n", 2.4, decor=True):
         part("teal", 0, 1.45, _WALL + 0.015, 3.4, 1.6, 0.03)
         logo_letters(0, 1.45, _WALL + 0.045, 0.6, "gold")
         for s in (-1, 1):
-            lift_door(s * 2.3, _WALL + 0.01)
+            for x in (2.0, 2.22, 2.44, 2.66, 2.88):
+                part("bronze", s * x, 1.40, _WALL + 0.045, 0.09, 1.82, 0.075)
+            part("lamp", s * 1.83, 1.40, _WALL + 0.04, 0.035, 1.82, 0.05)
     sofa(-2.0, 1.4, math.pi / 2)
     plant(2.55, 1.95)
     plant(-2.55, -0.5)
@@ -1696,6 +1699,44 @@ def _terrace():
         part("steel", x0 + (x1 - x0) * i / 4, 0.56, z1 - 0.05, 0.07, 1.12, 0.08)
 
 
+def _lift_bank(panel, left, right):
+    # A recessed cabin behind each pair of doors, capped by an illuminated floor display.
+    mid = (left + right) / 2
+    panel("ink", left, right, 0, 2.76, -0.86, -0.8)
+    panel("stone", left, right, 0, 0.03, -0.8, 0.10)
+    panel("bronze", left, right, 2.66, 2.76, -0.85, 0.14)
+    for a, b in ((left, left + 0.14), (right - 0.14, right)):
+        panel("steel", a, b, 0, 2.7, -0.8, 0.10)
+    panel("stone", left, right, 2.2, 2.66, 0, 0.13)
+    panel("brass", left, right, 2.62, 2.66, 0.13, 0.16)
+    for i, x in enumerate(LAYOUT["lifts"]):
+        for a, b in ((left if i == 0 else mid, x - 0.87), (x + 0.87, mid if i == 0 else right)):
+            panel("stone", a, b, 0, 2.2, 0, 0.13)
+            panel("steel", a, b, 0, 0.14, 0.13, 0.15)
+        panel("brass", x - 0.87, x + 0.87, 2.13, 2.20, 0.03, 0.16)
+        panel("lamp", x - 0.73, x + 0.73, 2.1, 2.13, 0.05, 0.14)
+        panel("shade", x - 0.82, x + 0.82, 0.03, 2.1, -0.79, -0.77)
+        panel("brass", x - 0.82, x + 0.82, 0.90, 0.96, -0.77, -0.72)
+        for sign, leaf in ((-1, "Left"), (1, "Right")):
+            panel("bronze", x + sign * 0.77, x + sign * 0.87, 0, 2.14, 0.03, 0.16)
+            with furnishing(f"lift{i}{leaf}"):
+                panel("slate", x + sign * 0.012, x + sign * 0.78, 0.035, 2.10, -0.05, 0.02)
+                panel("shade", x + sign * 0.055, x + sign * 0.73, 0.09, 2.05, 0.02, 0.03)
+                panel("steel", x + sign * 0.012, x + sign * 0.032, 0.04, 2.1, 0.03, 0.04)
+        panel("ink", x - 0.33, x + 0.33, 2.24, 2.58, 0.13, 0.16)
+        # Seen from the lobby, world +X points left.
+        with furnishing(f"lift{i}Floor1"):
+            panel("lamp", x - 0.022, x + 0.022, 2.29, 2.53, 0.16, 0.18)
+        with furnishing(f"lift{i}Floor2"):
+            for y in (2.29, 2.395, 2.50):
+                panel("lamp", x - 0.075, x + 0.075, y, y + 0.03, 0.16, 0.18)
+            panel("lamp", x - 0.075, x - 0.045, 2.40, 2.51, 0.16, 0.18)
+            panel("lamp", x + 0.045, x + 0.075, 2.30, 2.41, 0.16, 0.18)
+    panel("steel", mid - 0.14, mid + 0.14, 0.87, 1.43, 0.13, 0.17)
+    for y in (1.02, 1.27):
+        panel("lamp", mid - 0.065, mid + 0.065, y - 0.055, y + 0.055, 0.17, 0.19)
+
+
 def _office_floor():
     # The shell follows the layout: the slab reaches 0.3 m past the walkable bounds, and the walls, columns and window band stand on its edge.
     bx1, bz1 = LAYOUT["bounds"]["max"]
@@ -1729,7 +1770,9 @@ def _office_floor():
             part("brass", cx * (bx1 + 0.1), 3.04, cz * (bz1 + 0.1), 0.52, 0.08, 0.52)
     # One cutaway group per facade. Depth is measured inward from the slab edge.
     lobby = next(r for r in LAYOUT["rooms"] if r["id"] == "lobby")
-    g0, g1 = (lobby["center"][0] + x for x in lobby["door"])
+    lounge = next(r for r in LAYOUT["rooms"] if r["id"] == "lounge")
+    g0, g1 = (lounge["center"][0] + x for x in lounge["door"])
+    bank0, bank1 = (lobby["center"][0] + s * 3.05 for s in (-1, 1))
     for side, length, edge in (("n", sx, -sz), ("s", sx, sz), ("w", sz, -sx), ("e", sz, sx)):
         def panel(material, a, b, low, high, outer=0, inner=0.15):
             direction = 1 if edge < 0 else -1
@@ -1740,14 +1783,15 @@ def _office_floor():
                 box(material, d0, low, a, d1, high, b)
 
         with _wall(side, 2.76, facade=True):
-            spans = ((-length, g0), (g1, length)) if side == "s" else ((-length, length),)
+            spans = ((-length, bank0), (bank1, g0), (g1, length)) if side == "s" else ((-length, length),)
             # Recessed ceiling edge, oak fascia and a continuous warm cove above the glazing.
             headers = ((-length, length),)
             if side == "s":
                 # Keep the sightline through the terrace roof clear even from the oblique follow camera.
-                left = g0 - 2 * (g0 + length) / round((g0 + length) / 3)
+                left = bank1
+                _lift_bank(panel, bank0, bank1)
                 right = g1 + 2 * (length - g1) / round((length - g1) / 3)
-                headers = ((-length, left), (right, length))
+                headers = ((-length, bank0), (right, length))
                 panel("curtain", left, right, 2.50, 2.72, 0.065, 0.085)
                 panel("curtain", left, right, 2.72, 2.76, -0.56, 0.30)
                 panel("steel", left, right, 2.70, 2.75, 0.25, 0.30)
