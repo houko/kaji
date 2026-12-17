@@ -5714,3 +5714,65 @@ googleWorkOnly:
   message: "この端末の接続のみ解除しますか？ファイルと下書きは残ります。"
 googleWorkMeetNote:
   message: "Meet リンクの反映には時間がかかる場合があります。"
+kilnTitle:
+  message: "Kiln + Stage · 3D 工房"
+stageExport:
+  message: "Stage で MP4 書き出し"
+stageReveal:
+  message: "MP4 をフォルダで表示"
+stageReady:
+  message: "NSGo Stage · カバー"
+stageCover:
+  message: "カバー"
+stageMissing:
+  message: "kaji-stage を含むデスクトップ版をインストールしてください。"
+kilnNew:
+  message: "テンプレートから作成"
+kilnArcade:
+  message: "Orbit アーケード"
+kilnCharacter:
+  message: "キャラクター"
+kilnScene:
+  message: "シーン"
+kilnPick:
+  message: "ローカルファイルを作成・検査"
+kilnPickHint:
+  message: "Kiln YAML · GLB · glTF · OBJ · STL"
+kilnMissing:
+  message: "Kiln をインストールしてから開き直してください。"
+kilnInput:
+  message: "Kiln のシーン、CAD、スカルプト、アセンブリ、または対応モデルを選択してください。"
+kilnBrief:
+  message: "制作依頼"
+kilnPrepare:
+  message: "デザイン依頼に反映"
+kilnInstruction:
+  message: "Kiln で制作。kiln spec scene を読み、assets/kiln の新しいサブフォルダに編集可能なソースと材質を作成。検査後 GLB を出力し、check、inspect、views を実行。成果物のパス、三角形、材質、描画回数を報告し、既存資産を保護。"
+kilnCriteria:
+  message: "編集可能な Kiln ソース、検査済み GLB、六面図、モデル統計"
+kilnSource:
+  message: "ソースを表示"
+kilnOutput:
+  message: "出力先を表示"
+kilnExport:
+  message: "GLB を別名で保存"
+kilnAgain:
+  message: "再作成"
+kilnTriangle:
+  message: "三角形"
+kilnMaterial:
+  message: "材質"
+kilnDraw:
+  message: "描画回数"
+kilnTimeout:
+  message: "制限時間の 5 分を超えました。"
+kilnStop:
+  message: "作成を中止しました"
+kilnReady:
+  message: "六面図を確認"
+kilnSaved:
+  message: "GLB を保存しました"
+kilnLocal:
+  message: "ローカルで作成"
+kilnDemo:
+  message: "練習モードでは実際の制作依頼は実行されません。"

@@ -5776,3 +5776,65 @@ googleWorkOnly:
   message: "Only remove the local connection? Existing Google files and drafts will be kept."
 googleWorkMeetNote:
   message: "A Meet link may take a moment to appear in Calendar."
+kilnTitle:
+  message: "Kiln + Stage · 3D workshop"
+stageExport:
+  message: "Export MP4 with Stage"
+stageReveal:
+  message: "Show MP4 in folder"
+stageReady:
+  message: "NSGo Stage · Video cover"
+stageCover:
+  message: "Video cover"
+stageMissing:
+  message: "Install the desktop edition with kaji-stage to render videos."
+kilnNew:
+  message: "Start from a template"
+kilnArcade:
+  message: "Orbit arcade"
+kilnCharacter:
+  message: "Character"
+kilnScene:
+  message: "Scene"
+kilnPick:
+  message: "Build or inspect a local file"
+kilnPickHint:
+  message: "Kiln YAML · GLB · glTF · OBJ · STL"
+kilnMissing:
+  message: "Install Kiln locally and reopen this panel."
+kilnInput:
+  message: "Choose a Kiln scene, CAD, sculpt, assembly or a supported model file."
+kilnBrief:
+  message: "Model brief"
+kilnPrepare:
+  message: "Fill design assignment"
+kilnInstruction:
+  message: "Use Kiln for this asset. Read kiln spec scene, author editable source and materials in a new assets/kiln subfolder, check the source, export a GLB, then check and inspect the GLB and render kiln views. Report paths, triangles, materials and draw calls. Keep existing assets intact."
+kilnCriteria:
+  message: "Editable Kiln sources, validated GLB, six-view sheet and geometry report"
+kilnSource:
+  message: "Reveal source"
+kilnOutput:
+  message: "Reveal output"
+kilnExport:
+  message: "Save GLB as…"
+kilnAgain:
+  message: "Rebuild"
+kilnTriangle:
+  message: "Triangles"
+kilnMaterial:
+  message: "Materials"
+kilnDraw:
+  message: "Draw calls"
+kilnTimeout:
+  message: "Build exceeded five minutes."
+kilnStop:
+  message: "Build cancelled"
+kilnReady:
+  message: "Six-view review"
+kilnSaved:
+  message: "GLB saved"
+kilnLocal:
+  message: "Build on this Mac or PC"
+kilnDemo:
+  message: "Practice mode cannot run a real design assignment."
