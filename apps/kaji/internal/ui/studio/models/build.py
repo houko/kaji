@@ -2020,76 +2020,65 @@ def _lift_shaft(left, right, edge):
 
 
 def _lift_bank(panel, left, right):
-    # A recessed cabin behind each pair of doors, capped by an illuminated floor display.
     mid = (left + right) / 2
-    panel("yldm_navy", left, right, 0, 2.76, -_LIFT_DEPTH, -1.8)
-    panel("stone", left, right, 0, 0.03, -1.8, 0.10)
-    panel("bronze", left, right, 2.66, 2.76, -1.85, 0.14)
-    panel("linen", left, right, 2.76, _CEILING_Y, -_LIFT_DEPTH, 0.13)
-    # Slatted oak crown, shadow line and a continuous indirect light pocket.
-    panel("graphite", left, right, 2.68, 3.45, .131, .16)
-    for j in range(8):
-        panel("oak", left, right, 2.73 + j * .09, 2.789 + j * .09, .16, .202)
-    panel("graphite", left, right, 3.45, 3.6, .13, .29)
-    panel("lamp", left, right, 3.427, 3.45, .18, .275)
-    for x in (left + .06, mid, right - .06):
-        panel("stone", x - .09, x + .09, 0, _CEILING_Y, -_LIFT_DEPTH - .12, -_LIFT_DEPTH + .02)
-    for a, b in ((left, left + 0.14), (right - 0.14, right)):
-        panel("steel", a, b, 0, 2.7, -1.8, 0.10)
-    panel("graphite", left, right, 2.2, 2.66, 0, 0.13)
-    panel("brass", left, right, 2.62, 2.66, 0.13, 0.16)
+    # Solid shaft returns stop behind the sliding track. The landing cladding starts in front of it.
+    panel("yldm_navy", left, right, 0, _CEILING_Y, -_LIFT_DEPTH, -1.8)
+    panel("stone", left, right, 0, .014, -1.8, .16)
+    panel("stone", left, right, 2.28, _CEILING_Y, -1.8, .08)
+    panel("graphite", left, right, 2.21, _CEILING_Y, .06, .14)
+    panel("lamp", left, right, 3.49, 3.515, .14, .184)
+    panel("stone", left, right, 3.515, _CEILING_Y, .14, .25)
     for i, x in enumerate(LAYOUT["lifts"]):
-        for a, b in ((left if i == 0 else mid, x - 0.87), (x + 0.87, mid if i == 0 else right)):
-            panel("ash", a, b, 0, 2.2, 0, 0.13)
-            for n in range(3):
-                panel("linen", a + .008, b - .008, .15 + n * .683, .822 + n * .683, .13, .149)
-            panel("steel", a, b, 0, 0.14, 0.13, 0.15)
-        # Deep metal portal with double jambs and a ribbed flush threshold.
-        panel("nickel", x - .955, x + .955, 2.13, 2.23, .03, .226)
-        panel("graphite", x - .88, x + .88, 2.12, 2.15, .13, .212)
-        panel("champagne", x - .95, x + .95, 2.202, 2.222, .226, .235)
-        panel("nickel", x - .81, x + .81, .015, .033, -.12, .285)
-        for j in range(5):
-            panel("graphite", x - .79, x + .79, .033, .035, .052 + .04 * j, .063 + .04 * j)
-        for s in (-1, 1):
-            for lo, hi, finish, depth in ((.77, .81, "graphite", .17), (.81, .865, "nickel", .20), (.865, .88, "silver", .214), (.88, .94, "pewter", .224), (.94, .955, "champagne", .232)):
-                panel(finish, x + s * lo, x + s * hi, .03, 2.14, .028, depth)
-            panel("graphite", x + s * .96, x + s * 1.02, .14, 2.2, .147, .184)
-            panel("lamp", x + s * .971, x + s * .995, .20, 2.155, .184, .192)
-        panel("lamp", x - 0.73, x + 0.73, 2.1, 2.13, 0.05, 0.14)
-        panel("shade", x - 0.82, x + 0.82, 0.03, 2.1, -1.79, -1.77)
-        panel("brass", x - 0.82, x + 0.82, 0.90, 0.96, -1.77, -1.72)
-        for offset in (-0.84, 0.84):
-            panel("steel", x + offset - 0.025, x + offset + 0.025, 0, 2.2, -1.8, -0.09)
-            panel("lamp", x + offset * 0.85 - 0.02, x + offset * 0.85 + 0.02, 0.15, 2.08, -1.76, -1.74)
+        low, high = (left, mid) if i == 0 else (mid, right)
+        for a, b in ((low, x - .855), (x + .855, high)):
+            panel("stone", a, b, 0, 2.28, -1.8, -.065)
+        for a, b in ((low, x - .55), (x + .55, high)):
+            panel("graphite", a, b, 0, 2.21, .06, .14)
+            panel("pewter", a, b, 0, .095, .14, .17)
+        panel("linen", x - .597, x + .597, 2.26, 3.49, .14, .185)
+        # Flush stainless reveals and a continuous threshold with a single guide channel.
+        panel("nickel", x - .60, x + .60, 2.21, 2.26, .05, .192)
+        panel("nickel", x - .55, x + .55, .014, .025, -.12, .22)
+        panel("graphite", x - .55, x + .55, .025, .026, -.016, .006)
+        panel("lamp", x - .70, x + .70, 2.265, 2.28, -1.62, -.26)
+        panel("ash", x - .83, x + .83, .015, 2.28, -1.8, -1.76)
+        panel("nickel", x - .76, x + .76, .91, .95, -1.72, -1.675)
         for sign, leaf in ((-1, "Left"), (1, "Right")):
+            panel("nickel", x + sign * .55, x + sign * .60, .014, 2.21, .05, .192)
+            panel("steel", x + sign * .825, x + sign * .855, 0, 2.28, -1.8, -.065)
+            panel("nickel", x + sign * .55, x + sign * .825, .014, 2.21, -.115, -.065)
+            panel("lamp", x + sign * .73, x + sign * .76, .14, 2.25, -1.76, -1.75)
+            panel("nickel", x + sign * .65, x + sign * .70, .88, .98, -1.76, -1.71)
             with furnishing(f"lift{i}{leaf}"):
-                panel("slate", x + sign * 0.012, x + sign * 0.78, 0.035, 2.10, -0.05, 0.02)
-                panel("nickel", x + sign * .018, x + sign * .775, .043, 2.098, .02, .034)
-                panel("pewter", x + sign * .024, x + sign * .774, .05, .157, .034, .043)
-                panel("silver", x + sign * .024, x + sign * .774, .157, .167, .034, .045)
-                for lo, hi, mat in ((.092, .096, "silver"), (.102, .115, "graphite"), (.117, .13, "champagne"), (.67, .68, "pewter"), (.687, .696, "silver")):
-                    panel(mat, x + sign * lo, x + sign * hi, .168, 2.095, .034, .038)
-                panel("steel", x + sign * 0.012, x + sign * 0.032, 0.04, 2.1, 0.03, 0.04)
-        panel("pewter", x - .36, x + .36, 2.242, 2.582, .13, .147)
-        panel("ink", x - .344, x + .344, 2.256, 2.568, .147, .16)
-        # Seen from the lobby, world +X points left.
-        with furnishing(f"lift{i}Floor1"):
-            panel("lamp", x - 0.022, x + 0.022, 2.29, 2.53, 0.16, 0.18)
-        with furnishing(f"lift{i}Floor2"):
-            for y in (2.29, 2.395, 2.50):
-                panel("lamp", x - 0.075, x + 0.075, y, y + 0.03, 0.16, 0.18)
-            panel("lamp", x - 0.075, x - 0.045, 2.40, 2.51, 0.16, 0.18)
-            panel("lamp", x + 0.045, x + 0.075, 2.30, 2.41, 0.16, 0.18)
-    panel("graphite", mid - .208, mid + .208, .14, 2.20, .149, .17)
-    panel("champagne", mid - .133, mid + .133, .89, 1.40, .17, .185)
-    panel("ink", mid - .118, mid + .118, .905, 1.385, .185, .195)
-    edge = _SLAB_Z
-    for y, direction in ((1.04, -1), (1.25, 1)):
-        for mat, size, depth in (("nickel", .151, .199), ("graphite", .127, .208)):
-            part(mat, mid, y, edge - depth, size, .014, size, "cylinder", rx=math.pi / 2)
-        for side in (-1, 1):
-            part("lamp", mid + side * .019, y, edge - .218, .059, .014, .008, rz=-direction * side * .81)
+                panel("slate", x + sign * .004, x + sign * .57, .03, 2.23, -.05, .02)
+                panel("nickel", x + sign * .004, x + sign * .57, .03, 2.23, .02, .034)
+        panel("ink", x - .205, x + .205, 2.38, 2.59, .185, .194)
+        # Viewed from the lobby, +X points left. The hall call follows the available direction.
+        for floor, direction in ((1, 1), (2, -1)):
+            with furnishing(f"lift{i}Floor{floor}"):
+                for side in (-1, 1):
+                    part("lamp", x + .077 + side * .026, 2.485, _SLAB_Z - .197, .083, .017, .005, rz=-direction * side * .76)
+                    if i == 0:
+                        part("lamp", mid + side * .013, 1.1, _SLAB_Z - .222, .041, .009, .004, rz=-direction * side * .76)
+                c = x - .06
+                if floor == 1:
+                    panel("lamp", c - .01, c + .008, 2.422, 2.548, .194, .199)
+                    panel("lamp", c - .039, c + .038, 2.422, 2.438, .194, .199)
+                    part("lamp", c + .015, 2.532, _SLAB_Z - .197, .048, .017, .005, rz=-.61)
+                else:
+                    for y in (2.422, 2.477, 2.532):
+                        panel("lamp", c - .043, c + .043, y, y + .016, .194, .199)
+                    panel("lamp", c - .043, c - .026, 2.493, 2.532, .194, .199)
+                    panel("lamp", c + .026, c + .043, 2.438, 2.477, .194, .199)
+    x0, x1 = LAYOUT["lifts"]
+    for a, b in ((left, x0 - .60), (x0 + .60, x1 - .60), (x1 + .60, right)):
+        panel("linen", a + .003, b - .003, .10, 3.49, .14, .185)
+    for x in (left + .055, right - .055):
+        panel("bronze", x - .055, x + .055, 0, _CEILING_Y, .14, .20)
+        panel("lamp", x - .009, x + .009, .10, 3.49, .20, .205)
+    panel("nickel", mid - .083, mid + .083, .96, 1.30, .185, .202)
+    for mat, size, depth in (("graphite", .105, .207), ("pewter", .085, .215)):
+        part(mat, mid, 1.1, _SLAB_Z - depth, size, .01, size, "cylinder", rx=math.pi / 2)
 
 
 def _office_floor():
@@ -2132,7 +2121,7 @@ def _office_floor():
     lobby = next(r for r in LAYOUT["rooms"] if r["id"] == "lobby")
     lounge = next(r for r in LAYOUT["rooms"] if r["id"] == "lounge")
     g0, g1 = (lounge["center"][0] + x for x in lounge["door"])
-    bank0, bank1 = (lobby["center"][0] + s * 3.05 for s in (-1, 1))
+    bank0, bank1 = (lobby["center"][0] + s * 4.4 for s in (-1, 1))
     _lift_shaft(bank0, bank1, sz)
     # Flush stone landing with a continuous clear route across the lift doors.
     mid = lobby["center"][0]
@@ -2140,10 +2129,6 @@ def _office_floor():
     for s in (-1, 1):
         x = mid + s * 4.15
         box("brass", x - .014, .012, sz - _PERIMETER, x + .014, .015, sz - .17)
-    for x in LAYOUT["lifts"]:
-        box("steel", x - 1.05, .012, sz - 1.35, x + 1.05, .017, sz - .17)
-        for j in range(8):
-            box("pewter", x - 1.015, .017, sz - 1.284 + .135 * j, x + 1.015, .019, sz - 1.265 + .135 * j)
     for j in range(-3, 4):
         x = mid + j * 1.18
         box("shade", x - .005, .012, sz - _PERIMETER, x + .005, .013, sz - .16)

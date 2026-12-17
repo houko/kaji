@@ -124,7 +124,11 @@ func TestFlatLiftDoors(t *testing.T) {
 					}
 					skins++
 					bounds := child.WorldBounds()
-					if bounds.Size().Y < 2 || bounds.Size().X < .77 {
+					center := layout.Lifts[i]
+					if bounds.Min.X < center-1.14 || bounds.Max.X > center+1.14 {
+						t.Fatalf("lift %d escapes its wall pocket", i)
+					}
+					if bounds.Size().Y < 2.19 || absf(bounds.Size().X-.566) > .001 {
 						t.Fatalf("exposed trim on %s", child.Name)
 					}
 					edges[j] = bounds.Max.X
@@ -138,7 +142,7 @@ func TestFlatLiftDoors(t *testing.T) {
 			}
 			gap := float32(.008)
 			if car == i+1 {
-				gap += 1.52
+				gap += 1.12
 			}
 			if absf(edges[1]-edges[0]-gap) > .0001 {
 				t.Fatalf("lift %d: got gap %.4f, want %.4f", i, edges[1]-edges[0], gap)

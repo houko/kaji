@@ -844,7 +844,7 @@ func TestLiftDoorsAndIndicators(t *testing.T) {
 		for i, pair := range s.liftLeaves {
 			travel := float32(0)
 			if car == i+1 {
-				travel = .76
+				travel = .56
 			}
 			if pair[0].Local.Pos.X != -travel || pair[1].Local.Pos.X != travel {
 				t.Fatalf("wrong door position for lift %d", i)

@@ -439,7 +439,7 @@ func (w *world) sceneMode(f Floor) {
 		default:
 			s.liftOpen[i] = min(1, s.liftOpen[i]+delta)
 		}
-		travel := .76 * smooth(s.liftOpen[i])
+		travel := .56 * smooth(s.liftOpen[i])
 		leaves[0].SetPosition(vec{X: -travel})
 		leaves[1].SetPosition(vec{X: travel})
 	}

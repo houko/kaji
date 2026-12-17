@@ -84,11 +84,7 @@ func finishSurfaces(scene *scenemodel.Built) {
 		kind := ""
 		switch {
 		case room == "floor" && isDoor:
-			// Keep the structural backing. The frame and sill are fixed to the bank, outside the moving leaves.
 			if name != "nickel" {
-				if name != "slate" {
-					d.Node.SetVisible(false)
-				}
 				return
 			}
 			kind = "satin"
@@ -97,17 +93,10 @@ func finishSurfaces(scene *scenemodel.Built) {
 			m.Metallic = .23
 			m.Roughness = .57
 			m.Emissive = vec{X: .078, Y: .077, Z: .072}
-			// Extend each leading edge 14 mm towards the centre, leaving an 8 mm reveal.
-			transform := d.Node.Local
-			transform.Scale.X += .014
-			shift := float32(.007)
 			start := float32(0)
 			if strings.HasSuffix(parent.Name, "Right") {
-				shift = -shift
 				start = .5
 			}
-			transform.Pos.X += shift
-			d.Node.SetLocal(transform)
 			bounds := p.Mesh.Bounds()
 			p.Mesh.UVs = make([]math3d.Vec2, len(p.Mesh.Positions))
 			for j, v := range p.Mesh.Positions {
