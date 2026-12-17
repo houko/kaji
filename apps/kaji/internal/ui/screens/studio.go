@@ -179,6 +179,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	expanded := core.NewSignal(cx, "")
 	seats := core.NewSignal(cx, 2)
 	milestone := core.NewSignal(cx, "")
+	section := core.NewSignal(cx, "")
+	taskOpen := core.NewSignal(cx, "")
+	startBrief := func() { section.Set(""); selected.Set(0); milestone.Set("") }
 	baseID := core.NewSignal(cx, "")
 
 	currentRoom := func() studioRoom { return rooms[room.Get()] }
@@ -229,6 +232,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	desksForScope := func() map[string]protocol.BotItem { return officeDesks(scoped()) }
 	choseRoom := false
 	chooseRoom := func(i int) {
+		section.Set("")
 		choseRoom = true
 		selected.Set(0)
 		room.Set(i)
@@ -246,6 +250,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		}
 	}
 	show := func(item protocol.BotItem) {
+		section.Set("")
 		if item.Studio == nil {
 			return
 		}
@@ -673,7 +678,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		}
 		return feedback[id]
 	}
-	decision := func(it protocol.BotItem) core.Node {
+	decision := func(it protocol.BotItem, diff core.Node) core.Node {
 		if it.Studio.Phase != "review" || it.Status != protocol.BotItemNeedsYou {
 			return nil
 		}
@@ -681,10 +686,14 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			if revising.Get() != it.ID {
 				e := it.Studio.Evidence
 				blocked := e != nil && (e.Failure != "" || it.Studio.Check != "" && !e.Passed())
-				return core.View{Style: row, Children: []core.Node{
+				buttons := []core.Node{
 					motion.Action{TestID: "studio-accept", Icon: lucide.CheckCheck, Size: ui.SizeSmall, Disabled: func() bool { return blocked || game.Busy.Get() }, TextFunc: func() string { return locales.StudioAccept(cx) }, OnPress: func() { game.Accept(it) }},
 					small("studio-return", lucide.RotateCcw, func() string { return locales.StudioReturn(cx) }, func() { revising.Set(it.ID) }),
-				}}
+				}
+				if diff != nil {
+					buttons = append(buttons, diff)
+				}
+				return core.View{Style: row, Children: buttons}
 			}
 			note := notesFor(it.ID)
 			send := func() {
@@ -722,6 +731,14 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 					return small("studio-bot-chat", lucide.MessageCircle, func() string { return locales.StudioTalk(cx) }, func() { app.Bots.SelectBot(candidate().ID) })
 				}},
 			}}
+		}
+		compact := (m.Delivery || m.ProjectID != "") && panelMode.Get() != profile
+		if compact && section.Get() != "team" {
+			idx = 0
+		}
+		page := section.Get()
+		if !compact {
+			page = ""
 		}
 		actor, agentID, report := m.Lead, it.AgentID, it.Summary
 		if idx > 0 && idx <= len(m.Hires) {
@@ -809,8 +826,13 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 				}
 			}
 		}
+		var tools []core.Node
+		if compact {
+			tools = actions
+			actions = nil
+		}
 		var handoffs []core.Node
-		if m.Delivery && panelMode.Get() != profile {
+		if m.Delivery && page == "handoffs" {
 			for i, step := range m.Steps {
 				handoffs = append(handoffs, small(fmt.Sprintf("studio-step-%d", i), lucide.MessageCircle, func() string {
 					title := roomTitleFor(step.Room)
@@ -835,6 +857,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			actions = append(actions, small("studio-resume", lucide.RefreshCw, func() string { return locales.StudioResumeTask(cx) }, func() { game.Control(it, "resume", "") }))
 			actions = append(actions, small("studio-retry", lucide.NotebookPen, func() string { return locales.StudioRetry(cx) }, func() {
 				departmentView()
+				startBrief()
 				if brief() == "" {
 					draft().brief.Set(it.Title)
 					if check() == "" {
@@ -849,7 +872,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		if it.Status == protocol.BotItemInProgress || m.ActiveID != "" {
 			actions = append(actions, small("studio-stop", lucide.Square, func() string { return locales.StudioStop(cx) }, func() { game.Control(it, "stop", "") }))
 		}
-		var context []core.Node
+		var context, evidence []core.Node
 		if m.Criteria != "" {
 			context = append(context, ui.Textf(func() string { return locales.StudioCriteria(cx) + " · " + m.Criteria }, 13, ui.Medium, colors.Text))
 		}
@@ -866,6 +889,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 					status = locales.StudioPassedCheck(cx)
 				}
 				if e.Tree != "" {
+					if compact {
+						return status + fmt.Sprintf("    ·    %d %s    +%d  −%d", e.Diff.Files, locales.StudioChangedFiles(cx), e.Diff.Additions, e.Diff.Deletions)
+					}
 					status += fmt.Sprintf("   ·   %d %s   +%d −%d   ·   %.8s", e.Diff.Files, locales.StudioChangedFiles(cx), e.Diff.Additions, e.Diff.Deletions, e.Tree)
 				}
 				if e.ExitCode != nil {
@@ -881,20 +907,32 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 				}
 				return colors.Muted()
 			}))
+			if compact {
+				evidence = append(evidence, ui.Textf(func() string {
+					line := fmt.Sprintf("%.8s", e.Tree)
+					if e.ExitCode != nil {
+						line += fmt.Sprintf("   ·   exit %d   ·   %.1f s", *e.ExitCode, float64(e.DurationMS)/1000)
+					}
+					return line
+				}, 13, ui.Medium, colors.Muted))
+			}
 			if m.Check != "" && it.Status != protocol.BotItemNeedsYou {
-				context = append(context, ui.Textf(func() string { return m.Check }, 12, ui.Regular, colors.Muted))
+				evidence = append(evidence, ui.Textf(func() string { return m.Check }, 12, ui.Regular, colors.Muted))
 			}
 			if e.Failure != "" || e.Output != "" {
 				detail := strings.TrimSpace(e.Failure + "\n" + e.Output)
-				context = append(context, core.Text{Content: detail, MaxLines: 6, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Text)})
+				evidence = append(evidence, core.Text{Content: detail, MaxLines: 6, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Text)})
 			}
 			if it.Status == protocol.BotItemNeedsYou && m.Phase == "review" {
 				cmd := core.NewSignal(cx, m.Check)
-				context = append(context, core.View{Style: row, Children: []core.Node{
+				evidence = append(evidence, core.View{Style: row, Children: []core.Node{
 					core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(188)}, Children: []core.Node{motion.Input{TestID: "studio-rerun-command", Value: cmd.Get, OnChange: func(v string) { cmd.Set(v) }, LabelFunc: func() string { return locales.StudioCheck(cx) }}}},
 					small("studio-recheck", lucide.RefreshCw, func() string { return locales.StudioRecheck(cx) }, func() { game.Control(it, "recheck", cmd.Get()) }),
 				}})
 			}
+		}
+		if !compact {
+			context = append(context, evidence...)
 		}
 		body := nonEmptyStr(it.WaitReason, nonEmptyStr(report, it.Title))
 		context = append(context, core.Dynamic(func(cx *core.Scope) core.Node {
@@ -971,11 +1009,17 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 				return nil
 			}))
 		}
-		if review := decision(it); review != nil {
+		var diff core.Node
+		if compact && m.Provider != "demo" {
+			diff = small("studio-review-diff", lucide.GitBranch, func() string { return locales.PaneDiff(cx) }, func() { app.OpenWorkspacePane(it.WorkspaceID, state.PaneDiff) })
+		}
+		if review := decision(it, diff); review != nil {
 			context = append(context, review)
+		} else if diff != nil {
+			actions = append(actions, diff)
 		}
 		var board []core.Node
-		if len(m.Tasks) > 0 && panelMode.Get() != profile {
+		if page == "tasks" && len(m.Tasks) > 0 {
 			done := 0
 			for _, task := range m.Tasks {
 				if task.Status == "integrated" {
@@ -1024,7 +1068,23 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 				if task.Failure != "" {
 					children = append(children, core.Text{Content: task.Failure, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Text), MaxLines: 3})
 				}
+				keyTask := it.ID + "/" + id
 				if task.WorkspaceID != "" {
+					label := children
+					children = []core.Node{motion.Button{TestID: id + "-open", LabelFunc: func() string { return task.Title }, Style: core.Style{Gap: 6, Padding: core.Symmetric(6, 4)}, OnPress: func(core.PressEvent) {
+						if taskOpen.Get() == keyTask {
+							taskOpen.Set("")
+						} else {
+							taskOpen.Set(keyTask)
+						}
+					}, Children: []core.Node{
+						core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
+							core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Gap: 5}, Children: label},
+							ui.Icon(lucide.ChevronRight, 16, colors.Muted),
+						}},
+					}}}
+				}
+				if task.WorkspaceID != "" && taskOpen.Get() == keyTask {
 					controls := []core.Node{small(id+"-diff", lucide.GitBranch, func() string { return locales.PaneDiff(cx) }, func() { app.OpenWorkspacePane(task.WorkspaceID, state.PaneDiff) }), small(id+"-terminal", lucide.Terminal, func() string { return locales.PaneTerminal(cx) }, func() { app.OpenWorkspacePane(task.WorkspaceID, state.PaneTerminal) })}
 					if task.AgentID != "" {
 						controls = append(controls, small(id+"-chat", lucide.MessageCircle, func() string { return locales.StudioTalk(cx) }, func() {
@@ -1057,9 +1117,52 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 				board = append(board, core.View{TestID: id, Style: core.Style{Gap: 5, Padding: core.All(10), CornerRadius: 10}, StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} }, Children: children})
 			}
 		}
-		return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
+		var links []core.Node
+		if compact {
+			if page != "" {
+				var detail []core.Node
+				switch page {
+				case "tasks":
+					detail = board
+				case "checks":
+					detail = evidence
+				case "team":
+					detail = []core.Node{core.View{Style: row, Children: team}, core.View{Style: row, Children: tools}}
+				case "handoffs":
+					detail = handoffs
+				}
+				back := small("studio-summary", lucide.ArrowLeft, func() string { return locales.BrowserBack(cx) }, func() { section.Set("") })
+				return core.View{Style: core.Style{Gap: 14}, Children: []core.Node{core.View{Style: row, Children: []core.Node{back}}, ui.Textf(func() string { return it.Title }, 19, ui.Semibold, colors.Text), core.View{Style: core.Style{Gap: 12}, Children: detail}}}
+			}
+			link := func(id string, icon func() *core.SVG, label func(*core.Scope) string, value string) {
+				links = append(links, motion.Button{TestID: "studio-view-" + id, LabelFunc: func() string { return label(cx) }, OnPress: func(core.PressEvent) { taskOpen.Set(""); section.Set(id) }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(14, 6), Gap: 12, CornerRadius: 9, Hover: &core.Style{Background: core.RGBA(0xffffff, .06)}}, Children: []core.Node{
+					ui.Icon(icon, 17, colors.Muted), ui.Textf(func() string { return label(cx) }, 15, ui.Medium, colors.Text), core.View{Style: core.Style{FlexGrow: 1}}, ui.Textf(func() string { return value }, 13, ui.Medium, colors.Muted), ui.Icon(lucide.ChevronRight, 16, colors.Muted),
+				}})
+			}
+			if len(m.Tasks) > 0 {
+				done := 0
+				for _, task := range m.Tasks {
+					if task.Status == "integrated" {
+						done++
+					}
+				}
+				link("tasks", lucide.NotebookPen, locales.StudioTasks, fmt.Sprintf("%d / %d", done, len(m.Tasks)))
+			}
+			if e := m.Evidence; e != nil {
+				link("checks", lucide.CheckCheck, locales.StudioCheck, fmt.Sprintf("%.1f s", float64(e.DurationMS)/1000))
+			}
+			link("team", lucide.Users, locales.StudioDesk, fmt.Sprint(len(team)))
+			if len(m.Steps) > 0 {
+				link("handoffs", lucide.MessageCircle, locales.StudioHandoffs, fmt.Sprint(len(m.Steps)))
+			}
+			team = nil
+		}
+		if panelMode.Get() != profile && it.Status != protocol.BotItemInProgress {
+			links = append(links, core.View{Style: row, Children: []core.Node{small("studio-compose", lucide.Plus, func() string { return locales.StudioNewTask(cx) }, startBrief)}})
+		}
+		return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
 			core.View{Style: row, Children: team},
-			ui.Textf(func() string { return it.Title }, 15, ui.Semibold, colors.Text),
+			core.Text{Content: it.Title, MaxLines: 3, Style: core.Style{FontSize: 20, FontWeight: ui.Semibold}, StyleFunc: ui.Colored(colors.Text)},
 			ui.Textf(func() string {
 				if it.Status == protocol.BotItemClosed {
 					p, known := record(it.StudioEmployeeID(idx))
@@ -1067,13 +1170,13 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 						return actor + " · " + locales.StudioOffDuty(cx)
 					}
 				}
-				if m.ActiveID != "" && agentID != m.ActiveID {
+				if !compact && m.ActiveID != "" && agentID != m.ActiveID {
 					return actor + " · " + locales.StudioIdle(cx)
 				}
 				return actor + " · " + studioPhase(cx, it)
 			}, 14, ui.Medium, colors.Accent),
 			core.View{Style: core.Style{Gap: 9, Padding: core.All(12), CornerRadius: 12}, StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} }, Children: context},
-			core.View{Style: row, Children: actions}, core.View{Style: core.Style{Gap: 7}, Children: board}, core.View{Style: row, Children: handoffs},
+			core.View{Style: row, Children: actions}, core.View{Style: core.Style{Gap: 3}, Children: links},
 		}}
 	})
 	var limits []core.Node
@@ -1109,48 +1212,51 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		core.Show{When: pipeline, Then: func(cx *core.Scope) core.Node {
 			return core.View{TestID: "studio-trophy", Style: row, Children: []core.Node{ui.Icon(lucide.Trophy, 18, colors.Accent), ui.Textf(func() string { return locales.StudioTrophy(cx) }, 14, ui.Medium, colors.Text)}}
 		}},
-		desk,
-		core.View{Style: row, Children: []core.Node{botPicker, projectPicker, picker("studio-seats", lucide.Users, func() string { return fmt.Sprintf("%s · %d", locales.StudioSeats(cx), seats.Get()) }, limits),
-			core.Show{When: func() bool { return lead.Get() == "new" }, Then: func(cx *core.Scope) core.Node { return homeConfigMenu(cx, app) }},
-		}},
-		linkProject,
-		ui.Textf(func() string {
-			if needsLead() {
-				return locales.StudioSelectLead(cx)
-			}
-			info := locales.StudioReal(cx)
-			if candidate().Provider == "demo" {
-				info = locales.StudioDemo(cx)
-			}
-			if candidate().ID == "" {
-				info = locales.StudioHire(cx) + " · " + info
-			}
-			if baseID.Get() != "" {
-				return info + " · " + locales.StudioContinue(cx)
-			}
-			if slices.ContainsFunc(app.Projects.Get(), func(p protocol.Project) bool { return p.ID == project.Get() && p.IsGitRepo }) {
-				return info + " · " + locales.StudioTree(cx)
-			}
-			if project.Get() != "" {
-				return info + " · " + locales.StudioFolder(cx)
-			}
-			return info
-		}, 12, ui.Regular, colors.Muted),
-		core.Show{When: func() bool { return currentRoom().id == "product" }, Then: func(cx *core.Scope) core.Node {
-			return ui.Textf(func() string { return locales.StudioDeliveryNote(cx) }, 12, ui.Regular, colors.Muted)
-		}},
-		motion.Input{TestID: "studio-brief", Value: brief, OnChange: func(v string) { draft().brief.Set(v) }, LabelFunc: func() string { return locales.StudioBrief(cx) }, PlaceholderFunc: func() string { return locales.StudioBrief(cx) }},
-		motion.Input{TestID: "studio-criteria", Value: criteria, OnChange: func(v string) { draft().criteria.Set(v) }, LabelFunc: func() string { return locales.StudioCriteria(cx) }, PlaceholderFunc: func() string { return locales.StudioCriteria(cx) + " · " + locales.StudioCriteriaHint(cx) }},
-		core.Show{When: func() bool { return project.Get() != "" }, Then: func(cx *core.Scope) core.Node {
-			return motion.Input{TestID: "studio-check", Value: check, OnChange: func(v string) { draft().check.Set(v) }, LabelFunc: func() string { return locales.StudioCheck(cx) }, PlaceholderFunc: func() string { return locales.StudioCheckHint(cx) }}
-		}},
-		core.View{Style: row, Children: []core.Node{
-			motion.Action{TestID: "studio-assign", Icon: lucide.Send, Busy: game.Busy.Get, TextFunc: func() string { return locales.StudioAssign(cx) }, OnPress: func() { dispatch(false) }, Disabled: cannotDispatch},
-			core.Show{When: func() bool { return currentRoom().id == "product" }, Then: func(cx *core.Scope) core.Node {
-				return motion.Action{TestID: "studio-deliver", Icon: lucide.Users, TextFunc: func() string { return locales.StudioFullDelivery(cx) }, OnPress: func() { dispatch(true) }, Busy: game.Busy.Get, Disabled: func() bool { return cannotDispatch() || missingCheck() }}
-			}},
-			motion.Action{TestID: "studio-save-plan", Size: ui.SizeSmall, Icon: lucide.NotebookPen, TextFunc: func() string { return locales.StudioSavePlan(cx) }, Disabled: func() bool { return linking.Get() || game.Busy.Get() || strings.TrimSpace(brief()) == "" }, OnPress: savePlan},
-			small("studio-reset", lucide.Plus, func() string { return locales.StudioNew(cx) }, func() { fresh(project.Get()) }),
+		desk, core.Show{When: func() bool { return current().Studio == nil }, Then: func(cx *core.Scope) core.Node {
+			return core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
+				core.View{Style: row, Children: []core.Node{botPicker, projectPicker, picker("studio-seats", lucide.Users, func() string { return fmt.Sprintf("%s · %d", locales.StudioSeats(cx), seats.Get()) }, limits),
+					core.Show{When: func() bool { return lead.Get() == "new" }, Then: func(cx *core.Scope) core.Node { return homeConfigMenu(cx, app) }},
+				}},
+				linkProject,
+				ui.Textf(func() string {
+					if needsLead() {
+						return locales.StudioSelectLead(cx)
+					}
+					info := locales.StudioReal(cx)
+					if candidate().Provider == "demo" {
+						info = locales.StudioDemo(cx)
+					}
+					if candidate().ID == "" {
+						info = locales.StudioHire(cx) + " · " + info
+					}
+					if baseID.Get() != "" {
+						return info + " · " + locales.StudioContinue(cx)
+					}
+					if slices.ContainsFunc(app.Projects.Get(), func(p protocol.Project) bool { return p.ID == project.Get() && p.IsGitRepo }) {
+						return info + " · " + locales.StudioTree(cx)
+					}
+					if project.Get() != "" {
+						return info + " · " + locales.StudioFolder(cx)
+					}
+					return info
+				}, 12, ui.Regular, colors.Muted),
+				core.Show{When: func() bool { return currentRoom().id == "product" }, Then: func(cx *core.Scope) core.Node {
+					return ui.Textf(func() string { return locales.StudioDeliveryNote(cx) }, 12, ui.Regular, colors.Muted)
+				}},
+				motion.Input{TestID: "studio-brief", Value: brief, OnChange: func(v string) { draft().brief.Set(v) }, LabelFunc: func() string { return locales.StudioBrief(cx) }, PlaceholderFunc: func() string { return locales.StudioBrief(cx) }},
+				motion.Input{TestID: "studio-criteria", Value: criteria, OnChange: func(v string) { draft().criteria.Set(v) }, LabelFunc: func() string { return locales.StudioCriteria(cx) }, PlaceholderFunc: func() string { return locales.StudioCriteria(cx) + " · " + locales.StudioCriteriaHint(cx) }},
+				core.Show{When: func() bool { return project.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+					return motion.Input{TestID: "studio-check", Value: check, OnChange: func(v string) { draft().check.Set(v) }, LabelFunc: func() string { return locales.StudioCheck(cx) }, PlaceholderFunc: func() string { return locales.StudioCheckHint(cx) }}
+				}},
+				core.View{Style: row, Children: []core.Node{
+					motion.Action{TestID: "studio-assign", Icon: lucide.Send, Busy: game.Busy.Get, TextFunc: func() string { return locales.StudioAssign(cx) }, OnPress: func() { dispatch(false) }, Disabled: cannotDispatch},
+					core.Show{When: func() bool { return currentRoom().id == "product" }, Then: func(cx *core.Scope) core.Node {
+						return motion.Action{TestID: "studio-deliver", Icon: lucide.Users, TextFunc: func() string { return locales.StudioFullDelivery(cx) }, OnPress: func() { dispatch(true) }, Busy: game.Busy.Get, Disabled: func() bool { return cannotDispatch() || missingCheck() }}
+					}},
+					motion.Action{TestID: "studio-save-plan", Size: ui.SizeSmall, Icon: lucide.NotebookPen, TextFunc: func() string { return locales.StudioSavePlan(cx) }, Disabled: func() bool { return linking.Get() || game.Busy.Get() || strings.TrimSpace(brief()) == "" }, OnPress: savePlan},
+					small("studio-reset", lucide.Plus, func() string { return locales.StudioNew(cx) }, func() { fresh(project.Get()) }),
+				}},
+			}}
 		}},
 	}}
 	// Reception lists the newest assignment of every department and walks to it.
@@ -1689,10 +1795,13 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		case executive:
 			return dashboard
 		case profile:
-			return stacked(desk, small("studio-back-dept", lucide.ArrowRight, func() string { return locales.StudioDepartment(cx) }, departmentView), employeeHistory)
+			return stacked(desk, small("studio-back-dept", lucide.ArrowRight, func() string { return locales.StudioDepartment(cx) }, func() { selected.Set(0); departmentView() }), employeeHistory)
 		}
 		if currentRoom().assignable() {
 			return stacked(controls, core.Dynamic(func(cx *core.Scope) core.Node {
+				if current().Studio != nil {
+					return nil
+				}
 				var links []core.Node
 				for _, old := range scoped() {
 					if old.Studio.Room != currentRoom().id || old.ID == milestone.Get() {

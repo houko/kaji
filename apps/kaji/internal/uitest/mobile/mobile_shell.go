@@ -352,6 +352,7 @@ func StudioMobile(t *testing.T) {
 			t.Fatal("phone did not advance same host workspace")
 		}
 	}
+	app.Press("id:studio-compose")
 	app.Press("id:studio-reset")
 	app.WaitForGone("id:studio-trophy", 3*time.Second)
 	// The second client acts as the computer. Its changes must reach an

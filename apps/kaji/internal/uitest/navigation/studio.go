@@ -218,7 +218,10 @@ func StudioCompany(t *testing.T) {
 	app.Type("id:studio-criteria", "Show the selected month and highlight today")
 	app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:studio-deliver") })
 	app.Press("id:studio-deliver")
+	app.WaitFor("id:studio-view-handoffs", 20*time.Second)
+	app.Press("id:studio-view-handoffs")
 	app.WaitFor("id:studio-step-7", 35*time.Second)
+	app.Press("id:studio-summary")
 	app.WaitFor("id:studio-accept", 20*time.Second)
 	app.Screenshot("company/review")
 	app.Press("id:studio-return")
@@ -500,7 +503,7 @@ func StudioDecisions(t *testing.T) {
 	app.Press("id:studio-alerts")
 	app.Press("id:studio-pending-fixture-launch")
 	app.WaitFor("id:studio-accept", 4*time.Second)
-	if app.Find("id:studio-brief").Text != "" {
+	if app.Exists("id:studio-brief") {
 		t.Fatal("security retry draft leaked into launch")
 	}
 	app.Press("id:studio-npc-1")
@@ -509,9 +512,11 @@ func StudioDecisions(t *testing.T) {
 		t.Fatal("employee view exposes unrelated assignment controls")
 	}
 	app.Press("id:studio-back-dept")
+	app.Press("id:studio-compose")
 	app.WaitFor("id:studio-brief", 4*time.Second)
 	app.Press("id:studio-alerts")
 	app.Press("id:studio-pending-fixture-security")
+	app.Press("id:studio-compose")
 	app.WaitUntil(4*time.Second, func() bool { return app.Find("id:studio-brief").Text == "Fixture security" })
 }
 

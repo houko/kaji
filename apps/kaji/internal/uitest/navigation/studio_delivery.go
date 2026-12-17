@@ -241,10 +241,18 @@ func StudioProject(t *testing.T) {
 	app.Screenshot("project/dispatch")
 	waitForReview := func() {
 		t.Helper()
+		app.WaitFor("id:studio-accept", 60*time.Second)
+		for _, id := range []string{"studio-brief", "studio-rerun-command", "studio-task-1", "studio-step-0", "studio-files", "studio-npc-0"} {
+			if app.Exists("id:" + id) {
+				t.Fatal("unexpected review detail", id)
+			}
+		}
+		app.Press("id:studio-view-handoffs")
 		for i := range 8 {
 			app.WaitFor("id:studio-step-"+strconv.Itoa(i), 20*time.Second)
 		}
-		app.WaitFor("id:studio-accept", 22*time.Second)
+		app.Press("id:studio-summary")
+		app.WaitFor("id:studio-accept", 5*time.Second)
 	}
 	app.Press("id:studio-deliver")
 	waitForReview()
@@ -252,7 +260,15 @@ func StudioProject(t *testing.T) {
 	if app.Enabled("id:studio-accept") {
 		t.Fatal("accepted failing check")
 	}
+	app.Press("id:studio-view-tasks")
 	app.WaitFor("id:studio-task-3", 10*time.Second)
+	if app.Exists("id:studio-task-2-terminal") {
+		t.Fatal("collapsed task exposed tools")
+	}
+	app.Press("id:studio-task-2-open")
+	if app.Exists("id:studio-task-1-terminal") {
+		t.Fatal("multiple task toolbars")
+	}
 	app.Press("id:studio-task-2-report")
 	app.WaitFor("id:studio-surface >> text:/Built calendar.css/", 5*time.Second)
 	app.Press("id:studio-task-2-report")
@@ -261,7 +277,10 @@ func StudioProject(t *testing.T) {
 	if err != nil || len(before) != 1 {
 		t.Fatal("missing project", err)
 	}
+	app.Press("id:studio-summary")
+	app.Press("id:studio-view-checks")
 	app.Press("id:studio-recheck")
+	app.Press("id:studio-summary")
 	app.WaitUntil(20*time.Second, func() bool {
 		rows, err := cl.ListBotItems(studioRequest(t), protocol.BotItemListRequest{})
 		return err == nil && len(rows) == 1 && rows[0].Studio.Evidence != nil && rows[0].Studio.Evidence.FinishedAt.After(before[0].Studio.Evidence.FinishedAt)
@@ -290,7 +309,9 @@ func StudioProject(t *testing.T) {
 		}
 	}
 	app.Press("id:studio-pending-" + items[0].ID)
+	app.Press("id:studio-view-team")
 	app.WaitFor("id:studio-files", 5*time.Second)
+	app.Press("id:studio-summary")
 	app.Press("id:studio-return")
 	app.Type("id:studio-feedback", "标题后补上月份，保留原有名称")
 	app.Press("id:studio-resubmit")
