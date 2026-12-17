@@ -16,6 +16,13 @@ func (w *world) labels(d *core.Drawing, width, height float32, f Floor) {
 	if width <= 0 || height <= 0 || f.Closeup || w.closeup > .15 {
 		return
 	}
+	if w.objectView != nil {
+		w.objectHint(d, width)
+		return
+	}
+	if w.sitting() {
+		defer w.objectHint(d, width)
+	}
 	cam := w.camera(width / height)
 	if f.Night {
 		d.SetFillColor(core.RGBA(0x1d124f, .47)).FillRect(0, 0, width, height)

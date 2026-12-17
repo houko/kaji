@@ -3,7 +3,6 @@ package studio
 import (
 	"image"
 	"image/color"
-	"image/draw"
 	"math"
 	"math/rand"
 	"strconv"
@@ -22,6 +21,11 @@ func surfaceMap(kind string) *scenemodel.Texture {
 		for x := range size {
 			value := 245 + rng.Intn(10)
 			switch kind {
+			case "satin":
+				t := float64(x) / size
+				value = int(214+12*math.Cos(7*t)-6*math.Sin(12*t)) + rng.Intn(9) - 4
+				img.SetRGBA(x, y, color.RGBA{R: uint8(value + 4), G: uint8(value + 1), B: uint8(value - 5), A: 255})
+				continue
 			case "woven":
 				value = 209 + rng.Intn(39)
 				if (x/64+y/64)%2 == 0 {
@@ -51,132 +55,82 @@ func surfaceMap(kind string) *scenemodel.Texture {
 	return &scenemodel.Texture{Image: img, Mipmaps: true}
 }
 
-// Compose screen artwork at texture resolution rather than adding hundreds of tiny scene objects.
-func workstationDisplay(room string) *scenemodel.Texture {
-	img := image.NewRGBA(image.Rect(0, 0, 640, 384))
-	fill := func(x, y, w, h, c int) {
-		draw.Draw(img, image.Rect(x, y, x+w, y+h), image.NewUniform(color.RGBA{R: uint8(c >> 16), G: uint8(c >> 8), B: uint8(c), A: 255}), image.Point{}, draw.Src)
-	}
-	const bg = 0x11233b
-	const dock = 0x233e59
-	const mint = 0x5ce0ce
-	const sky = 0x8fcdfd
-	const gold = 0xffc574
-	fill(0, 0, 640, 384, bg)
-	fill(0, 0, 640, 30, dock)
-	for i, c := range []int{0xf68c81, gold, mint} {
-		fill(14+i*15, 11, 8, 8, c)
-	}
-	fill(502, 12, 114, 6, sky)
-	fill(0, 30, 105, 354, 0x192f49)
-	for i := range 12 {
-		fill(12, 51+i*25, 9, 8, []int{sky, mint, gold}[i%3])
-		fill(29, 53+i*25, 42+(i*19)%32, 5, 0x7698b9)
-	}
-	switch room {
-	case "wall0", "wall1", "wall2", "wall3", "wall4", "wall5":
-		panel := int(room[4] - '0')
-		ink := []int{sky, mint, gold, 0xc799ff, 0xff9883, mint}[panel]
-		fill(0, 0, 640, 384, bg)
-		fill(32, 28, 28, 24, ink)
-		fill(77, 34, 112+panel*25, 12, 0x93bad6)
-		for row := range 5 {
-			fill(32, 98+row*61, 576, 2, dock)
-		}
-		if panel%2 == 0 {
-			for x := range 576 {
-				t := float64(x + panel*41)
-				h := int(117 + 49*math.Sin(t*.026) + 25*math.Cos(t*.06) + 37*math.Sin(t*.013))
-				fill(x+32, 342-h, 1, h, 0x22445e)
-				fill(x+32, 335-h, 1, 8, ink)
-			}
-		} else {
-			for j := range 24 {
-				h := 36 + (j*j*11+panel*j*37)%210
-				fill(32+j*24, 342-h, 16, h, ink)
-			}
-		}
-	case "engineering", "ops", "security":
-		for i := range 20 {
-			x := 128 + ((i/2)%4)*20
-			for j := range 2 + (i*13)%4 {
-				w := 15 + (19*i+29*j)%51
-				fill(x, 48+i*16, w, 6, []int{0xb3c6e2, mint, 0xd397fd, gold, sky}[(i+j)%5])
-				x += w + 9
-			}
-			fill(551, 45+i*6, 15+i*19%51, 3, 0x617fa3)
-		}
-	case "design", "marketing", "launch":
-		for y := range 260 {
-			fill(124, 47+y, 416, 1, 0x426bc2+(y/5)*0x010100)
-		}
-		for i := range 92 {
-			dx := int(math.Sqrt(float64(46*46 - (i-46)*(i-46))))
-			fill(394-dx, 78+i, 2*dx, 1, 0xffdfaf)
-		}
-		for x := range 416 {
-			h := int(86 + 40*math.Sin(float64(x)*.02) + 23*math.Cos(float64(x)*.041))
-			fill(124+x, 307-h, 1, h, 0x3873a2)
-			h = int(46 + 22*math.Cos(float64(x)*.027))
-			fill(124+x, 307-h, 1, h, 0x203e67)
-		}
-		for i, c := range []int{gold, sky, mint, 0xeb86ac, 0x9386db} {
-			fill(557, 49+i*53, 59, 41, c)
-			fill(129+i*82, 329, 71, 20, c)
-		}
-	default:
-		for i := range 3 {
-			fill(125+168*i, 47, 155, 77, dock)
-			fill(138+168*i, 61, 55, 6, sky)
-			for j := range 12 {
-				h := 8 + (i*31+j*19)%28
-				fill(138+168*i+11*j, 111-h, 7, h, []int{mint, gold, sky}[i])
-			}
-		}
-		for i := range 6 {
-			fill(125, 157+36*i, 491, 1, dock)
-		}
-		for x := range 490 {
-			h := int(48 + .21*float64(x) + 21*math.Sin(float64(x)*.034) + 11*math.Sin(float64(x)*.075))
-			fill(125+x, 336-h, 1, h, 0x205469)
-			fill(125+x, 333-h, 1, 5, mint)
-		}
-	}
-	return &scenemodel.Texture{Image: img, Mipmaps: true}
-}
-
 func finishSurfaces(scene *scenemodel.Built) {
 	maps := map[string]*scenemodel.Texture{}
+	art := map[string]image.Image{}
+	for _, d := range scene.Drawables {
+		if d.Object == "room_lobby" && (strings.HasPrefix(d.Node.Name, "guide-") || strings.HasPrefix(d.Node.Name, "party-")) {
+			for _, p := range d.Parts {
+				if t := p.Material.BaseColorTexture; t != nil && t.Image != nil {
+					art[d.Node.Name] = t.Image
+				}
+			}
+		}
+	}
 	wallPanels := map[string]int{}
 	officeParts(scene, func(d *scenemodel.Drawable, i int, name string) {
 		p := &d.Parts[i]
 		m := &p.Material
 		room, _ := officeRoom(d.Object)
 		scale := d.Node.Local.Scale
+		board := name == "snow" && scale.X > 2 && scale.Y > 1 && strings.HasPrefix(d.Node.Name, "decor.") && (room == "design" || room == "product" || room == "support")
 		kind := ""
 		switch {
-		case name == "screen" && p.Mesh.Bounds().Size().Y*scale.Y > .11:
+		case room == "floor" && name == "nickel" && strings.HasPrefix(d.Node.Name, "lift") && scale.Y > 2 && scale.X > .7:
+			// Preserve the moving leaves, jambs and brass inlays. The old baked texture multiplied the dark PBR finish twice.
+			kind = "satin"
+			splitPanel(scene, p)
+			m.BaseColor = linearTint(0xffffff)
+			m.Metallic = .25
+			m.Roughness = .43
+			m.Emissive = vec{X: .11, Y: .102, Z: .088}
+			bounds := p.Mesh.Bounds()
+			p.Mesh.UVs = make([]math3d.Vec2, len(p.Mesh.Positions))
+			for j, v := range p.Mesh.Positions {
+				u := (v.X - bounds.Min.X) / bounds.Size().X
+				if strings.Contains(d.Node.Name, "Right") {
+					u = 1 - u
+				}
+				p.Mesh.UVs[j] = math3d.Vec2{X: u, Y: (v.Y - bounds.Min.Y) / bounds.Size().Y}
+			}
+		case board || (name == "screen" || (name == "screenoff" && (room == "engineering" || room == "data"))) && p.Mesh.Bounds().Size().Y*scale.Y > .11:
 			content := room
 			if strings.HasPrefix(d.Object, "room_") && d.Node.Name != "screen" && room != "meeting" {
-				// Leave the countdown digits and their backdrop intact.
+				// The release countdown uses physical digits.
 				if room == "launch" {
 					return
 				}
+				// Project the display in front of the old raised bar meshes.
+				pos := d.Node.Local.Pos
+				pos.Z += .042
+				d.Node.SetPosition(pos)
 				content = "wall" + strconv.Itoa(wallPanels[room]%6)
+
+				if board {
+					content = room
+					if room == "design" {
+						content = "lineup"
+					}
+				}
+				if room == "data" && scale.X > 2 {
+					content = "data"
+				}
 				wallPanels[room]++
-				// Split the instanced wall material so each panel can bind a different texture.
-				p.MaterialID = uint32(scene.Materials)
-				scene.Materials++
+				splitPanel(scene, p)
 			} else if scene.Objects[d.Object].FindByName("monitor_dual_bare") != nil {
 				content = "data"
-				if room == "data" {
+				if room == "data" || room == "product" {
 					content = "engineering"
 				}
 			}
+			if !board && room == "design" && d.Node.Local.Pos.X > 0 {
+				content = "gallery"
+			}
 			kind = "display-" + content
 			if maps[kind] == nil {
-				maps[kind] = workstationDisplay(content)
+				maps[kind] = workstationDisplay(content, art)
 			}
+
 			m.BaseColor = linearTint(0xffffff)
 			m.Emissive = vec{}
 			m.Unlit = true
@@ -223,4 +177,11 @@ func finishSurfaces(scene *scenemodel.Built) {
 		}
 		m.BaseColorTexture = maps[kind]
 	})
+}
+
+// A copied glTF part retains its private instancing keys. Give rigid displays independent UVs and bindings.
+func splitPanel(scene *scenemodel.Built, p *scenemodel.Part) {
+	*p = scenemodel.Part{Mesh: p.Mesh, Material: p.Material, MeshID: uint32(scene.Meshes), MaterialID: uint32(scene.Materials), VertexColors: p.VertexColors}
+	scene.Materials++
+	scene.Meshes++
 }

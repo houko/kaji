@@ -45,6 +45,7 @@ const (
 	overviewSide = 30
 	seatedHead   = 1.18
 	standHead    = 1.61
+	ceilingY     = 3.60
 	wheelNotch   = 40 // points a wheel notch scrolls on macOS
 	travelPace   = 8
 	// Negative pitch looks up. Below the overhead range, ease into a lower follow camera.
@@ -270,6 +271,11 @@ func (w *world) officeView(dt float32, f Floor) {
 
 // officeCamera starts at a 55° overhead angle and follows the player through horizontal into an upward view.
 func (w *world) officeCamera(aspect float32) *scene3d.Camera {
+	if v := w.objectView; v != nil {
+		cam := scene3d.NewPerspectiveCamera(v.eye, .98, aspect, .025, 200)
+		cam.LookAt(v.center, vec{Y: 1})
+		return cam
+	}
 	p := w.planner()
 	if p.floor.FirstPerson && !p.floor.Closeup && w.closeup == 0 {
 		yaw, pitch := w.orbit, p.lookPitch
@@ -278,6 +284,9 @@ func (w *world) officeCamera(aspect float32) *scene3d.Camera {
 			pitch = .08
 		}
 		eye := w.player.Add(vec{Y: standHead + w.height})
+		if w.sitting() {
+			eye = w.seatPosition().Add(vec{Y: seatedHead})
+		}
 		// One weight shift per stride, two footfalls. Translate the eye and aim together to keep the horizon level.
 		if w.height == 0 && w.strideMix > 0 {
 			wave := cos(w.gait)

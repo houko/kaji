@@ -331,7 +331,12 @@ func staffID(model string, n int) string { return fmt.Sprintf("staff_%s_%d", mod
 // sceneMode switches between the office and campus object sets each frame, after pose.
 func (w *world) sceneMode(f Floor) {
 	s := w.officeNodes()
-	w.built.Objects["office_ceiling"].SetVisible(w.office && (f.FirstPerson || w.planner().pitch <= lowPitch) && !f.Closeup && w.closeup == 0)
+	// The office pass resolves the canopy against the final camera, including zoom, lifts and conversation shots.
+	if !w.office || f.FirstPerson {
+		w.built.Objects["office_ceiling"].SetVisible(w.office)
+	} else {
+		w.built.Objects["office_ceiling"].SetVisible(w.officeCamera(1.5).Pos.Y < ceilingY)
+	}
 	for _, n := range s.office {
 		n.SetVisible(w.office)
 	}

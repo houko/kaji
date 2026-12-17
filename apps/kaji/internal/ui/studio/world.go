@@ -62,6 +62,8 @@ type Crew struct {
 
 type vec = math3d.Vec3
 type world struct {
+	seatUse                   *seatUse
+	objectView                *objectView
 	built                     *scenemodel.Built
 	renderer                  *scenemodel.Renderer
 	player, target            vec
@@ -182,6 +184,7 @@ func starPosition(room string) vec {
 	}[room]
 }
 func (w *world) enter(room string) {
+	w.leaveObject()
 	w.room = room
 	w.closeup, w.height, w.lift = 0, 0, 0
 	w.gait, w.strideMix = 0, 0
@@ -203,6 +206,7 @@ func (w *world) enter(room string) {
 
 // visit walks along the corridors to another room. A campus district is a separate stage, so the player arrives at once.
 func (w *world) visit(room string) {
+	w.leaveObject()
 	r, ok := layoutRoom(room)
 	if !ok || !w.office {
 		w.enter(room)
@@ -426,6 +430,14 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 		}
 	}()
 	w.keys.Step()
+	if !w.office || f.Menu || f.Lift != 0 || f.Closeup || w.keys.Axis("x") != 0 || w.keys.Axis("z") != 0 || w.keys.JustPressed("jump") || w.jumped != f.Jump || w.approached != f.Approach || w.seatTaken(f) {
+		w.leaveObject()
+	} else if w.objectView != nil || w.sitting() {
+		if w.keys.JustPressed("talk") {
+			w.leaveObject()
+			return
+		}
+	}
 	if f.Closeup {
 		w.focus = f.Selected
 		w.closeup = min(1, w.closeup+dt*3.8)
@@ -554,6 +566,8 @@ func (w *world) officeStep(dt float32, f Floor, talk func(int)) {
 	}
 	if w.keys.JustPressed("talk") && w.player.Z >= layout.Bounds.Max[1]-1.0 && w.player.Z <= layout.Bounds.Max[1] && absf(w.player.X-liftCenter()) <= 2.6 {
 		w.callLift(nearestLift(w.player.X))
+	} else if w.keys.JustPressed("talk") && f.FirstPerson && w.useObject(w.camera(1).ScreenRay(.5, .5, 1, 1), f) {
+		return
 	} else if w.keys.JustPressed("talk") && roomAt(w.player) == w.room {
 		// Talk to the nearest person in this room only.
 		nearest, pick := float32(math.MaxFloat32), -1
@@ -580,6 +594,7 @@ func (w *world) officeStep(dt float32, f Floor, talk func(int)) {
 			}
 		} else if w.travel {
 			w.arrived()
+			w.sitDown(f)
 		} else if w.pending >= 0 {
 			i := w.pending
 			w.pending = -1
@@ -670,7 +685,13 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 	if w.room != f.Room {
 		w.visit(f.Room)
 	}
+	cam := w.camera(width / height)
 	if w.office {
+		if w.objectView != nil || (w.sitting() && absf(x-width/2) < 65 && y >= 58 && y <= 100) {
+			w.leaveObject()
+			return
+		}
+		w.leaveObject()
 		for i := len(w.signs) - 1; i >= 0; i-- {
 			if s := w.signs[i]; x >= s.x0 && x <= s.x1 && y >= s.y0 && y <= s.y1 {
 				switch s.room {
@@ -691,7 +712,6 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 			}
 		}
 	}
-	cam := w.camera(width / height)
 	if f.Office && f.Crews != nil && w.inspect != nil {
 		best := float32(math.MaxFloat32)
 		room, seat := "", -1
@@ -767,6 +787,9 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 		}
 	}
 	ray := cam.ScreenRay(x, y, width, height)
+	if w.office && w.useObject(ray, f) {
+		return
+	}
 	// A level gaze can hit a door without intersecting the ground.
 	if f.Office && ray.Dir.Z > .001 && w.player.Z <= layout.Bounds.Max[1] {
 		t := (layout.Terrace.Min[1] - ray.Origin.Z) / ray.Dir.Z

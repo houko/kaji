@@ -103,6 +103,14 @@ func (w *world) pose(f Floor) {
 				swing = .26 * sin(7*t)
 			}
 		}
+		if i == 0 && w.sitting() {
+			pos = w.seatPosition()
+			st := seated("ceo", t, w.seatUse.slot, f.Uniforms)
+			st.pos, st.yaw = st.pos.Add(pos), w.yaw
+			shadow.SetPosition(pos.Add(vec{Y: .02}))
+			w.crowdState().rig(root).apply(st)
+			continue
+		}
 		shadow.SetPosition(pos.Add(vec{Y: .02}))
 		if i == 0 && w.height == 0 {
 			st := upright(t, 0, .022, 1)
@@ -1375,6 +1383,7 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 	// The engine skins every visible skinned model on the CPU each frame before it culls (game scenemodel renderer_skin.go poseSkinnedParts), so staff outside the view are hidden here instead of being left to the renderer's culling. Staff cast no shadow, so nothing on screen changes.
 	var view math3d.Frustum
 	if cam != nil {
+		nodes["office_ceiling"].SetVisible(cam.Pos.Y < ceilingY)
 		view = cam.Frustum()
 		follow := !f.FirstPerson && !f.Closeup && f.Lift == 0 && !f.Portrait
 		w.officeNodes().liftSightline(cam.Pos, w.player, follow)
