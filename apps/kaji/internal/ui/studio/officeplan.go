@@ -47,11 +47,13 @@ const (
 	standHead    = 1.61
 	wheelNotch   = 40 // points a wheel notch scrolls on macOS
 	travelPace   = 8
-	// A drag across the view turns it once round per dragTurn points and tilts it by dragTilt radians a point, between pitchMin (34°) and pitchMax (75°).
-	dragTurn = 640
-	dragTilt = .005
-	pitchMin = .6
-	pitchMax = 1.3
+	// Negative pitch looks up. Below the overhead range, ease into a lower follow camera.
+	dragTurn    = 640
+	dragTilt    = .005
+	pitchMin    = -.42
+	overheadMin = .6
+	lowPitch    = .12
+	pitchMax    = 1.3
 )
 
 func (w *world) planner() *officePlan {
@@ -114,7 +116,7 @@ func (p *officePlan) aim(w *world) vec {
 	focus := w.player.Add(back.Scale(-1.2)).Add(vec{Y: .9})
 	offset := max(0, w.player.Z-layout.Bounds.Max[1])
 	focus.Z -= offset
-	focus = inFrame(focus, back, w.zoomDistance(), p.pitch)
+	focus = inFrame(focus, back, w.zoomDistance(), max(overheadMin, p.pitch))
 	focus.Z += offset
 	mix := overviewMix(w.targetDistance())
 	return focus.Scale(1 - mix).Add(back.Scale(.9).Add(vec{Y: .9}).Scale(mix))
@@ -266,7 +268,7 @@ func (w *world) officeView(dt float32, f Floor) {
 	p.focus = p.focus.Add(p.aim(w).Sub(p.focus).Scale(ease))
 }
 
-// officeCamera looks down on the floor at the chosen pitch, 55° to start. In a closeup it moves to the selected person's face, in front of their desk.
+// officeCamera starts at a 55° overhead angle and follows the player through horizontal into an upward view.
 func (w *world) officeCamera(aspect float32) *scene3d.Camera {
 	p := w.planner()
 	if p.floor.FirstPerson && !p.floor.Closeup && w.closeup == 0 {
@@ -292,8 +294,20 @@ func (w *world) officeCamera(aspect float32) *scene3d.Camera {
 	if !p.ready {
 		dist, focus = w.targetDistance(), p.aim(w)
 	}
+	zoom := max(zoomNear, min(zoomFar, dist))
 	dist = w.framingDistance(dist, aspect)
+	fov := float32(officeFOV)
+	if p.pitch < overheadMin && p.floor.Lift == 0 {
+		// Keep the player in frame at low angles without changing the stored overview zoom.
+		mix := smooth(min(1, (overheadMin-p.pitch)/(overheadMin-lowPitch)))
+		lowDist := 3.2 + 2.8*(zoom-zoomNear)/(zoomFar-zoomNear)
+		dist += (lowDist - dist) * mix
+		focus = focus.Add(w.player.Add(vec{Y: 1.2}).Sub(focus).Scale(mix))
+		fov += (1.18 - fov) * mix * (1 - w.closeup)
+	}
 	flat := cos(p.pitch) * dist
+	// Raise the aim together with the eye so the near plane stays clear of the floor without flattening the requested pitch.
+	focus.Y = max(focus.Y, .45-sin(p.pitch)*dist)
 	eye := focus.Add(vec{X: sin(w.orbit) * flat, Y: sin(p.pitch) * dist, Z: cos(w.orbit) * flat})
 	if w.closeup > 0 {
 		at, yaw, head := w.cast(w.focus, p.floor)
@@ -304,7 +318,7 @@ func (w *world) officeCamera(aspect float32) *scene3d.Camera {
 		eye = eye.Scale(1 - mix).Add(at.Add(face).Scale(mix))
 		focus = focus.Scale(1 - mix).Add(at.Add(fr.turn(vec{X: .365, Y: head - .092})).Scale(mix))
 	}
-	cam := scene3d.NewPerspectiveCamera(eye, officeFOV, aspect, .3, 200)
+	cam := scene3d.NewPerspectiveCamera(eye, fov, aspect, .3, 200)
 	cam.LookAt(focus, vec{Y: 1})
 	return cam
 }

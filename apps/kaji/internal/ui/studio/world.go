@@ -643,7 +643,7 @@ func (w *world) render(frame *gpu.Frame, f Floor) error {
 	}
 	pass := frame.BeginRenderPass(gpu.RenderPassDesc{Label: "Skyport"})
 	bg, sky := uint32(0x72caf6), true
-	if c, ok := w.officeClear(); ok && (!f.FirstPerson || f.Evening) {
+	if c, ok := w.officeClear(); ok && ((!f.FirstPerson && w.planner().pitch >= overheadMin) || f.Evening) {
 		bg, sky = c, false
 	}
 	pass.ClearColor(core.RGB(bg))

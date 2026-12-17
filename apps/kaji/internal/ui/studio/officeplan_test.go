@@ -682,6 +682,31 @@ func TestOfficeInFrame(t *testing.T) {
 	}
 }
 
+func TestOfficeLookUp(t *testing.T) {
+	for _, zoom := range []float32{zoomNear, zoomDefault, zoomFar} {
+		w := officeWorld("lobby")
+		p := w.planner()
+		p.zoom = zoom
+		w.snapCamera()
+		w.drag(core.PanEvent{Phase: core.GestureBegan})
+		w.drag(core.PanEvent{Phase: core.GestureChanged, Translation: core.Point{Y: -1000}})
+		for _, aspect := range []float32{.8, 1.6, 2} {
+			cam := w.officeCamera(aspect)
+			if cam.Forward().Y < .3 || cam.Pos.Y < .35 {
+				t.Fatalf("zoom %.0f: upward drag gave direction %v at %v", zoom, cam.Forward(), cam.Pos)
+			}
+		}
+		p.pitch = 0
+		if y := w.officeCamera(1.6).Forward().Y; math.Abs(float64(y)) > .001 {
+			t.Fatalf("level view points vertically by %f", y)
+		}
+		p.pitch = officePitch
+		if p.zoom != zoom || math.Abs(float64(w.officeCamera(1.6).Pos.Sub(p.focus).Len()-w.framingDistance(zoom, 1.6))) > .001 {
+			t.Fatal("returning to overhead lost the selected zoom")
+		}
+	}
+}
+
 // TestOfficeDrag checks a drag turns the view all the way round and tilts it within its limits, and a trackpad rotation turns it.
 func TestOfficeDrag(t *testing.T) {
 	w := officeWorld("lobby")
@@ -713,8 +738,8 @@ func TestOfficeDrag(t *testing.T) {
 	if d := math.Abs(float64(wrap(w.orbit - from - .5))); d > 1e-4 {
 		t.Fatalf("a rotation of 0.5 turns the view by %.3f", wrap(w.orbit-from))
 	}
-	// At every pitch the bottom edge of the screen stays on the floor.
-	for _, pitch := range []float32{pitchMin, officePitch, pitchMax} {
+	// The overhead framing calculation only applies above the transition to the low follow camera.
+	for _, pitch := range []float32{overheadMin, officePitch, pitchMax} {
 		if n := viewNear(pitch); n < 0 || n > cos(pitch) {
 			t.Fatalf("pitch %.2f: the bottom edge meets the floor %.2f of the distance ahead", pitch, n)
 		}
