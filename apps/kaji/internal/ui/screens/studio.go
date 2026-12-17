@@ -136,6 +136,13 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		liftPanel
 	)
 	liftCar := core.NewSignal(cx, 0)
+	const (
+		boarding = iota
+		inCar
+		departing
+		leaving
+	)
+	liftPhase := core.NewSignal(cx, boarding)
 	panelMode := core.NewSignal(cx, department)
 	employee := core.NewSignal(cx, protocol.StudioEmployee{})
 	record := func(id string) (protocol.StudioEmployee, bool) {
@@ -155,7 +162,16 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		return id
 	}
 	departmentView := func() { panelMode.Set(department) }
-	openPanel := func(mode int) { panelMode.Set(mode); menu.Set(true) }
+	openPanel := func(mode int) {
+		if menu.Get() && panelMode.Get() == liftPanel {
+			return
+		}
+		if mode == liftPanel {
+			liftPhase.Set(boarding)
+		}
+		panelMode.Set(mode)
+		menu.Set(true)
+	}
 	selected := core.NewSignal(cx, 0)
 	lead := core.NewSignal(cx, "demo")
 	project := core.NewSignal(cx, "")
@@ -261,7 +277,10 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 				room.Set(i)
 			}
 		}
-		departmentView()
+		// A project restored during transit must not unmount the lift before the rider exits.
+		if !menu.Get() || panelMode.Get() != liftPanel {
+			departmentView()
+		}
 		pinFloor(item.WorkspaceID)
 		baseID.Set(latest(item.WorkspaceID).ID)
 		milestone.Set(item.ID)
@@ -387,6 +406,8 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		f := studio.Floor{Uniforms: prefs.Uniforms[idx], Finish: prefs.Finish[idx], Furniture: prefs.Furniture[idx], HidePlants: prefs.HidePlants[idx], Product: find(baseID.Get()).WorkspaceID, Evening: house.Get().Evening[floorIndex.Get()], Upper: floorIndex.Get() == 1, Room: c.Room, Selected: max(0, focus), Active: c.Active, Names: c.Names, Menu: menu.Get(), Closeup: menu.Get() && (panelMode.Get() == profile || panelMode.Get() == personnel && employee.Get().ID != "") && focus >= 0, Office: true, Crews: present.Get(), Explore: true, Board: fmt.Sprintf("%s  %d/4", locales.StudioBoard(cx), acceptedStages(done)), Executive: locales.StudioCEO(cx)}
 		if f.Menu && panelMode.Get() == liftPanel {
 			f.Lift = liftCar.Get()
+			f.LiftDepart = liftPhase.Get() == departing
+			f.LiftCancel = liftPhase.Get() == leaving
 		}
 		stage := 0
 		for i, r := range rooms {
@@ -1285,26 +1306,38 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			small("studio-go-"+r.id, lucide.ArrowRight, func() string { return locales.StudioGo(cx) }, func() { chooseRoom(i); openPanel(department) }),
 		}})
 	}
+	switchFloor := func(fromHall bool) {
+		if hasDraft() || game.Busy.Get() {
+			return
+		}
+		next := 1 - floorIndex.Get()
+		ws := house.GetUntracked().Products[next]
+		floorIndex.Set(next)
+		choseRoom = true
+		if it := latest(ws); it.ID != "" {
+			show(it)
+		} else {
+			fresh("")
+			chooseRoom(1)
+		}
+		if fromHall {
+			chooseRoom(0)
+		}
+	}
 	liftAction := func(id string, fromHall bool) motion.Action {
-		return motion.Action{TestID: id, Size: ui.SizeSmall, Variant: ui.ButtonOutline, Icon: lucide.ArrowRight, Disabled: func() bool { return hasDraft() || game.Busy.Get() }, TextFunc: func() string {
+		return motion.Action{TestID: id, Size: ui.SizeSmall, Variant: ui.ButtonOutline, Icon: lucide.ArrowRight, Disabled: func() bool { return (fromHall && liftPhase.Get() != inCar) || hasDraft() || game.Busy.Get() }, TextFunc: func() string {
 			if floorIndex.Get() == 1 {
 				return "1F · " + locales.StudioGround(cx)
 			}
 			return "2F · " + locales.StudioAnnex(cx)
 		}, OnPress: func() {
-			next := 1 - floorIndex.Get()
-			ws := house.GetUntracked().Products[next]
-			floorIndex.Set(next)
-			choseRoom = true
-			if it := latest(ws); it.ID != "" {
-				show(it)
-			} else {
-				fresh("")
-				chooseRoom(1)
-			}
 			if fromHall {
-				chooseRoom(0)
+				if liftPhase.Get() == inCar {
+					liftPhase.Set(departing)
+				}
+				return
 			}
+			switchFloor(false)
 			menu.Set(false)
 		}}
 	}
@@ -1353,6 +1386,17 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	}
 	open := func(i int) {
 		switch i {
+		case studio.LiftReady:
+			if liftPhase.Get() == boarding {
+				liftPhase.Set(inCar)
+			}
+		case studio.LiftTransfer:
+			if liftPhase.Get() == departing {
+				switchFloor(true)
+			}
+		case studio.LiftDone:
+			menu.Set(false)
+			departmentView()
 		case studio.LiftA, studio.LiftB:
 			liftCar.Set(studio.LiftA - i + 1)
 			openPanel(liftPanel)
@@ -1866,7 +1910,11 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.All(14), Gap: 14, CornerRadius: 18, Background: glass}, Children: []core.Node{
 				ui.Textf(func() string { return fmt.Sprintf("%c · %dF", 'A'+liftCar.Get()-1, floorIndex.Get()+1) }, 16, ui.Semibold, gold),
 				liftAction("studio-ride", true),
-				motion.IconButton{TestID: "studio-lift-close", Icon: lucide.X, LabelFunc: func() string { return locales.ActionClose(cx) }, OnPress: func() { menu.Set(false) }},
+				motion.IconButton{TestID: "studio-lift-close", Icon: lucide.X, LabelFunc: func() string { return locales.ActionClose(cx) }, OnPress: func() {
+					if liftPhase.Get() < departing {
+						liftPhase.Set(leaving)
+					}
+				}},
 			}}}}
 	}}
 	panel := core.Show{When: func() bool { return menu.Get() && panelMode.Get() != liftPanel }, Then: func(cx *core.Scope) core.Node {

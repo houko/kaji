@@ -379,11 +379,16 @@ func (w *world) sceneMode(f Floor) {
 	for i, leaves := range s.liftLeaves {
 		s.liftDigits[i][0].SetVisible(!f.Upper)
 		s.liftDigits[i][1].SetVisible(f.Upper)
-		delta := max(0, w.elapsed-s.cutAt) / .42
-		if f.Lift != i+1 {
-			delta = -delta
+		delta := max(0, w.elapsed-s.cutAt) / doorTime
+		switch {
+		case f.Lift != i+1:
+			s.liftOpen[i] = max(0, s.liftOpen[i]-delta)
+		case w.ride.car == i+1 && w.ride.trip > 0:
+			// Derive both leaves from the ride clock even if a frame was skipped.
+			s.liftOpen[i] = min(1, max(0, 1-w.ride.trip/doorTime, (w.ride.trip-liftOpenAt)/doorTime))
+		default:
+			s.liftOpen[i] = min(1, s.liftOpen[i]+delta)
 		}
-		s.liftOpen[i] = max(0, min(1, s.liftOpen[i]+delta))
 		travel := .76 * smooth(s.liftOpen[i])
 		leaves[0].SetPosition(vec{X: -travel})
 		leaves[1].SetPosition(vec{X: travel})

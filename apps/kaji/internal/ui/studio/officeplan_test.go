@@ -118,6 +118,49 @@ func TestLiftView(t *testing.T) {
 	}
 }
 
+func TestLiftRide(t *testing.T) {
+	for _, cancel := range []bool{false, true} {
+		for i, x := range layout.Lifts {
+			w := officeWorld("lobby")
+			w.built = buildStudio(t)
+			scene := w.officeNodes()
+			f := Floor{Room: "lobby", Office: true, Menu: true, Lift: i + 1}
+			ready, done, transfers := false, false, 0
+			for range 600 {
+				w.step(1.0/60, f, func(event int) {
+					switch event {
+					case LiftReady:
+						if ready || w.player.Z <= layout.Terrace.Min[1] || absf(w.player.X-x) > .01 || cos(w.yaw) > -.99 {
+							t.Fatal("not facing out inside the car", w.player)
+						}
+						ready = true
+						f.LiftDepart = !cancel
+						f.LiftCancel = cancel
+					case LiftTransfer:
+						if !ready || scene.liftOpen[i] != 0 {
+							t.Fatal("transfer before doors closed")
+						}
+						transfers++
+						f.Upper = true
+					case LiftDone:
+						done = true
+					}
+				})
+				w.sceneMode(f)
+				if absf(w.player.Z-layout.Terrace.Min[1]) < .29 && scene.liftOpen[i] < .99 {
+					t.Fatal("crossed a closing door")
+				}
+				if done {
+					break
+				}
+			}
+			if !ready || !done || transfers > 1 || f.Upper == cancel || blocked(w.player) || w.player.Z >= layout.Bounds.Max[1] || w.target != w.player {
+				t.Fatalf("car %d cancel %v: ready %v done %v transfers %d position %v", i, cancel, ready, done, transfers, w.player)
+			}
+		}
+	}
+}
+
 func TestLiftApproach(t *testing.T) {
 	for i, x := range layout.Lifts {
 		w := officeWorld("lobby")

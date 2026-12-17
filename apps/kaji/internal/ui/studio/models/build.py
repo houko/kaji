@@ -1702,11 +1702,11 @@ def _terrace():
 def _lift_bank(panel, left, right):
     # A recessed cabin behind each pair of doors, capped by an illuminated floor display.
     mid = (left + right) / 2
-    panel("ink", left, right, 0, 2.76, -0.86, -0.8)
-    panel("stone", left, right, 0, 0.03, -0.8, 0.10)
-    panel("bronze", left, right, 2.66, 2.76, -0.85, 0.14)
+    panel("ink", left, right, 0, 2.76, -1.86, -1.8)
+    panel("stone", left, right, 0, 0.03, -1.8, 0.10)
+    panel("bronze", left, right, 2.66, 2.76, -1.85, 0.14)
     for a, b in ((left, left + 0.14), (right - 0.14, right)):
-        panel("steel", a, b, 0, 2.7, -0.8, 0.10)
+        panel("steel", a, b, 0, 2.7, -1.8, 0.10)
     panel("stone", left, right, 2.2, 2.66, 0, 0.13)
     panel("brass", left, right, 2.62, 2.66, 0.13, 0.16)
     for i, x in enumerate(LAYOUT["lifts"]):
@@ -1715,8 +1715,11 @@ def _lift_bank(panel, left, right):
             panel("steel", a, b, 0, 0.14, 0.13, 0.15)
         panel("brass", x - 0.87, x + 0.87, 2.13, 2.20, 0.03, 0.16)
         panel("lamp", x - 0.73, x + 0.73, 2.1, 2.13, 0.05, 0.14)
-        panel("shade", x - 0.82, x + 0.82, 0.03, 2.1, -0.79, -0.77)
-        panel("brass", x - 0.82, x + 0.82, 0.90, 0.96, -0.77, -0.72)
+        panel("shade", x - 0.82, x + 0.82, 0.03, 2.1, -1.79, -1.77)
+        panel("brass", x - 0.82, x + 0.82, 0.90, 0.96, -1.77, -1.72)
+        for offset in (-0.84, 0.84):
+            panel("steel", x + offset - 0.025, x + offset + 0.025, 0, 2.2, -1.8, -0.09)
+            panel("lamp", x + offset * 0.85 - 0.02, x + offset * 0.85 + 0.02, 0.15, 2.08, -1.76, -1.74)
         for sign, leaf in ((-1, "Left"), (1, "Right")):
             panel("bronze", x + sign * 0.77, x + sign * 0.87, 0, 2.14, 0.03, 0.16)
             with furnishing(f"lift{i}{leaf}"):

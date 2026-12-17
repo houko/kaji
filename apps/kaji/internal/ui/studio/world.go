@@ -34,14 +34,15 @@ type Floor struct {
 	// Office lays the rooms out around one hall instead of swapping a single set.
 	Office bool
 	// Crews holds every office room's people in the studio's room order when Office; nil when !Office. It is a pointer so Floor stays comparable for core.NewMemo: build a new array when anything changes and never mutate a published one.
-	Crews             *[12]Crew
-	Board, Executive  string
-	Accepted          [4]bool
-	Product           string
-	Evening, Upper    bool
-	Lift              int // 0 closed, 1 or 2 for the called car
-	Finish, Furniture int
-	HidePlants        bool
+	Crews                  *[12]Crew
+	Board, Executive       string
+	Accepted               [4]bool
+	Product                string
+	Evening, Upper         bool
+	Lift                   int // 0 closed, 1 or 2 for the called car
+	LiftDepart, LiftCancel bool
+	Finish, Furniture      int
+	HidePlants             bool
 }
 
 // Crew is who sits in one office room and what they are doing.
@@ -63,6 +64,7 @@ type world struct {
 	built                     *scenemodel.Built
 	renderer                  *scenemodel.Renderer
 	player, target            vec
+	ride                      carriage
 	yaw, orbit, gait, elapsed float32
 	gaitSpeed, strideMix      float32
 	walking                   bool
@@ -165,6 +167,9 @@ const (
 	CEOOffice    = -6
 	LiftA        = -7
 	LiftB        = -8
+	LiftReady    = -9
+	LiftTransfer = -10
+	LiftDone     = -11
 )
 
 func starPosition(room string) vec {
@@ -319,9 +324,87 @@ func (w *world) approach(i int) {
 	w.target = w.frame().at(positions[i].Add(vec{X: -.76, Z: 5 + 1.63}))
 }
 
+// Only this sequence can cross the closed perimeter into a car.
+type carriage struct {
+	car                int
+	stop               vec
+	boarding, trip     float32
+	ready, transferred bool
+}
+
+const doorTime = float32(.42)
+const liftOpenAt = float32(1.35)
+
+func (w *world) stepLift(dt float32, f Floor, talk func(int)) {
+	r := &w.ride
+	if r.car == 0 {
+		w.callLift(f.Lift - 1)
+		*r = carriage{car: f.Lift, stop: w.target}
+		w.pending = -1
+		w.travel = true
+		w.height = 0
+	}
+	if w.travel {
+		w.walking = w.officeWalk(dt)
+		if w.walking {
+			return
+		}
+		w.arrived()
+		w.yaw = 0
+	}
+	const walkTime = float32(.78)
+	const turnTime = float32(.38)
+	const exitAt = liftOpenAt + doorTime
+	const end = exitAt + walkTime
+	inside := r.stop
+	inside.Z = layout.Terrace.Min[1] + .84
+	walk := func(a, b vec, t float32) {
+		prev := w.player
+		w.player = a.Add(b.Sub(a).Scale(min(1, max(0, t))))
+		w.target = w.player
+		distance := w.player.Sub(prev).Len()
+		w.walking = distance > 0
+		if w.walking {
+			w.stride(distance, b.Sub(a).Len()/walkTime)
+		}
+	}
+	if !r.ready {
+		r.boarding += dt
+		walk(r.stop, inside, (r.boarding-doorTime)/walkTime)
+		w.yaw = math.Pi * smooth(min(1, max(0, (r.boarding-doorTime-walkTime)/turnTime)))
+		if r.boarding >= doorTime+walkTime+turnTime {
+			r.ready = true
+			talk(LiftReady)
+		}
+		return
+	}
+	w.walking = false
+	if !f.LiftDepart && !f.LiftCancel {
+		return
+	}
+	if f.LiftCancel {
+		r.trip = max(r.trip, exitAt)
+	}
+	r.trip += dt
+	if !f.LiftCancel && !r.transferred && r.trip >= .93 {
+		r.transferred = true
+		talk(LiftTransfer)
+	}
+	if r.trip >= exitAt {
+		walk(inside, r.stop, (r.trip-exitAt)/walkTime)
+	}
+	if r.trip >= end {
+		w.player = r.stop
+		w.target = r.stop
+		w.walking = false
+		w.ride = carriage{}
+		talk(LiftDone)
+	}
+}
+
 func (w *world) step(dt float32, f Floor, talk func(int)) {
 	w.office = f.Office
-	if w.room != f.Room {
+	if w.ride.car == 0 && w.room != f.Room {
 		w.visit(f.Room)
 	}
 	w.elapsed += dt
@@ -345,6 +428,17 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 	if (f.Map || (!f.Menu && f.Explore)) && w.keys.JustPressed("map") {
 		talk(ToggleAtlas)
 		return
+	}
+	if w.office && f.Lift != 0 {
+		w.stepLift(dt, f, talk)
+		return
+	}
+	if w.ride.car != 0 {
+		if w.ride.boarding > 0 {
+			w.player = w.ride.stop
+			w.target = w.player
+		}
+		w.ride = carriage{}
 	}
 	if f.Menu && w.office && w.travel {
 		w.walking = w.officeWalk(dt)

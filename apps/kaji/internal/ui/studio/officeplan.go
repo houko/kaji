@@ -102,7 +102,7 @@ func (w *world) scroll(dy float32) {
 // aim is what the camera looks at: just ahead of the player in the view's direction, or at the farthest step the middle of the floor, nudged toward the camera, so the overview shows every room wherever the player is.
 func (p *officePlan) aim(w *world) vec {
 	if p.floor.Lift != 0 {
-		return vec{X: liftCenter(), Y: 1.1, Z: layout.Bounds.Max[1] - .6}
+		return vec{X: layout.Lifts[p.floor.Lift-1], Y: 1.12, Z: layout.Bounds.Max[1]}
 	}
 	back := vec{X: sin(w.orbit), Z: cos(w.orbit)}
 	if w.zoomStep() == len(zoomDistances)-1 {
@@ -174,6 +174,9 @@ func inFrame(focus, back vec, distance, pitch float32) vec {
 
 // zoomDistance is the camera distance of the current step at the current turn of the view.
 func (w *world) zoomDistance() float32 {
+	if w.plan != nil && w.plan.floor.Lift != 0 {
+		return 7.6
+	}
 	step := w.zoomStep()
 	d := zoomDistances[step]
 	if step == len(zoomDistances)-1 {
@@ -197,7 +200,7 @@ func (w *world) officeView(dt float32, f Floor) {
 	p.menu = f.Menu
 	if f.Lift != 0 && p.floor.Lift == 0 {
 		p.savedOrbit, p.savedPitch = w.orbit, p.pitch
-		w.orbit, p.pitch = math.Pi, .55
+		w.orbit, p.pitch = math.Pi, .23
 		p.ready = false
 	} else if f.Lift == 0 && p.floor.Lift != 0 {
 		w.orbit, p.pitch = p.savedOrbit, p.savedPitch

@@ -119,9 +119,9 @@ func StudioFloors(t *testing.T) {
 			app.Press("id:studio-room-lobby")
 			app.Press("id:studio-call-lift")
 			app.WaitFor("id:studio-lift-picker >> text:/"+floor+"/", 3*time.Second)
-			app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:studio-ride") })
+			app.WaitUntil(12*time.Second, func() bool { return app.Enabled("id:studio-ride") })
 			app.Press("id:studio-ride")
-			app.WaitForGone("id:studio-lift-picker", 3*time.Second)
+			app.WaitForGone("id:studio-lift-picker", 9*time.Second)
 
 			if floor == "1F" {
 				app.WaitFor("id:studio-surface >> text:/Upper floor/", 4*time.Second)
