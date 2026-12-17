@@ -27,6 +27,7 @@ type officePlan struct {
 	// Keep the player’s chosen angle while the lift picker frames the doors.
 	savedOrbit, savedPitch   float32
 	overheadOrbit, lookPitch float32
+	walkSpeed                float32
 	// pan is the drag translation already applied to the view.
 	pan core.Point
 	// twist is the trackpad rotation already applied to the view.
@@ -208,6 +209,7 @@ func (w *world) officeView(dt float32, f Floor) {
 	p := w.planner()
 	p.menu = f.Menu
 	if p.floor.FirstPerson != f.FirstPerson {
+		p.walkSpeed = 0
 		if f.FirstPerson {
 			p.overheadOrbit = w.orbit
 			w.orbit = wrap(w.yaw - math.Pi)
@@ -258,6 +260,7 @@ func (w *world) officeCamera(aspect float32) *scene3d.Camera {
 			yaw = wrap(w.yaw - math.Pi)
 			pitch = .08
 		}
+		// Keep the eye independent of the animated rig so footfalls never move the horizon.
 		eye := w.player.Add(vec{Y: standHead + w.height})
 		forward := vec{X: -sin(yaw) * cos(pitch), Y: -sin(pitch), Z: -cos(yaw) * cos(pitch)}
 		cam := scene3d.NewPerspectiveCamera(eye, 1.18, aspect, .04, 200)
@@ -617,6 +620,9 @@ func (w *world) clickFloor(goal vec) {
 
 // officeWalk moves the player one frame along the route or toward the target, sliding along what is in the way. It reports whether the player is still walking.
 func (w *world) officeWalk(dt float32) bool {
+	if dt <= 0 {
+		return w.walking
+	}
 	p := w.planner()
 	goal := w.target
 	if len(p.route) > 0 {
@@ -638,6 +644,14 @@ func (w *world) officeWalk(dt float32) bool {
 	}
 	if w.travel {
 		speed = travelPace
+	} else if p.floor.FirstPerson {
+		speed = 2
+		if w.keys.Pressed("sprint") {
+			speed = 4.5
+		}
+		// Ease into a stride and blend changes of pace without adding movement on release.
+		speed = max(p.walkSpeed-18*dt, min(speed, p.walkSpeed+14*dt))
+		p.walkSpeed = speed
 	}
 	stride := min(dt*speed, dist)
 	step := delta.Scale(stride / dist)

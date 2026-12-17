@@ -75,6 +75,62 @@ func TestFirstPerson(t *testing.T) {
 	}
 }
 
+func TestFirstPersonStableWalk(t *testing.T) {
+	for _, hz := range []int{30, 60, 120} {
+		w := officeWorld("lobby")
+		f := Floor{Office: true, Room: "lobby", FirstPerson: true}
+		tick := func() { w.step(1/float32(hz), f, func(int) {}) }
+		tick()
+		w.player = vec{X: 0, Z: 5.1}
+		w.target = w.player
+		w.orbit = -math.Pi / 2
+		w.keys.Press("w")
+		w.keys.Bind("sprint", input.Key("shift"))
+		for i := range hz {
+			if i == hz/2 {
+				w.keys.Press("sprint")
+			}
+			tick()
+			if i == 0 && w.player.X >= 2/float32(hz) {
+				t.Fatal("no acceleration")
+			}
+			if w.camera(1.5).Pos != w.player.Add(vec{Y: standHead}) {
+				t.Fatalf("camera drift at %d Hz, frame %d", hz, i)
+			}
+		}
+		if w.player.X < 2.5 || w.gait <= math.Pi {
+			t.Fatal("movement or gait inactive", w.player, w.gait)
+		}
+		w.keys.Release("sprint")
+		w.keys.Release("w")
+		stop := w.player
+		for range hz / 4 {
+			tick()
+		}
+		if w.player != stop || w.camera(1.5).Pos != stop.Add(vec{Y: standHead}) {
+			t.Fatal("idle drift", w.player)
+		}
+		w.keys.Press("q")
+		for range hz / 4 {
+			tick()
+		}
+		if w.camera(1.5).Pos != stop.Add(vec{Y: standHead}) {
+			t.Fatal("turning in place caused footsteps")
+		}
+		w.keys.Release("q")
+		w.orbit = -math.Pi / 2
+		w.player = vec{X: layout.Bounds.Max[0]}
+		w.target = w.player
+		w.keys.Press("w")
+		for range hz / 2 {
+			tick()
+		}
+		if w.walking || w.camera(1.5).Pos != w.player.Add(vec{Y: standHead}) {
+			t.Fatal("walking against the wall")
+		}
+	}
+}
+
 func TestOfficeZoomAndTilt(t *testing.T) {
 	w := officeWorld("lobby")
 	f := Floor{Room: "lobby", Office: true}

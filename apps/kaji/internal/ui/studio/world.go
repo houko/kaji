@@ -411,6 +411,9 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 	}
 	w.elapsed += dt
 	defer func() {
+		if f.FirstPerson && (!w.walking || w.travel || f.Lift != 0) {
+			w.planner().walkSpeed = 0
+		}
 		if w.walking {
 			w.strideMix = min(1, w.strideMix+dt*8)
 		} else {
