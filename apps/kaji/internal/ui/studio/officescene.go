@@ -505,7 +505,7 @@ func (w *world) sceneMode(f Floor) {
 		chair.node.SetVisible(f.occupied(chair.room, chair.slot))
 	}
 	if s.booth[0] != nil {
-		r, _ := research.room("meeting")
+		r, _ := w.storey().room("meeting")
 		p := r.local(w.player)
 		open := smooth(math3d.Clamp((1.8-absf(p.Z-.28))/.95, 0, 1))
 		if p.X < 2.2 || p.X > 4.3 {

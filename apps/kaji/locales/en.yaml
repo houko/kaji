@@ -1671,6 +1671,22 @@ studioLevel5Meeting:
   message: "Launch review"
 studioLevel5Lounge:
   message: "Player lab"
+studioKickoff:
+  message: "Meet leads before dispatch"
+studioMinutes:
+  message: "Minutes"
+studioLessons:
+  message: "Project experience"
+studioExtraTurns:
+  message: "plus one turn per lead and one for minutes"
+studioProjectLibrary:
+  message: "Project library"
+studioContinuous:
+  message: "Continuous checks"
+studioReleaseFlow:
+  message: "Release workflows"
+studioAgendaTitle:
+  message: "Meeting agenda"
 studioParallel:
   message: "Parallel turns"
 studioTurns:

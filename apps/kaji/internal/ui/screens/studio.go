@@ -161,6 +161,8 @@ func studioPhase(cx *core.Scope, it protocol.BotItem) string {
 	switch it.Studio.Phase {
 	case "returned":
 		return locales.StudioReturned(cx)
+	case "meeting":
+		return locales.StudioMeeting(cx)
 	case "planning":
 		return locales.StudioPlanning(cx)
 	case "building":
@@ -238,6 +240,8 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		people
 		personnel
 		liftPanel
+		libraryPanel
+		operationsPanel
 		liveBoard
 	)
 	liftCar := core.NewSignal(cx, 0)
@@ -303,6 +307,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 	expanded := core.NewSignal(cx, "")
 	seats := core.NewSignal(cx, 2)
 	native := core.NewSignal(cx, false)
+	kickoff := core.NewSignal(cx, false)
 	budgetText := core.NewSignal(cx, "")
 	quotaText := core.NewSignal(cx, "")
 	raiseText := core.NewSignal(cx, "")
@@ -681,6 +686,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		order := protocol.StudioOrder{Level: floorIndex.Get(), NativeSwarm: native.Get(), Upper: upper(), Room: currentRoom().id, ProjectID: project.Get(), BotID: b.ID, Seats: seats.Get(), Brief: brief(), ContinueFrom: latest(find(baseID.Get()).WorkspaceID).ID}
 		if native.Get() {
 			order.Seats, order.Parallelism = members(), parallel()
+			order.Kickoff = kickoff.Get()
 			order.BudgetUSD, order.Quotas = budget(budgetText.Get()), quotaText.Get()
 		} else if swarmSelected() {
 			order.Swarm = true
@@ -756,6 +762,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		p := studioPlan{NativeSwarm: native.Get(), Check: check(), ID: d.planID, Workspace: find(baseID.Get()).WorkspaceID, Project: project.Get(), Room: currentRoom().id, Lead: lead.Get(), Brief: brief(), Criteria: criteria(), Floor: floorIndex.Get(), Seats: seats.Get()}
 		if native.Get() {
 			p.Seats, p.Parallelism = members(), parallel()
+			p.Kickoff = kickoff.Get()
 			p.Budget, p.Quotas = budgetText.Get(), quotaText.Get()
 		}
 		if p.ID == "" {
@@ -809,6 +816,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		}
 		native.Set(p.NativeSwarm && p.Seats >= 2 && !swarmSelected())
 		if native.Get() {
+			kickoff.Set(p.Kickoff)
 			budgetText.Set(p.Budget)
 			quotaText.Set(p.Quotas)
 			memberText.Set(strconv.Itoa(p.Seats))
@@ -1123,6 +1131,24 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 			actions = nil
 		}
 		var handoffs []core.Node
+		if m.Kickoff || len(m.Resources) > 0 {
+			if page == "handoffs" {
+				if m.Minutes != "" {
+					handoffs = append(handoffs, core.Text{Content: m.Minutes, Style: core.Style{FontSize: 14}, StyleFunc: ui.Colored(colors.Text)})
+				}
+				for i, t := range m.Tasks {
+					if t.Proposal != "" {
+						handoffs = append(handoffs, ui.Textf(func() string { return fmt.Sprintf("#%d  %s  ·  %s", i+1, m.Hires[i].Group, m.Hires[i].Name) }, 13, ui.Semibold, colors.Accent), core.Text{Content: t.Proposal, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Text)})
+					}
+				}
+				if len(m.Resources) > 0 {
+					handoffs = append(handoffs, ui.Textf(func() string { return locales.StudioLessons(cx) }, 14, ui.Semibold, colors.Text))
+					for _, note := range m.Resources {
+						handoffs = append(handoffs, core.Text{Content: note, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)})
+					}
+				}
+			}
+		}
 		if m.Delivery && page == "handoffs" {
 			for i, step := range m.Steps {
 				handoffs = append(handoffs, small(fmt.Sprintf("studio-step-%d", i), lucide.MessageCircle, func() string {
@@ -1612,7 +1638,13 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 				link("checks", lucide.CheckCheck, locales.StudioCheck, fmt.Sprintf("%.1f s", float64(e.DurationMS)/1000))
 			}
 			link("team", lucide.Users, locales.StudioDesk, fmt.Sprint(len(team)))
-			if len(m.Steps) > 0 {
+			if m.Kickoff || len(m.Resources) > 0 {
+				label := locales.StudioLessons
+				if m.Kickoff {
+					label = locales.StudioMinutes
+				}
+				link("handoffs", lucide.MessageCircle, label, "")
+			} else if len(m.Steps) > 0 {
 				link("handoffs", lucide.MessageCircle, locales.StudioHandoffs, fmt.Sprint(len(m.Steps)))
 			}
 			team = nil
@@ -1717,6 +1749,17 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 							field("studio-quotas", locales.StudioQuotas, quotaText.Get, quotaText.Set),
 							field("studio-budget", locales.StudioBudgetUSD, budgetText.Get, budgetText.Set),
 						}},
+						small("studio-kickoff", lucide.MessageCircle, func() string {
+							if kickoff.Get() {
+								return "✓ " + locales.StudioKickoff(cx)
+							}
+							return locales.StudioKickoff(cx)
+						}, func() { kickoff.Set(!kickoff.Get()) }),
+						core.Show{When: kickoff.Get, Then: func(cx *core.Scope) core.Node {
+							return ui.Textf(func() string {
+								return fmt.Sprintf("%s · %d + %s", locales.StudioTurns(cx), 2+2*members(), locales.StudioExtraTurns(cx))
+							}, 12, ui.Medium, colors.Accent)
+						}},
 						ui.Textf(func() string {
 							if invalidSwarm() {
 								if invalidLimits() {
@@ -1724,7 +1767,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 								}
 								return locales.StudioSwarmRange(cx)
 							}
-							if budget(budgetText.Get()) > 0 {
+							if budget(budgetText.Get()) > 0 || kickoff.Get() {
 								return locales.StudioBudgetHint(cx)
 							}
 							return fmt.Sprintf("%s · %d", locales.StudioTurns(cx), 2+2*members())
@@ -1953,6 +1996,18 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 			openPanel(directory)
 		case studio.LiveBoard:
 			openPanel(liveBoard)
+		case studio.MeetingTable:
+			if !hasDraft() {
+				chooseRoom(slices.IndexFunc(rooms, func(r studioRoom) bool { return r.id == "meeting" }))
+				startBrief()
+				native.Set(true)
+				kickoff.Set(true)
+			}
+			openPanel(department)
+		case studio.Library:
+			openPanel(libraryPanel)
+		case studio.Operations:
+			openPanel(operationsPanel)
 		case studio.ProjectBoard:
 			todayOnly.Set(false)
 			openPanel(board)
@@ -2392,15 +2447,67 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		}
 		return stacked(nodes...)
 	})
+	libraryQuery := core.NewSignal(cx, "")
+	library := func() core.Node {
+		return stacked(motion.Input{TestID: "studio-library-query", Value: libraryQuery.Get, OnChange: libraryQuery.Set, LabelFunc: func() string { return locales.StudioProjectLibrary(cx) }}, core.Dynamic(func(cx *core.Scope) core.Node {
+			query := strings.ToLower(strings.TrimSpace(libraryQuery.Get()))
+			var entries []core.Node
+			for _, old := range officeItems(items(), "") {
+				if old.Status != protocol.BotItemClosed || old.Studio.Phase != "review" || old.Studio.ProjectID != project.Get() {
+					continue
+				}
+				text := old.Title + "\n" + old.Summary + "\n" + old.Studio.Minutes
+				for _, h := range old.Studio.Hires {
+					text += "\n" + h.Name + " " + h.Role + " " + h.Group + " " + h.Report
+				}
+				if query != "" && !strings.Contains(strings.ToLower(text), query) {
+					continue
+				}
+				entries = append(entries, small("studio-record-"+old.ID, lucide.NotebookPen, func() string { return fmt.Sprintf("#%d · %s", old.Number, old.Title) }, func() { show(old) }), core.Text{Content: old.Summary, MaxLines: 4, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)})
+			}
+			if len(entries) == 0 {
+				return ui.Textf(func() string { return locales.StudioEmpty(cx) }, 13, ui.Regular, colors.Muted)
+			}
+			return stacked(entries...)
+		}))
+	}
+	operations := func() core.Node {
+		var entries []core.Node
+		it := find(baseID.Get())
+		if it.Studio != nil && it.Studio.Provider != "demo" && it.Studio.Check != "" {
+			for _, ws := range app.Workspaces.Get() {
+				if ws.ID != it.WorkspaceID || ws.Archived {
+					continue
+				}
+				entries = append(entries, ui.Textf(func() string { return projectLabel(it.Studio.ProjectID) + " · " + ws.Title }, 14, ui.Semibold, colors.Text), core.Text{Content: it.Studio.Check, MaxLines: 4, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)}, small("studio-continuous", lucide.CalendarClock, func() string { return locales.StudioContinuous(cx) }, func() {
+					app.StudioScheduleHost = app.ActiveHostID.GetUntracked()
+					app.StudioScheduleDraft = &protocol.Schedule{Name: projectLabel(it.Studio.ProjectID) + " · " + locales.StudioContinuous(cx), WorkspaceID: ws.ID, Cwd: ws.Cwd, Provider: it.Studio.Provider, Model: it.Studio.Model, EveryMs: time.Hour.Milliseconds(), MaxRuns: 24, PreRun: &protocol.ScheduleHook{Command: it.Studio.Check}, Prompt: "The project verification command passed. Review the working tree for regressions and report concrete evidence only. Do not change files, commit, publish or deploy."}
+					app.OpenAutomations(state.AutomationsSchedules)
+				}))
+				for _, sc := range app.Schedules.Get() {
+					if sc.WorkspaceID == ws.ID && !sc.Completed {
+						entries = append(entries, ui.Textf(func() string { return sc.Name + " · " + scheduleCadenceLabel(cx, sc) + " · " + sc.LastStatus }, 13, ui.Medium, colors.Muted))
+					}
+				}
+			}
+		}
+		entries = append(entries, small("studio-schedules", lucide.CalendarClock, func() string { return locales.NavSchedules(cx) }, func() { app.OpenAutomations(state.AutomationsSchedules) }), small("studio-workflows", lucide.Workflow, func() string { return locales.StudioReleaseFlow(cx) }, func() { app.OpenAutomations(state.AutomationsWorkflows) }), small("studio-ops-live", lucide.ChartLine, func() string { return locales.StudioLiveBoard(cx) }, func() { openPanel(liveBoard) }))
+		return stacked(entries...)
+	}
 	contents := core.Dynamic(func(cx *core.Scope) core.Node {
 		switch panelMode.Get() {
+		case libraryPanel:
+			return library()
+		case operationsPanel:
+			return operations()
 		case directory:
 			return mapView
 		case board:
 			if todayOnly.Get() {
 				return stacked(small("studio-all-history", lucide.NotebookPen, func() string { return locales.StudioHistory(cx) }, func() { todayOnly.Set(false) }), history)
 			}
-			return stacked(ui.Textf(func() string { return projectName() + " · " + fmt.Sprint(acceptedStages(progress())) + "/4" }, 15, ui.Semibold, gold), lobby, history)
+			return stacked(ui.Textf(func() string { return projectName() + " · " + fmt.Sprint(acceptedStages(progress())) + "/4" }, 15, ui.Semibold, gold),
+				core.View{Style: row, Children: []core.Node{small("studio-library", lucide.NotebookPen, func() string { return locales.StudioProjectLibrary(cx) }, func() { openPanel(libraryPanel) }), small("studio-ops", lucide.CalendarClock, func() string { return locales.NavAutomations(cx) }, func() { openPanel(operationsPanel) }), small("studio-meeting", lucide.MessageCircle, func() string { return locales.StudioMeeting(cx) }, func() { open(studio.MeetingTable) })}}, lobby, history)
 		case inbox:
 			return queue
 		case personnel:
@@ -2434,6 +2541,10 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 	})
 	panelTitle := func() string {
 		switch panelMode.Get() {
+		case libraryPanel:
+			return locales.StudioProjectLibrary(cx)
+		case operationsPanel:
+			return locales.NavAutomations(cx)
 		case directory:
 			return locales.StudioMap(cx)
 		case board:
@@ -3007,6 +3118,7 @@ func officeAttention(items []protocol.BotItem, agents []protocol.AgentSnapshot, 
 }
 
 type studioPlan struct {
+	Kickoff                                                    bool
 	Parallelism                                                int
 	Budget, Quotas                                             string
 	NativeSwarm                                                bool

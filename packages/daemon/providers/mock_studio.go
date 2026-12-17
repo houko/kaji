@@ -149,6 +149,14 @@ func studioDemo(prompt string) string {
 		}
 		return "Demo · " + brief + " — " + report
 	}
+	if header == "[Studio discussion]" {
+		_, team, _ := strings.Cut(body, "\nTeam: ")
+		team, _, _ = strings.Cut(team, "\n")
+		return "Demo · " + team + " — Confirm the playable path and send a review build to QA. Block release on any reproducible crash."
+	}
+	if header == "[Studio minutes]" {
+		return "Demo · Agreement: prepare the playable path first, review the test build, then verify the release checklist. Each lead owns the handoffs on the task board."
+	}
 	if header == "[Studio review]" {
 		return "Demo · " + brief + " — Review the team's proposals below. No code was changed or published."
 	}

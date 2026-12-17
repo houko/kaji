@@ -1658,6 +1658,22 @@ studioLevel5Meeting:
   message: "发布评审"
 studioLevel5Lounge:
   message: "玩家体验"
+studioKickoff:
+  message: "组长会后自动派单"
+studioMinutes:
+  message: "会议纪要"
+studioLessons:
+  message: "项目经验"
+studioExtraTurns:
+  message: "再加组长人数和 1 轮纪要"
+studioProjectLibrary:
+  message: "项目资料库"
+studioContinuous:
+  message: "持续检查"
+studioReleaseFlow:
+  message: "发布工作流"
+studioAgendaTitle:
+  message: "会议议题"
 studioParallel:
   message: "并发数"
 studioTurns:

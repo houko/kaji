@@ -136,10 +136,12 @@ type BootOptions struct {
 
 // AppState is the central reactive state graph for the entire Kaji NSGo app.
 type AppState struct {
-	LocalUpdate *LocalUpdate
-	Scope       *core.Scope
-	Toasts      *ui.Toaster
-	opts        BootOptions
+	StudioScheduleDraft *protocol.Schedule
+	StudioScheduleHost  string
+	LocalUpdate         *LocalUpdate
+	Scope               *core.Scope
+	Toasts              *ui.Toaster
+	opts                BootOptions
 
 	// Lifecycle controls the local daemon process, its logs and the CLI install.
 	Lifecycle *DaemonLifecycle

@@ -30,6 +30,7 @@ const (
 // StudioOrder gives one bot a product brief. ContinueFrom keeps later stages
 // on the same checkout. A blank project starts a fresh practice directory.
 type StudioOrder struct {
+	Kickoff      bool    `json:"kickoff,omitempty"`
 	Level        int     `json:"level,omitempty"`
 	BudgetUSD    float64 `json:"budgetUsd,omitempty"`
 	Quotas       string  `json:"quotas,omitempty"`
@@ -198,6 +199,7 @@ func (e *StudioEvidence) Passed() bool {
 
 // StudioTask IDs are one-based positions in topological order. Only the daemon assigns workspaces, employees and execution state.
 type StudioTask struct {
+	Proposal    string `json:"proposal,omitempty"`
 	Lead        int    `json:"lead,omitempty"`
 	Reviewer    int    `json:"reviewer,omitempty"`
 	PeerReview  string `json:"peerReview,omitempty"`
@@ -216,6 +218,9 @@ type StudioTask struct {
 
 // StudioMission is stored with its BotItem and streamed on the existing item feed.
 type StudioMission struct {
+	Minutes         string            `json:"minutes,omitempty"`
+	Resources       []string          `json:"resources,omitempty"`
+	Kickoff         bool              `json:"kickoff,omitempty"`
 	Level           int               `json:"level,omitempty"`
 	StartCheckpoint string            `json:"startCheckpoint,omitempty"`
 	Restored        map[string]string `json:"restored,omitempty"`

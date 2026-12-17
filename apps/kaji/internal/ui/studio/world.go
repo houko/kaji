@@ -193,6 +193,9 @@ const (
 	ResumeFloor  = -13
 	Playtest     = -14
 	LiveBoard    = -15
+	MeetingTable = -16
+	Library      = -17
+	Operations   = -18
 )
 
 func starPosition(room string) vec {

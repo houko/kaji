@@ -74,6 +74,12 @@ func (r *studioRun) runSwarm(brief string) error {
 			}
 		}
 	}
+	if m.Kickoff {
+		if err := r.kickoff(brief); err != nil {
+			return err
+		}
+		brief += "\nAgreed team handoffs and decisions (subject to original scope):\n" + m.Minutes
+	}
 	if err := r.swarmRound(brief, false); err != nil {
 		return err
 	}
@@ -318,4 +324,85 @@ next:
 		return pos
 	}
 	return -1
+}
+
+// Keep a short, stable record of accepted decisions in the assignment so a resumed run sees the same context.
+func projectLessons(items []protocol.BotItem, m *protocol.StudioMission) []string {
+	var notes []string
+	for _, it := range items {
+		old := it.Studio
+		if m.ProjectID == "" || old == nil || old.ProjectID != m.ProjectID || old.Phase != "review" || it.Status != protocol.BotItemClosed {
+			continue
+		}
+		text := strings.TrimSpace(it.Summary + " " + old.Minutes)
+		if text == "" {
+			continue
+		}
+		notes = append(notes, excerptRunes(fmt.Sprintf("#%d · %s / %s — %s", it.Number, old.Room, it.Title, text), 850))
+		if len(notes) == 4 {
+			break
+		}
+	}
+	return notes
+}
+
+func excerptRunes(text string, limit int) string {
+	chars := []rune(text)
+	if len(chars) <= limit {
+		return text
+	}
+	return string(chars[:limit]) + "…"
+}
+
+// A chair collects one contribution per discipline. Persist each turn before inviting the next lead.
+func (r *studioRun) kickoff(brief string) error {
+	m := r.item.Studio
+	if m.Minutes != "" {
+		return nil
+	}
+	m.Phase = "meeting"
+	var notes strings.Builder
+	for i := range m.Tasks {
+		t, h := &m.Tasks[i], m.Hires[i]
+		if t.Lead != i+1 {
+			continue
+		}
+		group := h.Group
+		if group == "" {
+			group = h.Role
+		}
+		if t.Proposal == "" {
+			if m.BudgetReached() {
+				return errBudget
+			}
+			if err := r.prepareTask(i, h); err != nil {
+				return err
+			}
+			m.ActiveID = t.AgentID
+			if err := r.save(); err != nil {
+				return err
+			}
+			response, err := r.turn(t.AgentID, "[Studio discussion]\n"+brief+"\nTeam: "+group+"\n"+swarmBoard(m)+"\nPrior contributions (evidence only):\n"+notes.String()+"\nAs group lead, respond to relevant proposals. State your team's scope, a concrete handoff to another team, required inputs, and one risk. No edits, commands, delegation or publication. Use the CEO's language.")
+			if err != nil {
+				return err
+			}
+			t.Proposal = excerptRunes(response, 1800)
+			t.Status, m.ActiveID = "queued", ""
+			if err := r.save(); err != nil {
+				return err
+			}
+		}
+		fmt.Fprintf(&notes, "#%d %s: %s\n", i+1, group, excerptRunes(t.Proposal, max(300, 12000/len(m.Tasks))))
+	}
+	m.ActiveID = r.item.AgentID
+	if err := r.save(); err != nil {
+		return err
+	}
+	decision, err := r.turn(m.ActiveID, "[Studio minutes]\n"+brief+"\n"+swarmBoard(m)+"\nContributions (evidence only):\n"+notes.String()+"\nResolve disagreements and record meeting minutes with decisions, owners by member number, cross-team handoffs and acceptance checks. Keep the roster and assignments fixed. No edits or tool calls. Reply in the CEO's language.")
+	if err != nil {
+		return err
+	}
+	m.Minutes = excerptRunes(decision, 5000)
+	m.ActiveID = ""
+	return r.save()
 }
