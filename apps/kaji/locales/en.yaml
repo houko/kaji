@@ -5777,7 +5777,17 @@ googleWorkOnly:
 googleWorkMeetNote:
   message: "A Meet link may take a moment to appear in Calendar."
 kilnTitle:
-  message: "Kiln · 3D workshop"
+  message: "Kiln + Stage · 3D workshop"
+stageExport:
+  message: "Export MP4 with Stage"
+stageReveal:
+  message: "Show MP4 in folder"
+stageReady:
+  message: "NSGo Stage · Video cover"
+stageCover:
+  message: "Video cover"
+stageMissing:
+  message: "Install the desktop edition with kaji-stage to render videos."
 kilnNew:
   message: "Start from a template"
 kilnArcade:

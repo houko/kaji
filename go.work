@@ -3,6 +3,7 @@ go 1.27.5
 use (
 	./apps/cli
 	./apps/kaji
+	./apps/kaji/tools/kaji-stage
 	./packages/client
 	./packages/daemon
 	./packages/protocol
