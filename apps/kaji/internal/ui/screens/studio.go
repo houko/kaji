@@ -267,12 +267,30 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 	expanded := core.NewSignal(cx, "")
 	seats := core.NewSignal(cx, 2)
 	native := core.NewSignal(cx, false)
+	budgetText := core.NewSignal(cx, "")
+	quotaText := core.NewSignal(cx, "")
+	raiseText := core.NewSignal(cx, "")
+	budget := func(raw string) float64 {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return 0
+		}
+		v, err := strconv.ParseFloat(raw, 64)
+		if err != nil {
+			return -1
+		}
+		return v
+	}
 	memberText := core.NewSignal(cx, strconv.Itoa(protocol.DefaultSwarmMembers))
 	parallelText := core.NewSignal(cx, strconv.Itoa(protocol.DefaultSwarmParallel))
 	members := func() int { n, _ := strconv.Atoi(strings.TrimSpace(memberText.Get())); return n }
 	parallel := func() int { n, _ := strconv.Atoi(strings.TrimSpace(parallelText.Get())); return n }
+	invalidLimits := func() bool {
+		_, err := protocol.StudioQuotas(quotaText.Get(), members())
+		return err != nil || !protocol.ValidStudioBudget(budget(budgetText.Get()))
+	}
 	invalidSwarm := func() bool {
-		return native.Get() && (members() < 2 || members() > protocol.MaxSwarmMembers || parallel() < 1 || parallel() > members())
+		return native.Get() && (members() < 2 || members() > protocol.MaxSwarmMembers || parallel() < 1 || parallel() > members() || invalidLimits())
 	}
 	milestone := core.NewSignal(cx, "")
 	section := core.NewSignal(cx, "")
@@ -620,6 +638,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		order := protocol.StudioOrder{NativeSwarm: native.Get(), Upper: upper(), Room: currentRoom().id, ProjectID: project.Get(), BotID: b.ID, Seats: seats.Get(), Brief: brief(), ContinueFrom: latest(find(baseID.Get()).WorkspaceID).ID}
 		if native.Get() {
 			order.Seats, order.Parallelism = members(), parallel()
+			order.BudgetUSD, order.Quotas = budget(budgetText.Get()), quotaText.Get()
 		} else if swarmSelected() {
 			order.Swarm = true
 			order.Seats = 1
@@ -694,6 +713,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		p := studioPlan{NativeSwarm: native.Get(), Check: check(), ID: d.planID, Workspace: find(baseID.Get()).WorkspaceID, Project: project.Get(), Room: currentRoom().id, Lead: lead.Get(), Brief: brief(), Criteria: criteria(), Floor: floorIndex.Get(), Seats: seats.Get()}
 		if native.Get() {
 			p.Seats, p.Parallelism = members(), parallel()
+			p.Budget, p.Quotas = budgetText.Get(), quotaText.Get()
 		}
 		if p.ID == "" {
 			p.ID = fmt.Sprint(time.Now().UnixNano())
@@ -741,6 +761,8 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		}
 		native.Set(p.NativeSwarm && p.Seats >= 2 && !swarmSelected())
 		if native.Get() {
+			budgetText.Set(p.Budget)
+			quotaText.Set(p.Quotas)
 			memberText.Set(strconv.Itoa(p.Seats))
 			limit := p.Parallelism
 			if limit == 0 {
@@ -1100,6 +1122,20 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 			actions = append(actions, small("studio-stop", lucide.Square, func() string { return locales.StudioStop(cx) }, func() { game.Control(it, "stop", "") }))
 		}
 		var context, evidence []core.Node
+		if m.NativeSwarm {
+			context = append(context, ui.Textf(func() string {
+				label := fmt.Sprintf("$%.4f", m.SpentUSD())
+				if m.BudgetUSD > 0 {
+					label += fmt.Sprintf(" / $%.2f", m.BudgetUSD)
+				}
+				return label
+			}, 13, ui.Medium, colors.Text))
+			if m.Phase == "stopped" && m.BudgetReached() {
+				context = append(context, motion.Input{TestID: "studio-raise", Value: raiseText.Get, OnChange: raiseText.Set, LabelFunc: func() string { return locales.StudioBudgetUSD(cx) }}, small("studio-fund", lucide.RefreshCw, func() string { return locales.StudioRaiseBudget(cx) }, func() {
+					game.ControlMission(it, protocol.StudioControl{Action: "resume", BudgetUSD: budget(raiseText.Get())})
+				}))
+			}
+		}
 		if m.Criteria != "" {
 			context = append(context, ui.Textf(func() string { return locales.StudioCriteria(cx) + " · " + m.Criteria }, 13, ui.Medium, colors.Text))
 		}
@@ -1316,6 +1352,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 				reportText := strings.TrimSpace(task.Branch + "\n" + task.Report)
 				if m.NativeSwarm && len(m.Tasks) > 1 && len(m.Hires) == len(m.Tasks) {
 					if g := m.Hires[i].Group; g != "" {
+						g += fmt.Sprintf(" · %s #%d", locales.StudioTeamLeader(cx), task.Lead)
 						children = append(children, ui.Textf(func() string { return g }, 12, ui.Medium, colors.Muted))
 					}
 					reviewer := task.Reviewer - 1
@@ -1525,9 +1562,19 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 							field("studio-member-count", locales.StudioMemberCount, memberText.Get, memberText.Set),
 							field("studio-parallel", locales.StudioParallel, parallelText.Get, parallelText.Set),
 						}},
+						core.View{Style: row, Children: []core.Node{
+							field("studio-quotas", locales.StudioQuotas, quotaText.Get, quotaText.Set),
+							field("studio-budget", locales.StudioBudgetUSD, budgetText.Get, budgetText.Set),
+						}},
 						ui.Textf(func() string {
 							if invalidSwarm() {
+								if invalidLimits() {
+									return locales.StudioInvalidLimits(cx)
+								}
 								return locales.StudioSwarmRange(cx)
+							}
+							if budget(budgetText.Get()) > 0 {
+								return locales.StudioBudgetHint(cx)
 							}
 							return fmt.Sprintf("%s · %d", locales.StudioTurns(cx), 2+2*members())
 						}, 12, ui.Medium, colors.Accent),
@@ -2786,6 +2833,7 @@ func officeAttention(items []protocol.BotItem, agents []protocol.AgentSnapshot, 
 
 type studioPlan struct {
 	Parallelism                                                int
+	Budget, Quotas                                             string
 	NativeSwarm                                                bool
 	ID, Workspace, Project, Room, Lead, Brief, Criteria, Check string
 	Floor, Seats                                               int

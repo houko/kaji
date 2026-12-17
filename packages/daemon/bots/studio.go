@@ -107,11 +107,21 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 			req.Brief, req.Criteria = it.Title, m.Criteria
 			req.Check = m.Check
 			req.Parallelism = m.Parallelism
+			req.BudgetUSD, req.Quotas = m.BudgetUSD, m.Quotas
 			req.Upper, req.Swarm, req.NativeSwarm = m.Upper, m.Swarm, m.NativeSwarm
 		}
 		if it.Studio.ProjectID != req.ProjectID {
 			return empty, errors.New("previous assignment unavailable")
 		}
+	}
+	if !protocol.ValidStudioBudget(req.BudgetUSD) {
+		return empty, errors.New("invalid USD budget")
+	}
+	if _, err := protocol.StudioQuotas(req.Quotas, req.Seats); err != nil {
+		return empty, err
+	}
+	if !req.NativeSwarm && (req.Quotas != "" || req.BudgetUSD != 0) {
+		return empty, errors.New("limits require native swarm")
 	}
 	if req.Delivery && (req.Room != "product" || req.Seats != 3) {
 		return empty, errors.New("delivery requires product and three specialist seats")
@@ -140,7 +150,7 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 	if req.Swarm && (b.Provider != "antigravity" || req.Delivery || req.Seats != 1) {
 		return empty, errors.New("AGY swarm requires a single Antigravity coordinator without cross-team delivery")
 	}
-	mission := &protocol.StudioMission{NativeSwarm: req.NativeSwarm, Parallelism: req.Parallelism, Swarm: req.Swarm, Upper: req.Upper, Delivery: req.Delivery, Room: req.Room, ProjectID: req.ProjectID, Previous: req.ContinueFrom, Criteria: req.Criteria, Feedback: req.Feedback, Lead: b.Name, Provider: b.Provider, Model: b.Model, Seats: req.Seats, Phase: "planning", Check: strings.TrimSpace(req.Check)}
+	mission := &protocol.StudioMission{BudgetUSD: req.BudgetUSD, Quotas: req.Quotas, NativeSwarm: req.NativeSwarm, Parallelism: req.Parallelism, Swarm: req.Swarm, Upper: req.Upper, Delivery: req.Delivery, Room: req.Room, ProjectID: req.ProjectID, Previous: req.ContinueFrom, Criteria: req.Criteria, Feedback: req.Feedback, Lead: b.Name, Provider: b.Provider, Model: b.Model, Seats: req.Seats, Phase: "planning", Check: strings.TrimSpace(req.Check)}
 	if err := validateCheck(mission); err != nil {
 		return empty, err
 	}
@@ -360,6 +370,9 @@ func (r *studioRun) save() error {
 func (r *studioRun) turn(id, prompt string) (string, error) {
 	if err := r.available(); err != nil {
 		return "", err
+	}
+	if r.item.Studio.BudgetReached() {
+		return "", errBudget
 	}
 	m := r.s.deps.Agents
 	before, ok := m.Get(id)

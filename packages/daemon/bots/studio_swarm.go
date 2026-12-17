@@ -11,6 +11,8 @@ import (
 	"github.com/yldm/kaji/packages/protocol"
 )
 
+var errBudget = errors.New("reported spending reached the assignment budget")
+
 // The coordinator publishes a stable board at each barrier. Only it mutates the mission and integrates checkpoints.
 func (r *studioRun) runSwarm(brief string) error {
 	m := r.item.Studio
@@ -23,6 +25,9 @@ func (r *studioRun) runSwarm(brief string) error {
 		if m.BaseTree == "" {
 			mode = "Members have separate scratch folders. Inspect the project as needed and include relevant context in each proposal assignment. Only you will implement the final changes."
 		}
+		if m.Quotas != "" {
+			mode += "\nExact team sizes: " + m.Quotas
+		}
 		plan, err := r.turn(r.item.AgentID, fmt.Sprintf("[Studio plan %s %d]\n%s\n%s\nAssign exactly %d independent, complementary roles. Group members by discipline. Honor requested headcounts and allocate remaining specialists proportionally to workload, never by desk count or equal quotas. Use one identical short group name per discipline (max 32 characters). Give each a distinct, self-contained task. Do not edit, delegate or publish. List each group lead first within that group. Order prerequisites before consumers. Return ONLY a JSON array of objects with dependsOn (array of earlier 1-based member numbers, empty for independent work) and group, role and task strings in the CEO's language.", m.Room, m.Seats, brief, mode, m.Seats))
 		if err != nil {
 			return err
@@ -33,6 +38,20 @@ func (r *studioRun) runSwarm(brief string) error {
 		}
 		if len(hires) != m.Seats {
 			return fmt.Errorf("requested %d swarm members but the lead assigned %d", m.Seats, len(hires))
+		}
+		quotas, err := protocol.StudioQuotas(m.Quotas, m.Seats)
+		if err != nil {
+			return err
+		}
+		for _, h := range hires {
+			if _, ok := quotas[h.Group]; ok {
+				quotas[h.Group]--
+			}
+		}
+		for key, n := range quotas {
+			if n != 0 {
+				return fmt.Errorf("group %q does not match requested headcount", key)
+			}
 		}
 		m.Hires = hires
 	}
@@ -178,6 +197,10 @@ func (r *studioRun) swarmRound(brief string, review bool) error {
 	active := 0
 	for {
 		for failure == nil && active < limit && len(pending) > 0 {
+			if m.BudgetReached() {
+				failure = errBudget
+				break
+			}
 			if err := r.available(); err != nil {
 				failure = err
 				break

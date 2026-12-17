@@ -49,3 +49,23 @@ func TestSwarmDependencies(t *testing.T) {
 		t.Fatal("missing handoff")
 	}
 }
+
+func TestStudioDispatchLimits(t *testing.T) {
+	for _, bad := range []string{"QA=3,Art=6", "QA=-1", "QA=2,QA=1", "=5", "QA=3.5"} {
+		if _, err := protocol.StudioQuotas(bad, 8); err == nil {
+			t.Fatal(bad)
+		}
+	}
+	q, err := protocol.StudioQuotas("开发=5，测试=2", 8)
+	if err != nil || q["开发"] != 5 || q["测试"] != 2 {
+		t.Fatal(q, err)
+	}
+	m := protocol.StudioMission{BudgetUSD: .3, Charges: []protocol.StudioCharge{{USD: .1}, {USD: .2}}}
+	if !m.BudgetReached() || protocol.ValidStudioBudget(.001) || protocol.ValidStudioBudget(-1) {
+		t.Fatal("budget limit")
+	}
+	m.BudgetUSD = 0
+	if m.BudgetReached() {
+		t.Fatal("disabled limit")
+	}
+}

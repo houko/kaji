@@ -1490,6 +1490,18 @@ studioOffice:
   message: "会社概要"
 studioMemberCount:
   message: "メンバー · 2–64"
+studioBudgetUSD:
+  message: "予算 · USD"
+studioQuotas:
+  message: "人数 · 開発=5,テスト=3"
+studioTeamLeader:
+  message: "リーダー"
+studioInvalidLimits:
+  message: "予算または人数が無効です"
+studioBudgetHint:
+  message: "報告済み料金で停止。実行中の料金は別途発生します。"
+studioRaiseBudget:
+  message: "予算を増やして再開"
 studioParallel:
   message: "同時実行数"
 studioTurns:

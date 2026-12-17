@@ -5,6 +5,7 @@ package providers
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/yldm/kaji/packages/protocol"
@@ -75,6 +76,29 @@ func studioDemo(prompt string) string {
 					group, role, task = "Release", "Release Engineer", "Check the release checklist and rollback plan."
 				}
 				team = append(team, map[string]string{"group": group, "role": role, "task": task})
+			}
+		}
+		if _, rest, ok := strings.Cut(body, "\nExact team sizes: "); ok {
+			raw, _, _ := strings.Cut(rest, "\n")
+			quotas, err := protocol.StudioQuotas(raw, seats)
+			if err == nil && len(quotas) > 0 {
+				var groups []string
+				for k := range quotas {
+					groups = append(groups, k)
+				}
+				sort.Strings(groups)
+				i := 0
+				for _, k := range groups {
+					for range quotas[k] {
+						team[i]["group"] = k
+						i++
+					}
+				}
+				for ; i < len(team); i++ {
+					if quotas[team[i]["group"]] > 0 {
+						team[i]["group"] = "Support " + team[i]["group"]
+					}
+				}
 			}
 		}
 		data, _ := json.Marshal(team)

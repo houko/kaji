@@ -73,6 +73,15 @@ func (s *Service) StudioControl(req protocol.StudioControl) (protocol.BotItem, e
 		if m.Phase != "stopped" {
 			return empty, errors.New("only interrupted assignments can resume")
 		}
+		if req.BudgetUSD != 0 {
+			if !m.NativeSwarm || !protocol.ValidStudioBudget(req.BudgetUSD) || req.BudgetUSD <= m.BudgetUSD {
+				return empty, errors.New("invalid budget increase")
+			}
+			m.BudgetUSD = req.BudgetUSD
+		}
+		if m.BudgetReached() {
+			return empty, errBudget
+		}
 		verifyOnly = item.Summary != "" && m.Check != ""
 	case "recheck":
 		if m.Phase != "review" || m.ProjectID == "" {

@@ -3,6 +3,8 @@ package protocol
 import (
 	"fmt"
 	"hash/fnv"
+	"math"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -27,20 +29,22 @@ const (
 // StudioOrder gives one bot a product brief. ContinueFrom keeps later stages
 // on the same checkout. A blank project starts a fresh practice directory.
 type StudioOrder struct {
-	Upper        bool   `json:"upper,omitempty"`
-	Check        string `json:"check,omitempty"`
-	Delivery     bool   `json:"delivery,omitempty"`
-	Swarm        bool   `json:"swarm,omitempty"`
-	NativeSwarm  bool   `json:"nativeSwarm,omitempty"`
-	Parallelism  int    `json:"parallelism,omitempty"`
-	BotID        string `json:"botId"`
-	ProjectID    string `json:"projectId,omitempty"`
-	ContinueFrom string `json:"continueFrom,omitempty"`
-	Room         string `json:"room"`
-	Brief        string `json:"brief"`
-	Criteria     string `json:"criteria,omitempty"`
-	Feedback     string `json:"feedback,omitempty"`
-	Seats        int    `json:"seats"`
+	BudgetUSD    float64 `json:"budgetUsd,omitempty"`
+	Quotas       string  `json:"quotas,omitempty"`
+	Upper        bool    `json:"upper,omitempty"`
+	Check        string  `json:"check,omitempty"`
+	Delivery     bool    `json:"delivery,omitempty"`
+	Swarm        bool    `json:"swarm,omitempty"`
+	NativeSwarm  bool    `json:"nativeSwarm,omitempty"`
+	Parallelism  int     `json:"parallelism,omitempty"`
+	BotID        string  `json:"botId"`
+	ProjectID    string  `json:"projectId,omitempty"`
+	ContinueFrom string  `json:"continueFrom,omitempty"`
+	Room         string  `json:"room"`
+	Brief        string  `json:"brief"`
+	Criteria     string  `json:"criteria,omitempty"`
+	Feedback     string  `json:"feedback,omitempty"`
+	Seats        int     `json:"seats"`
 }
 
 // StudioEmployee is a permanent office identity. Seat zero belongs to a manager bot.
@@ -152,6 +156,8 @@ func (it BotItem) StudioEmployeeID(seat int) string {
 
 // StudioControl acts on an observed revision. The daemon owns all execution state.
 type StudioControl struct {
+	BudgetUSD float64 `json:"budgetUsd,omitempty"`
+
 	ItemID    string    `json:"itemId"`
 	UpdatedAt time.Time `json:"updatedAt"`
 	Action    string    `json:"action"`
@@ -193,12 +199,14 @@ type StudioTask struct {
 
 // StudioMission is stored with its BotItem and streamed on the existing item feed.
 type StudioMission struct {
-	Upper    bool            `json:"upper,omitempty"`
-	Tasks    []StudioTask    `json:"tasks,omitempty"`
-	BaseTree string          `json:"baseTree,omitempty"`
-	Check    string          `json:"check,omitempty"`
-	Evidence *StudioEvidence `json:"evidence,omitempty"`
-	Model    string          `json:"model,omitempty"`
+	BudgetUSD float64         `json:"budgetUsd,omitempty"`
+	Quotas    string          `json:"quotas,omitempty"`
+	Upper     bool            `json:"upper,omitempty"`
+	Tasks     []StudioTask    `json:"tasks,omitempty"`
+	BaseTree  string          `json:"baseTree,omitempty"`
+	Check     string          `json:"check,omitempty"`
+	Evidence  *StudioEvidence `json:"evidence,omitempty"`
+	Model     string          `json:"model,omitempty"`
 
 	Delivery    bool           `json:"delivery,omitempty"`
 	Swarm       bool           `json:"swarm,omitempty"`
@@ -217,4 +225,38 @@ type StudioMission struct {
 	ActiveID    string         `json:"activeId,omitempty"`
 	Charges     []StudioCharge `json:"charges,omitempty"`
 	Hires       []StudioHire   `json:"hires,omitempty"`
+}
+
+func ValidStudioBudget(usd float64) bool {
+	return usd >= 0 && usd <= 1e9 && math.Abs(usd*100-math.Round(usd*100)) < 1e-6
+}
+
+func (m *StudioMission) SpentUSD() float64 {
+	var sum float64
+	for _, c := range m.Charges {
+		sum += c.USD
+	}
+	return sum
+}
+
+func (m *StudioMission) BudgetReached() bool {
+	return m.BudgetUSD > 0 && m.SpentUSD()+1e-9 >= m.BudgetUSD
+}
+
+func StudioQuotas(text string, seats int) (map[string]int, error) {
+	result := map[string]int{}
+	if strings.TrimSpace(text) == "" {
+		return result, nil
+	}
+	for _, pair := range strings.Split(strings.ReplaceAll(text, "，", ","), ",") {
+		name, count, _ := strings.Cut(pair, "=")
+		name = strings.Join(strings.Fields(name), " ")
+		n, err := strconv.Atoi(strings.TrimSpace(count))
+		if err != nil || n <= 0 || n > seats || name == "" || len([]rune(name)) > 32 || result[name] != 0 || strings.ContainsAny(name, "\r\n") {
+			return nil, fmt.Errorf("invalid team quota %q", pair)
+		}
+		seats -= n
+		result[name] = n
+	}
+	return result, nil
 }

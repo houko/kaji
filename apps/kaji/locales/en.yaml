@@ -1503,6 +1503,18 @@ studioOffice:
   message: "Company"
 studioMemberCount:
   message: "Members · 2–64"
+studioBudgetUSD:
+  message: "Budget · USD"
+studioQuotas:
+  message: "Team sizes · Dev=5,QA=3"
+studioTeamLeader:
+  message: "Lead"
+studioInvalidLimits:
+  message: "Invalid budget or team sizes"
+studioBudgetHint:
+  message: "Pauses on reported cost. In-flight turns may cost more."
+studioRaiseBudget:
+  message: "Raise budget and resume"
 studioParallel:
   message: "Parallel turns"
 studioTurns:

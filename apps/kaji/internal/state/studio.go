@@ -165,6 +165,11 @@ func (s *StudioState) Dispatch(order protocol.StudioOrder, starter protocol.BotC
 	}()
 }
 func (s *StudioState) Control(item protocol.BotItem, action, check string) {
+	s.ControlMission(item, protocol.StudioControl{Action: action, Check: check})
+}
+
+func (s *StudioState) ControlMission(item protocol.BotItem, req protocol.StudioControl) {
+	req.ItemID, req.UpdatedAt = item.ID, item.UpdatedAt
 	cl := s.app.Client()
 	if cl == nil || s.Busy.GetUntracked() {
 		return
@@ -173,7 +178,7 @@ func (s *StudioState) Control(item protocol.BotItem, action, check string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		saved, err := cl.StudioControl(ctx, protocol.StudioControl{ItemID: item.ID, UpdatedAt: item.UpdatedAt, Action: action, Check: check})
+		saved, err := cl.StudioControl(ctx, req)
 		s.cx.Post(func() {
 			s.Busy.Set(false)
 			if s.app.Client() != cl {

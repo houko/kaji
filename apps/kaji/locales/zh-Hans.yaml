@@ -1490,6 +1490,18 @@ studioOffice:
   message: "公司总览"
 studioMemberCount:
   message: "蜂群成员 · 2–64"
+studioBudgetUSD:
+  message: "预算上限 · 美元"
+studioQuotas:
+  message: "分组人数 · 如 研发=5,测试=3"
+studioTeamLeader:
+  message: "组长"
+studioInvalidLimits:
+  message: "预算或分组人数无效"
+studioBudgetHint:
+  message: "按已上报费用暂停新派单，执行中费用另计"
+studioRaiseBudget:
+  message: "提高预算并继续"
 studioParallel:
   message: "并发数"
 studioTurns:
