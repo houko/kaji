@@ -121,6 +121,7 @@ type LiveTerminal struct {
 
 // BootOptions configures how AppState initializes (used by both production main and nsgotest).
 type BootOptions struct {
+	LaunchStudio      bool
 	LocalRevision     string
 	LaunchAgent       *AgentDeepLink
 	DaemonURL         string // if set, connects directly without spawning an embedded daemon
@@ -662,7 +663,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.FileViewerPrefs = core.NewPersisted(cx, "kaji.fileViewers", map[string]string{}, core.PersistOptions{})
 	s.MergeMethod = core.NewPersisted(cx, "kaji.mergeMethod", protocol.MergeMethodSquash, core.PersistOptions{})
 	s.RevealFilePath = core.NewSignal(cx, "")
-	landing, open := LandingNav(s.NavPref.GetUntracked())
+	landing, open := opts.landing(s.NavPref.GetUntracked())
 	s.ActiveNav = core.NewSignal(cx, landing)
 	if open != nil {
 		open(s)

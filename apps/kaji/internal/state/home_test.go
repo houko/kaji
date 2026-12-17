@@ -10,6 +10,18 @@ import (
 	"github.com/yldm/kaji/packages/protocol"
 )
 
+func TestStudioLauncher(t *testing.T) {
+	for _, saved := range []string{"", "projects", "home", "settings", "plugins"} {
+		nav, open := (BootOptions{LaunchStudio: true}).landing(saved)
+		if nav != NavStudio || open != nil {
+			t.Fatalf("launch from %q opened %q", saved, nav)
+		}
+	}
+	if nav, _ := (BootOptions{}).landing("projects"); nav != NavProjects {
+		t.Fatal("ordinary launch lost its saved destination")
+	}
+}
+
 func TestLandingNav(t *testing.T) {
 	for saved, want := range map[string]NavSection{
 		"":            NavHome,
