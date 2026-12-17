@@ -1502,6 +1502,30 @@ studioBudgetHint:
   message: "報告済み料金で停止。実行中の料金は別途発生します。"
 studioRaiseBudget:
   message: "予算を増やして再開"
+studioAdjust:
+  message: "調整"
+studioReinforce:
+  message: "増員"
+studioTransfer:
+  message: "異動"
+studioReplace:
+  message: "交代"
+studioWithdraw:
+  message: "撤回"
+studioRework:
+  message: "再作業"
+studioGroupName:
+  message: "グループ"
+studioRole:
+  message: "職種"
+studioAssignment:
+  message: "担当内容"
+studioCapacity:
+  message: "並列数変更"
+studioApplyChange:
+  message: "変更を確定"
+studioPrerequisites:
+  message: "先行タスク番号 · カンマ区切り"
 studioParallel:
   message: "同時実行数"
 studioTurns:

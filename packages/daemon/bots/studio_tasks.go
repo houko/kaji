@@ -295,6 +295,9 @@ func (r *studioRun) prepareTask(i int, h protocol.StudioHire) error {
 			return err
 		}
 		branch := fmt.Sprintf("studio/%d-%.12s", i+1, strings.ReplaceAll(strings.TrimPrefix(r.item.ID, "studio-"), "-", ""))
+		if r.item.Studio.RosterRevision > 0 {
+			branch += fmt.Sprintf("-r%d", r.item.Studio.RosterRevision)
+		}
 		created, err := r.s.deps.CreateWorkspace(r.ctx, protocol.CreateWorkspaceRequest{ProjectID: r.ws.ProjectID, Cwd: r.ws.Cwd, CreateWorktree: true, BranchName: branch, BaseBranch: base, ParentWorkspaceID: r.ws.ID, Title: fmt.Sprintf("%s · #%d", h.Name, i+1), TitleSource: protocol.TitleSourceUser})
 		if err != nil {
 			return err

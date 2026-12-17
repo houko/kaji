@@ -1502,6 +1502,30 @@ studioBudgetHint:
   message: "按已上报费用暂停新派单，执行中费用另计"
 studioRaiseBudget:
   message: "提高预算并继续"
+studioAdjust:
+  message: "调度"
+studioReinforce:
+  message: "增员"
+studioTransfer:
+  message: "调组"
+studioReplace:
+  message: "换人"
+studioWithdraw:
+  message: "撤回"
+studioRework:
+  message: "返工"
+studioGroupName:
+  message: "组名"
+studioRole:
+  message: "职能"
+studioAssignment:
+  message: "任务内容"
+studioCapacity:
+  message: "调整并发"
+studioApplyChange:
+  message: "确认调整"
+studioPrerequisites:
+  message: "前置任务编号 · 逗号分隔"
 studioParallel:
   message: "并发数"
 studioTurns:

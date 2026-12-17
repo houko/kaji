@@ -270,6 +270,13 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 	budgetText := core.NewSignal(cx, "")
 	quotaText := core.NewSignal(cx, "")
 	raiseText := core.NewSignal(cx, "")
+	manageKey := core.NewSignal(cx, "")
+	editGroup := core.NewSignal(cx, "")
+	editRole := core.NewSignal(cx, "")
+	editTitle := core.NewSignal(cx, "")
+	editDeps := core.NewSignal(cx, "")
+	editCap := core.NewSignal(cx, "")
+	confirmEdit := core.NewSignal(cx, "")
 	budget := func(raw string) float64 {
 		raw = strings.TrimSpace(raw)
 		if raw == "" {
@@ -1281,6 +1288,74 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		} else if diff != nil {
 			actions = append(actions, diff)
 		}
+		manage := func(index int) core.Node {
+			key := fmt.Sprintf("%s-%d", it.ID, index)
+			return core.Dynamic(func(cx *core.Scope) core.Node {
+				if manageKey.Get() != key {
+					label := locales.StudioAdjust
+					if index == 0 {
+						label = locales.StudioReinforce
+					}
+					return small("studio-manage-"+strconv.Itoa(index), lucide.UsersRound, func() string { return label(cx) }, func() {
+						editGroup.Set("")
+						editRole.Set("")
+						editTitle.Set("")
+						editDeps.Set("")
+						editCap.Set(strconv.Itoa(m.Parallelism))
+						confirmEdit.Set("")
+						if index > 0 {
+							h := m.Hires[index-1]
+							editGroup.Set(h.Group)
+							editRole.Set(h.Role)
+							editTitle.Set(h.Task)
+						}
+						manageKey.Set(key)
+					})
+				}
+				field := func(id string, label func(*core.Scope) string, value func() string, set func(string)) core.Node {
+					return motion.Input{TestID: "studio-edit-" + id, Value: value, OnChange: func(v string) { confirmEdit.Set(""); set(v) }, LabelFunc: func() string { return label(cx) }}
+				}
+				action := func(kind string, label func(*core.Scope) string) core.Node {
+					return small("studio-edit-"+kind, lucide.NotebookPen, func() string {
+						if confirmEdit.Get() == kind {
+							return locales.StudioApplyChange(cx) + " · " + label(cx)
+						}
+						return label(cx)
+					}, func() {
+						if confirmEdit.Get() != kind {
+							confirmEdit.Set(kind)
+							return
+						}
+						req := protocol.StudioControl{Action: kind, Member: index, Group: editGroup.Get(), Role: editRole.Get(), Assignment: editTitle.Get()}
+						req.Parallelism, _ = strconv.Atoi(strings.TrimSpace(editCap.Get()))
+						if kind == "reinforce" && strings.TrimSpace(editDeps.Get()) != "" {
+							for _, raw := range strings.Split(strings.ReplaceAll(editDeps.Get(), "，", ","), ",") {
+								dep, _ := strconv.Atoi(strings.TrimSpace(raw))
+								req.DependsOn = append(req.DependsOn, dep)
+							}
+						}
+						game.ControlMission(it, req)
+						manageKey.Set("")
+					})
+				}
+				fields := []core.Node{field("group", locales.StudioGroupName, editGroup.Get, editGroup.Set), field("role", locales.StudioRole, editRole.Get, editRole.Set), field("title", locales.StudioAssignment, editTitle.Get, editTitle.Set)}
+				if index == 0 {
+					fields = append(fields, field("deps", locales.StudioPrerequisites, editDeps.Get, editDeps.Set), action("reinforce", locales.StudioReinforce), field("cap", locales.StudioParallel, editCap.Get, editCap.Set), action("capacity", locales.StudioCapacity))
+				} else {
+					buttons := []core.Node{action("transfer", locales.StudioTransfer)}
+					if m.Tasks[index-1].Status != "integrated" {
+						buttons = append(buttons, action("replace", locales.StudioReplace), action("rework", locales.StudioRework))
+					}
+					if m.Tasks[index-1].Status == "queued" && m.Tasks[index-1].WorkspaceID == "" && len(m.Tasks) > 2 {
+						buttons = append(buttons, action("release", locales.StudioWithdraw))
+					}
+					fields = append(fields, core.View{Style: row, Children: buttons})
+				}
+				fields = append(fields, small("studio-edit-close", lucide.X, func() string { return locales.StudioAdjust(cx) }, func() { manageKey.Set("") }))
+				return core.View{Style: core.Style{Gap: 6}, Children: fields}
+			})
+		}
+		editable := m.NativeSwarm && m.Phase == "stopped" && it.Summary == "" && len(m.Tasks) == len(m.Hires)
 		var board []core.Node
 		boardTitle := locales.StudioTasks
 		if m.NativeSwarm {
@@ -1295,6 +1370,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 			}
 			board = append(board, ui.Textf(func() string { return fmt.Sprintf("%s   %d / %d", boardTitle(cx), done, len(m.Tasks)) }, 14, ui.Semibold, colors.Text))
 			if m.NativeSwarm {
+				if editable {
+					board = append(board, manage(0))
+				}
 				running, queued := 0, 0
 				for _, t := range m.Tasks {
 					if t.Status == "running" {
@@ -1362,6 +1440,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 						children = append(children, ui.Textf(func() string { return label }, 12, ui.Medium, colors.Muted))
 						reportText += "\n\n" + label + "\n" + review
 					}
+				}
+				if editable {
+					children = append(children, manage(i+1))
 				}
 				if task.Failure != "" {
 					children = append(children, core.Text{Content: task.Failure, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Text), MaxLines: 3})

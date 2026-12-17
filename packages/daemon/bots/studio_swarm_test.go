@@ -69,3 +69,40 @@ func TestStudioDispatchLimits(t *testing.T) {
 		t.Fatal("disabled limit")
 	}
 }
+
+func TestStudioAdjustments(t *testing.T) {
+	hires := []protocol.StudioHire{{Role: "UI", Group: "Dev", Task: "client"}, {Role: "API", Group: "Dev", Task: "server"}}
+	m := &protocol.StudioMission{Seats: 2, Parallelism: 2, Hires: hires, Tasks: teamTasks(hires)}
+	change := func(req protocol.StudioControl) {
+		t.Helper()
+		if err := adjustTeam("one", m, req); err != nil {
+			t.Fatal(err)
+		}
+		for i, task := range m.Tasks {
+			if task.Reviewer == i+1 || reviewTarget(m.Tasks, i) < 0 || task.EmployeeID != m.Hires[i].EmployeeID {
+				t.Fatal(m.Tasks)
+			}
+		}
+	}
+	change(protocol.StudioControl{Action: "reinforce", Role: "Test", Group: "QA", Assignment: "test", DependsOn: []int{2}})
+	if err := adjustTeam("one", m, protocol.StudioControl{Action: "release", Member: 2}); err == nil {
+		t.Fatal("lost dependency")
+	}
+	change(protocol.StudioControl{Action: "transfer", Member: 3, Group: "Dev"})
+	change(protocol.StudioControl{Action: "capacity", Parallelism: 3})
+	change(protocol.StudioControl{Action: "release", Member: 3})
+	if m.Parallelism != 2 || m.Seats != 2 {
+		t.Fatal("stale capacity")
+	}
+	m.Tasks[0].Report = "ready"
+	m.Tasks[1].WorkspaceID = "old"
+	m.Tasks[1].PeerReview = "out of date"
+	change(protocol.StudioControl{Action: "rework", Member: 1, Assignment: "client v2"})
+	if m.Tasks[0].Report != "" || m.Tasks[1].PeerReview != "" || m.Tasks[1].WorkspaceID != "old" {
+		t.Fatal("stale review or discarded unrelated work")
+	}
+	change(protocol.StudioControl{Action: "replace", Member: 2, Role: "Backend"})
+	if m.Tasks[1].WorkspaceID != "" || m.Tasks[1].EmployeeID == "" {
+		t.Fatal("did not isolate replacement")
+	}
+}

@@ -1515,6 +1515,30 @@ studioBudgetHint:
   message: "Pauses on reported cost. In-flight turns may cost more."
 studioRaiseBudget:
   message: "Raise budget and resume"
+studioAdjust:
+  message: "Manage"
+studioReinforce:
+  message: "Add member"
+studioTransfer:
+  message: "Transfer"
+studioReplace:
+  message: "Replace"
+studioWithdraw:
+  message: "Withdraw"
+studioRework:
+  message: "Rework"
+studioGroupName:
+  message: "Group"
+studioRole:
+  message: "Role"
+studioAssignment:
+  message: "Assignment"
+studioCapacity:
+  message: "Set concurrency"
+studioApplyChange:
+  message: "Confirm change"
+studioPrerequisites:
+  message: "Prerequisite IDs · comma separated"
 studioParallel:
   message: "Parallel turns"
 studioTurns:

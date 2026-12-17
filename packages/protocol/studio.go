@@ -156,7 +156,13 @@ func (it BotItem) StudioEmployeeID(seat int) string {
 
 // StudioControl acts on an observed revision. The daemon owns all execution state.
 type StudioControl struct {
-	BudgetUSD float64 `json:"budgetUsd,omitempty"`
+	Member      int     `json:"member,omitempty"`
+	Group       string  `json:"group,omitempty"`
+	Role        string  `json:"role,omitempty"`
+	Assignment  string  `json:"assignment,omitempty"`
+	DependsOn   []int   `json:"dependsOn,omitempty"`
+	Parallelism int     `json:"parallelism,omitempty"`
+	BudgetUSD   float64 `json:"budgetUsd,omitempty"`
 
 	ItemID    string    `json:"itemId"`
 	UpdatedAt time.Time `json:"updatedAt"`
@@ -199,14 +205,15 @@ type StudioTask struct {
 
 // StudioMission is stored with its BotItem and streamed on the existing item feed.
 type StudioMission struct {
-	BudgetUSD float64         `json:"budgetUsd,omitempty"`
-	Quotas    string          `json:"quotas,omitempty"`
-	Upper     bool            `json:"upper,omitempty"`
-	Tasks     []StudioTask    `json:"tasks,omitempty"`
-	BaseTree  string          `json:"baseTree,omitempty"`
-	Check     string          `json:"check,omitempty"`
-	Evidence  *StudioEvidence `json:"evidence,omitempty"`
-	Model     string          `json:"model,omitempty"`
+	RosterRevision int             `json:"rosterRevision,omitempty"`
+	BudgetUSD      float64         `json:"budgetUsd,omitempty"`
+	Quotas         string          `json:"quotas,omitempty"`
+	Upper          bool            `json:"upper,omitempty"`
+	Tasks          []StudioTask    `json:"tasks,omitempty"`
+	BaseTree       string          `json:"baseTree,omitempty"`
+	Check          string          `json:"check,omitempty"`
+	Evidence       *StudioEvidence `json:"evidence,omitempty"`
+	Model          string          `json:"model,omitempty"`
 
 	Delivery    bool           `json:"delivery,omitempty"`
 	Swarm       bool           `json:"swarm,omitempty"`
