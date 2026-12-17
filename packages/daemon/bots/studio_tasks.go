@@ -249,7 +249,7 @@ func (r *studioRun) integrateTasks(ready []int, failure error) error {
 			t.Result = ""
 			if m.NativeSwarm {
 				t.Report = ""
-				reviewer := (i + len(m.Tasks) - 1) % len(m.Tasks)
+				reviewer := t.Reviewer - 1
 				m.Tasks[reviewer].PeerReview = ""
 			}
 			failure = err

@@ -432,7 +432,10 @@ func studioCharge(before, after protocol.AgentSnapshot) float64 {
 
 func studioPlan(text string, seats int) ([]protocol.StudioHire, error) {
 	start, end := strings.Index(text, "["), strings.LastIndex(text, "]")
-	var plan []struct{ Role, Task, Group string }
+	var plan []struct {
+		Role, Task, Group string
+		DependsOn         []int
+	}
 	if start < 0 || end <= start || json.Unmarshal([]byte(text[start:end+1]), &plan) != nil || len(plan) == 0 || len(plan) > seats {
 		return nil, errors.New("lead did not return a hiring plan within the seat limit")
 	}
@@ -446,7 +449,12 @@ func studioPlan(text string, seats int) ([]protocol.StudioHire, error) {
 		if len([]rune(group)) > 32 {
 			return nil, errors.New("group name too long")
 		}
-		hires = append(hires, protocol.StudioHire{Role: role, Task: task, Group: group})
+		for j, id := range p.DependsOn {
+			if id < 1 || id > len(hires) || slices.Contains(p.DependsOn[:j], id) {
+				return nil, fmt.Errorf("invalid dependency in task #%d", len(hires)+1)
+			}
+		}
+		hires = append(hires, protocol.StudioHire{Role: role, Task: task, Group: group, DependsOn: p.DependsOn})
 	}
 	return hires, nil
 }

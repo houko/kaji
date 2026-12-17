@@ -1318,8 +1318,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 					if g := m.Hires[i].Group; g != "" {
 						children = append(children, ui.Textf(func() string { return g }, 12, ui.Medium, colors.Muted))
 					}
-					reviewer := (i + len(m.Tasks) - 1) % len(m.Tasks)
-					if review := m.Tasks[reviewer].PeerReview; review != "" {
+					reviewer := task.Reviewer - 1
+					if reviewer >= 0 && reviewer < len(m.Tasks) && m.Tasks[reviewer].PeerReview != "" {
+						review := m.Tasks[reviewer].PeerReview
 						label := locales.StudioPeer(cx) + " · " + m.Hires[reviewer].Name
 						children = append(children, ui.Textf(func() string { return label }, 12, ui.Medium, colors.Muted))
 						reportText += "\n\n" + label + "\n" + review

@@ -23,7 +23,7 @@ func (r *studioRun) runSwarm(brief string) error {
 		if m.BaseTree == "" {
 			mode = "Members have separate scratch folders. Inspect the project as needed and include relevant context in each proposal assignment. Only you will implement the final changes."
 		}
-		plan, err := r.turn(r.item.AgentID, fmt.Sprintf("[Studio plan %s %d]\n%s\n%s\nAssign exactly %d independent, complementary roles. Group members by discipline. Honor requested headcounts and allocate remaining specialists proportionally to workload, never by desk count or equal quotas. Use one identical short group name per discipline (max 32 characters). Give each a distinct, self-contained task. Do not edit, delegate or publish. Return ONLY a JSON array of objects with group, role and task strings in the CEO's language.", m.Room, m.Seats, brief, mode, m.Seats))
+		plan, err := r.turn(r.item.AgentID, fmt.Sprintf("[Studio plan %s %d]\n%s\n%s\nAssign exactly %d independent, complementary roles. Group members by discipline. Honor requested headcounts and allocate remaining specialists proportionally to workload, never by desk count or equal quotas. Use one identical short group name per discipline (max 32 characters). Give each a distinct, self-contained task. Do not edit, delegate or publish. List each group lead first within that group. Order prerequisites before consumers. Return ONLY a JSON array of objects with dependsOn (array of earlier 1-based member numbers, empty for independent work) and group, role and task strings in the CEO's language.", m.Room, m.Seats, brief, mode, m.Seats))
 		if err != nil {
 			return err
 		}
@@ -40,12 +40,20 @@ func (r *studioRun) runSwarm(brief string) error {
 		if err := r.staffTeam(); err != nil {
 			return err
 		}
-		for _, h := range m.Hires {
-			m.Tasks = append(m.Tasks, protocol.StudioTask{EmployeeID: h.EmployeeID, Title: h.Task, Status: "queued"})
-		}
+		m.Tasks = teamTasks(m.Hires)
 	}
 	if len(m.Tasks) != len(m.Hires) || len(m.Tasks) < 2 {
 		return errors.New("incomplete swarm roster")
+	}
+	for i, t := range m.Tasks {
+		if reviewTarget(m.Tasks, i) < 0 || t.Reviewer == i+1 {
+			return errors.New("invalid review assignment")
+		}
+		for _, id := range t.DependsOn {
+			if id < 1 || id > i {
+				return errors.New("invalid swarm dependency")
+			}
+		}
 	}
 	if err := r.swarmRound(brief, false); err != nil {
 		return err
@@ -96,7 +104,7 @@ func swarmBoard(m *protocol.StudioMission) string {
 			fmt.Fprintf(&b, "Inspect with git diff %s %s\n", t.Base, t.Result)
 		}
 		if t.PeerReview != "" {
-			fmt.Fprintf(&b, "Review of #%d: %s\n", (i+1)%len(m.Tasks)+1, excerpt(t.PeerReview))
+			fmt.Fprintf(&b, "Review of #%d: %s\n", reviewTarget(m.Tasks, i)+1, excerpt(t.PeerReview))
 		}
 	}
 	return b.String()
@@ -148,22 +156,41 @@ func (r *studioRun) swarmRound(brief string, review bool) error {
 			instruction = "Work in this scratch folder only. Return your complete proposal in the report for the lead to implement."
 		}
 		if review {
-			instruction = fmt.Sprintf("Peer assignment: %s\nIndependently review member #%d's result against the brief. Inspect the referenced diff when present. Report concrete defects, evidence, and missing checks to the lead. No edits or delegation.", m.Tasks[(i+1)%len(m.Tasks)].Title, (i+1)%len(m.Tasks)+1)
+			target := reviewTarget(m.Tasks, i)
+			instruction = fmt.Sprintf("Peer assignment: %s\nIndependently review member #%d's result against the brief. Inspect the referenced diff when present. Report concrete defects, evidence, and missing checks to the lead. No edits or delegation.", m.Tasks[target].Title, target+1)
 		}
-		prompt := fmt.Sprintf("[Studio work %s]\n%s\nYour role: %s\nYour assignment: %s\nYou are #%d.\n%s\n%s", m.Room, brief, h.Role, t.Title, i+1, board, instruction)
+		contextBoard := board
+		if !review && len(t.DependsOn) > 0 {
+			contextBoard = swarmBoard(m)
+			instruction += fmt.Sprintf(" Use predecessor reports and inspect any referenced diffs for tasks %v. Do not reapply their edits.", t.DependsOn)
+		}
+		instruction += fmt.Sprintf(" Your group is %q. Group lead #%d. Flag handoff risks to the lead.", h.Group, t.Lead)
+		prompt := fmt.Sprintf("[Studio work %s]\n%s\nYour role: %s\nYour assignment: %s\nYou are #%d.\n%s\n%s", m.Room, brief, h.Role, t.Title, i+1, contextBoard, instruction)
 		go func() {
 			report, err := worker.turn(t.AgentID, prompt)
 			results <- studioResult{i, report, worker.item.Studio.Charges, err}
 		}()
 		return nil
 	}
-	// Refill a slot on completion. On failure, drain launched turns and leave the rest queued for resume.
+	// Only infrastructure failures halt independent assignments.
+	var blocked error
 	var failure error
 	active := 0
 	for {
 		for failure == nil && active < limit && len(pending) > 0 {
-			i := pending[0]
-			pending = pending[1:]
+			if err := r.available(); err != nil {
+				failure = err
+				break
+			}
+			pos := 0
+			if !review {
+				pos = nextReady(m.Tasks, pending)
+				if pos < 0 {
+					break
+				}
+			}
+			i := pending[pos]
+			pending = append(pending[:pos], pending[pos+1:]...)
 			if err := start(i); err != nil {
 				failure = err
 				break
@@ -182,7 +209,7 @@ func (r *studioRun) swarmRound(brief string, review bool) error {
 		}
 		if res.err != nil {
 			t.Status, t.Failure = "blocked", res.err.Error()
-			failure = res.err
+			blocked = errors.Join(blocked, fmt.Errorf("#%d: %w", res.index+1, res.err))
 		} else {
 			t.Status = "ready"
 			if review {
@@ -198,5 +225,74 @@ func (r *studioRun) swarmRound(brief string, review bool) error {
 			failure = err
 		}
 	}
-	return failure
+	if len(pending) > 0 && failure == nil && blocked == nil {
+		return errors.New("unresolved swarm dependencies")
+	}
+	return errors.Join(failure, blocked)
+}
+
+// Leads and reviewers are one-based task numbers. Keep one review per specialist.
+func teamTasks(hires []protocol.StudioHire) []protocol.StudioTask {
+	tasks := make([]protocol.StudioTask, len(hires))
+	groups := map[string][]int{}
+	for i, h := range hires {
+		key := strings.ToLower(h.Group)
+		if key == "" {
+			key = strings.ToLower(h.Role)
+		}
+		groups[key] = append(groups[key], i)
+		tasks[i] = protocol.StudioTask{Title: h.Task, EmployeeID: h.EmployeeID, DependsOn: h.DependsOn, Status: "queued", Lead: groups[key][0] + 1}
+	}
+	var solo []int
+	for i, t := range tasks {
+		key := strings.ToLower(hires[i].Group)
+		if key == "" {
+			key = strings.ToLower(hires[i].Role)
+		}
+		group := groups[key]
+		if len(group) == 1 {
+			solo = append(solo, i)
+			continue
+		}
+		if t.Lead == i+1 {
+			for j, id := range group {
+				tasks[id].Reviewer = group[(j+1)%len(group)] + 1
+			}
+		}
+	}
+	if len(solo) == 1 && len(tasks) > 1 {
+		id := solo[0]
+		peer := (id + 1) % len(tasks)
+		if len(tasks[id].DependsOn) > 0 {
+			peer = tasks[id].DependsOn[0] - 1
+		}
+		tasks[id].Reviewer, tasks[peer].Reviewer = tasks[peer].Reviewer, id+1
+	} else {
+		for j, id := range solo {
+			tasks[id].Reviewer = solo[(j+1)%len(solo)] + 1
+		}
+	}
+	return tasks
+}
+
+func reviewTarget(tasks []protocol.StudioTask, reviewer int) int {
+	for i, t := range tasks {
+		if t.Reviewer == reviewer+1 {
+			return i
+		}
+	}
+	return -1
+}
+
+func nextReady(tasks []protocol.StudioTask, pending []int) int {
+next:
+	for pos, i := range pending {
+		for _, id := range tasks[i].DependsOn {
+			if tasks[id-1].Report == "" {
+				continue next
+			}
+		}
+		return pos
+	}
+	return -1
 }

@@ -108,6 +108,7 @@ type StudioStep struct {
 }
 
 type StudioHire struct {
+	DependsOn  []int  `json:"dependsOn,omitempty"`
 	Group      string `json:"group,omitempty"`
 	Provider   string `json:"provider,omitempty"`
 	Model      string `json:"model,omitempty"`
@@ -174,6 +175,8 @@ func (e *StudioEvidence) Passed() bool {
 
 // StudioTask IDs are one-based positions in topological order. Only the daemon assigns workspaces, employees and execution state.
 type StudioTask struct {
+	Lead        int    `json:"lead,omitempty"`
+	Reviewer    int    `json:"reviewer,omitempty"`
 	PeerReview  string `json:"peerReview,omitempty"`
 	Title       string `json:"title"`
 	DependsOn   []int  `json:"dependsOn,omitempty"`
