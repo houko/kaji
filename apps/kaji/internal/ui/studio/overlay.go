@@ -402,6 +402,9 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 		// A few pixels of slack around the capsule make it easier to hit.
 		w.signs = append(w.signs, signHit{room: s.c.Room, x0: left - 4, y0: top - 4, x1: left + sw + 4, y1: top + sh + 4})
 	}
+	if f.Wing != 0 && small {
+		return true
+	}
 	var tags []tag
 	if r, ok := storey(f.Upper).room(f.Room); ok {
 		c, _ := f.crewFor(f.Room)

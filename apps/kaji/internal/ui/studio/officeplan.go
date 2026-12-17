@@ -11,6 +11,7 @@ import (
 
 // officePlan holds the office floor's movement state: zoom, routes and collisions.
 type officePlan struct {
+	priorZoom, priorPitch float32
 	// zoom is the user's preferred distance in metres. dist follows the active target.
 	zoom  float32
 	menu  bool
@@ -248,6 +249,22 @@ func (w *world) officeView(dt float32, f Floor) {
 		p.ready = false
 	} else if f.Lift == 0 && p.floor.Lift != 0 {
 		w.orbit, p.pitch = p.savedOrbit, p.savedPitch
+		p.ready = false
+	}
+	// Apply a camera preset only on navigation, leaving pinch and scroll under user control.
+	if p.floor.Wing == 0 && f.Wing != 0 {
+		p.priorZoom, p.priorPitch = p.zoom, p.pitch
+	}
+	if f.Wing != 0 && (p.floor.Wing != f.Wing || p.floor.WingOverview != f.WingOverview) {
+		p.zoom, p.pitch = zoomDefault, officePitch
+		if f.WingOverview {
+			p.zoom = zoomFar
+		}
+		if p.floor.Wing != f.Wing {
+			p.ready = false
+		}
+	} else if f.Wing == 0 && p.floor.Wing != 0 && p.priorZoom > 0 {
+		p.zoom, p.pitch = p.priorZoom, p.priorPitch
 		p.ready = false
 	}
 	p.floor = f

@@ -634,7 +634,7 @@ func (s *officeScene) pulseStrips(crews []Crew, t float32) {
 			continue
 		}
 		for n, strip := range seats {
-			typing := c.Phase == "building" && c.Active == n && c.Names[n] != ""
+			typing := c.Phase == "building" && (c.Working[n] || c.Active == n) && c.Names[n] != ""
 			// A near-square blink reads better than a slow fade from 18 m.
 			k := math3d.Clamp(.5+1.5*sin(2*math.Pi*typingGlance*t), 0, 1)
 			for _, p := range strip {

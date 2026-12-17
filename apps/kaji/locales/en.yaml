@@ -1501,6 +1501,16 @@ studioInFlight:
   message: "In progress"
 studioOffice:
   message: "Company"
+studioMemberCount:
+  message: "Members · 2–64"
+studioParallel:
+  message: "Parallel turns"
+studioTurns:
+  message: "Estimated agent turns"
+studioSwarmRange:
+  message: "Enter 2–64 members and a parallel limit from 1 to the team size."
+studioSwarmOffice:
+  message: "Swarm office"
 studioNative:
   message: "Kaji swarm"
 studioNativeNote:

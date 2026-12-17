@@ -23,6 +23,8 @@ import (
 var assets embed.FS
 
 type Floor struct {
+	WingOverview bool
+	Wing         int
 	// Rendered counts successful 3D frames while the live board is mounted, on the engine goroutine.
 	Rendered *uint64
 	// SceneClick lets the exposed canvas dismiss a browsing sidebar before picking a target.
@@ -52,6 +54,7 @@ type Floor struct {
 
 // Crew is who sits in one office room and what they are doing.
 type Crew struct {
+	Working     [4]bool
 	Reporting   bool // The lead presenting the oldest outstanding sign-off at the executive desk.
 	Job         string
 	Report      ScreenReport
@@ -68,6 +71,7 @@ type Crew struct {
 
 type vec = math3d.Vec3
 type world struct {
+	wing                      int
 	roofView                  bool
 	upper                     bool
 	nextAim                   float32
@@ -464,7 +468,8 @@ func (w *world) advanceJump(dt float32, request bool) {
 
 func (w *world) step(dt float32, f Floor, talk func(int)) {
 	w.office = f.Office
-	if w.upper != f.Upper {
+	if w.upper != f.Upper || w.wing != f.Wing {
+		w.wing = f.Wing
 		w.upper = f.Upper
 		w.crowd = nil
 		w.signs = nil

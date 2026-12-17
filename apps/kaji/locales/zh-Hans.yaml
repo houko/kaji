@@ -1488,6 +1488,16 @@ studioInFlight:
   message: "执行中"
 studioOffice:
   message: "公司总览"
+studioMemberCount:
+  message: "蜂群成员 · 2–64"
+studioParallel:
+  message: "并发数"
+studioTurns:
+  message: "预计模型调用轮次"
+studioSwarmRange:
+  message: "成员数为 2–64，并发数须在 1 到成员数之间。"
+studioSwarmOffice:
+  message: "蜂群办公室"
 studioNative:
   message: "Kaji 蜂群"
 studioNativeNote:

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -266,6 +267,13 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 	expanded := core.NewSignal(cx, "")
 	seats := core.NewSignal(cx, 2)
 	native := core.NewSignal(cx, false)
+	memberText := core.NewSignal(cx, strconv.Itoa(protocol.DefaultSwarmMembers))
+	parallelText := core.NewSignal(cx, strconv.Itoa(protocol.DefaultSwarmParallel))
+	members := func() int { n, _ := strconv.Atoi(strings.TrimSpace(memberText.Get())); return n }
+	parallel := func() int { n, _ := strconv.Atoi(strings.TrimSpace(parallelText.Get())); return n }
+	invalidSwarm := func() bool {
+		return native.Get() && (members() < 2 || members() > protocol.MaxSwarmMembers || parallel() < 1 || parallel() > members())
+	}
 	milestone := core.NewSignal(cx, "")
 	section := core.NewSignal(cx, "")
 	taskOpen := core.NewSignal(cx, "")
@@ -288,6 +296,28 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 	current := core.NewMemoFunc(cx, func() protocol.BotItem { return find(milestone.Get()) }, func(a, b protocol.BotItem) bool {
 		return reflect.DeepEqual(a, b)
 	}).Get
+	wingIndex := core.NewSignal(cx, -1)
+	overview := core.NewSignal(cx, false)
+	wingRoom := core.NewSignal(cx, 0)
+	wingMember := core.NewSignal(cx, -1)
+	wings := core.NewMemoFunc(cx, func() []swarmWing { return swarmWings(current().Studio) }, func(a, b []swarmWing) bool { return reflect.DeepEqual(a, b) }).Get
+	inWing := func() bool { return wingIndex.Get() >= 0 && wingIndex.Get() < len(wings()) }
+	enterWing := func(index int) {
+		if index < 0 || index >= len(wings()) {
+			return
+		}
+		overview.Set(len(wings()[index]) > 4)
+		wingRoom.Set(wings()[index][0].room)
+		wingMember.Set(-1)
+		wingIndex.Set(index)
+		menu.Set(false)
+	}
+	leaveWing := func() {
+		wingIndex.Set(-1)
+		selected.Set(0)
+		section.Set("tasks")
+		openPanel(department)
+	}
 	// A draft stays with the selected product and department even when an inbox item interrupts it.
 	draft := func() *assignmentDraft {
 		key := draftKey{find(baseID.Get()).WorkspaceID, project.Get(), currentRoom().id, floorIndex.Get()}
@@ -494,6 +524,13 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 	crewOf := func(i int) studio.Crew { return present.Get()[i] }
 	linking := core.NewSignal(cx, false)
 	floor := core.NewMemo(cx, func() studio.Floor {
+		if inWing() {
+			it := current()
+			crews := wingCrews(it, wings()[wingIndex.Get()], func(r studioRoom) string { return stationRoom(r, true).title(cx) })
+			c := crews[wingRoom.Get()]
+			prefs := house.Get()
+			return studio.Floor{Wing: wingIndex.Get() + 1, WingOverview: overview.Get(), Office: true, Explore: true, Upper: true, FirstPerson: firstPerson.Get(), Uniforms: prefs.Uniforms[1], Finish: prefs.Finish[1], Furniture: prefs.Furniture[1], Evening: prefs.Evening[1], HidePlants: prefs.HidePlants[1], Room: c.Room, Names: c.Names, Active: c.Active, Selected: max(0, c.Active), Crews: crews, Product: it.WorkspaceID, Board: locales.StudioNativeBoard(cx), Executive: locales.StudioCEO(cx)}
+		}
 		c := crewOf(room.Get())
 		focus := selected.Get()
 		if menu.Get() && panelMode.Get() == personnel && employee.Get().ID != "" {
@@ -560,7 +597,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 	}
 	missingCheck := func() bool { return project.Get() != "" && strings.TrimSpace(check()) == "" }
 	cannotDispatch := func() bool {
-		if swarmSelected() && !swarmReady() {
+		if invalidSwarm() || swarmSelected() && !swarmReady() {
 			return true
 		}
 		if missingCheck() && (currentRoom().id == "engineering" || currentRoom().id == "launch") {
@@ -581,7 +618,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		off := false
 		starter := protocol.BotCreateRequest{Name: b.Name, Purpose: currentRoom().title(cx), Provider: b.Provider, Model: b.Model, PermissionMode: protocol.BotPermAsk, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff}
 		order := protocol.StudioOrder{NativeSwarm: native.Get(), Upper: upper(), Room: currentRoom().id, ProjectID: project.Get(), BotID: b.ID, Seats: seats.Get(), Brief: brief(), ContinueFrom: latest(find(baseID.Get()).WorkspaceID).ID}
-		if swarmSelected() {
+		if native.Get() {
+			order.Seats, order.Parallelism = members(), parallel()
+		} else if swarmSelected() {
 			order.Swarm = true
 			order.Seats = 1
 		} else if delivery {
@@ -653,6 +692,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		}
 		d := draft()
 		p := studioPlan{NativeSwarm: native.Get(), Check: check(), ID: d.planID, Workspace: find(baseID.Get()).WorkspaceID, Project: project.Get(), Room: currentRoom().id, Lead: lead.Get(), Brief: brief(), Criteria: criteria(), Floor: floorIndex.Get(), Seats: seats.Get()}
+		if native.Get() {
+			p.Seats, p.Parallelism = members(), parallel()
+		}
 		if p.ID == "" {
 			p.ID = fmt.Sprint(time.Now().UnixNano())
 		}
@@ -697,8 +739,17 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		if swarmSelected() {
 			app.RefreshProviders()
 		}
-		seats.Set(p.Seats)
 		native.Set(p.NativeSwarm && p.Seats >= 2 && !swarmSelected())
+		if native.Get() {
+			memberText.Set(strconv.Itoa(p.Seats))
+			limit := p.Parallelism
+			if limit == 0 {
+				limit = min(p.Seats, protocol.DefaultSwarmParallel)
+			}
+			parallelText.Set(strconv.Itoa(limit))
+		} else {
+			seats.Set(min(3, p.Seats))
+		}
 		d := draft()
 		d.planID = p.ID
 		d.brief.Set(p.Brief)
@@ -1207,6 +1258,23 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 				}
 			}
 			board = append(board, ui.Textf(func() string { return fmt.Sprintf("%s   %d / %d", boardTitle(cx), done, len(m.Tasks)) }, 14, ui.Semibold, colors.Text))
+			if m.NativeSwarm {
+				running, queued := 0, 0
+				for _, t := range m.Tasks {
+					if t.Status == "running" {
+						running++
+					} else if t.Status == "queued" || (m.Phase == "reviewing" && t.Status == "ready" && t.PeerReview == "") {
+						queued++
+					}
+				}
+				limit := m.Parallelism
+				if limit == 0 {
+					limit = min(m.Seats, protocol.DefaultSwarmParallel)
+				}
+				board = append(board, ui.Textf(func() string {
+					return fmt.Sprintf("%s  %d / %d    ·    %s  %d", locales.StudioParallel(cx), running, limit, locales.StudioQueuedTask(cx), queued)
+				}, 12, ui.Medium, colors.Muted))
+			}
 			for i, task := range m.Tasks {
 				name := ""
 				for _, h := range m.Hires {
@@ -1247,6 +1315,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 				})}
 				reportText := strings.TrimSpace(task.Branch + "\n" + task.Report)
 				if m.NativeSwarm && len(m.Tasks) > 1 && len(m.Hires) == len(m.Tasks) {
+					if g := m.Hires[i].Group; g != "" {
+						children = append(children, ui.Textf(func() string { return g }, 12, ui.Medium, colors.Muted))
+					}
 					reviewer := (i + len(m.Tasks) - 1) % len(m.Tasks)
 					if review := m.Tasks[reviewer].PeerReview; review != "" {
 						label := locales.StudioPeer(cx) + " · " + m.Hires[reviewer].Name
@@ -1310,6 +1381,14 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 			}
 		}
 		var links []core.Node
+		if !terminal && m.NativeSwarm && len(wings()) > 0 {
+			office := small("studio-swarm-office", lucide.UsersRound, func() string { return fmt.Sprintf("%s · %d", locales.StudioSwarmOffice(cx), len(m.Tasks)) }, func() { enterWing(0) })
+			if page == "tasks" {
+				board = append([]core.Node{office}, board...)
+			} else {
+				links = append(links, office)
+			}
+		}
 		if compact {
 			if page != "" {
 				var detail []core.Node
@@ -1374,7 +1453,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 	var limits []core.Node
 	for i := 1; i <= 3; i++ {
 		n := i
-		limits = append(limits, motion.MenuItem{TestID: fmt.Sprintf("studio-limit-%d", n), Text: fmt.Sprint(n), Disabled: func() bool { return n == 1 && native.Get() }, OnSelect: func() { seats.Set(n) }})
+		limits = append(limits, motion.MenuItem{TestID: fmt.Sprintf("studio-limit-%d", n), Text: fmt.Sprint(n), OnSelect: func() { seats.Set(n) }})
 	}
 	pipeline := func() bool {
 		done := progress()
@@ -1409,7 +1488,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		}},
 		desk, core.Show{When: func() bool { return current().Studio == nil }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
-				core.View{Style: row, Children: []core.Node{botPicker, projectPicker, core.Show{When: func() bool { return !swarmSelected() }, Then: func(cx *core.Scope) core.Node {
+				core.View{Style: row, Children: []core.Node{botPicker, projectPicker, core.Show{When: func() bool { return !swarmSelected() && !native.Get() }, Then: func(cx *core.Scope) core.Node {
 					return picker("studio-seats", lucide.Users, func() string { return fmt.Sprintf("%s · %d", locales.StudioSeats(cx), seats.Get()) }, limits)
 				}},
 					core.Show{When: func() bool { return lead.Get() == "new" }, Then: func(cx *core.Scope) core.Node { return homeConfigMenu(cx, app) }},
@@ -1424,9 +1503,6 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 							return locales.StudioNative(cx)
 						}, func() {
 							native.Set(!native.Get())
-							if native.Get() && seats.Get() < 2 {
-								seats.Set(2)
-							}
 						}),
 						ui.Textf(func() string {
 							if native.Get() && candidate().Provider != "demo" {
@@ -1434,6 +1510,26 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 							}
 							return locales.StudioNativeNote(cx)
 						}, 12, ui.Medium, colors.Muted),
+					}}
+				}},
+				core.Show{When: native.Get, Then: func(cx *core.Scope) core.Node {
+					field := func(id string, label func(*core.Scope) string, value func() string, set func(string)) core.Node {
+						return core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Gap: 4}, Children: []core.Node{
+							ui.Textf(func() string { return label(cx) }, 12, ui.Medium, colors.Muted),
+							motion.Input{TestID: id, Value: value, OnChange: set, LabelFunc: func() string { return label(cx) }},
+						}}
+					}
+					return core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
+						core.View{Style: row, Children: []core.Node{
+							field("studio-member-count", locales.StudioMemberCount, memberText.Get, memberText.Set),
+							field("studio-parallel", locales.StudioParallel, parallelText.Get, parallelText.Set),
+						}},
+						ui.Textf(func() string {
+							if invalidSwarm() {
+								return locales.StudioSwarmRange(cx)
+							}
+							return fmt.Sprintf("%s · %d", locales.StudioTurns(cx), 2+2*members())
+						}, 12, ui.Medium, colors.Accent),
 					}}
 				}},
 				ui.Textf(func() string {
@@ -1482,7 +1578,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 					core.Show{When: func() bool { return !native.Get() && !swarmSelected() && currentRoom().id == "product" }, Then: func(cx *core.Scope) core.Node {
 						return motion.Action{TestID: "studio-deliver", Icon: lucide.Users, TextFunc: func() string { return locales.StudioFullDelivery(cx) }, OnPress: func() { dispatch(true) }, Busy: game.Busy.Get, Disabled: func() bool { return cannotDispatch() || missingCheck() }}
 					}},
-					motion.Action{TestID: "studio-save-plan", Size: ui.SizeSmall, Icon: lucide.NotebookPen, TextFunc: func() string { return locales.StudioSavePlan(cx) }, Disabled: func() bool { return linking.Get() || game.Busy.Get() || strings.TrimSpace(brief()) == "" }, OnPress: savePlan},
+					motion.Action{TestID: "studio-save-plan", Size: ui.SizeSmall, Icon: lucide.NotebookPen, TextFunc: func() string { return locales.StudioSavePlan(cx) }, Disabled: func() bool {
+						return invalidSwarm() || linking.Get() || game.Busy.Get() || strings.TrimSpace(brief()) == ""
+					}, OnPress: savePlan},
 					small("studio-reset", lucide.Plus, func() string { return locales.StudioNew(cx) }, func() { fresh(project.Get()) }),
 				}},
 			}}
@@ -1588,6 +1686,23 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		}}
 	}
 	open := func(i int) {
+		if inWing() {
+			switch i {
+			case studio.ToggleCamera:
+				toggleCamera()
+			case studio.LiftA, studio.LiftB, studio.ToggleAtlas, studio.ProjectBoard, studio.LiveBoard, studio.CEOOffice:
+				leaveWing()
+			default:
+				for _, pod := range wings()[wingIndex.Get()] {
+					if pod.room == wingRoom.Get() && i >= 0 && i < len(pod.people) {
+						overview.Set(false)
+						wingMember.Set(pod.people[i])
+						return
+					}
+				}
+			}
+			return
+		}
 		switch i {
 		case studio.Playtest:
 			if playtest != nil && upper() {
@@ -2142,7 +2257,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 			core.Scroll{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{core.View{Style: core.Style{Gap: 20}, Children: []core.Node{contents}}}},
 		}}
 	}}
-	hud := core.Show{When: func() bool { return !menu.Get() }, Then: func(cx *core.Scope) core.Node {
+	hud := core.Show{When: func() bool { return !inWing() && !menu.Get() }, Then: func(cx *core.Scope) core.Node {
 		return core.View{Style: core.Style{Position: core.Absolute, Bottom: core.Pt(20), Left: core.Pt(16), Right: core.Pt(16), AlignItems: core.AlignCenter, Gap: 10}, Children: []core.Node{
 			motion.Button{TestID: "studio-interact", LabelFunc: func() string { return locales.StudioTalk(cx) }, OnPress: func(core.PressEvent) { openPanel(department) }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(13, 24), Background: gold(), CornerRadius: 28}, Children: []core.Node{
 				ui.Icon(lucide.MessageCircle, 18, midnight),
@@ -2159,42 +2274,169 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 			}},
 		}}
 	}}
+	wingHeader := core.Show{When: inWing, Then: func(cx *core.Scope) core.Node {
+		return core.Dynamic(func(cx *core.Scope) core.Node {
+			if !inWing() {
+				return core.View{}
+			}
+			it := current()
+			m := it.Studio
+			all := wings()
+			index := wingIndex.Get()
+			bar := core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8, AlignItems: core.AlignCenter, Background: glass, Padding: core.All(10), CornerRadius: 16}
+			top := []core.Node{
+				small("studio-wing-back", lucide.ArrowLeft, func() string { return locales.StudioNativeBoard(cx) }, leaveWing),
+				ui.Textf(func() string { return fmt.Sprintf("2F · %s   %d", locales.StudioSwarmOffice(cx), len(m.Tasks)) }, 15, ui.Semibold, gold),
+			}
+			for j, pods := range all {
+				count, running := 0, 0
+				for _, pod := range pods {
+					count += len(pod.people)
+					running += pod.running
+				}
+				label := fmt.Sprintf("%c · %s %d / %d", 'A'+j, locales.StudioRunning(cx), running, count)
+				if j == index {
+					label = "✓ " + label
+				}
+				top = append(top, small(fmt.Sprintf("studio-wing-%d", j), lucide.Users, func() string { return label }, func() { enterWing(j) }))
+			}
+			top = append(top, small("studio-overview", lucide.Map, func() string { return locales.StudioMap(cx) }, func() {
+				if firstPerson.Get() {
+					toggleCamera()
+				}
+				overview.Set(!overview.Get())
+				wingMember.Set(-1)
+			}))
+			top = append(top, small("studio-wing-camera", lucide.Eye, func() string {
+				if firstPerson.Get() {
+					return locales.StudioOverhead(cx)
+				}
+				return locales.StudioFirstPerson(cx)
+			}, toggleCamera))
+			return core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(14), Right: core.Pt(120), AlignItems: core.AlignStart}, StyleFunc: func() core.Style { return core.Style{Top: core.Pt(max(15, cx.Env().TitleBar().Top+4))} }, Children: []core.Node{core.View{Style: bar, Children: top}}}
+		})
+	}}
+	wingHUD := core.Show{When: inWing, Then: func(cx *core.Scope) core.Node {
+		return core.Dynamic(func(cx *core.Scope) core.Node {
+			if !inWing() {
+				return core.View{}
+			}
+			it := current()
+			m := it.Studio
+			all := wings()
+			index := wingIndex.Get()
+			bar := core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8, AlignItems: core.AlignCenter, Background: glass, Padding: core.All(10), CornerRadius: 16}
+			var pods, seats []core.Node
+			for j, pod := range all[index] {
+				if j == 0 || all[index][j-1].group != pod.group {
+					pods = append(pods, ui.Textf(func() string { return fmt.Sprintf("%s · %d", pod.group, pod.total) }, 13, ui.Medium, gold))
+				}
+				label := fmt.Sprintf("%c%d", 'A'+index, j+1)
+				if !overview.Get() && pod.room == wingRoom.Get() {
+					label = "✓ " + label
+				}
+				pods = append(pods, small(fmt.Sprintf("studio-pod-%d", j), lucide.Users, func() string { return label }, func() { overview.Set(false); wingMember.Set(-1); wingRoom.Set(pod.room) }))
+				if pod.room != wingRoom.Get() {
+					continue
+				}
+				for _, n := range pod.people {
+					task := m.Tasks[n]
+					status := locales.StudioQueuedTask(cx)
+					tint := white
+					switch task.Status {
+					case "running":
+						status = locales.StudioWorking(cx)
+						tint = func() core.Color { return core.RGB(0x70edc3) }
+					case "blocked":
+						status = locales.StudioBlockedTask(cx)
+						tint = func() core.Color { return core.RGB(0xff918a) }
+					case "ready":
+						status = locales.StudioReadyTask(cx)
+					case "integrated":
+						status = locales.StudioIntegratedTask(cx)
+						tint = gold
+					}
+					seats = append(seats, motion.Button{TestID: fmt.Sprintf("studio-wing-seat-%d", n+1), OnPress: func(core.PressEvent) {
+						if wingMember.Get() == n {
+							wingMember.Set(-1)
+						} else {
+							wingMember.Set(n)
+						}
+					}, Style: core.Style{Padding: core.Symmetric(8, 4), CornerRadius: 10, Background: core.RGBA(0xffffff, .07)}, Children: []core.Node{
+						ui.Textf(func() string { return fmt.Sprintf("%02d  ·  %s", n+1, status) }, 13, ui.Medium, tint),
+					}})
+				}
+			}
+			bottom := []core.Node{}
+			if n := wingMember.Get(); n >= 0 && n < len(m.Tasks) {
+				task, h := m.Tasks[n], m.Hires[n]
+				details := []core.Node{
+					ui.Textf(func() string { return fmt.Sprintf("%02d · %s / %s", n+1, h.Group, h.Role) }, 14, ui.Semibold, gold),
+					core.Text{Content: task.Title, MaxLines: 3, Style: core.Style{FontSize: 14}, StyleFunc: ui.Colored(white)},
+				}
+				if task.AgentID != "" {
+					details = append(details, small("studio-wing-chat", lucide.MessageCircle, func() string { return locales.StudioTalk(cx) }, func() {
+						if !app.OpenAgent(task.AgentID) {
+							app.OpenWorkspacePane(task.WorkspaceID, state.PaneChat)
+							app.SelectAgent(task.AgentID)
+						}
+					}))
+				}
+				style := bar
+				style.MaxWidth = core.Pt(540)
+				style.Direction = core.Column
+				bottom = append(bottom, core.View{TestID: "studio-wing-detail", Style: style, Children: details})
+			}
+			if !overview.Get() && len(seats) > 0 {
+				bottom = append(bottom, core.View{Style: bar, Children: seats})
+			}
+			bottom = append(bottom, core.View{Style: bar, Children: pods})
+			return core.View{TestID: "studio-wing-overlay", Style: core.Style{Position: core.Absolute, Left: core.Pt(14), Right: core.Pt(14), Bottom: core.Pt(18), AlignItems: core.AlignCenter, Gap: 8}, Children: bottom}
+		})
+	}}
 	return core.View{TestID: "studio-surface", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Overflow: core.Hidden, Background: colors.Background()}, Children: []core.Node{
 		core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Overflow: core.Hidden}, Children: []core.Node{
 			studio.View(cx, floor, open, func(id string) {
 				if i := slices.IndexFunc(rooms, func(r studioRoom) bool { return r.id == id }); i >= 0 {
+					if inWing() {
+						wingRoom.Set(i)
+						overview.Set(false)
+						wingMember.Set(-1)
+						return
+					}
 					chooseRoom(i)
 				}
 			},
-				core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(14), Right: core.Pt(116), AlignItems: core.AlignStart}, StyleFunc: func() core.Style { return core.Style{Top: core.Pt(max(15, cx.Env().TitleBar().Top+4))} }, Children: []core.Node{
-					core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 5, Padding: core.All(5), CornerRadius: 19, Background: glass}, Children: []core.Node{
-						small("studio-company", lucide.Crown, func() string {
-							if floorIndex.Get() == 1 {
-								return "2F · " + locales.StudioAnnex(cx)
-							}
-							return "1F · " + locales.StudioGround(cx)
-						}, func() { filter.Set(0); openPanel(executive) }),
-						small("studio-board", lucide.NotebookPen, func() string { return projectName() }, func() { todayOnly.Set(false); openPanel(board) }),
-						small("studio-alerts", lucide.ConciergeBell, func() string {
-							v := total()
-							if cx.Env().Window().Width < 860 {
-								return fmt.Sprintf("%s %d", locales.StudioInbox(cx), v.decisions+v.blocked)
-							}
-							return fmt.Sprintf("%s %d   ·   %s %d   ·   %s %d   ·   %s %d", locales.StudioRunning(cx), v.running, locales.StudioApprovals(cx), v.decisions, locales.StudioIssues(cx), v.blocked, locales.StudioStaff(cx), v.staff)
-						}, func() { filter.Set(0); openPanel(inbox) }),
-						small("studio-live", lucide.ChartLine, func() string { return locales.StudioLiveBoard(cx) }, func() { openPanel(liveBoard) }),
-						small("studio-map", lucide.Map, func() string { return locales.StudioMap(cx) }, func() { openPanel(directory) }),
-						core.Show{When: func() bool { return !menu.Get() }, Then: func(*core.Scope) core.Node {
-							return small("studio-camera", lucide.Eye, func() string {
-								if firstPerson.Get() {
-									return locales.StudioOverhead(cx)
+				wingHeader, wingHUD, core.Show{When: func() bool { return !inWing() }, Then: func(cx *core.Scope) core.Node {
+					return core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(14), Right: core.Pt(116), AlignItems: core.AlignStart}, StyleFunc: func() core.Style { return core.Style{Top: core.Pt(max(15, cx.Env().TitleBar().Top+4))} }, Children: []core.Node{
+						core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 5, Padding: core.All(5), CornerRadius: 19, Background: glass}, Children: []core.Node{
+							small("studio-company", lucide.Crown, func() string {
+								if floorIndex.Get() == 1 {
+									return "2F · " + locales.StudioAnnex(cx)
 								}
-								return locales.StudioFirstPerson(cx)
-							}, toggleCamera)
+								return "1F · " + locales.StudioGround(cx)
+							}, func() { filter.Set(0); openPanel(executive) }),
+							small("studio-board", lucide.NotebookPen, func() string { return projectName() }, func() { todayOnly.Set(false); openPanel(board) }),
+							small("studio-alerts", lucide.ConciergeBell, func() string {
+								v := total()
+								if cx.Env().Window().Width < 860 {
+									return fmt.Sprintf("%s %d", locales.StudioInbox(cx), v.decisions+v.blocked)
+								}
+								return fmt.Sprintf("%s %d   ·   %s %d   ·   %s %d   ·   %s %d", locales.StudioRunning(cx), v.running, locales.StudioApprovals(cx), v.decisions, locales.StudioIssues(cx), v.blocked, locales.StudioStaff(cx), v.staff)
+							}, func() { filter.Set(0); openPanel(inbox) }),
+							small("studio-live", lucide.ChartLine, func() string { return locales.StudioLiveBoard(cx) }, func() { openPanel(liveBoard) }),
+							small("studio-map", lucide.Map, func() string { return locales.StudioMap(cx) }, func() { openPanel(directory) }),
+							core.Show{When: func() bool { return !menu.Get() }, Then: func(*core.Scope) core.Node {
+								return small("studio-camera", lucide.Eye, func() string {
+									if firstPerson.Get() {
+										return locales.StudioOverhead(cx)
+									}
+									return locales.StudioFirstPerson(cx)
+								}, toggleCamera)
+							}},
 						}},
-					}},
-				}},
-				hud, panel, liftPicker),
+					}}
+				}}, hud, panel, liftPicker),
 			core.Show{When: func() bool { return menu.Get() && panelMode.Get() == liveBoard }, Then: func(cx *core.Scope) core.Node {
 				return studioLiveBoard(cx, &rendered, func(now time.Time) wallStats {
 					return wallSnapshot(items(), house.Get(), total(), now)
@@ -2542,6 +2784,7 @@ func officeAttention(items []protocol.BotItem, agents []protocol.AgentSnapshot, 
 }
 
 type studioPlan struct {
+	Parallelism                                                int
 	NativeSwarm                                                bool
 	ID, Workspace, Project, Room, Lead, Brief, Criteria, Check string
 	Floor, Seats                                               int
@@ -2586,6 +2829,9 @@ func officeRoster(items []protocol.BotItem, bots []protocol.Bot) []officeEmploye
 			name := it.Studio.Lead
 			if n > 0 {
 				h := it.Studio.Hires[n-1]
+				if it.Studio.NativeSwarm && (it.Status == protocol.BotItemClosed || it.Studio.Phase == "returned") && strings.HasPrefix(h.EmployeeID, it.ID+"-member-") {
+					continue
+				}
 				if h.AgentID == "" && len(it.Studio.Tasks) == 0 {
 					continue
 				}

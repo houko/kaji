@@ -18,6 +18,12 @@ const (
 	MsgStudioOrderResp   = "bot.studio.order.response"
 )
 
+const (
+	MaxSwarmMembers      = 64
+	DefaultSwarmMembers  = 8
+	DefaultSwarmParallel = 4
+)
+
 // StudioOrder gives one bot a product brief. ContinueFrom keeps later stages
 // on the same checkout. A blank project starts a fresh practice directory.
 type StudioOrder struct {
@@ -26,6 +32,7 @@ type StudioOrder struct {
 	Delivery     bool   `json:"delivery,omitempty"`
 	Swarm        bool   `json:"swarm,omitempty"`
 	NativeSwarm  bool   `json:"nativeSwarm,omitempty"`
+	Parallelism  int    `json:"parallelism,omitempty"`
 	BotID        string `json:"botId"`
 	ProjectID    string `json:"projectId,omitempty"`
 	ContinueFrom string `json:"continueFrom,omitempty"`
@@ -101,6 +108,7 @@ type StudioStep struct {
 }
 
 type StudioHire struct {
+	Group      string `json:"group,omitempty"`
 	Provider   string `json:"provider,omitempty"`
 	Model      string `json:"model,omitempty"`
 	EmployeeID string `json:"employeeId,omitempty"`
@@ -192,6 +200,7 @@ type StudioMission struct {
 	Delivery    bool           `json:"delivery,omitempty"`
 	Swarm       bool           `json:"swarm,omitempty"`
 	NativeSwarm bool           `json:"nativeSwarm,omitempty"`
+	Parallelism int            `json:"parallelism,omitempty"`
 	Steps       []StudioStep   `json:"steps,omitempty"`
 	Room        string         `json:"room"`
 	ProjectID   string         `json:"projectId,omitempty"`

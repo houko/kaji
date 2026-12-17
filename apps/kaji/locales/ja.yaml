@@ -1488,6 +1488,16 @@ studioInFlight:
   message: "進行中"
 studioOffice:
   message: "会社概要"
+studioMemberCount:
+  message: "メンバー · 2–64"
+studioParallel:
+  message: "同時実行数"
+studioTurns:
+  message: "予想ターン数"
+studioSwarmRange:
+  message: "メンバー数は 2～64、同時実行数は 1 以上で人数以内にしてください。"
+studioSwarmOffice:
+  message: "スウォームオフィス"
 studioNative:
   message: "Kaji スウォーム"
 studioNativeNote:

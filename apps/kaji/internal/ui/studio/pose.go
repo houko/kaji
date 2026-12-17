@@ -924,7 +924,7 @@ func crewStance(r *roomLayout, c *Crew, n int, model string, e, brk *errand, lea
 	st.pos, st.yaw = st.pos.Add(r.at(at.Pos)), at.Yaw
 	switch r.Kind {
 	case "desk":
-		if c.Phase == "building" && c.Active == n {
+		if c.Phase == "building" && (c.Working[n] || c.Active == n) {
 			typing(&st, model, t, uniforms)
 		}
 		if lead != nil && e != nil && e.goal == errandPresent && e.p > 0 {

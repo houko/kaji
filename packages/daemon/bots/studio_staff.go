@@ -161,6 +161,13 @@ func (r *studioRun) staffTeam() error {
 			for seat <= 3 && taken[seat] {
 				seat++
 			}
+			if seat > 3 && r.item.Studio.NativeSwarm {
+				// Assignment-scoped members never consume permanent office seats.
+				h.EmployeeID = fmt.Sprintf("%s-member-%d", r.item.ID, i+1)
+				h.Name = fmt.Sprintf("#%02d", i+1)
+				h.Skill, h.Department = h.Role, room
+				continue
+			}
 			if seat > 3 {
 				return fmt.Errorf("%s has %w", room, errNoSpecialists)
 			}

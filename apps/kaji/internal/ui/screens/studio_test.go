@@ -27,6 +27,57 @@ func crewByRoom(t *testing.T, crews *[12]studio.Crew, room string) studio.Crew {
 	return studio.Crew{}
 }
 
+func TestSwarmOfficePreservesGroupSizes(t *testing.T) {
+	it := studioItem("many", "product", protocol.BotItemInProgress, "building", "", 0)
+	m := it.Studio
+	m.NativeSwarm = true
+	m.Hires = nil
+	for i := range 64 {
+		group := "Development"
+		if i >= 39 {
+			group = "Art"
+		}
+		if i >= 60 {
+			group = "QA"
+		}
+		if i >= 63 {
+			group = "Release"
+		}
+		m.Hires = append(m.Hires, protocol.StudioHire{Group: group, Name: group})
+		status := "queued"
+		if i < 8 {
+			status = "running"
+		}
+		m.Tasks = append(m.Tasks, protocol.StudioTask{Status: status})
+	}
+	seen := map[int]bool{}
+	running := 0
+	for _, wing := range swarmWings(m) {
+		crews := wingCrews(it, wing, roomTitle)
+		occupied := map[int]bool{}
+		for _, pod := range wing {
+			c := crews[pod.room]
+			if occupied[pod.room] || len(pod.people) > studio.WingCapacity(c.Room) || c.Headcount() != len(pod.people) {
+				t.Fatal(pod)
+			}
+			occupied[pod.room] = true
+			if pod.total != map[string]int{"Development": 39, "Art": 21, "QA": 3, "Release": 1}[pod.group] {
+				t.Fatal(pod)
+			}
+			for seat, i := range pod.people {
+				if seen[i] || c.Working[seat] != (i < 8) {
+					t.Fatal(i)
+				}
+				seen[i] = true
+			}
+			running += pod.running
+		}
+	}
+	if len(seen) != 64 || running != 8 {
+		t.Fatal(len(seen), running)
+	}
+}
+
 func TestStudioCrews(t *testing.T) {
 	if len(rooms) != 12 {
 		t.Fatalf("Floor.Crews holds 12 rooms, the studio has %d", len(rooms))

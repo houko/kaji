@@ -31,6 +31,122 @@ func signBotWebhook(secret string, payload []byte) string {
 	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
 }
 
+type scaledSwarmProvider struct {
+	shipScriptProvider
+	started chan string
+	resume  chan struct{}
+	drain   chan struct{}
+}
+
+func (p *scaledSwarmProvider) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	text := "done"
+	switch {
+	case strings.HasPrefix(req.Prompt, "[Studio plan "):
+		var members []map[string]string
+		for i := range protocol.MaxSwarmMembers {
+			group := "Client"
+			if i >= 41 {
+				group = "QA"
+			}
+			members = append(members, map[string]string{"role": "Worker", "task": fmt.Sprintf("Test %d", i), "group": group})
+		}
+		encoded, err := json.Marshal(members)
+		if err != nil {
+			return providers.TurnResult{}, err
+		}
+		text = string(encoded)
+	case strings.HasPrefix(req.Prompt, "[Studio work "):
+		if !strings.Contains(req.Prompt, "Independently review") {
+			p.started <- req.Cwd
+			select {
+			case <-ctx.Done():
+				return providers.TurnResult{}, ctx.Err()
+			case <-p.resume:
+			case <-p.drain:
+			}
+		}
+	case strings.HasPrefix(req.Prompt, "[Studio review]"):
+	default:
+		return providers.TurnResult{}, fmt.Errorf("unexpected turn")
+	}
+	sink.OnAssistantDelta(text)
+	return providers.TurnResult{LastText: text}, nil
+}
+
+func TestNativeSwarmScale(t *testing.T) {
+	p := &scaledSwarmProvider{started: make(chan string, 128), resume: make(chan struct{}, 1), drain: make(chan struct{})}
+	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{p}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	var once sync.Once
+	drain := func() { once.Do(func() { close(p.drain) }) }
+	defer drain()
+	b, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Lead", Provider: p.ID(), Model: "script", PermissionMode: protocol.BotPermAsk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	order := protocol.StudioOrder{BotID: b.ID, Room: "product", Seats: 64, Parallelism: 8, NativeSwarm: true, Brief: "Scale"}
+	for _, bad := range []protocol.StudioOrder{
+		{BotID: b.ID, Room: "product", Seats: 4, Brief: "ordinary"},
+		{BotID: b.ID, Room: "product", NativeSwarm: true, Seats: 65, Brief: "large"},
+		{BotID: b.ID, Room: "product", NativeSwarm: true, Seats: 4, Parallelism: 5, Brief: "limit"},
+	} {
+		if _, err := cl.StudioOrder(ctx, bad); err == nil {
+			t.Fatal("invalid order accepted")
+		}
+	}
+	it, err := cl.StudioOrder(ctx, order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := func() protocol.BotItem {
+		items, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{BotID: b.ID})
+		if err != nil || len(items) != 1 || items[0].ID != it.ID {
+			t.Fatal(err)
+		}
+		if items[0].Studio.Phase == "stopped" {
+			t.Fatal(items[0].WaitReason)
+		}
+		return items[0]
+	}
+	waitFor(t, 20*time.Second, "eight concurrent members", func() bool { snapshot(); return len(p.started) >= 8 })
+	p.resume <- struct{}{}
+	waitFor(t, 20*time.Second, "one replacement", func() bool { return len(p.started) >= 9 })
+	running := 0
+	for _, task := range snapshot().Studio.Tasks {
+		if task.Status == "running" {
+			running++
+		}
+	}
+	if running != 8 || len(p.started) != 9 {
+		t.Fatalf("running %d, started %d", running, len(p.started))
+	}
+	drain()
+	waitFor(t, 70*time.Second, "all members reviewed", func() bool { return snapshot().Studio.Phase == "review" })
+	m := snapshot().Studio
+	ids := map[string]bool{}
+	dirs := map[string]bool{}
+	if len(m.Tasks) != 64 || len(p.started) != 64 || m.Hires[40].Group != "Client" || m.Hires[41].Group != "QA" {
+		t.Fatal("incorrect roster")
+	}
+	for _, task := range m.Tasks {
+		dir := <-p.started
+		if ids[task.EmployeeID] || dirs[dir] || task.AgentID == "" || task.PeerReview == "" || task.Status != "integrated" {
+			t.Fatal(task)
+		}
+		ids[task.EmployeeID], dirs[dir] = true, true
+	}
+}
+
 type nativeSwarmProvider struct {
 	shipScriptProvider
 	started   chan string

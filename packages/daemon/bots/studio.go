@@ -106,6 +106,7 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 			req.Room, req.ProjectID, req.Delivery, req.Seats = m.Room, m.ProjectID, m.Delivery, m.Seats
 			req.Brief, req.Criteria = it.Title, m.Criteria
 			req.Check = m.Check
+			req.Parallelism = m.Parallelism
 			req.Upper, req.Swarm, req.NativeSwarm = m.Upper, m.Swarm, m.NativeSwarm
 		}
 		if it.Studio.ProjectID != req.ProjectID {
@@ -115,7 +116,18 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 	if req.Delivery && (req.Room != "product" || req.Seats != 3) {
 		return empty, errors.New("delivery requires product and three specialist seats")
 	}
-	if studios[req.Room] == "" || req.Brief == "" || req.Seats < 1 || req.Seats > 3 {
+	if req.NativeSwarm {
+		if req.Seats < 2 || req.Seats > protocol.MaxSwarmMembers || req.Swarm || req.Delivery {
+			return empty, fmt.Errorf("native swarm requires 2–%d members and a single dispatch mode", protocol.MaxSwarmMembers)
+		}
+		if req.Parallelism == 0 {
+			req.Parallelism = min(req.Seats, protocol.DefaultSwarmParallel)
+		}
+		if req.Parallelism < 1 || req.Parallelism > req.Seats {
+			return empty, errors.New("invalid swarm parallelism")
+		}
+	}
+	if studios[req.Room] == "" || req.Brief == "" || req.Seats < 1 || (!req.NativeSwarm && req.Seats > 3) {
 		return empty, errors.New("expected a studio, a brief and 1–3 seats")
 	}
 	b, err := s.GetBot(req.BotID)
@@ -125,13 +137,10 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 	if b.Paused {
 		return empty, errors.New("resume the bot before assigning work")
 	}
-	if req.NativeSwarm && (req.Swarm || req.Delivery || req.Seats < 2) {
-		return empty, errors.New("native swarm requires 2–3 specialists and a single dispatch mode")
-	}
 	if req.Swarm && (b.Provider != "antigravity" || req.Delivery || req.Seats != 1) {
 		return empty, errors.New("AGY swarm requires a single Antigravity coordinator without cross-team delivery")
 	}
-	mission := &protocol.StudioMission{NativeSwarm: req.NativeSwarm, Swarm: req.Swarm, Upper: req.Upper, Delivery: req.Delivery, Room: req.Room, ProjectID: req.ProjectID, Previous: req.ContinueFrom, Criteria: req.Criteria, Feedback: req.Feedback, Lead: b.Name, Provider: b.Provider, Model: b.Model, Seats: req.Seats, Phase: "planning", Check: strings.TrimSpace(req.Check)}
+	mission := &protocol.StudioMission{NativeSwarm: req.NativeSwarm, Parallelism: req.Parallelism, Swarm: req.Swarm, Upper: req.Upper, Delivery: req.Delivery, Room: req.Room, ProjectID: req.ProjectID, Previous: req.ContinueFrom, Criteria: req.Criteria, Feedback: req.Feedback, Lead: b.Name, Provider: b.Provider, Model: b.Model, Seats: req.Seats, Phase: "planning", Check: strings.TrimSpace(req.Check)}
 	if err := validateCheck(mission); err != nil {
 		return empty, err
 	}
@@ -423,7 +432,7 @@ func studioCharge(before, after protocol.AgentSnapshot) float64 {
 
 func studioPlan(text string, seats int) ([]protocol.StudioHire, error) {
 	start, end := strings.Index(text, "["), strings.LastIndex(text, "]")
-	var plan []struct{ Role, Task string }
+	var plan []struct{ Role, Task, Group string }
 	if start < 0 || end <= start || json.Unmarshal([]byte(text[start:end+1]), &plan) != nil || len(plan) == 0 || len(plan) > seats {
 		return nil, errors.New("lead did not return a hiring plan within the seat limit")
 	}
@@ -433,7 +442,11 @@ func studioPlan(text string, seats int) ([]protocol.StudioHire, error) {
 		if role == "" || task == "" || len([]rune(role)) > 64 {
 			return nil, errors.New("invalid job description")
 		}
-		hires = append(hires, protocol.StudioHire{Role: role, Task: task})
+		group := strings.Join(strings.Fields(p.Group), " ")
+		if len([]rune(group)) > 32 {
+			return nil, errors.New("group name too long")
+		}
+		hires = append(hires, protocol.StudioHire{Role: role, Task: task, Group: group})
 	}
 	return hires, nil
 }
