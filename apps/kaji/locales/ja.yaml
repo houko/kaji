@@ -1446,6 +1446,46 @@ studioResumeShift:
   message: "席に戻る"
 studioOffDuty:
   message: "勤務外"
+studioCriteria:
+  message: "受け入れ条件"
+studioCriteriaHint:
+  message: "完了と判断する条件を入力"
+studioReturn:
+  message: "修正を依頼"
+studioReturned:
+  message: "差し戻し済み"
+studioFeedback:
+  message: "修正内容"
+studioFeedbackHint:
+  message: "変更点と期待する結果を入力"
+studioResubmit:
+  message: "元のチームに再依頼"
+studioPrevious:
+  message: "前回の納品"
+studioOperations:
+  message: "業務状況"
+studioNewTask:
+  message: "業務を依頼"
+studioTodayDone:
+  message: "本日検収済み"
+studioAwaiting:
+  message: "検収待ち"
+studioActiveStage:
+  message: "現在の工程"
+studioSelectLead:
+  message: "このプロジェクトの担当者を選択"
+studioAllWork:
+  message: "すべての業務"
+studioPracticeTag:
+  message: "デモ"
+studioOpenFiles:
+  message: "成果物"
+studioFullReport:
+  message: "報告を展開"
+studioLess:
+  message: "折りたたむ"
+studioInFlight:
+  message: "進行中"
 studioOffice:
   message: "会社概要"
 studioMap:

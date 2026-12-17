@@ -7,10 +7,15 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm/kaji/packages/daemon/providers"
 	"github.com/yldm/kaji/packages/daemon/server"
@@ -28,6 +33,12 @@ func (p deliveryProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsho
 	return s
 }
 func (deliveryProvider) RunTurn(ctx context.Context, r providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	if strings.Contains(r.Prompt, "CEO: 制作日历首页") && !strings.Contains(r.Prompt, "首页标题与设计稿一致") {
+		return providers.TurnResult{}, errors.New("product acceptance criteria lost")
+	}
+	if strings.Contains(r.Prompt, "CEO revision:") && (!strings.Contains(r.Prompt, "标题后补上月份，保留原有名称") || !strings.Contains(r.Prompt, "已核对 index.html，首页标题与设计稿一致。")) {
+		return providers.TurnResult{}, errors.New("revision lost feedback or prior report")
+	}
 	var text string
 	switch {
 	case strings.HasPrefix(r.Prompt, "[Studio work product]"):
@@ -50,13 +61,24 @@ func (deliveryProvider) RunTurn(ctx context.Context, r providers.TurnRequest, si
 		if err != nil {
 			return providers.TurnResult{}, err
 		}
+		if strings.Contains(r.Prompt, "CEO revision: 标题后补上月份，保留原有名称") {
+			old, err := os.ReadFile(filepath.Join(r.Cwd, "index.html"))
+			if err != nil || string(old) != "<h1>Tiny Calendar</h1>" {
+				return providers.TurnResult{}, errors.New("prior version unavailable for revision")
+			}
+			data = append(data, " / December"...)
+		}
 		if err := os.WriteFile(filepath.Join(r.Cwd, "index.html"), []byte("<h1>"+string(data)+"</h1>"), 0644); err != nil {
 			return providers.TurnResult{}, err
 		}
 		text = "Built index.html"
 	case strings.HasPrefix(r.Prompt, "[Studio work launch]") && strings.Contains(r.Prompt, "Built index.html"):
 		data, err := os.ReadFile(filepath.Join(r.Cwd, "index.html"))
-		if err != nil || string(data) != "<h1>Tiny Calendar</h1>" {
+		expected := "<h1>Tiny Calendar</h1>"
+		if strings.Contains(r.Prompt, "CEO revision: 标题后补上月份，保留原有名称") {
+			expected = "<h1>Tiny Calendar / December</h1>"
+		}
+		if err != nil || string(data) != expected {
 			return providers.TurnResult{}, errors.New("missing implementation")
 		}
 		text = "Inspected heading"
@@ -78,12 +100,108 @@ func (deliveryProvider) RunTurn(ctx context.Context, r providers.TurnRequest, si
 		}
 		text = "Inspected heading"
 	case strings.Contains(r.Prompt, "[Studio review]") && strings.Contains(r.Prompt, "Inspected heading"):
-		text = "Verified Tiny Calendar"
+		text = "已核对 index.html，首页标题与设计稿一致。"
+		if strings.Contains(r.Prompt, "CEO revision: 标题后补上月份，保留原有名称") {
+			text = "已更新 index.html。复查通过，标题保留 Tiny Calendar，月份显示为 December。"
+		}
 	default:
 		return providers.TurnResult{}, errors.New("unexpected turn")
 	}
 	sink.OnAssistantDelta(text)
 	return providers.TurnResult{LastText: text}, nil
+}
+
+func StudioProject(t *testing.T) {
+	provider := deliveryProvider{providers.NewMockProvider()}
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{provider}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	cl := fixture.DialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 160*time.Second)
+	defer cancel()
+	b, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Ada", Provider: provider.ID()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "Calendar")
+	if err := os.Mkdir(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	fixture.RunGitT(t, dir, "init", "-b", "main")
+	fixture.RunGitT(t, dir, "commit", "--allow-empty", "-m", "initial")
+
+	opts := []nsgotest.Option{nsgotest.Size(1440, 960), fixture.FocusingViews(), fixture.EnglishStorage(map[string]string{"kaji.language": `{"version":0,"value":"zh-Hans"}`})}
+	if fixture.Headless() {
+		opts = append(opts, nsgotest.NoGPU())
+	}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+	}, opts...)
+	app.WaitFor("id:nav-studio", 8*time.Second)
+	app.Press("id:nav-studio")
+	app.WaitFor("id:studio-company", 5*time.Second)
+	app.Press("id:studio-company")
+	app.Press("id:studio-new-work")
+	app.Press("id:studio-project")
+	app.Press("id:studio-add-project")
+	app.Type("id:studio-project-path", dir)
+	app.Press("id:studio-link-project")
+	app.WaitForGone("id:studio-project-path", 8*time.Second)
+	projects, err := cl.ListProjects(ctx)
+	if err != nil || len(projects) != 1 {
+		t.Fatal("project registration failed", projects, err)
+	}
+	p := projects[0]
+	app.Type("id:studio-brief", "制作日历首页")
+	app.Type("id:studio-criteria", "首页标题与设计稿一致")
+	if app.Enabled("id:studio-deliver") {
+		t.Fatal("a demo lead can submit real project work")
+	}
+	app.Press("id:studio-lead")
+	app.Press("id:studio-bot-" + b.ID)
+	app.Press("id:studio-project")
+	app.Press("id:studio-project-" + p.ID)
+	app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:studio-deliver") })
+	app.Screenshot("project/dispatch")
+	waitForReview := func() {
+		t.Helper()
+		for i := range 8 {
+			app.WaitFor("id:studio-step-"+strconv.Itoa(i), 20*time.Second)
+		}
+		app.WaitFor("id:studio-accept", 22*time.Second)
+	}
+	app.Press("id:studio-deliver")
+	waitForReview()
+	app.Press("id:studio-company")
+	app.WaitFor("id:studio-inbox >> text:/制作日历首页/", 5*time.Second)
+	app.Screenshot("project/operations")
+	app.Press("id:studio-decisions")
+	items, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{})
+	if err != nil || len(items) != 1 || items[0].BotID != b.ID || items[0].Studio.ProjectID != p.ID {
+		t.Fatal(items, err)
+	}
+	app.Press("id:studio-pending-" + items[0].ID)
+	app.WaitFor("id:studio-files", 5*time.Second)
+	app.Press("id:studio-return")
+	app.Type("id:studio-feedback", "标题后补上月份，保留原有名称")
+	app.Press("id:studio-resubmit")
+	app.WaitFor("id:studio-previous", 20*time.Second)
+	waitForReview()
+	app.Screenshot("project/result")
+	app.Press("id:studio-accept")
+	app.WaitForGone("id:studio-accept", 5*time.Second)
+	a, err := cl.GetAgent(ctx, items[0].AgentID)
+	if err != nil || a.Cwd == dir {
+		t.Fatal("not in a separate worktree", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(a.Cwd, "index.html")); err != nil || string(data) != "<h1>Tiny Calendar / December</h1>" {
+		t.Fatal("missing revised product", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "index.html")); !os.IsNotExist(err) {
+		t.Fatal("changed original checkout")
+	}
 }
 
 func StudioDelivery(t *testing.T) {
@@ -123,7 +241,7 @@ func StudioDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := wait(item.ID)
-	if result.Summary != "Verified Tiny Calendar" {
+	if result.Summary != "已核对 index.html，首页标题与设计稿一致。" {
 		t.Fatalf("handoff failed: %+v", result)
 	}
 	lead, err := cl.GetAgent(ctx, item.AgentID)
@@ -169,7 +287,7 @@ func StudioDelivery(t *testing.T) {
 	if err != nil || other.WorkspaceID == item.WorkspaceID {
 		t.Fatal("independent commission blocked", err)
 	}
-	if done := wait(other.ID); done.Summary != "Verified Tiny Calendar" {
+	if done := wait(other.ID); done.Summary != "已核对 index.html，首页标题与设计稿一致。" {
 		t.Fatal("independent team did not finish during the first assignment", done)
 	}
 	if a, err := cl.GetAgent(ctx, item.AgentID); err != nil || a.Status != protocol.AgentStatusRunning {
@@ -185,13 +303,13 @@ func StudioDelivery(t *testing.T) {
 	if err != nil || employee.ID == "" || employee.Seat != 1 {
 		t.Fatal("hire", employee, err)
 	}
-	item, err = cl.StudioOrder(ctx, protocol.StudioOrder{BotID: b.ID, Room: "product", Seats: 3, Brief: "Calendar workflow", Delivery: true})
+	item, err = cl.StudioOrder(ctx, protocol.StudioOrder{BotID: b.ID, Room: "product", Seats: 3, Brief: "制作日历首页", Criteria: "首页标题与设计稿一致", Delivery: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	delivered := wait(item.ID)
 	m := delivered.Studio
-	if m == nil || m.Phase != "review" || delivered.Summary != "Verified Tiny Calendar" || len(m.Steps) != 8 || len(m.Hires) != 3 || m.Hires[0].EmployeeID != employee.ID {
+	if m == nil || m.Phase != "review" || delivered.Summary != "已核对 index.html，首页标题与设计稿一致。" || len(m.Steps) != 8 || len(m.Hires) != 3 || m.Hires[0].EmployeeID != employee.ID {
 		t.Fatalf("workflow failed: %+v %s", m, delivered.WaitReason)
 	}
 	for i, room := range []string{"product", "meeting", "meeting", "meeting", "meeting", "design", "engineering", "launch"} {
@@ -204,6 +322,48 @@ func StudioDelivery(t *testing.T) {
 		if h.AgentID != m.Steps[i+1].AgentID || h.AgentID != m.Steps[i+5].AgentID {
 			t.Fatalf("participant changed after meeting: %+v", h)
 		}
+	}
+	revision := protocol.StudioOrder{ContinueFrom: delivered.ID, Feedback: "标题后补上月份，保留原有名称", BotID: b.ID}
+	wrong := revision
+	wrong.BotID = second.ID
+	if _, err := cl.StudioOrder(ctx, wrong); err == nil {
+		t.Fatal("a different manager could take over a revision")
+	}
+	next, err := cl.StudioOrder(ctx, revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := wait(next.ID)
+	if done.ID == delivered.ID || done.WorkspaceID != delivered.WorkspaceID || done.Summary != "已更新 index.html。复查通过，标题保留 Tiny Calendar，月份显示为 December。" || done.Studio.Previous != delivered.ID || done.Studio.Criteria != m.Criteria || !done.Studio.Delivery || len(done.Studio.Steps) != 8 {
+		t.Fatalf("bad revision: %+v %s", done.Studio, done.WaitReason)
+	}
+	if _, err = cl.StudioOrder(ctx, revision); err == nil {
+		t.Fatal("accepted a duplicate revision")
+	}
+	delivered.Status = protocol.BotItemClosed
+	if _, err = cl.UpsertBotItem(ctx, delivered); err == nil {
+		t.Fatal("stale reviewer accepted a returned delivery")
+	}
+	done.Status = protocol.BotItemClosed
+	if _, err = cl.UpsertBotItem(ctx, done); err != nil {
+		t.Fatal(err)
+	}
+	revision.ContinueFrom = done.ID
+	if _, err = cl.StudioOrder(ctx, revision); err == nil {
+		t.Fatal("changed a signed-off delivery")
+	}
+	all, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, it := range all {
+		if it.ID == delivered.ID {
+			found = it.Status == protocol.BotItemClosed && it.Studio.Phase == "returned" && it.Summary == delivered.Summary
+		}
+	}
+	if !found {
+		t.Fatal("original delivery missing from history")
 	}
 	employee.Room = "marketing"
 	employee.Seat = 0

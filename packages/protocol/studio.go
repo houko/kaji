@@ -25,6 +25,8 @@ type StudioOrder struct {
 	ContinueFrom string `json:"continueFrom,omitempty"`
 	Room         string `json:"room"`
 	Brief        string `json:"brief"`
+	Criteria     string `json:"criteria,omitempty"`
+	Feedback     string `json:"feedback,omitempty"`
 	Seats        int    `json:"seats"`
 }
 
@@ -135,6 +137,8 @@ type StudioMission struct {
 	Room      string         `json:"room"`
 	ProjectID string         `json:"projectId,omitempty"`
 	Previous  string         `json:"previous,omitempty"`
+	Criteria  string         `json:"criteria,omitempty"`
+	Feedback  string         `json:"feedback,omitempty"`
 	Seats     int            `json:"seats"`
 	Lead      string         `json:"lead"`
 	Provider  string         `json:"provider"`

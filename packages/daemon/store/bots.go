@@ -203,6 +203,42 @@ func (s *Store) DeleteBot(id string) error {
 func (s *Store) SaveBotItem(item protocol.BotItem) (protocol.BotItem, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.saveBotItem(item, nil)
+}
+
+// SaveStudioRevision replaces a pending review and opens its successor in one transaction. A concurrent decision invalidates the observed version.
+func (s *Store) SaveStudioRevision(prior, next protocol.BotItem) (protocol.BotItem, protocol.BotItem, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return prior, next, err
+	}
+	defer tx.Rollback()
+	var stamp int64
+	if err := tx.QueryRow("SELECT updated_at FROM bot_items WHERE id=? AND status=?", prior.ID, protocol.BotItemNeedsYou).Scan(&stamp); err != nil {
+		return prior, next, err
+	}
+	if stamp != prior.UpdatedAt.UnixNano() || prior.Studio == nil || prior.Studio.Phase != "review" {
+		return prior, next, errors.New("the delivery changed during review")
+	}
+	m := *prior.Studio
+	m.Phase = "returned"
+	prior.Studio, prior.Status = &m, protocol.BotItemClosed
+	if prior, err = s.saveBotItem(prior, tx); err != nil {
+		return prior, next, err
+	}
+	if next, err = s.saveBotItem(next, tx); err != nil {
+		return prior, next, err
+	}
+	return prior, next, tx.Commit()
+}
+
+func (s *Store) saveBotItem(item protocol.BotItem, tx *sql.Tx) (protocol.BotItem, error) {
+	query, exec := s.db.QueryRow, s.db.Exec
+	if tx != nil {
+		query, exec = tx.QueryRow, tx.Exec
+	}
 	now := time.Now().UTC()
 	if item.CreatedAt.IsZero() {
 		item.CreatedAt = now
@@ -210,14 +246,16 @@ func (s *Store) SaveBotItem(item protocol.BotItem) (protocol.BotItem, error) {
 	item.UpdatedAt = now
 	if item.Number <= 0 {
 		var maxNum int
-		_ = s.db.QueryRow(`SELECT COALESCE(MAX(number), 0) FROM bot_items WHERE bot_id = ?`, item.BotID).Scan(&maxNum)
+		if err := query(`SELECT COALESCE(MAX(number), 0) FROM bot_items WHERE bot_id = ?`, item.BotID).Scan(&maxNum); err != nil {
+			return item, err
+		}
 		item.Number = maxNum + 1
 	}
 	raw, err := json.Marshal(item)
 	if err != nil {
 		return item, err
 	}
-	_, err = s.db.Exec(
+	_, err = exec(
 		`INSERT INTO bot_items(id, bot_id, group_id, number, status, data, updated_at) VALUES(?,?,?,?,?,?,?)
 		 ON CONFLICT(id) DO UPDATE SET bot_id=excluded.bot_id, group_id=excluded.group_id, number=excluded.number, status=excluded.status, data=excluded.data, updated_at=excluded.updated_at`,
 		item.ID, item.BotID, item.GroupID, item.Number, string(item.Status), string(raw), now.UnixNano(),

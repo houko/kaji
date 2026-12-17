@@ -923,6 +923,23 @@ func (s *Service) ListItems(req protocol.BotItemListRequest) ([]protocol.BotItem
 }
 
 func (s *Service) UpsertItem(item protocol.BotItem) (protocol.BotItem, error) {
+	// Serialize sign-off with revision requests from other clients. Only the decision comes from the client, never its cached copy of the report.
+	if item.Studio != nil && item.Status == protocol.BotItemClosed {
+		s.studioMu.Lock()
+		defer s.studioMu.Unlock()
+		current, ok, err := s.deps.Store.GetBotItem(item.ID)
+		if err != nil {
+			return protocol.BotItem{}, err
+		}
+		if !ok || current.Studio == nil || current.BotID != item.BotID || current.Studio.Phase == "returned" || current.Studio.Phase != item.Studio.Phase || !current.UpdatedAt.Equal(item.UpdatedAt) {
+			return protocol.BotItem{}, errors.New("delivery changed, refresh before signing off")
+		}
+		if current.Studio.Phase == "review" && current.Status != protocol.BotItemNeedsYou {
+			return protocol.BotItem{}, errors.New("delivery changed, refresh before signing off")
+		}
+		item = current
+		item.Status = protocol.BotItemClosed
+	}
 	b, err := s.GetBot(item.BotID)
 	if err != nil {
 		return protocol.BotItem{}, err

@@ -209,11 +209,27 @@ func StudioCompany(t *testing.T) {
 	app.Press("id:studio-map")
 	app.Press("id:studio-room-product")
 	app.Type("id:studio-brief", "Plan and build a calendar")
+	app.Type("id:studio-criteria", "Show the selected month and highlight today")
 	app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:studio-deliver") })
 	app.Press("id:studio-deliver")
 	app.WaitFor("id:studio-step-7", 35*time.Second)
 	app.WaitFor("id:studio-accept", 20*time.Second)
 	app.Screenshot("company/review")
+	app.Press("id:studio-return")
+	app.WaitFor("id:studio-feedback", 5*time.Second)
+	if app.Enabled("id:studio-resubmit") {
+		t.Fatal("empty feedback can be sent")
+	}
+	app.Type("id:studio-feedback", "Highlight today with a blue circle")
+	app.Screenshot("company/feedback")
+	app.Press("id:studio-resubmit")
+	app.WaitFor("id:studio-previous", 10*time.Second)
+	app.WaitFor("id:studio-accept", 30*time.Second)
+	app.Screenshot("company/revised")
+	reviews, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{})
+	if err != nil || len(reviews) != 1 || reviews[0].Studio.Feedback != "Highlight today with a blue circle" || reviews[0].Studio.Criteria != "Show the selected month and highlight today" {
+		t.Fatalf("invalid revision: %v %v", reviews, err)
+	}
 	app.Press("id:studio-accept")
 	app.WaitForGone("id:studio-accept", 5*time.Second)
 	app.WaitFor("id:studio-trophy", 5*time.Second)
@@ -221,6 +237,14 @@ func StudioCompany(t *testing.T) {
 	app.Press("id:studio-finish")
 	app.Press("id:studio-furniture")
 	app.Screenshot("company/management")
+	app.Press("id:studio-today")
+	app.WaitFor("id:studio-item-"+reviews[0].ID, 5*time.Second)
+	app.Press("id:studio-item-" + reviews[0].ID)
+	app.Press("id:studio-previous")
+	if app.Exists("id:studio-accept") || app.Exists("id:studio-return") {
+		t.Fatal("returned delivery still actionable")
+	}
+	app.Press("id:studio-company")
 	app.Press("id:studio-people")
 	app.WaitFor(person, 4*time.Second)
 	app.Press(person)

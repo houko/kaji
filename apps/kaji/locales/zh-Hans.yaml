@@ -1446,6 +1446,46 @@ studioResumeShift:
   message: "返回工位"
 studioOffDuty:
   message: "已下班"
+studioCriteria:
+  message: "验收标准"
+studioCriteriaHint:
+  message: "怎样判断任务完成？"
+studioReturn:
+  message: "退回修改"
+studioReturned:
+  message: "已退回"
+studioFeedback:
+  message: "修改意见"
+studioFeedbackHint:
+  message: "写明哪里不符合预期和期望结果"
+studioResubmit:
+  message: "交回原团队"
+studioPrevious:
+  message: "上次交付"
+studioOperations:
+  message: "工作概况"
+studioNewTask:
+  message: "派发任务"
+studioTodayDone:
+  message: "今日验收"
+studioAwaiting:
+  message: "待验收"
+studioActiveStage:
+  message: "当前环节"
+studioSelectLead:
+  message: "为这个项目选择一名真实负责人"
+studioAllWork:
+  message: "全部任务"
+studioPracticeTag:
+  message: "演示"
+studioOpenFiles:
+  message: "交付文件"
+studioFullReport:
+  message: "展开报告"
+studioLess:
+  message: "收起"
+studioInFlight:
+  message: "执行中"
 studioOffice:
   message: "公司总览"
 studioMap:

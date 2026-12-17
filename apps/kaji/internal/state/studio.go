@@ -91,8 +91,37 @@ func (s *StudioState) Items() []protocol.BotItem {
 	return s.app.Bots.StudioItems.Get()
 }
 
-// Dispatch creates a starter bot only when the player explicitly commissions
-// that candidate. Existing employees always use their own provider settings.
+// LinkProject registers the selected folder without leaving the office or starting a team.
+func (s *StudioState) LinkProject(path string, done func(string)) {
+	cl := s.app.Client()
+	if cl == nil {
+		s.app.NotifyError(locales.DaemonNotConnected(s.cx))
+		return
+	}
+	if s.Busy.GetUntracked() || path == "" {
+		return
+	}
+	s.Busy.Set(true)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		p, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: path})
+		s.cx.Post(func() {
+			s.Busy.Set(false)
+			if cl != s.app.Client() {
+				return
+			}
+			if err != nil {
+				s.app.NotifyError(err.Error())
+				return
+			}
+			s.app.upsertProject(p)
+			done(p.ID)
+		})
+	}()
+}
+
+// Dispatch creates a starter bot only when the player explicitly commissions that candidate. Existing employees always use their own provider settings.
 func (s *StudioState) Dispatch(order protocol.StudioOrder, starter protocol.BotCreateRequest, done func(protocol.BotItem)) {
 	cl := s.app.Client()
 	if cl == nil {

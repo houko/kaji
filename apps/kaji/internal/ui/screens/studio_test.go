@@ -196,6 +196,23 @@ func TestOfficeRetainsStaffAndEscalatesFailures(t *testing.T) {
 	}
 }
 
+func TestStudioReviewDay(t *testing.T) {
+	now := time.Date(2026, 12, 16, 0, 30, 0, 0, time.FixedZone("JST", 9*3600))
+	signed := studioItem("accepted", "product", protocol.BotItemClosed, "review", "", 3)
+	signed.UpdatedAt = now.UTC()
+	old := studioItem("earlier", "design", protocol.BotItemClosed, "review", "", 1)
+	old.UpdatedAt = now.UTC().Add(-time.Hour)
+	returned := studioItem("revision", "engineering", protocol.BotItemClosed, "returned", "", 2)
+	returned.UpdatedAt = now.UTC()
+	list := []protocol.BotItem{signed, old, returned}
+	if got := summarizeOffice(list, nil, now); got.today != 1 || got.decisions != 0 || got.running != 0 {
+		t.Fatalf("wrong sign-off count: %+v", got)
+	}
+	if got := acceptedStages(officeMilestones(list, "ws")); got != 2 {
+		t.Fatalf("returned work counted toward acceptance: %d", got)
+	}
+}
+
 func TestOfficeScopeAndInbox(t *testing.T) {
 	a := studioItem("a", "design", protocol.BotItemNeedsYou, "stopped", "", 1)
 	b := studioItem("b", "design", protocol.BotItemClosed, "review", "", 2)
