@@ -117,7 +117,7 @@ func TestAllocateStaff(t *testing.T) {
 	if crews[slots[0].crew].Room != "lounge" {
 		t.Fatalf("a room that needs the CEO comes first, not %s", crews[slots[0].crew].Room)
 	}
-	// Every zoom step, the 53 m overview included, draws everyone on a full floor outside the current room: ten rooms of four plus the receptionist.
+	// Every zoom level, including the full overview, draws everyone on a full floor outside the current room: ten rooms of four plus the receptionist.
 	if staffLimit > len(staffModels)*staffPerModel {
 		t.Fatal("the staff limit exceeds the pool")
 	}

@@ -165,8 +165,8 @@ func TestOfficePinch(t *testing.T) {
 	check(core.GestureCancelled, .25, 20)
 	check(core.GestureChanged, .3, 20)
 	check(core.GestureBegan, 1, 20)
-	check(core.GestureChanged, .1, 53)
-	check(core.GestureChanged, .2, 26.5)
+	check(core.GestureChanged, .1, zoomFar)
+	check(core.GestureChanged, .2, zoomFar/2)
 	check(core.GestureChanged, 2, 9)
 	check(core.GestureEnded, 0, 9)
 	for _, f := range []Floor{{Office: true, FirstPerson: true}, {Office: true, Menu: true}, {Office: true, Lift: 1}, {}} {
@@ -183,7 +183,7 @@ func TestOfficeContinuousFraming(t *testing.T) {
 	w.player = vec{X: 18, Z: 12}
 	for _, aspect := range []float32{.9, 1.6, 2} {
 		var last vec
-		for i := 900; i <= 5300; i++ {
+		for i := 900; i <= zoomFar*100; i++ {
 			w.planner().zoom = float32(i) / 100
 			w.snapCamera()
 			eye := w.camera(aspect).Pos
@@ -209,7 +209,7 @@ func TestOfficeZoomAndTilt(t *testing.T) {
 	}
 	w.keys.Release("zoomout")
 	heldDistance := w.zoomDistance()
-	if tap <= 18 || tap >= 20 || heldDistance <= tap || heldDistance >= 53 {
+	if tap <= 18 || tap >= 20 || heldDistance <= tap || heldDistance >= zoomFar {
 		t.Fatalf("tap %.3f, held %.3f", tap, heldDistance)
 	}
 	w.scroll(wheelNotch / 8)
@@ -243,7 +243,7 @@ func TestOfficeZoomAndTilt(t *testing.T) {
 		t.Fatal("near zoom limit")
 	}
 	w.scroll(-100 * wheelNotch)
-	if w.zoomDistance() != 53 {
+	if w.zoomDistance() != zoomFar {
 		t.Fatal("far zoom limit")
 	}
 	w.planner().zoom = 18
@@ -417,15 +417,15 @@ func TestTerraceClick(t *testing.T) {
 func TestTerraceAccess(t *testing.T) {
 	lounge, _ := layoutRoom("lounge")
 	entrance := lounge.at(lounge.Doorway)
-	outside := entrance.Add(vec{Z: 2.6})
-	if blocked(outside) || !legClear(entrance, outside) {
+	outside := terraceCenter(layout.Terrace.Min[1] + 1.1)
+	if !onTerrace(outside) || blocked(outside) || !legClear(entrance, outside) {
 		t.Fatal("front door does not lead onto the terrace")
 	}
 	side := outside.Add(vec{X: 2})
 	if blocked(side) || !blocked(vec{X: side.X, Z: layout.Bounds.Max[1] + .2}) {
 		t.Fatal("side window must stay closed")
 	}
-	if got := slide(side, vec{Z: -2.6}); got.Z <= layout.Bounds.Max[1] {
+	if got := slide(side, vec{Z: entrance.Z - outside.Z}); got.Z <= layout.Bounds.Max[1] {
 		t.Fatal("walked through the window", got)
 	}
 	for _, d := range []vec{{X: 12}, {X: -12}, {Z: 12}} {

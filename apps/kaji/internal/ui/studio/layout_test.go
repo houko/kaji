@@ -46,7 +46,7 @@ func TestLayoutContract(t *testing.T) {
 			t.Fatalf("edge %v out of range", e)
 		}
 	}
-	if r, _ := layoutRoom("product"); r.at3(r.Sign).Sub(vec{X: -8.7, Y: .75, Z: -7.64}).Len() > 1e-4 {
+	if r, _ := layoutRoom("product"); r.at3(r.Sign).Sub(vec{X: -9.9, Y: .75, Z: -7.64}).Len() > 1e-4 {
 		t.Fatalf("product sign at %v", r.at3(r.Sign))
 	}
 }
@@ -117,8 +117,10 @@ func TestCorridorWidths(t *testing.T) {
 		lo, hi float32
 	}
 	// The east-west corridors run the floor's width, between the walkways along its east and west edges.
-	edge := g.Nodes[3][0] - 1.5
+	edge := g.Nodes[3][0] - 3
 	runs := []run{
+		{"window aisle", 1, g.Nodes[0][1], -edge, edge},
+		{"lift hall", 1, g.Nodes[12][1], -edge, edge},
 		{"north", 1, zs[0], -edge, edge},
 		{"south", 1, zs[1], -edge, edge},
 		{"west", 0, xs[0], core.Min[1], core.Max[1]},
@@ -141,7 +143,7 @@ func TestCorridorWidths(t *testing.T) {
 func TestOfficeAisleClearance(t *testing.T) {
 	for i, a := range layout.Rooms {
 		for axis, center := range a.Center {
-			if gap := layout.Bounds.Max[axis] + .3 - absf(center) - a.Half[axis]; gap < 3-.001 {
+			if gap := layout.Bounds.Max[axis] + .3 - absf(center) - a.Half[axis]; gap < 6-.001 {
 				t.Errorf("%s perimeter on axis %d: %.2f m", a.ID, axis, gap)
 			}
 		}
@@ -149,7 +151,7 @@ func TestOfficeAisleClearance(t *testing.T) {
 			if a.Center[1] != b.Center[1] || a.Center[1] == 0 {
 				continue
 			}
-			if gap := absf(a.Center[0]-b.Center[0]) - a.Half[0] - b.Half[0]; gap < 2.8-.001 {
+			if gap := absf(a.Center[0]-b.Center[0]) - a.Half[0] - b.Half[0]; gap < 4-.001 {
 				t.Errorf("%s to %s: %.2f m", a.ID, b.ID, gap)
 			}
 		}

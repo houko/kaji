@@ -251,7 +251,7 @@ func TestOfficeLayout(t *testing.T) {
 		t.Fatalf("walking into marketing did not select it: %s %v", w.room, arrived)
 	}
 	// The camera stays above the building at 55° across the zoom range and every turn of the view.
-	for _, distance := range []float32{9, 11, 18, 29.5, 41, 53} {
+	for _, distance := range []float32{9, 11, 18, 29.5, 41, 53, zoomFar} {
 		for tilt := float32(-math.Pi); tilt <= math.Pi; tilt += .1 {
 			w.planner().zoom, w.orbit = distance, tilt
 			w.snapCamera()

@@ -36,13 +36,13 @@ type officePlan struct {
 const (
 	zoomNear     = 9
 	zoomDefault  = 18
-	zoomFar      = 53
+	zoomFar      = 64
 	officePitch  = .96
 	officeFOV    = .62
 	officeSpin   = 1.6 // radians per second Q and E turn the view
 	playerRadius = .28
 	// overviewSide is how much further the overview steps back when the view looks along the floor's long axis (east or west) instead of across it, so the whole floor stays in frame.
-	overviewSide = 24
+	overviewSide = 30
 	seatedHead   = 1.18
 	standHead    = 1.61
 	wheelNotch   = 40 // points a wheel notch scrolls on macOS

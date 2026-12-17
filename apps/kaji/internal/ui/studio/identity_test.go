@@ -33,7 +33,7 @@ func TestOfficeIdenticalFacesInDialogue(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Keep the full floor in view while counting assigned instances across focus changes.
-	w.planner().zoom = 53
+	w.planner().zoom = zoomFar
 	overview := w.camera(1.6)
 	for _, closeup := range []float32{0, .5, 1, 0} {
 		for seat, look := range c.Looks {
@@ -99,7 +99,7 @@ func TestOfficeIdenticalFacesFullFloor(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := &world{office: true, built: scene, room: f.Room}
-	w.planner().zoom = 53
+	w.planner().zoom = zoomFar
 	for _, i := range []int{0, 10, 6} {
 		f.Room, f.Names = crews[i].Room, crews[i].Names
 		w.room = f.Room

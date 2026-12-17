@@ -730,7 +730,7 @@ func TestOfficeCutaway(t *testing.T) {
 // overviewReach is the furthest a corner of the floor is from the overview camera at any turn of the view.
 var overviewReach = func() float32 {
 	w := &world{office: true}
-	w.planner().zoom = 53
+	w.planner().zoom = zoomFar
 	b := layout.Bounds
 	var far float32
 	for o := float32(-math.Pi); o <= math.Pi; o += .05 {

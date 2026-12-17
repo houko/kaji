@@ -153,21 +153,21 @@ def _lobby_seats():
     return seats, obstacles
 
 
-# The floor plan: a service core in the middle with a corridor around it. The north row, along the windows, is five departments side by side; the west of the core is the boardroom, the east the data team; the south row, by the entrance, is two glass offices, reception, lounge and support. Every zone is 5 m deep and opens south, toward the camera; only its width varies. The corridors between the rows and the core are 5.2 m from zone edge to core wall and those beside it over 7 m, and an aisle of 2.8 m separates neighbouring zones in a row.
+# The floor plan: a service core in the middle with a corridor around it. The north row, along the windows, is five departments side by side; the west of the core is the boardroom, the east the data team; the south row, by the entrance, is two glass offices, reception, lounge and support. Every zone is 5 m deep and opens south, toward the camera; only its width varies. The corridors between the rows and the core are 5.2 m from zone edge to core wall and those beside it over 7 m, and an aisle of 4 m separates neighbouring zones in a row.
 # id, kind, centre x, centre z, half width, accent (sign colour), carpet colour
 _ROOMS = [
-    ("product", "desk", -8.8, -10.2, 3, "gold", "apricot"),
+    ("product", "desk", -10, -10.2, 3, "gold", "apricot"),
     ("design", "desk", 0, -10.2, 3, "rose", "lilac"),
-    ("engineering", "desk", 8.8, -10.2, 3, "blue", "slate"),
-    ("launch", "desk", -17.6, -10.2, 3, "red", "coral"),
+    ("engineering", "desk", 10, -10.2, 3, "blue", "slate"),
+    ("launch", "desk", -20, -10.2, 3, "red", "coral"),
     ("data", "desk", 15.95, 0, 4.35, "purple", "mint"),
-    ("marketing", "desk", 17.6, -10.2, 3, "plum", "blush2"),
-    ("support", "desk", 16.5, 10.2, 3, "jade", "sand"),
-    ("ops", "desk", -9.8, 10.2, 2.3, "pine", "sage"),
+    ("marketing", "desk", 20, -10.2, 3, "plum", "blush2"),
+    ("support", "desk", 18.9, 10.2, 3, "jade", "sand"),
+    ("ops", "desk", -11, 10.2, 2.3, "pine", "sage"),
     ("lobby", "lobby", -1.4, 10.2, 3.3, "teal", "stone"),
-    ("security", "desk", -17.2, 10.2, 2.3, "steel", "navy"),
+    ("security", "desk", -19.6, 10.2, 2.3, "steel", "navy"),
     ("meeting", "meeting", -15.95, 0, 4.35, "vellum", "vellum"),
-    ("lounge", "lounge", 7.7, 10.2, 3, "moss", "moss2"),
+    ("lounge", "lounge", 8.9, 10.2, 3, "moss", "moss2"),
 ]
 
 # The desk and the project wall face a common open space for reporting.
@@ -184,7 +184,7 @@ def _corridor_props():
     ]
 
 # The corridor graph's junction grid: the walkways along the floor's west and east edges and the corridors beside the core, crossed by the corridors behind the north row, either side of the core and along the south edge.
-_PERIMETER = 3.0
+_PERIMETER = 6.0
 _CEILING_Y = 3.60
 _SLAB_X = max(abs(x) + hw for _, _, x, _, hw, _, _ in _ROOMS) + _PERIMETER
 _SLAB_Z = max(abs(z) for _, _, _, z, _, _, _ in _ROOMS) + 2.5 + _PERIMETER
@@ -1830,6 +1830,14 @@ def _office_floor():
     lounge = next(r for r in LAYOUT["rooms"] if r["id"] == "lounge")
     g0, g1 = (lounge["center"][0] + x for x in lounge["door"])
     bank0, bank1 = (lobby["center"][0] + s * 3.05 for s in (-1, 1))
+    # Flush stone landing with a continuous clear route across the lift doors.
+    mid = lobby["center"][0]
+    box("tile", mid - 4.4, .008, sz - _PERIMETER, mid + 4.4, .012, sz - .16)
+    for s in (-1, 1):
+        x = mid + s * 4.15
+        box("brass", x - .014, .012, sz - _PERIMETER, x + .014, .015, sz - .17)
+    for x in LAYOUT["lifts"]:
+        box("steel", x - 1.05, .012, sz - 1.35, x + 1.05, .017, sz - .17)
     glass_top = h - 0.26
     for side, length, edge in (("n", sx, -sz), ("s", sx, sz), ("w", sz, -sx), ("e", sz, sx)):
         def panel(material, a, b, low, high, outer=0, inner=0.15):
@@ -1891,12 +1899,12 @@ def _office_ceiling():
     # A separate non-shadowing canopy keeps the office lighting identical between views.
     sx, sz, h = _SLAB_X, _SLAB_Z, _CEILING_Y
     box("stone", -sx, h, -sz, sx, h + 0.10, sz)
-    for z in range(-15, 16, 3):
+    for z in range(-18, 19, 3):
         box("tile", -sx, h - 0.02, z - 0.02, sx, h, z + 0.02)
-    for x in range(-22, 23, 4):
+    for x in range(-26, 27, 4):
         box("tile", x - 0.02, h - 0.02, -sz, x + 0.02, h, sz)
-    for z in (-13.5, -7.5, -1.5, 4.5, 10.5, 13.5):
-        for x in range(-20, 21, 4):
+    for z in (-16.5, -10.5, -4.5, 1.5, 7.5, 13.5, 16.5):
+        for x in range(-24, 25, 4):
             box("steel", x - 1.17, h - 0.045, z - 0.11, x + 1.17, h - 0.01, z + 0.11)
             box("lamp", x - 1.14, h - 0.06, z - 0.083, x + 1.14, h - 0.045, z + 0.083)
 
