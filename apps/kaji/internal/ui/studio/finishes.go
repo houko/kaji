@@ -192,8 +192,8 @@ func finishSurfaces(scene *scenemodel.Built) func(string) *scenemodel.Texture {
 			maps[kind] = surfaceMap(kind)
 		}
 		m.BaseColorTexture = maps[kind]
-		if strings.HasPrefix(kind, "display-") && m.BaseColorTexture.Image.Bounds().Dy() > 432 {
-			setDisplayFrame(m, 0, 0, 0)
+		if strings.HasPrefix(kind, "display-") && !strings.HasPrefix(m.BaseColorTexture.Name, "studio-print-") {
+			setDisplayFrame(m, 0, 0)
 		}
 	})
 	return display

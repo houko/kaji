@@ -26,6 +26,7 @@ type officeScene struct {
 	faces map[string]*scenemodel.Drawable
 	// office are the floor, room sets and office lights, shown only in office mode.
 	office []*scene3d.Node
+	rigid  []*scene3d.Node
 	// campus are the open-air backdrop, the old room sets and the campus lights, hidden in office mode.
 	campus []*scene3d.Node
 	// staff are the staff pool and their blob shadows; pose.go shows them in office mode, campus mode keeps them hidden.
@@ -178,13 +179,17 @@ func (w *world) officeNodes() *officeScene {
 	s.faces = make(map[string]*scenemodel.Drawable)
 	s.displays = map[string][]*scenemodel.Material{}
 	for _, d := range w.built.Drawables {
+		// Rigid leaf geometry has stable local bounds. Keep visibility under the control of sceneMode.
+		if d.Skin == nil && d.Node.Enabled && len(d.Node.Children()) == 0 && !d.Node.LocalBounds.Empty() && (strings.HasPrefix(d.Node.Name, "detail_") || strings.HasPrefix(d.Object, "prop_") || strings.HasPrefix(d.Object, "room_")) {
+			s.rigid = append(s.rigid, d.Node)
+		}
 		if d.Node.Name == "expressionFace" && !strings.HasPrefix(d.Object, "staff_") {
 			s.faces[d.Object] = d
 		}
 		if id, ok := officeRoom(d.Object); ok && id != "floor" {
 			for i := range d.Parts {
 				m := &d.Parts[i].Material
-				if tex := m.BaseColorTexture; tex != nil && strings.HasPrefix(d.Node.Name, "detail_") && m.UVTransform.Scale[1] == 1.0/float32(len(displayPhases)) {
+				if tex := m.BaseColorTexture; tex != nil && strings.HasPrefix(d.Node.Name, "detail_") && strings.HasPrefix(tex.Name, "studio-") && !strings.HasPrefix(tex.Name, "studio-print-") {
 					s.displays[id] = append(s.displays[id], m)
 				}
 				s.paint[id] = append(s.paint[id], roomPaint{m: m, lit: m.BaseColor, emissive: m.Emissive})
@@ -219,7 +224,7 @@ func (w *world) officeNodes() *officeScene {
 
 	officeParts(w.built, func(d *scenemodel.Drawable, i int, name string) {
 		mat := &d.Parts[i].Material
-		if tex := mat.BaseColorTexture; tex != nil && strings.HasPrefix(tex.Name, "studio-") && mat.UVTransform.Scale[1] == 1.0/float32(len(displayPhases)) {
+		if tex := mat.BaseColorTexture; tex != nil && strings.HasPrefix(tex.Name, "studio-") && !strings.HasPrefix(tex.Name, "studio-print-") {
 			room, _ := officeRoom(d.Object)
 			s.displays[room] = append(s.displays[room], mat)
 		}
@@ -427,10 +432,6 @@ func (w *world) sceneMode(f Floor) {
 		if room == f.Room {
 			crew.Names = f.Names
 		}
-		distance := float32(0)
-		if r, ok := storey(f.Upper).room(room); ok {
-			distance = r.frame().origin.Sub(eye).Len()
-		}
 		for i, mat := range panels {
 			source := crew
 			if mat.BaseColorTexture.Name == "studio-build" {
@@ -441,7 +442,7 @@ func (w *world) sceneMode(f Floor) {
 			if mat.BaseColorTexture.Name == "studio-device" {
 				elapsed += float32(i) * .8
 			}
-			setDisplayFrame(mat, row, elapsed, distance)
+			setDisplayFrame(mat, row, elapsed)
 		}
 	}
 	s.pulseStrips(officeCrews(f), w.elapsed)
@@ -714,8 +715,8 @@ func shadeCast(scene *scenemodel.Built, look castLook) {
 			m.BaseColor.Z *= look.shade
 			m.Shading = scenemodel.MaterialToon
 			m.Toon = look.toon
-			if staff {
-				// Distant staff stay outline-free so the current room's cast stands out.
+			if staff || look == officeCast && drawable.Skin != nil {
+				// Avoid rebuilding outline normals on every animated office mesh each frame.
 				m.OutlineWidth = 0
 				continue
 			}

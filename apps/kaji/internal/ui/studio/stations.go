@@ -119,8 +119,8 @@ func (p stationPanel) mount(scene *scenemodel.Built, b *fittings, display func(s
 	}
 	tex := display(p.kind)
 	mat := scenemodel.Material{BaseColor: linearTint(0xffffff), BaseColorTexture: tex, Unlit: true}
-	if tex.Image.Bounds().Dy() > 432 {
-		setDisplayFrame(&mat, 0, 0, 0)
+	if !strings.HasPrefix(tex.Name, "studio-print-") {
+		setDisplayFrame(&mat, 0, 0)
 	}
 	d.Parts = append(d.Parts, scenemodel.Part{Mesh: b.mesh, MeshID: uint32(scene.Meshes), MaterialID: uint32(scene.Materials), VertexColors: b.colors, Material: mat})
 	d.Node.SetLocalBounds(d.Node.LocalBounds.Union(b.mesh.Bounds()))

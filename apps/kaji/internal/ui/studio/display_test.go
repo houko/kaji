@@ -7,18 +7,37 @@ import (
 )
 
 func TestMovingDisplays(t *testing.T) {
-	for _, kind := range []string{"audio", "play", "engineering", "design", "lobby", "data", "build", "milestones", "wall3", "meeting", "marketing", "lineup"} {
+	for _, kind := range []string{"audio", "play", "engineering", "design", "lobby", "wall3", "meeting", "marketing", "lineup"} {
 		tex := workstationDisplay(kind, nil)
 		mat := scenemodel.Material{BaseColorTexture: tex}
-		setDisplayFrame(&mat, 0, 0, 0)
-		start := mat.UVTransform
-		setDisplayFrame(&mat, 0, 1.47, 0)
-		if mat.UVTransform == start {
-			t.Errorf("%s did not advance", kind)
+		for i := range movieFrames {
+			prev := mat.UVTransform
+			setDisplayFrame(&mat, 0, (float32(i)+.1)/60)
+			uv := mat.UVTransform
+			if uv == prev {
+				t.Fatalf("%s stalled at %d", kind, i)
+			}
+			for axis := range 2 {
+				if uv.Offset[axis] < 0 || uv.Offset[axis]+uv.Scale[axis] > 1.00001 {
+					t.Fatalf("%s sampled outside display at %d", kind, i)
+				}
+			}
 		}
-		setDisplayFrame(&mat, 0, .32, 30)
-		if mat.UVTransform != start {
-			t.Errorf("%s did not throttle", kind)
+	}
+}
+
+func TestStatusPanelsFollowData(t *testing.T) {
+	for _, kind := range []string{"data", "build", "milestones", "wall0", "wall1", "wall2"} {
+		mat := scenemodel.Material{BaseColorTexture: workstationDisplay(kind, nil)}
+		setDisplayFrame(&mat, 0, 0)
+		idle := mat.UVTransform
+		setDisplayFrame(&mat, 0, 3.5)
+		if mat.UVTransform != idle {
+			t.Fatalf("%s flipped without a status change", kind)
+		}
+		setDisplayFrame(&mat, 2, 3.5)
+		if mat.UVTransform.Offset[1] != float32(2)/6 {
+			t.Fatalf("%s missed status update", kind)
 		}
 	}
 }

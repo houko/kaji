@@ -158,12 +158,8 @@ func (w *world) syncReports(f Floor) error {
 			if report == (ScreenReport{}) {
 				m.UVTransform = feed.templates[i].Parts[0].Material.UVTransform
 			} else {
-				m.UVTransform.Scale = [2]float32{.5, .5}
-				tick := int(w.elapsed * 2)
-				if room != f.Room {
-					tick = int(w.elapsed)
-				}
-				m.UVTransform.Offset = [2]float32{float32(tick%2) / 2, float32(tick/2%2) / 2}
+				m.UVTransform.Scale = [2]float32{1, 1}
+				m.UVTransform.Offset = [2]float32{}
 			}
 		}
 	}
@@ -172,44 +168,42 @@ func (w *world) syncReports(f Floor) error {
 
 func reportTexture(r ScreenReport, phase string, terminal bool) *scenemodel.Texture {
 	const width, height = 384, 216
-	sheet := image.NewRGBA(image.Rect(0, 0, width*2, height*2))
-	for frame := range 4 {
-		ox, oy := frame%2*width, frame/2*height
-		bar := func(x, y, w, h int, col color.RGBA) {
-			draw.Draw(sheet, image.Rect(ox+x, oy+y, ox+x+w, oy+y+h), image.NewUniform(col), image.Point{}, draw.Src)
-		}
-		text := func(y int, col color.RGBA, line string) {
-			pen := font.Drawer{Dst: sheet, Src: image.NewUniform(col), Face: basicfont.Face7x13, Dot: fixed.P(ox+15, oy+y)}
-			pen.DrawString(line[:min(len(line), 50)])
-		}
-		white := color.RGBA{230, 237, 255, 255}
-		aqua := color.RGBA{106, 231, 210, 255}
-		orange := color.RGBA{255, 171, 110, 255}
-		bar(0, 0, width, height, color.RGBA{14, 23, 41, 255})
-		bar(0, 0, width, 36, color.RGBA{31, 52, 77, 255})
-		text(23, aqua, fmt.Sprintf("YLDM    /    JOB %d     %s", r.Number, phase))
-		if terminal {
-			text(59, orange, r.Source)
-			for i, line := range r.Output {
-				text(85+i*26, white, line)
-			}
-		} else {
-			text(60, white, fmt.Sprintf("TASKS     %d / %d INTEGRATED", r.Integrated, r.Tasks))
-			bar(16, 73, 350, 6, color.RGBA{58, 75, 96, 255})
-			if r.Tasks > 0 {
-				bar(16, 73, 350*r.Integrated/r.Tasks, 6, aqua)
-			}
-			text(103, aqua, fmt.Sprintf("RUNNING   %d          BLOCKED   %d", r.Running, r.Blocked))
-			if r.Revision != "" {
-				text(134, white, fmt.Sprintf("%s   %d FILES    +%d  -%d", r.Revision, r.Files, r.Added, r.Removed))
-			}
-			if r.Check != "" {
-				text(171, orange, "CHECK   /   "+r.Check)
-			} else {
-				text(171, white, "CHECK   /   NO RESULT")
-			}
-		}
-		bar(frame*96, 209, 96, 4, aqua)
+	sheet := image.NewRGBA(image.Rect(0, 0, width, height))
+
+	bar := func(x, y, w, h int, col color.RGBA) {
+		draw.Draw(sheet, image.Rect(x, y, x+w, y+h), image.NewUniform(col), image.Point{}, draw.Src)
 	}
+	text := func(y int, col color.RGBA, line string) {
+		pen := font.Drawer{Dst: sheet, Src: image.NewUniform(col), Face: basicfont.Face7x13, Dot: fixed.P(15, y)}
+		pen.DrawString(line[:min(len(line), 50)])
+	}
+	white := color.RGBA{230, 237, 255, 255}
+	aqua := color.RGBA{106, 231, 210, 255}
+	orange := color.RGBA{255, 171, 110, 255}
+	bar(0, 0, width, height, color.RGBA{14, 23, 41, 255})
+	bar(0, 0, width, 36, color.RGBA{31, 52, 77, 255})
+	text(23, aqua, fmt.Sprintf("YLDM    /    JOB %d     %s", r.Number, phase))
+	if terminal {
+		text(59, orange, r.Source)
+		for i, line := range r.Output {
+			text(85+i*26, white, line)
+		}
+	} else {
+		text(60, white, fmt.Sprintf("TASKS     %d / %d INTEGRATED", r.Integrated, r.Tasks))
+		bar(16, 73, 350, 6, color.RGBA{58, 75, 96, 255})
+		if r.Tasks > 0 {
+			bar(16, 73, 350*r.Integrated/r.Tasks, 6, aqua)
+		}
+		text(103, aqua, fmt.Sprintf("RUNNING   %d          BLOCKED   %d", r.Running, r.Blocked))
+		if r.Revision != "" {
+			text(134, white, fmt.Sprintf("%s   %d FILES    +%d  -%d", r.Revision, r.Files, r.Added, r.Removed))
+		}
+		if r.Check != "" {
+			text(171, orange, "CHECK   /   "+r.Check)
+		} else {
+			text(171, white, "CHECK   /   NO RESULT")
+		}
+	}
+
 	return &scenemodel.Texture{Name: "studio-job", Image: sheet, Mipmaps: true}
 }

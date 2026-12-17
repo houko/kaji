@@ -91,7 +91,7 @@ func displayFrame(kind string, art map[string]image.Image, frame int) *image.RGB
 			}
 		}
 		for track := range 4 {
-			level := int(16 + 12*math.Sin(float64(frame)*math.Pi/6+float64(track)*2))
+			level := int(16 + 12*math.Sin(float64(frame)*math.Pi*8/movieFrames+float64(track)*2))
 			for j := range level {
 				tone := green
 				if j > 21 {
@@ -100,8 +100,8 @@ func displayFrame(kind string, art map[string]image.Image, frame int) *image.RGB
 				rect(18+4*j, 120+track*84, 3, 6, tone)
 			}
 		}
-		rect(162+frame*23, 47, 4, 353, white)
-		rect(157+frame*23, 43, 14, 9, white)
+		rect(162+frame*568/movieFrames, 47, 4, 353, white)
+		rect(157+frame*568/movieFrames, 43, 14, 9, white)
 	case "play":
 		portrait("harbor", 0, 0, 768, 432)
 		portrait("party-"+hero, 410+frame%4*7, 13, 236, 413)
@@ -172,7 +172,7 @@ func displayFrame(kind string, art map[string]image.Image, frame int) *image.RGB
 			rect(0, 54+i*36, 564, 1, slate)
 		}
 		label(604, 98, 2, cyan, "PREVIEW")
-		label(606, 177, 2, white, fmt.Sprintf("%03d DEG", frame*15))
+		label(606, 177, 2, white, fmt.Sprintf("%03d DEG", frame*360/movieFrames))
 		drawGem(img, frame)
 	case "design", "gallery", "launch", "meeting":
 		label(160, 6, 2, white, "STARPORT    /    CHARACTER ART")
@@ -294,8 +294,8 @@ func displayFrame(kind string, art map[string]image.Image, frame int) *image.RGB
 	return img
 }
 
-// One uploaded sheet per program. Status panels reserve a row per state, while reels play through all rows.
-const displayColumns = 4
+const movieFrames = 120
+const movieColumns = 12
 
 func reel(kind string) bool {
 	switch kind {
@@ -305,116 +305,114 @@ func reel(kind string) bool {
 	return false
 }
 
+// Keep the studio overlays stationary while the flight path loops through the harbor.
+func flightFilm(kind string, art map[string]image.Image) image.Image {
+	const width = 320
+	height := 180
+	base := displayFrame(kind, art, 0)
+	crop := base.Bounds()
+	left := 0
+	if kind == "lobby" {
+		crop.Max.Y = 216
+		height = 90
+		left = 138
+	}
+	bg := image.NewRGBA(image.Rect(0, 0, width, height))
+	xdraw.BiLinear.Scale(bg, bg.Bounds(), base, crop, draw.Src, nil)
+	sheet := image.NewRGBA(image.Rect(0, 0, width*movieColumns, height*(movieFrames/movieColumns)))
+	for i := range movieFrames {
+		o := image.Pt(i%movieColumns*width, i/movieColumns*height)
+		area := bg.Bounds().Add(o)
+		draw.Draw(sheet, area, bg, image.Point{}, draw.Src)
+		canvas := sheet.SubImage(area).(*image.RGBA)
+		// Parallax trails move at two depths behind the shuttle.
+		for j := range 16 {
+			x := left + (j*53+i*(1+j%2)*(width-left)/movieFrames)%(width-left)
+			y := 5 + (j*31)%(height/2)
+			draw.Draw(canvas, image.Rect(x, y, x+3+j%5, y+1).Add(o), image.NewUniform(color.RGBA{49, 95, 98, 130}), image.Point{}, draw.Over)
+		}
+		x := left - 15 + i*(width-left+60)/movieFrames
+		y := height/3 + int(float32(height)*.17*sin(2*math.Pi*float32(i)/movieFrames))
+		for j, line := range []string{"           ##", "          ###", "        ######", "    +++####@@###", " +++++############", "    +++########", "          ###", "           ##"} {
+			for k, c := range line {
+				px := x + k
+				if c == ' ' || px < left {
+					continue
+				}
+				tint := color.RGBA{255, 248, 220, 255}
+				switch c {
+				case '+':
+					tint = color.RGBA{72, 216, 255, 255}
+				case '@':
+					tint = color.RGBA{15, 62, 92, 255}
+				case '#':
+					if j > 4 {
+						tint = color.RGBA{235, 145, 49, 255}
+					}
+				}
+				canvas.SetRGBA(o.X+px, o.Y+y+j, tint)
+			}
+		}
+	}
+	return sheet
+}
+
 func workstationDisplay(kind string, art map[string]image.Image) *scenemodel.Texture {
 	tex := &scenemodel.Texture{Name: "studio-" + kind, Mipmaps: true}
-	first := displayFrame(kind, art, 0)
-	if strings.HasPrefix(kind, "print-") {
-		tex.Image = first
-		return tex
-	}
-	const width, height = 384, 216
-	sheet := image.NewRGBA(image.Rect(0, 0, displayColumns*width, len(displayPhases)*height))
-	movie := reel(kind)
-	var previews [displayColumns]*image.RGBA
-	if !movie && kind != "build" {
-		for i, id := range []string{"guide-luna", "guide-ken", "harbor", "guide-mira"} {
-			if kind == "data" {
-				id = []string{"harbor", "party-pilot", "party-maker", "party-scout"}[i]
-			}
-			if src := art[id]; src != nil {
-				dst := image.NewRGBA(image.Rect(0, 0, 182, height))
-				draw.Draw(dst, dst.Bounds(), image.NewUniform(color.RGBA{24, 42, 71, 255}), image.Point{}, draw.Src)
-				bounds := src.Bounds()
-				if bounds.Dx()*height > bounds.Dy()*182 {
-					pad := (bounds.Dx() - bounds.Dy()*182/height) / 2
-					bounds.Min.X += pad
-					bounds.Max.X -= pad
-				} else {
-					bounds.Max.Y = bounds.Min.Y + bounds.Dx()*height/182
-				}
-				xdraw.BiLinear.Scale(dst, dst.Bounds(), src, bounds, draw.Over, nil)
-				previews[i] = dst
-			}
-		}
-	}
-	stride := 1
 	switch kind {
-	case "device", "meeting", "lineup":
-		stride = 4
-	case "wall3", "wall5":
-		stride = 8
-	}
-	src := first
-	for row := range displayPhases {
-		for col := range displayColumns {
-			frame := row*displayColumns + col
-			x, y := col*width, row*height
-			area := image.Rect(0, row*288, 512, (row+1)*288)
-			if movie {
-				if frame != 0 && frame%stride == 0 {
-					src = displayFrame(kind, art, frame)
-				}
-				area = src.Bounds()
-				if kind == "lobby" {
-					area.Max.Y = 216
-				}
-				if kind == "device" {
-					area.Max.X = 284
-				}
-			}
-			xdraw.NearestNeighbor.Scale(sheet, image.Rect(x, y, x+width, y+height), src, area, draw.Src, nil)
-			if preview := previews[col]; preview != nil {
-				draw.Draw(sheet, image.Rect(x+202, y, x+width, y+height), preview, image.Point{}, draw.Src)
-			}
-			if kind == "build" {
-				for i := range 4 {
-					tone := color.RGBA{44, 67, 98, 255}
-					if i == col {
-						tone = color.RGBA{93, 215, 220, 255}
-					}
-					draw.Draw(sheet, image.Rect(x+25+36*i, y+149, x+53+36*i, y+155), image.NewUniform(tone), image.Point{}, draw.Src)
-				}
-			}
-			// Keep the scan line inside the display bezel.
-			line := x + col*width/displayColumns
-			if movie {
-				line = x + frame*width/24
-			}
-			draw.Draw(sheet, image.Rect(line, y+height-6, line+width/24, y+height-2), image.NewUniform(color.RGBA{100, 224, 245, 255}), image.Point{}, draw.Src)
+	case "lobby", "play", "wall4":
+		tex.Image = flightFilm(kind, art)
+	case "audio", "marketing":
+		const width, height = 224, 126
+		sheet := image.NewRGBA(image.Rect(0, 0, movieColumns*width, movieFrames/movieColumns*height))
+		for i := range movieFrames {
+			x, y := i%movieColumns*width, i/movieColumns*height
+			src := displayFrame(kind, art, i)
+			xdraw.NearestNeighbor.Scale(sheet, image.Rect(x, y, x+width, y+height), src, src.Bounds(), draw.Src, nil)
 		}
+		tex.Image = sheet
+	case "engineering", "ops", "security":
+		tex.Image = displayFrame(kind, art, 12)
+	default:
+		img := displayFrame(kind, art, 0)
+		switch kind {
+		case "device":
+			img = img.SubImage(image.Rect(0, 0, 284, 432)).(*image.RGBA)
+		}
+		tex.Image = img
 	}
-	tex.Image = sheet
 	return tex
 }
 
-func setDisplayFrame(m *scenemodel.Material, row int, elapsed, distance float32) {
+func setDisplayFrame(m *scenemodel.Material, row int, elapsed float32) {
 	kind := strings.TrimPrefix(m.BaseColorTexture.Name, "studio-")
-	hz := float32(5)
-	if kind == "marketing" || kind == "audio" || kind == "engineering" || kind == "security" || kind == "ops" {
-		hz = 9
+	uv := &m.UVTransform
+	switch {
+	case kind == "audio" || kind == "marketing" || kind == "lobby" || kind == "play" || kind == "wall4":
+		const rows = movieFrames / movieColumns
+		i := int(elapsed*60) % movieFrames
+		uv.Scale = [2]float32{1.0 / movieColumns, 1.0 / rows}
+		uv.Offset = [2]float32{float32(i%movieColumns) / movieColumns, float32(i/movieColumns) / rows}
+	case reel(kind):
+		x, y := float32(.045), float32(.045)
+		switch kind {
+		case "engineering", "security", "ops":
+			x, y = 0, .08
+		case "wall3", "wall5":
+			x, y = .25, .12
+		}
+		uv.Scale = [2]float32{1 - x, 1 - y}
+		uv.Offset = [2]float32{x * (.5 + .5*sin(elapsed*.71)), y * (.5 - .5*cos(elapsed*.91))}
+	default:
+		uv.Scale = [2]float32{1, 1.0 / float32(len(displayPhases))}
+		uv.Offset = [2]float32{0, float32(row) / float32(len(displayPhases))}
 	}
-	// Sample the same timeline at lower rates so a camera move never starts a reel over.
-	if distance > 22 {
-		elapsed = float32(math.Floor(float64(elapsed)))
-	} else if distance > 13 {
-		elapsed = float32(math.Floor(float64(elapsed*2))) * .5
-	}
-	frame := int(elapsed * hz)
-	if !reel(kind) && kind != "build" {
-		frame = int(elapsed * .75)
-	}
-	if reel(kind) {
-		row = frame / displayColumns % len(displayPhases)
-	}
-	m.UVTransform.Scale = [2]float32{1.0 / displayColumns, 1.0 / float32(len(displayPhases))}
-	m.UVTransform.Offset = [2]float32{float32(frame%displayColumns) / displayColumns, float32(row) / float32(len(displayPhases))}
 }
 
-// Project a faceted crystal around its vertical axis. The two tips and the equator form a convex hull, so only front-facing triangles need painting.
 func drawGem(dst *image.RGBA, frame int) {
 	var ring [7][2]float32
 	for i := range 6 {
-		angle := math.Pi * float64(frame+4*i) / 12
+		angle := 2 * math.Pi * (float64(frame)/movieFrames + float64(i)/6)
 		ring[i] = [2]float32{284 + 136*float32(math.Sin(angle)), 191 + 39*float32(math.Cos(angle))}
 	}
 	ring[6] = ring[0]

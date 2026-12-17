@@ -676,6 +676,19 @@ func (w *world) render(frame *gpu.Frame, f Floor) error {
 	}
 	w.poseOffice(f, cam)
 	if f.Office {
+		frustum := cam.Frustum()
+		// Reject rigid props before the renderer walks every vertex for shadow and draw bounds.
+		// Reproject every frame so an orbit or elevator ride can immediately bring a prop back.
+		margin := vec{X: 2, Y: 2, Z: 2}
+		for _, n := range w.officeNodes().rigid {
+			box := n.LocalBounds.Transform(n.WorldMatrix())
+			box.Min = box.Min.Sub(margin)
+			box.Max = box.Max.Add(margin)
+			enabled := frustum.IntersectsAABB(box)
+			if n.Enabled != enabled {
+				n.SetEnabled(enabled)
+			}
+		}
 		if err := w.syncReports(f); err != nil {
 			return err
 		}
