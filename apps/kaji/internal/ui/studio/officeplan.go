@@ -260,8 +260,13 @@ func (w *world) officeCamera(aspect float32) *scene3d.Camera {
 			yaw = wrap(w.yaw - math.Pi)
 			pitch = .08
 		}
-		// Keep the eye independent of the animated rig so footfalls never move the horizon.
 		eye := w.player.Add(vec{Y: standHead + w.height})
+		// One weight shift per stride, two footfalls. Translate the eye and aim together to keep the horizon level.
+		if w.height == 0 && w.strideMix > 0 {
+			wave := cos(w.gait)
+			offset := vec{X: .0034 * sin(w.gait), Y: -.0045 * wave * wave, Z: -.0012 * sin(2*w.gait)}
+			eye = eye.Add(frame{yaw: yaw}.turn(offset).Scale(smooth(w.strideMix)))
+		}
 		forward := vec{X: -sin(yaw) * cos(pitch), Y: -sin(pitch), Z: -cos(yaw) * cos(pitch)}
 		cam := scene3d.NewPerspectiveCamera(eye, 1.18, aspect, .04, 200)
 		cam.LookAt(eye.Add(forward), vec{Y: 1})

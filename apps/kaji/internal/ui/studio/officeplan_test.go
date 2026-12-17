@@ -75,7 +75,7 @@ func TestFirstPerson(t *testing.T) {
 	}
 }
 
-func TestFirstPersonStableWalk(t *testing.T) {
+func TestFirstPersonLightGait(t *testing.T) {
 	for _, hz := range []int{30, 60, 120} {
 		w := officeWorld("lobby")
 		f := Floor{Office: true, Room: "lobby", FirstPerson: true}
@@ -86,6 +86,7 @@ func TestFirstPersonStableWalk(t *testing.T) {
 		w.orbit = -math.Pi / 2
 		w.keys.Press("w")
 		w.keys.Bind("sprint", input.Key("shift"))
+		var peak [2]vec
 		for i := range hz {
 			if i == hz/2 {
 				w.keys.Press("sprint")
@@ -94,8 +95,22 @@ func TestFirstPersonStableWalk(t *testing.T) {
 			if i == 0 && w.player.X >= 2/float32(hz) {
 				t.Fatal("no acceleration")
 			}
-			if w.camera(1.5).Pos != w.player.Add(vec{Y: standHead}) {
-				t.Fatalf("camera drift at %d Hz, frame %d", hz, i)
+			offset := w.camera(1.5).Pos.Sub(w.player.Add(vec{Y: standHead}))
+			// Looking along +X, Z is lateral and X is fore/aft.
+			if absf(offset.X) > .00121 || absf(offset.Z) > .00341 || offset.Y > 0 || offset.Y < -.00451 {
+				t.Fatalf("excessive gait at %d Hz, frame %d: %v", hz, i, offset)
+			}
+			p := &peak[0]
+			if i >= hz/2 {
+				p = &peak[1]
+			}
+			p.X = max(p.X, absf(offset.X))
+			p.Y = max(p.Y, -offset.Y)
+			p.Z = max(p.Z, absf(offset.Z))
+		}
+		for mode, p := range peak {
+			if p.X < .0009 || p.Y < .0038 || p.Z < .0027 {
+				t.Fatalf("missing gait at %d Hz, mode %d: %v", hz, mode, p)
 			}
 		}
 		if w.player.X < 2.5 || w.gait <= math.Pi {
