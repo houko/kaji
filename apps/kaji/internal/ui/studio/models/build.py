@@ -1664,14 +1664,20 @@ def _corridor_props_model():
 
 
 def _skyport_below(sx, sz):
-    # Keep the entire district below the slab so it cannot obscure the office or intercept taps.
-    # The shared cool emission keeps the street in atmospheric perspective even on shadowed faces.
-    for name, color in (("avenue", "526d88"), ("tower", "6684a0"), ("roof", "8ba8bb"), ("terrace", "679f99"), ("mist", "a4bed1")):
-        _material(name, color, emissive="#354a65")
+    # Keep the foreground below the slab. The skyline sits beyond the orbit, with lighter silhouettes behind it.
+    for name, color, fill in (
+        ("avenue", "35465e", "24324a"), ("tower", "526885", "283751"),
+        ("roof", "bac8d3", "514f62"), ("terrace", "78b995", "204e43"),
+        ("mist", "f3e4ce", "645553"), ("harbor", "35879e", "154366"),
+        ("pineyard", "288a78", "135040"), ("maple", "ff9974", "783531"),
+        ("window", "285577", "173e61"), ("haze", "99b8d5", "57769b"),
+        ("sunlit", "ffd694", "c48143"), ("pearl", "c4d9e5", "8398bb"),
+    ):
+        _material(name, color, emissive="#" + fill)
     _material("curtain", "9cd5ec", roughness=0.12, opacity=0.24)
     _material("frit", "e2faff", roughness=0.22, opacity=0.48)
     street = _STREET_Y
-    part("avenue", 0, street - 0.15, 0, 280, 0.3, 280, "cylinder")
+    part("harbor", 0, street - 0.15, 0, 280, 0.3, 280, "cylinder")
     box("avenue", -sx, street, -sz, sx, -0.2, sz)
     rng = random.Random(73)
     for sign in (-1, 1):
@@ -1692,8 +1698,48 @@ def _skyport_below(sx, sz):
                 block("tower", i * 9, track, street, 0.64, 1, rail - street)
             for i in (-1, 1):
                 x = i * rng.uniform(7, 16)
-                block("mist", x, track, rail + 0.34, 5.5, 0.84, 0.48)
-                block("ice", x, track, rail + 0.82, 4.6, 0.58, 0.06)
+                for car in (-1, 0, 1):
+                    mid = x + car * 3.1
+                    block("mist", mid, track, rail + .34, 3, .94, .85)
+                    block("window", mid, track, rail + .64, 3.02, .97, .37)
+                    block("maple", mid, track, rail + .5, 3.02, .98, .1)
+                    block("roof", mid, track, rail + 1.19, 2.4, .69, .1)
+
+            skyline = random.Random(801 + sign + 7 * across)
+            for band in (0, 1):
+                spacing = 8 + band * 3
+                span = half + (58 if across else 40)
+                for i in range(-int(span / spacing), int(span / spacing) + 1):
+                    x = i * spacing + band * 3
+                    depth = 44 + 17 * band + skyline.uniform(-3, 3)
+                    top = skyline.uniform(-4, 8) + band * 2 + (5 if i % 5 == 0 else 0)
+                    width = spacing * skyline.uniform(.4, .79)
+                    face = "pearl" if band else "haze"
+                    block(face, x, depth, street, width, 6, top - street)
+                    if not band:
+                        block("tower", x - width * .16, depth - 3, street, width * .51, .08, top - street - .5)
+                        for y in range(int(top) - 2, -5, -3):
+                            block("sunlit" if (i + y) % 7 == 0 else "haze", x - width * .16, depth - 3.06, y, width * .51, .1, .22)
+                        if i % 3 == 0:
+                            block("roof", x, depth, top, width * .65, 4, 1.5)
+                            block("mist", x, depth, top + 1.5, .16, .16, 2.6)
+
+            # The waterfront beacon marks the terrace side. Keep the tripod clear of the camera orbit.
+            if across and sign > 0:
+                tx, tz = 16, edge + 33
+                for leg in range(3):
+                    angle = leg * 2 * math.pi / 3
+                    for level in range(4):
+                        radius = 2.6 - .6 * level
+                        part("maple" if level % 2 else "mist", tx + radius * math.sin(angle), street + 2 + level * 4, tz + radius * math.cos(angle), .6, 4.14, .6, rx=-.15, ry=angle, bevel=0)
+                for y, diameter, height, color in (
+                    (-1.2, 4.6, .36, "maple"), (4, 5.4, .5, "mist"),
+                    (4.65, 5, .85, "window"), (5.2, 5.6, .3, "sunlit"),
+                    (5.55, 4, .42, "maple"), (7.25, 1.3, 3, "mist"),
+                    (9, 1.85, .65, "maple"), (10.6, .28, 2.6, "mist"),
+                    (12, .35, .4, "sunlit"),
+                ):
+                    part(color, tx, y, tz, diameter, height, diameter, "cylinder")
 
             # Stepped offices, planted terraces and round observation towers share a quieter palette at distance.
             for row in range(2):
@@ -1702,33 +1748,50 @@ def _skyport_below(sx, sz):
                 step = 2 * reach / count
                 for i in range(count):
                     x = (i + 0.5) * step - reach
-                    depth = 8.8 + row * 10 + rng.uniform(-0.5, 0.5)
+                    depth = 9.6 + row * 10 + rng.uniform(-0.5, 0.5)
                     width, length = step - rng.uniform(0.8, 2.1), rng.uniform(5, 7)
-                    roof = rng.uniform(-7, -2.4)
+                    roof = rng.uniform(-6.8, -3.5) if not row else rng.uniform(-3.5, -.9)
                     style = (i + row + sign) % 4
-                    face = "roof" if row else "tower"
+                    if style in (1, 2):
+                        roof = min(roof, -2.15)
+                    face = "haze" if row else ("mist" if i % 3 else "roof")
                     if style == 0:
                         cx, cz = (x, sign * (edge + depth)) if across else (sign * (edge + depth), x)
                         radius = min(width, length)
                         part(face, cx, (street + roof) / 2, cz, radius, roof - street, radius, "cylinder")
-                        for y, size, color in ((-0.6, 1.01, "mist"), (0, 1.05, "roof"), (0.24, 0.7, "terrace")):
+                        for y, size, color in ((-0.68, 1.01, "window"), (0, 1.05, "roof"), (0.24, 0.7, "terrace")):
                             part(color, cx, roof + y, cz, radius * size, 0.25, radius * size, "cylinder")
+                        for level in (2, 3.5):
+                            part("window", cx, roof - level, cz, radius * 1.01, .72, radius * 1.01, "cylinder")
+                        part("roof", cx, roof + .45, cz, radius * .42, .22, radius * .42, "cylinder")
+                        part("harbor", cx, roof + .58, cz, radius * .38, .06, radius * .38, "cylinder")
                         continue
                     block(face, x, depth, street, width, length, roof - street)
                     block("mist", x, depth, roof, width + 0.16, length + 0.16, 0.18)
                     for k in range(3):
-                        block("mist" if row else "roof", x, depth - length / 2, roof - 0.8 - k * 1.48, width - 0.4, 0.06, 0.54)
+                        block("tower" if row else "window", x, depth - length / 2, roof - 1.08 - k * 1.48, width - .36, .08, .89)
+                    if not row:
+                        for post in (-1, 0, 1):
+                            block("roof", x + post * width * .25, depth - length / 2 - .05, roof - 4.2, .12, .12, 4.2)
+                        block("sunlit", x - width * .12, depth - length / 2 - .06, roof - 2.5, width * .2, .08, .75)
                     if style == 1:
                         block("terrace", x, depth, roof + 0.18, width - 0.5, length - 0.5, 0.12)
                         block("roof", x, depth, roof + 0.30, 0.65, length - 0.5, 0.04)
                         for k in (-1, 1):
-                            block("tower", x + k * width * 0.24, depth + k, roof + 0.3, width * 0.27, 1.3, 0.52)
+                            for n in (-1, 1):
+                                px, pz = x + k * width * .25, depth + n * 1.24
+                                block("tower", px, pz, roof + .3, .18, .18, .6)
+                                cx, cz = (px, sign * (edge + pz)) if across else (sign * (edge + pz), px)
+                                crown = 1.35 + .22 * ((i + k + n) % 3)
+                                oval("maple" if n == k == 1 else "pineyard", cx, roof + 1.16, cz, crown, crown * .86, crown)
                     elif style == 2:
                         block(face, x - 0.4, depth, roof + 0.18, width * 0.72, length * 0.68, 1.4)
                         block("mist", x - 0.4, depth, roof + 1.58, width * 0.74, length * 0.7, 0.12)
                     else:
                         for k in (-1, 0, 1):
-                            block("tower", x + k * 1.25, depth, roof + 0.18, 1, length * 0.65, 0.23)
+                            block("window", x + k * 1.25, depth, roof + .18, 1, length * .65, .23)
+                        for k in (-1, 0, 1):
+                            block("roof", x, depth + length * .16 * k, roof + .41, 3.5, .06, .04)
 
 
 def _terrace():
