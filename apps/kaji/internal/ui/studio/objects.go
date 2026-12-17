@@ -137,7 +137,7 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 			}
 		}
 		near, _, hit := ray.IntersectAABB(d.Node.WorldBounds())
-		if !hit || near >= limit || !d.Node.EffectiveVisible() {
+		if !hit || near >= limit || !d.Node.EffectiveVisible() || !d.Node.EffectiveEnabled() {
 			continue
 		}
 		mat, ok := d.Node.WorldMatrix().Inverse()

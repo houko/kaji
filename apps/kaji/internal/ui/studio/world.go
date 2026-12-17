@@ -302,7 +302,11 @@ func prepareLevel(office bool, capacity staffCapacity, uniforms bool, plan *offi
 	}
 	shadeCast(built, (&world{office: office}).look())
 	if office {
+		sources := furnitureSources(built)
 		if err := fitStorey(built, plan); err != nil {
+			return nil, err
+		}
+		if err := addFurnitureDistance(built, sources); err != nil {
 			return nil, err
 		}
 	}
@@ -722,19 +726,7 @@ func (w *world) render(frame *gpu.Frame, f Floor) error {
 	}
 	w.poseOffice(f, cam)
 	if f.Office {
-		frustum := cam.Frustum()
-		// Reject rigid props before the renderer walks every vertex for shadow and draw bounds.
-		// Reproject every frame so an orbit or elevator ride can immediately bring a prop back.
-		margin := vec{X: 2, Y: 2, Z: 2}
-		for _, n := range w.officeNodes().rigid {
-			box := n.LocalBounds.Transform(n.WorldMatrix())
-			box.Min = box.Min.Sub(margin)
-			box.Max = box.Max.Add(margin)
-			enabled := frustum.IntersectsAABB(box)
-			if n.Enabled != enabled {
-				n.SetEnabled(enabled)
-			}
-		}
+		w.cullOffice(cam)
 		if err := w.syncReports(f); err != nil {
 			return err
 		}
@@ -1126,6 +1118,36 @@ func applyUniforms(doc *sceneformat.SceneDoc) {
 					obj.Model = "models/uniform_" + m + ".glb"
 				}
 			}
+		}
+	}
+}
+
+func (w *world) cullOffice(cam *scene3d.Camera) {
+	frustum := cam.Frustum()
+	// Reject rigid props before the renderer walks every vertex for shadow and draw bounds.
+	// Reproject every frame so an orbit or elevator ride can immediately bring a prop back.
+	margin := vec{X: 2, Y: 2, Z: 2}
+	for _, n := range w.officeNodes().rigid {
+		box := n.LocalBounds.Transform(n.WorldMatrix())
+		box.Min = box.Min.Sub(margin)
+		box.Max = box.Max.Add(margin)
+		enabled := frustum.IntersectsAABB(box)
+		if lod, ok := n.UserData.(*furnitureDistance); ok {
+			// The overlap keeps slow camera motion near the threshold from oscillating.
+			distance := box.Center().Sub(cam.Pos).Len()
+			if distance > 36 {
+				lod.distant = true
+			} else if distance < 30 {
+				lod.distant = false
+			}
+			far := enabled && lod.distant
+			if far != lod.far.Enabled {
+				lod.far.SetEnabled(far)
+			}
+			enabled = enabled && !lod.distant
+		}
+		if n.Enabled != enabled {
+			n.SetEnabled(enabled)
 		}
 	}
 }

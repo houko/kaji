@@ -291,3 +291,67 @@ func refineOfficeMeshes(scene *scenemodel.Built) error {
 	}
 	return nil
 }
+
+// Both meshes inherit visibility, picking identity and motion from the authored prop.
+type furnitureDistance struct {
+	far     *scene3d.Node
+	distant bool
+}
+
+func furnitureSources(scene *scenemodel.Built) map[uint32]render3d.Mesh {
+	sources := map[uint32]render3d.Mesh{}
+	for _, d := range scene.Drawables {
+		if d.Skin != nil || !strings.HasPrefix(d.Object, "prop_") || len(d.Node.Children()) != 0 {
+			continue
+		}
+		switch d.Node.Name {
+		case "chair", "plant", "sofa", "sofa_long", "round_table", "beanbag_jade", "beanbag_rose", "beanbag_gold":
+			for _, p := range d.Parts {
+				sources[p.MeshID] = p.Mesh
+			}
+		}
+	}
+	return sources
+}
+
+func addFurnitureDistance(scene *scenemodel.Built, sources map[uint32]render3d.Mesh) error {
+	ids := map[uint32]uint32{}
+	for _, d := range scene.Drawables {
+		if len(d.Parts) == 0 || d.Skin != nil || !strings.HasPrefix(d.Object, "prop_") || len(d.Node.Children()) != 0 {
+			continue
+		}
+		if m, ok := sources[d.Parts[0].MeshID]; !ok || len(m.Indices) >= len(d.Parts[0].Mesh.Indices) {
+			continue
+		}
+		parent := d.Node
+		far := *d
+		far.Parts = append([]scenemodel.Part(nil), d.Parts...)
+		for i := range far.Parts {
+			p := &far.Parts[i]
+			m, ok := sources[p.MeshID]
+			if !ok {
+				return fmt.Errorf("missing original geometry for %s", d.Object)
+			}
+			id, ok := ids[p.MeshID]
+			if !ok {
+				id = uint32(scene.Meshes)
+				scene.Meshes++
+				ids[p.MeshID] = id
+			}
+			p.MeshID, p.Mesh = id, m
+		}
+		near, low := scene3d.NewNode(parent.Name), scene3d.NewNode(parent.Name)
+		for _, child := range []*scene3d.Node{near, low} {
+			child.Layer = parent.Layer
+			child.SetLocalBounds(parent.LocalBounds)
+			if err := parent.AddChild(child); err != nil {
+				return err
+			}
+		}
+		near.UserData = &furnitureDistance{far: low}
+		low.SetEnabled(false)
+		d.Node, far.Node = near, low
+		scene.Drawables = append(scene.Drawables, &far)
+	}
+	return nil
+}

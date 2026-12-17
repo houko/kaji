@@ -20,8 +20,10 @@ import (
 
 // officeScene holds the office floor's scene nodes and lighting state.
 type officeScene struct {
-	feeds    map[string]*roomFeed
-	displays map[string][]*scenemodel.Material
+	// Twelve departments plus a possible visiting crew, reused sequentially by lighting and posing.
+	crewScratch [13]Crew
+	feeds       map[string]*roomFeed
+	displays    map[string][]*scenemodel.Material
 	// Only the near cast needs independent expression weights. Distant copies keep their neutral shape.
 	faces map[string]*scenemodel.Drawable
 	// office are the floor, room sets and office lights, shown only in office mode.
@@ -323,7 +325,7 @@ func (capacity staffCapacity) grow(f Floor) staffCapacity {
 		return capacity
 	}
 	var count staffCapacity
-	for _, crew := range officeCrews(f) {
+	for _, crew := range officeCrews(f, &[13]Crew{}) {
 		for _, face := range crewModels(crew) {
 			if face != "" {
 				count[modelIndex(face)]++
@@ -483,7 +485,7 @@ func (w *world) sceneMode(f Floor) {
 			setDisplayFrame(mat, row, elapsed)
 		}
 	}
-	s.pulseStrips(officeCrews(f), w.elapsed)
+	s.pulseStrips(officeCrews(f, &s.crewScratch), w.elapsed)
 	for i, leaves := range s.liftLeaves {
 		s.liftDigits[i][0].SetVisible(!f.Upper)
 		s.liftDigits[i][1].SetVisible(f.Upper && f.Level < 2)

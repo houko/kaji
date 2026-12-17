@@ -771,7 +771,18 @@ func TestSeatedPose(t *testing.T) {
 func BenchmarkOfficeUpdate(b *testing.B) {
 	for level := 0; level < 5; level++ {
 		b.Run(fmt.Sprintf("%dF", level+1), func(b *testing.B) {
-			f := Floor{Office: true, Room: "product", Level: level, Upper: level > 0}
+			crews := fullCrews()
+			var names [4]string
+			for i := range crews {
+				c := &crews[i]
+				c.Employees = c.Keys
+				c.Phase = "building"
+				c.Working = [4]bool{true, true, true, true}
+				if c.Room == "product" {
+					names = c.Names
+				}
+			}
+			f := Floor{Office: true, Room: "product", Names: names, Crews: &crews, Level: level, Upper: level > 0}
 			w := officeWorld(f.Room)
 			built, err := prepareLevel(true, staffCapacity{}.grow(f), false, building(level, f.Upper))
 			if err != nil {
@@ -782,6 +793,9 @@ func BenchmarkOfficeUpdate(b *testing.B) {
 				w.step(1.0/60, f, func(int) {})
 				w.pose(f)
 				w.sceneMode(f)
+				cam := w.camera(1.6)
+				w.poseOffice(f, cam)
+				w.cullOffice(cam)
 			}
 			tick()
 			b.ReportAllocs()
