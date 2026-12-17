@@ -579,8 +579,8 @@ func (w *world) logStats(stats render3d.RenderStats) {
 	if s.frames > 0 {
 		cpu = float64(s.cpu.Microseconds()) / 1000 / float64(s.frames)
 	}
-	fmt.Printf("Skyport stats: office=%v zoom=%d draws=%d opaque=%d transparent=%d batches=%d items=%d visible=%d culled=%d occluded=%d triangles=%d materials=%d pipelines=%d gpu=%.2fms cpu=%.2fms cpupeak=%.2fms frames=%d\n",
-		w.office, w.zoomStep(), stats.TotalDrawCalls, stats.OpaqueDraws, stats.TransparentDraws, stats.InstancedBatches, stats.TotalItems, stats.VisibleItems, stats.CulledItems, stats.Occluded, stats.Triangles, stats.MaterialSwitches, stats.PipelineSwitches, stats.GPUMs, cpu, float64(s.cpuPeak.Microseconds())/1000, s.frames)
+	fmt.Printf("Skyport stats: office=%v zoom=%.2f draws=%d opaque=%d transparent=%d batches=%d items=%d visible=%d culled=%d occluded=%d triangles=%d materials=%d pipelines=%d gpu=%.2fms cpu=%.2fms cpupeak=%.2fms frames=%d\n",
+		w.office, w.zoomDistance(), stats.TotalDrawCalls, stats.OpaqueDraws, stats.TransparentDraws, stats.InstancedBatches, stats.TotalItems, stats.VisibleItems, stats.CulledItems, stats.Occluded, stats.Triangles, stats.MaterialSwitches, stats.PipelineSwitches, stats.GPUMs, cpu, float64(s.cpuPeak.Microseconds())/1000, s.frames)
 	s.cpu, s.cpuPeak, s.frames = 0, 0, 0
 }
 

@@ -27,7 +27,7 @@ func TestFirstPerson(t *testing.T) {
 	w := officeWorld("lobby")
 	w.built = buildStudio(t)
 	w.orbit = .75
-	w.zoom(1)
+	w.planner().zoom = 26.25
 	f := Floor{Office: true, Room: "lobby", FirstPerson: true}
 	tick := func() { w.step(1.0/60, f, func(int) {}) }
 	tick()
@@ -70,7 +70,7 @@ func TestFirstPerson(t *testing.T) {
 	tick()
 	w.pose(f)
 	w.sceneMode(f)
-	if w.orbit != .75 || w.zoomStep() != 2 || !nodes["ceo"].Visible || nodes["office_ceiling"].Visible {
+	if w.orbit != .75 || w.targetDistance() != 26.25 || !nodes["ceo"].Visible || nodes["office_ceiling"].Visible {
 		t.Fatal("overview not restored")
 	}
 }
@@ -146,50 +146,76 @@ func TestFirstPersonHalfGait(t *testing.T) {
 	}
 }
 
+func TestOfficeContinuousFraming(t *testing.T) {
+	w := officeWorld("lobby")
+	w.orbit = math.Pi / 2
+	w.player = vec{X: 18, Z: 12}
+	for _, aspect := range []float32{.9, 1.6, 2} {
+		var last vec
+		for i := 900; i <= 5300; i++ {
+			w.planner().zoom = float32(i) / 100
+			w.snapCamera()
+			eye := w.camera(aspect).Pos
+			if i > 900 && eye.Sub(last).Len() > .12 {
+				t.Fatalf("camera jumped at %.2f m, aspect %.1f", w.planner().zoom, aspect)
+			}
+			last = eye
+		}
+	}
+}
+
 func TestOfficeZoomAndTilt(t *testing.T) {
 	w := officeWorld("lobby")
 	f := Floor{Room: "lobby", Office: true}
-	if w.zoomStep() != 1 {
-		t.Fatalf("the default step is 18 m, got %d", w.zoomStep())
+	if w.zoomDistance() != 18 {
+		t.Fatal("default zoom changed")
 	}
 	w.keys.Press("zoomout")
 	w.step(1.0/60, f, func(int) {})
+	tap := w.zoomDistance()
+	for range 12 {
+		w.step(1.0/60, f, func(int) {})
+	}
 	w.keys.Release("zoomout")
-	if w.zoomStep() != 2 {
-		t.Fatalf("- zooms out, got step %d", w.zoomStep())
+	heldDistance := w.zoomDistance()
+	if tap <= 18 || tap >= 20 || heldDistance <= tap || heldDistance >= 53 {
+		t.Fatalf("tap %.3f, held %.3f", tap, heldDistance)
 	}
-	for range 3 {
-		w.scroll(wheelNotch)
+	w.scroll(wheelNotch / 8)
+	fine := w.zoomDistance()
+	if fine >= heldDistance || fine < heldDistance*.98 {
+		t.Fatalf("fractional wheel input: %.3f -> %.3f", heldDistance, fine)
 	}
-	if w.zoomStep() != 0 {
-		t.Fatalf("scrolling down three notches zooms in to the closest step, got %d", w.zoomStep())
+	w.scroll(-wheelNotch / 8)
+	if math.Abs(float64(w.zoomDistance()-heldDistance)) > .001 {
+		t.Fatal("opposite scroll deltas did not cancel")
 	}
-	w.scroll(wheelNotch / 2)
-	w.scroll(-wheelNotch)
-	if w.zoomStep() != 0 {
-		t.Fatalf("half a notch back and one forward nets half a notch, got %d", w.zoomStep())
-	}
-	w.zoom(1)
 	for range 120 {
 		w.step(1.0/60, f, func(int) {})
 	}
-	if d := w.planner().dist; math.Abs(float64(d-18)) > .05 {
-		t.Fatalf("the camera eases to 18 m, at %.2f", d)
+	if d := w.planner().dist; math.Abs(float64(d-heldDistance)) > .05 {
+		t.Fatalf("camera settled at %.2f, want %.2f", d, heldDistance)
 	}
-	// The open panel brings the camera to the closest step and lets it go again.
 	f.Menu = true
 	w.step(1.0/60, f, func(int) {})
-	if w.zoomStep() != 0 {
+	if w.zoomDistance() != 11 {
 		t.Fatal("an open panel zooms to 11 m")
 	}
-	// The wheel does nothing while the panel holds the camera, and nothing builds up for later.
 	w.scroll(2 * wheelNotch)
-	w.scroll(-wheelNotch / 2)
 	f.Menu = false
 	w.step(1.0/60, f, func(int) {})
-	if w.zoomStep() != 1 {
-		t.Fatal("closing the panel restores the chosen step")
+	if math.Abs(float64(w.zoomDistance()-heldDistance)) > .001 {
+		t.Fatal("closing the panel did not restore the chosen distance")
 	}
+	w.scroll(100 * wheelNotch)
+	if w.zoomDistance() != 9 {
+		t.Fatal("near zoom limit")
+	}
+	w.scroll(-100 * wheelNotch)
+	if w.zoomDistance() != 53 {
+		t.Fatal("far zoom limit")
+	}
+	w.planner().zoom = 18
 	// Q and E turn the view freely, all the way round, and it stays where it was left.
 	w.keys.Press("e")
 	frames := int(math.Ceil(2*math.Pi/officeSpin*60)) + 30
@@ -220,8 +246,8 @@ func TestOfficeZoomAndTilt(t *testing.T) {
 	c := &world{keys: input.NewActions()}
 	c.enter("plaza")
 	c.scroll(10 * wheelNotch)
-	if c.zoomStep() != 1 {
-		t.Fatal("the campus camera has no zoom steps")
+	if c.zoomDistance() != 18 {
+		t.Fatal("the campus camera ignores zoom")
 	}
 }
 
@@ -587,8 +613,8 @@ func TestOfficeTurnedView(t *testing.T) {
 func TestOfficeOutwardFocus(t *testing.T) {
 	w := officeWorld("lobby")
 	p := w.planner()
-	for zoom, distance := range zoomDistances[:2] {
-		p.zoom = zoom
+	for _, distance := range []float32{9, 11, 18, 22.5} {
+		p.zoom = distance
 		for _, turn := range []float32{0, math.Pi / 2, math.Pi, -math.Pi / 2, math.Pi / 4} {
 			w.orbit = turn
 			back := vec{X: sin(turn), Z: cos(turn)}
@@ -599,7 +625,7 @@ func TestOfficeOutwardFocus(t *testing.T) {
 			delta := p.aim(w).Sub(w.player)
 			offset := delta.X*back.X + delta.Z*back.Z
 			if offset < .12*distance || offset > .22*distance {
-				t.Errorf("zoom %d turn %.2f: focus %.2f m from wall", zoom, turn, offset)
+				t.Errorf("zoom %.2f turn %.2f: focus %.2f m from wall", distance, turn, offset)
 			}
 		}
 	}
@@ -611,7 +637,7 @@ func TestOfficeInFrame(t *testing.T) {
 	for _, orbit := range []float32{0, math.Pi / 2, math.Pi, -math.Pi / 2, .7} {
 		for _, at := range []vec{{X: b.Max[0], Z: b.Max[1]}, {X: b.Min[0], Z: b.Min[1]}, {}} {
 			back := vec{X: sin(orbit), Z: cos(orbit)}
-			for _, dist := range zoomDistances[:2] {
+			for _, dist := range []float32{9, 11, 18, 22.5} {
 				ahead := dist * viewNear(officePitch)
 				focus := inFrame(at, back, dist, officePitch)
 				near := focus.Add(back.Scale(ahead))

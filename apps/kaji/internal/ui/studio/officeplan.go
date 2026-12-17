@@ -10,15 +10,12 @@ import (
 
 // officePlan holds the office floor's movement state: zoom, routes and collisions.
 type officePlan struct {
-	// zoom is the chosen distance step; the open panel overrides it with the closest step.
-	zoom int
-	menu bool
-	// dist and focus ease toward the chosen step and the player so the camera follows smoothly.
+	// zoom is the user's preferred distance in metres. dist follows the active target.
+	zoom  float32
+	menu  bool
 	dist  float32
 	focus vec
 	ready bool
-	// wheel accumulates scroll points until they make a whole notch.
-	wheel float32
 	// route is what remains of the walk to w.target, nearest waypoint first.
 	route []vec
 	floor Floor
@@ -34,10 +31,10 @@ type officePlan struct {
 	twist float32
 }
 
-// Office camera: an isometric view, three distance steps. It starts looking north at 55°. Dragging turns it round the floor and tilts it, a two-finger trackpad rotation and Q and E turn it too; walls that face it are cut away (officescene.go).
-var zoomDistances = [3]float32{11, 18, 53}
-
 const (
+	zoomNear     = 9
+	zoomDefault  = 18
+	zoomFar      = 53
 	officePitch  = .96
 	officeFOV    = .62
 	officeSpin   = 1.6 // radians per second Q and E turn the view
@@ -57,65 +54,44 @@ const (
 
 func (w *world) planner() *officePlan {
 	if w.plan == nil {
-		w.plan = &officePlan{zoom: 1, dist: zoomDistances[1], pitch: officePitch}
+		w.plan = &officePlan{zoom: zoomDefault, dist: zoomDefault, pitch: officePitch}
 	}
 	return w.plan
 }
 
-// zoomStep is the camera distance step: 0 is 11 m, 1 is 18 m (default), 2 is 53 m. An open panel zooms to the closest step.
-func (w *world) zoomStep() int {
-	if w.plan == nil {
-		return 1
-	}
-	if w.plan.menu {
-		return 0
-	}
-	return w.plan.zoom
-}
-
-// zoom moves the camera one step closer (negative) or further (positive).
-func (w *world) zoom(by int) {
+// Scale distance proportionally so small gestures stay precise at close range.
+func (w *world) zoom(delta float32) {
 	p := w.planner()
-	p.zoom = max(0, min(len(zoomDistances)-1, p.zoom+by))
+	if p.menu || p.floor.FirstPerson || p.floor.Lift != 0 {
+		return
+	}
+	p.zoom = max(zoomNear, min(zoomFar, p.zoom*float32(math.Exp(float64(delta)))))
 }
 
-// scroll turns wheel and touchpad scrolls into zoom steps: scrolling the content down zooms in.
 func (w *world) scroll(dy float32) {
-	if !w.office {
-		return
-	}
-	p := w.planner()
-	if p.menu || p.floor.FirstPerson {
-		// The open panel holds the closest step, as the +/- keys do, so the wheel neither shows nor builds up a change.
-		p.wheel = 0
-		return
-	}
-	p.wheel += dy
-	for p.wheel >= wheelNotch {
-		p.wheel -= wheelNotch
-		w.zoom(-1)
-	}
-	for p.wheel <= -wheelNotch {
-		p.wheel += wheelNotch
-		w.zoom(1)
+	if w.office {
+		w.zoom(-dy * .10 / wheelNotch)
 	}
 }
 
-// aim is what the camera looks at: just ahead of the player in the view's direction, or at the farthest step the middle of the floor, nudged toward the camera, so the overview shows every room wherever the player is.
+// Gradually centre the floor as the camera pulls away from the player.
+func overviewMix(distance float32) float32 {
+	const start = 25
+	return smooth(max(0, min(1, (distance-start)/(zoomFar-start))))
+}
+
 func (p *officePlan) aim(w *world) vec {
 	if p.floor.Lift != 0 {
 		return vec{X: layout.Lifts[p.floor.Lift-1], Y: 1.12, Z: layout.Bounds.Max[1]}
 	}
 	back := vec{X: sin(w.orbit), Z: cos(w.orbit)}
-	if w.zoomStep() == len(zoomDistances)-1 {
-		return back.Scale(.9).Add(vec{Y: .9})
-	}
 	focus := w.player.Add(back.Scale(-1.2)).Add(vec{Y: .9})
 	offset := max(0, w.player.Z-layout.Bounds.Max[1])
 	focus.Z -= offset
 	focus = inFrame(focus, back, w.zoomDistance(), p.pitch)
 	focus.Z += offset
-	return focus
+	mix := overviewMix(w.targetDistance())
+	return focus.Scale(1 - mix).Add(back.Scale(.9).Add(vec{Y: .9}).Scale(mix))
 }
 
 // viewNear is how far in front of the focus, as a share of the camera distance, the bottom edge of the screen meets the floor at this pitch.
@@ -182,24 +158,37 @@ func inFrame(focus, back vec, distance, pitch float32) vec {
 	return focus
 }
 
-// zoomDistance is the camera distance of the current step at the current turn of the view.
-func (w *world) zoomDistance() float32 {
-	if w.plan != nil && w.plan.floor.Lift != 0 {
+func (w *world) targetDistance() float32 {
+	if w.plan == nil {
+		return zoomDefault
+	}
+	if w.plan.floor.Lift != 0 {
 		return 7.6
 	}
-	step := w.zoomStep()
-	d := zoomDistances[step]
-	if step == len(zoomDistances)-1 {
-		s := sin(w.orbit)
-		d += overviewSide * s * s
+	if w.plan.menu {
+		return 11
+	}
+	return w.plan.zoom
+}
+
+func (w *world) framingDistance(distance, aspect float32) float32 {
+	mix := overviewMix(distance)
+	s := sin(w.orbit)
+	d := distance + mix*overviewSide*s*s
+	if aspect > 0 {
+		d += (1-mix)*10*max(0, 1-aspect) + mix*d*max(0, 1.72/aspect-1)
 	}
 	return d
+}
+
+func (w *world) zoomDistance() float32 {
+	return w.framingDistance(w.targetDistance(), 0)
 }
 
 // snapCamera puts the camera straight on its target, as when the player is placed in a room.
 func (w *world) snapCamera() {
 	p := w.planner()
-	p.dist = w.zoomDistance()
+	p.dist = w.targetDistance()
 	p.focus = p.aim(w)
 	p.ready = true
 }
@@ -218,7 +207,6 @@ func (w *world) officeView(dt float32, f Floor) {
 			w.orbit = p.overheadOrbit
 		}
 		p.ready = false
-		p.wheel = 0
 		w.signs = nil
 	}
 	if f.Lift != 0 && p.floor.Lift == 0 {
@@ -230,13 +218,11 @@ func (w *world) officeView(dt float32, f Floor) {
 		p.ready = false
 	}
 	p.floor = f
-	if !f.Menu && !f.FirstPerson {
-		if w.keys.JustPressed("zoomin") {
-			w.zoom(-1)
-		}
-		if w.keys.JustPressed("zoomout") {
-			w.zoom(1)
-		}
+	if w.keys.Pressed("zoomin") || w.keys.JustPressed("zoomin") {
+		w.zoom(-dt)
+	}
+	if w.keys.Pressed("zoomout") || w.keys.JustPressed("zoomout") {
+		w.zoom(dt)
 	}
 	if !p.ready {
 		w.snapCamera()
@@ -247,7 +233,7 @@ func (w *world) officeView(dt float32, f Floor) {
 			w.orbit = wrap(w.orbit + spin*dt*officeSpin)
 		}
 	}
-	p.dist += (w.zoomDistance() - p.dist) * ease
+	p.dist += (w.targetDistance() - p.dist) * ease
 	p.focus = p.focus.Add(p.aim(w).Sub(p.focus).Scale(ease))
 }
 
@@ -275,13 +261,9 @@ func (w *world) officeCamera(aspect float32) *scene3d.Camera {
 	}
 	dist, focus := p.dist, p.focus
 	if !p.ready {
-		dist, focus = w.zoomDistance(), p.aim(w)
+		dist, focus = w.targetDistance(), p.aim(w)
 	}
-	if w.zoomStep() == 2 && aspect > 0 {
-		dist *= max(1, 1.72/aspect)
-	} else if aspect < 1 {
-		dist += 10 * (1 - aspect)
-	}
+	dist = w.framingDistance(dist, aspect)
 	flat := cos(p.pitch) * dist
 	eye := focus.Add(vec{X: sin(w.orbit) * flat, Y: sin(p.pitch) * dist, Z: cos(w.orbit) * flat})
 	if w.closeup > 0 {

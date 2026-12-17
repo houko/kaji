@@ -386,7 +386,7 @@ func TestPoseOfficeTiers(t *testing.T) {
 		t.Fatalf("%d staff visible at the default zoom", visible)
 	}
 	// Closer in, the staff out of view are hidden, so the engine does not skin them.
-	w.zoom(-1)
+	w.planner().zoom = 9
 	w.poseOffice(f, w.camera(1.6))
 	close := 0
 	for _, m := range staffModels {
@@ -399,7 +399,7 @@ func TestPoseOfficeTiers(t *testing.T) {
 	if close >= visible {
 		t.Fatalf("%d staff visible at the closest zoom, %d at the default", close, visible)
 	}
-	w.zoom(1)
+	w.planner().zoom = 18
 	// A dialogue isolates the speaker: one outlined seat, no staff.
 	w.closeup, w.focus = 1, 2
 	w.poseOffice(f, cam)

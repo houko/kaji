@@ -819,7 +819,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	w.keys.BindAxis("x", "a", "d")
 	w.keys.BindAxis("z", "w", "s")
 	w.keys.BindAxis("orbit", "q", "e")
-	// The office camera zooms between its distance steps with + and -, with or without shift.
+	// The office camera zooms continuously with + and -, with or without shift.
 	w.keys.Bind("zoomin", input.Key("="), input.Key("+"))
 	w.keys.Bind("zoomout", input.Key("-"), input.Key("_"))
 	w.keys.WatchKeys(cx)

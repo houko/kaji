@@ -356,7 +356,7 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 	}
 	// Nearer signs draw last so they stay on top.
 	sort.SliceStable(signs, func(i, j int) bool { return signs[i].depth > signs[j].depth })
-	small := w.zoomStep() >= 2
+	small := overviewMix(w.targetDistance()) >= .5
 	for _, s := range signs {
 		left, top, sw, sh := w.drawSign(d, s.pt.X, s.pt.Y, s.c, small, width)
 		// A few pixels of slack around the capsule make it easier to hit.
