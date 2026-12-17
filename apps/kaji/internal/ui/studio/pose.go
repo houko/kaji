@@ -112,29 +112,23 @@ func (w *world) pose(f Floor) {
 			continue
 		}
 		shadow.SetPosition(pos.Add(vec{Y: .02}))
-		if i == 0 && w.height == 0 {
+		if i == 0 {
 			st := upright(t, 0, .022, 1)
 			if w.walking || w.strideMix > 0 {
 				st = st.mix(walkingPose(w.gait, w.gaitSpeed), smooth(w.strideMix))
 			}
+			if w.jumpTime > 0 {
+				st = w.jumpPose(st)
+			}
 			st.pos, st.yaw = st.pos.Add(pos), yaw
 			w.crowdState().rig(root).apply(st)
 			continue
-		}
-		if i == 0 {
-			bob += w.height
-			if w.height > 0 {
-				swing = .62
-			}
 		}
 		pos.Y = bob + .008
 		root.SetPosition(pos)
 		root.SetRotation(math3d.QuatFromEuler(0, yaw, 0))
 		// Shift weight onto one foot and relax the elbows between strides.
 		rest := float32(1)
-		if i == 0 && (w.walking || w.height > 0) {
-			rest = 0
-		}
 		lean := [5]float32{.05, -.07, .11, -.10, .065}[i] * rest
 		bend := rest * (.19 + .045*sin(1.8*t))
 		for _, joint := range []struct {
@@ -486,6 +480,34 @@ func walkingPose(phase, speed float32) stance {
 	s.joints[jHead] = [3]float32{-.044 + .012*sin(2*phase), .066 * wave, -.012 * sin(phase)}
 	s.joints[jMantle][0] = .06
 	return s
+}
+
+// Keep the same rig and cloth scale as locomotion. Bend both knees before launch and absorb contact before resuming the stride.
+func (w *world) jumpPose(base stance) stance {
+	t := w.jumpTime
+	blend := smooth(min(1, t/jumpLoad, (jumpEnd-t)/.16))
+	u := max(0, min(1, (t-jumpLoad)/jumpAir))
+	tuck := sin(math.Pi * u)
+	load := sin(math.Pi * min(1, t/jumpLoad))
+	land := sin(math.Pi * max(0, (t-jumpLoad-jumpAir)/.18))
+	flex := .47*load + .43*land
+	s := upright(w.elapsed, 0, 0, 1)
+	s.pos.Y -= .85 * (1 - cos(flex))
+	s.joints[jTorso][0] = .36*flex + .085*tuck
+	s.joints[jHead][0] = -.25*flex - .05*tuck
+	for i := range 2 {
+		side := float32(1 - 2*i)
+		knee := flex + (.40+.06*side)*tuck
+		s.joints[jLegL+i][0] = -knee - .09*tuck
+		s.joints[jBootL+i][0] = 2 * knee
+		s.joints[jShoeL+i][0] = -knee + .28*tuck
+		s.joints[jArmL+i][0] = .48*load - .31*tuck - .20*land
+		s.joints[jCuffL+i][0] -= .32 * tuck
+	}
+	s.joints[jMantle][0] += .14*tuck + .10*land
+	out := base.mix(s, blend)
+	out.pos.Y += w.height
+	return out
 }
 
 // Walk the return route in the opposite direction without running the animation backwards. Ease the last step into the standing pose.

@@ -292,16 +292,17 @@ func (w *world) officeCamera(aspect float32) *scene3d.Camera {
 			yaw = wrap(w.yaw - math.Pi)
 			pitch = .08
 		}
-		eye := w.player.Add(vec{Y: standHead + w.height})
+		rise := smooth(w.height / jumpHeight)
+		eye := w.player.Add(vec{Y: standHead + .08*rise})
 		if w.sitting() {
 			eye = w.seatPosition().Add(vec{Y: seatedHead})
 		}
 		// One weight shift per stride, two footfalls. Translate the eye and aim together to keep the horizon level.
-		if w.height == 0 && w.strideMix > 0 {
+		if w.strideMix > 0 {
 			wave := cos(w.gait)
 			const gaitAmplitude = .5
 			offset := vec{X: .034 * sin(w.gait), Y: -.045 * wave * wave, Z: -.012 * sin(2*w.gait)}
-			eye = eye.Add(frame{yaw: yaw}.turn(offset).Scale(gaitAmplitude * smooth(w.strideMix)))
+			eye = eye.Add(frame{yaw: yaw}.turn(offset).Scale(gaitAmplitude * smooth(w.strideMix) * (1 - rise)))
 		}
 		forward := vec{X: -sin(yaw) * cos(pitch), Y: -sin(pitch), Z: -cos(yaw) * cos(pitch)}
 		cam := scene3d.NewPerspectiveCamera(eye, 1.18, aspect, .04, 200)

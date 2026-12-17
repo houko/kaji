@@ -79,7 +79,7 @@ type world struct {
 	yaw, orbit, gait, elapsed float32
 	gaitSpeed, strideMix      float32
 	walking                   bool
-	closeup, height, lift     float32
+	closeup, height, jumpTime float32
 	jumped, approached        int
 	focus                     int
 	room                      string
@@ -196,7 +196,7 @@ func starPosition(room string) vec {
 func (w *world) enter(room string) {
 	w.leaveObject()
 	w.room = room
-	w.closeup, w.height, w.lift = 0, 0, 0
+	w.closeup, w.height, w.jumpTime = 0, 0, 0
 	w.gait, w.strideMix = 0, 0
 	w.player = w.doorway()
 	w.target = w.player
@@ -373,7 +373,7 @@ func (w *world) stepLift(dt float32, f Floor, talk func(int)) {
 		*r = carriage{car: f.Lift, stop: w.target}
 		w.pending = -1
 		w.travel = true
-		w.height = 0
+		w.height, w.jumpTime = 0, 0
 	}
 	if w.travel {
 		w.walking = w.officeWalk(dt)
@@ -431,6 +431,26 @@ func (w *world) stepLift(dt float32, f Floor, talk func(int)) {
 		w.ride = carriage{}
 		talk(LiftDone)
 	}
+}
+
+const (
+	jumpHeight = .28
+	jumpLoad   = .10
+	jumpAir    = .48
+	jumpEnd    = jumpLoad + jumpAir + .18
+)
+
+// Sample the same ballistic arc at every frame rate. Ignore repeats until the feet have settled.
+func (w *world) advanceJump(dt float32, request bool) {
+	if w.jumpTime == 0 && !request {
+		return
+	}
+	w.jumpTime += dt
+	if w.jumpTime >= jumpEnd {
+		w.jumpTime = 0
+	}
+	u := max(0, min(1, (w.jumpTime-jumpLoad)/jumpAir))
+	w.height = jumpHeight * 4 * u * (1 - u)
 }
 
 func (w *world) step(dt float32, f Floor, talk func(int)) {
@@ -500,6 +520,9 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 		}
 		w.ride = carriage{}
 	}
+	request := w.keys.JustPressed("jump") || w.jumped != f.Jump
+	w.jumped = f.Jump
+	w.advanceJump(dt, request && !f.Menu && !f.Closeup && !f.Portrait)
 	if f.Menu && w.office && w.travel {
 		w.walking = w.officeWalk(dt)
 		if !w.walking {
@@ -523,15 +546,6 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 	if w.approached != f.Approach {
 		w.approached = f.Approach
 		w.approach(0)
-	}
-	if (w.keys.JustPressed("jump") || w.jumped != f.Jump) && w.height == 0 {
-		w.lift = 5.4
-	}
-	w.jumped = f.Jump
-	w.lift -= dt * 13.8
-	w.height = max(0, w.height+w.lift*dt)
-	if w.height == 0 {
-		w.lift = 0
 	}
 	if f.Star && w.player.Sub(starPosition(f.Room)).Len() < .59 && w.height < .9 {
 		talk(PickStar)

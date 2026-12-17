@@ -812,3 +812,46 @@ func TestOfficeFollowSightline(t *testing.T) {
 		}
 	}
 }
+
+func TestJumpArc(t *testing.T) {
+	for _, hz := range []int{30, 60, 120} {
+		w := officeWorld("lobby")
+		f := Floor{Room: "lobby", Office: true, FirstPerson: true, Jump: 1}
+		var peak float32
+		for i := 0; i < hz; i++ {
+			if i == hz/4 {
+				f.Jump++
+			}
+			w.step(1/float32(hz), f, func(int) {})
+			peak = max(peak, w.height)
+			if dy := absf(w.officeCamera(1.6).Pos.Y - standHead); dy > .10 {
+				t.Fatalf("%d Hz: head displacement %.3f", hz, dy)
+			}
+			if i >= hz*6/10 && w.height != 0 {
+				t.Fatal("jump retriggered in flight")
+			}
+		}
+		if peak < .25 || peak > .30 {
+			t.Fatalf("%d Hz: peak %.3f", hz, peak)
+		}
+	}
+}
+
+func TestJumpPose(t *testing.T) {
+	w := officeWorld("lobby")
+	base := upright(0, 0, .022, 1)
+	sample := func(dt float32) stance {
+		w.advanceJump(dt, true)
+		return w.jumpPose(base)
+	}
+	load := sample(.065)
+	apex := sample(.275)
+	contact := sample(.24)
+	land := sample(.07)
+	if load.pos.Y >= base.pos.Y || apex.pos.Y < .26 || land.pos.Y >= contact.pos.Y || land.joints[jBootL][0] <= contact.joints[jBootL][0] {
+		t.Fatal("missing preload, tuck or landing compression")
+	}
+	if sample(.15) != base {
+		t.Fatal("jump did not return to the original stance")
+	}
+}
