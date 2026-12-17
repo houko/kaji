@@ -413,3 +413,23 @@ func TestOfficeParallelPermission(t *testing.T) {
 		t.Fatal("desk did not route to task", c)
 	}
 }
+
+func TestStudioStoreyBindings(t *testing.T) {
+	old := officeFloors{Products: [2]string{"main", "existing"}}
+	for _, c := range []struct {
+		ws    string
+		upper bool
+		level int
+	}{{"main", false, 0}, {"existing", false, 1}, {"another", true, 1}, {"", false, 0}} {
+		if got := old.levelFor(protocol.BotItem{WorkspaceID: c.ws, Studio: &protocol.StudioMission{Upper: c.upper}}); got != c.level {
+			t.Errorf("%s opened on level %d", c.ws, got)
+		}
+	}
+	people := []protocol.StudioEmployee{{ID: "a", Room: "design", Seat: 1}, {ID: "b", Room: "design", Seat: 1, Upper: true}}
+	for _, p := range people {
+		got := floorStaff(people, p.Upper)
+		if len(got) != 1 || got[0].ID != p.ID {
+			t.Fatal(got)
+		}
+	}
+}

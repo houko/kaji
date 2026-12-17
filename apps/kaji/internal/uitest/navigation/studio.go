@@ -411,7 +411,7 @@ func StudioGame(t *testing.T) {
 		app.WaitFor("id:studio-dialog", 3*time.Second)
 	}
 	visit("engineering")
-	app.WaitFor("id:studio-surface >> text:/What should we build/", 4*time.Second)
+	app.WaitFor("id:studio-surface >> text:/Build a playable demo/", 4*time.Second)
 	app.Press("id:studio-close")
 	// The CEO walks along the corridors to the room before talking to its lead.
 	app.Advance(700 * time.Millisecond)
@@ -421,7 +421,7 @@ func StudioGame(t *testing.T) {
 	app.PressAt("id:studio-floor", core.Point{X: floor.Size.Width/2 - floor.Size.Height*.183, Y: floor.Size.Height * .405})
 	app.Advance(1500 * time.Millisecond)
 	app.Screenshot("studio/approach")
-	app.WaitFor("id:studio-surface >> text:/What should we build/", 4*time.Second)
+	app.WaitFor("id:studio-surface >> text:/Build a playable demo/", 4*time.Second)
 	app.Press("id:studio-seats")
 	app.Press("id:studio-limit-2")
 	app.Type("id:studio-brief", "Build a tiny calendar")

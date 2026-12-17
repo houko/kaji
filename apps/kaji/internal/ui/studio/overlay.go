@@ -168,6 +168,33 @@ var roomIcons = map[string]func() *core.SVG{
 	"ops": lucide.Server, "security": lucide.ShieldCheck, "meeting": lucide.Presentation, "lounge": lucide.Coffee,
 }
 
+// StationIcon keeps the floor signs and the directory in sync.
+func StationIcon(id string, upper bool) func() *core.SVG {
+	if upper {
+		switch id {
+		case "lobby":
+			return lucide.Workflow
+		case "engineering":
+			return lucide.Monitor
+		case "launch":
+			return lucide.Network
+		case "data":
+			return lucide.Cpu
+		case "marketing":
+			return lucide.Palette
+		case "support":
+			return lucide.Smartphone
+		case "meeting":
+			return lucide.Mic
+		case "lounge":
+			return lucide.Gamepad2
+		}
+	} else if id == "engineering" || id == "product" {
+		return lucide.Gamepad2
+	}
+	return roomIcons[id]
+}
+
 // screenAnchor projects a world point and reports whether it is in front of the camera and inside the view; labels anchored anywhere else are skipped.
 func screenAnchor(cam *scene3d.Camera, p vec, width, height float32) (math3d.Vec2, float32, bool) {
 	pt, depth, ok := cam.WorldToScreen(p, width, height)
@@ -353,7 +380,7 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 			}
 			previous = pt
 			bg := core.RGB(0x233652)
-			icon := roomIcons[id]
+			icon := StationIcon(id, f.Upper)
 			if f.Accepted[i] {
 				bg = core.RGB(0x117861)
 				icon = lucide.CheckCheck
@@ -486,7 +513,7 @@ func (w *world) drawSign(d *core.Drawing, x, y float32, c Crew, small bool, view
 	}
 	d.SetFillColor(c.Dot()).BeginPath().Ellipse(cx, cy, dot, dot).Fill()
 	ix := cx + dot + 7
-	if icon := roomIcons[c.Room]; icon != nil {
+	if icon := StationIcon(c.Room, w.upper); icon != nil {
 		d.SetFillColor(core.RGB(0xffdc89)).DrawSVGIn(icon(), ix, cy-iconSize/2, iconSize, iconSize)
 	}
 	tx := ix + iconSize + 6
@@ -659,7 +686,7 @@ func (w *world) officeChart(d *core.Drawing, cam *scene3d.Camera, width, height 
 				quad(area.Min[0], area.Min[1], area.Max[0], area.Max[1])
 			}
 		}
-		if r.Kind == "desk" && w.closeup < .76 {
+		if r.Kind == "desk" && !island(*r) && w.closeup < .76 {
 			// Draw individual desks in seat coordinates so the open lanes stay visible on the software floor plan.
 			for _, s := range r.Seats {
 				axis := frame{origin: r.at(s.Pos), yaw: s.Yaw}

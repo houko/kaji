@@ -107,6 +107,10 @@ func floorStaff(staff []protocol.StudioEmployee, upper bool) []protocol.StudioEm
 	return slices.DeleteFunc(slices.Clone(staff), func(p protocol.StudioEmployee) bool { return p.Upper != upper })
 }
 
+func stationIcon(r studioRoom, upper func() bool, size core.Points, tint func() core.Color) core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node { return ui.Icon(studio.StationIcon(r.id, upper()), size, tint) })
+}
+
 func StudioScreen(cx *core.Scope, app *state.AppState, playtest func()) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		app.ActiveHostID.Get()
@@ -344,11 +348,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		if !menu.Get() || panelMode.Get() != liftPanel {
 			departmentView()
 		}
-		if item.Studio.Upper {
-			floorIndex.Set(1)
-		} else {
-			floorIndex.Set(0)
-		}
+		floorIndex.Set(house.GetUntracked().levelFor(item))
 		pinFloor(item.WorkspaceID)
 		baseID.Set(latest(item.WorkspaceID).ID)
 		milestone.Set(item.ID)
@@ -588,7 +588,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 				}
 				return core.Style{}
 			},
-			Children: []core.Node{ui.Icon(r.icon, 14, gold), ui.Textf(func() string {
+			Children: []core.Node{stationIcon(r, upper, 14, gold), ui.Textf(func() string {
 				if progress()[i] {
 					return "✓ " + stationRoom(r, upper()).title(cx)
 				}
@@ -635,9 +635,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 			return
 		}
 		target := p.Floor
-		if terminal {
-			target = 0
-		} else if p.Workspace != "" && house.GetUntracked().Products[1-target] == p.Workspace {
+		if !terminal && p.Workspace != "" && house.GetUntracked().Products[1-target] == p.Workspace {
 			target = 1 - target
 		}
 		key := draftKey{p.Workspace, p.Project, p.Room, target}
@@ -947,7 +945,13 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		if m.Delivery && page == "handoffs" {
 			for i, step := range m.Steps {
 				handoffs = append(handoffs, small(fmt.Sprintf("studio-step-%d", i), lucide.MessageCircle, func() string {
-					title := roomTitleFor(step.Room)
+					title := step.Room
+					for _, r := range rooms {
+						if r.id == step.Room {
+							title = r.title(cx)
+							break
+						}
+					}
 					for _, h := range m.Hires {
 						if h.AgentID == step.AgentID {
 							title += " · " + h.Name
@@ -1381,7 +1385,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 			continue
 		}
 		desks = append(desks, core.View{Style: row, Children: []core.Node{
-			ui.Icon(r.icon, 15, colors.Accent),
+			stationIcon(r, upper, 15, colors.Accent),
 			core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{
 				ui.Textf(func() string { return stationRoom(r, upper()).title(cx) }, 13, ui.Medium, colors.Text),
 				core.Text{ContentFunc: func() string {
@@ -1726,7 +1730,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 			if !r.assignable() {
 				continue
 			}
-			departments = append(departments, motion.MenuItem{TestID: "studio-home-" + r.id, Icon: r.icon, TextFunc: func() string { return stationRoom(r, upper()).title(cx) }, OnSelect: func() { home.Set(r.id); seat.Set(0) }})
+			departments = append(departments, motion.MenuItem{TestID: "studio-home-" + r.id, Icon: studio.StationIcon(r.id, upper()), TextFunc: func() string { return stationRoom(r, upper()).title(cx) }, OnSelect: func() { home.Set(r.id); seat.Set(0) }})
 		}
 		var fields []core.Node
 		if manager {
@@ -2364,6 +2368,14 @@ type officeFloors struct {
 	Evening           [2]bool
 	Furniture, Finish [2]int
 	HidePlants        [2]bool
+}
+
+// A pre-upgrade assignment has no storey field. Its saved workspace binding remains authoritative during lift transfers.
+func (prefs officeFloors) levelFor(item protocol.BotItem) int {
+	if item.Studio.Upper || item.WorkspaceID != "" && prefs.Products[1] == item.WorkspaceID {
+		return 1
+	}
+	return 0
 }
 
 type officeEmployee struct {
