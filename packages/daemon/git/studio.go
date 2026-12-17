@@ -11,6 +11,8 @@ import (
 	"strings"
 )
 
+var ErrEmptyTask = errors.New("task produced no changes")
+
 // ApplyTask copies the delta between two daemon checkpoints into a working tree without touching the real index. Git applies the complete patch or rejects it. Reverse validation handles a restart after applying but before recording completion.
 func ApplyTask(ctx context.Context, cwd, base, result string) error {
 	patch, err := os.CreateTemp("", "kaji-task-*.patch")
@@ -33,7 +35,7 @@ func ApplyTask(ctx context.Context, cwd, base, result string) error {
 		return err
 	}
 	if info.Size() == 0 {
-		return errors.New("task produced no changes")
+		return ErrEmptyTask
 	}
 	apply := func(flags ...string) error {
 		args := append([]string{"apply", "--binary", "--whitespace=nowarn"}, flags...)

@@ -1488,8 +1488,18 @@ studioInFlight:
   message: "执行中"
 studioOffice:
   message: "公司总览"
+studioNative:
+  message: "Kaji 蜂群"
+studioNativeNote:
+  message: "并行分工与交叉复核"
+studioNativeCost:
+  message: "多次调用模型，额度消耗较高"
+studioNativeBoard:
+  message: "蜂群消息板"
+studioPeer:
+  message: "交叉复核"
 studioSwarm:
-  message: "AGY 蜂群"
+  message: "委托给 AGY"
 studioSwarmNote:
   message: "并行分工与交叉验证 · 额度消耗较高"
 studioSwarmSetup:

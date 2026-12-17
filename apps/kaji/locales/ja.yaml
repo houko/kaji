@@ -1488,8 +1488,18 @@ studioInFlight:
   message: "進行中"
 studioOffice:
   message: "会社概要"
+studioNative:
+  message: "Kaji スウォーム"
+studioNativeNote:
+  message: "並列作業と相互レビュー"
+studioNativeCost:
+  message: "複数回の呼び出しで使用量が増えます"
+studioNativeBoard:
+  message: "共有ボード"
+studioPeer:
+  message: "相互レビュー"
 studioSwarm:
-  message: "AGY スウォーム"
+  message: "AGY に委任"
 studioSwarmNote:
   message: "並列作業と相互検証 · 使用量が増えます"
 studioSwarmSetup:

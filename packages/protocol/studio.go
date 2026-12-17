@@ -25,6 +25,7 @@ type StudioOrder struct {
 	Check        string `json:"check,omitempty"`
 	Delivery     bool   `json:"delivery,omitempty"`
 	Swarm        bool   `json:"swarm,omitempty"`
+	NativeSwarm  bool   `json:"nativeSwarm,omitempty"`
 	BotID        string `json:"botId"`
 	ProjectID    string `json:"projectId,omitempty"`
 	ContinueFrom string `json:"continueFrom,omitempty"`
@@ -165,6 +166,7 @@ func (e *StudioEvidence) Passed() bool {
 
 // StudioTask IDs are one-based positions in topological order. Only the daemon assigns workspaces, employees and execution state.
 type StudioTask struct {
+	PeerReview  string `json:"peerReview,omitempty"`
 	Title       string `json:"title"`
 	DependsOn   []int  `json:"dependsOn,omitempty"`
 	Status      string `json:"status"`
@@ -187,19 +189,20 @@ type StudioMission struct {
 	Evidence *StudioEvidence `json:"evidence,omitempty"`
 	Model    string          `json:"model,omitempty"`
 
-	Delivery  bool           `json:"delivery,omitempty"`
-	Swarm     bool           `json:"swarm,omitempty"`
-	Steps     []StudioStep   `json:"steps,omitempty"`
-	Room      string         `json:"room"`
-	ProjectID string         `json:"projectId,omitempty"`
-	Previous  string         `json:"previous,omitempty"`
-	Criteria  string         `json:"criteria,omitempty"`
-	Feedback  string         `json:"feedback,omitempty"`
-	Seats     int            `json:"seats"`
-	Lead      string         `json:"lead"`
-	Provider  string         `json:"provider"`
-	Phase     string         `json:"phase"`
-	ActiveID  string         `json:"activeId,omitempty"`
-	Charges   []StudioCharge `json:"charges,omitempty"`
-	Hires     []StudioHire   `json:"hires,omitempty"`
+	Delivery    bool           `json:"delivery,omitempty"`
+	Swarm       bool           `json:"swarm,omitempty"`
+	NativeSwarm bool           `json:"nativeSwarm,omitempty"`
+	Steps       []StudioStep   `json:"steps,omitempty"`
+	Room        string         `json:"room"`
+	ProjectID   string         `json:"projectId,omitempty"`
+	Previous    string         `json:"previous,omitempty"`
+	Criteria    string         `json:"criteria,omitempty"`
+	Feedback    string         `json:"feedback,omitempty"`
+	Seats       int            `json:"seats"`
+	Lead        string         `json:"lead"`
+	Provider    string         `json:"provider"`
+	Phase       string         `json:"phase"`
+	ActiveID    string         `json:"activeId,omitempty"`
+	Charges     []StudioCharge `json:"charges,omitempty"`
+	Hires       []StudioHire   `json:"hires,omitempty"`
 }

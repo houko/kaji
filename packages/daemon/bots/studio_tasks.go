@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -221,6 +223,11 @@ func (r *studioRun) taskWave(ready []int, brief, notes string) error {
 			failure = err
 		}
 	}
+	return r.integrateTasks(ready, failure)
+}
+
+func (r *studioRun) integrateTasks(ready []int, failure error) error {
+	m := r.item.Studio
 	// Integrate in plan order so scheduling jitter cannot change the result.
 	for _, i := range ready {
 		t := &m.Tasks[i]
@@ -230,9 +237,21 @@ func (r *studioRun) taskWave(ready []int, brief, notes string) error {
 		if err := r.available(); err != nil {
 			return err
 		}
-		if err := git.ApplyTask(r.ctx, r.ws.Cwd, t.Base, t.Result); err != nil {
+		var err error
+		if !m.NativeSwarm || m.BaseTree != "" {
+			err = git.ApplyTask(r.ctx, r.ws.Cwd, t.Base, t.Result)
+			if m.NativeSwarm && errors.Is(err, git.ErrEmptyTask) {
+				err = nil
+			}
+		}
+		if err != nil {
 			t.Status, t.Failure = "blocked", err.Error()
 			t.Result = ""
+			if m.NativeSwarm {
+				t.Report = ""
+				reviewer := (i + len(m.Tasks) - 1) % len(m.Tasks)
+				m.Tasks[reviewer].PeerReview = ""
+			}
 			failure = err
 		} else {
 			t.Status = "integrated"
@@ -253,6 +272,22 @@ func (r *studioRun) prepareTask(i int, h protocol.StudioHire) error {
 	t := &r.item.Studio.Tasks[i]
 	if err := r.available(); err != nil {
 		return err
+	}
+	scratch := r.item.Studio.NativeSwarm && r.item.Studio.BaseTree == ""
+	if t.WorkspaceID == "" && scratch {
+		dir, err := os.MkdirTemp(r.s.deps.HomeDir, "studio-member-")
+		if err != nil {
+			return err
+		}
+		created, err := r.s.deps.CreateWorkspace(r.ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: h.Name + " · " + h.Role, TitleSource: protocol.TitleSourceUser})
+		if err != nil {
+			_ = os.Remove(dir)
+			return err
+		}
+		t.WorkspaceID = created.Workspace.ID
+		if err := r.save(); err != nil {
+			return err
+		}
 	}
 	if t.WorkspaceID == "" {
 		base, err := git.PinSnapshot(r.ctx, r.ws.Cwd, fmt.Sprintf("refs/kaji/studio/%s/%d/base", r.item.ID, i+1))
@@ -277,7 +312,11 @@ func (r *studioRun) prepareTask(i int, h protocol.StudioHire) error {
 	if err != nil {
 		return err
 	}
-	if !ok || ws.Archived || ws.ParentWorkspaceID != r.ws.ID || ws.ProjectID != r.ws.ProjectID || ws.Branch != t.Branch {
+	valid := ws.ParentWorkspaceID == r.ws.ID && ws.ProjectID == r.ws.ProjectID && ws.Branch == t.Branch
+	if scratch {
+		valid = filepath.Dir(ws.Cwd) == filepath.Clean(r.s.deps.HomeDir) && strings.HasPrefix(filepath.Base(ws.Cwd), "studio-member-") && ws.Cwd != r.ws.Cwd
+	}
+	if !ok || ws.Archived || !valid {
 		return errors.New("task workspace changed")
 	}
 	if t.AgentID == "" {

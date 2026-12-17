@@ -1501,8 +1501,18 @@ studioInFlight:
   message: "In progress"
 studioOffice:
   message: "Company"
+studioNative:
+  message: "Kaji swarm"
+studioNativeNote:
+  message: "Parallel work and peer review"
+studioNativeCost:
+  message: "Multiple model calls · Higher quota use"
+studioNativeBoard:
+  message: "Shared board"
+studioPeer:
+  message: "Review"
 studioSwarm:
-  message: "AGY swarm"
+  message: "Delegate to AGY"
 studioSwarmNote:
   message: "Parallel work and review · High quota use"
 studioSwarmSetup:

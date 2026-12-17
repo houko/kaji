@@ -106,7 +106,7 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 			req.Room, req.ProjectID, req.Delivery, req.Seats = m.Room, m.ProjectID, m.Delivery, m.Seats
 			req.Brief, req.Criteria = it.Title, m.Criteria
 			req.Check = m.Check
-			req.Upper, req.Swarm = m.Upper, m.Swarm
+			req.Upper, req.Swarm, req.NativeSwarm = m.Upper, m.Swarm, m.NativeSwarm
 		}
 		if it.Studio.ProjectID != req.ProjectID {
 			return empty, errors.New("previous assignment unavailable")
@@ -125,10 +125,13 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 	if b.Paused {
 		return empty, errors.New("resume the bot before assigning work")
 	}
+	if req.NativeSwarm && (req.Swarm || req.Delivery || req.Seats < 2) {
+		return empty, errors.New("native swarm requires 2–3 specialists and a single dispatch mode")
+	}
 	if req.Swarm && (b.Provider != "antigravity" || req.Delivery || req.Seats != 1) {
 		return empty, errors.New("AGY swarm requires a single Antigravity coordinator without cross-team delivery")
 	}
-	mission := &protocol.StudioMission{Swarm: req.Swarm, Upper: req.Upper, Delivery: req.Delivery, Room: req.Room, ProjectID: req.ProjectID, Previous: req.ContinueFrom, Criteria: req.Criteria, Feedback: req.Feedback, Lead: b.Name, Provider: b.Provider, Model: b.Model, Seats: req.Seats, Phase: "planning", Check: strings.TrimSpace(req.Check)}
+	mission := &protocol.StudioMission{NativeSwarm: req.NativeSwarm, Swarm: req.Swarm, Upper: req.Upper, Delivery: req.Delivery, Room: req.Room, ProjectID: req.ProjectID, Previous: req.ContinueFrom, Criteria: req.Criteria, Feedback: req.Feedback, Lead: b.Name, Provider: b.Provider, Model: b.Model, Seats: req.Seats, Phase: "planning", Check: strings.TrimSpace(req.Check)}
 	if err := validateCheck(mission); err != nil {
 		return empty, err
 	}
@@ -485,6 +488,9 @@ func (r *studioRun) execute(previous string) error {
 	}
 	if mission.Feedback != "" {
 		brief += "\nCEO revision: " + mission.Feedback + "\nAddress the feedback on the existing checkout, preserve prior work and report what changed."
+	}
+	if mission.NativeSwarm {
+		return r.runSwarm(brief)
 	}
 	if mission.Swarm {
 		mission.Phase, mission.ActiveID = "building", r.item.AgentID

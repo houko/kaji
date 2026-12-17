@@ -49,6 +49,10 @@ func studioDemo(prompt string) string {
 		return string(data)
 	}
 	if strings.HasPrefix(header, "[Studio work ") {
+		if _, peer, ok := strings.Cut(body, "\nPeer assignment: "); ok {
+			task, _, _ := strings.Cut(peer, "\n")
+			return "Demo · " + task + " — Check this proposal against the acceptance criteria in a playtest. No build was executed."
+		}
 		_, role, _ := strings.Cut(body, "Your role: ")
 		role, _, _ = strings.Cut(role, "\n")
 		report := map[string]string{

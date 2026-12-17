@@ -281,6 +281,9 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 			text(level+"   "+roomName(it.Studio.Room, s.upper[index]), end+12, y+19, 13, 164, muted)
 		}
 		title := strings.Join(strings.Fields(it.Title), " ")
+		if it.Studio.NativeSwarm {
+			title = locales.StudioNative(cx) + "  ·  " + title
+		}
 		if it.Studio.Swarm {
 			title = locales.StudioSwarm(cx) + "  ·  " + title
 		}
