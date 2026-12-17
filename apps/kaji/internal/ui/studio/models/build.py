@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 out = Path(__file__).resolve().parent
+blender = shutil.which("blender") or "/Applications/Blender.app/Contents/MacOS/Blender"
 
 
 # ---- Office floor layout ----
@@ -307,6 +308,7 @@ tmp = tempfile.TemporaryDirectory()
 root = Path(tmp.name)
 palette = {
     "ink": "192140",
+    "yldm_navy": "132B43",
     "boot": "313350",
     "hair": "f9f2dd",
     "skin": "ffceb0",
@@ -935,26 +937,13 @@ def counter_arc(x, z, r, segments=9, sweep=0.35):
         part("brass", px, 1.025, pz, 0.48, 0.05, 0.24, ry=a)
 
 
-def _stroke(color, x0, y0, x1, y1, z, width=0.08, depth=0.03):
-    # A flat bar from (x0, y0) to (x1, y1) on a wall-facing plane at z.
-    part(color, (x0 + x1) / 2, (y0 + y1) / 2, z, math.hypot(x1 - x0, y1 - y0) + width, width, depth, rz=math.atan2(y1 - y0, x1 - x0))
-
-
-_GLYPHS = {
-    # Unit strokes in a 0.75 x 1 cell centred on the origin.
-    "K": [(-0.25, -0.5, -0.25, 0.5), (-0.2, 0.0, 0.3, 0.5), (-0.05, 0.12, 0.3, -0.5)],
-    "A": [(-0.33, -0.5, 0.0, 0.5), (0.33, -0.5, 0.0, 0.5), (-0.17, -0.12, 0.17, -0.12)],
-    "J": [(0.22, 0.5, 0.22, -0.38), (-0.25, -0.5, 0.22, -0.5), (-0.25, -0.5, -0.25, -0.22), (-0.05, 0.5, 0.36, 0.5)],
-    "I": [(0.0, 0.5, 0.0, -0.5), (-0.2, 0.5, 0.2, 0.5), (-0.2, -0.5, 0.2, -0.5)],
-}
-
-
-def logo_letters(x, y, z, h=0.6, color="gold", text="KAJI"):
-    pitch = h * 1.1
-    for i, ch in enumerate(text):
-        cx = x + (i - (len(text) - 1) / 2) * pitch
-        for x0, y0, x1, y1 in _GLYPHS[ch]:
-            _stroke(color, cx + x0 * h, y + y0 * h, cx + x1 * h, y + y1 * h, z, width=h * 0.14)
+def yldm_sign(x, y, z, width):
+    # Embed the sign in each wall's decor group so camera cutaways hide it with the backing.
+    if "yldm" not in _packed:
+        model = root / "yldm.glb"
+        subprocess.run([blender, "--background", "--factory-startup", "-t", "2", "--python-exit-code", "1", "--python", str(out / "props" / "build_yldm.py"), "--", str(model)], check=True)
+        _packed["yldm"] = model
+    _place("yldm", x, y, z, scale=width)
 
 
 def lift_door(x, z):
@@ -1245,8 +1234,8 @@ def _lobby_room(room):
     _place("monitor_lobby", -0.45, 1.05, 0.62, ry=math.atan2(0.45, -1.92))
     # Reception faces the lift bank across the arrival hall.
     with _wall("n", 2.4, decor=True):
-        part("teal", 0, 1.45, _WALL + 0.015, 3.4, 1.6, 0.03)
-        logo_letters(0, 1.45, _WALL + 0.045, 0.6, "gold")
+        part("yldm_navy", 0, 1.45, _WALL + 0.015, 3.6, 1.6, 0.03)
+        yldm_sign(0, 1.70, _WALL + 0.046, 2.18)
         for s in (-1, 1):
             for x in (2.0, 2.22, 2.44, 2.66, 2.88):
                 part("bronze", s * x, 1.40, _WALL + 0.045, 0.09, 1.82, 0.075)
@@ -1445,12 +1434,12 @@ def core(x0, z0, x1, z1):
     # Keep the executive desktop and decision tray inside the original footprint.
     box("slate", x0, 0, z0, x1, 0.014, 0.5)
     with _wall("n", 2.08):
-        box("pine", x0, 0, z0, x1, 2.05, z0 + 0.12)
+        box("yldm_navy", x0, 0, z0, x1, 2.05, z0 + 0.12)
     for x in (x0, x1):
         box("brass", x, 0, z0, x + 0.06, 2.08, z0 + 0.15)
         box("glass", x, 0, z0 + 0.15, x + 0.05, 1.12, z1)
     with _wall("n", 2.08, decor=True):
-        logo_letters(-2.82, 1.43, z0 + 0.14, .32, "snow")
+        yldm_sign(-2.82, 1.48, z0 + 0.13, 1.82)
         for x in (x0+.12, x1-.12):
             for k in range(4):
                 part("vellum", x+(.11*k if x < -2.82 else -.11*k), 1.025, z0+.14, .069, 2.05, .045)
@@ -1878,7 +1867,6 @@ if "--office" in sys.argv:
     sys.exit(0)
 
 
-blender = shutil.which("blender") or "/Applications/Blender.app/Contents/MacOS/Blender"
 subprocess.run(
     [
         blender,
