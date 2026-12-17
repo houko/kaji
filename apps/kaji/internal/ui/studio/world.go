@@ -261,39 +261,45 @@ func (w *world) arrived() {
 	w.yaw = w.frame().yaw + 2.95
 }
 
-func (w *world) setup(cx *core.Scope, dev *gpu.Device, capacity staffCapacity, uniforms, upper bool) error {
+func prepareStage(office bool, capacity staffCapacity, uniforms, upper bool) (*scenemodel.Built, error) {
 	data, err := assets.ReadFile("office.scene.yaml")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	doc, err := sceneformat.Parse(data)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if w.office && upper {
+	if office && upper {
 		installAtriumExhibits(doc)
 	}
 	if err := capacity.expand(doc); err != nil {
-		return err
+		return nil, err
 	}
 	if uniforms {
 		applyUniforms(doc)
 	}
+	built, err := scenemodel.Build(doc, scene3d.NewScene().Root(), scenemodel.NewAssets(assets))
+	if err != nil {
+		return nil, err
+	}
+	shadeCast(built, (&world{office: office}).look())
+	if office {
+		if err := fitStorey(built, storey(upper)); err != nil {
+			return nil, err
+		}
+	}
+	return built, nil
+}
+
+func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built, uniforms bool) error {
 	w.scn = nil
 	if w.crowd != nil {
 		clear(w.crowd.rigs)
 		clear(w.crowd.posed)
 	}
-	w.built, err = scenemodel.Build(doc, scene3d.NewScene().Root(), scenemodel.NewAssets(assets))
-	if err != nil {
-		return err
-	}
-	shadeCast(w.built, w.look())
-	if w.office {
-		if err := fitStorey(w.built, storey(upper)); err != nil {
-			return err
-		}
-	}
+	w.built = built
+	var err error
 	if uniforms {
 		if err := w.officeNodes().validateFaces(); err != nil {
 			return err
@@ -900,8 +906,8 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 }
 
 // View is the studio office. arrive reports the room the player walked into.
-func View(cx *core.Scope, floor func() Floor, talk func(int), arrive func(room string)) core.Node {
-	return stage(cx, "studio", floor, talk, arrive)
+func View(cx *core.Scope, floor func() Floor, talk func(int), arrive func(room string), controls ...core.Node) core.Node {
+	return stage(cx, "studio", floor, talk, arrive, controls...)
 }
 
 // Stage keeps one renderer while a player travels between locations. The
@@ -910,7 +916,7 @@ func Stage(cx *core.Scope, id string, floor func() Floor, talk func(int)) core.N
 	return stage(cx, id, floor, talk, nil)
 }
 
-func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive func(string)) core.Node {
+func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive func(string), controls ...core.Node) core.Node {
 	w := &world{keys: input.NewActions(), arrive: arrive, inspect: talk}
 	cx.Untrack(func() { w.office = floor().Office; w.upper = floor().Upper; w.enter(floor().Room) })
 	for _, key := range []string{"a", "d", "w", "s", "q", "e"} {
@@ -931,6 +937,9 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	w.keys.WatchKeys(cx)
 	frame := core.NewSignal(cx, 0)
 	chart := core.NewSignal(cx, true)
+	opening := core.NewSignal(cx, w.office)
+	var elapsed, fade float32
+	ready := false
 	// Keep the illustrated portrait until the first drawable at this size is ready.
 	painted := core.NewSignal(cx, false)
 	samples := core.NewSignal(cx, w.sampleCount())
@@ -945,13 +954,22 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	// sleep and let the loop follow the OS lifecycle across backgrounding.
 	loop := &gameloop.Loop{Rate: 60, OnDemand: true, Idle: func() bool { return chart.GetUntracked() && floor().Portrait }, Update: func(dt time.Duration) {
 		f := floor()
+		if opening.GetUntracked() {
+			elapsed += float32(dt.Seconds())
+			if ready {
+				fade += float32(dt.Seconds()) / .32
+				if fade >= 1 || cx.Env().ReduceMotion() {
+					opening.Set(false)
+				}
+			}
+		}
 		w.step(float32(dt.Seconds()), f, talk)
 		frame.Set(frame.GetUntracked() + 1)
 	}}
 	loop.Run(cx)
 	fill := core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)}
 	var width, height float32
-	return core.View{Style: fill, OnWheel: func(e core.WheelEvent) {
+	root := core.View{Style: fill, OnWheel: func(e core.WheelEvent) {
 		if e.Phase != core.GestureEnded && e.Phase != core.GestureCancelled {
 			w.scroll(float32(e.Delta.Y))
 		}
@@ -960,14 +978,17 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 		core.Dynamic(func(vcx *core.Scope) core.Node {
 			pool := capacity.Get()
 			uniforms, upper := wardrobe.Get(), level.Get()
+			var generation int
+			fallback := func() { generation++; chart.Set(true); opening.Set(false) }
 			return gpu.View(vcx, gpu.ViewProps{Style: fill, TestID: id + "-gpu", DepthFormat: gpu.FormatDepth24Plus, SampleCount: samples.Get(), RetainResources: true,
 				OnResize:     func(int, int) { painted.Set(false) },
 				OnSuspend:    func() { painted.Set(false) },
-				OnDeviceLost: func(gpu.DeviceLostEvent) { painted.Set(false) },
+				OnDeviceLost: func(gpu.DeviceLostEvent) { generation++; painted.Set(false) },
 				OnReady: func(dev *gpu.Device) {
+					generation++
 					painted.Set(false)
 					if dev.Adapter().API == gpu.APISoftware {
-						chart.Set(true)
+						fallback()
 						return
 					}
 					if got := render3d.ClampSampleCount(dev, w.sampleCount()); got != w.sampleCount() {
@@ -975,12 +996,31 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 						samples.Set(w.sampleCount())
 						return
 					}
-					if err := w.setup(vcx, dev, pool, uniforms, upper); err != nil {
-						fmt.Printf("Skyport renderer: %v\n", err)
-						chart.Set(true)
+					office := w.office
+					current := generation
+					install := func(scene *scenemodel.Built, err error) {
+						if current != generation {
+							return
+						}
+						if err == nil {
+							err = w.setup(vcx, dev, scene, uniforms)
+						}
+						if err != nil {
+							fmt.Printf("Skyport renderer: %v\n", err)
+							fallback()
+							return
+						}
+						chart.Set(false)
+					}
+					if opening.GetUntracked() && !ready {
+						// Decode and assemble a private CPU scene. Only the live view may upload it to its GPU device.
+						go func() {
+							scene, err := prepareStage(office, pool, uniforms, upper)
+							vcx.Post(func() { install(scene, err) })
+						}()
 						return
 					}
-					chart.Set(false)
+					install(prepareStage(office, pool, uniforms, upper))
 				},
 				OnFrame: func(fr *gpu.Frame) {
 					fw, fh := fr.Size()
@@ -988,15 +1028,16 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 						return
 					}
 					if err := w.render(fr, floor()); err != nil {
-						chart.Set(true)
+						fallback()
 						fmt.Printf("Skyport frame: %v\n", err)
 						return
 					}
 					if !painted.GetUntracked() {
+						ready = true
 						painted.Set(true)
 					}
 				},
-				OnError: func(err gpu.Error) { chart.Set(true); fmt.Printf("Skyport GPU: %v\n", err) },
+				OnError: func(err gpu.Error) { fallback(); fmt.Printf("Skyport GPU: %v\n", err) },
 			})
 		}),
 		core.Canvas{Style: fill, TestID: id + "-floor", Label: "Skyport",
@@ -1005,7 +1046,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 				_ = frame.Get()
 				width, height = float32(size.Width), float32(size.Height)
 				f := floor()
-				if f.Portrait {
+				if f.Portrait || (opening.Get() && !ready) {
 					return
 				}
 				if chart.Get() {
@@ -1024,6 +1065,21 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 			})
 		}},
 	}}
+	root.Children = append(root.Children, controls...)
+	root.Children = append(root.Children, core.Show{When: opening.Get, Then: func(cx *core.Scope) core.Node {
+		return core.Canvas{TestID: id + "-loading", Style: fill, StyleFunc: func() core.Style {
+			_ = frame.Get()
+			return core.Style{Opacity: core.Alpha(1 - smooth(min(1, fade)))}
+		}, Draw: func(d *core.Drawing, size core.Size) {
+			t := float32(0)
+			if !cx.Env().ReduceMotion() {
+				_ = frame.Get()
+				t = elapsed
+			}
+			drawOpening(d, size, t)
+		}}
+	}})
+	return root
 }
 
 func applyUniforms(doc *sceneformat.SceneDoc) {

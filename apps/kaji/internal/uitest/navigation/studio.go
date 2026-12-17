@@ -112,6 +112,16 @@ func StudioFloors(t *testing.T) {
 	app.WaitFor("id:nav-studio", 6*time.Second)
 	app.Press("id:nav-studio")
 	app.WaitFor("id:studio-map", 6*time.Second)
+	// Native waits do not tick the game clock. Advance the opening fade before interacting with the floor.
+	if !fixture.Headless() {
+		for range 12 {
+			if !app.Exists("id:studio-loading") {
+				break
+			}
+			app.Advance(time.Second / 3)
+		}
+	}
+	app.WaitForGone("id:studio-loading", 5*time.Second)
 	roundTrip := func() {
 		t.Helper()
 		for _, floor := range []string{"1F", "2F"} {

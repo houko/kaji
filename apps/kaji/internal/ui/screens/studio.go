@@ -2065,35 +2065,35 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 				if i := slices.IndexFunc(rooms, func(r studioRoom) bool { return r.id == id }); i >= 0 {
 					chooseRoom(i)
 				}
-			}),
-			core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(14), Right: core.Pt(116), AlignItems: core.AlignStart}, StyleFunc: func() core.Style { return core.Style{Top: core.Pt(max(15, cx.Env().TitleBar().Top+4))} }, Children: []core.Node{
-				core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 5, Padding: core.All(5), CornerRadius: 19, Background: glass}, Children: []core.Node{
-					small("studio-company", lucide.Crown, func() string {
-						if floorIndex.Get() == 1 {
-							return "2F · " + locales.StudioAnnex(cx)
-						}
-						return "1F · " + locales.StudioGround(cx)
-					}, func() { filter.Set(0); openPanel(executive) }),
-					small("studio-board", lucide.NotebookPen, func() string { return projectName() }, func() { todayOnly.Set(false); openPanel(board) }),
-					small("studio-alerts", lucide.ConciergeBell, func() string {
-						v := total()
-						if cx.Env().Window().Width < 860 {
-							return fmt.Sprintf("%s %d", locales.StudioInbox(cx), v.decisions+v.blocked)
-						}
-						return fmt.Sprintf("%s %d   ·   %s %d   ·   %s %d   ·   %s %d", locales.StudioRunning(cx), v.running, locales.StudioApprovals(cx), v.decisions, locales.StudioIssues(cx), v.blocked, locales.StudioStaff(cx), v.staff)
-					}, func() { filter.Set(0); openPanel(inbox) }),
-					small("studio-map", lucide.Map, func() string { return locales.StudioMap(cx) }, func() { openPanel(directory) }),
-					core.Show{When: func() bool { return !menu.Get() }, Then: func(*core.Scope) core.Node {
-						return small("studio-camera", lucide.Eye, func() string {
-							if firstPerson.Get() {
-								return locales.StudioOverhead(cx)
+			},
+				core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(14), Right: core.Pt(116), AlignItems: core.AlignStart}, StyleFunc: func() core.Style { return core.Style{Top: core.Pt(max(15, cx.Env().TitleBar().Top+4))} }, Children: []core.Node{
+					core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 5, Padding: core.All(5), CornerRadius: 19, Background: glass}, Children: []core.Node{
+						small("studio-company", lucide.Crown, func() string {
+							if floorIndex.Get() == 1 {
+								return "2F · " + locales.StudioAnnex(cx)
 							}
-							return locales.StudioFirstPerson(cx)
-						}, toggleCamera)
+							return "1F · " + locales.StudioGround(cx)
+						}, func() { filter.Set(0); openPanel(executive) }),
+						small("studio-board", lucide.NotebookPen, func() string { return projectName() }, func() { todayOnly.Set(false); openPanel(board) }),
+						small("studio-alerts", lucide.ConciergeBell, func() string {
+							v := total()
+							if cx.Env().Window().Width < 860 {
+								return fmt.Sprintf("%s %d", locales.StudioInbox(cx), v.decisions+v.blocked)
+							}
+							return fmt.Sprintf("%s %d   ·   %s %d   ·   %s %d   ·   %s %d", locales.StudioRunning(cx), v.running, locales.StudioApprovals(cx), v.decisions, locales.StudioIssues(cx), v.blocked, locales.StudioStaff(cx), v.staff)
+						}, func() { filter.Set(0); openPanel(inbox) }),
+						small("studio-map", lucide.Map, func() string { return locales.StudioMap(cx) }, func() { openPanel(directory) }),
+						core.Show{When: func() bool { return !menu.Get() }, Then: func(*core.Scope) core.Node {
+							return small("studio-camera", lucide.Eye, func() string {
+								if firstPerson.Get() {
+									return locales.StudioOverhead(cx)
+								}
+								return locales.StudioFirstPerson(cx)
+							}, toggleCamera)
+						}},
 					}},
 				}},
-			}},
-			hud, panel, liftPicker,
+				hud, panel, liftPicker),
 		}},
 	}}
 }
