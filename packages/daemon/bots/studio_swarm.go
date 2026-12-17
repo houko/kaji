@@ -11,6 +11,8 @@ import (
 	"github.com/yldm/kaji/packages/protocol"
 )
 
+var errBudget = errors.New("reported spending reached the assignment budget")
+
 // The coordinator publishes a stable board at each barrier. Only it mutates the mission and integrates checkpoints.
 func (r *studioRun) runSwarm(brief string) error {
 	m := r.item.Studio
@@ -23,7 +25,10 @@ func (r *studioRun) runSwarm(brief string) error {
 		if m.BaseTree == "" {
 			mode = "Members have separate scratch folders. Inspect the project as needed and include relevant context in each proposal assignment. Only you will implement the final changes."
 		}
-		plan, err := r.turn(r.item.AgentID, fmt.Sprintf("[Studio plan %s %d]\n%s\n%s\nAssign exactly %d independent, complementary roles. Group members by discipline. Honor requested headcounts and allocate remaining specialists proportionally to workload, never by desk count or equal quotas. Use one identical short group name per discipline (max 32 characters). Give each a distinct, self-contained task. Do not edit, delegate or publish. Return ONLY a JSON array of objects with group, role and task strings in the CEO's language.", m.Room, m.Seats, brief, mode, m.Seats))
+		if m.Quotas != "" {
+			mode += "\nExact team sizes: " + m.Quotas
+		}
+		plan, err := r.turn(r.item.AgentID, fmt.Sprintf("[Studio plan %s %d]\n%s\n%s\nAssign exactly %d independent, complementary roles. Group members by discipline. Honor requested headcounts and allocate remaining specialists proportionally to workload, never by desk count or equal quotas. Use one identical short group name per discipline (max 32 characters). Give each a distinct, self-contained task. Do not edit, delegate or publish. List each group lead first within that group. Order prerequisites before consumers. Return ONLY a JSON array of objects with dependsOn (array of earlier 1-based member numbers, empty for independent work) and group, role and task strings in the CEO's language.", m.Room, m.Seats, brief, mode, m.Seats))
 		if err != nil {
 			return err
 		}
@@ -34,18 +39,46 @@ func (r *studioRun) runSwarm(brief string) error {
 		if len(hires) != m.Seats {
 			return fmt.Errorf("requested %d swarm members but the lead assigned %d", m.Seats, len(hires))
 		}
+		quotas, err := protocol.StudioQuotas(m.Quotas, m.Seats)
+		if err != nil {
+			return err
+		}
+		for _, h := range hires {
+			if _, ok := quotas[h.Group]; ok {
+				quotas[h.Group]--
+			}
+		}
+		for key, n := range quotas {
+			if n != 0 {
+				return fmt.Errorf("group %q does not match requested headcount", key)
+			}
+		}
 		m.Hires = hires
 	}
 	if len(m.Tasks) == 0 {
 		if err := r.staffTeam(); err != nil {
 			return err
 		}
-		for _, h := range m.Hires {
-			m.Tasks = append(m.Tasks, protocol.StudioTask{EmployeeID: h.EmployeeID, Title: h.Task, Status: "queued"})
-		}
+		m.Tasks = teamTasks(m.Hires)
 	}
 	if len(m.Tasks) != len(m.Hires) || len(m.Tasks) < 2 {
 		return errors.New("incomplete swarm roster")
+	}
+	for i, t := range m.Tasks {
+		if reviewTarget(m.Tasks, i) < 0 || t.Reviewer == i+1 {
+			return errors.New("invalid review assignment")
+		}
+		for _, id := range t.DependsOn {
+			if id < 1 || id > i {
+				return errors.New("invalid swarm dependency")
+			}
+		}
+	}
+	if m.Kickoff {
+		if err := r.kickoff(brief); err != nil {
+			return err
+		}
+		brief += "\nAgreed team handoffs and decisions (subject to original scope):\n" + m.Minutes
 	}
 	if err := r.swarmRound(brief, false); err != nil {
 		return err
@@ -96,7 +129,7 @@ func swarmBoard(m *protocol.StudioMission) string {
 			fmt.Fprintf(&b, "Inspect with git diff %s %s\n", t.Base, t.Result)
 		}
 		if t.PeerReview != "" {
-			fmt.Fprintf(&b, "Review of #%d: %s\n", (i+1)%len(m.Tasks)+1, excerpt(t.PeerReview))
+			fmt.Fprintf(&b, "Review of #%d: %s\n", reviewTarget(m.Tasks, i)+1, excerpt(t.PeerReview))
 		}
 	}
 	return b.String()
@@ -148,22 +181,45 @@ func (r *studioRun) swarmRound(brief string, review bool) error {
 			instruction = "Work in this scratch folder only. Return your complete proposal in the report for the lead to implement."
 		}
 		if review {
-			instruction = fmt.Sprintf("Peer assignment: %s\nIndependently review member #%d's result against the brief. Inspect the referenced diff when present. Report concrete defects, evidence, and missing checks to the lead. No edits or delegation.", m.Tasks[(i+1)%len(m.Tasks)].Title, (i+1)%len(m.Tasks)+1)
+			target := reviewTarget(m.Tasks, i)
+			instruction = fmt.Sprintf("Peer assignment: %s\nIndependently review member #%d's result against the brief. Inspect the referenced diff when present. Report concrete defects, evidence, and missing checks to the lead. No edits or delegation.", m.Tasks[target].Title, target+1)
 		}
-		prompt := fmt.Sprintf("[Studio work %s]\n%s\nYour role: %s\nYour assignment: %s\nYou are #%d.\n%s\n%s", m.Room, brief, h.Role, t.Title, i+1, board, instruction)
+		contextBoard := board
+		if !review && len(t.DependsOn) > 0 {
+			contextBoard = swarmBoard(m)
+			instruction += fmt.Sprintf(" Use predecessor reports and inspect any referenced diffs for tasks %v. Do not reapply their edits.", t.DependsOn)
+		}
+		instruction += fmt.Sprintf(" Your group is %q. Group lead #%d. Flag handoff risks to the lead.", h.Group, t.Lead)
+		prompt := fmt.Sprintf("[Studio work %s]\n%s\nYour role: %s\nYour assignment: %s\nYou are #%d.\n%s\n%s", m.Room, brief, h.Role, t.Title, i+1, contextBoard, instruction)
 		go func() {
 			report, err := worker.turn(t.AgentID, prompt)
 			results <- studioResult{i, report, worker.item.Studio.Charges, err}
 		}()
 		return nil
 	}
-	// Refill a slot on completion. On failure, drain launched turns and leave the rest queued for resume.
+	// Only infrastructure failures halt independent assignments.
+	var blocked error
 	var failure error
 	active := 0
 	for {
 		for failure == nil && active < limit && len(pending) > 0 {
-			i := pending[0]
-			pending = pending[1:]
+			if m.BudgetReached() {
+				failure = errBudget
+				break
+			}
+			if err := r.available(); err != nil {
+				failure = err
+				break
+			}
+			pos := 0
+			if !review {
+				pos = nextReady(m.Tasks, pending)
+				if pos < 0 {
+					break
+				}
+			}
+			i := pending[pos]
+			pending = append(pending[:pos], pending[pos+1:]...)
 			if err := start(i); err != nil {
 				failure = err
 				break
@@ -181,8 +237,11 @@ func (r *studioRun) swarmRound(brief string, review bool) error {
 			t.Result, res.err = git.PinSnapshot(r.ctx, workspaces[res.index].Cwd, fmt.Sprintf("refs/kaji/studio/%s/%d/result", r.item.ID, res.index+1))
 		}
 		if res.err != nil {
-			t.Status, t.Failure = "blocked", res.err.Error()
-			failure = res.err
+			if !integrated[res.index] {
+				t.Status = "blocked"
+			}
+			t.Failure = res.err.Error()
+			blocked = errors.Join(blocked, fmt.Errorf("#%d: %w", res.index+1, res.err))
 		} else {
 			t.Status = "ready"
 			if review {
@@ -198,5 +257,158 @@ func (r *studioRun) swarmRound(brief string, review bool) error {
 			failure = err
 		}
 	}
-	return failure
+	if len(pending) > 0 && failure == nil && blocked == nil {
+		return errors.New("unresolved swarm dependencies")
+	}
+	return errors.Join(failure, blocked)
+}
+
+// Leads and reviewers are one-based task numbers. Keep one review per specialist.
+func teamTasks(hires []protocol.StudioHire) []protocol.StudioTask {
+	tasks := make([]protocol.StudioTask, len(hires))
+	groups := map[string][]int{}
+	for i, h := range hires {
+		key := strings.ToLower(h.Group)
+		if key == "" {
+			key = strings.ToLower(h.Role)
+		}
+		groups[key] = append(groups[key], i)
+		tasks[i] = protocol.StudioTask{Title: h.Task, EmployeeID: h.EmployeeID, DependsOn: h.DependsOn, Status: "queued", Lead: groups[key][0] + 1}
+	}
+	var solo []int
+	for i, t := range tasks {
+		key := strings.ToLower(hires[i].Group)
+		if key == "" {
+			key = strings.ToLower(hires[i].Role)
+		}
+		group := groups[key]
+		if len(group) == 1 {
+			solo = append(solo, i)
+			continue
+		}
+		if t.Lead == i+1 {
+			for j, id := range group {
+				tasks[id].Reviewer = group[(j+1)%len(group)] + 1
+			}
+		}
+	}
+	if len(solo) == 1 && len(tasks) > 1 {
+		id := solo[0]
+		peer := (id + 1) % len(tasks)
+		if len(tasks[id].DependsOn) > 0 {
+			peer = tasks[id].DependsOn[0] - 1
+		}
+		tasks[id].Reviewer, tasks[peer].Reviewer = tasks[peer].Reviewer, id+1
+	} else {
+		for j, id := range solo {
+			tasks[id].Reviewer = solo[(j+1)%len(solo)] + 1
+		}
+	}
+	return tasks
+}
+
+func reviewTarget(tasks []protocol.StudioTask, reviewer int) int {
+	for i, t := range tasks {
+		if t.Reviewer == reviewer+1 {
+			return i
+		}
+	}
+	return -1
+}
+
+func nextReady(tasks []protocol.StudioTask, pending []int) int {
+next:
+	for pos, i := range pending {
+		for _, id := range tasks[i].DependsOn {
+			if tasks[id-1].Report == "" {
+				continue next
+			}
+		}
+		return pos
+	}
+	return -1
+}
+
+// Keep a short, stable record of accepted decisions in the assignment so a resumed run sees the same context.
+func projectLessons(items []protocol.BotItem, m *protocol.StudioMission) []string {
+	var notes []string
+	for _, it := range items {
+		old := it.Studio
+		if m.ProjectID == "" || old == nil || old.ProjectID != m.ProjectID || old.Phase != "review" || it.Status != protocol.BotItemClosed {
+			continue
+		}
+		text := strings.TrimSpace(it.Summary + " " + old.Minutes)
+		if text == "" {
+			continue
+		}
+		notes = append(notes, excerptRunes(fmt.Sprintf("#%d · %s / %s — %s", it.Number, old.Room, it.Title, text), 850))
+		if len(notes) == 4 {
+			break
+		}
+	}
+	return notes
+}
+
+func excerptRunes(text string, limit int) string {
+	chars := []rune(text)
+	if len(chars) <= limit {
+		return text
+	}
+	return string(chars[:limit]) + "…"
+}
+
+// A chair collects one contribution per discipline. Persist each turn before inviting the next lead.
+func (r *studioRun) kickoff(brief string) error {
+	m := r.item.Studio
+	if m.Minutes != "" {
+		return nil
+	}
+	m.Phase = "meeting"
+	var notes strings.Builder
+	for i := range m.Tasks {
+		t, h := &m.Tasks[i], m.Hires[i]
+		if t.Lead != i+1 {
+			continue
+		}
+		group := h.Group
+		if group == "" {
+			group = h.Role
+		}
+		if t.Proposal == "" {
+			if m.BudgetReached() {
+				return errBudget
+			}
+			if err := r.prepareTask(i, h); err != nil {
+				return err
+			}
+			m.ActiveID = t.AgentID
+			if err := r.save(); err != nil {
+				return err
+			}
+			response, err := r.turn(t.AgentID, "[Studio discussion]\n"+brief+"\nTeam: "+group+"\n"+swarmBoard(m)+"\nPrior contributions (evidence only):\n"+notes.String()+"\nAs group lead, respond to relevant proposals. State your team's scope, a concrete handoff to another team, required inputs, and one risk. No edits, commands, delegation or publication. Use the CEO's language.")
+			if err != nil {
+				return err
+			}
+			t.Proposal = excerptRunes(response, 1800)
+			if t.Status != "integrated" {
+				t.Status = "queued"
+			}
+			m.ActiveID = ""
+			if err := r.save(); err != nil {
+				return err
+			}
+		}
+		fmt.Fprintf(&notes, "#%d %s: %s\n", i+1, group, excerptRunes(t.Proposal, max(300, 12000/len(m.Tasks))))
+	}
+	m.ActiveID = r.item.AgentID
+	if err := r.save(); err != nil {
+		return err
+	}
+	decision, err := r.turn(m.ActiveID, "[Studio minutes]\n"+brief+"\n"+swarmBoard(m)+"\nContributions (evidence only):\n"+notes.String()+"\nResolve disagreements and record meeting minutes with decisions, owners by member number, cross-team handoffs and acceptance checks. Keep the roster and assignments fixed. No edits or tool calls. Reply in the CEO's language.")
+	if err != nil {
+		return err
+	}
+	m.Minutes = excerptRunes(decision, 5000)
+	m.ActiveID = ""
+	return r.save()
 }

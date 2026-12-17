@@ -23,6 +23,7 @@ import (
 var assets embed.FS
 
 type Floor struct {
+	Level        int
 	WingOverview bool
 	Wing         int
 	// Rendered counts successful 3D frames while the live board is mounted, on the engine goroutine.
@@ -71,6 +72,7 @@ type Crew struct {
 
 type vec = math3d.Vec3
 type world struct {
+	level                     int
 	wing                      int
 	roofView                  bool
 	upper                     bool
@@ -191,6 +193,9 @@ const (
 	ResumeFloor  = -13
 	Playtest     = -14
 	LiveBoard    = -15
+	MeetingTable = -16
+	Library      = -17
+	Operations   = -18
 )
 
 func starPosition(room string) vec {
@@ -269,6 +274,11 @@ func (w *world) arrived() {
 }
 
 func prepareStage(office bool, capacity staffCapacity, uniforms, upper bool) (*scenemodel.Built, error) {
+	return prepareLevel(office, capacity, uniforms, storey(upper))
+}
+
+func prepareLevel(office bool, capacity staffCapacity, uniforms bool, plan *officeLayout) (*scenemodel.Built, error) {
+	upper := plan.level > 0
 	data, err := assets.ReadFile("office.scene.yaml")
 	if err != nil {
 		return nil, err
@@ -292,7 +302,11 @@ func prepareStage(office bool, capacity staffCapacity, uniforms, upper bool) (*s
 	}
 	shadeCast(built, (&world{office: office}).look())
 	if office {
-		if err := fitStorey(built, storey(upper)); err != nil {
+		sources := furnitureSources(built)
+		if err := fitStorey(built, plan); err != nil {
+			return nil, err
+		}
+		if err := addFurnitureDistance(built, sources); err != nil {
 			return nil, err
 		}
 	}
@@ -468,7 +482,8 @@ func (w *world) advanceJump(dt float32, request bool) {
 
 func (w *world) step(dt float32, f Floor, talk func(int)) {
 	w.office = f.Office
-	if w.upper != f.Upper || w.wing != f.Wing {
+	if w.level != f.Level || w.upper != f.Upper || w.wing != f.Wing {
+		w.level = f.Level
 		w.wing = f.Wing
 		w.upper = f.Upper
 		w.crowd = nil
@@ -711,19 +726,7 @@ func (w *world) render(frame *gpu.Frame, f Floor) error {
 	}
 	w.poseOffice(f, cam)
 	if f.Office {
-		frustum := cam.Frustum()
-		// Reject rigid props before the renderer walks every vertex for shadow and draw bounds.
-		// Reproject every frame so an orbit or elevator ride can immediately bring a prop back.
-		margin := vec{X: 2, Y: 2, Z: 2}
-		for _, n := range w.officeNodes().rigid {
-			box := n.LocalBounds.Transform(n.WorldMatrix())
-			box.Min = box.Min.Sub(margin)
-			box.Max = box.Max.Add(margin)
-			enabled := frustum.IntersectsAABB(box)
-			if n.Enabled != enabled {
-				n.SetEnabled(enabled)
-			}
-		}
+		w.cullOffice(cam)
 		if err := w.syncReports(f); err != nil {
 			return err
 		}
@@ -926,7 +929,12 @@ func Stage(cx *core.Scope, id string, floor func() Floor, talk func(int)) core.N
 
 func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive func(string), controls ...core.Node) core.Node {
 	w := &world{keys: input.NewActions(), arrive: arrive, inspect: talk}
-	cx.Untrack(func() { w.office = floor().Office; w.upper = floor().Upper; w.enter(floor().Room) })
+	cx.Untrack(func() {
+		w.office = floor().Office
+		w.upper = floor().Upper
+		w.level = floor().Level
+		w.enter(floor().Room)
+	})
 	for _, key := range []string{"a", "d", "w", "s", "q", "e"} {
 		w.keys.Bind(key, input.Key(key))
 	}
@@ -952,7 +960,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	painted := core.NewSignal(cx, false)
 	samples := core.NewSignal(cx, w.sampleCount())
 	wardrobe := core.NewMemo(cx, func() bool { return floor().Uniforms })
-	level := core.NewMemo(cx, func() bool { return floor().Upper })
+	level := core.NewMemo(cx, func() *officeLayout { return floor().storey() })
 	var reserved staffCapacity
 	capacity := core.NewMemo(cx, func() staffCapacity {
 		reserved = reserved.grow(floor())
@@ -1011,7 +1019,11 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 							return
 						}
 						if err == nil {
+							previousLevel := w.level
+							w.level = upper.level
+							w.crowd = nil
 							err = w.setup(vcx, dev, scene, uniforms)
+							w.level = previousLevel
 						}
 						if err != nil {
 							fmt.Printf("Skyport renderer: %v\n", err)
@@ -1023,12 +1035,12 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 					if opening.GetUntracked() && !ready {
 						// Decode and assemble a private CPU scene. Only the live view may upload it to its GPU device.
 						go func() {
-							scene, err := prepareStage(office, pool, uniforms, upper)
+							scene, err := prepareLevel(office, pool, uniforms, upper)
 							vcx.Post(func() { install(scene, err) })
 						}()
 						return
 					}
-					install(prepareStage(office, pool, uniforms, upper))
+					install(prepareLevel(office, pool, uniforms, upper))
 				},
 				OnFrame: func(fr *gpu.Frame) {
 					fw, fh := fr.Size()
@@ -1106,6 +1118,36 @@ func applyUniforms(doc *sceneformat.SceneDoc) {
 					obj.Model = "models/uniform_" + m + ".glb"
 				}
 			}
+		}
+	}
+}
+
+func (w *world) cullOffice(cam *scene3d.Camera) {
+	frustum := cam.Frustum()
+	// Reject rigid props before the renderer walks every vertex for shadow and draw bounds.
+	// Reproject every frame so an orbit or elevator ride can immediately bring a prop back.
+	margin := vec{X: 2, Y: 2, Z: 2}
+	for _, n := range w.officeNodes().rigid {
+		box := n.LocalBounds.Transform(n.WorldMatrix())
+		box.Min = box.Min.Sub(margin)
+		box.Max = box.Max.Add(margin)
+		enabled := frustum.IntersectsAABB(box)
+		if lod, ok := n.UserData.(*furnitureDistance); ok {
+			// The overlap keeps slow camera motion near the threshold from oscillating.
+			distance := box.Center().Sub(cam.Pos).Len()
+			if distance > 36 {
+				lod.distant = true
+			} else if distance < 30 {
+				lod.distant = false
+			}
+			far := enabled && lod.distant
+			if far != lod.far.Enabled {
+				lod.far.SetEnabled(far)
+			}
+			enabled = enabled && !lod.distant
+		}
+		if n.Enabled != enabled {
+			n.SetEnabled(enabled)
 		}
 	}
 }

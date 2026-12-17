@@ -282,12 +282,24 @@ func formControl(child core.Node) core.Node {
 func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node) {
 	showForm := core.NewSignal(cx, false)
 	form := newScheduleForm(cx)
+	var studioDraft *protocol.Schedule
+	host := app.ActiveHostID.GetUntracked()
+	if draft := app.StudioScheduleDraft; draft != nil {
+		app.StudioScheduleDraft = nil
+		if host == app.StudioScheduleHost {
+			studioDraft = draft
+			form.load(*draft)
+			showForm.Set(true)
+		}
+	}
 
 	openCreate := func() {
+		studioDraft = nil
 		form.reset(defaultScheduleProvider(app))
 		showForm.Set(true)
 	}
 	openEdit := func(sc protocol.Schedule) {
+		studioDraft = nil
 		form.load(sc)
 		form.loadEndpoint(app, sc)
 		showForm.Set(true)
@@ -306,6 +318,15 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 					base = s
 				}
 			}
+		} else if studioDraft != nil {
+			valid := host == app.ActiveHostID.GetUntracked() && slices.ContainsFunc(app.Workspaces.GetUntracked(), func(ws protocol.Workspace) bool {
+				return !ws.Archived && ws.ID == studioDraft.WorkspaceID && ws.Cwd == studioDraft.Cwd
+			})
+			if !valid {
+				app.NotifyError(locales.StudioPlanConflict(cx))
+				return
+			}
+			base = *studioDraft
 		} else if ws := app.SelectedWorkspace(); ws != nil {
 			base.Cwd = ws.Cwd
 			base.WorkspaceID = ws.ID

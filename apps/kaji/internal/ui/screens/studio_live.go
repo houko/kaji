@@ -15,11 +15,12 @@ import (
 )
 
 type wallStats struct {
+	all []protocol.BotItem
 	officeSummary
-	floor  [2][5]int // Indexed by officePriority, including queued work.
+	floor  [protocol.StudioFloors][5]int // Indexed by officePriority, including queued work.
 	week   [7]int
 	recent []protocol.BotItem
-	upper  [8]bool
+	levels [8]int
 }
 
 func wallSnapshot(items []protocol.BotItem, prefs officeFloors, total officeSummary, now time.Time) wallStats {
@@ -36,14 +37,15 @@ func wallSnapshot(items []protocol.BotItem, prefs officeFloors, total officeSumm
 		}
 	}
 	slices.SortStableFunc(s.recent, func(a, b protocol.BotItem) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
-	s.recent = s.recent[:min(len(s.recent), len(s.upper))]
+	s.all = s.recent
+	s.recent = s.recent[:min(len(s.recent), len(s.levels))]
 	for i, it := range s.recent {
-		s.upper[i] = prefs.levelFor(it) == 1
+		s.levels[i] = prefs.levelFor(it)
 	}
 	return s
 }
 
-func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) wallStats, connection func() string, ready func() bool, roomName func(string, bool) string, closeBoard func(), open func(string)) core.Node {
+func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) wallStats, connection func() string, ready func() bool, roomName func(string, int) string, projectLabel func(string) string, closeBoard func(), open func(string, int)) core.Node {
 	clock := core.NewSignal(cx, time.Now())
 	day := core.NewSignal(cx, clock.GetUntracked().Format("2006-01-02"))
 	rates := core.NewSignal(cx, [30]int{})
@@ -82,6 +84,9 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 	}
 	fill := core.Style{Position: core.Absolute, Top: core.Pt(0), Bottom: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0)}
 	var hits []wallHit
+	mode := core.NewSignal(cx, 0)
+	page := core.NewSignal(cx, 0)
+	rows := core.NewMemoFunc(cx, func() []wallRow { return wallRows(cx, data.Get().all, mode.Get(), projectLabel, roomName) }, func(a, b []wallRow) bool { return false })
 	return core.View{TestID: "studio-live-board", Style: fill.Merge(core.Style{Background: core.RGB(0x081326), Gradients: []core.Gradient{core.LinearGradient(156, core.RGB(0x132d4a), core.RGB(0x081527), core.RGB(0x0b192f))}}), Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, Padding: core.All(16)}, StyleFunc: func() core.Style {
 			return core.Style{Margin: core.Edges{Top: max(12, cx.Env().TitleBar().Top), Right: min(118, max(0, cx.Env().Window().Width-500))}}
@@ -121,6 +126,7 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 				return ui.Textf(func() string { return clock.Get().Format("01/02    15:04:05") }, 16, ui.Semibold, ink)
 			}},
 		}},
+		wallTabs(cx, mode, page, rows, ink),
 		core.Canvas{TestID: "studio-live-data", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Label: locales.StudioOperations(cx), Draw: func(d *core.Drawing, size core.Size) {
 			hits = nil
 			if connection() != "connected" || !ready() {
@@ -132,11 +138,15 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 				d.SetFillColor(status()).FillText(label, (float32(size.Width)-d.TextMetrics(label, font).Width)/2, float32(size.Height)/2, font)
 				return
 			}
+			if mode.Get() != 0 {
+				hits = drawWallRows(cx, d, size, rows.Get(), page.Get())
+				return
+			}
 			hits = drawWall(cx, d, size, data.Get(), roomName, time.Now())
 		}, OnPress: func(e core.PressEvent) {
 			for _, hit := range hits {
 				if y := float32(e.Position.Y); y >= hit.y && y < hit.end {
-					open(hit.id)
+					open(hit.id, mode.Get())
 					return
 				}
 			}
@@ -149,7 +159,7 @@ type wallHit struct {
 	id     string
 }
 
-func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, roomName func(string, bool) string, now time.Time) []wallHit {
+func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, roomName func(string, int) string, now time.Time) []wallHit {
 	w, h := float32(size.Width), float32(size.Height)
 	if w < 1 || h < 1 {
 		return nil
@@ -205,16 +215,16 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 		peak = max(peak, row[1]+row[2]+row[3]+row[4])
 	}
 	for i, row := range s.floor {
-		py := y + 59 + float32(i)*45
-		label := []string{locales.StudioGround(cx), locales.StudioAnnex(cx)}[i]
-		text(fmt.Sprintf("%dF   %s", i+1, label), margin+18, py, 13, left-94, white)
+		py := y + 47 + float32(i)*20
+		text(floorLabel(cx, i), margin+18, py, 12, left*.48, white)
 		text(fmt.Sprint(row[1]+row[2]+row[3]+row[4]), margin+left-46, py, 14, 42, white)
-		x := margin + 18
-		box(x, py+14, left-36, 7, 3, rail)
+		x := margin + left*.52
+		span := left*.48 - 60
+		box(x, py-7, span, 7, 3, rail)
 		for _, p := range []int{4, 3, 2, 1} {
-			n := (left - 36) * float32(row[p]) / float32(peak)
+			n := span * float32(row[p]) / float32(peak)
 			if n > 0 {
-				box(x, py+14, n, 7, min(2, n/2), colors[p])
+				box(x, py-7, n, 7, min(2, n/2), colors[p])
 				x += n
 			}
 		}
@@ -274,11 +284,8 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 		end := w - margin - 97
 		if !compact {
 			end -= 184
-			level := "1F"
-			if s.upper[index] {
-				level = "2F"
-			}
-			text(level+"   "+roomName(it.Studio.Room, s.upper[index]), end+12, y+19, 13, 164, muted)
+			level := fmt.Sprintf("%dF", s.levels[index]+1)
+			text(level+"   "+roomName(it.Studio.Room, s.levels[index]), end+12, y+19, 13, 164, muted)
 		}
 		title := strings.Join(strings.Fields(it.Title), " ")
 		if it.Studio.NativeSwarm {
@@ -300,6 +307,194 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 		text("›", w-margin-28, y+19, 18, 18, colors[4])
 		hits = append(hits, wallHit{y * k, (y + 37) * k, it.ID})
 		y += 37
+	}
+	return hits
+}
+
+type wallRow struct {
+	id, title, detail, value string
+	blocked                  bool
+	progress                 float32
+}
+
+func wallTabs(cx *core.Scope, mode, page *core.Signal[int], rows *core.Memo[[]wallRow], ink func() core.Color) core.Node {
+	var tabs []core.Node
+	for i, name := range []func(*core.Scope) string{locales.StudioWallCompany, locales.StudioWallProjects, locales.StudioWallTeams, locales.StudioWallTech} {
+		tabs = append(tabs, motion.Button{TestID: fmt.Sprintf("studio-wall-%d", i), LabelFunc: func() string { return name(cx) }, OnPress: func(core.PressEvent) { mode.Set(i); page.Set(0) }, Style: core.Style{Padding: core.All(9), CornerRadius: 8}, StyleFunc: func() core.Style {
+			if mode.Get() == i {
+				return core.Style{Background: core.RGB(0x295578)}
+			}
+			return core.Style{}
+		}, Children: []core.Node{ui.Textf(func() string { return name(cx) }, 14, ui.Semibold, ink)}})
+	}
+	tabs = append(tabs, core.View{Style: core.Style{FlexGrow: 1}}, core.Show{When: func() bool { return len(rows.Get()) > 8 }, Then: func(cx *core.Scope) core.Node {
+		return core.View{Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter}, Children: []core.Node{
+			motion.IconButton{TestID: "studio-wall-prev", Icon: lucide.ArrowLeft, LabelFunc: func() string { return locales.StudioWallPrev(cx) }, OnPress: func() { page.Set(max(0, min(page.Get(), (len(rows.Get())-1)/8)-1)) }},
+			ui.Textf(func() string {
+				count := (len(rows.Get()) + 7) / 8
+				return fmt.Sprintf("%d / %d", min(page.Get()+1, count), count)
+			}, 13, ui.Medium, ink),
+			motion.IconButton{TestID: "studio-wall-next", Icon: lucide.ArrowRight, LabelFunc: func() string { return locales.StudioWallNext(cx) }, OnPress: func() { page.Set(min(page.Get()+1, (len(rows.Get())-1)/8)) }},
+		}}
+	}})
+	return core.View{Style: core.Style{Direction: core.Row, Gap: 10, Padding: core.All(8), AlignItems: core.AlignCenter}, Children: tabs}
+}
+
+func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(string) string, room func(string, int) string) []wallRow {
+	if mode == 0 {
+		return nil
+	}
+	var rows []wallRow
+	for _, it := range items {
+		m := it.Studio
+		if m == nil {
+			continue
+		}
+		title := project(m.ProjectID) + "  /  " + it.Title
+		row := wallRow{id: it.ID, title: title, blocked: m.Phase == "stopped" || m.Evidence != nil && m.Evidence.Failure != ""}
+		type counts struct{ total, done, running, blocked, queued int }
+		groups := map[string]*counts{}
+		var names []string
+		done, waiting := 0, 0
+		for i, t := range m.Tasks {
+			name := room(m.Room, m.Level)
+			if i < len(m.Hires) && m.Hires[i].Group != "" {
+				name = m.Hires[i].Group
+			}
+			if groups[name] == nil {
+				groups[name] = &counts{}
+				names = append(names, name)
+			}
+			c := groups[name]
+			c.total++
+			switch t.Status {
+			case "integrated":
+				done++
+				c.done++
+			case "running":
+				c.running++
+			case "blocked":
+				row.blocked = true
+				c.blocked++
+			case "queued":
+				waiting++
+				c.queued++
+			}
+		}
+		switch mode {
+		case 1:
+			row.detail = fmt.Sprintf("#%d   ·   %s   ·   %s   ·   %s", it.Number, m.Lead, studioPhase(cx, it), it.UpdatedAt.Local().Format("01/02 15:04"))
+			if m.Evidence != nil {
+				row.detail += fmt.Sprintf("   ·   +%d  −%d", m.Evidence.Diff.Additions, m.Evidence.Diff.Deletions)
+			}
+			if len(m.Tasks) > 0 {
+				row.progress = float32(done) / float32(len(m.Tasks))
+				row.value = fmt.Sprintf("%d / %d", done, len(m.Tasks))
+			} else {
+				row.value = room(m.Room, m.Level)
+			}
+			rows = append(rows, row)
+		case 2:
+			for _, name := range names {
+				c := groups[name]
+				v := row
+				v.title = name + "  ·  " + title
+				v.blocked = c.blocked > 0
+				v.detail = fmt.Sprintf("%s %d    ·    %s %d    ·    %s %d", locales.StudioRunning(cx), c.running, locales.StudioQueuedTask(cx), c.queued, locales.StudioBlockedTask(cx), c.blocked)
+				v.value = fmt.Sprintf("%d / %d", c.done, c.total)
+				v.progress = float32(c.done) / float32(c.total)
+				rows = append(rows, v)
+			}
+		case 3:
+			type usage struct {
+				count, tokens, failures int
+				ms                      int64
+				cost                    float64
+			}
+			byModel := map[string]*usage{}
+			var models []string
+			for _, c := range m.Charges {
+				name := strings.TrimSpace(c.Provider + " " + c.Model)
+				if byModel[name] == nil {
+					models = append(models, name)
+					byModel[name] = &usage{}
+				}
+				u := byModel[name]
+				u.count++
+				u.tokens += c.Tokens
+				u.ms += c.ElapsedMS
+				u.cost += c.USD
+				if c.Failed {
+					u.failures++
+				}
+			}
+			if len(models) == 0 {
+				models = []string{m.Provider + " " + m.Model}
+				byModel[models[0]] = &usage{}
+			}
+			for _, name := range models {
+				u := byModel[name]
+				v := row
+				v.title = name + "   ·   " + it.Title
+				v.value = "—"
+				if u.cost > 0 {
+					v.value = fmt.Sprintf("$%.4f", u.cost)
+				}
+				v.detail = fmt.Sprintf("%s %d   ·   %s %d", locales.StudioWallTurns(cx), u.count, locales.StudioQueuedTask(cx), waiting)
+				tokens := "—"
+				if u.tokens > 0 {
+					tokens = fmt.Sprint(u.tokens)
+				}
+				if u.count > 0 {
+					v.detail += fmt.Sprintf("   ·   %s %.1fs   ·   %s %.1f%%   ·   %s tokens", locales.StudioWallLatency(cx), float64(u.ms)/float64(u.count)/1000, locales.StudioWallFailures(cx), 100*float64(u.failures)/float64(u.count), tokens)
+				}
+				v.blocked = v.blocked || u.failures > 0
+				rows = append(rows, v)
+			}
+		}
+	}
+	slices.SortStableFunc(rows, func(a, b wallRow) int {
+		if a.blocked == b.blocked {
+			return 0
+		}
+		if a.blocked {
+			return -1
+		}
+		return 1
+	})
+	return rows
+}
+
+func drawWallRows(cx *core.Scope, d *core.Drawing, size core.Size, rows []wallRow, page int) []wallHit {
+	w, h := float32(size.Width), float32(size.Height)
+	if w < 160 || h < 120 {
+		return nil
+	}
+	text := func(label string, x, y, px, width float32, tint uint32) {
+		d.Save().BeginPath().Rect(x, y-px, width, px*1.5).Clip().SetFillColor(core.RGB(tint)).FillText(label, x, y, core.Font{Size: core.Points(px), Weight: core.FontWeightSemibold}).Restore()
+	}
+	if len(rows) == 0 {
+		text(locales.StudioEmpty(cx), 24, 48, 16, w-48, 0xb1c6d8)
+		return nil
+	}
+	start := min(page, (len(rows)-1)/8) * 8
+	height := min(h/8, 100)
+	var hits []wallHit
+	for i, row := range rows[start:min(start+8, len(rows))] {
+		y := float32(i) * height
+		tint := uint32(0x66e7cb)
+		if row.blocked {
+			tint = 0xff938e
+		}
+		d.SetFillColor(core.RGB(0x142947)).BeginPath().RoundRect(14, y+2, w-28, height-5, 8).Fill()
+		d.SetFillColor(core.RGB(tint)).FillRect(16, y+8, 3, height-17)
+		text(row.title, 32, y+height*.41, min(18, height*.31), w-164, 0xf0f5ff)
+		text(row.detail, 32, y+height*.77, min(14, height*.26), w-158, 0xb7cce6)
+		text(row.value, w-120, y+height*.52, min(17, height*.3), 100, tint)
+		if row.progress > 0 {
+			d.SetFillColor(core.RGB(tint)).FillRect(w-120, y+height*.72, row.progress*90, 3)
+		}
+		hits = append(hits, wallHit{y, y + height, row.id})
 	}
 	return hits
 }

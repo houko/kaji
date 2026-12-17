@@ -150,9 +150,9 @@ func StudioFloors(t *testing.T) {
 			app.WaitForGone("id:studio-lift-picker", 9*time.Second)
 
 			if floor == "1F" {
-				app.WaitFor("id:studio-surface >> text:/Game R&D/", 4*time.Second)
+				app.WaitFor("id:studio-surface >> text:/2F · Production/", 4*time.Second)
 			} else {
-				app.WaitForGone("id:studio-surface >> text:/Game R&D/", 4*time.Second)
+				app.WaitForGone("id:studio-surface >> text:/2F · Production/", 4*time.Second)
 			}
 		}
 	}
@@ -183,7 +183,7 @@ func StudioFloors(t *testing.T) {
 		app.WaitForGone("id:studio-dialog", 3*time.Second)
 	}
 	swap()
-	app.WaitFor("id:studio-surface >> text:/Game R&D/", 4*time.Second)
+	app.WaitFor("id:studio-surface >> text:/2F · Production/", 4*time.Second)
 	commission("design", "Sketch the notebook")
 	swap()
 	app.Press("id:studio-interact")

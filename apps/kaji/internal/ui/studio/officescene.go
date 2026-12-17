@@ -20,8 +20,10 @@ import (
 
 // officeScene holds the office floor's scene nodes and lighting state.
 type officeScene struct {
-	feeds    map[string]*roomFeed
-	displays map[string][]*scenemodel.Material
+	// Twelve departments plus a possible visiting crew, reused sequentially by lighting and posing.
+	crewScratch [13]Crew
+	feeds       map[string]*roomFeed
+	displays    map[string][]*scenemodel.Material
 	// Only the near cast needs independent expression weights. Distant copies keep their neutral shape.
 	faces map[string]*scenemodel.Drawable
 	// office are the floor, room sets and office lights, shown only in office mode.
@@ -209,7 +211,7 @@ func (w *world) officeNodes() *officeScene {
 		if !ok {
 			continue
 		}
-		r, found := storey(s.booth[0] != nil).room(room)
+		r, found := building(w.level, s.booth[0] != nil).room(room)
 		if !found || r.Stations >= len(r.Seats) || !island(*r) || n.FindByName("chair") == nil {
 			continue
 		}
@@ -285,7 +287,7 @@ func (w *world) officeNodes() *officeScene {
 		}
 	}
 	s.strips = map[string]*[4][]roomPaint{}
-	for id, seats := range statusStrips(w.built, storey(s.booth[0] != nil)) {
+	for id, seats := range statusStrips(w.built, building(w.level, s.booth[0] != nil)) {
 		s.strips[id] = &[4][]roomPaint{}
 		for n, ms := range seats {
 			for _, m := range ms {
@@ -323,7 +325,7 @@ func (capacity staffCapacity) grow(f Floor) staffCapacity {
 		return capacity
 	}
 	var count staffCapacity
-	for _, crew := range officeCrews(f) {
+	for _, crew := range officeCrews(f, &[13]Crew{}) {
 		for _, face := range crewModels(crew) {
 			if face != "" {
 				count[modelIndex(face)]++
@@ -483,10 +485,10 @@ func (w *world) sceneMode(f Floor) {
 			setDisplayFrame(mat, row, elapsed)
 		}
 	}
-	s.pulseStrips(officeCrews(f), w.elapsed)
+	s.pulseStrips(officeCrews(f, &s.crewScratch), w.elapsed)
 	for i, leaves := range s.liftLeaves {
 		s.liftDigits[i][0].SetVisible(!f.Upper)
-		s.liftDigits[i][1].SetVisible(f.Upper)
+		s.liftDigits[i][1].SetVisible(f.Upper && f.Level < 2)
 		delta := max(0, w.elapsed-s.doorAt) / doorTime
 		switch {
 		case f.Lift != i+1:
@@ -505,7 +507,7 @@ func (w *world) sceneMode(f Floor) {
 		chair.node.SetVisible(f.occupied(chair.room, chair.slot))
 	}
 	if s.booth[0] != nil {
-		r, _ := research.room("meeting")
+		r, _ := w.storey().room("meeting")
 		p := r.local(w.player)
 		open := smooth(math3d.Clamp((1.8-absf(p.Z-.28))/.95, 0, 1))
 		if p.X < 2.2 || p.X > 4.3 {

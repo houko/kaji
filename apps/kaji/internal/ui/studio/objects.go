@@ -131,13 +131,13 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 		}
 		station := strings.HasPrefix(d.Node.Name, "detail_")
 		if station {
-			r, found := storey(f.Upper).room(id)
+			r, found := f.storey().room(id)
 			if !found || (!r.upper && !island(*r) && id != "lobby") || d.Node.Name != "detail_"+id {
 				continue
 			}
 		}
 		near, _, hit := ray.IntersectAABB(d.Node.WorldBounds())
-		if !hit || near >= limit || !d.Node.EffectiveVisible() {
+		if !hit || near >= limit || !d.Node.EffectiveVisible() || !d.Node.EffectiveEnabled() {
 			continue
 		}
 		mat, ok := d.Node.WorldMatrix().Inverse()
@@ -150,7 +150,7 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 			live := tex != nil && (tex.Name == "studio-wall0" || id == "lobby" && tex.Name == "studio-build")
 			review := station && p.Material.BaseColorTexture != nil && p.Material.BaseColorTexture.Name == "studio-review"
 			if station && !review && !live && f.Upper {
-				r, _ := research.room(id)
+				r, _ := f.storey().room(id)
 				if !island(*r) {
 					continue
 				}
@@ -234,6 +234,15 @@ func (w *world) useObject(ray math3d.Ray, f Floor) bool {
 		return false
 	}
 	switch {
+	case w.inspect != nil && (kind == "round_table" || room == "meeting" && kind == "monitor" && at.Y < 1.15):
+		w.inspect(MeetingTable)
+		return true
+	case w.inspect != nil && kind == "shelf_books":
+		w.inspect(Library)
+		return true
+	case w.inspect != nil && (kind == "rack" || room == "data" && kind == "monitor" && func() bool { r, ok := f.storey().room(room); return ok && absf(r.local(at).X) > 2.7 }()):
+		w.inspect(Operations)
+		return true
 	case kind == "live" && w.inspect != nil:
 		w.inspect(LiveBoard)
 		return true
@@ -269,13 +278,31 @@ func (w *world) useObject(ray math3d.Ray, f Floor) bool {
 		}
 		if room != "floor" {
 			if room == w.room && w.inspect != nil {
+				if r, ok := f.storey().room(room); ok && r.Kind == "desk" && !island(*r) {
+					c, _ := f.crewFor(room)
+					closest, distance := -1, float32(1.8)
+					for i, s := range r.Seats {
+						if i >= len(c.Names) || c.Names[i] == "" {
+							continue
+						}
+						p := r.at(s.Pos)
+						dist := float32(math.Hypot(float64(p.X-at.X), float64(p.Z-at.Z)))
+						if dist < distance {
+							closest, distance = i, dist
+						}
+					}
+					if closest >= 0 {
+						w.inspect(closest)
+						return true
+					}
+				}
 				w.inspect(Department)
 			} else {
 				w.walkInto(room)
 			}
 			return true
 		}
-	case kind == "board" || kind == "round_table" || kind == "shelf_books":
+	case kind == "board":
 		if w.inspect != nil {
 			w.inspect(ProjectBoard)
 			return true

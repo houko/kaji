@@ -185,6 +185,11 @@ var (
 var officeObstacles = layout.obstacles
 
 func TestResearchRoutes(t *testing.T) {
+	for _, research := range []*officeLayout{&research, &engineeringFloor, &creativeFloor, &publishingFloor} {
+		checkProductionRoutes(t, research)
+	}
+}
+func checkProductionRoutes(t *testing.T, research *officeLayout) {
 	if layout.Lifts != research.Lifts || layout.Terrace != research.Terrace || layout.Bounds != research.Bounds {
 		t.Fatal("misaligned building core")
 	}

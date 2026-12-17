@@ -3,6 +3,8 @@ package protocol
 import (
 	"fmt"
 	"hash/fnv"
+	"math"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -19,6 +21,7 @@ const (
 )
 
 const (
+	StudioFloors         = 5
 	MaxSwarmMembers      = 64
 	DefaultSwarmMembers  = 8
 	DefaultSwarmParallel = 4
@@ -27,24 +30,29 @@ const (
 // StudioOrder gives one bot a product brief. ContinueFrom keeps later stages
 // on the same checkout. A blank project starts a fresh practice directory.
 type StudioOrder struct {
-	Upper        bool   `json:"upper,omitempty"`
-	Check        string `json:"check,omitempty"`
-	Delivery     bool   `json:"delivery,omitempty"`
-	Swarm        bool   `json:"swarm,omitempty"`
-	NativeSwarm  bool   `json:"nativeSwarm,omitempty"`
-	Parallelism  int    `json:"parallelism,omitempty"`
-	BotID        string `json:"botId"`
-	ProjectID    string `json:"projectId,omitempty"`
-	ContinueFrom string `json:"continueFrom,omitempty"`
-	Room         string `json:"room"`
-	Brief        string `json:"brief"`
-	Criteria     string `json:"criteria,omitempty"`
-	Feedback     string `json:"feedback,omitempty"`
-	Seats        int    `json:"seats"`
+	Kickoff      bool    `json:"kickoff,omitempty"`
+	Level        int     `json:"level,omitempty"`
+	BudgetUSD    float64 `json:"budgetUsd,omitempty"`
+	Quotas       string  `json:"quotas,omitempty"`
+	Upper        bool    `json:"upper,omitempty"`
+	Check        string  `json:"check,omitempty"`
+	Delivery     bool    `json:"delivery,omitempty"`
+	Swarm        bool    `json:"swarm,omitempty"`
+	NativeSwarm  bool    `json:"nativeSwarm,omitempty"`
+	Parallelism  int     `json:"parallelism,omitempty"`
+	BotID        string  `json:"botId"`
+	ProjectID    string  `json:"projectId,omitempty"`
+	ContinueFrom string  `json:"continueFrom,omitempty"`
+	Room         string  `json:"room"`
+	Brief        string  `json:"brief"`
+	Criteria     string  `json:"criteria,omitempty"`
+	Feedback     string  `json:"feedback,omitempty"`
+	Seats        int     `json:"seats"`
 }
 
 // StudioEmployee is a permanent office identity. Seat zero belongs to a manager bot.
 type StudioEmployee struct {
+	Level     int       `json:"level,omitempty"`
 	Upper     bool      `json:"upper,omitempty"`
 	Provider  string    `json:"provider,omitempty"`
 	Model     string    `json:"model,omitempty"`
@@ -108,6 +116,7 @@ type StudioStep struct {
 }
 
 type StudioHire struct {
+	DependsOn  []int  `json:"dependsOn,omitempty"`
 	Group      string `json:"group,omitempty"`
 	Provider   string `json:"provider,omitempty"`
 	Model      string `json:"model,omitempty"`
@@ -123,8 +132,14 @@ type StudioHire struct {
 
 // StudioCharge records only the provider-reported increase for one settled turn.
 type StudioCharge struct {
-	At  time.Time `json:"at"`
-	USD float64   `json:"usd"`
+	AgentID   string    `json:"agentId,omitempty"`
+	Model     string    `json:"model,omitempty"`
+	Provider  string    `json:"provider,omitempty"`
+	ElapsedMS int64     `json:"elapsedMs,omitempty"`
+	Tokens    int       `json:"tokens,omitempty"`
+	Failed    bool      `json:"failed,omitempty"`
+	At        time.Time `json:"at"`
+	USD       float64   `json:"usd"`
 }
 
 // StudioEmployeeID keeps the employee distinct from the per-assignment conversation. Repeated roles on a team get separate seats.
@@ -151,6 +166,14 @@ func (it BotItem) StudioEmployeeID(seat int) string {
 
 // StudioControl acts on an observed revision. The daemon owns all execution state.
 type StudioControl struct {
+	Member      int     `json:"member,omitempty"`
+	Group       string  `json:"group,omitempty"`
+	Role        string  `json:"role,omitempty"`
+	Assignment  string  `json:"assignment,omitempty"`
+	DependsOn   []int   `json:"dependsOn,omitempty"`
+	Parallelism int     `json:"parallelism,omitempty"`
+	BudgetUSD   float64 `json:"budgetUsd,omitempty"`
+
 	ItemID    string    `json:"itemId"`
 	UpdatedAt time.Time `json:"updatedAt"`
 	Action    string    `json:"action"`
@@ -159,6 +182,8 @@ type StudioControl struct {
 
 // StudioEvidence binds the observed command result to a Git tree, including untracked source files.
 type StudioEvidence struct {
+	Paths      []string     `json:"paths,omitempty"`
+	Checkpoint string       `json:"checkpoint,omitempty"`
 	Tree       string       `json:"tree,omitempty"`
 	Diff       TurnDiffStat `json:"diff"`
 	FinishedAt time.Time    `json:"finishedAt"`
@@ -174,6 +199,9 @@ func (e *StudioEvidence) Passed() bool {
 
 // StudioTask IDs are one-based positions in topological order. Only the daemon assigns workspaces, employees and execution state.
 type StudioTask struct {
+	Proposal    string `json:"proposal,omitempty"`
+	Lead        int    `json:"lead,omitempty"`
+	Reviewer    int    `json:"reviewer,omitempty"`
 	PeerReview  string `json:"peerReview,omitempty"`
 	Title       string `json:"title"`
 	DependsOn   []int  `json:"dependsOn,omitempty"`
@@ -190,12 +218,21 @@ type StudioTask struct {
 
 // StudioMission is stored with its BotItem and streamed on the existing item feed.
 type StudioMission struct {
-	Upper    bool            `json:"upper,omitempty"`
-	Tasks    []StudioTask    `json:"tasks,omitempty"`
-	BaseTree string          `json:"baseTree,omitempty"`
-	Check    string          `json:"check,omitempty"`
-	Evidence *StudioEvidence `json:"evidence,omitempty"`
-	Model    string          `json:"model,omitempty"`
+	Minutes         string            `json:"minutes,omitempty"`
+	Resources       []string          `json:"resources,omitempty"`
+	Kickoff         bool              `json:"kickoff,omitempty"`
+	Level           int               `json:"level,omitempty"`
+	StartCheckpoint string            `json:"startCheckpoint,omitempty"`
+	Restored        map[string]string `json:"restored,omitempty"`
+	RosterRevision  int               `json:"rosterRevision,omitempty"`
+	BudgetUSD       float64           `json:"budgetUsd,omitempty"`
+	Quotas          string            `json:"quotas,omitempty"`
+	Upper           bool              `json:"upper,omitempty"`
+	Tasks           []StudioTask      `json:"tasks,omitempty"`
+	BaseTree        string            `json:"baseTree,omitempty"`
+	Check           string            `json:"check,omitempty"`
+	Evidence        *StudioEvidence   `json:"evidence,omitempty"`
+	Model           string            `json:"model,omitempty"`
 
 	Delivery    bool           `json:"delivery,omitempty"`
 	Swarm       bool           `json:"swarm,omitempty"`
@@ -214,4 +251,38 @@ type StudioMission struct {
 	ActiveID    string         `json:"activeId,omitempty"`
 	Charges     []StudioCharge `json:"charges,omitempty"`
 	Hires       []StudioHire   `json:"hires,omitempty"`
+}
+
+func ValidStudioBudget(usd float64) bool {
+	return usd >= 0 && usd <= 1e9 && math.Abs(usd*100-math.Round(usd*100)) < 1e-6
+}
+
+func (m *StudioMission) SpentUSD() float64 {
+	var sum float64
+	for _, c := range m.Charges {
+		sum += c.USD
+	}
+	return sum
+}
+
+func (m *StudioMission) BudgetReached() bool {
+	return m.BudgetUSD > 0 && m.SpentUSD()+1e-9 >= m.BudgetUSD
+}
+
+func StudioQuotas(text string, seats int) (map[string]int, error) {
+	result := map[string]int{}
+	if strings.TrimSpace(text) == "" {
+		return result, nil
+	}
+	for _, pair := range strings.Split(strings.ReplaceAll(text, "，", ","), ",") {
+		name, count, _ := strings.Cut(pair, "=")
+		name = strings.Join(strings.Fields(name), " ")
+		n, err := strconv.Atoi(strings.TrimSpace(count))
+		if err != nil || n <= 0 || n > seats || name == "" || len([]rune(name)) > 32 || result[name] != 0 || strings.ContainsAny(name, "\r\n") {
+			return nil, fmt.Errorf("invalid team quota %q", pair)
+		}
+		seats -= n
+		result[name] = n
+	}
+	return result, nil
 }

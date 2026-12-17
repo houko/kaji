@@ -474,7 +474,7 @@ func TestOfficeParallelPermission(t *testing.T) {
 }
 
 func TestStudioStoreyBindings(t *testing.T) {
-	old := officeFloors{Products: [2]string{"main", "existing"}}
+	old := officeFloors{Products: [protocol.StudioFloors]string{"main", "existing"}}
 	for _, c := range []struct {
 		ws    string
 		upper bool

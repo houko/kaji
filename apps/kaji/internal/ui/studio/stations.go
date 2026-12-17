@@ -151,6 +151,14 @@ func (b *fittings) stations(r roomLayout) []stationPanel {
 		case "data", "security", "support", "ops":
 			floor = 0x245353
 		}
+		switch r.level {
+		case 2:
+			floor = 0x284052
+		case 3:
+			floor = 0x886652
+		case 4:
+			floor = 0x374571
+		}
 		b.box(floor, 0, .016, 0, 2*r.Half[0]-.25, .002, 4.64)
 		if r.Kind == "desk" || r.ID == "meeting" {
 			x := -r.Half[0] + 1.18
@@ -255,8 +263,21 @@ func (b *fittings) stations(r roomLayout) []stationPanel {
 		for _, y := range []float32{.27, 2.79} {
 			b.box(aqua, 0, y, -2.19, 6.42, .022, .06)
 		}
-		panel("milestones", -.98, 1.54, -2.09, 3.32, 1.91)
-		panel("build", 1.71, 1.54, -2.09, 1.88, 1.91)
+		switch r.level {
+		case 2:
+			panel("engineering", -.98, 1.54, -2.09, 3.32, 1.91)
+			panel("data", 1.71, 1.54, -2.09, 1.88, 1.91)
+		case 3:
+			for i, hero := range []string{"mira", "ken", "luna"} {
+				panel("print-"+hero, float32(i-1)*1.65, 1.55, -2.09, 1.34, 2.18)
+			}
+		case 4:
+			panel("data", -.98, 1.54, -2.09, 3.32, 1.91)
+			panel("launch", 1.71, 1.54, -2.09, 1.88, 1.91)
+		default:
+			panel("milestones", -.98, 1.54, -2.09, 3.32, 1.91)
+			panel("build", 1.71, 1.54, -2.09, 1.88, 1.91)
+		}
 		for _, side := range []float32{-1, 1} {
 			x := side * 2.58
 			b.trim(navy, x, .275, .52, 1.14, .51, 1.14)
@@ -272,6 +293,17 @@ func (b *fittings) stations(r roomLayout) []stationPanel {
 			b.trim(0xe1b878, x, .24, 1.096, .36, .12, .012)
 		}
 	case "meeting":
+		if r.level == 2 || r.level == 4 {
+			panel(map[int]string{2: "build", 4: "launch"}[r.level], 0, 1.51, -2.04, 3.34, 1.8)
+			b.cylinder(navy, 0, .36, -.6, .7, .7)
+			b.trim(timber, 0, .74, -.6, 1.82, .11, 1.27)
+			for _, side := range []float32{-1, 1} {
+				b.trim(graphite, side*.47, .806, -.54, .54, .026, .36)
+				b.trim(0x7097b4, side*.47, .822, -.54, .48, .01, .30)
+				speaker(side*1.96, 1.47, -2.03)
+			}
+			break
+		}
 		// Diffusers, near-field monitors, suspended pop filters and a multichannel mixing desk.
 		for i := range 21 {
 			x := float32(i-13) * .3
@@ -317,6 +349,44 @@ func (b *fittings) stations(r roomLayout) []stationPanel {
 		}
 	case "product":
 		table(2.64, 1.28)
+		switch r.level {
+		case 2:
+			for i, kind := range []string{"engineering", "build"} {
+				x := float32(i)*1.24 - .62
+				b.trim(navy, x, .79, -.45, .51, .055, .31)
+				b.trim(graphite, x, 1.1, -.52, .082, .62, .08)
+				panel(kind, x, 1.31, -.445, 1.13, .676)
+				b.trim(0x172334, x, .779, -.02, .94, .041, .274)
+				for j := range 4 {
+					for k := range 13 {
+						b.box(0x60758b, x-.424+float32(k)*.07, .804, -.117+float32(j)*.06, .052, .015, .041)
+					}
+				}
+			}
+			return panels
+		case 3:
+			for i, hero := range []string{"mira", "ken", "luna"} {
+				x := float32(i-1) * .84
+				b.trim(brass, x, 1.296, -.58, .046, 1.06, .06)
+				b.trim(timber, x, .81, -.53, .75, .076, .31)
+				panel("print-"+hero, x, 1.35, -.439, .65, .94)
+				b.trim(shell, x, .772, -.04, .54, .018, .32)
+				for k, color := range []int{scarlet, amber, blue, teal} {
+					b.box(color, x-.18+float32(k)*.12, .787, -.104, .096, .013, .115)
+				}
+				b.trim(graphite, x, .793, .045, .43, .021, .026)
+			}
+			return panels
+		case 4:
+			for i := range 4 {
+				x := float32(i)*.602 - .903
+				b.trim(graphite, x, .798, -.36, .45, .075, .41)
+				b.trim(navy, x, 1.075, -.41, .154, .54, .12)
+				panel("device", x, 1.234, -.294, .388, .727)
+				b.box([]int{aqua, aqua, amber, aqua}[i], x, .8, -.144, .24, .014, .01)
+			}
+			return panels
+		}
 		b.box(0x1c4661, 0, .766, -.3, 2.51, .013, 1.18)
 		for i := range 12 {
 			x := .202*float32(i) - 1.11

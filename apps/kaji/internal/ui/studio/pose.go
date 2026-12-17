@@ -624,7 +624,7 @@ func (e *errand) target(r *roomLayout) [3]float32 {
 }
 
 func (e *errand) plan(r *roomLayout, goal int) {
-	layout := storey(r.upper)
+	layout := building(r.level, r.upper)
 	e.goal, e.route, e.length, e.p = goal, nil, 0, 0
 	if goal == errandNone {
 		return
@@ -1138,7 +1138,7 @@ func (c *crowd) transfer(id string, at crewLocation, model string, target stance
 	from, seen := c.locations[id]
 	c.locations[id] = at
 	if seen && from.room != at.room {
-		c.trips[id] = &commute{from, at, storey(c.upper).staffRoute(from, at)}
+		c.trips[id] = &commute{from, at, building(c.level, c.upper).staffRoute(from, at)}
 	}
 	trip := c.trips[id]
 	if trip == nil {
@@ -1155,7 +1155,7 @@ func (c *crowd) transfer(id string, at crewLocation, model string, target stance
 	step := routeStride(t, d, path.length, path.speed(), false)
 	step.pos, step.yaw = step.pos.Add(pos), yaw
 	if path.p < riseTime {
-		origin, _ := storey(c.upper).room(trip.from.room)
+		origin, _ := building(c.level, c.upper).room(trip.from.room)
 		chair := origin.Seats[trip.from.seat]
 		sit := seated(model, t, trip.from.seat, uniforms)
 		sit.pos, sit.yaw = sit.pos.Add(origin.at(chair.Pos)), chair.Yaw
@@ -1168,6 +1168,7 @@ func (c *crowd) transfer(id string, at crewLocation, model string, target stance
 }
 
 type crowd struct {
+	level     int
 	upper     bool
 	locations map[string]crewLocation
 	trips     map[string]*commute
@@ -1188,7 +1189,7 @@ type crowd struct {
 
 func (w *world) crowdState() *crowd {
 	if w.crowd == nil {
-		c := &crowd{upper: w.upper, posed: map[*scene3d.Node]staffSlot{}, locations: map[string]crewLocation{}, trips: map[string]*commute{}, rigs: map[*scene3d.Node]*rig{}, errands: map[string]*errand{}, breaks: map[string]*[4]errand{}, spots: map[string][4]crewSpot{}, last: w.elapsed}
+		c := &crowd{level: w.level, upper: w.upper, posed: map[*scene3d.Node]staffSlot{}, locations: map[string]crewLocation{}, trips: map[string]*commute{}, rigs: map[*scene3d.Node]*rig{}, errands: map[string]*errand{}, breaks: map[string]*[4]errand{}, spots: map[string][4]crewSpot{}, last: w.elapsed}
 		for n := range c.castShades {
 			c.castShades[n] = fmt.Sprint("shade", n+1)
 		}
@@ -1226,10 +1227,10 @@ func (w *world) crewSpot(room string, n int) (crewSpot, bool) {
 }
 
 // officeCrews is every office room's crew. The current room seats the people its panel lists (f.Names and f.Active): a room without work still has the lead the CEO is about to brief, and the panel's team buttons must match the people on screen. Models hash names (crewModels), so the panel's lead keeps the look they have in every other room.
-func officeCrews(f Floor) []Crew {
-	var crews []Crew
+func officeCrews(f Floor, scratch *[13]Crew) []Crew {
+	crews := scratch[:0]
 	if f.Crews != nil {
-		crews = slices.Clone(f.Crews[:])
+		crews = append(crews, f.Crews[:]...)
 	}
 	i := slices.IndexFunc(crews, func(c Crew) bool { return c.Room == f.Room })
 	if i < 0 {
@@ -1255,7 +1256,7 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 	c.last = w.elapsed
 	t := w.elapsed
 	nodes := w.built.Objects
-	crews := officeCrews(f)
+	crews := officeCrews(f, &w.officeNodes().crewScratch)
 	if f.Product != c.product {
 		clear(c.locations)
 		clear(c.trips)

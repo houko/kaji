@@ -1,0 +1,5 @@
+type: material
+version: 1
+name: ink
+baseColor: '#111b36'
+roughness: 0.38

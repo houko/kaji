@@ -5,6 +5,7 @@ package providers
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/yldm/kaji/packages/protocol"
@@ -77,6 +78,29 @@ func studioDemo(prompt string) string {
 				team = append(team, map[string]string{"group": group, "role": role, "task": task})
 			}
 		}
+		if _, rest, ok := strings.Cut(body, "\nExact team sizes: "); ok {
+			raw, _, _ := strings.Cut(rest, "\n")
+			quotas, err := protocol.StudioQuotas(raw, seats)
+			if err == nil && len(quotas) > 0 {
+				var groups []string
+				for k := range quotas {
+					groups = append(groups, k)
+				}
+				sort.Strings(groups)
+				i := 0
+				for _, k := range groups {
+					for range quotas[k] {
+						team[i]["group"] = k
+						i++
+					}
+				}
+				for ; i < len(team); i++ {
+					if quotas[team[i]["group"]] > 0 {
+						team[i]["group"] = "Support " + team[i]["group"]
+					}
+				}
+			}
+		}
 		data, _ := json.Marshal(team)
 		return string(data)
 	}
@@ -124,6 +148,14 @@ func studioDemo(prompt string) string {
 			report, _, _ = strings.Cut(assignment, "\n")
 		}
 		return "Demo · " + brief + " — " + report
+	}
+	if header == "[Studio discussion]" {
+		_, team, _ := strings.Cut(body, "\nTeam: ")
+		team, _, _ = strings.Cut(team, "\n")
+		return "Demo · " + team + " — Confirm the playable path and send a review build to QA. Block release on any reproducible crash."
+	}
+	if header == "[Studio minutes]" {
+		return "Demo · Agreement: prepare the playable path first, review the test build, then verify the release checklist. Each lead owns the handoffs on the task board."
 	}
 	if header == "[Studio review]" {
 		return "Demo · " + brief + " — Review the team's proposals below. No code was changed or published."

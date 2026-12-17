@@ -49,6 +49,12 @@ func TestStudioChecksBindApprovalToVerifiedFiles(t *testing.T) {
 	}
 	write("ready")
 	failed := run.checkWorkspace()
+	if failed.Checkpoint == "" || len(failed.Paths) != 1 || failed.Paths[0] != "index.html" {
+		t.Fatalf("missing snapshot metadata: %+v", failed)
+	}
+	if data, err := exec.Command("git", "-C", dir, "show", failed.Checkpoint+":index.html").Output(); err != nil || string(data) != "ready" {
+		t.Fatal("incorrect pinned files", err)
+	}
 	if failed.ExitCode == nil || *failed.ExitCode != 9 || failed.Passed() || failed.Failure == "" || failed.Output != "[filtered]" {
 		t.Fatal(failed)
 	}

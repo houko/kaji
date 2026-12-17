@@ -144,7 +144,40 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout) error {
 	}
 	floor := scene.Objects["office_floor"]
 	b.atrium()
-	if layout == &research {
+	if layout.level >= 2 {
+		tint := []int{0, 0, 0x26758b, 0xc27949, 0x5968b3}[layout.level]
+		for _, x := range layout.Lifts {
+			// The lobby faces +Z. Right-hand strokes are on the negative X side.
+			z := layout.Bounds.Max[1] + .103
+			x -= .06
+			for segment, on := range []string{"", "", "1101101", "0111100", "1011101"}[layout.level] {
+				if on != '1' {
+					continue
+				}
+				switch segment {
+				case 0, 3, 6:
+					b.box(ice, x, 2.54-float32(segment/3)*.055, z, .086, .016, .006)
+				default:
+					dx, dy := float32(-.034), float32(2.512)
+					if segment == 2 || segment == 5 {
+						dx = -dx
+					}
+					if segment == 4 || segment == 5 {
+						dy -= .055
+					}
+					b.box(ice, x+dx, dy, z, .017, .047, .006)
+				}
+			}
+		}
+		for _, r := range layout.Rooms {
+			at := r.at(r.Doorway)
+			b.box(tint, at.X, .022, at.Z, 1.32, .004, .11)
+			for j := 0; j <= layout.level; j++ {
+				b.box(tint, at.X-.58+.16*float32(j), .022, at.Z+.16, .09, .004, .12)
+			}
+		}
+	}
+	if layout.level > 0 {
 		// The creative wing uses warm timber between the art and animation bays.
 		b.box(0xab8563, -16.75, .012, 10.2, 4.01, .006, 4.78)
 		for i := range 15 {
@@ -195,7 +228,7 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout) error {
 	}
 	b.roofDeck()
 	b.canopy(layout)
-	if layout == &research {
+	if layout.level > 0 {
 		room, _ := layout.room("meeting")
 		b.origin = room.frame().origin
 		b.box(0x29384a, 3.38, 2.81, -.97, 1.82, .09, 2.73)
@@ -255,6 +288,70 @@ func refineOfficeMeshes(scene *scenemodel.Built) error {
 			p.Mesh = render3d.Mesh{Positions: fine.Positions, Normals: fine.Normals, Indices: fine.Indices, UVs: fine.UVs, UV2s: fine.UV2s, Tangents: fine.Tangents}
 			p.Skin = &scenemodel.PartSkin{Joints: fine.Joints, Weights: fine.Weights}
 		}
+	}
+	return nil
+}
+
+// Both meshes inherit visibility, picking identity and motion from the authored prop.
+type furnitureDistance struct {
+	far     *scene3d.Node
+	distant bool
+}
+
+func furnitureSources(scene *scenemodel.Built) map[uint32]render3d.Mesh {
+	sources := map[uint32]render3d.Mesh{}
+	for _, d := range scene.Drawables {
+		if d.Skin != nil || !strings.HasPrefix(d.Object, "prop_") || len(d.Node.Children()) != 0 {
+			continue
+		}
+		switch d.Node.Name {
+		case "chair", "plant", "sofa", "sofa_long", "round_table", "beanbag_jade", "beanbag_rose", "beanbag_gold":
+			for _, p := range d.Parts {
+				sources[p.MeshID] = p.Mesh
+			}
+		}
+	}
+	return sources
+}
+
+func addFurnitureDistance(scene *scenemodel.Built, sources map[uint32]render3d.Mesh) error {
+	ids := map[uint32]uint32{}
+	for _, d := range scene.Drawables {
+		if len(d.Parts) == 0 || d.Skin != nil || !strings.HasPrefix(d.Object, "prop_") || len(d.Node.Children()) != 0 {
+			continue
+		}
+		if m, ok := sources[d.Parts[0].MeshID]; !ok || len(m.Indices) >= len(d.Parts[0].Mesh.Indices) {
+			continue
+		}
+		parent := d.Node
+		far := *d
+		far.Parts = append([]scenemodel.Part(nil), d.Parts...)
+		for i := range far.Parts {
+			p := &far.Parts[i]
+			m, ok := sources[p.MeshID]
+			if !ok {
+				return fmt.Errorf("missing original geometry for %s", d.Object)
+			}
+			id, ok := ids[p.MeshID]
+			if !ok {
+				id = uint32(scene.Meshes)
+				scene.Meshes++
+				ids[p.MeshID] = id
+			}
+			p.MeshID, p.Mesh = id, m
+		}
+		near, low := scene3d.NewNode(parent.Name), scene3d.NewNode(parent.Name)
+		for _, child := range []*scene3d.Node{near, low} {
+			child.Layer = parent.Layer
+			child.SetLocalBounds(parent.LocalBounds)
+			if err := parent.AddChild(child); err != nil {
+				return err
+			}
+		}
+		near.UserData = &furnitureDistance{far: low}
+		low.SetEnabled(false)
+		d.Node, far.Node = near, low
+		scene.Drawables = append(scene.Drawables, &far)
 	}
 	return nil
 }

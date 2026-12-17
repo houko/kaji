@@ -1490,6 +1490,190 @@ studioOffice:
   message: "会社概要"
 studioMemberCount:
   message: "メンバー · 2–64"
+studioBudgetUSD:
+  message: "予算 · USD"
+studioQuotas:
+  message: "人数 · 開発=5,テスト=3"
+studioTeamLeader:
+  message: "リーダー"
+studioInvalidLimits:
+  message: "予算または人数が無効です"
+studioBudgetHint:
+  message: "報告済み料金で停止。実行中の料金は別途発生します。"
+studioRaiseBudget:
+  message: "予算を増やして再開"
+studioAdjust:
+  message: "調整"
+studioReinforce:
+  message: "増員"
+studioTransfer:
+  message: "異動"
+studioReplace:
+  message: "交代"
+studioWithdraw:
+  message: "撤回"
+studioRework:
+  message: "再作業"
+studioGroupName:
+  message: "グループ"
+studioRole:
+  message: "職種"
+studioAssignment:
+  message: "担当内容"
+studioCapacity:
+  message: "並列数変更"
+studioApplyChange:
+  message: "変更を確定"
+studioPrerequisites:
+  message: "先行タスク番号 · カンマ区切り"
+studioRestoreBase:
+  message: "開始前に戻す"
+studioRestoreResult:
+  message: "検収版を復元"
+studioRestoreCopy:
+  message: "新しい作業領域に復元"
+studioOpenRestore:
+  message: "復元した版を開く"
+studioWallCompany:
+  message: "会社"
+studioWallProjects:
+  message: "案件"
+studioWallTeams:
+  message: "部門"
+studioWallTech:
+  message: "技術"
+studioWallPrev:
+  message: "前へ"
+studioWallNext:
+  message: "次へ"
+studioWallTurns:
+  message: "実行回数"
+studioWallLatency:
+  message: "平均時間"
+studioWallFailures:
+  message: "失敗率"
+studioWallMilestones:
+  message: "マイルストーン"
+studioLevel2Title:
+  message: "制作管理"
+studioLevel2Lobby:
+  message: "制作本部"
+studioLevel2Product:
+  message: "ゲーム企画"
+studioLevel2Design:
+  message: "美術監修"
+studioLevel2Engineering:
+  message: "技術監修"
+studioLevel2Launch:
+  message: "バージョン管理"
+studioLevel2Data:
+  message: "ユーザー調査"
+studioLevel2Marketing:
+  message: "シナリオ"
+studioLevel2Support:
+  message: "制作補助"
+studioLevel2Ops:
+  message: "進行管理"
+studioLevel2Security:
+  message: "品質管理"
+studioLevel2Meeting:
+  message: "審査室"
+studioLevel2Lounge:
+  message: "試作体験"
+studioLevel3Title:
+  message: "技術開発"
+studioLevel3Lobby:
+  message: "開発本部"
+studioLevel3Product:
+  message: "エンジン"
+studioLevel3Design:
+  message: "技術美術"
+studioLevel3Engineering:
+  message: "クライアント"
+studioLevel3Launch:
+  message: "サーバー"
+studioLevel3Data:
+  message: "性能検証"
+studioLevel3Marketing:
+  message: "ツール"
+studioLevel3Support:
+  message: "機種対応"
+studioLevel3Ops:
+  message: "ビルド運用"
+studioLevel3Security:
+  message: "通信"
+studioLevel3Meeting:
+  message: "結合試験室"
+studioLevel3Lounge:
+  message: "通信テスト"
+studioLevel4Title:
+  message: "アート制作"
+studioLevel4Lobby:
+  message: "ギャラリー"
+studioLevel4Product:
+  message: "絵コンテ"
+studioLevel4Design:
+  message: "キャラクター"
+studioLevel4Engineering:
+  message: "背景モデル"
+studioLevel4Launch:
+  message: "エフェクト"
+studioLevel4Data:
+  message: "レンダリング"
+studioLevel4Marketing:
+  message: "モーション収録"
+studioLevel4Support:
+  message: "UI 設計"
+studioLevel4Ops:
+  message: "素材管理"
+studioLevel4Security:
+  message: "効果音"
+studioLevel4Meeting:
+  message: "録音室"
+studioLevel4Lounge:
+  message: "上映室"
+studioLevel5Title:
+  message: "検証・配信"
+studioLevel5Lobby:
+  message: "配信本部"
+studioLevel5Product:
+  message: "受け入れ検査"
+studioLevel5Design:
+  message: "ストア素材"
+studioLevel5Engineering:
+  message: "自動テスト"
+studioLevel5Launch:
+  message: "リリース"
+studioLevel5Data:
+  message: "運用分析"
+studioLevel5Marketing:
+  message: "宣伝"
+studioLevel5Support:
+  message: "実機検証"
+studioLevel5Ops:
+  message: "運用監視"
+studioLevel5Security:
+  message: "審査対応"
+studioLevel5Meeting:
+  message: "配信審査"
+studioLevel5Lounge:
+  message: "プレイテスト"
+studioKickoff:
+  message: "リーダー会議後に自動配分"
+studioMinutes:
+  message: "議事録"
+studioLessons:
+  message: "プロジェクト履歴"
+studioExtraTurns:
+  message: "各リーダーと議事録に各1回追加"
+studioProjectLibrary:
+  message: "資料庫"
+studioContinuous:
+  message: "継続チェック"
+studioReleaseFlow:
+  message: "リリース手順"
+studioAgendaTitle:
+  message: "議題"
 studioParallel:
   message: "同時実行数"
 studioTurns:
@@ -5462,3 +5646,133 @@ studioPlayRoom:
   message: "試遊エリア"
 studioPlayBrief:
   message: "星港を試遊して感想を共有します。"
+googleWorkImport:
+  message: "デスクトップ OAuth JSON を読み込む"
+googleWorkClient:
+  message: "Google Cloud から取得したデスクトップ用の JSON を選択してください。"
+googleWorkConnect:
+  message: "Google で認証"
+googleWorkDisconnect:
+  message: "この端末の接続を解除"
+googleWorkRevoke:
+  message: "Google の権限を管理"
+googleWorkFiles:
+  message: "ドライブ・ドキュメント・スプレッドシート・スライド"
+googleWorkFileScope:
+  message: "ファイル情報の表示と新規作成"
+googleWorkMailScope:
+  message: "ヘッダーの表示、下書きの管理、確認後に送信"
+googleWorkEventScope:
+  message: "自分のカレンダーの予定を表示・作成"
+googleWorkPending:
+  message: "ブラウザで認証を完了してください"
+googleWorkInvalid:
+  message: "Google デスクトップ OAuth クライアントの JSON を選択してください。"
+googleWorkAuthError:
+  message: "認証が未完了または期限切れです。再接続して選択した権限を許可してください。"
+googleWorkStoreError:
+  message: "システムの安全なストレージを利用できません。"
+googleWorkFields:
+  message: "入力内容、宛先、開始時刻を確認してください。"
+googleWorkFailed:
+  message: "リクエスト失敗。再実行の前に Google で結果を確認してください。"
+googleWorkForbidden:
+  message: "Google Cloud の API 設定とアカウント権限を確認してください。"
+googleWorkChanged:
+  message: "下書きが変更されたか利用できません。Gmail で確認してください。"
+googleWorkBusy:
+  message: "処理中…"
+googleWorkEmpty:
+  message: "履歴がありません"
+googleWorkName:
+  message: "タイトル"
+googleWorkFolder:
+  message: "フォルダを作成"
+googleWorkStart:
+  message: "開始 · YYYY-MM-DD HH:mm"
+googleWorkDuration:
+  message: "所要時間（分）"
+googleWorkTo:
+  message: "宛先"
+googleWorkSubject:
+  message: "件名"
+googleWorkBody:
+  message: "本文"
+googleWorkDraft:
+  message: "Gmail に下書き保存"
+googleWorkReview:
+  message: "送信内容を確認"
+googleWorkSend:
+  message: "確認して送信"
+googleWorkSent:
+  message: "送信しました"
+googleWorkSaved:
+  message: "Gmail に下書きを保存しました"
+googleWorkCreated:
+  message: "作成済み・Google で開く"
+googleWorkOnly:
+  message: "この端末の接続のみ解除しますか？ファイルと下書きは残ります。"
+googleWorkMeetNote:
+  message: "Meet リンクの反映には時間がかかる場合があります。"
+kilnTitle:
+  message: "Kiln + Stage · 3D 工房"
+stageExport:
+  message: "Stage で MP4 書き出し"
+stageReveal:
+  message: "MP4 をフォルダで表示"
+stageReady:
+  message: "NSGo Stage · カバー"
+stageCover:
+  message: "カバー"
+stageMissing:
+  message: "kaji-stage を含むデスクトップ版をインストールしてください。"
+kilnNew:
+  message: "テンプレートから作成"
+kilnArcade:
+  message: "Orbit アーケード"
+kilnCharacter:
+  message: "キャラクター"
+kilnScene:
+  message: "シーン"
+kilnPick:
+  message: "ローカルファイルを作成・検査"
+kilnPickHint:
+  message: "Kiln YAML · GLB · glTF · OBJ · STL"
+kilnMissing:
+  message: "Kiln をインストールしてから開き直してください。"
+kilnInput:
+  message: "Kiln のシーン、CAD、スカルプト、アセンブリ、または対応モデルを選択してください。"
+kilnBrief:
+  message: "制作依頼"
+kilnPrepare:
+  message: "デザイン依頼に反映"
+kilnInstruction:
+  message: "Kiln で制作。kiln spec scene を読み、assets/kiln の新しいサブフォルダに編集可能なソースと材質を作成。検査後 GLB を出力し、check、inspect、views を実行。成果物のパス、三角形、材質、描画回数を報告し、既存資産を保護。"
+kilnCriteria:
+  message: "編集可能な Kiln ソース、検査済み GLB、六面図、モデル統計"
+kilnSource:
+  message: "ソースを表示"
+kilnOutput:
+  message: "出力先を表示"
+kilnExport:
+  message: "GLB を別名で保存"
+kilnAgain:
+  message: "再作成"
+kilnTriangle:
+  message: "三角形"
+kilnMaterial:
+  message: "材質"
+kilnDraw:
+  message: "描画回数"
+kilnTimeout:
+  message: "制限時間の 5 分を超えました。"
+kilnStop:
+  message: "作成を中止しました"
+kilnReady:
+  message: "六面図を確認"
+kilnSaved:
+  message: "GLB を保存しました"
+kilnLocal:
+  message: "ローカルで作成"
+kilnDemo:
+  message: "練習モードでは実際の制作依頼は実行されません。"

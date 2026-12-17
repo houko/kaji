@@ -226,6 +226,15 @@ func (r *studioRun) taskWave(ready []int, brief, notes string) error {
 	return r.integrateTasks(ready, failure)
 }
 
+func integrationReady(tasks []protocol.StudioTask, i int) bool {
+	for _, dep := range tasks[i].DependsOn {
+		if dep < 1 || dep > i || tasks[dep-1].Status != "integrated" {
+			return false
+		}
+	}
+	return true
+}
+
 func (r *studioRun) integrateTasks(ready []int, failure error) error {
 	m := r.item.Studio
 	// Integrate in plan order so scheduling jitter cannot change the result.
@@ -236,6 +245,10 @@ func (r *studioRun) integrateTasks(ready []int, failure error) error {
 		}
 		if err := r.available(); err != nil {
 			return err
+		}
+		if !integrationReady(m.Tasks, i) {
+			failure = errors.Join(failure, fmt.Errorf("task #%d awaits prerequisite integration", i+1))
+			continue
 		}
 		var err error
 		if !m.NativeSwarm || m.BaseTree != "" {
@@ -249,7 +262,7 @@ func (r *studioRun) integrateTasks(ready []int, failure error) error {
 			t.Result = ""
 			if m.NativeSwarm {
 				t.Report = ""
-				reviewer := (i + len(m.Tasks) - 1) % len(m.Tasks)
+				reviewer := t.Reviewer - 1
 				m.Tasks[reviewer].PeerReview = ""
 			}
 			failure = err
@@ -295,6 +308,9 @@ func (r *studioRun) prepareTask(i int, h protocol.StudioHire) error {
 			return err
 		}
 		branch := fmt.Sprintf("studio/%d-%.12s", i+1, strings.ReplaceAll(strings.TrimPrefix(r.item.ID, "studio-"), "-", ""))
+		if r.item.Studio.RosterRevision > 0 {
+			branch += fmt.Sprintf("-r%d", r.item.Studio.RosterRevision)
+		}
 		created, err := r.s.deps.CreateWorkspace(r.ctx, protocol.CreateWorkspaceRequest{ProjectID: r.ws.ProjectID, Cwd: r.ws.Cwd, CreateWorktree: true, BranchName: branch, BaseBranch: base, ParentWorkspaceID: r.ws.ID, Title: fmt.Sprintf("%s · #%d", h.Name, i+1), TitleSource: protocol.TitleSourceUser})
 		if err != nil {
 			return err
@@ -328,6 +344,10 @@ func (r *studioRun) prepareTask(i int, h protocol.StudioHire) error {
 	} else if a, ok := r.s.deps.Agents.Get(t.AgentID); !ok || a.Archived || a.WorkspaceID != ws.ID || a.Cwd != ws.Cwd || a.Status == protocol.AgentStatusRunning || a.ActiveTurnID != "" {
 		return errors.New("task session unavailable or still running")
 	}
-	t.Status, t.Failure = "running", ""
+	// Review turns must never erase an already applied patch marker.
+	if t.Status != "integrated" {
+		t.Status = "running"
+	}
+	t.Failure = ""
 	return r.save()
 }
