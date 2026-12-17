@@ -35,6 +35,42 @@ func officeSceneFixture(t *testing.T) (*sceneformat.SceneDoc, *scenemodel.Built)
 	return doc, scene
 }
 
+func TestAtriumExhibits(t *testing.T) {
+	doc, original := officeSceneFixture(t)
+	installAtriumExhibits(doc)
+	scene, err := scenemodel.Build(doc, scene3d.NewScene().Root(), scenemodel.NewAssets(assets))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"prop_lobby_0", "prop_lobby_1", "prop_lobby_2"} {
+		if original.Objects[id] == nil || scene.Objects[id] != nil {
+			t.Fatal(id)
+		}
+	}
+	if err := fitStorey(scene, &research); err != nil {
+		t.Fatal(err)
+	}
+	w := officeWorld("lobby")
+	w.upper, w.built = true, scene
+	f := Floor{Room: "lobby", Office: true, Upper: true, FirstPerson: true}
+	w.step(.016, f, func(int) {})
+	w.pose(f)
+	w.sceneMode(f)
+	r, _ := w.officeRoom()
+	for _, hero := range []string{"ken", "luna"} {
+		n := scene.Objects["prop_lobby_"+hero]
+		if n == nil || !n.EffectiveVisible() {
+			t.Fatal(hero)
+		}
+		eye := r.world(vec{Y: 1.6, Z: 1.55})
+		center := r.world(n.Local.Pos).Add(vec{Y: .7})
+		w.objectView = nil
+		if !w.useObject(math3d.Ray{Origin: eye, Dir: center.Sub(eye).Norm()}, f) || w.objectView == nil || w.objectView.center.Sub(center).Len() > .1 {
+			t.Errorf("cannot inspect %s", hero)
+		}
+	}
+}
+
 // officeObject reports whether a scene object belongs to the office floor and must stay hidden on campus.
 func officeObject(id string) bool {
 	for _, prefix := range []string{"office_", "room_", "prop_", "lamp_", "wall_", "staff_"} {

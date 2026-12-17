@@ -213,3 +213,25 @@ func TestResearchRoutes(t *testing.T) {
 		}
 	}
 }
+
+func TestResearchAtrium(t *testing.T) {
+	r, _ := research.room("lobby")
+	for _, x := range []float32{-1.5, 0, 1.5} {
+		for z := float32(2); z >= -1.6; z -= .1 {
+			if research.blocked(r.at([2]float32{x, z})) {
+				t.Fatalf("blocked atrium at %v %v", x, z)
+			}
+		}
+	}
+	for _, x := range []float32{-2.55, 2.55} {
+		if !research.blocked(r.at([2]float32{x, .52})) {
+			t.Fatal("missing showcase collision")
+		}
+	}
+	if !layout.blocked(r.at([2]float32{0, -.18})) {
+		t.Fatal("missing downstairs desk")
+	}
+	if (&world{upper: true}).useChair("lobby", r.at([2]float32{0, -1.3}), Floor{Upper: true}) {
+		t.Fatal("upstairs reception seat")
+	}
+}

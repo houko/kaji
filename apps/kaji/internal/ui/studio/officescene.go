@@ -425,7 +425,11 @@ func (w *world) sceneMode(f Floor) {
 			crew.Names = f.Names
 		}
 		for _, mat := range panels {
-			row := displayRow(mat.BaseColorTexture.Name, crew, accepted)
+			source := crew
+			if mat.BaseColorTexture.Name == "studio-build" {
+				source, _ = f.crewFor("ops")
+			}
+			row := displayRow(mat.BaseColorTexture.Name, source, accepted)
 			mat.UVTransform.Offset[1] = float32(row) * mat.UVTransform.Scale[1]
 		}
 	}
@@ -663,7 +667,7 @@ func shadeCast(scene *scenemodel.Built, look castLook) {
 	for _, drawable := range scene.Drawables {
 		staff := strings.HasPrefix(drawable.Object, "staff_")
 		switch drawable.Object {
-		case "ceo", "mira", "ken", "luna", "hire1", "hire2", "hire3", "horizon", "garden":
+		case "ceo", "mira", "ken", "luna", "hire1", "hire2", "hire3", "horizon", "garden", "prop_lobby_ken", "prop_lobby_luna":
 		default:
 			if !staff {
 				for _, i := range glow[drawable] {

@@ -7,6 +7,8 @@ import (
 
 	"github.com/nsgo-dev/game/pkg/math3d"
 	"github.com/nsgo-dev/game/pkg/render3d"
+	"github.com/nsgo-dev/game/pkg/scene3d"
+	"github.com/nsgo-dev/game/pkg/sceneformat"
 	"github.com/nsgo-dev/game/pkg/scenemodel"
 )
 
@@ -22,9 +24,49 @@ func island(r roomLayout) bool {
 	return false
 }
 
+// Keep the lobby light and rear wall, replacing only the authored reception props.
+func installAtriumExhibits(doc *sceneformat.SceneDoc) {
+	for _, layer := range doc.Layers {
+		for i := range layer.Objects {
+			room := &layer.Objects[i]
+			if room.ID != "room_lobby" {
+				continue
+			}
+			kept := room.Children[:0]
+			for _, child := range room.Children {
+				if !strings.HasPrefix(child.ID, "prop_lobby_") {
+					kept = append(kept, child)
+				}
+			}
+			scale := float32(.79)
+			for _, hero := range []string{"ken", "luna"} {
+				kept = append(kept, sceneformat.ObjectDoc{ID: "prop_lobby_" + hero, Model: "models/" + hero + ".glb", ScaleX: &scale, ScaleY: &scale, ScaleZ: &scale})
+			}
+			room.Children = kept
+			return
+		}
+	}
+}
+
 func equipRoom(scene *scenemodel.Built, r roomLayout) {
 	if !island(r) {
 		return
+	}
+	if r.ID == "lobby" {
+		poses := crowd{rigs: make(map[*scene3d.Node]*rig)}
+		for i, hero := range []string{"ken", "luna"} {
+			root := scene.Objects["prop_lobby_"+hero]
+			if root == nil {
+				continue
+			}
+			side := float32(2*i - 1)
+			pose := upright(0, 0, 0, 0)
+			pose.pos = vec{X: 2.58 * side, Y: .55, Z: .52}
+			pose.yaw = -side * .46
+			pose.joints[jCuffR][0] = -.65
+			pose.joints[jArmL][2] = -.24
+			poses.rig(root).apply(pose)
+		}
 	}
 	key := "room_" + r.ID
 	for _, n := range scene.Models[key].Nodes {
@@ -58,7 +100,7 @@ func equipRoom(scene *scenemodel.Built, r roomLayout) {
 			continue
 		}
 		p := n.Local.Pos
-		if r.Kind == "meeting" && n.FindByName("round_table") != nil || r.Kind == "desk" && absf(p.Z+.3) < .55 || r.Kind == "lobby" && absf(p.Z+.18) < .6 {
+		if r.Kind == "meeting" && n.FindByName("round_table") != nil || r.Kind == "desk" && absf(p.Z+.3) < .55 {
 			n.SetVisible(false)
 		}
 	}
@@ -187,31 +229,29 @@ func (b *fittings) stations(r roomLayout) []stationPanel {
 	}
 	switch r.ID {
 	case "lobby":
-		// Project hub, with a low console and a continuous illuminated production wall.
-		b.box(navy, 0, 1.47, -2.345, 6.48, 2.94, .145)
-		for i := range 27 {
-			x := float32(i-13) * .233
-			b.box(0x365067, x, 1.51, -2.25, .05, 2.87, .066)
+		// One continuous video wall, flanked by two illuminated figure cases.
+		b.box(navy, 0, 1.5, -2.345, 6.52, 3, .15)
+		for i := range 37 {
+			b.box(0x365067, float32(i-18)*.175, 1.5, -2.24, .048, 2.92, .08)
 		}
-		b.box(aqua, 0, 2.88, -2.19, 6.42, .023, .08)
-		panel("product", 0, 1.72, -2.09, 3.48, 1.94)
-		for _, s := range []float32{-1, 1} {
-			panel("wall3", s*2.445, 1.72, -2.09, 1.16, .66)
-			b.box(aqua, s*2.445, 1.25, -2.14, 1.13, .02, .045)
+		for _, y := range []float32{.27, 2.79} {
+			b.box(aqua, 0, y, -2.19, 6.42, .022, .06)
 		}
-		b.trim(navy, 0, .4, -.18, 3.15, .78, .74)
-		b.trim(0x537892, 0, .835, -.18, 3.35, .1, .83)
-		b.box(aqua, 0, .75, .195, 3.05, .026, .016)
-		for j := range 6 {
-			x := float32(j)*.5 - 1.25
-			b.box(0x324866, x, .415, .197, .47, .50, .025)
-			for k := range 5 {
-				b.box(graphite, x, .55-.05*float32(k), .213, .35, .018, .01)
+		panel("milestones", -.98, 1.54, -2.09, 3.32, 1.91)
+		panel("build", 1.71, 1.54, -2.09, 1.88, 1.91)
+		for _, side := range []float32{-1, 1} {
+			x := side * 2.58
+			b.trim(navy, x, .275, .52, 1.14, .51, 1.14)
+			b.trim(0x768c99, x, .47, .52, 1.16, .08, 1.16)
+			b.cylinder(aqua, x, .52, .52, 1, .025)
+			b.cylinder(0x425873, x, .54, .52, .93, .02)
+			b.box(aqua, x, .395, 1.096, 1.04, .018, .012)
+			for _, edge := range []float32{-1, 1} {
+				b.trim(0x486178, x+edge*.51, .87, .02, .08, .82, .095)
+				b.box(aqua, x+edge*.51, .87, .072, .018, .78, .01)
 			}
-		}
-		for _, s := range []float32{-1, 1} {
-			b.box(graphite, s*.8, 1, -.2, .1, .32, .12)
-			panel("wall2", s*.8, 1.22, -.11, .87, .49)
+			b.box(0x142234, x, .87, -.015, 1, .82, .055)
+			b.trim(0xe1b878, x, .24, 1.096, .36, .12, .012)
 		}
 	case "meeting":
 		// Diffusers, near-field monitors, suspended pop filters and a multichannel mixing desk.

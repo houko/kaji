@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/nsgo-dev/game/pkg/scenemodel"
+	"github.com/nsgo-dev/nsgo/core"
 	xdraw "golang.org/x/image/draw"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/basicfont"
@@ -21,7 +22,7 @@ func displayRow(kind string, c Crew, accepted int) int {
 	switch kind {
 	case "studio-wall1", "studio-support":
 		return c.Headcount()
-	case "studio-wall2", "studio-product":
+	case "studio-wall2", "studio-product", "studio-milestones":
 		return accepted
 	}
 	if c.NeedsYou {
@@ -185,7 +186,7 @@ func workstationDisplay(kind string, art map[string]image.Image) *scenemodel.Tex
 			title = "ON DUTY"
 			id = "guide-mira"
 		}
-		if kind == "wall2" || kind == "product" {
+		if kind == "wall2" || kind == "product" || kind == "milestones" {
 			title = "APPROVED"
 			id = "guide-luna"
 		}
@@ -193,11 +194,24 @@ func workstationDisplay(kind string, art map[string]image.Image) *scenemodel.Tex
 			id = "harbor"
 			title = "WORKFLOW"
 		}
-		portrait(id, 405, 0, 363, 432)
+		if kind == "build" {
+			title = "BUILD TEAM"
+			rect(0, 0, 768, 432, navy)
+			label(28, 24, 3, cyan, "YLDM   /   R&D")
+			if version := core.App().Version; version != "" {
+				label(28, 350, 3, muted, "KAJI  "+version)
+			}
+		} else {
+			portrait(id, 405, 0, 363, 432)
+		}
 		label(28, 96, 4, muted, title)
 		rect(30, 168, 330, 3, slate)
 		pages := image.NewRGBA(image.Rect(0, 0, 512, 288*len(displayPhases)))
 		original := img
+		source := original.Bounds()
+		if kind == "build" {
+			source.Max.X = 432
+		}
 		for n, status := range displayPhases {
 			img = image.NewRGBA(original.Bounds())
 			draw.Draw(img, img.Bounds(), original, image.Point{}, draw.Src)
@@ -212,10 +226,14 @@ func workstationDisplay(kind string, art map[string]image.Image) *scenemodel.Tex
 					rect(32+83*k, 343, 73, 12, c)
 				}
 			} else {
-				label(28, 204, 5, tone, status)
-				label(32, 335, 2, muted, "YLDM  /  PROJECT")
+				if kind == "build" {
+					label(28, 194, 6, tone, status)
+				} else {
+					label(28, 204, 5, tone, status)
+					label(32, 335, 2, muted, "YLDM  /  PROJECT")
+				}
 			}
-			xdraw.BiLinear.Scale(pages, image.Rect(0, 288*n, 512, 288*(n+1)), img, img.Bounds(), draw.Src, nil)
+			xdraw.BiLinear.Scale(pages, image.Rect(0, 288*n, 512, 288*(n+1)), img, source, draw.Src, nil)
 		}
 		img = pages
 	}

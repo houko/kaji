@@ -261,6 +261,12 @@ def _layout(centers=None):
             room["call"] = [round(mid - 1.05, 4), 1.75, 0.5]
         if rid in _ENCLOSED:
             room["closed"] = True
+        if centers and rid == "lobby":
+            # The production wall and the two side displays leave the central approach open.
+            room["seats"] = []
+            obstacles = [_rect(-3.25, -2.425, 3.25, -2.04)]
+            for x in (-2.58, 2.58):
+                obstacles.append(_rect(x - .58, -.06, x + .58, 1.10))
         if centers and rid == "data":
             for x in (-3.31, 3.31):
                 obstacles.append(_rect(x - .42, -.77, x + .42, .21))

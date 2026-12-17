@@ -42,7 +42,7 @@ func (w *world) seatTaken(f Floor) bool {
 
 func (w *world) useChair(room string, hit vec, f Floor) bool {
 	r, ok := w.storey().room(room)
-	if !ok {
+	if !ok || r.upper && r.ID == "lobby" {
 		return false
 	}
 	best := float32(.85)
@@ -154,6 +154,9 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 					switch id {
 					case "lobby", "engineering":
 						kind = "board"
+						if id == "lobby" && local.At(t).Z > -.1 {
+							kind = "figure"
+						}
 					case "lounge":
 						kind = "playtest"
 					case "design":
@@ -162,6 +165,8 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 					continue
 				}
 				switch {
+				case d.Object == "prop_lobby_ken" || d.Object == "prop_lobby_luna":
+					kind = "figure"
 				case strings.HasPrefix(d.Object, "prop_"):
 					kind = d.Node.Name
 				case strings.HasPrefix(d.Node.Name, "guide-"), strings.HasPrefix(d.Node.Name, "party-"), d.Node.Name == "YLDM":
@@ -180,7 +185,7 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 	if picked != nil && kind == "" {
 		if r, ok := w.storey().room(room); ok && at.Y > .68 && at.Y < 1.15 {
 			pt := r.local(at)
-			if r.Kind == "desk" && absf(pt.X) < 1.56 && absf(pt.Z) < 1.35 || r.Kind == "lobby" && absf(pt.X) < 2.2 && absf(pt.Z) < .91 {
+			if r.Kind == "desk" && absf(pt.X) < 1.56 && absf(pt.Z) < 1.35 || !r.upper && r.Kind == "lobby" && absf(pt.X) < 2.2 && absf(pt.Z) < .91 {
 				kind = "monitor"
 			}
 		}
@@ -200,11 +205,20 @@ func (w *world) useObject(ray math3d.Ray, f Floor) bool {
 	case kind == "playtest" && w.inspect != nil:
 		w.inspect(Playtest)
 		return true
-	case kind == "exhibit":
+	case kind == "exhibit" || kind == "figure":
 		r, _ := w.storey().room(room)
 		x := max(float32(-.88), min(float32(.88), float32(math.Round(float64(r.local(at).X/.88)))*.88))
 		center := r.world(vec{X: x, Y: 1.385, Z: -.21})
-		w.objectView = &objectView{center: center, eye: center.Add(vec{Z: 1.89})}
+		eye := center.Add(vec{Z: 1.89})
+		if kind == "figure" {
+			side := float32(1)
+			if r.local(at).X < 0 {
+				side = -1
+			}
+			center = r.world(vec{X: side * 2.58, Y: 1.24, Z: .52})
+			eye = center.Add(vec{X: -side * .96, Y: .18, Z: 1.95})
+		}
+		w.objectView = &objectView{center: center, eye: eye}
 		w.pending, w.walking, w.travel = -1, false, false
 		w.planner().route = nil
 		w.target = w.player
@@ -284,6 +298,8 @@ func (w *world) aimHint(d *core.Drawing, cam *scene3d.Camera, width, height floa
 		switch {
 		case kind == "playtest":
 			w.aimAction = "试玩星港"
+		case kind == "figure":
+			w.aimAction = "查看雕塑"
 		case kind == "exhibit":
 			w.aimAction = "查看立绘"
 		case kind == "":

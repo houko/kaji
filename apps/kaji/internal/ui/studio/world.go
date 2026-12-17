@@ -267,6 +267,9 @@ func (w *world) setup(cx *core.Scope, dev *gpu.Device, capacity staffCapacity, u
 	if err != nil {
 		return err
 	}
+	if w.office && upper {
+		installAtriumExhibits(doc)
+	}
 	if err := capacity.expand(doc); err != nil {
 		return err
 	}
