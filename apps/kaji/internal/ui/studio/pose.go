@@ -75,7 +75,7 @@ func (w *world) pose(f Floor) {
 			w.crowdState().rig(root).dress(0)
 		}
 		shadow := nodes[fmt.Sprint("shade", i)]
-		visible := i == 0 && !f.Portrait || i > 0 && f.Names[i-1] != ""
+		visible := i == 0 && !f.Portrait && !f.FirstPerson || i > 0 && f.Names[i-1] != ""
 		if f.Portrait {
 			visible = visible && i == 1
 		} else if w.closeup > .76 {

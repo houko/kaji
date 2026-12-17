@@ -39,6 +39,7 @@ type Floor struct {
 	Accepted               [4]bool
 	Product                string
 	Evening, Upper         bool
+	FirstPerson            bool
 	Lift                   int // 0 closed, 1 or 2 for the called car
 	LiftDepart, LiftCancel bool
 	Finish, Furniture      int
@@ -170,6 +171,7 @@ const (
 	LiftReady    = -9
 	LiftTransfer = -10
 	LiftDone     = -11
+	ToggleCamera = -12
 )
 
 func starPosition(room string) vec {
@@ -425,6 +427,10 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 	if w.office {
 		w.officeView(dt, f)
 	}
+	if w.office && !f.Menu && w.keys.JustPressed("camera") {
+		talk(ToggleCamera)
+		return
+	}
 	if (f.Map || (!f.Menu && f.Explore)) && w.keys.JustPressed("map") {
 		talk(ToggleAtlas)
 		return
@@ -553,6 +559,9 @@ func (w *world) officeStep(dt float32, f Floor, talk func(int)) {
 		}
 	}
 	w.walking = w.officeWalk(dt)
+	if f.FirstPerson && (x != 0 || z != 0) {
+		w.target = w.player
+	}
 	if !w.walking {
 		if w.pending == LiftA || w.pending == LiftB {
 			event := w.pending
@@ -631,7 +640,7 @@ func (w *world) render(frame *gpu.Frame, f Floor) error {
 	}
 	pass := frame.BeginRenderPass(gpu.RenderPassDesc{Label: "Skyport"})
 	bg, sky := uint32(0x72caf6), true
-	if c, ok := w.officeClear(); ok {
+	if c, ok := w.officeClear(); ok && (!f.FirstPerson || f.Evening) {
 		bg, sky = c, false
 	}
 	pass.ClearColor(core.RGB(bg))
@@ -647,11 +656,11 @@ func (w *world) render(frame *gpu.Frame, f Floor) error {
 
 func (w *world) tap(x, y, width, height float32, f Floor) {
 	w.office = f.Office
-	if w.room != f.Room {
-		w.visit(f.Room)
-	}
 	if width <= 0 || height <= 0 || f.Menu {
 		return
+	}
+	if w.room != f.Room {
+		w.visit(f.Room)
 	}
 	if w.office {
 		for i := len(w.signs) - 1; i >= 0; i-- {
@@ -688,6 +697,9 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 				names = f.Names
 			}
 			for _, p := range w.livePeople(r, c, names) {
+				if f.FirstPerson && p.pos.Sub(w.player).Len() > 6 {
+					continue
+				}
 				foot, depth, ok := cam.WorldToScreen(p.pos, width, height)
 				if !ok {
 					continue
@@ -733,7 +745,10 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 			p, _, head = w.cast(i, f)
 			top = head + .3
 		}
-		foot, _, _ := cam.WorldToScreen(p, width, height)
+		foot, _, front := cam.WorldToScreen(p, width, height)
+		if f.FirstPerson && (!front || p.Sub(w.player).Len() > 6) {
+			continue
+		}
 		head, _, _ := cam.WorldToScreen(p.Add(vec{Y: top}), width, height)
 		if w.office {
 			reach = max(14, (foot.Y-head.Y)*.4)
@@ -744,24 +759,34 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 		}
 	}
 	ray := cam.ScreenRay(x, y, width, height)
+	// A level gaze can hit a door without intersecting the ground.
+	if f.Office && ray.Dir.Z > .001 && w.player.Z <= layout.Bounds.Max[1] {
+		t := (layout.Terrace.Min[1] - ray.Origin.Z) / ray.Dir.Z
+		hit := ray.At(t)
+		if t > 0 && hit.Y >= 0 && (!f.FirstPerson || t <= 8) {
+			if hit.Y <= 2.65 && absf(hit.X-liftCenter()) <= 2.3 {
+				w.callLift(nearestLift(hit.X))
+				return
+			}
+			if hit.Y <= 2.35 && absf(hit.X-terraceCenter(0).X) <= terraceHalfWidth() {
+				w.pending = -1
+				w.travel = false
+				w.clickFloor(terraceCenter(layout.Terrace.Min[1] + 1.6))
+				return
+			}
+		}
+	}
 	if ray.Dir.Y < -.01 {
-		w.target = ray.At(-ray.Origin.Y / ray.Dir.Y)
+		goal := ray.At(-ray.Origin.Y / ray.Dir.Y)
+		if f.FirstPerson && goal.Sub(w.player).Len() > 12 {
+			return
+		}
 		w.pending = -1
 		w.travel = false
 		if w.office {
-			// Only the upright facade has a door to tap. A cutaway must not steal clicks on the lobby floor.
-			if ray.Dir.Z > .001 && w.player.Z <= layout.Bounds.Max[1] && !onTerrace(w.target) {
-				t := (layout.Terrace.Min[1] - ray.Origin.Z) / ray.Dir.Z
-				hit := ray.At(t)
-				if t > 0 && hit.Y >= 0 && hit.Y <= 2.65 && absf(hit.X-liftCenter()) <= 2.3 {
-					w.callLift(nearestLift(hit.X))
-					return
-				}
-				if t > 0 && hit.Y >= 0 && hit.Y <= 2.35 && absf(hit.X-terraceCenter(0).X) <= terraceHalfWidth() {
-					w.target = terraceCenter(layout.Terrace.Min[1] + 1.6)
-				}
-			}
-			w.clickFloor(w.target)
+			w.clickFloor(goal)
+		} else {
+			w.target = goal
 		}
 	}
 }
@@ -786,6 +811,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	w.keys.Bind("talk", input.Key("f"))
 	w.keys.Bind("jump", input.Key("space"))
 	w.keys.Bind("map", input.Key("m"))
+	w.keys.Bind("camera", input.Key("v"))
 	w.keys.Bind("sprint", input.Key("shift"))
 	w.keys.BindAxis("x", "a", "d")
 	w.keys.BindAxis("z", "w", "s")

@@ -23,6 +23,58 @@ func officeWorld(room string) *world {
 	return w
 }
 
+func TestFirstPerson(t *testing.T) {
+	w := officeWorld("lobby")
+	w.built = buildStudio(t)
+	w.orbit = .75
+	w.zoom(1)
+	f := Floor{Office: true, Room: "lobby", FirstPerson: true}
+	tick := func() { w.step(1.0/60, f, func(int) {}) }
+	tick()
+	w.pose(f)
+	w.sceneMode(f)
+	nodes := w.built.Objects
+	if nodes["ceo"].Visible || nodes["shade0"].Visible || !nodes["office_ceiling"].Visible {
+		t.Fatal("incorrect eye-level visibility")
+	}
+	for _, wall := range w.officeNodes().walls {
+		if wall.low != 0 {
+			t.Fatal("cutaway active at eye level")
+		}
+	}
+	if d := w.camera(1.5).Pos.Sub(w.player.Add(vec{Y: standHead})).Len(); d > .001 {
+		t.Fatal("eye offset", d)
+	}
+	w.turn(-math.Pi / 2)
+	start := w.player
+	w.keys.Press("d")
+	tick()
+	w.keys.Release("d")
+	stop := w.player
+	tick()
+	if stop.Z <= start.Z || w.player != stop {
+		t.Fatalf("strafe or braking failed: %v %v %v", start, stop, w.player)
+	}
+	w.drag(core.PanEvent{Phase: core.GestureChanged, Translation: core.Point{Y: -1000}})
+	if w.planner().lookPitch >= 0 || w.planner().pitch != officePitch {
+		t.Fatal("pitch leaked into overview")
+	}
+	w.scroll(wheelNotch)
+	w.orbit = math.Pi
+	w.planner().lookPitch = 0
+	w.tap(450, 300, 900, 600, f)
+	if w.pending != LiftA && w.pending != LiftB {
+		t.Fatal("horizontal ray did not call a car")
+	}
+	f.FirstPerson = false
+	tick()
+	w.pose(f)
+	w.sceneMode(f)
+	if w.orbit != .75 || w.zoomStep() != 2 || !nodes["ceo"].Visible || nodes["office_ceiling"].Visible {
+		t.Fatal("overview not restored")
+	}
+}
+
 func TestOfficeZoomAndTilt(t *testing.T) {
 	w := officeWorld("lobby")
 	f := Floor{Room: "lobby", Office: true}

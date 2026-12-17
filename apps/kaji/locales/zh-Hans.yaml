@@ -1702,6 +1702,10 @@ studioRemote:
   message: "CEO 指挥台"
 studioOnHost:
   message: "项目文件保存在所选电脑上，员工在该电脑上执行任务。"
+studioFirstPerson:
+  message: "第一视角 · V"
+studioOverhead:
+  message: "俯视 · V"
 studioHint:
   message: "点击移动或找员工交谈  ·  拖动调整视角  ·  WASD 行走  ·  F 互动"
 studioSeats:

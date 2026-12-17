@@ -1715,6 +1715,10 @@ studioRemote:
   message: "CEO Console"
 studioOnHost:
   message: "Files and agents stay on the selected computer."
+studioFirstPerson:
+  message: "First person · V"
+studioOverhead:
+  message: "Overhead · V"
 studioHint:
   message: "Tap to walk or meet a teammate  ·  Drag to look around  ·  WASD move  ·  F talk"
 studioSeats:

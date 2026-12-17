@@ -1837,12 +1837,28 @@ def _office_floor():
     _corridor_props_model()
 
 
+def _office_ceiling():
+    # A separate non-shadowing canopy keeps the office lighting identical between views.
+    sx, sz = _SLAB_X, _SLAB_Z
+    box("stone", -sx, 2.76, -sz, sx, 2.86, sz)
+    for z in range(-15, 16, 3):
+        box("tile", -sx, 2.74, z - 0.02, sx, 2.76, z + 0.02)
+    for x in range(-22, 23, 4):
+        box("tile", x - 0.02, 2.74, -sz, x + 0.02, 2.76, sz)
+    for z in (-13.5, -7.5, -1.5, 4.5, 10.5, 13.5):
+        for x in range(-20, 21, 4):
+            box("steel", x - 1.17, 2.715, z - 0.11, x + 1.17, 2.75, z + 0.11)
+            box("lamp", x - 1.14, 2.70, z - 0.083, x + 1.14, 2.715, z + 0.083)
+
+
 def build_office():
     global _office
     _write_materials(_OFFICE_FINISH)
     _office = True
     _office_floor()
     export("office_floor")
+    _office_ceiling()
+    export("office_ceiling")
     for room in LAYOUT["rooms"]:
         room_shell(room)
         {"desk": _desk_room, "meeting": _meeting_room, "lounge": _lounge_room, "lobby": _lobby_room}[room["kind"]](room)

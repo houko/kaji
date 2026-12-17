@@ -310,6 +310,7 @@ func staffID(model string, n int) string { return fmt.Sprintf("staff_%s_%d", mod
 // sceneMode switches between the office and campus object sets each frame, after pose.
 func (w *world) sceneMode(f Floor) {
 	s := w.officeNodes()
+	w.built.Objects["office_ceiling"].SetVisible(w.office && f.FirstPerson && !f.Closeup && w.closeup == 0)
 	for _, n := range s.office {
 		n.SetVisible(w.office)
 	}
@@ -394,7 +395,7 @@ func (w *world) sceneMode(f Floor) {
 		leaves[1].SetPosition(vec{X: travel})
 	}
 	s.slideTerraceDoor(w.player)
-	s.cutaway(w.orbit, w.elapsed)
+	s.cutaway(w.orbit, w.elapsed, f.FirstPerson && !f.Closeup && w.closeup == 0)
 }
 
 const (
@@ -467,19 +468,21 @@ func (s *officeScene) slideTerraceDoor(player vec) {
 }
 
 // cutaway lowers the walls that face the camera to a wainscot and raises the others, easing over cutEase; the first call places them at once. Decor goes down with its wall and hides once halfway, so nothing hangs in the air over a low wall. A lowered wall's shadow shrinks with it, since the shadow pass draws the same scaled node.
-func (s *officeScene) cutaway(orbit, now float32) {
+func (s *officeScene) cutaway(orbit, now float32, standing bool) {
 	step := float32(1)
-	if s.cutReady {
+	if s.cutReady && !standing {
 		step = max(0, now-s.cutAt) / cutEase
 	}
 	s.cutAt, s.cutReady = now, true
 	for i := range s.walls {
 		c := &s.walls[i]
 		want := float32(0)
-		if c.facade {
-			want = facadeCut(c.normal, orbit)
-		} else if wallCut(c.normal, orbit) {
-			want = 1
+		if !standing {
+			if c.facade {
+				want = facadeCut(c.normal, orbit)
+			} else if wallCut(c.normal, orbit) {
+				want = 1
+			}
 		}
 		if c.low < want {
 			c.low = min(want, c.low+step)

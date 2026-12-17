@@ -1702,6 +1702,10 @@ studioRemote:
   message: "CEO コンソール"
 studioOnHost:
   message: "ファイルの保存と作業は選択したパソコンで行います。"
+studioFirstPerson:
+  message: "一人称 · V"
+studioOverhead:
+  message: "俯瞰 · V"
 studioHint:
   message: "タップで移動・会話  ·  ドラッグで視点  ·  WASD 移動  ·  F 会話"
 studioSeats:

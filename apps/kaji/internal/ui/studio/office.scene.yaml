@@ -81,6 +81,7 @@ layers:
     objects:
       - {id: office_sun, visible: false, rotX: -0.96, rotY: 1.05, light: {kind: directional, color: "#fff1dc", intensity: 1.2, shadows: true, shadow: {cascades: 2, maxDistance: 48, opacity: 0.65, softness: 1.5}}}
       - {id: office_fill, visible: false, rotX: -0.62, rotY: 2.42, light: {kind: directional, color: "#fff4e0", intensity: 0.5}}
+      - {id: office_ceiling, visible: false, model: models/office_ceiling.glb, castShadow: "off"}
       - id: office_floor
         visible: false
         model: models/office_floor.glb

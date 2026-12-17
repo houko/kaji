@@ -124,6 +124,12 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	room := core.NewSignal(cx, 0)
 	menu := core.NewSignal(cx, false)
+	firstPerson := core.NewSignal(cx, false)
+	toggleCamera := func() {
+		if !menu.Get() {
+			firstPerson.Set(!firstPerson.Get())
+		}
+	}
 	const (
 		department = iota
 		profile
@@ -403,7 +409,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		done := progress()
 		prefs := house.Get()
 		idx := floorIndex.Get()
-		f := studio.Floor{Uniforms: prefs.Uniforms[idx], Finish: prefs.Finish[idx], Furniture: prefs.Furniture[idx], HidePlants: prefs.HidePlants[idx], Product: find(baseID.Get()).WorkspaceID, Evening: house.Get().Evening[floorIndex.Get()], Upper: floorIndex.Get() == 1, Room: c.Room, Selected: max(0, focus), Active: c.Active, Names: c.Names, Menu: menu.Get(), Closeup: menu.Get() && (panelMode.Get() == profile || panelMode.Get() == personnel && employee.Get().ID != "") && focus >= 0, Office: true, Crews: present.Get(), Explore: true, Board: fmt.Sprintf("%s  %d/4", locales.StudioBoard(cx), acceptedStages(done)), Executive: locales.StudioCEO(cx)}
+		f := studio.Floor{FirstPerson: firstPerson.Get(), Uniforms: prefs.Uniforms[idx], Finish: prefs.Finish[idx], Furniture: prefs.Furniture[idx], HidePlants: prefs.HidePlants[idx], Product: find(baseID.Get()).WorkspaceID, Evening: house.Get().Evening[floorIndex.Get()], Upper: floorIndex.Get() == 1, Room: c.Room, Selected: max(0, focus), Active: c.Active, Names: c.Names, Menu: menu.Get(), Closeup: menu.Get() && (panelMode.Get() == profile || panelMode.Get() == personnel && employee.Get().ID != "") && focus >= 0, Office: true, Crews: present.Get(), Explore: true, Board: fmt.Sprintf("%s  %d/4", locales.StudioBoard(cx), acceptedStages(done)), Executive: locales.StudioCEO(cx)}
 		if f.Menu && panelMode.Get() == liftPanel {
 			f.Lift = liftCar.Get()
 			f.LiftDepart = liftPhase.Get() == departing
@@ -1386,6 +1392,8 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	}
 	open := func(i int) {
 		switch i {
+		case studio.ToggleCamera:
+			toggleCamera()
 		case studio.LiftReady:
 			if liftPhase.Get() == boarding {
 				liftPhase.Set(inCar)
@@ -1970,6 +1978,14 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 						return fmt.Sprintf("%s %d   ·   %s %d   ·   %s %d   ·   %s %d", locales.StudioRunning(cx), v.running, locales.StudioApprovals(cx), v.decisions, locales.StudioIssues(cx), v.blocked, locales.StudioStaff(cx), v.staff)
 					}, func() { filter.Set(0); openPanel(inbox) }),
 					small("studio-map", lucide.Map, func() string { return locales.StudioMap(cx) }, func() { openPanel(directory) }),
+					core.Show{When: func() bool { return !menu.Get() }, Then: func(*core.Scope) core.Node {
+						return small("studio-camera", lucide.Eye, func() string {
+							if firstPerson.Get() {
+								return locales.StudioOverhead(cx)
+							}
+							return locales.StudioFirstPerson(cx)
+						}, toggleCamera)
+					}},
 				}},
 			}},
 			hud, panel, liftPicker,

@@ -265,6 +265,28 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 	if !f.Office || f.Crews == nil {
 		return false
 	}
+	if f.FirstPerson {
+		// Restrict eye-level labels to nearby colleagues. Distant signs otherwise overlap at the horizon.
+		if f.Lift != 0 {
+			return true
+		}
+		if r, ok := layoutRoom(f.Room); ok {
+			c, _ := f.crewFor(f.Room)
+			var tags []tag
+			for _, p := range w.livePeople(r, c, f.Names) {
+				if p.pos.Sub(w.player).Len() <= 6 {
+					tags = w.addTag(d, cam, width, height, tags, f.Room, p, false, p.seat == f.Active)
+				}
+			}
+			spreadTags(tags)
+			for _, t := range tags {
+				if t.y > 85 {
+					w.drawTag(d, t)
+				}
+			}
+		}
+		return true
+	}
 	type sign struct {
 		c     Crew
 		pt    math3d.Vec2

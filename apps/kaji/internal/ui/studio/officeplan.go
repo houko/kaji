@@ -25,7 +25,8 @@ type officePlan struct {
 	// pitch is how steeply the camera looks down, which a vertical drag changes.
 	pitch float32
 	// Keep the player’s chosen angle while the lift picker frames the doors.
-	savedOrbit, savedPitch float32
+	savedOrbit, savedPitch   float32
+	overheadOrbit, lookPitch float32
 	// pan is the drag translation already applied to the view.
 	pan core.Point
 	// twist is the trackpad rotation already applied to the view.
@@ -83,7 +84,7 @@ func (w *world) scroll(dy float32) {
 		return
 	}
 	p := w.planner()
-	if p.menu {
+	if p.menu || p.floor.FirstPerson {
 		// The open panel holds the closest step, as the +/- keys do, so the wheel neither shows nor builds up a change.
 		p.wheel = 0
 		return
@@ -130,9 +131,17 @@ func (w *world) drag(e core.PanEvent) {
 	}
 	dx, dy := float32(e.Translation.X-p.pan.X), float32(e.Translation.Y-p.pan.Y)
 	p.pan = e.Translation
-	w.turn(-dx * 2 * math.Pi / dragTurn)
+	if w.office && p.floor.FirstPerson {
+		w.turn(-dx * .004)
+	} else {
+		w.turn(-dx * 2 * math.Pi / dragTurn)
+	}
 	if w.office && !p.menu {
-		p.pitch = max(pitchMin, min(pitchMax, p.pitch+dy*dragTilt))
+		if p.floor.FirstPerson {
+			p.lookPitch = max(-1.15, min(1.25, p.lookPitch+dy*.003))
+		} else {
+			p.pitch = max(pitchMin, min(pitchMax, p.pitch+dy*dragTilt))
+		}
 	}
 }
 
@@ -198,6 +207,18 @@ func (w *world) snapCamera() {
 func (w *world) officeView(dt float32, f Floor) {
 	p := w.planner()
 	p.menu = f.Menu
+	if p.floor.FirstPerson != f.FirstPerson {
+		if f.FirstPerson {
+			p.overheadOrbit = w.orbit
+			w.orbit = wrap(w.yaw - math.Pi)
+			p.lookPitch = .14
+		} else {
+			w.orbit = p.overheadOrbit
+		}
+		p.ready = false
+		p.wheel = 0
+		w.signs = nil
+	}
 	if f.Lift != 0 && p.floor.Lift == 0 {
 		p.savedOrbit, p.savedPitch = w.orbit, p.pitch
 		w.orbit, p.pitch = math.Pi, .23
@@ -207,7 +228,7 @@ func (w *world) officeView(dt float32, f Floor) {
 		p.ready = false
 	}
 	p.floor = f
-	if !f.Menu {
+	if !f.Menu && !f.FirstPerson {
 		if w.keys.JustPressed("zoomin") {
 			w.zoom(-1)
 		}
@@ -231,6 +252,18 @@ func (w *world) officeView(dt float32, f Floor) {
 // officeCamera looks down on the floor at the chosen pitch, 55° to start. In a closeup it moves to the selected person's face, in front of their desk.
 func (w *world) officeCamera(aspect float32) *scene3d.Camera {
 	p := w.planner()
+	if p.floor.FirstPerson && !p.floor.Closeup && w.closeup == 0 {
+		yaw, pitch := w.orbit, p.lookPitch
+		if p.floor.Lift != 0 {
+			yaw = wrap(w.yaw - math.Pi)
+			pitch = .08
+		}
+		eye := w.player.Add(vec{Y: standHead + w.height})
+		forward := vec{X: -sin(yaw) * cos(pitch), Y: -sin(pitch), Z: -cos(yaw) * cos(pitch)}
+		cam := scene3d.NewPerspectiveCamera(eye, 1.18, aspect, .04, 200)
+		cam.LookAt(eye.Add(forward), vec{Y: 1})
+		return cam
+	}
 	dist, focus := p.dist, p.focus
 	if !p.ready {
 		dist, focus = w.zoomDistance(), p.aim(w)
