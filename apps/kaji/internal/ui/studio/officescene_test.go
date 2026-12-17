@@ -789,6 +789,29 @@ func TestAtriumFurnishings(t *testing.T) {
 	}
 }
 
+func TestLiftShaftSupportsBothCars(t *testing.T) {
+	floor := buildStudio(t).Objects["office_floor"]
+	shaft := floor.FindByName("liftShaft_0")
+	if shaft == nil {
+		t.Fatal("missing fixed lift shaft")
+	}
+	for n := shaft.Parent(); n != nil; n = n.Parent() {
+		if cutName.MatchString(n.Name) {
+			t.Fatalf("shaft moves with cutaway %s", n.Name)
+		}
+	}
+	p, half := shaft.Local.Pos, shaft.Local.Scale.Scale(.5)
+	edge := layout.Terrace.Min[1]
+	if !officeNear(p.Y+half.Y, 0) || !officeNear(p.Y-half.Y, -12) || !officeNear(p.Z-half.Z, edge) || !officeNear(p.Z+half.Z, edge+1.86) {
+		t.Fatalf("shaft does not join the street, slab and cabin: %+v", shaft.Local)
+	}
+	for _, x := range layout.Lifts {
+		if x-.87 < p.X-half.X || x+.87 > p.X+half.X {
+			t.Fatalf("unsupported lift at %.2f", x)
+		}
+	}
+}
+
 func TestLiftDoorsAndIndicators(t *testing.T) {
 	w := &world{built: buildStudio(t), office: true, room: "lobby"}
 	s := w.officeNodes()

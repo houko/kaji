@@ -186,6 +186,8 @@ def _corridor_props():
 # The corridor graph's junction grid: the walkways along the floor's west and east edges and the corridors beside the core, crossed by the corridors behind the north row, either side of the core and along the south edge.
 _PERIMETER = 6.0
 _CEILING_Y = 3.60
+_STREET_Y = -12
+_LIFT_DEPTH = 1.86
 _SLAB_X = max(abs(x) + hw for _, _, x, _, hw, _, _ in _ROOMS) + _PERIMETER
 _SLAB_Z = max(abs(z) for _, _, _, z, _, _, _ in _ROOMS) + 2.5 + _PERIMETER
 _EDGE_X, _EDGE_Z = _SLAB_X - _PERIMETER / 2, _SLAB_Z - _PERIMETER / 2
@@ -1668,7 +1670,7 @@ def _skyport_below(sx, sz):
         _material(name, color, emissive="#354a65")
     _material("curtain", "9cd5ec", roughness=0.12, opacity=0.24)
     _material("frit", "e2faff", roughness=0.22, opacity=0.48)
-    street = -12
+    street = _STREET_Y
     part("avenue", 0, street - 0.15, 0, 280, 0.3, 280, "cylinder")
     box("avenue", -sx, street, -sz, sx, -0.2, sz)
     rng = random.Random(73)
@@ -1681,15 +1683,17 @@ def _skyport_below(sx, sz):
 
             # Elevated transit line with twin guide strips, crossing above the avenues.
             rail = -5.2 if across else -5.8
-            block("avenue", 0, 2.6, rail, 106, 1.7, 0.34)
-            for d in (1.96, 3.24):
+            # Leave a service gap between the southern tracks and the full-height lift shaft.
+            track = _LIFT_DEPTH + .62 + .85 if across and sign > 0 else 2.6
+            block("avenue", 0, track, rail, 106, 1.7, 0.34)
+            for d in (track - .64, track + .64):
                 block("tint", 0, d, rail + 0.34, 106, 0.08, 0.05)
             for i in range(-5, 6):
-                block("tower", i * 9, 2.6, street, 0.64, 1, rail - street)
+                block("tower", i * 9, track, street, 0.64, 1, rail - street)
             for i in (-1, 1):
                 x = i * rng.uniform(7, 16)
-                block("mist", x, 2.6, rail + 0.34, 5.5, 0.84, 0.48)
-                block("ice", x, 2.6, rail + 0.82, 4.6, 0.58, 0.06)
+                block("mist", x, track, rail + 0.34, 5.5, 0.84, 0.48)
+                block("ice", x, track, rail + 0.82, 4.6, 0.58, 0.06)
 
             # Stepped offices, planted terraces and round observation towers share a quieter palette at distance.
             for row in range(2):
@@ -1750,13 +1754,30 @@ def _terrace():
         part("steel", x0 + (x1 - x0) * i / 4, 0.56, z1 - 0.05, 0.07, 1.12, 0.08)
 
 
+def _lift_shaft(left, right, edge):
+    # The fixed shaft belongs to the podium, outside the camera's moving facade group.
+    back = edge + _LIFT_DEPTH
+    with furnishing("liftShaft"):
+        box("steel", left, _STREET_Y, edge, right, 0, back)
+        for x in LAYOUT["lifts"]:
+            box("yldm_navy", x - 1.22, _STREET_Y, back, x + 1.22, -.28, back + .035)
+        for y in (-8, -4, -.24):
+            box("shade", left - .065, y, edge, right + .065, y + .18, back + .08)
+        for x in (left + .06, (left + right) / 2, right - .06):
+            box("stone", x - .09, _STREET_Y, back - .02, x + .09, 0, back + .12)
+        for x in (left, right):
+            box("steel", x - .04, _STREET_Y, back - .24, x + .04, 0, back + .08)
+
+
 def _lift_bank(panel, left, right):
     # A recessed cabin behind each pair of doors, capped by an illuminated floor display.
     mid = (left + right) / 2
-    panel("ink", left, right, 0, 2.76, -1.86, -1.8)
+    panel("yldm_navy", left, right, 0, 2.76, -_LIFT_DEPTH, -1.8)
     panel("stone", left, right, 0, 0.03, -1.8, 0.10)
     panel("bronze", left, right, 2.66, 2.76, -1.85, 0.14)
-    panel("stone", left, right, 2.76, _CEILING_Y, -1.86, 0.13)
+    panel("stone", left, right, 2.76, _CEILING_Y, -_LIFT_DEPTH, 0.13)
+    for x in (left + .06, mid, right - .06):
+        panel("stone", x - .09, x + .09, 0, _CEILING_Y, -_LIFT_DEPTH - .12, -_LIFT_DEPTH + .02)
     for a, b in ((left, left + 0.14), (right - 0.14, right)):
         panel("steel", a, b, 0, 2.7, -1.8, 0.10)
     panel("stone", left, right, 2.2, 2.66, 0, 0.13)
@@ -1830,6 +1851,7 @@ def _office_floor():
     lounge = next(r for r in LAYOUT["rooms"] if r["id"] == "lounge")
     g0, g1 = (lounge["center"][0] + x for x in lounge["door"])
     bank0, bank1 = (lobby["center"][0] + s * 3.05 for s in (-1, 1))
+    _lift_shaft(bank0, bank1, sz)
     # Flush stone landing with a continuous clear route across the lift doors.
     mid = lobby["center"][0]
     box("tile", mid - 4.4, .008, sz - _PERIMETER, mid + 4.4, .012, sz - .16)
