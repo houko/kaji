@@ -408,6 +408,15 @@ def _write_materials(finish):
     # Glass blends over what stands behind it: kiln exports the opacity as glTF's BLEND alpha mode. The campus reception screen and the flask use the opaque palette tint instead, so their look stays as it was.
     _material("glass", "d4f1fb", roughness=0.08, opacity=0.3)
     _glow("lamp", "fff1d6", 0.8)
+    if finish:
+        for mat, color, rough, metal in (
+            ("walnut", "865139", .52, 0), ("oak", "be885c", .48, 0),
+            ("champagne", "e7bf88", .29, .64), ("graphite", "273644", .38, .42),
+            ("nickel", "a5acb2", .32, .50), ("silver", "d1d6d9", .26, .47),
+            ("pewter", "77838e", .38, .47), ("porcelain", "faf6eb", .24, .03),
+            ("ash", "d3cec2", .58, 0), ("linen", "e9e4db", .68, 0),
+        ):
+            _material(mat, color, roughness=rough, metallic=metal)
     for room in LAYOUT["rooms"]:
         _glow("sign_" + room["accent"], palette[room["accent"]], 0.6)
 
@@ -786,6 +795,41 @@ def _merge_materials(path):
                 for key in ("translation", "scale"):
                     if key in node:
                         node[key] = [round(v, 3) for v in node[key]]
+        # Keep texture coordinates for glazing and brushed finishes. Rebuild the static streams, including any embedded images.
+        images = doc.setdefault("images", [])
+        textures = doc.setdefault("textures", [])
+        finishes = {}
+        for file, names in (("glazing", ("skyglass", "bayglass", "fogglass")), ("brushed", ("nickel",))):
+            for name in names:
+                finishes[name + ".material.yaml"] = len(textures)
+            textures.append({"source": len(images)})
+            texture = (root / (file + ".png")).read_bytes()
+            images.append({"mimeType": "image/png", "bufferView": len(doc["bufferViews"])})
+            doc["bufferViews"].append({"buffer": 0, "byteOffset": len(blob), "byteLength": len(texture)})
+            blob += texture + bytes(-len(texture) % 4)
+        accessors, views, remap = [], [], {}
+        for mesh in doc["meshes"]:
+            for prim in mesh["primitives"]:
+                attrs = prim["attributes"]
+                mat = keep[prim["material"]]
+                if mat["name"] in finishes:
+                    mat["pbrMetallicRoughness"]["baseColorTexture"] = {"index": finishes[mat["name"]]}
+                elif not any("Texture" in key for source in (mat, mat["pbrMetallicRoughness"]) for key in source):
+                    attrs.pop("TEXCOORD_0", None)
+                for fields, key in [(prim, "indices"), *((attrs, k) for k in attrs)]:
+                    old = fields[key]
+                    if old not in remap:
+                        acc = doc["accessors"][old]
+                        remap[old] = len(accessors)
+                        accessors.append(dict(acc, bufferView=len(views)))
+                        views.append(doc["bufferViews"][acc["bufferView"]])
+                    fields[key] = remap[old]
+        for image in images:
+            if "bufferView" in image:
+                views.append(doc["bufferViews"][image["bufferView"]])
+                image["bufferView"] = len(views) - 1
+        doc["accessors"], doc["bufferViews"] = accessors, views
+    if path.stem in ("office_floor", "office_lobby"):
         # Kiln repeats identical normals, indices and embedded prop buffers. Share bytes without changing accessor layouts.
         packed, offsets = bytearray(), {}
         for view in doc["bufferViews"]:
@@ -971,15 +1015,49 @@ def reception_counter():
 
     capsule("yldm_navy", .087, .146, .09)
     capsule("lamp", .165, .016, .064)
-    capsule("stone", .46, .574, .024)
-    capsule("brass", .757, .020, .024)
+    capsule("graphite", .46, .574, .024)
+    capsule("champagne", .757, .020, .024)
     capsule("yldm_navy", .80, .066, .052)
-    capsule("snow", .866, .068, 0)
-    # Set the workstation behind the guest edge, leaving a clear view of the receptionist.
-    _place("monitor_lobby", -.68, .90, -.30, ry=math.pi - .46)
-    part("ink", -.37, .91, -.48, .38, .02, .125, ry=-.18)
-    for i, color in enumerate(("ink", "brass", "yldm_navy")):
-        part(color, 1.23, .914 + i * .028, -.1, .32, .028, .235, ry=.12)
+    capsule("porcelain", .866, .068, 0)
+    # Wrap the fluting around both ends of the counter with a narrow recessed toe kick.
+    r = _COUNTER_DEPTH / 2 - .018
+    half = (_COUNTER_WIDTH - _COUNTER_DEPTH) / 2
+    for i in range(-18, 19):
+        part("oak", i * half / 18, .46, _COUNTER_Z + r, .055, .558, .024, bevel=0)
+    for side in (-1, 1):
+        for n in range(1, 15):
+            angle = n * math.pi / 18
+            part("oak", side * (half + r * math.sin(angle)), .46, _COUNTER_Z + r * math.cos(angle), .055, .558, .024, ry=side * angle, bevel=0)
+    # A leather writing blotter with an inset seam, station monitor and keyboard.
+    for mat, y, width, depth in (("walnut", .902, 1.08, .52), ("champagne", .904, 1.062, .502), ("graphite", .906, 1.052, .492)):
+        part(mat, -.58, y, -.23, width, .002, depth)
+    _place("monitor_lobby", -.68, .908, -.30, ry=math.pi - .46)
+    part("ink", -.37, .918, -.405, .38, .02, .125, ry=-.18)
+    # A spun metal service bell with separate base, striker and thumb cap.
+    for mat, h, diameter, thick in (("ink", .91, .194, .02), ("champagne", .924, .18, .009), ("walnut", .933, .161, .012), ("champagne", 1.016, .019, .052), ("champagne", 1.045, .05, .012)):
+        part(mat, .31, h, .076, diameter, thick, diameter, "cylinder")
+    oval("champagne", .31, .946, .076, .146, .135, .146)
+    # Stitched guest book, foil rule, page block, spine and ribbon.
+    book = group(1.074, .9, -.048, ry=.14)
+    for mat, y, w, h, d in (("yldm_navy", .005, .445, .01, .316), ("vellum", .030, .43, .04, .30), ("yldm_navy", .055, .445, .01, .316)):
+        part(mat, 0, y, 0, w, h, d, parent=book)
+    part("yldm_navy", -.218, .03, 0, .014, .06, .316, parent=book)
+    part("champagne", -.18, .061, 0, .004, .002, .314, parent=book)
+    part("jade", .12, .046, .172, .022, .002, .068, parent=book)
+    part("champagne", .02, .062, 0, .125, .004, .032, parent=book)
+    # Glazed bud vase with a spray of individual leaves.
+    x, z = -1.34, -.145
+    oval("pine", x, 1.022, z, .246, .269, .246)
+    for mat, y, width, height in (("champagne", .913, .126, .026), ("pine", 1.157, .092, .102), ("champagne", 1.206, .104, .012), ("ink", 1.213, .082, .003)):
+        part(mat, x, y, z, width, height, width, "cylinder")
+    for i in range(7):
+        angle = (i * 2.4) % math.tau
+        lean = .32 + .17 * (i % 4)
+        length = .27 + .063 * (i % 3)
+        stem = group(x, 1.18, z, ry=angle, rx=lean)
+        part("moss", 0, length / 2, 0, .005, length, .005, parent=stem)
+        oval("leaf" if i % 3 == 0 else "moss", 0, length, .018, .087, .213, .026, rx=.48, parent=stem)
+        oval("sage", 0, length * .58, -.034, .064, .132, .02, rx=-.98, parent=stem)
 
 
 def framed_print(name, x, y, z, height, *, reverse=False, mat="cloud"):
@@ -1300,6 +1378,14 @@ def _lobby_room(room):
         part("yldm_navy", 0, 1.5, _WALL + .016, 6.6, 3, .032)
         part("lamp", 0, 1.62, _WALL + .048, 3.96, 2.52, .024)
         part("yldm_navy", 0, 1.62, _WALL + .095, 3.92, 2.48, .075)
+        # Brushed reveals and a recessed timber grille below the raised logo.
+        for side in (-1, 1):
+            part("champagne", side * 1.947, 1.62, _WALL + .14, .014, 2.48, .012)
+            part("lamp", side * 1.994, 1.62, _WALL + .107, .018, 2.48, .025)
+        for i in range(12):
+            part("walnut", 0, .43 + .058 * i, _WALL + .14, 3.89, .039, .026)
+        part("champagne", 0, 1.115, _WALL + .15, 3.89, .012, .044)
+        part("lamp", 0, 2.85, _WALL + .134, 3.88, .012, .026)
         yldm_sign(0, 2.17, _WALL + .151, 3.04)
         for s, hero in ((-1, "ken"), (1, "luna")):
             x = s * 2.62
@@ -1740,6 +1826,9 @@ def _skyport_below(sx, sz):
     part("harbor", 0, street - 0.15, 0, 280, 0.3, 280, "cylinder")
     box("avenue", -sx, street, -sz, sx, -0.2, sz)
     subprocess.run([blender, "--background", "--factory-startup", "-t", "2", "--python-exit-code", "1", "--python", str(out / "props" / "build_garden.py"), "--", str(root)], check=True)
+    _material("fogglass", "eff6ff", roughness=.52, emissive="#8fa7bf")
+    _material("skyglass", "e4f1ff", roughness=.32, emissive="#354864")
+    _material("bayglass", "b6dae2", roughness=.32, emissive="#26455c")
     rng = random.Random(73)
     for sign in (-1, 1):
         for across, edge, half in ((True, sz, sx), (False, sx, sz)):
@@ -1775,18 +1864,17 @@ def _skyport_below(sx, sz):
                     depth = 44 + 17 * band + skyline.uniform(-3, 3)
                     top = skyline.uniform(-4, 8) + band * 2 + (5 if i % 5 == 0 else 0)
                     width = spacing * skyline.uniform(.4, .79)
-                    face = "pearl" if band else "haze"
+                    face = "fogglass" if band else "haze"
                     block(face, x, depth, street, width, 6, top - street)
-                    if not band:
-                        block("tower", x - width * .16, depth - 3, street, width * .51, .08, top - street - .5)
-                        block("pearl", x - width * .16, depth - 3.07, street, .09, .13, top - street - .5)
-                        block("roof", x + width * .32, depth - 3.05, street, .18, .15, top - street + .36)
-                        for y in range(int(top) - 1, -6, -2):
-                            block("sunlit" if (i + y) % 7 == 0 else "haze", x - width * .16, depth - 3.06, y, width * .51, .1, .22)
-                        side = x + math.copysign(width / 2, -x)
-                        block("tower", side, depth - .82, street, .075, 2.8, top - street - .48)
-                        for strip in (-1, 1):
-                            block("haze", side, depth - .82 + strip * .48, street, .125, .09, top - street)
+                    if band:
+                        block("pearl", x, depth, top, width + .16, 6.16, .24)
+                    else:
+                        glazing = "skyglass" if i % 3 else "bayglass"
+                        block(glazing, x, depth, street, width + .08, 6.08, top - street - .32)
+                        for side in (-1, 1):
+                            block("pearl", x + side * (width / 2 - .08), depth - 3.05, street, .16, .16, top - street)
+                        if i % 2:
+                            block("roof", x + width * .24, depth - 3.07, street, .32, .16, top - street + .25)
                         block("pearl", x, depth, top, width + .2, 6.2, .16)
                         if i % 3 == 0:
                             block("roof", x, depth, top, width * .65, 4, 1.5)
@@ -1937,18 +2025,37 @@ def _lift_bank(panel, left, right):
     panel("yldm_navy", left, right, 0, 2.76, -_LIFT_DEPTH, -1.8)
     panel("stone", left, right, 0, 0.03, -1.8, 0.10)
     panel("bronze", left, right, 2.66, 2.76, -1.85, 0.14)
-    panel("stone", left, right, 2.76, _CEILING_Y, -_LIFT_DEPTH, 0.13)
+    panel("linen", left, right, 2.76, _CEILING_Y, -_LIFT_DEPTH, 0.13)
+    # Slatted oak crown, shadow line and a continuous indirect light pocket.
+    panel("graphite", left, right, 2.68, 3.45, .131, .16)
+    for j in range(8):
+        panel("oak", left, right, 2.73 + j * .09, 2.789 + j * .09, .16, .202)
+    panel("graphite", left, right, 3.45, 3.6, .13, .29)
+    panel("lamp", left, right, 3.427, 3.45, .18, .275)
     for x in (left + .06, mid, right - .06):
         panel("stone", x - .09, x + .09, 0, _CEILING_Y, -_LIFT_DEPTH - .12, -_LIFT_DEPTH + .02)
     for a, b in ((left, left + 0.14), (right - 0.14, right)):
         panel("steel", a, b, 0, 2.7, -1.8, 0.10)
-    panel("stone", left, right, 2.2, 2.66, 0, 0.13)
+    panel("graphite", left, right, 2.2, 2.66, 0, 0.13)
     panel("brass", left, right, 2.62, 2.66, 0.13, 0.16)
     for i, x in enumerate(LAYOUT["lifts"]):
         for a, b in ((left if i == 0 else mid, x - 0.87), (x + 0.87, mid if i == 0 else right)):
-            panel("stone", a, b, 0, 2.2, 0, 0.13)
+            panel("ash", a, b, 0, 2.2, 0, 0.13)
+            for n in range(3):
+                panel("linen", a + .008, b - .008, .15 + n * .683, .822 + n * .683, .13, .149)
             panel("steel", a, b, 0, 0.14, 0.13, 0.15)
-        panel("brass", x - 0.87, x + 0.87, 2.13, 2.20, 0.03, 0.16)
+        # Deep metal portal with double jambs and a ribbed flush threshold.
+        panel("nickel", x - .955, x + .955, 2.13, 2.23, .03, .226)
+        panel("graphite", x - .88, x + .88, 2.12, 2.15, .13, .212)
+        panel("champagne", x - .95, x + .95, 2.202, 2.222, .226, .235)
+        panel("nickel", x - .81, x + .81, .015, .033, -.12, .285)
+        for j in range(5):
+            panel("graphite", x - .79, x + .79, .033, .035, .052 + .04 * j, .063 + .04 * j)
+        for s in (-1, 1):
+            for lo, hi, finish, depth in ((.77, .81, "graphite", .17), (.81, .865, "nickel", .20), (.865, .88, "silver", .214), (.88, .94, "pewter", .224), (.94, .955, "champagne", .232)):
+                panel(finish, x + s * lo, x + s * hi, .03, 2.14, .028, depth)
+            panel("graphite", x + s * .96, x + s * 1.02, .14, 2.2, .147, .184)
+            panel("lamp", x + s * .971, x + s * .995, .20, 2.155, .184, .192)
         panel("lamp", x - 0.73, x + 0.73, 2.1, 2.13, 0.05, 0.14)
         panel("shade", x - 0.82, x + 0.82, 0.03, 2.1, -1.79, -1.77)
         panel("brass", x - 0.82, x + 0.82, 0.90, 0.96, -1.77, -1.72)
@@ -1956,12 +2063,16 @@ def _lift_bank(panel, left, right):
             panel("steel", x + offset - 0.025, x + offset + 0.025, 0, 2.2, -1.8, -0.09)
             panel("lamp", x + offset * 0.85 - 0.02, x + offset * 0.85 + 0.02, 0.15, 2.08, -1.76, -1.74)
         for sign, leaf in ((-1, "Left"), (1, "Right")):
-            panel("bronze", x + sign * 0.77, x + sign * 0.87, 0, 2.14, 0.03, 0.16)
             with furnishing(f"lift{i}{leaf}"):
                 panel("slate", x + sign * 0.012, x + sign * 0.78, 0.035, 2.10, -0.05, 0.02)
-                panel("shade", x + sign * 0.055, x + sign * 0.73, 0.09, 2.05, 0.02, 0.03)
+                panel("nickel", x + sign * .018, x + sign * .775, .043, 2.098, .02, .034)
+                panel("pewter", x + sign * .024, x + sign * .774, .05, .157, .034, .043)
+                panel("silver", x + sign * .024, x + sign * .774, .157, .167, .034, .045)
+                for lo, hi, mat in ((.092, .096, "silver"), (.102, .115, "graphite"), (.117, .13, "champagne"), (.67, .68, "pewter"), (.687, .696, "silver")):
+                    panel(mat, x + sign * lo, x + sign * hi, .168, 2.095, .034, .038)
                 panel("steel", x + sign * 0.012, x + sign * 0.032, 0.04, 2.1, 0.03, 0.04)
-        panel("ink", x - 0.33, x + 0.33, 2.24, 2.58, 0.13, 0.16)
+        panel("pewter", x - .36, x + .36, 2.242, 2.582, .13, .147)
+        panel("ink", x - .344, x + .344, 2.256, 2.568, .147, .16)
         # Seen from the lobby, world +X points left.
         with furnishing(f"lift{i}Floor1"):
             panel("lamp", x - 0.022, x + 0.022, 2.29, 2.53, 0.16, 0.18)
@@ -1970,9 +2081,15 @@ def _lift_bank(panel, left, right):
                 panel("lamp", x - 0.075, x + 0.075, y, y + 0.03, 0.16, 0.18)
             panel("lamp", x - 0.075, x - 0.045, 2.40, 2.51, 0.16, 0.18)
             panel("lamp", x + 0.045, x + 0.075, 2.30, 2.41, 0.16, 0.18)
-    panel("steel", mid - 0.14, mid + 0.14, 0.87, 1.43, 0.13, 0.17)
-    for y in (1.02, 1.27):
-        panel("lamp", mid - 0.065, mid + 0.065, y - 0.055, y + 0.055, 0.17, 0.19)
+    panel("graphite", mid - .208, mid + .208, .14, 2.20, .149, .17)
+    panel("champagne", mid - .133, mid + .133, .89, 1.40, .17, .185)
+    panel("ink", mid - .118, mid + .118, .905, 1.385, .185, .195)
+    edge = _SLAB_Z
+    for y, direction in ((1.04, -1), (1.25, 1)):
+        for mat, size, depth in (("nickel", .151, .199), ("graphite", .127, .208)):
+            part(mat, mid, y, edge - depth, size, .014, size, "cylinder", rx=math.pi / 2)
+        for side in (-1, 1):
+            part("lamp", mid + side * .019, y, edge - .218, .059, .014, .008, rz=-direction * side * .81)
 
 
 def _office_floor():
@@ -2025,6 +2142,14 @@ def _office_floor():
         box("brass", x - .014, .012, sz - _PERIMETER, x + .014, .015, sz - .17)
     for x in LAYOUT["lifts"]:
         box("steel", x - 1.05, .012, sz - 1.35, x + 1.05, .017, sz - .17)
+        for j in range(8):
+            box("pewter", x - 1.015, .017, sz - 1.284 + .135 * j, x + 1.015, .019, sz - 1.265 + .135 * j)
+    for j in range(-3, 4):
+        x = mid + j * 1.18
+        box("shade", x - .005, .012, sz - _PERIMETER, x + .005, .013, sz - .16)
+    for j in range(1, 6):
+        z = sz - j * 1.18
+        box("shade", mid - 4.15, .012, z - .005, mid + 4.15, .013, z + .005)
     glass_top = h - 0.26
     for side, length, edge in (("n", sx, -sz), ("s", sx, sz), ("w", sz, -sx), ("e", sz, sx)):
         def panel(material, a, b, low, high, outer=0, inner=0.15):
@@ -2067,6 +2192,8 @@ def _office_floor():
                     x = a + k * (b - a) / bays
                     top = h - 0.04 if side == "s" and left <= x <= right else glass_top
                     panel("steel", x - 0.035, x + 0.035, 0.25, top, 0.015, 0.15)
+                    panel("nickel", x - .021, x + .021, .25, top, .15, .17)
+                    panel("graphite", x - .052, x + .052, .25, .36, .035, .19)
             if side == "s":
                 mid = (g0 + g1) / 2
                 panel("curtain", g0, g1, 2.35, glass_top, 0.065, 0.085)

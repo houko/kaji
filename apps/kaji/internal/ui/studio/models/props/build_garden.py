@@ -61,3 +61,55 @@ for name, colors in (
     bpy.context.object.name = name
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     bpy.ops.export_scene.gltf(filepath=str(Path(sys.argv[-1]) / (name + ".glb")), export_format="GLB", export_yup=True, export_texcoords=False)
+
+# One pane atlas for the distant curtain walls. Recessed floor rails, reflected sky, blinds and occasional warm rooms share a single texture.
+def glazing():
+    width, height = 96, 192
+    image = bpy.data.images.new("glazing", width=width, height=height, alpha=False)
+    pixels = []
+    for y in range(height):
+        row, v = divmod(y, 16)
+        for x in range(width):
+            bay, u = divmod(x, 12)
+            light = (bay * 29 + row * 7 + row * bay) % 31
+            sky = .18 + .34 * row / 12 + (light % 5) * .022
+            if (x + y // 2) % 96 < 17:
+                sky += .09
+            color = (.52 * sky, .77 * sky, sky)
+            if light in (3, 21):
+                color = (.94, .69, .36)
+            elif light % 4 == 0 and v > 6:
+                color = (.48, .58, .65)
+            if u == 0 or v == 0 or v == 14:
+                color = (.085, .15, .23)
+            elif v < 4:
+                color = (.28, .4, .52)
+            elif v == 15 or u == 1:
+                color = (.61, .72, .78)
+            pixels.extend((*color, 1))
+    image.pixels.foreach_set(pixels)
+    image.filepath_raw = str(Path(sys.argv[-1]) / "glazing.png")
+    image.file_format = "PNG"
+    image.save()
+
+
+glazing()
+
+# Directional satin finish for the moving panels. Horizontal brush lines stay attached to the door UVs.
+def brushed():
+    rng = random.Random(238)
+    image = bpy.data.images.new("brushed", width=64, height=128, alpha=False)
+    pixels = []
+    for y in range(128):
+        grain = rng.uniform(-.025, .025)
+        for x in range(64):
+            u = x / 64 + y / 460
+            value = .77 + .13 * math.sin(u * math.tau) + .065 * math.cos(u * 13) + grain
+            pixels.extend((value, value, value, 1))
+    image.pixels.foreach_set(pixels)
+    image.filepath_raw = str(Path(sys.argv[-1]) / "brushed.png")
+    image.file_format = "PNG"
+    image.save()
+
+
+brushed()
