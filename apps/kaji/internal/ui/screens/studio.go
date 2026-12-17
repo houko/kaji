@@ -504,6 +504,15 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		if c.Headcount() == 0 && currentRoom().assignable() && current().ID == "" && candidate().ID == "" {
 			previewOfficeLead(&f, room.Get(), candidate().Name)
 		}
+		if f.FirstPerson && c.Job != "" && (c.Room == "engineering" || c.Room == "security" || c.Room == "ops" || c.Room == "data") {
+			it := find(c.Job)
+			if it.Studio != nil && it.Studio.ActiveID != "" && it.WorkspaceID == f.Product {
+				rows := app.TimelineSignal(it.Studio.ActiveID).Get()
+				copy := *f.Crews
+				applyScreenActivity(&copy[room.Get()].Report, it, rows)
+				f.Crews = &copy
+			}
+		}
 		return f
 	}).Get
 	projectLabel := func(id string) string {
@@ -2239,12 +2248,62 @@ func previewOfficeLead(f *studio.Floor, index int, name string) {
 }
 
 // Accepted teams stay at their desks. Failures remain actionable even when no agent started.
+// Only reuse events already delivered for this assignment. Never attach another terminal or request an agent history for a display.
+func applyScreenActivity(report *studio.ScreenReport, it protocol.BotItem, rows []protocol.TimelineRow) {
+	for i := len(rows) - 1; i >= 0; i-- {
+		row := rows[i]
+		d := row.Item.Detail
+		if row.AgentID != it.Studio.ActiveID || row.Retired || row.Timestamp.Before(it.CreatedAt) || d == nil {
+			continue
+		}
+		var title, body string
+		switch d.Type {
+		case protocol.ToolDetailEdit:
+			title, body = "EDIT", d.NewString
+		case protocol.ToolDetailWrite:
+			title, body = "WRITE", d.Content
+		case protocol.ToolDetailShell:
+			title, body = "TERMINAL", d.Output
+		}
+		if strings.TrimSpace(body) != "" {
+			report.Source, report.Output = title, studio.TerminalExcerpt(body)
+			return
+		}
+	}
+}
+
 func seatCrew(c *studio.Crew, it protocol.BotItem) {
 	m := it.Studio
 	if m == nil {
 		return
 	}
 	c.Job = it.ID
+	c.Report = studio.ScreenReport{Number: it.Number, Tasks: len(m.Tasks)}
+	for _, task := range m.Tasks {
+		switch task.Status {
+		case "integrated":
+			c.Report.Integrated++
+		case "blocked":
+			c.Report.Blocked++
+		case "running":
+			c.Report.Running++
+		}
+	}
+	if e := m.Evidence; e != nil {
+		c.Report.Revision = e.Tree[:min(8, len(e.Tree))]
+		c.Report.Files, c.Report.Added, c.Report.Removed = e.Diff.Files, e.Diff.Additions, e.Diff.Deletions
+		c.Report.Check = "UNCHECKED"
+		if e.ExitCode != nil {
+			c.Report.Check = fmt.Sprintf("EXIT %d", *e.ExitCode)
+		}
+		if e.Passed() {
+			c.Report.Check = "PASS"
+		} else if e.Failure != "" {
+			c.Report.Check = "FAILED"
+		}
+		c.Report.Source = "CHECK OUTPUT"
+		c.Report.Output = studio.TerminalExcerpt(strings.TrimSpace(e.Failure + "\n" + e.Output))
+	}
 	c.Names[0], c.Keys[0] = m.Lead, it.BotID
 	c.Looks[0] = protocol.DefaultStudioLeadLook(m.Room, m.Lead) + 1
 	c.Employees[0] = it.BotID

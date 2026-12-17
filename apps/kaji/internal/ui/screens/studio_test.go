@@ -433,3 +433,35 @@ func TestStudioStoreyBindings(t *testing.T) {
 		}
 	}
 }
+
+func TestScopedWorkstation(t *testing.T) {
+	it := studioItem("work", "engineering", protocol.BotItemInProgress, "building", "agent", 1)
+	it.Number = 41
+	it.Studio.Tasks = []protocol.StudioTask{{Status: "running"}, {Status: "integrated"}, {Status: "blocked"}}
+	code := 1
+	it.Studio.Evidence = &protocol.StudioEvidence{Tree: "123456789", ExitCode: &code, Output: "failed", Diff: protocol.TurnDiffStat{Files: 2, Additions: 3, Deletions: 1}}
+	var c studio.Crew
+	seatCrew(&c, it)
+	r := c.Report
+	if r.Number != 41 || r.Running != 1 || r.Integrated != 1 || r.Blocked != 1 || r.Check != "EXIT 1" || r.Files != 2 || r.Added != 3 || r.Removed != 1 || r.Revision != "12345678" || r.Output[3] != "failed" {
+		t.Fatal(r)
+	}
+	row := protocol.TimelineRow{Timestamp: it.CreatedAt, AgentID: "agent", Item: protocol.TimelineItem{Detail: &protocol.ToolCallDetail{Type: protocol.ToolDetailShell, Output: "one\ntwo\nthree\nfour\nfive"}}}
+	other, old, retired := row, row, row
+	other.AgentID = "different"
+	old.Timestamp = it.CreatedAt.Add(-time.Minute)
+	retired.Retired = true
+	applyScreenActivity(&r, it, []protocol.TimelineRow{other, old, retired})
+	if r != c.Report {
+		t.Fatal("unrelated output")
+	}
+	applyScreenActivity(&r, it, []protocol.TimelineRow{row})
+	if r.Source != "TERMINAL" || r.Output[0] != "two" || r.Output[3] != "five" {
+		t.Fatal(r)
+	}
+	row.Item.Detail = &protocol.ToolCallDetail{Type: protocol.ToolDetailEdit, NewString: "return next"}
+	applyScreenActivity(&r, it, []protocol.TimelineRow{row})
+	if r.Source != "EDIT" || r.Output[3] != "return next" {
+		t.Fatal(r)
+	}
+}

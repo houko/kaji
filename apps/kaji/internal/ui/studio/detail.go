@@ -84,7 +84,7 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout) error {
 		b.cushion.Positions[i] = vec{X: v.X, Y: y, Z: z}
 		b.cushion.Normals[i] = vec{X: v.X, Y: 4 * v.Y * absf(y), Z: 4 * v.Z * absf(z)}.Norm()
 	}
-	art := finishSurfaces(scene)
+	display := finishSurfaces(scene)
 	if err := refineOfficeMeshes(scene); err != nil {
 		return err
 	}
@@ -120,7 +120,7 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout) error {
 			return err
 		}
 		for _, panel := range panels {
-			panel.mount(scene, &b, art)
+			panel.mount(scene, &b, display)
 		}
 	}
 	floor := scene.Objects["office_floor"]

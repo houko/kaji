@@ -121,7 +121,7 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 		station := strings.HasPrefix(d.Node.Name, "detail_")
 		if station {
 			r, found := storey(f.Upper).room(id)
-			if !found || !island(*r) || d.Node.Name != "detail_"+id {
+			if !found || (!island(*r) && id != "lobby") || d.Node.Name != "detail_"+id {
 				continue
 			}
 		}
@@ -154,7 +154,7 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 					switch id {
 					case "lobby", "engineering":
 						kind = "board"
-						if id == "lobby" && local.At(t).Z > -.1 {
+						if id == "lobby" && f.Upper && local.At(t).Z > -.1 {
 							kind = "figure"
 						}
 					case "lounge":

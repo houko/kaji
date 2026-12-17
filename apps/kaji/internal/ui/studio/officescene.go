@@ -20,6 +20,7 @@ import (
 
 // officeScene holds the office floor's scene nodes and lighting state.
 type officeScene struct {
+	feeds    map[string]*roomFeed
 	displays map[string][]*scenemodel.Material
 	// Only the near cast needs independent expression weights. Distant copies keep their neutral shape.
 	faces map[string]*scenemodel.Drawable
@@ -342,11 +343,13 @@ func staffID(model string, n int) string { return fmt.Sprintf("staff_%s_%d", mod
 // sceneMode switches between the office and campus object sets each frame, after pose.
 func (w *world) sceneMode(f Floor) {
 	s := w.officeNodes()
+	eye := w.player
 	// The office pass resolves the canopy against the final camera, including zoom, lifts and conversation shots.
 	if !w.office || f.FirstPerson {
 		w.built.Objects["office_ceiling"].SetVisible(w.office)
 	} else {
-		w.built.Objects["office_ceiling"].SetVisible(w.officeCamera(1.5).Pos.Y < ceilingY)
+		eye = w.officeCamera(1.5).Pos
+		w.built.Objects["office_ceiling"].SetVisible(eye.Y < ceilingY)
 	}
 	for _, n := range s.office {
 		n.SetVisible(w.office)
@@ -424,13 +427,21 @@ func (w *world) sceneMode(f Floor) {
 		if room == f.Room {
 			crew.Names = f.Names
 		}
-		for _, mat := range panels {
+		distance := float32(0)
+		if r, ok := storey(f.Upper).room(room); ok {
+			distance = r.frame().origin.Sub(eye).Len()
+		}
+		for i, mat := range panels {
 			source := crew
 			if mat.BaseColorTexture.Name == "studio-build" {
 				source, _ = f.crewFor("ops")
 			}
 			row := displayRow(mat.BaseColorTexture.Name, source, accepted)
-			mat.UVTransform.Offset[1] = float32(row) * mat.UVTransform.Scale[1]
+			elapsed := w.elapsed
+			if mat.BaseColorTexture.Name == "studio-device" {
+				elapsed += float32(i) * .8
+			}
+			setDisplayFrame(mat, row, elapsed, distance)
 		}
 	}
 	s.pulseStrips(officeCrews(f), w.elapsed)

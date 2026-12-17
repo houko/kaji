@@ -60,7 +60,7 @@ func surfaceMap(kind string) *scenemodel.Texture {
 	return &scenemodel.Texture{Image: img, Mipmaps: true}
 }
 
-func finishSurfaces(scene *scenemodel.Built) map[string]image.Image {
+func finishSurfaces(scene *scenemodel.Built) func(string) *scenemodel.Texture {
 	maps := map[string]*scenemodel.Texture{}
 	art := map[string]image.Image{}
 	for _, d := range scene.Drawables {
@@ -71,6 +71,13 @@ func finishSurfaces(scene *scenemodel.Built) map[string]image.Image {
 				}
 			}
 		}
+	}
+	display := func(content string) *scenemodel.Texture {
+		key := "display-" + content
+		if maps[key] == nil {
+			maps[key] = workstationDisplay(content, art)
+		}
+		return maps[key]
 	}
 	wallPanels := map[string]int{}
 	officeParts(scene, func(d *scenemodel.Drawable, i int, name string) {
@@ -126,7 +133,6 @@ func finishSurfaces(scene *scenemodel.Built) map[string]image.Image {
 					content = "data"
 				}
 				wallPanels[room]++
-				splitPanel(scene, p)
 			} else if scene.Objects[d.Object].FindByName("monitor_dual_bare") != nil {
 				content = "data"
 				if room == "data" || room == "product" {
@@ -136,10 +142,10 @@ func finishSurfaces(scene *scenemodel.Built) map[string]image.Image {
 			if !board && room == "design" && d.Node.Local.Pos.X > 0 {
 				content = "gallery"
 			}
+			// Monitors share glTF geometry across rooms but each program owns its material and UVs.
+			splitPanel(scene, p)
 			kind = "display-" + content
-			if maps[kind] == nil {
-				maps[kind] = workstationDisplay(content, art)
-			}
+			display(content)
 
 			m.BaseColor = linearTint(0xffffff)
 			m.Emissive = vec{}
@@ -187,10 +193,10 @@ func finishSurfaces(scene *scenemodel.Built) map[string]image.Image {
 		}
 		m.BaseColorTexture = maps[kind]
 		if strings.HasPrefix(kind, "display-") && m.BaseColorTexture.Image.Bounds().Dy() > 432 {
-			m.UVTransform.Scale = [2]float32{1, 1.0 / float32(len(displayPhases))}
+			setDisplayFrame(m, 0, 0, 0)
 		}
 	})
-	return art
+	return display
 }
 
 // A copied glTF part retains its private instancing keys. Give rigid displays independent UVs and bindings.

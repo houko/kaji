@@ -1,7 +1,6 @@
 package studio
 
 import (
-	"image"
 	"math"
 	"strings"
 
@@ -112,16 +111,16 @@ type stationPanel struct {
 }
 
 // The face has its own UVs and hit target, while sharing the room's draw node.
-func (p stationPanel) mount(scene *scenemodel.Built, b *fittings, art map[string]image.Image) {
+func (p stationPanel) mount(scene *scenemodel.Built, b *fittings, display func(string) *scenemodel.Texture) {
 	d := scene.Drawables[len(scene.Drawables)-1]
 	b.box(0xffffff, p.x, p.y, p.z, p.width, p.height, .008)
 	for _, v := range b.mesh.Positions {
 		b.mesh.UVs = append(b.mesh.UVs, math3d.Vec2{X: .5 + (v.X-p.x)/p.width, Y: .5 - (v.Y-p.y)/p.height})
 	}
-	tex := workstationDisplay(p.kind, art)
+	tex := display(p.kind)
 	mat := scenemodel.Material{BaseColor: linearTint(0xffffff), BaseColorTexture: tex, Unlit: true}
 	if tex.Image.Bounds().Dy() > 432 {
-		mat.UVTransform.Scale = [2]float32{1, 1.0 / float32(len(displayPhases))}
+		setDisplayFrame(&mat, 0, 0, 0)
 	}
 	d.Parts = append(d.Parts, scenemodel.Part{Mesh: b.mesh, MeshID: uint32(scene.Meshes), MaterialID: uint32(scene.Materials), VertexColors: b.colors, Material: mat})
 	d.Node.SetLocalBounds(d.Node.LocalBounds.Union(b.mesh.Bounds()))
@@ -149,6 +148,10 @@ func (b *fittings) stations(r roomLayout) []stationPanel {
 		}
 	}
 	if !island(r) {
+		if r.ID == "lobby" {
+			panel("lobby", 0, .97, -2.17, 3.54, .99)
+			return panels
+		}
 		if r.upper {
 			for _, s := range r.Seats {
 				b.origin = vec{X: s.Pos[0], Z: s.Pos[1]}
@@ -336,7 +339,7 @@ func (b *fittings) stations(r roomLayout) []stationPanel {
 			for i := range 6 {
 				x := float32(i)*.41 - 1.025
 				b.box(graphite, x, 1, -.36, .051, .49, .14)
-				panel([]string{"wall3", "wall4", "wall5"}[i%3], x, 1.136, -.22, .315, .48)
+				panel("device", x, 1.136, -.22, .315, .48)
 				b.box(ice, x, .775, .083, .182, .027, .082)
 			}
 		} else {

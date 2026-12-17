@@ -52,6 +52,7 @@ type Floor struct {
 type Crew struct {
 	Reporting   bool // The lead presenting the oldest outstanding sign-off at the executive desk.
 	Job         string
+	Report      ScreenReport
 	Looks       [4]int    // One-based wardrobe number. Zero uses the legacy identity.
 	Employees   [4]string // Stable roster identity, independent of per-assignment conversation IDs.
 	Room, Title string    // Title = rooms[i].title(cx), localized
@@ -296,7 +297,14 @@ func (w *world) setup(cx *core.Scope, dev *gpu.Device, capacity staffCapacity, u
 			return err
 		}
 	}
-	w.renderer, err = scenemodel.NewRenderer(cx, dev, w.built, w.rendererOptions())
+	opts := w.rendererOptions()
+	// Register the fixed geometry once. Picking and room lighting still use the complete scene.
+	all := w.built.Drawables
+	if w.office {
+		w.built.Drawables = w.officeNodes().separateDisplays(w.built)
+	}
+	w.renderer, err = scenemodel.NewRenderer(cx, dev, w.built, opts)
+	w.built.Drawables = all
 	if err != nil {
 		return err
 	}
@@ -667,6 +675,11 @@ func (w *world) render(frame *gpu.Frame, f Floor) error {
 		cam.LookAt(face, vec{Y: 1})
 	}
 	w.poseOffice(f, cam)
+	if f.Office {
+		if err := w.syncReports(f); err != nil {
+			return err
+		}
+	}
 	w.renderer.SetViewport(float32(width), float32(height))
 	stats, err := w.renderer.PrepareScene(cam)
 	if err != nil {
