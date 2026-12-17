@@ -5714,3 +5714,55 @@ googleWorkOnly:
   message: "仅移除本机连接？已有 Google 文件和草稿会保留。"
 googleWorkMeetNote:
   message: "Meet 链接可能稍后才会显示在日历里。"
+kilnTitle:
+  message: "Kiln · 3D 建模室"
+kilnNew:
+  message: "从模板新建"
+kilnArcade:
+  message: "星环街机"
+kilnCharacter:
+  message: "角色"
+kilnScene:
+  message: "场景"
+kilnPick:
+  message: "构建或检查本机文件"
+kilnPickHint:
+  message: "Kiln 源文件 · GLB · glTF · OBJ · STL"
+kilnMissing:
+  message: "请先在本机安装 Kiln，再重新打开建模室。"
+kilnInput:
+  message: "请选择 Kiln 场景、CAD、雕刻、装配源文件或支持的模型。"
+kilnBrief:
+  message: "建模需求"
+kilnPrepare:
+  message: "填入设计派单"
+kilnInstruction:
+  message: "使用 Kiln 制作该模型。先读 kiln spec scene，在 assets/kiln 的新子目录编写可编辑源文件和材质。检查源文件，导出 GLB 并执行 check、inspect 和 views。交付源文件、GLB、六视图的路径与三角面、材质、绘制次数，不覆盖已有资产。"
+kilnCriteria:
+  message: "可编辑的 Kiln 源文件、通过检查的 GLB、六视图与模型统计"
+kilnSource:
+  message: "查看源文件"
+kilnOutput:
+  message: "打开成果目录"
+kilnExport:
+  message: "另存 GLB"
+kilnAgain:
+  message: "重新构建"
+kilnTriangle:
+  message: "三角面"
+kilnMaterial:
+  message: "材质"
+kilnDraw:
+  message: "绘制次数"
+kilnTimeout:
+  message: "构建超过 5 分钟。"
+kilnStop:
+  message: "已取消构建"
+kilnReady:
+  message: "六视图验收"
+kilnSaved:
+  message: "GLB 已保存"
+kilnLocal:
+  message: "本机建模"
+kilnDemo:
+  message: "练习模式不会执行真实建模派单。"

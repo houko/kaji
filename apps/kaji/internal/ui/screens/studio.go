@@ -63,6 +63,10 @@ var levelLabels = [protocol.StudioFloors][13]func(*core.Scope) string{
 	{locales.StudioLevel5Title, locales.StudioLevel5Lobby, locales.StudioLevel5Product, locales.StudioLevel5Design, locales.StudioLevel5Engineering, locales.StudioLevel5Launch, locales.StudioLevel5Data, locales.StudioLevel5Marketing, locales.StudioLevel5Support, locales.StudioLevel5Ops, locales.StudioLevel5Security, locales.StudioLevel5Meeting, locales.StudioLevel5Lounge},
 }
 
+func kilnRoom(room string, level int) bool {
+	return room == "design" && (level == 0 || level == 1 || level == 3) || level == 3 && room == "engineering"
+}
+
 func floorLabel(cx *core.Scope, index int) string {
 	return fmt.Sprintf("%dF · %s", index+1, levelLabels[index][0](cx))
 }
@@ -243,6 +247,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		libraryPanel
 		operationsPanel
 		googlePanel
+		kilnPanel
 		liveBoard
 	)
 	liftCar := core.NewSignal(cx, 0)
@@ -1806,7 +1811,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 				core.Show{When: func() bool { return !native.Get() && !swarmSelected() && currentRoom().id == "product" }, Then: func(cx *core.Scope) core.Node {
 					return ui.Textf(func() string { return locales.StudioDeliveryNote(cx) }, 12, ui.Regular, colors.Muted)
 				}},
-				motion.Input{TestID: "studio-brief", Value: brief, OnChange: func(v string) { draft().brief.Set(v) }, LabelFunc: func() string { return locales.StudioBrief(cx) }, PlaceholderFunc: func() string { return locales.StudioBrief(cx) }},
+				motion.Input{TestID: "studio-brief", Multiline: kilnRoom(currentRoom().id, floorIndex.Get()), Value: brief, OnChange: func(v string) { draft().brief.Set(v) }, LabelFunc: func() string { return locales.StudioBrief(cx) }, PlaceholderFunc: func() string { return locales.StudioBrief(cx) }},
 				motion.Input{TestID: "studio-criteria", Value: criteria, OnChange: func(v string) { draft().criteria.Set(v) }, LabelFunc: func() string { return locales.StudioCriteria(cx) }, PlaceholderFunc: func() string { return locales.StudioCriteria(cx) + " · " + locales.StudioCriteriaHint(cx) }},
 				core.Show{When: func() bool { return project.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 					return motion.Input{TestID: "studio-check", Value: check, OnChange: func(v string) { draft().check.Set(v) }, LabelFunc: func() string { return locales.StudioCheck(cx) }, PlaceholderFunc: func() string { return locales.StudioCheckHint(cx) }}
@@ -1915,6 +1920,18 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 	lobby := core.View{TestID: "studio-lobby", Style: core.Style{Gap: 10, MinWidth: core.Pt(0)}, Children: append([]core.Node{
 		ui.Textf(func() string { return locales.StudioWelcome(cx) }, 14, ui.Regular, colors.Text),
 	}, desks...)}
+	kilnView := studioKiln(cx, departmentView, func() bool { return candidate().Provider == "demo" }, func() string { return draft().brief.GetUntracked() }, func(v string) {
+		startBrief()
+		d := draft()
+		if !strings.Contains(v, locales.KilnInstruction(cx)) {
+			v += "\n" + locales.KilnInstruction(cx)
+		}
+		d.brief.Set(v)
+		if old := d.criteria.GetUntracked(); !strings.Contains(old, locales.KilnCriteria(cx)) {
+			d.criteria.Set(strings.TrimSpace(old + "\n" + locales.KilnCriteria(cx)))
+		}
+		departmentView()
+	})
 	controls := core.Dynamic(func(*core.Scope) core.Node {
 		switch currentRoom().kind {
 		case roomLobby:
@@ -1927,6 +1944,10 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 				}, func() { liftCar.Set(1); openPanel(liftPanel) }), lobby}}
 		case roomLounge:
 			return lounge
+		}
+		if !terminal && kilnView != nil && kilnRoom(currentRoom().id, floorIndex.Get()) {
+			return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
+				small("studio-kiln", lucide.Box, func() string { return locales.KilnTitle(cx) }, func() { openPanel(kilnPanel) }), work}}
 		}
 		return work
 	})
@@ -2499,6 +2520,11 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		switch panelMode.Get() {
 		case libraryPanel:
 			return library()
+		case kilnPanel:
+			if kilnView != nil {
+				return kilnView()
+			}
+			return controls
 		case googlePanel:
 			return googleWorkspace(cx, func() { openPanel(board) })
 		case operationsPanel:
@@ -2546,6 +2572,8 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		switch panelMode.Get() {
 		case libraryPanel:
 			return locales.StudioProjectLibrary(cx)
+		case kilnPanel:
+			return locales.KilnTitle(cx)
 		case googlePanel:
 			return "Google Workspace"
 		case operationsPanel:

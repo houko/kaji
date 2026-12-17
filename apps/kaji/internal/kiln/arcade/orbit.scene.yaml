@@ -1,0 +1,69 @@
+version: 4
+name: Orbit
+layers:
+  - name: main
+    objects:
+      - {id: camera, x: 1.7, "y": 1.36, posZ: 2.5, rotX: -0.21, rotY: 0.59, camera: {current: true, fov: 38}}
+      - {id: key, rotX: -0.65, rotY: 0.48, light: {kind: directional, intensity: 2}}
+      - {id: foot, material: ink.material.yaml, x: 0, "y": 0.045, posZ: 0, csg: {shape: box, size: [0.8, 0.09, 0.74], bevel: 0.026, bevelSegments: 3}}
+      - {id: base, material: blue.material.yaml, x: 0, "y": 0.379, posZ: 0, csg: {shape: box, size: [0.76, 0.62, 0.67], bevel: 0.04, bevelSegments: 3}}
+      - {id: rail, material: gold.material.yaml, x: 0, "y": 0.151, posZ: 0, csg: {shape: box, size: [0.77, 0.038, 0.68], bevel: 0.009, bevelSegments: 3}}
+      - {id: cabinet, material: ink.material.yaml, x: 0, "y": 1.067, posZ: -0.08, csg: {shape: box, size: [0.79, 0.91, 0.56], bevel: 0.045, bevelSegments: 3}}
+      - {id: lip, material: red.material.yaml, x: 0, "y": 0.69, posZ: 0.04, csg: {shape: box, size: [0.924, 0.093, 0.89], bevel: 0.033, bevelSegments: 3}}
+      - {id: deck, material: ink.material.yaml, x: 0, "y": 0.756, posZ: 0.039, csg: {shape: box, size: [0.89, 0.052, 0.864], bevel: 0.019, bevelSegments: 3}}
+      - {id: side0, material: milk.material.yaml, x: -0.416, "y": 1.156, posZ: -0.064, csg: {shape: box, size: [0.066, 0.755, 0.636], bevel: 0.028, bevelSegments: 3}}
+      - {id: stripe0, material: red.material.yaml, x: -0.416, "y": 1.17, posZ: 0.242, csg: {shape: box, size: [0.036, 0.645, 0.03], bevel: 0.009, bevelSegments: 3}}
+      - {id: disc0, material: blue.material.yaml, x: -0.452, "y": 1.172, posZ: -0.069, rotZ: 1.5708, csg: {shape: cylinder, height: 0.015, radius: 0.198, segments: 32}}
+      - {id: ring0, material: gold.material.yaml, x: -0.463, "y": 1.172, posZ: -0.069, rotZ: 1.5708, csg: {shape: cylinder, height: 0.014, radius: 0.136, segments: 32}}
+      - {id: flash0, material: red.material.yaml, x: -0.478, "y": 1.17, posZ: -0.069, rotX: -0.46, csg: {shape: box, size: [0.021, 0.046, 0.485], bevel: 0.01, bevelSegments: 3}}
+      - {id: sill0, material: milk.material.yaml, x: -0.377, "y": 0.412, posZ: 0.01, csg: {shape: box, size: [0.041, 0.433, 0.642], bevel: 0.02, bevelSegments: 3}}
+      - {id: side1, material: milk.material.yaml, x: 0.416, "y": 1.156, posZ: -0.064, csg: {shape: box, size: [0.066, 0.755, 0.636], bevel: 0.028, bevelSegments: 3}}
+      - {id: stripe1, material: red.material.yaml, x: 0.416, "y": 1.17, posZ: 0.242, csg: {shape: box, size: [0.036, 0.645, 0.03], bevel: 0.009, bevelSegments: 3}}
+      - {id: disc1, material: blue.material.yaml, x: 0.452, "y": 1.172, posZ: -0.069, rotZ: 1.5708, csg: {shape: cylinder, height: 0.015, radius: 0.198, segments: 32}}
+      - {id: ring1, material: gold.material.yaml, x: 0.463, "y": 1.172, posZ: -0.069, rotZ: 1.5708, csg: {shape: cylinder, height: 0.014, radius: 0.136, segments: 32}}
+      - {id: flash1, material: red.material.yaml, x: 0.478, "y": 1.17, posZ: -0.069, rotX: -0.46, csg: {shape: box, size: [0.021, 0.046, 0.485], bevel: 0.01, bevelSegments: 3}}
+      - {id: sill1, material: milk.material.yaml, x: 0.377, "y": 0.412, posZ: 0.01, csg: {shape: box, size: [0.041, 0.433, 0.642], bevel: 0.02, bevelSegments: 3}}
+      - {id: visor, material: blue.material.yaml, x: 0, "y": 1.51, posZ: -0.01, csg: {shape: box, size: [0.93, 0.226, 0.794], bevel: 0.04, bevelSegments: 3}}
+      - {id: panel, material: ink.material.yaml, x: 0, "y": 1.506, posZ: 0.39, csg: {shape: box, size: [0.807, 0.158, 0.025], bevel: 0.012, bevelSegments: 3}}
+      - {id: star0, material: gold.material.yaml, x: -0.125, "y": 1.505, posZ: 0.411, rotZ: 0.7854, csg: {shape: box, size: [0.069, 0.069, 0.015], bevel: 0.006, bevelSegments: 3}}
+      - {id: star1, material: mint.material.yaml, x: 0.0, "y": 1.505, posZ: 0.411, rotZ: 0.7854, csg: {shape: box, size: [0.069, 0.069, 0.015], bevel: 0.006, bevelSegments: 3}}
+      - {id: star2, material: gold.material.yaml, x: 0.125, "y": 1.505, posZ: 0.411, rotZ: 0.7854, csg: {shape: box, size: [0.069, 0.069, 0.015], bevel: 0.006, bevelSegments: 3}}
+      - {id: bar00, material: milk.material.yaml, x: -0.241, "y": 1.505, posZ: 0.41, rotZ: -0.35, csg: {shape: box, size: [0.019, 0.082, 0.015], bevel: 0.005, bevelSegments: 3}}
+      - {id: bar01, material: milk.material.yaml, x: -0.283, "y": 1.505, posZ: 0.41, rotZ: -0.35, csg: {shape: box, size: [0.019, 0.082, 0.015], bevel: 0.005, bevelSegments: 3}}
+      - {id: bar02, material: milk.material.yaml, x: -0.325, "y": 1.505, posZ: 0.41, rotZ: -0.35, csg: {shape: box, size: [0.019, 0.082, 0.015], bevel: 0.005, bevelSegments: 3}}
+      - {id: bar20, material: milk.material.yaml, x: 0.241, "y": 1.505, posZ: 0.41, rotZ: -0.35, csg: {shape: box, size: [0.019, 0.082, 0.015], bevel: 0.005, bevelSegments: 3}}
+      - {id: bar21, material: milk.material.yaml, x: 0.283, "y": 1.505, posZ: 0.41, rotZ: -0.35, csg: {shape: box, size: [0.019, 0.082, 0.015], bevel: 0.005, bevelSegments: 3}}
+      - {id: bar22, material: milk.material.yaml, x: 0.325, "y": 1.505, posZ: 0.41, rotZ: -0.35, csg: {shape: box, size: [0.019, 0.082, 0.015], bevel: 0.005, bevelSegments: 3}}
+      - {id: crt, material: blue.material.yaml, x: 0, "y": 1.111, posZ: 0.213, csg: {shape: box, size: [0.706, 0.512, 0.068], bevel: 0.03, bevelSegments: 3}}
+      - {id: glass, material: screen.material.yaml, x: 0, "y": 1.11, posZ: 0.244, csg: {shape: box, size: [0.652, 0.464, 0.046], bevel: 0.022, bevelSegments: 3}}
+      - {id: ship0, material: milk.material.yaml, x: 0, "y": 1.239, posZ: 0.27, csg: {shape: box, size: [0.032, 0.032, 0.005]}}
+      - {id: ship1, material: milk.material.yaml, x: 0, "y": 1.207, posZ: 0.27, csg: {shape: box, size: [0.096, 0.032, 0.005]}}
+      - {id: ship2, material: milk.material.yaml, x: 0, "y": 1.175, posZ: 0.27, csg: {shape: box, size: [0.096, 0.032, 0.005]}}
+      - {id: ship3, material: milk.material.yaml, x: 0, "y": 1.143, posZ: 0.27, csg: {shape: box, size: [0.224, 0.032, 0.005]}}
+      - {id: ship4, material: milk.material.yaml, x: 0, "y": 1.111, posZ: 0.27, csg: {shape: box, size: [0.28800000000000003, 0.032, 0.005]}}
+      - {id: ship5, material: red.material.yaml, x: 0, "y": 1.079, posZ: 0.27, csg: {shape: box, size: [0.16, 0.032, 0.005]}}
+      - {id: ship6, material: red.material.yaml, x: 0, "y": 1.047, posZ: 0.27, csg: {shape: box, size: [0.032, 0.032, 0.005]}}
+      - {id: spark0, material: mint.material.yaml, x: -0.22, "y": 1.24, posZ: 0.27, csg: {shape: box, size: [0.023, 0.023, 0.006]}}
+      - {id: spark1, material: mint.material.yaml, x: -0.178, "y": 1.076, posZ: 0.27, csg: {shape: box, size: [0.023, 0.023, 0.006]}}
+      - {id: spark2, material: mint.material.yaml, x: 0.192, "y": 1.27, posZ: 0.27, csg: {shape: box, size: [0.023, 0.023, 0.006]}}
+      - {id: spark3, material: mint.material.yaml, x: 0.249, "y": 1.142, posZ: 0.27, csg: {shape: box, size: [0.023, 0.023, 0.006]}}
+      - {id: spark4, material: mint.material.yaml, x: 0.155, "y": 0.99, posZ: 0.27, csg: {shape: box, size: [0.023, 0.023, 0.006]}}
+      - {id: spark5, material: mint.material.yaml, x: -0.208, "y": 0.965, posZ: 0.27, csg: {shape: box, size: [0.023, 0.023, 0.006]}}
+      - {id: spark6, material: mint.material.yaml, x: 0, "y": 0.958, posZ: 0.27, csg: {shape: box, size: [0.023, 0.023, 0.006]}}
+      - {id: stickbase, material: blue.material.yaml, x: -0.228, "y": 0.797, posZ: 0.37, csg: {shape: cylinder, height: 0.034, radius: 0.07, segments: 32}}
+      - {id: stick, material: milk.material.yaml, x: -0.228, "y": 0.864, posZ: 0.37, csg: {shape: cylinder, height: 0.125, radius: 0.018, segments: 32}}
+      - {id: handle, material: red.material.yaml, x: -0.228, "y": 0.941, posZ: 0.37, csg: {shape: sphere, radius: 0.059, segments: 24, rings: 16}}
+      - {id: key0, material: gold.material.yaml, x: 0.078, "y": 0.8, posZ: 0.386, csg: {shape: cylinder, height: 0.039, radius: 0.041, segments: 32}}
+      - {id: key1, material: red.material.yaml, x: 0.183, "y": 0.8, posZ: 0.363, csg: {shape: cylinder, height: 0.039, radius: 0.041, segments: 32}}
+      - {id: key2, material: mint.material.yaml, x: 0.288, "y": 0.8, posZ: 0.34, csg: {shape: cylinder, height: 0.039, radius: 0.041, segments: 32}}
+      - {id: coin, material: ink.material.yaml, x: 0, "y": 0.405, posZ: 0.345, csg: {shape: box, size: [0.23, 0.295, 0.056], bevel: 0.024, bevelSegments: 3}}
+      - {id: slot, material: gold.material.yaml, x: 0, "y": 0.458, posZ: 0.375, csg: {shape: box, size: [0.11, 0.035, 0.011], bevel: 0.004, bevelSegments: 3}}
+      - {id: return, material: red.material.yaml, x: 0, "y": 0.346, posZ: 0.378, csg: {shape: box, size: [0.052, 0.05, 0.016], bevel: 0.004, bevelSegments: 3}}
+      - {id: service, material: ink.material.yaml, x: 0, "y": 0.382, posZ: -0.344, csg: {shape: box, size: [0.584, 0.358, 0.029], bevel: 0.012, bevelSegments: 3}}
+      - {id: vent0, material: blue.material.yaml, x: 0, "y": 0.29, posZ: -0.36, csg: {shape: box, size: [0.342, 0.011, 0.012]}}
+      - {id: vent1, material: blue.material.yaml, x: 0, "y": 0.323, posZ: -0.36, csg: {shape: box, size: [0.342, 0.011, 0.012]}}
+      - {id: vent2, material: blue.material.yaml, x: 0, "y": 0.356, posZ: -0.36, csg: {shape: box, size: [0.342, 0.011, 0.012]}}
+      - {id: vent3, material: blue.material.yaml, x: 0, "y": 0.389, posZ: -0.36, csg: {shape: box, size: [0.342, 0.011, 0.012]}}
+      - {id: vent4, material: blue.material.yaml, x: 0, "y": 0.422, posZ: -0.36, csg: {shape: box, size: [0.342, 0.011, 0.012]}}
+      - {id: vent5, material: blue.material.yaml, x: 0, "y": 0.455, posZ: -0.36, csg: {shape: box, size: [0.342, 0.011, 0.012]}}
+      - {id: vent6, material: blue.material.yaml, x: 0, "y": 0.488, posZ: -0.36, csg: {shape: box, size: [0.342, 0.011, 0.012]}}
