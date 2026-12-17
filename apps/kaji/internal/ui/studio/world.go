@@ -272,6 +272,11 @@ func (w *world) setup(cx *core.Scope, dev *gpu.Device, capacity staffCapacity, u
 		return err
 	}
 	shadeCast(w.built, w.look())
+	if w.office {
+		if err := addOfficeDetail(w.built); err != nil {
+			return err
+		}
+	}
 	if uniforms {
 		if err := w.officeNodes().validateFaces(); err != nil {
 			return err
