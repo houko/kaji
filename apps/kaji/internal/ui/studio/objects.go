@@ -9,6 +9,20 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
+type reserveChair struct {
+	room string
+	slot int
+	node *scene3d.Node
+}
+
+func (f Floor) occupied(room string, slot int) bool {
+	if f.Room == room {
+		return f.Names[slot] != ""
+	}
+	c, _ := f.crewFor(room)
+	return c.Names[slot] != ""
+}
+
 type seatUse struct {
 	room    string
 	slot    int
@@ -31,13 +45,7 @@ func (w *world) seatTaken(f Floor) bool {
 	if seat == nil {
 		return false
 	}
-	if seat.room == f.Room {
-		return f.Names[seat.slot] != ""
-	}
-	if crew, ok := f.crewFor(seat.room); ok {
-		return crew.Names[seat.slot] != ""
-	}
-	return false
+	return f.occupied(seat.room, seat.slot)
 }
 
 func (w *world) useChair(room string, hit vec, f Floor) bool {
@@ -49,6 +57,9 @@ func (w *world) useChair(room string, hit vec, f Floor) bool {
 	slot := -1
 	hit.Y = 0
 	for i, s := range r.Seats {
+		if i >= r.Stations && !f.occupied(room, i) {
+			continue
+		}
 		if dist := r.at(s.Pos).Sub(hit).Len(); dist < best {
 			slot, best = i, dist
 		}

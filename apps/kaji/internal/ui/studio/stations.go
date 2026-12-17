@@ -207,7 +207,7 @@ func (b *fittings) stations(r roomLayout) []stationPanel {
 			}
 		case "engineering":
 			table(2.58, 1.14)
-			panel("wall3", 0, 1.48, -.23, 2, 1.12)
+			panel("play", 0, 1.48, -.23, 2, 1.12)
 			for _, s := range []float32{-1, 1} {
 				speaker(s*1.24, 1.04, -.27)
 			}
@@ -258,7 +258,7 @@ func (b *fittings) stations(r roomLayout) []stationPanel {
 		}
 	case "meeting":
 		// Diffusers, near-field monitors, suspended pop filters and a multichannel mixing desk.
-		for i := range 27 {
+		for i := range 21 {
 			x := float32(i-13) * .3
 			b.box(navy, x, 1.35, -2.33, .29, 1.96, .14)
 			for j := range 3 {
@@ -355,4 +355,49 @@ func (b *fittings) stations(r roomLayout) []stationPanel {
 		}
 	}
 	return panels
+}
+
+// The vocal booth has a clear side window to the engineer and a telescoping entrance.
+func (b *fittings) vocalBooth() {
+	const felt = 0x394358
+	b.box(0x232e41, 3.44, .04, -1, 1.68, .035, 2.44)
+	for _, x := range []float32{2.54, 4.21} {
+		for _, z := range []float32{-2.19, .26} {
+			b.trim(graphite, x, 1.36, z, .12, 2.72, .12)
+		}
+		for _, y := range []float32{.47, 2.42} {
+			b.box(felt, x, y, -.97, .12, .86, 2.44)
+		}
+		for _, y := range []float32{.93, 2.14, 2.78} {
+			b.box(timber, x, y, -.97, .145, .064, 2.54)
+		}
+	}
+	b.box(felt, 4.21, 1.52, -.97, .12, 1.3, 2.38)
+	for i := range 12 {
+		x := 2.61 + .14*float32(i)
+		b.box(felt, x, 1.4, -2.27, .13, 2.72, .125)
+		b.box(timber, x, 1.41, -2.19, .044, 2.49, .045)
+		b.box(0x526178, 4.12, 1.5, -2+.18*float32(i), .07, 2.27, .14)
+	}
+	b.box(graphite, 3.97, 1.34, .28, .64, 2.65, .12)
+	b.box(graphite, 3.36, 2.62, .28, 1.76, .28, .19)
+	b.box(ice, 3.36, 2.57, .38, .85, .034, .02)
+	b.box(0xf7c880, 3.38, 2.72, -2.06, 1.57, .035, .09)
+	// Floor stand, shock mount, capsule, pop filter and cable.
+	b.cylinder(graphite, 3.54, .075, -1.34, .4, .052)
+	b.cylinder(brass, 3.54, .81, -1.34, .028, 1.46)
+	b.trim(graphite, 3.46, 1.54, -1.34, .24, .04, .04)
+	b.cylinder(0xced2d3, 3.35, 1.55, -1.34, .097, .245)
+	b.cylinder(graphite, 3.35, 1.5, -1.34, .14, .038)
+	b.place(&b.disc, graphite, 3.35, 1.56, -1.19, .165, .015, .165, math.Pi/2, 0, 0)
+	b.cylinder(graphite, 3.5, .8, -1.34, .012, 1.44)
+}
+
+func (b *fittings) boothDoor(i int) {
+	x, z := 2.86+.52*float32(i), .36+.055*float32(i)
+	b.box(0x29384a, x, 1.26, z, .515, 2.42, .045)
+	for _, y := range []float32{.52, 1.26, 2} {
+		b.trim(0x506075, x, y, z+.024, .46, .68, .018)
+	}
+	b.box(brass, x-.21, 1.26, z+.036, .018, 2.26, .01)
 }

@@ -214,10 +214,10 @@ def _round(v):
 
 # R&D keeps the lift and terrace cores but groups production bays around a recessed central planning area.
 _RD_CENTERS = {
-    "design": (-20, -10.5), "marketing": (-12, -10.5), "product": (0, -11.7),
-    "engineering": (11, -10.5), "launch": (19, -10.5),
-    "meeting": (16, 0), "data": (-16, 0),
-    "ops": (-20, 10.2), "security": (-12, 10.2), "support": (19, 10.2),
+    "design": (-20.5, -10.6), "marketing": (-10.5, -10.6), "product": (-.4, -11.4),
+    "engineering": (10.2, -10.6), "launch": (20.4, -10.6),
+    "meeting": (-17, 0), "security": (11.65, 0), "data": (22.45, 0),
+    "ops": (-12.4, 10.2), "support": (20.4, 10.2),
 }
 
 
@@ -254,6 +254,16 @@ def _layout(centers=None):
             "lamp": [0, 2.6, -0.3],
             "seats": seats,
         }
+        # Reserve chairs are deployed when a team grows beyond the permanent stations.
+        if centers:
+            room["stations"] = {"lobby": 0, "meeting": 2, "support": 2, "security": 2, "data": 3, "product": 3}.get(rid, 4)
+        else:
+            room["stations"] = {"product": 2, "design": 1, "engineering": 2}.get(rid, 4)
+        if kind == "desk" and room["stations"] < 4:
+            # Face the exhibit or test console from the aisle side first.
+            room["seats"] = seats[2:] + seats[:2]
+        if centers and rid == "meeting":
+            room["seats"] = [seats[i] for i in (3, 2, 1, 0)]
         # Only rooms that take assignments have a lead who presents at the board or calls the CEO from the door.
         if kind in ("desk", "meeting"):
             room["present"] = [-1.2, -2.05, math.pi / 2]
@@ -267,6 +277,9 @@ def _layout(centers=None):
             obstacles = [_rect(-3.25, -2.425, 3.25, -2.04)]
             for x in (-2.58, 2.58):
                 obstacles.append(_rect(x - .58, -.06, x + .58, 1.10))
+        if centers and rid == "meeting":
+            # Vocal booth, 1.04 m entrance facing the mixing room, and a microphone stand.
+            obstacles.extend([_rect(2.48, -2.30, 2.60, .34), _rect(3.64, .22, 4.29, .34), _rect(3.34, -1.54, 3.74, -1.14)])
         if centers and rid == "data":
             for x in (-3.31, 3.31):
                 obstacles.append(_rect(x - .42, -.77, x + .42, .21))
@@ -277,6 +290,8 @@ def _layout(centers=None):
 
     # Corridor graph: 16 junctions (row-major, north to south, west to east), then one junction per aisle between neighbouring zones on each corridor the aisle joins, then one node per room doorway in rooms order. Four east-west corridors cross the floor: behind the north row, on either side of the core and along the south edge. The walkways at the east and west edges join them all; the corridors beside the core join only the two that pass it; each aisle in the north row joins the corridor behind it to the one in front, and each aisle in the south row the corridor south of the core to the one along the south edge.
     xs, zs = _GRID_X, _GRID_Z
+    if centers:
+        xs = [-_EDGE_X, -8.05, 6.95, 27.75]
     nodes = [[x, z] for z in zs for x in xs]
     edges = []
     for zi in range(len(zs)):
@@ -293,6 +308,14 @@ def _layout(centers=None):
                 rows[zi].append(len(nodes))
                 nodes.append([x, zs[zi]])
             edges.append(pair)
+    if centers:
+        # Connect the aisle between verification and testing to both production corridors.
+        pair = []
+        for zi in (1, 2):
+            pair.append(len(nodes))
+            rows[zi].append(len(nodes))
+            nodes.append([16, zs[zi]])
+        edges.append(pair)
     for row in rows:
         row.sort(key=lambda i: nodes[i][0])
         edges += [[row[k], row[k + 1]] for k in range(len(row) - 1)]

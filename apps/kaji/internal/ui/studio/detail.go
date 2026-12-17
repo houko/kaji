@@ -122,9 +122,51 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout) error {
 		for _, panel := range panels {
 			panel.mount(scene, &b, display)
 		}
+		if room.upper && room.ID == "meeting" {
+			b.vocalBooth()
+			if err := flush(root, key, "vocal"); err != nil {
+				return err
+			}
+			b.box(0x78acc2, 2.54, 1.54, -.94, .018, 1.18, 1.94)
+			if err := flush(root, key, "glass"); err != nil {
+				return err
+			}
+			glass := &scene.Drawables[len(scene.Drawables)-1].Parts[0].Material
+			glass.BaseColor.W = .22
+			glass.AlphaMode = render3d.AlphaBlend
+			for i, name := range []string{"boothA", "boothB"} {
+				b.boothDoor(i)
+				if err := flush(root, key, name); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	floor := scene.Objects["office_floor"]
 	b.atrium()
+	if layout == &research {
+		// A continuous service lane joins the two test entrances without blocking the lifts.
+		for _, x := range []float32{15.84, 16.16} {
+			b.box(teal, x, .017, 0, .06, .003, 10.2)
+		}
+		for _, z := range []float32{-5.1, 5.1} {
+			b.box(teal, 18.2, .017, z, 11.4, .003, .08)
+			for _, x := range []float32{12.5, 16, 23.9} {
+				b.cylinder(ice, x, .021, z, .33, .004)
+			}
+		}
+	} else {
+		// A shared exhibition floor connects the scale model, artwork and playable preview.
+		b.box(0xd5c4ae, 0, .017, -10.2, 26, .003, 5.04)
+		for _, z := range []float32{-12.63, -7.77} {
+			b.box(brass, 0, .021, z, 26, .003, .055)
+		}
+		for _, x := range []float32{-10, 0, 10} {
+			b.cylinder(0x344456, x, .023, -10.5, 4.22, .004)
+			b.cylinder(brass, x, .026, -10.5, 4.08, .003)
+			b.cylinder(0x24344b, x, .029, -10.5, 4.01, .003)
+		}
+	}
 	if err := flush(floor, "office_floor", "atrium"); err != nil {
 		return err
 	}

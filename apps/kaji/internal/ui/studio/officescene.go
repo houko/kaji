@@ -46,6 +46,8 @@ type officeScene struct {
 	liftSurfaces  []*scenemodel.Material
 	walls         []cutWall
 	doorAt        float32
+	booth         [2]*scene3d.Node
+	reserve       []reserveChair
 	// ambient is the scene's own ambient intensity, which campus mode keeps.
 	ambient        float32
 	wood           []roomPaint
@@ -194,6 +196,34 @@ func (w *world) officeNodes() *officeScene {
 				}
 				s.paint[id] = append(s.paint[id], roomPaint{m: m, lit: m.BaseColor, emissive: m.Emissive})
 			}
+		}
+	}
+	if m := nodes["room_meeting"]; m != nil {
+		s.booth = [2]*scene3d.Node{m.FindByName("detail_boothA"), m.FindByName("detail_boothB")}
+	}
+	for id, n := range nodes {
+		if !strings.HasPrefix(id, "prop_") {
+			continue
+		}
+		room, ok := officeRoom(id)
+		if !ok {
+			continue
+		}
+		r, found := storey(w.upper).room(room)
+		if !found || r.Stations >= len(r.Seats) || !island(*r) || n.FindByName("chair") == nil {
+			continue
+		}
+		slot := -1
+		for i, seat := range r.Seats {
+			if absf(seat.Pos[0]-n.Local.Pos.X) < .02 && absf(seat.Pos[1]-n.Local.Pos.Z) < .02 {
+				slot = i
+				break
+			}
+		}
+		if slot < 0 {
+			n.SetVisible(false)
+		} else if slot >= r.Stations {
+			s.reserve = append(s.reserve, reserveChair{r.ID, slot, n})
 		}
 	}
 	s.walls = cutWalls(w.built)
@@ -462,6 +492,20 @@ func (w *world) sceneMode(f Floor) {
 		travel := .56 * smooth(s.liftOpen[i])
 		leaves[0].SetPosition(vec{X: -travel})
 		leaves[1].SetPosition(vec{X: travel})
+	}
+	for _, chair := range s.reserve {
+		chair.node.SetVisible(f.occupied(chair.room, chair.slot))
+	}
+	if s.booth[0] != nil {
+		r, _ := research.room("meeting")
+		p := r.local(w.player)
+		open := smooth(math3d.Clamp((1.8-absf(p.Z-.28))/.95, 0, 1))
+		if p.X < 2.2 || p.X > 4.3 {
+			open = 0
+		}
+		for i, n := range s.booth {
+			n.SetPosition(vec{X: float32(2-i) * .54 * open})
+		}
 	}
 	s.slideTerraceDoor(w.player)
 	s.doorAt = w.elapsed
