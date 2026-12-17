@@ -101,3 +101,48 @@ func TestOfficeDetail(t *testing.T) {
 		}
 	}
 }
+
+func TestFlatLiftDoors(t *testing.T) {
+	w := &world{built: buildStudio(t), office: true, room: "lobby"}
+	if err := addOfficeDetail(w.built); err != nil {
+		t.Fatal(err)
+	}
+	s := w.officeNodes()
+	for _, car := range []int{0, 1, 2, 0} {
+		w.elapsed++
+		w.sceneMode(Floor{Office: true, Room: "lobby", Lift: car, Upper: car == 2})
+		for i, pair := range s.liftLeaves {
+			var edges [2]float32
+			for j, leaf := range pair {
+				skins := 0
+				for _, child := range leaf.Children() {
+					if !child.Visible {
+						continue
+					}
+					if child.Local.Scale.Z > .05 {
+						continue
+					}
+					skins++
+					bounds := child.WorldBounds()
+					if bounds.Size().Y < 2 || bounds.Size().X < .77 {
+						t.Fatalf("exposed trim on %s", child.Name)
+					}
+					edges[j] = bounds.Max.X
+					if j == 1 {
+						edges[j] = bounds.Min.X
+					}
+				}
+				if skins != 1 {
+					t.Fatalf("%s has %d visible skins", leaf.Name, skins)
+				}
+			}
+			gap := float32(.008)
+			if car == i+1 {
+				gap += 1.52
+			}
+			if absf(edges[1]-edges[0]-gap) > .0001 {
+				t.Fatalf("lift %d: got gap %.4f, want %.4f", i, edges[1]-edges[0], gap)
+			}
+		}
+	}
+}

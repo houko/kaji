@@ -18,17 +18,18 @@ func surfaceMap(kind string) *scenemodel.Texture {
 	img := image.NewRGBA(image.Rect(0, 0, size, size))
 	rng := rand.New(rand.NewSource(97))
 	for y := range size {
+		grain := 0
+		if kind == "satin" {
+			grain = rng.Intn(15) - 7
+		}
 		for x := range size {
 			value := 245 + rng.Intn(10)
 			switch kind {
 			case "satin":
-				if x >= 54 && x < 60 {
-					img.SetRGBA(x, y, color.RGBA{R: 235, G: 188, B: 111, A: 255})
-					continue
-				}
-				t := float64(x) / size
-				value = int(136+24*math.Cos(6*t)-9*math.Sin(13*t)) + rng.Intn(9) - 4
-				img.SetRGBA(x, y, color.RGBA{R: uint8(value - 18), G: uint8(value - 5), B: uint8(value + 12), A: 255})
+				// A single broad reflection crosses the pair. Keep horizontal grain finer than the panel edges.
+				u := float64(x) / size
+				value = int(181+32*math.Exp(-42*(u-.33)*(u-.33))+15*math.Exp(-75*(u-.86)*(u-.86))) + grain + rng.Intn(7) - 3
+				img.SetRGBA(x, y, color.RGBA{R: uint8(value + 4), G: uint8(value + 12), B: uint8(value - 6), A: 255})
 				continue
 			case "woven":
 				value = 209 + rng.Intn(39)
@@ -78,24 +79,40 @@ func finishSurfaces(scene *scenemodel.Built) {
 		room, _ := officeRoom(d.Object)
 		scale := d.Node.Local.Scale
 		board := name == "snow" && scale.X > 2 && scale.Y > 1 && strings.HasPrefix(d.Node.Name, "decor.") && (room == "design" || room == "product" || room == "support")
+		parent := d.Node.Parent()
+		isDoor := parent != nil && (parent.Name == "lift0Left" || parent.Name == "lift0Right" || parent.Name == "lift1Left" || parent.Name == "lift1Right")
 		kind := ""
 		switch {
-		case room == "floor" && name == "nickel" && strings.HasPrefix(d.Node.Name, "lift") && scale.Y > 2 && scale.X > .7:
-			// Use a mirrored brushed finish only on the four moving door skins.
+		case room == "floor" && isDoor:
+			// Keep the structural backing. The frame and sill are fixed to the bank, outside the moving leaves.
+			if name != "nickel" {
+				if name != "slate" {
+					d.Node.SetVisible(false)
+				}
+				return
+			}
 			kind = "satin"
 			splitPanel(scene, p)
 			m.BaseColor = linearTint(0xffffff)
-			m.Metallic = .48
-			m.Roughness = .43
-			m.Emissive = vec{X: .022, Y: .032, Z: .052}
+			m.Metallic = .23
+			m.Roughness = .57
+			m.Emissive = vec{X: .078, Y: .077, Z: .072}
+			// Extend each leading edge 14 mm towards the centre, leaving an 8 mm reveal.
+			transform := d.Node.Local
+			transform.Scale.X += .014
+			shift := float32(.007)
+			start := float32(0)
+			if strings.HasSuffix(parent.Name, "Right") {
+				shift = -shift
+				start = .5
+			}
+			transform.Pos.X += shift
+			d.Node.SetLocal(transform)
 			bounds := p.Mesh.Bounds()
 			p.Mesh.UVs = make([]math3d.Vec2, len(p.Mesh.Positions))
 			for j, v := range p.Mesh.Positions {
 				u := (v.X - bounds.Min.X) / bounds.Size().X
-				if strings.Contains(d.Node.Name, "Right") {
-					u = 1 - u
-				}
-				p.Mesh.UVs[j] = math3d.Vec2{X: u, Y: (v.Y - bounds.Min.Y) / bounds.Size().Y}
+				p.Mesh.UVs[j] = math3d.Vec2{X: start + u*.5, Y: (v.Y - bounds.Min.Y) / bounds.Size().Y}
 			}
 		case board || (name == "screen" || (name == "screenoff" && (room == "engineering" || room == "data"))) && p.Mesh.Bounds().Size().Y*scale.Y > .11:
 			content := room
