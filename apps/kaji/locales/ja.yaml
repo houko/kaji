@@ -5646,3 +5646,71 @@ studioPlayRoom:
   message: "試遊エリア"
 studioPlayBrief:
   message: "星港を試遊して感想を共有します。"
+googleWorkImport:
+  message: "デスクトップ OAuth JSON を読み込む"
+googleWorkClient:
+  message: "Google Cloud から取得したデスクトップ用の JSON を選択してください。"
+googleWorkConnect:
+  message: "Google で認証"
+googleWorkDisconnect:
+  message: "この端末の接続を解除"
+googleWorkRevoke:
+  message: "Google の権限を管理"
+googleWorkFiles:
+  message: "ドライブ・ドキュメント・スプレッドシート・スライド"
+googleWorkFileScope:
+  message: "ファイル情報の表示と新規作成"
+googleWorkMailScope:
+  message: "ヘッダーの表示、下書きの管理、確認後に送信"
+googleWorkEventScope:
+  message: "自分のカレンダーの予定を表示・作成"
+googleWorkPending:
+  message: "ブラウザで認証を完了してください"
+googleWorkInvalid:
+  message: "Google デスクトップ OAuth クライアントの JSON を選択してください。"
+googleWorkAuthError:
+  message: "認証が未完了または期限切れです。再接続して選択した権限を許可してください。"
+googleWorkStoreError:
+  message: "システムの安全なストレージを利用できません。"
+googleWorkFields:
+  message: "入力内容、宛先、開始時刻を確認してください。"
+googleWorkFailed:
+  message: "リクエスト失敗。再実行の前に Google で結果を確認してください。"
+googleWorkForbidden:
+  message: "Google Cloud の API 設定とアカウント権限を確認してください。"
+googleWorkChanged:
+  message: "下書きが変更されたか利用できません。Gmail で確認してください。"
+googleWorkBusy:
+  message: "処理中…"
+googleWorkEmpty:
+  message: "履歴がありません"
+googleWorkName:
+  message: "タイトル"
+googleWorkFolder:
+  message: "フォルダを作成"
+googleWorkStart:
+  message: "開始 · YYYY-MM-DD HH:mm"
+googleWorkDuration:
+  message: "所要時間（分）"
+googleWorkTo:
+  message: "宛先"
+googleWorkSubject:
+  message: "件名"
+googleWorkBody:
+  message: "本文"
+googleWorkDraft:
+  message: "Gmail に下書き保存"
+googleWorkReview:
+  message: "送信内容を確認"
+googleWorkSend:
+  message: "確認して送信"
+googleWorkSent:
+  message: "送信しました"
+googleWorkSaved:
+  message: "Gmail に下書きを保存しました"
+googleWorkCreated:
+  message: "作成済み・Google で開く"
+googleWorkOnly:
+  message: "この端末の接続のみ解除しますか？ファイルと下書きは残ります。"
+googleWorkMeetNote:
+  message: "Meet リンクの反映には時間がかかる場合があります。"

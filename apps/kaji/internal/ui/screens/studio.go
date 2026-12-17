@@ -242,6 +242,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		liftPanel
 		libraryPanel
 		operationsPanel
+		googlePanel
 		liveBoard
 	)
 	liftCar := core.NewSignal(cx, 0)
@@ -2498,6 +2499,8 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		switch panelMode.Get() {
 		case libraryPanel:
 			return library()
+		case googlePanel:
+			return googleWorkspace(cx, func() { openPanel(board) })
 		case operationsPanel:
 			return operations()
 		case directory:
@@ -2507,7 +2510,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 				return stacked(small("studio-all-history", lucide.NotebookPen, func() string { return locales.StudioHistory(cx) }, func() { todayOnly.Set(false) }), history)
 			}
 			return stacked(ui.Textf(func() string { return projectName() + " · " + fmt.Sprint(acceptedStages(progress())) + "/4" }, 15, ui.Semibold, gold),
-				core.View{Style: row, Children: []core.Node{small("studio-library", lucide.NotebookPen, func() string { return locales.StudioProjectLibrary(cx) }, func() { openPanel(libraryPanel) }), small("studio-ops", lucide.CalendarClock, func() string { return locales.NavAutomations(cx) }, func() { openPanel(operationsPanel) }), small("studio-meeting", lucide.MessageCircle, func() string { return locales.StudioMeeting(cx) }, func() { open(studio.MeetingTable) })}}, lobby, history)
+				core.View{Style: row, Children: append([]core.Node{small("studio-library", lucide.NotebookPen, func() string { return locales.StudioProjectLibrary(cx) }, func() { openPanel(libraryPanel) }), small("studio-ops", lucide.CalendarClock, func() string { return locales.NavAutomations(cx) }, func() { openPanel(operationsPanel) }), small("studio-meeting", lucide.MessageCircle, func() string { return locales.StudioMeeting(cx) }, func() { open(studio.MeetingTable) })}, googleEntry(func() { openPanel(googlePanel) })...)}, lobby, history)
 		case inbox:
 			return queue
 		case personnel:
@@ -2543,6 +2546,8 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		switch panelMode.Get() {
 		case libraryPanel:
 			return locales.StudioProjectLibrary(cx)
+		case googlePanel:
+			return "Google Workspace"
 		case operationsPanel:
 			return locales.NavAutomations(cx)
 		case directory:

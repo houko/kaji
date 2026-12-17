@@ -5708,3 +5708,71 @@ studioPlayRoom:
   message: "Playtest lounge"
 studioPlayBrief:
   message: "Explore Starport and discuss the playtest."
+googleWorkImport:
+  message: "Import desktop OAuth JSON"
+googleWorkClient:
+  message: "Choose the desktop client JSON downloaded from Google Cloud."
+googleWorkConnect:
+  message: "Authorize with Google"
+googleWorkDisconnect:
+  message: "Disconnect on this device"
+googleWorkRevoke:
+  message: "Manage Google permissions"
+googleWorkFiles:
+  message: "Drive · Docs · Sheets · Slides"
+googleWorkFileScope:
+  message: "List file metadata and create new files"
+googleWorkMailScope:
+  message: "Read headers, manage drafts and send after confirmation"
+googleWorkEventScope:
+  message: "Read and create events on calendars you own"
+googleWorkPending:
+  message: "Complete authorization in your browser"
+googleWorkInvalid:
+  message: "Select a valid Google desktop OAuth client JSON."
+googleWorkAuthError:
+  message: "Authorization incomplete or expired. Reconnect and grant the selected permissions."
+googleWorkStoreError:
+  message: "Cannot access the system secure store."
+googleWorkFields:
+  message: "Check the form, recipient and start time."
+googleWorkFailed:
+  message: "Request failed. Check Google before retrying a write."
+googleWorkForbidden:
+  message: "Check API enablement and account permissions in Google Cloud."
+googleWorkChanged:
+  message: "Draft changed or unavailable. Review it in Gmail."
+googleWorkBusy:
+  message: "Working…"
+googleWorkEmpty:
+  message: "No recent items"
+googleWorkName:
+  message: "Title"
+googleWorkFolder:
+  message: "New folder"
+googleWorkStart:
+  message: "Start · YYYY-MM-DD HH:mm"
+googleWorkDuration:
+  message: "Minutes"
+googleWorkTo:
+  message: "Recipient email"
+googleWorkSubject:
+  message: "Subject"
+googleWorkBody:
+  message: "Message"
+googleWorkDraft:
+  message: "Save to Gmail drafts"
+googleWorkReview:
+  message: "Review before sending"
+googleWorkSend:
+  message: "Confirm and send"
+googleWorkSent:
+  message: "Email sent"
+googleWorkSaved:
+  message: "Saved in Gmail drafts"
+googleWorkCreated:
+  message: "Created · Open in Google"
+googleWorkOnly:
+  message: "Only remove the local connection? Existing Google files and drafts will be kept."
+googleWorkMeetNote:
+  message: "A Meet link may take a moment to appear in Calendar."
