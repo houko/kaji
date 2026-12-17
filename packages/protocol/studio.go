@@ -172,6 +172,8 @@ type StudioControl struct {
 
 // StudioEvidence binds the observed command result to a Git tree, including untracked source files.
 type StudioEvidence struct {
+	Paths      []string     `json:"paths,omitempty"`
+	Checkpoint string       `json:"checkpoint,omitempty"`
 	Tree       string       `json:"tree,omitempty"`
 	Diff       TurnDiffStat `json:"diff"`
 	FinishedAt time.Time    `json:"finishedAt"`
@@ -205,15 +207,17 @@ type StudioTask struct {
 
 // StudioMission is stored with its BotItem and streamed on the existing item feed.
 type StudioMission struct {
-	RosterRevision int             `json:"rosterRevision,omitempty"`
-	BudgetUSD      float64         `json:"budgetUsd,omitempty"`
-	Quotas         string          `json:"quotas,omitempty"`
-	Upper          bool            `json:"upper,omitempty"`
-	Tasks          []StudioTask    `json:"tasks,omitempty"`
-	BaseTree       string          `json:"baseTree,omitempty"`
-	Check          string          `json:"check,omitempty"`
-	Evidence       *StudioEvidence `json:"evidence,omitempty"`
-	Model          string          `json:"model,omitempty"`
+	StartCheckpoint string            `json:"startCheckpoint,omitempty"`
+	Restored        map[string]string `json:"restored,omitempty"`
+	RosterRevision  int               `json:"rosterRevision,omitempty"`
+	BudgetUSD       float64           `json:"budgetUsd,omitempty"`
+	Quotas          string            `json:"quotas,omitempty"`
+	Upper           bool              `json:"upper,omitempty"`
+	Tasks           []StudioTask      `json:"tasks,omitempty"`
+	BaseTree        string            `json:"baseTree,omitempty"`
+	Check           string            `json:"check,omitempty"`
+	Evidence        *StudioEvidence   `json:"evidence,omitempty"`
+	Model           string            `json:"model,omitempty"`
 
 	Delivery    bool           `json:"delivery,omitempty"`
 	Swarm       bool           `json:"swarm,omitempty"`

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -57,6 +58,42 @@ func (s *Service) StudioControl(req protocol.StudioControl) (protocol.BotItem, e
 		return empty, errors.New("assignment changed, refresh before continuing")
 	}
 	m := item.Studio
+	if req.Action == "restore-start" || req.Action == "restore-result" {
+		if m.Phase != "review" || m.ProjectID == "" || m.Evidence == nil || s.deps.CreateWorkspace == nil {
+			return empty, errors.New("review a project version first")
+		}
+		version, commit := "start", m.StartCheckpoint
+		if req.Action == "restore-result" {
+			version, commit = "result", m.Evidence.Checkpoint
+		}
+		if commit == "" {
+			return empty, errors.New("missing checkpoint")
+		}
+		if m.Restored[commit] != "" {
+			return item, nil
+		}
+		ws, found, err := s.deps.Store.GetWorkspace(item.WorkspaceID)
+		if err != nil {
+			return empty, err
+		}
+		if !found || ws.Archived || ws.ProjectID != m.ProjectID {
+			return empty, errors.New("project unavailable")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		defer cancel()
+		created, err := s.deps.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{ProjectID: m.ProjectID, Cwd: ws.Cwd, CreateWorktree: true, BranchName: fmt.Sprintf("studio/restore-%s-%.12s-%.12s", version, item.ID, commit), BaseBranch: commit, ParentWorkspaceID: ws.ID, Title: fmt.Sprintf("%s · %.8s", version, commit), TitleSource: protocol.TitleSourceUser})
+		if err != nil {
+			return empty, err
+		}
+		if created.Workspace.ID == "" || created.Workspace.Cwd == ws.Cwd || created.Workspace.Kind != protocol.WorkspaceKindWorktree {
+			return empty, errors.New("expected an isolated checkout")
+		}
+		if m.Restored == nil {
+			m.Restored = map[string]string{}
+		}
+		m.Restored[commit] = created.Workspace.ID
+		return s.saveItem(item)
+	}
 	if req.Action == "stop" {
 		cancel := s.studioCancels[item.ID]
 		if cancel == nil || item.Status != protocol.BotItemInProgress {

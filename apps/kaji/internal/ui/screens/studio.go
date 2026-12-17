@@ -1151,6 +1151,35 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 			actions = append(actions, small("studio-previous", lucide.RotateCcw, func() string { return locales.StudioPrevious(cx) }, func() { show(find(m.Previous)) }))
 		}
 		if e := m.Evidence; e != nil {
+			if m.Phase == "review" && e.Checkpoint != "" && (page == "tasks" || !compact) {
+				version := func(action, commit string, label func(*core.Scope) string) core.Node {
+					key := it.ID + action + commit
+					return small("studio-"+action, lucide.RotateCcw, func() string {
+						if m.Restored[commit] != "" {
+							return locales.StudioOpenRestore(cx) + " · " + fmt.Sprintf("%.7s", commit)
+						}
+						if confirmEdit.Get() == key {
+							return locales.StudioRestoreCopy(cx)
+						}
+						return label(cx) + " · " + fmt.Sprintf("%.7s", commit)
+					}, func() {
+						if ws := m.Restored[commit]; ws != "" {
+							app.OpenWorkspacePane(ws, state.PaneEditor)
+							return
+						}
+						if confirmEdit.Get() != key {
+							confirmEdit.Set(key)
+							return
+						}
+						confirmEdit.Set("")
+						game.Control(it, action, "")
+					})
+				}
+				context = append(context, version("restore-start", m.StartCheckpoint, locales.StudioRestoreBase), version("restore-result", e.Checkpoint, locales.StudioRestoreResult))
+				if len(e.Paths) > 0 {
+					context = append(context, core.Text{Content: strings.Join(e.Paths, "\n"), MaxLines: 6, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)}, small("studio-files-preview", lucide.NotebookPen, func() string { return locales.StudioOpenFiles(cx) }, func() { app.OpenWorkspacePane(it.WorkspaceID, state.PaneEditor) }))
+				}
+			}
 			context = append(context, ui.Textf(func() string {
 				status := locales.StudioUnchecked(cx)
 				if e.Failure != "" {

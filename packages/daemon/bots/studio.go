@@ -265,6 +265,12 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 	}
 	item := protocol.BotItem{ID: "studio-" + uuid.NewString(), BotID: b.ID, WorkspaceID: ws.ID, Title: req.Brief, Status: protocol.BotItemInProgress, Source: "studio",
 		Studio: mission}
+	if mission.BaseTree != "" {
+		mission.StartCheckpoint, err = git.PinTree(ctx, ws.Cwd, "refs/kaji/studio/"+item.ID+"/start", mission.BaseTree)
+		if err != nil {
+			return empty, err
+		}
+	}
 	run := studioRun{s: s, ws: ws, bot: b, item: item}
 	lead, err := run.create(b.Name, "", BuildBotSystemPrompt(b, memory))
 	if err != nil {

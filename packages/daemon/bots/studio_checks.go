@@ -64,6 +64,19 @@ func (r *studioRun) checkWorkspace() (e protocol.StudioEvidence) {
 			return
 		}
 		e.Tree = tree
+		if r.item.ID != "" {
+			e.Checkpoint, err = git.PinTree(ctx, r.ws.Cwd, "refs/kaji/studio/"+r.item.ID+"/versions/"+tree, tree)
+			if err != nil {
+				e.Failure = err.Error()
+				return
+			}
+		}
+		paths, err := git.TurnDiffNames(ctx, r.ws.Cwd, m.BaseTree, tree)
+		if err != nil {
+			e.Failure = err.Error()
+			return
+		}
+		e.Paths = paths[:min(120, len(paths))]
 		e.Diff, err = git.TurnDiffStat(ctx, r.ws.Cwd, m.BaseTree, tree)
 		if err != nil {
 			e.Failure = err.Error()

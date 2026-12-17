@@ -1526,6 +1526,14 @@ studioApplyChange:
   message: "确认调整"
 studioPrerequisites:
   message: "前置任务编号 · 逗号分隔"
+studioRestoreBase:
+  message: "恢复派单前版本"
+studioRestoreResult:
+  message: "恢复验收版本"
+studioRestoreCopy:
+  message: "在新工作区恢复"
+studioOpenRestore:
+  message: "打开已恢复版本"
 studioParallel:
   message: "并发数"
 studioTurns:

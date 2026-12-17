@@ -1539,6 +1539,14 @@ studioApplyChange:
   message: "Confirm change"
 studioPrerequisites:
   message: "Prerequisite IDs · comma separated"
+studioRestoreBase:
+  message: "Restore baseline"
+studioRestoreResult:
+  message: "Restore delivery"
+studioRestoreCopy:
+  message: "Restore in new workspace"
+studioOpenRestore:
+  message: "Open restored version"
 studioParallel:
   message: "Parallel turns"
 studioTurns:

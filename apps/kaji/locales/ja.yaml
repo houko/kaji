@@ -1526,6 +1526,14 @@ studioApplyChange:
   message: "変更を確定"
 studioPrerequisites:
   message: "先行タスク番号 · カンマ区切り"
+studioRestoreBase:
+  message: "開始前に戻す"
+studioRestoreResult:
+  message: "検収版を復元"
+studioRestoreCopy:
+  message: "新しい作業領域に復元"
+studioOpenRestore:
+  message: "復元した版を開く"
 studioParallel:
   message: "同時実行数"
 studioTurns:
