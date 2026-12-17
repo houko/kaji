@@ -1603,6 +1603,51 @@ def _corridor_props_model():
 
 
 
+def _skyport_below(sx, sz):
+    # Keep the entire district below the slab so it cannot obscure the office or intercept taps.
+    street = -12
+    part("steel", 0, street - 0.15, 0, 280, 0.3, 280, "cylinder")
+    box("ink", -sx, street, -sz, sx, -0.2, sz)
+    rng = random.Random(73)
+    for sign in (-1, 1):
+        for across, edge, half in ((True, sz, sx), (False, sx, sz)):
+            def block(color, along, depth, y, width, length, height):
+                offset = sign * (edge + depth)
+                x, z, w, d = (along, offset, width, length) if across else (offset, along, length, width)
+                part(color, x, y + height / 2, z, w, height, d, bevel=0)
+
+            # Elevated transit line with twin guide strips, crossing above the avenues.
+            rail = -5.2 if across else -5.8
+            block("ink", 0, 2.6, rail, 106, 1.7, 0.34)
+            for d in (1.96, 3.24):
+                block("tint", 0, d, rail + 0.34, 106, 0.08, 0.05)
+            for i in range(-5, 6):
+                block("slate", i * 9, 2.6, street, 0.64, 1, rail - street)
+            for i in (-1, 1):
+                x = i * rng.uniform(7, 16)
+                block("shade", x, 2.6, rail + 0.34, 5.5, 0.84, 0.48)
+                block("ice", x, 2.6, rail + 0.82, 4.6, 0.58, 0.06)
+
+            # Two staggered rows of recessed roofs, mechanical penthouses and lit window bands.
+            for row in range(2):
+                reach = half + (24 if across else 0)
+                count = round(2 * reach / 8)
+                step = 2 * reach / count
+                for i in range(count):
+                    x = (i + 0.5) * step - reach
+                    depth = 8.8 + row * 10
+                    width, length = step - rng.uniform(0.8, 2.1), rng.uniform(5, 7)
+                    roof = rng.uniform(-6.5, -1.8)
+                    block(rng.choice(("boot", "steel", "pine")), x, depth, street, width, length, roof - street)
+                    block("slate", x, depth, roof, width + 0.2, length + 0.2, 0.22)
+                    block("steel", x, depth, roof + 0.22, width - 0.45, length - 0.45, 0.05)
+                    block("shade", x - width * 0.18, depth + 0.45, roof + 0.27, width * 0.46, 2.4, 0.68)
+                    for k in range(3):
+                        block("boot", x + width * 0.25, depth + k * 0.62, roof + 0.27, 1.25, 0.4, 0.29)
+                    for k in range(3):
+                        block(rng.choice(("far", "tint", "vellum")), x, depth - length / 2, roof - 0.95 - k * 1.4, width - 0.6, 0.06, 0.38)
+
+
 def _office_floor():
     # The shell follows the layout: the slab reaches 0.3 m past the walkable bounds, and the walls, columns and window band stand on its edge.
     bx1, bz1 = LAYOUT["bounds"]["max"]
@@ -1614,9 +1659,8 @@ def _office_floor():
     north = [r for r in LAYOUT["rooms"] if r["center"][1] < 0]
     ring_z = min(abs(r["center"][1]) - r["half"][1] for r in north)
     row_x = max(abs(r["center"][0]) + r["half"][0] for r in LAYOUT["rooms"])
-    # Slab and the indigo ground disc that replaces the sky around the building, wide enough that its edge stays beyond the far plane of the overview turned east or west.
     box("tile", -sx, -0.2, -sz, sx, 0, sz)
-    part("indigo", 0, -0.35, 0, 240, 0.3, 240, "cylinder")
+    _skyport_below(sx, sz)
     # Stone perimeter walkway, 1.5 m wide.
     for s in (-1, 1):
         box("stone", -sx, 0, s * zs[-1] - 0.75, sx, 0.008, s * zs[-1] + 0.75)
@@ -1634,24 +1678,37 @@ def _office_floor():
         for cz in (-1, 1):
             part("snow", cx * (bx1 + 0.1), 1.5, cz * (bz1 + 0.1), 0.44, 3.0, 0.44)
             part("brass", cx * (bx1 + 0.1), 3.04, cz * (bz1 + 0.1), 0.52, 0.08, 0.52)
-    # North wall: sill, opaque window band, header and mullions every 3 m.
-    with _wall("n", 2.76):
-        box("snow", -sx, 0, -sz, sx, 0.9, -sz + 0.15)
-        box("ice", -sx, 0.9, -sz + 0.035, sx, 2.6, -sz + 0.115)
-        box("steel", -sx, 2.6, -sz - 0.005, sx, 2.76, -sz + 0.155)
-        n = int(sx // 3)
-        for k in range(-n, n + 1):
-            box("steel", 3 * k - 0.04, 0.9, -sz + 0.015, 3 * k + 0.04, 2.6, -sz + 0.135)
-    # East and west sills.
-    for s in (-1, 1):
-        box("snow", s * (sx - 0.075) - 0.075, 0, -sz + 0.15, s * (sx - 0.075) + 0.075, 0.9, sz - 0.15)
-        box("brass", s * (sx - 0.075) - 0.095, 0.9, -sz + 0.15, s * (sx - 0.075) + 0.095, 0.94, sz - 0.15)
-    # South kerb, low so it never blocks the camera, open in front of the lobby.
+    # One cutaway group per facade. Depth is measured inward from the slab edge.
     lobby = next(r for r in LAYOUT["rooms"] if r["id"] == "lobby")
-    g0, g1 = lobby["center"][0] + lobby["door"][0], lobby["center"][0] + lobby["door"][1]
-    for x0, x1 in ((-sx, g0), (g1, sx)):
-        box("snow", x0, 0, sz - 0.15, x1, 0.3, sz)
-        box("brass", x0, 0.3, sz - 0.17, x1, 0.34, sz + 0.02)
+    g0, g1 = (lobby["center"][0] + x for x in lobby["door"])
+    for side, length, edge in (("n", sx, -sz), ("s", sx, sz), ("w", sz, -sx), ("e", sz, sx)):
+        def panel(material, a, b, low, high, outer=0, inner=0.15):
+            direction = 1 if edge < 0 else -1
+            d0, d1 = edge + direction * outer, edge + direction * inner
+            if side in ("n", "s"):
+                box(material, a, low, d0, b, high, d1)
+            else:
+                box(material, d0, low, a, d1, high, b)
+
+        with _wall(side, 2.76):
+            spans = ((-length, g0), (g1, length)) if side == "s" else ((-length, length),)
+            panel("steel", -length, length, 2.60, 2.76, -0.005, 0.155)
+            for a, b in spans:
+                panel("snow", a, b, 0, 0.90)
+                panel("ice", a, b, 0.90, 2.60, 0.035, 0.115)
+                panel("brass", a, b, 0.89, 0.94, -0.01, 0.18)
+                bays = max(1, round((b - a) / 3))
+                for k in range(1, bays):
+                    x = a + k * (b - a) / bays
+                    panel("steel", x - 0.04, x + 0.04, 0.94, 2.60, 0.015, 0.135)
+            if side == "s":
+                mid = (g0 + g1) / 2
+                panel("far", g0, g1, 0, 2.60, 0.035, 0.115)
+                panel("brass", g0, g1, 2.30, 2.39)
+                for x in (g0, mid, g1):
+                    panel("steel", x - 0.04, x + 0.04, 0, 2.30)
+                for x in (mid - 0.15, mid + 0.15):
+                    panel("brass", x - 0.025, x + 0.025, 0.84, 1.36, 0.115, 0.19)
     box("brass", g0, 0, sz - 0.14, g1, 0.02, sz - 0.01)
     _corridor_props_model()
 

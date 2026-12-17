@@ -662,8 +662,8 @@ func TestOfficeCutaway(t *testing.T) {
 			t.Errorf("a wall %.2f m high", c.height)
 		}
 	}
-	// Every room has a back wall and decor on it, the two glass rooms three glass walls more, and the floor its window wall, the project wall and lift surrounds.
-	if want := map[string]int{"n": 2*len(layout.Rooms) + 4, "s": 2, "w": 2, "e": 2}; fmt.Sprint(sides) != fmt.Sprint(want) {
+	// Every room has a back wall and decor on it, the two glass rooms three glass walls more, and the floor four exterior walls, the project wall and lift surrounds.
+	if want := map[string]int{"n": 2*len(layout.Rooms) + 4, "s": 3, "w": 3, "e": 3}; fmt.Sprint(sides) != fmt.Sprint(want) {
 		t.Fatalf("wall sides %v, want %v", sides, want)
 	}
 	f := Floor{Office: true, Room: "lobby"}

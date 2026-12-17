@@ -103,7 +103,7 @@ func (p *officePlan) aim(w *world) vec {
 	if w.zoomStep() == len(zoomDistances)-1 {
 		return back.Scale(.9).Add(vec{Y: .9})
 	}
-	return inFrame(w.player.Add(back.Scale(-1.2)).Add(vec{Y: .9}), back, w.zoomDistance()*viewNear(p.pitch))
+	return inFrame(w.player.Add(back.Scale(-1.2)).Add(vec{Y: .9}), back, w.zoomDistance(), p.pitch)
 }
 
 // viewNear is how far in front of the focus, as a share of the camera distance, the bottom edge of the screen meets the floor at this pitch.
@@ -146,16 +146,19 @@ func (w *world) turn(by float32) {
 	}
 }
 
-// inFrame keeps the focus and the floor point at the bottom edge of the screen on the floor, so the view never shows the dark beyond the floor's edge on the camera side.
-func inFrame(focus, back vec, ahead float32) vec {
+// inFrame keeps the bottom of the view inside the floor and leaves room for the far wall above the player when looking outwards.
+func inFrame(focus, back vec, distance, pitch float32) vec {
 	b := layout.Bounds
-	near := back.Scale(ahead)
-	fit := func(v, n, lo, hi float32) float32 {
-		v = max(lo, min(hi, v))
-		return max(lo, min(hi, v+n)) - n
+	near := distance * viewNear(pitch)
+	inset := distance * .16
+	fit := func(v, axis, lo, hi float32) float32 {
+		if axis > 0 {
+			return max(lo+axis*inset, min(hi-axis*near, v))
+		}
+		return max(lo-axis*near, min(hi+axis*inset, v))
 	}
-	focus.X = fit(focus.X, near.X, b.Min[0], b.Max[0])
-	focus.Z = fit(focus.Z, near.Z, b.Min[1], b.Max[1])
+	focus.X = fit(focus.X, back.X, b.Min[0], b.Max[0])
+	focus.Z = fit(focus.Z, back.Z, b.Min[1], b.Max[1])
 	return focus
 }
 

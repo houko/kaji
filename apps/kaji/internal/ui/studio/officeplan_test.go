@@ -275,9 +275,31 @@ func TestOfficeTurnedView(t *testing.T) {
 		if d := w.target.Sub(from); math.Abs(float64(d.X-away.X)) > 1e-4 || math.Abs(float64(d.Z-away.Z)) > 1e-4 {
 			t.Fatalf("orbit %.2f: W heads %v, want %v", orbit, d, away)
 		}
-		// The follow aims ahead of the player along the view.
+		// Away from perimeter constraints the camera looks ahead along the view.
+		w.player = vec{}
 		if a := w.planner().aim(w).Sub(w.player); math.Abs(float64(a.X-1.2*away.X)) > 1e-4 || math.Abs(float64(a.Z-1.2*away.Z)) > 1e-4 {
 			t.Fatalf("orbit %.2f: the camera aims %v off the player", orbit, a)
+		}
+	}
+}
+
+func TestOfficeOutwardFocus(t *testing.T) {
+	w := officeWorld("lobby")
+	p := w.planner()
+	for zoom, distance := range zoomDistances[:2] {
+		p.zoom = zoom
+		for _, turn := range []float32{0, math.Pi / 2, math.Pi, -math.Pi / 2, math.Pi / 4} {
+			w.orbit = turn
+			back := vec{X: sin(turn), Z: cos(turn)}
+			w.player = vec{X: -layout.Bounds.Max[0] * back.X, Z: -layout.Bounds.Max[1] * back.Z}
+			if turn == math.Pi/4 {
+				w.player = vec{X: layout.Bounds.Min[0], Z: layout.Bounds.Min[1]}
+			}
+			delta := p.aim(w).Sub(w.player)
+			offset := delta.X*back.X + delta.Z*back.Z
+			if offset < .12*distance || offset > .22*distance {
+				t.Errorf("zoom %d turn %.2f: focus %.2f m from wall", zoom, turn, offset)
+			}
 		}
 	}
 }
@@ -290,7 +312,7 @@ func TestOfficeInFrame(t *testing.T) {
 			back := vec{X: sin(orbit), Z: cos(orbit)}
 			for _, dist := range zoomDistances[:2] {
 				ahead := dist * viewNear(officePitch)
-				focus := inFrame(at, back, ahead)
+				focus := inFrame(at, back, dist, officePitch)
 				near := focus.Add(back.Scale(ahead))
 				for _, p := range []vec{focus, near} {
 					if p.X < b.Min[0]-1e-3 || p.X > b.Max[0]+1e-3 || p.Z < b.Min[1]-1e-3 || p.Z > b.Max[1]+1e-3 {
