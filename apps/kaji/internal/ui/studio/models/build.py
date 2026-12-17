@@ -179,6 +179,7 @@ def _corridor_props():
 
 # The corridor graph's junction grid: the walkways along the floor's west and east edges and the corridors beside the core, crossed by the corridors behind the north row, either side of the core and along the south edge.
 _PERIMETER = 3.0
+_CEILING_Y = 3.60
 _SLAB_X = max(abs(x) + hw for _, _, x, _, hw, _, _ in _ROOMS) + _PERIMETER
 _SLAB_Z = max(abs(z) for _, _, _, z, _, _, _ in _ROOMS) + 2.5 + _PERIMETER
 _EDGE_X, _EDGE_Z = _SLAB_X - _PERIMETER / 2, _SLAB_Z - _PERIMETER / 2
@@ -1709,6 +1710,7 @@ def _lift_bank(panel, left, right):
     panel("ink", left, right, 0, 2.76, -1.86, -1.8)
     panel("stone", left, right, 0, 0.03, -1.8, 0.10)
     panel("bronze", left, right, 2.66, 2.76, -1.85, 0.14)
+    panel("stone", left, right, 2.76, _CEILING_Y, -1.86, 0.13)
     for a, b in ((left, left + 0.14), (right - 0.14, right)):
         panel("steel", a, b, 0, 2.7, -1.8, 0.10)
     panel("stone", left, right, 2.2, 2.66, 0, 0.13)
@@ -1772,15 +1774,17 @@ def _office_floor():
         for x in (xs[1], xs[2]):
             part("gold", x, 0.006, z, 0.36, 0.01, 0.36, ry=math.pi / 4)
     # Corner columns.
+    h = _CEILING_Y
     for cx in (-1, 1):
         for cz in (-1, 1):
-            part("snow", cx * (bx1 + 0.1), 1.5, cz * (bz1 + 0.1), 0.44, 3.0, 0.44)
-            part("brass", cx * (bx1 + 0.1), 3.04, cz * (bz1 + 0.1), 0.52, 0.08, 0.52)
+            part("snow", cx * (bx1 + 0.1), h / 2, cz * (bz1 + 0.1), 0.44, h, 0.44)
+            part("brass", cx * (bx1 + 0.1), h - 0.04, cz * (bz1 + 0.1), 0.52, 0.08, 0.52)
     # One cutaway group per facade. Depth is measured inward from the slab edge.
     lobby = next(r for r in LAYOUT["rooms"] if r["id"] == "lobby")
     lounge = next(r for r in LAYOUT["rooms"] if r["id"] == "lounge")
     g0, g1 = (lounge["center"][0] + x for x in lounge["door"])
     bank0, bank1 = (lobby["center"][0] + s * 3.05 for s in (-1, 1))
+    glass_top = h - 0.26
     for side, length, edge in (("n", sx, -sz), ("s", sx, sz), ("w", sz, -sx), ("e", sz, sx)):
         def panel(material, a, b, low, high, outer=0, inner=0.15):
             direction = 1 if edge < 0 else -1
@@ -1790,7 +1794,7 @@ def _office_floor():
             else:
                 box(material, d0, low, a, d1, high, b)
 
-        with _wall(side, 2.76, facade=True):
+        with _wall(side, h, facade=True):
             spans = ((-length, bank0), (bank1, g0), (g1, length)) if side == "s" else ((-length, length),)
             # Recessed ceiling edge, oak fascia and a continuous warm cove above the glazing.
             headers = ((-length, length),)
@@ -1800,32 +1804,32 @@ def _office_floor():
                 _lift_bank(panel, bank0, bank1)
                 right = g1 + 2 * (length - g1) / round((length - g1) / 3)
                 headers = ((-length, bank0), (right, length))
-                panel("curtain", left, right, 2.50, 2.72, 0.065, 0.085)
-                panel("curtain", left, right, 2.72, 2.76, -0.56, 0.30)
-                panel("steel", left, right, 2.70, 2.75, 0.25, 0.30)
+                panel("curtain", left, right, glass_top, h - 0.04, 0.065, 0.085)
+                panel("curtain", left, right, h - 0.04, h, -0.56, 0.30)
+                panel("steel", left, right, h - 0.06, h - 0.01, 0.25, 0.30)
             for a, b in headers:
-                panel("steel", a, b, 2.50, 2.60, -0.06, 0.22)
-                panel("stone", a, b, 2.60, 2.76, -0.56, 0.30)
-                panel("bronze", a, b, 2.58, 2.76, 0.30, 0.35)
-                panel("lamp", a, b, 2.56, 2.59, 0.22, 0.31)
+                panel("steel", a, b, glass_top, h - 0.16, -0.06, 0.22)
+                panel("stone", a, b, h - 0.16, h, -0.56, 0.30)
+                panel("bronze", a, b, h - 0.18, h, 0.30, 0.35)
+                panel("lamp", a, b, h - 0.20, h - 0.17, 0.22, 0.31)
             for a, b in spans:
                 panel("stone", a, b, 0, 0.19)
                 panel("steel", a, b, 0.19, 0.25, -0.01, 0.18)
-                panel("curtain", a, b, 0.25, 2.50, 0.065, 0.085)
+                panel("curtain", a, b, 0.25, glass_top, 0.065, 0.085)
                 panel("frit", a, b, 0.98, 1.05, 0.09, 0.10)
                 panel("brass", a, b, 1.06, 1.09, 0.10, 0.13)
                 bays = max(1, round((b - a) / 3))
                 for k in range(1, bays):
                     x = a + k * (b - a) / bays
-                    top = 2.72 if side == "s" and left <= x <= right else 2.50
+                    top = h - 0.04 if side == "s" and left <= x <= right else glass_top
                     panel("steel", x - 0.035, x + 0.035, 0.25, top, 0.015, 0.15)
             if side == "s":
                 mid = (g0 + g1) / 2
-                panel("curtain", g0, g1, 2.35, 2.50, 0.065, 0.085)
+                panel("curtain", g0, g1, 2.35, glass_top, 0.065, 0.085)
                 panel("steel", g0, g1, 2.30, 2.35, -0.08, 0.12)
                 panel("lamp", g0, g1, 2.31, 2.34, 0.12, 0.13)
                 for x in (g0, g1):
-                    panel("steel", x - 0.04, x + 0.04, 0, 2.72)
+                    panel("steel", x - 0.04, x + 0.04, 0, h - 0.04)
                 # Both leaves slide outside the fixed glass, in the same cutaway group as their header.
                 for sign, name in ((-1, "terraceLeft"), (1, "terraceRight")):
                     with furnishing(name):
@@ -1839,16 +1843,16 @@ def _office_floor():
 
 def _office_ceiling():
     # A separate non-shadowing canopy keeps the office lighting identical between views.
-    sx, sz = _SLAB_X, _SLAB_Z
-    box("stone", -sx, 2.76, -sz, sx, 2.86, sz)
+    sx, sz, h = _SLAB_X, _SLAB_Z, _CEILING_Y
+    box("stone", -sx, h, -sz, sx, h + 0.10, sz)
     for z in range(-15, 16, 3):
-        box("tile", -sx, 2.74, z - 0.02, sx, 2.76, z + 0.02)
+        box("tile", -sx, h - 0.02, z - 0.02, sx, h, z + 0.02)
     for x in range(-22, 23, 4):
-        box("tile", x - 0.02, 2.74, -sz, x + 0.02, 2.76, sz)
+        box("tile", x - 0.02, h - 0.02, -sz, x + 0.02, h, sz)
     for z in (-13.5, -7.5, -1.5, 4.5, 10.5, 13.5):
         for x in range(-20, 21, 4):
-            box("steel", x - 1.17, 2.715, z - 0.11, x + 1.17, 2.75, z + 0.11)
-            box("lamp", x - 1.14, 2.70, z - 0.083, x + 1.14, 2.715, z + 0.083)
+            box("steel", x - 1.17, h - 0.045, z - 0.11, x + 1.17, h - 0.01, z + 0.11)
+            box("lamp", x - 1.14, h - 0.06, z - 0.083, x + 1.14, h - 0.045, z + 0.083)
 
 
 def build_office():

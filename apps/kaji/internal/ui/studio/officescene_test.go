@@ -678,7 +678,11 @@ func TestOfficeCutaway(t *testing.T) {
 				sides[side]++
 			}
 		}
-		if c.height < 2 || c.height > 3 {
+		if c.facade {
+			if c.height != 3.60 {
+				t.Errorf("facade height %.2f m, want 3.60 m", c.height)
+			}
+		} else if c.height < 2 || c.height > 3 {
 			t.Errorf("a wall %.2f m high", c.height)
 		}
 	}
