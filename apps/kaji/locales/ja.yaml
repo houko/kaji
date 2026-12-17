@@ -5646,3 +5646,133 @@ studioPlayRoom:
   message: "試遊エリア"
 studioPlayBrief:
   message: "星港を試遊して感想を共有します。"
+googleWorkImport:
+  message: "デスクトップ OAuth JSON を読み込む"
+googleWorkClient:
+  message: "Google Cloud から取得したデスクトップ用の JSON を選択してください。"
+googleWorkConnect:
+  message: "Google で認証"
+googleWorkDisconnect:
+  message: "この端末の接続を解除"
+googleWorkRevoke:
+  message: "Google の権限を管理"
+googleWorkFiles:
+  message: "ドライブ・ドキュメント・スプレッドシート・スライド"
+googleWorkFileScope:
+  message: "ファイル情報の表示と新規作成"
+googleWorkMailScope:
+  message: "ヘッダーの表示、下書きの管理、確認後に送信"
+googleWorkEventScope:
+  message: "自分のカレンダーの予定を表示・作成"
+googleWorkPending:
+  message: "ブラウザで認証を完了してください"
+googleWorkInvalid:
+  message: "Google デスクトップ OAuth クライアントの JSON を選択してください。"
+googleWorkAuthError:
+  message: "認証が未完了または期限切れです。再接続して選択した権限を許可してください。"
+googleWorkStoreError:
+  message: "システムの安全なストレージを利用できません。"
+googleWorkFields:
+  message: "入力内容、宛先、開始時刻を確認してください。"
+googleWorkFailed:
+  message: "リクエスト失敗。再実行の前に Google で結果を確認してください。"
+googleWorkForbidden:
+  message: "Google Cloud の API 設定とアカウント権限を確認してください。"
+googleWorkChanged:
+  message: "下書きが変更されたか利用できません。Gmail で確認してください。"
+googleWorkBusy:
+  message: "処理中…"
+googleWorkEmpty:
+  message: "履歴がありません"
+googleWorkName:
+  message: "タイトル"
+googleWorkFolder:
+  message: "フォルダを作成"
+googleWorkStart:
+  message: "開始 · YYYY-MM-DD HH:mm"
+googleWorkDuration:
+  message: "所要時間（分）"
+googleWorkTo:
+  message: "宛先"
+googleWorkSubject:
+  message: "件名"
+googleWorkBody:
+  message: "本文"
+googleWorkDraft:
+  message: "Gmail に下書き保存"
+googleWorkReview:
+  message: "送信内容を確認"
+googleWorkSend:
+  message: "確認して送信"
+googleWorkSent:
+  message: "送信しました"
+googleWorkSaved:
+  message: "Gmail に下書きを保存しました"
+googleWorkCreated:
+  message: "作成済み・Google で開く"
+googleWorkOnly:
+  message: "この端末の接続のみ解除しますか？ファイルと下書きは残ります。"
+googleWorkMeetNote:
+  message: "Meet リンクの反映には時間がかかる場合があります。"
+kilnTitle:
+  message: "Kiln + Stage · 3D 工房"
+stageExport:
+  message: "Stage で MP4 書き出し"
+stageReveal:
+  message: "MP4 をフォルダで表示"
+stageReady:
+  message: "NSGo Stage · カバー"
+stageCover:
+  message: "カバー"
+stageMissing:
+  message: "kaji-stage を含むデスクトップ版をインストールしてください。"
+kilnNew:
+  message: "テンプレートから作成"
+kilnArcade:
+  message: "Orbit アーケード"
+kilnCharacter:
+  message: "キャラクター"
+kilnScene:
+  message: "シーン"
+kilnPick:
+  message: "ローカルファイルを作成・検査"
+kilnPickHint:
+  message: "Kiln YAML · GLB · glTF · OBJ · STL"
+kilnMissing:
+  message: "Kiln をインストールしてから開き直してください。"
+kilnInput:
+  message: "Kiln のシーン、CAD、スカルプト、アセンブリ、または対応モデルを選択してください。"
+kilnBrief:
+  message: "制作依頼"
+kilnPrepare:
+  message: "デザイン依頼に反映"
+kilnInstruction:
+  message: "Kiln で制作。kiln spec scene を読み、assets/kiln の新しいサブフォルダに編集可能なソースと材質を作成。検査後 GLB を出力し、check、inspect、views を実行。成果物のパス、三角形、材質、描画回数を報告し、既存資産を保護。"
+kilnCriteria:
+  message: "編集可能な Kiln ソース、検査済み GLB、六面図、モデル統計"
+kilnSource:
+  message: "ソースを表示"
+kilnOutput:
+  message: "出力先を表示"
+kilnExport:
+  message: "GLB を別名で保存"
+kilnAgain:
+  message: "再作成"
+kilnTriangle:
+  message: "三角形"
+kilnMaterial:
+  message: "材質"
+kilnDraw:
+  message: "描画回数"
+kilnTimeout:
+  message: "制限時間の 5 分を超えました。"
+kilnStop:
+  message: "作成を中止しました"
+kilnReady:
+  message: "六面図を確認"
+kilnSaved:
+  message: "GLB を保存しました"
+kilnLocal:
+  message: "ローカルで作成"
+kilnDemo:
+  message: "練習モードでは実際の制作依頼は実行されません。"

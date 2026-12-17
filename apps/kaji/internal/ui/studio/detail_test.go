@@ -152,3 +152,38 @@ func TestFlatLiftDoors(t *testing.T) {
 		}
 	}
 }
+
+func TestFurnitureDistance(t *testing.T) {
+	scene, err := prepareLevel(true, staffCapacity{}, false, building(1, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &world{built: scene, office: true}
+	pairs := 0
+	for _, n := range w.officeNodes().rigid {
+		lod, ok := n.UserData.(*furnitureDistance)
+		if !ok {
+			continue
+		}
+		pairs++
+		center := n.WorldBounds().Center()
+		for _, check := range []struct {
+			dist     float32
+			wantNear bool
+		}{{10, true}, {45, false}, {33, false}, {12, true}, {33, true}} {
+			cam := w.camera(1.6)
+			cam.Pos = center.Add(vec{Z: check.dist})
+			cam.LookAt(center, vec{Y: 1})
+			w.cullOffice(cam)
+			if n.Enabled != check.wantNear || n.Enabled == lod.far.Enabled {
+				t.Fatalf("%s at %f: near %t far %t", n.Name, check.dist, n.Enabled, lod.far.Enabled)
+			}
+		}
+		if pairs == 3 {
+			break
+		}
+	}
+	if pairs == 0 {
+		t.Fatal("missing distance meshes")
+	}
+}
