@@ -5,7 +5,6 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
-	"math"
 	"strings"
 
 	"github.com/nsgo-dev/game/pkg/scenemodel"
@@ -15,7 +14,32 @@ import (
 	"golang.org/x/image/math/fixed"
 )
 
-// Studio set dressing only. Live project information belongs to the panels opened by these objects.
+// Atlas rows keep status changes on the existing per-draw UV path without rebuilding GPU textures.
+var displayPhases = [...]string{"STANDBY", "PLANNING", "BUILDING", "REVIEWING", "REVIEW", "ACTION"}
+
+func displayRow(kind string, c Crew, accepted int) int {
+	switch kind {
+	case "studio-wall1", "studio-support":
+		return c.Headcount()
+	case "studio-wall2", "studio-product":
+		return accepted
+	}
+	if c.NeedsYou {
+		return 5
+	}
+	switch c.Phase {
+	case "planning":
+		return 1
+	case "building":
+		return 2
+	case "reviewing":
+		return 3
+	case "review":
+		return 4
+	}
+	return 0
+}
+
 func workstationDisplay(kind string, art map[string]image.Image) *scenemodel.Texture {
 	img := image.NewRGBA(image.Rect(0, 0, 768, 432))
 	const navy, slate, white, muted, cyan, green, gold, coral = 0x101626, 0x202b43, 0xf2f4fc, 0x96aec8, 0x65c9ff, 0x62e5c1, 0xffca79, 0xff8392
@@ -36,7 +60,6 @@ func workstationDisplay(kind string, art map[string]image.Image) *scenemodel.Tex
 		}
 		crop := src.Bounds()
 		if crop.Dx()*h > crop.Dy()*w {
-
 			dx := (crop.Dx() - crop.Dy()*w/h) / 2
 			crop.Min.X += dx
 			crop.Max.X -= dx
@@ -44,26 +67,6 @@ func workstationDisplay(kind string, art map[string]image.Image) *scenemodel.Tex
 			crop.Max.Y = crop.Min.Y + crop.Dx()*h/w
 		}
 		xdraw.BiLinear.Scale(img, image.Rect(x, y, x+w, y+h), src, crop, draw.Over, nil)
-	}
-	graph := func(x, y, w, h, index, c int) {
-		for i := 0; i <= 4; i++ {
-			rect(x, y+i*h/4, w, 2, 0x30425e)
-		}
-		for i := 0; i <= 8; i++ {
-			rect(x+i*w/8, y, 1, h, 0x30425e)
-		}
-		for i := 0; i < w; i++ {
-			t := float64(i) / float64(w)
-			a := float64(index + 1)
-			v := .25 + .28*t + .14*math.Sin(t*16+a) + .11*math.Sin(t*29*a) + .05*math.Cos(t*82+a)
-			j := int(v * float64(h))
-			if index%2 == 0 {
-				rect(x+i, y+h-j, 1, j, 0x1a394e)
-				rect(x+i, y+h-j, 2, 6, c)
-			} else if i%(w/24) == 0 {
-				rect(x+i, y+h-j, w/30, j, c)
-			}
-		}
 	}
 	rect(0, 0, 768, 432, navy)
 	rect(0, 0, 768, 38, slate)
@@ -137,32 +140,59 @@ func workstationDisplay(kind string, art map[string]image.Image) *scenemodel.Tex
 		for i, t := range []string{"Highlights", "Linework", "Uniform", "Background"} {
 			label(550, 263+i*37, 2, muted, "+ "+t)
 		}
-	case "product", "support", "lobby":
-		label(155, 6, 2, white, "STARPORT    /    BOARD")
-		for k, col := range []string{"Backlog", "In progress", "Review"} {
-			x := 12 + k*251
-			c := []int{gold, cyan, green}[k]
-			label(x+9, 62, 2, c, col)
-			for j := range 2 {
-				rect(x, 108+j*151, 234, 135, slate)
-				label(x+10, 119+j*151, 2, c, fmt.Sprintf("# %02d", k*2+j+1))
-				label(x+10, 163+j*151, 2, white, []string{"Camera rig", "Map lighting", "Walk cycle", "UI motion", "Sound mix", "Color grade"}[k*2+j])
-				label(x+10, 211+j*151, 1, muted, []string{"WORLD", "ANIMATION", "ART"}[k])
-			}
+	case "wall3", "wall5":
+		team := []string{"party-ken", "party-mira", "party-scout"}
+		if kind == "wall5" {
+			team = []string{"party-luna", "party-pilot", "party-maker"}
 		}
+		portrait("harbor", 0, 0, 768, 432)
+		for i, id := range team {
+			portrait(id, i*247+33, 10, 204, 420)
+		}
+	case "wall4", "lobby":
+		portrait("harbor", 0, 0, 768, 432)
+		rect(0, 374, 768, 58, navy)
+		label(32, 383, 3, gold, "STARPORT    /    HARBOR")
 	default:
-		panel := 0
-		if strings.HasPrefix(kind, "wall") {
-			panel = int(kind[4] - '0')
+		title := "DEPARTMENT"
+		id := "guide-ken"
+		if kind == "wall1" || kind == "support" {
+			title = "ON DUTY"
+			id = "guide-mira"
 		}
-		c := []int{green, gold, cyan, coral, 0xb8a4ff, 0x5bd6e5}[panel]
-		label(144, 6, 2, white, "RENDER    /    FRAME PROFILE")
-		label(28, 60, 3, c, []string{"GPU TIME", "DRAW CALLS", "MEMORY", "LIGHTS", "VERTICES", "FRAMES"}[panel])
-		label(474, 55, 4, white, []string{"8.4 ms", "1,284", "2.6 GB", "128", "1.8 M", "60 fps"}[panel])
-		graph(38, 144, 682, 210, panel, c)
-		for j := range 5 {
-			label(30+j*163, 380, 2, muted, fmt.Sprintf("%02d s", 15*j))
+		if kind == "wall2" || kind == "product" {
+			title = "APPROVED"
+			id = "guide-luna"
 		}
+		if kind == "data" {
+			id = "harbor"
+			title = "WORKFLOW"
+		}
+		portrait(id, 405, 0, 363, 432)
+		label(28, 96, 4, muted, title)
+		rect(30, 168, 330, 3, slate)
+		pages := image.NewRGBA(image.Rect(0, 0, 512, 288*len(displayPhases)))
+		original := img
+		for n, status := range displayPhases {
+			img = image.NewRGBA(original.Bounds())
+			draw.Draw(img, img.Bounds(), original, image.Point{}, draw.Src)
+			tone := []int{cyan, gold, green, cyan, gold, coral}[n]
+			if title == "ON DUTY" || title == "APPROVED" {
+				label(32, 194, 8, white, fmt.Sprintf("%d / 4", min(4, n)))
+				for k := range 4 {
+					c := slate
+					if k < n {
+						c = green
+					}
+					rect(32+83*k, 343, 73, 12, c)
+				}
+			} else {
+				label(28, 204, 5, tone, status)
+				label(32, 335, 2, muted, "YLDM  /  PROJECT")
+			}
+			xdraw.BiLinear.Scale(pages, image.Rect(0, 288*n, 512, 288*(n+1)), img, img.Bounds(), draw.Src, nil)
+		}
+		img = pages
 	}
 	return &scenemodel.Texture{Name: "studio-" + kind, Image: img, Mipmaps: true}
 }

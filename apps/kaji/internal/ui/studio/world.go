@@ -23,6 +23,8 @@ import (
 var assets embed.FS
 
 type Floor struct {
+	// SceneClick lets the exposed canvas dismiss a browsing sidebar before picking a target.
+	SceneClick                                 bool
 	Uniforms                                   bool
 	Room                                       string
 	Names                                      [4]string
@@ -62,6 +64,8 @@ type Crew struct {
 
 type vec = math3d.Vec3
 type world struct {
+	nextAim                   float32
+	aimAction                 string
 	seatUse                   *seatUse
 	objectView                *objectView
 	built                     *scenemodel.Built
@@ -174,6 +178,7 @@ const (
 	LiftTransfer = -10
 	LiftDone     = -11
 	ToggleCamera = -12
+	ResumeFloor  = -13
 )
 
 func starPosition(room string) vec {
@@ -679,8 +684,15 @@ func (w *world) render(frame *gpu.Frame, f Floor) error {
 
 func (w *world) tap(x, y, width, height float32, f Floor) {
 	w.office = f.Office
-	if width <= 0 || height <= 0 || f.Menu {
+	if width <= 0 || height <= 0 || f.Office && (f.Lift != 0 || f.Closeup || f.Portrait) {
 		return
+	}
+	if f.Menu {
+		if !f.Office || !f.SceneClick || w.inspect == nil {
+			return
+		}
+		w.inspect(ResumeFloor)
+		f.Menu = false
 	}
 	if w.room != f.Room {
 		w.visit(f.Room)

@@ -20,6 +20,7 @@ import (
 
 // officeScene holds the office floor's scene nodes and lighting state.
 type officeScene struct {
+	displays map[string][]*scenemodel.Material
 	// Only the near cast needs independent expression weights. Distant copies keep their neutral shape.
 	faces map[string]*scenemodel.Drawable
 	// office are the floor, room sets and office lights, shown only in office mode.
@@ -210,7 +211,13 @@ func (w *world) officeNodes() *officeScene {
 		s.office = append(s.office, nodes["room_"+r.ID])
 		s.lamps[r.ID] = nodes["lamp_"+r.ID]
 	}
+	s.displays = map[string][]*scenemodel.Material{}
 	officeParts(w.built, func(d *scenemodel.Drawable, i int, name string) {
+		mat := &d.Parts[i].Material
+		if tex := mat.BaseColorTexture; tex != nil && strings.HasPrefix(tex.Name, "studio-") && mat.UVTransform.Scale[1] == 1.0/float32(len(displayPhases)) {
+			room, _ := officeRoom(d.Object)
+			s.displays[room] = append(s.displays[room], mat)
+		}
 		for node := d.Node; node != nil; node = node.Parent() {
 			if wall := wallNodes[node]; wall != nil {
 				m := &d.Parts[i].Material
@@ -400,6 +407,22 @@ func (w *world) sceneMode(f Floor) {
 				color.Z = min(1, color.Z*1.35)
 			}
 			p.m.BaseColor = color
+		}
+	}
+	accepted := 0
+	for _, done := range f.Accepted {
+		if done {
+			accepted++
+		}
+	}
+	for room, panels := range s.displays {
+		crew, _ := f.crewFor(room)
+		if room == f.Room {
+			crew.Names = f.Names
+		}
+		for _, mat := range panels {
+			row := displayRow(mat.BaseColorTexture.Name, crew, accepted)
+			mat.UVTransform.Offset[1] = float32(row) * mat.UVTransform.Scale[1]
 		}
 	}
 	s.pulseStrips(officeCrews(f), w.elapsed)

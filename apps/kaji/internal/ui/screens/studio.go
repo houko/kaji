@@ -394,6 +394,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		return officeStaffFloor(officeAttendance(crews.Get(), shifts.Get()), game.Staff.Get(), items(), scoped())
 	}, func(a, b *[12]studio.Crew) bool { return *a == *b })
 	crewOf := func(i int) studio.Crew { return present.Get()[i] }
+	linking := core.NewSignal(cx, false)
 	floor := core.NewMemo(cx, func() studio.Floor {
 		c := crewOf(room.Get())
 		focus := selected.Get()
@@ -410,6 +411,12 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		prefs := house.Get()
 		idx := floorIndex.Get()
 		f := studio.Floor{FirstPerson: firstPerson.Get(), Uniforms: prefs.Uniforms[idx], Finish: prefs.Finish[idx], Furniture: prefs.Furniture[idx], HidePlants: prefs.HidePlants[idx], Product: find(baseID.Get()).WorkspaceID, Evening: house.Get().Evening[floorIndex.Get()], Upper: floorIndex.Get() == 1, Room: c.Room, Selected: max(0, focus), Active: c.Active, Names: c.Names, Menu: menu.Get(), Closeup: menu.Get() && (panelMode.Get() == profile || panelMode.Get() == personnel && employee.Get().ID != "") && focus >= 0, Office: true, Crews: present.Get(), Explore: true, Board: fmt.Sprintf("%s  %d/4", locales.StudioBoard(cx), acceptedStages(done)), Executive: locales.StudioCEO(cx)}
+		if f.Menu {
+			switch panelMode.Get() {
+			case department, directory, board, inbox, executive, people:
+				f.SceneClick = !game.Busy.Get() && !linking.Get() && revising.Get() == "" && !hasDraft() && taskOpen.Get() == ""
+			}
+		}
 		if f.Menu && panelMode.Get() == liftPanel {
 			f.Lift = liftCar.Get()
 			f.LiftDepart = liftPhase.Get() == departing
@@ -442,7 +449,6 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	needsLead := func() bool {
 		return project.Get() != "" && (candidate().Provider == "demo" || candidate().Provider == "")
 	}
-	linking := core.NewSignal(cx, false)
 	missingCheck := func() bool { return project.Get() != "" && strings.TrimSpace(check()) == "" }
 	cannotDispatch := func() bool {
 		if missingCheck() && (currentRoom().id == "engineering" || currentRoom().id == "launch") {
@@ -1392,6 +1398,8 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	}
 	open := func(i int) {
 		switch i {
+		case studio.ResumeFloor:
+			menu.Set(false)
 		case studio.ToggleCamera:
 			toggleCamera()
 		case studio.LiftReady:

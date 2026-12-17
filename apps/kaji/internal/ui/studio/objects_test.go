@@ -111,3 +111,82 @@ func TestOfficeArtworkAndBoard(t *testing.T) {
 		t.Fatal("picked through menu")
 	}
 }
+
+func TestStudioPanelClickThrough(t *testing.T) {
+	w := officeWorld("engineering")
+	w.built = buildStudio(t)
+	f := Floor{Room: w.room, Office: true, FirstPerson: true, Menu: true, SceneClick: true}
+	var events []int
+	w.inspect = func(i int) { events = append(events, i) }
+	w.step(.016, f, w.inspect)
+	w.pose(f)
+	w.sceneMode(f)
+	w.tap(114, 315, 1280, 800, f)
+	if len(events) != 2 || events[0] != ResumeFloor || events[1] != ProjectBoard {
+		t.Fatalf("click did not reach wall: %v", events)
+	}
+	for _, locked := range []Floor{{Office: true, Menu: true}, {Office: true, Menu: true, SceneClick: true, Lift: 1}, {Office: true, Menu: true, SceneClick: true, Closeup: true}} {
+		w.tap(114, 315, 1280, 800, locked)
+		if len(events) != 2 {
+			t.Fatal("clicked through a protected dialog")
+		}
+	}
+}
+func TestInteriorOrbit(t *testing.T) {
+	w := officeWorld("engineering")
+	p := w.planner()
+	for _, aspect := range []float32{.7, 1.6, 2} {
+		for _, zoom := range []float32{zoomNear, zoomDefault, zoomFar} {
+			p.zoom = zoom
+			for j := 0; j < 12; j++ {
+				w.orbit = float32(j) * .52
+				w.snapCamera()
+				for k := -40; k <= 45; k++ {
+					p.pitch = float32(k) * .01
+					cam := w.camera(aspect)
+					if cam.ScreenRay(.5, 0, 1, 1).Dir.Y > 0 && cam.Pos.Y > ceilingY-.25 {
+						t.Fatalf("visible sky at aspect %.1f zoom %.1f pitch %.2f height %.2f", aspect, zoom, p.pitch, cam.Pos.Y)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestLiveDepartmentDisplays(t *testing.T) {
+	w := officeWorld("engineering")
+	w.built = buildStudio(t)
+	if err := addOfficeDetail(w.built); err != nil {
+		t.Fatal(err)
+	}
+	f := Floor{Office: true, Room: w.room, Crews: &[12]Crew{{Room: w.room}}}
+	w.sceneMode(f)
+	panels := w.officeNodes().displays[w.room]
+	if len(panels) < 3 {
+		t.Fatalf("found %d live displays", len(panels))
+	}
+	for _, p := range panels {
+		if p.UVTransform.Offset[1] != 0 {
+			t.Fatal("idle row is not the first")
+		}
+	}
+	f.Crews = &[12]Crew{{Room: w.room, Phase: "building"}}
+	f.Names = [4]string{"Mira"}
+	f.Accepted = [4]bool{true, true, true}
+	w.sceneMode(f)
+	seen := map[string]bool{}
+	for _, p := range panels {
+		tex := p.BaseColorTexture
+		n, ok := map[string]int{"studio-wall0": 2, "studio-wall1": 1, "studio-wall2": 3}[tex.Name]
+		if !ok {
+			continue
+		}
+		seen[tex.Name] = true
+		if absf(p.UVTransform.Offset[1]-float32(n)/6) > .0001 {
+			t.Fatalf("%s: %v", tex.Name, p.UVTransform)
+		}
+	}
+	if len(seen) != 3 {
+		t.Fatalf("missing department panels: %v", seen)
+	}
+}

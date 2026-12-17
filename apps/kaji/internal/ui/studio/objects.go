@@ -103,9 +103,9 @@ func (w *world) seatPosition() vec {
 }
 
 // A click tests visible triangles only. Keep the original ray parameter when moving into model space.
-func (w *world) useObject(ray math3d.Ray, f Floor) bool {
+func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.Node, vec) {
 	if w.built == nil || f.Lift != 0 || f.Closeup || f.Menu {
-		return false
+		return "", "", nil, vec{}
 	}
 	limit := float32(110)
 	if f.FirstPerson {
@@ -115,11 +115,11 @@ func (w *world) useObject(ray math3d.Ray, f Floor) bool {
 	var room, kind string
 	for _, d := range w.built.Drawables {
 		id, ok := officeRoom(d.Object)
-		if !ok || !d.Node.EffectiveVisible() || strings.HasPrefix(d.Node.Name, "detail_") {
+		if !ok || strings.HasPrefix(d.Node.Name, "detail_") {
 			continue
 		}
 		near, _, hit := ray.IntersectAABB(d.Node.WorldBounds())
-		if !hit || near >= limit {
+		if !hit || near >= limit || !d.Node.EffectiveVisible() {
 			continue
 		}
 		mat, ok := d.Node.WorldMatrix().Inverse()
@@ -154,12 +154,29 @@ func (w *world) useObject(ray math3d.Ray, f Floor) bool {
 			}
 		}
 	}
+	at := ray.At(limit)
+	if picked != nil && kind == "" {
+		if r, ok := layoutRoom(room); ok && at.Y > .68 && at.Y < 1.15 {
+			pt := r.local(at)
+			if r.Kind == "desk" && absf(pt.X) < 1.56 && absf(pt.Z) < 1.35 || r.Kind == "lobby" && absf(pt.X) < 2.2 && absf(pt.Z) < .91 {
+				kind = "monitor"
+			}
+		}
+		if room == "floor" && at.Y > .68 && at.Y < 1.25 && absf(at.X+2.8) < 1.45 && absf(at.Z+1.1) < .68 {
+			kind = "monitor"
+		}
+	}
+	return kind, room, picked, at
+}
+
+func (w *world) useObject(ray math3d.Ray, f Floor) bool {
+	kind, room, picked, at := w.pickObject(ray, f)
 	if picked == nil || kind == "" {
 		return false
 	}
 	switch {
 	case kind == "chair" || kind == "sofa" || kind == "sofa_long":
-		if w.useChair(room, ray.At(limit), f) {
+		if w.useChair(room, at, f) {
 			return true
 		}
 	case strings.HasPrefix(kind, "monitor") || kind == "screen" || kind == "strip" || kind == "rack":
@@ -219,4 +236,41 @@ func (w *world) objectHint(d *core.Drawing, width float32) {
 	tw := float32(d.TextMetrics(text, font).Width)
 	d.SetFillColor(core.RGBA(0x10213a, .91)).BeginPath().RoundRect((width-tw)/2-14, 62, tw+28, 32, 16).Fill()
 	d.SetFillColor(core.RGB(0xffdc89)).FillText(text, (width-tw)/2, 83, font)
+}
+
+// Only query while aiming. A press always performs a fresh hit test.
+func (w *world) aimHint(d *core.Drawing, cam *scene3d.Camera, width, height float32, f Floor) {
+	if !f.Office || !f.FirstPerson || f.Menu || f.Lift != 0 || w.sitting() || w.built == nil {
+		return
+	}
+	x, y := width/2, height/2
+	if w.elapsed >= w.nextAim {
+		w.nextAim = w.elapsed + .12
+		kind, room, _, _ := w.pickObject(cam.ScreenRay(x, y, width, height), f)
+		switch {
+		case kind == "":
+			w.aimAction = ""
+		case kind == "board" || kind == "round_table" || kind == "shelf_books":
+			w.aimAction = "项目看板"
+		case kind == "chair" || kind == "sofa" || kind == "sofa_long":
+			w.aimAction = "座位"
+		case strings.HasPrefix(kind, "monitor") || kind == "screen" || kind == "strip" || kind == "rack":
+			w.aimAction = "查看部门"
+			if room == "floor" {
+				w.aimAction = "公司总览"
+			}
+		default:
+			w.aimAction = "近看"
+		}
+	}
+	d.SetFillColor(core.RGBA(0x122236, .6)).BeginPath().RoundRect(x-3, y-3, 6, 6, 3).Fill()
+	d.SetFillColor(core.RGB(0xffedc0)).BeginPath().RoundRect(x-2, y-2, 4, 4, 2).Fill()
+	if w.aimAction == "" {
+		return
+	}
+	text := "F  ·  " + w.aimAction
+	font := core.Font{Size: 13, Weight: core.FontWeightSemibold}
+	tw := float32(d.TextMetrics(text, font).Width)
+	d.SetFillColor(core.RGBA(0x10213a, .88)).BeginPath().RoundRect(x-tw/2-11, y+18, tw+22, 28, 14).Fill()
+	d.SetFillColor(core.RGB(0xffe2a1)).FillText(text, x-tw/2, y+36, font)
 }

@@ -314,6 +314,15 @@ func (w *world) officeCamera(aspect float32) *scene3d.Camera {
 		focus = focus.Add(w.player.Add(vec{Y: 1.2}).Sub(focus).Scale(mix))
 		fov += (1.18 - fov) * mix * (1 - w.closeup)
 	}
+	// Keep the eye below the light rails until even the top ray points down. Zoom and orbit may otherwise lift it through the slab while the horizon is still visible.
+	if p.pitch > 0 && p.pitch < overheadMin && p.floor.Lift == 0 {
+		exit := smooth(min(1, max(0, (p.pitch-fov*.5-.01)/.16)))
+		safe := max(1, (ceilingY-.42-focus.Y)/sin(p.pitch))
+		if dist > safe {
+			focus = focus.Add(w.player.Add(vec{Y: focus.Y}).Sub(focus).Scale((1 - safe/dist) * (1 - exit)))
+			dist = safe + (dist-safe)*exit
+		}
+	}
 	flat := cos(p.pitch) * dist
 	// Raise the aim together with the eye so the near plane stays clear of the floor without flattening the requested pitch.
 	focus.Y = max(focus.Y, .45-sin(p.pitch)*dist)

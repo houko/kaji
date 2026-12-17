@@ -22,9 +22,13 @@ func surfaceMap(kind string) *scenemodel.Texture {
 			value := 245 + rng.Intn(10)
 			switch kind {
 			case "satin":
+				if x >= 54 && x < 60 {
+					img.SetRGBA(x, y, color.RGBA{R: 235, G: 188, B: 111, A: 255})
+					continue
+				}
 				t := float64(x) / size
-				value = int(214+12*math.Cos(7*t)-6*math.Sin(12*t)) + rng.Intn(9) - 4
-				img.SetRGBA(x, y, color.RGBA{R: uint8(value + 4), G: uint8(value + 1), B: uint8(value - 5), A: 255})
+				value = int(136+24*math.Cos(6*t)-9*math.Sin(13*t)) + rng.Intn(9) - 4
+				img.SetRGBA(x, y, color.RGBA{R: uint8(value - 18), G: uint8(value - 5), B: uint8(value + 12), A: 255})
 				continue
 			case "woven":
 				value = 209 + rng.Intn(39)
@@ -59,7 +63,7 @@ func finishSurfaces(scene *scenemodel.Built) {
 	maps := map[string]*scenemodel.Texture{}
 	art := map[string]image.Image{}
 	for _, d := range scene.Drawables {
-		if d.Object == "room_lobby" && (strings.HasPrefix(d.Node.Name, "guide-") || strings.HasPrefix(d.Node.Name, "party-")) {
+		if (d.Object == "room_lobby" || d.Object == "room_marketing") && (strings.HasPrefix(d.Node.Name, "guide-") || strings.HasPrefix(d.Node.Name, "party-") || d.Node.Name == "harbor") {
 			for _, p := range d.Parts {
 				if t := p.Material.BaseColorTexture; t != nil && t.Image != nil {
 					art[d.Node.Name] = t.Image
@@ -77,13 +81,13 @@ func finishSurfaces(scene *scenemodel.Built) {
 		kind := ""
 		switch {
 		case room == "floor" && name == "nickel" && strings.HasPrefix(d.Node.Name, "lift") && scale.Y > 2 && scale.X > .7:
-			// Preserve the moving leaves, jambs and brass inlays. The old baked texture multiplied the dark PBR finish twice.
+			// Use a mirrored brushed finish only on the four moving door skins.
 			kind = "satin"
 			splitPanel(scene, p)
 			m.BaseColor = linearTint(0xffffff)
-			m.Metallic = .25
+			m.Metallic = .48
 			m.Roughness = .43
-			m.Emissive = vec{X: .11, Y: .102, Z: .088}
+			m.Emissive = vec{X: .022, Y: .032, Z: .052}
 			bounds := p.Mesh.Bounds()
 			p.Mesh.UVs = make([]math3d.Vec2, len(p.Mesh.Positions))
 			for j, v := range p.Mesh.Positions {
@@ -176,6 +180,9 @@ func finishSurfaces(scene *scenemodel.Built) {
 			maps[kind] = surfaceMap(kind)
 		}
 		m.BaseColorTexture = maps[kind]
+		if strings.HasPrefix(kind, "display-") && m.BaseColorTexture.Image.Bounds().Dy() > 432 {
+			m.UVTransform.Scale = [2]float32{1, 1.0 / float32(len(displayPhases))}
+		}
 	})
 }
 

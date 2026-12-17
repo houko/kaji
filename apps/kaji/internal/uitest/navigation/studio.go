@@ -389,6 +389,12 @@ func StudioGame(t *testing.T) {
 	app.WaitFor("id:studio-lobby >> text:/Security/", 4*time.Second)
 	app.Advance(300 * time.Millisecond)
 	app.Screenshot("studio/lobby")
+	// The unobscured canvas must still receive the first click while browsing the sidebar.
+	exposed := app.Find("id:studio-floor").WindowFrame().Size
+	app.PressAt("id:studio-floor", core.Point{X: exposed.Width * .09, Y: exposed.Height * .17})
+	app.WaitForGone("id:studio-dialog", 3*time.Second)
+	app.Press("id:studio-interact")
+	app.WaitFor("id:studio-lobby", 3*time.Second)
 	app.Press("id:studio-go-data")
 	app.WaitFor("id:studio-surface >> text:/define the metrics/", 4*time.Second)
 	app.Press("id:studio-close")

@@ -24,6 +24,7 @@ func (w *world) labels(d *core.Drawing, width, height float32, f Floor) {
 		defer w.objectHint(d, width)
 	}
 	cam := w.camera(width / height)
+	defer w.aimHint(d, cam, width, height, f)
 	if f.Night {
 		d.SetFillColor(core.RGBA(0x1d124f, .47)).FillRect(0, 0, width, height)
 		for i := 0; i < 86; i++ {
