@@ -473,3 +473,29 @@ func TestScopedWorkstation(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestLiveBoardSnapshot(t *testing.T) {
+	now := time.Date(2026, 12, 17, 0, 5, 0, 0, time.FixedZone("JST", 9*3600))
+	run := studioItem("run", "engineering", protocol.BotItemInProgress, "building", "", 1)
+	run.Studio.Upper = true
+	failed := studioItem("failed", "product", protocol.BotItemNeedsYou, "stopped", "", 2)
+	run.Studio.Previous = failed.ID
+	check := studioItem("check", "product", protocol.BotItemNeedsYou, "review", "", 3)
+	done := studioItem("done", "product", protocol.BotItemClosed, "review", "", 4)
+	done.UpdatedAt = now.Add(-time.Minute).UTC()
+	older := studioItem("older", "product", protocol.BotItemClosed, "review", "", 5)
+	older.UpdatedAt = now.Add(-time.Hour)
+	list := []protocol.BotItem{failed, run, check, older, done, {}}
+	s := wallSnapshot(list, officeFloors{}, summarizeOffice(list, nil, now), now)
+	if s.floor[1][4] != 1 || s.floor[0][3] != 1 || s.floor[0][2] != 0 || s.week[5] != 1 || s.week[6] != 1 || s.recent[0].ID != "done" {
+		t.Fatalf("incorrect live summary %+v", s)
+	}
+	run.Status = protocol.BotItemClosed
+	run.Studio.Phase = "review"
+	run.UpdatedAt = now
+	list[1] = run
+	s = wallSnapshot(list, officeFloors{}, summarizeOffice(list, nil, now), now)
+	if s.floor[1][4] != 0 || s.week[6] != 2 || s.recent[0].ID != "run" {
+		t.Fatal("stale snapshot after completion")
+	}
+}

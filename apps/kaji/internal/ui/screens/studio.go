@@ -208,6 +208,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		people
 		personnel
 		liftPanel
+		liveBoard
 	)
 	liftCar := core.NewSignal(cx, 0)
 	const (
@@ -218,6 +219,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 	)
 	liftPhase := core.NewSignal(cx, boarding)
 	panelMode := core.NewSignal(cx, department)
+	var rendered uint64
 	employee := core.NewSignal(cx, protocol.StudioEmployee{})
 	record := func(id string) (protocol.StudioEmployee, bool) {
 		for _, p := range game.Staff.Get() {
@@ -378,6 +380,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		restore := newest == "" && !choseRoom
 		newest = recent.ID
 		cx.Untrack(func() {
+			if menu.Get() && panelMode.Get() == liveBoard {
+				return
+			}
 			if (restore || terminal || (!menu.Get() && recent.WorkspaceID == find(baseID.Get()).WorkspaceID)) && !hasDraft() && revising.Get() == "" && !game.Busy.Get() {
 				if restore && !terminal {
 					prefs := house.GetUntracked()
@@ -488,6 +493,8 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		f := studio.Floor{FirstPerson: firstPerson.Get(), Uniforms: prefs.Uniforms[idx], Finish: prefs.Finish[idx], Furniture: prefs.Furniture[idx], HidePlants: prefs.HidePlants[idx], Product: find(baseID.Get()).WorkspaceID, Evening: house.Get().Evening[floorIndex.Get()], Upper: floorIndex.Get() == 1, Room: c.Room, Selected: max(0, focus), Active: c.Active, Names: c.Names, Menu: menu.Get(), Closeup: menu.Get() && (panelMode.Get() == profile || panelMode.Get() == personnel && employee.Get().ID != "") && focus >= 0, Office: true, Crews: present.Get(), Explore: true, Board: fmt.Sprintf("%s  %d/4", locales.StudioBoard(cx), acceptedStages(done)), Executive: locales.StudioCEO(cx)}
 		if f.Menu {
 			switch panelMode.Get() {
+			case liveBoard:
+				f.Rendered = &rendered
 			case department, directory, board, inbox, executive, people:
 				f.SceneClick = !game.Busy.Get() && !linking.Get() && revising.Get() == "" && !hasDraft() && taskOpen.Get() == ""
 			}
@@ -1515,6 +1522,8 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 			openPanel(liftPanel)
 		case studio.ToggleAtlas:
 			openPanel(directory)
+		case studio.LiveBoard:
+			openPanel(liveBoard)
 		case studio.ProjectBoard:
 			todayOnly.Set(false)
 			openPanel(board)
@@ -2030,7 +2039,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 				}},
 			}}}}
 	}}
-	panel := core.Show{When: func() bool { return menu.Get() && panelMode.Get() != liftPanel }, Then: func(cx *core.Scope) core.Node {
+	panel := core.Show{When: func() bool { return menu.Get() && panelMode.Get() != liftPanel && panelMode.Get() != liveBoard }, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "studio-dialog", StyleFunc: func() core.Style { return core.Style{Top: core.Pt(below())} }, Style: core.Style{Position: core.Absolute, Right: core.Pt(20), Bottom: core.Pt(25), Width: core.Pct(54), MaxWidth: core.Pt(486), Padding: core.All(19), CornerRadius: 21, Gap: 12, Overflow: core.Hidden, Background: core.RGBA(0x101e35, .92), Borders: core.Edges{Top: 2}, BorderColors: core.EdgeColors{Top: gold()}}, Children: []core.Node{
 			core.View{Style: row, Children: []core.Node{
 				ui.Icon(lucide.Sparkles, 18, gold),
@@ -2082,6 +2091,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 							}
 							return fmt.Sprintf("%s %d   ·   %s %d   ·   %s %d   ·   %s %d", locales.StudioRunning(cx), v.running, locales.StudioApprovals(cx), v.decisions, locales.StudioIssues(cx), v.blocked, locales.StudioStaff(cx), v.staff)
 						}, func() { filter.Set(0); openPanel(inbox) }),
+						small("studio-live", lucide.ChartLine, func() string { return locales.StudioLiveBoard(cx) }, func() { openPanel(liveBoard) }),
 						small("studio-map", lucide.Map, func() string { return locales.StudioMap(cx) }, func() { openPanel(directory) }),
 						core.Show{When: func() bool { return !menu.Get() }, Then: func(*core.Scope) core.Node {
 							return small("studio-camera", lucide.Eye, func() string {
@@ -2094,6 +2104,15 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 					}},
 				}},
 				hud, panel, liftPicker),
+			core.Show{When: func() bool { return menu.Get() && panelMode.Get() == liveBoard }, Then: func(cx *core.Scope) core.Node {
+				return studioLiveBoard(cx, &rendered, func(now time.Time) wallStats {
+					return wallSnapshot(items(), house.Get(), total(), now)
+				}, app.ConnStatus.Get, game.Ready.Get, roomName, func() { menu.Set(false) }, func(id string) {
+					if it := find(id); it.Studio != nil {
+						show(it)
+					}
+				})
+			}},
 		}},
 	}}
 }

@@ -122,6 +122,10 @@ func StudioFloors(t *testing.T) {
 		}
 	}
 	app.WaitForGone("id:studio-loading", 5*time.Second)
+	app.Press("id:studio-live")
+	app.WaitFor("id:studio-live-data", 4*time.Second)
+	app.Press("id:studio-live-close")
+	app.WaitForGone("id:studio-live-board", 4*time.Second)
 	roundTrip := func() {
 		t.Helper()
 		for _, floor := range []string{"1F", "2F"} {

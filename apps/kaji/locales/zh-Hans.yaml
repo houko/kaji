@@ -1488,6 +1488,20 @@ studioInFlight:
   message: "执行中"
 studioOffice:
   message: "公司总览"
+studioLiveBoard:
+  message: "实时大屏"
+studioWeekDone:
+  message: "近七日验收"
+studioRecentUpdates:
+  message: "最近更新"
+studioFloorWork:
+  message: "楼层任务"
+studioLiveSync:
+  message: "实时同步"
+studioSyncing:
+  message: "同步中"
+studioClosedItem:
+  message: "已关闭"
 studioMap:
   message: "楼层地图"
 studioBoard:

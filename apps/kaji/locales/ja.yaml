@@ -1488,6 +1488,20 @@ studioInFlight:
   message: "進行中"
 studioOffice:
   message: "会社概要"
+studioLiveBoard:
+  message: "ライブボード"
+studioWeekDone:
+  message: "過去7日の承認"
+studioRecentUpdates:
+  message: "最近の更新"
+studioFloorWork:
+  message: "フロア別タスク"
+studioLiveSync:
+  message: "同期中"
+studioSyncing:
+  message: "読み込み中"
+studioClosedItem:
+  message: "完了"
 studioMap:
   message: "フロアマップ"
 studioBoard:

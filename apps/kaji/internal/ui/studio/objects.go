@@ -146,8 +146,10 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 		}
 		local := math3d.Ray{Origin: mat.TransformPoint(ray.Origin), Dir: mat.TransformDir(ray.Dir)}
 		for _, p := range d.Parts {
+			tex := p.Material.BaseColorTexture
+			live := tex != nil && (tex.Name == "studio-wall0" || id == "lobby" && tex.Name == "studio-build")
 			review := station && p.Material.BaseColorTexture != nil && p.Material.BaseColorTexture.Name == "studio-review"
-			if station && !review && f.Upper {
+			if station && !review && !live && f.Upper {
 				r, _ := research.room(id)
 				if !island(*r) {
 					continue
@@ -164,6 +166,10 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 					continue
 				}
 				limit, picked, room, kind = t, d.Node, id, ""
+				if live {
+					kind = "live"
+					continue
+				}
 				if station {
 					if ray.At(t).Y < .05 {
 						continue
@@ -228,6 +234,9 @@ func (w *world) useObject(ray math3d.Ray, f Floor) bool {
 		return false
 	}
 	switch {
+	case kind == "live" && w.inspect != nil:
+		w.inspect(LiveBoard)
+		return true
 	case kind == "playtest" && w.inspect != nil:
 		w.inspect(Playtest)
 		return true
@@ -322,6 +331,8 @@ func (w *world) aimHint(d *core.Drawing, cam *scene3d.Camera, width, height floa
 		w.nextAim = w.elapsed + .12
 		kind, room, _, _ := w.pickObject(cam.ScreenRay(x, y, width, height), f)
 		switch {
+		case kind == "live":
+			w.aimAction = "实时大屏"
 		case kind == "playtest":
 			w.aimAction = "试玩星港"
 		case kind == "figure":

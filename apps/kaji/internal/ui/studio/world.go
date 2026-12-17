@@ -23,6 +23,8 @@ import (
 var assets embed.FS
 
 type Floor struct {
+	// Rendered counts successful 3D frames while the live board is mounted, on the engine goroutine.
+	Rendered *uint64
 	// SceneClick lets the exposed canvas dismiss a browsing sidebar before picking a target.
 	SceneClick                                 bool
 	Uniforms                                   bool
@@ -184,6 +186,7 @@ const (
 	ToggleCamera = -12
 	ResumeFloor  = -13
 	Playtest     = -14
+	LiveBoard    = -15
 )
 
 func starPosition(room string) vec {
@@ -1027,10 +1030,14 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 					if chart.GetUntracked() || fw <= 0 || fh <= 0 || w.renderer == nil {
 						return
 					}
-					if err := w.render(fr, floor()); err != nil {
+					view := floor()
+					if err := w.render(fr, view); err != nil {
 						fallback()
 						fmt.Printf("Skyport frame: %v\n", err)
 						return
+					}
+					if view.Rendered != nil {
+						(*view.Rendered)++
 					}
 					if !painted.GetUntracked() {
 						ready = true

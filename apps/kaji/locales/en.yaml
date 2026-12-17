@@ -1501,6 +1501,20 @@ studioInFlight:
   message: "In progress"
 studioOffice:
   message: "Company"
+studioLiveBoard:
+  message: "Live board"
+studioWeekDone:
+  message: "Accepted · 7 days"
+studioRecentUpdates:
+  message: "Latest updates"
+studioFloorWork:
+  message: "Work by floor"
+studioLiveSync:
+  message: "Live"
+studioSyncing:
+  message: "Syncing"
+studioClosedItem:
+  message: "Closed"
 studioMap:
   message: "Floor map"
 studioBoard:

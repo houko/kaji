@@ -205,6 +205,7 @@ func TestOfficeStationActions(t *testing.T) {
 			event  int
 		}{
 			{"lobby", true, vec{Y: 1.7, Z: -2.09}, ProjectBoard},
+			{"lobby", true, vec{X: 1.7, Y: 1.7, Z: -2.09}, LiveBoard},
 			{"lounge", true, vec{Y: 1.5, Z: -1.986}, Playtest},
 			{"meeting", true, vec{Y: 1.58, Z: -1.98}, Department},
 			{"support", true, vec{X: .205, Y: 1.136, Z: -.22}, Department},
