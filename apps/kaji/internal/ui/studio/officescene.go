@@ -369,7 +369,7 @@ func (w *world) sceneMode(f Floor) {
 	}
 	s.pulseStrips(officeCrews(f), w.elapsed)
 	s.slideTerraceDoor(w.player)
-	s.cutaway(w.orbit, w.elapsed, w.player.Z)
+	s.cutaway(w.orbit, w.elapsed)
 }
 
 const (
@@ -442,7 +442,7 @@ func (s *officeScene) slideTerraceDoor(player vec) {
 }
 
 // cutaway lowers the walls that face the camera to a wainscot and raises the others, easing over cutEase; the first call places them at once. Decor goes down with its wall and hides once halfway, so nothing hangs in the air over a low wall. A lowered wall's shadow shrinks with it, since the shadow pass draws the same scaled node.
-func (s *officeScene) cutaway(orbit, now, playerZ float32) {
+func (s *officeScene) cutaway(orbit, now float32) {
 	step := float32(1)
 	if s.cutReady {
 		step = max(0, now-s.cutAt) / cutEase
@@ -453,9 +453,6 @@ func (s *officeScene) cutaway(orbit, now, playerZ float32) {
 		want := float32(0)
 		if c.facade {
 			want = facadeCut(c.normal, orbit)
-			if c.normal == sideNormal["s"] {
-				want = max(want, min(1, (playerZ-layout.Bounds.Max[1])/.6))
-			}
 		} else if wallCut(c.normal, orbit) {
 			want = 1
 		}

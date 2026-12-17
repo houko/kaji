@@ -1742,10 +1742,20 @@ def _office_floor():
         with _wall(side, 2.76, facade=True):
             spans = ((-length, g0), (g1, length)) if side == "s" else ((-length, length),)
             # Recessed ceiling edge, oak fascia and a continuous warm cove above the glazing.
-            panel("steel", -length, length, 2.50, 2.60, -0.06, 0.22)
-            panel("stone", -length, length, 2.60, 2.76, -0.56, 0.30)
-            panel("bronze", -length, length, 2.58, 2.76, 0.30, 0.35)
-            panel("lamp", -length, length, 2.56, 2.59, 0.22, 0.31)
+            headers = ((-length, length),)
+            if side == "s":
+                # Keep the sightline through the terrace roof clear even from the oblique follow camera.
+                left = g0 - 2 * (g0 + length) / round((g0 + length) / 3)
+                right = g1 + 2 * (length - g1) / round((length - g1) / 3)
+                headers = ((-length, left), (right, length))
+                panel("curtain", left, right, 2.50, 2.72, 0.065, 0.085)
+                panel("curtain", left, right, 2.72, 2.76, -0.56, 0.30)
+                panel("steel", left, right, 2.70, 2.75, 0.25, 0.30)
+            for a, b in headers:
+                panel("steel", a, b, 2.50, 2.60, -0.06, 0.22)
+                panel("stone", a, b, 2.60, 2.76, -0.56, 0.30)
+                panel("bronze", a, b, 2.58, 2.76, 0.30, 0.35)
+                panel("lamp", a, b, 2.56, 2.59, 0.22, 0.31)
             for a, b in spans:
                 panel("stone", a, b, 0, 0.19)
                 panel("steel", a, b, 0.19, 0.25, -0.01, 0.18)
@@ -1755,13 +1765,15 @@ def _office_floor():
                 bays = max(1, round((b - a) / 3))
                 for k in range(1, bays):
                     x = a + k * (b - a) / bays
-                    panel("steel", x - 0.035, x + 0.035, 0.25, 2.50, 0.015, 0.15)
+                    top = 2.72 if side == "s" and left <= x <= right else 2.50
+                    panel("steel", x - 0.035, x + 0.035, 0.25, top, 0.015, 0.15)
             if side == "s":
                 mid = (g0 + g1) / 2
-                panel("steel", g0, g1, 2.30, 2.50, -0.08, 0.18)
-                panel("lamp", g0, g1, 2.31, 2.35, 0.18, 0.19)
+                panel("curtain", g0, g1, 2.35, 2.50, 0.065, 0.085)
+                panel("steel", g0, g1, 2.30, 2.35, -0.08, 0.12)
+                panel("lamp", g0, g1, 2.31, 2.34, 0.12, 0.13)
                 for x in (g0, g1):
-                    panel("steel", x - 0.04, x + 0.04, 0, 2.30)
+                    panel("steel", x - 0.04, x + 0.04, 0, 2.72)
                 # Both leaves slide outside the fixed glass, in the same cutaway group as their header.
                 for sign, name in ((-1, "terraceLeft"), (1, "terraceRight")):
                     with furnishing(name):

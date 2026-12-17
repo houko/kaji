@@ -748,8 +748,17 @@ func TestTerraceDoorSlides(t *testing.T) {
 			t.Fatal("missing terrace door geometry")
 		}
 	}
-	for _, d := range []float32{-3, -1.2, 0, 1.2, 3} {
-		s.slideTerraceDoor(terraceCenter(layout.Terrace.Min[1] + d))
+	// At a fixed viewing angle only the leaves should move, including on the return trip.
+	w.orbit = math.Pi
+	for _, d := range []float32{-3, -1.2, 0, 1.2, 3, 1.2, 0, -1.2, -3} {
+		w.player = terraceCenter(layout.Terrace.Min[1] + d)
+		w.elapsed += 2 * cutEase
+		w.sceneMode(Floor{Office: true, Room: "lobby"})
+		for _, wall := range s.walls {
+			if wall.facade && wall.normal == sideNormal["s"] && wall.node.Local.Scale.Y != 1 {
+				t.Fatalf("south facade changed height at door offset %.2f: scale %.3f", d, wall.node.Local.Scale.Y)
+			}
+		}
 		a, b := s.terraceLeaves[0].Local.Pos.X, s.terraceLeaves[1].Local.Pos.X
 		if a != -b || d == 0 && b < 1.19 || absf(d) == 3 && b != 0 || absf(d) == 1.2 && (b <= 0 || b >= 1.2) {
 			t.Errorf("at %.2f door offsets %.2f %.2f", d, a, b)
