@@ -291,7 +291,7 @@ func crossesObstacle(a, b vec) (rect, bool) {
 	return rect{}, false
 }
 
-// waitingSofa is one of reception's waiting sofa seats. Nobody is ever seated there, and the layout's counter rectangle is the bounding box of the counter arc, which covers their approach points.
+// waitingSofa is one of reception's waiting sofa seats. These seats are not assigned to employees.
 func waitingSofa(room string, seat int) bool { return room == "lobby" && seat > 0 }
 
 // TestSignTap walks into a room whose sign is tapped: the CEO follows the corridors, the room becomes current only on entering it, through arrive, and a tap beside the sign walks on the floor instead.

@@ -1,4 +1,4 @@
-"""Rebuild the original Skyport meshes with Python 3, Blender 5.2 and Kiln. Pass --skyport to rebuild only the world and its cast, --layout to write only office.layout.json, or --office to export only the office floor and room models without Blender."""
+"""Rebuild the original Skyport meshes with Python 3, Blender 5.2 and Kiln. Pass --skyport to rebuild only the world and its cast, --layout to write only office.layout.json, or --office to export only the office floor and room models."""
 
 import json
 import math
@@ -132,18 +132,23 @@ def _lounge_seats():
     return seats, obstacles
 
 
+_RECEPTION_HEIGHT = 3.0
+_COUNTER_WIDTH = 3.4
+_COUNTER_Z = -0.18
+_COUNTER_DEPTH = 0.86
+
+
 def _lobby_seats():
     seats = [{"pos": [0, -1.3], "yaw": 0, "kind": "stool", "approach": [0, 1.25], "approachYaw": math.pi}]
     # The waiting sofa by the door seats three, facing +X.
     for z in (0.8, 1.4, 2.0):
-        seats.append({"pos": [-1.75, z], "yaw": math.pi / 2, "kind": "sofa", "approach": [-1.05, z], "approachYaw": -math.pi / 2})
+        seats.append({"pos": [-2.55, z], "yaw": math.pi / 2, "kind": "sofa", "approach": [-1.85, z], "approachYaw": -math.pi / 2})
     obstacles = [
-        # Curved desk: 9 segments of radius 1.4 around (0, -0.6), as its bounding box.
-        _rect(-1.5, -0.45, 1.5, 0.9),
+        _rect(-_COUNTER_WIDTH / 2, _COUNTER_Z - _COUNTER_DEPTH / 2, _COUNTER_WIDTH / 2, _COUNTER_Z + _COUNTER_DEPTH / 2),
         _rect(-0.35, -1.65, 0.35, -0.95),
-        _rect(-2.4, 0.5, -1.6, 2.3),
+        _rect(-3.2, 0.5, -2.4, 2.3),
         _rect(2.3, 1.7, 2.8, 2.2),
-        _rect(-2.8, -0.75, -2.3, -0.25),
+        _rect(-3.12, -1.61, -2.62, -1.11),
     ]
     return seats, obstacles
 
@@ -246,7 +251,7 @@ def _layout():
             room["closed"] = True
         room["obstacles"] = obstacles + _room_walls(rid, hw, door)
         # Glass hides nothing; only a solid back wall does.
-        room["occluders"] = [dict(_rect(-hw, -2.575, hw, -2.425), height=2.4)] if rid in _SOLID_BACK else []
+        room["occluders"] = [dict(_rect(-hw, -2.575, hw, -2.425), height=_RECEPTION_HEIGHT if rid == "lobby" else 2.4)] if rid in _SOLID_BACK else []
         rooms.append(room)
 
     # Corridor graph: 16 junctions (row-major, north to south, west to east), then one junction per aisle between neighbouring zones on each corridor the aisle joins, then one node per room doorway in rooms order. Four east-west corridors cross the floor: behind the north row, on either side of the core and along the south edge. The walkways at the east and west edges join them all; the corridors beside the core join only the two that pass it; each aisle in the north row joins the corridor behind it to the one in front, and each aisle in the south row the corridor south of the core to the one along the south edge.
@@ -548,7 +553,11 @@ def export(name, *, inventory=False):
         )
     )
     dest = root / (name + ".glb")
-    subprocess.run(["kiln", "export", str(scene), "-o", str(dest)], check=True)
+    # Bound gallery textures at export while preserving the alpha channel of character sheets.
+    texture = []
+    if name in ("office_lobby", "office_marketing", "office_design", "office_lounge"):
+        texture = ["-texture-format", "jpeg", "-max-texture", "320"]
+    subprocess.run(["kiln", "export", str(scene), *texture, "-o", str(dest)], check=True)
     if _office:
         _merge_materials(dest)
     if inventory:
@@ -748,7 +757,7 @@ def _prop(name, source=None, drop=(), cad=False):
     if key not in _packed:
         _packed[key] = root / (key + ".prop.glb")
         _pack_prop(_props / ((source or name) + ".glb"), _packed[key], drop)
-    return _packed[key].name
+    return str(_packed[key].relative_to(root))
 
 
 def _merge_materials(path):
@@ -835,10 +844,11 @@ def room_shell(room):
     hw = room["half"][0]
     if room["id"] in _SOLID_BACK:
         # Steel frame, snow face above an ink skirting.
-        with _wall("n", 2.4):
-            box("steel", -hw, 0, -2.575, hw, 2.4, -2.425)
+        height = room["occluders"][0]["height"]
+        with _wall("n", height):
+            box("steel", -hw, 0, -2.575, hw, height, -2.425)
             box("ink", -hw + 0.07, 0, -2.585, hw - 0.07, 0.5, -2.415)
-            box("snow", -hw + 0.1, 0.55, -2.425, hw - 0.1, 2.3, -2.405)
+            box("snow", -hw + 0.1, 0.55, -2.425, hw - 0.1, height - .1, -2.405)
     if room["id"] in _ENCLOSED:
         # A closed room: glass on the three sides around its solid back wall, the door gap framed in steel.
         for s, side in ((-1, "w"), (1, "e")):
@@ -928,13 +938,42 @@ def round_table(x, z):
     # The meeting table, 2.0 across at 0.72 with a 2.04 rim, on a steel pedestal (props/ai/round_table.glb).
     _place("round_table", x, 0, z)
 
-def counter_arc(x, z, r, segments=9, sweep=0.35):
-    # The old reception desk's arc, bowed toward +Z around (x, z) and spanning +-sweep*pi; its top is at 1.05.
-    for k in range(segments):
-        a = math.pi * sweep * (2 * k / (segments - 1) - 1)
-        px, pz = x + r * math.sin(a), z + r * math.cos(a)
-        part("bark", px, 0.5, pz, 0.44, 1.0, 0.2, ry=a)
-        part("brass", px, 1.025, pz, 0.48, 0.05, 0.24, ry=a)
+def reception_counter():
+    # A rounded stone shell on a recessed plinth, with a narrow illuminated reveal.
+    def capsule(color, y, height, inset):
+        diameter = _COUNTER_DEPTH - 2 * inset
+        span = _COUNTER_WIDTH - _COUNTER_DEPTH
+        part(color, 0, y, _COUNTER_Z, span, height, diameter, bevel=0)
+        for side in (-1, 1):
+            part(color, side * span / 2, y, _COUNTER_Z, diameter, height, diameter, "cylinder")
+
+    capsule("yldm_navy", .087, .146, .09)
+    capsule("lamp", .165, .016, .064)
+    capsule("stone", .46, .574, .024)
+    capsule("brass", .757, .020, .024)
+    capsule("yldm_navy", .80, .066, .052)
+    capsule("snow", .866, .068, 0)
+    # Set the workstation behind the guest edge, leaving a clear view of the receptionist.
+    _place("monitor_lobby", -.68, .90, -.30, ry=math.pi - .46)
+    part("ink", -.37, .91, -.48, .38, .02, .125, ry=-.18)
+    for i, color in enumerate(("ink", "brass", "yldm_navy")):
+        part(color, 1.23, .914 + i * .028, -.1, .32, .028, .235, ry=.12)
+
+
+def framed_print(name, x, y, z, height, *, reverse=False, mat="cloud"):
+    # Each print belongs to the same decor node as its wall. Turn the whole frame for the corridor face.
+    if name not in _packed:
+        prints = root / "prints"
+        prints.mkdir(exist_ok=True)
+        subprocess.run([blender, "--background", "--factory-startup", "-t", "2", "--python-exit-code", "1", "--python", str(out / "props" / "build_prints.py"), "--", str(prints)], check=True)
+        for model in prints.glob("*.glb"):
+            _packed[model.stem] = model
+    frame = group(x, y, z, ry=math.pi if reverse else 0)
+    width = height * (1.5 if name == "harbor" else 5 / 7 if name.startswith("party-") else 0.5)
+    part("ink", 0, 0, .027, width + .084, height + .084, .054, parent=frame)
+    part("brass", 0, 0, .056, width + .044, height + .044, .008, parent=frame)
+    part(mat, 0, 0, .064, width + .024, height + .024, .008, parent=frame)
+    _place(name, 0, 0, .071, scale=height, parent=frame)
 
 
 def yldm_sign(x, y, z, width):
@@ -1138,7 +1177,9 @@ def _theme_wall(rid):
             part("ink", x, 1.6, _WALL + 0.02, 0.8, 0.55, 0.04)
             part("screen", x, 1.62, _WALL + 0.045, 0.5, 0.12, 0.01)
     elif rid == "marketing":
-        board(-1.2, 1.55, _WALL, 2.6, 1.3, "poster")
+        for x, hero in ((-1.96, "ken"), (-1.18, "mira"), (-.40, "luna")):
+            framed_print("guide-" + hero, x, 1.63, -2.47, 1.20)
+        framed_print("harbor", 1.22, 1.63, -2.47, .98)
     elif rid == "launch":
         board(-1.2, 1.5, _WALL, 2.2, 1.0, "countdown")
     elif rid == "security":
@@ -1148,6 +1189,9 @@ def _theme_wall(rid):
     else:
         kind = {"product": "kanban", "design": "swatch", "engineering": "status", "support": "ticket", "ops": "screens"}[rid]
         board(-1.2, 1.5, _WALL, 2.6, 1.1, kind)
+    if rid == "design":
+        for x, hero in ((.65, "maker"), (1.57, "scout")):
+            framed_print("party-" + hero, x, 1.64, -2.47, 1.10)
     if rid in ("product", "support"):
         clock(1.2, 1.75, _WALL)
     elif rid == "engineering":
@@ -1214,6 +1258,8 @@ def _lounge_room(room):
     for k in range(3):
         part("snow", 0.2 + k * 0.25, 1.05, -2.1, 0.1, 0.12, 0.1, "cylinder")
     with _wall("n", 2.32, decor=True):
+        for x, hero in ((-1.69, "pilot"), (1.69, "mira")):
+            framed_print("party-" + hero, x, 1.63, -2.47, 1.10, mat="vellum")
         part("ice", 0, 1.825, _WALL + 0.01, 2.2, 0.55, 0.02)
         part("ice", 0, 2.1, _WALL + 0.008, 2.2, 0.016, 0.5, "cylinder", rx=math.pi / 2)
         part("brass", 0, 1.95, _WALL + 0.03, 0.05, 0.8, 0.02)
@@ -1224,25 +1270,36 @@ def _lounge_room(room):
 
 
 def _lobby_room(room):
-    # Gold inlay around the stone carpet.
-    for s in (-1, 1):
-        box("gold", -2.8, 0.012, s * 2.3 - 0.04, 2.8, 0.016, s * 2.3 + 0.04)
-        box("gold", s * 2.8 - 0.04, 0.012, -2.26, s * 2.8 + 0.04, 0.016, 2.26)
-    counter_arc(0, -0.6, 1.4)
+    reception_counter()
     recep = room["seats"][0]
     chair(recep["pos"][0], recep["pos"][1], recep["yaw"])
-    _place("monitor_lobby", -0.45, 1.05, 0.62, ry=math.atan2(0.45, -1.92))
-    # Reception faces the lift bank across the arrival hall.
-    with _wall("n", 2.4, decor=True):
-        part("yldm_navy", 0, 1.45, _WALL + 0.015, 3.6, 1.6, 0.03)
-        yldm_sign(0, 1.70, _WALL + 0.046, 2.18)
-        for s in (-1, 1):
-            for x in (2.0, 2.22, 2.44, 2.66, 2.88):
-                part("bronze", s * x, 1.40, _WALL + 0.045, 0.09, 1.82, 0.075)
-            part("lamp", s * 1.83, 1.40, _WALL + 0.04, 0.035, 1.82, 0.05)
-    sofa(-2.0, 1.4, math.pi / 2)
+    with _wall("n", _RECEPTION_HEIGHT, decor=True):
+        # A continuous navy backdrop with a floating central panel and two recessed art bays.
+        part("yldm_navy", 0, 1.5, _WALL + .016, 6.6, 3, .032)
+        part("lamp", 0, 1.62, _WALL + .048, 3.96, 2.52, .024)
+        part("yldm_navy", 0, 1.62, _WALL + .095, 3.92, 2.48, .075)
+        yldm_sign(0, 2.17, _WALL + .151, 3.04)
+        for s, hero in ((-1, "ken"), (1, "luna")):
+            x = s * 2.62
+            part("bronze", x, 1.50, _WALL + .046, 1.24, 2.96, .026)
+            part("ink", x, 1.55, _WALL + .068, 1.16, 2.62, .024)
+            framed_print("guide-" + hero, x, 1.59, _WALL + .081, 1.93)
+            part("lamp", x, 2.68, _WALL + .14, .95, .026, .10)
+            part("brass", x, 2.73, _WALL + .14, 1.05, .074, .16)
+        part("steel", 0, .15, _WALL + .105, 6.6, .30, .15)
+        part("brass", 0, .307, _WALL + .105, 6.6, .014, .15)
+        # The back of reception faces the main cross-corridor.
+        cast = [("maker", "apricot"), ("luna", "lilac"), ("pilot", "ice"), ("mira", "blush2"), ("ken", "vellum"), ("scout", "mint")]
+        part("yldm_navy", 0, 1.50, -2.60, 6.54, 2.96, .046)
+        for i, (hero, tint) in enumerate(cast):
+            x = (2.5 - i) * 1.055
+            framed_print("party-" + hero, x, 1.40, -2.625, 1.30, reverse=True, mat=tint)
+            part("brass", x, .57, -2.64, .32, .018, .02)
+            part(tint, x, .57, -2.66, .086, .086, .021, rz=math.pi / 4)
+        part("lamp", 0, 2.34, -2.65, 6.24, .026, .055)
+    sofa(-2.8, 1.4, math.pi / 2)
     plant(2.55, 1.95)
-    plant(-2.55, -0.5)
+    plant(-2.87, -1.36)
 
 
 # ---- Front-of-room and corridor props ----
