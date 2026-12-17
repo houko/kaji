@@ -26,13 +26,19 @@ func TestOfficeSavedLooksAcrossSeats(t *testing.T) {
 
 func TestOfficeIdenticalFacesInDialogue(t *testing.T) {
 	c := Crew{Room: "meeting", Names: [4]string{"Tao", "Rin", "Min", "Yi"}, Employees: [4]string{"a", "b", "c", "d"}, Looks: [4]int{2, 8, 14, 20}}
-	f := Floor{Office: true, Room: c.Room, Names: c.Names, Crews: &[12]Crew{c}}
-	scene := buildStudio(t)
+	f := Floor{Uniforms: true, Office: true, Room: c.Room, Names: c.Names, Crews: &[12]Crew{c}}
+	scene := buildUniformStudio(t)
 	w := &world{built: scene, office: true, room: c.Room, elapsed: 1.52}
+	if err := w.officeNodes().validateFaces(); err != nil {
+		t.Fatal(err)
+	}
+	// Keep the full floor in view while counting assigned instances across focus changes.
+	w.planner().zoom = zoomFar
+	overview := w.camera(1.6)
 	for _, closeup := range []float32{0, .5, 1, 0} {
 		for seat, look := range c.Looks {
 			w.closeup, w.focus = closeup, seat
-			w.poseOffice(f, w.camera(1.6))
+			w.poseOffice(f, overview)
 			ken := scene.Objects["ken"]
 			if !ken.Visible || w.crowd.rig(ken).look != look {
 				t.Fatalf("closeup=%g focus=%d got look %d want %d", closeup, seat, w.crowd.rig(ken).look, look)
@@ -71,7 +77,7 @@ func TestOfficeIdenticalFacesFullFloor(t *testing.T) {
 			crews[i].Names[n], crews[i].Employees[n], crews[i].Looks[n] = id, id, 2+6*n
 		}
 	}
-	f := Floor{Office: true, Room: crews[0].Room, Names: crews[0].Names, Crews: &crews}
+	f := Floor{Uniforms: true, Office: true, Room: crews[0].Room, Names: crews[0].Names, Crews: &crews}
 	capacity := staffCapacity{}.grow(f)
 	if capacity != (staffCapacity{1: staffLimit}) {
 		t.Fatalf("expanded unrelated models: %v", capacity)
@@ -87,11 +93,13 @@ func TestOfficeIdenticalFacesFullFloor(t *testing.T) {
 	if err := capacity.expand(doc); err != nil {
 		t.Fatal(err)
 	}
+	applyUniforms(doc)
 	scene, err := scenemodel.Build(doc, scene3d.NewScene().Root(), scenemodel.NewAssets(assets))
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := &world{office: true, built: scene, room: f.Room}
+	w.planner().zoom = zoomFar
 	for _, i := range []int{0, 10, 6} {
 		f.Room, f.Names = crews[i].Room, crews[i].Names
 		w.room = f.Room

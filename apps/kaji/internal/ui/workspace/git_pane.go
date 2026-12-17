@@ -122,13 +122,28 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 	}, nil)
 
 	instrumentOpen, toggleInstrument := instrumentState(cx)
+	details := toolDetails.Use(cx)
 	return core.View{
 		TestID: "pane-git",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			// Ship primary action: the next delivery step, its menu and its result. The desktop header carries it; a compact window's header has no room, so it stays here.
+			// Keep the delivery controls reachable when Studio opens a workspace with its desktop header collapsed.
 			core.Show{
-				When: app.CompactLayout.Get,
+				When: func() bool {
+					if app.CompactLayout.Get() {
+						return true
+					}
+					if details() {
+						return false
+					}
+					id := app.SelectedWorkspaceID.Get()
+					for _, item := range app.Bots.StudioItems.Get() {
+						if item.WorkspaceID == id && item.Studio != nil && item.Studio.BaseTree != "" {
+							return true
+						}
+					}
+					return false
+				},
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 12), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},

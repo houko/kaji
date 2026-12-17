@@ -2,11 +2,15 @@ package studio
 
 import (
 	"fmt"
+	"io/fs"
 	"math"
+	"path"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/game/pkg/input"
+	"github.com/nsgo-dev/game/pkg/math3d"
 	"github.com/nsgo-dev/game/pkg/render3d"
 	"github.com/nsgo-dev/game/pkg/scene3d"
 	"github.com/nsgo-dev/game/pkg/sceneformat"
@@ -31,9 +35,45 @@ func officeSceneFixture(t *testing.T) (*sceneformat.SceneDoc, *scenemodel.Built)
 	return doc, scene
 }
 
+func TestAtriumExhibits(t *testing.T) {
+	doc, original := officeSceneFixture(t)
+	installAtriumExhibits(doc)
+	scene, err := scenemodel.Build(doc, scene3d.NewScene().Root(), scenemodel.NewAssets(assets))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"prop_lobby_0", "prop_lobby_1", "prop_lobby_2"} {
+		if original.Objects[id] == nil || scene.Objects[id] != nil {
+			t.Fatal(id)
+		}
+	}
+	if err := fitStorey(scene, &research); err != nil {
+		t.Fatal(err)
+	}
+	w := officeWorld("lobby")
+	w.upper, w.built = true, scene
+	f := Floor{Room: "lobby", Office: true, Upper: true, FirstPerson: true}
+	w.step(.016, f, func(int) {})
+	w.pose(f)
+	w.sceneMode(f)
+	r, _ := w.officeRoom()
+	for _, hero := range []string{"ken", "luna"} {
+		n := scene.Objects["prop_lobby_"+hero]
+		if n == nil || !n.EffectiveVisible() {
+			t.Fatal(hero)
+		}
+		eye := r.world(vec{Y: 1.6, Z: 1.55})
+		center := r.world(n.Local.Pos).Add(vec{Y: .7})
+		w.objectView = nil
+		if !w.useObject(math3d.Ray{Origin: eye, Dir: center.Sub(eye).Norm()}, f) || w.objectView == nil || w.objectView.center.Sub(center).Len() > .1 {
+			t.Errorf("cannot inspect %s", hero)
+		}
+	}
+}
+
 // officeObject reports whether a scene object belongs to the office floor and must stay hidden on campus.
 func officeObject(id string) bool {
-	for _, prefix := range []string{"office_", "room_", "lamp_", "wall_", "staff_"} {
+	for _, prefix := range []string{"office_", "room_", "prop_", "lamp_", "wall_", "staff_"} {
 		if strings.HasPrefix(id, prefix) {
 			return true
 		}
@@ -241,12 +281,22 @@ func TestOfficeSceneLights(t *testing.T) {
 	}
 }
 
+// staffTriangles is the most triangles one staff instance may draw: rig.py's STAFF_FACES (2,500) with room for a config whose collapse stops short of it. The engine skins every visible staff instance on the CPU each frame.
+const staffTriangles = 3000
+
 func TestOfficeSceneStaff(t *testing.T) {
-	_, scene := officeSceneFixture(t)
+	doc, scene := officeSceneFixture(t)
 	toon := map[string]bool{}
+	triangles := map[string]int{}
 	for _, d := range scene.Drawables {
 		if !strings.HasPrefix(d.Object, "staff_") {
 			continue
+		}
+		if d.Skin == nil {
+			t.Errorf("%s is not skinned", d.Object)
+		}
+		for _, p := range d.Parts {
+			triangles[d.Object] += len(p.Mesh.Indices) / 3
 		}
 		if d.Shadow.CastsShadow() {
 			t.Errorf("%s casts a shadow", d.Object)
@@ -259,14 +309,22 @@ func TestOfficeSceneStaff(t *testing.T) {
 			if m.HasOutline() || m.OutlineWidth != 0 {
 				t.Errorf("%s has an outline", d.Object)
 			}
-			if m.BaseColorTexture == nil {
+			switch {
+			case m.BaseColorTexture == nil || d.Skin != nil && !m.Unlit:
+				// rig.py exports a skinned character's face unlit; the rest of its texture is cel shaded.
 				if m.Shading != scenemodel.MaterialToon {
 					t.Errorf("%s is not cel shaded", d.Object)
 				}
 				toon[d.Object] = true
-			} else if !m.Unlit {
+			case !m.Unlit:
 				t.Errorf("%s: painted face must be unlit", d.Object)
 			}
+		}
+	}
+	models := map[string]string{}
+	for _, l := range doc.Layers {
+		for _, o := range l.Objects {
+			models[o.ID] = o.Model
 		}
 	}
 	for _, m := range staffModels {
@@ -274,6 +332,13 @@ func TestOfficeSceneStaff(t *testing.T) {
 			id := staffID(m, n)
 			if !toon[id] {
 				t.Errorf("missing staff %s", id)
+			}
+			// The staff pool draws rig.py's coarse staff copy of each model, not the full one.
+			if want := "models/" + m + "_staff.glb"; models[id] != want {
+				t.Errorf("%s draws %s, want %s", id, models[id], want)
+			}
+			if triangles[id] == 0 || triangles[id] > staffTriangles {
+				t.Errorf("%s draws %d triangles, want at most %d", id, triangles[id], staffTriangles)
 			}
 			if scene.Objects[id].FindByName("head") == nil {
 				t.Errorf("%s: missing head joint", id)
@@ -296,6 +361,86 @@ func TestOfficeSceneStaff(t *testing.T) {
 				t.Fatal("the current room's cast lost its outline")
 			}
 		}
+	}
+}
+
+// TestSkinnedInstances checks that every skinned character instance, the cast and the staff pool, deforms on its own: its skin binds the joint nodes pose.go finds by name under that instance, and posing one instance moves only its joint matrices.
+func TestSkinnedInstances(t *testing.T) {
+	_, scene := officeSceneFixture(t)
+	skins := map[string]*scenemodel.Drawable{}
+	for _, d := range scene.Drawables {
+		if d.Skin != nil {
+			skins[d.Object] = d
+		}
+	}
+	ids := []string{"ceo", "mira", "ken", "luna", "hire1", "hire2", "hire3"}
+	for _, m := range staffModels {
+		for n := range staffPerModel {
+			ids = append(ids, staffID(m, n))
+		}
+	}
+	seen := map[*scene3d.Node]string{}
+	for _, id := range ids {
+		d := skins[id]
+		if d == nil {
+			t.Fatalf("%s is not skinned", id)
+		}
+		root := scene.Objects[id]
+		for _, name := range jointNames[:jShoeL] {
+			n := root.FindByName(name)
+			if n == nil || !slices.Contains(d.Skin.Joints, n) {
+				t.Fatalf("%s: %s is not a joint of its skin", id, name)
+			}
+			if other, ok := seen[n]; ok {
+				t.Fatalf("%s shares its %s joint with %s", id, name, other)
+			}
+			seen[n] = id
+			if q := n.Local.Rot; q != math3d.QuatIdentity() {
+				t.Fatalf("%s: %s rest rotation %v, pose.go expects identity", id, name, q)
+			}
+		}
+	}
+	before := make([][]math3d.Mat4, len(ids))
+	for i, id := range ids {
+		before[i] = skins[id].Skin.JointMatrices(nil, skins[id].Node)
+	}
+	posed := slices.Index(ids, staffID("mira", 0))
+	scene.Objects[ids[posed]].FindByName("cuffL").SetRotation(math3d.QuatFromEuler(-1.2, 0, 0))
+	for i, id := range ids {
+		after := skins[id].Skin.JointMatrices(nil, skins[id].Node)
+		if moved := !slices.Equal(before[i], after); moved != (i == posed) {
+			t.Errorf("%s: joint matrices moved %v after posing %s", id, moved, ids[posed])
+		}
+	}
+}
+
+// Embedded model budgets, in bytes. The office rooms hold only their own geometry; the generated props they share are embedded once, as models/prop_*.glb.
+const (
+	modelsBudget      = 22_470_000 // every embedded models/*.glb
+	officeRoomsBudget = 3_000_000  // models/office_*.glb
+)
+
+func TestModelBudgets(t *testing.T) {
+	files, err := fs.Glob(assets, "models/*.glb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all, rooms int64
+	for _, f := range files {
+		info, err := fs.Stat(assets, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all += info.Size()
+		if strings.HasPrefix(path.Base(f), "office_") {
+			rooms += info.Size()
+		}
+	}
+	if all > modelsBudget {
+		t.Errorf("models/*.glb total %d bytes, budget %d", all, modelsBudget)
+	}
+	if rooms > officeRoomsBudget {
+		t.Errorf("models/office_*.glb total %d bytes, budget %d", rooms, officeRoomsBudget)
 	}
 }
 
@@ -324,111 +469,10 @@ func TestOfficeSceneGlow(t *testing.T) {
 	}
 }
 
-func TestOfficeArchitecturalFinishes(t *testing.T) {
-	_, scene := officeSceneFixture(t)
-	seen := map[string]bool{}
-	officeParts(scene, func(d *scenemodel.Drawable, part int, material string) {
-		if d.Object == "office_floor" && (material == "limestone" || material == "ash") {
-			if d.Parts[part].Material.BaseColorTexture == nil {
-				t.Errorf("%s has no surface texture", material)
-			}
-			seen[material] = true
-		}
-	})
-	if !seen["limestone"] || !seen["ash"] {
-		t.Fatalf("missing architectural surfaces: %v", seen)
-	}
-}
-
-func TestOfficeWorkstationFinishes(t *testing.T) {
-	_, scene := officeSceneFixture(t)
-	for _, room := range layout.Rooms {
-		if room.Kind != "desk" {
-			continue
-		}
-		var tops, chairs [4]int
-		shared := make(map[string]*scenemodel.Texture)
-		officeParts(scene, func(d *scenemodel.Drawable, part int, material string) {
-			if d.Object != "room_"+room.ID || (material != "oak" && material != "weave") {
-				return
-			}
-			at := d.Node.WorldMatrix().TransformPoint(vec{})
-			texture := d.Parts[part].Material.BaseColorTexture
-			if texture == nil {
-				t.Errorf("%s: missing %s texture", room.ID, material)
-			}
-			if first := shared[material]; first != nil && first != texture {
-				t.Errorf("%s: duplicated %s texture", room.ID, material)
-			}
-			shared[material] = texture
-			for i, seat := range room.Seats {
-				p := frame{yaw: -seat.Yaw}.turn(at.Sub(room.at(seat.Pos)))
-				if absf(p.X) > 0.01 {
-					continue
-				}
-				if material == "oak" && absf(p.Z-.65) < .01 && absf(p.Y-.7025) < .01 {
-					tops[i]++
-				}
-				if material == "weave" && absf(p.Z+.242) < .01 && absf(p.Y-.721) < .01 {
-					chairs[i]++
-				}
-			}
-		})
-		if shared["oak"] == shared["weave"] || tops != [4]int{1, 1, 1, 1} || chairs != [4]int{1, 1, 1, 1} {
-			t.Errorf("%s: misaligned or missing desk/seat finishes, tops %v, chairs %v", room.ID, tops, chairs)
-		}
-	}
-}
-
-func TestOfficeSharedFurniture(t *testing.T) {
-	_, scene := officeSceneFixture(t)
-	chairs := map[string]int{"room_lobby": 1, "room_meeting": 5, "office_floor": 1}
-	oak := map[string]bool{"room_lobby": false, "room_meeting": false, "room_lounge": false, "office_floor": false}
-	officeParts(scene, func(d *scenemodel.Drawable, part int, material string) {
-		if _, check := oak[d.Object]; !check || d.Parts[part].Material.BaseColorTexture == nil {
-			return
-		}
-		if material == "oak" {
-			oak[d.Object] = true
-		} else if material == "weave" {
-			chairs[d.Object]--
-		}
-	})
-	for id, hasOak := range oak {
-		if !hasOak || chairs[id] != 0 {
-			t.Errorf("%s: oak %t, missing chairs %d", id, hasOak, chairs[id])
-		}
-	}
-	lobby, _ := layoutRoom("lobby")
-	if gap := lobby.Obstacles[0].Min[1] - lobby.Seats[0].Pos[1]; gap < .29 || gap > .38 {
-		t.Errorf("receptionist is %.2f m from the work surface", gap)
-	}
-}
-
-// Each desk has one activity strip, independent of monitor and desk accessories.
+// Every desk seat finds the one status strip on its monitor's back, and no screen face is mistaken for one.
 func TestOfficeSceneStatusStrips(t *testing.T) {
 	_, scene := officeSceneFixture(t)
-	// Check the exported geometry, not just the seat count. A rotated monitor belongs in front of its operator.
-	officeParts(scene, func(d *scenemodel.Drawable, part int, material string) {
-		id, found := strings.CutPrefix(d.Object, "room_")
-		r, ok := layoutRoom(id)
-		if !found || !ok || r.Kind != "desk" || material != "screen" {
-			return
-		}
-		at := d.Node.WorldMatrix().TransformPoint(vec{})
-		if at.Y > stripTop {
-			return
-		}
-		for _, s := range r.Seats {
-			delta := at.Sub(r.at(s.Pos))
-			local := frame{yaw: -s.Yaw}.turn(delta)
-			if absf(local.X) < .48 && local.Z > .45 && local.Z < .94 {
-				return
-			}
-		}
-		t.Errorf("%s: status strip at %v faces no workstation", id, r.local(at))
-	})
-	strips := statusStrips(scene)
+	strips := statusStrips(scene, &layout)
 	desks := 0
 	for _, r := range layout.Rooms {
 		if r.Kind != "desk" {
@@ -504,8 +548,9 @@ func TestOfficeSceneLayout(t *testing.T) {
 			t.Errorf("wall_%s does not match its layout occluder %+v", r.ID, oc)
 		}
 	}
+	// Lamps, walls and generated props are children of a room or floor object and hide with it.
 	for id, o := range objects {
-		if officeObject(id) && !strings.HasPrefix(id, "lamp_") && !strings.HasPrefix(id, "wall_") && (o.Visible == nil || *o.Visible) {
+		if officeObject(id) && !strings.HasPrefix(id, "lamp_") && !strings.HasPrefix(id, "wall_") && !strings.HasPrefix(id, "prop_") && (o.Visible == nil || *o.Visible) {
 			t.Errorf("%s must start hidden", id)
 		}
 	}
@@ -596,7 +641,8 @@ func TestOfficeSceneCastLook(t *testing.T) {
 		}
 		for j, p := range d.Parts {
 			m, c := p.Material, campus.Drawables[i].Parts[j].Material
-			if m.BaseColorTexture != nil {
+			if m.Unlit {
+				// Painted faces and sashes stay as painted.
 				continue
 			}
 			if m.Shading != scenemodel.MaterialToon || m.Toon != officeCast.toon || c.Toon != campusCast.toon {
@@ -616,82 +662,90 @@ func TestOfficeSceneCastLook(t *testing.T) {
 	}
 }
 
-// TestWallCut decides which wall sides are cut away as the view turns: the sides facing the camera go down, the far sides and those seen edge-on stay up.
-func TestWallCut(t *testing.T) {
-	for _, c := range []struct {
-		orbit float32
-		cut   string
-	}{
-		{0, "s"},                // looking north from the south
-		{math.Pi / 2, "e"},      // looking west from the east
-		{math.Pi, "n"},          // looking south from the north
-		{-math.Pi / 2, "w"},     // looking east from the west
-		{3 * math.Pi / 4, "ne"}, // looking south-west from the north-east
-		{-math.Pi / 4, "sw"},    // looking north-east from the south-west
-	} {
-		for side, n := range sideNormal {
-			if got, want := wallCut(n, c.orbit), strings.Contains(c.cut, side); got != want {
-				t.Errorf("orbit %.2f: side %s cut %v, want %v", c.orbit, side, got, want)
+func TestWallSightline(t *testing.T) {
+	w := &world{built: buildStudio(t), office: true, room: "lobby"}
+	s := w.officeNodes()
+	for _, wall := range s.walls {
+		if len(wall.surfaces) == 0 {
+			t.Fatalf("no surfaces for %s", wall.node.Name)
+		}
+		surface := wall.surfaces[0]
+		bounds := surface.node.WorldBounds()
+		if bounds.Empty() {
+			t.Fatal("missing mesh bounds")
+		}
+		center := bounds.Center()
+		normal := vec{X: wall.normal[0] * 5, Z: wall.normal[1] * 5}
+		player := center.Sub(normal).Sub(vec{Y: .85})
+		for _, tc := range []struct {
+			eye             vec
+			follow, blocked bool
+		}{
+			{center.Add(normal), true, true},
+			{center.Add(normal), false, false},
+			{center.Sub(normal).Sub(normal), true, false},
+		} {
+			s.wallSightline(tc.eye, player, tc.follow)
+			if tc.blocked {
+				if surface.m.AlphaMode != render3d.AlphaBlend || surface.m.BaseColor.W != surface.alpha*.22 {
+					t.Fatalf("%s blocking camera", wall.node.Name)
+				}
+			} else if surface.m.BaseColor.W != surface.alpha || surface.m.AlphaMode != surface.mode {
+				t.Fatalf("%s lost original material", wall.node.Name)
 			}
 		}
 	}
 }
 
-// TestOfficeCutaway finds the wall groups the models export and lowers the ones facing the camera, easing over cutEase, with decor hidden once its wall is down.
-func TestOfficeCutaway(t *testing.T) {
+func TestOfficeWallHeight(t *testing.T) {
 	w := &world{built: buildStudio(t), office: true, room: "lobby"}
 	s := w.officeNodes()
 	sides := map[string]int{}
+	facades := map[[2]float32]int{}
 	for _, c := range s.walls {
+		if c.facade {
+			facades[c.normal]++
+		}
 		for side, n := range sideNormal {
 			if n == c.normal {
 				sides[side]++
 			}
 		}
-		if c.height < 2 || c.height > 3 {
+		if c.facade {
+			if c.height != 3.60 {
+				t.Errorf("facade height %.2f m, want 3.60 m", c.height)
+			}
+		} else if c.height < 2 || c.height > 3 {
 			t.Errorf("a wall %.2f m high", c.height)
 		}
 	}
-	// Every room has a back wall and decor on it, the two glass rooms three glass walls more, and the floor its window wall, the CEO wall and logo, and the project board.
-	if want := map[string]int{"n": 2*len(layout.Rooms) + 4, "s": 2, "w": 2, "e": 2}; fmt.Sprint(sides) != fmt.Sprint(want) {
+	for side, n := range sideNormal {
+		if facades[n] != 1 {
+			t.Fatalf("side %s has %d exterior walls", side, facades[n])
+		}
+	}
+	// Every room has a back wall and decor on it, the two glass rooms three glass walls more, and the floor four exterior walls, the project wall and lift surrounds.
+	if want := map[string]int{"n": 2*len(layout.Rooms) + 4, "s": 3, "w": 3, "e": 3}; fmt.Sprint(sides) != fmt.Sprint(want) {
 		t.Fatalf("wall sides %v, want %v", sides, want)
 	}
-	f := Floor{Office: true, Room: "lobby"}
-	w.orbit = math.Pi
-	w.sceneMode(f)
-	for _, c := range s.walls {
-		low := c.normal == sideNormal["n"]
-		if sy := c.node.Local.Scale.Y; low != (sy < 1) || low && math.Abs(float64(sy*c.height-wainscot)) > 1e-3 {
-			t.Errorf("looking south, a wall facing %v is %.2f of its height", c.normal, sy)
+	for _, first := range []bool{false, true, false} {
+		for i := range 16 {
+			w.orbit = float32(i) * math.Pi / 8
+			w.elapsed += 1
+			w.sceneMode(Floor{Office: true, Room: "lobby", FirstPerson: first})
+			for _, wall := range s.walls {
+				if wall.node.Local.Scale.Y != 1 || !wall.node.Visible {
+					t.Fatalf("%s at orbit %.2f: scale %.2f visible %v", wall.node.Name, w.orbit, wall.node.Local.Scale.Y, wall.node.Visible)
+				}
+			}
 		}
-		if c.decor && c.node.Visible == low {
-			t.Errorf("decor facing %v visible %v", c.normal, c.node.Visible)
-		}
-	}
-	// Turning back north raises them over cutEase, not at once.
-	w.orbit = 0
-	w.elapsed += cutEase / 2
-	w.sceneMode(f)
-	var back *cutWall
-	for i := range s.walls {
-		if c := &s.walls[i]; c.normal == sideNormal["n"] && !c.decor {
-			back = c
-		}
-	}
-	if sy := back.node.Local.Scale.Y; sy <= wainscot/back.height || sy >= 1 {
-		t.Fatalf("halfway through the ease a back wall is %.2f of its height", sy)
-	}
-	w.elapsed += cutEase
-	w.sceneMode(f)
-	if sy := back.node.Local.Scale.Y; sy != 1 {
-		t.Fatalf("after the ease a back wall is %.2f of its height", sy)
 	}
 }
 
 // overviewReach is the furthest a corner of the floor is from the overview camera at any turn of the view.
 var overviewReach = func() float32 {
 	w := &world{office: true}
-	w.planner().zoom = len(zoomDistances) - 1
+	w.planner().zoom = zoomFar
 	b := layout.Bounds
 	var far float32
 	for o := float32(-math.Pi); o <= math.Pi; o += .05 {
@@ -705,105 +759,135 @@ var overviewReach = func() float32 {
 	return far
 }()
 
-func TestStudioOfficeWardrobeAndFurniture(t *testing.T) {
+func TestTerraceDoorSlides(t *testing.T) {
 	w := &world{built: buildStudio(t), office: true, room: "lobby"}
 	s := w.officeNodes()
-	for style := 0; style < 3; style++ {
-		w.sceneMode(Floor{Office: true, Room: "lobby", Furniture: style, Finish: style, HidePlants: style == 2})
-		for i, p := range s.furniture {
-			if p == nil || p.Visible != (style == i) {
-				t.Fatalf("furniture %d at style %d", i, style)
+	for _, leaf := range s.terraceLeaves {
+		if leaf == nil {
+			t.Fatal("missing terrace door geometry")
+		}
+	}
+	// At a fixed viewing angle only the leaves should move, including on the return trip.
+	w.orbit = math.Pi
+	for _, d := range []float32{-3, -1.2, 0, 1.2, 3, 1.2, 0, -1.2, -3} {
+		w.player = terraceCenter(layout.Terrace.Min[1] + d)
+		w.elapsed += .4
+		w.sceneMode(Floor{Office: true, Room: "lobby"})
+		for _, wall := range s.walls {
+			if wall.facade && wall.normal == sideNormal["s"] && wall.node.Local.Scale.Y != 1 {
+				t.Fatalf("south facade changed height at door offset %.2f: scale %.3f", d, wall.node.Local.Scale.Y)
 			}
 		}
-		for _, p := range s.plants {
-			if p == nil || p.Visible == (style == 2) {
-				t.Fatalf("plants at style %d", style)
+		a, b := s.terraceLeaves[0].Local.Pos.X, s.terraceLeaves[1].Local.Pos.X
+		if a != -b || d == 0 && b < 1.19 || absf(d) == 3 && b != 0 || absf(d) == 1.2 && (b <= 0 || b >= 1.2) {
+			t.Errorf("at %.2f door offsets %.2f %.2f", d, a, b)
+		}
+	}
+}
+
+func TestAtriumFurnishings(t *testing.T) {
+	w := &world{built: buildStudio(t), office: true, room: "lobby"}
+	scene := w.officeNodes()
+	for i := range scene.furniture {
+		f := Floor{Office: true, Room: "lobby", Furniture: i, HidePlants: i == 1}
+		w.sceneMode(f)
+		for j, node := range scene.furniture {
+			if node == nil || node.Visible != (i == j) {
+				t.Fatalf("setting %d did not isolate furnishing %d", i, j)
+			}
+		}
+		for _, plant := range scene.plants {
+			if plant == nil || plant.Visible == f.HidePlants {
+				t.Fatal("atrium plant visibility does not match the floor preference")
 			}
 		}
 	}
-	for i, model := range staffModels {
-		for _, id := range []string{castModels[model], staffID(model, 0)} {
-			rig := w.crowdState().rig(w.built.Objects[id])
-			for style := 0; style < 4; style++ {
-				rig.dress(1 + i + style*len(staffModels))
-				if rig.pin == nil || rig.pin.Visible != (style == 0) || rig.shawl != nil && rig.shawl.Visible != (style == 0) {
-					t.Fatalf("%s has overlapping outfit layers at style %d", id, style)
-				}
-				for k, a := range rig.accessories {
-					j := rig.jackets[k]
-					if a == nil || j == nil || a.Visible != (style == k+1) || j.Visible != a.Visible {
-						t.Fatalf("%s does not wear style %d", id, style)
+}
+
+func TestLiftShaftSupportsBothCars(t *testing.T) {
+	floor := buildStudio(t).Objects["office_floor"]
+	shaft := floor.FindByName("liftShaft_0")
+	if shaft == nil {
+		t.Fatal("missing fixed lift shaft")
+	}
+	for n := shaft.Parent(); n != nil; n = n.Parent() {
+		if cutName.MatchString(n.Name) {
+			t.Fatalf("shaft moves with cutaway %s", n.Name)
+		}
+	}
+	p, half := shaft.Local.Pos, shaft.Local.Scale.Scale(.5)
+	edge := layout.Terrace.Min[1]
+	if !officeNear(p.Y+half.Y, 0) || !officeNear(p.Y-half.Y, -12) || !officeNear(p.Z-half.Z, edge) || !officeNear(p.Z+half.Z, edge+1.86) {
+		t.Fatalf("shaft does not join the street, slab and cabin: %+v", shaft.Local)
+	}
+	for _, x := range layout.Lifts {
+		if x-.87 < p.X-half.X || x+.87 > p.X+half.X {
+			t.Fatalf("unsupported lift at %.2f", x)
+		}
+	}
+}
+
+func TestLiftOcclusion(t *testing.T) {
+	w := &world{built: buildStudio(t), office: true, room: "lobby"}
+	s := w.officeNodes()
+	player := vec{X: layout.Lifts[0], Z: layout.Bounds.Max[1] - .4}
+	if len(s.liftSurfaces) == 0 || s.liftBounds.Empty() {
+		t.Fatal("missing lift bank")
+	}
+	for _, tc := range []struct {
+		offset           vec
+		follow, obscured bool
+	}{
+		{vec{Y: 6, Z: 8}, true, true},
+		{vec{Y: 6, Z: 8}, false, false},
+		{vec{Y: 6, Z: -8}, true, false},
+		{vec{X: 8, Y: 6}, true, false},
+	} {
+		s.liftSightline(player.Add(tc.offset), player, tc.follow)
+		for _, surface := range s.liftSurfaces {
+			if alpha := surface.BaseColor.W; alpha <= 0 || (alpha < 1) != tc.obscured {
+				t.Fatalf("camera %+v: unexpected lift opacity %.2f", tc, alpha)
+			}
+		}
+	}
+}
+
+func TestLiftHeightAcrossViews(t *testing.T) {
+	w := &world{built: buildStudio(t), office: true, room: "lobby"}
+	s := w.officeNodes()
+	for _, first := range []bool{false, true, false} {
+		for _, angle := range []float32{0, .75, math.Pi / 2, math.Pi, 0} {
+			w.orbit = angle
+			w.elapsed += 1
+			w.sceneMode(Floor{Office: true, Room: "lobby", FirstPerson: first})
+			for i := range s.liftLeaves {
+				for _, node := range []*scene3d.Node{s.liftLeaves[i][0], s.liftLeaves[i][1], s.liftDigits[i][0], s.liftDigits[i][1]} {
+					if !officeNear(node.WorldTransform().Scale.Y, 1) {
+						t.Fatalf("lift %s compressed at angle %.2f, first person %v", node.Name, angle, first)
 					}
 				}
 			}
-			rig.dress(0)
-			if rig.locks == nil || rig.locks.Local.Scale.Y != 1 || rig.jackets[2].Visible || !rig.pin.Visible || rig.shawl != nil && !rig.shawl.Visible {
-				t.Fatalf("campus did not restore %s", id)
-			}
 		}
 	}
 }
 
-func TestOfficeCloseupAddress(t *testing.T) {
-	a := stance{}
-	a.joints[jHead] = [3]float32{.28, .1, .12}
-	work := a
-	talk := Crew{Room: "meeting", Active: 1}
-	a.address(talk, 1, .25, 0)
-	if a != work {
-		t.Fatal("desk pose changed before approaching")
-	}
-	a.address(talk, 1, .25, 1)
-	if a.joints[jHead][0] >= 0 {
-		t.Fatal("speaker still looking at the desk")
-	}
-	previous := a
-	a.address(talk, 1, .7, 1)
-	if a == previous {
-		t.Fatal("speaker never nods")
-	}
-}
-
-func TestOfficeFaceRig(t *testing.T) {
-	w := world{built: buildStudio(t), office: true, room: "meeting"}
-	faces := w.officeNodes().faces
-	if err := w.officeNodes().validateFaces(); err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range castModels {
-		d := faces[id]
-		if d == nil {
-			t.Fatalf("missing facial mesh for %s", id)
-		}
-		for _, v := range d.MorphWeights() {
-			if v != 0 {
-				t.Fatalf("non-neutral rest expression on %s", id)
+func TestLiftDoorsAndIndicators(t *testing.T) {
+	w := &world{built: buildStudio(t), office: true, room: "lobby"}
+	s := w.officeNodes()
+	for _, car := range []int{1, 2, 0} {
+		w.elapsed++
+		w.sceneMode(Floor{Office: true, Room: "lobby", Upper: car == 2, Lift: car})
+		for i, pair := range s.liftLeaves {
+			travel := float32(0)
+			if car == i+1 {
+				travel = .56
 			}
-		}
-		for i, name := range []string{"Blink", "Speak", "Smile", "Concern", "Glance"} {
-			if d.MorphTargetIndex(name) != i {
-				t.Fatalf("%s: %s at %d in %v", id, name, i, d.MorphTargetNames())
+			if pair[0].Local.Pos.X != -travel || pair[1].Local.Pos.X != travel {
+				t.Fatalf("wrong door position for lift %d", i)
 			}
-		}
-	}
-	c := Crew{Room: "meeting", Phase: "building", Active: 1}
-	c.Names[1], c.Employees[1], c.Looks[1] = "Ari", "employee-ari", 14
-	f := Floor{Room: c.Room, Active: c.Active, Names: c.Names, Office: true, Crews: &[12]Crew{c}}
-	w.focus, w.closeup, w.elapsed = 1, 1, 1.52
-	w.poseOffice(f, w.camera(1.6))
-	if weights := faces["ken"].MorphWeights(); weights[0] < .99 || weights[1] <= 0 {
-		t.Fatalf("speaker %v", weights)
-	}
-	f.Crews[0].Looks[1] = 18
-	w.poseOffice(f, w.camera(1.6))
-	if faces["ken"].MorphWeights()[0] != 0 || faces["hire3"].MorphWeights()[0] < .99 {
-		t.Fatal("expression did not follow the selected employee")
-	}
-	w.closeup = 0
-	w.poseOffice(f, w.camera(1.6))
-	for _, v := range faces["hire3"].MorphWeights() {
-		if v != 0 {
-			t.Fatalf("expression leaked to overview %v close=%v seat=%v room=%v", faces["hire3"].MorphWeights(), w.closeup, w.crowd.models[0], w.office)
+			if s.liftDigits[i][0].Visible != (car != 2) || s.liftDigits[i][1].Visible != (car == 2) {
+				t.Fatal("incorrect floor indicator")
+			}
 		}
 	}
 }

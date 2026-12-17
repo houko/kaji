@@ -37,6 +37,8 @@ func (d *Daemon) newBotsService() *bots.Service {
 			return "http://127.0.0.1:6767"
 		},
 		CreateWorkspace: ops.CreateWorkspace,
+		WorkspaceEnv:    func(id, cwd string) map[string]string { return d.workspaceProcessEnv(id, cwd) },
+		RedactOutput:    func(id, text string) string { return d.secretRedactor(id).Redact(text) },
 		CreateSchedule:  ops.CreateSchedule,
 		OnBotChanged: func(ev protocol.BotChangedEvent) {
 			d.broadcastSessionEvent(protocol.MsgBotChangedEvent, ev)
@@ -162,6 +164,15 @@ func (d *Daemon) handleBotsRPC(ctx context.Context, client *wsClient, sm protoco
 				return nil, err
 			}
 			return d.bots.Employ(req)
+		}
+	case protocol.MsgStudioControlReq:
+		respType = protocol.MsgStudioControlResp
+		run = func() (any, error) {
+			var req protocol.StudioControl
+			if err := decode(&req); err != nil {
+				return nil, err
+			}
+			return d.bots.StudioControl(req)
 		}
 	case protocol.MsgStudioOrderReq:
 		respType = protocol.MsgStudioOrderResp

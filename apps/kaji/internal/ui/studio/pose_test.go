@@ -13,7 +13,9 @@ import (
 	"github.com/nsgo-dev/game/pkg/scenemodel"
 )
 
-func buildStudio(t *testing.T) *scenemodel.Built {
+func buildStudio(t *testing.T) *scenemodel.Built        { t.Helper(); return buildCast(t, false) }
+func buildUniformStudio(t *testing.T) *scenemodel.Built { t.Helper(); return buildCast(t, true) }
+func buildCast(t *testing.T, uniforms bool) *scenemodel.Built {
 	t.Helper()
 	data, err := assets.ReadFile("office.scene.yaml")
 	if err != nil {
@@ -22,6 +24,9 @@ func buildStudio(t *testing.T) *scenemodel.Built {
 	doc, err := sceneformat.Parse(data)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if uniforms {
+		applyUniforms(doc)
 	}
 	scene, err := scenemodel.Build(doc, scene3d.NewScene().Root(), scenemodel.NewAssets(assets))
 	if err != nil {
@@ -89,7 +94,8 @@ func TestCrewModels(t *testing.T) {
 func TestAllocateStaff(t *testing.T) {
 	crews := fullCrews()
 	crews[slices.Index(officeRooms, "lounge")].NeedsYou = true
-	player := vec{X: 5.3, Z: -8.6} // in engineering, across the atrium from the lounge
+	engineering, _ := layoutRoom("engineering")
+	player := engineering.at(engineering.Inside)
 	slots := allocateStaff(crews[:], "engineering", [4]bool{true, true, true, true}, player, staffLimit)
 	if len(slots) > staffLimit || len(slots) == 0 {
 		t.Fatalf("%d slots for a limit of %d", len(slots), staffLimit)
@@ -111,7 +117,7 @@ func TestAllocateStaff(t *testing.T) {
 	if crews[slots[0].crew].Room != "lounge" {
 		t.Fatalf("a room that needs the CEO comes first, not %s", crews[slots[0].crew].Room)
 	}
-	// Every zoom step, the 41 m overview included, draws everyone on a full floor outside the current room: ten rooms of four plus the receptionist.
+	// Every zoom level, including the full overview, draws everyone on a full floor outside the current room: ten rooms of four plus the receptionist.
 	if staffLimit > len(staffModels)*staffPerModel {
 		t.Fatal("the staff limit exceeds the pool")
 	}
@@ -173,7 +179,7 @@ func TestOfficeTravelCadence(t *testing.T) {
 }
 
 func TestStepContact(t *testing.T) {
-	scene := buildStudio(t)
+	scene := buildUniformStudio(t)
 	c := &crowd{rigs: map[*scene3d.Node]*rig{}}
 	for _, id := range []string{"ceo", "mira", "ken", "luna", "hire1", "hire2", "hire3"} {
 		g := c.rig(scene.Objects[id])
@@ -202,8 +208,8 @@ func TestStepContact(t *testing.T) {
 	}
 }
 
-func TestSeatedPose(t *testing.T) {
-	scene := buildStudio(t)
+func TestUniformSeatedPose(t *testing.T) {
+	scene := buildUniformStudio(t)
 	c := &crowd{rigs: map[*scene3d.Node]*rig{}}
 	for _, m := range staffModels {
 		g := c.rig(scene.Objects[castModels[m]])
@@ -212,7 +218,7 @@ func TestSeatedPose(t *testing.T) {
 				t.Fatalf("%s: missing %s", m, jointNames[j])
 			}
 		}
-		g.apply(seated(m, 0, 1))
+		g.apply(seated(m, 0, 1, true))
 		hip := worldPoint(g.joints[jLegL], vec{}).Y
 		// The hip joint sits one thigh radius above the cushion. Soles must meet the floor on both sides.
 		if bottom := hip - .092; absf(bottom-.45) > .015 {
@@ -227,8 +233,8 @@ func TestSeatedPose(t *testing.T) {
 		// Typing: both hands over the desk (0.3 to 1.0 m in front of the seat) at desk height, tapping no more than 6 cm.
 		lo, hi := vec{X: 9, Y: 9, Z: 9}, vec{X: -9, Y: -9, Z: -9}
 		for k := range 120 {
-			st := seated(m, 0, 1)
-			typing(&st, m, float32(k)/120)
+			st := seated(m, 0, 1, true)
+			typing(&st, m, float32(k)/120, true)
 			g.apply(st)
 			for _, j := range []int{jCuffL, jCuffR} {
 				p := worldPoint(g.joints[j], handTip)
@@ -266,13 +272,13 @@ func TestOfficeContactAndExpression(t *testing.T) {
 }
 
 func TestOfficeMantleAndGreeting(t *testing.T) {
-	scene := buildStudio(t)
+	scene := buildUniformStudio(t)
 	c := &crowd{rigs: map[*scene3d.Node]*rig{}}
 	for i, model := range staffModels {
 		for _, id := range []string{castModels[model], staffID(model, 0)} {
 			g := c.rig(scene.Objects[id])
 			g.dress(1 + i)
-			seatedPose, standingPose := seated(model, 0, 0), upright(0, 0, leadLean, 1)
+			seatedPose, standingPose := seated(model, 0, 0, true), upright(0, 0, leadLean, 1)
 			mantle := g.joints[jMantle]
 			g.apply(standingPose)
 			original := mantle.Local.Scale
@@ -311,7 +317,7 @@ func TestOfficeReviewHand(t *testing.T) {
 		g := c.rig(scene.Objects[castModels[model]])
 		for k := range 30 {
 			now := float32(k) / 10
-			wave := e.stance(r, model, now, vec{})
+			wave := e.stance(r, model, now, vec{}, true)
 			st := wave
 			st.address(cr, 0, now, 0)
 			if st != wave {
@@ -338,7 +344,8 @@ func TestPoseOfficeTiers(t *testing.T) {
 	r, _ := layoutRoom("engineering")
 	w := &world{built: scene, office: true, room: "engineering", player: r.at(r.Inside)}
 	f := Floor{Office: true, Room: "engineering", Crews: &crews, Names: crews[eng].Names, Active: 2}
-	cam := scene3d.NewPerspectiveCamera(w.player.Add(vec{Y: 12, Z: 9}), .62, 1.6, .3, 120)
+	// The stage camera at the default zoom: poseOffice hides staff outside its view.
+	cam := w.camera(1.6)
 	w.poseOffice(f, cam)
 	models := crewModels(crews[eng])
 	for _, m := range staffModels {
@@ -378,6 +385,21 @@ func TestPoseOfficeTiers(t *testing.T) {
 	if visible == 0 || visible > staffLimit {
 		t.Fatalf("%d staff visible at the default zoom", visible)
 	}
+	// Closer in, the staff out of view are hidden, so the engine does not skin them.
+	w.planner().zoom = 9
+	w.poseOffice(f, w.camera(1.6))
+	close := 0
+	for _, m := range staffModels {
+		for n := range staffPerModel {
+			if scene.Objects[staffID(m, n)].Visible {
+				close++
+			}
+		}
+	}
+	if close >= visible {
+		t.Fatalf("%d staff visible at the closest zoom, %d at the default", close, visible)
+	}
+	w.planner().zoom = 18
 	// A dialogue isolates the speaker: one outlined seat, no staff.
 	w.closeup, w.focus = 1, 2
 	w.poseOffice(f, cam)
@@ -391,6 +413,64 @@ func TestPoseOfficeTiers(t *testing.T) {
 				t.Fatal("staff stay visible during a dialogue")
 			}
 		}
+	}
+}
+
+// TestPoseOfficeHalfRate checks that staff past staffHalfRate from the camera are reposed on alternate frames, half of them on each, while nearer ones are reposed every frame.
+func TestPoseOfficeHalfRate(t *testing.T) {
+	scene := buildStudio(t)
+	crews := fullCrews()
+	r, _ := layoutRoom("engineering")
+	w := &world{built: scene, office: true, room: "engineering", player: r.at(r.Inside), elapsed: 10}
+	f := Floor{Office: true, Room: "engineering", Crews: &crews, Names: crews[slices.Index(officeRooms, "engineering")].Names}
+	cam := w.camera(1.6)
+	heads := func() map[string]math3d.Quat {
+		out := map[string]math3d.Quat{}
+		for _, m := range staffModels {
+			for n := range staffPerModel {
+				if node := scene.Objects[staffID(m, n)]; node.Visible {
+					out[staffID(m, n)] = node.FindByName("head").Local.Rot
+				}
+			}
+		}
+		return out
+	}
+	w.poseOffice(f, cam)
+	before := heads()
+	far := map[string]bool{}
+	for id := range before {
+		far[id] = scene.Objects[id].Local.Pos.Sub(cam.Pos).Len() > staffHalfRate
+	}
+	frame := func() (moved map[string]bool) {
+		w.elapsed += 1. / 60
+		w.poseOffice(f, cam)
+		after := heads()
+		moved = map[string]bool{}
+		for id, q := range after {
+			moved[id] = q != before[id]
+		}
+		before = after
+		return moved
+	}
+	first, second := frame(), frame()
+	distant, skipped := 0, 0
+	for id, isFar := range far {
+		if !isFar {
+			if !first[id] || !second[id] {
+				t.Errorf("%s, nearer than %v m, skipped a frame", id, staffHalfRate)
+			}
+			continue
+		}
+		distant++
+		if first[id] == second[id] {
+			t.Errorf("%s moved %v then %v; a distant one is reposed every other frame", id, first[id], second[id])
+		}
+		if !first[id] {
+			skipped++
+		}
+	}
+	if distant < 4 || skipped == 0 || skipped == distant {
+		t.Fatalf("%d of %d distant staff skipped the first frame; want about half", skipped, distant)
 	}
 }
 
@@ -498,13 +578,13 @@ func TestTypingCue(t *testing.T) {
 	}
 	half := float32(.5 / typingGlance)
 	for _, m := range staffModels {
-		a, b := seated(m, 1, 2), seated(m, 1+half, 2)
+		a, b := seated(m, 1, 2, true), seated(m, 1+half, 2, true)
 		if a.joints[jHead][0] != b.joints[jHead][0] {
 			t.Fatalf("%s: an idle sitter nods", m)
 		}
 		t0 := float32(1.25 / typingGlance)
-		typing(&a, m, t0)
-		typing(&b, m, t0+half)
+		typing(&a, m, t0, true)
+		typing(&b, m, t0+half, true)
 		if d := a.joints[jHead][0] - b.joints[jHead][0]; d < 1.9*typingNod {
 			t.Errorf("%s: the typist's head moves %.2f rad between glances", m, d)
 		}
@@ -543,14 +623,14 @@ func TestLoungeBreaks(t *testing.T) {
 		if e.p < e.total() {
 			t.Fatalf("seat %d: still walking (%.2f of %.2f s) when the break window closes", n, e.p, e.total())
 		}
-		st := e.stance(r, "mira", tm, vec{X: 100})
+		st := e.stance(r, "mira", tm, vec{X: 100}, true)
 		if !st.standing || st.pos.Sub(r.at([2]float32{g[0], g[1]})).Len() > .05 || absf(wrap(st.yaw-g[2])) > 1e-3 {
 			t.Fatalf("seat %d: at the spot the sitter is at %v yaw %.2f standing %v", n, st.pos, st.yaw, st.standing)
 		}
 		for i := 0; i < 400 && e.p > 0; i++ {
 			e.advance(r, errandNone, .05)
 		}
-		home := e.stance(r, "mira", tm, vec{X: 100})
+		home := e.stance(r, "mira", tm, vec{X: 100}, true)
 		if e.p != 0 || home.standing || (vec{X: home.pos.X, Z: home.pos.Z}).Sub(r.at(r.Seats[n].Pos)).Len() > .3 {
 			t.Fatalf("seat %d: after the break the sitter is at %v standing %v, not back on the sofa", n, home.pos, home.standing)
 		}
@@ -591,17 +671,17 @@ func TestOfficeTransfer(t *testing.T) {
 	}
 	var w world
 	c := w.crowdState()
-	base := seated("ken", 0, 0)
+	base := seated("ken", 0, 0, true)
 	base.pos = base.pos.Add(product.at(product.Seats[0].Pos))
-	if got := c.transfer("person", from, "ken", base, 0, .05); got.pos != base.pos {
+	if got := c.transfer("person", from, "ken", base, 0, .05, true); got.pos != base.pos {
 		t.Fatal("a snapshot must not invent a commute")
 	}
-	target := seated("ken", 0, 0)
+	target := seated("ken", 0, 0, true)
 	target.pos = target.pos.Add(meeting.at(meeting.Seats[0].Pos))
 	var crossed bool
 	for i := 0; i < 600; i++ {
 		now := float32(i) / 30
-		got := c.transfer("person", to, "ken", target, now, 1.0/30)
+		got := c.transfer("person", to, "ken", target, now, 1.0/30, true)
 		if roomAt(got.pos) == "" && got.standing {
 			crossed = true
 		}
@@ -637,10 +717,92 @@ func TestReportDeskRoutes(t *testing.T) {
 			t.Errorf("%s skips doorway", r.ID)
 		}
 		e.p = e.total()
-		st := e.stance(r, "ken", 0, vec{X: 11})
+		st := e.stance(r, "ken", 0, vec{X: 11}, true)
 		people := roomPeople(r, c, c.Names)
 		if len(people) != 1 || !st.standing || absf(st.pos.X-people[0].pos.X) > .001 || absf(st.pos.Z-people[0].pos.Z) > .001 {
 			t.Errorf("%s: 3D and chart disagree on report desk", r.ID)
 		}
+	}
+}
+
+func TestSeatedPose(t *testing.T) {
+	scene := buildStudio(t)
+	c := &crowd{rigs: map[*scene3d.Node]*rig{}}
+	for _, m := range staffModels {
+		g := c.rig(scene.Objects[castModels[m]])
+		for j, n := range g.joints[:jShoeL] {
+			if n == nil {
+				t.Fatalf("%s: missing %s", m, jointNames[j])
+			}
+		}
+		g.apply(seated(m, 0, 1, false))
+		hip := worldPoint(g.joints[jLegL], vec{}).Y
+		if slender[m] {
+			// Perching: the bottom of the pelvis (12.8 cm under the hip pivot) sits on the 0.45 m seat instead of in it.
+			if bottom := hip - .128; bottom < .44 || bottom > .52 {
+				t.Errorf("%s perches with the pelvis at %.3f", m, bottom)
+			}
+		} else if hip < .42 || hip > .48 {
+			t.Errorf("%s sits with the hips at %.3f", m, hip)
+		}
+		// Typing: both hands over the desk (0.3 to 1.0 m in front of the seat) at desk height, tapping no more than 6 cm.
+		lo, hi := vec{X: 9, Y: 9, Z: 9}, vec{X: -9, Y: -9, Z: -9}
+		for k := range 120 {
+			st := seated(m, 0, 1, false)
+			typing(&st, m, float32(k)/120, false)
+			g.apply(st)
+			for _, j := range []int{jCuffL, jCuffR} {
+				p := worldPoint(g.joints[j], handTip)
+				if p.Y < .70 || p.Y > .80 || p.Z < .3 || p.Z > 1 {
+					t.Fatalf("%s: typing hand at %v", m, p)
+				}
+				if j == jCuffL {
+					lo = vec{X: min(lo.X, p.X), Y: min(lo.Y, p.Y), Z: min(lo.Z, p.Z)}
+					hi = vec{X: max(hi.X, p.X), Y: max(hi.Y, p.Y), Z: max(hi.Z, p.Z)}
+				}
+			}
+		}
+		if d := hi.Sub(lo).Len(); d > .06 || d < .005 {
+			t.Errorf("%s: keystrokes move the hand %.3f m", m, d)
+		}
+	}
+}
+
+func BenchmarkOfficeUpdate(b *testing.B) {
+	for level := 0; level < 5; level++ {
+		b.Run(fmt.Sprintf("%dF", level+1), func(b *testing.B) {
+			crews := fullCrews()
+			var names [4]string
+			for i := range crews {
+				c := &crews[i]
+				c.Employees = c.Keys
+				c.Phase = "building"
+				c.Working = [4]bool{true, true, true, true}
+				if c.Room == "product" {
+					names = c.Names
+				}
+			}
+			f := Floor{Office: true, Room: "product", Names: names, Crews: &crews, Level: level, Upper: level > 0}
+			w := officeWorld(f.Room)
+			built, err := prepareLevel(true, staffCapacity{}.grow(f), false, building(level, f.Upper))
+			if err != nil {
+				b.Fatal(err)
+			}
+			w.built = built
+			tick := func() {
+				w.step(1.0/60, f, func(int) {})
+				w.pose(f)
+				w.sceneMode(f)
+				cam := w.camera(1.6)
+				w.poseOffice(f, cam)
+				w.cullOffice(cam)
+			}
+			tick()
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				tick()
+			}
+		})
 	}
 }

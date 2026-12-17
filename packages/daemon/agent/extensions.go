@@ -145,7 +145,8 @@ func (m *Manager) CaptureRunningForRestart() int {
 	count := 0
 	for _, la := range agents {
 		la.mu.Lock()
-		if !la.snap.Archived && (la.snap.Status == protocol.AgentStatusRunning || la.snap.Status == protocol.AgentStatusInitializing) {
+		// Studio owns its task checkpoints. A generic continuation would race the project coordinator.
+		if !la.snap.Archived && la.snap.Labels["kaji.bot_role"] != "studio" && (la.snap.Status == protocol.AgentStatusRunning || la.snap.Status == protocol.AgentStatusInitializing) {
 			if la.snap.Labels == nil {
 				la.snap.Labels = make(map[string]string)
 			}
@@ -174,7 +175,9 @@ func (m *Manager) ResumeRecoveredAgents(resumePrompt string) int {
 			if saved, err := m.store.SaveAgent(la.snap); err == nil {
 				la.snap = saved
 			}
-			ids = append(ids, id)
+			if la.snap.Labels["kaji.bot_role"] != "studio" {
+				ids = append(ids, id)
+			}
 		}
 		la.mu.Unlock()
 	}

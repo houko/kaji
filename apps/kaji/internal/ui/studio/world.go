@@ -19,10 +19,18 @@ import (
 	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 )
 
-//go:embed office.scene.yaml models/*.glb models/office.layout.json
+//go:embed office.scene.yaml models/*.glb models/*.layout.json
 var assets embed.FS
 
 type Floor struct {
+	Level        int
+	WingOverview bool
+	Wing         int
+	// Rendered counts successful 3D frames while the live board is mounted, on the engine goroutine.
+	Rendered *uint64
+	// SceneClick lets the exposed canvas dismiss a browsing sidebar before picking a target.
+	SceneClick                                 bool
+	Uniforms                                   bool
 	Room                                       string
 	Names                                      [4]string
 	Selected, Active                           int
@@ -33,19 +41,25 @@ type Floor struct {
 	// Office lays the rooms out around one hall instead of swapping a single set.
 	Office bool
 	// Crews holds every office room's people in the studio's room order when Office; nil when !Office. It is a pointer so Floor stays comparable for core.NewMemo: build a new array when anything changes and never mutate a published one.
-	Crews             *[12]Crew
-	Board, Executive  string
-	Accepted          [4]bool
-	Product           string
-	Evening, Upper    bool
-	Finish, Furniture int
-	HidePlants        bool
+	Crews                  *[12]Crew
+	Board, Executive       string
+	Accepted               [4]bool
+	Product                string
+	Evening, Upper         bool
+	FirstPerson            bool
+	Lift                   int // 0 closed, 1 or 2 for the called car
+	LiftDepart, LiftCancel bool
+	Finish, Furniture      int
+	HidePlants             bool
 }
 
 // Crew is who sits in one office room and what they are doing.
 type Crew struct {
+	Working     [4]bool
 	Reporting   bool // The lead presenting the oldest outstanding sign-off at the executive desk.
 	Job         string
+	Report      ScreenReport
+	Workload    Workload
 	Looks       [4]int    // One-based wardrobe number. Zero uses the legacy identity.
 	Employees   [4]string // Stable roster identity, independent of per-assignment conversation IDs.
 	Room, Title string    // Title = rooms[i].title(cx), localized
@@ -58,13 +72,22 @@ type Crew struct {
 
 type vec = math3d.Vec3
 type world struct {
+	level                     int
+	wing                      int
+	roofView                  bool
+	upper                     bool
+	nextAim                   float32
+	aimAction                 string
+	seatUse                   *seatUse
+	objectView                *objectView
 	built                     *scenemodel.Built
 	renderer                  *scenemodel.Renderer
 	player, target            vec
+	ride                      carriage
 	yaw, orbit, gait, elapsed float32
 	gaitSpeed, strideMix      float32
 	walking                   bool
-	closeup, height, lift     float32
+	closeup, height, jumpTime float32
 	jumped, approached        int
 	focus                     int
 	room                      string
@@ -105,8 +128,8 @@ var district = frame{origin: vec{Z: -5}}
 var officeRooms = []string{"product", "design", "engineering", "launch", "data", "marketing", "support", "ops", "lobby", "security", "meeting", "lounge"}
 
 // officeFrame places an office room's set at its centre on the floor plan.
-func officeFrame(room string) (frame, bool) {
-	r, ok := layoutRoom(room)
+func (layout *officeLayout) officeFrame(room string) (frame, bool) {
+	r, ok := layout.room(room)
 	if !ok {
 		return frame{}, false
 	}
@@ -120,7 +143,7 @@ func (w *world) officeRoom() (*roomLayout, bool) {
 	if !w.office {
 		return nil, false
 	}
-	return layoutRoom(w.room)
+	return w.storey().room(w.room)
 }
 
 func (w *world) frame() frame {
@@ -161,6 +184,18 @@ const (
 	Department   = -4
 	ProjectBoard = -5
 	CEOOffice    = -6
+	LiftA        = -7
+	LiftB        = -8
+	LiftReady    = -9
+	LiftTransfer = -10
+	LiftDone     = -11
+	ToggleCamera = -12
+	ResumeFloor  = -13
+	Playtest     = -14
+	LiveBoard    = -15
+	MeetingTable = -16
+	Library      = -17
+	Operations   = -18
 )
 
 func starPosition(room string) vec {
@@ -171,8 +206,9 @@ func starPosition(room string) vec {
 	}[room]
 }
 func (w *world) enter(room string) {
+	w.leaveObject()
 	w.room = room
-	w.closeup, w.height, w.lift = 0, 0, 0
+	w.closeup, w.height, w.jumpTime = 0, 0, 0
 	w.gait, w.strideMix = 0, 0
 	w.player = w.doorway()
 	w.target = w.player
@@ -192,7 +228,8 @@ func (w *world) enter(room string) {
 
 // visit walks along the corridors to another room. A campus district is a separate stage, so the player arrives at once.
 func (w *world) visit(room string) {
-	r, ok := layoutRoom(room)
+	w.leaveObject()
+	r, ok := w.storey().room(room)
 	if !ok || !w.office {
 		w.enter(room)
 		return
@@ -205,7 +242,7 @@ func (w *world) visit(room string) {
 
 // Door signs and the directory both select immediately. Navigation continues independently.
 func (w *world) walkInto(room string) {
-	if _, ok := layoutRoom(room); !ok {
+	if _, ok := w.storey().room(room); !ok {
 		return
 	}
 	w.visit(room)
@@ -236,31 +273,67 @@ func (w *world) arrived() {
 	w.yaw = w.frame().yaw + 2.95
 }
 
-func (w *world) setup(cx *core.Scope, dev *gpu.Device, capacity staffCapacity) error {
+func prepareStage(office bool, capacity staffCapacity, uniforms, upper bool) (*scenemodel.Built, error) {
+	return prepareLevel(office, capacity, uniforms, storey(upper))
+}
+
+func prepareLevel(office bool, capacity staffCapacity, uniforms bool, plan *officeLayout) (*scenemodel.Built, error) {
+	upper := plan.level > 0
 	data, err := assets.ReadFile("office.scene.yaml")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	doc, err := sceneformat.Parse(data)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	if office && upper {
+		installAtriumExhibits(doc)
 	}
 	if err := capacity.expand(doc); err != nil {
-		return err
+		return nil, err
 	}
+	if uniforms {
+		applyUniforms(doc)
+	}
+	built, err := scenemodel.Build(doc, scene3d.NewScene().Root(), scenemodel.NewAssets(assets))
+	if err != nil {
+		return nil, err
+	}
+	shadeCast(built, (&world{office: office}).look())
+	if office {
+		sources := furnitureSources(built)
+		if err := fitStorey(built, plan); err != nil {
+			return nil, err
+		}
+		if err := addFurnitureDistance(built, sources); err != nil {
+			return nil, err
+		}
+	}
+	return built, nil
+}
+
+func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built, uniforms bool) error {
 	w.scn = nil
 	if w.crowd != nil {
 		clear(w.crowd.rigs)
+		clear(w.crowd.posed)
 	}
-	w.built, err = scenemodel.Build(doc, scene3d.NewScene().Root(), scenemodel.NewAssets(assets))
-	if err != nil {
-		return err
+	w.built = built
+	var err error
+	if uniforms {
+		if err := w.officeNodes().validateFaces(); err != nil {
+			return err
+		}
 	}
-	shadeCast(w.built, w.look())
-	if err := w.officeNodes().validateFaces(); err != nil {
-		return err
+	opts := w.rendererOptions()
+	// Register the fixed geometry once. Picking and room lighting still use the complete scene.
+	all := w.built.Drawables
+	if w.office {
+		w.built.Drawables = w.officeNodes().separateDisplays(w.built)
 	}
-	w.renderer, err = scenemodel.NewRenderer(cx, dev, w.built, w.rendererOptions())
+	w.renderer, err = scenemodel.NewRenderer(cx, dev, w.built, opts)
+	w.built.Drawables = all
 	if err != nil {
 		return err
 	}
@@ -309,13 +382,125 @@ func (w *world) approach(i int) {
 	w.target = w.frame().at(positions[i].Add(vec{X: -.76, Z: 5 + 1.63}))
 }
 
+// Only this sequence can cross the closed perimeter into a car.
+type carriage struct {
+	car                int
+	stop               vec
+	boarding, trip     float32
+	ready, transferred bool
+}
+
+const doorTime = float32(.42)
+const liftOpenAt = float32(1.35)
+
+func (w *world) stepLift(dt float32, f Floor, talk func(int)) {
+	r := &w.ride
+	if r.car == 0 {
+		w.callLift(f.Lift - 1)
+		*r = carriage{car: f.Lift, stop: w.target}
+		w.pending = -1
+		w.travel = true
+		w.height, w.jumpTime = 0, 0
+	}
+	if w.travel {
+		w.walking = w.officeWalk(dt)
+		if w.walking {
+			return
+		}
+		w.arrived()
+		w.yaw = 0
+	}
+	const walkTime = float32(.78)
+	const turnTime = float32(.38)
+	const exitAt = liftOpenAt + doorTime
+	const end = exitAt + walkTime
+	inside := r.stop
+	inside.Z = layout.Terrace.Min[1] + .84
+	walk := func(a, b vec, t float32) {
+		prev := w.player
+		w.player = a.Add(b.Sub(a).Scale(min(1, max(0, t))))
+		w.target = w.player
+		distance := w.player.Sub(prev).Len()
+		w.walking = distance > 0
+		if w.walking {
+			w.stride(distance, b.Sub(a).Len()/walkTime)
+		}
+	}
+	if !r.ready {
+		r.boarding += dt
+		walk(r.stop, inside, (r.boarding-doorTime)/walkTime)
+		w.yaw = math.Pi * smooth(min(1, max(0, (r.boarding-doorTime-walkTime)/turnTime)))
+		if r.boarding >= doorTime+walkTime+turnTime {
+			r.ready = true
+			talk(LiftReady)
+		}
+		return
+	}
+	w.walking = false
+	if !f.LiftDepart && !f.LiftCancel {
+		return
+	}
+	if f.LiftCancel {
+		r.trip = max(r.trip, exitAt)
+	}
+	r.trip += dt
+	if !f.LiftCancel && !r.transferred && r.trip >= .93 {
+		r.transferred = true
+		talk(LiftTransfer)
+	}
+	if r.trip >= exitAt {
+		walk(inside, r.stop, (r.trip-exitAt)/walkTime)
+	}
+	if r.trip >= end {
+		w.player = r.stop
+		w.target = r.stop
+		w.walking = false
+		w.ride = carriage{}
+		talk(LiftDone)
+	}
+}
+
+const (
+	jumpHeight = .28
+	jumpLoad   = .10
+	jumpAir    = .48
+	jumpEnd    = jumpLoad + jumpAir + .18
+)
+
+// Sample the same ballistic arc at every frame rate. Ignore repeats until the feet have settled.
+func (w *world) advanceJump(dt float32, request bool) {
+	if w.jumpTime == 0 && !request {
+		return
+	}
+	w.jumpTime += dt
+	if w.jumpTime >= jumpEnd {
+		w.jumpTime = 0
+	}
+	u := max(0, min(1, (w.jumpTime-jumpLoad)/jumpAir))
+	w.height = jumpHeight * 4 * u * (1 - u)
+}
+
 func (w *world) step(dt float32, f Floor, talk func(int)) {
 	w.office = f.Office
-	if w.room != f.Room {
+	if w.level != f.Level || w.upper != f.Upper || w.wing != f.Wing {
+		w.level = f.Level
+		w.wing = f.Wing
+		w.upper = f.Upper
+		w.crowd = nil
+		w.signs = nil
+		w.leaveObject()
+		if w.ride.car == 0 {
+			w.enter(f.Room)
+		}
+	}
+	if w.ride.car == 0 && w.room != f.Room {
 		w.visit(f.Room)
 	}
 	w.elapsed += dt
 	defer func() {
+		if f.FirstPerson && (!w.walking || w.travel || f.Lift != 0) {
+			w.planner().walkSpeed = 0
+		}
 		if w.walking {
 			w.strideMix = min(1, w.strideMix+dt*8)
 		} else {
@@ -323,6 +508,14 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 		}
 	}()
 	w.keys.Step()
+	if !w.office || f.Menu || f.Lift != 0 || f.Closeup || w.keys.Axis("x") != 0 || w.keys.Axis("z") != 0 || w.keys.JustPressed("jump") || w.jumped != f.Jump || w.approached != f.Approach || w.seatTaken(f) {
+		w.leaveObject()
+	} else if w.objectView != nil || w.sitting() {
+		if w.keys.JustPressed("talk") {
+			w.leaveObject()
+			return
+		}
+	}
 	if f.Closeup {
 		w.focus = f.Selected
 		w.closeup = min(1, w.closeup+dt*3.8)
@@ -332,10 +525,33 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 	if w.office {
 		w.officeView(dt, f)
 	}
+	if !w.office || f.Menu || f.Lift != 0 || f.Portrait || f.Closeup || w.keys.JustPressed("camera") || w.keys.JustPressed("map") || w.keys.JustPressed("talk") || w.keys.JustPressed("jump") || w.keys.Axis("x") != 0 || w.keys.Axis("z") != 0 {
+		w.roofView = false
+	} else if w.keys.JustPressed("roof") {
+		w.roofView = !w.roofView
+	}
+	if w.office && !f.Menu && w.keys.JustPressed("camera") {
+		talk(ToggleCamera)
+		return
+	}
 	if (f.Map || (!f.Menu && f.Explore)) && w.keys.JustPressed("map") {
 		talk(ToggleAtlas)
 		return
 	}
+	if w.office && f.Lift != 0 {
+		w.stepLift(dt, f, talk)
+		return
+	}
+	if w.ride.car != 0 {
+		if w.ride.boarding > 0 {
+			w.player = w.ride.stop
+			w.target = w.player
+		}
+		w.ride = carriage{}
+	}
+	request := w.keys.JustPressed("jump") || w.jumped != f.Jump
+	w.jumped = f.Jump
+	w.advanceJump(dt, request && !f.Menu && !f.Closeup && !f.Portrait)
 	if f.Menu && w.office && w.travel {
 		w.walking = w.officeWalk(dt)
 		if !w.walking {
@@ -359,15 +575,6 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 	if w.approached != f.Approach {
 		w.approached = f.Approach
 		w.approach(0)
-	}
-	if (w.keys.JustPressed("jump") || w.jumped != f.Jump) && w.height == 0 {
-		w.lift = 5.4
-	}
-	w.jumped = f.Jump
-	w.lift -= dt * 13.8
-	w.height = max(0, w.height+w.lift*dt)
-	if w.height == 0 {
-		w.lift = 0
 	}
 	if f.Star && w.player.Sub(starPosition(f.Room)).Len() < .59 && w.height < .9 {
 		talk(PickStar)
@@ -434,7 +641,11 @@ func (w *world) officeStep(dt float32, f Floor, talk func(int)) {
 		w.planner().route = nil
 		w.target = w.player.Add(vec{X: x*cos(w.orbit) + z*sin(w.orbit), Z: z*cos(w.orbit) - x*sin(w.orbit)})
 	}
-	if w.keys.JustPressed("talk") && roomAt(w.player) == w.room {
+	if w.keys.JustPressed("talk") && w.player.Z >= layout.Bounds.Max[1]-1.0 && w.player.Z <= layout.Bounds.Max[1] && absf(w.player.X-liftCenter()) <= 2.6 {
+		w.callLift(nearestLift(w.player.X))
+	} else if w.keys.JustPressed("talk") && f.FirstPerson && w.useObject(w.camera(1).ScreenRay(.5, .5, 1, 1), f) {
+		return
+	} else if w.keys.JustPressed("talk") && w.storey().roomAt(w.player) == w.room {
 		// Talk to the nearest person in this room only.
 		nearest, pick := float32(math.MaxFloat32), -1
 		for i := range positions {
@@ -447,9 +658,20 @@ func (w *world) officeStep(dt float32, f Floor, talk func(int)) {
 		}
 	}
 	w.walking = w.officeWalk(dt)
+	if f.FirstPerson && (x != 0 || z != 0) {
+		w.target = w.player
+	}
 	if !w.walking {
-		if w.travel {
+		if w.pending == LiftA || w.pending == LiftB {
+			event := w.pending
+			w.pending = -1
+			w.yaw = 0
+			if w.player.Sub(w.target).Len() < .05 {
+				talk(event)
+			}
+		} else if w.travel {
 			w.arrived()
+			w.sitDown(f)
 		} else if w.pending >= 0 {
 			i := w.pending
 			w.pending = -1
@@ -463,7 +685,7 @@ func (w *world) officeStep(dt float32, f Floor, talk func(int)) {
 	}
 	// Walking into another room makes it the current room; in a corridor the last room stays.
 	if !w.travel {
-		if room := roomAt(w.player); room != "" && room != w.room {
+		if room := w.storey().roomAt(w.player); room != "" && room != w.room {
 			w.room = room
 			if w.arrive != nil {
 				w.arrive(room)
@@ -485,6 +707,7 @@ func (w *world) render(frame *gpu.Frame, f Floor) error {
 	if width <= 0 || height <= 0 || w.renderer == nil {
 		return nil
 	}
+	defer w.timeFrame(time.Now())
 	w.pose(f)
 	w.sceneMode(f)
 	cam := w.camera(float32(width) / float32(height))
@@ -502,6 +725,12 @@ func (w *world) render(frame *gpu.Frame, f Floor) error {
 		cam.LookAt(face, vec{Y: 1})
 	}
 	w.poseOffice(f, cam)
+	if f.Office {
+		w.cullOffice(cam)
+		if err := w.syncReports(f); err != nil {
+			return err
+		}
+	}
 	w.renderer.SetViewport(float32(width), float32(height))
 	stats, err := w.renderer.PrepareScene(cam)
 	if err != nil {
@@ -517,7 +746,7 @@ func (w *world) render(frame *gpu.Frame, f Floor) error {
 	}
 	pass := frame.BeginRenderPass(gpu.RenderPassDesc{Label: "Skyport"})
 	bg, sky := uint32(0x72caf6), true
-	if c, ok := w.officeClear(); ok {
+	if c, ok := w.officeClear(); ok && ((!f.FirstPerson && w.planner().pitch >= overheadMin) || f.Evening) {
 		bg, sky = c, false
 	}
 	pass.ClearColor(core.RGB(bg))
@@ -532,17 +761,36 @@ func (w *world) render(frame *gpu.Frame, f Floor) error {
 }
 
 func (w *world) tap(x, y, width, height float32, f Floor) {
+	if w.roofView {
+		w.roofView = false
+		return
+	}
 	w.office = f.Office
+	if width <= 0 || height <= 0 || f.Office && (f.Lift != 0 || f.Closeup || f.Portrait) {
+		return
+	}
+	if f.Menu {
+		if !f.Office || !f.SceneClick || w.inspect == nil {
+			return
+		}
+		w.inspect(ResumeFloor)
+		f.Menu = false
+	}
 	if w.room != f.Room {
 		w.visit(f.Room)
 	}
-	if width <= 0 || height <= 0 || f.Menu {
-		return
-	}
+	cam := w.camera(width / height)
 	if w.office {
+		if w.objectView != nil || (w.sitting() && absf(x-width/2) < 65 && y >= 58 && y <= 100) {
+			w.leaveObject()
+			return
+		}
+		w.leaveObject()
 		for i := len(w.signs) - 1; i >= 0; i-- {
 			if s := w.signs[i]; x >= s.x0 && x <= s.x1 && y >= s.y0 && y <= s.y1 {
 				switch s.room {
+				case "@lift":
+					w.callLift(nearestLift(w.player.X))
 				case "@board":
 					if w.inspect != nil {
 						w.inspect(ProjectBoard)
@@ -558,12 +806,11 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 			}
 		}
 	}
-	cam := w.camera(width / height)
 	if f.Office && f.Crews != nil && w.inspect != nil {
 		best := float32(math.MaxFloat32)
 		room, seat := "", -1
 		for _, c := range f.Crews {
-			r, ok := layoutRoom(c.Room)
+			r, ok := w.storey().room(c.Room)
 			if !ok {
 				continue
 			}
@@ -572,6 +819,9 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 				names = f.Names
 			}
 			for _, p := range w.livePeople(r, c, names) {
+				if f.FirstPerson && p.pos.Sub(w.player).Len() > 6 {
+					continue
+				}
 				foot, depth, ok := cam.WorldToScreen(p.pos, width, height)
 				if !ok {
 					continue
@@ -617,7 +867,10 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 			p, _, head = w.cast(i, f)
 			top = head + .3
 		}
-		foot, _, _ := cam.WorldToScreen(p, width, height)
+		foot, _, front := cam.WorldToScreen(p, width, height)
+		if f.FirstPerson && (!front || p.Sub(w.player).Len() > 6) {
+			continue
+		}
 		head, _, _ := cam.WorldToScreen(p.Add(vec{Y: top}), width, height)
 		if w.office {
 			reach = max(14, (foot.Y-head.Y)*.4)
@@ -628,20 +881,44 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 		}
 	}
 	ray := cam.ScreenRay(x, y, width, height)
+	if w.office && w.useObject(ray, f) {
+		return
+	}
+	// A level gaze can hit a door without intersecting the ground.
+	if f.Office && ray.Dir.Z > .001 && w.player.Z <= layout.Bounds.Max[1] {
+		t := (layout.Terrace.Min[1] - ray.Origin.Z) / ray.Dir.Z
+		hit := ray.At(t)
+		if t > 0 && hit.Y >= 0 && (!f.FirstPerson || t <= 8) {
+			if hit.Y <= 2.65 && absf(hit.X-liftCenter()) <= 2.3 {
+				w.callLift(nearestLift(hit.X))
+				return
+			}
+			if hit.Y <= 2.35 && absf(hit.X-terraceCenter(0).X) <= terraceHalfWidth() {
+				w.pending = -1
+				w.travel = false
+				w.clickFloor(terraceCenter(layout.Terrace.Min[1] + 1.6))
+				return
+			}
+		}
+	}
 	if ray.Dir.Y < -.01 {
-		w.target = ray.At(-ray.Origin.Y / ray.Dir.Y)
+		goal := ray.At(-ray.Origin.Y / ray.Dir.Y)
+		if f.FirstPerson && goal.Sub(w.player).Len() > 12 {
+			return
+		}
 		w.pending = -1
 		w.travel = false
 		if w.office {
-			// A click walks straight there and stops at the first wall, like the keys.
-			w.planner().route = nil
+			w.clickFloor(goal)
+		} else {
+			w.target = goal
 		}
 	}
 }
 
 // View is the studio office. arrive reports the room the player walked into.
-func View(cx *core.Scope, floor func() Floor, talk func(int), arrive func(room string)) core.Node {
-	return stage(cx, "studio", floor, talk, arrive)
+func View(cx *core.Scope, floor func() Floor, talk func(int), arrive func(room string), controls ...core.Node) core.Node {
+	return stage(cx, "studio", floor, talk, arrive, controls...)
 }
 
 // Stage keeps one renderer while a player travels between locations. The
@@ -650,28 +927,40 @@ func Stage(cx *core.Scope, id string, floor func() Floor, talk func(int)) core.N
 	return stage(cx, id, floor, talk, nil)
 }
 
-func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive func(string)) core.Node {
+func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive func(string), controls ...core.Node) core.Node {
 	w := &world{keys: input.NewActions(), arrive: arrive, inspect: talk}
-	cx.Untrack(func() { w.office = floor().Office; w.enter(floor().Room) })
+	cx.Untrack(func() {
+		w.office = floor().Office
+		w.upper = floor().Upper
+		w.level = floor().Level
+		w.enter(floor().Room)
+	})
 	for _, key := range []string{"a", "d", "w", "s", "q", "e"} {
 		w.keys.Bind(key, input.Key(key))
 	}
 	w.keys.Bind("talk", input.Key("f"))
 	w.keys.Bind("jump", input.Key("space"))
 	w.keys.Bind("map", input.Key("m"))
+	w.keys.Bind("camera", input.Key("v"))
+	w.keys.Bind("roof", input.Key("r"))
 	w.keys.Bind("sprint", input.Key("shift"))
 	w.keys.BindAxis("x", "a", "d")
 	w.keys.BindAxis("z", "w", "s")
 	w.keys.BindAxis("orbit", "q", "e")
-	// The office camera zooms between its distance steps with + and -, with or without shift.
+	// The office camera zooms continuously with + and -, with or without shift.
 	w.keys.Bind("zoomin", input.Key("="), input.Key("+"))
 	w.keys.Bind("zoomout", input.Key("-"), input.Key("_"))
 	w.keys.WatchKeys(cx)
 	frame := core.NewSignal(cx, 0)
 	chart := core.NewSignal(cx, true)
+	opening := core.NewSignal(cx, w.office)
+	var elapsed, fade float32
+	ready := false
 	// Keep the illustrated portrait until the first drawable at this size is ready.
 	painted := core.NewSignal(cx, false)
 	samples := core.NewSignal(cx, w.sampleCount())
+	wardrobe := core.NewMemo(cx, func() bool { return floor().Uniforms })
+	level := core.NewMemo(cx, func() *officeLayout { return floor().storey() })
 	var reserved staffCapacity
 	capacity := core.NewMemo(cx, func() staffCapacity {
 		reserved = reserved.grow(floor())
@@ -681,28 +970,41 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	// sleep and let the loop follow the OS lifecycle across backgrounding.
 	loop := &gameloop.Loop{Rate: 60, OnDemand: true, Idle: func() bool { return chart.GetUntracked() && floor().Portrait }, Update: func(dt time.Duration) {
 		f := floor()
+		if opening.GetUntracked() {
+			elapsed += float32(dt.Seconds())
+			if ready {
+				fade += float32(dt.Seconds()) / .32
+				if fade >= 1 || cx.Env().ReduceMotion() {
+					opening.Set(false)
+				}
+			}
+		}
 		w.step(float32(dt.Seconds()), f, talk)
 		frame.Set(frame.GetUntracked() + 1)
 	}}
 	loop.Run(cx)
 	fill := core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)}
 	var width, height float32
-	return core.View{Style: fill, OnWheel: func(e core.WheelEvent) {
+	root := core.View{Style: fill, OnWheel: func(e core.WheelEvent) {
 		if e.Phase != core.GestureEnded && e.Phase != core.GestureCancelled {
 			w.scroll(float32(e.Delta.Y))
 		}
-	}, Children: []core.Node{
+	}, OnPan: w.drag, OnPinch: w.pinch, OnRotation: w.rotate, Children: []core.Node{
 		// A gpu.View fixes its sample count when it mounts, so the view is mounted again with one sample when the device lacks 4x MSAA.
 		core.Dynamic(func(vcx *core.Scope) core.Node {
 			pool := capacity.Get()
+			uniforms, upper := wardrobe.Get(), level.Get()
+			var generation int
+			fallback := func() { generation++; chart.Set(true); opening.Set(false) }
 			return gpu.View(vcx, gpu.ViewProps{Style: fill, TestID: id + "-gpu", DepthFormat: gpu.FormatDepth24Plus, SampleCount: samples.Get(), RetainResources: true,
 				OnResize:     func(int, int) { painted.Set(false) },
 				OnSuspend:    func() { painted.Set(false) },
-				OnDeviceLost: func(gpu.DeviceLostEvent) { painted.Set(false) },
+				OnDeviceLost: func(gpu.DeviceLostEvent) { generation++; painted.Set(false) },
 				OnReady: func(dev *gpu.Device) {
+					generation++
 					painted.Set(false)
 					if dev.Adapter().API == gpu.APISoftware {
-						chart.Set(true)
+						fallback()
 						return
 					}
 					if got := render3d.ClampSampleCount(dev, w.sampleCount()); got != w.sampleCount() {
@@ -710,28 +1012,56 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 						samples.Set(w.sampleCount())
 						return
 					}
-					if err := w.setup(vcx, dev, pool); err != nil {
-						fmt.Printf("Skyport renderer: %v\n", err)
-						chart.Set(true)
+					office := w.office
+					current := generation
+					install := func(scene *scenemodel.Built, err error) {
+						if current != generation {
+							return
+						}
+						if err == nil {
+							previousLevel := w.level
+							w.level = upper.level
+							w.crowd = nil
+							err = w.setup(vcx, dev, scene, uniforms)
+							w.level = previousLevel
+						}
+						if err != nil {
+							fmt.Printf("Skyport renderer: %v\n", err)
+							fallback()
+							return
+						}
+						chart.Set(false)
+					}
+					if opening.GetUntracked() && !ready {
+						// Decode and assemble a private CPU scene. Only the live view may upload it to its GPU device.
+						go func() {
+							scene, err := prepareLevel(office, pool, uniforms, upper)
+							vcx.Post(func() { install(scene, err) })
+						}()
 						return
 					}
-					chart.Set(false)
+					install(prepareLevel(office, pool, uniforms, upper))
 				},
 				OnFrame: func(fr *gpu.Frame) {
 					fw, fh := fr.Size()
 					if chart.GetUntracked() || fw <= 0 || fh <= 0 || w.renderer == nil {
 						return
 					}
-					if err := w.render(fr, floor()); err != nil {
-						chart.Set(true)
+					view := floor()
+					if err := w.render(fr, view); err != nil {
+						fallback()
 						fmt.Printf("Skyport frame: %v\n", err)
 						return
 					}
+					if view.Rendered != nil {
+						(*view.Rendered)++
+					}
 					if !painted.GetUntracked() {
+						ready = true
 						painted.Set(true)
 					}
 				},
-				OnError: func(err gpu.Error) { chart.Set(true); fmt.Printf("Skyport GPU: %v\n", err) },
+				OnError: func(err gpu.Error) { fallback(); fmt.Printf("Skyport GPU: %v\n", err) },
 			})
 		}),
 		core.Canvas{Style: fill, TestID: id + "-floor", Label: "Skyport",
@@ -740,7 +1070,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 				_ = frame.Get()
 				width, height = float32(size.Width), float32(size.Height)
 				f := floor()
-				if f.Portrait {
+				if f.Portrait || (opening.Get() && !ready) {
 					return
 				}
 				if chart.Get() {
@@ -759,4 +1089,65 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 			})
 		}},
 	}}
+	root.Children = append(root.Children, controls...)
+	root.Children = append(root.Children, core.Show{When: opening.Get, Then: func(cx *core.Scope) core.Node {
+		return core.Canvas{TestID: id + "-loading", Style: fill, StyleFunc: func() core.Style {
+			_ = frame.Get()
+			return core.Style{Opacity: core.Alpha(1 - smooth(min(1, fade)))}
+		}, Draw: func(d *core.Drawing, size core.Size) {
+			t := float32(0)
+			if !cx.Env().ReduceMotion() {
+				_ = frame.Get()
+				t = elapsed
+			}
+			drawOpening(d, size, t)
+		}}
+	}})
+	return root
+}
+
+func applyUniforms(doc *sceneformat.SceneDoc) {
+	for i := range doc.Layers {
+		for j := range doc.Layers[i].Objects {
+			obj := &doc.Layers[i].Objects[j]
+			if obj.Model == "models/ceo.glb" {
+				obj.Model = "models/uniform_ceo.glb"
+			}
+			for _, m := range staffModels {
+				if obj.Model == "models/"+m+".glb" || obj.Model == "models/"+m+"_staff.glb" {
+					obj.Model = "models/uniform_" + m + ".glb"
+				}
+			}
+		}
+	}
+}
+
+func (w *world) cullOffice(cam *scene3d.Camera) {
+	frustum := cam.Frustum()
+	// Reject rigid props before the renderer walks every vertex for shadow and draw bounds.
+	// Reproject every frame so an orbit or elevator ride can immediately bring a prop back.
+	margin := vec{X: 2, Y: 2, Z: 2}
+	for _, n := range w.officeNodes().rigid {
+		box := n.LocalBounds.Transform(n.WorldMatrix())
+		box.Min = box.Min.Sub(margin)
+		box.Max = box.Max.Add(margin)
+		enabled := frustum.IntersectsAABB(box)
+		if lod, ok := n.UserData.(*furnitureDistance); ok {
+			// The overlap keeps slow camera motion near the threshold from oscillating.
+			distance := box.Center().Sub(cam.Pos).Len()
+			if distance > 36 {
+				lod.distant = true
+			} else if distance < 30 {
+				lod.distant = false
+			}
+			far := enabled && lod.distant
+			if far != lod.far.Enabled {
+				lod.far.SetEnabled(far)
+			}
+			enabled = enabled && !lod.distant
+		}
+		if n.Enabled != enabled {
+			n.SetEnabled(enabled)
+		}
+	}
 }

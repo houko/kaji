@@ -46,7 +46,7 @@ func TestLayoutContract(t *testing.T) {
 			t.Fatalf("edge %v out of range", e)
 		}
 	}
-	if r, _ := layoutRoom("product"); r.at3(r.Sign).Sub(vec{X: -7.2, Y: .75, Z: -6.04}).Len() > 1e-4 {
+	if r, _ := layoutRoom("product"); r.at3(r.Sign).Sub(vec{X: -9.9, Y: .75, Z: -7.64}).Len() > 1e-4 {
 		t.Fatalf("product sign at %v", r.at3(r.Sign))
 	}
 }
@@ -69,8 +69,8 @@ func TestCorridorsClear(t *testing.T) {
 
 // Corridor widths around the core: wall to wall between the core, the rooms' footprints and the floor's edge, and clear of every piece of furniture and corridor prop.
 const (
-	corridorWallWidth  = 3.2
-	corridorClearWidth = 2.4
+	corridorWallWidth  = 5.19
+	corridorClearWidth = 4.0
 )
 
 // TestCorridorWidths samples each corridor around the core, the east-west ones across the whole floor, every 0.25 m along its centre line and measures across it in both directions.
@@ -117,8 +117,10 @@ func TestCorridorWidths(t *testing.T) {
 		lo, hi float32
 	}
 	// The east-west corridors run the floor's width, between the walkways along its east and west edges.
-	edge := g.Nodes[3][0] - .75
+	edge := g.Nodes[3][0] - 3
 	runs := []run{
+		{"window aisle", 1, g.Nodes[0][1], -edge, edge},
+		{"lift hall", 1, g.Nodes[12][1], -edge, edge},
 		{"north", 1, zs[0], -edge, edge},
 		{"south", 1, zs[1], -edge, edge},
 		{"west", 0, xs[0], core.Min[1], core.Max[1]},
@@ -133,6 +135,215 @@ func TestCorridorWidths(t *testing.T) {
 			}
 			if w := span(p, c.axis, 1, officeObstacles) + span(p, c.axis, -1, officeObstacles); w < corridorClearWidth {
 				t.Errorf("%s corridor at %.2f has %.2f m of clear floor, want %.1f", c.name, s, w, corridorClearWidth)
+			}
+		}
+	}
+}
+
+func TestOfficeAisleClearance(t *testing.T) {
+	for i, a := range layout.Rooms {
+		for axis, center := range a.Center {
+			if gap := layout.Bounds.Max[axis] + .3 - absf(center) - a.Half[axis]; gap < 6-.001 {
+				t.Errorf("%s perimeter on axis %d: %.2f m", a.ID, axis, gap)
+			}
+		}
+		for _, b := range layout.Rooms[:i] {
+			if a.Center[1] != b.Center[1] || a.Center[1] == 0 {
+				continue
+			}
+			if gap := absf(a.Center[0]-b.Center[0]) - a.Half[0] - b.Half[0]; gap < 4-.001 {
+				t.Errorf("%s to %s: %.2f m", a.ID, b.ID, gap)
+			}
+		}
+	}
+	// Two independent walking lines must fit along each aisle between departments.
+	for _, edge := range layout.Graph.Edges {
+		a, b := layout.Graph.node(edge[0]), layout.Graph.node(edge[1])
+		if a.X != b.X || absf(a.Z-b.Z) < 8 {
+			continue
+		}
+		for _, x := range []float32{-.75, .75} {
+			offset := vec{X: x}
+			if !legClear(a.Add(offset), b.Add(offset)) {
+				t.Errorf("blocked path at x=%.2f, z=%.2f to %.2f", a.X+x, a.Z, b.Z)
+			}
+		}
+	}
+}
+
+// Existing ground-floor fixtures exercise the same navigation methods as the live world.
+var (
+	blocked       = layout.blocked
+	slide         = layout.slide
+	legClear      = layout.legClear
+	roomAt        = layout.roomAt
+	corridorPath  = layout.corridorPath
+	roomRoute     = layout.roomRoute
+	staffRoute    = layout.staffRoute
+	allocateStaff = layout.allocateStaff
+)
+var officeObstacles = layout.obstacles
+
+func TestResearchRoutes(t *testing.T) {
+	for _, research := range []*officeLayout{&research, &engineeringFloor, &creativeFloor, &publishingFloor} {
+		checkProductionRoutes(t, research)
+	}
+}
+func checkProductionRoutes(t *testing.T, research *officeLayout) {
+	if layout.Lifts != research.Lifts || layout.Terrace != research.Terrace || layout.Bounds != research.Bounds {
+		t.Fatal("misaligned building core")
+	}
+	for _, edge := range research.Graph.Edges {
+		a, b := research.Graph.node(edge[0]), research.Graph.node(edge[1])
+		if !research.legClear(a, b) {
+			t.Errorf("blocked corridor %v to %v", a, b)
+		}
+	}
+	for _, id := range officeRooms {
+		base, _ := layout.room(id)
+		r, ok := research.room(id)
+		if !ok || !r.upper || id != "lobby" && id != "lounge" && base.Center == r.Center {
+			t.Fatal(id)
+		}
+		start := r.at(r.Doorway)
+		if start.Sub(research.Graph.node(research.Graph.Doors[id])).Len() > .001 || research.roomAt(r.at(r.Inside)) != id {
+			t.Error(id)
+		}
+		for _, s := range r.Seats {
+			goal := r.at(s.Approach)
+			route := research.roomRoute(r, start, goal)
+			if len(route) == 0 || route[len(route)-1].Sub(goal).Len() > .05 || research.blocked(goal) {
+				t.Errorf("%s unreachable seat %v", id, goal)
+			}
+		}
+	}
+}
+
+func TestResearchAtrium(t *testing.T) {
+	r, _ := research.room("lobby")
+	for _, x := range []float32{-1.5, 0, 1.5} {
+		for z := float32(2); z >= -1.6; z -= .1 {
+			if research.blocked(r.at([2]float32{x, z})) {
+				t.Fatalf("blocked atrium at %v %v", x, z)
+			}
+		}
+	}
+	for _, x := range []float32{-2.55, 2.55} {
+		if !research.blocked(r.at([2]float32{x, .52})) {
+			t.Fatal("missing showcase collision")
+		}
+	}
+	if !layout.blocked(r.at([2]float32{0, -.18})) {
+		t.Fatal("missing downstairs desk")
+	}
+	if (&world{upper: true}).useChair("lobby", r.at([2]float32{0, -1.3}), Floor{Upper: true}) {
+		t.Fatal("upstairs reception seat")
+	}
+}
+
+func TestStudioProductionPlan(t *testing.T) {
+	lab, _ := research.room("data")
+	for _, id := range []string{"security", "support", "ops"} {
+		r, _ := research.room(id)
+		if r.frame().origin.Sub(lab.frame().origin).Len() > 12 {
+			t.Errorf("remote lab partner %s", id)
+		}
+	}
+	r, _ := research.room("meeting")
+	goal := r.world(vec{X: 3.12, Z: -.78})
+	route := research.roomRoute(r, r.at(r.Inside), goal)
+	if len(route) == 0 || route[len(route)-1].Sub(goal).Len() > .05 || !research.blocked(r.world(vec{X: 2.54, Z: -1})) {
+		t.Fatal("booth entrance or side wall")
+	}
+	for _, up := range []bool{false, true} {
+		w := officeWorld("meeting")
+		w.upper, w.built = up, buildStudio(t)
+		if err := fitStorey(w.built, storey(up)); err != nil {
+			t.Fatal(err)
+		}
+		f := Floor{Office: true, Room: "meeting", Upper: up}
+		w.sceneMode(f)
+		s := w.officeNodes()
+		want := 0
+		for _, room := range storey(up).Rooms {
+			if room.Stations < 0 || room.Stations > 4 || room.Stations == 0 && !(up && room.ID == "lobby") {
+				t.Fatal(room.ID)
+			}
+			if room.Stations > 0 {
+				want += 4 - room.Stations
+			}
+		}
+		if len(s.reserve) != want {
+			t.Fatalf("upper=%v: found %d spare chairs, want %d", up, len(s.reserve), want)
+		}
+		for _, seat := range s.reserve {
+			r, _ := storey(up).room(seat.room)
+			if seat.node.Visible || w.useChair(r.ID, r.at(r.Seats[seat.slot].Pos), f) {
+				t.Fatalf("inactive seat selectable in %s", r.ID)
+			}
+			active := f
+			active.Room = r.ID
+			active.Names[seat.slot] = "Alex"
+			w.sceneMode(active)
+			if !seat.node.Visible {
+				t.Fatalf("missing assigned chair in %s", r.ID)
+			}
+			w.sceneMode(f)
+		}
+		if up {
+			w.player = goal
+			w.sceneMode(f)
+			if s.booth[0] == nil || s.booth[0].Local.Pos.X < .9 {
+				t.Fatal("booth door blocked")
+			}
+			w.player = r.world(vec{})
+			w.sceneMode(f)
+			if s.booth[0].Local.Pos.X != 0 {
+				t.Fatal("booth door left open")
+			}
+		}
+	}
+}
+
+func TestStoreyConnections(t *testing.T) {
+	for _, floor := range []*officeLayout{&layout, &research} {
+		g := floor.Graph
+		for i := range floor.Rooms {
+			r := &floor.Rooms[i]
+			for j := range floor.Rooms {
+				if i == j {
+					continue
+				}
+				dst := floor.Rooms[j].ID
+				path := floor.corridorPath(g.Doors[r.ID], g.Doors[dst])
+				if len(path) < 2 {
+					t.Fatal("no route", r.ID, dst)
+				}
+				for k := 1; k < len(path); k++ {
+					if !floor.legClear(g.node(path[k-1]), g.node(path[k])) {
+						t.Fatal("blocked corridor", r.ID, dst, k)
+					}
+				}
+			}
+			check := func(from, to vec) {
+				at := from
+				for _, point := range floor.roomRoute(r, from, to) {
+					if !floor.legClear(at, point) {
+						t.Errorf("upper=%v %s blocked leg %v to %v", r.upper, r.ID, at, point)
+					}
+					at = point
+				}
+				if to.Sub(at).Len() > .05 {
+					t.Errorf("upper=%v %s unreachable %v to %v", r.upper, r.ID, from, to)
+				}
+			}
+			for _, s := range r.Seats {
+				if s.Kind == "" {
+					continue
+				}
+				door, approach := r.at(r.Doorway), r.at(s.Approach)
+				check(door, approach)
+				check(approach, door)
 			}
 		}
 	}

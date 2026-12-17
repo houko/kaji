@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/yldm/kaji/packages/daemon/stdiorpc"
 	"github.com/yldm/kaji/packages/protocol"
@@ -176,10 +177,26 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	)
 	defer terminals.closeAll()
 
+	// Only trust capabilities from this process, never a different session's cached catalog.
+	swarm := p.spec.ID == "antigravity" && strings.HasPrefix(req.Prompt, "/swarm ")
+	var ready chan struct{}
+	if swarm {
+		ready = make(chan struct{}, 1)
+	}
 	// Notifications are handled in arrival order on the read goroutine; requests that wait on the user or on disk reply from their own goroutine.
 	conn := stdiorpc.New(stdin, stdout, stdiorpc.Options{Name: "acp", Handle: func(r *stdiorpc.Request) {
 		switch r.Method {
 		case "session/update":
+			if swarm {
+				for _, cmd := range parseACPCommands(r.Params) {
+					if cmd.Name == "/swarm" {
+						select {
+						case ready <- struct{}{}:
+						default:
+						}
+					}
+				}
+			}
 			p.handleACPUpdate(r.Params, sink, &result, seenTools, toolCalls, mcpNames)
 			p.handleACPSessionUpdate(r.Params, sink, &stateMu, &state, &usage)
 		case "session/request_permission":
@@ -281,7 +298,24 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	}
 
 	// 3. Send prompt turn with system prompt & attachments
-	promptBlocks := buildACPPromptBlocks(req)
+	if swarm {
+		select {
+		case <-ready:
+		case <-ctx.Done():
+			stop()
+			return result, ctx.Err()
+		case <-time.After(8 * time.Second):
+			stop()
+			return result, errors.New("Antigravity did not advertise /swarm. Check agy version and account access")
+		}
+	}
+	promptReq := req
+	if swarm && req.SystemPrompt != "" {
+		// AGY parses slash commands at the start of the first text block.
+		promptReq.Prompt = "/swarm " + acpSystemInstructions(req.SystemPrompt) + "\n" + strings.TrimPrefix(req.Prompt, "/swarm ")
+		promptReq.SystemPrompt = ""
+	}
+	promptBlocks := buildACPPromptBlocks(promptReq)
 	promptParams := map[string]any{
 		"sessionId": sessionID,
 		"prompt":    promptBlocks,
@@ -513,12 +547,16 @@ func buildACPMcpServers(servers map[string]protocol.McpServerConfig) []any {
 	return out
 }
 
+func acpSystemInstructions(text string) string {
+	return "<system-instructions>\n" + text + "\n</system-instructions>"
+}
+
 func buildACPPromptBlocks(req TurnRequest) []map[string]any {
 	var blocks []map[string]any
 	if req.SystemPrompt != "" {
 		blocks = append(blocks, map[string]any{
 			"type": "text",
-			"text": "<system-instructions>\n" + req.SystemPrompt + "\n</system-instructions>",
+			"text": acpSystemInstructions(req.SystemPrompt),
 		})
 	}
 	blocks = append(blocks, map[string]any{

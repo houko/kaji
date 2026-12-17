@@ -1,0 +1,5 @@
+type: material
+version: 1
+name: red
+baseColor: '#ff6044'
+roughness: 0.38

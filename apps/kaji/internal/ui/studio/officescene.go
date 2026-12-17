@@ -20,10 +20,15 @@ import (
 
 // officeScene holds the office floor's scene nodes and lighting state.
 type officeScene struct {
+	// Twelve departments plus a possible visiting crew, reused sequentially by lighting and posing.
+	crewScratch [13]Crew
+	feeds       map[string]*roomFeed
+	displays    map[string][]*scenemodel.Material
 	// Only the near cast needs independent expression weights. Distant copies keep their neutral shape.
 	faces map[string]*scenemodel.Drawable
 	// office are the floor, room sets and office lights, shown only in office mode.
 	office []*scene3d.Node
+	rigid  []*scene3d.Node
 	// campus are the open-air backdrop, the old room sets and the campus lights, hidden in office mode.
 	campus []*scene3d.Node
 	// staff are the staff pool and their blob shadows; pose.go shows them in office mode, campus mode keeps them hidden.
@@ -34,11 +39,17 @@ type officeScene struct {
 	paint map[string][]roomPaint
 	dark  map[string]bool
 	// strips are each desk's status strips by room and seat; the active typist's pulses (typingStrip).
-	strips map[string]*[4][]roomPaint
-	// walls are the office's cutaway walls and what hangs on them; cutAt is w.elapsed when they last moved and cutReady whether they have been placed once.
-	walls    []cutWall
-	cutAt    float32
-	cutReady bool
+	strips        map[string]*[4][]roomPaint
+	terraceLeaves [2]*scene3d.Node
+	liftLeaves    [2][2]*scene3d.Node
+	liftDigits    [2][2]*scene3d.Node
+	liftOpen      [2]float32
+	liftBounds    math3d.AABB
+	liftSurfaces  []*scenemodel.Material
+	walls         []cutWall
+	doorAt        float32
+	booth         [2]*scene3d.Node
+	reserve       []reserveChair
 	// ambient is the scene's own ambient intensity, which campus mode keeps.
 	ambient        float32
 	wood           []roomPaint
@@ -49,6 +60,9 @@ type officeScene struct {
 	// stats reports render statistics every statsEvery when KAJI_STUDIO_STATS=1.
 	stats    bool
 	reported time.Time
+	// cpu and cpuPeak are the total and the longest CPU time render spent on the frames since the last report (posing, skinning and recording included), frames how many there were.
+	cpu, cpuPeak time.Duration
+	frames       int
 }
 
 // roomPaint is one material of a room's model and the colour it has with the lights on.
@@ -134,6 +148,9 @@ func officeShadows(b *scenemodel.Built) {
 func (s *officeScene) validateFaces() error {
 	for _, model := range staffModels {
 		id := castModels[model]
+		if s.faces[id] == nil {
+			return fmt.Errorf("studio: missing expression mesh for %s", model)
+		}
 		if got := s.faces[id].MorphTargetNames(); !slices.Equal(got, []string{"Blink", "Speak", "Smile", "Concern", "Glance"}) {
 			return fmt.Errorf("studio: invalid expression targets for %s: %v", model, got)
 		}
@@ -164,38 +181,113 @@ func (w *world) officeNodes() *officeScene {
 	nodes := w.built.Objects
 	s := &officeScene{lamps: map[string]*scene3d.Node{}, paint: map[string][]roomPaint{}, dark: map[string]bool{}, ambient: w.built.Environment.Ambient.Intensity}
 	s.faces = make(map[string]*scenemodel.Drawable)
+	s.displays = map[string][]*scenemodel.Material{}
 	for _, d := range w.built.Drawables {
+		// Rigid leaf geometry has stable local bounds. Keep visibility under the control of sceneMode.
+		if d.Skin == nil && d.Node.Enabled && len(d.Node.Children()) == 0 && !d.Node.LocalBounds.Empty() && (strings.HasPrefix(d.Node.Name, "detail_") || strings.HasPrefix(d.Object, "prop_") || strings.HasPrefix(d.Object, "room_")) {
+			s.rigid = append(s.rigid, d.Node)
+		}
 		if d.Node.Name == "expressionFace" && !strings.HasPrefix(d.Object, "staff_") {
 			s.faces[d.Object] = d
 		}
-		if id, ok := strings.CutPrefix(d.Object, "room_"); ok {
+		if id, ok := officeRoom(d.Object); ok && id != "floor" {
 			for i := range d.Parts {
 				m := &d.Parts[i].Material
+				if tex := m.BaseColorTexture; tex != nil && strings.HasPrefix(d.Node.Name, "detail_") && strings.HasPrefix(tex.Name, "studio-") && !strings.HasPrefix(tex.Name, "studio-print-") {
+					s.displays[id] = append(s.displays[id], m)
+				}
 				s.paint[id] = append(s.paint[id], roomPaint{m: m, lit: m.BaseColor, emissive: m.Emissive})
 			}
 		}
 	}
+	if m := nodes["room_meeting"]; m != nil {
+		s.booth = [2]*scene3d.Node{m.FindByName("detail_boothA"), m.FindByName("detail_boothB")}
+	}
+	for id, n := range nodes {
+		if !strings.HasPrefix(id, "prop_") {
+			continue
+		}
+		room, ok := officeRoom(id)
+		if !ok {
+			continue
+		}
+		r, found := building(w.level, s.booth[0] != nil).room(room)
+		if !found || r.Stations >= len(r.Seats) || !island(*r) || n.FindByName("chair") == nil {
+			continue
+		}
+		slot := -1
+		for i, seat := range r.Seats {
+			if absf(seat.Pos[0]-n.Local.Pos.X) < .02 && absf(seat.Pos[1]-n.Local.Pos.Z) < .02 {
+				slot = i
+				break
+			}
+		}
+		if slot < 0 {
+			n.SetVisible(false)
+		} else if slot >= r.Stations {
+			s.reserve = append(s.reserve, reserveChair{r.ID, slot, n})
+		}
+	}
 	s.walls = cutWalls(w.built)
+	wallNodes := make(map[*scene3d.Node]*cutWall, len(s.walls))
+	for i := range s.walls {
+		wallNodes[s.walls[i].node] = &s.walls[i]
+	}
 	floor := nodes["office_floor"]
+	bank := floor.FindByName("liftBank")
+	s.liftBounds = bank.HierarchyBounds()
+	for i := range s.liftLeaves {
+		prefix := fmt.Sprintf("lift%d", i)
+		s.liftLeaves[i] = [2]*scene3d.Node{floor.FindByName(prefix + "Left"), floor.FindByName(prefix + "Right")}
+		s.liftDigits[i] = [2]*scene3d.Node{floor.FindByName(prefix + "Floor1"), floor.FindByName(prefix + "Floor2")}
+	}
+	s.terraceLeaves = [2]*scene3d.Node{floor.FindByName("terraceLeft"), floor.FindByName("terraceRight")}
 	for i, id := range []string{"atriumCafe", "atriumLibrary", "atriumGallery"} {
 		s.furniture[i] = floor.FindByName(id)
 	}
-	for i, id := range []string{"atriumPlantW", "atriumPlantE"} {
-		s.plants[i] = floor.FindByName(id)
+	for i, id := range []string{"prop_floor_3", "prop_floor_4"} {
+		s.plants[i] = nodes[id]
 	}
 	s.office = append(s.office, nodes["office_sun"], nodes["office_fill"], nodes["office_floor"])
 	for _, r := range layout.Rooms {
 		s.office = append(s.office, nodes["room_"+r.ID])
 		s.lamps[r.ID] = nodes["lamp_"+r.ID]
 	}
+
 	officeParts(w.built, func(d *scenemodel.Drawable, i int, name string) {
+		mat := &d.Parts[i].Material
+		if tex := mat.BaseColorTexture; tex != nil && strings.HasPrefix(tex.Name, "studio-") && !strings.HasPrefix(tex.Name, "studio-print-") {
+			room, _ := officeRoom(d.Object)
+			s.displays[room] = append(s.displays[room], mat)
+		}
+		for node := d.Node; node != nil; node = node.Parent() {
+			if wall := wallNodes[node]; wall != nil {
+				m := &d.Parts[i].Material
+				wall.surfaces = append(wall.surfaces, wallSurface{m, d.Node, m.BaseColor.W, m.AlphaMode})
+				break
+			}
+		}
+		if d.Object == "office_floor" {
+			for node := d.Node; node != nil; node = node.Parent() {
+				if node == bank {
+					s.liftSurfaces = append(s.liftSurfaces, &d.Parts[i].Material)
+					break
+				}
+			}
+		}
 		if d.Object == "office_floor" && (name == "bark" || name == "brass" || name == "vellum" || name == "mint" || name == "tile" || name == "pine") {
 			m := &d.Parts[i].Material
 			s.wood = append(s.wood, roomPaint{m: m, lit: m.BaseColor})
 		}
 	})
+	for _, d := range w.built.Drawables {
+		if strings.HasPrefix(d.Node.Name, "detail_eave") {
+			m := &d.Parts[0].Material
+			s.walls = append(s.walls, cutWall{node: d.Node, facade: true, height: ceilingY, surfaces: []wallSurface{{m, d.Node, m.BaseColor.W, m.AlphaMode}}})
+		}
+	}
 	s.strips = map[string]*[4][]roomPaint{}
-	for id, seats := range statusStrips(w.built) {
+	for id, seats := range statusStrips(w.built, building(w.level, s.booth[0] != nil)) {
 		s.strips[id] = &[4][]roomPaint{}
 		for n, ms := range seats {
 			for _, m := range ms {
@@ -233,7 +325,7 @@ func (capacity staffCapacity) grow(f Floor) staffCapacity {
 		return capacity
 	}
 	var count staffCapacity
-	for _, crew := range officeCrews(f) {
+	for _, crew := range officeCrews(f, &[13]Crew{}) {
 		for _, face := range crewModels(crew) {
 			if face != "" {
 				count[modelIndex(face)]++
@@ -291,9 +383,19 @@ func (capacity staffCapacity) expand(doc *sceneformat.SceneDoc) error {
 // staffID is the scene object of the n-th instance of a staff model.
 func staffID(model string, n int) string { return fmt.Sprintf("staff_%s_%d", model, n) }
 
+// Only the interior slab cuts away. The structural roof edge and lift cap belong to the facade.
+func (w *world) showCeiling(eyeY float32) {
+	w.built.Objects["office_ceiling"].SetVisible(w.office && (w.roofView || eyeY < ceilingY))
+}
+
 // sceneMode switches between the office and campus object sets each frame, after pose.
 func (w *world) sceneMode(f Floor) {
 	s := w.officeNodes()
+	if w.office && !f.FirstPerson {
+		w.showCeiling(w.officeCamera(1.5).Pos.Y)
+	} else {
+		w.showCeiling(0)
+	}
 	for _, n := range s.office {
 		n.SetVisible(w.office)
 	}
@@ -359,30 +461,85 @@ func (w *world) sceneMode(f Floor) {
 			p.m.BaseColor = color
 		}
 	}
-	s.pulseStrips(officeCrews(f), w.elapsed)
-	s.cutaway(w.orbit, w.elapsed)
+	accepted := 0
+	for _, done := range f.Accepted {
+		if done {
+			accepted++
+		}
+	}
+	for room, panels := range s.displays {
+		crew, _ := f.crewFor(room)
+		if room == f.Room {
+			crew.Names = f.Names
+		}
+		for i, mat := range panels {
+			source := crew
+			if mat.BaseColorTexture.Name == "studio-build" {
+				source, _ = f.crewFor("ops")
+			}
+			row := displayRow(mat.BaseColorTexture.Name, source, accepted)
+			elapsed := w.elapsed
+			if mat.BaseColorTexture.Name == "studio-device" {
+				elapsed += float32(i) * .8
+			}
+			setDisplayFrame(mat, row, elapsed)
+		}
+	}
+	s.pulseStrips(officeCrews(f, &s.crewScratch), w.elapsed)
+	for i, leaves := range s.liftLeaves {
+		s.liftDigits[i][0].SetVisible(!f.Upper)
+		s.liftDigits[i][1].SetVisible(f.Upper && f.Level < 2)
+		delta := max(0, w.elapsed-s.doorAt) / doorTime
+		switch {
+		case f.Lift != i+1:
+			s.liftOpen[i] = max(0, s.liftOpen[i]-delta)
+		case w.ride.car == i+1 && w.ride.trip > 0:
+			// Derive both leaves from the ride clock even if a frame was skipped.
+			s.liftOpen[i] = min(1, max(0, 1-w.ride.trip/doorTime, (w.ride.trip-liftOpenAt)/doorTime))
+		default:
+			s.liftOpen[i] = min(1, s.liftOpen[i]+delta)
+		}
+		travel := .56 * smooth(s.liftOpen[i])
+		leaves[0].SetPosition(vec{X: -travel})
+		leaves[1].SetPosition(vec{X: travel})
+	}
+	for _, chair := range s.reserve {
+		chair.node.SetVisible(f.occupied(chair.room, chair.slot))
+	}
+	if s.booth[0] != nil {
+		r, _ := w.storey().room("meeting")
+		p := r.local(w.player)
+		open := smooth(math3d.Clamp((1.8-absf(p.Z-.28))/.95, 0, 1))
+		if p.X < 2.2 || p.X > 4.3 {
+			open = 0
+		}
+		for i, n := range s.booth {
+			n.SetPosition(vec{X: float32(2-i) * .54 * open})
+		}
+	}
+	s.slideTerraceDoor(w.player)
+	s.doorAt = w.elapsed
 }
 
-const (
-	// wainscot is how high a cut-away wall stays, in metres.
-	wainscot = .35
-	// cutFacing is how squarely a wall must face the camera before it is cut away: the dot product of its outward normal with the view's horizontal direction has to fall below minus this. A wall seen nearly edge-on stays up.
-	cutFacing = .3
-	// cutEase is how long a wall takes to go down or come back up, in seconds.
-	cutEase = .2
-)
+// Preserve each material's original opacity, including tinted glazing.
+type wallSurface struct {
+	m     *scenemodel.Material
+	node  *scene3d.Node
+	alpha float32
+	mode  render3d.AlphaMode
+}
 
-// cutWall is one wall group of the office models (build.py's _wall): its node, its outward normal on the floor, its full height, whether it is decor hanging on a wall rather than the wall itself, and how far down it is now (0 up, 1 cut away).
 type cutWall struct {
-	node   *scene3d.Node
-	normal [2]float32
-	height float32
-	decor  bool
-	low    float32
+	node     *scene3d.Node
+	normal   [2]float32
+	height   float32
+	decor    bool
+	facade   bool
+	surfaces []wallSurface
 }
 
-// cutName matches build.py's wall group names: wall.<side>.<height cm>.<n> and decor.<side>.<height cm>.<n>.
-var cutName = regexp.MustCompile(`^(wall|decor)\.([nsew])\.(\d+)\.\d+$`)
+// cutName matches build.py's wall group names: {wall,facade,decor}.<side>.<height cm>.<n>.
+var cutName = regexp.MustCompile(`^(wall|decor|facade)\.([nsew])\.(\d+)\.\d+$`)
 
 // sideNormal is the outward normal of a wall side on the floor plan: north is -Z.
 var sideNormal = map[string][2]float32{"n": {0, -1}, "s": {0, 1}, "w": {-1, 0}, "e": {1, 0}}
@@ -403,40 +560,66 @@ func cutWalls(scene *scenemodel.Built) []cutWall {
 				continue
 			}
 			cm, _ := strconv.Atoi(m[3])
-			walls = append(walls, cutWall{node: node, normal: sideNormal[m[2]], height: float32(cm) / 100, decor: m[1] == "decor"})
+			walls = append(walls, cutWall{node: node, facade: m[1] == "facade", normal: sideNormal[m[2]], height: float32(cm) / 100, decor: m[1] == "decor"})
 		}
 	}
 	return walls
 }
 
-// wallCut reports whether a wall with this outward normal faces a camera turned orbit from north, and so is cut away. The view looks along (-sin orbit, -cos orbit) on the floor.
-func wallCut(normal [2]float32, orbit float32) bool {
-	return -normal[0]*sin(orbit)-normal[1]*cos(orbit) < -cutFacing
+func (surface wallSurface) blocksPlayer(ray math3d.Ray) bool {
+	bounds := surface.node.WorldBounds()
+	entry, exit, hit := ray.IntersectAABB(bounds)
+	if !hit || entry >= 1 {
+		return false
+	}
+	if surface.node.Name != "detail_eaveRing" {
+		return true
+	}
+	// The ring's bounding box also covers the open interior. Only its border occludes the player.
+	atEdge := func(p vec) bool {
+		return absf(p.X) >= bounds.Max.X-eaveDepth-.34 || absf(p.Z) >= bounds.Max.Z-eaveDepth-.34
+	}
+	return atEdge(ray.At(max(0, entry))) || atEdge(ray.At(min(1, exit)))
 }
 
-// cutaway lowers the walls that face the camera to a wainscot and raises the others, easing over cutEase; the first call places them at once. Decor goes down with its wall and hides once halfway, so nothing hangs in the air over a low wall. A lowered wall's shadow shrinks with it, since the shadow pass draws the same scaled node.
-func (s *officeScene) cutaway(orbit, now float32) {
-	step := float32(1)
-	if s.cutReady {
-		step = max(0, now-s.cutAt) / cutEase
+// Fade only meshes crossing the camera-to-player segment. Never transform the wall or its artwork.
+func (s *officeScene) wallSightline(eye, player vec, follow bool) {
+	ray := math3d.Ray{Origin: eye, Dir: player.Add(vec{Y: .85}).Sub(eye)}
+	for _, wall := range s.walls {
+		for _, surface := range wall.surfaces {
+			alpha, mode := surface.alpha, surface.mode
+			if follow {
+				if surface.blocksPlayer(ray) {
+					alpha, mode = alpha*.22, render3d.AlphaBlend
+				}
+			}
+			surface.m.BaseColor.W, surface.m.AlphaMode = alpha, mode
+		}
 	}
-	s.cutAt, s.cutReady = now, true
-	for i := range s.walls {
-		c := &s.walls[i]
-		want := float32(0)
-		if wallCut(c.normal, orbit) {
-			want = 1
+}
+
+// Keep the bank rigid. Only the sightline from the camera to the player can make it translucent.
+func (s *officeScene) liftSightline(eye, player vec, follow bool) {
+	alpha, mode := float32(1), render3d.AlphaOpaque
+	if follow {
+		ray := math3d.Ray{Origin: eye, Dir: player.Add(vec{Y: .85}).Sub(eye)}
+		if entry, _, hit := ray.IntersectAABB(s.liftBounds); hit && entry < 1 {
+			alpha, mode = .18, render3d.AlphaBlend
 		}
-		if c.low < want {
-			c.low = min(want, c.low+step)
-		} else {
-			c.low = max(want, c.low-step)
-		}
-		k := smooth(c.low)
-		c.node.SetScale(vec{X: 1, Y: 1 - k*(1-min(1, wainscot/c.height)), Z: 1})
-		if c.decor {
-			c.node.SetVisible(c.low < .5)
-		}
+	}
+	for _, surface := range s.liftSurfaces {
+		surface.BaseColor.W, surface.AlphaMode = alpha, mode
+	}
+}
+
+// Open ahead of the threshold from either side, holding both leaves clear while crossing.
+func (s *officeScene) slideTerraceDoor(player vec) {
+	center := terraceCenter(layout.Terrace.Min[1])
+	half := terraceHalfWidth()
+	distance := max(absf(player.X-center.X)-half, absf(player.Z-center.Z))
+	travel := half * smooth(max(0, min(1, (1.85-distance)/1.30)))
+	for i, node := range s.terraceLeaves {
+		node.SetPosition(vec{X: float32(2*i-1) * travel})
 	}
 }
 
@@ -453,7 +636,7 @@ func (s *officeScene) pulseStrips(crews []Crew, t float32) {
 			continue
 		}
 		for n, strip := range seats {
-			typing := c.Phase == "building" && c.Active == n && c.Names[n] != ""
+			typing := c.Phase == "building" && (c.Working[n] || c.Active == n) && c.Names[n] != ""
 			// A near-square blink reads better than a slow fade from 18 m.
 			k := math3d.Clamp(.5+1.5*sin(2*math.Pi*typingGlance*t), 0, 1)
 			for _, p := range strip {
@@ -518,11 +701,28 @@ func (w *world) logStats(stats render3d.RenderStats) {
 		return
 	}
 	s.reported = time.Now()
-	fmt.Printf("Skyport stats: office=%v zoom=%d draws=%d opaque=%d transparent=%d batches=%d items=%d visible=%d culled=%d occluded=%d triangles=%d materials=%d pipelines=%d gpu=%.2fms\n",
-		w.office, w.zoomStep(), stats.TotalDrawCalls, stats.OpaqueDraws, stats.TransparentDraws, stats.InstancedBatches, stats.TotalItems, stats.VisibleItems, stats.CulledItems, stats.Occluded, stats.Triangles, stats.MaterialSwitches, stats.PipelineSwitches, stats.GPUMs)
+	cpu := 0.0
+	if s.frames > 0 {
+		cpu = float64(s.cpu.Microseconds()) / 1000 / float64(s.frames)
+	}
+	fmt.Printf("Skyport stats: office=%v zoom=%.2f draws=%d opaque=%d transparent=%d batches=%d items=%d visible=%d culled=%d occluded=%d triangles=%d materials=%d pipelines=%d gpu=%.2fms cpu=%.2fms cpupeak=%.2fms frames=%d\n",
+		w.office, w.zoomDistance(), stats.TotalDrawCalls, stats.OpaqueDraws, stats.TransparentDraws, stats.InstancedBatches, stats.TotalItems, stats.VisibleItems, stats.CulledItems, stats.Occluded, stats.Triangles, stats.MaterialSwitches, stats.PipelineSwitches, stats.GPUMs, cpu, float64(s.cpuPeak.Microseconds())/1000, s.frames)
+	s.cpu, s.cpuPeak, s.frames = 0, 0, 0
 }
 
-// castLook is the cel look shared by the cast and the staff pool: the toon ramp and the factor every untextured base colour is multiplied by.
+// timeFrame adds the CPU time of the frame render started at start to the next stats report.
+func (w *world) timeFrame(start time.Time) {
+	s := w.scn
+	if s == nil || !s.stats {
+		return
+	}
+	d := time.Since(start)
+	s.cpu += d
+	s.cpuPeak = max(s.cpuPeak, d)
+	s.frames++
+}
+
+// castLook is the cel look shared by the cast and the staff pool: the toon ramp and the factor every cel-shaded base colour is multiplied by, a skinned character's textured one included.
 type castLook struct {
 	toon  scenemodel.ToonShading
 	shade float32
@@ -549,7 +749,7 @@ func shadeCast(scene *scenemodel.Built, look castLook) {
 	for _, drawable := range scene.Drawables {
 		staff := strings.HasPrefix(drawable.Object, "staff_")
 		switch drawable.Object {
-		case "ceo", "mira", "ken", "luna", "hire1", "hire2", "hire3", "horizon", "garden":
+		case "ceo", "mira", "ken", "luna", "hire1", "hire2", "hire3", "horizon", "garden", "prop_lobby_ken", "prop_lobby_luna":
 		default:
 			if !staff {
 				for _, i := range glow[drawable] {
@@ -575,7 +775,8 @@ func shadeCast(scene *scenemodel.Built, look castLook) {
 				}
 				continue
 			}
-			if m.BaseColorTexture != nil {
+			if m.BaseColorTexture != nil && (drawable.Skin == nil || m.Unlit) {
+				// A rigid character's painted face and silk sash carry their own shading. A skinned character (rig.py) paints its whole body in one texture, so it is cel shaded and outlined like the flat colours, its base colour tinting the texture; only its face, which rig.py exports unlit, stays as painted.
 				m.Unlit = true
 				continue
 			}
@@ -584,8 +785,8 @@ func shadeCast(scene *scenemodel.Built, look castLook) {
 			m.BaseColor.Z *= look.shade
 			m.Shading = scenemodel.MaterialToon
 			m.Toon = look.toon
-			if staff {
-				// Distant staff stay outline-free so the current room's cast stands out.
+			if staff || look == officeCast && drawable.Skin != nil {
+				// Avoid rebuilding outline normals on every animated office mesh each frame.
 				m.OutlineWidth = 0
 				continue
 			}
@@ -606,16 +807,16 @@ func glowingParts(scene *scenemodel.Built) map[*scenemodel.Drawable][]int {
 	return glow
 }
 
-// officeParts visits every triangle part of the office models with its glTF material name. Build does not keep material names on parts, so each drawable is traced back to its glTF node, whose triangle primitives become its parts in order.
+// officeParts visits every triangle part of the office models (the floor, the rooms and the generated props placed in them) with its glTF material name. Build does not keep material names on parts, so each drawable is traced back to its glTF node, whose triangle primitives become its parts in order.
 func officeParts(scene *scenemodel.Built, visit func(d *scenemodel.Drawable, part int, material string)) {
 	byNode := map[*scene3d.Node]*scenemodel.Drawable{}
 	for _, d := range scene.Drawables {
-		if d.Object == "office_floor" || strings.HasPrefix(d.Object, "room_") {
+		if _, ok := officeRoom(d.Object); ok {
 			byNode[d.Node] = d
 		}
 	}
 	for obj, model := range scene.Models {
-		if obj != "office_floor" && !strings.HasPrefix(obj, "room_") {
+		if _, ok := officeRoom(obj); !ok {
 			continue
 		}
 		for gi, node := range model.Nodes {
@@ -645,11 +846,11 @@ func officeParts(scene *scenemodel.Built, visit func(d *scenemodel.Drawable, par
 const stripTop = .9
 
 // statusStrips groups the screen-coloured activity lights by room and seat.
-func statusStrips(scene *scenemodel.Built) map[string]*[4][]*scenemodel.Material {
+func statusStrips(scene *scenemodel.Built, floor *officeLayout) map[string]*[4][]*scenemodel.Material {
 	strips := map[string]*[4][]*scenemodel.Material{}
 	officeParts(scene, func(d *scenemodel.Drawable, part int, material string) {
-		id, ok := strings.CutPrefix(d.Object, "room_")
-		r, found := layoutRoom(id)
+		id, ok := officeRoom(d.Object)
+		r, found := floor.room(id)
 		if !ok || !found || r.Kind != "desk" || material != "screen" {
 			return
 		}
@@ -670,6 +871,22 @@ func statusStrips(scene *scenemodel.Built) map[string]*[4][]*scenemodel.Material
 		strips[id][seat] = append(strips[id][seat], &d.Parts[part].Material)
 	})
 	return strips
+}
+
+// officeRoom reports which part of the office floor a scene object draws: the room id for room_<id> and for the generated props placed in it (prop_<id>_<n>, children of the room's object written by models/build.py), and floor for office_floor and its props.
+func officeRoom(object string) (string, bool) {
+	if object == "office_floor" {
+		return "floor", true
+	}
+	if id, ok := strings.CutPrefix(object, "room_"); ok {
+		return id, true
+	}
+	if rest, ok := strings.CutPrefix(object, "prop_"); ok {
+		if i := strings.LastIndexByte(rest, '_'); i > 0 {
+			return rest[:i], true
+		}
+	}
+	return "", false
 }
 
 // glowing reports whether a material name, as kiln exports it ("screen.material.yaml") or bare ("screen"), is one the office lights itself.

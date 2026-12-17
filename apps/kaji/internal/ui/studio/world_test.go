@@ -2,6 +2,7 @@ package studio
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/game/pkg/input"
@@ -25,10 +26,26 @@ func TestSkyportCast(t *testing.T) {
 		t.Fatal(err)
 	}
 	shadeCast(scene, campusCast)
-	textures, shaded := map[string]bool{}, map[string]bool{}
+	textures, shaded, skinned, capes := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+	faces := map[string]int{}
 	for _, d := range scene.Drawables {
+		if d.Skin != nil {
+			skinned[d.Object] = true
+		}
 		for _, p := range d.Parts {
 			m := p.Material
+			if d.Skin != nil && m.BaseColorTexture != nil {
+				// rig.py exports a skinned character's face unlit, like the rigid characters' painted faces. The rest of its texture, the double-sided cape included, is cel shaded and outlined unless it is staff.
+				switch {
+				case m.Unlit:
+					faces[d.Object]++
+				case m.Shading != scenemodel.MaterialToon || m.HasOutline() == strings.HasPrefix(d.Object, "staff_"):
+					t.Errorf("%s: skinned body texture: shading %v, outline %v", d.Object, m.Shading, m.HasOutline())
+				case m.DoubleSided:
+					capes[d.Object] = true
+				}
+				textures[d.Object] = true
+			}
 			if m.BaseColorTexture != nil && m.Unlit {
 				textures[d.Object] = true
 				if d.Object == "garden" && (m.AlphaMode != render3d.AlphaMask || !m.DoubleSided) {
@@ -46,9 +63,18 @@ func TestSkyportCast(t *testing.T) {
 	if !textures["horizon"] {
 		t.Fatal("missing sky panorama")
 	}
+	// Every character is a rig.py character: one textured mesh skinned to the same joint names the rigid cast.py characters used. cast.py would quietly rebuild a rigid one if its GLB went missing.
+	for _, id := range []string{"ceo", "mira", "ken", "luna", "hire1", "hire2", "hire3"} {
+		if !skinned[id] {
+			t.Errorf("%s: missing skin", id)
+		}
+		if faces[id] != 1 || !capes[id] {
+			t.Errorf("%s: %d unlit face parts, double-sided cape %v; rig.py exports one of each", id, faces[id], capes[id])
+		}
+	}
 	for _, id := range []string{"ceo", "mira", "ken", "luna", "hire1", "hire2", "hire3"} {
 		if !shaded[id] || !textures[id] {
-			t.Errorf("%s: missing cel material or face texture", id)
+			t.Errorf("%s: missing cel material or texture", id)
 		}
 		root := scene.Objects[id]
 		for _, joint := range []string{"head", "mantle", "armL", "armR", "cuffL", "cuffR", "legL", "legR", "bootL", "bootR", "sashL", "sashR"} {
@@ -115,7 +141,7 @@ func TestOfficeLayout(t *testing.T) {
 	// Reception is where the CEO starts, by the entrance in the middle of the south side, facing north.
 	w = world{keys: input.NewActions(), office: true}
 	w.enter("lobby")
-	if w.player.Sub(vec{X: 0, Z: 10.2}).Len() > 1e-4 || w.yaw != math.Pi {
+	if w.player.Sub(vec{X: -1.4, Z: 11.8}).Len() > 1e-4 || w.yaw != math.Pi {
 		t.Fatalf("the CEO must start inside reception facing north: %v %v", w.player, w.yaw)
 	}
 	// Every door is reachable from reception along the corridors.
@@ -224,17 +250,17 @@ func TestOfficeLayout(t *testing.T) {
 	if w.room != "marketing" || len(arrived) != 1 || arrived[0] != "marketing" {
 		t.Fatalf("walking into marketing did not select it: %s %v", w.room, arrived)
 	}
-	// The camera stays above the building at 55° for every zoom step and every turn of the view.
-	for step := range zoomDistances {
+	// The camera stays above the building at 55° across the zoom range and every turn of the view.
+	for _, distance := range []float32{9, 11, 18, 29.5, 41, 53, zoomFar} {
 		for tilt := float32(-math.Pi); tilt <= math.Pi; tilt += .1 {
-			w.planner().zoom, w.orbit = step, tilt
+			w.planner().zoom, w.orbit = distance, tilt
 			w.snapCamera()
 			cam := w.camera(16.0 / 9)
 			focus := w.planner().focus
 			d := cam.Pos.Sub(focus)
 			pitch := math.Atan2(float64(d.Y), math.Hypot(float64(d.X), float64(d.Z)))
 			if cam.Pos.Y < 8 || math.Abs(pitch-officePitch) > 1e-4 || math.Abs(float64(d.Len()-w.zoomDistance())) > 1e-3 {
-				t.Fatalf("zoom %d tilt %.2f: eye %v pitch %.4f", step, tilt, cam.Pos, pitch)
+				t.Fatalf("zoom %.2f tilt %.2f: eye %v pitch %.4f", distance, tilt, cam.Pos, pitch)
 			}
 		}
 	}
@@ -265,7 +291,7 @@ func crossesObstacle(a, b vec) (rect, bool) {
 	return rect{}, false
 }
 
-// waitingSofa is one of reception's waiting sofa seats. Nobody is ever seated there, and the layout's counter rectangle is the bounding box of the counter arc, which covers their approach points.
+// waitingSofa is one of reception's waiting sofa seats. These seats are not assigned to employees.
 func waitingSofa(room string, seat int) bool { return room == "lobby" && seat > 0 }
 
 // TestSignTap walks into a room whose sign is tapped: the CEO follows the corridors, the room becomes current only on entering it, through arrive, and a tap beside the sign walks on the floor instead.
