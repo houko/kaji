@@ -195,9 +195,9 @@ _GRID_X = [-_EDGE_X, -8.05, 8.05, _EDGE_X]
 _GRID_Z = [-_EDGE_Z, -5.1, 5.1, _EDGE_Z]
 
 
-def _aisles(north):
+def _aisles(north, zones):
     # The middle of each aisle between neighbouring zones of the north or south row, west to east.
-    row = sorted((cx - hw, cx + hw) for _, _, cx, cz, hw, _, _ in _ROOMS if (cz < 0 if north else cz > 0))
+    row = sorted((cx - hw, cx + hw) for _, _, cx, cz, hw, _, _ in zones if (cz < 0 if north else cz > 0))
     return [round((row[k][1] + row[k + 1][0]) / 2, 4) for k in range(len(row) - 1)]
 
 
@@ -212,9 +212,19 @@ def _round(v):
     return v
 
 
-def _layout():
+# R&D keeps the lift and terrace cores but groups production bays around a recessed central planning area.
+_RD_CENTERS = {
+    "design": (-20, -10.5), "marketing": (-12, -10.5), "product": (0, -11.7),
+    "engineering": (11, -10.5), "launch": (19, -10.5),
+    "meeting": (16, 0), "data": (-16, 0),
+    "ops": (-20, 10.2), "security": (-12, 10.2), "support": (19, 10.2),
+}
+
+
+def _layout(centers=None):
+    zones = [(rid, kind, *(centers or {}).get(rid, (cx, cz)), hw, accent, carpet) for rid, kind, cx, cz, hw, accent, carpet in _ROOMS]
     rooms = []
-    for rid, kind, cx, cz, hw, accent, carpet in _ROOMS:
+    for rid, kind, cx, cz, hw, accent, carpet in zones:
         # A zone's way in is near its front-right corner (reception and lounge face their own central entrances).
         door = [-1.2, 1.2] if kind in ("lobby", "lounge") else [round(hw - 2.1, 4), round(hw - 0.7, 4)]
         mid = (door[0] + door[1]) / 2
@@ -251,6 +261,9 @@ def _layout():
             room["call"] = [round(mid - 1.05, 4), 1.75, 0.5]
         if rid in _ENCLOSED:
             room["closed"] = True
+        if centers and rid == "data":
+            for x in (-3.31, 3.31):
+                obstacles.append(_rect(x - .42, -.77, x + .42, .21))
         room["obstacles"] = obstacles + _room_walls(rid, hw, door)
         # Glass hides nothing; only a solid back wall does.
         room["occluders"] = [dict(_rect(-hw, -2.575, hw, -2.425), height=_RECEPTION_HEIGHT if rid == "lobby" else 2.4)] if rid in _SOLID_BACK else []
@@ -267,7 +280,7 @@ def _layout():
                 edges.append([i, i + len(xs)])
     rows = [[zi * len(xs) + xi for xi in range(len(xs))] for zi in range(len(zs))]
     for north, row in ((True, 0), (False, 2)):
-        for x in _aisles(north):
+        for x in _aisles(north, zones):
             pair = []
             for zi in (row, row + 1):
                 pair.append(len(nodes))
@@ -309,6 +322,7 @@ LAYOUT = _layout()
 
 if "--layout" in sys.argv:
     (out / "office.layout.json").write_text(json.dumps(LAYOUT, indent=1) + "\n")
+    (out / "research.layout.json").write_text(json.dumps(_layout(_RD_CENTERS), indent=1) + "\n")
     sys.exit(0)
 
 tmp = tempfile.TemporaryDirectory()

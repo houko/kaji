@@ -7,10 +7,11 @@ import (
 
 // officeLayout is models/office.layout.json, written by `python3 models/build.py --layout` from its LAYOUT dict. Room geometry is in room-local metres (origin at the room centre, local +Z toward the door and the camera); room centres and the corridor graph are world metres on the floor plane (X east, Z south).
 type officeLayout struct {
-	Version int        `json:"version"`
-	Bounds  rect       `json:"bounds"`
-	Lifts   [2]float32 `json:"lifts"`
-	Terrace rect       `json:"terrace"`
+	obstacles []rect
+	Version   int        `json:"version"`
+	Bounds    rect       `json:"bounds"`
+	Lifts     [2]float32 `json:"lifts"`
+	Terrace   rect       `json:"terrace"`
 	// Props are corridor furniture (plants, benches, water coolers, vending machines) as world-metre rectangles; the kind each was built as is in the JSON for the model builder only.
 	Props []rect `json:"props"`
 	// Core is the executive desk footprint in the atrium.
@@ -45,6 +46,7 @@ type seat struct {
 }
 
 type roomLayout struct {
+	upper  bool
 	ID     string     `json:"id"`
 	Kind   string     `json:"kind"` // desk, meeting, lounge or lobby
 	Center [2]float32 `json:"center"`
@@ -76,16 +78,34 @@ type corridors struct {
 	Doors map[string]int `json:"doors"`
 }
 
-var layout = mustLayout()
+var layout = loadStorey("office", false)
+var research = loadStorey("research", true)
 
-func mustLayout() officeLayout {
-	data, err := assets.ReadFile("models/office.layout.json")
+func storey(upper bool) *officeLayout {
+	if upper {
+		return &research
+	}
+	return &layout
+}
+
+func (w *world) storey() *officeLayout { return storey(w.upper) }
+
+func loadStorey(name string, upper bool) officeLayout {
+	data, err := assets.ReadFile("models/" + name + ".layout.json")
 	if err != nil {
 		panic(err)
 	}
 	var l officeLayout
 	if err := json.Unmarshal(data, &l); err != nil {
 		panic(fmt.Errorf("office layout: %w", err))
+	}
+	l.obstacles = append(append([]rect(nil), l.Props...), l.Core)
+	for i := range l.Rooms {
+		r := &l.Rooms[i]
+		r.upper = upper
+		for _, b := range r.Obstacles {
+			l.obstacles = append(l.obstacles, r.worldRect(b))
+		}
 	}
 	return l
 }
@@ -100,7 +120,8 @@ func nearestLift(x float32) int {
 }
 
 // layoutRoom is the office room with this id.
-func layoutRoom(id string) (*roomLayout, bool) {
+func layoutRoom(id string) (*roomLayout, bool) { return layout.room(id) }
+func (layout *officeLayout) room(id string) (*roomLayout, bool) {
 	for i := range layout.Rooms {
 		if layout.Rooms[i].ID == id {
 			return &layout.Rooms[i], true

@@ -10,10 +10,10 @@ import (
 func TestOfficeUse(t *testing.T) {
 	w := officeWorld("engineering")
 	w.built = buildStudio(t)
-	if err := addOfficeDetail(w.built); err != nil {
+	if err := fitStorey(w.built, &research); err != nil {
 		t.Fatal(err)
 	}
-	f := Floor{Office: true, Room: w.room, FirstPerson: true}
+	f := Floor{Office: true, Room: w.room, FirstPerson: true, Upper: true}
 	w.keys.Bind("talk", input.Key("f"))
 	w.step(.016, f, func(int) {})
 	w.pose(f)
@@ -27,7 +27,7 @@ func TestOfficeUse(t *testing.T) {
 	if !w.useObject(ray, f) || last != Department {
 		t.Fatalf("desk action %v, %v -> %v", last, eye, center)
 	}
-	r, _ := layoutRoom(w.room)
+	r, _ := w.storey().room(w.room)
 	seat := r.Seats[2]
 	point := r.at(seat.Pos)
 	if !w.useObject(math3d.Ray{Origin: point.Add(vec{Y: 2}), Dir: vec{Y: -1}}, f) || w.seatUse == nil {
@@ -188,5 +188,51 @@ func TestLiveDepartmentDisplays(t *testing.T) {
 	}
 	if len(seen) != 3 {
 		t.Fatalf("missing department panels: %v", seen)
+	}
+}
+
+func TestOfficeStationActions(t *testing.T) {
+	for _, up := range []bool{false, true} {
+		w := officeWorld("lobby")
+		w.built = buildStudio(t)
+		if err := fitStorey(w.built, storey(up)); err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			id     string
+			up     bool
+			target vec
+			event  int
+		}{
+			{"lobby", true, vec{Y: 1.7, Z: -2.09}, ProjectBoard},
+			{"lounge", true, vec{Y: 1.5, Z: -1.986}, Playtest},
+			{"meeting", true, vec{Y: 1.58, Z: -1.98}, Department},
+			{"support", true, vec{X: .205, Y: 1.136, Z: -.22}, Department},
+			{"data", true, vec{Y: 1.38, Z: -.184}, Department},
+			{"design", false, vec{Y: 1.38, Z: -.21}, 0},
+			{"engineering", false, vec{Y: 1.48, Z: -.23}, ProjectBoard},
+		} {
+			if tc.up != up {
+				continue
+			}
+			w.upper = up
+			w.enter(tc.id)
+			f := Floor{Office: true, Room: tc.id, Upper: up, FirstPerson: true}
+			event := 0
+			w.inspect = func(n int) { event = n }
+			w.step(.016, f, w.inspect)
+			w.pose(f)
+			w.sceneMode(f)
+			r, _ := w.officeRoom()
+			if pos := w.built.Objects["room_"+tc.id].Local.Pos; pos.Sub(r.frame().origin).Len() > .01 {
+				t.Errorf("%s misplaced %v", tc.id, pos)
+			}
+			eye := r.world(vec{Y: 1.6, Z: 1.55})
+			ray := math3d.Ray{Origin: eye, Dir: r.world(tc.target).Sub(eye).Norm()}
+			if !w.useObject(ray, f) || event != tc.event || tc.event == 0 && w.objectView == nil {
+				kind, id, _, at := w.pickObject(ray, f)
+				t.Errorf("%s picked %q %q at %v, got event %d", tc.id, id, kind, at, event)
+			}
+		}
 	}
 }

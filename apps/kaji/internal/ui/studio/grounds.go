@@ -51,7 +51,7 @@ func (b *fittings) atrium() {
 	}
 }
 
-func (b *fittings) canopy() {
+func (b *fittings) canopy(layout *officeLayout) {
 	// Recessed ventilation slots alternate with the existing light grid. All fittings inherit the ceiling's cutaway.
 	for x := -22; x <= 22; x += 4 {
 		for z := -15; z <= 15; z += 6 {

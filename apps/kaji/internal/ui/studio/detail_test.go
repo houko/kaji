@@ -7,6 +7,8 @@ import (
 	"github.com/nsgo-dev/game/pkg/scenemodel"
 )
 
+func addOfficeDetail(scene *scenemodel.Built) error { return fitStorey(scene, &layout) }
+
 func TestOfficeDetail(t *testing.T) {
 	for _, uniforms := range []bool{false, true} {
 		scene := buildCast(t, uniforms)

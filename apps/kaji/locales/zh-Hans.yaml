@@ -1637,9 +1637,9 @@ studioDay:
 studioNight:
   message: "夜间"
 studioAnnex:
-  message: "楼上"
+  message: "游戏研发中心"
 studioGround:
-  message: "主楼层"
+  message: "公司总部"
 studioProduct:
   message: "产品部"
 studioEngineering:
@@ -5354,3 +5354,69 @@ skyOpen:
   message: "展开星图"
 skyReward:
   message: "庆典灯火已解锁"
+studioShowroom:
+  message: "游戏展厅"
+studioShowcase:
+  message: "策划演示路线，确定展示重点和体验目标。"
+studioGalleryHall:
+  message: "IP 画廊"
+studioCurate:
+  message: "整理角色立绘、世界观和展陈方案。"
+studioDemoLab:
+  message: "互动演示"
+studioPrototype:
+  message: "制作可操作的演示版本，验证核心体验。"
+studioPublishing:
+  message: "发行运营"
+studioBusiness:
+  message: "商务会议室"
+studioCoffee:
+  message: "咖啡厅"
+studioWelcomeDesk:
+  message: "品牌前台"
+studioProgressHub:
+  message: "研发进度台"
+studioHubPitch:
+  message: "查看当前项目进度和待验收的工作。"
+studioLevelDesign:
+  message: "游戏策划"
+studioLevelBrief:
+  message: "设计玩法、关卡路线和试玩验收标准。"
+studioArtTeam:
+  message: "角色原画"
+studioArtBrief:
+  message: "设计角色造型、配色和原画设定。"
+studioClientTeam:
+  message: "客户端"
+studioClientBrief:
+  message: "实现操作、玩法和客户端表现并验证。"
+studioServerTeam:
+  message: "服务端"
+studioServerBrief:
+  message: "实现服务逻辑，在本地验证接口与数据一致性。"
+studioQaLab:
+  message: "测试机房"
+studioQaBrief:
+  message: "复现问题，执行回归测试，记录结果和风险。"
+studioAnimationTeam:
+  message: "3D 与动画"
+studioAnimationBrief:
+  message: "制作模型、绑定和动作，检查导出结果。"
+studioDevices:
+  message: "设备实验室"
+studioDeviceBrief:
+  message: "验证各设备的输入、画面和性能。"
+studioBuildRoom:
+  message: "构建中心"
+studioPackageLab:
+  message: "版本验证"
+studioPackageBrief:
+  message: "检查本地安装包、版本与完整性。"
+studioSoundRoom:
+  message: "录音棚"
+studioSoundBrief:
+  message: "编排配音台本、音效和混音方案。"
+studioPlayRoom:
+  message: "试玩区"
+studioPlayBrief:
+  message: "试玩星港地图，和同事讨论体验。"

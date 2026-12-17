@@ -53,11 +53,65 @@ var rooms = []studioRoom{
 	{"lounge", "Ken", locales.StudioLounge, locales.StudioRest, lucide.Coffee, roomLounge},
 }
 
-func StudioScreen(cx *core.Scope, app *state.AppState) core.Node {
+// Room IDs remain stable across project history. Floor-specific names and responsibilities follow the same IDs as the scene.
+func stationRoom(r studioRoom, upper bool) studioRoom {
+	if !upper {
+		switch r.id {
+		case "lobby":
+			r.title = locales.StudioWelcomeDesk
+		case "product":
+			r.title, r.pitch = locales.StudioShowroom, locales.StudioShowcase
+		case "design":
+			r.title, r.pitch = locales.StudioGalleryHall, locales.StudioCurate
+		case "engineering":
+			r.title, r.pitch = locales.StudioDemoLab, locales.StudioPrototype
+		case "launch":
+			r.title = locales.StudioPublishing
+		case "meeting":
+			r.title = locales.StudioBusiness
+		case "lounge":
+			r.title = locales.StudioCoffee
+		}
+		return r
+	}
+	switch r.id {
+	case "lobby":
+		r.title, r.pitch = locales.StudioProgressHub, locales.StudioHubPitch
+	case "product":
+		r.title, r.pitch = locales.StudioLevelDesign, locales.StudioLevelBrief
+	case "design":
+		r.title, r.pitch = locales.StudioArtTeam, locales.StudioArtBrief
+	case "engineering":
+		r.title, r.pitch = locales.StudioClientTeam, locales.StudioClientBrief
+	case "launch":
+		r.title, r.pitch = locales.StudioServerTeam, locales.StudioServerBrief
+	case "data":
+		r.title, r.pitch = locales.StudioQaLab, locales.StudioQaBrief
+	case "marketing":
+		r.title, r.pitch = locales.StudioAnimationTeam, locales.StudioAnimationBrief
+	case "support":
+		r.title, r.pitch = locales.StudioDevices, locales.StudioDeviceBrief
+	case "ops":
+		r.title = locales.StudioBuildRoom
+	case "security":
+		r.title, r.pitch = locales.StudioPackageLab, locales.StudioPackageBrief
+	case "meeting":
+		r.title, r.pitch = locales.StudioSoundRoom, locales.StudioSoundBrief
+	case "lounge":
+		r.title, r.pitch = locales.StudioPlayRoom, locales.StudioPlayBrief
+	}
+	return r
+}
+
+func floorStaff(staff []protocol.StudioEmployee, upper bool) []protocol.StudioEmployee {
+	return slices.DeleteFunc(slices.Clone(staff), func(p protocol.StudioEmployee) bool { return p.Upper != upper })
+}
+
+func StudioScreen(cx *core.Scope, app *state.AppState, playtest func()) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		app.ActiveHostID.Get()
 		terminal := cx.Env().Idiom() == core.IdiomPhone || cx.Env().Idiom() == core.IdiomTablet
-		return core.Untracked(cx, func() core.Node { return studioGame(cx, app, terminal) })
+		return core.Untracked(cx, func() core.Node { return studioGame(cx, app, terminal, playtest) })
 	})
 }
 
@@ -94,10 +148,10 @@ func studioPhase(cx *core.Scope, it protocol.BotItem) string {
 func StudioTerminal(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		app.ActiveHostID.Get()
-		return core.Untracked(cx, func() core.Node { return studioGame(cx, app, true) })
+		return core.Untracked(cx, func() core.Node { return studioGame(cx, app, true, nil) })
 	})
 }
-func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
+func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest func()) core.Node {
 	if !terminal {
 		cx.SetSubtreeAppearance(core.AppearanceDark)
 		cx.SetTheme(theme.CampusTheme(""))
@@ -105,6 +159,16 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	game := state.NewStudio(cx, app)
 	house := core.NewPersisted(cx, "kaji.studio.floors."+app.ActiveHostID.Get(), officeFloors{}, core.PersistOptions{})
 	floorIndex := core.NewSignal(cx, 0)
+	upper := func() bool { return floorIndex.Get() == 1 }
+	staffHere := func() []protocol.StudioEmployee { return floorStaff(game.Staff.Get(), upper()) }
+	roomName := func(id string, up bool) string {
+		for _, r := range rooms {
+			if r.id == id {
+				return stationRoom(r, up).title(cx)
+			}
+		}
+		return id
+	}
 	shifts := core.NewPersisted(cx, "kaji.studio.shifts."+app.ActiveHostID.Get(), map[string]string{}, core.PersistOptions{})
 	pinFloor := func(ws string) {
 		if terminal {
@@ -112,7 +176,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		}
 		prefs := house.GetUntracked()
 		if ws != "" && prefs.Products[1-floorIndex.Get()] == ws {
-			floorIndex.Set(1 - floorIndex.Get())
+			prefs.Products[1-floorIndex.Get()] = ""
 		}
 		if prefs.Products[floorIndex.Get()] != ws {
 			prefs.Products[floorIndex.Get()] = ws
@@ -159,14 +223,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		}
 		return protocol.StudioEmployee{}, false
 	}
-	roomTitleFor := func(id string) string {
-		for _, r := range rooms {
-			if r.id == id {
-				return r.title(cx)
-			}
-		}
-		return id
-	}
+	roomTitleFor := func(id string) string { return roomName(id, upper()) }
 	departmentView := func() { panelMode.Set(department) }
 	openPanel := func(mode int) {
 		if menu.Get() && panelMode.Get() == liftPanel {
@@ -208,7 +265,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	startBrief := func() { section.Set(""); selected.Set(0); milestone.Set("") }
 	baseID := core.NewSignal(cx, "")
 
-	currentRoom := func() studioRoom { return rooms[room.Get()] }
+	currentRoom := func() studioRoom { return stationRoom(rooms[room.Get()], upper()) }
 	items := core.NewMemoFunc(cx, func() []protocol.BotItem {
 		return officeAttention(withStudioFixture(game.Items()), app.Agents.Get(), locales.StudioApprovals(cx))
 	}, func(a, b []protocol.BotItem) bool { return false }).Get
@@ -287,6 +344,11 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		if !menu.Get() || panelMode.Get() != liftPanel {
 			departmentView()
 		}
+		if item.Studio.Upper {
+			floorIndex.Set(1)
+		} else {
+			floorIndex.Set(0)
+		}
 		pinFloor(item.WorkspaceID)
 		baseID.Set(latest(item.WorkspaceID).ID)
 		milestone.Set(item.ID)
@@ -342,7 +404,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		}
 		if lead.Get() == "demo" {
 			for _, p := range game.Staff.Get() {
-				if p.Room == currentRoom().id && p.Seat == 0 {
+				if p.Upper == upper() && p.Room == currentRoom().id && p.Seat == 0 {
 					for _, b := range app.Bots.Bots.Get() {
 						if b.ID == p.ID && b.Provider == "demo" {
 							return b
@@ -371,6 +433,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	progress := func() []bool { return officeMilestones(items(), find(baseID.Get()).WorkspaceID) }
 	roster := func() []protocol.Bot { return withStudioFixtureBots(app.Bots.SortedBots()) }
 	resting := func() []protocol.Bot {
+		if upper() {
+			return nil
+		}
 		claimed := map[string]bool{}
 		for _, p := range game.Staff.Get() {
 			claimed[p.ID] = true
@@ -389,9 +454,16 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		}
 		return idle
 	}
-	crews := crewMemo(cx, scoped, resting, project.Get, func(r studioRoom) string { return r.title(cx) })
+	crews := crewMemo(cx, scoped, resting, project.Get, func(r studioRoom) string { return stationRoom(r, upper()).title(cx) })
 	present := core.NewMemoFunc(cx, func() *[12]studio.Crew {
-		return officeStaffFloor(officeAttendance(crews.Get(), shifts.Get()), game.Staff.Get(), items(), scoped())
+		base := officeAttendance(crews.Get(), shifts.Get())
+		if upper() {
+			copy := *base
+			copy[0].Names = [4]string{}
+			copy[0].Phase = ""
+			base = &copy
+		}
+		return officeStaffFloor(base, staffHere(), items(), scoped())
 	}, func(a, b *[12]studio.Crew) bool { return *a == *b })
 	crewOf := func(i int) studio.Crew { return present.Get()[i] }
 	linking := core.NewSignal(cx, false)
@@ -468,7 +540,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		}
 		off := false
 		starter := protocol.BotCreateRequest{Name: b.Name, Purpose: currentRoom().title(cx), Provider: b.Provider, Model: b.Model, PermissionMode: protocol.BotPermAsk, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff}
-		order := protocol.StudioOrder{Room: currentRoom().id, ProjectID: project.Get(), BotID: b.ID, Seats: seats.Get(), Brief: brief(), ContinueFrom: latest(find(baseID.Get()).WorkspaceID).ID}
+		order := protocol.StudioOrder{Upper: upper(), Room: currentRoom().id, ProjectID: project.Get(), BotID: b.ID, Seats: seats.Get(), Brief: brief(), ContinueFrom: latest(find(baseID.Get()).WorkspaceID).ID}
 		if delivery {
 			order.Seats = 3
 			order.Delivery = true
@@ -503,7 +575,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		basis = core.Pct(30)
 	}
 	for i, r := range rooms {
-		tabs = append(tabs, motion.Button{TestID: "studio-room-" + r.id, Selected: func() bool { return room.Get() == i }, LabelFunc: func() string { return r.title(cx) },
+		tabs = append(tabs, motion.Button{TestID: "studio-room-" + r.id, Selected: func() bool { return room.Get() == i }, LabelFunc: func() string { return stationRoom(r, upper()).title(cx) },
 			OnPress: func(core.PressEvent) {
 				chooseRoom(i)
 				if !terminal {
@@ -518,9 +590,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			},
 			Children: []core.Node{ui.Icon(r.icon, 14, gold), ui.Textf(func() string {
 				if progress()[i] {
-					return "✓ " + r.title(cx)
+					return "✓ " + stationRoom(r, upper()).title(cx)
 				}
-				return r.title(cx)
+				return stationRoom(r, upper()).title(cx)
 			}, 12, ui.Medium, white),
 				core.View{Style: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 3.5, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Background: crewOf(i).Dot()} }},
 				core.Show{When: func() bool { return crewOf(i).Headcount() > 0 }, Then: func(cx *core.Scope) core.Node {
@@ -598,7 +670,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 				confirm := core.NewSignal(cx, false)
 				return core.View{Style: core.Style{Padding: core.All(10), CornerRadius: 12, Gap: 6}, StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} }, Children: []core.Node{
 					ui.Textf(func() string { return item().Brief }, 14, ui.Medium, colors.Text),
-					ui.Textf(func() string { return roomTitleFor(item().Room) + "  ·  " + projectLabel(item().Project) }, 12, ui.Regular, colors.Muted),
+					ui.Textf(func() string {
+						return roomName(item().Room, item().Floor == 1) + "  ·  " + projectLabel(item().Project)
+					}, 12, ui.Regular, colors.Muted),
 					core.View{Style: row, Children: []core.Node{
 						small("studio-load-plan-"+item().ID, lucide.NotebookPen, func() string { return locales.StudioLoadPlan(cx) }, func() { loadPlan(item()) }),
 						small("studio-delete-"+item().ID, lucide.Trash, func() string {
@@ -706,7 +780,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 				Children: []core.Node{core.Text{ContentFunc: func() string { return item().Title }, MaxLines: 2, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}, StyleFunc: ui.Colored(colors.Text)},
 					ui.Textf(func() string {
 						it := item()
-						return projectLabel(it.Studio.ProjectID) + " · " + roomTitleFor(it.Studio.Room) + " · " + it.Studio.Lead + " · " + studioPhase(cx, it) + "   " + it.UpdatedAt.Local().Format("01/02 15:04")
+						return projectLabel(it.Studio.ProjectID) + " · " + roomName(it.Studio.Room, it.Studio.Upper) + " · " + it.Studio.Lead + " · " + studioPhase(cx, it) + "   " + it.UpdatedAt.Local().Format("01/02 15:04")
 					}, 12, ui.Regular, colors.Muted)}}
 		}),
 	}}
@@ -1232,8 +1306,11 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		return true
 	}
 	lounge := core.View{TestID: "studio-lounge", Style: core.Style{Gap: 10, MinWidth: core.Pt(0)}, Children: []core.Node{
+		core.Show{When: func() bool { return upper() && playtest != nil }, Then: func(cx *core.Scope) core.Node {
+			return small("studio-playtest", lucide.Gamepad2, func() string { return locales.CampusMap(cx) }, playtest)
+		}},
 		ui.Textf(func() string { return currentRoom().pitch(cx) }, 14, ui.Regular, colors.Text),
-		core.Show{When: func() bool { return len(resting()) == 0 }, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { return !upper() && len(resting()) == 0 }, Then: func(cx *core.Scope) core.Node {
 			return ui.Textf(func() string { return locales.StudioNoStaff(cx) }, 12, ui.Regular, colors.Muted)
 		}},
 		core.Each(resting, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, b func() protocol.Bot, _ func() int) core.Node {
@@ -1306,7 +1383,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		desks = append(desks, core.View{Style: row, Children: []core.Node{
 			ui.Icon(r.icon, 15, colors.Accent),
 			core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{
-				ui.Textf(func() string { return r.title(cx) }, 13, ui.Medium, colors.Text),
+				ui.Textf(func() string { return stationRoom(r, upper()).title(cx) }, 13, ui.Medium, colors.Text),
 				core.Text{ContentFunc: func() string {
 					last := desksForScope()[r.id]
 					if last.ID == "" {
@@ -1398,6 +1475,10 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	}
 	open := func(i int) {
 		switch i {
+		case studio.Playtest:
+			if playtest != nil && upper() {
+				playtest()
+			}
 		case studio.ResumeFloor:
 			menu.Set(false)
 		case studio.ToggleCamera:
@@ -1539,7 +1620,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 					if it.Studio.Phase == "review" {
 						phase = locales.StudioAwaiting(cx)
 					}
-					return phase + "   ·   " + roomTitleFor(it.Studio.Room) + "   /   " + it.Studio.Lead
+					return phase + "   ·   " + roomName(it.Studio.Room, it.Studio.Upper) + "   /   " + it.Studio.Lead
 				}, 13, ui.Semibold, func() core.Color {
 					if item().Studio.Phase == "stopped" {
 						return core.RGB(0xff918a)
@@ -1645,7 +1726,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			if !r.assignable() {
 				continue
 			}
-			departments = append(departments, motion.MenuItem{TestID: "studio-home-" + r.id, Icon: r.icon, TextFunc: func() string { return r.title(cx) }, OnSelect: func() { home.Set(r.id); seat.Set(0) }})
+			departments = append(departments, motion.MenuItem{TestID: "studio-home-" + r.id, Icon: r.icon, TextFunc: func() string { return stationRoom(r, upper()).title(cx) }, OnSelect: func() { home.Set(r.id); seat.Set(0) }})
 		}
 		var fields []core.Node
 		if manager {
@@ -1736,9 +1817,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			if !currentRoom().assignable() {
 				id = "product"
 			}
-			openFile(protocol.StudioEmployee{Room: id, Look: protocol.DefaultStudioHireLook(id, game.Staff.Get())})
+			openFile(protocol.StudioEmployee{Upper: upper(), Room: id, Look: protocol.DefaultStudioHireLook(id, staffHere())})
 		}))
-		for _, p := range game.Staff.Get() {
+		for _, p := range staffHere() {
 			links = append(links, small("studio-person-"+p.ID, lucide.Bot, func() string {
 				status := p.Skill
 				if p.OffDuty {
@@ -1780,7 +1861,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 				}
 				for _, r := range rooms {
 					if r.id == it.Studio.Room {
-						return person.name + " · " + r.title(cx) + " · " + status
+						return person.name + " · " + stationRoom(r, upper()).title(cx) + " · " + status
 					}
 				}
 				return person.name + " · " + status
@@ -1973,9 +2054,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 				core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 5, Padding: core.All(5), CornerRadius: 19, Background: glass}, Children: []core.Node{
 					small("studio-company", lucide.Crown, func() string {
 						if floorIndex.Get() == 1 {
-							return locales.StudioAnnex(cx)
+							return "2F · " + locales.StudioAnnex(cx)
 						}
-						return locales.StudioOffice(cx)
+						return "1F · " + locales.StudioGround(cx)
 					}, func() { filter.Set(0); openPanel(executive) }),
 					small("studio-board", lucide.NotebookPen, func() string { return projectName() }, func() { todayOnly.Set(false); openPanel(board) }),
 					small("studio-alerts", lucide.ConciergeBell, func() string {

@@ -41,7 +41,7 @@ func (w *world) seatTaken(f Floor) bool {
 }
 
 func (w *world) useChair(room string, hit vec, f Floor) bool {
-	r, ok := layoutRoom(room)
+	r, ok := w.storey().room(room)
 	if !ok {
 		return false
 	}
@@ -84,7 +84,7 @@ func (w *world) sitDown(f Floor) {
 	if a == nil {
 		return
 	}
-	r, ok := layoutRoom(a.room)
+	r, ok := w.storey().room(a.room)
 	if !ok || w.room != a.room || w.seatTaken(f) || w.player.Sub(r.at(r.Seats[a.slot].Approach)).Len() > .08 {
 		w.seatUse = nil
 		return
@@ -98,7 +98,7 @@ func (w *world) sitDown(f Floor) {
 }
 
 func (w *world) seatPosition() vec {
-	r, _ := layoutRoom(w.seatUse.room)
+	r, _ := w.storey().room(w.seatUse.room)
 	return r.at(r.Seats[w.seatUse.slot].Pos)
 }
 
@@ -115,8 +115,15 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 	var room, kind string
 	for _, d := range w.built.Drawables {
 		id, ok := officeRoom(d.Object)
-		if !ok || strings.HasPrefix(d.Node.Name, "detail_") {
+		if !ok {
 			continue
+		}
+		station := strings.HasPrefix(d.Node.Name, "detail_")
+		if station {
+			r, found := storey(f.Upper).room(id)
+			if !found || !island(*r) || d.Node.Name != "detail_"+id {
+				continue
+			}
 		}
 		near, _, hit := ray.IntersectAABB(d.Node.WorldBounds())
 		if !hit || near >= limit || !d.Node.EffectiveVisible() {
@@ -139,6 +146,21 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 					continue
 				}
 				limit, picked, room, kind = t, d.Node, id, ""
+				if station {
+					if ray.At(t).Y < .05 {
+						continue
+					}
+					kind = "monitor"
+					switch id {
+					case "lobby", "engineering":
+						kind = "board"
+					case "lounge":
+						kind = "playtest"
+					case "design":
+						kind = "exhibit"
+					}
+					continue
+				}
 				switch {
 				case strings.HasPrefix(d.Object, "prop_"):
 					kind = d.Node.Name
@@ -156,7 +178,7 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 	}
 	at := ray.At(limit)
 	if picked != nil && kind == "" {
-		if r, ok := layoutRoom(room); ok && at.Y > .68 && at.Y < 1.15 {
+		if r, ok := w.storey().room(room); ok && at.Y > .68 && at.Y < 1.15 {
 			pt := r.local(at)
 			if r.Kind == "desk" && absf(pt.X) < 1.56 && absf(pt.Z) < 1.35 || r.Kind == "lobby" && absf(pt.X) < 2.2 && absf(pt.Z) < .91 {
 				kind = "monitor"
@@ -175,6 +197,18 @@ func (w *world) useObject(ray math3d.Ray, f Floor) bool {
 		return false
 	}
 	switch {
+	case kind == "playtest" && w.inspect != nil:
+		w.inspect(Playtest)
+		return true
+	case kind == "exhibit":
+		r, _ := w.storey().room(room)
+		x := max(float32(-.88), min(float32(.88), float32(math.Round(float64(r.local(at).X/.88)))*.88))
+		center := r.world(vec{X: x, Y: 1.385, Z: -.21})
+		w.objectView = &objectView{center: center, eye: center.Add(vec{Z: 1.89})}
+		w.pending, w.walking, w.travel = -1, false, false
+		w.planner().route = nil
+		w.target = w.player
+		return true
 	case kind == "chair" || kind == "sofa" || kind == "sofa_long":
 		if w.useChair(room, at, f) {
 			return true
@@ -248,6 +282,10 @@ func (w *world) aimHint(d *core.Drawing, cam *scene3d.Camera, width, height floa
 		w.nextAim = w.elapsed + .12
 		kind, room, _, _ := w.pickObject(cam.ScreenRay(x, y, width, height), f)
 		switch {
+		case kind == "playtest":
+			w.aimAction = "试玩星港"
+		case kind == "exhibit":
+			w.aimAction = "查看立绘"
 		case kind == "":
 			w.aimAction = ""
 		case kind == "board" || kind == "round_table" || kind == "shelf_books":

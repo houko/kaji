@@ -73,6 +73,31 @@ func workstationDisplay(kind string, art map[string]image.Image) *scenemodel.Tex
 	label(17, 6, 2, white, "YLDM")
 	label(651, 7, 2, cyan, "STUDIO")
 	switch kind {
+	case "audio":
+		label(132, 7, 2, white, "AUDIO    /    MIX    48 kHz")
+		for i, track := range []string{"DIALOG", "FOLEY", "AMBIENCE", "SCORE"} {
+			y := 60 + i*84
+			c := []int{cyan, gold, green, coral}[i]
+			label(16, y+18, 2, c, track)
+			rect(154, y, 584, 74, slate)
+			for j := range 190 {
+				h := 2 + ((j*43+i*21)%31)*((j+37*i)%29)/29
+				rect(162+j*3, y+37-h, 2, h*2, c)
+			}
+		}
+		rect(421, 47, 3, 353, white)
+	case "play":
+		portrait("harbor", 0, 0, 768, 432)
+		portrait("party-pilot", 423, 13, 236, 413)
+		rect(16, 250, 405, 116, navy)
+		label(33, 258, 6, white, "STARPORT")
+		label(35, 333, 2, gold, "PLAYTEST   /   START")
+	case "print-mira", "print-ken", "print-luna":
+		id := strings.TrimPrefix(kind, "print-")
+		rect(0, 0, 768, 432, 0xffe8c9)
+		if src := art["party-"+id]; src != nil {
+			xdraw.BiLinear.Scale(img, image.Rect(0, 0, 768, 432), src, src.Bounds(), draw.Over, nil)
+		}
 	case "lineup":
 		label(143, 6, 2, white, "STARPORT    /    CHARACTER LINEUP")
 		for i, id := range []string{"mira", "pilot", "ken", "luna", "scout", "maker"} {

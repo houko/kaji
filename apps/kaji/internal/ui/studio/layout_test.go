@@ -170,3 +170,46 @@ func TestOfficeAisleClearance(t *testing.T) {
 		}
 	}
 }
+
+// Existing ground-floor fixtures exercise the same navigation methods as the live world.
+var (
+	blocked       = layout.blocked
+	slide         = layout.slide
+	legClear      = layout.legClear
+	roomAt        = layout.roomAt
+	corridorPath  = layout.corridorPath
+	roomRoute     = layout.roomRoute
+	staffRoute    = layout.staffRoute
+	allocateStaff = layout.allocateStaff
+)
+var officeObstacles = layout.obstacles
+
+func TestResearchRoutes(t *testing.T) {
+	if layout.Lifts != research.Lifts || layout.Terrace != research.Terrace || layout.Bounds != research.Bounds {
+		t.Fatal("misaligned building core")
+	}
+	for _, edge := range research.Graph.Edges {
+		a, b := research.Graph.node(edge[0]), research.Graph.node(edge[1])
+		if !research.legClear(a, b) {
+			t.Errorf("blocked corridor %v to %v", a, b)
+		}
+	}
+	for _, id := range officeRooms {
+		base, _ := layout.room(id)
+		r, ok := research.room(id)
+		if !ok || !r.upper || id != "lobby" && id != "lounge" && base.Center == r.Center {
+			t.Fatal(id)
+		}
+		start := r.at(r.Doorway)
+		if start.Sub(research.Graph.node(research.Graph.Doors[id])).Len() > .001 || research.roomAt(r.at(r.Inside)) != id {
+			t.Error(id)
+		}
+		for _, s := range r.Seats {
+			goal := r.at(s.Approach)
+			route := research.roomRoute(r, start, goal)
+			if len(route) == 0 || route[len(route)-1].Sub(goal).Len() > .05 || research.blocked(goal) {
+				t.Errorf("%s unreachable seat %v", id, goal)
+			}
+		}
+	}
+}

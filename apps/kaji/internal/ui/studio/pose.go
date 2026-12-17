@@ -41,7 +41,7 @@ func (w *world) pose(f Floor) {
 		petal.SetRotation(math3d.QuatFromEuler(age*2, age*3, age))
 	}
 	for room := range leaders {
-		fr, ok := officeFrame(room)
+		fr, ok := w.storey().officeFrame(room)
 		if !w.office {
 			nodes[room].SetVisible(room == f.Room)
 			continue
@@ -232,14 +232,14 @@ const staffHalfRate = 15
 const staffBound = 1.3
 
 // Reserve the current room's extra seats first, then prioritise decisions, active work and nearby rooms.
-func allocateStaff(crews []Crew, current string, shown [4]bool, player vec, limit int) []staffSlot {
+func (layout *officeLayout) allocateStaff(crews []Crew, current string, shown [4]bool, player vec, limit int) []staffSlot {
 	type candidate struct {
 		i    int
 		dist float32
 	}
 	var order []candidate
 	for i, c := range crews {
-		r, ok := layoutRoom(c.Room)
+		r, ok := layout.room(c.Room)
 		if !ok || c.Names == [4]string{} {
 			continue
 		}
@@ -602,6 +602,7 @@ func (e *errand) target(r *roomLayout) [3]float32 {
 }
 
 func (e *errand) plan(r *roomLayout, goal int) {
+	layout := storey(r.upper)
 	e.goal, e.route, e.length, e.p = goal, nil, 0, 0
 	if goal == errandNone {
 		return
@@ -612,7 +613,7 @@ func (e *errand) plan(r *roomLayout, goal int) {
 		}
 		// Enter from the west aisle so the route never clips the coffee bar or desk.
 		const aisle = 2*4 + 1 // South-west atrium junction in the row-major corridor grid.
-		for _, i := range corridorPath(layout.Graph.Doors[r.ID], aisle) {
+		for _, i := range layout.corridorPath(layout.Graph.Doors[r.ID], aisle) {
 			e.route = append(e.route, layout.Graph.node(i))
 		}
 		e.route = append(e.route, vec{X: layout.Graph.node(aisle).X, Z: reportPoint.Z}, reportPoint)
@@ -1079,9 +1080,9 @@ type commute struct {
 }
 
 // Join the same furniture-aware approaches used for gestures to the CEO's corridor graph.
-func staffRoute(from, to crewLocation) errand {
-	a, _ := layoutRoom(from.room)
-	b, _ := layoutRoom(to.room)
+func (layout *officeLayout) staffRoute(from, to crewLocation) errand {
+	a, _ := layout.room(from.room)
+	b, _ := layout.room(to.room)
 	trip := errand{goal: errandTransfer}
 	add := func(p vec) {
 		if n := len(trip.route); n > 0 {
@@ -1096,7 +1097,7 @@ func staffRoute(from, to crewLocation) errand {
 	for _, p := range leadPath(a, a.Seats[from.seat], a.Inside) {
 		add(a.at(p))
 	}
-	for _, n := range corridorPath(layout.Graph.Doors[a.ID], layout.Graph.Doors[b.ID]) {
+	for _, n := range layout.corridorPath(layout.Graph.Doors[a.ID], layout.Graph.Doors[b.ID]) {
 		add(layout.Graph.node(n))
 	}
 	approach := leadPath(b, b.Seats[to.seat], b.Inside)
@@ -1115,7 +1116,7 @@ func (c *crowd) transfer(id string, at crewLocation, model string, target stance
 	from, seen := c.locations[id]
 	c.locations[id] = at
 	if seen && from.room != at.room {
-		c.trips[id] = &commute{from, at, staffRoute(from, at)}
+		c.trips[id] = &commute{from, at, storey(c.upper).staffRoute(from, at)}
 	}
 	trip := c.trips[id]
 	if trip == nil {
@@ -1132,7 +1133,7 @@ func (c *crowd) transfer(id string, at crewLocation, model string, target stance
 	step := routeStride(t, d, path.length, path.speed(), false)
 	step.pos, step.yaw = step.pos.Add(pos), yaw
 	if path.p < riseTime {
-		origin, _ := layoutRoom(trip.from.room)
+		origin, _ := storey(c.upper).room(trip.from.room)
 		chair := origin.Seats[trip.from.seat]
 		sit := seated(model, t, trip.from.seat, uniforms)
 		sit.pos, sit.yaw = sit.pos.Add(origin.at(chair.Pos)), chair.Yaw
@@ -1145,6 +1146,7 @@ func (c *crowd) transfer(id string, at crewLocation, model string, target stance
 }
 
 type crowd struct {
+	upper     bool
 	locations map[string]crewLocation
 	trips     map[string]*commute
 	product   string
@@ -1164,7 +1166,7 @@ type crowd struct {
 
 func (w *world) crowdState() *crowd {
 	if w.crowd == nil {
-		c := &crowd{posed: map[*scene3d.Node]staffSlot{}, locations: map[string]crewLocation{}, trips: map[string]*commute{}, rigs: map[*scene3d.Node]*rig{}, errands: map[string]*errand{}, breaks: map[string]*[4]errand{}, spots: map[string][4]crewSpot{}, last: w.elapsed}
+		c := &crowd{upper: w.upper, posed: map[*scene3d.Node]staffSlot{}, locations: map[string]crewLocation{}, trips: map[string]*commute{}, rigs: map[*scene3d.Node]*rig{}, errands: map[string]*errand{}, breaks: map[string]*[4]errand{}, spots: map[string][4]crewSpot{}, last: w.elapsed}
 		for n := range c.castShades {
 			c.castShades[n] = fmt.Sprint("shade", n+1)
 		}
@@ -1261,7 +1263,7 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 	for i := range crews {
 		cr := &crews[i]
 		c.models[i] = [4]string{}
-		r, ok := layoutRoom(cr.Room)
+		r, ok := w.storey().room(cr.Room)
 		if !ok {
 			continue
 		}
@@ -1378,7 +1380,7 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 	// Tier B: everyone else on the staff pool, hidden while a dialogue or portrait isolates the speaker.
 	var slots []staffSlot
 	if !f.Portrait && w.closeup <= .76 {
-		slots = allocateStaff(crews, f.Room, shown, w.player, staffLimit)
+		slots = w.storey().allocateStaff(crews, f.Room, shown, w.player, staffLimit)
 	}
 	// The engine skins every visible skinned model on the CPU each frame before it culls (game scenemodel renderer_skin.go poseSkinnedParts), so staff outside the view are hidden here instead of being left to the renderer's culling. Staff cast no shadow, so nothing on screen changes.
 	var view math3d.Frustum

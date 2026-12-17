@@ -1637,9 +1637,9 @@ studioDay:
 studioNight:
   message: "夜間"
 studioAnnex:
-  message: "上の階"
+  message: "ゲーム開発センター"
 studioGround:
-  message: "メインフロア"
+  message: "本社"
 studioProduct:
   message: "企画部"
 studioEngineering:
@@ -5354,3 +5354,69 @@ skyOpen:
   message: "星図を開く"
 skyReward:
   message: "祭りの灯りを獲得"
+studioShowroom:
+  message: "ゲーム展示"
+studioShowcase:
+  message: "展示内容と体験の流れを決めます。"
+studioGalleryHall:
+  message: "キャラクター展示"
+studioCurate:
+  message: "キャラクターと世界観の展示を企画します。"
+studioDemoLab:
+  message: "体験デモ"
+studioPrototype:
+  message: "操作できるデモで体験を確認します。"
+studioPublishing:
+  message: "パブリッシング"
+studioBusiness:
+  message: "商談室"
+studioCoffee:
+  message: "カフェ"
+studioWelcomeDesk:
+  message: "総合受付"
+studioProgressHub:
+  message: "制作進捗"
+studioHubPitch:
+  message: "制作の進捗と承認待ちの作業を確認します。"
+studioLevelDesign:
+  message: "ゲーム企画"
+studioLevelBrief:
+  message: "遊び方、レベル構成、検証基準を設計します。"
+studioArtTeam:
+  message: "原画"
+studioArtBrief:
+  message: "キャラクターの造形と配色を決めます。"
+studioClientTeam:
+  message: "クライアント"
+studioClientBrief:
+  message: "操作とゲーム表現を実装して検証します。"
+studioServerTeam:
+  message: "サーバー"
+studioServerBrief:
+  message: "サーバー機能を実装し、ローカルで検証します。"
+studioQaLab:
+  message: "テスト室"
+studioQaBrief:
+  message: "問題を再現し、回帰テストの結果を記録します。"
+studioAnimationTeam:
+  message: "3D・アニメ"
+studioAnimationBrief:
+  message: "モデル、リグ、動きを作成し、出力を確認します。"
+studioDevices:
+  message: "実機検証"
+studioDeviceBrief:
+  message: "各端末の入力、表示、性能を検証します。"
+studioBuildRoom:
+  message: "ビルド室"
+studioPackageLab:
+  message: "パッケージ検証"
+studioPackageBrief:
+  message: "ローカルのパッケージと整合性を確認します。"
+studioSoundRoom:
+  message: "録音スタジオ"
+studioSoundBrief:
+  message: "台本、効果音、ミックスを準備します。"
+studioPlayRoom:
+  message: "試遊エリア"
+studioPlayBrief:
+  message: "星港を試遊して感想を共有します。"

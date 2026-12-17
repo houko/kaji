@@ -60,7 +60,7 @@ func surfaceMap(kind string) *scenemodel.Texture {
 	return &scenemodel.Texture{Image: img, Mipmaps: true}
 }
 
-func finishSurfaces(scene *scenemodel.Built) {
+func finishSurfaces(scene *scenemodel.Built) map[string]image.Image {
 	maps := map[string]*scenemodel.Texture{}
 	art := map[string]image.Image{}
 	for _, d := range scene.Drawables {
@@ -190,6 +190,7 @@ func finishSurfaces(scene *scenemodel.Built) {
 			m.UVTransform.Scale = [2]float32{1, 1.0 / float32(len(displayPhases))}
 		}
 	})
+	return art
 }
 
 // A copied glTF part retains its private instancing keys. Give rigid displays independent UVs and bindings.

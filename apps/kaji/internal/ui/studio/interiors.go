@@ -20,6 +20,9 @@ func (b *fittings) room(r roomLayout) {
 		b.box(shell, 0, .014, s*2.30, 2*r.Half[0]-.4, .002, .011)
 		b.box(shell, s*(r.Half[0]-.2), .014, 0, .011, .002, 4.6)
 	}
+	if island(r) {
+		return
+	}
 	switch r.Kind {
 	case "desk":
 		b.workshop(r, accent)

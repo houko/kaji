@@ -343,7 +343,7 @@ func (w *world) officeCamera(aspect float32) *scene3d.Camera {
 
 // cast is where person i of the current room is, which way they face and how high their head is. The lead stands at the board while a desk team plans or reviews and at the door when the CEO is needed; everyone else sits.
 func (w *world) cast(i int, f Floor) (vec, float32, float32) {
-	r, ok := layoutRoom(w.room)
+	r, ok := w.storey().room(w.room)
 	if !ok {
 		return w.spot(i), 0, standHead
 	}
@@ -369,18 +369,6 @@ func (w *world) cast(i int, f Floor) (vec, float32, float32) {
 	}
 	return r.at(s.Pos), s.Yaw, seatedHead
 }
-
-// officeObstacles are every room's furniture and wall rectangles, plus the corridor props, in world metres.
-var officeObstacles = func() []rect {
-	all := append(append([]rect(nil), layout.Props...), layout.Core)
-	for i := range layout.Rooms {
-		r := &layout.Rooms[i]
-		for _, b := range r.Obstacles {
-			all = append(all, r.worldRect(b))
-		}
-	}
-	return all
-}()
 
 // hits reports whether a circle of radius rad at (x, z) overlaps the rectangle.
 func (b rect) hits(x, z, rad float32) bool {
@@ -410,11 +398,11 @@ func onTerrace(p vec) bool {
 }
 
 // blocked reports whether the player cannot stand at p: outside the floor or against furniture or a wall.
-func blocked(p vec) bool {
+func (layout *officeLayout) blocked(p vec) bool {
 	if !layout.Bounds.contains(p.X, p.Z) {
 		return !terraceDoor.contains(p.X, p.Z) && !onTerrace(p)
 	}
-	for _, b := range officeObstacles {
+	for _, b := range layout.obstacles {
 		if b.hits(p.X, p.Z, playerRadius) {
 			return true
 		}
@@ -423,16 +411,16 @@ func blocked(p vec) bool {
 }
 
 // slide moves the player by d, along X and then along Z, stopping each axis at the first obstacle so the player slides along walls.
-func slide(from, d vec) vec {
-	if blocked(from) {
+func (layout *officeLayout) slide(from, d vec) vec {
+	if layout.blocked(from) {
 		// Never trap a player who is already overlapping something.
 		return from.Add(vec{X: d.X, Z: d.Z})
 	}
-	to := sweep(from, vec{X: d.X})
-	return sweep(to, vec{Z: d.Z})
+	to := layout.sweep(from, vec{X: d.X})
+	return layout.sweep(to, vec{Z: d.Z})
 }
 
-func sweep(from, d vec) vec {
+func (layout *officeLayout) sweep(from, d vec) vec {
 	// A long step can have two valid endpoints on opposite sides of fixed glazing.
 	if d.Z != 0 && (from.X < terraceDoor.Min[0] || from.X > terraceDoor.Max[0]) {
 		if from.Z <= terraceDoor.Min[1] {
@@ -441,12 +429,12 @@ func sweep(from, d vec) vec {
 			d.Z = max(d.Z, terraceDoor.Max[1]-from.Z)
 		}
 	}
-	if d.X == 0 && d.Z == 0 || !blocked(from.Add(d)) {
+	if d.X == 0 && d.Z == 0 || !layout.blocked(from.Add(d)) {
 		return from.Add(d)
 	}
 	lo, hi := float32(0), float32(1)
 	for range 10 {
-		if mid := (lo + hi) / 2; blocked(from.Add(d.Scale(mid))) {
+		if mid := (lo + hi) / 2; layout.blocked(from.Add(d.Scale(mid))) {
 			hi = mid
 		} else {
 			lo = mid
@@ -456,12 +444,12 @@ func sweep(from, d vec) vec {
 }
 
 // legClear reports whether the player can walk the straight segment from a to b.
-func legClear(a, b vec) bool {
+func (layout *officeLayout) legClear(a, b vec) bool {
 	d := b.Sub(a)
 	d.Y = 0
 	n := int(d.Len()/.05) + 1
 	for k := 0; k <= n; k++ {
-		if blocked(a.Add(d.Scale(float32(k) / float32(n)))) {
+		if layout.blocked(a.Add(d.Scale(float32(k) / float32(n)))) {
 			return false
 		}
 	}
@@ -469,7 +457,7 @@ func legClear(a, b vec) bool {
 }
 
 // roomAt is the room whose floor holds p, its doorway reaching 0.4 m out into the corridor; "" in a corridor.
-func roomAt(p vec) string {
+func (layout *officeLayout) roomAt(p vec) string {
 	for i := range layout.Rooms {
 		r := &layout.Rooms[i]
 		l := r.local(p)
@@ -484,7 +472,7 @@ func roomAt(p vec) string {
 }
 
 // within is the room whose walls enclose p, without the doorway's reach.
-func within(p vec) (*roomLayout, bool) {
+func (layout *officeLayout) within(p vec) (*roomLayout, bool) {
 	for i := range layout.Rooms {
 		r := &layout.Rooms[i]
 		l := r.local(p)
@@ -496,7 +484,7 @@ func within(p vec) (*roomLayout, bool) {
 }
 
 // corridorPath is the shortest run of corridor graph nodes from one node to another, both included (Dijkstra).
-func corridorPath(from, to int) []int {
+func (layout *officeLayout) corridorPath(from, to int) []int {
 	g := layout.Graph
 	graph := pathfind.GraphFunc[int]{Neighbors: func(dst []pathfind.GraphEdge[int], u int) []pathfind.GraphEdge[int] {
 		for _, e := range g.Edges {
@@ -523,8 +511,8 @@ func corridorPath(from, to int) []int {
 const cell = .1
 
 // roomRoute is the waypoints from one point to another inside a room, around its furniture. The first point is not included. A goal no walk reaches (a pocket behind the desks) gets no waypoints, so officeWalk heads for it with collisions and stops at the first obstacle. It searches the room's grid with 8-way A* that never cuts a blocked corner, then pulls the string through the cells in plain sight.
-func roomRoute(r *roomLayout, from, to vec) []vec {
-	if legClear(from, to) {
+func (layout *officeLayout) roomRoute(r *roomLayout, from, to vec) []vec {
+	if layout.legClear(from, to) {
 		return []vec{to}
 	}
 	x0, z0 := -r.Half[0], -r.Half[1]
@@ -535,7 +523,7 @@ func roomRoute(r *roomLayout, from, to vec) []vec {
 	free := make([]bool, cols*rows)
 	for k := range rows {
 		for c := range cols {
-			free[k*cols+c] = !blocked(r.world(local(pathfind.Cell{Col: c, Row: k})))
+			free[k*cols+c] = !layout.blocked(r.world(local(pathfind.Cell{Col: c, Row: k})))
 		}
 	}
 	grid := pathfind.GridFunc{Cols: cols, Rows: rows, Walk: func(c, k int) bool { return free[k*cols+c] }}
@@ -567,7 +555,7 @@ func roomRoute(r *roomLayout, from, to vec) []vec {
 	for _, p := range points[1:] {
 		out = append(out, r.world(vec{X: float32(p.X), Z: float32(p.Y)}))
 	}
-	if len(out) == 0 || !blocked(to) {
+	if len(out) == 0 || !layout.blocked(to) {
 		if len(out) > 0 {
 			out = out[:len(out)-1]
 		}
@@ -579,58 +567,58 @@ func roomRoute(r *roomLayout, from, to vec) []vec {
 // routeTo plans the walk from the player to a point in a room: out of the room the player is in, along the corridors and in through the room's door.
 func (w *world) routeTo(r *roomLayout, goal vec) {
 	p := w.planner()
-	from, inRoom := within(w.player)
+	from, inRoom := w.storey().within(w.player)
 	if inRoom && from.ID == r.ID {
-		p.route = roomRoute(r, w.player, goal)
+		p.route = w.storey().roomRoute(r, w.player, goal)
 		w.target = goal
 		return
 	}
 	var route []vec
 	at, node := w.player, -1
 	if at.Z > layout.Bounds.Max[1] {
-		node = layout.Graph.Doors["lounge"]
-		at = layout.Graph.node(node)
+		node = w.storey().Graph.Doors["lounge"]
+		at = w.storey().Graph.node(node)
 		if onTerrace(w.player) {
 			route = append(route, terraceCenter(terraceDoor.Max[1]+.16))
 		}
 		route = append(route, at)
 	} else if inRoom {
 		door := from.at(from.Doorway)
-		route = append(route, roomRoute(from, at, door)...)
-		at, node = door, layout.Graph.Doors[from.ID]
+		route = append(route, w.storey().roomRoute(from, at, door)...)
+		at, node = door, w.storey().Graph.Doors[from.ID]
 	} else {
 		best := float32(math.MaxFloat32)
-		for i := range layout.Graph.Nodes {
-			n := layout.Graph.node(i)
-			if d := n.Sub(at).Len(); d < best && legClear(at, n) {
+		for i := range w.storey().Graph.Nodes {
+			n := w.storey().Graph.node(i)
+			if d := n.Sub(at).Len(); d < best && w.storey().legClear(at, n) {
 				node, best = i, d
 			}
 		}
 		if node < 0 {
-			for i := range layout.Graph.Nodes {
-				if d := layout.Graph.node(i).Sub(at).Len(); d < best {
+			for i := range w.storey().Graph.Nodes {
+				if d := w.storey().Graph.node(i).Sub(at).Len(); d < best {
 					node, best = i, d
 				}
 			}
 		}
 	}
-	for _, n := range corridorPath(node, layout.Graph.Doors[r.ID]) {
-		if pt := layout.Graph.node(n); pt.Sub(at).Len() > .01 {
+	for _, n := range w.storey().corridorPath(node, w.storey().Graph.Doors[r.ID]) {
+		if pt := w.storey().Graph.node(n); pt.Sub(at).Len() > .01 {
 			route = append(route, pt)
 			at = pt
 		}
 	}
-	route = append(route, roomRoute(r, at, goal)...)
+	route = append(route, w.storey().roomRoute(r, at, goal)...)
 	p.route = route
 	w.target = goal
 }
 
 // Approach the selected car through the reception corridor before showing the floor controls.
 func (w *world) callLift(car int) {
-	lobby, _ := layoutRoom("lobby")
+	lobby, _ := w.storey().room("lobby")
 	entry := lobby.at(lobby.Doorway)
 	target := vec{X: layout.Lifts[car], Z: layout.Bounds.Max[1] - .4}
-	if w.player.Z >= layout.Bounds.Max[1]-1.3 && w.player.Z <= layout.Bounds.Max[1] && legClear(w.player, target) {
+	if w.player.Z >= layout.Bounds.Max[1]-1.3 && w.player.Z <= layout.Bounds.Max[1] && w.storey().legClear(w.player, target) {
 		w.planner().route = nil
 	} else {
 		w.routeTo(lobby, entry)
@@ -646,17 +634,17 @@ func (w *world) clickFloor(goal vec) {
 	p := w.planner()
 	p.route = nil
 	w.target = goal
-	entry := layout.Graph.node(layout.Graph.Doors["lounge"])
+	entry := w.storey().Graph.node(w.storey().Graph.Doors["lounge"])
 	landing := terraceCenter(terraceDoor.Max[1] + .16)
 	if onTerrace(goal) && !onTerrace(w.player) {
 		if w.player.Z <= layout.Bounds.Max[1] {
-			lounge, _ := layoutRoom("lounge")
+			lounge, _ := w.storey().room("lounge")
 			w.routeTo(lounge, entry)
 		}
 		p.route = append(p.route, landing)
 		w.target = goal
 	} else if w.player.Z > layout.Bounds.Max[1] && layout.Bounds.contains(goal.X, goal.Z) {
-		if room, ok := within(goal); ok && !blocked(goal) {
+		if room, ok := w.storey().within(goal); ok && !w.storey().blocked(goal) {
 			w.routeTo(room, goal)
 			return
 		}
@@ -706,7 +694,7 @@ func (w *world) officeWalk(dt float32) bool {
 	step := delta.Scale(stride / dist)
 	next := w.player.Add(step)
 	if len(p.route) == 0 {
-		next = slide(w.player, step)
+		next = w.storey().slide(w.player, step)
 	}
 	moved := next.Sub(w.player).Len()
 	w.player = next

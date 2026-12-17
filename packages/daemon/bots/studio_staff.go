@@ -42,7 +42,7 @@ func (s *Service) Employ(e protocol.StudioEmployee) (protocol.StudioEmployee, er
 			prior = p
 			continue
 		}
-		if p.Room == e.Room {
+		if p.Upper == e.Upper && p.Room == e.Room {
 			taken[p.Seat] = true
 		}
 	}
@@ -92,19 +92,19 @@ func (s *Service) Employ(e protocol.StudioEmployee) (protocol.StudioEmployee, er
 }
 
 // The first manager becomes the department head. A visiting manager retains their home department.
-func (s *Service) registerLead(b protocol.Bot, room string, staff []protocol.StudioEmployee) error {
+func (s *Service) registerLead(b protocol.Bot, room string, upper bool, staff []protocol.StudioEmployee) error {
 	occupied := false
 	for _, p := range staff {
 		if p.ID == b.ID {
 			return nil
 		}
-		occupied = occupied || p.Room == room && p.Seat == 0
+		occupied = occupied || p.Upper == upper && p.Room == room && p.Seat == 0
 	}
 	if occupied {
 		return nil
 	}
 	now := time.Now().UTC()
-	return s.deps.Store.SaveStudioEmployee(protocol.StudioEmployee{ID: b.ID, Room: room, Name: b.Name, Skill: room, Look: protocol.DefaultStudioLeadLook(room, b.Name), HiredAt: now, UpdatedAt: now})
+	return s.deps.Store.SaveStudioEmployee(protocol.StudioEmployee{ID: b.ID, Upper: upper, Room: room, Name: b.Name, Skill: room, Look: protocol.DefaultStudioLeadLook(room, b.Name), HiredAt: now, UpdatedAt: now})
 }
 
 // Bind planned roles to on-duty specialists, recruiting only vacant seats. A job title may change without replacing the person.
@@ -142,7 +142,7 @@ func (r *studioRun) staffTeam() error {
 		var candidate protocol.StudioEmployee
 		var taken [4]bool
 		for _, e := range staff {
-			if e.Room != room || e.Seat == 0 {
+			if e.Upper != r.item.Studio.Upper || e.Room != room || e.Seat == 0 {
 				continue
 			}
 			taken[e.Seat] = true
@@ -165,7 +165,7 @@ func (r *studioRun) staffTeam() error {
 				return fmt.Errorf("%s has %w", room, errNoSpecialists)
 			}
 			now := time.Now().UTC()
-			candidate = protocol.StudioEmployee{ID: "employee-" + uuid.NewString(), Name: specialistName(staff), Skill: h.Role, Room: room, Seat: seat, Look: protocol.DefaultStudioHireLook(room, staff), HiredAt: now, UpdatedAt: now}
+			candidate = protocol.StudioEmployee{ID: "employee-" + uuid.NewString(), Name: specialistName(staff), Skill: h.Role, Upper: r.item.Studio.Upper, Room: room, Seat: seat, Look: protocol.DefaultStudioHireLook(room, staff), HiredAt: now, UpdatedAt: now}
 			staff = append(staff, candidate)
 		}
 		h.EmployeeID, h.Name, h.Skill, h.Department = candidate.ID, candidate.Name, candidate.Skill, room

@@ -1650,9 +1650,9 @@ studioDay:
 studioNight:
   message: "After hours"
 studioAnnex:
-  message: "Upper floor"
+  message: "Game R&D"
 studioGround:
-  message: "Main floor"
+  message: "Headquarters"
 studioProduct:
   message: "Product"
 studioEngineering:
@@ -5416,3 +5416,69 @@ skyOpen:
   message: "Open star chart"
 skyReward:
   message: "Festival lights unlocked"
+studioShowroom:
+  message: "Showroom"
+studioShowcase:
+  message: "Plan a demo route, highlights and goals."
+studioGalleryHall:
+  message: "IP Gallery"
+studioCurate:
+  message: "Curate character art, worldbuilding and exhibits."
+studioDemoLab:
+  message: "Interactive demos"
+studioPrototype:
+  message: "Build a playable demo and check the core experience."
+studioPublishing:
+  message: "Publishing"
+studioBusiness:
+  message: "Business meetings"
+studioCoffee:
+  message: "Café"
+studioWelcomeDesk:
+  message: "Reception"
+studioProgressHub:
+  message: "Production hub"
+studioHubPitch:
+  message: "Review milestones and pending approvals."
+studioLevelDesign:
+  message: "Level design"
+studioLevelBrief:
+  message: "Design mechanics, level layouts and playtest criteria."
+studioArtTeam:
+  message: "Concept art"
+studioArtBrief:
+  message: "Develop silhouettes, colors and concept sheets."
+studioClientTeam:
+  message: "Game client"
+studioClientBrief:
+  message: "Implement and verify controls, gameplay and rendering."
+studioServerTeam:
+  message: "Game server"
+studioServerBrief:
+  message: "Build server logic and verify contracts locally."
+studioQaLab:
+  message: "QA lab"
+studioQaBrief:
+  message: "Reproduce issues and run regression checks."
+studioAnimationTeam:
+  message: "3D & animation"
+studioAnimationBrief:
+  message: "Model, rig and animate assets, then check exports."
+studioDevices:
+  message: "Device lab"
+studioDeviceBrief:
+  message: "Check input, visuals and performance across devices."
+studioBuildRoom:
+  message: "Build systems"
+studioPackageLab:
+  message: "Package QA"
+studioPackageBrief:
+  message: "Inspect local packages, versions and integrity."
+studioSoundRoom:
+  message: "Recording studio"
+studioSoundBrief:
+  message: "Plan voice lines, sound effects and mixing."
+studioPlayRoom:
+  message: "Playtest lounge"
+studioPlayBrief:
+  message: "Explore Starport and discuss the playtest."

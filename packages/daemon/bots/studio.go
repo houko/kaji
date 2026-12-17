@@ -106,6 +106,7 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 			req.Room, req.ProjectID, req.Delivery, req.Seats = m.Room, m.ProjectID, m.Delivery, m.Seats
 			req.Brief, req.Criteria = it.Title, m.Criteria
 			req.Check = m.Check
+			req.Upper = m.Upper
 		}
 		if it.Studio.ProjectID != req.ProjectID {
 			return empty, errors.New("previous assignment unavailable")
@@ -124,7 +125,7 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 	if b.Paused {
 		return empty, errors.New("resume the bot before assigning work")
 	}
-	mission := &protocol.StudioMission{Delivery: req.Delivery, Room: req.Room, ProjectID: req.ProjectID, Previous: req.ContinueFrom, Criteria: req.Criteria, Feedback: req.Feedback, Lead: b.Name, Provider: b.Provider, Model: b.Model, Seats: req.Seats, Phase: "planning", Check: strings.TrimSpace(req.Check)}
+	mission := &protocol.StudioMission{Upper: req.Upper, Delivery: req.Delivery, Room: req.Room, ProjectID: req.ProjectID, Previous: req.ContinueFrom, Criteria: req.Criteria, Feedback: req.Feedback, Lead: b.Name, Provider: b.Provider, Model: b.Model, Seats: req.Seats, Phase: "planning", Check: strings.TrimSpace(req.Check)}
 	if err := validateCheck(mission); err != nil {
 		return empty, err
 	}
@@ -234,7 +235,7 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 			}
 		}
 	}
-	if err := s.registerLead(b, req.Room, staff); err != nil {
+	if err := s.registerLead(b, req.Room, req.Upper, staff); err != nil {
 		return empty, err
 	}
 	item := protocol.BotItem{ID: "studio-" + uuid.NewString(), BotID: b.ID, WorkspaceID: ws.ID, Title: req.Brief, Status: protocol.BotItemInProgress, Source: "studio",
@@ -431,9 +432,48 @@ func studioPlan(text string, seats int) ([]protocol.StudioHire, error) {
 	return hires, nil
 }
 
+// A full delivery keeps its cross-department pipeline. Individual commissions use the selected station.
+func stationBrief(m *protocol.StudioMission) string {
+	if m.Delivery {
+		return studios[m.Room]
+	}
+	if m.Upper {
+		switch m.Room {
+		case "product":
+			return "Design mechanics, level flow and measurable playtest criteria for the brief."
+		case "design":
+			return "Develop character concepts, original visual references and production specifications for the art team."
+		case "engineering":
+			return "Implement the client and gameplay changes requested in this checkout and verify the result."
+		case "launch":
+			return "Implement the requested server-side behavior and verify its contracts and tests locally. Do not deploy."
+		case "data":
+			return "Reproduce the reported issue locally, exercise the game and record observed results, regression coverage and remaining gaps."
+		case "marketing":
+			return "Create or improve the requested 3D assets, rigs or animation in this checkout. Verify the result and state which tools were available."
+		case "support":
+			return "Check device compatibility and input, rendering and performance. Distinguish tested hardware from untested configurations."
+		case "security":
+			return "Check local build artifacts and package integrity for the target platform. Do not publish, deploy or contact external systems."
+		case "meeting":
+			return "Prepare the sound cues, voice script and mix plan or edit the requested local audio. Identify any missing source recordings."
+		}
+	} else {
+		switch m.Room {
+		case "product":
+			return "Prepare the game showcase brief, audience, feature priorities and demo flow."
+		case "design":
+			return "Curate the original character artwork, style guide and exhibit presentation requested by the brief."
+		case "engineering":
+			return "Implement the requested interactive demo in this checkout, run relevant checks and describe how to demonstrate it."
+		}
+	}
+	return studios[m.Room]
+}
+
 func (r *studioRun) execute(previous string) error {
 	mission := r.item.Studio
-	brief := studios[mission.Room] + "\nCEO: " + r.item.Title
+	brief := stationBrief(mission) + "\nCEO: " + r.item.Title
 	if previous != "" {
 		brief += "\nPrior milestone:\n" + previous
 	}

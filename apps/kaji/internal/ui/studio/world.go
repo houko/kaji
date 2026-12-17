@@ -19,7 +19,7 @@ import (
 	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 )
 
-//go:embed office.scene.yaml models/*.glb models/office.layout.json
+//go:embed office.scene.yaml models/*.glb models/*.layout.json
 var assets embed.FS
 
 type Floor struct {
@@ -64,6 +64,7 @@ type Crew struct {
 
 type vec = math3d.Vec3
 type world struct {
+	upper                     bool
 	nextAim                   float32
 	aimAction                 string
 	seatUse                   *seatUse
@@ -116,8 +117,8 @@ var district = frame{origin: vec{Z: -5}}
 var officeRooms = []string{"product", "design", "engineering", "launch", "data", "marketing", "support", "ops", "lobby", "security", "meeting", "lounge"}
 
 // officeFrame places an office room's set at its centre on the floor plan.
-func officeFrame(room string) (frame, bool) {
-	r, ok := layoutRoom(room)
+func (layout *officeLayout) officeFrame(room string) (frame, bool) {
+	r, ok := layout.room(room)
 	if !ok {
 		return frame{}, false
 	}
@@ -131,7 +132,7 @@ func (w *world) officeRoom() (*roomLayout, bool) {
 	if !w.office {
 		return nil, false
 	}
-	return layoutRoom(w.room)
+	return w.storey().room(w.room)
 }
 
 func (w *world) frame() frame {
@@ -179,6 +180,7 @@ const (
 	LiftDone     = -11
 	ToggleCamera = -12
 	ResumeFloor  = -13
+	Playtest     = -14
 )
 
 func starPosition(room string) vec {
@@ -212,7 +214,7 @@ func (w *world) enter(room string) {
 // visit walks along the corridors to another room. A campus district is a separate stage, so the player arrives at once.
 func (w *world) visit(room string) {
 	w.leaveObject()
-	r, ok := layoutRoom(room)
+	r, ok := w.storey().room(room)
 	if !ok || !w.office {
 		w.enter(room)
 		return
@@ -225,7 +227,7 @@ func (w *world) visit(room string) {
 
 // Door signs and the directory both select immediately. Navigation continues independently.
 func (w *world) walkInto(room string) {
-	if _, ok := layoutRoom(room); !ok {
+	if _, ok := w.storey().room(room); !ok {
 		return
 	}
 	w.visit(room)
@@ -256,7 +258,7 @@ func (w *world) arrived() {
 	w.yaw = w.frame().yaw + 2.95
 }
 
-func (w *world) setup(cx *core.Scope, dev *gpu.Device, capacity staffCapacity, uniforms bool) error {
+func (w *world) setup(cx *core.Scope, dev *gpu.Device, capacity staffCapacity, uniforms, upper bool) error {
 	data, err := assets.ReadFile("office.scene.yaml")
 	if err != nil {
 		return err
@@ -282,7 +284,7 @@ func (w *world) setup(cx *core.Scope, dev *gpu.Device, capacity staffCapacity, u
 	}
 	shadeCast(w.built, w.look())
 	if w.office {
-		if err := addOfficeDetail(w.built); err != nil {
+		if err := fitStorey(w.built, storey(upper)); err != nil {
 			return err
 		}
 	}
@@ -420,6 +422,15 @@ func (w *world) stepLift(dt float32, f Floor, talk func(int)) {
 
 func (w *world) step(dt float32, f Floor, talk func(int)) {
 	w.office = f.Office
+	if w.upper != f.Upper {
+		w.upper = f.Upper
+		w.crowd = nil
+		w.signs = nil
+		w.leaveObject()
+		if w.ride.car == 0 {
+			w.enter(f.Room)
+		}
+	}
 	if w.ride.car == 0 && w.room != f.Room {
 		w.visit(f.Room)
 	}
@@ -573,7 +584,7 @@ func (w *world) officeStep(dt float32, f Floor, talk func(int)) {
 		w.callLift(nearestLift(w.player.X))
 	} else if w.keys.JustPressed("talk") && f.FirstPerson && w.useObject(w.camera(1).ScreenRay(.5, .5, 1, 1), f) {
 		return
-	} else if w.keys.JustPressed("talk") && roomAt(w.player) == w.room {
+	} else if w.keys.JustPressed("talk") && w.storey().roomAt(w.player) == w.room {
 		// Talk to the nearest person in this room only.
 		nearest, pick := float32(math.MaxFloat32), -1
 		for i := range positions {
@@ -613,7 +624,7 @@ func (w *world) officeStep(dt float32, f Floor, talk func(int)) {
 	}
 	// Walking into another room makes it the current room; in a corridor the last room stays.
 	if !w.travel {
-		if room := roomAt(w.player); room != "" && room != w.room {
+		if room := w.storey().roomAt(w.player); room != "" && room != w.room {
 			w.room = room
 			if w.arrive != nil {
 				w.arrive(room)
@@ -728,7 +739,7 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 		best := float32(math.MaxFloat32)
 		room, seat := "", -1
 		for _, c := range f.Crews {
-			r, ok := layoutRoom(c.Room)
+			r, ok := w.storey().room(c.Room)
 			if !ok {
 				continue
 			}
@@ -847,7 +858,7 @@ func Stage(cx *core.Scope, id string, floor func() Floor, talk func(int)) core.N
 
 func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive func(string)) core.Node {
 	w := &world{keys: input.NewActions(), arrive: arrive, inspect: talk}
-	cx.Untrack(func() { w.office = floor().Office; w.enter(floor().Room) })
+	cx.Untrack(func() { w.office = floor().Office; w.upper = floor().Upper; w.enter(floor().Room) })
 	for _, key := range []string{"a", "d", "w", "s", "q", "e"} {
 		w.keys.Bind(key, input.Key(key))
 	}
@@ -869,6 +880,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	painted := core.NewSignal(cx, false)
 	samples := core.NewSignal(cx, w.sampleCount())
 	wardrobe := core.NewMemo(cx, func() bool { return floor().Uniforms })
+	level := core.NewMemo(cx, func() bool { return floor().Upper })
 	var reserved staffCapacity
 	capacity := core.NewMemo(cx, func() staffCapacity {
 		reserved = reserved.grow(floor())
@@ -892,7 +904,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 		// A gpu.View fixes its sample count when it mounts, so the view is mounted again with one sample when the device lacks 4x MSAA.
 		core.Dynamic(func(vcx *core.Scope) core.Node {
 			pool := capacity.Get()
-			uniforms := wardrobe.Get()
+			uniforms, upper := wardrobe.Get(), level.Get()
 			return gpu.View(vcx, gpu.ViewProps{Style: fill, TestID: id + "-gpu", DepthFormat: gpu.FormatDepth24Plus, SampleCount: samples.Get(), RetainResources: true,
 				OnResize:     func(int, int) { painted.Set(false) },
 				OnSuspend:    func() { painted.Set(false) },
@@ -908,7 +920,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 						samples.Set(w.sampleCount())
 						return
 					}
-					if err := w.setup(vcx, dev, pool, uniforms); err != nil {
+					if err := w.setup(vcx, dev, pool, uniforms, upper); err != nil {
 						fmt.Printf("Skyport renderer: %v\n", err)
 						chart.Set(true)
 						return

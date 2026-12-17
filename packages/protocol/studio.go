@@ -21,6 +21,7 @@ const (
 // StudioOrder gives one bot a product brief. ContinueFrom keeps later stages
 // on the same checkout. A blank project starts a fresh practice directory.
 type StudioOrder struct {
+	Upper        bool   `json:"upper,omitempty"`
 	Check        string `json:"check,omitempty"`
 	Delivery     bool   `json:"delivery,omitempty"`
 	BotID        string `json:"botId"`
@@ -35,6 +36,7 @@ type StudioOrder struct {
 
 // StudioEmployee is a permanent office identity. Seat zero belongs to a manager bot.
 type StudioEmployee struct {
+	Upper     bool      `json:"upper,omitempty"`
 	Provider  string    `json:"provider,omitempty"`
 	Model     string    `json:"model,omitempty"`
 	ID        string    `json:"id"`
@@ -177,6 +179,7 @@ type StudioTask struct {
 
 // StudioMission is stored with its BotItem and streamed on the existing item feed.
 type StudioMission struct {
+	Upper    bool            `json:"upper,omitempty"`
 	Tasks    []StudioTask    `json:"tasks,omitempty"`
 	BaseTree string          `json:"baseTree,omitempty"`
 	Check    string          `json:"check,omitempty"`

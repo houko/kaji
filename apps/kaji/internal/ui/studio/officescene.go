@@ -175,6 +175,7 @@ func (w *world) officeNodes() *officeScene {
 	nodes := w.built.Objects
 	s := &officeScene{lamps: map[string]*scene3d.Node{}, paint: map[string][]roomPaint{}, dark: map[string]bool{}, ambient: w.built.Environment.Ambient.Intensity}
 	s.faces = make(map[string]*scenemodel.Drawable)
+	s.displays = map[string][]*scenemodel.Material{}
 	for _, d := range w.built.Drawables {
 		if d.Node.Name == "expressionFace" && !strings.HasPrefix(d.Object, "staff_") {
 			s.faces[d.Object] = d
@@ -182,6 +183,9 @@ func (w *world) officeNodes() *officeScene {
 		if id, ok := officeRoom(d.Object); ok && id != "floor" {
 			for i := range d.Parts {
 				m := &d.Parts[i].Material
+				if tex := m.BaseColorTexture; tex != nil && strings.HasPrefix(d.Node.Name, "detail_") && m.UVTransform.Scale[1] == 1.0/float32(len(displayPhases)) {
+					s.displays[id] = append(s.displays[id], m)
+				}
 				s.paint[id] = append(s.paint[id], roomPaint{m: m, lit: m.BaseColor, emissive: m.Emissive})
 			}
 		}
@@ -211,7 +215,7 @@ func (w *world) officeNodes() *officeScene {
 		s.office = append(s.office, nodes["room_"+r.ID])
 		s.lamps[r.ID] = nodes["lamp_"+r.ID]
 	}
-	s.displays = map[string][]*scenemodel.Material{}
+
 	officeParts(w.built, func(d *scenemodel.Drawable, i int, name string) {
 		mat := &d.Parts[i].Material
 		if tex := mat.BaseColorTexture; tex != nil && strings.HasPrefix(tex.Name, "studio-") && mat.UVTransform.Scale[1] == 1.0/float32(len(displayPhases)) {

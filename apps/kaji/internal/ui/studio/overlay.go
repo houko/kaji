@@ -254,6 +254,7 @@ func roomDistance(r *roomLayout, p vec) float32 {
 
 // nearbyRoom is the room other than the current one closest to the player, if it is within reach of a name tag.
 func nearbyRoom(f Floor, player vec, reach float32) string {
+	layout := storey(f.Upper)
 	best, room := reach, ""
 	for i := range layout.Rooms {
 		r := &layout.Rooms[i]
@@ -278,7 +279,7 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 		if f.Lift != 0 {
 			return true
 		}
-		if r, ok := layoutRoom(f.Room); ok {
+		if r, ok := storey(f.Upper).room(f.Room); ok {
 			c, _ := f.crewFor(f.Room)
 			var tags []tag
 			for _, p := range w.livePeople(r, c, f.Names) {
@@ -302,7 +303,7 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 	}
 	var signs []sign
 	for _, c := range f.Crews {
-		r, ok := layoutRoom(c.Room)
+		r, ok := storey(f.Upper).room(c.Room)
 		if !ok {
 			continue
 		}
@@ -371,7 +372,7 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 		w.signs = append(w.signs, signHit{room: s.c.Room, x0: left - 4, y0: top - 4, x1: left + sw + 4, y1: top + sh + 4})
 	}
 	var tags []tag
-	if r, ok := layoutRoom(f.Room); ok {
+	if r, ok := storey(f.Upper).room(f.Room); ok {
 		c, _ := f.crewFor(f.Room)
 		for _, p := range w.livePeople(r, c, f.Names) {
 			marked := p.seat == 0 || p.seat == f.Selected || p.seat == f.Active
@@ -379,7 +380,7 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 		}
 	}
 	if id := nearbyRoom(f, w.player, 9); id != "" {
-		r, _ := layoutRoom(id)
+		r, _ := storey(f.Upper).room(id)
 		c, _ := f.crewFor(id)
 		for _, p := range w.livePeople(r, c, c.Names) {
 			tags = w.addTag(d, cam, width, height, tags, id, p, false, false)
@@ -391,7 +392,7 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 	}
 	var calls []call
 	for _, c := range f.Crews {
-		r, ok := layoutRoom(c.Room)
+		r, ok := storey(f.Upper).room(c.Room)
 		if !ok || !c.NeedsYou || r.Call == nil {
 			continue
 		}
@@ -597,6 +598,7 @@ func chartFaces(c Crew, names [4]string) [4]string {
 
 // officeChart draws the office floor plan on the software adapter. It reports whether it drew it.
 func (w *world) officeChart(d *core.Drawing, cam *scene3d.Camera, width, height float32, f Floor) bool {
+	layout := storey(f.Upper)
 	if !f.Office || f.Crews == nil {
 		return false
 	}

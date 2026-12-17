@@ -733,7 +733,12 @@ func (s *Store) SaveStudioEmployees(staff []protocol.StudioEmployee) error {
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec("INSERT INTO studio_employees(id,room,seat,data) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET room=excluded.room, seat=excluded.seat, data=excluded.data", employee.ID, employee.Room, employee.Seat, raw); err != nil {
+		// The unique seat key includes the storey. Keep unqualified legacy keys for headquarters and the canonical room ID in the JSON payload.
+		roomKey := employee.Room
+		if employee.Upper {
+			roomKey = "2/" + roomKey
+		}
+		if _, err := tx.Exec("INSERT INTO studio_employees(id,room,seat,data) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET room=excluded.room, seat=excluded.seat, data=excluded.data", employee.ID, roomKey, employee.Seat, raw); err != nil {
 			return err
 		}
 	}

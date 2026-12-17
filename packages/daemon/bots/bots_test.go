@@ -746,6 +746,36 @@ func TestStudioStaffSurvivesRestart(t *testing.T) {
 	}
 }
 
+func TestStudioSeatsByStorey(t *testing.T) {
+	home := t.TempDir()
+	db, err := store.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	svc := NewService(Deps{HomeDir: home, Store: db, Config: func() protocol.DaemonConfig { return protocol.DaemonConfig{DefaultProvider: "demo"} }})
+	svc.Start()
+	defer svc.Close()
+	for _, upper := range []bool{false, true} {
+		hire := protocol.StudioEmployee{Upper: upper, Room: "design", Name: "Ari", Skill: "Concept art", Seat: 1}
+		if _, err := svc.Employ(hire); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.Employ(hire); err == nil {
+			t.Fatal("duplicate seat on same floor")
+		}
+	}
+	staff, err := svc.StudioStaff()
+	if err != nil || len(staff) != 2 || staff[0].Upper == staff[1].Upper || staff[0].Room != staff[1].Room {
+		t.Fatal(staff, err)
+	}
+	for room := range studios {
+		if room != "ops" && stationBrief(&protocol.StudioMission{Room: room, Upper: true}) == stationBrief(&protocol.StudioMission{Room: room}) {
+			t.Fatal(room)
+		}
+	}
+}
+
 func TestStudioLeadInitialLook(t *testing.T) {
 	home := t.TempDir()
 	db, err := store.Open(home)
@@ -757,7 +787,7 @@ func TestStudioLeadInitialLook(t *testing.T) {
 	s.Start()
 	defer s.Close()
 	b := protocol.Bot{ID: "first-lead", Name: "Ken"}
-	if err := s.registerLead(b, "engineering", nil); err != nil {
+	if err := s.registerLead(b, "engineering", false, nil); err != nil {
 		t.Fatal(err)
 	}
 	roster, err := s.StudioStaff()
@@ -768,7 +798,7 @@ func TestStudioLeadInitialLook(t *testing.T) {
 	if err := db.SaveStudioEmployee(roster[0]); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.registerLead(b, "design", roster); err != nil {
+	if err := s.registerLead(b, "design", false, roster); err != nil {
 		t.Fatal(err)
 	}
 	if staff, err := s.StudioStaff(); err != nil || len(staff) != 1 || staff[0].Look != 21 || staff[0].Room != "engineering" {

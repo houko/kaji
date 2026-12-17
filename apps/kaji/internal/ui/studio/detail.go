@@ -54,7 +54,7 @@ func (b *fittings) cylinder(c int, x, y, z, w, h float32) {
 	b.place(&b.disc, c, x, y, z, w, h, w, 0, 0, 0)
 }
 
-func addOfficeDetail(scene *scenemodel.Built) error {
+func fitStorey(scene *scenemodel.Built, layout *officeLayout) error {
 	cube, err := scenemodel.PrimitiveMesh("box")
 	if err != nil {
 		return err
@@ -84,7 +84,7 @@ func addOfficeDetail(scene *scenemodel.Built) error {
 		b.cushion.Positions[i] = vec{X: v.X, Y: y, Z: z}
 		b.cushion.Normals[i] = vec{X: v.X, Y: 4 * v.Y * absf(y), Z: 4 * v.Z * absf(z)}.Norm()
 	}
-	finishSurfaces(scene)
+	art := finishSurfaces(scene)
 	if err := refineOfficeMeshes(scene); err != nil {
 		return err
 	}
@@ -109,10 +109,18 @@ func addOfficeDetail(scene *scenemodel.Built) error {
 		return nil
 	}
 	for _, room := range layout.Rooms {
-		b.room(room)
 		key := "room_" + room.ID
+		root := scene.Objects[key]
+		root.SetPosition(room.frame().origin)
+		equipRoom(scene, room)
+		b.room(room)
+		b.origin, b.yaw = vec{}, 0
+		panels := b.stations(room)
 		if err := flush(scene.Objects[key], key, room.ID); err != nil {
 			return err
+		}
+		for _, panel := range panels {
+			panel.mount(scene, &b, art)
 		}
 	}
 	floor := scene.Objects["office_floor"]
@@ -124,7 +132,7 @@ func addOfficeDetail(scene *scenemodel.Built) error {
 	if err := flush(floor, "office_floor", "roofs"); err != nil {
 		return err
 	}
-	b.canopy()
+	b.canopy(layout)
 	if err := flush(scene.Objects["office_ceiling"], "office_ceiling", "canopy"); err != nil {
 		return err
 	}
