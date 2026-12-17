@@ -1286,17 +1286,11 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		}})
 	}
 	liftAction := func(id string, fromHall bool) motion.Action {
-		return motion.Action{TestID: id, Size: ui.SizeSmall, Variant: ui.ButtonOutline, Icon: lucide.ArrowRight, Disabled: func() bool { return (floorIndex.Get() == 0 && xp() < 300) || hasDraft() || game.Busy.Get() }, TextFunc: func() string {
+		return motion.Action{TestID: id, Size: ui.SizeSmall, Variant: ui.ButtonOutline, Icon: lucide.ArrowRight, Disabled: func() bool { return hasDraft() || game.Busy.Get() }, TextFunc: func() string {
 			if floorIndex.Get() == 1 {
-				return locales.StudioGround(cx)
+				return "1F · " + locales.StudioGround(cx)
 			}
-			if xp() < 300 {
-				if fromHall {
-					return fmt.Sprintf("%s · %d / 300 XP", locales.StudioAnnex(cx), xp())
-				}
-				return locales.StudioAnnex(cx) + " · 300 XP"
-			}
-			return locales.StudioAnnex(cx)
+			return "2F · " + locales.StudioAnnex(cx)
 		}, OnPress: func() {
 			next := 1 - floorIndex.Get()
 			ws := house.GetUntracked().Products[next]

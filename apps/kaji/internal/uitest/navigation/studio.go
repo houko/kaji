@@ -112,6 +112,29 @@ func StudioFloors(t *testing.T) {
 	app.WaitFor("id:nav-studio", 6*time.Second)
 	app.Press("id:nav-studio")
 	app.WaitFor("id:studio-map", 6*time.Second)
+	roundTrip := func() {
+		t.Helper()
+		for _, floor := range []string{"1F", "2F"} {
+			app.Press("id:studio-map")
+			app.Press("id:studio-room-lobby")
+			app.Press("id:studio-call-lift")
+			app.WaitFor("id:studio-lift-picker >> text:/"+floor+"/", 3*time.Second)
+			app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:studio-ride") })
+			app.Press("id:studio-ride")
+			app.WaitForGone("id:studio-lift-picker", 3*time.Second)
+
+			if floor == "1F" {
+				app.WaitFor("id:studio-surface >> text:/Upper floor/", 4*time.Second)
+			} else {
+				app.WaitForGone("id:studio-surface >> text:/Upper floor/", 4*time.Second)
+			}
+		}
+	}
+	app.Press("id:studio-company")
+	app.WaitFor("id:studio-surface >> text:/Lv.1.*0 XP/", 5*time.Second)
+	app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:studio-elevator") })
+	app.Press("id:studio-close")
+	roundTrip()
 	commission := func(room, brief string) {
 		t.Helper()
 		app.Press("id:studio-map")
@@ -139,14 +162,7 @@ func StudioFloors(t *testing.T) {
 	swap()
 	app.Press("id:studio-interact")
 	app.WaitFor("id:studio-dialog >> text:/^Build the calendar$/", 4*time.Second)
-	for _, floor := range []string{"1F", "2F"} {
-		app.Press("id:studio-map")
-		app.Press("id:studio-room-lobby")
-		app.Press("id:studio-call-lift")
-		app.WaitFor("id:studio-lift-picker >> text:/"+floor+"/", 3*time.Second)
-		app.Press("id:studio-ride")
-		app.WaitForGone("id:studio-lift-picker", 3*time.Second)
-	}
+	roundTrip()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	items, err := host.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
@@ -418,9 +434,7 @@ func StudioGame(t *testing.T) {
 	app.Press("id:studio-company")
 	app.WaitFor("id:studio-surface >> text:/150 XP/", 5*time.Second)
 	app.Screenshot("studio/company")
-	if app.Enabled("id:studio-elevator") {
-		t.Fatal("upper floor unlocked before level two")
-	}
+	app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:studio-elevator") })
 	app.Press("id:studio-decor")
 	app.Press("id:studio-decor")
 	app.Press("id:studio-people")
