@@ -1376,7 +1376,9 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 	var view math3d.Frustum
 	if cam != nil {
 		view = cam.Frustum()
-		w.officeNodes().liftSightline(cam.Pos, w.player, !f.FirstPerson && !f.Closeup && f.Lift == 0 && !f.Portrait)
+		follow := !f.FirstPerson && !f.Closeup && f.Lift == 0 && !f.Portrait
+		w.officeNodes().liftSightline(cam.Pos, w.player, follow)
+		w.officeNodes().wallSightline(cam.Pos, w.player, follow)
 	}
 	c.tick++
 	var taken [len(staffModels)][staffLimit]int

@@ -34,8 +34,7 @@ type officeScene struct {
 	paint map[string][]roomPaint
 	dark  map[string]bool
 	// strips are each desk's status strips by room and seat; the active typist's pulses (typingStrip).
-	strips map[string]*[4][]roomPaint
-	// walls are the office's cutaway walls and what hangs on them; cutAt is w.elapsed when they last moved and cutReady whether they have been placed once.
+	strips        map[string]*[4][]roomPaint
 	terraceLeaves [2]*scene3d.Node
 	liftLeaves    [2][2]*scene3d.Node
 	liftDigits    [2][2]*scene3d.Node
@@ -43,8 +42,7 @@ type officeScene struct {
 	liftBounds    math3d.AABB
 	liftSurfaces  []*scenemodel.Material
 	walls         []cutWall
-	cutAt         float32
-	cutReady      bool
+	doorAt        float32
 	// ambient is the scene's own ambient intensity, which campus mode keeps.
 	ambient        float32
 	wood           []roomPaint
@@ -188,6 +186,10 @@ func (w *world) officeNodes() *officeScene {
 		}
 	}
 	s.walls = cutWalls(w.built)
+	wallNodes := make(map[*scene3d.Node]*cutWall, len(s.walls))
+	for i := range s.walls {
+		wallNodes[s.walls[i].node] = &s.walls[i]
+	}
 	floor := nodes["office_floor"]
 	bank := floor.FindByName("liftBank")
 	s.liftBounds = bank.HierarchyBounds()
@@ -209,6 +211,13 @@ func (w *world) officeNodes() *officeScene {
 		s.lamps[r.ID] = nodes["lamp_"+r.ID]
 	}
 	officeParts(w.built, func(d *scenemodel.Drawable, i int, name string) {
+		for node := d.Node; node != nil; node = node.Parent() {
+			if wall := wallNodes[node]; wall != nil {
+				m := &d.Parts[i].Material
+				wall.surfaces = append(wall.surfaces, wallSurface{m, d.Node, m.BaseColor.W, m.AlphaMode})
+				break
+			}
+		}
 		if d.Object == "office_floor" {
 			for node := d.Node; node != nil; node = node.Parent() {
 				if node == bank {
@@ -392,7 +401,7 @@ func (w *world) sceneMode(f Floor) {
 	for i, leaves := range s.liftLeaves {
 		s.liftDigits[i][0].SetVisible(!f.Upper)
 		s.liftDigits[i][1].SetVisible(f.Upper)
-		delta := max(0, w.elapsed-s.cutAt) / doorTime
+		delta := max(0, w.elapsed-s.doorAt) / doorTime
 		switch {
 		case f.Lift != i+1:
 			s.liftOpen[i] = max(0, s.liftOpen[i]-delta)
@@ -407,26 +416,24 @@ func (w *world) sceneMode(f Floor) {
 		leaves[1].SetPosition(vec{X: travel})
 	}
 	s.slideTerraceDoor(w.player)
-	s.cutaway(w.orbit, w.elapsed, f.FirstPerson && !f.Closeup && w.closeup == 0)
+	s.doorAt = w.elapsed
 }
 
-const (
-	// wainscot is how high a cut-away wall stays, in metres.
-	wainscot = .35
-	// cutFacing is how squarely a wall must face the camera before it is cut away: the dot product of its outward normal with the view's horizontal direction has to fall below minus this. A wall seen nearly edge-on stays up.
-	cutFacing = .3
-	// cutEase is how long a wall takes to go down or come back up, in seconds.
-	cutEase = .2
-)
+// Preserve each material's original opacity, including tinted glazing.
+type wallSurface struct {
+	m     *scenemodel.Material
+	node  *scene3d.Node
+	alpha float32
+	mode  render3d.AlphaMode
+}
 
-// cutWall is one wall group of the office models (build.py's _wall): its node, its outward normal on the floor, its full height, whether it is decor hanging on a wall rather than the wall itself, and how far down it is now (0 up, 1 cut away).
 type cutWall struct {
-	node   *scene3d.Node
-	normal [2]float32
-	height float32
-	decor  bool
-	facade bool
-	low    float32
+	node     *scene3d.Node
+	normal   [2]float32
+	height   float32
+	decor    bool
+	facade   bool
+	surfaces []wallSurface
 }
 
 // cutName matches build.py's wall group names: {wall,facade,decor}.<side>.<height cm>.<n>.
@@ -457,9 +464,20 @@ func cutWalls(scene *scenemodel.Built) []cutWall {
 	return walls
 }
 
-// wallCut reports whether a wall with this outward normal faces a camera turned orbit from north, and so is cut away. The view looks along (-sin orbit, -cos orbit) on the floor.
-func wallCut(normal [2]float32, orbit float32) bool {
-	return -normal[0]*sin(orbit)-normal[1]*cos(orbit) < -cutFacing
+// Fade only meshes crossing the camera-to-player segment. Never transform the wall or its artwork.
+func (s *officeScene) wallSightline(eye, player vec, follow bool) {
+	ray := math3d.Ray{Origin: eye, Dir: player.Add(vec{Y: .85}).Sub(eye)}
+	for _, wall := range s.walls {
+		for _, surface := range wall.surfaces {
+			alpha, mode := surface.alpha, surface.mode
+			if follow {
+				if entry, _, hit := ray.IntersectAABB(surface.node.WorldBounds()); hit && entry < 1 {
+					alpha, mode = alpha*.22, render3d.AlphaBlend
+				}
+			}
+			surface.m.BaseColor.W, surface.m.AlphaMode = alpha, mode
+		}
+	}
 }
 
 // Keep the bank rigid. Only the sightline from the camera to the player can make it translucent.
@@ -476,12 +494,6 @@ func (s *officeScene) liftSightline(eye, player vec, follow bool) {
 	}
 }
 
-// Only exterior walls track the turn continuously. Room boards and their backing walls still move together at the original threshold.
-func facadeCut(normal [2]float32, orbit float32) float32 {
-	facing := normal[0]*sin(orbit) + normal[1]*cos(orbit)
-	return max(0, min(1, (facing-.08)/.44))
-}
-
 // Open ahead of the threshold from either side, holding both leaves clear while crossing.
 func (s *officeScene) slideTerraceDoor(player vec) {
 	center := terraceCenter(layout.Terrace.Min[1])
@@ -490,36 +502,6 @@ func (s *officeScene) slideTerraceDoor(player vec) {
 	travel := half * smooth(max(0, min(1, (1.85-distance)/1.30)))
 	for i, node := range s.terraceLeaves {
 		node.SetPosition(vec{X: float32(2*i-1) * travel})
-	}
-}
-
-// cutaway lowers the walls that face the camera to a wainscot and raises the others, easing over cutEase; the first call places them at once. Decor goes down with its wall and hides once halfway, so nothing hangs in the air over a low wall. A lowered wall's shadow shrinks with it, since the shadow pass draws the same scaled node.
-func (s *officeScene) cutaway(orbit, now float32, standing bool) {
-	step := float32(1)
-	if s.cutReady && !standing {
-		step = max(0, now-s.cutAt) / cutEase
-	}
-	s.cutAt, s.cutReady = now, true
-	for i := range s.walls {
-		c := &s.walls[i]
-		want := float32(0)
-		if !standing {
-			if c.facade {
-				want = facadeCut(c.normal, orbit)
-			} else if wallCut(c.normal, orbit) {
-				want = 1
-			}
-		}
-		if c.low < want {
-			c.low = min(want, c.low+step)
-		} else {
-			c.low = max(want, c.low-step)
-		}
-		k := smooth(c.low)
-		c.node.SetScale(vec{X: 1, Y: 1 - k*(1-min(1, wainscot/c.height)), Z: 1})
-		if c.decor {
-			c.node.SetVisible(c.low < .5)
-		}
 	}
 }
 

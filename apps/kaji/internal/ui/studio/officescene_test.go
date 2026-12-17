@@ -626,45 +626,42 @@ func TestOfficeSceneCastLook(t *testing.T) {
 	}
 }
 
-// TestWallCut decides which wall sides are cut away as the view turns: the sides facing the camera go down, the far sides and those seen edge-on stay up.
-func TestWallCut(t *testing.T) {
-	for _, c := range []struct {
-		orbit float32
-		cut   string
-	}{
-		{0, "s"},                // looking north from the south
-		{math.Pi / 2, "e"},      // looking west from the east
-		{math.Pi, "n"},          // looking south from the north
-		{-math.Pi / 2, "w"},     // looking east from the west
-		{3 * math.Pi / 4, "ne"}, // looking south-west from the north-east
-		{-math.Pi / 4, "sw"},    // looking north-east from the south-west
-	} {
-		for side, n := range sideNormal {
-			if got, want := wallCut(n, c.orbit), strings.Contains(c.cut, side); got != want {
-				t.Errorf("orbit %.2f: side %s cut %v, want %v", c.orbit, side, got, want)
+func TestWallSightline(t *testing.T) {
+	w := &world{built: buildStudio(t), office: true, room: "lobby"}
+	s := w.officeNodes()
+	for _, wall := range s.walls {
+		if len(wall.surfaces) == 0 {
+			t.Fatalf("no surfaces for %s", wall.node.Name)
+		}
+		surface := wall.surfaces[0]
+		bounds := surface.node.WorldBounds()
+		if bounds.Empty() {
+			t.Fatal("missing mesh bounds")
+		}
+		center := bounds.Center()
+		normal := vec{X: wall.normal[0] * 5, Z: wall.normal[1] * 5}
+		player := center.Sub(normal).Sub(vec{Y: .85})
+		for _, tc := range []struct {
+			eye             vec
+			follow, blocked bool
+		}{
+			{center.Add(normal), true, true},
+			{center.Add(normal), false, false},
+			{center.Sub(normal).Sub(normal), true, false},
+		} {
+			s.wallSightline(tc.eye, player, tc.follow)
+			if tc.blocked {
+				if surface.m.AlphaMode != render3d.AlphaBlend || surface.m.BaseColor.W != surface.alpha*.22 {
+					t.Fatalf("%s blocking camera", wall.node.Name)
+				}
+			} else if surface.m.BaseColor.W != surface.alpha || surface.m.AlphaMode != surface.mode {
+				t.Fatalf("%s lost original material", wall.node.Name)
 			}
 		}
 	}
 }
 
-func TestFacadeCutProgress(t *testing.T) {
-	normal := sideNormal["e"]
-	previous := float32(0)
-	for i := 0; i <= 90; i++ {
-		angle := float32(i) * math.Pi / 180
-		depth := facadeCut(normal, angle)
-		if depth < previous || depth-previous > .08 || depth < 0 || depth > 1 {
-			t.Fatalf("at %d degrees facade cut jumped from %.3f to %.3f", i, previous, depth)
-		}
-		previous = depth
-	}
-	if previous != 1 || facadeCut(normal, -math.Pi/2) != 0 {
-		t.Fatal("facade did not reach both endpoints")
-	}
-}
-
-// TestOfficeCutaway finds the wall groups the models export and lowers the ones facing the camera, easing over cutEase, with decor hidden once its wall is down.
-func TestOfficeCutaway(t *testing.T) {
+func TestOfficeWallHeight(t *testing.T) {
 	w := &world{built: buildStudio(t), office: true, room: "lobby"}
 	s := w.officeNodes()
 	sides := map[string]int{}
@@ -695,35 +692,17 @@ func TestOfficeCutaway(t *testing.T) {
 	if want := map[string]int{"n": 2*len(layout.Rooms) + 4, "s": 3, "w": 3, "e": 3}; fmt.Sprint(sides) != fmt.Sprint(want) {
 		t.Fatalf("wall sides %v, want %v", sides, want)
 	}
-	f := Floor{Office: true, Room: "lobby"}
-	w.orbit = math.Pi
-	w.sceneMode(f)
-	for _, c := range s.walls {
-		low := c.normal == sideNormal["n"]
-		if sy := c.node.Local.Scale.Y; low != (sy < 1) || low && math.Abs(float64(sy*c.height-wainscot)) > 1e-3 {
-			t.Errorf("looking south, a wall facing %v is %.2f of its height", c.normal, sy)
+	for _, first := range []bool{false, true, false} {
+		for i := range 16 {
+			w.orbit = float32(i) * math.Pi / 8
+			w.elapsed += 1
+			w.sceneMode(Floor{Office: true, Room: "lobby", FirstPerson: first})
+			for _, wall := range s.walls {
+				if wall.node.Local.Scale.Y != 1 || !wall.node.Visible {
+					t.Fatalf("%s at orbit %.2f: scale %.2f visible %v", wall.node.Name, w.orbit, wall.node.Local.Scale.Y, wall.node.Visible)
+				}
+			}
 		}
-		if c.decor && c.node.Visible == low {
-			t.Errorf("decor facing %v visible %v", c.normal, c.node.Visible)
-		}
-	}
-	// Turning back north raises them over cutEase, not at once.
-	w.orbit = 0
-	w.elapsed += cutEase / 2
-	w.sceneMode(f)
-	var back *cutWall
-	for i := range s.walls {
-		if c := &s.walls[i]; c.normal == sideNormal["n"] && !c.decor {
-			back = c
-		}
-	}
-	if sy := back.node.Local.Scale.Y; sy <= wainscot/back.height || sy >= 1 {
-		t.Fatalf("halfway through the ease a back wall is %.2f of its height", sy)
-	}
-	w.elapsed += cutEase
-	w.sceneMode(f)
-	if sy := back.node.Local.Scale.Y; sy != 1 {
-		t.Fatalf("after the ease a back wall is %.2f of its height", sy)
 	}
 }
 
@@ -756,7 +735,7 @@ func TestTerraceDoorSlides(t *testing.T) {
 	w.orbit = math.Pi
 	for _, d := range []float32{-3, -1.2, 0, 1.2, 3, 1.2, 0, -1.2, -3} {
 		w.player = terraceCenter(layout.Terrace.Min[1] + d)
-		w.elapsed += 2 * cutEase
+		w.elapsed += .4
 		w.sceneMode(Floor{Office: true, Room: "lobby"})
 		for _, wall := range s.walls {
 			if wall.facade && wall.normal == sideNormal["s"] && wall.node.Local.Scale.Y != 1 {

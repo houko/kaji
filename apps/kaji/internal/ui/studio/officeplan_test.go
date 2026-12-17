@@ -38,7 +38,7 @@ func TestFirstPerson(t *testing.T) {
 		t.Fatal("incorrect eye-level visibility")
 	}
 	for _, wall := range w.officeNodes().walls {
-		if wall.low != 0 {
+		if wall.node.Local.Scale.Y != 1 || !wall.node.Visible {
 			t.Fatal("cutaway active at eye level")
 		}
 	}
