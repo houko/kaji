@@ -1547,6 +1547,26 @@ studioRestoreCopy:
   message: "Restore in new workspace"
 studioOpenRestore:
   message: "Open restored version"
+studioWallCompany:
+  message: "Company"
+studioWallProjects:
+  message: "Projects"
+studioWallTeams:
+  message: "Teams"
+studioWallTech:
+  message: "Systems"
+studioWallPrev:
+  message: "Previous"
+studioWallNext:
+  message: "Next"
+studioWallTurns:
+  message: "Turns"
+studioWallLatency:
+  message: "Avg time"
+studioWallFailures:
+  message: "Failure rate"
+studioWallMilestones:
+  message: "Milestones"
 studioParallel:
   message: "Parallel turns"
 studioTurns:

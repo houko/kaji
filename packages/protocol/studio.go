@@ -128,8 +128,14 @@ type StudioHire struct {
 
 // StudioCharge records only the provider-reported increase for one settled turn.
 type StudioCharge struct {
-	At  time.Time `json:"at"`
-	USD float64   `json:"usd"`
+	AgentID   string    `json:"agentId,omitempty"`
+	Model     string    `json:"model,omitempty"`
+	Provider  string    `json:"provider,omitempty"`
+	ElapsedMS int64     `json:"elapsedMs,omitempty"`
+	Tokens    int       `json:"tokens,omitempty"`
+	Failed    bool      `json:"failed,omitempty"`
+	At        time.Time `json:"at"`
+	USD       float64   `json:"usd"`
 }
 
 // StudioEmployeeID keeps the employee distinct from the per-assignment conversation. Repeated roles on a team get separate seats.

@@ -405,6 +405,7 @@ func (r *studioRun) turn(id, prompt string) (string, error) {
 		},
 	})
 	defer unsubscribe()
+	started := time.Now()
 	if _, err := m.SendMessage(protocol.SendAgentMessageRequest{AgentID: id, Text: prompt}); err != nil {
 		return "", err
 	}
@@ -416,8 +417,12 @@ func (r *studioRun) turn(id, prompt string) (string, error) {
 		_ = m.Abort(id)
 		return "", errors.New("studio closed")
 	case ev := <-finished:
-		if cost := studioCharge(before, ev.Agent); cost > 0 {
-			r.item.Studio.Charges = append(r.item.Studio.Charges, protocol.StudioCharge{At: time.Now().UTC(), USD: cost})
+		if ev.Agent.ID == id {
+			c := protocol.StudioCharge{At: time.Now().UTC(), AgentID: id, Provider: before.Provider, Model: before.Model, ElapsedMS: time.Since(started).Milliseconds(), Failed: ev.Failed || ev.Canceled, USD: studioCharge(before, ev.Agent)}
+			if ev.Usage != nil {
+				c.Tokens = ev.Usage.InputTokens + ev.Usage.OutputTokens
+			}
+			r.item.Studio.Charges = append(r.item.Studio.Charges, c)
 			if !r.worker {
 				if err := r.save(); err != nil {
 					return "", err

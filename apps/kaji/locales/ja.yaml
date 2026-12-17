@@ -1534,6 +1534,26 @@ studioRestoreCopy:
   message: "新しい作業領域に復元"
 studioOpenRestore:
   message: "復元した版を開く"
+studioWallCompany:
+  message: "会社"
+studioWallProjects:
+  message: "案件"
+studioWallTeams:
+  message: "部門"
+studioWallTech:
+  message: "技術"
+studioWallPrev:
+  message: "前へ"
+studioWallNext:
+  message: "次へ"
+studioWallTurns:
+  message: "実行回数"
+studioWallLatency:
+  message: "平均時間"
+studioWallFailures:
+  message: "失敗率"
+studioWallMilestones:
+  message: "マイルストーン"
 studioParallel:
   message: "同時実行数"
 studioTurns:

@@ -1151,7 +1151,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 			actions = append(actions, small("studio-previous", lucide.RotateCcw, func() string { return locales.StudioPrevious(cx) }, func() { show(find(m.Previous)) }))
 		}
 		if e := m.Evidence; e != nil {
-			if m.Phase == "review" && e.Checkpoint != "" && (page == "tasks" || !compact) {
+			if m.Phase == "review" && e.Checkpoint != "" && (page == "checks" || !compact) {
 				version := func(action, commit string, label func(*core.Scope) string) core.Node {
 					key := it.ID + action + commit
 					return small("studio-"+action, lucide.RotateCcw, func() string {
@@ -1175,9 +1175,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 						game.Control(it, action, "")
 					})
 				}
-				context = append(context, version("restore-start", m.StartCheckpoint, locales.StudioRestoreBase), version("restore-result", e.Checkpoint, locales.StudioRestoreResult))
+				evidence = append(evidence, version("restore-start", m.StartCheckpoint, locales.StudioRestoreBase), version("restore-result", e.Checkpoint, locales.StudioRestoreResult))
 				if len(e.Paths) > 0 {
-					context = append(context, core.Text{Content: strings.Join(e.Paths, "\n"), MaxLines: 6, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)}, small("studio-files-preview", lucide.NotebookPen, func() string { return locales.StudioOpenFiles(cx) }, func() { app.OpenWorkspacePane(it.WorkspaceID, state.PaneEditor) }))
+					evidence = append(evidence, core.Text{Content: strings.Join(e.Paths, "\n"), MaxLines: 6, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)}, small("studio-files-preview", lucide.NotebookPen, func() string { return locales.StudioOpenFiles(cx) }, func() { app.OpenWorkspacePane(it.WorkspaceID, state.PaneEditor) }))
 				}
 			}
 			context = append(context, ui.Textf(func() string {
@@ -2598,9 +2598,12 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 			core.Show{When: func() bool { return menu.Get() && panelMode.Get() == liveBoard }, Then: func(cx *core.Scope) core.Node {
 				return studioLiveBoard(cx, &rendered, func(now time.Time) wallStats {
 					return wallSnapshot(items(), house.Get(), total(), now)
-				}, app.ConnStatus.Get, game.Ready.Get, roomName, func() { menu.Set(false) }, func(id string) {
+				}, app.ConnStatus.Get, game.Ready.Get, roomName, projectLabel, func() { menu.Set(false) }, func(id string, mode int) {
 					if it := find(id); it.Studio != nil {
 						show(it)
+						if mode > 0 && len(it.Studio.Tasks) > 0 {
+							section.Set("tasks")
+						}
 					}
 				})
 			}},

@@ -1534,6 +1534,26 @@ studioRestoreCopy:
   message: "在新工作区恢复"
 studioOpenRestore:
   message: "打开已恢复版本"
+studioWallCompany:
+  message: "公司"
+studioWallProjects:
+  message: "项目"
+studioWallTeams:
+  message: "部门"
+studioWallTech:
+  message: "技术"
+studioWallPrev:
+  message: "上页"
+studioWallNext:
+  message: "下页"
+studioWallTurns:
+  message: "模型轮次"
+studioWallLatency:
+  message: "平均用时"
+studioWallFailures:
+  message: "失败率"
+studioWallMilestones:
+  message: "里程碑"
 studioParallel:
   message: "并发数"
 studioTurns:
