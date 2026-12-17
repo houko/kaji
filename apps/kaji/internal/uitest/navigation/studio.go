@@ -346,6 +346,27 @@ func StudioAtrium(t *testing.T) {
 	}
 }
 
+func StudioPinch(t *testing.T) {
+	opts := []nsgotest.Option{nsgotest.Size(1280, 800), nsgotest.Idiom(core.IdiomDesktop)}
+	if fixture.Headless() {
+		opts = append(opts, nsgotest.NoGPU())
+	}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return studio.View(cx, func() studio.Floor {
+			return studio.Floor{Office: true, Room: "lobby"}
+		}, func(int) {}, func(string) {})
+	}, opts...)
+	app.WaitFor("id:studio-floor", 5*time.Second)
+	app.Advance(time.Second)
+	app.Screenshot("studio/pinch-start")
+	app.Pinch("id:studio-floor", 1, 1.2, 1.5)
+	app.Advance(time.Second)
+	app.Screenshot("studio/pinch-in")
+	app.Pinch("id:studio-floor", 1, .8, 2.0/3)
+	app.Advance(time.Second)
+	app.Screenshot("studio/pinch-out")
+}
+
 func StudioGame(t *testing.T) {
 	// The native suite renders the Kiln meshes. Exercise the same camera,
 	// picking, movement and orders without software-rasterizing every frame in CI.

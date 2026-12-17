@@ -146,6 +146,37 @@ func TestFirstPersonHalfGait(t *testing.T) {
 	}
 }
 
+func TestOfficePinch(t *testing.T) {
+	w := officeWorld("lobby")
+	p := w.planner()
+	check := func(phase core.GesturePhase, scale, want float32) {
+		t.Helper()
+		w.pinch(core.GestureEvent{Phase: phase, Value: scale})
+		if math.Abs(float64(p.zoom-want)) > .001 {
+			t.Fatalf("phase %v scale %v: zoom %v, want %v", phase, scale, p.zoom, want)
+		}
+	}
+	check(core.GestureBegan, 1.125, 16)
+	check(core.GestureChanged, 1.5, 12)
+	check(core.GestureChanged, 1.5, 12)
+	check(core.GestureEnded, 1.8, 10)
+	check(core.GestureBegan, 1, 10)
+	check(core.GestureChanged, .5, 20)
+	check(core.GestureCancelled, .25, 20)
+	check(core.GestureChanged, .3, 20)
+	check(core.GestureBegan, 1, 20)
+	check(core.GestureChanged, .1, 53)
+	check(core.GestureChanged, .2, 26.5)
+	check(core.GestureChanged, 2, 9)
+	check(core.GestureEnded, 0, 9)
+	for _, f := range []Floor{{Office: true, FirstPerson: true}, {Office: true, Menu: true}, {Office: true, Lift: 1}, {}} {
+		w.office, p.floor, p.menu = f.Office, f, f.Menu
+		check(core.GestureBegan, 1, 9)
+		check(core.GestureChanged, .5, 9)
+		check(core.GestureEnded, .5, 9)
+	}
+}
+
 func TestOfficeContinuousFraming(t *testing.T) {
 	w := officeWorld("lobby")
 	w.orbit = math.Pi / 2

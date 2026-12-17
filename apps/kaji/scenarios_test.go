@@ -275,6 +275,7 @@ func TestKajiStudioFloors(t *testing.T)      { navigation.StudioFloors(t) }
 func TestKajiStudioReactions(t *testing.T)   { navigation.StudioReactions(t) }
 func TestKajiStudioCompany(t *testing.T)     { navigation.StudioCompany(t) }
 func TestKajiStudioAtrium(t *testing.T)      { navigation.StudioAtrium(t) }
+func TestKajiStudioPinch(t *testing.T)       { navigation.StudioPinch(t) }
 func TestKajiStudioGame(t *testing.T)        { navigation.StudioGame(t) }
 func TestKajiStudioDecisions(t *testing.T)   { navigation.StudioDecisions(t) }
 func TestKajiStudioOffice(t *testing.T)      { navigation.StudioOffice(t) }

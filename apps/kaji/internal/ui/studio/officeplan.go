@@ -29,6 +29,8 @@ type officePlan struct {
 	pan core.Point
 	// twist is the trackpad rotation already applied to the view.
 	twist float32
+	// Last cumulative trackpad scale, or zero outside an active pinch.
+	pinchScale float32
 }
 
 const (
@@ -59,18 +61,42 @@ func (w *world) planner() *officePlan {
 	return w.plan
 }
 
+func (w *world) canZoom() bool {
+	p := w.planner()
+	return w.office && !p.menu && !p.floor.FirstPerson && p.floor.Lift == 0
+}
+
+func (p *officePlan) scaleDistance(factor float32) {
+	p.zoom = max(zoomNear, min(zoomFar, p.zoom*factor))
+}
+
 // Scale distance proportionally so small gestures stay precise at close range.
 func (w *world) zoom(delta float32) {
-	p := w.planner()
-	if p.menu || p.floor.FirstPerson || p.floor.Lift != 0 {
-		return
+	if w.canZoom() {
+		w.planner().scaleDistance(float32(math.Exp(float64(delta))))
 	}
-	p.zoom = max(zoomNear, min(zoomFar, p.zoom*float32(math.Exp(float64(delta)))))
 }
 
 func (w *world) scroll(dy float32) {
-	if w.office {
-		w.zoom(-dy * .10 / wheelNotch)
+	w.zoom(-dy * .10 / wheelNotch)
+}
+
+func (w *world) pinch(e core.GestureEvent) {
+	p := w.planner()
+	if !w.canZoom() || e.Phase == core.GestureCancelled {
+		p.pinchScale = 0
+		return
+	}
+	if e.Phase == core.GestureBegan {
+		p.pinchScale = 1
+	}
+	// NSGo includes the first and final magnification deltas in the cumulative scale.
+	if p.pinchScale > 0 && e.Value > 0 {
+		p.scaleDistance(p.pinchScale / e.Value)
+		p.pinchScale = e.Value
+	}
+	if e.Phase == core.GestureEnded {
+		p.pinchScale = 0
 	}
 }
 
@@ -197,6 +223,9 @@ func (w *world) snapCamera() {
 func (w *world) officeView(dt float32, f Floor) {
 	p := w.planner()
 	p.menu = f.Menu
+	if f.Menu || f.FirstPerson || f.Lift != 0 {
+		p.pinchScale = 0
+	}
 	if p.floor.FirstPerson != f.FirstPerson {
 		p.walkSpeed = 0
 		if f.FirstPerson {
