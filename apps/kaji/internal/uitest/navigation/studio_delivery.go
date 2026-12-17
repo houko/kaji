@@ -24,7 +24,10 @@ import (
 
 // A local test provider exercises the normal provider contract, including
 // the file and message handoff. It never contacts an external account.
-type deliveryProvider struct{ *providers.MockProvider }
+type deliveryProvider struct {
+	*providers.MockProvider
+	rendezvous chan struct{}
+}
 
 func (deliveryProvider) ID() string { return "studio-fixture" }
 func (p deliveryProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
@@ -32,12 +35,33 @@ func (p deliveryProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsho
 	s.Provider = p.ID()
 	return s
 }
-func (deliveryProvider) RunTurn(ctx context.Context, r providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+func (p deliveryProvider) RunTurn(ctx context.Context, r providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
 	if strings.Contains(r.Prompt, "CEO: 制作日历首页") && !strings.Contains(r.Prompt, "首页标题与设计稿一致") {
 		return providers.TurnResult{}, errors.New("product acceptance criteria lost")
 	}
 	if strings.Contains(r.Prompt, "CEO revision:") && (!strings.Contains(r.Prompt, "标题后补上月份，保留原有名称") || !strings.Contains(r.Prompt, "已核对 index.html，首页标题与设计稿一致。")) {
 		return providers.TurnResult{}, errors.New("revision lost feedback or prior report")
+	}
+	// An unbuffered handoff fails if the coordinator runs independent tasks serially.
+	if p.rendezvous != nil && strings.Contains(r.Prompt, "Your sole assignment") {
+		switch {
+		case strings.Contains(r.Prompt, "Your sole assignment #1: 实现日历页标题"):
+			select {
+			case p.rendezvous <- struct{}{}:
+			case <-ctx.Done():
+				return providers.TurnResult{}, ctx.Err()
+			case <-time.After(10 * time.Second):
+				return providers.TurnResult{}, errors.New("stylesheet worker did not run concurrently")
+			}
+		case strings.Contains(r.Prompt, "Your sole assignment #2: 编写页面样式"):
+			select {
+			case <-p.rendezvous:
+			case <-ctx.Done():
+				return providers.TurnResult{}, ctx.Err()
+			case <-time.After(10 * time.Second):
+				return providers.TurnResult{}, errors.New("heading worker did not run concurrently")
+			}
+		}
 	}
 	var text string
 	switch {
@@ -57,16 +81,16 @@ func (deliveryProvider) RunTurn(ctx context.Context, r providers.TurnRequest, si
 		}
 		text = "Prototype in design.txt"
 	case strings.HasPrefix(r.Prompt, "[Studio tasks]"):
-		text = `[{"title":"Build heading"},{"title":"Build stylesheet"},{"title":"Write manifest","dependsOn":[1,2]}]`
+		text = `[{"title":"实现日历页标题"},{"title":"编写页面样式"},{"title":"生成首页资源清单","dependsOn":[1,2]}]`
 		if strings.Contains(r.Prompt, "CEO revision:") {
-			text = `[{"title":"Revise heading"}]`
+			text = `[{"title":"在标题中补充月份"}]`
 		}
-	case strings.Contains(r.Prompt, "Your sole assignment #2: Build stylesheet"):
+	case strings.Contains(r.Prompt, "Your sole assignment #2: 编写页面样式"):
 		if err := os.WriteFile(filepath.Join(r.Cwd, "calendar.css"), []byte("h1 { color: navy }"), 0644); err != nil {
 			return providers.TurnResult{}, err
 		}
 		text = "Built calendar.css"
-	case strings.Contains(r.Prompt, "Your sole assignment #3: Write manifest"):
+	case strings.Contains(r.Prompt, "Your sole assignment #3: 生成首页资源清单"):
 		for _, filename := range []string{"index.html", "calendar.css"} {
 			if _, err := os.Stat(filepath.Join(r.Cwd, filename)); err != nil {
 				return providers.TurnResult{}, err
@@ -141,7 +165,8 @@ func (deliveryProvider) RunTurn(ctx context.Context, r providers.TurnRequest, si
 }
 
 func StudioProject(t *testing.T) {
-	provider := deliveryProvider{providers.NewMockProvider()}
+	provider := deliveryProvider{MockProvider: providers.NewMockProvider(), rendezvous: make(chan struct{})}
+	dir := filepath.Join(t.TempDir(), "Calendar")
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{provider}})
 	if err != nil {
 		t.Fatal(err)
@@ -152,12 +177,16 @@ func StudioProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(t.TempDir(), "Calendar")
 	if err := os.Mkdir(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
 	fixture.RunGitT(t, dir, "init", "-b", "main")
 	fixture.RunGitT(t, dir, "commit", "--allow-empty", "-m", "initial")
+	fixture.RunGitT(t, dir, "config", "user.name", "Calendar")
+	fixture.RunGitT(t, dir, "config", "user.email", "calendar@example.com")
+	// Keep Git maintenance attached until the commit returns so it cannot race temporary checkout cleanup.
+	fixture.RunGitT(t, dir, "config", "maintenance.autoDetach", "false")
+	fixture.RunGitT(t, dir, "config", "gc.autoDetach", "false")
 
 	opts := []nsgotest.Option{nsgotest.Size(1440, 960), fixture.FocusingViews(), fixture.EnglishStorage(map[string]string{"kaji.language": `{"version":0,"value":"zh-Hans"}`})}
 	if fixture.Headless() {
@@ -223,7 +252,24 @@ func StudioProject(t *testing.T) {
 	if app.Enabled("id:studio-accept") {
 		t.Fatal("accepted failing check")
 	}
+	app.WaitFor("id:studio-task-3", 10*time.Second)
+	app.Press("id:studio-task-2-report")
+	app.WaitFor("id:studio-surface >> text:/Built calendar.css/", 5*time.Second)
+	app.Press("id:studio-task-2-report")
 	app.Screenshot("project/tasks")
+	before, err := cl.ListBotItems(studioRequest(t), protocol.BotItemListRequest{})
+	if err != nil || len(before) != 1 {
+		t.Fatal("missing project", err)
+	}
+	app.Press("id:studio-recheck")
+	app.WaitUntil(20*time.Second, func() bool {
+		rows, err := cl.ListBotItems(studioRequest(t), protocol.BotItemListRequest{})
+		return err == nil && len(rows) == 1 && rows[0].Studio.Evidence != nil && rows[0].Studio.Evidence.FinishedAt.After(before[0].Studio.Evidence.FinishedAt)
+	})
+	app.WaitFor("id:studio-accept", 8*time.Second)
+	if app.Enabled("id:studio-accept") {
+		t.Fatal("recheck accepted failing command")
+	}
 	app.Press("id:studio-company")
 	app.WaitFor("id:studio-inbox >> text:/制作日历首页/", 5*time.Second)
 	app.WaitForGone("id:studio-plans", 5*time.Second)
@@ -258,6 +304,11 @@ func StudioProject(t *testing.T) {
 	app.Press("id:studio-commit")
 	app.WaitFor("id:ship-commit-dialog", 8*time.Second)
 	app.WaitFor("id:ship-commit-file-index.html", 10*time.Second)
+	app.Type("id:ship-commit-msg", "feat: build calendar")
+	app.Press("id:ship-commit-submit")
+	app.WaitForGone("id:ship-commit-dialog", 5*time.Second)
+	app.WaitFor("id:ship-action", 10*time.Second)
+	app.WaitFor("id:ship-result >> text:已提交", 20*time.Second)
 	a, err := cl.GetAgent(studioRequest(t), items[0].AgentID)
 	if err != nil || a.Cwd == dir {
 		t.Fatal("not in a separate worktree", err)
@@ -265,13 +316,22 @@ func StudioProject(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(a.Cwd, "index.html")); err != nil || string(data) != "<h1>Tiny Calendar / December</h1>" {
 		t.Fatal("missing revised product", err)
 	}
+	if msg := fixture.ShipGitOutput(t, a.Cwd, "log", "-1", "--format=%s"); msg != "feat: build calendar" {
+		t.Fatal("unexpected commit", msg)
+	}
+	if status := fixture.ShipGitOutput(t, a.Cwd, "status", "--porcelain"); status != "" {
+		t.Fatal("uncommitted files", status)
+	}
+	if title := fixture.ShipGitOutput(t, a.Cwd, "show", "HEAD:index.html"); title != "<h1>Tiny Calendar / December</h1>" {
+		t.Fatal("wrong commit contents", title)
+	}
 	if _, err := os.Stat(filepath.Join(dir, "index.html")); !os.IsNotExist(err) {
 		t.Fatal("changed original checkout")
 	}
 }
 
 func StudioDelivery(t *testing.T) {
-	provider := deliveryProvider{providers.NewMockProvider()}
+	provider := deliveryProvider{MockProvider: providers.NewMockProvider()}
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{provider}})
 	if err != nil {
 		t.Fatal(err)
@@ -447,7 +507,7 @@ func StudioDelivery(t *testing.T) {
 func StudioRecovery(t *testing.T) {
 	home := t.TempDir()
 	start := func() *server.Daemon {
-		d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{deliveryProvider{providers.NewMockProvider()}}})
+		d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{deliveryProvider{MockProvider: providers.NewMockProvider()}}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -532,13 +592,13 @@ func StudioLiveCodex(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
 	defer cancel()
+	dir := filepath.Join(t.TempDir(), "calendar")
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{providers.NewCodexProvider(protocol.ProviderUserConf{})}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(d.Close)
 	cl := fixture.DialTestDaemon(t, d)
-	dir := filepath.Join(t.TempDir(), "calendar")
 	if err := os.Mkdir(dir, 0755); err != nil {
 		t.Fatal(err)
 	}

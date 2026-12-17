@@ -12,6 +12,8 @@ import (
 	"github.com/yldm/kaji/packages/protocol"
 )
 
+var errNoSpecialists = errors.New("no available specialists")
+
 func (s *Service) StudioStaff() ([]protocol.StudioEmployee, error) {
 	return s.deps.Store.StudioStaff()
 }
@@ -160,14 +162,16 @@ func (r *studioRun) staffTeam() error {
 				seat++
 			}
 			if seat > 3 {
-				return fmt.Errorf("%s has no available specialists", room)
+				return fmt.Errorf("%s has %w", room, errNoSpecialists)
 			}
 			now := time.Now().UTC()
 			candidate = protocol.StudioEmployee{ID: "employee-" + uuid.NewString(), Name: specialistName(staff), Skill: h.Role, Room: room, Seat: seat, Look: protocol.DefaultStudioHireLook(room, staff), HiredAt: now, UpdatedAt: now}
 			staff = append(staff, candidate)
 		}
 		h.EmployeeID, h.Name, h.Skill, h.Department = candidate.ID, candidate.Name, candidate.Skill, room
-		h.Provider, h.Model = candidate.Provider, candidate.Model
+		if r.bot.Provider != "demo" {
+			h.Provider, h.Model = candidate.Provider, candidate.Model
+		}
 		busy[candidate.ID] = true
 	}
 	if err := s.deps.Store.SaveStudioEmployees(staff[prior:]); err != nil {

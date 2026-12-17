@@ -393,3 +393,23 @@ func TestOfficePreviewDoesNotHireOrChangeFaces(t *testing.T) {
 		}
 	}
 }
+
+func TestOfficeParallelPermission(t *testing.T) {
+	it := studioItem("a", "product", protocol.BotItemInProgress, "building", "", 1)
+	m := it.Studio
+	m.Delivery = true
+	m.Steps = []protocol.StudioStep{{Room: "design", Report: "done"}}
+	m.Hires[1].EmployeeID = "worker"
+	m.Tasks = []protocol.StudioTask{{Status: "running", AgentID: "other"}, {EmployeeID: "worker", AgentID: "task", Status: "running"}}
+	items := []protocol.BotItem{it}
+	staff := []protocol.StudioEmployee{{ID: "worker", Name: "Ada", Room: "engineering", Seat: 2}}
+	flagged := officeAttention(items, []protocol.AgentSnapshot{{ID: "task", PendingPermissions: []protocol.AgentPermissionRequest{{ID: "pending"}}}}, "review")
+	if flagged[0].Status != protocol.BotItemNeedsYou || flagged[0].Studio.ActiveID != "task" || m.ActiveID != "" {
+		t.Fatal("approval lost or source item changed")
+	}
+	floor := officeStaffFloor(studioCrews(flagged, nil, "", roomTitle), staff, items, flagged)
+	c := crewByRoom(t, floor, "engineering")
+	if c.Keys[2] != "task" || c.Job != it.ID {
+		t.Fatal("desk did not route to task", c)
+	}
+}

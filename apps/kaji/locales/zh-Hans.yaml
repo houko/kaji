@@ -1513,7 +1513,7 @@ studioHomeSeat:
 studioFullDelivery:
   message: "跨部门交付"
 studioDeliveryNote:
-  message: "3 名员工 · 会议 → 设计 → 研发 → 测试 → 验收"
+  message: "会议 → 设计 → 研发 → 测试 → 验收 · Git 项目最多 3 名研发并行"
 studioHandoffs:
   message: "交接记录"
 studioMaterials:

@@ -42,10 +42,10 @@ func parseStudioTasks(text string) ([]protocol.StudioTask, error) {
 func (r *studioRun) employeeAgent(h protocol.StudioHire, ws protocol.Workspace) (protocol.AgentSnapshot, error) {
 	member := *r
 	member.ws = ws
-	if h.Provider != "" {
+	if r.bot.Provider != "demo" && h.Provider != "" {
 		member.bot.Provider = h.Provider
 		member.bot.Model = h.Model
-	} else if h.Model != "" {
+	} else if r.bot.Provider != "demo" && h.Model != "" {
 		member.bot.Model = h.Model
 	}
 	prompt := fmt.Sprintf("You are %q, a specialist in %q reporting to %q. Stay within your assignment. Do not commit, delegate, publish or deploy.", h.Name, h.Skill, r.bot.Name)
@@ -142,7 +142,7 @@ func (r *studioRun) taskWave(ready []int, brief, notes string) error {
 		m.Hires = append(m.Hires, protocol.StudioHire{Department: "engineering", Role: "Engineer", Task: studios["engineering"]})
 		if err := r.staffTeam(); err != nil {
 			m.Hires = m.Hires[:len(m.Hires)-1]
-			if !strings.Contains(err.Error(), "no available specialists") {
+			if !errors.Is(err, errNoSpecialists) {
 				return err
 			}
 			ready = ready[:len(engineers)]
@@ -259,7 +259,7 @@ func (r *studioRun) prepareTask(i int, h protocol.StudioHire) error {
 		if err != nil {
 			return err
 		}
-		branch := fmt.Sprintf("studio/%d-%.12s", i+1, strings.TrimPrefix(r.item.ID, "studio-"))
+		branch := fmt.Sprintf("studio/%d-%.12s", i+1, strings.ReplaceAll(strings.TrimPrefix(r.item.ID, "studio-"), "-", ""))
 		created, err := r.s.deps.CreateWorkspace(r.ctx, protocol.CreateWorkspaceRequest{ProjectID: r.ws.ProjectID, Cwd: r.ws.Cwd, CreateWorktree: true, BranchName: branch, BaseBranch: base, ParentWorkspaceID: r.ws.ID, Title: fmt.Sprintf("%s · #%d", h.Name, i+1), TitleSource: protocol.TitleSourceUser})
 		if err != nil {
 			return err

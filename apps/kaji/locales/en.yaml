@@ -1526,7 +1526,7 @@ studioHomeSeat:
 studioFullDelivery:
   message: "Deliver across teams"
 studioDeliveryNote:
-  message: "3 specialists · Meeting → Design → Engineering → Testing → Review"
+  message: "Meeting → Design → Engineering → Testing → Review · Up to 3 parallel engineers on Git projects"
 studioHandoffs:
   message: "Handoffs"
 studioMaterials:

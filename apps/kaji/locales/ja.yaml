@@ -1513,7 +1513,7 @@ studioHomeSeat:
 studioFullDelivery:
   message: "部門をまたいで制作"
 studioDeliveryNote:
-  message: "専門職3名 · 会議 → デザイン → 開発 → テスト → 確認"
+  message: "会議 → デザイン → 開発 → テスト → 確認 · Git プロジェクトでは最大3名が並行開発"
 studioHandoffs:
   message: "引き継ぎ"
 studioMaterials:

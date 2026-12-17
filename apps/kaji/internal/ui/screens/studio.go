@@ -766,7 +766,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		}
 		if m.Provider != "demo" {
 			actions = append(actions, small("studio-terminal-open", lucide.Terminal, func() string { return locales.PaneTerminal(cx) }, func() { app.OpenWorkspacePane(targetWS, state.PaneTerminal) }),
-				small("studio-git", lucide.GitBranch, func() string { return locales.PaneGit(cx) }, func() { app.OpenWorkspacePane(targetWS, state.PaneGit) }))
+				small("studio-git", lucide.GitBranch, func() string { return "Git" }, func() { app.OpenWorkspacePane(targetWS, state.PaneGit) }))
 			actions = append(actions, small("studio-files", lucide.FolderOpen, func() string { return locales.StudioOpenFiles(cx) }, func() { app.OpenWorkspacePane(targetWS, state.PaneEditor) }))
 		}
 		if !terminal {
@@ -868,10 +868,21 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 				if e.Tree != "" {
 					status += fmt.Sprintf("   ·   %d %s   +%d −%d   ·   %.8s", e.Diff.Files, locales.StudioChangedFiles(cx), e.Diff.Additions, e.Diff.Deletions, e.Tree)
 				}
+				if e.ExitCode != nil {
+					status += fmt.Sprintf("   ·   exit %d   ·   %.1f s", *e.ExitCode, float64(e.DurationMS)/1000)
+				}
 				return status
-			}, 13, ui.Semibold, colors.Accent))
-			if m.Check != "" {
-				context = append(context, ui.Textf(func() string { return fmt.Sprintf("%s   ·   %.1f s", m.Check, float64(e.DurationMS)/1000) }, 12, ui.Regular, colors.Muted))
+			}, 13, ui.Semibold, func() core.Color {
+				if e.Failure != "" {
+					return core.RGB(0xff918a)
+				}
+				if e.Passed() {
+					return core.RGB(0x70dbb7)
+				}
+				return colors.Muted()
+			}))
+			if m.Check != "" && it.Status != protocol.BotItemNeedsYou {
+				context = append(context, ui.Textf(func() string { return m.Check }, 12, ui.Regular, colors.Muted))
 			}
 			if e.Failure != "" || e.Output != "" {
 				detail := strings.TrimSpace(e.Failure + "\n" + e.Output)
@@ -1010,6 +1021,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 					}
 					return colors.Accent()
 				})}
+				if task.Failure != "" {
+					children = append(children, core.Text{Content: task.Failure, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Text), MaxLines: 3})
+				}
 				if task.WorkspaceID != "" {
 					controls := []core.Node{small(id+"-diff", lucide.GitBranch, func() string { return locales.PaneDiff(cx) }, func() { app.OpenWorkspacePane(task.WorkspaceID, state.PaneDiff) }), small(id+"-terminal", lucide.Terminal, func() string { return locales.PaneTerminal(cx) }, func() { app.OpenWorkspacePane(task.WorkspaceID, state.PaneTerminal) })}
 					if task.AgentID != "" {
@@ -1019,6 +1033,24 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 								app.SelectAgent(task.AgentID)
 							}
 						}))
+					}
+					if task.Report != "" {
+						key := it.ID + "/" + id
+						controls = append(controls, small(id+"-report", lucide.NotebookPen, func() string {
+							if expanded.Get() == key {
+								return locales.StudioLess(cx)
+							}
+							return locales.StudioFullReport(cx)
+						}, func() {
+							if expanded.Get() == key {
+								expanded.Set("")
+							} else {
+								expanded.Set(key)
+							}
+						}))
+						children = append(children, core.Show{When: func() bool { return expanded.Get() == key }, Then: func(cx *core.Scope) core.Node {
+							return core.Text{Content: task.Branch + "\n" + task.Report, Selectable: core.SelectableOn, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Text)}
+						}})
 					}
 					children = append(children, core.View{Style: row, Children: controls})
 				}
