@@ -412,15 +412,16 @@ def _bevel(color, w, h, d):
     return round(min(0.02, thin * 0.2), 4)
 
 
-# Office walls are cut away when they face the camera. Everything built inside `with _wall(side, height)` goes into one group named wall.<side>.<height in cm>.<n>, which officescene.go lowers to a wainscot when the wall's outward normal (n, s, w or e: world -Z, +Z, -X, +X) turns toward the camera; decor.<side>.<height>.<n> holds what hangs on that wall (boards, clocks, lifts), which goes down with it and hides once it is low.
+# Office walls are cut away when they face the camera. Each wall or exterior facade goes into a group named {wall,facade}.<side>.<height in cm>.<n>, which officescene.go lowers to a wainscot when the wall's outward normal (n, s, w or e: world -Z, +Z, -X, +X) turns toward the camera; decor.<side>.<height>.<n> holds what hangs on that wall (boards, clocks, lifts), which goes down with it and hides once it is low.
 _into = None
 _walls = 0
 
 
 @contextmanager
-def _wall(side, height, decor=False):
+def _wall(side, height, decor=False, *, facade=False):
     global _into, _walls
-    node = {"id": f"{'decor' if decor else 'wall'}.{side}.{round(height * 100)}.{_walls}", "x": 0, "y": 0, "posZ": 0, "rotX": 0, "rotY": 0, "children": []}
+    kind = "facade" if facade else "decor" if decor else "wall"
+    node = {"id": f"{kind}.{side}.{round(height * 100)}.{_walls}", "x": 0, "y": 0, "posZ": 0, "rotX": 0, "rotY": 0, "children": []}
     _walls += 1
     (_into["children"] if _into else objects).append(node)
     outer, _into = _into, node
@@ -1605,9 +1606,14 @@ def _corridor_props_model():
 
 def _skyport_below(sx, sz):
     # Keep the entire district below the slab so it cannot obscure the office or intercept taps.
+    # The shared cool emission keeps the street in atmospheric perspective even on shadowed faces.
+    for name, color in (("avenue", "526d88"), ("tower", "6684a0"), ("roof", "8ba8bb"), ("terrace", "679f99"), ("mist", "a4bed1")):
+        _material(name, color, emissive="#354a65")
+    _material("curtain", "9cd5ec", roughness=0.12, opacity=0.24)
+    _material("frit", "e2faff", roughness=0.22, opacity=0.48)
     street = -12
-    part("steel", 0, street - 0.15, 0, 280, 0.3, 280, "cylinder")
-    box("ink", -sx, street, -sz, sx, -0.2, sz)
+    part("avenue", 0, street - 0.15, 0, 280, 0.3, 280, "cylinder")
+    box("avenue", -sx, street, -sz, sx, -0.2, sz)
     rng = random.Random(73)
     for sign in (-1, 1):
         for across, edge, half in ((True, sz, sx), (False, sx, sz)):
@@ -1618,34 +1624,50 @@ def _skyport_below(sx, sz):
 
             # Elevated transit line with twin guide strips, crossing above the avenues.
             rail = -5.2 if across else -5.8
-            block("ink", 0, 2.6, rail, 106, 1.7, 0.34)
+            block("avenue", 0, 2.6, rail, 106, 1.7, 0.34)
             for d in (1.96, 3.24):
                 block("tint", 0, d, rail + 0.34, 106, 0.08, 0.05)
             for i in range(-5, 6):
-                block("slate", i * 9, 2.6, street, 0.64, 1, rail - street)
+                block("tower", i * 9, 2.6, street, 0.64, 1, rail - street)
             for i in (-1, 1):
                 x = i * rng.uniform(7, 16)
-                block("shade", x, 2.6, rail + 0.34, 5.5, 0.84, 0.48)
+                block("mist", x, 2.6, rail + 0.34, 5.5, 0.84, 0.48)
                 block("ice", x, 2.6, rail + 0.82, 4.6, 0.58, 0.06)
 
-            # Two staggered rows of recessed roofs, mechanical penthouses and lit window bands.
+            # Stepped offices, planted terraces and round observation towers share a quieter palette at distance.
             for row in range(2):
                 reach = half + (24 if across else 0)
-                count = round(2 * reach / 8)
+                count = round(2 * reach / (8 + row * 2))
                 step = 2 * reach / count
                 for i in range(count):
                     x = (i + 0.5) * step - reach
-                    depth = 8.8 + row * 10
+                    depth = 8.8 + row * 10 + rng.uniform(-0.5, 0.5)
                     width, length = step - rng.uniform(0.8, 2.1), rng.uniform(5, 7)
-                    roof = rng.uniform(-6.5, -1.8)
-                    block(rng.choice(("boot", "steel", "pine")), x, depth, street, width, length, roof - street)
-                    block("slate", x, depth, roof, width + 0.2, length + 0.2, 0.22)
-                    block("steel", x, depth, roof + 0.22, width - 0.45, length - 0.45, 0.05)
-                    block("shade", x - width * 0.18, depth + 0.45, roof + 0.27, width * 0.46, 2.4, 0.68)
+                    roof = rng.uniform(-7, -2.4)
+                    style = (i + row + sign) % 4
+                    face = "roof" if row else "tower"
+                    if style == 0:
+                        cx, cz = (x, sign * (edge + depth)) if across else (sign * (edge + depth), x)
+                        radius = min(width, length)
+                        part(face, cx, (street + roof) / 2, cz, radius, roof - street, radius, "cylinder")
+                        for y, size, color in ((-0.6, 1.01, "mist"), (0, 1.05, "roof"), (0.24, 0.7, "terrace")):
+                            part(color, cx, roof + y, cz, radius * size, 0.25, radius * size, "cylinder")
+                        continue
+                    block(face, x, depth, street, width, length, roof - street)
+                    block("mist", x, depth, roof, width + 0.16, length + 0.16, 0.18)
                     for k in range(3):
-                        block("boot", x + width * 0.25, depth + k * 0.62, roof + 0.27, 1.25, 0.4, 0.29)
-                    for k in range(3):
-                        block(rng.choice(("far", "tint", "vellum")), x, depth - length / 2, roof - 0.95 - k * 1.4, width - 0.6, 0.06, 0.38)
+                        block("mist" if row else "roof", x, depth - length / 2, roof - 0.8 - k * 1.48, width - 0.4, 0.06, 0.54)
+                    if style == 1:
+                        block("terrace", x, depth, roof + 0.18, width - 0.5, length - 0.5, 0.12)
+                        block("roof", x, depth, roof + 0.30, 0.65, length - 0.5, 0.04)
+                        for k in (-1, 1):
+                            block("tower", x + k * width * 0.24, depth + k, roof + 0.3, width * 0.27, 1.3, 0.52)
+                    elif style == 2:
+                        block(face, x - 0.4, depth, roof + 0.18, width * 0.72, length * 0.68, 1.4)
+                        block("mist", x - 0.4, depth, roof + 1.58, width * 0.74, length * 0.7, 0.12)
+                    else:
+                        for k in (-1, 0, 1):
+                            block("tower", x + k * 1.25, depth, roof + 0.18, 1, length * 0.65, 0.23)
 
 
 def _office_floor():
@@ -1690,20 +1712,26 @@ def _office_floor():
             else:
                 box(material, d0, low, a, d1, high, b)
 
-        with _wall(side, 2.76):
+        with _wall(side, 2.76, facade=True):
             spans = ((-length, g0), (g1, length)) if side == "s" else ((-length, length),)
-            panel("steel", -length, length, 2.60, 2.76, -0.005, 0.155)
+            # Recessed ceiling edge, oak fascia and a continuous warm cove above the glazing.
+            panel("steel", -length, length, 2.50, 2.60, -0.06, 0.22)
+            panel("stone", -length, length, 2.60, 2.76, -0.56, 0.30)
+            panel("bronze", -length, length, 2.58, 2.76, 0.30, 0.35)
+            panel("lamp", -length, length, 2.56, 2.59, 0.22, 0.31)
             for a, b in spans:
-                panel("snow", a, b, 0, 0.90)
-                panel("ice", a, b, 0.90, 2.60, 0.035, 0.115)
-                panel("brass", a, b, 0.89, 0.94, -0.01, 0.18)
+                panel("stone", a, b, 0, 0.19)
+                panel("steel", a, b, 0.19, 0.25, -0.01, 0.18)
+                panel("curtain", a, b, 0.25, 2.50, 0.065, 0.085)
+                panel("frit", a, b, 0.98, 1.05, 0.09, 0.10)
+                panel("brass", a, b, 1.06, 1.09, 0.10, 0.13)
                 bays = max(1, round((b - a) / 3))
                 for k in range(1, bays):
                     x = a + k * (b - a) / bays
-                    panel("steel", x - 0.04, x + 0.04, 0.94, 2.60, 0.015, 0.135)
+                    panel("steel", x - 0.035, x + 0.035, 0.25, 2.50, 0.015, 0.15)
             if side == "s":
                 mid = (g0 + g1) / 2
-                panel("far", g0, g1, 0, 2.60, 0.035, 0.115)
+                panel("curtain", g0, g1, 0, 2.50, 0.035, 0.115)
                 panel("brass", g0, g1, 2.30, 2.39)
                 for x in (g0, mid, g1):
                     panel("steel", x - 0.04, x + 0.04, 0, 2.30)

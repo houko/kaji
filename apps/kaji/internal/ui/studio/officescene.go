@@ -384,11 +384,12 @@ type cutWall struct {
 	normal [2]float32
 	height float32
 	decor  bool
+	facade bool
 	low    float32
 }
 
-// cutName matches build.py's wall group names: wall.<side>.<height cm>.<n> and decor.<side>.<height cm>.<n>.
-var cutName = regexp.MustCompile(`^(wall|decor)\.([nsew])\.(\d+)\.\d+$`)
+// cutName matches build.py's wall group names: {wall,facade,decor}.<side>.<height cm>.<n>.
+var cutName = regexp.MustCompile(`^(wall|decor|facade)\.([nsew])\.(\d+)\.\d+$`)
 
 // sideNormal is the outward normal of a wall side on the floor plan: north is -Z.
 var sideNormal = map[string][2]float32{"n": {0, -1}, "s": {0, 1}, "w": {-1, 0}, "e": {1, 0}}
@@ -409,7 +410,7 @@ func cutWalls(scene *scenemodel.Built) []cutWall {
 				continue
 			}
 			cm, _ := strconv.Atoi(m[3])
-			walls = append(walls, cutWall{node: node, normal: sideNormal[m[2]], height: float32(cm) / 100, decor: m[1] == "decor"})
+			walls = append(walls, cutWall{node: node, facade: m[1] == "facade", normal: sideNormal[m[2]], height: float32(cm) / 100, decor: m[1] == "decor"})
 		}
 	}
 	return walls
@@ -418,6 +419,12 @@ func cutWalls(scene *scenemodel.Built) []cutWall {
 // wallCut reports whether a wall with this outward normal faces a camera turned orbit from north, and so is cut away. The view looks along (-sin orbit, -cos orbit) on the floor.
 func wallCut(normal [2]float32, orbit float32) bool {
 	return -normal[0]*sin(orbit)-normal[1]*cos(orbit) < -cutFacing
+}
+
+// Only exterior walls track the turn continuously. Room boards and their backing walls still move together at the original threshold.
+func facadeCut(normal [2]float32, orbit float32) float32 {
+	facing := normal[0]*sin(orbit) + normal[1]*cos(orbit)
+	return max(0, min(1, (facing-.08)/.44))
 }
 
 // cutaway lowers the walls that face the camera to a wainscot and raises the others, easing over cutEase; the first call places them at once. Decor goes down with its wall and hides once halfway, so nothing hangs in the air over a low wall. A lowered wall's shadow shrinks with it, since the shadow pass draws the same scaled node.
@@ -430,7 +437,9 @@ func (s *officeScene) cutaway(orbit, now float32) {
 	for i := range s.walls {
 		c := &s.walls[i]
 		want := float32(0)
-		if wallCut(c.normal, orbit) {
+		if c.facade {
+			want = facadeCut(c.normal, orbit)
+		} else if wallCut(c.normal, orbit) {
 			want = 1
 		}
 		if c.low < want {

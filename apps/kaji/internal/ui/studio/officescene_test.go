@@ -647,12 +647,32 @@ func TestWallCut(t *testing.T) {
 	}
 }
 
+func TestFacadeCutProgress(t *testing.T) {
+	normal := sideNormal["e"]
+	previous := float32(0)
+	for i := 0; i <= 90; i++ {
+		angle := float32(i) * math.Pi / 180
+		depth := facadeCut(normal, angle)
+		if depth < previous || depth-previous > .08 || depth < 0 || depth > 1 {
+			t.Fatalf("at %d degrees facade cut jumped from %.3f to %.3f", i, previous, depth)
+		}
+		previous = depth
+	}
+	if previous != 1 || facadeCut(normal, -math.Pi/2) != 0 {
+		t.Fatal("facade did not reach both endpoints")
+	}
+}
+
 // TestOfficeCutaway finds the wall groups the models export and lowers the ones facing the camera, easing over cutEase, with decor hidden once its wall is down.
 func TestOfficeCutaway(t *testing.T) {
 	w := &world{built: buildStudio(t), office: true, room: "lobby"}
 	s := w.officeNodes()
 	sides := map[string]int{}
+	facades := map[[2]float32]int{}
 	for _, c := range s.walls {
+		if c.facade {
+			facades[c.normal]++
+		}
 		for side, n := range sideNormal {
 			if n == c.normal {
 				sides[side]++
@@ -660,6 +680,11 @@ func TestOfficeCutaway(t *testing.T) {
 		}
 		if c.height < 2 || c.height > 3 {
 			t.Errorf("a wall %.2f m high", c.height)
+		}
+	}
+	for side, n := range sideNormal {
+		if facades[n] != 1 {
+			t.Fatalf("side %s has %d exterior walls", side, facades[n])
 		}
 	}
 	// Every room has a back wall and decor on it, the two glass rooms three glass walls more, and the floor four exterior walls, the project wall and lift surrounds.
