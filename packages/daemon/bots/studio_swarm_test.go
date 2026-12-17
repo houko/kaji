@@ -106,3 +106,27 @@ func TestStudioAdjustments(t *testing.T) {
 		t.Fatal("did not isolate replacement")
 	}
 }
+
+func TestIntegrationWaitsForPrerequisite(t *testing.T) {
+	tasks := []protocol.StudioTask{{Status: "blocked"}, {Status: "ready", DependsOn: []int{1}}, {Status: "ready"}}
+	if integrationReady(tasks, 1) || !integrationReady(tasks, 2) {
+		t.Fatal("conflict must block only dependent integrations")
+	}
+	tasks[0].Status = "integrated"
+	if !integrationReady(tasks, 1) {
+		t.Fatal("resolved dependency should unblock integration")
+	}
+}
+
+func TestLessonsOnlyUseAcceptedProjectWork(t *testing.T) {
+	m := &protocol.StudioMission{ProjectID: "this", Phase: "review", Minutes: "handoff"}
+	a := protocol.BotItem{Studio: m, Status: protocol.BotItemClosed, Summary: "accepted"}
+	b := a
+	b.Studio = &protocol.StudioMission{ProjectID: "another", Phase: "review"}
+	c := a
+	c.Status = ""
+	items := []protocol.BotItem{b, c, a}
+	if len(projectLessons(items, m)) != 1 || len(projectLessons(items, &protocol.StudioMission{})) != 0 {
+		t.Fatal("unrelated project data in lessons")
+	}
+}

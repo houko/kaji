@@ -226,6 +226,15 @@ func (r *studioRun) taskWave(ready []int, brief, notes string) error {
 	return r.integrateTasks(ready, failure)
 }
 
+func integrationReady(tasks []protocol.StudioTask, i int) bool {
+	for _, dep := range tasks[i].DependsOn {
+		if dep < 1 || dep > i || tasks[dep-1].Status != "integrated" {
+			return false
+		}
+	}
+	return true
+}
+
 func (r *studioRun) integrateTasks(ready []int, failure error) error {
 	m := r.item.Studio
 	// Integrate in plan order so scheduling jitter cannot change the result.
@@ -236,6 +245,10 @@ func (r *studioRun) integrateTasks(ready []int, failure error) error {
 		}
 		if err := r.available(); err != nil {
 			return err
+		}
+		if !integrationReady(m.Tasks, i) {
+			failure = errors.Join(failure, fmt.Errorf("task #%d awaits prerequisite integration", i+1))
+			continue
 		}
 		var err error
 		if !m.NativeSwarm || m.BaseTree != "" {
@@ -331,6 +344,10 @@ func (r *studioRun) prepareTask(i int, h protocol.StudioHire) error {
 	} else if a, ok := r.s.deps.Agents.Get(t.AgentID); !ok || a.Archived || a.WorkspaceID != ws.ID || a.Cwd != ws.Cwd || a.Status == protocol.AgentStatusRunning || a.ActiveTurnID != "" {
 		return errors.New("task session unavailable or still running")
 	}
-	t.Status, t.Failure = "running", ""
+	// Review turns must never erase an already applied patch marker.
+	if t.Status != "integrated" {
+		t.Status = "running"
+	}
+	t.Failure = ""
 	return r.save()
 }

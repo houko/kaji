@@ -237,7 +237,10 @@ func (r *studioRun) swarmRound(brief string, review bool) error {
 			t.Result, res.err = git.PinSnapshot(r.ctx, workspaces[res.index].Cwd, fmt.Sprintf("refs/kaji/studio/%s/%d/result", r.item.ID, res.index+1))
 		}
 		if res.err != nil {
-			t.Status, t.Failure = "blocked", res.err.Error()
+			if !integrated[res.index] {
+				t.Status = "blocked"
+			}
+			t.Failure = res.err.Error()
 			blocked = errors.Join(blocked, fmt.Errorf("#%d: %w", res.index+1, res.err))
 		} else {
 			t.Status = "ready"
@@ -387,7 +390,10 @@ func (r *studioRun) kickoff(brief string) error {
 				return err
 			}
 			t.Proposal = excerptRunes(response, 1800)
-			t.Status, m.ActiveID = "queued", ""
+			if t.Status != "integrated" {
+				t.Status = "queued"
+			}
+			m.ActiveID = ""
 			if err := r.save(); err != nil {
 				return err
 			}

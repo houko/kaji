@@ -767,3 +767,28 @@ func TestSeatedPose(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkOfficeUpdate(b *testing.B) {
+	for level := 0; level < 5; level++ {
+		b.Run(fmt.Sprintf("%dF", level+1), func(b *testing.B) {
+			f := Floor{Office: true, Room: "product", Level: level, Upper: level > 0}
+			w := officeWorld(f.Room)
+			built, err := prepareLevel(true, staffCapacity{}.grow(f), false, building(level, f.Upper))
+			if err != nil {
+				b.Fatal(err)
+			}
+			w.built = built
+			tick := func() {
+				w.step(1.0/60, f, func(int) {})
+				w.pose(f)
+				w.sceneMode(f)
+			}
+			tick()
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				tick()
+			}
+		})
+	}
+}

@@ -1027,9 +1027,11 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 							return
 						}
 						if err == nil {
+							previousLevel := w.level
 							w.level = upper.level
 							w.crowd = nil
 							err = w.setup(vcx, dev, scene, uniforms)
+							w.level = previousLevel
 						}
 						if err != nil {
 							fmt.Printf("Skyport renderer: %v\n", err)

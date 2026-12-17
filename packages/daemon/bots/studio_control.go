@@ -341,10 +341,9 @@ func adjustTeam(item string, m *protocol.StudioMission, req protocol.StudioContr
 	m.Parallelism = min(m.Parallelism, m.Seats)
 	if req.Action != "rework" {
 		m.Quotas = ""
-		if m.Minutes == "" {
-			for i := range m.Tasks {
-				m.Tasks[i].Proposal = ""
-			}
+		m.Minutes = ""
+		for i := range m.Tasks {
+			m.Tasks[i].Proposal = ""
 		}
 	}
 	routes := teamTasks(m.Hires)
