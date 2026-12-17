@@ -1,23 +1,22 @@
-# Lounge sofa, built by build_props.sh. Origin at the floor under the seat centre, seat facing +Z like build.py's sofa(): `length` wide (arms included) and 0.82 deep, cushion tops at 0.45, the back up to 0.88 behind z -0.2, and the front lip rising to `front` (z 0.34..0.40) to screen a sitter's thighs.
+# Lounge sofa, built by build_props.sh. Origin at the floor under the seat centre, seat facing +Z like build.py's sofa(): `length` wide (arms included) and 0.82 deep, cushion tops at 0.45, the back up to 0.88 behind z -0.2, and a narrow welt along the front edge at z 0.34..0.40.
 version: 1
 name: sofa
-params: {length: 1.8, front: 0.55, inner: length - 0.24}
+params: {length: 1.8, front: 0.414, inner: length - 0.24}
 materials:
-  plum: {color: '#cc5683', roughness: 0.72}
-  pink: {color: '#ffc4cc', roughness: 0.72}
-  wine: {color: '#692f55', roughness: 0.72}
-  rose: {color: '#fb92ac', roughness: 0.72}
+  felt: {color: '#738783', roughness: 0.72}
+  fabric: {color: '#a5b5b1', roughness: 0.72}
+  moss: {color: '#257d78', roughness: 0.72}
   vellum: {color: '#ffe6bb', roughness: 0.72}
-  ink: {color: '#192140', roughness: 0.72}
+  graphite: {color: '#343b42', roughness: 0.72}
 parts:
   - name: base
-    material: plum
+    material: felt
     primitive: box
     size: [inner, 0.25, 0.78]
     move: [0, 0.205, 0]
     ops: [{op: bevel, edges: {select: all}, width: 0.03, segments: 2}]
   - name: feet
-    material: ink
+    material: graphite
     primitive: cylinder
     radius: 0.025
     height: 0.08
@@ -25,7 +24,7 @@ parts:
     move: [0, 0.04, 0]
     pattern: {kind: grid, count: [2, 1, 2], step: [length - 0.2, 0, 0.66], center: true}
   - name: cushions
-    material: pink
+    material: fabric
     primitive: box
     size: [inner / 2 - 0.012, 0.13, 0.62]
     move: [0, 0.385, 0.05]
@@ -33,14 +32,22 @@ parts:
       - {op: bevel, edges: vertical, width: 0.04, segments: 2}
       - {op: bevel, edges: [top_rim, bottom_rim], width: 0.033, segments: 2}
     pattern: {kind: linear, count: 2, step: [inner / 2, 0, 0], center: true}
+  - name: back_cushions
+    material: fabric
+    primitive: box
+    size: [inner / 2 - 0.016, 0.416, 0.136]
+    move: [0, 0.645, -0.19]
+    rot: [-0.12, 0, 0]
+    ops: [{op: bevel, edges: {select: all}, width: 0.044, segments: 3}]
+    pattern: {kind: linear, count: 2, step: [inner / 2, 0, 0], center: true}
   - name: back
-    material: plum
+    material: felt
     primitive: box
     size: [length - 0.03, 0.56, 0.2]
     move: [0, 0.6, -0.3]
     ops: [{op: bevel, edges: {select: all}, width: 0.045, segments: 3}]
   - name: arms
-    material: wine
+    material: felt
     primitive: box
     size: [0.12, 0.52, 0.82]
     move: [0, 0.34, 0]
@@ -49,22 +56,22 @@ parts:
       - {op: bevel, edges: vertical, width: 0.02, segments: 1}
     pattern: {kind: points, points: [[length / 2 - 0.06, 0, 0], [0.06 - length / 2, 0, 0]]}
   - name: pillow_l
-    material: rose
+    material: moss
     primitive: box
     size: [0.32, 0.3, 0.1]
     rot: [-0.2, 0.15, 0]
-    move: [0 - length / 4, 0.6, -0.16]
+    move: [0 - (length / 2 - 0.325), 0.6, -0.09]
     ops: [{op: bevel, edges: {select: all}, width: 0.04, segments: 2}]
   - name: pillow_r
     material: vellum
     primitive: box
     size: [0.32, 0.3, 0.1]
     rot: [-0.2, -0.15, 0]
-    move: [length / 4, 0.6, -0.16]
+    move: [(length / 2 - 0.325), 0.6, -0.09]
     ops: [{op: bevel, edges: {select: all}, width: 0.04, segments: 2}]
   - name: lip
-    material: plum
+    material: felt
     primitive: box
     size: [inner, front - 0.4, 0.06]
     move: [0, (front + 0.4) / 2, 0.37]
-    ops: [{op: bevel, edges: {select: all}, width: 0.025, segments: 2}]
+    ops: [{op: bevel, edges: {select: all}, width: 0.006, segments: 2}]
