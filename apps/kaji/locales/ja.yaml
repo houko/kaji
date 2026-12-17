@@ -5715,7 +5715,17 @@ googleWorkOnly:
 googleWorkMeetNote:
   message: "Meet リンクの反映には時間がかかる場合があります。"
 kilnTitle:
-  message: "Kiln · 3D 工房"
+  message: "Kiln + Stage · 3D 工房"
+stageExport:
+  message: "Stage で MP4 書き出し"
+stageReveal:
+  message: "MP4 をフォルダで表示"
+stageReady:
+  message: "NSGo Stage · カバー"
+stageCover:
+  message: "カバー"
+stageMissing:
+  message: "kaji-stage を含むデスクトップ版をインストールしてください。"
 kilnNew:
   message: "テンプレートから作成"
 kilnArcade:

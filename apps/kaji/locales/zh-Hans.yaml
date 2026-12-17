@@ -5715,7 +5715,17 @@ googleWorkOnly:
 googleWorkMeetNote:
   message: "Meet 链接可能稍后才会显示在日历里。"
 kilnTitle:
-  message: "Kiln · 3D 建模室"
+  message: "Kiln + Stage · 建模与动画"
+stageExport:
+  message: "Stage 导出 MP4"
+stageReveal:
+  message: "在文件夹中查看 MP4"
+stageReady:
+  message: "NSGo Stage · 影片封面"
+stageCover:
+  message: "影片封面"
+stageMissing:
+  message: "未找到渲染器，请安装包含 kaji-stage 的桌面版。"
 kilnNew:
   message: "从模板新建"
 kilnArcade:

@@ -28,6 +28,8 @@ func studioKiln(cx *core.Scope, back func(), demo func() bool, brief func() stri
 	var last kiln.Job
 	var result kiln.Result
 	var preview []byte
+	var movie kiln.Movie
+	cover := core.NewSignal(cx, false)
 	failure := func(err error) {
 		switch {
 		case err == nil:
@@ -36,6 +38,8 @@ func studioKiln(cx *core.Scope, back func(), demo func() bool, brief func() stri
 			message.Set(locales.KilnStop(cx))
 		case errors.Is(err, context.DeadlineExceeded):
 			message.Set(locales.KilnTimeout(cx))
+		case errors.Is(err, kiln.ErrStageMissing):
+			message.Set(locales.StageMissing(cx))
 		case errors.Is(err, kiln.ErrMissing):
 			message.Set(locales.KilnMissing(cx))
 		case errors.Is(err, kiln.ErrInput):
@@ -53,6 +57,8 @@ func studioKiln(cx *core.Scope, back func(), demo func() bool, brief func() stri
 			failure(err)
 			return
 		}
+		movie = kiln.Movie{}
+		cover.Set(false)
 		last = job
 		op, stop := context.WithTimeout(ctx, 5*time.Minute)
 		cancel = stop
@@ -68,6 +74,30 @@ func studioKiln(cx *core.Scope, back func(), demo func() bool, brief func() stri
 				data, e = os.ReadFile(next.Sheet)
 			}
 			cx.Post(func() { result = next; preview = data; failure(e); stage.Set("") })
+		}()
+	}
+	render := func() {
+		if stage.GetUntracked() != "" {
+			return
+		}
+		model := result
+		op, stop := context.WithTimeout(ctx, 5*time.Minute)
+		cancel = stop
+		message.Set("")
+		stage.Set("NSGo Stage")
+		go func() {
+			defer stop()
+			next, err := kiln.ExportMovie(op, kiln.StageBinary(), model, func(pct int) {
+				cx.Post(func() { stage.Set(fmt.Sprintf("NSGo Stage   %d%%", pct)) })
+			})
+			cx.Post(func() {
+				if err == nil {
+					movie = next
+					cover.Set(true)
+				}
+				failure(err)
+				stage.Set("")
+			})
 		}()
 	}
 	pick := func() {
@@ -132,7 +162,11 @@ func studioKiln(cx *core.Scope, back func(), demo func() bool, brief func() stri
 					add(text(msg))
 				}
 				if len(preview) > 0 {
-					add(title(locales.KilnReady(cx)), core.Image{TestID: "kiln-preview", Source: core.ImageSource{Data: preview}, ResizeMode: core.Contain, Style: core.Style{Width: core.Pct(100), Height: core.Pt(265), CornerRadius: 10}},
+					label, data := locales.KilnReady(cx), preview
+					if cover.Get() && movie.Path != "" {
+						label, data = locales.StageReady(cx), movie.Cover
+					}
+					add(title(label), core.Image{TestID: "kiln-preview", Source: core.ImageSource{Data: data}, ResizeMode: core.Contain, Style: core.Style{Width: core.Pct(100), Height: core.Pt(265), CornerRadius: 10}},
 						text(fmt.Sprintf("%d %s    ·    %d %s    ·    %d %s", result.Asset.Triangles, locales.KilnTriangle(cx), result.Asset.Materials, locales.KilnMaterial(cx), result.Asset.DrawCalls, locales.KilnDraw(cx))))
 				}
 				var actions []core.Node
@@ -161,6 +195,17 @@ func studioKiln(cx *core.Scope, back func(), demo func() bool, brief func() stri
 						actions = append(actions, action("again", locales.KilnAgain(cx), lucide.RefreshCw, func() { build(last) }))
 					}
 					add(row(actions...))
+					if len(preview) > 0 && strings.EqualFold(filepath.Ext(result.Model), ".glb") {
+						if movie.Path == "" {
+							add(row(action("stage", locales.StageExport(cx), lucide.Clapperboard, render), text("720p   ·   30 fps   ·   4 s")))
+						} else {
+							toggle := locales.StageCover(cx)
+							if cover.Get() {
+								toggle = locales.KilnReady(cx)
+							}
+							add(row(action("movie", locales.StageReveal(cx), lucide.Film, func() { reveal(movie.Path) }), action("toggle", toggle, lucide.Image, func() { cover.Set(!cover.GetUntracked()) })))
+						}
+					}
 				}
 				if len(preview) > 0 && !showTemplates.Get() {
 					top = append(top, action("templates", locales.KilnNew(cx), lucide.Plus, func() { showTemplates.Set(true) }))
