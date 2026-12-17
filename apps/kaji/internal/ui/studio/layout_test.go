@@ -299,3 +299,47 @@ func TestStudioProductionPlan(t *testing.T) {
 		}
 	}
 }
+
+func TestStoreyConnections(t *testing.T) {
+	for _, floor := range []*officeLayout{&layout, &research} {
+		g := floor.Graph
+		for i := range floor.Rooms {
+			r := &floor.Rooms[i]
+			for j := range floor.Rooms {
+				if i == j {
+					continue
+				}
+				dst := floor.Rooms[j].ID
+				path := floor.corridorPath(g.Doors[r.ID], g.Doors[dst])
+				if len(path) < 2 {
+					t.Fatal("no route", r.ID, dst)
+				}
+				for k := 1; k < len(path); k++ {
+					if !floor.legClear(g.node(path[k-1]), g.node(path[k])) {
+						t.Fatal("blocked corridor", r.ID, dst, k)
+					}
+				}
+			}
+			check := func(from, to vec) {
+				at := from
+				for _, point := range floor.roomRoute(r, from, to) {
+					if !floor.legClear(at, point) {
+						t.Errorf("upper=%v %s blocked leg %v to %v", r.upper, r.ID, at, point)
+					}
+					at = point
+				}
+				if to.Sub(at).Len() > .05 {
+					t.Errorf("upper=%v %s unreachable %v to %v", r.upper, r.ID, from, to)
+				}
+			}
+			for _, s := range r.Seats {
+				if s.Kind == "" {
+					continue
+				}
+				door, approach := r.at(r.Doorway), r.at(s.Approach)
+				check(door, approach)
+				check(approach, door)
+			}
+		}
+	}
+}

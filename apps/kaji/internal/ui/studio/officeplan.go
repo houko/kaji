@@ -549,17 +549,26 @@ func (layout *officeLayout) roomRoute(r *roomLayout, from, to vec) []vec {
 	if !ok {
 		return nil
 	}
-	points := pathfind.SmoothGridPath(grid, cells, pathfind.GridPathOptions{Origin: core.Point{X: core.Points(x0), Y: core.Points(z0)}, CellSize: cell})
-	// The first point is the start cell, a few centimetres from where the player already stands.
-	var out []vec
-	for _, p := range points[1:] {
-		out = append(out, r.world(vec{X: float32(p.X), Z: float32(p.Y)}))
+	// The real doorway can lie metres outside the grid. Shorten the A* path using the same swept body checks as walking, including both off-grid endpoints.
+	points := make([]vec, 0, len(cells)+1)
+	for _, c := range cells {
+		points = append(points, r.world(local(c)))
 	}
-	if len(out) == 0 || !layout.blocked(to) {
-		if len(out) > 0 {
-			out = out[:len(out)-1]
+	if !layout.blocked(to) {
+		points = append(points, to)
+	}
+	var out []vec
+	for len(points) > 0 {
+		i := len(points) - 1
+		for i >= 0 && !layout.legClear(from, points[i]) {
+			i--
 		}
-		out = append(out, to)
+		if i < 0 {
+			return nil
+		}
+		from = points[i]
+		out = append(out, from)
+		points = points[i+1:]
 	}
 	return out
 }
