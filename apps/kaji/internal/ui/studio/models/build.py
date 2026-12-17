@@ -1870,6 +1870,10 @@ def _office_floor():
             else:
                 box(material, d0, low, a, d1, high, b)
 
+        # A structural lift bank must never inherit the glazing's cutaway scale.
+        if side == "s":
+            with furnishing("liftBank"):
+                _lift_bank(panel, bank0, bank1)
         with _wall(side, h, facade=True):
             spans = ((-length, bank0), (bank1, g0), (g1, length)) if side == "s" else ((-length, length),)
             # Recessed ceiling edge, oak fascia and a continuous warm cove above the glazing.
@@ -1877,7 +1881,6 @@ def _office_floor():
             if side == "s":
                 # Keep the sightline through the terrace roof clear even from the oblique follow camera.
                 left = bank1
-                _lift_bank(panel, bank0, bank1)
                 right = g1 + 2 * (length - g1) / round((length - g1) / 3)
                 headers = ((-length, bank0), (right, length))
                 panel("curtain", left, right, glass_top, h - 0.04, 0.065, 0.085)

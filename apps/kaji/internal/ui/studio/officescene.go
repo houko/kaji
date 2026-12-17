@@ -40,6 +40,8 @@ type officeScene struct {
 	liftLeaves    [2][2]*scene3d.Node
 	liftDigits    [2][2]*scene3d.Node
 	liftOpen      [2]float32
+	liftBounds    math3d.AABB
+	liftSurfaces  []*scenemodel.Material
 	walls         []cutWall
 	cutAt         float32
 	cutReady      bool
@@ -187,6 +189,8 @@ func (w *world) officeNodes() *officeScene {
 	}
 	s.walls = cutWalls(w.built)
 	floor := nodes["office_floor"]
+	bank := floor.FindByName("liftBank")
+	s.liftBounds = bank.HierarchyBounds()
 	for i := range s.liftLeaves {
 		prefix := fmt.Sprintf("lift%d", i)
 		s.liftLeaves[i] = [2]*scene3d.Node{floor.FindByName(prefix + "Left"), floor.FindByName(prefix + "Right")}
@@ -205,6 +209,14 @@ func (w *world) officeNodes() *officeScene {
 		s.lamps[r.ID] = nodes["lamp_"+r.ID]
 	}
 	officeParts(w.built, func(d *scenemodel.Drawable, i int, name string) {
+		if d.Object == "office_floor" {
+			for node := d.Node; node != nil; node = node.Parent() {
+				if node == bank {
+					s.liftSurfaces = append(s.liftSurfaces, &d.Parts[i].Material)
+					break
+				}
+			}
+		}
 		if d.Object == "office_floor" && (name == "bark" || name == "brass" || name == "vellum" || name == "mint" || name == "tile" || name == "pine") {
 			m := &d.Parts[i].Material
 			s.wood = append(s.wood, roomPaint{m: m, lit: m.BaseColor})
@@ -448,6 +460,20 @@ func cutWalls(scene *scenemodel.Built) []cutWall {
 // wallCut reports whether a wall with this outward normal faces a camera turned orbit from north, and so is cut away. The view looks along (-sin orbit, -cos orbit) on the floor.
 func wallCut(normal [2]float32, orbit float32) bool {
 	return -normal[0]*sin(orbit)-normal[1]*cos(orbit) < -cutFacing
+}
+
+// Keep the bank rigid. Only the sightline from the camera to the player can make it translucent.
+func (s *officeScene) liftSightline(eye, player vec, follow bool) {
+	alpha, mode := float32(1), render3d.AlphaOpaque
+	if follow {
+		ray := math3d.Ray{Origin: eye, Dir: player.Add(vec{Y: .85}).Sub(eye)}
+		if entry, _, hit := ray.IntersectAABB(s.liftBounds); hit && entry < 1 {
+			alpha, mode = .18, render3d.AlphaBlend
+		}
+	}
+	for _, surface := range s.liftSurfaces {
+		surface.BaseColor.W, surface.AlphaMode = alpha, mode
+	}
 }
 
 // Only exterior walls track the turn continuously. Room boards and their backing walls still move together at the original threshold.

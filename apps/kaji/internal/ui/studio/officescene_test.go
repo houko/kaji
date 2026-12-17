@@ -812,6 +812,50 @@ func TestLiftShaftSupportsBothCars(t *testing.T) {
 	}
 }
 
+func TestLiftOcclusion(t *testing.T) {
+	w := &world{built: buildStudio(t), office: true, room: "lobby"}
+	s := w.officeNodes()
+	player := vec{X: layout.Lifts[0], Z: layout.Bounds.Max[1] - .4}
+	if len(s.liftSurfaces) == 0 || s.liftBounds.Empty() {
+		t.Fatal("missing lift bank")
+	}
+	for _, tc := range []struct {
+		offset           vec
+		follow, obscured bool
+	}{
+		{vec{Y: 6, Z: 8}, true, true},
+		{vec{Y: 6, Z: 8}, false, false},
+		{vec{Y: 6, Z: -8}, true, false},
+		{vec{X: 8, Y: 6}, true, false},
+	} {
+		s.liftSightline(player.Add(tc.offset), player, tc.follow)
+		for _, surface := range s.liftSurfaces {
+			if alpha := surface.BaseColor.W; alpha <= 0 || (alpha < 1) != tc.obscured {
+				t.Fatalf("camera %+v: unexpected lift opacity %.2f", tc, alpha)
+			}
+		}
+	}
+}
+
+func TestLiftHeightAcrossViews(t *testing.T) {
+	w := &world{built: buildStudio(t), office: true, room: "lobby"}
+	s := w.officeNodes()
+	for _, first := range []bool{false, true, false} {
+		for _, angle := range []float32{0, .75, math.Pi / 2, math.Pi, 0} {
+			w.orbit = angle
+			w.elapsed += 1
+			w.sceneMode(Floor{Office: true, Room: "lobby", FirstPerson: first})
+			for i := range s.liftLeaves {
+				for _, node := range []*scene3d.Node{s.liftLeaves[i][0], s.liftLeaves[i][1], s.liftDigits[i][0], s.liftDigits[i][1]} {
+					if !officeNear(node.WorldTransform().Scale.Y, 1) {
+						t.Fatalf("lift %s compressed at angle %.2f, first person %v", node.Name, angle, first)
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestLiftDoorsAndIndicators(t *testing.T) {
 	w := &world{built: buildStudio(t), office: true, room: "lobby"}
 	s := w.officeNodes()

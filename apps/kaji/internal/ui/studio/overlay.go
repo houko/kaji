@@ -321,7 +321,7 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 		id, title string
 		at        vec
 	}{
-		{"@lift", liftTitle, vec{X: liftCenter(), Y: .38, Z: layout.Bounds.Max[1]}},
+		{"@lift", liftTitle, vec{X: liftCenter(), Y: 2.92, Z: layout.Bounds.Max[1]}},
 		{"@board", f.Board, vec{X: 1.85, Y: .24, Z: -1.42}},
 		{"@ceo", f.Executive, vec{X: -2.86, Y: .4, Z: .16}},
 	} {
