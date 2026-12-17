@@ -1385,9 +1385,9 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 	// The engine skins every visible skinned model on the CPU each frame before it culls (game scenemodel renderer_skin.go poseSkinnedParts), so staff outside the view are hidden here instead of being left to the renderer's culling. Staff cast no shadow, so nothing on screen changes.
 	var view math3d.Frustum
 	if cam != nil {
-		nodes["office_ceiling"].SetVisible(cam.Pos.Y < ceilingY)
+		w.showCeiling(cam.Pos.Y)
 		view = cam.Frustum()
-		follow := !f.FirstPerson && !f.Closeup && f.Lift == 0 && !f.Portrait
+		follow := !w.roofView && !f.FirstPerson && !f.Closeup && f.Lift == 0 && !f.Portrait
 		w.officeNodes().liftSightline(cam.Pos, w.player, follow)
 		w.officeNodes().wallSightline(cam.Pos, w.player, follow)
 	}

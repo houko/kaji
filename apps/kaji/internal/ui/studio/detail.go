@@ -101,7 +101,7 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout) error {
 		scene.Meshes++
 		scene.Materials++
 		shadow := render3d.ShadowOn
-		if name == "canopy" || name == "roofs" || strings.HasPrefix(name, "district") {
+		if name == "canopy" || name == "roofs" || strings.HasPrefix(name, "eave") || strings.HasPrefix(name, "district") {
 			shadow = render3d.ShadowOff
 		}
 		scene.Drawables = append(scene.Drawables, &scenemodel.Drawable{Object: object, Node: node, Parts: []scenemodel.Part{part}, Shadow: shadow})
@@ -179,6 +179,21 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout) error {
 	if err := flush(floor, "office_floor", "roofs"); err != nil {
 		return err
 	}
+	for side := range 4 {
+		b.eave(side, layout)
+	}
+	if err := flush(floor, "office_floor", "eaveRing"); err != nil {
+		return err
+	}
+	b.box(0xbcc6ca, liftCenter(), ceilingY+.17, layout.Bounds.Max[1]-1.14, 6.45, .24, 2.06)
+	b.box(graphite, liftCenter(), ceilingY+.302, layout.Bounds.Max[1]-1.14, 6.22, .024, 1.84)
+	for _, x := range layout.Lifts {
+		b.box(0x879ba6, x, ceilingY+.344, layout.Bounds.Max[1]-1.14, 2.57, .06, 1.62)
+	}
+	if err := flush(floor, "office_floor", "eaveLift"); err != nil {
+		return err
+	}
+	b.roofDeck()
 	b.canopy(layout)
 	if layout == &research {
 		room, _ := layout.room("meeting")

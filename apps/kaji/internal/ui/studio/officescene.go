@@ -278,6 +278,12 @@ func (w *world) officeNodes() *officeScene {
 			s.wood = append(s.wood, roomPaint{m: m, lit: m.BaseColor})
 		}
 	})
+	for _, d := range w.built.Drawables {
+		if strings.HasPrefix(d.Node.Name, "detail_eave") {
+			m := &d.Parts[0].Material
+			s.walls = append(s.walls, cutWall{node: d.Node, facade: true, height: ceilingY, surfaces: []wallSurface{{m, d.Node, m.BaseColor.W, m.AlphaMode}}})
+		}
+	}
 	s.strips = map[string]*[4][]roomPaint{}
 	for id, seats := range statusStrips(w.built, storey(s.booth[0] != nil)) {
 		s.strips[id] = &[4][]roomPaint{}
@@ -375,16 +381,18 @@ func (capacity staffCapacity) expand(doc *sceneformat.SceneDoc) error {
 // staffID is the scene object of the n-th instance of a staff model.
 func staffID(model string, n int) string { return fmt.Sprintf("staff_%s_%d", model, n) }
 
+// Only the interior slab cuts away. The structural roof edge and lift cap belong to the facade.
+func (w *world) showCeiling(eyeY float32) {
+	w.built.Objects["office_ceiling"].SetVisible(w.office && (w.roofView || eyeY < ceilingY))
+}
+
 // sceneMode switches between the office and campus object sets each frame, after pose.
 func (w *world) sceneMode(f Floor) {
 	s := w.officeNodes()
-	eye := w.player
-	// The office pass resolves the canopy against the final camera, including zoom, lifts and conversation shots.
-	if !w.office || f.FirstPerson {
-		w.built.Objects["office_ceiling"].SetVisible(w.office)
+	if w.office && !f.FirstPerson {
+		w.showCeiling(w.officeCamera(1.5).Pos.Y)
 	} else {
-		eye = w.officeCamera(1.5).Pos
-		w.built.Objects["office_ceiling"].SetVisible(eye.Y < ceilingY)
+		w.showCeiling(0)
 	}
 	for _, n := range s.office {
 		n.SetVisible(w.office)
@@ -556,6 +564,22 @@ func cutWalls(scene *scenemodel.Built) []cutWall {
 	return walls
 }
 
+func (surface wallSurface) blocksPlayer(ray math3d.Ray) bool {
+	bounds := surface.node.WorldBounds()
+	entry, exit, hit := ray.IntersectAABB(bounds)
+	if !hit || entry >= 1 {
+		return false
+	}
+	if surface.node.Name != "detail_eaveRing" {
+		return true
+	}
+	// The ring's bounding box also covers the open interior. Only its border occludes the player.
+	atEdge := func(p vec) bool {
+		return absf(p.X) >= bounds.Max.X-eaveDepth-.34 || absf(p.Z) >= bounds.Max.Z-eaveDepth-.34
+	}
+	return atEdge(ray.At(max(0, entry))) || atEdge(ray.At(min(1, exit)))
+}
+
 // Fade only meshes crossing the camera-to-player segment. Never transform the wall or its artwork.
 func (s *officeScene) wallSightline(eye, player vec, follow bool) {
 	ray := math3d.Ray{Origin: eye, Dir: player.Add(vec{Y: .85}).Sub(eye)}
@@ -563,7 +587,7 @@ func (s *officeScene) wallSightline(eye, player vec, follow bool) {
 		for _, surface := range wall.surfaces {
 			alpha, mode := surface.alpha, surface.mode
 			if follow {
-				if entry, _, hit := ray.IntersectAABB(surface.node.WorldBounds()); hit && entry < 1 {
+				if surface.blocksPlayer(ray) {
 					alpha, mode = alpha*.22, render3d.AlphaBlend
 				}
 			}

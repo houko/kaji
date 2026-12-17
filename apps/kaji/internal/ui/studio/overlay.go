@@ -13,6 +13,10 @@ import (
 )
 
 func (w *world) labels(d *core.Drawing, width, height float32, f Floor) {
+	if w.roofView {
+		w.signs = nil
+		return
+	}
 	if width <= 0 || height <= 0 || f.Closeup || w.closeup > .15 {
 		return
 	}

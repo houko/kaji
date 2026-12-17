@@ -66,6 +66,7 @@ type Crew struct {
 
 type vec = math3d.Vec3
 type world struct {
+	roofView                  bool
 	upper                     bool
 	nextAim                   float32
 	aimAction                 string
@@ -475,6 +476,11 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 	if w.office {
 		w.officeView(dt, f)
 	}
+	if !w.office || f.Menu || f.Lift != 0 || f.Portrait || f.Closeup || w.keys.JustPressed("camera") || w.keys.JustPressed("map") || w.keys.JustPressed("talk") || w.keys.JustPressed("jump") || w.keys.Axis("x") != 0 || w.keys.Axis("z") != 0 {
+		w.roofView = false
+	} else if w.keys.JustPressed("roof") {
+		w.roofView = !w.roofView
+	}
 	if w.office && !f.Menu && w.keys.JustPressed("camera") {
 		talk(ToggleCamera)
 		return
@@ -724,6 +730,10 @@ func (w *world) render(frame *gpu.Frame, f Floor) error {
 }
 
 func (w *world) tap(x, y, width, height float32, f Floor) {
+	if w.roofView {
+		w.roofView = false
+		return
+	}
 	w.office = f.Office
 	if width <= 0 || height <= 0 || f.Office && (f.Lift != 0 || f.Closeup || f.Portrait) {
 		return
@@ -896,6 +906,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	w.keys.Bind("jump", input.Key("space"))
 	w.keys.Bind("map", input.Key("m"))
 	w.keys.Bind("camera", input.Key("v"))
+	w.keys.Bind("roof", input.Key("r"))
 	w.keys.Bind("sprint", input.Key("shift"))
 	w.keys.BindAxis("x", "a", "d")
 	w.keys.BindAxis("z", "w", "s")

@@ -745,3 +745,70 @@ func TestOfficeDrag(t *testing.T) {
 		}
 	}
 }
+
+func TestRoofInspection(t *testing.T) {
+	for _, up := range []bool{false, true} {
+		w := officeWorld("lobby")
+		w.upper = up
+		w.built = buildStudio(t)
+		if err := fitStorey(w.built, storey(up)); err != nil {
+			t.Fatal(err)
+		}
+		w.keys.Bind("roof", input.Key("r"))
+		f := Floor{Office: true, Room: "lobby", Upper: up}
+		tick := func() {
+			w.step(1.0/60, f, func(int) {})
+			w.sceneMode(f)
+			w.poseOffice(f, w.camera(1.6))
+		}
+		tick()
+		floor := w.built.Objects["office_floor"]
+		for _, name := range []string{"detail_eaveRing", "detail_eaveLift"} {
+			n := floor.FindByName(name)
+			if n == nil || !n.EffectiveVisible() || n.WorldBounds().Max.Y <= ceilingY {
+				t.Fatalf("missing roof edge %s", name)
+			}
+		}
+		initial := w.camera(1.6).Pos
+		slab := w.built.Objects["office_ceiling"]
+		w.keys.Press("roof")
+		tick()
+		if !w.roofView || !slab.Visible || w.camera(1.6).Pos.Y < 20 {
+			t.Fatal("missing full roof")
+		}
+		w.keys.Release("roof")
+		tick()
+		w.keys.Press("roof")
+		tick()
+		if w.roofView || slab.Visible || w.camera(1.6).Pos.Sub(initial).Len() > .01 {
+			t.Fatal("camera not restored")
+		}
+		w.keys.Release("roof")
+		tick()
+		w.roofView = true
+		w.tap(5, 5, 1280, 800, f)
+		if w.roofView || w.travel {
+			t.Fatal("roof click reached office")
+		}
+	}
+}
+
+func TestOfficeFollowSightline(t *testing.T) {
+	for _, upper := range []bool{false, true} {
+		w := officeWorld("lobby")
+		w.upper = upper
+		p := w.planner()
+		p.pitch, p.dist, p.zoom = .13, zoomFar, zoomFar
+		w.orbit = math.Pi
+		r, _ := w.storey().room("lobby")
+		w.player = r.frame().origin.Add(vec{Z: 1.6})
+		eye := w.officeCamera(1.6).Pos
+		if eye.Z < r.Center[1]-2.4 || eye.Y >= ceilingY || p.zoom != zoomFar {
+			t.Fatalf("camera crossed lobby wall on upper=%v: %v", upper, eye)
+		}
+		w.orbit = 0
+		if w.officeCamera(1.6).Pos.Z < w.player.Z+2 {
+			t.Fatal("camera failed to extend into open aisle")
+		}
+	}
+}

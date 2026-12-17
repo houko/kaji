@@ -194,3 +194,73 @@ func (b *fittings) rooftops(scene *scenemodel.Built) {
 		}
 	})
 }
+
+// The parapet wraps the slab on the glazing line, independently of the interior cutaway.
+const eaveDepth = 3.12
+
+func (b *fittings) eave(side int, l *officeLayout) {
+	edge := l.Bounds.Max[1-side%2] + .3
+	span := l.Bounds.Max[side%2] + .3
+	if side%2 == 1 {
+		span -= eaveDepth
+	}
+	b.yaw = float32(side) * math.Pi / 2
+	b.origin = frame{yaw: b.yaw}.turn(vec{Y: ceilingY, Z: edge})
+	b.box(0x263c55, 0, .046, -1.40, span*2, .144, 3.44)
+	b.box(0xc2ccd2, 0, .16, -1.40, span*2, .10, 3.42)
+	b.box(0xd5b170, 0, .092, .323, span*2, .048, .024)
+	b.box(0x5f7584, 0, .31, .14, span*2, .20, .19)
+	b.box(0xe1ded3, 0, .433, .14, span*2, .046, .28)
+	b.box(0x8196a4, 0, .237, -3.06, span*2, .055, .12)
+	for x := -span + 2; x < span; x += 2 {
+		b.box(0xffedca, x, -.035, -2.84, 1.86, .022, .08)
+		b.box(0x8595a0, x, .214, -1.48, .019, .012, 2.94)
+	}
+	b.origin, b.yaw = vec{}, 0
+}
+
+// Rooftop equipment stays above the solid slab, out of the room lighting pass.
+func (b *fittings) roofDeck() {
+	b.origin = vec{Y: ceilingY + .1}
+	b.box(0xafbbc0, 0, .016, 0, 55.2, .032, 34.6)
+	for i := -8; i <= 8; i++ {
+		b.box(0x96a5ad, float32(i)*3, .035, 0, .045, .009, 34.6)
+	}
+	for i := -5; i <= 5; i++ {
+		b.box(0x96a5ad, 0, .035, float32(i)*3, 55.2, .009, .045)
+	}
+	for _, s := range []float32{-1, 1} {
+		// Raised northlight strips with metal mullions.
+		for _, z := range []float32{-9, 9} {
+			b.box(0x43546a, 13*s, .29, z, 19, .52, 5.4)
+			b.box(0x245476, 13*s, .57, z, 18.8, .06, 5.24)
+			for j := -6; j <= 6; j++ {
+				b.box(0xacc1ce, 13*s+1.55*float32(j), .63, z, .07, .07, 5.3)
+			}
+			for j := -2; j <= 2; j++ {
+				b.box(0xadc7d1, 13*s, .64, z+1.3*float32(j), 18.7, .06, .06)
+			}
+		}
+		// Paired heat exchangers and protected service ducts.
+		b.box(0x748693, 17*s, .25, 0, 12, .42, 1.4)
+		for j := range 3 {
+			x := s * (13 + float32(j)*4.5)
+			b.trim(shell, x, .77, 0, 3.55, 1.48, 4.6)
+			for _, z := range []float32{-1.04, 1.04} {
+				b.cylinder(graphite, x, 1.53, z, 1.9, .09)
+				for k := range 5 {
+					b.place(&b.disc, 0x627581, x, 1.59, z, 1.7, .036, .16, 0, float32(k)*math.Pi/5, 0)
+				}
+				b.cylinder(0xb8c7cc, x, 1.64, z, .47, .12)
+			}
+		}
+	}
+	b.cylinder(0x253950, 0, .06, 0, 13, .06)
+	b.cylinder(brass, 0, .103, 0, 12.48, .03)
+	b.cylinder(0x364f61, 0, .13, 0, 12.1, .03)
+	for _, s := range []float32{-1, 1} {
+		b.box(shell, s*1.7, .16, 0, .68, .03, 5.5)
+	}
+	b.box(shell, 0, .16, 0, 2.72, .03, .7)
+	b.origin = vec{}
+}

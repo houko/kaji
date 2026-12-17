@@ -3,6 +3,7 @@ package studio
 import (
 	"math"
 
+	"github.com/nsgo-dev/game/pkg/math3d"
 	"github.com/nsgo-dev/game/pkg/pathfind"
 	"github.com/nsgo-dev/game/pkg/scene3d"
 	"github.com/nsgo-dev/nsgo/core"
@@ -271,6 +272,14 @@ func (w *world) officeView(dt float32, f Floor) {
 
 // officeCamera starts at a 55° overhead angle and follows the player through horizontal into an upward view.
 func (w *world) officeCamera(aspect float32) *scene3d.Camera {
+	if w.roofView {
+		at := vec{Y: ceilingY}
+		dir := vec{X: sin(w.orbit) * .6, Y: .8, Z: cos(w.orbit) * .6}
+		dist := w.framingDistance(zoomFar, aspect) * 1.16
+		cam := scene3d.NewPerspectiveCamera(at.Add(dir.Scale(dist)), .82, aspect, .1, dist+150)
+		cam.LookAt(at, vec{Y: 1})
+		return cam
+	}
 	if v := w.objectView; v != nil {
 		cam := scene3d.NewPerspectiveCamera(v.eye, .98, aspect, .025, 200)
 		cam.LookAt(v.center, vec{Y: 1})
@@ -336,9 +345,56 @@ func (w *world) officeCamera(aspect float32) *scene3d.Camera {
 		eye = eye.Scale(1 - mix).Add(at.Add(face).Scale(mix))
 		focus = focus.Scale(1 - mix).Add(at.Add(fr.turn(vec{X: .365, Y: head - .092})).Scale(mix))
 	}
-	cam := scene3d.NewPerspectiveCamera(eye, fov, aspect, .3, 200)
+	near := float32(.3)
+	if eye.Y < ceilingY && w.closeup == 0 && p.floor.Lift == 0 && !p.floor.Portrait && !w.sitting() {
+		eye, focus = w.followSightline(eye, focus)
+		near = .065
+	}
+	cam := scene3d.NewPerspectiveCamera(eye, fov, aspect, near, 200)
 	cam.LookAt(focus, vec{Y: 1})
 	return cam
+}
+
+// Sweep from the player rather than the smoothed aim point, which can lag behind a corner.
+func (w *world) followSightline(eye, focus vec) (vec, vec) {
+	l := w.storey()
+	origin := w.player.Add(vec{Y: 1.2})
+	ray := math3d.Ray{Origin: origin, Dir: eye.Sub(origin)}
+	stop := float32(1)
+	const pad = .16
+	check := func(b rect, height float32) {
+		box := math3d.AABB{
+			Min: vec{X: b.Min[0] - pad, Z: b.Min[1] - pad},
+			Max: vec{X: b.Max[0] + pad, Y: height + pad, Z: b.Max[1] + pad},
+		}
+		if t, _, hit := ray.IntersectAABB(box); hit && t > 0 {
+			stop = min(stop, t)
+		}
+	}
+	for _, b := range l.obstacles {
+		check(b, 1.75)
+	}
+	for i := range l.Rooms {
+		r := &l.Rooms[i]
+		for _, wall := range r.Occluders {
+			check(r.worldRect(wall.rect), wall.Height)
+		}
+	}
+	if l.Bounds.contains(origin.X, origin.Z) {
+		inner := math3d.AABB{Min: vec{X: l.Bounds.Min[0] + pad, Y: -1, Z: l.Bounds.Min[1] + pad}, Max: vec{X: l.Bounds.Max[0] - pad, Y: 10, Z: l.Bounds.Max[1] - pad}}
+		if _, exit, hit := ray.IntersectAABB(inner); hit {
+			stop = min(stop, exit)
+		}
+	}
+	if stop >= 1 {
+		return eye, focus
+	}
+	eye = ray.At(stop)
+	// Lift above the shoulders when the available boom is too short for a clear view.
+	clearance := eye.Sub(origin)
+	lift := smooth(max(0, min(1, (2.35-clearance.Len())/1.65)))
+	eye.Y += (3.05 - eye.Y) * lift
+	return eye, focus.Add(origin.Sub(focus).Scale(1 - stop))
 }
 
 // cast is where person i of the current room is, which way they face and how high their head is. The lead stands at the board while a desk team plans or reviews and at the door when the CEO is needed; everyone else sits.
