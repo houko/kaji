@@ -126,6 +126,20 @@ func StudioFloors(t *testing.T) {
 	app.WaitFor("id:studio-live-data", 4*time.Second)
 	app.Press("id:studio-live-close")
 	app.WaitForGone("id:studio-live-board", 4*time.Second)
+	app.Press("id:studio-collapse")
+	app.WaitFor("id:studio-hud-expand", 4*time.Second)
+	app.Press("id:studio-hud-expand")
+	app.Press("id:studio-alerts")
+	app.WaitFor("id:studio-dialog", 4*time.Second)
+	app.Press("id:studio-close")
+	app.Press("id:studio-map")
+	app.Press("id:studio-room-design")
+	app.WaitFor("id:studio-brief", 4*time.Second)
+	app.Press("id:studio-close")
+	app.Press("id:studio-hud-assign")
+	app.WaitFor("id:studio-kiln", 4*time.Second)
+	app.WaitFor("id:studio-brief", 4*time.Second)
+	app.Press("id:studio-close")
 	roundTrip := func() {
 		t.Helper()
 		for _, floor := range []string{"1F", "2F"} {
@@ -150,9 +164,9 @@ func StudioFloors(t *testing.T) {
 			app.WaitForGone("id:studio-lift-picker", 9*time.Second)
 
 			if floor == "1F" {
-				app.WaitFor("id:studio-surface >> text:/2F · Production/", 4*time.Second)
+				app.WaitFor("id:studio-company >> text:/^2F · Production$/", 4*time.Second)
 			} else {
-				app.WaitForGone("id:studio-surface >> text:/2F · Production/", 4*time.Second)
+				app.WaitForGone("id:studio-company >> text:/^2F · Production$/", 4*time.Second)
 			}
 		}
 	}
@@ -183,7 +197,7 @@ func StudioFloors(t *testing.T) {
 		app.WaitForGone("id:studio-dialog", 3*time.Second)
 	}
 	swap()
-	app.WaitFor("id:studio-surface >> text:/2F · Production/", 4*time.Second)
+	app.WaitFor("id:studio-company >> text:/^2F · Production$/", 4*time.Second)
 	commission("design", "Sketch the notebook")
 	swap()
 	app.Press("id:studio-interact")
@@ -420,7 +434,7 @@ func StudioGame(t *testing.T) {
 	app.Screenshot("studio/lobby")
 	// The unobscured canvas must still receive the first click while browsing the sidebar.
 	exposed := app.Find("id:studio-floor").WindowFrame().Size
-	app.PressAt("id:studio-floor", core.Point{X: exposed.Width * .09, Y: exposed.Height * .17})
+	app.PressAt("id:studio-floor", core.Point{X: exposed.Width * .32, Y: exposed.Height * .17})
 	app.WaitForGone("id:studio-dialog", 3*time.Second)
 	app.Press("id:studio-interact")
 	app.WaitFor("id:studio-lobby", 3*time.Second)
@@ -437,17 +451,17 @@ func StudioGame(t *testing.T) {
 		app.WaitFor("id:studio-dialog", 3*time.Second)
 	}
 	visit("engineering")
-	app.WaitFor("id:studio-surface >> text:/Build a playable demo/", 4*time.Second)
+	app.WaitFor("id:studio-surface >> text:/What should we build/", 4*time.Second)
 	app.Press("id:studio-close")
 	// The CEO walks along the corridors to the room before talking to its lead.
 	app.Advance(700 * time.Millisecond)
 	app.Screenshot("studio/hall")
 	app.Advance(4800 * time.Millisecond)
-	// Click the engineering lead at the back-left desk of the bench. The office camera looks down from 18 m, so the lead's screen offset from the centre scales with the view's height.
-	app.PressAt("id:studio-floor", core.Point{X: floor.Size.Width/2 - floor.Size.Height*.183, Y: floor.Size.Height * .405})
+	// Click the engineering lead at the back-left desk of the bench. Target the torso in the default follow camera.
+	app.PressAt("id:studio-floor", core.Point{X: floor.Size.Width/2 - floor.Size.Height*.208, Y: floor.Size.Height * .515})
 	app.Advance(1500 * time.Millisecond)
 	app.Screenshot("studio/approach")
-	app.WaitFor("id:studio-surface >> text:/Build a playable demo/", 4*time.Second)
+	app.WaitFor("id:studio-surface >> text:/What should we build/", 4*time.Second)
 	app.Press("id:studio-seats")
 	app.Press("id:studio-limit-2")
 	app.Type("id:studio-brief", "Build a tiny calendar")

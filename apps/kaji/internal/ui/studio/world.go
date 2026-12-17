@@ -23,6 +23,7 @@ import (
 var assets embed.FS
 
 type Floor struct {
+	MapTitle     string
 	Level        int
 	WingOverview bool
 	Wing         int
@@ -1089,6 +1090,13 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 			})
 		}},
 	}}
+	if id == "studio" {
+		root.Children = append(root.Children, core.Show{When: func() bool { return floor().MapTitle != "" && !floor().Menu }, Then: func(cx *core.Scope) core.Node {
+			return motion.Button{TestID: "studio-map", LabelFunc: func() string { return floor().MapTitle }, OnPress: func(core.PressEvent) { talk(ToggleAtlas) }, Style: core.Style{Position: core.Absolute, Right: core.Pt(16), CornerRadius: 16, Background: core.RGBA(0x0b1a31, .96)}, StyleFunc: func() core.Style { return core.Style{Top: core.Pt(max(15, cx.Env().TitleBar().Top+4) + 44)} }, Children: []core.Node{
+				core.Canvas{Style: core.Style{Width: core.Pt(214), Height: core.Pt(140), PointerEvents: core.PointerEventsNone}, Draw: func(d *core.Drawing, size core.Size) { _ = frame.Get(); w.drawMinimap(d, floor()) }},
+			}}
+		}})
+	}
 	root.Children = append(root.Children, controls...)
 	root.Children = append(root.Children, core.Show{When: opening.Get, Then: func(cx *core.Scope) core.Node {
 		return core.Canvas{TestID: id + "-loading", Style: fill, StyleFunc: func() core.Style {

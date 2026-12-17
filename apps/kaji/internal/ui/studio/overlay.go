@@ -770,3 +770,47 @@ func (w *world) chartPortrait(d *core.Drawing, id string, x, y, r float32) {
 	d.BeginPath().RoundRect(-r, -r, 2*r, 2*r, r).Clip()
 	d.DrawImageIn(motion.Artwork(id), -r, -r, 2*r, 2*r).Restore()
 }
+
+// Project the same room footprints and player position used by the active floor.
+func (w *world) drawMinimap(d *core.Drawing, f Floor) {
+	l := f.storey()
+	bounds := l.Bounds
+	sx, sz := float32(184)/(bounds.Max[0]-bounds.Min[0]), float32(88)/(bounds.Max[1]-bounds.Min[1])
+	project := func(x, z float32) (float32, float32) { return 15 + (x-bounds.Min[0])*sx, 38 + (z-bounds.Min[1])*sz }
+	box := func(x, y, width, height, r float32, c core.Color) {
+		d.SetFillColor(c).BeginPath().RoundRect(x, y, width, height, r).Fill()
+	}
+	d.SetFillColor(core.RGB(0xffdc89)).FillText(f.MapTitle, 14, 23, core.Font{Size: 13, Weight: core.FontWeightBold})
+	d.SetFillColor(core.RGB(0xa8cbea)).FillText("M", 187, 23, core.Font{Size: 12})
+	box(10, 33, 194, 98, 9, core.RGB(0x1b324b))
+	d.SetStrokeColor(core.RGB(0x385574)).SetLineWidth(2).BeginPath()
+	for _, edge := range l.Graph.Edges {
+		a, b := l.Graph.Nodes[edge[0]], l.Graph.Nodes[edge[1]]
+		x1, y1 := project(a[0], a[1])
+		x2, y2 := project(b[0], b[1])
+		d.MoveTo(x1, y1).LineTo(x2, y2)
+	}
+	d.Stroke()
+	cx, cy := project(l.Core.Min[0], l.Core.Min[1])
+	box(cx, cy, 9, 5, 2, core.RGB(0x8fa6c6))
+
+	for _, r := range l.Rooms {
+		x, y := project(r.Center[0], r.Center[1])
+		a, b := r.Half[0]*sx, r.Half[1]*sz
+		tint := core.RGB(0x476985)
+		if r.ID == f.Room {
+			tint = core.RGB(0xeeb963)
+		}
+		box(x-a, y-b, a*2, b*2, 3, tint)
+		if c, ok := f.crewFor(r.ID); ok && c.Headcount() > 0 {
+			box(x-2, y-2, 4, 4, 2, core.RGB(0xb2ffec))
+		}
+	}
+	x, y := project(w.player.X, w.player.Z)
+	x, y = max(15, min(199, x)), max(38, min(126, y))
+	box(x-9, y-9, 18, 18, 9, core.RGBA(0x55ffeb, .32))
+	dx, dz := sin(w.yaw), cos(w.yaw)
+	d.SetFillColor(core.RGB(0xffffff)).BeginPath().MoveTo(x+11*dx, y+11*dz).LineTo(x-4*dz, y+4*dx).LineTo(x+4*dz, y-4*dx).Fill()
+	box(x-5, y-5, 10, 10, 5, core.RGB(0xffffff))
+	box(x-3, y-3, 6, 6, 3, core.RGB(0x00b7a6))
+}
