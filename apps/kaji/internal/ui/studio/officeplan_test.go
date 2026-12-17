@@ -75,7 +75,7 @@ func TestFirstPerson(t *testing.T) {
 	}
 }
 
-func TestFirstPersonLightGait(t *testing.T) {
+func TestFirstPersonHalfGait(t *testing.T) {
 	for _, hz := range []int{30, 60, 120} {
 		w := officeWorld("lobby")
 		f := Floor{Office: true, Room: "lobby", FirstPerson: true}
@@ -97,7 +97,7 @@ func TestFirstPersonLightGait(t *testing.T) {
 			}
 			offset := w.camera(1.5).Pos.Sub(w.player.Add(vec{Y: standHead}))
 			// Looking along +X, Z is lateral and X is fore/aft.
-			if absf(offset.X) > .00121 || absf(offset.Z) > .00341 || offset.Y > 0 || offset.Y < -.00451 {
+			if absf(offset.X) > .00601 || absf(offset.Z) > .01701 || offset.Y > 0 || offset.Y < -.02251 {
 				t.Fatalf("excessive gait at %d Hz, frame %d: %v", hz, i, offset)
 			}
 			p := &peak[0]
@@ -109,7 +109,7 @@ func TestFirstPersonLightGait(t *testing.T) {
 			p.Z = max(p.Z, absf(offset.Z))
 		}
 		for mode, p := range peak {
-			if p.X < .0009 || p.Y < .0038 || p.Z < .0027 {
+			if p.X < .0045 || p.Y < .019 || p.Z < .0135 {
 				t.Fatalf("missing gait at %d Hz, mode %d: %v", hz, mode, p)
 			}
 		}
