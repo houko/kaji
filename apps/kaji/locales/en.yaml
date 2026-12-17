@@ -1567,6 +1567,110 @@ studioWallFailures:
   message: "Failure rate"
 studioWallMilestones:
   message: "Milestones"
+studioLevel2Title:
+  message: "Production"
+studioLevel2Lobby:
+  message: "Project hub"
+studioLevel2Product:
+  message: "Game design"
+studioLevel2Design:
+  message: "Art direction"
+studioLevel2Engineering:
+  message: "Technical direction"
+studioLevel2Launch:
+  message: "Version planning"
+studioLevel2Data:
+  message: "User research"
+studioLevel2Marketing:
+  message: "Narrative design"
+studioLevel2Support:
+  message: "Production support"
+studioLevel2Ops:
+  message: "Scheduling"
+studioLevel2Security:
+  message: "Quality planning"
+studioLevel2Meeting:
+  message: "Review room"
+studioLevel2Lounge:
+  message: "Prototype lounge"
+studioLevel3Title:
+  message: "Engineering"
+studioLevel3Lobby:
+  message: "Engineering hub"
+studioLevel3Product:
+  message: "Engine"
+studioLevel3Design:
+  message: "Technical art"
+studioLevel3Engineering:
+  message: "Game client"
+studioLevel3Launch:
+  message: "Game servers"
+studioLevel3Data:
+  message: "Profiling lab"
+studioLevel3Marketing:
+  message: "Tools"
+studioLevel3Support:
+  message: "Platform support"
+studioLevel3Ops:
+  message: "Build operations"
+studioLevel3Security:
+  message: "Networking"
+studioLevel3Meeting:
+  message: "Integration room"
+studioLevel3Lounge:
+  message: "Multiplayer lab"
+studioLevel4Title:
+  message: "Creative"
+studioLevel4Lobby:
+  message: "Gallery"
+studioLevel4Product:
+  message: "Storyboards"
+studioLevel4Design:
+  message: "Character art"
+studioLevel4Engineering:
+  message: "Environment models"
+studioLevel4Launch:
+  message: "Visual effects"
+studioLevel4Data:
+  message: "Render lab"
+studioLevel4Marketing:
+  message: "Motion capture"
+studioLevel4Support:
+  message: "UI design"
+studioLevel4Ops:
+  message: "Asset library"
+studioLevel4Security:
+  message: "Sound effects"
+studioLevel4Meeting:
+  message: "Recording studio"
+studioLevel4Lounge:
+  message: "Screening room"
+studioLevel5Title:
+  message: "QA & publishing"
+studioLevel5Lobby:
+  message: "Launch control"
+studioLevel5Product:
+  message: "Acceptance QA"
+studioLevel5Design:
+  message: "Store design"
+studioLevel5Engineering:
+  message: "Test automation"
+studioLevel5Launch:
+  message: "Release"
+studioLevel5Data:
+  message: "Analytics"
+studioLevel5Marketing:
+  message: "Marketing"
+studioLevel5Support:
+  message: "Device lab"
+studioLevel5Ops:
+  message: "Live operations"
+studioLevel5Security:
+  message: "Compliance"
+studioLevel5Meeting:
+  message: "Launch review"
+studioLevel5Lounge:
+  message: "Player lab"
 studioParallel:
   message: "Parallel turns"
 studioTurns:

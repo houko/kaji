@@ -220,6 +220,14 @@ _RD_CENTERS = {
 }
 
 
+# Maintain the service core and lift alignment. Cluster the largest teams along the north windows.
+_DEPARTMENTS = {
+    "engineering": dict(_RD_CENTERS, engineering=(-15, -11.4), launch=(-2, -10.6), product=(10, -10.6), ops=(21, -10.6), security=(11.15, 0), support=(-21.75, 10.2), design=(-11.75, 10.2), marketing=(20.4, 10.2)),
+    "creative": dict(_RD_CENTERS, design=(-15, -11.4), marketing=(-1, -10.6), engineering=(11, -10.6), product=(-21.75, 10.2), launch=(-11.75, 10.2)),
+    "publishing": dict(_RD_CENTERS, marketing=(-15, -11.4), support=(-1, -10.6), launch=(11, -10.6), security=(21, -10.6), ops=(11.15, 0), design=(-21.75, 10.2), product=(-11.75, 10.2), engineering=(20.4, 10.2)),
+}
+
+
 def _layout(centers=None):
     zones = [(rid, kind, *(centers or {}).get(rid, (cx, cz)), hw, accent, carpet) for rid, kind, cx, cz, hw, accent, carpet in _ROOMS]
     rooms = []
@@ -351,6 +359,8 @@ LAYOUT = _layout()
 if "--layout" in sys.argv:
     (out / "office.layout.json").write_text(json.dumps(LAYOUT, indent=1) + "\n")
     (out / "research.layout.json").write_text(json.dumps(_layout(_RD_CENTERS), indent=1) + "\n")
+    for name, centers in _DEPARTMENTS.items():
+        (out / f"{name}.layout.json").write_text(json.dumps(_layout(centers), indent=1) + "\n")
     sys.exit(0)
 
 tmp = tempfile.TemporaryDirectory()

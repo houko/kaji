@@ -21,6 +21,7 @@ const (
 )
 
 const (
+	StudioFloors         = 5
 	MaxSwarmMembers      = 64
 	DefaultSwarmMembers  = 8
 	DefaultSwarmParallel = 4
@@ -29,6 +30,7 @@ const (
 // StudioOrder gives one bot a product brief. ContinueFrom keeps later stages
 // on the same checkout. A blank project starts a fresh practice directory.
 type StudioOrder struct {
+	Level        int     `json:"level,omitempty"`
 	BudgetUSD    float64 `json:"budgetUsd,omitempty"`
 	Quotas       string  `json:"quotas,omitempty"`
 	Upper        bool    `json:"upper,omitempty"`
@@ -49,6 +51,7 @@ type StudioOrder struct {
 
 // StudioEmployee is a permanent office identity. Seat zero belongs to a manager bot.
 type StudioEmployee struct {
+	Level     int       `json:"level,omitempty"`
 	Upper     bool      `json:"upper,omitempty"`
 	Provider  string    `json:"provider,omitempty"`
 	Model     string    `json:"model,omitempty"`
@@ -213,6 +216,7 @@ type StudioTask struct {
 
 // StudioMission is stored with its BotItem and streamed on the existing item feed.
 type StudioMission struct {
+	Level           int               `json:"level,omitempty"`
 	StartCheckpoint string            `json:"startCheckpoint,omitempty"`
 	Restored        map[string]string `json:"restored,omitempty"`
 	RosterRevision  int               `json:"rosterRevision,omitempty"`

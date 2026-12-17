@@ -7,6 +7,7 @@ import (
 
 // officeLayout is models/office.layout.json, written by `python3 models/build.py --layout` from its LAYOUT dict. Room geometry is in room-local metres (origin at the room centre, local +Z toward the door and the camera); room centres and the corridor graph are world metres on the floor plane (X east, Z south).
 type officeLayout struct {
+	level     int
 	obstacles []rect
 	Version   int        `json:"version"`
 	Bounds    rect       `json:"bounds"`
@@ -46,6 +47,7 @@ type seat struct {
 }
 
 type roomLayout struct {
+	level  int
 	upper  bool
 	ID     string     `json:"id"`
 	Kind   string     `json:"kind"` // desk, meeting, lounge or lobby
@@ -89,7 +91,24 @@ func storey(upper bool) *officeLayout {
 	return &layout
 }
 
-func (w *world) storey() *officeLayout { return storey(w.upper) }
+var engineeringFloor = loadStorey("engineering", true)
+var creativeFloor = loadStorey("creative", true)
+var publishingFloor = loadStorey("publishing", true)
+
+func building(level int, upper bool) *officeLayout {
+	switch level {
+	case 2:
+		return &engineeringFloor
+	case 3:
+		return &creativeFloor
+	case 4:
+		return &publishingFloor
+	}
+	return storey(upper)
+}
+
+func (w *world) storey() *officeLayout { return building(w.level, w.upper) }
+func (f Floor) storey() *officeLayout  { return building(f.Level, f.Upper) }
 
 func loadStorey(name string, upper bool) officeLayout {
 	data, err := assets.ReadFile("models/" + name + ".layout.json")
@@ -100,10 +119,12 @@ func loadStorey(name string, upper bool) officeLayout {
 	if err := json.Unmarshal(data, &l); err != nil {
 		panic(fmt.Errorf("office layout: %w", err))
 	}
+	l.level = map[string]int{"research": 1, "engineering": 2, "creative": 3, "publishing": 4}[name]
 	l.obstacles = append(append([]rect(nil), l.Props...), l.Core)
 	for i := range l.Rooms {
 		r := &l.Rooms[i]
 		r.upper = upper
+		r.level = l.level
 		for _, b := range r.Obstacles {
 			l.obstacles = append(l.obstacles, r.worldRect(b))
 		}

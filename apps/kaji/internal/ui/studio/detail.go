@@ -144,7 +144,40 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout) error {
 	}
 	floor := scene.Objects["office_floor"]
 	b.atrium()
-	if layout == &research {
+	if layout.level >= 2 {
+		tint := []int{0, 0, 0x26758b, 0xc27949, 0x5968b3}[layout.level]
+		for _, x := range layout.Lifts {
+			// The lobby faces +Z. Right-hand strokes are on the negative X side.
+			z := layout.Bounds.Max[1] + .103
+			x -= .06
+			for segment, on := range []string{"", "", "1101101", "0111100", "1011101"}[layout.level] {
+				if on != '1' {
+					continue
+				}
+				switch segment {
+				case 0, 3, 6:
+					b.box(ice, x, 2.54-float32(segment/3)*.055, z, .086, .016, .006)
+				default:
+					dx, dy := float32(-.034), float32(2.512)
+					if segment == 2 || segment == 5 {
+						dx = -dx
+					}
+					if segment == 4 || segment == 5 {
+						dy -= .055
+					}
+					b.box(ice, x+dx, dy, z, .017, .047, .006)
+				}
+			}
+		}
+		for _, r := range layout.Rooms {
+			at := r.at(r.Doorway)
+			b.box(tint, at.X, .022, at.Z, 1.32, .004, .11)
+			for j := 0; j <= layout.level; j++ {
+				b.box(tint, at.X-.58+.16*float32(j), .022, at.Z+.16, .09, .004, .12)
+			}
+		}
+	}
+	if layout.level > 0 {
 		// The creative wing uses warm timber between the art and animation bays.
 		b.box(0xab8563, -16.75, .012, 10.2, 4.01, .006, 4.78)
 		for i := range 15 {
@@ -195,7 +228,7 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout) error {
 	}
 	b.roofDeck()
 	b.canopy(layout)
-	if layout == &research {
+	if layout.level > 0 {
 		room, _ := layout.room("meeting")
 		b.origin = room.frame().origin
 		b.box(0x29384a, 3.38, 2.81, -.97, 1.82, .09, 2.73)

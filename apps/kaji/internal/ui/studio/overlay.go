@@ -285,7 +285,7 @@ func roomDistance(r *roomLayout, p vec) float32 {
 
 // nearbyRoom is the room other than the current one closest to the player, if it is within reach of a name tag.
 func nearbyRoom(f Floor, player vec, reach float32) string {
-	layout := storey(f.Upper)
+	layout := f.storey()
 	best, room := reach, ""
 	for i := range layout.Rooms {
 		r := &layout.Rooms[i]
@@ -310,7 +310,7 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 		if f.Lift != 0 {
 			return true
 		}
-		if r, ok := storey(f.Upper).room(f.Room); ok {
+		if r, ok := f.storey().room(f.Room); ok {
 			c, _ := f.crewFor(f.Room)
 			var tags []tag
 			for _, p := range w.livePeople(r, c, f.Names) {
@@ -334,7 +334,7 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 	}
 	var signs []sign
 	for _, c := range f.Crews {
-		r, ok := storey(f.Upper).room(c.Room)
+		r, ok := f.storey().room(c.Room)
 		if !ok {
 			continue
 		}
@@ -350,9 +350,9 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 			signs = append(signs, sign{c, pt, depth})
 		}
 	}
-	liftTitle := "1F ↑ 2F"
+	liftTitle := "1F ↑ 2–5F"
 	if f.Upper {
-		liftTitle = "2F ↓ 1F"
+		liftTitle = fmt.Sprintf("%dF  ↕  1–5F", max(2, f.Level+1))
 	}
 	if f.Lift != 0 {
 		liftTitle = ""
@@ -406,7 +406,7 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 		return true
 	}
 	var tags []tag
-	if r, ok := storey(f.Upper).room(f.Room); ok {
+	if r, ok := f.storey().room(f.Room); ok {
 		c, _ := f.crewFor(f.Room)
 		for _, p := range w.livePeople(r, c, f.Names) {
 			marked := p.seat == 0 || p.seat == f.Selected || p.seat == f.Active
@@ -414,7 +414,7 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 		}
 	}
 	if id := nearbyRoom(f, w.player, 9); id != "" {
-		r, _ := storey(f.Upper).room(id)
+		r, _ := f.storey().room(id)
 		c, _ := f.crewFor(id)
 		for _, p := range w.livePeople(r, c, c.Names) {
 			tags = w.addTag(d, cam, width, height, tags, id, p, false, false)
@@ -426,7 +426,7 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 	}
 	var calls []call
 	for _, c := range f.Crews {
-		r, ok := storey(f.Upper).room(c.Room)
+		r, ok := f.storey().room(c.Room)
 		if !ok || !c.NeedsYou || r.Call == nil {
 			continue
 		}
@@ -632,7 +632,7 @@ func chartFaces(c Crew, names [4]string) [4]string {
 
 // officeChart draws the office floor plan on the software adapter. It reports whether it drew it.
 func (w *world) officeChart(d *core.Drawing, cam *scene3d.Camera, width, height float32, f Floor) bool {
-	layout := storey(f.Upper)
+	layout := f.storey()
 	if !f.Office || f.Crews == nil {
 		return false
 	}

@@ -17,10 +17,10 @@ import (
 type wallStats struct {
 	all []protocol.BotItem
 	officeSummary
-	floor  [2][5]int // Indexed by officePriority, including queued work.
+	floor  [protocol.StudioFloors][5]int // Indexed by officePriority, including queued work.
 	week   [7]int
 	recent []protocol.BotItem
-	upper  [8]bool
+	levels [8]int
 }
 
 func wallSnapshot(items []protocol.BotItem, prefs officeFloors, total officeSummary, now time.Time) wallStats {
@@ -38,14 +38,14 @@ func wallSnapshot(items []protocol.BotItem, prefs officeFloors, total officeSumm
 	}
 	slices.SortStableFunc(s.recent, func(a, b protocol.BotItem) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
 	s.all = s.recent
-	s.recent = s.recent[:min(len(s.recent), len(s.upper))]
+	s.recent = s.recent[:min(len(s.recent), len(s.levels))]
 	for i, it := range s.recent {
-		s.upper[i] = prefs.levelFor(it) == 1
+		s.levels[i] = prefs.levelFor(it)
 	}
 	return s
 }
 
-func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) wallStats, connection func() string, ready func() bool, roomName func(string, bool) string, projectLabel func(string) string, closeBoard func(), open func(string, int)) core.Node {
+func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) wallStats, connection func() string, ready func() bool, roomName func(string, int) string, projectLabel func(string) string, closeBoard func(), open func(string, int)) core.Node {
 	clock := core.NewSignal(cx, time.Now())
 	day := core.NewSignal(cx, clock.GetUntracked().Format("2006-01-02"))
 	rates := core.NewSignal(cx, [30]int{})
@@ -159,7 +159,7 @@ type wallHit struct {
 	id     string
 }
 
-func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, roomName func(string, bool) string, now time.Time) []wallHit {
+func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, roomName func(string, int) string, now time.Time) []wallHit {
 	w, h := float32(size.Width), float32(size.Height)
 	if w < 1 || h < 1 {
 		return nil
@@ -215,16 +215,16 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 		peak = max(peak, row[1]+row[2]+row[3]+row[4])
 	}
 	for i, row := range s.floor {
-		py := y + 59 + float32(i)*45
-		label := []string{locales.StudioGround(cx), locales.StudioAnnex(cx)}[i]
-		text(fmt.Sprintf("%dF   %s", i+1, label), margin+18, py, 13, left-94, white)
+		py := y + 47 + float32(i)*20
+		text(floorLabel(cx, i), margin+18, py, 12, left*.48, white)
 		text(fmt.Sprint(row[1]+row[2]+row[3]+row[4]), margin+left-46, py, 14, 42, white)
-		x := margin + 18
-		box(x, py+14, left-36, 7, 3, rail)
+		x := margin + left*.52
+		span := left*.48 - 60
+		box(x, py-7, span, 7, 3, rail)
 		for _, p := range []int{4, 3, 2, 1} {
-			n := (left - 36) * float32(row[p]) / float32(peak)
+			n := span * float32(row[p]) / float32(peak)
 			if n > 0 {
-				box(x, py+14, n, 7, min(2, n/2), colors[p])
+				box(x, py-7, n, 7, min(2, n/2), colors[p])
 				x += n
 			}
 		}
@@ -284,11 +284,8 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 		end := w - margin - 97
 		if !compact {
 			end -= 184
-			level := "1F"
-			if s.upper[index] {
-				level = "2F"
-			}
-			text(level+"   "+roomName(it.Studio.Room, s.upper[index]), end+12, y+19, 13, 164, muted)
+			level := fmt.Sprintf("%dF", s.levels[index]+1)
+			text(level+"   "+roomName(it.Studio.Room, s.levels[index]), end+12, y+19, 13, 164, muted)
 		}
 		title := strings.Join(strings.Fields(it.Title), " ")
 		if it.Studio.NativeSwarm {
@@ -343,7 +340,7 @@ func wallTabs(cx *core.Scope, mode, page *core.Signal[int], rows *core.Memo[[]wa
 	return core.View{Style: core.Style{Direction: core.Row, Gap: 10, Padding: core.All(8), AlignItems: core.AlignCenter}, Children: tabs}
 }
 
-func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(string) string, room func(string, bool) string) []wallRow {
+func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(string) string, room func(string, int) string) []wallRow {
 	if mode == 0 {
 		return nil
 	}
@@ -360,7 +357,7 @@ func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(s
 		var names []string
 		done, waiting := 0, 0
 		for i, t := range m.Tasks {
-			name := room(m.Room, m.Upper)
+			name := room(m.Room, m.Level)
 			if i < len(m.Hires) && m.Hires[i].Group != "" {
 				name = m.Hires[i].Group
 			}
@@ -394,7 +391,7 @@ func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(s
 				row.progress = float32(done) / float32(len(m.Tasks))
 				row.value = fmt.Sprintf("%d / %d", done, len(m.Tasks))
 			} else {
-				row.value = room(m.Room, m.Upper)
+				row.value = room(m.Room, m.Level)
 			}
 			rows = append(rows, row)
 		case 2:

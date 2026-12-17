@@ -108,12 +108,20 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 			req.Check = m.Check
 			req.Parallelism = m.Parallelism
 			req.BudgetUSD, req.Quotas = m.BudgetUSD, m.Quotas
+			req.Level = m.Level
 			req.Upper, req.Swarm, req.NativeSwarm = m.Upper, m.Swarm, m.NativeSwarm
 		}
 		if it.Studio.ProjectID != req.ProjectID {
 			return empty, errors.New("previous assignment unavailable")
 		}
 	}
+	if req.Level < 0 || req.Level >= protocol.StudioFloors {
+		return empty, errors.New("invalid floor")
+	}
+	if req.Upper && req.Level == 0 {
+		req.Level = 1
+	}
+	req.Upper = req.Level > 0
 	if !protocol.ValidStudioBudget(req.BudgetUSD) {
 		return empty, errors.New("invalid USD budget")
 	}
@@ -150,7 +158,7 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 	if req.Swarm && (b.Provider != "antigravity" || req.Delivery || req.Seats != 1) {
 		return empty, errors.New("AGY swarm requires a single Antigravity coordinator without cross-team delivery")
 	}
-	mission := &protocol.StudioMission{BudgetUSD: req.BudgetUSD, Quotas: req.Quotas, NativeSwarm: req.NativeSwarm, Parallelism: req.Parallelism, Swarm: req.Swarm, Upper: req.Upper, Delivery: req.Delivery, Room: req.Room, ProjectID: req.ProjectID, Previous: req.ContinueFrom, Criteria: req.Criteria, Feedback: req.Feedback, Lead: b.Name, Provider: b.Provider, Model: b.Model, Seats: req.Seats, Phase: "planning", Check: strings.TrimSpace(req.Check)}
+	mission := &protocol.StudioMission{Level: req.Level, BudgetUSD: req.BudgetUSD, Quotas: req.Quotas, NativeSwarm: req.NativeSwarm, Parallelism: req.Parallelism, Swarm: req.Swarm, Upper: req.Upper, Delivery: req.Delivery, Room: req.Room, ProjectID: req.ProjectID, Previous: req.ContinueFrom, Criteria: req.Criteria, Feedback: req.Feedback, Lead: b.Name, Provider: b.Provider, Model: b.Model, Seats: req.Seats, Phase: "planning", Check: strings.TrimSpace(req.Check)}
 	if err := validateCheck(mission); err != nil {
 		return empty, err
 	}
@@ -260,7 +268,7 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 			}
 		}
 	}
-	if err := s.registerLead(b, req.Room, req.Upper, staff); err != nil {
+	if err := s.registerLead(b, req.Room, req.Level, staff); err != nil {
 		return empty, err
 	}
 	item := protocol.BotItem{ID: "studio-" + uuid.NewString(), BotID: b.ID, WorkspaceID: ws.ID, Title: req.Brief, Status: protocol.BotItemInProgress, Source: "studio",
@@ -487,6 +495,25 @@ func studioPlan(text string, seats int) ([]protocol.StudioHire, error) {
 func stationBrief(m *protocol.StudioMission) string {
 	if m.Delivery {
 		return studios[m.Room]
+	}
+	if m.Level > 0 && m.Level < protocol.StudioFloors {
+		names := map[string][4]string{
+			"lobby":       {"Project hub", "Engineering hub", "Gallery", "Launch control"},
+			"product":     {"Game design", "Engine", "Storyboards", "Acceptance QA"},
+			"design":      {"Art direction", "Technical art", "Character art", "Store design"},
+			"engineering": {"Technical direction", "Game client", "Environment models", "Test automation"},
+			"launch":      {"Version planning", "Game servers", "Visual effects", "Release"},
+			"data":        {"User research", "Profiling lab", "Render lab", "Analytics"},
+			"marketing":   {"Narrative design", "Tools", "Motion capture", "Marketing"},
+			"support":     {"Production support", "Platform support", "UI design", "Device lab"},
+			"ops":         {"Scheduling", "Build operations", "Asset library", "Live operations"},
+			"security":    {"Quality planning", "Networking", "Sound effects", "Compliance"},
+			"meeting":     {"Review room", "Integration room", "Recording studio", "Launch review"},
+			"lounge":      {"Prototype lounge", "Multiplayer lab", "Screening room", "Player lab"},
+		}
+		if roles, ok := names[m.Room]; ok {
+			return "You lead " + roles[m.Level-1] + " in a game studio. Work within this discipline on the brief. Coordinate dependencies, verify outcomes and state evidence. Never publish or deploy."
+		}
 	}
 	if m.Upper {
 		switch m.Room {

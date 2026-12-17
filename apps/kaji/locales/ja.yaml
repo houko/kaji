@@ -1554,6 +1554,110 @@ studioWallFailures:
   message: "失敗率"
 studioWallMilestones:
   message: "マイルストーン"
+studioLevel2Title:
+  message: "制作管理"
+studioLevel2Lobby:
+  message: "制作本部"
+studioLevel2Product:
+  message: "ゲーム企画"
+studioLevel2Design:
+  message: "美術監修"
+studioLevel2Engineering:
+  message: "技術監修"
+studioLevel2Launch:
+  message: "バージョン管理"
+studioLevel2Data:
+  message: "ユーザー調査"
+studioLevel2Marketing:
+  message: "シナリオ"
+studioLevel2Support:
+  message: "制作補助"
+studioLevel2Ops:
+  message: "進行管理"
+studioLevel2Security:
+  message: "品質管理"
+studioLevel2Meeting:
+  message: "審査室"
+studioLevel2Lounge:
+  message: "試作体験"
+studioLevel3Title:
+  message: "技術開発"
+studioLevel3Lobby:
+  message: "開発本部"
+studioLevel3Product:
+  message: "エンジン"
+studioLevel3Design:
+  message: "技術美術"
+studioLevel3Engineering:
+  message: "クライアント"
+studioLevel3Launch:
+  message: "サーバー"
+studioLevel3Data:
+  message: "性能検証"
+studioLevel3Marketing:
+  message: "ツール"
+studioLevel3Support:
+  message: "機種対応"
+studioLevel3Ops:
+  message: "ビルド運用"
+studioLevel3Security:
+  message: "通信"
+studioLevel3Meeting:
+  message: "結合試験室"
+studioLevel3Lounge:
+  message: "通信テスト"
+studioLevel4Title:
+  message: "アート制作"
+studioLevel4Lobby:
+  message: "ギャラリー"
+studioLevel4Product:
+  message: "絵コンテ"
+studioLevel4Design:
+  message: "キャラクター"
+studioLevel4Engineering:
+  message: "背景モデル"
+studioLevel4Launch:
+  message: "エフェクト"
+studioLevel4Data:
+  message: "レンダリング"
+studioLevel4Marketing:
+  message: "モーション収録"
+studioLevel4Support:
+  message: "UI 設計"
+studioLevel4Ops:
+  message: "素材管理"
+studioLevel4Security:
+  message: "効果音"
+studioLevel4Meeting:
+  message: "録音室"
+studioLevel4Lounge:
+  message: "上映室"
+studioLevel5Title:
+  message: "検証・配信"
+studioLevel5Lobby:
+  message: "配信本部"
+studioLevel5Product:
+  message: "受け入れ検査"
+studioLevel5Design:
+  message: "ストア素材"
+studioLevel5Engineering:
+  message: "自動テスト"
+studioLevel5Launch:
+  message: "リリース"
+studioLevel5Data:
+  message: "運用分析"
+studioLevel5Marketing:
+  message: "宣伝"
+studioLevel5Support:
+  message: "実機検証"
+studioLevel5Ops:
+  message: "運用監視"
+studioLevel5Security:
+  message: "審査対応"
+studioLevel5Meeting:
+  message: "配信審査"
+studioLevel5Lounge:
+  message: "プレイテスト"
 studioParallel:
   message: "同時実行数"
 studioTurns:

@@ -1554,6 +1554,110 @@ studioWallFailures:
   message: "失败率"
 studioWallMilestones:
   message: "里程碑"
+studioLevel2Title:
+  message: "制作管理"
+studioLevel2Lobby:
+  message: "项目中心"
+studioLevel2Product:
+  message: "玩法策划"
+studioLevel2Design:
+  message: "视觉统筹"
+studioLevel2Engineering:
+  message: "技术统筹"
+studioLevel2Launch:
+  message: "版本管理"
+studioLevel2Data:
+  message: "用户研究"
+studioLevel2Marketing:
+  message: "内容策划"
+studioLevel2Support:
+  message: "制作助理"
+studioLevel2Ops:
+  message: "排期管理"
+studioLevel2Security:
+  message: "质量管理"
+studioLevel2Meeting:
+  message: "评审室"
+studioLevel2Lounge:
+  message: "原型体验"
+studioLevel3Title:
+  message: "技术研发"
+studioLevel3Lobby:
+  message: "研发中枢"
+studioLevel3Product:
+  message: "引擎组"
+studioLevel3Design:
+  message: "技术美术"
+studioLevel3Engineering:
+  message: "客户端"
+studioLevel3Launch:
+  message: "服务端"
+studioLevel3Data:
+  message: "性能实验室"
+studioLevel3Marketing:
+  message: "工具组"
+studioLevel3Support:
+  message: "平台适配"
+studioLevel3Ops:
+  message: "构建运维"
+studioLevel3Security:
+  message: "网络组"
+studioLevel3Meeting:
+  message: "联调室"
+studioLevel3Lounge:
+  message: "联机测试"
+studioLevel4Title:
+  message: "艺术创作"
+studioLevel4Lobby:
+  message: "作品展廊"
+studioLevel4Product:
+  message: "分镜设计"
+studioLevel4Design:
+  message: "角色原画"
+studioLevel4Engineering:
+  message: "场景建模"
+studioLevel4Launch:
+  message: "特效组"
+studioLevel4Data:
+  message: "渲染室"
+studioLevel4Marketing:
+  message: "动作捕捉"
+studioLevel4Support:
+  message: "界面设计"
+studioLevel4Ops:
+  message: "资产管理"
+studioLevel4Security:
+  message: "音效组"
+studioLevel4Meeting:
+  message: "录音棚"
+studioLevel4Lounge:
+  message: "动画放映"
+studioLevel5Title:
+  message: "测试发行"
+studioLevel5Lobby:
+  message: "发行中枢"
+studioLevel5Product:
+  message: "验收测试"
+studioLevel5Design:
+  message: "商店素材"
+studioLevel5Engineering:
+  message: "自动化测试"
+studioLevel5Launch:
+  message: "版本发布"
+studioLevel5Data:
+  message: "运营数据"
+studioLevel5Marketing:
+  message: "市场推广"
+studioLevel5Support:
+  message: "设备测试"
+studioLevel5Ops:
+  message: "在线运维"
+studioLevel5Security:
+  message: "合规审核"
+studioLevel5Meeting:
+  message: "发布评审"
+studioLevel5Lounge:
+  message: "玩家体验"
 studioParallel:
   message: "并发数"
 studioTurns:

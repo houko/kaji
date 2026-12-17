@@ -209,7 +209,7 @@ func (w *world) officeNodes() *officeScene {
 		if !ok {
 			continue
 		}
-		r, found := storey(s.booth[0] != nil).room(room)
+		r, found := building(w.level, s.booth[0] != nil).room(room)
 		if !found || r.Stations >= len(r.Seats) || !island(*r) || n.FindByName("chair") == nil {
 			continue
 		}
@@ -285,7 +285,7 @@ func (w *world) officeNodes() *officeScene {
 		}
 	}
 	s.strips = map[string]*[4][]roomPaint{}
-	for id, seats := range statusStrips(w.built, storey(s.booth[0] != nil)) {
+	for id, seats := range statusStrips(w.built, building(w.level, s.booth[0] != nil)) {
 		s.strips[id] = &[4][]roomPaint{}
 		for n, ms := range seats {
 			for _, m := range ms {
@@ -486,7 +486,7 @@ func (w *world) sceneMode(f Floor) {
 	s.pulseStrips(officeCrews(f), w.elapsed)
 	for i, leaves := range s.liftLeaves {
 		s.liftDigits[i][0].SetVisible(!f.Upper)
-		s.liftDigits[i][1].SetVisible(f.Upper)
+		s.liftDigits[i][1].SetVisible(f.Upper && f.Level < 2)
 		delta := max(0, w.elapsed-s.doorAt) / doorTime
 		switch {
 		case f.Lift != i+1:

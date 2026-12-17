@@ -787,7 +787,7 @@ func TestStudioLeadInitialLook(t *testing.T) {
 	s.Start()
 	defer s.Close()
 	b := protocol.Bot{ID: "first-lead", Name: "Ken"}
-	if err := s.registerLead(b, "engineering", false, nil); err != nil {
+	if err := s.registerLead(b, "engineering", 0, nil); err != nil {
 		t.Fatal(err)
 	}
 	roster, err := s.StudioStaff()
@@ -798,7 +798,7 @@ func TestStudioLeadInitialLook(t *testing.T) {
 	if err := db.SaveStudioEmployee(roster[0]); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.registerLead(b, "design", false, roster); err != nil {
+	if err := s.registerLead(b, "design", 0, roster); err != nil {
 		t.Fatal(err)
 	}
 	if staff, err := s.StudioStaff(); err != nil || len(staff) != 1 || staff[0].Look != 21 || staff[0].Room != "engineering" {

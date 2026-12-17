@@ -131,7 +131,7 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 		}
 		station := strings.HasPrefix(d.Node.Name, "detail_")
 		if station {
-			r, found := storey(f.Upper).room(id)
+			r, found := f.storey().room(id)
 			if !found || (!r.upper && !island(*r) && id != "lobby") || d.Node.Name != "detail_"+id {
 				continue
 			}
