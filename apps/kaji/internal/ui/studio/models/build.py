@@ -778,6 +778,26 @@ def _merge_materials(path):
             if "material" in prim:
                 prim["material"] = remap[prim["material"]]
     doc["materials"] = keep
+    if path.stem == "office_floor":
+        # The district uses millimetre precision and has no individually addressable parts.
+        for node in doc["nodes"]:
+            if node.get("name", "").startswith("scenery_"):
+                del node["name"]
+                for key in ("translation", "scale"):
+                    if key in node:
+                        node[key] = [round(v, 3) for v in node[key]]
+        # Kiln repeats identical normals, indices and embedded prop buffers. Share bytes without changing accessor layouts.
+        packed, offsets = bytearray(), {}
+        for view in doc["bufferViews"]:
+            start = view.get("byteOffset", 0)
+            data = blob[start:start + view["byteLength"]]
+            if data not in offsets:
+                offsets[data] = len(packed)
+                packed.extend(data)
+                packed.extend(bytes(-len(packed) % 4))
+            view["byteOffset"] = offsets[data]
+        blob = bytes(packed)
+        doc["buffers"][0]["byteLength"] = len(blob)
     _glb_write(path, doc, blob)
 
 
@@ -1663,6 +1683,46 @@ def _corridor_props_model():
 
 
 
+def _beacon(x, z):
+    # Three tapered trusses joined at shared ring nodes. Each brace runs exactly between two joints.
+    def joint(leg, level):
+        angle = leg * math.tau / 3
+        r = 3.35 - level * .32
+        return x + r * math.sin(angle), -12 + level * 2, z + r * math.cos(angle)
+
+    def beam(a, b, size, color):
+        dx, dy, dz = (q - p for p, q in zip(a, b))
+        length = math.dist(a, b)
+        center = [(p + q) / 2 for p, q in zip(a, b)]
+        part(color, *center, size, length + .035, size, rx=math.acos(dy / length), ry=math.atan2(dx, dz), bevel=0)
+
+    for leg in range(3):
+        for level in range(8):
+            color = "maple" if level // 2 % 2 else "mist"
+            a, b = joint(leg, level), joint(leg + 1, level)
+            c, d = joint(leg, level + 1), joint(leg + 1, level + 1)
+            beam(a, c, .23, color)
+            beam(a, b, .13, color)
+            beam(a, d, .095, color)
+            beam(b, c, .095, color)
+        beam(joint(leg, 7), (x + 2.4 * math.sin(leg * math.tau / 3), 4, z + 2.4 * math.cos(leg * math.tau / 3)), .15, "maple")
+    for y, diameter, height, color in (
+        (-4, 4.7, .24, "mist"), (-3.8, 4.4, .18, "maple"),
+        (3.89, 4.9, .26, "tower"), (4.07, 5.5, .14, "sunlit"),
+        (4.63, 5, 1, "window"), (5.16, 5.65, .14, "mist"),
+        (5.28, 5.4, .12, "maple"), (5.46, 3.7, .25, "roof"),
+        (6.73, 1.1, 2.3, "mist"), (7.92, 2, .16, "maple"),
+        (8.24, 1.7, .5, "window"), (8.56, 2, .14, "sunlit"),
+    ):
+        part(color, x, y, z, diameter, height, diameter, "cylinder")
+    for i in range(24):
+        theta = i * math.tau / 24
+        part("roof", x + 2.5 * math.sin(theta), 4.63, z + 2.5 * math.cos(theta), .065, 1, .085, ry=theta, bevel=0)
+    for i in range(7):
+        diameter = .47 - .058 * i
+        part("maple" if i % 2 == 0 else "mist", x, 8.88 + .5 * i, z, diameter, .51, diameter, "cylinder")
+
+
 def _skyport_below(sx, sz):
     # Keep the foreground below the slab. The skyline sits beyond the orbit, with lighter silhouettes behind it.
     for name, color, fill in (
@@ -1679,6 +1739,7 @@ def _skyport_below(sx, sz):
     street = _STREET_Y
     part("harbor", 0, street - 0.15, 0, 280, 0.3, 280, "cylinder")
     box("avenue", -sx, street, -sz, sx, -0.2, sz)
+    subprocess.run([blender, "--background", "--factory-startup", "-t", "2", "--python-exit-code", "1", "--python", str(out / "props" / "build_garden.py"), "--", str(root)], check=True)
     rng = random.Random(73)
     for sign in (-1, 1):
         for across, edge, half in ((True, sz, sx), (False, sx, sz)):
@@ -1718,28 +1779,22 @@ def _skyport_below(sx, sz):
                     block(face, x, depth, street, width, 6, top - street)
                     if not band:
                         block("tower", x - width * .16, depth - 3, street, width * .51, .08, top - street - .5)
-                        for y in range(int(top) - 2, -5, -3):
+                        block("pearl", x - width * .16, depth - 3.07, street, .09, .13, top - street - .5)
+                        block("roof", x + width * .32, depth - 3.05, street, .18, .15, top - street + .36)
+                        for y in range(int(top) - 1, -6, -2):
                             block("sunlit" if (i + y) % 7 == 0 else "haze", x - width * .16, depth - 3.06, y, width * .51, .1, .22)
+                        side = x + math.copysign(width / 2, -x)
+                        block("tower", side, depth - .82, street, .075, 2.8, top - street - .48)
+                        for strip in (-1, 1):
+                            block("haze", side, depth - .82 + strip * .48, street, .125, .09, top - street)
+                        block("pearl", x, depth, top, width + .2, 6.2, .16)
                         if i % 3 == 0:
                             block("roof", x, depth, top, width * .65, 4, 1.5)
                             block("mist", x, depth, top + 1.5, .16, .16, 2.6)
 
             # The waterfront beacon marks the terrace side. Keep the tripod clear of the camera orbit.
             if across and sign > 0:
-                tx, tz = 16, edge + 33
-                for leg in range(3):
-                    angle = leg * 2 * math.pi / 3
-                    for level in range(4):
-                        radius = 2.6 - .6 * level
-                        part("maple" if level % 2 else "mist", tx + radius * math.sin(angle), street + 2 + level * 4, tz + radius * math.cos(angle), .6, 4.14, .6, rx=-.15, ry=angle, bevel=0)
-                for y, diameter, height, color in (
-                    (-1.2, 4.6, .36, "maple"), (4, 5.4, .5, "mist"),
-                    (4.65, 5, .85, "window"), (5.2, 5.6, .3, "sunlit"),
-                    (5.55, 4, .42, "maple"), (7.25, 1.3, 3, "mist"),
-                    (9, 1.85, .65, "maple"), (10.6, .28, 2.6, "mist"),
-                    (12, .35, .4, "sunlit"),
-                ):
-                    part(color, tx, y, tz, diameter, height, diameter, "cylinder")
+                _beacon(16, edge + 33)
 
             # Stepped offices, planted terraces and round observation towers share a quieter palette at distance.
             for row in range(2):
@@ -1765,28 +1820,72 @@ def _skyport_below(sx, sz):
                             part("window", cx, roof - level, cz, radius * 1.01, .72, radius * 1.01, "cylinder")
                         part("roof", cx, roof + .45, cz, radius * .42, .22, radius * .42, "cylinder")
                         part("harbor", cx, roof + .58, cz, radius * .38, .06, radius * .38, "cylinder")
+                        for j in range(12):
+                            theta = j * math.tau / 12
+                            part("tower", cx + math.sin(theta) * radius * .46, roof + .36, cz + math.cos(theta) * radius * .46, .055, .48, .055, bevel=0)
+                            theta = (j + .5) * math.tau / 12
+                            part("mist", cx + math.sin(theta) * radius * .444, roof + .60, cz + math.cos(theta) * radius * .444, radius * .242, .055, .07, ry=theta, bevel=0)
+                        if not row:
+                            for j in range(16):
+                                angle = j * math.tau / 16
+                                ux, uz = math.sin(angle), math.cos(angle)
+                                part("roof", cx + ux * radius * .505, roof - 2, cz + uz * radius * .505, .082, 4, .12, ry=angle, bevel=0)
+                            for y in (-1.3, -2.76, .095):
+                                part("mist", cx, roof + y, cz, radius * 1.045, .095, radius * 1.045, "cylinder")
+                            for y, diameter, height, mat in ((.20, .94, .24, "window"), (.34, .96, .055, "mist"), (.39, .76, .06, "terrace")):
+                                part(mat, cx, roof + y, cz, radius * diameter, height, radius * diameter, "cylinder")
                         continue
                     block(face, x, depth, street, width, length, roof - street)
                     block("mist", x, depth, roof, width + 0.16, length + 0.16, 0.18)
                     for k in range(3):
                         block("tower" if row else "window", x, depth - length / 2, roof - 1.08 - k * 1.48, width - .36, .08, .89)
+                    front = depth - length / 2
+                    bays = 8 if not row else 5
+                    pitch = (width - .36) / bays
+                    for post in range(1, bays):
+                        block("mist" if post % 2 else "roof", x + (post - bays / 2) * pitch, front - .05, roof - 4.2, .065, .12, 4.2)
+                    for k in (-1, 1):
+                        block("roof", x, depth + k * (length / 2 - .06), roof + .18, width, .11, .24)
+                        block("roof", x + k * (width / 2 - .06), depth, roof + .18, .11, length, .24)
                     if not row:
-                        for post in (-1, 0, 1):
-                            block("roof", x + post * width * .25, depth - length / 2 - .05, roof - 4.2, .12, .12, 4.2)
-                        block("sunlit", x - width * .12, depth - length / 2 - .06, roof - 2.5, width * .2, .08, .75)
+                        for floor in range(3):
+                            sill = roof - 1.08 - floor * 1.48
+                            block("tower", x, front - .09, sill - .11, width + .08, .26, .11)
+                            block("roof", x, front - .07, sill + .64, width - .3, .065, .045)
+                            bay = (i * 3 + floor * 5) % bays
+                            block("sunlit" if floor == 1 else "harbor", x + (bay + .5 - bays / 2) * pitch, front - .05, sill, pitch - .07, .012, .89)
+                    # Wrap the glazing around the return visible from the centre of the office.
+                    side = x + math.copysign(width / 2, -x)
+                    block("window", side, depth, roof - 4.12, .065, length - .28, 3.94)
+                    for y in (-1.5, -2.98):
+                        block("roof", side, depth, roof + y, .18, length, .5)
+                    for n in (-1, 0, 1):
+                        block("mist", side, depth + n * length * .25, roof - 4.12, .15, .08, 4)
                     if style == 1:
                         block("terrace", x, depth, roof + 0.18, width - 0.5, length - 0.5, 0.12)
                         block("roof", x, depth, roof + 0.30, 0.65, length - 0.5, 0.04)
                         for k in (-1, 1):
+                            block("mist", x + k * .47, depth, roof + .30, .09, length - .5, .09)
+                        for n in range(-2, 3):
+                            block("tower", x + n * width * .23, front + .11, roof + .41, .054, .054, .4)
+                        block("tower", x, front + .11, roof + .81, width - .34, .065, .055)
+                        for k in (-1, 1):
                             for n in (-1, 1):
                                 px, pz = x + k * width * .25, depth + n * 1.24
-                                block("tower", px, pz, roof + .3, .18, .18, .6)
                                 cx, cz = (px, sign * (edge + pz)) if across else (sign * (edge + pz), px)
-                                crown = 1.35 + .22 * ((i + k + n) % 3)
-                                oval("maple" if n == k == 1 else "pineyard", cx, roof + 1.16, cz, crown, crown * .86, crown)
+                                tree = "cherry" if n == k == 1 else "zelkova"
+                                scale = .72 + .09 * ((i + k + n) % 3)
+                                objects.append(dict(id=f"grove{len(objects)}", model=tree + ".glb", x=cx, y=roof + .3, posZ=cz, rotY=(i + k + n) % math.tau, scaleX=scale, scaleY=scale, scaleZ=scale))
                     elif style == 2:
                         block(face, x - 0.4, depth, roof + 0.18, width * 0.72, length * 0.68, 1.4)
                         block("mist", x - 0.4, depth, roof + 1.58, width * 0.74, length * 0.7, 0.12)
+                        block("window", x - .4, depth - length * .34, roof + .52, width * .66, .07, .84)
+                        for k in (-1, 0, 1):
+                            block("mist", x - .4 + k * width * .17, depth - length * .34 - .05, roof + .5, .085, .1, .9)
+                        if not row:
+                            for k in (-1, 1):
+                                block("tower", x - .4 + k * .82, depth, roof + 1.7, 1.36, 1.38, .24)
+                                block("roof", x - .4 + k * .82, depth, roof + 1.94, 1.16, 1.18, .1)
                     else:
                         for k in (-1, 0, 1):
                             block("window", x + k * 1.25, depth, roof + .18, 1, length * .65, .23)
@@ -1888,7 +1987,10 @@ def _office_floor():
     ring_z = min(abs(r["center"][1]) - r["half"][1] for r in north)
     row_x = max(abs(r["center"][0]) + r["half"][0] for r in LAYOUT["rooms"])
     box("tile", -sx, -0.2, -sz, sx, 0, sz)
+    start = len(objects)
     _skyport_below(sx, sz)
+    for node in objects[start:]:
+        node["id"] = "scenery_" + node["id"]
     _terrace()
     # Centre each stone walkway on the navigation grid.
     inset = _PERIMETER / 2
