@@ -102,6 +102,92 @@ func TestOfficeZoomAndTilt(t *testing.T) {
 	}
 }
 
+func TestTerraceClick(t *testing.T) {
+	w := officeWorld("lobby")
+	w.orbit = math.Pi
+	w.snapCamera()
+	f := Floor{Office: true, Room: "lobby"}
+	point, _, ok := w.camera(1.5).WorldToScreen(terraceCenter(layout.Terrace.Min[1]).Add(vec{Y: 1.4}), 900, 600)
+	if !ok {
+		t.Fatal("door outside view")
+	}
+	w.tap(point.X, point.Y, 900, 600, f)
+	if !onTerrace(w.target) {
+		t.Fatalf("door tap selected %v", w.target)
+	}
+	walk := func() {
+		for range 600 {
+			if !w.officeWalk(1.0 / 60) {
+				break
+			}
+			if blocked(w.player) {
+				t.Fatalf("walk crossed a wall at %v", w.player)
+			}
+		}
+		if w.target.Sub(w.player).Len() > .02 {
+			t.Fatal("walk stopped short", w.player)
+		}
+	}
+	walk()
+	if !onTerrace(w.player) {
+		t.Fatal("door click stopped inside", w.player)
+	}
+	w.clickFloor(terraceCenter(layout.Terrace.Min[1] + 2).Add(vec{X: 2}))
+	walk()
+	lobby, _ := layoutRoom("lobby")
+	w.clickFloor(lobby.at(lobby.Inside))
+	walk()
+	if roomAt(w.player) != "lobby" {
+		t.Fatal("did not return through reception", w.player)
+	}
+}
+
+func TestTerraceAccess(t *testing.T) {
+	lobby, _ := layoutRoom("lobby")
+	entrance := lobby.at(lobby.Doorway)
+	outside := entrance.Add(vec{Z: 2.6})
+	if blocked(outside) || !legClear(entrance, outside) {
+		t.Fatal("front door does not lead onto the terrace")
+	}
+	side := outside.Add(vec{X: 2})
+	if blocked(side) || !blocked(vec{X: side.X, Z: layout.Bounds.Max[1] + .2}) {
+		t.Fatal("side window must stay closed")
+	}
+	if got := slide(side, vec{Z: -2.6}); got.Z <= layout.Bounds.Max[1] {
+		t.Fatal("walked through the window", got)
+	}
+	for _, d := range []vec{{X: 12}, {X: -12}, {Z: 12}} {
+		p := slide(outside, d)
+		if blocked(p) || p.Sub(outside).Len() > 4 || !blocked(p.Add(d.Scale(.01))) {
+			t.Fatalf("rail failed at %v", p)
+		}
+	}
+	w := officeWorld("lobby")
+	w.player = entrance
+	w.keys.Press("s")
+	for range 120 {
+		w.step(1.0/60, Floor{Office: true, Room: "lobby"}, func(int) {})
+	}
+	w.keys.Release("s")
+	if w.player.Z <= outside.Z || blocked(w.player) {
+		t.Fatal("keyboard did not reach the rail", w.player)
+	}
+	w.player = side
+	w.visit("engineering")
+	for i := 0; i < 1200 && w.travel; i++ {
+		w.officeWalk(1.0 / 60)
+		if blocked(w.player) {
+			t.Fatal("route crossed glass or furniture", w.player)
+		}
+		if w.player.Sub(w.target).Len() < .01 {
+			break
+		}
+	}
+	if roomAt(w.player) != "engineering" {
+		t.Fatal("could not return to office", w.player)
+	}
+}
+
 func TestOfficeCollision(t *testing.T) {
 	r, _ := layoutRoom("product")
 	// Pushing diagonally into the back wall slides along it.

@@ -740,6 +740,23 @@ var overviewReach = func() float32 {
 	return far
 }()
 
+func TestTerraceDoorSlides(t *testing.T) {
+	w := &world{built: buildStudio(t), office: true, room: "lobby"}
+	s := w.officeNodes()
+	for _, leaf := range s.terraceLeaves {
+		if leaf == nil {
+			t.Fatal("missing terrace door geometry")
+		}
+	}
+	for _, d := range []float32{-3, -1.2, 0, 1.2, 3} {
+		s.slideTerraceDoor(terraceCenter(layout.Terrace.Min[1] + d))
+		a, b := s.terraceLeaves[0].Local.Pos.X, s.terraceLeaves[1].Local.Pos.X
+		if a != -b || d == 0 && b < 1.19 || absf(d) == 3 && b != 0 || absf(d) == 1.2 && (b <= 0 || b >= 1.2) {
+			t.Errorf("at %.2f door offsets %.2f %.2f", d, a, b)
+		}
+	}
+}
+
 func TestAtriumFurnishings(t *testing.T) {
 	w := &world{built: buildStudio(t), office: true, room: "lobby"}
 	scene := w.officeNodes()

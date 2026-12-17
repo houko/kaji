@@ -641,8 +641,15 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 		w.pending = -1
 		w.travel = false
 		if w.office {
-			// A click walks straight there and stops at the first wall, like the keys.
-			w.planner().route = nil
+			// Only the upright facade has a door to tap. A cutaway must not steal clicks on the lobby floor.
+			if ray.Dir.Z > .001 && w.player.Z <= layout.Bounds.Max[1] && !onTerrace(w.target) {
+				t := (layout.Terrace.Min[1] - ray.Origin.Z) / ray.Dir.Z
+				hit := ray.At(t)
+				if t > 0 && hit.Y >= 0 && hit.Y <= 2.35 && absf(hit.X-terraceCenter(0).X) <= terraceHalfWidth() {
+					w.target = terraceCenter(layout.Terrace.Min[1] + 1.6)
+				}
+			}
+			w.clickFloor(w.target)
 		}
 	}
 }

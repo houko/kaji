@@ -276,9 +276,12 @@ def _layout():
         west = max(k for k in range(len(row)) if nodes[row[k]][0] < x)
         edges.append([row[west], n])
         edges.append([n, row[west + 1]])
+    foyer = next(r for r in rooms if r["id"] == "lobby")
+    center = foyer["center"][0] + foyer["doorway"][0]
     return _round(
         {
             "version": 1,
+            "terrace": _rect(center - 3.4, 12.6, center + 3.4, 16.5),
             "bounds": {"min": [-18.8, -12.3], "max": [18.8, 12.3]},
             "props": [dict(_rect(*p["rect"]), kind=p["kind"], yaw=p["yaw"]) for p in _corridor_props()],
             "core": _rect(*_CORE),
@@ -1670,6 +1673,29 @@ def _skyport_below(sx, sz):
                             block("tower", x + k * 1.25, depth, roof + 0.18, 1, length * 0.65, 0.23)
 
 
+def _terrace():
+    # Cantilever the deck above the skyrail, with a continuous glass guard and capped posts on all exposed edges.
+    x0, z0 = LAYOUT["terrace"]["min"]
+    x1, z1 = LAYOUT["terrace"]["max"]
+    box("steel", x0, -0.38, z0, x1, -0.06, z1)
+    box("brass", x0, -0.14, z0, x1, -0.08, z1 + 0.012)
+    for i in range(18):
+        z = z0 + i * (z1 - z0) / 18
+        box("vellum" if i % 3 else "stone", x0, -0.06, z, x1, 0, z + (z1 - z0) / 18 - 0.008)
+    for x in (x0 + 0.05, x1 - 0.05):
+        box("curtain", x - 0.016, 0.08, z0, x + 0.016, 1.12, z1 - 0.05)
+        for low, high, finish in ((0, 0.12, "steel"), (1.12, 1.20, "brass")):
+            box(finish, x - 0.05, low, z0, x + 0.05, high, z1)
+        for z in (z0 + 0.05, (z0 + z1) / 2, z1 - 0.05):
+            part("steel", x, 0.56, z, 0.10, 1.12, 0.10)
+            part("lamp", x, 1.23, z, 0.11, 0.06, 0.11)
+    box("curtain", x0 + 0.05, 0.08, z1 - 0.066, x1 - 0.05, 1.12, z1 - 0.034)
+    box("steel", x0, 0, z1 - 0.1, x1, 0.12, z1)
+    box("brass", x0, 1.12, z1 - 0.1, x1, 1.20, z1)
+    for i in range(1, 4):
+        part("steel", x0 + (x1 - x0) * i / 4, 0.56, z1 - 0.05, 0.07, 1.12, 0.08)
+
+
 def _office_floor():
     # The shell follows the layout: the slab reaches 0.3 m past the walkable bounds, and the walls, columns and window band stand on its edge.
     bx1, bz1 = LAYOUT["bounds"]["max"]
@@ -1683,6 +1709,7 @@ def _office_floor():
     row_x = max(abs(r["center"][0]) + r["half"][0] for r in LAYOUT["rooms"])
     box("tile", -sx, -0.2, -sz, sx, 0, sz)
     _skyport_below(sx, sz)
+    _terrace()
     # Stone perimeter walkway, 1.5 m wide.
     for s in (-1, 1):
         box("stone", -sx, 0, s * zs[-1] - 0.75, sx, 0.008, s * zs[-1] + 0.75)
@@ -1731,12 +1758,17 @@ def _office_floor():
                     panel("steel", x - 0.035, x + 0.035, 0.25, 2.50, 0.015, 0.15)
             if side == "s":
                 mid = (g0 + g1) / 2
-                panel("curtain", g0, g1, 0, 2.50, 0.035, 0.115)
-                panel("brass", g0, g1, 2.30, 2.39)
-                for x in (g0, mid, g1):
+                panel("steel", g0, g1, 2.30, 2.50, -0.08, 0.18)
+                panel("lamp", g0, g1, 2.31, 2.35, 0.18, 0.19)
+                for x in (g0, g1):
                     panel("steel", x - 0.04, x + 0.04, 0, 2.30)
-                for x in (mid - 0.15, mid + 0.15):
-                    panel("brass", x - 0.025, x + 0.025, 0.84, 1.36, 0.115, 0.19)
+                # Both leaves slide outside the fixed glass, in the same cutaway group as their header.
+                for sign, name in ((-1, "terraceLeft"), (1, "terraceRight")):
+                    with furnishing(name):
+                        panel("curtain", mid, mid + sign * (g1 - mid), 0.02, 2.30, -0.06, -0.03)
+                        panel("steel", mid, mid + sign * 0.04, 0.02, 2.30, -0.08, -0.01)
+                        grip = mid + sign * 0.15
+                        panel("brass", grip - 0.025, grip + 0.025, 0.84, 1.36, -0.09, 0.01)
     box("brass", g0, 0, sz - 0.14, g1, 0.02, sz - 0.01)
     _corridor_props_model()
 

@@ -36,9 +36,10 @@ type officeScene struct {
 	// strips are each desk's status strips by room and seat; the active typist's pulses (typingStrip).
 	strips map[string]*[4][]roomPaint
 	// walls are the office's cutaway walls and what hangs on them; cutAt is w.elapsed when they last moved and cutReady whether they have been placed once.
-	walls    []cutWall
-	cutAt    float32
-	cutReady bool
+	terraceLeaves [2]*scene3d.Node
+	walls         []cutWall
+	cutAt         float32
+	cutReady      bool
 	// ambient is the scene's own ambient intensity, which campus mode keeps.
 	ambient        float32
 	wood           []roomPaint
@@ -183,6 +184,7 @@ func (w *world) officeNodes() *officeScene {
 	}
 	s.walls = cutWalls(w.built)
 	floor := nodes["office_floor"]
+	s.terraceLeaves = [2]*scene3d.Node{floor.FindByName("terraceLeft"), floor.FindByName("terraceRight")}
 	for i, id := range []string{"atriumCafe", "atriumLibrary", "atriumGallery"} {
 		s.furniture[i] = floor.FindByName(id)
 	}
@@ -366,7 +368,8 @@ func (w *world) sceneMode(f Floor) {
 		}
 	}
 	s.pulseStrips(officeCrews(f), w.elapsed)
-	s.cutaway(w.orbit, w.elapsed)
+	s.slideTerraceDoor(w.player)
+	s.cutaway(w.orbit, w.elapsed, w.player.Z)
 }
 
 const (
@@ -427,8 +430,19 @@ func facadeCut(normal [2]float32, orbit float32) float32 {
 	return max(0, min(1, (facing-.08)/.44))
 }
 
+// Open ahead of the threshold from either side, holding both leaves clear while crossing.
+func (s *officeScene) slideTerraceDoor(player vec) {
+	center := terraceCenter(layout.Terrace.Min[1])
+	half := terraceHalfWidth()
+	distance := max(absf(player.X-center.X)-half, absf(player.Z-center.Z))
+	travel := half * smooth(max(0, min(1, (1.85-distance)/1.30)))
+	for i, node := range s.terraceLeaves {
+		node.SetPosition(vec{X: float32(2*i-1) * travel})
+	}
+}
+
 // cutaway lowers the walls that face the camera to a wainscot and raises the others, easing over cutEase; the first call places them at once. Decor goes down with its wall and hides once halfway, so nothing hangs in the air over a low wall. A lowered wall's shadow shrinks with it, since the shadow pass draws the same scaled node.
-func (s *officeScene) cutaway(orbit, now float32) {
+func (s *officeScene) cutaway(orbit, now, playerZ float32) {
 	step := float32(1)
 	if s.cutReady {
 		step = max(0, now-s.cutAt) / cutEase
@@ -439,6 +453,9 @@ func (s *officeScene) cutaway(orbit, now float32) {
 		want := float32(0)
 		if c.facade {
 			want = facadeCut(c.normal, orbit)
+			if c.normal == sideNormal["s"] {
+				want = max(want, min(1, (playerZ-layout.Bounds.Max[1])/.6))
+			}
 		} else if wallCut(c.normal, orbit) {
 			want = 1
 		}

@@ -103,7 +103,12 @@ func (p *officePlan) aim(w *world) vec {
 	if w.zoomStep() == len(zoomDistances)-1 {
 		return back.Scale(.9).Add(vec{Y: .9})
 	}
-	return inFrame(w.player.Add(back.Scale(-1.2)).Add(vec{Y: .9}), back, w.zoomDistance(), p.pitch)
+	focus := w.player.Add(back.Scale(-1.2)).Add(vec{Y: .9})
+	offset := max(0, w.player.Z-layout.Bounds.Max[1])
+	focus.Z -= offset
+	focus = inFrame(focus, back, w.zoomDistance(), p.pitch)
+	focus.Z += offset
+	return focus
 }
 
 // viewNear is how far in front of the focus, as a share of the camera distance, the bottom edge of the screen meets the floor at this pitch.
@@ -283,10 +288,30 @@ func (b rect) hits(x, z, rad float32) bool {
 	return dx*dx+dz*dz < rad*rad
 }
 
+// The opening is aligned with reception. Allow enough space on both sides for the player and the door jambs.
+var terraceDoor = func() rect {
+	lobby, _ := layoutRoom("lobby")
+	return rect{Min: [2]float32{lobby.Center[0] + lobby.Door[0] + playerRadius + .04, layout.Bounds.Max[1]}, Max: [2]float32{lobby.Center[0] + lobby.Door[1] - playerRadius - .04, layout.Terrace.Min[1] + playerRadius + .09}}
+}()
+
+func terraceHalfWidth() float32 {
+	return (terraceDoor.Max[0]-terraceDoor.Min[0])/2 + playerRadius + .04
+}
+
+func terraceCenter(z float32) vec {
+	return vec{X: (terraceDoor.Min[0] + terraceDoor.Max[0]) / 2, Z: z}
+}
+
+func onTerrace(p vec) bool {
+	const guard = playerRadius + .1
+	t := layout.Terrace
+	return p.Z >= terraceDoor.Max[1] && p.Z <= t.Max[1]-guard && p.X >= t.Min[0]+guard && p.X <= t.Max[0]-guard
+}
+
 // blocked reports whether the player cannot stand at p: outside the floor or against furniture or a wall.
 func blocked(p vec) bool {
 	if !layout.Bounds.contains(p.X, p.Z) {
-		return true
+		return !terraceDoor.contains(p.X, p.Z) && !onTerrace(p)
 	}
 	for _, b := range officeObstacles {
 		if b.hits(p.X, p.Z, playerRadius) {
@@ -307,6 +332,14 @@ func slide(from, d vec) vec {
 }
 
 func sweep(from, d vec) vec {
+	// A long step can have two valid endpoints on opposite sides of fixed glazing.
+	if d.Z != 0 && (from.X < terraceDoor.Min[0] || from.X > terraceDoor.Max[0]) {
+		if from.Z <= terraceDoor.Min[1] {
+			d.Z = min(d.Z, terraceDoor.Min[1]-from.Z)
+		} else {
+			d.Z = max(d.Z, terraceDoor.Max[1]-from.Z)
+		}
+	}
 	if d.X == 0 && d.Z == 0 || !blocked(from.Add(d)) {
 		return from.Add(d)
 	}
@@ -453,7 +486,14 @@ func (w *world) routeTo(r *roomLayout, goal vec) {
 	}
 	var route []vec
 	at, node := w.player, -1
-	if inRoom {
+	if at.Z > layout.Bounds.Max[1] {
+		node = layout.Graph.Doors["lobby"]
+		at = layout.Graph.node(node)
+		if onTerrace(w.player) {
+			route = append(route, terraceCenter(terraceDoor.Max[1]+.16))
+		}
+		route = append(route, at)
+	} else if inRoom {
 		door := from.at(from.Doorway)
 		route = append(route, roomRoute(from, at, door)...)
 		at, node = door, layout.Graph.Doors[from.ID]
@@ -482,6 +522,32 @@ func (w *world) routeTo(r *roomLayout, goal vec) {
 	route = append(route, roomRoute(r, at, goal)...)
 	p.route = route
 	w.target = goal
+}
+
+// Direct floor clicks normally stop at walls. Only a change of side warrants routing through reception.
+func (w *world) clickFloor(goal vec) {
+	p := w.planner()
+	p.route = nil
+	w.target = goal
+	entry := layout.Graph.node(layout.Graph.Doors["lobby"])
+	landing := terraceCenter(terraceDoor.Max[1] + .16)
+	if onTerrace(goal) && !onTerrace(w.player) {
+		if w.player.Z <= layout.Bounds.Max[1] {
+			lobby, _ := layoutRoom("lobby")
+			w.routeTo(lobby, entry)
+		}
+		p.route = append(p.route, landing)
+		w.target = goal
+	} else if w.player.Z > layout.Bounds.Max[1] && layout.Bounds.contains(goal.X, goal.Z) {
+		if room, ok := within(goal); ok && !blocked(goal) {
+			w.routeTo(room, goal)
+			return
+		}
+		if onTerrace(w.player) {
+			p.route = append(p.route, landing)
+		}
+		p.route = append(p.route, entry)
+	}
 }
 
 // officeWalk moves the player one frame along the route or toward the target, sliding along what is in the way. It reports whether the player is still walking.
