@@ -132,7 +132,7 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 		station := strings.HasPrefix(d.Node.Name, "detail_")
 		if station {
 			r, found := storey(f.Upper).room(id)
-			if !found || (!island(*r) && id != "lobby") || d.Node.Name != "detail_"+id {
+			if !found || (!r.upper && !island(*r) && id != "lobby") || d.Node.Name != "detail_"+id {
 				continue
 			}
 		}
@@ -146,6 +146,13 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 		}
 		local := math3d.Ray{Origin: mat.TransformPoint(ray.Origin), Dir: mat.TransformDir(ray.Dir)}
 		for _, p := range d.Parts {
+			review := station && p.Material.BaseColorTexture != nil && p.Material.BaseColorTexture.Name == "studio-review"
+			if station && !review && f.Upper {
+				r, _ := research.room(id)
+				if !island(*r) {
+					continue
+				}
+			}
 			mesh := p.Mesh
 			if _, _, ok := local.IntersectAABB(mesh.Bounds()); !ok {
 				continue
@@ -162,8 +169,16 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 						continue
 					}
 					kind = "monitor"
+					if review {
+						continue
+					}
 					switch id {
-					case "lobby", "engineering":
+					case "engineering":
+						kind = "board"
+						if p.Material.BaseColorTexture != nil && p.Material.BaseColorTexture.Name == "studio-play" {
+							kind = "playtest"
+						}
+					case "lobby":
 						kind = "board"
 						if id == "lobby" && f.Upper && local.At(t).Z > -.1 {
 							kind = "figure"

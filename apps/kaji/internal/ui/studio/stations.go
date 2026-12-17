@@ -142,7 +142,22 @@ func (b *fittings) stations(r roomLayout) []stationPanel {
 	const scarlet = 0xf86256
 	// Continuous inlay marks the production wings, with color by discipline.
 	if r.upper {
-		b.box(0x344456, 0, .016, 0, 2*r.Half[0]-.25, .002, 4.64)
+		floor := 0x344456
+		switch r.ID {
+		case "design", "marketing":
+			floor = 0x73555b
+		case "product":
+			floor = 0x516575
+		case "data", "security", "support", "ops":
+			floor = 0x245353
+		}
+		b.box(floor, 0, .016, 0, 2*r.Half[0]-.25, .002, 4.64)
+		if r.Kind == "desk" || r.ID == "meeting" {
+			x := -r.Half[0] + 1.18
+			panel("review", x, 2.64, -2.04, 1.66, .93)
+			b.box(graphite, x, 2.37, -2.26, .16, .58, .24)
+			b.box(departmentColor[r.ID], x, 2.129, -2.04, 1.7, .027, .02)
+		}
 		for _, s := range []float32{-1, 1} {
 			b.box(departmentColor[r.ID], s*(r.Half[0]-.23), .02, 0, .075, .005, 4.52)
 		}
@@ -177,7 +192,7 @@ func (b *fittings) stations(r roomLayout) []stationPanel {
 			}
 			b.origin, b.yaw = vec{}, 0
 		}
-		return nil
+		return panels
 	}
 	table := func(w, d float32) {
 		for _, side := range []float32{-1, 1} {

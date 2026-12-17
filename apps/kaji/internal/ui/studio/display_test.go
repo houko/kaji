@@ -95,3 +95,39 @@ func TestIndependentMonitorPrograms(t *testing.T) {
 		t.Fatal("turntable missing from animation desks")
 	}
 }
+
+func TestProductionWallScope(t *testing.T) {
+	a := Crew{Room: "engineering", Job: "same", Report: ScreenReport{Number: 15, Tasks: 3, Integrated: 1, Running: 1, Blocked: 1, Source: "terminal", Output: TerminalExcerpt("private"), Check: "FAILED", Revision: "1234"}}
+	b := a
+	b.Room = "meeting"
+	a.Workload = Workload{Tasks: 3, Integrated: 1, Running: 1, Blocked: 1}
+	c := Crew{Room: "design", Job: "other", Workload: Workload{Tasks: 2, Integrated: 2}, Report: ScreenReport{Tasks: 2, Integrated: 2}}
+	f := Floor{Upper: true, Crews: &[12]Crew{a, b, c}, Accepted: [4]bool{true, false, true, false}}
+	got, approved := f.productionTotals()
+	if got != (ScreenReport{Tasks: 5, Integrated: 3, Running: 1, Blocked: 1}) || approved != "2 / 4" {
+		t.Fatalf("unexpected production figures %+v %s", got, approved)
+	}
+	f.Crews = nil
+	if cleared, _ := f.productionTotals(); cleared != (ScreenReport{}) {
+		t.Fatal("retained previous workspace")
+	}
+	w := officeWorld("lobby")
+	w.upper = true
+	w.built = buildStudio(t)
+	if err := fitStorey(w.built, &research); err != nil {
+		t.Fatal(err)
+	}
+	s := w.officeNodes()
+	s.separateDisplays(w.built)
+	if s.feeds["@production"] == nil || s.feeds["lobby"] == nil {
+		t.Fatal("the production and build panels must have independent reports")
+	}
+	for _, room := range research.Rooms {
+		if room.ID == "lobby" || room.ID == "lounge" {
+			continue
+		}
+		if s.feeds["@"+room.ID] == nil || productionAreas[room.ID] == "" {
+			t.Fatalf("missing room report for %s", room.ID)
+		}
+	}
+}

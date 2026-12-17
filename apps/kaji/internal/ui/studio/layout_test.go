@@ -235,3 +235,67 @@ func TestResearchAtrium(t *testing.T) {
 		t.Fatal("upstairs reception seat")
 	}
 }
+
+func TestStudioProductionPlan(t *testing.T) {
+	lab, _ := research.room("data")
+	for _, id := range []string{"security", "support", "ops"} {
+		r, _ := research.room(id)
+		if r.frame().origin.Sub(lab.frame().origin).Len() > 12 {
+			t.Errorf("remote lab partner %s", id)
+		}
+	}
+	r, _ := research.room("meeting")
+	goal := r.world(vec{X: 3.12, Z: -.78})
+	route := research.roomRoute(r, r.at(r.Inside), goal)
+	if len(route) == 0 || route[len(route)-1].Sub(goal).Len() > .05 || !research.blocked(r.world(vec{X: 2.54, Z: -1})) {
+		t.Fatal("booth entrance or side wall")
+	}
+	for _, up := range []bool{false, true} {
+		w := officeWorld("meeting")
+		w.upper, w.built = up, buildStudio(t)
+		if err := fitStorey(w.built, storey(up)); err != nil {
+			t.Fatal(err)
+		}
+		f := Floor{Office: true, Room: "meeting", Upper: up}
+		w.sceneMode(f)
+		s := w.officeNodes()
+		want := 0
+		for _, room := range storey(up).Rooms {
+			if room.Stations < 0 || room.Stations > 4 || room.Stations == 0 && !(up && room.ID == "lobby") {
+				t.Fatal(room.ID)
+			}
+			if room.Stations > 0 {
+				want += 4 - room.Stations
+			}
+		}
+		if len(s.reserve) != want {
+			t.Fatalf("upper=%v: found %d spare chairs, want %d", up, len(s.reserve), want)
+		}
+		for _, seat := range s.reserve {
+			r, _ := storey(up).room(seat.room)
+			if seat.node.Visible || w.useChair(r.ID, r.at(r.Seats[seat.slot].Pos), f) {
+				t.Fatalf("inactive seat selectable in %s", r.ID)
+			}
+			active := f
+			active.Room = r.ID
+			active.Names[seat.slot] = "Alex"
+			w.sceneMode(active)
+			if !seat.node.Visible {
+				t.Fatalf("missing assigned chair in %s", r.ID)
+			}
+			w.sceneMode(f)
+		}
+		if up {
+			w.player = goal
+			w.sceneMode(f)
+			if s.booth[0] == nil || s.booth[0].Local.Pos.X < .9 {
+				t.Fatal("booth door blocked")
+			}
+			w.player = r.world(vec{})
+			w.sceneMode(f)
+			if s.booth[0].Local.Pos.X != 0 {
+				t.Fatal("booth door left open")
+			}
+		}
+	}
+}

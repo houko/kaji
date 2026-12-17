@@ -463,7 +463,10 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 			copy[0].Phase = ""
 			base = &copy
 		}
-		return officeStaffFloor(base, staffHere(), items(), scoped())
+		staff, list := staffHere(), scoped()
+		floor := *officeStaffFloor(base, staff, items(), list)
+		assignWorkloads(&floor, staff, list)
+		return &floor
 	}, func(a, b *[12]studio.Crew) bool { return *a == *b })
 	crewOf := func(i int) studio.Crew { return present.Get()[i] }
 	linking := core.NewSignal(cx, false)
@@ -2272,38 +2275,44 @@ func applyScreenActivity(report *studio.ScreenReport, it protocol.BotItem, rows 
 	}
 }
 
+func assignmentReport(it protocol.BotItem) studio.ScreenReport {
+	m := it.Studio
+	report := studio.ScreenReport{Number: it.Number, Tasks: len(m.Tasks)}
+	for _, task := range m.Tasks {
+		switch task.Status {
+		case "integrated":
+			report.Integrated++
+		case "blocked":
+			report.Blocked++
+		case "running":
+			report.Running++
+		}
+	}
+	if e := m.Evidence; e != nil {
+		report.Revision = e.Tree[:min(8, len(e.Tree))]
+		report.Files, report.Added, report.Removed = e.Diff.Files, e.Diff.Additions, e.Diff.Deletions
+		report.Check = "UNCHECKED"
+		if e.ExitCode != nil {
+			report.Check = fmt.Sprintf("EXIT %d", *e.ExitCode)
+		}
+		if e.Passed() {
+			report.Check = "PASS"
+		} else if e.Failure != "" {
+			report.Check = "FAILED"
+		}
+		report.Source = "CHECK OUTPUT"
+		report.Output = studio.TerminalExcerpt(strings.TrimSpace(e.Failure + "\n" + e.Output))
+	}
+	return report
+}
+
 func seatCrew(c *studio.Crew, it protocol.BotItem) {
 	m := it.Studio
 	if m == nil {
 		return
 	}
 	c.Job = it.ID
-	c.Report = studio.ScreenReport{Number: it.Number, Tasks: len(m.Tasks)}
-	for _, task := range m.Tasks {
-		switch task.Status {
-		case "integrated":
-			c.Report.Integrated++
-		case "blocked":
-			c.Report.Blocked++
-		case "running":
-			c.Report.Running++
-		}
-	}
-	if e := m.Evidence; e != nil {
-		c.Report.Revision = e.Tree[:min(8, len(e.Tree))]
-		c.Report.Files, c.Report.Added, c.Report.Removed = e.Diff.Files, e.Diff.Additions, e.Diff.Deletions
-		c.Report.Check = "UNCHECKED"
-		if e.ExitCode != nil {
-			c.Report.Check = fmt.Sprintf("EXIT %d", *e.ExitCode)
-		}
-		if e.Passed() {
-			c.Report.Check = "PASS"
-		} else if e.Failure != "" {
-			c.Report.Check = "FAILED"
-		}
-		c.Report.Source = "CHECK OUTPUT"
-		c.Report.Output = studio.TerminalExcerpt(strings.TrimSpace(e.Failure + "\n" + e.Output))
-	}
+	c.Report = assignmentReport(it)
 	c.Names[0], c.Keys[0] = m.Lead, it.BotID
 	c.Looks[0] = protocol.DefaultStudioLeadLook(m.Room, m.Lead) + 1
 	c.Employees[0] = it.BotID
@@ -2589,6 +2598,7 @@ func officeStaffFloor(base *[12]studio.Crew, staff []protocol.StudioEmployee, al
 			c.Phase = "idle"
 		}
 		if job.Studio != nil {
+			oldJob := c.Job
 			for _, task := range job.Studio.Tasks {
 				if task.EmployeeID == p.ID && task.Status == "running" && task.AgentID != "" {
 					c.Keys[n], c.Active, c.Phase, c.Job = task.AgentID, n, job.Studio.Phase, job.ID
@@ -2602,9 +2612,47 @@ func officeStaffFloor(base *[12]studio.Crew, staff []protocol.StudioEmployee, al
 					}
 				}
 			}
+			if c.Job != oldJob {
+				c.Report = assignmentReport(job)
+			}
 		}
 	}
 	return &out
+}
+
+// Count each queued task once, even when its lead and executor appear at different desks.
+func assignWorkloads(floor *[12]studio.Crew, staff []protocol.StudioEmployee, scoped []protocol.BotItem) {
+	byRoom := map[string]*studio.Crew{}
+	for i := range floor {
+		floor[i].Workload = studio.Workload{}
+		byRoom[floor[i].Room] = &floor[i]
+	}
+	home := map[string]string{}
+	for _, p := range staff {
+		if p.ID != "" {
+			home[p.ID] = p.Room
+		}
+	}
+	for _, it := range officeQueue(scoped) {
+		for _, task := range it.Studio.Tasks {
+			c := byRoom[home[task.EmployeeID]]
+			if c == nil || c.Room == "" {
+				c = byRoom[it.Studio.Room]
+			}
+			if c == nil {
+				continue
+			}
+			c.Workload.Tasks++
+			switch task.Status {
+			case "integrated":
+				c.Workload.Integrated++
+			case "running":
+				c.Workload.Running++
+			case "blocked":
+				c.Workload.Blocked++
+			}
+		}
+	}
 }
 
 func officeMilestones(items []protocol.BotItem, ws string) []bool {

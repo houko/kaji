@@ -209,7 +209,7 @@ func (w *world) officeNodes() *officeScene {
 		if !ok {
 			continue
 		}
-		r, found := storey(w.upper).room(room)
+		r, found := storey(s.booth[0] != nil).room(room)
 		if !found || r.Stations >= len(r.Seats) || !island(*r) || n.FindByName("chair") == nil {
 			continue
 		}
@@ -279,7 +279,7 @@ func (w *world) officeNodes() *officeScene {
 		}
 	})
 	s.strips = map[string]*[4][]roomPaint{}
-	for id, seats := range statusStrips(w.built) {
+	for id, seats := range statusStrips(w.built, storey(s.booth[0] != nil)) {
 		s.strips[id] = &[4][]roomPaint{}
 		for n, ms := range seats {
 			for _, m := range ms {
@@ -820,11 +820,11 @@ func officeParts(scene *scenemodel.Built, visit func(d *scenemodel.Drawable, par
 const stripTop = .9
 
 // statusStrips groups the screen-coloured activity lights by room and seat.
-func statusStrips(scene *scenemodel.Built) map[string]*[4][]*scenemodel.Material {
+func statusStrips(scene *scenemodel.Built, floor *officeLayout) map[string]*[4][]*scenemodel.Material {
 	strips := map[string]*[4][]*scenemodel.Material{}
 	officeParts(scene, func(d *scenemodel.Drawable, part int, material string) {
 		id, ok := officeRoom(d.Object)
-		r, found := layoutRoom(id)
+		r, found := floor.room(id)
 		if !ok || !found || r.Kind != "desk" || material != "screen" {
 			return
 		}

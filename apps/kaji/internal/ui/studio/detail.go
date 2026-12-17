@@ -145,13 +145,18 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout) error {
 	floor := scene.Objects["office_floor"]
 	b.atrium()
 	if layout == &research {
+		// The creative wing uses warm timber between the art and animation bays.
+		b.box(0xab8563, -16.75, .012, 10.2, 4.01, .006, 4.78)
+		for i := range 15 {
+			b.box(0x785844, -18.506+float32(i)*.25, .016, 10.2, .008, .002, 4.76)
+		}
 		// A continuous service lane joins the two test entrances without blocking the lifts.
-		for _, x := range []float32{15.84, 16.16} {
+		for _, x := range []float32{15.34, 15.66} {
 			b.box(teal, x, .017, 0, .06, .003, 10.2)
 		}
 		for _, z := range []float32{-5.1, 5.1} {
 			b.box(teal, 18.2, .017, z, 11.4, .003, .08)
-			for _, x := range []float32{12.5, 16, 23.9} {
+			for _, x := range []float32{12.5, 15.5, 23.9} {
 				b.cylinder(ice, x, .021, z, .33, .004)
 			}
 		}
@@ -175,6 +180,15 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout) error {
 		return err
 	}
 	b.canopy(layout)
+	if layout == &research {
+		room, _ := layout.room("meeting")
+		b.origin = room.frame().origin
+		b.box(0x29384a, 3.38, 2.81, -.97, 1.82, .09, 2.73)
+		for i := range 5 {
+			b.trim(0x434d60, 3.38, 2.735, -1.82+.42*float32(i), 1.48, .08, .36)
+		}
+		b.origin = vec{}
+	}
 	if err := flush(scene.Objects["office_ceiling"], "office_ceiling", "canopy"); err != nil {
 		return err
 	}

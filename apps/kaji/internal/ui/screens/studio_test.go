@@ -408,8 +408,16 @@ func TestOfficeParallelPermission(t *testing.T) {
 		t.Fatal("approval lost or source item changed")
 	}
 	floor := officeStaffFloor(studioCrews(flagged, nil, "", roomTitle), staff, items, flagged)
+	assignWorkloads(floor, staff, flagged)
 	c := crewByRoom(t, floor, "engineering")
-	if c.Keys[2] != "task" || c.Job != it.ID {
+	if c.Workload.Running != 1 || c.Workload.Tasks != 1 || crewByRoom(t, floor, "product").Workload.Running != 1 {
+		t.Fatal("parallel work attributed to the wrong desk")
+	}
+	assignWorkloads(floor, nil, nil)
+	if crewByRoom(t, floor, "engineering").Workload.Tasks != 0 {
+		t.Fatal("stale screen after changing project")
+	}
+	if c.Keys[2] != "task" || c.Job != it.ID || c.Report.Running != 2 {
 		t.Fatal("desk did not route to task", c)
 	}
 }

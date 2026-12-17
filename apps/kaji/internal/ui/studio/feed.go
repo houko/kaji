@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/nsgo-dev/game/pkg/scenemodel"
+	xdraw "golang.org/x/image/draw"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/basicfont"
 	"golang.org/x/image/math/fixed"
@@ -43,6 +44,34 @@ func TerminalExcerpt(output string) [4]string {
 	return lines
 }
 
+// Workload contains only public counts. Each task belongs to exactly one department.
+type Workload struct {
+	Tasks, Integrated, Running, Blocked int
+}
+
+func (f Floor) productionTotals() (ScreenReport, string) {
+	var totals ScreenReport
+	if f.Crews != nil {
+		for _, c := range f.Crews {
+			totals.Tasks += c.Workload.Tasks
+			totals.Integrated += c.Workload.Integrated
+			totals.Running += c.Workload.Running
+			totals.Blocked += c.Workload.Blocked
+		}
+	}
+	approved := 0
+	for _, ok := range f.Accepted {
+		if ok {
+			approved++
+		}
+	}
+	return totals, fmt.Sprintf("%d / %d", approved, len(f.Accepted))
+}
+
+var productionAreas = map[string]string{
+	"design": "CONCEPT ART", "marketing": "3D + MOTION", "product": "GAME DESIGN", "engineering": "CLIENT", "launch": "SERVER", "data": "QA LAB", "security": "PACKAGE QA", "support": "DEVICE LAB", "meeting": "RECORDING", "ops": "BUILD",
+}
+
 type roomFeed struct {
 	templates []*scenemodel.Drawable
 	live      *scenemodel.Built
@@ -68,7 +97,7 @@ func (s *officeScene) separateDisplays(scene *scenemodel.Built) []*scenemodel.Dr
 				continue
 			}
 			switch tex.Name {
-			case "studio-engineering", "studio-security", "studio-ops", "studio-data", "studio-build", "studio-wall0":
+			case "studio-engineering", "studio-security", "studio-ops", "studio-data", "studio-build", "studio-wall0", "studio-support", "studio-product", "studio-launch", "studio-meeting", "studio-milestones", "studio-review":
 			default:
 				continue
 			}
@@ -79,10 +108,17 @@ func (s *officeScene) separateDisplays(scene *scenemodel.Built) []*scenemodel.Dr
 			}
 			panel := *d
 			panel.Parts = d.Parts[i : i+1]
-			if s.feeds[room] == nil {
-				s.feeds[room] = &roomFeed{}
+			key := room
+			if tex.Name == "studio-milestones" {
+				key = "@production"
 			}
-			s.feeds[room].templates = append(s.feeds[room].templates, &panel)
+			if tex.Name == "studio-review" {
+				key = "@" + room
+			}
+			if s.feeds[key] == nil {
+				s.feeds[key] = &roomFeed{}
+			}
+			s.feeds[key].templates = append(s.feeds[key].templates, &panel)
 			start = i + 1
 		}
 		if start == 0 {
@@ -102,7 +138,11 @@ func (feed *roomFeed) render(report ScreenReport, phase string) *scenemodel.Buil
 	for i, d := range feed.templates {
 		copyPanel := *d
 		p := d.Parts[0]
-		if report != (ScreenReport{}) {
+		if p.Material.BaseColorTexture.Name == "studio-review" {
+			p.Material.BaseColorTexture = progressTexture(report, phase, "")
+		} else if p.Material.BaseColorTexture.Name == "studio-milestones" {
+			p.Material.BaseColorTexture = progressTexture(report, "YLDM   /   PRODUCTION", phase)
+		} else if report != (ScreenReport{}) {
 			tex := &summary
 			switch p.Material.BaseColorTexture.Name {
 			case "studio-engineering", "studio-security", "studio-ops", "studio-data":
@@ -144,6 +184,14 @@ func (f Floor) reportFor(room string) (ScreenReport, string) {
 func (w *world) syncReports(f Floor) error {
 	for room, feed := range w.officeNodes().feeds {
 		report, phase := f.reportFor(room)
+		if room == "@production" {
+			report, phase = f.productionTotals()
+		} else if strings.HasPrefix(room, "@") {
+			id := room[1:]
+			c, _ := f.crewFor(id)
+			phase = productionAreas[id] + "  /  " + displayPhases[displayRow("", c, 0)]
+			report = ScreenReport{Tasks: c.Workload.Tasks, Integrated: c.Workload.Integrated, Running: c.Workload.Running, Blocked: c.Workload.Blocked}
+		}
 		if feed.live == nil || feed.last != report || feed.phase != phase {
 			next := feed.render(report, phase)
 			h, err := w.renderer.Add(next)
@@ -155,7 +203,7 @@ func (w *world) syncReports(f Floor) error {
 		}
 		for i, d := range feed.live.Drawables {
 			m := &d.Parts[0].Material
-			if report == (ScreenReport{}) {
+			if !strings.HasPrefix(room, "@") && report == (ScreenReport{}) {
 				m.UVTransform = feed.templates[i].Parts[0].Material.UVTransform
 			} else {
 				m.UVTransform.Scale = [2]float32{1, 1}
@@ -164,6 +212,51 @@ func (w *world) syncReports(f Floor) error {
 		}
 	}
 	return nil
+}
+
+func progressTexture(r ScreenReport, heading, approved string) *scenemodel.Texture {
+	img := image.NewRGBA(image.Rect(0, 0, 768, 432))
+	navy := color.RGBA{14, 26, 45, 255}
+	muted := color.RGBA{155, 185, 210, 255}
+	white := color.RGBA{238, 246, 255, 255}
+	green := color.RGBA{92, 226, 189, 255}
+	gold := color.RGBA{255, 190, 100, 255}
+	fill := func(x, y, w, h int, c color.RGBA) {
+		draw.Draw(img, image.Rect(x, y, x+w, y+h), image.NewUniform(c), image.Point{}, draw.Src)
+	}
+	label := func(x, y, size int, c color.RGBA, text string) {
+		line := image.NewRGBA(image.Rect(0, 0, 7*len(text), 14))
+		pen := font.Drawer{Dst: line, Src: image.NewUniform(c), Face: basicfont.Face7x13, Dot: fixed.P(0, 11)}
+		pen.DrawString(text)
+		xdraw.NearestNeighbor.Scale(img, image.Rect(x, y, x+line.Bounds().Dx()*size, y+14*size), line, line.Bounds(), draw.Over, nil)
+	}
+	fill(0, 0, 768, 432, navy)
+	label(36, 25, 3, green, heading)
+	if approved != "" {
+		label(36, 96, 2, muted, "MILESTONES")
+		label(36, 130, 7, white, approved)
+		label(386, 96, 2, muted, "INTEGRATED TASKS")
+		label(386, 142, 4, white, fmt.Sprintf("%d / %d", r.Integrated, r.Tasks))
+	} else {
+		label(36, 96, 2, muted, "INTEGRATED TASKS")
+		if r.Tasks == 0 {
+			label(36, 148, 4, white, "NO TASKS ASSIGNED")
+		} else {
+			label(36, 132, 6, white, fmt.Sprintf("%d / %d", r.Integrated, r.Tasks))
+		}
+	}
+	fill(36, 249, 696, 12, color.RGBA{53, 77, 103, 255})
+	if r.Tasks > 0 {
+		fill(36, 249, 696*r.Integrated/r.Tasks, 12, green)
+	}
+	label(36, 306, 2, muted, "RUNNING")
+	label(36, 337, 4, green, fmt.Sprint(r.Running))
+	label(386, 306, 2, muted, "BLOCKED")
+	if r.Blocked == 0 {
+		gold = white
+	}
+	label(386, 337, 4, gold, fmt.Sprint(r.Blocked))
+	return &scenemodel.Texture{Name: "studio-production", Image: img, Mipmaps: true}
 }
 
 func reportTexture(r ScreenReport, phase string, terminal bool) *scenemodel.Texture {

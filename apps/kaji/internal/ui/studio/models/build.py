@@ -214,10 +214,9 @@ def _round(v):
 
 # R&D keeps the lift and terrace cores but groups production bays around a recessed central planning area.
 _RD_CENTERS = {
-    "design": (-20.5, -10.6), "marketing": (-10.5, -10.6), "product": (-.4, -11.4),
-    "engineering": (10.2, -10.6), "launch": (20.4, -10.6),
-    "meeting": (-17, 0), "security": (11.65, 0), "data": (22.45, 0),
-    "ops": (-12.4, 10.2), "support": (20.4, 10.2),
+    "product": (-15, -11.4), "engineering": (-1, -10.6), "launch": (11, -10.6), "ops": (21, -10.6),
+    "meeting": (-17, 0), "security": (11.15, 0), "data": (21.95, 0),
+    "design": (-21.75, 10.2), "marketing": (-11.75, 10.2), "support": (20.4, 10.2),
 }
 
 
@@ -259,7 +258,7 @@ def _layout(centers=None):
             room["stations"] = {"lobby": 0, "meeting": 2, "support": 2, "security": 2, "data": 3, "product": 3}.get(rid, 4)
         else:
             room["stations"] = {"product": 2, "design": 1, "engineering": 2}.get(rid, 4)
-        if kind == "desk" and room["stations"] < 4:
+        if kind == "desk" and room["stations"] < 4 and (centers or rid != "product"):
             # Face the exhibit or test console from the aisle side first.
             room["seats"] = seats[2:] + seats[:2]
         if centers and rid == "meeting":
@@ -291,7 +290,7 @@ def _layout(centers=None):
     # Corridor graph: 16 junctions (row-major, north to south, west to east), then one junction per aisle between neighbouring zones on each corridor the aisle joins, then one node per room doorway in rooms order. Four east-west corridors cross the floor: behind the north row, on either side of the core and along the south edge. The walkways at the east and west edges join them all; the corridors beside the core join only the two that pass it; each aisle in the north row joins the corridor behind it to the one in front, and each aisle in the south row the corridor south of the core to the one along the south edge.
     xs, zs = _GRID_X, _GRID_Z
     if centers:
-        xs = [-_EDGE_X, -8.05, 6.95, 27.75]
+        xs = [-_EDGE_X, -8.05, 6.7, 27.5]
     nodes = [[x, z] for z in zs for x in xs]
     edges = []
     for zi in range(len(zs)):
@@ -314,7 +313,7 @@ def _layout(centers=None):
         for zi in (1, 2):
             pair.append(len(nodes))
             rows[zi].append(len(nodes))
-            nodes.append([16, zs[zi]])
+            nodes.append([15.5, zs[zi]])
         edges.append(pair)
     for row in rows:
         row.sort(key=lambda i: nodes[i][0])

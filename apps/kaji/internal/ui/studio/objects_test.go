@@ -101,8 +101,8 @@ func TestOfficeArtworkAndBoard(t *testing.T) {
 	f.Room = w.room
 	prepare()
 	w.tap(114, 315, 1280, 800, f)
-	if event != ProjectBoard {
-		t.Fatalf("wall screen action %d", event)
+	if event != Playtest {
+		t.Fatalf("interactive demo screen action %d", event)
 	}
 	event = 0
 	f.Menu = true
@@ -210,7 +210,7 @@ func TestOfficeStationActions(t *testing.T) {
 			{"support", true, vec{X: .205, Y: 1.136, Z: -.22}, Department},
 			{"data", true, vec{Y: 1.38, Z: -.184}, Department},
 			{"design", false, vec{Y: 1.38, Z: -.21}, 0},
-			{"engineering", false, vec{Y: 1.48, Z: -.23}, ProjectBoard},
+			{"engineering", false, vec{Y: 1.48, Z: -.23}, Playtest},
 		} {
 			if tc.up != up {
 				continue

@@ -472,7 +472,7 @@ func TestOfficeSceneGlow(t *testing.T) {
 // Every desk seat finds the one status strip on its monitor's back, and no screen face is mistaken for one.
 func TestOfficeSceneStatusStrips(t *testing.T) {
 	_, scene := officeSceneFixture(t)
-	strips := statusStrips(scene)
+	strips := statusStrips(scene, &layout)
 	desks := 0
 	for _, r := range layout.Rooms {
 		if r.Kind != "desk" {
