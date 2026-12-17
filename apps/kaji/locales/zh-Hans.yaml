@@ -1488,6 +1488,14 @@ studioInFlight:
   message: "执行中"
 studioOffice:
   message: "公司总览"
+studioSwarm:
+  message: "AGY 蜂群"
+studioSwarmNote:
+  message: "并行分工与交叉验证 · 额度消耗较高"
+studioSwarmSetup:
+  message: "请启用 Antigravity 插件并安装 agy"
+studioSwarmRun:
+  message: "启动蜂群"
 studioLiveBoard:
   message: "实时大屏"
 studioWeekDone:

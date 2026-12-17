@@ -394,7 +394,23 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 			}
 		})
 	})
+	const swarmLead = "agy-swarm"
+	swarmSelected := func() bool { return lead.Get() == swarmLead }
+	swarmReady := func() bool {
+		return slices.ContainsFunc(app.Providers.Get(), func(p protocol.ProviderSnapshotEntry) bool {
+			return p.Provider == "antigravity" && p.Enabled && p.Status == protocol.ProviderStatusReady
+		})
+	}
 	candidate := func() protocol.Bot {
+		if swarmSelected() {
+			name := "AGY · " + currentRoom().name
+			for _, b := range app.Bots.Bots.Get() {
+				if b.Provider == "antigravity" && b.Name == name && b.Purpose == currentRoom().title(cx) {
+					return b
+				}
+			}
+			return protocol.Bot{Name: name, Provider: "antigravity", Model: "default"}
+		}
 		if id := lead.Get(); id != "demo" && id != "new" {
 			for _, b := range app.Bots.Bots.Get() {
 				if b.ID == id {
@@ -542,6 +558,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 	}
 	missingCheck := func() bool { return project.Get() != "" && strings.TrimSpace(check()) == "" }
 	cannotDispatch := func() bool {
+		if swarmSelected() && !swarmReady() {
+			return true
+		}
 		if missingCheck() && (currentRoom().id == "engineering" || currentRoom().id == "launch") {
 			return true
 		}
@@ -560,7 +579,10 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		off := false
 		starter := protocol.BotCreateRequest{Name: b.Name, Purpose: currentRoom().title(cx), Provider: b.Provider, Model: b.Model, PermissionMode: protocol.BotPermAsk, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff}
 		order := protocol.StudioOrder{Upper: upper(), Room: currentRoom().id, ProjectID: project.Get(), BotID: b.ID, Seats: seats.Get(), Brief: brief(), ContinueFrom: latest(find(baseID.Get()).WorkspaceID).ID}
-		if delivery {
+		if swarmSelected() {
+			order.Swarm = true
+			order.Seats = 1
+		} else if delivery {
 			order.Seats = 3
 			order.Delivery = true
 		}
@@ -670,6 +692,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		chooseRoom(idx)
 		milestone.Set("")
 		lead.Set(p.Lead)
+		if swarmSelected() {
+			app.RefreshProviders()
+		}
 		seats.Set(p.Seats)
 		d := draft()
 		d.planID = p.ID
@@ -722,7 +747,13 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 			Trigger: ui.Button{Icon: icon, TextFunc: label, Variant: ui.ButtonOutline, Size: ui.SizeSmall}, Children: items}
 	}
 	newLead := func(id string) { choseRoom = true; lead.Set(id); selected.Set(0); milestone.Set("") }
-	botPicker := picker("studio-lead", lucide.UsersRound, func() string { return candidate().Name + " · " + candidate().Provider }, []core.Node{
+	botPicker := picker("studio-lead", lucide.UsersRound, func() string {
+		if swarmSelected() {
+			return locales.StudioSwarm(cx)
+		}
+		return candidate().Name + " · " + candidate().Provider
+	}, []core.Node{
+		motion.MenuItem{TestID: "studio-swarm", Icon: lucide.Users, TextFunc: func() string { return locales.StudioSwarm(cx) }, OnSelect: func() { newLead(swarmLead); app.RefreshProviders() }},
 		motion.MenuItem{TestID: "studio-demo", Icon: lucide.Gamepad2, TextFunc: func() string { return currentRoom().name + " · " + locales.StudioDemo(cx) }, OnSelect: func() { newLead("demo") }},
 		motion.MenuItem{TestID: "studio-new-lead", Icon: lucide.Plus, TextFunc: func() string { return locales.StudioHire(cx) + " · " + app.Home.Config.Get().Provider }, OnSelect: func() { newLead("new") }},
 		core.Each(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, b func() protocol.Bot, _ func() int) core.Node {
@@ -870,6 +901,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 			page = ""
 		}
 		actor, agentID, report := m.Lead, it.AgentID, it.Summary
+		if m.Swarm {
+			actor = locales.StudioSwarm(cx)
+		}
 		if idx > 0 && idx <= len(m.Hires) {
 			h := m.Hires[idx-1]
 			actor, agentID, report = nonEmptyStr(h.Name, h.Role), h.AgentID, strings.TrimSpace(h.Task+"\n"+h.Report)
@@ -1352,13 +1386,21 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		}},
 		desk, core.Show{When: func() bool { return current().Studio == nil }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
-				core.View{Style: row, Children: []core.Node{botPicker, projectPicker, picker("studio-seats", lucide.Users, func() string { return fmt.Sprintf("%s · %d", locales.StudioSeats(cx), seats.Get()) }, limits),
+				core.View{Style: row, Children: []core.Node{botPicker, projectPicker, core.Show{When: func() bool { return !swarmSelected() }, Then: func(cx *core.Scope) core.Node {
+					return picker("studio-seats", lucide.Users, func() string { return fmt.Sprintf("%s · %d", locales.StudioSeats(cx), seats.Get()) }, limits)
+				}},
 					core.Show{When: func() bool { return lead.Get() == "new" }, Then: func(cx *core.Scope) core.Node { return homeConfigMenu(cx, app) }},
 				}},
 				linkProject,
 				ui.Textf(func() string {
 					if needsLead() {
 						return locales.StudioSelectLead(cx)
+					}
+					if swarmSelected() {
+						if !swarmReady() {
+							return locales.StudioSwarmSetup(cx)
+						}
+						return locales.StudioSwarmNote(cx)
 					}
 					info := locales.StudioReal(cx)
 					if candidate().Provider == "demo" {
@@ -1387,8 +1429,13 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 					return motion.Input{TestID: "studio-check", Value: check, OnChange: func(v string) { draft().check.Set(v) }, LabelFunc: func() string { return locales.StudioCheck(cx) }, PlaceholderFunc: func() string { return locales.StudioCheckHint(cx) }}
 				}},
 				core.View{Style: row, Children: []core.Node{
-					motion.Action{TestID: "studio-assign", Icon: lucide.Send, Busy: game.Busy.Get, TextFunc: func() string { return locales.StudioAssign(cx) }, OnPress: func() { dispatch(false) }, Disabled: cannotDispatch},
-					core.Show{When: func() bool { return currentRoom().id == "product" }, Then: func(cx *core.Scope) core.Node {
+					motion.Action{TestID: "studio-assign", Icon: lucide.Send, Busy: game.Busy.Get, TextFunc: func() string {
+						if swarmSelected() {
+							return locales.StudioSwarmRun(cx)
+						}
+						return locales.StudioAssign(cx)
+					}, OnPress: func() { dispatch(false) }, Disabled: cannotDispatch},
+					core.Show{When: func() bool { return !swarmSelected() && currentRoom().id == "product" }, Then: func(cx *core.Scope) core.Node {
 						return motion.Action{TestID: "studio-deliver", Icon: lucide.Users, TextFunc: func() string { return locales.StudioFullDelivery(cx) }, OnPress: func() { dispatch(true) }, Busy: game.Busy.Get, Disabled: func() bool { return cannotDispatch() || missingCheck() }}
 					}},
 					motion.Action{TestID: "studio-save-plan", Size: ui.SizeSmall, Icon: lucide.NotebookPen, TextFunc: func() string { return locales.StudioSavePlan(cx) }, Disabled: func() bool { return linking.Get() || game.Busy.Get() || strings.TrimSpace(brief()) == "" }, OnPress: savePlan},

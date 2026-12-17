@@ -1501,6 +1501,14 @@ studioInFlight:
   message: "In progress"
 studioOffice:
   message: "Company"
+studioSwarm:
+  message: "AGY swarm"
+studioSwarmNote:
+  message: "Parallel work and review · High quota use"
+studioSwarmSetup:
+  message: "Enable the Antigravity plugin and install agy"
+studioSwarmRun:
+  message: "Run swarm"
 studioLiveBoard:
   message: "Live board"
 studioWeekDone:

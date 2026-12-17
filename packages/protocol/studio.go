@@ -24,6 +24,7 @@ type StudioOrder struct {
 	Upper        bool   `json:"upper,omitempty"`
 	Check        string `json:"check,omitempty"`
 	Delivery     bool   `json:"delivery,omitempty"`
+	Swarm        bool   `json:"swarm,omitempty"`
 	BotID        string `json:"botId"`
 	ProjectID    string `json:"projectId,omitempty"`
 	ContinueFrom string `json:"continueFrom,omitempty"`
@@ -187,6 +188,7 @@ type StudioMission struct {
 	Model    string          `json:"model,omitempty"`
 
 	Delivery  bool           `json:"delivery,omitempty"`
+	Swarm     bool           `json:"swarm,omitempty"`
 	Steps     []StudioStep   `json:"steps,omitempty"`
 	Room      string         `json:"room"`
 	ProjectID string         `json:"projectId,omitempty"`

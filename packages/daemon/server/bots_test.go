@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/yldm/kaji/packages/client"
+	"github.com/yldm/kaji/packages/daemon/providers"
 	"github.com/yldm/kaji/packages/protocol"
 )
 
@@ -28,6 +29,70 @@ func signBotWebhook(secret string, payload []byte) string {
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(payload)
 	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
+}
+
+type swarmTestProvider struct{ shipScriptProvider }
+
+func (*swarmTestProvider) ID() string { return "antigravity" }
+func (p *swarmTestProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
+	snap := p.shipScriptProvider.Snapshot(ctx)
+	snap.Provider = p.ID()
+	snap.Models[0].Provider = p.ID()
+	return snap
+}
+
+func TestStudioSwarmDispatchAndRevision(t *testing.T) {
+	p := &swarmTestProvider{}
+	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{p}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	b, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Swarm", Provider: p.ID(), Model: "script", PermissionMode: protocol.BotPermAsk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	order := protocol.StudioOrder{BotID: b.ID, Room: "product", Brief: "Plan release", Criteria: "Cover rollback", Seats: 3, Delivery: true, Swarm: true}
+	if _, err = cl.StudioOrder(ctx, order); err == nil {
+		t.Fatal("accepted conflicting delivery modes")
+	}
+	order.Seats, order.Delivery = 1, false
+	for i := 1; i <= 2; i++ {
+		it, err := cl.StudioOrder(ctx, order)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, 10*time.Second, "swarm report", func() bool {
+			items, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{BotID: b.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, item := range items {
+				if item.ID == it.ID && item.Status != protocol.BotItemInProgress {
+					if !item.Studio.Swarm || item.Studio.Phase != "review" || len(item.Studio.Hires) != 0 || item.Summary != "Done." {
+						t.Fatalf("unexpected report: %+v %s", item.Studio, item.Summary)
+					}
+					return true
+				}
+			}
+			return false
+		})
+		prompt := p.lastPrompt()
+		p.mu.Lock()
+		count := len(p.prompts)
+		p.mu.Unlock()
+		if count != i || !strings.HasPrefix(prompt, "/swarm ") || !strings.Contains(prompt, "Cover rollback") || !strings.Contains(prompt, order.Feedback) {
+			t.Fatalf("turn %d: %q", count, prompt)
+		}
+		order = protocol.StudioOrder{BotID: b.ID, ContinueFrom: it.ID, Feedback: "Add deadlines"}
+	}
 }
 
 func TestOrcaBotsEndToEnd(t *testing.T) {

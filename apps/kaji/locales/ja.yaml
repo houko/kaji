@@ -1488,6 +1488,14 @@ studioInFlight:
   message: "進行中"
 studioOffice:
   message: "会社概要"
+studioSwarm:
+  message: "AGY スウォーム"
+studioSwarmNote:
+  message: "並列作業と相互検証 · 使用量が増えます"
+studioSwarmSetup:
+  message: "Antigravity プラグインを有効にし、agy をインストールしてください"
+studioSwarmRun:
+  message: "スウォームを開始"
 studioLiveBoard:
   message: "ライブボード"
 studioWeekDone:

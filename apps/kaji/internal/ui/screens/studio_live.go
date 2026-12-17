@@ -280,7 +280,11 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 			}
 			text(level+"   "+roomName(it.Studio.Room, s.upper[index]), end+12, y+19, 13, 164, muted)
 		}
-		text(strings.Join(strings.Fields(it.Title), " "), margin+116, y+19, 14, end-margin-117, white)
+		title := strings.Join(strings.Fields(it.Title), " ")
+		if it.Studio.Swarm {
+			title = locales.StudioSwarm(cx) + "  ·  " + title
+		}
+		text(title, margin+116, y+19, 14, end-margin-117, white)
 		stamp := "—"
 		if !it.UpdatedAt.IsZero() {
 			at := it.UpdatedAt.In(now.Location())

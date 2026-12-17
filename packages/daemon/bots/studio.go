@@ -106,7 +106,7 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 			req.Room, req.ProjectID, req.Delivery, req.Seats = m.Room, m.ProjectID, m.Delivery, m.Seats
 			req.Brief, req.Criteria = it.Title, m.Criteria
 			req.Check = m.Check
-			req.Upper = m.Upper
+			req.Upper, req.Swarm = m.Upper, m.Swarm
 		}
 		if it.Studio.ProjectID != req.ProjectID {
 			return empty, errors.New("previous assignment unavailable")
@@ -125,7 +125,10 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 	if b.Paused {
 		return empty, errors.New("resume the bot before assigning work")
 	}
-	mission := &protocol.StudioMission{Upper: req.Upper, Delivery: req.Delivery, Room: req.Room, ProjectID: req.ProjectID, Previous: req.ContinueFrom, Criteria: req.Criteria, Feedback: req.Feedback, Lead: b.Name, Provider: b.Provider, Model: b.Model, Seats: req.Seats, Phase: "planning", Check: strings.TrimSpace(req.Check)}
+	if req.Swarm && (b.Provider != "antigravity" || req.Delivery || req.Seats != 1) {
+		return empty, errors.New("AGY swarm requires a single Antigravity coordinator without cross-team delivery")
+	}
+	mission := &protocol.StudioMission{Swarm: req.Swarm, Upper: req.Upper, Delivery: req.Delivery, Room: req.Room, ProjectID: req.ProjectID, Previous: req.ContinueFrom, Criteria: req.Criteria, Feedback: req.Feedback, Lead: b.Name, Provider: b.Provider, Model: b.Model, Seats: req.Seats, Phase: "planning", Check: strings.TrimSpace(req.Check)}
 	if err := validateCheck(mission); err != nil {
 		return empty, err
 	}
@@ -483,6 +486,14 @@ func (r *studioRun) execute(previous string) error {
 	if mission.Feedback != "" {
 		brief += "\nCEO revision: " + mission.Feedback + "\nAddress the feedback on the existing checkout, preserve prior work and report what changed."
 	}
+	if mission.Swarm {
+		mission.Phase, mission.ActiveID = "building", r.item.AgentID
+		if err := r.save(); err != nil {
+			return err
+		}
+		report, err := r.turn(r.item.AgentID, "/swarm "+brief+"\nSplit independent work among swarm members, coordinate file ownership and cross-check results. Stay in the assigned workspace. Do not merge, publish or deploy. Report each member's contribution, changed files, verification evidence and unresolved issues in the CEO's language.")
+		return r.finishReport(report, err)
+	}
 	if mission.Delivery {
 		return r.deliver(brief)
 	}
@@ -544,6 +555,10 @@ func (r *studioRun) review(brief, reports string) error {
 		return err
 	}
 	report, err := r.turn(r.item.AgentID, "[Studio review]\n"+brief+"\nYour employees reported:\n"+reports+"\nReview their work. Summarize delivered files, tests, blockers and next steps for the CEO. Do not hire, merge or deploy.")
+	return r.finishReport(report, err)
+}
+
+func (r *studioRun) finishReport(report string, err error) error {
 	if err != nil {
 		return err
 	}
