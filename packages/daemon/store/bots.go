@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,6 +20,14 @@ CREATE TABLE IF NOT EXISTS bots (
 	handle TEXT NOT NULL UNIQUE,
 	data TEXT NOT NULL,
 	updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS studio_employees (
+	id TEXT PRIMARY KEY,
+	room TEXT NOT NULL,
+	seat INTEGER NOT NULL,
+	data TEXT NOT NULL,
+	UNIQUE(room, seat)
 );
 
 CREATE TABLE IF NOT EXISTS bot_items (
@@ -176,6 +185,7 @@ func (s *Store) DeleteBot(id string) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, stmt := range []string{
+		`DELETE FROM studio_employees WHERE id = ? AND seat = 0`,
 		`DELETE FROM bot_items WHERE bot_id = ?`,
 		`DELETE FROM bot_suggestions WHERE bot_id = ?`,
 		`DELETE FROM bot_access_rules WHERE bot_id = ?`,
@@ -194,6 +204,42 @@ func (s *Store) DeleteBot(id string) error {
 func (s *Store) SaveBotItem(item protocol.BotItem) (protocol.BotItem, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.saveBotItem(item, nil)
+}
+
+// SaveStudioRevision replaces a pending review and opens its successor in one transaction. A concurrent decision invalidates the observed version.
+func (s *Store) SaveStudioRevision(prior, next protocol.BotItem) (protocol.BotItem, protocol.BotItem, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return prior, next, err
+	}
+	defer tx.Rollback()
+	var stamp int64
+	if err := tx.QueryRow("SELECT updated_at FROM bot_items WHERE id=? AND status=?", prior.ID, protocol.BotItemNeedsYou).Scan(&stamp); err != nil {
+		return prior, next, err
+	}
+	if stamp != prior.UpdatedAt.UnixNano() || prior.Studio == nil || prior.Studio.Phase != "review" {
+		return prior, next, errors.New("the delivery changed during review")
+	}
+	m := *prior.Studio
+	m.Phase = "returned"
+	prior.Studio, prior.Status = &m, protocol.BotItemClosed
+	if prior, err = s.saveBotItem(prior, tx); err != nil {
+		return prior, next, err
+	}
+	if next, err = s.saveBotItem(next, tx); err != nil {
+		return prior, next, err
+	}
+	return prior, next, tx.Commit()
+}
+
+func (s *Store) saveBotItem(item protocol.BotItem, tx *sql.Tx) (protocol.BotItem, error) {
+	query, exec := s.db.QueryRow, s.db.Exec
+	if tx != nil {
+		query, exec = tx.QueryRow, tx.Exec
+	}
 	now := time.Now().UTC()
 	if item.CreatedAt.IsZero() {
 		item.CreatedAt = now
@@ -201,14 +247,16 @@ func (s *Store) SaveBotItem(item protocol.BotItem) (protocol.BotItem, error) {
 	item.UpdatedAt = now
 	if item.Number <= 0 {
 		var maxNum int
-		_ = s.db.QueryRow(`SELECT COALESCE(MAX(number), 0) FROM bot_items WHERE bot_id = ?`, item.BotID).Scan(&maxNum)
+		if err := query(`SELECT COALESCE(MAX(number), 0) FROM bot_items WHERE bot_id = ?`, item.BotID).Scan(&maxNum); err != nil {
+			return item, err
+		}
 		item.Number = maxNum + 1
 	}
 	raw, err := json.Marshal(item)
 	if err != nil {
 		return item, err
 	}
-	_, err = s.db.Exec(
+	_, err = exec(
 		`INSERT INTO bot_items(id, bot_id, group_id, number, status, data, updated_at) VALUES(?,?,?,?,?,?,?)
 		 ON CONFLICT(id) DO UPDATE SET bot_id=excluded.bot_id, group_id=excluded.group_id, number=excluded.number, status=excluded.status, data=excluded.data, updated_at=excluded.updated_at`,
 		item.ID, item.BotID, item.GroupID, item.Number, string(item.Status), string(raw), now.UnixNano(),
@@ -640,4 +688,60 @@ func (s *Store) DeleteBotConnector(id string) error {
 	defer s.mu.Unlock()
 	_, err := s.db.Exec(`DELETE FROM bot_connectors WHERE id = ?`, id)
 	return err
+}
+
+func (s *Store) StudioStaff() ([]protocol.StudioEmployee, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.Query("SELECT data FROM studio_employees ORDER BY room, seat")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var staff []protocol.StudioEmployee
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var employee protocol.StudioEmployee
+		if err := json.Unmarshal(raw, &employee); err != nil {
+			return nil, err
+		}
+		staff = append(staff, employee)
+	}
+	return staff, rows.Err()
+}
+
+func (s *Store) SaveStudioEmployee(employee protocol.StudioEmployee) error {
+	return s.SaveStudioEmployees([]protocol.StudioEmployee{employee})
+}
+
+// SaveStudioEmployees commits a recruitment round as a single unit, even when departments share a hiring plan.
+func (s *Store) SaveStudioEmployees(staff []protocol.StudioEmployee) error {
+	if len(staff) == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, employee := range staff {
+		raw, err := json.Marshal(employee)
+		if err != nil {
+			return err
+		}
+		// The unique seat key includes the storey. Keep unqualified legacy keys for headquarters and the canonical room ID in the JSON payload.
+		roomKey := employee.Room
+		if employee.Upper {
+			roomKey = strconv.Itoa(employee.Level+1) + "/" + roomKey
+		}
+		if _, err := tx.Exec("INSERT INTO studio_employees(id,room,seat,data) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET room=excluded.room, seat=excluded.seat, data=excluded.data", employee.ID, roomKey, employee.Seat, raw); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

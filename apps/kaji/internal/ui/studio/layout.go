@@ -7,11 +7,15 @@ import (
 
 // officeLayout is models/office.layout.json, written by `python3 models/build.py --layout` from its LAYOUT dict. Room geometry is in room-local metres (origin at the room centre, local +Z toward the door and the camera); room centres and the corridor graph are world metres on the floor plane (X east, Z south).
 type officeLayout struct {
-	Version int  `json:"version"`
-	Bounds  rect `json:"bounds"`
+	level     int
+	obstacles []rect
+	Version   int        `json:"version"`
+	Bounds    rect       `json:"bounds"`
+	Lifts     [2]float32 `json:"lifts"`
+	Terrace   rect       `json:"terrace"`
 	// Props are corridor furniture (plants, benches, water coolers, vending machines) as world-metre rectangles; the kind each was built as is in the JSON for the model builder only.
 	Props []rect `json:"props"`
-	// Core is the walled service core in the middle of the floor, which nobody walks into.
+	// Core is the executive desk footprint in the atrium.
 	Core  rect         `json:"core"`
 	Rooms []roomLayout `json:"rooms"`
 	Graph corridors    `json:"graph"`
@@ -43,6 +47,8 @@ type seat struct {
 }
 
 type roomLayout struct {
+	level  int
+	upper  bool
 	ID     string     `json:"id"`
 	Kind   string     `json:"kind"` // desk, meeting, lounge or lobby
 	Center [2]float32 `json:"center"`
@@ -59,7 +65,8 @@ type roomLayout struct {
 	Sign [3]float32 `json:"sign"`
 	Lamp [3]float32 `json:"lamp"`
 	// Seat 0 is the lead or receptionist, seats 1 to 3 the hires; in the lounge all four are resting places.
-	Seats [4]seat `json:"seats"`
+	Stations int     `json:"stations"`
+	Seats    [4]seat `json:"seats"`
 	// Present and Call are [x, z, yaw]: where the lead presents at the board and where the lead calls the CEO from the door. Only rooms that take assignments (desk and meeting) have them.
 	Present   *[3]float32 `json:"present,omitempty"`
 	Call      *[3]float32 `json:"call,omitempty"`
@@ -74,10 +81,37 @@ type corridors struct {
 	Doors map[string]int `json:"doors"`
 }
 
-var layout = mustLayout()
+var layout = loadStorey("office", false)
+var research = loadStorey("research", true)
 
-func mustLayout() officeLayout {
-	data, err := assets.ReadFile("models/office.layout.json")
+func storey(upper bool) *officeLayout {
+	if upper {
+		return &research
+	}
+	return &layout
+}
+
+var engineeringFloor = loadStorey("engineering", true)
+var creativeFloor = loadStorey("creative", true)
+var publishingFloor = loadStorey("publishing", true)
+
+func building(level int, upper bool) *officeLayout {
+	switch level {
+	case 2:
+		return &engineeringFloor
+	case 3:
+		return &creativeFloor
+	case 4:
+		return &publishingFloor
+	}
+	return storey(upper)
+}
+
+func (w *world) storey() *officeLayout { return building(w.level, w.upper) }
+func (f Floor) storey() *officeLayout  { return building(f.Level, f.Upper) }
+
+func loadStorey(name string, upper bool) officeLayout {
+	data, err := assets.ReadFile("models/" + name + ".layout.json")
 	if err != nil {
 		panic(err)
 	}
@@ -85,11 +119,39 @@ func mustLayout() officeLayout {
 	if err := json.Unmarshal(data, &l); err != nil {
 		panic(fmt.Errorf("office layout: %w", err))
 	}
+	l.level = map[string]int{"research": 1, "engineering": 2, "creative": 3, "publishing": 4}[name]
+	l.obstacles = append(append([]rect(nil), l.Props...), l.Core)
+	for i := range l.Rooms {
+		r := &l.Rooms[i]
+		r.upper = upper
+		r.level = l.level
+		for _, b := range r.Obstacles {
+			l.obstacles = append(l.obstacles, r.worldRect(b))
+		}
+	}
 	return l
 }
 
+func liftCenter() float32 { return (layout.Lifts[0] + layout.Lifts[1]) / 2 }
+
+func nearestLift(x float32) int {
+	if x > liftCenter() {
+		return 1
+	}
+	return 0
+}
+
 // layoutRoom is the office room with this id.
-func layoutRoom(id string) (*roomLayout, bool) {
+// Project wings reuse the production floor's walkable desk islands and their authored chair counts.
+func WingCapacity(id string) int {
+	if r, ok := research.room(id); ok && r.Kind == "desk" {
+		return min(r.Stations, len(r.Seats))
+	}
+	return 0
+}
+
+func layoutRoom(id string) (*roomLayout, bool) { return layout.room(id) }
+func (layout *officeLayout) room(id string) (*roomLayout, bool) {
 	for i := range layout.Rooms {
 		if layout.Rooms[i].ID == id {
 			return &layout.Rooms[i], true

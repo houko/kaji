@@ -31,6 +31,8 @@ type Deps struct {
 	Config          func() protocol.DaemonConfig
 	SetPrimaryBotID func(botID string) error
 	BaseURL         func() string
+	WorkspaceEnv    func(workspaceID, cwd string) map[string]string
+	RedactOutput    func(workspaceID, text string) string
 	CreateWorkspace func(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error)
 	CreateSchedule  func(sc protocol.Schedule) (protocol.Schedule, error)
 	OnBotChanged    func(ev protocol.BotChangedEvent)
@@ -44,9 +46,10 @@ type Deps struct {
 // multi-bot groups, read-only Look Around suggestions, nightly memory upkeep, access control,
 // connectors, and safe bot import.
 type Service struct {
-	deps     Deps
-	studio   sync.WaitGroup
-	studioMu sync.Mutex
+	deps          Deps
+	studio        sync.WaitGroup
+	studioMu      sync.Mutex
+	studioCancels map[string]context.CancelFunc
 
 	mu              sync.Mutex
 	stopCh          chan struct{}
@@ -64,6 +67,7 @@ type Service struct {
 func NewService(deps Deps) *Service {
 	s := &Service{
 		deps:              deps,
+		studioCancels:     make(map[string]context.CancelFunc),
 		stopCh:            make(chan struct{}),
 		doneCh:            make(chan struct{}),
 		groupTurns:        make(map[string]*groupTurnTracker),
@@ -100,6 +104,11 @@ func (s *Service) Close() {
 	if unsub != nil {
 		unsub()
 	}
+	s.studioMu.Lock()
+	for _, cancel := range s.studioCancels {
+		cancel()
+	}
+	s.studioMu.Unlock()
 	s.studio.Wait()
 	<-s.doneCh
 }
@@ -503,6 +512,17 @@ func (s *Service) DeleteBot(idOrHandle string, removeFiles bool) error {
 	if err != nil {
 		return err
 	}
+	s.studioMu.Lock()
+	defer s.studioMu.Unlock()
+	active, err := s.deps.Store.ListBotItems(protocol.BotItemListRequest{BotID: b.ID, Status: protocol.BotItemInProgress})
+	if err != nil {
+		return err
+	}
+	for _, it := range active {
+		if it.Studio != nil {
+			return errors.New("stop the assignment before deleting its manager")
+		}
+	}
 	if err := s.deps.Store.DeleteBot(b.ID); err != nil {
 		return err
 	}
@@ -806,6 +826,15 @@ func (s *Service) MessageBot(ctx context.Context, callerBotID, targetIDOrHandle,
 
 // SpawnWorker delegates code changes from a bot into an isolated git worktree workspace and worker agent.
 func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRequest) (protocol.BotWorkerSpawnResponse, error) {
+	if req.ItemID != "" {
+		item, ok, err := s.deps.Store.GetBotItem(req.ItemID)
+		if err != nil {
+			return protocol.BotWorkerSpawnResponse{}, err
+		}
+		if ok && item.Studio != nil {
+			return protocol.BotWorkerSpawnResponse{}, errors.New("use studio controls to assign work")
+		}
+	}
 	if !s.botsEnabled() {
 		return protocol.BotWorkerSpawnResponse{}, errors.New("bots are currently disabled")
 	}
@@ -923,6 +952,39 @@ func (s *Service) ListItems(req protocol.BotItemListRequest) ([]protocol.BotItem
 }
 
 func (s *Service) UpsertItem(item protocol.BotItem) (protocol.BotItem, error) {
+	// Serialize sign-off with revision requests from other clients. Only the decision comes from the client, never its cached copy of the report.
+	if item.Studio != nil && item.Status != protocol.BotItemClosed {
+		return protocol.BotItem{}, errors.New("use studio controls to change assignments")
+	}
+	if item.ID != "" && item.Studio == nil {
+		old, ok, err := s.deps.Store.GetBotItem(item.ID)
+		if err != nil {
+			return protocol.BotItem{}, err
+		}
+		if ok && old.Studio != nil {
+			return protocol.BotItem{}, errors.New("cannot overwrite a studio assignment")
+		}
+	}
+	if item.Studio != nil && item.Status == protocol.BotItemClosed {
+		s.studioMu.Lock()
+		defer s.studioMu.Unlock()
+		current, ok, err := s.deps.Store.GetBotItem(item.ID)
+		if err != nil {
+			return protocol.BotItem{}, err
+		}
+		if !ok || current.Studio == nil || current.BotID != item.BotID || current.Studio.Phase == "returned" || current.Studio.Phase != item.Studio.Phase || !current.UpdatedAt.Equal(item.UpdatedAt) {
+			return protocol.BotItem{}, errors.New("delivery changed, refresh before signing off")
+		}
+		if err := s.validateDelivery(current); err != nil {
+			return protocol.BotItem{}, err
+		}
+		item = current
+		item.Status = protocol.BotItemClosed
+	}
+	return s.saveItem(item)
+}
+
+func (s *Service) saveItem(item protocol.BotItem) (protocol.BotItem, error) {
 	b, err := s.GetBot(item.BotID)
 	if err != nil {
 		return protocol.BotItem{}, err
@@ -959,6 +1021,9 @@ func (s *Service) ReplyItem(ctx context.Context, req protocol.BotItemReplyReques
 	}
 	if !ok {
 		return protocol.BotItem{}, fmt.Errorf("bot item %q not found", req.ItemID)
+	}
+	if item.Studio != nil {
+		return protocol.BotItem{}, errors.New("use studio controls to change assignments")
 	}
 	reply := strings.TrimSpace(req.Reply)
 	if reply == "" {
@@ -1011,6 +1076,9 @@ func (s *Service) ReassignItem(ctx context.Context, req protocol.BotItemReassign
 	}
 	if !ok {
 		return protocol.BotItem{}, fmt.Errorf("bot item %q not found", req.ItemID)
+	}
+	if item.Studio != nil {
+		return protocol.BotItem{}, errors.New("use studio controls to change assignments")
 	}
 	prevBotID := item.BotID
 
@@ -1073,7 +1141,15 @@ func (s *Service) ReassignItem(ctx context.Context, req protocol.BotItemReassign
 }
 
 func (s *Service) DeleteItem(id string) error {
-	item, ok, _ := s.deps.Store.GetBotItem(id)
+	s.studioMu.Lock()
+	defer s.studioMu.Unlock()
+	item, ok, err := s.deps.Store.GetBotItem(id)
+	if err != nil {
+		return err
+	}
+	if ok && item.Studio != nil && item.Status == protocol.BotItemInProgress {
+		return errors.New("stop the assignment before deleting it")
+	}
 	if err := s.deps.Store.DeleteBotItem(id); err != nil {
 		return err
 	}

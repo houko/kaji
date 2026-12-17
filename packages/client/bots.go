@@ -351,9 +351,27 @@ func (c *Client) ApplyBotImport(ctx context.Context, req protocol.BotImportApply
 	return out, err
 }
 
+func (c *Client) StudioControl(ctx context.Context, req protocol.StudioControl) (protocol.BotItem, error) {
+	var out protocol.BotItem
+	err := c.Call(ctx, protocol.MsgStudioControlReq, req, &out)
+	return out, err
+}
+
 // StudioOrder commissions a team in one product workspace.
 func (c *Client) StudioOrder(ctx context.Context, req protocol.StudioOrder) (protocol.BotItem, error) {
 	var out protocol.BotItem
 	err := c.Call(ctx, protocol.MsgStudioOrderReq, req, &out)
+	return out, err
+}
+
+func (c *Client) StudioStaff(ctx context.Context) ([]protocol.StudioEmployee, error) {
+	var out []protocol.StudioEmployee
+	err := c.Call(ctx, protocol.MsgStudioStaffReq, struct{}{}, &out)
+	return out, err
+}
+
+func (c *Client) Employ(ctx context.Context, e protocol.StudioEmployee) (protocol.StudioEmployee, error) {
+	var out protocol.StudioEmployee
+	err := c.Call(ctx, protocol.MsgStudioEmployReq, e, &out)
 	return out, err
 }

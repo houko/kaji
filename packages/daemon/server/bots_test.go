@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/yldm/kaji/packages/client"
+	"github.com/yldm/kaji/packages/daemon/providers"
 	"github.com/yldm/kaji/packages/protocol"
 )
 
@@ -28,6 +29,337 @@ func signBotWebhook(secret string, payload []byte) string {
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(payload)
 	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
+}
+
+type scaledSwarmProvider struct {
+	shipScriptProvider
+	started chan string
+	resume  chan struct{}
+	drain   chan struct{}
+}
+
+func (p *scaledSwarmProvider) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	text := "done"
+	switch {
+	case strings.HasPrefix(req.Prompt, "[Studio plan "):
+		var members []map[string]string
+		for i := range protocol.MaxSwarmMembers {
+			group := "Client"
+			if i >= 41 {
+				group = "QA"
+			}
+			members = append(members, map[string]string{"role": "Worker", "task": fmt.Sprintf("Test %d", i), "group": group})
+		}
+		encoded, err := json.Marshal(members)
+		if err != nil {
+			return providers.TurnResult{}, err
+		}
+		text = string(encoded)
+	case strings.HasPrefix(req.Prompt, "[Studio work "):
+		if !strings.Contains(req.Prompt, "Independently review") {
+			p.started <- req.Cwd
+			select {
+			case <-ctx.Done():
+				return providers.TurnResult{}, ctx.Err()
+			case <-p.resume:
+			case <-p.drain:
+			}
+		}
+	case strings.HasPrefix(req.Prompt, "[Studio review]"):
+	default:
+		return providers.TurnResult{}, fmt.Errorf("unexpected turn")
+	}
+	sink.OnAssistantDelta(text)
+	return providers.TurnResult{LastText: text}, nil
+}
+
+func TestNativeSwarmScale(t *testing.T) {
+	p := &scaledSwarmProvider{started: make(chan string, 128), resume: make(chan struct{}, 1), drain: make(chan struct{})}
+	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{p}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	var once sync.Once
+	drain := func() { once.Do(func() { close(p.drain) }) }
+	defer drain()
+	b, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Lead", Provider: p.ID(), Model: "script", PermissionMode: protocol.BotPermAsk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	order := protocol.StudioOrder{BotID: b.ID, Room: "product", Seats: 64, Parallelism: 8, NativeSwarm: true, Brief: "Scale"}
+	for _, bad := range []protocol.StudioOrder{
+		{BotID: b.ID, Room: "product", Seats: 4, Brief: "ordinary"},
+		{BotID: b.ID, Room: "product", NativeSwarm: true, Seats: 65, Brief: "large"},
+		{BotID: b.ID, Room: "product", NativeSwarm: true, Seats: 4, Parallelism: 5, Brief: "limit"},
+	} {
+		if _, err := cl.StudioOrder(ctx, bad); err == nil {
+			t.Fatal("invalid order accepted")
+		}
+	}
+	it, err := cl.StudioOrder(ctx, order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := func() protocol.BotItem {
+		items, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{BotID: b.ID})
+		if err != nil || len(items) != 1 || items[0].ID != it.ID {
+			t.Fatal(err)
+		}
+		if items[0].Studio.Phase == "stopped" {
+			t.Fatal(items[0].WaitReason)
+		}
+		return items[0]
+	}
+	waitFor(t, 20*time.Second, "eight concurrent members", func() bool { snapshot(); return len(p.started) >= 8 })
+	p.resume <- struct{}{}
+	waitFor(t, 20*time.Second, "one replacement", func() bool { return len(p.started) >= 9 })
+	running := 0
+	for _, task := range snapshot().Studio.Tasks {
+		if task.Status == "running" {
+			running++
+		}
+	}
+	if running != 8 || len(p.started) != 9 {
+		t.Fatalf("running %d, started %d", running, len(p.started))
+	}
+	drain()
+	waitFor(t, 70*time.Second, "all members reviewed", func() bool { return snapshot().Studio.Phase == "review" })
+	m := snapshot().Studio
+	ids := map[string]bool{}
+	dirs := map[string]bool{}
+	if len(m.Tasks) != 64 || len(p.started) != 64 || m.Hires[40].Group != "Client" || m.Hires[41].Group != "QA" {
+		t.Fatal("incorrect roster")
+	}
+	for _, task := range m.Tasks {
+		dir := <-p.started
+		if ids[task.EmployeeID] || dirs[dir] || task.AgentID == "" || task.PeerReview == "" || task.Status != "integrated" {
+			t.Fatal(task)
+		}
+		ids[task.EmployeeID], dirs[dir] = true, true
+	}
+}
+
+type nativeSwarmProvider struct {
+	shipScriptProvider
+	started   chan string
+	release   chan struct{}
+	interrupt bool
+	once      sync.Once
+}
+
+func (p *nativeSwarmProvider) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	var text string
+	switch {
+	case strings.HasPrefix(req.Prompt, "[Studio plan "):
+		text = `[{"role":"Client","task":"Create client.txt"},{"role":"Server","task":"Create server.txt"}]`
+	case strings.HasPrefix(req.Prompt, "[Studio work "):
+		name := "client"
+		if strings.Contains(req.Prompt, "Your role: Server\n") {
+			name = "server"
+		}
+		if strings.Contains(req.Prompt, "Independently review") {
+			if !strings.Contains(req.Prompt, "posted client") || !strings.Contains(req.Prompt, "posted server") {
+				return providers.TurnResult{}, fmt.Errorf("missing peer report")
+			}
+			if p.interrupt && name == "server" {
+				fail := false
+				p.once.Do(func() { fail = true })
+				if fail {
+					return providers.TurnResult{}, fmt.Errorf("review interrupted")
+				}
+			}
+			text = "checked by " + name
+		} else {
+			select {
+			case p.started <- req.Cwd:
+			case <-ctx.Done():
+				return providers.TurnResult{}, ctx.Err()
+			}
+			select {
+			case <-p.release:
+			case <-ctx.Done():
+				return providers.TurnResult{}, ctx.Err()
+			}
+			if err := os.WriteFile(filepath.Join(req.Cwd, name+".txt"), []byte(name), 0600); err != nil {
+				return providers.TurnResult{}, err
+			}
+			text = "posted " + name
+		}
+	case strings.HasPrefix(req.Prompt, "[Studio review]"):
+		for _, name := range []string{"client", "server"} {
+			data, err := os.ReadFile(filepath.Join(req.Cwd, name+".txt"))
+			if err != nil || string(data) != name || !strings.Contains(req.Prompt, "checked by "+name) {
+				return providers.TurnResult{}, fmt.Errorf("missing integration or review for %s", name)
+			}
+		}
+		text = "verified"
+	default:
+		return providers.TurnResult{}, fmt.Errorf("unexpected turn")
+	}
+	sink.OnAssistantDelta(text)
+	return providers.TurnResult{LastText: text}, nil
+}
+
+func TestNativeSwarmParallelIntegration(t *testing.T) {
+	t.Run("direct", func(t *testing.T) { testNativeSwarm(t, false) })
+	t.Run("resume", func(t *testing.T) { testNativeSwarm(t, true) })
+}
+
+func testNativeSwarm(t *testing.T, interrupt bool) {
+	repo := t.TempDir()
+	shipGit(t, repo, "init", "-q", "-b", "main")
+	shipGit(t, repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-qm", "initial")
+	p := &nativeSwarmProvider{interrupt: interrupt, started: make(chan string, 2), release: make(chan struct{})}
+	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{p}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	project, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Coordinator", Provider: p.ID(), Model: "script", PermissionMode: protocol.BotPermAsk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	order := protocol.StudioOrder{BotID: b.ID, ProjectID: project.ID, Room: "product", Seats: 2, NativeSwarm: true, Brief: "Create client and server"}
+	it, err := cl.StudioOrder(ctx, order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := func() protocol.BotItem {
+		items, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{BotID: b.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range items {
+			if v.ID == it.ID {
+				return v
+			}
+		}
+		t.Fatal("missing order")
+		return protocol.BotItem{}
+	}
+	var release sync.Once
+	unblock := func() { release.Do(func() { close(p.release) }) }
+	defer unblock()
+	waitFor(t, 12*time.Second, "concurrent member turns", func() bool {
+		if item := current(); item.Status != protocol.BotItemInProgress {
+			t.Fatal(item.WaitReason)
+		}
+		return len(p.started) == 2
+	})
+	a, bdir := <-p.started, <-p.started
+	if a == bdir || a == repo || bdir == repo {
+		t.Fatal("shared checkout")
+	}
+	unblock()
+	waitFor(t, 12*time.Second, "swarm review", func() bool { return current().Status != protocol.BotItemInProgress })
+	result := current()
+	if interrupt {
+		if result.Studio.Phase != "stopped" || result.Studio.Tasks[0].PeerReview == "" {
+			t.Fatalf("missing checkpoint: %s", result.WaitReason)
+		}
+		if _, err := cl.StudioControl(ctx, protocol.StudioControl{ItemID: it.ID, UpdatedAt: result.UpdatedAt, Action: "resume"}); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, 12*time.Second, "resumed review", func() bool { return current().Status != protocol.BotItemInProgress })
+		result = current()
+		if len(p.started) != 0 {
+			t.Fatal("replayed completed work")
+		}
+	}
+	if !result.Studio.NativeSwarm || result.Summary != "verified" || result.Studio.Phase != "review" || len(result.Studio.Tasks) != 2 {
+		t.Fatalf("incomplete swarm: %s %s", result.WaitReason, result.Summary)
+	}
+	for _, task := range result.Studio.Tasks {
+		if task.AgentID == "" || task.Status != "integrated" || task.PeerReview == "" {
+			t.Fatal(task)
+		}
+	}
+	if shipGit(t, repo, "status", "--porcelain") != "" {
+		t.Fatal("changed original checkout")
+	}
+}
+
+type swarmTestProvider struct{ shipScriptProvider }
+
+func (*swarmTestProvider) ID() string { return "antigravity" }
+func (p *swarmTestProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
+	snap := p.shipScriptProvider.Snapshot(ctx)
+	snap.Provider = p.ID()
+	snap.Models[0].Provider = p.ID()
+	return snap
+}
+
+func TestStudioSwarmDispatchAndRevision(t *testing.T) {
+	p := &swarmTestProvider{}
+	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{p}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	b, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Swarm", Provider: p.ID(), Model: "script", PermissionMode: protocol.BotPermAsk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	order := protocol.StudioOrder{BotID: b.ID, Room: "product", Brief: "Plan release", Criteria: "Cover rollback", Seats: 3, Delivery: true, Swarm: true}
+	if _, err = cl.StudioOrder(ctx, order); err == nil {
+		t.Fatal("accepted conflicting delivery modes")
+	}
+	order.Seats, order.Delivery = 1, false
+	for i := 1; i <= 2; i++ {
+		it, err := cl.StudioOrder(ctx, order)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, 10*time.Second, "swarm report", func() bool {
+			items, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{BotID: b.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, item := range items {
+				if item.ID == it.ID && item.Status != protocol.BotItemInProgress {
+					if !item.Studio.Swarm || item.Studio.Phase != "review" || len(item.Studio.Hires) != 0 || item.Summary != "Done." {
+						t.Fatalf("unexpected report: %+v %s", item.Studio, item.Summary)
+					}
+					return true
+				}
+			}
+			return false
+		})
+		prompt := p.lastPrompt()
+		p.mu.Lock()
+		count := len(p.prompts)
+		p.mu.Unlock()
+		if count != i || !strings.HasPrefix(prompt, "/swarm ") || !strings.Contains(prompt, "Cover rollback") || !strings.Contains(prompt, order.Feedback) {
+			t.Fatalf("turn %d: %q", count, prompt)
+		}
+		order = protocol.StudioOrder{BotID: b.ID, ContinueFrom: it.ID, Feedback: "Add deadlines"}
+	}
 }
 
 func TestOrcaBotsEndToEnd(t *testing.T) {

@@ -27,6 +27,57 @@ func crewByRoom(t *testing.T, crews *[12]studio.Crew, room string) studio.Crew {
 	return studio.Crew{}
 }
 
+func TestSwarmOfficePreservesGroupSizes(t *testing.T) {
+	it := studioItem("many", "product", protocol.BotItemInProgress, "building", "", 0)
+	m := it.Studio
+	m.NativeSwarm = true
+	m.Hires = nil
+	for i := range 64 {
+		group := "Development"
+		if i >= 39 {
+			group = "Art"
+		}
+		if i >= 60 {
+			group = "QA"
+		}
+		if i >= 63 {
+			group = "Release"
+		}
+		m.Hires = append(m.Hires, protocol.StudioHire{Group: group, Name: group})
+		status := "queued"
+		if i < 8 {
+			status = "running"
+		}
+		m.Tasks = append(m.Tasks, protocol.StudioTask{Status: status})
+	}
+	seen := map[int]bool{}
+	running := 0
+	for _, wing := range swarmWings(m) {
+		crews := wingCrews(it, wing, roomTitle)
+		occupied := map[int]bool{}
+		for _, pod := range wing {
+			c := crews[pod.room]
+			if occupied[pod.room] || len(pod.people) > studio.WingCapacity(c.Room) || c.Headcount() != len(pod.people) {
+				t.Fatal(pod)
+			}
+			occupied[pod.room] = true
+			if pod.total != map[string]int{"Development": 39, "Art": 21, "QA": 3, "Release": 1}[pod.group] {
+				t.Fatal(pod)
+			}
+			for seat, i := range pod.people {
+				if seen[i] || c.Working[seat] != (i < 8) {
+					t.Fatal(i)
+				}
+				seen[i] = true
+			}
+			running += pod.running
+		}
+	}
+	if len(seen) != 64 || running != 8 {
+		t.Fatal(len(seen), running)
+	}
+}
+
 func TestStudioCrews(t *testing.T) {
 	if len(rooms) != 12 {
 		t.Fatalf("Floor.Crews holds 12 rooms, the studio has %d", len(rooms))
@@ -67,7 +118,7 @@ func TestStudioCrews(t *testing.T) {
 	if ops := crewByRoom(t, crews, "ops"); !ops.NeedsYou {
 		t.Errorf("review phase must need the CEO: %+v", ops)
 	}
-	for _, room := range []string{"design", "launch", "security", "meeting"} {
+	for _, room := range []string{"security", "meeting"} {
 		if c := crewByRoom(t, crews, room); c.Headcount() != 0 || c.Keys != [4]string{} || c.NeedsYou || c.Phase != "" {
 			t.Errorf("%s should be empty, got %+v", room, c)
 		}
@@ -176,5 +227,326 @@ func TestStudioFixtureFillsEveryRoom(t *testing.T) {
 	}
 	if !needs || len(items) != 10 {
 		t.Errorf("fixture items %d, needs you %v", len(items), needs)
+	}
+}
+
+func TestOfficeRetainsStaffAndEscalatesFailures(t *testing.T) {
+	done := studioItem("done", "design", protocol.BotItemClosed, "review", "", 1)
+	failed := studioItem("fail", "engineering", protocol.BotItemNeedsYou, "stopped", "", 2)
+	waiting := studioItem("check", "ops", protocol.BotItemNeedsYou, "review", "", 3)
+	bots := []protocol.Bot{{ID: waiting.BotID, Name: waiting.Studio.Lead}, {ID: done.BotID, Name: done.Studio.Lead}, {ID: failed.BotID, Name: failed.Studio.Lead}}
+	floor := studioCrews([]protocol.BotItem{done, failed, waiting}, bots, "", roomTitle)
+	if c := crewByRoom(t, floor, "design"); c.Headcount() != 3 || c.Phase != "idle" || c.NeedsYou {
+		t.Errorf("accepted team lost: %+v", c)
+	}
+	if c := crewByRoom(t, floor, "engineering"); c.Phase != "stopped" || !c.NeedsYou || c.Active != -1 {
+		t.Errorf("failure hidden: %+v", c)
+	}
+	if c := crewByRoom(t, floor, "lounge"); c.Headcount() != 0 {
+		t.Errorf("staff in two places: %+v", c)
+	}
+}
+
+func TestStudioReviewDay(t *testing.T) {
+	now := time.Date(2026, 12, 16, 0, 30, 0, 0, time.FixedZone("JST", 9*3600))
+	signed := studioItem("accepted", "product", protocol.BotItemClosed, "review", "", 3)
+	signed.UpdatedAt = now.UTC()
+	old := studioItem("earlier", "design", protocol.BotItemClosed, "review", "", 1)
+	old.UpdatedAt = now.UTC().Add(-time.Hour)
+	returned := studioItem("revision", "engineering", protocol.BotItemClosed, "returned", "", 2)
+	returned.UpdatedAt = now.UTC()
+	list := []protocol.BotItem{signed, old, returned}
+	if got := summarizeOffice(list, nil, now); got.today != 1 || got.decisions != 0 || got.running != 0 {
+		t.Fatalf("wrong sign-off count: %+v", got)
+	}
+	if got := acceptedStages(officeMilestones(list, "ws")); got != 2 {
+		t.Fatalf("returned work counted toward acceptance: %d", got)
+	}
+}
+
+func TestOfficeScopeAndInbox(t *testing.T) {
+	a := studioItem("a", "design", protocol.BotItemNeedsYou, "stopped", "", 1)
+	b := studioItem("b", "design", protocol.BotItemClosed, "review", "", 2)
+	c := studioItem("c", "design", protocol.BotItemInProgress, "building", "h1-c", 3)
+	c.WorkspaceID = "other"
+	list := []protocol.BotItem{b, c, a}
+	desks := officeDesks(officeItems(list, "ws"))
+	if desks["design"].ID != "a" {
+		t.Fatalf("a newer closed or unrelated job masked an exception: %v", desks)
+	}
+	b.Studio.Previous = a.ID
+	if got := officeDesks(officeItems(list, "ws"))["design"]; got.ID != "b" {
+		t.Fatalf("completed retry left stale alert: %v", got)
+	}
+	agents := []protocol.AgentSnapshot{{ID: c.Studio.ActiveID, PendingPermissions: []protocol.AgentPermissionRequest{{ID: "ask"}}}}
+	shown := officeAttention(list, agents, "approval")
+	if shown[1].Status != protocol.BotItemNeedsYou || shown[1].WaitReason != "approval" || list[1].Status != protocol.BotItemInProgress {
+		t.Fatal("approval must be a derived status")
+	}
+	now := time.Date(2026, 12, 16, 0, 30, 0, 0, time.FixedZone("JST", 9*3600))
+	c.Studio.Charges = []protocol.StudioCharge{{At: now.UTC(), USD: 1.25}, {At: now.Add(-time.Hour), USD: 4}}
+	got := summarizeOffice(shown, nil, now)
+	if got.cost != 1.25 || got.running != 0 || got.blocked != 0 || got.decisions != 1 {
+		t.Fatalf("summary: %+v", got)
+	}
+}
+
+func TestOfficeEmployeeHandoff(t *testing.T) {
+	a := studioItem("a", "design", protocol.BotItemClosed, "review", "", 1)
+	b := studioItem("b", "engineering", protocol.BotItemInProgress, "planning", "lead-b", 2)
+	b.BotID = a.BotID
+	b.Studio.Hires[0].Role = " FRONTEND "
+	if a.StudioEmployeeID(1) != b.StudioEmployeeID(1) || a.Studio.Hires[0].AgentID == b.Studio.Hires[0].AgentID {
+		t.Fatal("handoff lost identity or reused a conversation")
+	}
+	b.Studio.Hires[1].Role = "Frontend"
+	if b.StudioEmployeeID(1) == b.StudioEmployeeID(2) {
+		t.Fatal("duplicate roles collapsed")
+	}
+	floor := studioCrews([]protocol.BotItem{a, b}, nil, "", roomTitle)
+	seen := map[string]string{}
+	for _, room := range floor {
+		for _, id := range room.Employees {
+			if id == "" {
+				continue
+			}
+			if old := seen[id]; old != "" {
+				t.Errorf("%s is in both %s and %s", id, old, room.Room)
+			}
+			seen[id] = room.Room
+		}
+	}
+	if seen[a.BotID] != "engineering" || seen[a.StudioEmployeeID(1)] != "engineering" {
+		t.Fatal("handoff has no destination")
+	}
+}
+
+func TestOfficeShiftAndRoster(t *testing.T) {
+	it := studioItem("closed", "design", protocol.BotItemClosed, "review", "", 1)
+	items := []protocol.BotItem{it}
+	staff := officeRoster(items, []protocol.Bot{{ID: it.BotID, Name: it.Studio.Lead}})
+	if len(staff) != 4 {
+		t.Fatalf("expected one lead and three actual conversations, got %+v", staff)
+	}
+	floor := studioCrews(items, nil, "", roomTitle)
+	off := map[string]string{it.BotID: it.ID}
+	absent := officeAttendance(floor, off)
+	if crewByRoom(t, absent, "design").Names[0] != "" || crewByRoom(t, floor, "design").Names[0] == "" {
+		t.Fatal("off-duty employee still seated or state mutated")
+	}
+	next := studioItem("new", "design", protocol.BotItemInProgress, "planning", "lead-new", 2)
+	next.BotID = it.BotID
+	if got := crewByRoom(t, officeAttendance(studioCrews(append(items, next), nil, "", roomTitle), off), "design"); got.Names[0] == "" || got.Active != 0 {
+		t.Fatal("new assignment did not restore lead")
+	}
+}
+
+func TestOfficeInboxHidesRetriedFailuresOnly(t *testing.T) {
+	a := studioItem("original", "ops", protocol.BotItemNeedsYou, "stopped", "", 1)
+	b := studioItem("review", "launch", protocol.BotItemNeedsYou, "review", "", 2)
+	c := studioItem("latest", "ops", protocol.BotItemInProgress, "building", "lead-latest", 3)
+	c.Studio.Previous = a.ID
+	summary := summarizeOffice([]protocol.BotItem{a, b, c}, nil, time.Now())
+	if summary.running != 1 || summary.decisions != 1 || summary.blocked != 0 {
+		t.Errorf("summary %+v", summary)
+	}
+}
+
+func TestOfficeRosterAfterRetry(t *testing.T) {
+	failed := studioItem("failed", "ops", protocol.BotItemNeedsYou, "stopped", "", 1)
+	retry := studioItem("retry", "ops", protocol.BotItemClosed, "review", "", 2)
+	retry.BotID = failed.BotID
+	retry.Studio.Previous = failed.ID
+	items := []protocol.BotItem{failed, retry}
+	staff := officeRoster(items, nil)
+	if len(staff) != 4 {
+		t.Fatalf("retry changed the team size to %d", len(staff))
+	}
+	for _, person := range staff {
+		if person.item.ID != retry.ID {
+			t.Errorf("%s still points to %s after the retry was accepted", person.key, person.item.ID)
+		}
+	}
+	if items[0].Studio.Phase != "stopped" || items[0].Status != protocol.BotItemNeedsYou {
+		t.Fatal("building the roster changed the original failure")
+	}
+}
+
+func TestStudioDepartmentAttendance(t *testing.T) {
+	it := studioItem("a", "product", protocol.BotItemInProgress, "building", "h1-a", 1)
+	m := it.Studio
+	m.Delivery = true
+	m.Steps = []protocol.StudioStep{{Room: "meeting", AgentID: "h1-a"}}
+	m.Hires = m.Hires[:1]
+	m.Hires[0].EmployeeID, m.Hires[0].Department = "ada", "design"
+	staff := []protocol.StudioEmployee{{ID: it.BotID, Name: "Ken", Room: "product"}, {ID: "ada", Name: "Ada", Room: "design", Seat: 2, Look: 7}}
+	items := []protocol.BotItem{it}
+	check := func(scoped []protocol.BotItem, want string, seat int) {
+		t.Helper()
+		floor := officeStaffFloor(studioCrews(scoped, nil, "", roomTitle), staff, items, scoped)
+		found := 0
+		for _, c := range floor {
+			for n, id := range c.Employees {
+				if id != "ada" {
+					continue
+				}
+				found++
+				if c.Room != want || n != seat || c.Names[n] != "Ada" || c.Looks[n] != 8 || (len(scoped) > 0 && c.Active != n) {
+					t.Fatalf("incorrect employee placement: %+v", c)
+				}
+			}
+		}
+		if (want == "" && found != 0) || (want != "" && found != 1) {
+			t.Fatalf("expected %q, found %d copies", want, found)
+		}
+	}
+	check(items, "meeting", 1)
+	m.Steps[0].Room = "design"
+	check(items, "design", 2)
+	check(nil, "", 0)
+	items[0].Status = protocol.BotItemClosed
+	check(nil, "design", 2)
+	staff[1].OffDuty = true
+	check(nil, "", 0)
+}
+
+func TestOfficeLeadBeforeRosterRefresh(t *testing.T) {
+	it := studioItem("new-lead", "engineering", protocol.BotItemInProgress, "planning", "", 1)
+	it.Studio.Lead = "Ken"
+	items := []protocol.BotItem{it}
+	base := studioCrews(items, nil, "", roomTitle)
+	if c := crewByRoom(t, base, "engineering"); c.Looks[0] != 8 {
+		t.Fatalf("missing preview while loading roster: %v", c.Looks)
+	}
+	staff := []protocol.StudioEmployee{{ID: it.BotID, Name: "Ken", Room: "engineering", Look: 21}}
+	if c := crewByRoom(t, officeStaffFloor(base, staff, items, items), "engineering"); c.Looks[0] != 22 {
+		t.Fatalf("saved style lost: %v", c.Looks)
+	}
+}
+
+func TestOfficePreviewDoesNotHireOrChangeFaces(t *testing.T) {
+	empty := studioCrews(nil, nil, "", roomTitle)
+	original := *empty
+	for i, r := range rooms {
+		if !r.assignable() {
+			continue
+		}
+		f := studio.Floor{Room: r.id, Crews: empty}
+		previewOfficeLead(&f, i, r.name)
+		it := studioItem("first", r.id, protocol.BotItemInProgress, "planning", "", 1)
+		it.Studio.Lead = r.name
+		c := crewByRoom(t, studioCrews([]protocol.BotItem{it}, nil, "", roomTitle), r.id)
+		if f.Names[0] != r.name || f.Crews[i].Headcount() != 0 || f.Crews[i].Looks[0] != c.Looks[0] || c.Looks[0] < 1 || c.Looks[0] > 24 {
+			t.Errorf("%s preview %+v first assignment %+v", r.id, f.Crews[i], c)
+		}
+		if *empty != original {
+			t.Fatal("preview mutated the live roster")
+		}
+	}
+}
+
+func TestOfficeParallelPermission(t *testing.T) {
+	it := studioItem("a", "product", protocol.BotItemInProgress, "building", "", 1)
+	m := it.Studio
+	m.Delivery = true
+	m.Steps = []protocol.StudioStep{{Room: "design", Report: "done"}}
+	m.Hires[1].EmployeeID = "worker"
+	m.Tasks = []protocol.StudioTask{{Status: "running", AgentID: "other"}, {EmployeeID: "worker", AgentID: "task", Status: "running"}}
+	items := []protocol.BotItem{it}
+	staff := []protocol.StudioEmployee{{ID: "worker", Name: "Ada", Room: "engineering", Seat: 2}}
+	flagged := officeAttention(items, []protocol.AgentSnapshot{{ID: "task", PendingPermissions: []protocol.AgentPermissionRequest{{ID: "pending"}}}}, "review")
+	if flagged[0].Status != protocol.BotItemNeedsYou || flagged[0].Studio.ActiveID != "task" || m.ActiveID != "" {
+		t.Fatal("approval lost or source item changed")
+	}
+	floor := officeStaffFloor(studioCrews(flagged, nil, "", roomTitle), staff, items, flagged)
+	assignWorkloads(floor, staff, flagged)
+	c := crewByRoom(t, floor, "engineering")
+	if c.Workload.Running != 1 || c.Workload.Tasks != 1 || crewByRoom(t, floor, "product").Workload.Running != 1 {
+		t.Fatal("parallel work attributed to the wrong desk")
+	}
+	assignWorkloads(floor, nil, nil)
+	if crewByRoom(t, floor, "engineering").Workload.Tasks != 0 {
+		t.Fatal("stale screen after changing project")
+	}
+	if c.Keys[2] != "task" || c.Job != it.ID || c.Report.Running != 2 {
+		t.Fatal("desk did not route to task", c)
+	}
+}
+
+func TestStudioStoreyBindings(t *testing.T) {
+	old := officeFloors{Products: [protocol.StudioFloors]string{"main", "existing"}}
+	for _, c := range []struct {
+		ws    string
+		upper bool
+		level int
+	}{{"main", false, 0}, {"existing", false, 1}, {"another", true, 1}, {"", false, 0}} {
+		if got := old.levelFor(protocol.BotItem{WorkspaceID: c.ws, Studio: &protocol.StudioMission{Upper: c.upper}}); got != c.level {
+			t.Errorf("%s opened on level %d", c.ws, got)
+		}
+	}
+	people := []protocol.StudioEmployee{{ID: "a", Room: "design", Seat: 1}, {ID: "b", Room: "design", Seat: 1, Upper: true}}
+	for _, p := range people {
+		got := floorStaff(people, p.Upper)
+		if len(got) != 1 || got[0].ID != p.ID {
+			t.Fatal(got)
+		}
+	}
+}
+
+func TestScopedWorkstation(t *testing.T) {
+	it := studioItem("work", "engineering", protocol.BotItemInProgress, "building", "agent", 1)
+	it.Number = 41
+	it.Studio.Tasks = []protocol.StudioTask{{Status: "running"}, {Status: "integrated"}, {Status: "blocked"}}
+	code := 1
+	it.Studio.Evidence = &protocol.StudioEvidence{Tree: "123456789", ExitCode: &code, Output: "failed", Diff: protocol.TurnDiffStat{Files: 2, Additions: 3, Deletions: 1}}
+	var c studio.Crew
+	seatCrew(&c, it)
+	r := c.Report
+	if r.Number != 41 || r.Running != 1 || r.Integrated != 1 || r.Blocked != 1 || r.Check != "EXIT 1" || r.Files != 2 || r.Added != 3 || r.Removed != 1 || r.Revision != "12345678" || r.Output[3] != "failed" {
+		t.Fatal(r)
+	}
+	row := protocol.TimelineRow{Timestamp: it.CreatedAt, AgentID: "agent", Item: protocol.TimelineItem{Detail: &protocol.ToolCallDetail{Type: protocol.ToolDetailShell, Output: "one\ntwo\nthree\nfour\nfive"}}}
+	other, old, retired := row, row, row
+	other.AgentID = "different"
+	old.Timestamp = it.CreatedAt.Add(-time.Minute)
+	retired.Retired = true
+	applyScreenActivity(&r, it, []protocol.TimelineRow{other, old, retired})
+	if r != c.Report {
+		t.Fatal("unrelated output")
+	}
+	applyScreenActivity(&r, it, []protocol.TimelineRow{row})
+	if r.Source != "TERMINAL" || r.Output[0] != "two" || r.Output[3] != "five" {
+		t.Fatal(r)
+	}
+	row.Item.Detail = &protocol.ToolCallDetail{Type: protocol.ToolDetailEdit, NewString: "return next"}
+	applyScreenActivity(&r, it, []protocol.TimelineRow{row})
+	if r.Source != "EDIT" || r.Output[3] != "return next" {
+		t.Fatal(r)
+	}
+}
+
+func TestLiveBoardSnapshot(t *testing.T) {
+	now := time.Date(2026, 12, 17, 0, 5, 0, 0, time.FixedZone("JST", 9*3600))
+	run := studioItem("run", "engineering", protocol.BotItemInProgress, "building", "", 1)
+	run.Studio.Upper = true
+	failed := studioItem("failed", "product", protocol.BotItemNeedsYou, "stopped", "", 2)
+	run.Studio.Previous = failed.ID
+	check := studioItem("check", "product", protocol.BotItemNeedsYou, "review", "", 3)
+	done := studioItem("done", "product", protocol.BotItemClosed, "review", "", 4)
+	done.UpdatedAt = now.Add(-time.Minute).UTC()
+	older := studioItem("older", "product", protocol.BotItemClosed, "review", "", 5)
+	older.UpdatedAt = now.Add(-time.Hour)
+	list := []protocol.BotItem{failed, run, check, older, done, {}}
+	s := wallSnapshot(list, officeFloors{}, summarizeOffice(list, nil, now), now)
+	if s.floor[1][4] != 1 || s.floor[0][3] != 1 || s.floor[0][2] != 0 || s.week[5] != 1 || s.week[6] != 1 || s.recent[0].ID != "done" {
+		t.Fatalf("incorrect live summary %+v", s)
+	}
+	run.Status = protocol.BotItemClosed
+	run.Studio.Phase = "review"
+	run.UpdatedAt = now
+	list[1] = run
+	s = wallSnapshot(list, officeFloors{}, summarizeOffice(list, nil, now), now)
+	if s.floor[1][4] != 0 || s.week[6] != 2 || s.recent[0].ID != "run" {
+		t.Fatal("stale snapshot after completion")
 	}
 }

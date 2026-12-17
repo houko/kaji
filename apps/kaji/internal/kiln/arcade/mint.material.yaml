@@ -1,0 +1,6 @@
+type: material
+version: 1
+name: mint
+baseColor: '#43efd9'
+roughness: 0.38
+emissive: '#219185'

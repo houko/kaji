@@ -946,7 +946,11 @@ func (b *BotsState) UpsertItem(item protocol.BotItem) {
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		timeout := 10 * time.Second
+		if item.Studio != nil {
+			timeout = 40 * time.Second
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		saved, err := cl.UpsertBotItem(ctx, item)
 		b.app.Scope.Post(func() {

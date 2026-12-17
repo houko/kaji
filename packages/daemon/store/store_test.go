@@ -8,6 +8,43 @@ import (
 	"github.com/yldm/kaji/packages/protocol"
 )
 
+func TestStudioRevisionRollback(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	prior, err := st.SaveBotItem(protocol.BotItem{ID: "original", BotID: "lead", Status: protocol.BotItemNeedsYou, Studio: &protocol.StudioMission{Phase: "review"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := protocol.BotItem{ID: "next", BotID: "lead", Status: protocol.BotItemInProgress, Studio: &protocol.StudioMission{Previous: prior.ID, Phase: "planning"}}
+	if _, err := st.db.Exec("CREATE TRIGGER reject_revision BEFORE INSERT ON bot_items WHEN NEW.id='next' BEGIN SELECT RAISE(ABORT, 'write failed'); END"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.SaveStudioRevision(prior, next); err == nil {
+		t.Fatal("expected write failure")
+	}
+	got, ok, err := st.GetBotItem(prior.ID)
+	if err != nil || !ok || got.Status != protocol.BotItemNeedsYou || got.Studio.Phase != "review" || !got.UpdatedAt.Equal(prior.UpdatedAt) {
+		t.Fatal("original delivery changed despite rollback", got, err)
+	}
+	if _, err := st.db.Exec("DROP TRIGGER reject_revision"); err != nil {
+		t.Fatal(err)
+	}
+	newer, err := st.SaveBotItem(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.SaveStudioRevision(prior, next); err == nil {
+		t.Fatal("stale review overwrote a later decision")
+	}
+	closed, created, err := st.SaveStudioRevision(newer, next)
+	if err != nil || closed.Studio.Phase != "returned" || created.Number != prior.Number+1 {
+		t.Fatal(closed, created, err)
+	}
+}
+
 func TestStoreCRUDAndTimelineRewind(t *testing.T) {
 	st, err := Open(":memory:")
 	if err != nil {

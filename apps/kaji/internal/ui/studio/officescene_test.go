@@ -35,6 +35,42 @@ func officeSceneFixture(t *testing.T) (*sceneformat.SceneDoc, *scenemodel.Built)
 	return doc, scene
 }
 
+func TestAtriumExhibits(t *testing.T) {
+	doc, original := officeSceneFixture(t)
+	installAtriumExhibits(doc)
+	scene, err := scenemodel.Build(doc, scene3d.NewScene().Root(), scenemodel.NewAssets(assets))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"prop_lobby_0", "prop_lobby_1", "prop_lobby_2"} {
+		if original.Objects[id] == nil || scene.Objects[id] != nil {
+			t.Fatal(id)
+		}
+	}
+	if err := fitStorey(scene, &research); err != nil {
+		t.Fatal(err)
+	}
+	w := officeWorld("lobby")
+	w.upper, w.built = true, scene
+	f := Floor{Room: "lobby", Office: true, Upper: true, FirstPerson: true}
+	w.step(.016, f, func(int) {})
+	w.pose(f)
+	w.sceneMode(f)
+	r, _ := w.officeRoom()
+	for _, hero := range []string{"ken", "luna"} {
+		n := scene.Objects["prop_lobby_"+hero]
+		if n == nil || !n.EffectiveVisible() {
+			t.Fatal(hero)
+		}
+		eye := r.world(vec{Y: 1.6, Z: 1.55})
+		center := r.world(n.Local.Pos).Add(vec{Y: .7})
+		w.objectView = nil
+		if !w.useObject(math3d.Ray{Origin: eye, Dir: center.Sub(eye).Norm()}, f) || w.objectView == nil || w.objectView.center.Sub(center).Len() > .1 {
+			t.Errorf("cannot inspect %s", hero)
+		}
+	}
+}
+
 // officeObject reports whether a scene object belongs to the office floor and must stay hidden on campus.
 func officeObject(id string) bool {
 	for _, prefix := range []string{"office_", "room_", "prop_", "lamp_", "wall_", "staff_"} {
@@ -350,7 +386,7 @@ func TestSkinnedInstances(t *testing.T) {
 			t.Fatalf("%s is not skinned", id)
 		}
 		root := scene.Objects[id]
-		for _, name := range jointNames {
+		for _, name := range jointNames[:jShoeL] {
 			n := root.FindByName(name)
 			if n == nil || !slices.Contains(d.Skin.Joints, n) {
 				t.Fatalf("%s: %s is not a joint of its skin", id, name)
@@ -436,7 +472,7 @@ func TestOfficeSceneGlow(t *testing.T) {
 // Every desk seat finds the one status strip on its monitor's back, and no screen face is mistaken for one.
 func TestOfficeSceneStatusStrips(t *testing.T) {
 	_, scene := officeSceneFixture(t)
-	strips := statusStrips(scene)
+	strips := statusStrips(scene, &layout)
 	desks := 0
 	for _, r := range layout.Rooms {
 		if r.Kind != "desk" {
@@ -626,82 +662,90 @@ func TestOfficeSceneCastLook(t *testing.T) {
 	}
 }
 
-// TestWallCut decides which wall sides are cut away as the view turns: the sides facing the camera go down, the far sides and those seen edge-on stay up.
-func TestWallCut(t *testing.T) {
-	for _, c := range []struct {
-		orbit float32
-		cut   string
-	}{
-		{0, "s"},                // looking north from the south
-		{math.Pi / 2, "e"},      // looking west from the east
-		{math.Pi, "n"},          // looking south from the north
-		{-math.Pi / 2, "w"},     // looking east from the west
-		{3 * math.Pi / 4, "ne"}, // looking south-west from the north-east
-		{-math.Pi / 4, "sw"},    // looking north-east from the south-west
-	} {
-		for side, n := range sideNormal {
-			if got, want := wallCut(n, c.orbit), strings.Contains(c.cut, side); got != want {
-				t.Errorf("orbit %.2f: side %s cut %v, want %v", c.orbit, side, got, want)
+func TestWallSightline(t *testing.T) {
+	w := &world{built: buildStudio(t), office: true, room: "lobby"}
+	s := w.officeNodes()
+	for _, wall := range s.walls {
+		if len(wall.surfaces) == 0 {
+			t.Fatalf("no surfaces for %s", wall.node.Name)
+		}
+		surface := wall.surfaces[0]
+		bounds := surface.node.WorldBounds()
+		if bounds.Empty() {
+			t.Fatal("missing mesh bounds")
+		}
+		center := bounds.Center()
+		normal := vec{X: wall.normal[0] * 5, Z: wall.normal[1] * 5}
+		player := center.Sub(normal).Sub(vec{Y: .85})
+		for _, tc := range []struct {
+			eye             vec
+			follow, blocked bool
+		}{
+			{center.Add(normal), true, true},
+			{center.Add(normal), false, false},
+			{center.Sub(normal).Sub(normal), true, false},
+		} {
+			s.wallSightline(tc.eye, player, tc.follow)
+			if tc.blocked {
+				if surface.m.AlphaMode != render3d.AlphaBlend || surface.m.BaseColor.W != surface.alpha*.22 {
+					t.Fatalf("%s blocking camera", wall.node.Name)
+				}
+			} else if surface.m.BaseColor.W != surface.alpha || surface.m.AlphaMode != surface.mode {
+				t.Fatalf("%s lost original material", wall.node.Name)
 			}
 		}
 	}
 }
 
-// TestOfficeCutaway finds the wall groups the models export and lowers the ones facing the camera, easing over cutEase, with decor hidden once its wall is down.
-func TestOfficeCutaway(t *testing.T) {
+func TestOfficeWallHeight(t *testing.T) {
 	w := &world{built: buildStudio(t), office: true, room: "lobby"}
 	s := w.officeNodes()
 	sides := map[string]int{}
+	facades := map[[2]float32]int{}
 	for _, c := range s.walls {
+		if c.facade {
+			facades[c.normal]++
+		}
 		for side, n := range sideNormal {
 			if n == c.normal {
 				sides[side]++
 			}
 		}
-		if c.height < 2 || c.height > 3 {
+		if c.facade {
+			if c.height != 3.60 {
+				t.Errorf("facade height %.2f m, want 3.60 m", c.height)
+			}
+		} else if c.height < 2 || c.height > 3 {
 			t.Errorf("a wall %.2f m high", c.height)
 		}
 	}
-	// Every room has a back wall and decor on it, the two glass rooms three glass walls more, and the floor its window wall, the core's four walls and the lifts.
-	if want := map[string]int{"n": 2*len(layout.Rooms) + 3, "s": 3, "w": 3, "e": 3}; fmt.Sprint(sides) != fmt.Sprint(want) {
+	for side, n := range sideNormal {
+		if facades[n] != 1 {
+			t.Fatalf("side %s has %d exterior walls", side, facades[n])
+		}
+	}
+	// Every room has a back wall and decor on it, the two glass rooms three glass walls more, and the floor four exterior walls, the project wall and lift surrounds.
+	if want := map[string]int{"n": 2*len(layout.Rooms) + 4, "s": 3, "w": 3, "e": 3}; fmt.Sprint(sides) != fmt.Sprint(want) {
 		t.Fatalf("wall sides %v, want %v", sides, want)
 	}
-	f := Floor{Office: true, Room: "lobby"}
-	w.orbit = math.Pi
-	w.sceneMode(f)
-	for _, c := range s.walls {
-		low := c.normal == sideNormal["n"]
-		if sy := c.node.Local.Scale.Y; low != (sy < 1) || low && math.Abs(float64(sy*c.height-wainscot)) > 1e-3 {
-			t.Errorf("looking south, a wall facing %v is %.2f of its height", c.normal, sy)
+	for _, first := range []bool{false, true, false} {
+		for i := range 16 {
+			w.orbit = float32(i) * math.Pi / 8
+			w.elapsed += 1
+			w.sceneMode(Floor{Office: true, Room: "lobby", FirstPerson: first})
+			for _, wall := range s.walls {
+				if wall.node.Local.Scale.Y != 1 || !wall.node.Visible {
+					t.Fatalf("%s at orbit %.2f: scale %.2f visible %v", wall.node.Name, w.orbit, wall.node.Local.Scale.Y, wall.node.Visible)
+				}
+			}
 		}
-		if c.decor && c.node.Visible == low {
-			t.Errorf("decor facing %v visible %v", c.normal, c.node.Visible)
-		}
-	}
-	// Turning back north raises them over cutEase, not at once.
-	w.orbit = 0
-	w.elapsed += cutEase / 2
-	w.sceneMode(f)
-	var back *cutWall
-	for i := range s.walls {
-		if c := &s.walls[i]; c.normal == sideNormal["n"] && !c.decor {
-			back = c
-		}
-	}
-	if sy := back.node.Local.Scale.Y; sy <= wainscot/back.height || sy >= 1 {
-		t.Fatalf("halfway through the ease a back wall is %.2f of its height", sy)
-	}
-	w.elapsed += cutEase
-	w.sceneMode(f)
-	if sy := back.node.Local.Scale.Y; sy != 1 {
-		t.Fatalf("after the ease a back wall is %.2f of its height", sy)
 	}
 }
 
 // overviewReach is the furthest a corner of the floor is from the overview camera at any turn of the view.
 var overviewReach = func() float32 {
 	w := &world{office: true}
-	w.planner().zoom = len(zoomDistances) - 1
+	w.planner().zoom = zoomFar
 	b := layout.Bounds
 	var far float32
 	for o := float32(-math.Pi); o <= math.Pi; o += .05 {
@@ -714,3 +758,136 @@ var overviewReach = func() float32 {
 	}
 	return far
 }()
+
+func TestTerraceDoorSlides(t *testing.T) {
+	w := &world{built: buildStudio(t), office: true, room: "lobby"}
+	s := w.officeNodes()
+	for _, leaf := range s.terraceLeaves {
+		if leaf == nil {
+			t.Fatal("missing terrace door geometry")
+		}
+	}
+	// At a fixed viewing angle only the leaves should move, including on the return trip.
+	w.orbit = math.Pi
+	for _, d := range []float32{-3, -1.2, 0, 1.2, 3, 1.2, 0, -1.2, -3} {
+		w.player = terraceCenter(layout.Terrace.Min[1] + d)
+		w.elapsed += .4
+		w.sceneMode(Floor{Office: true, Room: "lobby"})
+		for _, wall := range s.walls {
+			if wall.facade && wall.normal == sideNormal["s"] && wall.node.Local.Scale.Y != 1 {
+				t.Fatalf("south facade changed height at door offset %.2f: scale %.3f", d, wall.node.Local.Scale.Y)
+			}
+		}
+		a, b := s.terraceLeaves[0].Local.Pos.X, s.terraceLeaves[1].Local.Pos.X
+		if a != -b || d == 0 && b < 1.19 || absf(d) == 3 && b != 0 || absf(d) == 1.2 && (b <= 0 || b >= 1.2) {
+			t.Errorf("at %.2f door offsets %.2f %.2f", d, a, b)
+		}
+	}
+}
+
+func TestAtriumFurnishings(t *testing.T) {
+	w := &world{built: buildStudio(t), office: true, room: "lobby"}
+	scene := w.officeNodes()
+	for i := range scene.furniture {
+		f := Floor{Office: true, Room: "lobby", Furniture: i, HidePlants: i == 1}
+		w.sceneMode(f)
+		for j, node := range scene.furniture {
+			if node == nil || node.Visible != (i == j) {
+				t.Fatalf("setting %d did not isolate furnishing %d", i, j)
+			}
+		}
+		for _, plant := range scene.plants {
+			if plant == nil || plant.Visible == f.HidePlants {
+				t.Fatal("atrium plant visibility does not match the floor preference")
+			}
+		}
+	}
+}
+
+func TestLiftShaftSupportsBothCars(t *testing.T) {
+	floor := buildStudio(t).Objects["office_floor"]
+	shaft := floor.FindByName("liftShaft_0")
+	if shaft == nil {
+		t.Fatal("missing fixed lift shaft")
+	}
+	for n := shaft.Parent(); n != nil; n = n.Parent() {
+		if cutName.MatchString(n.Name) {
+			t.Fatalf("shaft moves with cutaway %s", n.Name)
+		}
+	}
+	p, half := shaft.Local.Pos, shaft.Local.Scale.Scale(.5)
+	edge := layout.Terrace.Min[1]
+	if !officeNear(p.Y+half.Y, 0) || !officeNear(p.Y-half.Y, -12) || !officeNear(p.Z-half.Z, edge) || !officeNear(p.Z+half.Z, edge+1.86) {
+		t.Fatalf("shaft does not join the street, slab and cabin: %+v", shaft.Local)
+	}
+	for _, x := range layout.Lifts {
+		if x-.87 < p.X-half.X || x+.87 > p.X+half.X {
+			t.Fatalf("unsupported lift at %.2f", x)
+		}
+	}
+}
+
+func TestLiftOcclusion(t *testing.T) {
+	w := &world{built: buildStudio(t), office: true, room: "lobby"}
+	s := w.officeNodes()
+	player := vec{X: layout.Lifts[0], Z: layout.Bounds.Max[1] - .4}
+	if len(s.liftSurfaces) == 0 || s.liftBounds.Empty() {
+		t.Fatal("missing lift bank")
+	}
+	for _, tc := range []struct {
+		offset           vec
+		follow, obscured bool
+	}{
+		{vec{Y: 6, Z: 8}, true, true},
+		{vec{Y: 6, Z: 8}, false, false},
+		{vec{Y: 6, Z: -8}, true, false},
+		{vec{X: 8, Y: 6}, true, false},
+	} {
+		s.liftSightline(player.Add(tc.offset), player, tc.follow)
+		for _, surface := range s.liftSurfaces {
+			if alpha := surface.BaseColor.W; alpha <= 0 || (alpha < 1) != tc.obscured {
+				t.Fatalf("camera %+v: unexpected lift opacity %.2f", tc, alpha)
+			}
+		}
+	}
+}
+
+func TestLiftHeightAcrossViews(t *testing.T) {
+	w := &world{built: buildStudio(t), office: true, room: "lobby"}
+	s := w.officeNodes()
+	for _, first := range []bool{false, true, false} {
+		for _, angle := range []float32{0, .75, math.Pi / 2, math.Pi, 0} {
+			w.orbit = angle
+			w.elapsed += 1
+			w.sceneMode(Floor{Office: true, Room: "lobby", FirstPerson: first})
+			for i := range s.liftLeaves {
+				for _, node := range []*scene3d.Node{s.liftLeaves[i][0], s.liftLeaves[i][1], s.liftDigits[i][0], s.liftDigits[i][1]} {
+					if !officeNear(node.WorldTransform().Scale.Y, 1) {
+						t.Fatalf("lift %s compressed at angle %.2f, first person %v", node.Name, angle, first)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestLiftDoorsAndIndicators(t *testing.T) {
+	w := &world{built: buildStudio(t), office: true, room: "lobby"}
+	s := w.officeNodes()
+	for _, car := range []int{1, 2, 0} {
+		w.elapsed++
+		w.sceneMode(Floor{Office: true, Room: "lobby", Upper: car == 2, Lift: car})
+		for i, pair := range s.liftLeaves {
+			travel := float32(0)
+			if car == i+1 {
+				travel = .56
+			}
+			if pair[0].Local.Pos.X != -travel || pair[1].Local.Pos.X != travel {
+				t.Fatalf("wrong door position for lift %d", i)
+			}
+			if s.liftDigits[i][0].Visible != (car != 2) || s.liftDigits[i][1].Visible != (car == 2) {
+				t.Fatal("incorrect floor indicator")
+			}
+		}
+	}
+}

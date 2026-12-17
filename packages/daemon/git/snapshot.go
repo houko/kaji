@@ -85,6 +85,11 @@ func PinSnapshot(ctx context.Context, cwd, ref string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return PinTree(ctx, cwd, ref, tree)
+}
+
+// PinTree keeps an already inspected tree reachable without snapshotting a moving working directory twice.
+func PinTree(ctx context.Context, cwd, ref, tree string) (string, error) {
 	args := []string{"commit-tree", tree, "-m", "kaji checkpoint"}
 	if head, err := runGit(ctx, cwd, "rev-parse", "--verify", "--quiet", "HEAD"); err == nil {
 		args = append(args, "-p", strings.TrimSpace(head))

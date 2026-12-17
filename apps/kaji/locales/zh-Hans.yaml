@@ -1440,6 +1440,432 @@ chatDropFilesHint:
   message: 图片与源码文件将自动上传并附加到当前智能体对话
 navStudio:
   message: "CEO 工作室"
+studioEndShift:
+  message: "下班"
+studioResumeShift:
+  message: "返回工位"
+studioOffDuty:
+  message: "已下班"
+studioCriteria:
+  message: "验收标准"
+studioCriteriaHint:
+  message: "怎样判断任务完成？"
+studioReturn:
+  message: "退回修改"
+studioReturned:
+  message: "已退回"
+studioFeedback:
+  message: "修改意见"
+studioFeedbackHint:
+  message: "写明哪里不符合预期和期望结果"
+studioResubmit:
+  message: "交回原团队"
+studioPrevious:
+  message: "上次交付"
+studioOperations:
+  message: "工作概况"
+studioNewTask:
+  message: "派发任务"
+studioTodayDone:
+  message: "今日验收"
+studioAwaiting:
+  message: "待验收"
+studioActiveStage:
+  message: "当前环节"
+studioSelectLead:
+  message: "为这个项目选择一名真实负责人"
+studioAllWork:
+  message: "全部任务"
+studioPracticeTag:
+  message: "演示"
+studioOpenFiles:
+  message: "交付文件"
+studioFullReport:
+  message: "展开报告"
+studioLess:
+  message: "收起"
+studioInFlight:
+  message: "执行中"
+studioOffice:
+  message: "公司总览"
+studioMemberCount:
+  message: "蜂群成员 · 2–64"
+studioBudgetUSD:
+  message: "预算上限 · 美元"
+studioQuotas:
+  message: "分组人数 · 如 研发=5,测试=3"
+studioTeamLeader:
+  message: "组长"
+studioInvalidLimits:
+  message: "预算或分组人数无效"
+studioBudgetHint:
+  message: "按已上报费用暂停新派单，执行中费用另计"
+studioRaiseBudget:
+  message: "提高预算并继续"
+studioAdjust:
+  message: "调度"
+studioReinforce:
+  message: "增员"
+studioTransfer:
+  message: "调组"
+studioReplace:
+  message: "换人"
+studioWithdraw:
+  message: "撤回"
+studioRework:
+  message: "返工"
+studioGroupName:
+  message: "组名"
+studioRole:
+  message: "职能"
+studioAssignment:
+  message: "任务内容"
+studioCapacity:
+  message: "调整并发"
+studioApplyChange:
+  message: "确认调整"
+studioPrerequisites:
+  message: "前置任务编号 · 逗号分隔"
+studioRestoreBase:
+  message: "恢复派单前版本"
+studioRestoreResult:
+  message: "恢复验收版本"
+studioRestoreCopy:
+  message: "在新工作区恢复"
+studioOpenRestore:
+  message: "打开已恢复版本"
+studioWallCompany:
+  message: "公司"
+studioWallProjects:
+  message: "项目"
+studioWallTeams:
+  message: "部门"
+studioWallTech:
+  message: "技术"
+studioWallPrev:
+  message: "上页"
+studioWallNext:
+  message: "下页"
+studioWallTurns:
+  message: "模型轮次"
+studioWallLatency:
+  message: "平均用时"
+studioWallFailures:
+  message: "失败率"
+studioWallMilestones:
+  message: "里程碑"
+studioLevel2Title:
+  message: "制作管理"
+studioLevel2Lobby:
+  message: "项目中心"
+studioLevel2Product:
+  message: "玩法策划"
+studioLevel2Design:
+  message: "视觉统筹"
+studioLevel2Engineering:
+  message: "技术统筹"
+studioLevel2Launch:
+  message: "版本管理"
+studioLevel2Data:
+  message: "用户研究"
+studioLevel2Marketing:
+  message: "内容策划"
+studioLevel2Support:
+  message: "制作助理"
+studioLevel2Ops:
+  message: "排期管理"
+studioLevel2Security:
+  message: "质量管理"
+studioLevel2Meeting:
+  message: "评审室"
+studioLevel2Lounge:
+  message: "原型体验"
+studioLevel3Title:
+  message: "技术研发"
+studioLevel3Lobby:
+  message: "研发中枢"
+studioLevel3Product:
+  message: "引擎组"
+studioLevel3Design:
+  message: "技术美术"
+studioLevel3Engineering:
+  message: "客户端"
+studioLevel3Launch:
+  message: "服务端"
+studioLevel3Data:
+  message: "性能实验室"
+studioLevel3Marketing:
+  message: "工具组"
+studioLevel3Support:
+  message: "平台适配"
+studioLevel3Ops:
+  message: "构建运维"
+studioLevel3Security:
+  message: "网络组"
+studioLevel3Meeting:
+  message: "联调室"
+studioLevel3Lounge:
+  message: "联机测试"
+studioLevel4Title:
+  message: "艺术创作"
+studioLevel4Lobby:
+  message: "作品展廊"
+studioLevel4Product:
+  message: "分镜设计"
+studioLevel4Design:
+  message: "角色原画"
+studioLevel4Engineering:
+  message: "场景建模"
+studioLevel4Launch:
+  message: "特效组"
+studioLevel4Data:
+  message: "渲染室"
+studioLevel4Marketing:
+  message: "动作捕捉"
+studioLevel4Support:
+  message: "界面设计"
+studioLevel4Ops:
+  message: "资产管理"
+studioLevel4Security:
+  message: "音效组"
+studioLevel4Meeting:
+  message: "录音棚"
+studioLevel4Lounge:
+  message: "动画放映"
+studioLevel5Title:
+  message: "测试发行"
+studioLevel5Lobby:
+  message: "发行中枢"
+studioLevel5Product:
+  message: "验收测试"
+studioLevel5Design:
+  message: "商店素材"
+studioLevel5Engineering:
+  message: "自动化测试"
+studioLevel5Launch:
+  message: "版本发布"
+studioLevel5Data:
+  message: "运营数据"
+studioLevel5Marketing:
+  message: "市场推广"
+studioLevel5Support:
+  message: "设备测试"
+studioLevel5Ops:
+  message: "在线运维"
+studioLevel5Security:
+  message: "合规审核"
+studioLevel5Meeting:
+  message: "发布评审"
+studioLevel5Lounge:
+  message: "玩家体验"
+studioKickoff:
+  message: "组长会后自动派单"
+studioMinutes:
+  message: "会议纪要"
+studioLessons:
+  message: "项目经验"
+studioExtraTurns:
+  message: "再加组长人数和 1 轮纪要"
+studioProjectLibrary:
+  message: "项目资料库"
+studioContinuous:
+  message: "持续检查"
+studioReleaseFlow:
+  message: "发布工作流"
+studioAgendaTitle:
+  message: "会议议题"
+studioParallel:
+  message: "并发数"
+studioTurns:
+  message: "预计模型调用轮次"
+studioSwarmRange:
+  message: "成员数为 2–64，并发数须在 1 到成员数之间。"
+studioSwarmOffice:
+  message: "蜂群办公室"
+studioNative:
+  message: "Kaji 蜂群"
+studioNativeNote:
+  message: "并行分工与交叉复核"
+studioNativeCost:
+  message: "多次调用模型，额度消耗较高"
+studioNativeBoard:
+  message: "蜂群消息板"
+studioPeer:
+  message: "交叉复核"
+studioSwarm:
+  message: "委托给 AGY"
+studioSwarmNote:
+  message: "并行分工与交叉验证 · 额度消耗较高"
+studioSwarmSetup:
+  message: "请启用 Antigravity 插件并安装 agy"
+studioSwarmRun:
+  message: "启动蜂群"
+studioLiveBoard:
+  message: "实时大屏"
+studioWeekDone:
+  message: "近七日验收"
+studioRecentUpdates:
+  message: "最近更新"
+studioFloorWork:
+  message: "楼层任务"
+studioLiveSync:
+  message: "实时同步"
+studioSyncing:
+  message: "同步中"
+studioClosedItem:
+  message: "已关闭"
+studioMap:
+  message: "楼层地图"
+studioBoard:
+  message: "项目看板"
+studioCEO:
+  message: "总裁办公室"
+studioRecruit:
+  message: "招聘员工"
+studioPersonName:
+  message: "员工姓名"
+studioSkill:
+  message: "专业技能"
+studioLook:
+  message: "形象"
+studioRecord:
+  message: "员工档案"
+studioSaveStaff:
+  message: "保存档案"
+studioManager:
+  message: "负责人"
+studioHomeSeat:
+  message: "固定工位"
+studioFullDelivery:
+  message: "跨部门交付"
+studioDeliveryNote:
+  message: "会议 → 设计 → 研发 → 测试 → 验收 · Git 项目最多 3 名研发并行"
+studioHandoffs:
+  message: "交接记录"
+studioMaterials:
+  message: "地面材质"
+studioOak:
+  message: "橡木"
+studioStone:
+  message: "岩板"
+studioSea:
+  message: "海玻璃"
+studioPlanters:
+  message: "绿植"
+studioFurniture:
+  message: "中庭布置"
+studioGallery:
+  message: "展览区"
+studioLibrary:
+  message: "阅读区"
+studioCafe:
+  message: "咖啡吧"
+studioOriginal:
+  message: "角色原装"
+studioUniform:
+  message: "职业装"
+studioSavePlan:
+  message: "存入待办"
+studioPlans:
+  message: "待办任务"
+studioLoadPlan:
+  message: "继续编辑"
+studioConfirmDelete:
+  message: "确认删除"
+studioPlanConflict:
+  message: "请先保存这个部门正在编辑的任务。"
+studioPlanUnavailable:
+  message: "原项目或工作区不可用。"
+studioCheck:
+  message: "验收命令"
+studioChecking:
+  message: "执行检查中"
+studioUnchecked:
+  message: "未运行检查"
+studioCheckHint:
+  message: "交付后在工作区执行，例如 go test ./..."
+studioPassedCheck:
+  message: "检查通过"
+studioFailedCheck:
+  message: "检查未通过"
+studioRecheck:
+  message: "重新检查"
+studioChangedFiles:
+  message: "个文件"
+studioResumeTask:
+  message: "从中断处继续"
+studioWorkerProvider:
+  message: "服务商 · 留空跟随主管"
+studioWorkerModel:
+  message: "模型 · 可选"
+studioTasks:
+  message: "开发任务"
+studioQueuedTask:
+  message: "待执行"
+studioReadyTask:
+  message: "待汇总"
+studioIntegratedTask:
+  message: "已汇总"
+studioBlockedTask:
+  message: "受阻"
+studioDepends:
+  message: "依赖"
+studioReviewCommit:
+  message: "审查并提交"
+studioShipping:
+  message: "拉取请求与 CI"
+studioLookStyle:
+  message: "服装"
+studioJoin:
+  message: "入职日期"
+studioActivity:
+  message: "工作记录"
+studioFreeSeat:
+  message: "自动分配工位"
+studioNoSeats:
+  message: "工位已满"
+studioBackRoster:
+  message: "全体员工"
+studioStaff:
+  message: "员工"
+studioRunning:
+  message: "执行中"
+studioApprovals:
+  message: "待处理"
+studioIssues:
+  message: "异常"
+studioProfile:
+  message: "员工档案"
+studioDepartment:
+  message: "部门管理"
+studioProgress:
+  message: "已验收阶段"
+studioDaily:
+  message: "今日已上报费用（美元）"
+studioIdle:
+  message: "待命"
+studioInbox:
+  message: "待办"
+studioClear:
+  message: "暂无待处理事项"
+studioAll:
+  message: "全部产品"
+studioRetry:
+  message: "修改委托"
+studioRoomHistory:
+  message: "部门历史"
+studioTeam:
+  message: "团队"
+studioStyle:
+  message: "装修"
+studioDay:
+  message: "日光"
+studioNight:
+  message: "夜间"
+studioAnnex:
+  message: "游戏研发中心"
+studioGround:
+  message: "公司总部"
 studioProduct:
   message: "产品部"
 studioEngineering:
@@ -1502,6 +1928,10 @@ studioRemote:
   message: "CEO 指挥台"
 studioOnHost:
   message: "项目文件保存在所选电脑上，员工在该电脑上执行任务。"
+studioFirstPerson:
+  message: "第一视角 · V"
+studioOverhead:
+  message: "俯视 · V"
 studioHint:
   message: "点击移动或找员工交谈  ·  拖动调整视角  ·  WASD 行走  ·  F 互动"
 studioSeats:
@@ -5150,3 +5580,199 @@ skyOpen:
   message: "展开星图"
 skyReward:
   message: "庆典灯火已解锁"
+studioShowroom:
+  message: "游戏展厅"
+studioShowcase:
+  message: "策划演示路线，确定展示重点和体验目标。"
+studioGalleryHall:
+  message: "IP 画廊"
+studioCurate:
+  message: "整理角色立绘、世界观和展陈方案。"
+studioDemoLab:
+  message: "互动演示"
+studioPrototype:
+  message: "制作可操作的演示版本，验证核心体验。"
+studioPublishing:
+  message: "发行运营"
+studioBusiness:
+  message: "商务会议室"
+studioCoffee:
+  message: "咖啡厅"
+studioWelcomeDesk:
+  message: "品牌前台"
+studioProgressHub:
+  message: "研发进度台"
+studioHubPitch:
+  message: "查看当前项目进度和待验收的工作。"
+studioLevelDesign:
+  message: "游戏策划"
+studioLevelBrief:
+  message: "设计玩法、关卡路线和试玩验收标准。"
+studioArtTeam:
+  message: "角色原画"
+studioArtBrief:
+  message: "设计角色造型、配色和原画设定。"
+studioClientTeam:
+  message: "客户端"
+studioClientBrief:
+  message: "实现操作、玩法和客户端表现并验证。"
+studioServerTeam:
+  message: "服务端"
+studioServerBrief:
+  message: "实现服务逻辑，在本地验证接口与数据一致性。"
+studioQaLab:
+  message: "测试机房"
+studioQaBrief:
+  message: "复现问题，执行回归测试，记录结果和风险。"
+studioAnimationTeam:
+  message: "3D 与动画"
+studioAnimationBrief:
+  message: "制作模型、绑定和动作，检查导出结果。"
+studioDevices:
+  message: "设备实验室"
+studioDeviceBrief:
+  message: "验证各设备的输入、画面和性能。"
+studioBuildRoom:
+  message: "构建中心"
+studioPackageLab:
+  message: "版本验证"
+studioPackageBrief:
+  message: "检查本地安装包、版本与完整性。"
+studioSoundRoom:
+  message: "录音棚"
+studioSoundBrief:
+  message: "编排配音台本、音效和混音方案。"
+studioPlayRoom:
+  message: "试玩区"
+studioPlayBrief:
+  message: "试玩星港地图，和同事讨论体验。"
+googleWorkImport:
+  message: "导入桌面应用 OAuth JSON"
+googleWorkClient:
+  message: "选择从 Google Cloud 下载的桌面应用客户端 JSON。"
+googleWorkConnect:
+  message: "前往 Google 授权"
+googleWorkDisconnect:
+  message: "断开本机连接"
+googleWorkRevoke:
+  message: "管理 Google 授权"
+googleWorkFiles:
+  message: "云端硬盘 · 文档 · 表格 · 幻灯片"
+googleWorkFileScope:
+  message: "查看文件信息，创建文件或文件夹"
+googleWorkMailScope:
+  message: "查看邮件头，管理草稿，确认后发送"
+googleWorkEventScope:
+  message: "查看和创建自己日历中的活动"
+googleWorkPending:
+  message: "请在浏览器中完成授权"
+googleWorkInvalid:
+  message: "请选择有效的 Google 桌面应用 OAuth 客户端 JSON。"
+googleWorkAuthError:
+  message: "授权未完成或已过期。请重新连接并允许所选权限。"
+googleWorkStoreError:
+  message: "无法访问系统安全存储。"
+googleWorkFields:
+  message: "请检查必填内容、收件人或开始时间。"
+googleWorkFailed:
+  message: "请求失败。重试写入前请先到 Google 核对结果。"
+googleWorkForbidden:
+  message: "请检查 Google Cloud 中的 API 启用状态和账号权限。"
+googleWorkChanged:
+  message: "草稿已变更或不可用，请在 Gmail 核实。"
+googleWorkBusy:
+  message: "处理中…"
+googleWorkEmpty:
+  message: "暂无记录"
+googleWorkName:
+  message: "标题"
+googleWorkFolder:
+  message: "新建文件夹"
+googleWorkStart:
+  message: "开始时间 · YYYY-MM-DD HH:mm"
+googleWorkDuration:
+  message: "时长（分钟）"
+googleWorkTo:
+  message: "收件人邮箱"
+googleWorkSubject:
+  message: "邮件主题"
+googleWorkBody:
+  message: "邮件正文"
+googleWorkDraft:
+  message: "保存到 Gmail 草稿箱"
+googleWorkReview:
+  message: "核对邮件"
+googleWorkSend:
+  message: "确认发送"
+googleWorkSent:
+  message: "邮件已发送"
+googleWorkSaved:
+  message: "已保存到 Gmail 草稿箱"
+googleWorkCreated:
+  message: "已创建 · 在 Google 中打开"
+googleWorkOnly:
+  message: "仅移除本机连接？已有 Google 文件和草稿会保留。"
+googleWorkMeetNote:
+  message: "Meet 链接可能稍后才会显示在日历里。"
+kilnTitle:
+  message: "Kiln + Stage · 建模与动画"
+stageExport:
+  message: "Stage 导出 MP4"
+stageReveal:
+  message: "在文件夹中查看 MP4"
+stageReady:
+  message: "NSGo Stage · 影片封面"
+stageCover:
+  message: "影片封面"
+stageMissing:
+  message: "未找到渲染器，请安装包含 kaji-stage 的桌面版。"
+kilnNew:
+  message: "从模板新建"
+kilnArcade:
+  message: "星环街机"
+kilnCharacter:
+  message: "角色"
+kilnScene:
+  message: "场景"
+kilnPick:
+  message: "构建或检查本机文件"
+kilnPickHint:
+  message: "Kiln 源文件 · GLB · glTF · OBJ · STL"
+kilnMissing:
+  message: "请先在本机安装 Kiln，再重新打开建模室。"
+kilnInput:
+  message: "请选择 Kiln 场景、CAD、雕刻、装配源文件或支持的模型。"
+kilnBrief:
+  message: "建模需求"
+kilnPrepare:
+  message: "填入设计派单"
+kilnInstruction:
+  message: "使用 Kiln 制作该模型。先读 kiln spec scene，在 assets/kiln 的新子目录编写可编辑源文件和材质。检查源文件，导出 GLB 并执行 check、inspect 和 views。交付源文件、GLB、六视图的路径与三角面、材质、绘制次数，不覆盖已有资产。"
+kilnCriteria:
+  message: "可编辑的 Kiln 源文件、通过检查的 GLB、六视图与模型统计"
+kilnSource:
+  message: "查看源文件"
+kilnOutput:
+  message: "打开成果目录"
+kilnExport:
+  message: "另存 GLB"
+kilnAgain:
+  message: "重新构建"
+kilnTriangle:
+  message: "三角面"
+kilnMaterial:
+  message: "材质"
+kilnDraw:
+  message: "绘制次数"
+kilnTimeout:
+  message: "构建超过 5 分钟。"
+kilnStop:
+  message: "已取消构建"
+kilnReady:
+  message: "六视图验收"
+kilnSaved:
+  message: "GLB 已保存"
+kilnLocal:
+  message: "本机建模"
+kilnDemo:
+  message: "练习模式不会执行真实建模派单。"

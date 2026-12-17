@@ -1440,6 +1440,432 @@ chatDropFilesHint:
   message: 画像やソースファイルがアクティブなエージェントに添付されます
 navStudio:
   message: "CEO スタジオ"
+studioEndShift:
+  message: "退勤"
+studioResumeShift:
+  message: "席に戻る"
+studioOffDuty:
+  message: "勤務外"
+studioCriteria:
+  message: "受け入れ条件"
+studioCriteriaHint:
+  message: "完了と判断する条件を入力"
+studioReturn:
+  message: "修正を依頼"
+studioReturned:
+  message: "差し戻し済み"
+studioFeedback:
+  message: "修正内容"
+studioFeedbackHint:
+  message: "変更点と期待する結果を入力"
+studioResubmit:
+  message: "元のチームに再依頼"
+studioPrevious:
+  message: "前回の納品"
+studioOperations:
+  message: "業務状況"
+studioNewTask:
+  message: "業務を依頼"
+studioTodayDone:
+  message: "本日検収済み"
+studioAwaiting:
+  message: "検収待ち"
+studioActiveStage:
+  message: "現在の工程"
+studioSelectLead:
+  message: "このプロジェクトの担当者を選択"
+studioAllWork:
+  message: "すべての業務"
+studioPracticeTag:
+  message: "デモ"
+studioOpenFiles:
+  message: "成果物"
+studioFullReport:
+  message: "報告を展開"
+studioLess:
+  message: "折りたたむ"
+studioInFlight:
+  message: "進行中"
+studioOffice:
+  message: "会社概要"
+studioMemberCount:
+  message: "メンバー · 2–64"
+studioBudgetUSD:
+  message: "予算 · USD"
+studioQuotas:
+  message: "人数 · 開発=5,テスト=3"
+studioTeamLeader:
+  message: "リーダー"
+studioInvalidLimits:
+  message: "予算または人数が無効です"
+studioBudgetHint:
+  message: "報告済み料金で停止。実行中の料金は別途発生します。"
+studioRaiseBudget:
+  message: "予算を増やして再開"
+studioAdjust:
+  message: "調整"
+studioReinforce:
+  message: "増員"
+studioTransfer:
+  message: "異動"
+studioReplace:
+  message: "交代"
+studioWithdraw:
+  message: "撤回"
+studioRework:
+  message: "再作業"
+studioGroupName:
+  message: "グループ"
+studioRole:
+  message: "職種"
+studioAssignment:
+  message: "担当内容"
+studioCapacity:
+  message: "並列数変更"
+studioApplyChange:
+  message: "変更を確定"
+studioPrerequisites:
+  message: "先行タスク番号 · カンマ区切り"
+studioRestoreBase:
+  message: "開始前に戻す"
+studioRestoreResult:
+  message: "検収版を復元"
+studioRestoreCopy:
+  message: "新しい作業領域に復元"
+studioOpenRestore:
+  message: "復元した版を開く"
+studioWallCompany:
+  message: "会社"
+studioWallProjects:
+  message: "案件"
+studioWallTeams:
+  message: "部門"
+studioWallTech:
+  message: "技術"
+studioWallPrev:
+  message: "前へ"
+studioWallNext:
+  message: "次へ"
+studioWallTurns:
+  message: "実行回数"
+studioWallLatency:
+  message: "平均時間"
+studioWallFailures:
+  message: "失敗率"
+studioWallMilestones:
+  message: "マイルストーン"
+studioLevel2Title:
+  message: "制作管理"
+studioLevel2Lobby:
+  message: "制作本部"
+studioLevel2Product:
+  message: "ゲーム企画"
+studioLevel2Design:
+  message: "美術監修"
+studioLevel2Engineering:
+  message: "技術監修"
+studioLevel2Launch:
+  message: "バージョン管理"
+studioLevel2Data:
+  message: "ユーザー調査"
+studioLevel2Marketing:
+  message: "シナリオ"
+studioLevel2Support:
+  message: "制作補助"
+studioLevel2Ops:
+  message: "進行管理"
+studioLevel2Security:
+  message: "品質管理"
+studioLevel2Meeting:
+  message: "審査室"
+studioLevel2Lounge:
+  message: "試作体験"
+studioLevel3Title:
+  message: "技術開発"
+studioLevel3Lobby:
+  message: "開発本部"
+studioLevel3Product:
+  message: "エンジン"
+studioLevel3Design:
+  message: "技術美術"
+studioLevel3Engineering:
+  message: "クライアント"
+studioLevel3Launch:
+  message: "サーバー"
+studioLevel3Data:
+  message: "性能検証"
+studioLevel3Marketing:
+  message: "ツール"
+studioLevel3Support:
+  message: "機種対応"
+studioLevel3Ops:
+  message: "ビルド運用"
+studioLevel3Security:
+  message: "通信"
+studioLevel3Meeting:
+  message: "結合試験室"
+studioLevel3Lounge:
+  message: "通信テスト"
+studioLevel4Title:
+  message: "アート制作"
+studioLevel4Lobby:
+  message: "ギャラリー"
+studioLevel4Product:
+  message: "絵コンテ"
+studioLevel4Design:
+  message: "キャラクター"
+studioLevel4Engineering:
+  message: "背景モデル"
+studioLevel4Launch:
+  message: "エフェクト"
+studioLevel4Data:
+  message: "レンダリング"
+studioLevel4Marketing:
+  message: "モーション収録"
+studioLevel4Support:
+  message: "UI 設計"
+studioLevel4Ops:
+  message: "素材管理"
+studioLevel4Security:
+  message: "効果音"
+studioLevel4Meeting:
+  message: "録音室"
+studioLevel4Lounge:
+  message: "上映室"
+studioLevel5Title:
+  message: "検証・配信"
+studioLevel5Lobby:
+  message: "配信本部"
+studioLevel5Product:
+  message: "受け入れ検査"
+studioLevel5Design:
+  message: "ストア素材"
+studioLevel5Engineering:
+  message: "自動テスト"
+studioLevel5Launch:
+  message: "リリース"
+studioLevel5Data:
+  message: "運用分析"
+studioLevel5Marketing:
+  message: "宣伝"
+studioLevel5Support:
+  message: "実機検証"
+studioLevel5Ops:
+  message: "運用監視"
+studioLevel5Security:
+  message: "審査対応"
+studioLevel5Meeting:
+  message: "配信審査"
+studioLevel5Lounge:
+  message: "プレイテスト"
+studioKickoff:
+  message: "リーダー会議後に自動配分"
+studioMinutes:
+  message: "議事録"
+studioLessons:
+  message: "プロジェクト履歴"
+studioExtraTurns:
+  message: "各リーダーと議事録に各1回追加"
+studioProjectLibrary:
+  message: "資料庫"
+studioContinuous:
+  message: "継続チェック"
+studioReleaseFlow:
+  message: "リリース手順"
+studioAgendaTitle:
+  message: "議題"
+studioParallel:
+  message: "同時実行数"
+studioTurns:
+  message: "予想ターン数"
+studioSwarmRange:
+  message: "メンバー数は 2～64、同時実行数は 1 以上で人数以内にしてください。"
+studioSwarmOffice:
+  message: "スウォームオフィス"
+studioNative:
+  message: "Kaji スウォーム"
+studioNativeNote:
+  message: "並列作業と相互レビュー"
+studioNativeCost:
+  message: "複数回の呼び出しで使用量が増えます"
+studioNativeBoard:
+  message: "共有ボード"
+studioPeer:
+  message: "相互レビュー"
+studioSwarm:
+  message: "AGY に委任"
+studioSwarmNote:
+  message: "並列作業と相互検証 · 使用量が増えます"
+studioSwarmSetup:
+  message: "Antigravity プラグインを有効にし、agy をインストールしてください"
+studioSwarmRun:
+  message: "スウォームを開始"
+studioLiveBoard:
+  message: "ライブボード"
+studioWeekDone:
+  message: "過去7日の承認"
+studioRecentUpdates:
+  message: "最近の更新"
+studioFloorWork:
+  message: "フロア別タスク"
+studioLiveSync:
+  message: "同期中"
+studioSyncing:
+  message: "読み込み中"
+studioClosedItem:
+  message: "完了"
+studioMap:
+  message: "フロアマップ"
+studioBoard:
+  message: "プロジェクトボード"
+studioCEO:
+  message: "社長室"
+studioRecruit:
+  message: "専門職を採用"
+studioPersonName:
+  message: "氏名"
+studioSkill:
+  message: "得意分野"
+studioLook:
+  message: "外見"
+studioRecord:
+  message: "社員情報"
+studioSaveStaff:
+  message: "社員情報を保存"
+studioManager:
+  message: "責任者"
+studioHomeSeat:
+  message: "固定席"
+studioFullDelivery:
+  message: "部門をまたいで制作"
+studioDeliveryNote:
+  message: "会議 → デザイン → 開発 → テスト → 確認 · Git プロジェクトでは最大3名が並行開発"
+studioHandoffs:
+  message: "引き継ぎ"
+studioMaterials:
+  message: "床の仕上げ"
+studioOak:
+  message: "オーク"
+studioStone:
+  message: "スレート"
+studioSea:
+  message: "シーグラス"
+studioPlanters:
+  message: "観葉植物"
+studioFurniture:
+  message: "アトリウム"
+studioGallery:
+  message: "展示"
+studioLibrary:
+  message: "図書室"
+studioCafe:
+  message: "カフェ"
+studioOriginal:
+  message: "オリジナル衣装"
+studioUniform:
+  message: "オフィス衣装"
+studioSavePlan:
+  message: "後で割り当てる"
+studioPlans:
+  message: "未割り当て"
+studioLoadPlan:
+  message: "依頼を開く"
+studioConfirmDelete:
+  message: "削除を確定"
+studioPlanConflict:
+  message: "この部署で編集中の依頼を先に保存してください。"
+studioPlanUnavailable:
+  message: "元のプロジェクトまたは作業場所を開けません。"
+studioCheck:
+  message: "検証コマンド"
+studioChecking:
+  message: "検証中"
+studioUnchecked:
+  message: "検証未実行"
+studioCheckHint:
+  message: "納品時に作業場所で実行（例 go test ./...）"
+studioPassedCheck:
+  message: "検証成功"
+studioFailedCheck:
+  message: "検証失敗"
+studioRecheck:
+  message: "再検証"
+studioChangedFiles:
+  message: "ファイル"
+studioResumeTask:
+  message: "中断箇所から再開"
+studioWorkerProvider:
+  message: "プロバイダー · 空欄でリーダーと同じ"
+studioWorkerModel:
+  message: "モデル · 任意"
+studioTasks:
+  message: "開発タスク"
+studioQueuedTask:
+  message: "待機中"
+studioReadyTask:
+  message: "統合待ち"
+studioIntegratedTask:
+  message: "統合済み"
+studioBlockedTask:
+  message: "停止中"
+studioDepends:
+  message: "依存"
+studioReviewCommit:
+  message: "確認してコミット"
+studioShipping:
+  message: "プルリクエストと CI"
+studioLookStyle:
+  message: "服装"
+studioJoin:
+  message: "入社日"
+studioActivity:
+  message: "担当業務"
+studioFreeSeat:
+  message: "空席に配置"
+studioNoSeats:
+  message: "満席"
+studioBackRoster:
+  message: "社員一覧"
+studioStaff:
+  message: "社員"
+studioRunning:
+  message: "作業中"
+studioApprovals:
+  message: "要確認"
+studioIssues:
+  message: "停止中"
+studioProfile:
+  message: "社員情報"
+studioDepartment:
+  message: "部門管理"
+studioProgress:
+  message: "承認済み工程"
+studioDaily:
+  message: "本日の報告額（米ドル）"
+studioIdle:
+  message: "待機中"
+studioInbox:
+  message: "受信箱"
+studioClear:
+  message: "確認事項はありません"
+studioAll:
+  message: "すべての製品"
+studioRetry:
+  message: "依頼を修正"
+studioRoomHistory:
+  message: "部門履歴"
+studioTeam:
+  message: "チーム"
+studioStyle:
+  message: "内装"
+studioDay:
+  message: "昼光"
+studioNight:
+  message: "夜間"
+studioAnnex:
+  message: "ゲーム開発センター"
+studioGround:
+  message: "本社"
 studioProduct:
   message: "企画部"
 studioEngineering:
@@ -1502,6 +1928,10 @@ studioRemote:
   message: "CEO コンソール"
 studioOnHost:
   message: "ファイルの保存と作業は選択したパソコンで行います。"
+studioFirstPerson:
+  message: "一人称 · V"
+studioOverhead:
+  message: "俯瞰 · V"
 studioHint:
   message: "タップで移動・会話  ·  ドラッグで視点  ·  WASD 移動  ·  F 会話"
 studioSeats:
@@ -5150,3 +5580,199 @@ skyOpen:
   message: "星図を開く"
 skyReward:
   message: "祭りの灯りを獲得"
+studioShowroom:
+  message: "ゲーム展示"
+studioShowcase:
+  message: "展示内容と体験の流れを決めます。"
+studioGalleryHall:
+  message: "キャラクター展示"
+studioCurate:
+  message: "キャラクターと世界観の展示を企画します。"
+studioDemoLab:
+  message: "体験デモ"
+studioPrototype:
+  message: "操作できるデモで体験を確認します。"
+studioPublishing:
+  message: "パブリッシング"
+studioBusiness:
+  message: "商談室"
+studioCoffee:
+  message: "カフェ"
+studioWelcomeDesk:
+  message: "総合受付"
+studioProgressHub:
+  message: "制作進捗"
+studioHubPitch:
+  message: "制作の進捗と承認待ちの作業を確認します。"
+studioLevelDesign:
+  message: "ゲーム企画"
+studioLevelBrief:
+  message: "遊び方、レベル構成、検証基準を設計します。"
+studioArtTeam:
+  message: "原画"
+studioArtBrief:
+  message: "キャラクターの造形と配色を決めます。"
+studioClientTeam:
+  message: "クライアント"
+studioClientBrief:
+  message: "操作とゲーム表現を実装して検証します。"
+studioServerTeam:
+  message: "サーバー"
+studioServerBrief:
+  message: "サーバー機能を実装し、ローカルで検証します。"
+studioQaLab:
+  message: "テスト室"
+studioQaBrief:
+  message: "問題を再現し、回帰テストの結果を記録します。"
+studioAnimationTeam:
+  message: "3D・アニメ"
+studioAnimationBrief:
+  message: "モデル、リグ、動きを作成し、出力を確認します。"
+studioDevices:
+  message: "実機検証"
+studioDeviceBrief:
+  message: "各端末の入力、表示、性能を検証します。"
+studioBuildRoom:
+  message: "ビルド室"
+studioPackageLab:
+  message: "パッケージ検証"
+studioPackageBrief:
+  message: "ローカルのパッケージと整合性を確認します。"
+studioSoundRoom:
+  message: "録音スタジオ"
+studioSoundBrief:
+  message: "台本、効果音、ミックスを準備します。"
+studioPlayRoom:
+  message: "試遊エリア"
+studioPlayBrief:
+  message: "星港を試遊して感想を共有します。"
+googleWorkImport:
+  message: "デスクトップ OAuth JSON を読み込む"
+googleWorkClient:
+  message: "Google Cloud から取得したデスクトップ用の JSON を選択してください。"
+googleWorkConnect:
+  message: "Google で認証"
+googleWorkDisconnect:
+  message: "この端末の接続を解除"
+googleWorkRevoke:
+  message: "Google の権限を管理"
+googleWorkFiles:
+  message: "ドライブ・ドキュメント・スプレッドシート・スライド"
+googleWorkFileScope:
+  message: "ファイル情報の表示と新規作成"
+googleWorkMailScope:
+  message: "ヘッダーの表示、下書きの管理、確認後に送信"
+googleWorkEventScope:
+  message: "自分のカレンダーの予定を表示・作成"
+googleWorkPending:
+  message: "ブラウザで認証を完了してください"
+googleWorkInvalid:
+  message: "Google デスクトップ OAuth クライアントの JSON を選択してください。"
+googleWorkAuthError:
+  message: "認証が未完了または期限切れです。再接続して選択した権限を許可してください。"
+googleWorkStoreError:
+  message: "システムの安全なストレージを利用できません。"
+googleWorkFields:
+  message: "入力内容、宛先、開始時刻を確認してください。"
+googleWorkFailed:
+  message: "リクエスト失敗。再実行の前に Google で結果を確認してください。"
+googleWorkForbidden:
+  message: "Google Cloud の API 設定とアカウント権限を確認してください。"
+googleWorkChanged:
+  message: "下書きが変更されたか利用できません。Gmail で確認してください。"
+googleWorkBusy:
+  message: "処理中…"
+googleWorkEmpty:
+  message: "履歴がありません"
+googleWorkName:
+  message: "タイトル"
+googleWorkFolder:
+  message: "フォルダを作成"
+googleWorkStart:
+  message: "開始 · YYYY-MM-DD HH:mm"
+googleWorkDuration:
+  message: "所要時間（分）"
+googleWorkTo:
+  message: "宛先"
+googleWorkSubject:
+  message: "件名"
+googleWorkBody:
+  message: "本文"
+googleWorkDraft:
+  message: "Gmail に下書き保存"
+googleWorkReview:
+  message: "送信内容を確認"
+googleWorkSend:
+  message: "確認して送信"
+googleWorkSent:
+  message: "送信しました"
+googleWorkSaved:
+  message: "Gmail に下書きを保存しました"
+googleWorkCreated:
+  message: "作成済み・Google で開く"
+googleWorkOnly:
+  message: "この端末の接続のみ解除しますか？ファイルと下書きは残ります。"
+googleWorkMeetNote:
+  message: "Meet リンクの反映には時間がかかる場合があります。"
+kilnTitle:
+  message: "Kiln + Stage · 3D 工房"
+stageExport:
+  message: "Stage で MP4 書き出し"
+stageReveal:
+  message: "MP4 をフォルダで表示"
+stageReady:
+  message: "NSGo Stage · カバー"
+stageCover:
+  message: "カバー"
+stageMissing:
+  message: "kaji-stage を含むデスクトップ版をインストールしてください。"
+kilnNew:
+  message: "テンプレートから作成"
+kilnArcade:
+  message: "Orbit アーケード"
+kilnCharacter:
+  message: "キャラクター"
+kilnScene:
+  message: "シーン"
+kilnPick:
+  message: "ローカルファイルを作成・検査"
+kilnPickHint:
+  message: "Kiln YAML · GLB · glTF · OBJ · STL"
+kilnMissing:
+  message: "Kiln をインストールしてから開き直してください。"
+kilnInput:
+  message: "Kiln のシーン、CAD、スカルプト、アセンブリ、または対応モデルを選択してください。"
+kilnBrief:
+  message: "制作依頼"
+kilnPrepare:
+  message: "デザイン依頼に反映"
+kilnInstruction:
+  message: "Kiln で制作。kiln spec scene を読み、assets/kiln の新しいサブフォルダに編集可能なソースと材質を作成。検査後 GLB を出力し、check、inspect、views を実行。成果物のパス、三角形、材質、描画回数を報告し、既存資産を保護。"
+kilnCriteria:
+  message: "編集可能な Kiln ソース、検査済み GLB、六面図、モデル統計"
+kilnSource:
+  message: "ソースを表示"
+kilnOutput:
+  message: "出力先を表示"
+kilnExport:
+  message: "GLB を別名で保存"
+kilnAgain:
+  message: "再作成"
+kilnTriangle:
+  message: "三角形"
+kilnMaterial:
+  message: "材質"
+kilnDraw:
+  message: "描画回数"
+kilnTimeout:
+  message: "制限時間の 5 分を超えました。"
+kilnStop:
+  message: "作成を中止しました"
+kilnReady:
+  message: "六面図を確認"
+kilnSaved:
+  message: "GLB を保存しました"
+kilnLocal:
+  message: "ローカルで作成"
+kilnDemo:
+  message: "練習モードでは実際の制作依頼は実行されません。"

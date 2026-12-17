@@ -1,0 +1,5 @@
+type: material
+version: 1
+name: milk
+baseColor: '#ffeec9'
+roughness: 0.38

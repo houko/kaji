@@ -51,6 +51,14 @@ func LandingNav(saved string) (NavSection, func(*AppState)) {
 	return nav, open
 }
 
+// The dedicated company launcher takes priority over a saved map or dialog.
+func (opts BootOptions) landing(saved string) (NavSection, func(*AppState)) {
+	if opts.LaunchStudio && opts.LaunchAgent == nil {
+		return NavStudio, nil
+	}
+	return LandingNav(saved)
+}
+
 // rememberNav saves each destination the user goes to for the next launch (LandingNav).
 func (s *AppState) rememberNav(cx *core.Scope) {
 	cx.Effect(func() {

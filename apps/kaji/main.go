@@ -17,7 +17,7 @@ import (
 )
 
 func Root(cx *core.Scope) core.Node {
-	opts := state.BootOptions{DaemonURL: os.Getenv("KAJI_DAEMON_URL"), AutoStartLocal: true, LocalRevision: developmentRevision}
+	opts := state.BootOptions{LaunchStudio: os.Getenv("KAJI_LAUNCH_STUDIO") == "1", DaemonURL: os.Getenv("KAJI_DAEMON_URL"), AutoStartLocal: true, LocalRevision: developmentRevision}
 	if opts.DaemonURL == "" {
 		server, agent := os.Getenv("KAJI_RESTART_SERVER"), os.Getenv("KAJI_RESTART_AGENT")
 		_ = os.Unsetenv("KAJI_RESTART_SERVER")
