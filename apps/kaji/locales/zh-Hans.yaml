@@ -1555,13 +1555,13 @@ studioWallFailures:
 studioWallMilestones:
   message: "里程碑"
 studioLevel2Title:
-  message: "制作管理"
+  message: "产品策划"
 studioLevel2Lobby:
   message: "项目中心"
 studioLevel2Product:
   message: "玩法策划"
 studioLevel2Design:
-  message: "视觉统筹"
+  message: "原型设计"
 studioLevel2Engineering:
   message: "技术统筹"
 studioLevel2Launch:
@@ -1569,7 +1569,7 @@ studioLevel2Launch:
 studioLevel2Data:
   message: "用户研究"
 studioLevel2Marketing:
-  message: "内容策划"
+  message: "剧情策划"
 studioLevel2Support:
   message: "制作助理"
 studioLevel2Ops:
@@ -1591,7 +1591,7 @@ studioLevel3Design:
 studioLevel3Engineering:
   message: "客户端"
 studioLevel3Launch:
-  message: "服务端"
+  message: "服务端与机房"
 studioLevel3Data:
   message: "性能实验室"
 studioLevel3Marketing:
@@ -1607,7 +1607,7 @@ studioLevel3Meeting:
 studioLevel3Lounge:
   message: "联机测试"
 studioLevel4Title:
-  message: "艺术创作"
+  message: "美术制作"
 studioLevel4Lobby:
   message: "作品展廊"
 studioLevel4Product:
@@ -1645,11 +1645,11 @@ studioLevel5Engineering:
 studioLevel5Launch:
   message: "版本发布"
 studioLevel5Data:
-  message: "运营数据"
+  message: "数据指挥中心"
 studioLevel5Marketing:
   message: "市场推广"
 studioLevel5Support:
-  message: "设备测试"
+  message: "客服与设备实验室"
 studioLevel5Ops:
   message: "在线运维"
 studioLevel5Security:
@@ -5792,3 +5792,183 @@ kilnLocal:
   message: "本机建模"
 kilnDemo:
   message: "练习模式不会执行真实建模派单。"
+studioCycle:
+  message: "公司立项"
+studioCyclePlan:
+  message: "1F 立项 → 2F 策划 → 4F 美术 → 3F 开发 → 5F 测试、发行、运维、客服、数据 → 1F 财务"
+studioCycleStart:
+  message: "确认立项并排队"
+studioCycleGate:
+  message: "总经理负责立项，同配置的部门主管优先接单。逐项验收后交接，不自动发布。"
+studioAddQueue:
+  message: "加入队列"
+studioPoolWaiting:
+  message: "排队中"
+studioPoolHold:
+  message: "暂停排队"
+studioPoolHeld:
+  message: "已暂停"
+studioPoolRelease:
+  message: "恢复排队"
+studioPoolRush:
+  message: "加急"
+studioPoolDefer:
+  message: "延后"
+studioPoolDrop:
+  message: "撤单"
+studioPoolNote:
+  message: "交接留言"
+studioPoolIssue:
+  message: "调度异常"
+studioNetwork:
+  message: "协作网络"
+studioFinance:
+  message: "财务复盘"
+studioUnknownCost:
+  message: "未计价"
+studioManagerName:
+  message: "总经理"
+studioPoolAuto:
+  message: "重启后续接安全断点"
+studioRecruitHeads:
+  message: "补齐空缺主管（最多 9 人）"
+studioFlowSource:
+  message: "项目 / 来源"
+studioFlowTarget:
+  message: "交付部门"
+studioFlowOwner:
+  message: "负责人"
+studioFlowResult:
+  message: "状态 / 成本"
+studioCycleBudget:
+  message: "项目预算 USD（留空不限额）"
+studioSpendReview:
+  message: "经营分析"
+studioCycleTime:
+  message: "平均交付"
+studioRevisions:
+  message: "返工"
+studioAccounts:
+  message: "财务部"
+studioRecruitment:
+  message: "人事部"
+studioAdministration:
+  message: "行政部"
+studioAccountsPitch:
+  message: "核对项目支出、预算差额和缺失凭证"
+studioRecruitmentPitch:
+  message: "核对团队编制，制定招聘和培训计划"
+studioAdministrationPitch:
+  message: "安排办公资源、采购计划和内部服务"
+studioExecutivePitch:
+  message: "主持立项，确定负责人、预算和验收标准"
+studioLevel2LobbyPitch:
+  message: "查看项目进度和评审结论"
+studioLevel2ProductPitch:
+  message: "制定玩法规则、关卡流程和验收标准"
+studioLevel2DesignPitch:
+  message: "制作交互原型，标注状态与反馈"
+studioLevel2EngineeringPitch:
+  message: "评估技术风险和实现成本"
+studioLevel2LaunchPitch:
+  message: "划分版本范围和里程碑"
+studioLevel2DataPitch:
+  message: "整理访谈和试玩证据"
+studioLevel2MarketingPitch:
+  message: "编写剧情分支和角色对白"
+studioLevel2SupportPitch:
+  message: "跟进制作清单与依赖"
+studioLevel2OpsPitch:
+  message: "安排迭代和人力排期"
+studioLevel2SecurityPitch:
+  message: "制定质量门槛与验收用例"
+studioLevel2MeetingPitch:
+  message: "评审方案，记录取舍和待办"
+studioLevel2LoungePitch:
+  message: "试玩原型并收集反馈"
+studioLevel3LobbyPitch:
+  message: "追踪构建与联调状态"
+studioLevel3ProductPitch:
+  message: "优化引擎、内存和渲染管线"
+studioLevel3DesignPitch:
+  message: "验证材质、着色器和美术工具"
+studioLevel3EngineeringPitch:
+  message: "实现客户端功能并运行回归测试"
+studioLevel3LaunchPitch:
+  message: "实现服务端接口并验证容量"
+studioLevel3DataPitch:
+  message: "测量帧时、内存与性能瓶颈"
+studioLevel3MarketingPitch:
+  message: "开发编辑器与自动化工具"
+studioLevel3SupportPitch:
+  message: "验证平台兼容性与输入适配"
+studioLevel3OpsPitch:
+  message: "检查流水线和构建产物"
+studioLevel3SecurityPitch:
+  message: "复现延迟、断线与同步问题"
+studioLevel3MeetingPitch:
+  message: "联调客户端与服务端接口"
+studioLevel3LoungePitch:
+  message: "验证多人联机体验"
+studioLevel4LobbyPitch:
+  message: "查看美术作品和制作进度"
+studioLevel4ProductPitch:
+  message: "绘制镜头分解与演出节奏"
+studioLevel4DesignPitch:
+  message: "绘制角色原画与三视图"
+studioLevel4EngineeringPitch:
+  message: "制作场景模型、拓扑和贴图"
+studioLevel4LaunchPitch:
+  message: "制作粒子特效与技能演出"
+studioLevel4DataPitch:
+  message: "检查渲染队列、采样和成片"
+studioLevel4MarketingPitch:
+  message: "采集动作，修正骨骼与关键帧"
+studioLevel4SupportPitch:
+  message: "绘制界面组件和交互状态"
+studioLevel4OpsPitch:
+  message: "整理资源版本和引用关系"
+studioLevel4SecurityPitch:
+  message: "制作音效并检查混音层次"
+studioLevel4MeetingPitch:
+  message: "录制对白，检查底噪与电平"
+studioLevel4LoungePitch:
+  message: "审看动画节奏和镜头衔接"
+studioLevel5LobbyPitch:
+  message: "监控验收和发行准备进度"
+studioLevel5ProductPitch:
+  message: "按需求验收并记录阻塞缺陷"
+studioLevel5DesignPitch:
+  message: "制作商店截图与宣传素材"
+studioLevel5EngineeringPitch:
+  message: "编写自动化测试并复查失败"
+studioLevel5LaunchPitch:
+  message: "准备候选包、更新说明和回滚方案"
+studioLevel5DataPitch:
+  message: "分析使用数据与目标偏差"
+studioLevel5MarketingPitch:
+  message: "规划渠道活动与投放素材"
+studioLevel5SupportPitch:
+  message: "复现设备问题，起草客服答复"
+studioLevel5OpsPitch:
+  message: "核查运行指标和故障恢复流程"
+studioLevel5SecurityPitch:
+  message: "检查合规要求和发行风险"
+studioLevel5MeetingPitch:
+  message: "评审上线条件和阻塞项"
+studioLevel5LoungePitch:
+  message: "收集玩家反馈和可用性问题"
+dockIconTitle:
+  message: "Dock 图标"
+dockIconIce:
+  message: "冰蓝"
+dockIconMint:
+  message: "薄荷"
+dockIconSunset:
+  message: "日落"
+dockIconIris:
+  message: "紫藤"
+dockIconMidnight:
+  message: "午夜"
+dockIconClassic:
+  message: "原版"

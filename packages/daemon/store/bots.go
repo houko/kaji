@@ -207,6 +207,23 @@ func (s *Store) SaveBotItem(item protocol.BotItem) (protocol.BotItem, error) {
 	return s.saveBotItem(item, nil)
 }
 
+// SaveStudioCycle publishes all dependencies atomically before any manager can claim work.
+func (s *Store) SaveStudioCycle(items []protocol.BotItem) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for i, it := range items {
+		if items[i], err = s.saveBotItem(it, tx); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // SaveStudioRevision replaces a pending review and opens its successor in one transaction. A concurrent decision invalidates the observed version.
 func (s *Store) SaveStudioRevision(prior, next protocol.BotItem) (protocol.BotItem, protocol.BotItem, error) {
 	s.mu.Lock()

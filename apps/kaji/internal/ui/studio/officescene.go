@@ -211,8 +211,8 @@ func (w *world) officeNodes() *officeScene {
 		if !ok {
 			continue
 		}
-		r, found := building(w.level, s.booth[0] != nil).room(room)
-		if !found || r.Stations >= len(r.Seats) || !island(*r) || n.FindByName("chair") == nil {
+		r, found := w.storey().room(room)
+		if !found || r.Stations >= len(r.Seats) || n.FindByName("chair") == nil {
 			continue
 		}
 		slot := -1
@@ -287,7 +287,7 @@ func (w *world) officeNodes() *officeScene {
 		}
 	}
 	s.strips = map[string]*[4][]roomPaint{}
-	for id, seats := range statusStrips(w.built, building(w.level, s.booth[0] != nil)) {
+	for id, seats := range statusStrips(w.built, w.storey()) {
 		s.strips[id] = &[4][]roomPaint{}
 		for n, ms := range seats {
 			for _, m := range ms {
@@ -462,7 +462,10 @@ func (w *world) sceneMode(f Floor) {
 		}
 	}
 	accepted := 0
-	for _, done := range f.Accepted {
+	if f.Company {
+		accepted = len(f.Accepted) + 1
+	}
+	for _, done := range f.approvals() {
 		if done {
 			accepted++
 		}

@@ -2,6 +2,7 @@ package studio
 
 import (
 	"fmt"
+	"github.com/yldm/kaji/packages/protocol"
 	"image"
 	"image/color"
 	"image/draw"
@@ -59,17 +60,22 @@ func (f Floor) productionTotals() (ScreenReport, string) {
 			totals.Blocked += c.Workload.Blocked
 		}
 	}
+	return totals, f.Progress()
+}
+func (f Floor) approvals() []bool {
+	if f.Company {
+		return f.Stages[:]
+	}
+	return f.Accepted[:]
+}
+func (f Floor) Progress() string {
 	approved := 0
-	for _, ok := range f.Accepted {
+	for _, ok := range f.approvals() {
 		if ok {
 			approved++
 		}
 	}
-	return totals, fmt.Sprintf("%d / %d", approved, len(f.Accepted))
-}
-
-var productionAreas = map[string]string{
-	"design": "CONCEPT ART", "marketing": "3D + MOTION", "product": "GAME DESIGN", "engineering": "CLIENT", "launch": "SERVER", "data": "QA LAB", "security": "PACKAGE QA", "support": "DEVICE LAB", "meeting": "RECORDING", "ops": "BUILD",
+	return fmt.Sprintf("%d / %d", approved, len(f.approvals()))
 }
 
 type roomFeed struct {
@@ -189,7 +195,11 @@ func (w *world) syncReports(f Floor) error {
 		} else if strings.HasPrefix(room, "@") {
 			id := room[1:]
 			c, _ := f.crewFor(id)
-			phase = productionAreas[id] + "  /  " + displayPhases[displayRow("", c, 0)]
+			area := strings.ToUpper(id)
+			if names, ok := protocol.StudioDisciplines[id]; ok && f.Level > 0 && f.Level <= len(names) {
+				area = strings.ToUpper(names[f.Level-1])
+			}
+			phase = area + "  /  " + displayPhases[displayRow("", c, 0)]
 			report = ScreenReport{Tasks: c.Workload.Tasks, Integrated: c.Workload.Integrated, Running: c.Workload.Running, Blocked: c.Workload.Blocked}
 		}
 		if feed.live == nil || feed.last != report || feed.phase != phase {

@@ -222,13 +222,22 @@ _RD_CENTERS = {
 
 # Maintain the service core and lift alignment. Cluster the largest teams along the north windows.
 _DEPARTMENTS = {
-    "engineering": dict(_RD_CENTERS, engineering=(-15, -11.4), launch=(-2, -10.6), product=(10, -10.6), ops=(21, -10.6), security=(11.15, 0), support=(-21.75, 10.2), design=(-11.75, 10.2), marketing=(20.4, 10.2)),
-    "creative": dict(_RD_CENTERS, design=(-15, -11.4), marketing=(-1, -10.6), engineering=(11, -10.6), product=(-21.75, 10.2), launch=(-11.75, 10.2)),
-    "publishing": dict(_RD_CENTERS, marketing=(-15, -11.4), support=(-1, -10.6), launch=(11, -10.6), security=(21, -10.6), ops=(11.15, 0), design=(-21.75, 10.2), product=(-11.75, 10.2), engineering=(20.4, 10.2)),
+    "engineering": dict(_RD_CENTERS, meeting=(-20, 0), data=(21, 0), engineering=(-18, -11.4), launch=(-3, -10.6), product=(10, -10.6), ops=(21, -10.6), security=(11.15, 0), support=(-21.75, 10.2), design=(-11.75, 10.2), marketing=(20.4, 10.2)),
+    "creative": dict(_RD_CENTERS, meeting=(-14, 0), data=(20.5, 0), design=(-19, -11.4), marketing=(-3, -11.4), engineering=(11, -10.6), product=(-21.75, 10.2), launch=(-11.75, 10.2)),
+    "publishing": dict(_RD_CENTERS, meeting=(-18.5, 0), data=(21.5, 0), marketing=(-18, -10.6), support=(-2.5, -11.4), launch=(11, -10.6), security=(21, -10.6), ops=(11.15, 0), design=(-21.75, 10.2), product=(-11.75, 10.2), engineering=(20.4, 10.2)),
 }
 
 
-def _layout(centers=None):
+# Only the staffed positions have permanent chairs. The rest are guest positions.
+_STATIONS = {
+    "research": {"product": 4, "data": 2, "security": 2, "support": 2, "design": 2, "engineering": 2, "ops": 2, "launch": 2},
+    "engineering": {"data": 3, "security": 3, "support": 2},
+    "creative": {"product": 2, "data": 2, "security": 2, "support": 3, "ops": 2, "marketing": 3},
+    "publishing": {"data": 3, "security": 2, "support": 4, "design": 2, "marketing": 3},
+}
+
+
+def _layout(centers=None, name="research"):
     zones = [(rid, kind, *(centers or {}).get(rid, (cx, cz)), hw, accent, carpet) for rid, kind, cx, cz, hw, accent, carpet in _ROOMS]
     rooms = []
     for rid, kind, cx, cz, hw, accent, carpet in zones:
@@ -263,7 +272,7 @@ def _layout(centers=None):
         }
         # Reserve chairs are deployed when a team grows beyond the permanent stations.
         if centers:
-            room["stations"] = {"lobby": 0, "meeting": 2, "support": 2, "security": 2, "data": 3, "product": 3}.get(rid, 4)
+            room["stations"] = {"lobby": 0, "meeting": 2 if name == "creative" else 4}.get(rid, _STATIONS[name].get(rid, 4))
         else:
             room["stations"] = {"product": 2, "design": 1, "engineering": 2}.get(rid, 4)
         if kind == "desk" and room["stations"] < 4 and (centers or rid != "product"):
@@ -284,10 +293,10 @@ def _layout(centers=None):
             obstacles = [_rect(-3.25, -2.425, 3.25, -2.04)]
             for x in (-2.58, 2.58):
                 obstacles.append(_rect(x - .58, -.06, x + .58, 1.10))
-        if centers and rid == "meeting":
+        if centers and name == "creative" and rid == "meeting":
             # Vocal booth, 1.04 m entrance facing the mixing room, and a microphone stand.
             obstacles.extend([_rect(2.48, -2.30, 2.60, .34), _rect(3.64, .22, 4.29, .34), _rect(3.34, -1.54, 3.74, -1.14)])
-        if centers and rid == "data":
+        if centers and name in ("engineering", "creative") and rid == "data":
             for x in (-3.31, 3.31):
                 obstacles.append(_rect(x - .42, -.77, x + .42, .21))
         room["obstacles"] = obstacles + _room_walls(rid, hw, door)
@@ -360,7 +369,7 @@ if "--layout" in sys.argv:
     (out / "office.layout.json").write_text(json.dumps(LAYOUT, indent=1) + "\n")
     (out / "research.layout.json").write_text(json.dumps(_layout(_RD_CENTERS), indent=1) + "\n")
     for name, centers in _DEPARTMENTS.items():
-        (out / f"{name}.layout.json").write_text(json.dumps(_layout(centers), indent=1) + "\n")
+        (out / f"{name}.layout.json").write_text(json.dumps(_layout(centers, name), indent=1) + "\n")
     sys.exit(0)
 
 tmp = tempfile.TemporaryDirectory()

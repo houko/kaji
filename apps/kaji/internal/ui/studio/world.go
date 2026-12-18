@@ -4,6 +4,7 @@ package studio
 import (
 	"embed"
 	"fmt"
+	"github.com/yldm/kaji/packages/protocol"
 	"math"
 	"time"
 
@@ -47,6 +48,8 @@ type Floor struct {
 	Crews                  *[12]Crew
 	Board, Executive       string
 	Accepted               [4]bool
+	Company                bool
+	Stages                 [len(protocol.StudioCycle)]bool
 	Product                string
 	Evening, Upper         bool
 	FirstPerson            bool
@@ -800,7 +803,7 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 					}
 				case "@ceo":
 					if w.inspect != nil {
-						w.inspect(CEOOffice)
+						w.inspect(floorDesk(w.level))
 					}
 				default:
 					w.walkInto(s.room)
@@ -1022,11 +1025,11 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 							return
 						}
 						if err == nil {
-							previousLevel := w.level
-							w.level = upper.level
+							previousLevel, previousUpper := w.level, w.upper
+							w.level, w.upper = upper.level, upper.level > 0
 							w.crowd = nil
 							err = w.setup(vcx, dev, scene, uniforms)
-							w.level = previousLevel
+							w.level, w.upper = previousLevel, previousUpper
 						}
 						if err != nil {
 							fmt.Printf("Skyport renderer: %v\n", err)

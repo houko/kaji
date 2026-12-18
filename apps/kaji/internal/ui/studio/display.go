@@ -2,6 +2,7 @@ package studio
 
 import (
 	"fmt"
+	"github.com/yldm/kaji/packages/protocol"
 	"image"
 	"image/color"
 	"image/draw"
@@ -260,24 +261,31 @@ func displayFrame(kind string, art map[string]image.Image, frame int) *image.RGB
 		}
 		label(28, 96, 4, muted, title)
 		rect(30, 168, 330, 3, slate)
-		pages := image.NewRGBA(image.Rect(0, 0, 512, 288*len(displayPhases)))
+		rows := atlasRows(kind)
+		cell := min(288, 4096/rows)
+		pages := image.NewRGBA(image.Rect(0, 0, 512, cell*rows))
 		original := img
 		source := original.Bounds()
 		if kind == "build" {
 			source.Max.X = 432
 		}
-		for n, status := range displayPhases {
+		for n := range rows {
+			status := displayPhases[n%len(displayPhases)]
 			img = image.NewRGBA(original.Bounds())
 			draw.Draw(img, img.Bounds(), original, image.Point{}, draw.Src)
-			tone := []int{cyan, gold, green, cyan, gold, coral}[n]
+			tone := []int{cyan, gold, green, cyan, gold, coral}[n%len(displayPhases)]
 			if title == "ON DUTY" || title == "APPROVED" {
-				label(32, 194, 8, white, fmt.Sprintf("%d / 4", min(4, n)))
-				for k := range 4 {
+				count, total := n, 4
+				if title == "APPROVED" && n > 4 {
+					count, total = n-5, len(protocol.StudioCycle)
+				}
+				label(32, 194, 6, white, fmt.Sprintf("%d / %d", min(total, count), total))
+				for k := range total {
 					c := slate
-					if k < n {
+					if k < count {
 						c = green
 					}
-					rect(32+83*k, 343, 73, 12, c)
+					rect(32+330*k/total, 343, 330/total-6, 12, c)
 				}
 			} else {
 				if kind == "build" {
@@ -287,7 +295,7 @@ func displayFrame(kind string, art map[string]image.Image, frame int) *image.RGB
 					label(32, 335, 2, muted, "YLDM  /  PROJECT")
 				}
 			}
-			xdraw.BiLinear.Scale(pages, image.Rect(0, 288*n, 512, 288*(n+1)), img, source, draw.Src, nil)
+			xdraw.BiLinear.Scale(pages, image.Rect(0, cell*n, 512, cell*(n+1)), img, source, draw.Src, nil)
 		}
 		img = pages
 	}
@@ -384,6 +392,14 @@ func workstationDisplay(kind string, art map[string]image.Image) *scenemodel.Tex
 	return tex
 }
 
+func atlasRows(kind string) int {
+	switch kind {
+	case "wall2", "product", "milestones":
+		return 5 + len(protocol.StudioCycle) + 1
+	}
+	return len(displayPhases)
+}
+
 func setDisplayFrame(m *scenemodel.Material, row int, elapsed float32) {
 	kind := strings.TrimPrefix(m.BaseColorTexture.Name, "studio-")
 	uv := &m.UVTransform
@@ -404,8 +420,8 @@ func setDisplayFrame(m *scenemodel.Material, row int, elapsed float32) {
 		uv.Scale = [2]float32{1 - x, 1 - y}
 		uv.Offset = [2]float32{x * (.5 + .5*sin(elapsed*.71)), y * (.5 - .5*cos(elapsed*.91))}
 	default:
-		uv.Scale = [2]float32{1, 1.0 / float32(len(displayPhases))}
-		uv.Offset = [2]float32{0, float32(row) / float32(len(displayPhases))}
+		uv.Scale = [2]float32{1, 1.0 / float32(atlasRows(kind))}
+		uv.Offset = [2]float32{0, float32(row) / float32(atlasRows(kind))}
 	}
 }
 
