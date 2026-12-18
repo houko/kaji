@@ -2,6 +2,9 @@ package screens
 
 import (
 	"fmt"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/studio"
+	"runtime"
+	"runtime/metrics"
 	"slices"
 	"strings"
 	"time"
@@ -14,8 +17,39 @@ import (
 	"github.com/yldm/kaji/packages/protocol"
 )
 
+type floorDesks struct{ occupied, capacity int }
+
+func wallOccupancy(staff []protocol.StudioEmployee) [protocol.StudioFloors]floorDesks {
+	var desks [protocol.StudioFloors]floorDesks
+	for level := range desks {
+		for _, r := range rooms {
+			desks[level].capacity += studio.DeskCapacity(level, r.id)
+		}
+	}
+	type place struct {
+		level, seat int
+		room        string
+	}
+	used := map[place]bool{}
+	for _, p := range staff {
+		key := place{p.Level, p.Seat, p.Room}
+		if p.OffDuty || p.Level < 0 || p.Level >= len(desks) || p.Seat < 0 || p.Seat >= studio.DeskCapacity(p.Level, p.Room) || used[key] {
+			continue
+		}
+		used[key] = true
+		desks[p.Level].occupied++
+	}
+	return desks
+}
+
 type wallStats struct {
-	all []protocol.BotItem
+	desks         [protocol.StudioFloors]floorDesks
+	level         int
+	project, room string
+	activity      [2]string
+	projects      []protocol.Project
+	staffList     []protocol.StudioEmployee
+	all           []protocol.BotItem
 	officeSummary
 	floor  [protocol.StudioFloors][5]int // Indexed by officePriority, including queued work.
 	week   [7]int
@@ -45,7 +79,7 @@ func wallSnapshot(items []protocol.BotItem, prefs officeFloors, total officeSumm
 	return s
 }
 
-func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) wallStats, connection func() string, ready func() bool, roomName func(string, int) string, projectLabel func(string) string, closeBoard func(), open func(string, int)) core.Node {
+func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) wallStats, connection func() string, ready func() bool, roomName func(string, int) string, projectLabel func(string) string, assign, closeBoard func(), open func(string, int)) core.Node {
 	clock := core.NewSignal(cx, time.Now())
 	day := core.NewSignal(cx, clock.GetUntracked().Format("2006-01-02"))
 	rates := core.NewSignal(cx, [30]int{})
@@ -70,7 +104,7 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 		})
 	}
 	tick()
-	// The clock only updates the header. Host events and local midnight refresh the charts.
+	// Keep the per-second telemetry tick independent of task aggregation.
 	data := core.NewMemoFunc(cx, func() wallStats { _ = day.Get(); return snapshot(time.Now()) }, func(a, b wallStats) bool { return false })
 	ink := func() core.Color { return core.RGB(0xedf6ff) }
 	status := func() core.Color {
@@ -86,7 +120,65 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 	var hits []wallHit
 	mode := core.NewSignal(cx, 0)
 	page := core.NewSignal(cx, 0)
-	rows := core.NewMemoFunc(cx, func() []wallRow { return wallRows(cx, data.Get().all, mode.Get(), projectLabel, roomName) }, func(a, b []wallRow) bool { return false })
+	taskRows := core.NewMemoFunc(cx, func() []wallRow {
+		s := data.Get()
+		m := mode.Get()
+		if m == 4 {
+			return nil
+		}
+		result := wallRows(cx, s.all, m, projectLabel, roomName)
+		switch m {
+		case 1:
+			if len(result) == 0 {
+				result = append(result, wallRow{title: s.project, detail: locales.StudioEmpty(cx), value: locales.StudioIdle(cx)})
+				for _, p := range s.projects {
+					if p.Name != s.project {
+						result = append(result, wallRow{title: p.Name, detail: p.DefaultBranch, value: locales.StudioIdle(cx)})
+					}
+				}
+			}
+		case 2:
+			if len(result) == 0 {
+				for _, p := range s.staffList {
+					status := locales.StudioIdle(cx)
+					if p.OffDuty {
+						status = locales.StudioOffDuty(cx)
+					}
+					result = append(result, wallRow{title: p.Name, detail: fmt.Sprintf("%dF  /  %s    ·    %s", p.Level+1, roomName(p.Room, p.Level), p.Skill), value: status})
+				}
+			}
+			if len(result) == 0 {
+				for level, f := range s.desks {
+					var depts []string
+					for _, r := range rooms {
+						if studio.DeskCapacity(level, r.id) > 0 {
+							depts = append(depts, roomName(r.id, level))
+						}
+					}
+					mid := (len(depts) + 1) / 2
+					result = append(result, wallRow{title: floorLabel(cx, level), detail: strings.Join(depts[:mid], "  ·  "), second: strings.Join(depts[mid:], "  ·  "), value: fmt.Sprintf("%d / %d", f.occupied, f.capacity)})
+				}
+			}
+		}
+		return result
+	}, func(a, b []wallRow) bool { return false })
+	rows := core.NewMemoFunc(cx, func() []wallRow {
+		result := taskRows.Get()
+		if mode.Get() == 3 {
+			s := data.Get()
+			_ = clock.Get()
+			sample := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
+			metrics.Read(sample)
+			result = append([]wallRow{
+				{title: locales.StudioLiveSync(cx), detail: runtime.Version() + "   ·   " + runtime.GOOS + " / " + runtime.GOARCH, value: fmt.Sprintf("%d CPU", runtime.NumCPU())},
+				{title: locales.StudioHeap(cx), detail: fmt.Sprintf("%d goroutines", runtime.NumGoroutine()), value: fmt.Sprintf("%.1f MiB", float64(sample[0].Value.Uint64())/(1<<20))},
+			}, result...)
+			if len(s.all) == 0 {
+				result = append(result, wallRow{title: locales.StudioWallTurns(cx), detail: locales.StudioNoUsage(cx), value: "—"})
+			}
+		}
+		return result
+	}, func(a, b []wallRow) bool { return false })
 	return core.View{TestID: "studio-live-board", Style: fill.Merge(core.Style{Background: core.RGB(0x081326), Gradients: []core.Gradient{core.LinearGradient(156, core.RGB(0x132d4a), core.RGB(0x081527), core.RGB(0x0b192f))}}), Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, Padding: core.All(16)}, StyleFunc: func() core.Style {
 			return core.Style{Margin: core.Edges{Top: max(12, cx.Env().TitleBar().Top), Right: min(118, max(0, cx.Env().Window().Width-500))}}
@@ -126,7 +218,7 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 				return ui.Textf(func() string { return clock.Get().Format("01/02    15:04:05") }, 16, ui.Semibold, ink)
 			}},
 		}},
-		wallTabs(cx, mode, page, rows, ink),
+		wallTabs(cx, mode, page, rows, ink, assign, func() bool { return len(data.Get().all) > 0 || mode.Get() == 4 }),
 		core.Canvas{TestID: "studio-live-data", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Label: locales.StudioOperations(cx), Draw: func(d *core.Drawing, size core.Size) {
 			hits = nil
 			if connection() != "connected" || !ready() {
@@ -136,6 +228,11 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 				}
 				font := core.Font{Size: 20, Weight: core.FontWeightSemibold}
 				d.SetFillColor(status()).FillText(label, (float32(size.Width)-d.TextMetrics(label, font).Width)/2, float32(size.Height)/2, font)
+				return
+			}
+			s := data.Get()
+			if mode.Get() == 4 || (mode.Get() == 0 && len(s.all) == 0) {
+				drawOfficePulse(cx, d, size, s, rates.Get())
 				return
 			}
 			if mode.Get() != 0 {
@@ -312,20 +409,25 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 }
 
 type wallRow struct {
-	id, title, detail, value string
-	blocked                  bool
-	progress                 float32
+	id, title, detail, second, value string
+	blocked                          bool
+	progress                         float32
 }
 
-func wallTabs(cx *core.Scope, mode, page *core.Signal[int], rows *core.Memo[[]wallRow], ink func() core.Color) core.Node {
+func wallTabs(cx *core.Scope, mode, page *core.Signal[int], rows *core.Memo[[]wallRow], ink func() core.Color, assign func(), showFloors func() bool) core.Node {
 	var tabs []core.Node
-	for i, name := range []func(*core.Scope) string{locales.StudioWallCompany, locales.StudioWallProjects, locales.StudioWallTeams, locales.StudioWallTech} {
-		tabs = append(tabs, motion.Button{TestID: fmt.Sprintf("studio-wall-%d", i), LabelFunc: func() string { return name(cx) }, OnPress: func(core.PressEvent) { mode.Set(i); page.Set(0) }, Style: core.Style{Padding: core.All(9), CornerRadius: 8}, StyleFunc: func() core.Style {
+	for i, name := range []func(*core.Scope) string{locales.StudioWallCompany, locales.StudioWallProjects, locales.StudioWallTeams, locales.StudioWallTech, locales.StudioFloorOverview} {
+		button := motion.Button{TestID: fmt.Sprintf("studio-wall-%d", i), LabelFunc: func() string { return name(cx) }, OnPress: func(core.PressEvent) { mode.Set(i); page.Set(0) }, Style: core.Style{Padding: core.All(9), CornerRadius: 8}, StyleFunc: func() core.Style {
 			if mode.Get() == i {
 				return core.Style{Background: core.RGB(0x295578)}
 			}
 			return core.Style{}
-		}, Children: []core.Node{ui.Textf(func() string { return name(cx) }, 14, ui.Semibold, ink)}})
+		}, Children: []core.Node{ui.Textf(func() string { return name(cx) }, 14, ui.Semibold, ink)}}
+		if i == 4 {
+			tabs = append(tabs, core.Show{When: showFloors, Then: func(cx *core.Scope) core.Node { return button }})
+		} else {
+			tabs = append(tabs, button)
+		}
 	}
 	tabs = append(tabs, core.View{Style: core.Style{FlexGrow: 1}}, core.Show{When: func() bool { return len(rows.Get()) > 8 }, Then: func(cx *core.Scope) core.Node {
 		return core.View{Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter}, Children: []core.Node{
@@ -337,6 +439,7 @@ func wallTabs(cx *core.Scope, mode, page *core.Signal[int], rows *core.Memo[[]wa
 			motion.IconButton{TestID: "studio-wall-next", Icon: lucide.ArrowRight, LabelFunc: func() string { return locales.StudioWallNext(cx) }, OnPress: func() { page.Set(min(page.Get()+1, (len(rows.Get())-1)/8)) }},
 		}}
 	}})
+	tabs = append(tabs, motion.Button{TestID: "studio-wall-assign", LabelFunc: func() string { return locales.StudioNewTask(cx) }, OnPress: func(core.PressEvent) { assign() }, Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 12), CornerRadius: 8, Background: core.RGB(0xffd488)}, Children: []core.Node{ui.Icon(lucide.Plus, 15, func() core.Color { return core.RGB(0x11243c) }), ui.Textf(func() string { return locales.StudioNewTask(cx) }, 14, ui.Semibold, func() core.Color { return core.RGB(0x11243c) })}})
 	return core.View{Style: core.Style{Direction: core.Row, Gap: 10, Padding: core.All(8), AlignItems: core.AlignCenter}, Children: tabs}
 }
 
@@ -395,6 +498,12 @@ func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(s
 			}
 			rows = append(rows, row)
 		case 2:
+			if len(names) == 0 {
+				row.title = room(m.Room, m.Level) + "  ·  " + title
+				row.detail = m.Lead + "   ·   " + studioPhase(cx, it)
+				row.value = it.UpdatedAt.Local().Format("01/02 15:04")
+				rows = append(rows, row)
+			}
 			for _, name := range names {
 				c := groups[name]
 				v := row
@@ -488,13 +597,126 @@ func drawWallRows(cx *core.Scope, d *core.Drawing, size core.Size, rows []wallRo
 		}
 		d.SetFillColor(core.RGB(0x142947)).BeginPath().RoundRect(14, y+2, w-28, height-5, 8).Fill()
 		d.SetFillColor(core.RGB(tint)).FillRect(16, y+8, 3, height-17)
-		text(row.title, 32, y+height*.41, min(18, height*.31), w-164, 0xf0f5ff)
-		text(row.detail, 32, y+height*.77, min(14, height*.26), w-158, 0xb7cce6)
+		if row.second != "" {
+			text(row.title, 32, y+height*.24, min(17, height*.24), w-164, 0xf0f5ff)
+			text(row.detail, 32, y+height*.54, min(14, height*.21), w-158, 0xb7cce6)
+			text(row.second, 32, y+height*.8, min(14, height*.21), w-158, 0xb7cce6)
+		} else {
+			text(row.title, 32, y+height*.41, min(18, height*.31), w-164, 0xf0f5ff)
+			text(row.detail, 32, y+height*.77, min(14, height*.26), w-158, 0xb7cce6)
+		}
 		text(row.value, w-120, y+height*.52, min(17, height*.3), 100, tint)
 		if row.progress > 0 {
 			d.SetFillColor(core.RGB(tint)).FillRect(w-120, y+height*.72, row.progress*90, 3)
 		}
-		hits = append(hits, wallHit{y, y + height, row.id})
+		if row.id != "" {
+			hits = append(hits, wallHit{y, y + height, row.id})
+		}
 	}
 	return hits
+}
+
+// The idle board uses the same desk layout as the scene. Only roster assignments count toward occupancy.
+func drawOfficePulse(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, rates [30]int) {
+	w, h := float32(size.Width), float32(size.Height)
+	if w < 1 || h < 1 {
+		return
+	}
+	scale := min(w/960, h/540, 1.8)
+	w, h = w/scale, h/scale
+	d.Save().Scale(scale, scale)
+	defer d.Restore()
+	const (
+		ink   = 0xeff7ff
+		muted = 0x9fbad6
+		teal  = 0x6ce5cb
+		gold  = 0xffd488
+		blue  = 0x77caff
+		card  = 0x122841
+	)
+	box := func(x, y, width, height, r float32, c uint32) {
+		d.SetFillColor(core.RGB(c)).BeginPath().RoundRect(x, y, width, height, r).Fill()
+	}
+	text := func(label string, x, y, px, width float32, c uint32) {
+		d.Save().BeginPath().Rect(x, y-px, width, px*2).Clip().SetFillColor(core.RGB(c)).FillText(label, x, y, core.Font{Size: core.Points(px), Weight: core.FontWeightSemibold}).Restore()
+	}
+	total, occupied, peak := 0, 0, 1
+	for _, f := range s.desks {
+		total += f.capacity
+		occupied += f.occupied
+		peak = max(peak, f.capacity)
+	}
+	cw := (w - 90) / 4
+	for i, v := range []struct {
+		label, value string
+		color        uint32
+	}{
+		{locales.StudioLocation(cx), fmt.Sprintf("%dF  /  %s", s.level+1, s.room), gold},
+		{locales.StudioDeskCapacity(cx), fmt.Sprint(total), blue},
+		{locales.StudioAssignedDesks(cx), fmt.Sprintf("%d / %d", occupied, total), teal},
+		{locales.StudioStaff(cx), fmt.Sprint(s.staff), 0xc0aeff},
+	} {
+		x := 24 + float32(i)*(cw+14)
+		box(x, 0, cw, 90, 14, card)
+		box(x+17, 17, 4, 14, 2, v.color)
+		text(v.label, x+28, 24, 14, cw-37, muted)
+		px := float32(29)
+		if i == 0 {
+			px = 19
+		}
+		text(v.value, x+17, 60, px, cw-28, v.color)
+	}
+	left := (w - 62) * .6
+	rx, rw := 38+left, w-62-left
+	box(24, 104, left, h-128, 16, card)
+	text(locales.StudioFloorOverview(cx), 44, 134, 18, left-210, ink)
+	text(locales.StudioDeskCapacity(cx), left-108, 134, 14, 122, muted)
+	rh := (h - 193) / float32(len(s.desks))
+	for i, f := range s.desks {
+		y := 158 + float32(i)*rh
+		c := uint32(blue)
+		if i == s.level {
+			box(36, y, left-24, rh-4, 10, 0x203e59)
+			c = gold
+		}
+		text(floorLabel(cx, i), 51, y+rh*.31, 17, left-148, c)
+		text(fmt.Sprint(f.capacity), left-37, y+rh*.31, 18, 54, ink)
+		step := (left - 58) / float32(peak)
+		for j := 0; j < f.capacity; j++ {
+			tint := c
+			if j < f.occupied {
+				tint = teal
+			}
+			box(51+float32(j)*step, y+rh*.62, max(1, step-3), min(11, rh*.16), 2, tint)
+		}
+	}
+	split := 104 + (h-142)*.52
+	box(rx, 104, rw, split-104, 16, card)
+	text(s.project, rx+20, 135, 19, rw-40, ink)
+	summary := locales.StudioNoOrders(cx)
+	if len(s.all) > 0 {
+		summary = fmt.Sprintf("%s %d   ·   %s %d", locales.StudioRunning(cx), s.running, locales.StudioApprovals(cx), s.decisions)
+	}
+	text(summary, rx+20, 165, 15, rw-40, gold)
+	text(locales.StudioActivity(cx), rx+20, split-89, 14, rw-40, muted)
+	for i, line := range s.activity {
+		text(line, rx+20, split-57+float32(i)*27, 16, rw-40, ink)
+	}
+	box(rx, split+14, rw, h-split-38, 16, card)
+	text(locales.StudioFrameRate(cx), rx+20, split+47, 15, rw-125, muted)
+	fps := "—"
+	if n := rates[len(rates)-1]; n > 0 {
+		fps = fmt.Sprint(n)
+	}
+	text(fps+" FPS", rx+rw-99, split+47, 17, 90, teal)
+	step := (rw - 40) / float32(len(rates))
+	limit := float32(max(60, slices.Max(rates[:])))
+	for i, v := range rates {
+		height := max(2, (h-split-115)*float32(v)/limit)
+		tint := uint32(teal)
+		if v == 0 {
+			tint = 0x3d5977
+		}
+		box(rx+20+float32(i)*step, h-45-height, step-3, height, 1, tint)
+	}
 }

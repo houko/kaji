@@ -1708,6 +1708,22 @@ studioRecentUpdates:
   message: "最近の更新"
 studioFloorWork:
   message: "フロア別タスク"
+studioHeap:
+  message: "Go ヒープ"
+studioNoUsage:
+  message: "モデル利用報告なし"
+studioAssignedDesks:
+  message: "使用中の席"
+studioFloorOverview:
+  message: "フロア一覧"
+studioLocation:
+  message: "現在地"
+studioFrameRate:
+  message: "フレームレート · 30 秒"
+studioNoOrders:
+  message: "未割り当て"
+studioDeskCapacity:
+  message: "座席数"
 studioLiveSync:
   message: "同期中"
 studioSyncing:

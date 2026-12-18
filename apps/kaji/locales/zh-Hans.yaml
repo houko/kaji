@@ -1708,6 +1708,22 @@ studioRecentUpdates:
   message: "最近更新"
 studioFloorWork:
   message: "楼层任务"
+studioHeap:
+  message: "Go 堆内存"
+studioNoUsage:
+  message: "暂无模型用量上报"
+studioAssignedDesks:
+  message: "在岗工位"
+studioFloorOverview:
+  message: "楼层总览"
+studioLocation:
+  message: "当前位置"
+studioFrameRate:
+  message: "渲染帧率 · 近 30 秒"
+studioNoOrders:
+  message: "尚未派发任务"
+studioDeskCapacity:
+  message: "工位容量"
 studioLiveSync:
   message: "实时同步"
 studioSyncing:

@@ -124,6 +124,13 @@ func StudioFloors(t *testing.T) {
 	app.WaitForGone("id:studio-loading", 5*time.Second)
 	app.Press("id:studio-live")
 	app.WaitFor("id:studio-live-data", 4*time.Second)
+	for _, id := range []string{"studio-wall-1", "studio-wall-2", "studio-wall-3", "studio-wall-0"} {
+		app.Press("id:" + id)
+	}
+	app.Press("id:studio-wall-assign")
+	app.WaitFor("id:studio-brief", 4*time.Second)
+	app.Press("id:studio-close")
+	app.Press("id:studio-live")
 	app.Press("id:studio-live-close")
 	app.WaitForGone("id:studio-live-board", 4*time.Second)
 	app.Press("id:studio-collapse")

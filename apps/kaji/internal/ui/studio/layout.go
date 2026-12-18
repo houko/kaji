@@ -141,6 +141,14 @@ func nearestLift(x float32) int {
 	return 0
 }
 
+// DeskCapacity excludes reception, lounge and meeting seats.
+func DeskCapacity(level int, id string) int {
+	if r, ok := building(level, level > 0).room(id); ok && r.Kind == "desk" {
+		return min(r.Stations, len(r.Seats))
+	}
+	return 0
+}
+
 // layoutRoom is the office room with this id.
 // Project wings reuse the production floor's walkable desk islands and their authored chair counts.
 func WingCapacity(id string) int {

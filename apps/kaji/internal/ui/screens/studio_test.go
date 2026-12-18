@@ -550,3 +550,17 @@ func TestLiveBoardSnapshot(t *testing.T) {
 		t.Fatal("stale snapshot after completion")
 	}
 }
+
+func TestWallFloorOccupancy(t *testing.T) {
+	people := []protocol.StudioEmployee{{Level: 1, Room: "design", Seat: 0}, {Level: 1, Room: "design", Seat: 0}, {Level: 1, Room: "design", Seat: 1, OffDuty: true}, {Level: 2, Room: "lounge"}, {Level: 9, Room: "design"}}
+	floors := wallOccupancy(people)
+	for i, f := range floors {
+		want := 0
+		if i == 1 {
+			want = 1
+		}
+		if f.capacity <= 0 || f.occupied != want {
+			t.Fatalf("level %d: %+v", i, f)
+		}
+	}
+}

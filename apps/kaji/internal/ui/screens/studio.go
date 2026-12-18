@@ -3027,8 +3027,20 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 				wingHeader, wingHUD, hud, panel, liftPicker),
 			core.Show{When: func() bool { return menu.Get() && panelMode.Get() == liveBoard }, Then: func(cx *core.Scope) core.Node {
 				return studioLiveBoard(cx, &rendered, func(now time.Time) wallStats {
-					return wallSnapshot(items(), house.Get(), total(), now)
-				}, app.ConnStatus.Get, game.Ready.Get, roomName, projectLabel, func() { menu.Set(false) }, func(id string, mode int) {
+					s := wallSnapshot(items(), house.Get(), total(), now)
+					s.level = floorIndex.Get()
+					s.room = currentRoom().title(cx)
+					s.project = projectName()
+					s.projects = app.Projects.Get()
+					s.staffList = game.Staff.Get()
+					s.desks = wallOccupancy(s.staffList)
+					for i, v := range visits.Get() {
+						if v.clock != "" {
+							s.activity[i] = fmt.Sprintf("%s    %dF   /   %s", v.clock, v.level+1, floorRoom(rooms[v.index], v.level).title(cx))
+						}
+					}
+					return s
+				}, app.ConnStatus.Get, game.Ready.Get, roomName, projectLabel, assignTask, func() { menu.Set(false) }, func(id string, mode int) {
 					if it := find(id); it.Studio != nil {
 						show(it)
 						if mode > 0 && len(it.Studio.Tasks) > 0 {

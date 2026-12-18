@@ -1721,6 +1721,22 @@ studioRecentUpdates:
   message: "Latest updates"
 studioFloorWork:
   message: "Work by floor"
+studioHeap:
+  message: "Go heap"
+studioNoUsage:
+  message: "No model usage reported"
+studioAssignedDesks:
+  message: "Assigned desks"
+studioFloorOverview:
+  message: "Office overview"
+studioLocation:
+  message: "Current location"
+studioFrameRate:
+  message: "Frame rate · 30 s"
+studioNoOrders:
+  message: "No assignments yet"
+studioDeskCapacity:
+  message: "Floor capacity"
 studioLiveSync:
   message: "Live"
 studioSyncing:
