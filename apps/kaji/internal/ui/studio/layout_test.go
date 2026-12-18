@@ -348,3 +348,17 @@ func TestStoreyConnections(t *testing.T) {
 		}
 	}
 }
+
+func TestOfficeFootprints(t *testing.T) {
+	for level := range 5 {
+		bounds := OfficeFootprints(level)
+		if len(bounds) != len(officeRooms) {
+			t.Fatalf("floor %d: got %d rooms", level+1, len(bounds))
+		}
+		for i, b := range bounds {
+			if !(0 <= b[0] && b[0] < b[2] && b[2] <= 1 && 0 <= b[1] && b[1] < b[3] && b[3] <= 1) {
+				t.Fatalf("floor %d room %d bounds %v", level+1, i, b)
+			}
+		}
+	}
+}

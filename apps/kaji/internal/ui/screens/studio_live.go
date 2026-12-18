@@ -3,6 +3,7 @@ package screens
 import (
 	"fmt"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/studio"
+	"math"
 	"runtime"
 	"runtime/metrics"
 	"slices"
@@ -117,6 +118,7 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 		return core.RGB(0x66e7cb)
 	}
 	fill := core.Style{Position: core.Absolute, Top: core.Pt(0), Bottom: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0)}
+	selectedFloor := core.NewSignal(cx, -1)
 	var hits []wallHit
 	mode := core.NewSignal(cx, 0)
 	page := core.NewSignal(cx, 0)
@@ -179,32 +181,16 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 		}
 		return result
 	}, func(a, b []wallRow) bool { return false })
-	return core.View{TestID: "studio-live-board", Style: fill.Merge(core.Style{Background: core.RGB(0x081326), Gradients: []core.Gradient{core.LinearGradient(156, core.RGB(0x132d4a), core.RGB(0x081527), core.RGB(0x0b192f))}}), Children: []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, Padding: core.All(16)}, StyleFunc: func() core.Style {
-			return core.Style{Margin: core.Edges{Top: max(12, cx.Env().TitleBar().Top)}}
-		}, Children: []core.Node{
-			motion.IconButton{TestID: "studio-live-close", Icon: lucide.X, LabelFunc: func() string { return locales.ActionClose(cx) }, OnPress: closeBoard},
-			ui.Textf(func() string { return locales.StudioLiveBoard(cx) }, 21, ui.Semibold, ink),
-			core.View{Style: core.Style{FlexGrow: 1}},
-			core.Show{When: func() bool { return cx.Env().Window().Width > 980 }, Then: func(cx *core.Scope) core.Node {
-				return core.Canvas{TestID: "studio-live-fps", Style: core.Style{Width: core.Pt(206), Height: core.Pt(36)}, Draw: func(d *core.Drawing, _ core.Size) {
-					h := rates.Get()
-					peak := max(60, slices.Max(h[:]))
-					for i, n := range h {
-						height := max(2, 28*float32(n)/float32(peak))
-						c := core.RGB(0x2d4560)
-						if n > 0 {
-							c = core.RGB(0x70c6ff)
-						}
-						d.SetFillColor(c).FillRect(float32(i)*4, 32-height, 2.5, height)
-					}
-					label := "— FPS"
-					if h[len(h)-1] > 0 {
-						label = fmt.Sprintf("%d FPS", h[len(h)-1])
-					}
-					d.SetFillColor(ink()).FillText(label, 130, 18, core.Font{Size: 14, Weight: core.FontWeightSemibold})
-				}}
+	return core.View{TestID: "studio-live-board", Style: fill.Merge(core.Style{Background: core.RGB(0x040d21), Gradients: []core.Gradient{core.LinearGradient(156, core.RGB(0x06142c), core.RGB(0x0a294c), core.RGB(0x030e25))}}), Children: []core.Node{
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(64), Gap: 12, Padding: core.Symmetric(0, 20)}, StyleFunc: func() core.Style { return core.Style{Margin: core.Edges{Top: max(8, cx.Env().TitleBar().Top)}} }, Children: []core.Node{
+			core.Canvas{Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Top: core.Pt(0), Bottom: core.Pt(0), PointerEvents: core.PointerEventsNone}, Draw: func(d *core.Drawing, size core.Size) {
+				title := locales.StudioLiveBoard(cx)
+				if size.Width > 710 {
+					title = "YLDM   /   " + title
+				}
+				wallMasthead(d, size, title)
 			}},
+			motion.IconButton{TestID: "studio-live-close", Icon: lucide.X, LabelFunc: func() string { return locales.ActionClose(cx) }, OnPress: closeBoard},
 			ui.Textf(func() string {
 				if connection() != "connected" {
 					return locales.DaemonNotConnected(cx)
@@ -214,8 +200,17 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 				}
 				return "●  " + locales.StudioLiveSync(cx)
 			}, 13, ui.Medium, status),
+			core.Show{When: func() bool { return cx.Env().Window().Width > 980 }, Then: func(cx *core.Scope) core.Node {
+				return core.View{TestID: "studio-live-fps", Children: []core.Node{ui.Textf(func() string {
+					if n := rates.Get()[29]; n > 0 {
+						return fmt.Sprintf("%d FPS", n)
+					}
+					return "— FPS"
+				}, 13, ui.Medium, ink)}}
+			}},
+			core.View{Style: core.Style{FlexGrow: 1}},
 			core.Show{When: func() bool { return cx.Env().Window().Width > 660 }, Then: func(cx *core.Scope) core.Node {
-				return ui.Textf(func() string { return clock.Get().Format("01/02    15:04:05") }, 16, ui.Semibold, ink)
+				return ui.Textf(func() string { return clock.Get().Format("2006.01.02    15:04:05") }, 16, ui.Semibold, ink)
 			}},
 		}},
 		wallTabs(cx, mode, page, rows, ink, assign, func() bool { return len(data.Get().all) > 0 || mode.Get() == 4 }),
@@ -232,18 +227,30 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 			}
 			s := data.Get()
 			if mode.Get() == 4 || (mode.Get() == 0 && len(s.all) == 0) {
-				drawOfficePulse(cx, d, size, s, rates.Get())
+				hits = drawWall(cx, d, size, s, roomName, clock.Get(), true, rates.Get(), selectedFloor.Get())
 				return
 			}
 			if mode.Get() != 0 {
 				hits = drawWallRows(cx, d, size, rows.Get(), page.Get())
 				return
 			}
-			hits = drawWall(cx, d, size, data.Get(), roomName, time.Now())
+			hits = drawWall(cx, d, size, s, roomName, time.Now(), false, [30]int{}, selectedFloor.Get())
 		}, OnPress: func(e core.PressEvent) {
 			for _, hit := range hits {
 				if y := float32(e.Position.Y); y >= hit.y && y < hit.end {
-					open(hit.id, mode.Get())
+					if hit.id != "" {
+						open(hit.id, mode.Get())
+						return
+					}
+					x := float32(e.Position.X)
+					if x < hit.left || x > hit.right {
+						continue
+					}
+					if selectedFloor.Get() == hit.level {
+						selectedFloor.Set(-1)
+					} else {
+						selectedFloor.Set(hit.level)
+					}
 					return
 				}
 			}
@@ -252,27 +259,30 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 }
 
 type wallHit struct {
-	y, end float32
-	id     string
+	y, end, left, right float32
+	level               int
+	id                  string
 }
 
-func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, roomName func(string, int) string, now time.Time) []wallHit {
+func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, roomName func(string, int) string, now time.Time, overview bool, rates [30]int, selected int) []wallHit {
 	w, h := float32(size.Width), float32(size.Height)
 	if w < 1 || h < 1 {
 		return nil
 	}
-	k := min(w/920, h/580, 1.8)
-	compact := w < 680
-	if compact {
-		k = min(w/410, h/600, 1.35)
+	focus := s.level
+	if selected >= 0 {
+		focus = selected
 	}
+	var hits []wallHit
+	k := min(w/1100, h/580, 2)
+	compact := w < 680
 	w, h = w/k, h/k
 	d.Save().Scale(k, k)
 	defer d.Restore()
 	const white = 0xeff7ff
 	const muted = 0x9ab4d0
-	const card = 0x11243c
-	const rail = 0x253e58
+
+	const rail = 0x1a4265
 	colors := [5]uint32{0x62e2c2, 0xa7b9db, 0xff8f92, 0xffd488, 0x74c9ff}
 	names := [5]string{locales.StudioTodayDone(cx), locales.StudioQueuedTask(cx), locales.StudioIssues(cx), locales.StudioApprovals(cx), locales.StudioRunning(cx)}
 	box := func(x, y, width, height, r float32, color uint32) {
@@ -282,88 +292,219 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 		font := core.Font{Size: core.Points(size), Weight: core.FontWeightSemibold}
 		d.Save().BeginPath().Rect(x, y-size, width, size*2).Clip().SetFillColor(core.RGB(color)).FillText(label, x, y, font).Restore()
 	}
-	margin, gap := float32(24), float32(14)
-	if compact {
-		margin, gap = 12, 8
+	margin := float32(20)
+	panel := func(x, y, width, height float32, label string) {
+		d.SetFillColor(core.RGBA(0x0b2545, .73)).FillRect(x, y, width, height)
+		d.SetFillColor(core.RGBA(0x134775, .55)).FillRect(x, y, width, 36)
+		wallLine(d, core.RGB(0x1e5780), 1, x, y+height, x, y, x+width, y, x+width, y+height, x, y+height)
+		wallLine(d, core.RGB(wallCyan), 2, x, y+11, x, y, x+26, y)
+		wallLine(d, core.RGB(0x368ccd), 1.5, x+width-17, y+height, x+width, y+height, x+width, y+height-9)
+		for i := range 3 {
+			a := x + width - 39 + float32(i)*8
+			wallShape(d, core.RGBA(wallCyan, .3+.25*float32(i)), a, y+23, a+4, y+23, a+10, y+13, a+6, y+13)
+		}
+		text(label, x+15, y+22, 16, width-65, white)
 	}
-	inner := w - 2*margin
-	cw := (inner - 3*gap) / 4
-	for i, n := range []int{s.running, s.decisions, s.blocked, s.today} {
-		p := []int{4, 3, 2, 0}[i]
-		x := margin + float32(i)*(cw+gap)
-		box(x, 0, cw, 94, 13, card)
-		box(x+14, 18, 4, 14, 2, colors[p])
-		text(names[p], x+24, 25, 13, cw-26, muted)
-		text(fmt.Sprint(n), x+14, 62, 33, cw-16, colors[p])
+	tile := func(x, y, width float32, name, value string, tint uint32) {
+		text(name, x, y, 14, width, muted)
+		text(value, x, y+32, 29, width, tint)
 	}
-	left := (inner - gap) * .51
-	right := inner - gap - left
-	y := 94 + gap
-	rx := margin + left + gap
-	if compact {
-		left = inner
-		right = inner
-		rx = margin
+	side := w * .273
+	rx := w - margin - side
+	bottom := h * .725
+	active := len(s.all) > 0 && !overview
+	topH := bottom * .435
+	mid := topH + 14
+	count, used := 0, 0
+	for _, f := range s.desks {
+		count += f.capacity
+		used += f.occupied
 	}
-	box(margin, y, left, 180, 14, card)
-	text(locales.StudioFloorWork(cx), margin+18, y+25, 16, left-32, white)
+	panel(margin, 0, side, topH, locales.StudioOperations(cx))
+	if active {
+		for i, n := range []int{s.running, s.decisions, s.blocked, s.today} {
+			p := []int{4, 3, 2, 0}[i]
+			tile(margin+19+float32(i%2)*side*.49, 57+float32(i/2)*(topH-36)/2, side*.45, names[p], fmt.Sprint(n), colors[p])
+		}
+	} else {
+		x, y := margin+side*.265, (topH+36)/2
+		radius := min(side*.166, (topH-60)*.405)
+		fraction := float32(used) / float32(max(1, count))
+		for i := range 48 {
+			a := float32(i)*math.Pi/24 - math.Pi/2
+			tint := uint32(0x24527b)
+			if float32(i)/48 < fraction {
+				tint = wallMint
+			}
+			d.SetStrokeColor(core.RGB(tint)).SetLineWidth(7).BeginPath().Arc(x, y, radius, a, a+.096, false).Stroke()
+		}
+		d.SetStrokeColor(core.RGB(wallCyan)).SetLineWidth(1).BeginPath().Arc(x, y, radius-9, 0, 2*math.Pi, false).Stroke()
+		label := fmt.Sprintf("%.0f%%", fraction*100)
+		font := core.Font{Size: 22, Weight: core.FontWeightSemibold}
+		d.SetFillColor(core.RGB(wallIce)).FillText(label, x-d.TextMetrics(label, font).Width/2, y, font)
+		tile(margin+side*.53, topH*.34, side*.45, locales.StudioDeskCapacity(cx), fmt.Sprint(count), wallCyan)
+		tile(margin+side*.53, topH*.34+(topH-36)/2, side*.45, locales.StudioAssignedDesks(cx), fmt.Sprint(used), wallMint)
+	}
+	title := locales.StudioFloorOverview(cx)
+	if active {
+		title = locales.StudioFloorWork(cx)
+	}
+	panel(margin, mid, side, bottom-mid, title)
+	lineH := (bottom - mid - 52) / 5
 	peak := 1
-	for _, row := range s.floor {
-		peak = max(peak, row[1]+row[2]+row[3]+row[4])
+	for i, f := range s.desks {
+		if active {
+			row := s.floor[i]
+			peak = max(peak, row[1]+row[2]+row[3]+row[4])
+		} else {
+			peak = max(peak, f.capacity)
+		}
 	}
-	for i, row := range s.floor {
-		py := y + 47 + float32(i)*20
-		text(floorLabel(cx, i), margin+18, py, 12, left*.48, white)
-		text(fmt.Sprint(row[1]+row[2]+row[3]+row[4]), margin+left-46, py, 14, 42, white)
-		x := margin + left*.52
-		span := left*.48 - 60
-		box(x, py-7, span, 7, 3, rail)
-		for _, p := range []int{4, 3, 2, 1} {
-			n := span * float32(row[p]) / float32(peak)
-			if n > 0 {
-				box(x, py-7, n, 7, min(2, n/2), colors[p])
-				x += n
+	for i, f := range s.desks {
+		y := mid + 46 + lineH*(float32(i)+.24)
+		tint := uint32(wallBlue)
+		hits = append(hits, wallHit{y: (y - lineH*.42) * k, end: (y + lineH*.58) * k, left: margin * k, right: (margin + side) * k, level: i})
+		if i == focus {
+			d.SetFillColor(core.RGBA(wallMint, .08)).FillRect(margin+2, y-lineH*.42, side-4, lineH)
+			tint = wallMint
+		}
+		text(floorLabel(cx, i), margin+15, y, 14, side-66, white)
+		x := margin + 16
+		span := side - 32
+		box(x, y+12, span, 5, 1, rail)
+		n := f.capacity
+		if active {
+			n = 0
+			for _, p := range []int{4, 3, 2, 1} {
+				v := s.floor[i][p]
+				if v > 0 {
+					box(x+span*float32(n)/float32(peak), y+12, span*float32(v)/float32(peak), 5, 1, colors[p])
+				}
+				n += v
+			}
+		} else {
+			for j := 0; j < n; j++ {
+				c := tint
+				if j < f.occupied {
+					c = wallGold
+				}
+				box(x+float32(j)*span/float32(peak), y+12, span/float32(peak)-2, 5, 0, c)
 			}
 		}
+		text(fmt.Sprint(n), margin+side-45, y, 15, 44, tint)
 	}
-	for i, p := range []int{4, 3, 2, 1} {
-		step := (left - 32) / 4
-		x := margin + 17 + float32(i)*step
-		box(x, y+150, 7, 7, 3, colors[p])
-		text(names[p], x+12, y+153, 11, step-13, muted)
+	center := w / 2
+	space := w - 2*(side+margin)
+	bands := drawOfficeTower(d, margin+side, 33, space, bottom-39, focus)
+	for _, b := range bands {
+		b.left *= k
+		b.right *= k
+		b.y *= k
+		b.end *= k
+		hits = append(hits, b)
 	}
-	if compact {
-		y += 180 + gap
+	location := fmt.Sprintf("%02dF   /   %s", s.level+1, s.room)
+	if selected >= 0 {
+		location = floorLabel(cx, focus)
 	}
-	box(rx, y, right, 180, 14, card)
-	text(locales.StudioWeekDone(cx), rx+18, y+25, 16, right-32, white)
-	high := max(1, slices.Max(s.week[:]))
-	step := (right - 24) / 7
-	for i, n := range s.week {
-		x := rx + 12 + (float32(i)+.5)*step
-		bar := float32(n) * 76 / float32(high)
-		col := uint32(muted)
-		if i == 6 {
-			col = colors[0]
+	font := core.Font{Size: 19, Weight: core.FontWeightSemibold}
+	d.SetFillColor(core.RGB(wallMint)).FillText(location, center-d.TextMetrics(location, font).Width/2, 23, font)
+	if selected >= 0 {
+		panel(rx, 0, side, topH, locales.StudioFloorOverview(cx))
+		row, f := s.floor[focus], s.desks[focus]
+		tile(rx+17, 62, side-32, locales.StudioAssignedDesks(cx), fmt.Sprintf("%d / %d", f.occupied, f.capacity), wallCyan)
+		text(fmt.Sprintf("%s  %d     /     %s  %d", locales.StudioRunning(cx), row[4], locales.StudioApprovals(cx), row[3]), rx+17, topH-32, 14, side-32, wallGold)
+	} else {
+		panel(rx, 0, side, topH, locales.StudioWallProjects(cx))
+		text(s.project, rx+17, 64, 20, side-32, white)
+		status := locales.StudioNoOrders(cx)
+		if len(s.all) > 0 {
+			queued := 0
+			for _, f := range s.floor {
+				queued += f[1]
+			}
+			status = fmt.Sprintf("%s  %d", locales.StudioQueuedTask(cx), queued)
 		}
-		box(x-step*.26, y+135-max(2, bar), step*.52, max(2, bar), 1, rail)
-		if n > 0 {
-			box(x-step*.26, y+135-bar, step*.52, bar, min(4, bar/2), colors[0])
-		}
-		text(fmt.Sprint(n), x-5, y+121-bar, 13, step*.75, white)
-		text(now.AddDate(0, 0, i-6).Format("01/02"), x-16, y+155, 11, step, col)
+		text(status, rx+17, 94, 14, side-30, wallGold)
+		box(rx+16, topH-65, side-32, 1, 0, rail)
+		text(locales.StudioStaff(cx), rx+17, topH-32, 15, side*.55, muted)
+		text(fmt.Sprint(s.staff), rx+side-80, topH-33, 27, 74, wallCyan)
 	}
-	y += 180 + gap
-	box(margin, y, inner, h-y-margin, 14, card)
-	text(locales.StudioRecentUpdates(cx), margin+18, y+26, 16, inner-36, white)
+	chart := locales.StudioFrameRate(cx)
+	if active {
+		chart = locales.StudioWeekDone(cx)
+	}
+	panel(rx, mid, side, bottom-mid, chart)
+	base := bottom - 31
+	rangeH := bottom - mid - 106
+	for n := range 4 {
+		y := base - float32(n)*rangeH/3
+		wallLine(d, core.RGB(rail), 1, rx+15, y, rx+side-15, y)
+	}
+	if active {
+		high := max(1, slices.Max(s.week[:]))
+		step := (side - 24) / 7
+		for i, n := range s.week {
+			x := rx + 12 + (float32(i)+.5)*step
+			bar := max(2, rangeH*float32(n)/float32(high))
+			tint := uint32(wallBlue)
+			if i == 6 {
+				tint = wallMint
+			}
+			box(x-step*.24, base-bar, step*.48, bar, 1, tint)
+			text(fmt.Sprint(n), x-5, base-bar-12, 13, step, white)
+			text(now.AddDate(0, 0, i-6).Format("01/02"), x-15, base+15, 11, step, muted)
+		}
+	} else {
+		high := float32(max(60, slices.Max(rates[:])))
+		fps := "—"
+		if n := rates[len(rates)-1]; n > 0 {
+			fps = fmt.Sprint(n)
+		}
+		text(fps+" FPS", rx+15, mid+60, 19, side-30, wallCyan)
+		step := (side - 34) / 29
+		for i, n := range rates {
+			if n <= 0 {
+				continue
+			}
+			x := rx + 17 + float32(i)*step
+			y := base - rangeH*float32(n)/high
+			if i > 0 && rates[i-1] > 0 {
+				prev := base - rangeH*float32(rates[i-1])/high
+				wallShape(d, core.RGBA(0x149cff, .22), x-step, base, x-step, prev, x, y, x, base)
+				wallLine(d, core.RGB(wallCyan), 2, x-step, prev, x, y)
+			}
+			box(x-1.7, y-1.7, 3.4, 3.4, 1, wallMint)
+		}
+		for i := range 4 {
+			text(fmt.Sprintf("%ds", i*10-30), rx+14+float32(i)*(side-57)/3, base+16, 12, 40, muted)
+		}
+	}
+	y := bottom + 14
+	inner := w - margin*2
+	heading := locales.StudioRecentUpdates(cx)
+	if !active {
+		heading = locales.StudioActivity(cx)
+	}
+	panel(margin, y, inner, h-y-16, heading)
+	if !active {
+		for i, v := range s.activity {
+			if v == "" {
+				continue
+			}
+			py := y + 62 + float32(i)*35
+			box(margin+18, py-4, 8, 8, 4, wallMint)
+			text(v, margin+40, py, 16, inner-62, white)
+		}
+		return hits
+	}
 	if !compact {
-		text(fmt.Sprintf("%s   %d     /     %s   $%.4f", locales.StudioStaff(cx), s.staff, locales.StudioDaily(cx), s.cost), w-margin-397, y+26, 13, 389, muted)
+		text(fmt.Sprintf("%s   $%.4f", locales.StudioDaily(cx), s.cost), w-margin-337, y+22, 13, 280, muted)
 	}
 	y += 49
 	if len(s.recent) == 0 {
 		text(locales.StudioNoWork(cx), margin+18, y+16, 14, inner-36, muted)
 	}
-	var hits []wallHit
 	for index, it := range s.recent {
 		if y+37 > h-margin {
 			break
@@ -402,7 +543,7 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 		}
 		text(stamp, w-margin-82, y+19, 12, 51, muted)
 		text("›", w-margin-28, y+19, 18, 18, colors[4])
-		hits = append(hits, wallHit{y * k, (y + 37) * k, it.ID})
+		hits = append(hits, wallHit{y: y * k, end: (y + 37) * k, id: it.ID})
 		y += 37
 	}
 	return hits
@@ -417,9 +558,9 @@ type wallRow struct {
 func wallTabs(cx *core.Scope, mode, page *core.Signal[int], rows *core.Memo[[]wallRow], ink func() core.Color, assign func(), showFloors func() bool) core.Node {
 	var tabs []core.Node
 	for i, name := range []func(*core.Scope) string{locales.StudioWallCompany, locales.StudioWallProjects, locales.StudioWallTeams, locales.StudioWallTech, locales.StudioFloorOverview} {
-		button := motion.Button{TestID: fmt.Sprintf("studio-wall-%d", i), LabelFunc: func() string { return name(cx) }, OnPress: func(core.PressEvent) { mode.Set(i); page.Set(0) }, Style: core.Style{Padding: core.All(9), CornerRadius: 8}, StyleFunc: func() core.Style {
+		button := motion.Button{TestID: fmt.Sprintf("studio-wall-%d", i), LabelFunc: func() string { return name(cx) }, OnPress: func(core.PressEvent) { mode.Set(i); page.Set(0) }, Style: core.Style{Padding: core.Symmetric(8, 14), CornerRadius: 3}, StyleFunc: func() core.Style {
 			if mode.Get() == i {
-				return core.Style{Background: core.RGB(0x295578)}
+				return core.Style{Background: core.RGB(0x104579), Borders: core.Edges{Bottom: 2}, BorderColors: core.EdgeColors{Bottom: core.RGB(wallCyan)}}
 			}
 			return core.Style{}
 		}, Children: []core.Node{ui.Textf(func() string { return name(cx) }, 14, ui.Semibold, ink)}}
@@ -439,8 +580,8 @@ func wallTabs(cx *core.Scope, mode, page *core.Signal[int], rows *core.Memo[[]wa
 			motion.IconButton{TestID: "studio-wall-next", Icon: lucide.ArrowRight, LabelFunc: func() string { return locales.StudioWallNext(cx) }, OnPress: func() { page.Set(min(page.Get()+1, (len(rows.Get())-1)/8)) }},
 		}}
 	}})
-	tabs = append(tabs, motion.Button{TestID: "studio-wall-assign", LabelFunc: func() string { return locales.StudioNewTask(cx) }, OnPress: func(core.PressEvent) { assign() }, Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 12), CornerRadius: 8, Background: core.RGB(0xffd488)}, Children: []core.Node{ui.Icon(lucide.Plus, 15, func() core.Color { return core.RGB(0x11243c) }), ui.Textf(func() string { return locales.StudioNewTask(cx) }, 14, ui.Semibold, func() core.Color { return core.RGB(0x11243c) })}})
-	return core.View{Style: core.Style{Direction: core.Row, Gap: 10, Padding: core.All(8), AlignItems: core.AlignCenter}, Children: tabs}
+	tabs = append(tabs, motion.Button{TestID: "studio-wall-assign", LabelFunc: func() string { return locales.StudioNewTask(cx) }, OnPress: func(core.PressEvent) { assign() }, Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 12), CornerRadius: 4, Background: core.RGB(wallCyan)}, Children: []core.Node{ui.Icon(lucide.Plus, 15, func() core.Color { return core.RGB(0x11243c) }), ui.Textf(func() string { return locales.StudioNewTask(cx) }, 14, ui.Semibold, func() core.Color { return core.RGB(0x11243c) })}})
+	return core.View{Style: core.Style{Direction: core.Row, Gap: 6, Padding: core.Symmetric(10, 20), AlignItems: core.AlignCenter}, Children: tabs}
 }
 
 func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(string) string, room func(string, int) string) []wallRow {
@@ -595,7 +736,7 @@ func drawWallRows(cx *core.Scope, d *core.Drawing, size core.Size, rows []wallRo
 		if row.blocked {
 			tint = 0xff938e
 		}
-		d.SetFillColor(core.RGB(0x142947)).BeginPath().RoundRect(14, y+2, w-28, height-5, 8).Fill()
+		d.SetFillColor(core.RGBA(0x0c3054, .8)).BeginPath().RoundRect(14, y+2, w-28, height-5, 3).Fill()
 		d.SetFillColor(core.RGB(tint)).FillRect(16, y+8, 3, height-17)
 		if row.second != "" {
 			text(row.title, 32, y+height*.24, min(17, height*.24), w-164, 0xf0f5ff)
@@ -610,113 +751,8 @@ func drawWallRows(cx *core.Scope, d *core.Drawing, size core.Size, rows []wallRo
 			d.SetFillColor(core.RGB(tint)).FillRect(w-120, y+height*.72, row.progress*90, 3)
 		}
 		if row.id != "" {
-			hits = append(hits, wallHit{y, y + height, row.id})
+			hits = append(hits, wallHit{y: y, end: y + height, id: row.id})
 		}
 	}
 	return hits
-}
-
-// The idle board uses the same desk layout as the scene. Only roster assignments count toward occupancy.
-func drawOfficePulse(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, rates [30]int) {
-	w, h := float32(size.Width), float32(size.Height)
-	if w < 1 || h < 1 {
-		return
-	}
-	scale := min(w/960, h/540, 1.8)
-	w, h = w/scale, h/scale
-	d.Save().Scale(scale, scale)
-	defer d.Restore()
-	const (
-		ink   = 0xeff7ff
-		muted = 0x9fbad6
-		teal  = 0x6ce5cb
-		gold  = 0xffd488
-		blue  = 0x77caff
-		card  = 0x122841
-	)
-	box := func(x, y, width, height, r float32, c uint32) {
-		d.SetFillColor(core.RGB(c)).BeginPath().RoundRect(x, y, width, height, r).Fill()
-	}
-	text := func(label string, x, y, px, width float32, c uint32) {
-		d.Save().BeginPath().Rect(x, y-px, width, px*2).Clip().SetFillColor(core.RGB(c)).FillText(label, x, y, core.Font{Size: core.Points(px), Weight: core.FontWeightSemibold}).Restore()
-	}
-	total, occupied, peak := 0, 0, 1
-	for _, f := range s.desks {
-		total += f.capacity
-		occupied += f.occupied
-		peak = max(peak, f.capacity)
-	}
-	cw := (w - 90) / 4
-	for i, v := range []struct {
-		label, value string
-		color        uint32
-	}{
-		{locales.StudioLocation(cx), fmt.Sprintf("%dF  /  %s", s.level+1, s.room), gold},
-		{locales.StudioDeskCapacity(cx), fmt.Sprint(total), blue},
-		{locales.StudioAssignedDesks(cx), fmt.Sprintf("%d / %d", occupied, total), teal},
-		{locales.StudioStaff(cx), fmt.Sprint(s.staff), 0xc0aeff},
-	} {
-		x := 24 + float32(i)*(cw+14)
-		box(x, 0, cw, 90, 14, card)
-		box(x+17, 17, 4, 14, 2, v.color)
-		text(v.label, x+28, 24, 14, cw-37, muted)
-		px := float32(29)
-		if i == 0 {
-			px = 19
-		}
-		text(v.value, x+17, 60, px, cw-28, v.color)
-	}
-	left := (w - 62) * .6
-	rx, rw := 38+left, w-62-left
-	box(24, 104, left, h-128, 16, card)
-	text(locales.StudioFloorOverview(cx), 44, 134, 18, left-210, ink)
-	text(locales.StudioDeskCapacity(cx), left-108, 134, 14, 122, muted)
-	rh := (h - 193) / float32(len(s.desks))
-	for i, f := range s.desks {
-		y := 158 + float32(i)*rh
-		c := uint32(blue)
-		if i == s.level {
-			box(36, y, left-24, rh-4, 10, 0x203e59)
-			c = gold
-		}
-		text(floorLabel(cx, i), 51, y+rh*.31, 17, left-148, c)
-		text(fmt.Sprint(f.capacity), left-37, y+rh*.31, 18, 54, ink)
-		step := (left - 58) / float32(peak)
-		for j := 0; j < f.capacity; j++ {
-			tint := c
-			if j < f.occupied {
-				tint = teal
-			}
-			box(51+float32(j)*step, y+rh*.62, max(1, step-3), min(11, rh*.16), 2, tint)
-		}
-	}
-	split := 104 + (h-142)*.52
-	box(rx, 104, rw, split-104, 16, card)
-	text(s.project, rx+20, 135, 19, rw-40, ink)
-	summary := locales.StudioNoOrders(cx)
-	if len(s.all) > 0 {
-		summary = fmt.Sprintf("%s %d   ·   %s %d", locales.StudioRunning(cx), s.running, locales.StudioApprovals(cx), s.decisions)
-	}
-	text(summary, rx+20, 165, 15, rw-40, gold)
-	text(locales.StudioActivity(cx), rx+20, split-89, 14, rw-40, muted)
-	for i, line := range s.activity {
-		text(line, rx+20, split-57+float32(i)*27, 16, rw-40, ink)
-	}
-	box(rx, split+14, rw, h-split-38, 16, card)
-	text(locales.StudioFrameRate(cx), rx+20, split+47, 15, rw-125, muted)
-	fps := "—"
-	if n := rates[len(rates)-1]; n > 0 {
-		fps = fmt.Sprint(n)
-	}
-	text(fps+" FPS", rx+rw-99, split+47, 17, 90, teal)
-	step := (rw - 40) / float32(len(rates))
-	limit := float32(max(60, slices.Max(rates[:])))
-	for i, v := range rates {
-		height := max(2, (h-split-115)*float32(v)/limit)
-		tint := uint32(teal)
-		if v == 0 {
-			tint = 0x3d5977
-		}
-		box(rx+20+float32(i)*step, h-45-height, step-3, height, 1, tint)
-	}
 }

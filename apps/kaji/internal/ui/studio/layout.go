@@ -196,3 +196,15 @@ func (r *roomLayout) worldRect(b rect) rect {
 
 // node is a corridor graph node on the floor.
 func (c corridors) node(i int) vec { return vec{X: c.Nodes[i][0], Z: c.Nodes[i][1]} }
+
+// OfficeFootprints returns room bounds in floor-relative coordinates for the operations display.
+func OfficeFootprints(level int) [][4]float32 {
+	l := building(level, level > 0)
+	b := l.Bounds
+	width, depth := b.Max[0]-b.Min[0], b.Max[1]-b.Min[1]
+	out := make([][4]float32, 0, len(l.Rooms))
+	for _, r := range l.Rooms {
+		out = append(out, [4]float32{(r.Center[0] - r.Half[0] - b.Min[0]) / width, (r.Center[1] - r.Half[1] - b.Min[1]) / depth, (r.Center[0] + r.Half[0] - b.Min[0]) / width, (r.Center[1] + r.Half[1] - b.Min[1]) / depth})
+	}
+	return out
+}
