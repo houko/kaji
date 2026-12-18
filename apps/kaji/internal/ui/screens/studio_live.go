@@ -122,6 +122,7 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 	var hits []wallHit
 	mode := core.NewSignal(cx, 0)
 	page := core.NewSignal(cx, 0)
+	animation := animateTower(cx, mode, selectedFloor, func() int { return data.GetUntracked().level }, func() bool { return ready() && connection() == "connected" })
 	taskRows := core.NewMemoFunc(cx, func() []wallRow {
 		s := data.Get()
 		m := mode.Get()
@@ -227,14 +228,14 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 			}
 			s := data.Get()
 			if mode.Get() == 4 || (mode.Get() == 0 && len(s.all) == 0) {
-				hits = drawWall(cx, d, size, s, roomName, clock.Get(), true, rates.Get(), selectedFloor.Get())
+				hits = drawWall(cx, d, size, s, roomName, clock.Get(), true, rates.Get(), selectedFloor.Get(), animation())
 				return
 			}
 			if mode.Get() != 0 {
 				hits = drawWallRows(cx, d, size, rows.Get(), page.Get())
 				return
 			}
-			hits = drawWall(cx, d, size, s, roomName, time.Now(), false, [30]int{}, selectedFloor.Get())
+			hits = drawWall(cx, d, size, s, roomName, time.Now(), false, [30]int{}, selectedFloor.Get(), animation())
 		}, OnPress: func(e core.PressEvent) {
 			for _, hit := range hits {
 				if y := float32(e.Position.Y); y >= hit.y && y < hit.end {
@@ -264,7 +265,7 @@ type wallHit struct {
 	id                  string
 }
 
-func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, roomName func(string, int) string, now time.Time, overview bool, rates [30]int, selected int) []wallHit {
+func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, roomName func(string, int) string, now time.Time, overview bool, rates [30]int, selected int, m towerMotion) []wallHit {
 	w, h := float32(size.Width), float32(size.Height)
 	if w < 1 || h < 1 {
 		return nil
@@ -331,6 +332,9 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 		radius := min(side*.166, (topH-60)*.405)
 		fraction := float32(used) / float32(max(1, count))
 		for i := range 48 {
+			if float32(i) >= 48*easeTower(m.seconds/.84) {
+				break
+			}
 			a := float32(i)*math.Pi/24 - math.Pi/2
 			tint := uint32(0x24527b)
 			if float32(i)/48 < fraction {
@@ -370,7 +374,7 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 		}
 		text(floorLabel(cx, i), margin+15, y, 14, side-66, white)
 		x := margin + 16
-		span := side - 32
+		span := (side - 32) * easeTower((m.seconds-.065*float32(i))/.74)
 		box(x, y+12, span, 5, 1, rail)
 		n := f.capacity
 		if active {
@@ -388,14 +392,14 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 				if j < f.occupied {
 					c = wallGold
 				}
-				box(x+float32(j)*span/float32(peak), y+12, span/float32(peak)-2, 5, 0, c)
+				box(x+float32(j)*span/float32(peak), y+12, max(0, span/float32(peak)-2), 5, 0, c)
 			}
 		}
 		text(fmt.Sprint(n), margin+side-45, y, 15, 44, tint)
 	}
 	center := w / 2
 	space := w - 2*(side+margin)
-	bands := drawOfficeTower(d, margin+side, 33, space, bottom-39, focus)
+	bands := drawOfficeTower(d, margin+side, 33, space, bottom-39, focus, m)
 	for _, b := range bands {
 		b.left *= k
 		b.right *= k
@@ -446,7 +450,7 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 		step := (side - 24) / 7
 		for i, n := range s.week {
 			x := rx + 12 + (float32(i)+.5)*step
-			bar := max(2, rangeH*float32(n)/float32(high))
+			bar := max(2, rangeH*float32(n)/float32(high)*easeTower((m.seconds-.06*float32(i))/.62))
 			tint := uint32(wallBlue)
 			if i == 6 {
 				tint = wallMint
@@ -463,6 +467,7 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 		}
 		text(fps+" FPS", rx+15, mid+60, 19, side-30, wallCyan)
 		step := (side - 34) / 29
+		d.Save().BeginPath().Rect(rx+9, mid+64, (side-18)*easeTower(m.seconds/.92), bottom-mid-68).Clip()
 		for i, n := range rates {
 			if n <= 0 {
 				continue
@@ -475,7 +480,12 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 				wallLine(d, core.RGB(wallCyan), 2, x-step, prev, x, y)
 			}
 			box(x-1.7, y-1.7, 3.4, 3.4, 1, wallMint)
+			if i == len(rates)-1 {
+				r := float32(6 + 2*math.Sin(float64(m.seconds)*3))
+				d.SetFillColor(core.RGBA(wallCyan, .22)).BeginPath().Arc(x, y, r, 0, 2*math.Pi, false).Fill()
+			}
 		}
+		d.Restore()
 		for i := range 4 {
 			text(fmt.Sprintf("%ds", i*10-30), rx+14+float32(i)*(side-57)/3, base+16, 12, 40, muted)
 		}

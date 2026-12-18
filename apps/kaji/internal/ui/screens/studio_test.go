@@ -564,3 +564,14 @@ func TestWallFloorOccupancy(t *testing.T) {
 		}
 	}
 }
+
+func TestTowerEntrance(t *testing.T) {
+	if easeTower(-1) != 0 || easeTower(0) != 0 || easeTower(1) != 1 || easeTower(2) != 1 {
+		t.Fatal("entrance must hold before and after its interval")
+	}
+	for i := range 60 {
+		if easeTower(float32(i)/60) > easeTower(float32(i+1)/60) {
+			t.Fatal("entrance reversed")
+		}
+	}
+}

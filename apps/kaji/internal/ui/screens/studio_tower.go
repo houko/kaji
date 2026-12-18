@@ -3,6 +3,7 @@ package screens
 import (
 	"fmt"
 	"math"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/studio"
@@ -63,8 +64,73 @@ var floorOutlines = func() (out [protocol.StudioFloors][][4]float32) {
 	return
 }()
 
+type towerMotion struct {
+	seconds float32
+	lift    [protocol.StudioFloors]float32
+	reduced bool
+}
+
+func easeTower(t float32) float32 {
+	t = max(0, min(t, 1))
+	return t * t * (3 - 2*t)
+}
+
+// Scope the display callback to the visible dashboard. A floor change retargets the current pose without replaying the entrance.
+func animateTower(cx *core.Scope, mode, selection *core.Signal[int], level func() int, ready func() bool) func() towerMotion {
+	pose := core.NewSignal(cx, towerMotion{})
+	cx.Effect(func() {
+		if tab := mode.Get(); tab != 0 && tab != 4 {
+			return
+		}
+		if !ready() {
+			return
+		}
+		reduced := cx.Env().ReduceMotion()
+		var previous time.Time
+		var elapsed float32
+		var frame func(time.Time)
+		frame = func(at time.Time) {
+			dt := float32(0)
+			if !previous.IsZero() {
+				dt = min(.08, float32(at.Sub(previous).Seconds()))
+			}
+			previous = at
+			elapsed += dt
+			target := selection.GetUntracked()
+			if target < 0 {
+				target = level()
+			}
+			m := pose.GetUntracked()
+			m.seconds, m.reduced = elapsed, reduced
+			if reduced {
+				m.seconds = 2
+			}
+			for i := range m.lift {
+				goal := float32(0)
+				if i == target {
+					goal = 1
+				}
+				if dt == 0 || reduced {
+					m.lift[i] = goal
+				} else {
+					m.lift[i] += (goal - m.lift[i]) * (1 - float32(math.Exp(-11*float64(dt))))
+				}
+			}
+			pose.Set(m)
+			if !reduced {
+				cx.RequestAnimationFrame(frame)
+			}
+		}
+		if reduced {
+			_ = selection.Get()
+		}
+		cx.RequestAnimationFrame(frame)
+	})
+	return pose.Get
+}
+
 // Project the scene's five room layouts onto separate glass slabs. The active storey has a larger gap and a turquoise edge.
-func drawOfficeTower(d *core.Drawing, x, y, width, height float32, current int) [protocol.StudioFloors]wallHit {
+func drawOfficeTower(d *core.Drawing, x, y, width, height float32, current int, m towerMotion) [protocol.StudioFloors]wallHit {
 	k := min(width/510, height/405)
 	var bands [protocol.StudioFloors]wallHit
 	d.Save().BeginPath().Rect(x+6, y, width-12, height).Clip().Translate(x+width/2, y+height/2).Scale(k, k)
@@ -83,6 +149,20 @@ func drawOfficeTower(d *core.Drawing, x, y, width, height float32, current int) 
 		d.SetStrokeColor(core.RGBA(0x3b9bff, .5)).SetLineWidth(1.6).BeginPath().Arc(0, 0, r, 0, 2*math.Pi, false).Stroke()
 		d.Restore()
 	}
+	// Counter-rotating arcs use a short graded tail, with the brightest point at the leading edge.
+	for ring := range 2 {
+		r := float32(182 + ring*36)
+		dir := float32(1 - ring*2)
+		d.Save().Translate(0, 128).Scale(1, .29)
+		for side := range 2 {
+			angle := float32(side)*math.Pi + dir*m.seconds*.52 + float32(ring)
+			for n := range 14 {
+				a := angle - dir*float32(n)*.059
+				d.SetStrokeColor(core.RGBA(wallCyan, .96-float32(n)*.067)).SetLineWidth(3).BeginPath().Arc(0, 0, r, a-.031, a+.031, false).Stroke()
+			}
+		}
+		d.Restore()
+	}
 	for i := range 80 {
 		a := float64(i) * math.Pi / 40
 		u, v := float32(math.Cos(a)), float32(math.Sin(a))*.29
@@ -92,10 +172,17 @@ func drawOfficeTower(d *core.Drawing, x, y, width, height float32, current int) 
 		wallLine(d, core.RGBA(wallCyan, .23), 1, u, -152, u, 138)
 	}
 	for i, rooms := range floorOutlines {
-		cy := float32(107 - 55*i)
-		if i > current {
-			cy -= 11
+		t := easeTower((m.seconds - .095*float32(i)) / .72)
+		if t == 0 {
+			continue
 		}
+		d.Save().SetAlpha(easeTower(t * 2))
+		cy := float32(107) - float32(i)*(18+37*t) + 24*(1-t)
+		for j := 0; j < i; j++ {
+			cy -= 12 * m.lift[j]
+		}
+		cy -= 7 * m.lift[i]
+
 		bands[i] = wallHit{y: y + height/2 + (cy-20)*k, end: y + height/2 + (cy+35)*k, left: x + width/2 - 236*k, right: x + width/2 + 236*k, level: i}
 		edge, base, glass := uint32(0x489cff), uint32(0x103982), uint32(0x2165bf)
 		if i == current {
@@ -132,7 +219,21 @@ func drawOfficeTower(d *core.Drawing, x, y, width, height float32, current int) 
 		}
 		wallLine(d, core.RGB(edge), 1.5, ax, ay, bx, by, cx, cy2, dx, dy, ax, ay)
 		if i == current {
-			wallLine(d, core.RGBA(edge, .22), 6, dx, dy+1, cx, cy2+1, bx, by+1)
+			pulse := float32(.5 + .5*math.Sin(float64(m.seconds)*2.6))
+			wallLine(d, core.RGBA(edge, .13+.17*pulse), 7, dx, dy+1, cx, cy2+1, bx, by+1)
+			// Sweep a thin line across the floor plane without moving the room outlines.
+			pass := float32(math.Mod(float64(m.seconds), 4.8)) / 2.6
+			if pass < 1 && !m.reduced {
+				for n := range 12 {
+					z := pass - float32(n)*.012
+					if z < 0 {
+						break
+					}
+					u, v := project(0, z)
+					u2, v2 := project(1, z)
+					wallLine(d, core.RGBA(0xabfff6, .32-float32(n)*.027), 1.3, u, v, u2, v2)
+				}
+			}
 		}
 		side := float32(1)
 		if i%2 == 1 {
@@ -143,6 +244,7 @@ func drawOfficeTower(d *core.Drawing, x, y, width, height float32, current int) 
 		d.SetFillColor(core.RGB(edge)).FillRect(158, -3, 6, 6)
 		d.Restore()
 		d.SetFillColor(core.RGB(edge)).FillText(fmt.Sprintf("%02dF", i+1), side*214-16, cy-16, core.Font{Size: 16, Weight: core.FontWeightSemibold})
+		d.Restore()
 	}
 	return bands
 }
