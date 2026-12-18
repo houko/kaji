@@ -1385,6 +1385,12 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 			st = upright(t, 0, leadLean, 1)
 			st.pos, st.yaw = st.pos.Add(w.spot(0)), w.frame().yaw-.32
 		} else if n == w.focus && w.closeup > 0 && cam != nil {
+			// The chibi cast sits below the monitor. Rise for a conversation without changing the saved seat or interrupting an errand.
+			if !f.Uniforms && !st.standing {
+				speaker := upright(t, 0, 0, 1)
+				speaker.pos.X, speaker.pos.Z, speaker.yaw = st.pos.X, st.pos.Z, st.yaw
+				st = st.mix(speaker, smooth(w.closeup))
+			}
 			st.yaw += wrap(heading(st.pos, cam.Pos)-.32-st.yaw) * w.closeup
 			st.address(crews[current], n, t, w.closeup)
 		}
