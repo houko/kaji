@@ -600,3 +600,27 @@ func TestStudioCycleAccounting(t *testing.T) {
 		t.Fatal("dispatch error not escalated")
 	}
 }
+
+func TestNetworkRevisionsKeepHandoffOrder(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{})
+	stage := func(id, room, prev, phase string, n, age int) protocol.BotItem {
+		it := studioItem(id, room, protocol.BotItemClosed, phase, "", age)
+		it.Studio.Cycle, it.Studio.Stage, it.Studio.Previous = "game", n, prev
+		it.Studio.Charges = []protocol.StudioCharge{{USD: 1}}
+		return it
+	}
+	items := []protocol.BotItem{
+		stage("product", "product", "", "review", 1, 1),
+		stage("draft", "design", "product", "returned", 2, 2),
+		stage("build", "engineering", "final", "review", 3, 3),
+		stage("revision", "design", "draft", "returned", 2, 4),
+		stage("final", "design", "revision", "review", 2, 5),
+	}
+	rows := networkRows(cx, items, func(string) string { return "project" }, func(id string, _ int) string { return id })
+	if len(rows) != 3 || rows[1].id != "final" || rows[1].network[0] != "product" || rows[1].detail != "$3.000" || rows[2].network[0] != "design" {
+		t.Fatalf("wrong handoff order, source or cost: %+v", rows)
+	}
+	if items[4].Studio.Previous != "revision" || len(items[4].Studio.Charges) != 1 {
+		t.Fatal("modified stored revision")
+	}
+}

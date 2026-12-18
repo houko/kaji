@@ -832,6 +832,16 @@ func drawWallRows(cx *core.Scope, d *core.Drawing, size core.Size, rows []wallRo
 
 // Keep task edges next to their parent, even when different projects have identical titles.
 func networkRows(cx *core.Scope, items []protocol.BotItem, project func(string) string, room func(string, int) string) []wallRow {
+	// A revision points to the returned draft. Use the original slot and source, but open the latest ticket.
+	type stageKey struct {
+		cycle string
+		stage int
+	}
+	type stageHistory struct {
+		original protocol.BotItem
+		ledger   studioAccounts
+	}
+	stages := map[stageKey]stageHistory{}
 	byID := map[string]string{}
 	label := func(m *protocol.StudioMission) string {
 		if m.Cycle != "" && m.Stage == 9 {
@@ -841,7 +851,24 @@ func networkRows(cx *core.Scope, items []protocol.BotItem, project func(string) 
 	}
 	list := officeItems(items, "")
 	for _, it := range list {
-		byID[it.ID] = label(it.Studio)
+		m := it.Studio
+		byID[it.ID] = label(m)
+		if m.Cycle == "" {
+			continue
+		}
+		key := stageKey{m.Cycle, m.Stage}
+		h := stages[key]
+		if h.original.ID == "" || it.CreatedAt.Before(h.original.CreatedAt) {
+			h.original = it
+		}
+		h.ledger.record(it)
+		stages[key] = h
+	}
+	// Only the view's copy receives the original timestamp. Keep the live item's ID and revision history intact.
+	for i, it := range list {
+		if m := it.Studio; m.Cycle != "" {
+			list[i].CreatedAt = stages[stageKey{m.Cycle, m.Stage}].original.CreatedAt
+		}
 	}
 	slices.SortStableFunc(list, func(a, b protocol.BotItem) int { return a.CreatedAt.Compare(b.CreatedAt) })
 	var rows []wallRow
@@ -850,7 +877,15 @@ func networkRows(cx *core.Scope, items []protocol.BotItem, project func(string) 
 		if m.Phase == "returned" || m.Phase == "cancelled" {
 			continue
 		}
-		from := byID[m.Previous]
+		var ledger studioAccounts
+		previous := m.Previous
+		if m.Cycle != "" {
+			h := stages[stageKey{m.Cycle, m.Stage}]
+			previous, ledger = h.original.Studio.Previous, h.ledger
+		} else {
+			ledger.record(it)
+		}
+		from := byID[previous]
 		if from == "" {
 			from = project(m.ProjectID)
 		}
@@ -858,20 +893,14 @@ func networkRows(cx *core.Scope, items []protocol.BotItem, project func(string) 
 		if m.Cycle != "" {
 			target = fmt.Sprintf("%02d   %s", m.Stage+1, target)
 		}
-		unknown := 0
-		for _, c := range m.Charges {
-			if c.USD == 0 {
-				unknown++
-			}
+		cost := fmt.Sprintf("$%.3f", ledger.usd)
+		if ledger.unpriced > 0 {
+			cost += fmt.Sprintf("   %s %d", locales.StudioUnknownCost(cx), ledger.unpriced)
 		}
-		cost := fmt.Sprintf("$%.3f", m.SpentUSD())
-		if unknown > 0 {
-			cost += fmt.Sprintf("   %s %d", locales.StudioUnknownCost(cx), unknown)
-		}
-		if len(m.Charges) == 0 {
+		if ledger.turns == 0 {
 			cost = "—"
 		}
-		row := wallRow{id: it.ID, title: it.Title, network: [4]string{from, target, m.Lead, studioPhase(cx, it)}, detail: cost, second: fmt.Sprintf("%s  %d", locales.StudioWallTurns(cx), len(m.Charges)), blocked: officePriority(it) == 2, running: it.Status == protocol.BotItemInProgress}
+		row := wallRow{id: it.ID, title: it.Title, network: [4]string{from, target, m.Lead, studioPhase(cx, it)}, detail: cost, second: fmt.Sprintf("%s  %d", locales.StudioWallTurns(cx), ledger.turns), blocked: officePriority(it) == 2, running: it.Status == protocol.BotItemInProgress}
 		if it.Status == protocol.BotItemNeedsYou && m.Phase == "review" {
 			row.network[3] = locales.StudioAwaiting(cx)
 		}
