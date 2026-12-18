@@ -2602,7 +2602,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			return projectName() + " · " + locales.StudioProgress(cx) + "  " + progress().Progress()
 		}, 15, ui.Semibold, colors.Text),
 		ui.Textf(func() string { return fmt.Sprintf("CEO   Lv.%d   ·   %d XP", 1+xp()/300, xp()) }, 13, ui.Medium, gold),
-		suite)
+		suite, dockIconPicker(cx, app))
 	employeeHistory := core.Dynamic(func(cx *core.Scope) core.Node {
 		it := current()
 		key := it.StudioEmployeeID(selected.Get())

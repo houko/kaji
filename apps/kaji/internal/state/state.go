@@ -147,6 +147,7 @@ type AppState struct {
 	Lifecycle *DaemonLifecycle
 
 	// Preferences (persisted via NSGo Storage)
+	DockIcon       *core.Persisted[string]
 	AppearancePref *core.Persisted[string] // "system" | "light" | "dark"
 	PluginTheme    *core.Persisted[string] // "" | "<pluginId>/<themeId>"
 	LanguagePref   *core.Persisted[string] // "" | "en" | "zh-Hans" | "ja"
@@ -503,6 +504,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		Scope:                cx,
 		Toasts:               ui.NewToaster(cx),
 		opts:                 opts,
+		DockIcon:             core.NewPersisted(cx, "kaji.dock-icon", "ice", core.PersistOptions{}),
 		AppearancePref:       core.NewPersisted(cx, "kaji.appearance", "dark", core.PersistOptions{}),
 		LanguagePref:         core.NewPersisted(cx, "kaji.language", "zh-Hans", core.PersistOptions{}),
 		InterfaceSize:        core.NewPersisted(cx, "kaji.interfaceSize", 14, core.PersistOptions{}),

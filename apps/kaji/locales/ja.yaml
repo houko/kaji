@@ -5958,3 +5958,17 @@ studioLevel5MeetingPitch:
   message: "配信条件と阻害要因を審査"
 studioLevel5LoungePitch:
   message: "プレイヤーの意見と操作性の問題を収集"
+dockIconTitle:
+  message: "Dock アイコン"
+dockIconIce:
+  message: "アイス"
+dockIconMint:
+  message: "ミント"
+dockIconSunset:
+  message: "夕焼け"
+dockIconIris:
+  message: "藤色"
+dockIconMidnight:
+  message: "夜空"
+dockIconClassic:
+  message: "従来"

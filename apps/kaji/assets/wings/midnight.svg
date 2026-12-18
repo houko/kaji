@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<defs>
+<linearGradient id="tile" x2="0" y2="1"><stop stop-color="#1B3266"/><stop offset="1" stop-color="#040E29"/></linearGradient>
+<linearGradient id="stem" x2="1" y2=".35"><stop stop-color="#FFFFFF"/><stop offset="1" stop-color="#DCEAFF"/></linearGradient>
+<linearGradient id="tail" x1=".18" y1=".06" x2=".63" y2=".8"><stop stop-color="#1635AD"/><stop offset=".45" stop-color="#1856FC"/><stop offset="1" stop-color="#3489FF"/></linearGradient>
+<linearGradient id="wing" x1="0" y1=".8" x2=".87" y2=".07"><stop stop-color="#4EC8FF"/><stop offset=".24" stop-color="#00CAFF"/><stop offset="1" stop-color="#35FFEE"/></linearGradient>
+</defs>
+<rect x="101" y="101" width="822" height="822" rx="186" fill="url(#tile)" stroke="#233B73" stroke-width="2"/>
+<path fill="url(#stem)" d="M236 743L296 331Q305 266 359 266H423Q456 266 450 299L378 750Q373 782 350 782H267Q231 782 236 743Z"/>
+<path fill="url(#tail)" d="M359 597Q367 550 448 551Q531 601 709 782L496 741Q482 739 471 730L373 645Q356 628 359 597Z"/>
+<path fill="url(#wing)" d="M359 618C347 591 393 468 419 419C484 360 698 269 846 209C677 408 628 493 535 525C455 554 355 561 359 618Z"/>
+</svg>
