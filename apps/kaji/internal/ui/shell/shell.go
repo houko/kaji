@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/updater"
+	"github.com/yldm/kaji/apps/kaji/internal/appicon"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/modals"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
@@ -45,6 +46,13 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	app := r.App
 	colors := ui.ColorsOf(cx)
 
+	if appicon.Supported && !r.Secondary {
+		cx.Effect(func() {
+			if err := appicon.Apply(app.DockIcon.Get()); err != nil {
+				app.NotifyError(err.Error())
+			}
+		})
+	}
 	// Keep NSGo appearance & locale synced with persisted user preferences.
 	cx.Effect(func() {
 		switch app.AppearancePref.Get() {

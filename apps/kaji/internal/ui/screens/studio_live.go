@@ -34,10 +34,14 @@ func wallOccupancy(staff []protocol.StudioEmployee) [protocol.StudioFloors]floor
 	used := map[place]bool{}
 	for _, p := range staff {
 		key := place{p.Level, p.Seat, p.Room}
-		if p.OffDuty || p.Level < 0 || p.Level >= len(desks) || p.Seat < 0 || p.Seat >= studio.DeskCapacity(p.Level, p.Room) || used[key] {
+		if p.OffDuty || p.Level < 0 || p.Level >= len(desks) || p.Seat < 0 || p.Seat >= 4 || studio.DeskCapacity(p.Level, p.Room) == 0 || used[key] {
 			continue
 		}
 		used[key] = true
+		// Occupied guest chairs are also made visible by the 3D scene.
+		if p.Seat >= studio.DeskCapacity(p.Level, p.Room) {
+			desks[p.Level].capacity++
+		}
 		desks[p.Level].occupied++
 	}
 	return desks
@@ -844,7 +848,7 @@ func networkRows(cx *core.Scope, items []protocol.BotItem, project func(string) 
 	stages := map[stageKey]stageHistory{}
 	byID := map[string]string{}
 	label := func(m *protocol.StudioMission) string {
-		if m.Cycle != "" && m.Stage == 9 {
+		if m.Cycle != "" && m.Stage == len(protocol.StudioCycle)-1 {
 			return locales.StudioFinance(cx)
 		}
 		return room(m.Room, m.Level)

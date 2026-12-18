@@ -132,7 +132,7 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 		station := strings.HasPrefix(d.Node.Name, "detail_")
 		if station {
 			r, found := f.storey().room(id)
-			if !found || (!r.upper && !island(*r) && id != "lobby") || d.Node.Name != "detail_"+id {
+			if !found || (!r.upper && !island(*r) && id != "lobby" && id != "meeting") || d.Node.Name != "detail_"+id {
 				continue
 			}
 		}
@@ -149,7 +149,7 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 			tex := p.Material.BaseColorTexture
 			live := tex != nil && (tex.Name == "studio-wall0" || id == "lobby" && tex.Name == "studio-build")
 			review := station && p.Material.BaseColorTexture != nil && p.Material.BaseColorTexture.Name == "studio-review"
-			if station && !review && !live && f.Upper {
+			if station && !review && !live && (f.Upper || id == "meeting" && tex == nil) {
 				r, _ := f.storey().room(id)
 				if !island(*r) {
 					continue
@@ -191,6 +191,9 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 						}
 					case "lounge":
 						kind = "playtest"
+						if f.Level == 3 {
+							kind = "board"
+						}
 					case "design":
 						kind = "exhibit"
 					}
@@ -226,6 +229,20 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 		}
 	}
 	return kind, room, picked, at
+}
+
+func floorDesk(level int) int {
+	switch level {
+	case 1:
+		return ProjectBoard
+	case 2:
+		return Operations
+	case 3:
+		return Library
+	case 4:
+		return LiveBoard
+	}
+	return CEOOffice
 }
 
 func (w *world) useObject(ray math3d.Ray, f Floor) bool {
@@ -273,7 +290,7 @@ func (w *world) useObject(ray math3d.Ray, f Floor) bool {
 		}
 	case strings.HasPrefix(kind, "monitor") || kind == "screen" || kind == "strip" || kind == "rack":
 		if room == "floor" && w.inspect != nil {
-			w.inspect(CEOOffice)
+			w.inspect(floorDesk(f.Level))
 			return true
 		}
 		if room != "floor" {

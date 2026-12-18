@@ -1,6 +1,7 @@
 package studio
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/game/pkg/input"
@@ -28,7 +29,7 @@ func TestOfficeUse(t *testing.T) {
 		t.Fatalf("desk action %v, %v -> %v", last, eye, center)
 	}
 	r, _ := w.storey().room(w.room)
-	seat := r.Seats[2]
+	seat := r.Seats[0]
 	point := r.at(seat.Pos)
 	if !w.useObject(math3d.Ray{Origin: point.Add(vec{Y: 2}), Dir: vec{Y: -1}}, f) || w.seatUse == nil {
 		t.Fatal("chair not picked")
@@ -48,8 +49,8 @@ func TestOfficeUse(t *testing.T) {
 	if w.seatUse != nil {
 		t.Fatal("F did not stand up")
 	}
-	f.Names[2] = "Mira"
-	if !w.useChair(w.room, point, f) || w.seatUse != nil || w.pending != 2 {
+	f.Names[0] = "Mira"
+	if !w.useChair(w.room, point, f) || w.seatUse != nil || w.pending != 0 {
 		t.Fatal("occupied chair did not select its employee")
 	}
 }
@@ -182,7 +183,7 @@ func TestLiveDepartmentDisplays(t *testing.T) {
 			continue
 		}
 		seen[tex.Name] = true
-		if absf(p.UVTransform.Offset[1]-float32(n)/6) > .0001 {
+		if absf(p.UVTransform.Offset[1]-float32(n)/float32(atlasRows(strings.TrimPrefix(tex.Name, "studio-")))) > .0001 {
 			t.Fatalf("%s: %v", tex.Name, p.UVTransform)
 		}
 	}
@@ -209,7 +210,7 @@ func TestOfficeStationActions(t *testing.T) {
 			{"lounge", true, vec{Y: 1.5, Z: -1.986}, Playtest},
 			{"meeting", true, vec{Y: 1.58, Z: -1.98}, Department},
 			{"support", true, vec{X: .205, Y: 1.136, Z: -.22}, Department},
-			{"data", true, vec{Y: 1.38, Z: -.184}, Department},
+			{"data", true, vec{X: .61, Y: 1.30, Z: -.32}, Department},
 			{"design", false, vec{Y: 1.38, Z: -.21}, 0},
 			{"engineering", false, vec{Y: 1.48, Z: -.23}, Playtest},
 		} {
@@ -234,6 +235,14 @@ func TestOfficeStationActions(t *testing.T) {
 				kind, id, _, at := w.pickObject(ray, f)
 				t.Errorf("%s picked %q %q at %v, got event %d", tc.id, id, kind, at, event)
 			}
+		}
+	}
+}
+
+func TestFloorDeskDestinations(t *testing.T) {
+	for level, want := range []int{CEOOffice, ProjectBoard, Operations, Library, LiveBoard} {
+		if floorDesk(level) != want {
+			t.Fatalf("wrong central desk action on %dF", level+1)
 		}
 	}
 }

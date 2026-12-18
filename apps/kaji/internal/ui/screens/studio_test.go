@@ -50,31 +50,34 @@ func TestSwarmOfficePreservesGroupSizes(t *testing.T) {
 		}
 		m.Tasks = append(m.Tasks, protocol.StudioTask{Status: status})
 	}
-	seen := map[int]bool{}
-	running := 0
-	for _, wing := range swarmWings(m) {
-		crews := wingCrews(it, wing, roomTitle)
-		occupied := map[int]bool{}
-		for _, pod := range wing {
-			c := crews[pod.room]
-			if occupied[pod.room] || len(pod.people) > studio.WingCapacity(c.Room) || c.Headcount() != len(pod.people) {
-				t.Fatal(pod)
-			}
-			occupied[pod.room] = true
-			if pod.total != map[string]int{"Development": 39, "Art": 21, "QA": 3, "Release": 1}[pod.group] {
-				t.Fatal(pod)
-			}
-			for seat, i := range pod.people {
-				if seen[i] || c.Working[seat] != (i < 8) {
-					t.Fatal(i)
+	for level := range protocol.StudioFloors {
+		m.Level = level
+		seen := map[int]bool{}
+		running := 0
+		for _, wing := range swarmWings(m) {
+			crews := wingCrews(it, wing, roomTitle)
+			occupied := map[int]bool{}
+			for _, pod := range wing {
+				c := crews[pod.room]
+				if occupied[pod.room] || len(pod.people) > studio.DeskCapacity(m.Level, c.Room) || c.Headcount() != len(pod.people) {
+					t.Fatal(pod)
 				}
-				seen[i] = true
+				occupied[pod.room] = true
+				if pod.total != map[string]int{"Development": 39, "Art": 21, "QA": 3, "Release": 1}[pod.group] {
+					t.Fatal(pod)
+				}
+				for seat, i := range pod.people {
+					if seen[i] || c.Working[seat] != (i < 8) {
+						t.Fatal(i)
+					}
+					seen[i] = true
+				}
+				running += pod.running
 			}
-			running += pod.running
 		}
-	}
-	if len(seen) != 64 || running != 8 {
-		t.Fatal(len(seen), running)
+		if len(seen) != 64 || running != 8 {
+			t.Fatal(len(seen), running)
+		}
 	}
 }
 
@@ -484,9 +487,12 @@ func TestStudioStoreyBindings(t *testing.T) {
 			t.Errorf("%s opened on level %d", c.ws, got)
 		}
 	}
-	people := []protocol.StudioEmployee{{ID: "a", Room: "design", Seat: 1}, {ID: "b", Room: "design", Seat: 1, Upper: true}}
+	var people []protocol.StudioEmployee
+	for level := range protocol.StudioFloors {
+		people = append(people, protocol.StudioEmployee{ID: string(rune('a' + level)), Room: "design", Seat: 1, Level: level, Upper: level > 0})
+	}
 	for _, p := range people {
-		got := floorStaff(people, p.Upper)
+		got := floorStaff(people, p.Level)
 		if len(got) != 1 || got[0].ID != p.ID {
 			t.Fatal(got)
 		}
@@ -554,6 +560,10 @@ func TestLiveBoardSnapshot(t *testing.T) {
 func TestWallFloorOccupancy(t *testing.T) {
 	people := []protocol.StudioEmployee{{Level: 1, Room: "design", Seat: 0}, {Level: 1, Room: "design", Seat: 0}, {Level: 1, Room: "design", Seat: 1, OffDuty: true}, {Level: 2, Room: "lounge"}, {Level: 9, Room: "design"}}
 	floors := wallOccupancy(people)
+	guest := wallOccupancy(append(people, protocol.StudioEmployee{Level: 1, Room: "design", Seat: 3}))
+	if guest[1].occupied != 2 || guest[1].capacity != floors[1].capacity+1 {
+		t.Fatal("guest chair missing from occupancy")
+	}
 	for i, f := range floors {
 		want := 0
 		if i == 1 {
@@ -622,5 +632,21 @@ func TestNetworkRevisionsKeepHandoffOrder(t *testing.T) {
 	}
 	if items[4].Studio.Previous != "revision" || len(items[4].Studio.Charges) != 1 {
 		t.Fatal("modified stored revision")
+	}
+}
+
+func TestCompanyApprovalsByStage(t *testing.T) {
+	var list []protocol.BotItem
+	for i, s := range protocol.StudioCycle {
+		it := studioItem("test", s.Room, protocol.BotItemClosed, "review", "", i)
+		it.Studio.Cycle, it.Studio.Stage, it.Studio.Level = "company", i, s.Level
+		list = append(list, it)
+	}
+	list[9].Studio.Cycle = "other"
+	list[1].Status = protocol.BotItemInProgress
+	list = append(list, list[0])
+	got := projectProgress(list, list[0])
+	if got.Progress() != "8 / 10" || !got.Stages[4] || got.Stages[1] || !got.Stages[8] || got.Stages[9] {
+		t.Fatal(got)
 	}
 }

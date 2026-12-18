@@ -1241,7 +1241,7 @@ func TestStudioCompanyLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := cl.StudioOrder(ctx, protocol.StudioOrder{BotID: b.ID, ProjectID: project.ID, Check: "test -f game.txt", Brief: "Ship a puzzle game", Room: "product", Seats: 1, Swarm: true, Company: true, RecruitHeads: true, Enqueue: true})
+	first, err := cl.StudioOrder(ctx, protocol.StudioOrder{BotID: b.ID, ProjectID: project.ID, Check: "test -f game.txt", Brief: "Ship a puzzle game", Room: "product", Level: 1, Upper: true, Seats: 1, Swarm: true, Company: true, RecruitHeads: true, Enqueue: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1269,6 +1269,10 @@ func TestStudioCompanyLifecycle(t *testing.T) {
 		})
 		if stage == 0 {
 			ws = it.WorkspaceID
+		}
+		wantLevel := [...]int{0, 1, 3, 2, 4, 4, 4, 4, 4, 0}[stage]
+		if it.Studio.Level != wantLevel || it.Studio.Upper != (wantLevel > 0) {
+			t.Fatalf("stage %d assigned to level %d, want %d", stage, it.Studio.Level, wantLevel)
 		}
 		if stage > 0 && it.BotID == b.ID {
 			t.Fatal("missing department owner")

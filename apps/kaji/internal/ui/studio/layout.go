@@ -97,6 +97,8 @@ var publishingFloor = loadStorey("publishing", true)
 
 func building(level int, upper bool) *officeLayout {
 	switch level {
+	case 1:
+		return &research
 	case 2:
 		return &engineeringFloor
 	case 3:
@@ -150,14 +152,6 @@ func DeskCapacity(level int, id string) int {
 }
 
 // layoutRoom is the office room with this id.
-// Project wings reuse the production floor's walkable desk islands and their authored chair counts.
-func WingCapacity(id string) int {
-	if r, ok := research.room(id); ok && r.Kind == "desk" {
-		return min(r.Stations, len(r.Seats))
-	}
-	return 0
-}
-
 func layoutRoom(id string) (*roomLayout, bool) { return layout.room(id) }
 func (layout *officeLayout) room(id string) (*roomLayout, bool) {
 	for i := range layout.Rooms {
