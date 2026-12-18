@@ -30,6 +30,12 @@ const (
 // StudioOrder gives one bot a product brief. ContinueFrom keeps later stages
 // on the same checkout. A blank project starts a fresh practice directory.
 type StudioOrder struct {
+	RecruitHeads bool    `json:"recruitHeads,omitempty"`
+	Company      bool    `json:"company,omitempty"`
+	Enqueue      bool    `json:"enqueue,omitempty"`
+	Hold         bool    `json:"hold,omitempty"`
+	Priority     int     `json:"priority,omitempty"`
+	AutoResume   bool    `json:"autoResume,omitempty"`
 	Kickoff      bool    `json:"kickoff,omitempty"`
 	Level        int     `json:"level,omitempty"`
 	BudgetUSD    float64 `json:"budgetUsd,omitempty"`
@@ -218,6 +224,16 @@ type StudioTask struct {
 
 // StudioMission is stored with its BotItem and streamed on the existing item feed.
 type StudioMission struct {
+	QueuePermission BotPermissionMode `json:"queuePermission,omitempty"`
+	PriorUSD        float64           `json:"priorUsd,omitempty"`
+	Cycle           string            `json:"cycle,omitempty"`
+	Stage           int               `json:"stage,omitempty"`
+	CheckpointReady bool              `json:"checkpointReady,omitempty"`
+	Priority        int               `json:"priority,omitempty"`
+	AutoResume      bool              `json:"autoResume,omitempty"`
+	Recoveries      int               `json:"recoveries,omitempty"`
+	QueuedAt        *time.Time        `json:"queuedAt,omitempty"`
+	StartedAt       *time.Time        `json:"startedAt,omitempty"`
 	Minutes         string            `json:"minutes,omitempty"`
 	Resources       []string          `json:"resources,omitempty"`
 	Kickoff         bool              `json:"kickoff,omitempty"`
@@ -266,7 +282,7 @@ func (m *StudioMission) SpentUSD() float64 {
 }
 
 func (m *StudioMission) BudgetReached() bool {
-	return m.BudgetUSD > 0 && m.SpentUSD()+1e-9 >= m.BudgetUSD
+	return m.BudgetUSD > 0 && m.PriorUSD+m.SpentUSD()+1e-9 >= m.BudgetUSD
 }
 
 func StudioQuotas(text string, seats int) (map[string]int, error) {

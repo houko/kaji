@@ -43,7 +43,45 @@ func wallOccupancy(staff []protocol.StudioEmployee) [protocol.StudioFloors]floor
 	return desks
 }
 
+type studioAccounts struct {
+	turns, unpriced, revisions, accepted, timed int
+	usd                                         float64
+	elapsed                                     time.Duration
+}
+
+func (a *studioAccounts) record(it protocol.BotItem) {
+	m := it.Studio
+	if m == nil {
+		return
+	}
+	for _, c := range m.Charges {
+		a.turns++
+		a.usd += c.USD
+		if c.USD == 0 {
+			a.unpriced++
+		}
+	}
+	if m.Phase == "returned" {
+		a.revisions++
+	}
+	if m.Phase == "review" && it.Status == protocol.BotItemClosed {
+		a.accepted++
+		if m.StartedAt != nil && !it.UpdatedAt.Before(*m.StartedAt) {
+			a.timed++
+			a.elapsed += it.UpdatedAt.Sub(*m.StartedAt)
+		}
+	}
+}
+func (a studioAccounts) summary(cx *core.Scope) string {
+	avg := "—"
+	if a.timed > 0 {
+		avg = (a.elapsed / time.Duration(a.timed)).Round(time.Second).String()
+	}
+	return fmt.Sprintf("%s  $%.3f    /    %s  %d    /    %s  %d    /    %s  %d    /    %s  %s", locales.StudioSpendReview(cx), a.usd, locales.StudioUnknownCost(cx), a.unpriced, locales.StudioAccepted(cx), a.accepted, locales.StudioRevisions(cx), a.revisions, locales.StudioCycleTime(cx), avg)
+}
+
 type wallStats struct {
+	accounts      studioAccounts
 	desks         [protocol.StudioFloors]floorDesks
 	level         int
 	project, room string
@@ -60,6 +98,9 @@ type wallStats struct {
 
 func wallSnapshot(items []protocol.BotItem, prefs officeFloors, total officeSummary, now time.Time) wallStats {
 	s := wallStats{officeSummary: total, recent: officeItems(items, "")}
+	for _, it := range s.recent {
+		s.accounts.record(it)
+	}
 	for _, it := range officeQueue(s.recent) {
 		s.floor[prefs.levelFor(it)][officePriority(it)]++
 	}
@@ -229,6 +270,10 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 			s := data.Get()
 			if mode.Get() == 4 || (mode.Get() == 0 && len(s.all) == 0) {
 				hits = drawWall(cx, d, size, s, roomName, clock.Get(), true, rates.Get(), selectedFloor.Get(), animation())
+				return
+			}
+			if mode.Get() == 5 && len(rows.Get()) > 0 {
+				hits = drawNetwork(cx, d, size, rows.Get(), page.Get(), animation(), s.accounts)
 				return
 			}
 			if mode.Get() != 0 {
@@ -560,6 +605,8 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 }
 
 type wallRow struct {
+	network                          [4]string
+	running                          bool
 	id, title, detail, second, value string
 	blocked                          bool
 	progress                         float32
@@ -567,7 +614,7 @@ type wallRow struct {
 
 func wallTabs(cx *core.Scope, mode, page *core.Signal[int], rows *core.Memo[[]wallRow], ink func() core.Color, assign func(), showFloors func() bool) core.Node {
 	var tabs []core.Node
-	for i, name := range []func(*core.Scope) string{locales.StudioWallCompany, locales.StudioWallProjects, locales.StudioWallTeams, locales.StudioWallTech, locales.StudioFloorOverview} {
+	for i, name := range []func(*core.Scope) string{locales.StudioWallCompany, locales.StudioWallProjects, locales.StudioWallTeams, locales.StudioWallTech, locales.StudioFloorOverview, locales.StudioNetwork} {
 		button := motion.Button{TestID: fmt.Sprintf("studio-wall-%d", i), LabelFunc: func() string { return name(cx) }, OnPress: func(core.PressEvent) { mode.Set(i); page.Set(0) }, Style: core.Style{Padding: core.Symmetric(8, 14), CornerRadius: 3}, StyleFunc: func() core.Style {
 			if mode.Get() == i {
 				return core.Style{Background: core.RGB(0x104579), Borders: core.Edges{Bottom: 2}, BorderColors: core.EdgeColors{Bottom: core.RGB(wallCyan)}}
@@ -595,8 +642,23 @@ func wallTabs(cx *core.Scope, mode, page *core.Signal[int], rows *core.Memo[[]wa
 }
 
 func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(string) string, room func(string, int) string) []wallRow {
+	if mode == 5 {
+		return networkRows(cx, items, project, room)
+	}
 	if mode == 0 {
 		return nil
+	}
+	account := map[string]studioAccounts{}
+	if mode == 1 {
+		for _, it := range items {
+			if it.Studio == nil {
+				continue
+			}
+			id := it.Studio.ProjectID
+			a := account[id]
+			a.record(it)
+			account[id] = a
+		}
 	}
 	var rows []wallRow
 	for _, it := range items {
@@ -637,6 +699,7 @@ func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(s
 		}
 		switch mode {
 		case 1:
+			row.second = account[m.ProjectID].summary(cx)
 			row.detail = fmt.Sprintf("#%d   ·   %s   ·   %s   ·   %s", it.Number, m.Lead, studioPhase(cx, it), it.UpdatedAt.Local().Format("01/02 15:04"))
 			if m.Evidence != nil {
 				row.detail += fmt.Sprintf("   ·   +%d  −%d", m.Evidence.Diff.Additions, m.Evidence.Diff.Deletions)
@@ -763,6 +826,129 @@ func drawWallRows(cx *core.Scope, d *core.Drawing, size core.Size, rows []wallRo
 		if row.id != "" {
 			hits = append(hits, wallHit{y: y, end: y + height, id: row.id})
 		}
+	}
+	return hits
+}
+
+// Keep task edges next to their parent, even when different projects have identical titles.
+func networkRows(cx *core.Scope, items []protocol.BotItem, project func(string) string, room func(string, int) string) []wallRow {
+	byID := map[string]string{}
+	label := func(m *protocol.StudioMission) string {
+		if m.Cycle != "" && m.Stage == 9 {
+			return locales.StudioFinance(cx)
+		}
+		return room(m.Room, m.Level)
+	}
+	list := officeItems(items, "")
+	for _, it := range list {
+		byID[it.ID] = label(it.Studio)
+	}
+	slices.SortStableFunc(list, func(a, b protocol.BotItem) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	var rows []wallRow
+	for _, it := range list {
+		m := it.Studio
+		if m.Phase == "returned" || m.Phase == "cancelled" {
+			continue
+		}
+		from := byID[m.Previous]
+		if from == "" {
+			from = project(m.ProjectID)
+		}
+		target := label(m)
+		if m.Cycle != "" {
+			target = fmt.Sprintf("%02d   %s", m.Stage+1, target)
+		}
+		unknown := 0
+		for _, c := range m.Charges {
+			if c.USD == 0 {
+				unknown++
+			}
+		}
+		cost := fmt.Sprintf("$%.3f", m.SpentUSD())
+		if unknown > 0 {
+			cost += fmt.Sprintf("   %s %d", locales.StudioUnknownCost(cx), unknown)
+		}
+		if len(m.Charges) == 0 {
+			cost = "—"
+		}
+		row := wallRow{id: it.ID, title: it.Title, network: [4]string{from, target, m.Lead, studioPhase(cx, it)}, detail: cost, second: fmt.Sprintf("%s  %d", locales.StudioWallTurns(cx), len(m.Charges)), blocked: officePriority(it) == 2, running: it.Status == protocol.BotItemInProgress}
+		if it.Status == protocol.BotItemNeedsYou && m.Phase == "review" {
+			row.network[3] = locales.StudioAwaiting(cx)
+		}
+		rows = append(rows, row)
+		for j, t := range m.Tasks {
+			who := t.EmployeeID
+			if j < len(m.Hires) {
+				who = m.Hires[j].Name
+			}
+			parent := m.Lead
+			if t.Lead > 0 && t.Lead <= len(m.Hires) && t.Lead != j+1 {
+				parent = m.Hires[t.Lead-1].Name
+			}
+			depends := target
+			if len(t.DependsOn) > 0 {
+				depends = fmt.Sprint(t.DependsOn)
+			}
+			peer := ""
+			if t.Reviewer > 0 && t.Reviewer <= len(m.Hires) {
+				peer = "↔  " + m.Hires[t.Reviewer-1].Name
+			}
+			rows = append(rows, wallRow{id: it.ID, title: t.Title, network: [4]string{depends, parent, fmt.Sprintf("#%d   %s", j+1, who), t.Status}, second: peer, running: t.Status == "running", blocked: t.Status == "blocked"})
+		}
+	}
+	return rows
+}
+
+func drawNetwork(cx *core.Scope, d *core.Drawing, size core.Size, rows []wallRow, page int, m towerMotion, accounts studioAccounts) []wallHit {
+	w, h := float32(size.Width), float32(size.Height)
+	if w < 320 || h < 180 || len(rows) == 0 {
+		return nil
+	}
+	text := func(s string, x, y, width, px float32, tint uint32) {
+		d.Save().BeginPath().Rect(x, y-px, width, px*1.5).Clip().SetFillColor(core.RGB(tint)).FillText(s, x, y, core.Font{Size: core.Points(px), Weight: core.FontWeightSemibold}).Restore()
+	}
+	cell := (w - 32) / 4
+	for j, title := range []string{locales.StudioFlowSource(cx), locales.StudioFlowTarget(cx), locales.StudioFlowOwner(cx), locales.StudioFlowResult(cx)} {
+		text(title, 26+float32(j)*cell, 22, cell-20, 13, wallCyan)
+	}
+	text(accounts.summary(cx), 26, h-10, w-48, 13, wallGold)
+	height := min(100, (h-66)/8)
+	first := min(page, (len(rows)-1)/8) * 8
+	var hits []wallHit
+	for i, r := range rows[first:min(first+8, len(rows))] {
+		y := float32(i)*height + 32
+		accent := uint32(0x86a8cc)
+		if r.running {
+			accent = wallCyan
+		} else if r.blocked {
+			accent = 0xff918a
+		} else if r.network[3] == locales.StudioAwaiting(cx) {
+			accent = wallGold
+		} else if r.network[3] == locales.StudioAccepted(cx) {
+			accent = 0x66e7cb
+		}
+		for j, v := range r.network {
+			x := 16 + float32(j)*cell
+			d.SetFillColor(core.RGBA(0x0c3054, .82)).BeginPath().RoundRect(x, y+2, cell-24, height-6, 5).Fill()
+			d.SetFillColor(core.RGBA(accent, .65)).FillRect(x, y+6, 2, height-14)
+			color := uint32(0xf0f5ff)
+			if j == 3 {
+				color = accent
+			}
+			text(v, x+10, y+height*.43, cell-40, min(16, height*.27), color)
+			detail := [4]string{r.title, "", r.second, r.detail}
+			text(detail[j], x+10, y+height*.78, cell-40, min(13, height*.21), 0x9dbedd)
+			if j < 3 {
+				start := x + cell - 24
+				mid := y + height*.5
+				d.SetFillColor(core.RGBA(accent, .45)).FillRect(start, mid, 24, 1)
+				if r.running && !m.reduced {
+					d.SetFillColor(core.RGB(accent)).FillRect(start+float32(math.Mod(float64(m.seconds)*22, 19)), mid-1, 5, 3)
+				}
+				text("›", start+14, mid+5, 10, 16, accent)
+			}
+		}
+		hits = append(hits, wallHit{y: y, end: y + height, id: r.id})
 	}
 	return hits
 }

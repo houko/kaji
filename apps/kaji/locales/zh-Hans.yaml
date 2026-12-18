@@ -5792,3 +5792,59 @@ kilnLocal:
   message: "本机建模"
 kilnDemo:
   message: "练习模式不会执行真实建模派单。"
+studioCycle:
+  message: "公司立项"
+studioCyclePlan:
+  message: "立项会 → 产品 → 设计 → 开发 → 验收测试 → 发布准备 → 运维 → 客服 → 数据 → 财务"
+studioCycleStart:
+  message: "确认立项并排队"
+studioCycleGate:
+  message: "总经理负责立项，同配置的部门主管优先接单。逐项验收后交接，不自动发布。"
+studioAddQueue:
+  message: "加入队列"
+studioPoolWaiting:
+  message: "排队中"
+studioPoolHold:
+  message: "暂停排队"
+studioPoolHeld:
+  message: "已暂停"
+studioPoolRelease:
+  message: "恢复排队"
+studioPoolRush:
+  message: "加急"
+studioPoolDefer:
+  message: "延后"
+studioPoolDrop:
+  message: "撤单"
+studioPoolNote:
+  message: "交接留言"
+studioPoolIssue:
+  message: "调度异常"
+studioNetwork:
+  message: "协作网络"
+studioFinance:
+  message: "财务复盘"
+studioUnknownCost:
+  message: "未计价"
+studioManagerName:
+  message: "总经理"
+studioPoolAuto:
+  message: "重启后续接安全断点"
+studioRecruitHeads:
+  message: "补齐空缺主管（最多 9 人）"
+studioFlowSource:
+  message: "项目 / 来源"
+studioFlowTarget:
+  message: "交付部门"
+studioFlowOwner:
+  message: "负责人"
+studioFlowResult:
+  message: "状态 / 成本"
+studioCycleBudget:
+  message: "项目预算 USD（留空不限额）"
+studioSpendReview:
+  message: "经营分析"
+studioCycleTime:
+  message: "平均交付"
+studioRevisions:
+  message: "返工"

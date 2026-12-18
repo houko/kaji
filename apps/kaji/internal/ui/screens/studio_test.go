@@ -575,3 +575,28 @@ func TestTowerEntrance(t *testing.T) {
 		}
 	}
 }
+
+func TestStudioCycleAccounting(t *testing.T) {
+	it := studioItem("first", "design", protocol.BotItemClosed, "review", "", 1)
+	start := it.CreatedAt
+	it.Studio.StartedAt = &start
+	it.UpdatedAt = start.Add(45 * time.Second)
+	it.Studio.PriorUSD = 5
+	it.Studio.Charges = []protocol.StudioCharge{{USD: 1.25}, {}}
+	it.Studio.BudgetUSD = 6.25
+	if !it.Studio.BudgetReached() {
+		t.Fatal("missing carry")
+	}
+	var a studioAccounts
+	a.record(it)
+	it.Studio.Phase = "returned"
+	a.record(it)
+	if a.accepted != 1 || a.revisions != 1 || a.elapsed != 45*time.Second || a.unpriced != 2 || a.usd != 2.5 || a.turns != 4 {
+		t.Fatalf("ledger: %+v", a)
+	}
+	it.Studio.Phase = "queue-error"
+	it.Status = protocol.BotItemNeedsYou
+	if officePriority(it) != 2 {
+		t.Fatal("dispatch error not escalated")
+	}
+}

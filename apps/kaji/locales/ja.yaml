@@ -5792,3 +5792,59 @@ kilnLocal:
   message: "ローカルで作成"
 kilnDemo:
   message: "練習モードでは実際の制作依頼は実行されません。"
+studioCycle:
+  message: "全社プロジェクト"
+studioCyclePlan:
+  message: "キックオフ → 企画 → デザイン → 開発 → QA → リリース準備 → 運用 → サポート → 分析 → 財務"
+studioCycleStart:
+  message: "承認して登録"
+studioCycleGate:
+  message: "総責任者が起案し、同じ設定の部門長を優先。各段階で承認が必要です。自動公開なし。"
+studioAddQueue:
+  message: "予約"
+studioPoolWaiting:
+  message: "実行待ち"
+studioPoolHold:
+  message: "保留"
+studioPoolHeld:
+  message: "保留中"
+studioPoolRelease:
+  message: "保留解除"
+studioPoolRush:
+  message: "優先"
+studioPoolDefer:
+  message: "後回し"
+studioPoolDrop:
+  message: "取り消す"
+studioPoolNote:
+  message: "引き継ぎメモ"
+studioPoolIssue:
+  message: "割当エラー"
+studioNetwork:
+  message: "連携図"
+studioFinance:
+  message: "財務"
+studioUnknownCost:
+  message: "価格未定"
+studioManagerName:
+  message: "総責任者"
+studioPoolAuto:
+  message: "再起動時に安全な地点から再開"
+studioRecruitHeads:
+  message: "空席の部門長を補充（最大9名）"
+studioFlowSource:
+  message: "案件・引継元"
+studioFlowTarget:
+  message: "引継先"
+studioFlowOwner:
+  message: "担当者"
+studioFlowResult:
+  message: "状態・費用"
+studioCycleBudget:
+  message: "案件予算 USD（任意）"
+studioSpendReview:
+  message: "経営分析"
+studioCycleTime:
+  message: "平均納期"
+studioRevisions:
+  message: "差戻し"

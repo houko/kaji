@@ -102,6 +102,57 @@ func StudioTeam(t *testing.T) {
 }
 
 // StudioFloors exercises the two product slots against a real local demo host.
+func StudioCycle(t *testing.T) {
+	opts := []nsgotest.Option{fixture.FocusingViews()}
+	if fixture.Headless() {
+		opts = append(opts, nsgotest.NoGPU())
+	}
+	app, d := fixture.StartTestApp(t, 1280, 800, opts...)
+	host := fixture.DialTestDaemon(t, d)
+	app.WaitFor("id:nav-studio", 6*time.Second)
+	app.Press("id:nav-studio")
+	app.WaitFor("id:studio-map", 6*time.Second)
+	// Native waits do not tick the game clock. Advance the opening fade before interacting with the floor.
+	if !fixture.Headless() {
+		for range 12 {
+			if !app.Exists("id:studio-loading") {
+				break
+			}
+			app.Advance(time.Second / 3)
+		}
+	}
+	app.WaitForGone("id:studio-loading", 5*time.Second)
+
+	app.Press("id:studio-map")
+	app.Press("id:studio-room-product")
+	app.WaitFor("id:studio-brief", 4*time.Second)
+	app.Type("id:studio-brief", "Plan the game launch calendar")
+	app.WaitUntil(8*time.Second, func() bool { return app.Enabled("id:studio-assign") })
+	app.Press("id:studio-cycle")
+	app.Press("id:studio-recruit-heads")
+	app.Press("id:studio-cycle-confirm")
+	app.WaitFor("id:studio-accept", 20*time.Second)
+	app.Press("id:studio-accept")
+	app.WaitUntil(20*time.Second, func() bool {
+		list, err := host.ListBotItems(t.Context(), protocol.BotItemListRequest{IncludeClosed: true})
+		if err != nil || len(list) != 10 {
+			return false
+		}
+		for _, it := range list {
+			if it.Studio != nil && it.Studio.Stage == 1 && it.Studio.Phase == "review" {
+				return true
+			}
+		}
+		return false
+	})
+	app.Press("id:studio-close")
+	app.Press("id:studio-live")
+	app.Press("id:studio-wall-5")
+	app.WaitFor("id:studio-wall-next", 4*time.Second)
+	app.Press("id:studio-wall-next")
+	app.Press("id:studio-wall-prev")
+}
+
 func StudioFloors(t *testing.T) {
 	opts := []nsgotest.Option{fixture.FocusingViews()}
 	if fixture.Headless() {

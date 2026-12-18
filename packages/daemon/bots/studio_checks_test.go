@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yldm/kaji/packages/daemon/git"
 	"github.com/yldm/kaji/packages/protocol"
@@ -103,5 +104,18 @@ func TestStudioTaskDependencies(t *testing.T) {
 	tasks, err := parseStudioTasks(`[{"title":"A","status":"integrated","agentId":"foreign"},{"title":"B","dependsOn":[1]}]`)
 	if err != nil || tasks[0].Status != "queued" || tasks[0].AgentID != "" || tasks[1].DependsOn[0] != 1 {
 		t.Fatal(tasks, err)
+	}
+}
+
+func TestStudioQueuePriorityAcrossProjects(t *testing.T) {
+	var list []protocol.BotItem
+	for i, priority := range []int{1, 2, 0, 2} {
+		list = append(list, protocol.BotItem{Number: i + 1, CreatedAt: time.Unix(int64(i), 0), Studio: &protocol.StudioMission{Priority: priority, ProjectID: []string{"client", "server"}[i%2]}})
+	}
+	sortQueue(list)
+	for i, n := range []int{2, 4, 1, 3} {
+		if list[i].Number != n {
+			t.Fatalf("wrong claim at %d", i)
+		}
 	}
 }

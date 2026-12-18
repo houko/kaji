@@ -79,7 +79,7 @@ func easeTower(t float32) float32 {
 func animateTower(cx *core.Scope, mode, selection *core.Signal[int], level func() int, ready func() bool) func() towerMotion {
 	pose := core.NewSignal(cx, towerMotion{})
 	cx.Effect(func() {
-		if tab := mode.Get(); tab != 0 && tab != 4 {
+		if tab := mode.Get(); tab != 0 && tab != 4 && tab != 5 {
 			return
 		}
 		if !ready() {

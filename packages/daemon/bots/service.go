@@ -49,6 +49,7 @@ type Service struct {
 	deps          Deps
 	studio        sync.WaitGroup
 	studioMu      sync.Mutex
+	queueWake     chan struct{}
 	studioCancels map[string]context.CancelFunc
 
 	mu              sync.Mutex
@@ -68,6 +69,7 @@ func NewService(deps Deps) *Service {
 	s := &Service{
 		deps:              deps,
 		studioCancels:     make(map[string]context.CancelFunc),
+		queueWake:         make(chan struct{}, 1),
 		stopCh:            make(chan struct{}),
 		doneCh:            make(chan struct{}),
 		groupTurns:        make(map[string]*groupTurnTracker),
@@ -86,6 +88,7 @@ func NewService(deps Deps) *Service {
 func (s *Service) Start() {
 	s.recoverStudio()
 	go s.backgroundLoop()
+	s.wakeQueue()
 }
 
 // Close stops the background scheduler cleanly.
@@ -117,10 +120,16 @@ func (s *Service) backgroundLoop() {
 	defer close(s.doneCh)
 	ticker := time.NewTicker(10 * time.Minute)
 	defer ticker.Stop()
+	sweep := time.NewTicker(30 * time.Second)
+	defer sweep.Stop()
 	for {
 		select {
 		case <-s.stopCh:
 			return
+		case <-s.queueWake:
+			s.dispatchQueue()
+		case <-sweep.C:
+			s.dispatchQueue()
 		case now := <-ticker.C:
 			s.runPeriodicChecks(now)
 		}
@@ -514,13 +523,13 @@ func (s *Service) DeleteBot(idOrHandle string, removeFiles bool) error {
 	}
 	s.studioMu.Lock()
 	defer s.studioMu.Unlock()
-	active, err := s.deps.Store.ListBotItems(protocol.BotItemListRequest{BotID: b.ID, Status: protocol.BotItemInProgress})
+	active, err := s.deps.Store.ListBotItems(protocol.BotItemListRequest{BotID: b.ID})
 	if err != nil {
 		return err
 	}
 	for _, it := range active {
-		if it.Studio != nil {
-			return errors.New("stop the assignment before deleting its manager")
+		if it.Studio != nil && (it.Status == protocol.BotItemInProgress || it.Studio.QueuedAt != nil && it.Studio.StartedAt == nil) {
+			return errors.New("stop or cancel assignments before deleting their manager")
 		}
 	}
 	if err := s.deps.Store.DeleteBot(b.ID); err != nil {
@@ -1006,6 +1015,9 @@ func (s *Service) saveItem(item protocol.BotItem) (protocol.BotItem, error) {
 	}
 	if s.deps.OnItemChanged != nil {
 		s.deps.OnItemChanged(saved)
+	}
+	if saved.Studio != nil && saved.Status != protocol.BotItemInProgress {
+		s.wakeQueue()
 	}
 	if refreshed, err := s.GetBot(b.ID); err == nil {
 		s.emitBot(&refreshed, refreshed.ID, false)

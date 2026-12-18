@@ -39,7 +39,17 @@ func (s *Service) recoverStudio() {
 	}
 	for _, item := range items {
 		if item.Studio != nil {
+			m := item.Studio
+			safe := m.AutoResume && m.CheckpointReady && m.Recoveries == 0 && !m.BudgetReached()
 			s.stopStudio(item, errors.New("daemon restarted during the assignment"))
+			if safe {
+				cur, ok, e := s.deps.Store.GetBotItem(item.ID)
+				if e == nil && ok {
+					if _, err := s.StudioControl(protocol.StudioControl{ItemID: item.ID, UpdatedAt: cur.UpdatedAt, Action: "resume-checkpoint"}); err != nil {
+						s.stopStudio(cur, err)
+					}
+				}
+			}
 		}
 	}
 }
@@ -60,7 +70,17 @@ func (s *Service) stopStudio(item protocol.BotItem, err error) {
 
 // StudioOrder starts one team per checkout. The manager chooses roles and assignments, never the provider, directory or permissions.
 func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (protocol.BotItem, error) {
+	return s.studioOrder(ctx, req, nil)
+}
+
+func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pending *protocol.BotItem) (protocol.BotItem, error) {
 	var empty protocol.BotItem
+	if req.Company && (!req.Enqueue || req.Delivery || req.NativeSwarm || req.Room != "product" || req.Level != 0 || req.ContinueFrom != "") {
+		return empty, errors.New("start a company cycle in product with a new brief")
+	}
+	if req.Priority < 0 || req.Priority > 2 || req.Hold && !req.Enqueue || req.Enqueue && req.Feedback != "" {
+		return empty, errors.New("invalid queue options")
+	}
 	req.Brief = strings.TrimSpace(req.Brief)
 	req.Criteria = strings.TrimSpace(req.Criteria)
 	revising := req.Feedback != ""
@@ -88,16 +108,50 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 	}()
 	s.studioMu.Lock()
 	defer s.studioMu.Unlock()
+	if pending != nil {
+		current, ok, err := s.deps.Store.GetBotItem(pending.ID)
+		if err != nil {
+			return empty, err
+		}
+		if !ok || current.Studio == nil || !current.UpdatedAt.Equal(pending.UpdatedAt) || current.Status != protocol.BotItemPlanned || current.Studio.Phase != "queued" {
+			return empty, errQueueBusy
+		}
+	}
 	var prior protocol.BotItem
 	if req.ContinueFrom != "" {
 		it, ok, err := s.deps.Store.GetBotItem(req.ContinueFrom)
 		if err != nil {
 			return empty, err
 		}
-		if !ok || it.Studio == nil || it.Status == protocol.BotItemInProgress || it.Studio.Phase == "returned" {
+		if pending != nil && ok && it.Studio != nil && it.Studio.Phase == "returned" {
+			list, e := s.ListItems(protocol.BotItemListRequest{IncludeClosed: true})
+			if e != nil {
+				return empty, e
+			}
+			revisions := map[string]protocol.BotItem{}
+			for _, v := range list {
+				if v.Studio != nil && v.Studio.Feedback != "" {
+					revisions[v.Studio.Previous] = v
+				}
+			}
+			for it.Studio.Phase == "returned" {
+				next, exists := revisions[it.ID]
+				if !exists {
+					return empty, errors.New("revision not found")
+				}
+				delete(revisions, it.ID)
+				it = next
+			}
+			req.ContinueFrom = it.ID
+		}
+		active := it.Status == protocol.BotItemInProgress || it.Status == protocol.BotItemPlanned
+		if !ok || it.Studio == nil || (pending == nil && !req.Enqueue && active) || it.Studio.Phase == "returned" || it.Studio.Phase == "cancelled" {
 			return empty, errors.New("previous assignment unavailable")
 		}
 		prior = it
+		if pending != nil && (it.Status != protocol.BotItemClosed || it.Studio.Phase != "review") {
+			return empty, errQueueBusy
+		}
 		if revising {
 			m := it.Studio
 			if it.BotID != req.BotID || m.Phase != "review" || it.Status != protocol.BotItemNeedsYou {
@@ -129,8 +183,9 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 	if _, err := protocol.StudioQuotas(req.Quotas, req.Seats); err != nil {
 		return empty, err
 	}
-	if !req.NativeSwarm && (req.Kickoff || req.Quotas != "" || req.BudgetUSD != 0) {
-		return empty, errors.New("limits require native swarm")
+	cycle := req.Company || pending != nil && pending.Studio.Cycle != "" || revising && prior.Studio.Cycle != ""
+	if !req.NativeSwarm && (req.Kickoff || req.Quotas != "" || req.BudgetUSD != 0 && !cycle) {
+		return empty, errors.New("kickoff and quotas require native swarm; budgets require a swarm or company project")
 	}
 	if req.Delivery && (req.Room != "product" || req.Seats != 3) {
 		return empty, errors.New("delivery requires product and three specialist seats")
@@ -160,8 +215,43 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 		return empty, errors.New("AGY swarm requires a single Antigravity coordinator without cross-team delivery")
 	}
 	mission := &protocol.StudioMission{Kickoff: req.Kickoff, Level: req.Level, BudgetUSD: req.BudgetUSD, Quotas: req.Quotas, NativeSwarm: req.NativeSwarm, Parallelism: req.Parallelism, Swarm: req.Swarm, Upper: req.Upper, Delivery: req.Delivery, Room: req.Room, ProjectID: req.ProjectID, Previous: req.ContinueFrom, Criteria: req.Criteria, Feedback: req.Feedback, Lead: b.Name, Provider: b.Provider, Model: b.Model, Seats: req.Seats, Phase: "planning", Check: strings.TrimSpace(req.Check)}
+	mission.Priority, mission.AutoResume = req.Priority, req.AutoResume
+	mission.QueuePermission = b.PermissionMode
+	if pending != nil {
+		if pending.Studio.Provider != b.Provider || pending.Studio.Model != b.Model || pending.Studio.QueuePermission != b.PermissionMode {
+			return empty, errors.New("queued manager model or permissions changed")
+		}
+		mission.QueuedAt = pending.Studio.QueuedAt
+		mission.Cycle, mission.Stage = pending.Studio.Cycle, pending.Studio.Stage
+	}
+	if revising {
+		mission.Cycle, mission.Stage = prior.Studio.Cycle, prior.Studio.Stage
+	}
+	if mission.Cycle != "" && prior.Studio != nil {
+		mission.PriorUSD = prior.Studio.PriorUSD + prior.Studio.SpentUSD()
+		mission.BudgetUSD = prior.Studio.BudgetUSD
+	}
 	if err := validateCheck(mission); err != nil {
 		return empty, err
+	}
+	if req.Enqueue {
+		if req.ProjectID != "" {
+			if _, ok, e := s.deps.Store.GetProject(req.ProjectID); e != nil {
+				return empty, e
+			} else if !ok {
+				return empty, errors.New("project unavailable")
+			}
+		}
+		now := time.Now().UTC()
+		mission.QueuedAt = &now
+		mission.Phase = "queued"
+		if req.Hold {
+			mission.Phase = "held"
+		}
+		if req.Company {
+			return s.startCycle(req, b, mission)
+		}
+		return s.saveItem(protocol.BotItem{ID: "studio-" + uuid.NewString(), BotID: b.ID, Title: req.Brief, Status: protocol.BotItemPlanned, Source: "studio", Studio: mission})
 	}
 	staff, err := s.StudioStaff()
 	if err != nil {
@@ -182,6 +272,9 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 	}
 	for _, it := range active {
 		if it.Studio != nil && it.BotID == b.ID {
+			if pending != nil {
+				return empty, errQueueBusy
+			}
 			return empty, errors.New("manager is already on assignment")
 		}
 	}
@@ -195,6 +288,9 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 				return err
 			}
 			if ok && occupied.Cwd == cwd {
+				if pending != nil {
+					return errQueueBusy
+				}
 				return errors.New("this team is still working")
 			}
 		}
@@ -269,11 +365,20 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 			}
 		}
 	}
+	if pending != nil && prior.Studio != nil && prior.Studio.BaseTree != "" && (prior.Studio.Evidence == nil || prior.Studio.Evidence.Tree != mission.BaseTree) {
+		return empty, errors.New("checkout changed since approval")
+	}
 	if err := s.registerLead(b, req.Room, req.Level, staff); err != nil {
 		return empty, err
 	}
 	item := protocol.BotItem{ID: "studio-" + uuid.NewString(), BotID: b.ID, WorkspaceID: ws.ID, Title: req.Brief, Status: protocol.BotItemInProgress, Source: "studio",
 		Studio: mission}
+	now := time.Now().UTC()
+	mission.StartedAt = &now
+	if pending != nil {
+		item.Comments = pending.Comments
+		item.ID, item.Number, item.CreatedAt = pending.ID, pending.Number, pending.CreatedAt
+	}
 	if mission.BaseTree != "" {
 		mission.StartCheckpoint, err = git.PinTree(ctx, ws.Cwd, "refs/kaji/studio/"+item.ID+"/start", mission.BaseTree)
 		if err != nil {
@@ -286,6 +391,19 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 			return empty, err
 		}
 		mission.Resources = projectLessons(prior, mission)
+	}
+	if pending != nil && mission.Cycle != "" {
+		history, e := s.cycleHistory(mission)
+		if e != nil {
+			return empty, e
+		}
+		mission.Resources = append(mission.Resources, history...)
+	}
+	if revising && mission.Cycle != "" {
+		mission.Resources = prior.Studio.Resources
+	}
+	for _, note := range item.Comments {
+		mission.Resources = append(mission.Resources, "CEO handoff note: "+note.Body)
 	}
 	run := studioRun{s: s, ws: ws, bot: b, item: item}
 	lead, err := run.create(b.Name, "", BuildBotSystemPrompt(b, memory))
@@ -501,6 +619,9 @@ func studioPlan(text string, seats int) ([]protocol.StudioHire, error) {
 
 // A full delivery keeps its cross-department pipeline. Individual commissions use the selected station.
 func stationBrief(m *protocol.StudioMission) string {
+	if m.Cycle != "" && m.Stage >= 0 && m.Stage < len(cycleStages) {
+		return cycleStages[m.Stage].goal + " Stay local. Never publish, deploy, send messages, spend money or change external services."
+	}
 	if m.Delivery {
 		return studios[m.Room]
 	}
@@ -616,6 +737,7 @@ func (r *studioRun) execute(previous string) error {
 			}
 			h.AgentID = child.ID
 		}
+		mission.CheckpointReady = false
 		mission.Phase, mission.ActiveID = "building", h.AgentID
 		if err := r.save(); err != nil {
 			return err
@@ -625,11 +747,13 @@ func (r *studioRun) execute(previous string) error {
 		if err != nil {
 			return err
 		}
+		mission.ActiveID, mission.CheckpointReady = "", true
 		if err := r.save(); err != nil {
 			return err
 		}
 		fmt.Fprintf(&reports, "%s: %s\n", h.Role, h.Report)
 	}
+	mission.CheckpointReady = false
 	return r.review(brief, reports.String())
 }
 

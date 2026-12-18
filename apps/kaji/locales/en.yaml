@@ -5854,3 +5854,59 @@ kilnLocal:
   message: "Build on this Mac or PC"
 kilnDemo:
   message: "Practice mode cannot run a real design assignment."
+studioCycle:
+  message: "Company project"
+studioCyclePlan:
+  message: "Kickoff → Product → Design → Engineering → QA → Release prep → Ops → Support → Data → Finance"
+studioCycleStart:
+  message: "Confirm and queue"
+studioCycleGate:
+  message: "The general manager opens the project. Matching department heads take priority. Approve each handoff. No automatic publishing."
+studioAddQueue:
+  message: "Queue task"
+studioPoolWaiting:
+  message: "Queued"
+studioPoolHold:
+  message: "Hold"
+studioPoolHeld:
+  message: "On hold"
+studioPoolRelease:
+  message: "Release"
+studioPoolRush:
+  message: "Expedite"
+studioPoolDefer:
+  message: "Defer"
+studioPoolDrop:
+  message: "Cancel order"
+studioPoolNote:
+  message: "Handoff note"
+studioPoolIssue:
+  message: "Dispatch error"
+studioNetwork:
+  message: "Workflow"
+studioFinance:
+  message: "Finance"
+studioUnknownCost:
+  message: "Unpriced"
+studioManagerName:
+  message: "General manager"
+studioPoolAuto:
+  message: "Resume safe checkpoints on restart"
+studioRecruitHeads:
+  message: "Staff vacant leads (up to 9)"
+studioFlowSource:
+  message: "Project / From"
+studioFlowTarget:
+  message: "Destination"
+studioFlowOwner:
+  message: "Owner"
+studioFlowResult:
+  message: "Status / Cost"
+studioCycleBudget:
+  message: "Project budget in USD (optional)"
+studioSpendReview:
+  message: "Financials"
+studioCycleTime:
+  message: "Avg. delivery"
+studioRevisions:
+  message: "Revisions"
