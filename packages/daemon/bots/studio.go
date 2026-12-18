@@ -75,7 +75,7 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 
 func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pending *protocol.BotItem) (protocol.BotItem, error) {
 	var empty protocol.BotItem
-	if req.Company && (!req.Enqueue || req.Delivery || req.NativeSwarm || req.Room != "product" || req.Level != 0 || req.ContinueFrom != "") {
+	if req.Company && (!req.Enqueue || req.Delivery || req.NativeSwarm || req.Room != "product" || req.Level > 1 || req.ContinueFrom != "") {
 		return empty, errors.New("start a company cycle in product with a new brief")
 	}
 	if req.Priority < 0 || req.Priority > 2 || req.Hold && !req.Enqueue || req.Enqueue && req.Feedback != "" {
@@ -619,28 +619,14 @@ func studioPlan(text string, seats int) ([]protocol.StudioHire, error) {
 
 // A full delivery keeps its cross-department pipeline. Individual commissions use the selected station.
 func stationBrief(m *protocol.StudioMission) string {
-	if m.Cycle != "" && m.Stage >= 0 && m.Stage < len(cycleStages) {
-		return cycleStages[m.Stage].goal + " Stay local. Never publish, deploy, send messages, spend money or change external services."
+	if m.Cycle != "" && m.Stage >= 0 && m.Stage < len(cycleGoals) {
+		return cycleGoals[m.Stage] + " Stay local. Never publish, deploy, send messages, spend money or change external services."
 	}
 	if m.Delivery {
 		return studios[m.Room]
 	}
 	if m.Level > 0 && m.Level < protocol.StudioFloors {
-		names := map[string][4]string{
-			"lobby":       {"Project hub", "Engineering hub", "Gallery", "Launch control"},
-			"product":     {"Game design", "Engine", "Storyboards", "Acceptance QA"},
-			"design":      {"Art direction", "Technical art", "Character art", "Store design"},
-			"engineering": {"Technical direction", "Game client", "Environment models", "Test automation"},
-			"launch":      {"Version planning", "Game servers", "Visual effects", "Release"},
-			"data":        {"User research", "Profiling lab", "Render lab", "Analytics"},
-			"marketing":   {"Narrative design", "Tools", "Motion capture", "Marketing"},
-			"support":     {"Production support", "Platform support", "UI design", "Device lab"},
-			"ops":         {"Scheduling", "Build operations", "Asset library", "Live operations"},
-			"security":    {"Quality planning", "Networking", "Sound effects", "Compliance"},
-			"meeting":     {"Review room", "Integration room", "Recording studio", "Launch review"},
-			"lounge":      {"Prototype lounge", "Multiplayer lab", "Screening room", "Player lab"},
-		}
-		if roles, ok := names[m.Room]; ok {
+		if roles, ok := protocol.StudioDisciplines[m.Room]; ok {
 			return "You lead " + roles[m.Level-1] + " in a game studio. Work within this discipline on the brief. Coordinate dependencies, verify outcomes and state evidence. Never publish or deploy."
 		}
 	}
@@ -667,6 +653,14 @@ func stationBrief(m *protocol.StudioMission) string {
 		}
 	} else {
 		switch m.Room {
+		case "meeting":
+			return "Chair the executive meeting. Record decisions, owners and deadlines."
+		case "data":
+			return "Audit documented costs, budget variance and missing evidence. Do not move money."
+		case "support":
+			return "Review staffing, skill gaps and training needs. Do not change personnel records."
+		case "ops":
+			return "Plan office resources, procurement and internal administrative workflows. Do not place orders."
 		case "product":
 			return "Prepare the game showcase brief, audience, feature priorities and demo flow."
 		case "design":

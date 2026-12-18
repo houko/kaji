@@ -10,21 +10,17 @@ import (
 	"github.com/yldm/kaji/packages/protocol"
 )
 
-var cycleStages = []struct {
-	room  string
-	level int
-	goal  string
-}{
-	{"meeting", 0, "Act as general manager. Chair kickoff. Write decision minutes, constraints, acceptance tests, dependencies, named department owners and open questions. No file changes."},
-	{"product", 0, "Turn approved kickoff decisions into a scoped product brief, user journeys, non-goals and measurable acceptance criteria."},
-	{"design", 0, "Create the design deliverables for the approved brief. Document assets, interaction states, specifications and handoff to engineering."},
-	{"engineering", 0, "Implement the approved requirements on this checkout. Include tests and document how to reproduce the build."},
-	{"product", 4, "Independently verify the implementation against the original acceptance criteria. Record observed outcomes, regressions and release blockers. Do not change source."},
-	{"launch", 4, "Prepare a local release candidate, release notes, verification and rollback instructions. Report blockers. Never publish."},
-	{"ops", 4, "Inspect local operational readiness, health signals and recovery procedures. Prepare an incident runbook."},
-	{"support", 0, "Draft support answers for actual features, known issues, reproduction steps and escalation contacts. Do not send."},
-	{"data", 4, "Analyze available local usage and test data against product targets. Report missing measurements explicitly. Never simulate metrics."},
-	{"data", 0, "Act as finance controller. Reconcile the provided execution ledger and documented expenses. Separate measured costs from missing data. Summarize variance, outstanding risks and the next decision. No transactions."},
+var cycleGoals = [...]string{
+	"Act as general manager. Chair kickoff. Write decision minutes, constraints, acceptance tests, dependencies, named department owners and open questions. No file changes.",
+	"Turn approved kickoff decisions into a scoped product brief, user journeys, non-goals and measurable acceptance criteria.",
+	"Create the design deliverables for the approved brief. Document assets, interaction states, specifications and handoff to engineering.",
+	"Implement the approved requirements on this checkout. Include tests and document how to reproduce the build.",
+	"Independently verify the implementation against the original acceptance criteria. Record observed outcomes, regressions and release blockers. Do not change source.",
+	"Prepare a local release candidate, release notes, verification and rollback instructions. Report blockers. Never publish.",
+	"Inspect local operational readiness, health signals and recovery procedures. Prepare an incident runbook.",
+	"Draft support answers for actual features, known issues, reproduction steps and escalation contacts. Do not send.",
+	"Analyze available local usage and test data against product targets. Report missing measurements explicitly. Never simulate metrics.",
+	"Act as finance controller. Reconcile the provided execution ledger and documented expenses. Separate measured costs from missing data. Summarize variance, outstanding risks and the next decision. No transactions.",
 }
 
 func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *protocol.StudioMission) (protocol.BotItem, error) {
@@ -40,19 +36,19 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 		if err := validateCheck(&engineering); err != nil {
 			return empty, err
 		}
-		names := [10]string{"", "Aya", "Luna", "Ken", "Rei", "Sora", "Akira", "Hana", "Ren", "Nao"}
+		names := [len(protocol.StudioCycle)]string{"", "Aya", "Luna", "Ken", "Rei", "Sora", "Akira", "Hana", "Ren", "Nao"}
 		off := false
-		for i, stage := range cycleStages {
+		for i, stage := range protocol.StudioCycle {
 			if i == 0 || slices.ContainsFunc(staff, func(e protocol.StudioEmployee) bool {
-				return e.Room == stage.room && e.Level == stage.level && e.Seat == 0
+				return e.Room == stage.Room && e.Level == stage.Level && e.Seat == 0
 			}) {
 				continue
 			}
-			head, e := s.CreateBot(protocol.BotCreateRequest{Name: names[i], Purpose: stage.goal, Provider: b.Provider, Model: b.Model, PermissionMode: b.PermissionMode, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff})
+			head, e := s.CreateBot(protocol.BotCreateRequest{Name: names[i], Purpose: cycleGoals[i], Provider: b.Provider, Model: b.Model, PermissionMode: b.PermissionMode, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff})
 			if e != nil {
 				return empty, e
 			}
-			if e = s.registerLead(head, stage.room, stage.level, staff); e != nil {
+			if e = s.registerLead(head, stage.Room, stage.Level, staff); e != nil {
 				return empty, e
 			}
 		}
@@ -62,10 +58,10 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 		}
 	}
 	cycle := "cycle-" + uuid.NewString()
-	items := make([]protocol.BotItem, 0, len(cycleStages))
-	for i, stage := range cycleStages {
+	items := make([]protocol.BotItem, 0, len(protocol.StudioCycle))
+	for i, stage := range protocol.StudioCycle {
 		m := *base
-		m.Level, m.Upper, m.Room, m.Cycle, m.Stage = stage.level, stage.level > 0, stage.room, cycle, i
+		m.Level, m.Upper, m.Room, m.Cycle, m.Stage = stage.Level, stage.Level > 0, stage.Room, cycle, i
 		owner := b
 		if i > 0 {
 			m.Previous = items[i-1].ID

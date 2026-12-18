@@ -27,6 +27,29 @@ const (
 	DefaultSwarmParallel = 4
 )
 
+// StudioCycle lists the owning floor and room for each approval gate.
+var StudioCycle = [...]struct {
+	Room  string
+	Level int
+}{
+	{"meeting", 0}, {"product", 1}, {"design", 3}, {"engineering", 2}, {"product", 4}, {"launch", 4}, {"ops", 4}, {"support", 4}, {"data", 4}, {"data", 0},
+}
+
+var StudioDisciplines = map[string][4]string{
+	"lobby":       {"Project hub", "Engineering hub", "Gallery", "Launch control"},
+	"product":     {"Game design", "Engine", "Storyboards", "Acceptance QA"},
+	"design":      {"Prototype design", "Technical art", "Character art", "Store design"},
+	"engineering": {"Technical direction", "Game client", "Environment models", "Test automation"},
+	"launch":      {"Version planning", "Game servers", "Visual effects", "Release"},
+	"data":        {"User research", "Profiling lab", "Render lab", "Analytics"},
+	"marketing":   {"Narrative design", "Tools", "Motion capture", "Marketing"},
+	"support":     {"Production support", "Platform support", "UI design", "Player support and device lab"},
+	"ops":         {"Scheduling", "Build operations", "Asset library", "Live operations"},
+	"security":    {"Quality planning", "Networking", "Sound effects", "Compliance"},
+	"meeting":     {"Review room", "Integration room", "Recording studio", "Launch review"},
+	"lounge":      {"Prototype lounge", "Multiplayer lab", "Screening room", "Player lab"},
+}
+
 // StudioOrder gives one bot a product brief. ContinueFrom keeps later stages
 // on the same checkout. A blank project starts a fresh practice directory.
 type StudioOrder struct {

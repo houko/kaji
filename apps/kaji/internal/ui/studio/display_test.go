@@ -1,6 +1,7 @@
 package studio
 
 import (
+	"github.com/yldm/kaji/packages/protocol"
 	"testing"
 
 	"github.com/nsgo-dev/game/pkg/scenemodel"
@@ -36,7 +37,7 @@ func TestStatusPanelsFollowData(t *testing.T) {
 			t.Fatalf("%s flipped without a status change", kind)
 		}
 		setDisplayFrame(&mat, 2, 3.5)
-		if mat.UVTransform.Offset[1] != float32(2)/6 {
+		if mat.UVTransform.Offset[1] != float32(2)/float32(atlasRows(kind)) {
 			t.Fatalf("%s missed status update", kind)
 		}
 	}
@@ -126,7 +127,7 @@ func TestProductionWallScope(t *testing.T) {
 		if room.ID == "lobby" || room.ID == "lounge" {
 			continue
 		}
-		if s.feeds["@"+room.ID] == nil || productionAreas[room.ID] == "" {
+		if s.feeds["@"+room.ID] == nil || protocol.StudioDisciplines[room.ID][0] == "" {
 			t.Fatalf("missing room report for %s", room.ID)
 		}
 	}

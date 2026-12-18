@@ -1568,13 +1568,13 @@ studioWallFailures:
 studioWallMilestones:
   message: "Milestones"
 studioLevel2Title:
-  message: "Production"
+  message: "Product planning"
 studioLevel2Lobby:
   message: "Project hub"
 studioLevel2Product:
   message: "Game design"
 studioLevel2Design:
-  message: "Art direction"
+  message: "Prototype design"
 studioLevel2Engineering:
   message: "Technical direction"
 studioLevel2Launch:
@@ -1604,7 +1604,7 @@ studioLevel3Design:
 studioLevel3Engineering:
   message: "Game client"
 studioLevel3Launch:
-  message: "Game servers"
+  message: "Servers and infrastructure"
 studioLevel3Data:
   message: "Profiling lab"
 studioLevel3Marketing:
@@ -1620,7 +1620,7 @@ studioLevel3Meeting:
 studioLevel3Lounge:
   message: "Multiplayer lab"
 studioLevel4Title:
-  message: "Creative"
+  message: "Art production"
 studioLevel4Lobby:
   message: "Gallery"
 studioLevel4Product:
@@ -1658,11 +1658,11 @@ studioLevel5Engineering:
 studioLevel5Launch:
   message: "Release"
 studioLevel5Data:
-  message: "Analytics"
+  message: "Analytics control"
 studioLevel5Marketing:
   message: "Marketing"
 studioLevel5Support:
-  message: "Device lab"
+  message: "Support and device lab"
 studioLevel5Ops:
   message: "Live operations"
 studioLevel5Security:
@@ -5857,7 +5857,7 @@ kilnDemo:
 studioCycle:
   message: "Company project"
 studioCyclePlan:
-  message: "Kickoff → Product → Design → Engineering → QA → Release prep → Ops → Support → Data → Finance"
+  message: "1F Kickoff → 2F Planning → 4F Art → 3F Development → 5F QA, release, operations, support, analytics → 1F Finance"
 studioCycleStart:
   message: "Confirm and queue"
 studioCycleGate:
@@ -5910,3 +5910,113 @@ studioCycleTime:
   message: "Avg. delivery"
 studioRevisions:
   message: "Revisions"
+studioAccounts:
+  message: "Finance"
+studioRecruitment:
+  message: "People"
+studioAdministration:
+  message: "Administration"
+studioAccountsPitch:
+  message: "Reconcile project costs, variance and missing receipts"
+studioRecruitmentPitch:
+  message: "Review staffing and plan hiring and training"
+studioAdministrationPitch:
+  message: "Plan facilities, purchasing and office services"
+studioExecutivePitch:
+  message: "Set owners, budget and acceptance criteria at kickoff"
+studioLevel2LobbyPitch:
+  message: "Track milestones and review decisions"
+studioLevel2ProductPitch:
+  message: "Define mechanics, levels and acceptance criteria"
+studioLevel2DesignPitch:
+  message: "Prototype interactions, states and feedback"
+studioLevel2EngineeringPitch:
+  message: "Estimate technical risks and effort"
+studioLevel2LaunchPitch:
+  message: "Scope releases and milestones"
+studioLevel2DataPitch:
+  message: "Analyze interviews and playtest evidence"
+studioLevel2MarketingPitch:
+  message: "Write branching stories and dialogue"
+studioLevel2SupportPitch:
+  message: "Track production requests and dependencies"
+studioLevel2OpsPitch:
+  message: "Plan sprints and staffing"
+studioLevel2SecurityPitch:
+  message: "Define quality gates and test cases"
+studioLevel2MeetingPitch:
+  message: "Review proposals and record actions"
+studioLevel2LoungePitch:
+  message: "Play prototypes and gather feedback"
+studioLevel3LobbyPitch:
+  message: "Track builds and integration"
+studioLevel3ProductPitch:
+  message: "Optimize engine memory and rendering"
+studioLevel3DesignPitch:
+  message: "Validate materials, shaders and art tools"
+studioLevel3EngineeringPitch:
+  message: "Implement client features and regression tests"
+studioLevel3LaunchPitch:
+  message: "Build server APIs and verify capacity"
+studioLevel3DataPitch:
+  message: "Profile frame time and memory"
+studioLevel3MarketingPitch:
+  message: "Build editors and automation tools"
+studioLevel3SupportPitch:
+  message: "Check platform and input compatibility"
+studioLevel3OpsPitch:
+  message: "Verify pipelines and builds"
+studioLevel3SecurityPitch:
+  message: "Reproduce latency, disconnects and desync"
+studioLevel3MeetingPitch:
+  message: "Integrate client and server APIs"
+studioLevel3LoungePitch:
+  message: "Test multiplayer sessions"
+studioLevel4LobbyPitch:
+  message: "Browse artwork and production status"
+studioLevel4ProductPitch:
+  message: "Plan shots and timing"
+studioLevel4DesignPitch:
+  message: "Create character concepts and turnarounds"
+studioLevel4EngineeringPitch:
+  message: "Model environments and verify topology and textures"
+studioLevel4LaunchPitch:
+  message: "Create particle and ability effects"
+studioLevel4DataPitch:
+  message: "Check render jobs, samples and output"
+studioLevel4MarketingPitch:
+  message: "Capture motion and refine keyframes"
+studioLevel4SupportPitch:
+  message: "Design UI components and states"
+studioLevel4OpsPitch:
+  message: "Audit asset versions and references"
+studioLevel4SecurityPitch:
+  message: "Produce sound effects and balance the mix"
+studioLevel4MeetingPitch:
+  message: "Record dialogue and check noise and levels"
+studioLevel4LoungePitch:
+  message: "Review animation timing and cuts"
+studioLevel5LobbyPitch:
+  message: "Track QA and release readiness"
+studioLevel5ProductPitch:
+  message: "Test requirements and document blockers"
+studioLevel5DesignPitch:
+  message: "Prepare store images and campaign assets"
+studioLevel5EngineeringPitch:
+  message: "Automate tests and investigate failures"
+studioLevel5LaunchPitch:
+  message: "Prepare release candidates, notes and rollback plans"
+studioLevel5DataPitch:
+  message: "Compare usage metrics with targets"
+studioLevel5MarketingPitch:
+  message: "Plan campaigns and channel assets"
+studioLevel5SupportPitch:
+  message: "Reproduce device issues and draft support replies"
+studioLevel5OpsPitch:
+  message: "Review service health and recovery plans"
+studioLevel5SecurityPitch:
+  message: "Check compliance and release risks"
+studioLevel5MeetingPitch:
+  message: "Review launch gates and blockers"
+studioLevel5LoungePitch:
+  message: "Collect player feedback and usability issues"

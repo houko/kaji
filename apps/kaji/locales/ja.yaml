@@ -1555,13 +1555,13 @@ studioWallFailures:
 studioWallMilestones:
   message: "マイルストーン"
 studioLevel2Title:
-  message: "制作管理"
+  message: "企画"
 studioLevel2Lobby:
   message: "制作本部"
 studioLevel2Product:
   message: "ゲーム企画"
 studioLevel2Design:
-  message: "美術監修"
+  message: "試作設計"
 studioLevel2Engineering:
   message: "技術監修"
 studioLevel2Launch:
@@ -1569,7 +1569,7 @@ studioLevel2Launch:
 studioLevel2Data:
   message: "ユーザー調査"
 studioLevel2Marketing:
-  message: "シナリオ"
+  message: "シナリオ企画"
 studioLevel2Support:
   message: "制作補助"
 studioLevel2Ops:
@@ -1591,7 +1591,7 @@ studioLevel3Design:
 studioLevel3Engineering:
   message: "クライアント"
 studioLevel3Launch:
-  message: "サーバー"
+  message: "サーバー室"
 studioLevel3Data:
   message: "性能検証"
 studioLevel3Marketing:
@@ -1645,11 +1645,11 @@ studioLevel5Engineering:
 studioLevel5Launch:
   message: "リリース"
 studioLevel5Data:
-  message: "運用分析"
+  message: "データ指令室"
 studioLevel5Marketing:
   message: "宣伝"
 studioLevel5Support:
-  message: "実機検証"
+  message: "サポート・端末検証"
 studioLevel5Ops:
   message: "運用監視"
 studioLevel5Security:
@@ -5795,7 +5795,7 @@ kilnDemo:
 studioCycle:
   message: "全社プロジェクト"
 studioCyclePlan:
-  message: "キックオフ → 企画 → デザイン → 開発 → QA → リリース準備 → 運用 → サポート → 分析 → 財務"
+  message: "1F 立案 → 2F 企画 → 4F アート → 3F 開発 → 5F 検証・配信・運用・サポート・分析 → 1F 経理"
 studioCycleStart:
   message: "承認して登録"
 studioCycleGate:
@@ -5848,3 +5848,113 @@ studioCycleTime:
   message: "平均納期"
 studioRevisions:
   message: "差戻し"
+studioAccounts:
+  message: "経理部"
+studioRecruitment:
+  message: "人事部"
+studioAdministration:
+  message: "総務部"
+studioAccountsPitch:
+  message: "プロジェクトの支出と予算差額、証憑の不足を確認"
+studioRecruitmentPitch:
+  message: "人員構成を確認し採用と研修を計画"
+studioAdministrationPitch:
+  message: "設備調達と社内サービスを計画"
+studioExecutivePitch:
+  message: "案件の責任者、予算と検収条件を決定"
+studioLevel2LobbyPitch:
+  message: "進捗とレビュー結果を確認"
+studioLevel2ProductPitch:
+  message: "ゲームルールとステージ、検収条件を設計"
+studioLevel2DesignPitch:
+  message: "操作と状態遷移を試作"
+studioLevel2EngineeringPitch:
+  message: "技術リスクと工数を見積もる"
+studioLevel2LaunchPitch:
+  message: "バージョンの範囲と節目を設定"
+studioLevel2DataPitch:
+  message: "ヒアリングと試遊結果を分析"
+studioLevel2MarketingPitch:
+  message: "分岐シナリオと台詞を作成"
+studioLevel2SupportPitch:
+  message: "制作依頼と依存関係を管理"
+studioLevel2OpsPitch:
+  message: "開発日程と人員を調整"
+studioLevel2SecurityPitch:
+  message: "品質基準と検収項目を策定"
+studioLevel2MeetingPitch:
+  message: "企画を審査し対応事項を記録"
+studioLevel2LoungePitch:
+  message: "試作品を遊んで意見を集める"
+studioLevel3LobbyPitch:
+  message: "ビルドと結合状況を確認"
+studioLevel3ProductPitch:
+  message: "エンジンのメモリと描画を最適化"
+studioLevel3DesignPitch:
+  message: "マテリアルとシェーダーを検証"
+studioLevel3EngineeringPitch:
+  message: "クライアント機能を実装し回帰試験を実行"
+studioLevel3LaunchPitch:
+  message: "サーバーAPIと処理能力を検証"
+studioLevel3DataPitch:
+  message: "フレーム時間とメモリを測定"
+studioLevel3MarketingPitch:
+  message: "エディターと自動化ツールを開発"
+studioLevel3SupportPitch:
+  message: "プラットフォームと入力互換性を検証"
+studioLevel3OpsPitch:
+  message: "パイプラインと成果物を確認"
+studioLevel3SecurityPitch:
+  message: "遅延や切断、同期ずれを再現"
+studioLevel3MeetingPitch:
+  message: "クライアントとサーバーを結合"
+studioLevel3LoungePitch:
+  message: "マルチプレイを検証"
+studioLevel4LobbyPitch:
+  message: "作品と制作状況を確認"
+studioLevel4ProductPitch:
+  message: "カット割りと演出を設計"
+studioLevel4DesignPitch:
+  message: "キャラクター原画と三面図を制作"
+studioLevel4EngineeringPitch:
+  message: "背景モデルとテクスチャを制作"
+studioLevel4LaunchPitch:
+  message: "パーティクルとスキル演出を制作"
+studioLevel4DataPitch:
+  message: "レンダー待ち行列と出力を確認"
+studioLevel4MarketingPitch:
+  message: "モーションとキーフレームを調整"
+studioLevel4SupportPitch:
+  message: "UI部品と状態を設計"
+studioLevel4OpsPitch:
+  message: "素材の版と参照を確認"
+studioLevel4SecurityPitch:
+  message: "効果音を制作しミックスを調整"
+studioLevel4MeetingPitch:
+  message: "台詞収録とノイズ・音量を確認"
+studioLevel4LoungePitch:
+  message: "アニメーションとカットを確認"
+studioLevel5LobbyPitch:
+  message: "検収と配信準備を確認"
+studioLevel5ProductPitch:
+  message: "要件を検証し重大な不具合を記録"
+studioLevel5DesignPitch:
+  message: "ストア画像と広告素材を制作"
+studioLevel5EngineeringPitch:
+  message: "試験を自動化し失敗を調査"
+studioLevel5LaunchPitch:
+  message: "配信候補と更新内容、復旧手順を準備"
+studioLevel5DataPitch:
+  message: "利用指標と目標の差を分析"
+studioLevel5MarketingPitch:
+  message: "施策とチャネル素材を企画"
+studioLevel5SupportPitch:
+  message: "端末の問題を再現し回答案を作成"
+studioLevel5OpsPitch:
+  message: "稼働状況と復旧手順を確認"
+studioLevel5SecurityPitch:
+  message: "適合要件と配信リスクを確認"
+studioLevel5MeetingPitch:
+  message: "配信条件と阻害要因を審査"
+studioLevel5LoungePitch:
+  message: "プレイヤーの意見と操作性の問題を収集"

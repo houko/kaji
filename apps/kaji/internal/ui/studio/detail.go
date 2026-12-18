@@ -122,7 +122,7 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout) error {
 		for _, panel := range panels {
 			panel.mount(scene, &b, display)
 		}
-		if room.upper && room.ID == "meeting" {
+		if room.level == 3 && room.ID == "meeting" {
 			b.vocalBooth()
 			if err := flush(root, key, "vocal"); err != nil {
 				return err
@@ -177,12 +177,13 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout) error {
 			}
 		}
 	}
-	if layout.level > 0 {
+	if layout.level == 3 {
 		// The creative wing uses warm timber between the art and animation bays.
 		b.box(0xab8563, -16.75, .012, 10.2, 4.01, .006, 4.78)
 		for i := range 15 {
 			b.box(0x785844, -18.506+float32(i)*.25, .016, 10.2, .008, .002, 4.76)
 		}
+	} else if layout.level == 4 {
 		// A continuous service lane joins the two test entrances without blocking the lifts.
 		for _, x := range []float32{15.34, 15.66} {
 			b.box(teal, x, .017, 0, .06, .003, 10.2)
@@ -191,6 +192,19 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout) error {
 			b.box(teal, 18.2, .017, z, 11.4, .003, .08)
 			for _, x := range []float32{12.5, 15.5, 23.9} {
 				b.cylinder(ice, x, .021, z, .33, .004)
+			}
+		}
+	} else if layout.level > 0 {
+		// Follow the two main production runs, terminating at the department entrances.
+		color := []int{0, 0xc79242, 0x23919a}[layout.level]
+		for _, room := range layout.Rooms {
+			if room.Kind != "desk" {
+				continue
+			}
+			entry := room.at(room.Doorway)
+			b.box(color, entry.X, .017, entry.Z, 1.4, .005, .12)
+			for k := range 3 {
+				b.box(color, entry.X-.56+float32(k)*.56, .017, entry.Z-.22, .36, .005, .06)
 			}
 		}
 	} else {
@@ -228,7 +242,7 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout) error {
 	}
 	b.roofDeck()
 	b.canopy(layout)
-	if layout.level > 0 {
+	if layout.level == 3 {
 		room, _ := layout.room("meeting")
 		b.origin = room.frame().origin
 		b.box(0x29384a, 3.38, 2.81, -.97, 1.82, .09, 2.73)

@@ -171,24 +171,42 @@ func (b *fittings) stations(r roomLayout) []stationPanel {
 		}
 	}
 	if !island(r) {
+		if r.level == 0 && r.ID == "meeting" {
+			panel("milestones", 0, 1.82, -2.10, 2.82, 1.53)
+			for _, side := range []float32{-1, 1} {
+				for i := range 6 {
+					b.box(brass, side*(1.65+.18*float32(i)), 1.63, -2.16, .032, 2.32, .05)
+				}
+			}
+		}
 		if r.ID == "lobby" {
 			panel("lobby", 0, .97, -2.17, 3.54, .99)
 			return panels
 		}
 		if r.upper {
-			for _, s := range r.Seats {
+			for _, s := range r.Seats[:r.Stations] {
 				b.origin = vec{X: s.Pos[0], Z: s.Pos[1]}
 				b.yaw = s.Yaw
-				switch r.ID {
-				case "design":
+				switch {
+				case r.level == 3 && (r.ID == "design" || r.ID == "engineering") || r.level == 1 && r.ID == "design":
 					b.trim(navy, 0, .763, .38, .69, .046, .38)
 					b.box(0x9eb9cb, 0, .789, .38, .57, .009, .31)
 					b.box(0x342942, .22, .798, .36, .011, .012, .26)
-				case "marketing":
+				case r.level == 3 && r.ID == "marketing":
 					b.cylinder(navy, .43, .80, .45, .19, .10)
 					b.cylinder(ice, .43, .86, .45, .14, .026)
 					for k := range 3 {
 						b.place(&b.disc, amber, .43, .925, .45, .131, .012, .131, float32(k)*.9, 0, 0)
+					}
+				case r.level == 1:
+					for j := range 3 {
+						b.box([]int{shell, amber, ice}[j], .4+.035*float32(j), .76+.018*float32(j), .38, .29, .017, .32)
+					}
+				case r.level == 4:
+					b.trim(graphite, .43, .94, .43, .29, .42, .026)
+					b.box(ice, .43, .95, .41, .245, .35, .01)
+					for j := range 4 {
+						b.box(teal, .42, .85+float32(j)*.06, .4, .17, .018, .006)
 					}
 				default:
 					b.trim(navy, .44, .838, .48, .20, .22, .19)
@@ -293,8 +311,8 @@ func (b *fittings) stations(r roomLayout) []stationPanel {
 			b.trim(0xe1b878, x, .24, 1.096, .36, .12, .012)
 		}
 	case "meeting":
-		if r.level == 2 || r.level == 4 {
-			panel(map[int]string{2: "build", 4: "launch"}[r.level], 0, 1.51, -2.04, 3.34, 1.8)
+		if r.level != 3 {
+			panel(map[int]string{1: "milestones", 2: "build", 4: "launch"}[r.level], 0, 1.51, -2.04, 3.34, 1.8)
 			b.cylinder(navy, 0, .36, -.6, .7, .7)
 			b.trim(timber, 0, .74, -.6, 1.82, .11, 1.27)
 			for _, side := range []float32{-1, 1} {
@@ -334,7 +352,15 @@ func (b *fittings) stations(r roomLayout) []stationPanel {
 		}
 	case "lounge":
 		b.trim(navy, 0, .39, -2.145, 2.34, .77, .48)
-		panel("play", 0, 1.58, -1.986, 2.48, 1.41)
+		if r.level == 3 {
+			panel("lineup", 0, 1.63, -1.986, 4.12, 2.12)
+		} else if r.level == 2 {
+			for _, x := range []float32{-1, 1} {
+				panel("play", x, 1.53, -1.986, 1.87, 1.14)
+			}
+		} else {
+			panel("play", 0, 1.58, -1.986, 2.48, 1.41)
+		}
 		for _, s := range []float32{-1, 1} {
 			speaker(s*.97, .43, -1.84)
 		}
@@ -406,7 +432,14 @@ func (b *fittings) stations(r roomLayout) []stationPanel {
 		}
 	case "data", "support", "security":
 		table(2.62, 1.23)
-		if r.ID == "data" {
+		if r.ID == "data" && (r.level == 1 || r.level == 4) {
+			for i, kind := range []string{"data", "review"} {
+				x := float32(i)*1.22 - .61
+				b.trim(graphite, x, 1, -.4, .08, .5, .09)
+				panel(kind, x, 1.3, -.32, 1.1, .69)
+				b.trim(ice, x, .78, .05, .79, .03, .22)
+			}
+		} else if r.ID == "data" {
 			for _, s := range []float32{-1, 1} {
 				x := s * 3.31
 				b.box(navy, x, 1, -.3, .84, 2, .94)
@@ -420,6 +453,29 @@ func (b *fittings) stations(r roomLayout) []stationPanel {
 				}
 			}
 			panel("data", 0, 1.38, -.184, 1.89, 1.06)
+		} else if r.ID == "security" && r.level == 3 {
+			speaker(-.96, 1.1, -.32)
+			speaker(.96, 1.1, -.32)
+			panel("audio", 0, 1.21, -.32, 1.22, .7)
+			for k := range 12 {
+				b.box(ice, float32(k)*.09-.51, .8, .08, .076, .04, .25)
+			}
+		} else if r.ID == "support" && r.level < 4 || r.ID == "security" && r.level != 2 {
+			kind := "review"
+			if r.level == 3 {
+				kind = "design"
+			} else if r.level == 2 {
+				kind = "engineering"
+			} else if r.level == 4 {
+				kind = "launch"
+			}
+			b.trim(graphite, 0, 1, -.42, .12, .5, .08)
+			panel(kind, 0, 1.35, -.33, 1.82, 1)
+			for i := range 2 {
+				x := float32(i)*1.22 - .61
+				b.trim(navy, x, .777, .05, .76, .044, .34)
+				b.box(ice, x, .802, .05, .7, .01, .29)
+			}
 		} else if r.ID == "support" {
 			for i := range 6 {
 				x := float32(i)*.41 - 1.025
