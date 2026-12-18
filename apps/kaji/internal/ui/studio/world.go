@@ -16,6 +16,8 @@ import (
 	"github.com/nsgo-dev/game/pkg/scenemodel"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/gpu"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 )
 
@@ -1092,9 +1094,36 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	}}
 	if id == "studio" {
 		root.Children = append(root.Children, core.Show{When: func() bool { return floor().MapTitle != "" && !floor().Menu }, Then: func(cx *core.Scope) core.Node {
-			return motion.Button{TestID: "studio-map", LabelFunc: func() string { return floor().MapTitle }, OnPress: func(core.PressEvent) { talk(ToggleAtlas) }, Style: core.Style{Position: core.Absolute, Right: core.Pt(16), CornerRadius: 16, Background: core.RGBA(0x0b1a31, .96)}, StyleFunc: func() core.Style { return core.Style{Top: core.Pt(max(15, cx.Env().TitleBar().Top+4) + 44)} }, Children: []core.Node{
-				core.Canvas{Style: core.Style{Width: core.Pt(214), Height: core.Pt(140), PointerEvents: core.PointerEventsNone}, Draw: func(d *core.Drawing, size core.Size) { _ = frame.Get(); w.drawMinimap(d, floor()) }},
-			}}
+			gold := func() core.Color { return core.RGB(0xffda88) }
+			hoveredRoom := core.NewSignal(cx, "")
+			title := func() string {
+				if room := hoveredRoom.Get(); room != "" {
+					if c, ok := floor().crewFor(room); ok {
+						return c.Title
+					}
+				}
+				return floor().MapTitle
+			}
+			return core.Dynamic(func(cx *core.Scope) core.Node {
+				l := floor().storey()
+				nodes := []core.Node{
+					core.Canvas{Style: core.Style{Width: core.Pt(MinimapWidth), Height: core.Pt(MinimapHeight), PointerEvents: core.PointerEventsNone}, Draw: func(d *core.Drawing, size core.Size) { _ = frame.Get(); w.drawMinimap(d, floor()) }},
+					core.View{OnPress: func(core.PressEvent) { talk(ToggleAtlas) }, Style: core.Style{Position: core.Absolute, Top: core.Pt(35), Bottom: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0)}},
+					motion.Button{TestID: "studio-map", LabelFunc: func() string { return floor().MapTitle }, OnPress: func(core.PressEvent) { talk(ToggleAtlas) }, Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Height: core.Pt(35), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(0, 14)}, Children: []core.Node{ui.Icon(lucide.Map, 16, gold), ui.Textf(title, 14, ui.Semibold, gold), core.View{Style: core.Style{FlexGrow: 1}}, ui.Text("M", 12, ui.Semibold, gold), ui.Icon(lucide.ChevronRight, 14, gold)}},
+				}
+				for _, r := range l.Rooms {
+					x, y := mapPoint(l, r.Center[0], r.Center[1])
+					nodes = append(nodes, core.View{Role: core.RoleButton, TestID: "studio-pin-" + r.ID,
+						OnMouseEnter: func(core.MouseEvent) { hoveredRoom.Set(r.ID) },
+						OnMouseLeave: func(core.MouseEvent) {
+							if hoveredRoom.Get() == r.ID {
+								hoveredRoom.Set("")
+							}
+						},
+						LabelFunc: func() string { c, _ := floor().crewFor(r.ID); return c.Title }, OnPress: func(core.PressEvent) { w.walkInto(r.ID) }, Style: core.Style{Position: core.Absolute, Left: core.Pt(core.Points(x - 16)), Top: core.Pt(core.Points(y - 13)), Width: core.Pt(32), Height: core.Pt(26), CornerRadius: 7, Hover: &core.Style{Background: core.RGBA(0xffffff, .18)}}})
+				}
+				return core.View{Style: core.Style{Position: core.Absolute, Right: core.Pt(16), CornerRadius: 16, Background: core.RGBA(0x0b1a31, .96)}, StyleFunc: func() core.Style { return core.Style{Top: core.Pt(max(15, cx.Env().TitleBar().Top+4) + 44)} }, Children: nodes}
+			})
 		}})
 	}
 	root.Children = append(root.Children, controls...)

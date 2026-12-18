@@ -2695,6 +2695,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		}
 		visits.Set([2]visit{{level, index, time.Now().Format("15:04")}, previous[0]})
 	})
+	showKeys := core.NewSignal(cx, false)
 	summary := core.NewMemo(cx, total).Get
 	surface := core.RGBA(0x0b1a31, .94)
 	muted := func() core.Color { return core.RGB(0xb5c9e1) }
@@ -2735,7 +2736,19 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 				}
 				nodes := []core.Node{ui.Icon(icon, 18, tint)}
 				if !iconOnly {
-					nodes = append(nodes, ui.Textf(label, 14, ui.Semibold, ink))
+					key := ""
+					display := label
+					switch id {
+					case "studio-camera":
+						key = "V"
+						display = func() string { return strings.TrimSuffix(label(), " · V") }
+					case "studio-interact":
+						key = "F"
+					}
+					nodes = append(nodes, ui.Textf(display, 14, ui.Semibold, ink))
+					if key != "" && !smallWindow {
+						nodes = append(nodes, core.View{Style: core.Style{Padding: core.Symmetric(3, 6), CornerRadius: 5, Background: core.RGB(0x314761)}, Children: []core.Node{ui.Text(key, 11, ui.Semibold, white)}})
+					}
 				}
 				return motion.Button{TestID: id, LabelFunc: label, OnPress: func(core.PressEvent) { press() }, Style: style, Children: nodes}
 			}
@@ -2788,17 +2801,39 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 							list = pending()
 						}
 						var lines []core.Node
-						for _, it := range list[:min(2, len(list))] {
-							prefix := studioPhase(cx, it)
+						limit := 2
+						if !history && win.Height < 720 {
+							limit = 1
+						}
+						for _, it := range list[:min(limit, len(list))] {
+							row := motion.Button{LabelFunc: func() string { return it.Title }, OnPress: func(core.PressEvent) { show(it); openPanel(department) }, Style: core.Style{Gap: 5, Padding: core.Symmetric(6, 2)}}
+							phase := studioPhase(cx, it)
 							if history {
-								prefix = it.UpdatedAt.Local().Format("15:04")
-							}
-							lines = append(lines, motion.Button{LabelFunc: func() string { return it.Title }, OnPress: func(core.PressEvent) { show(it); openPanel(department) }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, Padding: core.Symmetric(6, 2)}, Children: []core.Node{ui.Text(prefix, 12, ui.Medium, teal), oneLine(func() string {
-								if history {
-									return it.Title + " · " + studioPhase(cx, it)
+								row.Style.Direction = core.Row
+								row.Style.AlignItems = core.AlignCenter
+								row.Children = []core.Node{ui.Text(it.UpdatedAt.Local().Format("15:04"), 12, ui.Medium, teal), oneLine(func() string { return it.Title }), ui.Text(phase, 12, ui.Medium, muted)}
+							} else {
+								detail := phase
+								if lead := it.Studio.Lead; lead != "" {
+									detail += " · " + lead
 								}
-								return it.Title
-							})}})
+								status := oneLine(func() string { return detail })
+								meta := []core.Node{status}
+								if count := len(it.Studio.Tasks); count > 0 {
+									done := 0
+									for _, task := range it.Studio.Tasks {
+										if task.Status == "integrated" {
+											done++
+										}
+									}
+									meta = append(meta, ui.Text(fmt.Sprintf("%d / %d", done, count), 12, ui.Semibold, teal))
+								}
+								row.Children = []core.Node{
+									core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: []core.Node{oneLine(func() string { return it.Title }), ui.Icon(lucide.ChevronRight, 14, muted)}},
+									core.View{Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignCenter}, Children: meta},
+								}
+							}
+							lines = append(lines, row)
 						}
 						if len(lines) == 0 {
 							if history {
@@ -2813,22 +2848,22 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 									}})
 								}
 							} else {
-								lines = append(lines, ui.Textf(func() string { return locales.StudioClear(cx) }, 13, ui.Regular, muted))
+								lines = append(lines, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7}, Children: []core.Node{ui.Icon(lucide.Check, 15, teal), ui.Textf(func() string { return locales.StudioClear(cx) }, 13, ui.Regular, muted)}})
 							}
 						}
 						return core.View{Style: core.Style{Gap: 3}, Children: lines}
 					})
 				}
 				layers = append(layers,
-					core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(max(top+199, win.Height*.36)), Right: core.Pt(16), Width: core.Pt(214), Padding: core.All(12), Background: surface, CornerRadius: 16, Gap: 10}, Children: []core.Node{
-						action("studio-task-list", lucide.ListChecks, func() string { return locales.WorkspaceTasks(cx) }, func() { filter.Set(0); openPanel(inbox) }, false, false),
+					core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(max(top+235, win.Height*.36)), Right: core.Pt(16), Width: core.Pt(studio.MinimapWidth), Padding: core.All(12), Background: surface, CornerRadius: 16, Gap: 10}, Children: []core.Node{
+						motion.Button{TestID: "studio-task-list", LabelFunc: func() string { return locales.WorkspaceTasks(cx) }, OnPress: func(core.PressEvent) { filter.Set(0); openPanel(inbox) }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(26)}, Children: []core.Node{ui.Icon(lucide.ListChecks, 18, gold), ui.Textf(func() string { return locales.WorkspaceTasks(cx) }, 14, ui.Semibold, white), core.View{Style: core.Style{FlexGrow: 1}}, ui.Icon(lucide.ChevronRight, 15, muted)}},
 						core.View{Style: core.Style{Direction: core.Row, Background: core.RGB(0x192e4b), CornerRadius: 10}, Children: []core.Node{
 							stat("studio-hud-running", locales.StudioRunning, func(s officeSummary) int { return s.running }, teal, 4),
 							stat("studio-alerts", locales.StudioApprovals, func(s officeSummary) int { return s.decisions }, gold, 3),
 							stat("studio-hud-issues", locales.StudioIssues, func(s officeSummary) int { return s.blocked }, func() core.Color { return core.RGB(0xffa494) }, 2),
 						}}, entries(false),
 					}},
-					core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(16), Bottom: core.Pt(104), Width: core.Pt(260), Padding: core.All(14), Gap: 8, CornerRadius: 16, Background: surface}, Children: []core.Node{
+					core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(16), Bottom: core.Pt(84), Width: core.Pt(278), Padding: core.All(14), Gap: 8, CornerRadius: 16, Background: surface}, Children: []core.Node{
 						core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9}, Children: []core.Node{ui.Icon(lucide.Activity, 17, teal), ui.Textf(func() string { return locales.StudioActivity(cx) }, 14, ui.Semibold, white)}},
 						entries(true),
 					}})
@@ -2842,13 +2877,14 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 				}
 				interact := func() string { return currentRoom().title(cx) }
 				layers = append(layers, core.View{Style: core.Style{Position: core.Absolute, Bottom: core.Pt(16), Left: core.Pt(0), Right: core.Pt(0), AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
+					core.Show{When: func() bool { return showKeys.Get() }, Then: func(cx *core.Scope) core.Node {
+						return core.View{TestID: "studio-key-guide", Style: core.Style{Background: glass, Padding: core.Symmetric(5, 12), CornerRadius: 12}, Children: []core.Node{ui.Textf(func() string { return locales.StudioHint(cx) }, 12, ui.Medium, white)}}
+					}},
 					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.All(7), Background: surface, CornerRadius: 17, Gap: 4}, Children: []core.Node{
 						team, live, action("studio-hud-assign", lucide.Plus, func() string { return locales.StudioNewTask(cx) }, assignTask, true, false),
 						action("studio-interact", lucide.MessageCircle, interact, func() { openPanel(department) }, false, false),
-						action("studio-camera", lucide.Eye, camera, toggleCamera, false, false),
-					}},
-					core.Show{When: func() bool { return !slim }, Then: func(cx *core.Scope) core.Node {
-						return core.View{Style: core.Style{Background: glass, Padding: core.Symmetric(5, 12), CornerRadius: 12}, Children: []core.Node{ui.Textf(func() string { return locales.StudioHint(cx) }, 12, ui.Medium, white)}}
+						action("studio-camera", lucide.Eye, camera, toggleCamera, false, smallWindow),
+						action("studio-hud-keys", lucide.Keyboard, func() string { return locales.StudioHint(cx) }, func() { showKeys.Set(!showKeys.Get()) }, false, true),
 					}},
 				}})
 			}

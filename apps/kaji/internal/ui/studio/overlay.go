@@ -771,43 +771,51 @@ func (w *world) chartPortrait(d *core.Drawing, id string, x, y, r float32) {
 	d.DrawImageIn(motion.Artwork(id), -r, -r, 2*r, 2*r).Restore()
 }
 
-// Project the same room footprints and player position used by the active floor.
+const MinimapWidth = 252
+const MinimapHeight = 176
+
+func mapPoint(l *officeLayout, x, z float32) (float32, float32) {
+	b := l.Bounds
+	return 22 + (x-b.Min[0])*(MinimapWidth-44)/(b.Max[0]-b.Min[0]), 48 + (z-b.Min[1])*(MinimapHeight-68)/(b.Max[1]-b.Min[1])
+}
+
+// Map buttons and the player marker share the same floor projection.
 func (w *world) drawMinimap(d *core.Drawing, f Floor) {
 	l := f.storey()
-	bounds := l.Bounds
-	sx, sz := float32(184)/(bounds.Max[0]-bounds.Min[0]), float32(88)/(bounds.Max[1]-bounds.Min[1])
-	project := func(x, z float32) (float32, float32) { return 15 + (x-bounds.Min[0])*sx, 38 + (z-bounds.Min[1])*sz }
 	box := func(x, y, width, height, r float32, c core.Color) {
 		d.SetFillColor(c).BeginPath().RoundRect(x, y, width, height, r).Fill()
 	}
-	d.SetFillColor(core.RGB(0xffdc89)).FillText(f.MapTitle, 14, 23, core.Font{Size: 13, Weight: core.FontWeightBold})
-	d.SetFillColor(core.RGB(0xa8cbea)).FillText("M", 187, 23, core.Font{Size: 12})
-	box(10, 33, 194, 98, 9, core.RGB(0x1b324b))
+	box(8, 35, MinimapWidth-16, MinimapHeight-43, 10, core.RGB(0x192f49))
 	d.SetStrokeColor(core.RGB(0x385574)).SetLineWidth(2).BeginPath()
 	for _, edge := range l.Graph.Edges {
 		a, b := l.Graph.Nodes[edge[0]], l.Graph.Nodes[edge[1]]
-		x1, y1 := project(a[0], a[1])
-		x2, y2 := project(b[0], b[1])
+		x1, y1 := mapPoint(l, a[0], a[1])
+		x2, y2 := mapPoint(l, b[0], b[1])
 		d.MoveTo(x1, y1).LineTo(x2, y2)
 	}
 	d.Stroke()
-	cx, cy := project(l.Core.Min[0], l.Core.Min[1])
-	box(cx, cy, 9, 5, 2, core.RGB(0x8fa6c6))
-
+	cx, cy := mapPoint(l, l.Core.Min[0], l.Core.Min[1])
+	box(cx, cy, 12, 7, 2, core.RGB(0x8fa6c6))
 	for _, r := range l.Rooms {
-		x, y := project(r.Center[0], r.Center[1])
-		a, b := r.Half[0]*sx, r.Half[1]*sz
-		tint := core.RGB(0x476985)
+		x, y := mapPoint(l, r.Center[0], r.Center[1])
+		bg, fg := core.RGB(0x34526e), core.RGB(0xe0edff)
 		if r.ID == f.Room {
-			tint = core.RGB(0xeeb963)
+			bg, fg = core.RGB(0xffda88), core.RGB(0x142843)
 		}
-		box(x-a, y-b, a*2, b*2, 3, tint)
+		box(x-14, y-11, 28, 22, 6, bg)
+		if icon := StationIcon(r.ID, f.Upper); icon != nil {
+			d.SetFillColor(fg).DrawSVGIn(icon(), x-7, y-7, 14, 14)
+		}
 		if c, ok := f.crewFor(r.ID); ok && c.Headcount() > 0 {
-			box(x-2, y-2, 4, 4, 2, core.RGB(0xb2ffec))
+			dot := core.RGB(0x69ead1)
+			if c.NeedsYou {
+				dot = core.RGB(0xff826a)
+			}
+			box(x+9, y-12, 6, 6, 3, dot)
 		}
 	}
-	x, y := project(w.player.X, w.player.Z)
-	x, y = max(15, min(199, x)), max(38, min(126, y))
+	x, y := mapPoint(l, w.player.X, w.player.Z)
+	x, y = max(18, min(MinimapWidth-18, x)), max(44, min(MinimapHeight-18, y))
 	box(x-9, y-9, 18, 18, 9, core.RGBA(0x55ffeb, .32))
 	dx, dz := sin(w.yaw), cos(w.yaw)
 	d.SetFillColor(core.RGB(0xffffff)).BeginPath().MoveTo(x+11*dx, y+11*dz).LineTo(x-4*dz, y+4*dx).LineTo(x+4*dz, y-4*dx).Fill()

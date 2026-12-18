@@ -1819,7 +1819,7 @@ studioLookStyle:
 studioJoin:
   message: "入社日"
 studioActivity:
-  message: "担当業務"
+  message: "アクティビティ"
 studioFreeSeat:
   message: "空席に配置"
 studioNoSeats:

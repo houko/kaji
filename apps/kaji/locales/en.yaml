@@ -1832,7 +1832,7 @@ studioLookStyle:
 studioJoin:
   message: "Hired"
 studioActivity:
-  message: "Assignments"
+  message: "Activity"
 studioFreeSeat:
   message: "Next open seat"
 studioNoSeats:

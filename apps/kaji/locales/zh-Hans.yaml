@@ -1819,7 +1819,7 @@ studioLookStyle:
 studioJoin:
   message: "入职日期"
 studioActivity:
-  message: "工作记录"
+  message: "办公动态"
 studioFreeSeat:
   message: "自动分配工位"
 studioNoSeats:
