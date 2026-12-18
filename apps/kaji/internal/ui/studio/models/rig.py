@@ -1,6 +1,6 @@
 """Rig a generated character mesh for the studio: Blender 5.2 -b -P rig.py -- <name> <src.glb> <out.glb> [staff].
 
-The source is one textured mesh without a skeleton. The output is the same mesh decimated to FACES triangles, scaled to the cast's height and skinned to joint nodes with the names, hierarchy and rest translations cast.py gives its rigid characters, so pose.go poses it unchanged: every joint node has an identity rest rotation and sits at the pivot of the matching cast.py part.
+The current chibi cast uses chibi.py with the helpers below. For the original cast the source is one textured mesh without a skeleton. The output is the same mesh decimated to FACES triangles, scaled to the cast's height and skinned to joint nodes with the names, hierarchy and rest translations cast.py gives its rigid characters, so pose.go poses it unchanged: every joint node has an identity rest rotation and sits at the pivot of the matching cast.py part.
 
 This file holds the shared machinery: import and weld, fit, bone heat, decimation, weight filling, loose-part copying, smoothing and normalisation, the forearm turn, the settle warp, the material split, export, the GLB rewrite and validation. Everything character-specific lives in a config module, rig/<name>.py next to this file, loaded by the name on the command line. A config defines:
 
@@ -85,8 +85,8 @@ def import_mesh(src):
     return ob
 
 
-def decimate(ob):
-    """Collapse the mesh to FACES triangles after bone heat, which finds no solution on the collapsed surface, and before weights(), so the layer rules and the smoothing work on the topology that ships; the collapse carries the heat weights along. The studio skins every visible character on the CPU each frame, base mesh first (game scenemodel renderer_skin.go), so the vertex count is the cost; LODs would add to it, not replace it. The generator's normals go with the old topology: the decimated mesh is shaded smooth."""
+def decimate(ob, faces=FACES):
+    """Collapse the mesh to faces triangles after bone heat, which finds no solution on the collapsed surface, and before weights(), so the layer rules and the smoothing work on the topology that ships; the collapse carries the heat weights along. The studio skins every visible character on the CPU each frame, base mesh first (game scenemodel renderer_skin.go), so the vertex count is the cost; LODs would add to it, not replace it. The generator's normals go with the old topology: the decimated mesh is shaded smooth."""
     bpy.ops.object.select_all(action="DESELECT")
     ob.select_set(True)
     bpy.context.view_layer.objects.active = ob
@@ -94,7 +94,7 @@ def decimate(ob):
     before = len(ob.data.polygons)
     mod = ob.modifiers.new("decimate", "DECIMATE")
     mod.decimate_type = "COLLAPSE"
-    mod.ratio = FACES / before
+    mod.ratio = faces / before
     mod.use_collapse_triangulate = True
     bpy.ops.object.modifier_move_to_index(modifier=mod.name, index=0)
     bpy.ops.object.modifier_apply(modifier=mod.name)
@@ -552,4 +552,5 @@ def main():
     normalize_joints(dst, cfg)
 
 
-main()
+if __name__ == "__main__":
+    main()

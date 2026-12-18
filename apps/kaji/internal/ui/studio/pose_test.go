@@ -408,6 +408,12 @@ func TestPoseOfficeTiers(t *testing.T) {
 		if scene.Objects[castModels[m]].Visible != want {
 			t.Fatalf("%s visible during the dialogue with seat 2", m)
 		}
+		if want {
+			root := scene.Objects[castModels[m]]
+			if y := worldPoint(root, vec{}).Y; y < 0 || y > .03 {
+				t.Fatalf("speaker must stand clear of the desk, root Y = %.3f", y)
+			}
+		}
 		for n := range staffPerModel {
 			if scene.Objects[staffID(m, n)].Visible {
 				t.Fatal("staff stay visible during a dialogue")
