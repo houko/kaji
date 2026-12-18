@@ -97,6 +97,8 @@ var publishingFloor = loadStorey("publishing", true)
 
 func building(level int, upper bool) *officeLayout {
 	switch level {
+	case 1:
+		return &research
 	case 2:
 		return &engineeringFloor
 	case 3:
@@ -141,15 +143,15 @@ func nearestLift(x float32) int {
 	return 0
 }
 
-// layoutRoom is the office room with this id.
-// Project wings reuse the production floor's walkable desk islands and their authored chair counts.
-func WingCapacity(id string) int {
-	if r, ok := research.room(id); ok && r.Kind == "desk" {
+// DeskCapacity excludes reception, lounge and meeting seats.
+func DeskCapacity(level int, id string) int {
+	if r, ok := building(level, level > 0).room(id); ok && r.Kind == "desk" {
 		return min(r.Stations, len(r.Seats))
 	}
 	return 0
 }
 
+// layoutRoom is the office room with this id.
 func layoutRoom(id string) (*roomLayout, bool) { return layout.room(id) }
 func (layout *officeLayout) room(id string) (*roomLayout, bool) {
 	for i := range layout.Rooms {
@@ -188,3 +190,15 @@ func (r *roomLayout) worldRect(b rect) rect {
 
 // node is a corridor graph node on the floor.
 func (c corridors) node(i int) vec { return vec{X: c.Nodes[i][0], Z: c.Nodes[i][1]} }
+
+// OfficeFootprints returns room bounds in floor-relative coordinates for the operations display.
+func OfficeFootprints(level int) [][4]float32 {
+	l := building(level, level > 0)
+	b := l.Bounds
+	width, depth := b.Max[0]-b.Min[0], b.Max[1]-b.Min[1]
+	out := make([][4]float32, 0, len(l.Rooms))
+	for _, r := range l.Rooms {
+		out = append(out, [4]float32{(r.Center[0] - r.Half[0] - b.Min[0]) / width, (r.Center[1] - r.Half[1] - b.Min[1]) / depth, (r.Center[0] + r.Half[0] - b.Min[0]) / width, (r.Center[1] + r.Half[1] - b.Min[1]) / depth})
+	}
+	return out
+}

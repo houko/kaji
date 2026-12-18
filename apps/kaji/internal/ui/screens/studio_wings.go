@@ -44,7 +44,7 @@ func swarmWings(m *protocol.StudioMission) []swarmWing {
 				wings = append(wings, swarmWing{})
 				for _, id := range []string{"engineering", "launch", "ops", "marketing", "design", "product", "data", "support", "security"} {
 					index := slices.IndexFunc(rooms, func(r studioRoom) bool { return r.id == id })
-					if index >= 0 && studio.WingCapacity(id) > 0 {
+					if index >= 0 && studio.DeskCapacity(m.Level, id) > 0 {
 						free = append(free, index)
 					}
 				}
@@ -54,7 +54,7 @@ func swarmWings(m *protocol.StudioMission) []swarmWing {
 			}
 			best, size := 0, 0
 			for j, room := range free {
-				capacity := studio.WingCapacity(rooms[room].id)
+				capacity := studio.DeskCapacity(m.Level, rooms[room].id)
 				if size == 0 || (size < len(left) && capacity > size) || (size >= len(left) && capacity >= len(left) && capacity < size) {
 					best, size = j, capacity
 				}

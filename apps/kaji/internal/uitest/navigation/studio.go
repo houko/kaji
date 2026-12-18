@@ -102,6 +102,57 @@ func StudioTeam(t *testing.T) {
 }
 
 // StudioFloors exercises the two product slots against a real local demo host.
+func StudioCycle(t *testing.T) {
+	opts := []nsgotest.Option{fixture.FocusingViews()}
+	if fixture.Headless() {
+		opts = append(opts, nsgotest.NoGPU())
+	}
+	app, d := fixture.StartTestApp(t, 1280, 800, opts...)
+	host := fixture.DialTestDaemon(t, d)
+	app.WaitFor("id:nav-studio", 6*time.Second)
+	app.Press("id:nav-studio")
+	app.WaitFor("id:studio-map", 6*time.Second)
+	// Native waits do not tick the game clock. Advance the opening fade before interacting with the floor.
+	if !fixture.Headless() {
+		for range 12 {
+			if !app.Exists("id:studio-loading") {
+				break
+			}
+			app.Advance(time.Second / 3)
+		}
+	}
+	app.WaitForGone("id:studio-loading", 5*time.Second)
+
+	app.Press("id:studio-map")
+	app.Press("id:studio-room-product")
+	app.WaitFor("id:studio-brief", 4*time.Second)
+	app.Type("id:studio-brief", "Plan the game launch calendar")
+	app.WaitUntil(8*time.Second, func() bool { return app.Enabled("id:studio-assign") })
+	app.Press("id:studio-cycle")
+	app.Press("id:studio-recruit-heads")
+	app.Press("id:studio-cycle-confirm")
+	app.WaitFor("id:studio-accept", 20*time.Second)
+	app.Press("id:studio-accept")
+	app.WaitUntil(20*time.Second, func() bool {
+		list, err := host.ListBotItems(t.Context(), protocol.BotItemListRequest{IncludeClosed: true})
+		if err != nil || len(list) != 10 {
+			return false
+		}
+		for _, it := range list {
+			if it.Studio != nil && it.Studio.Stage == 1 && it.Studio.Level == 1 && it.Studio.Phase == "review" {
+				return true
+			}
+		}
+		return false
+	})
+	app.Press("id:studio-close")
+	app.Press("id:studio-live")
+	app.Press("id:studio-wall-5")
+	app.WaitFor("id:studio-wall-next", 4*time.Second)
+	app.Press("id:studio-wall-next")
+	app.Press("id:studio-wall-prev")
+}
+
 func StudioFloors(t *testing.T) {
 	opts := []nsgotest.Option{fixture.FocusingViews()}
 	if fixture.Headless() {
@@ -124,11 +175,47 @@ func StudioFloors(t *testing.T) {
 	app.WaitForGone("id:studio-loading", 5*time.Second)
 	app.Press("id:studio-live")
 	app.WaitFor("id:studio-live-data", 4*time.Second)
+	if app.Exists("id:campus-leave-studio") {
+		t.Fatal("campus navigation overlaps the live board")
+	}
+	for _, id := range []string{"studio-wall-1", "studio-wall-2", "studio-wall-3", "studio-wall-0"} {
+		app.Press("id:" + id)
+	}
+	app.Press("id:studio-wall-assign")
+	app.WaitFor("id:studio-brief", 4*time.Second)
+	app.Press("id:studio-close")
+	app.Press("id:studio-live")
 	app.Press("id:studio-live-close")
 	app.WaitForGone("id:studio-live-board", 4*time.Second)
+	app.Press("id:studio-collapse")
+	app.WaitFor("id:studio-hud-expand", 4*time.Second)
+	app.Press("id:studio-hud-expand")
+	app.Press("id:studio-hud-keys")
+	app.WaitFor("id:studio-key-guide", 3*time.Second)
+	app.Press("id:studio-hud-keys")
+	app.WaitForGone("id:studio-key-guide", 3*time.Second)
+	app.Press("id:studio-pin-design")
+	app.WaitFor("id:studio-kiln", 4*time.Second)
+	app.Press("id:studio-close")
+	app.Press("id:studio-alerts")
+	app.WaitFor("id:studio-dialog", 4*time.Second)
+	app.Press("id:studio-close")
+	app.Press("id:studio-map")
+	app.Press("id:studio-room-design")
+	app.WaitFor("id:studio-brief", 4*time.Second)
+	app.Press("id:studio-close")
+	app.Press("id:studio-hud-assign")
+	app.WaitFor("id:studio-kiln", 4*time.Second)
+	app.WaitFor("id:studio-brief", 4*time.Second)
+	app.Press("id:studio-close")
 	roundTrip := func() {
 		t.Helper()
-		for _, floor := range []string{"1F", "2F"} {
+		floor := "1F"
+		for _, target := range []string{"2F · Product planning", "3F · Engineering", "4F · Art production", "5F · QA & publishing", "1F · Headquarters"} {
+			ride := "id:studio-ride"
+			if target[0] > '2' {
+				ride += "-" + target[:1]
+			}
 			app.Press("id:studio-map")
 			app.Press("id:studio-room-lobby")
 			app.Press("id:studio-call-lift")
@@ -137,23 +224,20 @@ func StudioFloors(t *testing.T) {
 			if !fixture.Headless() {
 				for range 12 {
 					app.Advance(time.Second)
-					if app.Enabled("id:studio-ride") {
+					if app.Enabled(ride) {
 						break
 					}
 				}
 			}
-			app.WaitUntil(12*time.Second, func() bool { return app.Enabled("id:studio-ride") })
-			app.Press("id:studio-ride")
+			app.WaitUntil(12*time.Second, func() bool { return app.Enabled(ride) })
+			app.Press(ride)
 			if !fixture.Headless() {
 				app.Advance(3 * time.Second)
 			}
 			app.WaitForGone("id:studio-lift-picker", 9*time.Second)
 
-			if floor == "1F" {
-				app.WaitFor("id:studio-surface >> text:/2F · Production/", 4*time.Second)
-			} else {
-				app.WaitForGone("id:studio-surface >> text:/2F · Production/", 4*time.Second)
-			}
+			app.WaitFor("id:studio-company >> text:/^"+target+"$/", 4*time.Second)
+			floor = target[:2]
 		}
 	}
 	app.Press("id:studio-company")
@@ -183,7 +267,7 @@ func StudioFloors(t *testing.T) {
 		app.WaitForGone("id:studio-dialog", 3*time.Second)
 	}
 	swap()
-	app.WaitFor("id:studio-surface >> text:/2F · Production/", 4*time.Second)
+	app.WaitFor("id:studio-company >> text:/^2F · Product planning$/", 4*time.Second)
 	commission("design", "Sketch the notebook")
 	swap()
 	app.Press("id:studio-interact")
@@ -420,12 +504,12 @@ func StudioGame(t *testing.T) {
 	app.Screenshot("studio/lobby")
 	// The unobscured canvas must still receive the first click while browsing the sidebar.
 	exposed := app.Find("id:studio-floor").WindowFrame().Size
-	app.PressAt("id:studio-floor", core.Point{X: exposed.Width * .09, Y: exposed.Height * .17})
+	app.PressAt("id:studio-floor", core.Point{X: exposed.Width * .32, Y: exposed.Height * .17})
 	app.WaitForGone("id:studio-dialog", 3*time.Second)
 	app.Press("id:studio-interact")
 	app.WaitFor("id:studio-lobby", 3*time.Second)
 	app.Press("id:studio-go-data")
-	app.WaitFor("id:studio-surface >> text:/define the metrics/", 4*time.Second)
+	app.WaitFor("id:studio-surface >> text:/Reconcile project costs/", 4*time.Second)
 	app.Press("id:studio-close")
 	floor := app.Find("id:studio-floor").WindowFrame()
 	if floor.Size.Width < 430 || floor.Size.Height < 200 {
@@ -443,8 +527,8 @@ func StudioGame(t *testing.T) {
 	app.Advance(700 * time.Millisecond)
 	app.Screenshot("studio/hall")
 	app.Advance(4800 * time.Millisecond)
-	// Click the engineering lead at the back-left desk of the bench. The office camera looks down from 18 m, so the lead's screen offset from the centre scales with the view's height.
-	app.PressAt("id:studio-floor", core.Point{X: floor.Size.Width/2 - floor.Size.Height*.183, Y: floor.Size.Height * .405})
+	// Click the engineering lead at the back-left desk of the bench. Target the torso in the default follow camera.
+	app.PressAt("id:studio-floor", core.Point{X: floor.Size.Width/2 - floor.Size.Height*.208, Y: floor.Size.Height * .515})
 	app.Advance(1500 * time.Millisecond)
 	app.Screenshot("studio/approach")
 	app.WaitFor("id:studio-surface >> text:/Build a playable demo/", 4*time.Second)
@@ -901,7 +985,15 @@ func Campus(t *testing.T) {
 	app.Press("id:sky-compass")
 	app.Press("id:travel-product")
 	app.WaitFor("id:studio-floor", 5*time.Second)
-	app.Press("id:campus-leave-studio")
+	if app.Exists("id:campus-leave-studio") {
+		t.Fatal("campus shortcut visible in office")
+	}
+	app.Press("id:studio-map")
+	app.WaitFor("id:studio-room-design", 5*time.Second)
+	app.Press("id:studio-close")
+	app.Key("mod+,")
+	app.WaitFor("id:screen-settings", 5*time.Second)
+	app.Press("id:campus-explore")
 	app.WaitFor("id:campus-map", 6*time.Second)
 	app.Press("id:sky-compass")
 	app.WaitFor("id:campus >> text:Skyport explorer", 5*time.Second)

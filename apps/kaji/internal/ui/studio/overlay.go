@@ -2,6 +2,7 @@ package studio
 
 import (
 	"fmt"
+	"github.com/yldm/kaji/packages/protocol"
 	"math"
 	"sort"
 
@@ -172,29 +173,28 @@ var roomIcons = map[string]func() *core.SVG{
 	"ops": lucide.Server, "security": lucide.ShieldCheck, "meeting": lucide.Presentation, "lounge": lucide.Coffee,
 }
 
+var stationIcons = map[string][protocol.StudioFloors]func() *core.SVG{
+	"lobby":       {lucide.ConciergeBell, lucide.Workflow, lucide.Workflow, lucide.Image, lucide.Rocket},
+	"product":     {lucide.Gamepad2, lucide.NotebookPen, lucide.Cpu, lucide.Film, lucide.ShieldCheck},
+	"design":      {lucide.Palette, lucide.PencilRuler, lucide.Palette, lucide.Palette, lucide.Image},
+	"engineering": {lucide.Monitor, lucide.Cpu, lucide.CodeXml, lucide.Box, lucide.CodeXml},
+	"launch":      {lucide.Rocket, lucide.Rocket, lucide.Server, lucide.Rocket, lucide.Rocket},
+	"data":        {lucide.ChartColumn, lucide.ScanSearch, lucide.Gauge, lucide.Gauge, lucide.ChartLine},
+	"marketing":   {lucide.Megaphone, lucide.BookOpen, lucide.Hammer, lucide.Workflow, lucide.Megaphone},
+	"support":     {lucide.UserCheck, lucide.User, lucide.Smartphone, lucide.Pencil, lucide.Headset},
+	"ops":         {lucide.Boxes, lucide.CalendarClock, lucide.Boxes, lucide.Boxes, lucide.Server},
+	"security":    {lucide.ShieldCheck, lucide.ShieldCheck, lucide.Network, lucide.Headset, lucide.Shield},
+	"meeting":     {lucide.Presentation, lucide.Presentation, lucide.Monitor, lucide.Mic, lucide.Presentation},
+	"lounge":      {lucide.Coffee, lucide.Gamepad2, lucide.Gamepad2, lucide.Presentation, lucide.Gamepad2},
+}
+
 // StationIcon keeps the floor signs and the directory in sync.
-func StationIcon(id string, upper bool) func() *core.SVG {
-	if upper {
-		switch id {
-		case "lobby":
-			return lucide.Workflow
-		case "engineering":
-			return lucide.Monitor
-		case "launch":
-			return lucide.Network
-		case "data":
-			return lucide.Cpu
-		case "marketing":
-			return lucide.Palette
-		case "support":
-			return lucide.Smartphone
-		case "meeting":
-			return lucide.Mic
-		case "lounge":
-			return lucide.Gamepad2
-		}
-	} else if id == "engineering" || id == "product" {
-		return lucide.Gamepad2
+func StationIcon(id string, level int) func() *core.SVG {
+	if id == "@ceo" && level > 0 && level < protocol.StudioFloors {
+		return stationIcons["lobby"][level]
+	}
+	if icons, ok := stationIcons[id]; ok && level >= 0 && level < len(icons) {
+		return icons[level]
 	}
 	return roomIcons[id]
 }
@@ -369,11 +369,22 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 			signs = append(signs, sign{Crew{Room: hub.id, Title: hub.title}, pt, depth})
 		}
 	}
-	// The four inlaid milestones lead directly to their departments, including in the software view.
+	// Keep each row within the width of the central aisle.
 	if f.Board != "" {
 		var previous math3d.Vec2
-		for i, id := range []string{"product", "design", "engineering", "launch"} {
-			pt, _, ok := screenAnchor(cam, vec{X: .5 + .88*float32(i), Y: .06, Z: .14}, width, height)
+		for i, approved := range f.approvals() {
+			level := f.Level
+			id := ""
+			if f.Company {
+				step := protocol.StudioCycle[i]
+				id, level = step.Room, step.Level
+			} else {
+				id = [...]string{"product", "design", "engineering", "launch"}[i]
+			}
+			if i%5 == 0 {
+				previous = math3d.Vec2{}
+			}
+			pt, _, ok := screenAnchor(cam, vec{X: .5 + .88*float32(i%5), Y: .06, Z: .14 + .94*float32(i/5)}, width, height)
 			if !ok {
 				previous = math3d.Vec2{}
 				continue
@@ -384,8 +395,8 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 			}
 			previous = pt
 			bg := core.RGB(0x233652)
-			icon := StationIcon(id, f.Upper)
-			if f.Accepted[i] {
+			icon := StationIcon(id, level)
+			if approved {
 				bg = core.RGB(0x117861)
 				icon = lucide.CheckCheck
 			}
@@ -520,7 +531,7 @@ func (w *world) drawSign(d *core.Drawing, x, y float32, c Crew, small bool, view
 	}
 	d.SetFillColor(c.Dot()).BeginPath().Ellipse(cx, cy, dot, dot).Fill()
 	ix := cx + dot + 7
-	if icon := StationIcon(c.Room, w.upper); icon != nil {
+	if icon := StationIcon(c.Room, w.level); icon != nil {
 		d.SetFillColor(core.RGB(0xffdc89)).DrawSVGIn(icon(), ix, cy-iconSize/2, iconSize, iconSize)
 	}
 	tx := ix + iconSize + 6
@@ -769,4 +780,56 @@ func (w *world) chartPortrait(d *core.Drawing, id string, x, y, r float32) {
 	d.SetFillColor(motion.Gilt()).BeginPath().RoundRect(-r-2, -r-2, 2*r+4, 2*r+4, r+2).Fill()
 	d.BeginPath().RoundRect(-r, -r, 2*r, 2*r, r).Clip()
 	d.DrawImageIn(motion.Artwork(id), -r, -r, 2*r, 2*r).Restore()
+}
+
+const MinimapWidth = 252
+const MinimapHeight = 176
+
+func mapPoint(l *officeLayout, x, z float32) (float32, float32) {
+	b := l.Bounds
+	return 22 + (x-b.Min[0])*(MinimapWidth-44)/(b.Max[0]-b.Min[0]), 48 + (z-b.Min[1])*(MinimapHeight-68)/(b.Max[1]-b.Min[1])
+}
+
+// Map buttons and the player marker share the same floor projection.
+func (w *world) drawMinimap(d *core.Drawing, f Floor) {
+	l := f.storey()
+	box := func(x, y, width, height, r float32, c core.Color) {
+		d.SetFillColor(c).BeginPath().RoundRect(x, y, width, height, r).Fill()
+	}
+	box(8, 35, MinimapWidth-16, MinimapHeight-43, 10, core.RGB(0x192f49))
+	d.SetStrokeColor(core.RGB(0x385574)).SetLineWidth(2).BeginPath()
+	for _, edge := range l.Graph.Edges {
+		a, b := l.Graph.Nodes[edge[0]], l.Graph.Nodes[edge[1]]
+		x1, y1 := mapPoint(l, a[0], a[1])
+		x2, y2 := mapPoint(l, b[0], b[1])
+		d.MoveTo(x1, y1).LineTo(x2, y2)
+	}
+	d.Stroke()
+	cx, cy := mapPoint(l, l.Core.Min[0], l.Core.Min[1])
+	box(cx, cy, 12, 7, 2, core.RGB(0x8fa6c6))
+	for _, r := range l.Rooms {
+		x, y := mapPoint(l, r.Center[0], r.Center[1])
+		bg, fg := core.RGB(0x34526e), core.RGB(0xe0edff)
+		if r.ID == f.Room {
+			bg, fg = core.RGB(0xffda88), core.RGB(0x142843)
+		}
+		box(x-14, y-11, 28, 22, 6, bg)
+		if icon := StationIcon(r.ID, f.Level); icon != nil {
+			d.SetFillColor(fg).DrawSVGIn(icon(), x-7, y-7, 14, 14)
+		}
+		if c, ok := f.crewFor(r.ID); ok && c.Headcount() > 0 {
+			dot := core.RGB(0x69ead1)
+			if c.NeedsYou {
+				dot = core.RGB(0xff826a)
+			}
+			box(x+9, y-12, 6, 6, 3, dot)
+		}
+	}
+	x, y := mapPoint(l, w.player.X, w.player.Z)
+	x, y = max(18, min(MinimapWidth-18, x)), max(44, min(MinimapHeight-18, y))
+	box(x-9, y-9, 18, 18, 9, core.RGBA(0x55ffeb, .32))
+	dx, dz := sin(w.yaw), cos(w.yaw)
+	d.SetFillColor(core.RGB(0xffffff)).BeginPath().MoveTo(x+11*dx, y+11*dz).LineTo(x-4*dz, y+4*dx).LineTo(x+4*dz, y-4*dx).Fill()
+	box(x-5, y-5, 10, 10, 5, core.RGB(0xffffff))
+	box(x-3, y-3, 6, 6, 3, core.RGB(0x00b7a6))
 }

@@ -27,9 +27,38 @@ const (
 	DefaultSwarmParallel = 4
 )
 
+// StudioCycle lists the owning floor and room for each approval gate.
+var StudioCycle = [...]struct {
+	Room  string
+	Level int
+}{
+	{"meeting", 0}, {"product", 1}, {"design", 3}, {"engineering", 2}, {"product", 4}, {"launch", 4}, {"ops", 4}, {"support", 4}, {"data", 4}, {"data", 0},
+}
+
+var StudioDisciplines = map[string][4]string{
+	"lobby":       {"Project hub", "Engineering hub", "Gallery", "Launch control"},
+	"product":     {"Game design", "Engine", "Storyboards", "Acceptance QA"},
+	"design":      {"Prototype design", "Technical art", "Character art", "Store design"},
+	"engineering": {"Technical direction", "Game client", "Environment models", "Test automation"},
+	"launch":      {"Version planning", "Game servers", "Visual effects", "Release"},
+	"data":        {"User research", "Profiling lab", "Render lab", "Analytics"},
+	"marketing":   {"Narrative design", "Tools", "Motion capture", "Marketing"},
+	"support":     {"Production support", "Platform support", "UI design", "Player support and device lab"},
+	"ops":         {"Scheduling", "Build operations", "Asset library", "Live operations"},
+	"security":    {"Quality planning", "Networking", "Sound effects", "Compliance"},
+	"meeting":     {"Review room", "Integration room", "Recording studio", "Launch review"},
+	"lounge":      {"Prototype lounge", "Multiplayer lab", "Screening room", "Player lab"},
+}
+
 // StudioOrder gives one bot a product brief. ContinueFrom keeps later stages
 // on the same checkout. A blank project starts a fresh practice directory.
 type StudioOrder struct {
+	RecruitHeads bool    `json:"recruitHeads,omitempty"`
+	Company      bool    `json:"company,omitempty"`
+	Enqueue      bool    `json:"enqueue,omitempty"`
+	Hold         bool    `json:"hold,omitempty"`
+	Priority     int     `json:"priority,omitempty"`
+	AutoResume   bool    `json:"autoResume,omitempty"`
 	Kickoff      bool    `json:"kickoff,omitempty"`
 	Level        int     `json:"level,omitempty"`
 	BudgetUSD    float64 `json:"budgetUsd,omitempty"`
@@ -218,6 +247,16 @@ type StudioTask struct {
 
 // StudioMission is stored with its BotItem and streamed on the existing item feed.
 type StudioMission struct {
+	QueuePermission BotPermissionMode `json:"queuePermission,omitempty"`
+	PriorUSD        float64           `json:"priorUsd,omitempty"`
+	Cycle           string            `json:"cycle,omitempty"`
+	Stage           int               `json:"stage,omitempty"`
+	CheckpointReady bool              `json:"checkpointReady,omitempty"`
+	Priority        int               `json:"priority,omitempty"`
+	AutoResume      bool              `json:"autoResume,omitempty"`
+	Recoveries      int               `json:"recoveries,omitempty"`
+	QueuedAt        *time.Time        `json:"queuedAt,omitempty"`
+	StartedAt       *time.Time        `json:"startedAt,omitempty"`
 	Minutes         string            `json:"minutes,omitempty"`
 	Resources       []string          `json:"resources,omitempty"`
 	Kickoff         bool              `json:"kickoff,omitempty"`
@@ -266,7 +305,7 @@ func (m *StudioMission) SpentUSD() float64 {
 }
 
 func (m *StudioMission) BudgetReached() bool {
-	return m.BudgetUSD > 0 && m.SpentUSD()+1e-9 >= m.BudgetUSD
+	return m.BudgetUSD > 0 && m.PriorUSD+m.SpentUSD()+1e-9 >= m.BudgetUSD
 }
 
 func StudioQuotas(text string, seats int) (map[string]int, error) {

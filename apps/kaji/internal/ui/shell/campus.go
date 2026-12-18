@@ -75,7 +75,6 @@ type journey struct {
 	startInTools *core.Persisted[bool]
 	party        *party
 	visited      *core.Persisted[[]string]
-	returning    bool
 }
 
 func newJourney(cx *core.Scope, app *state.AppState) *journey {
@@ -126,10 +125,6 @@ func newJourney(cx *core.Scope, app *state.AppState) *journey {
 			}
 			j.speaking.Set(-1)
 			j.here.Set(nav.Canonical())
-			if j.returning {
-				j.returning = false
-				return
-			}
 			if nav != state.NavStudio {
 				j.setJournal(true)
 			}

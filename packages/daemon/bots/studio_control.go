@@ -58,6 +58,12 @@ func (s *Service) StudioControl(req protocol.StudioControl) (protocol.BotItem, e
 		return empty, errors.New("assignment changed, refresh before continuing")
 	}
 	m := item.Studio
+	if m.QueuedAt != nil && m.StartedAt == nil {
+		if req.Action == "note" {
+			return s.queueNote(item, req.Assignment)
+		}
+		return s.editQueue(item, req.Action)
+	}
 	if req.Action == "restore-start" || req.Action == "restore-result" {
 		if m.Phase != "review" || m.ProjectID == "" || m.Evidence == nil || s.deps.CreateWorkspace == nil {
 			return empty, errors.New("review a project version first")
@@ -121,12 +127,19 @@ func (s *Service) StudioControl(req protocol.StudioControl) (protocol.BotItem, e
 	}
 	verifyOnly := req.Action == "recheck"
 	switch req.Action {
-	case "resume":
+	case "resume", "resume-checkpoint":
+		if req.Action == "resume-checkpoint" {
+			if !m.AutoResume || !m.CheckpointReady || m.Recoveries != 0 {
+				return empty, errors.New("no safe checkpoint")
+			}
+			m.Recoveries++
+		}
+		m.CheckpointReady = false
 		if m.Phase != "stopped" {
 			return empty, errors.New("only interrupted assignments can resume")
 		}
 		if req.BudgetUSD != 0 {
-			if !m.NativeSwarm || !protocol.ValidStudioBudget(req.BudgetUSD) || req.BudgetUSD <= m.BudgetUSD {
+			if (!m.NativeSwarm && m.Cycle == "") || !protocol.ValidStudioBudget(req.BudgetUSD) || req.BudgetUSD <= m.BudgetUSD {
 				return empty, errors.New("invalid budget increase")
 			}
 			m.BudgetUSD = req.BudgetUSD
@@ -159,7 +172,7 @@ func (s *Service) StudioControl(req protocol.StudioControl) (protocol.BotItem, e
 	if err != nil {
 		return empty, err
 	}
-	if !s.botsEnabled() || b.Paused || b.Provider != m.Provider || m.Model != "" && b.Model != m.Model {
+	if !s.botsEnabled() || b.Paused || b.Provider != m.Provider || m.Model != "" && b.Model != m.Model || m.QueuedAt != nil && m.QueuePermission != b.PermissionMode {
 		return empty, errors.New("manager paused or configuration changed")
 	}
 	active, err := s.ListItems(protocol.BotItemListRequest{Status: protocol.BotItemInProgress})

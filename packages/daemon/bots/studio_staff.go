@@ -135,6 +135,21 @@ func (r *studioRun) staffTeam() error {
 			}
 		}
 	}
+	accepted, err := s.ListItems(protocol.BotItemListRequest{Status: protocol.BotItemClosed, IncludeClosed: true})
+	if err != nil {
+		return err
+	}
+	experience := map[[2]string]int{}
+	for _, it := range accepted {
+		if it.Studio == nil || it.Studio.Phase != "review" {
+			continue
+		}
+		for _, h := range it.Studio.Hires {
+			if h.EmployeeID != "" && h.Report != "" {
+				experience[[2]string{h.EmployeeID, strings.ToLower(h.Role)}]++
+			}
+		}
+	}
 	prior := len(staff)
 	for i := range r.item.Studio.Hires {
 		h := &r.item.Studio.Hires[i]
@@ -147,6 +162,7 @@ func (r *studioRun) staffTeam() error {
 			room = h.Department
 		}
 		var candidate protocol.StudioEmployee
+		best := -1
 		var taken [4]bool
 		for _, e := range staff {
 			if e.Level != r.item.Studio.Level || e.Room != room || e.Seat == 0 {
@@ -156,11 +172,12 @@ func (r *studioRun) staffTeam() error {
 			if e.OffDuty || busy[e.ID] {
 				continue
 			}
-			if candidate.ID == "" || strings.EqualFold(e.Skill, h.Role) {
-				candidate = e
-			}
+			score := min(10, experience[[2]string{e.ID, strings.ToLower(h.Role)}])
 			if strings.EqualFold(e.Skill, h.Role) {
-				break
+				score += 5
+			}
+			if score > best {
+				candidate, best = e, score
 			}
 		}
 		if candidate.ID == "" {

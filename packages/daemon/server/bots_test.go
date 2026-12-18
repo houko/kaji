@@ -1132,3 +1132,224 @@ func TestPrimaryBotRPCAndEvents(t *testing.T) {
 		t.Fatalf("expected real-time bot.changed events for primary switches, got %d", evCount)
 	}
 }
+
+func TestStudioCompanyQueue(t *testing.T) {
+	p := &swarmTestProvider{}
+	home := t.TempDir()
+	start := func() (*Daemon, *client.Client) {
+		d, err := Start(Options{HomeDir: home, ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{p}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+		if err = cl.Connect(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return d, cl
+	}
+	d, cl := start()
+	defer func() { cl.Close(); d.Close() }()
+	ctx := t.Context()
+	b, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Manager", Provider: p.ID(), Model: "script", PermissionMode: protocol.BotPermAsk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	order := protocol.StudioOrder{BotID: b.ID, Room: "product", Brief: "Define the milestone", Seats: 1, Swarm: true, Enqueue: true, Hold: true}
+	first, err := cl.StudioOrder(ctx, order)
+	if err != nil || first.Status != protocol.BotItemPlanned || first.AgentID != "" || first.WorkspaceID != "" {
+		t.Fatalf("hold: %+v %v", first, err)
+	}
+	order.Hold = false
+	order.Brief = "Design from requirements"
+	order.Room = "design"
+	order.ContinueFrom = first.ID
+	next, err := cl.StudioOrder(ctx, order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err = cl.StudioControl(ctx, protocol.StudioControl{Action: "note", ItemID: next.ID, UpdatedAt: next.UpdatedAt, Assignment: "Use the approved calendar palette"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl.Close()
+	d.Close()
+	d, cl = start()
+	control := func(it protocol.BotItem, action string) (protocol.BotItem, error) {
+		return cl.StudioControl(ctx, protocol.StudioControl{Action: action, ItemID: it.ID, UpdatedAt: it.UpdatedAt})
+	}
+	changed, err := control(first, "expedite")
+	if err != nil || changed.Studio.Priority != 2 {
+		t.Fatalf("expedite: %v", err)
+	}
+	if _, err = control(first, "unhold"); err == nil {
+		t.Fatal("stale change accepted")
+	}
+	if _, err = control(changed, "unhold"); err != nil {
+		t.Fatal(err)
+	}
+	get := func(id string) protocol.BotItem {
+		items, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
+		if err != nil || len(items) != 2 {
+			t.Fatalf("expected two stable records, got %d, %v", len(items), err)
+		}
+		for _, it := range items {
+			if it.ID == id {
+				return it
+			}
+		}
+		t.Fatal("lost ticket")
+		return protocol.BotItem{}
+	}
+	waitFor(t, 15*time.Second, "first review", func() bool { first = get(first.ID); return first.Studio.Phase == "review" })
+	if it := get(next.ID); it.Status != protocol.BotItemPlanned || it.WorkspaceID != "" {
+		t.Fatal("dependency ran before approval")
+	}
+	first.Status = protocol.BotItemClosed
+	if _, err = cl.UpsertBotItem(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 15*time.Second, "automatic handoff", func() bool { next = get(next.ID); return next.Studio.Phase == "review" })
+	if next.WorkspaceID != first.WorkspaceID || first.WorkspaceID == "" {
+		t.Fatal("wrong handoff workspace")
+	}
+	if len(next.Comments) != 1 || !strings.Contains(p.lastPrompt(), "approved calendar palette") {
+		t.Fatal("handoff note missing after restart")
+	}
+}
+
+func TestStudioCompanyLifecycle(t *testing.T) {
+	p := &swarmTestProvider{}
+	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{p}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ctx := t.Context()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err = cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	b, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Executive", Provider: p.ID(), Model: "script", PermissionMode: protocol.BotPermAsk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := t.TempDir()
+	shipGit(t, repo, "init", "-q", "-b", "main")
+	shipGit(t, repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-qm", "initial")
+	project, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := cl.StudioOrder(ctx, protocol.StudioOrder{BotID: b.ID, ProjectID: project.ID, Check: "test -f game.txt", Brief: "Ship a puzzle game", Room: "product", Level: 1, Upper: true, Seats: 1, Swarm: true, Company: true, RecruitHeads: true, Enqueue: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ws string
+	for stage, room := range []string{"meeting", "product", "design", "engineering", "product", "launch", "ops", "support", "data", "data"} {
+		var it protocol.BotItem
+		waitFor(t, 8*time.Second, room, func() bool {
+			list, e := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
+			if e != nil || len(list) != 10 {
+				t.Fatalf("cycle not atomic: %d %v", len(list), e)
+			}
+			for _, v := range list {
+				m := v.Studio
+				if m.Cycle != first.Studio.Cycle || m.Stage > stage && v.Status != protocol.BotItemPlanned {
+					t.Fatal("approval bypassed")
+				}
+				if m.Stage == stage {
+					it = v
+					if v.WaitReason != "" {
+						t.Fatal(v.WaitReason)
+					}
+				}
+			}
+			return it.Studio.Phase == "review"
+		})
+		if stage == 0 {
+			ws = it.WorkspaceID
+		}
+		wantLevel := [...]int{0, 1, 3, 2, 4, 4, 4, 4, 4, 0}[stage]
+		if it.Studio.Level != wantLevel || it.Studio.Upper != (wantLevel > 0) {
+			t.Fatalf("stage %d assigned to level %d, want %d", stage, it.Studio.Level, wantLevel)
+		}
+		if stage > 0 && it.BotID == b.ID {
+			t.Fatal("missing department owner")
+		}
+		if ws == "" || it.WorkspaceID != ws || it.Studio.Room != room || len(it.Studio.Resources) < stage {
+			t.Fatalf("stage %d lost context", stage)
+		}
+		if stage == 2 {
+			p.setScript(func(cwd string) error {
+				if cwd == repo {
+					return fmt.Errorf("original checkout")
+				}
+				return os.WriteFile(filepath.Join(cwd, "game.txt"), []byte("puzzle"), 0600)
+			})
+		}
+		if stage == 3 {
+			p.setScript(nil)
+		}
+		if stage >= 3 && stage <= 5 && (it.Studio.Evidence == nil || !it.Studio.Evidence.Passed()) {
+			t.Fatalf("unverified stage %d: %+v", stage, it.Studio.Evidence)
+		}
+		it.Status = protocol.BotItemClosed
+		if _, err = cl.UpsertBotItem(ctx, it); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestStudioCompanyCheckpoint(t *testing.T) {
+	home := t.TempDir()
+	start := func() *Daemon {
+		d, err := Start(Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	d := start()
+	defer func() { d.Close() }()
+	b, err := d.bots.CreateBot(protocol.BotCreateRequest{Name: "Manager", Provider: "demo", Model: "kaji-fast", PermissionMode: protocol.BotPermAsk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	it, err := d.bots.StudioOrder(t.Context(), protocol.StudioOrder{BotID: b.ID, Room: "design", Seats: 1, Brief: "Design a calendar", Enqueue: true, AutoResume: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	review := func() {
+		waitFor(t, 15*time.Second, "review", func() bool {
+			v, ok, e := d.store.GetBotItem(it.ID)
+			if e != nil || !ok {
+				t.Fatalf("lost assignment: %v", e)
+			}
+			it = v
+			if it.Studio.Phase == "stopped" {
+				t.Fatal(it.WaitReason)
+			}
+			return it.Studio.Phase == "review"
+		})
+	}
+	review()
+	// Reopen the exact boundary after the specialist's persisted report and before manager review.
+	m := it.Studio
+	if len(m.Hires) != 1 || m.Hires[0].Report == "" || len(m.Charges) < 2 {
+		t.Fatal("missing specialist report")
+	}
+	turns := len(m.Charges)
+	m.Charges = m.Charges[:turns-1]
+	m.CheckpointReady, m.Phase, m.ActiveID = true, "building", ""
+	it.Summary, it.Status = "", protocol.BotItemInProgress
+	if _, err = d.store.SaveBotItem(it); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	d = start()
+	review()
+	if it.Studio.Recoveries != 1 || len(it.Studio.Charges) != turns || it.Studio.Hires[0].Report != m.Hires[0].Report {
+		t.Fatal("specialist work replayed or checkpoint lost")
+	}
+}

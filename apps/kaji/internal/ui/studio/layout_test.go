@@ -249,23 +249,31 @@ func TestStudioProductionPlan(t *testing.T) {
 			t.Errorf("remote lab partner %s", id)
 		}
 	}
-	r, _ := research.room("meeting")
+	for _, l := range []*officeLayout{&research, &engineeringFloor, &publishingFloor} {
+		m, _ := l.room("meeting")
+		if l.blocked(m.world(vec{X: 2.54, Z: -1})) {
+			t.Fatal("phantom recording booth")
+		}
+	}
+	r, _ := creativeFloor.room("meeting")
 	goal := r.world(vec{X: 3.12, Z: -.78})
-	route := research.roomRoute(r, r.at(r.Inside), goal)
-	if len(route) == 0 || route[len(route)-1].Sub(goal).Len() > .05 || !research.blocked(r.world(vec{X: 2.54, Z: -1})) {
+	route := creativeFloor.roomRoute(r, r.at(r.Inside), goal)
+	if len(route) == 0 || route[len(route)-1].Sub(goal).Len() > .05 || !creativeFloor.blocked(r.world(vec{X: 2.54, Z: -1})) {
 		t.Fatal("booth entrance or side wall")
 	}
-	for _, up := range []bool{false, true} {
+	for level := range 5 {
+		up := level > 0
+		plan := building(level, up)
 		w := officeWorld("meeting")
-		w.upper, w.built = up, buildStudio(t)
-		if err := fitStorey(w.built, storey(up)); err != nil {
+		w.level, w.upper, w.built = level, up, buildStudio(t)
+		if err := fitStorey(w.built, plan); err != nil {
 			t.Fatal(err)
 		}
-		f := Floor{Office: true, Room: "meeting", Upper: up}
+		f := Floor{Office: true, Room: "meeting", Level: level, Upper: up}
 		w.sceneMode(f)
 		s := w.officeNodes()
 		want := 0
-		for _, room := range storey(up).Rooms {
+		for _, room := range plan.Rooms {
 			if room.Stations < 0 || room.Stations > 4 || room.Stations == 0 && !(up && room.ID == "lobby") {
 				t.Fatal(room.ID)
 			}
@@ -277,7 +285,7 @@ func TestStudioProductionPlan(t *testing.T) {
 			t.Fatalf("upper=%v: found %d spare chairs, want %d", up, len(s.reserve), want)
 		}
 		for _, seat := range s.reserve {
-			r, _ := storey(up).room(seat.room)
+			r, _ := plan.room(seat.room)
 			if seat.node.Visible || w.useChair(r.ID, r.at(r.Seats[seat.slot].Pos), f) {
 				t.Fatalf("inactive seat selectable in %s", r.ID)
 			}
@@ -290,7 +298,7 @@ func TestStudioProductionPlan(t *testing.T) {
 			}
 			w.sceneMode(f)
 		}
-		if up {
+		if level == 3 {
 			w.player = goal
 			w.sceneMode(f)
 			if s.booth[0] == nil || s.booth[0].Local.Pos.X < .9 {
@@ -306,7 +314,7 @@ func TestStudioProductionPlan(t *testing.T) {
 }
 
 func TestStoreyConnections(t *testing.T) {
-	for _, floor := range []*officeLayout{&layout, &research} {
+	for _, floor := range []*officeLayout{&layout, &research, &engineeringFloor, &creativeFloor, &publishingFloor} {
 		g := floor.Graph
 		for i := range floor.Rooms {
 			r := &floor.Rooms[i]
@@ -346,5 +354,37 @@ func TestStoreyConnections(t *testing.T) {
 				check(approach, door)
 			}
 		}
+	}
+}
+
+func TestOfficeFootprints(t *testing.T) {
+	for level := range 5 {
+		bounds := OfficeFootprints(level)
+		if len(bounds) != len(officeRooms) {
+			t.Fatalf("floor %d: got %d rooms", level+1, len(bounds))
+		}
+		for i, b := range bounds {
+			if !(0 <= b[0] && b[0] < b[2] && b[2] <= 1 && 0 <= b[1] && b[1] < b[3] && b[3] <= 1) {
+				t.Fatalf("floor %d room %d bounds %v", level+1, i, b)
+			}
+		}
+	}
+}
+
+func TestDepartmentPlans(t *testing.T) {
+	seen := map[int]int{}
+	for level := range 5 {
+		total := 0
+		for _, r := range building(level, level > 0).Rooms {
+			total += DeskCapacity(level, r.ID)
+			if r.Kind == "desk" && (r.Stations < 1 || r.Stations > len(r.Seats)) {
+				t.Fatalf("invalid seats %d/%s", level, r.ID)
+			}
+		}
+		if prev, ok := seen[total]; ok {
+			t.Errorf("floors %d and %d share %d desks", prev+1, level+1, total)
+		}
+		seen[total] = level
+		t.Logf("%dF: %d desks", level+1, total)
 	}
 }
