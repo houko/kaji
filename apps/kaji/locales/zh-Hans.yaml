@@ -5958,3 +5958,17 @@ studioLevel5MeetingPitch:
   message: "评审上线条件和阻塞项"
 studioLevel5LoungePitch:
   message: "收集玩家反馈和可用性问题"
+dockIconTitle:
+  message: "Dock 图标"
+dockIconIce:
+  message: "冰蓝"
+dockIconMint:
+  message: "薄荷"
+dockIconSunset:
+  message: "日落"
+dockIconIris:
+  message: "紫藤"
+dockIconMidnight:
+  message: "午夜"
+dockIconClassic:
+  message: "原版"

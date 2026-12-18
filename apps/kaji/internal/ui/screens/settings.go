@@ -746,6 +746,7 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 	return motion.FormSection{
 		TitleFunc: sectionTitle(cx, locales.SettingsAppearance),
 		Children: []core.Node{
+			dockIconPicker(cx, app),
 			settingItem(cx, app, "appearance.theme", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsTheme(cx) },
 				Control: motion.Select[string]{

@@ -6020,3 +6020,17 @@ studioLevel5MeetingPitch:
   message: "Review launch gates and blockers"
 studioLevel5LoungePitch:
   message: "Collect player feedback and usability issues"
+dockIconTitle:
+  message: "Dock icon"
+dockIconIce:
+  message: "Ice"
+dockIconMint:
+  message: "Mint"
+dockIconSunset:
+  message: "Sunset"
+dockIconIris:
+  message: "Iris"
+dockIconMidnight:
+  message: "Midnight"
+dockIconClassic:
+  message: "Classic"
