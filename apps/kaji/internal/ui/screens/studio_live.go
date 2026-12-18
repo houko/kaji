@@ -181,7 +181,7 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 	}, func(a, b []wallRow) bool { return false })
 	return core.View{TestID: "studio-live-board", Style: fill.Merge(core.Style{Background: core.RGB(0x081326), Gradients: []core.Gradient{core.LinearGradient(156, core.RGB(0x132d4a), core.RGB(0x081527), core.RGB(0x0b192f))}}), Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, Padding: core.All(16)}, StyleFunc: func() core.Style {
-			return core.Style{Margin: core.Edges{Top: max(12, cx.Env().TitleBar().Top), Right: min(118, max(0, cx.Env().Window().Width-500))}}
+			return core.Style{Margin: core.Edges{Top: max(12, cx.Env().TitleBar().Top)}}
 		}, Children: []core.Node{
 			motion.IconButton{TestID: "studio-live-close", Icon: lucide.X, LabelFunc: func() string { return locales.ActionClose(cx) }, OnPress: closeBoard},
 			ui.Textf(func() string { return locales.StudioLiveBoard(cx) }, 21, ui.Semibold, ink),

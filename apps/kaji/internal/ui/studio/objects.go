@@ -358,10 +358,8 @@ func (w *world) aimHint(d *core.Drawing, cam *scene3d.Camera, width, height floa
 		w.nextAim = w.elapsed + .12
 		kind, room, _, _ := w.pickObject(cam.ScreenRay(x, y, width, height), f)
 		switch {
-		case kind == "live":
+		case kind == "live" || kind == "playtest":
 			w.aimAction = "实时大屏"
-		case kind == "playtest":
-			w.aimAction = "试玩星港"
 		case kind == "figure":
 			w.aimAction = "查看雕塑"
 		case kind == "exhibit":

@@ -229,10 +229,10 @@ func StudioProject(t *testing.T) {
 	}
 	app.Screenshot("project/backlog")
 	app.Press("id:studio-close")
-	app.Press("id:campus-leave-studio")
-	app.WaitFor("id:campus-map", 8*time.Second)
-	app.Press("id:sky-compass")
-	app.Press("id:travel-product")
+	// Remount the office to verify that saved plans survive navigation.
+	app.Key("mod+,")
+	app.WaitFor("id:screen-settings", 5*time.Second)
+	app.Press("id:nav-studio")
 	app.WaitFor("id:studio-floor", 8*time.Second)
 	app.Press("id:studio-company")
 	app.WaitFor("id:studio-plans >> text:/制作日历首页/", 5*time.Second)

@@ -141,11 +141,11 @@ func stationIcon(r studioRoom, upper func() bool, size core.Points, tint func() 
 	return core.Dynamic(func(cx *core.Scope) core.Node { return ui.Icon(studio.StationIcon(r.id, upper()), size, tint) })
 }
 
-func StudioScreen(cx *core.Scope, app *state.AppState, playtest func()) core.Node {
+func StudioScreen(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		app.ActiveHostID.Get()
 		terminal := cx.Env().Idiom() == core.IdiomPhone || cx.Env().Idiom() == core.IdiomTablet
-		return core.Untracked(cx, func() core.Node { return studioGame(cx, app, terminal, playtest) })
+		return core.Untracked(cx, func() core.Node { return studioGame(cx, app, terminal) })
 	})
 }
 
@@ -184,10 +184,10 @@ func studioPhase(cx *core.Scope, it protocol.BotItem) string {
 func StudioTerminal(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		app.ActiveHostID.Get()
-		return core.Untracked(cx, func() core.Node { return studioGame(cx, app, true, nil) })
+		return core.Untracked(cx, func() core.Node { return studioGame(cx, app, true) })
 	})
 }
-func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest func()) core.Node {
+func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	if !terminal {
 		cx.SetSubtreeAppearance(core.AppearanceDark)
 		cx.SetTheme(theme.CampusTheme(""))
@@ -1722,9 +1722,6 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 		return true
 	}
 	lounge := core.View{TestID: "studio-lounge", Style: core.Style{Gap: 10, MinWidth: core.Pt(0)}, Children: []core.Node{
-		core.Show{When: func() bool { return upper() && playtest != nil }, Then: func(cx *core.Scope) core.Node {
-			return small("studio-playtest", lucide.Gamepad2, func() string { return locales.CampusMap(cx) }, playtest)
-		}},
 		ui.Textf(func() string { return currentRoom().pitch(cx) }, 14, ui.Regular, colors.Text),
 		core.Show{When: func() bool { return !upper() && len(resting()) == 0 }, Then: func(cx *core.Scope) core.Node {
 			return ui.Textf(func() string { return locales.StudioNoStaff(cx) }, 12, ui.Regular, colors.Muted)
@@ -2008,7 +2005,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 			switch i {
 			case studio.ToggleCamera:
 				toggleCamera()
-			case studio.LiftA, studio.LiftB, studio.ToggleAtlas, studio.ProjectBoard, studio.LiveBoard, studio.CEOOffice:
+			case studio.LiftA, studio.LiftB, studio.ToggleAtlas, studio.ProjectBoard, studio.LiveBoard, studio.Playtest, studio.CEOOffice:
 				leaveWing()
 			default:
 				for _, pod := range wings()[wingIndex.Get()] {
@@ -2022,10 +2019,6 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 			return
 		}
 		switch i {
-		case studio.Playtest:
-			if playtest != nil && upper() {
-				playtest()
-			}
 		case studio.ResumeFloor:
 			menu.Set(false)
 		case studio.ToggleCamera:
@@ -2046,7 +2039,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 			openPanel(liftPanel)
 		case studio.ToggleAtlas:
 			openPanel(directory)
-		case studio.LiveBoard:
+		case studio.LiveBoard, studio.Playtest:
 			openPanel(liveBoard)
 		case studio.MeetingTable:
 			if !hasDraft() {
@@ -2855,7 +2848,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 					})
 				}
 				layers = append(layers,
-					core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(max(top+235, win.Height*.36)), Right: core.Pt(16), Width: core.Pt(studio.MinimapWidth), Padding: core.All(12), Background: surface, CornerRadius: 16, Gap: 10}, Children: []core.Node{
+					core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(max(top+studio.MinimapHeight+14, win.Height*.36)), Right: core.Pt(16), Width: core.Pt(studio.MinimapWidth), Padding: core.All(12), Background: surface, CornerRadius: 16, Gap: 10}, Children: []core.Node{
 						motion.Button{TestID: "studio-task-list", LabelFunc: func() string { return locales.WorkspaceTasks(cx) }, OnPress: func(core.PressEvent) { filter.Set(0); openPanel(inbox) }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(26)}, Children: []core.Node{ui.Icon(lucide.ListChecks, 18, gold), ui.Textf(func() string { return locales.WorkspaceTasks(cx) }, 14, ui.Semibold, white), core.View{Style: core.Style{FlexGrow: 1}}, ui.Icon(lucide.ChevronRight, 15, muted)}},
 						core.View{Style: core.Style{Direction: core.Row, Background: core.RGB(0x192e4b), CornerRadius: 10}, Children: []core.Node{
 							stat("studio-hud-running", locales.StudioRunning, func(s officeSummary) int { return s.running }, teal, 4),
@@ -2930,7 +2923,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, playtest fun
 				}
 				return locales.StudioFirstPerson(cx)
 			}, toggleCamera))
-			return core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(14), Right: core.Pt(120), AlignItems: core.AlignStart}, StyleFunc: func() core.Style { return core.Style{Top: core.Pt(max(15, cx.Env().TitleBar().Top+4))} }, Children: []core.Node{core.View{Style: bar, Children: top}}}
+			return core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(14), Right: core.Pt(14), AlignItems: core.AlignStart}, StyleFunc: func() core.Style { return core.Style{Top: core.Pt(max(15, cx.Env().TitleBar().Top+4))} }, Children: []core.Node{core.View{Style: bar, Children: top}}}
 		})
 	}}
 	wingHUD := core.Show{When: inWing, Then: func(cx *core.Scope) core.Node {

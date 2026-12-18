@@ -5661,7 +5661,7 @@ studioSoundBrief:
 studioPlayRoom:
   message: "試遊エリア"
 studioPlayBrief:
-  message: "星港を試遊して感想を共有します。"
+  message: "現在のビルドを試遊して、チームに感想を共有します。"
 googleWorkImport:
   message: "デスクトップ OAuth JSON を読み込む"
 googleWorkClient:

@@ -1122,7 +1122,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 						},
 						LabelFunc: func() string { c, _ := floor().crewFor(r.ID); return c.Title }, OnPress: func(core.PressEvent) { w.walkInto(r.ID) }, Style: core.Style{Position: core.Absolute, Left: core.Pt(core.Points(x - 16)), Top: core.Pt(core.Points(y - 13)), Width: core.Pt(32), Height: core.Pt(26), CornerRadius: 7, Hover: &core.Style{Background: core.RGBA(0xffffff, .18)}}})
 				}
-				return core.View{Style: core.Style{Position: core.Absolute, Right: core.Pt(16), CornerRadius: 16, Background: core.RGBA(0x0b1a31, .96)}, StyleFunc: func() core.Style { return core.Style{Top: core.Pt(max(15, cx.Env().TitleBar().Top+4) + 44)} }, Children: nodes}
+				return core.View{Style: core.Style{Position: core.Absolute, Right: core.Pt(16), CornerRadius: 16, Background: core.RGBA(0x0b1a31, .96)}, StyleFunc: func() core.Style { return core.Style{Top: core.Pt(max(15, cx.Env().TitleBar().Top+4))} }, Children: nodes}
 			})
 		}})
 	}

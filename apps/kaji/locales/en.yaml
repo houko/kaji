@@ -5723,7 +5723,7 @@ studioSoundBrief:
 studioPlayRoom:
   message: "Playtest lounge"
 studioPlayBrief:
-  message: "Explore Starport and discuss the playtest."
+  message: "Play the current build and share feedback with your team."
 googleWorkImport:
   message: "Import desktop OAuth JSON"
 googleWorkClient:

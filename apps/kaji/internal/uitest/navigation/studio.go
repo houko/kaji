@@ -124,6 +124,9 @@ func StudioFloors(t *testing.T) {
 	app.WaitForGone("id:studio-loading", 5*time.Second)
 	app.Press("id:studio-live")
 	app.WaitFor("id:studio-live-data", 4*time.Second)
+	if app.Exists("id:campus-leave-studio") {
+		t.Fatal("campus navigation overlaps the live board")
+	}
 	for _, id := range []string{"studio-wall-1", "studio-wall-2", "studio-wall-3", "studio-wall-0"} {
 		app.Press("id:" + id)
 	}
@@ -929,7 +932,15 @@ func Campus(t *testing.T) {
 	app.Press("id:sky-compass")
 	app.Press("id:travel-product")
 	app.WaitFor("id:studio-floor", 5*time.Second)
-	app.Press("id:campus-leave-studio")
+	if app.Exists("id:campus-leave-studio") {
+		t.Fatal("campus shortcut visible in office")
+	}
+	app.Press("id:studio-map")
+	app.WaitFor("id:studio-room-design", 5*time.Second)
+	app.Press("id:studio-close")
+	app.Key("mod+,")
+	app.WaitFor("id:screen-settings", 5*time.Second)
+	app.Press("id:campus-explore")
 	app.WaitFor("id:campus-map", 6*time.Second)
 	app.Press("id:sky-compass")
 	app.WaitFor("id:campus >> text:Skyport explorer", 5*time.Second)
