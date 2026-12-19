@@ -25,6 +25,7 @@ import (
 
 // Deps wires daemon subsystems into the Orca Bots service without importing server.
 type Deps struct {
+	StudioPractice  bool
 	HomeDir         string
 	Store           *store.Store
 	Agents          *agent.Manager
@@ -49,6 +50,7 @@ type Service struct {
 	deps          Deps
 	studio        sync.WaitGroup
 	reportWake    chan struct{}
+	practiceStart chan func(error)
 	lastReport    string // Owned by the background scheduler.
 	studioMu      sync.Mutex
 	accountMu     sync.Mutex
@@ -74,6 +76,7 @@ func NewService(deps Deps) *Service {
 		studioCancels:     make(map[string]context.CancelFunc),
 		queueWake:         make(chan struct{}, 1),
 		reportWake:        make(chan struct{}, 1),
+		practiceStart:     make(chan func(error), 1),
 		stopCh:            make(chan struct{}),
 		doneCh:            make(chan struct{}),
 		groupTurns:        make(map[string]*groupTurnTracker),
@@ -127,6 +130,14 @@ func (s *Service) backgroundLoop() {
 	defer ticker.Stop()
 	sweep := time.NewTicker(30 * time.Second)
 	defer sweep.Stop()
+	var practice func(error)
+	runPractice := func() {
+		if practice != nil {
+			if err := s.practiceStep(time.Now()); err != nil {
+				practice(err)
+			}
+		}
+	}
 	for {
 		select {
 		case <-s.stopCh:
@@ -134,9 +145,13 @@ func (s *Service) backgroundLoop() {
 		case <-s.reportWake:
 			s.lastReport = ""
 			s.recordReports(time.Now())
+		case practice = <-s.practiceStart:
+			runPractice()
 		case <-s.queueWake:
+			runPractice()
 			s.dispatchQueue()
 		case now := <-sweep.C:
+			runPractice()
 			s.dispatchQueue()
 			s.recordReports(now)
 		case now := <-ticker.C:

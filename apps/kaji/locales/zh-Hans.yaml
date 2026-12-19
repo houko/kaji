@@ -5830,6 +5830,10 @@ studioFundNext:
   message: "结算并批准下一轮"
 studioDeskIssues:
   message: "读取未关闭议题"
+studioDeskDailyPractice:
+  message: "每日演练 · 09:00"
+studioDeskPracticePaused:
+  message: "已暂停每日演练"
 studioDeskOperations:
   message: "公司运营"
 studioDeskStandup:

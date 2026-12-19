@@ -12,10 +12,11 @@ const (
 
 // Limits apply to Studio only. Zero disables an individual ceiling.
 type StudioLimits struct {
-	Revision    int64              `json:"revision"`
-	MonthlyUSD  float64            `json:"monthlyUsd"`
-	DailyTurns  int                `json:"dailyTurns"`
-	Departments map[string]float64 `json:"departments,omitempty"`
+	PracticePaused bool               `json:"practicePaused,omitempty"`
+	Revision       int64              `json:"revision"`
+	MonthlyUSD     float64            `json:"monthlyUsd"`
+	DailyTurns     int                `json:"dailyTurns"`
+	Departments    map[string]float64 `json:"departments,omitempty"`
 }
 
 type StudioSpend struct {
@@ -32,6 +33,7 @@ type StudioLedger struct {
 }
 
 type StudioOperations struct {
+	Practice  bool            `json:"practice,omitempty"`
 	Limits    StudioLimits    `json:"limits"`
 	Ledger    StudioLedger    `json:"ledger"`
 	Today     string          `json:"today"`

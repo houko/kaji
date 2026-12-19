@@ -20,10 +20,11 @@ const botWebhookPathPrefix = "/hooks/bots/"
 func (d *Daemon) newBotsService() *bots.Service {
 	ops := daemonOps{d: d}
 	return bots.NewService(bots.Deps{
-		HomeDir: d.cfgMgr.HomeDir(),
-		Store:   d.store,
-		Agents:  d.agents,
-		Config:  d.cfgMgr.Config,
+		StudioPractice: d.opts.StudioPractice,
+		HomeDir:        d.cfgMgr.HomeDir(),
+		Store:          d.store,
+		Agents:         d.agents,
+		Config:         d.cfgMgr.Config,
 		SetPrimaryBotID: func(botID string) error {
 			_, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 				c.Bots.PrimaryBotID = botID

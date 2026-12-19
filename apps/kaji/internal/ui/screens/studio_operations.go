@@ -118,6 +118,20 @@ func companyOperations(cx *core.Scope, game *state.StudioState, roomName func(st
 		n, err := strconv.ParseFloat(s, 64)
 		return n, err == nil && protocol.ValidStudioBudget(n)
 	}
+	apply := func(v protocol.StudioLimits, message string) {
+		busy.Set(true)
+		notice.Set("")
+		game.SaveStudioLimits(v, func(limits protocol.StudioLimits, ok bool) {
+			if lifetime.Err() != nil {
+				return
+			}
+			busy.Set(false)
+			if ok {
+				op.Limits = limits
+				notice.Set(message)
+			}
+		})
+	}
 	save := func() {
 		v := op.Limits
 		v.Departments = maps.Clone(v.Departments)
@@ -151,18 +165,7 @@ func companyOperations(cx *core.Scope, game *state.StudioState, roomName func(st
 				delete(v.Departments, room)
 			}
 		}
-		busy.Set(true)
-		notice.Set("")
-		game.SaveStudioLimits(v, func(limits protocol.StudioLimits, ok bool) {
-			if lifetime.Err() != nil {
-				return
-			}
-			busy.Set(false)
-			if ok {
-				op.Limits = limits
-				notice.Set(locales.StudioDeskLimitsSaved(cx))
-			}
-		})
+		apply(v, locales.StudioDeskLimitsSaved(cx))
 	}
 	row := func(children ...core.Node) core.Node {
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 6}, Children: children}
@@ -192,6 +195,17 @@ func companyOperations(cx *core.Scope, game *state.StudioState, roomName func(st
 			row(header, button("refresh", locales.UsageRefresh(cx), refresh)),
 			text(fmt.Sprintf("%s   $%.4f  ·  %s %d  ·  %s %d", op.Ledger.Month, total.USD, locales.StudioDeskLedgerToday(cx), op.Ledger.Days[op.Today], locales.StudioDeskUnpriced(cx), total.Unpriced)),
 		}}
+		if op.Practice {
+			title, label := locales.StudioDeskDailyPractice(cx), locales.SchedulesPause(cx)
+			if op.Limits.PracticePaused {
+				title, label = locales.StudioDeskPracticePaused(cx), locales.SchedulesResume(cx)
+			}
+			box.Children = append(box.Children, row(text(title), button("practice", label, func() {
+				v := op.Limits
+				v.PracticePaused = !v.PracticePaused
+				apply(v, "")
+			})))
+		}
 		var tabs []core.Node
 		for i, label := range []string{locales.StudioDeskStandup(cx), locales.StudioDeskInbox(cx) + fmt.Sprintf(" (%d)", len(op.Attention)), locales.StudioDeskLibrary(cx), locales.StudioDeskCeilings(cx)} {
 			b := button(strconv.Itoa(i), label, func() {

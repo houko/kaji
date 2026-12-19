@@ -115,5 +115,5 @@ func (s *Service) fundNextCycle(item protocol.BotItem, budget float64) (protocol
 	now := time.Now().UTC()
 	order := protocol.StudioOrder{Company: true, Managed: true, Enqueue: true, BotID: gm.ID, Room: "product", ProjectID: m.ProjectID, Brief: m.Strategy.Brief, Criteria: m.Strategy.Criteria, Check: mandate.Check, BudgetUSD: budget, Seats: m.Seats, AutoResume: m.AutoResume}
 	base := &protocol.StudioMission{Mandate: &mandate, Previous: item.ID, Provider: gm.Provider, Model: gm.Model, QueuePermission: gm.PermissionMode, Phase: "queued", QueuedAt: &now, Priority: m.Priority, ProjectID: order.ProjectID, Criteria: order.Criteria, Seats: order.Seats, Check: order.Check, BudgetUSD: budget, AutoResume: order.AutoResume}
-	return s.startCycle(order, gm, base, &item)
+	return s.startCycle(order, gm, base, &item, "")
 }

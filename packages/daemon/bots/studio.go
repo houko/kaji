@@ -276,7 +276,7 @@ func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pen
 			mission.Phase = "held"
 		}
 		if req.Company {
-			return s.startCycle(req, b, mission, nil)
+			return s.startCycle(req, b, mission, nil, "")
 		}
 		return s.saveItem(protocol.BotItem{ID: "studio-" + uuid.NewString(), BotID: b.ID, Title: req.Brief, Status: protocol.BotItemPlanned, Source: "studio", Studio: mission})
 	}

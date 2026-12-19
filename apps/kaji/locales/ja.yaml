@@ -5830,6 +5830,10 @@ studioFundNext:
   message: "決算して次の計画を承認"
 studioDeskIssues:
   message: "未解決の課題を取得"
+studioDeskDailyPractice:
+  message: "毎日 09:00 にリハーサル"
+studioDeskPracticePaused:
+  message: "毎日のリハーサルを一時停止中"
 studioDeskOperations:
   message: "会社運営"
 studioDeskStandup:
