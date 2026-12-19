@@ -1333,6 +1333,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		if m.ManagerID != "" {
 			context = append(context, ui.Textf(func() string {
 				title := locales.StudioManaged(cx)
+				if m.OwnerReview {
+					return locales.StudioOwnerReviews(cx)
+				}
 				if m.Decision == "approve" {
 					title = locales.StudioManagedDecision(cx) + " · " + locales.StudioAccepted(cx)
 				}
@@ -2660,7 +2663,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		core.Show{When: func() bool {
 			return slices.ContainsFunc(items(), func(it protocol.BotItem) bool { return it.Studio != nil && it.Studio.ManagerID != "" })
 		}, Then: func(cx *core.Scope) core.Node {
-			return operatingReports(cx, game, func(id string) { show(find(id)) })
+			return operatingReports(cx, game, roomName, func(id string) { show(find(id)) })
 		}},
 		queue, backlog,
 		ui.Textf(func() string {

@@ -234,6 +234,12 @@ type StudioControl struct {
 	Check     string    `json:"check,omitempty"`
 }
 
+// StudioCheckResult retains counts across rechecks without retaining old command output.
+type StudioCheckResult struct {
+	FinishedAt time.Time `json:"finishedAt"`
+	Passed     bool      `json:"passed"`
+}
+
 // StudioEvidence binds the observed command result to a Git tree, including untracked source files.
 type StudioEvidence struct {
 	Paths      []string     `json:"paths,omitempty"`
@@ -273,35 +279,38 @@ type StudioTask struct {
 
 // StudioMission is stored with its BotItem and streamed on the existing item feed.
 type StudioMission struct {
-	ManagerID       string            `json:"managerId,omitempty"`
-	Decision        string            `json:"decision,omitempty"`
-	DecisionReason  string            `json:"decisionReason,omitempty"`
-	ReworkReason    string            `json:"reworkReason,omitempty"`
-	QueuePermission BotPermissionMode `json:"queuePermission,omitempty"`
-	PriorUSD        float64           `json:"priorUsd,omitempty"`
-	Cycle           string            `json:"cycle,omitempty"`
-	Stage           int               `json:"stage,omitempty"`
-	CheckpointReady bool              `json:"checkpointReady,omitempty"`
-	Priority        int               `json:"priority,omitempty"`
-	AutoResume      bool              `json:"autoResume,omitempty"`
-	Recoveries      int               `json:"recoveries,omitempty"`
-	QueuedAt        *time.Time        `json:"queuedAt,omitempty"`
-	StartedAt       *time.Time        `json:"startedAt,omitempty"`
-	Minutes         string            `json:"minutes,omitempty"`
-	Resources       []string          `json:"resources,omitempty"`
-	Kickoff         bool              `json:"kickoff,omitempty"`
-	Level           int               `json:"level,omitempty"`
-	StartCheckpoint string            `json:"startCheckpoint,omitempty"`
-	Restored        map[string]string `json:"restored,omitempty"`
-	RosterRevision  int               `json:"rosterRevision,omitempty"`
-	BudgetUSD       float64           `json:"budgetUsd,omitempty"`
-	Quotas          string            `json:"quotas,omitempty"`
-	Upper           bool              `json:"upper,omitempty"`
-	Tasks           []StudioTask      `json:"tasks,omitempty"`
-	BaseTree        string            `json:"baseTree,omitempty"`
-	Check           string            `json:"check,omitempty"`
-	Evidence        *StudioEvidence   `json:"evidence,omitempty"`
-	Model           string            `json:"model,omitempty"`
+	OwnerReview     bool                `json:"ownerReview,omitempty"`
+	ResumeTree      string              `json:"resumeTree,omitempty"`
+	PastChecks      []StudioCheckResult `json:"pastChecks,omitempty"`
+	ManagerID       string              `json:"managerId,omitempty"`
+	Decision        string              `json:"decision,omitempty"`
+	DecisionReason  string              `json:"decisionReason,omitempty"`
+	ReworkReason    string              `json:"reworkReason,omitempty"`
+	QueuePermission BotPermissionMode   `json:"queuePermission,omitempty"`
+	PriorUSD        float64             `json:"priorUsd,omitempty"`
+	Cycle           string              `json:"cycle,omitempty"`
+	Stage           int                 `json:"stage,omitempty"`
+	CheckpointReady bool                `json:"checkpointReady,omitempty"`
+	Priority        int                 `json:"priority,omitempty"`
+	AutoResume      bool                `json:"autoResume,omitempty"`
+	Recoveries      int                 `json:"recoveries,omitempty"`
+	QueuedAt        *time.Time          `json:"queuedAt,omitempty"`
+	StartedAt       *time.Time          `json:"startedAt,omitempty"`
+	Minutes         string              `json:"minutes,omitempty"`
+	Resources       []string            `json:"resources,omitempty"`
+	Kickoff         bool                `json:"kickoff,omitempty"`
+	Level           int                 `json:"level,omitempty"`
+	StartCheckpoint string              `json:"startCheckpoint,omitempty"`
+	Restored        map[string]string   `json:"restored,omitempty"`
+	RosterRevision  int                 `json:"rosterRevision,omitempty"`
+	BudgetUSD       float64             `json:"budgetUsd,omitempty"`
+	Quotas          string              `json:"quotas,omitempty"`
+	Upper           bool                `json:"upper,omitempty"`
+	Tasks           []StudioTask        `json:"tasks,omitempty"`
+	BaseTree        string              `json:"baseTree,omitempty"`
+	Check           string              `json:"check,omitempty"`
+	Evidence        *StudioEvidence     `json:"evidence,omitempty"`
+	Model           string              `json:"model,omitempty"`
 
 	Delivery    bool           `json:"delivery,omitempty"`
 	Swarm       bool           `json:"swarm,omitempty"`

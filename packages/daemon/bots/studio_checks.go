@@ -32,12 +32,21 @@ func validateCheck(m *protocol.StudioMission) error {
 	return nil
 }
 
+// Preserve the outcome when the current evidence is replaced by a repair or an owner recheck.
+func archiveStudioCheck(m *protocol.StudioMission) {
+	if e := m.Evidence; m.ManagerID != "" && e != nil && e.ExitCode != nil {
+		m.PastChecks = append(m.PastChecks, protocol.StudioCheckResult{FinishedAt: e.FinishedAt, Passed: e.Passed()})
+	}
+	m.Evidence = nil
+}
+
 // Check results come from the daemon. A model's report cannot certify a build.
 func (r *studioRun) verify() error {
 	m := r.item.Studio
 	m.Decision, m.DecisionReason = "", ""
 	if m.BaseTree != "" || m.Check != "" {
-		m.Phase, m.ActiveID, m.Evidence = "checking", "", nil
+		archiveStudioCheck(m)
+		m.Phase, m.ActiveID = "checking", ""
 		if err := r.save(); err != nil {
 			return err
 		}
@@ -47,7 +56,7 @@ func (r *studioRun) verify() error {
 		}
 		m.Evidence = &e
 	}
-	if m.ManagerID != "" {
+	if m.ManagerID != "" && !m.OwnerReview {
 		return r.manageReview()
 	}
 	m.Phase, m.ActiveID = "review", ""

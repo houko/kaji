@@ -5806,6 +5806,12 @@ studioManagedNeeds:
   message: "Git プロジェクト、検証コマンド、0ドルを超える予算が必要です。"
 studioManagedDecision:
   message: "総責任者の審査"
+studioTakeover:
+  message: "委任を解除"
+studioTakeoverHint:
+  message: "現在の作業を止めて成果を残します。以後は各段階であなたの承認が必要です。"
+studioOwnerReviews:
+  message: "各段階であなたが承認"
 studioManagedOwner:
   message: "オーナーの承認"
 studioManagedRepair:

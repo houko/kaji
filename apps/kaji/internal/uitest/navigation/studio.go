@@ -144,6 +144,7 @@ func studioCycle(t *testing.T, managed bool) {
 	}
 	app.Press("id:studio-cycle-confirm")
 	if managed {
+		var releaseID string
 		app.WaitUntil(40*time.Second, func() bool {
 			list, err := host.ListBotItems(t.Context(), protocol.BotItemListRequest{IncludeClosed: true})
 			if err != nil || len(list) != 10 {
@@ -151,6 +152,7 @@ func studioCycle(t *testing.T, managed bool) {
 			}
 			for _, it := range list {
 				if m := it.Studio; m != nil && m.Stage == 5 && m.Phase == "review" && m.ManagerID != "" {
+					releaseID = it.ID
 					return true
 				}
 			}
@@ -163,6 +165,43 @@ func studioCycle(t *testing.T, managed bool) {
 		app.WaitFor("id:studio-report-detail", 6*time.Second)
 		app.Advance(500 * time.Millisecond)
 		app.Screenshot("reports")
+		control := "id:studio-takeover-" + releaseID
+		app.WaitFor(control, 5*time.Second)
+		app.Press(control)
+		app.Press("id:studio-takeover-cancel")
+		app.Press(control)
+		app.Advance(300 * time.Millisecond)
+		app.Screenshot("takeover")
+		app.Press("id:studio-takeover-confirm")
+		app.WaitForGone(control, 6*time.Second)
+		app.WaitUntil(6*time.Second, func() bool {
+			items, err := host.ListBotItems(t.Context(), protocol.BotItemListRequest{IncludeClosed: true})
+			if err != nil || len(items) != 10 {
+				return false
+			}
+			for _, it := range items {
+				m := it.Studio
+				if m == nil || m.OwnerReview != (m.Stage >= 5) || m.OwnerReview && m.AutoResume {
+					return false
+				}
+			}
+			return true
+		})
+		app.Press("id:studio-report-job-" + releaseID)
+		app.WaitFor("id:studio-accept", 5*time.Second)
+		app.Press("id:studio-accept")
+		app.WaitUntil(20*time.Second, func() bool {
+			items, err := host.ListBotItems(t.Context(), protocol.BotItemListRequest{IncludeClosed: true})
+			if err != nil {
+				return false
+			}
+			for _, it := range items {
+				if m := it.Studio; m != nil && m.Stage == 6 {
+					return m.OwnerReview && m.Phase == "review" && m.Decision == "" && it.Status == protocol.BotItemNeedsYou
+				}
+			}
+			return false
+		})
 		return
 	}
 	app.WaitFor("id:studio-accept", 20*time.Second)
