@@ -522,6 +522,7 @@ func (b *BotsState) ApplyBotChanged(ev protocol.BotChangedEvent) {
 func (b *BotsState) ApplyItemChanged(item protocol.BotItem) {
 	b.noteItem(item, false)
 	if item.Studio != nil {
+		b.notifyStudio(item)
 		b.noteStudio(item)
 	}
 	if selGroup := b.SelectedGroupID.GetUntracked(); selGroup != "" && item.GroupID == selGroup {

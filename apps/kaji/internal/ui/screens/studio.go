@@ -1508,7 +1508,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			}
 			return core.View{Style: core.Style{Gap: 6}, Children: nodes}
 		}))
-		if it.Status == protocol.BotItemClosed && m.Phase == "review" && m.BaseTree != "" {
+		if it.Status == protocol.BotItemClosed && m.Phase == "review" && m.BaseTree != "" && (m.Cycle == "" || m.Stage == 5) {
 			context = append(context, core.Dynamic(func(cx *core.Scope) core.Node {
 				for _, ws := range app.Workspaces.Get() {
 					if ws.ID != it.WorkspaceID || ws.Archived {
@@ -2703,6 +2703,22 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		}, Then: func(cx *core.Scope) core.Node {
 			return operatingReports(cx, game, roomName, func(id string) { show(find(id)) })
 		}},
+		companyOperations(cx, game, roomName, find, show, func() protocol.Project {
+			for _, p := range app.Projects.Get() {
+				if p.ID == project.Get() && p.IsGitRepo {
+					return p
+				}
+			}
+			return protocol.Project{}
+		}, func(f protocol.StudioFinding) bool {
+			list := plans.GetUntracked()
+			brief := strings.TrimSpace(f.Title + "\n" + f.Detail)
+			if slices.ContainsFunc(list, func(p studioPlan) bool { return p.Brief == brief && p.Project == f.ProjectID }) {
+				return true
+			}
+			p := studioPlan{ID: fmt.Sprint(time.Now().UnixNano()), Room: "product", Project: f.ProjectID, Brief: brief, Seats: 2, Lead: "demo"}
+			return storePlans(append([]studioPlan{p}, list...))
+		}),
 		queue, backlog,
 		ui.Textf(func() string {
 			return projectName() + " · " + locales.StudioProgress(cx) + "  " + progress().Progress()

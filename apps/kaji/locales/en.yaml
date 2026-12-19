@@ -5890,6 +5890,64 @@ studioNextHint:
   message: "Queue on the same checkout with the current team and checks. Release and settlement still require your approval."
 studioFundNext:
   message: "Settle and approve next project"
+studioDeskIssues:
+  message: "Load open issues"
+studioDeskOperations:
+  message: "Company operations"
+studioDeskStandup:
+  message: "Stand-up"
+studioDeskInbox:
+  message: "Needs attention"
+studioDeskLibrary:
+  message: "Knowledge"
+studioDeskCeilings:
+  message: "Limits"
+studioDeskMonthly:
+  message: "Company · USD / month"
+studioDeskDepartmentLimit:
+  message: "Department · USD / month"
+studioDeskTurnLimit:
+  message: "Daily turns"
+studioDeskLedgerToday:
+  message: "Turns today"
+studioDeskUnpriced:
+  message: "Unpriced turns"
+studioDeskLimitsHint:
+  message: "Blank removes a limit. USD totals update after each turn."
+studioDeskApplyLimits:
+  message: "Save limits"
+studioDeskLimitsSaved:
+  message: "Limits saved"
+studioDeskLookup:
+  message: "Search recent decisions"
+studioDeskArchiveZip:
+  message: "Export source ZIP"
+studioDeskCreateDraft:
+  message: "Add to backlog"
+studioDeskDraftCreated:
+  message: "Added to backlog"
+studioDeskNotice:
+  message: "A project needs your decision"
+studioDeskCompletedNotice:
+  message: "Project review complete"
+studioDeskIdle:
+  message: "Nothing pending"
+studioDeskNoMatches:
+  message: "No matching records"
+studioDeskBudget:
+  message: "Budget stop"
+studioDeskConflict:
+  message: "Lead busy"
+studioDeskBlocked:
+  message: "Blocked"
+studioDeskWorking:
+  message: "In progress"
+studioDeskDecision:
+  message: "Approval"
+studioDeskProposal:
+  message: "Proposal"
+studioDeskQueued:
+  message: "Queued"
 studioManaged:
   message: "Delegate to manager"
 studioManagedRules:

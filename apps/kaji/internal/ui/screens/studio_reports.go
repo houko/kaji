@@ -14,6 +14,7 @@ import (
 
 func operatingReports(cx *core.Scope, game *state.StudioState, roomName func(string, int) string, open func(string)) core.Node {
 	colors := ui.ColorsOf(cx)
+	lifetime := cx.Context()
 	page := core.NewSignal(cx, -1)
 	busy := core.NewSignal(cx, false)
 	confirm := core.NewSignal(cx, "")
@@ -22,7 +23,7 @@ func operatingReports(cx *core.Scope, game *state.StudioState, roomName func(str
 		confirm.Set("")
 		busy.Set(true)
 		game.ReadReports(func(rows []protocol.StudioReport) {
-			if cx.Context().Err() != nil {
+			if lifetime.Err() != nil {
 				return
 			}
 			reports = rows
@@ -85,6 +86,11 @@ func operatingReports(cx *core.Scope, game *state.StudioState, roomName func(str
 				if it.Studio != nil && it.Studio.ManagerID != "" && it.Status != protocol.BotItemClosed {
 					live[it.ID] = it
 				}
+			}
+		}
+		if report.Period == "morning" {
+			for _, f := range report.Minutes {
+				box.Children = append(box.Children, ui.Textf(func() string { return roomName(f.Room, 0) + " · " + agendaLabel(cx, f.Kind) + " · " + f.Title }, 13, ui.Regular, colors.Muted))
 			}
 		}
 		for _, job := range report.Jobs {

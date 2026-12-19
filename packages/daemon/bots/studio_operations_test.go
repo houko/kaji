@@ -101,3 +101,14 @@ func TestStudioOperationsFeedback(t *testing.T) {
 		t.Fatalf("unexpected feedback %+v", op.Attention)
 	}
 }
+
+func TestStudioPracticePricing(t *testing.T) {
+	now := time.Now()
+	m := &protocol.StudioMission{ManagerID: "manager", Cycle: "cycle", Charges: []protocol.StudioCharge{
+		{Provider: "demo", At: now}, {Provider: "codex", At: now}, {Provider: "other", At: now, USD: 1},
+	}}
+	report := studioReport(now, "morning", []protocol.BotItem{{Studio: m}})
+	if report.Unpriced != 1 || report.USD != 1 {
+		t.Fatalf("practice pricing %+v", report)
+	}
+}

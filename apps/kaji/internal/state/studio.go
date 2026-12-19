@@ -2,18 +2,22 @@ package state
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm/kaji/packages/client"
 	"github.com/yldm/kaji/packages/protocol"
 )
 
 // StudioState belongs to one mounted host. A team continues on the daemon
 // when the player opens an employee's conversation or leaves the game.
 type StudioState struct {
+	lifetime  context.Context
 	app       *AppState
 	cx        *core.Scope
 	Busy      *core.Signal[bool]
@@ -23,7 +27,7 @@ type StudioState struct {
 }
 
 func NewStudio(cx *core.Scope, app *AppState) *StudioState {
-	s := &StudioState{app: app, cx: cx, Busy: core.NewSignal(cx, false), Ready: core.NewSignal(cx, false), Staff: core.NewSignalFunc(cx, []protocol.StudioEmployee(nil), slices.Equal[[]protocol.StudioEmployee])}
+	s := &StudioState{app: app, cx: cx, lifetime: cx.Context(), Busy: core.NewSignal(cx, false), Ready: core.NewSignal(cx, false), Staff: core.NewSignalFunc(cx, []protocol.StudioEmployee(nil), slices.Equal[[]protocol.StudioEmployee])}
 	cx.Effect(func() {
 		if app.ConnStatus.Get() == "connected" {
 			cx.Untrack(s.Refresh)
@@ -220,7 +224,7 @@ func (s *StudioState) ReadReports(done func([]protocol.StudioReport)) {
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(s.cx.Context(), 12*time.Second)
+		ctx, cancel := context.WithTimeout(s.lifetime, 12*time.Second)
 		defer cancel()
 		reports, err := cl.StudioReports(ctx)
 		s.cx.Post(func() {
@@ -284,4 +288,109 @@ func (s *StudioState) Employ(person protocol.StudioEmployee, done func(protocol.
 			done(employee)
 		})
 	}()
+}
+
+func (b *BotsState) notifyStudio(item protocol.BotItem) {
+	m := item.Studio
+	if m.ManagerID == "" || b.app == nil {
+		return
+	}
+	completed := item.Status == protocol.BotItemClosed && m.Stage == 9 && m.Phase == "review"
+	if !completed && item.Status != protocol.BotItemNeedsYou {
+		return
+	}
+	for _, old := range b.StudioItems.GetUntracked() {
+		if old.ID == item.ID && (old.Status == item.Status || !old.UpdatedAt.Before(item.UpdatedAt)) {
+			return
+		}
+	}
+	s := b.app
+	reason := protocol.AttentionPermission
+	body := locales.StudioDeskNotice(s.Scope)
+	if completed {
+		reason = protocol.AttentionFinished
+		body = locales.StudioDeskCompletedNotice(s.Scope)
+	} else if m.Phase == "stopped" || m.Phase == "queue-error" {
+		reason = protocol.AttentionError
+	}
+	if !s.NotificationPreferences().ShouldDeliver(protocol.NotificationKind{Kind: "agent", Reason: reason}) {
+		return
+	}
+	s.NotifyInfo(body)
+	if m.Provider == "demo" {
+		return
+	}
+	host := s.ActiveHostID.GetUntracked()
+	s.Scope.NotificationPermission(func(p core.NotificationPermission) {
+		if p == core.NotificationsGranted && s.ActiveHostID.GetUntracked() == host {
+			s.showNotification(core.Notification{ID: "studio:" + item.ID, Title: locales.StudioDeskOperations(s.Scope), Body: body}, nil)
+		}
+	})
+}
+
+func studioRequest[T any](s *StudioState, request func(context.Context, *client.Client) (T, error), done func(T, bool)) {
+	cl := s.app.Client()
+	if cl == nil {
+		var zero T
+		done(zero, false)
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(s.lifetime, 100*time.Second)
+		defer cancel()
+		v, err := request(ctx, cl)
+		s.cx.Post(func() {
+			if s.app.Client() != cl {
+				var zero T
+				done(zero, false)
+				return
+			}
+			if err != nil {
+				s.app.NotifyError(err.Error())
+			}
+			done(v, err == nil)
+		})
+	}()
+}
+func (s *StudioState) ReadOperations(done func(protocol.StudioOperations, bool)) {
+	studioRequest(s, func(ctx context.Context, cl *client.Client) (protocol.StudioOperations, error) {
+		return cl.StudioOperations(ctx)
+	}, done)
+}
+func (s *StudioState) SaveStudioLimits(v protocol.StudioLimits, done func(protocol.StudioLimits, bool)) {
+	studioRequest(s, func(ctx context.Context, cl *client.Client) (protocol.StudioLimits, error) {
+		return cl.SetStudioLimits(ctx, v)
+	}, done)
+}
+func (s *StudioState) Package(it protocol.BotItem, done func(protocol.StudioPackage, bool)) {
+	studioRequest(s, func(ctx context.Context, cl *client.Client) (protocol.StudioPackage, error) {
+		return cl.StudioPackage(ctx, it)
+	}, done)
+}
+
+func (s *StudioState) ProjectFindings(project protocol.Project, forge bool, done func([]protocol.StudioFinding, bool)) {
+	studioRequest(s, func(ctx context.Context, cl *client.Client) ([]protocol.StudioFinding, error) {
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		var entries []protocol.StudioFinding
+		if forge {
+			issues, err := cl.ListForgeIssues(ctx, project.Path, "open", 20)
+			if err != nil {
+				return nil, err
+			}
+			for _, v := range issues {
+				entries = append(entries, protocol.StudioFinding{Kind: "issue", ProjectID: project.ID, Room: "product", Title: fmt.Sprintf("%s #%d", project.Name, v.Number), Detail: v.Title})
+			}
+		} else {
+			hits, err := cl.SearchFileContents(ctx, protocol.FileContentSearchRequest{Cwd: project.Path, Query: "TODO", CaseSensitive: true, WholeWord: true, Limit: 20})
+			if err != nil {
+				return nil, err
+			}
+			for _, v := range hits.Matches {
+				line := []rune(strings.TrimSpace(v.Text))
+				entries = append(entries, protocol.StudioFinding{Kind: "todo", ProjectID: project.ID, Room: "engineering", Title: fmt.Sprintf("%s · %s:%d", project.Name, v.Path, v.Line), Detail: string(line[:min(len(line), 300)])})
+			}
+		}
+		return entries, nil
+	}, done)
 }

@@ -143,7 +143,7 @@ func (s *Service) cycleHistory(m *protocol.StudioMission) ([]string, error) {
 		spent += stage.SpentUSD()
 		for _, c := range stage.Charges {
 			turns++
-			if c.USD == 0 {
+			if c.Provider != "demo" && c.USD == 0 {
 				unpriced++
 			}
 		}
@@ -177,7 +177,7 @@ func (s *Service) cycleHistory(m *protocol.StudioMission) ([]string, error) {
 			spent += stage.SpentUSD()
 			for _, c := range stage.Charges {
 				turns++
-				if c.USD == 0 {
+				if c.Provider != "demo" && c.USD == 0 {
 					unpriced++
 				}
 			}
