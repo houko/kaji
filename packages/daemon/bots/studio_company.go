@@ -11,6 +11,11 @@ import (
 	"github.com/yldm/kaji/packages/protocol"
 )
 
+var cycleRoles = [len(protocol.StudioCycle)]string{
+	"Project coordinator", "Product analyst", "Designer", "Engineer", "QA analyst",
+	"Release coordinator", "Operations engineer", "Support specialist", "Data analyst", "Finance controller",
+}
+
 var cycleGoals = [...]string{
 	"Act as general manager. Chair kickoff. Write decision minutes, constraints, acceptance tests, dependencies, named department owners and open questions. No file changes.",
 	"Turn approved kickoff decisions into a scoped product brief, user journeys, non-goals and measurable acceptance criteria.",

@@ -26,17 +26,7 @@ func TestStudioSoak(t *testing.T) {
 	}
 	started := time.Now().UTC()
 	end := started.Add(duration)
-	home := t.TempDir()
-	d, err := Start(Options{HomeDir: home, ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{providers.NewMockProvider()}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
-	off := false
-	lead, err := d.bots.CreateBot(protocol.BotCreateRequest{Name: "Rehearsal", Provider: "demo", Model: "kaji-fast", PermissionMode: protocol.BotPermAsk, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff})
-	if err != nil {
-		t.Fatal(err)
-	}
+	d, lead := startRehearsal(t)
 	t.Logf("start=%s deadline=%s provider=demo", started.UTC().Format(time.RFC3339), end.UTC().Format(time.RFC3339))
 	next := started
 	cycles, samples, gaps := 0, 0, 0
@@ -48,7 +38,7 @@ func TestStudioSoak(t *testing.T) {
 		}
 		last = now
 		if !now.Before(next) {
-			rehearseCompany(t, d, lead.ID, cycles)
+			rehearseCompany(t, d, lead, cycles)
 			cycles++
 			next = now.Add(interval)
 		}
@@ -74,6 +64,36 @@ func TestStudioSoak(t *testing.T) {
 	t.Logf("finished cycles=%d samples=%d gaps=%d elapsed=%s", cycles, samples, gaps, time.Since(started))
 	if gaps > 0 || cycles < int(duration/interval) {
 		t.Fatal("incomplete coverage, inspect heartbeat gaps or sleep")
+	}
+}
+
+func startRehearsal(t *testing.T) (*Daemon, string) {
+	t.Helper()
+	home := t.TempDir()
+	d, err := Start(Options{HomeDir: home, ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{providers.NewMockProvider()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	off := false
+	lead, err := d.bots.CreateBot(protocol.BotCreateRequest{Name: "Rehearsal", Provider: "demo", Model: "kaji-fast", PermissionMode: protocol.BotPermAsk, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d, lead.ID
+}
+
+// The practice provider uses one work turn and one review per stage, eight management decisions and one strategy turn.
+func TestStudioSingleSeatCompany(t *testing.T) {
+	d, lead := startRehearsal(t)
+	const turns = 29
+	if _, err := d.bots.SetStudioLimits(protocol.StudioLimits{DailyTurns: turns}); err != nil {
+		t.Fatal(err)
+	}
+	rehearseCompany(t, d, lead, 0)
+	op, err := d.bots.StudioOperations()
+	if err != nil || op.Ledger.Total.Turns != turns || len(op.Minutes) != 0 || len(op.Knowledge) != len(protocol.StudioCycle) {
+		t.Fatalf("single-seat cycle: %d turns, %d open, %d accepted: %v", op.Ledger.Total.Turns, len(op.Minutes), len(op.Knowledge), err)
 	}
 }
 
@@ -112,6 +132,9 @@ func rehearseCompany(t *testing.T, d *Daemon, lead string, cycle int) {
 				t.Fatal("non-practice provider")
 			}
 			if item.Status == protocol.BotItemClosed {
+				if m.Stage == 0 && (len(m.Charges) != 3 || len(m.Hires) != 1 || m.Hires[0].Report == "" || m.Decision != "approve") {
+					t.Fatalf("expected one specialist, lead review and manager approval, got %d turns and %d hires (%s)", len(m.Charges), len(m.Hires), m.Decision)
+				}
 				complete++
 				continue
 			}
