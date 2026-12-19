@@ -12,9 +12,11 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/screens"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/studio"
 	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm/kaji/packages/daemon/server"
 	"github.com/yldm/kaji/packages/protocol"
 )
 
@@ -113,6 +115,60 @@ func waitStudioReady(app *nsgotest.App) {
 		}
 	}
 	app.WaitForGone("id:studio-loading", 5*time.Second)
+}
+
+func StudioPractice(t *testing.T) {
+	for _, practice := range []bool{false, true} {
+		name := "before"
+		if practice {
+			name = "after"
+		}
+		t.Run(name, func(t *testing.T) {
+			opts := server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", StudioPractice: practice}
+			d, err := server.Start(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { d.Close() })
+			host := fixture.DialTestDaemon(t, d)
+			options := []nsgotest.Option{nsgotest.Size(1280, 800), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil), fixture.FocusingViews()}
+			if fixture.Headless() {
+				options = append(options, nsgotest.NoGPU())
+			}
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				return shell.RootWithOptions(cx, state.BootOptions{LocalHomeDir: opts.HomeDir, DaemonURL: d.WSURL(), LaunchStudio: true, SkipFirstRun: true})
+			}, options...)
+			app.WaitFor("id:studio-map", 10*time.Second)
+			waitStudioReady(app)
+			if practice {
+				app.WaitUntil(55*time.Second, func() bool {
+					op, err := host.StudioOperations(t.Context())
+					return err == nil && op.Practice && len(op.Knowledge) == 10 && len(op.Minutes) == 0
+				})
+				fixture.ExpireToasts(app)
+			}
+			app.Press("id:studio-company")
+			app.WaitFor("id:studio-ops-open", 8*time.Second)
+			app.Press("id:studio-ops-open")
+			app.WaitFor("id:studio-ops-panel", 6*time.Second)
+			if app.Exists("id:studio-ops-practice") != practice {
+				t.Fatal("unexpected practice mode")
+			}
+			app.Advance(500 * time.Millisecond)
+			app.Screenshot("practice-" + name)
+			if !practice {
+				return
+			}
+			for _, paused := range []bool{true, false} {
+				app.Press("id:studio-ops-practice")
+				app.WaitUntil(6*time.Second, func() bool {
+					op, err := host.StudioOperations(t.Context())
+					return err == nil && op.Limits.PracticePaused == paused && op.Limits.DailyTurns == 40
+				})
+				app.WaitFor("id:studio-ops-practice", 6*time.Second)
+			}
+		})
+	}
 }
 
 func StudioCycle(t *testing.T)   { studioCycle(t, false, false) }

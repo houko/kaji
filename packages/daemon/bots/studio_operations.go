@@ -20,6 +20,7 @@ func (s *Service) StudioOperations() (protocol.StudioOperations, error) {
 	if err != nil {
 		return op, err
 	}
+	op.Practice = s.deps.StudioPractice
 	studioFindings(&op, all)
 	return op, nil
 }

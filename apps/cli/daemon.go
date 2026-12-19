@@ -20,7 +20,7 @@ func newDaemonCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "daemon", Short: "Manage the local Kaji daemon"}
 
 	var listen, webUIDir string
-	var desktopManaged, serviceManaged, webUI bool
+	var desktopManaged, serviceManaged, webUI, practice bool
 	runCmd := &cobra.Command{
 		Use:   "run",
 		Short: "Run the Kaji daemon in the foreground",
@@ -32,10 +32,11 @@ func newDaemonCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return daemoncmd.RunDaemonForeground(listen, desktopManaged, serviceManaged, webHandler)
+			return daemoncmd.RunDaemonForeground(listen, desktopManaged, serviceManaged, webHandler, practice)
 		},
 	}
 	runCmd.Flags().StringVar(&listen, "listen", "", "Listen address (default 127.0.0.1:6767)")
+	runCmd.Flags().BoolVar(&practice, "studio-practice", false, "Run an isolated daily Studio rehearsal with the built-in demo provider only (requires --home and a loopback --listen)")
 	runCmd.Flags().BoolVar(&desktopManaged, "desktop-managed", false, "Mark the daemon as launched and managed by the Kaji desktop app")
 	_ = runCmd.Flags().MarkHidden("desktop-managed")
 	runCmd.Flags().BoolVar(&serviceManaged, "service-managed", false, "Mark the daemon as run by launchd or systemd (`kaji daemon service install`)")

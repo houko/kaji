@@ -75,6 +75,7 @@ type Provider interface {
 
 // Registry manages built-in, plugin, and custom ACP coding agent providers.
 type Registry struct {
+	practiceOnly bool
 	mu           sync.RWMutex
 	providers    map[string]Provider
 	order        []string
@@ -218,6 +219,12 @@ func derivedProvider(id string, conf protocol.ProviderUserConf) (Provider, strin
 	return base, kind, nil
 }
 
+// NewPracticeRegistry keeps only the bundled rehearsal provider, including after plugin updates.
+func NewPracticeRegistry() *Registry {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Registry{practiceOnly: true, ctx: ctx, cancel: cancel, providers: map[string]Provider{"demo": NewMockProvider()}, order: []string{"demo"}, versionCache: make(map[string]string)}
+}
+
 // NewRegistry creates the provider registry: built-in providers (Claude, Codex, OpenCode, Cursor, Kimi, Pi, OMP, Gemini) with their providers.<id> overrides, legacy custom ACP entries, provider profiles declared with `extends`, and the Demo provider.
 func NewRegistry(cfg protocol.DaemonConfig) *Registry {
 	r := &Registry{
@@ -357,6 +364,9 @@ func (r *Registry) InvalidProfiles() []string {
 }
 
 func (r *Registry) Register(p Provider) {
+	if r.practiceOnly {
+		return
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	id := p.ID()
@@ -367,6 +377,9 @@ func (r *Registry) Register(p Provider) {
 }
 
 func (r *Registry) Unregister(id string) {
+	if r.practiceOnly {
+		return
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, exists := r.providers[id]; !exists {

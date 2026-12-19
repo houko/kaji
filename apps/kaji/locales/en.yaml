@@ -5892,6 +5892,10 @@ studioFundNext:
   message: "Settle and approve next project"
 studioDeskIssues:
   message: "Load open issues"
+studioDeskDailyPractice:
+  message: "Daily rehearsal · 09:00"
+studioDeskPracticePaused:
+  message: "Daily rehearsal paused"
 studioDeskOperations:
   message: "Company operations"
 studioDeskStandup:

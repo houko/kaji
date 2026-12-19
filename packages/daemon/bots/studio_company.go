@@ -11,6 +11,8 @@ import (
 	"github.com/yldm/kaji/packages/protocol"
 )
 
+var cycleLeads = [len(protocol.StudioCycle)]string{"Mira", "Aya", "Luna", "Ken", "Rei", "Sora", "Akira", "Hana", "Ren", "Nao"}
+
 var cycleRoles = [len(protocol.StudioCycle)]string{
 	"Project coordinator", "Product analyst", "Designer", "Engineer", "QA analyst",
 	"Release coordinator", "Operations engineer", "Support specialist", "Data analyst", "Finance controller",
@@ -29,7 +31,7 @@ var cycleGoals = [...]string{
 	"Act as finance controller. Reconcile the provided execution ledger and documented expenses. Separate measured costs from missing data. Summarize variance, outstanding risks and the next decision. No transactions.",
 }
 
-func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *protocol.StudioMission, settlement *protocol.BotItem) (protocol.BotItem, error) {
+func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *protocol.StudioMission, settlement *protocol.BotItem, cycle string) (protocol.BotItem, error) {
 	var empty protocol.BotItem
 	staff, err := s.StudioStaff()
 	if err != nil {
@@ -57,7 +59,7 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 		if err := validateCheck(&engineering); err != nil {
 			return empty, err
 		}
-		names := [len(protocol.StudioCycle)]string{"", "Aya", "Luna", "Ken", "Rei", "Sora", "Akira", "Hana", "Ren", "Nao"}
+
 		off := false
 		for i, stage := range protocol.StudioCycle {
 			if i == 0 || slices.ContainsFunc(staff, func(e protocol.StudioEmployee) bool {
@@ -65,7 +67,7 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 			}) {
 				continue
 			}
-			head, e := s.CreateBot(protocol.BotCreateRequest{Name: names[i], Purpose: cycleGoals[i], Provider: b.Provider, Model: b.Model, PermissionMode: b.PermissionMode, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff})
+			head, e := s.CreateBot(protocol.BotCreateRequest{Name: cycleLeads[i], Purpose: cycleGoals[i], Provider: b.Provider, Model: b.Model, PermissionMode: b.PermissionMode, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff})
 			if e != nil {
 				return empty, e
 			}
@@ -78,7 +80,9 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 			return empty, err
 		}
 	}
-	cycle := "cycle-" + uuid.NewString()
+	if cycle == "" {
+		cycle = "cycle-" + uuid.NewString()
+	}
 	items := make([]protocol.BotItem, 0, len(protocol.StudioCycle))
 	for i, stage := range protocol.StudioCycle {
 		m := *base

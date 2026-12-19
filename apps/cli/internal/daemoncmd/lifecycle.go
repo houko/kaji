@@ -28,7 +28,7 @@ import (
 )
 
 // RunDaemonForeground runs the daemon until SIGINT/SIGTERM or a shutdown RPC, and replaces the process on a restart RPC.
-func RunDaemonForeground(listen string, desktopManaged, serviceManaged bool, webHandler http.Handler) error {
+func RunDaemonForeground(listen string, desktopManaged, serviceManaged bool, webHandler http.Handler, practice bool) error {
 	intents := make(chan server.LifecycleIntent, 1)
 	exe, _ := os.Executable()
 	d, err := server.Start(server.Options{
@@ -38,6 +38,7 @@ func RunDaemonForeground(listen string, desktopManaged, serviceManaged bool, web
 		ServiceManaged: serviceManaged,
 		WorkerBinary:   exe,
 		WebUIHandler:   webHandler,
+		StudioPractice: practice,
 		OnLifecycle: func(in server.LifecycleIntent) {
 			select {
 			case intents <- in:

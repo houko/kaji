@@ -151,7 +151,7 @@ func (d *Daemon) registerOptionProviders(reg *providers.Registry) {
 // replaceProviders rebuilds the provider registry from cfg and retires the previous one: its background probes stop, and its helper processes stop once the turns still running on them finish.
 func (d *Daemon) replaceProviders(cfg protocol.DaemonConfig) {
 	old := d.providers
-	d.providers = providers.NewRegistry(cfg)
+	d.providers = d.opts.providerRegistry(cfg)
 	d.plugins.SyncProviders(d.providers, cfg)
 	d.registerOptionProviders(d.providers)
 	d.agents.SetProviders(d.providers)

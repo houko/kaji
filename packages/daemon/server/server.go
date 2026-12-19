@@ -55,6 +55,7 @@ var Version = "0.1.0"
 
 // Options configures a Kaji daemon server instance.
 type Options struct {
+	StudioPractice bool
 	HomeDir        string
 	ListenAddr     string // overrides config.yaml if non-empty
 	DesktopManaged bool
@@ -224,9 +225,21 @@ type outboundFrame struct {
 
 // Start bootstraps storage, providers, agents, PTY worker, MCP server, scheduler, and HTTP/WS listeners.
 func Start(opts Options) (*Daemon, error) {
+	if opts.StudioPractice {
+		if err := preparePracticeHome(opts); err != nil {
+			return nil, err
+		}
+	}
 	cfgMgr, err := config.Open(opts.HomeDir)
 	if err != nil {
 		return nil, err
+	}
+	if !opts.StudioPractice {
+		if _, e := os.Stat(filepath.Join(cfgMgr.HomeDir(), practiceMarker)); e == nil {
+			return nil, errors.New("start this isolated home with --studio-practice")
+		} else if !os.IsNotExist(e) {
+			return nil, e
+		}
 	}
 	// Single-instance lock: two daemons must never share one KAJI_HOME (SQLite, PID record, PTY workers).
 	lock, err := cfgMgr.AcquireLock()
@@ -243,7 +256,7 @@ func Start(opts Options) (*Daemon, error) {
 		store:            st,
 		git:              git.NewService(),
 		files:            files.NewService(),
-		providers:        providers.NewRegistry(cfgMgr.Config()),
+		providers:        opts.providerRegistry(cfgMgr.Config()),
 		plugins:          plugins.NewManager(st),
 		profiles:         profiles.NewManager(st),
 		usage:            usage.NewService(st),
@@ -485,6 +498,9 @@ func Start(opts Options) (*Daemon, error) {
 	d.startPluginRuntime()
 	// Prompts the previous daemon held for its restart start now.
 	go d.agents.ResumeHeldTurns()
+	if opts.StudioPractice {
+		d.bots.StartPractice(func(err error) { d.logger().Error("studio rehearsal paused", "error", err) })
+	}
 	d.logger().Info("daemon listening", "addr", d.listenAddr, "serverId", cfgMgr.ServerID())
 	return d, nil
 }
