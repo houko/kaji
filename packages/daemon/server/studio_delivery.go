@@ -71,19 +71,27 @@ type StudioDelivery struct {
 	Brief, Objective, Criteria, Check string
 	Output                            string
 	MaxTurns                          int
-	ApproveLocal, Preflight           bool
+	ApproveLocal, Preflight, Resume   bool
 }
 
 type DeliveryResult struct {
-	Preflight bool                     `json:"preflight,omitempty"`
-	Turns     int                      `json:"turns"`
-	Limit     int                      `json:"limit"`
-	Package   protocol.StudioPackage   `json:"package"`
-	Strategy  *protocol.StudioStrategy `json:"strategy,omitempty"`
-	Stages    []DeliveryStage          `json:"stages"`
+	Output     string                   `json:"output,omitempty"`
+	ProjectID  string                   `json:"projectId,omitempty"`
+	Cycle      string                   `json:"cycle,omitempty"`
+	State      string                   `json:"state,omitempty"`
+	StopReason string                   `json:"stopReason,omitempty"`
+	Preflight  bool                     `json:"preflight,omitempty"`
+	Turns      int                      `json:"turns"`
+	Limit      int                      `json:"limit"`
+	Package    protocol.StudioPackage   `json:"package"`
+	Strategy   *protocol.StudioStrategy `json:"strategy,omitempty"`
+	Stages     []DeliveryStage          `json:"stages"`
 }
 
 type DeliveryStage struct {
+	Number             int    `json:"number"`
+	Phase              string `json:"phase"`
+	Closed             bool   `json:"closed"`
 	ReviewedEscalation string `json:"reviewedEscalation,omitempty"`
 	Room               string `json:"room"`
 	Summary            string `json:"summary"`
@@ -92,10 +100,13 @@ type DeliveryStage struct {
 }
 
 func (o StudioDelivery) validate() error {
-	if o.ApproveLocal == o.Preflight || o.MaxTurns < 1 || o.MaxTurns > 40 {
+	if o.ApproveLocal == o.Preflight || o.MaxTurns < 1 || (!o.Resume && o.MaxTurns > 40) {
 		return errors.New("choose preflight or local approval and a turn limit of 1–40")
 	}
-	if !filepath.IsAbs(o.Output) || strings.TrimSpace(o.Brief) == "" || strings.TrimSpace(o.Criteria) == "" || strings.TrimSpace(o.Objective) == "" {
+	if o.Resume && (o.Preflight || o.Brief != "" || o.Criteria != "" || o.Objective != "") {
+		return errors.New("resume uses the original scope and requires explicit approval")
+	}
+	if !filepath.IsAbs(o.Output) || !o.Resume && (strings.TrimSpace(o.Brief) == "" || strings.TrimSpace(o.Criteria) == "" || strings.TrimSpace(o.Objective) == "") {
 		return errors.New("an absolute output path, objective, brief and acceptance criteria are required")
 	}
 	if strings.TrimSpace(o.Check) == "" || len(o.Check) > 4096 || strings.ContainsRune(o.Check, 0) {
@@ -110,7 +121,15 @@ func DeliverStudio(ctx context.Context, o StudioDelivery, logf func(string, ...a
 	if err := o.validate(); err != nil {
 		return result, err
 	}
-	if _, err := os.Lstat(o.Output); err == nil {
+	if o.Resume {
+		previous, err := ReadDeliveryProgress(o.Output)
+		if err != nil {
+			return result, err
+		}
+		if err := previous.validateResume(o); err != nil {
+			return result, err
+		}
+	} else if _, err := os.Lstat(o.Output); err == nil {
 		return result, fmt.Errorf("fresh output directory required: %w", os.ErrExist)
 	} else if !os.IsNotExist(err) {
 		return result, err
@@ -132,32 +151,60 @@ func DeliverStudio(ctx context.Context, o StudioDelivery, logf func(string, ...a
 	if data, err := login.CombinedOutput(); err != nil || !strings.Contains(string(data), "Logged in using ChatGPT") {
 		return result, errors.New("ChatGPT subscription sign-in required")
 	}
-	if err := os.Mkdir(o.Output, 0700); err != nil {
-		return result, fmt.Errorf("fresh output directory required: %w", err)
-	}
-	p := &studioSubscription{Provider: providers.NewCodexProvider(protocol.ProviderUserConf{}), dir: o.Output, limit: int32(o.MaxTurns), log: logf}
-	if o.Preflight {
-		p.limit = 0
-		defer os.Remove(o.Output)
-	}
-	root, err := os.MkdirTemp("", "kaji-delivery-")
-	if err != nil {
-		return result, err
-	}
-	defer os.RemoveAll(root)
+	return runDelivery(ctx, o, providers.NewCodexProvider(protocol.ProviderUserConf{}), logf)
+}
+
+func runDelivery(ctx context.Context, o StudioDelivery, provider providers.Provider, logf func(string, ...any)) (result DeliveryResult, err error) {
+	root := filepath.Join(o.Output, ".studio")
 	dir := filepath.Join(root, "project")
-	for _, args := range [][]string{{"init", "-q", "-b", "main", dir}, {"-C", dir, "-c", "user.name=Studio", "-c", "user.email=studio@example.invalid", "commit", "--allow-empty", "-qm", "initial"}} {
-		if err := exec.CommandContext(ctx, "git", args...).Run(); err != nil {
-			return result, fmt.Errorf("initialize project: %w", err)
+	home := filepath.Join(root, "home")
+	if o.Resume {
+		result, err = ReadDeliveryProgress(o.Output)
+		if err != nil {
+			return result, err
+		}
+		if err = result.validateResume(o); err != nil {
+			return result, err
+		}
+	} else {
+		if err = os.Mkdir(o.Output, 0700); err != nil {
+			return result, fmt.Errorf("fresh output directory required: %w", err)
+		}
+		if o.Preflight {
+			defer os.Remove(o.Output)
+		}
+		if err = os.Mkdir(root, 0700); err != nil {
+			return result, err
 		}
 	}
-	home := filepath.Join(root, "home")
-	cfg, err := config.Open(home)
-	if err != nil {
-		return result, err
+	start := result.Turns
+	p := &studioSubscription{Provider: provider, dir: o.Output, limit: int32(o.MaxTurns), log: logf}
+	p.turns.Store(int32(start))
+	if o.Preflight {
+		p.limit = 0
 	}
-	if err := cfg.SetPassword(rand.Text()); err != nil {
-		return result, err
+	// Persist unfinished projects. Only this process's preflight or completed run may remove the private workspace.
+	defer func() {
+		if result.State == "complete" || (!o.Resume && result.Cycle == "") {
+			err = errors.Join(err, os.RemoveAll(root))
+		}
+	}()
+	if !o.Resume {
+		if err = os.WriteFile(filepath.Join(root, "check"), []byte(strings.TrimSpace(o.Check)), 0600); err != nil {
+			return result, err
+		}
+		for _, args := range [][]string{{"init", "-q", "-b", "main", dir}, {"-C", dir, "-c", "user.name=Studio", "-c", "user.email=studio@example.invalid", "commit", "--allow-empty", "-qm", "initial"}} {
+			if err := exec.CommandContext(ctx, "git", args...).Run(); err != nil {
+				return result, fmt.Errorf("initialize project: %w", err)
+			}
+		}
+		cfg, err := config.Open(home)
+		if err != nil {
+			return result, err
+		}
+		if err := cfg.SetPassword(rand.Text()); err != nil {
+			return result, err
+		}
 	}
 	d, err := Start(Options{HomeDir: home, ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{p}})
 	if err != nil {
@@ -169,35 +216,75 @@ func DeliverStudio(ctx context.Context, o StudioDelivery, logf func(string, ...a
 		return result, err
 	}
 	defer cl.Close()
-	if _, err := cl.SetStudioLimits(ctx, protocol.StudioLimits{DailyTurns: o.MaxTurns}); err != nil {
-		return result, err
-	}
-	project, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: dir})
+	before, err := cl.StudioOperations(ctx)
 	if err != nil {
 		return result, err
 	}
-	off := false
-	lead, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Delivery", Provider: "codex", PermissionMode: protocol.BotPermAsk, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff})
-	if err != nil {
-		return result, err
-	}
-	if o.Preflight {
-		if !project.IsGitRepo || lead.Provider != p.ID() || p.turns.Load() != 0 {
-			return result, errors.New("unexpected project, provider or turn during preflight")
+	limits := before.Limits
+	limits.DailyTurns = before.Ledger.Days[before.Today] + o.MaxTurns - start
+	if o.Resume {
+		projects, e := cl.ListProjects(ctx)
+		if e != nil {
+			return result, e
 		}
-		return DeliveryResult{Preflight: true}, nil
+		if len(projects) != 1 || projects[0].ID != result.ProjectID || projects[0].Path != dir {
+			return result, errors.New("unexpected recovery project")
+		}
+		if current, e := ReadDeliveryProgress(o.Output); e != nil || current.Turns != start || current.Cycle != result.Cycle {
+			return result, errors.New("recovery state changed")
+		}
+		items, e := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
+		if e != nil {
+			return result, e
+		}
+		if e = result.snapshot(items, p.ID(), o.Check); e != nil {
+			return result, e
+		}
+		// Re-export from the immutable checkpoint instead of trusting an old path.
+		result.Package = protocol.StudioPackage{}
 	}
-	first, err := cl.StudioOrder(ctx, protocol.StudioOrder{Managed: true, Company: true, Enqueue: true, RecruitHeads: true, Room: "product", Seats: 1, ProjectID: project.ID, BotID: lead.ID, BudgetUSD: 10, Brief: o.Brief, Objective: o.Objective, Criteria: o.Criteria, Check: o.Check})
-	if err != nil {
+	if _, err = cl.SetStudioLimits(ctx, limits); err != nil {
 		return result, err
 	}
-	if first.Studio == nil || first.Studio.Cycle == "" {
-		return result, errors.New("missing delivery cycle")
+	if !o.Resume {
+		project, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: dir})
+		if err != nil {
+			return result, err
+		}
+		off := false
+		lead, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Delivery", Provider: p.ID(), PermissionMode: protocol.BotPermAsk, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff})
+		if err != nil {
+			return result, err
+		}
+		if o.Preflight {
+			if !project.IsGitRepo || lead.Provider != p.ID() || p.turns.Load() != 0 {
+				return result, errors.New("unexpected project, provider or turn during preflight")
+			}
+			return DeliveryResult{Preflight: true}, nil
+		}
+		first, err := cl.StudioOrder(ctx, protocol.StudioOrder{Managed: true, Company: true, Enqueue: true, RecruitHeads: true, Room: "product", Seats: 1, ProjectID: project.ID, BotID: lead.ID, BudgetUSD: 10, Brief: o.Brief, Objective: o.Objective, Criteria: o.Criteria, Check: o.Check})
+		if err != nil {
+			return result, err
+		}
+		if first.Studio == nil || first.Studio.Cycle == "" {
+			return result, errors.New("missing delivery cycle")
+		}
+		result.Cycle, result.ProjectID, result.Output = first.Studio.Cycle, project.ID, o.Output
 	}
 	result.Limit = o.MaxTurns
-	if err := result.follow(ctx, cl, first.Studio.Cycle, project.ID, p.ID(), o, logf); err != nil {
-		result.Turns = min(int(p.turns.Load()), o.MaxTurns)
-		return result, fmt.Errorf("delivery stopped after %d/%d reservations in %s: %w", result.Turns, o.MaxTurns, o.Output, err)
+	result.State, result.StopReason = "running", ""
+	defer func() {
+		if err != nil {
+			result.Turns = min(int(p.turns.Load()), o.MaxTurns)
+			result.State, result.StopReason = "paused", err.Error()
+			err = errors.Join(fmt.Errorf("delivery paused after %d/%d reservations in %s: %w", result.Turns, o.MaxTurns, o.Output, err), result.saveProgress())
+		}
+	}()
+	if err = result.saveProgress(); err != nil {
+		return result, err
+	}
+	if err = result.follow(ctx, cl, result.Cycle, result.ProjectID, p.ID(), o, logf); err != nil {
+		return result, err
 	}
 	status, err := exec.CommandContext(ctx, "git", "-C", dir, "status", "--porcelain").Output()
 	if err != nil || len(status) > 0 {
@@ -208,14 +295,18 @@ func DeliverStudio(ctx context.Context, o StudioDelivery, logf func(string, ...a
 		return result, err
 	}
 	result.Turns = int(p.turns.Load())
-	if op.Ledger.Total.Turns != result.Turns || result.Turns > o.MaxTurns || len(op.Minutes) != 0 {
+	if (before.Ledger.Month == op.Ledger.Month && op.Ledger.Total.Turns-before.Ledger.Total.Turns != result.Turns-start) || result.Turns > o.MaxTurns || len(op.Minutes) != 0 {
 		return result, fmt.Errorf("unexpected final ledger: %d calls, %d recorded, %d active", result.Turns, op.Ledger.Total.Turns, len(op.Minutes))
 	}
+	result.State = "complete"
 	report, err := json.MarshalIndent(result, "", "  ")
 	if err != nil {
 		return result, err
 	}
-	return result, os.WriteFile(filepath.Join(o.Output, "delivery.json"), report, 0600)
+	if err = config.WriteFileAtomic(filepath.Join(o.Output, "delivery.json"), report, 0600); err != nil {
+		return result, err
+	}
+	return result, result.saveProgress()
 }
 
 func (o StudioDelivery) approveDelivery(ctx context.Context, it protocol.BotItem) error {
@@ -249,7 +340,8 @@ func (r *DeliveryResult) follow(ctx context.Context, cl *client.Client, cycle, p
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	last := ""
-	r.Stages = make([]DeliveryStage, len(protocol.StudioCycle))
+	r.Cycle, r.ProjectID = cycle, project
+	var lastUpdate [len(protocol.StudioCycle)]time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -260,28 +352,54 @@ func (r *DeliveryResult) follow(ctx context.Context, cl *client.Client, cycle, p
 		if err != nil {
 			return err
 		}
-		if len(items) != len(r.Stages) {
-			return fmt.Errorf("unexpected delivery queue size %d", len(items))
+		if err := r.snapshot(items, provider, o.Check); err != nil {
+			return err
 		}
-		var seen [len(protocol.StudioCycle)]bool
+		// The queue can return the latest failure before an earlier approved release. Export it before acting on pending work.
 		closed := 0
 		for _, it := range items {
 			m := it.Studio
-			if m == nil || m.Cycle != cycle || m.ProjectID != project || m.Provider != provider || m.Stage < 0 || m.Stage >= len(seen) || seen[m.Stage] || m.Room != protocol.StudioCycle[m.Stage].Room {
-				return errors.New("unexpected delivery project or stage")
-			}
-			seen[m.Stage] = true
 			if it.Status == protocol.BotItemClosed {
 				closed++
-				s := DeliveryStage{Room: m.Room, Summary: it.Summary}
-				if m.ManagerEscalated {
-					s.ReviewedEscalation = m.DecisionReason
+				if m.Stage == 5 && r.Package.Path == "" {
+					if !m.Evidence.Passed() {
+						return errors.New("missing verified release evidence")
+					}
+					pkg, err := cl.StudioPackage(ctx, it)
+					if err != nil {
+						return err
+					}
+					if err = saveRelease(&pkg, o.Output, m.Evidence.Checkpoint); err != nil {
+						return err
+					}
+					r.Package = pkg
+					logf("verified local release %s", pkg.Path)
 				}
-				if e := m.Evidence; e != nil {
-					s.Checkpoint = e.Checkpoint
-					s.ExitCode = e.ExitCode
+				if m.Stage == len(r.Stages)-1 {
+					r.Strategy = m.Strategy
 				}
-				r.Stages[m.Stage] = s
+			}
+		}
+		var updates [len(protocol.StudioCycle)]time.Time
+		for _, it := range items {
+			updates[it.Studio.Stage] = it.UpdatedAt
+		}
+		if r.Output != "" && lastUpdate != updates {
+			lastUpdate = updates
+			if err := r.saveProgress(); err != nil {
+				return err
+			}
+		}
+		if o.Resume {
+			o.Resume = false
+			if err := resumeDeliveryStage(ctx, cl, items); err != nil {
+				return err
+			}
+			continue
+		}
+		for _, it := range items {
+			m := it.Studio
+			if it.Status == protocol.BotItemClosed {
 				continue
 			}
 			if it.Status == protocol.BotItemPlanned && m.Phase == "queued" {
@@ -302,22 +420,8 @@ func (r *DeliveryResult) follow(ctx context.Context, cl *client.Client, cycle, p
 				return fmt.Errorf("%s: %w: %.250s %.200s", state, err, it.WaitReason, m.DecisionReason)
 			}
 			it.Status = protocol.BotItemClosed
-			saved, err := cl.UpsertBotItem(ctx, it)
-			if err != nil {
+			if _, err := cl.UpsertBotItem(ctx, it); err != nil {
 				return err
-			}
-			if m.Stage == 5 {
-				pkg, err := cl.StudioPackage(ctx, saved)
-				if err != nil {
-					return err
-				}
-				if err := saveRelease(&pkg, o.Output, m.Evidence.Checkpoint); err != nil {
-					return err
-				}
-				r.Package = pkg
-				logf("verified local release %s", pkg.Path)
-			} else if m.Stage == len(r.Stages)-1 {
-				r.Strategy = m.Strategy
 			}
 		}
 		if closed == len(r.Stages) {

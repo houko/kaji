@@ -190,7 +190,7 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 		defer cancel()
 		out := t.TempDir()
 		var result DeliveryResult
-		if err := result.follow(ctx, cl, first.Studio.Cycle, project.ID, p.ID(), StudioDelivery{Output: out}, t.Logf); err != nil {
+		if err := result.follow(ctx, cl, first.Studio.Cycle, project.ID, p.ID(), StudioDelivery{Output: out, Check: order.Check}, t.Logf); err != nil {
 			t.Fatal(err)
 		}
 		kickoff, ok, err := d.store.GetBotItem(first.ID)

@@ -26,7 +26,7 @@ func newStudioCmd() *cobra.Command {
 	deliver := &cobra.Command{
 		Use: "deliver", Args: cobra.NoArgs,
 		Short: "Spend ChatGPT subscription turns on one new Git project and export a local ZIP",
-		Long:  "Run a single ten-stage company cycle in a new temporary Git repository. Uses the signed-in Codex subscription. The trusted check runs in a local shell against generated files. Only the turn reservations, verified ZIP and final report persist. No existing daemon, publication or follow-up cycle is needed.",
+		Long:  "Run a single ten-stage company cycle in a new temporary Git repository. Uses the signed-in Codex subscription. The trusted check runs in a local shell against generated files. Paused work keeps its private .studio directory. Resume only your own trusted output with the same check and an explicit cumulative ceiling. Share only release.zip. No existing daemon, publication or follow-up cycle is needed.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			for _, key := range []string{"KAJI_METADATA_GENERATION", "KAJI_PROVIDER_CATALOG_REFRESH"} {
 				if err := os.Setenv(key, "manual"); err != nil {
@@ -54,6 +54,12 @@ func newStudioCmd() *cobra.Command {
 				}
 			})
 			if err != nil {
+				if result.State == "paused" {
+					cmd.SilenceUsage = true
+					if !cmdutil.FlagQuiet {
+						fmt.Fprintf(cmd.ErrOrStderr(), "Inspect saved progress with kaji studio status --output %q.\n", o.Output)
+					}
+				}
 				return err
 			}
 			cmdutil.PrintOutput(result, func() {
@@ -70,22 +76,53 @@ func newStudioCmd() *cobra.Command {
 		},
 	}
 	flags := deliver.Flags()
-	flags.StringVar(&o.Output, "output", "", "New directory for turn reservations, release.zip and delivery.json")
+	flags.StringVar(&o.Output, "output", "", "Delivery directory (must be new unless resuming)")
 	flags.StringVar(&o.Objective, "objective", "", "Business objective")
 	flags.StringVar(&o.Brief, "brief", "", "Local project scope and constraints")
 	flags.StringVar(&o.Criteria, "criteria", "", "Acceptance criteria")
 	flags.StringVar(&o.Check, "check", "", "Trusted local shell command for engineering, QA and release")
-	flags.IntVar(&o.MaxTurns, "max-turns", 0, "Maximum subscription turns, including failures (1–40)")
+	flags.IntVar(&o.MaxTurns, "max-turns", 0, "Cumulative turn ceiling including failures (1–40 new turns per invocation)")
 	flags.BoolVar(&o.ApproveLocal, "approve-local", false, "Approve a checked local ZIP and close the final strategy review without funding further work")
+	flags.BoolVar(&o.Resume, "resume", false, "Resume the original project, counting all previous attempts against --max-turns")
 	flags.BoolVar(&o.Preflight, "preflight", false, "Verify login, output, isolated daemon and Git setup without dispatching work or running the check")
 	flags.BoolVar(&interactive, "review", false, "Pause on a manager escalation for an explicit stage decision on stdin")
 	deliver.MarkFlagsMutuallyExclusive("review", "preflight")
+	deliver.MarkFlagsMutuallyExclusive("resume", "preflight")
 	deliver.MarkFlagsMutuallyExclusive("approve-local", "preflight")
 	deliver.MarkFlagsOneRequired("approve-local", "preflight")
-	for _, flag := range []string{"output", "objective", "brief", "criteria", "check", "max-turns"} {
+	for _, flag := range []string{"output", "check", "max-turns"} {
 		_ = deliver.MarkFlagRequired(flag)
 	}
-	root.AddCommand(deliver)
+	var path string
+	status := &cobra.Command{Use: "status", Args: cobra.NoArgs, Short: "Read saved delivery progress offline without starting a daemon or using model turns", RunE: func(cmd *cobra.Command, args []string) error {
+		dir, err := filepath.Abs(path)
+		if err != nil {
+			return err
+		}
+		result, err := server.ReadDeliveryProgress(dir)
+		if err != nil {
+			return err
+		}
+		cmdutil.PrintOutput(result, func() {
+			closed := 0
+			for _, stage := range result.Stages {
+				if stage.Closed {
+					closed++
+				}
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "%s  %d/%d stages closed  %d/%d turns\n", result.State, closed, len(result.Stages), result.Turns, result.Limit)
+			if result.Package.Path != "" {
+				fmt.Fprintln(cmd.OutOrStdout(), result.Package.Path)
+			}
+			if result.StopReason != "" {
+				fmt.Fprintf(cmd.OutOrStdout(), "%q\n", result.StopReason)
+			}
+		})
+		return nil
+	}}
+	status.Flags().StringVar(&path, "output", "", "Delivery directory")
+	_ = status.MarkFlagRequired("output")
+	root.AddCommand(deliver, status)
 	return root
 }
 

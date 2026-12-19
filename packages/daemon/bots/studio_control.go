@@ -32,7 +32,9 @@ func (s *Service) launchStudio(r *studioRun, saved protocol.BotItem, previous st
 		defer s.studio.Done()
 		defer cancel()
 		var err error
-		if verifyOnly {
+		if verifyOnly && snapshot.Phase == "reviewing" {
+			err = r.manageReview()
+		} else if verifyOnly {
 			err = r.verify()
 		} else {
 			err = r.execute(previous)
@@ -141,7 +143,8 @@ func (s *Service) StudioControl(req protocol.StudioControl) (protocol.BotItem, e
 		item.Studio = &clone
 		return s.saveItem(item)
 	}
-	verifyOnly := req.Action == "recheck"
+	resumeReview := req.Action == "resume-review"
+	verifyOnly := req.Action == "recheck" || resumeReview
 	switch req.Action {
 	case "resume", "resume-checkpoint":
 		if req.Action == "resume-checkpoint" {
@@ -164,6 +167,14 @@ func (s *Service) StudioControl(req protocol.StudioControl) (protocol.BotItem, e
 			return empty, errBudget
 		}
 		verifyOnly = item.Summary != "" && (m.Check != "" || m.ManagerID != "")
+	case "resume-review":
+		// Reuse the checked tree. A quota interruption must not rerun a shell command.
+		if req.Check != "" || m.ManagerID == "" || m.OwnerReview || m.ManagerEscalated || m.DecisionReason != ErrStudioTurnLimit.Error() || m.Evidence == nil || m.Evidence.Tree == "" || m.BaseTree == "" || m.BudgetReached() {
+			return empty, errors.New("no interrupted manager review")
+		}
+		if err := s.validateDelivery(item); err != nil {
+			return empty, err
+		}
 	case "recheck":
 		if m.Phase != "review" || m.ProjectID == "" {
 			return empty, errors.New("project is not ready for checks")
@@ -278,10 +289,14 @@ func (s *Service) StudioControl(req protocol.StudioControl) (protocol.BotItem, e
 	s.studio.Add(1)
 	s.mu.Unlock()
 	item.Status, item.WaitReason = protocol.BotItemInProgress, ""
-	archiveStudioCheck(m)
 	m.Phase, m.ActiveID, m.ResumeTree = "planning", "", ""
-	if verifyOnly {
-		m.Phase = "checking"
+	if resumeReview {
+		m.Phase = "reviewing"
+	} else {
+		archiveStudioCheck(m)
+		if verifyOnly {
+			m.Phase = "checking"
+		}
 	}
 	saved, err := s.saveItem(item)
 	if err != nil {

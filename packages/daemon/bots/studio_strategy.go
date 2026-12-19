@@ -74,6 +74,10 @@ func (r *studioRun) planNextCycle() error {
 	}
 	reply, err := r.turn(a.ID, "[Studio strategy]\nEvaluate the owner objective from the local evidence. Identify the most important remaining unmet need. Cite a concrete result, check or gap in reason. Never invent metrics. Choose complete for a met objective, hold for missing evidence or a decision, propose only for one distinct local deliverable. Never request external actions. Return only JSON with action (complete, hold or propose) and reason (max 600 characters). Only propose includes brief (max 300) and measurable criteria (max 800). Use the owner's language.\n"+string(data))
 	if err != nil {
+		// A rejected reservation made no request. Never retry a strategy turn that actually started.
+		if errors.Is(err, ErrStudioTurnLimit) {
+			m.StrategyUsed = false
+		}
 		return err
 	}
 	if _, err = r.s.studioManager(m); err != nil {
