@@ -76,9 +76,14 @@ func addReceipt(l *protocol.StudioLedger, at time.Time, room, provider string, u
 	l.Departments[room] = d
 }
 
+const dailyTurnLimit = "daily turn limit reached"
+
+// ErrStudioTurnLimit means the request stopped before the provider received a turn.
+var ErrStudioTurnLimit = errors.New("Studio: " + dailyTurnLimit)
+
 func studioLimitReason(l protocol.StudioLedger, v protocol.StudioLimits, day, room, provider string) string {
 	if v.DailyTurns > 0 && l.Days[day] >= v.DailyTurns {
-		return "daily turn limit reached"
+		return dailyTurnLimit
 	}
 	if provider == "demo" {
 		return ""
@@ -116,6 +121,9 @@ func (s *Service) reserveStudioTurn(now time.Time, room, provider string) error 
 		return err
 	}
 	if reason := studioLimitReason(l, v, now.Format("2006-01-02"), room, provider); reason != "" {
+		if reason == dailyTurnLimit {
+			return ErrStudioTurnLimit
+		}
 		return fmt.Errorf("Studio: %s", reason)
 	}
 	addReceipt(&l, now, room, provider, 0)

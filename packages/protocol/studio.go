@@ -297,6 +297,9 @@ type StudioStrategy struct {
 
 // StudioMission is stored with its BotItem and streamed on the existing item feed.
 type StudioMission struct {
+	// Only a validated manager verdict can request interactive sign-off. Operational errors also use the legacy escalate decision.
+	ManagerEscalated bool `json:"managerEscalated,omitempty"`
+
 	StrategyTree    string              `json:"strategyTree,omitempty"`
 	Mandate         *StudioMandate      `json:"mandate,omitempty"`
 	Strategy        *StudioStrategy     `json:"strategy,omitempty"`

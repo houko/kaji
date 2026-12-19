@@ -43,7 +43,7 @@ func archiveStudioCheck(m *protocol.StudioMission) {
 // Check results come from the daemon. A model's report cannot certify a build.
 func (r *studioRun) verify() error {
 	m := r.item.Studio
-	m.Decision, m.DecisionReason = "", ""
+	m.Decision, m.DecisionReason, m.ManagerEscalated = "", "", false
 	if m.BaseTree != "" || m.Check != "" {
 		archiveStudioCheck(m)
 		m.Phase, m.ActiveID = "checking", ""

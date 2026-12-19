@@ -111,6 +111,12 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 		}
 		items = append(items, protocol.BotItem{ID: "studio-" + uuid.NewString(), BotID: owner.ID, AssigneeType: "bot", AssigneeID: owner.ID, Title: req.Brief, Status: protocol.BotItemPlanned, Source: "studio", Studio: &m})
 	}
+	// Snapshot the actual assignments, including any fallback to the cycle manager.
+	owners := make([]string, len(items))
+	for i, it := range items {
+		owners[i] = fmt.Sprintf("%s: %q", cycleRoles[i], it.Studio.Lead)
+	}
+	items[0].Studio.Resources = []string{"Assigned stage owners in order: " + strings.Join(owners, ", ")}
 	// Commit owner sign-off and the full next queue together under studioMu.
 	if settlement != nil {
 		settlement.Status = protocol.BotItemClosed

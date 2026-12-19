@@ -44,6 +44,7 @@ func newRootCmd() *cobra.Command {
 	// Top-level Docker-style shortcuts
 	root.AddCommand(
 		lab.Command(),
+		newStudioCmd(),
 		agentcmd.NewRunCmd(),
 		agentcmd.NewListAgentsCmd("ls"),
 		agentcmd.NewSendCmd(),
