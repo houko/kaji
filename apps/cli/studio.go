@@ -1,0 +1,78 @@
+//go:build !js
+
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/signal"
+	"path/filepath"
+
+	"github.com/spf13/cobra"
+	"github.com/yldm/kaji/apps/cli/internal/cmdutil"
+	"github.com/yldm/kaji/packages/daemon/server"
+)
+
+func newStudioCmd() *cobra.Command {
+	root := &cobra.Command{Use: "studio", Short: "Run isolated Studio work"}
+	var o server.StudioDelivery
+	deliver := &cobra.Command{
+		Use: "deliver", Args: cobra.NoArgs,
+		Short: "Spend ChatGPT subscription turns on one new Git project and export a local ZIP",
+		Long:  "Run a single ten-stage company cycle in a new temporary Git repository. Uses the signed-in Codex subscription. The trusted check runs in a local shell against generated files. Only the turn reservations, verified ZIP and final report persist. No existing daemon, publication or follow-up cycle is needed.",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			for _, key := range []string{"KAJI_METADATA_GENERATION", "KAJI_PROVIDER_CATALOG_REFRESH"} {
+				if err := os.Setenv(key, "manual"); err != nil {
+					return err
+				}
+			}
+			for _, key := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID"} {
+				if err := os.Unsetenv(key); err != nil {
+					return err
+				}
+			}
+			dir, err := filepath.Abs(o.Output)
+			if err != nil {
+				return err
+			}
+			o.Output = dir
+			ctx, cancel := signal.NotifyContext(cmd.Context(), os.Interrupt)
+			defer cancel()
+			result, err := server.DeliverStudio(ctx, o, func(format string, args ...any) {
+				if !cmdutil.FlagQuiet {
+					fmt.Fprintf(cmd.ErrOrStderr(), format+"\n", args...)
+				}
+			})
+			if err != nil {
+				return err
+			}
+			cmdutil.PrintOutput(result, func() {
+				if result.Preflight {
+					fmt.Fprintln(cmd.OutOrStdout(), "Preflight passed. Subscription login, new Git project and isolated daemon ready. No turns used.")
+					return
+				}
+				fmt.Fprintln(cmd.OutOrStdout(), result.Package.Path)
+				if !cmdutil.FlagQuiet {
+					fmt.Fprintf(cmd.OutOrStdout(), "%d stages, %d/%d turns, strategy %s\n", len(result.Stages), result.Turns, result.Limit, result.Strategy.Action)
+				}
+			})
+			return nil
+		},
+	}
+	flags := deliver.Flags()
+	flags.StringVar(&o.Output, "output", "", "New directory for turn reservations, release.zip and delivery.json")
+	flags.StringVar(&o.Objective, "objective", "", "Business objective")
+	flags.StringVar(&o.Brief, "brief", "", "Local project scope and constraints")
+	flags.StringVar(&o.Criteria, "criteria", "", "Acceptance criteria")
+	flags.StringVar(&o.Check, "check", "", "Trusted local shell command for engineering, QA and release")
+	flags.IntVar(&o.MaxTurns, "max-turns", 0, "Maximum subscription turns, including failures (1–40)")
+	flags.BoolVar(&o.ApproveLocal, "approve-local", false, "Approve a checked local ZIP and close the final strategy review without funding further work")
+	flags.BoolVar(&o.Preflight, "preflight", false, "Verify login, output, isolated daemon and Git setup without dispatching work or running the check")
+	deliver.MarkFlagsMutuallyExclusive("approve-local", "preflight")
+	deliver.MarkFlagsOneRequired("approve-local", "preflight")
+	for _, flag := range []string{"output", "objective", "brief", "criteria", "check", "max-turns"} {
+		_ = deliver.MarkFlagRequired(flag)
+	}
+	root.AddCommand(deliver)
+	return root
+}

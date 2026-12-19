@@ -105,7 +105,7 @@ func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, 
 }
 
 func TestStudioManagedCompany(t *testing.T) {
-	for _, scenario := range []string{"approved", "bad-verdict", "failed-twice", "checkout-drift", "restart", "restart-drift", "takeover", "strategy"} {
+	for _, scenario := range []string{"approved", "bad-verdict", "failed-twice", "checkout-drift", "restart", "restart-drift", "takeover", "strategy", "delivery"} {
 		t.Run(scenario, func(t *testing.T) { testStudioManagedCompany(t, scenario) })
 	}
 }
@@ -168,7 +168,7 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 		t.Fatal("missing budget accepted")
 	}
 	order.BudgetUSD = 10
-	if scenario == "strategy" {
+	if scenario == "strategy" || scenario == "delivery" {
 		order.Objective = "Improve onboarding"
 	}
 	gates := []int{5, 9}
@@ -184,6 +184,27 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 	first, err := cl.StudioOrder(ctx, order)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if scenario == "delivery" {
+		ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+		defer cancel()
+		out := t.TempDir()
+		var result DeliveryResult
+		if err := result.follow(ctx, cl, first.Studio.Cycle, project.ID, p.ID(), out, t.Logf); err != nil {
+			t.Fatal(err)
+		}
+		if result.Strategy.Action != "propose" || result.Package.Commit != result.Stages[5].Checkpoint || p.plans.Load() != 1 {
+			t.Fatal("wrong delivery checkpoint or follow-up")
+		}
+		files, err := zip.OpenReader(filepath.Join(out, "release.zip"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer files.Close()
+		if len(files.File) != 4 || shipGit(t, repo, "status", "--porcelain") != "" {
+			t.Fatal("incomplete ZIP or original checkout changed")
+		}
+		return
 	}
 	if scenario == "takeover" {
 		select {
