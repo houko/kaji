@@ -10,6 +10,22 @@ import (
 	"github.com/yldm/kaji/packages/protocol"
 )
 
+func TestStudioManagerReports(t *testing.T) {
+	m := &protocol.StudioMission{Hires: []protocol.StudioHire{
+		{Role: "Product", Report: "A01 " + strings.Repeat("验", 6500)},
+		{Role: "QA", Report: "A02 check failed"},
+		{Role: "No report"},
+	}}
+	reports := managerReports(m)
+	if len(reports) != 2 || !strings.Contains(reports[0], "A01") || !strings.HasSuffix(reports[0], "…") || !strings.Contains(reports[1], "A02 check failed") {
+		t.Fatal("worker evidence was lost or not bounded")
+	}
+	m.Hires = nil
+	if len(managerReports(m)) != 0 {
+		t.Fatal("invented work")
+	}
+}
+
 func TestStudioManagerVerdict(t *testing.T) {
 	for _, reply := range []string{"ok", `{"action":"approve"}`, `{"action":"publish","reason":"ship"}`, `{"action":"approve","reason":"  "}`, `{"action":"approve","reason":"ok"} trailing`, `{"action":"revise","reason":"` + strings.Repeat("字", 501) + `"}`} {
 		if _, err := parseVerdict(reply); err == nil {

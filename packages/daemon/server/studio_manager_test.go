@@ -190,8 +190,18 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 		defer cancel()
 		out := t.TempDir()
 		var result DeliveryResult
-		if err := result.follow(ctx, cl, first.Studio.Cycle, project.ID, p.ID(), out, t.Logf); err != nil {
+		if err := result.follow(ctx, cl, first.Studio.Cycle, project.ID, p.ID(), StudioDelivery{Output: out}, t.Logf); err != nil {
 			t.Fatal(err)
+		}
+		kickoff, ok, err := d.store.GetBotItem(first.ID)
+		if err != nil || !ok || kickoff.Studio == nil {
+			t.Fatalf("missing kickoff: %v", err)
+		}
+		roster := strings.Join(kickoff.Studio.Resources, "\n")
+		for _, assignment := range []string{`Project coordinator: "Manager"`, `Engineer: "Ken"`, `QA analyst: "Rei"`, `Release coordinator: "Sora"`, `Finance controller: "Nao"`} {
+			if !strings.Contains(roster, assignment) {
+				t.Fatalf("kickoff did not receive %s", assignment)
+			}
 		}
 		if result.Strategy.Action != "propose" || result.Package.Commit != result.Stages[5].Checkpoint || p.plans.Load() != 1 {
 			t.Fatal("wrong delivery checkpoint or follow-up")

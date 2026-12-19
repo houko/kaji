@@ -423,6 +423,9 @@ func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pen
 		mission.Resources = projectLessons(prior, mission)
 	}
 	if pending != nil && mission.Cycle != "" {
+		if mission.Stage == 0 {
+			mission.Resources = append(mission.Resources, pending.Studio.Resources...)
+		}
 		history, e := s.cycleHistory(mission)
 		if e != nil {
 			return empty, e

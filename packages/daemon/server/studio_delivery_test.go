@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -76,31 +77,46 @@ func TestStudioDeliveryReservations(t *testing.T) {
 }
 
 func TestStudioDeliveryReview(t *testing.T) {
+	var o StudioDelivery
 	exit := 0
 	m := &protocol.StudioMission{Phase: "review", Stage: 5, Check: "test -s index.html", Evidence: &protocol.StudioEvidence{Checkpoint: "verified", ExitCode: &exit}}
 	item := protocol.BotItem{Studio: m, Status: protocol.BotItemNeedsYou, Summary: "Local page ready"}
-	if err := approveDelivery(item); err != nil {
+	if err := o.approveDelivery(t.Context(), item); err != nil {
 		t.Fatal(err)
 	}
 	exit = 1
-	if approveDelivery(item) == nil {
+	if o.approveDelivery(t.Context(), item) == nil {
 		t.Fatal("accepted failing release")
 	}
 	exit = 0
 	m.DecisionReason = "approval required"
-	if approveDelivery(item) == nil {
+	if o.approveDelivery(t.Context(), item) == nil {
 		t.Fatal("accepted owner escalation")
 	}
-	m.DecisionReason = ""
+	m.ManagerID, m.Decision, m.Evidence.Tree = "lead", "escalate", "reviewed"
+	calls := 0
+	o.Review = func(context.Context, protocol.BotItem) error { calls++; return nil }
+	if o.approveDelivery(t.Context(), item) == nil {
+		t.Fatal("overrode release escalation")
+	}
 	m.Stage = 4
-	if approveDelivery(item) == nil {
+	exit = 1
+	if o.approveDelivery(t.Context(), item) == nil || calls != 0 {
+		t.Fatal("overrode failed check")
+	}
+	exit = 0
+	if err := o.approveDelivery(t.Context(), item); err != nil || calls != 1 {
+		t.Fatalf("review: %v", err)
+	}
+	m.DecisionReason = ""
+	if o.approveDelivery(t.Context(), item) == nil {
 		t.Fatal("accepted unexpected gate")
 	}
 	m.Stage = 9
 	m.Strategy = &protocol.StudioStrategy{Action: "propose"}
 	m.StrategyUsed = true
 	m.StrategyTree = "changed"
-	if approveDelivery(item) == nil {
+	if o.approveDelivery(t.Context(), item) == nil {
 		t.Fatal("accepted strategy on a different tree")
 	}
 }

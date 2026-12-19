@@ -3,19 +3,26 @@
 package main
 
 import (
+	"bufio"
+	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/yldm/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm/kaji/packages/daemon/server"
+	"github.com/yldm/kaji/packages/protocol"
 )
 
 func newStudioCmd() *cobra.Command {
 	root := &cobra.Command{Use: "studio", Short: "Run isolated Studio work"}
 	var o server.StudioDelivery
+	var interactive bool
 	deliver := &cobra.Command{
 		Use: "deliver", Args: cobra.NoArgs,
 		Short: "Spend ChatGPT subscription turns on one new Git project and export a local ZIP",
@@ -38,6 +45,9 @@ func newStudioCmd() *cobra.Command {
 			o.Output = dir
 			ctx, cancel := signal.NotifyContext(cmd.Context(), os.Interrupt)
 			defer cancel()
+			if interactive {
+				o.Review = deliveryReviewer(cmd.InOrStdin(), cmd.ErrOrStderr())
+			}
 			result, err := server.DeliverStudio(ctx, o, func(format string, args ...any) {
 				if !cmdutil.FlagQuiet {
 					fmt.Fprintf(cmd.ErrOrStderr(), format+"\n", args...)
@@ -68,6 +78,8 @@ func newStudioCmd() *cobra.Command {
 	flags.IntVar(&o.MaxTurns, "max-turns", 0, "Maximum subscription turns, including failures (1–40)")
 	flags.BoolVar(&o.ApproveLocal, "approve-local", false, "Approve a checked local ZIP and close the final strategy review without funding further work")
 	flags.BoolVar(&o.Preflight, "preflight", false, "Verify login, output, isolated daemon and Git setup without dispatching work or running the check")
+	flags.BoolVar(&interactive, "review", false, "Pause on a manager escalation for an explicit stage decision on stdin")
+	deliver.MarkFlagsMutuallyExclusive("review", "preflight")
 	deliver.MarkFlagsMutuallyExclusive("approve-local", "preflight")
 	deliver.MarkFlagsOneRequired("approve-local", "preflight")
 	for _, flag := range []string{"output", "objective", "brief", "criteria", "check", "max-turns"} {
@@ -75,4 +87,27 @@ func newStudioCmd() *cobra.Command {
 	}
 	root.AddCommand(deliver)
 	return root
+}
+
+func deliveryReviewer(in io.Reader, out io.Writer) func(context.Context, protocol.BotItem) error {
+	reader := bufio.NewReader(in)
+	return func(ctx context.Context, it protocol.BotItem) error {
+		m := it.Studio
+		accept := fmt.Sprintf("accept %d", m.Stage+1)
+		fmt.Fprintf(out, "Stage %d %s\nReport: %q\nEscalation: %q\nType %q to accept this local stage only. Any other response stops delivery.\n", m.Stage+1, m.Room, it.Summary, m.DecisionReason, accept)
+		answer := make(chan bool, 1)
+		go func() {
+			line, err := reader.ReadString('\n')
+			answer <- err == nil && strings.TrimSpace(line) == accept
+		}()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case ok := <-answer:
+			if !ok {
+				return errors.New("local stage was not accepted")
+			}
+			return ctx.Err()
+		}
+	}
 }

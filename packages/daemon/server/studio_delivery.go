@@ -67,6 +67,7 @@ func subscriptionLaunch() providers.LaunchOverride {
 
 // StudioDelivery authorizes one isolated project and its local-only review gates.
 type StudioDelivery struct {
+	Review                            func(context.Context, protocol.BotItem) error
 	Brief, Objective, Criteria, Check string
 	Output                            string
 	MaxTurns                          int
@@ -83,10 +84,11 @@ type DeliveryResult struct {
 }
 
 type DeliveryStage struct {
-	Room       string `json:"room"`
-	Summary    string `json:"summary"`
-	Checkpoint string `json:"checkpoint,omitempty"`
-	ExitCode   *int   `json:"exitCode,omitempty"`
+	ReviewedEscalation string `json:"reviewedEscalation,omitempty"`
+	Room               string `json:"room"`
+	Summary            string `json:"summary"`
+	Checkpoint         string `json:"checkpoint,omitempty"`
+	ExitCode           *int   `json:"exitCode,omitempty"`
 }
 
 func (o StudioDelivery) validate() error {
@@ -193,7 +195,7 @@ func DeliverStudio(ctx context.Context, o StudioDelivery, logf func(string, ...a
 		return result, errors.New("missing delivery cycle")
 	}
 	result.Limit = o.MaxTurns
-	if err := result.follow(ctx, cl, first.Studio.Cycle, project.ID, p.ID(), o.Output, logf); err != nil {
+	if err := result.follow(ctx, cl, first.Studio.Cycle, project.ID, p.ID(), o, logf); err != nil {
 		result.Turns = min(int(p.turns.Load()), o.MaxTurns)
 		return result, fmt.Errorf("delivery stopped after %d/%d reservations in %s: %w", result.Turns, o.MaxTurns, o.Output, err)
 	}
@@ -216,11 +218,17 @@ func DeliverStudio(ctx context.Context, o StudioDelivery, logf func(string, ...a
 	return result, os.WriteFile(filepath.Join(o.Output, "delivery.json"), report, 0600)
 }
 
-func approveDelivery(it protocol.BotItem) error {
+func (o StudioDelivery) approveDelivery(ctx context.Context, it protocol.BotItem) error {
 	m := it.Studio
 	last := len(protocol.StudioCycle) - 1
-	if it.Status != protocol.BotItemNeedsYou || m == nil || m.OwnerReview || m.Phase != "review" || m.DecisionReason != "" || m.Evidence == nil || m.Evidence.Failure != "" || strings.TrimSpace(it.Summary) == "" || m.BudgetReached() {
+	if it.Status != protocol.BotItemNeedsYou || m == nil || m.OwnerReview || m.Phase != "review" || m.Evidence == nil || m.Evidence.Failure != "" || strings.TrimSpace(it.Summary) == "" || m.BudgetReached() {
 		return errors.New("manual review required")
+	}
+	if m.DecisionReason != "" {
+		if o.Review == nil || m.ManagerID == "" || m.Decision != "escalate" || m.Stage == 5 || m.Stage == last || m.Evidence.Tree == "" || m.Evidence.Checkpoint == "" || m.Check != "" && !m.Evidence.Passed() {
+			return errors.New("manual review required")
+		}
+		return o.Review(ctx, it)
 	}
 	switch m.Stage {
 	case 5:
@@ -237,7 +245,7 @@ func approveDelivery(it protocol.BotItem) error {
 	return nil
 }
 
-func (r *DeliveryResult) follow(ctx context.Context, cl *client.Client, cycle, project, provider, output string, logf func(string, ...any)) error {
+func (r *DeliveryResult) follow(ctx context.Context, cl *client.Client, cycle, project, provider string, o StudioDelivery, logf func(string, ...any)) error {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	last := ""
@@ -266,6 +274,9 @@ func (r *DeliveryResult) follow(ctx context.Context, cl *client.Client, cycle, p
 			if it.Status == protocol.BotItemClosed {
 				closed++
 				s := DeliveryStage{Room: m.Room, Summary: it.Summary}
+				if m.Decision == "escalate" {
+					s.ReviewedEscalation = m.DecisionReason
+				}
 				if e := m.Evidence; e != nil {
 					s.Checkpoint = e.Checkpoint
 					s.ExitCode = e.ExitCode
@@ -287,7 +298,7 @@ func (r *DeliveryResult) follow(ctx context.Context, cl *client.Client, cycle, p
 			if it.Status != protocol.BotItemNeedsYou {
 				continue
 			}
-			if err := approveDelivery(it); err != nil {
+			if err := o.approveDelivery(ctx, it); err != nil {
 				return fmt.Errorf("%s: %w: %.250s %.200s", state, err, it.WaitReason, m.DecisionReason)
 			}
 			it.Status = protocol.BotItemClosed
@@ -300,12 +311,12 @@ func (r *DeliveryResult) follow(ctx context.Context, cl *client.Client, cycle, p
 				if err != nil {
 					return err
 				}
-				if err := saveRelease(&pkg, output, m.Evidence.Checkpoint); err != nil {
+				if err := saveRelease(&pkg, o.Output, m.Evidence.Checkpoint); err != nil {
 					return err
 				}
 				r.Package = pkg
 				logf("verified local release %s", pkg.Path)
-			} else {
+			} else if m.Stage == len(r.Stages)-1 {
 				r.Strategy = m.Strategy
 			}
 		}
