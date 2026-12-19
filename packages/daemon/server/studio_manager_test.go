@@ -3,6 +3,7 @@
 package server
 
 import (
+	"archive/zip"
 	"context"
 	"fmt"
 	"os"
@@ -22,6 +23,7 @@ type companyProvider struct {
 	peers         chan struct{}
 	invalidReply  bool
 	repairs       atomic.Int32
+	plans         atomic.Int32
 	workers       atomic.Int32
 	reviewStarted chan struct{}
 	reviewStopped chan struct{}
@@ -35,6 +37,12 @@ func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, 
 		text = `[{"role":"Owner","task":"Review this stage"}]`
 	case strings.HasPrefix(r.Prompt, "[Studio tasks]"):
 		text = `[{"title":"make art","department":"design"},{"title":"make game","department":"engineering"},{"title":"add tests","department":"launch","dependsOn":[1,2]}]`
+	case strings.HasPrefix(r.Prompt, "[Studio strategy]"):
+		p.plans.Add(1)
+		if !strings.Contains(r.Prompt, "Improve onboarding") || !strings.Contains(r.Prompt, "1 of 2 recorded checks passed") {
+			return providers.TurnResult{}, fmt.Errorf("strategy lacks objective or check history")
+		}
+		text = `{"action":"propose","reason":"A check needed a repair.","brief":"Add onboarding regression tests","criteria":"Launch passes without a retry."}`
 	case strings.HasPrefix(r.Prompt, "[Studio manager]"):
 		if p.reviewStarted != nil {
 			close(p.reviewStarted)
@@ -47,6 +55,9 @@ func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, 
 			}
 		}
 		text = `{"action":"approve","reason":"verified"}`
+		if p.plans.Load() != 0 {
+			text = `{"action":"escalate","reason":"Review the next round"}`
+		}
 		if p.invalidReply {
 			text = "looks good"
 		}
@@ -94,7 +105,7 @@ func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, 
 }
 
 func TestStudioManagedCompany(t *testing.T) {
-	for _, scenario := range []string{"approved", "bad-verdict", "failed-twice", "checkout-drift", "restart", "restart-drift", "takeover"} {
+	for _, scenario := range []string{"approved", "bad-verdict", "failed-twice", "checkout-drift", "restart", "restart-drift", "takeover", "strategy"} {
 		t.Run(scenario, func(t *testing.T) { testStudioManagedCompany(t, scenario) })
 	}
 }
@@ -131,6 +142,16 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 		t.Fatal(err)
 	}
 	defer func() { cl.Close() }()
+	if scenario == "approved" {
+		saved, err := cl.SetStudioLimits(ctx, protocol.StudioLimits{MonthlyUSD: 60, DailyTurns: 1000, Departments: map[string]float64{"product": 12}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		op, err := cl.StudioOperations(ctx)
+		if err != nil || op.Limits.Revision != saved.Revision || op.Limits.Departments["product"] != 12 {
+			t.Fatalf("limits round trip: %+v %v", op.Limits, err)
+		}
+	}
 	b, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Manager", Provider: p.ID(), Model: "script", PermissionMode: protocol.BotPermAsk})
 	if err != nil {
 		t.Fatal(err)
@@ -147,6 +168,9 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 		t.Fatal("missing budget accepted")
 	}
 	order.BudgetUSD = 10
+	if scenario == "strategy" {
+		order.Objective = "Improve onboarding"
+	}
 	gates := []int{5, 9}
 	wantRepairs := int32(1)
 	switch scenario {
@@ -290,15 +314,88 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 		if restart {
 			break
 		}
-		if scenario != "approved" {
+		if scenario == "strategy" && gate == 9 {
+			if p.plans.Load() != 1 || pending.Studio.Strategy == nil || pending.Studio.Strategy.Action != "propose" {
+				t.Fatalf("missing recommendation: %s", pending.Studio.DecisionReason)
+			}
+			action := protocol.StudioControl{Action: "fund-next", ItemID: pending.ID, UpdatedAt: pending.UpdatedAt}
+			if _, e := cl.StudioControl(ctx, action); e == nil {
+				t.Fatal("reused the previous budget")
+			}
+			action.BudgetUSD = 7.25
+			action.Check = "echo unapproved"
+			results := make(chan error, 2)
+			for range 2 {
+				go func() { _, err := cl.StudioControl(ctx, action); results <- err }()
+			}
+			a, b := <-results, <-results
+			if (a == nil) == (b == nil) {
+				t.Fatalf("double submission: %v %v", a, b)
+			}
+			waitFor(t, 15*time.Second, "second kickoff", func() bool {
+				list, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
+				if err != nil || len(list) != 20 {
+					t.Fatal(err, len(list))
+				}
+				kickoff := false
+				for _, it := range list {
+					m := it.Studio
+					if m.Cycle == pending.Studio.Cycle {
+						if it.Status != protocol.BotItemClosed || it.ID == pending.ID && m.NextCycle == "" {
+							t.Fatal("settlement missing")
+						}
+						continue
+					}
+					if m.Mandate == nil || m.Mandate.Round != 2 || m.Mandate.Objective != order.Objective || m.Mandate.Check != order.Check || m.BudgetUSD != 7.25 || m.PriorUSD != 0 || m.Criteria != pending.Studio.Strategy.Criteria || it.Title != pending.Studio.Strategy.Brief {
+						t.Fatalf("invalid new mandate: %+v", m)
+					}
+					if m.Stage == 3 && m.Check != order.Check {
+						t.Fatal("changed project check")
+					}
+					if m.Stage == 0 && it.Status == protocol.BotItemNeedsYou {
+						if it.WorkspaceID != pending.WorkspaceID || m.Previous != pending.ID || m.Phase != "review" {
+							t.Fatalf("lost checkout: %s", it.WaitReason)
+						}
+						kickoff = true
+					}
+				}
+				return kickoff
+			})
+			break
+		}
+		if scenario != "approved" && scenario != "strategy" {
 			if pending.Studio.DecisionReason == "" {
 				t.Fatal("missing escalation reason")
 			}
 			break
 		}
+		if p.plans.Load() != 0 {
+			t.Fatal("planning turn not authorized")
+		}
+		if _, err := cl.StudioPackage(ctx, pending); err == nil {
+			t.Fatal("packaged before approval")
+		}
 		pending.Status = protocol.BotItemClosed
-		if _, err := cl.UpsertBotItem(ctx, pending); err != nil {
+		saved, err := cl.UpsertBotItem(ctx, pending)
+		if err != nil {
 			t.Fatal(err)
+		}
+		if pending.Studio.Stage == 5 {
+			pkg, err := cl.StudioPackage(ctx, saved)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if pkg.Commit != pending.Studio.Evidence.Checkpoint || pkg.Bytes <= 0 {
+				t.Fatal("wrong version")
+			}
+			files, err := zip.OpenReader(pkg.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			files.Close()
+			if len(files.File) == 0 {
+				t.Fatal("empty release")
+			}
 		}
 	}
 	if shipGit(t, repo, "status", "--porcelain") != "" {

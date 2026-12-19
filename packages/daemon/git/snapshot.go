@@ -199,3 +199,16 @@ func shortID(id string) string {
 	}
 	return id
 }
+
+// ArchiveCheckpoint exports the immutable, reviewed tree even if later work has changed the checkout.
+func ArchiveCheckpoint(ctx context.Context, cwd, commit, tree, dest string) error {
+	actual, err := runGit(ctx, cwd, "rev-parse", "--verify", "--end-of-options", commit+"^{tree}")
+	if err != nil {
+		return err
+	}
+	if tree == "" || strings.TrimSpace(actual) != tree {
+		return errors.New("release checkpoint does not match the reviewed tree")
+	}
+	_, err = runGit(ctx, cwd, "archive", "--format=zip", "--output="+dest, commit)
+	return err
+}

@@ -5798,6 +5798,94 @@ studioCyclePlan:
   message: "1F 立项 → 2F 策划 → 4F 美术 → 3F 开发 → 5F 测试、发行、运维、客服、数据 → 1F 财务"
 studioCycleStart:
   message: "确认立项并排队"
+studioObjective:
+  message: "长期目标"
+studioObjectiveHint:
+  message: "长期目标（选填，结算时增加一次分析）"
+studioObjectiveLimit:
+  message: "长期目标最多 500 字。"
+studioObjectiveRules:
+  message: "结算时总经理会分析一次，计入本轮预算。发布、结算和下轮立项均由你审批。"
+studioSettleOnly:
+  message: "仅结算本轮"
+studioStrategy:
+  message: "总经理建议"
+studioRound:
+  message: "经营轮次"
+studioGoalMet:
+  message: "目标已达成"
+studioGoalHold:
+  message: "暂缓立项"
+studioNewRound:
+  message: "下一轮计划"
+studioCumulative:
+  message: "累计已上报费用"
+studioRoundStarted:
+  message: "下一轮已立项"
+studioNextBudget:
+  message: "下一轮预算 USD（必填）"
+studioNextHint:
+  message: "沿用当前项目、团队和检查命令。批准后立即排队，发布和结算仍需你确认。"
+studioFundNext:
+  message: "结算并批准下一轮"
+studioDeskIssues:
+  message: "读取未关闭议题"
+studioDeskOperations:
+  message: "公司运营"
+studioDeskStandup:
+  message: "晨会"
+studioDeskInbox:
+  message: "待处理"
+studioDeskLibrary:
+  message: "知识库"
+studioDeskCeilings:
+  message: "预算"
+studioDeskMonthly:
+  message: "公司月预算 · 美元"
+studioDeskDepartmentLimit:
+  message: "部门月预算 · 美元"
+studioDeskTurnLimit:
+  message: "每日轮次上限"
+studioDeskLedgerToday:
+  message: "今日已用轮次"
+studioDeskUnpriced:
+  message: "未报价轮次"
+studioDeskLimitsHint:
+  message: "留空取消上限，美元费用在每轮结束后更新。"
+studioDeskApplyLimits:
+  message: "保存预算"
+studioDeskLimitsSaved:
+  message: "预算已保存"
+studioDeskLookup:
+  message: "搜索近期决策"
+studioDeskArchiveZip:
+  message: "导出源码 ZIP"
+studioDeskCreateDraft:
+  message: "加入待办"
+studioDeskDraftCreated:
+  message: "已加入待办"
+studioDeskNotice:
+  message: "有项目需要你处理"
+studioDeskCompletedNotice:
+  message: "项目复盘已完成"
+studioDeskIdle:
+  message: "暂无待处理事项"
+studioDeskNoMatches:
+  message: "暂无匹配记录"
+studioDeskBudget:
+  message: "预算暂停"
+studioDeskConflict:
+  message: "负责人冲突"
+studioDeskBlocked:
+  message: "受阻"
+studioDeskWorking:
+  message: "进行中"
+studioDeskDecision:
+  message: "待审批"
+studioDeskProposal:
+  message: "提案"
+studioDeskQueued:
+  message: "排队中"
 studioManaged:
   message: "交给总经理"
 studioManagedRules:

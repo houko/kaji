@@ -51,6 +51,7 @@ type Service struct {
 	reportWake    chan struct{}
 	lastReport    string // Owned by the background scheduler.
 	studioMu      sync.Mutex
+	accountMu     sync.Mutex
 	queueWake     chan struct{}
 	studioCancels map[string]context.CancelFunc
 

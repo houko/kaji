@@ -153,6 +153,27 @@ func (d *Daemon) handleBotsRPC(ctx context.Context, client *wsClient, sm protoco
 			}
 			return d.bots.Chat(context.WithoutCancel(ctx), req)
 		}
+	case protocol.MsgStudioPackageReq:
+		respType = protocol.MsgStudioPackageResp
+		run = func() (any, error) {
+			var req protocol.StudioControl
+			if err := decode(&req); err != nil {
+				return nil, err
+			}
+			return d.bots.StudioPackage(ctx, req)
+		}
+	case protocol.MsgStudioOperationsReq:
+		respType = protocol.MsgStudioOperationsResp
+		run = func() (any, error) { return d.bots.StudioOperations() }
+	case protocol.MsgStudioLimitsReq:
+		respType = protocol.MsgStudioLimitsResp
+		run = func() (any, error) {
+			var limits protocol.StudioLimits
+			if err := decode(&limits); err != nil {
+				return nil, err
+			}
+			return d.bots.SetStudioLimits(limits)
+		}
 	case protocol.MsgStudioReportsReq:
 		respType = protocol.MsgStudioReportsResp
 		run = func() (any, error) { return d.bots.StudioReports() }

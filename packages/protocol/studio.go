@@ -54,6 +54,7 @@ var StudioDisciplines = map[string][4]string{
 
 // StudioReport records a company snapshot in the daemon's local time. Cost and completion counts cover the reporting period.
 type StudioReport struct {
+	Minutes   []StudioFinding  `json:"minutes,omitempty"`
 	At        time.Time        `json:"at"`
 	Period    string           `json:"period"`
 	Completed int              `json:"completed"`
@@ -77,6 +78,7 @@ type StudioProgress struct {
 // StudioOrder gives one bot a product brief. ContinueFrom keeps later stages
 // on the same checkout. A blank project starts a fresh practice directory.
 type StudioOrder struct {
+	Objective    string  `json:"objective,omitempty"`
 	Managed      bool    `json:"managed,omitempty"`
 	RecruitHeads bool    `json:"recruitHeads,omitempty"`
 	Company      bool    `json:"company,omitempty"`
@@ -277,8 +279,29 @@ type StudioTask struct {
 	Failure     string `json:"failure,omitempty"`
 }
 
+// StudioMandate carries only owner-supplied scope and cumulative settled costs between rounds.
+type StudioMandate struct {
+	Objective  string  `json:"objective"`
+	Round      int     `json:"round"`
+	Check      string  `json:"check,omitempty"`
+	SettledUSD float64 `json:"settledUsd,omitempty"`
+}
+
+// StudioStrategy is advisory. It cannot supply a budget, checkout, command or provider.
+type StudioStrategy struct {
+	Action   string `json:"action"`
+	Reason   string `json:"reason"`
+	Brief    string `json:"brief,omitempty"`
+	Criteria string `json:"criteria,omitempty"`
+}
+
 // StudioMission is stored with its BotItem and streamed on the existing item feed.
 type StudioMission struct {
+	StrategyTree    string              `json:"strategyTree,omitempty"`
+	Mandate         *StudioMandate      `json:"mandate,omitempty"`
+	Strategy        *StudioStrategy     `json:"strategy,omitempty"`
+	StrategyUsed    bool                `json:"strategyUsed,omitempty"`
+	NextCycle       string              `json:"nextCycle,omitempty"`
 	OwnerReview     bool                `json:"ownerReview,omitempty"`
 	ResumeTree      string              `json:"resumeTree,omitempty"`
 	PastChecks      []StudioCheckResult `json:"pastChecks,omitempty"`

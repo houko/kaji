@@ -273,6 +273,7 @@ func TestKajiDesktopNavigation(t *testing.T) { acceptance.DesktopNavigation(t) }
 func TestKajiStudioTeam(t *testing.T)        { navigation.StudioTeam(t) }
 func TestKajiStudioFloors(t *testing.T)      { navigation.StudioFloors(t) }
 func TestKajiStudioReactions(t *testing.T)   { navigation.StudioReactions(t) }
+func TestKajiStudioStrategy(t *testing.T)    { navigation.StudioStrategy(t) }
 func TestKajiStudioManaged(t *testing.T)     { navigation.StudioManaged(t) }
 func TestKajiStudioCycle(t *testing.T)       { navigation.StudioCycle(t) }
 func TestKajiStudioCompany(t *testing.T)     { navigation.StudioCompany(t) }

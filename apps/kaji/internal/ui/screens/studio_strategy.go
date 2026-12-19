@@ -1,0 +1,63 @@
+package screens
+
+import (
+	"fmt"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+func strategyAction(cx *core.Scope, action string) string {
+	switch action {
+	case "complete":
+		return locales.StudioGoalMet(cx)
+	case "propose":
+		return locales.StudioNewRound(cx)
+	default:
+		return locales.StudioGoalHold(cx)
+	}
+}
+
+func studioStrategy(cx *core.Scope, game *state.StudioState, it protocol.BotItem, budget func(string) float64, back func(), open func(protocol.BotItem)) core.Node {
+	m := it.Studio
+	goal, next := m.Mandate, m.Strategy
+	colors := ui.ColorsOf(cx)
+	nodes := []core.Node{
+		motion.Action{TestID: "studio-strategy-back", Icon: lucide.ArrowLeft, Size: ui.SizeSmall, Variant: ui.ButtonOutline, TextFunc: func() string { return locales.BrowserBack(cx) }, OnPress: back},
+		ui.Textf(func() string {
+			return fmt.Sprintf("%s %d   /   %s", locales.StudioRound(cx), goal.Round, locales.StudioObjective(cx))
+		}, 13, ui.Semibold, colors.Accent),
+		core.Text{Content: goal.Objective, Style: core.Style{FontSize: 18, FontWeight: ui.Semibold}, StyleFunc: ui.Colored(colors.Text)},
+		ui.Textf(func() string {
+			return fmt.Sprintf("%s   $%.4f", locales.StudioCumulative(cx), goal.SettledUSD+m.PriorUSD+m.SpentUSD())
+		}, 13, ui.Medium, colors.Muted),
+		ui.Textf(func() string { return locales.StudioStrategy(cx) + "  ·  " + strategyAction(cx, next.Action) }, 15, ui.Semibold, colors.Accent),
+		core.Text{Content: next.Reason, StyleFunc: ui.Colored(colors.Text)},
+	}
+	if next.Action == "propose" {
+		nodes = append(nodes, core.View{Style: core.Style{Gap: 8, Padding: core.All(12), CornerRadius: 10}, StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} }, Children: []core.Node{
+			core.Text{Content: next.Brief, Style: core.Style{FontSize: 16, FontWeight: ui.Semibold}, StyleFunc: ui.Colored(colors.Text)},
+			ui.Textf(func() string { return locales.StudioCriteria(cx) }, 13, ui.Medium, colors.Muted),
+			core.Text{Content: next.Criteria, StyleFunc: ui.Colored(colors.Text)},
+		}})
+		if m.NextCycle != "" {
+			nodes = append(nodes, ui.Textf(func() string { return locales.StudioRoundStarted(cx) }, 14, ui.Semibold, colors.Accent))
+		} else if !m.OwnerReview && it.Status == protocol.BotItemNeedsYou && m.Phase == "review" {
+			value := core.NewSignal(cx, "")
+			if m.Provider != "demo" {
+				nodes = append(nodes, motion.Input{TestID: "studio-next-budget", Value: value.Get, OnChange: value.Set, LabelFunc: func() string { return locales.StudioNextBudget(cx) }, PlaceholderFunc: func() string { return locales.StudioNextBudget(cx) }})
+			}
+			nodes = append(nodes, ui.Textf(func() string { return locales.StudioNextHint(cx) }, 13, ui.Regular, colors.Muted),
+				motion.Action{TestID: "studio-fund-next", Icon: lucide.CheckCheck, Busy: game.Busy.Get, TextFunc: func() string { return locales.StudioFundNext(cx) }, Disabled: func() bool {
+					v := budget(value.Get())
+					return game.Busy.Get() || !protocol.ValidStudioBudget(v) || m.Provider != "demo" && v <= 0
+				}, OnPress: func() { game.FundNext(it, budget(value.Get()), open) }})
+		}
+	}
+	return core.View{TestID: "studio-strategy-detail", Style: core.Style{Gap: 12}, Children: nodes}
+}

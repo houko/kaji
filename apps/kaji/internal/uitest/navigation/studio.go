@@ -115,10 +115,12 @@ func waitStudioReady(app *nsgotest.App) {
 	app.WaitForGone("id:studio-loading", 5*time.Second)
 }
 
-func StudioCycle(t *testing.T)   { studioCycle(t, false) }
-func StudioManaged(t *testing.T) { studioCycle(t, true) }
+func StudioCycle(t *testing.T)   { studioCycle(t, false, false) }
+func StudioManaged(t *testing.T) { studioCycle(t, true, false) }
 
-func studioCycle(t *testing.T, managed bool) {
+func StudioStrategy(t *testing.T) { studioCycle(t, true, true) }
+
+func studioCycle(t *testing.T, managed, strategy bool) {
 	opts := []nsgotest.Option{fixture.FocusingViews()}
 	if fixture.Headless() {
 		opts = append(opts, nsgotest.NoGPU())
@@ -135,12 +137,23 @@ func studioCycle(t *testing.T, managed bool) {
 	app.WaitFor("id:studio-brief", 4*time.Second)
 	app.Type("id:studio-brief", "Plan the game launch calendar")
 	app.WaitUntil(8*time.Second, func() bool { return app.Enabled("id:studio-assign") })
+	if managed && !strategy {
+		app.Press("id:studio-seats")
+		app.Press("id:studio-limit-1")
+	}
 	app.Press("id:studio-cycle")
 	app.Press("id:studio-recruit-heads")
 	if managed {
 		app.Press("id:studio-managed")
+		if strategy {
+			app.Type("id:studio-objective", "Make the launch process repeatable")
+		}
 		app.Advance(500 * time.Millisecond)
-		app.Screenshot("manager")
+		if strategy {
+			app.Screenshot("objective")
+		} else {
+			app.Screenshot("manager")
+		}
 	}
 	app.Press("id:studio-cycle-confirm")
 	if managed {
@@ -163,8 +176,84 @@ func studioCycle(t *testing.T, managed bool) {
 		app.WaitFor("id:studio-reports", 6*time.Second)
 		app.Press("id:studio-reports")
 		app.WaitFor("id:studio-report-detail", 6*time.Second)
+		if strategy {
+			app.Press("id:studio-report-job-" + releaseID)
+			app.WaitFor("id:studio-accept", 6*time.Second)
+			app.Press("id:studio-accept")
+			var financeID string
+			app.WaitUntil(40*time.Second, func() bool {
+				list, err := host.ListBotItems(t.Context(), protocol.BotItemListRequest{IncludeClosed: true})
+				if err != nil || len(list) != 10 {
+					return false
+				}
+				for _, it := range list {
+					if m := it.Studio; m != nil && m.Stage == 9 && it.Status == protocol.BotItemNeedsYou {
+						if m.Strategy == nil || m.Strategy.Action != "propose" {
+							t.Fatalf("missing proposal %s", m.DecisionReason)
+						}
+						financeID = it.ID
+						return true
+					}
+				}
+				return false
+			})
+			app.Press("id:studio-close")
+			app.Press("id:studio-company")
+			app.WaitFor("id:studio-reports", 6*time.Second)
+			if app.Exists("id:studio-report-detail") {
+				app.Press("id:studio-reports-refresh")
+			} else {
+				app.Press("id:studio-reports")
+			}
+			app.WaitFor("id:studio-report-job-"+financeID, 6*time.Second)
+			app.Press("id:studio-report-job-" + financeID)
+			app.WaitFor("id:studio-strategy", 6*time.Second)
+			app.Press("id:studio-strategy")
+			app.WaitFor("id:studio-fund-next", 6*time.Second)
+			app.Advance(500 * time.Millisecond)
+			app.Screenshot("strategy")
+			app.Press("id:studio-strategy-back")
+			app.Press("id:studio-strategy")
+			app.Press("id:studio-fund-next")
+			app.WaitUntil(15*time.Second, func() bool {
+				list, err := host.ListBotItems(t.Context(), protocol.BotItemListRequest{IncludeClosed: true})
+				if err != nil || len(list) != 20 {
+					return false
+				}
+				for _, it := range list {
+					if m := it.Studio; m != nil && m.Mandate != nil && m.Mandate.Round == 2 && m.Stage == 0 && m.Previous == financeID && m.StartedAt != nil {
+						return true
+					}
+				}
+				return false
+			})
+			return
+		}
 		app.Advance(500 * time.Millisecond)
 		app.Screenshot("reports")
+		app.Press("id:studio-reports")
+		app.Press("id:studio-ops-open")
+		app.WaitFor("id:studio-ops-item-0", 6*time.Second)
+		app.Press("id:studio-ops-3")
+		app.Type("id:studio-ops-monthly", "60")
+		app.Type("id:studio-ops-daily", "1000")
+		app.Type("id:studio-ops-room-product", "12")
+		app.Press("id:studio-ops-save")
+		app.WaitUntil(6*time.Second, func() bool {
+			op, err := host.StudioOperations(t.Context())
+			return err == nil && op.Limits.MonthlyUSD == 60 && op.Limits.DailyTurns == 1000 && op.Limits.Departments["product"] == 12 && op.Limits.Revision == 1
+		})
+		app.WaitFor("id:studio-ops-notice", 5*time.Second)
+		app.WaitFor("id:studio-ops-panel", 6*time.Second)
+		app.Advance(500 * time.Millisecond)
+		app.Screenshot("operations")
+		app.Press("id:studio-ops-2")
+		app.WaitFor("id:studio-ops-search", 5*time.Second)
+		app.Type("id:studio-ops-search", "calendar")
+		app.Advance(300 * time.Millisecond)
+		app.Screenshot("knowledge")
+		app.Press("id:studio-ops-open")
+		app.Press("id:studio-reports")
 		control := "id:studio-takeover-" + releaseID
 		app.WaitFor(control, 5*time.Second)
 		app.Press(control)

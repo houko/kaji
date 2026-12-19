@@ -18,6 +18,7 @@ import (
 
 	"github.com/yldm/kaji/packages/daemon/config"
 	"github.com/yldm/kaji/packages/daemon/control"
+	"github.com/yldm/kaji/packages/protocol"
 )
 
 // The tests run this test binary as a stand-in kaji CLI: started as `<name> daemon run --home <home> ...` with fakeDaemonEnv set, it serves /health for the version its file name carries (kaji-<version>) and records itself in the home's PID file, as `kaji daemon run` does. kaji-broken exits at once, like a new version that cannot start.
@@ -56,7 +57,11 @@ func runFakeDaemon() {
 	})
 	go func() { _ = http.Serve(ln, mux) }()
 	exe, _ := filepath.Abs(os.Args[0])
-	_ = mgr.WritePID(config.PIDRecord{PID: os.Getpid(), ListenAddr: ln.Addr().String(), ServerID: mgr.ServerID(), Version: version, DesktopManaged: true, StartedAt: time.Now(), Executable: exe})
+	revision := protocol.StudioProtocolRevision
+	if os.Getenv("KAJI_TEST_LEGACY_STUDIO") == "1" {
+		revision = 0
+	}
+	_ = mgr.WritePID(config.PIDRecord{StudioRevision: revision, PID: os.Getpid(), ListenAddr: ln.Addr().String(), ServerID: mgr.ServerID(), Version: version, DesktopManaged: true, StartedAt: time.Now(), Executable: exe})
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
 	<-sig
@@ -219,5 +224,16 @@ func TestUpdateRestartAllowedCapsRestartsPerDay(t *testing.T) {
 	}
 	if got := PruneRestartHistory([]time.Time{yesterday, morning, noon}, now); len(got) != 2 {
 		t.Fatalf("pruned history = %v", got)
+	}
+}
+
+func TestStudioDetectsMissingRPCsAtSameVersion(t *testing.T) {
+	previous, current, _ := fakeCLIs(t)
+	t.Setenv("KAJI_CLI_PATH", current)
+	t.Setenv("KAJI_TEST_LEGACY_STUDIO", "1")
+	home, old := startPrevious(t, previous)
+	h, err := Launch(LaunchOptions{Home: home, PreferManaged: true, AppVersion: "0.9.0"})
+	if err != nil || h.PendingUpdate() == nil || h.PID() != old.PID {
+		t.Fatalf("expected a deferred update, got %v %v", h, err)
 	}
 }

@@ -381,3 +381,21 @@ func (c *Client) Employ(ctx context.Context, e protocol.StudioEmployee) (protoco
 	err := c.Call(ctx, protocol.MsgStudioEmployReq, e, &out)
 	return out, err
 }
+
+func (c *Client) StudioOperations(ctx context.Context) (protocol.StudioOperations, error) {
+	var out protocol.StudioOperations
+	err := c.Call(ctx, protocol.MsgStudioOperationsReq, struct{}{}, &out)
+	return out, err
+}
+
+func (c *Client) SetStudioLimits(ctx context.Context, v protocol.StudioLimits) (protocol.StudioLimits, error) {
+	var out protocol.StudioLimits
+	err := c.Call(ctx, protocol.MsgStudioLimitsReq, v, &out)
+	return out, err
+}
+
+func (c *Client) StudioPackage(ctx context.Context, it protocol.BotItem) (protocol.StudioPackage, error) {
+	var out protocol.StudioPackage
+	err := c.Call(ctx, protocol.MsgStudioPackageReq, protocol.StudioControl{ItemID: it.ID, UpdatedAt: it.UpdatedAt}, &out)
+	return out, err
+}

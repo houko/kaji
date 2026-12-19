@@ -5798,6 +5798,94 @@ studioCyclePlan:
   message: "1F 立案 → 2F 企画 → 4F アート → 3F 開発 → 5F 検証・配信・運用・サポート・分析 → 1F 経理"
 studioCycleStart:
   message: "承認して登録"
+studioObjective:
+  message: "長期目標"
+studioObjectiveHint:
+  message: "長期目標（任意、決算時に分析を1回追加）"
+studioObjectiveLimit:
+  message: "長期目標は500文字以内で入力してください。"
+studioObjectiveRules:
+  message: "決算時の分析1回分は今回の予算に含まれます。リリース、決算、次の計画には承認が必要です。"
+studioSettleOnly:
+  message: "今回のみ決算"
+studioStrategy:
+  message: "総支配人の提案"
+studioRound:
+  message: "ラウンド"
+studioGoalMet:
+  message: "目標達成"
+studioGoalHold:
+  message: "保留"
+studioNewRound:
+  message: "次の計画"
+studioCumulative:
+  message: "累計報告費用"
+studioRoundStarted:
+  message: "次の計画を登録済み"
+studioNextBudget:
+  message: "次回の予算 USD（必須）"
+studioNextHint:
+  message: "同じプロジェクトとチーム、検証コマンドで開始します。リリースと決算には承認が必要です。"
+studioFundNext:
+  message: "決算して次の計画を承認"
+studioDeskIssues:
+  message: "未解決の課題を取得"
+studioDeskOperations:
+  message: "会社運営"
+studioDeskStandup:
+  message: "朝会"
+studioDeskInbox:
+  message: "要対応"
+studioDeskLibrary:
+  message: "ナレッジ"
+studioDeskCeilings:
+  message: "上限"
+studioDeskMonthly:
+  message: "会社 · USD / 月"
+studioDeskDepartmentLimit:
+  message: "部門 · USD / 月"
+studioDeskTurnLimit:
+  message: "1 日のターン数"
+studioDeskLedgerToday:
+  message: "本日のターン"
+studioDeskUnpriced:
+  message: "料金不明"
+studioDeskLimitsHint:
+  message: "空欄で上限を解除。料金は各ターンの終了後に更新。"
+studioDeskApplyLimits:
+  message: "上限を保存"
+studioDeskLimitsSaved:
+  message: "上限を保存しました"
+studioDeskLookup:
+  message: "最近の決定を検索"
+studioDeskArchiveZip:
+  message: "ソース ZIP を出力"
+studioDeskCreateDraft:
+  message: "候補に追加"
+studioDeskDraftCreated:
+  message: "候補に追加しました"
+studioDeskNotice:
+  message: "承認待ちの案件があります"
+studioDeskCompletedNotice:
+  message: "プロジェクトの審査が完了しました"
+studioDeskIdle:
+  message: "保留中の項目はありません"
+studioDeskNoMatches:
+  message: "該当する記録なし"
+studioDeskBudget:
+  message: "予算停止"
+studioDeskConflict:
+  message: "担当者が作業中"
+studioDeskBlocked:
+  message: "進行不可"
+studioDeskWorking:
+  message: "進行中"
+studioDeskDecision:
+  message: "承認"
+studioDeskProposal:
+  message: "提案"
+studioDeskQueued:
+  message: "待機中"
 studioManaged:
   message: "総責任者に委任"
 studioManagedRules:

@@ -11,6 +11,11 @@ import (
 	"github.com/yldm/kaji/packages/protocol"
 )
 
+var cycleRoles = [len(protocol.StudioCycle)]string{
+	"Project coordinator", "Product analyst", "Designer", "Engineer", "QA analyst",
+	"Release coordinator", "Operations engineer", "Support specialist", "Data analyst", "Finance controller",
+}
+
 var cycleGoals = [...]string{
 	"Act as general manager. Chair kickoff. Write decision minutes, constraints, acceptance tests, dependencies, named department owners and open questions. No file changes.",
 	"Turn approved kickoff decisions into a scoped product brief, user journeys, non-goals and measurable acceptance criteria.",
@@ -24,7 +29,7 @@ var cycleGoals = [...]string{
 	"Act as finance controller. Reconcile the provided execution ledger and documented expenses. Separate measured costs from missing data. Summarize variance, outstanding risks and the next decision. No transactions.",
 }
 
-func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *protocol.StudioMission) (protocol.BotItem, error) {
+func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *protocol.StudioMission, settlement *protocol.BotItem) (protocol.BotItem, error) {
 	var empty protocol.BotItem
 	staff, err := s.StudioStaff()
 	if err != nil {
@@ -41,6 +46,9 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 			}
 		}
 		base.ManagerID = b.ID
+		if req.Objective != "" && settlement == nil {
+			base.Mandate = &protocol.StudioMandate{Objective: req.Objective, Round: 1, Check: base.Check}
+		}
 	}
 	if req.RecruitHeads {
 		// Validate the engineering gate before provisioning any persistent seats.
@@ -99,6 +107,12 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 		}
 		items = append(items, protocol.BotItem{ID: "studio-" + uuid.NewString(), BotID: owner.ID, AssigneeType: "bot", AssigneeID: owner.ID, Title: req.Brief, Status: protocol.BotItemPlanned, Source: "studio", Studio: &m})
 	}
+	// Commit owner sign-off and the full next queue together under studioMu.
+	if settlement != nil {
+		settlement.Status = protocol.BotItemClosed
+		settlement.Studio.NextCycle = cycle
+		items = append(items, *settlement)
+	}
 	if err := s.deps.Store.SaveStudioCycle(items); err != nil {
 		return empty, err
 	}
@@ -134,8 +148,26 @@ func (s *Service) cycleHistory(m *protocol.StudioMission) ([]string, error) {
 		spent += stage.SpentUSD()
 		for _, c := range stage.Charges {
 			turns++
-			if c.USD == 0 {
+			if c.Provider != "demo" && c.USD == 0 {
 				unpriced++
+			}
+		}
+		if m.Mandate != nil {
+			checked, passed := 0, 0
+			for _, c := range stage.PastChecks {
+				checked++
+				if c.Passed {
+					passed++
+				}
+			}
+			if e := stage.Evidence; e != nil && e.ExitCode != nil {
+				checked++
+				if e.Passed() {
+					passed++
+				}
+			}
+			if checked > 0 {
+				history = append(history, fmt.Sprintf("Stage %d: %d of %d recorded checks passed.", i+1, passed, checked))
 			}
 		}
 		summary := []rune(it.Summary)
@@ -150,7 +182,7 @@ func (s *Service) cycleHistory(m *protocol.StudioMission) ([]string, error) {
 			spent += stage.SpentUSD()
 			for _, c := range stage.Charges {
 				turns++
-				if c.USD == 0 {
+				if c.Provider != "demo" && c.USD == 0 {
 					unpriced++
 				}
 			}

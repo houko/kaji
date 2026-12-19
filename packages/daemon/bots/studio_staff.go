@@ -114,6 +114,44 @@ func (s *Service) registerLead(b protocol.Bot, room string, level int, staff []p
 	return s.deps.Store.SaveStudioEmployee(protocol.StudioEmployee{ID: b.ID, Level: level, Upper: level > 0, Room: room, Name: b.Name, Skill: room, Look: protocol.DefaultStudioLeadLook(room, b.Name), HiredAt: now, UpdatedAt: now})
 }
 
+type roleExperience struct {
+	accepted int
+	familiar int
+	verified int
+}
+
+// Keep role experience across projects. A long-term goal also rewards continuity and first-pass checks on that project.
+func (x roleExperience) score() int {
+	return min(10, x.accepted) + min(3, x.familiar) + min(2, x.verified)
+}
+
+func staffExperience(accepted []protocol.BotItem, current *protocol.StudioMission) map[[2]string]roleExperience {
+	scores := map[[2]string]roleExperience{}
+	for _, it := range accepted {
+		m := it.Studio
+		if m == nil || m.Phase != "review" || it.Status != protocol.BotItemClosed {
+			continue
+		}
+		same := current.Mandate != nil && current.ProjectID != "" && m.ProjectID == current.ProjectID && m.Provider != "demo"
+		for _, h := range m.Hires {
+			if h.EmployeeID == "" || h.Report == "" {
+				continue
+			}
+			key := [2]string{h.EmployeeID, strings.ToLower(h.Role)}
+			x := scores[key]
+			x.accepted++
+			if same {
+				x.familiar++
+				if m.Mandate != nil && m.Feedback == "" && m.ReworkReason == "" && len(m.PastChecks) == 0 && m.Evidence.Passed() {
+					x.verified++
+				}
+			}
+			scores[key] = x
+		}
+	}
+	return scores
+}
+
 // Bind planned roles to on-duty specialists, recruiting only vacant seats. A job title may change without replacing the person.
 func (r *studioRun) staffTeam() error {
 	s := r.s
@@ -139,17 +177,7 @@ func (r *studioRun) staffTeam() error {
 	if err != nil {
 		return err
 	}
-	experience := map[[2]string]int{}
-	for _, it := range accepted {
-		if it.Studio == nil || it.Studio.Phase != "review" {
-			continue
-		}
-		for _, h := range it.Studio.Hires {
-			if h.EmployeeID != "" && h.Report != "" {
-				experience[[2]string{h.EmployeeID, strings.ToLower(h.Role)}]++
-			}
-		}
-	}
+	experience := staffExperience(accepted, r.item.Studio)
 	prior := len(staff)
 	for i := range r.item.Studio.Hires {
 		h := &r.item.Studio.Hires[i]
@@ -181,7 +209,7 @@ func (r *studioRun) staffTeam() error {
 			if e.OffDuty || busy[e.ID] {
 				continue
 			}
-			score := min(10, experience[[2]string{e.ID, strings.ToLower(h.Role)}])
+			score := experience[[2]string{e.ID, strings.ToLower(h.Role)}].score()
 			if strings.EqualFold(e.Skill, h.Role) {
 				score += 5
 			}
