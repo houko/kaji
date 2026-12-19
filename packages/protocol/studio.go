@@ -10,6 +10,8 @@ import (
 )
 
 const (
+	MsgStudioReportsReq  = "bot.studio.reports.request"
+	MsgStudioReportsResp = "bot.studio.reports.response"
 	MsgStudioStaffReq    = "bot.studio.staff.request"
 	MsgStudioStaffResp   = "bot.studio.staff.response"
 	MsgStudioEmployReq   = "bot.studio.employ.request"
@@ -50,9 +52,32 @@ var StudioDisciplines = map[string][4]string{
 	"lounge":      {"Prototype lounge", "Multiplayer lab", "Screening room", "Player lab"},
 }
 
+// StudioReport records a company snapshot in the daemon's local time. Cost and completion counts cover the reporting period.
+type StudioReport struct {
+	At        time.Time        `json:"at"`
+	Period    string           `json:"period"`
+	Completed int              `json:"completed"`
+	Checked   int              `json:"checked"`
+	Passed    int              `json:"passed"`
+	USD       float64          `json:"usd"`
+	Unpriced  int              `json:"unpriced"`
+	Jobs      []StudioProgress `json:"jobs"`
+}
+
+type StudioProgress struct {
+	ItemID string        `json:"itemId"`
+	Title  string        `json:"title"`
+	Lead   string        `json:"lead"`
+	Stage  int           `json:"stage"`
+	Status BotItemStatus `json:"status"`
+	Phase  string        `json:"phase"`
+	Detail string        `json:"detail,omitempty"`
+}
+
 // StudioOrder gives one bot a product brief. ContinueFrom keeps later stages
 // on the same checkout. A blank project starts a fresh practice directory.
 type StudioOrder struct {
+	Managed      bool    `json:"managed,omitempty"`
 	RecruitHeads bool    `json:"recruitHeads,omitempty"`
 	Company      bool    `json:"company,omitempty"`
 	Enqueue      bool    `json:"enqueue,omitempty"`
@@ -228,6 +253,7 @@ func (e *StudioEvidence) Passed() bool {
 
 // StudioTask IDs are one-based positions in topological order. Only the daemon assigns workspaces, employees and execution state.
 type StudioTask struct {
+	Department  string `json:"department,omitempty"`
 	Proposal    string `json:"proposal,omitempty"`
 	Lead        int    `json:"lead,omitempty"`
 	Reviewer    int    `json:"reviewer,omitempty"`
@@ -247,6 +273,10 @@ type StudioTask struct {
 
 // StudioMission is stored with its BotItem and streamed on the existing item feed.
 type StudioMission struct {
+	ManagerID       string            `json:"managerId,omitempty"`
+	Decision        string            `json:"decision,omitempty"`
+	DecisionReason  string            `json:"decisionReason,omitempty"`
+	ReworkReason    string            `json:"reworkReason,omitempty"`
 	QueuePermission BotPermissionMode `json:"queuePermission,omitempty"`
 	PriorUSD        float64           `json:"priorUsd,omitempty"`
 	Cycle           string            `json:"cycle,omitempty"`

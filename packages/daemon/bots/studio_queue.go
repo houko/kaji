@@ -33,7 +33,31 @@ func (s *Service) editQueue(it protocol.BotItem, action string) (protocol.BotIte
 	case "defer":
 		m.Priority = 0
 	case "cancel-queued":
-		m.Phase, it.Status = "cancelled", protocol.BotItemClosed
+		m.Phase, it.Status, it.WaitReason = "cancelled", protocol.BotItemClosed, ""
+		if m.Cycle != "" {
+			all, err := s.ListItems(protocol.BotItemListRequest{})
+			if err != nil {
+				return protocol.BotItem{}, err
+			}
+			updates := []protocol.BotItem{it}
+			for _, next := range all {
+				n := next.Studio
+				if n == nil || n.Cycle != m.Cycle || n.Stage <= m.Stage || n.StartedAt != nil {
+					continue
+				}
+				next.Status, n.Phase, next.WaitReason = protocol.BotItemClosed, "cancelled", ""
+				updates = append(updates, next)
+			}
+			if err := s.deps.Store.SaveStudioCycle(updates); err != nil {
+				return protocol.BotItem{}, err
+			}
+			if s.deps.OnItemChanged != nil {
+				for _, updated := range updates {
+					s.deps.OnItemChanged(updated)
+				}
+			}
+			return updates[0], nil
+		}
 	default:
 		return protocol.BotItem{}, errors.New("invalid queue action")
 	}

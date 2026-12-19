@@ -202,6 +202,28 @@ func (s *StudioState) Accept(item protocol.BotItem) {
 	s.app.Bots.UpsertItem(item)
 }
 
+func (s *StudioState) ReadReports(done func([]protocol.StudioReport)) {
+	cl := s.app.Client()
+	if cl == nil {
+		done(nil)
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(s.cx.Context(), 12*time.Second)
+		defer cancel()
+		reports, err := cl.StudioReports(ctx)
+		s.cx.Post(func() {
+			if s.app.Client() != cl {
+				return
+			}
+			if err != nil {
+				s.app.NotifyError(err.Error())
+			}
+			done(reports)
+		})
+	}()
+}
+
 func (s *StudioState) refreshStaff() {
 	cl := s.app.Client()
 	if cl == nil {

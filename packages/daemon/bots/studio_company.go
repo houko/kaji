@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -28,6 +29,18 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 	staff, err := s.StudioStaff()
 	if err != nil {
 		return empty, err
+	}
+	if req.Managed {
+		if b.Provider != "demo" {
+			project, ok, err := s.deps.Store.GetProject(req.ProjectID)
+			if err != nil {
+				return empty, err
+			}
+			if !ok || !project.IsGitRepo || req.BudgetUSD <= 0 || strings.TrimSpace(req.Check) == "" {
+				return empty, errors.New("managed work requires a Git project, a check command and a positive budget")
+			}
+		}
+		base.ManagerID = b.ID
 	}
 	if req.RecruitHeads {
 		// Validate the engineering gate before provisioning any persistent seats.
@@ -92,6 +105,12 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 	if s.deps.OnItemChanged != nil {
 		for _, it := range items {
 			s.deps.OnItemChanged(it)
+		}
+	}
+	if req.Managed {
+		select {
+		case s.reportWake <- struct{}{}:
+		default:
 		}
 	}
 	s.wakeQueue()

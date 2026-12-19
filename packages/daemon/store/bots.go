@@ -22,6 +22,11 @@ CREATE TABLE IF NOT EXISTS bots (
 	updated_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS studio_reports (
+    id TEXT PRIMARY KEY,
+    data TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS studio_employees (
 	id TEXT PRIMARY KEY,
 	room TEXT NOT NULL,
@@ -705,6 +710,41 @@ func (s *Store) DeleteBotConnector(id string) error {
 	defer s.mu.Unlock()
 	_, err := s.db.Exec(`DELETE FROM bot_connectors WHERE id = ?`, id)
 	return err
+}
+
+func (s *Store) SaveStudioReport(report protocol.StudioReport) error {
+	raw, err := json.Marshal(report)
+	if err != nil {
+		return err
+	}
+	key := report.At.Format("2006-01-02") + "/" + map[string]string{"morning": "09", "evening": "18", "week": "19"}[report.Period]
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err = s.db.Exec("INSERT INTO studio_reports(id,data) VALUES(?,?) ON CONFLICT(id) DO NOTHING", key, string(raw))
+	return err
+}
+
+func (s *Store) StudioReports() ([]protocol.StudioReport, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.Query("SELECT data FROM studio_reports ORDER BY id DESC LIMIT 16")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var reports []protocol.StudioReport
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var r protocol.StudioReport
+		if err := json.Unmarshal(raw, &r); err != nil {
+			return nil, err
+		}
+		reports = append(reports, r)
+	}
+	return reports, rows.Err()
 }
 
 func (s *Store) StudioStaff() ([]protocol.StudioEmployee, error) {

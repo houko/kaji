@@ -18,8 +18,9 @@ import (
 // Decode only instructions and edges. A model cannot assign checkout paths, execution state or agent identities.
 func parseStudioTasks(text string) ([]protocol.StudioTask, error) {
 	var rows []struct {
-		Title     string
-		DependsOn []int
+		Department string
+		Title      string
+		DependsOn  []int
 	}
 	start, end := strings.IndexByte(text, '['), strings.LastIndexByte(text, ']')
 	if start < 0 || end <= start || json.Unmarshal([]byte(text[start:end+1]), &rows) != nil || len(rows) < 1 || len(rows) > 8 {
@@ -36,7 +37,7 @@ func parseStudioTasks(text string) ([]protocol.StudioTask, error) {
 				return nil, fmt.Errorf("invalid dependency in task #%d", i+1)
 			}
 		}
-		tasks[i] = protocol.StudioTask{Title: title, DependsOn: row.DependsOn, Status: "queued"}
+		tasks[i] = protocol.StudioTask{Department: row.Department, Title: title, DependsOn: row.DependsOn, Status: "queued"}
 	}
 	return tasks, nil
 }
@@ -83,14 +84,25 @@ func (r *studioRun) buildTasks(brief, notes string) error {
 		if err := r.save(); err != nil {
 			return err
 		}
+		if m.ManagerID != "" {
+			notes += "\nInclude department on every task. Assign assets and UI to design, implementation to engineering and test code to launch. Use only design, engineering or launch."
+		}
 		text, err := r.turn(r.item.AgentID, "[Studio tasks]\n"+brief+"\n"+notes+"\nPlan 1 to 8 concrete implementation tasks, in dependency order. Parallelize independent files, avoid overlapping edits. Each task must change files. Use one task for a small change. Reply ONLY with a JSON array of objects with title (self-contained instructions in the CEO's language, max 500 characters) and dependsOn (array of earlier 1-based task numbers, [] if independent). No tools or edits.")
 		if err != nil {
 			return err
 		}
-		m.Tasks, err = parseStudioTasks(text)
+		tasks, err := parseStudioTasks(text)
 		if err != nil {
 			return err
 		}
+		for i, t := range tasks {
+			if m.ManagerID == "" || t.Department == "" {
+				tasks[i].Department = "engineering"
+			} else if t.Department != "engineering" && t.Department != "design" && t.Department != "launch" {
+				return fmt.Errorf("invalid task department %q", t.Department)
+			}
+		}
+		m.Tasks = tasks
 		if err := r.save(); err != nil {
 			return err
 		}
@@ -114,7 +126,14 @@ func (r *studioRun) buildTasks(brief, notes string) error {
 		if len(ready) == 0 {
 			return errors.New("no runnable tasks")
 		}
-		ready = ready[:min(len(ready), 3)]
+		limit := 3
+		if m.ManagerID != "" {
+			limit = min(limit, max(1, m.Seats))
+			if m.BudgetReached() {
+				return errBudget
+			}
+		}
+		ready = ready[:min(len(ready), limit)]
 		if err := r.taskWave(ready, brief, notes); err != nil {
 			return err
 		}
@@ -130,39 +149,39 @@ type studioResult struct {
 
 func (r *studioRun) taskWave(ready []int, brief, notes string) error {
 	m := r.item.Studio
-	staff := func() []protocol.StudioHire {
-		var engineers []protocol.StudioHire
-		for _, h := range m.Hires {
-			if h.Department == "engineering" {
-				engineers = append(engineers, h)
-			}
-		}
-		return engineers
-	}
-	engineers := staff()
-	for len(engineers) < len(ready) {
-		m.Hires = append(m.Hires, protocol.StudioHire{Department: "engineering", Role: "Engineer", Task: studios["engineering"]})
-		if err := r.staffTeam(); err != nil {
-			m.Hires = m.Hires[:len(m.Hires)-1]
-			if !errors.Is(err, errNoSpecialists) {
-				return err
-			}
-			ready = ready[:len(engineers)]
-			break
-		}
-		engineers = staff()
-	}
 	used := map[string]bool{}
 	for _, i := range ready {
-		used[m.Tasks[i].EmployeeID] = true
+		if id := m.Tasks[i].EmployeeID; id != "" {
+			used[id] = true
+		}
 	}
-	for _, i := range ready {
+	for pos, i := range ready {
 		t := &m.Tasks[i]
-		for _, h := range engineers {
-			if t.EmployeeID == "" && !used[h.EmployeeID] {
-				t.EmployeeID = h.EmployeeID
-				used[h.EmployeeID] = true
+		department := t.Department
+		if department == "" {
+			department = "engineering"
+		}
+		if t.EmployeeID == "" {
+			for _, h := range m.Hires {
+				if h.Department == department && !used[h.EmployeeID] {
+					t.EmployeeID = h.EmployeeID
+					break
+				}
 			}
+			if t.EmployeeID == "" {
+				role := map[string]string{"engineering": "Engineer", "design": "Designer", "launch": "Tester"}[department]
+				m.Hires = append(m.Hires, protocol.StudioHire{Department: department, Role: role, Task: studios[department]})
+				if err := r.staffTeam(); err != nil {
+					m.Hires = m.Hires[:len(m.Hires)-1]
+					if !errors.Is(err, errNoSpecialists) || pos == 0 {
+						return err
+					}
+					ready = ready[:pos]
+					break
+				}
+				t.EmployeeID = m.Hires[len(m.Hires)-1].EmployeeID
+			}
+			used[t.EmployeeID] = true
 		}
 		hi := slices.IndexFunc(m.Hires, func(h protocol.StudioHire) bool { return h.EmployeeID == t.EmployeeID })
 		if hi < 0 {
@@ -187,9 +206,13 @@ func (r *studioRun) taskWave(ready []int, brief, notes string) error {
 		}
 		worker := *r
 		worker.worker = true
-		worker.item.Studio = &protocol.StudioMission{}
+		worker.item.Studio = &protocol.StudioMission{ManagerID: m.ManagerID}
 		worker.ws = ws
-		prompt := "[Studio work engineering]\n" + brief + "\n" + notes
+		department := t.Department
+		if department == "" {
+			department = "engineering"
+		}
+		prompt := "[Studio work " + department + "]\n" + brief + "\n" + notes
 		for _, dep := range t.DependsOn {
 			prompt += fmt.Sprintf("\nCompleted #%d: %s", dep, m.Tasks[dep-1].Report)
 		}

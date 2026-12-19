@@ -20,6 +20,9 @@ func studioDemo(prompt string) string {
 	}
 	_, brief, _ := strings.Cut(body, "CEO: ")
 	brief, _, _ = strings.Cut(brief, "\n")
+	if header == "[Studio manager]" {
+		return "{\"action\":\"approve\",\"reason\":\"Practice handoff reviewed.\"}"
+	}
 	if strings.HasPrefix(header, "[Studio plan ") {
 		var room string
 		var seats int

@@ -695,6 +695,19 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	cyclePreview := core.NewSignal(cx, false)
 	cycleBudget := core.NewSignal(cx, "")
 	recruitHeads := core.NewSignal(cx, false)
+	managed := core.NewSignal(cx, false)
+	missingMandate := func() bool {
+		if !managed.Get() {
+			return false
+		}
+		if swarmSelected() {
+			return true
+		}
+		if candidate().Provider == "demo" {
+			return false
+		}
+		return budget(cycleBudget.Get()) <= 0 || missingCheck() || !slices.ContainsFunc(app.Projects.Get(), func(p protocol.Project) bool { return p.ID == project.Get() && p.IsGitRepo })
+	}
 	canCycle := func() bool {
 		return !native.Get() && currentRoom().id == "product" && floorIndex.Get() <= 1 && baseID.Get() == ""
 	}
@@ -717,7 +730,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	}
 	dispatch := func(delivery, enqueue, cycle bool) {
 		b := candidate()
-		if cannotQueue() || !enqueue && cannotDispatch() || cycle && (!canCycle() || missingCheck()) {
+		if cannotQueue() || !enqueue && cannotDispatch() || cycle && (!canCycle() || missingCheck() || missingMandate()) {
 			return
 		}
 		off := false
@@ -738,6 +751,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		if cycle {
 			order.BudgetUSD = budget(cycleBudget.Get())
 			order.RecruitHeads = recruitHeads.Get()
+			order.Managed = managed.Get()
 		}
 		order.AutoResume = enqueue && !order.NativeSwarm && !order.Swarm
 		order.Criteria = criteria()
@@ -756,6 +770,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			}
 			if submitted == draft() {
 				cyclePreview.Set(false)
+				managed.Set(false)
 				show(it)
 			}
 		})
@@ -1125,7 +1140,12 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 				if m.Priority == 2 {
 					priority = control("defer", locales.StudioPoolDefer)
 				}
-				lines = append(lines, core.View{Style: row, Children: []core.Node{pause, priority, control("cancel-queued", locales.StudioPoolDrop)}})
+				lines = append(lines, core.View{Style: row, Children: []core.Node{pause, priority, control("cancel-queued", func(cx *core.Scope) string {
+					if m.Cycle != "" {
+						return locales.StudioManagedCancel(cx)
+					}
+					return locales.StudioPoolDrop(cx)
+				})}})
 				if it.Status == protocol.BotItemPlanned {
 					text := core.NewSignal(cx, "")
 					lines = append(lines, motion.Input{TestID: "studio-handoff-note", PlaceholderFunc: func() string { return locales.StudioPoolNote(cx) }, Value: text.Get, OnChange: func(v string) { text.Set(v) }, LabelFunc: func() string { return locales.StudioPoolNote(cx) }},
@@ -1310,6 +1330,24 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			actions = append(actions, small("studio-stop", lucide.Square, func() string { return locales.StudioStop(cx) }, func() { game.Control(it, "stop", "") }))
 		}
 		var context, evidence []core.Node
+		if m.ManagerID != "" {
+			context = append(context, ui.Textf(func() string {
+				title := locales.StudioManaged(cx)
+				if m.Decision == "approve" {
+					title = locales.StudioManagedDecision(cx) + " · " + locales.StudioAccepted(cx)
+				}
+				if m.Decision == "escalate" {
+					title = locales.StudioManagedOwner(cx)
+				}
+				if m.DecisionReason != "" {
+					title += " · " + m.DecisionReason
+				}
+				return title
+			}, 13, ui.Medium, colors.Accent))
+			if m.ReworkReason != "" {
+				context = append(context, ui.Textf(func() string { return locales.StudioManagedRepair(cx) + " · " + m.ReworkReason }, 12, ui.Regular, colors.Muted))
+			}
+		}
 		if m.NativeSwarm || m.Cycle != "" {
 			context = append(context, ui.Textf(func() string {
 				label := fmt.Sprintf("$%.4f", m.PriorUSD+m.SpentUSD())
@@ -1942,7 +1980,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 				core.View{Style: row, Children: []core.Node{
 					motion.Action{TestID: "studio-enqueue", Icon: lucide.Plus, Size: ui.SizeSmall, TextFunc: func() string { return locales.StudioAddQueue(cx) }, Disabled: cannotQueue, OnPress: func() { dispatch(false, true, false) }},
 					core.Show{When: canCycle, Then: func(cx *core.Scope) core.Node {
-						return small("studio-cycle", lucide.GitBranch, func() string { return locales.StudioCycle(cx) }, func() { cyclePreview.Set(!cyclePreview.Get()) })
+						return small("studio-cycle", lucide.GitBranch, func() string { return locales.StudioCycle(cx) }, func() { managed.Set(false); cyclePreview.Set(!cyclePreview.Get()) })
 					}},
 				}},
 				core.Show{When: func() bool { return canCycle() && cyclePreview.Get() }, Then: func(cx *core.Scope) core.Node {
@@ -1951,16 +1989,38 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 							return locales.StudioManagerName(cx) + "  ·  " + candidate().Name + "   /   " + projectLabel(project.Get())
 						}, 14, ui.Semibold, colors.Accent),
 						ui.Textf(func() string { return locales.StudioCyclePlan(cx) }, 13, ui.Medium, colors.Text),
-						ui.Textf(func() string { return locales.StudioCycleGate(cx) }, 12, ui.Regular, colors.Muted),
+						small("studio-managed", lucide.Crown, func() string {
+							if managed.Get() {
+								return "✓  " + locales.StudioManaged(cx)
+							}
+							return locales.StudioManaged(cx)
+						}, func() { managed.Set(!managed.Get()) }),
+						ui.Textf(func() string {
+							if !managed.Get() {
+								return locales.StudioCycleGate(cx)
+							}
+							if swarmSelected() {
+								return locales.StudioManagedSwarm(cx)
+							}
+							if missingMandate() {
+								return locales.StudioManagedNeeds(cx)
+							}
+							return locales.StudioManagedRules(cx)
+						}, 12, ui.Regular, colors.Muted),
 						small("studio-recruit-heads", lucide.Users, func() string {
 							if recruitHeads.Get() {
 								return "✓  " + locales.StudioRecruitHeads(cx)
 							}
 							return "＋  " + locales.StudioRecruitHeads(cx)
 						}, func() { recruitHeads.Set(!recruitHeads.Get()) }),
-						motion.Input{TestID: "studio-cycle-budget", PlaceholderFunc: func() string { return locales.StudioCycleBudget(cx) }, Value: cycleBudget.Get, OnChange: cycleBudget.Set, LabelFunc: func() string { return locales.StudioBudgetUSD(cx) }},
+						motion.Input{TestID: "studio-cycle-budget", PlaceholderFunc: func() string {
+							if managed.Get() && candidate().Provider != "demo" {
+								return locales.StudioManagedBudget(cx)
+							}
+							return locales.StudioCycleBudget(cx)
+						}, Value: cycleBudget.Get, OnChange: cycleBudget.Set, LabelFunc: func() string { return locales.StudioBudgetUSD(cx) }},
 						motion.Action{TestID: "studio-cycle-confirm", Icon: lucide.CheckCheck, Busy: game.Busy.Get, TextFunc: func() string { return locales.StudioCycleStart(cx) }, Disabled: func() bool {
-							return cannotQueue() || missingCheck() || !protocol.ValidStudioBudget(budget(cycleBudget.Get()))
+							return cannotQueue() || missingCheck() || missingMandate() || !protocol.ValidStudioBudget(budget(cycleBudget.Get()))
 						}, OnPress: func() { dispatch(false, true, true) }},
 					}}
 				}},
@@ -2597,6 +2657,11 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			}
 			return locales.StudioDaily(cx) + "  " + cost
 		}, 13, ui.Medium, colors.Muted),
+		core.Show{When: func() bool {
+			return slices.ContainsFunc(items(), func(it protocol.BotItem) bool { return it.Studio != nil && it.Studio.ManagerID != "" })
+		}, Then: func(cx *core.Scope) core.Node {
+			return operatingReports(cx, game, func(id string) { show(find(id)) })
+		}},
 		queue, backlog,
 		ui.Textf(func() string {
 			return projectName() + " · " + locales.StudioProgress(cx) + "  " + progress().Progress()

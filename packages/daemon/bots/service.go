@@ -48,6 +48,8 @@ type Deps struct {
 type Service struct {
 	deps          Deps
 	studio        sync.WaitGroup
+	reportWake    chan struct{}
+	lastReport    string // Owned by the background scheduler.
 	studioMu      sync.Mutex
 	queueWake     chan struct{}
 	studioCancels map[string]context.CancelFunc
@@ -70,6 +72,7 @@ func NewService(deps Deps) *Service {
 		deps:              deps,
 		studioCancels:     make(map[string]context.CancelFunc),
 		queueWake:         make(chan struct{}, 1),
+		reportWake:        make(chan struct{}, 1),
 		stopCh:            make(chan struct{}),
 		doneCh:            make(chan struct{}),
 		groupTurns:        make(map[string]*groupTurnTracker),
@@ -87,6 +90,7 @@ func NewService(deps Deps) *Service {
 // Start launches the periodic scheduler for Look Around and Memory Upkeep runs.
 func (s *Service) Start() {
 	s.recoverStudio()
+	s.recordReports(time.Now())
 	go s.backgroundLoop()
 	s.wakeQueue()
 }
@@ -126,10 +130,14 @@ func (s *Service) backgroundLoop() {
 		select {
 		case <-s.stopCh:
 			return
+		case <-s.reportWake:
+			s.lastReport = ""
+			s.recordReports(time.Now())
 		case <-s.queueWake:
 			s.dispatchQueue()
-		case <-sweep.C:
+		case now := <-sweep.C:
 			s.dispatchQueue()
+			s.recordReports(now)
 		case now := <-ticker.C:
 			s.runPeriodicChecks(now)
 		}
