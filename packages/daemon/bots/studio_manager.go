@@ -126,6 +126,7 @@ func (r *studioRun) manageReview() error {
 		return manual(err.Error())
 	}
 	if v.Action == "escalate" {
+		m.ManagerEscalated = true
 		return manual(v.Reason)
 	}
 	candidate := r.item
@@ -136,6 +137,7 @@ func (r *studioRun) manageReview() error {
 	}
 	if v.Action == "revise" {
 		if m.ReworkReason != "" {
+			m.ManagerEscalated = true
 			return manual(v.Reason)
 		}
 		return r.rework(v.Reason)

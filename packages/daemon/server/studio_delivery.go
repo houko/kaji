@@ -225,7 +225,7 @@ func (o StudioDelivery) approveDelivery(ctx context.Context, it protocol.BotItem
 		return errors.New("manual review required")
 	}
 	if m.DecisionReason != "" {
-		if o.Review == nil || m.ManagerID == "" || m.Decision != "escalate" || m.Stage == 5 || m.Stage == last || m.Evidence.Tree == "" || m.Evidence.Checkpoint == "" || m.Check != "" && !m.Evidence.Passed() {
+		if o.Review == nil || !m.ManagerEscalated || m.ManagerID == "" || m.Decision != "escalate" || m.Stage == 5 || m.Stage == last || m.Evidence.Tree == "" || m.Evidence.Checkpoint == "" || m.Check != "" && !m.Evidence.Passed() {
 			return errors.New("manual review required")
 		}
 		return o.Review(ctx, it)
@@ -274,7 +274,7 @@ func (r *DeliveryResult) follow(ctx context.Context, cl *client.Client, cycle, p
 			if it.Status == protocol.BotItemClosed {
 				closed++
 				s := DeliveryStage{Room: m.Room, Summary: it.Summary}
-				if m.Decision == "escalate" {
+				if m.ManagerEscalated {
 					s.ReviewedEscalation = m.DecisionReason
 				}
 				if e := m.Evidence; e != nil {

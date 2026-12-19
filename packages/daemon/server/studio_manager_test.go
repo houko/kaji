@@ -387,6 +387,9 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 						if it.WorkspaceID != pending.WorkspaceID || m.Previous != pending.ID || m.Phase != "review" {
 							t.Fatalf("lost checkout: %s", it.WaitReason)
 						}
+						if !m.ManagerEscalated {
+							t.Fatal("missing explicit manager escalation")
+						}
 						kickoff = true
 					}
 				}
@@ -395,6 +398,9 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 			break
 		}
 		if scenario != "approved" && scenario != "strategy" {
+			if scenario == "bad-verdict" && pending.Studio.ManagerEscalated {
+				t.Fatal("invalid verdict marked as manager request")
+			}
 			if pending.Studio.DecisionReason == "" {
 				t.Fatal("missing escalation reason")
 			}

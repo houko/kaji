@@ -93,6 +93,7 @@ func TestStudioDeliveryReview(t *testing.T) {
 	if o.approveDelivery(t.Context(), item) == nil {
 		t.Fatal("accepted owner escalation")
 	}
+	m.ManagerEscalated = true
 	m.ManagerID, m.Decision, m.Evidence.Tree = "lead", "escalate", "reviewed"
 	calls := 0
 	o.Review = func(context.Context, protocol.BotItem) error { calls++; return nil }
@@ -105,6 +106,17 @@ func TestStudioDeliveryReview(t *testing.T) {
 		t.Fatal("overrode failed check")
 	}
 	exit = 0
+	m.Stage = 8
+	m.Check = ""
+	m.ManagerEscalated = false
+	m.DecisionReason = "Studio: daily turn limit reached"
+	if o.approveDelivery(t.Context(), item) == nil || calls != 0 {
+		t.Fatal("system limit opened interactive approval")
+	}
+	m.Stage = 4
+	m.Check = "test -s index.html"
+	m.ManagerEscalated = true
+	m.DecisionReason = "confirm acceptance scope"
 	if err := o.approveDelivery(t.Context(), item); err != nil || calls != 1 {
 		t.Fatalf("review: %v", err)
 	}
