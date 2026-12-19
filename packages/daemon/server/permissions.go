@@ -418,6 +418,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgBotSetPrimaryReq:         reqWorkspaceWrite,
 	protocol.MsgBotTemplatesReq:          reqWorkspaceRead,
 	protocol.MsgBotChatReq:               reqWorkspaceWrite,
+	protocol.MsgStudioReportsReq:         reqWorkspaceRead,
 	protocol.MsgStudioStaffReq:           reqWorkspaceRead,
 	protocol.MsgStudioEmployReq:          reqWorkspaceWrite,
 	protocol.MsgStudioControlReq:         reqWorkspaceWrite,

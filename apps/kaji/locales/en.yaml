@@ -5860,6 +5860,40 @@ studioCyclePlan:
   message: "1F Kickoff → 2F Planning → 4F Art → 3F Development → 5F QA, release, operations, support, analytics → 1F Finance"
 studioCycleStart:
   message: "Confirm and queue"
+studioManaged:
+  message: "Delegate to manager"
+studioManagedRules:
+  message: "Internal reviews and one repair per stage. You approve release and finance. No publishing."
+studioManagedNeeds:
+  message: "Choose a Git project, set a check command and a positive USD budget."
+studioManagedDecision:
+  message: "Manager review"
+studioManagedOwner:
+  message: "Owner approval"
+studioManagedRepair:
+  message: "Repair requested"
+studioBriefings:
+  message: "Operating reports"
+studioNoBriefings:
+  message: "No managed projects yet"
+studioMorning:
+  message: "Morning plan"
+studioEvening:
+  message: "Daily review"
+studioWeek:
+  message: "Weekly review"
+studioNow:
+  message: "Current work"
+studioManagedBudget:
+  message: "Project budget in USD (required, greater than zero)"
+studioManagedSwarm:
+  message: "Select an individual lead before delegating."
+studioPassedChecks:
+  message: "Checks passed"
+studioUnpricedTurns:
+  message: "Unpriced turns"
+studioManagedCancel:
+  message: "Cancel this and later stages"
 studioCycleGate:
   message: "The general manager opens the project. Matching department heads take priority. Approve each handoff. No automatic publishing."
 studioAddQueue:

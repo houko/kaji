@@ -75,6 +75,9 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 
 func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pending *protocol.BotItem) (protocol.BotItem, error) {
 	var empty protocol.BotItem
+	if req.Managed && (!req.Company || req.Swarm) {
+		return empty, errors.New("managed projects require the company queue without external swarm delegation")
+	}
 	if req.Company && (!req.Enqueue || req.Delivery || req.NativeSwarm || req.Room != "product" || req.Level > 1 || req.ContinueFrom != "") {
 		return empty, errors.New("start a company cycle in product with a new brief")
 	}
@@ -223,13 +226,27 @@ func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pen
 		}
 		mission.QueuedAt = pending.Studio.QueuedAt
 		mission.Cycle, mission.Stage = pending.Studio.Cycle, pending.Studio.Stage
+		mission.ManagerID = pending.Studio.ManagerID
 	}
 	if revising {
 		mission.Cycle, mission.Stage = prior.Studio.Cycle, prior.Studio.Stage
+		mission.ManagerID = prior.Studio.ManagerID
+		if mission.ManagerID != "" {
+			mission.AutoResume = prior.Studio.AutoResume
+			mission.QueuePermission = prior.Studio.QueuePermission
+			if mission.QueuePermission != b.PermissionMode || prior.Studio.Provider != b.Provider || prior.Studio.Model != b.Model {
+				return empty, errors.New("managed lead configuration changed")
+			}
+		}
 	}
 	if mission.Cycle != "" && prior.Studio != nil {
 		mission.PriorUSD = prior.Studio.PriorUSD + prior.Studio.SpentUSD()
 		mission.BudgetUSD = prior.Studio.BudgetUSD
+	}
+	if mission.ManagerID != "" {
+		if _, err := s.studioManager(mission); err != nil {
+			return empty, err
+		}
 	}
 	if err := validateCheck(mission); err != nil {
 		return empty, err
@@ -367,6 +384,9 @@ func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pen
 	}
 	if pending != nil && prior.Studio != nil && prior.Studio.BaseTree != "" && (prior.Studio.Evidence == nil || prior.Studio.Evidence.Tree != mission.BaseTree) {
 		return empty, errors.New("checkout changed since approval")
+	}
+	if mission.ManagerID != "" && mission.Provider != "demo" && mission.BaseTree == "" {
+		return empty, errors.New("managed checkout unavailable")
 	}
 	if err := s.registerLead(b, req.Room, req.Level, staff); err != nil {
 		return empty, err
@@ -539,14 +559,20 @@ func (r *studioRun) turn(id, prompt string) (string, error) {
 		},
 	})
 	defer unsubscribe()
+	ctx := r.ctx
+	if r.item.Studio.ManagerID != "" {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 30*time.Minute)
+		defer cancel()
+	}
 	started := time.Now()
 	if _, err := m.SendMessage(protocol.SendAgentMessageRequest{AgentID: id, Text: prompt}); err != nil {
 		return "", err
 	}
 	select {
-	case <-r.ctx.Done():
+	case <-ctx.Done():
 		_ = m.Abort(id)
-		return "", r.ctx.Err()
+		return "", ctx.Err()
 	case <-r.s.stopCh:
 		_ = m.Abort(id)
 		return "", errors.New("studio closed")
@@ -686,6 +712,17 @@ func (r *studioRun) execute(previous string) error {
 	}
 	if mission.Feedback != "" {
 		brief += "\nCEO revision: " + mission.Feedback + "\nAddress the feedback on the existing checkout, preserve prior work and report what changed."
+	}
+	if mission.ManagerID != "" && mission.Room == "engineering" && mission.BaseTree != "" {
+		mission.Phase = "building"
+		if err := r.buildTasks(brief, ""); err != nil {
+			return err
+		}
+		var reports strings.Builder
+		for i, task := range mission.Tasks {
+			fmt.Fprintf(&reports, "#%d %s: %s\n", i+1, task.Department, task.Report)
+		}
+		return r.review(brief, reports.String())
 	}
 	if mission.NativeSwarm {
 		return r.runSwarm(brief)

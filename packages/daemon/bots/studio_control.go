@@ -175,6 +175,11 @@ func (s *Service) StudioControl(req protocol.StudioControl) (protocol.BotItem, e
 	if !s.botsEnabled() || b.Paused || b.Provider != m.Provider || m.Model != "" && b.Model != m.Model || m.QueuedAt != nil && m.QueuePermission != b.PermissionMode {
 		return empty, errors.New("manager paused or configuration changed")
 	}
+	if m.ManagerID != "" {
+		if _, err := s.studioManager(m); err != nil {
+			return empty, err
+		}
+	}
 	active, err := s.ListItems(protocol.BotItemListRequest{Status: protocol.BotItemInProgress})
 	if err != nil {
 		return empty, err

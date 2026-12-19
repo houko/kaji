@@ -5798,6 +5798,40 @@ studioCyclePlan:
   message: "1F 立案 → 2F 企画 → 4F アート → 3F 開発 → 5F 検証・配信・運用・サポート・分析 → 1F 経理"
 studioCycleStart:
   message: "承認して登録"
+studioManaged:
+  message: "総責任者に委任"
+studioManagedRules:
+  message: "内部承認と各工程での修正は1回まで。リリース候補と決算は手動承認。自動公開はしません。"
+studioManagedNeeds:
+  message: "Git プロジェクト、検証コマンド、0ドルを超える予算が必要です。"
+studioManagedDecision:
+  message: "総責任者の審査"
+studioManagedOwner:
+  message: "オーナーの承認"
+studioManagedRepair:
+  message: "修正依頼済み"
+studioBriefings:
+  message: "業務報告"
+studioNoBriefings:
+  message: "委任されたプロジェクトはありません"
+studioMorning:
+  message: "朝の計画"
+studioEvening:
+  message: "日報"
+studioWeek:
+  message: "週報"
+studioNow:
+  message: "現在の進捗"
+studioManagedBudget:
+  message: "予算 USD（必須、0 より大きい値）"
+studioManagedSwarm:
+  message: "委任するには責任者を一人選んでください。"
+studioPassedChecks:
+  message: "チェック合格"
+studioUnpricedTurns:
+  message: "費用未確定のターン"
+studioManagedCancel:
+  message: "この工程以降を中止"
 studioCycleGate:
   message: "総責任者が起案し、同じ設定の部門長を優先。各段階で承認が必要です。自動公開なし。"
 studioAddQueue:

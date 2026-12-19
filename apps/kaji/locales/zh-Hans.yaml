@@ -5798,6 +5798,40 @@ studioCyclePlan:
   message: "1F 立项 → 2F 策划 → 4F 美术 → 3F 开发 → 5F 测试、发行、运维、客服、数据 → 1F 财务"
 studioCycleStart:
   message: "确认立项并排队"
+studioManaged:
+  message: "交给总经理"
+studioManagedRules:
+  message: "内部交接自动审批，每阶段最多返工一次。发布候选和结算由你审批，不自动发布。"
+studioManagedNeeds:
+  message: "请选择 Git 项目，填写检查命令并设置大于零的美元预算。"
+studioManagedDecision:
+  message: "总经理审批"
+studioManagedOwner:
+  message: "等你审批"
+studioManagedRepair:
+  message: "已要求返工"
+studioBriefings:
+  message: "经营报告"
+studioNoBriefings:
+  message: "暂无托管项目"
+studioMorning:
+  message: "早会计划"
+studioEvening:
+  message: "经营日报"
+studioWeek:
+  message: "每周复盘"
+studioNow:
+  message: "当前进展"
+studioManagedBudget:
+  message: "项目预算 USD（必填，须大于零）"
+studioManagedSwarm:
+  message: "请先切换到单个主管，再开启托管。"
+studioPassedChecks:
+  message: "检查通过"
+studioUnpricedTurns:
+  message: "费用未确认的轮次"
+studioManagedCancel:
+  message: "取消本阶段及后续阶段"
 studioCycleGate:
   message: "总经理负责立项，同配置的部门主管优先接单。逐项验收后交接，不自动发布。"
 studioAddQueue:

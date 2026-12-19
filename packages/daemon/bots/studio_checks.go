@@ -35,6 +35,7 @@ func validateCheck(m *protocol.StudioMission) error {
 // Check results come from the daemon. A model's report cannot certify a build.
 func (r *studioRun) verify() error {
 	m := r.item.Studio
+	m.Decision, m.DecisionReason = "", ""
 	if m.BaseTree != "" || m.Check != "" {
 		m.Phase, m.ActiveID, m.Evidence = "checking", "", nil
 		if err := r.save(); err != nil {
@@ -45,6 +46,9 @@ func (r *studioRun) verify() error {
 			return err
 		}
 		m.Evidence = &e
+	}
+	if m.ManagerID != "" {
+		return r.manageReview()
 	}
 	m.Phase, m.ActiveID = "review", ""
 	r.item.Status = protocol.BotItemNeedsYou
@@ -140,6 +144,11 @@ func (s *Service) validateDelivery(it protocol.BotItem) error {
 	if m.Evidence == nil || m.Evidence.Failure != "" || (m.Check != "" && !m.Evidence.Passed()) {
 		return errors.New("project checks have not passed")
 	}
+	return s.validateStudioTree(it)
+}
+
+func (s *Service) validateStudioTree(it protocol.BotItem) error {
+	m := it.Studio
 	if m.BaseTree == "" {
 		return nil
 	}
