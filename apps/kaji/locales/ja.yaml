@@ -5798,6 +5798,36 @@ studioCyclePlan:
   message: "1F 立案 → 2F 企画 → 4F アート → 3F 開発 → 5F 検証・配信・運用・サポート・分析 → 1F 経理"
 studioCycleStart:
   message: "承認して登録"
+studioObjective:
+  message: "長期目標"
+studioObjectiveHint:
+  message: "長期目標（任意、決算時に分析を1回追加）"
+studioObjectiveLimit:
+  message: "長期目標は500文字以内で入力してください。"
+studioObjectiveRules:
+  message: "決算時の分析1回分は今回の予算に含まれます。リリース、決算、次の計画には承認が必要です。"
+studioSettleOnly:
+  message: "今回のみ決算"
+studioStrategy:
+  message: "総支配人の提案"
+studioRound:
+  message: "ラウンド"
+studioGoalMet:
+  message: "目標達成"
+studioGoalHold:
+  message: "保留"
+studioNewRound:
+  message: "次の計画"
+studioCumulative:
+  message: "累計報告費用"
+studioRoundStarted:
+  message: "次の計画を登録済み"
+studioNextBudget:
+  message: "次回の予算 USD（必須）"
+studioNextHint:
+  message: "同じプロジェクトとチーム、検証コマンドで開始します。リリースと決算には承認が必要です。"
+studioFundNext:
+  message: "決算して次の計画を承認"
 studioManaged:
   message: "総責任者に委任"
 studioManagedRules:

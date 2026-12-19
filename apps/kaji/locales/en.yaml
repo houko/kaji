@@ -5860,6 +5860,36 @@ studioCyclePlan:
   message: "1F Kickoff → 2F Planning → 4F Art → 3F Development → 5F QA, release, operations, support, analytics → 1F Finance"
 studioCycleStart:
   message: "Confirm and queue"
+studioObjective:
+  message: "Long-term objective"
+studioObjectiveHint:
+  message: "Optional goal · one planning turn at settlement"
+studioObjectiveLimit:
+  message: "Use up to 500 characters for the objective."
+studioObjectiveRules:
+  message: "One planning turn uses this budget. You approve release, settlement and each new round."
+studioSettleOnly:
+  message: "Settle only"
+studioStrategy:
+  message: "Manager recommendation"
+studioRound:
+  message: "Round"
+studioGoalMet:
+  message: "Objective met"
+studioGoalHold:
+  message: "Hold"
+studioNewRound:
+  message: "Next project"
+studioCumulative:
+  message: "Total reported spend"
+studioRoundStarted:
+  message: "Next project approved"
+studioNextBudget:
+  message: "New budget in USD (required)"
+studioNextHint:
+  message: "Queue on the same checkout with the current team and checks. Release and settlement still require your approval."
+studioFundNext:
+  message: "Settle and approve next project"
 studioManaged:
   message: "Delegate to manager"
 studioManagedRules:

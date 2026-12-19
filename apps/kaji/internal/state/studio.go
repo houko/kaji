@@ -169,6 +169,14 @@ func (s *StudioState) Control(item protocol.BotItem, action, check string) {
 }
 
 func (s *StudioState) ControlMission(item protocol.BotItem, req protocol.StudioControl) {
+	s.controlMission(item, req, nil)
+}
+
+func (s *StudioState) FundNext(item protocol.BotItem, budget float64, done func(protocol.BotItem)) {
+	s.controlMission(item, protocol.StudioControl{Action: "fund-next", BudgetUSD: budget}, done)
+}
+
+func (s *StudioState) controlMission(item protocol.BotItem, req protocol.StudioControl, done func(protocol.BotItem)) {
 	req.ItemID, req.UpdatedAt = item.ID, item.UpdatedAt
 	cl := s.app.Client()
 	if cl == nil || s.Busy.GetUntracked() {
@@ -190,6 +198,9 @@ func (s *StudioState) ControlMission(item protocol.BotItem, req protocol.StudioC
 				return
 			}
 			s.app.Bots.noteStudio(saved)
+			if done != nil {
+				done(saved)
+			}
 		})
 	}()
 }

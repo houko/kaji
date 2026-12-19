@@ -20,6 +20,14 @@ func studioDemo(prompt string) string {
 	}
 	_, brief, _ := strings.Cut(body, "CEO: ")
 	brief, _, _ = strings.Cut(brief, "\n")
+	if header == "[Studio strategy]" {
+		_, payload, _ := strings.Cut(body, "\n")
+		var goal struct{ Round int }
+		if json.Unmarshal([]byte(payload), &goal) == nil && goal.Round == 1 {
+			return `{"action":"propose","reason":"The practice release has no rehearsal record.","brief":"Rehearse the launch with the support team","criteria":"Record one rehearsal and a named owner for each follow-up."}`
+		}
+		return `{"action":"hold","reason":"Review the rehearsal before assigning more work."}`
+	}
 	if header == "[Studio manager]" {
 		return "{\"action\":\"approve\",\"reason\":\"Practice handoff reviewed.\"}"
 	}

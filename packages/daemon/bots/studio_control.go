@@ -68,6 +68,9 @@ func (s *Service) StudioControl(req protocol.StudioControl) (protocol.BotItem, e
 		return empty, errors.New("assignment changed, refresh before continuing")
 	}
 	m := item.Studio
+	if req.Action == "fund-next" {
+		return s.fundNextCycle(item, req.BudgetUSD)
+	}
 	if req.Action == "takeover" {
 		return s.takeOverCompany(item)
 	}

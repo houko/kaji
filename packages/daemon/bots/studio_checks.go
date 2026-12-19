@@ -55,6 +55,9 @@ func (r *studioRun) verify() error {
 			return err
 		}
 		m.Evidence = &e
+		if m.Strategy != nil && m.StrategyTree != "" && m.StrategyTree != e.Tree {
+			m.Strategy = nil
+		}
 	}
 	if m.ManagerID != "" && !m.OwnerReview {
 		return r.manageReview()
