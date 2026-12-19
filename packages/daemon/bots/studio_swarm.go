@@ -332,9 +332,15 @@ next:
 	return -1
 }
 
-// Keep a short, stable record of accepted decisions in the assignment so a resumed run sees the same context.
+const (
+	lessonDetails = 6
+	lessonTitles  = 30
+	lessonRunes   = 850
+)
+
+// Keep a stable record of accepted decisions in the assignment so a resumed run sees the same context. The newest records keep their details; older ones keep their brief and outcome so a long project does not forget earlier decisions.
 func projectLessons(items []protocol.BotItem, m *protocol.StudioMission) []string {
-	var notes []string
+	var notes, older []string
 	for _, it := range items {
 		old := it.Studio
 		if m.ProjectID == "" || old == nil || old.ProjectID != m.ProjectID || old.Phase != "review" || it.Status != protocol.BotItemClosed {
@@ -344,10 +350,21 @@ func projectLessons(items []protocol.BotItem, m *protocol.StudioMission) []strin
 		if text == "" {
 			continue
 		}
-		notes = append(notes, excerptRunes(fmt.Sprintf("#%d · %s / %s — %s", it.Number, old.Room, it.Title, text), 850))
-		if len(notes) == 4 {
+		if len(notes) < lessonDetails {
+			notes = append(notes, excerptRunes(fmt.Sprintf("#%d · %s / %s — %s", it.Number, old.Room, it.Title, text), lessonRunes))
+			continue
+		}
+		outcome := old.DecisionReason
+		if outcome == "" {
+			outcome = strings.SplitN(strings.TrimSpace(it.Summary), "\n", 2)[0]
+		}
+		older = append(older, excerptRunes(fmt.Sprintf("#%d · %s / %s — %s", it.Number, old.Room, it.Title, outcome), 200))
+		if len(older) == lessonTitles {
 			break
 		}
+	}
+	if len(older) > 0 {
+		notes = append(notes, "Earlier accepted work:\n"+strings.Join(older, "\n"))
 	}
 	return notes
 }

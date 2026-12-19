@@ -28,10 +28,15 @@ type companyProvider struct {
 	reviewStarted chan struct{}
 	reviewStopped chan struct{}
 	interrupt     atomic.Bool
+	signals       string
+	sawSignals    atomic.Bool
 }
 
 func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
 	text := "Work reviewed"
+	if p.signals != "" && strings.HasPrefix(r.Prompt, "[Studio work ") && strings.Contains(r.Prompt, p.signals) {
+		p.sawSignals.Store(true)
+	}
 	switch {
 	case strings.HasPrefix(r.Prompt, "[Studio plan "):
 		text = `[{"role":"Owner","task":"Review this stage"}]`
@@ -41,6 +46,9 @@ func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, 
 		p.plans.Add(1)
 		if !strings.Contains(r.Prompt, "Improve onboarding") || !strings.Contains(r.Prompt, "1 of 2 recorded checks passed") {
 			return providers.TurnResult{}, fmt.Errorf("strategy lacks objective or check history")
+		}
+		if p.signals != "" && !strings.Contains(r.Prompt, p.signals) {
+			return providers.TurnResult{}, fmt.Errorf("strategy lacks current project signals")
 		}
 		text = `{"action":"propose","reason":"A check needed a repair.","brief":"Add onboarding regression tests","criteria":"Launch passes without a retry."}`
 	case strings.HasPrefix(r.Prompt, "[Studio manager]"):
@@ -61,7 +69,7 @@ func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, 
 		if p.invalidReply {
 			text = "looks good"
 		}
-	case strings.HasPrefix(r.Prompt, "[Studio repair]"):
+	case strings.HasPrefix(r.Prompt, "[Studio repair "):
 		p.repairs.Add(1)
 		if err := os.WriteFile(filepath.Join(r.Cwd, "fixed"), []byte("done"), 0600); err != nil {
 			return providers.TurnResult{}, err
@@ -105,13 +113,16 @@ func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, 
 }
 
 func TestStudioManagedCompany(t *testing.T) {
-	for _, scenario := range []string{"approved", "bad-verdict", "failed-twice", "checkout-drift", "restart", "restart-drift", "takeover", "strategy", "delivery"} {
+	for _, scenario := range []string{"approved", "bad-verdict", "failed-twice", "repairs", "checkout-drift", "restart", "restart-drift", "takeover", "strategy", "delivery", "preapproved"} {
 		t.Run(scenario, func(t *testing.T) { testStudioManagedCompany(t, scenario) })
 	}
 }
 
 func testStudioManagedCompany(t *testing.T, scenario string) {
 	p := &companyProvider{peers: make(chan struct{}), invalidReply: scenario == "bad-verdict"}
+	if scenario == "strategy" {
+		p.signals = "issue-42 open"
+	}
 	restart := strings.HasPrefix(scenario, "restart")
 	p.interrupt.Store(restart)
 	if scenario == "takeover" {
@@ -168,8 +179,19 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 		t.Fatal("missing budget accepted")
 	}
 	order.BudgetUSD = 10
-	if scenario == "strategy" || scenario == "delivery" {
+	if scenario == "strategy" || scenario == "delivery" || scenario == "preapproved" {
 		order.Objective = "Improve onboarding"
+	}
+	if p.signals != "" {
+		order.Signals = "printf '" + p.signals + "'"
+	}
+	if scenario == "approved" {
+		if _, err = cl.StudioOrder(ctx, protocol.StudioOrder{Company: true, Enqueue: true, Room: "product", Brief: "x", Seats: 2, BotID: b.ID, ProjectID: project.ID, Check: order.Check, AutoRounds: 1, Managed: true, BudgetUSD: 10}); err == nil {
+			t.Fatal("pre-approved rounds accepted without an objective")
+		}
+		if _, err = cl.StudioOrder(ctx, protocol.StudioOrder{Company: true, Enqueue: true, Room: "product", Brief: "x", Seats: 2, BotID: b.ID, ProjectID: project.ID, Check: order.Check, AutoRelease: true, BudgetUSD: 10}); err == nil {
+			t.Fatal("pre-approved release accepted without a manager")
+		}
 	}
 	gates := []int{5, 9}
 	wantRepairs := int32(1)
@@ -178,6 +200,11 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 		gates, wantRepairs = []int{0}, 0
 	case "failed-twice":
 		gates, order.Check = []int{3}, "exit 1"
+	case "repairs":
+		gates, order.Check, order.Repairs, wantRepairs = []int{3}, "exit 1", 2, 2
+	case "preapproved":
+		// A turn ceiling alone bounds subscription work.
+		order.BudgetUSD, order.MaxTurns, order.AutoRelease, order.AutoRounds = 0, 400, true, 1
 	case "checkout-drift":
 		gates, order.Check, wantRepairs = []int{3}, "touch unexpected && exit 1", 0
 	}
@@ -213,6 +240,46 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 		defer files.Close()
 		if len(files.File) != 4 || shipGit(t, repo, "status", "--porcelain") != "" {
 			t.Fatal("incomplete ZIP or original checkout changed")
+		}
+		return
+	}
+	if scenario == "preapproved" {
+		waitFor(t, 60*time.Second, "pre-approved second round", func() bool {
+			list, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, it := range list {
+				m := it.Studio
+				if m.Cycle == first.Studio.Cycle {
+					if it.Status == protocol.BotItemNeedsYou {
+						t.Fatalf("pre-approved round stopped at stage %d: %s", m.Stage, m.DecisionReason)
+					}
+					continue
+				}
+				if m.Stage != 0 || it.Status != protocol.BotItemNeedsYou {
+					continue
+				}
+				if m.Mandate == nil || m.Mandate.Round != 2 || m.Mandate.AutoRounds != 0 || m.Mandate.SettledTurns == 0 || m.MaxTurns != 400 || m.BudgetUSD != 0 || !m.AutoRelease || m.PriorTurns != 0 {
+					t.Fatalf("invalid automatic round: %+v", m.Mandate)
+				}
+				return true
+			}
+			return false
+		})
+		list, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
+		if err != nil || len(list) != 20 {
+			t.Fatal(err, len(list))
+		}
+		for _, it := range list {
+			if m := it.Studio; m.Cycle == first.Studio.Cycle {
+				if it.Status != protocol.BotItemClosed || m.Stage == 5 && m.Decision != "approve" || m.Stage == 9 && m.NextCycle == "" {
+					t.Fatalf("stage %d not closed by the manager: %s", m.Stage, m.Decision)
+				}
+				if m.Stage > 0 && m.PriorTurns == 0 {
+					t.Fatal("turns not carried across stages")
+				}
+			}
 		}
 		return
 	}
@@ -336,7 +403,7 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 		if p.repairs.Load() != wantRepairs || pending.Studio.Decision != "escalate" {
 			t.Fatalf("repairs %d, decision %s", p.repairs.Load(), pending.Studio.Decision)
 		}
-		if scenario == "failed-twice" && (reports[0].Checked != 2 || reports[0].Passed != 0) {
+		if (scenario == "failed-twice" || scenario == "repairs") && (reports[0].Checked != int(wantRepairs)+1 || reports[0].Passed != 0) {
 			t.Fatalf("missing check history: %+v", reports[0])
 		}
 		if gate == 5 && (reports[0].Checked != 4 || reports[0].Passed != 3) {
@@ -348,6 +415,9 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 		if scenario == "strategy" && gate == 9 {
 			if p.plans.Load() != 1 || pending.Studio.Strategy == nil || pending.Studio.Strategy.Action != "propose" {
 				t.Fatalf("missing recommendation: %s", pending.Studio.DecisionReason)
+			}
+			if !p.sawSignals.Load() || pending.Studio.SignalReport != p.signals {
+				t.Fatalf("signals not delivered: %q", pending.Studio.SignalReport)
 			}
 			action := protocol.StudioControl{Action: "fund-next", ItemID: pending.ID, UpdatedAt: pending.UpdatedAt}
 			if _, e := cl.StudioControl(ctx, action); e == nil {
@@ -433,9 +503,42 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 			if len(files.File) == 0 {
 				t.Fatal("empty release")
 			}
+			testStudioHandoff(t, ctx, cl, d, saved, repo)
 		}
 	}
 	if shipGit(t, repo, "status", "--porcelain") != "" {
 		t.Fatal("changed original checkout")
+	}
+}
+
+// A signed-off release becomes an ordinary project branch in its own checkout. The original checkout stays untouched.
+func testStudioHandoff(t *testing.T, ctx context.Context, cl *client.Client, d *Daemon, signed protocol.BotItem, repo string) {
+	t.Helper()
+	req := protocol.StudioControl{ItemID: signed.ID, UpdatedAt: signed.UpdatedAt, Action: "handoff"}
+	out, err := cl.StudioControl(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := out.Studio.Handoff
+	if h == nil || !strings.HasPrefix(h.Branch, "studio/build-a-puzzle-") {
+		t.Fatalf("handoff: %+v", h)
+	}
+	if got := strings.TrimSpace(shipGit(t, repo, "rev-parse", h.Branch)); got != h.Commit {
+		t.Fatalf("branch %s at %s, want %s", h.Branch, got, h.Commit)
+	}
+	checkpoint := signed.Studio.Evidence.Checkpoint
+	if shipGit(t, repo, "rev-parse", h.Commit+"^{tree}") != shipGit(t, repo, "rev-parse", checkpoint+"^{tree}") || shipGit(t, repo, "rev-parse", h.Commit+"^") != shipGit(t, repo, "rev-parse", checkpoint+"^") {
+		t.Fatal("handoff changed the accepted result")
+	}
+	if subject := strings.TrimSpace(shipGit(t, repo, "log", "-1", "--format=%s", h.Commit)); subject != "Build a puzzle" {
+		t.Fatalf("subject %q", subject)
+	}
+	ws, ok, err := d.store.GetWorkspace(h.WorkspaceID)
+	if err != nil || !ok || ws.Kind != protocol.WorkspaceKindWorktree || ws.Cwd == repo {
+		t.Fatalf("handoff checkout: %+v %v", ws, err)
+	}
+	again, err := cl.StudioControl(ctx, protocol.StudioControl{ItemID: signed.ID, UpdatedAt: out.UpdatedAt, Action: "handoff"})
+	if err != nil || again.Studio.Handoff.Commit != h.Commit {
+		t.Fatalf("repeated handoff: %v", err)
 	}
 }

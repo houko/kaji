@@ -43,13 +43,17 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 			if err != nil {
 				return empty, err
 			}
-			if !ok || !project.IsGitRepo || req.BudgetUSD <= 0 || strings.TrimSpace(req.Check) == "" {
-				return empty, errors.New("managed work requires a Git project, a check command and a positive budget")
+			if !ok || !project.IsGitRepo || strings.TrimSpace(req.Check) == "" {
+				return empty, errors.New("managed work requires a Git project and a check command")
 			}
 		}
+		if b.Provider != "demo" && req.BudgetUSD <= 0 && req.MaxTurns <= 0 {
+			return empty, errors.New("managed work requires a positive budget or a turn ceiling")
+		}
 		base.ManagerID = b.ID
+		base.ManagerProvider, base.ManagerModel = b.Provider, b.Model
 		if req.Objective != "" && settlement == nil {
-			base.Mandate = &protocol.StudioMandate{Objective: req.Objective, Round: 1, Check: base.Check}
+			base.Mandate = &protocol.StudioMandate{Objective: req.Objective, Round: 1, Check: base.Check, Signals: base.Signals, AutoRounds: req.AutoRounds, RoundUSD: req.BudgetUSD, RoundTurns: req.MaxTurns}
 		}
 	}
 	if req.RecruitHeads {
@@ -88,21 +92,18 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 		m := *base
 		m.Level, m.Upper, m.Room, m.Cycle, m.Stage = stage.Level, stage.Level > 0, stage.Room, cycle, i
 		owner := b
+		m.Fallback = ""
 		if i > 0 {
 			m.Previous = items[i-1].ID
 			m.Phase = "queued"
-			for _, e := range staff {
-				if e.Seat != 0 || e.Room != m.Room || e.Level != m.Level || e.OffDuty {
-					continue
-				}
-				head, err := s.GetBot(e.ID)
-				if err == nil && !head.Paused && head.Provider == b.Provider && head.Model == b.Model && head.PermissionMode == b.PermissionMode {
-					owner = head
-				}
-				break
+			var reason string
+			owner, reason = s.stageHead(b, staff, m.Room, m.Level)
+			if reason != "" {
+				m.Fallback = fmt.Sprintf("%s covers %s: %s", b.Name, cycleRoles[i], reason)
 			}
 		}
-		m.Lead = owner.Name
+		// Each stage runs on its own lead's model. The manager's configuration is checked separately.
+		m.Lead, m.Provider, m.Model, m.QueuePermission = owner.Name, owner.Provider, owner.Model, owner.PermissionMode
 		if i < 3 || i > 5 {
 			m.Check = ""
 		}
@@ -139,6 +140,30 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 	}
 	s.wakeQueue()
 	return items[0], nil
+}
+
+// stageHead returns the department head for a stage, or the manager with the reason the head cannot take it. Heads may use any model, but never wider permissions than the manager, and a demo team never mixes with real providers.
+func (s *Service) stageHead(manager protocol.Bot, staff []protocol.StudioEmployee, room string, level int) (protocol.Bot, string) {
+	for _, e := range staff {
+		if e.Seat != 0 || e.Room != room || e.Level != level || e.ID == manager.ID {
+			continue
+		}
+		head, err := s.GetBot(e.ID)
+		switch {
+		case err != nil:
+			return manager, "head unavailable"
+		case e.OffDuty:
+			return manager, head.Name + " is off duty"
+		case head.Paused:
+			return manager, head.Name + " is paused"
+		case head.PermissionMode != manager.PermissionMode:
+			return manager, head.Name + " has different permissions"
+		case (head.Provider == "demo") != (manager.Provider == "demo"):
+			return manager, head.Name + " mixes demo and real providers"
+		}
+		return head, ""
+	}
+	return manager, ""
 }
 
 func (s *Service) cycleHistory(m *protocol.StudioMission) ([]string, error) {

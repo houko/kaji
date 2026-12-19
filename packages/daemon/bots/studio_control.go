@@ -71,10 +71,13 @@ func (s *Service) StudioControl(req protocol.StudioControl) (protocol.BotItem, e
 	}
 	m := item.Studio
 	if req.Action == "fund-next" {
-		return s.fundNextCycle(item, req.BudgetUSD)
+		return s.fundNextCycle(item, req.BudgetUSD, req.MaxTurns, false)
 	}
 	if req.Action == "takeover" {
 		return s.takeOverCompany(item)
+	}
+	if req.Action == "handoff" {
+		return s.handoffStudio(item)
 	}
 	if m.QueuedAt != nil && m.StartedAt == nil {
 		if req.Action == "note" {
@@ -163,6 +166,12 @@ func (s *Service) StudioControl(req protocol.StudioControl) (protocol.BotItem, e
 			}
 			m.BudgetUSD = req.BudgetUSD
 		}
+		if req.MaxTurns != 0 {
+			if m.Cycle == "" && !m.NativeSwarm || req.MaxTurns <= m.MaxTurns || req.MaxTurns > protocol.MaxStudioTurns {
+				return empty, errors.New("invalid turn ceiling increase")
+			}
+			m.MaxTurns = req.MaxTurns
+		}
 		if m.BudgetReached() {
 			return empty, errBudget
 		}
@@ -226,7 +235,7 @@ func (s *Service) StudioControl(req protocol.StudioControl) (protocol.BotItem, e
 		if other.Studio == nil {
 			continue
 		}
-		if other.BotID == item.BotID || other.WorkspaceID == item.WorkspaceID {
+		if other.WorkspaceID == item.WorkspaceID {
 			return empty, errors.New("team or checkout already active")
 		}
 		occupied, exists, e := s.deps.Store.GetWorkspace(other.WorkspaceID)
@@ -241,6 +250,9 @@ func (s *Service) StudioControl(req protocol.StudioControl) (protocol.BotItem, e
 				return empty, errors.New("employee already on assignment")
 			}
 		}
+	}
+	if studioBotLoad(active, item.BotID) >= protocol.StudioBotConcurrency {
+		return empty, errors.New("team or checkout already active")
 	}
 	previous := ""
 	if !verifyOnly {
