@@ -3,6 +3,7 @@
 package server
 
 import (
+	"archive/zip"
 	"context"
 	"fmt"
 	"os"
@@ -141,6 +142,16 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 		t.Fatal(err)
 	}
 	defer func() { cl.Close() }()
+	if scenario == "approved" {
+		saved, err := cl.SetStudioLimits(ctx, protocol.StudioLimits{MonthlyUSD: 60, DailyTurns: 1000, Departments: map[string]float64{"product": 12}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		op, err := cl.StudioOperations(ctx)
+		if err != nil || op.Limits.Revision != saved.Revision || op.Limits.Departments["product"] != 12 {
+			t.Fatalf("limits round trip: %+v %v", op.Limits, err)
+		}
+	}
 	b, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Manager", Provider: p.ID(), Model: "script", PermissionMode: protocol.BotPermAsk})
 	if err != nil {
 		t.Fatal(err)
@@ -361,9 +372,30 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 		if p.plans.Load() != 0 {
 			t.Fatal("planning turn not authorized")
 		}
+		if _, err := cl.StudioPackage(ctx, pending); err == nil {
+			t.Fatal("packaged before approval")
+		}
 		pending.Status = protocol.BotItemClosed
-		if _, err := cl.UpsertBotItem(ctx, pending); err != nil {
+		saved, err := cl.UpsertBotItem(ctx, pending)
+		if err != nil {
 			t.Fatal(err)
+		}
+		if pending.Studio.Stage == 5 {
+			pkg, err := cl.StudioPackage(ctx, saved)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if pkg.Commit != pending.Studio.Evidence.Checkpoint || pkg.Bytes <= 0 {
+				t.Fatal("wrong version")
+			}
+			files, err := zip.OpenReader(pkg.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			files.Close()
+			if len(files.File) == 0 {
+				t.Fatal("empty release")
+			}
 		}
 	}
 	if shipGit(t, repo, "status", "--porcelain") != "" {

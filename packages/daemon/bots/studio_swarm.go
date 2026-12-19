@@ -175,7 +175,10 @@ func (r *studioRun) swarmRound(brief string, review bool) error {
 		h, t := m.Hires[i], m.Tasks[i]
 		worker := *r
 		worker.worker, worker.ws = true, workspaces[i]
-		worker.item.Studio = &protocol.StudioMission{}
+		worker.item.Studio = &protocol.StudioMission{Room: m.Room}
+		if h.Department != "" {
+			worker.item.Studio.Room = h.Department
+		}
 		instruction := "Implement only your assignment in this checkout and report changes and verification. Do not commit, publish or delegate."
 		if m.BaseTree == "" {
 			instruction = "Work in this scratch folder only. Return your complete proposal in the report for the lead to implement."

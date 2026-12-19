@@ -54,6 +54,7 @@ var StudioDisciplines = map[string][4]string{
 
 // StudioReport records a company snapshot in the daemon's local time. Cost and completion counts cover the reporting period.
 type StudioReport struct {
+	Minutes   []StudioFinding  `json:"minutes,omitempty"`
 	At        time.Time        `json:"at"`
 	Period    string           `json:"period"`
 	Completed int              `json:"completed"`

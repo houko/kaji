@@ -119,6 +119,11 @@ func (s *Service) recordReports(now time.Time) {
 	}
 	for _, p := range periods {
 		report := studioReport(now, p, items)
+		if p == "morning" {
+			var op protocol.StudioOperations
+			studioFindings(&op, items)
+			report.Minutes = op.Minutes
+		}
 		if len(report.Jobs) > 0 {
 			if err := s.deps.Store.SaveStudioReport(report); err != nil {
 				return

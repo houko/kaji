@@ -54,7 +54,8 @@ func Launch(opts LaunchOptions) (*Handle, error) {
 				return &Handle{mode: ModeExternal, home: opts.Home, addr: inst.ListenAddr, pid: inst.PID}, nil
 			}
 			h := &Handle{mode: ModeManaged, home: opts.Home, addr: inst.ListenAddr, pid: inst.PID, startTimeout: opts.StartTimeout}
-			if opts.AppVersion != "" && inst.Version != opts.AppVersion && ManagedSupported() {
+			// Bundles can have the same marketing version but different Studio RPCs.
+			if opts.AppVersion != "" && (inst.Version != opts.AppVersion || inst.StudioRevision < protocol.StudioProtocolRevision) && ManagedSupported() {
 				h.pending = &PendingUpdate{From: inst.Version, To: opts.AppVersion, Executable: inst.Executable}
 			}
 			return h, nil

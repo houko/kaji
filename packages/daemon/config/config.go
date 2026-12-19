@@ -24,6 +24,7 @@ import (
 
 // PIDRecord is written to $KAJI_HOME/kaji.pid so CLI and desktop clients discover the live daemon.
 type PIDRecord struct {
+	StudioRevision int       `json:"studioRevision,omitempty"`
 	PID            int       `json:"pid"`
 	ListenAddr     string    `json:"listenAddr"`
 	ServerID       string    `json:"serverId"`

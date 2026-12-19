@@ -586,6 +586,19 @@ func (r *studioRun) turn(id, prompt string) (string, error) {
 		defer cancel()
 	}
 	started := time.Now()
+	room := r.item.Studio.Room
+	for _, h := range r.item.Studio.Hires {
+		if h.AgentID == id && h.Department != "" {
+			room = h.Department
+			break
+		}
+	}
+	if room == "" {
+		room = "product"
+	}
+	if err := r.s.reserveStudioTurn(started, room, before.Provider); err != nil {
+		return "", err
+	}
 	if _, err := m.SendMessage(protocol.SendAgentMessageRequest{AgentID: id, Text: prompt}); err != nil {
 		return "", err
 	}
@@ -601,6 +614,11 @@ func (r *studioRun) turn(id, prompt string) (string, error) {
 			c := protocol.StudioCharge{At: time.Now().UTC(), AgentID: id, Provider: before.Provider, Model: before.Model, ElapsedMS: time.Since(started).Milliseconds(), Failed: ev.Failed || ev.Canceled, USD: studioCharge(before, ev.Agent)}
 			if ev.Usage != nil {
 				c.Tokens = ev.Usage.InputTokens + ev.Usage.OutputTokens
+			}
+			if c.USD > 0 && before.Provider != "demo" {
+				if err := r.s.settleStudioTurn(started, room, c.USD); err != nil {
+					return "", err
+				}
 			}
 			r.item.Studio.Charges = append(r.item.Studio.Charges, c)
 			if !r.worker {
