@@ -425,9 +425,12 @@ func (s *AppState) handleTerminalAttention(ev protocol.TerminalAttentionEvent) {
 	}, nil)
 }
 
-// OpenNotificationTarget navigates to what a pressed notification or a kaji:// link names: "agent:<id>" or "terminal:<workspace>:<id>". It reports whether the target exists.
+// OpenNotificationTarget routes Studio notices, agent IDs and terminal links to their destination.
 func (s *AppState) OpenNotificationTarget(id string) bool {
 	switch {
+	case strings.HasPrefix(id, "studio:"):
+		s.ActiveNav.Set(NavStudio)
+		return true
 	case strings.HasPrefix(id, "agent:"):
 		return s.OpenAgent(strings.TrimPrefix(id, "agent:"))
 	case strings.HasPrefix(id, "terminal:"):

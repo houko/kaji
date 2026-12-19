@@ -22,6 +22,11 @@ CREATE TABLE IF NOT EXISTS bots (
 	updated_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS studio_accounts (
+    id TEXT PRIMARY KEY,
+    data TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS studio_reports (
     id TEXT PRIMARY KEY,
     data TEXT NOT NULL
@@ -801,4 +806,30 @@ func (s *Store) SaveStudioEmployees(staff []protocol.StudioEmployee) error {
 		}
 	}
 	return tx.Commit()
+}
+
+// The Studio service serializes the read-modify-write sequence for these small account snapshots.
+func (s *Store) StudioAccount(id string, out any) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var data []byte
+	err := s.db.QueryRow("SELECT data FROM studio_accounts WHERE id=?", id).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, out)
+}
+
+func (s *Store) SaveStudioAccount(id string, v any) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err = s.db.Exec("INSERT INTO studio_accounts(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data", id, string(data))
+	return err
 }

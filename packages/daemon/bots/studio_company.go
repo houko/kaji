@@ -11,6 +11,11 @@ import (
 	"github.com/yldm/kaji/packages/protocol"
 )
 
+var cycleRoles = [len(protocol.StudioCycle)]string{
+	"Project coordinator", "Product analyst", "Designer", "Engineer", "QA analyst",
+	"Release coordinator", "Operations engineer", "Support specialist", "Data analyst", "Finance controller",
+}
+
 var cycleGoals = [...]string{
 	"Act as general manager. Chair kickoff. Write decision minutes, constraints, acceptance tests, dependencies, named department owners and open questions. No file changes.",
 	"Turn approved kickoff decisions into a scoped product brief, user journeys, non-goals and measurable acceptance criteria.",
@@ -143,7 +148,7 @@ func (s *Service) cycleHistory(m *protocol.StudioMission) ([]string, error) {
 		spent += stage.SpentUSD()
 		for _, c := range stage.Charges {
 			turns++
-			if c.USD == 0 {
+			if c.Provider != "demo" && c.USD == 0 {
 				unpriced++
 			}
 		}
@@ -177,7 +182,7 @@ func (s *Service) cycleHistory(m *protocol.StudioMission) ([]string, error) {
 			spent += stage.SpentUSD()
 			for _, c := range stage.Charges {
 				turns++
-				if c.USD == 0 {
+				if c.Provider != "demo" && c.USD == 0 {
 					unpriced++
 				}
 			}

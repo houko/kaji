@@ -26,7 +26,7 @@ func studioReport(now time.Time, period string, items []protocol.BotItem) protoc
 		for _, c := range m.Charges {
 			if !c.At.Before(start) && !c.At.After(now) {
 				result.USD += c.USD
-				if c.USD == 0 {
+				if c.Provider != "demo" && c.USD == 0 {
 					result.Unpriced++
 				}
 			}
@@ -119,6 +119,11 @@ func (s *Service) recordReports(now time.Time) {
 	}
 	for _, p := range periods {
 		report := studioReport(now, p, items)
+		if p == "morning" {
+			var op protocol.StudioOperations
+			studioFindings(&op, items)
+			report.Minutes = op.Minutes
+		}
 		if len(report.Jobs) > 0 {
 			if err := s.deps.Store.SaveStudioReport(report); err != nil {
 				return

@@ -220,7 +220,7 @@ func (r *studioRun) taskWave(ready []int, brief, notes string) error {
 		}
 		worker := *r
 		worker.worker = true
-		worker.item.Studio = &protocol.StudioMission{ManagerID: m.ManagerID}
+		worker.item.Studio = &protocol.StudioMission{ManagerID: m.ManagerID, Room: t.Department}
 		worker.ws = ws
 		department := t.Department
 		if department == "" {

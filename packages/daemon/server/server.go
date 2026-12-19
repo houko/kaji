@@ -467,6 +467,7 @@ func Start(opts Options) (*Daemon, error) {
 	}
 
 	_ = cfgMgr.WritePID(config.PIDRecord{
+		StudioRevision: protocol.StudioProtocolRevision,
 		PID:            os.Getpid(),
 		ListenAddr:     d.listenAddr,
 		ServerID:       cfgMgr.ServerID(),

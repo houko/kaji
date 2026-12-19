@@ -586,6 +586,19 @@ func (r *studioRun) turn(id, prompt string) (string, error) {
 		defer cancel()
 	}
 	started := time.Now()
+	room := r.item.Studio.Room
+	for _, h := range r.item.Studio.Hires {
+		if h.AgentID == id && h.Department != "" {
+			room = h.Department
+			break
+		}
+	}
+	if room == "" {
+		room = "product"
+	}
+	if err := r.s.reserveStudioTurn(started, room, before.Provider); err != nil {
+		return "", err
+	}
 	if _, err := m.SendMessage(protocol.SendAgentMessageRequest{AgentID: id, Text: prompt}); err != nil {
 		return "", err
 	}
@@ -601,6 +614,11 @@ func (r *studioRun) turn(id, prompt string) (string, error) {
 			c := protocol.StudioCharge{At: time.Now().UTC(), AgentID: id, Provider: before.Provider, Model: before.Model, ElapsedMS: time.Since(started).Milliseconds(), Failed: ev.Failed || ev.Canceled, USD: studioCharge(before, ev.Agent)}
 			if ev.Usage != nil {
 				c.Tokens = ev.Usage.InputTokens + ev.Usage.OutputTokens
+			}
+			if c.USD > 0 && before.Provider != "demo" {
+				if err := r.s.settleStudioTurn(started, room, c.USD); err != nil {
+					return "", err
+				}
 			}
 			r.item.Studio.Charges = append(r.item.Studio.Charges, c)
 			if !r.worker {
@@ -762,13 +780,18 @@ func (r *studioRun) execute(previous string) error {
 		return r.deliver(brief)
 	}
 	if len(mission.Hires) == 0 {
-		plan, err := r.turn(r.item.AgentID, fmt.Sprintf("[Studio plan %s %d]\n%s\nAs team lead, hire 1 to %d specialists. Choose their roles and specific tasks. They work sequentially on the same checkout. Do not run tools, edit files or spawn agents yourself. Reply ONLY with a JSON array of objects with string fields role and task, in the CEO's language.", mission.Room, mission.Seats, brief, mission.Seats))
-		if err != nil {
-			return err
-		}
-		mission.Hires, err = studioPlan(plan, mission.Seats)
-		if err != nil {
-			return err
+		// A managed single-seat stage already has an approved assignment. Keep the worker, lead review and manager decision separate.
+		if mission.ManagerID != "" && mission.Cycle != "" && mission.Seats == 1 && mission.Stage >= 0 && mission.Stage < len(cycleGoals) {
+			mission.Hires = []protocol.StudioHire{{Role: cycleRoles[mission.Stage], Task: cycleGoals[mission.Stage]}}
+		} else {
+			plan, err := r.turn(r.item.AgentID, fmt.Sprintf("[Studio plan %s %d]\n%s\nAs team lead, hire 1 to %d specialists. Choose their roles and specific tasks. They work sequentially on the same checkout. Do not run tools, edit files or spawn agents yourself. Reply ONLY with a JSON array of objects with string fields role and task, in the CEO's language.", mission.Room, mission.Seats, brief, mission.Seats))
+			if err != nil {
+				return err
+			}
+			mission.Hires, err = studioPlan(plan, mission.Seats)
+			if err != nil {
+				return err
+			}
 		}
 		if err := r.staffTeam(); err != nil {
 			return err
