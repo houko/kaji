@@ -32,6 +32,10 @@ var studios = map[string]string{
 	"meeting":     "Hold a decision meeting on the brief: weigh the options, then record decisions, owners and open questions. Do not edit files.",
 }
 
+func canResumeHandoff(m *protocol.StudioMission) bool {
+	return m != nil && m.AutoResume && m.CheckpointReady && !m.OwnerReview && m.ActiveID == "" && m.Recoveries == 0 && !m.BudgetReached()
+}
+
 func (s *Service) recoverStudio() {
 	items, err := s.ListItems(protocol.BotItemListRequest{Status: protocol.BotItemInProgress})
 	if err != nil {
@@ -40,7 +44,7 @@ func (s *Service) recoverStudio() {
 	for _, item := range items {
 		if item.Studio != nil {
 			m := item.Studio
-			safe := m.AutoResume && m.CheckpointReady && m.Recoveries == 0 && !m.BudgetReached()
+			safe := canResumeHandoff(m)
 			s.stopStudio(item, errors.New("daemon restarted during the assignment"))
 			if safe {
 				cur, ok, e := s.deps.Store.GetBotItem(item.ID)
@@ -226,11 +230,11 @@ func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pen
 		}
 		mission.QueuedAt = pending.Studio.QueuedAt
 		mission.Cycle, mission.Stage = pending.Studio.Cycle, pending.Studio.Stage
-		mission.ManagerID = pending.Studio.ManagerID
+		mission.ManagerID, mission.OwnerReview = pending.Studio.ManagerID, pending.Studio.OwnerReview
 	}
 	if revising {
 		mission.Cycle, mission.Stage = prior.Studio.Cycle, prior.Studio.Stage
-		mission.ManagerID = prior.Studio.ManagerID
+		mission.ManagerID, mission.OwnerReview = prior.Studio.ManagerID, prior.Studio.OwnerReview
 		if mission.ManagerID != "" {
 			mission.AutoResume = prior.Studio.AutoResume
 			mission.QueuePermission = prior.Studio.QueuePermission
@@ -243,7 +247,7 @@ func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pen
 		mission.PriorUSD = prior.Studio.PriorUSD + prior.Studio.SpentUSD()
 		mission.BudgetUSD = prior.Studio.BudgetUSD
 	}
-	if mission.ManagerID != "" {
+	if mission.ManagerID != "" && !mission.OwnerReview {
 		if _, err := s.studioManager(mission); err != nil {
 			return empty, err
 		}
@@ -506,12 +510,22 @@ func (r *studioRun) available() error {
 }
 
 func (r *studioRun) save() error {
+	// Serialize managed snapshots with a concurrent owner takeover.
+	if r.item.Studio.ManagerID != "" {
+		r.s.studioMu.Lock()
+		defer r.s.studioMu.Unlock()
+	}
+	return r.saveSnapshot()
+}
+
+func (r *studioRun) saveSnapshot() error {
 	if err := r.available(); err != nil {
 		return err
 	}
 	snapshot := *r.item.Studio
 	snapshot.Hires = slices.Clone(snapshot.Hires)
 	snapshot.Charges = slices.Clone(snapshot.Charges)
+	snapshot.PastChecks = slices.Clone(snapshot.PastChecks)
 	snapshot.Steps = slices.Clone(snapshot.Steps)
 	snapshot.Tasks = slices.Clone(snapshot.Tasks)
 	current, ok, err := r.s.deps.Store.GetBotItem(r.item.ID)
@@ -768,7 +782,7 @@ func (r *studioRun) execute(previous string) error {
 			}
 			h.AgentID = child.ID
 		}
-		mission.CheckpointReady = false
+		mission.CheckpointReady, mission.ResumeTree = false, ""
 		mission.Phase, mission.ActiveID = "building", h.AgentID
 		if err := r.save(); err != nil {
 			return err
@@ -778,13 +792,12 @@ func (r *studioRun) execute(previous string) error {
 		if err != nil {
 			return err
 		}
-		mission.ActiveID, mission.CheckpointReady = "", true
-		if err := r.save(); err != nil {
+		if err := r.saveHandoff(); err != nil {
 			return err
 		}
 		fmt.Fprintf(&reports, "%s: %s\n", h.Role, h.Report)
 	}
-	mission.CheckpointReady = false
+	mission.CheckpointReady, mission.ResumeTree = false, ""
 	return r.review(brief, reports.String())
 }
 
@@ -792,8 +805,25 @@ func (r *studioRun) specialist(h protocol.StudioHire) (protocol.AgentSnapshot, e
 	return r.employeeAgent(h, r.ws)
 }
 
+// A handoff can be resumed only after the entire batch settled and its working tree was recorded.
+func (r *studioRun) saveHandoff() error {
+	m := r.item.Studio
+	if m.ManagerID != "" && m.AutoResume && m.BaseTree != "" {
+		ctx, cancel := context.WithTimeout(r.ctx, 30*time.Second)
+		defer cancel()
+		tree, err := git.SnapshotTree(ctx, r.ws.Cwd)
+		if err != nil {
+			return err
+		}
+		m.ResumeTree = tree
+	}
+	m.ActiveID, m.CheckpointReady = "", !m.OwnerReview
+	return r.save()
+}
+
 func (r *studioRun) review(brief, reports string) error {
 	mission := r.item.Studio
+	mission.CheckpointReady, mission.ResumeTree = false, ""
 	mission.Phase, mission.ActiveID = "reviewing", r.item.AgentID
 	if err := r.save(); err != nil {
 		return err

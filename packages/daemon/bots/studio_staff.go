@@ -217,7 +217,7 @@ func (r *studioRun) staffTeam() error {
 	if err := s.deps.Store.SaveStudioEmployees(staff[prior:]); err != nil {
 		return err
 	}
-	return r.save()
+	return r.saveSnapshot()
 }
 
 // Assign a persistent name independently of the role on the first brief.

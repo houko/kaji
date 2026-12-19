@@ -149,3 +149,55 @@ func (r *studioRun) rework(reason string) error {
 	}
 	return r.finishReport(reply, nil)
 }
+
+// The caller holds studioMu. Persist the change across the entire queue before cancelling in-flight work.
+func (s *Service) takeOverCompany(item protocol.BotItem) (protocol.BotItem, error) {
+	var empty protocol.BotItem
+	m := item.Studio
+	if m.Cycle == "" || m.ManagerID == "" || m.OwnerReview || item.Status == protocol.BotItemClosed {
+		return empty, errors.New("project is not delegated")
+	}
+	list, err := s.ListItems(protocol.BotItemListRequest{})
+	if err != nil {
+		return empty, err
+	}
+	updates := []protocol.BotItem{item}
+	for _, next := range list {
+		n := next.Studio
+		if n == nil || n.Cycle != m.Cycle || next.ID == item.ID {
+			continue
+		}
+		if n.Stage <= m.Stage || n.StartedAt != nil || n.ManagerID != m.ManagerID {
+			return empty, errors.New("take over the current stage of the project")
+		}
+		updates = append(updates, next)
+	}
+	for _, it := range updates {
+		n := it.Studio
+		n.OwnerReview, n.AutoResume, n.CheckpointReady, n.ResumeTree = true, false, false, ""
+	}
+	active := item.Status == protocol.BotItemInProgress
+	if active {
+		m.Phase, m.ActiveID = "stopped", ""
+		updates[0].Status = protocol.BotItemNeedsYou
+		for i, task := range m.Tasks {
+			if task.Status == "running" {
+				m.Tasks[i].Status = "blocked"
+			}
+		}
+	} else if m.Phase == "queued" {
+		m.Phase = "held"
+	}
+	if err := s.deps.Store.SaveStudioCycle(updates); err != nil {
+		return empty, err
+	}
+	if cancel := s.studioCancels[item.ID]; active && cancel != nil {
+		cancel()
+	}
+	if s.deps.OnItemChanged != nil {
+		for _, updated := range updates {
+			s.deps.OnItemChanged(updated)
+		}
+	}
+	return updates[0], nil
+}

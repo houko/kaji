@@ -5,22 +5,27 @@ package server
 import (
 	"context"
 	"fmt"
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/daemon/providers"
-	"github.com/yldm/kaji/packages/protocol"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/yldm/kaji/packages/client"
+	"github.com/yldm/kaji/packages/daemon/providers"
+	"github.com/yldm/kaji/packages/protocol"
 )
 
 type companyProvider struct {
 	swarmTestProvider
-	peers        chan struct{}
-	invalidReply bool
-	repairs      atomic.Int32
+	peers         chan struct{}
+	invalidReply  bool
+	repairs       atomic.Int32
+	workers       atomic.Int32
+	reviewStarted chan struct{}
+	reviewStopped chan struct{}
+	interrupt     atomic.Bool
 }
 
 func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
@@ -31,6 +36,16 @@ func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, 
 	case strings.HasPrefix(r.Prompt, "[Studio tasks]"):
 		text = `[{"title":"make art","department":"design"},{"title":"make game","department":"engineering"},{"title":"add tests","department":"launch","dependsOn":[1,2]}]`
 	case strings.HasPrefix(r.Prompt, "[Studio manager]"):
+		if p.reviewStarted != nil {
+			close(p.reviewStarted)
+			defer close(p.reviewStopped)
+			select {
+			case <-ctx.Done():
+				return providers.TurnResult{}, ctx.Err()
+			case <-time.After(20 * time.Second):
+				return providers.TurnResult{}, fmt.Errorf("manager was not stopped")
+			}
+		}
 		text = `{"action":"approve","reason":"verified"}`
 		if p.invalidReply {
 			text = "looks good"
@@ -40,7 +55,10 @@ func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, 
 		if err := os.WriteFile(filepath.Join(r.Cwd, "fixed"), []byte("done"), 0600); err != nil {
 			return providers.TurnResult{}, err
 		}
+	case strings.HasPrefix(r.Prompt, "[Studio review]") && strings.Contains(r.Prompt, "#1 design:") && p.interrupt.Swap(false):
+		return providers.TurnResult{}, fmt.Errorf("interrupt after integration")
 	case strings.Contains(r.Prompt, "Your sole assignment"):
+		p.workers.Add(1)
 		name := "game"
 		if strings.Contains(r.Prompt, "#1: make art") {
 			name = "art"
@@ -76,24 +94,43 @@ func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, 
 }
 
 func TestStudioManagedCompany(t *testing.T) {
-	for _, scenario := range []string{"approved", "bad-verdict", "failed-twice", "checkout-drift"} {
+	for _, scenario := range []string{"approved", "bad-verdict", "failed-twice", "checkout-drift", "restart", "restart-drift", "takeover"} {
 		t.Run(scenario, func(t *testing.T) { testStudioManagedCompany(t, scenario) })
 	}
 }
 
 func testStudioManagedCompany(t *testing.T, scenario string) {
 	p := &companyProvider{peers: make(chan struct{}), invalidReply: scenario == "bad-verdict"}
-	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{p}})
+	restart := strings.HasPrefix(scenario, "restart")
+	p.interrupt.Store(restart)
+	if scenario == "takeover" {
+		p.reviewStarted = make(chan struct{})
+		p.reviewStopped = make(chan struct{})
+	}
+	opts := Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{p}}
+	d, err := Start(opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
+	defer func() {
+		if d != nil {
+			d.Close()
+		}
+	}()
 	ctx := t.Context()
-	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	handoff := make(chan protocol.BotItem, 1)
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{OnBotItemChanged: func(it protocol.BotItem) {
+		if m := it.Studio; restart && m != nil && m.Stage == 3 && m.CheckpointReady && len(m.Tasks) == 3 && m.Tasks[2].Status == "integrated" {
+			select {
+			case handoff <- it:
+			default:
+			}
+		}
+	}})
 	if err := cl.Connect(ctx); err != nil {
 		t.Fatal(err)
 	}
-	defer cl.Close()
+	defer func() { cl.Close() }()
 	b, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Manager", Provider: p.ID(), Model: "script", PermissionMode: protocol.BotPermAsk})
 	if err != nil {
 		t.Fatal(err)
@@ -105,7 +142,7 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	order := protocol.StudioOrder{Company: true, Managed: true, Enqueue: true, RecruitHeads: true, Room: "product", Brief: "Build a puzzle", Seats: 2, BotID: b.ID, ProjectID: project.ID, Check: "test -f art && test -f game && test -f tests && test -f fixed"}
+	order := protocol.StudioOrder{Company: true, Managed: true, AutoResume: true, Enqueue: true, RecruitHeads: true, Room: "product", Brief: "Build a puzzle", Seats: 2, BotID: b.ID, ProjectID: project.ID, Check: "test -f art && test -f game && test -f tests && test -f fixed"}
 	if _, err = cl.StudioOrder(ctx, order); err == nil {
 		t.Fatal("missing budget accepted")
 	}
@@ -123,6 +160,87 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 	first, err := cl.StudioOrder(ctx, order)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if scenario == "takeover" {
+		select {
+		case <-p.reviewStarted:
+		case <-time.After(20 * time.Second):
+			t.Fatal("review did not start")
+		}
+		active, ok, e := d.store.GetBotItem(first.ID)
+		if e != nil || !ok {
+			t.Fatal(e)
+		}
+		stale := protocol.StudioControl{ItemID: first.ID, UpdatedAt: first.UpdatedAt, Action: "takeover"}
+		if _, err := cl.StudioControl(ctx, stale); err == nil {
+			t.Fatal("stale decision accepted")
+		}
+		take := protocol.StudioControl{ItemID: first.ID, UpdatedAt: active.UpdatedAt, Action: "takeover"}
+		saved, err := cl.StudioControl(ctx, take)
+		if err != nil || saved.Status != protocol.BotItemNeedsYou || saved.Studio.Phase != "stopped" {
+			t.Fatalf("takeover: %v %s", err, saved.Status)
+		}
+		select {
+		case <-p.reviewStopped:
+		case <-time.After(8 * time.Second):
+			t.Fatal("review still running")
+		}
+		if _, err = cl.StudioControl(ctx, take); err == nil {
+			t.Fatal("stale takeover replayed")
+		}
+		items, e := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
+		if e != nil || len(items) != 10 {
+			t.Fatal(e, len(items))
+		}
+		for _, it := range items {
+			if !it.Studio.OwnerReview || it.Studio.AutoResume || it.Status == protocol.BotItemClosed || it.Studio.Decision == "approve" {
+				t.Fatalf("stale review persisted on stage %d", it.Studio.Stage)
+			}
+		}
+		return
+	}
+	if restart {
+		var snapshot protocol.BotItem
+		select {
+		case snapshot = <-handoff:
+		case <-time.After(30 * time.Second):
+			t.Fatal("no integrated checkpoint")
+		}
+		waitFor(t, 15*time.Second, "interrupted review", func() bool {
+			item, ok, e := d.store.GetBotItem(snapshot.ID)
+			return e == nil && ok && item.Studio.Phase == "stopped"
+		})
+		cl.Close()
+		ws, ok, err := d.store.GetWorkspace(snapshot.WorkspaceID)
+		if err != nil || !ok {
+			t.Fatal(err)
+		}
+		if scenario == "restart-drift" {
+			if err := os.WriteFile(filepath.Join(ws.Cwd, "external-edit"), []byte("changed"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// Replay the actual persisted boundary, before the lead submitted a review.
+		if _, err = d.store.SaveBotItem(snapshot); err != nil {
+			t.Fatal(err)
+		}
+		d.Close()
+		d, err = Start(opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if scenario == "restart-drift" {
+			item, ok, e := d.store.GetBotItem(snapshot.ID)
+			if e != nil || !ok || item.Studio.Phase != "stopped" || !strings.Contains(item.WaitReason, "checkout changed") || p.workers.Load() != 3 {
+				t.Fatalf("unexpected recovery: %v %s %s", e, item.Studio.Phase, item.WaitReason)
+			}
+			return
+		}
+		cl = client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+		if err = cl.Connect(ctx); err != nil {
+			t.Fatal(err)
+		}
+		gates = []int{5}
 	}
 	for _, gate := range gates {
 		var pending protocol.BotItem
@@ -146,6 +264,9 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 					pending = it
 				}
 				if m.Stage == 3 && it.Status == protocol.BotItemClosed {
+					if restart && (m.Recoveries != 1 || p.workers.Load() != 3) {
+						t.Fatal("integrated work replayed")
+					}
 					if len(m.Tasks) != 3 || len(m.Hires) < 3 || m.Tasks[0].WorkspaceID == m.Tasks[1].WorkspaceID || m.Hires[0].Department != "design" || m.Hires[2].Department != "launch" || m.ReworkReason == "" || !m.Evidence.Passed() || m.Decision != "approve" {
 						t.Fatalf("engineering: %+v", m)
 					}
@@ -159,6 +280,15 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 		}
 		if p.repairs.Load() != wantRepairs || pending.Studio.Decision != "escalate" {
 			t.Fatalf("repairs %d, decision %s", p.repairs.Load(), pending.Studio.Decision)
+		}
+		if scenario == "failed-twice" && (reports[0].Checked != 2 || reports[0].Passed != 0) {
+			t.Fatalf("missing check history: %+v", reports[0])
+		}
+		if gate == 5 && (reports[0].Checked != 4 || reports[0].Passed != 3) {
+			t.Fatalf("failed attempt missing: %+v", reports[0])
+		}
+		if restart {
+			break
 		}
 		if scenario != "approved" {
 			if pending.Studio.DecisionReason == "" {

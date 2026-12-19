@@ -5868,6 +5868,12 @@ studioManagedNeeds:
   message: "Choose a Git project, set a check command and a positive USD budget."
 studioManagedDecision:
   message: "Manager review"
+studioTakeover:
+  message: "Take back control"
+studioTakeoverHint:
+  message: "Stop current work and keep existing files. You will review each remaining stage of this project."
+studioOwnerReviews:
+  message: "You review each remaining stage"
 studioManagedOwner:
   message: "Owner approval"
 studioManagedRepair:

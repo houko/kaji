@@ -134,8 +134,14 @@ func (r *studioRun) buildTasks(brief, notes string) error {
 			}
 		}
 		ready = ready[:min(len(ready), limit)]
+		m.CheckpointReady, m.ResumeTree = false, ""
 		if err := r.taskWave(ready, brief, notes); err != nil {
 			return err
+		}
+		if m.ManagerID != "" && m.AutoResume {
+			if err := r.saveHandoff(); err != nil {
+				return err
+			}
 		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm/kaji/packages/daemon/git"
 	"github.com/yldm/kaji/packages/protocol"
 )
 
@@ -22,6 +23,7 @@ func (s *Service) launchStudio(r *studioRun, saved protocol.BotItem, previous st
 	snapshot.Tasks = slices.Clone(snapshot.Tasks)
 	snapshot.Hires = slices.Clone(snapshot.Hires)
 	snapshot.Charges = slices.Clone(snapshot.Charges)
+	snapshot.PastChecks = slices.Clone(snapshot.PastChecks)
 	r.item.Studio = &snapshot
 	ctx, cancel := context.WithCancel(context.Background())
 	r.ctx = ctx
@@ -40,6 +42,14 @@ func (s *Service) launchStudio(r *studioRun, saved protocol.BotItem, previous st
 		delete(s.studioCancels, saved.ID)
 		if err != nil {
 			if cur, ok, _ := s.deps.Store.GetBotItem(saved.ID); ok && cur.Status == protocol.BotItemInProgress {
+				// Leave a completed handoff recoverable when the daemon itself shuts down.
+				select {
+				case <-s.stopCh:
+					if canResumeHandoff(cur.Studio) {
+						return
+					}
+				default:
+				}
 				s.stopStudio(cur, err)
 			}
 		}
@@ -58,6 +68,9 @@ func (s *Service) StudioControl(req protocol.StudioControl) (protocol.BotItem, e
 		return empty, errors.New("assignment changed, refresh before continuing")
 	}
 	m := item.Studio
+	if req.Action == "takeover" {
+		return s.takeOverCompany(item)
+	}
 	if m.QueuedAt != nil && m.StartedAt == nil {
 		if req.Action == "note" {
 			return s.queueNote(item, req.Assignment)
@@ -129,7 +142,7 @@ func (s *Service) StudioControl(req protocol.StudioControl) (protocol.BotItem, e
 	switch req.Action {
 	case "resume", "resume-checkpoint":
 		if req.Action == "resume-checkpoint" {
-			if !m.AutoResume || !m.CheckpointReady || m.Recoveries != 0 {
+			if !canResumeHandoff(m) {
 				return empty, errors.New("no safe checkpoint")
 			}
 			m.Recoveries++
@@ -147,7 +160,7 @@ func (s *Service) StudioControl(req protocol.StudioControl) (protocol.BotItem, e
 		if m.BudgetReached() {
 			return empty, errBudget
 		}
-		verifyOnly = item.Summary != "" && m.Check != ""
+		verifyOnly = item.Summary != "" && (m.Check != "" || m.ManagerID != "")
 	case "recheck":
 		if m.Phase != "review" || m.ProjectID == "" {
 			return empty, errors.New("project is not ready for checks")
@@ -175,7 +188,18 @@ func (s *Service) StudioControl(req protocol.StudioControl) (protocol.BotItem, e
 	if !s.botsEnabled() || b.Paused || b.Provider != m.Provider || m.Model != "" && b.Model != m.Model || m.QueuedAt != nil && m.QueuePermission != b.PermissionMode {
 		return empty, errors.New("manager paused or configuration changed")
 	}
-	if m.ManagerID != "" {
+	if req.Action == "resume-checkpoint" && m.ManagerID != "" && m.Provider != "demo" {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		tree, err := git.SnapshotTree(ctx, ws.Cwd)
+		if err != nil {
+			return empty, err
+		}
+		if m.ResumeTree == "" || tree != m.ResumeTree {
+			return empty, errors.New("checkout changed since the last handoff, review before resuming")
+		}
+	}
+	if m.ManagerID != "" && !m.OwnerReview {
 		if _, err := s.studioManager(m); err != nil {
 			return empty, err
 		}
@@ -251,7 +275,8 @@ func (s *Service) StudioControl(req protocol.StudioControl) (protocol.BotItem, e
 	s.studio.Add(1)
 	s.mu.Unlock()
 	item.Status, item.WaitReason = protocol.BotItemInProgress, ""
-	m.Phase, m.ActiveID, m.Evidence = "planning", "", nil
+	archiveStudioCheck(m)
+	m.Phase, m.ActiveID, m.ResumeTree = "planning", "", ""
 	if verifyOnly {
 		m.Phase = "checking"
 	}

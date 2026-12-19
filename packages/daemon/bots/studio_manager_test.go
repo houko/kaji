@@ -86,3 +86,71 @@ func TestStudioCancelDownstream(t *testing.T) {
 		}
 	}
 }
+
+func TestStudioTakeoverIsScoped(t *testing.T) {
+	s, _ := newTestBotsService(t)
+	var list []protocol.BotItem
+	for i, id := range []string{"first", "next", "other"} {
+		cycle := "one"
+		if i == 2 {
+			cycle = "two"
+		}
+		list = append(list, protocol.BotItem{ID: id, Status: protocol.BotItemPlanned, Studio: &protocol.StudioMission{Cycle: cycle, Stage: i, ManagerID: "manager", Phase: "queued", AutoResume: true}})
+	}
+	if err := s.deps.Store.SaveStudioCycle(list); err != nil {
+		t.Fatal(err)
+	}
+	take := func(it protocol.BotItem) error {
+		_, err := s.StudioControl(protocol.StudioControl{ItemID: it.ID, Action: "takeover", UpdatedAt: it.UpdatedAt})
+		return err
+	}
+	if err := take(list[1]); err == nil {
+		t.Fatal("future handoff accepted")
+	}
+	if err := take(list[0]); err != nil {
+		t.Fatal(err)
+	}
+	for i, it := range list {
+		saved, ok, err := s.deps.Store.GetBotItem(it.ID)
+		if err != nil || !ok {
+			t.Fatal(err)
+		}
+		m := saved.Studio
+		if m.OwnerReview != (i < 2) || m.AutoResume != (i == 2) || (m.Phase == "held") != (i == 0) {
+			t.Fatalf("stage %d changed incorrectly: %+v", i, m)
+		}
+	}
+}
+
+func TestStudioCheckHistory(t *testing.T) {
+	now := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	failed, passed := 1, 0
+	m := &protocol.StudioMission{Cycle: "one", ManagerID: "lead", Evidence: &protocol.StudioEvidence{FinishedAt: now.AddDate(0, 0, -1), ExitCode: &failed}}
+	archiveStudioCheck(m)
+	archiveStudioCheck(m)
+	m.Evidence = &protocol.StudioEvidence{FinishedAt: now, ExitCode: &passed}
+	items := []protocol.BotItem{{ID: "test", Status: protocol.BotItemNeedsYou, Studio: m}}
+	day, week := studioReport(now, "live", items), studioReport(now, "week", items)
+	if day.Checked != 1 || day.Passed != 1 || week.Checked != 2 || week.Passed != 1 {
+		t.Fatalf("day %+v week %+v", day, week)
+	}
+}
+
+func TestStudioResumeBoundaries(t *testing.T) {
+	m := protocol.StudioMission{ManagerID: "lead", AutoResume: true, CheckpointReady: true}
+	if !canResumeHandoff(&m) {
+		t.Fatal("settled handoff not recoverable")
+	}
+	for _, change := range []func(*protocol.StudioMission){
+		func(v *protocol.StudioMission) { v.OwnerReview = true },
+		func(v *protocol.StudioMission) { v.ActiveID = "in-flight" },
+		func(v *protocol.StudioMission) { v.Recoveries = 1 },
+		func(v *protocol.StudioMission) { v.BudgetUSD = 1; v.PriorUSD = 1 },
+	} {
+		v := m
+		change(&v)
+		if canResumeHandoff(&v) {
+			t.Fatalf("unsafe repeat: %+v", v)
+		}
+	}
+}

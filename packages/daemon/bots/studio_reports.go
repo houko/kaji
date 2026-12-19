@@ -31,6 +31,14 @@ func studioReport(now time.Time, period string, items []protocol.BotItem) protoc
 				}
 			}
 		}
+		for _, check := range m.PastChecks {
+			if !check.FinishedAt.Before(start) && !check.FinishedAt.After(now) {
+				result.Checked++
+				if check.Passed {
+					result.Passed++
+				}
+			}
+		}
 		if e := m.Evidence; e != nil && e.ExitCode != nil && !e.FinishedAt.Before(start) && !e.FinishedAt.After(now) {
 			result.Checked++
 			if e.Passed() {

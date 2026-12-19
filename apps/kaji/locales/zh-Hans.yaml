@@ -5806,6 +5806,12 @@ studioManagedNeeds:
   message: "请选择 Git 项目，填写检查命令并设置大于零的美元预算。"
 studioManagedDecision:
   message: "总经理审批"
+studioTakeover:
+  message: "收回托管"
+studioTakeoverHint:
+  message: "停止当前工作，保留已有成果。此项目后续每个阶段都由你审批。"
+studioOwnerReviews:
+  message: "已改为逐阶段人工审批"
 studioManagedOwner:
   message: "等你审批"
 studioManagedRepair:
