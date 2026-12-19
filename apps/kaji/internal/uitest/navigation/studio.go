@@ -137,6 +137,10 @@ func studioCycle(t *testing.T, managed, strategy bool) {
 	app.WaitFor("id:studio-brief", 4*time.Second)
 	app.Type("id:studio-brief", "Plan the game launch calendar")
 	app.WaitUntil(8*time.Second, func() bool { return app.Enabled("id:studio-assign") })
+	if managed && !strategy {
+		app.Press("id:studio-seats")
+		app.Press("id:studio-limit-1")
+	}
 	app.Press("id:studio-cycle")
 	app.Press("id:studio-recruit-heads")
 	if managed {

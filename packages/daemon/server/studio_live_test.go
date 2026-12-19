@@ -33,14 +33,12 @@ func (p *studioSubscription) RunTurn(ctx context.Context, req providers.TurnRequ
 	if n > p.limit {
 		return providers.TurnResult{}, errors.New("acceptance turn limit reached")
 	}
-	if p.dir != "" {
-		f, err := os.OpenFile(filepath.Join(p.dir, fmt.Sprintf("turn-%02d", n)), os.O_EXCL|os.O_WRONLY|os.O_CREATE, 0600)
-		if err != nil {
-			return providers.TurnResult{}, err
-		}
-		if err = f.Close(); err != nil {
-			return providers.TurnResult{}, err
-		}
+	f, err := os.OpenFile(filepath.Join(p.dir, fmt.Sprintf("turn-%02d", n)), os.O_EXCL|os.O_WRONLY|os.O_CREATE, 0600)
+	if err != nil {
+		return providers.TurnResult{}, err
+	}
+	if err = f.Close(); err != nil {
+		return providers.TurnResult{}, err
 	}
 	req.Launch = providers.LaunchOverride{Command: []string{"codex", "-c", `model_provider="openai"`, "-c", `forced_login_method="chatgpt"`, "-c", `model_reasoning_effort="low"`}}
 	req.McpServers = nil
@@ -71,6 +69,12 @@ func TestStudioLiveCompany(t *testing.T) {
 		t.Fatal("ChatGPT subscription sign-in required")
 	}
 	p := &studioSubscription{CodexProvider: providers.NewCodexProvider(protocol.ProviderUserConf{}), limit: 40, dir: os.Getenv("KAJI_TURN_LEDGER"), log: t.Logf}
+	if !filepath.IsAbs(p.dir) {
+		t.Fatal("set KAJI_TURN_LEDGER to a fresh absolute directory")
+	}
+	if err := os.Mkdir(p.dir, 0700); err != nil {
+		t.Fatalf("new turn ledger required: %v", err)
+	}
 	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{p}})
 	if err != nil {
 		t.Fatal(err)
@@ -84,6 +88,9 @@ func TestStudioLiveCompany(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cl.Close()
+	if _, err := cl.SetStudioLimits(ctx, protocol.StudioLimits{DailyTurns: int(p.limit)}); err != nil {
+		t.Fatal(err)
+	}
 	project, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: dir})
 	if err != nil {
 		t.Fatal(err)
@@ -139,14 +146,25 @@ func TestStudioLiveCompany(t *testing.T) {
 				t.Fatalf("stopped at %s: %.250s %.200s", state, it.WaitReason, m.DecisionReason)
 			}
 			if m.Stage != 5 && m.Stage != 9 {
-				t.Logf("manual escalation on isolated fixture: %.180s", m.DecisionReason)
+				t.Fatalf("unexpected owner escalation at stage %d: %.180s", m.Stage+1, m.DecisionReason)
 			}
 			if m.Stage == 9 && m.Strategy == nil {
 				t.Fatalf("missing strategy: %.180s", m.DecisionReason)
 			}
+			if m.Stage == 9 {
+				t.Logf("final strategy: %s", m.Strategy.Action)
+			}
 			it.Status = protocol.BotItemClosed
-			if _, err = cl.UpsertBotItem(ctx, it); err != nil {
+			saved, err := cl.UpsertBotItem(ctx, it)
+			if err != nil {
 				t.Fatal(err)
+			}
+			if m.Stage == 5 {
+				pkg, err := cl.StudioPackage(ctx, saved)
+				if err != nil || pkg.Bytes <= 0 || pkg.Commit != m.Evidence.Checkpoint {
+					t.Fatalf("release package verification: %v", err)
+				}
+				t.Logf("approved release package verified: %d bytes", pkg.Bytes)
 			}
 		}
 		if closed == 10 {
@@ -155,6 +173,10 @@ func TestStudioLiveCompany(t *testing.T) {
 	}
 	if shipGit(t, dir, "status", "--porcelain") != "" {
 		t.Fatal("original checkout changed")
+	}
+	op, err := cl.StudioOperations(ctx)
+	if err != nil || op.Ledger.Total.Turns != int(p.turns.Load()) || p.turns.Load() > p.limit || len(op.Minutes) != 0 {
+		t.Fatalf("unexpected final ledger: %d calls, %d recorded, %d active: %v", p.turns.Load(), op.Ledger.Total.Turns, len(op.Minutes), err)
 	}
 	t.Logf("ten stages complete in %d subscription turns", p.turns.Load())
 }
