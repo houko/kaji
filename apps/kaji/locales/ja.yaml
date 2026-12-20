@@ -5963,7 +5963,7 @@ studioManagerName:
 studioPoolAuto:
   message: "再起動時に安全な地点から再開"
 studioRecruitHeads:
-  message: "空席の部門長を補充（最大9名）"
+  message: "空席の部門長を補充（最大7名）"
 studioFlowSource:
   message: "案件・引継元"
 studioFlowTarget:
@@ -6130,3 +6130,49 @@ studioDeskStaffing:
   message: "代行中のステージ"
 studioTurnsUsed:
   message: "使用ターン"
+studioHeadModels:
+  message: "部門長のモデル"
+studioHeadModelsHint:
+  message: "例: engineering=codex/gpt-5.5, design=claude"
+studioTurnMinutes:
+  message: "1 ターンのタイムアウト"
+studioTurnMinutesHint:
+  message: "分、既定 30"
+studioCheckMinutes:
+  message: "チェックのタイムアウト"
+studioCheckMinutesHint:
+  message: "分、既定 20"
+studioWatchHours:
+  message: "シグナルを監視"
+studioWatchHoursHint:
+  message: "シグナルを読み直す間隔（時間）、0–168"
+studioChangeRequest:
+  message: "ドラフト PR を作成"
+studioChangeRequestConfirm:
+  message: "ブランチをプッシュしてドラフトを作成しますか？"
+studioChangeRequestOpening:
+  message: "ドラフト PR を作成中…"
+studioChangeRequestRetry:
+  message: "ドラフト PR を再試行"
+studioChangeRequestOpen:
+  message: "PR を表示"
+studioActions:
+  message: "あなたが実行する外部操作"
+studioActionProposed:
+  message: "提案"
+studioActionRunning:
+  message: "実行中"
+studioActionDone:
+  message: "完了"
+studioActionFailed:
+  message: "失敗"
+studioActionDismissed:
+  message: "却下"
+studioActionRun:
+  message: "実行"
+studioActionConfirm:
+  message: "このコマンドをそのまま実行しますか？"
+studioActionDismiss:
+  message: "却下"
+studioDeskAction:
+  message: "外部操作"

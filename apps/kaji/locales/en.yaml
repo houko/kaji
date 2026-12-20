@@ -6025,7 +6025,7 @@ studioManagerName:
 studioPoolAuto:
   message: "Resume safe checkpoints on restart"
 studioRecruitHeads:
-  message: "Staff vacant leads (up to 9)"
+  message: "Staff vacant leads (up to 7)"
 studioFlowSource:
   message: "Project / From"
 studioFlowTarget:
@@ -6192,3 +6192,49 @@ studioDeskStaffing:
   message: "Covered stage"
 studioTurnsUsed:
   message: "Turns used"
+studioHeadModels:
+  message: "Head models"
+studioHeadModelsHint:
+  message: "e.g. engineering=codex/gpt-5.5, design=claude"
+studioTurnMinutes:
+  message: "Turn timeout"
+studioTurnMinutesHint:
+  message: "Minutes, default 30"
+studioCheckMinutes:
+  message: "Check timeout"
+studioCheckMinutesHint:
+  message: "Minutes, default 20"
+studioWatchHours:
+  message: "Watch signals"
+studioWatchHoursHint:
+  message: "Watch signals every N hours, 0–168"
+studioChangeRequest:
+  message: "Open draft pull request"
+studioChangeRequestConfirm:
+  message: "Push the branch and open the draft?"
+studioChangeRequestOpening:
+  message: "Opening draft pull request…"
+studioChangeRequestRetry:
+  message: "Retry draft pull request"
+studioChangeRequestOpen:
+  message: "View pull request"
+studioActions:
+  message: "External actions for you"
+studioActionProposed:
+  message: "Proposed"
+studioActionRunning:
+  message: "Running"
+studioActionDone:
+  message: "Done"
+studioActionFailed:
+  message: "Failed"
+studioActionDismissed:
+  message: "Dismissed"
+studioActionRun:
+  message: "Run"
+studioActionConfirm:
+  message: "Run exactly this command?"
+studioActionDismiss:
+  message: "Dismiss"
+studioDeskAction:
+  message: "Action"

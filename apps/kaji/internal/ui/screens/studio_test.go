@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -642,11 +643,12 @@ func TestCompanyApprovalsByStage(t *testing.T) {
 		it.Studio.Cycle, it.Studio.Stage, it.Studio.Level = "company", i, s.Level
 		list = append(list, it)
 	}
-	list[9].Studio.Cycle = "other"
+	last := protocol.StudioFinanceStage
+	list[last].Studio.Cycle = "other"
 	list[1].Status = protocol.BotItemInProgress
 	list = append(list, list[0])
 	got := projectProgress(list, list[0])
-	if got.Progress() != "8 / 10" || !got.Stages[4] || got.Stages[1] || !got.Stages[8] || got.Stages[9] {
+	if got.Progress() != fmt.Sprintf("%d / %d", last-1, last+1) || !got.Stages[4] || got.Stages[1] || !got.Stages[protocol.StudioOperationsStage] || got.Stages[last] {
 		t.Fatal(got)
 	}
 }

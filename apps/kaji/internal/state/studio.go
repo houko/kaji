@@ -295,7 +295,7 @@ func (b *BotsState) notifyStudio(item protocol.BotItem) {
 	if m.ManagerID == "" || b.app == nil {
 		return
 	}
-	completed := item.Status == protocol.BotItemClosed && m.Stage == 9 && m.Phase == "review"
+	completed := item.Status == protocol.BotItemClosed && m.Stage == protocol.StudioFinanceStage && m.Phase == "review"
 	if !completed && item.Status != protocol.BotItemNeedsYou {
 		return
 	}

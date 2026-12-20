@@ -712,18 +712,25 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	autoRelease := core.NewSignal(cx, false)
 	autoRounds := core.NewSignal(cx, "")
 	repairs := core.NewSignal(cx, "")
+	watchHours := core.NewSignal(cx, "")
+	turnMinutes := core.NewSignal(cx, "")
+	checkMinutes := core.NewSignal(cx, "")
+	headModels := core.NewSignal(cx, "")
 	recruitHeads := core.NewSignal(cx, false)
 	managed := core.NewSignal(cx, false)
 	objective := core.NewSignal(cx, "")
 	invalidCycle := func() bool {
-		if count(cycleTurns.Get(), protocol.MaxStudioTurns) < 0 || len(signals.Get()) > 4096 {
+		if count(cycleTurns.Get(), protocol.MaxStudioTurns) < 0 || len(signals.Get()) > 4096 || count(turnMinutes.Get(), protocol.MaxStudioTurnMinutes) < 0 || count(checkMinutes.Get(), protocol.MaxStudioCheckMinutes) < 0 {
+			return true
+		}
+		if _, err := protocol.ParseStudioHeads(headModels.Get()); recruitHeads.Get() && err != nil {
 			return true
 		}
 		if !managed.Get() {
 			return false
 		}
-		rounds := count(autoRounds.Get(), protocol.MaxStudioAutoRounds)
-		return rounds < 0 || rounds > 0 && strings.TrimSpace(objective.Get()) == "" || count(repairs.Get(), protocol.MaxStudioRepairs) < 0
+		rounds, watch := count(autoRounds.Get(), protocol.MaxStudioAutoRounds), count(watchHours.Get(), protocol.MaxStudioWatchHours)
+		return rounds < 0 || rounds > 0 && strings.TrimSpace(objective.Get()) == "" || count(repairs.Get(), protocol.MaxStudioRepairs) < 0 || watch < 0 || watch > 0 && (rounds == 0 || strings.TrimSpace(signals.Get()) == "")
 	}
 	missingMandate := func() bool {
 		if !managed.Get() {
@@ -784,12 +791,18 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 				order.Signals = strings.TrimSpace(signals.Get())
 			}
 			order.RecruitHeads = recruitHeads.Get()
+			if order.RecruitHeads {
+				order.Heads, _ = protocol.ParseStudioHeads(headModels.Get())
+			}
+			order.TurnMinutes = count(turnMinutes.Get(), protocol.MaxStudioTurnMinutes)
+			order.CheckMinutes = count(checkMinutes.Get(), protocol.MaxStudioCheckMinutes)
 			order.Managed = managed.Get()
 			if order.Managed {
 				order.Objective = strings.TrimSpace(objective.Get())
 				order.AutoRelease = autoRelease.Get()
 				order.AutoRounds = count(autoRounds.Get(), protocol.MaxStudioAutoRounds)
 				order.Repairs = count(repairs.Get(), protocol.MaxStudioRepairs)
+				order.WatchHours = count(watchHours.Get(), protocol.MaxStudioWatchHours)
 			}
 		}
 		order.AutoResume = enqueue && !order.NativeSwarm && !order.Swarm
@@ -1480,6 +1493,37 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 						}
 						game.Control(it, "handoff", "")
 					}))
+					if h := m.Handoff; h != nil {
+						// Pushing leaves the machine, so it takes a second press.
+						key := it.ID + "open-pr"
+						evidence = append(evidence, small("studio-open-pr", lucide.GitPullRequestDraft, func() string {
+							switch {
+							case h.ChangeRequest != "":
+								return locales.StudioChangeRequestOpen(cx)
+							case h.ChangeRequestStatus == "opening":
+								return locales.StudioChangeRequestOpening(cx)
+							case confirmEdit.Get() == key:
+								return locales.StudioChangeRequestConfirm(cx)
+							case h.ChangeRequestStatus == "failed":
+								return locales.StudioChangeRequestRetry(cx)
+							}
+							return locales.StudioChangeRequest(cx)
+						}, func() {
+							switch {
+							case h.ChangeRequest != "":
+								cx.OpenURL(h.ChangeRequest, nil)
+							case h.ChangeRequestStatus == "opening":
+							case confirmEdit.Get() != key:
+								confirmEdit.Set(key)
+							default:
+								confirmEdit.Set("")
+								game.Control(it, "open-pr", "")
+							}
+						}))
+						if h.ChangeRequestStatus == "failed" && h.ChangeRequestError != "" {
+							evidence = append(evidence, ui.Textf(func() string { return h.ChangeRequestError }, 12, ui.Regular, colors.Danger))
+						}
+					}
 				}
 				if len(e.Paths) > 0 {
 					evidence = append(evidence, core.Text{Content: strings.Join(e.Paths, "\n"), MaxLines: 6, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)}, small("studio-files-preview", lucide.NotebookPen, func() string { return locales.StudioOpenFiles(cx) }, func() { app.OpenWorkspacePane(it.WorkspaceID, state.PaneEditor) }))
@@ -1535,6 +1579,50 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 				}})
 			}
 		}
+		if len(m.Actions) > 0 && m.Phase == "review" {
+			evidence = append(evidence, ui.Textf(func() string { return locales.StudioActions(cx) }, 13, ui.Medium, colors.Text))
+			for _, a := range m.Actions {
+				lines := []core.Node{
+					core.Text{Content: a.Command, MaxLines: 3, Style: core.Style{FontSize: 12, FontFamily: ui.Mono}, StyleFunc: ui.Colored(colors.Text)},
+					ui.Textf(func() string {
+						status := map[string]func(*core.Scope) string{"proposed": locales.StudioActionProposed, "running": locales.StudioActionRunning, "done": locales.StudioActionDone, "failed": locales.StudioActionFailed, "dismissed": locales.StudioActionDismissed}[a.Status]
+						label := a.Reason
+						if status != nil {
+							label = status(cx) + " · " + label
+						}
+						if a.Department != "" {
+							label = a.Department + " · " + label
+						}
+						return strings.TrimSuffix(label, " · ")
+					}, 12, ui.Regular, colors.Muted),
+				}
+				if a.Output != "" {
+					lines = append(lines, core.Text{Content: a.Output, MaxLines: 4, Style: core.Style{FontSize: 11, FontFamily: ui.Mono}, StyleFunc: ui.Colored(colors.Muted)})
+				}
+				if a.Status == "proposed" || a.Status == "failed" {
+					key := it.ID + "action/" + a.ID
+					lines = append(lines, core.View{Style: row, Children: []core.Node{
+						small("studio-action-run-"+a.ID, lucide.Play, func() string {
+							if confirmEdit.Get() == key {
+								return locales.StudioActionConfirm(cx)
+							}
+							return locales.StudioActionRun(cx)
+						}, func() {
+							if confirmEdit.Get() != key {
+								confirmEdit.Set(key)
+								return
+							}
+							confirmEdit.Set("")
+							game.ControlMission(it, protocol.StudioControl{Action: "run-action", ActionID: a.ID})
+						}),
+						small("studio-action-dismiss-"+a.ID, lucide.Ban, func() string { return locales.StudioActionDismiss(cx) }, func() {
+							game.ControlMission(it, protocol.StudioControl{Action: "dismiss-action", ActionID: a.ID})
+						}),
+					}})
+				}
+				evidence = append(evidence, core.View{Style: core.Style{Gap: 4}, Children: lines})
+			}
+		}
 		if !compact {
 			context = append(context, evidence...)
 		}
@@ -1564,7 +1652,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			}
 			return core.View{Style: core.Style{Gap: 6}, Children: nodes}
 		}))
-		if it.Status == protocol.BotItemClosed && m.Phase == "review" && m.BaseTree != "" && (m.Cycle == "" || m.Stage == 5) {
+		if it.Status == protocol.BotItemClosed && m.Phase == "review" && m.BaseTree != "" && (m.Cycle == "" || m.Stage == protocol.StudioReleaseStage) {
 			context = append(context, core.Dynamic(func(cx *core.Scope) core.Node {
 				for _, ws := range app.Workspaces.Get() {
 					if ws.ID != it.WorkspaceID || ws.Archived {
@@ -2110,6 +2198,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 							}
 							return "＋  " + locales.StudioRecruitHeads(cx)
 						}, func() { recruitHeads.Set(!recruitHeads.Get()) }),
+						core.Show{When: recruitHeads.Get, Then: func(cx *core.Scope) core.Node {
+							return motion.Input{TestID: "studio-head-models", Value: headModels.Get, OnChange: headModels.Set, LabelFunc: func() string { return locales.StudioHeadModels(cx) }, PlaceholderFunc: func() string { return locales.StudioHeadModelsHint(cx) }}
+						}},
 						motion.Input{TestID: "studio-cycle-budget", PlaceholderFunc: func() string {
 							if managed.Get() && candidate().Provider != "demo" {
 								return locales.StudioManagedBudget(cx)
@@ -2117,6 +2208,10 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 							return locales.StudioCycleBudget(cx)
 						}, Value: cycleBudget.Get, OnChange: cycleBudget.Set, LabelFunc: func() string { return locales.StudioBudgetUSD(cx) }},
 						motion.Input{TestID: "studio-cycle-turns", Value: cycleTurns.Get, OnChange: cycleTurns.Set, LabelFunc: func() string { return locales.StudioTurnCeiling(cx) }, PlaceholderFunc: func() string { return locales.StudioTurnCeilingHint(cx) }},
+						core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{
+							core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{motion.Input{TestID: "studio-turn-minutes", Value: turnMinutes.Get, OnChange: turnMinutes.Set, LabelFunc: func() string { return locales.StudioTurnMinutes(cx) }, PlaceholderFunc: func() string { return locales.StudioTurnMinutesHint(cx) }}}},
+							core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{motion.Input{TestID: "studio-check-minutes", Value: checkMinutes.Get, OnChange: checkMinutes.Set, LabelFunc: func() string { return locales.StudioCheckMinutes(cx) }, PlaceholderFunc: func() string { return locales.StudioCheckMinutesHint(cx) }}}},
+						}},
 						core.Show{When: func() bool { return project.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 							return motion.Input{TestID: "studio-signals", Value: signals.Get, OnChange: signals.Set, LabelFunc: func() string { return locales.StudioSignals(cx) }, PlaceholderFunc: func() string { return locales.StudioSignalsHint(cx) }}
 						}},
@@ -2130,6 +2225,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 								}, func() { autoRelease.Set(!autoRelease.Get()) }),
 								motion.Input{TestID: "studio-auto-rounds", Value: autoRounds.Get, OnChange: autoRounds.Set, LabelFunc: func() string { return locales.StudioAutoRounds(cx) }, PlaceholderFunc: func() string { return locales.StudioAutoRoundsHint(cx) }},
 								motion.Input{TestID: "studio-repairs", Value: repairs.Get, OnChange: repairs.Set, LabelFunc: func() string { return locales.StudioRepairs(cx) }, PlaceholderFunc: func() string { return locales.StudioRepairsHint(cx) }},
+								motion.Input{TestID: "studio-watch-hours", Value: watchHours.Get, OnChange: watchHours.Set, LabelFunc: func() string { return locales.StudioWatchHours(cx) }, PlaceholderFunc: func() string { return locales.StudioWatchHoursHint(cx) }},
 							}}
 						}},
 						motion.Action{TestID: "studio-cycle-confirm", Icon: lucide.CheckCheck, Busy: game.Busy.Get, TextFunc: func() string { return locales.StudioCycleStart(cx) }, Disabled: func() bool {
