@@ -203,6 +203,12 @@ func studioCycle(t *testing.T, managed, strategy bool) {
 		app.Press("id:studio-managed")
 		if strategy {
 			app.Type("id:studio-objective", "Make the launch process repeatable")
+		} else {
+			app.Type("id:studio-cycle-turns", "80")
+			app.Type("id:studio-repairs", "2")
+			if !app.Exists("id:studio-auto-release") || !app.Exists("id:studio-auto-rounds") {
+				t.Fatal("pre-approval controls missing")
+			}
 		}
 		app.Advance(500 * time.Millisecond)
 		if strategy {
@@ -221,6 +227,9 @@ func studioCycle(t *testing.T, managed, strategy bool) {
 			}
 			for _, it := range list {
 				if m := it.Studio; m != nil && m.Stage == 5 && m.Phase == "review" && m.ManagerID != "" {
+					if !strategy && (m.MaxTurns != 80 || m.Repairs != 2 || m.TurnsUsed() == 0) {
+						t.Fatalf("form settings not applied: %d turns, %d repairs", m.MaxTurns, m.Repairs)
+					}
 					releaseID = it.ID
 					return true
 				}

@@ -5893,9 +5893,9 @@ studioDeskQueued:
 studioManaged:
   message: "交给总经理"
 studioManagedRules:
-  message: "内部交接自动审批，每阶段最多返工一次。发布候选和结算由你审批，不自动发布。"
+  message: "内部交接自动审批，各阶段按设定次数返工。除非预先批准，发布候选和结算由你审批，不自动发布。"
 studioManagedNeeds:
-  message: "请选择 Git 项目，填写检查命令并设置大于零的美元预算。"
+  message: "请选择 Git 项目，填写检查命令，并设置美元预算或轮次上限。"
 studioManagedDecision:
   message: "总经理审批"
 studioTakeover:
@@ -5921,7 +5921,7 @@ studioWeek:
 studioNow:
   message: "当前进展"
 studioManagedBudget:
-  message: "项目预算 USD（必填，须大于零）"
+  message: "项目预算 USD（或设置轮次上限）"
 studioManagedSwarm:
   message: "请先切换到单个主管，再开启托管。"
 studioPassedChecks:
@@ -6104,3 +6104,29 @@ dockIconMidnight:
   message: "午夜"
 dockIconClassic:
   message: "原版"
+studioTurnCeiling:
+  message: "轮次上限"
+studioTurnCeilingHint:
+  message: "每轮可用轮次，含失败轮次（可选）"
+studioSignals:
+  message: "项目信号"
+studioSignalsHint:
+  message: "只读命令，例如 gh issue list --limit 20"
+studioAutoRelease:
+  message: "检查通过的发布由总经理签收"
+studioAutoRounds:
+  message: "预批准轮数"
+studioAutoRoundsHint:
+  message: "按同一预算自动续做的轮数，0–10"
+studioRepairs:
+  message: "每阶段返工次数"
+studioRepairsHint:
+  message: "1–3，默认 1"
+studioHandoff:
+  message: "交付到项目"
+studioHandoffBranch:
+  message: "项目分支"
+studioDeskStaffing:
+  message: "代岗阶段"
+studioTurnsUsed:
+  message: "已用轮次"

@@ -309,6 +309,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	budgetText := core.NewSignal(cx, "")
 	quotaText := core.NewSignal(cx, "")
 	raiseText := core.NewSignal(cx, "")
+	raiseTurns := core.NewSignal(cx, "")
 	manageKey := core.NewSignal(cx, "")
 	editGroup := core.NewSignal(cx, "")
 	editRole := core.NewSignal(cx, "")
@@ -323,6 +324,18 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		}
 		v, err := strconv.ParseFloat(raw, 64)
 		if err != nil {
+			return -1
+		}
+		return v
+	}
+	// count parses an optional whole number; -1 marks invalid input.
+	count := func(raw string, limit int) int {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return 0
+		}
+		v, err := strconv.Atoi(raw)
+		if err != nil || v < 0 || v > limit {
 			return -1
 		}
 		return v
@@ -694,9 +707,24 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	missingCheck := func() bool { return project.Get() != "" && strings.TrimSpace(check()) == "" }
 	cyclePreview := core.NewSignal(cx, false)
 	cycleBudget := core.NewSignal(cx, "")
+	cycleTurns := core.NewSignal(cx, "")
+	signals := core.NewSignal(cx, "")
+	autoRelease := core.NewSignal(cx, false)
+	autoRounds := core.NewSignal(cx, "")
+	repairs := core.NewSignal(cx, "")
 	recruitHeads := core.NewSignal(cx, false)
 	managed := core.NewSignal(cx, false)
 	objective := core.NewSignal(cx, "")
+	invalidCycle := func() bool {
+		if count(cycleTurns.Get(), protocol.MaxStudioTurns) < 0 || len(signals.Get()) > 4096 {
+			return true
+		}
+		if !managed.Get() {
+			return false
+		}
+		rounds := count(autoRounds.Get(), protocol.MaxStudioAutoRounds)
+		return rounds < 0 || rounds > 0 && strings.TrimSpace(objective.Get()) == "" || count(repairs.Get(), protocol.MaxStudioRepairs) < 0
+	}
 	missingMandate := func() bool {
 		if !managed.Get() {
 			return false
@@ -707,7 +735,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		if candidate().Provider == "demo" {
 			return false
 		}
-		return budget(cycleBudget.Get()) <= 0 || missingCheck() || !slices.ContainsFunc(app.Projects.Get(), func(p protocol.Project) bool { return p.ID == project.Get() && p.IsGitRepo })
+		return budget(cycleBudget.Get()) <= 0 && count(cycleTurns.Get(), protocol.MaxStudioTurns) <= 0 || missingCheck() || !slices.ContainsFunc(app.Projects.Get(), func(p protocol.Project) bool { return p.ID == project.Get() && p.IsGitRepo })
 	}
 	canCycle := func() bool {
 		return !native.Get() && currentRoom().id == "product" && floorIndex.Get() <= 1 && baseID.Get() == ""
@@ -731,7 +759,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	}
 	dispatch := func(delivery, enqueue, cycle bool) {
 		b := candidate()
-		if cannotQueue() || !enqueue && cannotDispatch() || cycle && (!canCycle() || missingCheck() || missingMandate()) {
+		if cannotQueue() || !enqueue && cannotDispatch() || cycle && (!canCycle() || missingCheck() || missingMandate() || invalidCycle()) {
 			return
 		}
 		off := false
@@ -751,10 +779,17 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		order.Enqueue, order.Company, order.Priority = enqueue, cycle, 1
 		if cycle {
 			order.BudgetUSD = budget(cycleBudget.Get())
+			order.MaxTurns = count(cycleTurns.Get(), protocol.MaxStudioTurns)
+			if order.ProjectID != "" {
+				order.Signals = strings.TrimSpace(signals.Get())
+			}
 			order.RecruitHeads = recruitHeads.Get()
 			order.Managed = managed.Get()
 			if order.Managed {
 				order.Objective = strings.TrimSpace(objective.Get())
+				order.AutoRelease = autoRelease.Get()
+				order.AutoRounds = count(autoRounds.Get(), protocol.MaxStudioAutoRounds)
+				order.Repairs = count(repairs.Get(), protocol.MaxStudioRepairs)
 			}
 		}
 		order.AutoResume = enqueue && !order.NativeSwarm && !order.Swarm
@@ -1384,13 +1419,20 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 				if m.BudgetUSD > 0 {
 					label += fmt.Sprintf(" / $%.2f", m.BudgetUSD)
 				}
+				label += fmt.Sprintf("    ·    %s %d", locales.StudioTurnsUsed(cx), m.TurnsUsed())
+				if m.MaxTurns > 0 {
+					label += fmt.Sprintf(" / %d", m.MaxTurns)
+				}
 				return label
 			}, 13, ui.Medium, colors.Text))
 			if m.Phase == "stopped" && m.BudgetReached() {
-				context = append(context, motion.Input{TestID: "studio-raise", Value: raiseText.Get, OnChange: raiseText.Set, LabelFunc: func() string { return locales.StudioBudgetUSD(cx) }}, small("studio-fund", lucide.RefreshCw, func() string { return locales.StudioRaiseBudget(cx) }, func() {
-					game.ControlMission(it, protocol.StudioControl{Action: "resume", BudgetUSD: budget(raiseText.Get())})
+				context = append(context, motion.Input{TestID: "studio-raise", Value: raiseText.Get, OnChange: raiseText.Set, LabelFunc: func() string { return locales.StudioBudgetUSD(cx) }}, motion.Input{TestID: "studio-raise-turns", Value: raiseTurns.Get, OnChange: raiseTurns.Set, LabelFunc: func() string { return locales.StudioTurnCeiling(cx) }}, small("studio-fund", lucide.RefreshCw, func() string { return locales.StudioRaiseBudget(cx) }, func() {
+					game.ControlMission(it, protocol.StudioControl{Action: "resume", BudgetUSD: budget(raiseText.Get()), MaxTurns: max(0, count(raiseTurns.Get(), protocol.MaxStudioTurns))})
 				}))
 			}
+		}
+		if m.Fallback != "" && it.Status != protocol.BotItemClosed {
+			context = append(context, ui.Textf(func() string { return locales.StudioDeskStaffing(cx) + " · " + m.Fallback }, 12, ui.Regular, colors.Muted))
 		}
 		if m.Criteria != "" {
 			context = append(context, ui.Textf(func() string { return locales.StudioCriteria(cx) + " · " + m.Criteria }, 13, ui.Medium, colors.Text))
@@ -1425,6 +1467,20 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 					})
 				}
 				evidence = append(evidence, version("restore-start", m.StartCheckpoint, locales.StudioRestoreBase), version("restore-result", e.Checkpoint, locales.StudioRestoreResult))
+				if it.Status == protocol.BotItemClosed && m.ProjectID != "" && e.Failure == "" && (m.Check == "" || e.Passed()) {
+					evidence = append(evidence, small("studio-handoff", lucide.GitBranch, func() string {
+						if h := m.Handoff; h != nil {
+							return locales.StudioHandoffBranch(cx) + " · " + h.Branch
+						}
+						return locales.StudioHandoff(cx)
+					}, func() {
+						if h := m.Handoff; h != nil {
+							app.OpenWorkspacePane(h.WorkspaceID, state.PaneEditor)
+							return
+						}
+						game.Control(it, "handoff", "")
+					}))
+				}
 				if len(e.Paths) > 0 {
 					evidence = append(evidence, core.Text{Content: strings.Join(e.Paths, "\n"), MaxLines: 6, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)}, small("studio-files-preview", lucide.NotebookPen, func() string { return locales.StudioOpenFiles(cx) }, func() { app.OpenWorkspacePane(it.WorkspaceID, state.PaneEditor) }))
 				}
@@ -2060,8 +2116,24 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 							}
 							return locales.StudioCycleBudget(cx)
 						}, Value: cycleBudget.Get, OnChange: cycleBudget.Set, LabelFunc: func() string { return locales.StudioBudgetUSD(cx) }},
+						motion.Input{TestID: "studio-cycle-turns", Value: cycleTurns.Get, OnChange: cycleTurns.Set, LabelFunc: func() string { return locales.StudioTurnCeiling(cx) }, PlaceholderFunc: func() string { return locales.StudioTurnCeilingHint(cx) }},
+						core.Show{When: func() bool { return project.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+							return motion.Input{TestID: "studio-signals", Value: signals.Get, OnChange: signals.Set, LabelFunc: func() string { return locales.StudioSignals(cx) }, PlaceholderFunc: func() string { return locales.StudioSignalsHint(cx) }}
+						}},
+						core.Show{When: managed.Get, Then: func(cx *core.Scope) core.Node {
+							return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
+								small("studio-auto-release", lucide.ShieldCheck, func() string {
+									if autoRelease.Get() {
+										return "✓  " + locales.StudioAutoRelease(cx)
+									}
+									return "＋  " + locales.StudioAutoRelease(cx)
+								}, func() { autoRelease.Set(!autoRelease.Get()) }),
+								motion.Input{TestID: "studio-auto-rounds", Value: autoRounds.Get, OnChange: autoRounds.Set, LabelFunc: func() string { return locales.StudioAutoRounds(cx) }, PlaceholderFunc: func() string { return locales.StudioAutoRoundsHint(cx) }},
+								motion.Input{TestID: "studio-repairs", Value: repairs.Get, OnChange: repairs.Set, LabelFunc: func() string { return locales.StudioRepairs(cx) }, PlaceholderFunc: func() string { return locales.StudioRepairsHint(cx) }},
+							}}
+						}},
 						motion.Action{TestID: "studio-cycle-confirm", Icon: lucide.CheckCheck, Busy: game.Busy.Get, TextFunc: func() string { return locales.StudioCycleStart(cx) }, Disabled: func() bool {
-							return cannotQueue() || missingCheck() || missingMandate() || managed.Get() && len([]rune(strings.TrimSpace(objective.Get()))) > 500 || !protocol.ValidStudioBudget(budget(cycleBudget.Get()))
+							return cannotQueue() || missingCheck() || missingMandate() || invalidCycle() || managed.Get() && len([]rune(strings.TrimSpace(objective.Get()))) > 500 || !protocol.ValidStudioBudget(budget(cycleBudget.Get()))
 						}, OnPress: func() { dispatch(false, true, true) }},
 					}}
 				}},

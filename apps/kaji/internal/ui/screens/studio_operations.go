@@ -31,6 +31,8 @@ func agendaLabel(cx *core.Scope, kind string) string {
 		return locales.StudioDeskDecision(cx)
 	case "feedback":
 		return locales.StudioFeedback(cx)
+	case "staffing":
+		return locales.StudioDeskStaffing(cx)
 	case "accepted", "release":
 		return locales.StudioDeskLibrary(cx)
 	default:
