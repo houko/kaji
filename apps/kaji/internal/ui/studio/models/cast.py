@@ -847,13 +847,30 @@ def tailor(name):
         return piece
 
     for side, tag in ((-1, "L"), (1, "R")):
+        # A braided service patch follows the upper arm, independent of the wrist and alternate jackets.
+        arm = trim("arm" + tag)
+        for level, radius, color in ((-.092, .063, gold), (-.105, .062, jewel)):
+            arm.rings(color, [(side * .021, level + dy, 0, radius, radius + .007) for dy in (-.003, .003)], 40)
+        arm.gem(gold, side * .076, -.044, .009, .009, .041, .032, 12)
+        arm.gem(ink, side * .081, -.044, .009, .009, .035, .026, 12)
+        arm.gem(jewel, side * .088, -.044, .009, .006, .023, .015, 8)
         cuff = trim("cuff" + tag)
         y, z, w, d = (-.064, .016, .063, .066) if rolled else (-.192, .044, .045, .051)
         cuff.rings("c6a373", [(0, y + dy, z - dy * .20, w, d) for dy in (-.003, .003)], 32)
         for j in range(2):
             cuff.gem(gold, side * w, y + .013 + j * .017, z - j * .005, .005, .006, .006, 10)
+        if side == -1:
+            # A cabochon watch with four applied indices, viewed from the outside of the wrist.
+            for radius, offset, color in ((.028, .002, gold), (.023, .006, ink), (.007, .011, jewel)):
+                cuff.gem(color, side * (w + offset), y, z, .007, radius, radius, 16)
+            for i in range(4):
+                a = i * math.pi / 2
+                cuff.gem(gleam, side * (w + .010), y + .018 * math.cos(a), z + .018 * math.sin(a), .002, .002, .002)
         foot = trim("shoe" + tag)
         foot.rings("92867b", [(0, h, .056, .0635, .1365) for h in (-.074, -.071)], 40)
+        for i in range(32):
+            a = i * math.tau / 32
+            foot.seam("d1b18a", [(.062 * math.sin(t), -.058, .057 + .134 * math.cos(t)) for t in (a, a + .115)], .0011)
         for j in range(3):
             foot.gem("c6a373", side * .031, -.012 + j * .007, .138 - j * .016, .004, .004, .004, 8)
 
@@ -929,6 +946,12 @@ for companion in (False, True):
     for s in (-1, 1):
         ring(core, gold, 0, s * .148, 0, .052, .007, n=32)
         core.gem("b4f7ff", 0, s * .173, 0, .035, .042, .035, 8)
+    # Suspend the crown above the cage on three little gold stays.
+    for i in range(3):
+        a = math.tau * i / 3
+        u, v = math.sin(a), math.cos(a)
+        core.seam(gold, [(.037*u, .15, .037*v), (.069*u, .196, .069*v), (.129*u, .238, .129*v)], .004)
+        core.gem(gleam, .129*u, .238, .129*v, .016, .019, .016)
     ring(core, gold, 0, 0.238, 0, 0.129, 0.008, n=64)
     core.gem(gleam, 0, 0.247, 0, 0.017, 0.042, 0.017)
     core.gem(gold, 0, -0.235, 0, 0.019, 0.06, 0.019)
@@ -950,6 +973,9 @@ for companion in (False, True):
                 )
                 wing.braid(gold, [(s * .106, y * .21, .012, .004), (s * .192, y * .57, .004, .005), (s * tip * .79, y, -.018, .001)], 6)
             wing.gem(gold, s * 0.115, 0.02, 0.017, 0.021, 0.056, 0.021)
+            ring(wing, gold, s * .151, .024, .027, .039, .005, plane=True, n=24)
+            wing.gem(azure, s * .151, .024, .029, .029, .029, .013)
+            wing.gem(gleam, s * .146, .034, .04, .009, .009, .004)
     else:
         for radius, color in [(0.25, gleam), (0.303, gold)]:
             ring(core, color, 0, 0, 0, radius, 0.009, plane=True, n=48)
@@ -966,6 +992,9 @@ for companion in (False, True):
                 ],
             )
             core.gem("189999", .26 * x, .26 * y, .032, .015, .015, .012)
+        for i in range(12):
+            a = (i + .5) * math.tau / 12
+            core.gem(gleam, .304 * math.cos(a), .304 * math.sin(a), 0, .013, .013, .013)
         ring(core, gold, 0, 0, 0, 0.208, 0.01, n=64)
     save("spirit" if companion else "star")
 
@@ -1102,6 +1131,13 @@ for s in (-1, 1):
             8,
         )
         p.gem(gold, x, 0.935, -6.7, 0.071, 0.126, 0.071)
+        # Keep the openwork between the balusters below the upper rail.
+        if j < 6:
+            u = x + s * .5
+            p.seam(gold, [(x, .49, -6.7), (u, .2, -6.7), (x+s, .49, -6.7), (u, .77, -6.7), (x, .49, -6.7)], .021)
+            ring(p, gold, u, .49, -6.7, .235, .017, plane=True, n=24)
+            p.seam(gold, [(u, .22, -6.7), (u, .755, -6.7)], .012)
+            p.gem(azure, u, .49, -6.7, .077, .132, .066)
 for y, w, c in [
     (0.77, 0.032, gold),
     (0.85, 0.061, ivory),
@@ -1197,6 +1233,17 @@ for s in (-1, 1):
                 (tip, y, z, 0.009),
             ],
         )
+        # Model individual foreground blooms on the twigs silhouetted against the flat canopy.
+        for k in range(5):
+            t = (k - 2) * .3
+            bx, by, bz = tip + t, y - .33 + .16 * math.sin(k * 4 + a), z + .35 - .15 * t * t
+            p.seam(bark, [(tip - .24*s, y - .36, z), (bx, by, bz)], .008)
+            r = .058 + .015 * math.cos(a + k)
+            for l in range(5):
+                angle = l * math.tau / 5 + a
+                u, v = r * math.cos(angle), r * math.sin(angle)
+                p.braid("ffdae2" if l % 2 else "ffb5cd", [(bx, by, bz, .006), (bx+u, by+v, bz+.016, r*.77, .016), (bx+1.55*u, by+1.55*v, bz+.036, .009)], 6)
+            p.gem("f7b653", bx, by, bz+.026, .021, .021, .015)
         bloom(tip, y, z, 0.39 * math.sin(a), 1.31 + 0.16 * math.cos(a), s < 0)
         bloom(tip + 0.16 * s, y + 0.08, z - 0.24, a + 1.4, 1.09, s > 0)
         for k in range(3):

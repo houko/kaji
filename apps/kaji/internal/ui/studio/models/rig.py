@@ -380,6 +380,9 @@ def materials(ob, texture):
     for mat in ob.data.materials:
         tree = mat.node_tree
         shader = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
+        # Solid enamel and jewelry have their own finish and no painted lighting to strip.
+        if not shader.inputs["Base Color"].is_linked:
+            continue
         for name in ("Metallic", "Roughness", "Normal"):
             for link in list(shader.inputs[name].links):
                 tree.links.remove(link)

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/nsgo-dev/game/pkg/math3d"
+	"github.com/nsgo-dev/game/pkg/render3d"
 	"github.com/nsgo-dev/game/pkg/scenemodel"
 )
 
@@ -32,24 +33,51 @@ func surfaceMap(kind string) *scenemodel.Texture {
 				img.SetRGBA(x, y, color.RGBA{R: uint8(value + 4), G: uint8(value + 12), B: uint8(value - 6), A: 255})
 				continue
 			case "woven":
-				value = 209 + rng.Intn(39)
-				if (x/64+y/64)%2 == 0 {
-					value += 5 * (y % 3)
-				} else {
-					value += 5 * (x % 3)
+				// Twill reverses at each rib. The broad lozenge remains visible when the yarns mip away.
+				warp := x
+				if x/16%2 != 0 {
+					warp = -x
 				}
-				if x%64 == 0 || y%64 == 0 {
-					value -= 16
+				value = 218 + rng.Intn(17)
+				if (y+warp)&3 < 2 {
+					value += 15
+				}
+				diamond := absf(float32(x%128)-64) + absf(float32(y%128)-64)
+				if diamond < 44 || diamond > 84 {
+					value -= 9
+				}
+				if absf(diamond-64) < 2 {
+					value -= 15
+				}
+			case "parquet":
+				// Bookmatched oak. Cut the grain with each slat so it changes direction at the mitres.
+				lane, u := x/128, x%128
+				if lane%2 == 1 {
+					u = 127 - u
+				}
+				v := (y + 512 - u) % 512
+				board := float64(lane*16 + v/32)
+				grain := float64(v%32)*.97 + 3*math.Sin(float64(u)*.049+board) + 1.7*math.Sin(float64(u)*.13+board)
+				value = 218 + int(12*math.Sin(board*7.7)+5*math.Sin(grain)+3*math.Sin(grain*2.5)) + rng.Intn(9)
+				if v%32 == 0 || u == 0 {
+					value -= 45
+				} else if v%32 == 1 || u == 127 {
+					value += 18
 				}
 			case "oak":
 				grain := float64(y)*.64 + 2*math.Sin(float64(x)*math.Pi/128) + math.Sin(float64(x+y)*math.Pi/32)
 				value = 225 + int(12*math.Sin(grain)+6*math.Sin(3*grain)) + rng.Intn(12)
 			case "stone":
-				value = 240 + rng.Intn(11) + int(4*math.Sin(float64(y)*.11+math.Sin(float64(x)*.1)))
-				if x%64 == 0 || y%64 == 0 {
-					value = 210
+				// Honed stone slabs with fine mineral veins and a chamfer on the grout line.
+				u, v := float64(x)*math.Pi/256, float64(y)*math.Pi/256
+				seam := math.Sin(2*u + 3*v + .45*math.Sin(7*u-v) + .14*math.Sin(24*v+3*u))
+				value = 236 + rng.Intn(12) + int(5*math.Cos(u-2*v)+3*math.Sin(4*v))
+				if math.Abs(seam) < .038 {
+					value -= 12
 				}
-				if x%64 == 1 || y%64 == 1 {
+				if x%256 < 2 || y%256 < 2 {
+					value = 197
+				} else if x%256 == 2 || y%256 == 2 {
 					value = 255
 				}
 			}
@@ -57,7 +85,12 @@ func surfaceMap(kind string) *scenemodel.Texture {
 			img.SetRGBA(x, y, color.RGBA{R: c, G: c, B: c, A: 255})
 		}
 	}
-	return &scenemodel.Texture{Image: img, Mipmaps: true}
+	tex := &scenemodel.Texture{Name: "finish-" + kind, Image: img, Mipmaps: true}
+	switch kind {
+	case "parquet", "stone", "woven":
+		tex.Sampler = render3d.SamplerLinearRepeat()
+	}
+	return tex
 }
 
 func finishSurfaces(scene *scenemodel.Built) func(string) *scenemodel.Texture {
@@ -95,7 +128,7 @@ func finishSurfaces(scene *scenemodel.Built) func(string) *scenemodel.Texture {
 				return
 			}
 			kind = "satin"
-			splitPanel(scene, p)
+			splitSurface(scene, p)
 			m.BaseColor = linearTint(0xffffff)
 			m.Metallic = .23
 			m.Roughness = .57
@@ -143,7 +176,7 @@ func finishSurfaces(scene *scenemodel.Built) func(string) *scenemodel.Texture {
 				content = "gallery"
 			}
 			// Monitors share glTF geometry across rooms but each program owns its material and UVs.
-			splitPanel(scene, p)
+			splitSurface(scene, p)
 			kind = "display-" + content
 			display(content)
 
@@ -164,6 +197,9 @@ func finishSurfaces(scene *scenemodel.Built) func(string) *scenemodel.Texture {
 			return
 		case room != "floor" && scale.X > 3 && scale.Z > 3 && scale.Y < .025:
 			kind = "woven"
+		case room == "floor" && name == "vellum" && scale.X > 3 && scale.Z > 3 && scale.Y < .025:
+			kind = "parquet"
+			m.Clearcoat, m.ClearcoatRoughness = .18, .31
 		case room == "floor" && (name == "stone" || name == "tile") && scale.X > 2 && scale.Z > 2:
 			kind = "stone"
 			m.Clearcoat, m.ClearcoatRoughness = .22, .39
@@ -188,6 +224,16 @@ func finishSurfaces(scene *scenemodel.Built) func(string) *scenemodel.Texture {
 				p.Mesh.UVs[k] = math3d.Vec2{X: u + .5, Y: t + .5}
 			}
 		}
+		// Each floor plane has unit UVs regardless of room dimensions. Specify repeat counts in metres, independently from the display atlas transforms.
+		switch kind {
+		case "stone", "parquet", "woven":
+			splitSurface(scene, p)
+			span := float32(2.4)
+			if kind == "woven" {
+				span = 1.6
+			}
+			m.UVTransform.Scale = [2]float32{scale.X / span, scale.Z / span}
+		}
 		if maps[kind] == nil {
 			maps[kind] = surfaceMap(kind)
 		}
@@ -199,8 +245,8 @@ func finishSurfaces(scene *scenemodel.Built) func(string) *scenemodel.Texture {
 	return display
 }
 
-// A copied glTF part retains its private instancing keys. Give rigid displays independent UVs and bindings.
-func splitPanel(scene *scenemodel.Built, p *scenemodel.Part) {
+// A copied glTF part retains its private instancing keys. Give displays, lift panels and floor finishes independent UVs and bindings.
+func splitSurface(scene *scenemodel.Built, p *scenemodel.Part) {
 	*p = scenemodel.Part{Mesh: p.Mesh, Material: p.Material, MeshID: uint32(scene.Meshes), MaterialID: uint32(scene.Materials), VertexColors: p.VertexColors}
 	scene.Materials++
 	scene.Meshes++

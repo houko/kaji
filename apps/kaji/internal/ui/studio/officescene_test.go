@@ -281,8 +281,8 @@ func TestOfficeSceneLights(t *testing.T) {
 	}
 }
 
-// chibi.py targets 20,000 triangles with the face protected during collapse.
-const staffTriangles = 24_000
+// Staff keep a 40k sculpt plus the rigid head ornaments.
+const staffTriangles = 45_000
 
 func TestOfficeSceneStaff(t *testing.T) {
 	doc, scene := officeSceneFixture(t)
@@ -337,8 +337,8 @@ func TestOfficeSceneStaff(t *testing.T) {
 			if want := "models/" + m + "_staff.glb"; models[id] != want {
 				t.Errorf("%s draws %s, want %s", id, models[id], want)
 			}
-			if triangles[id] < 18_000 || triangles[id] > staffTriangles {
-				t.Errorf("%s draws %d triangles, want 18000..%d", id, triangles[id], staffTriangles)
+			if triangles[id] < 40_000 || triangles[id] > staffTriangles {
+				t.Errorf("%s draws %d triangles, want 40000..%d", id, triangles[id], staffTriangles)
 			}
 			if scene.Objects[id].FindByName("head") == nil {
 				t.Errorf("%s: missing head joint", id)
@@ -386,13 +386,24 @@ func TestSkinnedInstances(t *testing.T) {
 			t.Fatalf("%s is not skinned", id)
 		}
 		// Check the source mesh before the runtime Loop pass. A dense mesh cannot recover a blurred face or clipped highlights from the showcase emission map.
-		minEdge := 3072
+		minEdge := 4096
 		if strings.HasPrefix(id, "staff_") {
-			minEdge = 1536
+			minEdge = 2048
 		}
-		faces, triangles := 0, 0
+		faces, triangles, ornaments := 0, 0, 0
 		for _, p := range d.Parts {
 			triangles += len(p.Mesh.Indices) / 3
+			if p.Material.BaseColorTexture == nil {
+				ornaments++
+				if p.Skin == nil || len(p.Skin.Joints) != len(p.Mesh.Positions) {
+					t.Fatalf("%s has an unbound ornament", id)
+				}
+				for k, joints := range p.Skin.Joints {
+					if p.Skin.Weights[k].X != 1 || d.Skin.Joints[joints[0]].Name != "head" {
+						t.Fatalf("%s ornament vertex %d slips during head turns", id, k)
+					}
+				}
+			}
 			if !p.Material.Unlit {
 				continue
 			}
@@ -405,7 +416,10 @@ func TestSkinnedInstances(t *testing.T) {
 				t.Errorf("%s doubles the painted face with emission", id)
 			}
 		}
-		if faces != 1 || minEdge == 3072 && triangles < 45_000 {
+		if ornaments != 4 {
+			t.Errorf("%s needs filigree, enamel, crystal and pearl, got %d materials", id, ornaments)
+		}
+		if faces != 1 || minEdge == 4096 && triangles < 115_000 {
 			t.Errorf("%s has %d painted faces and %d source triangles", id, faces, triangles)
 		}
 		root := scene.Objects[id]
@@ -439,8 +453,8 @@ func TestSkinnedInstances(t *testing.T) {
 
 // Embedded model budgets, in bytes. The office rooms hold only their own geometry; the generated props they share are embedded once, as models/prop_*.glb.
 const (
-	modelsBudget      = 82_000_000 // every embedded models/*.glb
-	officeRoomsBudget = 5_000_000  // models/office_*.glb
+	modelsBudget      = 134_000_000 // every embedded models/*.glb
+	officeRoomsBudget = 5_000_000   // models/office_*.glb
 )
 
 func TestModelBudgets(t *testing.T) {

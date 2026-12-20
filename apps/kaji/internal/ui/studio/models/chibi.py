@@ -1,10 +1,14 @@
 """Build the Studio cast with Blender 5.2: blender -b --python-exit-code 1 -P chibi.py -- <Showcase/GLB> <output-directory> [role]."""
 
+import math
 import sys
 from pathlib import Path
 
+import bmesh
 import bpy
 import numpy as np
+from mathutils import Matrix
+from mathutils.bvhtree import BVHTree
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -90,6 +94,82 @@ def skin(ob, role, cfg):
     rig.split(ob, lining, face)
 
 
+# Coordinates on the 1.9 m sculpt, before the support offset. Pick the surface again after each collapse so the pin sits flush on both meshes.
+HAIRPINS = {
+    "ceo": (.32, 1.59, "star", "35467d", "b5eaff"),
+    "mira": (.318, 1.44, "fan", "215ba7", "7cdafa"),
+    "scout": (.224, 1.65, "flower", "d85023", "ffcc5c"),
+    "luna": (.32, 1.48, "star", "7968bb", "e7cfff"),
+    "pilot": (.29, 1.30, "fan", "882642", "ef5673"),
+    "maker": (-.32, 1.53, "star", "512691", "77e4ff"),
+    "ken": (-.26, 1.55, "flower", "c44342", "ff9c76"),
+}
+
+
+def hairpin(ob, role, cfg):
+    u, v, shape, enamel, stone = HAIRPINS[role]
+    dx = LANDMARKS[role][0]
+    scale = (cfg.TOP - cfg.SOLE) / 1.9
+    mesh = bmesh.new()
+    mesh.from_mesh(ob.data)
+    hit = BVHTree.FromBMesh(mesh).ray_cast(rig.g2b(((u - dx) * scale, v * scale + cfg.SOLE, 1)), (0, 1, 0))[0]
+    if hit is None:
+        raise ValueError(f"{role}: pin misses the hair")
+    # Follow the curve of the temple. Use the outer edge of the pin for the drop so the chain stays clear of the fringe.
+    side = math.copysign(1, u)
+    turn = side * .48
+    head = ob.vertex_groups["head"].index
+    weights = mesh.verts.layers.deform.active
+    for name, color in (("filigree", "f6bd60"), ("enamel", enamel), ("crystal", stone), ("pearl", "fff6dd")):
+        mat = bpy.data.materials.new(name)
+        mat.use_nodes = True
+        shader = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+        shader.inputs["Base Color"].default_value = (*[(c / 255) ** 2.2 for c in bytes.fromhex(color)], 1)
+        shader.inputs["Metallic"].default_value = .48 if name == "filigree" else .04
+        shader.inputs["Roughness"].default_value = .24 if name == "crystal" else .36
+        ob.data.materials.append(mat)
+    first = len(ob.data.materials) - 4
+
+    frame = Matrix.Translation(hit) @ Matrix.Rotation(turn, 4, "Z")
+
+    def jewel(slot, a, b, depth, w, h, r, angle=0):
+        transform = frame @ Matrix.Translation(rig.g2b((a, b, depth))) @ Matrix.Rotation(angle, 4, "Y") @ Matrix.Diagonal((w, r, h, 1))
+        verts = bmesh.ops.create_icosphere(mesh, subdivisions=2, radius=1, matrix=transform)["verts"]
+        for vert in verts:
+            vert[weights][head] = 1
+            for face in vert.link_faces:
+                face.material_index = first + slot
+                face.smooth = slot != 2
+
+    # Recessed bezel, overlapping enamel leaves and an inset brilliant.
+    jewel(0, 0, 0, .004, .065, .065, .031)
+    if shape == "fan":
+        for direction in (-1, 1):
+            for k in range(3):
+                a = direction * (.71 + k * .49)
+                length = .075 - .014 * k
+                for slot, inset in ((0, 0), (1, .006)):
+                    jewel(slot, length * math.sin(a), length * math.cos(a), .024 + inset, .029 - inset, length - inset, .012, a)
+    else:
+        count = 8 if shape == "star" else 6
+        for k in range(count):
+            a = math.tau * k / count
+            length = (.068 if k % 2 == 0 else .047) if shape == "star" else .049
+            width = .019 if shape == "star" else .034
+            for slot, inset in ((0, 0), (1, .005)):
+                jewel(slot, length * math.sin(a), length * math.cos(a), .022 + inset, width - inset, length - inset, .013, a)
+    jewel(0, 0, 0, .041, .042, .042, .018)
+    jewel(2, 0, 0, .054, .031, .032, .022)
+    jewel(3, -.009, .012, .073, .007, .007, .004)
+    for length, offset in ((5, .065), (8, .024)):
+        for k in range(length):
+            jewel(3 if k % 2 else 0, side * offset, -.044 - .016 * k, .037 + .004 * k, .007, .010, .007)
+        jewel(2, side * offset, -.056 - .016 * length, .037 + .004 * length, .016, .031, .016)
+    mesh.to_mesh(ob.data)
+    mesh.free()
+    ob.data.update()
+
+
 def build(role, source, out):
     filename, size, digest = SOURCES[role]
     path = str(source / filename)
@@ -99,7 +179,7 @@ def build(role, source, out):
     ob.animation_data_clear()
     ob.shape_key_clear()
     # Keep the sculpt's own UV islands and thin curls. Voxel remeshing fuses the ribbons to the hair and rebaking projects their colour onto the cheeks.
-    rig.decimate(ob, 48000)
+    bpy.ops.object.shade_smooth()
     # Showcase lights the albedo twice through an emissive copy. Use the painted map alone under the scene lights.
     mat = ob.data.materials[0]
     mat.name = "costume"
@@ -112,13 +192,17 @@ def build(role, source, out):
     skin(ob, role, cfg)
     for staff in ([False] if role == "ceo" else [False, True]):
         if staff:
-            rig.reduce(ob, 20000)
+            rig.reduce(ob, 40000)
             ob.data.validate()
-            if len(ob.data.polygons) > 24000:
+            if len(ob.data.polygons) > 44000:
                 raise ValueError(f"{role} exceeds the staff triangle budget")
         dst = str(out / (role + ("_staff" if staff else "") + ".glb"))
-        rig.export(ob, dst, 1536 if staff else 3072)
+        original = ob.data
+        ob.data = original.copy()
+        hairpin(ob, role, cfg)
+        rig.export(ob, dst, 2048 if staff else 4096)
         rig.normalize_joints(dst, cfg)
+        ob.data = original
 
 
 if __name__ == "__main__":

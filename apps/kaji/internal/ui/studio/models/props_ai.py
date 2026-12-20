@@ -1,6 +1,6 @@
 """Turn the generated office furniture into the studio's hero props: Blender 5.2 -b -P props_ai.py -- <assets dir> [piece ...].
 
-Each source is one textured mesh from the image-to-3D generator, about 21,000 triangles with three 4096 px maps (base colour, metallic-roughness, normal). This script keeps the original silhouette and UVs, exports the base colour as a 2048 px JPEG, sets metallic 0 and the piece's roughness, turns it to face local +Z, scales it to its footprint and moves its origin to the convention build.py places it by, then writes props/ai/<output>.glb next to this file. build.py places those files instead of the kiln CAD props (props/*.cad.yaml) for these pieces and bakes them into the office models; it never runs this file. With no piece names every piece is built.
+Each source is one textured mesh from the image-to-3D generator, about 21,000 triangles with three 4096 px maps (base colour, metallic-roughness, normal). This script keeps the original silhouette and UVs, preserves the painted base colour, surface normals and packed metallic-roughness maps, turns it to face local +Z, scales it to its footprint and moves its origin to the convention build.py places it by, then writes props/ai/<output>.glb next to this file. build.py places those files instead of the kiln CAD props (props/*.cad.yaml) for these pieces and bakes them into the office models; it never runs this file. With no piece names every piece is built.
 
 Footprints and origins come from the furniture manifest the sources were generated from (screenshots/kaji/studio-anime-cast/assets/props/props.json): metres, y up, local +Z the front, w along X, d along Z, h along Y. The origin is the floor under the bounding box centre unless ORIGIN says otherwise: "front" puts the front face on z 0 (the bookcase), "wall" puts the back on z 0 and centres the height on y 0 (the wall board), "wallfloor" puts the back on z 0 with the floor at y 0 (the lift door), and "foot" centres x and z on the monitor's foot instead of the panel.
 
@@ -100,23 +100,20 @@ def import_mesh(path, name, turn):
 
 
 def material(ob, rec):
-    """Keep only the base colour map at the piece's texture size: the studio lights the office with its own sun and fill, a metallic factor of 1 without its map turns painted wood into a mirror, and the normal map only makes the engine build tangents."""
+    """Keep the original tangent-space relief. Blend painted roughness with the finish of the piece to soften the highlights on fabric."""
     mat = ob.data.materials[0]
     mat.name = ob.name
-    tree = mat.node_tree
-    shader = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
-    for name in ("Metallic", "Roughness", "Normal"):
-        for link in list(shader.inputs[name].links):
-            tree.links.remove(link)
-    shader.inputs["Metallic"].default_value = 0.0
-    shader.inputs["Roughness"].default_value = rec["roughness"]
-    for n in [n for n in tree.nodes if n.type == "NORMAL_MAP"]:
-        tree.nodes.remove(n)
+    shader = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
     img = shader.inputs["Base Color"].links[0].from_node.image
-    for n in [n for n in tree.nodes if n.type == "TEX_IMAGE" and n.image != img]:
-        tree.nodes.remove(n)
     img.name = ob.name
-    img.scale(2048, 2048)
+    img.scale(3072, 3072)
+    for n in mat.node_tree.nodes:
+        if n.type == "TEX_IMAGE" and n.image != img:
+            n.image.scale(2048, 2048)
+    roughness = shader.inputs["Roughness"].links[0].from_node.inputs[0].links[0].from_node.image
+    px = pixels(roughness)
+    px[:, :, 1] = .65 * px[:, :, 1] + .35 * rec["roughness"]
+    roughness.pixels.foreach_set(px.ravel())
     mat.use_backface_culling = not rec.get("double")
     return img
 
@@ -271,7 +268,8 @@ def place(src, out, w, d, h, opts):
     if "tint" in opts:
         mat = me.materials[0].copy()
         mat.name = out
-        tex = next(n for n in mat.node_tree.nodes if n.type == "TEX_IMAGE")
+        shader = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+        tex = shader.inputs["Base Color"].links[0].from_node
         tex.image = tinted(tex.image, opts["tint"], out)
         me.materials[0] = mat
     parts = [ob]
@@ -383,8 +381,14 @@ def tidy(path, rec):
     for m in doc.get("materials", []):
         if m.get("name") in ("screen", "lamp"):
             m.pop("doubleSided", None)
-        elif rec.get("double"):
+            continue
+        if rec.get("double"):
             m["doubleSided"] = True
+        surface = m["pbrMetallicRoughness"]
+        if "metallicRoughnessTexture" not in surface or "normalTexture" not in m:
+            raise ValueError(f"{path}: missing surface maps")
+        surface["metallicFactor"] = .72
+        m["normalTexture"]["scale"] = .65
     write_glb(path, doc, blob)
     tris = sum(doc["accessors"][p["indices"]]["count"] // 3 for mesh in doc["meshes"] for p in mesh["primitives"])
     print(f"props_ai.py: wrote {os.path.relpath(path, HERE)} {os.path.getsize(path)} bytes, {tris} triangles")

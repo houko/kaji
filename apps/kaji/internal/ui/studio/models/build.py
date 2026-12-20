@@ -2185,6 +2185,24 @@ def _lift_bank(panel, left, right):
         part(mat, mid, 1.1, _SLAB_Z - depth, size, .01, size, "cylinder", rx=math.pi / 2)
 
 
+def compass(x, z):
+    # The divisions line up with the brass strips in both corridors.
+    for i, (color, diameter) in enumerate((("brass", .97), ("pine", .92), ("gold", .735), ("pine", .704))):
+        part(color, x, .009 + .002 * i, z, diameter, .004, diameter, "cylinder")
+    for i in range(32):
+        a = i * math.tau / 32
+        u, v = math.sin(a), math.cos(a)
+        major = i % 4 == 0
+        part("gold" if major else "champagne", x + .41 * u, .015, z + .41 * v,
+             .028 if major else .012, .003, .068 if major else .035, ry=a)
+        if major:
+            r = .259 if i % 8 == 0 else .218
+            part("gold", x + r * u, .018, z + r * v, .065, .003, .065, ry=a + math.pi / 4)
+            part("champagne", x + r * u / 2, .018, z + r * v / 2, .019, .003, r, ry=a)
+    for color, y, diameter in (("brass", .020, .25), ("jade", .023, .186), ("gold", .026, .08)):
+        part(color, x, y, z, diameter, .003, diameter, ry=math.pi / 4)
+
+
 def _office_floor():
     # The shell follows the layout: the slab reaches 0.3 m past the walkable bounds, and the walls, columns and window band stand on its edge.
     bx1, bz1 = LAYOUT["bounds"]["max"]
@@ -2207,18 +2225,14 @@ def _office_floor():
     for s in (-1, 1):
         box("stone", -sx, 0, s * zs[-1] - inset, sx, 0.008, s * zs[-1] + inset)
         box("stone", s * xs[-1] - inset, 0, -(zs[-1] - inset), s * xs[-1] + inset, 0.008, zs[-1] - inset)
-    # Oak floor in the corridor ring around the core, brass centre lines along it, gold diamonds at its corners.
+    # Oak floor in the corridor ring around the core, brass centre lines along it, inlaid compass roses at its corners.
     box("vellum", -ring_x, 0, -ring_z, ring_x, 0.004, ring_z)
     for x in (xs[1], xs[2]):
         box("brass", x - 0.025, 0, zs[1], x + 0.025, 0.007, zs[2])
     for z in (zs[1], zs[2]):
         box("brass", -row_x, 0, z - 0.025, row_x, 0.007, z + 0.025)
         for x in (xs[1], xs[2]):
-            part("gold", x, 0.006, z, 0.36, 0.01, 0.36, ry=math.pi / 4)
-            part("pine", x, .012, z, .275, .003, .275, ry=math.pi / 4)
-            for i in range(4):
-                part("champagne", x, .014, z, .031, .002, .31 if i % 2 == 0 else .20, ry=i * math.pi / 4)
-            part("jade", x, .016, z, .075, .003, .075, "cylinder")
+            compass(x, z)
     # Corner columns.
     h = _CEILING_Y
     for cx in (-1, 1):
@@ -2367,6 +2381,9 @@ rng = random.Random(38)
 for s in (-1, 1):
     oval("rose" if s == 1 else "pink", .006, .002, s * .011, .075, .012, .032, rx=-s * .24, ry=-s * .18, rz=.13)
 oval("blush2", -.016, 0, 0, .056, .016, .022)
+for s in (-1, 1):
+    for i in range(3):
+        oval("blush2", -.014 + i * .011, .008 + i * .001, s * .01, .026, .002, .0018, ry=-s * .59, rz=.12)
 export("petal")
 
 
@@ -2745,8 +2762,13 @@ def pillar(x, z, c="snow", height=4.6):
     for i in range(8):
         angle = math.tau * i / 8
         part("brass", x + .18 * math.sin(angle), height / 2, z + .18 * math.cos(angle), .026, height - .54, .022, ry=angle)
-    for side in (-1, 1):
-        part("gold", x + side * .21, height - .39, z, .08, .226, .08, rz=-side * .32)
+        # Splayed leaves under the entablature and matching enamel studs at the base.
+        u, v = math.sin(angle), math.cos(angle)
+        oval("gold", x + .211 * u, height - .415, z + .211 * v, .103, .298, .052, rx=.31, ry=angle)
+        oval("jade", x + .255 * u, .19, z + .255 * v, .074, .097, .047, ry=angle)
+    for y, diameter in ((.048, .565), (height - .057, .59), (height - .137, .536)):
+        part("brass", x, y, z, diameter, .062, diameter, "cylinder")
+        part("gold", x, y + .035, z, diameter + .014, .014, diameter + .014, "cylinder")
     finial(x, height - 0.48, z + 0.21, 0.197)
 
 
@@ -2778,6 +2800,12 @@ def banner(x, z, color):
     part(color, x, 2.59, z + 0.15, 0.923, 0.923, 0.04, rz=0.785)
     for side in [-1, 1]:
         part("gold", x + side * 0.58, 3.76, z + 0.18, 0.034, 2.3, 0.024)
+        part("gold", x + side * .326, 2.291, z + .18, .911, .039, .024, rz=side * math.pi / 4)
+        for j in range(5):
+            part("snow", x + side * .505, 3.04 + j * .34, z + .18, .051, .051, .018, rz=math.pi / 4)
+    for s in (-1, 1):
+        for i in range(3):
+            part("gold", x, 3.71 + s * (.59 + .129 * i), z + .184, .142 - .032 * i, .142 - .032 * i, .017, rz=math.pi / 4)
     part("gold", x, 3.71, z + 0.21, 0.68, 0.68, 0.04, rz=0.785)
     part(color, x, 3.71, z + 0.25, 0.43, 0.43, 0.036, rz=0.785)
     part("snow", x, 3.71, z + 0.29, 0.24, 0.24, 0.034, rz=0.785)
@@ -2997,7 +3025,16 @@ for sign in (-1, 1):
         part("brass", x, h, 0, 0.58, 0.09, 0.63)
         finial(x, h + 0.166, 0, 0.24)
         for k in range(6):
-            part("jade", x, h - 0.22 - k * 0.24, 0.29, 0.32, 0.084, 0.036)
+            y = h - .22 - k * .24
+            part("pine", x, y, .289, .394, .15, .028)
+            part("jade", x - .039, y, .309, .226, .061, .017)
+            oval("gold" if (i+k)%3 == 0 else "snow", x + .137, y, .314, .052, .052, .033)
+        for k in range(3):
+            part("brass", x, .24 + k * .103, .289, .32, .035, .032)
+for i in range(60):
+    a = i * math.tau / 60
+    part("gold" if i % 5 == 0 else "snow", 1.302 * math.sin(a), 2.48 + 1.302 * math.cos(a), .12,
+         .042 if i % 5 == 0 else .019, .163 if i % 5 == 0 else .076, .025, rz=-a)
 arc(0, 2.48, 0, 1.42, "teal", 0.14)
 arc(0, 2.48, 0.08, 1.17, "gold", 0.052)
 oval("pine", 0, 2.48, 0, 1.83, 1.83, 1.83)
@@ -3041,6 +3078,12 @@ for i in range(12):
     a = i * math.tau / 12 - math.pi
     part("brass", -7.6 * math.sin(a), 0.03, -7.6 * math.cos(a), 0.07, 0.012, 6.6, ry=a)
     part("gold", -12.1 * math.sin(a), 0.032, -12.1 * math.cos(a), 0.36, 0.014, 0.36, ry=a + math.pi / 4)
+    for r in (4.4, 11.9):
+        x, z = -r * math.sin(a), -r * math.cos(a)
+        for j, (c, w) in enumerate((("brass", .68), ("pine", .55), ("gold", .34), ("jade", .226))):
+            part(c, x, .041 + .005*j, z, w, .005, w, ry=a + math.pi/4)
+    for s in (-1, 1):
+        part("gold", -7.92*math.sin(a) + s*.117*math.cos(a), .032, -7.92*math.cos(a) - s*.117*math.sin(a), .023, .008, 6.37, ry=a)
 for i in range(8):
     a = i * math.pi / 4
     part("gold" if i % 2 == 0 else "brass", 0, 0.03 + i * 0.001, 0, 0.32, 0.012, 3.4 if i % 2 == 0 else 2.2, ry=a)
@@ -3051,7 +3094,13 @@ for i in range(36):
     part("snow", 17.25 * math.sin(a), 0.5, 17.25 * math.cos(a), 0.16, 1, 0.16, "cylinder")
 for i in range(36):
     a = (i + 0.5) * math.tau / 36
-    part("brass", 17.25 * math.sin(a), 1.02, 17.25 * math.cos(a), 3.04, 0.08, 0.12, ry=a)
+    rail = group(17.18 * math.sin(a), 0, 17.18 * math.cos(a), ry=a)
+    for y, h, c in ((1.02, .08, "brass"), (.927, .024, "gold"), (.172, .036, "brass")):
+        part(c, 0, y, 0, 3.04, h, .104, parent=rail)
+    for x in (-.75, 0, .75):
+        part("brass", x, .546, 0, .033, .758, .05, parent=rail)
+        part("gold", x, .546, 0, .2, .2, .075, rz=math.pi/4, parent=rail)
+        part("pine", x, .546, 0, .14, .14, .092, rz=math.pi/4, parent=rail)
 export("hall")
 
 # The radio has no 3D renderer. Bake original portraits and equipment from the same material library for both the phone and the desktop inventory.

@@ -35,14 +35,34 @@ func (b *fittings) room(r roomLayout) {
 	}
 }
 
+// The handle lies in the cup's local XY plane. Overlap the short chords to keep the arc continuous.
+func (b *fittings) coffee(x, rim, z float32, milk bool) {
+	b.cylinder(0x493127, x, rim, z, .068, .003)
+	for j := range 10 {
+		a := math.Pi * (float32(j) + .5) / 10
+		b.place(&b.cube, shell, x+.036+.027*sin(a), rim-.049+.027*cos(a), z, .010, .009, .012, 0, 0, -a)
+	}
+	if milk {
+		for i := range 4 {
+			for _, s := range []float32{-1, 1} {
+				t := float32(i)
+				b.place(&b.leaf, 0xf5dcac, x+s*(.009-.0015*t), rim+.002, z+.012-.008*t, .022-.003*t, .0015, .006, 0, s*.48, 0)
+			}
+		}
+		b.box(0xf5dcac, x, rim+.002, z, .002, .001, .044)
+	}
+}
+
 func (b *fittings) workshop(r roomLayout, accent int) {
 	// Bench accessories follow the same local axes as the chairs. Leave a gap for each animated wrist.
 	for i, s := range r.Seats[:r.furnished()] {
 		b.yaw = s.Yaw
 		b.origin = vec{X: s.Pos[0], Z: s.Pos[1] + cos(s.Yaw)*.65}
 		b.trim(graphite, .407, .725, -.24, .202, .009, .25)
-		b.trim(shell, .407, .745, -.263, .069, .039, .106)
-		b.box(graphite, .407, .765, -.244, .006, .003, .036)
+		b.place(&b.cushion, shell, .407, .745, -.263, .072, .043, .112, 0, 0, 0)
+		b.box(graphite, .407, .765, -.241, .003, .003, .042)
+		b.place(&b.disc, graphite, .407, .765, -.247, .019, .009, .019, 0, 0, math.Pi/2)
+		b.place(&b.disc, accent, .407, .765, -.247, .020, .003, .020, 0, 0, math.Pi/2)
 		for row := range 4 {
 			for key := range 13 {
 				if row == 0 && key >= 4 && key <= 8 {
@@ -52,18 +72,16 @@ func (b *fittings) workshop(r roomLayout, accent int) {
 				if key == 12 || row == 3 && key == 0 {
 					color = accent
 				}
-				b.box(color, float32(key-6)*.03, .744, float32(row)*.024-.336, .026, .007, .020)
+				x, z := float32(key-6)*.03, float32(row)*.024-.336
+				b.box(color, x, .744, z, .026, .007, .020)
+				b.box(0xbac7d2, x+.005, .748, z+.004, .007, .001, .003)
 			}
 		}
 		b.box(0x647389, 0, .744, -.336, .143, .007, .02)
 		b.trim(0x3a4755, -.48, .718, -.301, .148, .027, .052)
 		b.box(ice, -.48, .733, -.3, .102, .002, .006)
 		if r.ID != "support" {
-			b.cylinder(0x432d25, .45, .821, -.05, .069, .003)
-			for _, y := range []float32{.75, .797} {
-				b.box(shell, .50, y, -.05, .041, .009, .012)
-			}
-			b.box(shell, .52, .773, -.05, .01, .053, .012)
+			b.coffee(.45, .821, -.05, i%2 == 0)
 		}
 		// Different tools sit on the spare corner of each desk.
 		if r.ID == "design" || r.ID == "marketing" || r.ID == "product" {
@@ -161,19 +179,38 @@ func (b *fittings) meeting(r roomLayout) {
 	b.glass(r)
 	b.cylinder(graphite, 0, .736, -.60, .34, .035)
 	b.cylinder(0x647785, 0, .758, -.60, .28, .012)
-	b.cylinder(ice, 0, .766, -.60, .095, .007)
+	for i := range 36 {
+		a := float32(i) * math.Pi / 18
+		b.place(&b.cube, graphite, sin(a)*.104, .765, -.60+cos(a)*.104, .009, .002, .049, 0, a, 0)
+	}
+	b.cylinder(ice, 0, .766, -.60, .127, .007)
+	b.cylinder(graphite, 0, .771, -.60, .104, .006)
+	b.cylinder(ice, 0, .775, -.60, .032, .003)
 	for i := range 5 {
 		a := float32(i) * math.Pi * 2 / 5
 		b.origin = vec{X: sin(a) * .72, Y: .722, Z: -.6 + cos(a)*.72}
 		b.yaw = a
 		b.trim(graphite, 0, .012, 0, .37, .022, .245)
 		b.box(shell, 0, .025, 0, .344, .004, .217)
-		for j := range 4 {
-			b.box(0x929caa, -.04, .028, .03*float32(j)-.077, .178, .001, .004)
+		ink := [...]int{teal, 0xba5950, 0x567ab7, 0xd19747, 0x657ca2}[i]
+		b.box(ink, -.091, .028, -.078, .098, .001, .016)
+		b.box(ink, .176, .023, -.068+.029*float32(i), .038, .004, .032)
+		for j := range 7 {
+			b.box(brass, -.161, .029, .029*float32(j-3), .031, .006, .005)
+			b.cylinder(graphite, -.146, .028, .029*float32(j-3), .011, .002)
 		}
-		b.box(brass, .128, .034, 0, .013, .012, .176)
+		for j := range 5 {
+			h := .019 + .013*float32((j*3+i*2)%5)
+			b.box(ink, -.121+.031*float32(j), .028, .043-h/2, .021, .001, h)
+		}
+		for j := range 3 {
+			b.box(0x929caa, -.037, .028, .063+float32(j)*.013, .176, .001, .004)
+		}
+		b.box(0x3a4859, .128, .034, 0, .013, .012, .176)
+		b.box(brass, .128, .034, .044, .015, .014, .012)
+		b.box(brass, .128, .042, .059, .006, .004, .051)
 		b.cylinder(shell, .264, .055, -.06, .081, .11)
-		b.cylinder(0x493127, .264, .111, -.06, .067, .003)
+		b.coffee(.264, .111, -.06, i%2 != 0)
 	}
 	b.origin, b.yaw = vec{}, 0
 	for _, s := range []float32{-1, 1} {
