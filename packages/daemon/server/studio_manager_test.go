@@ -60,6 +60,9 @@ func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, 
 	case strings.HasPrefix(r.Prompt, "[Studio tasks]") && p.oversizedPlan && p.planAttempts.Add(1) == 1:
 		text = `[{"title":"` + strings.Repeat("航", 512) + `","department":"engineering"}]`
 	case strings.HasPrefix(r.Prompt, "[Studio tasks]"):
+		if p.reportsOnly && (!strings.Contains(r.Prompt, "Stage 3 daemon check passed on tree") || !strings.Contains(r.Prompt, "verified-design-assets")) {
+			return providers.TurnResult{}, fmt.Errorf("engineering missing verified design evidence")
+		}
 		if p.oversizedPlan && !strings.Contains(r.Prompt, "1–500 characters, got 512") {
 			return providers.TurnResult{}, fmt.Errorf("planner did not receive validation feedback")
 		}

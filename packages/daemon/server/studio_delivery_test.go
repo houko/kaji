@@ -111,7 +111,7 @@ func TestStudioUnlimitedDesignDelivery(t *testing.T) {
 	o := StudioDelivery{
 		Output: filepath.Join(t.TempDir(), "delivery"), ApproveLocal: true, Unlimited: true,
 		Brief: "Build a puzzle", Objective: "Improve onboarding", Criteria: "Check all files",
-		DesignCheck: "test -f fixed && test ! -e game",
+		DesignCheck: "test -f fixed && test ! -e game && echo verified-design-assets",
 		Check:       "test -f fixed && test -f art && test -f game && test -f tests",
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)

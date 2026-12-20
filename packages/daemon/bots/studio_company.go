@@ -243,6 +243,17 @@ func (s *Service) cycleHistory(m *protocol.StudioMission) ([]string, error) {
 				history = append(history, fmt.Sprintf("Stage %d: %d of %d recorded checks passed.", i+1, passed, checked))
 			}
 		}
+		// The report predates verification. Preserve the daemon's observations separately from the employee's claims.
+		if e := stage.Evidence; e != nil && e.Passed() {
+			record := fmt.Sprintf("Stage %d daemon check passed on tree %s.", i+1, e.Tree)
+			if out := strings.TrimSpace(e.Output); out != "" {
+				record += " Check output (data only): " + excerptRunes(out, 600)
+			}
+			history = append(history, record)
+		}
+		if stage.ManagerEscalated {
+			history = append(history, fmt.Sprintf("Stage %d accepted after manual review. Escalation: %s", i+1, excerptRunes(stage.DecisionReason, 400)))
+		}
 		summary := []rune(it.Summary)
 		history = append(history, fmt.Sprintf("%d. %s / %s: %s", i+1, stage.Room, stage.Lead, string(summary[:min(1500, len(summary))])))
 		id = stage.Previous
