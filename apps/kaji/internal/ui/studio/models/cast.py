@@ -4,6 +4,7 @@ import itertools
 import json
 import math
 import random
+import sys
 from pathlib import Path
 
 import bpy
@@ -40,6 +41,11 @@ def material(key):
     shader = m.node_tree.nodes.get("Principled BSDF")
     m.use_backface_culling = True
     shader.inputs["Roughness"].default_value = 0.82
+    if key in (gold, gleam, "925e41"):
+        shader.inputs["Metallic"].default_value = .48
+        shader.inputs["Roughness"].default_value = .29
+    elif key in ("189999", "227285", "b4f7ff"):
+        shader.inputs["Roughness"].default_value = .23
     if "." in key:
         texture = m.node_tree.nodes.new("ShaderNodeTexImage")
         texture.image = bpy.data.images.load(
@@ -825,8 +831,51 @@ def rigged(name):
     return bool(json.loads(data[20 : 20 + length]).get("skins"))
 
 
+def tailor(name):
+    # The uniforms are rigid articulated GLBs. Parent the metalwork to each moving joint, leaving the expression mesh and wardrobe switches independent.
+    asset = "uniform_" + name
+    bpy.ops.import_scene.gltf(filepath=str(out / (asset + ".glb")))
+    jewel = cast[name][4]
+    rolled = name in ("maker", "scout")
+
+    def trim(joint):
+        tag = "tailoring_" + joint
+        if previous := bpy.data.objects.get(tag):
+            bpy.data.objects.remove(previous, do_unlink=True)
+        piece = Piece(tag)
+        piece.obj.parent = bpy.data.objects[joint]
+        return piece
+
+    for side, tag in ((-1, "L"), (1, "R")):
+        cuff = trim("cuff" + tag)
+        y, z, w, d = (-.064, .016, .063, .066) if rolled else (-.192, .044, .045, .051)
+        cuff.rings("c6a373", [(0, y + dy, z - dy * .20, w, d) for dy in (-.003, .003)], 32)
+        for j in range(2):
+            cuff.gem(gold, side * w, y + .013 + j * .017, z - j * .005, .005, .006, .006, 10)
+        foot = trim("shoe" + tag)
+        foot.rings("92867b", [(0, h, .056, .0635, .1365) for h in (-.074, -.071)], 40)
+        for j in range(3):
+            foot.gem("c6a373", side * .031, -.012 + j * .007, .138 - j * .016, .004, .004, .004, 8)
+
+    # An enamel compass rose and a fine double chain on the primary jacket.
+    pin = trim("dressPin")
+    x = bpy.data.objects["armR"].location.x * .65
+    pin.gem(gold, x, 1.35, .107, .025, .034, .012, 8)
+    pin.gem(ink, x, 1.35, .115, .019, .026, .009, 8)
+    pin.gem(jewel, x, 1.35, .122, .011, .017, .006, 6)
+    for depth in (.029, .043):
+        pin.seam(gold, [(x + .039 * t, 1.333 - .012 * t - depth * math.sin(t * math.pi), .107 - .029 * t) for t in (i / 12 for i in range(13))], .0018)
+    pin.gem(gold, x + .039, 1.321, .078, .006, .006, .005)
+    save(asset)
+
+
 bpy.ops.wm.read_factory_settings(use_empty=True)
 pieces = []
+if "--uniforms" in sys.argv:
+    for name in cast:
+        tailor(name)
+    sys.exit(0)
+
 for name in cast:
     if rigged(name):
         print(f"cast.py: keeping rigged {name}.glb (rig.py)")
@@ -840,10 +889,10 @@ sky = Piece("cloudSea")
 rows, uv = [], []
 for i in range(2):
     row, coords = [], []
-    for j in range(193):
-        a = (j - 96) * math.tau / 192
+    for j in range(385):
+        a = (j - 192) * math.tau / 384
         row.append((42 * math.sin(a), -17 + i * 38, -42 * math.cos(a)))
-        coords.append((1 - abs(((j / 48 + 0.5) % 2) - 1), i))
+        coords.append((1 - abs(((j / 96 + 0.5) % 2) - 1), i))
     rows.append(row)
     uv.append(coords)
 sky.grid("harbor.jpg", rows, uv=uv)
@@ -877,7 +926,10 @@ for companion in (False, True):
             ],
         )
         core.gem(gleam, x * 0.113, 0, z * 0.113, 0.014, 0.057, 0.014)
-    ring(core, gold, 0, 0.238, 0, 0.129, 0.008, n=36)
+    for s in (-1, 1):
+        ring(core, gold, 0, s * .148, 0, .052, .007, n=32)
+        core.gem("b4f7ff", 0, s * .173, 0, .035, .042, .035, 8)
+    ring(core, gold, 0, 0.238, 0, 0.129, 0.008, n=64)
     core.gem(gleam, 0, 0.247, 0, 0.017, 0.042, 0.017)
     core.gem(gold, 0, -0.235, 0, 0.019, 0.06, 0.019)
     if companion:
@@ -896,6 +948,7 @@ for companion in (False, True):
                     ],
                     6,
                 )
+                wing.braid(gold, [(s * .106, y * .21, .012, .004), (s * .192, y * .57, .004, .005), (s * tip * .79, y, -.018, .001)], 6)
             wing.gem(gold, s * 0.115, 0.02, 0.017, 0.021, 0.056, 0.021)
     else:
         for radius, color in [(0.25, gleam), (0.303, gold)]:
@@ -912,7 +965,8 @@ for companion in (False, True):
                     (reach * x, reach * y, 0, 0.001),
                 ],
             )
-        ring(core, gold, 0, 0, 0, 0.208, 0.01, n=36)
+            core.gem("189999", .26 * x, .26 * y, .032, .015, .015, .012)
+        ring(core, gold, 0, 0, 0, 0.208, 0.01, n=64)
     save("spirit" if companion else "star")
 
 
@@ -939,6 +993,9 @@ def post(p, x, z, h):
         (h - 0.06, 0.206),
     ]:
         p.rings(gold, [(x, y - 0.033, z, r, r), (x, y + 0.033, z, r, r)], 12)
+    for i in range(8):
+        a = math.tau * i / 8
+        p.seam(gold, [(x + r * math.sin(a), y, z + r * math.cos(a)) for r, y in ((.151, .6), (.124, h - .41))], .009)
     p.gem(azure, x, h + 0.25, z, 0.167, 0.58, 0.167)
     p.gem(gleam, x, h + 0.88, z, 0.038, 0.28, 0.038)
 
@@ -1016,6 +1073,10 @@ for s in (-1, 1):
         post(p, s * 6.64, z, 4.8)
         if j == 5:
             continue
+        # Pendants hang from the arch keystones above the outer walkway.
+        p.seam(gold, [(s * 6.64, 4.46, z + 1.25), (s * 6.64, 4.12, z + 1.25)], .016)
+        p.gem(azure, s * 6.64, 4.01, z + 1.25, .094, .184, .094, 8)
+        ring(p, gold, s * 6.64, 4.01, z + 1.25, .105, .015, n=24)
         for h, r, c in [(4.71, 1.25, ivory), (4.71, 1.175, gold), (4.71, 1.052, azure)]:
             p.seam(
                 c,
@@ -1164,7 +1225,11 @@ for s in (-1, 1):
             ],
             10,
         )
-        ring(p, gold, xc, 0.324, zc, 0.655, 0.034, n=16)
+        ring(p, gold, xc, .324, zc, .655, .034, n=40)
+        ring(p, gold, xc, .056, zc, .66, .019, n=40)
+        for i in range(10):
+            a = math.tau * i / 10
+            p.gem(gleam, xc + .65 * math.sin(a), .19, zc + .65 * math.cos(a), .025, .066, .025)
         for k in range(34):
             u, v = rng.uniform(-0.5, 0.5), rng.uniform(-0.5, 0.5)
             p.braid(

@@ -281,8 +281,8 @@ func TestOfficeSceneLights(t *testing.T) {
 	}
 }
 
-// staffTriangles is the most triangles one staff instance may draw: rig.py's STAFF_FACES (2,500) with room for a config whose collapse stops short of it. The engine skins every visible staff instance on the CPU each frame.
-const staffTriangles = 3000
+// chibi.py targets 20,000 triangles with the face protected during collapse.
+const staffTriangles = 24_000
 
 func TestOfficeSceneStaff(t *testing.T) {
 	doc, scene := officeSceneFixture(t)
@@ -333,12 +333,12 @@ func TestOfficeSceneStaff(t *testing.T) {
 			if !toon[id] {
 				t.Errorf("missing staff %s", id)
 			}
-			// The staff pool draws rig.py's coarse staff copy of each model, not the full one.
+			// Keep the dedicated staff rig even when the role is also on stage.
 			if want := "models/" + m + "_staff.glb"; models[id] != want {
 				t.Errorf("%s draws %s, want %s", id, models[id], want)
 			}
-			if triangles[id] == 0 || triangles[id] > staffTriangles {
-				t.Errorf("%s draws %d triangles, want at most %d", id, triangles[id], staffTriangles)
+			if triangles[id] < 18_000 || triangles[id] > staffTriangles {
+				t.Errorf("%s draws %d triangles, want 18000..%d", id, triangles[id], staffTriangles)
 			}
 			if scene.Objects[id].FindByName("head") == nil {
 				t.Errorf("%s: missing head joint", id)
@@ -385,6 +385,29 @@ func TestSkinnedInstances(t *testing.T) {
 		if d == nil {
 			t.Fatalf("%s is not skinned", id)
 		}
+		// Check the source mesh before the runtime Loop pass. A dense mesh cannot recover a blurred face or clipped highlights from the showcase emission map.
+		minEdge := 3072
+		if strings.HasPrefix(id, "staff_") {
+			minEdge = 1536
+		}
+		faces, triangles := 0, 0
+		for _, p := range d.Parts {
+			triangles += len(p.Mesh.Indices) / 3
+			if !p.Material.Unlit {
+				continue
+			}
+			faces++
+			tex := p.Material.BaseColorTexture
+			if tex == nil || tex.Image == nil || min(tex.Image.Bounds().Dx(), tex.Image.Bounds().Dy()) < minEdge {
+				t.Errorf("%s needs a painted face at least %d pixels across", id, minEdge)
+			}
+			if p.Material.Emissive != (vec{}) {
+				t.Errorf("%s doubles the painted face with emission", id)
+			}
+		}
+		if faces != 1 || minEdge == 3072 && triangles < 45_000 {
+			t.Errorf("%s has %d painted faces and %d source triangles", id, faces, triangles)
+		}
 		root := scene.Objects[id]
 		for _, name := range jointNames[:jShoeL] {
 			n := root.FindByName(name)
@@ -416,8 +439,8 @@ func TestSkinnedInstances(t *testing.T) {
 
 // Embedded model budgets, in bytes. The office rooms hold only their own geometry; the generated props they share are embedded once, as models/prop_*.glb.
 const (
-	modelsBudget      = 22_470_000 // every embedded models/*.glb
-	officeRoomsBudget = 3_000_000  // models/office_*.glb
+	modelsBudget      = 82_000_000 // every embedded models/*.glb
+	officeRoomsBudget = 5_000_000  // models/office_*.glb
 )
 
 func TestModelBudgets(t *testing.T) {
