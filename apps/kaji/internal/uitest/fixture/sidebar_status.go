@@ -81,14 +81,13 @@ func RevealRow(app *nsgotest.App, wsID string) {
 	}
 }
 
-// OpenNewWorkspaceDialog opens the New Workspace dialog from Home's project menu, where the sidebar's + goes, or from Home's welcome before there is a project.
+// OpenNewWorkspaceDialog opens the New Workspace dialog from Home's project menu, where the sidebar's + goes. Before there is a project the sidebar's + opens the dialog itself (state.HomeState.Show), at once or once the host's lists arrive, over Home's welcome: a press on the welcome's Add project would land on the dialog's backdrop under -target and close it again.
 func OpenNewWorkspaceDialog(app *nsgotest.App) {
 	LeaveSettings(app)
 	app.Press("id:sidebar-new")
 	app.WaitFor("id:home-surface", 3*time.Second)
-	if app.Exists("id:welcome-open-project") {
-		app.Press("id:welcome-open-project")
-	} else {
+	app.WaitUntil(5*time.Second, func() bool { return app.Exists("id:new-workspace-dialog") || app.Exists("id:home-project") })
+	if !app.Exists("id:new-workspace-dialog") {
 		app.Press("id:home-project")
 		app.WaitFor("id:home-project-other", 3*time.Second)
 		app.Press("id:home-project-other")

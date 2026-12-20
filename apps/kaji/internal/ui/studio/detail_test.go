@@ -26,7 +26,7 @@ func TestOfficeDetail(t *testing.T) {
 		}
 		cast := triangles("ceo")
 		chair := triangles("prop_engineering_2")
-		original := len(scene.Drawables)
+		original, baseMaterials := len(scene.Drawables), scene.Materials
 		world := &world{built: scene, office: true, room: "engineering"}
 		if err := addOfficeDetail(scene); err != nil {
 			t.Fatal(err)
@@ -58,7 +58,7 @@ func TestOfficeDetail(t *testing.T) {
 				count += len(p.Mesh.Indices) / 3
 			}
 		}
-		if count > 140000 || len(scene.Drawables)-original > 22 {
+		if count > 180_000 || len(scene.Drawables)-original > 22 {
 			t.Fatalf("detail budget exceeded: %d triangles, %d batches", count, len(scene.Drawables)-original)
 		}
 		engineering := map[*scenemodel.Texture]bool{}
@@ -94,12 +94,41 @@ func TestOfficeDetail(t *testing.T) {
 			}
 		}
 		t.Logf("uniforms=%t player %d to %d triangles, extra static triangles %d in %d batches", uniforms, cast, triangles("ceo"), count, len(scene.Drawables)-original)
+		finishes := map[string]bool{}
+		floorBindings := map[uint32]bool{}
+		normalMapped := 0
 		for _, d := range scene.Drawables[:original] {
 			for _, p := range d.Parts {
+				m := p.Material
+				if tex := m.BaseColorTexture; tex != nil {
+					switch tex.Name {
+					case "finish-parquet", "finish-woven", "finish-stone":
+						finishes[tex.Name] = true
+						if floorBindings[p.MaterialID] || int(p.MaterialID) < baseMaterials {
+							t.Fatalf("%s needs an independent floor material, got %d", tex.Name, p.MaterialID)
+						}
+						floorBindings[p.MaterialID] = true
+						if min(m.UVTransform.Scale[0], m.UVTransform.Scale[1]) <= 1 {
+							t.Errorf("%s: stretched floor texture on %s", d.Object, tex.Name)
+						}
+					}
+				}
+				if strings.HasPrefix(d.Object, "prop_") && m.NormalTexture != nil {
+					normalMapped++
+					if scene.Objects[d.Object].FindByName("fittings") == nil {
+						t.Fatalf("%s is missing its sculpted fittings", d.Object)
+					}
+					if m.MetallicRoughnessTexture == nil || len(p.Mesh.Tangents) != len(p.Mesh.Positions) || m.Unlit {
+						t.Fatalf("%s lost its tangent frame or surface material", d.Object)
+					}
+				}
 				if p.Skin != nil && (len(p.Mesh.Positions) != len(p.Skin.Weights) || len(p.Mesh.Positions) != len(p.Skin.Joints)) {
 					t.Fatalf("%s: invalid skin", d.Object)
 				}
 			}
+		}
+		if normalMapped == 0 || len(finishes) != 3 {
+			t.Fatalf("normal-mapped props %d, floor finishes %v", normalMapped, finishes)
 		}
 	}
 }

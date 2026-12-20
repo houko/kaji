@@ -29,6 +29,27 @@ func TestOfficeUse(t *testing.T) {
 	if !w.useObject(ray, f) || last != Department {
 		t.Fatalf("desk action %v, %v -> %v", last, eye, center)
 	}
+	// Shoot through the middle upholstery button from just in front of the seat back.
+	checked := 0
+	for id, prop := range w.built.Objects {
+		if !strings.HasPrefix(id, "prop_engineering_") || !prop.EffectiveVisible() || prop.FindByName("chair") == nil {
+			continue
+		}
+		trim := prop.FindByName("fittings")
+		if trim == nil {
+			t.Fatalf("%s missing chair buttons", id)
+		}
+		front := trim.WorldMatrix().TransformDir(vec{Z: 1}).Norm()
+		button := trim.WorldBounds().Center()
+		kind, _, _, _ := w.pickObject(math3d.Ray{Origin: button.Add(front.Scale(.12)), Dir: front.Scale(-1)}, f)
+		if kind != "chair" {
+			t.Fatalf("%s upholstery button picked %q instead of the chair", id, kind)
+		}
+		checked++
+	}
+	if checked == 0 {
+		t.Fatal("no visible chairs to check")
+	}
 	r, _ := w.storey().room(w.room)
 	seat := r.Seats[0]
 	point := r.at(seat.Pos)

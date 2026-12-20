@@ -1,7 +1,0 @@
-version: 1
-name: weave
-size: 128
-roughness: 0.88
-layers:
-  - {pattern: weave, period: 32, color: ['#38494b', '#92a6a4', '#e0eae4']}
-  - {pattern: noise, period: 32, color: ['#647675', '#ced5d0'], opacity: 0.12}

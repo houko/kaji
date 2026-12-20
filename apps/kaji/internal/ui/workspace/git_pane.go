@@ -359,12 +359,14 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 					return (st != nil && st.PullRequest != nil) || showPRForm.Get()
 				},
 				Then: func(cx *core.Scope) core.Node {
+					// The section gives up height to its activity list, which scrolls, rather than run past the pane's bottom under the composer when the list is open in a short pane.
 					return core.View{
 						Style: core.Style{
 							Padding:    core.All(12),
 							Borders:    core.Edges{Bottom: 1},
 							Gap:        8,
-							FlexShrink: core.NoShrink,
+							FlexShrink: core.Shrink(1),
+							MinHeight:  core.Pt(0),
 						},
 						StyleFunc: func() core.Style {
 							return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
@@ -384,7 +386,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 										return protocol.PullRequestInfo{}
 									}
 									return core.View{
-										Style: core.Style{Gap: 8},
+										Style: core.Style{Gap: 8, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)},
 										Children: []core.Node{
 											core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
@@ -551,7 +553,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 												When: showPRActivity.Get,
 												Then: func(cx *core.Scope) core.Node {
 													return core.Scroll{
-														Style:    core.Style{MaxHeight: core.Pt(320)},
+														Style:    core.Style{MaxHeight: core.Pt(320), FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)},
 														Children: []core.Node{prActivityPanel(cx, app, pr)},
 													}
 												},

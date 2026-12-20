@@ -26,7 +26,7 @@ func companyLook(kind string) string {
 	return kind
 }
 
-// companyProps are the kiln CAD props (models/props/*.cad.yaml, exported to models/prop_<name>.glb by build_props.sh) a company type other than a game studio stands on the upper lobbies' two pedestals in place of the hero statues, and in the lounge in place of the arcade cabinet.
+// companyProps are the kiln CAD props (their sources and build_props.sh live in the Studio asset library pinned by assets/studio/rebuild.py, which exports them to models/exhibit_<name>.glb, apart from the models/prop_*.glb furniture the layout places) a company type other than a game studio stands on the upper lobbies' two pedestals in place of the hero statues, and in the lounge in place of the arcade cabinet.
 type companyProps struct {
 	exhibits [2]string
 	lounge   string
@@ -52,9 +52,9 @@ func exhibitModel(name string) (string, float32) {
 	case "ken", "luna":
 		return "models/" + name + ".glb", .79
 	case "award":
-		return "models/prop_award.glb", 1
+		return "models/exhibit_award.glb", 1
 	}
-	return "models/prop_" + name + ".glb", .72
+	return "models/exhibit_" + name + ".glb", .72
 }
 
 // atriumExhibit reports what a click on a lobby exhibit object opens: "figure" for a game studio's statue, "plinth" for another company's prop, "" for any other object.
@@ -96,7 +96,7 @@ func furnishLounge(doc *sceneformat.SceneDoc, company string) {
 			}
 			for j := range room.Children {
 				if room.Children[j].Model == "models/prop_arcade.glb" {
-					room.Children[j].Model = "models/prop_" + p.lounge + ".glb"
+					room.Children[j].Model = "models/exhibit_" + p.lounge + ".glb"
 				}
 			}
 		}

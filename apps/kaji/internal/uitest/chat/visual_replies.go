@@ -125,6 +125,8 @@ func VisualRepliesVisualAcceptance(t *testing.T) {
 	app.WaitUntil(3*time.Second, func() bool {
 		return strings.Contains(app.Clipboard, "Content-Security-Policy") && strings.Contains(app.Clipboard, "Test time by package")
 	})
+	// The copy's toast sits in the bottom-right corner over the visuals switch, so let it time out before pressing the switch.
+	fixture.ExpireToasts(app)
 
 	// The visuals tool group can be switched off for every agent.
 	app.Press("id:nav-settings")

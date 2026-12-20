@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm/kaji/packages/daemon/server"
@@ -46,6 +45,23 @@ func DiffFileOrdering(t *testing.T) {
 	fixture.RunGitT(t, workDir, "add", "-A")
 	fixture.RunGitT(t, workDir, "commit", "-m", "initial")
 
+	// scrollStack scrolls the diff stack as a reader does until the top of what selector names is at the stack's top, or to the stack's start for "". The stack is under 200 points tall here: under -target a press reveals what it presses with gestures of under a viewport each, at most 30 of them, which stop thousands of points short of a row that far and leave the press off the window, and ScrollTo, a made-up scroll event, runs headless only. A platform's trackpad gesture can land a few points short of its distance, so it scrolls again by what is left.
+	scrollStack := func(selector string) {
+		t.Helper()
+		for range 5 {
+			stack := app.Find("id:diff-file-stack")
+			d := -stack.Offset.Y
+			if selector != "" {
+				d = app.Find(selector).WindowFrame().Origin.Y - stack.WindowFrame().Origin.Y
+			}
+			if d > -0.5 && d < 0.5 {
+				return
+			}
+			app.Scroll("id:diff-file-stack", d)
+			app.Settle()
+		}
+	}
+
 	app.WaitFor("id:welcome-open-project", 3*time.Second)
 	app.Press("id:welcome-open-project")
 	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
@@ -57,6 +73,8 @@ func DiffFileOrdering(t *testing.T) {
 
 	// The turn's edits: a service with its test, a small entry point, docs, a lockfile update and a large generated file.
 	app.WaitFor("id:perm-allow-once", 8*time.Second)
+	// The dialog closes when the daemon answers, between steps, and its closing cover takes presses until its OnTransitionEnd runs. On a target the core times that end on the test clock, which a WaitFor that already matched does not move, so a press made now lands on the cover; waiting for the dialog to go takes the frames that end it.
+	app.WaitForGone("id:new-workspace-dialog", 3*time.Second)
 	write("api/service.go", "package api\n\n"+lines("// service ", 8))
 	write("api/service_test.go", "package api\n\n"+lines("// test ", 4))
 	write("cmd/demo/main.go", "package main\n\nfunc main() {}\n")
@@ -100,13 +118,15 @@ func DiffFileOrdering(t *testing.T) {
 	// Picking a generated file in the tree opens the generated files to show it.
 	app.Press(`id:diff-file-tree >> label:"go.sum"`)
 	app.WaitFor("id:diff-file-go.sum >> id:diff-viewer", 5*time.Second)
+	// The reader scrolls back up to the group's row, some 5,900 points above go.sum.
+	scrollStack("id:diff-generated-group")
 	app.Press("id:diff-generated-group")
 	app.WaitForGone("id:diff-file-go.sum", 3*time.Second)
 
 	// Importance order: the entry point leads and each test follows its source. The stack is back at its first file, so the scope's first ranking applies at once.
 	below(t, app, "id:diff-file-cmd/demo/main.go", "id:diff-file-api/service.go")
 	// Scrolled to its start rather than revealing the first file, which can be taller than the stack's viewport: revealing it then aligns its bottom edge and leaves the stack scrolled.
-	app.ScrollTo("id:diff-file-stack", core.Point{})
+	scrollStack("")
 	app.Press("id:diff-order-select")
 	app.Press("id:" + orderImportance)
 	app.WaitUntil(5*time.Second, func() bool { return isBelow(app, "id:diff-file-api/service.go", "id:diff-file-cmd/demo/main.go") })
