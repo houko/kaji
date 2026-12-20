@@ -306,7 +306,10 @@ func AcceptShellNavigation(t *testing.T) {
 	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.AppearancePref.GetUntracked() != theme0 })
 	app.Settle()
 	app.Screenshot("shell-nav/14-theme-cycled")
-	for i := 0; fixture.ReadState(app, func() bool { return st.AppearancePref.GetUntracked() != theme0 || st.Shell.ThemeVariant.GetUntracked() != "" }); i++ {
+	offStart := func() bool {
+		return st.AppearancePref.GetUntracked() != theme0 || st.Shell.ThemeVariant.GetUntracked() != ""
+	}
+	for i := 0; fixture.ReadState(app, offStart); i++ {
 		if i > len(state.ThemeChoices) {
 			t.Fatal("theme.cycle never came back to the starting theme")
 		}
