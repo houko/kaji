@@ -11,23 +11,21 @@ import (
 	"github.com/yldm/kaji/packages/protocol"
 )
 
-var cycleLeads = [len(protocol.StudioCycle)]string{"Mira", "Aya", "Luna", "Ken", "Rei", "Sora", "Akira", "Hana", "Ren", "Nao"}
+var cycleLeads = [len(protocol.StudioCycle)]string{"Mira", "Aya", "Luna", "Ken", "Rei", "Sora", "Akira", "Nao"}
 
 var cycleRoles = [len(protocol.StudioCycle)]string{
 	"Project coordinator", "Product analyst", "Designer", "Engineer", "QA analyst",
-	"Release coordinator", "Operations engineer", "Support specialist", "Data analyst", "Finance controller",
+	"Release coordinator", "Operations lead", "Finance controller",
 }
 
-var cycleGoals = [...]string{
+var cycleGoals = [len(protocol.StudioCycle)]string{
 	"Act as general manager. Chair kickoff. Write decision minutes, constraints, acceptance tests, dependencies, named department owners and open questions. No file changes.",
 	"Turn approved kickoff decisions into a scoped product brief, user journeys, non-goals and measurable acceptance criteria.",
 	"Create the design deliverables for the approved brief. Document assets, interaction states, specifications and handoff to engineering.",
 	"Implement the approved requirements on this checkout. Include tests and document how to reproduce the build.",
 	"Independently verify the implementation against the original acceptance criteria. Record observed outcomes, regressions and release blockers. Do not change source.",
 	"Prepare a local release candidate, release notes, verification and rollback instructions. Report blockers. Never publish.",
-	"Inspect local operational readiness, health signals and recovery procedures. Prepare an incident runbook.",
-	"Draft support answers for actual features, known issues, reproduction steps and escalation contacts. Do not send.",
-	"Analyze available local usage and test data against product targets. Report missing measurements explicitly. Never simulate metrics.",
+	"Coordinate operational readiness. Operations, support and data work in parallel: an incident runbook with health signals and recovery steps, support answers for actual features and known issues, and an analysis of available local data against the product targets that names missing measurements. Never simulate metrics. Do not send, deploy or contact anyone. Propose each external action on its own line as ACTION: <exact shell command> -- <reason> for the owner to run.",
 	"Act as finance controller. Reconcile the provided execution ledger and documented expenses. Separate measured costs from missing data. Summarize variance, outstanding risks and the next decision. No transactions.",
 }
 
@@ -53,8 +51,11 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 		base.ManagerID = b.ID
 		base.ManagerProvider, base.ManagerModel = b.Provider, b.Model
 		if req.Objective != "" && settlement == nil {
-			base.Mandate = &protocol.StudioMandate{Objective: req.Objective, Round: 1, Check: base.Check, Signals: base.Signals, AutoRounds: req.AutoRounds, RoundUSD: req.BudgetUSD, RoundTurns: req.MaxTurns}
+			base.Mandate = &protocol.StudioMandate{Objective: req.Objective, Round: 1, Check: base.Check, Signals: base.Signals, AutoRounds: req.AutoRounds, RoundUSD: req.BudgetUSD, RoundTurns: req.MaxTurns, WatchHours: req.WatchHours}
 		}
+	}
+	if err := validateHeads(req, b); err != nil {
+		return empty, err
 	}
 	if req.RecruitHeads {
 		// Validate the engineering gate before provisioning any persistent seats.
@@ -71,7 +72,11 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 			}) {
 				continue
 			}
-			head, e := s.CreateBot(protocol.BotCreateRequest{Name: cycleLeads[i], Purpose: cycleGoals[i], Provider: b.Provider, Model: b.Model, PermissionMode: b.PermissionMode, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff})
+			provider, model := b.Provider, b.Model
+			if choice, ok := req.Heads[stage.Room]; ok {
+				provider, model = choice.Provider, choice.Model
+			}
+			head, e := s.CreateBot(protocol.BotCreateRequest{Name: cycleLeads[i], Purpose: cycleGoals[i], Provider: provider, Model: model, PermissionMode: b.PermissionMode, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff})
 			if e != nil {
 				return empty, e
 			}
@@ -140,6 +145,26 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 	}
 	s.wakeQueue()
 	return items[0], nil
+}
+
+// validateHeads accepts a model choice only for a department head the cycle recruits. A demo team never mixes with real providers.
+func validateHeads(req protocol.StudioOrder, manager protocol.Bot) error {
+	if len(req.Heads) > 0 && !req.RecruitHeads {
+		return errors.New("choose head models only when recruiting heads")
+	}
+	for room, choice := range req.Heads {
+		known := false
+		for i, stage := range protocol.StudioCycle {
+			known = known || i > 0 && stage.Room == room
+		}
+		if !known || strings.TrimSpace(choice.Provider) == "" || len(choice.Model) > 200 {
+			return fmt.Errorf("invalid head model for %q", room)
+		}
+		if (choice.Provider == "demo") != (manager.Provider == "demo") {
+			return errors.New("a demo team cannot mix with real providers")
+		}
+	}
+	return nil
 }
 
 // stageHead returns the department head for a stage, or the manager with the reason the head cannot take it. Heads may use any model, but never wider permissions than the manager, and a demo team never mixes with real providers.

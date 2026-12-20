@@ -38,9 +38,19 @@ func (d *Daemon) newBotsService() *bots.Service {
 			return "http://127.0.0.1:6767"
 		},
 		CreateWorkspace: ops.CreateWorkspace,
-		WorkspaceEnv:    func(id, cwd string) map[string]string { return d.workspaceProcessEnv(id, cwd) },
-		RedactOutput:    func(id, text string) string { return d.secretRedactor(id).Redact(text) },
-		CreateSchedule:  ops.CreateSchedule,
+		OpenChangeRequest: func(ctx context.Context, cwd, title, body string) (string, error) {
+			if err := d.git.Push(ctx, cwd); err != nil {
+				return "", err
+			}
+			pr, err := d.git.CreateChangeRequest(ctx, cwd, title, body, "", true)
+			if err != nil {
+				return "", err
+			}
+			return pr.URL, nil
+		},
+		WorkspaceEnv:   func(id, cwd string) map[string]string { return d.workspaceProcessEnv(id, cwd) },
+		RedactOutput:   func(id, text string) string { return d.secretRedactor(id).Redact(text) },
+		CreateSchedule: ops.CreateSchedule,
 		OnBotChanged: func(ev protocol.BotChangedEvent) {
 			d.broadcastSessionEvent(protocol.MsgBotChangedEvent, ev)
 		},

@@ -35,12 +35,14 @@ type Deps struct {
 	WorkspaceEnv    func(workspaceID, cwd string) map[string]string
 	RedactOutput    func(workspaceID, text string) string
 	CreateWorkspace func(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error)
-	CreateSchedule  func(sc protocol.Schedule) (protocol.Schedule, error)
-	OnBotChanged    func(ev protocol.BotChangedEvent)
-	OnItemChanged   func(item protocol.BotItem)
-	OnGroupChanged  func(ev protocol.BotGroupChangedEvent)
-	OnGroupMessage  func(msg protocol.BotGroupMessage)
-	OnSuggestion    func(sug protocol.BotSuggestion)
+	// OpenChangeRequest pushes the checkout's branch and opens a draft change request, returning its URL.
+	OpenChangeRequest func(ctx context.Context, cwd, title, body string) (string, error)
+	CreateSchedule    func(sc protocol.Schedule) (protocol.Schedule, error)
+	OnBotChanged      func(ev protocol.BotChangedEvent)
+	OnItemChanged     func(item protocol.BotItem)
+	OnGroupChanged    func(ev protocol.BotGroupChangedEvent)
+	OnGroupMessage    func(msg protocol.BotGroupMessage)
+	OnSuggestion      func(sug protocol.BotSuggestion)
 }
 
 // Service owns Orca-style persistent bots, templates, memory/soul files, work items,
@@ -154,6 +156,7 @@ func (s *Service) backgroundLoop() {
 			runPractice()
 			s.dispatchQueue()
 			s.recordReports(now)
+			s.watchStep(now)
 		case now := <-ticker.C:
 			s.runPeriodicChecks(now)
 		}

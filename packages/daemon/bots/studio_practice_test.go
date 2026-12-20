@@ -25,10 +25,10 @@ func TestDailyPracticeSchedule(t *testing.T) {
 	}
 	step(today, 0)
 	s.deps.StudioPractice = true
-	day := step(today, 10)
-	step(today, 10)
+	day := step(today, len(protocol.StudioCycle))
+	step(today, len(protocol.StudioCycle))
 	tomorrow := today.Add(16 * time.Hour)
-	step(tomorrow, 10)
+	step(tomorrow, len(protocol.StudioCycle))
 	for _, it := range day {
 		it.Status = protocol.BotItemClosed
 		it.Studio.Phase = "review"
@@ -36,8 +36,8 @@ func TestDailyPracticeSchedule(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	step(today, 10)
-	step(tomorrow.Add(-time.Minute), 10)
+	step(today, len(protocol.StudioCycle))
+	step(tomorrow.Add(-time.Minute), len(protocol.StudioCycle))
 	op, err := s.StudioOperations()
 	if err != nil || !op.Practice || op.Limits.DailyTurns != 40 {
 		t.Fatal("missing practice defaults", err)
@@ -51,14 +51,14 @@ func TestDailyPracticeSchedule(t *testing.T) {
 		}
 	}
 	set(40, true)
-	step(tomorrow, 10)
-	set(28, false)
-	step(tomorrow, 10)
+	step(tomorrow, len(protocol.StudioCycle))
+	set(practiceTurns-1, false)
+	step(tomorrow, len(protocol.StudioCycle))
 	set(40, false)
-	step(tomorrow, 20)
-	step(tomorrow, 20)
+	step(tomorrow, 2*len(protocol.StudioCycle))
+	step(tomorrow, 2*len(protocol.StudioCycle))
 	staff, err := s.StudioStaff()
-	if err != nil || len(staff) != 10 {
+	if err != nil || len(staff) != len(protocol.StudioCycle) {
 		t.Fatalf("duplicated leads %d: %v", len(staff), err)
 	}
 }

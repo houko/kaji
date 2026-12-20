@@ -132,7 +132,7 @@ func (r *studioRun) autoFund() (bool, string, error) {
 func (s *Service) fundNextCycle(item protocol.BotItem, budget float64, turns int, auto bool) (protocol.BotItem, error) {
 	var empty protocol.BotItem
 	m := item.Studio
-	if !s.botsEnabled() || m.OwnerReview || m.ManagerID == "" || m.Mandate == nil || m.Cycle == "" || m.Stage != len(protocol.StudioCycle)-1 || m.NextCycle != "" || m.Strategy == nil || m.Strategy.Action != "propose" || m.Phase != "review" || item.Status != protocol.BotItemNeedsYou {
+	if !s.botsEnabled() || m.OwnerReview || m.ManagerID == "" || m.Mandate == nil || m.Cycle == "" || m.Stage != protocol.StudioFinanceStage || m.NextCycle != "" || m.Strategy == nil || m.Strategy.Action != "propose" || m.Phase != "review" || item.Status != protocol.BotItemNeedsYou {
 		return empty, errors.New("no current proposal awaiting approval")
 	}
 	if !protocol.ValidStudioBudget(budget) || turns < 0 || turns > protocol.MaxStudioTurns || (m.Provider != "demo" && budget <= 0 && turns <= 0) {
@@ -159,7 +159,7 @@ func (s *Service) fundNextCycle(item protocol.BotItem, budget float64, turns int
 		mandate.AutoRounds--
 	}
 	now := time.Now().UTC()
-	order := protocol.StudioOrder{Company: true, Managed: true, Enqueue: true, BotID: gm.ID, Room: "product", ProjectID: m.ProjectID, Brief: m.Strategy.Brief, Criteria: m.Strategy.Criteria, Check: mandate.Check, Signals: mandate.Signals, BudgetUSD: budget, MaxTurns: turns, Repairs: m.Repairs, AutoRelease: m.AutoRelease, Seats: m.Seats, AutoResume: m.AutoResume}
-	base := &protocol.StudioMission{Mandate: &mandate, Previous: item.ID, Provider: gm.Provider, Model: gm.Model, QueuePermission: gm.PermissionMode, Phase: "queued", QueuedAt: &now, Priority: m.Priority, ProjectID: order.ProjectID, Criteria: order.Criteria, Seats: order.Seats, Check: order.Check, Signals: order.Signals, BudgetUSD: budget, MaxTurns: turns, Repairs: m.Repairs, AutoRelease: m.AutoRelease, AutoResume: order.AutoResume}
+	order := protocol.StudioOrder{Company: true, Managed: true, Enqueue: true, BotID: gm.ID, Room: "product", ProjectID: m.ProjectID, Brief: m.Strategy.Brief, Criteria: m.Strategy.Criteria, Check: mandate.Check, Signals: mandate.Signals, BudgetUSD: budget, MaxTurns: turns, Repairs: m.Repairs, AutoRelease: m.AutoRelease, TurnMinutes: m.TurnMinutes, CheckMinutes: m.CheckMinutes, Seats: m.Seats, AutoResume: m.AutoResume}
+	base := &protocol.StudioMission{Mandate: &mandate, Previous: item.ID, Provider: gm.Provider, Model: gm.Model, QueuePermission: gm.PermissionMode, Phase: "queued", QueuedAt: &now, Priority: m.Priority, ProjectID: order.ProjectID, Criteria: order.Criteria, Seats: order.Seats, Check: order.Check, Signals: order.Signals, BudgetUSD: budget, MaxTurns: turns, Repairs: m.Repairs, AutoRelease: m.AutoRelease, TurnMinutes: m.TurnMinutes, CheckMinutes: m.CheckMinutes, AutoResume: order.AutoResume}
 	return s.startCycle(order, gm, base, &item, "")
 }

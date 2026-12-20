@@ -126,7 +126,7 @@ func TestLessonsOnlyUseAcceptedProjectWork(t *testing.T) {
 	c := a
 	c.Status = ""
 	items := []protocol.BotItem{b, c, a}
-	if len(projectLessons(items, m)) != 1 || len(projectLessons(items, &protocol.StudioMission{})) != 0 {
+	if len(projectLessons(items, m, "")) != 1 || len(projectLessons(items, &protocol.StudioMission{}, "")) != 0 {
 		t.Fatal("unrelated project data in lessons")
 	}
 }

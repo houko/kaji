@@ -85,14 +85,32 @@ func (r *studioRun) employeeAgent(h protocol.StudioHire, ws protocol.Workspace) 
 	return member.create(h.Name, r.item.AgentID, prompt)
 }
 
+// taskDepartments lists the departments that can own parallel tasks in this stage. The first one is the default owner.
+func taskDepartments(m *protocol.StudioMission) []string {
+	if m.Cycle != "" && m.Stage == protocol.StudioOperationsStage {
+		return protocol.StudioOperationsDepartments[:]
+	}
+	return []string{"engineering", "design", "launch"}
+}
+
+// usesTasks reports whether a stage splits its work into parallel worktrees that the coordinator integrates.
+func usesTasks(m *protocol.StudioMission) bool {
+	return m.ManagerID != "" && m.BaseTree != "" && (m.Room == "engineering" || m.Cycle != "" && m.Stage == protocol.StudioOperationsStage)
+}
+
+var taskRoles = map[string]string{"engineering": "Engineer", "design": "Designer", "launch": "Tester", "ops": "Operations engineer", "support": "Support specialist", "data": "Data analyst"}
+
 func (r *studioRun) buildTasks(brief, notes string) error {
 	m := r.item.Studio
+	departments := taskDepartments(m)
 	if len(m.Tasks) == 0 {
 		m.ActiveID = r.item.AgentID
 		if err := r.save(); err != nil {
 			return err
 		}
-		if m.ManagerID != "" {
+		if m.ManagerID != "" && departments[0] == "ops" {
+			notes += "\nInclude department on every task. Assign runbooks, health checks and recovery steps to ops, help articles and reply templates to support, and metric definitions and analysis of local data to data. Use only ops, support or data. Give each department at least one task when the brief needs it."
+		} else if m.ManagerID != "" {
 			notes += "\nInclude department on every task. Assign assets and UI to design, implementation to engineering and test code to launch. Use only design, engineering or launch."
 		}
 		text, err := r.turn(r.item.AgentID, "[Studio tasks]\n"+brief+"\n"+notes+"\nPlan 1 to 8 concrete implementation tasks, in dependency order. Parallelize independent files, avoid overlapping edits. Each task must change files. Use one task for a small change. Reply ONLY with a JSON array of objects with title (self-contained instructions in the CEO's language, max 500 characters) and dependsOn (array of earlier 1-based task numbers, [] if independent). No tools or edits.")
@@ -105,8 +123,8 @@ func (r *studioRun) buildTasks(brief, notes string) error {
 		}
 		for i, t := range tasks {
 			if m.ManagerID == "" || t.Department == "" {
-				tasks[i].Department = "engineering"
-			} else if t.Department != "engineering" && t.Department != "design" && t.Department != "launch" {
+				tasks[i].Department = departments[0]
+			} else if !slices.Contains(departments, t.Department) {
 				return fmt.Errorf("invalid task department %q", t.Department)
 			}
 		}
@@ -183,8 +201,7 @@ func (r *studioRun) taskWave(ready []int, brief, notes string) error {
 				}
 			}
 			if t.EmployeeID == "" {
-				role := map[string]string{"engineering": "Engineer", "design": "Designer", "launch": "Tester"}[department]
-				m.Hires = append(m.Hires, protocol.StudioHire{Department: department, Role: role, Task: studios[department]})
+				m.Hires = append(m.Hires, protocol.StudioHire{Department: department, Role: taskRoles[department], Task: studios[department]})
 				if err := r.staffTeam(); err != nil {
 					m.Hires = m.Hires[:len(m.Hires)-1]
 					if !errors.Is(err, errNoSpecialists) || pos == 0 {
@@ -220,7 +237,7 @@ func (r *studioRun) taskWave(ready []int, brief, notes string) error {
 		}
 		worker := *r
 		worker.worker = true
-		worker.item.Studio = &protocol.StudioMission{ManagerID: m.ManagerID, Room: t.Department}
+		worker.item.Studio = &protocol.StudioMission{ManagerID: m.ManagerID, Room: t.Department, TurnMinutes: m.TurnMinutes}
 		worker.ws = ws
 		department := t.Department
 		if department == "" {
