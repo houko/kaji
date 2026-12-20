@@ -19,5 +19,5 @@ func TestStudioLiveCompany(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("ten stages complete in %d subscription turns, verified %s", result.Turns, result.Package.Path)
+	t.Logf("all stages complete in %d subscription turns, verified %s", result.Turns, result.Package.Path)
 }

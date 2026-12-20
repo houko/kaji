@@ -31,16 +31,30 @@ const (
 	MaxStudioTurns       = 1000
 	MaxStudioAutoRounds  = 10
 	// StudioBotConcurrency bounds how many assignments one bot may run at once in separate checkouts.
-	StudioBotConcurrency = 3
+	StudioBotConcurrency  = 3
+	MaxStudioWatchHours   = 168
+	MaxStudioTurnMinutes  = 240
+	MaxStudioCheckMinutes = 120
+	MaxStudioActions      = 10
 )
 
-// StudioCycle lists the owning floor and room for each approval gate.
+// StudioCycle lists the owning floor and room for each approval gate. The operations stage runs its departments in parallel.
 var StudioCycle = [...]struct {
 	Room  string
 	Level int
 }{
-	{"meeting", 0}, {"product", 1}, {"design", 3}, {"engineering", 2}, {"product", 4}, {"launch", 4}, {"ops", 4}, {"support", 4}, {"data", 4}, {"data", 0},
+	{"meeting", 0}, {"product", 1}, {"design", 3}, {"engineering", 2}, {"product", 4}, {"launch", 4}, {"ops", 4}, {"data", 0},
 }
+
+// Stage positions with their own rules.
+const (
+	StudioReleaseStage    = 5
+	StudioOperationsStage = 6
+	StudioFinanceStage    = len(StudioCycle) - 1
+)
+
+// StudioOperationsDepartments work in parallel checkouts during the operations stage.
+var StudioOperationsDepartments = [...]string{"ops", "support", "data"}
 
 var StudioDisciplines = map[string][4]string{
 	"lobby":       {"Project hub", "Engineering hub", "Gallery", "Launch control"},
@@ -99,21 +113,26 @@ type StudioOrder struct {
 	AutoRounds   int     `json:"autoRounds,omitempty"`
 	AutoRelease  bool    `json:"autoRelease,omitempty"`
 	Repairs      int     `json:"repairs,omitempty"`
-	Quotas       string  `json:"quotas,omitempty"`
-	Upper        bool    `json:"upper,omitempty"`
-	Check        string  `json:"check,omitempty"`
-	Delivery     bool    `json:"delivery,omitempty"`
-	Swarm        bool    `json:"swarm,omitempty"`
-	NativeSwarm  bool    `json:"nativeSwarm,omitempty"`
-	Parallelism  int     `json:"parallelism,omitempty"`
-	BotID        string  `json:"botId"`
-	ProjectID    string  `json:"projectId,omitempty"`
-	ContinueFrom string  `json:"continueFrom,omitempty"`
-	Room         string  `json:"room"`
-	Brief        string  `json:"brief"`
-	Criteria     string  `json:"criteria,omitempty"`
-	Feedback     string  `json:"feedback,omitempty"`
-	Seats        int     `json:"seats"`
+	WatchHours   int     `json:"watchHours,omitempty"`
+	TurnMinutes  int     `json:"turnMinutes,omitempty"`
+	CheckMinutes int     `json:"checkMinutes,omitempty"`
+	// Heads chooses the provider and model of each department head recruited for the cycle, keyed by room.
+	Heads        map[string]StudioModel `json:"heads,omitempty"`
+	Quotas       string                 `json:"quotas,omitempty"`
+	Upper        bool                   `json:"upper,omitempty"`
+	Check        string                 `json:"check,omitempty"`
+	Delivery     bool                   `json:"delivery,omitempty"`
+	Swarm        bool                   `json:"swarm,omitempty"`
+	NativeSwarm  bool                   `json:"nativeSwarm,omitempty"`
+	Parallelism  int                    `json:"parallelism,omitempty"`
+	BotID        string                 `json:"botId"`
+	ProjectID    string                 `json:"projectId,omitempty"`
+	ContinueFrom string                 `json:"continueFrom,omitempty"`
+	Room         string                 `json:"room"`
+	Brief        string                 `json:"brief"`
+	Criteria     string                 `json:"criteria,omitempty"`
+	Feedback     string                 `json:"feedback,omitempty"`
+	Seats        int                    `json:"seats"`
 }
 
 // StudioEmployee is a permanent office identity. Seat zero belongs to a manager bot.
@@ -241,8 +260,8 @@ type StudioControl struct {
 	BudgetUSD   float64 `json:"budgetUsd,omitempty"`
 	MaxTurns    int     `json:"maxTurns,omitempty"`
 
-	ItemID string `json:"itemId"`
-
+	ActionID  string    `json:"actionId,omitempty"`
+	ItemID    string    `json:"itemId"`
 	UpdatedAt time.Time `json:"updatedAt"`
 	Action    string    `json:"action"`
 	Check     string    `json:"check,omitempty"`
@@ -302,6 +321,26 @@ type StudioMandate struct {
 	AutoRounds   int     `json:"autoRounds,omitempty"`
 	RoundUSD     float64 `json:"roundUsd,omitempty"`
 	RoundTurns   int     `json:"roundTurns,omitempty"`
+	// WatchHours re-reads the signals of a settled project at this interval and plans a pre-approved round when they change.
+	WatchHours int `json:"watchHours,omitempty"`
+}
+
+// StudioModel names a provider and model.
+type StudioModel struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model,omitempty"`
+}
+
+// StudioAction is an external action a team proposed. Only the owner runs it, exactly as shown.
+type StudioAction struct {
+	ID         string     `json:"id"`
+	Department string     `json:"department,omitempty"`
+	Command    string     `json:"command"`
+	Reason     string     `json:"reason,omitempty"`
+	Status     string     `json:"status"`
+	ExitCode   *int       `json:"exitCode,omitempty"`
+	Output     string     `json:"output,omitempty"`
+	At         *time.Time `json:"at,omitempty"`
 }
 
 // StudioStrategy is advisory. It cannot supply a budget, checkout, command or provider.
@@ -338,6 +377,10 @@ type StudioMission struct {
 	Signals         string              `json:"signals,omitempty"`
 	SignalReport    string              `json:"signalReport,omitempty"`
 	Handoff         *StudioHandoff      `json:"handoff,omitempty"`
+	TurnMinutes     int                 `json:"turnMinutes,omitempty"`
+	CheckMinutes    int                 `json:"checkMinutes,omitempty"`
+	WatchedAt       *time.Time          `json:"watchedAt,omitempty"`
+	Actions         []StudioAction      `json:"actions,omitempty"`
 	QueuePermission BotPermissionMode   `json:"queuePermission,omitempty"`
 	PriorUSD        float64             `json:"priorUsd,omitempty"`
 	PriorTurns      int                 `json:"priorTurns,omitempty"`
@@ -421,6 +464,50 @@ type StudioHandoff struct {
 	Commit      string    `json:"commit"`
 	WorkspaceID string    `json:"workspaceId"`
 	At          time.Time `json:"at"`
+	// ChangeRequest is the draft pull request the owner opened from the branch.
+	ChangeRequest string `json:"changeRequest,omitempty"`
+	// ChangeRequestStatus is "opening" while the branch is pushed and "failed" with ChangeRequestError when that did not work.
+	ChangeRequestStatus string `json:"changeRequestStatus,omitempty"`
+	ChangeRequestError  string `json:"changeRequestError,omitempty"`
+}
+
+// TurnLimit and CheckLimit apply the owner's timeouts, defaulting to 30 minutes per managed turn and 20 minutes per check.
+func (m *StudioMission) TurnLimit() time.Duration {
+	if m.TurnMinutes > 0 {
+		return time.Duration(m.TurnMinutes) * time.Minute
+	}
+	if m.ManagerID != "" {
+		return 30 * time.Minute
+	}
+	return 0
+}
+
+func (m *StudioMission) CheckLimit() time.Duration {
+	if m.CheckMinutes > 0 {
+		return time.Duration(m.CheckMinutes) * time.Minute
+	}
+	return 20 * time.Minute
+}
+
+// ParseStudioHeads reads head models written as "room=provider/model", separated by commas. The model may be omitted to use the provider's default.
+func ParseStudioHeads(text string) (map[string]StudioModel, error) {
+	if strings.TrimSpace(text) == "" {
+		return nil, nil
+	}
+	heads := map[string]StudioModel{}
+	for _, entry := range strings.Split(strings.ReplaceAll(text, "，", ","), ",") {
+		room, choice, ok := strings.Cut(entry, "=")
+		provider, model, _ := strings.Cut(choice, "/")
+		room, provider, model = strings.TrimSpace(room), strings.TrimSpace(provider), strings.TrimSpace(model)
+		if !ok || room == "" || provider == "" {
+			return nil, fmt.Errorf("invalid head %q, expected room=provider/model", strings.TrimSpace(entry))
+		}
+		if _, dup := heads[room]; dup {
+			return nil, fmt.Errorf("head for %q chosen twice", room)
+		}
+		heads[room] = StudioModel{Provider: provider, Model: model}
+	}
+	return heads, nil
 }
 
 func StudioQuotas(text string, seats int) (map[string]int, error) {

@@ -1246,11 +1246,11 @@ func TestStudioCompanyLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	var ws string
-	for stage, room := range []string{"meeting", "product", "design", "engineering", "product", "launch", "ops", "support", "data", "data"} {
+	for stage, room := range []string{"meeting", "product", "design", "engineering", "product", "launch", "ops", "data"} {
 		var it protocol.BotItem
 		waitFor(t, 8*time.Second, room, func() bool {
 			list, e := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
-			if e != nil || len(list) != 10 {
+			if e != nil || len(list) != len(protocol.StudioCycle) {
 				t.Fatalf("cycle not atomic: %d %v", len(list), e)
 			}
 			for _, v := range list {
@@ -1270,7 +1270,7 @@ func TestStudioCompanyLifecycle(t *testing.T) {
 		if stage == 0 {
 			ws = it.WorkspaceID
 		}
-		wantLevel := [...]int{0, 1, 3, 2, 4, 4, 4, 4, 4, 0}[stage]
+		wantLevel := [...]int{0, 1, 3, 2, 4, 4, 4, 0}[stage]
 		if it.Studio.Level != wantLevel || it.Studio.Upper != (wantLevel > 0) {
 			t.Fatalf("stage %d assigned to level %d, want %d", stage, it.Studio.Level, wantLevel)
 		}

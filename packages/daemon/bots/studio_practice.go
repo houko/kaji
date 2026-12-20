@@ -14,8 +14,8 @@ import (
 
 const (
 	practicePrefix = "practice-"
-	// One worker and one review per stage, eight manager decisions and one final strategy.
-	practiceTurns = 2*len(protocol.StudioCycle) + 8 + 1
+	// One worker and one review per stage, a manager decision on every stage except release and finance, and one final strategy.
+	practiceTurns = 2*len(protocol.StudioCycle) + len(protocol.StudioCycle) - 2 + 1
 )
 
 // StartPractice arms the scheduler only after the dedicated daemon has successfully bound its socket.
@@ -68,7 +68,7 @@ func (s *Service) practiceTeam() (protocol.Bot, error) {
 	return manager, nil
 }
 
-// The day key is persisted in the same transaction as all ten stages. Restarting or missing a day never triggers a backlog of duplicate cycles.
+// The day key is persisted in the same transaction as every stage. Restarting or missing a day never triggers a backlog of duplicate cycles.
 func (s *Service) practiceStep(now time.Time) error {
 	if !s.deps.StudioPractice || !s.botsEnabled() {
 		return nil
@@ -143,7 +143,7 @@ func (s *Service) reviewPractice(it protocol.BotItem) error {
 	if m.Phase != "review" || m.Decision != "escalate" || m.DecisionReason != "" || m.ManagerID == "" || m.Check != "" || m.BaseTree != "" || m.BudgetReached() || it.Summary == "" {
 		return nil
 	}
-	if m.Stage != 5 && (m.Stage != len(protocol.StudioCycle)-1 || m.Strategy == nil) {
+	if m.Stage != protocol.StudioReleaseStage && (m.Stage != protocol.StudioFinanceStage || m.Strategy == nil) {
 		return nil
 	}
 	gm, err := s.studioManager(m)

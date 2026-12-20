@@ -46,38 +46,40 @@ func validateSignals(m *protocol.StudioMission) error {
 // collectSignals runs the owner's signals command in the checkout. A failing source is reported to the team instead of blocking the cycle; a command that edits the checkout is refused.
 func (r *studioRun) collectSignals() error {
 	m := r.item.Studio
-	ctx, cancel := context.WithTimeout(r.ctx, 5*time.Minute)
-	defer cancel()
-	before := ""
-	if m.BaseTree != "" {
-		tree, err := git.SnapshotTree(ctx, r.ws.Cwd)
-		if err != nil {
-			return err
-		}
-		before = tree
-	}
-	opts := worktree.RunOptions{Commands: []string{m.Signals}, Cwd: r.ws.Cwd}
-	if env := r.s.deps.WorkspaceEnv; env != nil {
-		opts.Env = env(r.ws.ID, r.ws.Cwd)
-	}
-	results, err := worktree.Run(ctx, opts)
-	out := ""
-	if len(results) > 0 {
-		out = strings.TrimSpace(results[0].Output)
-		if redact := r.s.deps.RedactOutput; redact != nil {
-			out = redact(r.ws.ID, out)
-		}
+	report, err := r.s.runSignals(r.ctx, r.ws, m.Signals, m.BaseTree != "")
+	if err != nil {
+		return err
 	}
 	if err := r.available(); err != nil {
 		return err
 	}
+	m.SignalReport = report
+	return r.save()
+}
+
+// runSignals produces the report the team and the watcher compare. A failing source becomes a report; only a command that edits the checkout is an error.
+func (s *Service) runSignals(parent context.Context, ws protocol.Workspace, command string, guard bool) (string, error) {
+	ctx, cancel := context.WithTimeout(parent, 5*time.Minute)
+	defer cancel()
+	before := ""
+	if guard {
+		tree, err := git.SnapshotTree(ctx, ws.Cwd)
+		if err != nil {
+			return "", err
+		}
+		before = tree
+	}
+	out, _, err := s.runInWorkspace(ctx, ws, command)
+	if parent.Err() != nil {
+		return "", parent.Err()
+	}
 	if before != "" {
-		after, e := git.SnapshotTree(ctx, r.ws.Cwd)
+		after, e := git.SnapshotTree(parent, ws.Cwd)
 		if e != nil {
-			return e
+			return "", e
 		}
 		if after != before {
-			return errors.New("the project signals command changed the checkout")
+			return "", errors.New("the project signals command changed the checkout")
 		}
 	}
 	switch {
@@ -88,11 +90,32 @@ func (r *studioRun) collectSignals() error {
 	case out == "":
 		out = "Signals command returned no data."
 	}
+	return clipOutput(out), nil
+}
+
+// runInWorkspace runs one owner-supplied command with the workspace environment and returns its redacted output.
+func (s *Service) runInWorkspace(ctx context.Context, ws protocol.Workspace, command string) (string, *int, error) {
+	opts := worktree.RunOptions{Commands: []string{command}, Cwd: ws.Cwd}
+	if env := s.deps.WorkspaceEnv; env != nil {
+		opts.Env = env(ws.ID, ws.Cwd)
+	}
+	results, err := worktree.Run(ctx, opts)
+	if len(results) == 0 {
+		return "", nil, err
+	}
+	out := strings.TrimSpace(results[0].Output)
+	if redact := s.deps.RedactOutput; redact != nil {
+		out = redact(ws.ID, out)
+	}
+	return out, results[0].ExitCode, err
+}
+
+// clipOutput keeps the last 4096 runes, where failures usually are.
+func clipOutput(out string) string {
 	if n := utf8.RuneCountInString(out); n > 4096 {
 		out = "…" + string([]rune(out)[n-4096:])
 	}
-	m.SignalReport = strings.ToValidUTF8(out, string(utf8.RuneError))
-	return r.save()
+	return strings.ToValidUTF8(out, string(utf8.RuneError))
 }
 
 // Preserve the outcome when the current evidence is replaced by a repair or an owner recheck.
@@ -134,7 +157,7 @@ func (r *studioRun) checkWorkspace() (e protocol.StudioEvidence) {
 	m := r.item.Studio
 	start := time.Now()
 	defer func() { e.FinishedAt = time.Now().UTC(); e.DurationMS = time.Since(start).Milliseconds() }()
-	ctx, cancel := context.WithTimeout(r.ctx, 20*time.Minute)
+	ctx, cancel := context.WithTimeout(r.ctx, m.CheckLimit())
 	defer cancel()
 	if m.BaseTree != "" {
 		tree, err := git.SnapshotTree(ctx, r.ws.Cwd)

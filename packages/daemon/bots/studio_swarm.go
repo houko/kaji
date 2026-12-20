@@ -5,7 +5,9 @@ package bots
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/yldm/kaji/packages/daemon/git"
 	"github.com/yldm/kaji/packages/protocol"
@@ -175,7 +177,7 @@ func (r *studioRun) swarmRound(brief string, review bool) error {
 		h, t := m.Hires[i], m.Tasks[i]
 		worker := *r
 		worker.worker, worker.ws = true, workspaces[i]
-		worker.item.Studio = &protocol.StudioMission{Room: m.Room}
+		worker.item.Studio = &protocol.StudioMission{Room: m.Room, TurnMinutes: m.TurnMinutes}
 		if h.Department != "" {
 			worker.item.Studio.Room = h.Department
 		}
@@ -333,14 +335,25 @@ next:
 }
 
 const (
+	lessonRecent  = 2
 	lessonDetails = 6
 	lessonTitles  = 30
 	lessonRunes   = 850
 )
 
-// Keep a stable record of accepted decisions in the assignment so a resumed run sees the same context. The newest records keep their details; older ones keep their brief and outcome so a long project does not forget earlier decisions.
-func projectLessons(items []protocol.BotItem, m *protocol.StudioMission) []string {
-	var notes, older []string
+// Keep a stable record of accepted decisions in the assignment so a resumed run sees the same context. The newest records and the ones closest to the brief keep their details; the rest keep their brief and outcome, most relevant first, so a long project does not forget earlier decisions.
+func projectLessons(items []protocol.BotItem, m *protocol.StudioMission, brief string) []string {
+	type lesson struct {
+		it    protocol.BotItem
+		text  string
+		score int
+	}
+	query := brief + " " + m.Criteria
+	if m.Mandate != nil {
+		query += " " + m.Mandate.Objective
+	}
+	terms := lessonTerms(query)
+	var all []lesson
 	for _, it := range items {
 		old := it.Studio
 		if m.ProjectID == "" || old == nil || old.ProjectID != m.ProjectID || old.Phase != "review" || it.Status != protocol.BotItemClosed {
@@ -350,23 +363,66 @@ func projectLessons(items []protocol.BotItem, m *protocol.StudioMission) []strin
 		if text == "" {
 			continue
 		}
-		if len(notes) < lessonDetails {
-			notes = append(notes, excerptRunes(fmt.Sprintf("#%d · %s / %s — %s", it.Number, old.Room, it.Title, text), lessonRunes))
-			continue
+		score := 0
+		for term := range lessonTerms(it.Title + " " + text) {
+			if terms[term] {
+				score++
+			}
 		}
-		outcome := old.DecisionReason
+		all = append(all, lesson{it, text, score})
+	}
+	// Items arrive newest first. Rank the rest by relevance, keeping recency as the tie-break.
+	recent := min(lessonRecent, len(all))
+	rest := slices.Clone(all[recent:])
+	slices.SortStableFunc(rest, func(a, b lesson) int { return b.score - a.score })
+	detailed := append(slices.Clone(all[:recent]), rest[:min(len(rest), lessonDetails-recent)]...)
+	rest = rest[min(len(rest), lessonDetails-recent):]
+	var notes, older []string
+	for _, l := range detailed {
+		notes = append(notes, excerptRunes(fmt.Sprintf("#%d · %s / %s — %s", l.it.Number, l.it.Studio.Room, l.it.Title, l.text), lessonRunes))
+	}
+	for _, l := range rest[:min(len(rest), lessonTitles)] {
+		outcome := l.it.Studio.DecisionReason
 		if outcome == "" {
-			outcome = strings.SplitN(strings.TrimSpace(it.Summary), "\n", 2)[0]
+			outcome = strings.SplitN(strings.TrimSpace(l.it.Summary), "\n", 2)[0]
 		}
-		older = append(older, excerptRunes(fmt.Sprintf("#%d · %s / %s — %s", it.Number, old.Room, it.Title, outcome), 200))
-		if len(older) == lessonTitles {
-			break
-		}
+		older = append(older, excerptRunes(fmt.Sprintf("#%d · %s / %s — %s", l.it.Number, l.it.Studio.Room, l.it.Title, outcome), 200))
 	}
 	if len(older) > 0 {
 		notes = append(notes, "Earlier accepted work:\n"+strings.Join(older, "\n"))
 	}
 	return notes
+}
+
+// lessonTerms splits text into lowercase words of Latin scripts and character bigrams of scripts written without spaces, which is enough to match a brief against earlier work in any of the app's languages.
+func lessonTerms(text string) map[string]bool {
+	terms := map[string]bool{}
+	var word []rune
+	var prev rune
+	flush := func() {
+		if len(word) >= 3 {
+			terms[string(word)] = true
+		}
+		word = word[:0]
+	}
+	for _, r := range strings.ToLower(text) {
+		switch {
+		case unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul):
+			flush()
+			if prev != 0 {
+				terms[string([]rune{prev, r})] = true
+			}
+			prev = r
+			continue
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			word = append(word, r)
+		default:
+			flush()
+		}
+		prev = 0
+	}
+	flush()
+	return terms
 }
 
 func excerptRunes(text string, limit int) string {

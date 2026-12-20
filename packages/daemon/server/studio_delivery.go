@@ -316,7 +316,7 @@ func (o StudioDelivery) approveDelivery(ctx context.Context, it protocol.BotItem
 		return errors.New("manual review required")
 	}
 	if m.DecisionReason != "" {
-		if o.Review == nil || !m.ManagerEscalated || m.ManagerID == "" || m.Decision != "escalate" || m.Stage == 5 || m.Stage == last || m.Evidence.Tree == "" || m.Evidence.Checkpoint == "" || m.Check != "" && !m.Evidence.Passed() {
+		if o.Review == nil || !m.ManagerEscalated || m.ManagerID == "" || m.Decision != "escalate" || m.Stage == protocol.StudioReleaseStage || m.Stage == last || m.Evidence.Tree == "" || m.Evidence.Checkpoint == "" || m.Check != "" && !m.Evidence.Passed() {
 			return errors.New("manual review required")
 		}
 		return o.Review(ctx, it)
@@ -361,7 +361,7 @@ func (r *DeliveryResult) follow(ctx context.Context, cl *client.Client, cycle, p
 			m := it.Studio
 			if it.Status == protocol.BotItemClosed {
 				closed++
-				if m.Stage == 5 && r.Package.Path == "" {
+				if m.Stage == protocol.StudioReleaseStage && r.Package.Path == "" {
 					if !m.Evidence.Passed() {
 						return errors.New("missing verified release evidence")
 					}

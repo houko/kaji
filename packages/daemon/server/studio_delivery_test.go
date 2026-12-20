@@ -126,7 +126,7 @@ func TestStudioDeliveryReview(t *testing.T) {
 	if o.approveDelivery(t.Context(), item) == nil {
 		t.Fatal("accepted unexpected gate")
 	}
-	m.Stage = 9
+	m.Stage = protocol.StudioFinanceStage
 	m.Strategy = &protocol.StudioStrategy{Action: "propose"}
 	m.StrategyUsed = true
 	m.StrategyTree = "changed"
@@ -145,7 +145,7 @@ func TestStudioDeliveryRecovery(t *testing.T) {
 		t.Fatal("expected an interruption at the manager gate")
 	}
 	paused, err := ReadDeliveryProgress(dir)
-	if err != nil || paused.State != "paused" || paused.Turns != 2 || len(paused.Stages) != 10 || paused.Stages[0].Summary == "" || paused.Stages[0].Closed {
+	if err != nil || paused.State != "paused" || paused.Turns != 2 || len(paused.Stages) != len(protocol.StudioCycle) || paused.Stages[0].Summary == "" || paused.Stages[0].Closed {
 		t.Fatalf("missing pending work: %v %+v", err, paused)
 	}
 	o.Resume = true
@@ -175,7 +175,8 @@ func TestStudioDeliveryRecovery(t *testing.T) {
 	if err != nil || checked.Turns != 15 || checked.Stages[3].Closed || checked.Stages[3].ExitCode == nil || *checked.Stages[3].ExitCode != 0 {
 		t.Fatalf("missing checked engineering handoff: %v", err)
 	}
-	for _, limit := range []int{29, 32} {
+	// The release is packaged at 21 turns. Operations closes at 27 after planning, three parallel departments, the lead review and the manager.
+	for _, limit := range []int{24, 27} {
 		o.MaxTurns = limit
 		if _, err := runDelivery(ctx, o, provider, t.Logf); err == nil {
 			t.Fatal("expected a pause before sign-off")
@@ -184,7 +185,7 @@ func TestStudioDeliveryRecovery(t *testing.T) {
 		if err != nil || saved.State != "paused" || saved.Turns != limit || saved.Package.Commit == "" || saved.Package.Commit != saved.Stages[5].Checkpoint {
 			t.Fatalf("missing release after %d turns: %v", limit, err)
 		}
-		if saved.Stages[8].Closed != (limit == 32) || saved.Stages[9].Closed || provider.plans.Load() != 0 {
+		if saved.Stages[protocol.StudioOperationsStage].Closed != (limit == 27) || saved.Stages[protocol.StudioFinanceStage].Closed || provider.plans.Load() != 0 {
 			t.Fatal("incorrect sign-off or premature planning")
 		}
 		if saved.Stages[3].Checkpoint != checked.Stages[3].Checkpoint {
@@ -193,18 +194,18 @@ func TestStudioDeliveryRecovery(t *testing.T) {
 		if saved.Stages[0].Checkpoint != paused.Stages[0].Checkpoint {
 			t.Fatal("recreated the checked kickoff")
 		}
-		if limit == 29 {
+		if limit == 24 {
 			if err := os.Remove(saved.Package.Path); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
-	o.MaxTurns = 33
+	o.MaxTurns = 30
 	result, err := runDelivery(ctx, o, provider, t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Cycle != paused.Cycle || result.ProjectID != paused.ProjectID || result.State != "complete" || result.Stages[0].Summary != paused.Stages[0].Summary || result.Strategy == nil || result.Turns != 33 || provider.plans.Load() != 1 || provider.workers.Load() != 3 {
+	if result.Cycle != paused.Cycle || result.ProjectID != paused.ProjectID || result.State != "complete" || result.Stages[0].Summary != paused.Stages[0].Summary || result.Strategy == nil || result.Turns != 30 || provider.plans.Load() != 1 || provider.workers.Load() != 3 || provider.operations.Load() != 3 {
 		t.Fatal("failed to resume original cycle")
 	}
 	if _, err := os.Stat(result.Package.Path); err != nil {

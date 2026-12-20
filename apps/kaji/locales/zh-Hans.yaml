@@ -5963,7 +5963,7 @@ studioManagerName:
 studioPoolAuto:
   message: "重启后续接安全断点"
 studioRecruitHeads:
-  message: "补齐空缺主管（最多 9 人）"
+  message: "补齐空缺主管（最多 7 人）"
 studioFlowSource:
   message: "项目 / 来源"
 studioFlowTarget:
@@ -6130,3 +6130,49 @@ studioDeskStaffing:
   message: "代岗阶段"
 studioTurnsUsed:
   message: "已用轮次"
+studioHeadModels:
+  message: "部门负责人模型"
+studioHeadModelsHint:
+  message: "例如 engineering=codex/gpt-5.5, design=claude"
+studioTurnMinutes:
+  message: "单轮超时"
+studioTurnMinutesHint:
+  message: "分钟，默认 30"
+studioCheckMinutes:
+  message: "检查超时"
+studioCheckMinutesHint:
+  message: "分钟，默认 20"
+studioWatchHours:
+  message: "监测信号"
+studioWatchHoursHint:
+  message: "每隔几小时重读信号，0–168"
+studioChangeRequest:
+  message: "创建草稿 PR"
+studioChangeRequestConfirm:
+  message: "推送分支并创建草稿 PR？"
+studioChangeRequestOpening:
+  message: "正在创建草稿 PR…"
+studioChangeRequestRetry:
+  message: "重试创建草稿 PR"
+studioChangeRequestOpen:
+  message: "查看 PR"
+studioActions:
+  message: "待你执行的外部操作"
+studioActionProposed:
+  message: "待处理"
+studioActionRunning:
+  message: "执行中"
+studioActionDone:
+  message: "已完成"
+studioActionFailed:
+  message: "失败"
+studioActionDismissed:
+  message: "已忽略"
+studioActionRun:
+  message: "执行"
+studioActionConfirm:
+  message: "按原样执行这条命令？"
+studioActionDismiss:
+  message: "忽略"
+studioDeskAction:
+  message: "外部操作"

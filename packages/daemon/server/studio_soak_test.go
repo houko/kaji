@@ -83,10 +83,10 @@ func startRehearsal(t *testing.T) (*Daemon, string) {
 	return d, lead.ID
 }
 
-// The practice provider uses one work turn and one review per stage, eight management decisions and one strategy turn.
+// The practice provider uses one work turn and one review per stage, a management decision for every stage but release and finance, and one strategy turn.
 func TestStudioSingleSeatCompany(t *testing.T) {
 	d, lead := startRehearsal(t)
-	const turns = 29
+	const turns = 3*len(protocol.StudioCycle) - 1
 	if _, err := d.bots.SetStudioLimits(protocol.StudioLimits{DailyTurns: turns}); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func rehearseCompany(t *testing.T, d *Daemon, lead string, cycle int) {
 		case <-ticker.C:
 		}
 		items, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
-		if err != nil || len(items) != 10*(cycle+1) {
+		if err != nil || len(items) != len(protocol.StudioCycle)*(cycle+1) {
 			t.Fatalf("unexpected queue count %d: %v", len(items), err)
 		}
 		complete := 0
@@ -141,7 +141,7 @@ func rehearseCompany(t *testing.T, d *Daemon, lead string, cycle int) {
 			if item.Status != protocol.BotItemNeedsYou {
 				continue
 			}
-			if m.Phase != "review" || (m.Stage != 5 && m.Stage != 9) || m.Stage == 9 && m.Strategy == nil {
+			if m.Phase != "review" || (m.Stage != 5 && m.Stage != protocol.StudioFinanceStage) || m.Stage == protocol.StudioFinanceStage && m.Strategy == nil {
 				t.Fatalf("unexpected review at stage %d: %s", m.Stage, item.WaitReason)
 			}
 			item.Status = protocol.BotItemClosed
@@ -149,7 +149,7 @@ func rehearseCompany(t *testing.T, d *Daemon, lead string, cycle int) {
 				t.Fatal(err)
 			}
 		}
-		if complete == 10 {
+		if complete == len(protocol.StudioCycle) {
 			return
 		}
 	}

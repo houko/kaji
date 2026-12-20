@@ -48,17 +48,17 @@ func TestPracticeOpening(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(op.Knowledge) != 10 {
+		if len(op.Knowledge) != len(protocol.StudioCycle) {
 			return false
 		}
-		if len(op.Minutes) != 0 || op.Ledger.Total.Turns != 29 || op.Limits.DailyTurns != 40 {
+		if len(op.Minutes) != 0 || op.Ledger.Total.Turns != 3*len(protocol.StudioCycle)-1 || op.Limits.DailyTurns != 40 {
 			t.Fatalf("unexpected opening totals %+v", op.Ledger.Total)
 		}
 		return true
 	})
 	check := func() {
 		bots, err := d.bots.ListBots()
-		if err != nil || len(bots) != 10 {
+		if err != nil || len(bots) != len(protocol.StudioCycle) {
 			t.Fatalf("bots: %d %v", len(bots), err)
 		}
 		for _, b := range bots {
@@ -67,11 +67,11 @@ func TestPracticeOpening(t *testing.T) {
 			}
 		}
 		staff, err := d.bots.StudioStaff()
-		if err != nil || len(staff) != 20 {
+		if err != nil || len(staff) != 2*len(protocol.StudioCycle) {
 			t.Fatalf("staff: %d %v", len(staff), err)
 		}
 		list, err := d.bots.ListItems(protocol.BotItemListRequest{IncludeClosed: true})
-		if err != nil || len(list) != 10 {
+		if err != nil || len(list) != len(protocol.StudioCycle) {
 			t.Fatalf("orders: %d %v", len(list), err)
 		}
 		for _, it := range list {

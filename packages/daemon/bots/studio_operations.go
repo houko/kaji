@@ -36,11 +36,23 @@ func studioFindings(op *protocol.StudioOperations, all []protocol.BotItem) {
 			continue
 		}
 		entry := protocol.StudioFinding{ItemID: it.ID, Title: excerptRunes(it.Title, 150), ProjectID: m.ProjectID, Lead: m.Lead, Room: m.Room}
+		// Proposed external actions wait for the owner even after the stage closed.
+		var proposed []string
+		for _, a := range m.Actions {
+			if a.Status == actionProposed {
+				proposed = append(proposed, a.Command)
+			}
+		}
+		if len(proposed) > 0 && len(op.Attention) < 50 {
+			action := entry
+			action.Kind, action.Detail = "action", excerptRunes(strings.Join(proposed, "\n"), 400)
+			op.Attention = append(op.Attention, action)
+		}
 		if it.Status == protocol.BotItemClosed {
 			if m.Phase == "review" && len(op.Knowledge) < 100 {
 				entry.Kind = "accepted"
 				entry.Detail = excerptRunes(strings.TrimSpace(it.Summary+" "+m.Minutes+" "+m.Feedback), 600)
-				if m.Stage == 5 && m.Cycle != "" && m.Evidence.Passed() && m.Evidence.Checkpoint != "" {
+				if m.Stage == protocol.StudioReleaseStage && m.Cycle != "" && m.Evidence.Passed() && m.Evidence.Checkpoint != "" {
 					entry.Kind = "release"
 				}
 				if entry.Detail != "" || entry.Kind == "release" {
@@ -109,7 +121,7 @@ func studioFindings(op *protocol.StudioOperations, all []protocol.BotItem) {
 		}
 		op.Minutes = append(op.Minutes, f)
 	}
-	priority := map[string]int{"budget": 0, "blocked": 1, "conflict": 2, "decision": 3, "proposal": 4, "staffing": 5, "feedback": 6, "working": 7, "queued": 8, "held": 9}
+	priority := map[string]int{"budget": 0, "blocked": 1, "conflict": 2, "decision": 3, "action": 4, "proposal": 5, "staffing": 6, "feedback": 7, "working": 8, "queued": 9, "held": 10}
 	order := func(a, b protocol.StudioFinding) int {
 		if n := cmp.Compare(priority[a.Kind], priority[b.Kind]); n != 0 {
 			return n

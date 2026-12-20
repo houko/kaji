@@ -91,10 +91,16 @@ func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pen
 	if req.MaxTurns < 0 || req.MaxTurns > protocol.MaxStudioTurns || req.Repairs < 0 || req.Repairs > protocol.MaxStudioRepairs || req.AutoRounds < 0 || req.AutoRounds > protocol.MaxStudioAutoRounds {
 		return empty, errors.New("invalid turn ceiling, repair allowance or pre-approved rounds")
 	}
+	if req.TurnMinutes < 0 || req.TurnMinutes > protocol.MaxStudioTurnMinutes || req.CheckMinutes < 0 || req.CheckMinutes > protocol.MaxStudioCheckMinutes || req.WatchHours < 0 || req.WatchHours > protocol.MaxStudioWatchHours {
+		return empty, errors.New("invalid turn timeout, check timeout or watch interval")
+	}
 	if pending == nil && req.Feedback == "" {
 		// Queued stages and revisions inherit these settings from the approved cycle.
 		if (req.AutoRelease || req.AutoRounds > 0) && !req.Managed || req.AutoRounds > 0 && strings.TrimSpace(req.Objective) == "" {
 			return empty, errors.New("pre-approval requires a managed project, and pre-approved rounds require a long-term objective")
+		}
+		if req.WatchHours > 0 && (!req.Company || req.AutoRounds == 0 || strings.TrimSpace(req.Signals) == "") {
+			return empty, errors.New("watching requires a company cycle with project signals and pre-approved rounds")
 		}
 		if req.Signals != "" && !req.Company {
 			return empty, errors.New("project signals require a company cycle")
@@ -186,6 +192,7 @@ func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pen
 			req.Parallelism = m.Parallelism
 			req.BudgetUSD, req.Quotas = m.BudgetUSD, m.Quotas
 			req.MaxTurns, req.Repairs, req.AutoRelease, req.Signals = m.MaxTurns, m.Repairs, m.AutoRelease, m.Signals
+			req.TurnMinutes, req.CheckMinutes = m.TurnMinutes, m.CheckMinutes
 			req.Kickoff = m.Kickoff
 			req.Level = m.Level
 			req.Upper, req.Swarm, req.NativeSwarm = m.Upper, m.Swarm, m.NativeSwarm
@@ -241,6 +248,7 @@ func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pen
 	mission := &protocol.StudioMission{Kickoff: req.Kickoff, Level: req.Level, BudgetUSD: req.BudgetUSD, Quotas: req.Quotas, NativeSwarm: req.NativeSwarm, Parallelism: req.Parallelism, Swarm: req.Swarm, Upper: req.Upper, Delivery: req.Delivery, Room: req.Room, ProjectID: req.ProjectID, Previous: req.ContinueFrom, Criteria: req.Criteria, Feedback: req.Feedback, Lead: b.Name, Provider: b.Provider, Model: b.Model, Seats: req.Seats, Phase: "planning", Check: strings.TrimSpace(req.Check)}
 	mission.Priority, mission.AutoResume = req.Priority, req.AutoResume
 	mission.MaxTurns, mission.Repairs, mission.AutoRelease, mission.Signals = req.MaxTurns, req.Repairs, req.AutoRelease, strings.TrimSpace(req.Signals)
+	mission.TurnMinutes, mission.CheckMinutes = req.TurnMinutes, req.CheckMinutes
 	mission.QueuePermission = b.PermissionMode
 	if pending != nil {
 		if pending.Studio.Provider != b.Provider || pending.Studio.Model != b.Model || pending.Studio.QueuePermission != b.PermissionMode {
@@ -440,7 +448,7 @@ func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pen
 		if err != nil {
 			return empty, err
 		}
-		mission.Resources = projectLessons(prior, mission)
+		mission.Resources = projectLessons(prior, mission, item.Title)
 	}
 	if pending != nil && mission.Cycle != "" {
 		if mission.Stage == 0 {
@@ -614,9 +622,9 @@ func (r *studioRun) turn(id, prompt string) (string, error) {
 	})
 	defer unsubscribe()
 	ctx := r.ctx
-	if r.item.Studio.ManagerID != "" {
+	if limit := r.item.Studio.TurnLimit(); limit > 0 {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, 30*time.Minute)
+		ctx, cancel = context.WithTimeout(ctx, limit)
 		defer cancel()
 	}
 	started := time.Now()
@@ -796,7 +804,7 @@ func (r *studioRun) execute(previous string) error {
 	if mission.Feedback != "" {
 		brief += "\nCEO revision: " + mission.Feedback + "\nAddress the feedback on the existing checkout, preserve prior work and report what changed."
 	}
-	if mission.ManagerID != "" && mission.Room == "engineering" && mission.BaseTree != "" {
+	if usesTasks(mission) {
 		mission.Phase = "building"
 		if err := r.buildTasks(brief, ""); err != nil {
 			return err
@@ -914,6 +922,7 @@ func (r *studioRun) finishReport(report string, err error) error {
 		return errors.New("the team lead submitted an empty delivery report")
 	}
 	r.item.Summary = report
+	recordActions(r.item.Studio, report)
 	return r.verify()
 }
 

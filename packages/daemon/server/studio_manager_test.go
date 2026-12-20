@@ -25,6 +25,7 @@ type companyProvider struct {
 	repairs       atomic.Int32
 	plans         atomic.Int32
 	workers       atomic.Int32
+	operations    atomic.Int32
 	reviewStarted chan struct{}
 	reviewStopped chan struct{}
 	interrupt     atomic.Bool
@@ -40,6 +41,8 @@ func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, 
 	switch {
 	case strings.HasPrefix(r.Prompt, "[Studio plan "):
 		text = `[{"role":"Owner","task":"Review this stage"}]`
+	case strings.HasPrefix(r.Prompt, "[Studio tasks]") && strings.Contains(r.Prompt, "Use only ops, support or data"):
+		text = `[{"title":"write runbook","department":"ops"},{"title":"write help","department":"support"},{"title":"measure","department":"data"}]`
 	case strings.HasPrefix(r.Prompt, "[Studio tasks]"):
 		text = `[{"title":"make art","department":"design"},{"title":"make game","department":"engineering"},{"title":"add tests","department":"launch","dependsOn":[1,2]}]`
 	case strings.HasPrefix(r.Prompt, "[Studio strategy]"):
@@ -49,6 +52,10 @@ func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, 
 		}
 		if p.signals != "" && !strings.Contains(r.Prompt, p.signals) {
 			return providers.TurnResult{}, fmt.Errorf("strategy lacks current project signals")
+		}
+		if strings.Contains(r.Prompt, "signals-quiet") {
+			text = `{"action":"hold","reason":"Nothing changed in the project."}`
+			break
 		}
 		text = `{"action":"propose","reason":"A check needed a repair.","brief":"Add onboarding regression tests","criteria":"Launch passes without a retry."}`
 	case strings.HasPrefix(r.Prompt, "[Studio manager]"):
@@ -76,6 +83,16 @@ func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, 
 		}
 	case strings.HasPrefix(r.Prompt, "[Studio review]") && strings.Contains(r.Prompt, "#1 design:") && p.interrupt.Swap(false):
 		return providers.TurnResult{}, fmt.Errorf("interrupt after integration")
+	case strings.Contains(r.Prompt, "Your sole assignment") && (strings.HasPrefix(r.Prompt, "[Studio work ops]") || strings.HasPrefix(r.Prompt, "[Studio work support]") || strings.HasPrefix(r.Prompt, "[Studio work data]")):
+		p.operations.Add(1)
+		department := strings.TrimSuffix(strings.Fields(r.Prompt)[2], "]")
+		if err := os.WriteFile(filepath.Join(r.Cwd, department+".md"), []byte(department), 0600); err != nil {
+			return providers.TurnResult{}, err
+		}
+		text = "Readiness notes written."
+		if department == "ops" {
+			text += "\nACTION: ./deploy.sh staging -- publish the release candidate"
+		}
 	case strings.Contains(r.Prompt, "Your sole assignment"):
 		p.workers.Add(1)
 		name := "game"
@@ -113,7 +130,7 @@ func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, 
 }
 
 func TestStudioManagedCompany(t *testing.T) {
-	for _, scenario := range []string{"approved", "bad-verdict", "failed-twice", "repairs", "checkout-drift", "restart", "restart-drift", "takeover", "strategy", "delivery", "preapproved"} {
+	for _, scenario := range []string{"approved", "bad-verdict", "failed-twice", "repairs", "checkout-drift", "restart", "restart-drift", "takeover", "strategy", "delivery", "preapproved", "watch"} {
 		t.Run(scenario, func(t *testing.T) { testStudioManagedCompany(t, scenario) })
 	}
 }
@@ -193,7 +210,7 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 			t.Fatal("pre-approved release accepted without a manager")
 		}
 	}
-	gates := []int{5, 9}
+	gates := []int{protocol.StudioReleaseStage, protocol.StudioFinanceStage}
 	wantRepairs := int32(1)
 	switch scenario {
 	case "bad-verdict":
@@ -207,6 +224,15 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 		order.BudgetUSD, order.MaxTurns, order.AutoRelease, order.AutoRounds = 0, 400, true, 1
 	case "checkout-drift":
 		gates, order.Check, wantRepairs = []int{3}, "touch unexpected && exit 1", 0
+	case "watch":
+		// The signals live outside the checkout, so a change in them is not a change in the accepted result.
+		order.Objective, order.BudgetUSD, order.MaxTurns, order.AutoRelease, order.AutoRounds, order.WatchHours = "Improve onboarding", 0, 400, true, 1, 1
+		signals := filepath.Join(t.TempDir(), "signals")
+		if err := os.WriteFile(signals, []byte("signals-quiet"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		order.Signals = "cat " + signals
+		defer testStudioWatch(t, ctx, cl, d, p, signals)
 	}
 	first, err := cl.StudioOrder(ctx, order)
 	if err != nil {
@@ -243,6 +269,9 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 		}
 		return
 	}
+	if scenario == "watch" {
+		return
+	}
 	if scenario == "preapproved" {
 		waitFor(t, 60*time.Second, "pre-approved second round", func() bool {
 			list, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
@@ -268,12 +297,12 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 			return false
 		})
 		list, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
-		if err != nil || len(list) != 20 {
+		if err != nil || len(list) != 2*len(protocol.StudioCycle) {
 			t.Fatal(err, len(list))
 		}
 		for _, it := range list {
 			if m := it.Studio; m.Cycle == first.Studio.Cycle {
-				if it.Status != protocol.BotItemClosed || m.Stage == 5 && m.Decision != "approve" || m.Stage == 9 && m.NextCycle == "" {
+				if it.Status != protocol.BotItemClosed || m.Stage == 5 && m.Decision != "approve" || m.Stage == protocol.StudioFinanceStage && m.NextCycle == "" {
 					t.Fatalf("stage %d not closed by the manager: %s", m.Stage, m.Decision)
 				}
 				if m.Stage > 0 && m.PriorTurns == 0 {
@@ -311,7 +340,7 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 			t.Fatal("stale takeover replayed")
 		}
 		items, e := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
-		if e != nil || len(items) != 10 {
+		if e != nil || len(items) != len(protocol.StudioCycle) {
 			t.Fatal(e, len(items))
 		}
 		for _, it := range items {
@@ -368,7 +397,7 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 		var pending protocol.BotItem
 		waitFor(t, 40*time.Second, "managed stage", func() bool {
 			list, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
-			if err != nil || len(list) != 10 {
+			if err != nil || len(list) != len(protocol.StudioCycle) {
 				t.Fatal(len(list), err)
 			}
 			for _, it := range list {
@@ -393,6 +422,21 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 						t.Fatalf("engineering: %+v", m)
 					}
 				}
+				if m.Stage == protocol.StudioOperationsStage && it.Status == protocol.BotItemClosed {
+					// Operations, support and data work in parallel checkouts, and only the owner can run what they propose.
+					if len(m.Tasks) != 3 || m.Tasks[0].Department != "ops" || m.Tasks[1].Department != "support" || m.Tasks[2].Department != "data" || m.Tasks[0].WorkspaceID == m.Tasks[1].WorkspaceID || p.operations.Load() != 3 {
+						t.Fatalf("operations: %+v", m.Tasks)
+					}
+					if len(m.Actions) != 1 || m.Actions[0].Command != "./deploy.sh staging" || m.Actions[0].Department != "ops" || m.Actions[0].Status != "proposed" {
+						t.Fatalf("actions: %+v", m.Actions)
+					}
+					ws, _, _ := d.store.GetWorkspace(it.WorkspaceID)
+					for _, f := range []string{"ops.md", "support.md", "data.md"} {
+						if _, err := os.Stat(filepath.Join(ws.Cwd, f)); err != nil {
+							t.Fatal("operations work not integrated", err)
+						}
+					}
+				}
 			}
 			return pending.ID != ""
 		})
@@ -412,7 +456,7 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 		if restart {
 			break
 		}
-		if scenario == "strategy" && gate == 9 {
+		if scenario == "strategy" && gate == protocol.StudioFinanceStage {
 			if p.plans.Load() != 1 || pending.Studio.Strategy == nil || pending.Studio.Strategy.Action != "propose" {
 				t.Fatalf("missing recommendation: %s", pending.Studio.DecisionReason)
 			}
@@ -435,7 +479,7 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 			}
 			waitFor(t, 15*time.Second, "second kickoff", func() bool {
 				list, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
-				if err != nil || len(list) != 20 {
+				if err != nil || len(list) != 2*len(protocol.StudioCycle) {
 					t.Fatal(err, len(list))
 				}
 				kickoff := false
@@ -508,6 +552,60 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 	}
 	if shipGit(t, repo, "status", "--porcelain") != "" {
 		t.Fatal("changed original checkout")
+	}
+}
+
+// A settled round keeps reading its signals. Unchanged signals hold; changed signals reopen the strategy, which spends the pre-approved round.
+func testStudioWatch(t *testing.T, ctx context.Context, cl *client.Client, d *Daemon, p *companyProvider, signals string) {
+	t.Helper()
+	var settled protocol.BotItem
+	waitFor(t, 60*time.Second, "held settlement", func() bool {
+		list, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range list {
+			if m := it.Studio; m.Stage == protocol.StudioFinanceStage && it.Status == protocol.BotItemNeedsYou && m.Strategy != nil {
+				if m.Strategy.Action != "hold" || m.Mandate.WatchHours != 1 || !strings.Contains(m.SignalReport, "signals-quiet") {
+					t.Fatalf("settlement: %+v", m.Strategy)
+				}
+				settled = it
+				return true
+			}
+		}
+		return false
+	})
+	if err := os.WriteFile(signals, []byte("signals-spike"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Make the reading due instead of waiting an hour; the daemon's sweep picks it up.
+	cur, _, err := d.store.GetBotItem(settled.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().Add(-2 * time.Hour)
+	cur.Studio.WatchedAt = &past
+	if _, err := d.store.SaveBotItem(cur); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 90*time.Second, "watched round", func() bool {
+		list, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range list {
+			if m := it.Studio; m.Mandate != nil && m.Mandate.Round == 2 && m.Stage == 0 {
+				if m.Mandate.AutoRounds != 0 || m.Mandate.WatchHours != 1 || p.plans.Load() != 2 {
+					t.Fatalf("watched round: %+v, %d plans", m.Mandate, p.plans.Load())
+				}
+				return true
+			}
+		}
+		return false
+	})
+	old, _, err := d.store.GetBotItem(settled.ID)
+	if err != nil || old.Studio.NextCycle == "" || old.Studio.Strategy == nil || old.Studio.Strategy.Action != "propose" || !strings.Contains(old.Studio.SignalReport, "signals-spike") {
+		t.Fatalf("settlement after the change: %+v %v", old.Studio.Strategy, err)
 	}
 }
 

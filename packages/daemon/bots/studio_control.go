@@ -79,6 +79,12 @@ func (s *Service) StudioControl(req protocol.StudioControl) (protocol.BotItem, e
 	if req.Action == "handoff" {
 		return s.handoffStudio(item)
 	}
+	if req.Action == "open-pr" {
+		return s.openChangeRequest(item)
+	}
+	if req.Action == "run-action" || req.Action == "dismiss-action" {
+		return s.controlAction(item, req.Action, req.ActionID)
+	}
 	if m.QueuedAt != nil && m.StartedAt == nil {
 		if req.Action == "note" {
 			return s.queueNote(item, req.Assignment)
@@ -197,6 +203,14 @@ func (s *Service) StudioControl(req protocol.StudioControl) (protocol.BotItem, e
 	default:
 		return empty, errors.New("unknown studio action")
 	}
+	return s.relaunchStudio(item, req.Action, verifyOnly)
+}
+
+// relaunchStudio restarts a settled assignment on its own checkout and team after the caller changed what it should do. The caller holds studioMu.
+func (s *Service) relaunchStudio(item protocol.BotItem, action string, verifyOnly bool) (protocol.BotItem, error) {
+	var empty protocol.BotItem
+	m := item.Studio
+	resumeReview := action == "resume-review"
 	ws, ok, err := s.deps.Store.GetWorkspace(item.WorkspaceID)
 	if err != nil {
 		return empty, err
@@ -211,7 +225,7 @@ func (s *Service) StudioControl(req protocol.StudioControl) (protocol.BotItem, e
 	if !s.botsEnabled() || b.Paused || b.Provider != m.Provider || m.Model != "" && b.Model != m.Model || m.QueuedAt != nil && m.QueuePermission != b.PermissionMode {
 		return empty, errors.New("manager paused or configuration changed")
 	}
-	if req.Action == "resume-checkpoint" && m.ManagerID != "" && m.Provider != "demo" {
+	if action == "resume-checkpoint" && m.ManagerID != "" && m.Provider != "demo" {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		tree, err := git.SnapshotTree(ctx, ws.Cwd)

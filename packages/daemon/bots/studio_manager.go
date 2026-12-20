@@ -71,7 +71,7 @@ func (r *studioRun) manageReview() error {
 	if m.BudgetReached() {
 		return manual(errBudget.Error())
 	}
-	final := m.Stage == len(protocol.StudioCycle)-1
+	final := m.Stage == protocol.StudioFinanceStage
 	if final && m.Mandate != nil && !m.StrategyUsed {
 		if err := r.planNextCycle(); err != nil {
 			return manual(err.Error())
@@ -85,7 +85,7 @@ func (r *studioRun) manageReview() error {
 		return manual(reason)
 	}
 	// The release gate stays with the owner unless the owner pre-approved checked local releases.
-	if m.Stage == 5 && !m.AutoRelease {
+	if m.Stage == protocol.StudioReleaseStage && !m.AutoRelease {
 		return manual("")
 	}
 	if m.Provider != "demo" && (m.BaseTree == "" || m.Evidence == nil || m.Evidence.Tree == "") {

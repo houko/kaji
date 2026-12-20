@@ -143,7 +143,7 @@ func StudioPractice(t *testing.T) {
 			if practice {
 				app.WaitUntil(55*time.Second, func() bool {
 					op, err := host.StudioOperations(t.Context())
-					return err == nil && op.Practice && len(op.Knowledge) == 10 && len(op.Minutes) == 0
+					return err == nil && op.Practice && len(op.Knowledge) == len(protocol.StudioCycle) && len(op.Minutes) == 0
 				})
 				fixture.ExpireToasts(app)
 			}
@@ -206,7 +206,9 @@ func studioCycle(t *testing.T, managed, strategy bool) {
 		} else {
 			app.Type("id:studio-cycle-turns", "80")
 			app.Type("id:studio-repairs", "2")
-			if !app.Exists("id:studio-auto-release") || !app.Exists("id:studio-auto-rounds") {
+			app.Type("id:studio-turn-minutes", "45")
+			app.Type("id:studio-check-minutes", "15")
+			if !app.Exists("id:studio-auto-release") || !app.Exists("id:studio-auto-rounds") || !app.Exists("id:studio-watch-hours") || !app.Exists("id:studio-head-models") {
 				t.Fatal("pre-approval controls missing")
 			}
 		}
@@ -222,13 +224,13 @@ func studioCycle(t *testing.T, managed, strategy bool) {
 		var releaseID string
 		app.WaitUntil(40*time.Second, func() bool {
 			list, err := host.ListBotItems(t.Context(), protocol.BotItemListRequest{IncludeClosed: true})
-			if err != nil || len(list) != 10 {
+			if err != nil || len(list) != len(protocol.StudioCycle) {
 				return false
 			}
 			for _, it := range list {
-				if m := it.Studio; m != nil && m.Stage == 5 && m.Phase == "review" && m.ManagerID != "" {
-					if !strategy && (m.MaxTurns != 80 || m.Repairs != 2 || m.TurnsUsed() == 0) {
-						t.Fatalf("form settings not applied: %d turns, %d repairs", m.MaxTurns, m.Repairs)
+				if m := it.Studio; m != nil && m.Stage == protocol.StudioReleaseStage && m.Phase == "review" && m.ManagerID != "" {
+					if !strategy && (m.MaxTurns != 80 || m.Repairs != 2 || m.TurnMinutes != 45 || m.CheckMinutes != 15 || m.TurnsUsed() == 0) {
+						t.Fatalf("form settings not applied: %d turns, %d repairs, %d/%d minutes", m.MaxTurns, m.Repairs, m.TurnMinutes, m.CheckMinutes)
 					}
 					releaseID = it.ID
 					return true
@@ -248,11 +250,11 @@ func studioCycle(t *testing.T, managed, strategy bool) {
 			var financeID string
 			app.WaitUntil(40*time.Second, func() bool {
 				list, err := host.ListBotItems(t.Context(), protocol.BotItemListRequest{IncludeClosed: true})
-				if err != nil || len(list) != 10 {
+				if err != nil || len(list) != len(protocol.StudioCycle) {
 					return false
 				}
 				for _, it := range list {
-					if m := it.Studio; m != nil && m.Stage == 9 && it.Status == protocol.BotItemNeedsYou {
+					if m := it.Studio; m != nil && m.Stage == protocol.StudioFinanceStage && it.Status == protocol.BotItemNeedsYou {
 						if m.Strategy == nil || m.Strategy.Action != "propose" {
 							t.Fatalf("missing proposal %s", m.DecisionReason)
 						}
@@ -282,7 +284,7 @@ func studioCycle(t *testing.T, managed, strategy bool) {
 			app.Press("id:studio-fund-next")
 			app.WaitUntil(15*time.Second, func() bool {
 				list, err := host.ListBotItems(t.Context(), protocol.BotItemListRequest{IncludeClosed: true})
-				if err != nil || len(list) != 20 {
+				if err != nil || len(list) != 2*len(protocol.StudioCycle) {
 					return false
 				}
 				for _, it := range list {
@@ -330,12 +332,12 @@ func studioCycle(t *testing.T, managed, strategy bool) {
 		app.WaitForGone(control, 6*time.Second)
 		app.WaitUntil(6*time.Second, func() bool {
 			items, err := host.ListBotItems(t.Context(), protocol.BotItemListRequest{IncludeClosed: true})
-			if err != nil || len(items) != 10 {
+			if err != nil || len(items) != len(protocol.StudioCycle) {
 				return false
 			}
 			for _, it := range items {
 				m := it.Studio
-				if m == nil || m.OwnerReview != (m.Stage >= 5) || m.OwnerReview && m.AutoResume {
+				if m == nil || m.OwnerReview != (m.Stage >= protocol.StudioReleaseStage) || m.OwnerReview && m.AutoResume {
 					return false
 				}
 			}
@@ -350,7 +352,7 @@ func studioCycle(t *testing.T, managed, strategy bool) {
 				return false
 			}
 			for _, it := range items {
-				if m := it.Studio; m != nil && m.Stage == 6 {
+				if m := it.Studio; m != nil && m.Stage == protocol.StudioOperationsStage {
 					return m.OwnerReview && m.Phase == "review" && m.Decision == "" && it.Status == protocol.BotItemNeedsYou
 				}
 			}
@@ -362,7 +364,7 @@ func studioCycle(t *testing.T, managed, strategy bool) {
 	app.Press("id:studio-accept")
 	app.WaitUntil(20*time.Second, func() bool {
 		list, err := host.ListBotItems(t.Context(), protocol.BotItemListRequest{IncludeClosed: true})
-		if err != nil || len(list) != 10 {
+		if err != nil || len(list) != len(protocol.StudioCycle) {
 			return false
 		}
 		for _, it := range list {
@@ -372,6 +374,14 @@ func studioCycle(t *testing.T, managed, strategy bool) {
 		}
 		return false
 	})
+	// One cycle fills exactly one page of the wall. A held commission adds the row that pages it.
+	list, err := host.ListBotItems(t.Context(), protocol.BotItemListRequest{IncludeClosed: true})
+	if err != nil || len(list) == 0 {
+		t.Fatal(err)
+	}
+	if _, err := host.StudioOrder(t.Context(), protocol.StudioOrder{Enqueue: true, Hold: true, Room: "product", Brief: "Archive the playtest notes", Seats: 1, BotID: list[0].BotID}); err != nil {
+		t.Fatal(err)
+	}
 	app.Press("id:studio-close")
 	app.Press("id:studio-live")
 	app.Press("id:studio-wall-5")

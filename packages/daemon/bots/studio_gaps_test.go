@@ -74,7 +74,7 @@ func TestStudioProjectLessonsKeepEarlierWork(t *testing.T) {
 	for i := range 12 {
 		items = append(items, protocol.BotItem{Number: 12 - i, Title: fmt.Sprintf("brief %d", 12-i), Status: protocol.BotItemClosed, Summary: fmt.Sprintf("result %d\ndetails", 12-i), Studio: &protocol.StudioMission{ProjectID: "p", Phase: "review", Room: "product"}})
 	}
-	notes := projectLessons(items, &protocol.StudioMission{ProjectID: "p"})
+	notes := projectLessons(items, &protocol.StudioMission{ProjectID: "p"}, "")
 	if len(notes) != lessonDetails+1 || !strings.Contains(notes[0], "#12") {
 		t.Fatalf("lessons: %q", notes)
 	}
