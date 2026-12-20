@@ -273,7 +273,7 @@ func TestStudioProductionPlan(t *testing.T) {
 		plan := building(level, up)
 		w := officeWorld("meeting")
 		w.level, w.upper, w.built = level, up, buildStudio(t)
-		if err := fitStorey(w.built, plan); err != nil {
+		if err := fitStorey(w.built, plan, ""); err != nil {
 			t.Fatal(err)
 		}
 		f := Floor{Office: true, Room: "meeting", Level: level, Upper: up}
@@ -405,7 +405,7 @@ func TestHiresFurnishDesks(t *testing.T) {
 			want := 1 + hires
 			scene := buildStudio(t)
 			plan := building(level, up).staffed(hires)
-			if err := fitStorey(scene, plan); err != nil {
+			if err := fitStorey(scene, plan, ""); err != nil {
 				t.Fatal(err)
 			}
 			w := officeWorld("lobby")

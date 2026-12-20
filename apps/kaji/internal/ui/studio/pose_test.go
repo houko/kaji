@@ -791,7 +791,7 @@ func BenchmarkOfficeUpdate(b *testing.B) {
 			}
 			f := Floor{Office: true, Room: "product", Names: names, Crews: &crews, Level: level, Upper: level > 0}
 			w := officeWorld(f.Room)
-			built, err := prepareLevel(true, staffCapacity{}.grow(f), false, building(level, f.Upper))
+			built, err := prepareLevel(true, staffCapacity{}.grow(f), false, building(level, f.Upper), "")
 			if err != nil {
 				b.Fatal(err)
 			}

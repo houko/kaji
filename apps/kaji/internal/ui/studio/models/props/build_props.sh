@@ -49,3 +49,9 @@ for colour in jade:18c5b6 gold:ffbb45 rose:fb92ac; do
 	sed -e "s/^  jade: {color: '#18c5b6'/  $name: {color: '#$hex'/" -e "s/material: jade$/material: $name/" beanbag.cad.yaml >"$tmp/beanbag.cad.yaml"
 	cad "$tmp/beanbag.cad.yaml" "beanbag_$name.glb"
 done
+
+# The props a company type other than a game studio gets in place of the lobby statues and the lounge arcade cabinet (companyProps in kinds.go). The office loads them at run time, so they are written straight to models/prop_<name>.glb rather than baked into a room; the props without a glowing face are packed into one palette-atlas primitive.
+kiln cad award.cad.yaml -o ../prop_award.glb -palette-atlas >/dev/null
+kiln cad easel.cad.yaml -o ../prop_easel.glb -palette-atlas >/dev/null
+kiln cad kiosk.cad.yaml -o ../prop_kiosk.glb >/dev/null
+kiln cad camera.cad.yaml -o ../prop_camera.glb >/dev/null

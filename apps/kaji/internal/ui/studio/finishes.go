@@ -60,7 +60,8 @@ func surfaceMap(kind string) *scenemodel.Texture {
 	return &scenemodel.Texture{Image: img, Mipmaps: true}
 }
 
-func finishSurfaces(scene *scenemodel.Built) func(string) *scenemodel.Texture {
+// finishSurfaces textures the office surfaces and programs its screens for a company type (companyLook), returning the display program cache that the station panels share.
+func finishSurfaces(scene *scenemodel.Built, company string) func(string) *scenemodel.Texture {
 	maps := map[string]*scenemodel.Texture{}
 	art := map[string]image.Image{}
 	for _, d := range scene.Drawables {
@@ -75,7 +76,7 @@ func finishSurfaces(scene *scenemodel.Built) func(string) *scenemodel.Texture {
 	display := func(content string) *scenemodel.Texture {
 		key := "display-" + content
 		if maps[key] == nil {
-			maps[key] = workstationDisplay(content, art)
+			maps[key] = workstationDisplay(company, content, art)
 		}
 		return maps[key]
 	}
@@ -142,6 +143,13 @@ func finishSurfaces(scene *scenemodel.Built) func(string) *scenemodel.Texture {
 			if !board && room == "design" && d.Node.Local.Pos.X > 0 {
 				content = "gallery"
 			}
+			// The kiosk that stands in for the arcade cabinet plays the company's demo; on a lobby pedestal it shows the product on a device.
+			if scene.Objects[d.Object].FindByName("kiosk") != nil {
+				content = "play"
+				if room == "lobby" {
+					content = "device"
+				}
+			}
 			// Monitors share glTF geometry across rooms but each program owns its material and UVs.
 			splitPanel(scene, p)
 			kind = "display-" + content
@@ -160,6 +168,15 @@ func finishSurfaces(scene *scenemodel.Built) func(string) *scenemodel.Texture {
 			for j, pos := range p.Mesh.Positions {
 				p.Mesh.UVs[j] = math3d.Vec2{X: (pos.X - bounds.Min.X) / span.X, Y: 1 - (pos.Y-bounds.Min.Y)/span.Y}
 			}
+		case !gameKind(company) && strings.HasPrefix(d.Object, "room_") && characterArt(d.Node.Name) && m.BaseColorTexture != nil:
+			// Another company type hangs its own posters in the game studio's character art frames, keeping each frame's shape.
+			splitPanel(scene, p)
+			key := "poster-" + room + "-" + d.Node.Name
+			if maps[key] == nil {
+				maps[key] = companyPoster(company, room, d.Node.Name, art)
+			}
+			m.BaseColorTexture = maps[key]
+			return
 		case m.BaseColorTexture != nil:
 			return
 		case room != "floor" && scale.X > 3 && scale.Z > 3 && scale.Y < .025:

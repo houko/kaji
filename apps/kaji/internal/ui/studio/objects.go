@@ -183,13 +183,13 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 					}
 					kind = stationUse(f.Kind, id, f.Level, tex != nil && tex.Name == "studio-play")
 					if id == "lobby" && f.Upper && local.At(t).Z > -.1 {
-						kind = "figure"
+						kind = exhibitPick(f.Kind)
 					}
 					continue
 				}
 				switch {
-				case d.Object == "prop_lobby_ken" || d.Object == "prop_lobby_luna":
-					kind = "figure"
+				case atriumExhibit(d.Object) != "":
+					kind = atriumExhibit(d.Object)
 				case strings.HasPrefix(d.Object, "prop_"):
 					kind = d.Node.Name
 				case strings.HasPrefix(d.Node.Name, "guide-"), strings.HasPrefix(d.Node.Name, "party-"), d.Node.Name == "YLDM":
@@ -290,17 +290,22 @@ func (w *world) useObject(ray math3d.Ray, f Floor) bool {
 	case kind == "playtest" && w.inspect != nil:
 		w.inspect(Playtest)
 		return true
-	case kind == "exhibit" || kind == "showcase" || kind == "figure":
+	case kind == "exhibit" || kind == "showcase" || kind == "figure" || kind == "plinth":
 		r, _ := w.storey().room(room)
 		x := max(float32(-.88), min(float32(.88), float32(math.Round(float64(r.local(at).X/.88)))*.88))
 		center := r.world(vec{X: x, Y: 1.385, Z: -.21})
 		eye := center.Add(vec{Z: 1.89})
-		if kind == "figure" {
+		if kind == "figure" || kind == "plinth" {
 			side := float32(1)
 			if r.local(at).X < 0 {
 				side = -1
 			}
-			center = r.world(vec{X: side * 2.58, Y: 1.24, Z: .52})
+			// A statue is framed on its chest; a company's prop on the pedestal stands lower.
+			height := float32(1.24)
+			if kind == "plinth" {
+				height = 1.05
+			}
+			center = r.world(vec{X: side * 2.58, Y: height, Z: .52})
 			eye = center.Add(vec{X: -side * .96, Y: .18, Z: 1.95})
 		}
 		w.objectView = &objectView{center: center, eye: eye}

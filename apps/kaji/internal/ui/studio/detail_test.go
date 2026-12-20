@@ -7,7 +7,7 @@ import (
 	"github.com/nsgo-dev/game/pkg/scenemodel"
 )
 
-func addOfficeDetail(scene *scenemodel.Built) error { return fitStorey(scene, &layout) }
+func addOfficeDetail(scene *scenemodel.Built) error { return fitStorey(scene, &layout, "") }
 
 func TestOfficeDetail(t *testing.T) {
 	for _, uniforms := range []bool{false, true} {
@@ -154,7 +154,7 @@ func TestFlatLiftDoors(t *testing.T) {
 }
 
 func TestFurnitureDistance(t *testing.T) {
-	scene, err := prepareLevel(true, staffCapacity{}, false, building(1, true))
+	scene, err := prepareLevel(true, staffCapacity{}, false, building(1, true), "")
 	if err != nil {
 		t.Fatal(err)
 	}
