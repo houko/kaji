@@ -5750,6 +5750,28 @@ kilnCharacter:
   message: "キャラクター"
 kilnScene:
   message: "シーン"
+modelOpen:
+  message: "GLB を開く"
+modelView:
+  message: "3D で表示"
+modelLoading:
+  message: "モデルを読み込み中…"
+modelInvalid:
+  message: "GLB を表示できません。リソースを埋め込んだ有効なモデルを使用してください。"
+modelReadError:
+  message: "モデルファイルを読み込めませんでした。"
+modelWorkspaceLimit:
+  message: "ワークスペースのプレビュー上限は 16 MiB です。デザイン部でローカルのコピーを開いてください。"
+modelTooLarge:
+  message: "GLB ファイルの上限は 128 MiB です。"
+modelRenderError:
+  message: "3D レンダリングを利用できません。"
+modelZoomIn:
+  message: "拡大"
+modelZoomOut:
+  message: "縮小"
+modelReset:
+  message: "視点をリセット"
 kilnPick:
   message: "ローカルファイルを作成・検査"
 kilnPickHint:

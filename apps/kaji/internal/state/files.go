@@ -27,6 +27,7 @@ const (
 func openFileTabFrom(res protocol.FileReadResponse) OpenFileTab {
 	return OpenFileTab{
 		Path:     res.Path,
+		Size:     res.Size,
 		Language: res.Language,
 		Content:  res.Content,
 		Original: res.Content,

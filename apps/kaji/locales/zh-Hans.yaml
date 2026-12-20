@@ -5750,6 +5750,28 @@ kilnCharacter:
   message: "角色"
 kilnScene:
   message: "场景"
+modelOpen:
+  message: "打开 GLB"
+modelView:
+  message: "查看 3D 模型"
+modelLoading:
+  message: "正在加载模型…"
+modelInvalid:
+  message: "无法显示此 GLB，请使用资源内嵌的有效模型。"
+modelReadError:
+  message: "无法读取模型文件。"
+modelWorkspaceLimit:
+  message: "工作区预览上限为 16 MiB。请在设计部打开本机副本。"
+modelTooLarge:
+  message: "GLB 文件不能超过 128 MiB。"
+modelRenderError:
+  message: "当前无法渲染 3D 模型。"
+modelZoomIn:
+  message: "放大"
+modelZoomOut:
+  message: "缩小"
+modelReset:
+  message: "重置视角"
 kilnPick:
   message: "构建或检查本机文件"
 kilnPickHint:

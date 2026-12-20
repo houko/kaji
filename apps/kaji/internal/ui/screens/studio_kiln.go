@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/kiln"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/modelview"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/locales"
 )
@@ -100,14 +101,14 @@ func studioKiln(cx *core.Scope, back func(), demo func() bool, brief func() stri
 			})
 		}()
 	}
-	pick := func() {
-		cx.PickFiles(core.PickFilesOptions{Title: locales.KilnPick(cx), Types: []string{".yaml", ".glb", ".gltf", ".obj", ".stl"}}, func(chosen []core.File, err error) {
+	pick := func(opts core.PickFilesOptions, open func(string)) {
+		cx.PickFiles(opts, func(chosen []core.File, err error) {
 			if err != nil {
 				failure(err)
 				return
 			}
 			if len(chosen) == 1 {
-				build(kiln.Job{Source: chosen[0].Path})
+				open(chosen[0].Path)
 			}
 		})
 	}
@@ -138,6 +139,16 @@ func studioKiln(cx *core.Scope, back func(), demo func() bool, brief func() stri
 	return func() core.Node {
 		input := core.NewSignal(cx, brief())
 		showTemplates := core.NewSignal(cx, false)
+		model := core.NewSignal(cx, "")
+		open := func(path string) {
+			message.Set("")
+			showTemplates.Set(false)
+			if strings.EqualFold(filepath.Ext(path), ".glb") {
+				model.Set(path)
+				return
+			}
+			build(kiln.Job{Source: path})
+		}
 		return core.Dynamic(func(sc *core.Scope) core.Node {
 			gold := func() core.Color { return core.RGB(0xffdc89) }
 			pale := func() core.Color { return core.RGB(0xc8d9eb) }
@@ -158,8 +169,24 @@ func studioKiln(cx *core.Scope, back func(), demo func() bool, brief func() stri
 					top = append(top, action("cancel", locales.ActionCancel(cx), lucide.X, cancel))
 				}
 			} else {
+				top = append(top, action("open-glb", locales.ModelOpen(cx), lucide.Box, func() {
+					pick(core.PickFilesOptions{Title: locales.ModelOpen(cx), Types: []string{".glb"}}, open)
+				}))
 				if msg := message.Get(); msg != "" {
 					add(text(msg))
+				}
+				if path := model.Get(); path != "" {
+					top[0] = action("close-glb", locales.BrowserBack(cx), lucide.ArrowLeft, func() { model.Set("") })
+					if path != result.Model && kiln.Binary() != "" {
+						top = append(top, action("inspect", locales.KilnReady(cx), lucide.Image, func() {
+							model.Set("")
+							build(kiln.Job{Source: path})
+						}))
+					}
+					add(title(filepath.Base(path)), core.View{Style: core.Style{Height: core.Pt(320)}, Children: []core.Node{
+						modelview.View(sc, func(context.Context) ([]byte, error) { return kiln.ReadModel(path) }),
+					}})
+					return core.View{Style: core.Style{Gap: 12}, Children: append([]core.Node{row(top...)}, nodes...)}
 				}
 				if len(preview) > 0 {
 					label, data := locales.KilnReady(cx), preview
@@ -189,7 +216,7 @@ func studioKiln(cx *core.Scope, back func(), demo func() bool, brief func() stri
 						actions = append(actions, action("source", locales.KilnSource(cx), lucide.FileBox, func() { reveal(result.Source) }))
 					}
 					if len(preview) > 0 && strings.EqualFold(filepath.Ext(result.Model), ".glb") {
-						actions = append(actions, action("save", locales.KilnExport(cx), lucide.Download, save))
+						actions = append(actions, action("view-glb", locales.ModelView(cx), lucide.Box, func() { open(result.Model) }), action("save", locales.KilnExport(cx), lucide.Download, save))
 					}
 					if last.Source != "" {
 						actions = append(actions, action("again", locales.KilnAgain(cx), lucide.RefreshCw, func() { build(last) }))
@@ -216,7 +243,9 @@ func studioKiln(cx *core.Scope, back func(), demo func() bool, brief func() stri
 						action("arcade", locales.KilnArcade(cx), lucide.Box, func() { showTemplates.Set(false); build(kiln.Job{Template: "arcade"}) }),
 						action("character", locales.KilnCharacter(cx), lucide.User, func() { showTemplates.Set(false); build(kiln.Job{Template: "character"}) }),
 						action("scene", locales.KilnScene(cx), lucide.Boxes, func() { showTemplates.Set(false); build(kiln.Job{Template: "scene"}) })),
-						action("pick", locales.KilnPick(cx), lucide.FolderOpen, func() { showTemplates.Set(false); pick() }), text(locales.KilnPickHint(cx)))
+						action("pick", locales.KilnPick(cx), lucide.FolderOpen, func() {
+							pick(core.PickFilesOptions{Title: locales.KilnPick(cx), Types: []string{".yaml", ".glb", ".gltf", ".obj", ".stl"}}, open)
+						}), text(locales.KilnPickHint(cx)))
 				}
 				add(motion.Input{TestID: "kiln-brief", Multiline: true, PlaceholderFunc: func() string { return locales.KilnBrief(cx) }, LabelFunc: func() string { return locales.KilnBrief(cx) }, Value: input.Get, OnChange: input.Set},
 					motion.Action{TestID: "kiln-prepare", Icon: lucide.Pencil, Size: ui.SizeSmall, TextFunc: func() string { return locales.KilnPrepare(cx) }, Disabled: func() bool { return strings.TrimSpace(input.Get()) == "" }, OnPress: func() { prepare(strings.TrimSpace(input.GetUntracked())) }})

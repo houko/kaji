@@ -5812,6 +5812,28 @@ kilnCharacter:
   message: "Character"
 kilnScene:
   message: "Scene"
+modelOpen:
+  message: "Open GLB"
+modelView:
+  message: "View in 3D"
+modelLoading:
+  message: "Loading model…"
+modelInvalid:
+  message: "Can’t display this GLB. Use a valid model with embedded resources."
+modelReadError:
+  message: "Couldn’t read the model file."
+modelWorkspaceLimit:
+  message: "Workspace previews are limited to 16 MiB. Open a local copy in the design department."
+modelTooLarge:
+  message: "GLB files must be 128 MiB or smaller."
+modelRenderError:
+  message: "3D rendering is unavailable."
+modelZoomIn:
+  message: "Zoom in"
+modelZoomOut:
+  message: "Zoom out"
+modelReset:
+  message: "Reset view"
 kilnPick:
   message: "Build or inspect a local file"
 kilnPickHint:

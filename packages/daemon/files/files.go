@@ -188,7 +188,7 @@ func (s *Service) ReadBytes(root, rel string) ([]byte, error) {
 	if info.IsDir() {
 		return nil, errors.New("cannot read a directory")
 	}
-	if info.Size() > 16*1024*1024 {
+	if info.Size() > protocol.MaxFileDownloadBytes {
 		return nil, errors.New("file exceeds 16 MiB transfer limit")
 	}
 	return os.ReadFile(full)

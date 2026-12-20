@@ -1,8 +1,11 @@
 package workspace
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -10,9 +13,11 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/modelview"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm/kaji/packages/client"
 	"github.com/yldm/kaji/packages/protocol"
 )
 
@@ -22,6 +27,7 @@ const (
 	viewMarkdown = "markdown"
 	viewHTML     = "html"
 	viewImage    = "image"
+	viewModel    = "model"
 	viewBinary   = "binary"
 )
 
@@ -35,6 +41,9 @@ func activeView(app *state.AppState) string {
 	t, ok := app.ActiveOpenFileTab()
 	if !ok {
 		return viewSource
+	}
+	if (runtime.GOOS == "darwin" || runtime.GOOS == "windows" || runtime.GOOS == "linux") && strings.EqualFold(filepath.Ext(t.Path), ".glb") {
+		return viewModel
 	}
 	if rasterImage(t) {
 		return viewImage
@@ -216,7 +225,36 @@ func editorConflictBanner(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// editorSurface renders the active tab with its viewer: the code editor, a Markdown or sandboxed HTML preview, an image, or a binary notice.
+// Remount only when the file or its source changes, not on unrelated workspace updates.
+func editorModel(cx *core.Scope, app *state.AppState) core.Node {
+	type source struct {
+		client              *client.Client
+		cwd, path, revision string
+		size                int64
+	}
+	file := core.NewMemo(cx, func() source {
+		tab, ok := app.ActiveOpenFileTab()
+		ws := app.SelectedWorkspace()
+		if !ok || ws == nil {
+			return source{}
+		}
+		return source{app.Client(), ws.Cwd, tab.Path, tab.Revision, tab.Size}
+	})
+	return core.Dynamic(func(sc *core.Scope) core.Node {
+		src := file.Get()
+		if src.size > protocol.MaxFileDownloadBytes {
+			return modelview.Status(sc, locales.ModelWorkspaceLimit(sc))
+		}
+		return modelview.View(sc, func(ctx context.Context) ([]byte, error) {
+			if src.client == nil {
+				return nil, errors.New("workspace unavailable")
+			}
+			return src.client.DownloadFile(ctx, src.cwd, src.path)
+		})
+	})
+}
+
+// editorSurface renders the active tab with its viewer.
 func editorSurface(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	fill := core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}
@@ -237,6 +275,8 @@ func editorSurface(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		switch view.Get() {
+		case viewModel:
+			return editorModel(cx, app)
 		case viewMarkdown:
 			return core.Scroll{
 				TestID: "editor-markdown-preview",
