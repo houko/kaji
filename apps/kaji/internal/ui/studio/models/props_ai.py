@@ -2,12 +2,11 @@
 
 Blender fits the selected sources to the layout and writes temporary meshes. build.py applies the office screen and lamp materials and writes one canonical prop_<name>.glb for each model the scene places. Regular builds reuse the committed files.
 
-Footprints and origins come from the furniture manifest the sources were generated from (screenshots/kaji/studio-anime-cast/assets/props/props.json): metres, y up, local +Z the front, w along X, d along Z, h along Y. The origin is the floor under the bounding box centre unless ORIGIN says otherwise: "front" puts the front face on z 0 (the bookcase), "wall" puts the back on z 0 and centres the height on y 0 (the wall board), "wallfloor" puts the back on z 0 with the floor at y 0 (the lift door), and "foot" centres x and z on the monitor's foot instead of the panel.
+Footprints use metres, y up, local +Z the front, w along X, d along Z, h along Y. The origin is the floor under the bounding box centre unless ORIGIN says otherwise: "front" puts the front face on z 0 (the bookcase), "wall" puts the back on z 0 and centres the height on y 0 (the wall board), "wallfloor" puts the back on z 0 with the floor at y 0 (the lift door), and "foot" centres x and z on the monitor's foot instead of the panel.
 
 Some faces leave the texture for one of build.py's own materials, so the office treats them like its other parts: a monitor's or the arcade's glass becomes the "screen" material, which glows and dims with the room, and the arcade's marquee, which the generator painted grey, becomes the "lamp" material. build.py swaps in its own definition of each by name. Every desk monitor also gets the status strip props/monitor.cad.yaml has, a "screen" bar low on the panel's back in a node of its own, which officescene.go's statusStrips finds by height. Each such part is its own glTF node at the centre of its bounds.
 
-Sources are not in the repository; each is recorded below by size and SHA-256, and the script refuses one that differs. They are kept with their concept image, prompt and review sheet in the studio-anime-cast task's screenshot folder on the developer machine, then the shared data disk: screenshots/kaji/studio-anime-cast/assets/props/<piece>/<piece>-ai.glb. desk_station, reception_desk and coffee_bar were generated too but are not used: their models came out see-through or the wrong shape, so build.py keeps its CAD and procedural versions.
-
+The source meshes and their packed maps are in assets/studio/props. The manifest pins their byte sizes and SHA-256 checksums.
 """
 
 import hashlib
@@ -16,6 +15,7 @@ import math
 import os
 import struct
 import sys
+from pathlib import Path
 
 import bmesh
 import bpy
@@ -23,23 +23,24 @@ import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = Path(__file__).resolve().parent
+SOURCES = json.loads((HERE.parents[5] / "assets/studio/sources.json").read_text())["props"]
 
-# Angles in degrees distinguish hard edges from upholstery. pins the authored topology.
+# Angles in degrees distinguish hard edges from upholstery.
 PIECES = {
-    "chair": dict(bytes=6410224, sha256="0181f669892d2275b360278ae1924cfe53fac6ae805783a567420fd8d12e79b4", roughness=0.75, angle=180),
-    "monitor": dict(bytes=4547008, sha256="0d1829ddcc5d2c780fdd0a8260be4ce965c689c5ece4735c5d995059dfe3bf92", roughness=0.5),
-    "plant": dict(bytes=6736448, sha256="82b7cc1516336cd80d9ed0f6b1cf26328924061a4499838684781e3c6017717b", roughness=0.8, angle=180),
-    "sofa": dict(bytes=5478096, sha256="a5f9a21b75a3807a6e8d9e640874a2b35118e1c84d5f562debfc262981b04992", roughness=0.85, angle=180),
-    "beanbag": dict(bytes=8262528, sha256="74e7a4dfba8c8d5307b97ec3615cee1a4ee7a542d7244aca39b03e36520a2ba6", roughness=0.9, turn=math.pi / 2, angle=180),
-    "board": dict(bytes=7447696, sha256="997e9fa1e8d8fa4978e9716163837428e29b29bfb36f5c49d6dce32b4fbefbd4", roughness=0.7),
-    "rack": dict(bytes=5836900, sha256="3cfc0446810de501d31695e60d0f748722b9f8b6bd534e830b2820c1c07c8abf", roughness=0.6),
-    "cooler": dict(bytes=5729192, sha256="c29b2eb597acbcdadbc121c459a6a20697fb3d8d53d37f8f2ccc3bc10fd78f99", roughness=0.5),
-    "shelf_books": dict(bytes=6232504, sha256="c1b61e986ea22369c8d1268fd133e0bfe77f47611dd710a68751f96b691be6d0", roughness=0.7, double=True),
-    "lift_door": dict(bytes=6214884, sha256="c1f0d2d15e92510ebda6750793a248c810958a876bb9d71d6cd5a02c5576354d", roughness=0.5),
-    "round_table": dict(bytes=7241624, sha256="af370ae6a2301bcc065d98135048863cb5fe7285a83788bc3d7d1686c1833da5", roughness=0.6),
-    "arcade": dict(bytes=5531316, sha256="da1944601eb251faf65e986b1a506882accb1b81b52a93d9cea62fc5b1a59018", roughness=0.6),
-    "vending": dict(bytes=5763644, sha256="7b8f7cdd6e8e8aa16a34c819b6002d5bc78896b88ce1b5c75106ae2a00face72", roughness=0.5, double=True),
+    "chair": {"roughness": 0.75, "angle": 180},
+    "monitor": {"roughness": 0.5},
+    "plant": {"roughness": 0.8, "angle": 180},
+    "sofa": {"roughness": 0.85, "angle": 180},
+    "beanbag": {"roughness": 0.9, "turn": math.pi / 2, "angle": 180},
+    "board": {"roughness": 0.7},
+    "rack": {"roughness": 0.6},
+    "cooler": {"roughness": 0.5},
+    "shelf_books": {"roughness": 0.7, "double": True},
+    "lift_door": {"roughness": 0.5},
+    "round_table": {"roughness": 0.6},
+    "arcade": {"roughness": 0.6},
+    "vending": {"roughness": 0.5, "double": True},
 }
 
 # output -> (piece, w, d, h, options). The variants are the sizes build.py places: the dual and lobby screens of desk_station() and _lobby_room(), the lounge's 2.2 m sofa, the beanbag colours and the lift left of x 0, whose call panel is mirrored to -X.
@@ -69,10 +70,10 @@ OUTPUTS = {
 
 
 def check_source(path, rec):
-    data = open(path, "rb").read()
+    data = Path(path).read_bytes()
     digest = hashlib.sha256(data).hexdigest()
     if len(data) != rec["bytes"] or digest != rec["sha256"]:
-        sys.exit(f"props_ai.py: {path} is {len(data)} bytes, SHA-256 {digest}; expected {rec['bytes']} bytes, SHA-256 {rec['sha256']}. Update PIECES if the model was regenerated on purpose.")
+        sys.exit(f"props_ai.py: {path} is {len(data)} bytes, SHA-256 {digest}; expected {rec['bytes']} bytes, SHA-256 {rec['sha256']}. Update sources.json if the model was regenerated on purpose.")
 
 
 def import_mesh(path, name, turn):
@@ -476,7 +477,7 @@ def export(parts, path):
 
 
 def read_glb(path):
-    data = open(path, "rb").read()
+    data = Path(path).read_bytes()
     n = struct.unpack_from("<I", data, 12)[0]
     doc = json.loads(data[20 : 20 + n])
     m = struct.unpack_from("<I", data, 20 + n)[0]
@@ -521,13 +522,16 @@ def main():
     # Keep the source and variant order stable so Blender assigns the same material and mesh names across rebuilds.
     sources = {OUTPUTS[name][0] for name in names}
     os.makedirs(dest, exist_ok=True)
-    for piece in PIECES:
+    for piece, rec in PIECES.items():
         if piece not in sources:
             continue
-        rec = PIECES[piece]
-        src = os.path.join(assets, piece, piece + "-ai.glb")
-        check_source(src, rec)
-        ob = import_mesh(src, piece, rec.get("turn", 0))
+        record = SOURCES[piece]
+        src = Path(assets) / record["file"]
+        if not src.exists():
+            # Original exports used one directory per piece.
+            src = Path(assets) / piece / record["file"]
+        check_source(src, record)
+        ob = import_mesh(str(src), piece, rec.get("turn", 0))
         bpy.ops.object.shade_smooth_by_angle(angle=math.radians(rec.get("angle", 40)))
         img = material(ob, rec)
         split_glow(ob, img, piece)

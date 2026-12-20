@@ -1,4 +1,4 @@
-"""Rebuild the original Skyport meshes with Python 3, Blender 5.2 and Kiln. Pass --skyport to rebuild only the world and its cast, --layout to write only office.layout.json, or --office to export only the office floor and room models. Add --furniture <assets directory> to rebuild the shared models from their original meshes."""
+"""For a clean rebuild including every character and prop, run python3 assets/studio/rebuild.py --write from the repository root. Rebuild the original Skyport meshes with Python 3, Blender 5.2 and Kiln. Pass --skyport to rebuild only the world and its cast, --layout to write only office.layout.json, or --office to export only the office floor and room models. Add --furniture <assets directory> to rebuild the shared models from their original meshes."""
 
 import json
 import math

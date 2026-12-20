@@ -15,7 +15,7 @@ This file holds the shared machinery: import and weld, fit, bone heat, decimatio
 - SETTLE: the parameters of settle()'s warp (see settle()).
 - layers(L): the colour and position rules that reassign layered cloth and hair. L carries the mesh in game space (x, y, z), its texture colour (r, g, b, col), the bone heat weights W (edit in place) with joint indices J, the connected components (comp, labels, sizes, main), the one-ring nbrs, and helpers vote(), near() and smoothstep(). It returns the masks cape (double-sided material), face (unlit material), fixed (vertices whose weights are final; every other vertex copies the nearest fixed one), smooth (where the smoothing pass may blend) and settle (what settle() draws in). models/rig/mira.py is the reference.
 
-Sources are not in the repository; each config's SOURCE records its file by size and SHA-256. They are kept with the concept images in the studio-anime-cast task's screenshot folder on the developer machine, then the shared data disk:
+Only the legacy, pre-showcase meshes described below are external. The current cast and its checksums live in assets/studio. They are kept with the concept images in the studio-anime-cast task's screenshot folder on the developer machine, then the shared data disk:
 
 - mira: screenshots/kaji/studio-anime-cast/concept/mira-ai.glb (rigged, committed as mira.glb).
 - ken, luna, ceo, scout, pilot, maker: screenshots/kaji/studio-anime-cast/assets/<name>/<name>-ai.glb, beside that character's concept turnaround and sheet.png. Each config is tuned against its own mesh.

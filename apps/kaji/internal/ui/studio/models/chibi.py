@@ -1,5 +1,6 @@
-"""Build the Studio cast with Blender 5.2: blender -b --python-exit-code 1 -P chibi.py -- <Showcase/GLB> <output-directory> [role]."""
+"""Build the Studio cast with Blender 5.2: blender -b --python-exit-code 1 -P chibi.py -- <assets/studio/cast> <output-directory> [role]."""
 
+import json
 import math
 import sys
 from pathlib import Path
@@ -14,16 +15,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rig
 
-# Hunyuan showcase meshes, with the baked Blender adjustments. Keep the high resolution inputs outside the application.
-SOURCES = {
-    "mira": ("01-Tide.glb", 21064256, "adf54be51e87945dc32cd031825bf7829c8fec8c13101d3a137778acd939093d"),
-    "scout": ("02-Marigold.glb", 19173096, "b1e419469e757f6db70aaf97dde41b713f3c731bc282309e3ddc405427f17cdb"),
-    "luna": ("03-Frost.glb", 19703332, "deae1a78fb70ee7616d64ff816101722c99e831b8434d5d37bb1ec9b9bbe9ee1"),
-    "maker": ("04-Nova.glb", 23508540, "84660588b7f0fcd946077e775dc3571fa14d7c13b702e393f80180a6f90c0944"),
-    "pilot": ("05-Eclipse.glb", 21254168, "4a5b13969bf771f7cf719fa570bc30a39c1d106e2f421e469e490707bba02679"),
-    "ceo": ("06-Moon.glb", 19821632, "9b109c5e24582fb4ac4fce320b1697e31efaa2727a9878364d4233eb9dde73b0"),
-    "ken": ("07-Coral.glb", 20003040, "a6e4ff4cbfe758912c2b816193d6f3f8d36ce121645d40343d782595a33e439e"),
-}
+# Showcase meshes include the sculpt adjustments and packed 4096 px paintings.
+SOURCES = json.loads((Path(__file__).resolve().parents[6] / "assets/studio/sources.json").read_text())["cast"]
 
 # Centre of support in the 1.9 m reference frame (X, Z), chin height and front of the cheek. The bounding box also includes the hair, trailing skirts and props.
 LANDMARKS = {
@@ -171,9 +164,9 @@ def hairpin(ob, role, cfg):
 
 
 def build(role, source, out):
-    filename, size, digest = SOURCES[role]
-    path = str(source / filename)
-    rig.check_source(path, dict(file=filename, bytes=size, sha256=digest))
+    record = SOURCES[role]
+    path = str(source / record["file"])
+    rig.check_source(path, record)
     cfg = rig.load_config(role)
     ob = rig.import_mesh(path)
     ob.animation_data_clear()

@@ -1,0 +1,127 @@
+{
+  "version": 1,
+  "tools": {
+    "blender": "5.2.0",
+    "kiln": "e8f2a060bb6aa46696cba4f467916b2585ba4ba4"
+  },
+  "cast": {
+    "mira": {
+      "file": "01-Tide.glb",
+      "bytes": 21064256,
+      "sha256": "adf54be51e87945dc32cd031825bf7829c8fec8c13101d3a137778acd939093d"
+    },
+    "scout": {
+      "file": "02-Marigold.glb",
+      "bytes": 19173096,
+      "sha256": "b1e419469e757f6db70aaf97dde41b713f3c731bc282309e3ddc405427f17cdb"
+    },
+    "luna": {
+      "file": "03-Frost.glb",
+      "bytes": 19703332,
+      "sha256": "deae1a78fb70ee7616d64ff816101722c99e831b8434d5d37bb1ec9b9bbe9ee1"
+    },
+    "maker": {
+      "file": "04-Nova.glb",
+      "bytes": 23508540,
+      "sha256": "84660588b7f0fcd946077e775dc3571fa14d7c13b702e393f80180a6f90c0944"
+    },
+    "pilot": {
+      "file": "05-Eclipse.glb",
+      "bytes": 21254168,
+      "sha256": "4a5b13969bf771f7cf719fa570bc30a39c1d106e2f421e469e490707bba02679"
+    },
+    "ceo": {
+      "file": "06-Moon.glb",
+      "bytes": 19821632,
+      "sha256": "9b109c5e24582fb4ac4fce320b1697e31efaa2727a9878364d4233eb9dde73b0"
+    },
+    "ken": {
+      "file": "07-Coral.glb",
+      "bytes": 20003040,
+      "sha256": "a6e4ff4cbfe758912c2b816193d6f3f8d36ce121645d40343d782595a33e439e"
+    }
+  },
+  "props": {
+    "chair": {
+      "file": "chair-ai.glb",
+      "bytes": 6410224,
+      "sha256": "0181f669892d2275b360278ae1924cfe53fac6ae805783a567420fd8d12e79b4"
+    },
+    "monitor": {
+      "file": "monitor-ai.glb",
+      "bytes": 4547008,
+      "sha256": "0d1829ddcc5d2c780fdd0a8260be4ce965c689c5ece4735c5d995059dfe3bf92"
+    },
+    "plant": {
+      "file": "plant-ai.glb",
+      "bytes": 6736448,
+      "sha256": "82b7cc1516336cd80d9ed0f6b1cf26328924061a4499838684781e3c6017717b"
+    },
+    "sofa": {
+      "file": "sofa-ai.glb",
+      "bytes": 5478096,
+      "sha256": "a5f9a21b75a3807a6e8d9e640874a2b35118e1c84d5f562debfc262981b04992"
+    },
+    "beanbag": {
+      "file": "beanbag-ai.glb",
+      "bytes": 8262528,
+      "sha256": "74e7a4dfba8c8d5307b97ec3615cee1a4ee7a542d7244aca39b03e36520a2ba6"
+    },
+    "board": {
+      "file": "board-ai.glb",
+      "bytes": 7447696,
+      "sha256": "997e9fa1e8d8fa4978e9716163837428e29b29bfb36f5c49d6dce32b4fbefbd4"
+    },
+    "rack": {
+      "file": "rack-ai.glb",
+      "bytes": 5836900,
+      "sha256": "3cfc0446810de501d31695e60d0f748722b9f8b6bd534e830b2820c1c07c8abf"
+    },
+    "cooler": {
+      "file": "cooler-ai.glb",
+      "bytes": 5729192,
+      "sha256": "c29b2eb597acbcdadbc121c459a6a20697fb3d8d53d37f8f2ccc3bc10fd78f99"
+    },
+    "shelf_books": {
+      "file": "shelf_books-ai.glb",
+      "bytes": 6232504,
+      "sha256": "c1b61e986ea22369c8d1268fd133e0bfe77f47611dd710a68751f96b691be6d0"
+    },
+    "lift_door": {
+      "file": "lift_door-ai.glb",
+      "bytes": 6214884,
+      "sha256": "c1f0d2d15e92510ebda6750793a248c810958a876bb9d71d6cd5a02c5576354d"
+    },
+    "round_table": {
+      "file": "round_table-ai.glb",
+      "bytes": 7241624,
+      "sha256": "af370ae6a2301bcc065d98135048863cb5fe7285a83788bc3d7d1686c1833da5"
+    },
+    "arcade": {
+      "file": "arcade-ai.glb",
+      "bytes": 5531316,
+      "sha256": "da1944601eb251faf65e986b1a506882accb1b81b52a93d9cea62fc5b1a59018"
+    },
+    "vending": {
+      "file": "vending-ai.glb",
+      "bytes": 5763644,
+      "sha256": "7b8f7cdd6e8e8aa16a34c819b6002d5bc78896b88ce1b5c75106ae2a00face72"
+    }
+  },
+  "artwork": {
+    "motion/art/ceo.png": "6b8d195bbadf8c2a533bf3f1d11f39cd3c43725aeb185a6417c953aab39837ff",
+    "motion/art/guide-ken.jpg": "fb9dbf2b739466b60e05dbe0035f61133cbbe3dc8b5c9b429519f292892631df",
+    "motion/art/guide-luna.jpg": "dd731c36f71b4e8d7f143c3c691eb749a696709e8b924e9bd5a3a31440134400",
+    "motion/art/guide-mira.jpg": "1d22224cb58f782ce368aac817b9ef0f1b88cd78c3d64022bcdcf1ca478a646c",
+    "motion/art/harbor.jpg": "d5b5dce276a6d5e406aa00624532306b3b2840116ca0592e148fdc8a4dbe55bc",
+    "motion/art/ken.png": "8e4e541a8a1575531c31afb410afc376f358805d47bdfd0d07b63e8bcdcb434d",
+    "motion/art/luna.png": "6749161a9c790a7fc23212b5d5255cda120237d5a11775c869a92b1eeb15114d",
+    "motion/art/maker.png": "c428edb6fb077d2c57e8d66d9ead78bd806a28d54443e374b61d2e5146e4b3a1",
+    "motion/art/mira.png": "4c1b5c64c15b309cfdd95a96805687c48446d9bd6eddea8d40db6f95bfd53ad8",
+    "motion/art/pilot.png": "bf5cfe6c50892f1714b260e09ba4a8b84ab7b0741d12235f828ee41f53316a2e",
+    "motion/art/scout.png": "6af26488fa496be58964e4064d5d4e485477dc256f0008c39c88e9536350944f",
+    "studio/models/blossom.png": "25d4e8e443453710649566ffab6ac2f56a5b6fb4368ef1c49a220f770fb67949",
+    "studio/models/props/yldm-horizontal-reverse.svg": "0154116c43e7f27430f9b3ce0d4b25f5dc22c9b8fd4d2815d6f21e8e8b80f2ed",
+    "studio/models/silk.jpg": "ed1a260c834824cdcac00d5de648a10dbd7c70b7fdb2a392a4960a70cef616c1"
+  }
+}
