@@ -26,8 +26,12 @@ import (
 var assets embed.FS
 
 type Floor struct {
-	MapTitle     string
-	Level        int
+	MapTitle string
+	Level    int
+	// Kind is the company type (protocol.StudioKinds) that names the rooms on the office screens; empty reads as a game studio.
+	Kind string
+	// Floors is the number of active floors in the company profile; zero reads as protocol.StudioFloors.
+	Floors       int
 	WingOverview bool
 	Wing         int
 	// Rendered counts successful 3D frames while the live board is mounted, on the engine goroutine.
@@ -647,7 +651,8 @@ func (w *world) officeStep(dt float32, f Floor, talk func(int)) {
 		w.planner().route = nil
 		w.target = w.player.Add(vec{X: x*cos(w.orbit) + z*sin(w.orbit), Z: z*cos(w.orbit) - x*sin(w.orbit)})
 	}
-	if w.keys.JustPressed("talk") && w.player.Z >= layout.Bounds.Max[1]-1.0 && w.player.Z <= layout.Bounds.Max[1] && absf(w.player.X-liftCenter()) <= 2.6 {
+	// A one-floor company has nowhere for the lift to go.
+	if w.keys.JustPressed("talk") && f.ActiveFloors() > 1 && w.player.Z >= layout.Bounds.Max[1]-1.0 && w.player.Z <= layout.Bounds.Max[1] && absf(w.player.X-liftCenter()) <= 2.6 {
 		w.callLift(nearestLift(w.player.X))
 	} else if w.keys.JustPressed("talk") && f.FirstPerson && w.useObject(w.camera(1).ScreenRay(.5, .5, 1, 1), f) {
 		return
@@ -796,7 +801,9 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 			if s := w.signs[i]; x >= s.x0 && x <= s.x1 && y >= s.y0 && y <= s.y1 {
 				switch s.room {
 				case "@lift":
-					w.callLift(nearestLift(w.player.X))
+					if f.ActiveFloors() > 1 {
+						w.callLift(nearestLift(w.player.X))
+					}
 				case "@board":
 					if w.inspect != nil {
 						w.inspect(ProjectBoard)
@@ -896,7 +903,9 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 		hit := ray.At(t)
 		if t > 0 && hit.Y >= 0 && (!f.FirstPerson || t <= 8) {
 			if hit.Y <= 2.65 && absf(hit.X-liftCenter()) <= 2.3 {
-				w.callLift(nearestLift(hit.X))
+				if f.ActiveFloors() > 1 {
+					w.callLift(nearestLift(hit.X))
+				}
 				return
 			}
 			if hit.Y <= 2.35 && absf(hit.X-terraceCenter(0).X) <= terraceHalfWidth() {

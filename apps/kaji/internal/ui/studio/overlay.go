@@ -350,11 +350,15 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 			signs = append(signs, sign{c, pt, depth})
 		}
 	}
-	liftTitle := "1F ↑ 2–5F"
-	if f.Upper {
-		liftTitle = fmt.Sprintf("%dF  ↕  1–5F", max(2, f.Level+1))
+	top := f.ActiveFloors()
+	liftTitle := fmt.Sprintf("1F ↑ 2–%dF", top)
+	if top == 2 {
+		liftTitle = "1F ↑ 2F"
 	}
-	if f.Lift != 0 {
+	if f.Upper {
+		liftTitle = fmt.Sprintf("%dF  ↕  1–%dF", max(2, f.Level+1), top)
+	}
+	if f.Lift != 0 || top == 1 {
 		liftTitle = ""
 	}
 	for _, hub := range []struct {
@@ -376,8 +380,7 @@ func (w *world) officeLabels(d *core.Drawing, cam *scene3d.Camera, width, height
 			level := f.Level
 			id := ""
 			if f.Company {
-				step := protocol.StudioCycle[i]
-				id, level = step.Room, step.Level
+				id, level = protocol.StudioCycle[i].Room, f.StageLevel(i)
 			} else {
 				id = [...]string{"product", "design", "engineering", "launch"}[i]
 			}

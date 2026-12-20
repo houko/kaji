@@ -374,6 +374,35 @@ func TestLiftApproach(t *testing.T) {
 	}
 }
 
+// TestOneFloorLift: a one-floor company has nowhere for the lift to go, so tapping its doors and pressing the talk key beside it call no car.
+func TestOneFloorLift(t *testing.T) {
+	for _, x := range layout.Lifts {
+		w := officeWorld("lobby")
+		w.orbit = math.Pi
+		w.snapCamera()
+		f := Floor{Office: true, Room: "lobby", Floors: 1}
+		point, _, ok := w.camera(1.5).WorldToScreen(vec{X: x, Y: 1.2, Z: layout.Terrace.Min[1]}, 900, 600)
+		if !ok {
+			t.Fatal("lift outside view")
+		}
+		w.tap(point.X, point.Y, 900, 600, f)
+		if w.pending == LiftA || w.pending == LiftB {
+			t.Fatal("tapping the doors called a car")
+		}
+		w.player = vec{X: x, Z: layout.Bounds.Max[1] - .4}
+		w.target = w.player
+		w.keys.Bind("talk", input.Key("f"))
+		w.keys.Press("talk")
+		event := -1
+		for range 120 {
+			w.step(1.0/60, f, func(n int) { event = n })
+		}
+		if event == LiftA || event == LiftB || w.pending == LiftA || w.pending == LiftB {
+			t.Fatalf("the talk key beside the lift called a car: %d", event)
+		}
+	}
+}
+
 func TestTerraceClick(t *testing.T) {
 	w := officeWorld("lounge")
 	w.orbit = math.Pi

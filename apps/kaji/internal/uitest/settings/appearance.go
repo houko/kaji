@@ -12,6 +12,7 @@ import (
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm/kaji/packages/daemon/server"
+	"github.com/yldm/kaji/packages/protocol"
 )
 
 func DarkModeVisualAcceptance(t *testing.T) {
@@ -189,14 +190,24 @@ func ShortcutOverridesRebind(t *testing.T) {
 	app.WaitFor("id:command-center-palette", 3*time.Second)
 }
 
-func FirstRunOnboarding(t *testing.T) {
-	// A fresh client opens onboarding once the host connects; finishing it marks the release notes as seen.
-	app := fixture.StartShellTestApp(t, state.BootOptions{})
-	app.WaitFor("id:onboarding-dialog", 5*time.Second)
-	for i := 0; i < state.OnboardingStepCount; i++ {
+// walkOnboarding presses Next on every page of a fresh client's wizard once that page shows, so the company step's save finishes before the wizard moves on, and waits for the wizard to close.
+func walkOnboarding(app *nsgotest.App) {
+	for _, page := range []string{"onboarding-languages", "onboarding-company", "theme-picker", "onboarding-providers", "onboarding-add-project", "onboarding-pair"} {
+		app.WaitFor("id:onboarding-dialog >> id:"+page, 5*time.Second)
 		app.Press("id:onboarding-next")
 	}
 	app.WaitForGone("id:onboarding-dialog", 3*time.Second)
+}
+
+func FirstRunOnboarding(t *testing.T) {
+	// A fresh client opens onboarding once the host connects and walks every step on its defaults: Next on the company saves the default company, and Finish marks the release notes as seen.
+	d := fixture.StartTestDaemon(t)
+	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{})
+	app.WaitFor("id:onboarding-dialog", 5*time.Second)
+	walkOnboarding(app)
+	if p, _ := fixture.StudioCompany(t, d); p.Revision != 1 || p.Kind != protocol.StudioKindGame || p.Floors != protocol.StudioFloors || p.Hires != protocol.MaxStudioHires || p.Language != "en" {
+		t.Fatalf("finishing on the defaults saved %+v", p)
+	}
 	app.Key("mod+k")
 	app.WaitFor("id:command-center-palette", 3*time.Second)
 }

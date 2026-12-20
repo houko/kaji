@@ -5831,7 +5831,7 @@ studioFundNext:
 studioDeskIssues:
   message: "未解決の課題を取得"
 studioDeskDailyPractice:
-  message: "毎日 09:00 にリハーサル"
+  message: "毎日 {time} にリハーサル"
 studioDeskPracticePaused:
   message: "毎日のリハーサルを一時停止中"
 studioDeskOperations:
@@ -6121,7 +6121,7 @@ studioAutoRoundsHint:
 studioRepairs:
   message: "ステージごとの修正回数"
 studioRepairsHint:
-  message: "1〜3、既定は1"
+  message: "1〜{max}、既定は{repairs}"
 studioHandoff:
   message: "プロジェクトへ引き渡す"
 studioHandoffBranch:
@@ -6137,11 +6137,13 @@ studioHeadModelsHint:
 studioTurnMinutes:
   message: "1 ターンのタイムアウト"
 studioTurnMinutesHint:
-  message: "分、既定 30"
+  message: "分、既定 {minutes}"
+studioTurnMinutesNoLimit:
+  message: "分、既定は無制限"
 studioCheckMinutes:
   message: "チェックのタイムアウト"
 studioCheckMinutesHint:
-  message: "分、既定 20"
+  message: "分、既定 {minutes}"
 studioWatchHours:
   message: "シグナルを監視"
 studioWatchHoursHint:
@@ -6176,3 +6178,703 @@ studioActionDismiss:
   message: "却下"
 studioDeskAction:
   message: "外部操作"
+studioKindGameTitle:
+  message: "ゲームスタジオ"
+studioKindGameBlurb:
+  message: "ゲームの企画から開発、アート、配信まで。"
+studioKindSoftwareTitle:
+  message: "ソフトウェア会社"
+studioKindSoftwareBlurb:
+  message: "製品の企画から開発、デザイン、リリースまで。"
+studioKindAgencyTitle:
+  message: "デザイン会社"
+studioKindAgencyBlurb:
+  message: "依頼をブランドやサイト、キャンペーンに仕上げます。"
+studioKindContentTitle:
+  message: "コンテンツスタジオ"
+studioKindContentBlurb:
+  message: "動画や記事、ポッドキャストを制作して公開します。"
+studioSoftwareGroundProduct:
+  message: "デモセンター"
+studioSoftwareGroundProductPitch:
+  message: "デモの流れと見どころ、目標を決めます。"
+studioSoftwareGroundDesign:
+  message: "導入事例"
+studioSoftwareGroundDesignPitch:
+  message: "導入事例と画面、成果をまとめます。"
+studioSoftwareGroundEngineering:
+  message: "体験環境"
+studioSoftwareGroundEngineeringPitch:
+  message: "動くデモで中心となる体験を確認します。"
+studioSoftwareLevel2Title:
+  message: "プロダクト企画"
+studioSoftwareLevel2Lobby:
+  message: "プロダクト本部"
+studioSoftwareLevel2LobbyPitch:
+  message: "ロードマップの進捗とレビュー結果を確認"
+studioSoftwareLevel2Product:
+  message: "プロダクト管理"
+studioSoftwareLevel2ProductPitch:
+  message: "要件とユーザーストーリー、検収条件を作成"
+studioSoftwareLevel2Design:
+  message: "プロトタイプ"
+studioSoftwareLevel2DesignPitch:
+  message: "画面遷移と状態、フィードバックを試作"
+studioSoftwareLevel2Engineering:
+  message: "技術監修"
+studioSoftwareLevel2EngineeringPitch:
+  message: "技術リスクと工数、システム構成を検討"
+studioSoftwareLevel2Launch:
+  message: "ロードマップ"
+studioSoftwareLevel2LaunchPitch:
+  message: "リリース範囲と節目を設定"
+studioSoftwareLevel2Data:
+  message: "ユーザー調査"
+studioSoftwareLevel2DataPitch:
+  message: "インタビューと利用状況を分析"
+studioSoftwareLevel2Marketing:
+  message: "仕様書作成"
+studioSoftwareLevel2MarketingPitch:
+  message: "仕様と例外ケース、検収メモを作成"
+studioSoftwareLevel2Support:
+  message: "進行支援"
+studioSoftwareLevel2SupportPitch:
+  message: "依頼とチーム間の依存関係を管理"
+studioSoftwareLevel2Ops:
+  message: "スプリント計画"
+studioSoftwareLevel2OpsPitch:
+  message: "スプリントと人員を調整"
+studioSoftwareLevel2Security:
+  message: "品質計画"
+studioSoftwareLevel2SecurityPitch:
+  message: "品質基準とテストケースを策定"
+studioSoftwareLevel2Meeting:
+  message: "レビュー室"
+studioSoftwareLevel2MeetingPitch:
+  message: "提案を審査し対応事項を記録"
+studioSoftwareLevel2Lounge:
+  message: "アイデアラウンジ"
+studioSoftwareLevel2LoungePitch:
+  message: "アイデアを出し合い意見を集める"
+studioSoftwareLevel3Title:
+  message: "開発"
+studioSoftwareLevel3Lobby:
+  message: "開発本部"
+studioSoftwareLevel3LobbyPitch:
+  message: "ビルドと結合状況を確認"
+studioSoftwareLevel3Product:
+  message: "基盤設計"
+studioSoftwareLevel3ProductPitch:
+  message: "共通モジュールとデータモデル、API を設計"
+studioSoftwareLevel3Design:
+  message: "デザインシステム"
+studioSoftwareLevel3DesignPitch:
+  message: "共通部品とトークン、テーマを実装"
+studioSoftwareLevel3Engineering:
+  message: "フロントエンド"
+studioSoftwareLevel3EngineeringPitch:
+  message: "画面と機能を実装し回帰テストを実行"
+studioSoftwareLevel3Launch:
+  message: "バックエンド"
+studioSoftwareLevel3LaunchPitch:
+  message: "API を実装し処理能力を検証"
+studioSoftwareLevel3Data:
+  message: "性能検証"
+studioSoftwareLevel3DataPitch:
+  message: "遅延とメモリ、クエリを測定"
+studioSoftwareLevel3Marketing:
+  message: "開発ツール"
+studioSoftwareLevel3MarketingPitch:
+  message: "社内ツールと自動化を開発"
+studioSoftwareLevel3Support:
+  message: "プラットフォーム対応"
+studioSoftwareLevel3SupportPitch:
+  message: "OS とブラウザ、端末の互換性を検証"
+studioSoftwareLevel3Ops:
+  message: "ビルドと CI"
+studioSoftwareLevel3OpsPitch:
+  message: "パイプラインと成果物を確認"
+studioSoftwareLevel3Security:
+  message: "セキュリティ"
+studioSoftwareLevel3SecurityPitch:
+  message: "認証と秘密情報、依存関係を点検"
+studioSoftwareLevel3Meeting:
+  message: "結合試験室"
+studioSoftwareLevel3MeetingPitch:
+  message: "フロントとバックエンドを結合"
+studioSoftwareLevel3Lounge:
+  message: "ペアプロ室"
+studioSoftwareLevel3LoungePitch:
+  message: "難しい変更をペアで進めコードを確認"
+studioSoftwareLevel4Title:
+  message: "デザイン"
+studioSoftwareLevel4Lobby:
+  message: "デザインギャラリー"
+studioSoftwareLevel4LobbyPitch:
+  message: "デザインと制作状況を確認"
+studioSoftwareLevel4Product:
+  message: "プロダクトデザイン"
+studioSoftwareLevel4ProductPitch:
+  message: "利用の流れと画面、遷移を設計"
+studioSoftwareLevel4Design:
+  message: "UI デザイン"
+studioSoftwareLevel4DesignPitch:
+  message: "レイアウトと配色、書体を設計"
+studioSoftwareLevel4Engineering:
+  message: "イラスト・アイコン"
+studioSoftwareLevel4EngineeringPitch:
+  message: "イラストとアイコン、空状態を制作"
+studioSoftwareLevel4Launch:
+  message: "モーションデザイン"
+studioSoftwareLevel4LaunchPitch:
+  message: "画面切替と細かな動きを設計"
+studioSoftwareLevel4Data:
+  message: "デザインリサーチ"
+studioSoftwareLevel4DataPitch:
+  message: "デザインとコントラスト、アクセシビリティを検証"
+studioSoftwareLevel4Marketing:
+  message: "映像制作"
+studioSoftwareLevel4MarketingPitch:
+  message: "デモとチュートリアル動画を制作"
+studioSoftwareLevel4Support:
+  message: "UX ライティング"
+studioSoftwareLevel4SupportPitch:
+  message: "画面の文言とヘルプ、エラー文を作成"
+studioSoftwareLevel4Ops:
+  message: "素材管理"
+studioSoftwareLevel4OpsPitch:
+  message: "素材の版と参照を確認"
+studioSoftwareLevel4Security:
+  message: "サウンド・触覚"
+studioSoftwareLevel4SecurityPitch:
+  message: "効果音と触覚フィードバックを設計"
+studioSoftwareLevel4Meeting:
+  message: "録音室"
+studioSoftwareLevel4MeetingPitch:
+  message: "ナレーションを収録しノイズと音量を確認"
+studioSoftwareLevel4Lounge:
+  message: "デモ室"
+studioSoftwareLevel4LoungePitch:
+  message: "デモを確認しデザインへの意見を集める"
+studioSoftwareLevel5Title:
+  message: "検証・リリース"
+studioSoftwareLevel5Lobby:
+  message: "リリース本部"
+studioSoftwareLevel5LobbyPitch:
+  message: "検収とリリース準備を確認"
+studioSoftwareLevel5Product:
+  message: "受け入れテスト"
+studioSoftwareLevel5ProductPitch:
+  message: "要件を検証し重大な不具合を記録"
+studioSoftwareLevel5Design:
+  message: "ストア掲載"
+studioSoftwareLevel5DesignPitch:
+  message: "スクリーンショットと説明文、プレビューを準備"
+studioSoftwareLevel5Engineering:
+  message: "自動テスト"
+studioSoftwareLevel5EngineeringPitch:
+  message: "試験を自動化し失敗を調査"
+studioSoftwareLevel5Launch:
+  message: "リリース管理"
+studioSoftwareLevel5LaunchPitch:
+  message: "リリース候補と更新内容、切り戻し手順を準備"
+studioSoftwareLevel5Data:
+  message: "製品分析"
+studioSoftwareLevel5DataPitch:
+  message: "利用指標と目標の差を分析"
+studioSoftwareLevel5Marketing:
+  message: "製品マーケティング"
+studioSoftwareLevel5MarketingPitch:
+  message: "告知内容とチャネル素材を企画"
+studioSoftwareLevel5Support:
+  message: "サポート・端末検証"
+studioSoftwareLevel5SupportPitch:
+  message: "顧客と端末の問題を再現し回答案を作成"
+studioSoftwareLevel5Ops:
+  message: "稼働管理"
+studioSoftwareLevel5OpsPitch:
+  message: "稼働状況と復旧手順を確認"
+studioSoftwareLevel5Security:
+  message: "コンプライアンス"
+studioSoftwareLevel5SecurityPitch:
+  message: "個人情報とライセンス、リリースリスクを確認"
+studioSoftwareLevel5Meeting:
+  message: "リリース審査"
+studioSoftwareLevel5MeetingPitch:
+  message: "リリース条件と阻害要因を審査"
+studioSoftwareLevel5Lounge:
+  message: "ベータ検証"
+studioSoftwareLevel5LoungePitch:
+  message: "ベータ利用者の意見と問題を収集"
+studioAgencyGroundProduct:
+  message: "プレゼン室"
+studioAgencyGroundProductPitch:
+  message: "提案の流れと見どころ、目標を決めます。"
+studioAgencyGroundDesign:
+  message: "受賞作ギャラリー"
+studioAgencyGroundDesignPitch:
+  message: "過去の施策と事例映像、受賞作を展示します。"
+studioAgencyGroundEngineering:
+  message: "試作ラボ"
+studioAgencyGroundEngineeringPitch:
+  message: "簡単な試作で中心となる案を確かめます。"
+studioAgencyLevel2Title:
+  message: "戦略"
+studioAgencyLevel2Lobby:
+  message: "クライアント本部"
+studioAgencyLevel2LobbyPitch:
+  message: "案件の進捗とレビュー結果を確認"
+studioAgencyLevel2Product:
+  message: "戦略立案"
+studioAgencyLevel2ProductPitch:
+  message: "依頼を目標と対象、成功基準に整理"
+studioAgencyLevel2Design:
+  message: "コンセプト設計"
+studioAgencyLevel2DesignPitch:
+  message: "案とムードボードを作成"
+studioAgencyLevel2Engineering:
+  message: "クリエイティブディレクション"
+studioAgencyLevel2EngineeringPitch:
+  message: "表現の方針と工数、リスクを決める"
+studioAgencyLevel2Launch:
+  message: "アカウントプランニング"
+studioAgencyLevel2LaunchPitch:
+  message: "期間と納品物、節目を計画"
+studioAgencyLevel2Data:
+  message: "生活者調査"
+studioAgencyLevel2DataPitch:
+  message: "生活者と市場、競合を分析"
+studioAgencyLevel2Marketing:
+  message: "ブランドストーリー"
+studioAgencyLevel2MarketingPitch:
+  message: "ブランドの物語と語り口、コピーを作成"
+studioAgencyLevel2Support:
+  message: "進行支援"
+studioAgencyLevel2SupportPitch:
+  message: "クライアントの依頼と承認を管理"
+studioAgencyLevel2Ops:
+  message: "人員配置"
+studioAgencyLevel2OpsPitch:
+  message: "案件と締め切りに合わせて人員を配置"
+studioAgencyLevel2Security:
+  message: "品質計画"
+studioAgencyLevel2SecurityPitch:
+  message: "品質基準とチェック項目を策定"
+studioAgencyLevel2Meeting:
+  message: "提案室"
+studioAgencyLevel2MeetingPitch:
+  message: "提案を練習し意見を記録"
+studioAgencyLevel2Lounge:
+  message: "ワークショップ"
+studioAgencyLevel2LoungePitch:
+  message: "ワークショップで意見を集める"
+studioAgencyLevel3Title:
+  message: "制作"
+studioAgencyLevel3Lobby:
+  message: "制作本部"
+studioAgencyLevel3LobbyPitch:
+  message: "制作物と進捗を確認"
+studioAgencyLevel3Product:
+  message: "Web 開発"
+studioAgencyLevel3ProductPitch:
+  message: "サイトと LP、特設ページを開発"
+studioAgencyLevel3Design:
+  message: "デザインテクノロジー"
+studioAgencyLevel3DesignPitch:
+  message: "インタラクティブ作品を試作"
+studioAgencyLevel3Engineering:
+  message: "フロントエンド実装"
+studioAgencyLevel3EngineeringPitch:
+  message: "ページと部品を実装し回帰確認を実行"
+studioAgencyLevel3Launch:
+  message: "CMS・外部連携"
+studioAgencyLevel3LaunchPitch:
+  message: "CMS とフォーム、外部ツールを設定"
+studioAgencyLevel3Data:
+  message: "性能検証"
+studioAgencyLevel3DataPitch:
+  message: "読み込み時間と表示性能を測定"
+studioAgencyLevel3Marketing:
+  message: "制作ツール"
+studioAgencyLevel3MarketingPitch:
+  message: "テンプレートと自動化を整備"
+studioAgencyLevel3Support:
+  message: "プラットフォーム対応"
+studioAgencyLevel3SupportPitch:
+  message: "ブラウザと端末、メールソフトの表示を検証"
+studioAgencyLevel3Ops:
+  message: "ビルド運用"
+studioAgencyLevel3OpsPitch:
+  message: "パイプラインと成果物を確認"
+studioAgencyLevel3Security:
+  message: "ホスティング・アクセシビリティ"
+studioAgencyLevel3SecurityPitch:
+  message: "ホスティングとプライバシー、アクセシビリティを点検"
+studioAgencyLevel3Meeting:
+  message: "結合試験室"
+studioAgencyLevel3MeetingPitch:
+  message: "コンテンツとコード、計測を結合"
+studioAgencyLevel3Lounge:
+  message: "試作ラボ"
+studioAgencyLevel3LoungePitch:
+  message: "試作品を触って確認"
+studioAgencyLevel4Title:
+  message: "クリエイティブ"
+studioAgencyLevel4Lobby:
+  message: "スタジオギャラリー"
+studioAgencyLevel4LobbyPitch:
+  message: "作品と制作状況を確認"
+studioAgencyLevel4Product:
+  message: "ブランドアイデンティティ"
+studioAgencyLevel4ProductPitch:
+  message: "ロゴと配色、ブランド規定を設計"
+studioAgencyLevel4Design:
+  message: "イラスト"
+studioAgencyLevel4DesignPitch:
+  message: "イラストとキービジュアル、アイコンを制作"
+studioAgencyLevel4Engineering:
+  message: "3D・パッケージ"
+studioAgencyLevel4EngineeringPitch:
+  message: "製品の 3D モデルとパッケージを制作"
+studioAgencyLevel4Launch:
+  message: "モーショングラフィックス"
+studioAgencyLevel4LaunchPitch:
+  message: "ロゴとタイトル、SNS 動画を動かす"
+studioAgencyLevel4Data:
+  message: "制作ラボ"
+studioAgencyLevel4DataPitch:
+  message: "レンダーと色校正、印刷出力を確認"
+studioAgencyLevel4Marketing:
+  message: "写真"
+studioAgencyLevel4MarketingPitch:
+  message: "撮影を計画し写真を補正"
+studioAgencyLevel4Support:
+  message: "レイアウト・タイポグラフィ"
+studioAgencyLevel4SupportPitch:
+  message: "グリッドと書体、ページ構成を設計"
+studioAgencyLevel4Ops:
+  message: "素材管理"
+studioAgencyLevel4OpsPitch:
+  message: "素材の版と権利、参照を確認"
+studioAgencyLevel4Security:
+  message: "サウンド"
+studioAgencyLevel4SecurityPitch:
+  message: "BGM と効果音、ミックスを制作"
+studioAgencyLevel4Meeting:
+  message: "録音室"
+studioAgencyLevel4MeetingPitch:
+  message: "ナレーションを収録しノイズと音量を確認"
+studioAgencyLevel4Lounge:
+  message: "試写室"
+studioAgencyLevel4LoungePitch:
+  message: "映像を試写し間合いを確認"
+studioAgencyLevel5Title:
+  message: "検収・納品"
+studioAgencyLevel5Lobby:
+  message: "納品本部"
+studioAgencyLevel5LobbyPitch:
+  message: "承認と納品準備を確認"
+studioAgencyLevel5Product:
+  message: "校正"
+studioAgencyLevel5ProductPitch:
+  message: "依頼内容と照合し阻害要因を記録"
+studioAgencyLevel5Design:
+  message: "作品集・事例"
+studioAgencyLevel5DesignPitch:
+  message: "事例紹介と作品ページを作成"
+studioAgencyLevel5Engineering:
+  message: "自動検証"
+studioAgencyLevel5EngineeringPitch:
+  message: "リンクと端末、計測を自動で検証"
+studioAgencyLevel5Launch:
+  message: "納品"
+studioAgencyLevel5LaunchPitch:
+  message: "最終データと引き継ぎ資料、切り戻し手順を準備"
+studioAgencyLevel5Data:
+  message: "効果測定"
+studioAgencyLevel5DataPitch:
+  message: "施策結果と目標の差を分析"
+studioAgencyLevel5Marketing:
+  message: "自社マーケティング"
+studioAgencyLevel5MarketingPitch:
+  message: "自社の実績を発信し新規案件を獲得"
+studioAgencyLevel5Support:
+  message: "顧客対応・端末検証"
+studioAgencyLevel5SupportPitch:
+  message: "顧客の問題を端末で再現し回答案を作成"
+studioAgencyLevel5Ops:
+  message: "案件運用"
+studioAgencyLevel5OpsPitch:
+  message: "公開中の制作物と保守契約を管理"
+studioAgencyLevel5Security:
+  message: "ブランド審査"
+studioAgencyLevel5SecurityPitch:
+  message: "ブランド規定と権利、表記を確認"
+studioAgencyLevel5Meeting:
+  message: "クライアント審査"
+studioAgencyLevel5MeetingPitch:
+  message: "納品物を審査し承認を記録"
+studioAgencyLevel5Lounge:
+  message: "フィードバック室"
+studioAgencyLevel5LoungePitch:
+  message: "利用者の反応と操作性の問題を収集"
+studioContentGroundProduct:
+  message: "試写会場"
+studioContentGroundProductPitch:
+  message: "公開作品の見どころと目標を決めます。"
+studioContentGroundDesign:
+  message: "作品アーカイブ"
+studioContentGroundDesignPitch:
+  message: "過去のシリーズと反響の大きい作品を展示します。"
+studioContentGroundEngineering:
+  message: "パイロット制作"
+studioContentGroundEngineeringPitch:
+  message: "短いパイロット版で形式を確かめます。"
+studioContentLevel2Title:
+  message: "編集"
+studioContentLevel2Lobby:
+  message: "編集本部"
+studioContentLevel2LobbyPitch:
+  message: "企画一覧とレビュー結果を確認"
+studioContentLevel2Product:
+  message: "編集企画"
+studioContentLevel2ProductPitch:
+  message: "切り口と対象、成功基準を決める"
+studioContentLevel2Design:
+  message: "構成設計"
+studioContentLevel2DesignPitch:
+  message: "形式と構成、シリーズ設計を決める"
+studioContentLevel2Engineering:
+  message: "総合演出"
+studioContentLevel2EngineeringPitch:
+  message: "シリーズの方針と体制、リスクを決める"
+studioContentLevel2Launch:
+  message: "公開計画"
+studioContentLevel2LaunchPitch:
+  message: "配信回と公開日を計画"
+studioContentLevel2Data:
+  message: "視聴者調査"
+studioContentLevel2DataPitch:
+  message: "視聴者の関心と過去の実績を分析"
+studioContentLevel2Marketing:
+  message: "脚本"
+studioContentLevel2MarketingPitch:
+  message: "台本と構成案、質問案を作成"
+studioContentLevel2Support:
+  message: "制作補助"
+studioContentLevel2SupportPitch:
+  message: "依頼と資料、情報源を管理"
+studioContentLevel2Ops:
+  message: "進行管理"
+studioContentLevel2OpsPitch:
+  message: "撮影と人員、締め切りを調整"
+studioContentLevel2Security:
+  message: "品質計画"
+studioContentLevel2SecurityPitch:
+  message: "表記と正確性、確認項目を策定"
+studioContentLevel2Meeting:
+  message: "脚本会議室"
+studioContentLevel2MeetingPitch:
+  message: "構成を練り対応事項を記録"
+studioContentLevel2Lounge:
+  message: "アイデアラウンジ"
+studioContentLevel2LoungePitch:
+  message: "アイデアを出し合い意見を集める"
+studioContentLevel3Title:
+  message: "制作"
+studioContentLevel3Lobby:
+  message: "制作本部"
+studioContentLevel3LobbyPitch:
+  message: "原稿と撮影、制作物を確認"
+studioContentLevel3Product:
+  message: "制作工程"
+studioContentLevel3ProductPitch:
+  message: "取り込みから編集、納品までの工程を設計"
+studioContentLevel3Design:
+  message: "図版テンプレート"
+studioContentLevel3DesignPitch:
+  message: "タイトルと図表、サムネイルの型を作成"
+studioContentLevel3Engineering:
+  message: "編集"
+studioContentLevel3EngineeringPitch:
+  message: "本編を編集し企画と照合"
+studioContentLevel3Launch:
+  message: "配信・ホスティング"
+studioContentLevel3LaunchPitch:
+  message: "フィードとプレーヤー、ホスティングを準備"
+studioContentLevel3Data:
+  message: "エンコード検証"
+studioContentLevel3DataPitch:
+  message: "ビットレートと形式、再生を確認"
+studioContentLevel3Marketing:
+  message: "制作ツール"
+studioContentLevel3MarketingPitch:
+  message: "テンプレートと自動化を整備"
+studioContentLevel3Support:
+  message: "プラットフォーム対応"
+studioContentLevel3SupportPitch:
+  message: "各プラットフォームの仕様と制限を確認"
+studioContentLevel3Ops:
+  message: "レンダー運用"
+studioContentLevel3OpsPitch:
+  message: "レンダー待ち行列と書き出しを確認"
+studioContentLevel3Security:
+  message: "権利処理"
+studioContentLevel3SecurityPitch:
+  message: "音楽と映像、画像の権利を確認"
+studioContentLevel3Meeting:
+  message: "編集審査室"
+studioContentLevel3MeetingPitch:
+  message: "編集版を審査し修正点を記録"
+studioContentLevel3Lounge:
+  message: "ライブ検証"
+studioContentLevel3LoungePitch:
+  message: "生配信をリハーサルし機材を確認"
+studioContentLevel4Title:
+  message: "ポストプロダクション"
+studioContentLevel4Lobby:
+  message: "ギャラリー"
+studioContentLevel4LobbyPitch:
+  message: "編集版と仕上げ状況を確認"
+studioContentLevel4Product:
+  message: "絵コンテ"
+studioContentLevel4ProductPitch:
+  message: "カット割りと演出を設計"
+studioContentLevel4Design:
+  message: "イラスト"
+studioContentLevel4DesignPitch:
+  message: "イラストと表紙、キービジュアルを制作"
+studioContentLevel4Engineering:
+  message: "美術・セット"
+studioContentLevel4EngineeringPitch:
+  message: "セットと背景、場面を設計"
+studioContentLevel4Launch:
+  message: "視覚効果"
+studioContentLevel4LaunchPitch:
+  message: "エフェクトとタイトル、転換を合成"
+studioContentLevel4Data:
+  message: "カラーグレーディング"
+studioContentLevel4DataPitch:
+  message: "映像の色を整えカットをそろえる"
+studioContentLevel4Marketing:
+  message: "撮影"
+studioContentLevel4MarketingPitch:
+  message: "本編とインタビュー、インサートを撮影"
+studioContentLevel4Support:
+  message: "タイトル・字幕"
+studioContentLevel4SupportPitch:
+  message: "タイトルと字幕、翻訳を作成"
+studioContentLevel4Ops:
+  message: "素材ライブラリ"
+studioContentLevel4OpsPitch:
+  message: "ファイルの版と参照を確認"
+studioContentLevel4Security:
+  message: "サウンドデザイン"
+studioContentLevel4SecurityPitch:
+  message: "台詞を整え効果音とミックスを調整"
+studioContentLevel4Meeting:
+  message: "録音室"
+studioContentLevel4MeetingPitch:
+  message: "ナレーションを収録しノイズと音量を確認"
+studioContentLevel4Lounge:
+  message: "試写室"
+studioContentLevel4LoungePitch:
+  message: "編集版を試写し間合いを確認"
+studioContentLevel5Title:
+  message: "検証・公開"
+studioContentLevel5Lobby:
+  message: "公開本部"
+studioContentLevel5LobbyPitch:
+  message: "校閲と公開準備を確認"
+studioContentLevel5Product:
+  message: "ファクトチェック"
+studioContentLevel5ProductPitch:
+  message: "主張と引用、数字を検証し問題を記録"
+studioContentLevel5Design:
+  message: "チャンネルデザイン"
+studioContentLevel5DesignPitch:
+  message: "サムネイルとバナー、SNS 画像を制作"
+studioContentLevel5Engineering:
+  message: "自動チェック"
+studioContentLevel5EngineeringPitch:
+  message: "音量と字幕、メタ情報を自動で確認"
+studioContentLevel5Launch:
+  message: "配信"
+studioContentLevel5LaunchPitch:
+  message: "公開を予約し訂正手順を準備"
+studioContentLevel5Data:
+  message: "視聴分析"
+studioContentLevel5DataPitch:
+  message: "視聴数と反応を目標と比較"
+studioContentLevel5Marketing:
+  message: "宣伝"
+studioContentLevel5MarketingPitch:
+  message: "チャネルとメルマガ、告知を計画"
+studioContentLevel5Support:
+  message: "コミュニティ・端末検証"
+studioContentLevel5SupportPitch:
+  message: "端末で再生を確認し視聴者への返信案を作成"
+studioContentLevel5Ops:
+  message: "チャンネル運用"
+studioContentLevel5OpsPitch:
+  message: "配信フィードと投稿状況を監視"
+studioContentLevel5Security:
+  message: "基準・コンプライアンス"
+studioContentLevel5SecurityPitch:
+  message: "名誉毀損とプライバシー、表記のリスクを確認"
+studioContentLevel5Meeting:
+  message: "公開前審査"
+studioContentLevel5MeetingPitch:
+  message: "公開条件と阻害要因を審査"
+studioContentLevel5Lounge:
+  message: "視聴者モニター"
+studioContentLevel5LoungePitch:
+  message: "視聴者の反応と分かりにくい点を収集"
+shellOnboardLanguage:
+  message: "言語を選ぶ"
+shellOnboardCompany:
+  message: "会社を設立"
+shellOnboardCompanyType:
+  message: "会社の種類"
+shellOnboardFloors:
+  message: "フロア数"
+shellOnboardSpecialists:
+  message: "部屋ごとの専門スタッフ"
+shellOnboardHeadcount:
+  message: "{count, plural, other {計 # 人}}"
+shellOnboardWorkLanguage:
+  message: "エージェントの使用言語"
+shellOnboardWorkLanguageOwner:
+  message: "あなたの言語"
+shellOnboardNoLimit:
+  message: "上限なし"
+settingsStudio:
+  message: "スタジオ"
+settingsStudioCompany:
+  message: "会社"
+settingsStudioCommissions:
+  message: "新しい依頼"
+settingsStudioOffice:
+  message: "オフィス"
+settingsStudioSeats:
+  message: "既定のチーム人数"
+settingsStudioTurnMinutes:
+  message: "管理下の 1 ターンのタイムアウト"
+settingsStudioTurnMinutesDetail:
+  message: "管理されていないターンは無制限"
+settingsStudioSwarmMembers:
+  message: "スウォームの人数"
+settingsStudioSwarmParallel:
+  message: "スウォームの同時ターン"
+settingsStudioRepairRounds:
+  message: "{count, plural, other {# 回}}"
+settingsStudioPracticeHour:
+  message: "練習オフィスの開始時刻"
+settingsStudioLeads:
+  message: "各段階の責任者"
+settingsStudioLeadsDetail:
+  message: "会社サイクルが採用する責任者の名前"
+settingsStudioReadOnly:
+  message: "このホストを管理できるデバイスだけが会社の設定を変更できます。"
+settingsStudioUnsupported:
+  message: "このホストのデーモンは会社の設定に対応していません。更新すると変更できます。"

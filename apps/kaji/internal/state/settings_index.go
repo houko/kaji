@@ -34,6 +34,7 @@ const (
 	SettingsPrompts       = "prompts"
 	SettingsAgentTools    = "agent-tools"
 	SettingsBots          = "bots"
+	SettingsStudio        = "studio"
 	SettingsWorktrees     = "worktrees"
 	SettingsIntegrations  = "integrations"
 	SettingsSecrets       = "secrets"
@@ -65,6 +66,7 @@ var SettingsSections = []SettingsSectionDef{
 	{SettingsPrompts, SettingsGroupAgents},
 	{SettingsAgentTools, SettingsGroupAgents},
 	{SettingsBots, SettingsGroupAgents},
+	{SettingsStudio, SettingsGroupAgents},
 	{SettingsWorktrees, SettingsGroupCode},
 	{SettingsIntegrations, SettingsGroupCode},
 	{SettingsSecrets, SettingsGroupCode},
@@ -175,6 +177,19 @@ var SettingsIndex = []SettingEntry{
 	{"bots.permission", SettingsBots, locales.Messages.BotsSettingsDefaultPerm, []string{"bots", "permission", "autonomy"}},
 	{"bots.look-around", SettingsBots, locales.Messages.BotsSettingsLookAround, []string{"bots", "look around", "suggestions"}},
 	{"bots.memory-upkeep", SettingsBots, locales.Messages.BotsSettingsMemoryUpkeep, []string{"bots", "memory", "upkeep"}},
+
+	{"studio.kind", SettingsStudio, locales.Messages.ShellOnboardCompanyType, []string{"company", "studio", "game", "software", "agency", "content"}},
+	{"studio.floors", SettingsStudio, locales.Messages.ShellOnboardFloors, []string{"company", "size", "building", "storeys"}},
+	{"studio.specialists", SettingsStudio, locales.Messages.ShellOnboardSpecialists, []string{"company", "desks", "hires", "headcount"}},
+	{"studio.language", SettingsStudio, locales.Messages.ShellOnboardWorkLanguage, []string{"company", "language", "agents", "write"}},
+	{"studio.seats", SettingsStudio, locales.Messages.SettingsStudioSeats, []string{"team", "seats", "hiring", "commission"}},
+	{"studio.turn-minutes", SettingsStudio, locales.Messages.SettingsStudioTurnMinutes, []string{"timeout", "turn", "minutes", "managed"}},
+	{"studio.check-minutes", SettingsStudio, locales.Messages.StudioCheckMinutes, []string{"timeout", "check", "minutes"}},
+	{"studio.repairs", SettingsStudio, locales.Messages.StudioRepairs, []string{"repairs", "rounds", "retry"}},
+	{"studio.swarm-members", SettingsStudio, locales.Messages.SettingsStudioSwarmMembers, []string{"swarm", "members", "team"}},
+	{"studio.swarm-parallel", SettingsStudio, locales.Messages.SettingsStudioSwarmParallel, []string{"swarm", "parallel", "turns"}},
+	{"studio.practice-hour", SettingsStudio, locales.Messages.SettingsStudioPracticeHour, []string{"practice", "hour", "schedule"}},
+	{"studio.leads", SettingsStudio, locales.Messages.SettingsStudioLeads, []string{"heads", "leads", "names", "cycle"}},
 
 	{"cleanup.merged", SettingsWorktrees, locales.Messages.SettingsCleanupMerged, []string{"cleanup", "worktree", "merged"}},
 	{"cleanup.inactive-days", SettingsWorktrees, locales.Messages.SettingsCleanupInactive, []string{"cleanup", "worktree", "archive"}},

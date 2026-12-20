@@ -62,6 +62,20 @@ func (f Floor) productionTotals() (ScreenReport, string) {
 	}
 	return totals, f.Progress()
 }
+
+// ActiveFloors is the number of floors the company uses, 1 to protocol.StudioFloors.
+func (f Floor) ActiveFloors() int {
+	if f.Floors < 1 || f.Floors > protocol.StudioFloors {
+		return protocol.StudioFloors
+	}
+	return f.Floors
+}
+
+// StageLevel is the floor that hosts a cycle stage in this company: protocol.StudioProfile.StageLevel for the floors in use.
+func (f Floor) StageLevel(stage int) int {
+	return protocol.StudioProfile{Floors: f.ActiveFloors()}.StageLevel(stage)
+}
+
 func (f Floor) approvals() []bool {
 	if f.Company {
 		return f.Stages[:]
@@ -196,8 +210,8 @@ func (w *world) syncReports(f Floor) error {
 			id := room[1:]
 			c, _ := f.crewFor(id)
 			area := strings.ToUpper(id)
-			if names, ok := protocol.StudioDisciplines[id]; ok && f.Level > 0 && f.Level <= len(names) {
-				area = strings.ToUpper(names[f.Level-1])
+			if name := protocol.StudioDiscipline(f.Kind, id, f.Level); name != "" {
+				area = strings.ToUpper(name)
 			}
 			phase = area + "  /  " + displayPhases[displayRow("", c, 0)]
 			report = ScreenReport{Tasks: c.Workload.Tasks, Integrated: c.Workload.Integrated, Running: c.Workload.Running, Blocked: c.Workload.Blocked}

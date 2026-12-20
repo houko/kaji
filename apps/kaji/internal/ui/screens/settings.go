@@ -45,6 +45,7 @@ var settingsSectionViews = map[string]settingsSectionView{
 	state.SettingsPrompts:       {lucide.ScrollText, locales.SettingsPrompts, settingsPrompts},
 	state.SettingsAgentTools:    {lucide.Wrench, locales.SettingsAgentTools, settingsAgentTools},
 	state.SettingsBots:          {lucide.Bot, locales.BotsSettingsTitle, settingsBots},
+	state.SettingsStudio:        {lucide.Building, locales.SettingsStudio, settingsStudio},
 	state.SettingsWorktrees:     {lucide.GitBranch, locales.SettingsWorktrees, settingsWorkspaceCleanup},
 	state.SettingsIntegrations:  {lucide.Layers, locales.SettingsIntegrations, settingsIntegrations},
 	state.SettingsSecrets:       {lucide.KeyRound, locales.SecretsTitle, settingsSecrets},
@@ -232,7 +233,7 @@ func stationInstrument(id string) string {
 		return "pane-design"
 	case state.SettingsSecrets, state.SettingsAccess:
 		return "lockbox"
-	case state.SettingsProviders, state.SettingsBots, state.SettingsProfiles:
+	case state.SettingsProviders, state.SettingsBots, state.SettingsStudio, state.SettingsProfiles:
 		return "guild"
 	case state.SettingsModels, state.SettingsAgentTools, state.SettingsPlugins:
 		return "flask"

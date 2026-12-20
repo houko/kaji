@@ -1,0 +1,119 @@
+package screens
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/i18n"
+	"github.com/yldm/kaji/packages/protocol"
+)
+
+// studioKindTexts says every label a company type shows: its name and blurb, each floor title, and each room's title and pitch on every floor.
+func studioKindTexts(cx *core.Scope, kind string) map[string]string {
+	texts := map[string]string{
+		"title": studioKindTitle(kind)(cx),
+		"blurb": studioKindBlurb(kind)(cx),
+	}
+	for level := range protocol.StudioFloors {
+		texts[fmt.Sprintf("%dF", level+1)] = studioFloorLabel(cx, kind, level)
+		for _, r := range rooms {
+			room := studioFloorRoom(kind, r, level)
+			if room.title == nil || room.pitch == nil {
+				texts[fmt.Sprintf("%dF/%s", level+1, r.id)] = ""
+				continue
+			}
+			texts[fmt.Sprintf("%dF/%s/title", level+1, r.id)] = room.title(cx)
+			texts[fmt.Sprintf("%dF/%s/pitch", level+1, r.id)] = room.pitch(cx)
+		}
+	}
+	return texts
+}
+
+func TestStudioKindLabels(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{})
+	english := map[string]map[string]string{}
+	for _, lang := range []string{"en", "ja", "zh-Hans"} {
+		cx.SetLocale(lang)
+		if got := i18n.Language(cx); got != lang {
+			t.Fatalf("locale %s shows %s", lang, got)
+		}
+		for _, kind := range protocol.StudioKinds {
+			texts := studioKindTexts(cx, kind)
+			for key, text := range texts {
+				if text == "" {
+					t.Errorf("%s %s %s is empty", lang, kind, key)
+				}
+				// A translation missing from the catalog falls back to English, so every label must differ from its English text.
+				if lang != "en" && kind != protocol.StudioKindGame && text == english[kind][key] {
+					t.Errorf("%s %s %s is untranslated: %q", lang, kind, key, text)
+				}
+			}
+			if lang == "en" {
+				english[kind] = texts
+			}
+		}
+	}
+}
+
+func TestStudioKindFallsBackToGame(t *testing.T) {
+	for _, kind := range []string{protocol.StudioKindGame, "", "unknown"} {
+		if studioLevelLabels(kind) != &levelLabels || studioDepartmentPitches(kind) != &departmentPitches {
+			t.Fatalf("kind %q does not read as a game studio", kind)
+		}
+	}
+	cx := core.NewRoot(core.RootOptions{})
+	for level := range protocol.StudioFloors {
+		for _, r := range rooms {
+			got, want := studioFloorRoom(protocol.StudioKindGame, r, level), floorRoom(r, level)
+			if got.title(cx) != want.title(cx) || got.pitch(cx) != want.pitch(cx) {
+				t.Fatalf("game %s on %dF differs from floorRoom", r.id, level+1)
+			}
+		}
+	}
+}
+
+// The English room names of a non-game company type are the disciplines its agents are told they lead, so the scene and the prompts name a room alike.
+func TestStudioKindRoomsMatchDisciplines(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{})
+	cx.SetLocale("en")
+	for _, kind := range protocol.StudioKinds[1:] {
+		for level := 1; level < protocol.StudioFloors; level++ {
+			for _, r := range rooms {
+				got := strings.ReplaceAll(studioFloorRoom(kind, r, level).title(cx), "’", "'")
+				if want := protocol.StudioDiscipline(kind, r.id, level); got != want {
+					t.Errorf("%s %s on %dF shows %q, prompts say %q", kind, r.id, level+1, got, want)
+				}
+			}
+		}
+	}
+}
+
+func TestStudioKindsRelabelEveryRoom(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{})
+	cx.SetLocale("en")
+	game := studioKindTexts(cx, protocol.StudioKindGame)
+	for _, kind := range protocol.StudioKinds[1:] {
+		texts := studioKindTexts(cx, kind)
+		for _, id := range []string{"product", "design", "engineering"} {
+			key := "1F/" + id + "/title"
+			if texts[key] == game[key] {
+				t.Errorf("%s keeps the game 1F %s name %q", kind, id, texts[key])
+			}
+		}
+		same := 0
+		for level := 1; level < protocol.StudioFloors; level++ {
+			for _, r := range rooms {
+				key := fmt.Sprintf("%dF/%s/pitch", level+1, r.id)
+				if texts[key] == game[key] {
+					same++
+				}
+			}
+		}
+		// Work every company shares, such as sprint planning or test automation, may keep the game wording, but a company type must rewrite most of its rooms.
+		if same > (protocol.StudioFloors-1)*len(rooms)/2 {
+			t.Errorf("%s reuses %d game pitches", kind, same)
+		}
+	}
+}

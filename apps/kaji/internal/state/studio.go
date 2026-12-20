@@ -23,11 +23,12 @@ type StudioState struct {
 	Busy      *core.Signal[bool]
 	Ready     *core.Signal[bool]
 	Staff     *core.Signal[[]protocol.StudioEmployee]
+	Profile   *core.Signal[protocol.StudioProfile] // the host's company, shared with every view through AppState.StudioCompany
 	staffRead uint64
 }
 
 func NewStudio(cx *core.Scope, app *AppState) *StudioState {
-	s := &StudioState{app: app, cx: cx, lifetime: cx.Context(), Busy: core.NewSignal(cx, false), Ready: core.NewSignal(cx, false), Staff: core.NewSignalFunc(cx, []protocol.StudioEmployee(nil), slices.Equal[[]protocol.StudioEmployee])}
+	s := &StudioState{app: app, cx: cx, lifetime: cx.Context(), Busy: core.NewSignal(cx, false), Ready: core.NewSignal(cx, false), Staff: core.NewSignalFunc(cx, []protocol.StudioEmployee(nil), slices.Equal[[]protocol.StudioEmployee]), Profile: app.StudioCompany.Profile}
 	cx.Effect(func() {
 		if app.ConnStatus.Get() == "connected" {
 			cx.Untrack(s.Refresh)
@@ -362,6 +363,20 @@ func (s *StudioState) SaveStudioLimits(v protocol.StudioLimits, done func(protoc
 		return cl.SetStudioLimits(ctx, v)
 	}, done)
 }
+
+// CanEditProfile reports whether this client may change the company profile.
+func (s *StudioState) CanEditProfile() bool { return s.app.StudioCompany.CanEdit() }
+
+// SaveStudioProfile saves the company profile with the revision it was read at. A refusal shows as an error notice and reads the profile again.
+func (s *StudioState) SaveStudioProfile(v protocol.StudioProfile, done func(protocol.StudioProfile, bool)) {
+	s.app.StudioCompany.Save(v, func(p protocol.StudioProfile, err error) {
+		if err != nil {
+			s.app.NotifyError(err.Error())
+		}
+		done(p, err == nil)
+	})
+}
+
 func (s *StudioState) Package(it protocol.BotItem, done func(protocol.StudioPackage, bool)) {
 	studioRequest(s, func(ctx context.Context, cl *client.Client) (protocol.StudioPackage, error) {
 		return cl.StudioPackage(ctx, it)

@@ -188,6 +188,7 @@ func (s *AppState) afterHostConnected(cl *client.Client) {
 	s.Scope.Post(s.Mirror.Refresh)
 	s.Resources.loadPressure(cl)
 	s.RemoteDesktop.afterConnect(cl)
+	s.StudioCompany.load(cl)
 }
 
 // handleHostExtEvent receives push events without a dedicated client handler.
@@ -216,6 +217,8 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		})
 	case protocol.MsgTunnelExposureChanged:
 		s.RefreshTunnelsAndHub()
+	case protocol.MsgStudioProfileEvent:
+		s.StudioCompany.handleEvent(sm.Data)
 	case protocol.MsgKeepAwakeChanged:
 		s.handleKeepAwakeChanged(sm.Data)
 	case protocol.MsgDaemonBusyChanged:

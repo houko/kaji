@@ -5893,7 +5893,7 @@ studioFundNext:
 studioDeskIssues:
   message: "Load open issues"
 studioDeskDailyPractice:
-  message: "Daily rehearsal · 09:00"
+  message: "Daily rehearsal · {time}"
 studioDeskPracticePaused:
   message: "Daily rehearsal paused"
 studioDeskOperations:
@@ -6183,7 +6183,7 @@ studioAutoRoundsHint:
 studioRepairs:
   message: "Repairs per stage"
 studioRepairsHint:
-  message: "1–3, default 1"
+  message: "1–{max}, default {repairs}"
 studioHandoff:
   message: "Hand off to project"
 studioHandoffBranch:
@@ -6199,11 +6199,13 @@ studioHeadModelsHint:
 studioTurnMinutes:
   message: "Turn timeout"
 studioTurnMinutesHint:
-  message: "Minutes, default 30"
+  message: "Minutes, default {minutes}"
+studioTurnMinutesNoLimit:
+  message: "Minutes, no limit by default"
 studioCheckMinutes:
   message: "Check timeout"
 studioCheckMinutesHint:
-  message: "Minutes, default 20"
+  message: "Minutes, default {minutes}"
 studioWatchHours:
   message: "Watch signals"
 studioWatchHoursHint:
@@ -6238,3 +6240,703 @@ studioActionDismiss:
   message: "Dismiss"
 studioDeskAction:
   message: "Action"
+studioKindGameTitle:
+  message: "Game studio"
+studioKindGameBlurb:
+  message: "Design, build, illustrate and publish games."
+studioKindSoftwareTitle:
+  message: "Software company"
+studioKindSoftwareBlurb:
+  message: "Plan, build, design and ship software products."
+studioKindAgencyTitle:
+  message: "Design agency"
+studioKindAgencyBlurb:
+  message: "Turn client briefs into brands, websites and campaigns."
+studioKindContentTitle:
+  message: "Content studio"
+studioKindContentBlurb:
+  message: "Produce and publish videos, articles and podcasts."
+studioSoftwareGroundProduct:
+  message: "Demo center"
+studioSoftwareGroundProductPitch:
+  message: "Plan a demo route, key features and goals."
+studioSoftwareGroundDesign:
+  message: "Case studies"
+studioSoftwareGroundDesignPitch:
+  message: "Collect customer stories, screenshots and results."
+studioSoftwareGroundEngineering:
+  message: "Sandbox"
+studioSoftwareGroundEngineeringPitch:
+  message: "Build a working demo and check the core experience."
+studioSoftwareLevel2Title:
+  message: "Product planning"
+studioSoftwareLevel2Lobby:
+  message: "Product hub"
+studioSoftwareLevel2LobbyPitch:
+  message: "Track roadmap progress and review decisions"
+studioSoftwareLevel2Product:
+  message: "Product management"
+studioSoftwareLevel2ProductPitch:
+  message: "Write requirements, user stories and acceptance criteria"
+studioSoftwareLevel2Design:
+  message: "Prototyping"
+studioSoftwareLevel2DesignPitch:
+  message: "Prototype flows, states and feedback"
+studioSoftwareLevel2Engineering:
+  message: "Technical direction"
+studioSoftwareLevel2EngineeringPitch:
+  message: "Assess technical risks, effort and system design"
+studioSoftwareLevel2Launch:
+  message: "Roadmap planning"
+studioSoftwareLevel2LaunchPitch:
+  message: "Scope releases and milestones"
+studioSoftwareLevel2Data:
+  message: "User research"
+studioSoftwareLevel2DataPitch:
+  message: "Analyze interviews, feedback and usage evidence"
+studioSoftwareLevel2Marketing:
+  message: "Requirements writing"
+studioSoftwareLevel2MarketingPitch:
+  message: "Write specs, edge cases and acceptance notes"
+studioSoftwareLevel2Support:
+  message: "Program support"
+studioSoftwareLevel2SupportPitch:
+  message: "Track requests and cross-team dependencies"
+studioSoftwareLevel2Ops:
+  message: "Sprint planning"
+studioSoftwareLevel2OpsPitch:
+  message: "Plan sprints and staffing"
+studioSoftwareLevel2Security:
+  message: "Quality planning"
+studioSoftwareLevel2SecurityPitch:
+  message: "Define quality gates and test cases"
+studioSoftwareLevel2Meeting:
+  message: "Review room"
+studioSoftwareLevel2MeetingPitch:
+  message: "Review proposals and record actions"
+studioSoftwareLevel2Lounge:
+  message: "Ideas lounge"
+studioSoftwareLevel2LoungePitch:
+  message: "Share rough ideas and gather feedback"
+studioSoftwareLevel3Title:
+  message: "Engineering"
+studioSoftwareLevel3Lobby:
+  message: "Engineering hub"
+studioSoftwareLevel3LobbyPitch:
+  message: "Track builds and integration"
+studioSoftwareLevel3Product:
+  message: "Platform architecture"
+studioSoftwareLevel3ProductPitch:
+  message: "Design shared modules, data models and APIs"
+studioSoftwareLevel3Design:
+  message: "Design systems"
+studioSoftwareLevel3DesignPitch:
+  message: "Build shared components, tokens and themes"
+studioSoftwareLevel3Engineering:
+  message: "Frontend"
+studioSoftwareLevel3EngineeringPitch:
+  message: "Implement screens, features and regression tests"
+studioSoftwareLevel3Launch:
+  message: "Backend services"
+studioSoftwareLevel3LaunchPitch:
+  message: "Build APIs and verify capacity"
+studioSoftwareLevel3Data:
+  message: "Performance lab"
+studioSoftwareLevel3DataPitch:
+  message: "Profile latency, memory and queries"
+studioSoftwareLevel3Marketing:
+  message: "Developer tools"
+studioSoftwareLevel3MarketingPitch:
+  message: "Build internal tools and automation"
+studioSoftwareLevel3Support:
+  message: "Platform support"
+studioSoftwareLevel3SupportPitch:
+  message: "Check OS, browser and device compatibility"
+studioSoftwareLevel3Ops:
+  message: "Build and CI"
+studioSoftwareLevel3OpsPitch:
+  message: "Verify pipelines and builds"
+studioSoftwareLevel3Security:
+  message: "Security engineering"
+studioSoftwareLevel3SecurityPitch:
+  message: "Review authentication, secrets and dependencies"
+studioSoftwareLevel3Meeting:
+  message: "Integration room"
+studioSoftwareLevel3MeetingPitch:
+  message: "Integrate frontend and backend APIs"
+studioSoftwareLevel3Lounge:
+  message: "Pairing lab"
+studioSoftwareLevel3LoungePitch:
+  message: "Pair on tricky changes and review code"
+studioSoftwareLevel4Title:
+  message: "Design"
+studioSoftwareLevel4Lobby:
+  message: "Design gallery"
+studioSoftwareLevel4LobbyPitch:
+  message: "Browse designs and production status"
+studioSoftwareLevel4Product:
+  message: "Product design"
+studioSoftwareLevel4ProductPitch:
+  message: "Map journeys, screens and flows"
+studioSoftwareLevel4Design:
+  message: "Interface design"
+studioSoftwareLevel4DesignPitch:
+  message: "Design layouts, color and typography"
+studioSoftwareLevel4Engineering:
+  message: "Illustration and icons"
+studioSoftwareLevel4EngineeringPitch:
+  message: "Draw illustrations, icons and empty states"
+studioSoftwareLevel4Launch:
+  message: "Motion design"
+studioSoftwareLevel4LaunchPitch:
+  message: "Design transitions and micro-interactions"
+studioSoftwareLevel4Data:
+  message: "Design research"
+studioSoftwareLevel4DataPitch:
+  message: "Test designs, contrast and accessibility"
+studioSoftwareLevel4Marketing:
+  message: "Video production"
+studioSoftwareLevel4MarketingPitch:
+  message: "Produce demos, tutorials and walkthroughs"
+studioSoftwareLevel4Support:
+  message: "UX writing"
+studioSoftwareLevel4SupportPitch:
+  message: "Write interface copy, help text and error messages"
+studioSoftwareLevel4Ops:
+  message: "Asset library"
+studioSoftwareLevel4OpsPitch:
+  message: "Audit asset versions and references"
+studioSoftwareLevel4Security:
+  message: "Sound and haptics"
+studioSoftwareLevel4SecurityPitch:
+  message: "Design sounds and haptic feedback"
+studioSoftwareLevel4Meeting:
+  message: "Recording studio"
+studioSoftwareLevel4MeetingPitch:
+  message: "Record voiceovers and check noise and levels"
+studioSoftwareLevel4Lounge:
+  message: "Demo room"
+studioSoftwareLevel4LoungePitch:
+  message: "Review demos and gather design feedback"
+studioSoftwareLevel5Title:
+  message: "QA & release"
+studioSoftwareLevel5Lobby:
+  message: "Release control"
+studioSoftwareLevel5LobbyPitch:
+  message: "Track QA and release readiness"
+studioSoftwareLevel5Product:
+  message: "Acceptance testing"
+studioSoftwareLevel5ProductPitch:
+  message: "Test requirements and document blockers"
+studioSoftwareLevel5Design:
+  message: "App store listing"
+studioSoftwareLevel5DesignPitch:
+  message: "Prepare screenshots, descriptions and previews"
+studioSoftwareLevel5Engineering:
+  message: "Test automation"
+studioSoftwareLevel5EngineeringPitch:
+  message: "Automate tests and investigate failures"
+studioSoftwareLevel5Launch:
+  message: "Release management"
+studioSoftwareLevel5LaunchPitch:
+  message: "Prepare release candidates, notes and rollback plans"
+studioSoftwareLevel5Data:
+  message: "Product analytics"
+studioSoftwareLevel5DataPitch:
+  message: "Compare usage metrics with targets"
+studioSoftwareLevel5Marketing:
+  message: "Product marketing"
+studioSoftwareLevel5MarketingPitch:
+  message: "Plan launch messaging and channel assets"
+studioSoftwareLevel5Support:
+  message: "Customer support and device lab"
+studioSoftwareLevel5SupportPitch:
+  message: "Reproduce customer and device issues and draft replies"
+studioSoftwareLevel5Ops:
+  message: "Site reliability"
+studioSoftwareLevel5OpsPitch:
+  message: "Review service health and recovery plans"
+studioSoftwareLevel5Security:
+  message: "Compliance"
+studioSoftwareLevel5SecurityPitch:
+  message: "Check privacy, licensing and release risks"
+studioSoftwareLevel5Meeting:
+  message: "Release review"
+studioSoftwareLevel5MeetingPitch:
+  message: "Review launch gates and blockers"
+studioSoftwareLevel5Lounge:
+  message: "Beta lab"
+studioSoftwareLevel5LoungePitch:
+  message: "Collect beta feedback and usability issues"
+studioAgencyGroundProduct:
+  message: "Pitch theater"
+studioAgencyGroundProductPitch:
+  message: "Plan the pitch flow, highlights and goals."
+studioAgencyGroundDesign:
+  message: "Award gallery"
+studioAgencyGroundDesignPitch:
+  message: "Curate past campaigns, case films and awards."
+studioAgencyGroundEngineering:
+  message: "Concept lab"
+studioAgencyGroundEngineeringPitch:
+  message: "Build a quick mockup and test the core idea."
+studioAgencyLevel2Title:
+  message: "Strategy"
+studioAgencyLevel2Lobby:
+  message: "Client hub"
+studioAgencyLevel2LobbyPitch:
+  message: "Track client projects and review decisions"
+studioAgencyLevel2Product:
+  message: "Client strategy"
+studioAgencyLevel2ProductPitch:
+  message: "Turn briefs into goals, audiences and success criteria"
+studioAgencyLevel2Design:
+  message: "Concept design"
+studioAgencyLevel2DesignPitch:
+  message: "Sketch ideas and moodboards"
+studioAgencyLevel2Engineering:
+  message: "Creative direction"
+studioAgencyLevel2EngineeringPitch:
+  message: "Set the creative direction, effort and risks"
+studioAgencyLevel2Launch:
+  message: "Account planning"
+studioAgencyLevel2LaunchPitch:
+  message: "Plan phases, deliverables and milestones"
+studioAgencyLevel2Data:
+  message: "Audience research"
+studioAgencyLevel2DataPitch:
+  message: "Analyze audience, market and competitor evidence"
+studioAgencyLevel2Marketing:
+  message: "Brand narrative"
+studioAgencyLevel2MarketingPitch:
+  message: "Write the brand story, voice and taglines"
+studioAgencyLevel2Support:
+  message: "Project support"
+studioAgencyLevel2SupportPitch:
+  message: "Track client requests and approvals"
+studioAgencyLevel2Ops:
+  message: "Resourcing"
+studioAgencyLevel2OpsPitch:
+  message: "Assign people across projects and deadlines"
+studioAgencyLevel2Security:
+  message: "Quality planning"
+studioAgencyLevel2SecurityPitch:
+  message: "Define quality gates and review checklists"
+studioAgencyLevel2Meeting:
+  message: "Pitch room"
+studioAgencyLevel2MeetingPitch:
+  message: "Rehearse pitches and record feedback"
+studioAgencyLevel2Lounge:
+  message: "Workshop lounge"
+studioAgencyLevel2LoungePitch:
+  message: "Run workshops and gather client input"
+studioAgencyLevel3Title:
+  message: "Production"
+studioAgencyLevel3Lobby:
+  message: "Build hub"
+studioAgencyLevel3LobbyPitch:
+  message: "Track builds and deliverables"
+studioAgencyLevel3Product:
+  message: "Web development"
+studioAgencyLevel3ProductPitch:
+  message: "Build sites, landing pages and microsites"
+studioAgencyLevel3Design:
+  message: "Design technology"
+studioAgencyLevel3DesignPitch:
+  message: "Prototype interactive and immersive pieces"
+studioAgencyLevel3Engineering:
+  message: "Front-end build"
+studioAgencyLevel3EngineeringPitch:
+  message: "Build pages and components and run regression checks"
+studioAgencyLevel3Launch:
+  message: "CMS and integrations"
+studioAgencyLevel3LaunchPitch:
+  message: "Set up the CMS, forms and third-party tools"
+studioAgencyLevel3Data:
+  message: "Performance lab"
+studioAgencyLevel3DataPitch:
+  message: "Measure load times and page performance"
+studioAgencyLevel3Marketing:
+  message: "Production tools"
+studioAgencyLevel3MarketingPitch:
+  message: "Build templates and automation"
+studioAgencyLevel3Support:
+  message: "Platform support"
+studioAgencyLevel3SupportPitch:
+  message: "Check browsers, devices and email clients"
+studioAgencyLevel3Ops:
+  message: "Build operations"
+studioAgencyLevel3OpsPitch:
+  message: "Verify pipelines and builds"
+studioAgencyLevel3Security:
+  message: "Hosting and accessibility"
+studioAgencyLevel3SecurityPitch:
+  message: "Check hosting, privacy and accessibility"
+studioAgencyLevel3Meeting:
+  message: "Integration room"
+studioAgencyLevel3MeetingPitch:
+  message: "Integrate content, code and tracking"
+studioAgencyLevel3Lounge:
+  message: "Prototype lab"
+studioAgencyLevel3LoungePitch:
+  message: "Try interactive prototypes"
+studioAgencyLevel4Title:
+  message: "Creative studio"
+studioAgencyLevel4Lobby:
+  message: "Studio gallery"
+studioAgencyLevel4LobbyPitch:
+  message: "Browse work and production status"
+studioAgencyLevel4Product:
+  message: "Brand identity"
+studioAgencyLevel4ProductPitch:
+  message: "Design logos, color and brand guidelines"
+studioAgencyLevel4Design:
+  message: "Illustration"
+studioAgencyLevel4DesignPitch:
+  message: "Draw illustrations, key visuals and icons"
+studioAgencyLevel4Engineering:
+  message: "3D and packaging"
+studioAgencyLevel4EngineeringPitch:
+  message: "Model products and design packaging"
+studioAgencyLevel4Launch:
+  message: "Motion graphics"
+studioAgencyLevel4LaunchPitch:
+  message: "Animate logos, titles and social clips"
+studioAgencyLevel4Data:
+  message: "Production lab"
+studioAgencyLevel4DataPitch:
+  message: "Check renders, proofs and print output"
+studioAgencyLevel4Marketing:
+  message: "Photography"
+studioAgencyLevel4MarketingPitch:
+  message: "Plan shoots and retouch photos"
+studioAgencyLevel4Support:
+  message: "Layout and typography"
+studioAgencyLevel4SupportPitch:
+  message: "Set grids, type and page layouts"
+studioAgencyLevel4Ops:
+  message: "Asset library"
+studioAgencyLevel4OpsPitch:
+  message: "Audit asset versions, licenses and references"
+studioAgencyLevel4Security:
+  message: "Sound design"
+studioAgencyLevel4SecurityPitch:
+  message: "Produce music beds, effects and mixes"
+studioAgencyLevel4Meeting:
+  message: "Recording studio"
+studioAgencyLevel4MeetingPitch:
+  message: "Record voiceovers and check noise and levels"
+studioAgencyLevel4Lounge:
+  message: "Screening room"
+studioAgencyLevel4LoungePitch:
+  message: "Watch cuts and review timing"
+studioAgencyLevel5Title:
+  message: "Review & delivery"
+studioAgencyLevel5Lobby:
+  message: "Delivery desk"
+studioAgencyLevel5LobbyPitch:
+  message: "Track approvals and delivery readiness"
+studioAgencyLevel5Product:
+  message: "Proofing"
+studioAgencyLevel5ProductPitch:
+  message: "Check deliverables against the brief and log blockers"
+studioAgencyLevel5Design:
+  message: "Portfolio and case studies"
+studioAgencyLevel5DesignPitch:
+  message: "Write case studies and portfolio pages"
+studioAgencyLevel5Engineering:
+  message: "Automated QA"
+studioAgencyLevel5EngineeringPitch:
+  message: "Test links, devices and tracking automatically"
+studioAgencyLevel5Launch:
+  message: "Delivery"
+studioAgencyLevel5LaunchPitch:
+  message: "Package final files, handover notes and rollback plans"
+studioAgencyLevel5Data:
+  message: "Campaign analytics"
+studioAgencyLevel5DataPitch:
+  message: "Compare campaign results with targets"
+studioAgencyLevel5Marketing:
+  message: "Agency marketing"
+studioAgencyLevel5MarketingPitch:
+  message: "Promote the agency’s work and win new business"
+studioAgencyLevel5Support:
+  message: "Client support and device lab"
+studioAgencyLevel5SupportPitch:
+  message: "Reproduce client issues on devices and draft replies"
+studioAgencyLevel5Ops:
+  message: "Account operations"
+studioAgencyLevel5OpsPitch:
+  message: "Monitor live work, retainers and fixes"
+studioAgencyLevel5Security:
+  message: "Brand compliance"
+studioAgencyLevel5SecurityPitch:
+  message: "Check brand rules, rights and disclosures"
+studioAgencyLevel5Meeting:
+  message: "Client review"
+studioAgencyLevel5MeetingPitch:
+  message: "Review deliverables and record client sign-off"
+studioAgencyLevel5Lounge:
+  message: "Feedback lab"
+studioAgencyLevel5LoungePitch:
+  message: "Collect user reactions and usability issues"
+studioContentGroundProduct:
+  message: "Premiere room"
+studioContentGroundProductPitch:
+  message: "Plan the premiere lineup, highlights and goals."
+studioContentGroundDesign:
+  message: "Back catalog"
+studioContentGroundDesignPitch:
+  message: "Curate past series, clips and top performers."
+studioContentGroundEngineering:
+  message: "Pilot studio"
+studioContentGroundEngineeringPitch:
+  message: "Make a short pilot and check the core format."
+studioContentLevel2Title:
+  message: "Editorial"
+studioContentLevel2Lobby:
+  message: "Editorial hub"
+studioContentLevel2LobbyPitch:
+  message: "Track the slate and review decisions"
+studioContentLevel2Product:
+  message: "Editorial planning"
+studioContentLevel2ProductPitch:
+  message: "Define the angle, audience and success criteria"
+studioContentLevel2Design:
+  message: "Format design"
+studioContentLevel2DesignPitch:
+  message: "Shape formats, segments and series structure"
+studioContentLevel2Engineering:
+  message: "Showrunning"
+studioContentLevel2EngineeringPitch:
+  message: "Set the series direction, crews and risks"
+studioContentLevel2Launch:
+  message: "Release calendar"
+studioContentLevel2LaunchPitch:
+  message: "Schedule episodes and release dates"
+studioContentLevel2Data:
+  message: "Audience research"
+studioContentLevel2DataPitch:
+  message: "Analyze audience interests and past performance"
+studioContentLevel2Marketing:
+  message: "Scriptwriting"
+studioContentLevel2MarketingPitch:
+  message: "Write scripts, outlines and interview questions"
+studioContentLevel2Support:
+  message: "Production support"
+studioContentLevel2SupportPitch:
+  message: "Track requests, sources and references"
+studioContentLevel2Ops:
+  message: "Scheduling"
+studioContentLevel2OpsPitch:
+  message: "Plan shoots, crews and deadlines"
+studioContentLevel2Security:
+  message: "Quality planning"
+studioContentLevel2SecurityPitch:
+  message: "Define style, accuracy and review checks"
+studioContentLevel2Meeting:
+  message: "Writers’ room"
+studioContentLevel2MeetingPitch:
+  message: "Break stories and record actions"
+studioContentLevel2Lounge:
+  message: "Ideas lounge"
+studioContentLevel2LoungePitch:
+  message: "Pitch rough ideas and gather feedback"
+studioContentLevel3Title:
+  message: "Production"
+studioContentLevel3Lobby:
+  message: "Production hub"
+studioContentLevel3LobbyPitch:
+  message: "Track drafts, shoots and deliverables"
+studioContentLevel3Product:
+  message: "Production pipeline"
+studioContentLevel3ProductPitch:
+  message: "Plan ingest, edit and delivery steps"
+studioContentLevel3Design:
+  message: "Graphics templates"
+studioContentLevel3DesignPitch:
+  message: "Build title, chart and thumbnail templates"
+studioContentLevel3Engineering:
+  message: "Editing"
+studioContentLevel3EngineeringPitch:
+  message: "Edit the main piece and check it against the brief"
+studioContentLevel3Launch:
+  message: "Streaming and hosting"
+studioContentLevel3LaunchPitch:
+  message: "Set up feeds, players and hosting"
+studioContentLevel3Data:
+  message: "Encoding lab"
+studioContentLevel3DataPitch:
+  message: "Check bitrates, formats and playback"
+studioContentLevel3Marketing:
+  message: "Production tools"
+studioContentLevel3MarketingPitch:
+  message: "Build templates and automation"
+studioContentLevel3Support:
+  message: "Platform support"
+studioContentLevel3SupportPitch:
+  message: "Check each platform’s specs and limits"
+studioContentLevel3Ops:
+  message: "Render operations"
+studioContentLevel3OpsPitch:
+  message: "Verify render queues, files and exports"
+studioContentLevel3Security:
+  message: "Rights management"
+studioContentLevel3SecurityPitch:
+  message: "Clear music, footage and image rights"
+studioContentLevel3Meeting:
+  message: "Edit review room"
+studioContentLevel3MeetingPitch:
+  message: "Review cuts and record changes"
+studioContentLevel3Lounge:
+  message: "Live lab"
+studioContentLevel3LoungePitch:
+  message: "Rehearse live streams and check the setup"
+studioContentLevel4Title:
+  message: "Post-production"
+studioContentLevel4Lobby:
+  message: "Gallery"
+studioContentLevel4LobbyPitch:
+  message: "Browse cuts and post status"
+studioContentLevel4Product:
+  message: "Storyboards"
+studioContentLevel4ProductPitch:
+  message: "Plan shots and timing"
+studioContentLevel4Design:
+  message: "Illustration"
+studioContentLevel4DesignPitch:
+  message: "Draw illustrations, covers and key art"
+studioContentLevel4Engineering:
+  message: "Set and scene design"
+studioContentLevel4EngineeringPitch:
+  message: "Design sets, backdrops and scenes"
+studioContentLevel4Launch:
+  message: "Visual effects"
+studioContentLevel4LaunchPitch:
+  message: "Composite effects, titles and transitions"
+studioContentLevel4Data:
+  message: "Color grading"
+studioContentLevel4DataPitch:
+  message: "Grade footage and match shots"
+studioContentLevel4Marketing:
+  message: "Filming"
+studioContentLevel4MarketingPitch:
+  message: "Shoot footage, interviews and b-roll"
+studioContentLevel4Support:
+  message: "Titles and captions"
+studioContentLevel4SupportPitch:
+  message: "Write titles, captions and translations"
+studioContentLevel4Ops:
+  message: "Media library"
+studioContentLevel4OpsPitch:
+  message: "Audit file versions and references"
+studioContentLevel4Security:
+  message: "Sound design"
+studioContentLevel4SecurityPitch:
+  message: "Clean dialogue, add effects and balance the mix"
+studioContentLevel4Meeting:
+  message: "Recording studio"
+studioContentLevel4MeetingPitch:
+  message: "Record narration and check noise and levels"
+studioContentLevel4Lounge:
+  message: "Screening room"
+studioContentLevel4LoungePitch:
+  message: "Watch cuts and review timing"
+studioContentLevel5Title:
+  message: "Review & publishing"
+studioContentLevel5Lobby:
+  message: "Publishing desk"
+studioContentLevel5LobbyPitch:
+  message: "Track review and publishing readiness"
+studioContentLevel5Product:
+  message: "Fact checking"
+studioContentLevel5ProductPitch:
+  message: "Verify claims, quotes and figures and log blockers"
+studioContentLevel5Design:
+  message: "Channel design"
+studioContentLevel5DesignPitch:
+  message: "Design thumbnails, banners and social cards"
+studioContentLevel5Engineering:
+  message: "Automated checks"
+studioContentLevel5EngineeringPitch:
+  message: "Check loudness, captions and metadata automatically"
+studioContentLevel5Launch:
+  message: "Publishing"
+studioContentLevel5LaunchPitch:
+  message: "Schedule releases and plan corrections"
+studioContentLevel5Data:
+  message: "Audience analytics"
+studioContentLevel5DataPitch:
+  message: "Compare views and engagement with targets"
+studioContentLevel5Marketing:
+  message: "Promotion"
+studioContentLevel5MarketingPitch:
+  message: "Plan channels, newsletters and promotion"
+studioContentLevel5Support:
+  message: "Community and device lab"
+studioContentLevel5SupportPitch:
+  message: "Check playback on devices and draft replies to viewers"
+studioContentLevel5Ops:
+  message: "Channel operations"
+studioContentLevel5OpsPitch:
+  message: "Monitor feeds, uploads and channel health"
+studioContentLevel5Security:
+  message: "Standards and compliance"
+studioContentLevel5SecurityPitch:
+  message: "Check defamation, privacy and disclosure risks"
+studioContentLevel5Meeting:
+  message: "Premiere review"
+studioContentLevel5MeetingPitch:
+  message: "Review release gates and blockers"
+studioContentLevel5Lounge:
+  message: "Viewer lab"
+studioContentLevel5LoungePitch:
+  message: "Collect viewer reactions and confusion points"
+shellOnboardLanguage:
+  message: "Choose your language"
+shellOnboardCompany:
+  message: "Set up your company"
+shellOnboardCompanyType:
+  message: "Company type"
+shellOnboardFloors:
+  message: "Floors"
+shellOnboardSpecialists:
+  message: "Specialists per room"
+shellOnboardHeadcount:
+  message: "{count, plural, one {# person} other {# people}}"
+shellOnboardWorkLanguage:
+  message: "Agents write in"
+shellOnboardWorkLanguageOwner:
+  message: "Your language"
+shellOnboardNoLimit:
+  message: "No limit"
+settingsStudio:
+  message: "Studio"
+settingsStudioCompany:
+  message: "Company"
+settingsStudioCommissions:
+  message: "New commissions"
+settingsStudioOffice:
+  message: "Office"
+settingsStudioSeats:
+  message: "Default team size"
+settingsStudioTurnMinutes:
+  message: "Managed turn timeout"
+settingsStudioTurnMinutesDetail:
+  message: "Unmanaged turns have no limit"
+settingsStudioSwarmMembers:
+  message: "Swarm members"
+settingsStudioSwarmParallel:
+  message: "Swarm parallel turns"
+settingsStudioRepairRounds:
+  message: "{count, plural, one {# round} other {# rounds}}"
+settingsStudioPracticeHour:
+  message: "Practice office opens"
+settingsStudioLeads:
+  message: "Stage heads"
+settingsStudioLeadsDetail:
+  message: "Names a company cycle gives the heads it recruits"
+settingsStudioReadOnly:
+  message: "Only a device allowed to manage this host can change its company."
+settingsStudioUnsupported:
+  message: "This host's daemon has no company settings. Update it to change them."

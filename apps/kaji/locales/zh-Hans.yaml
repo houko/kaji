@@ -5831,7 +5831,7 @@ studioFundNext:
 studioDeskIssues:
   message: "读取未关闭议题"
 studioDeskDailyPractice:
-  message: "每日演练 · 09:00"
+  message: "每日演练 · {time}"
 studioDeskPracticePaused:
   message: "已暂停每日演练"
 studioDeskOperations:
@@ -6121,7 +6121,7 @@ studioAutoRoundsHint:
 studioRepairs:
   message: "每阶段返工次数"
 studioRepairsHint:
-  message: "1–3，默认 1"
+  message: "1–{max}，默认 {repairs}"
 studioHandoff:
   message: "交付到项目"
 studioHandoffBranch:
@@ -6137,11 +6137,13 @@ studioHeadModelsHint:
 studioTurnMinutes:
   message: "单轮超时"
 studioTurnMinutesHint:
-  message: "分钟，默认 30"
+  message: "分钟，默认 {minutes}"
+studioTurnMinutesNoLimit:
+  message: "分钟，默认不限"
 studioCheckMinutes:
   message: "检查超时"
 studioCheckMinutesHint:
-  message: "分钟，默认 20"
+  message: "分钟，默认 {minutes}"
 studioWatchHours:
   message: "监测信号"
 studioWatchHoursHint:
@@ -6176,3 +6178,703 @@ studioActionDismiss:
   message: "忽略"
 studioDeskAction:
   message: "外部操作"
+studioKindGameTitle:
+  message: "游戏工作室"
+studioKindGameBlurb:
+  message: "从玩法策划、研发、美术到发行。"
+studioKindSoftwareTitle:
+  message: "软件公司"
+studioKindSoftwareBlurb:
+  message: "从产品规划、研发、设计到上线。"
+studioKindAgencyTitle:
+  message: "设计公司"
+studioKindAgencyBlurb:
+  message: "把客户需求变成品牌、网站和营销活动。"
+studioKindContentTitle:
+  message: "内容工作室"
+studioKindContentBlurb:
+  message: "制作并发布视频、文章和播客。"
+studioSoftwareGroundProduct:
+  message: "产品展厅"
+studioSoftwareGroundProductPitch:
+  message: "规划演示路线，确定重点功能和目标。"
+studioSoftwareGroundDesign:
+  message: "客户案例"
+studioSoftwareGroundDesignPitch:
+  message: "整理客户故事、截图和成效。"
+studioSoftwareGroundEngineering:
+  message: "体验沙盒"
+studioSoftwareGroundEngineeringPitch:
+  message: "制作可运行的演示，验证核心体验。"
+studioSoftwareLevel2Title:
+  message: "产品规划"
+studioSoftwareLevel2Lobby:
+  message: "产品中心"
+studioSoftwareLevel2LobbyPitch:
+  message: "查看路线图进度和评审结论"
+studioSoftwareLevel2Product:
+  message: "产品管理"
+studioSoftwareLevel2ProductPitch:
+  message: "编写需求、用户故事和验收标准"
+studioSoftwareLevel2Design:
+  message: "原型设计"
+studioSoftwareLevel2DesignPitch:
+  message: "制作流程原型，标注状态与反馈"
+studioSoftwareLevel2Engineering:
+  message: "技术统筹"
+studioSoftwareLevel2EngineeringPitch:
+  message: "评估技术风险、工作量和系统设计"
+studioSoftwareLevel2Launch:
+  message: "路线图规划"
+studioSoftwareLevel2LaunchPitch:
+  message: "划分版本范围和里程碑"
+studioSoftwareLevel2Data:
+  message: "用户研究"
+studioSoftwareLevel2DataPitch:
+  message: "整理访谈、反馈和使用数据"
+studioSoftwareLevel2Marketing:
+  message: "需求文档"
+studioSoftwareLevel2MarketingPitch:
+  message: "撰写规格说明、边界情况和验收要点"
+studioSoftwareLevel2Support:
+  message: "项目协调"
+studioSoftwareLevel2SupportPitch:
+  message: "跟进需求与跨团队依赖"
+studioSoftwareLevel2Ops:
+  message: "迭代规划"
+studioSoftwareLevel2OpsPitch:
+  message: "安排迭代和人力排期"
+studioSoftwareLevel2Security:
+  message: "质量规划"
+studioSoftwareLevel2SecurityPitch:
+  message: "制定质量门槛与测试用例"
+studioSoftwareLevel2Meeting:
+  message: "评审室"
+studioSoftwareLevel2MeetingPitch:
+  message: "评审方案，记录取舍和待办"
+studioSoftwareLevel2Lounge:
+  message: "创意休息区"
+studioSoftwareLevel2LoungePitch:
+  message: "交流初步想法并收集反馈"
+studioSoftwareLevel3Title:
+  message: "研发工程"
+studioSoftwareLevel3Lobby:
+  message: "研发中枢"
+studioSoftwareLevel3LobbyPitch:
+  message: "追踪构建与集成状态"
+studioSoftwareLevel3Product:
+  message: "平台架构"
+studioSoftwareLevel3ProductPitch:
+  message: "设计公共模块、数据模型和接口"
+studioSoftwareLevel3Design:
+  message: "设计系统"
+studioSoftwareLevel3DesignPitch:
+  message: "实现公共组件、设计变量和主题"
+studioSoftwareLevel3Engineering:
+  message: "前端"
+studioSoftwareLevel3EngineeringPitch:
+  message: "实现页面和功能并运行回归测试"
+studioSoftwareLevel3Launch:
+  message: "后端服务"
+studioSoftwareLevel3LaunchPitch:
+  message: "实现接口并验证容量"
+studioSoftwareLevel3Data:
+  message: "性能实验室"
+studioSoftwareLevel3DataPitch:
+  message: "测量延迟、内存和查询性能"
+studioSoftwareLevel3Marketing:
+  message: "开发工具"
+studioSoftwareLevel3MarketingPitch:
+  message: "开发内部工具与自动化"
+studioSoftwareLevel3Support:
+  message: "平台适配"
+studioSoftwareLevel3SupportPitch:
+  message: "验证系统、浏览器和设备兼容性"
+studioSoftwareLevel3Ops:
+  message: "构建与持续集成"
+studioSoftwareLevel3OpsPitch:
+  message: "检查流水线和构建产物"
+studioSoftwareLevel3Security:
+  message: "安全工程"
+studioSoftwareLevel3SecurityPitch:
+  message: "检查认证、密钥和依赖安全"
+studioSoftwareLevel3Meeting:
+  message: "联调室"
+studioSoftwareLevel3MeetingPitch:
+  message: "联调前后端接口"
+studioSoftwareLevel3Lounge:
+  message: "结对编程室"
+studioSoftwareLevel3LoungePitch:
+  message: "结对攻克难点并审查代码"
+studioSoftwareLevel4Title:
+  message: "设计"
+studioSoftwareLevel4Lobby:
+  message: "设计展廊"
+studioSoftwareLevel4LobbyPitch:
+  message: "查看设计稿和制作进度"
+studioSoftwareLevel4Product:
+  message: "产品设计"
+studioSoftwareLevel4ProductPitch:
+  message: "梳理用户旅程、页面和流程"
+studioSoftwareLevel4Design:
+  message: "界面设计"
+studioSoftwareLevel4DesignPitch:
+  message: "设计版式、配色和字体"
+studioSoftwareLevel4Engineering:
+  message: "插画与图标"
+studioSoftwareLevel4EngineeringPitch:
+  message: "绘制插画、图标和空状态"
+studioSoftwareLevel4Launch:
+  message: "动效设计"
+studioSoftwareLevel4LaunchPitch:
+  message: "设计转场和微交互"
+studioSoftwareLevel4Data:
+  message: "设计研究"
+studioSoftwareLevel4DataPitch:
+  message: "验证设计、对比度和无障碍"
+studioSoftwareLevel4Marketing:
+  message: "视频制作"
+studioSoftwareLevel4MarketingPitch:
+  message: "制作演示、教程和功能导览视频"
+studioSoftwareLevel4Support:
+  message: "界面文案"
+studioSoftwareLevel4SupportPitch:
+  message: "撰写界面文案、帮助说明和错误提示"
+studioSoftwareLevel4Ops:
+  message: "资产管理"
+studioSoftwareLevel4OpsPitch:
+  message: "整理资源版本和引用关系"
+studioSoftwareLevel4Security:
+  message: "声音与触感"
+studioSoftwareLevel4SecurityPitch:
+  message: "设计提示音和触感反馈"
+studioSoftwareLevel4Meeting:
+  message: "录音棚"
+studioSoftwareLevel4MeetingPitch:
+  message: "录制配音，检查底噪与电平"
+studioSoftwareLevel4Lounge:
+  message: "演示室"
+studioSoftwareLevel4LoungePitch:
+  message: "审看演示并收集设计意见"
+studioSoftwareLevel5Title:
+  message: "测试发布"
+studioSoftwareLevel5Lobby:
+  message: "发布中枢"
+studioSoftwareLevel5LobbyPitch:
+  message: "监控验收和发布准备进度"
+studioSoftwareLevel5Product:
+  message: "验收测试"
+studioSoftwareLevel5ProductPitch:
+  message: "按需求验收并记录阻塞缺陷"
+studioSoftwareLevel5Design:
+  message: "应用商店页"
+studioSoftwareLevel5DesignPitch:
+  message: "准备截图、介绍文案和预览视频"
+studioSoftwareLevel5Engineering:
+  message: "自动化测试"
+studioSoftwareLevel5EngineeringPitch:
+  message: "编写自动化测试并复查失败"
+studioSoftwareLevel5Launch:
+  message: "发布管理"
+studioSoftwareLevel5LaunchPitch:
+  message: "准备候选版本、更新说明和回滚方案"
+studioSoftwareLevel5Data:
+  message: "产品分析"
+studioSoftwareLevel5DataPitch:
+  message: "分析使用数据与目标偏差"
+studioSoftwareLevel5Marketing:
+  message: "产品营销"
+studioSoftwareLevel5MarketingPitch:
+  message: "规划发布宣传和渠道素材"
+studioSoftwareLevel5Support:
+  message: "客户支持与设备实验室"
+studioSoftwareLevel5SupportPitch:
+  message: "复现客户和设备问题并起草答复"
+studioSoftwareLevel5Ops:
+  message: "稳定性保障"
+studioSoftwareLevel5OpsPitch:
+  message: "核查服务健康和故障恢复流程"
+studioSoftwareLevel5Security:
+  message: "合规审核"
+studioSoftwareLevel5SecurityPitch:
+  message: "检查隐私、许可和发布风险"
+studioSoftwareLevel5Meeting:
+  message: "发布评审"
+studioSoftwareLevel5MeetingPitch:
+  message: "评审上线条件和阻塞项"
+studioSoftwareLevel5Lounge:
+  message: "内测实验室"
+studioSoftwareLevel5LoungePitch:
+  message: "收集内测反馈和可用性问题"
+studioAgencyGroundProduct:
+  message: "提案展厅"
+studioAgencyGroundProductPitch:
+  message: "规划提案流程，确定亮点和目标。"
+studioAgencyGroundDesign:
+  message: "获奖作品廊"
+studioAgencyGroundDesignPitch:
+  message: "整理过往案例、案例视频和获奖作品。"
+studioAgencyGroundEngineering:
+  message: "概念实验室"
+studioAgencyGroundEngineeringPitch:
+  message: "快速制作样稿，验证核心创意。"
+studioAgencyLevel2Title:
+  message: "策略规划"
+studioAgencyLevel2Lobby:
+  message: "客户中心"
+studioAgencyLevel2LobbyPitch:
+  message: "查看客户项目进度和评审结论"
+studioAgencyLevel2Product:
+  message: "客户策略"
+studioAgencyLevel2ProductPitch:
+  message: "把需求拆成目标、受众和验收标准"
+studioAgencyLevel2Design:
+  message: "概念设计"
+studioAgencyLevel2DesignPitch:
+  message: "构思创意方向和情绪板"
+studioAgencyLevel2Engineering:
+  message: "创意总监"
+studioAgencyLevel2EngineeringPitch:
+  message: "确定创意方向、工作量和风险"
+studioAgencyLevel2Launch:
+  message: "客户规划"
+studioAgencyLevel2LaunchPitch:
+  message: "规划阶段、交付物和里程碑"
+studioAgencyLevel2Data:
+  message: "受众研究"
+studioAgencyLevel2DataPitch:
+  message: "分析受众、市场和竞品资料"
+studioAgencyLevel2Marketing:
+  message: "品牌叙事"
+studioAgencyLevel2MarketingPitch:
+  message: "撰写品牌故事、语气和口号"
+studioAgencyLevel2Support:
+  message: "项目支持"
+studioAgencyLevel2SupportPitch:
+  message: "跟进客户需求和审批"
+studioAgencyLevel2Ops:
+  message: "人员调配"
+studioAgencyLevel2OpsPitch:
+  message: "按项目和截止日期调配人手"
+studioAgencyLevel2Security:
+  message: "质量规划"
+studioAgencyLevel2SecurityPitch:
+  message: "制定质量门槛与检查清单"
+studioAgencyLevel2Meeting:
+  message: "提案室"
+studioAgencyLevel2MeetingPitch:
+  message: "预演提案并记录意见"
+studioAgencyLevel2Lounge:
+  message: "工作坊"
+studioAgencyLevel2LoungePitch:
+  message: "开展工作坊并收集客户意见"
+studioAgencyLevel3Title:
+  message: "制作执行"
+studioAgencyLevel3Lobby:
+  message: "制作中枢"
+studioAgencyLevel3LobbyPitch:
+  message: "追踪制作物和交付进度"
+studioAgencyLevel3Product:
+  message: "网站开发"
+studioAgencyLevel3ProductPitch:
+  message: "开发官网、落地页和专题页"
+studioAgencyLevel3Design:
+  message: "设计技术"
+studioAgencyLevel3DesignPitch:
+  message: "制作互动和沉浸式原型"
+studioAgencyLevel3Engineering:
+  message: "前端实现"
+studioAgencyLevel3EngineeringPitch:
+  message: "实现页面和组件并运行回归检查"
+studioAgencyLevel3Launch:
+  message: "内容系统与集成"
+studioAgencyLevel3LaunchPitch:
+  message: "配置内容管理系统、表单和第三方工具"
+studioAgencyLevel3Data:
+  message: "性能实验室"
+studioAgencyLevel3DataPitch:
+  message: "测量加载时间和页面性能"
+studioAgencyLevel3Marketing:
+  message: "制作工具"
+studioAgencyLevel3MarketingPitch:
+  message: "搭建模板和自动化流程"
+studioAgencyLevel3Support:
+  message: "平台适配"
+studioAgencyLevel3SupportPitch:
+  message: "验证浏览器、设备和邮件客户端"
+studioAgencyLevel3Ops:
+  message: "构建运维"
+studioAgencyLevel3OpsPitch:
+  message: "检查流水线和构建产物"
+studioAgencyLevel3Security:
+  message: "托管与无障碍"
+studioAgencyLevel3SecurityPitch:
+  message: "检查托管、隐私和无障碍"
+studioAgencyLevel3Meeting:
+  message: "联调室"
+studioAgencyLevel3MeetingPitch:
+  message: "联调内容、代码和埋点"
+studioAgencyLevel3Lounge:
+  message: "原型实验室"
+studioAgencyLevel3LoungePitch:
+  message: "试用互动原型"
+studioAgencyLevel4Title:
+  message: "创意制作"
+studioAgencyLevel4Lobby:
+  message: "作品展廊"
+studioAgencyLevel4LobbyPitch:
+  message: "查看作品和制作进度"
+studioAgencyLevel4Product:
+  message: "品牌形象"
+studioAgencyLevel4ProductPitch:
+  message: "设计标志、配色和品牌规范"
+studioAgencyLevel4Design:
+  message: "插画"
+studioAgencyLevel4DesignPitch:
+  message: "绘制插画、主视觉和图标"
+studioAgencyLevel4Engineering:
+  message: "三维与包装"
+studioAgencyLevel4EngineeringPitch:
+  message: "制作产品模型和包装设计"
+studioAgencyLevel4Launch:
+  message: "动态图形"
+studioAgencyLevel4LaunchPitch:
+  message: "制作标志、标题和社媒短片动效"
+studioAgencyLevel4Data:
+  message: "制作实验室"
+studioAgencyLevel4DataPitch:
+  message: "检查渲染、打样和印刷输出"
+studioAgencyLevel4Marketing:
+  message: "摄影"
+studioAgencyLevel4MarketingPitch:
+  message: "策划拍摄并修图"
+studioAgencyLevel4Support:
+  message: "版式与字体"
+studioAgencyLevel4SupportPitch:
+  message: "设定网格、字体和页面版式"
+studioAgencyLevel4Ops:
+  message: "资产管理"
+studioAgencyLevel4OpsPitch:
+  message: "整理素材版本、授权和引用"
+studioAgencyLevel4Security:
+  message: "声音设计"
+studioAgencyLevel4SecurityPitch:
+  message: "制作配乐、音效和混音"
+studioAgencyLevel4Meeting:
+  message: "录音棚"
+studioAgencyLevel4MeetingPitch:
+  message: "录制配音，检查底噪与电平"
+studioAgencyLevel4Lounge:
+  message: "放映室"
+studioAgencyLevel4LoungePitch:
+  message: "审看成片和节奏"
+studioAgencyLevel5Title:
+  message: "验收交付"
+studioAgencyLevel5Lobby:
+  message: "交付中枢"
+studioAgencyLevel5LobbyPitch:
+  message: "监控审批和交付准备进度"
+studioAgencyLevel5Product:
+  message: "校对审稿"
+studioAgencyLevel5ProductPitch:
+  message: "对照需求校对并记录阻塞问题"
+studioAgencyLevel5Design:
+  message: "作品集与案例"
+studioAgencyLevel5DesignPitch:
+  message: "撰写案例介绍和作品集页面"
+studioAgencyLevel5Engineering:
+  message: "自动化质检"
+studioAgencyLevel5EngineeringPitch:
+  message: "自动检查链接、设备和埋点"
+studioAgencyLevel5Launch:
+  message: "交付"
+studioAgencyLevel5LaunchPitch:
+  message: "打包终稿、交接说明和回滚方案"
+studioAgencyLevel5Data:
+  message: "活动分析"
+studioAgencyLevel5DataPitch:
+  message: "对比活动效果与目标"
+studioAgencyLevel5Marketing:
+  message: "公司营销"
+studioAgencyLevel5MarketingPitch:
+  message: "推广公司作品并开拓新业务"
+studioAgencyLevel5Support:
+  message: "客户支持与设备实验室"
+studioAgencyLevel5SupportPitch:
+  message: "在设备上复现客户问题并起草答复"
+studioAgencyLevel5Ops:
+  message: "客户运营"
+studioAgencyLevel5OpsPitch:
+  message: "跟进已上线项目、长期合约和修复"
+studioAgencyLevel5Security:
+  message: "品牌合规"
+studioAgencyLevel5SecurityPitch:
+  message: "检查品牌规范、版权和披露要求"
+studioAgencyLevel5Meeting:
+  message: "客户评审"
+studioAgencyLevel5MeetingPitch:
+  message: "评审交付物并记录客户签收"
+studioAgencyLevel5Lounge:
+  message: "反馈实验室"
+studioAgencyLevel5LoungePitch:
+  message: "收集用户反馈和可用性问题"
+studioContentGroundProduct:
+  message: "首映厅"
+studioContentGroundProductPitch:
+  message: "规划首映片单，确定看点和目标。"
+studioContentGroundDesign:
+  message: "作品库"
+studioContentGroundDesignPitch:
+  message: "整理往期系列、片段和高表现作品。"
+studioContentGroundEngineering:
+  message: "样片工作室"
+studioContentGroundEngineeringPitch:
+  message: "制作短样片，验证核心形式。"
+studioContentLevel2Title:
+  message: "编辑部"
+studioContentLevel2Lobby:
+  message: "编辑中心"
+studioContentLevel2LobbyPitch:
+  message: "查看选题进度和评审结论"
+studioContentLevel2Product:
+  message: "选题策划"
+studioContentLevel2ProductPitch:
+  message: "确定切入角度、受众和验收标准"
+studioContentLevel2Design:
+  message: "形式设计"
+studioContentLevel2DesignPitch:
+  message: "设计节目形式、板块和系列结构"
+studioContentLevel2Engineering:
+  message: "总导演"
+studioContentLevel2EngineeringPitch:
+  message: "确定系列方向、人手和风险"
+studioContentLevel2Launch:
+  message: "发布日历"
+studioContentLevel2LaunchPitch:
+  message: "安排各期内容和发布日期"
+studioContentLevel2Data:
+  message: "受众研究"
+studioContentLevel2DataPitch:
+  message: "分析受众兴趣和往期表现"
+studioContentLevel2Marketing:
+  message: "脚本创作"
+studioContentLevel2MarketingPitch:
+  message: "撰写脚本、大纲和采访提纲"
+studioContentLevel2Support:
+  message: "制作助理"
+studioContentLevel2SupportPitch:
+  message: "跟进需求、信源和参考资料"
+studioContentLevel2Ops:
+  message: "排期管理"
+studioContentLevel2OpsPitch:
+  message: "安排拍摄、人员和截止日期"
+studioContentLevel2Security:
+  message: "质量规划"
+studioContentLevel2SecurityPitch:
+  message: "制定文风、准确性和审核要求"
+studioContentLevel2Meeting:
+  message: "编剧室"
+studioContentLevel2MeetingPitch:
+  message: "拆解故事并记录待办"
+studioContentLevel2Lounge:
+  message: "创意休息区"
+studioContentLevel2LoungePitch:
+  message: "交流初步想法并收集反馈"
+studioContentLevel3Title:
+  message: "内容制作"
+studioContentLevel3Lobby:
+  message: "制作中枢"
+studioContentLevel3LobbyPitch:
+  message: "追踪稿件、拍摄和交付进度"
+studioContentLevel3Product:
+  message: "制作流程"
+studioContentLevel3ProductPitch:
+  message: "规划导入、剪辑和交付流程"
+studioContentLevel3Design:
+  message: "图形模板"
+studioContentLevel3DesignPitch:
+  message: "制作标题、图表和缩略图模板"
+studioContentLevel3Engineering:
+  message: "剪辑"
+studioContentLevel3EngineeringPitch:
+  message: "剪辑正片并对照选题检查"
+studioContentLevel3Launch:
+  message: "流媒体与托管"
+studioContentLevel3LaunchPitch:
+  message: "配置订阅源、播放器和托管"
+studioContentLevel3Data:
+  message: "编码实验室"
+studioContentLevel3DataPitch:
+  message: "检查码率、格式和播放"
+studioContentLevel3Marketing:
+  message: "制作工具"
+studioContentLevel3MarketingPitch:
+  message: "搭建模板和自动化流程"
+studioContentLevel3Support:
+  message: "平台适配"
+studioContentLevel3SupportPitch:
+  message: "核对各平台规格和限制"
+studioContentLevel3Ops:
+  message: "渲染运维"
+studioContentLevel3OpsPitch:
+  message: "检查渲染队列、文件和导出"
+studioContentLevel3Security:
+  message: "版权管理"
+studioContentLevel3SecurityPitch:
+  message: "核清音乐、素材和图片版权"
+studioContentLevel3Meeting:
+  message: "审片室"
+studioContentLevel3MeetingPitch:
+  message: "审看剪辑版本并记录修改意见"
+studioContentLevel3Lounge:
+  message: "直播实验室"
+studioContentLevel3LoungePitch:
+  message: "排练直播并检查设备"
+studioContentLevel4Title:
+  message: "后期制作"
+studioContentLevel4Lobby:
+  message: "作品展廊"
+studioContentLevel4LobbyPitch:
+  message: "查看剪辑版本和后期进度"
+studioContentLevel4Product:
+  message: "分镜设计"
+studioContentLevel4ProductPitch:
+  message: "绘制镜头分解与节奏"
+studioContentLevel4Design:
+  message: "插画"
+studioContentLevel4DesignPitch:
+  message: "绘制插画、封面和主视觉"
+studioContentLevel4Engineering:
+  message: "场景与布景"
+studioContentLevel4EngineeringPitch:
+  message: "设计布景、背景和场景"
+studioContentLevel4Launch:
+  message: "视觉特效"
+studioContentLevel4LaunchPitch:
+  message: "合成特效、标题和转场"
+studioContentLevel4Data:
+  message: "调色"
+studioContentLevel4DataPitch:
+  message: "为素材调色并统一镜头"
+studioContentLevel4Marketing:
+  message: "拍摄"
+studioContentLevel4MarketingPitch:
+  message: "拍摄正片、采访和空镜"
+studioContentLevel4Support:
+  message: "标题与字幕"
+studioContentLevel4SupportPitch:
+  message: "制作标题、字幕和翻译"
+studioContentLevel4Ops:
+  message: "素材库"
+studioContentLevel4OpsPitch:
+  message: "整理文件版本和引用关系"
+studioContentLevel4Security:
+  message: "声音设计"
+studioContentLevel4SecurityPitch:
+  message: "处理人声、添加音效并平衡混音"
+studioContentLevel4Meeting:
+  message: "录音棚"
+studioContentLevel4MeetingPitch:
+  message: "录制旁白，检查底噪与电平"
+studioContentLevel4Lounge:
+  message: "放映室"
+studioContentLevel4LoungePitch:
+  message: "审看剪辑版本和节奏"
+studioContentLevel5Title:
+  message: "审核发布"
+studioContentLevel5Lobby:
+  message: "发布中枢"
+studioContentLevel5LobbyPitch:
+  message: "监控审核和发布准备进度"
+studioContentLevel5Product:
+  message: "事实核查"
+studioContentLevel5ProductPitch:
+  message: "核实观点、引语和数据并记录阻塞问题"
+studioContentLevel5Design:
+  message: "频道设计"
+studioContentLevel5DesignPitch:
+  message: "制作缩略图、横幅和社媒卡片"
+studioContentLevel5Engineering:
+  message: "自动检查"
+studioContentLevel5EngineeringPitch:
+  message: "自动检查响度、字幕和元数据"
+studioContentLevel5Launch:
+  message: "内容发布"
+studioContentLevel5LaunchPitch:
+  message: "定时发布并准备更正方案"
+studioContentLevel5Data:
+  message: "受众分析"
+studioContentLevel5DataPitch:
+  message: "对比播放、互动和目标"
+studioContentLevel5Marketing:
+  message: "宣传推广"
+studioContentLevel5MarketingPitch:
+  message: "规划渠道、简报和推广"
+studioContentLevel5Support:
+  message: "社区与设备实验室"
+studioContentLevel5SupportPitch:
+  message: "在设备上检查播放并起草观众回复"
+studioContentLevel5Ops:
+  message: "频道运营"
+studioContentLevel5OpsPitch:
+  message: "监控订阅源、上传和频道状态"
+studioContentLevel5Security:
+  message: "规范与合规"
+studioContentLevel5SecurityPitch:
+  message: "检查诽谤、隐私和披露风险"
+studioContentLevel5Meeting:
+  message: "首映评审"
+studioContentLevel5MeetingPitch:
+  message: "评审发布条件和阻塞项"
+studioContentLevel5Lounge:
+  message: "观众实验室"
+studioContentLevel5LoungePitch:
+  message: "收集观众反应和困惑点"
+shellOnboardLanguage:
+  message: "选择语言"
+shellOnboardCompany:
+  message: "设立公司"
+shellOnboardCompanyType:
+  message: "公司类型"
+shellOnboardFloors:
+  message: "楼层"
+shellOnboardSpecialists:
+  message: "每个房间的专员"
+shellOnboardHeadcount:
+  message: "{count, plural, other {共 # 人}}"
+shellOnboardWorkLanguage:
+  message: "员工使用的语言"
+shellOnboardWorkLanguageOwner:
+  message: "你的语言"
+shellOnboardNoLimit:
+  message: "不限"
+settingsStudio:
+  message: "工作室"
+settingsStudioCompany:
+  message: "公司"
+settingsStudioCommissions:
+  message: "新委托"
+settingsStudioOffice:
+  message: "办公室"
+settingsStudioSeats:
+  message: "默认团队人数"
+settingsStudioTurnMinutes:
+  message: "托管单轮超时"
+settingsStudioTurnMinutesDetail:
+  message: "非托管的单轮不限时"
+settingsStudioSwarmMembers:
+  message: "集群成员"
+settingsStudioSwarmParallel:
+  message: "集群并行回合"
+settingsStudioRepairRounds:
+  message: "{count, plural, other {# 轮}}"
+settingsStudioPracticeHour:
+  message: "练习办公室开门时间"
+settingsStudioLeads:
+  message: "各阶段负责人"
+settingsStudioLeadsDetail:
+  message: "公司周期招募负责人时使用的名字"
+settingsStudioReadOnly:
+  message: "只有可以管理此主机的设备才能更改公司设置。"
+settingsStudioUnsupported:
+  message: "此主机的守护进程不支持公司设置，更新后即可更改。"

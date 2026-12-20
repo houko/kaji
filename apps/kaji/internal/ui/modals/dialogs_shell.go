@@ -347,13 +347,18 @@ type errorString string
 
 func (e errorString) Error() string { return string(e) }
 
-// onboardingDialog walks a fresh client through appearance, providers, projects and pairing a phone (Paseo onboarding/internal/steps).
+// onboardingDialog walks a fresh client through its language, the host's company, appearance, providers, projects and pairing a phone (Paseo onboarding/internal/steps), and sets up the company alone for a client that finished onboarding before (state.ShellUIState.OnboardingSteps).
 func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	step := sh.OnboardingStep
+	company := app.StudioCompany
 	stepTitle := func() string {
 		switch step.Get() {
+		case state.OnboardingLanguage:
+			return locales.ShellOnboardLanguage(cx)
+		case state.OnboardingCompany:
+			return locales.ShellOnboardCompany(cx)
 		case state.OnboardingProviders:
 			return locales.ShellOnboardProviders(cx)
 		case state.OnboardingProjects:
@@ -366,12 +371,112 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 	page := func(n int, build func(cx *core.Scope) core.Node) core.Node {
 		return motion.Reveal{When: func() bool { return step.Get() == n }, Then: build}
 	}
-	complete := func() { sh.CompleteOnboarding(changelog.Latest()) }
+	complete := func() { sh.FinishOnboarding(changelog.Latest()) }
+
+	draft := newCompanyDraft(cx, app)
+	busy := core.NewSignal(cx, false)
+	failure := core.NewSignal(cx, "")
+	// Each opening starts from the host's company as it is now.
+	cx.Effect(func() {
+		if sh.OnboardingOpen.Get() {
+			cx.Untrack(func() {
+				draft.reset(company.Profile.Get())
+				busy.Set(false)
+				failure.Set("")
+			})
+		}
+	})
+	// rebase is set when the host refused the draft; once the host's company is read again at another revision, the step shows it, and the next save is checked against it.
+	rebase := false
+	cx.Effect(func() {
+		p := company.Profile.Get()
+		if rebase && sh.OnboardingOpen.GetUntracked() && p.Revision != draft.base.Revision {
+			rebase = false
+			cx.Untrack(func() { draft.reset(p) })
+		}
+	})
+	// saveCompany saves p and, when limits is set, the budget and turn ceiling the user typed; then runs after both are saved. A refusal stays on the step, and a wizard closed meanwhile does not move.
+	saveCompany := func(p protocol.StudioProfile, limits bool, then func()) {
+		var change func(*protocol.StudioLimits)
+		if limits {
+			var ok bool
+			if change, ok = draft.limits(); !ok {
+				failure.Set(locales.StudioInvalidLimits(cx))
+				return
+			}
+		}
+		settle := func(err error) {
+			busy.Set(false)
+			switch {
+			case !sh.OnboardingOpen.GetUntracked():
+			case err != nil:
+				failure.Set(err.Error())
+			default:
+				then()
+			}
+		}
+		busy.Set(true)
+		failure.Set("")
+		company.Save(p, func(_ protocol.StudioProfile, err error) {
+			if err != nil {
+				// A company another client saved meanwhile shows now if it is already here, or when the host's re-read brings it.
+				if cur := company.Profile.GetUntracked(); cur.Revision != draft.base.Revision {
+					draft.reset(cur)
+				} else {
+					rebase = true
+				}
+			}
+			if err != nil || change == nil {
+				settle(err)
+				return
+			}
+			company.SaveLimits(change, settle)
+		})
+	}
+	next := func() {
+		if busy.GetUntracked() {
+			return
+		}
+		advance := func() {
+			if sh.MoveOnboarding(1) {
+				return
+			}
+			full := !sh.OnboardingCompanyOnly()
+			complete()
+			if full {
+				app.Home.Show(false)
+			}
+		}
+		if step.GetUntracked() == state.OnboardingCompany {
+			saveCompany(draft.profile(draft.base), true, advance)
+			return
+		}
+		advance()
+	}
+	// Skipping a host's company setup saves the default company, so the host stops asking.
+	skip := func() {
+		if busy.GetUntracked() {
+			return
+		}
+		if current := company.Profile.GetUntracked(); step.GetUntracked() == state.OnboardingCompany && current.Revision == 0 {
+			p := protocol.DefaultStudioProfile()
+			p.Language = draft.language()
+			saveCompany(p, false, complete)
+			return
+		}
+		complete()
+	}
+	steps := func() int { return len(sh.OnboardingSteps.Get()) }
 
 	return motion.Dialog{
-		TestID:    "onboarding-dialog",
-		Open:      sh.OnboardingOpen.Get,
-		TitleFunc: func() string { return locales.ShellOnboardWelcome(cx) },
+		TestID: "onboarding-dialog",
+		Open:   sh.OnboardingOpen.Get,
+		TitleFunc: func() string {
+			if sh.OnboardingCompanyOnly() {
+				return locales.ShellOnboardCompany(cx)
+			}
+			return locales.ShellOnboardWelcome(cx)
+		},
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
 				complete()
@@ -382,19 +487,31 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 				core.View{
 					Style: core.Style{Gap: 12, MinWidth: core.Pt(0)},
 					Children: []core.Node{
-						shellkit.MissionHeading("onboarding-route", lucide.Compass, func() string { return locales.CampusMap(cx) + "  ◆  " + stepTitle() }, func() string {
-							return locales.ShellStepOf(cx, strconv.Itoa(step.Get()+1), strconv.Itoa(state.OnboardingStepCount))
-						}),
+						// A single step is named by the dialog's title.
 						core.Dynamic(func(*core.Scope) core.Node {
-							var segments []core.Node
-							for i := 0; i < state.OnboardingStepCount; i++ {
-								color := colors.Line()
-								if i <= step.Get() {
-									color = colors.Accent()
-								}
-								segments = append(segments, core.View{Style: core.Style{Background: color, Height: core.Pt(5), CornerRadius: 3, FlexGrow: 1}})
+							n := steps()
+							if n < 2 {
+								return core.Group{}
 							}
-							return core.View{Style: core.Style{Direction: core.Row, Gap: 5}, Children: segments}
+							heading := shellkit.MissionHeading("onboarding-route", lucide.Compass, func() string { return locales.CampusMap(cx) + "  ◆  " + stepTitle() }, func() string {
+								return locales.ShellStepOf(cx, strconv.Itoa(sh.OnboardingPosition()+1), strconv.Itoa(steps()))
+							})
+							var segments []core.Node
+							for i := 0; i < n; i++ {
+								segments = append(segments, core.View{Style: core.Style{Height: core.Pt(5), CornerRadius: 3, FlexGrow: 1}, StyleFunc: func() core.Style {
+									if i <= sh.OnboardingPosition() {
+										return core.Style{Background: colors.Accent()}
+									}
+									return core.Style{Background: colors.Line()}
+								}})
+							}
+							return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{heading, core.View{Style: core.Style{Direction: core.Row, Gap: 5}, Children: segments}}}
+						}),
+						page(state.OnboardingLanguage, func(cx *core.Scope) core.Node {
+							return onboardingLanguages(cx, app)
+						}),
+						page(state.OnboardingCompany, func(cx *core.Scope) core.Node {
+							return onboardingCompany(cx, draft, failure.Get)
 						}),
 						page(state.OnboardingAppearance, func(cx *core.Scope) core.Node {
 							return shellkit.ThemePicker(cx, app)
@@ -488,35 +605,253 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 				TestID:   "onboarding-skip",
 				TextFunc: func() string { return locales.ShellSkip(cx) },
 				Variant:  ui.ButtonGhost,
-				OnPress:  complete,
+				Disabled: busy.Get,
+				OnPress:  skip,
 			},
 			core.Show{
-				When: func() bool { return step.Get() > 0 },
+				When: func() bool { return sh.OnboardingPosition() > 0 },
 				Then: func(cx *core.Scope) core.Node {
 					return motion.Action{
 						TestID:   "onboarding-back",
 						TextFunc: func() string { return locales.ShellBack(cx) },
 						Variant:  ui.ButtonSecondary,
-						OnPress:  func() { step.Update(func(v int) int { return v - 1 }) },
+						Disabled: busy.Get,
+						OnPress: func() {
+							failure.Set("")
+							sh.MoveOnboarding(-1)
+						},
 					}
 				},
 			},
 			motion.Action{
 				TestID: "onboarding-next",
 				TextFunc: func() string {
-					if step.Get() == state.OnboardingStepCount-1 {
+					if sh.OnboardingPosition() >= steps()-1 {
 						return locales.ShellFinish(cx)
 					}
 					return locales.ShellNext(cx)
 				},
-				Variant: ui.ButtonPrimary,
-				OnPress: func() {
-					if step.GetUntracked() >= state.OnboardingStepCount-1 {
-						complete()
-						app.Home.Show(false)
-						return
-					}
-					step.Update(func(v int) int { return v + 1 })
+				Variant:  ui.ButtonPrimary,
+				Disabled: busy.Get,
+				OnPress:  next,
+			},
+		},
+	}
+}
+
+// onboardingChoice is one selectable card of a wizard step: a title, and a line about it when detail is set.
+func onboardingChoice(cx *core.Scope, testID string, basis core.Points, title, detail func() string, selected func() bool, choose func()) core.Node {
+	colors := ui.ColorsOf(cx)
+	children := []core.Node{core.Text{ContentFunc: title, MaxLines: 1, Style: core.Style{FontSize: 13.5, FontWeight: core.FontWeightSemibold}, StyleFunc: ui.Colored(colors.Text)}}
+	if detail != nil {
+		children = append(children, core.Text{ContentFunc: detail, MaxLines: 2, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)})
+	}
+	return motion.Button{
+		TestID:    testID,
+		LabelFunc: title,
+		Selected:  selected,
+		OnPress:   func(core.PressEvent) { choose() },
+		Style:     core.Style{FlexGrow: 1, FlexBasis: core.Pt(basis), MinWidth: core.Pt(0), Gap: 4, Padding: core.Symmetric(10, 12), CornerRadius: 10, BorderWidth: 1.5},
+		StyleFunc: func() core.Style {
+			if selected() {
+				return core.Style{BorderColor: colors.Accent(), Background: colors.Now().Selection}
+			}
+			return core.Style{BorderColor: colors.Line()}
+		},
+		Children: children,
+	}
+}
+
+// languageChoices are the app's languages in their own names, after following the system (the Settings language select).
+func languageChoices(cx *core.Scope) []ui.Option[string] {
+	return []ui.Option[string]{
+		{Value: "", LabelFunc: func() string { return locales.LanguageSystem(cx) }, TestID: "system"},
+		{Value: "en", Label: "English", TestID: "en"},
+		{Value: "zh-Hans", Label: "简体中文", TestID: "zh-Hans"},
+		{Value: "ja", Label: "日本語", TestID: "ja"},
+	}
+}
+
+// onboardingLanguages switches the app's language as soon as one is chosen, so the rest of the wizard reads in it.
+func onboardingLanguages(cx *core.Scope, app *state.AppState) core.Node {
+	var nodes []core.Node
+	for _, o := range languageChoices(cx) {
+		label := func() string {
+			if o.LabelFunc != nil {
+				return o.LabelFunc()
+			}
+			return o.Label
+		}
+		nodes = append(nodes, onboardingChoice(cx, "onboarding-language-"+o.TestID, 150, label, nil,
+			func() bool { return app.LanguagePref.Get() == o.Value },
+			func() { _ = app.LanguagePref.Set(o.Value) }))
+	}
+	return core.View{TestID: "onboarding-languages", Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8}, Children: nodes}
+}
+
+// companyDraft is the company the wizard edits before it saves it to the host.
+type companyDraft struct {
+	app *state.AppState
+	// base is the host's company the draft started from. Saving on top of it lets the host refuse a draft that another client's change overtook.
+	base   protocol.StudioProfile
+	kind   *core.Signal[string]
+	floors *core.Signal[int]
+	hires  *core.Signal[int]
+	// work is the chosen work language; until chosen it follows the app's language (language).
+	work    *core.Signal[string]
+	chosen  *core.Signal[bool]
+	monthly *core.Signal[string]
+	turns   *core.Signal[string]
+}
+
+func newCompanyDraft(cx *core.Scope, app *state.AppState) *companyDraft {
+	p := protocol.DefaultStudioProfile()
+	return &companyDraft{app: app, kind: core.NewSignal(cx, p.Kind), floors: core.NewSignal(cx, p.Floors), hires: core.NewSignal(cx, p.Hires), work: core.NewSignal(cx, ""), chosen: core.NewSignal(cx, false), monthly: core.NewSignal(cx, ""), turns: core.NewSignal(cx, "")}
+}
+
+// reset starts the draft from the host's company. A company the host already saved keeps its work language; a new one follows the app's language.
+func (d *companyDraft) reset(p protocol.StudioProfile) {
+	d.base = p
+	d.kind.Set(p.Kind)
+	d.floors.Set(p.Floors)
+	d.hires.Set(p.Hires)
+	d.work.Set(p.Language)
+	d.chosen.Set(p.Revision > 0)
+	d.monthly.Set("")
+	d.turns.Set("")
+}
+
+// language is the work language to save: the chosen one, else the app's language when agents can write in it, else the owner's language ("").
+func (d *companyDraft) language() string {
+	if d.chosen.Get() {
+		return d.work.Get()
+	}
+	if lang := d.app.LanguagePref.Get(); slices.Contains(protocol.StudioLanguages[:], lang) {
+		return lang
+	}
+	return ""
+}
+
+// profile is base, the host's company the draft started from, with the draft's choices.
+func (d *companyDraft) profile(base protocol.StudioProfile) protocol.StudioProfile {
+	p := base
+	p.Leads = slices.Clone(base.Leads)
+	p.Kind = d.kind.GetUntracked()
+	p.Floors = d.floors.GetUntracked()
+	p.Hires = d.hires.GetUntracked()
+	p.Seats = min(p.Seats, p.Hires)
+	p.Language = core.Untracked(d.app.Scope, d.language)
+	return p
+}
+
+// headcount is how many people the draft company can staff.
+func (d *companyDraft) headcount() int {
+	return protocol.StudioProfile{Floors: d.floors.Get(), Hires: d.hires.Get()}.Headcount()
+}
+
+// limits parses the typed budget and turn ceiling into a change of the host's limits. An empty field leaves its limit alone; nil means neither was typed.
+func (d *companyDraft) limits() (func(*protocol.StudioLimits), bool) {
+	monthly, turns := strings.TrimSpace(d.monthly.GetUntracked()), strings.TrimSpace(d.turns.GetUntracked())
+	if monthly == "" && turns == "" {
+		return nil, true
+	}
+	usd, daily := -1.0, -1
+	if monthly != "" {
+		n, err := strconv.ParseFloat(monthly, 64)
+		if err != nil || !protocol.ValidStudioBudget(n) {
+			return nil, false
+		}
+		usd = n
+	}
+	if turns != "" {
+		n, err := strconv.Atoi(turns)
+		if err != nil || n < 0 || n > 1000000 {
+			return nil, false
+		}
+		daily = n
+	}
+	return func(v *protocol.StudioLimits) {
+		if usd >= 0 {
+			v.MonthlyUSD = usd
+		}
+		if daily >= 0 {
+			v.DailyTurns = daily
+		}
+	}, true
+}
+
+// onboardingCompany sets the host's company type, size and work language, with an optional budget and turn ceiling. failure is the host's refusal of the last save.
+func onboardingCompany(cx *core.Scope, d *companyDraft, failure func() string) core.Node {
+	colors := ui.ColorsOf(cx)
+	kinds := map[string][2]func(*core.Scope) string{
+		protocol.StudioKindGame:     {locales.StudioKindGameTitle, locales.StudioKindGameBlurb},
+		protocol.StudioKindSoftware: {locales.StudioKindSoftwareTitle, locales.StudioKindSoftwareBlurb},
+		protocol.StudioKindAgency:   {locales.StudioKindAgencyTitle, locales.StudioKindAgencyBlurb},
+		protocol.StudioKindContent:  {locales.StudioKindContentTitle, locales.StudioKindContentBlurb},
+	}
+	var cards []core.Node
+	for _, kind := range protocol.StudioKinds {
+		text := kinds[kind]
+		cards = append(cards, onboardingChoice(cx, "onboarding-kind-"+kind, 200,
+			func() string { return text[0](cx) }, func() string { return text[1](cx) },
+			func() bool { return d.kind.Get() == kind },
+			func() { d.kind.Set(kind) }))
+	}
+	counts := func(prefix string, n int) []ui.Option[int] {
+		out := make([]ui.Option[int], n)
+		for i := range out {
+			out[i] = ui.Option[int]{Value: i + 1, Label: strconv.Itoa(i + 1), TestID: prefix + strconv.Itoa(i+1)}
+		}
+		return out
+	}
+	work := []ui.Option[string]{{Value: "", LabelFunc: func() string { return locales.ShellOnboardWorkLanguageOwner(cx) }, TestID: "onboarding-work-language-owner"}}
+	for _, o := range languageChoices(cx)[1:] {
+		o.TestID = "onboarding-work-language-" + o.TestID
+		work = append(work, o)
+	}
+	limit := func(id string, label func(*core.Scope) string, value *core.Signal[string], keys core.KeyboardType) core.Node {
+		return core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(180), MinWidth: core.Pt(0)}, Children: []core.Node{
+			modalField(cx, func() string { return label(cx) }, "", motion.Input{
+				TestID:          "onboarding-" + id,
+				Value:           value.Get,
+				OnChange:        value.Set,
+				LabelFunc:       func() string { return label(cx) },
+				PlaceholderFunc: func() string { return locales.ShellOnboardNoLimit(cx) },
+				KeyboardType:    keys,
+			}),
+		}}
+	}
+	return core.View{
+		TestID: "onboarding-company",
+		Style:  core.Style{Gap: 14, MinWidth: core.Pt(0)},
+		Children: []core.Node{
+			modalField(cx, func() string { return locales.ShellOnboardCompanyType(cx) }, "",
+				core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8}, Children: cards}),
+			modalField(cx, func() string { return locales.ShellOnboardFloors(cx) }, "",
+				motion.Tabs[int]{TestID: "onboarding-floors", Variant: ui.TabsSegmented, Equal: true, Options: counts("onboarding-floors-", protocol.StudioFloors), Value: d.floors.Get, OnChange: d.floors.Set, LabelFunc: func() string { return locales.ShellOnboardFloors(cx) }}),
+			modalField(cx, func() string { return locales.ShellOnboardSpecialists(cx) }, "",
+				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinWidth: core.Pt(0)}, Children: []core.Node{
+					core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
+						motion.Tabs[int]{TestID: "onboarding-hires", Variant: ui.TabsSegmented, Equal: true, Options: counts("onboarding-hires-", protocol.MaxStudioHires), Value: d.hires.Get, OnChange: d.hires.Set, LabelFunc: func() string { return locales.ShellOnboardSpecialists(cx) }},
+					}},
+					motion.Badge{TestID: "onboarding-headcount", TextFunc: func() string { return locales.ShellOnboardHeadcount(cx, d.headcount()) }},
+				}}),
+			modalField(cx, func() string { return locales.ShellOnboardWorkLanguage(cx) }, "",
+				motion.Select[string]{
+					TestID:    "onboarding-work-language",
+					Value:     d.language,
+					OnChange:  func(v string) { d.work.Set(v); d.chosen.Set(true) },
+					LabelFunc: func() string { return locales.ShellOnboardWorkLanguage(cx) },
+					Options:   work,
+				}),
+			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 12}, Children: []core.Node{
+				limit("monthly-budget", locales.StudioDeskMonthly, d.monthly, core.KeyboardDecimal),
+				limit("daily-turns", locales.StudioDeskTurnLimit, d.turns, core.KeyboardNumber),
+			}},
+			core.Show{
+				When: func() bool { return failure() != "" },
+				Then: func(cx *core.Scope) core.Node {
+					return ui.Textf(failure, 12, ui.Regular, colors.Danger)
 				},
 			},
 		},

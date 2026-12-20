@@ -13,9 +13,11 @@ import (
 	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
 )
 
-// KeymapMigrationWhatsNew: a client that ran a version before the new keys opens on What's New with the old keys beside the new ones, even with no newer release notes; its switch puts the panes back on mod+1..7, and the comparison shows only once.
+// KeymapMigrationWhatsNew: a client that ran a version before the new keys, on a host whose company is set up, opens on What's New with the old keys beside the new ones, even with no newer release notes; its switch puts the panes back on mod+1..7, and the comparison shows only once.
 func KeymapMigrationWhatsNew(t *testing.T) {
-	app := fixture.StartShellTestApp(t, state.BootOptions{}, fixture.FocusingViews(), fixture.EnglishStorage(map[string]string{
+	d := fixture.StartTestDaemon(t)
+	fixture.SetUpCompany(t, d)
+	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{}, fixture.FocusingViews(), fixture.EnglishStorage(map[string]string{
 		"kaji.onboardingCompleted": `{"version":0,"value":true}`,
 		"kaji.lastSeenRelease":     `{"version":0,"value":"` + changelog.Latest() + `"}`,
 	}))
@@ -64,23 +66,22 @@ func KeymapMigrationNewUser(t *testing.T) {
 	if app.Exists("id:whats-new-keys") || app.Exists("id:changelog-dialog") {
 		t.Fatal("a new user saw What's New over onboarding")
 	}
-	for i := 0; i < state.OnboardingStepCount; i++ {
-		app.Press("id:onboarding-next")
-	}
-	app.WaitForGone("id:onboarding-dialog", 3*time.Second)
+	walkOnboarding(app)
 	app.Settle()
 	if app.Exists("id:whats-new-keys") || app.Exists("id:changelog-dialog") {
 		t.Fatal("a new user saw the key comparison after onboarding")
 	}
 }
 
-// KeymapMigrationNotOnPhones: a phone that ran a version before the new keys opens What's New on a newer release's notes alone, with no comparison of keys it has no keyboard for.
+// KeymapMigrationNotOnPhones: a phone that ran a version before the new keys, on a host whose company is set up, opens What's New on a newer release's notes alone, with no comparison of keys it has no keyboard for.
 func KeymapMigrationNotOnPhones(t *testing.T) {
 	switch nsgotest.Target() {
 	case "macos", "windows", "linux", "web":
 		t.Skip("a desktop target keeps its own idiom over nsgotest.Idiom, where the comparison belongs")
 	}
-	app := fixture.StartShellTestApp(t, state.BootOptions{}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(map[string]string{
+	d := fixture.StartTestDaemon(t)
+	fixture.SetUpCompany(t, d)
+	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(map[string]string{
 		"kaji.onboardingCompleted": `{"version":0,"value":true}`,
 		"kaji.lastSeenRelease":     `{"version":0,"value":"0.0.1"}`,
 	}))
