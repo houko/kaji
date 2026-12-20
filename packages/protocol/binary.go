@@ -120,6 +120,9 @@ type FileBeginMeta struct {
 	MirrorPackage string `json:"mirrorPackage,omitempty"`
 }
 
+// MaxFileDownloadBytes caps a single workspace file download.
+const MaxFileDownloadBytes = 16 << 20
+
 // FileTransferChunkSize is 256 KiB per Paseo's architecture spec.
 const FileTransferChunkSize = 256 * 1024
 

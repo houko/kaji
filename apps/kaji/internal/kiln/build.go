@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -217,21 +216,4 @@ func Build(ctx context.Context, bin, root string, j Job, progress func(string)) 
 	}
 	res.Sheet, err = output(dir, r.File)
 	return res, err
-}
-
-func ReadModel(path string) ([]byte, error) {
-	const limit = 128 << 20
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, limit+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > limit {
-		return nil, errors.New("GLB > 128 MiB")
-	}
-	return data, nil
 }

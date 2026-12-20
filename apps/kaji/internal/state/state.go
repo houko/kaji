@@ -92,6 +92,7 @@ type HostEntry struct {
 // OpenFileTab tracks one open file inside the multi-tab code editor.
 type OpenFileTab struct {
 	Path     string
+	Size     int64
 	Language string
 	Content  string
 	Original string
