@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image/jpeg"
 	"image/png"
+	"strings"
 	"testing"
 	"time"
 
@@ -211,6 +212,23 @@ func TestSkyportArtwork(t *testing.T) {
 		}
 		if _, _, _, alpha := img.At(0, 0).RGBA(); alpha != 0 {
 			t.Errorf("%s: missing transparent silhouette", name)
+		}
+		if strings.HasPrefix(name, "party-") {
+			b := img.Bounds()
+			for x := range b.Dx() {
+				_, _, _, top := img.At(x, 0).RGBA()
+				_, _, _, bottom := img.At(x, b.Dy()-1).RGBA()
+				if top != 0 || bottom != 0 {
+					t.Fatalf("%s touches a horizontal frame edge at x=%d", name, x)
+				}
+			}
+			for y := range b.Dy() {
+				_, _, _, left := img.At(0, y).RGBA()
+				_, _, _, right := img.At(b.Dx()-1, y).RGBA()
+				if left != 0 || right != 0 {
+					t.Fatalf("%s touches a vertical frame edge at y=%d", name, y)
+				}
+			}
 		}
 	}
 	for _, name := range []string{"CEO", "Mira", "Ken", "Luna", "Pilot", "Scout", "Maker"} {

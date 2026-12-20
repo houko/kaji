@@ -1,6 +1,6 @@
 """Turn the generated office furniture into the studio's hero props: Blender 5.2 -b -P props_ai.py -- <assets dir> [piece ...].
 
-Each source is one textured mesh from the image-to-3D generator, about 21,000 triangles with three 4096 px maps (base colour, metallic-roughness, normal). This script decimates it to the piece's triangle budget, keeps only the base colour map, as a JPEG of 512 px (1024 for the kanban board, the arcade and the vending machine, whose fronts carry the detail), sets metallic 0 and the piece's roughness, turns it to face local +Z, scales it to its footprint and moves its origin to the convention build.py places it by, then writes props/ai/<output>.glb next to this file. build.py places those files instead of the kiln CAD props (props/*.cad.yaml) for these pieces and bakes them into the office models; it never runs this file. With no piece names every piece is built.
+Each source is one textured mesh from the image-to-3D generator, about 21,000 triangles with three 4096 px maps (base colour, metallic-roughness, normal). This script keeps the original silhouette and UVs, exports the base colour as a 2048 px JPEG, sets metallic 0 and the piece's roughness, turns it to face local +Z, scales it to its footprint and moves its origin to the convention build.py places it by, then writes props/ai/<output>.glb next to this file. build.py places those files instead of the kiln CAD props (props/*.cad.yaml) for these pieces and bakes them into the office models; it never runs this file. With no piece names every piece is built.
 
 Footprints and origins come from the furniture manifest the sources were generated from (screenshots/kaji/studio-anime-cast/assets/props/props.json): metres, y up, local +Z the front, w along X, d along Z, h along Y. The origin is the floor under the bounding box centre unless ORIGIN says otherwise: "front" puts the front face on z 0 (the bookcase), "wall" puts the back on z 0 and centres the height on y 0 (the wall board), "wallfloor" puts the back on z 0 with the floor at y 0 (the lift door), and "foot" centres x and z on the monitor's foot instead of the panel.
 
@@ -30,21 +30,21 @@ from mathutils.bvhtree import BVHTree
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEST = os.path.join(HERE, "props", "ai")
 
-# piece -> source record (bytes, sha256), triangle budget (faces), largest texture edge, roughness, and optionally a yaw turning its front to +Z (turn), the sharp-edge angle in degrees (angle, default 40; 180 shades smooth throughout), and double-sided (double). Chairs and monitors stand at every desk (about 48 each), so they get budgets at the bottom of the range. The collapse fails suddenly rather than gradually on these meshes: below about 2,000 the chair's casters and back break apart, below 3,000 the bookcase folds and below 3,500 the plant's pot turns into a cone, so check a render after changing a budget.
+# Angles in degrees distinguish hard edges from upholstery. The source hash also pins the authored topology.
 PIECES = {
-    "chair": dict(bytes=6410224, sha256="0181f669892d2275b360278ae1924cfe53fac6ae805783a567420fd8d12e79b4", faces=2000, texture=512, roughness=0.75, angle=180),
-    "monitor": dict(bytes=4547008, sha256="0d1829ddcc5d2c780fdd0a8260be4ce965c689c5ece4735c5d995059dfe3bf92", faces=1000, texture=512, roughness=0.5),
-    "plant": dict(bytes=6736448, sha256="82b7cc1516336cd80d9ed0f6b1cf26328924061a4499838684781e3c6017717b", faces=3500, texture=512, roughness=0.8, angle=180),
-    "sofa": dict(bytes=5478096, sha256="a5f9a21b75a3807a6e8d9e640874a2b35118e1c84d5f562debfc262981b04992", faces=2200, texture=512, roughness=0.85, angle=180),
-    "beanbag": dict(bytes=8262528, sha256="74e7a4dfba8c8d5307b97ec3615cee1a4ee7a542d7244aca39b03e36520a2ba6", faces=1800, texture=512, roughness=0.9, turn=math.pi / 2, angle=180),
-    "board": dict(bytes=7447696, sha256="997e9fa1e8d8fa4978e9716163837428e29b29bfb36f5c49d6dce32b4fbefbd4", faces=1500, texture=1024, roughness=0.7),
-    "rack": dict(bytes=5836900, sha256="3cfc0446810de501d31695e60d0f748722b9f8b6bd534e830b2820c1c07c8abf", faces=1500, texture=512, roughness=0.6),
-    "cooler": dict(bytes=5729192, sha256="c29b2eb597acbcdadbc121c459a6a20697fb3d8d53d37f8f2ccc3bc10fd78f99", faces=2000, texture=512, roughness=0.5),
-    "shelf_books": dict(bytes=6232504, sha256="c1b61e986ea22369c8d1268fd133e0bfe77f47611dd710a68751f96b691be6d0", faces=3000, texture=512, roughness=0.7, double=True),
-    "lift_door": dict(bytes=6214884, sha256="c1f0d2d15e92510ebda6750793a248c810958a876bb9d71d6cd5a02c5576354d", faces=1500, texture=512, roughness=0.5),
-    "round_table": dict(bytes=7241624, sha256="af370ae6a2301bcc065d98135048863cb5fe7285a83788bc3d7d1686c1833da5", faces=2000, texture=512, roughness=0.6),
-    "arcade": dict(bytes=5531316, sha256="da1944601eb251faf65e986b1a506882accb1b81b52a93d9cea62fc5b1a59018", faces=2000, texture=1024, roughness=0.6),
-    "vending": dict(bytes=5763644, sha256="7b8f7cdd6e8e8aa16a34c819b6002d5bc78896b88ce1b5c75106ae2a00face72", faces=2500, texture=1024, roughness=0.5, double=True),
+    "chair": dict(bytes=6410224, sha256="0181f669892d2275b360278ae1924cfe53fac6ae805783a567420fd8d12e79b4", roughness=0.75, angle=180),
+    "monitor": dict(bytes=4547008, sha256="0d1829ddcc5d2c780fdd0a8260be4ce965c689c5ece4735c5d995059dfe3bf92", roughness=0.5),
+    "plant": dict(bytes=6736448, sha256="82b7cc1516336cd80d9ed0f6b1cf26328924061a4499838684781e3c6017717b", roughness=0.8, angle=180),
+    "sofa": dict(bytes=5478096, sha256="a5f9a21b75a3807a6e8d9e640874a2b35118e1c84d5f562debfc262981b04992", roughness=0.85, angle=180),
+    "beanbag": dict(bytes=8262528, sha256="74e7a4dfba8c8d5307b97ec3615cee1a4ee7a542d7244aca39b03e36520a2ba6", roughness=0.9, turn=math.pi / 2, angle=180),
+    "board": dict(bytes=7447696, sha256="997e9fa1e8d8fa4978e9716163837428e29b29bfb36f5c49d6dce32b4fbefbd4", roughness=0.7),
+    "rack": dict(bytes=5836900, sha256="3cfc0446810de501d31695e60d0f748722b9f8b6bd534e830b2820c1c07c8abf", roughness=0.6),
+    "cooler": dict(bytes=5729192, sha256="c29b2eb597acbcdadbc121c459a6a20697fb3d8d53d37f8f2ccc3bc10fd78f99", roughness=0.5),
+    "shelf_books": dict(bytes=6232504, sha256="c1b61e986ea22369c8d1268fd133e0bfe77f47611dd710a68751f96b691be6d0", roughness=0.7, double=True),
+    "lift_door": dict(bytes=6214884, sha256="c1f0d2d15e92510ebda6750793a248c810958a876bb9d71d6cd5a02c5576354d", roughness=0.5),
+    "round_table": dict(bytes=7241624, sha256="af370ae6a2301bcc065d98135048863cb5fe7285a83788bc3d7d1686c1833da5", roughness=0.6),
+    "arcade": dict(bytes=5531316, sha256="da1944601eb251faf65e986b1a506882accb1b81b52a93d9cea62fc5b1a59018", roughness=0.6),
+    "vending": dict(bytes=5763644, sha256="7b8f7cdd6e8e8aa16a34c819b6002d5bc78896b88ce1b5c75106ae2a00face72", roughness=0.5, double=True),
 }
 
 # output -> (piece, w, d, h, options). The variants are the sizes build.py places: the dual and lobby screens of desk_station() and _lobby_room(), the lounge's 2.2 m sofa, the beanbag colours and the lift left of x 0, whose call panel is mirrored to -X.
@@ -99,19 +99,6 @@ def import_mesh(path, name, turn):
     return ob
 
 
-def decimate(ob, faces, angle):
-    bpy.ops.mesh.customdata_custom_splitnormals_clear()
-    before = len(ob.data.polygons)
-    mod = ob.modifiers.new("decimate", "DECIMATE")
-    mod.decimate_type = "COLLAPSE"
-    mod.ratio = faces / before
-    mod.use_collapse_triangulate = True
-    bpy.ops.object.modifier_apply(modifier=mod.name)
-    # Hard furniture edges stay sharp; the rounded cushions shade smooth. Every sharp edge splits the vertices along it in the GLB, so the leaves and the beanbag shade smooth throughout.
-    bpy.ops.object.shade_smooth_by_angle(angle=math.radians(angle))
-    print(f"props_ai.py: {ob.name} decimated {before} to {len(ob.data.polygons)} triangles, {len(ob.data.vertices)} vertices")
-
-
 def material(ob, rec):
     """Keep only the base colour map at the piece's texture size: the studio lights the office with its own sun and fill, a metallic factor of 1 without its map turns painted wood into a mirror, and the normal map only makes the engine build tangents."""
     mat = ob.data.materials[0]
@@ -129,7 +116,7 @@ def material(ob, rec):
     for n in [n for n in tree.nodes if n.type == "TEX_IMAGE" and n.image != img]:
         tree.nodes.remove(n)
     img.name = ob.name
-    img.scale(rec["texture"], rec["texture"])
+    img.scale(2048, 2048)
     mat.use_backface_culling = not rec.get("double")
     return img
 
@@ -367,7 +354,7 @@ def export(parts, path):
         export_lights=False,
         export_extras=False,
         export_image_format="JPEG",
-        export_jpeg_quality=85,
+        export_jpeg_quality=95,
     )
 
 
@@ -414,7 +401,7 @@ def main():
         src = os.path.join(assets, piece, piece + "-ai.glb")
         check_source(src, rec)
         ob = import_mesh(src, piece, rec.get("turn", 0))
-        decimate(ob, rec["faces"], rec.get("angle", 40))
+        bpy.ops.object.shade_smooth_by_angle(angle=math.radians(rec.get("angle", 40)))
         img = material(ob, rec)
         split_glow(ob, img, piece)
         ob.name = ob.data.name = piece + "_source"

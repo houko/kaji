@@ -438,7 +438,7 @@ def export(ob, path, texture):
         export_def_bones=False,
         export_all_influences=False,
         export_image_format="JPEG",
-        export_jpeg_quality=85,
+        export_jpeg_quality=95,
     )
 
 

@@ -90,48 +90,6 @@ def skin(ob, role, cfg):
     rig.split(ob, lining, face)
 
 
-def retopologize(source):
-    # The sculpt has hundreds of tiny tunnels in the curls and folds. Direct collapse preserves these at the expense of the face and silhouette.
-    ob = source.copy()
-    ob.data = source.data.copy()
-    bpy.context.scene.collection.objects.link(ob)
-    bpy.context.view_layer.objects.active = ob
-    ob.select_set(True)
-    source.select_set(False)
-    me = ob.data
-    me.remesh_voxel_size = .009
-    me.use_remesh_preserve_volume = True
-    bpy.ops.object.voxel_remesh()
-    mod = ob.modifiers.new("triangles", "TRIANGULATE")
-    bpy.ops.object.modifier_apply(modifier=mod.name)
-    rig.decimate(ob, 5000)
-    me.validate()
-    while me.uv_layers:
-        me.uv_layers.remove(me.uv_layers[0])
-    me.uv_layers.new()
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.smart_project(angle_limit=1.36, island_margin=.003, margin_method="FRACTION")
-    bpy.ops.object.mode_set(mode="OBJECT")
-    me.materials.clear()
-    mat = bpy.data.materials.new("costume")
-    mat.use_nodes = True
-    me.materials.append(mat)
-    tree = mat.node_tree
-    shader = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
-    tex = tree.nodes.new("ShaderNodeTexImage")
-    tex.image = bpy.data.images.new("albedo", width=1536, height=1536, alpha=False)
-    tree.nodes.active = tex
-    scene = bpy.context.scene
-    scene.render.engine = "CYCLES"
-    scene.cycles.samples = 1
-    source.select_set(True)
-    bpy.ops.object.bake(type="DIFFUSE", pass_filter={"COLOR"}, margin=6, margin_type="EXTEND", use_selected_to_active=True, cage_extrusion=.018, max_ray_distance=.06)
-    tree.links.new(tex.outputs["Color"], shader.inputs["Base Color"])
-    bpy.data.objects.remove(source, do_unlink=True)
-    return ob
-
-
 def build(role, source, out):
     filename, size, digest = SOURCES[role]
     path = str(source / filename)
@@ -140,16 +98,26 @@ def build(role, source, out):
     ob = rig.import_mesh(path)
     ob.animation_data_clear()
     ob.shape_key_clear()
-    ob = retopologize(ob)
+    # Keep the sculpt's own UV islands and thin curls. Voxel remeshing fuses the ribbons to the hair and rebaking projects their colour onto the cheeks.
+    rig.decimate(ob, 48000)
+    # Showcase lights the albedo twice through an emissive copy. Use the painted map alone under the scene lights.
+    mat = ob.data.materials[0]
+    mat.name = "costume"
+    tree = mat.node_tree
+    shader = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
+    for link in list(shader.inputs["Emission Color"].links):
+        tree.links.remove(link)
+    shader.inputs["Emission Strength"].default_value = 0
+    shader.inputs["Specular IOR Level"].default_value = .5
     skin(ob, role, cfg)
     for staff in ([False] if role == "ceo" else [False, True]):
         if staff:
-            rig.reduce(ob, 2100)
+            rig.reduce(ob, 20000)
             ob.data.validate()
-            if len(ob.data.polygons) > 3000:
+            if len(ob.data.polygons) > 24000:
                 raise ValueError(f"{role} exceeds the staff triangle budget")
         dst = str(out / (role + ("_staff" if staff else "") + ".glb"))
-        rig.export(ob, dst, 448 if staff else 896)
+        rig.export(ob, dst, 1536 if staff else 3072)
         rig.normalize_joints(dst, cfg)
 
 
