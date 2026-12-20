@@ -71,6 +71,9 @@ func (f Floor) ActiveFloors() int {
 	return f.Floors
 }
 
+// ActiveHires is the number of specialist desks per desk room, 1 to protocol.MaxStudioHires.
+func (f Floor) ActiveHires() int { return activeHires(f.Hires) }
+
 // StageLevel is the floor that hosts a cycle stage in this company: protocol.StudioProfile.StageLevel for the floors in use.
 func (f Floor) StageLevel(stage int) int {
 	return protocol.StudioProfile{Floors: f.ActiveFloors()}.StageLevel(stage)

@@ -113,6 +113,7 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout) error {
 		root := scene.Objects[key]
 		root.SetPosition(room.frame().origin)
 		equipRoom(scene, room)
+		vacateSeats(scene, room)
 		b.room(room)
 		b.origin, b.yaw = vec{}, 0
 		panels := b.stations(room)

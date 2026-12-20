@@ -3,11 +3,16 @@ package studio
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
+
+	"github.com/yldm/kaji/packages/protocol"
 )
 
 // officeLayout is models/office.layout.json, written by `python3 models/build.py --layout` from its LAYOUT dict. Room geometry is in room-local metres (origin at the room centre, local +Z toward the door and the camera); room centres and the corridor graph are world metres on the floor plane (X east, Z south).
 type officeLayout struct {
-	level     int
+	level int
+	// hires is the number of specialist desks per desk room this plan is furnished for (officeLayout.staffed); zero, as loaded, furnishes every seat.
+	hires     int
 	obstacles []rect
 	Version   int        `json:"version"`
 	Bounds    rect       `json:"bounds"`
@@ -47,8 +52,10 @@ type seat struct {
 }
 
 type roomLayout struct {
-	level  int
-	upper  bool
+	level int
+	upper bool
+	// hires is the number of specialist desks the built scene furnishes in a desk room, set on the copy officeLayout.staffed makes; zero, as loaded, furnishes every seat.
+	hires  int
 	ID     string     `json:"id"`
 	Kind   string     `json:"kind"` // desk, meeting, lounge or lobby
 	Center [2]float32 `json:"center"`
@@ -109,8 +116,9 @@ func building(level int, upper bool) *officeLayout {
 	return storey(upper)
 }
 
-func (w *world) storey() *officeLayout { return building(w.level, w.upper) }
-func (f Floor) storey() *officeLayout  { return building(f.Level, f.Upper) }
+// storey is the plan of the floor in view as furnished for the company's specialist desks, so collision, routes and the floor plan follow the desks the scene builds.
+func (w *world) storey() *officeLayout { return building(w.level, w.upper).staffed(w.hires) }
+func (f Floor) storey() *officeLayout  { return building(f.Level, f.Upper).staffed(f.Hires) }
 
 func loadStorey(name string, upper bool) officeLayout {
 	data, err := assets.ReadFile("models/" + name + ".layout.json")
@@ -122,16 +130,23 @@ func loadStorey(name string, upper bool) officeLayout {
 		panic(fmt.Errorf("office layout: %w", err))
 	}
 	l.level = map[string]int{"research": 1, "engineering": 2, "creative": 3, "publishing": 4}[name]
+	for i := range l.Rooms {
+		l.Rooms[i].upper = upper
+		l.Rooms[i].level = l.level
+	}
+	l.collectObstacles()
+	return l
+}
+
+// collectObstacles gathers the world-metre collision rectangles: the corridor props, the executive desk and every room's obstacles.
+func (l *officeLayout) collectObstacles() {
 	l.obstacles = append(append([]rect(nil), l.Props...), l.Core)
 	for i := range l.Rooms {
 		r := &l.Rooms[i]
-		r.upper = upper
-		r.level = l.level
 		for _, b := range r.Obstacles {
 			l.obstacles = append(l.obstacles, r.worldRect(b))
 		}
 	}
-	return l
 }
 
 func liftCenter() float32 { return (layout.Lifts[0] + layout.Lifts[1]) / 2 }
@@ -143,12 +158,99 @@ func nearestLift(x float32) int {
 	return 0
 }
 
-// DeskCapacity excludes reception, lounge and meeting seats.
-func DeskCapacity(level int, id string) int {
+// DeskCapacity is how many staff a room seats in a company with this many specialist desks per room (protocol.StudioProfile.Hires). It excludes reception, lounge and meeting seats.
+func DeskCapacity(level int, id string, hires int) int {
 	if r, ok := building(level, level > 0).room(id); ok && r.Kind == "desk" {
-		return min(r.Stations, len(r.Seats))
+		return min(r.Stations, r.seatsFor(hires))
 	}
 	return 0
+}
+
+// activeHires is the number of specialist desks per room, 1 to protocol.MaxStudioHires; any other value reads as protocol.MaxStudioHires.
+func activeHires(hires int) int {
+	if hires < 1 || hires > protocol.MaxStudioHires {
+		return protocol.MaxStudioHires
+	}
+	return hires
+}
+
+// seatsFor is how many of the room's seats a company with this many specialist desks per room uses: the lead's seat and one desk per specialist in a desk room, every seat elsewhere. Seats from this index on have no furniture and take no staff.
+func (r *roomLayout) seatsFor(hires int) int {
+	if r.Kind != "desk" {
+		return len(r.Seats)
+	}
+	return min(len(r.Seats), 1+activeHires(hires))
+}
+
+// furnished is how many of the room's seats the built scene furnishes.
+func (r *roomLayout) furnished() int { return r.seatsFor(r.hires) }
+
+// staffedPlans are the five storeys furnished for 1 to protocol.MaxStudioHires specialist desks per room, built once so a floor's plan is the same value from frame to frame.
+var staffedPlans = func() (plans [protocol.StudioFloors][protocol.MaxStudioHires]*officeLayout) {
+	for level := range plans {
+		for i := range plans[level] {
+			plans[level][i] = building(level, level > 0).furnish(i + 1)
+		}
+	}
+	return plans
+}()
+
+// staffed is the plan to furnish for a company with this many specialist desks per room: fitStorey leaves out the desks and chairs of the seats past them, and the bench clusters shrink to the desks left standing, so the floor where a vacated desk stood is walkable.
+func (layout *officeLayout) staffed(hires int) *officeLayout {
+	return staffedPlans[layout.level][activeHires(hires)-1]
+}
+
+// furnish copies the loaded plan for a company with this many specialist desks per room.
+func (layout *officeLayout) furnish(hires int) *officeLayout {
+	plan := *layout
+	plan.hires = hires
+	plan.Rooms = slices.Clone(layout.Rooms)
+	for i := range plan.Rooms {
+		r := &plan.Rooms[i]
+		r.hires = hires
+		r.Obstacles = r.benchObstacles()
+	}
+	plan.collectObstacles()
+	return &plan
+}
+
+// benchObstacles are the room's obstacles with its bench cluster cut down to the desks it furnishes. The four bench desks stand back to back in two rows, seats 0 and 1 in one and seats 2 and 3 in the other, under one cluster rectangle that covers their desks and chairs; seats 0 and 1 are always furnished, so the cluster keeps their row's half and, of the other row, the quarter of each seat still furnished. A shared island and a room that furnishes every seat keep their obstacles.
+func (r *roomLayout) benchObstacles() []rect {
+	if r.Kind != "desk" || island(*r) || r.furnished() >= len(r.Seats) {
+		return r.Obstacles
+	}
+	near, far := r.Seats[0].desk(), r.Seats[2].desk()
+	cluster := slices.IndexFunc(r.Obstacles, func(b rect) bool { return b.contains(near[0], near[1]) && b.contains(far[0], far[1]) })
+	if cluster < 0 {
+		return r.Obstacles
+	}
+	b := r.Obstacles[cluster]
+	// The rows meet where the back-to-back desks touch, halfway between the desk centres.
+	split := (near[1] + far[1]) / 2
+	kept, other := b, b
+	if near[1] < split {
+		kept.Max[1], other.Min[1] = split, split
+	} else {
+		kept.Min[1], other.Max[1] = split, split
+	}
+	out := append(slices.Clone(r.Obstacles[:cluster]), kept)
+	// The two desks of a row meet halfway between their seats.
+	middle := (r.Seats[2].Pos[0] + r.Seats[3].Pos[0]) / 2
+	for _, s := range r.Seats[2:r.furnished()] {
+		quarter := other
+		if s.Pos[0] < middle {
+			quarter.Max[0] = middle
+		} else {
+			quarter.Min[0] = middle
+		}
+		out = append(out, quarter)
+	}
+	return append(out, r.Obstacles[cluster+1:]...)
+}
+
+// desk is where the desk in front of the seat stands: models/build.py centres each bench desk 0.65 m ahead of its chair.
+func (s seat) desk() [2]float32 {
+	return [2]float32{s.Pos[0] + sin(s.Yaw)*.65, s.Pos[1] + cos(s.Yaw)*.65}
 }
 
 // layoutRoom is the office room with this id.

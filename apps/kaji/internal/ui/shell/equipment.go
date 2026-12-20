@@ -69,7 +69,7 @@ func (j *journey) relics(page int) []relic {
 	switch page {
 	case 0:
 		for _, d := range campus {
-			out = append(out, relic{d.room, d.title(cx), d.journal(cx), d.icon, func() { j.openDistrict(d) }})
+			out = append(out, relic{d.room, d.title(cx), d.journal(cx), j.icon(d), func() { j.openDistrict(d) }})
 		}
 	case 1:
 		for _, k := range shellkit.WorkspacePanes {

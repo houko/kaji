@@ -6,6 +6,7 @@ import (
 
 	"github.com/nsgo-dev/game/pkg/input"
 	"github.com/nsgo-dev/game/pkg/math3d"
+	"github.com/yldm/kaji/packages/protocol"
 )
 
 func TestOfficeUse(t *testing.T) {
@@ -204,22 +205,28 @@ func TestOfficeStationActions(t *testing.T) {
 			up     bool
 			target vec
 			event  int
+			kind   string
 		}{
-			{"lobby", true, vec{Y: 1.7, Z: -2.09}, ProjectBoard},
-			{"lobby", true, vec{X: 1.7, Y: 1.7, Z: -2.09}, LiveBoard},
-			{"lounge", true, vec{Y: 1.5, Z: -1.986}, Playtest},
-			{"meeting", true, vec{Y: 1.58, Z: -1.98}, Department},
-			{"support", true, vec{X: .205, Y: 1.136, Z: -.22}, Department},
-			{"data", true, vec{X: .61, Y: 1.30, Z: -.32}, Department},
-			{"design", false, vec{Y: 1.38, Z: -.21}, 0},
-			{"engineering", false, vec{Y: 1.48, Z: -.23}, Playtest},
+			{"lobby", true, vec{Y: 1.7, Z: -2.09}, ProjectBoard, ""},
+			{"lobby", true, vec{X: 1.7, Y: 1.7, Z: -2.09}, LiveBoard, ""},
+			{"lounge", true, vec{Y: 1.5, Z: -1.986}, Playtest, ""},
+			{"meeting", true, vec{Y: 1.58, Z: -1.98}, Department, ""},
+			{"support", true, vec{X: .205, Y: 1.136, Z: -.22}, Department, ""},
+			{"data", true, vec{X: .61, Y: 1.30, Z: -.32}, Department, ""},
+			{"design", false, vec{Y: 1.38, Z: -.21}, 0, ""},
+			{"engineering", false, vec{Y: 1.48, Z: -.23}, Playtest, ""},
+			// Other company types open the live board where a game studio playtests, and take a plain closer look at the design wall.
+			{"lounge", true, vec{Y: 1.5, Z: -1.986}, LiveBoard, protocol.StudioKindSoftware},
+			{"engineering", false, vec{Y: 1.48, Z: -.23}, LiveBoard, protocol.StudioKindAgency},
+			{"design", false, vec{Y: 1.38, Z: -.21}, 0, protocol.StudioKindContent},
 		} {
 			if tc.up != up {
 				continue
 			}
 			w.upper = up
 			w.enter(tc.id)
-			f := Floor{Office: true, Room: tc.id, Upper: up, FirstPerson: true}
+			f := Floor{Kind: tc.kind, Office: true, Room: tc.id, Upper: up, FirstPerson: true}
+			w.leaveObject()
 			event := 0
 			w.inspect = func(n int) { event = n }
 			w.step(.016, f, w.inspect)
@@ -233,7 +240,29 @@ func TestOfficeStationActions(t *testing.T) {
 			ray := math3d.Ray{Origin: eye, Dir: r.world(tc.target).Sub(eye).Norm()}
 			if !w.useObject(ray, f) || event != tc.event || tc.event == 0 && w.objectView == nil {
 				kind, id, _, at := w.pickObject(ray, f)
-				t.Errorf("%s picked %q %q at %v, got event %d", tc.id, id, kind, at, event)
+				t.Errorf("%s %s picked %q %q at %v, got event %d", tc.kind, tc.id, id, kind, at, event)
+			}
+		}
+	}
+}
+
+func TestStationUseFollowsCompanyKind(t *testing.T) {
+	type station struct {
+		room  string
+		level int
+		play  bool
+	}
+	stations := []station{{"lounge", 1, false}, {"lounge", 3, false}, {"engineering", 0, true}, {"engineering", 0, false}, {"design", 0, false}, {"design", 3, false}, {"lobby", 1, false}, {"meeting", 1, false}}
+	game := []string{"playtest", "board", "playtest", "board", "exhibit", "exhibit", "board", "monitor"}
+	other := []string{"live", "board", "live", "board", "showcase", "showcase", "board", "monitor"}
+	for _, kind := range append(protocol.StudioKinds[:], "", "unknown") {
+		want := other
+		if kind == protocol.StudioKindGame || kind == "" || kind == "unknown" {
+			want = game
+		}
+		for i, s := range stations {
+			if got := stationUse(kind, s.room, s.level, s.play); got != want[i] {
+				t.Errorf("%q %s on %dF opens %q, want %q", kind, s.room, s.level+1, got, want[i])
 			}
 		}
 	}
@@ -243,6 +272,19 @@ func TestFloorDeskDestinations(t *testing.T) {
 	for level, want := range []int{CEOOffice, ProjectBoard, Operations, Library, LiveBoard} {
 		if floorDesk(level) != want {
 			t.Fatalf("wrong central desk action on %dF", level+1)
+		}
+	}
+}
+
+func TestAimHintsNameEachAction(t *testing.T) {
+	h := AimHints{Back: "back", StandUp: "up", LiveBoard: "live", Sculpture: "sculpture", Artwork: "art", Board: "board", Seat: "seat", Department: "dept", Company: "company", Closer: "closer"}
+	for _, c := range []struct{ kind, room, want string }{
+		{"", "design", ""}, {"live", "data", "live"}, {"playtest", "lounge", "live"}, {"figure", "design", "sculpture"},
+		{"exhibit", "design", "art"}, {"showcase", "design", "closer"}, {"round_table", "meeting", "board"}, {"sofa_long", "lounge", "seat"},
+		{"monitor_wide", "engineering", "dept"}, {"screen", "floor", "company"}, {"plant", "lobby", "closer"},
+	} {
+		if got := h.action(c.kind, c.room); got != c.want {
+			t.Errorf("%s in %s: %q, want %q", c.kind, c.room, got, c.want)
 		}
 	}
 }

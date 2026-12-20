@@ -37,7 +37,7 @@ func (b *fittings) room(r roomLayout) {
 
 func (b *fittings) workshop(r roomLayout, accent int) {
 	// Bench accessories follow the same local axes as the chairs. Leave a gap for each animated wrist.
-	for i, s := range r.Seats {
+	for i, s := range r.Seats[:r.furnished()] {
 		b.yaw = s.Yaw
 		b.origin = vec{X: s.Pos[0], Z: s.Pos[1] + cos(s.Yaw)*.65}
 		b.trim(graphite, .407, .725, -.24, .202, .009, .25)

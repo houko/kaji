@@ -199,7 +199,7 @@ func (j *journey) atlas(cx *core.Scope) core.Node {
 		x, y := float32(50+32*math.Sin(a)), float32(50-37*math.Cos(a))
 		active := d.nav == j.here.GetUntracked()
 		nodes = append(nodes, core.View{Style: core.Style{Position: core.Absolute, Left: core.Pct(x - 12), Top: core.Pct(y - 6), Width: core.Pct(24), AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
-			badge("travel-"+d.room, d.icon, func() string {
+			badge("travel-"+d.room, j.icon(d), func() string {
 				if slices.Contains(p.stars.Get(), d.room) {
 					return "✦ " + d.title(cx)
 				}

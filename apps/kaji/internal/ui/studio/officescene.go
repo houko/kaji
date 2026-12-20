@@ -507,7 +507,8 @@ func (w *world) sceneMode(f Floor) {
 		leaves[1].SetPosition(vec{X: travel})
 	}
 	for _, chair := range s.reserve {
-		chair.node.SetVisible(f.occupied(chair.room, chair.slot))
+		r, _ := w.storey().room(chair.room)
+		chair.node.SetVisible(chair.slot < r.seatsFor(f.ActiveHires()) && f.occupied(chair.room, chair.slot))
 	}
 	if s.booth[0] != nil {
 		r, _ := w.storey().room("meeting")

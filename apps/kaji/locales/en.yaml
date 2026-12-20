@@ -6940,3 +6940,33 @@ settingsStudioReadOnly:
   message: "Only a device allowed to manage this host can change its company."
 settingsStudioUnsupported:
   message: "This host's daemon has no company settings. Update it to change them."
+studioAimBack:
+  message: "Back"
+  description: "First-person office hint: what pressing F does."
+studioAimStandUp:
+  message: "Stand up"
+  description: "First-person office hint: what pressing F does."
+studioAimLiveBoard:
+  message: "Live board"
+  description: "First-person office hint: what pressing F does."
+studioAimSculpture:
+  message: "View sculpture"
+  description: "First-person office hint: what pressing F does."
+studioAimArtwork:
+  message: "View artwork"
+  description: "First-person office hint: what pressing F does."
+studioAimBoard:
+  message: "Project board"
+  description: "First-person office hint: what pressing F does."
+studioAimSeat:
+  message: "Seat"
+  description: "First-person office hint: what pressing F does."
+studioAimDepartment:
+  message: "View department"
+  description: "First-person office hint: what pressing F does."
+studioAimCompany:
+  message: "Company overview"
+  description: "First-person office hint: what pressing F does."
+studioAimCloser:
+  message: "Look closer"
+  description: "First-person office hint: what pressing F does."

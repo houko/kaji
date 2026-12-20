@@ -6878,3 +6878,23 @@ settingsStudioReadOnly:
   message: "只有可以管理此主机的设备才能更改公司设置。"
 settingsStudioUnsupported:
   message: "此主机的守护进程不支持公司设置，更新后即可更改。"
+studioAimBack:
+  message: "返回"
+studioAimStandUp:
+  message: "起身"
+studioAimLiveBoard:
+  message: "实时大屏"
+studioAimSculpture:
+  message: "查看雕塑"
+studioAimArtwork:
+  message: "查看立绘"
+studioAimBoard:
+  message: "项目看板"
+studioAimSeat:
+  message: "座位"
+studioAimDepartment:
+  message: "查看部门"
+studioAimCompany:
+  message: "公司总览"
+studioAimCloser:
+  message: "近看"

@@ -52,33 +52,40 @@ func TestSwarmOfficePreservesGroupSizes(t *testing.T) {
 		}
 		m.Tasks = append(m.Tasks, protocol.StudioTask{Status: status})
 	}
-	for level := range protocol.StudioFloors {
-		m.Level = level
-		seen := map[int]bool{}
-		running := 0
-		for _, wing := range swarmWings(m) {
-			crews := wingCrews(it, wing, roomTitle)
-			occupied := map[int]bool{}
-			for _, pod := range wing {
-				c := crews[pod.room]
-				if occupied[pod.room] || len(pod.people) > studio.DeskCapacity(m.Level, c.Room) || c.Headcount() != len(pod.people) {
-					t.Fatal(pod)
-				}
-				occupied[pod.room] = true
-				if pod.total != map[string]int{"Development": 39, "Art": 21, "QA": 3, "Release": 1}[pod.group] {
-					t.Fatal(pod)
-				}
-				for seat, i := range pod.people {
-					if seen[i] || c.Working[seat] != (i < 8) {
-						t.Fatal(i)
-					}
-					seen[i] = true
-				}
-				running += pod.running
+	// A company with fewer specialist desks seats fewer people per room, so the overflow moves to more wings.
+	for hires := 1; hires <= protocol.MaxStudioHires; hires++ {
+		for level := range protocol.StudioFloors {
+			m.Level = level
+			seen := map[int]bool{}
+			running := 0
+			wings := swarmWings(m, hires)
+			if hires > 1 && len(wings) > len(swarmWings(m, hires-1)) {
+				t.Fatalf("hires %d: %d wings", hires, len(wings))
 			}
-		}
-		if len(seen) != 64 || running != 8 {
-			t.Fatal(len(seen), running)
+			for _, wing := range wings {
+				crews := wingCrews(it, wing, roomTitle)
+				occupied := map[int]bool{}
+				for _, pod := range wing {
+					c := crews[pod.room]
+					if occupied[pod.room] || len(pod.people) > studio.DeskCapacity(m.Level, c.Room, hires) || len(pod.people) > 1+hires || c.Headcount() != len(pod.people) {
+						t.Fatal(pod)
+					}
+					occupied[pod.room] = true
+					if pod.total != map[string]int{"Development": 39, "Art": 21, "QA": 3, "Release": 1}[pod.group] {
+						t.Fatal(pod)
+					}
+					for seat, i := range pod.people {
+						if seen[i] || c.Working[seat] != (i < 8) {
+							t.Fatal(i)
+						}
+						seen[i] = true
+					}
+					running += pod.running
+				}
+			}
+			if len(seen) != 64 || running != 8 {
+				t.Fatal(len(seen), running)
+			}
 		}
 	}
 }
@@ -593,7 +600,7 @@ func TestWallOccupancyFollowsProfile(t *testing.T) {
 		}
 		want := 0
 		for _, r := range rooms {
-			want += min(studio.DeskCapacity(level, r.id), 2)
+			want += min(studio.DeskCapacity(level, r.id, protocol.MaxStudioHires), 2)
 		}
 		if f.capacity != want || f.capacity > full[level].capacity {
 			t.Fatalf("%dF capacity %d, want %d", level+1, f.capacity, want)

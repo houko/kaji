@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/game/pkg/scene3d"
 	"github.com/nsgo-dev/game/pkg/sceneformat"
 	"github.com/nsgo-dev/game/pkg/scenemodel"
+	"github.com/yldm/kaji/packages/protocol"
 )
 
 func buildStudio(t *testing.T) *scenemodel.Built        { t.Helper(); return buildCast(t, false) }
@@ -810,5 +811,72 @@ func BenchmarkOfficeUpdate(b *testing.B) {
 				tick()
 			}
 		})
+	}
+}
+
+// The seats past the company's specialist desks have no furniture, so they take no outlined actor, no pooled staff instance and no staff capacity. The default of three seats everyone.
+func TestPoseOfficeHires(t *testing.T) {
+	for _, hires := range []int{1, 2, protocol.MaxStudioHires} {
+		want := 1 + hires
+		scene := buildStudio(t)
+		crews := fullCrews()
+		eng := slices.Index(officeRooms, "engineering")
+		crews[eng].Phase, crews[eng].Active = "building", 3
+		r, _ := layoutRoom("engineering")
+		w := &world{built: scene, office: true, room: "engineering", player: r.at(r.Inside)}
+		f := Floor{Office: true, Room: "engineering", Crews: &crews, Names: crews[eng].Names, Active: 3, Hires: hires}
+		seated := 0
+		for _, c := range officeCrews(f, &[13]Crew{}) {
+			room, _ := layout.room(c.Room)
+			for n, m := range crewModels(c) {
+				if m == "" {
+					continue
+				}
+				if room.Kind == "desk" && n >= want {
+					t.Fatalf("hires %d: %s seat %d staffed", hires, c.Room, n)
+				}
+				if room.Kind == "desk" {
+					seated++
+				}
+			}
+			if c.Room == "engineering" && (c.Active == 3) != (want > 3) {
+				t.Fatalf("hires %d: active seat %d", hires, c.Active)
+			}
+		}
+		desks := 0
+		for _, room := range layout.Rooms {
+			if room.Kind == "desk" {
+				desks += want
+			}
+		}
+		if seated != desks {
+			t.Fatalf("hires %d: %d people at desks, want %d", hires, seated, desks)
+		}
+		w.poseOffice(f, w.camera(1.6))
+		models := crewModels(crews[eng])
+		for n, m := range models {
+			if node := scene.Objects[castModels[m]]; node.Visible != (n < want) {
+				t.Fatalf("hires %d: seat %d outlined instance visible %v", hires, n, node.Visible)
+			}
+		}
+		for _, m := range staffModels {
+			for k := range staffPerModel {
+				node := scene.Objects[staffID(m, k)]
+				if !node.Visible {
+					continue
+				}
+				for _, room := range layout.Rooms {
+					if room.Kind != "desk" {
+						continue
+					}
+					for _, s := range room.Seats[want:] {
+						at := room.at(s.Pos)
+						if (vec{X: node.Local.Pos.X - at.X, Z: node.Local.Pos.Z - at.Z}).Len() < .05 {
+							t.Fatalf("hires %d: %s sits at vacated seat in %s", hires, staffID(m, k), room.ID)
+						}
+					}
+				}
+			}
+		}
 	}
 }

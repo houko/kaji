@@ -117,3 +117,29 @@ func TestStudioKindsRelabelEveryRoom(t *testing.T) {
 		}
 	}
 }
+
+func TestKilnRoomFollowsCompanyKind(t *testing.T) {
+	modelled := func(kind string) []string {
+		var out []string
+		for level := range protocol.StudioFloors {
+			for _, r := range rooms {
+				if kilnRoom(kind, r.id, level) {
+					out = append(out, fmt.Sprintf("%dF %s", level+1, r.id))
+				}
+			}
+		}
+		return out
+	}
+	game := "[1F design 2F design 4F design 4F engineering]"
+	for kind, want := range map[string]string{
+		protocol.StudioKindGame:     game,
+		protocol.StudioKindContent:  game,
+		"":                          game,
+		protocol.StudioKindAgency:   "[4F engineering]",
+		protocol.StudioKindSoftware: "[]",
+	} {
+		if got := fmt.Sprint(modelled(kind)); got != want {
+			t.Errorf("%q offers the kiln in %s, want %s", kind, got, want)
+		}
+	}
+}

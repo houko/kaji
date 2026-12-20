@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/apps/kaji/internal/ui/studio"
 	"github.com/yldm/kaji/apps/kaji/locales"
 	"github.com/yldm/kaji/packages/protocol"
 )
@@ -151,4 +152,13 @@ func studioKindBlurb(kind string) func(*core.Scope) string {
 		return locales.StudioKindContentBlurb
 	}
 	return locales.StudioKindGameBlurb
+}
+
+// aimHints labels the office's first-person crosshair and object view in the app's language.
+func aimHints(cx *core.Scope) studio.AimHints {
+	return studio.AimHints{
+		Back: locales.StudioAimBack(cx), StandUp: locales.StudioAimStandUp(cx), LiveBoard: locales.StudioAimLiveBoard(cx),
+		Sculpture: locales.StudioAimSculpture(cx), Artwork: locales.StudioAimArtwork(cx), Board: locales.StudioAimBoard(cx),
+		Seat: locales.StudioAimSeat(cx), Department: locales.StudioAimDepartment(cx), Company: locales.StudioAimCompany(cx), Closer: locales.StudioAimCloser(cx),
+	}
 }

@@ -24,7 +24,7 @@ type floorDesks struct{ occupied, capacity int }
 func wallOccupancy(staff []protocol.StudioEmployee, p protocol.StudioProfile) [protocol.StudioFloors]floorDesks {
 	var desks [protocol.StudioFloors]floorDesks
 	floors := max(1, min(p.Floors, protocol.StudioFloors))
-	capacity := func(level int, room string) int { return min(studio.DeskCapacity(level, room), 1+p.Hires) }
+	capacity := func(level int, room string) int { return studio.DeskCapacity(level, room, p.Hires) }
 	for level := range floors {
 		for _, r := range rooms {
 			desks[level].capacity += capacity(level, r.id)
@@ -205,7 +205,7 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 				for level, f := range s.desks[:s.floors] {
 					var depts []string
 					for _, r := range rooms {
-						if studio.DeskCapacity(level, r.id) > 0 {
+						if studio.DeskCapacity(level, r.id, protocol.MaxStudioHires) > 0 {
 							depts = append(depts, roomName(r.id, level))
 						}
 					}

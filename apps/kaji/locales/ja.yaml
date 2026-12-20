@@ -6878,3 +6878,23 @@ settingsStudioReadOnly:
   message: "このホストを管理できるデバイスだけが会社の設定を変更できます。"
 settingsStudioUnsupported:
   message: "このホストのデーモンは会社の設定に対応していません。更新すると変更できます。"
+studioAimBack:
+  message: "戻る"
+studioAimStandUp:
+  message: "立ち上がる"
+studioAimLiveBoard:
+  message: "ライブボード"
+studioAimSculpture:
+  message: "彫刻を見る"
+studioAimArtwork:
+  message: "立ち絵を見る"
+studioAimBoard:
+  message: "プロジェクトボード"
+studioAimSeat:
+  message: "座席"
+studioAimDepartment:
+  message: "部署を見る"
+studioAimCompany:
+  message: "会社の概要"
+studioAimCloser:
+  message: "近くで見る"

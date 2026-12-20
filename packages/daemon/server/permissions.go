@@ -501,6 +501,7 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgBotGroupChangedEvent:          reqWorkspaceRead,
 	protocol.MsgBotGroupMessageEvent:          reqWorkspaceRead,
 	protocol.MsgBotSuggestionChangedEvent:     reqWorkspaceRead,
+	protocol.MsgStudioProfileEvent:            reqWorkspaceRead,
 	protocol.MsgReviewUpdatedEvent:            reqWorkspaceRead,
 	protocol.MsgPromptsChangedEvent:           reqWorkspaceRead,
 	protocol.MsgHubHostsChanged:               reqDaemonRead,
