@@ -29,7 +29,7 @@ test:
 	go test ./apps/kaji/...
 
 test-app:
-	go tool nsgo test apps/kaji
+	go tool nsgo test -timeout 30m apps/kaji
 
 check:
 	go tool nsgo check apps/kaji
