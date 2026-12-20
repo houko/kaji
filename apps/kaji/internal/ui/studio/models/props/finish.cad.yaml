@@ -2,8 +2,12 @@
 version: 1
 name: finish
 materials:
+  walnut: {color: '#795365', roughness: 0.65}
   limestone: {color: '#dbdad3', roughness: 0.84}
   ash: {color: '#cda97e', roughness: 0.66}
 parts:
   - {name: paving, material: limestone, primitive: box, size: [1, 0.20, 1], move: [0, -0.10, 0]}
   - {name: parquet, material: ash, primitive: box, size: [1, 0.004, 1], move: [0, 0.002, 0]}
+  - {name: seams, material: walnut, primitive: box, size: [1, 0.0006, 0.002], move: [0, 0.004, 0], pattern: {kind: linear, count: 7, step: [0, 0, 0.125], center: true}}
+  - {name: jointA, material: walnut, primitive: box, size: [0.002, 0.0006, 0.123], move: [-0.206, 0.004, -0.4375], pattern: {kind: linear, count: 4, step: [0, 0, 0.25]}}
+  - {name: jointB, material: walnut, primitive: box, size: [0.002, 0.0006, 0.123], move: [0.164, 0.004, -0.3125], pattern: {kind: linear, count: 4, step: [0, 0, 0.25]}}

@@ -27,3 +27,6 @@ parts:
     move: [0, 0, 0.028]
     ops: [{op: bevel, edges: {select: all}, width: 0.015, segments: 2}]
     pattern: {kind: grid, count: [2, 2, 1], step: [w + 0.02, h + 0.02, 0], center: true}
+  - {name: markerTray, material: steel, primitive: box, size: [w * 0.52, 0.019, 0.094], move: [0, 0 - h / 2, 0.069], ops: [{op: bevel, edges: vertical, width: 0.017, segments: 3}]}
+  - {name: marker, material: ink, primitive: cylinder, radius: 0.01, height: 0.151, segments: 12, rot: [0, 0, 1.5707963], move: [0 - w * 0.1, 0.0195 - h / 2, 0.078]}
+  - {name: cornerBolts, material: steel, primitive: cylinder, radius: 0.013, height: 0.01, segments: 8, move: [0, 0, 0.058], rot: [1.5707963, 0, 0], pattern: {kind: grid, count: [2, 2, 1], step: [w + 0.02, h + 0.02, 0], center: true}}

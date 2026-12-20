@@ -75,3 +75,6 @@ parts:
     size: [inner, front - 0.4, 0.06]
     move: [0, (front + 0.4) / 2, 0.37]
     ops: [{op: bevel, edges: {select: all}, width: 0.006, segments: 2}]
+  - {name: buttons, material: moss, primitive: sphere, segments: 24, rings: 16, scale: [0.036, 0.036, 0.017], move: [0, 0.672, -0.124], pattern: {kind: linear, count: 2, step: [inner / 2, 0, 0], center: true}}
+  - {name: piping, material: vellum, primitive: cylinder, radius: 0.004, height: inner - 0.042, segments: 12, rot: [0, 0, 1.5707963], move: [0, 0.405, 0.4]}
+  - {name: feetTrim, material: vellum, primitive: torus, majorRadius: 0.025, minorRadius: 0.004, majorSegments: 24, minorSegments: 8, move: [0, 0.059, 0], pattern: {kind: grid, count: [2, 1, 2], step: [length - 0.2, 0, 0.66], center: true}}

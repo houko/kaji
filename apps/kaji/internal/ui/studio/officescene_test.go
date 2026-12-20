@@ -454,7 +454,7 @@ func TestSkinnedInstances(t *testing.T) {
 // Embedded model budgets, in bytes. The office rooms hold only their own geometry; the generated props they share are embedded once, as models/prop_*.glb.
 const (
 	modelsBudget      = 134_000_000 // every embedded models/*.glb
-	officeRoomsBudget = 5_000_000   // models/office_*.glb
+	officeRoomsBudget = 7_200_000   // models/office_*.glb
 )
 
 func TestModelBudgets(t *testing.T) {

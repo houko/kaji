@@ -64,3 +64,7 @@ parts:
     segments: 12
     axis: z
     move: [side * 0.57, 1.12, 0.019]
+  - {name: guides, material: brass, primitive: box, size: [0.009, 1.96, 0.004], move: [0, 1, 0.029], pattern: {kind: linear, count: 2, step: [0.765, 0, 0], center: true}}
+  - {name: sillTracks, material: ink, primitive: box, size: [0.831, 0.003, 0.005], move: [0, 0.012, 0.038], pattern: {kind: linear, count: 2, step: [0, 0, 0.014]}}
+  - {name: down, material: lamp, primitive: cylinder, radius: 0.016, height: 0.008, segments: 24, move: [side * 0.57, 1.064, 0.019], rot: [1.5707963, 0, 0]}
+  - {name: bezels, material: brass, primitive: torus, majorRadius: 0.022, minorRadius: 0.003, majorSegments: 24, minorSegments: 8, rot: [1.5707963, 0, 0], move: [side * 0.57, 1.064, 0.02], pattern: {kind: linear, count: 2, step: [0, 0.056, 0]}}

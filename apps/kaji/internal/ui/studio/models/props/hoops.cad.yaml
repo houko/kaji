@@ -7,3 +7,5 @@ materials:
 parts:
   - {name: diffuser, material: lamp, primitive: torus, majorRadius: 0.204, minorRadius: 0.023, majorSegments: 40, minorSegments: 8, rot: [1.5707963, 0, 0]}
   - {name: meridian, material: brass, primitive: torus, majorRadius: 0.246, minorRadius: 0.009, majorSegments: 40, minorSegments: 8, rot: [1.5707963, 0, 0]}
+  - {name: ticks, material: brass, primitive: box, size: [0.006, 0.029, 0.011], move: [0, 0.238, 0], pattern: {kind: radial, count: 24, axis: z, rotate: true}}
+  - {name: clamps, material: brass, primitive: sphere, segments: 16, rings: 8, scale: [0.032, 0.041, 0.031], move: [0, 0.232, 0], pattern: {kind: radial, count: 4, axis: z, rotate: true}}

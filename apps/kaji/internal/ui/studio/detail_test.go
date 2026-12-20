@@ -115,6 +115,9 @@ func TestOfficeDetail(t *testing.T) {
 				}
 				if strings.HasPrefix(d.Object, "prop_") && m.NormalTexture != nil {
 					normalMapped++
+					if scene.Objects[d.Object].FindByName("fittings") == nil {
+						t.Fatalf("%s is missing its sculpted fittings", d.Object)
+					}
 					if m.MetallicRoughnessTexture == nil || len(p.Mesh.Tangents) != len(p.Mesh.Positions) || m.Unlit {
 						t.Fatalf("%s lost its tangent frame or surface material", d.Object)
 					}

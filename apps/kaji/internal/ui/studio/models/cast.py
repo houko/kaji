@@ -913,6 +913,33 @@ for i in range(2):
     rows.append(row)
     uv.append(coords)
 sky.grid("harbor.jpg", rows, uv=uv)
+
+# Separate silhouettes from the painted horizon. Two belts of floating ports move past one another as the camera crosses the terrace.
+for i in range(11):
+    a = i * math.tau / 11 + .21
+    distance = 32 if i % 2 == 0 else 38
+    x, z = distance * math.sin(a), -distance * math.cos(a)
+    y = -.4 + 2.4 * math.sin(i * 2.1)
+    size = .74 + .28 * math.cos(i * 3.6)
+
+    def port_profile(color, u, v, profile, sides=12):
+        sky.rings(color, [(x + size*u, y + size*h, z + size*v, size*r, size*r) for h, r in profile], sides)
+
+    port_profile("7186ab", 0, 0, [(-2.8, .02), (-1.2, .72), (-.3, 1.81), (0, 1.92)])
+    port_profile("f7cd86", 0, 0, [(-.27, 1.91), (-.18, 1.97), (-.08, 1.97), (.02, 1.92), (.02, .001)])
+    port_profile("d7e7f9", 0, 0, [(-1.29, .71), (-1.18, .78)])
+    for j in range(7):
+        b = j * math.tau / 6 + a
+        u, v = (1.22*math.sin(b), 1.22*math.cos(b)) if j else (0, 0)
+        h = .68 + .88 * abs(math.sin(j + i)) if j else 2.64
+        r = .33 if j else .56
+        port_profile("fff1da", u, v, [(0, r), (h, r), (h+.11, r*1.13)], 8)
+        port_profile("779fc0", u, v, [(h+.11, r*1.13), (h+.2, r*1.18), (h+2.2*r, .01)], 8)
+        port_profile("b18b72", u, v, [(h-.24, r*1.04), (h-.16, r*1.04)], 8)
+        sky.gem(gleam, x+size*u, y+size*(h+2.2*r), z+size*v, .067, .21, .067)
+        if j:
+            sky.gem("9cafd0", x+size*u, y-size*.81, z+size*v, .24, size*(.87+.12*j), .24)
+
 save("horizon")
 
 ivory, marble, blue, azure, bronze = "fff5dc", "ccc9da", "60739a", "227285", "925e41"

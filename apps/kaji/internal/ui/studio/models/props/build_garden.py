@@ -25,7 +25,7 @@ def paint(name, rgb):
 
 def branch(start, tip, base, end):
     axis = tip - start
-    bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=base, radius2=end, depth=axis.length, location=(start + tip) * .5)
+    bpy.ops.mesh.primitive_cone_add(vertices=10, radius1=base, radius2=end, depth=axis.length, location=(start + tip) * .5)
     obj = bpy.context.object
     obj.rotation_euler = axis.to_track_quat("Z", "Y").to_euler()
     obj.data.materials.append(bark)
@@ -42,6 +42,9 @@ for name, colors in (
     fork = Vector((.07, -.04, .58))
     branch(Vector((0, 0, 0)), fork, .092, .054)
     branch(fork, Vector((0, 0, 1.46)), .054, .018)
+    for i in range(5):
+        a = i * math.tau / 5
+        branch(fork * .33, Vector((.239*math.cos(a), .239*math.sin(a), .026)), .063, .019)
     for i in range(9):
         angle = i * 2.4
         radial = Vector((math.cos(angle), math.sin(angle), 0))
@@ -49,13 +52,27 @@ for name, colors in (
         branch(fork.lerp(Vector((0, 0, 1.42)), i / 11), tip, .033, .011)
         for j in range(2):
             center = tip + radial * (.15 - .24 * j) + Vector((0, 0, .15 * j))
-            bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=1, location=center)
+            bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=1, location=center)
             crown = bpy.context.object
             crown.scale = (.39, .34, .22 + .05 * j)
             crown.rotation_euler = (.18, -.16, angle)
             for v in crown.data.vertices:
                 v.co *= rng.uniform(.82, 1.18)
             crown.data.materials.append(foliage[min(2, i // 4 + j)])
+        # Fork the outer twigs below the crown, where the sky can be seen between the leaves.
+        tangent = Vector((-radial.y, radial.x, 0))
+        for side in (-1, 1):
+            bud = tip + radial*.312 + tangent*(side*.213) - Vector((0, 0, .103))
+            branch(tip, bud, .013, .006)
+            blades = 5 if name == "cherry" else 3
+            for k in range(blades):
+                a = k * math.tau / blades
+                offset = tangent*math.cos(a) + Vector((0, 0, math.sin(a)))
+                bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=1, location=bud+.072*offset)
+                leaf = bpy.context.object
+                leaf.rotation_euler = offset.to_track_quat("Z", "Y").to_euler()
+                leaf.scale = (.056, .043, .074) if name == "cherry" else (.046, .024, .136)
+                leaf.data.materials.append(foliage[1 + k%2])
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.join()
     bpy.context.object.name = name

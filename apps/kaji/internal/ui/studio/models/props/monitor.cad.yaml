@@ -52,3 +52,6 @@ parts:
         primitive: box
         size: [w * 0.7, 0.022, 0.004]
         move: [0, 0.045, -t / 2 - 0.0015 + (1 - strip) * 0.006]
+      - {name: vent, material: steel, primitive: box, size: [0.008, 0.022, 0.003], move: [0, h * 0.866, 0 - t / 2], pattern: {kind: linear, count: 13, step: [w / 26, 0, 0], center: true}}
+      - {name: camera, material: steel, primitive: cylinder, radius: 0.005, height: 0.003, segments: 16, move: [0, h - 0.0055, t / 2], rot: [1.5707963, 0, 0]}
+      - {name: keys, material: steel, primitive: box, size: [0.01, 0.003, 0.005], move: [w / 2 - 0.076, 0.0005, 0], pattern: {kind: linear, count: 4, step: [0.016, 0, 0]}}

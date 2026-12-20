@@ -138,3 +138,7 @@ parts:
         parts:
           - {name: upright, material: graphite, primitive: box, size: [0.032,0.2535,0.054], move: [0,0.47975,-0.029]}
           - {name: armrest, material: graphite, primitive: box, size: [0.063,0.031,0.237], move: [0,0.622,0.01], ops: [{op: bevel, edges: vertical, width: 0.027, segments: 2}]}
+  - {name: legends, material: graphite, primitive: box, size: [0.007, 0.001, 0.004], move: [-0.113, 0.751, -0.11], pattern: {kind: grid, count: [12, 1, 4], step: [0.028, 0, -0.026]}}
+  - {name: powerBar, material: graphite, primitive: box, size: [0.558, 0.042, 0.025], move: [0, 0.653, 0.174], ops: [{op: bevel, edges: vertical, width: 0.009, segments: 3}]}
+  - {name: outlets, material: chalk, primitive: box, size: [0.048, 0.026, 0.006], move: [0, 0.653, 0.187], pattern: {kind: linear, count: 6, step: [0.087, 0, 0], center: true}}
+  - {name: ports, material: graphite, primitive: box, size: [0.03, 0.009, 0.004], move: [0, 0.653, 0.19], pattern: {kind: linear, count: 6, step: [0.087, 0, 0], center: true}}

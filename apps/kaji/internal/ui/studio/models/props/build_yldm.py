@@ -12,8 +12,10 @@ source = Path(__file__).with_name("yldm-horizontal-reverse.svg")
 bpy.ops.import_curve.svg(filepath=str(source))
 curves = list(bpy.context.scene.objects)
 for obj in curves:
-    obj.data.resolution_u = 12
+    obj.data.resolution_u = 24
     obj.data.extrude = 0.001
+    obj.data.bevel_depth = .00009
+    obj.data.bevel_resolution = 3
     obj.data.fill_mode = "BOTH"
     obj.select_set(True)
 
@@ -26,7 +28,7 @@ for mat in {obj.active_material for obj in curves}:
     output = tree.nodes.new("ShaderNodeOutputMaterial")
     tree.links.new(shader.outputs["BSDF"], output.inputs["Surface"])
     shader.inputs["Base Color"].default_value = color
-    shader.inputs["Roughness"].default_value = 0.55
+    shader.inputs["Roughness"].default_value = .36
 
 bpy.context.view_layer.objects.active = curves[0]
 bpy.ops.object.convert(target="MESH")

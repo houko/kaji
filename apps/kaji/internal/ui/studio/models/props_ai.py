@@ -297,7 +297,131 @@ def place(src, out, w, d, h, opts):
         o.data.materials.clear()
         for m in mats:
             o.data.materials.append(m)
+    parts.append(fittings(ob, src.name.removesuffix("_source"), w, h))
     return parts
+
+
+def fittings(body, piece, w, h):
+    """Seat each component on the final sculpt, after fitting the seat height, width and handedness."""
+    me = body.data
+    tree = BVHTree.FromPolygons([tuple(v.co) for v in me.vertices], [tuple(p.vertices) for p in me.polygons])
+    mesh = bmesh.new()
+    gold, dark, enamel = range(3)
+
+    def mount(x, z, material, width, height, depth, *, round_head=False, angle=0, behind=False):
+        # Cast inwards from the rim on round furniture and along the depth axis on flat faces.
+        normal = Vector((math.sin(angle), -math.cos(angle), 0))
+        if behind:
+            normal.negate()
+        hit = tree.ray_cast(Vector((x, 0, z)) + normal*2, -normal)[0]
+        if hit is None:
+            raise ValueError(f"{body.name} has no support at {x}, {z}, {angle}")
+        frame = Matrix.Translation(hit) @ Matrix.Rotation(angle, 4, "Z")
+        if round_head:
+            transform = frame @ Matrix.Diagonal((width/2, depth, height/2, 1))
+            verts = bmesh.ops.create_icosphere(mesh, subdivisions=2, radius=1, matrix=transform)["verts"]
+        else:
+            transform = frame @ Matrix.Diagonal((width, 2*depth, height, 1))
+            verts = bmesh.ops.create_cube(mesh, size=1, matrix=transform)["verts"]
+        for v in verts:
+            for face in v.link_faces:
+                face.material_index = material
+                face.smooth = round_head
+
+    if piece in ("chair", "sofa", "beanbag"):
+        # Recessed upholstery buttons with a narrow metal bezel.
+        spacing, level, count, size = {
+            "chair": (.206, .814, 3, .026),
+            "sofa": (.118, .748, 3, .041),
+            "beanbag": (.209, .792, 3, .028),
+        }[piece]
+        for i in range(count):
+            x = (i-1)*w*spacing
+            mount(x, h*level, gold, size, size, .008, round_head=True)
+            mount(x, h*level, dark, size*.69, size*.69, .011, round_head=True)
+    elif piece == "monitor":
+        for i in range(-7, 8):
+            mount(i*w*.039, h*.84, dark, .006, h*.064, .002, behind=True)
+        for i in range(3):
+            mount(w*(.326+i*.041), h*.256, gold, .009, .007, .003, behind=True)
+    elif piece == "plant":
+        for i in range(24):
+            a = math.tau*i/24
+            mount(0, .271, gold, .019, .029, .006, round_head=True, angle=a)
+            if i%3 == 0:
+                mount(0, .232, enamel, .021, .037, .006, round_head=True, angle=a)
+    elif piece == "round_table":
+        for i in range(48):
+            mount(0, h-.043, gold, .026, .026, .009, round_head=True, angle=math.tau*i/48)
+    elif piece == "board":
+        for row in range(2):
+            for col in range(6):
+                x = (col-2.5)*w*.151
+                mount(x, .269-.315*row, gold, .054, .054, .021, round_head=True)
+    elif piece == "shelf_books":
+        for i in range(3):
+            x = (i-1)*w*.317
+            mount(x, .61, gold, .116, .033, .007)
+            mount(x, .61, dark, .089, .018, .009)
+    elif piece == "lift_door":
+        for side in (-1, 1):
+            for j in range(3):
+                mount(side*.047, .996+j*.057, gold, .02, .034, .006, round_head=True)
+        for i in range(5):
+            mount((i-2)*.029, 2.13, enamel if i == 2 else dark, .014, .028, .005)
+    elif piece == "rack":
+        for z in (.176, .756, 1.355):
+            for i in range(9):
+                mount((i-4)*.027, z, dark, .012, .071, .004)
+            mount(-.083, z+.074, gold, .064, .011, .004)
+    elif piece == "cooler":
+        for i in range(6):
+            mount(0, .103+i*.031, dark, .181, .009, .004)
+        for side in (-1, 1):
+            mount(side*.032, .897, gold if side > 0 else enamel, .017, .017, .004, round_head=True)
+    elif piece == "arcade":
+        mount(0, .648, dark, .163, .128, .015)
+        for side in (-1, 1):
+            mount(side*.036, .659, gold, .047, .071, .019)
+            mount(side*.036, .662, dark, .009, .047, .022)
+        for i in range(9):
+            mount((i-4)*.034, .172, dark, .014, .078, .006)
+    elif piece == "vending":
+        # The original lower service bay has open triangles. Fit a continuous panel with a keypad and a recessed air return over it.
+        def panel(slot, x, y, z, width, depth, height):
+            frame = Matrix.Translation((x, y, z)) @ Matrix.Diagonal((width, depth, height, 1))
+            for v in bmesh.ops.create_cube(mesh, size=1, matrix=frame)["verts"]:
+                for face in v.link_faces:
+                    face.material_index = slot
+
+        panel(dark, .315, -.195, .478, .221, .049, .921)
+        panel(gold, .315, -.222, .734, .162, .013, .218)
+        for i in range(3):
+            for j in range(4):
+                panel(enamel if j == 0 else dark, .315+.045*(i-1), -.231, .734+.049*(j-1.5), .034, .012, .032)
+        for i in range(6):
+            panel(gold, .315, -.221, .102+i*.027, .148, .008, .008)
+    else:
+        raise ValueError(f"missing hardware for {piece}")
+
+    data = bpy.data.meshes.new("fittings")
+    for name, rgb, metal in (("brass", "e6b974", .68), ("inset", "253147", .21), ("jade", "43d8be", .14)):
+        key = "fittings_" + name
+        mat = bpy.data.materials.get(key)
+        if mat is None:
+            mat = bpy.data.materials.new(key)
+            mat.use_nodes = True
+            shader = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+            shader.inputs["Base Color"].default_value = (*[(c / 255) ** 2.2 for c in bytes.fromhex(rgb)], 1)
+            shader.inputs["Metallic"].default_value = metal
+            shader.inputs["Roughness"].default_value = .32
+        data.materials.append(mat)
+    mesh.to_mesh(data)
+    mesh.free()
+    data.update()
+    obj = bpy.data.objects.new("fittings", data)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
 
 
 def keep_faces(me, slot):
@@ -381,6 +505,8 @@ def tidy(path, rec):
     for m in doc.get("materials", []):
         if m.get("name") in ("screen", "lamp"):
             m.pop("doubleSided", None)
+            continue
+        if m.get("name", "").startswith("fittings_"):
             continue
         if rec.get("double"):
             m["doubleSided"] = True

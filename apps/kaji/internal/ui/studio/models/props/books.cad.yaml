@@ -94,3 +94,13 @@ parts:
     move: [0.470 - w / 2 + 0.08, 1 * h / 3 + (h / 3 - 0.08) / 2 + 0.022, 0 - depth / 2]
     ops: [{op: bevel, edges: vertical, width: 0.006, segments: 1}]
     pattern: {kind: linear, count: 'max(1, ceil((w - 0.2 - 0.445) / 0.51))', step: [0.51, 0, 0]}
+  - name: spineBands
+    move: [0.08 - w / 2, 0.059, -0.049]
+    pattern: {kind: linear, count: 2, step: [0, h / 3, 0]}
+    parts:
+      - name: sets
+        pattern: {kind: linear, count: 'max(1, ceil((w - 0.2 - 0.15) / 0.51))', step: [0.51, 0, 0]}
+        parts:
+          - {name: imprint, material: snow, primitive: box, size: [0.028, 0.018, 0.004], move: [0.031, 0.083, 0]}
+          - {name: spine, material: plum, primitive: box, size: [0.038, 0.008, 0.004], move: [0.119, 0.0, 0], pattern: {kind: linear, count: 2, step: [0, 0.095, 0]}}
+          - {name: marks, material: gold, primitive: box, size: [0.037, 0.008, 0.004], move: [0.21, 0.019, 0], pattern: {kind: linear, count: 3, step: [0, 0.019, 0]}}

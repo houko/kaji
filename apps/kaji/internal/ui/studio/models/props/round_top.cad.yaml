@@ -2,6 +2,7 @@
 version: 1
 name: round_top
 materials:
+  brass: {color: '#d39d5a', roughness: 0.35}
   oak: {color: '#e3bc8b', roughness: 0.58}
 parts:
   - name: top
@@ -9,5 +10,8 @@ parts:
     primitive: cylinder
     radius: 1
     height: 0.044
-    segments: 56
+    segments: 128
     ops: [{op: bevel, edges: horizontal, width: 0.009, segments: 2}]
+  - {name: band, material: brass, primitive: torus, majorRadius: 0.998, minorRadius: 0.006, majorSegments: 128, minorSegments: 10}
+  - {name: rim, material: brass, primitive: torus, majorRadius: 0.924, minorRadius: 0.004, majorSegments: 128, minorSegments: 10, move: [0, 0.021, 0]}
+  - {name: inlay, material: brass, primitive: box, size: [0.031, 0.002, 0.031], rot: [0, 0.785398, 0], move: [0, 0.022, 0.874], pattern: {kind: radial, count: 36, axis: y, rotate: true}}

@@ -953,6 +953,12 @@ def sign_plate(x, y, z, w=1.6, h=0.32, accent="gold"):
     # A glowing name plate and a status light on a face of width w centred at x; z is that face.
     box("sign_" + accent, x - w / 2 + 0.1, y - h / 2 + 0.07, z, x + w / 2 - 0.28, y + h / 2 - 0.07, z + 0.02)
     box("lamp", x + w / 2 - 0.22, y - 0.05, z, x + w / 2 - 0.12, y + 0.05, z + 0.03)
+    for s in (-1, 1):
+        part("champagne", x, y+s*(h/2-.033), z+.013, w-.106, .014, .026)
+        for t in (-1, 1):
+            part("nickel", x+s*(w/2-.052), y+t*.076, z+.017, .032, .019, .032, "cylinder", rx=math.pi/2)
+    for j in range(3):
+        part("ink", x-w/2+.175+j*.047, y, z+.023, .021, .124, .008, rz=-.28)
 
 
 def carpet(w, d, color):
@@ -1022,6 +1028,18 @@ def room_shell(room):
         box("steel", sx - 0.6, 0, 2.47, sx + 0.6, 0.42, 2.55)
         sign_plate(sx, 0.24, room["sign"][2], 1.2, 0.32, room["accent"])
     carpet(2 * hw - 0.2, 4.8, room["carpet"])
+    # A stepped border and an enamel threshold run flush with the carpet. The pattern stays inside the room even on the narrow glass bays.
+    mid = sum(door) / 2
+    for s in (-1, 1):
+        part(room["accent"], s * (hw - .156), .013, 0, .029, .002, 4.69)
+        part(room["accent"], 0, .013, s * 2.345, 2*hw - .31, .002, .029)
+        for t in (-1, 1):
+            for j in range(3):
+                part("champagne", s*(hw-.32), .014, t*(1.71-.07*j), .056-.01*j, .002, .056-.01*j, ry=math.pi/4)
+                part(room["accent"], s*(hw-.78-.07*j), .014, t*2.18, .048-.008*j, .002, .048-.008*j, ry=math.pi/4)
+        part("champagne", mid+s*.369, .016, 2.286, .48, .003, .024)
+    for i, (material, width) in enumerate((("brass", .224), (room["accent"], .17), ("champagne", .076))):
+        part(material, mid, .017 + i*.002, 2.286, width, .002, width, ry=math.pi/4)
     # A brass inlay borders the zone's carpet.
     for s in (-1, 1):
         # Inlaid corner keys follow the rug when a room moves to another storey.
@@ -1171,6 +1189,12 @@ def framed_print(name, x, y, z, height, *, reverse=False, mat="cloud"):
     part("brass", 0, 0, .056, width + .044, height + .044, .008, parent=frame)
     part(mat, 0, 0, .064, width + .024, height + .024, .008, parent=frame)
     _place(name, 0, 0, .071, scale=height, parent=frame)
+    for s in (-1, 1):
+        part("champagne", 0, s*(height/2+.032), .062, width+.076, .012, .028, parent=frame)
+        part("champagne", s*(width/2+.032), 0, .062, .012, height+.076, .028, parent=frame)
+        for t in (-1, 1):
+            part("brass", s*(width/2+.027), t*(height/2+.027), .076, .039, .039, .009, rz=math.pi/4, parent=frame)
+            part("ink", s*(width/2+.027), t*(height/2+.027), .082, .021, .021, .005, rz=math.pi/4, parent=frame)
 
 
 def yldm_sign(x, y, z, width):
@@ -1190,6 +1214,10 @@ def lift_door(x, z):
 def clock(x, y, z):
     part("ink", x, y, z + 0.015, 0.46, 0.03, 0.46, "cylinder", rx=math.pi / 2)
     part("snow", x, y, z + 0.035, 0.4, 0.01, 0.4, "cylinder", rx=math.pi / 2)
+    for i in range(12):
+        a = i * math.tau / 12
+        part("brass" if i % 3 == 0 else "ink", x+.171*math.sin(a), y+.171*math.cos(a), z+.043, .012, .036 if i%3 == 0 else .019, .005, rz=-a)
+    oval("gold", x, y, z+.054, .038, .038, .018)
     for theta, length in ((0.6, 0.16), (-1.9, 0.11)):
         part("ink", x + length / 2 * math.sin(theta), y + length / 2 * math.cos(theta), z + 0.045, 0.025, length, 0.01, rz=-theta)
 
@@ -1303,7 +1331,13 @@ def rocket(x, z):
     oval("pine", x, 1.25, z, 0.2, 0.34, 0.2)
     for s in (-1, 1):
         oval("pine", x + s * 0.15, 0.55, z, 0.18, 0.5, 0.16, rz=s * 0.4)
+    oval("brass", x, .95, z+.133, .159, .159, .041)
     oval("ice", x, 0.95, z + 0.135, 0.12, 0.12, 0.06)
+    for y, d in ((.58, .289), (.626, .301), (1.114, .237)):
+        part("brass", x, y, z, d, .015, d, "cylinder")
+    for i in range(12):
+        a = i * math.tau / 12
+        part("champagne", x+.233*math.sin(a), .293, z+.233*math.cos(a), .016, .007, .067, ry=a)
 
 
 def megaphone(x, z):
@@ -1329,6 +1363,12 @@ def vault(x, y, z):
     for k in range(4):
         part("brass", x, y, z + 0.17, 0.06, 0.62, 0.03, rz=k * math.pi / 4)
     oval("gold", x, y, z + 0.18, 0.2, 0.2, 0.08)
+    for i in range(16):
+        a = i * math.tau / 16
+        part("nickel", x+.504*math.sin(a), y+.504*math.cos(a), z+.127, .042, .018, .042, "cylinder", rx=math.pi/2)
+        part("brass", x+.31*math.sin(a), y+.31*math.cos(a), z+.181, .128, .025, .046, rz=-a)
+    for s in (-1, 1):
+        part("graphite", x-.514, y+s*.24, z+.114, .11, .183, .111, "cylinder")
 
 
 def shield(x, y, z):
@@ -1445,6 +1485,12 @@ def _meeting_room(room):
         board(-1.2, 1.5, _WALL, 2.6, 1.1, "whiteboard")
         part("ink", 1.55, 1.55, _WALL + 0.02, 1.5, 0.9, 0.04)
         part("screen", 1.55, 1.55, _WALL + 0.043, 1.4, 0.8, 0.006)
+        part("graphite", 1.55, 2.047, _WALL+.062, .265, .107, .118)
+        for color, offset, width in (("nickel", .12, .086), ("ink", .132, .061), ("ice", .138, .033)):
+            part(color, 1.55, 2.047, _WALL+offset, width, .013, width, "cylinder", rx=math.pi/2)
+        for side in (-1, 1):
+            for j in range(9):
+                part("nickel", 1.55+side*(.11+j*.05), 1.126, _WALL+.047, .023, .025, .015)
 
 
 def _lounge_room(room):
@@ -1454,6 +1500,11 @@ def _lounge_room(room):
     for s in (-1, 1):
         part("bark", s * 0.38, 0.19, -0.6, 0.05, 0.38, 0.5)
     part("snow", 0.15, 0.475, -0.55, 0.08, 0.1, 0.08, "cylinder")
+    for i, color in enumerate(("pine", "brass")):
+        book = group(-.207, .443 + .036*i, -.608, ry=.13-i*.37)
+        part(color, 0, 0, 0, .205, .035, .275, parent=book)
+        part("snow", .008, 0, .003, .196, .024, .274, parent=book)
+        part("champagne", -.061, .018, 0, .008, .003, .273, parent=book)
     # Coffee bar along the back wall under a low arched window.
     box("bark", -1.2, 0, -2.42, 1.2, 0.95, -1.92)
     box("brass", -1.22, 0.95, -2.44, 1.22, 0.99, -1.9)
@@ -2334,6 +2385,16 @@ def _office_ceiling():
             for side in (-1, 1):
                 part("nickel", x, h - .048, z + side * .098, 2.36, .028, .022)
                 part("graphite", x + side * 1.156, h - .055, z, .033, .032, .215)
+                part("champagne", x + side * 1.103, h - .061, z, .024, .009, .193)
+            for k in range(-4, 5):
+                part("steel", x + k * .241, h - .063, z, .012, .011, .169)
+    # Recessed air returns sit in the centre of alternate coffers.
+    for z in (-13.5, -7.5, -1.5, 4.5, 10.5):
+        for x in range(-22, 23, 8):
+            part("nickel", x, h-.018, z, 1.38, .036, .58)
+            part("graphite", x, h-.037, z, 1.31, .012, .51)
+            for k in range(-3, 4):
+                part("tile", x, h-.047, z+k*.068, 1.288, .019, .039, rx=.37)
 
 
 def build_office():
@@ -2467,6 +2528,15 @@ for i in range(6):
             0.031,
             0.018,
         )
+    x, y = i % 3 * .95 - .94, 1.6 + i // 3 * .71
+    for j in range(4):
+        part("gold" if j <= i % 4 else "ink", x-.16+.103*j, y-.18, .158, .084, .024, .012)
+    oval("jade" if i < 3 else "rose", x+.224, y-.18, .157, .063, .063, .027)
+for s in (-1, 1):
+    part("brass", s*1.64, .53, 0, .151, .82, .15, "cylinder")
+    for y in (.18, .877):
+        part("gold", s*1.64, y, 0, .204, .036, .204, "cylinder")
+part("brass", 0, .42, 0, 3.28, .047, .063)
 export("product")
 for sign in [-1, 1]:
     part("steel", sign * 1.94, 1.6, 0, 0.9, 3.2, 0.84)
@@ -2490,6 +2560,15 @@ for k in range(8):
         0.065,
         0.022,
     )
+    y = 2.48 - k*.164
+    part("slate", -1.277, y, .11, .102, .046, .023)
+    oval("gold" if k == 3 else "jade", 1.22, y, .116, .066, .066, .024)
+for s in (-1, 1):
+    for i in range(2):
+        part("brass", s*1.94+(.413 if i else -.413), 1.6, .425, .024, 3.11, .039)
+    for j in range(3):
+        part("steel", s*(1.59+j*.277), .29, 0, .057, .58, .49)
+    part("brass", s*1.94, 3.21, 0, .975, .056, .88)
 export("engineering")
 part("steel", 0, 0.192, 0, 3.4, 0.384, 3.4, "cylinder")
 part("jade", 0, 0.413, 0, 3.1, 0.07, 3.1, "cylinder")
@@ -2506,6 +2585,19 @@ for i in range(10):
     a = math.tau * i / 10
     oval("gold", .375 * math.sin(a), 2.58 + .375 * math.cos(a), .81, .046, .046, .051)
 oval("snow", -.126, 2.72, .88, .076, .17, .034, rz=-.61)
+for i in range(36):
+    a = i*math.tau/36
+    u, v = math.sin(a), math.cos(a)
+    part("gold" if i % 3 == 0 else "pine", 1.405*u, .454, 1.405*v, .046, .013, .204 if i%3 == 0 else .086, ry=a)
+    part("brass", 1.7*u, .192, 1.7*v, .161, .154, .019, ry=a)
+for s in (-1, 1):
+    oval("gold", .764*s, 1.166, .287, .233, .233, .048)
+    oval("ink", .764*s, 1.166, .312, .166, .166, .028)
+    for j in range(4):
+        part("steel", s*(.422+.019*j), 1.696+j*.083, .632, .17, .032, .05, ry=s*.595)
+part("pine", 0, 1.426, .74, .284, .18, .037)
+for j in range(3):
+    part("ice", (j-1)*.071, 1.426, .763, .039, .087, .018)
 export("launch")
 
 # Design studio: a swatch wall between two drafting easels.
@@ -2536,6 +2628,18 @@ for sign in [-1, 1]:
     for j, color in enumerate(("blue", "pine", "jade")):
         part(color, sign * (j - 1) * .245, -.10 - j * .08, .034 + .005 * j, .366, .366, .004, rz=math.pi / 4, parent=art)
     part("gold", 0, -.375, .05, .95, .016, .006, parent=art)
+    part("bark", x, .947, .49, 1.23, .059, .276)
+    part("gold", x, 2.185, .406, .227, .125, .105)
+    for j, pigment in enumerate(("rose", "jade", "blue", "gold")):
+        u = x-.435+j*.133
+        part("steel", u, 1.029, .557, .104, .115, .104, "cylinder")
+        part(pigment, u, 1.092, .557, .11, .029, .11, "cylinder")
+for i in range(15):
+    x, y = -1.32 + i%5*.66, 1.42 + i//5*.52
+    part("vellum", x, y-.144, .118, .5, .096, .012)
+    for j in range(3):
+        part("ink", x-.178+j*.069, y-.144, .128, .042, .025, .011)
+    oval("brass", x+.179, y-.144, .128, .048, .048, .014)
 export("design")
 
 # Meeting room: a round table before a whiteboard of sticky notes.
@@ -2573,6 +2677,20 @@ for i in range(12):
     oval("brass", x, y + .14, .04, .066, .066, .042)
     for j in range(2):
         part("ink", x - .022 * j, y - .075 * j, .036, .23 - .045 * j, .018, .012)
+for k in range(5):
+    a = math.pi * (.1+.2*k)
+    place = group(.713*math.cos(a), .822, 1.6-.713*math.sin(a), ry=a-math.pi/2)
+    part("indigo", 0, .011, 0, .317, .021, .232, parent=place)
+    part("snow", 0, .025, 0, .296, .009, .214, parent=place)
+    for j in range(4):
+        height = .047+.021*((j+k)%4)
+        part("sea" if k%2 else "rose", -.095+j*.048, .032, -.056+height/2, .028, .005, height, parent=place)
+    part("gold", .108, .037, 0, .015, .017, .166, parent=place)
+for c, d, y in (("ink", .39, .842), ("brass", .32, .87), ("teal", .24, .882)):
+    part(c, 0, y, 1.6, d, .032, d, "cylinder")
+for i in range(12):
+    a = i*math.tau/12
+    part("brass", .316*math.sin(a), 2.466, 1.6+.316*math.cos(a), .021, .131, .032, ry=a)
 export("meeting")
 
 # Lounge: sofa, coffee bar and plants under an arched window.
@@ -2613,6 +2731,16 @@ for leg in [-1, 1]:
 part("snow", 0.2, 0.44, 2.15, 0.14, 0.12, 0.14, "cylinder")
 plant(-2.6, 0.5, 1.2)
 plant(-3.4, 1.4, 0.9)
+for i in range(3):
+    oval("gold", (i-1)*.8, .92, .952, .068, .068, .031)
+    part("bark", 2.4+i*.22, 1.277, .86, .093, .006, .093, "cylinder")
+for i in range(2):
+    part("gold", 2.65, .495+.46*i, .951, .306, .032, .055)
+    part("wine", -.22, .402+i*.037, 2.14, .292, .034, .311, ry=.19*i)
+    part("snow", -.214, .402+i*.037, 2.146, .288, .021, .31, ry=.19*i)
+part("bark", .2, .502, 2.15, .111, .009, .111, "cylinder")
+for x in (2.389, 2.498, 2.607):
+    oval("gold", x, 1.573, .636, .059, .059, .036)
 export("lounge")
 
 # Reception: a curved front desk below the company crest.
@@ -2632,7 +2760,31 @@ part("tint", -0.5, 1.22, 0.78, 0.44, 0.3, 0.02, rx=-0.2)
 oval("rose", 0.6, 1.16, 0.8, 0.22, 0.2, 0.22)
 plant(-2.9, 0.6, 1.1)
 plant(2.9, 0.6, 1.1)
+for k in range(9):
+    a = math.pi * (k/8-.5)*.7
+    panel = group(1.7*math.sin(a), 0, 1.4-1.7*math.cos(a)*.45, ry=-a)
+    for j in range(5):
+        part("brass" if j == 2 else "bronze", (j-2)*.072, .502, .154, .031, .717, .018, parent=panel)
+    for y in (.088, .925):
+        part("gold", 0, y, .151, .616, .023, .017, parent=panel)
+for s in (-1, 1):
+    for k in range(6):
+        part("gold", s*1.75, 1.36+k*.333, .018, .124, .124, .031, rz=math.pi/4)
+for y, d in ((1.056, .319), (1.095, .259), (1.276, .096)):
+    part("brass", .6, y, .8, d, .042, d, "cylinder")
 export("lobby")
+
+def keyboard(x, z, accent):
+    part("ink", x, .766, z, .507, .031, .174)
+    for row in range(4):
+        for col in range(12):
+            if row == 3 and 3 <= col <= 8:
+                continue
+            part(accent if col == 11 else "slate", x+(col-5.5)*.041, .789, z+(row-1.5)*.039, .035, .016, .032)
+    part("steel", x, .789, z+.059, .239, .016, .032)
+    oval("steel", x+.341, .777, z, .083, .057, .124)
+    oval(accent, x+.341, .806, z-.016, .012, .011, .031)
+
 
 # Data: a dashboard wall of bar and line charts above two analyst desks.
 part("ink", 0, 2.1, -0.1, 4.6, 2.5, 0.12)
@@ -2656,6 +2808,16 @@ for sign in [-1, 1]:
     for j in range(11):
         h = .065 + .19 * (.5 + .5 * math.sin(j * .83 + sign))
         part("gold" if j == 8 else "ice", x + (j - 5) * .05, .91 + h / 2, 1.04, .03, h, .006)
+    keyboard(x, 1.383, "jade")
+    part("steel", x, .041, 1.2, 1.02, .082, .514)
+for i in range(6):
+    y = 1.233 + i*.287
+    part("steel", 0, y, -.018, 4.043, .009, .012)
+    for s in (-1, 1):
+        part("ice", s*2.032, y, -.011, .068, .023, .012)
+for i, c in enumerate(("sea", "jade", "gold")):
+    part(c, -1.761 + i*.627, 2.99, .011, .129, .119, .023)
+    part("snow", -1.528 + i*.627, 2.99, .011, .24, .039, .023)
 export("data")
 
 # Marketing: campaign posters, a display stand and a brass megaphone.
@@ -2675,6 +2837,19 @@ part("rose", 0.25, 1.02, 1.25, 0.24, 0.28, 0.24, "cylinder")
 part("brass", 2.4, 0.6, 1.1, 0.08, 1.2, 0.08)
 part("brass", 2.4, 1.3, 1.25, 0.36, 0.2, 0.36, "cylinder", rx=1.2)
 part("gold", 2.4, 1.38, 1.5, 0.6, 0.06, 0.6, "cylinder", rx=1.2)
+for i in range(20):
+    a = i*math.tau/20
+    part("brass", .60*math.sin(a), .42, 1.3+.60*math.cos(a), .032, .703, .026, ry=a)
+for i in range(4):
+    x = -2.1+i*1.4
+    part("brass", x, 3.123, -.077, .393, .094, .094)
+    for s in (-1, 1):
+        part("brass", x+s*.443, 3.029, -.056, .043, .262, .043, rz=s*.61)
+part("wine", -.2, 1.15, 1.3, .31, .077, .309)
+for y, d in ((1.074, .229), (1.178, .188)):
+    part("gold", .25, y, 1.25, d, .039, d, "cylinder")
+part("ink", 2.4, 1.396, 1.541, .512, .037, .512, "cylinder", rx=1.2)
+oval("gold", 2.4, 1.413, 1.575, .193, .193, .095)
 export("marketing")
 
 # Support: headset stations facing a ticket board.
@@ -2701,6 +2876,14 @@ for k in range(3):
     for j in range(11):
         a = j * math.pi / 10
         part("ink", x + .45 + .12 * math.cos(a), .86 + .12 * math.sin(a), 1.3, .029, .043, .044, rz=a)
+    keyboard(x-.124, 1.368, ("red", "gold", "jade")[k])
+    part("steel", x, .037, 1.2, .884, .074, .491)
+    for s in (-1, 1):
+        oval("brass", x+.45+s*.12, .84, 1.337, .052, .078, .027)
+    part("ink", x+.367, .825, 1.376, .156, .016, .017, rz=-.21)
+    oval("gold", x+.289, .84, 1.376, .042, .027, .029)
+    for j in range(5):
+        part("ink", -1.8+k*1.4+j*.20, 3, .008, .13, .034, .021)
 export("support")
 
 # Operations: server racks with status lights around a monitoring screen.
@@ -2721,6 +2904,21 @@ part("steel", 0, .82, 1.3, .71, .13, .31)
 for i in range(9):
     part("ink", (i - 4) * .07, .891, 1.3, .016, .012, .19)
     part("gold" if i % 3 == 0 else "ice", (i - 4) * .07, .904, 1.3 + .055 * math.sin(i), .042, .021, .036)
+for s in (-1, 1):
+    for j in range(2):
+        x = s*(1.7+.75*j)
+        for k in range(8):
+            y = .3 + k*.24
+            for u in range(7):
+                part("ink", x-.217+u*.048, y, .576, .021, .088, .016, rz=-.31)
+            part("ice", x+.127, y, .578, .029, .055, .021)
+        part("brass", x, 2.202, .20, .681, .031, .713)
+    for k in range(4):
+        part("ink", s*.683, .766, 1.231+.061*k, .282, .026, .041)
+        part("jade", s*.741, .781, 1.231+.061*k, .102, .009, .027)
+for i in range(15):
+    dy = .3*(math.sin((i+1)*.8)-math.sin(i*.8))
+    part("ice", -.84+.12*i, 2+.3*math.sin(i*.8)+dy/2, .035, math.hypot(.12, dy), .014, .01, rz=math.atan2(dy, .12))
 export("ops")
 
 # Security: a round vault door flanked by locked cabinets and a shield crest.
@@ -2743,11 +2941,26 @@ for sign in [-1, 1]:
 for i in range(24):
     a = math.tau * i / 24
     part("brass", .974 * math.sin(a), 1.7 + .974 * math.cos(a), .166, .069, .032, .069, "cylinder", rx=math.pi / 2)
+for i in range(36):
+    a = i*math.tau/36
+    part("ink", .81*math.sin(a), 1.7+.81*math.cos(a), .211, .021, .131 if i%3 == 0 else .061, .018, rz=-a)
+    part("brass", .724*math.sin(a), 1.7+.724*math.cos(a), .253, .132, .058, .066, rz=-a)
+for s in (-1, 1):
+    part("brass", -.973, 1.7+s*.518, .164, .164, .338, .164, "cylinder")
+    x = 2.5*s
+    for k in range(3):
+        y = .4+.6*k
+        part("ink", x-.072, y, .636, .309, .084, .027)
+        part("brass", x-.072, y, .658, .25, .034, .025)
+        for j in range(4):
+            part("steel", x-.164+j*.076, y+.151, .624, .049, .019, .016)
 export("security")
-# Feather the footprint against both stone and carpet with overlapping translucent ellipses.
-_material("penumbra", "282542", opacity=.065)
-for i in range(6):
-    part("penumbra", 0, .003 + i * .001, 0, 1.02 - .10 * i, .0008, .66 - .068 * i, "cylinder")
+# Accumulate opacity gradually towards the feet. Hold the same footprint and keep every layer inside the original vertical clearance.
+for i in range(32):
+    t = i / 31
+    shade = f"penumbra{i}"
+    _material(shade, "282542", opacity=.003 + .018 * math.sin(math.pi * t)**2)
+    part(shade, 0, .003 + .005 * t, 0, 1.02 - .81 * t, .0001, .66 - .528 * t, "cylinder")
 export("shadow")
 
 
@@ -3177,6 +3390,12 @@ def book(color, x):
         part("gold", x, y, 0.178, 0.92, 0.042, 0.036)
     part("gold", x, 0, 0.183, 0.35, 0.35, 0.046, rz=math.pi / 4)
     part("ice", x, 0, 0.224, 0.22, 0.22, 0.056, rz=math.pi / 4)
+    for y in (-.354, -.264, .264, .354):
+        part("bronze", x-.46, y, 0, .112, .034, .374)
+        part("brass", x+.43, y, 0, .015, .021, .21)
+    for side in (-1, 1):
+        part("gold", x, side*.347, .18, .389, .014, .013)
+        part("brass", x+side*.277, 0, .19, .088, .088, .018, rz=math.pi/4)
 
 
 book("teal", 0)
@@ -3192,6 +3411,11 @@ for sign in [-1, 1]:
     part("gold", sign * 0.4, -0.21, 0.105, 0.93, 0.064, 0.033, rz=-sign * 0.53)
 oval("red", 0, 0, 0.17, 0.42, 0.42, 0.16)
 part("gold", 0, 0, 0.26, 0.18, 0.18, 0.05, rz=0.785)
+for s in (-1, 1):
+    part("wine", s*.091, -.21, .128, .117, .331, .039, rz=s*.27)
+    for j in range(5):
+        part("red", s*.72, -.33+.164*j, .102, .064, .092, .014, rz=-.39)
+oval("wine", 0, 0, .293, .112, .112, .029)
 export("pane-chat", inventory=True)
 
 # A glass computer terminal on brass feet.
@@ -3201,12 +3425,21 @@ for sign in [-1, 1]:
     part("jade", -0.31, sign * 0.12, 0.18, 0.36, 0.085, 0.05, rz=-sign * 0.72)
     part("steel", sign * 0.42, -0.57, 0, 0.26, 0.17, 0.15)
 part("ice", 0.20, -0.19, 0.18, 0.52, 0.09, 0.05)
+part("steel", 0, .363, .17, 1.352, .148, .021)
+for j, color in enumerate(("rose", "gold", "jade")):
+    oval(color, -.567+.12*j, .36, .187, .071, .071, .028)
+for j in range(5):
+    part("brass", .236+.079*j, .362, .187, .033, .075, .021, rz=-.31)
 export("pane-terminal", inventory=True)
 
 # A forked branch token, the world globe and a sealed script.
 for x, y, c in [(-0.38, -0.5, "gold"), (-0.38, 0.5, "jade"), (0.38, 0.5, "rose")]:
     oval("gold", x, y, 0, 0.5, 0.5, 0.42)
     oval(c, x, y, 0.1, 0.34, 0.34, 0.31)
+    oval("snow", x-.049, y+.057, .238, .076, .054, .031)
+    for i in range(8):
+        a = math.tau*i/8
+        oval("brass", x+.197*math.cos(a), y+.197*math.sin(a), .131, .043, .043, .029)
 part("gold", -0.38, 0, 0, 0.081, 1, 0.16)
 part("gold", 0, 0, 0, 0.095, 1.2, 0.14, rz=-0.65)
 export("pane-git", inventory=True)
@@ -3228,6 +3461,12 @@ for i in range(32):
     part("ice", 0, 0.59 * math.cos(a), 0.59 * math.sin(a), 0.04, 0.06, 0.13, rx=a)
 part("gold", 0, -0.71, 0, 0.13, 0.18, 0.12)
 part("steel", 0, -0.82, 0, 0.72, 0.08, 0.26)
+for sign in (-1, 1):
+    for i in range(48):
+        a = i*math.tau/48
+        part("jade", .512*math.cos(a), sign*.29, .512*math.sin(a), .024, .023, .073, ry=-a)
+    oval("gold", .681*sign, 0, 0, .129, .129, .139)
+part("gold", 0, -.871, 0, .818, .035, .316)
 export("pane-browser", inventory=True)
 
 part("stone", 0, 0, 0, 0.93, 1.05, 0.23)
@@ -3236,6 +3475,13 @@ for sign in [-1, 1]:
     part("red", sign * 0.24, 0, 0.14, 0.095, 0.95, 0.07)
 for i in range(3):
     part("teal", 0, i * 0.16 - 0.16, 0.14, 0.26, 0.06, 0.04)
+for s in (-1, 1):
+    for t in (-1, 1):
+        part("bronze", .592*s, .50*t, 0, .135, .067, .135, "cylinder", rz=math.pi/2)
+        oval("jade", .643*s, .50*t, 0, .086, .095, .095)
+    part("brass", .327*s, 0, .123, .021, .861, .027)
+oval("red", .232, -.241, .189, .25, .25, .073)
+part("gold", .232, -.241, .236, .118, .118, .026, rz=math.pi/4)
 export("pane-scripts", inventory=True)
 
 oval("snow", 0, 0, 0, 1.52, 1.18, 0.25)
@@ -3244,6 +3490,12 @@ for i, c in enumerate(["red", "gold", "jade", "blue", "purple"]):
     oval(c, 0.52 * math.cos(a), 0.42 * math.sin(a), 0.16, 0.26, 0.23, 0.14)
 part("teal", 0.15, -0.18, 0.24, 1.42, 0.088, 0.1, rz=0.7)
 oval("plum", 0.71, 0.31, 0.24, 0.37, 0.17, 0.17, rz=0.7)
+for j in range(3):
+    part("gold", .484+j*.037, .103+j*.031, .244, .036, .15, .151, rz=.7)
+for i in range(5):
+    a = i*math.pi/4
+    oval("snow", .52*math.cos(a)-.046, .42*math.sin(a)+.031, .224, .062, .041, .017)
+oval("ink", -.411, -.22, .122, .183, .142, .038)
 export("pane-design", inventory=True)
 
 # The field kit uses a brass lockbox for secrets, a reagent flask for environment variables and an astrolabe for the signal house.
@@ -3257,6 +3509,11 @@ for y in [-0.43, 0.20, 0.46]:
 part("gold", 0, 0.1, 0.48, 0.35, 0.35, 0.09, rz=math.pi / 4)
 oval("ink", 0, 0.15, 0.54, 0.11, 0.11, 0.05)
 part("ink", 0, 0.065, 0.54, 0.05, 0.12, 0.04)
+for s in (-1, 1):
+    for y in (-.319, .068, .339):
+        oval("bronze", .52*s, y, .447, .068, .068, .043)
+    part("brass", s*.208, .561, 0, .076, .219, .132, bevel=.028)
+part("bark", 0, .636, 0, .484, .091, .132, bevel=.036)
 export("lockbox", inventory=True)
 
 oval("ice", 0, -0.05, 0, 1.09, 1.1, 1.09)
@@ -3272,6 +3529,13 @@ for x, y, z, r in [
     (0.17, -0.19, 0.53, 0.17),
 ]:
     oval("snow", x, y, z, r, r, 0.05)
+for i in range(5):
+    y = -.342+i*.091
+    oval("gold", -.234, y, math.sqrt(.56**2-.234**2-(y+.128)**2), .123 if i%2 == 0 else .067, .024, .04)
+for y in (.316, .396):
+    part("brass", 0, y, 0, .528, .039, .528, "cylinder")
+part("red", .244, .228, .307, .184, .259, .044, rz=.22)
+part("gold", .244, .228, .334, .093, .093, .017, rz=math.pi/4)
 export("flask", inventory=True)
 
 oval("gold", 0, 0, 0, 1.52, 1.52, 0.33)
@@ -3302,6 +3566,13 @@ for i in range(4):
     )
 oval("gold", 0, 0, 0.32, 0.36, 0.36, 0.17)
 oval("jade", 0, 0, 0.4, 0.21, 0.21, 0.12)
+for i in range(48):
+    a = i*math.tau/48
+    part("brass", .469*math.sin(a), .469*math.cos(a), .195, .066, .017, .032, rz=-a)
+for i in range(4):
+    a = i*math.pi/2+.39
+    part("gold", -.39*math.sin(a), .39*math.cos(a), .258, .074, .074, .05, rz=.39)
+    oval("snow", -.278*math.sin(a), .278*math.cos(a), .275, .044, .044, .039)
 export("astrolabe", inventory=True)
 
 # Gallery panels embed the party renders produced above.

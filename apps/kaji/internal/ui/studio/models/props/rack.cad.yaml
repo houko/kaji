@@ -64,3 +64,10 @@ parts:
     size: [0.014, 0.3, 0.012]
     move: [0.19, 1.0, 0.306]
     ops: [{op: bevel, edges: {select: all}, width: 0.004, segments: 1}]
+  - name: vents
+    move: [-0.107, 0.4, 0.319]
+    pattern: {kind: linear, count: units, step: [0, pitch, 0]}
+    parts:
+      - {name: slot, material: boot, primitive: box, size: [0.013, 0.082, 0.004], rot: [0, 0, -0.18], pattern: {kind: linear, count: 9, step: [0.025, 0, 0]}}
+  - {name: fans, material: steel, primitive: torus, majorRadius: 0.083, minorRadius: 0.007, majorSegments: 32, minorSegments: 8, move: [0, 1.893, 0], pattern: {kind: linear, count: 2, step: [0, 0, 0.19], center: true}}
+  - {name: fanGuard, material: steel, primitive: box, size: [0.171, 0.005, 0.006], move: [0, 1.894, 0], pattern: {kind: linear, count: 17, step: [0, 0, 0.021], center: true}}
