@@ -3,16 +3,18 @@ version: 1
 name: board
 params: {w: 2.6, h: 1.1}
 materials:
-  steel: {color: '#506384', roughness: 0.72}
-  ink: {color: '#192140', roughness: 0.72}
+  nickel: {color: '#a5acb2', roughness: 0.32, metallic: 0.5}
+  graphite: {color: '#273644', roughness: 0.38, metallic: 0.42}
+  champagne: {color: '#e7bf88', roughness: 0.29, metallic: 0.64}
+  porcelain: {color: '#faf6eb', roughness: 0.24, metallic: 0.03}
 parts:
   - name: backing
-    material: steel
+    material: nickel
     primitive: box
     size: [w + 0.02, h + 0.02, 0.03]
     move: [0, 0, 0.015]
   - name: frame
-    material: steel
+    material: nickel
     primitive: extrude2d
     profile: {rect: [w + 0.08, h + 0.08], radius: 0.03, segments: 24}
     holes: [{rect: [w, h], radius: 0.006, segments: 8}]
@@ -21,12 +23,17 @@ parts:
     move: [0, 0, 0.024]
     ops: [{op: bevel, edges: top_rim, width: 0.012, segments: 2}]
   - name: corners
-    material: ink
+    material: graphite
     primitive: box
     size: [0.07, 0.07, 0.056]
     move: [0, 0, 0.028]
-    ops: [{op: bevel, edges: {select: all}, width: 0.015, segments: 2}]
+    ops: [{op: bevel, edges: {select: all}, width: 0.015, segments: 4}]
     pattern: {kind: grid, count: [2, 2, 1], step: [w + 0.02, h + 0.02, 0], center: true}
-  - {name: markerTray, material: steel, primitive: box, size: [w * 0.52, 0.019, 0.094], move: [0, 0 - h / 2, 0.069], ops: [{op: bevel, edges: vertical, width: 0.017, segments: 3}]}
-  - {name: marker, material: ink, primitive: cylinder, radius: 0.01, height: 0.151, segments: 12, rot: [0, 0, 1.5707963], move: [0 - w * 0.1, 0.0195 - h / 2, 0.078]}
-  - {name: cornerBolts, material: steel, primitive: cylinder, radius: 0.013, height: 0.01, segments: 8, move: [0, 0, 0.058], rot: [1.5707963, 0, 0], pattern: {kind: grid, count: [2, 2, 1], step: [w + 0.02, h + 0.02, 0], center: true}}
+  - {name: markerTray, material: nickel, primitive: box, size: [w * 0.52, 0.019, 0.094], move: [0, 0 - h / 2, 0.069], ops: [{op: bevel, edges: vertical, width: 0.017, segments: 3}]}
+  - {name: marker, material: porcelain, primitive: cylinder, radius: 0.01, height: 0.151, segments: 12, rot: [0, 0, 1.5707963], move: [0 - w * 0.1, 0.0195 - h / 2, 0.078]}
+  - {name: cornerBolts, material: champagne, primitive: cylinder, radius: 0.013, height: 0.01, segments: 8, move: [0, 0, 0.058], rot: [1.5707963, 0, 0], pattern: {kind: grid, count: [2, 2, 1], step: [w + 0.02, h + 0.02, 0], center: true}}
+  - {name: inlay, material: champagne, primitive: box, size: [w - 0.054, 0.005, 0.003], move: [0, 0, 0.048], pattern: {kind: linear, count: 2, step: [0, h + 0.034, 0], center: true}}
+  - {name: trayLip, material: graphite, primitive: box, size: [w * 0.52 - 0.034, 0.013, 0.005], move: [0, 0.013 - h / 2, 0.113]}
+  - {name: caps, material: champagne, primitive: cylinder, radius: 0.011, height: 0.026, segments: 16, rot: [0, 0, 1.5707963], move: [0 - w * 0.1, 0.0205 - h / 2, 0.078], pattern: {kind: linear, count: 2, step: [0.14, 0, 0], center: true}}
+  - {name: felt, material: graphite, primitive: box, size: [0.128, 0.009, 0.056], move: [w * 0.119, 0.014 - h / 2, 0.079]}
+  - {name: eraser, material: porcelain, primitive: box, size: [0.13, 0.023, 0.059], move: [w * 0.119, 0.03 - h / 2, 0.079], ops: [{op: bevel, edges: vertical, width: 0.01, segments: 3}]}

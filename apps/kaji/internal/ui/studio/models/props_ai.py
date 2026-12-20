@@ -1,6 +1,6 @@
-"""Turn the generated office furniture into the studio's hero props: Blender 5.2 -b -P props_ai.py -- <assets dir> [piece ...].
+"""Rebuild shared furniture with python3 build.py --office --furniture <assets directory>.
 
-Each source is one textured mesh from the image-to-3D generator, about 21,000 triangles with three 4096 px maps (base colour, metallic-roughness, normal). This script keeps the original silhouette and UVs, preserves the painted base colour, surface normals and packed metallic-roughness maps, turns it to face local +Z, scales it to its footprint and moves its origin to the convention build.py places it by, then writes props/ai/<output>.glb next to this file. build.py places those files instead of the kiln CAD props (props/*.cad.yaml) for these pieces and bakes them into the office models; it never runs this file. With no piece names every piece is built.
+Blender fits the selected sources to the layout and writes temporary meshes. build.py applies the office screen and lamp materials and writes one canonical prop_<name>.glb for each model the scene places. Regular builds reuse the committed files.
 
 Footprints and origins come from the furniture manifest the sources were generated from (screenshots/kaji/studio-anime-cast/assets/props/props.json): metres, y up, local +Z the front, w along X, d along Z, h along Y. The origin is the floor under the bounding box centre unless ORIGIN says otherwise: "front" puts the front face on z 0 (the bookcase), "wall" puts the back on z 0 and centres the height on y 0 (the wall board), "wallfloor" puts the back on z 0 with the floor at y 0 (the lift door), and "foot" centres x and z on the monitor's foot instead of the panel.
 
@@ -8,10 +8,6 @@ Some faces leave the texture for one of build.py's own materials, so the office 
 
 Sources are not in the repository; each is recorded below by size and SHA-256, and the script refuses one that differs. They are kept with their concept image, prompt and review sheet in the studio-anime-cast task's screenshot folder on the developer machine, then the shared data disk: screenshots/kaji/studio-anime-cast/assets/props/<piece>/<piece>-ai.glb. desk_station, reception_desk and coffee_bar were generated too but are not used: their models came out see-through or the wrong shape, so build.py keeps its CAD and procedural versions.
 
-The output is deterministic for a given source, so a rebuild can be checked byte for byte against the committed files:
-
-1. /Applications/Blender.app/Contents/MacOS/Blender -b -P props_ai.py -- <path>/assets/props (Blender is not on PATH on macOS).
-2. python3 build.py --office to bake the office models.
 """
 
 import hashlib
@@ -28,9 +24,8 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEST = os.path.join(HERE, "props", "ai")
 
-# Angles in degrees distinguish hard edges from upholstery. The source hash also pins the authored topology.
+# Angles in degrees distinguish hard edges from upholstery. pins the authored topology.
 PIECES = {
     "chair": dict(bytes=6410224, sha256="0181f669892d2275b360278ae1924cfe53fac6ae805783a567420fd8d12e79b4", roughness=0.75, angle=180),
     "monitor": dict(bytes=4547008, sha256="0d1829ddcc5d2c780fdd0a8260be4ce965c689c5ece4735c5d995059dfe3bf92", roughness=0.5),
@@ -522,11 +517,13 @@ def tidy(path, rec):
 
 def main():
     argv = sys.argv[sys.argv.index("--") + 1 :]
-    if not argv:
-        sys.exit("usage: Blender -b -P props_ai.py -- <assets dir> [piece ...]")
-    assets, wanted = argv[0], argv[1:] or list(PIECES)
-    os.makedirs(DEST, exist_ok=True)
-    for piece in wanted:
+    assets, dest, *names = argv
+    # Keep the source and variant order stable so Blender assigns the same material and mesh names across rebuilds.
+    sources = {OUTPUTS[name][0] for name in names}
+    os.makedirs(dest, exist_ok=True)
+    for piece in PIECES:
+        if piece not in sources:
+            continue
         rec = PIECES[piece]
         src = os.path.join(assets, piece, piece + "-ai.glb")
         check_source(src, rec)
@@ -537,10 +534,10 @@ def main():
         ob.name = ob.data.name = piece + "_source"
         ob.hide_set(True)
         for out, (p, w, d, h, opts) in OUTPUTS.items():
-            if p != piece:
+            if p != piece or out not in names:
                 continue
             parts = place(ob, out, w, d, h, opts)
-            path = os.path.join(DEST, out + ".glb")
+            path = os.path.join(dest, out + ".glb")
             export(parts, path)
             tidy(path, rec)
             for o in parts:

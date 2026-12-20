@@ -454,7 +454,7 @@ func TestSkinnedInstances(t *testing.T) {
 // Embedded model budgets, in bytes. The office rooms hold only their own geometry; the generated props they share are embedded once, as models/prop_*.glb.
 const (
 	modelsBudget      = 134_000_000 // every embedded models/*.glb
-	officeRoomsBudget = 7_200_000   // models/office_*.glb
+	officeRoomsBudget = 7_600_000   // models/office_*.glb including baked workstation hardware
 )
 
 func TestModelBudgets(t *testing.T) {
@@ -553,6 +553,28 @@ func TestOfficeSceneLayout(t *testing.T) {
 	for _, l := range doc.Layers {
 		walk(l.Objects)
 	}
+
+	// Each shared furniture model is embedded once and placed by the layout.
+	furniture, err := fs.Glob(assets, "models/prop_*.glb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	placed := make(map[string]bool)
+	for _, o := range objects {
+		if strings.HasPrefix(o.Model, "models/prop_") {
+			placed[o.Model] = true
+		}
+	}
+	for _, file := range furniture {
+		if !placed[file] {
+			t.Errorf("embedded furniture has no placement in office.scene.yaml: %s", file)
+		}
+		delete(placed, file)
+	}
+	for file := range placed {
+		t.Errorf("missing shared furniture model: %s", file)
+	}
+
 	for _, r := range layout.Rooms {
 		room, ok := objects["room_"+r.ID]
 		if !ok {
