@@ -26,7 +26,7 @@ func newStudioCmd() *cobra.Command {
 	deliver := &cobra.Command{
 		Use: "deliver", Args: cobra.NoArgs,
 		Short: "Spend ChatGPT subscription turns on one new Git project and export a local ZIP",
-		Long:  "Run a single ten-stage company cycle in a new temporary Git repository. Uses the signed-in Codex subscription. The trusted check runs in a local shell against generated files. Paused work keeps its private .studio directory. Resume only your own trusted output with the same check and an explicit cumulative ceiling. Share only release.zip. No existing daemon, publication or follow-up cycle is needed.",
+		Long:  "Run a single eight-stage company cycle in a new temporary Git repository. Uses the signed-in Codex subscription. The trusted check runs in a local shell against generated files. Paused work keeps its private .studio directory. Resume only your own trusted output with the same check and an explicit cumulative ceiling. Share only release.zip. No existing daemon, publication or follow-up cycle is needed.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			for _, key := range []string{"KAJI_METADATA_GENERATION", "KAJI_PROVIDER_CATALOG_REFRESH"} {
 				if err := os.Setenv(key, "manual"); err != nil {
@@ -122,7 +122,7 @@ func newStudioCmd() *cobra.Command {
 	}}
 	status.Flags().StringVar(&path, "output", "", "Delivery directory")
 	_ = status.MarkFlagRequired("output")
-	root.AddCommand(deliver, status)
+	root.AddCommand(deliver, status, newStudioOrderCmd(), newStudioListCmd(), newStudioControlCmd(), newStudioOperationsCmd())
 	return root
 }
 
