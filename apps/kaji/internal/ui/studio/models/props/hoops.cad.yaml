@@ -1,9 +1,0 @@
-# Upright rings around the lamp and the globe, in separate material groups.
-version: 1
-name: hoops
-materials:
-  lamp: {color: '#fff1d6', emissive: '#ccc1ab'}
-  brass: {color: '#d39d5a', roughness: 0.55}
-parts:
-  - {name: diffuser, material: lamp, primitive: torus, majorRadius: 0.204, minorRadius: 0.023, majorSegments: 40, minorSegments: 8, rot: [1.5707963, 0, 0]}
-  - {name: meridian, material: brass, primitive: torus, majorRadius: 0.246, minorRadius: 0.009, majorSegments: 40, minorSegments: 8, rot: [1.5707963, 0, 0]}

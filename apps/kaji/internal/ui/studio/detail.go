@@ -280,6 +280,12 @@ func refineOfficeMeshes(scene *scenemodel.Built) error {
 						if err != nil {
 							return fmt.Errorf("smooth %s: %w", d.Node.Name, err)
 						}
+						// Subdivide regenerates tangents towards increasing V. Match scenemodel's glTF normal map convention (+Y points towards decreasing V).
+						if p.Material.NormalTexture != nil {
+							for k := range mesh.Tangents {
+								mesh.Tangents[k].W *= -1
+							}
+						}
 						furniture[p.MeshID] = mesh
 					}
 					p.Mesh = mesh

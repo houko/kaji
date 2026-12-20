@@ -435,7 +435,7 @@ func (w *world) stride(moved, speed float32) {
 }
 
 // A foot rolls from heel to toe during support. On the return arc it clears the floor and swings through with a bent knee.
-// Offsets are the hip, knee and newly articulated shoe pivots in models/cast.py.
+// Offsets are the hip, knee and newly articulated shoe pivots in kaji-assets/studio/models/cast.py.
 func walkingPose(phase, speed float32) stance {
 	pace := math3d.Clamp((speed-1.5)/6.5, 0, 1)
 	reach := float32(.317) + .039*pace

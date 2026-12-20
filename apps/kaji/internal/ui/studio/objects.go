@@ -129,7 +129,8 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 	var room, kind string
 	for _, d := range w.built.Drawables {
 		id, ok := officeRoom(d.Object)
-		if !ok {
+		// Upholstery buttons and trim sit on the interactive mesh. Let the ray reach the underlying chair, panel or equipment.
+		if !ok || d.Node.Name == "fittings" {
 			continue
 		}
 		station := strings.HasPrefix(d.Node.Name, "detail_")

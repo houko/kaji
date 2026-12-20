@@ -877,7 +877,7 @@ func statusStrips(scene *scenemodel.Built, floor *officeLayout) map[string]*[4][
 	return strips
 }
 
-// officeRoom reports which part of the office floor a scene object draws: the room id for room_<id> and for the generated props placed in it (prop_<id>_<n>, children of the room's object written by models/build.py), and floor for office_floor and its props.
+// officeRoom reports which part of the office floor a scene object draws: the room id for room_<id> and for the generated props placed in it (prop_<id>_<n>, children of the room's object written by kaji-assets/studio/models/build.py), and floor for office_floor and its props.
 func officeRoom(object string) (string, bool) {
 	if object == "office_floor" {
 		return "floor", true
