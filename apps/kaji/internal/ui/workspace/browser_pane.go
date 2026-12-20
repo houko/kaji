@@ -189,9 +189,11 @@ return 'design-mode-disabled';
 		// The timer fires on its own goroutine, and fallbackPick reads the active tab's signals.
 		time.AfterFunc(700*time.Millisecond, func() { cx.Post(fallbackPick) })
 		evalActive(`(function(){ if(window.__kajiDesignCapture){return window.__kajiDesignCapture();} return ''; })()`, func(out string, err error) {
-			if err == nil && strings.Contains(out, "kaji-design-pick") {
+			// Evaluate answers with the result as JSON, and the capture returns its message already stringified: the message is the JSON string's value.
+			var msg string
+			if err == nil && json.Unmarshal([]byte(out), &msg) == nil && strings.Contains(msg, "kaji-design-pick") {
 				if done.CompareAndSwap(false, true) {
-					cx.Post(func() { handleWebMessage(out) })
+					cx.Post(func() { handleWebMessage(msg) })
 				}
 				return
 			}
