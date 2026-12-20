@@ -133,7 +133,12 @@ func BrowserAutomationLivePage(t *testing.T) {
 		// Headless WebViews record their configuration. A native target runs the page and its JavaScript.
 		selector := "id:browser-webview-" + tab
 		app.WaitUntil(3*time.Second, func() bool { return len(app.QueryMounted(selector)) == 1 })
-		web := app.QueryMounted(selector)[0].Web
+		mounted := app.QueryMounted(selector)[0]
+		// The shown tab is the empty start page, and the background tab behind it still needs a viewport for its elements to be hit.
+		if mounted.Frame.Size.Width == 0 || mounted.Frame.Size.Height == 0 {
+			t.Fatalf("background tab web view is %vx%v behind the start page", mounted.Frame.Size.Width, mounted.Frame.Size.Height)
+		}
+		web := mounted.Web
 		if web.Source.Src != page.URL {
 			t.Fatalf("background tab source = %q, want %q", web.Source.Src, page.URL)
 		}

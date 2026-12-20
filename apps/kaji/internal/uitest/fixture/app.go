@@ -40,6 +40,28 @@ func StartTestApp(t *testing.T, w, h core.Points, opts ...nsgotest.Option) (*nsg
 	return app, d
 }
 
+// ReadState returns what read returns when run on the app's graph goroutine, the only goroutine that may read the app's signals and the state built on them: headless that is the test goroutine, so read runs in place; under -target it is the engine's, where a read from the test goroutine panics with "the reactive graph belongs to another goroutine", so read is posted there and the step settles until it ran.
+func ReadState[T any](app *nsgotest.App, read func() T) T {
+	if Headless() {
+		return read()
+	}
+	got := make(chan T, 1)
+	app.Post(func() { got <- read() })
+	app.Settle()
+	select {
+	case v := <-got:
+		return v
+	case <-time.After(10 * time.Second):
+		panic("fixture: the app's graph goroutine did not run a state read within 10s")
+	}
+}
+
+// WaitState waits up to timeout until cond, read on the app's graph goroutine as ReadState reads, holds, failing t otherwise, the test that started app.
+func WaitState(t testing.TB, app *nsgotest.App, timeout time.Duration, cond func() bool) {
+	t.Helper()
+	app.WaitUntil(timeout, func() bool { return ReadState(app, cond) })
+}
+
 // ExpireToasts moves the app clock past a toast's lifetime, so toasts stop covering the bottom-right corner where buttons such as a dialog's Save sit. Under -target the clock moves only as the test moves it, so a toast never times out by itself there and a press under it lands on the toast.
 func ExpireToasts(app *nsgotest.App) {
 	app.Advance(6 * time.Second)

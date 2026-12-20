@@ -734,10 +734,14 @@ func StudioGame(t *testing.T) {
 	app.Press("id:nav-studio")
 	app.WaitFor("id:studio-floor", 5*time.Second)
 	app.Advance(1200 * time.Millisecond)
+	// The opening overlay covers the HUD until the scene has loaded and faded in, so a press on the camera button would land on it.
+	waitStudioReady(app)
 	app.Screenshot("studio/product")
 	app.Press("id:studio-camera")
 	app.WaitFor("id:studio-surface >> text:/Overhead/", 3*time.Second)
 	app.Key("v")
+	// The game loop reads the key on its next step, and under -target only Advance moves the clock that steps it.
+	app.Advance(100 * time.Millisecond)
 	app.WaitFor("id:studio-surface >> text:/First person/", 3*time.Second)
 	app.Press("id:studio-interact")
 	app.WaitFor("id:studio-lobby >> text:/Security/", 4*time.Second)
@@ -868,6 +872,8 @@ func StudioGame(t *testing.T) {
 	app.WaitForGone("id:studio-surface", 3*time.Second)
 	app.Press("id:nav-studio")
 	app.WaitFor("id:studio-interact", 5*time.Second)
+	// The office loads its scene again on the way back, under the opening overlay.
+	waitStudioReady(app)
 	app.Press("id:studio-interact")
 	app.WaitFor("id:studio-npc-2", 5*time.Second)
 	app.Press("id:studio-npc-2")
@@ -1229,6 +1235,8 @@ func Campus(t *testing.T) {
 	if app.Exists("id:campus-leave-studio") {
 		t.Fatal("campus shortcut visible in office")
 	}
+	// The floor map button sits under the opening overlay until the scene has loaded and faded in.
+	waitStudioReady(app)
 	app.Press("id:studio-map")
 	app.WaitFor("id:studio-room-design", 5*time.Second)
 	app.Press("id:studio-close")

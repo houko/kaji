@@ -48,6 +48,8 @@ func TurnDiffFileTree(t *testing.T) {
 
 	// The turn pauses on its permission prompt; the edits made now belong to it.
 	app.WaitFor("id:perm-allow-once", 8*time.Second)
+	// The dialog closes when the daemon answers, between steps, and its closing cover takes presses until its OnTransitionEnd runs. On a target the core times that end on the test clock, which a WaitFor that already matched does not move, so a press made now lands on the cover; waiting for the dialog to go takes the frames that end it.
+	app.WaitForGone("id:new-workspace-dialog", 3*time.Second)
 	write("app.go", "package app\n\nfunc App() {}\n")
 	write("internal/feature/feature.go", "package feature\n\nfunc Feature() int { return 1 }\n")
 	write("internal/feature/feature_test.go", "package feature\n\nimport \"testing\"\n\nfunc TestFeature(t *testing.T) {}\n")

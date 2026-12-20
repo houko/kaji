@@ -346,6 +346,8 @@ func AcceptBots(t *testing.T) {
 	app.ScrollIntoView("id:bot-topic-slug")
 	app.Type("id:bot-topic-slug", "release-policy")
 	app.Type("id:bot-topic-content", "No Friday deploys.")
+	// The topic's Save sits in the bottom-right corner, under Look Around's toast that never times out by itself under -target.
+	fixture.ExpireToasts(app)
 	app.Press("id:bot-topic-save-btn")
 	app.WaitFor("id:bot-topic-delete-release-policy", 5*time.Second)
 	app.Settle()

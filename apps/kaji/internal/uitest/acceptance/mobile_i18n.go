@@ -198,7 +198,10 @@ func AcceptMobileI18nPhone(t *testing.T) {
 
 	// 9. Settings: the list of sections, each section's page pushed over it and back; the language switches to Japanese live. A phone has no keyboard, so Shortcuts is not listed.
 	app.WaitFor("id:more-list", 3*time.Second)
-	app.WaitForGone("id:settings-nav-"+state.SettingsShortcuts, 3*time.Second)
+	// Under -target the app keeps the platform's idiom (nsgotest.Idiom applies headless only), so a narrow Mac window has its keyboard and lists Shortcuts, as it should.
+	if fixture.Headless() {
+		app.WaitForGone("id:settings-nav-"+state.SettingsShortcuts, 3*time.Second)
+	}
 	for _, sec := range state.SettingsSections {
 		if sec.ID == state.SettingsShortcuts {
 			continue

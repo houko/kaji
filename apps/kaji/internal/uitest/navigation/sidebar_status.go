@@ -202,6 +202,10 @@ func SidebarFooterNarrow(t *testing.T) {
 	cl := fixture.DialTestDaemon(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	// The daemon does not hold the computer awake itself: in its default agent mode it would hold it for the agent's turn and release it 30 seconds after (power.ReleaseDelay), and that release, pushed to the app, would take away the bell the test shows below while a step on a target still runs.
+	if _, err := cl.SetKeepAwake(ctx, protocol.KeepAwakeOff); err != nil {
+		t.Fatal(err)
+	}
 	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Release notes", InitialAgent: &protocol.AgentConfig{Provider: "demo"}, InitialPrompt: "Summarize the open work"})
 	if err != nil || res.Agent == nil {
 		t.Fatalf("create: %v", err)
@@ -219,7 +223,8 @@ func SidebarFooterNarrow(t *testing.T) {
 		}
 	}, nsgotest.Size(200, 640), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}), fixture.EnglishStorage(nil))
 	app.WaitFor("id:ws-row-"+res.Workspace.ID, 5*time.Second)
-	// The notices bell shows while the host holds its computer awake.
+	// The notices bell shows while the host holds its computer awake. The status the app loads once connected lands first, so it does not replace the one set here.
+	fixture.WaitState(t, app, 5*time.Second, func() bool { return st.Lifecycle.KeepAwake.GetUntracked().Mode == protocol.KeepAwakeOff })
 	app.Post(func() {
 		st.Lifecycle.KeepAwake.Set(protocol.KeepAwakeStatus{Mode: protocol.KeepAwakeAgent, Supported: true, Active: true})
 	})

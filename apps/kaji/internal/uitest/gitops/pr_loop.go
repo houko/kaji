@@ -136,7 +136,9 @@ func PRLoopVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("pr-loop/activity-thread-actions")
 
-	// Reply: the reply shows at once and stays after the timeline reloads with the posted comment.
+	// Reply: the reply shows at once and stays after the timeline reloads with the posted comment. With the sidebar shown the Review pane is too narrow for the comment column beside the diff, so the column sits under it with a list some 45 points tall, which the reply's field, 56 points tall, covers once it opens. Under -target a step reaches the Send button below it with trackpad gestures over the list's middle, which the multiline field takes, so the list never moves and the press lands off the list. Hiding the sidebar, as a reader of a narrow window does, puts the column beside the diff at the pane's full height.
+	app.Press("id:btn-toggle-sidebar")
+	app.WaitForGone("id:left-sidebar", 3*time.Second)
 	app.Press("id:btn-pr-thread-reply-PRRT_1")
 	app.WaitFor("id:pr-thread-reply-input-PRRT_1", 3*time.Second)
 	app.Type("id:pr-thread-reply-input-PRRT_1", "Switched to theme.Spacing.Md.")
@@ -150,6 +152,8 @@ func PRLoopVisualAcceptance(t *testing.T) {
 		t.Fatalf("reply request:\n%s", log)
 	}
 	app.WaitForGone("id:pr-thread-reply-input-PRRT_1", 3*time.Second)
+	app.Press("id:btn-toggle-sidebar")
+	app.WaitFor("id:left-sidebar", 3*time.Second)
 
 	// Resolve flips to Unresolve and the thread is badged resolved; Unresolve reopens it. The thread's actions stay disabled until the app hears back from gh, which comes after gh has logged the request.
 	app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:btn-pr-thread-resolve-PRRT_1") })
