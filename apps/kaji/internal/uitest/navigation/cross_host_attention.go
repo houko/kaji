@@ -175,8 +175,8 @@ func CrossHostAttention(t *testing.T) {
 	migrateKey := state.RemoteHostKey(s.host.ID, migrate.Workspace.ID)
 	app.HoverOut()
 	app.Focus("id:home-dispatch-input")
-	// The laptop lists the build server's agents every 12 seconds of the app's clock, which a target moves only as the test advances it.
-	app.Advance(13 * time.Second)
+	// The laptop lists the build server's agents again 12 seconds of the app's clock after its last list (the one after Approve), checked on a 3 second tick, so the next list can start up to 15 seconds later; a target moves that clock only as the test advances it.
+	app.Advance(16 * time.Second)
 	app.WaitFor("id:home-section-needs >> id:home-row-"+migrateKey, 10*time.Second)
 	fixture.OpenPalette(app, "")
 	app.WaitFor("id:cc-needs-1 >> text:Migrate db", 5*time.Second)

@@ -160,7 +160,8 @@ func SettingsRegroupOpenSettingScrolls(t *testing.T) {
 
 	// From another section, as a link from the palette opens it: the section's page mounts and then scrolls to the row.
 	app.Press("id:settings-nav-about")
-	app.WaitUntil(3*time.Second, func() bool { return settingsScrollOffset(app, "about.version") == 0 })
+	// About fits the window, so its page is at the top; under -target macos the page Models & permissions left scrolled comes back to within a fraction of a point of it (0.003), not exactly 0 as headless.
+	app.WaitUntil(3*time.Second, func() bool { return settingsScrollOffset(app, "about.version") < 0.5 })
 	app.Post(func() { st.OpenSetting("daemon.diagnostics") })
 	app.WaitFor("id:settings-page-daemon >> id:settings-item-daemon.diagnostics", 3*time.Second)
 	app.WaitUntil(3*time.Second, func() bool { return settingsScrollOffset(app, "daemon.diagnostics") > 0 })
