@@ -73,6 +73,8 @@ func DiffFileOrdering(t *testing.T) {
 
 	// The turn's edits: a service with its test, a small entry point, docs, a lockfile update and a large generated file.
 	app.WaitFor("id:perm-allow-once", 8*time.Second)
+	// The dialog closes when the daemon answers, between steps, and its closing cover takes presses until its OnTransitionEnd runs. On a target the core times that end on the test clock, which a WaitFor that already matched does not move, so a press made now lands on the cover; waiting for the dialog to go takes the frames that end it.
+	app.WaitForGone("id:new-workspace-dialog", 3*time.Second)
 	write("api/service.go", "package api\n\n"+lines("// service ", 8))
 	write("api/service_test.go", "package api\n\n"+lines("// test ", 4))
 	write("cmd/demo/main.go", "package main\n\nfunc main() {}\n")
