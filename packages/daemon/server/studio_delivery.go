@@ -96,6 +96,7 @@ type DeliveryResult struct {
 }
 
 type DeliveryStage struct {
+	ReleaseTest        *protocol.StudioReleaseTest   `json:"releaseTest,omitempty"`
 	QualityRounds      []protocol.StudioQualityRound `json:"qualityRounds,omitempty"`
 	Number             int                           `json:"number"`
 	Phase              string                        `json:"phase"`

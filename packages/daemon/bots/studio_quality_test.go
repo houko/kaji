@@ -7,6 +7,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/yldm/kaji/packages/protocol"
@@ -58,7 +59,7 @@ func TestStudioQualityEvidence(t *testing.T) {
 
 func TestStudioQualityGate(t *testing.T) {
 	exit := 0
-	m := &protocol.StudioMission{Phase: "review", QualityCheck: "play", Stage: protocol.StudioReleaseStage, Evidence: &protocol.StudioEvidence{Tree: "build", ExitCode: &exit}}
+	m := &protocol.StudioMission{Phase: "review", QualityCheck: "play", Stage: protocol.StudioReleaseStage, Evidence: &protocol.StudioEvidence{Tree: "build", ExitCode: &exit, ReleaseTest: &protocol.StudioReleaseTest{SHA256: strings.Repeat("a", 64), Playtest: "scored", Frames: []string{"start.png", "end.png"}}}}
 	it := protocol.BotItem{Status: protocol.BotItemNeedsYou, Studio: m}
 	reject := func() {
 		t.Helper()
@@ -76,6 +77,10 @@ func TestStudioQualityGate(t *testing.T) {
 	if !m.QualityApproved() {
 		t.Fatal("valid panel rejected")
 	}
+	receipt := m.Evidence.ReleaseTest
+	m.Evidence.ReleaseTest = nil
+	reject()
+	m.Evidence.ReleaseTest = receipt
 	m.Evidence.Tree = "changed"
 	reject()
 	m.Evidence.Tree = "build"

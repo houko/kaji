@@ -72,6 +72,7 @@ func deliveryStage(it protocol.BotItem) DeliveryStage {
 		s.ReviewedEscalation = m.DecisionReason
 	}
 	if e := m.Evidence; e != nil {
+		s.ReleaseTest = e.ReleaseTest
 		s.Checkpoint = e.Checkpoint
 		s.ExitCode = e.ExitCode
 		s.Files, s.CheckFailure = e.Paths, e.Failure
@@ -116,6 +117,8 @@ func resumeDeliveryStage(ctx context.Context, cl *client.Client, items []protoco
 			if !m.QualityApproved() {
 				action = "recheck"
 			}
+		case m.Phase == "review" && m.Stage == protocol.StudioReleaseStage && m.QualityCheck != "" && m.Evidence != nil && m.Evidence.ReleaseTest == nil:
+			action = "recheck"
 		case m.Phase == "review" && m.Stage == protocol.StudioEngineeringStage && m.Evidence.Passed() && !m.QualityApproved():
 			action = "recheck"
 		default:

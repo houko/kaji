@@ -111,6 +111,9 @@ func newStudioCmd() *cobra.Command {
 		cmdutil.PrintOutput(result, func() {
 			closed := 0
 			for _, stage := range result.Stages {
+				if test := stage.ReleaseTest; test != nil {
+					fmt.Fprintf(cmd.OutOrStdout(), "ZIP playtest %s %q\n", test.SHA256, test.Playtest)
+				}
 				for i, q := range stage.QualityRounds {
 					fmt.Fprintf(cmd.OutOrStdout(), "Playtest %d %.10s %q\n", i+1, q.Tree, q.Playtest)
 					for _, v := range q.Verdicts {

@@ -73,7 +73,7 @@ func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, 
 		history := "1 of 2 recorded checks passed"
 		if p.critiques.Load() > 0 {
 			history = "2 of 2 recorded checks passed"
-			if !strings.Contains(r.Prompt, "art director 6/10 revise increase contrast") || !strings.Contains(r.Prompt, "Playtest 2 on") {
+			if !strings.Contains(r.Prompt, "art director 6/10 revise increase contrast") || !strings.Contains(r.Prompt, "Playtest 2 on") || !strings.Contains(r.Prompt, "Daemon verified the extracted release ZIP") || !strings.Contains(r.Prompt, "score advanced in archive") {
 				return providers.TurnResult{}, fmt.Errorf("strategy lacks review history")
 			}
 		}

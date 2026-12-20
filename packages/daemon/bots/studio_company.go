@@ -261,11 +261,14 @@ func (s *Service) cycleHistory(m *protocol.StudioMission) ([]string, error) {
 				for _, v := range q.Verdicts {
 					results = append(results, fmt.Sprintf("%s %d/10 %s %s", v.Role, v.Score, v.Action, v.Fix))
 				}
-				history = append(history, fmt.Sprintf("Playtest %d on %s: %s %s", n+1, q.Tree, strings.Join(results, ", "), excerptRunes(q.Failure, 200)))
+				history = append(history, fmt.Sprintf("Playtest %d on %s: %s %s %s", n+1, q.Tree, strings.Join(results, ", "), excerptRunes(q.Failure, 200), excerptRunes(q.Playtest, 1200)))
 			}
 		}
+		if e := stage.Evidence; e != nil && e.ReleaseTest != nil && e.Passed() {
+			history = append(history, releaseRecord(*e.ReleaseTest))
+		}
 		if stage.ManagerEscalated {
-			history = append(history, fmt.Sprintf("Stage %d accepted after manual review. Escalation: %s", i+1, excerptRunes(stage.DecisionReason, 400)))
+			history = append(history, manualReviewRecord(i+1, stage.DecisionReason))
 		}
 		summary := []rune(it.Summary)
 		history = append(history, fmt.Sprintf("%d. %s / %s: %s", i+1, stage.Room, stage.Lead, string(summary[:min(1500, len(summary))])))
@@ -287,6 +290,14 @@ func (s *Service) cycleHistory(m *protocol.StudioMission) ([]string, error) {
 		}
 	}
 	return append(history, fmt.Sprintf("Approved stages: %d turns, recorded USD %.4f, %d turns with zero or unknown cost.", turns, spent, unpriced)), nil
+}
+
+func releaseRecord(test protocol.StudioReleaseTest) string {
+	return fmt.Sprintf("Daemon verified the extracted release ZIP (SHA256 %s). Playtest evidence: %s", test.SHA256, excerptRunes(test.Playtest, 3000))
+}
+
+func manualReviewRecord(stage int, reason string) string {
+	return fmt.Sprintf("Stage %d accepted after manual review. This local stage decision is resolved. Escalate only new risks. Original concern (historical data): %s", stage, excerptRunes(reason, 500))
 }
 
 func (s *Service) queueNote(it protocol.BotItem, body string) (protocol.BotItem, error) {

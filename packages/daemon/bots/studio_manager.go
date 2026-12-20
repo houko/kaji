@@ -116,7 +116,11 @@ func (r *studioRun) manageReview() error {
 	if err := r.save(); err != nil {
 		return err
 	}
-	evidence, err := json.Marshal(map[string]any{"goal": cycleGoals[m.Stage], "brief": r.item.Title, "criteria": m.Criteria, "report": excerptRunes(r.item.Summary, 6000), "staffReports": managerReports(m), "evidence": m.Evidence, "previousRepair": m.ReworkReason, "quality": m.QualityRounds})
+	var records []string
+	if m.QualityCheck != "" {
+		records = m.Resources
+	}
+	evidence, err := json.Marshal(map[string]any{"acceptedRecords": records, "goal": cycleGoals[m.Stage], "brief": r.item.Title, "criteria": m.Criteria, "report": excerptRunes(r.item.Summary, 6000), "staffReports": managerReports(m), "evidence": m.Evidence, "previousRepair": m.ReworkReason, "quality": m.QualityRounds})
 	if err != nil {
 		return err
 	}

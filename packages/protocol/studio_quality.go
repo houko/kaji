@@ -6,6 +6,12 @@ const StudioQualityThreshold = 8
 
 var StudioQualityRoles = [...]string{"art director", "game producer", "independent QA"}
 
+type StudioReleaseTest struct {
+	SHA256   string   `json:"sha256"`
+	Playtest string   `json:"playtest"`
+	Frames   []string `json:"frames"`
+}
+
 type StudioCritique struct {
 	Role        string `json:"role"`
 	Score       int    `json:"score"`
@@ -22,8 +28,19 @@ type StudioQualityRound struct {
 	Failure  string           `json:"failure,omitempty"`
 }
 
-// Only the latest complete panel can certify the checked tree.
 func (m *StudioMission) QualityApproved() bool {
+	if !m.PanelApproved() {
+		return false
+	}
+	if m.QualityCheck == "" || m.Stage != StudioReleaseStage {
+		return true
+	}
+	test := m.Evidence.ReleaseTest
+	return test != nil && len(test.SHA256) == 64 && strings.TrimSpace(test.Playtest) != "" && len(test.Frames) >= 2
+}
+
+// Only the latest complete panel can certify the checked tree.
+func (m *StudioMission) PanelApproved() bool {
 	if m.QualityCheck == "" || m.Stage < StudioEngineeringStage || m.Stage > StudioReleaseStage {
 		return true
 	}

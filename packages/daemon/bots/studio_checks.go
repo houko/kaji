@@ -141,6 +141,14 @@ func (r *studioRun) verify() error {
 			return err
 		}
 		m.Evidence = &e
+		if m.Stage == protocol.StudioReleaseStage && m.QualityCheck != "" && m.PanelApproved() {
+			test, err := r.checkReleaseArchive()
+			if err != nil {
+				e.Failure = clipOutput("ZIP playtest: " + err.Error())
+			} else {
+				e.ReleaseTest = test
+			}
+		}
 		if m.Strategy != nil && m.StrategyTree != "" && m.StrategyTree != e.Tree {
 			m.Strategy = nil
 		}

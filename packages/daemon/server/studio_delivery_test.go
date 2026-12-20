@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"image"
@@ -166,8 +167,9 @@ func TestStudioQualityDelivery(t *testing.T) {
 	o := StudioDelivery{
 		Output: filepath.Join(dir, "delivery"), ApproveLocal: true, Unlimited: true,
 		Brief: "Build a puzzle", Objective: "Improve onboarding", Criteria: "Check all files",
-		Check:        "test -f art && test -f game && test -f tests",
-		QualityCheck: fmt.Sprintf(`cp '%s'/*.png "$KAJI_REVIEW_DIR/" && echo '{"playtest":"score advanced","frames":["ready.png","pickup.png"]}' > "$KAJI_REVIEW_DIR/report.json"`, dir),
+		Check: "test -f art && test -f game && test -f tests",
+		QualityCheck: fmt.Sprintf(`where=archive; if test -e .git; then where=checkout; fi
+test -f game && test -f tests && cp '%s'/*.png "$KAJI_REVIEW_DIR/" && echo '{"playtest":"score advanced in '"$where"'","frames":["ready.png","pickup.png"]}' > "$KAJI_REVIEW_DIR/report.json"`, dir),
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
@@ -177,7 +179,15 @@ func TestStudioQualityDelivery(t *testing.T) {
 	}
 	d := result.Stages[protocol.StudioEngineeringStage]
 	q := d.QualityRounds
-	if !d.Closed || d.Repairs != 1 || provider.critiques.Load() != 6 || len(q) != 2 || q[0].Tree == q[1].Tree || q[0].Verdicts[0].Fix != "increase contrast" || len(q[1].Verdicts) != 3 || result.Package.Commit == "" {
+	release := result.Stages[protocol.StudioReleaseStage].ReleaseTest
+	data, err := os.ReadFile(result.Package.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if release == nil || release.SHA256 != fmt.Sprintf("%x", sha256.Sum256(data)) || release.Playtest != "score advanced in archive" {
+		t.Fatalf("missing archive receipt: %+v", release)
+	}
+	if !d.Closed || d.Repairs != 1 || provider.critiques.Load() != 6 || len(q) != 2 || q[1].Playtest != "score advanced in checkout" || q[0].Tree == q[1].Tree || q[0].Verdicts[0].Fix != "increase contrast" || len(q[1].Verdicts) != 3 || result.Package.Commit == "" {
 		t.Fatalf("expected full re-review and release after repair: %+v", d)
 	}
 }

@@ -276,15 +276,16 @@ type StudioCheckResult struct {
 
 // StudioEvidence binds the observed command result to a Git tree, including untracked source files.
 type StudioEvidence struct {
-	Paths      []string     `json:"paths,omitempty"`
-	Checkpoint string       `json:"checkpoint,omitempty"`
-	Tree       string       `json:"tree,omitempty"`
-	Diff       TurnDiffStat `json:"diff"`
-	FinishedAt time.Time    `json:"finishedAt"`
-	DurationMS int64        `json:"durationMs"`
-	ExitCode   *int         `json:"exitCode,omitempty"`
-	Output     string       `json:"output,omitempty"`
-	Failure    string       `json:"failure,omitempty"`
+	ReleaseTest *StudioReleaseTest `json:"releaseTest,omitempty"`
+	Paths       []string           `json:"paths,omitempty"`
+	Checkpoint  string             `json:"checkpoint,omitempty"`
+	Tree        string             `json:"tree,omitempty"`
+	Diff        TurnDiffStat       `json:"diff"`
+	FinishedAt  time.Time          `json:"finishedAt"`
+	DurationMS  int64              `json:"durationMs"`
+	ExitCode    *int               `json:"exitCode,omitempty"`
+	Output      string             `json:"output,omitempty"`
+	Failure     string             `json:"failure,omitempty"`
 }
 
 func (e *StudioEvidence) Passed() bool {

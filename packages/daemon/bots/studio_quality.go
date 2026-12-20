@@ -119,6 +119,19 @@ func parseCritique(role, text string) (protocol.StudioCritique, error) {
 	return v, nil
 }
 
+func (r *studioRun) runPlaytest(ctx context.Context, cwd, dir string, q *protocol.StudioQualityRound) ([]protocol.AgentAttachment, error) {
+	m := r.item.Studio
+	env := map[string]string{}
+	if get := r.s.deps.WorkspaceEnv; get != nil {
+		maps.Copy(env, get(r.ws.ID, r.ws.Cwd))
+	}
+	env["KAJI_REVIEW_DIR"] = dir
+	if _, err := worktree.Run(ctx, worktree.RunOptions{Commands: []string{m.QualityCheck}, Cwd: cwd, Env: env}); err != nil {
+		return nil, fmt.Errorf("playtest failed: %w", err)
+	}
+	return readPlaytest(dir, q)
+}
+
 func (r *studioRun) qualityPanel(q *protocol.StudioQualityRound) error {
 	m := r.item.Studio
 	dir, err := os.MkdirTemp("", "kaji-playtest-*")
@@ -126,17 +139,9 @@ func (r *studioRun) qualityPanel(q *protocol.StudioQualityRound) error {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	env := map[string]string{}
-	if get := r.s.deps.WorkspaceEnv; get != nil {
-		maps.Copy(env, get(r.ws.ID, r.ws.Cwd))
-	}
-	env["KAJI_REVIEW_DIR"] = dir
 	ctx, cancel := context.WithTimeout(r.ctx, m.CheckLimit())
 	defer cancel()
-	if _, err := worktree.Run(ctx, worktree.RunOptions{Commands: []string{m.QualityCheck}, Cwd: r.ws.Cwd, Env: env}); err != nil {
-		return fmt.Errorf("playtest failed: %w", err)
-	}
-	images, err := readPlaytest(dir, q)
+	images, err := r.runPlaytest(ctx, r.ws.Cwd, dir, q)
 	if err != nil {
 		return err
 	}
