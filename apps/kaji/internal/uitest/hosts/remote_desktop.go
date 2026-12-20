@@ -254,7 +254,7 @@ func testRemoteDesktopHostNotice(t *testing.T, env core.Environment) {
 		}
 	}()
 
-	ui.WaitUntil(5*time.Second, func() bool { return len(app.RemoteDesktop.ControlledBy()) > 0 })
+	fixture.WaitState(t, ui, 5*time.Second, func() bool { return len(app.RemoteDesktop.ControlledBy()) > 0 })
 	dot := remoteControlDotSurface(ui)
 	if env.CanDockPanels && dot == nil {
 		t.Fatal("no dot floats over the screen where panels dock")
@@ -281,7 +281,7 @@ func testRemoteDesktopHostNotice(t *testing.T, env core.Environment) {
 		ui.Press("id:remote-control-disconnect")
 		ui.WaitForGone("id:remote-control-notice", 5*time.Second)
 	}
-	ui.WaitUntil(5*time.Second, func() bool { return len(app.RemoteDesktop.ControlledBy()) == 0 })
+	fixture.WaitState(t, ui, 5*time.Second, func() bool { return len(app.RemoteDesktop.ControlledBy()) == 0 })
 	ui.WaitUntil(5*time.Second, func() bool { return strings.Contains(stream.Reason(), "ended on this computer") })
 }
 
@@ -385,7 +385,7 @@ func shotBothThemes(t *testing.T, ui *nsgotest.App, app *state.AppState, target 
 	Screenshot(string)
 }, name string) {
 	t.Helper()
-	was := app.AppearancePref.Get()
+	was := fixture.ReadState(ui, app.AppearancePref.GetUntracked)
 	shoot := func(theme, shot string) float64 {
 		ui.Post(func() { _ = app.AppearancePref.Set(theme) })
 		ui.Settle()

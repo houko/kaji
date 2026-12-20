@@ -48,7 +48,7 @@ func AcceptShellNavigation(t *testing.T) {
 	app.WaitFor("id:sidebar-empty-demo", 5*time.Second)
 	app.WaitFor("id:sidebar-empty-new", time.Second)
 	app.WaitFor("id:home-surface", 5*time.Second)
-	app.WaitUntil(5*time.Second, func() bool { return st.ConnStatus.GetUntracked() == "connected" })
+	fixture.WaitState(t, app, 5*time.Second, func() bool { return st.ConnStatus.GetUntracked() == "connected" })
 	app.Settle()
 	app.Screenshot("shell-nav/01-empty")
 
@@ -67,15 +67,15 @@ func AcceptShellNavigation(t *testing.T) {
 	app.WaitFor("id:new-workspace-dialog", 3*time.Second)
 	app.Key("escape")
 	app.WaitForGone("id:new-workspace-dialog", 3*time.Second)
-	if st.Home.FocusDispatch.GetUntracked() {
+	if fixture.ReadState(app, st.Home.FocusDispatch.GetUntracked) {
 		t.Fatal("New task left a pending dispatch focus request on an empty host")
 	}
 
 	// 2. The demo workspace from the empty list opens it.
 	app.Press("id:sidebar-empty-demo")
 	app.WaitFor("id:workspace-surface", 10*time.Second)
-	app.WaitUntil(5*time.Second, func() bool { return st.SelectedWorkspaceID.GetUntracked() != "" })
-	demoID := st.SelectedWorkspaceID.GetUntracked()
+	fixture.WaitState(t, app, 5*time.Second, func() bool { return st.SelectedWorkspaceID.GetUntracked() != "" })
+	demoID := fixture.ReadState(app, st.SelectedWorkspaceID.GetUntracked)
 	app.WaitFor("id:ws-row-"+demoID, 5*time.Second)
 	app.WaitForGone("id:sidebar-empty-demo", 3*time.Second)
 
@@ -96,26 +96,26 @@ func AcceptShellNavigation(t *testing.T) {
 	// 3. Home row and mod+8 go Home; a row opens its workspace.
 	app.Press("id:nav-home")
 	app.WaitFor("id:home-surface", 3*time.Second)
-	if !st.HomeShown() {
+	if !fixture.ReadState(app, st.HomeShown) {
 		t.Fatal("Home row did not show Home")
 	}
 	app.Press("id:ws-row-" + otherID)
-	app.WaitUntil(3*time.Second, func() bool { return st.SelectedWorkspaceID.GetUntracked() == otherID && !st.HomeShown() })
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.SelectedWorkspaceID.GetUntracked() == otherID && !st.HomeShown() })
 	app.Key("mod+8")
 	app.WaitFor("id:home-surface", 3*time.Second)
 	app.Press("id:ws-row-" + otherID)
 	app.WaitFor("id:workspace-surface", 3*time.Second)
 
 	// mod+] and mod+[ walk the list's workspaces.
-	before := st.SelectedWorkspaceID.GetUntracked()
+	before := fixture.ReadState(app, st.SelectedWorkspaceID.GetUntracked)
 	app.Key("mod+]")
-	app.WaitUntil(3*time.Second, func() bool { return st.SelectedWorkspaceID.GetUntracked() != before })
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.SelectedWorkspaceID.GetUntracked() != before })
 	app.Key("mod+[")
-	app.WaitUntil(3*time.Second, func() bool { return st.SelectedWorkspaceID.GetUntracked() == before })
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.SelectedWorkspaceID.GetUntracked() == before })
 
 	// 4. Sections collapse and expand, and remember it.
 	var secKey string
-	for _, sec := range st.Shell.SidebarSections() {
+	for _, sec := range fixture.ReadState(app, st.Shell.SidebarSections) {
 		for _, w := range sec.Workspaces {
 			if w.ID == otherID {
 				secKey = sec.Key
@@ -127,7 +127,7 @@ func AcceptShellNavigation(t *testing.T) {
 	}
 	app.Press("id:sidebar-section-" + secKey)
 	app.WaitForGone("id:ws-row-"+otherID, 3*time.Second)
-	if !st.Shell.SectionCollapsed(secKey) {
+	if !fixture.ReadState(app, func() bool { return st.Shell.SectionCollapsed(secKey) }) {
 		t.Fatal("section press did not collapse it")
 	}
 	app.Settle()
@@ -137,7 +137,7 @@ func AcceptShellNavigation(t *testing.T) {
 
 	// Pin from the keyboard: a Pinned section holds the workspace.
 	app.Press("id:ws-row-" + otherID)
-	app.WaitUntil(3*time.Second, func() bool { return st.SelectedWorkspaceID.GetUntracked() == otherID })
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.SelectedWorkspaceID.GetUntracked() == otherID })
 	app.Key("mod+shift+p")
 	app.WaitFor("id:sidebar-section-inbox:pinned", 5*time.Second)
 	app.WaitUntil(5*time.Second, func() bool {
@@ -177,7 +177,7 @@ func AcceptShellNavigation(t *testing.T) {
 	// 6. The search box opens the command center on the workspaces; Escape closes it.
 	app.Press("id:sidebar-search")
 	app.WaitFor("id:command-center-palette", 3*time.Second)
-	if !st.Shell.CommandWorkspacesOnly.GetUntracked() {
+	if !fixture.ReadState(app, st.Shell.CommandWorkspacesOnly.GetUntracked) {
 		t.Fatal("sidebar search did not open the workspaces-only palette")
 	}
 	app.Type("id:command-center-palette >> role:textbox", "notes")
@@ -192,7 +192,7 @@ func AcceptShellNavigation(t *testing.T) {
 	}
 	app.Key("escape")
 	app.WaitForGone("id:command-center-palette", 3*time.Second)
-	if st.Shell.CommandWorkspacesOnly.GetUntracked() {
+	if fixture.ReadState(app, st.Shell.CommandWorkspacesOnly.GetUntracked) {
 		t.Fatal("closing the palette left it in workspaces-only mode")
 	}
 
@@ -222,7 +222,7 @@ func AcceptShellNavigation(t *testing.T) {
 
 	// 7. Footer destinations.
 	app.Press("id:nav-automations")
-	app.WaitUntil(3*time.Second, func() bool { return st.ActiveNav.GetUntracked() == state.NavAutomations })
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.ActiveNav.GetUntracked() == state.NavAutomations })
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
 	// Settings shows no sidebar; its header goes back to where it opened from.
@@ -230,7 +230,7 @@ func AcceptShellNavigation(t *testing.T) {
 		t.Fatal("Settings shows the sidebar")
 	}
 	fixture.LeaveSettings(app)
-	app.WaitUntil(3*time.Second, func() bool { return st.ActiveNav.GetUntracked() == state.NavAutomations })
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.ActiveNav.GetUntracked() == state.NavAutomations })
 	app.Press("id:nav-fleet")
 	app.WaitFor("id:screen-fleet", 3*time.Second)
 	app.Key("mod+8")
@@ -273,8 +273,8 @@ func AcceptShellNavigation(t *testing.T) {
 	app.Screenshot("shell-nav/12-host-switcher")
 	app.Press("text:Hosts…")
 	app.WaitFor("id:screen-settings", 3*time.Second)
-	if st.SettingsSection.GetUntracked() != "hosts" {
-		t.Fatalf("Hosts… opened settings section %q", st.SettingsSection.GetUntracked())
+	if section := fixture.ReadState(app, st.SettingsSection.GetUntracked); section != "hosts" {
+		t.Fatalf("Hosts… opened settings section %q", section)
 	}
 	fixture.LeaveSettings(app)
 	app.Press("id:btn-host-status")
@@ -301,12 +301,12 @@ func AcceptShellNavigation(t *testing.T) {
 	app.Key("mod+b")
 	app.WaitFor("id:left-sidebar", 3*time.Second)
 
-	theme0 := st.AppearancePref.GetUntracked()
+	theme0 := fixture.ReadState(app, st.AppearancePref.GetUntracked)
 	app.Key("mod+alt+t")
-	app.WaitUntil(3*time.Second, func() bool { return st.AppearancePref.GetUntracked() != theme0 })
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.AppearancePref.GetUntracked() != theme0 })
 	app.Settle()
 	app.Screenshot("shell-nav/14-theme-cycled")
-	for i := 0; st.AppearancePref.GetUntracked() != theme0 || st.Shell.ThemeVariant.Get() != ""; i++ {
+	for i := 0; fixture.ReadState(app, func() bool { return st.AppearancePref.GetUntracked() != theme0 || st.Shell.ThemeVariant.GetUntracked() != "" }); i++ {
 		if i > len(state.ThemeChoices) {
 			t.Fatal("theme.cycle never came back to the starting theme")
 		}
@@ -330,11 +330,11 @@ func AcceptShellNavigation(t *testing.T) {
 	app.WaitFor("id:workspace-surface", 3*time.Second)
 
 	// 9. Escape with nothing open and no agent running neither navigates nor errors.
-	nav := st.ActiveNav.GetUntracked()
-	ws := st.SelectedWorkspaceID.GetUntracked()
+	nav := fixture.ReadState(app, st.ActiveNav.GetUntracked)
+	ws := fixture.ReadState(app, st.SelectedWorkspaceID.GetUntracked)
 	app.Key("escape")
 	app.Settle()
-	if st.ActiveNav.GetUntracked() != nav || st.SelectedWorkspaceID.GetUntracked() != ws {
+	if fixture.ReadState(app, func() bool { return st.ActiveNav.GetUntracked() != nav || st.SelectedWorkspaceID.GetUntracked() != ws }) {
 		t.Fatal("Escape in an idle workspace navigated away")
 	}
 

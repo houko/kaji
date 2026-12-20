@@ -11,6 +11,7 @@ import (
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm/kaji/packages/client"
 	"github.com/yldm/kaji/packages/daemon/mcp"
 	"github.com/yldm/kaji/packages/protocol"
@@ -90,7 +91,7 @@ func AgentComputerUseShowsInTheDot(t *testing.T) {
 		t.Fatalf("screenshot: %+v", res.Content)
 	}
 
-	ui.WaitUntil(5*time.Second, func() bool { return len(app.RemoteDesktop.ControlledBy()) == 1 })
+	fixture.WaitState(t, ui, 5*time.Second, func() bool { return len(app.RemoteDesktop.ControlledBy()) == 1 })
 	dot := remoteControlDotSurface(ui)
 	if dot == nil {
 		t.Fatal("no dot while an agent operates the computer")
@@ -99,7 +100,7 @@ func AgentComputerUseShowsInTheDot(t *testing.T) {
 	dot.WaitFor("text:Release helper is in control", 5*time.Second)
 	dot.Screenshot("agent-computer-use-dot")
 	dot.Press("id:remote-control-dot-disconnect")
-	ui.WaitUntil(5*time.Second, func() bool { return len(app.RemoteDesktop.ControlledBy()) == 0 })
+	fixture.WaitState(t, ui, 5*time.Second, func() bool { return len(app.RemoteDesktop.ControlledBy()) == 0 })
 
 	if res := screenshot(); !res.IsError {
 		t.Fatal("the agent could still look at the screen after Disconnect")

@@ -32,7 +32,7 @@ func AcceptSettings(t *testing.T) {
 		return shell.Root{App: st}
 	}, nsgotest.Size(1280, 860), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}), fixture.EnglishStorage(nil))
 	app.WaitFor("id:home-surface", 10*time.Second)
-	app.WaitUntil(10*time.Second, func() bool { return st.ConnStatus.GetUntracked() == "connected" })
+	fixture.WaitState(t, app, 10*time.Second, func() bool { return st.ConnStatus.GetUntracked() == "connected" })
 	cfg := func() protocol.DaemonConfig {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -66,9 +66,9 @@ func AcceptSettings(t *testing.T) {
 	// General.
 	fixture.OpenSettingsSection(app, state.SettingsGeneral)
 	shot("01-general")
-	enter := st.EnterToSend.GetUntracked()
+	enter := fixture.ReadState(app, st.EnterToSend.GetUntracked)
 	app.Press("id:settings-item-general.enter-to-send >> role:switch")
-	app.WaitUntil(3*time.Second, func() bool { return st.EnterToSend.GetUntracked() != enter })
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.EnterToSend.GetUntracked() != enter })
 	app.WaitFor("id:settings-control >> text:All off", 3*time.Second)
 	app.Press("id:settings-automation")
 	app.Press("id:settings-control")
@@ -104,43 +104,43 @@ func AcceptSettings(t *testing.T) {
 	section(state.SettingsAppearance)
 	app.Press("id:settings-theme-select")
 	app.Press("id:settings-theme-select-2")
-	app.WaitUntil(3*time.Second, func() bool { return st.AppearancePref.GetUntracked() == "dark" })
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.AppearancePref.GetUntracked() == "dark" })
 	shot("03-appearance-dark")
 	app.Press("id:settings-theme-select")
 	app.Press("id:settings-theme-select-1")
-	app.WaitUntil(3*time.Second, func() bool { return st.AppearancePref.GetUntracked() == "light" })
-	tabs := st.ShowWorkspaceTabs.GetUntracked()
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.AppearancePref.GetUntracked() == "light" })
+	tabs := fixture.ReadState(app, st.ShowWorkspaceTabs.GetUntracked)
 	app.Press("id:settings-show-workspace-tabs")
-	app.WaitUntil(3*time.Second, func() bool { return st.ShowWorkspaceTabs.GetUntracked() != tabs })
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.ShowWorkspaceTabs.GetUntracked() != tabs })
 	app.ScrollIntoView("id:settings-chat-display-select")
 	app.Press("id:settings-chat-display-select")
 	app.Press("id:settings-chat-display-select-2")
-	app.WaitUntil(3*time.Second, func() bool { return st.Chat.Display.GetUntracked() != "" && st.Chat.Display.GetUntracked() != "full" })
-	outline := st.Chat.OutlineEnabled.GetUntracked()
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.Chat.Display.GetUntracked() != "" && st.Chat.Display.GetUntracked() != "full" })
+	outline := fixture.ReadState(app, st.Chat.OutlineEnabled.GetUntracked)
 	app.Press("id:settings-chat-outline-switch")
-	app.WaitUntil(3*time.Second, func() bool { return st.Chat.OutlineEnabled.GetUntracked() != outline })
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.Chat.OutlineEnabled.GetUntracked() != outline })
 	shot("04-appearance-chat")
 
 	// Notifications.
 	section(state.SettingsNotifications)
 	shot("05-notifications")
-	if !st.NotificationPreferences().Enabled {
+	if !fixture.ReadState(app, st.NotificationPreferences).Enabled {
 		t.Fatal("notifications start paused")
 	}
 	app.Press("id:settings-notify-enabled")
-	app.WaitUntil(3*time.Second, func() bool { return !st.NotificationPreferences().Enabled })
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return !st.NotificationPreferences().Enabled })
 	if app.Enabled("id:settings-notify-agent-finished") || app.Enabled("id:settings-notify-test") {
 		t.Fatal("event switches and the test button stay enabled while notifications are paused")
 	}
 	shot("06-notifications-paused")
 	app.Press("id:settings-notify-enabled")
-	app.WaitUntil(3*time.Second, func() bool { return st.NotificationPreferences().Enabled })
-	finished := st.NotificationPreferences().Events.AgentFinished
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.NotificationPreferences().Enabled })
+	finished := fixture.ReadState(app, st.NotificationPreferences).Events.AgentFinished
 	app.Press("id:settings-notify-agent-finished")
-	app.WaitUntil(3*time.Second, func() bool { return st.NotificationPreferences().Events.AgentFinished != finished })
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.NotificationPreferences().Events.AgentFinished != finished })
 	app.Press("id:settings-notify-sound-picker")
 	app.Press("id:settings-notify-sound-picker-1")
-	app.WaitUntil(3*time.Second, func() bool { return st.NotificationPreferences().Sound == protocol.NotificationSoundChime })
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.NotificationPreferences().Sound == protocol.NotificationSoundChime })
 	app.WaitFor("id:settings-notify-sound-preview", 3*time.Second)
 	app.Press("id:settings-notify-test")
 	app.WaitFor("id:settings-item-notifications.test >> text:/Sent|not shown/", 5*time.Second)
@@ -153,14 +153,14 @@ func AcceptSettings(t *testing.T) {
 	app.WaitFor("id:shortcut-key-"+first+" >> text:Press keys", 3*time.Second)
 	shot("08-shortcuts-recording")
 	app.Key("mod+shift+9")
-	app.WaitUntil(3*time.Second, func() bool { return st.Shell.ShortcutCombo(first) == "mod+shift+9" })
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.Shell.ShortcutCombo(first) == "mod+shift+9" })
 	if !app.Enabled("id:shortcut-reset-"+first) || !app.Enabled("id:shortcuts-reset-all") {
 		t.Fatal("an overridden shortcut cannot be reset")
 	}
 	app.Press("id:shortcut-unassign-" + first)
 	app.WaitFor("id:shortcut-key-"+first+" >> text:Unassigned", 3*time.Second)
 	app.Press("id:shortcuts-reset-all")
-	app.WaitUntil(3*time.Second, func() bool { return len(st.Shell.ShortcutOverrides.GetUntracked()) == 0 })
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return len(st.Shell.ShortcutOverrides.GetUntracked()) == 0 })
 	shot("09-shortcuts")
 
 	// Voice.
@@ -249,7 +249,7 @@ func AcceptSettings(t *testing.T) {
 	app.Press("id:profile-save")
 	app.WaitForGone("id:profile-form-error", 3*time.Second)
 	var profileID string
-	app.WaitUntil(5*time.Second, func() bool {
+	fixture.WaitState(t, app, 5*time.Second, func() bool {
 		for _, p := range st.Profiles.GetUntracked() {
 			if p.Name == "Reviewer" {
 				profileID = p.ID
@@ -366,7 +366,7 @@ func AcceptSettings(t *testing.T) {
 	app.Type("id:settings-item-push.register-device >> role:textbox", "accept-push-token")
 	fixture.ExpireToasts(app)
 	app.Press("id:settings-page-tunnels >> text:Save")
-	app.WaitUntil(5*time.Second, func() bool {
+	fixture.WaitState(t, app, 5*time.Second, func() bool {
 		return slices.ContainsFunc(st.PushDevices.GetUntracked(), func(d protocol.PushDevice) bool { return d.Token == "accept-push-token" })
 	})
 	app.WaitFor("text:Push device registered", 3*time.Second)
