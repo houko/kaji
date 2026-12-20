@@ -285,11 +285,20 @@ func (s sketch) backdrop(x, y, w, h int, pan float64) {
 }
 
 func (s sketch) poly(c int, pts ...[2]float32) {
-	b := s.img.Bounds()
-	r := vector.NewRasterizer(b.Dx(), b.Dy())
-	r.MoveTo(pts[0][0], pts[0][1])
+	// The rasterizer covers only the shape's bounds: a movie sheet is thousands of pixels wide, and rasterizing all of it for every small disc made a non-game office take about twice as long to build.
+	minX, minY, maxX, maxY := pts[0][0], pts[0][1], pts[0][0], pts[0][1]
 	for _, p := range pts[1:] {
-		r.LineTo(p[0], p[1])
+		minX, minY, maxX, maxY = min(minX, p[0]), min(minY, p[1]), max(maxX, p[0]), max(maxY, p[1])
+	}
+	b := image.Rect(int(math.Floor(float64(minX))), int(math.Floor(float64(minY))), int(math.Ceil(float64(maxX))), int(math.Ceil(float64(maxY)))).Intersect(s.img.Bounds())
+	if b.Empty() {
+		return
+	}
+	ox, oy := float32(b.Min.X), float32(b.Min.Y)
+	r := vector.NewRasterizer(b.Dx(), b.Dy())
+	r.MoveTo(pts[0][0]-ox, pts[0][1]-oy)
+	for _, p := range pts[1:] {
+		r.LineTo(p[0]-ox, p[1]-oy)
 	}
 	r.ClosePath()
 	r.Draw(s.img, b, image.NewUniform(rgb(c)), image.Point{})
