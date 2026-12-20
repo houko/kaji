@@ -48,7 +48,9 @@ Talk to Luna at the Signal house on the computer to start pairing. On the phone,
 
 Demo simulates reports and makes no product edits. For actual work, open the lead menu and select an existing Bot or hire a lead with your configured provider. Real turns can incur charges. Employees inherit the lead’s model and permission mode. New leads start in Ask mode. The practice folder is a fresh local directory, Git projects get a separate worktree, and ordinary folders are edited directly. Even a demo commission creates workspace and conversation records.
 
-The desktop scene uses [NSGo Game](https://github.com/nsgo-dev/game) with a perspective camera, a fixed-step game loop and original Kiln models. The build embeds 23 GLBs and 28 transparent Kiln renders for character portraits, party members, landmarks and equipment. The phone uses those renders without starting the game loop. Software rendering uses a projected navigation chart with the same movement and interactions. To regenerate them with Python 3 and Kiln, run `python3 apps/kaji/internal/ui/studio/models/build.py`, then `kiln check apps/kaji/internal/ui/studio/office.scene.yaml`.
+The desktop scene uses [NSGo Game](https://github.com/nsgo-dev/game) with a perspective camera, a fixed-step game loop and original Kiln models. The application embeds the finished models and illustrations. The phone uses the illustrations without starting the game loop. Software rendering uses a projected navigation chart with the same movement and interactions.
+
+Building and running Kaji requires no access to the private `houko/kaji-assets` repository. To rebuild Studio artwork, contributors with access can run `python3 assets/studio/rebuild.py` with Python 3, Git, Blender, Kiln and a POSIX shell. It fetches the pinned revision into a temporary checkout and compares the results with the shipped files. Use `--sources-only` for input verification or `--write` to refresh the application assets. Set `KAJI_ASSETS` to a local clone containing the pinned commit to avoid downloading the sources.
 
 ## Architecture
 

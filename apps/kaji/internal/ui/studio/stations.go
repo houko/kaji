@@ -110,7 +110,7 @@ func equipRoom(scene *scenemodel.Built, r roomLayout) {
 func vacateSeats(scene *scenemodel.Built, r roomLayout) {
 	for _, s := range r.Seats[r.furnished():] {
 		desk := s.desk()
-		// The bench desk is a group at the top of the room model, as models/build.py desk_station places it.
+		// The bench desk is a group at the top of the room model, as kaji-assets/studio/models/build.py desk_station places it.
 		for _, n := range scene.Models["room_"+r.ID].Nodes {
 			p := n.Local.Pos
 			if strings.HasPrefix(n.Name, "part") && !strings.Contains(n.Name, "_") && len(n.Children()) > 0 && absf(p.X-desk[0]) < .02 && absf(p.Z-desk[1]) < .02 {

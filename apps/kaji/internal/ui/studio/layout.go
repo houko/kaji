@@ -248,7 +248,7 @@ func (r *roomLayout) benchObstacles() []rect {
 	return append(out, r.Obstacles[cluster+1:]...)
 }
 
-// desk is where the desk in front of the seat stands: models/build.py centres each bench desk 0.65 m ahead of its chair.
+// desk is where the desk in front of the seat stands: kaji-assets/studio/models/build.py centres each bench desk 0.65 m ahead of its chair.
 func (s seat) desk() [2]float32 {
 	return [2]float32{s.Pos[0] + sin(s.Yaw)*.65, s.Pos[1] + cos(s.Yaw)*.65}
 }
