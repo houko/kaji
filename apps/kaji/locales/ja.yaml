@@ -6134,6 +6134,22 @@ studioDesignCheck:
   message: "デザイン検証"
 studioDesignCheckHint:
   message: "開発前に実行（任意） 例 kiln check assets/ship.glb"
+studioArtDirector:
+  message: "アートディレクター"
+studioGameProducer:
+  message: "ゲームプロデューサー"
+studioIndependentQA:
+  message: "独立 QA"
+studioQualityApprove:
+  message: "合格"
+studioQualityRevise:
+  message: "修正"
+studioQualityEscalate:
+  message: "要確認"
+studioQualityCheck:
+  message: "プレイテスト審査"
+studioQualityCheckHint:
+  message: "任意のテストコマンド・全員 8 点以上で合格"
 studioSignals:
   message: "プロジェクトのシグナル"
 studioSignalsHint:

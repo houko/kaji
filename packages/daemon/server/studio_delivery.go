@@ -72,12 +72,12 @@ func subscriptionLaunch() providers.LaunchOverride {
 
 // StudioDelivery authorizes one isolated project and its local-only review gates.
 type StudioDelivery struct {
-	Review                                         func(context.Context, protocol.BotItem) error
-	Brief, Objective, Criteria, Check, DesignCheck string
-	Unlimited                                      bool
-	Output                                         string
-	MaxTurns                                       int
-	ApproveLocal, Preflight, Resume                bool
+	Review                                                       func(context.Context, protocol.BotItem) error
+	Brief, Objective, Criteria, Check, DesignCheck, QualityCheck string
+	Unlimited                                                    bool
+	Output                                                       string
+	MaxTurns                                                     int
+	ApproveLocal, Preflight, Resume                              bool
 }
 
 type DeliveryResult struct {
@@ -96,19 +96,20 @@ type DeliveryResult struct {
 }
 
 type DeliveryStage struct {
-	Number             int                          `json:"number"`
-	Phase              string                       `json:"phase"`
-	Closed             bool                         `json:"closed"`
-	ReviewedEscalation string                       `json:"reviewedEscalation,omitempty"`
-	Room               string                       `json:"room"`
-	Summary            string                       `json:"summary"`
-	Checkpoint         string                       `json:"checkpoint,omitempty"`
-	ExitCode           *int                         `json:"exitCode,omitempty"`
-	Files              []string                     `json:"files,omitempty"`
-	Repairs            int                          `json:"repairs,omitempty"`
-	PreviousChecks     []protocol.StudioCheckResult `json:"previousChecks,omitempty"`
-	CheckFailure       string                       `json:"checkFailure,omitempty"`
-	Turns              int                          `json:"turns"`
+	QualityRounds      []protocol.StudioQualityRound `json:"qualityRounds,omitempty"`
+	Number             int                           `json:"number"`
+	Phase              string                        `json:"phase"`
+	Closed             bool                          `json:"closed"`
+	ReviewedEscalation string                        `json:"reviewedEscalation,omitempty"`
+	Room               string                        `json:"room"`
+	Summary            string                        `json:"summary"`
+	Checkpoint         string                        `json:"checkpoint,omitempty"`
+	ExitCode           *int                          `json:"exitCode,omitempty"`
+	Files              []string                      `json:"files,omitempty"`
+	Repairs            int                           `json:"repairs,omitempty"`
+	PreviousChecks     []protocol.StudioCheckResult  `json:"previousChecks,omitempty"`
+	CheckFailure       string                        `json:"checkFailure,omitempty"`
+	Turns              int                           `json:"turns"`
 }
 
 func (o StudioDelivery) validate() error {
@@ -118,6 +119,9 @@ func (o StudioDelivery) validate() error {
 	}
 	if o.ApproveLocal == o.Preflight || !validTurns {
 		return errors.New("choose preflight or local approval and either a turn limit of 1–40 or explicit unlimited turns")
+	}
+	if o.QualityCheck != "" && (strings.TrimSpace(o.QualityCheck) == "" || len(o.QualityCheck) > 4096 || strings.ContainsRune(o.QualityCheck, 0)) {
+		return errors.New("invalid quality check")
 	}
 	if o.DesignCheck != "" && (strings.TrimSpace(o.DesignCheck) == "" || len(o.DesignCheck) > 4096 || strings.ContainsRune(o.DesignCheck, 0)) {
 		return errors.New("invalid design check")
@@ -212,6 +216,11 @@ func runDelivery(ctx context.Context, o StudioDelivery, provider providers.Provi
 		}
 	}()
 	if !o.Resume {
+		if o.QualityCheck != "" {
+			if err = os.WriteFile(filepath.Join(root, "quality-check"), []byte(strings.TrimSpace(o.QualityCheck)), 0600); err != nil {
+				return result, err
+			}
+		}
 		if o.DesignCheck != "" {
 			if err = os.WriteFile(filepath.Join(root, "design-check"), []byte(strings.TrimSpace(o.DesignCheck)), 0600); err != nil {
 				return result, err
@@ -292,7 +301,7 @@ func runDelivery(ctx context.Context, o StudioDelivery, provider providers.Provi
 			}
 			return DeliveryResult{Preflight: true}, nil
 		}
-		first, err := cl.StudioOrder(ctx, protocol.StudioOrder{Managed: true, Company: true, Enqueue: true, RecruitHeads: true, Room: "product", Seats: 1, ProjectID: project.ID, BotID: lead.ID, BudgetUSD: 10, Brief: o.Brief, Objective: o.Objective, Criteria: o.Criteria, Check: o.Check, DesignCheck: o.DesignCheck})
+		first, err := cl.StudioOrder(ctx, protocol.StudioOrder{Managed: true, Company: true, Enqueue: true, RecruitHeads: true, Room: "product", Seats: 1, ProjectID: project.ID, BotID: lead.ID, BudgetUSD: 10, Brief: o.Brief, Objective: o.Objective, Criteria: o.Criteria, Check: o.Check, DesignCheck: o.DesignCheck, QualityCheck: o.QualityCheck})
 		if err != nil {
 			return result, err
 		}
@@ -345,7 +354,7 @@ func runDelivery(ctx context.Context, o StudioDelivery, provider providers.Provi
 func (o StudioDelivery) approveDelivery(ctx context.Context, it protocol.BotItem) error {
 	m := it.Studio
 	last := len(protocol.StudioCycle) - 1
-	if it.Status != protocol.BotItemNeedsYou || m == nil || m.OwnerReview || m.Phase != "review" || m.Evidence == nil || m.Evidence.Failure != "" || strings.TrimSpace(it.Summary) == "" || m.BudgetReached() {
+	if it.Status != protocol.BotItemNeedsYou || m == nil || !m.QualityApproved() || m.OwnerReview || m.Phase != "review" || m.Evidence == nil || m.Evidence.Failure != "" || strings.TrimSpace(it.Summary) == "" || m.BudgetReached() {
 		return errors.New("manual review required")
 	}
 	if m.DecisionReason != "" {
@@ -395,7 +404,7 @@ func (r *DeliveryResult) follow(ctx context.Context, cl *client.Client, cycle, p
 			if it.Status == protocol.BotItemClosed {
 				closed++
 				if m.Stage == protocol.StudioReleaseStage && r.Package.Path == "" {
-					if !m.Evidence.Passed() {
+					if !m.QualityApproved() || !m.Evidence.Passed() {
 						return errors.New("missing verified release evidence")
 					}
 					pkg, err := cl.StudioPackage(ctx, it)

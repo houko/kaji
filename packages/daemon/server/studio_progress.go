@@ -64,6 +64,9 @@ func (r *DeliveryResult) saveProgress() error {
 func deliveryStage(it protocol.BotItem) DeliveryStage {
 	m := it.Studio
 	s := DeliveryStage{Room: m.Room, Summary: it.Summary, Number: m.Stage + 1, Phase: m.Phase, Closed: it.Status == protocol.BotItemClosed}
+	if m.Stage == protocol.StudioEngineeringStage {
+		s.QualityRounds = m.QualityRounds
+	}
 	s.Repairs, s.PreviousChecks, s.Turns = m.RepairsUsed, m.PastChecks, len(m.Charges)
 	if m.ManagerEscalated && s.Closed {
 		s.ReviewedEscalation = m.DecisionReason
@@ -88,7 +91,7 @@ func (r *DeliveryResult) snapshot(items []protocol.BotItem, provider string, o S
 		if m == nil || m.Cycle != r.Cycle || m.ProjectID != r.ProjectID || m.Provider != provider || m.Stage < 0 || m.Stage >= len(stages) || stages[m.Stage].Number != 0 || m.Room != protocol.StudioCycle[m.Stage].Room {
 			return errors.New("unexpected delivery project or stage")
 		}
-		if m.Check != order.StageCheck(m.Stage) {
+		if m.Check != order.StageCheck(m.Stage) || m.QualityCheck != strings.TrimSpace(o.QualityCheck) {
 			return errors.New("check differs from the original delivery")
 		}
 		stages[m.Stage] = deliveryStage(it)
@@ -110,6 +113,11 @@ func resumeDeliveryStage(ctx context.Context, cl *client.Client, items []protoco
 			action = "resume"
 		case m.Phase == "review" && !m.ManagerEscalated && m.DecisionReason == bots.ErrStudioTurnLimit.Error() && m.Evidence != nil && m.Evidence.Failure == "" && (m.Check == "" || m.Evidence.Passed()):
 			action = "resume-review"
+			if !m.QualityApproved() {
+				action = "recheck"
+			}
+		case m.Phase == "review" && m.Stage == protocol.StudioEngineeringStage && m.Evidence.Passed() && !m.QualityApproved():
+			action = "recheck"
 		default:
 			return nil
 		}
@@ -137,6 +145,10 @@ func (r DeliveryResult) validateResume(o StudioDelivery) error {
 		return errors.New("missing delivery database")
 	}
 	// The daemon may start queued work on boot. Verify the command before opening its database.
+	quality, err := os.ReadFile(filepath.Join(root, "quality-check"))
+	if err != nil && !os.IsNotExist(err) || string(quality) != strings.TrimSpace(o.QualityCheck) {
+		return errors.New("quality check differs from the original delivery")
+	}
 	design, err := os.ReadFile(filepath.Join(root, "design-check"))
 	if err != nil && !os.IsNotExist(err) || string(design) != strings.TrimSpace(o.DesignCheck) {
 		return errors.New("design check differs from the original delivery")

@@ -5,6 +5,9 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,6 +47,12 @@ func TestStudioDeliveryAuthorization(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, invalid := range []string{"  ", "exit 0\x00", strings.Repeat("x", 4097)} {
+		unlimited.DesignCheck = ""
+		unlimited.QualityCheck = invalid
+		if unlimited.validate() == nil {
+			t.Fatal("accepted invalid quality check")
+		}
+		unlimited.QualityCheck = ""
 		unlimited.DesignCheck = invalid
 		if unlimited.validate() == nil {
 			t.Fatal("accepted invalid design check")
@@ -137,6 +146,66 @@ func TestStudioUnlimitedDesignDelivery(t *testing.T) {
 	}
 }
 
+func TestStudioQualityDelivery(t *testing.T) {
+	dir := t.TempDir()
+	for i, name := range []string{"ready.png", "pickup.png"} {
+		frame := image.NewGray(image.Rect(0, 0, 320, 240))
+		frame.Pix[0] = byte(i)
+		f, err := os.Create(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := png.Encode(f, frame); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	provider := &companyProvider{peers: make(chan struct{}, 1)}
+	o := StudioDelivery{
+		Output: filepath.Join(dir, "delivery"), ApproveLocal: true, Unlimited: true,
+		Brief: "Build a puzzle", Objective: "Improve onboarding", Criteria: "Check all files",
+		Check:        "test -f art && test -f game && test -f tests",
+		QualityCheck: fmt.Sprintf(`cp '%s'/*.png "$KAJI_REVIEW_DIR/" && echo '{"playtest":"score advanced","frames":["ready.png","pickup.png"]}' > "$KAJI_REVIEW_DIR/report.json"`, dir),
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	result, err := runDelivery(ctx, o, provider, t.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := result.Stages[protocol.StudioEngineeringStage]
+	q := d.QualityRounds
+	if !d.Closed || d.Repairs != 1 || provider.critiques.Load() != 6 || len(q) != 2 || q[0].Tree == q[1].Tree || q[0].Verdicts[0].Fix != "increase contrast" || len(q[1].Verdicts) != 3 || result.Package.Commit == "" {
+		t.Fatalf("expected full re-review and release after repair: %+v", d)
+	}
+}
+
+func TestStudioQualityMissingEvidence(t *testing.T) {
+	provider := &companyProvider{peers: make(chan struct{}, 1)}
+	o := StudioDelivery{
+		Output: filepath.Join(t.TempDir(), "delivery"), ApproveLocal: true, Unlimited: true,
+		Brief: "Build a puzzle", Objective: "Improve onboarding", Criteria: "Check all files",
+		Check: "test -f art && test -f game && test -f tests", QualityCheck: "true",
+		Review: func(context.Context, protocol.BotItem) error { t.Fatal("offered manual bypass"); return nil },
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	for i := 1; i <= 2; i++ {
+		result, err := runDelivery(ctx, o, provider, t.Logf)
+		if err == nil || result.State != "paused" || result.Package.Commit != "" || provider.critiques.Load() != 0 || provider.repairs.Load() != 0 {
+			t.Fatalf("missing evidence did not block the delivery: %v", err)
+		}
+		q := result.Stages[protocol.StudioEngineeringStage].QualityRounds
+		if len(q) != i || !strings.Contains(q[i-1].Failure, "report.json") {
+			t.Fatalf("missing review failure: %v", q)
+		}
+		o.Resume = true
+		o.Brief, o.Objective, o.Criteria = "", "", ""
+	}
+}
+
 func TestStudioDeliveryReview(t *testing.T) {
 	var o StudioDelivery
 	exit := 0
@@ -222,6 +291,11 @@ func TestStudioDeliveryRecovery(t *testing.T) {
 		t.Fatalf("added design check on resume: %v", err)
 	}
 	o.DesignCheck = ""
+	o.QualityCheck = "exit 0"
+	if err := paused.validateResume(o); err == nil || !strings.Contains(err.Error(), "quality check differs") {
+		t.Fatalf("added quality check on resume: %v", err)
+	}
+	o.QualityCheck = ""
 	trusted := o.Check
 	o.Check = "false"
 	if _, err := runDelivery(ctx, o, provider, t.Logf); err == nil || !strings.Contains(err.Error(), "check differs") {

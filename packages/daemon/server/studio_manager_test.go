@@ -24,6 +24,7 @@ type companyProvider struct {
 	invalidReply  bool
 	oversizedPlan bool
 	reportsOnly   bool
+	critiques     atomic.Int32
 	planAttempts  atomic.Int32
 	repairs       atomic.Int32
 	plans         atomic.Int32
@@ -69,7 +70,14 @@ func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, 
 		text = `[{"title":"make art","department":"design"},{"title":"make game","department":"engineering"},{"title":"add tests","department":"launch","dependsOn":[1,2]}]`
 	case strings.HasPrefix(r.Prompt, "[Studio strategy]"):
 		p.plans.Add(1)
-		if !strings.Contains(r.Prompt, "Improve onboarding") || !strings.Contains(r.Prompt, "1 of 2 recorded checks passed") {
+		history := "1 of 2 recorded checks passed"
+		if p.critiques.Load() > 0 {
+			history = "2 of 2 recorded checks passed"
+			if !strings.Contains(r.Prompt, "art director 6/10 revise increase contrast") || !strings.Contains(r.Prompt, "Playtest 2 on") {
+				return providers.TurnResult{}, fmt.Errorf("strategy lacks review history")
+			}
+		}
+		if !strings.Contains(r.Prompt, "Improve onboarding") || !strings.Contains(r.Prompt, history) {
 			return providers.TurnResult{}, fmt.Errorf("strategy lacks objective or check history")
 		}
 		if p.signals != "" && !strings.Contains(r.Prompt, p.signals) {
@@ -80,6 +88,21 @@ func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, 
 			break
 		}
 		text = `{"action":"propose","reason":"A check needed a repair.","brief":"Add onboarding regression tests","criteria":"Launch passes without a retry."}`
+	case strings.HasPrefix(r.Prompt, "[Studio quality "):
+		index := int(p.critiques.Add(1)) - 1
+		role := protocol.StudioQualityRoles[index%len(protocol.StudioQualityRoles)]
+		if !strings.HasPrefix(r.Prompt, "[Studio quality "+role+"]") || !strings.Contains(r.Prompt, "score advanced") || len(r.Attachments) != 2 || strings.Contains(r.Prompt, "increase contrast") {
+			return providers.TurnResult{}, fmt.Errorf("incomplete or biased panel evidence for %s", role)
+		}
+		for _, image := range r.Attachments {
+			if _, err := os.Stat(image.Path); err != nil || image.Type != "image" {
+				return providers.TurnResult{}, fmt.Errorf("missing image for %s", role)
+			}
+		}
+		text = `{"score":8,"action":"approve","observation":"pickup is visible"}`
+		if index == 0 {
+			text = `{"score":6,"action":"revise","observation":"ship blends into background","fix":"increase contrast"}`
+		}
 	case strings.HasPrefix(r.Prompt, "[Studio manager]"):
 		if p.reviewStarted != nil {
 			close(p.reviewStarted)

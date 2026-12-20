@@ -314,8 +314,8 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		floor                    int
 	}
 	type assignmentDraft struct {
-		brief, criteria, check, designCheck *core.Signal[string]
-		planID                              string
+		brief, criteria, check, designCheck, qualityCheck *core.Signal[string]
+		planID                                            string
 	}
 	plans := core.NewPersisted(cx, "kaji.studio.plans."+app.ActiveHostID.Get(), []studioPlan{}, core.PersistOptions{})
 	storePlans := func(list []studioPlan) bool {
@@ -446,15 +446,18 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	draft := func() *assignmentDraft {
 		key := draftKey{find(baseID.Get()).WorkspaceID, project.Get(), currentRoom().id, floorIndex.Get()}
 		if drafts[key] == nil {
-			drafts[key] = &assignmentDraft{designCheck: core.NewSignal(cx, ""), check: core.NewSignal(cx, ""), brief: core.NewSignal(cx, ""), criteria: core.NewSignal(cx, "")}
+			drafts[key] = &assignmentDraft{qualityCheck: core.NewSignal(cx, ""), designCheck: core.NewSignal(cx, ""), check: core.NewSignal(cx, ""), brief: core.NewSignal(cx, ""), criteria: core.NewSignal(cx, "")}
 		}
 		return drafts[key]
 	}
 	brief := func() string { return draft().brief.Get() }
 	criteria := func() string { return draft().criteria.Get() }
 	check := func() string { return draft().check.Get() }
+	qualityCheck := func() string { return draft().qualityCheck.Get() }
 	designCheck := func() string { return draft().designCheck.Get() }
-	hasDraft := func() bool { return brief() != "" || criteria() != "" || check() != "" || designCheck() != "" }
+	hasDraft := func() bool {
+		return brief() != "" || criteria() != "" || check() != "" || designCheck() != "" || qualityCheck() != ""
+	}
 	// Looking at a room must not rewind the handoff to the next team.
 	latest := func(workspace string) protocol.BotItem {
 		var last protocol.BotItem
@@ -779,7 +782,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			return false
 		}
 		rounds, watch := count(autoRounds.Get(), protocol.MaxStudioAutoRounds), count(watchHours.Get(), protocol.MaxStudioWatchHours)
-		return rounds < 0 || rounds > 0 && strings.TrimSpace(objective.Get()) == "" || count(repairs.Get(), protocol.MaxStudioRepairs) < 0 || watch < 0 || watch > 0 && (rounds == 0 || strings.TrimSpace(signals.Get()) == "")
+		return len(qualityCheck()) > 4096 || rounds < 0 || rounds > 0 && strings.TrimSpace(objective.Get()) == "" || count(repairs.Get(), protocol.MaxStudioRepairs) < 0 || watch < 0 || watch > 0 && (rounds == 0 || strings.TrimSpace(signals.Get()) == "")
 	}
 	missingMandate := func() bool {
 		if !managed.Get() {
@@ -848,6 +851,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			order.CheckMinutes = count(checkMinutes.Get(), protocol.MaxStudioCheckMinutes)
 			order.Managed = managed.Get()
 			if order.Managed {
+				if order.ProjectID != "" {
+					order.QualityCheck = strings.TrimSpace(qualityCheck())
+				}
 				order.Objective = strings.TrimSpace(objective.Get())
 				order.AutoRelease = autoRelease.Get()
 				order.AutoRounds = count(autoRounds.Get(), protocol.MaxStudioAutoRounds)
@@ -864,7 +870,8 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			if planID != "" {
 				storePlans(slices.DeleteFunc(slices.Clone(plans.GetUntracked()), func(p studioPlan) bool { return p.ID == planID }))
 			}
-			if submitted.planID == planID && submitted.brief.Get() == order.Brief && submitted.criteria.Get() == order.Criteria && submitted.check.Get() == order.Check && (!cycle || strings.TrimSpace(submitted.designCheck.Get()) == order.DesignCheck) {
+			if submitted.planID == planID && submitted.brief.Get() == order.Brief && submitted.criteria.Get() == order.Criteria && submitted.check.Get() == order.Check && (!cycle || strings.TrimSpace(submitted.designCheck.Get()) == order.DesignCheck) && (!order.Managed || strings.TrimSpace(submitted.qualityCheck.Get()) == order.QualityCheck) {
+				submitted.qualityCheck.Set("")
 				submitted.designCheck.Set("")
 				submitted.check.Set("")
 				submitted.planID = ""
@@ -952,7 +959,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			return
 		}
 		d := draft()
-		p := studioPlan{NativeSwarm: native.Get(), DesignCheck: designCheck(), Check: check(), ID: d.planID, Workspace: find(baseID.Get()).WorkspaceID, Project: project.Get(), Room: currentRoom().id, Lead: lead.Get(), Brief: brief(), Criteria: criteria(), Floor: floorIndex.Get(), Seats: seatCount()}
+		p := studioPlan{NativeSwarm: native.Get(), QualityCheck: qualityCheck(), DesignCheck: designCheck(), Check: check(), ID: d.planID, Workspace: find(baseID.Get()).WorkspaceID, Project: project.Get(), Room: currentRoom().id, Lead: lead.Get(), Brief: brief(), Criteria: criteria(), Floor: floorIndex.Get(), Seats: seatCount()}
 		if native.Get() {
 			p.Seats, p.Parallelism = members(), parallel()
 			p.Kickoff = kickoff.Get()
@@ -966,6 +973,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			d.brief.Set("")
 			d.criteria.Set("")
 			d.check.Set("")
+			d.qualityCheck.Set("")
 			d.designCheck.Set("")
 			d.planID = ""
 			if !terminal {
@@ -1027,6 +1035,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		d.brief.Set(p.Brief)
 		d.criteria.Set(p.Criteria)
 		d.check.Set(p.Check)
+		d.qualityCheck.Set(p.QualityCheck)
 		d.designCheck.Set(p.DesignCheck)
 		if !terminal {
 			openPanel(department)
@@ -1173,7 +1182,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		return core.Dynamic(func(cx *core.Scope) core.Node {
 			if revising.Get() != it.ID {
 				e := it.Studio.Evidence
-				blocked := e != nil && (e.Failure != "" || it.Studio.Check != "" && !e.Passed())
+				blocked := !it.Studio.QualityApproved() || e != nil && (e.Failure != "" || it.Studio.Check != "" && !e.Passed())
 				buttons := []core.Node{
 					motion.Action{TestID: "studio-accept", Icon: lucide.CheckCheck, Size: ui.SizeSmall, Disabled: func() bool { return blocked || game.Busy.Get() }, TextFunc: func() string {
 						if it.Studio.Strategy != nil && it.Studio.Strategy.Action == "propose" && !it.Studio.OwnerReview {
@@ -1533,7 +1542,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 					})
 				}
 				evidence = append(evidence, version("restore-start", m.StartCheckpoint, locales.StudioRestoreBase), version("restore-result", e.Checkpoint, locales.StudioRestoreResult))
-				if it.Status == protocol.BotItemClosed && m.ProjectID != "" && e.Failure == "" && (m.Check == "" || e.Passed()) {
+				if it.Status == protocol.BotItemClosed && m.ProjectID != "" && e.Failure == "" && m.QualityApproved() && (m.Check == "" || e.Passed()) {
 					evidence = append(evidence, small("studio-handoff", lucide.GitBranch, func() string {
 						if h := m.Handoff; h != nil {
 							return locales.StudioHandoffBranch(cx) + " · " + h.Branch
@@ -1584,7 +1593,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			}
 			context = append(context, ui.Textf(func() string {
 				status := locales.StudioUnchecked(cx)
-				if e.Failure != "" {
+				if !m.QualityApproved() && m.Phase == "review" {
+					status = locales.StudioQualityCheck(cx) + " · " + locales.StudioFailedCheck(cx)
+				} else if e.Failure != "" {
 					status = locales.StudioFailedCheck(cx)
 				} else if e.Passed() {
 					status = locales.StudioPassedCheck(cx)
@@ -1600,7 +1611,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 				}
 				return status
 			}, 13, ui.Semibold, func() core.Color {
-				if e.Failure != "" {
+				if e.Failure != "" || !m.QualityApproved() && m.Phase == "review" {
 					return core.RGB(0xff918a)
 				}
 				if e.Passed() {
@@ -1619,6 +1630,30 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			}
 			if m.Check != "" && it.Status != protocol.BotItemNeedsYou {
 				evidence = append(evidence, ui.Textf(func() string { return m.Check }, 12, ui.Regular, colors.Muted))
+			}
+			for i, q := range m.QualityRounds {
+				evidence = append(evidence, core.Text{Content: fmt.Sprintf("%s · %d\n%s", locales.StudioQualityCheck(cx), i+1, strings.TrimSpace(q.Playtest+"\n"+q.Failure)), Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Text)})
+				for _, v := range q.Verdicts {
+					role, action := v.Role, v.Action
+					switch role {
+					case "art director":
+						role = locales.StudioArtDirector(cx)
+					case "game producer":
+						role = locales.StudioGameProducer(cx)
+					case "independent QA":
+						role = locales.StudioIndependentQA(cx)
+					}
+					switch action {
+					case "approve":
+						action = locales.StudioQualityApprove(cx)
+					case "revise":
+						action = locales.StudioQualityRevise(cx)
+					case "escalate":
+						action = locales.StudioQualityEscalate(cx)
+					}
+					detail := fmt.Sprintf("%s · %d/10 · %s\n%s", role, v.Score, action, strings.TrimSpace(v.Observation+" "+v.Fix))
+					evidence = append(evidence, core.Text{Content: detail, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Text)})
+				}
 			}
 			if e.Failure != "" || e.Output != "" {
 				detail := strings.TrimSpace(e.Failure + "\n" + e.Output)
@@ -2280,6 +2315,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 						}},
 						core.Show{When: func() bool { return project.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 							return motion.Input{TestID: "studio-signals", Value: signals.Get, OnChange: signals.Set, LabelFunc: func() string { return locales.StudioSignals(cx) }, PlaceholderFunc: func() string { return locales.StudioSignalsHint(cx) }}
+						}},
+						core.Show{When: func() bool { return managed.Get() && project.Get() != "" && candidate().Provider != "demo" }, Then: func(cx *core.Scope) core.Node {
+							return motion.Input{TestID: "studio-quality-check", Value: qualityCheck, OnChange: func(v string) { draft().qualityCheck.Set(v) }, LabelFunc: func() string { return locales.StudioQualityCheck(cx) }, PlaceholderFunc: func() string { return locales.StudioQualityCheckHint(cx) }}
 						}},
 						core.Show{When: managed.Get, Then: func(cx *core.Scope) core.Node {
 							return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
@@ -3897,12 +3935,12 @@ func officeAttention(items []protocol.BotItem, agents []protocol.AgentSnapshot, 
 }
 
 type studioPlan struct {
-	Kickoff                                                                 bool
-	Parallelism                                                             int
-	Budget, Quotas                                                          string
-	NativeSwarm                                                             bool
-	ID, Workspace, Project, Room, Lead, Brief, Criteria, Check, DesignCheck string
-	Floor, Seats                                                            int
+	Kickoff                                                                               bool
+	Parallelism                                                                           int
+	Budget, Quotas                                                                        string
+	NativeSwarm                                                                           bool
+	ID, Workspace, Project, Room, Lead, Brief, Criteria, Check, DesignCheck, QualityCheck string
+	Floor, Seats                                                                          int
 }
 
 type officeFloors struct {

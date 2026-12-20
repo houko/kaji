@@ -52,7 +52,7 @@ func studioFindings(op *protocol.StudioOperations, all []protocol.BotItem) {
 			if m.Phase == "review" && len(op.Knowledge) < 100 {
 				entry.Kind = "accepted"
 				entry.Detail = excerptRunes(strings.TrimSpace(it.Summary+" "+m.Minutes+" "+m.Feedback), 600)
-				if m.Stage == protocol.StudioReleaseStage && m.Cycle != "" && m.Evidence.Passed() && m.Evidence.Checkpoint != "" {
+				if m.Stage == protocol.StudioReleaseStage && m.Cycle != "" && m.QualityApproved() && m.Evidence.Passed() && m.Evidence.Checkpoint != "" {
 					entry.Kind = "release"
 				}
 				if entry.Detail != "" || entry.Kind == "release" {

@@ -48,10 +48,11 @@ var StudioCycle = [...]struct {
 
 // Stage positions with their own rules.
 const (
-	StudioDesignStage     = 2
-	StudioReleaseStage    = 5
-	StudioOperationsStage = 6
-	StudioFinanceStage    = len(StudioCycle) - 1
+	StudioDesignStage      = 2
+	StudioEngineeringStage = 3
+	StudioReleaseStage     = 5
+	StudioOperationsStage  = 6
+	StudioFinanceStage     = len(StudioCycle) - 1
 )
 
 // StageCheck selects the owner's verification command for a company stage.
@@ -118,6 +119,7 @@ type StudioOrder struct {
 	Heads        map[string]StudioModel `json:"heads,omitempty"`
 	Quotas       string                 `json:"quotas,omitempty"`
 	Upper        bool                   `json:"upper,omitempty"`
+	QualityCheck string                 `json:"qualityCheck,omitempty"`
 	DesignCheck  string                 `json:"designCheck,omitempty"`
 	Check        string                 `json:"check,omitempty"`
 	Delivery     bool                   `json:"delivery,omitempty"`
@@ -313,6 +315,7 @@ type StudioTask struct {
 type StudioMandate struct {
 	Objective    string  `json:"objective"`
 	Round        int     `json:"round"`
+	QualityCheck string  `json:"qualityCheck,omitempty"`
 	DesignCheck  string  `json:"designCheck,omitempty"`
 	Check        string  `json:"check,omitempty"`
 	Signals      string  `json:"signals,omitempty"`
@@ -356,58 +359,60 @@ type StudioMission struct {
 	// Only a validated manager verdict can request interactive sign-off. Operational errors also use the legacy escalate decision.
 	ManagerEscalated bool `json:"managerEscalated,omitempty"`
 
-	StrategyTree    string              `json:"strategyTree,omitempty"`
-	Mandate         *StudioMandate      `json:"mandate,omitempty"`
-	Strategy        *StudioStrategy     `json:"strategy,omitempty"`
-	StrategyUsed    bool                `json:"strategyUsed,omitempty"`
-	NextCycle       string              `json:"nextCycle,omitempty"`
-	OwnerReview     bool                `json:"ownerReview,omitempty"`
-	ResumeTree      string              `json:"resumeTree,omitempty"`
-	PastChecks      []StudioCheckResult `json:"pastChecks,omitempty"`
-	ManagerID       string              `json:"managerId,omitempty"`
-	Decision        string              `json:"decision,omitempty"`
-	DecisionReason  string              `json:"decisionReason,omitempty"`
-	ReworkReason    string              `json:"reworkReason,omitempty"`
-	RepairsUsed     int                 `json:"repairsUsed,omitempty"`
-	Repairs         int                 `json:"repairs,omitempty"`
-	ManagerProvider string              `json:"managerProvider,omitempty"`
-	ManagerModel    string              `json:"managerModel,omitempty"`
-	Fallback        string              `json:"fallback,omitempty"`
-	AutoRelease     bool                `json:"autoRelease,omitempty"`
-	Signals         string              `json:"signals,omitempty"`
-	SignalReport    string              `json:"signalReport,omitempty"`
-	Handoff         *StudioHandoff      `json:"handoff,omitempty"`
-	TurnMinutes     int                 `json:"turnMinutes,omitempty"`
-	CheckMinutes    int                 `json:"checkMinutes,omitempty"`
-	WatchedAt       *time.Time          `json:"watchedAt,omitempty"`
-	Actions         []StudioAction      `json:"actions,omitempty"`
-	QueuePermission BotPermissionMode   `json:"queuePermission,omitempty"`
-	PriorUSD        float64             `json:"priorUsd,omitempty"`
-	PriorTurns      int                 `json:"priorTurns,omitempty"`
-	MaxTurns        int                 `json:"maxTurns,omitempty"`
-	Cycle           string              `json:"cycle,omitempty"`
-	Stage           int                 `json:"stage,omitempty"`
-	CheckpointReady bool                `json:"checkpointReady,omitempty"`
-	Priority        int                 `json:"priority,omitempty"`
-	AutoResume      bool                `json:"autoResume,omitempty"`
-	Recoveries      int                 `json:"recoveries,omitempty"`
-	QueuedAt        *time.Time          `json:"queuedAt,omitempty"`
-	StartedAt       *time.Time          `json:"startedAt,omitempty"`
-	Minutes         string              `json:"minutes,omitempty"`
-	Resources       []string            `json:"resources,omitempty"`
-	Kickoff         bool                `json:"kickoff,omitempty"`
-	Level           int                 `json:"level,omitempty"`
-	StartCheckpoint string              `json:"startCheckpoint,omitempty"`
-	Restored        map[string]string   `json:"restored,omitempty"`
-	RosterRevision  int                 `json:"rosterRevision,omitempty"`
-	BudgetUSD       float64             `json:"budgetUsd,omitempty"`
-	Quotas          string              `json:"quotas,omitempty"`
-	Upper           bool                `json:"upper,omitempty"`
-	Tasks           []StudioTask        `json:"tasks,omitempty"`
-	BaseTree        string              `json:"baseTree,omitempty"`
-	Check           string              `json:"check,omitempty"`
-	Evidence        *StudioEvidence     `json:"evidence,omitempty"`
-	Model           string              `json:"model,omitempty"`
+	StrategyTree    string               `json:"strategyTree,omitempty"`
+	Mandate         *StudioMandate       `json:"mandate,omitempty"`
+	Strategy        *StudioStrategy      `json:"strategy,omitempty"`
+	StrategyUsed    bool                 `json:"strategyUsed,omitempty"`
+	NextCycle       string               `json:"nextCycle,omitempty"`
+	OwnerReview     bool                 `json:"ownerReview,omitempty"`
+	ResumeTree      string               `json:"resumeTree,omitempty"`
+	PastChecks      []StudioCheckResult  `json:"pastChecks,omitempty"`
+	ManagerID       string               `json:"managerId,omitempty"`
+	Decision        string               `json:"decision,omitempty"`
+	DecisionReason  string               `json:"decisionReason,omitempty"`
+	ReworkReason    string               `json:"reworkReason,omitempty"`
+	RepairsUsed     int                  `json:"repairsUsed,omitempty"`
+	Repairs         int                  `json:"repairs,omitempty"`
+	ManagerProvider string               `json:"managerProvider,omitempty"`
+	ManagerModel    string               `json:"managerModel,omitempty"`
+	Fallback        string               `json:"fallback,omitempty"`
+	AutoRelease     bool                 `json:"autoRelease,omitempty"`
+	Signals         string               `json:"signals,omitempty"`
+	SignalReport    string               `json:"signalReport,omitempty"`
+	Handoff         *StudioHandoff       `json:"handoff,omitempty"`
+	TurnMinutes     int                  `json:"turnMinutes,omitempty"`
+	CheckMinutes    int                  `json:"checkMinutes,omitempty"`
+	WatchedAt       *time.Time           `json:"watchedAt,omitempty"`
+	Actions         []StudioAction       `json:"actions,omitempty"`
+	QueuePermission BotPermissionMode    `json:"queuePermission,omitempty"`
+	PriorUSD        float64              `json:"priorUsd,omitempty"`
+	PriorTurns      int                  `json:"priorTurns,omitempty"`
+	MaxTurns        int                  `json:"maxTurns,omitempty"`
+	Cycle           string               `json:"cycle,omitempty"`
+	Stage           int                  `json:"stage,omitempty"`
+	CheckpointReady bool                 `json:"checkpointReady,omitempty"`
+	Priority        int                  `json:"priority,omitempty"`
+	AutoResume      bool                 `json:"autoResume,omitempty"`
+	Recoveries      int                  `json:"recoveries,omitempty"`
+	QueuedAt        *time.Time           `json:"queuedAt,omitempty"`
+	StartedAt       *time.Time           `json:"startedAt,omitempty"`
+	Minutes         string               `json:"minutes,omitempty"`
+	Resources       []string             `json:"resources,omitempty"`
+	Kickoff         bool                 `json:"kickoff,omitempty"`
+	Level           int                  `json:"level,omitempty"`
+	StartCheckpoint string               `json:"startCheckpoint,omitempty"`
+	Restored        map[string]string    `json:"restored,omitempty"`
+	RosterRevision  int                  `json:"rosterRevision,omitempty"`
+	BudgetUSD       float64              `json:"budgetUsd,omitempty"`
+	Quotas          string               `json:"quotas,omitempty"`
+	Upper           bool                 `json:"upper,omitempty"`
+	Tasks           []StudioTask         `json:"tasks,omitempty"`
+	BaseTree        string               `json:"baseTree,omitempty"`
+	QualityCheck    string               `json:"qualityCheck,omitempty"`
+	QualityRounds   []StudioQualityRound `json:"qualityRounds,omitempty"`
+	Check           string               `json:"check,omitempty"`
+	Evidence        *StudioEvidence      `json:"evidence,omitempty"`
+	Model           string               `json:"model,omitempty"`
 
 	// Kind and Language are stamped from the company profile when the mission is created, so a later profile change never rewrites the prompts of work already dispatched.
 	Kind     string `json:"kind,omitempty"`

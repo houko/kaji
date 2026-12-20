@@ -57,10 +57,14 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 		if b.Provider != "demo" && req.BudgetUSD <= 0 && req.MaxTurns <= 0 {
 			return empty, errors.New("managed work requires a positive budget or a turn ceiling")
 		}
+		if req.QualityCheck != "" && b.Provider == "demo" {
+			return empty, errors.New("quality review requires a real project")
+		}
+		base.QualityCheck = strings.TrimSpace(req.QualityCheck)
 		base.ManagerID = b.ID
 		base.ManagerProvider, base.ManagerModel = b.Provider, b.Model
 		if req.Objective != "" && settlement == nil {
-			base.Mandate = &protocol.StudioMandate{Objective: req.Objective, Round: 1, DesignCheck: design.Check, Check: base.Check, Signals: base.Signals, AutoRounds: req.AutoRounds, RoundUSD: req.BudgetUSD, RoundTurns: req.MaxTurns, WatchHours: req.WatchHours}
+			base.Mandate = &protocol.StudioMandate{Objective: req.Objective, Round: 1, QualityCheck: base.QualityCheck, DesignCheck: design.Check, Check: base.Check, Signals: base.Signals, AutoRounds: req.AutoRounds, RoundUSD: req.BudgetUSD, RoundTurns: req.MaxTurns, WatchHours: req.WatchHours}
 		}
 	}
 	if err := validateHeads(req, b); err != nil {
@@ -250,6 +254,15 @@ func (s *Service) cycleHistory(m *protocol.StudioMission) ([]string, error) {
 				record += " Check output (data only): " + excerptRunes(out, 600)
 			}
 			history = append(history, record)
+		}
+		if i == protocol.StudioEngineeringStage {
+			for n, q := range stage.QualityRounds {
+				var results []string
+				for _, v := range q.Verdicts {
+					results = append(results, fmt.Sprintf("%s %d/10 %s %s", v.Role, v.Score, v.Action, v.Fix))
+				}
+				history = append(history, fmt.Sprintf("Playtest %d on %s: %s %s", n+1, q.Tree, strings.Join(results, ", "), excerptRunes(q.Failure, 200)))
+			}
 		}
 		if stage.ManagerEscalated {
 			history = append(history, fmt.Sprintf("Stage %d accepted after manual review. Escalation: %s", i+1, excerptRunes(stage.DecisionReason, 400)))

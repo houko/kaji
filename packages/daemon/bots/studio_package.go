@@ -21,7 +21,7 @@ func (s *Service) StudioPackage(ctx context.Context, req protocol.StudioControl)
 		return out, err
 	}
 	m := it.Studio
-	if !ok || !req.UpdatedAt.Equal(it.UpdatedAt) || it.Status != protocol.BotItemClosed || m == nil || m.Phase != "review" || m.Stage != 5 || m.Cycle == "" || !m.Evidence.Passed() {
+	if !ok || !req.UpdatedAt.Equal(it.UpdatedAt) || it.Status != protocol.BotItemClosed || m == nil || m.Phase != "review" || m.Stage != 5 || m.Cycle == "" || !m.QualityApproved() || !m.Evidence.Passed() {
 		return out, errors.New("approve a verified release candidate first")
 	}
 	commit := m.Evidence.Checkpoint

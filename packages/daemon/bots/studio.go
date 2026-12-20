@@ -79,6 +79,9 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 
 func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pending *protocol.BotItem) (protocol.BotItem, error) {
 	var empty protocol.BotItem
+	if req.QualityCheck != "" && (!req.Managed || strings.TrimSpace(req.QualityCheck) == "" || len(req.QualityCheck) > 4096 || strings.ContainsRune(req.QualityCheck, 0)) {
+		return empty, errors.New("quality checks require a managed company and a non-empty command up to 4096 bytes")
+	}
 	if req.DesignCheck != "" && (!req.Company || strings.TrimSpace(req.DesignCheck) == "") {
 		return empty, errors.New("design checks require a company cycle and a non-empty command")
 	}
@@ -266,6 +269,7 @@ func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pen
 		if pending.Studio.Provider != b.Provider || pending.Studio.Model != b.Model || pending.Studio.QueuePermission != b.PermissionMode {
 			return empty, errors.New("queued manager model or permissions changed")
 		}
+		mission.QualityCheck = pending.Studio.QualityCheck
 		mission.Mandate = pending.Studio.Mandate
 		mission.QueuedAt = pending.Studio.QueuedAt
 		mission.Cycle, mission.Stage = pending.Studio.Cycle, pending.Studio.Stage
@@ -274,6 +278,7 @@ func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pen
 	}
 	if revising {
 		mission.Kind, mission.Language = prior.Studio.Kind, prior.Studio.Language
+		mission.QualityCheck = prior.Studio.QualityCheck
 		mission.Mandate, mission.StrategyUsed = prior.Studio.Mandate, prior.Studio.StrategyUsed
 		mission.Cycle, mission.Stage = prior.Studio.Cycle, prior.Studio.Stage
 		mission.ManagerID, mission.OwnerReview = prior.Studio.ManagerID, prior.Studio.OwnerReview
@@ -292,6 +297,9 @@ func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pen
 		mission.PriorTurns, mission.MaxTurns = prior.Studio.TurnsUsed(), prior.Studio.MaxTurns
 		// Every stage sees the signals collected when the cycle opened.
 		mission.SignalReport = prior.Studio.SignalReport
+		if mission.Stage >= protocol.StudioEngineeringStage && mission.Stage <= protocol.StudioReleaseStage {
+			mission.QualityRounds = prior.Studio.QualityRounds
+		}
 	}
 	if mission.ManagerID != "" && !mission.OwnerReview {
 		if _, err := s.studioManager(mission); err != nil {
@@ -615,6 +623,10 @@ func (r *studioRun) saveSnapshot() error {
 	snapshot.Hires = slices.Clone(snapshot.Hires)
 	snapshot.Charges = slices.Clone(snapshot.Charges)
 	snapshot.PastChecks = slices.Clone(snapshot.PastChecks)
+	snapshot.QualityRounds = slices.Clone(snapshot.QualityRounds)
+	for i, q := range snapshot.QualityRounds {
+		snapshot.QualityRounds[i].Verdicts = slices.Clone(q.Verdicts)
+	}
 	snapshot.Steps = slices.Clone(snapshot.Steps)
 	snapshot.Tasks = slices.Clone(snapshot.Tasks)
 	current, ok, err := r.s.deps.Store.GetBotItem(r.item.ID)
@@ -630,7 +642,7 @@ func (r *studioRun) saveSnapshot() error {
 	return err
 }
 
-func (r *studioRun) turn(id, prompt string) (string, error) {
+func (r *studioRun) turn(id, prompt string, attachments ...protocol.AgentAttachment) (string, error) {
 	if err := r.available(); err != nil {
 		return "", err
 	}
@@ -682,7 +694,7 @@ func (r *studioRun) turn(id, prompt string) (string, error) {
 	if err := r.s.reserveStudioTurn(started, room, before.Provider); err != nil {
 		return "", err
 	}
-	if _, err := m.SendMessage(protocol.SendAgentMessageRequest{AgentID: id, Text: prompt}); err != nil {
+	if _, err := m.SendMessage(protocol.SendAgentMessageRequest{AgentID: id, Text: prompt, Attachments: attachments}); err != nil {
 		return "", err
 	}
 	select {

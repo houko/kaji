@@ -66,6 +66,7 @@ func newStudioOrderCmd() *cobra.Command {
 	f.BoolVar(&unmanaged, "unmanaged", false, "Approve every stage yourself instead of the general manager")
 	f.StringVar(&o.Objective, "objective", "", "Long-term objective that later rounds work toward")
 	f.StringVar(&o.Criteria, "criteria", "", "Acceptance criteria")
+	f.StringVar(&o.QualityCheck, "quality-check", "", "Trusted playtest writing report.json (playtest string, frames array of 2-4 PNG filenames) in $KAJI_REVIEW_DIR for three independent reviews")
 	f.StringVar(&o.DesignCheck, "design-check", "", "Trusted shell command that verifies design files before engineering")
 	f.StringVar(&o.Check, "check", "", "Trusted shell command that verifies engineering, QA and release")
 	f.Float64Var(&o.BudgetUSD, "budget", 0, "Round budget in USD")

@@ -24,7 +24,7 @@ func (s *Service) handoffStudio(item protocol.BotItem) (protocol.BotItem, error)
 		return empty, errors.New("sign off a project result before handing it off")
 	}
 	e := m.Evidence
-	if e == nil || e.Checkpoint == "" || e.Failure != "" || m.Check != "" && !e.Passed() {
+	if !m.QualityApproved() || e == nil || e.Checkpoint == "" || e.Failure != "" || m.Check != "" && !e.Passed() {
 		return empty, errors.New("only a checked result can be handed off")
 	}
 	ws, found, err := s.deps.Store.GetWorkspace(item.WorkspaceID)
