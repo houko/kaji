@@ -145,7 +145,7 @@ func (b *fittings) district(side int) {
 	}
 }
 
-// Use the packed roof slabs as anchors so the equipment follows the randomized skyline in models/build.py.
+// Use the packed roof slabs as anchors so the equipment follows the randomized skyline in kaji-assets/studio/models/build.py.
 func (b *fittings) rooftops(scene *scenemodel.Built) {
 	officeParts(scene, func(d *scenemodel.Drawable, i int, material string) {
 		if d.Object != "office_floor" || i != 0 || d.Node.Local.Pos.Y >= 0 {
