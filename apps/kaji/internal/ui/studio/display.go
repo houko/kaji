@@ -44,12 +44,12 @@ func displayRow(kind string, c Crew, accepted int) int {
 	return 0
 }
 
-// displayFrame draws one frame of a screen program for a company type. A game studio shows its character art and playtests; another type draws its own program for the slots companyFrame covers and shares the rest (status rows, mixing desk, code editor).
+// displayFrame draws one frame of a screen program for a company type. A game studio shows its character art and playtests; another type draws its own program for the slots companyFrame covers, its own skyline beside the status rows, and shares the rest (mixing desk, code editor). Only the game studio reads art.
 func displayFrame(company, kind string, art map[string]image.Image, frame int) *image.RGBA {
 	heroes := [...]string{"ken", "luna", "mira", "pilot", "scout", "maker"}
 	hero := heroes[frame/4%len(heroes)]
 	img := image.NewRGBA(image.Rect(0, 0, 768, 432))
-	if !gameKind(company) && companyFrame(company, kind, newSketch(img, art), frame) {
+	if !gameKind(company) && companyFrame(company, kind, newSketch(img, company), frame) {
 		return img
 	}
 	const navy, slate, white, muted, cyan, green, gold, coral = 0x101626, 0x202b43, 0xf2f4fc, 0x96aec8, 0x65c9ff, 0x62e5c1, 0xffca79, 0xff8392
@@ -244,17 +244,17 @@ func displayFrame(company, kind string, art map[string]image.Image, frame int) *
 		label(555, 385, 2, white, strings.ToUpper(hero))
 	default:
 		title := "DEPARTMENT"
-		id := "guide-ken"
+		id, pan := "guide-ken", .3
 		if kind == "wall1" || kind == "support" {
 			title = "ON DUTY"
-			id = "guide-mira"
+			id, pan = "guide-mira", .05
 		}
 		if kind == "wall2" || kind == "product" || kind == "milestones" {
 			title = "APPROVED"
-			id = "guide-luna"
+			id, pan = "guide-luna", .95
 		}
 		if kind == "data" {
-			id = "harbor"
+			id, pan = "harbor", .6
 			title = "WORKFLOW"
 		}
 		if kind == "build" {
@@ -264,8 +264,11 @@ func displayFrame(company, kind string, art map[string]image.Image, frame int) *
 			if version := core.App().Version; version != "" {
 				label(28, 350, 3, muted, "KAJI  "+version)
 			}
-		} else {
+		} else if gameKind(company) {
 			portrait(id, 405, 0, 363, 432)
+		} else {
+			// Another company type shows its own skyline where the game studio shows a guide, each panel a different stretch of it.
+			newSketch(img, company).backdrop(405, 0, 363, 432, pan)
 		}
 		label(28, 96, 4, muted, title)
 		rect(30, 168, 330, 3, slate)
@@ -379,7 +382,7 @@ func workstationDisplay(company, kind string, art map[string]image.Image) *scene
 	switch kind {
 	case "lobby", "play", "wall4":
 		if !gameKind(company) {
-			tex.Image = companyFilm(company, kind, art)
+			tex.Image = companyFilm(company, kind)
 			break
 		}
 		tex.Image = flightFilm(kind, art)

@@ -173,7 +173,7 @@ func finishSurfaces(scene *scenemodel.Built, company string) func(string) *scene
 			splitPanel(scene, p)
 			key := "poster-" + room + "-" + d.Node.Name
 			if maps[key] == nil {
-				maps[key] = companyPoster(company, room, d.Node.Name, art)
+				maps[key] = companyPoster(company, room, d.Node.Name)
 			}
 			m.BaseColorTexture = maps[key]
 			return

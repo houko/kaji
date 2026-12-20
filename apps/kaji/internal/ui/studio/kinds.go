@@ -175,14 +175,14 @@ const (
 	scrBlue   = 0x355c91
 )
 
-// sketch draws flat colour blocks, pixel labels and crops of the office art onto a canvas, the way displayFrame paints the game studio's screens.
+// sketch draws flat colour blocks, pixel labels and a company type's procedural skyline onto a canvas, the way displayFrame paints the game studio's screens. It never reads the game studio's character or key art.
 type sketch struct {
-	img *image.RGBA
-	art map[string]image.Image
+	img     *image.RGBA
+	company string
 }
 
-func newSketch(img *image.RGBA, art map[string]image.Image) sketch {
-	return sketch{img: img, art: art}
+func newSketch(img *image.RGBA, company string) sketch {
+	return sketch{img: img, company: company}
 }
 
 func rgb(c int) color.RGBA {
@@ -207,22 +207,81 @@ func (s sketch) fit(x, y, width, most, c int, str string) int {
 	return scale
 }
 
-// photo fills a box with a crop of an office artwork at the box's aspect, panned across the spare width by pan in [0, 1].
-func (s sketch) photo(id string, x, y, w, h int, pan float64) {
-	src := s.art[id]
-	if src == nil {
-		s.rect(x, y, w, h, scrBlue)
+// skyline is the palette of a company type's backdrop: the sky from top to horizon, the sun or moon, the far and near towers, their lit windows and the water.
+type skyline struct {
+	top, horizon, sun, far, near, window, water int
+}
+
+var skylines = map[string]skyline{
+	protocol.StudioKindSoftware: {top: 0x0b1120, horizon: scrBlue, sun: 0xe9eef7, far: 0x23324f, near: scrPanel, window: scrCyan, water: 0x0e1729},
+	protocol.StudioKindAgency:   {top: scrCoral, horizon: scrGold, sun: scrPaper, far: 0xd0697d, near: scrBlue, window: scrPaper, water: 0x2a4f80},
+	protocol.StudioKindContent:  {top: 0x2c2350, horizon: scrCoral, sun: scrGold, far: 0x45366e, near: 0x1a1730, window: scrGold, water: 0x1c1838},
+}
+
+// mix hashes two integers into a non-negative pseudo-random number, so the procedural skyline is the same on every build.
+func mix(a, b int) int {
+	v := uint32(a)*0x9e3779b1 ^ uint32(b)*0x85ebca77
+	v ^= v >> 15
+	v *= 0x2c1b3c6d
+	v ^= v >> 12
+	return int(v & 0x7fffffff)
+}
+
+// backdrop fills a box with the company type's own skyline, drawn procedurally where the game studio crops its harbor key art: a graded sky, a low sun, two rows of towers with lit windows and their reflection on the water. The skyline is a panorama three box heights wide, panned across the spare width by pan in [0, 1] like a crop of a wide picture.
+func (s sketch) backdrop(x, y, w, h int, pan float64) {
+	if w <= 0 || h <= 0 {
 		return
 	}
-	crop := src.Bounds()
-	if crop.Dx()*h > crop.Dy()*w {
-		width := crop.Dy() * w / h
-		crop.Min.X += int(float64(crop.Dx()-width) * max(0, min(1, pan)))
-		crop.Max.X = crop.Min.X + width
-	} else {
-		crop.Max.Y = crop.Min.Y + crop.Dx()*h/w
+	look, ok := skylines[s.company]
+	if !ok {
+		look = skylines[protocol.StudioKindSoftware]
 	}
-	xdraw.ApproxBiLinear.Scale(s.img, image.Rect(x, y, x+w, y+h), src, crop, draw.Src, nil)
+	box := sketch{img: image.NewRGBA(image.Rect(0, 0, w, h)), company: s.company}
+	wide := max(w, 3*h)
+	off := int(float64(wide-w) * max(0, min(1, pan)))
+	horizon := h * 64 / 100
+	const bands = 24
+	for k := range bands {
+		a, b := rgb(look.top), rgb(look.horizon)
+		t := func(p, q uint8) int { return int(p) + (int(q)-int(p))*k/(bands-1) }
+		box.rect(0, horizon*k/bands, w, horizon/bands+2, t(a.R, b.R)<<16|t(a.G, b.G)<<8|t(a.B, b.B))
+	}
+	box.disc(float32(wide*7/10-off), float32(horizon-h*20/100), float32(h)*.09, look.sun)
+	far := max(4, h/9)
+	for i := range wide/far + 1 {
+		tall := h * (10 + mix(i, 1)%20) / 100
+		box.rect(i*far-off, horizon-tall, far*9/10, tall, look.far)
+	}
+	near := max(6, h/6)
+	cell := max(2, h/48)
+	for i := range wide/near + 1 {
+		bx, tall := i*near-off, h*(8+mix(i, 2)%26)/100
+		if bx+near < 0 || bx > w {
+			continue
+		}
+		bw := near * 8 / 10
+		box.rect(bx, horizon-tall, bw, tall, look.near)
+		for r := 1; r*cell*2 < tall-cell; r++ {
+			for c := 1; c*cell*2 < bw-cell; c++ {
+				if mix(i*31+r, c)%3 == 0 {
+					box.rect(bx+c*cell*2-cell, horizon-tall+r*cell*2-cell, cell, cell, look.window)
+				}
+			}
+		}
+	}
+	box.rect(0, horizon, w, h-horizon, look.water)
+	gap := max(3, h/30)
+	for k := 1; horizon+k*gap < h; k++ {
+		for j := off / (2 * near); j*2*near < off+w; j++ {
+			if mix(k, j)%2 == 0 {
+				box.rect(j*2*near+mix(j, k)%near-off, horizon+k*gap, near/2, max(1, gap/3), look.window)
+			}
+		}
+		sun := wide*7/10 - off
+		half := h * 9 / 100 * (h - horizon - k*gap) / max(1, h-horizon)
+		box.rect(sun-half, horizon+k*gap, 2*half, max(1, gap/3), look.sun)
+	}
+	draw.Draw(s.img, image.Rect(x, y, x+w, y+h), box.img, image.Point{}, draw.Src)
 }
 
 func (s sketch) poly(c int, pts ...[2]float32) {
@@ -296,7 +355,7 @@ func movie(kind string) bool {
 	return false
 }
 
-// companyFrame draws a frame of one screen program for a company type other than a game studio onto a 768 x 432 canvas and reports whether it covers the slot; the slots it leaves (status rows, mixing desk, code editor) are shared with the game studio. Every slot keeps the game studio's layout: movie sheets animate by frame, panned images keep their content inside the pan margins and the device screen stays in its left 284 columns.
+// companyFrame draws a frame of one screen program for a company type other than a game studio onto a 768 x 432 canvas and reports whether it covers the slot; the slots it leaves keep the game studio's program (mixing desk, code editor) or, for the status rows, its layout with the company's skyline in place of the guide. Every slot keeps the game studio's layout: movie sheets animate by frame, panned images keep their content inside the pan margins and the device screen stays in its left 284 columns.
 func companyFrame(company, kind string, s sketch, frame int) bool {
 	switch kind {
 	case "play", "lineup", "design", "gallery", "launch", "meeting", "marketing", "device", "wall3", "wall4", "wall5", "lobby":
@@ -308,7 +367,7 @@ func companyFrame(company, kind string, s sketch, frame int) bool {
 		variant := map[string]int{"print-mira": 2, "print-ken": 0, "print-luna": 1}[kind]
 		// The print panels are portrait; the slot's landscape image is stretched onto them, so the poster is drawn upright and squeezed in.
 		print := image.NewRGBA(image.Rect(0, 0, 320, 560))
-		drawPoster(company, newSketch(print, s.art), variant, variant+1)
+		drawPoster(company, newSketch(print, s.company), variant, variant+1)
 		xdraw.ApproxBiLinear.Scale(s.img, s.img.Bounds(), print, print.Bounds(), draw.Src, nil)
 		return true
 	}
@@ -502,7 +561,7 @@ func agencyFrame(kind string, s sketch, frame int) {
 		if w > 200 {
 			field := []int{scrCoral, scrBlue, scrGold}[n%3]
 			s.rect(x, 56, w*2/5, 340, field)
-			s.photo("harbor", x+w*2/5+24, 80, w*3/5-48, 150, float64(n)/5)
+			s.backdrop(x+w*2/5+24, 80, w*3/5-48, 150, float64(n)/5)
 			s.rect(x+w*2/5+24, 254, w*3/5-120, 22, scrNavy)
 			s.lines(x+w*2/5+24, 296, w*3/5-60, 3, 22, 0x9aa3b5, n)
 			s.disc(float32(x+60), 110, 26, scrPaper)
@@ -514,7 +573,7 @@ func agencyFrame(kind string, s sketch, frame int) {
 		for i := range 4 {
 			x, y := 30+i*180, 60+(i%2)*30
 			s.rect(x-6, y-6, 172, 142, 0xfffbee)
-			s.photo("harbor", x, y, 160, 120, float64(i)/3)
+			s.backdrop(x, y, 160, 120, float64(i)/3)
 			s.disc(float32(x+80), float32(y-2), 6, scrRed)
 		}
 		for i, c := range []int{scrCoral, scrGold, scrCyan, scrGreen, scrViolet, scrBlue} {
@@ -530,7 +589,7 @@ func agencyFrame(kind string, s sketch, frame int) {
 		s.tool("LAYOUT   /   ARTBOARDS", [4]string{"Headline", "Photo", "Logo", "Grid"}, frame)
 		if kind == "gallery" {
 			s.rect(84, 96, 446, 250, scrPaper)
-			s.photo("harbor", 84, 96, 260, 250, .6)
+			s.backdrop(84, 96, 260, 250, .6)
 			s.rect(360, 120, 150, 28, scrNavy)
 			s.rect(360, 160, 120, 14, scrCoral)
 			s.disc(470, 300, 28, scrCoral)
@@ -544,7 +603,7 @@ func agencyFrame(kind string, s sketch, frame int) {
 			}
 			s.rect(x+18, 80, 150, 24, scrPaper)
 			s.rect(x+18, 116, 110, 24, scrPaper)
-			s.photo("harbor", x+18, 170, 164, 150, float64(k)*.7)
+			s.backdrop(x+18, 170, 164, 150, float64(k)*.7)
 			s.disc(float32(x+160), 380, 18, scrPaper)
 		}
 	case "launch":
@@ -570,7 +629,7 @@ func agencyFrame(kind string, s sketch, frame int) {
 		for k := range 9 {
 			x, y := 24+k%3*172, 50+k/3*124
 			if k%2 == 0 {
-				s.photo("harbor", x, y, 160, 114, float64(k)/8)
+				s.backdrop(x, y, 160, 114, float64(k)/8)
 			} else {
 				s.rect(x, y, 160, 114, []int{scrCoral, scrGold, scrBlue, scrGreen}[k/2%4])
 				s.rect(x+16, y+40, 110, 14, scrPaper)
@@ -588,7 +647,7 @@ func agencyFrame(kind string, s sketch, frame int) {
 		s.rect(0, 0, 284, 432, scrPaper)
 		s.rect(0, 0, 284, 40, scrNavy)
 		s.label(16, 6, 2, scrWhite, "STUDIO")
-		s.photo("harbor", 0, 40, 284, 170, .5)
+		s.backdrop(0, 40, 284, 170, .5)
 		s.rect(16, 226, 220, 20, scrNavy)
 		s.rect(16, 258, 160, 12, 0x9aa3b5)
 		s.rect(16, 288, 110, 34, scrCoral)
@@ -619,7 +678,7 @@ func agencyFrame(kind string, s sketch, frame int) {
 func contentFrame(kind string, s sketch, frame int) {
 	switch kind {
 	case "play":
-		s.photo("harbor", 0, 0, 768, 432, float64(frame)/movieFrames)
+		s.backdrop(0, 0, 768, 432, float64(frame)/movieFrames)
 		s.rect(0, 0, 768, 38, scrNavy)
 		s.label(17, 6, 2, scrWhite, "YLDM")
 		s.label(150, 6, 2, scrWhite, "EP 05   /   HARBOR LIGHTS")
@@ -634,7 +693,7 @@ func contentFrame(kind string, s sketch, frame int) {
 		for i, day := range []string{"MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"} {
 			x := 12 + i*108
 			s.label(x+24, 52, 2, scrGold, day)
-			s.photo("harbor", x, 86, 98, 74, float64(i)/6)
+			s.backdrop(x, 86, 98, 74, float64(i)/6)
 			s.label(x+4, 168, 1, scrWhite, fmt.Sprintf("EP %02d", i+1))
 			s.lines(x+4, 190, 90, 3, 16, scrMuted, i)
 			s.rect(x, 250, 98, 120, scrSlate)
@@ -646,7 +705,7 @@ func contentFrame(kind string, s sketch, frame int) {
 		if kind == "gallery" {
 			pan = .8
 		}
-		s.photo("harbor", 120, 48, 528, 220, pan)
+		s.backdrop(120, 48, 528, 220, pan)
 		for t := range 4 {
 			y := 284 + t*34
 			s.label(10, y+6, 1, scrMuted, []string{"V2", "V1", "A1", "A2"}[t])
@@ -684,14 +743,14 @@ func contentFrame(kind string, s sketch, frame int) {
 	case "marketing":
 		s.header("THUMBNAIL   /   EDITOR")
 		zoom := int(12 * math.Sin(float64(frame)*2*math.Pi/movieFrames))
-		s.photo("harbor", 24-zoom, 60-zoom/2, 500+2*zoom, 300+zoom, .4)
+		s.backdrop(24-zoom, 60-zoom/2, 500+2*zoom, 300+zoom, .4)
 		s.rect(24, 300, 500, 70, scrNavy)
 		s.label(44, 160, 9, scrGold, "EP 5")
 		s.label(40, 312, 3, scrWhite, "HARBOR LIGHTS")
 		s.label(592, 98, 2, scrCyan, "PREVIEW")
 		s.label(592, 177, 2, scrWhite, fmt.Sprintf("CTR %d.%d%%", 4+frame/40, frame%10))
 	case "device":
-		s.photo("harbor", 0, 0, 284, 432, .55)
+		s.backdrop(0, 0, 284, 432, .55)
 		s.rect(0, 0, 284, 40, scrNavy)
 		s.label(16, 6, 2, scrWhite, "SHORTS")
 		for k := range 3 {
@@ -708,7 +767,7 @@ func contentFrame(kind string, s sketch, frame int) {
 		for k := range 3 {
 			x := 120 + k*180
 			s.rect(x, 70, 164, 250, scrSlate)
-			s.photo("harbor", x+8, 78, 148, 100, float64(k+first)/7)
+			s.backdrop(x+8, 78, 148, 100, float64(k+first)/7)
 			s.label(x+12, 190, 2, scrGold, fmt.Sprintf("EP %02d", first+k))
 			s.lines(x+12, 230, 130, 2, 20, scrMuted, k)
 			s.label(x+12, 286, 2, scrWhite, fmt.Sprintf("%d.%dk", 9+k*7, k+2))
@@ -732,10 +791,10 @@ func turn(s sketch, frame int, shape func(width int, front bool)) {
 	s.label(606, 177, 2, scrWhite, fmt.Sprintf("%03d DEG", frame*360/movieFrames))
 }
 
-// brandFilm is the reception and wall film: the harbor under the YLDM name and the company's line, with the company's mark drifting across. The lobby panel shows only the top 216 rows.
+// brandFilm is the reception and wall film: the company's skyline under the YLDM name and the company's line, with the company's mark drifting across. The lobby panel shows only the top 216 rows.
 func brandFilm(kind string, s sketch, frame int, line, tag string, mark func(x, y int)) {
 	if kind == "lobby" {
-		s.photo("harbor", 0, 0, 768, 216, float64(frame)/movieFrames)
+		s.backdrop(0, 0, 768, 216, float64(frame)/movieFrames)
 		s.rect(0, 0, 326, 216, scrNavy)
 		s.label(29, 23, 5, scrCyan, "YLDM")
 		s.fit(0, 96, 326, 4, scrWhite, line)
@@ -743,7 +802,7 @@ func brandFilm(kind string, s sketch, frame int, line, tag string, mark func(x, 
 		mark(470+int(40*math.Sin(2*math.Pi*float64(frame)/movieFrames)), 66)
 		return
 	}
-	s.photo("harbor", 0, 0, 768, 432, float64(frame)/movieFrames)
+	s.backdrop(0, 0, 768, 432, float64(frame)/movieFrames)
 	s.rect(0, 374, 768, 58, scrNavy)
 	s.label(32, 383, 3, scrGold, "YLDM    /    "+line)
 	s.label(555, 385, 2, scrWhite, tag)
@@ -751,7 +810,7 @@ func brandFilm(kind string, s sketch, frame int, line, tag string, mark func(x, 
 }
 
 // companyFilm is a movie sheet (movieColumns x movieFrames/movieColumns frames) of a lobby, play or wall4 program for a company type other than a game studio, at flightFilm's frame size so the panels keep their texture budget.
-func companyFilm(company, kind string, art map[string]image.Image) image.Image {
+func companyFilm(company, kind string) image.Image {
 	w, h := 320, 180
 	crop := image.Rect(0, 0, 768, 432)
 	if kind == "lobby" {
@@ -759,7 +818,7 @@ func companyFilm(company, kind string, art map[string]image.Image) image.Image {
 	}
 	sheet := image.NewRGBA(image.Rect(0, 0, w*movieColumns, h*(movieFrames/movieColumns)))
 	canvas := image.NewRGBA(crop.Union(image.Rect(0, 0, 768, 432)))
-	s := newSketch(canvas, art)
+	s := newSketch(canvas, company)
 	for i := range movieFrames {
 		companyFrame(company, kind, s, i)
 		x, y := i%movieColumns*w, i/movieColumns*h
@@ -780,7 +839,7 @@ func posterSize(node string) (int, int) {
 }
 
 // companyPoster is the poster a company type hangs in a room model's character art frame, one design per frame so a wall of them varies.
-func companyPoster(company, room, node string, art map[string]image.Image) *scenemodel.Texture {
+func companyPoster(company, room, node string) *scenemodel.Texture {
 	w, h := posterSize(node)
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
 	heroes := []string{"guide-ken", "guide-luna", "guide-mira", "party-mira", "party-ken", "party-luna", "party-pilot", "party-scout", "party-maker"}
@@ -798,7 +857,7 @@ func companyPoster(company, room, node string, art map[string]image.Image) *scen
 		// The marketing trio is one series.
 		variant = 0
 	}
-	drawPoster(company, newSketch(img, art), variant, n+1)
+	drawPoster(company, newSketch(img, company), variant, n+1)
 	return &scenemodel.Texture{Name: "poster-" + company + "-" + room + "-" + node, Image: img, Mipmaps: true}
 }
 
@@ -842,7 +901,7 @@ func drawPoster(company string, s sketch, variant, n int) {
 				s.rect(px(.08), py(.74+float64(k)*.05), px(.3+float64(k)*.15), py(.02+float64(k)*.006), scrPaper)
 			}
 		default:
-			s.photo("harbor", 0, 0, w, py(.62), float64(n%4)/3)
+			s.backdrop(0, 0, w, py(.62), float64(n%4)/3)
 			s.rect(0, py(.62), w, h-py(.62), accent)
 			s.rect(px(.08), py(.68), px(.6), py(.06), scrNavy)
 			s.rect(px(.08), py(.78), px(.42), py(.04), scrPaper)
@@ -852,7 +911,7 @@ func drawPoster(company string, s sketch, variant, n int) {
 		switch variant {
 		case 0:
 			s.rect(0, 0, w, h, scrNavy)
-			s.photo("harbor", 0, py(.3), w, py(.45), .3)
+			s.backdrop(0, py(.3), w, py(.45), .3)
 			s.fit(0, py(.06), w, 10, scrGold, fmt.Sprintf("S%d", 1+n%3))
 			cx, cy, r := float32(w)/2, float32(py(.525)), float32(min(w, h))*.12
 			s.disc(cx, cy, r, scrRed)
@@ -860,7 +919,7 @@ func drawPoster(company string, s sketch, variant, n int) {
 			s.rect(px(.12), py(.82), px(.76), py(.04), scrPaper)
 			s.rect(px(.24), py(.9), px(.52), py(.025), scrMuted)
 		case 1:
-			s.photo("harbor", 0, 0, w, h, float64(n%4)/3)
+			s.backdrop(0, 0, w, h, float64(n%4)/3)
 			s.fit(0, py(.03), w, 8, scrPaper, "YLDM")
 			for k := range 3 {
 				s.rect(px(.08), py(.6+float64(k)*.08), px(.5-float64(k)*.1), py(.05), []int{scrGold, scrPaper, scrPaper}[k])
@@ -873,7 +932,7 @@ func drawPoster(company string, s sketch, variant, n int) {
 			s.rect(0, 0, w, h, scrSlate)
 			for k := range 6 {
 				x, y := px(.06+float64(k%2)*.47), py(.06+float64(k/2)*.31)
-				s.photo("harbor", x, y, px(.41), py(.2), float64(k)/5)
+				s.backdrop(x, y, px(.41), py(.2), float64(k)/5)
 				s.label(x, y+py(.21), max(1, w/220), scrGold, fmt.Sprintf("EP %d", k+1))
 			}
 		default:

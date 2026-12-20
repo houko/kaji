@@ -3,6 +3,7 @@ package studio
 import (
 	"bytes"
 	"image"
+	"image/color"
 	"image/draw"
 	"strings"
 	"testing"
@@ -32,19 +33,52 @@ func rgba(img image.Image) *image.RGBA {
 	return out
 }
 
-// Another company type draws its own programs into the game studio's slots at the same size, and shares the mixing desk and the status rows.
+// companySlots are the screen programs and status panels the office textures, by slot.
+var companySlots = []string{"play", "lineup", "design", "gallery", "launch", "meeting", "marketing", "device", "wall3", "wall4", "wall5", "lobby", "print-ken", "engineering", "audio", "wall0", "wall1", "wall2", "data", "milestones", "product", "support"}
+
+// Another company type draws its own programs and status panels into the game studio's slots at the same size, and shares only the mixing desk.
 func TestCompanyScreens(t *testing.T) {
 	for _, company := range protocol.StudioKinds[1:] {
-		for _, slot := range []string{"play", "lineup", "design", "gallery", "launch", "meeting", "marketing", "device", "wall3", "wall4", "wall5", "lobby", "print-ken", "engineering", "audio", "wall1"} {
+		for _, slot := range companySlots {
 			game, got := workstationDisplay("", slot, nil), workstationDisplay(company, slot, nil)
 			if got.Name != game.Name || got.Image.Bounds() != game.Image.Bounds() {
 				t.Errorf("%s %s: %s %v, want %s %v", company, slot, got.Name, got.Image.Bounds(), game.Name, game.Image.Bounds())
 				continue
 			}
-			shared := slot == "audio" || slot == "wall1"
+			shared := slot == "audio"
 			if same := bytes.Equal(rgba(got.Image).Pix, rgba(game.Image).Pix); same != shared {
 				t.Errorf("%s %s: same as the game studio's %v, want %v", company, slot, same, shared)
 			}
+		}
+	}
+}
+
+// gameArt stands in for the room models' character and key art with flat magenta, so a screen that paints any of it changes.
+func gameArt() map[string]image.Image {
+	art := map[string]image.Image{}
+	for _, id := range []string{"harbor", "guide-ken", "guide-luna", "guide-mira", "party-ken", "party-luna", "party-mira", "party-pilot", "party-scout", "party-maker"} {
+		img := image.NewRGBA(image.Rect(0, 0, 96, 64))
+		draw.Draw(img, img.Bounds(), image.NewUniform(color.RGBA{R: 255, B: 255, A: 255}), image.Point{}, draw.Src)
+		art[id] = img
+	}
+	return art
+}
+
+// No screen or status panel of another company type paints the game studio's character or key art, while the game studio's do.
+func TestCompanyScreensSkipGameArt(t *testing.T) {
+	art := gameArt()
+	for _, company := range protocol.StudioKinds {
+		painted := false
+		for _, slot := range companySlots {
+			bare, dressed := workstationDisplay(company, slot, nil), workstationDisplay(company, slot, art)
+			same := bytes.Equal(rgba(bare.Image).Pix, rgba(dressed.Image).Pix)
+			if company != protocol.StudioKindGame && !same {
+				t.Errorf("%s %s paints the game studio's art", company, slot)
+			}
+			painted = painted || !same
+		}
+		if company == protocol.StudioKindGame && !painted {
+			t.Error("the game studio's screens lost their art")
 		}
 	}
 }
