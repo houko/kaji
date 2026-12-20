@@ -29,6 +29,7 @@ func AutoPermissionMode(t *testing.T) {
 		core.NewPersisted(cx, "kaji.language", "", core.PersistOptions{}).Set("en")
 		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
 	}, nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop))
+	fixture.OpenJournal(app)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	cl := fixture.DialTestDaemon(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
