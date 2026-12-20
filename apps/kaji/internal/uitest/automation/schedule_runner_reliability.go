@@ -28,7 +28,9 @@ func startScheduleRunnerApp(t *testing.T) (*nsgotest.App, *server.Daemon) {
 	t.Cleanup(func() { d.Close() })
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
-	}, nsgotest.Size(1280, 900), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Idiom(core.IdiomDesktop))
+	}, nsgotest.Size(1280, 900), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{
+		"kaji.language": `{"version":0,"value":"en"}`,
+	}))
 	fixture.OpenJournal(app)
 	return app, d
 }

@@ -144,3 +144,12 @@ func OpenJournal(app *nsgotest.App) {
 	app.Press("id:btn-toggle-sidebar")
 	app.WaitFor("id:left-sidebar", 5*time.Second)
 }
+
+// ShowTools unfolds a workspace's tools with the desk's details toggle, as a user does from the journal: the document strip with the agent tabs and the chat header (find, the context ring and ⋯). A journal opened from the campus starts with them folded away; one that starts in the tools already shows them.
+func ShowTools(app *nsgotest.App) {
+	if app.Exists("id:workspace-documents") {
+		return
+	}
+	app.Press("id:atelier-details")
+	app.WaitFor("id:workspace-documents", 5*time.Second)
+}

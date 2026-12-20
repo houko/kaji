@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm/kaji/packages/daemon/server"
@@ -104,7 +105,8 @@ func DiffFileOrdering(t *testing.T) {
 
 	// Importance order: the entry point leads and each test follows its source. The stack is back at its first file, so the scope's first ranking applies at once.
 	below(t, app, "id:diff-file-cmd/demo/main.go", "id:diff-file-api/service.go")
-	app.ScrollIntoView("id:diff-file-api/service.go")
+	// Scrolled to its start rather than revealing the first file, which can be taller than the stack's viewport: revealing it then aligns its bottom edge and leaves the stack scrolled.
+	app.ScrollTo("id:diff-file-stack", core.Point{})
 	app.Press("id:diff-order-select")
 	app.Press("id:" + orderImportance)
 	app.WaitUntil(5*time.Second, func() bool { return isBelow(app, "id:diff-file-api/service.go", "id:diff-file-cmd/demo/main.go") })

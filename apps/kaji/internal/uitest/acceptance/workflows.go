@@ -145,6 +145,7 @@ func PhaseADVisualAcceptance(t *testing.T) {
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)
+	fixture.ShowTools(app)
 
 	// 1. Global Chat Search dialog, from the chat header's ⋯
 	app.Press("id:chat-more")
@@ -170,6 +171,9 @@ func PhaseADVisualAcceptance(t *testing.T) {
 	app.WaitForGone("id:label-manager-dialog", 2*time.Second)
 
 	// 3. Editor In-Pane Find & Replace bar + Multi-tab Browser
+	// The journal opens with the file explorer folded away; the desk's Files toggle shows it.
+	app.Press("id:atelier-files")
+	app.WaitFor("id:desktop-explorer-panel", 3*time.Second)
 	app.Press("id:explorer-file-main.go")
 	app.WaitFor("id:code-editor", 5*time.Second)
 	app.Press("id:editor-find-toggle")

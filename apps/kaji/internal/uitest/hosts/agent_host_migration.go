@@ -153,6 +153,7 @@ func AgentHostMigrationVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:ws-row-"+seed.ws.Workspace.ID, 10*time.Second)
 	app.Press("id:ws-row-" + seed.ws.Workspace.ID)
 	app.WaitFor("id:agent-conversation", 5*time.Second)
+	fixture.ShowTools(app)
 	app.RightClick("id:agent-tab-" + agentID)
 	app.Press("id:agent-tab-move-" + agentID)
 	app.WaitFor("id:agent-move-dialog", 3*time.Second)

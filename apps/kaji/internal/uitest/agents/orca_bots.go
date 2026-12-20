@@ -606,11 +606,12 @@ func CompleteCoverageVisualAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
+	baseWS, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
 		ProjectID: proj.ID,
 		Cwd:       projDir,
 		Title:     "Audit Base Workspace",
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cl.CreateBot(ctx, protocol.BotCreateRequest{
@@ -721,6 +722,9 @@ func CompleteCoverageVisualAudit(t *testing.T) {
 	app.WaitForGone("id:import-session-dialog", 5*time.Second)
 
 	// 5. Verify Settings -> Providers column alignment across Ready / Not installed / Demo rows
+	// The rows are the tools' Settings; opened from the map, Settings shows the providers as tiles instead, so the tools are unfolded first.
+	app.Press("id:ws-row-" + baseWS.Workspace.ID)
+	fixture.ShowTools(app)
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 5*time.Second)
 	fixture.SelectSettingsSection(app, "providers")
