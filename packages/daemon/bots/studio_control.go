@@ -252,7 +252,7 @@ func (s *Service) StudioControl(req protocol.StudioControl) (protocol.BotItem, e
 		}
 	}
 	if studioBotLoad(active, item.BotID) >= protocol.StudioBotConcurrency {
-		return empty, errors.New("team or checkout already active")
+		return empty, fmt.Errorf("manager already leads %d assignments", protocol.StudioBotConcurrency)
 	}
 	previous := ""
 	if !verifyOnly {
