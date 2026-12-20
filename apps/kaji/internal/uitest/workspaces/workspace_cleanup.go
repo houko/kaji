@@ -215,6 +215,8 @@ func WorkspaceCleanupVisual(t *testing.T) {
 	app.Screenshot("after-04-cleanup-rules")
 	fixture.OpenFromMore(app, "nav-projects")
 	app.Press("id:projects-tab-projects")
+	// Projects opened from the journal list them on a shelf; the project's own settings open from its card.
+	app.Press("id:projects-row-" + byTitle["payment-retry"].ProjectID)
 	app.WaitFor("id:projects-cleanup-mode", 5*time.Second)
 	app.Press("id:projects-cleanup-mode")
 	app.Press("text:Custom rules")
