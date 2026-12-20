@@ -66,7 +66,7 @@ func (s *Service) editQueue(it protocol.BotItem, action string) (protocol.BotIte
 
 func queuedOrder(it protocol.BotItem) protocol.StudioOrder {
 	m := it.Studio
-	return protocol.StudioOrder{BotID: it.BotID, Brief: it.Title, Priority: m.Priority, AutoResume: m.AutoResume, Room: m.Room, ProjectID: m.ProjectID, ContinueFrom: m.Previous, Level: m.Level, Upper: m.Upper, Criteria: m.Criteria, Check: m.Check, Seats: m.Seats, Swarm: m.Swarm, NativeSwarm: m.NativeSwarm, Delivery: m.Delivery, Parallelism: m.Parallelism, Quotas: m.Quotas, BudgetUSD: m.BudgetUSD, Kickoff: m.Kickoff}
+	return protocol.StudioOrder{BotID: it.BotID, Brief: it.Title, Priority: m.Priority, AutoResume: m.AutoResume, Room: m.Room, ProjectID: m.ProjectID, ContinueFrom: m.Previous, Level: m.Level, Upper: m.Upper, Criteria: m.Criteria, Check: m.Check, Seats: m.Seats, Swarm: m.Swarm, NativeSwarm: m.NativeSwarm, Delivery: m.Delivery, Parallelism: m.Parallelism, Quotas: m.Quotas, BudgetUSD: m.BudgetUSD, MaxTurns: m.MaxTurns, Repairs: m.Repairs, AutoRelease: m.AutoRelease, Signals: m.Signals, Kickoff: m.Kickoff}
 }
 
 // Save the original ticket ID when work starts so that dependent orders survive daemon restarts.

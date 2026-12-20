@@ -27,6 +27,11 @@ const (
 	MaxSwarmMembers      = 64
 	DefaultSwarmMembers  = 8
 	DefaultSwarmParallel = 4
+	MaxStudioRepairs     = 3
+	MaxStudioTurns       = 1000
+	MaxStudioAutoRounds  = 10
+	// StudioBotConcurrency bounds how many assignments one bot may run at once in separate checkouts.
+	StudioBotConcurrency = 3
 )
 
 // StudioCycle lists the owning floor and room for each approval gate.
@@ -89,6 +94,11 @@ type StudioOrder struct {
 	Kickoff      bool    `json:"kickoff,omitempty"`
 	Level        int     `json:"level,omitempty"`
 	BudgetUSD    float64 `json:"budgetUsd,omitempty"`
+	MaxTurns     int     `json:"maxTurns,omitempty"`
+	Signals      string  `json:"signals,omitempty"`
+	AutoRounds   int     `json:"autoRounds,omitempty"`
+	AutoRelease  bool    `json:"autoRelease,omitempty"`
+	Repairs      int     `json:"repairs,omitempty"`
 	Quotas       string  `json:"quotas,omitempty"`
 	Upper        bool    `json:"upper,omitempty"`
 	Check        string  `json:"check,omitempty"`
@@ -229,8 +239,10 @@ type StudioControl struct {
 	DependsOn   []int   `json:"dependsOn,omitempty"`
 	Parallelism int     `json:"parallelism,omitempty"`
 	BudgetUSD   float64 `json:"budgetUsd,omitempty"`
+	MaxTurns    int     `json:"maxTurns,omitempty"`
 
-	ItemID    string    `json:"itemId"`
+	ItemID string `json:"itemId"`
+
 	UpdatedAt time.Time `json:"updatedAt"`
 	Action    string    `json:"action"`
 	Check     string    `json:"check,omitempty"`
@@ -279,12 +291,17 @@ type StudioTask struct {
 	Failure     string `json:"failure,omitempty"`
 }
 
-// StudioMandate carries only owner-supplied scope and cumulative settled costs between rounds.
+// StudioMandate carries only owner-supplied scope and cumulative settled costs between rounds. AutoRounds counts the follow-up rounds the owner funded in advance; each automatic round reuses the original round budget and turn ceiling.
 type StudioMandate struct {
-	Objective  string  `json:"objective"`
-	Round      int     `json:"round"`
-	Check      string  `json:"check,omitempty"`
-	SettledUSD float64 `json:"settledUsd,omitempty"`
+	Objective    string  `json:"objective"`
+	Round        int     `json:"round"`
+	Check        string  `json:"check,omitempty"`
+	Signals      string  `json:"signals,omitempty"`
+	SettledUSD   float64 `json:"settledUsd,omitempty"`
+	SettledTurns int     `json:"settledTurns,omitempty"`
+	AutoRounds   int     `json:"autoRounds,omitempty"`
+	RoundUSD     float64 `json:"roundUsd,omitempty"`
+	RoundTurns   int     `json:"roundTurns,omitempty"`
 }
 
 // StudioStrategy is advisory. It cannot supply a budget, checkout, command or provider.
@@ -312,8 +329,19 @@ type StudioMission struct {
 	Decision        string              `json:"decision,omitempty"`
 	DecisionReason  string              `json:"decisionReason,omitempty"`
 	ReworkReason    string              `json:"reworkReason,omitempty"`
+	RepairsUsed     int                 `json:"repairsUsed,omitempty"`
+	Repairs         int                 `json:"repairs,omitempty"`
+	ManagerProvider string              `json:"managerProvider,omitempty"`
+	ManagerModel    string              `json:"managerModel,omitempty"`
+	Fallback        string              `json:"fallback,omitempty"`
+	AutoRelease     bool                `json:"autoRelease,omitempty"`
+	Signals         string              `json:"signals,omitempty"`
+	SignalReport    string              `json:"signalReport,omitempty"`
+	Handoff         *StudioHandoff      `json:"handoff,omitempty"`
 	QueuePermission BotPermissionMode   `json:"queuePermission,omitempty"`
 	PriorUSD        float64             `json:"priorUsd,omitempty"`
+	PriorTurns      int                 `json:"priorTurns,omitempty"`
+	MaxTurns        int                 `json:"maxTurns,omitempty"`
 	Cycle           string              `json:"cycle,omitempty"`
 	Stage           int                 `json:"stage,omitempty"`
 	CheckpointReady bool                `json:"checkpointReady,omitempty"`
@@ -369,8 +397,30 @@ func (m *StudioMission) SpentUSD() float64 {
 	return sum
 }
 
+// TurnsUsed counts every started turn of this round, including failed and cancelled ones.
+func (m *StudioMission) TurnsUsed() int {
+	return m.PriorTurns + len(m.Charges)
+}
+
+// BudgetReached applies whichever round ceiling the owner set. Subscription turns report no cost, so only the turn ceiling bounds them.
 func (m *StudioMission) BudgetReached() bool {
-	return m.BudgetUSD > 0 && m.PriorUSD+m.SpentUSD()+1e-9 >= m.BudgetUSD
+	return m.BudgetUSD > 0 && m.PriorUSD+m.SpentUSD()+1e-9 >= m.BudgetUSD || m.MaxTurns > 0 && m.TurnsUsed() >= m.MaxTurns
+}
+
+// RepairLimit is the number of manager-requested repairs a stage may use before it escalates.
+func (m *StudioMission) RepairLimit() int {
+	if m.Repairs < 1 {
+		return 1
+	}
+	return min(m.Repairs, MaxStudioRepairs)
+}
+
+// StudioHandoff records the project branch and isolated checkout that carry an accepted result into the project.
+type StudioHandoff struct {
+	Branch      string    `json:"branch"`
+	Commit      string    `json:"commit"`
+	WorkspaceID string    `json:"workspaceId"`
+	At          time.Time `json:"at"`
 }
 
 func StudioQuotas(text string, seats int) (map[string]int, error) {

@@ -2,6 +2,8 @@ package screens
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -34,7 +36,7 @@ func studioStrategy(cx *core.Scope, game *state.StudioState, it protocol.BotItem
 		}, 13, ui.Semibold, colors.Accent),
 		core.Text{Content: goal.Objective, Style: core.Style{FontSize: 18, FontWeight: ui.Semibold}, StyleFunc: ui.Colored(colors.Text)},
 		ui.Textf(func() string {
-			return fmt.Sprintf("%s   $%.4f", locales.StudioCumulative(cx), goal.SettledUSD+m.PriorUSD+m.SpentUSD())
+			return fmt.Sprintf("%s   $%.4f    ·    %s %d", locales.StudioCumulative(cx), goal.SettledUSD+m.PriorUSD+m.SpentUSD(), locales.StudioTurnsUsed(cx), goal.SettledTurns+m.TurnsUsed())
 		}, 13, ui.Medium, colors.Muted),
 		ui.Textf(func() string { return locales.StudioStrategy(cx) + "  ·  " + strategyAction(cx, next.Action) }, 15, ui.Semibold, colors.Accent),
 		core.Text{Content: next.Reason, StyleFunc: ui.Colored(colors.Text)},
@@ -49,14 +51,28 @@ func studioStrategy(cx *core.Scope, game *state.StudioState, it protocol.BotItem
 			nodes = append(nodes, ui.Textf(func() string { return locales.StudioRoundStarted(cx) }, 14, ui.Semibold, colors.Accent))
 		} else if !m.OwnerReview && it.Status == protocol.BotItemNeedsYou && m.Phase == "review" {
 			value := core.NewSignal(cx, "")
+			turnsText := core.NewSignal(cx, "")
+			// -1 marks invalid input; blank means no ceiling.
+			turns := func() int {
+				raw := strings.TrimSpace(turnsText.Get())
+				if raw == "" {
+					return 0
+				}
+				n, err := strconv.Atoi(raw)
+				if err != nil || n < 0 || n > protocol.MaxStudioTurns {
+					return -1
+				}
+				return n
+			}
 			if m.Provider != "demo" {
-				nodes = append(nodes, motion.Input{TestID: "studio-next-budget", Value: value.Get, OnChange: value.Set, LabelFunc: func() string { return locales.StudioNextBudget(cx) }, PlaceholderFunc: func() string { return locales.StudioNextBudget(cx) }})
+				nodes = append(nodes, motion.Input{TestID: "studio-next-budget", Value: value.Get, OnChange: value.Set, LabelFunc: func() string { return locales.StudioNextBudget(cx) }, PlaceholderFunc: func() string { return locales.StudioNextBudget(cx) }},
+					motion.Input{TestID: "studio-next-turns", Value: turnsText.Get, OnChange: turnsText.Set, LabelFunc: func() string { return locales.StudioTurnCeiling(cx) }, PlaceholderFunc: func() string { return locales.StudioTurnCeilingHint(cx) }})
 			}
 			nodes = append(nodes, ui.Textf(func() string { return locales.StudioNextHint(cx) }, 13, ui.Regular, colors.Muted),
 				motion.Action{TestID: "studio-fund-next", Icon: lucide.CheckCheck, Busy: game.Busy.Get, TextFunc: func() string { return locales.StudioFundNext(cx) }, Disabled: func() bool {
-					v := budget(value.Get())
-					return game.Busy.Get() || !protocol.ValidStudioBudget(v) || m.Provider != "demo" && v <= 0
-				}, OnPress: func() { game.FundNext(it, budget(value.Get()), open) }})
+					v, n := budget(value.Get()), turns()
+					return game.Busy.Get() || !protocol.ValidStudioBudget(v) || n < 0 || m.Provider != "demo" && v <= 0 && n <= 0
+				}, OnPress: func() { game.FundNext(it, budget(value.Get()), turns(), open) }})
 		}
 	}
 	return core.View{TestID: "studio-strategy-detail", Style: core.Style{Gap: 12}, Children: nodes}

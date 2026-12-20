@@ -32,6 +32,69 @@ func validateCheck(m *protocol.StudioMission) error {
 	return nil
 }
 
+// Signals are an owner-supplied read-only command, such as an issue or crash export, that feeds observed project data into planning.
+func validateSignals(m *protocol.StudioMission) error {
+	if len(m.Signals) > 4096 || strings.ContainsRune(m.Signals, 0) {
+		return errors.New("invalid project signals command")
+	}
+	if m.Signals != "" && (m.ProjectID == "" || m.Provider == "demo") {
+		return errors.New("project signals require a project and a non-demo provider")
+	}
+	return nil
+}
+
+// collectSignals runs the owner's signals command in the checkout. A failing source is reported to the team instead of blocking the cycle; a command that edits the checkout is refused.
+func (r *studioRun) collectSignals() error {
+	m := r.item.Studio
+	ctx, cancel := context.WithTimeout(r.ctx, 5*time.Minute)
+	defer cancel()
+	before := ""
+	if m.BaseTree != "" {
+		tree, err := git.SnapshotTree(ctx, r.ws.Cwd)
+		if err != nil {
+			return err
+		}
+		before = tree
+	}
+	opts := worktree.RunOptions{Commands: []string{m.Signals}, Cwd: r.ws.Cwd}
+	if env := r.s.deps.WorkspaceEnv; env != nil {
+		opts.Env = env(r.ws.ID, r.ws.Cwd)
+	}
+	results, err := worktree.Run(ctx, opts)
+	out := ""
+	if len(results) > 0 {
+		out = strings.TrimSpace(results[0].Output)
+		if redact := r.s.deps.RedactOutput; redact != nil {
+			out = redact(r.ws.ID, out)
+		}
+	}
+	if err := r.available(); err != nil {
+		return err
+	}
+	if before != "" {
+		after, e := git.SnapshotTree(ctx, r.ws.Cwd)
+		if e != nil {
+			return e
+		}
+		if after != before {
+			return errors.New("the project signals command changed the checkout")
+		}
+	}
+	switch {
+	case ctx.Err() != nil:
+		out = "Signals unavailable: the command timed out."
+	case err != nil:
+		out = "Signals unavailable: the command failed. Partial output:\n" + out
+	case out == "":
+		out = "Signals command returned no data."
+	}
+	if n := utf8.RuneCountInString(out); n > 4096 {
+		out = "…" + string([]rune(out)[n-4096:])
+	}
+	m.SignalReport = strings.ToValidUTF8(out, string(utf8.RuneError))
+	return r.save()
+}
+
 // Preserve the outcome when the current evidence is replaced by a repair or an owner recheck.
 func archiveStudioCheck(m *protocol.StudioMission) {
 	if e := m.Evidence; m.ManagerID != "" && e != nil && e.ExitCode != nil {

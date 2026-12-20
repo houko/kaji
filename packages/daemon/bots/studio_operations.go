@@ -68,6 +68,12 @@ func studioFindings(op *protocol.StudioOperations, all []protocol.BotItem) {
 			op.Attention = append(op.Attention, entry)
 			feedback[key] = true
 		}
+		if m.Fallback != "" && len(op.Attention) < 50 {
+			// A covered stage still runs, but on the manager instead of the department head.
+			staffing := entry
+			staffing.Kind, staffing.Detail = "staffing", excerptRunes(m.Fallback, 300)
+			op.Attention = append(op.Attention, staffing)
+		}
 		recordFeedback(m.Feedback)
 		for _, note := range it.Comments {
 			if note.AuthorType == "owner" || note.AuthorType == "user" {
@@ -103,7 +109,7 @@ func studioFindings(op *protocol.StudioOperations, all []protocol.BotItem) {
 		}
 		op.Minutes = append(op.Minutes, f)
 	}
-	priority := map[string]int{"budget": 0, "blocked": 1, "conflict": 2, "decision": 3, "proposal": 4, "feedback": 5, "working": 6, "queued": 7, "held": 8}
+	priority := map[string]int{"budget": 0, "blocked": 1, "conflict": 2, "decision": 3, "proposal": 4, "staffing": 5, "feedback": 6, "working": 7, "queued": 8, "held": 9}
 	order := func(a, b protocol.StudioFinding) int {
 		if n := cmp.Compare(priority[a.Kind], priority[b.Kind]); n != 0 {
 			return n
