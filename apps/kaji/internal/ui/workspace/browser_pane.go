@@ -773,7 +773,8 @@ return 'design-mode-disabled';
 			// Native WebView surface
 			core.View{StyleFunc: func() core.Style {
 				if empty() {
-					return core.Style{Height: core.Pt(0), FlexBasis: core.Pt(0), Overflow: core.Hidden, Visibility: core.VisibilityHidden}
+					// Behind the start page, hidden but full size: the background tabs an agent drives keep a real viewport, where a collapsed surface would give their pages no height, so no element of theirs could ever be hit and every click or fill would wait for one until it timed out.
+					return core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Overflow: core.Hidden, Visibility: core.VisibilityHidden}
 				}
 				return core.Style{FlexGrow: 1}
 			},
