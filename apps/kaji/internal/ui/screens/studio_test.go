@@ -2,6 +2,7 @@ package screens
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -51,33 +52,40 @@ func TestSwarmOfficePreservesGroupSizes(t *testing.T) {
 		}
 		m.Tasks = append(m.Tasks, protocol.StudioTask{Status: status})
 	}
-	for level := range protocol.StudioFloors {
-		m.Level = level
-		seen := map[int]bool{}
-		running := 0
-		for _, wing := range swarmWings(m) {
-			crews := wingCrews(it, wing, roomTitle)
-			occupied := map[int]bool{}
-			for _, pod := range wing {
-				c := crews[pod.room]
-				if occupied[pod.room] || len(pod.people) > studio.DeskCapacity(m.Level, c.Room) || c.Headcount() != len(pod.people) {
-					t.Fatal(pod)
-				}
-				occupied[pod.room] = true
-				if pod.total != map[string]int{"Development": 39, "Art": 21, "QA": 3, "Release": 1}[pod.group] {
-					t.Fatal(pod)
-				}
-				for seat, i := range pod.people {
-					if seen[i] || c.Working[seat] != (i < 8) {
-						t.Fatal(i)
-					}
-					seen[i] = true
-				}
-				running += pod.running
+	// A company with fewer specialist desks seats fewer people per room, so the overflow moves to more wings.
+	for hires := 1; hires <= protocol.MaxStudioHires; hires++ {
+		for level := range protocol.StudioFloors {
+			m.Level = level
+			seen := map[int]bool{}
+			running := 0
+			wings := swarmWings(m, hires)
+			if hires > 1 && len(wings) > len(swarmWings(m, hires-1)) {
+				t.Fatalf("hires %d: %d wings", hires, len(wings))
 			}
-		}
-		if len(seen) != 64 || running != 8 {
-			t.Fatal(len(seen), running)
+			for _, wing := range wings {
+				crews := wingCrews(it, wing, roomTitle)
+				occupied := map[int]bool{}
+				for _, pod := range wing {
+					c := crews[pod.room]
+					if occupied[pod.room] || len(pod.people) > studio.DeskCapacity(m.Level, c.Room, hires) || len(pod.people) > 1+hires || c.Headcount() != len(pod.people) {
+						t.Fatal(pod)
+					}
+					occupied[pod.room] = true
+					if pod.total != map[string]int{"Development": 39, "Art": 21, "QA": 3, "Release": 1}[pod.group] {
+						t.Fatal(pod)
+					}
+					for seat, i := range pod.people {
+						if seen[i] || c.Working[seat] != (i < 8) {
+							t.Fatal(i)
+						}
+						seen[i] = true
+					}
+					running += pod.running
+				}
+			}
+			if len(seen) != 64 || running != 8 {
+				t.Fatal(len(seen), running)
+			}
 		}
 	}
 }
@@ -99,7 +107,7 @@ func TestStudioCrews(t *testing.T) {
 		{ID: "plain", Status: protocol.BotItemInProgress},
 	}
 	resting := []protocol.Bot{{ID: "b1", Name: "Ava"}, {ID: "b2", Name: "Bo"}, {ID: "b3", Name: "Cy"}, {ID: "b4", Name: "Di"}, {ID: "b5", Name: "Ed"}}
-	crews := studioCrews(items, resting, "", roomTitle)
+	crews := studioCrews(items, resting, "", "Mira", roomTitle)
 	for i, c := range crews {
 		if c.Room != rooms[i].id || c.Title != rooms[i].id {
 			t.Errorf("crew %d is %q titled %q, want rooms[] order", i, c.Room, c.Title)
@@ -141,7 +149,7 @@ func TestStudioCrews(t *testing.T) {
 		t.Errorf("lobby = %+v", lobby)
 	}
 
-	empty := studioCrews(nil, nil, "", roomTitle)
+	empty := studioCrews(nil, nil, "", "Mira", roomTitle)
 	if c := crewByRoom(t, empty, "lobby"); c.Names[0] == "" {
 		t.Error("reception is staffed even without data")
 	}
@@ -156,13 +164,13 @@ func TestStudioCrewsProjectScope(t *testing.T) {
 	b := studioItem("b", "design", protocol.BotItemInProgress, "planning", "", 2)
 	b.Studio.ProjectID = "p2"
 	items := []protocol.BotItem{a, b}
-	if c := crewByRoom(t, studioCrews(items, nil, "p1", roomTitle), "design"); c.Names[0] != "Lead a" {
+	if c := crewByRoom(t, studioCrews(items, nil, "p1", "Mira", roomTitle), "design"); c.Names[0] != "Lead a" {
 		t.Errorf("project p1 shows %q", c.Names[0])
 	}
-	if c := crewByRoom(t, studioCrews(items, nil, "p3", roomTitle), "design"); c.Headcount() != 0 {
+	if c := crewByRoom(t, studioCrews(items, nil, "p3", "Mira", roomTitle), "design"); c.Headcount() != 0 {
 		t.Errorf("another project's work leaked in: %+v", c)
 	}
-	if c := crewByRoom(t, studioCrews(items, nil, "", roomTitle), "design"); c.Names[0] != "Lead b" {
+	if c := crewByRoom(t, studioCrews(items, nil, "", "Mira", roomTitle), "design"); c.Names[0] != "Lead b" {
 		t.Errorf("without a project the newest of every workspace wins, got %q", c.Names[0])
 	}
 }
@@ -173,7 +181,7 @@ func TestStudioCrewMemo(t *testing.T) {
 	project := core.NewSignal(cx, "")
 	other := core.NewSignal(cx, 0)
 	runs := 0
-	memo := crewMemo(cx, func() []protocol.BotItem { runs++; return items.Get() }, func() []protocol.Bot { return nil }, project.Get, roomTitle)
+	memo := crewMemo(cx, func() []protocol.BotItem { runs++; return items.Get() }, func() []protocol.Bot { return nil }, project.Get, func() string { return "Mira" }, roomTitle)
 	first := memo.Get()
 	other.Set(1)
 	for range 5 {
@@ -194,7 +202,7 @@ func TestStudioCrewMemo(t *testing.T) {
 	if next := memo.Get(); next == first || !crewByRoom(t, next, "engineering").NeedsYou {
 		t.Error("a status change must publish new crews")
 	}
-	if *first != *studioCrews([]protocol.BotItem{studioItem("eng", "engineering", protocol.BotItemInProgress, "building", "", 1)}, nil, "", roomTitle) {
+	if *first != *studioCrews([]protocol.BotItem{studioItem("eng", "engineering", protocol.BotItemInProgress, "building", "", 1)}, nil, "", "Mira", roomTitle) {
 		t.Error("a published crews array was mutated")
 	}
 }
@@ -214,7 +222,7 @@ func TestStudioFixtureFillsEveryRoom(t *testing.T) {
 		t.Skip("run with -tags kajistudiofixture")
 	}
 	items, bots := withStudioFixture(nil), withStudioFixtureBots(nil)
-	crews := studioCrews(items, bots, "", roomTitle)
+	crews := studioCrews(items, bots, "", "Mira", roomTitle)
 	phases := map[string]bool{}
 	needs := false
 	for _, c := range crews {
@@ -239,7 +247,7 @@ func TestOfficeRetainsStaffAndEscalatesFailures(t *testing.T) {
 	failed := studioItem("fail", "engineering", protocol.BotItemNeedsYou, "stopped", "", 2)
 	waiting := studioItem("check", "ops", protocol.BotItemNeedsYou, "review", "", 3)
 	bots := []protocol.Bot{{ID: waiting.BotID, Name: waiting.Studio.Lead}, {ID: done.BotID, Name: done.Studio.Lead}, {ID: failed.BotID, Name: failed.Studio.Lead}}
-	floor := studioCrews([]protocol.BotItem{done, failed, waiting}, bots, "", roomTitle)
+	floor := studioCrews([]protocol.BotItem{done, failed, waiting}, bots, "", "Mira", roomTitle)
 	if c := crewByRoom(t, floor, "design"); c.Headcount() != 3 || c.Phase != "idle" || c.NeedsYou {
 		t.Errorf("accepted team lost: %+v", c)
 	}
@@ -307,7 +315,7 @@ func TestOfficeEmployeeHandoff(t *testing.T) {
 	if b.StudioEmployeeID(1) == b.StudioEmployeeID(2) {
 		t.Fatal("duplicate roles collapsed")
 	}
-	floor := studioCrews([]protocol.BotItem{a, b}, nil, "", roomTitle)
+	floor := studioCrews([]protocol.BotItem{a, b}, nil, "", "Mira", roomTitle)
 	seen := map[string]string{}
 	for _, room := range floor {
 		for _, id := range room.Employees {
@@ -332,7 +340,7 @@ func TestOfficeShiftAndRoster(t *testing.T) {
 	if len(staff) != 4 {
 		t.Fatalf("expected one lead and three actual conversations, got %+v", staff)
 	}
-	floor := studioCrews(items, nil, "", roomTitle)
+	floor := studioCrews(items, nil, "", "Mira", roomTitle)
 	off := map[string]string{it.BotID: it.ID}
 	absent := officeAttendance(floor, off)
 	if crewByRoom(t, absent, "design").Names[0] != "" || crewByRoom(t, floor, "design").Names[0] == "" {
@@ -340,7 +348,7 @@ func TestOfficeShiftAndRoster(t *testing.T) {
 	}
 	next := studioItem("new", "design", protocol.BotItemInProgress, "planning", "lead-new", 2)
 	next.BotID = it.BotID
-	if got := crewByRoom(t, officeAttendance(studioCrews(append(items, next), nil, "", roomTitle), off), "design"); got.Names[0] == "" || got.Active != 0 {
+	if got := crewByRoom(t, officeAttendance(studioCrews(append(items, next), nil, "", "Mira", roomTitle), off), "design"); got.Names[0] == "" || got.Active != 0 {
 		t.Fatal("new assignment did not restore lead")
 	}
 }
@@ -387,7 +395,7 @@ func TestStudioDepartmentAttendance(t *testing.T) {
 	items := []protocol.BotItem{it}
 	check := func(scoped []protocol.BotItem, want string, seat int) {
 		t.Helper()
-		floor := officeStaffFloor(studioCrews(scoped, nil, "", roomTitle), staff, items, scoped)
+		floor := officeStaffFloor(studioCrews(scoped, nil, "", "Mira", roomTitle), staff, items, scoped)
 		found := 0
 		for _, c := range floor {
 			for n, id := range c.Employees {
@@ -418,7 +426,7 @@ func TestOfficeLeadBeforeRosterRefresh(t *testing.T) {
 	it := studioItem("new-lead", "engineering", protocol.BotItemInProgress, "planning", "", 1)
 	it.Studio.Lead = "Ken"
 	items := []protocol.BotItem{it}
-	base := studioCrews(items, nil, "", roomTitle)
+	base := studioCrews(items, nil, "", "Mira", roomTitle)
 	if c := crewByRoom(t, base, "engineering"); c.Looks[0] != 8 {
 		t.Fatalf("missing preview while loading roster: %v", c.Looks)
 	}
@@ -429,7 +437,7 @@ func TestOfficeLeadBeforeRosterRefresh(t *testing.T) {
 }
 
 func TestOfficePreviewDoesNotHireOrChangeFaces(t *testing.T) {
-	empty := studioCrews(nil, nil, "", roomTitle)
+	empty := studioCrews(nil, nil, "", "Mira", roomTitle)
 	original := *empty
 	for i, r := range rooms {
 		if !r.assignable() {
@@ -439,7 +447,7 @@ func TestOfficePreviewDoesNotHireOrChangeFaces(t *testing.T) {
 		previewOfficeLead(&f, i, r.name)
 		it := studioItem("first", r.id, protocol.BotItemInProgress, "planning", "", 1)
 		it.Studio.Lead = r.name
-		c := crewByRoom(t, studioCrews([]protocol.BotItem{it}, nil, "", roomTitle), r.id)
+		c := crewByRoom(t, studioCrews([]protocol.BotItem{it}, nil, "", "Mira", roomTitle), r.id)
 		if f.Names[0] != r.name || f.Crews[i].Headcount() != 0 || f.Crews[i].Looks[0] != c.Looks[0] || c.Looks[0] < 1 || c.Looks[0] > 24 {
 			t.Errorf("%s preview %+v first assignment %+v", r.id, f.Crews[i], c)
 		}
@@ -462,7 +470,7 @@ func TestOfficeParallelPermission(t *testing.T) {
 	if flagged[0].Status != protocol.BotItemNeedsYou || flagged[0].Studio.ActiveID != "task" || m.ActiveID != "" {
 		t.Fatal("approval lost or source item changed")
 	}
-	floor := officeStaffFloor(studioCrews(flagged, nil, "", roomTitle), staff, items, flagged)
+	floor := officeStaffFloor(studioCrews(flagged, nil, "", "Mira", roomTitle), staff, items, flagged)
 	assignWorkloads(floor, staff, flagged)
 	c := crewByRoom(t, floor, "engineering")
 	if c.Workload.Running != 1 || c.Workload.Tasks != 1 || crewByRoom(t, floor, "product").Workload.Running != 1 {
@@ -544,7 +552,7 @@ func TestLiveBoardSnapshot(t *testing.T) {
 	older := studioItem("older", "product", protocol.BotItemClosed, "review", "", 5)
 	older.UpdatedAt = now.Add(-time.Hour)
 	list := []protocol.BotItem{failed, run, check, older, done, {}}
-	s := wallSnapshot(list, officeFloors{}, summarizeOffice(list, nil, now), now)
+	s := wallSnapshot(list, officeFloors{}, protocol.DefaultStudioProfile(), summarizeOffice(list, nil, now), now)
 	if s.floor[1][4] != 1 || s.floor[0][3] != 1 || s.floor[0][2] != 0 || s.week[5] != 1 || s.week[6] != 1 || s.recent[0].ID != "done" {
 		t.Fatalf("incorrect live summary %+v", s)
 	}
@@ -552,7 +560,7 @@ func TestLiveBoardSnapshot(t *testing.T) {
 	run.Studio.Phase = "review"
 	run.UpdatedAt = now
 	list[1] = run
-	s = wallSnapshot(list, officeFloors{}, summarizeOffice(list, nil, now), now)
+	s = wallSnapshot(list, officeFloors{}, protocol.DefaultStudioProfile(), summarizeOffice(list, nil, now), now)
 	if s.floor[1][4] != 0 || s.week[6] != 2 || s.recent[0].ID != "run" {
 		t.Fatal("stale snapshot after completion")
 	}
@@ -560,8 +568,8 @@ func TestLiveBoardSnapshot(t *testing.T) {
 
 func TestWallFloorOccupancy(t *testing.T) {
 	people := []protocol.StudioEmployee{{Level: 1, Room: "design", Seat: 0}, {Level: 1, Room: "design", Seat: 0}, {Level: 1, Room: "design", Seat: 1, OffDuty: true}, {Level: 2, Room: "lounge"}, {Level: 9, Room: "design"}}
-	floors := wallOccupancy(people)
-	guest := wallOccupancy(append(people, protocol.StudioEmployee{Level: 1, Room: "design", Seat: 3}))
+	floors := wallOccupancy(people, protocol.DefaultStudioProfile())
+	guest := wallOccupancy(append(people, protocol.StudioEmployee{Level: 1, Room: "design", Seat: 3}), protocol.DefaultStudioProfile())
 	if guest[1].occupied != 2 || guest[1].capacity != floors[1].capacity+1 {
 		t.Fatal("guest chair missing from occupancy")
 	}
@@ -573,6 +581,37 @@ func TestWallFloorOccupancy(t *testing.T) {
 		if f.capacity <= 0 || f.occupied != want {
 			t.Fatalf("level %d: %+v", i, f)
 		}
+	}
+}
+
+// A small company counts only its active floors, and each room only its lead's seat and the specialist desks the company has.
+func TestWallOccupancyFollowsProfile(t *testing.T) {
+	p := protocol.DefaultStudioProfile()
+	p.Floors, p.Hires = 3, 1
+	people := []protocol.StudioEmployee{{Level: 1, Room: "design", Seat: 0}, {Level: 1, Room: "design", Seat: 1}, {Level: 4, Room: "design", Seat: 0}}
+	desks := wallOccupancy(people, p)
+	full := wallOccupancy(people, protocol.DefaultStudioProfile())
+	for level, f := range desks {
+		if level >= p.Floors {
+			if f != (floorDesks{}) {
+				t.Fatalf("hidden floor %dF counts %+v", level+1, f)
+			}
+			continue
+		}
+		want := 0
+		for _, r := range rooms {
+			want += min(studio.DeskCapacity(level, r.id, protocol.MaxStudioHires), 2)
+		}
+		if f.capacity != want || f.capacity > full[level].capacity {
+			t.Fatalf("%dF capacity %d, want %d", level+1, f.capacity, want)
+		}
+	}
+	if desks[1].occupied != 2 || full[4].occupied != 1 {
+		t.Fatalf("occupancy %+v / %+v", desks, full)
+	}
+	s := wallSnapshot(nil, officeFloors{}, p, officeSummary{}, time.Now())
+	if s.floors != 3 || s.kind != p.Kind {
+		t.Fatalf("snapshot floors %d kind %q", s.floors, s.kind)
 	}
 }
 
@@ -650,5 +689,39 @@ func TestCompanyApprovalsByStage(t *testing.T) {
 	got := projectProgress(list, list[0])
 	if got.Progress() != fmt.Sprintf("%d / %d", last-1, last+1) || !got.Stages[4] || got.Stages[1] || !got.Stages[protocol.StudioOperationsStage] || got.Stages[last] {
 		t.Fatal(got)
+	}
+}
+
+// TestRoomLeadFollowsProfile: a room's lead takes the head name the owner set for the cycle stage seated there, the lobby greets visitors with the general manager, and a room no stage uses keeps its own lead.
+func TestRoomLeadFollowsProfile(t *testing.T) {
+	room := func(id string) studioRoom {
+		t.Helper()
+		i := slices.IndexFunc(rooms, func(r studioRoom) bool { return r.id == id })
+		if i < 0 {
+			t.Fatalf("no room %s", id)
+		}
+		return rooms[i]
+	}
+	p := protocol.DefaultStudioProfile()
+	p.Leads[0], p.Leads[1], p.Leads[2], p.Leads[4] = "Hana", "Aki", "Yui", "Rei"
+	for _, c := range []struct {
+		room  string
+		level int
+		want  string
+	}{{"lobby", 2, "Hana"}, {"meeting", 0, "Hana"}, {"product", 1, "Aki"}, {"product", 4, "Rei"}, {"design", 3, "Yui"}, {"design", 0, "Luna"}, {"marketing", 2, "Luna"}} {
+		if got := roomLead(p, room(c.room), c.level); got != c.want {
+			t.Fatalf("%s on %dF: %q, want %q", c.room, c.level+1, got, c.want)
+		}
+	}
+	// On one floor every stage sits on 1F, and the earlier of two stages sharing a room names its lead.
+	p.Floors = 1
+	if got := roomLead(p, room("design"), 0); got != "Yui" {
+		t.Fatalf("design on a one-floor company: %q", got)
+	}
+	if got := roomLead(p, room("product"), 0); got != "Aki" {
+		t.Fatalf("product on a one-floor company: %q", got)
+	}
+	if c := crewByRoom(t, studioCrews(nil, nil, "", "Hana", roomTitle), "lobby"); c.Names[0] != "Hana" || c.Phase != "reception" {
+		t.Fatalf("reception %+v", c)
 	}
 }

@@ -146,6 +146,16 @@ func StudioPractice(t *testing.T) {
 					return err == nil && op.Practice && len(op.Knowledge) == len(protocol.StudioCycle) && len(op.Minutes) == 0
 				})
 				fixture.ExpireToasts(app)
+				// The panel names the hour the company opens the practice office.
+				op, err := host.StudioOperations(studioRequest(t))
+				if err != nil {
+					t.Fatal(err)
+				}
+				p := op.Profile
+				p.PracticeHour = 14
+				if _, err := host.SetStudioProfile(studioRequest(t), p); err != nil {
+					t.Fatal(err)
+				}
 			}
 			app.Press("id:studio-company")
 			app.WaitFor("id:studio-ops-open", 8*time.Second)
@@ -153,6 +163,9 @@ func StudioPractice(t *testing.T) {
 			app.WaitFor("id:studio-ops-panel", 6*time.Second)
 			if app.Exists("id:studio-ops-practice") != practice {
 				t.Fatal("unexpected practice mode")
+			}
+			if practice {
+				app.WaitFor("id:studio-ops-panel >> text:/Daily rehearsal · 14:00/", 4*time.Second)
 			}
 			app.Advance(500 * time.Millisecond)
 			app.Screenshot("practice-" + name)
@@ -1480,5 +1493,74 @@ func StudioReactions(t *testing.T) {
 			app.Advance([...]time.Duration{vowel, 806*time.Millisecond - vowel, 403 * time.Millisecond, 403 * time.Millisecond}[j])
 			app.Screenshot(prefix + phase)
 		}
+	}
+}
+
+// StudioSmallCompany: a three-floor software company with two specialists per room shows only its own floors, in the lift and in the tower, names its rooms as a software company and offers no more seats than a room has desks. A company that closes a floor while the CEO stands on it moves the view to the top floor left.
+func StudioSmallCompany(t *testing.T) {
+	opts := []nsgotest.Option{fixture.FocusingViews(), nsgotest.Size(1100, 760)}
+	if fixture.Headless() {
+		opts = append(opts, nsgotest.NoGPU())
+	}
+	d := fixture.StartTestDaemon(t)
+	host := fixture.DialTestDaemon(t, d)
+	p := protocol.DefaultStudioProfile()
+	p.Kind, p.Floors, p.Hires, p.Seats = protocol.StudioKindSoftware, 3, 2, 2
+	p, err := host.SetStudioProfile(studioRequest(t), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true}, opts...)
+	app.WaitFor("id:nav-studio", 6*time.Second)
+	app.Press("id:nav-studio")
+	app.WaitFor("id:studio-map", 6*time.Second)
+	waitStudioReady(app)
+
+	app.Press("id:studio-map")
+	app.WaitFor("id:studio-room-product >> text:/Demo center/", 4*time.Second)
+	app.Press("id:studio-room-lobby")
+	app.WaitFor("id:studio-call-lift >> text:/1–3F/", 4*time.Second)
+	app.Press("id:studio-close")
+
+	app.Press("id:studio-company")
+	app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:studio-elevator") })
+	app.WaitFor("id:studio-elevator-3 >> text:/^3F · /", 3*time.Second)
+	for _, gone := range []string{"id:studio-elevator-4", "id:studio-elevator-5"} {
+		if app.Exists(gone) {
+			t.Fatalf("a three-floor company offers %s", gone)
+		}
+	}
+	app.Press("id:studio-elevator")
+	app.WaitForGone("id:studio-dialog", 3*time.Second)
+	app.WaitFor("id:studio-company >> text:/^2F · /", 4*time.Second)
+	app.Press("id:studio-map")
+	app.WaitFor("id:studio-room-product >> text:/Product management/", 4*time.Second)
+	app.Press("id:studio-room-product")
+	app.WaitFor("id:studio-brief", 4*time.Second)
+	app.WaitFor("id:studio-seats >> text:/· 2$/", 3*time.Second)
+	app.Press("id:studio-seats")
+	app.WaitFor("id:studio-limit-2", 3*time.Second)
+	if app.Exists("id:studio-limit-3") {
+		t.Fatal("the seat picker offers more seats than a room has desks")
+	}
+	app.Press("id:studio-limit-1")
+	app.WaitFor("id:studio-seats >> text:/· 1$/", 3*time.Second)
+	app.Press("id:studio-close")
+
+	app.Press("id:studio-live")
+	app.WaitFor("id:studio-live-data", 4*time.Second)
+	app.Press("id:studio-live-close")
+	app.WaitForGone("id:studio-live-board", 4*time.Second)
+
+	p.Floors = 1
+	if _, err := host.SetStudioProfile(studioRequest(t), p); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:studio-company >> text:/^1F · /", 5*time.Second)
+	app.Press("id:studio-map")
+	app.Press("id:studio-room-lobby")
+	app.WaitFor("id:studio-lobby", 3*time.Second)
+	if app.Exists("id:studio-call-lift") {
+		t.Fatal("a one-floor company still offers the lift")
 	}
 }

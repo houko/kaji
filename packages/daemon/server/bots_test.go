@@ -157,6 +157,9 @@ type nativeSwarmProvider struct {
 
 func (p *nativeSwarmProvider) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
 	var text string
+	if err := studioPromptLanguage(req.Prompt); err != nil {
+		return providers.TurnResult{}, err
+	}
 	switch {
 	case strings.HasPrefix(req.Prompt, "[Studio plan "):
 		text = `[{"role":"Client","task":"Create client.txt"},{"role":"Server","task":"Create server.txt"}]`

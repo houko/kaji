@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/game/pkg/math3d"
 	"github.com/nsgo-dev/game/pkg/scene3d"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm/kaji/packages/protocol"
 )
 
 type reserveChair struct {
@@ -17,7 +18,9 @@ type reserveChair struct {
 
 func (f Floor) occupied(room string, slot int) bool {
 	if f.Room == room {
-		return f.Names[slot] != ""
+		c := Crew{Room: room, Names: f.Names}
+		f.vacateHidden(&c)
+		return c.Names[slot] != ""
 	}
 	c, _ := f.crewFor(room)
 	return c.Names[slot] != ""
@@ -178,24 +181,9 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 					if review {
 						continue
 					}
-					switch id {
-					case "engineering":
-						kind = "board"
-						if p.Material.BaseColorTexture != nil && p.Material.BaseColorTexture.Name == "studio-play" {
-							kind = "playtest"
-						}
-					case "lobby":
-						kind = "board"
-						if id == "lobby" && f.Upper && local.At(t).Z > -.1 {
-							kind = "figure"
-						}
-					case "lounge":
-						kind = "playtest"
-						if f.Level == 3 {
-							kind = "board"
-						}
-					case "design":
-						kind = "exhibit"
+					kind = stationUse(f.Kind, id, f.Level, tex != nil && tex.Name == "studio-play")
+					if id == "lobby" && f.Upper && local.At(t).Z > -.1 {
+						kind = "figure"
 					}
 					continue
 				}
@@ -229,6 +217,42 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 		}
 	}
 	return kind, room, picked, at
+}
+
+// gameKind reports whether a company type plays as a game studio. An empty or unknown type does, as it does for the room names.
+func gameKind(kind string) bool {
+	_, known := protocol.StudioKindSpecs[kind]
+	return kind == protocol.StudioKindGame || !known
+}
+
+// stationUse is what clicking a room's station opens for a company type. The props are shared, so a game studio playtests on the lounge consoles and the engineering play screen and looks at character art on the design wall, while every other type has no playtest: those screens open the live board, where its demo, client presentation or preview shows as work in progress, and the design wall gets a plain closer look instead of the character art hint. playScreen marks the engineering screen that shows the build in play.
+func stationUse(kind, room string, level int, playScreen bool) string {
+	game := gameKind(kind)
+	demo := "live"
+	if game {
+		demo = "playtest"
+	}
+	switch room {
+	case "engineering":
+		if playScreen {
+			return demo
+		}
+		return "board"
+	case "lobby":
+		return "board"
+	case "lounge":
+		// The 4F lounge is the screening room, whose wall is a presentation board rather than a play corner.
+		if level == 3 {
+			return "board"
+		}
+		return demo
+	case "design":
+		if game {
+			return "exhibit"
+		}
+		return "showcase"
+	}
+	return "monitor"
 }
 
 func floorDesk(level int) int {
@@ -266,7 +290,7 @@ func (w *world) useObject(ray math3d.Ray, f Floor) bool {
 	case kind == "playtest" && w.inspect != nil:
 		w.inspect(Playtest)
 		return true
-	case kind == "exhibit" || kind == "figure":
+	case kind == "exhibit" || kind == "showcase" || kind == "figure":
 		r, _ := w.storey().room(room)
 		x := max(float32(-.88), min(float32(.88), float32(math.Round(float64(r.local(at).X/.88)))*.88))
 		center := r.world(vec{X: x, Y: 1.385, Z: -.21})
@@ -351,18 +375,47 @@ func (w *world) useObject(ray math3d.Ray, f Floor) bool {
 	return true
 }
 
-func (w *world) objectHint(d *core.Drawing, width float32) {
+func (w *world) objectHint(d *core.Drawing, width float32, hints AimHints) {
 	if !w.sitting() && w.objectView == nil {
 		return
 	}
-	text := "F  ·  返回"
+	text := "F  ·  " + hints.Back
 	if w.sitting() {
-		text = "F  ·  起身"
+		text = "F  ·  " + hints.StandUp
 	}
 	font := core.Font{Size: 14, Weight: core.FontWeightSemibold}
 	tw := float32(d.TextMetrics(text, font).Width)
 	d.SetFillColor(core.RGBA(0x10213a, .91)).BeginPath().RoundRect((width-tw)/2-14, 62, tw+28, 32, 16).Fill()
 	d.SetFillColor(core.RGB(0xffdc89)).FillText(text, (width-tw)/2, 83, font)
+}
+
+// AimHints are the localized action labels of the crosshair and the object view. The screen fills them because the scene has no locale.
+type AimHints struct {
+	Back, StandUp, LiveBoard, Sculpture, Artwork, Board, Seat, Department, Company, Closer string
+}
+
+// action names what pressing F does on an object of this kind, or "" when nothing is aimed at.
+func (h AimHints) action(kind, room string) string {
+	switch {
+	case kind == "":
+		return ""
+	case kind == "live" || kind == "playtest":
+		return h.LiveBoard
+	case kind == "figure":
+		return h.Sculpture
+	case kind == "exhibit":
+		return h.Artwork
+	case kind == "board" || kind == "round_table" || kind == "shelf_books":
+		return h.Board
+	case kind == "chair" || kind == "sofa" || kind == "sofa_long":
+		return h.Seat
+	case strings.HasPrefix(kind, "monitor") || kind == "screen" || kind == "strip" || kind == "rack":
+		if room == "floor" {
+			return h.Company
+		}
+		return h.Department
+	}
+	return h.Closer
 }
 
 // Only query while aiming. A press always performs a fresh hit test.
@@ -374,27 +427,7 @@ func (w *world) aimHint(d *core.Drawing, cam *scene3d.Camera, width, height floa
 	if w.elapsed >= w.nextAim {
 		w.nextAim = w.elapsed + .12
 		kind, room, _, _ := w.pickObject(cam.ScreenRay(x, y, width, height), f)
-		switch {
-		case kind == "live" || kind == "playtest":
-			w.aimAction = "实时大屏"
-		case kind == "figure":
-			w.aimAction = "查看雕塑"
-		case kind == "exhibit":
-			w.aimAction = "查看立绘"
-		case kind == "":
-			w.aimAction = ""
-		case kind == "board" || kind == "round_table" || kind == "shelf_books":
-			w.aimAction = "项目看板"
-		case kind == "chair" || kind == "sofa" || kind == "sofa_long":
-			w.aimAction = "座位"
-		case strings.HasPrefix(kind, "monitor") || kind == "screen" || kind == "strip" || kind == "rack":
-			w.aimAction = "查看部门"
-			if room == "floor" {
-				w.aimAction = "公司总览"
-			}
-		default:
-			w.aimAction = "近看"
-		}
+		w.aimAction = f.Hints.action(kind, room)
 	}
 	d.SetFillColor(core.RGBA(0x122236, .6)).BeginPath().RoundRect(x-3, y-3, 6, 6, 3).Fill()
 	d.SetFillColor(core.RGB(0xffedc0)).BeginPath().RoundRect(x-2, y-2, 4, 4, 2).Fill()

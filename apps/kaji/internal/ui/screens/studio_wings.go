@@ -18,7 +18,7 @@ type swarmPod struct {
 type swarmWing []swarmPod
 
 // Allocate whole teams before assigning desks. Keep membership and locations stable across status updates.
-func swarmWings(m *protocol.StudioMission) []swarmWing {
+func swarmWings(m *protocol.StudioMission, hires int) []swarmWing {
 	if m == nil || !m.NativeSwarm || len(m.Tasks) == 0 || len(m.Hires) != len(m.Tasks) {
 		return nil
 	}
@@ -44,7 +44,7 @@ func swarmWings(m *protocol.StudioMission) []swarmWing {
 				wings = append(wings, swarmWing{})
 				for _, id := range []string{"engineering", "launch", "ops", "marketing", "design", "product", "data", "support", "security"} {
 					index := slices.IndexFunc(rooms, func(r studioRoom) bool { return r.id == id })
-					if index >= 0 && studio.DeskCapacity(m.Level, id) > 0 {
+					if index >= 0 && studio.DeskCapacity(m.Level, id, hires) > 0 {
 						free = append(free, index)
 					}
 				}
@@ -54,7 +54,7 @@ func swarmWings(m *protocol.StudioMission) []swarmWing {
 			}
 			best, size := 0, 0
 			for j, room := range free {
-				capacity := studio.DeskCapacity(m.Level, rooms[room].id)
+				capacity := studio.DeskCapacity(m.Level, rooms[room].id, hires)
 				if size == 0 || (size < len(left) && capacity > size) || (size >= len(left) && capacity >= len(left) && capacity < size) {
 					best, size = j, capacity
 				}

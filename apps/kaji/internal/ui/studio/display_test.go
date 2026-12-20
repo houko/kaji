@@ -127,7 +127,7 @@ func TestProductionWallScope(t *testing.T) {
 		if room.ID == "lobby" || room.ID == "lounge" {
 			continue
 		}
-		if s.feeds["@"+room.ID] == nil || protocol.StudioDisciplines[room.ID][0] == "" {
+		if s.feeds["@"+room.ID] == nil || protocol.StudioDiscipline(protocol.StudioKindGame, room.ID, 1) == "" {
 			t.Fatalf("missing room report for %s", room.ID)
 		}
 	}

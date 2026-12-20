@@ -129,10 +129,10 @@ func animateTower(cx *core.Scope, mode, selection *core.Signal[int], level func(
 	return pose.Get
 }
 
-// Project the scene's five room layouts onto separate glass slabs. The active storey has a larger gap and a turquoise edge.
-func drawOfficeTower(d *core.Drawing, x, y, width, height float32, current int, m towerMotion) [protocol.StudioFloors]wallHit {
+// Project the room layouts of the company's floors onto separate glass slabs, from 1F up to the top active floor. The active storey has a larger gap and a turquoise edge.
+func drawOfficeTower(d *core.Drawing, x, y, width, height float32, current, floors int, m towerMotion) []wallHit {
 	k := min(width/510, height/405)
-	var bands [protocol.StudioFloors]wallHit
+	bands := make([]wallHit, floors)
 	d.Save().BeginPath().Rect(x+6, y, width-12, height).Clip().Translate(x+width/2, y+height/2).Scale(k, k)
 	defer d.Restore()
 	for i := range 9 {
@@ -171,7 +171,7 @@ func drawOfficeTower(d *core.Drawing, x, y, width, height float32, current int, 
 	for _, u := range []float32{-156, -86, 0, 86, 156} {
 		wallLine(d, core.RGBA(wallCyan, .23), 1, u, -152, u, 138)
 	}
-	for i, rooms := range floorOutlines {
+	for i, rooms := range floorOutlines[:floors] {
 		t := easeTower((m.seconds - .095*float32(i)) / .72)
 		if t == 0 {
 			continue

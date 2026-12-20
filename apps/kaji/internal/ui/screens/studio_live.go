@@ -20,11 +20,14 @@ import (
 
 type floorDesks struct{ occupied, capacity int }
 
-func wallOccupancy(staff []protocol.StudioEmployee) [protocol.StudioFloors]floorDesks {
+// wallOccupancy counts the desks of the company's active floors and who sits at them. A room offers its lead's seat and the company's specialist desks, as far as the scene has chairs for them.
+func wallOccupancy(staff []protocol.StudioEmployee, p protocol.StudioProfile) [protocol.StudioFloors]floorDesks {
 	var desks [protocol.StudioFloors]floorDesks
-	for level := range desks {
+	floors := max(1, min(p.Floors, protocol.StudioFloors))
+	capacity := func(level int, room string) int { return studio.DeskCapacity(level, room, p.Hires) }
+	for level := range floors {
 		for _, r := range rooms {
-			desks[level].capacity += studio.DeskCapacity(level, r.id)
+			desks[level].capacity += capacity(level, r.id)
 		}
 	}
 	type place struct {
@@ -34,12 +37,12 @@ func wallOccupancy(staff []protocol.StudioEmployee) [protocol.StudioFloors]floor
 	used := map[place]bool{}
 	for _, p := range staff {
 		key := place{p.Level, p.Seat, p.Room}
-		if p.OffDuty || p.Level < 0 || p.Level >= len(desks) || p.Seat < 0 || p.Seat >= 4 || studio.DeskCapacity(p.Level, p.Room) == 0 || used[key] {
+		if p.OffDuty || p.Level < 0 || p.Level >= floors || p.Seat < 0 || p.Seat >= 4 || capacity(p.Level, p.Room) == 0 || used[key] {
 			continue
 		}
 		used[key] = true
 		// Occupied guest chairs are also made visible by the 3D scene.
-		if p.Seat >= studio.DeskCapacity(p.Level, p.Room) {
+		if p.Seat >= capacity(p.Level, p.Room) {
 			desks[p.Level].capacity++
 		}
 		desks[p.Level].occupied++
@@ -85,8 +88,11 @@ func (a studioAccounts) summary(cx *core.Scope) string {
 }
 
 type wallStats struct {
-	accounts      studioAccounts
-	desks         [protocol.StudioFloors]floorDesks
+	accounts studioAccounts
+	desks    [protocol.StudioFloors]floorDesks
+	// floors and kind come from the company profile: only floors below floors are shown, under the names of kind.
+	floors        int
+	kind          string
 	level         int
 	project, room string
 	activity      [2]string
@@ -100,8 +106,8 @@ type wallStats struct {
 	levels [8]int
 }
 
-func wallSnapshot(items []protocol.BotItem, prefs officeFloors, total officeSummary, now time.Time) wallStats {
-	s := wallStats{officeSummary: total, recent: officeItems(items, "")}
+func wallSnapshot(items []protocol.BotItem, prefs officeFloors, p protocol.StudioProfile, total officeSummary, now time.Time) wallStats {
+	s := wallStats{officeSummary: total, recent: officeItems(items, ""), floors: max(1, min(p.Floors, protocol.StudioFloors)), kind: p.Kind}
 	for _, it := range s.recent {
 		s.accounts.record(it)
 	}
@@ -196,15 +202,15 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 				}
 			}
 			if len(result) == 0 {
-				for level, f := range s.desks {
+				for level, f := range s.desks[:s.floors] {
 					var depts []string
 					for _, r := range rooms {
-						if studio.DeskCapacity(level, r.id) > 0 {
+						if studio.DeskCapacity(level, r.id, protocol.MaxStudioHires) > 0 {
 							depts = append(depts, roomName(r.id, level))
 						}
 					}
 					mid := (len(depts) + 1) / 2
-					result = append(result, wallRow{title: floorLabel(cx, level), detail: strings.Join(depts[:mid], "  ·  "), second: strings.Join(depts[mid:], "  ·  "), value: fmt.Sprintf("%d / %d", f.occupied, f.capacity)})
+					result = append(result, wallRow{title: studioFloorLabel(cx, s.kind, level), detail: strings.Join(depts[:mid], "  ·  "), second: strings.Join(depts[mid:], "  ·  "), value: fmt.Sprintf("%d / %d", f.occupied, f.capacity)})
 				}
 			}
 		}
@@ -323,6 +329,7 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 	if selected >= 0 {
 		focus = selected
 	}
+	focus = min(focus, s.floors-1)
 	var hits []wallHit
 	k := min(w/1100, h/580, 2)
 	compact := w < 680
@@ -366,7 +373,7 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 	topH := bottom * .435
 	mid := topH + 14
 	count, used := 0, 0
-	for _, f := range s.desks {
+	for _, f := range s.desks[:s.floors] {
 		count += f.capacity
 		used += f.occupied
 	}
@@ -403,9 +410,10 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 		title = locales.StudioFloorWork(cx)
 	}
 	panel(margin, mid, side, bottom-mid, title)
-	lineH := (bottom - mid - 52) / 5
+	// Rows keep the five-floor spacing down to three floors, so a small company does not stretch its rows.
+	lineH := (bottom - mid - 52) / float32(max(s.floors, 3))
 	peak := 1
-	for i, f := range s.desks {
+	for i, f := range s.desks[:s.floors] {
 		if active {
 			row := s.floor[i]
 			peak = max(peak, row[1]+row[2]+row[3]+row[4])
@@ -413,7 +421,7 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 			peak = max(peak, f.capacity)
 		}
 	}
-	for i, f := range s.desks {
+	for i, f := range s.desks[:s.floors] {
 		y := mid + 46 + lineH*(float32(i)+.24)
 		tint := uint32(wallBlue)
 		hits = append(hits, wallHit{y: (y - lineH*.42) * k, end: (y + lineH*.58) * k, left: margin * k, right: (margin + side) * k, level: i})
@@ -421,7 +429,7 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 			d.SetFillColor(core.RGBA(wallMint, .08)).FillRect(margin+2, y-lineH*.42, side-4, lineH)
 			tint = wallMint
 		}
-		text(floorLabel(cx, i), margin+15, y, 14, side-66, white)
+		text(studioFloorLabel(cx, s.kind, i), margin+15, y, 14, side-66, white)
 		x := margin + 16
 		span := (side - 32) * easeTower((m.seconds-.065*float32(i))/.74)
 		box(x, y+12, span, 5, 1, rail)
@@ -448,7 +456,7 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 	}
 	center := w / 2
 	space := w - 2*(side+margin)
-	bands := drawOfficeTower(d, margin+side, 33, space, bottom-39, focus, m)
+	bands := drawOfficeTower(d, margin+side, 33, space, bottom-39, focus, s.floors, m)
 	for _, b := range bands {
 		b.left *= k
 		b.right *= k
@@ -458,7 +466,7 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 	}
 	location := fmt.Sprintf("%02dF   /   %s", s.level+1, s.room)
 	if selected >= 0 {
-		location = floorLabel(cx, focus)
+		location = studioFloorLabel(cx, s.kind, focus)
 	}
 	font := core.Font{Size: 19, Weight: core.FontWeightSemibold}
 	d.SetFillColor(core.RGB(wallMint)).FillText(location, center-d.TextMetrics(location, font).Width/2, 23, font)

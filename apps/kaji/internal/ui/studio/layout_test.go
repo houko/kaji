@@ -1,6 +1,13 @@
 package studio
 
-import "testing"
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/nsgo-dev/game/pkg/scene3d"
+	"github.com/yldm/kaji/packages/protocol"
+)
 
 func TestLayoutContract(t *testing.T) {
 	if layout.Version != 1 || len(layout.Rooms) != len(officeRooms) {
@@ -376,7 +383,7 @@ func TestDepartmentPlans(t *testing.T) {
 	for level := range 5 {
 		total := 0
 		for _, r := range building(level, level > 0).Rooms {
-			total += DeskCapacity(level, r.ID)
+			total += DeskCapacity(level, r.ID, protocol.MaxStudioHires)
 			if r.Kind == "desk" && (r.Stations < 1 || r.Stations > len(r.Seats)) {
 				t.Fatalf("invalid seats %d/%s", level, r.ID)
 			}
@@ -386,5 +393,164 @@ func TestDepartmentPlans(t *testing.T) {
 		}
 		seen[total] = level
 		t.Logf("%dF: %d desks", level+1, total)
+	}
+}
+
+// A company with fewer specialist desks gets a lead's seat and that many desks per desk room: the spare desks, monitors and chairs are left out, nobody is seated there and the swarm capacity shrinks with them. The default of three keeps every seat.
+func TestHiresFurnishDesks(t *testing.T) {
+	for _, level := range []int{0, 1, 4} {
+		up := level > 0
+		triangles := map[string]int{}
+		for _, hires := range []int{protocol.MaxStudioHires, 2, 1} {
+			want := 1 + hires
+			scene := buildStudio(t)
+			plan := building(level, up).staffed(hires)
+			if err := fitStorey(scene, plan); err != nil {
+				t.Fatal(err)
+			}
+			w := officeWorld("lobby")
+			w.level, w.upper, w.built = level, up, scene
+			for _, r := range plan.Rooms {
+				if r.Kind != "desk" {
+					continue
+				}
+				if got := r.furnished(); got != want {
+					t.Fatalf("%dF %s hires %d: %d seats, want %d", level+1, r.ID, hires, got, want)
+				}
+				if got := DeskCapacity(level, r.ID, hires); got != min(r.Stations, want) {
+					t.Fatalf("%dF %s hires %d: capacity %d", level+1, r.ID, hires, got)
+				}
+				chairs := 0
+				for id, n := range scene.Objects {
+					if !strings.HasPrefix(id, "prop_"+r.ID+"_") {
+						continue
+					}
+					p := n.Local.Pos
+					slot := slices.IndexFunc(r.Seats[:], func(s seat) bool { return absf(s.Pos[0]-p.X) < .02 && absf(s.Pos[1]-p.Z) < .02 })
+					if n.FindByName("chair") != nil && slot >= 0 {
+						if n.Visible != (slot < want) {
+							t.Fatalf("%dF %s hires %d: chair %d visible %v", level+1, r.ID, hires, slot, n.Visible)
+						}
+						if n.Visible {
+							chairs++
+						}
+					}
+					monitor := slices.ContainsFunc(n.Children(), func(c *scene3d.Node) bool { return strings.HasPrefix(c.Name, "monitor") })
+					for _, s := range r.Seats[want:] {
+						if d := s.desk(); monitor && n.Visible && absf(p.X-d[0]) < .45 && absf(p.Z-d[1]) < .35 {
+							t.Fatalf("%dF %s hires %d: monitor %s left on a vacated desk", level+1, r.ID, hires, id)
+						}
+					}
+				}
+				if chairs != want {
+					t.Fatalf("%dF %s hires %d: %d chairs, want %d", level+1, r.ID, hires, chairs, want)
+				}
+				if island(r) {
+					continue
+				}
+				desks := 0
+				for _, n := range scene.Models["room_"+r.ID].Nodes {
+					p := n.Local.Pos
+					slot := slices.IndexFunc(r.Seats[:], func(s seat) bool { d := s.desk(); return absf(d[0]-p.X) < .02 && absf(d[1]-p.Z) < .02 })
+					if slot >= 0 && len(n.Children()) > 0 && !strings.Contains(n.Name, "_") && n.Visible {
+						if slot >= want {
+							t.Fatalf("%dF %s hires %d: desk %d left standing", level+1, r.ID, hires, slot)
+						}
+						desks++
+					}
+				}
+				if desks != want {
+					t.Fatalf("%dF %s hires %d: %d desks, want %d", level+1, r.ID, hires, desks, want)
+				}
+				// The keyboards and desk fittings of a vacated desk are not built either.
+				count := 0
+				if n := scene.Objects["room_"+r.ID].FindByName("detail_" + r.ID); n != nil {
+					for _, d := range scene.Drawables {
+						if d.Node == n {
+							for _, p := range d.Parts {
+								count += len(p.Mesh.Indices)
+							}
+						}
+					}
+				}
+				if full, ok := triangles[r.ID]; ok && count >= full {
+					t.Fatalf("%dF %s hires %d: %d fitting indices, %d with every desk", level+1, r.ID, hires, count, full)
+				}
+				if hires == protocol.MaxStudioHires {
+					triangles[r.ID] = count
+				}
+			}
+			// A seat past the company's desks keeps its chair away even when a stale panel still names someone there.
+			for _, r := range plan.Rooms {
+				if r.Kind != "desk" {
+					continue
+				}
+				f := Floor{Office: true, Room: r.ID, Level: level, Upper: up, Hires: hires, Names: [4]string{"Lead", "Ada", "Bo", "Cy"}}
+				w.sceneMode(f)
+				for _, chair := range w.officeNodes().reserve {
+					if chair.room == r.ID && chair.node.Visible != (chair.slot < want) {
+						t.Fatalf("%dF %s hires %d: spare chair %d visible %v", level+1, r.ID, hires, chair.slot, chair.node.Visible)
+					}
+				}
+			}
+		}
+	}
+}
+
+// Collision follows the furnished desks: where a company with fewer specialist desks has no desk or chair the player can stand, the desks left standing still block, a shared island keeps its footprint, and three desks keep the loaded plan.
+func TestHiresFreeVacatedDesks(t *testing.T) {
+	for level := range protocol.StudioFloors {
+		up := level > 0
+		base := building(level, up)
+		if full := base.staffed(protocol.MaxStudioHires); !slices.Equal(full.obstacles, base.obstacles) {
+			t.Fatalf("%dF: the plan with every desk differs from the loaded one", level+1)
+		}
+		for _, hires := range []int{1, 2, protocol.MaxStudioHires} {
+			w := officeWorld("lobby")
+			w.level, w.upper, w.hires = level, up, hires
+			plan := w.storey()
+			if f := (Floor{Level: level, Upper: up, Hires: hires}); f.storey() != plan || plan.hires != hires {
+				t.Fatalf("%dF hires %d: the world and the floor see different plans", level+1, hires)
+			}
+			for i := range plan.Rooms {
+				r := &plan.Rooms[i]
+				if r.Kind != "desk" {
+					continue
+				}
+				if island(*r) {
+					if !slices.Equal(r.Obstacles, base.Rooms[i].Obstacles) {
+						t.Fatalf("%dF %s hires %d: a shared island lost its footprint", level+1, r.ID, hires)
+					}
+					continue
+				}
+				for n, s := range r.Seats {
+					d := s.desk()
+					chair, desk := r.at(s.Pos), r.at(d)
+					if vacated := n >= r.furnished(); vacated == plan.blocked(desk) {
+						t.Errorf("%dF %s hires %d: desk %d blocked %v", level+1, r.ID, hires, n, !vacated)
+					} else if vacated && plan.blocked(chair) {
+						t.Errorf("%dF %s hires %d: the vacated chair %d still blocks", level+1, r.ID, hires, n)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestHiddenSeatsHoldNobody(t *testing.T) {
+	crews := &[12]Crew{}
+	for i, id := range officeRooms {
+		crews[i] = Crew{Room: id, Names: [4]string{"Lead", "A", "B", "C"}, Active: 3}
+	}
+	f := Floor{Office: true, Level: 2, Room: "engineering", Names: [4]string{"Lead", "A", "B", "C"}, Hires: 1, Crews: crews}
+	c, ok := f.crewFor("design")
+	if !ok || c.Names != [4]string{"Lead", "A", "", ""} || c.Active != -1 {
+		t.Fatalf("design kept hidden seats: %+v", c.Names)
+	}
+	if !f.occupied("engineering", 1) || f.occupied("engineering", 2) || f.occupied("design", 3) {
+		t.Fatal("a hidden seat counts as occupied")
+	}
+	if c, _ := (Floor{Office: true, Level: 2, Crews: crews}).crewFor("design"); c.Names[3] != "C" {
+		t.Fatal("the default company lost its third specialist")
 	}
 }

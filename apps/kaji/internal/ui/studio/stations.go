@@ -2,6 +2,7 @@ package studio
 
 import (
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/game/pkg/math3d"
@@ -105,6 +106,31 @@ func equipRoom(scene *scenemodel.Built, r roomLayout) {
 	}
 }
 
+// vacateSeats hides the furniture of the seats the company does not staff (roomLayout.furnished): each one's chair and, at a bench, its desk and monitors. A shared island stays whole.
+func vacateSeats(scene *scenemodel.Built, r roomLayout) {
+	for _, s := range r.Seats[r.furnished():] {
+		desk := s.desk()
+		// The bench desk is a group at the top of the room model, as models/build.py desk_station places it.
+		for _, n := range scene.Models["room_"+r.ID].Nodes {
+			p := n.Local.Pos
+			if strings.HasPrefix(n.Name, "part") && !strings.Contains(n.Name, "_") && len(n.Children()) > 0 && absf(p.X-desk[0]) < .02 && absf(p.Z-desk[1]) < .02 {
+				n.SetVisible(false)
+			}
+		}
+		for id, n := range scene.Objects {
+			if !strings.HasPrefix(id, "prop_"+r.ID+"_") {
+				continue
+			}
+			p := n.Local.Pos
+			chair := n.FindByName("chair") != nil && absf(p.X-s.Pos[0]) < .02 && absf(p.Z-s.Pos[1]) < .02
+			screen := slices.ContainsFunc(n.Children(), func(c *scene3d.Node) bool { return strings.HasPrefix(c.Name, "monitor") }) && absf(p.X-desk[0]) < .45 && absf(p.Z-desk[1]) < .35
+			if chair || screen {
+				n.SetVisible(false)
+			}
+		}
+	}
+}
+
 type stationPanel struct {
 	kind                   string
 	x, y, z, width, height float32
@@ -184,7 +210,7 @@ func (b *fittings) stations(r roomLayout) []stationPanel {
 			return panels
 		}
 		if r.upper {
-			for _, s := range r.Seats[:r.Stations] {
+			for _, s := range r.Seats[:min(r.Stations, r.furnished())] {
 				b.origin = vec{X: s.Pos[0], Z: s.Pos[1]}
 				b.yaw = s.Yaw
 				switch {

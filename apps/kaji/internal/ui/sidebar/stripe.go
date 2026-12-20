@@ -11,6 +11,7 @@ import (
 	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm/kaji/packages/protocol"
 )
 
 // ToolStripe remains reachable when the workspace tree is collapsed. The home badge counts pending decisions without taking any action on them.
@@ -54,11 +55,20 @@ func ToolStripe(cx *core.Scope, app *state.AppState) core.Node {
 			tip = shortcuts.Tooltip(cx, app, shortcut)
 		}
 		selected := func() bool { return app.ActiveNav.Get() == nav }
+		// The crest sits in a Dynamic so an icon that follows app state, such as the Studio's, redraws when it changes.
 		return motion.Button{TestID: id, LabelFunc: label, Selected: selected, Tooltip: core.Text{ContentFunc: tip},
 			Style:    core.Style{CornerRadius: 20, Padding: core.All(1), Hover: &core.Style{Background: core.RGBA(0xffda90, .25)}},
 			OnPress:  func(core.PressEvent) { app.ActiveNav.Set(nav) },
-			Children: []core.Node{motion.Crest(icon, 35, selected)},
+			Children: []core.Node{core.Dynamic(func(*core.Scope) core.Node { return motion.Crest(icon, 35, selected) })},
 		}
+	}
+	// The Studio shows a gamepad for a game studio and an office building for the host's other company types; an unknown type reads as a game studio, as it does in the office.
+	studioIcon := func() *core.SVG {
+		kind := app.StudioCompany.Profile.Get().Kind
+		if _, known := protocol.StudioKindSpecs[kind]; known && kind != protocol.StudioKindGame {
+			return lucide.Building()
+		}
+		return lucide.Gamepad2()
 	}
 	return core.View{
 		TestID: "tool-stripe",
@@ -79,7 +89,7 @@ func ToolStripe(cx *core.Scope, app *state.AppState) core.Node {
 							},
 							core.View{Style: core.Style{Width: core.Pt(23), Height: core.Pt(1), Margin: core.Symmetric(4, 0)}, StyleFunc: func() core.Style { return core.Style{Background: colors.Line()} }},
 							destination("rail-projects", lucide.BookOpen, locales.NavProjects, state.NavProjects, ""),
-							destination("nav-studio", lucide.Gamepad2, locales.NavStudio, state.NavStudio, ""),
+							destination("nav-studio", studioIcon, locales.NavStudio, state.NavStudio, ""),
 							destination("nav-fleet", lucide.Telescope, locales.NavFleet, state.NavFleet, "nav.fleet"),
 							destination("rail-bots", lucide.Crown, locales.BotsSectionTitle, state.NavBotHub, ""),
 							destination("nav-automations", lucide.Timer, locales.NavAutomations, state.NavAutomations, ""),

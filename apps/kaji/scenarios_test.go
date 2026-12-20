@@ -200,6 +200,14 @@ func TestKajiProviderCatalogVisualAcceptance(t *testing.T) {
 func TestKajiVoiceDictationVisualAcceptance(t *testing.T) { settings.VoiceDictationVisualAcceptance(t) }
 func TestKajiShortcutOverridesRebind(t *testing.T)        { settings.ShortcutOverridesRebind(t) }
 func TestKajiFirstRunOnboarding(t *testing.T)             { settings.FirstRunOnboarding(t) }
+func TestKajiFirstRunLanguage(t *testing.T)               { settings.FirstRunLanguage(t) }
+func TestKajiFirstRunCompany(t *testing.T)                { settings.FirstRunCompany(t) }
+func TestKajiFirstRunCompanyOnPhone(t *testing.T)         { settings.FirstRunCompanyOnPhone(t) }
+func TestKajiFirstRunExistingUserCompany(t *testing.T)    { settings.ExistingUserCompany(t) }
+func TestKajiSecondClientSkipsCompany(t *testing.T)       { settings.SecondClientSkipsCompany(t) }
+func TestKajiFirstRunCompanyConflict(t *testing.T)        { settings.FirstRunCompanyConflict(t) }
+func TestKajiFirstRunCompanyOnNewHost(t *testing.T)       { settings.CompanyOnNewHost(t) }
+func TestKajiFirstRunReadOnlyDevice(t *testing.T)         { settings.FirstRunReadOnlyDevice(t) }
 func TestKajiKeymapMigrationWhatsNew(t *testing.T)        { settings.KeymapMigrationWhatsNew(t) }
 func TestKajiKeymapMigrationNewUser(t *testing.T)         { settings.KeymapMigrationNewUser(t) }
 func TestKajiKeymapMigrationNotOnPhones(t *testing.T)     { settings.KeymapMigrationNotOnPhones(t) }
@@ -212,9 +220,12 @@ func TestKajiSettingsRegroupSavedPlugins(t *testing.T) { settings.SettingsRegrou
 func TestKajiSettingsRegroupOpenTunnelsAndIntegrations(t *testing.T) {
 	settings.SettingsRegroupOpenTunnelsAndIntegrations(t)
 }
-func TestKajiSettingsPhoneGroups(t *testing.T) { settings.SettingsPhoneGroups(t) }
-func TestKajiSettingsDisclosure(t *testing.T)  { settings.SettingsDisclosure(t) }
-func TestKajiShortcutScopes(t *testing.T)      { settings.ShortcutScopes(t) }
+func TestKajiSettingsPhoneGroups(t *testing.T)       { settings.SettingsPhoneGroups(t) }
+func TestKajiSettingsDisclosure(t *testing.T)        { settings.SettingsDisclosure(t) }
+func TestKajiSettingsStudio(t *testing.T)            { settings.SettingsStudio(t) }
+func TestKajiSettingsStudioFollowsHost(t *testing.T) { settings.SettingsStudioFollowsHost(t) }
+func TestKajiSettingsStudioReadOnly(t *testing.T)    { settings.SettingsStudioReadOnly(t) }
+func TestKajiShortcutScopes(t *testing.T)            { settings.ShortcutScopes(t) }
 func TestKajiUsagePaceAndPinsVisualAcceptance(t *testing.T) {
 	settings.UsagePaceAndPinsVisualAcceptance(t)
 }
@@ -267,31 +278,32 @@ func TestKajiDesignNavigation(t *testing.T) { workspaces.DesignNavigation(t) }
 
 func TestKajiInteractionMotion(t *testing.T) { workspaces.InteractionMotion(t) }
 
-func TestKajiMotionIsolation(t *testing.T)   { acceptance.MotionIsolation(t) }
-func TestKajiPaneNavigation(t *testing.T)    { acceptance.PaneNavigation(t) }
-func TestKajiDesktopNavigation(t *testing.T) { acceptance.DesktopNavigation(t) }
-func TestKajiStudioTeam(t *testing.T)        { navigation.StudioTeam(t) }
-func TestKajiStudioFloors(t *testing.T)      { navigation.StudioFloors(t) }
-func TestKajiStudioReactions(t *testing.T)   { navigation.StudioReactions(t) }
-func TestKajiStudioPractice(t *testing.T)    { navigation.StudioPractice(t) }
-func TestKajiStudioStrategy(t *testing.T)    { navigation.StudioStrategy(t) }
-func TestKajiStudioManaged(t *testing.T)     { navigation.StudioManaged(t) }
-func TestKajiStudioCycle(t *testing.T)       { navigation.StudioCycle(t) }
-func TestKajiStudioCompany(t *testing.T)     { navigation.StudioCompany(t) }
-func TestKajiStudioAtrium(t *testing.T)      { navigation.StudioAtrium(t) }
-func TestKajiStudioPinch(t *testing.T)       { navigation.StudioPinch(t) }
-func TestKajiStudioGame(t *testing.T)        { navigation.StudioGame(t) }
-func TestKajiStudioDecisions(t *testing.T)   { navigation.StudioDecisions(t) }
-func TestKajiStudioOffice(t *testing.T)      { navigation.StudioOffice(t) }
-func TestKajiStudioDelivery(t *testing.T)    { navigation.StudioDelivery(t) }
-func TestKajiStudioLiveCodex(t *testing.T)   { navigation.StudioLiveCodex(t) }
-func TestKajiStudioRecovery(t *testing.T)    { navigation.StudioRecovery(t) }
-func TestKajiStudioProject(t *testing.T)     { navigation.StudioProject(t) }
-func TestKajiStudioMobile(t *testing.T)      { mobile.StudioMobile(t) }
-func TestKajiCampusStars(t *testing.T)       { navigation.CampusStars(t) }
-func TestKajiCampusQuest(t *testing.T)       { navigation.CampusQuest(t) }
-func TestKajiCampusPairing(t *testing.T)     { mobile.CampusPairing(t) }
-func TestKajiCampusLandscape(t *testing.T)   { navigation.CampusLandscape(t) }
-func TestKajiJournalReturn(t *testing.T)     { navigation.JournalReturn(t) }
-func TestKajiCampus(t *testing.T)            { navigation.Campus(t) }
-func TestKajiCampusEquipment(t *testing.T)   { navigation.CampusEquipment(t) }
+func TestKajiMotionIsolation(t *testing.T)    { acceptance.MotionIsolation(t) }
+func TestKajiPaneNavigation(t *testing.T)     { acceptance.PaneNavigation(t) }
+func TestKajiDesktopNavigation(t *testing.T)  { acceptance.DesktopNavigation(t) }
+func TestKajiStudioTeam(t *testing.T)         { navigation.StudioTeam(t) }
+func TestKajiStudioFloors(t *testing.T)       { navigation.StudioFloors(t) }
+func TestKajiStudioReactions(t *testing.T)    { navigation.StudioReactions(t) }
+func TestKajiStudioPractice(t *testing.T)     { navigation.StudioPractice(t) }
+func TestKajiStudioStrategy(t *testing.T)     { navigation.StudioStrategy(t) }
+func TestKajiStudioManaged(t *testing.T)      { navigation.StudioManaged(t) }
+func TestKajiStudioCycle(t *testing.T)        { navigation.StudioCycle(t) }
+func TestKajiStudioCompany(t *testing.T)      { navigation.StudioCompany(t) }
+func TestKajiStudioAtrium(t *testing.T)       { navigation.StudioAtrium(t) }
+func TestKajiStudioPinch(t *testing.T)        { navigation.StudioPinch(t) }
+func TestKajiStudioGame(t *testing.T)         { navigation.StudioGame(t) }
+func TestKajiStudioDecisions(t *testing.T)    { navigation.StudioDecisions(t) }
+func TestKajiStudioOffice(t *testing.T)       { navigation.StudioOffice(t) }
+func TestKajiStudioSmallCompany(t *testing.T) { navigation.StudioSmallCompany(t) }
+func TestKajiStudioDelivery(t *testing.T)     { navigation.StudioDelivery(t) }
+func TestKajiStudioLiveCodex(t *testing.T)    { navigation.StudioLiveCodex(t) }
+func TestKajiStudioRecovery(t *testing.T)     { navigation.StudioRecovery(t) }
+func TestKajiStudioProject(t *testing.T)      { navigation.StudioProject(t) }
+func TestKajiStudioMobile(t *testing.T)       { mobile.StudioMobile(t) }
+func TestKajiCampusStars(t *testing.T)        { navigation.CampusStars(t) }
+func TestKajiCampusQuest(t *testing.T)        { navigation.CampusQuest(t) }
+func TestKajiCampusPairing(t *testing.T)      { mobile.CampusPairing(t) }
+func TestKajiCampusLandscape(t *testing.T)    { navigation.CampusLandscape(t) }
+func TestKajiJournalReturn(t *testing.T)      { navigation.JournalReturn(t) }
+func TestKajiCampus(t *testing.T)             { navigation.Campus(t) }
+func TestKajiCampusEquipment(t *testing.T)    { navigation.CampusEquipment(t) }

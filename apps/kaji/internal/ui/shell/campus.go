@@ -26,6 +26,7 @@ var campus = []location{
 	{state.NavHome, "plaza", "Mira", locales.CampusPlaza, locales.CampusWelcome, locales.NavHome, lucide.Compass},
 	{state.NavProjects, "archive", "Ken", locales.CampusProjects, locales.CampusFind, locales.NavProjects, lucide.FolderGit2},
 	{state.NavBotHub, "guild", "Luna", locales.CampusBots, locales.CampusRecruit, locales.BotsSectionTitle, lucide.UsersRound},
+	// The Studio's crest follows the host's company type through journey.icon; the gamepad here is the game studio's.
 	{state.NavStudio, "product", "Mira", locales.CampusStudio, locales.StudioPitch, locales.NavStudio, lucide.Gamepad2},
 	{state.NavWorkspace, "atelier", "Ken", locales.CampusAtelier, locales.CampusCraft, locales.NavWorkspaces, lucide.Hammer},
 	{state.NavFleet, "observatory", "Ken", locales.CampusFleet, locales.CampusWatch, locales.NavFleet, lucide.Telescope},
@@ -201,6 +202,14 @@ func (j *journey) desk(nav state.NavSection) {
 	j.setJournal(true)
 }
 
+// icon is a district's crest. The Studio shows a gamepad for a game studio and an office building for the host's other company types, matching the sidebar stripe; reading the profile tracks it, so a memo or Dynamic that builds the crest redraws it when the profile loads.
+func (j *journey) icon(d location) func() *core.SVG {
+	if d.nav == state.NavStudio {
+		return studio.KindIcon(j.app.StudioCompany.Profile.Get().Kind)
+	}
+	return d.icon
+}
+
 func (j *journey) visitors() []visitor {
 	cx, a := j.cx, j.app
 	d := place(j.here.Get())
@@ -208,7 +217,7 @@ func (j *journey) visitors() []visitor {
 	guest := func(name, line string, choices ...choice) { cast = append(cast, visitor{name, line, choices}) }
 	route := func(nav state.NavSection) choice {
 		dest := place(nav)
-		return choice{dest.title(cx), dest.icon, func() { j.travel(nav) }}
+		return choice{dest.title(cx), j.icon(dest), func() { j.travel(nav) }}
 	}
 	switch d.nav {
 	case state.NavHome:

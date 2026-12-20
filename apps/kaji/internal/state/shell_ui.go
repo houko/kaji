@@ -27,14 +27,28 @@ const (
 	AddProjectNewFolder = "new-folder"
 )
 
-// Onboarding steps (Paseo onboarding/internal/model.ts), in order.
+// Onboarding steps (Paseo onboarding/internal/model.ts), in order. Language and Company come first on a fresh client.
 const (
-	OnboardingAppearance = iota
+	OnboardingLanguage = iota
+	OnboardingCompany
+	OnboardingAppearance
 	OnboardingProviders
 	OnboardingProjects
 	OnboardingPhone
 	OnboardingStepCount
 )
+
+// onboardingReplay is the tour a user opens again from Settings or the command center: the client's look and tools, without the language and company it set up on the first run.
+var onboardingReplay = []int{OnboardingAppearance, OnboardingProviders, OnboardingProjects, OnboardingPhone}
+
+// OnboardingFirstRunSteps lists a fresh client's wizard. company adds the Company step when the host has no company yet and this client may set it up (StudioCompanyState.SetupDue).
+func OnboardingFirstRunSteps(company bool) []int {
+	steps := []int{OnboardingLanguage}
+	if company {
+		steps = append(steps, OnboardingCompany)
+	}
+	return append(steps, onboardingReplay...)
+}
 
 // WindowState is the main window's last regular frame, restored on the next launch (Paseo desktop settings/window-state.ts).
 type WindowState struct {
@@ -146,6 +160,8 @@ type ShellUIState struct {
 	ChangelogOpen  *core.Signal[bool]
 	// KeymapNotice shows the old and new keys at the top of the What's New sheet while it is open after the update that changed them.
 	KeymapNotice *core.Signal[bool]
+	// OnboardingSteps lists the steps of the open wizard in order. It is the replay tour unless StartOnboarding chose others.
+	OnboardingSteps *core.Signal[[]int]
 
 	AddProjectOpen            *core.Signal[bool]
 	AddProjectTab             *core.Signal[string]
@@ -223,6 +239,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		mobileFrom:                mobileOrigin{tab: MobileTabHome, nav: NavHome},
 		OnboardingOpen:            core.NewSignal(cx, false),
 		OnboardingStep:            core.NewSignal(cx, OnboardingAppearance),
+		OnboardingSteps:           core.NewSignalFunc(cx, onboardingReplay, slices.Equal[[]int]),
 		ChangelogOpen:             core.NewSignal(cx, false),
 		KeymapNotice:              core.NewSignal(cx, false),
 		AddProjectOpen:            core.NewSignal(cx, false),
@@ -884,6 +901,46 @@ func (sh *ShellUIState) CloneProject(repo, parentDir string, done func(err error
 
 // --- Onboarding & changelog ---
 
+// StartOnboarding opens the wizard on the first of steps.
+func (sh *ShellUIState) StartOnboarding(steps []int) {
+	if len(steps) == 0 {
+		return
+	}
+	sh.OnboardingSteps.Set(steps)
+	sh.OnboardingStep.Set(steps[0])
+	sh.OnboardingOpen.Set(true)
+}
+
+// OnboardingCompanyOnly reports that the wizard sets up a new host's company for a client that finished onboarding before.
+func (sh *ShellUIState) OnboardingCompanyOnly() bool {
+	return slices.Equal(sh.OnboardingSteps.Get(), []int{OnboardingCompany})
+}
+
+// OnboardingPosition is the index of the current step in the open wizard, or -1 when the step is not one of its steps.
+func (sh *ShellUIState) OnboardingPosition() int {
+	return slices.Index(sh.OnboardingSteps.Get(), sh.OnboardingStep.Get())
+}
+
+// MoveOnboarding moves the wizard by delta steps and reports whether such a step exists.
+func (sh *ShellUIState) MoveOnboarding(delta int) bool {
+	steps := sh.OnboardingSteps.GetUntracked()
+	i := slices.Index(steps, sh.OnboardingStep.GetUntracked()) + delta
+	if i < 0 || i >= len(steps) {
+		return false
+	}
+	sh.OnboardingStep.Set(steps[i])
+	return true
+}
+
+// FinishOnboarding closes the wizard. The company-only wizard leaves the client's onboarding and release notes as they were; any other wizard completes onboarding (CompleteOnboarding).
+func (sh *ShellUIState) FinishOnboarding(latestRelease string) {
+	if !sh.OnboardingCompanyOnly() {
+		sh.CompleteOnboarding(latestRelease)
+		return
+	}
+	sh.closeOnboarding()
+}
+
 // CompleteOnboarding closes the wizard and remembers it on this client (Paseo onboarding completion is stored per client). A user who starts here learns the current keys, so the What's New comparison with older ones never shows.
 func (sh *ShellUIState) CompleteOnboarding(latestRelease string) {
 	_ = sh.OnboardingCompleted.Set(true)
@@ -891,7 +948,13 @@ func (sh *ShellUIState) CompleteOnboarding(latestRelease string) {
 	if latestRelease != "" {
 		_ = sh.LastSeenRelease.Set(latestRelease)
 	}
+	sh.closeOnboarding()
+}
+
+// closeOnboarding closes the wizard and leaves it ready for the replay tour.
+func (sh *ShellUIState) closeOnboarding() {
 	sh.OnboardingOpen.Set(false)
+	sh.OnboardingSteps.Set(onboardingReplay)
 	sh.OnboardingStep.Set(OnboardingAppearance)
 }
 

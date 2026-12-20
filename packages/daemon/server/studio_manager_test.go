@@ -33,8 +33,19 @@ type companyProvider struct {
 	sawSignals    atomic.Bool
 }
 
+// studioPromptLanguage refuses a Studio turn whose prompt names no language to write in. These companies have no work language, so every prompt asks for its reader's.
+func studioPromptLanguage(prompt string) error {
+	if strings.HasPrefix(prompt, "[Studio ") && !strings.Contains(prompt, "'s language") {
+		return fmt.Errorf("prompt names no work language: %.60q", prompt)
+	}
+	return nil
+}
+
 func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
 	text := "Work reviewed"
+	if err := studioPromptLanguage(r.Prompt); err != nil {
+		return providers.TurnResult{}, err
+	}
 	if p.signals != "" && strings.HasPrefix(r.Prompt, "[Studio work ") && strings.Contains(r.Prompt, p.signals) {
 		p.sawSignals.Store(true)
 	}

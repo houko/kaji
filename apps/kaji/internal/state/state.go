@@ -315,6 +315,8 @@ type AppState struct {
 	Boards *BoardsState
 	// Bots holds the Orca Bots workspace, groups, templates, items, memory, and connectors state.
 	Bots *BotsState
+	// StudioCompany holds the connected host's Studio company profile.
+	StudioCompany *StudioCompanyState
 	// Reviews holds the review agent runs of the workspaces opened.
 	Reviews *ReviewsState
 	// Prompts holds the saved prompts the selected workspace can use, their field form and the prompt editor.
@@ -684,6 +686,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.ReviewNotes = newReviewNotesState(cx, s)
 	s.Boards = newBoardsState(cx, s)
 	s.Bots = newBotsState(cx, s)
+	s.StudioCompany = newStudioCompanyState(cx, s)
 	s.Compaction = newCompactionState(cx)
 	s.Titles = newTitlesState(cx, s)
 	s.Reviews = newReviewsState(cx, s)
@@ -861,6 +864,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		if s.ActiveHostID.GetUntracked() != host.ID {
 			s.Home.directoryReady = false
 			s.Bots.StudioItems.Set(nil)
+			s.StudioCompany.reset()
 			s.HubHosts.Set(nil)
 			s.Projects.Set(nil)
 		}

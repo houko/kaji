@@ -157,6 +157,9 @@ func (s *Service) studioAccounts(now time.Time) (protocol.StudioOperations, erro
 		return op, err
 	}
 	var err error
+	if op.Profile, err = s.loadStudioProfile(); err != nil {
+		return op, err
+	}
 	op.Ledger, err = s.studioLedger(now)
 	return op, err
 }

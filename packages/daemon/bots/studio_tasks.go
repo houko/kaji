@@ -113,7 +113,7 @@ func (r *studioRun) buildTasks(brief, notes string) error {
 		} else if m.ManagerID != "" {
 			notes += "\nInclude department on every task. Assign assets and UI to design, implementation to engineering and test code to launch. Use only design, engineering or launch."
 		}
-		text, err := r.turn(r.item.AgentID, "[Studio tasks]\n"+brief+"\n"+notes+"\nPlan 1 to 8 concrete implementation tasks, in dependency order. Parallelize independent files, avoid overlapping edits. Each task must change files. Use one task for a small change. Reply ONLY with a JSON array of objects with title (self-contained instructions in the CEO's language, max 500 characters) and dependsOn (array of earlier 1-based task numbers, [] if independent). No tools or edits.")
+		text, err := r.turn(r.item.AgentID, "[Studio tasks]\n"+brief+"\n"+notes+"\nPlan 1 to 8 concrete implementation tasks, in dependency order. Parallelize independent files, avoid overlapping edits. Each task must change files. Use one task for a small change. Reply ONLY with a JSON array of objects with title (self-contained instructions in "+workLanguage(m, "CEO")+", max 500 characters) and dependsOn (array of earlier 1-based task numbers, [] if independent). No tools or edits.")
 		if err != nil {
 			return err
 		}
@@ -247,7 +247,7 @@ func (r *studioRun) taskWave(ready []int, brief, notes string) error {
 		for _, dep := range t.DependsOn {
 			prompt += fmt.Sprintf("\nCompleted #%d: %s", dep, m.Tasks[dep-1].Report)
 		}
-		prompt += fmt.Sprintf("\nYour sole assignment #%d: %s\nInspect existing files and any partial work first. Implement only your part in this checkout. Do not commit, merge, push or delegate. Report changed files and checks.", i+1, t.Title)
+		prompt += fmt.Sprintf("\nYour sole assignment #%d: %s\nInspect existing files and any partial work first. Implement only your part in this checkout. Do not commit, merge, push or delegate. Report changed files and checks in %s.", i+1, t.Title, workLanguage(m, "CEO"))
 		go func() {
 			report, err := worker.turn(t.AgentID, prompt)
 			results <- studioResult{i, report, worker.item.Studio.Charges, err}

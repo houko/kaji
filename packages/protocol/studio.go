@@ -56,21 +56,6 @@ const (
 // StudioOperationsDepartments work in parallel checkouts during the operations stage.
 var StudioOperationsDepartments = [...]string{"ops", "support", "data"}
 
-var StudioDisciplines = map[string][4]string{
-	"lobby":       {"Project hub", "Engineering hub", "Gallery", "Launch control"},
-	"product":     {"Game design", "Engine", "Storyboards", "Acceptance QA"},
-	"design":      {"Prototype design", "Technical art", "Character art", "Store design"},
-	"engineering": {"Technical direction", "Game client", "Environment models", "Test automation"},
-	"launch":      {"Version planning", "Game servers", "Visual effects", "Release"},
-	"data":        {"User research", "Profiling lab", "Render lab", "Analytics"},
-	"marketing":   {"Narrative design", "Tools", "Motion capture", "Marketing"},
-	"support":     {"Production support", "Platform support", "UI design", "Player support and device lab"},
-	"ops":         {"Scheduling", "Build operations", "Asset library", "Live operations"},
-	"security":    {"Quality planning", "Networking", "Sound effects", "Compliance"},
-	"meeting":     {"Review room", "Integration room", "Recording studio", "Launch review"},
-	"lounge":      {"Prototype lounge", "Multiplayer lab", "Screening room", "Player lab"},
-}
-
 // StudioReport records a company snapshot in the daemon's local time. Cost and completion counts cover the reporting period.
 type StudioReport struct {
 	Minutes   []StudioFinding  `json:"minutes,omitempty"`
@@ -408,6 +393,10 @@ type StudioMission struct {
 	Check           string              `json:"check,omitempty"`
 	Evidence        *StudioEvidence     `json:"evidence,omitempty"`
 	Model           string              `json:"model,omitempty"`
+
+	// Kind and Language are stamped from the company profile when the mission is created, so a later profile change never rewrites the prompts of work already dispatched.
+	Kind     string `json:"kind,omitempty"`
+	Language string `json:"language,omitempty"`
 
 	Delivery    bool           `json:"delivery,omitempty"`
 	Swarm       bool           `json:"swarm,omitempty"`

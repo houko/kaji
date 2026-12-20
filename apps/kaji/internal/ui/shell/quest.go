@@ -27,10 +27,20 @@ type party struct {
 
 func newParty(cx *core.Scope) *party {
 	str := func() *core.Signal[string] { return core.NewSignal(cx, "") }
-	return &party{project: str(), captain: str(), brief: str(), report: str(), phase: core.NewSignal(cx, 0), seats: core.NewSignal(cx, 2), index: core.NewSignal(cx, 0),
+	return &party{project: str(), captain: str(), brief: str(), report: str(), phase: core.NewSignal(cx, 0), seats: core.NewSignal(cx, 0), index: core.NewSignal(cx, 0),
 		writing: core.NewSignal(cx, false), atlas: core.NewSignal(cx, false), night: core.NewSignal(cx, false),
 		stars: core.NewPersisted(cx, "kaji.sky.stars", []string(nil), core.PersistOptions{}), jump: core.NewSignal(cx, 0), approach: core.NewSignal(cx, 0)}
 }
+
+// seatCount is the party's team size: the one picked, else the company's default team size, within the company's specialists per room.
+func (p *party) seatCount() int {
+	profile := p.game.Profile.Get()
+	if n := p.seats.Get(); n > 0 {
+		return min(n, profile.Hires)
+	}
+	return profile.Seats
+}
+
 func (p *party) reset() {
 	p.project.Set("")
 	p.captain.Set("")
@@ -109,7 +119,7 @@ func (j *journey) seal() {
 	}
 	off := false
 	starter := protocol.BotCreateRequest{Name: "Mira", Provider: "demo", Purpose: locales.SkyContract(j.cx), PermissionMode: protocol.BotPermAsk, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff}
-	order := protocol.StudioOrder{Room: "product", BotID: p.captain.GetUntracked(), ProjectID: p.project.GetUntracked(), Seats: p.seats.GetUntracked(), Brief: brief}
+	order := protocol.StudioOrder{Room: "product", BotID: p.captain.GetUntracked(), ProjectID: p.project.GetUntracked(), Seats: core.Untracked(j.cx, p.seatCount), Brief: brief}
 	p.game.Dispatch(order, starter, func(it protocol.BotItem) {
 		// Dispatch runs on the host. A late response must not move the player
 		// away from a new conversation or replace a second draft.
@@ -190,7 +200,7 @@ func (j *journey) guide(d location) visitor {
 		v.line = base + "    ◆    " + captain + "\n" + info
 		if valid {
 			add(locales.SkyPrepare(cx), lucide.NotebookPen, func() { p.writing.Set(true) })
-			add(fmt.Sprintf("%s  × %d", locales.StudioSeats(cx), p.seats.Get()), lucide.UsersRound, func() { p.seats.Update(func(v int) int { return v%3 + 1 }) })
+			add(fmt.Sprintf("%s  × %d", locales.StudioSeats(cx), p.seatCount()), lucide.UsersRound, func() { p.seats.Set(p.seatCount()%p.game.Profile.Get().Hires + 1) })
 		}
 		add(locales.SkyPickLead(cx), lucide.Crown, func() { j.travel(state.NavBotHub) })
 	case state.NavFleet:

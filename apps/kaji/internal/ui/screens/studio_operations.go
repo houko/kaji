@@ -200,7 +200,7 @@ func companyOperations(cx *core.Scope, game *state.StudioState, roomName func(st
 			text(fmt.Sprintf("%s   $%.4f  ·  %s %d  ·  %s %d", op.Ledger.Month, total.USD, locales.StudioDeskLedgerToday(cx), op.Ledger.Days[op.Today], locales.StudioDeskUnpriced(cx), total.Unpriced)),
 		}}
 		if op.Practice {
-			title, label := locales.StudioDeskDailyPractice(cx), locales.SchedulesPause(cx)
+			title, label := locales.StudioDeskDailyPractice(cx, fmt.Sprintf("%02d:00", op.Profile.PracticeHour)), locales.SchedulesPause(cx)
 			if op.Limits.PracticePaused {
 				title, label = locales.StudioDeskPracticePaused(cx), locales.SchedulesResume(cx)
 			}

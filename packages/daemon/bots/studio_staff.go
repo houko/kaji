@@ -23,11 +23,15 @@ func (s *Service) Employ(e protocol.StudioEmployee) (protocol.StudioEmployee, er
 	s.studioMu.Lock()
 	defer s.studioMu.Unlock()
 	var empty protocol.StudioEmployee
-	if e.Level < 0 || e.Level >= protocol.StudioFloors {
-		return empty, errors.New("invalid floor")
+	profile, err := s.StudioProfile()
+	if err != nil {
+		return empty, err
 	}
 	if e.Upper && e.Level == 0 {
 		e.Level = 1
+	}
+	if e.Level < 0 || e.Level >= profile.Floors {
+		return empty, fmt.Errorf("invalid floor, the company has %d", profile.Floors)
 	}
 	e.Upper = e.Level > 0
 	e.Provider, e.Model = strings.TrimSpace(e.Provider), strings.TrimSpace(e.Model)
@@ -35,15 +39,18 @@ func (s *Service) Employ(e protocol.StudioEmployee) (protocol.StudioEmployee, er
 		return empty, errors.New("invalid employee model")
 	}
 	e.Name, e.Skill = strings.TrimSpace(e.Name), strings.TrimSpace(e.Skill)
-	if !s.botsEnabled() || studios[e.Room] == "" || e.Name == "" || e.Skill == "" || len([]rune(e.Name)) > 40 || len([]rune(e.Skill)) > 120 || e.Look < 0 || e.Look >= 24 || e.Seat < 0 || e.Seat > 3 {
+	if !s.botsEnabled() || studios[e.Room] == "" || e.Name == "" || e.Skill == "" || len([]rune(e.Name)) > 40 || len([]rune(e.Skill)) > 120 || e.Look < 0 || e.Look >= 24 || e.Seat < 0 {
 		return empty, errors.New("invalid employee details")
+	}
+	if e.Seat > profile.Hires {
+		return empty, fmt.Errorf("each room has %d specialist desks", profile.Hires)
 	}
 	staff, err := s.StudioStaff()
 	if err != nil {
 		return empty, err
 	}
 	var prior protocol.StudioEmployee
-	var taken [4]bool
+	var taken [protocol.MaxStudioHires + 1]bool
 	for _, p := range staff {
 		if p.ID == e.ID {
 			prior = p
@@ -81,7 +88,7 @@ func (s *Service) Employ(e protocol.StudioEmployee) (protocol.StudioEmployee, er
 		e.HiredAt = now
 	}
 	if e.Seat == 0 && (prior.ID == "" || prior.Seat != 0) {
-		for i := 1; i <= 3; i++ {
+		for i := 1; i <= profile.Hires; i++ {
 			if !taken[i] {
 				e.Seat = i
 				break
@@ -178,6 +185,10 @@ func (r *studioRun) staffTeam() error {
 		return err
 	}
 	experience := staffExperience(accepted, r.item.Studio)
+	profile, err := s.StudioProfile()
+	if err != nil {
+		return err
+	}
 	prior := len(staff)
 	for i := range r.item.Studio.Hires {
 		h := &r.item.Studio.Hires[i]
@@ -191,16 +202,16 @@ func (r *studioRun) staffTeam() error {
 		}
 		level := r.item.Studio.Level
 		if r.item.Studio.ManagerID != "" && r.item.Studio.Room == "engineering" {
-			for _, stage := range protocol.StudioCycle {
+			for i, stage := range protocol.StudioCycle {
 				if stage.Room == room {
-					level = stage.Level
+					level = profile.StageLevel(i)
 					break
 				}
 			}
 		}
 		var candidate protocol.StudioEmployee
 		best := -1
-		var taken [4]bool
+		var taken [protocol.MaxStudioHires + 1]bool
 		for _, e := range staff {
 			if e.Level != level || e.Room != room || e.Seat == 0 {
 				continue
@@ -219,17 +230,17 @@ func (r *studioRun) staffTeam() error {
 		}
 		if candidate.ID == "" {
 			seat := 1
-			for seat <= 3 && taken[seat] {
+			for seat <= profile.Hires && taken[seat] {
 				seat++
 			}
-			if seat > 3 && r.item.Studio.NativeSwarm {
+			if seat > profile.Hires && r.item.Studio.NativeSwarm {
 				// Assignment-scoped members never consume permanent office seats.
 				h.EmployeeID = fmt.Sprintf("%s-member-%d", r.item.ID, i+1)
 				h.Name = fmt.Sprintf("#%02d", i+1)
 				h.Skill, h.Department = h.Role, room
 				continue
 			}
-			if seat > 3 {
+			if seat > profile.Hires {
 				return fmt.Errorf("%s has %w", room, errNoSpecialists)
 			}
 			now := time.Now().UTC()

@@ -11,8 +11,6 @@ import (
 	"github.com/yldm/kaji/packages/protocol"
 )
 
-var cycleLeads = [len(protocol.StudioCycle)]string{"Mira", "Aya", "Luna", "Ken", "Rei", "Sora", "Akira", "Nao"}
-
 var cycleRoles = [len(protocol.StudioCycle)]string{
 	"Project coordinator", "Product analyst", "Designer", "Engineer", "QA analyst",
 	"Release coordinator", "Operations lead", "Finance controller",
@@ -35,6 +33,12 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 	if err != nil {
 		return empty, err
 	}
+	profile, err := s.StudioProfile()
+	if err != nil {
+		return empty, err
+	}
+	// Every stage of the cycle writes for the company as it was set up when the cycle opened.
+	base.Kind, base.Language = profile.Kind, profile.Language
 	if req.Managed {
 		if b.Provider != "demo" {
 			project, ok, err := s.deps.Store.GetProject(req.ProjectID)
@@ -67,8 +71,10 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 
 		off := false
 		for i, stage := range protocol.StudioCycle {
+			level := profile.StageLevel(i)
+			// With few floors two stages can share a seat. The head recruited for the first one covers both.
 			if i == 0 || slices.ContainsFunc(staff, func(e protocol.StudioEmployee) bool {
-				return e.Room == stage.Room && e.Level == stage.Level && e.Seat == 0
+				return e.Room == stage.Room && e.Level == level && e.Seat == 0
 			}) {
 				continue
 			}
@@ -76,11 +82,14 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 			if choice, ok := req.Heads[stage.Room]; ok {
 				provider, model = choice.Provider, choice.Model
 			}
-			head, e := s.CreateBot(protocol.BotCreateRequest{Name: cycleLeads[i], Purpose: cycleGoals[i], Provider: provider, Model: model, PermissionMode: b.PermissionMode, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff})
+			head, e := s.CreateBot(protocol.BotCreateRequest{Name: profile.Lead(i), Purpose: cycleGoals[i], Provider: provider, Model: model, PermissionMode: b.PermissionMode, LookAroundEnabled: &off, MemoryUpkeep: protocol.BotMemoryUpkeepOff})
 			if e != nil {
 				return empty, e
 			}
-			if e = s.registerLead(head, stage.Room, stage.Level, staff); e != nil {
+			if e = s.registerLead(head, stage.Room, level, staff); e != nil {
+				return empty, e
+			}
+			if staff, e = s.StudioStaff(); e != nil {
 				return empty, e
 			}
 		}
@@ -95,7 +104,8 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 	items := make([]protocol.BotItem, 0, len(protocol.StudioCycle))
 	for i, stage := range protocol.StudioCycle {
 		m := *base
-		m.Level, m.Upper, m.Room, m.Cycle, m.Stage = stage.Level, stage.Level > 0, stage.Room, cycle, i
+		level := profile.StageLevel(i)
+		m.Level, m.Upper, m.Room, m.Cycle, m.Stage = level, level > 0, stage.Room, cycle, i
 		owner := b
 		m.Fallback = ""
 		if i > 0 {

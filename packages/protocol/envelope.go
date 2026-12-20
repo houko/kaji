@@ -74,6 +74,8 @@ type ServerFeatures struct {
 	SelectiveAgentTimeline bool `json:"selectiveAgentTimeline,omitempty"`
 	TimelineFreshnessCheck bool `json:"timelineFreshnessCheck,omitempty"`
 	WholeTurnTimeline      bool `json:"wholeTurnTimeline,omitempty"`
+	// StudioProfile advertises bot.studio.profile.request and the profile in Studio operations.
+	StudioProfile bool `json:"studioProfile,omitempty"`
 	// DaemonLifecycle advertises restart_server_request, shutdown_server_request, diagnostics.request and daemon.logs.request.
 	DaemonLifecycle bool `json:"daemonLifecycle,omitempty"`
 	// TerminalsSurviveRestart means terminals run in detached PTY workers that outlive a daemon restart.

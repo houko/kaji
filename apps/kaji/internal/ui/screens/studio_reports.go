@@ -103,8 +103,7 @@ func operatingReports(cx *core.Scope, game *state.StudioState, roomName func(str
 					phase := studioPhase(cx, item)
 					stage := fmt.Sprintf("%02d/%d", job.Stage+1, len(protocol.StudioCycle))
 					if job.Stage >= 0 && job.Stage < len(protocol.StudioCycle) {
-						dept := protocol.StudioCycle[job.Stage]
-						name := roomName(dept.Room, dept.Level)
+						name := roomName(protocol.StudioCycle[job.Stage].Room, game.Profile.Get().StageLevel(job.Stage))
 						if job.Stage == len(protocol.StudioCycle)-1 {
 							name = locales.StudioFinance(cx)
 						}

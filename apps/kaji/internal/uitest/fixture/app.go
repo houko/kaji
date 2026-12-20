@@ -89,15 +89,51 @@ func RunGitT(t *testing.T, dir string, args ...string) {
 
 func StartShellTestApp(t *testing.T, opts state.BootOptions, extra ...nsgotest.Option) *nsgotest.App {
 	t.Helper()
+	return StartShellTestAppOn(t, StartTestDaemon(t), opts, extra...)
+}
+
+// StartTestDaemon starts an empty daemon that the test closes when it ends.
+func StartTestDaemon(t *testing.T) *server.Daemon {
+	t.Helper()
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
+	return d
+}
+
+// StartShellTestAppOn starts the root shell on d, a daemon the test prepared.
+func StartShellTestAppOn(t *testing.T, d *server.Daemon, opts state.BootOptions, extra ...nsgotest.Option) *nsgotest.App {
+	t.Helper()
 	opts.DaemonURL = d.WSURL()
 	return nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return shell.RootWithOptions(cx, opts)
 	}, append([]nsgotest.Option{nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), EnglishStorage(nil)}, extra...)...)
+}
+
+// StudioCompany reads the company profile and limits of d as another device would.
+func StudioCompany(t *testing.T, d *server.Daemon) (protocol.StudioProfile, protocol.StudioLimits) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	op, err := DialTestDaemon(t, d).StudioOperations(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return op.Profile, op.Limits
+}
+
+// SetUpCompany saves the default company on d, standing in for a host another client already set up, so the first-run sheets do not ask for one.
+func SetUpCompany(t *testing.T, d *server.Daemon) protocol.StudioProfile {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	p, err := DialTestDaemon(t, d).SetStudioProfile(ctx, protocol.DefaultStudioProfile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
 
 // OpenJournal follows the first-launch path for scenarios with fresh storage.

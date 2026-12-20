@@ -1234,10 +1234,24 @@ func officeCrews(f Floor, scratch *[13]Crew) []Crew {
 	}
 	i := slices.IndexFunc(crews, func(c Crew) bool { return c.Room == f.Room })
 	if i < 0 {
-		return append(crews, Crew{Room: f.Room, Names: f.Names, Active: f.Active})
+		crews = append(crews, Crew{Room: f.Room, Names: f.Names, Active: f.Active})
+	} else {
+		crews[i].Names, crews[i].Active = f.Names, f.Active
 	}
-	crews[i].Names, crews[i].Active = f.Names, f.Active
+	for i := range crews {
+		f.vacateHidden(&crews[i])
+	}
 	return crews
+}
+
+// vacate empties the seats from index from on.
+func (c *Crew) vacate(from int) {
+	for n := from; n < len(c.Names); n++ {
+		c.Working[n], c.Looks[n], c.Employees[n], c.Names[n], c.Keys[n] = false, 0, "", "", ""
+	}
+	if c.Active >= from {
+		c.Active = -1
+	}
 }
 
 // poseOffice places every office person once the frame's camera is known. Everyone on the floor is posed from the layout; the current room's people take the outlined instances (tier A) and the other rooms share the staff pool (tier B). Both tiers use the same poses, so a room swaps tiers seamlessly when the CEO walks in.

@@ -26,8 +26,16 @@ import (
 var assets embed.FS
 
 type Floor struct {
-	MapTitle     string
-	Level        int
+	MapTitle string
+	Level    int
+	// Kind is the company type (protocol.StudioKinds) that names the rooms on the office screens; empty reads as a game studio.
+	Kind string
+	// Floors is the number of active floors in the company profile; zero reads as protocol.StudioFloors.
+	Floors int
+	// Hires is the number of specialist desks beside the lead's seat in each desk room (protocol.StudioProfile.Hires); zero reads as protocol.MaxStudioHires. The scene furnishes and seats only those.
+	Hires int
+	// Hints labels the first-person crosshair and object view in the screen's language.
+	Hints        AimHints
 	WingOverview bool
 	Wing         int
 	// Rendered counts successful 3D frames while the live board is mounted, on the engine goroutine.
@@ -78,7 +86,9 @@ type Crew struct {
 
 type vec = math3d.Vec3
 type world struct {
-	level                     int
+	level int
+	// hires is Floor.Hires for the floor in view, which storey furnishes the plan for.
+	hires                     int
 	wing                      int
 	roofView                  bool
 	upper                     bool
@@ -488,6 +498,7 @@ func (w *world) advanceJump(dt float32, request bool) {
 
 func (w *world) step(dt float32, f Floor, talk func(int)) {
 	w.office = f.Office
+	w.hires = f.Hires
 	if w.level != f.Level || w.upper != f.Upper || w.wing != f.Wing {
 		w.level = f.Level
 		w.wing = f.Wing
@@ -647,7 +658,8 @@ func (w *world) officeStep(dt float32, f Floor, talk func(int)) {
 		w.planner().route = nil
 		w.target = w.player.Add(vec{X: x*cos(w.orbit) + z*sin(w.orbit), Z: z*cos(w.orbit) - x*sin(w.orbit)})
 	}
-	if w.keys.JustPressed("talk") && w.player.Z >= layout.Bounds.Max[1]-1.0 && w.player.Z <= layout.Bounds.Max[1] && absf(w.player.X-liftCenter()) <= 2.6 {
+	// A one-floor company has nowhere for the lift to go.
+	if w.keys.JustPressed("talk") && f.ActiveFloors() > 1 && w.player.Z >= layout.Bounds.Max[1]-1.0 && w.player.Z <= layout.Bounds.Max[1] && absf(w.player.X-liftCenter()) <= 2.6 {
 		w.callLift(nearestLift(w.player.X))
 	} else if w.keys.JustPressed("talk") && f.FirstPerson && w.useObject(w.camera(1).ScreenRay(.5, .5, 1, 1), f) {
 		return
@@ -796,7 +808,9 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 			if s := w.signs[i]; x >= s.x0 && x <= s.x1 && y >= s.y0 && y <= s.y1 {
 				switch s.room {
 				case "@lift":
-					w.callLift(nearestLift(w.player.X))
+					if f.ActiveFloors() > 1 {
+						w.callLift(nearestLift(w.player.X))
+					}
 				case "@board":
 					if w.inspect != nil {
 						w.inspect(ProjectBoard)
@@ -896,7 +910,9 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 		hit := ray.At(t)
 		if t > 0 && hit.Y >= 0 && (!f.FirstPerson || t <= 8) {
 			if hit.Y <= 2.65 && absf(hit.X-liftCenter()) <= 2.3 {
-				w.callLift(nearestLift(hit.X))
+				if f.ActiveFloors() > 1 {
+					w.callLift(nearestLift(hit.X))
+				}
 				return
 			}
 			if hit.Y <= 2.35 && absf(hit.X-terraceCenter(0).X) <= terraceHalfWidth() {
@@ -939,6 +955,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 		w.office = floor().Office
 		w.upper = floor().Upper
 		w.level = floor().Level
+		w.hires = floor().Hires
 		w.enter(floor().Room)
 	})
 	for _, key := range []string{"a", "d", "w", "s", "q", "e"} {
@@ -967,6 +984,8 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	samples := core.NewSignal(cx, w.sampleCount())
 	wardrobe := core.NewMemo(cx, func() bool { return floor().Uniforms })
 	level := core.NewMemo(cx, func() *officeLayout { return floor().storey() })
+	// A company with fewer specialist desks gets a scene built without the spare desks and chairs.
+	hires := core.NewMemo(cx, func() int { return floor().ActiveHires() })
 	var reserved staffCapacity
 	capacity := core.NewMemo(cx, func() staffCapacity {
 		reserved = reserved.grow(floor())
@@ -999,7 +1018,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 		// A gpu.View fixes its sample count when it mounts, so the view is mounted again with one sample when the device lacks 4x MSAA.
 		core.Dynamic(func(vcx *core.Scope) core.Node {
 			pool := capacity.Get()
-			uniforms, upper := wardrobe.Get(), level.Get()
+			uniforms, upper := wardrobe.Get(), level.Get().staffed(hires.Get())
 			var generation int
 			fallback := func() { generation++; chart.Set(true); opening.Set(false) }
 			return gpu.View(vcx, gpu.ViewProps{Style: fill, TestID: id + "-gpu", DepthFormat: gpu.FormatDepth24Plus, SampleCount: samples.Get(), RetainResources: true,
@@ -1025,11 +1044,11 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 							return
 						}
 						if err == nil {
-							previousLevel, previousUpper := w.level, w.upper
-							w.level, w.upper = upper.level, upper.level > 0
+							previousLevel, previousUpper, previousHires := w.level, w.upper, w.hires
+							w.level, w.upper, w.hires = upper.level, upper.level > 0, upper.hires
 							w.crowd = nil
 							err = w.setup(vcx, dev, scene, uniforms)
-							w.level, w.upper = previousLevel, previousUpper
+							w.level, w.upper, w.hires = previousLevel, previousUpper, previousHires
 						}
 						if err != nil {
 							fmt.Printf("Skyport renderer: %v\n", err)

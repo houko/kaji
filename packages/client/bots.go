@@ -394,6 +394,13 @@ func (c *Client) SetStudioLimits(ctx context.Context, v protocol.StudioLimits) (
 	return out, err
 }
 
+// SetStudioProfile saves the company profile. Revision must match the stored profile.
+func (c *Client) SetStudioProfile(ctx context.Context, v protocol.StudioProfile) (protocol.StudioProfile, error) {
+	var out protocol.StudioProfile
+	err := c.Call(ctx, protocol.MsgStudioProfileReq, v, &out)
+	return out, err
+}
+
 func (c *Client) StudioPackage(ctx context.Context, it protocol.BotItem) (protocol.StudioPackage, error) {
 	var out protocol.StudioPackage
 	err := c.Call(ctx, protocol.MsgStudioPackageReq, protocol.StudioControl{ItemID: it.ID, UpdatedAt: it.UpdatedAt}, &out)

@@ -117,27 +117,40 @@ func rememberWindowFrame(cx *core.Scope, app *state.AppState) {
 	})
 }
 
-// showFirstRunSheets opens onboarding on a fresh client and the what's-new sheet after an update or a change of the default keys, once the host connected (Paseo onboarding and changelog hosts).
+// showFirstRunSheets opens onboarding on a fresh client as soon as the host connects, the company setup alone for a client that finished onboarding before or switches to another host when that host has no company yet, and the what's-new sheet after an update or a change of the default keys once the tools are open and no wizard covers them (Paseo onboarding and changelog hosts). A client that may set up the company waits for the host's profile, so the wizard knows whether to include that step.
 func showFirstRunSheets(cx *core.Scope, app *state.AppState, tools func() bool) {
-	shown := false
+	if app.SkipFirstRun() {
+		return
+	}
+	sh, company := app.Shell, app.StudioCompany
+	// asked is the host the setup prompt was last decided for, first that none was yet. Only the first host of a session may open the full first-run wizard; a host switched to later offers its company setup alone.
+	asked, first, news := "", true, false
 	cx.Effect(func() {
-		connected := app.ConnStatus.Get() == "connected"
-		if shown || !connected || !tools() {
+		if app.ConnStatus.Get() != "connected" {
 			return
 		}
-		shown = true
+		if host := app.ActiveHostID.Get(); first || host != asked {
+			if company.CanEdit() && !company.Settled.Get() {
+				return
+			}
+			asked = host
+			cx.Untrack(func() {
+				switch {
+				case first && !sh.OnboardingCompleted.Get():
+					sh.StartOnboarding(state.OnboardingFirstRunSteps(company.SetupDue()))
+					sh.RefreshProjectSuggestions()
+				case company.SetupDue() && !sh.OnboardingOpen.Get():
+					sh.StartOnboarding([]int{state.OnboardingCompany})
+				}
+				first = false
+			})
+		}
+		if news || sh.OnboardingOpen.Get() || !tools() {
+			return
+		}
+		news = true
 		cx.Untrack(func() {
-			sh := app.Shell
-			if app.SkipFirstRun() {
-				return
-			}
-			latest := changelog.Latest()
-			if !sh.OnboardingCompleted.Get() {
-				sh.OnboardingOpen.Set(true)
-				sh.RefreshProjectSuggestions()
-				return
-			}
-			sh.OpenWhatsNew(changelog.NewerThan(latest, sh.LastSeenRelease.Get()), keyboardDevice(cx))
+			sh.OpenWhatsNew(changelog.NewerThan(changelog.Latest(), sh.LastSeenRelease.Get()), keyboardDevice(cx))
 		})
 	})
 }

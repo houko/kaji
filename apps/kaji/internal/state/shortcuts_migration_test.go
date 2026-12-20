@@ -1,6 +1,7 @@
 package state
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -32,6 +33,7 @@ func newKeymapShell(storage map[string]string) *ShellUIState {
 		KeymapNoticeSeen:    core.NewPersisted(cx, "kaji.keymapNoticeSeen", false, core.PersistOptions{}),
 		OnboardingOpen:      core.NewSignal(cx, false),
 		OnboardingStep:      core.NewSignal(cx, OnboardingAppearance),
+		OnboardingSteps:     core.NewSignalFunc(cx, onboardingReplay, slices.Equal[[]int]),
 		ChangelogOpen:       core.NewSignal(cx, false),
 		KeymapNotice:        core.NewSignal(cx, false),
 	}
