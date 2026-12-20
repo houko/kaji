@@ -12,7 +12,7 @@ import (
 func TestOfficeUse(t *testing.T) {
 	w := officeWorld("engineering")
 	w.built = buildStudio(t)
-	if err := fitStorey(w.built, &research); err != nil {
+	if err := fitStorey(w.built, &research, ""); err != nil {
 		t.Fatal(err)
 	}
 	f := Floor{Office: true, Room: w.room, FirstPerson: true, Upper: true}
@@ -218,7 +218,7 @@ func TestOfficeStationActions(t *testing.T) {
 	for _, up := range []bool{false, true} {
 		w := officeWorld("lobby")
 		w.built = buildStudio(t)
-		if err := fitStorey(w.built, storey(up)); err != nil {
+		if err := fitStorey(w.built, storey(up), ""); err != nil {
 			t.Fatal(err)
 		}
 		for _, tc := range []struct {
@@ -302,7 +302,7 @@ func TestAimHintsNameEachAction(t *testing.T) {
 	for _, c := range []struct{ kind, room, want string }{
 		{"", "design", ""}, {"live", "data", "live"}, {"playtest", "lounge", "live"}, {"figure", "design", "sculpture"},
 		{"exhibit", "design", "art"}, {"showcase", "design", "closer"}, {"round_table", "meeting", "board"}, {"sofa_long", "lounge", "seat"},
-		{"monitor_wide", "engineering", "dept"}, {"screen", "floor", "company"}, {"plant", "lobby", "closer"},
+		{"monitor_wide", "engineering", "dept"}, {"screen", "floor", "company"}, {"plant", "lobby", "closer"}, {"plinth", "lobby", "closer"},
 	} {
 		if got := h.action(c.kind, c.room); got != c.want {
 			t.Errorf("%s in %s: %q, want %q", c.kind, c.room, got, c.want)

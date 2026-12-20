@@ -37,7 +37,7 @@ func officeSceneFixture(t *testing.T) (*sceneformat.SceneDoc, *scenemodel.Built)
 
 func TestAtriumExhibits(t *testing.T) {
 	doc, original := officeSceneFixture(t)
-	installAtriumExhibits(doc)
+	installAtriumExhibits(doc, "")
 	scene, err := scenemodel.Build(doc, scene3d.NewScene().Root(), scenemodel.NewAssets(assets))
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +47,7 @@ func TestAtriumExhibits(t *testing.T) {
 			t.Fatal(id)
 		}
 	}
-	if err := fitStorey(scene, &research); err != nil {
+	if err := fitStorey(scene, &research, ""); err != nil {
 		t.Fatal(err)
 	}
 	w := officeWorld("lobby")

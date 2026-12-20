@@ -7,20 +7,23 @@ import (
 	"github.com/nsgo-dev/game/pkg/scenemodel"
 )
 
+// Every company type's programs keep the slot's movie sheet or panned image, so they animate on the same UV path.
 func TestMovingDisplays(t *testing.T) {
-	for _, kind := range []string{"audio", "play", "engineering", "design", "lobby", "wall3", "meeting", "marketing", "lineup"} {
-		tex := workstationDisplay(kind, nil)
-		mat := scenemodel.Material{BaseColorTexture: tex}
-		for i := range movieFrames {
-			prev := mat.UVTransform
-			setDisplayFrame(&mat, 0, (float32(i)+.1)/60)
-			uv := mat.UVTransform
-			if uv == prev {
-				t.Fatalf("%s stalled at %d", kind, i)
-			}
-			for axis := range 2 {
-				if uv.Offset[axis] < 0 || uv.Offset[axis]+uv.Scale[axis] > 1.00001 {
-					t.Fatalf("%s sampled outside display at %d", kind, i)
+	for _, company := range protocol.StudioKinds {
+		for _, kind := range []string{"audio", "play", "engineering", "design", "lobby", "wall3", "meeting", "marketing", "lineup"} {
+			tex := workstationDisplay(company, kind, nil)
+			mat := scenemodel.Material{BaseColorTexture: tex}
+			for i := range movieFrames {
+				prev := mat.UVTransform
+				setDisplayFrame(&mat, 0, (float32(i)+.1)/60)
+				uv := mat.UVTransform
+				if uv == prev {
+					t.Fatalf("%s %s stalled at %d", company, kind, i)
+				}
+				for axis := range 2 {
+					if uv.Offset[axis] < 0 || uv.Offset[axis]+uv.Scale[axis] > 1.00001 {
+						t.Fatalf("%s %s sampled outside display at %d", company, kind, i)
+					}
 				}
 			}
 		}
@@ -28,18 +31,25 @@ func TestMovingDisplays(t *testing.T) {
 }
 
 func TestStatusPanelsFollowData(t *testing.T) {
-	for _, kind := range []string{"data", "build", "milestones", "wall0", "wall1", "wall2"} {
-		mat := scenemodel.Material{BaseColorTexture: workstationDisplay(kind, nil)}
-		setDisplayFrame(&mat, 0, 0)
-		idle := mat.UVTransform
-		setDisplayFrame(&mat, 0, 3.5)
-		if mat.UVTransform != idle {
-			t.Fatalf("%s flipped without a status change", kind)
+	for _, company := range protocol.StudioKinds {
+		for _, kind := range []string{"data", "build", "milestones", "wall0", "wall1", "wall2"} {
+			testStatusPanel(t, company, kind)
 		}
-		setDisplayFrame(&mat, 2, 3.5)
-		if mat.UVTransform.Offset[1] != float32(2)/float32(atlasRows(kind)) {
-			t.Fatalf("%s missed status update", kind)
-		}
+	}
+}
+
+func testStatusPanel(t *testing.T, company, kind string) {
+	t.Helper()
+	mat := scenemodel.Material{BaseColorTexture: workstationDisplay(company, kind, nil)}
+	setDisplayFrame(&mat, 0, 0)
+	idle := mat.UVTransform
+	setDisplayFrame(&mat, 0, 3.5)
+	if mat.UVTransform != idle {
+		t.Fatalf("%s %s flipped without a status change", company, kind)
+	}
+	setDisplayFrame(&mat, 2, 3.5)
+	if mat.UVTransform.Offset[1] != float32(2)/float32(atlasRows(kind)) {
+		t.Fatalf("%s %s missed status update", company, kind)
 	}
 }
 
@@ -69,7 +79,7 @@ func TestScreenScope(t *testing.T) {
 
 func TestIndependentMonitorPrograms(t *testing.T) {
 	scene := buildStudio(t)
-	if err := fitStorey(scene, &research); err != nil {
+	if err := fitStorey(scene, &research, ""); err != nil {
 		t.Fatal(err)
 	}
 	bindings := map[uint32]string{}
@@ -115,7 +125,7 @@ func TestProductionWallScope(t *testing.T) {
 	w := officeWorld("lobby")
 	w.upper = true
 	w.built = buildStudio(t)
-	if err := fitStorey(w.built, &research); err != nil {
+	if err := fitStorey(w.built, &research, ""); err != nil {
 		t.Fatal(err)
 	}
 	s := w.officeNodes()

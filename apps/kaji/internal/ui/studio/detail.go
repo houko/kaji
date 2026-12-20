@@ -19,6 +19,8 @@ type fittings struct {
 	origin                           vec
 	yaw                              float32
 	cube, round, disc, leaf, cushion render3d.Mesh
+	// company is the company type the storey is furnished for (companyLook).
+	company string
 }
 
 func linearTint(rgb int) math3d.Vec4 {
@@ -54,7 +56,8 @@ func (b *fittings) cylinder(c int, x, y, z, w, h float32) {
 	b.place(&b.disc, c, x, y, z, w, h, w, 0, 0, 0)
 }
 
-func fitStorey(scene *scenemodel.Built, layout *officeLayout) error {
+func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) error {
+	company = companyLook(company)
 	cube, err := scenemodel.PrimitiveMesh("box")
 	if err != nil {
 		return err
@@ -71,7 +74,7 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout) error {
 	if err != nil {
 		return err
 	}
-	b := fittings{cube: cube, round: rounded.ToMesh().Mesh, disc: disc.ToMesh().Mesh, leaf: leaf.ToMesh().Mesh}
+	b := fittings{cube: cube, round: rounded.ToMesh().Mesh, disc: disc.ToMesh().Mesh, leaf: leaf.ToMesh().Mesh, company: company}
 	pillow, err := csg.Sphere(.5, 28, 16)
 	if err != nil {
 		return err
@@ -84,7 +87,7 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout) error {
 		b.cushion.Positions[i] = vec{X: v.X, Y: y, Z: z}
 		b.cushion.Normals[i] = vec{X: v.X, Y: 4 * v.Y * absf(y), Z: 4 * v.Z * absf(z)}.Norm()
 	}
-	display := finishSurfaces(scene)
+	display := finishSurfaces(scene, company)
 	if err := refineOfficeMeshes(scene); err != nil {
 		return err
 	}
@@ -112,7 +115,7 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout) error {
 		key := "room_" + room.ID
 		root := scene.Objects[key]
 		root.SetPosition(room.frame().origin)
-		equipRoom(scene, room)
+		equipRoom(scene, room, company)
 		vacateSeats(scene, room)
 		b.room(room)
 		b.origin, b.yaw = vec{}, 0

@@ -780,7 +780,7 @@ func TestRoofInspection(t *testing.T) {
 		w := officeWorld("lobby")
 		w.upper = up
 		w.built = buildStudio(t)
-		if err := fitStorey(w.built, storey(up)); err != nil {
+		if err := fitStorey(w.built, storey(up), ""); err != nil {
 			t.Fatal(err)
 		}
 		w.keys.Bind("roof", input.Key("r"))

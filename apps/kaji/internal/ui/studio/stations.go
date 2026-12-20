@@ -24,8 +24,8 @@ func island(r roomLayout) bool {
 	return false
 }
 
-// Keep the lobby light and rear wall, replacing only the authored reception props.
-func installAtriumExhibits(doc *sceneformat.SceneDoc) {
+// Keep the lobby light and rear wall, replacing only the authored reception props. A game studio shows two of its heroes on the pedestals; another company type shows its own props (atriumExhibits).
+func installAtriumExhibits(doc *sceneformat.SceneDoc, company string) {
 	for _, layer := range doc.Layers {
 		for i := range layer.Objects {
 			room := &layer.Objects[i]
@@ -38,9 +38,9 @@ func installAtriumExhibits(doc *sceneformat.SceneDoc) {
 					kept = append(kept, child)
 				}
 			}
-			scale := float32(.79)
-			for _, hero := range []string{"ken", "luna"} {
-				kept = append(kept, sceneformat.ObjectDoc{ID: "prop_lobby_" + hero, Model: "models/" + hero + ".glb", ScaleX: &scale, ScaleY: &scale, ScaleZ: &scale})
+			for _, name := range atriumExhibits(company) {
+				model, scale := exhibitModel(name)
+				kept = append(kept, sceneformat.ObjectDoc{ID: "prop_lobby_" + name, Model: model, ScaleX: &scale, ScaleY: &scale, ScaleZ: &scale})
 			}
 			room.Children = kept
 			return
@@ -48,18 +48,24 @@ func installAtriumExhibits(doc *sceneformat.SceneDoc) {
 	}
 }
 
-func equipRoom(scene *scenemodel.Built, r roomLayout) {
+func equipRoom(scene *scenemodel.Built, r roomLayout, company string) {
 	if !island(r) {
 		return
 	}
 	if r.ID == "lobby" {
 		poses := crowd{rigs: make(map[*scene3d.Node]*rig)}
-		for i, hero := range []string{"ken", "luna"} {
-			root := scene.Objects["prop_lobby_"+hero]
+		for i, name := range atriumExhibits(company) {
+			root := scene.Objects["prop_lobby_"+name]
 			if root == nil {
 				continue
 			}
 			side := float32(2*i - 1)
+			if !gameKind(company) {
+				// A rigid prop stands on the pedestal, turned towards the middle of the lobby like the figures.
+				root.SetPosition(vec{X: 2.58 * side, Y: .55, Z: .52})
+				root.SetRotation(math3d.QuatFromEuler(0, -side*.46, 0))
+				continue
+			}
 			pose := upright(0, 0, 0, 0)
 			pose.pos = vec{X: 2.58 * side, Y: .55, Z: .52}
 			pose.yaw = -side * .46
@@ -391,6 +397,10 @@ func (b *fittings) stations(r roomLayout) []stationPanel {
 			speaker(s*.97, .43, -1.84)
 		}
 		b.trim(navy, 0, .229, -.6, .89, .45, .53)
+		if !gameKind(b.company) {
+			b.coffeeTable()
+			break
+		}
 		for _, s := range []float32{-1, 1} {
 			x := s * .215
 			b.trim(shell, x, .492, -.6, .30, .077, .145)

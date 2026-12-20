@@ -290,10 +290,12 @@ func (w *world) arrived() {
 }
 
 func prepareStage(office bool, capacity staffCapacity, uniforms, upper bool) (*scenemodel.Built, error) {
-	return prepareLevel(office, capacity, uniforms, storey(upper))
+	return prepareLevel(office, capacity, uniforms, storey(upper), protocol.StudioKindGame)
 }
 
-func prepareLevel(office bool, capacity staffCapacity, uniforms bool, plan *officeLayout) (*scenemodel.Built, error) {
+// prepareLevel builds the scene of one storey for a company type (companyLook): a type other than a game studio gets its own lobby exhibits, lounge prop, posters and screen programs in place of the game studio's character art.
+func prepareLevel(office bool, capacity staffCapacity, uniforms bool, plan *officeLayout, company string) (*scenemodel.Built, error) {
+	company = companyLook(company)
 	upper := plan.level > 0
 	data, err := assets.ReadFile("office.scene.yaml")
 	if err != nil {
@@ -304,7 +306,10 @@ func prepareLevel(office bool, capacity staffCapacity, uniforms bool, plan *offi
 		return nil, err
 	}
 	if office && upper {
-		installAtriumExhibits(doc)
+		installAtriumExhibits(doc, company)
+	}
+	if office {
+		furnishLounge(doc, company)
 	}
 	if err := capacity.expand(doc); err != nil {
 		return nil, err
@@ -319,7 +324,7 @@ func prepareLevel(office bool, capacity staffCapacity, uniforms bool, plan *offi
 	shadeCast(built, (&world{office: office}).look())
 	if office {
 		sources := furnitureSources(built)
-		if err := fitStorey(built, plan); err != nil {
+		if err := fitStorey(built, plan, company); err != nil {
 			return nil, err
 		}
 		if err := addFurnitureDistance(built, sources); err != nil {
@@ -986,6 +991,8 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	level := core.NewMemo(cx, func() *officeLayout { return floor().storey() })
 	// A company with fewer specialist desks gets a scene built without the spare desks and chairs.
 	hires := core.NewMemo(cx, func() int { return floor().ActiveHires() })
+	// The company type furnishes and paints the office, so changing it builds the scene again.
+	company := core.NewMemo(cx, func() string { return companyLook(floor().Kind) })
 	var reserved staffCapacity
 	capacity := core.NewMemo(cx, func() staffCapacity {
 		reserved = reserved.grow(floor())
@@ -1018,7 +1025,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 		// A gpu.View fixes its sample count when it mounts, so the view is mounted again with one sample when the device lacks 4x MSAA.
 		core.Dynamic(func(vcx *core.Scope) core.Node {
 			pool := capacity.Get()
-			uniforms, upper := wardrobe.Get(), level.Get().staffed(hires.Get())
+			uniforms, upper, look := wardrobe.Get(), level.Get().staffed(hires.Get()), company.Get()
 			var generation int
 			fallback := func() { generation++; chart.Set(true); opening.Set(false) }
 			return gpu.View(vcx, gpu.ViewProps{Style: fill, TestID: id + "-gpu", DepthFormat: gpu.FormatDepth24Plus, SampleCount: samples.Get(), RetainResources: true,
@@ -1060,12 +1067,12 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 					if opening.GetUntracked() && !ready {
 						// Decode and assemble a private CPU scene. Only the live view may upload it to its GPU device.
 						go func() {
-							scene, err := prepareLevel(office, pool, uniforms, upper)
+							scene, err := prepareLevel(office, pool, uniforms, upper, look)
 							vcx.Post(func() { install(scene, err) })
 						}()
 						return
 					}
-					install(prepareLevel(office, pool, uniforms, upper))
+					install(prepareLevel(office, pool, uniforms, upper, look))
 				},
 				OnFrame: func(fr *gpu.Frame) {
 					fw, fh := fr.Size()

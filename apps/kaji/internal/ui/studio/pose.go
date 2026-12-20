@@ -753,7 +753,7 @@ const (
 	breakPace   = 1.5 // a stroll, well under the CEO's errandPace
 )
 
-// breakSpot is where seat n of the lounge goes on a break, as room-local [x, z, yaw]: the coffee bar for most, the arcade cabinet for the second seat on the left sofa. Other rooms have none.
+// breakSpot is where seat n of the lounge goes on a break, as room-local [x, z, yaw]: the coffee bar for most, the arcade cabinet (or the prop another company type stands in its place, furnishLounge) for the second seat on the left sofa. Other rooms have none.
 func breakSpot(r *roomLayout, n int) ([3]float32, bool) {
 	if r.Kind != "lounge" {
 		return [3]float32{}, false

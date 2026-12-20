@@ -44,10 +44,14 @@ func displayRow(kind string, c Crew, accepted int) int {
 	return 0
 }
 
-func displayFrame(kind string, art map[string]image.Image, frame int) *image.RGBA {
+// displayFrame draws one frame of a screen program for a company type. A game studio shows its character art and playtests; another type draws its own program for the slots companyFrame covers, its own skyline beside the status rows, and shares the rest (mixing desk, code editor). Only the game studio reads art.
+func displayFrame(company, kind string, art map[string]image.Image, frame int) *image.RGBA {
 	heroes := [...]string{"ken", "luna", "mira", "pilot", "scout", "maker"}
 	hero := heroes[frame/4%len(heroes)]
 	img := image.NewRGBA(image.Rect(0, 0, 768, 432))
+	if !gameKind(company) && companyFrame(company, kind, newSketch(img, company), frame) {
+		return img
+	}
 	const navy, slate, white, muted, cyan, green, gold, coral = 0x101626, 0x202b43, 0xf2f4fc, 0x96aec8, 0x65c9ff, 0x62e5c1, 0xffca79, 0xff8392
 	ink := func(c int) *image.Uniform {
 		return image.NewUniform(color.RGBA{R: uint8(c >> 16), G: uint8(c >> 8), B: uint8(c), A: 255})
@@ -127,10 +131,14 @@ func displayFrame(kind string, art map[string]image.Image, frame int) *image.RGB
 			label(x+16, 380, 2, gold, strings.ToUpper(id))
 		}
 	case "engineering", "security", "ops":
-		label(180, 7, 2, white, "camera.go        walk.go       +")
+		files := [...]string{"camera.go", "walk.go", "office.go", "player.go", "models", "sound"}
+		if !gameKind(company) {
+			files = companyFiles(company)
+		}
+		label(180, 7, 2, white, fmt.Sprintf("%-17s%-14s+", files[0], files[1]))
 		rect(176, 35, 134, 3, cyan)
 		rect(0, 38, 157, 362, 0x161f32)
-		for i, name := range []string{"EXPLORER", "v studio", "  camera.go", "  office.go", "  player.go", "  walk.go", "> models", "> sound"} {
+		for i, name := range []string{"EXPLORER", "v studio", "  " + files[0], "  " + files[2], "  " + files[3], "  " + files[1], "> " + files[4], "> " + files[5]} {
 			if i == 2 {
 				rect(0, 53+29*i, 157, 28, 0x304367)
 			}
@@ -236,17 +244,17 @@ func displayFrame(kind string, art map[string]image.Image, frame int) *image.RGB
 		label(555, 385, 2, white, strings.ToUpper(hero))
 	default:
 		title := "DEPARTMENT"
-		id := "guide-ken"
+		id, pan := "guide-ken", .3
 		if kind == "wall1" || kind == "support" {
 			title = "ON DUTY"
-			id = "guide-mira"
+			id, pan = "guide-mira", .05
 		}
 		if kind == "wall2" || kind == "product" || kind == "milestones" {
 			title = "APPROVED"
-			id = "guide-luna"
+			id, pan = "guide-luna", .95
 		}
 		if kind == "data" {
-			id = "harbor"
+			id, pan = "harbor", .6
 			title = "WORKFLOW"
 		}
 		if kind == "build" {
@@ -256,8 +264,11 @@ func displayFrame(kind string, art map[string]image.Image, frame int) *image.RGB
 			if version := core.App().Version; version != "" {
 				label(28, 350, 3, muted, "KAJI  "+version)
 			}
-		} else {
+		} else if gameKind(company) {
 			portrait(id, 405, 0, 363, 432)
+		} else {
+			// Another company type shows its own skyline where the game studio shows a guide, each panel a different stretch of it.
+			newSketch(img, company).backdrop(405, 0, 363, 432, pan)
 		}
 		label(28, 96, 4, muted, title)
 		rect(30, 168, 330, 3, slate)
@@ -317,7 +328,7 @@ func reel(kind string) bool {
 func flightFilm(kind string, art map[string]image.Image) image.Image {
 	const width = 320
 	height := 180
-	base := displayFrame(kind, art, 0)
+	base := displayFrame(protocol.StudioKindGame, kind, art, 0)
 	crop := base.Bounds()
 	left := 0
 	if kind == "lobby" {
@@ -365,24 +376,29 @@ func flightFilm(kind string, art map[string]image.Image) image.Image {
 	return sheet
 }
 
-func workstationDisplay(kind string, art map[string]image.Image) *scenemodel.Texture {
+// workstationDisplay is the texture of one screen program for a company type. The texture keeps the slot's name and layout (movie sheet, panned image or status rows) for every type, so setDisplayFrame and the live feeds animate it the same way.
+func workstationDisplay(company, kind string, art map[string]image.Image) *scenemodel.Texture {
 	tex := &scenemodel.Texture{Name: "studio-" + kind, Mipmaps: true}
 	switch kind {
 	case "lobby", "play", "wall4":
+		if !gameKind(company) {
+			tex.Image = companyFilm(company, kind)
+			break
+		}
 		tex.Image = flightFilm(kind, art)
 	case "audio", "marketing":
 		const width, height = 224, 126
 		sheet := image.NewRGBA(image.Rect(0, 0, movieColumns*width, movieFrames/movieColumns*height))
 		for i := range movieFrames {
 			x, y := i%movieColumns*width, i/movieColumns*height
-			src := displayFrame(kind, art, i)
+			src := displayFrame(company, kind, art, i)
 			xdraw.NearestNeighbor.Scale(sheet, image.Rect(x, y, x+width, y+height), src, src.Bounds(), draw.Src, nil)
 		}
 		tex.Image = sheet
 	case "engineering", "ops", "security":
-		tex.Image = displayFrame(kind, art, 12)
+		tex.Image = displayFrame(company, kind, art, 12)
 	default:
-		img := displayFrame(kind, art, 0)
+		img := displayFrame(company, kind, art, 0)
 		switch kind {
 		case "device":
 			img = img.SubImage(image.Rect(0, 0, 284, 432)).(*image.RGBA)
