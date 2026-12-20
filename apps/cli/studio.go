@@ -122,7 +122,7 @@ func newStudioCmd() *cobra.Command {
 	}}
 	status.Flags().StringVar(&path, "output", "", "Delivery directory")
 	_ = status.MarkFlagRequired("output")
-	root.AddCommand(deliver, status, newStudioOrderCmd(), newStudioListCmd(), newStudioControlCmd(), newStudioOperationsCmd())
+	root.AddCommand(deliver, status, newStudioOrderCmd(), newStudioListCmd(), newStudioControlCmd(), newStudioOperationsCmd(), newStudioProfileCmd())
 	return root
 }
 

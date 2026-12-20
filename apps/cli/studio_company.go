@@ -4,8 +4,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"os"
+	"slices"
+	"strconv"
 	"strings"
+	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 	"github.com/yldm/kaji/apps/cli/internal/cmdutil"
@@ -63,14 +69,14 @@ func newStudioOrderCmd() *cobra.Command {
 	f.StringVar(&o.Check, "check", "", "Trusted shell command that verifies engineering, QA and release")
 	f.Float64Var(&o.BudgetUSD, "budget", 0, "Round budget in USD")
 	f.IntVar(&o.MaxTurns, "max-turns", 0, "Round turn ceiling including failures")
-	f.IntVar(&o.Repairs, "repairs", 0, "Automatic repairs of a failed engineering check (default 1)")
+	f.IntVar(&o.Repairs, "repairs", 0, "Automatic repairs of a failed engineering check (default: the company repairs from kaji studio profile)")
 	f.StringVar(&o.Signals, "signals", "", "Read-only shell command whose output the team and the strategy review read")
 	f.IntVar(&o.AutoRounds, "auto-rounds", 0, "Follow-up rounds the general manager may start without you, each with the same budget")
 	f.BoolVar(&o.AutoRelease, "auto-release", false, "Let the general manager accept a checked local release")
 	f.IntVar(&o.WatchHours, "watch-hours", 0, "Re-read the signals of a settled project at this interval and plan a pre-approved round when they change")
-	f.IntVar(&o.TurnMinutes, "turn-minutes", 0, "Timeout of one agent turn (managed default 30)")
-	f.IntVar(&o.CheckMinutes, "check-minutes", 0, "Timeout of the check command and owner-run actions (default 20)")
-	f.IntVar(&o.Seats, "seats", 3, "Specialists per stage")
+	f.IntVar(&o.TurnMinutes, "turn-minutes", 0, "Timeout of one agent turn (default: the managed-turn timeout from kaji studio profile; unmanaged turns have no limit)")
+	f.IntVar(&o.CheckMinutes, "check-minutes", 0, "Timeout of the check command and owner-run actions (default: the company check timeout from kaji studio profile)")
+	f.IntVar(&o.Seats, "seats", 0, "Specialists per stage (default: the company team size from kaji studio profile)")
 	f.BoolVar(&o.RecruitHeads, "recruit-heads", false, "Hire a head for every department that has none")
 	f.StringArrayVar(&heads, "head", nil, "Model of a recruited head as room=provider/model, for example engineering=codex/gpt-5.5 (repeatable)")
 	f.BoolVar(&o.AutoResume, "auto-resume", true, "Resume a checked handoff after a daemon restart")
@@ -197,6 +203,8 @@ func newStudioOperationsCmd() *cobra.Command {
 					return err
 				}
 				cmdutil.PrintOutput(op, func() {
+					p := op.Profile
+					fmt.Printf("Company: %s, %d floors, %d desks\n", p.Kind, p.Floors, p.Headcount())
 					today := op.Ledger.Days[op.Today]
 					fmt.Printf("Today:  %d/%d turns\n", today, op.Limits.DailyTurns)
 					fmt.Printf("Month:  $%.2f of $%.2f, %d turns\n", op.Ledger.Total.USD, op.Limits.MonthlyUSD, op.Ledger.Total.Turns)
@@ -214,4 +222,160 @@ func newStudioOperationsCmd() *cobra.Command {
 			})
 		},
 	}
+}
+
+// newStudioProfileCmd shows the host-wide company setup and edits it with the set subcommand.
+func newStudioProfileCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "profile",
+		Short: "Show the company profile: type, floors, desks, work language and commission defaults",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				op, err := cl.StudioOperations(ctx)
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(op.Profile, func() { writeStudioProfile(os.Stdout, op.Profile) })
+				return nil
+			})
+		},
+	}
+	cmd.AddCommand(newStudioProfileSetCmd())
+	return cmd
+}
+
+// studioProfileFlags holds the values of kaji studio profile set. Only flags the user passed are applied.
+type studioProfileFlags struct {
+	kind, language, leads                                                             string
+	floors, hires, seats, turnMinutes, checkMinutes, repairs, members, parallel, hour int
+}
+
+func newStudioProfileSetCmd() *cobra.Command {
+	var v studioProfileFlags
+	cmd := &cobra.Command{
+		Use:   "set",
+		Short: "Change the company profile",
+		Long:  "Change only the settings passed as flags. The daemon refuses a company smaller than the staff and open work already placed in it.",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				op, err := cl.StudioOperations(ctx)
+				if err != nil {
+					return err
+				}
+				p, err := v.apply(cmd.Flags().Changed, op.Profile)
+				if err != nil {
+					return err
+				}
+				saved, err := cl.SetStudioProfile(ctx, p)
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(saved, func() { writeStudioProfile(os.Stdout, saved) })
+				return nil
+			})
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&v.kind, "kind", "", "Company type: "+strings.Join(protocol.StudioKinds[:], ", "))
+	f.IntVar(&v.floors, "floors", 0, fmt.Sprintf("Active floors counted from 1F (1–%d)", protocol.StudioFloors))
+	f.IntVar(&v.hires, "hires", 0, fmt.Sprintf("Specialist desks in each room beside the head (1–%d)", protocol.MaxStudioHires))
+	f.StringVar(&v.language, "language", "", `Language agents write in: en, zh-Hans, ja, or "" to follow the owner`)
+	f.IntVar(&v.seats, "seats", 0, "Default team size of a new commission (1 to --hires)")
+	f.IntVar(&v.turnMinutes, "turn-minutes", 0, fmt.Sprintf("Default timeout of one agent turn in managed work, unmanaged turns have no limit (1–%d)", protocol.MaxStudioTurnMinutes))
+	f.IntVar(&v.checkMinutes, "check-minutes", 0, fmt.Sprintf("Default timeout of the check command and owner-run actions (1–%d)", protocol.MaxStudioCheckMinutes))
+	f.IntVar(&v.repairs, "repairs", 0, fmt.Sprintf("Default automatic repairs of a failed engineering check (1–%d)", protocol.MaxStudioRepairs))
+	f.IntVar(&v.members, "swarm-members", 0, fmt.Sprintf("Default members of a native swarm (2–%d)", protocol.MaxSwarmMembers))
+	f.IntVar(&v.parallel, "swarm-parallel", 0, "Default swarm members working at once (1 to --swarm-members)")
+	f.IntVar(&v.hour, "practice-hour", 0, "Local hour at which the practice office opens each day (0–23)")
+	f.StringVar(&v.leads, "leads", "", fmt.Sprintf("Head of each of the %d cycle stages, comma-separated in cycle order", len(protocol.StudioCycle)))
+	return cmd
+}
+
+// apply returns the current profile with every passed flag applied, validated locally before it is sent. It keeps the read revision so the daemon rejects a concurrent edit.
+func (v studioProfileFlags) apply(changed func(string) bool, p protocol.StudioProfile) (protocol.StudioProfile, error) {
+	p.Leads = slices.Clone(p.Leads)
+	edited := false
+	str := func(name string, dst *string, val string) {
+		if changed(name) {
+			*dst, edited = strings.TrimSpace(val), true
+		}
+	}
+	num := func(name string, dst *int, val int) {
+		if changed(name) {
+			*dst, edited = val, true
+		}
+	}
+	str("kind", &p.Kind, v.kind)
+	str("language", &p.Language, v.language)
+	num("floors", &p.Floors, v.floors)
+	num("hires", &p.Hires, v.hires)
+	num("seats", &p.Seats, v.seats)
+	num("turn-minutes", &p.TurnMinutes, v.turnMinutes)
+	num("check-minutes", &p.CheckMinutes, v.checkMinutes)
+	num("repairs", &p.Repairs, v.repairs)
+	num("swarm-members", &p.SwarmMembers, v.members)
+	num("swarm-parallel", &p.SwarmParallel, v.parallel)
+	num("practice-hour", &p.PracticeHour, v.hour)
+	if changed("leads") {
+		leads, err := parseStudioLeads(v.leads)
+		if err != nil {
+			return p, err
+		}
+		p.Leads, edited = leads, true
+	}
+	if !edited {
+		return p, errors.New("nothing to change; pass at least one setting flag")
+	}
+	return p, p.Validate()
+}
+
+// parseStudioLeads reads one head name per cycle stage, separated by ASCII or full-width commas.
+func parseStudioLeads(text string) ([]string, error) {
+	names := strings.Split(strings.ReplaceAll(text, "，", ","), ",")
+	if len(names) != len(protocol.StudioCycle) {
+		return nil, fmt.Errorf("expected %d stage heads, got %d", len(protocol.StudioCycle), len(names))
+	}
+	for i, name := range names {
+		if names[i] = strings.TrimSpace(name); names[i] == "" {
+			return nil, fmt.Errorf("stage %d head has no name", i+1)
+		}
+	}
+	return names, nil
+}
+
+func writeStudioProfile(w io.Writer, p protocol.StudioProfile) {
+	kind := fmt.Sprintf("%s (%s)", p.Kind, protocol.StudioKindNoun(p.Kind))
+	if p.Revision == 0 {
+		kind += ", not set up"
+	}
+	language := "follows the owner"
+	if p.Language != "" {
+		language = fmt.Sprintf("%s (%s)", protocol.StudioLanguageName(p.Language), p.Language)
+	}
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	for _, row := range [][2]string{
+		{"Type:", kind},
+		{"Floors:", fmt.Sprintf("%d (1F–%dF)", p.Floors, p.Floors)},
+		{"Specialists:", fmt.Sprintf("%d per room", p.Hires)},
+		{"Headcount:", strconv.Itoa(p.Headcount())},
+		{"Language:", language},
+		{"Team size:", strconv.Itoa(p.Seats)},
+		{"Managed turn timeout:", fmt.Sprintf("%d min", p.TurnMinutes)},
+		{"Check timeout:", fmt.Sprintf("%d min", p.CheckMinutes)},
+		{"Repairs:", strconv.Itoa(p.Repairs)},
+		{"Swarm:", fmt.Sprintf("%d members, %d at once", p.SwarmMembers, p.SwarmParallel)},
+		{"Practice:", fmt.Sprintf("opens %02d:00", p.PracticeHour)},
+	} {
+		fmt.Fprintf(tw, "%s\t%s\n", row[0], row[1])
+	}
+	fmt.Fprintln(tw)
+	if !cmdutil.FlagNoHeaders {
+		fmt.Fprintln(tw, "STAGE\tROOM\tFLOOR\tHEAD")
+	}
+	for i, stage := range protocol.StudioCycle {
+		fmt.Fprintf(tw, "%d\t%s\t%dF\t%s\n", i+1, stage.Room, p.StageLevel(i)+1, p.Lead(i))
+	}
+	_ = tw.Flush()
 }
