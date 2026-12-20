@@ -424,7 +424,14 @@ palette = {
     "navy": "4a5a7d",
     "moss2": "8fc7a0",
 }
-# The office finishes its surfaces by material, as (roughness, metallic): brushed steel and brass, glossy screens and glass, satin wood and lacquer, soft fabric. Every other material, and the whole campus, keeps the flat 0.72 it was lit for.
+# Surface finishes (roughness, metallic). Keep enough diffuse colour for the terrace in shadow.
+_CAMPUS_FINISH = {
+    "gold": (.26, .46), "brass": (.34, .53), "bronze": (.42, .47),
+    "steel": (.39, .38), "ice": (.18, .08), "jade": (.25, .12),
+    "pine": (.35, .08), "teal": (.32, .10), "stone": (.47, 0),
+    "bark": (.55, 0), "snow": (.38, 0), "wine": (.88, 0),
+    "ink": (.42, .12), "indigo": (.52, .04), "vellum": (.84, 0),
+}
 _OFFICE_FINISH = {
     "steel": (0.4, 0.8),
     "brass": (0.35, 0.9),
@@ -469,7 +476,7 @@ def _write_materials(finish):
     # Glass blends over what stands behind it: kiln exports the opacity as glTF's BLEND alpha mode. The campus reception screen and the flask use the opaque palette tint instead, so their look stays as it was.
     _material("glass", "d4f1fb", roughness=0.08, opacity=0.3)
     _glow("lamp", "fff1d6", 0.8)
-    if finish:
+    if finish is _OFFICE_FINISH:
         for mat, color, rough, metal in (
             ("walnut", "865139", .52, 0), ("oak", "be885c", .48, 0),
             ("champagne", "e7bf88", .29, .64), ("graphite", "273644", .38, .42),
@@ -492,7 +499,13 @@ _FLAT = {"screen", "lamp", "glass"}
 
 def _bevel(color, w, h, d):
     # A box at least 5 cm thick and at most 2.5 m long is furniture: round its edges 1-2 cm. Thin plates (boards, carpets, inlays, sign faces), walls, floors and glowing or glass faces stay sharp, where a bevel adds triangles nobody sees.
-    if not _office or color in _FLAT or color.startswith("sign_"):
+    if not _office:
+        # Soften lacquer, cast metal and wood. Keep fine lettering, tick marks and joint lines sharp.
+        edge = min(w, h, d)
+        if edge < .035 or max(w, h, d) < .16:
+            return 0
+        return round(min(.035, .21 * edge), 4)
+    if color in _FLAT or color.startswith("sign_"):
         return 0
     thin, long = min(w, h, d), max(w, h, d)
     if thin < 0.05 or long > 2.5:
@@ -628,7 +641,7 @@ def export(name, *, inventory=False):
     # Bound gallery textures at export while preserving the alpha channel of character sheets.
     texture = []
     if name in ("office_lobby", "office_marketing", "office_design", "office_lounge"):
-        texture = ["-texture-format", "jpeg", "-max-texture", "320"]
+        texture = ["-texture-format", "jpeg", "-max-texture", "1024"]
     subprocess.run(["kiln", "export", str(scene), *texture, "-o", str(dest)], check=True)
     if _office:
         _merge_materials(dest)
@@ -956,6 +969,13 @@ def glass_wall(x0, z0, x1, z1, h=2.2, panes=3):
     box("glass", xa, 0.08, za, xb, h - 0.06, zb)
     box("steel", xa, 0, za - 0.01, xb, 0.08, zb + 0.01)
     box("steel", xa, h - 0.06, za - 0.01, xb, h, zb + 0.01)
+    # Paired safety bands sit on both faces of the glass, inside the mullions.
+    for y, thickness in ((1.03, .028), (1.09, .009)):
+        for side in (-1, 1):
+            if along_x:
+                part("champagne", (xa + xb) / 2, y, z0 + side * .041, xb - xa, thickness, .002)
+            else:
+                part("champagne", x0 + side * .041, y, (za + zb) / 2, .002, thickness, zb - za)
     for k in range(panes + 1):
         t = k / panes
         if along_x:
@@ -976,6 +996,11 @@ def room_shell(room):
             box("steel", -hw, 0, -2.575, hw, height, -2.425)
             box("ink", -hw + 0.07, 0, -2.585, hw - 0.07, 0.5, -2.415)
             box("snow", -hw + 0.1, 0.55, -2.425, hw - 0.1, height - .1, -2.405)
+            for y in (.084, .48, height - .073):
+                part("champagne", 0, y, -2.409, 2 * hw - .16, .019, .017)
+            for side in (-1, 1):
+                for j in range(5):
+                    part("oak", side * (hw - .13 - j * .071), .293, -2.406, .044, .326, .021)
     if room["id"] in _ENCLOSED:
         # A closed room: glass on the three sides around its solid back wall, the door gap framed in steel.
         for s, side in ((-1, "w"), (1, "e")):
@@ -999,6 +1024,13 @@ def room_shell(room):
     carpet(2 * hw - 0.2, 4.8, room["carpet"])
     # A brass inlay borders the zone's carpet.
     for s in (-1, 1):
+        # Inlaid corner keys follow the rug when a room moves to another storey.
+        for t in (-1, 1):
+            x, z = s * (hw - .32), t * 2.18
+            part("champagne", x, .014, z, .118, .003, .118, ry=math.pi / 4)
+            part(room["accent"], x, .016, z, .078, .002, .078, ry=math.pi / 4)
+            part("champagne", x - s * .23, .014, z, .30, .003, .014)
+            part("champagne", x, .014, z - t * .23, .014, .003, .30)
         box("brass", -hw + 0.08, 0, s * 2.42 - 0.02, hw - 0.08, 0.014, s * 2.42 + 0.02)
         box("brass", s * (hw - 0.08) - 0.02, 0, -2.42, s * (hw - 0.08) + 0.02, 0.014, 2.42)
 
@@ -1014,7 +1046,11 @@ def _open_back_parts(hw):
     doors = max(2, round(2 * hw / 1.5))
     for k in range(doors):
         x = -hw + (k + 0.5) * 2 * hw / doors
-        box("ink", x - 0.6, 0.15, -2.43, x + 0.6, 0.75, -2.42)
+        width = 2 * hw / doors
+        part("graphite", x, .45, -2.423, width - .046, .78, .014)
+        for side in (-1, 1):
+            part("oak", x + side * width / 4, .45, -2.411, width / 2 - .039, .752, .019)
+            part("champagne", x + side * .065, .60, -2.387, .022, .175, .034, bevel=.006)
     box("glass", -hw + 0.02, 0.94, -2.52, hw - 0.02, 2.32, -2.48)
     panes = max(2, round(2 * hw / 2))
     for k in range(panes + 1):
@@ -1378,15 +1414,22 @@ def _theme_floor(rid, corner):
 
 def _desk_room(room):
     # The bench: each desk sits 0.35 m from the planter on its sitter's side, facing them.
-    for s in room["seats"]:
+    # Scene prop IDs follow physical rows even when staffing fills the aisle side first.
+    for s in sorted(room["seats"], key=lambda seat: seat["pos"][1]):
         x, z = s["pos"]
         toward = 1 if z < _POD_Z else -1
         desk_station(x, _POD_Z - toward * 0.35, yaw=0 if toward > 0 else math.pi, kind=_DESK_KIND[room["id"]])
         chair(x, z, s["yaw"])
     # A planter runs down the middle of the bench, between the two pairs of screens.
     box("bark", -1.3, 0.72, _POD_Z - 0.06, 1.3, 0.86, _POD_Z + 0.06)
-    for k in range(5):
-        oval("moss", -1.0 + k * 0.5, 0.95, _POD_Z, 0.22, 0.2, 0.14)
+    part("champagne", 0, .85, _POD_Z, 2.61, .016, .136)
+    part("walnut", 0, .862, _POD_Z, 2.56, .009, .102)
+    for k in range(11):
+        x = (k - 5) * .224
+        for j, color in enumerate(("moss", "leaf", "sage", "moss2", "lime")):
+            angle = (j - 2) * .51 + math.sin(k * 1.7) * .22
+            reach = .082 + .021 * math.sin(k + 2 * j)
+            oval(color, x + reach * math.sin(angle), .86 + reach * math.cos(angle), _POD_Z + .026 * (-1) ** j, .053, reach * 2.35, .034, rz=-angle)
     _theme(room["id"], room["half"][0])
 
 
@@ -1431,9 +1474,9 @@ def _lounge_room(room):
 
 
 def _lobby_room(room):
-    reception_counter()
     recep = room["seats"][0]
     chair(recep["pos"][0], recep["pos"][1], recep["yaw"])
+    reception_counter()
     with _wall("n", _RECEPTION_HEIGHT, decor=True):
         # A continuous navy backdrop with a floating central panel and two recessed art bays.
         part("yldm_navy", 0, 1.5, _WALL + .016, 6.6, 3, .032)
@@ -2172,6 +2215,10 @@ def _office_floor():
         box("brass", -row_x, 0, z - 0.025, row_x, 0.007, z + 0.025)
         for x in (xs[1], xs[2]):
             part("gold", x, 0.006, z, 0.36, 0.01, 0.36, ry=math.pi / 4)
+            part("pine", x, .012, z, .275, .003, .275, ry=math.pi / 4)
+            for i in range(4):
+                part("champagne", x, .014, z, .031, .002, .31 if i % 2 == 0 else .20, ry=i * math.pi / 4)
+            part("jade", x, .016, z, .075, .003, .075, "cylinder")
     # Corner columns.
     h = _CEILING_Y
     for cx in (-1, 1):
@@ -2270,6 +2317,9 @@ def _office_ceiling():
         for x in range(-24, 25, 4):
             box("steel", x - 1.17, h - 0.045, z - 0.11, x + 1.17, h - 0.01, z + 0.11)
             box("lamp", x - 1.14, h - 0.06, z - 0.083, x + 1.14, h - 0.045, z + 0.083)
+            for side in (-1, 1):
+                part("nickel", x, h - .048, z + side * .098, 2.36, .028, .022)
+                part("graphite", x + side * 1.156, h - .055, z, .033, .032, .215)
 
 
 def build_office():
@@ -2286,13 +2336,16 @@ def build_office():
         _front(room["id"], room["half"][0], room["kind"])
         export("office_" + room["id"])
     _write_scene_props()
+    # Keep the standalone vending model current even on floors without a vending station.
+    _ai_prop("vending", out / "prop_vending.glb")
     _office = False
-    _write_materials({})
 
 
-build_office()
 if "--office" in sys.argv:
+    build_office()
     sys.exit(0)
+
+_write_materials(_CAMPUS_FINISH)
 
 
 subprocess.run(
@@ -2310,7 +2363,10 @@ subprocess.run(
     check=True,
 )
 rng = random.Random(38)
-oval("rose", 0, 0, 0, 0.086, 0.023, 0.056)
+# Paired lobes with a cupped tip and a pale vein.
+for s in (-1, 1):
+    oval("rose" if s == 1 else "pink", .006, .002, s * .011, .075, .012, .032, rx=-s * .24, ry=-s * .18, rz=.13)
+oval("blush2", -.016, 0, 0, .056, .016, .022)
 export("petal")
 
 
@@ -2318,6 +2374,8 @@ def inlay(x, y, z, w, h):
     # Recessed enamel with paired corner lozenges.
     for s in (-1, 1):
         part("brass", x + s * w / 2, y, z, 0.046, h, 0.06)
+        part("gold", x + s * (w / 2 - .049), y, z + .018, .011, h - .18, .014)
+        part("gold", x, y + s * (h / 2 - .049), z + .018, w - .18, .011, .014)
         part("brass", x, y + s * h / 2, z, w, 0.046, 0.06)
         for t in (-1, 1):
             u, v = x + s * w / 2, y + t * h / 2
@@ -2349,7 +2407,8 @@ def finial(x, y, z, radius):
         )
     part("gold", x, y, z + 0.036, radius * 0.69, radius * 0.69, 0.044, rz=math.pi / 4)
     part("pine", x, y, z + 0.062, radius * 0.52, radius * 0.52, 0.021, rz=math.pi / 4)
-    part("ice", x, y, z + 0.085, radius * 0.31, radius * 0.31, 0.028, rz=math.pi / 4)
+    oval("jade", x, y, z + .086, radius * .40, radius * .40, .075)
+    oval("ice", x - radius * .05, y + radius * .07, z + .117, radius * .13, radius * .10, .016)
 
 
 # Mission stations on the far edge of the terrace.
@@ -2396,7 +2455,11 @@ for sign in [-1, 1]:
     part("steel", sign * 1.94, 1.6, 0, 0.9, 3.2, 0.84)
     for k in range(10):
         part("ink", sign * 1.94, 0.24 + k * 0.301, 0.421, 0.78, 0.24, 0.025)
-        part("jade", sign * 1.94, 0.24 + k * 0.301, 0.446, 0.56, 0.024, 0.018)
+        x, y = sign * 1.94, .24 + k * .301
+        for i in range(9):
+            part("steel", x - .29 + .048 * i, y, .441, .021, .123, .02, rz=-.19)
+        for i in range(3):
+            part("gold" if (k + i) % 7 == 0 else "jade", x + .17 + i * .059, y, .445, .041, .066, .018)
 part("ink", 0, 1.86, 0, 3, 1.82, 0.18)
 inlay(0, 1.86, 0.129, 2.9, 1.72)
 finial(0, 2.78, 0.17, 0.24)
@@ -2422,6 +2485,10 @@ for sign in [-1, 1]:
     oval("pine", sign * 0.766, 1.25, 0, 0.64, 1.81, 0.59, rz=sign * 0.41)
 oval("ink", 0, 2.58, 0.732, 0.83, 0.83, 0.23)
 oval("ice", 0, 2.58, 0.812, 0.67, 0.67, 0.17)
+for i in range(10):
+    a = math.tau * i / 10
+    oval("gold", .375 * math.sin(a), 2.58 + .375 * math.cos(a), .81, .046, .046, .051)
+oval("snow", -.126, 2.72, .88, .076, .17, .034, rz=-.61)
 export("launch")
 
 # Design studio: a swatch wall between two drafting easels.
@@ -2446,8 +2513,12 @@ for sign in [-1, 1]:
     part("bark", x, 0.92, 0.36, 1.05, 0.06, 0.12)
     part("snow", x, 1.58, 0.4, 1.12, 1.24, 0.035, rx=-0.08)
     part("brass", x, 1.58, 0.37, 1.2, 1.32, 0.02, rx=-0.08)
-    oval("sea" if sign < 0 else "rose", x - 0.15, 1.7, 0.44, 0.42, 0.42, 0.04)
-    part("ink", x + 0.2, 1.38, 0.44, 0.5, 0.04, 0.02, rz=0.3)
+    # A pair of landscape studies. Keep every paint layer parallel to the tilted canvas.
+    art = group(x, 1.58, .4, rx=-.08)
+    oval("sea" if sign < 0 else "rose", sign * .17, .22, .025, .40, .40, .012, parent=art)
+    for j, color in enumerate(("blue", "pine", "jade")):
+        part(color, sign * (j - 1) * .245, -.10 - j * .08, .034 + .005 * j, .366, .366, .004, rz=math.pi / 4, parent=art)
+    part("gold", 0, -.375, .05, .95, .016, .006, parent=art)
 export("design")
 
 # Meeting room: a round table before a whiteboard of sticky notes.
@@ -2480,6 +2551,11 @@ for k in range(5):
 part("brass", 0, 3.4, 1.6, 0.03, 1.6, 0.03)
 part("gold", 0, 2.55, 1.6, 0.7, 0.12, 0.7, "cylinder")
 oval("vellum", 0, 2.45, 1.6, 0.5, 0.18, 0.5)
+for i in range(12):
+    x, y = -1.5 + i % 6 * .6, 2.36 - i // 6 * .62
+    oval("brass", x, y + .14, .04, .066, .066, .042)
+    for j in range(2):
+        part("ink", x - .022 * j, y - .075 * j, .036, .23 - .045 * j, .018, .012)
 export("meeting")
 
 # Lounge: sofa, coffee bar and plants under an arched window.
@@ -2487,7 +2563,16 @@ part("ice", 0, 2.3, -0.1, 2.6, 2.2, 0.06)
 for i in range(19):
     a = math.pi * (i / 18 - 0.5)
     part("brass", 1.3 * math.sin(a), 3.4 + 1.3 * math.cos(a), -0.06, 0.24, 0.07, 0.07, rz=-a)
-part("ice", 0, 3.6, -0.1, 2.3, 0.9, 0.06)
+# Fill the rounded fanlight to the spring line and divide it with radial glazing bars.
+for i in range(32):
+    x = (i - 15.5) * .08
+    h = math.sqrt(1.3**2 - x*x)
+    part("ice", x, 3.4 + h / 2, -.1, .08, h, .06, bevel=0)
+for i in range(-3, 4):
+    a = i * math.pi / 8
+    part("brass", .65 * math.sin(a), 3.4 + .65 * math.cos(a), -.036, .036, 1.3, .032, rz=-a)
+part("brass", 0, 3.4, -.04, 2.6, .05, .05)
+oval("gold", 0, 3.4, .003, .16, .16, .055)
 for x in [-1.3, 0, 1.3]:
     part("brass", x, 2.3, -0.04, 0.06, 2.2, 0.05)
 part("brass", 0, 2.3, -0.04, 2.6, 0.06, 0.05)
@@ -2496,7 +2581,8 @@ part("plum", 0, 0.82, 0.7, 2.6, 0.7, 0.24)
 for sign in [-1, 1]:
     part("wine", sign * 1.38, 0.5, 1.1, 0.24, 0.62, 0.98)
 for k in range(3):
-    oval("pink", -0.8 + k * 0.8, 0.62, 1.1, 0.7, 0.22, 0.7)
+    part("pink", -.825 + k * .825, .59, 1.20, .818, .215, .78, bevel=.088)
+    part("rose", -.825 + k * .825, .584, 1.584, .743, .015, .022)
     oval("rose" if k % 2 else "vellum", -0.8 + k * 0.8, 0.92, 0.88, 0.36, 0.36, 0.14)
 part("bark", 2.65, 0.55, 0.6, 1.1, 1.1, 0.7)
 part("brass", 2.65, 1.12, 0.6, 1.18, 0.05, 0.78)
@@ -2515,6 +2601,9 @@ export("lounge")
 # Reception: a curved front desk below the company crest.
 part("stone", 0, 2.2, -0.1, 4.4, 2.6, 0.12)
 finial(0, 2.75, 0.02, 0.62)
+for i in range(24):
+    a = i * math.tau / 24
+    part("brass", .64 * math.sin(a), 2.75 + .64 * math.cos(a), -.024, .029, .11 if i % 3 == 0 else .05, .034, rz=-a)
 for sign in [-1, 1]:
     part("teal", sign * 1.75, 2.2, -0.02, 0.32, 2.4, 0.05)
 for k in range(9):
@@ -2543,7 +2632,13 @@ for sign in [-1, 1]:
     part("bark", sign * 1.3, 0.72, 1.2, 1.6, 0.06, 0.7)
     part("steel", sign * 1.3, 0.36, 1.2, 0.08, 0.72, 0.5)
     part("ink", sign * 1.3, 1.05, 1.0, 0.7, 0.44, 0.04)
-    part("ice", sign * 1.3, 1.05, 1.03, 0.62, 0.36, 0.01)
+    x = sign * 1.3
+    part("pine", x, 1.05, 1.03, .62, .36, .01)
+    part("steel", x, .802, 1, .056, .116, .075)
+    part("steel", x, .757, 1, .35, .014, .215)
+    for j in range(11):
+        h = .065 + .19 * (.5 + .5 * math.sin(j * .83 + sign))
+        part("gold" if j == 8 else "ice", x + (j - 5) * .05, .91 + h / 2, 1.04, .03, h, .006)
 export("data")
 
 # Marketing: campaign posters, a display stand and a brass megaphone.
@@ -2551,6 +2646,9 @@ for i, c in enumerate(["rose", "gold", "sea", "plum"]):
     x = -2.1 + i * 1.4
     part("snow", x, 2.3, -0.08, 1.1, 1.5, 0.04, rz=0.04 * (-1) ** i)
     part(c, x, 2.45, -0.05, 0.9, 0.8, 0.02, rz=0.04 * (-1) ** i)
+    oval("vellum", x - .15, 2.59, -.032, .28, .28, .017)
+    for j in range(3):
+        part("pine" if j == 1 else "indigo", x + .205 * (j - 1), 2.25, -.016 + j * .009, .34, .34, .008, rz=math.pi / 4)
     part("ink", x, 1.85, -0.05, 0.7, 0.08, 0.02)
     part("ink", x, 1.72, -0.05, 0.5, 0.06, 0.02)
 part("steel", 0, 0.42, 1.3, 1.2, 0.84, 1.2, "cylinder")
@@ -2568,15 +2666,24 @@ part("snow", 0, 2.2, -0.04, 4.2, 1.82, 0.03)
 for col, c in enumerate(["red", "gold", "jade"]):
     part(c, -1.4 + col * 1.4, 3.0, -0.01, 1.2, 0.14, 0.02)
     for row in range(3 - col % 2):
-        part("vellum", -1.4 + col * 1.4, 2.6 - row * 0.4, -0.01, 1.0, 0.3, 0.02)
+        x, y = -1.4 + col * 1.4, 2.6 - row * .4
+        part("vellum", x, y, -.01, 1, .3, .02)
+        oval(c, x - .36, y, .008, .13, .13, .015)
+        part("steel", x + .09, y + .044, .008, .57, .025, .01)
+        part("slate", x + .01, y - .044, .008, .41, .025, .01)
 for k in range(3):
     x = -1.8 + k * 1.8
     part("bark", x, 0.72, 1.2, 1.3, 0.06, 0.66)
     part("steel", x, 0.36, 1.2, 0.08, 0.72, 0.5)
     part("ink", x, 1.0, 1.0, 0.56, 0.36, 0.04)
+    part("steel", x, .802, 1, .05, .11, .062)
+    for j in range(13):
+        part("jade", x + (j - 6) * .036, 1, 1.024, .019, .035 + .19 * abs(math.sin(2.3 * j + k)), .008)
     for s in [-1, 1]:
         oval("ink", x + 0.45 + s * 0.12, 0.84, 1.3, 0.08, 0.1, 0.08)
-    part("ink", x + 0.45, 0.94, 1.3, 0.28, 0.03, 0.04)
+    for j in range(11):
+        a = j * math.pi / 10
+        part("ink", x + .45 + .12 * math.cos(a), .86 + .12 * math.sin(a), 1.3, .029, .043, .044, rz=a)
 export("support")
 
 # Operations: server racks with status lights around a monitoring screen.
@@ -2593,6 +2700,10 @@ for i in range(16):
     part("jade", -0.9 + i * 0.12, 2.0 + 0.3 * math.sin(i * 0.8), 0.03, 0.1, 0.04, 0.02)
 part("bark", 0, 0.72, 1.3, 1.8, 0.06, 0.7)
 part("steel", 0, 0.36, 1.3, 0.08, 0.72, 0.5)
+part("steel", 0, .82, 1.3, .71, .13, .31)
+for i in range(9):
+    part("ink", (i - 4) * .07, .891, 1.3, .016, .012, .19)
+    part("gold" if i % 3 == 0 else "ice", (i - 4) * .07, .904, 1.3 + .055 * math.sin(i), .042, .021, .036)
 export("ops")
 
 # Security: a round vault door flanked by locked cabinets and a shield crest.
@@ -2612,8 +2723,14 @@ for sign in [-1, 1]:
     for k in range(3):
         part("shade", x, 0.4 + k * 0.6, 0.61, 0.8, 0.5, 0.02)
         part("gold", x + 0.3, 0.4 + k * 0.6, 0.63, 0.06, 0.06, 0.02)
+for i in range(24):
+    a = math.tau * i / 24
+    part("brass", .974 * math.sin(a), 1.7 + .974 * math.cos(a), .166, .069, .032, .069, "cylinder", rx=math.pi / 2)
 export("security")
-part("shade", 0, 0.006, 0, 0.99, 0.008, 0.634, "cylinder")
+# Feather the footprint against both stone and carpet with overlapping translucent ellipses.
+_material("penumbra", "282542", opacity=.065)
+for i in range(6):
+    part("penumbra", 0, .003 + i * .001, 0, 1.02 - .10 * i, .0008, .66 - .068 * i, "cylinder")
 export("shadow")
 
 
@@ -2625,7 +2742,11 @@ def pillar(x, z, c="snow", height=4.6):
         part("brass", x, y, z, 0.51, 0.16, 0.51, "cylinder")
         for dy in [-0.127, 0.127]:
             part("gold", x, y + dy, z, 0.416, 0.048, 0.416, "cylinder")
-    part("brass", x, height / 2, z + 0.18, 0.023, height - 0.54, 0.022)
+    for i in range(8):
+        angle = math.tau * i / 8
+        part("brass", x + .18 * math.sin(angle), height / 2, z + .18 * math.cos(angle), .026, height - .54, .022, ry=angle)
+    for side in (-1, 1):
+        part("gold", x + side * .21, height - .39, z, .08, .226, .08, rz=-side * .32)
     finial(x, height - 0.48, z + 0.21, 0.197)
 
 
@@ -2648,6 +2769,11 @@ def banner(x, z, color):
     pillar(x, z, "steel", 5.45)
     part("gold", x, 5.39, z, 0.15, 0.42, 0.15, rz=0.785)
     part("gold", x, 4.96, z, 1.59, 0.07, 0.09)
+    for s in (-1, 1):
+        oval("gold", x + s * .79, 4.96, z, .132, .132, .132)
+        part("brass", x + s * .54, 4.935, z + .082, .094, .19, .182)
+        for j in range(3):
+            part("gold", x + s * (.65 - .053 * j), 2.57 - .053 * j, z + .16, .023, .23, .023, "cylinder")
     part(color, x, 3.76, z + 0.15, 1.31, 2.37, 0.043)
     part(color, x, 2.59, z + 0.15, 0.923, 0.923, 0.04, rz=0.785)
     for side in [-1, 1]:
@@ -2765,8 +2891,8 @@ for j in range(56):
 export("observatory")
 
 # The archive stacks hold repository folios and a rolling ladder.
-for shelf in range(-1, 2):
-    x = shelf * 2.3
+for bay in range(-1, 2):
+    x = bay * 2.3
     part("indigo", x, 2, -0.45, 2.29, 4, 0.25)
     finial(x, 3.94, 0.51, 0.291)
     for i in range(6):
@@ -2912,7 +3038,7 @@ part("stone", 0, -0.1, 0, 35, 0.2, 35, "cylinder")
 for radius, color, y in [(17.4, "brass", 0.004), (17.1, "stone", 0.008), (12.4, "tile", 0.012), (11.9, "stone", 0.016), (4.6, "tile", 0.02), (4.2, "stone", 0.024)]:
     part(color, 0, y, 0, 2 * radius, 0.01, 2 * radius, "cylinder")
 for i in range(12):
-    a = math.pi + i * math.tau / 12
+    a = i * math.tau / 12 - math.pi
     part("brass", -7.6 * math.sin(a), 0.03, -7.6 * math.cos(a), 0.07, 0.012, 6.6, ry=a)
     part("gold", -12.1 * math.sin(a), 0.032, -12.1 * math.cos(a), 0.36, 0.014, 0.36, ry=a + math.pi / 4)
 for i in range(8):
@@ -2959,9 +3085,9 @@ for person in ["pilot", "maker", "scout", "mira", "ken", "luna"]:
         "party-" + person,
         out / (person + ".glb"),
         "-cam-pos",
-        "0.68,1.27,3.35",
+        "0.52,1.27,3.35" if person == "pilot" else "0.68,1.27,3.35",
         "-look-at",
-        "0,0.94,0",
+        "-0.16,0.94,0" if person == "pilot" else "0,0.94,0",
         size="320x448",
     )
 
@@ -2993,6 +3119,11 @@ def book(color, x):
     for z in [-0.14, 0.14]:
         part(color, x, 0, z, 0.96, 1.12, 0.064)
     part("gold", x - 0.46, 0, 0, 0.09, 1.12, 0.34)
+    for side in (-1, 1):
+        part("brass", x + side * .38, 0, .176, .014, .88, .014)
+        for end in (-1, 1):
+            part("gold", x + side * .38, .43 * end, .204, .093, .093, .027, rz=math.pi / 4)
+    part("wine", x + .24, -.534, .044, .118, .30, .023)
     for y in [-0.43, 0.43]:
         part("gold", x, y, 0.178, 0.92, 0.042, 0.036)
     part("gold", x, 0, 0.183, 0.35, 0.35, 0.046, rz=math.pi / 4)
@@ -3042,7 +3173,7 @@ for i in range(32):
         0.14,
         0.06,
         0.08,
-        rz=a + math.pi / 2,
+        rz=(a + math.pi / 2) % math.tau,
     )
     part("ice", 0.59 * math.cos(a), 0, 0.59 * math.sin(a), 0.06, 0.04, 0.13, ry=-a)
     part("ice", 0, 0.59 * math.cos(a), 0.59 * math.sin(a), 0.04, 0.06, 0.13, rx=a)
@@ -3123,3 +3254,7 @@ for i in range(4):
 oval("gold", 0, 0, 0.32, 0.36, 0.36, 0.17)
 oval("jade", 0, 0, 0.4, 0.21, 0.21, 0.12)
 export("astrolabe", inventory=True)
+
+# Gallery panels embed the party renders produced above.
+if not skyport_only:
+    build_office()
