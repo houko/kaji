@@ -96,8 +96,8 @@ func (r *studioRun) manageReview() error {
 		return manual(err.Error())
 	}
 	if e := m.Evidence; e != nil && e.Failure != "" {
-		// Only an actual failed engineering command is repairable. Drift, missing results and timeouts require intervention.
-		if m.Room == "engineering" && e.ExitCode != nil && *e.ExitCode > 0 && m.RepairsUsed < m.RepairLimit() {
+		// Only an actual failed design or engineering command is repairable. Drift, missing results and timeouts require intervention.
+		if (m.Room == "engineering" || m.Stage == protocol.StudioDesignStage && m.Check != "") && e.ExitCode != nil && *e.ExitCode > 0 && m.RepairsUsed < m.RepairLimit() {
 			if err := r.s.validateStudioTree(r.item); err != nil {
 				return manual(err.Error())
 			}

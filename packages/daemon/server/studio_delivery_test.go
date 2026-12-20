@@ -34,6 +34,21 @@ func TestStudioDeliveryAuthorization(t *testing.T) {
 			t.Fatal("accepted incomplete authorization")
 		}
 	}
+	unlimited := o
+	unlimited.Unlimited = true
+	if unlimited.validate() == nil {
+		t.Fatal("accepted a ceiling together with unlimited turns")
+	}
+	unlimited.MaxTurns = 0
+	if err := unlimited.validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []string{"  ", "exit 0\x00", strings.Repeat("x", 4097)} {
+		unlimited.DesignCheck = invalid
+		if unlimited.validate() == nil {
+			t.Fatal("accepted invalid design check")
+		}
+	}
 	preflight := o
 	preflight.Preflight = true
 	if preflight.validate() == nil {
@@ -57,6 +72,19 @@ func TestStudioDeliveryAuthorization(t *testing.T) {
 	}
 }
 
+func TestStudioUnlimitedReservations(t *testing.T) {
+	dir := t.TempDir()
+	p := &studioSubscription{dir: dir, unlimited: true, log: t.Logf}
+	p.turns.Store(40)
+	if err := os.WriteFile(filepath.Join(dir, "turn-41"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	// The existing marker must stop the call at reservation, not at an implicit ceiling.
+	if _, err := p.RunTurn(t.Context(), providers.TurnRequest{}, nil); !os.IsExist(err) {
+		t.Fatalf("41st reservation did not reach the ledger: %v", err)
+	}
+}
+
 func TestStudioDeliveryReservations(t *testing.T) {
 	p := &studioSubscription{dir: t.TempDir(), limit: 1, log: t.Logf}
 	for _, req := range []providers.TurnRequest{{Mode: "full-access"}, {Wrap: []string{"wrapper"}}} {
@@ -75,6 +103,37 @@ func TestStudioDeliveryReservations(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(p.dir, "turn-02")); !os.IsNotExist(err) {
 		t.Fatal("reserved excess turn")
+	}
+}
+
+func TestStudioUnlimitedDesignDelivery(t *testing.T) {
+	provider := &companyProvider{peers: make(chan struct{}, 1), oversizedPlan: true, reportsOnly: true}
+	o := StudioDelivery{
+		Output: filepath.Join(t.TempDir(), "delivery"), ApproveLocal: true, Unlimited: true,
+		Brief: "Build a puzzle", Objective: "Improve onboarding", Criteria: "Check all files",
+		DesignCheck: "test -f fixed && test ! -e game",
+		Check:       "test -f fixed && test -f art && test -f game && test -f tests",
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	result, err := runDelivery(ctx, o, provider, t.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops := result.Stages[protocol.StudioOperationsStage]
+	if !ops.Closed || len(ops.Files) != 0 || ops.Summary == "" || provider.operations.Load() != 3 {
+		t.Fatalf("expected three reports without release edits: %+v", ops)
+	}
+	if provider.planAttempts.Load() != 2 {
+		t.Fatalf("expected exactly one plan correction, got %d planning attempts", provider.planAttempts.Load())
+	}
+	d := result.Stages[protocol.StudioDesignStage]
+	if !d.Closed || d.ExitCode == nil || *d.ExitCode != 0 || d.Checkpoint == "" || provider.repairs.Load() != 1 || d.Repairs != 1 || len(d.PreviousChecks) != 1 || d.PreviousChecks[0].Passed || len(d.Files) == 0 || d.Turns == 0 {
+		t.Fatalf("expected a repaired design handoff, got %+v", d)
+	}
+	saved, err := ReadDeliveryProgress(o.Output)
+	if err != nil || saved.State != "complete" || !saved.Unlimited || saved.Limit != 0 || saved.Turns != result.Turns || saved.Package.Commit == "" {
+		t.Fatalf("invalid unlimited delivery: %v", err)
 	}
 }
 
@@ -158,6 +217,11 @@ func TestStudioDeliveryRecovery(t *testing.T) {
 		t.Fatal("admitted over 40 new turns")
 	}
 	o.MaxTurns = 29
+	o.DesignCheck = "exit 0"
+	if _, err := runDelivery(ctx, o, provider, t.Logf); err == nil || !strings.Contains(err.Error(), "design check differs") {
+		t.Fatalf("added design check on resume: %v", err)
+	}
+	o.DesignCheck = ""
 	trusted := o.Check
 	o.Check = "false"
 	if _, err := runDelivery(ctx, o, provider, t.Logf); err == nil || !strings.Contains(err.Error(), "check differs") {

@@ -26,7 +26,7 @@ func newStudioCmd() *cobra.Command {
 	deliver := &cobra.Command{
 		Use: "deliver", Args: cobra.NoArgs,
 		Short: "Spend ChatGPT subscription turns on one new Git project and export a local ZIP",
-		Long:  "Run a single eight-stage company cycle in a new temporary Git repository. Uses the signed-in Codex subscription. The trusted check runs in a local shell against generated files. Paused work keeps its private .studio directory. Resume only your own trusted output with the same check and an explicit cumulative ceiling. Share only release.zip. No existing daemon, publication or follow-up cycle is needed.",
+		Long:  "Run a single eight-stage company cycle in a new temporary Git repository. Uses the signed-in Codex subscription. The trusted check runs in a local shell against generated files. Paused work keeps its private .studio directory. Resume only your own trusted output with the same check and an explicit turn policy. Share only release.zip. No existing daemon, publication or follow-up cycle is needed.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			for _, key := range []string{"KAJI_METADATA_GENERATION", "KAJI_PROVIDER_CATALOG_REFRESH"} {
 				if err := os.Setenv(key, "manual"); err != nil {
@@ -69,7 +69,7 @@ func newStudioCmd() *cobra.Command {
 				}
 				fmt.Fprintln(cmd.OutOrStdout(), result.Package.Path)
 				if !cmdutil.FlagQuiet {
-					fmt.Fprintf(cmd.OutOrStdout(), "%d stages, %d/%d turns, strategy %s\n", len(result.Stages), result.Turns, result.Limit, result.Strategy.Action)
+					fmt.Fprintf(cmd.OutOrStdout(), "%d stages, %s, strategy %s\n", len(result.Stages), deliveryTurns(result), result.Strategy.Action)
 				}
 			})
 			return nil
@@ -81,6 +81,8 @@ func newStudioCmd() *cobra.Command {
 	flags.StringVar(&o.Brief, "brief", "", "Local project scope and constraints")
 	flags.StringVar(&o.Criteria, "criteria", "", "Acceptance criteria")
 	flags.StringVar(&o.Check, "check", "", "Trusted local shell command for engineering, QA and release")
+	flags.StringVar(&o.DesignCheck, "design-check", "", "Trusted local shell command to verify design files before engineering")
+	flags.BoolVar(&o.Unlimited, "unlimited", false, "Allow subscription turns without a cumulative turn ceiling for this delivery")
 	flags.IntVar(&o.MaxTurns, "max-turns", 0, "Cumulative turn ceiling including failures (1–40 new turns per invocation)")
 	flags.BoolVar(&o.ApproveLocal, "approve-local", false, "Approve a checked local ZIP and close the final strategy review without funding further work")
 	flags.BoolVar(&o.Resume, "resume", false, "Resume the original project, counting all previous attempts against --max-turns")
@@ -90,7 +92,9 @@ func newStudioCmd() *cobra.Command {
 	deliver.MarkFlagsMutuallyExclusive("resume", "preflight")
 	deliver.MarkFlagsMutuallyExclusive("approve-local", "preflight")
 	deliver.MarkFlagsOneRequired("approve-local", "preflight")
-	for _, flag := range []string{"output", "check", "max-turns"} {
+	deliver.MarkFlagsMutuallyExclusive("max-turns", "unlimited")
+	deliver.MarkFlagsOneRequired("max-turns", "unlimited")
+	for _, flag := range []string{"output", "check"} {
 		_ = deliver.MarkFlagRequired(flag)
 	}
 	var path string
@@ -110,7 +114,7 @@ func newStudioCmd() *cobra.Command {
 					closed++
 				}
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "%s  %d/%d stages closed  %d/%d turns\n", result.State, closed, len(result.Stages), result.Turns, result.Limit)
+			fmt.Fprintf(cmd.OutOrStdout(), "%s  %d/%d stages closed  %s\n", result.State, closed, len(result.Stages), deliveryTurns(result))
 			if result.Package.Path != "" {
 				fmt.Fprintln(cmd.OutOrStdout(), result.Package.Path)
 			}
@@ -124,6 +128,13 @@ func newStudioCmd() *cobra.Command {
 	_ = status.MarkFlagRequired("output")
 	root.AddCommand(deliver, status, newStudioOrderCmd(), newStudioListCmd(), newStudioControlCmd(), newStudioOperationsCmd(), newStudioProfileCmd())
 	return root
+}
+
+func deliveryTurns(result server.DeliveryResult) string {
+	if result.Unlimited {
+		return fmt.Sprintf("%d turns (unlimited)", result.Turns)
+	}
+	return fmt.Sprintf("%d/%d turns", result.Turns, result.Limit)
 }
 
 func deliveryReviewer(in io.Reader, out io.Writer) func(context.Context, protocol.BotItem) error {

@@ -224,6 +224,12 @@ func StudioProject(t *testing.T) {
 	app.Press("id:studio-project")
 	app.Press("id:studio-project-" + p.ID)
 	app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:studio-deliver") })
+	app.Press("id:studio-cycle")
+	app.Type("id:studio-signals", "git log -1 --oneline")
+	app.Advance(500 * time.Millisecond)
+	app.Screenshot("project/checks")
+	app.Type("id:studio-design-check", "test -f calendar.svg")
+	app.Press("id:studio-cycle")
 	app.Press("id:studio-save-plan")
 	app.WaitFor("id:studio-plans >> text:/制作日历首页/", 5*time.Second)
 	if pending, err := cl.ListBotItems(studioRequest(t), protocol.BotItemListRequest{}); err != nil || len(pending) != 0 {
@@ -242,6 +248,12 @@ func StudioProject(t *testing.T) {
 	app.Press("id:studio-plans >> text:/继续编辑/")
 	app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:studio-deliver") })
 	app.Screenshot("project/dispatch")
+	app.Press("id:studio-cycle")
+	app.WaitFor("id:studio-design-check", 5*time.Second)
+	if got := app.Find("id:studio-design-check").Text; got != "test -f calendar.svg" {
+		t.Fatalf("design check missing from restored plan: %v", got)
+	}
+	app.Press("id:studio-cycle")
 	waitForReview := func() {
 		t.Helper()
 		app.WaitFor("id:studio-accept", 60*time.Second)

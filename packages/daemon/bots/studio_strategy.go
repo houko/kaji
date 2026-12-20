@@ -159,7 +159,7 @@ func (s *Service) fundNextCycle(item protocol.BotItem, budget float64, turns int
 		mandate.AutoRounds--
 	}
 	now := time.Now().UTC()
-	order := protocol.StudioOrder{Company: true, Managed: true, Enqueue: true, BotID: gm.ID, Room: "product", ProjectID: m.ProjectID, Brief: m.Strategy.Brief, Criteria: m.Strategy.Criteria, Check: mandate.Check, Signals: mandate.Signals, BudgetUSD: budget, MaxTurns: turns, Repairs: m.Repairs, AutoRelease: m.AutoRelease, TurnMinutes: m.TurnMinutes, CheckMinutes: m.CheckMinutes, Seats: m.Seats, AutoResume: m.AutoResume}
+	order := protocol.StudioOrder{Company: true, Managed: true, Enqueue: true, BotID: gm.ID, Room: "product", ProjectID: m.ProjectID, Brief: m.Strategy.Brief, Criteria: m.Strategy.Criteria, DesignCheck: mandate.DesignCheck, Check: mandate.Check, Signals: mandate.Signals, BudgetUSD: budget, MaxTurns: turns, Repairs: m.Repairs, AutoRelease: m.AutoRelease, TurnMinutes: m.TurnMinutes, CheckMinutes: m.CheckMinutes, Seats: m.Seats, AutoResume: m.AutoResume}
 	base := &protocol.StudioMission{Mandate: &mandate, Previous: item.ID, Provider: gm.Provider, Model: gm.Model, QueuePermission: gm.PermissionMode, Phase: "queued", QueuedAt: &now, Priority: m.Priority, ProjectID: order.ProjectID, Criteria: order.Criteria, Seats: order.Seats, Check: order.Check, Signals: order.Signals, BudgetUSD: budget, MaxTurns: turns, Repairs: m.Repairs, AutoRelease: m.AutoRelease, TurnMinutes: m.TurnMinutes, CheckMinutes: m.CheckMinutes, AutoResume: order.AutoResume}
 	return s.startCycle(order, gm, base, &item, "")
 }

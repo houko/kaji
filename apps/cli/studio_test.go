@@ -9,8 +9,24 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yldm/kaji/packages/daemon/server"
 	"github.com/yldm/kaji/packages/protocol"
 )
+
+func TestDeliveryTurnPolicy(t *testing.T) {
+	for _, args := range [][]string{{}, {"--max-turns", "3", "--unlimited"}} {
+		cmd := newStudioCmd()
+		cmd.SetArgs(append([]string{"deliver", "--output", t.TempDir(), "--check", "true", "--preflight"}, args...))
+		cmd.SetOut(io.Discard)
+		cmd.SetErr(io.Discard)
+		if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "unlimited") {
+			t.Fatalf("ambiguous grant %v: %v", args, err)
+		}
+	}
+	if got := deliveryTurns(server.DeliveryResult{Turns: 42, Unlimited: true}); got != "42 turns (unlimited)" {
+		t.Fatal(got)
+	}
+}
 
 func TestDeliveryReviewer(t *testing.T) {
 	item := protocol.BotItem{Studio: &protocol.StudioMission{Stage: 2, Room: "design", DecisionReason: "Confirm scope"}, Summary: "One page"}

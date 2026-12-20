@@ -30,7 +30,7 @@ func parseStudioTasks(text string) ([]protocol.StudioTask, error) {
 	for i, row := range rows {
 		title := strings.TrimSpace(row.Title)
 		if title == "" || len([]rune(title)) > 500 {
-			return nil, fmt.Errorf("invalid task #%d", i+1)
+			return nil, fmt.Errorf("task #%d title must be 1–500 characters, got %d", i+1, len([]rune(title)))
 		}
 		for j, id := range row.DependsOn {
 			if id < 1 || id > i || slices.Contains(row.DependsOn[:j], id) {
@@ -108,18 +108,29 @@ func (r *studioRun) buildTasks(brief, notes string) error {
 		if err := r.save(); err != nil {
 			return err
 		}
+		deliverable := "Each task must change files."
 		if m.ManagerID != "" && departments[0] == "ops" {
+			deliverable = "Each task must return a concrete report. If the brief calls for reports only, do not change files."
 			notes += "\nInclude department on every task. Assign runbooks, health checks and recovery steps to ops, help articles and reply templates to support, and metric definitions and analysis of local data to data. Use only ops, support or data. Give each department at least one task when the brief needs it."
 		} else if m.ManagerID != "" {
 			notes += "\nInclude department on every task. Assign assets and UI to design, implementation to engineering and test code to launch. Use only design, engineering or launch."
 		}
-		text, err := r.turn(r.item.AgentID, "[Studio tasks]\n"+brief+"\n"+notes+"\nPlan 1 to 8 concrete implementation tasks, in dependency order. Parallelize independent files, avoid overlapping edits. Each task must change files. Use one task for a small change. Reply ONLY with a JSON array of objects with title (self-contained instructions in "+workLanguage(m, "CEO")+", max 500 characters) and dependsOn (array of earlier 1-based task numbers, [] if independent). No tools or edits.")
-		if err != nil {
-			return err
-		}
-		tasks, err := parseStudioTasks(text)
-		if err != nil {
-			return err
+		prompt := "[Studio tasks]\n" + brief + "\n" + notes + "\nPlan 1 to 8 concrete implementation tasks, in dependency order. Parallelize independent files, avoid overlapping edits. " + deliverable + " Use one task for a small change. Reply ONLY with a JSON array of objects with title (self-contained instructions in " + workLanguage(m, "CEO") + ", aim for 250 characters, hard limit 500) and dependsOn (array of earlier 1-based task numbers, [] if independent). No tools or edits."
+		var tasks []protocol.StudioTask
+		// No workspaces have been allocated yet. Give the planner one correction within the same turn budget.
+		for attempt := range 2 {
+			text, err := r.turn(r.item.AgentID, prompt)
+			if err != nil {
+				return err
+			}
+			tasks, err = parseStudioTasks(text)
+			if err == nil {
+				break
+			}
+			if attempt != 0 {
+				return err
+			}
+			prompt += "\nThe previous plan failed validation: " + err.Error() + ". Return a complete corrected JSON array."
 		}
 		for i, t := range tasks {
 			if m.ManagerID == "" || t.Department == "" {
@@ -307,7 +318,8 @@ func (r *studioRun) integrateTasks(ready []int, failure error) error {
 		var err error
 		if !m.NativeSwarm || m.BaseTree != "" {
 			err = git.ApplyTask(r.ctx, r.ws.Cwd, t.Base, t.Result)
-			if m.NativeSwarm && errors.Is(err, git.ErrEmptyTask) {
+			report := m.Cycle != "" && m.Stage == protocol.StudioOperationsStage && strings.TrimSpace(t.Report) != ""
+			if (m.NativeSwarm || report) && errors.Is(err, git.ErrEmptyTask) {
 				err = nil
 			}
 		}

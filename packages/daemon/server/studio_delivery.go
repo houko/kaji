@@ -24,10 +24,11 @@ import (
 
 type studioSubscription struct {
 	providers.Provider
-	turns atomic.Int32
-	limit int32
-	dir   string
-	log   func(string, ...any)
+	turns     atomic.Int32
+	limit     int32
+	unlimited bool
+	dir       string
+	log       func(string, ...any)
 }
 
 func (p *studioSubscription) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
@@ -36,7 +37,7 @@ func (p *studioSubscription) RunTurn(ctx context.Context, req providers.TurnRequ
 	}
 	// Reserve before launching, including failures.
 	n := p.turns.Add(1)
-	if n > p.limit {
+	if !p.unlimited && n > p.limit {
 		return providers.TurnResult{}, errors.New("delivery turn limit reached")
 	}
 	f, err := os.OpenFile(filepath.Join(p.dir, fmt.Sprintf("turn-%02d", n)), os.O_EXCL|os.O_WRONLY|os.O_CREATE, 0600)
@@ -53,8 +54,12 @@ func (p *studioSubscription) RunTurn(ctx context.Context, req providers.TurnRequ
 	req.LaunchEnv = nil
 	label, _, _ := strings.Cut(req.Prompt, "\n")
 	p.log("subscription turn %d %s", n, label)
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-	defer cancel()
+	// Unlimited deliveries inherit the managed company's per-turn timeout.
+	if !p.unlimited {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 3*time.Minute)
+		defer cancel()
+	}
 	return p.Provider.RunTurn(ctx, req, sink)
 }
 
@@ -67,11 +72,12 @@ func subscriptionLaunch() providers.LaunchOverride {
 
 // StudioDelivery authorizes one isolated project and its local-only review gates.
 type StudioDelivery struct {
-	Review                            func(context.Context, protocol.BotItem) error
-	Brief, Objective, Criteria, Check string
-	Output                            string
-	MaxTurns                          int
-	ApproveLocal, Preflight, Resume   bool
+	Review                                         func(context.Context, protocol.BotItem) error
+	Brief, Objective, Criteria, Check, DesignCheck string
+	Unlimited                                      bool
+	Output                                         string
+	MaxTurns                                       int
+	ApproveLocal, Preflight, Resume                bool
 }
 
 type DeliveryResult struct {
@@ -82,6 +88,7 @@ type DeliveryResult struct {
 	StopReason string                   `json:"stopReason,omitempty"`
 	Preflight  bool                     `json:"preflight,omitempty"`
 	Turns      int                      `json:"turns"`
+	Unlimited  bool                     `json:"unlimited,omitempty"`
 	Limit      int                      `json:"limit"`
 	Package    protocol.StudioPackage   `json:"package"`
 	Strategy   *protocol.StudioStrategy `json:"strategy,omitempty"`
@@ -89,19 +96,31 @@ type DeliveryResult struct {
 }
 
 type DeliveryStage struct {
-	Number             int    `json:"number"`
-	Phase              string `json:"phase"`
-	Closed             bool   `json:"closed"`
-	ReviewedEscalation string `json:"reviewedEscalation,omitempty"`
-	Room               string `json:"room"`
-	Summary            string `json:"summary"`
-	Checkpoint         string `json:"checkpoint,omitempty"`
-	ExitCode           *int   `json:"exitCode,omitempty"`
+	Number             int                          `json:"number"`
+	Phase              string                       `json:"phase"`
+	Closed             bool                         `json:"closed"`
+	ReviewedEscalation string                       `json:"reviewedEscalation,omitempty"`
+	Room               string                       `json:"room"`
+	Summary            string                       `json:"summary"`
+	Checkpoint         string                       `json:"checkpoint,omitempty"`
+	ExitCode           *int                         `json:"exitCode,omitempty"`
+	Files              []string                     `json:"files,omitempty"`
+	Repairs            int                          `json:"repairs,omitempty"`
+	PreviousChecks     []protocol.StudioCheckResult `json:"previousChecks,omitempty"`
+	CheckFailure       string                       `json:"checkFailure,omitempty"`
+	Turns              int                          `json:"turns"`
 }
 
 func (o StudioDelivery) validate() error {
-	if o.ApproveLocal == o.Preflight || o.MaxTurns < 1 || (!o.Resume && o.MaxTurns > 40) {
-		return errors.New("choose preflight or local approval and a turn limit of 1–40")
+	validTurns := o.MaxTurns > 0 && (o.Resume || o.MaxTurns <= 40)
+	if o.Unlimited {
+		validTurns = o.MaxTurns == 0
+	}
+	if o.ApproveLocal == o.Preflight || !validTurns {
+		return errors.New("choose preflight or local approval and either a turn limit of 1–40 or explicit unlimited turns")
+	}
+	if o.DesignCheck != "" && (strings.TrimSpace(o.DesignCheck) == "" || len(o.DesignCheck) > 4096 || strings.ContainsRune(o.DesignCheck, 0)) {
+		return errors.New("invalid design check")
 	}
 	if o.Resume && (o.Preflight || o.Brief != "" || o.Criteria != "" || o.Objective != "") {
 		return errors.New("resume uses the original scope and requires explicit approval")
@@ -140,8 +159,11 @@ func DeliverStudio(ctx context.Context, o StudioDelivery, logf func(string, ...a
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 42*time.Minute)
-	defer cancel()
+	if !o.Unlimited {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 42*time.Minute)
+		defer cancel()
+	}
 	launch := subscriptionLaunch()
 	login := exec.CommandContext(ctx, launch.Command[0], append(launch.Command[1:], "login", "status")...)
 	login.Env = os.Environ()
@@ -178,7 +200,7 @@ func runDelivery(ctx context.Context, o StudioDelivery, provider providers.Provi
 		}
 	}
 	start := result.Turns
-	p := &studioSubscription{Provider: provider, dir: o.Output, limit: int32(o.MaxTurns), log: logf}
+	p := &studioSubscription{Provider: provider, dir: o.Output, limit: int32(o.MaxTurns), unlimited: o.Unlimited && !o.Preflight, log: logf}
 	p.turns.Store(int32(start))
 	if o.Preflight {
 		p.limit = 0
@@ -190,6 +212,11 @@ func runDelivery(ctx context.Context, o StudioDelivery, provider providers.Provi
 		}
 	}()
 	if !o.Resume {
+		if o.DesignCheck != "" {
+			if err = os.WriteFile(filepath.Join(root, "design-check"), []byte(strings.TrimSpace(o.DesignCheck)), 0600); err != nil {
+				return result, err
+			}
+		}
 		if err = os.WriteFile(filepath.Join(root, "check"), []byte(strings.TrimSpace(o.Check)), 0600); err != nil {
 			return result, err
 		}
@@ -221,7 +248,10 @@ func runDelivery(ctx context.Context, o StudioDelivery, provider providers.Provi
 		return result, err
 	}
 	limits := before.Limits
-	limits.DailyTurns = before.Ledger.Days[before.Today] + o.MaxTurns - start
+	limits.DailyTurns = 0
+	if !o.Unlimited {
+		limits.DailyTurns = before.Ledger.Days[before.Today] + o.MaxTurns - start
+	}
 	if o.Resume {
 		projects, e := cl.ListProjects(ctx)
 		if e != nil {
@@ -237,7 +267,7 @@ func runDelivery(ctx context.Context, o StudioDelivery, provider providers.Provi
 		if e != nil {
 			return result, e
 		}
-		if e = result.snapshot(items, p.ID(), o.Check); e != nil {
+		if e = result.snapshot(items, p.ID(), o); e != nil {
 			return result, e
 		}
 		// Re-export from the immutable checkpoint instead of trusting an old path.
@@ -262,7 +292,7 @@ func runDelivery(ctx context.Context, o StudioDelivery, provider providers.Provi
 			}
 			return DeliveryResult{Preflight: true}, nil
 		}
-		first, err := cl.StudioOrder(ctx, protocol.StudioOrder{Managed: true, Company: true, Enqueue: true, RecruitHeads: true, Room: "product", Seats: 1, ProjectID: project.ID, BotID: lead.ID, BudgetUSD: 10, Brief: o.Brief, Objective: o.Objective, Criteria: o.Criteria, Check: o.Check})
+		first, err := cl.StudioOrder(ctx, protocol.StudioOrder{Managed: true, Company: true, Enqueue: true, RecruitHeads: true, Room: "product", Seats: 1, ProjectID: project.ID, BotID: lead.ID, BudgetUSD: 10, Brief: o.Brief, Objective: o.Objective, Criteria: o.Criteria, Check: o.Check, DesignCheck: o.DesignCheck})
 		if err != nil {
 			return result, err
 		}
@@ -271,13 +301,16 @@ func runDelivery(ctx context.Context, o StudioDelivery, provider providers.Provi
 		}
 		result.Cycle, result.ProjectID, result.Output = first.Studio.Cycle, project.ID, o.Output
 	}
-	result.Limit = o.MaxTurns
+	result.Limit, result.Unlimited = o.MaxTurns, o.Unlimited
 	result.State, result.StopReason = "running", ""
 	defer func() {
 		if err != nil {
-			result.Turns = min(int(p.turns.Load()), o.MaxTurns)
+			result.Turns = int(p.turns.Load())
+			if !o.Unlimited {
+				result.Turns = min(result.Turns, o.MaxTurns)
+			}
 			result.State, result.StopReason = "paused", err.Error()
-			err = errors.Join(fmt.Errorf("delivery paused after %d/%d reservations in %s: %w", result.Turns, o.MaxTurns, o.Output, err), result.saveProgress())
+			err = errors.Join(fmt.Errorf("delivery paused after %d reservations in %s: %w", result.Turns, o.Output, err), result.saveProgress())
 		}
 	}()
 	if err = result.saveProgress(); err != nil {
@@ -295,7 +328,7 @@ func runDelivery(ctx context.Context, o StudioDelivery, provider providers.Provi
 		return result, err
 	}
 	result.Turns = int(p.turns.Load())
-	if (before.Ledger.Month == op.Ledger.Month && op.Ledger.Total.Turns-before.Ledger.Total.Turns != result.Turns-start) || result.Turns > o.MaxTurns || len(op.Minutes) != 0 {
+	if (before.Ledger.Month == op.Ledger.Month && op.Ledger.Total.Turns-before.Ledger.Total.Turns != result.Turns-start) || !o.Unlimited && result.Turns > o.MaxTurns || len(op.Minutes) != 0 {
 		return result, fmt.Errorf("unexpected final ledger: %d calls, %d recorded, %d active", result.Turns, op.Ledger.Total.Turns, len(op.Minutes))
 	}
 	result.State = "complete"
@@ -352,7 +385,7 @@ func (r *DeliveryResult) follow(ctx context.Context, cl *client.Client, cycle, p
 		if err != nil {
 			return err
 		}
-		if err := r.snapshot(items, provider, o.Check); err != nil {
+		if err := r.snapshot(items, provider, o); err != nil {
 			return err
 		}
 		// The queue can return the latest failure before an earlier approved release. Export it before acting on pending work.

@@ -6130,6 +6130,10 @@ studioTurnCeiling:
   message: "ターン上限"
 studioTurnCeilingHint:
   message: "1ラウンドのターン数、失敗を含む（任意）"
+studioDesignCheck:
+  message: "デザイン検証"
+studioDesignCheckHint:
+  message: "開発前に実行（任意） 例 kiln check assets/ship.glb"
 studioSignals:
   message: "プロジェクトのシグナル"
 studioSignalsHint:

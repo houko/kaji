@@ -6130,6 +6130,10 @@ studioTurnCeiling:
   message: "轮次上限"
 studioTurnCeilingHint:
   message: "每轮可用轮次，含失败轮次（可选）"
+studioDesignCheck:
+  message: "设计验收"
+studioDesignCheckHint:
+  message: "开发前执行（可选），例如 kiln check assets/ship.glb"
 studioSignals:
   message: "项目信号"
 studioSignalsHint:

@@ -79,6 +79,9 @@ func (s *Service) StudioOrder(ctx context.Context, req protocol.StudioOrder) (pr
 
 func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pending *protocol.BotItem) (protocol.BotItem, error) {
 	var empty protocol.BotItem
+	if req.DesignCheck != "" && (!req.Company || strings.TrimSpace(req.DesignCheck) == "") {
+		return empty, errors.New("design checks require a company cycle and a non-empty command")
+	}
 	if req.Managed && (!req.Company || req.Swarm) {
 		return empty, errors.New("managed projects require the company queue without external swarm delegation")
 	}

@@ -48,10 +48,23 @@ var StudioCycle = [...]struct {
 
 // Stage positions with their own rules.
 const (
+	StudioDesignStage     = 2
 	StudioReleaseStage    = 5
 	StudioOperationsStage = 6
 	StudioFinanceStage    = len(StudioCycle) - 1
 )
+
+// StageCheck selects the owner's verification command for a company stage.
+func (o StudioOrder) StageCheck(stage int) string {
+	switch {
+	case stage == StudioDesignStage:
+		return strings.TrimSpace(o.DesignCheck)
+	case stage > StudioDesignStage && stage <= StudioReleaseStage:
+		return strings.TrimSpace(o.Check)
+	default:
+		return ""
+	}
+}
 
 // StudioOperationsDepartments work in parallel checkouts during the operations stage.
 var StudioOperationsDepartments = [...]string{"ops", "support", "data"}
@@ -105,6 +118,7 @@ type StudioOrder struct {
 	Heads        map[string]StudioModel `json:"heads,omitempty"`
 	Quotas       string                 `json:"quotas,omitempty"`
 	Upper        bool                   `json:"upper,omitempty"`
+	DesignCheck  string                 `json:"designCheck,omitempty"`
 	Check        string                 `json:"check,omitempty"`
 	Delivery     bool                   `json:"delivery,omitempty"`
 	Swarm        bool                   `json:"swarm,omitempty"`
@@ -299,6 +313,7 @@ type StudioTask struct {
 type StudioMandate struct {
 	Objective    string  `json:"objective"`
 	Round        int     `json:"round"`
+	DesignCheck  string  `json:"designCheck,omitempty"`
 	Check        string  `json:"check,omitempty"`
 	Signals      string  `json:"signals,omitempty"`
 	SettledUSD   float64 `json:"settledUsd,omitempty"`

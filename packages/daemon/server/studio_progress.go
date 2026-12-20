@@ -27,7 +27,7 @@ func ReadDeliveryProgress(dir string) (DeliveryResult, error) {
 	if err = json.Unmarshal(data, &r); err != nil {
 		return r, err
 	}
-	if r.Output != dir || r.Cycle == "" || r.ProjectID == "" || r.Limit < 1 || r.Turns < 0 || r.Turns > r.Limit {
+	if r.Output != dir || r.Cycle == "" || r.ProjectID == "" || r.Turns < 0 || r.Unlimited && r.Limit != 0 || !r.Unlimited && (r.Limit < 1 || r.Turns > r.Limit) {
 		return r, errors.New("invalid delivery checkpoint or moved project")
 	}
 	entries, err := os.ReadDir(dir)
@@ -40,7 +40,7 @@ func ReadDeliveryProgress(dir string) (DeliveryResult, error) {
 			n++
 		}
 	}
-	if n < r.Turns || n > r.Limit {
+	if n < r.Turns || !r.Unlimited && n > r.Limit {
 		return r, errors.New("delivery reservation count mismatch")
 	}
 	for i := 1; i <= n; i++ {
@@ -64,28 +64,31 @@ func (r *DeliveryResult) saveProgress() error {
 func deliveryStage(it protocol.BotItem) DeliveryStage {
 	m := it.Studio
 	s := DeliveryStage{Room: m.Room, Summary: it.Summary, Number: m.Stage + 1, Phase: m.Phase, Closed: it.Status == protocol.BotItemClosed}
+	s.Repairs, s.PreviousChecks, s.Turns = m.RepairsUsed, m.PastChecks, len(m.Charges)
 	if m.ManagerEscalated && s.Closed {
 		s.ReviewedEscalation = m.DecisionReason
 	}
 	if e := m.Evidence; e != nil {
 		s.Checkpoint = e.Checkpoint
 		s.ExitCode = e.ExitCode
+		s.Files, s.CheckFailure = e.Paths, e.Failure
 	}
 	return s
 }
 
 // Check every ticket against the saved cycle before closing any gate or dispatching more work.
-func (r *DeliveryResult) snapshot(items []protocol.BotItem, provider, check string) error {
+func (r *DeliveryResult) snapshot(items []protocol.BotItem, provider string, o StudioDelivery) error {
 	if len(items) != len(protocol.StudioCycle) {
 		return fmt.Errorf("unexpected delivery queue size %d", len(items))
 	}
+	order := protocol.StudioOrder{Check: o.Check, DesignCheck: o.DesignCheck}
 	stages := make([]DeliveryStage, len(items))
 	for _, it := range items {
 		m := it.Studio
 		if m == nil || m.Cycle != r.Cycle || m.ProjectID != r.ProjectID || m.Provider != provider || m.Stage < 0 || m.Stage >= len(stages) || stages[m.Stage].Number != 0 || m.Room != protocol.StudioCycle[m.Stage].Room {
 			return errors.New("unexpected delivery project or stage")
 		}
-		if m.Stage >= 3 && m.Stage <= 5 && m.Check != strings.TrimSpace(check) {
+		if m.Check != order.StageCheck(m.Stage) {
 			return errors.New("check differs from the original delivery")
 		}
 		stages[m.Stage] = deliveryStage(it)
@@ -120,7 +123,7 @@ func (r DeliveryResult) validateResume(o StudioDelivery) error {
 	if r.State != "paused" && r.State != "running" {
 		return errors.New("delivery is not resumable")
 	}
-	if o.MaxTurns <= r.Turns || o.MaxTurns-r.Turns > 40 || o.MaxTurns > 1000000 {
+	if !o.Unlimited && (o.MaxTurns <= r.Turns || o.MaxTurns-r.Turns > 40 || o.MaxTurns > 1000000) {
 		return fmt.Errorf("set a new cumulative ceiling of %d–%d turns", r.Turns+1, r.Turns+40)
 	}
 	root := filepath.Join(o.Output, ".studio")
@@ -134,6 +137,10 @@ func (r DeliveryResult) validateResume(o StudioDelivery) error {
 		return errors.New("missing delivery database")
 	}
 	// The daemon may start queued work on boot. Verify the command before opening its database.
+	design, err := os.ReadFile(filepath.Join(root, "design-check"))
+	if err != nil && !os.IsNotExist(err) || string(design) != strings.TrimSpace(o.DesignCheck) {
+		return errors.New("design check differs from the original delivery")
+	}
 	check, err := os.ReadFile(filepath.Join(root, "check"))
 	if err != nil || string(check) != strings.TrimSpace(o.Check) {
 		return errors.New("check differs from the original delivery")

@@ -39,6 +39,11 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 	}
 	// Every stage of the cycle writes for the company as it was set up when the cycle opened.
 	base.Kind, base.Language = profile.Kind, profile.Language
+	design := *base
+	design.Room, design.Check = "design", req.StageCheck(protocol.StudioDesignStage)
+	if err := validateCheck(&design); err != nil {
+		return empty, err
+	}
 	if req.Managed {
 		if b.Provider != "demo" {
 			project, ok, err := s.deps.Store.GetProject(req.ProjectID)
@@ -55,7 +60,7 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 		base.ManagerID = b.ID
 		base.ManagerProvider, base.ManagerModel = b.Provider, b.Model
 		if req.Objective != "" && settlement == nil {
-			base.Mandate = &protocol.StudioMandate{Objective: req.Objective, Round: 1, Check: base.Check, Signals: base.Signals, AutoRounds: req.AutoRounds, RoundUSD: req.BudgetUSD, RoundTurns: req.MaxTurns, WatchHours: req.WatchHours}
+			base.Mandate = &protocol.StudioMandate{Objective: req.Objective, Round: 1, DesignCheck: design.Check, Check: base.Check, Signals: base.Signals, AutoRounds: req.AutoRounds, RoundUSD: req.BudgetUSD, RoundTurns: req.MaxTurns, WatchHours: req.WatchHours}
 		}
 	}
 	if err := validateHeads(req, b); err != nil {
@@ -119,9 +124,7 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 		}
 		// Each stage runs on its own lead's model. The manager's configuration is checked separately.
 		m.Lead, m.Provider, m.Model, m.QueuePermission = owner.Name, owner.Provider, owner.Model, owner.PermissionMode
-		if i < 3 || i > 5 {
-			m.Check = ""
-		}
+		m.Check = req.StageCheck(i)
 		if err := validateCheck(&m); err != nil {
 			return empty, err
 		}
