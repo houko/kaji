@@ -1,7 +1,7 @@
 package protocol
 
 const (
-	StudioProtocolRevision  = 1
+	StudioProtocolRevision  = 2
 	MsgStudioPackageReq     = "bot.studio.package.request"
 	MsgStudioPackageResp    = "bot.studio.package.response"
 	MsgStudioOperationsReq  = "bot.studio.operations.request"
@@ -35,6 +35,7 @@ type StudioLedger struct {
 type StudioOperations struct {
 	Practice  bool            `json:"practice,omitempty"`
 	Limits    StudioLimits    `json:"limits"`
+	Profile   StudioProfile   `json:"profile"`
 	Ledger    StudioLedger    `json:"ledger"`
 	Today     string          `json:"today"`
 	Attention []StudioFinding `json:"attention,omitempty"`

@@ -808,6 +808,14 @@ func (s *Store) SaveStudioEmployees(staff []protocol.StudioEmployee) error {
 	return tx.Commit()
 }
 
+// DeleteStudioLead frees the head seat a bot holds. The bot itself and any specialist record stay.
+func (s *Store) DeleteStudioLead(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`DELETE FROM studio_employees WHERE id = ? AND seat = 0`, id)
+	return err
+}
+
 // The Studio service serializes the read-modify-write sequence for these small account snapshots.
 func (s *Store) StudioAccount(id string, out any) error {
 	s.mu.Lock()

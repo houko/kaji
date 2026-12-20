@@ -40,9 +40,11 @@ type Deps struct {
 	CreateSchedule    func(sc protocol.Schedule) (protocol.Schedule, error)
 	OnBotChanged      func(ev protocol.BotChangedEvent)
 	OnItemChanged     func(item protocol.BotItem)
-	OnGroupChanged    func(ev protocol.BotGroupChangedEvent)
-	OnGroupMessage    func(msg protocol.BotGroupMessage)
-	OnSuggestion      func(sug protocol.BotSuggestion)
+	// OnStudioProfile announces a saved company profile to every client.
+	OnStudioProfile func(protocol.StudioProfile)
+	OnGroupChanged  func(ev protocol.BotGroupChangedEvent)
+	OnGroupMessage  func(msg protocol.BotGroupMessage)
+	OnSuggestion    func(sug protocol.BotSuggestion)
 }
 
 // Service owns Orca-style persistent bots, templates, memory/soul files, work items,

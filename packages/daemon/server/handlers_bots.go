@@ -57,6 +57,9 @@ func (d *Daemon) newBotsService() *bots.Service {
 		OnItemChanged: func(item protocol.BotItem) {
 			d.broadcastSessionEvent(protocol.MsgBotItemChangedEvent, item)
 		},
+		OnStudioProfile: func(p protocol.StudioProfile) {
+			d.broadcastSessionEvent(protocol.MsgStudioProfileEvent, p)
+		},
 		OnGroupChanged: func(ev protocol.BotGroupChangedEvent) {
 			d.broadcastSessionEvent(protocol.MsgBotGroupChangedEvent, ev)
 		},
@@ -184,6 +187,15 @@ func (d *Daemon) handleBotsRPC(ctx context.Context, client *wsClient, sm protoco
 				return nil, err
 			}
 			return d.bots.SetStudioLimits(limits)
+		}
+	case protocol.MsgStudioProfileReq:
+		respType = protocol.MsgStudioProfileResp
+		run = func() (any, error) {
+			var profile protocol.StudioProfile
+			if err := decode(&profile); err != nil {
+				return nil, err
+			}
+			return d.bots.SetStudioProfile(profile)
 		}
 	case protocol.MsgStudioReportsReq:
 		respType = protocol.MsgStudioReportsResp

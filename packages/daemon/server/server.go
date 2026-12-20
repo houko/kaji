@@ -912,6 +912,7 @@ func (d *Daemon) sendServerInfo(client *wsClient) {
 			TimelineFreshnessCheck:  true,
 			WholeTurnTimeline:       true,
 			DaemonLifecycle:         true,
+			StudioProfile:           true,
 			TerminalsSurviveRestart: d.terminals.SurvivesRestart(),
 			UpdateGate:              true,
 			RemoteDesktop:           true,

@@ -201,11 +201,18 @@ func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pen
 			return empty, errors.New("previous assignment unavailable")
 		}
 	}
-	if req.Level < 0 || req.Level >= protocol.StudioFloors {
-		return empty, errors.New("invalid floor")
+	profile, err := s.StudioProfile()
+	if err != nil {
+		return empty, err
 	}
+	// A queued stage or a revision keeps the management of the cycle it belongs to.
+	managed := req.Managed || pending != nil && pending.Studio.ManagerID != "" || revising && prior.Studio.ManagerID != ""
+	applyOrderDefaults(&req, profile, managed)
 	if req.Upper && req.Level == 0 {
 		req.Level = 1
+	}
+	if req.Level < 0 || req.Level >= profile.Floors {
+		return empty, fmt.Errorf("invalid floor, the company has %d", profile.Floors)
 	}
 	req.Upper = req.Level > 0
 	if !protocol.ValidStudioBudget(req.BudgetUSD) {
@@ -225,15 +232,15 @@ func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pen
 		if req.Seats < 2 || req.Seats > protocol.MaxSwarmMembers || req.Swarm || req.Delivery {
 			return empty, fmt.Errorf("native swarm requires 2–%d members and a single dispatch mode", protocol.MaxSwarmMembers)
 		}
-		if req.Parallelism == 0 {
-			req.Parallelism = min(req.Seats, protocol.DefaultSwarmParallel)
-		}
 		if req.Parallelism < 1 || req.Parallelism > req.Seats {
 			return empty, errors.New("invalid swarm parallelism")
 		}
 	}
-	if studios[req.Room] == "" || req.Brief == "" || req.Seats < 1 || (!req.NativeSwarm && req.Seats > 3) {
-		return empty, errors.New("expected a studio, a brief and 1–3 seats")
+	if studios[req.Room] == "" || req.Brief == "" || req.Seats < 1 {
+		return empty, errors.New("expected a studio, a brief and at least one seat")
+	}
+	if !req.NativeSwarm && !req.Delivery && req.Seats > profile.Hires {
+		return empty, fmt.Errorf("a team takes 1–%d specialists, the desks in each room", profile.Hires)
 	}
 	b, err := s.GetBot(req.BotID)
 	if err != nil {
@@ -250,7 +257,9 @@ func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pen
 	mission.MaxTurns, mission.Repairs, mission.AutoRelease, mission.Signals = req.MaxTurns, req.Repairs, req.AutoRelease, strings.TrimSpace(req.Signals)
 	mission.TurnMinutes, mission.CheckMinutes = req.TurnMinutes, req.CheckMinutes
 	mission.QueuePermission = b.PermissionMode
+	mission.Kind, mission.Language = profile.Kind, profile.Language
 	if pending != nil {
+		mission.Kind, mission.Language = pending.Studio.Kind, pending.Studio.Language
 		if pending.Studio.Provider != b.Provider || pending.Studio.Model != b.Model || pending.Studio.QueuePermission != b.PermissionMode {
 			return empty, errors.New("queued manager model or permissions changed")
 		}
@@ -261,6 +270,7 @@ func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pen
 		mission.ManagerProvider, mission.ManagerModel, mission.Fallback = pending.Studio.ManagerProvider, pending.Studio.ManagerModel, pending.Studio.Fallback
 	}
 	if revising {
+		mission.Kind, mission.Language = prior.Studio.Kind, prior.Studio.Language
 		mission.Mandate, mission.StrategyUsed = prior.Studio.Mandate, prior.Studio.StrategyUsed
 		mission.Cycle, mission.Stage = prior.Studio.Cycle, prior.Studio.Stage
 		mission.ManagerID, mission.OwnerReview = prior.Studio.ManagerID, prior.Studio.OwnerReview
@@ -497,6 +507,34 @@ func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pen
 	return saved, nil
 }
 
+// applyOrderDefaults fills the settings an order leaves zero from the company profile. A delivery always uses its three-department crew and an AGY swarm its single coordinator. Only managed work takes the profile's turn timeout: an unmanaged turn keeps 0, which StudioMission.TurnLimit reads as no limit.
+func applyOrderDefaults(req *protocol.StudioOrder, p protocol.StudioProfile, managed bool) {
+	if req.Seats == 0 {
+		switch {
+		case req.NativeSwarm:
+			req.Seats = p.SwarmMembers
+		case req.Swarm:
+			req.Seats = 1
+		case req.Delivery:
+			req.Seats = 3
+		default:
+			req.Seats = p.Seats
+		}
+	}
+	if req.NativeSwarm && req.Parallelism == 0 {
+		req.Parallelism = min(req.Seats, p.SwarmParallel)
+	}
+	if req.TurnMinutes == 0 && managed {
+		req.TurnMinutes = p.TurnMinutes
+	}
+	if req.CheckMinutes == 0 {
+		req.CheckMinutes = p.CheckMinutes
+	}
+	if req.Repairs == 0 {
+		req.Repairs = p.Repairs
+	}
+}
+
 type studioRun struct {
 	worker bool
 	ctx    context.Context
@@ -723,8 +761,107 @@ func studioPlan(text string, seats int) ([]protocol.StudioHire, error) {
 	return hires, nil
 }
 
-// A full delivery keeps its cross-department pipeline. Individual commissions use the selected station.
+// stationWording holds the business-specific instructions of one company type. Ground covers the 1F rooms whose work depends on the business; Upper covers the legacy upper-storey rooms that have no level.
+type stationWording struct {
+	ground map[string]string
+	upper  map[string]string
+}
+
+// groundBriefs are the 1F instructions every company type shares.
+var groundBriefs = map[string]string{
+	"meeting": "Chair the executive meeting. Record decisions, owners and deadlines.",
+	"data":    "Audit documented costs, budget variance and missing evidence. Do not move money.",
+	"support": "Review staffing, skill gaps and training needs. Do not change personnel records.",
+	"ops":     "Plan office resources, procurement and internal administrative workflows. Do not place orders.",
+}
+
+var stationWordings = map[string]stationWording{
+	protocol.StudioKindGame: {
+		ground: map[string]string{
+			"product":     "Prepare the game showcase brief, audience, feature priorities and demo flow.",
+			"design":      "Curate the original character artwork, style guide and exhibit presentation requested by the brief.",
+			"engineering": "Implement the requested interactive demo in this checkout, run relevant checks and describe how to demonstrate it.",
+		},
+		upper: map[string]string{
+			"product":     "Design mechanics, level flow and measurable playtest criteria for the brief.",
+			"design":      "Develop character concepts, original visual references and production specifications for the art team.",
+			"engineering": "Implement the client and gameplay changes requested in this checkout and verify the result.",
+			"launch":      "Implement the requested server-side behavior and verify its contracts and tests locally. Do not deploy.",
+			"data":        "Reproduce the reported issue locally, exercise the game and record observed results, regression coverage and remaining gaps.",
+			"marketing":   "Create or improve the requested 3D assets, rigs or animation in this checkout. Verify the result and state which tools were available.",
+			"support":     "Check device compatibility and input, rendering and performance. Distinguish tested hardware from untested configurations.",
+			"security":    "Check local build artifacts and package integrity for the target platform. Do not publish, deploy or contact external systems.",
+			"meeting":     "Prepare the sound cues, voice script and mix plan or edit the requested local audio. Identify any missing source recordings.",
+		},
+	},
+	protocol.StudioKindSoftware: {
+		ground: map[string]string{
+			"product":     "Prepare the product demo brief, audience, feature priorities and walkthrough flow.",
+			"design":      "Curate the interface mockups, style guide and walkthrough presentation requested by the brief.",
+			"engineering": "Implement the requested working prototype in this checkout, run relevant checks and describe how to demonstrate it.",
+		},
+		upper: map[string]string{
+			"product":     "Define user stories, flows and measurable usability criteria for the brief.",
+			"design":      "Develop interface concepts, visual references and component specifications for the design team.",
+			"engineering": "Implement the client-side and application changes requested in this checkout and verify the result.",
+			"launch":      "Implement the requested server-side behavior and verify its contracts and tests locally. Do not deploy.",
+			"data":        "Reproduce the reported issue locally, exercise the application and record observed results, regression coverage and remaining gaps.",
+			"marketing":   "Create or improve the requested illustrations, icons or motion assets in this checkout. Verify the result and state which tools were available.",
+			"support":     "Check device and browser compatibility, input, rendering and performance. Distinguish tested hardware from untested configurations.",
+			"security":    "Check local build artifacts, dependencies and package integrity for the target platform. Do not publish, deploy or contact external systems.",
+			"meeting":     "Prepare the sound cues, voice-over script and audio plan or edit the requested local audio. Identify any missing source recordings.",
+		},
+	},
+	protocol.StudioKindAgency: {
+		ground: map[string]string{
+			"product":     "Prepare the client pitch brief, audience, deliverable priorities and presentation flow.",
+			"design":      "Curate the original brand artwork, style guide and portfolio presentation requested by the brief.",
+			"engineering": "Build the requested interactive mockup in this checkout, run relevant checks and describe how to present it.",
+		},
+		upper: map[string]string{
+			"product":     "Define the client goals, deliverables and measurable approval criteria for the brief.",
+			"design":      "Develop brand concepts, original visual references and production specifications for the creative team.",
+			"engineering": "Implement the website and campaign changes requested in this checkout and verify the result.",
+			"launch":      "Implement the requested integrations and content management behavior and verify them locally. Do not deploy.",
+			"data":        "Reproduce the reported issue locally, review the deliverables across layouts and record observed results, regression coverage and remaining gaps.",
+			"marketing":   "Create or improve the requested photography, 3D or motion assets in this checkout. Verify the result and state which tools were available.",
+			"support":     "Check the deliverables across devices, browsers and print sizes. Distinguish tested configurations from untested ones.",
+			"security":    "Check local build artifacts, asset licenses and accessibility for the delivery. Do not publish, deploy or contact external systems.",
+			"meeting":     "Prepare the sound logo, voice-over script and mix plan or edit the requested local audio. Identify any missing source recordings.",
+		},
+	},
+	protocol.StudioKindContent: {
+		ground: map[string]string{
+			"product":     "Prepare the content showcase brief, audience, episode priorities and preview flow.",
+			"design":      "Curate the original key art, style guide and channel presentation requested by the brief.",
+			"engineering": "Produce the requested pilot piece in this checkout, run relevant checks and describe how to preview it.",
+		},
+		upper: map[string]string{
+			"product":     "Define the format, episode structure and measurable audience criteria for the brief.",
+			"design":      "Develop key art concepts, original visual references and production specifications for the graphics team.",
+			"engineering": "Edit and assemble the requested cut and graphics in this checkout and verify the result.",
+			"launch":      "Prepare the requested encoding, hosting and feed configuration and verify it locally. Do not publish or upload.",
+			"data":        "Reproduce the reported issue locally, review the media files and record observed results, regression coverage and remaining gaps.",
+			"marketing":   "Create or improve the requested footage, scenes or animation in this checkout. Verify the result and state which tools were available.",
+			"support":     "Check playback across devices, players and caption formats. Distinguish tested configurations from untested ones.",
+			"security":    "Check local export artifacts and the rights to music and footage for the target channel. Do not publish, upload or contact external systems.",
+			"meeting":     "Prepare the sound cues, narration script and mix plan or edit the requested local audio. Identify any missing source recordings.",
+		},
+	},
+}
+
+// stationBrief states the assignment of a mission. A game studio keeps its original wording; other company types name their business so every agent, including the demo team, knows what the company makes.
 func stationBrief(m *protocol.StudioMission) string {
+	kind := studioKind(m)
+	brief := kindStationBrief(m, kind)
+	if noun := protocol.StudioKindNoun(kind); kind != protocol.StudioKindGame && !strings.Contains(brief, "in a "+noun) {
+		brief += " You work in a " + noun + "."
+	}
+	return brief
+}
+
+// A full delivery keeps its cross-department pipeline. Individual commissions use the selected station.
+func kindStationBrief(m *protocol.StudioMission, kind string) string {
 	if m.Cycle != "" && m.Stage >= 0 && m.Stage < len(cycleGoals) {
 		return cycleGoals[m.Stage] + " Stay local. Never publish, deploy, send messages, spend money or change external services."
 	}
@@ -732,48 +869,19 @@ func stationBrief(m *protocol.StudioMission) string {
 		return studios[m.Room]
 	}
 	if m.Level > 0 && m.Level < protocol.StudioFloors {
-		if roles, ok := protocol.StudioDisciplines[m.Room]; ok {
-			return "You lead " + roles[m.Level-1] + " in a game studio. Work within this discipline on the brief. Coordinate dependencies, verify outcomes and state evidence. Never publish or deploy."
+		if role := protocol.StudioDiscipline(kind, m.Room, m.Level); role != "" {
+			return "You lead " + role + " in a " + protocol.StudioKindNoun(kind) + ". Work within this discipline on the brief. Coordinate dependencies, verify outcomes and state evidence. Never publish or deploy."
 		}
 	}
+	wording := stationWordings[kind]
 	if m.Upper {
-		switch m.Room {
-		case "product":
-			return "Design mechanics, level flow and measurable playtest criteria for the brief."
-		case "design":
-			return "Develop character concepts, original visual references and production specifications for the art team."
-		case "engineering":
-			return "Implement the client and gameplay changes requested in this checkout and verify the result."
-		case "launch":
-			return "Implement the requested server-side behavior and verify its contracts and tests locally. Do not deploy."
-		case "data":
-			return "Reproduce the reported issue locally, exercise the game and record observed results, regression coverage and remaining gaps."
-		case "marketing":
-			return "Create or improve the requested 3D assets, rigs or animation in this checkout. Verify the result and state which tools were available."
-		case "support":
-			return "Check device compatibility and input, rendering and performance. Distinguish tested hardware from untested configurations."
-		case "security":
-			return "Check local build artifacts and package integrity for the target platform. Do not publish, deploy or contact external systems."
-		case "meeting":
-			return "Prepare the sound cues, voice script and mix plan or edit the requested local audio. Identify any missing source recordings."
+		if text := wording.upper[m.Room]; text != "" {
+			return text
 		}
-	} else {
-		switch m.Room {
-		case "meeting":
-			return "Chair the executive meeting. Record decisions, owners and deadlines."
-		case "data":
-			return "Audit documented costs, budget variance and missing evidence. Do not move money."
-		case "support":
-			return "Review staffing, skill gaps and training needs. Do not change personnel records."
-		case "ops":
-			return "Plan office resources, procurement and internal administrative workflows. Do not place orders."
-		case "product":
-			return "Prepare the game showcase brief, audience, feature priorities and demo flow."
-		case "design":
-			return "Curate the original character artwork, style guide and exhibit presentation requested by the brief."
-		case "engineering":
-			return "Implement the requested interactive demo in this checkout, run relevant checks and describe how to demonstrate it."
-		}
+	} else if text := wording.ground[m.Room]; text != "" {
+		return text
+	} else if text := groundBriefs[m.Room]; text != "" {
+		return text
 	}
 	return studios[m.Room]
 }
@@ -823,7 +931,7 @@ func (r *studioRun) execute(previous string) error {
 		if err := r.save(); err != nil {
 			return err
 		}
-		report, err := r.turn(r.item.AgentID, "/swarm "+brief+"\nSplit independent work among swarm members, coordinate file ownership and cross-check results. Stay in the assigned workspace. Do not merge, publish or deploy. Report each member's contribution, changed files, verification evidence and unresolved issues in the CEO's language.")
+		report, err := r.turn(r.item.AgentID, "/swarm "+brief+"\nSplit independent work among swarm members, coordinate file ownership and cross-check results. Stay in the assigned workspace. Do not merge, publish or deploy. Report each member's contribution, changed files, verification evidence and unresolved issues in "+workLanguage(mission, "CEO")+".")
 		return r.finishReport(report, err)
 	}
 	if mission.Delivery {
@@ -834,7 +942,7 @@ func (r *studioRun) execute(previous string) error {
 		if mission.ManagerID != "" && mission.Cycle != "" && mission.Seats == 1 && mission.Stage >= 0 && mission.Stage < len(cycleGoals) {
 			mission.Hires = []protocol.StudioHire{{Role: cycleRoles[mission.Stage], Task: cycleGoals[mission.Stage]}}
 		} else {
-			plan, err := r.turn(r.item.AgentID, fmt.Sprintf("[Studio plan %s %d]\n%s\nAs team lead, hire 1 to %d specialists. Choose their roles and specific tasks. They work sequentially on the same checkout. Do not run tools, edit files or spawn agents yourself. Reply ONLY with a JSON array of objects with string fields role and task, in the CEO's language.", mission.Room, mission.Seats, brief, mission.Seats))
+			plan, err := r.turn(r.item.AgentID, fmt.Sprintf("[Studio plan %s %d]\n%s\nAs team lead, hire 1 to %d specialists. Choose their roles and specific tasks. They work sequentially on the same checkout. Do not run tools, edit files or spawn agents yourself. Reply ONLY with a JSON array of objects with string fields role and task, in %s.", mission.Room, mission.Seats, brief, mission.Seats, workLanguage(mission, "CEO")))
 			if err != nil {
 				return err
 			}
@@ -870,7 +978,7 @@ func (r *studioRun) execute(previous string) error {
 			return err
 		}
 		var err error
-		h.Report, err = r.turn(h.AgentID, "[Studio work "+mission.Room+"]\n"+brief+"\nYour role: "+h.Role+"\nYour assignment: "+h.Task+"\nEarlier reports:\n"+reports.String()+"\nDo the work now. Report concrete deliverables, checks and remaining risks in the CEO's language.")
+		h.Report, err = r.turn(h.AgentID, "[Studio work "+mission.Room+"]\n"+brief+"\nYour role: "+h.Role+"\nYour assignment: "+h.Task+"\nEarlier reports:\n"+reports.String()+"\nDo the work now. Report concrete deliverables, checks and remaining risks in "+workLanguage(mission, "CEO")+".")
 		if err != nil {
 			return err
 		}
@@ -910,7 +1018,7 @@ func (r *studioRun) review(brief, reports string) error {
 	if err := r.save(); err != nil {
 		return err
 	}
-	report, err := r.turn(r.item.AgentID, "[Studio review]\n"+brief+"\nYour employees reported:\n"+reports+"\nReview their work. Summarize delivered files, tests, blockers and next steps for the CEO. Do not hire, merge or deploy.")
+	report, err := r.turn(r.item.AgentID, "[Studio review]\n"+brief+"\nYour employees reported:\n"+reports+"\nReview their work. Summarize delivered files, tests, blockers and next steps for the CEO. Do not hire, merge or deploy. Reply in "+workLanguage(mission, "CEO")+".")
 	return r.finishReport(report, err)
 }
 
@@ -977,7 +1085,7 @@ func (r *studioRun) deliver(brief string) error {
 		if err := r.save(); err != nil {
 			return "", err
 		}
-		prompt := "[Studio work " + room + "]\n" + brief + "\nYour role: " + role + "\nYour assignment: " + instruction + "\nPrior decisions and deliverables:\n" + notes.String() + "\nReply in the CEO's language. Report blockers explicitly. Never publish, deploy or delegate."
+		prompt := "[Studio work " + room + "]\n" + brief + "\nYour role: " + role + "\nYour assignment: " + instruction + "\nPrior decisions and deliverables:\n" + notes.String() + "\nReply in " + workLanguage(m, "CEO") + ". Report blockers explicitly. Never publish, deploy or delegate."
 		report, err := r.turn(agentID, prompt)
 		if err != nil {
 			return "", err

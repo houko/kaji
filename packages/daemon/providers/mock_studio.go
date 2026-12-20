@@ -11,6 +11,56 @@ import (
 	"github.com/yldm/kaji/packages/protocol"
 )
 
+// demoWording is the business-specific vocabulary of the demo team for one company type.
+type demoWording struct {
+	topics     [8]string
+	groups     [3]string
+	trial      string
+	discussion string
+	minutes    string
+}
+
+var demoWordings = map[string]demoWording{
+	protocol.StudioKindGame: {
+		topics:     [8]string{"movement", "camera", "input", "save data", "dialogue", "audio", "interface", "performance"},
+		groups:     [3]string{"Development", "Server", "Art"},
+		trial:      "a playtest",
+		discussion: "Confirm the playable path and send a review build to QA. Block release on any reproducible crash.",
+		minutes:    "Agreement: prepare the playable path first, review the test build, then verify the release checklist. Each lead owns the handoffs on the task board.",
+	},
+	protocol.StudioKindSoftware: {
+		topics:     [8]string{"sign-in", "search", "settings", "sync", "notifications", "billing", "accessibility", "performance"},
+		groups:     [3]string{"Development", "Backend", "Design"},
+		trial:      "a usability session",
+		discussion: "Confirm the main user flow and send a review build to QA. Block release on any reproducible crash or data loss.",
+		minutes:    "Agreement: build the main user flow first, review the release candidate, then verify the release checklist. Each lead owns the handoffs on the task board.",
+	},
+	protocol.StudioKindAgency: {
+		topics:     [8]string{"brand audit", "moodboard", "wireframes", "copy deck", "visual system", "layouts", "asset handoff", "accessibility"},
+		groups:     [3]string{"Production", "Build", "Art"},
+		trial:      "a client walkthrough",
+		discussion: "Confirm the approved concept and send review proofs to QA. Block delivery on any unresolved client comment.",
+		minutes:    "Agreement: settle the approved concept first, review the proofs, then verify the delivery checklist. Each lead owns the handoffs on the task board.",
+	},
+	protocol.StudioKindContent: {
+		topics:     [8]string{"outline", "script", "footage", "voice-over", "captions", "thumbnail", "edit", "distribution"},
+		groups:     [3]string{"Production", "Post-production", "Graphics"},
+		trial:      "a screening",
+		discussion: "Confirm the rough cut and send a review copy to QA. Block publishing on any playback or rights issue.",
+		minutes:    "Agreement: lock the rough cut first, review the screening copy, then verify the publishing checklist. Each lead owns the handoffs on the task board.",
+	},
+}
+
+// demoKind recognizes the company type from the business noun the daemon writes into every non-game brief. A prompt without one belongs to the game studio.
+func demoKind(prompt string) demoWording {
+	for _, kind := range protocol.StudioKinds {
+		if kind != protocol.StudioKindGame && strings.Contains(prompt, "in a "+protocol.StudioKindNoun(kind)) {
+			return demoWordings[kind]
+		}
+	}
+	return demoWordings[protocol.StudioKindGame]
+}
+
 // studioDemo is a deterministic practice team. It returns text only, so a
 // demo assignment can never change checkout files or invoke a real provider.
 func studioDemo(prompt string) string {
@@ -20,6 +70,7 @@ func studioDemo(prompt string) string {
 	}
 	_, brief, _ := strings.Cut(body, "CEO: ")
 	brief, _, _ = strings.Cut(brief, "\n")
+	kind := demoKind(body)
 	if header == "[Studio strategy]" {
 		_, payload, _ := strings.Cut(body, "\n")
 		var goal struct{ Round int }
@@ -62,7 +113,7 @@ func studioDemo(prompt string) string {
 		if strings.Contains(body, "Assign exactly ") {
 			// Practice plans use a concrete release scenario. Real teams come from the coordinator.
 			team = nil
-			topics := []string{"movement", "camera", "input", "save data", "dialogue", "audio", "interface", "performance"}
+			topics := kind.topics
 			checks := []string{"Define scope", "List edge cases", "Identify risks", "Outline a test", "Specify acceptance criteria", "Map dependencies", "Estimate effort", "Plan follow-up"}
 			for i := range seats {
 				group, role, task := "Design", roles[0][0], roles[0][1]
@@ -71,13 +122,13 @@ func studioDemo(prompt string) string {
 				}
 				if i >= 2 {
 					j := i - 2
-					group, role, task = "Development", topics[j%8], checks[j/8]+" for "+topics[j%8]+"."
+					group, role, task = kind.groups[0], topics[j%8], checks[j/8]+" for "+topics[j%8]+"."
 				}
 				if seats >= 16 && i >= seats/3 && i < seats*3/4 {
 					if i < seats*9/16 {
-						group = "Server"
+						group = kind.groups[1]
 					} else {
-						group = "Art"
+						group = kind.groups[2]
 					}
 				}
 				if i >= max(2, seats*3/4) {
@@ -118,7 +169,7 @@ func studioDemo(prompt string) string {
 	if strings.HasPrefix(header, "[Studio work ") {
 		if _, peer, ok := strings.Cut(body, "\nPeer assignment: "); ok {
 			task, _, _ := strings.Cut(peer, "\n")
-			return "Demo · " + task + " — Check this proposal against the acceptance criteria in a playtest. No build was executed."
+			return "Demo · " + task + " — Check this proposal against the acceptance criteria in " + kind.trial + ". No build was executed."
 		}
 		_, role, _ := strings.Cut(body, "Your role: ")
 		role, _, _ = strings.Cut(role, "\n")
@@ -171,10 +222,10 @@ func studioDemo(prompt string) string {
 	if header == "[Studio discussion]" {
 		_, team, _ := strings.Cut(body, "\nTeam: ")
 		team, _, _ = strings.Cut(team, "\n")
-		return "Demo · " + team + " — Confirm the playable path and send a review build to QA. Block release on any reproducible crash."
+		return "Demo · " + team + " — " + kind.discussion
 	}
 	if header == "[Studio minutes]" {
-		return "Demo · Agreement: prepare the playable path first, review the test build, then verify the release checklist. Each lead owns the handoffs on the task board."
+		return "Demo · " + kind.minutes
 	}
 	if header == "[Studio review]" {
 		return "Demo · " + brief + " — Review the team's proposals below. No code was changed or published."
