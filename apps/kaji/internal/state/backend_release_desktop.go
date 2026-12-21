@@ -75,7 +75,7 @@ func (s *AppState) WatchBackendReleases(cx *core.Scope) {
 }
 
 func (s *AppState) backendEligible(st updater.State) bool {
-	if st.Managed != updater.ManagedSelf || !st.AutomaticChecks || !st.AutomaticDownloads {
+	if st.Capability.Managed != updater.ManagedSelf || !st.AutomaticChecks || !st.AutomaticDownloads {
 		return false
 	}
 	if os.Getenv("KAJI_CLI_PATH") != "" || os.Getenv("KAJI_DISABLE_LOCAL_UPDATE") == "1" || s.opts.LocalRevision != "" || s.opts.DaemonURL != "" {
