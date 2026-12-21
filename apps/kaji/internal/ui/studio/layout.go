@@ -3,6 +3,7 @@ package studio
 import (
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"slices"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -103,6 +104,15 @@ var creativeFloor = loadStorey("creative", true)
 var publishingFloor = loadStorey("publishing", true)
 
 func building(level int, upper bool) *officeLayout {
+	if set := activeAssets.Load(); set != nil {
+		if level < 1 || level >= len(set.plans) {
+			level = 0
+			if upper {
+				level = 1
+			}
+		}
+		return set.plans[level][protocol.MaxStudioHires-1]
+	}
 	switch level {
 	case 1:
 		return &research
@@ -121,13 +131,21 @@ func (w *world) storey() *officeLayout { return building(w.level, w.upper).staff
 func (f Floor) storey() *officeLayout  { return building(f.Level, f.Upper).staffed(f.Hires) }
 
 func loadStorey(name string, upper bool) officeLayout {
-	data, err := assets.ReadFile("models/" + name + ".layout.json")
+	l, err := readStorey(assets, name, upper)
 	if err != nil {
 		panic(err)
 	}
+	return l
+}
+
+func readStorey(files fs.FS, name string, upper bool) (officeLayout, error) {
+	data, err := fs.ReadFile(files, "models/"+name+".layout.json")
+	if err != nil {
+		return officeLayout{}, err
+	}
 	var l officeLayout
 	if err := json.Unmarshal(data, &l); err != nil {
-		panic(fmt.Errorf("office layout: %w", err))
+		return officeLayout{}, fmt.Errorf("office layout: %w", err)
 	}
 	l.level = map[string]int{"research": 1, "engineering": 2, "creative": 3, "publishing": 4}[name]
 	for i := range l.Rooms {
@@ -135,7 +153,7 @@ func loadStorey(name string, upper bool) officeLayout {
 		l.Rooms[i].level = l.level
 	}
 	l.collectObstacles()
-	return l
+	return l, nil
 }
 
 // collectObstacles gathers the world-metre collision rectangles: the corridor props, the executive desk and every room's obstacles.
@@ -197,6 +215,9 @@ var staffedPlans = func() (plans [protocol.StudioFloors][protocol.MaxStudioHires
 
 // staffed is the plan to furnish for a company with this many specialist desks per room: fitStorey leaves out the desks and chairs of the seats past them, and the bench clusters shrink to the desks left standing, so the floor where a vacated desk stood is walkable.
 func (layout *officeLayout) staffed(hires int) *officeLayout {
+	if set := activeAssets.Load(); set != nil {
+		return set.plans[layout.level][activeHires(hires)-1]
+	}
 	return staffedPlans[layout.level][activeHires(hires)-1]
 }
 

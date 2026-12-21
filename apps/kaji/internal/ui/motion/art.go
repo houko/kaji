@@ -3,6 +3,7 @@ package motion
 import (
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -26,8 +27,18 @@ var miniatureData = sync.OnceValue(func() map[string][]byte {
 	return images
 })
 
+var liveArt atomic.Pointer[map[string][]byte]
+
+// SetLiveArt swaps a complete, immutable portrait set from a local Studio build.
+func SetLiveArt(images map[string][]byte) { liveArt.Store(&images) }
+
 // Artwork also supplies the software map with the same portraits as the 3D cast.
 func Artwork(name string) core.ImageSource {
+	if set := liveArt.Load(); set != nil {
+		if data := (*set)[strings.ToLower(name)]; data != nil {
+			return core.ImageSource{Data: data}
+		}
+	}
 	return core.ImageSource{Data: miniatureData()[strings.ToLower(name)]}
 }
 
