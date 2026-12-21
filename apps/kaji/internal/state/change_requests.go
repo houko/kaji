@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/apps/kaji/locales"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // StartWorkspaceFromPR creates a worktree workspace checked out from a pull request and selects it. A fork's PR comes back untrusted, with its setup hooks and scripts blocked until the user allows them.

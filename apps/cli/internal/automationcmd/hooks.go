@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"github.com/yldm/kaji/apps/cli/internal/cmdutil"
-	"github.com/yldm/kaji/packages/daemon/terminal/agenthooks"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
+	"github.com/yldm-ai/kaji/packages/daemon/terminal/agenthooks"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func NewHooksCmd() *cobra.Command {

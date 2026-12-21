@@ -10,10 +10,10 @@ import (
 	"runtime"
 
 	"github.com/spf13/cobra"
-	"github.com/yldm/kaji/apps/cli/internal/cmdutil"
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/daemon/control"
-	"github.com/yldm/kaji/packages/daemon/service"
+	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/control"
+	"github.com/yldm-ai/kaji/packages/daemon/service"
 )
 
 // newDaemonServiceCmd manages the launchd/systemd user service that keeps the daemon running after login or boot (Cindy apps/host plist and systemd unit).

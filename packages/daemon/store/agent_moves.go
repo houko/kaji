@@ -8,7 +8,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Agent moves keep both ends in the store: the moves this daemon sends (one AgentMoveSnapshot each) and the imports it received, keyed by copy id so an import that arrives again returns its first result.

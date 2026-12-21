@@ -6,7 +6,7 @@ import (
 	"maps"
 	"strings"
 
-	"github.com/yldm/kaji/apps/kaji/internal/design"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/design"
 )
 
 type DesignCheck struct{ State, Change, Target, Step, Result, Evidence string }

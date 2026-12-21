@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Lifecycle hook names, following Paseo's subject.operation.position convention (public-docs/plugins/hooks.md).

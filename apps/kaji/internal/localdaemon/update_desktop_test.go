@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/config"
-	"github.com/yldm/kaji/packages/daemon/control"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/control"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // The tests run this test binary as a stand-in kaji CLI: started as `<name> daemon run --home <home> ...` with fakeDaemonEnv set, it serves /health for the version its file name carries (kaji-<version>) and records itself in the home's PID file, as `kaji daemon run` does. kaji-broken exits at once, like a new version that cannot start.

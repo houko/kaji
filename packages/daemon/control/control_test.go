@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/config"
-	"github.com/yldm/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
 )
 
 const helperEnv = "KAJI_CONTROL_TEST_DAEMON"

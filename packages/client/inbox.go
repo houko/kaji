@@ -3,7 +3,7 @@ package client
 import (
 	"context"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // SetWorkspaceSnooze snoozes a workspace until a time or until woken, or wakes it, and returns the saved workspace.

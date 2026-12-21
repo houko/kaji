@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/providers"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Account usage-limit recovery, ported from Cindy's usage-limit auto-continue (apps/desktop/src/main/goal-host/usageLimit.ts, apps/desktop/src/shared/usageLimitRecovery.ts) and T3 Code's UsageLimitRecoveryWorker: a turn that fails on the subscription's 5-hour or weekly window is labeled on the agent, and when the reset time is known the daemon continues the turn at reset unless the user acted first.

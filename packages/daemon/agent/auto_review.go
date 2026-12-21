@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/agent/autoreview"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/agent/autoreview"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // SetAutoReviewer registers the model reviewer the auto permission mode hands requests to that its static policy cannot decide. Without one, those requests go to the user.

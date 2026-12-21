@@ -10,13 +10,13 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/yldm/kaji/apps/kaji/internal/state"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/shell"
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/daemon/resources"
-	"github.com/yldm/kaji/packages/daemon/server"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/resources"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // startPressuredApp runs the app against a daemon whose memory threshold every machine is under, so the host pressure notice shows real samples of the test's own terminals.

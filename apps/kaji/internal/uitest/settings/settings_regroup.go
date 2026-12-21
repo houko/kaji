@@ -9,10 +9,10 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/yldm/kaji/apps/kaji/internal/state"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/shell"
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
-	"github.com/yldm/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
 )
 
 // startSettingsApp is startTestApp in English as macOS, with the given storage, that also hands back the app state so the test can open a setting as a link would.

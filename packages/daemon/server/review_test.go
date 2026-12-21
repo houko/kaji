@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // TestReviewRPCs runs a review over the wire: the checks list, a run that pushes review.updated, a client note that cannot claim a reviewer's authorship, and the permissions of each request.

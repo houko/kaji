@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // WorktreeDirForSlug returns the managed worktree directory for a caller-chosen slug, using the same sibling layout as CreateWorktree's default.

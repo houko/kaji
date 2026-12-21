@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // WorkspaceHint lets the scanner match listening processes to their owning workspace.

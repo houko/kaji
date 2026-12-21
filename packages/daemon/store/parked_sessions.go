@@ -8,7 +8,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ParkedSession is a provider's native session that an agent switched away from. Switching the agent back to that provider resumes it instead of starting over.

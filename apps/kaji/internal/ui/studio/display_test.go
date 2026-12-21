@@ -1,7 +1,7 @@
 package studio
 
 import (
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 	"testing"
 
 	"github.com/nsgo-dev/game/pkg/scenemodel"

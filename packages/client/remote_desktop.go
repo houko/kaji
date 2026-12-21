@@ -5,7 +5,7 @@ import (
 	"sync"
 
 	"github.com/coder/websocket"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // RemoteDesktopStatus reports whether the daemon's machine can be controlled, its grants, displays and who controls it now.

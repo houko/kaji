@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/daemon/server"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func connectTestClient(t *testing.T, ctx context.Context, d *server.Daemon, handlers client.EventHandlers) *client.Client {

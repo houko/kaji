@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yldm/kaji/packages/daemon/devrelease"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestPruneKeepsOwnedAndUnknownData(t *testing.T) {
@@ -29,7 +29,7 @@ func TestPruneKeepsOwnedAndUnknownData(t *testing.T) {
 		for _, name := range []string{"kaji", "kaji-cli"} {
 			require(os.WriteFile(devrelease.Binary(dir, name), data, 0700))
 		}
-		id, err := l.Publish(dir, devrelease.Manifest{Channel: "development", Platform: runtime.GOOS + "/" + runtime.GOARCH, Protocol: protocol.ProtocolVersion, Source: "github.com/yldm/kaji", Revision: strings.Repeat("1", 40), App: devrelease.Hash(data), Server: devrelease.Hash(data)})
+		id, err := l.Publish(dir, devrelease.Manifest{Channel: "development", Platform: runtime.GOOS + "/" + runtime.GOARCH, Protocol: protocol.ProtocolVersion, Source: "github.com/yldm-ai/kaji", Revision: strings.Repeat("1", 40), App: devrelease.Hash(data), Server: devrelease.Hash(data)})
 		require(err)
 		ids = append(ids, id)
 	}

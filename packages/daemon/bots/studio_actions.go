@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Action states. Only the owner moves an action out of proposed.

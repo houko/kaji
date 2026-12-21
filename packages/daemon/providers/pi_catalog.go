@@ -12,8 +12,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/yldm/kaji/packages/daemon/stdiorpc"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // piModelRoleArgs maps OMP's role model options onto its CLI flags (smolModel -> --smol, slowModel -> --slow, planModel -> --plan).

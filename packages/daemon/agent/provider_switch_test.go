@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yldm/kaji/packages/daemon/providers"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // gatedProvider holds each turn until release is closed.

@@ -15,7 +15,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // localModelSpec is one downloadable whisper.cpp (ggml) speech-to-text model used by the whisper-cli local provider.

@@ -5,7 +5,7 @@ package providers
 import (
 	"context"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // BackgroundWorkInput is one provider-reported background item; the agent manager assigns start times and stop tokens.

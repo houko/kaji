@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // WaitScheduleRun polls the daemon until the schedule's newest run is no longer running.

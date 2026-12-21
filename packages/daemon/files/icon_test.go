@@ -15,7 +15,7 @@ import (
 
 	goico "github.com/sergeymakinen/go-ico"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func writeIconTree(t *testing.T, root string, files map[string][]byte) {

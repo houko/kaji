@@ -7,9 +7,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/yldm/kaji/apps/kaji/internal/localdaemon"
-	"github.com/yldm/kaji/packages/daemon/control"
-	"github.com/yldm/kaji/packages/daemon/service"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
+	"github.com/yldm-ai/kaji/packages/daemon/control"
+	"github.com/yldm-ai/kaji/packages/daemon/service"
 )
 
 // DaemonServiceStatus describes the user service that can run the local daemon (Cindy apps/host plist and systemd unit).

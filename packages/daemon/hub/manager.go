@@ -19,10 +19,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/daemon/store"
-	"github.com/yldm/kaji/packages/protocol"
-	"github.com/yldm/kaji/packages/sshtunnel"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
 // Manager manages Connected Hosts (Hub federation), Directory Sync, and Push Notification delivery.

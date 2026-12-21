@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // AcceptModals walks the app's global dialogs end to end against a real daemon: new workspace, workspace details, archive confirmation, content search, daemon logs, outside-agent sign-in, add host, pair device, saved prompts, add project, onboarding and what's new.

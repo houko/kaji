@@ -20,8 +20,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/worktree"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/worktree"
+	"github.com/yldm-ai/kaji/packages/protocol"
 	"go.yaml.in/yaml/v3"
 )
 

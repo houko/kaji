@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/daemon/control"
-	"github.com/yldm/kaji/packages/daemon/server"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/control"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Mode says how the app runs the local daemon.

@@ -9,11 +9,11 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/chat"
-	"github.com/yldm/kaji/apps/kaji/internal/chatview"
-	"github.com/yldm/kaji/apps/kaji/internal/state"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm/kaji/apps/kaji/locales"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // agentConversation is one agent's transcript as a chat view lays it out, shared by the main chat and the agent split: the timeline of the agent agentID names, its history window, the turns the reader opened, and the rows and prompts that loading older history and the outline rail scroll to.

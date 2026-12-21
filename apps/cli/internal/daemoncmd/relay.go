@@ -7,7 +7,7 @@ import (
 	"net/http"
 
 	"github.com/spf13/cobra"
-	"github.com/yldm/kaji/packages/relay"
+	"github.com/yldm-ai/kaji/packages/relay"
 )
 
 func NewRelayCmd() *cobra.Command {

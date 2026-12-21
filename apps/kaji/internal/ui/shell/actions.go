@@ -2,8 +2,8 @@ package shell
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/apps/kaji/internal/state"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // runAction performs a keyboard action from state.ShortcutActions (Paseo keyboard-action-dispatcher.ts): by its Run when it has one, else here. It reports false when the action did not apply, as agent.interrupt with no running agent on screen.

@@ -5,7 +5,7 @@ package server
 import (
 	"encoding/json"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // handleSkillsSessionRPC serves the bundled orchestration skill installer (Paseo's agent.skills.* RPCs).

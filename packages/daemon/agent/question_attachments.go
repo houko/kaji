@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // foldQuestionAttachments appends the paths of each answer's attachments to that answer's text, so every provider's answer translator hands them to the agent unchanged (t3code's question attachments). Paths resolve against the agent's working directory and must stay inside it; the result carries no Attachments.

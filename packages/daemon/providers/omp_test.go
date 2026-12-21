@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // runFakeOMPServer emulates `omp --mode rpc`: a task sub-agent, a todo tool, a bridged host tool call and an HTML form question.

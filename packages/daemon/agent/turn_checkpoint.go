@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // turnCheckpoint is the running turn's start checkpoint, kept until the turn ends so its end checkpoint and diff stat land on the row that opened it.

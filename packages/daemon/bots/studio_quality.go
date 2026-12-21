@@ -18,8 +18,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/yldm/kaji/packages/daemon/worktree"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/worktree"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Only accept bounded regular files directly inside this run's private directory.

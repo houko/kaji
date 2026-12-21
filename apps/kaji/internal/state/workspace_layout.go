@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // WorkspaceLayout is the part of a workspace's tab layout that survives restarts, stored per host and workspace (Paseo stores-workspace-layout-store under a server:workspace persistence key).

@@ -14,7 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Agent search index: agent_search_text holds the normalized text of every searchable timeline row (messages, tool calls) and one title row per agent, never raw item JSON; agent_search_fts is a trigram FTS5 index over it; agent_files records the files each agent changed, from edit and write tool calls and from finished turns' diffs.

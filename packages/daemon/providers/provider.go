@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // TurnRequest holds all inputs for running one turn on an agent provider.

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // seedTurns appends turns of one prompt followed by replies rows each, all sharing the turn's id.

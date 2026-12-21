@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"maps"
 
-	"github.com/yldm/kaji/packages/daemon/secrets"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/secrets"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // handleSecretsRPC serves secret.list, secret.set and secret.delete. The permission table admits a session holding the operation's workspace or daemon permission; each request is then held to its scope's own: daemon secrets need daemon.read or daemon.manage, project and workspace secrets workspace.read or workspace.manage. No reply carries a value.

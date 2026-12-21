@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // handleForgeSessionRPC serves forge-neutral RPCs: forge detection, issue/change-request search and lookup for composer attachments, auto-merge, review thread replies and resolution, review submission, and the change requests linked to agents.

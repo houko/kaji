@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // installScriptPlugin installs a directory plugin whose hooks are shell scripts; manifestExtra is appended to its kaji-plugin.yaml.

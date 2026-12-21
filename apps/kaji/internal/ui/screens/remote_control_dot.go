@@ -4,10 +4,10 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm/kaji/apps/kaji/internal/state"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm/kaji/apps/kaji/locales"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // RemoteControlDotAvailable reports whether this computer shows that it is being controlled as a dot floating over every app at the top of the screen; where it cannot, the app's window shows RemoteControlNotice instead.

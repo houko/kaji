@@ -3,7 +3,7 @@
 package localdaemon
 
 import (
-	"github.com/yldm/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 )
 
 // Running returns the WebSocket URL of a live daemon that holds homeDir's instance lock, or "" when none does.

@@ -7,7 +7,7 @@ import (
 	"os"
 
 	"github.com/go-vgo/robotgo/x11"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // NewBackend returns Linux's backend, robotgo's pure-Go X11 bindings over the session's X server. A Wayland session or a daemon started without DISPLAY has no screen it may capture.

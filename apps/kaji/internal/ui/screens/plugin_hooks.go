@@ -1,13 +1,13 @@
 package screens
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"strconv"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm/kaji/apps/kaji/locales"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Hook names the plugin detail explains; they match pkg/daemon/plugins/hooks.go, which the client does not import.

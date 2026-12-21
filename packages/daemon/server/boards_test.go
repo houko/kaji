@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // boardTestRepo is a git repository with one commit, registered as a project of d.

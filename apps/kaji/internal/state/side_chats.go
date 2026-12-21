@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/apps/kaji/locales"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Side chats (T3 Code side chats): a quick question about an agent's work, asked in a separate agent beside it so the agent keeps working and its history stays clean. They stay out of the agent tabs and the subagent track, open in the side pane, are listed under their parent above the composer, and bring their answer back with Add to chat.

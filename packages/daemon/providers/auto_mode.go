@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // autoMode is Kaji's cross-provider auto permission mode. Providers run it like their default mode, so every tool request still reaches the daemon's permission gate, where auto review decides it (see pkg/daemon/agent/autoreview).

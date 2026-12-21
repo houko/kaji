@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // acpConfigChoice is one value of an ACP select config option.

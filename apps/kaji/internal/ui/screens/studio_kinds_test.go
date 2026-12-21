@@ -7,7 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/i18n"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // studioKindTexts says every label a company type shows: its name and blurb, each floor title, and each room's title and pitch on every floor.

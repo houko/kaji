@@ -11,8 +11,8 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/yldm/kaji/apps/kaji/internal/design"
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/design"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
 func Design(t *testing.T) {

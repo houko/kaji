@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/yldm/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/client"
 )
 
 // ReadWorkspaceFinish lets the workspace's agents finish, marks their finish read and waits until its sidebar row no longer offers Mark as read, so a row press that follows restores the workspace's layout instead of opening the agent (AppState.OpenAttention).

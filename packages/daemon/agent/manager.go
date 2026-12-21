@@ -12,11 +12,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm/kaji/packages/daemon/agent/autoreview"
-	"github.com/yldm/kaji/packages/daemon/providers"
-	"github.com/yldm/kaji/packages/daemon/secrets"
-	"github.com/yldm/kaji/packages/daemon/store"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/agent/autoreview"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/secrets"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Listener receives real-time agent lifecycle updates and stream events.

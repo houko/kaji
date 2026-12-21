@@ -20,9 +20,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/daemon/providers"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func signBotWebhook(secret string, payload []byte) string {
@@ -726,7 +726,7 @@ func TestOrcaBotsEndToEnd(t *testing.T) {
 		BotID:         reviewer.ID,
 		Kind:          protocol.BotConnectorGitHub,
 		Enabled:       true,
-		ChannelOrRepo: "houko/kaji",
+		ChannelOrRepo: "yldm-ai/kaji",
 		SigningSecret: "gh-secret-123",
 	})
 	if err != nil {
@@ -748,7 +748,7 @@ func TestOrcaBotsEndToEnd(t *testing.T) {
 		t.Fatalf("expected 200 on GitHub ping, got %d", pingResp.StatusCode)
 	}
 
-	ghPR := []byte(`{"action":"opened","repository":{"full_name":"houko/kaji"},"sender":{"login":"octocat"},"pull_request":{"number":99,"title":"Harden auth","body":"Adds JWT check","html_url":"https://github.com/houko/kaji/pull/99"}}`)
+	ghPR := []byte(`{"action":"opened","repository":{"full_name":"yldm-ai/kaji"},"sender":{"login":"octocat"},"pull_request":{"number":99,"title":"Harden auth","body":"Adds JWT check","html_url":"https://github.com/yldm-ai/kaji/pull/99"}}`)
 	prReq, _ := http.NewRequest(http.MethodPost, ghConn.WebhookURL, bytes.NewReader(ghPR))
 	prReq.Header.Set("X-GitHub-Event", "pull_request")
 	prReq.Header.Set("X-Hub-Signature-256", signBotWebhook("gh-secret-123", ghPR))

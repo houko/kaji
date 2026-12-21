@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/agent"
-	"github.com/yldm/kaji/packages/daemon/git"
-	"github.com/yldm/kaji/packages/daemon/prompts"
-	"github.com/yldm/kaji/packages/daemon/providers"
-	"github.com/yldm/kaji/packages/daemon/store"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/prompts"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // storeHost is the runner's host over the store alone, as the daemon's is without the push to clients.

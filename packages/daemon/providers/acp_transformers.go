@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ACPToolCall is the merged state of one ACP tool call across its tool_call and tool_call_update notifications.

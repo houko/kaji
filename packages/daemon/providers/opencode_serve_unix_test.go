@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // writeFakeOpenCodeServe writes an `opencode` stand-in whose `serve` announces it listens, starts a child process the way the real server starts language and MCP servers, and records both pids in the returned file.

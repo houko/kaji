@@ -5,7 +5,7 @@ package server
 import (
 	"slices"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Operation classification, ported from Paseo's authorization/operation-permissions.ts. A requirement lists alternative permissions: holding any one of them allows the operation. A nil requirement needs no permission. Operations missing from the tables require every permission, so a new RPC stays owner-only until it is classified here.

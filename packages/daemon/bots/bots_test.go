@@ -13,8 +13,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/yldm/kaji/packages/daemon/store"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func newTestBotsService(t *testing.T) (*Service, *[]protocol.Schedule) {

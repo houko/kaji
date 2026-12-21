@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Forge operations behind Kaji's agent MCP pull request and issue tools, ported from T3 Code's pull request and issue toolkits (apps/server/src/mcp/toolkits/pullRequests/tools.ts, issues/tools.ts): reading a change request with its head commit, checks and review threads, editing it, commenting, closing or reopening issues, and reading failing CI logs.

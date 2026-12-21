@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/google/uuid"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // PreviewWorkspaceCleanup lists every worktree workspace with its cleanup evidence and what a run would do now; an empty projectID covers all projects.

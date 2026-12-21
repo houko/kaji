@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/msp"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/msp"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // nopWriteCloser records what a Claude session writes to the process.

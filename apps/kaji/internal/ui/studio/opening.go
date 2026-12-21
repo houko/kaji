@@ -6,7 +6,7 @@ import (
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 )
 
 //go:embed models/props/yldm-horizontal-reverse.svg

@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/metadata"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/metadata"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // fakeReader answers read_agent rounds with canned JSON replies through metadata.Generate, recording each prompt.

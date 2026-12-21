@@ -3,7 +3,7 @@ package state
 import (
 	"sync/atomic"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // writeLog numbers the local writes of one kind of entity (upsertWorkspace, upsertAgent), so a list read from the daemon can tell which entries changed after it was read. count is read from any goroutine; last is used on the scope's goroutine only.

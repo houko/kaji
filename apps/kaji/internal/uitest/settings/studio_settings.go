@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/yldm/kaji/apps/kaji/internal/state"
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // SettingsStudio: Settings → Studio edits the host's company. Each change saves the whole profile to the daemon at once; a smaller room takes the default team size down with it; a stage head is renamed when its field is submitted; and a change the daemon refuses, such as closing a floor someone works on, shows the daemon's reason in place and leaves the saved company as it was.

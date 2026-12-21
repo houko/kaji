@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/daemon/store"
-	"github.com/yldm/kaji/packages/protocol"
-	"github.com/yldm/kaji/packages/relay"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/relay"
 )
 
 // Link states reported in ConnectedHost.Status.

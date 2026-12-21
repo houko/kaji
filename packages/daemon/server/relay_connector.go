@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/yldm/kaji/packages/protocol"
-	"github.com/yldm/kaji/packages/relay"
+	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/relay"
 )
 
 // Timing of the relay control socket, matching Paseo's relay-transport.ts.

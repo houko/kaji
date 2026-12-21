@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Agent pull request, CI and issue tools, ported from T3 Code's pull request and issue toolkits (apps/server/src/mcp/toolkits/pullRequests/tools.ts, issues/tools.ts). They run through the daemon's forge layer (GitHub via gh, GitLab via glab, Gitea, Forgejo and Codeberg via tea), so agents use the daemon host's forge sign-in instead of authenticating the CLIs themselves. Approving and merging take the head commit the agent read and are refused when the head moved since.

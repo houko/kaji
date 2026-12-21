@@ -13,8 +13,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/mobile"
-	"github.com/yldm/kaji/apps/kaji/locales"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Limits on what one share brings in (Alma's share extension): files larger than ShareMaxFileBytes are refused, and items past ShareMaxItems are dropped.

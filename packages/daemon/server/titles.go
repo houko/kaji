@@ -9,9 +9,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/yldm/kaji/packages/daemon/agent"
-	"github.com/yldm/kaji/packages/daemon/metadata"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/metadata"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // wireTitleGenerator gives agents their generated titles: one-shot structured generations on the metadata generation models, falling back to the agent's own model. Config and provider reloads apply to the next title.

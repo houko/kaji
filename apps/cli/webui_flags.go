@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/yldm/kaji/packages/daemon/webui"
+	"github.com/yldm-ai/kaji/packages/daemon/webui"
 )
 
 // resolveWebUI returns the handler `kaji daemon run` serves its web UI with: assets from dir when set, else the build compiled in with -tags webui. It returns nil when the web UI is off. KAJI_WEB_UI_ENABLED and KAJI_WEB_UI_DIR stand in for the flags, as container deployments set them.

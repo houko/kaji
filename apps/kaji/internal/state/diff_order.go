@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // The diff pane's file orders: the path tree, or the importance order the daemon ranks once a turn ends.

@@ -18,11 +18,11 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/yldm/kaji/apps/kaji/internal/state"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/shell"
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
-	"github.com/yldm/kaji/packages/daemon/server"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // startShareInApp starts Kaji in a phone-sized window on daemon d with storage seeded from entries, keeping viewed files for offline reading as a phone build does, and hands back the app state.

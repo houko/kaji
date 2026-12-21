@@ -4,7 +4,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // UsagePin is a window the user pinned to the sidebar usage summary. It matches the window with that ID in the provider's snapshot.

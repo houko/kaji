@@ -8,7 +8,7 @@ import (
 	"sync"
 
 	"github.com/google/uuid"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // clientSubscriptions is one socket's owned delivery state (Paseo docs/protocol-compatibility.md "Owned observations"). A socket that advertised ClientCapabilities.OwnedSubscriptions receives agent_stream only for agents in one of its timeline subscriptions and SubscribableSessionEvents only for kinds in one of its event subscriptions: connecting creates no timeline or event demand. Other sockets keep the broadcast delivery they were built for.

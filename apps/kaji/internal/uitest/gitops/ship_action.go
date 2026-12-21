@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // fakeShipGitHubCLI puts a `gh` on PATH that opens pull request #91 for `gh pr create` and reports it from then on, so Ship's Commit, push & PR runs end to end without network access.

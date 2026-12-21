@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // fakeTitles is a title generator that records its requests and answers with the next title, optionally holding each answer until release is closed.

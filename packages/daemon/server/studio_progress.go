@@ -11,10 +11,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/daemon/bots"
-	"github.com/yldm/kaji/packages/daemon/config"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/bots"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ReadDeliveryProgress is strictly offline. Count reservations, including attempts made since the last saved snapshot.

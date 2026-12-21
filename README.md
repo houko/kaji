@@ -50,7 +50,7 @@ Demo simulates reports and makes no product edits. For actual work, open the lea
 
 The desktop scene uses [NSGo Game](https://github.com/nsgo-dev/game) with a perspective camera, a fixed-step game loop and original Kiln models. The application embeds the finished models and illustrations. The phone uses the illustrations without starting the game loop. Software rendering uses a projected navigation chart with the same movement and interactions.
 
-Building and running Kaji requires no access to the private `houko/kaji-assets` repository. To rebuild Studio artwork, contributors with access can run `python3 assets/studio/rebuild.py` with Python 3, Git, Blender, Kiln and a POSIX shell. It fetches the pinned revision into a temporary checkout and compares the results with the shipped files. Use `--sources-only` for input verification or `--write` to refresh the application assets. Set `KAJI_ASSETS` to a local clone containing the pinned commit to avoid downloading the sources.
+Building and running Kaji requires no access to the private `yldm-ai/kaji-assets` repository. To rebuild Studio artwork, contributors with access can run `python3 assets/studio/rebuild.py` with Python 3, Git, Blender, Kiln and a POSIX shell. It fetches the pinned revision into a temporary checkout and compares the results with the shipped files. Use `--sources-only` for input verification or `--write` to refresh the application assets. Set `KAJI_ASSETS` to a local clone containing the pinned commit to avoid downloading the sources.
 
 ## Architecture
 

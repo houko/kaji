@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // startPaletteWaits creates two workspaces that wait on the user, a permission (Deploy) and a question (Storage), and an archived one (Ship spike), and waits until both waits are pending.

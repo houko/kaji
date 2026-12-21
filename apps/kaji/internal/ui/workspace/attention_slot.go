@@ -7,12 +7,12 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm/kaji/apps/kaji/internal/state"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
-	"github.com/yldm/kaji/apps/kaji/locales"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // AttentionSlot is the one place above the composer where the selected workspace waits on the user (state.AttentionSlotState): a card at a time, naming the agent that asks, with a stepper through the others. It takes the keyboard focus when AppState.OpenAttention or attention.focus asks for it, and while it has the focus its keys decide the card (state.ScopeSlot). Once the last card goes it offers the next workspace that needs the user.

@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // demoRestackRe finds the merge base the built-in restack prompt names ("Rewrite the commits on `branch` since `sha`").

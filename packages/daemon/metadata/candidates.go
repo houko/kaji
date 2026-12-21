@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Candidate is one provider/model pair metadata generation may try.

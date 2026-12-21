@@ -2,7 +2,7 @@ package theme
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // PluginThemeChoice is one plugin-contributed color theme the user can pick.

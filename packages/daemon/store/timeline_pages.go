@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // turnExtensionChunk is how many older rows one whole-turn extension query reads at a time.

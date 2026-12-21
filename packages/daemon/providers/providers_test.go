@@ -15,8 +15,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/yldm/kaji/packages/daemon/usage"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/usage"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // rpcEnvelope is any JSON-RPC 2.0 frame, as the fake ACP and Codex servers in these tests read them.

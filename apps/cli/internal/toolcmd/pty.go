@@ -4,7 +4,7 @@ package toolcmd
 
 import (
 	"github.com/spf13/cobra"
-	"github.com/yldm/kaji/packages/daemon/terminal"
+	"github.com/yldm-ai/kaji/packages/daemon/terminal"
 )
 
 func NewPTYWorkerCmd() *cobra.Command {

@@ -12,11 +12,11 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/yldm/kaji/packages/daemon/agent"
-	"github.com/yldm/kaji/packages/daemon/git"
-	"github.com/yldm/kaji/packages/daemon/plugins"
-	"github.com/yldm/kaji/packages/daemon/tunnels"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/plugins"
+	"github.com/yldm-ai/kaji/packages/daemon/tunnels"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // worktreeOwnersKey stores which worktree manager plugin created each worktree path, in the plugin settings table.

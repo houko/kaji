@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/providers"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // patchProviderOptions applies an UpdateAgentRequest.ProviderOptions patch: a nil value removes the key, anything else is deep-merged over the agent's current options.

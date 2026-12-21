@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/devrelease"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 const attemptLimit = 3

@@ -10,8 +10,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/yldm/kaji/packages/daemon/git"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Fallback text used when every candidate fails while committing or opening a PR with blank text, matching Paseo's git-metadata-generator.ts.

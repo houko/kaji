@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // githubForge adapts the gh-based GitHub functions in git.go and forge.go to the Forge interface.

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // MetadataRequestTimeout leaves room for the daemon's five minute generation deadline.

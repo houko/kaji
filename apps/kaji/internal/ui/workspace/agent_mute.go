@@ -4,9 +4,9 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/apps/kaji/internal/state"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // agentMutedGlyph marks a muted agent's tab with a bell-off icon.

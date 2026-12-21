@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm/kaji/packages/daemon/providers"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // DefaultTimeout bounds one whole generation, every retry and fallback candidate included, so a stalled provider turn cannot pin a CLI child forever while large PR diffs still have time to complete.

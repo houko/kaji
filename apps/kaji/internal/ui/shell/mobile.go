@@ -8,12 +8,12 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm/kaji/apps/kaji/internal/state"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/screens"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/sidebar"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/workspace"
-	"github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/sidebar"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
 // The radio channels belong to the paired computer. A terminal never starts a local world, even when the phone rotates or the OS resizes it.

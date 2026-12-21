@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yldm/kaji/packages/daemon/secrets"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/secrets"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestPermissionRequestMasksSecrets(t *testing.T) {

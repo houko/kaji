@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/yldm/kaji/packages/daemon/worktree"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/worktree"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // shareWorktreeDirectories links the main checkout's shared directories into a new worktree: the repository's worktree.sharedDirectories plus the project's SharedPaths. The repository list is read from the main checkout, like .worktreeinclude, never from the new worktree: shared directories need no command approval, so a branch checked out from an untrusted fork must not choose which of the main checkout's directories it gets write access to.

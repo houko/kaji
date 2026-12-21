@@ -14,10 +14,10 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
-	"github.com/yldm/kaji/packages/daemon/config"
-	"github.com/yldm/kaji/packages/daemon/store"
-	"github.com/yldm/kaji/packages/protocol"
-	"github.com/yldm/kaji/packages/relay"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/relay"
 )
 
 // Session admission and access management (principals, device credentials, pairing invitations), following Paseo's docs/permissions.md and session-admission-auth.ts.

@@ -8,9 +8,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/yldm/kaji/packages/daemon/agent"
-	"github.com/yldm/kaji/packages/daemon/store"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // recordingOps is the daemon side of the dispatcher reduced to what these tests watch: the workspaces it starts, the messages it sends and the schedule cap.

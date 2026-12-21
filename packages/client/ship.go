@@ -3,7 +3,7 @@ package client
 import (
 	"context"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ShipWorkspace ships a workspace through its delivery policy's prompt, or with req.DryRun only resolves the target and the agent for a confirmation.

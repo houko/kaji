@@ -14,9 +14,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm/kaji/apps/kaji/locales"
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Composer power tools ported from T3 Code: the prompt stash (promptStashStore.ts, useComposerStash.ts), the alternate sends (composer-logic.ts composer.sendBackground, composer.sendAndNewThread, composer.sendAlternate), large pastes (docs/user/composer.md "Limits and large pastes"), cited response excerpts (AssistantSelectionToolbar.tsx) and agent references (ThreadLinkPicker.tsx).

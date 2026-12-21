@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/apps/cli/internal/cmdutil"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestParseFlags(t *testing.T) {

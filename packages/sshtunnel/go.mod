@@ -1,4 +1,4 @@
-module github.com/yldm/kaji/packages/sshtunnel
+module github.com/yldm-ai/kaji/packages/sshtunnel
 
 go 1.27.4
 

@@ -3,7 +3,7 @@ package client
 import (
 	"context"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // SetWorkspaceStatus patches a workspace's status comment and Kanban board column and returns the saved workspace.

@@ -2,9 +2,9 @@ package workspace
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/apps/kaji/internal/state"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // headerTint is the open workspace's tint, its own or its project's, "" for none (Amp: a thread's colour tints its title bar).

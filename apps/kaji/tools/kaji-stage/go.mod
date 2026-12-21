@@ -1,4 +1,4 @@
-module github.com/yldm/kaji/apps/kaji/tools/kaji-stage
+module github.com/yldm-ai/kaji/apps/kaji/tools/kaji-stage
 
 go 1.27.5
 

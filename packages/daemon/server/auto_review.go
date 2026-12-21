@@ -5,9 +5,9 @@ package server
 import (
 	"context"
 
-	"github.com/yldm/kaji/packages/daemon/agent/autoreview"
-	"github.com/yldm/kaji/packages/daemon/metadata"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/agent/autoreview"
+	"github.com/yldm-ai/kaji/packages/daemon/metadata"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // wireAutoReview gives the auto permission mode its model reviewer: one-shot structured generations through the metadata generation path, on the models config auto_review selects (falling back to metadata_generation's selection, then the small-model defaults and the agent's own model). Config and provider reloads apply to the next review.

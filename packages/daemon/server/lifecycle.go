@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/config"
-	"github.com/yldm/kaji/packages/daemon/resources"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/resources"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // LifecycleAction is what a client asked the daemon process to do.

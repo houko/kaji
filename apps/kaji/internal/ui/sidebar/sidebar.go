@@ -9,14 +9,14 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm/kaji/apps/kaji/internal/state"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/shortcuts"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/usageview"
-	"github.com/yldm/kaji/apps/kaji/locales"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/usageview"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // View renders the left sidebar: a search box and +, Home with what waits on the user, the one workspace list grouped by status (or by project), and the destinations, usage and host switcher at its foot.

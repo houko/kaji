@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // hookPriority is p's priority for hook: its manifest entry, else protocol.DefaultPluginHookPriority.

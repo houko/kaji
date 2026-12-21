@@ -8,9 +8,9 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/yldm/kaji/packages/daemon/providers"
-	"github.com/yldm/kaji/packages/daemon/resources"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/resources"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // startResources creates the resource monitor and starts its pressure sampler when host pressure warnings are enabled.

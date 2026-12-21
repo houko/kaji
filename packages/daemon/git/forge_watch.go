@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ReadChangeRequest reads a watched change request through the adapter of the forge its URL belongs to, as Paseo's forge registry dispatches watch reads per provider. forge overrides the brand parsed from the URL (a Forgejo host is only known after probing).

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func writeFile(t *testing.T, dir, rel, content string) {

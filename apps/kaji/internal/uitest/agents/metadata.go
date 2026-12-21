@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
-	"github.com/yldm/kaji/packages/client"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/client"
 )
 
 // AIMetadataVisual covers the metadata generation surfaces: the generate button of Ship's Commit… dialog, the pull request drafting button, and the Metadata generation settings section.

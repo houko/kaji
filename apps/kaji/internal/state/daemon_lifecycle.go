@@ -11,11 +11,11 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/apps/kaji/internal/cliinstall"
-	"github.com/yldm/kaji/apps/kaji/internal/localdaemon"
-	"github.com/yldm/kaji/apps/kaji/internal/shellenv"
-	"github.com/yldm/kaji/apps/kaji/locales"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/cliinstall"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/shellenv"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // DaemonLifecycle holds the desktop app's control over its local daemon (Paseo desktop daemon-manager and quit-lifecycle), daemon logs, and the command-line tool install.

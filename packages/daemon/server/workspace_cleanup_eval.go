@@ -5,7 +5,7 @@ package server
 import (
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // cleanupGrace keeps a workspace touched this recently, which may still be in use (Orca WORKSPACE_CLEANUP_RULE_GRACE_MS).

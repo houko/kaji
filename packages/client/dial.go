@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"github.com/coder/websocket"
-	"github.com/yldm/kaji/packages/protocol"
-	"github.com/yldm/kaji/packages/relay"
+	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/relay"
 )
 
 // RelayClientURL adds the relay v2 routing query (role=client, serverId, v=2) to a relay URL. URLs that already carry a role are returned unchanged, so a daemon's own /relay/ws ingress and pre-built links keep working.

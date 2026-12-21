@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/yldm/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 )
 
 // openLog points the daemon's structured logger at $KAJI_HOME/daemon.log, which rotates at config.DaemonLogMaxBytes. When the file cannot be opened the daemon logs to stderr instead.

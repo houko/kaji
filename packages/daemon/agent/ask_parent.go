@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm/kaji/packages/daemon/store"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // AskParent records askerID's question for its parent and delivers it to the parent as a marked question. The asker is expected to end its turn; Reply (or the ask timeout) resumes it with a marked reply, so neither side polls.

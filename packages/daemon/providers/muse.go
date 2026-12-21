@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/msp"
-	"github.com/yldm/kaji/packages/daemon/usage"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/msp"
+	"github.com/yldm-ai/kaji/packages/daemon/usage"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // museModes are Muse's approval modes, which Kaji passes through as agent modes. Ported from Paseo plugins/muse-provider/server/catalog.ts.

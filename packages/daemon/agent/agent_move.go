@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Moving an agent to another host (T3 Code ThreadHandoff.ts, Cindy task migration): the source agent must be idle with nothing pending, takes no prompts while the destination imports it, and once moved stays read-only with a link to the agent that continues it. The destination creates that agent with the same provider and model in an approval-asking mode, copies the conversation and seeds its first turn with a context handoff; no turn starts on its own.

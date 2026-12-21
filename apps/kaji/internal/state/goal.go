@@ -5,9 +5,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/apps/kaji/locales"
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // handleGoalCommand runs the /goal composer command on the selected agent: an objective sets the goal, pause and resume control it, and clear (or stop, off, cancel, reset, none) removes it, following Cindy's /goal. A command with attachments is refused and its draft kept.

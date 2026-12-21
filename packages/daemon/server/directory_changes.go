@@ -8,7 +8,7 @@ import (
 	"sync"
 
 	"github.com/google/uuid"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // directoryMaxTombstones bounds remembered removals per collection; a cursor older than the oldest dropped tombstone gets a snapshot.

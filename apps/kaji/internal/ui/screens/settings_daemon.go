@@ -7,11 +7,11 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/updater"
-	"github.com/yldm/kaji/apps/kaji/internal/localdaemon"
-	"github.com/yldm/kaji/apps/kaji/internal/state"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/shellkit"
-	"github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
 // settingsDaemonSection shows the connected daemon and Paseo's desktop daemon controls: status, restart, stop/start, the kaji CLI, keep-running-after-quit, built-in daemon management, the quit guard, keep-awake, the work that holds an update restart and the daily restart cap, logs and diagnostics.

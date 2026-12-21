@@ -10,7 +10,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Inbound webhook persistence: one endpoint per schedule or workflow with its signing secret (kept here, never in the schedule or workflow row), delivery receipts for deduplication, the durable queue of event-started schedule runs, and the last status each schedule PR trigger saw.

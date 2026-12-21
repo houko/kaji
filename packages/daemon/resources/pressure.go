@@ -4,7 +4,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 const gib = 1 << 30

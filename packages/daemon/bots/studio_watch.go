@@ -6,7 +6,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // watching reports whether a settled round keeps watching its project signals: the strategy found nothing to fund yet, and the owner left pre-approved rounds for when the signals move.

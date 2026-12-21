@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yldm/kaji/packages/daemon/providers"
-	"github.com/yldm/kaji/packages/protocol"
-	"github.com/yldm/kaji/packages/protocol/diffrank"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol/diffrank"
 )
 
 func rankFiles() []protocol.CheckoutDiffRankFile {

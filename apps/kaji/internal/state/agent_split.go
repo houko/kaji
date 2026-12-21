@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/apps/kaji/locales"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Agent split (Alma split panes): a second agent's chat beside the selected one, with its own composer draft, attachments, queue and approvals, so an implementer and its reviewer, or two arena lanes, can be watched and steered side by side. A workspace has at most one split, remembered with its layout; compact windows show none.

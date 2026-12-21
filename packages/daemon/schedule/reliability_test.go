@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // fakeClock is the runner's clock in tests that step through deferral backoff.

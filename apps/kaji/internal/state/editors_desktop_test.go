@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/yldm/kaji/packages/sshtunnel"
+	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
 func TestRemoteEditorArgs(t *testing.T) {

@@ -4,7 +4,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // procInfo is one process as the platform lists it.

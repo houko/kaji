@@ -13,8 +13,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/git"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func (s *Service) StudioPackage(ctx context.Context, req protocol.StudioControl) (protocol.StudioPackage, error) {

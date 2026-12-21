@@ -2,7 +2,7 @@
 
 package scripts
 
-import "github.com/yldm/kaji/packages/protocol"
+import "github.com/yldm-ai/kaji/packages/protocol"
 
 // Running lists the scripts whose process is running, for resource sampling; each runs in its own process group led by status.PID.
 func (m *Manager) Running() []protocol.ScriptStatus {

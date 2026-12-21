@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // UpdateHost changes a saved host. Connection changes keep the pinned serverId; ReplaceIdentity clears it so the next link pins whatever the destination reports.

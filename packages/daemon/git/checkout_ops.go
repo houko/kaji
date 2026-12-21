@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // mutationTimeout bounds merges and other history-changing git commands (Paseo uses 120s).

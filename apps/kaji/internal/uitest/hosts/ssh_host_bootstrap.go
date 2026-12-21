@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
-	"github.com/yldm/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
 )
 
 // sshBootstrapFakeSSH stands in for the system ssh client: it runs the remote command locally with sh, as sshd would through the login shell, answers `-W` like a daemon's /health, prints the test config's resolution for `-G` (the real client would read the account's own ~/.ssh/config, not the test HOME), and fails authentication for locked-box.

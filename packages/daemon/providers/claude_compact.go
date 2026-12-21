@@ -7,7 +7,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Compact sends Claude Code's /compact slash command as the user message of a turn on the agent's session. Claude Code answers with a compact_boundary system message, which the session records as the compaction's success; a result without one means the command did not compact.

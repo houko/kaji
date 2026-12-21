@@ -1,4 +1,4 @@
-module github.com/yldm/kaji/packages/protocol
+module github.com/yldm-ai/kaji/packages/protocol
 
 go 1.27.4
 

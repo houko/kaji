@@ -13,11 +13,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/agent"
-	"github.com/yldm/kaji/packages/daemon/agent/prwatch"
-	"github.com/yldm/kaji/packages/daemon/git"
-	"github.com/yldm/kaji/packages/daemon/power"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/agent/prwatch"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/power"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // changeRequestRuntime owns background PR polling for workspaces (PR badges and auto-archive on merge), the agent PR watches, and the change requests linked to agents from their output, all sharing one per-host poller.

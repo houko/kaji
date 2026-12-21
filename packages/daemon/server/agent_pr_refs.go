@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/git"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Agent PR refs link the change requests an agent's output mentions to that agent, as Cindy's session PR refs do. Each turn that finishes is scanned; a change request the agent opened itself is also subscribed so the agent hears about failing checks, reviews and conflicts. Linked change requests that no agent watches are polled through the shared per-host poller so their badge stays current.

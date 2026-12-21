@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // handleReviewNotesRPC serves the diff review notes (Orca's durable diff comments): list with re-anchoring, upsert, delete, resolve and mark sent. Every change pushes the workspace's notes to all clients.

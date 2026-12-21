@@ -16,10 +16,10 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
-	"github.com/yldm/kaji/packages/daemon/hub"
-	"github.com/yldm/kaji/packages/daemon/nettunnel"
-	"github.com/yldm/kaji/packages/protocol"
-	"github.com/yldm/kaji/packages/relay"
+	"github.com/yldm-ai/kaji/packages/daemon/hub"
+	"github.com/yldm-ai/kaji/packages/daemon/nettunnel"
+	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/relay"
 )
 
 // connectedHostsState groups the daemon's connection-level subsystems: the connected-clients notifier, the outbound relay connector, persistent host links with routed sessions, and the TCP network tunnel.

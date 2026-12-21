@@ -3,7 +3,7 @@ package client
 import (
 	"context"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // KeepAwake returns the daemon's keep-awake mode and whether it holds its host's sleep assertion now.

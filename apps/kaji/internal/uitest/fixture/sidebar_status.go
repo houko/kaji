@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 )
 
 // LeaveSettings goes back from Settings, which shows no sidebar, so a step after it can reach the sidebar; anywhere else it does nothing.

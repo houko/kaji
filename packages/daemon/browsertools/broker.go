@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // DefaultTimeout is how long the broker waits for a browser host to answer, as Paseo's DEFAULT_BROWSER_TOOLS_TIMEOUT_MS.

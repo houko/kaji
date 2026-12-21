@@ -3,7 +3,7 @@ package client
 import (
 	"context"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // RefreshProvider re-discovers a provider's models, modes and controls.

@@ -8,7 +8,7 @@ import (
 	"log"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // sideChatSeedPending is the handoffPendingLabel value of a side chat whose seed from its parent is still to be sent, so a restart rebuilds it from the parent; a later handoff of the side chat's own history (a provider switch) replaces it with the usual value.

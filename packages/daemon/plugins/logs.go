@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // maxLogEntries bounds each plugin's in-memory output tail. Daemon restarts do not retain it; removing the plugin clears it.

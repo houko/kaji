@@ -9,8 +9,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 )
 
 // LocalAuthToken returns the explicit --token, or the local credential published by the daemon that owns the target address in this KAJI_HOME.

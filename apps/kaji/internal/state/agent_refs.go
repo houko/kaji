@@ -9,8 +9,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/yldm/kaji/apps/kaji/locales"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Agent references (T3 Code ThreadLinkPicker.tsx, Alma's thread mentions, drag to mention and Copy thread as link): the composer references any agent of this host, archived or not, or of a connected host, by an @agent:<ref> mention that attaches the agent as a chip. The agent that receives the prompt reads it with read_agent or get_agent_activity.

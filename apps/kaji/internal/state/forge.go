@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // forgeAutoAttachDebounce matches Paseo's AUTO_ATTACH_DEBOUNCE_MS (packages/app/src/composer/forge-auto-attach.ts).

@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // AcceptChatComposer walks the agent conversation and its composer end to end against a real daemon and the demo provider: composer completions, the attention cards (permission, question, plan), tool calls, visual replies, the composer tray, the send menu, the stash, the goal chip, compaction, the turn and usage limits, the chat header's ⋯, side chats, chat search, and the agent pill's menu with mute and split.

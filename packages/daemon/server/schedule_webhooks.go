@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/schedule"
-	"github.com/yldm/kaji/packages/daemon/store"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/schedule"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Inbound webhook route for schedule and workflow triggers (Cindy's webhook-server, T3 Code's webhookRoute.ts). The route sits outside authMiddleware and the Host/Origin checks: senders cannot hold a daemon credential, and every delivery must instead carry the endpoint's signature. It is plain HTTP on the daemon's listener, so the relay, which only carries the session protocol, never serves it; it is publicly reachable only while the user keeps a tunnel of the daemon open.

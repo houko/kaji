@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/yldm/kaji/packages/daemon/agent"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Outside MCP clients authenticate as an access principal. Its permissions decide which tools a session lists and may call, and its agent mode ceiling caps the modes of the agents it starts, following T3 Code's outside-agent access levels.

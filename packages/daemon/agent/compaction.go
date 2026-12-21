@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm/kaji/packages/daemon/providers"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Native context compaction, after Alma's and Amp's context compaction: /compact asks the provider to shrink its own session context, and the daemon compacts by itself once a finished turn filled the context window past the auto-compact threshold, or once a turn failed because the window overflowed, in which case the failed prompt is sent again ("compact then continue"). A compaction runs in the agent's turn slot, so prompts sent meanwhile queue behind it, and it is recorded as a TimelineCompaction row.

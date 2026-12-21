@@ -6,7 +6,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestReadClaudeRateLimitUsage(t *testing.T) {

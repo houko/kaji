@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // TurnDiff is one agent turn the diff pane can scope to: the checkpoints taken when it started and ended (t3code's turn diff summaries).

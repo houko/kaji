@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // installFakeGH puts a `gh` script on PATH that answers `repo view` with acme/widgets and the PR checkout-target GraphQL query with target.

@@ -13,9 +13,9 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"github.com/yldm/kaji/packages/daemon/terminal"
-	"github.com/yldm/kaji/packages/daemon/terminal/agenthooks"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/terminal"
+	"github.com/yldm-ai/kaji/packages/daemon/terminal/agenthooks"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // terminalActivityPath is where agent hooks report terminal activity (Paseo's /api/terminal-activity).

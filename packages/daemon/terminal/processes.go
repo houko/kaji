@@ -2,7 +2,7 @@
 
 package terminal
 
-import "github.com/yldm/kaji/packages/protocol"
+import "github.com/yldm-ai/kaji/packages/protocol"
 
 // TerminalProcess is a live terminal and its shell's PID.
 type TerminalProcess struct {

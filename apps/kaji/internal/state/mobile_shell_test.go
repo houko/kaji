@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // newMobileTestState is the state the compact layout's tab bar and back read: the destination, the selected workspace, the sidebar, Home and the shell's mobile signals.

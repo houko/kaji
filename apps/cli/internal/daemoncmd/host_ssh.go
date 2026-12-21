@@ -13,11 +13,11 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"github.com/yldm/kaji/apps/cli/internal/cmdutil"
-	"github.com/yldm/kaji/packages/daemon/config"
-	"github.com/yldm/kaji/packages/daemon/server"
-	"github.com/yldm/kaji/packages/protocol"
-	"github.com/yldm/kaji/packages/sshtunnel"
+	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
 // bootstrapTimeout bounds one SSH host setup, a download on a slow link included.

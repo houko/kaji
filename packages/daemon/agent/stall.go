@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Stall watchdog timing, as Cindy's maker-core session (TURN_STALL_SLICE_MS, TURN_STALL_SUSPEND_GAP_MS, STALL_ABORT_RECOVERY_GRACE_MS, MAX_STALL_DIAGNOSTIC_TOOLS).

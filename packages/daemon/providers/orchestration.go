@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // SteeringProvider is implemented by providers that can take a message into a running turn through TurnRequest.SteerCh.

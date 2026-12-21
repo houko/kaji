@@ -10,17 +10,17 @@ import (
 	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/yldm/kaji/packages/daemon/agent"
-	"github.com/yldm/kaji/packages/daemon/agent/prwatch"
-	"github.com/yldm/kaji/packages/daemon/boards"
-	"github.com/yldm/kaji/packages/daemon/bots"
-	"github.com/yldm/kaji/packages/daemon/git"
-	"github.com/yldm/kaji/packages/daemon/profiles"
-	"github.com/yldm/kaji/packages/daemon/prompts"
-	"github.com/yldm/kaji/packages/daemon/review"
-	"github.com/yldm/kaji/packages/daemon/store"
-	"github.com/yldm/kaji/packages/daemon/workflows"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/agent/prwatch"
+	"github.com/yldm-ai/kaji/packages/daemon/boards"
+	"github.com/yldm-ai/kaji/packages/daemon/bots"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/profiles"
+	"github.com/yldm-ai/kaji/packages/daemon/prompts"
+	"github.com/yldm-ai/kaji/packages/daemon/review"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/daemon/workflows"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ExtendedDeps wires optional daemon subsystems (profiles, workflows, browser automation, workspaces, terminals, scripts, schedules, providers) into MCP tools.

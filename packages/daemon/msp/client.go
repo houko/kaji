@@ -18,7 +18,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/sourcegraph/jsonrpc2"
-	"github.com/yldm/kaji/packages/daemon/stdiorpc"
+	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
 )
 
 // Fingerprint is the MSP schema fingerprint the client was written against; a host reporting another one still works but may differ in shape.

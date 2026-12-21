@@ -28,7 +28,7 @@ export interface PlatformCard {
   installHint: string;
 }
 
-export const GITHUB_REPO = "houko/kaji";
+export const GITHUB_REPO = "yldm-ai/kaji";
 export const RELEASES_URL = `https://github.com/${GITHUB_REPO}/releases`;
 
 export const PLATFORM_CARDS: PlatformCard[] = [

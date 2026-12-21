@@ -32,9 +32,9 @@ url_schemes: [kaji, paseo]
 
 commands:
   - name: kaji-cli
-    package: github.com/yldm/kaji/apps/cli
+    package: github.com/yldm-ai/kaji/apps/cli
   - name: kaji-stage
-    package: github.com/yldm/kaji/apps/kaji/tools/kaji-stage
+    package: github.com/yldm-ai/kaji/apps/kaji/tools/kaji-stage
 
 web:
   storage: indexeddb

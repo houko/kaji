@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
 // fakePRLoopGitHubCLI installs a `gh` stand-in for the PR write-back flow. Reads answer with demo pull request #42; GraphQL mutations piped through `--input -` are appended to stateDir/requests.log and flip markers that later timeline and snapshot reads reflect, as GitHub would.

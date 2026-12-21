@@ -20,7 +20,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 	"golang.org/x/time/rate"
 )
 

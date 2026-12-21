@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // request_agent_move lets an agent ask to continue on another host (T3 Code docs/user/remote-access.md "Continue a thread on another machine"): it only raises a confirmation card in the agent's chat. The user starts the move from the card once the agent is idle, or declines it; sending the agent a message withdraws it.

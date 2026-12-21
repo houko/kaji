@@ -3,10 +3,10 @@ package screens
 import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm/kaji/apps/kaji/internal/chatview"
-	"github.com/yldm/kaji/apps/kaji/internal/state"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
 // settingsChatDisplay is Paseo's chat settings section (screens/settings/chat/chat-section.tsx): how much of an agent's work the chat shows, and the prompt outline rail.

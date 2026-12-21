@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // gitlabForge talks to GitLab (gitlab.com and self-managed) through glab, ported from Paseo's gitlab-service.ts.

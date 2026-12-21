@@ -2,7 +2,7 @@ package main
 
 import (
 	"fmt"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,10 +10,10 @@ import (
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
-	"github.com/yldm/kaji/apps/kaji/internal/localbuild"
-	"github.com/yldm/kaji/apps/kaji/internal/state"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/shell"
-	_ "github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/localbuild"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
+	_ "github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
 func Root(cx *core.Scope) core.Node {

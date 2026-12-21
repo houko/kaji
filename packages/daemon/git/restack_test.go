@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // restackRepo is a repository whose feature branch carries three commits beyond main.

@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // The morning plan identifies the first unfinished handoff per project. Keep a completed project only for the period in which it finished.

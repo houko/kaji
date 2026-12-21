@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/usage"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/usage"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // UsageObserverSink is implemented by sinks that accept account usage a provider observed in its own stream. It is optional so existing sinks keep compiling.

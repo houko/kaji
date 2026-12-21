@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // TitleRequest is what a title generator gets: the agent's first prompt and reply, its directory and the model it runs on.

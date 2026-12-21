@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // crossHostFixture is the active host with a waiting question and a running agent, and two remote hosts: studio, whose permission waits longest, and build, offline, whose workspace shares an ID with one of studio's.

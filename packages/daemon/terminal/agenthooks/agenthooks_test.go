@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func testOptions(t *testing.T) Options {

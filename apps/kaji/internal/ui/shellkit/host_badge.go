@@ -2,7 +2,7 @@ package shellkit
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
 // HostBadge is a small pill with a host's identity color and name, which names it for assistive technology too (Paseo hosts/host-badge.tsx). A host without a color of its own gets one derived from its name.

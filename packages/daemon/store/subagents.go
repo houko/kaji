@@ -8,7 +8,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // migrateProviderSubagents creates the per-subagent timeline table. Subagent descriptors live on the parent's AgentSnapshot; only their transcripts need their own rows.

@@ -13,9 +13,9 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
-	gw "github.com/yldm/kaji/apps/kaji/internal/googlework"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm/kaji/apps/kaji/locales"
+	gw "github.com/yldm-ai/kaji/apps/kaji/internal/googlework"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"google.golang.org/api/googleapi"
 )
 

@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/protocol"
-	"github.com/yldm/kaji/packages/sshtunnel"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
 // deviceName is the name this app reports to daemons in its hello, shown in their connected-devices list; KAJI_DEVICE_NAME overrides the hostname.

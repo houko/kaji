@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ParseDurationFlag accepts durations with day and week units (30s, 5m, 1h, 1d12h; see protocol.ParseDuration) or a bare number of seconds.

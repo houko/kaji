@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/yldm/kaji/packages/protocol"
-	"github.com/yldm/kaji/packages/relay"
+	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/relay"
 )
 
 // NetTunnel is the client side of the daemon's network tunnel: one socket that multiplexes TCP streams to hosts reachable from the daemon (for example a dev server on a remote host's localhost).

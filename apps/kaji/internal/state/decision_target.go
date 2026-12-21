@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // A rendered decision is tied to the originating host and request, even when two daemons list the same agent ID.

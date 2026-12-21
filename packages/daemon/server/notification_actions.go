@@ -8,7 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // notificationOperationLimit is the longest operation a permission notification shows in full; a longer one gets no Allow button, as the user could not read all of what they allow.

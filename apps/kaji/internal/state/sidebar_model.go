@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/apps/kaji/locales"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // SidebarSection is one group of rows of the sidebar or of Home. Kind is "inbox" for a section of the status list, "pinned" or "project" when grouped by project, "home" on Home; Key identifies it for collapsing ("inbox:needs", "project:<id>"); Name is the status list's section or the project's name.

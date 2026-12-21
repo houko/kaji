@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // SetAgentLimits changes an agent's own turn limits, cost cap or budget, or continues it once past the limit it stopped at; the daemon answers with the agent after the change.

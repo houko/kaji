@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func waitUntil(t *testing.T, what string, cond func() bool) {

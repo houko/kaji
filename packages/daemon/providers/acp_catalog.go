@@ -2,7 +2,7 @@
 
 package providers
 
-import "github.com/yldm/kaji/packages/protocol"
+import "github.com/yldm-ai/kaji/packages/protocol"
 
 // acpCatalog mirrors Paseo's in-app ACP provider catalog (packages/app/src/data/acp-provider-catalog.ts) with pinned launch commands. Entries with Plugin enable Kaji's bundled provider plugin instead of adding an `extends: acp` profile.
 var acpCatalog = []protocol.ACPCatalogEntry{

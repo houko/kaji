@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // generatedDiffMaxLines is the largest change, in added plus deleted lines, a generated file's diff loads with: above it the file comes without contents until the reader asks for them (DiffOptions.LoadGenerated).

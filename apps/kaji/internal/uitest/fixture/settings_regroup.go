@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 )
 
 // SelectSettingsSection follows the same disclosure and selection steps on desktop and phone.

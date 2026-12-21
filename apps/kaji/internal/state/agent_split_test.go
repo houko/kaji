@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // newAgentSplitTestState is the composer test state with the split's signals and effects, an implementer and its reviewer in one workspace, and an agent of another workspace.

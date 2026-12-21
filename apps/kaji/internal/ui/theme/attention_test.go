@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 )
 
 // TestAttentionGlyphs gives every attention kind its own shape, and a color apart from the quiet one exactly when it is not snoozed or idle.

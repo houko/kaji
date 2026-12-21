@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // RegenerableDirNames are dependency, build and cache directories a fresh checkout regenerates, so losing them with a worktree loses no work (Orca REGENERABLE_DIRECTORY_NAMES). Workspace cleanup reuses the list.

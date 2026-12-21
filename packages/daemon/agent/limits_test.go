@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/providers"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // turnLimitProvider answers prompts by their words: "cost:a,b" reports those cumulative costs, "tokens" reports usage without cost, "ask" waits for a permission, and "hang" then waits until the turn is stopped. It records every prompt it receives.

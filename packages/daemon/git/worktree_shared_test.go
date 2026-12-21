@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // sharedFixture is a main checkout with ignored node_modules/.venv/.env and a linked worktree on feat/shared.

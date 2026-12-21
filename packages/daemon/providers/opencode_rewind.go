@@ -13,7 +13,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // RewindConversation reverts an OpenCode session at the first removed prompt with POST /session/:id/revert, as Paseo's providers/opencode/rewind.ts does. OpenCode's revert always restores the files that turn changed as well, so it only applies to rewinds of both conversation and files; a conversation-only rewind reports ErrRewindUnsupported. The session keeps its id: OpenCode drops the reverted messages for good at the next prompt.

@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Git failure recovery, ported from Orca's source-control recovery (source-control-commit-failure.ts, source-control-push-failure.ts, source-control-conflict-prompts.ts, source-control-recovery-admission.ts): a failed commit hook, a rejected push or a merge, rebase or cherry-pick stopped on conflicts can be handed to an agent with the failing output, the conflicted files and operation-specific instructions.

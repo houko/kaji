@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // demoMovePrompt matches a prompt that tells the agent to continue on a connected host ("wrap up and continue on Build Server").

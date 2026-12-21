@@ -12,7 +12,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/audio"
 	"github.com/nsgo-dev/nsgo/microphone"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // decodeWAVFloat32 parses a RIFF/WAVE payload (PCM 16-bit or IEEE float 32-bit) into interleaved float32 samples in [-1, 1].

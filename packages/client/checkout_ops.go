@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // checkoutDiffSubscriptions routes pushed diff updates to their subscription's callback. Its zero value is ready to use.

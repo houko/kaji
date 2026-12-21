@@ -2,7 +2,7 @@ package state
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/apps/kaji/internal/design"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/design"
 )
 
 // DesignDraft survives pane changes, but never carries the selected file or brief into a different workspace.

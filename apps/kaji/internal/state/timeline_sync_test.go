@@ -3,7 +3,7 @@ package state
 import (
 	"testing"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func seqRows(seqs ...int64) []protocol.TimelineRow {

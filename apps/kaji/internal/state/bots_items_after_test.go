@@ -3,7 +3,7 @@ package state
 import (
 	"testing"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // A bot load that read its items before an item was created and another deleted lands with both changes applied over it.

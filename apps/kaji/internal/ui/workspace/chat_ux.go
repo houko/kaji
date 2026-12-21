@@ -2,7 +2,7 @@ package workspace
 
 import (
 	"context"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"strings"
 	"time"
 	"unicode"
@@ -13,10 +13,10 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/chat"
-	"github.com/yldm/kaji/apps/kaji/internal/chatview"
-	"github.com/yldm/kaji/apps/kaji/internal/state"
-	"github.com/yldm/kaji/apps/kaji/locales"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // overviewLabel says in one sentence what a stretch of agent work did, such as "Edited 2 files and ran 3 commands" (Paseo tool-calls/detail-level/overview/label.ts). Reasoning stays in the details unless it is all there is.

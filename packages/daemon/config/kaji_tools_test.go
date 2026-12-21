@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // A config written before the workspace and pull_requests groups were split out of orchestration keeps those tools off after upgrade, and the migration runs only once.

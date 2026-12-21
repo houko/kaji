@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/agent"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // setProfile saves an edited copy of the current company profile.

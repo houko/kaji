@@ -7,14 +7,14 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
-	"github.com/yldm/kaji/apps/cli/internal/agentcmd"
-	"github.com/yldm/kaji/apps/cli/internal/automationcmd"
-	"github.com/yldm/kaji/apps/cli/internal/cmdutil"
-	"github.com/yldm/kaji/apps/cli/internal/daemoncmd"
-	"github.com/yldm/kaji/apps/cli/internal/gitcmd"
-	"github.com/yldm/kaji/apps/cli/internal/lab"
-	"github.com/yldm/kaji/apps/cli/internal/projectcmd"
-	"github.com/yldm/kaji/apps/cli/internal/toolcmd"
+	"github.com/yldm-ai/kaji/apps/cli/internal/agentcmd"
+	"github.com/yldm-ai/kaji/apps/cli/internal/automationcmd"
+	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
+	"github.com/yldm-ai/kaji/apps/cli/internal/daemoncmd"
+	"github.com/yldm-ai/kaji/apps/cli/internal/gitcmd"
+	"github.com/yldm-ai/kaji/apps/cli/internal/lab"
+	"github.com/yldm-ai/kaji/apps/cli/internal/projectcmd"
+	"github.com/yldm-ai/kaji/apps/cli/internal/toolcmd"
 )
 
 func main() {

@@ -10,10 +10,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/yldm/kaji/apps/cli/internal/agentcmd"
-	"github.com/yldm/kaji/apps/cli/internal/projectcmd"
-	"github.com/yldm/kaji/packages/daemon/server"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/cli/internal/agentcmd"
+	"github.com/yldm-ai/kaji/apps/cli/internal/projectcmd"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // --- end-to-end against an in-process daemon ---

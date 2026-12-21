@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // AppendRestackTimeline appends the card of a verified restack to its agent's timeline, in the restack turn r.TurnID that already ended, and streams it to clients.

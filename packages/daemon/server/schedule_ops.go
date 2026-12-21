@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // scheduleWorkspaceOps creates and archives the per-run workspaces of isolated schedules (Paseo's schedule run workspaces).

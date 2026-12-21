@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ExternalProvider is a tunnel provider contributed outside this package, such as by a plugin process.

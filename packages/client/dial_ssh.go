@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/coder/websocket"
-	"github.com/yldm/kaji/packages/sshtunnel"
+	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
 // SSHHTTPClient returns an HTTP client whose every connection runs `ssh -W` to the target's daemon port, with the loopback base URL to address it by.

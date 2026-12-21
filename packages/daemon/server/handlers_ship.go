@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm/kaji/packages/daemon/agent"
-	"github.com/yldm/kaji/packages/daemon/prompts"
-	"github.com/yldm/kaji/packages/daemon/worktree"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/prompts"
+	"github.com/yldm-ai/kaji/packages/daemon/worktree"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // shipState serializes the restack bookkeeping: a restack is recorded before its prompt is sent and verified when its turn ends, which can happen on the agent's goroutine before the request handler has finished.

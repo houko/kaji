@@ -5,8 +5,8 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ProjectIcon is a project's own icon, found among its files by its host: an SVG, or the PNG bytes of any other image. Both empty means the project has none, or its host cannot look.

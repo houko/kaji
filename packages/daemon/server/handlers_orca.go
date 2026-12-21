@@ -14,8 +14,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/joho/godotenv"
-	"github.com/yldm/kaji/packages/daemon/ports"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/ports"
+	"github.com/yldm-ai/kaji/packages/protocol"
 	"mvdan.cc/sh/v3/syntax"
 )
 

@@ -18,10 +18,10 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/daemon/git"
-	"github.com/yldm/kaji/packages/daemon/store"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Mirroring a workspace of a connected host into a local checkout, once or live while its agent works (Amp `amp sync`). The source host packs the workspace with the agent-move packer into a staging directory, serves the parts over the host link with the binary file transfer frames, and pushes workspace.mirror.changed to the sessions that subscribed, at most once per protocol.MirrorChangeInterval, from the workspace watcher's debounced touches. The target daemon keeps its mirrors in the store, applies each package on a kaji-mirror/<branch> branch of the local checkout, and pauses instead of overwriting as soon as the checkout differs from what it last applied.

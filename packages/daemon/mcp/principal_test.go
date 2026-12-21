@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func presetPrincipal(t *testing.T, preset protocol.MCPClientPreset) protocol.AccessPrincipal {

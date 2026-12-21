@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // State-machine execution ported from Paseo's workflow engine (packages/workflows/src/internal/engine.ts and machine.ts): one state runs at a time, every attempt is persisted on the run before and after it executes so a restarted daemon resumes where it stopped, and each attempt's outcome is routed through the state's `on` transitions.

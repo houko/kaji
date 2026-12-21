@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Service executes Git, worktree, and forge (gh, glab, tea) operations safely without shell interpolation.

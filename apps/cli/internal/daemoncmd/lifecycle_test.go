@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/yldm/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 )
 
 func TestDiffConfigPaths(t *testing.T) {

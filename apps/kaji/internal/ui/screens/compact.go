@@ -2,7 +2,7 @@ package screens
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
 // compactMemo reports whether the window is a compact, phone-width layout.

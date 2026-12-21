@@ -3,7 +3,7 @@ package client
 import (
 	"context"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // SetWorkspaceMute mutes a workspace's notifications until a time or indefinitely, or unmutes it, and returns the saved workspace.

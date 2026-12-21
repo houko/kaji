@@ -8,7 +8,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/go-vgo/robotgo/darwin"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // NewBackend returns macOS's backend: robotgo's pure-Go CoreGraphics bindings for capture and input, and the two CoreGraphics calls they lack (the Screen Recording grant and drag events) through purego, so the daemon still builds without cgo.

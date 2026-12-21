@@ -3,7 +3,7 @@ package terminal
 import (
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // activityAttention is the input state for an agent waiting on the user (hook state needs-input); it resolves to idle with the needs_input attention reason.

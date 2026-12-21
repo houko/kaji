@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/git"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // TriggerDeps wires schedule PR triggers to the forge, the shared poller, persistence and the schedule runner.

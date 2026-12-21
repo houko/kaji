@@ -3,7 +3,7 @@
 package providers
 
 import (
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // openCodeChildTracker follows child sessions OpenCode's task tool spawns under the turn's session (session.info.parentID) and reports them as provider subagents with their own timelines.

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yldm/kaji/packages/daemon/devrelease"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func newLab(t *testing.T) *Lab {
@@ -27,7 +27,7 @@ func TestPublishDoesNotAdvancePartialRelease(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(l.Root, "versions"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	m := devrelease.Manifest{Channel: "development", Platform: runtime.GOOS + "/" + runtime.GOARCH, Protocol: protocol.ProtocolVersion, Source: "github.com/yldm/kaji", Revision: strings.Repeat("a", 40)}
+	m := devrelease.Manifest{Channel: "development", Platform: runtime.GOOS + "/" + runtime.GOARCH, Protocol: protocol.ProtocolVersion, Source: "github.com/yldm-ai/kaji", Revision: strings.Repeat("a", 40)}
 	stage := func(server string) string {
 		dir, err := os.MkdirTemp(l.Root, "stage-")
 		if err != nil {

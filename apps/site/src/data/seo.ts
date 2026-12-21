@@ -81,7 +81,7 @@ export function buildStructuredData(baseUrl = SITE_URL): string {
           price: "0",
           priceCurrency: "USD",
         },
-        codeRepository: "https://github.com/houko/kaji",
+        codeRepository: "https://github.com/yldm-ai/kaji",
       },
     ],
   });

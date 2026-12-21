@@ -8,9 +8,9 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/yldm/kaji/apps/kaji/internal/changelog"
-	"github.com/yldm/kaji/apps/kaji/internal/state"
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/changelog"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
 // KeymapMigrationWhatsNew: a client that ran a version before the new keys, on a host whose company is set up, opens on What's New with the old keys beside the new ones, even with no newer release notes; its switch puts the panes back on mod+1..7, and the comparison shows only once.

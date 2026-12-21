@@ -1,6 +1,6 @@
 package state
 
-import "github.com/yldm/kaji/packages/protocol"
+import "github.com/yldm-ai/kaji/packages/protocol"
 
 // restoreCanceledPrompt puts a user's message a plugin's agent.turn.before dropped back into that agent's composer, as a failed send would, when its timeline row arrives live.
 func (s *AppState) restoreCanceledPrompt(agentID string, row protocol.TimelineRow) {

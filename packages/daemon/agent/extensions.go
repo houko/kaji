@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ListSubagents returns all non-archived child agents spawned under parentAgentID, leaving out the user's side chats beside it.

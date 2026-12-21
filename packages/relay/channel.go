@@ -8,7 +8,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // SecurityMode identifies whether a secure channel uses Noise NK or legacy NaCl box.

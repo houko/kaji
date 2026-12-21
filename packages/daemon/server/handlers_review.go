@@ -6,8 +6,8 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/yldm/kaji/packages/daemon/review"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/review"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // handleReviewRPC serves the review agent: start or join a review, list a workspace's reviews and checks, send a finished review's findings to the reviewed agent and dismiss its card.

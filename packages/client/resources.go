@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // MachineStatus returns the daemon machine's status, parsed field by field; protocol.IsUnsupportedRPCError(err) means the daemon predates machine.status and needs an update.

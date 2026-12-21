@@ -2,7 +2,7 @@
 
 package screens
 
-import "github.com/yldm/kaji/packages/protocol"
+import "github.com/yldm-ai/kaji/packages/protocol"
 
 // StudioFixture reports whether this build fills the office with the screenshot fixture; release builds never do.
 func StudioFixture() bool { return false }

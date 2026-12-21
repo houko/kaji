@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Service provides Speech-to-Text (OpenAI-compatible transcription API or local whisper-cli with downloadable ggml models), streaming dictation sessions, and Text-to-Speech (OpenAI-compatible speech API or OS-native macOS `say` / Linux `espeak`). Settings resolve per site (dictation / voiceMode).

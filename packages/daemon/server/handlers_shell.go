@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/files"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/files"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 const (

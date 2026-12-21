@@ -6,7 +6,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // handleAgentOpsRPC implements agent lifecycle RPCs used by `kaji agent reload`, `kaji agent resume`, `kaji agent goal`, `kaji agent limits` and `kaji agent compact`, usage-limit continuations, turn limits, compaction settings and side chats; detach is served by the background/subagent handlers.

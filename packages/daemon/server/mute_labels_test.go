@@ -14,9 +14,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/daemon/agent"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // TestMuteSilencesInAppNotifications checks the in-app side of mute: a muted workspace or agent finishes and fails without telling the present client to notify, its prompts still go out marked muted, and a mute whose end passed clears itself on the next check.

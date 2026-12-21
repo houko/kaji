@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/agent"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Idle-gated restarts (Alma's auto-update-idle-restart). The daemon reports the work a restart would cut short (daemon.busy) and, on daemon.prepare_restart, holds new turns, schedule runs and agent moves until the work in flight settles, so the desktop app can replace it with its own version without stopping an agent mid-turn.

@@ -7,9 +7,9 @@ import (
 	"encoding/json"
 	"slices"
 
-	"github.com/yldm/kaji/packages/daemon/agent"
-	"github.com/yldm/kaji/packages/daemon/metadata"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/metadata"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // wireAgentReader gives read_agent its model: one-shot structured generations through the metadata generation path and its configured models, with the asking agent's own model tried first when it is one of the candidates. Config and provider reloads apply to the next read.

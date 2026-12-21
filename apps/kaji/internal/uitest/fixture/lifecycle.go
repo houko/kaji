@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
 )
 
 // DemoWorkspaceCwd returns the directory of the demo workspace created through the welcome screen.

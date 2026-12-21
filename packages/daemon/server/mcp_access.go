@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm/kaji/packages/daemon/agent"
-	"github.com/yldm/kaji/packages/daemon/config"
-	"github.com/yldm/kaji/packages/daemon/mcp"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/mcp"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Outside agent access to /mcp/agents (T3 Code docs/user/outside-agents.md): Claude Code, Codex CLI or any MCP client signs in with a bearer credential bound to an access principal, which scopes its tools and agent modes and can be revoked in Settings.

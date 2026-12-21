@@ -14,7 +14,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Compact summarizes the agent's OpenCode session through the server's POST /session/{id}/summarize with the session's provider and model, which OpenCode answers once the compaction is done. It needs the HTTP server, so a launch forced onto the one-shot CLI cannot compact natively.

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestSideChatSeedsBoundedContextAndSendsPrompt(t *testing.T) {

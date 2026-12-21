@@ -7,8 +7,8 @@ import (
 	"errors"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/yldm/kaji/packages/daemon/agent"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Lead-agent tools (Cindy packages/orca-workflow/src/orca-bridge-mcp.ts, Orca src/cli/orchestration/messages/question-handler.ts): an orchestrating agent fixes what it already queued for a child instead of sending corrections, and a child asks its parent a question and is woken by the reply instead of polling.

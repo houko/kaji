@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // fakeForgeCLI answers forge CLI invocations from a table keyed by "bin arg1 arg2 ..." prefixes and records every call.

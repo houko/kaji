@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/providers"
-	"github.com/yldm/kaji/packages/daemon/store"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // scriptedProvider records every turn request and replies "done: <first line of prompt>". A turn blocks while its agent has a gate, and asks for permission when the prompt starts with "needs-permission".

@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/stdiorpc"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Codex 0.156 removed thread/rollback; from then on a rewind forks the thread before the first removed turn instead.

@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ListProjectSuggestions asks the host for folders the user already ran agents in, grouped by repository root.

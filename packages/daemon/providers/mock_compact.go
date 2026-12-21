@@ -6,7 +6,7 @@ import (
 	"context"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Demo context window figures: a turn asked to "fill context" leaves the window nearly full, so auto-compact can be explored, and a compaction keeps a tenth of what the context held.

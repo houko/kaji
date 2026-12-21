@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // OpenAttention covers the "go handle it" entries: with the user on the Diff pane of one agent while its sibling waits on a permission, the sidebar row, workspace.navigate.next_attention and the Bots Open button each land on the sibling's chat with its permission card; a workspace with nothing pending opens as it was left; Bots' New starts a new-agent draft; and the row's menu and drag still reference the agent and open the split.

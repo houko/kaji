@@ -1,4 +1,4 @@
-module github.com/yldm/kaji/packages/daemon
+module github.com/yldm-ai/kaji/packages/daemon
 
 go 1.27.5
 
@@ -22,10 +22,10 @@ require (
 	github.com/sergeymakinen/go-ico v1.0.0
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/sourcegraph/jsonrpc2 v0.2.5
-	github.com/yldm/kaji/packages/client v0.0.0
-	github.com/yldm/kaji/packages/protocol v0.0.0
-	github.com/yldm/kaji/packages/relay v0.0.0
-	github.com/yldm/kaji/packages/sshtunnel v0.0.0
+	github.com/yldm-ai/kaji/packages/client v0.0.0
+	github.com/yldm-ai/kaji/packages/protocol v0.0.0
+	github.com/yldm-ai/kaji/packages/relay v0.0.0
+	github.com/yldm-ai/kaji/packages/sshtunnel v0.0.0
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/crypto v0.60.0
 	golang.org/x/image v0.48.0
@@ -74,8 +74,8 @@ require (
 )
 
 replace (
-	github.com/yldm/kaji/packages/client => ../client
-	github.com/yldm/kaji/packages/protocol => ../protocol
-	github.com/yldm/kaji/packages/relay => ../relay
-	github.com/yldm/kaji/packages/sshtunnel => ../sshtunnel
+	github.com/yldm-ai/kaji/packages/client => ../client
+	github.com/yldm-ai/kaji/packages/protocol => ../protocol
+	github.com/yldm-ai/kaji/packages/relay => ../relay
+	github.com/yldm-ai/kaji/packages/sshtunnel => ../sshtunnel
 )

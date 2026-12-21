@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm/kaji/packages/daemon/providers"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Turn limits and agent budgets (Alma's run guard rails): every turn runs under a wall-time and a cost ceiling and is warned in the timeline at LimitWarnPercent; an agent whose lifetime cost reached its cap, or that used up its budget, keeps new prompts queued until the limit is raised. The limits come from the daemon's settings, overridden per agent (protocol.AgentLimits).

@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // SelectedWorkspaceSetup returns the selected workspace's latest worktree setup snapshot (tracked), or nil when setup never ran.

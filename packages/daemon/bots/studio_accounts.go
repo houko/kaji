@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func (s *Service) SetStudioLimits(v protocol.StudioLimits) (protocol.StudioLimits, error) {

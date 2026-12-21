@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/apps/kaji/internal/state"
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
 // ProjectContentSearch covers search in files: the dialog opens from its shortcut, lists matching lines grouped by file, narrows with the match-case toggle, reports an invalid regular expression it searched as text, and opens the chosen line in the editor.

@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/apps/kaji/locales"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // timelineErrorText is a timeline error row's message in the app's language: a turn the stall watchdog stopped is described from its details, any other error keeps the daemon's text.

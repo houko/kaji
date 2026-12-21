@@ -6,9 +6,9 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/apps/kaji/locales"
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ReviewsState holds the review agent runs of the workspaces the app opened (Amp's code review): a separate reviewer agent applies the repository's checks to an agent's changes, writes its findings as review notes, and a card on the reviewed agent's chat sends them to it.

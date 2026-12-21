@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/providers"
-	"github.com/yldm/kaji/packages/daemon/store"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // TestTurnCheckpointsPinForkDeleteAndRewind covers the pinned turn checkpoints: a finished turn's row carries both checkpoints and its stat, a fork pins its own copy, deleting an agent drops only its refs, and a rewind restores an untracked file without staging it.

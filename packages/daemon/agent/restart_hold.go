@@ -5,7 +5,7 @@ package agent
 import (
 	"log"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Restart hold: while the daemon settles for an update restart (the server's daemon.prepare_restart), no new turn starts. A prompt that arrives meanwhile waits in its agent's queue, as it does behind a running turn, and a turn that ends leaves the rest of its queue waiting. The agents holding prompts are recorded in the store, so the end of the hold, or the daemon that comes up after the restart, starts them.

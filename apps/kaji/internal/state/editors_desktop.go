@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/yldm/kaji/packages/sshtunnel"
+	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
 // ExternalEditor describes a detected local IDE or file manager that can open a workspace.

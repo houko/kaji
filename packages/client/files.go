@@ -5,7 +5,7 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // FileVersion returns the current on-disk version of cwd/relPath.

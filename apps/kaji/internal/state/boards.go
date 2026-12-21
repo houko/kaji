@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // BoardsState holds the Kanban boards that dispatch work (Alma's boards with agent chats) as the daemon keeps them: each project's boards, each board's cards, and the board the Fleet screen shows.

@@ -7,7 +7,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ErrRewindUnsupported reports that a provider cannot natively rewind its session for the requested mode. Nothing was changed, so the caller can fall back to starting a new provider session seeded with the remaining chat history.

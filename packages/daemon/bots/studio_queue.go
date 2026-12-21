@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 var errQueueBusy = errors.New("studio queue waiting for a resource")

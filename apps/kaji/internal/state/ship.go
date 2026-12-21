@@ -3,8 +3,8 @@ package state
 import (
 	"strconv"
 
-	"github.com/yldm/kaji/apps/kaji/locales"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // The Ship primary action: one button whose text is the next delivery step, derived from the checkout and its change request by ShipAction, with the other steps in its menu.

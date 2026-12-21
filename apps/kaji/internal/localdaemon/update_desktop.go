@@ -8,8 +8,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/config"
-	"github.com/yldm/kaji/packages/daemon/control"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/control"
 )
 
 // PendingUpdate returns the update waiting to replace the adopted daemon, or nil.

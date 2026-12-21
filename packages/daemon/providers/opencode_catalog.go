@@ -11,7 +11,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // opencodeDefaultVariant is the thinking choice that omits `variant` and lets OpenCode resolve it.

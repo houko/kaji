@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yldm/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 )
 
 func TestExternalPluginExecutableHooksAndCommands(t *testing.T) {

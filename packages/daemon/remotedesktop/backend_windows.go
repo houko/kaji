@@ -6,7 +6,7 @@ import (
 	"image"
 
 	"github.com/go-vgo/robotgo/win"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // NewBackend returns Windows's backend, robotgo's pure-Go Win32 bindings. Windows asks for no grant, but captures nothing while the session is locked or on the secure desktop.

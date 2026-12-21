@@ -17,8 +17,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/yldm/kaji/packages/daemon/gitremote"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Agent moves carry a checkout's code to another host as three parts, following T3 Code's HandoffGit.ts: a bundle of the commits origin lacks, a binary diff of the tracked changes against HEAD and a tar of the untracked files that are not ignored. Ignored files such as .env stay behind.

@@ -10,7 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // postQueue runs the work a root posts when the test drains it, as the UI goroutine would, so writes made off it (the viewed-file index) land in storage.

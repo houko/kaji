@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // AttentionSignal announces that an agent finished, failed or started waiting for permission. The daemon turns it into per-client notifications and pushes.

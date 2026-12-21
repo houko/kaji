@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/daemon/control"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/control"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func Connect(ctx context.Context, inst control.Instance) (*client.Client, error) {

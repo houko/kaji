@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/yldm/kaji/apps/kaji/internal/ui/studio"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 type swarmPod struct {

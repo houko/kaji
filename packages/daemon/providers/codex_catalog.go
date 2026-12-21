@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // codexThreadConfig builds the Codex thread `config` overrides: provider option keys other than the Speed and Plan controls (e.g. sandbox_mode, approval_policy), plus a custom model provider when the profile sets OPENAI_BASE_URL (see Paseo docs/custom-providers.md "Codex with a custom OpenAI-compatible endpoint").

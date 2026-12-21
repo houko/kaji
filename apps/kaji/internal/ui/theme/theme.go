@@ -3,7 +3,7 @@ package theme
 import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // IdentityColorNames matches Paseo's fixed 10-color contrast-balanced identity palette; it is the protocol's palette, so workspace tints and label colours the daemon validates map to these shades.

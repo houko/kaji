@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
 // SettingsHidesTheSidebar opens Settings from Fleet: Settings takes the whole window, its own list of sections in the sidebar's place, and its header's back button returns to Fleet with the sidebar.

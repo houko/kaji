@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // A lead agent gives its subagent a budget through create_agent and may change its limits, but a subagent cannot lift its own budget or touch its lead's limits.

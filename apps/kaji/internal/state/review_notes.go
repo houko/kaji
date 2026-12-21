@@ -6,9 +6,9 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/apps/kaji/locales"
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ReviewNotesState holds the Review pane's comments: the diff review notes the daemon keeps per workspace (Orca's durable diff comments), which every client shows, survive restarts and stay pinned after going to an agent until they are resolved, and the review threads of the checkout's pull request (review_comments.go).

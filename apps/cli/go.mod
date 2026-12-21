@@ -1,4 +1,4 @@
-module github.com/yldm/kaji/apps/cli
+module github.com/yldm-ai/kaji/apps/cli
 
 go 1.27.5
 
@@ -6,11 +6,11 @@ require (
 	github.com/google/jsonschema-go v0.4.3
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/spf13/cobra v1.10.2
-	github.com/yldm/kaji/packages/client v0.0.0
-	github.com/yldm/kaji/packages/daemon v0.0.0
-	github.com/yldm/kaji/packages/protocol v0.0.0
-	github.com/yldm/kaji/packages/relay v0.0.0
-	github.com/yldm/kaji/packages/sshtunnel v0.0.0
+	github.com/yldm-ai/kaji/packages/client v0.0.0
+	github.com/yldm-ai/kaji/packages/daemon v0.0.0
+	github.com/yldm-ai/kaji/packages/protocol v0.0.0
+	github.com/yldm-ai/kaji/packages/relay v0.0.0
+	github.com/yldm-ai/kaji/packages/sshtunnel v0.0.0
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/term v0.48.0
 	mvdan.cc/sh/v3 v3.15.0
@@ -79,9 +79,9 @@ require (
 )
 
 replace (
-	github.com/yldm/kaji/packages/client => ../../packages/client
-	github.com/yldm/kaji/packages/daemon => ../../packages/daemon
-	github.com/yldm/kaji/packages/protocol => ../../packages/protocol
-	github.com/yldm/kaji/packages/relay => ../../packages/relay
-	github.com/yldm/kaji/packages/sshtunnel => ../../packages/sshtunnel
+	github.com/yldm-ai/kaji/packages/client => ../../packages/client
+	github.com/yldm-ai/kaji/packages/daemon => ../../packages/daemon
+	github.com/yldm-ai/kaji/packages/protocol => ../../packages/protocol
+	github.com/yldm-ai/kaji/packages/relay => ../../packages/relay
+	github.com/yldm-ai/kaji/packages/sshtunnel => ../../packages/sshtunnel
 )

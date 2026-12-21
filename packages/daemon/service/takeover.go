@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/config"
-	"github.com/yldm/kaji/packages/daemon/control"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/control"
 )
 
 // Takeover hands the daemon for home over to the user service: a running standalone or app-managed daemon is stopped first through requestShutdown (callers keep its terminals, which the service's daemon then adopts), the service is installed, and Takeover waits until its daemon answers /health. spec.Home and spec.LogPath are filled from home.

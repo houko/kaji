@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yldm/kaji/packages/daemon/msp"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/msp"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // runFakeMuseServe emulates `muse serve`: one session, one turn that streams text, asks for a shell approval and a question, then completes.

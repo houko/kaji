@@ -6,7 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/base/editor"
 	"github.com/nsgo-dev/nsgo/core"
 	uieditor "github.com/nsgo-dev/nsgo/ui/editor"
-	"github.com/yldm/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 )
 
 // sourceEditor is the code editor of the active tab. When a content search match opened the file (state.EditorReveal), it selects the match and scrolls it to the middle once the editor holds the file's text and has been laid out.

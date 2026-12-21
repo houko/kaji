@@ -5,8 +5,8 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm/kaji/apps/kaji/locales"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // CanManageSecrets reports whether this session may add, replace and delete secrets of the scope: daemon secrets need daemon.manage, project and workspace secrets workspace.manage.

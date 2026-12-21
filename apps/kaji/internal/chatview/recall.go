@@ -3,7 +3,7 @@ package chatview
 import (
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Recall walks the messages already sent to an agent from an empty composer, like a shell's Up/Down history (Paseo composer/recall.ts). A message stays recalled only while the composer still holds its exact text; the first edit hands the arrows back to the caret.

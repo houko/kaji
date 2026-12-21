@@ -5,7 +5,7 @@ package store
 import (
 	"encoding/json"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // WorkspaceCleanupRunLimit is how many cleanup run receipts the store keeps (Orca WORKSPACE_CLEANUP_REPORT_RUN_LIMIT).

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // SlotCardKind is what an attention slot card waits on. Kinds order by urgency, as AttentionKind does: permissions, then questions and plans, then the stops that need the user to continue, then the offers.

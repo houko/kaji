@@ -1,11 +1,11 @@
-module github.com/yldm/kaji/packages/relay
+module github.com/yldm-ai/kaji/packages/relay
 
 go 1.27.4
 
 require (
 	github.com/coder/websocket v1.8.15
 	github.com/flynn/noise v1.1.0
-	github.com/yldm/kaji/packages/protocol v0.0.0
+	github.com/yldm-ai/kaji/packages/protocol v0.0.0
 	golang.org/x/crypto v0.59.0
 )
 
@@ -19,4 +19,4 @@ require (
 	mvdan.cc/sh/v3 v3.15.0 // indirect
 )
 
-replace github.com/yldm/kaji/packages/protocol => ../protocol
+replace github.com/yldm-ai/kaji/packages/protocol => ../protocol

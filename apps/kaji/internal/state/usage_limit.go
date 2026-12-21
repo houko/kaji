@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // SetAgentUsageLimit arms (autoResume true) or cancels (false) the continuation of an agent stopped by its account usage limit, or continues it now. runID names the limited turn the banner showed, so a banner left over from an earlier limit does not act.

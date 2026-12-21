@@ -8,7 +8,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // AgentLaunchConfig is the daemon-private part of an agent's creation config. It never travels to clients because MCP server entries can carry credentials in env or headers.

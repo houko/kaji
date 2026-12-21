@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/yldm/kaji/packages/daemon/agent/autoreview"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/agent/autoreview"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Mutable plugin hooks on the agent's path: agent.turn.before rewrites or drops a turn's prompt, tool.permission.before decides a tool request before auto mode or the user sees it, and agent.turn.after may ask an idle agent to continue (see the hook constants in pkg/daemon/plugins/hooks.go for the plugin-facing contract).

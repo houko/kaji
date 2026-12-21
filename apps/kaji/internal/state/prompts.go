@@ -9,9 +9,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/apps/kaji/locales"
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Saved prompts (Alma prompt apps, Amp's editable built-in prompts): the composer lists them among its suggestions, the send menu and the command center run them, Settings edits the daemon's library, and a stashed prompt can become one. The daemon resolves and renders every prompt.

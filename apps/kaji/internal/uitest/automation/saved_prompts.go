@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // SavedPromptsVisualAcceptance covers saved prompts: the composer suggests them, one with fields opens the form sheet and inserts the rendered text, which sends; one without fields renders straight into the draft; /review starts a review agent from the built-in review prompt; the send menu lists them; a stashed prompt can be saved as one; and Settings > Prompts edits a built-in prompt into this host's copy and resets it.

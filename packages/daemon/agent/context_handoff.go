@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ContextHandoffMode selects how much of a conversation a context handoff covers.

@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/agent"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // presenceThreshold is how long after its last reported activity a client still counts as present (Paseo's PRESENCE_THRESHOLD_MS).

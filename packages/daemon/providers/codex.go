@@ -18,8 +18,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/stdiorpc"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // CodexProvider wraps OpenAI's Codex CLI using the bidirectional `codex app-server`

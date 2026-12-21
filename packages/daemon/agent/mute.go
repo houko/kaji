@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // SetMute mutes the agent's notifications until the request's end (indefinitely without one), or unmutes it. Muting keeps the agent's unread state and badges; only the notifications about it stop.

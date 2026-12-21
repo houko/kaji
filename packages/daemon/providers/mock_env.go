@@ -7,7 +7,7 @@ import (
 	"regexp"
 
 	"github.com/google/uuid"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // demoEchoPrompt is "echo $NAME" anywhere in a demo prompt.

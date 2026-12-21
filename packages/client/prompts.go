@@ -3,7 +3,7 @@ package client
 import (
 	"context"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ListPrompts lists the saved prompts a workspace can use (its repository's, the daemon's and the built-in ones), or without a workspace the daemon's and built-in ones.

@@ -1,7 +1,7 @@
 package state
 
 import (
-	"github.com/yldm/kaji/apps/kaji/internal/localdaemon"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
 )
 
 // authTokenFor picks the hello token for a host: a device credential issued during this run, the stored token, or (for the local daemon) the 0600 local credential that daemon published in its home directory.

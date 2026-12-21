@@ -12,8 +12,8 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ReviewCommentColumn covers the Review pane's comment column and keys: the pane opens on the branch against its base, j and k step through the files, c and mod+enter write a note there, mod+enter sends the comments to the agent on screen, the pull request's threads show beside the notes with their own mark and leave under the Local filter, and → composer quotes a comment into the agent's draft.

@@ -10,8 +10,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/yldm/kaji/packages/daemon/metadata"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/metadata"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ReviewTimeout bounds one model review; a slower reviewer counts as unavailable and the request goes to the user.

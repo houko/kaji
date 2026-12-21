@@ -11,8 +11,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/yldm/kaji/packages/daemon/git"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Decode only instructions and edges. A model cannot assign checkout paths, execution state or agent identities.

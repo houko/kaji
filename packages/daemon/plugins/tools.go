@@ -13,7 +13,7 @@ import (
 	"sync"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ToolsPathPrefix is where the daemon serves plugin agent tools over MCP Streamable HTTP. Each attachment gets an unguessable token path, so agents reach only the tools a hook attached to them.

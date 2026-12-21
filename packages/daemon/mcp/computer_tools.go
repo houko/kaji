@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/yldm/kaji/packages/daemon/remotedesktop"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/remotedesktop"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ComputerTools is the daemon's remote desktop service as the computer_* tools use it: an agent looks at this computer's screen and drives its pointer and keyboard.

@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // TestStudioCompanyReadIsAuthoritative: a host whose data was reset reads back at a lower revision than the client holds. The read replaces the cached company so the next save carries the host's revision and setup is due again, while a stale push still loses to a newer profile.

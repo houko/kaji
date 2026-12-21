@@ -3,7 +3,7 @@ package client
 import (
 	"context"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // CreateWorktreeWithOptions creates a worktree in one of the Paseo modes: branch off a ref or a PR head, check out a branch, or check out a PR.

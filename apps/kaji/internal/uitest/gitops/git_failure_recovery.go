@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
-	"github.com/yldm/kaji/apps/kaji/locales"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // GitFailureRecovery covers Orca's "Fix with agent": a failing pre-commit hook shows the recovery card with the hook output in the chat's attention slot, and the prompt goes to the agent picked in the card; a rebase stopped on conflicts shows the card in the chat's attention slot too.

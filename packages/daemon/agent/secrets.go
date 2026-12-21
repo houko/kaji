@@ -3,8 +3,8 @@
 package agent
 
 import (
-	"github.com/yldm/kaji/packages/daemon/secrets"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/secrets"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // SecretSource supplies a workspace's secrets: the values a provider process gets in its environment and the redactor that masks them in everything the agent's turn records (Amp's secret redaction).

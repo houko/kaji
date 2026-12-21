@@ -5,16 +5,16 @@ package main
 import (
 	"testing"
 
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/acceptance"
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/agents"
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/automation"
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/chat"
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/gitops"
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/hosts"
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/mobile"
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/navigation"
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/settings"
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/workspaces"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/acceptance"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/agents"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/automation"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/chat"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/gitops"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/hosts"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/mobile"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/navigation"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/settings"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/workspaces"
 )
 
 // NSGo discovers native tests in the app package. Each entry runs the same scenario on the native and headless hosts.

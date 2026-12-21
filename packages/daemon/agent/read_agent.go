@@ -17,8 +17,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/yldm/kaji/packages/daemon/metadata"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/metadata"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // read_agent, ported from Amp's read_thread subagent (https://ampcode.com/news/read-threads, https://ampcode.com/news/read-bigger-threads): instead of paging an agent's whole history into the caller's context, a one-shot model run reads the windows of the referenced agent's timeline that matter for a question, answers with cited sequences, and checks whether a later message revised, reverted or contradicted each finding. Correctness wins over speed: the model may ask for more ranges, and an answer never carries a citation of an entry it was not shown.

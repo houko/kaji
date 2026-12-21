@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/apps/cli/internal/cmdutil"
+	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 )
 
 func TestParseDurationFlagDayUnits(t *testing.T) {

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 )
 
 // DefaultStartTimeout bounds how long Start waits for a spawned daemon to answer /health.

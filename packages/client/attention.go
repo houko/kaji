@@ -6,7 +6,7 @@ import (
 	"errors"
 
 	"github.com/coder/websocket"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // SendClientHeartbeat reports this client's presence (visibility, focused agent/terminal, last user activity). The daemon does not answer it.

@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Group addresses an orchestrating agent can send to; each resolves among the caller's own non-archived children.

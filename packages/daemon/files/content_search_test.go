@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func contentSearch(t *testing.T, root string, req protocol.FileContentSearchRequest) protocol.FileContentSearchResponse {

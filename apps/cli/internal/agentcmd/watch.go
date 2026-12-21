@@ -15,8 +15,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // agentWatch collects pushed agent updates and stream events without ever blocking the client's read loop, so RPC replies keep flowing while a command is busy printing.

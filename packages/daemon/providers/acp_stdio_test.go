@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yldm/kaji/packages/daemon/stdiorpc"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // acpLargeChunk is bigger than the 4 MB line cap the ACP client's scanner had, which ended such a turn as a silent EOF.

@@ -17,7 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // MaxEditableFileBytes caps versioned text writes, matching the largest file Read returns as text.

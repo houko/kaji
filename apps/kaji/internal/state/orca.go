@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/apps/kaji/locales"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // BrowserElementPick captures visual + structural context of a clicked DOM element

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // AttentionInboxSnooze drives the sidebar grouped by status: unread finishes under Ready, snoozing from the row menu and the custom dialog into the collapsed Snoozed group, Done opening the next row that waits on the user, and the quiet all-clear state of Needs you.

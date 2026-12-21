@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/yldm/kaji/packages/daemon/msp"
+	"github.com/yldm-ai/kaji/packages/daemon/msp"
 )
 
 func TestMuseObservation(t *testing.T) {

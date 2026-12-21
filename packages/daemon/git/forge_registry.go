@@ -18,8 +18,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/gitremote"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Forge is a per-forge adapter for change requests (pull/merge requests), CI checks, and issues. It mirrors Paseo's ForgeService (packages/server/src/services/forge-service.ts); GitHub goes through gh, GitLab through glab, and the Gitea family (Gitea, Forgejo, Codeberg) through tea.

@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func machineWith(availFrac float64, diskFree uint64, load float64) protocol.MachineStatus {

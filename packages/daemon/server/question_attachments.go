@@ -8,7 +8,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // maxQuestionAttachmentBytes matches the binary upload limit, as an inline attachment takes the same path into the agent's directory.

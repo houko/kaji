@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm/kaji/packages/daemon/git"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // diffFallbackInterval recomputes subscribed diffs even without a file event, because fsnotify watches only workspace roots and .git, not nested directories (Paseo's checkout-diff-manager keeps a fallback refresh for the same reason).

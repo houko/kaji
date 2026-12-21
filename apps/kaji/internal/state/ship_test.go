@@ -3,8 +3,8 @@ package state
 import (
 	"testing"
 
-	"github.com/yldm/kaji/apps/kaji/locales"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // feature is a pushed, clean feature branch with a remote, the base every case changes.

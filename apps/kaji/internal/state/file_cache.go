@@ -11,7 +11,7 @@ import (
 
 	"github.com/elastic/go-freelru"
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Limits of the viewed-file cache (Alma caches viewed files for offline reading): at most viewedFilesMaxCount copies taking viewedFilesMaxBytes, the least recently opened going first; a file over viewedFileMaxBytes is never cached.

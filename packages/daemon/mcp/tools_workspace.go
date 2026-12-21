@@ -12,7 +12,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 var errOpsUnavailable = errors.New("daemon operations unavailable")

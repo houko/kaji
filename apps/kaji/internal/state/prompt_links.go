@@ -11,8 +11,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/apps/kaji/locales"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // --- Prompt links (kaji://new?prompt=…, kaji://h/<serverId>/agent/<agentId>?prompt=…), ported from T3 Code docs/user/prompt-links.md and packages/shared/src/promptLinks.ts ---

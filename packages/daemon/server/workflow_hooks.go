@@ -6,9 +6,9 @@ import (
 	"context"
 	"sync"
 
-	"github.com/yldm/kaji/packages/daemon/agent"
-	"github.com/yldm/kaji/packages/daemon/workflows"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/workflows"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Workflow hook events Kaji dispatches to workflows declaring `trigger: hook:<event>`. Provider hook events forwarded by `kaji hooks <provider> <event>` are dispatched under their own names.

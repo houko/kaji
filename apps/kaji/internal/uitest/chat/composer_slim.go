@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ComposerSlim covers the slim chat header and composer: the header keeps find, the context ring and ⋯, whose menu holds the chat's other actions; the composer keeps attach, the agent configuration chip, the microphone and Send, whose ▾ stashes the draft; mod+shift+m opens the configuration, whose model choice the chip follows; and a long press on the microphone opens the voice conversation.

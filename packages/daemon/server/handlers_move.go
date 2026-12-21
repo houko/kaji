@@ -22,11 +22,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yldm/kaji/packages/daemon/agent"
-	"github.com/yldm/kaji/packages/daemon/git"
-	"github.com/yldm/kaji/packages/daemon/gitremote"
-	"github.com/yldm/kaji/packages/daemon/store"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Continuing an idle agent on another connected host (T3 Code apps/server/src/peer/handoff/ThreadHandoff.ts and HandoffImport.ts, Cindy apps/desktop/src/main/task-migration/service.ts). The source daemon runs preflight, estimate and transfer: it packs the agent's code and conversation into a staging directory, streams the parts to the destination over the host link with the binary file transfer frames (SHA-256 checked on arrival), then asks the destination to import them. The destination imports idempotently by copy id into a new worktree of the project with the same remote, cloning it when asked, and creates the agent there without starting a turn.

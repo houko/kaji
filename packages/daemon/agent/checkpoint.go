@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/git"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // checkpointRefPrefix namespaces the refs that pin turn checkpoints, so git gc keeps them for as long as the agent exists.

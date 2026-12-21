@@ -17,8 +17,8 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/yldm/kaji/packages/daemon/config"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 type Store struct {
@@ -93,7 +93,7 @@ func verifyDirectory(dir, id string) (Manifest, error) {
 	if err = json.Unmarshal(raw, &m); err != nil {
 		return m, err
 	}
-	if m.Source != "github.com/yldm/kaji" || m.Platform != runtime.GOOS+"/"+runtime.GOARCH || m.Channel != "development" || m.Protocol != protocol.ProtocolVersion || len(m.Revision) != 40 {
+	if m.Source != "github.com/yldm-ai/kaji" || m.Platform != runtime.GOOS+"/"+runtime.GOARCH || m.Channel != "development" || m.Protocol != protocol.ProtocolVersion || len(m.Revision) != 40 {
 		return m, errors.New("incompatible development release")
 	}
 	for name, want := range map[string]string{"kaji": m.App, "kaji-cli": m.Server} {
@@ -166,11 +166,11 @@ func (l Store) Pack(ctx context.Context, directory, ref string) (string, error) 
 	}
 	for _, module := range []string{"kaji", "cli"} {
 		data, err := os.ReadFile(filepath.Join(src, "apps", module, "go.mod"))
-		if err != nil || !strings.HasPrefix(string(data), "module github.com/yldm/kaji/apps/"+module+"\n") {
+		if err != nil || !strings.HasPrefix(string(data), "module github.com/yldm-ai/kaji/apps/"+module+"\n") {
 			return "", errors.New("expected a Kaji repository")
 		}
 	}
-	m := Manifest{Revision: rev, Source: "github.com/yldm/kaji", Platform: runtime.GOOS + "/" + runtime.GOARCH, Protocol: protocol.ProtocolVersion, Channel: "development"}
+	m := Manifest{Revision: rev, Source: "github.com/yldm-ai/kaji", Platform: runtime.GOOS + "/" + runtime.GOARCH, Protocol: protocol.ProtocolVersion, Channel: "development"}
 	// Match the physical working directory seen by Go even when the Kaji home is behind a symlink (including /var on macOS).
 	src, err = filepath.EvalSymlinks(src)
 	if err != nil {
@@ -182,7 +182,7 @@ func (l Store) Pack(ctx context.Context, directory, ref string) (string, error) 
 		sum       *string
 	}{{"kaji", "kaji", &m.App}, {"cli", "kaji-cli", &m.Server}} {
 		path := Binary(out, target.name)
-		ld := "-X github.com/yldm/kaji/packages/daemon/server.Version=" + Version(m) + " -X main.developmentRevision=" + rev
+		ld := "-X github.com/yldm-ai/kaji/packages/daemon/server.Version=" + Version(m) + " -X main.developmentRevision=" + rev
 		// Keep the desktop launcher identity from apps/kaji/nsgo.yaml. CLI trial builds remain isolated from the installed app.
 		if l.Desktop && target.pkg == "kaji" {
 			const nsgo = " -X github.com/nsgo-dev/nsgo/core."

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/git"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // handoffStudio carries a signed-off project result into the project as a named branch with a descriptive commit and opens it in an isolated checkout, where the owner pushes, opens a change request or merges with the usual workspace tools. Nothing leaves this machine. The caller holds studioMu.

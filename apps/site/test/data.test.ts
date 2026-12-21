@@ -41,11 +41,11 @@ describe("Kaji site data contracts", () => {
 
     const parsed = GitHubReleaseSchema.parse({
       tag_name: "v0.2.0",
-      html_url: "https://github.com/houko/kaji/releases/tag/v0.2.0",
+      html_url: "https://github.com/yldm-ai/kaji/releases/tag/v0.2.0",
       assets: [
         {
           name: "kaji-0.2.0-macos-arm64.dmg",
-          browser_download_url: "https://github.com/houko/kaji/releases/download/v0.2.0/kaji-0.2.0-macos-arm64.dmg",
+          browser_download_url: "https://github.com/yldm-ai/kaji/releases/download/v0.2.0/kaji-0.2.0-macos-arm64.dmg",
           size: 1024,
         },
       ],

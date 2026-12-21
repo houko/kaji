@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/apps/kaji/internal/state"
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
 // BrandMark checks Kaji's helm mark replaces the old K tile in the sidebar header, on Home's empty state and as the demo agent's provider mark, in both appearances.

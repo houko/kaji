@@ -19,8 +19,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/stdiorpc"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // PiRPCProviderSpec configures a Pi or OMP JSONL-RPC (`--mode rpc`) coding agent.

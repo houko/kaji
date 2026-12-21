@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // AcceptPanes walks the workspace's non-chat surfaces end to end against a real daemon: the header and its menus, the Explorer, the editor with its viewers, the terminal, the browser, the scripts pane, the split layout and the status bar.

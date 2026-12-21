@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // daemonConfigSave serializes the saves of the active daemon's config. It is touched only on the UI thread.

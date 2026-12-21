@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // AttentionSlot covers the one attention slot above the composer: a parent's permission and its child's question show as one card at a time with a 1/N stepper naming the agent that asks; the tray counts the parent's queue and opens its drawer; with the composer focused a letter is text and mod+shift+a focuses the slot; the sidebar row focuses the slot so a, digits and Enter decide the cards and then open the next workspace that needs the user; and there Tab hands the keyboard to the composer, where text sent while a permission waits denies it with that reason.

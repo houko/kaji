@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yldm/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
 )
 
 func MoveGit(t *testing.T, dir string, args ...string) {

@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // CompactionState is the client side of native context compaction: the agent whose provider could not compact, for which the chat offers a fresh start with a chat-history handoff instead.

@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Build with -tags kajistudiofixture to fill every office room for screenshots: each department gets a fake assignment in a different phase and four fake bots rest in the lounge. Release builds never compile this file; studio_nofixture.go passes the real data through instead.

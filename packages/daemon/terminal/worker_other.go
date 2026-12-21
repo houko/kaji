@@ -5,7 +5,7 @@ package terminal
 import (
 	"errors"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // WorkerOptions configures a detached PTY worker process (Unix only).

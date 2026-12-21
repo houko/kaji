@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/apps/kaji/internal/localdaemon"
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Idle-gated daemon updates (Alma's auto-update-idle-restart): when the app finds its managed daemon at another version, it keeps using it and replaces it only once no agent works, at most update_restart_window.max_per_day times a day, rolling back when the new version does not come up.

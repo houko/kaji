@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/cronwake"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/cronwake"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Run slots, busy deferral and wake-up reconciliation, as Cindy's maker-scheduler (maxConcurrentRuns, consecutiveDeferrals, SUSPEND_GAP_MS). Every in-flight run holds a slot: a heartbeat never waits in its agent's prompt queue (it is deferred instead), so no run sits on a slot without working, and a run the stall watchdog stops gives its slot back when its turn settles.

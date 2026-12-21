@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"github.com/coder/websocket"
-	"github.com/yldm/kaji/packages/daemon/browsertools"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/browsertools"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // daemonBrowserTools adapts the broker and the daemon's browser tools setting to the MCP tools.

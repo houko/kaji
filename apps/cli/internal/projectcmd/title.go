@@ -6,8 +6,8 @@ import (
 	"context"
 
 	"github.com/spf13/cobra"
-	"github.com/yldm/kaji/apps/cli/internal/cmdutil"
-	"github.com/yldm/kaji/packages/client"
+	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
+	"github.com/yldm-ai/kaji/packages/client"
 )
 
 // newWorkspaceTitleCmd groups the workspace title commands: regenerate the title with the metadata model.

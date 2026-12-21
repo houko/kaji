@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/providers"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Goal mode, ported from Cindy's goal host (apps/desktop/src/main/goal-host/controller.ts, directive.ts, verdict.ts): each goal turn appends a directive to the prompt asking the agent to end with a fenced JSON verdict, and the daemon, not the model, decides from it and the guard rails whether to send the next goal turn.

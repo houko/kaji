@@ -15,7 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/yldm/kaji/packages/daemon/files"
+	"github.com/yldm-ai/kaji/packages/daemon/files"
 	xhtml "golang.org/x/net/html"
 )
 

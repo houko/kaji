@@ -8,7 +8,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // receiptRetention bounds how long creation and message receipts stay replayable; a client retry arrives within seconds, so a month is generous.

@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/apps/kaji/internal/localbuild"
-	"github.com/yldm/kaji/apps/kaji/internal/localdaemon"
-	"github.com/yldm/kaji/packages/daemon/devrelease"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/localbuild"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
+	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 )
 
 const (

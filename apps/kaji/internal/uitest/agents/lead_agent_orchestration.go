@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // LeadAgentToolGroupsVisual covers the workspace and pull request tool groups in the agent tools settings: both are listed between the existing groups and switch off in the daemon config.

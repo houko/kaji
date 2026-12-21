@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // TaskEntry points either to a chat or to a provider transcript owned by that chat.

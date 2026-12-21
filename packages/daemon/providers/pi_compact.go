@@ -8,7 +8,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Compact compacts the agent's Pi or OMP session with the RPC compact command ({"type":"compact","customInstructions":...}), which Pi answers once the compaction is saved, with the tokens the context held before. The context window usage afterwards comes from get_session_stats.

@@ -10,8 +10,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ResolveAgent accepts a full ID, an ID prefix (with or without the "ag-" prefix) or an exact title, like Paseo's agent lookup.

@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // giteaForge serves the Gitea family (Gitea, Forgejo, Codeberg) through tea, ported from Paseo's gitea-service.ts and gitea-checks.ts. id is the brand id; the CLI and API are shared.

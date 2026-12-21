@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // NavConsolidation covers the merged destinations: a saved Schedules destination lands on Automations' Schedules tab and Workflows is its other tab; Projects' Cleanup tab, which Fleet links to, lists worktrees to clean up and its Archived tab restores an archived workspace; Fleet's counters open Home on one section; Usage is a dialog that Escape closes back onto the workspace; the command center's Resume session opens the Import Session dialog; and a schedule bound to a workspace shows as ⏱1 in its header, which pauses it and opens Automations.

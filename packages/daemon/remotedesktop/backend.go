@@ -4,7 +4,7 @@ package remotedesktop
 import (
 	"image"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Backend is the OS side: displays, capture, permissions and input. Pointer positions are in the OS's global input coordinates (points on macOS), as RemoteDisplay bounds are.

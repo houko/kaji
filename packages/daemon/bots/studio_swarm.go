@@ -9,8 +9,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/yldm/kaji/packages/daemon/git"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 var errBudget = errors.New("reported spending reached the assignment budget")

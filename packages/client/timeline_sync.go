@@ -6,7 +6,7 @@ import (
 	"slices"
 	"sync/atomic"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Subscription is a client-owned delivery subscription: agent timelines or opt-in session events. The client restores it with the same membership when Connect runs again after a disconnect, so callers keep one handle across reconnects.

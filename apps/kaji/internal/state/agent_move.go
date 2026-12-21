@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // AgentMoveState drives the Continue on host sheet (T3 Code's "Continue on another machine", Cindy's task migration dialog): the agent and destination picked, the daemon's estimate of what moves, and the move started from it with its progress.

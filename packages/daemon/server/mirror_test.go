@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // mirrorFixture is a laptop daemon linked to a build server daemon whose workspace has an unpushed commit, a tracked edit, a new file and an ignored secret, and a clean laptop checkout of the same origin.

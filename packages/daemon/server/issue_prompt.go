@@ -7,8 +7,8 @@ import (
 	"log"
 	"strings"
 
-	"github.com/yldm/kaji/packages/daemon/worktree"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/worktree"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // applyIssuePrompt fills a workspace request that starts from an issue, so every client (desktop, CLI, mobile) gets the same briefing: an empty InitialPrompt is rendered from the repository's issue prompt template, and an empty BranchName (for a new worktree) and Title are derived from the issue.

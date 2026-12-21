@@ -3,7 +3,7 @@ package client
 import (
 	"context"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ScheduleRuntime returns the daemon's live schedule run state: runs holding slots, runs waiting for one and deferred schedules.

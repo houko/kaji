@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/client"
-	"github.com/yldm/kaji/packages/daemon/config"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // TestEveryRequestIsClassified keeps the permission table in step with the protocol: every request message constant must have an explicit requirement, as Paseo enforces with `satisfies Record<InboundOperation, ...>`.

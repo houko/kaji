@@ -7,8 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/yldm/kaji/packages/daemon/boards"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/boards"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // handleBoardsRPC serves the Kanban boards that dispatch work: boards and their cards, starting a card in its own workspace and agent, sending it back, accepting it and auto-run. Every change reaches all clients as a board.changed event.

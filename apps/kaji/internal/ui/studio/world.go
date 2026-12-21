@@ -4,7 +4,7 @@ package studio
 import (
 	"embed"
 	"fmt"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 	"math"
 	"time"
 
@@ -19,7 +19,7 @@ import (
 	"github.com/nsgo-dev/nsgo/gpu"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 )
 
 //go:embed office.scene.yaml models/*.glb models/*.layout.json

@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Workspace mirrors recreate a workspace of another host in a local checkout with the agent-move parts (see agent_move.go): the source fingerprints its working state so an unchanged workspace is not packed again, and the target applies the parts on a kaji-mirror/<branch> branch after checking that the user has not edited the checkout since the last apply.

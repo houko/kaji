@@ -10,7 +10,7 @@ import (
 	"io"
 
 	"github.com/coder/websocket"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // --- Mirror a connected host's workspace into a local checkout ---

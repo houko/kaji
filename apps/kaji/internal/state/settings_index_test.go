@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
 func TestSettingsHighlightWaitsForLayout(t *testing.T) {

@@ -14,7 +14,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // RewindConversation forks the Claude Code session at the first removed prompt, mirroring the Agent SDK's forkSession(upToMessageId): the transcript entries before that prompt are copied into a new session file beside the original, under a new session id. The original transcript is left untouched, so `claude --resume <old id>` still recovers it.

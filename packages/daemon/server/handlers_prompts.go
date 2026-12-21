@@ -6,8 +6,8 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/yldm/kaji/packages/daemon/prompts"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/prompts"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // handlePromptsRPC serves the saved prompt library: list the prompts a workspace can use, edit the daemon's own, and render or run one. Edits push MsgPromptsChangedEvent so every client lists the library again.

@@ -5,8 +5,8 @@ package cmdutil
 import (
 	"testing"
 
-	"github.com/yldm/kaji/packages/protocol"
-	"github.com/yldm/kaji/packages/relay"
+	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/relay"
 )
 
 func TestTargetFromPairingLink(t *testing.T) {

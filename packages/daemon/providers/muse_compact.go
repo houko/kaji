@@ -6,8 +6,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/yldm/kaji/packages/daemon/msp"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/msp"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Compact compacts the agent's Muse session with session/compact. Muse's acknowledgement only admits the command, so Compact waits for the compaction item it produces to settle; Muse takes no summary instructions.

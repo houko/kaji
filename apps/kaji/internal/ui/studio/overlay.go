@@ -2,7 +2,7 @@ package studio
 
 import (
 	"fmt"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 	"math"
 	"sort"
 
@@ -10,7 +10,7 @@ import (
 	"github.com/nsgo-dev/game/pkg/scene3d"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/yldm/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 )
 
 func (w *world) labels(d *core.Drawing, width, height float32, f Floor) {

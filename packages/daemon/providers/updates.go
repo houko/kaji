@@ -19,8 +19,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/power"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/power"
+	"github.com/yldm-ai/kaji/packages/protocol"
 	"golang.org/x/mod/semver"
 )
 

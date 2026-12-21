@@ -14,8 +14,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yldm/kaji/packages/daemon/usage"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/usage"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ClaudeProvider invokes the local `claude` CLI in stream-json mode and scans ~/.claude/projects sessions.

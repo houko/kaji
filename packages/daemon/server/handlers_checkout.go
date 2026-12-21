@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/git"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // handleCheckoutOpsRPC serves the checkout operations ported from Paseo's checkout session (merge to/from base, rename and validate branch, commit diffs, live diff subscriptions, PR auto-merge, CI check details, PR timeline, workspace base branch).

@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // A move sheet opened before the daemon listed its hosts picks the first online host once one arrives, so its estimate starts without the user choosing again.

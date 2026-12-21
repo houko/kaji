@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // newSideChatTestState is the composer test state with an agent, its side chat and the timelines they show.

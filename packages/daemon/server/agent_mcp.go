@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/agent"
-	"github.com/yldm/kaji/packages/daemon/mcp"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/mcp"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // agentMCPHandler serves /mcp/agents. A request carrying ?callerAgentId= and that agent's capability token is the agent itself calling, and is accepted even when the daemon has a password; anything else is an outside client authenticated by serveExternalMCP and has no caller.

@@ -6,8 +6,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/yldm/kaji/apps/kaji/internal/state"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestCompletions(t *testing.T) {

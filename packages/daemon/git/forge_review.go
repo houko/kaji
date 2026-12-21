@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ReviewInput is a review to submit: an event (protocol.PRReview*), a summary body and inline comments on the new side of the diff.

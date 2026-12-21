@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func scanPlatform(ctx context.Context, hints []WorkspaceHint) []protocol.ListeningPort {

@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // snoozeWaker wakes snoozed workspaces when their time comes: one timer set to the earliest wake time, so wake times survive restarts by living in the store, not in the timer (Cindy task inbox: "离线、关闭应用后再打开，按保存的时间重新计算").

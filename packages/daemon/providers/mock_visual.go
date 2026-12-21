@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // demoVisualHTML is the chart the demo provider publishes. It styles itself with the theme variables Kaji gives visuals and loads nothing.

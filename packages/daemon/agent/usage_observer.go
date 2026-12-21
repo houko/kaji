@@ -2,7 +2,7 @@
 
 package agent
 
-import "github.com/yldm/kaji/packages/daemon/usage"
+import "github.com/yldm-ai/kaji/packages/daemon/usage"
 
 type usageObserverFunc func(agentID string, obs usage.Observation)
 

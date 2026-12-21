@@ -13,7 +13,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Size caps mirror Paseo's checkout-git.ts (PER_FILE_DIFF_MAX_BYTES / TOTAL_DIFF_MAX_BYTES).

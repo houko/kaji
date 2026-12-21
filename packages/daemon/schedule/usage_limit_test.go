@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // A scheduled run whose turn stops at the account usage limit waits for the continuation instead of failing, and fails only once the continuation is canceled.

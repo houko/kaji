@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ShipRestackVisualAcceptance covers Amp's Ship and Restack: Ship's confirmation names the target and the agent before the ship prompt reaches the agent; Restack folds the branch's commits and the card shows the commit count change; a restack whose final tree changed shows the files and offers the reset to the previous HEAD.

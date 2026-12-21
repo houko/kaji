@@ -1,14 +1,14 @@
-module github.com/yldm/kaji/packages/client
+module github.com/yldm-ai/kaji/packages/client
 
 go 1.27.5
 
 require (
 	github.com/coder/websocket v1.8.15
 	github.com/google/uuid v1.6.0
-	github.com/yldm/kaji/packages/daemon v0.0.0
-	github.com/yldm/kaji/packages/protocol v0.0.0
-	github.com/yldm/kaji/packages/relay v0.0.0
-	github.com/yldm/kaji/packages/sshtunnel v0.0.0
+	github.com/yldm-ai/kaji/packages/daemon v0.0.0
+	github.com/yldm-ai/kaji/packages/protocol v0.0.0
+	github.com/yldm-ai/kaji/packages/relay v0.0.0
+	github.com/yldm-ai/kaji/packages/sshtunnel v0.0.0
 )
 
 require (
@@ -71,8 +71,8 @@ require (
 )
 
 replace (
-	github.com/yldm/kaji/packages/daemon => ../daemon
-	github.com/yldm/kaji/packages/protocol => ../protocol
-	github.com/yldm/kaji/packages/relay => ../relay
-	github.com/yldm/kaji/packages/sshtunnel => ../sshtunnel
+	github.com/yldm-ai/kaji/packages/daemon => ../daemon
+	github.com/yldm-ai/kaji/packages/protocol => ../protocol
+	github.com/yldm-ai/kaji/packages/relay => ../relay
+	github.com/yldm-ai/kaji/packages/sshtunnel => ../sshtunnel
 )

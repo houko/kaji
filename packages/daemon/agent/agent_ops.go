@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/providers"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // reloadSettleTimeout bounds how long Reload waits for a canceled turn to unwind.

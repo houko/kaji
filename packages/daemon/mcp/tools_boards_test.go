@@ -6,8 +6,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/yldm/kaji/packages/daemon/boards"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/boards"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // boardToolOps is the daemon surface the board tools need when no card starts: every project exists and nothing else happens.

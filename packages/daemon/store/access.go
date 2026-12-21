@@ -10,7 +10,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Access control persistence: principals (durable identities), their device credentials, and single-use pairing invitations. Secrets are stored only as SHA-256 digests; the plaintext is shown to the issuer once.

@@ -9,7 +9,7 @@ import (
 	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // RemoteHosts lets orchestration tools delegate to connected hosts over the daemon's persistent host links (Paseo agent MCP list_hosts + serverId).

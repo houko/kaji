@@ -3,7 +3,7 @@ package client
 import (
 	"context"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // RestartServer asks the daemon to restart its process. The connection drops once the daemon acts on it; reconnect and compare DaemonStatus "startedAt" to confirm the replacement.

@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm/kaji/apps/kaji/locales"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // questionDraftMap is every pending question's attachment draft: question ID, then answer key (the question's header, else its text), then the files uploaded for it. Each question keeps its own draft, apart from the composer's (t3code's question attachments).

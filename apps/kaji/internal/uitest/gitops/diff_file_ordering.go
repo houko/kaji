@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/yldm/kaji/apps/kaji/internal/uitest/fixture"
-	"github.com/yldm/kaji/packages/daemon/server"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // DiffFileOrdering covers generated files and the importance order in the diff pane: a turn's lockfile and generated code fold under one "N generated files" row at the end, greyed in the tree, a large generated change loads only on request, the importance order applies at once to a scope nobody has read yet, and after a new turn the updated order waits behind "Apply updated file order" instead of moving files under the reader.

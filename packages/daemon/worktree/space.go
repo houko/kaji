@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm/kaji/packages/daemon/git"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // SpaceBudget bounds one worktree walk: a slow disk or a huge dependency tree yields partial sizes instead of an endless scan (Orca's du runs under a 120 s timeout).

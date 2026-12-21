@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // demoWording is the business-specific vocabulary of the demo team for one company type.

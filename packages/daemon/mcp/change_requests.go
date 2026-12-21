@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/yldm/kaji/packages/daemon/agent/prwatch"
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/daemon/agent/prwatch"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // AgentIDHeader carries the calling agent's ID on MCP requests, so agent-scoped tools know who is calling.

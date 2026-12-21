@@ -3,7 +3,7 @@ package state
 import (
 	"testing"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func promptRow(seq int64, turnID, text, from, to string, stat *protocol.TurnDiffStat) protocol.TimelineRow {

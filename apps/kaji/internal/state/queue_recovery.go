@@ -4,7 +4,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func (u *ChatUXState) Recovered(key string) []ComposerDraftEntry { return u.recovered.Get()[key] }

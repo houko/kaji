@@ -11,7 +11,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yldm/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Commit and push failure classification, ported from Orca's source-control recovery (source-control-commit-failure.ts, source-control-push-failure.ts): the failures an agent can fix carry git's output so the client can hand them over.
