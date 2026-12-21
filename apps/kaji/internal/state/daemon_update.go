@@ -167,7 +167,7 @@ func (s *AppState) runDaemonUpdate(force bool) {
 	if up.Phase == UpdatePreparing || up.Phase == UpdateReplacing || ld == nil || s.ActiveHostID.GetUntracked() != "local" {
 		return
 	}
-	if up.release == nil && ld.PendingUpdate() == nil || up.release != nil && !s.canApplyRelease(up) {
+	if (up.release == nil && ld.PendingUpdate() == nil) || (up.release != nil && !s.canApplyRelease(up)) {
 		return
 	}
 	cl := s.Client()
@@ -211,9 +211,16 @@ func (s *AppState) runDaemonUpdate(force bool) {
 				return
 			}
 		}
+		cancelGate := func() {
+			if gated && cl != nil && !force {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_, _ = cl.CancelPrepareRestart(ctx)
+			}
+		}
 		proceed := make(chan bool, 1)
 		s.Scope.Post(func() {
-			if u.Current.GetUntracked() != up || s.Client() != cl || s.localHandle() != ld || s.ActiveHostID.GetUntracked() != "local" || up.release != nil && !s.canApplyRelease(up) {
+			if u.Current.GetUntracked() != up || s.Client() != cl || s.localHandle() != ld || s.ActiveHostID.GetUntracked() != "local" || (up.release != nil && !s.canApplyRelease(up)) {
 				if u.Current.GetUntracked() == up {
 					u.Current.Set(DaemonUpdate{})
 				}
@@ -228,25 +235,19 @@ func (s *AppState) runDaemonUpdate(force bool) {
 		})
 		select {
 		case <-lifetime.Done():
+			cancelGate()
 			return
 		case ok := <-proceed:
 			if !ok {
-				if gated && cl != nil && !force {
-					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-					defer cancel()
-					_, _ = cl.CancelPrepareRestart(ctx)
-				}
+				cancelGate()
 				return
 			}
 		}
 		res, err := replace()
-		if err != nil && gated && cl != nil && !force {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			_, _ = cl.CancelPrepareRestart(ctx)
-		}
 		if err == nil {
 			s.reconnectLocalDaemon(ld)
+		} else {
+			cancelGate()
 		}
 		s.Scope.Post(func() { s.finishDaemonUpdate(up, res, err) })
 	}()

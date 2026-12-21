@@ -4,11 +4,14 @@ package backendrelease
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/updater/updatekey"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -98,6 +101,34 @@ func TestReleasePolicy(t *testing.T) {
 	}
 	if CanUpdate(devrelease.DaemonTarget{ID: "local"}) || CanUpdate(devrelease.DaemonTarget{Binary: "explicit"}) {
 		t.Fatal("would override a local selection")
+	}
+}
+
+func TestStandaloneDownload(t *testing.T) {
+	data := []byte("signed bytes")
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(data) }))
+	defer srv.Close()
+	dir := t.TempDir()
+	expected := core.UpdateCheck{Download: srv.URL, Size: int64(len(data)), SHA256: devrelease.Hash(data)}
+	for _, size := range []int64{expected.Size - 1, expected.Size + 1, expected.Size} {
+		bad := expected
+		bad.Size = size
+		if size == expected.Size {
+			bad.SHA256 = devrelease.Hash(nil)
+		}
+		if _, err := downloadExecutable(t.Context(), srv.Client(), bad, dir); err == nil {
+			t.Fatal("invalid download accepted")
+		}
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+		t.Fatal("failed download left a file")
+	}
+	path, err := downloadExecutable(t.Context(), srv.Client(), expected, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := devrelease.Digest(path); err != nil || got != expected.SHA256 {
+		t.Fatal("wrong downloaded content")
 	}
 }
 

@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"net/http"
 	"os"
 	"time"
 
@@ -36,7 +35,13 @@ func (s *AppState) WatchBackendReleases(cx *core.Scope) {
 		st := updater.Status(cx)
 		current := s.ServerInfo.Get().Version
 		version := st.Available.Version
-		if !s.backendEligible(st) || u.Current.Get().Phase != "" || !backendrelease.Newer(version, current) || u.failed.Get() == version {
+		up := u.Current.Get()
+		if up.release != nil && up.Phase == UpdateWaiting && (version != up.To || !st.AutomaticChecks || !st.AutomaticDownloads) {
+			lastVersion = ""
+			u.Current.Set(DaemonUpdate{})
+			return
+		}
+		if !s.backendEligible(st) || up.Phase != "" || !backendrelease.Newer(version, current) || u.failed.Get() == version {
 			return
 		}
 		if lastVersion == version && lastCheck.Equal(st.LastCheck) {
@@ -54,7 +59,7 @@ func (s *AppState) WatchBackendReleases(cx *core.Scope) {
 			if err != nil || !backendrelease.CanUpdate(sel.Current) {
 				return
 			}
-			release, err := backendrelease.Check(ctx, http.DefaultClient, s.opts.BackendKey, version)
+			release, err := backendrelease.Check(ctx, s.opts.BackendKey, version)
 			if err != nil {
 				slog.Warn("Checking signed backend release", "error", err)
 				return
@@ -70,7 +75,10 @@ func (s *AppState) WatchBackendReleases(cx *core.Scope) {
 }
 
 func (s *AppState) backendEligible(st updater.State) bool {
-	if st.Managed != updater.ManagedSelf || !st.AutomaticChecks || !st.AutomaticDownloads || os.Getenv("KAJI_CLI_PATH") != "" || os.Getenv("KAJI_DISABLE_LOCAL_UPDATE") == "1" || s.opts.LocalRevision != "" || s.opts.DaemonURL != "" {
+	if st.Managed != updater.ManagedSelf || !st.AutomaticChecks || !st.AutomaticDownloads {
+		return false
+	}
+	if os.Getenv("KAJI_CLI_PATH") != "" || os.Getenv("KAJI_DISABLE_LOCAL_UPDATE") == "1" || s.opts.LocalRevision != "" || s.opts.DaemonURL != "" {
 		return false
 	}
 	if s.ActiveHostID.Get() != "local" || s.ConnStatus.Get() != "connected" || s.Lifecycle.Mode.Get() != string(localdaemon.ModeManaged) || !s.ServerInfo.Get().Features.UpdateGate {
