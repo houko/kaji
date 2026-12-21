@@ -80,7 +80,7 @@ func newStudioOrderCmd() *cobra.Command {
 	f.IntVar(&o.CheckMinutes, "check-minutes", 0, "Timeout of the check command and owner-run actions (default: the company check timeout from kaji studio profile)")
 	f.IntVar(&o.Seats, "seats", 0, "Specialists per stage (default: the company team size from kaji studio profile)")
 	f.BoolVar(&o.RecruitHeads, "recruit-heads", false, "Hire a head for every department that has none")
-	f.StringArrayVar(&heads, "head", nil, "Model of a recruited head as room=provider/model, for example engineering=codex/gpt-5.5 (repeatable)")
+	f.StringArrayVar(&heads, "head", nil, "Model of a recruited head as room=provider/model, for example engineering=codex/gpt-6.3-astra (repeatable)")
 	f.BoolVar(&o.AutoResume, "auto-resume", true, "Resume a checked handoff after a daemon restart")
 	_ = cmd.MarkFlagRequired("bot")
 	return cmd

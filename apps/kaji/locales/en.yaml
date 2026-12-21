@@ -6287,7 +6287,7 @@ studioTurnsUsed:
 studioHeadModels:
   message: "Head models"
 studioHeadModelsHint:
-  message: "e.g. engineering=codex/gpt-5.5, design=claude"
+  message: "e.g. engineering=codex/gpt-6.3-astra, design=claude"
 studioTurnMinutes:
   message: "Turn timeout"
 studioTurnMinutesHint:
