@@ -1776,10 +1776,6 @@ studioLibrary:
   message: "阅读区"
 studioCafe:
   message: "咖啡吧"
-studioOriginal:
-  message: "角色原装"
-studioUniform:
-  message: "职业装"
 studioSavePlan:
   message: "存入待办"
 studioPlans:
@@ -1830,8 +1826,6 @@ studioReviewCommit:
   message: "审查并提交"
 studioShipping:
   message: "拉取请求与 CI"
-studioLookStyle:
-  message: "服装"
 studioJoin:
   message: "入职日期"
 studioActivity:

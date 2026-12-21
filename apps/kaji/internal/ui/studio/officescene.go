@@ -5,7 +5,6 @@ import (
 	"math"
 	"os"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,10 +21,8 @@ import (
 type officeScene struct {
 	// Twelve departments plus a possible visiting crew, reused sequentially by lighting and posing.
 	crewScratch [13]Crew
-	feeds       map[string]*roomFeed
-	displays    map[string][]*scenemodel.Material
-	// Only the near cast needs independent expression weights. Distant copies keep their neutral shape.
-	faces map[string]*scenemodel.Drawable
+	feeds    map[string]*roomFeed
+	displays map[string][]*scenemodel.Material
 	// office are the floor, room sets and office lights, shown only in office mode.
 	office []*scene3d.Node
 	rigid  []*scene3d.Node
@@ -145,28 +142,6 @@ func officeShadows(b *scenemodel.Built) {
 	}
 }
 
-func (s *officeScene) validateFaces() error {
-	for _, model := range staffModels {
-		id := castModels[model]
-		if s.faces[id] == nil {
-			return fmt.Errorf("studio: missing expression mesh for %s", model)
-		}
-		if got := s.faces[id].MorphTargetNames(); !slices.Equal(got, []string{"Blink", "Speak", "Smile", "Concern", "Glance"}) {
-			return fmt.Errorf("studio: invalid expression targets for %s: %v", model, got)
-		}
-	}
-	return nil
-}
-
-// The importer verifies the target order once. Passing nil returns a hidden actor to the neutral shape.
-func (s *officeScene) setExpression(id string, weights []float32) {
-	if face := s.faces[id]; face != nil {
-		if err := face.SetMorphWeights(weights); err != nil {
-			panic(err)
-		}
-	}
-}
-
 // setupOffice prepares the office scene after the renderer is created.
 func (w *world) setupOffice() {
 	s := w.officeNodes()
@@ -180,15 +155,11 @@ func (w *world) officeNodes() *officeScene {
 	}
 	nodes := w.built.Objects
 	s := &officeScene{lamps: map[string]*scene3d.Node{}, paint: map[string][]roomPaint{}, dark: map[string]bool{}, ambient: w.built.Environment.Ambient.Intensity}
-	s.faces = make(map[string]*scenemodel.Drawable)
 	s.displays = map[string][]*scenemodel.Material{}
 	for _, d := range w.built.Drawables {
 		// Rigid leaf geometry has stable local bounds. Keep visibility under the control of sceneMode.
 		if d.Skin == nil && d.Node.Enabled && len(d.Node.Children()) == 0 && !d.Node.LocalBounds.Empty() && (strings.HasPrefix(d.Node.Name, "detail_") || strings.HasPrefix(d.Object, "prop_") || strings.HasPrefix(d.Object, "room_")) {
 			s.rigid = append(s.rigid, d.Node)
-		}
-		if d.Node.Name == "expressionFace" && !strings.HasPrefix(d.Object, "staff_") {
-			s.faces[d.Object] = d
 		}
 		if id, ok := officeRoom(d.Object); ok && id != "floor" {
 			for i := range d.Parts {

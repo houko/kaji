@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 REPOSITORY = "https://github.com/yldm-ai/kaji-assets.git"
-REVISION = "f56d55ad7e9e7cb2b2679211eb027e2b37000228"
+REVISION = "19996b065de3b01bc09a8211a6722c4011a3d8e7"
 UI = Path(__file__).resolve().parents[2] / "apps/kaji/internal/ui"
 
 

@@ -361,12 +361,9 @@ func (w *world) officeCamera(aspect float32) *scene3d.Camera {
 		fr := frame{yaw: yaw}
 		face := fr.turn(vec{X: .34, Y: head + .77, Z: 1.76})
 		eye = eye.Scale(1 - mix).Add(at.Add(face).Scale(mix))
-		aim := head - .092
-		if !p.floor.Uniforms {
-			// The speaker rises at the desk. Frame the whole head, including hats and horns, as the camera approaches.
-			aim = 1.41
-			fov += (.74 - fov) * mix
-		}
+		// The speaker rises at the desk. Frame the whole head, including hats and horns, as the camera approaches.
+		aim := float32(1.41)
+		fov += (.74 - fov) * mix
 		focus = focus.Scale(1 - mix).Add(at.Add(fr.turn(vec{X: .365, Y: aim})).Scale(mix))
 	}
 	near := float32(.3)

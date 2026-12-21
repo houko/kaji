@@ -104,7 +104,7 @@ func TestCompanyOffice(t *testing.T) {
 	for _, company := range protocol.StudioKinds {
 		game := company == protocol.StudioKindGame
 		for _, level := range []int{0, 1} {
-			scene, err := prepareLevel(true, staffCapacity{}, false, building(level, level > 0), company)
+			scene, err := prepareLevel(true, staffCapacity{}, building(level, level > 0), company)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -184,7 +184,7 @@ func TestCompanyAtriumExhibits(t *testing.T) {
 			eye := r.world(vec{Y: 1.6, Z: 1.55})
 			// Aim at a solid part of each prop, in model metres: the award's column, the kiosk's screen, the easel's board and the camera body.
 			_, scale := exhibitModel(name)
-			solid := map[string]float32{"award": .4, "kiosk": 1.18, "easel": 1.1, "camera": 1.31}[name]
+			solid := map[string]float32{"award": .4, "kiosk": 1.18, "easel": 1.1, "camera": .98}[name]
 			aim := r.world(n.Local.Pos).Add(vec{Y: solid * scale})
 			ray := math3d.Ray{Origin: eye, Dir: aim.Sub(eye).Norm()}
 			if kind, _, _, _ := w.pickObject(ray, f); kind != "plinth" {

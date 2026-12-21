@@ -296,7 +296,7 @@ func refineOfficeMeshes(scene *scenemodel.Built) error {
 			}
 			continue
 		}
-		if d.Skin == nil || strings.HasPrefix(d.Object, "staff_") || d.Node.Name == "expressionFace" {
+		if d.Skin == nil || strings.HasPrefix(d.Object, "staff_") {
 			continue
 		}
 		for i := range d.Parts {

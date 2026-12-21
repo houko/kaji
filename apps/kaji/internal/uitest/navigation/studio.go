@@ -571,14 +571,12 @@ func StudioCompany(t *testing.T) {
 	app.WaitFor("id:studio-home-design", 4*time.Second)
 	app.Press("id:studio-home-design")
 	app.Press("id:studio-look")
-	app.Press("id:studio-outfit")
-	app.Press("id:studio-outfit")
 	app.WaitUntil(4*time.Second, func() bool { return app.Enabled("id:studio-save-employee") })
 	app.Screenshot("company/hire")
 	app.Press("id:studio-save-employee")
 	app.WaitFor("id:studio-roster >> text:/Ari/", 8*time.Second)
 	people, err := cl.StudioStaff(studioRequest(t))
-	if err != nil || len(people) != 1 || people[0].Name != "Ari" || people[0].Skill != "Interaction design" || people[0].Room != "design" || people[0].Look != 13 {
+	if err != nil || len(people) != 1 || people[0].Name != "Ari" || people[0].Skill != "Interaction design" || people[0].Room != "design" || people[0].Look != 1 {
 		t.Fatal(people, err)
 	}
 	person := "id:studio-person-" + people[0].ID
@@ -674,14 +672,6 @@ func StudioAtrium(t *testing.T) {
 	app.Screenshot("atrium/overview")
 	app.Advance(400 * time.Millisecond)
 	app.Screenshot("atrium/overview-staff")
-	app.Press("id:studio-company")
-	app.WaitFor("id:studio-uniforms", 10*time.Second)
-	app.Press("id:studio-uniforms")
-	app.Press("id:studio-close")
-	app.Advance(1800 * time.Millisecond)
-	app.Screenshot("atrium/uniforms")
-	app.Advance(400 * time.Millisecond)
-	app.Screenshot("atrium/uniforms-staff")
 	app.Press("id:studio-company")
 	app.WaitFor("id:studio-new-work", 10*time.Second)
 	app.Press("id:studio-new-work")

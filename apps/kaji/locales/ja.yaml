@@ -1776,10 +1776,6 @@ studioLibrary:
   message: "図書室"
 studioCafe:
   message: "カフェ"
-studioOriginal:
-  message: "オリジナル衣装"
-studioUniform:
-  message: "オフィス衣装"
 studioSavePlan:
   message: "後で割り当てる"
 studioPlans:
@@ -1830,8 +1826,6 @@ studioReviewCommit:
   message: "確認してコミット"
 studioShipping:
   message: "プルリクエストと CI"
-studioLookStyle:
-  message: "服装"
 studioJoin:
   message: "入社日"
 studioActivity:
