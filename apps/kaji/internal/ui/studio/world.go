@@ -4,6 +4,7 @@ package studio
 import (
 	"fmt"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"io/fs"
 	"math"
 	"time"
 
@@ -293,9 +294,17 @@ func prepareStage(office bool, capacity staffCapacity, upper bool) (*scenemodel.
 
 // prepareLevel builds the scene of one storey for a company type (companyLook): a type other than a game studio gets its own lobby exhibits, lounge prop, posters and screen programs in place of the game studio's character art.
 func prepareLevel(office bool, capacity staffCapacity, plan *officeLayout, company string) (*scenemodel.Built, error) {
+	var files fs.FS = assets
+	if set := activeAssets.Load(); set != nil {
+		files = set.files
+	}
+	return prepareFrom(files, office, capacity, plan, company)
+}
+
+func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeLayout, company string) (*scenemodel.Built, error) {
 	company = companyLook(company)
 	upper := plan.level > 0
-	data, err := assets.ReadFile("office.scene.yaml")
+	data, err := fs.ReadFile(files, "office.scene.yaml")
 	if err != nil {
 		return nil, err
 	}
@@ -312,7 +321,7 @@ func prepareLevel(office bool, capacity staffCapacity, plan *officeLayout, compa
 	if err := capacity.expand(doc); err != nil {
 		return nil, err
 	}
-	built, err := scenemodel.Build(doc, scene3d.NewScene().Root(), scenemodel.NewAssets(assets))
+	built, err := scenemodel.Build(doc, scene3d.NewScene().Root(), scenemodel.NewAssets(files))
 	if err != nil {
 		return nil, err
 	}
@@ -977,7 +986,8 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	// Keep the illustrated portrait until the first drawable at this size is ready.
 	painted := core.NewSignal(cx, false)
 	samples := core.NewSignal(cx, w.sampleCount())
-	level := core.NewMemo(cx, func() *officeLayout { return floor().storey() })
+	revision := watchLiveAssets(cx)
+	level := core.NewMemo(cx, func() *officeLayout { revision.Get(); return floor().storey() })
 	// A company with fewer specialist desks gets a scene built without the spare desks and chairs.
 	hires := core.NewMemo(cx, func() int { return floor().ActiveHires() })
 	// The company type furnishes and paints the office, so changing it builds the scene again.
@@ -1013,6 +1023,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	}, OnPan: w.drag, OnPinch: w.pinch, OnRotation: w.rotate, Children: []core.Node{
 		// A gpu.View fixes its sample count when it mounts, so the view is mounted again with one sample when the device lacks 4x MSAA.
 		core.Dynamic(func(vcx *core.Scope) core.Node {
+			revision.Get()
 			pool := capacity.Get()
 			upper, look := level.Get().staffed(hires.Get()), company.Get()
 			var generation int
@@ -1053,7 +1064,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 						}
 						chart.Set(false)
 					}
-					if opening.GetUntracked() && !ready {
+					if opening.GetUntracked() && !ready || activeAssets.Load() != nil {
 						// Decode and assemble a private CPU scene. Only the live view may upload it to its GPU device.
 						go func() {
 							scene, err := prepareLevel(office, pool, upper, look)
