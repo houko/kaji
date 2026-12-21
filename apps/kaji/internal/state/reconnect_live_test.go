@@ -278,6 +278,13 @@ func testLiveReconnect(t *testing.T, published bool) {
 		t.Fatal("expected local daemon handle")
 	}
 	if published {
+		// The expected marker never appears in the echoed command. Only the original shell can expand the variable after the daemon switches.
+		if _, err := io.WriteString(oldLT.Conn, "export KAJI_TEST_SHELL=survived; printf 'before-%s\\n' \"$KAJI_TEST_SHELL\"\r"); err != nil {
+			t.Fatal(err)
+		}
+		waitFor("shell variable set on v1", 10*time.Second, func() bool {
+			return strings.Contains(oldLT.Session.Text(), "before-survived")
+		})
 		store, err := devrelease.DaemonStore(home)
 		if err != nil {
 			t.Fatal(err)
@@ -344,4 +351,13 @@ func testLiveReconnect(t *testing.T, published bool) {
 		}
 		return len(s.WorkspaceFiles.GetUntracked()) > 0
 	})
+	if published {
+		lt := s.LiveTerminal(termID)
+		if _, err := io.WriteString(lt.Conn, "printf 'after-%s\\n' \"$KAJI_TEST_SHELL\"\r"); err != nil {
+			t.Fatal(err)
+		}
+		waitFor("shell variable retained on v2", 10*time.Second, func() bool {
+			return strings.Contains(lt.Session.Text(), "after-survived")
+		})
+	}
 }
