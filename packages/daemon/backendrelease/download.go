@@ -13,7 +13,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/updater/component"
 	"github.com/nsgo-dev/nsgo/updater/updatekey"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -66,17 +66,35 @@ func Check(ctx context.Context, key updatekey.PublicKey, version string) (Releas
 	if len(data) > limit {
 		return Release{}, errors.New("oversized backend metadata")
 	}
-	asset, err := verify(data, tag, key)
+	return verify(data, tag, key)
+}
+
+// Include the protocol in the component identity so an incompatible release is rejected before downloading or executing the CLI.
+func verify(data []byte, tag string, key updatekey.PublicKey) (Release, error) {
+	target := map[string]string{"darwin/arm64": "macos_arm64", "windows/amd64": "windows_x64", "linux/amd64": "linux_x64"}[runtime.GOOS+"/"+runtime.GOARCH]
+	if target == "" || Version(tag) == "" {
+		return Release{}, errors.New("unsupported backend release")
+	}
+	req := component.Request{
+		App:         fmt.Sprintf("dev.yldm.kaji.cli.p%d", protocol.ProtocolVersion),
+		Version:     strings.TrimPrefix(tag, "v"),
+		Target:      target,
+		ManifestURL: download + tag + "/" + Index,
+	}
+	binary, err := req.Verify(data, key)
 	if err != nil {
 		return Release{}, err
 	}
-	return Release{Tag: tag, Asset: asset}, nil
+	if binary.Size() > MaxSize {
+		return Release{}, errors.New("oversized backend executable")
+	}
+	return Release{Tag: tag, Size: binary.Size(), SHA256: binary.SHA256(), download: binary.Download}, nil
 }
 
 // Stage uses NSGo's verified downloader without changing the application's own staged installer.
 func (r Release) Stage(ctx context.Context, home string) (devrelease.DaemonTarget, error) {
 	var zero devrelease.DaemonTarget
-	if Version(r.Tag) == "" || r.Asset.Size <= 0 || r.Asset.Size > MaxSize || len(r.Asset.SHA256) != 64 {
+	if Version(r.Tag) == "" || r.Size <= 0 || r.Size > MaxSize || len(r.SHA256) != 64 {
 		return zero, errors.New("invalid backend release")
 	}
 	store, err := devrelease.DaemonStore(home)
@@ -88,17 +106,14 @@ func (r Release) Stage(ctx context.Context, home string) (devrelease.DaemonTarge
 		return zero, err
 	}
 	bin := devrelease.Binary(dir, "kaji-cli")
-	t := devrelease.DaemonTarget{Binary: bin, SHA256: r.Asset.SHA256, Version: r.Version(), Protocol: protocol.ProtocolVersion, Repo: Repository}
+	t := devrelease.DaemonTarget{Binary: bin, SHA256: r.SHA256, Version: r.Version(), Protocol: protocol.ProtocolVersion, Repo: Repository}
 	if _, _, err = devrelease.VerifyDaemonTarget(home, t); err == nil {
 		return t, nil
 	}
-	check := core.UpdateCheck{App: "kaji-cli", Version: r.Version(), Download: download + r.Tag + "/" + AssetName(runtime.GOOS, runtime.GOARCH), Size: r.Asset.Size, SHA256: r.Asset.SHA256}
-	var path string
-	if runtime.GOOS == "linux" {
-		path, err = downloadExecutable(ctx, releaseHTTP, check, dir)
-	} else {
-		path, err = core.DownloadUpdate(ctx, check, dir, nil)
+	if r.download == nil {
+		return zero, errors.New("backend cache unavailable without verified NSGo metadata")
 	}
+	path, err := r.download(ctx, dir)
 	if err != nil {
 		return zero, err
 	}
@@ -110,43 +125,4 @@ func (r Release) Stage(ctx context.Context, home string) (devrelease.DaemonTarge
 		return zero, err
 	}
 	return t, nil
-}
-
-// NSGo's Linux installer rejects standalone commands (https://github.com/nsgo-dev/nsgo/issues/5315). Verify the signed size and digest before making the file executable.
-func downloadExecutable(ctx context.Context, client *http.Client, check core.UpdateCheck, dir string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, check.Download, nil)
-	if err != nil {
-		return "", err
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("download backend: %s", resp.Status)
-	}
-	f, err := os.CreateTemp(dir, ".download-*")
-	if err != nil {
-		return "", err
-	}
-	n, err := io.Copy(f, io.LimitReader(resp.Body, check.Size+1))
-	if e := f.Close(); err == nil {
-		err = e
-	}
-	if err == nil && n != check.Size {
-		err = errors.New("backend size mismatch")
-	}
-	if err == nil {
-		var digest string
-		digest, err = devrelease.Digest(f.Name())
-		if err == nil && digest != check.SHA256 {
-			err = errors.New("backend digest mismatch")
-		}
-	}
-	if err != nil {
-		os.Remove(f.Name())
-		return "", err
-	}
-	return f.Name(), nil
 }

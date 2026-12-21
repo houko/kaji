@@ -3,87 +3,63 @@
 package backendrelease
 
 import (
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"runtime"
 	"testing"
 
-	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/updater/updatekey"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// Exercise the actual release command rather than duplicating NSGo's manifest encoding.
 func TestSignedCompanion(t *testing.T) {
-	for _, alg := range []updatekey.Algorithm{updatekey.Ed25519, updatekey.MLDSA65Ed25519} {
-		t.Run(string(alg), func(t *testing.T) {
-			signer, err := updatekey.Generate(alg)
-			if err != nil {
-				t.Fatal(err)
-			}
-			key, err := Key([]byte("updates:\n  key: " + signer.Public().String() + "\n"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			const tag = "v1.2.3"
-			name := AssetName(runtime.GOOS, runtime.GOARCH)
-			asset := Asset{Size: 4, SHA256: devrelease.Hash([]byte("test"))}
-			m := Manifest{Repository: Repository, Tag: tag, Protocol: protocol.ProtocolVersion, Assets: map[string]Asset{name: asset}}
-			signed := func(m Manifest) []byte {
-				data, err := json.Marshal(m)
-				if err != nil {
-					t.Fatal(err)
-				}
-				sig, err := signer.Sign(data)
-				if err != nil {
-					t.Fatal(err)
-				}
-				data, err = json.Marshal(Envelope{Payload: data, Signature: sig})
-				if err != nil {
-					t.Fatal(err)
-				}
-				return data
-			}
-			data := signed(m)
-			if got, err := verify(data, tag, key); err != nil || got != asset {
-				t.Fatalf("verify: %+v, %v", got, err)
-			}
-			if _, err = verify(data, "v1.2.4", key); err == nil {
-				t.Fatal("accepted different release")
-			}
-			other, err := updatekey.Generate(alg)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err = verify(data, tag, other.Public()); err == nil {
-				t.Fatal("accepted different signer")
-			}
-			var e Envelope
-			if err = json.Unmarshal(data, &e); err != nil {
-				t.Fatal(err)
-			}
-			e.Payload[0] ^= 1
-			data, err = json.Marshal(e)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err = verify(data, tag, key); err == nil {
-				t.Fatal("accepted tampered metadata")
-			}
-			bad := m
-			bad.Protocol++
-			if _, err = verify(signed(bad), tag, key); err == nil {
-				t.Fatal("accepted incompatible protocol")
-			}
-			bad = m
-			bad.Assets = map[string]Asset{"other": asset}
-			if _, err = verify(signed(bad), tag, key); err == nil {
-				t.Fatal("accepted another platform")
-			}
-		})
+	dir := t.TempDir()
+	key, err := updatekey.Generate(updatekey.Ed25519)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NSGO_UPDATES_KEY", key.String())
+	payload := []byte("bundled CLI")
+	bin := filepath.Join(dir, "kaji-cli")
+	if err := os.WriteFile(bin, payload, 0700); err != nil {
+		t.Fatal(err)
+	}
+	sign := func(version int) []byte {
+		t.Helper()
+		out := filepath.Join(dir, fmt.Sprintf("backend-%d.yaml", version))
+		cmd := exec.CommandContext(t.Context(), "go", "tool", "nsgo", "sign", "updates", "-o", out, "-app", fmt.Sprintf("dev.yldm.kaji.cli.p%d", version), "-version", "1.2.0", "linux_x64:binary="+bin, "macos_arm64:binary="+bin, "windows_x64:binary="+bin)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("sign updates: %v: %s", err, output)
+		}
+		data, err := os.ReadFile(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	data := sign(protocol.ProtocolVersion)
+	got, err := verify(data, "v1.2.0", key.Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Version() != "1.2.0" || got.Size != int64(len(payload)) || got.SHA256 != devrelease.Hash(payload) || got.download == nil {
+		t.Fatal("wrong command selected")
+	}
+	if _, err := verify(data, "v1.2.1", key.Public()); err == nil {
+		t.Fatal("accepted another version")
+	}
+	if _, err := verify(sign(protocol.ProtocolVersion+1), "v1.2.0", key.Public()); err == nil {
+		t.Fatal("accepted another protocol")
+	}
+	other, err := updatekey.Generate(updatekey.Ed25519)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verify(data, "v1.2.0", other.Public()); err == nil {
+		t.Fatal("accepted another signer")
 	}
 }
 
@@ -104,34 +80,6 @@ func TestReleasePolicy(t *testing.T) {
 	}
 }
 
-func TestStandaloneDownload(t *testing.T) {
-	data := []byte("signed bytes")
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(data) }))
-	defer srv.Close()
-	dir := t.TempDir()
-	expected := core.UpdateCheck{Download: srv.URL, Size: int64(len(data)), SHA256: devrelease.Hash(data)}
-	for _, size := range []int64{expected.Size - 1, expected.Size + 1, expected.Size} {
-		bad := expected
-		bad.Size = size
-		if size == expected.Size {
-			bad.SHA256 = devrelease.Hash(nil)
-		}
-		if _, err := downloadExecutable(t.Context(), srv.Client(), bad, dir); err == nil {
-			t.Fatal("invalid download accepted")
-		}
-	}
-	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
-		t.Fatal("failed download left a file")
-	}
-	path, err := downloadExecutable(t.Context(), srv.Client(), expected, dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, err := devrelease.Digest(path); err != nil || got != expected.SHA256 {
-		t.Fatal("wrong downloaded content")
-	}
-}
-
 func TestReuseOnlyVerifiedFile(t *testing.T) {
 	home := t.TempDir()
 	store, err := devrelease.DaemonStore(home)
@@ -147,7 +95,7 @@ func TestReuseOnlyVerifiedFile(t *testing.T) {
 	if err = os.WriteFile(path, data, 0700); err != nil {
 		t.Fatal(err)
 	}
-	r := Release{Tag: "v1.0.0", Asset: Asset{SHA256: devrelease.Hash(data), Size: int64(len(data))}}
+	r := Release{Tag: "v1.0.0", SHA256: devrelease.Hash(data), Size: int64(len(data))}
 	target, err := r.Stage(t.Context(), home)
 	if err != nil || target.Binary != path {
 		t.Fatalf("cache: %+v, %v", target, err)

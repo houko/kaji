@@ -11,7 +11,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/nsgo-dev/game v0.5.4
-	github.com/nsgo-dev/nsgo v0.7.0
+	github.com/nsgo-dev/nsgo v0.7.1-0.20261221234402-9fe35d20ee56
 	github.com/nsgo-dev/nsgo-rich v0.0.0-20261219101903-94b69ac923df
 	github.com/nsgo-dev/nsgo-voice v0.0.0-20261219080528-e5c1d4fc79a6
 	github.com/sergeymakinen/go-ico v1.0.0

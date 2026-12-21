@@ -27,8 +27,7 @@ jobs:
           set -euo pipefail
           git merge-base --is-ancestor HEAD origin/main
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          go test ./packages/daemon/backendrelease ./packages/daemon/cmd/backend-release
-          go build -o "$RUNNER_TEMP/sign-backend" ./packages/daemon/cmd/backend-release
+          go test ./packages/daemon/backendrelease
           go build -o "$RUNNER_TEMP/nsgo" github.com/nsgo-dev/nsgo/cmd/nsgo
       - name: Build and sign desktop packages with NSGo
         env:
@@ -39,7 +38,26 @@ jobs:
           version=${GITHUB_REF_NAME#v}
           "$RUNNER_TEMP/nsgo" build -channel direct -version "$version" -target macos_arm64,windows_x64,linux_x64 \
             -ldflags "-X github.com/yldm-ai/kaji/packages/daemon/server.Version=$version" apps/kaji
-          "$RUNNER_TEMP/sign-backend" "$GITHUB_REF_NAME" apps/kaji/dist
+      - name: Extract the bundled commands and check the release version
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#v}
+          cd apps/kaji/dist
+          mac="Kaji-$version-macos_arm64/Kaji.app/Contents/MacOS/kaji-cli"
+          protocol=$("$mac" version --json | jq -er --arg v "$version" 'select(.version == $v) | .protocol | numbers')
+          [[ "$protocol" =~ ^[0-9]+$ ]]
+          echo "KAJI_PROTOCOL=$protocol" >> "$GITHUB_ENV"
+          cp "$mac" releases/kaji-cli-darwin-arm64
+          cp "Kaji-$version-windows_x64/kaji-cli.exe" releases/kaji-cli-windows-amd64.exe
+          cp "Kaji-$version-linux_x64/kaji-cli" releases/kaji-cli-linux-amd64
+      - name: Sign standalone commands with NSGo
+        env:
+          NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
+        working-directory: apps/kaji/dist/releases
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/nsgo" sign updates -o kaji-backend.yaml -app "dev.yldm.kaji.cli.p$KAJI_PROTOCOL" -version "${GITHUB_REF_NAME#v}" \
+            macos_arm64:binary=kaji-cli-darwin-arm64 windows_x64:binary=kaji-cli-windows-amd64.exe linux_x64:binary=kaji-cli-linux-amd64
       - name: Check the signed update manifest
         run: '"$RUNNER_TEMP/nsgo" publish preflight updates -target macos_arm64,windows_x64,linux_x64 -channel direct -version "${GITHUB_REF_NAME#v}" apps/kaji'
       - name: Publish installers and their bundled commands together

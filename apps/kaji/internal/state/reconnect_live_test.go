@@ -305,7 +305,7 @@ func testLiveReconnect(t *testing.T, published bool) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		release := &backendrelease.Release{Tag: "v0.2.0", Asset: backendrelease.Asset{Size: info.Size(), SHA256: digest}}
+		release := &backendrelease.Release{Tag: "v0.2.0", Size: info.Size(), SHA256: digest}
 		runOnUI(func() {
 			s.WatchDaemonUpdate(cx)
 			s.Lifecycle.Updates.Current.Set(DaemonUpdate{From: "0.1.0", To: "0.2.0", Phase: UpdateWaiting, release: release})

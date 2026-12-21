@@ -110,6 +110,8 @@ github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646 h1:zYyBkD/k9seD2A7fsi6
 github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646/go.mod h1:jpp1/29i3P1S/RLdc7JQKbRpFeM1dOBd8T9ki5s+AY8=
 github.com/nsgo-dev/nsgo v0.6.1-nightly.20261213.0.20261214025002-f55a62579854 h1:XnS3+aN0+lvKXz2mHgUj3X4Xgebj8Yt5C9kZWkJpoJM=
 github.com/nsgo-dev/nsgo v0.6.1-nightly.20261213.0.20261214025002-f55a62579854/go.mod h1:uCp4FOic4pL4WG6UJPNVK72rF4CPQXceEvhC8m7fBrY=
+github.com/nsgo-dev/nsgo v0.7.1-0.20261221234402-9fe35d20ee56 h1:i4gMSulQgYl5wC6YU04jwF8mzELQJOieBkNptIqBXZM=
+github.com/nsgo-dev/nsgo v0.7.1-0.20261221234402-9fe35d20ee56/go.mod h1:GQeiXjTPsaFQgaF7vIx87dJ0ZiMo9BqyQzcTAcYko0A=
 github.com/pelletier/go-toml/v2 v2.4.3 h1:GTRvJQutkOSftxIFD5xw9aepkYNuPWmVJpffdDPYVpY=
 github.com/pelletier/go-toml/v2 v2.4.3/go.mod h1:2gIqNv+qfxSVS7cM2xJQKtLSTLUE9V8t9Stt+h56mCY=
 github.com/power-devops/perfstat v0.0.0-20260916203055-22a1a467d9f0 h1:XA01Vk/wv9YikCi1V51yRzIHPMT5of9+cMpZoZvDn/M=
