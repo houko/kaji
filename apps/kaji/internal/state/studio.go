@@ -218,6 +218,96 @@ func (s *StudioState) Accept(item protocol.BotItem) {
 	s.app.Bots.UpsertItem(item)
 }
 
+// CommandAgent sends a direct prompt or live steering instruction to any managed agent without leaving Studio.
+func (s *StudioState) CommandAgent(agentID, text string, steer bool, done func(bool)) {
+	text = strings.TrimSpace(text)
+	cl := s.app.Client()
+	if cl == nil {
+		s.app.NotifyError(locales.DaemonNotConnected(s.cx))
+		if done != nil {
+			done(false)
+		}
+		return
+	}
+	if agentID == "" || text == "" {
+		if done != nil {
+			done(false)
+		}
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		var (
+			ag  protocol.AgentSnapshot
+			err error
+		)
+		if steer {
+			ag, err = cl.SteerAgent(ctx, agentID, text)
+			if err != nil {
+				// Fall back to queued message if live steering is unavailable for the provider or turn already ended.
+				ag, err = cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: agentID, Text: text, Queue: true})
+			}
+		} else {
+			ag, err = cl.SendMessage(ctx, protocol.SendAgentMessageRequest{AgentID: agentID, Text: text})
+		}
+		s.cx.Post(func() {
+			if cl != s.app.Client() {
+				if done != nil {
+					done(false)
+				}
+				return
+			}
+			if err != nil {
+				s.app.NotifyError(err.Error())
+				if done != nil {
+					done(false)
+				}
+				return
+			}
+			s.app.upsertAgent(ag)
+			if done != nil {
+				done(true)
+			}
+		})
+	}()
+}
+
+// BroadcastGroup posts a directive to a bot group from the Central Control Room.
+func (s *StudioState) BroadcastGroup(groupID, content string, done func(bool)) {
+	content = strings.TrimSpace(content)
+	cl := s.app.Client()
+	if cl == nil || groupID == "" || content == "" {
+		if done != nil {
+			done(false)
+		}
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		_, err := cl.SendBotGroupMessage(ctx, protocol.BotGroupSendRequest{GroupID: groupID, Content: content})
+		s.cx.Post(func() {
+			if cl != s.app.Client() {
+				if done != nil {
+					done(false)
+				}
+				return
+			}
+			if err != nil {
+				s.app.NotifyError(err.Error())
+				if done != nil {
+					done(false)
+				}
+				return
+			}
+			if done != nil {
+				done(true)
+			}
+		})
+	}()
+}
+
 func (s *StudioState) ReadReports(done func([]protocol.StudioReport)) {
 	cl := s.app.Client()
 	if cl == nil {

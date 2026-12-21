@@ -64,12 +64,55 @@ type Floor struct {
 	LiftDepart, LiftCancel bool
 	Finish, Furniture      int
 	HidePlants             bool
+	// ControlRoom enables the elevated tactical 3D Central Control Room overview with floor-wide telemetry and dispatch beams.
+	ControlRoom      bool
+	FocusRoom        string
+	FocusSeat        int
+	SelectedEmployee string
+	// CommandBeams is a pointer so Floor stays comparable for core.NewMemo.
+	CommandBeams *[]CommandBeam
+}
+
+// Seat status values for Crew.SeatStatuses.
+const (
+	SeatIdle        = "idle"
+	SeatWorking     = "working"
+	SeatThinking    = "thinking"
+	SeatAttention   = "attention"
+	SeatError       = "error"
+	SeatCelebrating = "celebrating"
+)
+
+// CommandBeam describes an animated 3D dispatch or transfer arc shown on the office floor.
+type CommandBeam struct {
+	ID       uint64
+	FromRoom string  // "" or "@ceo" starts from the central executive hub
+	ToRoom   string  // target room ID
+	ToSeat   int     // -1 targets room center; 0..3 targets a specific seat
+	Kind     string  // "command" | "dispatch" | "reassign" | "broadcast" | "approve"
+	Duration float32 // seconds; <= 0 defaults to 3.0
+}
+
+// NewCommandBeams returns a comparable pointer for Floor.CommandBeams.
+func NewCommandBeams(beams ...CommandBeam) *[]CommandBeam {
+	if len(beams) == 0 {
+		return nil
+	}
+	cp := make([]CommandBeam, len(beams))
+	copy(cp, beams)
+	return &cp
+}
+
+type activeBeam struct {
+	beam  CommandBeam
+	start float32
 }
 
 // Crew is who sits in one office room and what they are doing.
 type Crew struct {
-	Working     [4]bool
-	Reporting   bool // The lead presenting the oldest outstanding sign-off at the executive desk.
+	Working      [4]bool
+	SeatStatuses [4]string // "" | "idle" | "working" | "thinking" | "attention" | "error" | "celebrating"
+	Reporting    bool      // The lead presenting the oldest outstanding sign-off at the executive desk.
 	Job         string
 	Report      ScreenReport
 	Workload    Workload
@@ -119,9 +162,12 @@ type world struct {
 	arrive        func(room string)
 	inspect       func(int)
 	// Office mode state, owned by officescene.go, pose.go and officeplan.go.
-	scn   *officeScene
-	crowd *crowd
-	plan  *officePlan
+	scn         *officeScene
+	crowd       *crowd
+	plan        *officePlan
+	controlRoom bool
+	beams       []activeBeam
+	seenBeams   map[uint64]bool
 }
 
 // frame places a room's set: the origin of its back edge and the yaw that turns its front, local +Z, toward the player.
@@ -209,8 +255,9 @@ const (
 	Playtest     = -14
 	LiveBoard    = -15
 	MeetingTable = -16
-	Library      = -17
-	Operations   = -18
+	Library           = -17
+	Operations        = -18
+	ToggleControlRoom = -19
 )
 
 func starPosition(room string) vec {
@@ -269,9 +316,10 @@ func (w *world) walkInto(room string) {
 	}
 }
 
-// signHit is a drawn room sign's screen rectangle.
+// signHit is a drawn room sign's or employee tag's screen rectangle.
 type signHit struct {
 	room           string
+	seat           int // -1 for room/hub signs, 0..3 for employee tags
 	x0, y0, x1, y1 float32
 }
 
@@ -500,9 +548,42 @@ func (w *world) advanceJump(dt float32, request bool) {
 	w.height = jumpHeight * 4 * u * (1 - u)
 }
 
+func (w *world) syncBeams(f Floor) {
+	if f.CommandBeams != nil {
+		if w.seenBeams == nil {
+			w.seenBeams = map[uint64]bool{}
+		}
+		for _, b := range *f.CommandBeams {
+			if b.ID == 0 || w.seenBeams[b.ID] || b.ToRoom == "" {
+				continue
+			}
+			w.seenBeams[b.ID] = true
+			if b.Duration <= 0 {
+				b.Duration = 3.0
+			}
+			w.beams = append(w.beams, activeBeam{beam: b, start: w.elapsed})
+		}
+	}
+	if len(w.beams) == 0 {
+		return
+	}
+	keep := w.beams[:0]
+	for _, ab := range w.beams {
+		dur := ab.beam.Duration
+		if dur <= 0 {
+			dur = 3.0
+		}
+		if w.elapsed-ab.start < dur {
+			keep = append(keep, ab)
+		}
+	}
+	w.beams = keep
+}
+
 func (w *world) step(dt float32, f Floor, talk func(int)) {
 	w.office = f.Office
 	w.hires = f.Hires
+	w.controlRoom = f.ControlRoom
 	if w.level != f.Level || w.upper != f.Upper || w.wing != f.Wing {
 		w.level = f.Level
 		w.wing = f.Wing
@@ -514,10 +595,11 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 			w.enter(f.Room)
 		}
 	}
-	if w.ride.car == 0 && w.room != f.Room {
+	if w.ride.car == 0 && !f.ControlRoom && w.room != f.Room {
 		w.visit(f.Room)
 	}
 	w.elapsed += dt
+	w.syncBeams(f)
 	defer func() {
 		if f.FirstPerson && (!w.walking || w.travel || f.Lift != 0) {
 			w.planner().walkSpeed = 0
@@ -573,6 +655,14 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 	request := w.keys.JustPressed("jump") || w.jumped != f.Jump
 	w.jumped = f.Jump
 	w.advanceJump(dt, request && !f.Menu && !f.Closeup && !f.Portrait)
+	if f.ControlRoom && w.office {
+		w.walking = false
+		w.target = w.player
+		w.pending = -1
+		w.travel = false
+		w.planner().route = nil
+		return
+	}
 	if f.Menu && w.office && w.travel {
 		w.walking = w.officeWalk(dt)
 		if !w.walking {
@@ -798,7 +888,7 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 		w.inspect(ResumeFloor)
 		f.Menu = false
 	}
-	if w.room != f.Room {
+	if !f.ControlRoom && w.room != f.Room {
 		w.visit(f.Room)
 	}
 	cam := w.camera(width / height)
@@ -810,9 +900,18 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 		w.leaveObject()
 		for i := len(w.signs) - 1; i >= 0; i-- {
 			if s := w.signs[i]; x >= s.x0 && x <= s.x1 && y >= s.y0 && y <= s.y1 {
+				if f.ControlRoom && s.seat >= 0 {
+					if w.arrive != nil {
+						w.arrive(s.room)
+					}
+					if w.inspect != nil {
+						w.inspect(s.seat)
+					}
+					return
+				}
 				switch s.room {
 				case "@lift":
-					if f.ActiveFloors() > 1 {
+					if f.ActiveFloors() > 1 && !f.ControlRoom {
 						w.callLift(nearestLift(w.player.X))
 					}
 				case "@board":
@@ -824,7 +923,16 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 						w.inspect(floorDesk(w.level))
 					}
 				default:
-					w.walkInto(s.room)
+					if f.ControlRoom {
+						if w.arrive != nil {
+							w.arrive(s.room)
+						}
+						if w.inspect != nil {
+							w.inspect(Department)
+						}
+					} else {
+						w.walkInto(s.room)
+					}
 				}
 				return
 			}
@@ -852,12 +960,22 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 				}
 				head, _, visible := cam.WorldToScreen(p.pos.Add(vec{Y: tagHeight(p.standing)}), width, height)
 				reach := max(12, (foot.Y-head.Y)*.38)
+				if f.ControlRoom {
+					reach = max(16, reach)
+				}
 				if visible && absf(x-head.X) < reach && y >= head.Y-15 && y <= foot.Y+5 && depth < best {
 					room, seat, best = c.Room, p.seat, depth
 				}
 			}
 		}
 		if seat >= 0 {
+			if f.ControlRoom {
+				if w.arrive != nil {
+					w.arrive(room)
+				}
+				w.inspect(seat)
+				return
+			}
 			if room != w.room {
 				w.visit(room)
 				if w.arrive != nil {
@@ -867,6 +985,9 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 			w.inspect(seat)
 			return
 		}
+	}
+	if f.ControlRoom {
+		return
 	}
 	if f.Star {
 		spot := starPosition(f.Room)

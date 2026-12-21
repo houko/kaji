@@ -247,8 +247,31 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	room := core.NewSignal(cx, 0)
 	menu := core.NewSignal(cx, false)
 	firstPerson := core.NewSignal(cx, false)
+	controlRoom := core.NewSignal(cx, false)
+	controlSelectedID := core.NewSignal(cx, "")
+	controlFocusRoom := core.NewSignal(cx, "")
+	controlFocusSeat := core.NewSignal(cx, -1)
+	controlBeams := core.NewSignalFunc(cx, []studio.CommandBeam(nil), func(a, b []studio.CommandBeam) bool { return false })
+	emitBeam := func(fromRoom, toRoom string, toSeat int, beamKind string) {
+		if toRoom == "" {
+			return
+		}
+		list := slices.Clone(controlBeams.GetUntracked())
+		if len(list) >= 24 {
+			list = list[len(list)-23:]
+		}
+		list = append(list, studio.CommandBeam{
+			ID:       newBeamID(),
+			FromRoom: fromRoom,
+			ToRoom:   toRoom,
+			ToSeat:   toSeat,
+			Kind:     beamKind,
+			Duration: 3.0,
+		})
+		controlBeams.Set(list)
+	}
 	toggleCamera := func() {
-		if !menu.Get() {
+		if !menu.Get() && !controlRoom.Get() {
 			firstPerson.Set(!firstPerson.Get())
 		}
 	}
@@ -441,6 +464,34 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		selected.Set(0)
 		section.Set("tasks")
 		openPanel(department)
+	}
+	enterControlRoom := func() {
+		menu.Set(false)
+		firstPerson.Set(false)
+		if inWing() {
+			wingIndex.Set(-1)
+		}
+		controlRoom.Set(true)
+	}
+	exitControlRoom := func() {
+		controlRoom.Set(false)
+		controlSelectedID.Set("")
+		controlFocusRoom.Set("")
+		controlFocusSeat.Set(-1)
+	}
+	toggleControlRoom := func() {
+		if controlRoom.GetUntracked() {
+			exitControlRoom()
+		} else {
+			enterControlRoom()
+		}
+	}
+	if !terminal {
+		cx.OnKeyWith("c", core.KeyOptions{When: core.KeyNotEditing}, func() {
+			if !inWing() {
+				toggleControlRoom()
+			}
+		})
 	}
 	// A draft stays with the selected product and department even when an inbox item interrupts it.
 	draft := func() *assignmentDraft {
@@ -675,6 +726,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		staff, list := staffHere(), visibleWork()
 		floor := *officeStaffFloor(base, staff, items(), list)
 		assignWorkloads(&floor, staff, list)
+		enrichFloorStatuses(&floor, items(), app.Agents.Get(), time.Now())
 		return &floor
 	}, func(a, b *[12]studio.Crew) bool { return *a == *b })
 	crewOf := func(i int) studio.Crew { return present.Get()[i] }
@@ -709,8 +761,8 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		report := progress()
 		prefs := house.Get()
 		idx := floorIndex.Get()
-		f := studio.Floor{Kind: kind(), Floors: floors(), Hires: company().Hires, Hints: aimHints(cx), FirstPerson: firstPerson.Get(), Finish: prefs.Finish[idx], Furniture: prefs.Furniture[idx], HidePlants: prefs.HidePlants[idx], Product: find(baseID.Get()).WorkspaceID, Evening: house.Get().Evening[floorIndex.Get()], Level: idx, Upper: idx > 0, Room: c.Room, Selected: max(0, focus), Active: c.Active, Names: c.Names, Menu: menu.Get(), Closeup: menu.Get() && (panelMode.Get() == profile || panelMode.Get() == personnel && employee.Get().ID != "") && focus >= 0, Office: true, Crews: present.Get(), Explore: true, Board: locales.StudioBoard(cx) + "  " + report.Progress(), Executive: executiveTitle(idx)}
-		if !collapsed.Get() && cx.Env().Window().Width >= 920 && cx.Env().Window().Height >= 610 {
+		f := studio.Floor{Kind: kind(), Floors: floors(), Hires: company().Hires, Hints: aimHints(cx), FirstPerson: firstPerson.Get(), Finish: prefs.Finish[idx], Furniture: prefs.Furniture[idx], HidePlants: prefs.HidePlants[idx], Product: find(baseID.Get()).WorkspaceID, Evening: house.Get().Evening[floorIndex.Get()], Level: idx, Upper: idx > 0, Room: c.Room, Selected: max(0, focus), Active: c.Active, Names: c.Names, Menu: menu.Get(), Closeup: menu.Get() && (panelMode.Get() == profile || panelMode.Get() == personnel && employee.Get().ID != "") && focus >= 0, Office: true, Crews: present.Get(), Explore: true, Board: locales.StudioBoard(cx) + "  " + report.Progress(), Executive: executiveTitle(idx), ControlRoom: controlRoom.Get(), FocusRoom: controlFocusRoom.Get(), FocusSeat: controlFocusSeat.Get(), SelectedEmployee: controlSelectedID.Get(), CommandBeams: studio.NewCommandBeams(controlBeams.Get()...)}
+		if !controlRoom.Get() && !collapsed.Get() && cx.Env().Window().Width >= 920 && cx.Env().Window().Height >= 610 {
 			f.MapTitle = locales.StudioMap(cx)
 		}
 		if f.Menu {
@@ -2510,7 +2562,51 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			}
 			return
 		}
+		if controlRoom.GetUntracked() {
+			switch i {
+			case studio.ToggleControlRoom:
+				toggleControlRoom()
+			case studio.ProjectBoard, studio.CEOOffice:
+				controlSelectedID.Set("")
+				controlFocusRoom.Set("")
+				controlFocusSeat.Set(-1)
+			case studio.Department:
+				controlFocusSeat.Set(-1)
+				if rm := controlFocusRoom.GetUntracked(); rm != "" {
+					if idx := slices.IndexFunc(rooms, func(r studioRoom) bool { return r.id == rm }); idx >= 0 {
+						c := crewOf(idx)
+						if c.Employees[0] != "" {
+							controlSelectedID.Set(c.Employees[0])
+						} else if c.Keys[0] != "" {
+							controlSelectedID.Set(c.Keys[0])
+						} else {
+							controlSelectedID.Set("")
+						}
+					}
+				}
+			default:
+				if i >= 0 && i < 4 {
+					controlFocusSeat.Set(i)
+					rm := controlFocusRoom.GetUntracked()
+					if rm == "" {
+						rm = currentRoom().id
+						controlFocusRoom.Set(rm)
+					}
+					if idx := slices.IndexFunc(rooms, func(r studioRoom) bool { return r.id == rm }); idx >= 0 {
+						c := crewOf(idx)
+						if c.Employees[i] != "" {
+							controlSelectedID.Set(c.Employees[i])
+						} else if c.Keys[i] != "" {
+							controlSelectedID.Set(c.Keys[i])
+						}
+					}
+				}
+			}
+			return
+		}
 		switch i {
+		case studio.ToggleControlRoom:
+			toggleControlRoom()
 		case studio.ResumeFloor:
 			menu.Set(false)
 		case studio.ToggleCamera:
@@ -2946,6 +3042,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		core.View{Style: row, Children: []core.Node{
 			ui.Textf(func() string { return locales.StudioOperations(cx) }, 16, ui.Semibold, white),
 			core.View{Style: core.Style{FlexGrow: 1}},
+			small("studio-exec-control-room", lucide.Radio, func() string { return locales.StudioControlRoom(cx) }, enterControlRoom),
 			small("studio-people", lucide.Users, func() string { return locales.StudioTeam(cx) + " · " + fmt.Sprint(total().staff) }, func() { openPanel(people) }),
 			motion.Action{TestID: "studio-new-work", Size: ui.SizeSmall, Icon: lucide.Plus, TextFunc: func() string { return locales.StudioNewTask(cx) }, OnPress: func() {
 				chooseRoom(1)
@@ -3223,7 +3320,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		milestone.Set("")
 		openPanel(department)
 	}
-	hud := core.Show{When: func() bool { return !inWing() }, Then: func(cx *core.Scope) core.Node {
+	hud := core.Show{When: func() bool { return !inWing() && !controlRoom.Get() }, Then: func(cx *core.Scope) core.Node {
 		return core.Dynamic(func(cx *core.Scope) core.Node {
 			win := cx.Env().Window()
 			smallWindow := win.Width < 920 || win.Height < 610
@@ -3257,6 +3354,8 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 						display = func() string { return strings.TrimSuffix(label(), " · V") }
 					case "studio-interact":
 						key = "F"
+					case "studio-control-room":
+						key = "C"
 					}
 					nodes = append(nodes, ui.Textf(display, 14, ui.Semibold, ink))
 					if key != "" && !smallWindow {
@@ -3278,10 +3377,11 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			}
 			team := action("studio-hud-team", lucide.Users, func() string { return fmt.Sprintf("%s  %d", locales.StudioTeam(cx), summary().staff) }, func() { openPanel(people) }, false, smallWindow || browsing)
 			live := action("studio-live", lucide.ChartLine, func() string { return locales.StudioLiveBoard(cx) }, func() { openPanel(liveBoard) }, false, smallWindow || browsing)
+			ctrlBtn := action("studio-control-room", lucide.Radio, func() string { return locales.StudioControlRoom(cx) }, enterControlRoom, false, smallWindow || browsing)
 			if slim {
 				header = append(header, action("studio-board", lucide.FolderKanban, projectName, boardButton, false, true), action("studio-alerts", lucide.ConciergeBell, func() string { return locales.StudioInbox(cx) }, func() { filter.Set(0); openPanel(inbox) }, false, true), action("studio-map", lucide.Map, func() string { return locales.StudioMap(cx) }, func() { openPanel(directory) }, false, true))
 				if browsing {
-					header = append(header, team, live)
+					header = append(header, team, live, ctrlBtn)
 				}
 			}
 			head := []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, JustifyContent: core.JustifySpaceBetween}, Children: header}}
@@ -3394,7 +3494,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 						return core.View{TestID: "studio-key-guide", Style: core.Style{Background: glass, Padding: core.Symmetric(5, 12), CornerRadius: 12}, Children: []core.Node{ui.Textf(func() string { return locales.StudioHint(cx) }, 12, ui.Medium, white)}}
 					}},
 					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.All(7), Background: surface, CornerRadius: 17, Gap: 4}, Children: []core.Node{
-						team, live, action("studio-hud-assign", lucide.Plus, func() string { return locales.StudioNewTask(cx) }, assignTask, true, false),
+						team, ctrlBtn, live, action("studio-hud-assign", lucide.Plus, func() string { return locales.StudioNewTask(cx) }, assignTask, true, false),
 						action("studio-interact", lucide.MessageCircle, interact, func() { openPanel(department) }, false, false),
 						action("studio-camera", lucide.Eye, camera, toggleCamera, false, smallWindow),
 						action("studio-hud-keys", lucide.Keyboard, func() string { return locales.StudioHint(cx) }, func() { showKeys.Set(!showKeys.Get()) }, false, true),
@@ -3524,9 +3624,54 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			return core.View{TestID: "studio-wing-overlay", Style: core.Style{Position: core.Absolute, Left: core.Pt(14), Right: core.Pt(14), Bottom: core.Pt(18), AlignItems: core.AlignCenter, Gap: 8}, Children: bottom}
 		})
 	}}
+	controlOverlay := core.Show{When: controlRoom.Get, Then: func(cx *core.Scope) core.Node {
+		return studioControlRoomOverlay(cx, controlRoomDeps{
+			app:        app,
+			game:       game,
+			kind:       kind,
+			floors:     floors,
+			floorIndex: floorIndex,
+			house:      house,
+			items:      items,
+			find:       find,
+			bots:       roster,
+			roomName:   roomName,
+			projectID:  project.GetUntracked,
+			seatCount:  seatCount,
+			selectedID: controlSelectedID,
+			focusRoom:  controlFocusRoom,
+			focusSeat:  controlFocusSeat,
+			emitBeam:   emitBeam,
+			exitControl: exitControlRoom,
+			defaultStarter: func(roomID string, lvl int) protocol.BotCreateRequest {
+				rm := rooms[1]
+				for _, r := range rooms {
+					if r.id == roomID {
+						rm = r
+						break
+					}
+				}
+				name := roomLead(company(), rm, lvl)
+				provider, model := "demo", "kaji-fast"
+				if cfg := app.Home.Config.GetUntracked(); project.GetUntracked() != "" && cfg.Provider != "" {
+					provider, model = cfg.Provider, cfg.Model
+				}
+				return protocol.BotCreateRequest{
+					Name:     name,
+					Provider: provider,
+					Model:    model,
+					Purpose:  roomName(roomID, lvl),
+				}
+			},
+		})
+	}}
 	return core.View{TestID: "studio-surface", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Overflow: core.Hidden, Background: colors.Background()}, Children: []core.Node{
 		core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Overflow: core.Hidden}, Children: []core.Node{
 			studio.View(cx, floor, open, func(id string) {
+				if controlRoom.GetUntracked() {
+					controlFocusRoom.Set(id)
+					return
+				}
 				if i := slices.IndexFunc(rooms, func(r studioRoom) bool { return r.id == id }); i >= 0 {
 					if inWing() {
 						wingRoom.Set(i)
@@ -3537,7 +3682,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 					chooseRoom(i)
 				}
 			},
-				wingHeader, wingHUD, hud, panel, liftPicker),
+				wingHeader, wingHUD, hud, controlOverlay, panel, liftPicker),
 			core.Show{When: func() bool { return menu.Get() && panelMode.Get() == liveBoard }, Then: func(cx *core.Scope) core.Node {
 				return studioLiveBoard(cx, &rendered, func(now time.Time) wallStats {
 					s := wallSnapshot(items(), house.Get(), company(), total(), now)
@@ -3553,7 +3698,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 						}
 					}
 					return s
-				}, app.ConnStatus.Get, game.Ready.Get, roomName, projectLabel, assignTask, func() { menu.Set(false) }, func(id string, mode int) {
+				}, app.ConnStatus.Get, game.Ready.Get, roomName, projectLabel, assignTask, enterControlRoom, func() { menu.Set(false) }, func(id string, mode int) {
 					if it := find(id); it.Studio != nil {
 						show(it)
 						if mode > 0 && len(it.Studio.Tasks) > 0 {
