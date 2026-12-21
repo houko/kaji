@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,6 +48,7 @@ type Manager struct {
 	mu       sync.RWMutex
 	homeDir  string
 	config   protocol.DaemonConfig
+	agentRef string
 	serverID string
 	keypair  relay.KeyPair
 }
@@ -145,6 +147,7 @@ func (m *Manager) UpdateConfig(fn func(*protocol.DaemonConfig)) (protocol.Daemon
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	next := m.config
+	next.Providers = maps.Clone(m.config.Providers)
 	fn(&next)
 	// The group layout marker is daemon-owned; a client replacing the whole config never carries it.
 	next.KajiToolGroupsVersion = m.config.KajiToolGroupsVersion
@@ -282,8 +285,8 @@ func (m *Manager) configPath() string {
 
 func (m *Manager) loadOrInitConfig() error {
 	path := m.configPath()
-	b, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
+	b, ref, err := m.readConfig()
+	if errors.Is(err, errNoConfig) {
 		m.config.KajiToolGroupsVersion = protocol.KajiToolGroupsLayoutVersion
 		return m.saveConfigLocked(m.config)
 	}
@@ -297,7 +300,8 @@ func (m *Manager) loadOrInitConfig() error {
 	if err := validateConfig(cfg); err != nil {
 		return fmt.Errorf("parse %s: %w", path, err)
 	}
-	if protocol.MigrateKajiToolGroups(&cfg) {
+	m.agentRef = ref
+	if protocol.MigrateKajiToolGroups(&cfg) || ref == "" && (len(cfg.Providers) != 0 || len(cfg.CustomACP) != 0) {
 		if err := m.saveConfigLocked(cfg); err != nil {
 			return fmt.Errorf("migrate %s: %w", path, err)
 		}
@@ -331,7 +335,7 @@ func (m *Manager) saveConfigLocked(cfg protocol.DaemonConfig) error {
 	if err != nil {
 		return err
 	}
-	return WriteFileAtomic(m.configPath(), b, 0o600)
+	return m.writeConfig(b)
 }
 
 func (m *Manager) loadOrInitServerID() error {

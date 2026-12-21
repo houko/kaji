@@ -111,6 +111,7 @@ type Daemon struct {
 
 	// secrets keeps the write-only secrets injected into workspace processes and masked in their output (see handlers_secrets.go).
 	secrets *secrets.Service
+	preferencesMu sync.Mutex
 
 	// awake holds the host sleep assertion per DaemonConfig.KeepAwake.
 	awake      *power.Holder
@@ -1990,7 +1991,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}, nil)
 
 	case protocol.MsgDaemonConfigGetReq:
-		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, d.cfgMgr.Config(), nil)
+		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, publicDaemonConfig(d.cfgMgr.Config()), nil)
 
 	case protocol.MsgDaemonConfigSetReq:
 		var next protocol.DaemonConfig
@@ -2000,6 +2001,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		hooksWereEnabled := d.cfgMgr.Config().EnableTerminalAgentHooks
 		saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
+			preserveEnvironments(&next, *c)
 			passHash := c.PasswordHash
 			*c = next
 			c.PasswordHash = passHash
@@ -2016,7 +2018,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.remoteDesktopConfigChanged(saved)
 			go d.schedules.LimitsChanged()
 		}
-		d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, saved, err)
+		d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, publicDaemonConfig(saved), err)
 
 	case protocol.MsgDaemonPairingReq:
 		offer := d.cfgMgr.PairingOffer(d.listenAddr)
@@ -2033,7 +2035,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.remoteDesktopConfigChanged(cfg)
 			go d.schedules.LimitsChanged()
 		}
-		d.sendSessionReply(client, protocol.MsgDaemonReloadResp, sm.RequestID, cfg, err)
+		d.sendSessionReply(client, protocol.MsgDaemonReloadResp, sm.RequestID, publicDaemonConfig(cfg), err)
 
 	case protocol.MsgImportSessionReq:
 		var req protocol.CreateAgentRequest

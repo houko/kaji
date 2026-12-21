@@ -16,6 +16,19 @@ import (
 // handleProviderCatalogRPC serves provider catalog refresh, diagnostics, update checks and updates, provider-native commands, and the ACP preset catalog.
 func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
+	case protocol.MsgAgentPreferencesGetReq:
+		prefs, err := d.agentPreferences(nil)
+		d.sendSessionReply(client, protocol.MsgAgentPreferencesGetResp, sm.RequestID, prefs, err)
+		return true
+	case protocol.MsgAgentPreferencesUpdateReq:
+		var change protocol.AgentPreferenceChange
+		if err := json.Unmarshal(sm.Data, &change); err != nil {
+			d.sendSessionReply(client, protocol.MsgAgentPreferencesUpdateResp, sm.RequestID, nil, err)
+			return true
+		}
+		prefs, err := d.agentPreferences(&change)
+		d.sendSessionReply(client, protocol.MsgAgentPreferencesUpdateResp, sm.RequestID, prefs, err)
+		return true
 	case protocol.MsgProviderVerifyReq:
 		var req protocol.ProviderVerifyRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
@@ -69,7 +82,7 @@ func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient,
 		var req protocol.ACPCatalogAddRequest
 		_ = json.Unmarshal(sm.Data, &req)
 		cfg, err := d.addACPCatalogEntry(req.ID)
-		d.sendSessionReply(client, protocol.MsgACPCatalogAddResp, sm.RequestID, cfg, err)
+		d.sendSessionReply(client, protocol.MsgACPCatalogAddResp, sm.RequestID, publicDaemonConfig(cfg), err)
 		return true
 	}
 	return false
@@ -169,4 +182,5 @@ func (d *Daemon) replaceProviders(cfg protocol.DaemonConfig) {
 	if old != nil {
 		old.Retire()
 	}
+	d.broadcastSessionEvent(protocol.MsgProviderSettingsChanged, struct{}{})
 }

@@ -33,6 +33,48 @@ type Store struct {
 
 // Open opens or initializes the SQLite database in homeDir/kaji.db (or ":memory:").
 func Open(homeDir string) (*Store, error) {
+	s, err := openDatabase(homeDir)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.migrate(); err != nil {
+		_ = s.Close()
+		return nil, err
+	}
+	if err := s.migrateAccess(); err != nil {
+		_ = s.Close()
+		return nil, err
+	}
+	if err := s.migrateProviderSubagents(); err != nil {
+		_ = s.Close()
+		return nil, err
+	}
+	if err := s.migrateParkedSessions(); err != nil {
+		_ = s.Close()
+		return nil, err
+	}
+	if err := s.migrateBots(); err != nil {
+		_ = s.Close()
+		return nil, err
+	}
+	s.loadSequences()
+	return s, nil
+}
+
+// OpenSecrets opens just the sealed records for the offline config CLI, without running unrelated daemon migrations.
+func OpenSecrets(homeDir string) (*Store, error) {
+	s, err := openDatabase(homeDir)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.migrateSecrets(); err != nil {
+		_ = s.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func openDatabase(homeDir string) (*Store, error) {
 	dsn := ":memory:"
 	if homeDir != "" && homeDir != ":memory:" {
 		dsn = filepath.Join(homeDir, "kaji.db")
@@ -42,7 +84,7 @@ func Open(homeDir string) (*Store, error) {
 		return nil, fmt.Errorf("open sqlite: %w", err)
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;`); err != nil {
+	if _, err := db.Exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;`); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("sqlite pragmas: %w", err)
 	}
@@ -50,27 +92,6 @@ func Open(homeDir string) (*Store, error) {
 		db:         db,
 		generation: time.Now().UnixNano(),
 	}
-	if err := s.migrate(); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	if err := s.migrateAccess(); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	if err := s.migrateProviderSubagents(); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	if err := s.migrateParkedSessions(); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	if err := s.migrateBots(); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	s.loadSequences()
 	return s, nil
 }
 
