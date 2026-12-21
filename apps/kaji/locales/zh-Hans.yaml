@@ -1037,7 +1037,23 @@ voiceTitle:
 voiceSettingsSaved:
   message: 语音设置已保存
 voiceSubtitle:
-  message: 配置实时听写（系统原生语音识别或麦克风 + Whisper STT）及语音合成播放。
+  message: 听写提示词并朗读回复。
+voiceRecognition:
+  message: 语音识别
+voiceSystem:
+  message: 系统默认
+voiceServer:
+  message: 服务端（Whisper）
+voiceLocal:
+  message: 本机（X-ASR）
+voiceLocalDetail:
+  message: 支持中文和英文，首次使用会下载模型和运行库。
+voiceLocalPreparing:
+  message: 正在准备 X-ASR…
+voiceLocalReady:
+  message: X-ASR 已就绪，点击麦克风开始听写。
+voiceLocalUnavailable:
+  message: 当前平台不支持本机语音识别。
 voiceModeToggle:
   message: 双工语音模式（听写自动发送并朗读回复）
 voiceServerSTTToggle:

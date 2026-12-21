@@ -164,6 +164,11 @@ func VoiceDictationVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:local-model-row-whisper-base-en", 5*time.Second)
 	app.WaitFor("id:local-model-download-whisper-base-en", 3*time.Second)
 	app.Press("id:settings-voice-agent-switch")
+	if state.LocalVoiceSupported {
+		app.Press("id:settings-dictation-engine")
+		app.Press("id:dictation-x-asr")
+		app.WaitFor("text:X-ASR · zh / en", 3*time.Second)
+	}
 	app.Settle()
 	app.Screenshot("settings-voice")
 }

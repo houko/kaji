@@ -378,17 +378,21 @@ func (s *AppState) UpsertWorkflowRun(run protocol.WorkflowRun) {
 	})
 }
 
-// ToggleVoiceDictation starts or stops live speech recognition (NSGo native or microphone+Whisper STT) into ComposerDraft.
+// ToggleVoiceDictation stops the current microphone owner before routing new recordings.
 func (s *AppState) ToggleVoiceDictation(cx *core.Scope) {
 	s.mu.Lock()
 	hasMic := s.micStream != nil
 	s.mu.Unlock()
-	if hasMic || s.UseServerSTT.GetUntracked() {
+	if hasMic {
 		s.ToggleServerMicDictation()
 		return
 	}
 
 	if s.VoiceRecording.GetUntracked() {
+		if s.Speech.stopLocal != nil {
+			s.Speech.stopLocal(true)
+			return
+		}
 		s.mu.Lock()
 		sess := s.speechSession
 		s.speechSession = nil
@@ -401,6 +405,18 @@ func (s *AppState) ToggleVoiceDictation(cx *core.Scope) {
 		return
 	}
 
+	switch s.DictationEngine.GetUntracked() {
+	case DictationServer:
+		s.ToggleServerMicDictation()
+		return
+	case DictationLocal:
+		if s.Speech.startLocal != nil {
+			s.Speech.startLocal()
+		} else {
+			s.NotifyError(locales.VoiceLocalUnavailable(cx))
+		}
+		return
+	}
 	baseDraft := s.ComposerDraft.GetUntracked()
 	sess, err := cx.StartSpeech(core.SpeechOptions{
 		Interim: true,

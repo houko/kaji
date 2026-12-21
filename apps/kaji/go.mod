@@ -9,11 +9,11 @@ require (
 	github.com/ebitengine/purego v0.11.3
 	github.com/elastic/go-freelru v0.16.0
 	github.com/google/uuid v1.6.0
-	github.com/modelcontextprotocol/go-sdk v1.9.0
+	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/nsgo-dev/game v0.5.4
-	github.com/nsgo-dev/nsgo v0.6.1-nightly.20261213.0.20261214025002-f55a62579854
-	github.com/nsgo-dev/nsgo-diagram v0.0.0-20261203130021-0ab7cd224942
-	github.com/nsgo-dev/nsgo-formula v0.0.0-20261203155912-c36a288be739
+	github.com/nsgo-dev/nsgo v0.7.0
+	github.com/nsgo-dev/nsgo-rich v0.0.0-20261219101903-94b69ac923df
+	github.com/nsgo-dev/nsgo-voice v0.0.0-20261219080528-e5c1d4fc79a6
 	github.com/sergeymakinen/go-ico v1.0.0
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/yldm-ai/kaji-assets/runtime v0.1.0
@@ -23,7 +23,7 @@ require (
 	github.com/yldm-ai/kaji/packages/relay v0.0.0
 	github.com/yldm-ai/kaji/packages/sshtunnel v0.0.0
 	github.com/yldm-tech/ai-logo/nsgo v1.22.0
-	golang.org/x/image v0.48.0
+	golang.org/x/image v0.49.0
 	mvdan.cc/sh/v3 v3.15.0
 )
 
@@ -47,7 +47,7 @@ require (
 	github.com/dlclark/regexp2/v2 v2.14.0 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
-	github.com/firede/limu v0.5.1 // indirect
+	github.com/firede/limu v0.5.2 // indirect
 	github.com/flynn/noise v1.1.0 // indirect
 	github.com/fsnotify/fsnotify v1.10.1 // indirect
 	github.com/gdamore/encoding v1.0.1 // indirect
