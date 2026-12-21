@@ -3,6 +3,8 @@
 package store
 
 import (
+	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -75,6 +77,25 @@ func (s *Store) ListSecrets(scope, scopeID string) ([]SecretRow, error) {
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// GetSecret returns a single sealed secret row if present.
+func (s *Store) GetSecret(scope, scopeID, name string) (SecretRow, bool, error) {
+	var r SecretRow
+	var created, updated int64
+	err := s.db.QueryRow(
+		`SELECT id, scope, scope_id, name, nonce, ciphertext, created_at, updated_at FROM secrets WHERE scope = ? AND scope_id = ? AND name = ?`,
+		scope, scopeID, name,
+	).Scan(&r.ID, &r.Scope, &r.ScopeID, &r.Name, &r.Nonce, &r.Ciphertext, &created, &updated)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return SecretRow{}, false, nil
+		}
+		return SecretRow{}, false, err
+	}
+	r.CreatedAt = time.Unix(0, created).UTC()
+	r.UpdatedAt = time.Unix(0, updated).UTC()
+	return r, true, nil
 }
 
 // DeleteSecret removes a secret and reports whether it existed.

@@ -16,16 +16,14 @@ require (
 	github.com/nsgo-dev/nsgo-formula v0.0.0-20261203155912-c36a288be739
 	github.com/sergeymakinen/go-ico v1.0.0
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
-	github.com/yldm-tech/ai-logo/nsgo v1.22.0
 	github.com/yldm-ai/kaji-assets/runtime v0.1.0
 	github.com/yldm-ai/kaji/packages/client v0.0.0
 	github.com/yldm-ai/kaji/packages/daemon v0.0.0
 	github.com/yldm-ai/kaji/packages/protocol v0.0.0
 	github.com/yldm-ai/kaji/packages/relay v0.0.0
 	github.com/yldm-ai/kaji/packages/sshtunnel v0.0.0
+	github.com/yldm-tech/ai-logo/nsgo v1.22.0
 	golang.org/x/image v0.48.0
-	golang.org/x/oauth2 v0.38.0
-	google.golang.org/api v0.319.0
 	mvdan.cc/sh/v3 v3.15.0
 )
 
@@ -105,12 +103,14 @@ require (
 	golang.org/x/exp v0.0.0-20261109185158-a52e3aef5920 // indirect
 	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
+	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/term v0.49.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 	golang.org/x/xerrors v0.0.0-20240903120638-7835f813f4da // indirect
+	google.golang.org/api v0.319.0 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb // indirect
 	google.golang.org/grpc v1.86.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect

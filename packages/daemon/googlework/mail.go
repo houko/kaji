@@ -1,4 +1,4 @@
-//go:build (darwin && !ios) || windows || (linux && !android)
+//go:build !js
 
 package googlework
 
@@ -17,7 +17,7 @@ import (
 
 type Draft struct {
 	To, Subject, Body    string
-	id, version, account string
+	ID, Version, Account string
 }
 
 func (s Service) inbox(ctx context.Context) ([]Item, error) {
@@ -84,24 +84,24 @@ func (s Service) Draft(ctx context.Context, d Draft) (Draft, error) {
 	if saved.Id == "" || saved.Message == nil || saved.Message.Id == "" {
 		return Draft{}, ErrChanged
 	}
-	d.id, d.version, d.account = saved.Id, saved.Message.Id, s.Email
+	d.ID, d.Version, d.Account = saved.Id, saved.Message.Id, s.Email
 	return d, nil
 }
 
 // A Gmail draft keeps its ID across edits, but the underlying message ID changes.
 func (s Service) check(ctx context.Context, d Draft) (*gmail.Service, error) {
-	if !s.Access.Mail || d.account != s.Email || d.id == "" || d.version == "" {
+	if !s.Access.Mail || d.Account != s.Email || d.ID == "" || d.Version == "" {
 		return nil, ErrChanged
 	}
 	api, err := gmail.NewService(ctx, option.WithHTTPClient(s.Client))
 	if err != nil {
 		return nil, err
 	}
-	current, err := api.Users.Drafts.Get("me", d.id).Format("minimal").Context(ctx).Do()
+	current, err := api.Users.Drafts.Get("me", d.ID).Format("minimal").Context(ctx).Do()
 	if err != nil {
 		return nil, err
 	}
-	if current.Message == nil || current.Message.Id != d.version {
+	if current.Message == nil || current.Message.Id != d.Version {
 		return nil, ErrChanged
 	}
 	return api, nil
@@ -120,6 +120,6 @@ func (s Service) SendConfirmed(ctx context.Context, d Draft) error {
 		return err
 	}
 	// Supply exactly the reviewed content, including during a concurrent Gmail edit.
-	_, err = api.Users.Drafts.Send("me", &gmail.Draft{Id: d.id, Message: &gmail.Message{Raw: raw}}).Context(ctx).Do()
+	_, err = api.Users.Drafts.Send("me", &gmail.Draft{Id: d.ID, Message: &gmail.Message{Raw: raw}}).Context(ctx).Do()
 	return err
 }

@@ -1,4 +1,4 @@
-//go:build (darwin && !ios) || windows || (linux && !android)
+//go:build !js
 
 package kiln
 
@@ -138,12 +138,16 @@ func Build(ctx context.Context, bin, root string, j Job, progress func(string)) 
 	}
 	res.Dir = dir
 	run := func(op string, args ...string) (report, error) {
-		progress(op)
+		if progress != nil {
+			progress(op)
+		}
 		return command(ctx, bin, dir, op, args...)
 	}
 	source := j.Source
 	if j.Template == "arcade" {
-		progress("init")
+		if progress != nil {
+			progress("init")
+		}
 		if err = os.CopyFS(dir, arcade); err != nil {
 			return res, err
 		}

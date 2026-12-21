@@ -197,3 +197,32 @@ func TestStreamMatchesWholeTextRedaction(t *testing.T) {
 		}
 	}
 }
+
+func TestInternalSecretsIsolated(t *testing.T) {
+	home := t.TempDir()
+	st, err := store.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	svc := NewService(st, home)
+	if err := svc.SetInternal("kaji.studio.google.workspace.v1", `{"token":"secret-oauth"}`); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := svc.GetInternal("kaji.studio.google.workspace.v1")
+	if err != nil || !ok || got != `{"token":"secret-oauth"}` {
+		t.Fatalf("GetInternal = %q, %v, %v", got, ok, err)
+	}
+	if list, err := svc.List(protocol.SecretScopeDaemon, ""); err != nil || len(list) != 0 {
+		t.Fatalf("internal secret leaked into List: %+v, %v", list, err)
+	}
+	if env, err := svc.Env(""); err != nil || len(env) != 0 {
+		t.Fatalf("internal secret leaked into Env: %+v, %v", env, err)
+	}
+	if err := svc.DeleteInternal("kaji.studio.google.workspace.v1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := svc.GetInternal("kaji.studio.google.workspace.v1"); err != nil || ok {
+		t.Fatalf("internal secret survived delete: ok=%v err=%v", ok, err)
+	}
+}

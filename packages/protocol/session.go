@@ -33,8 +33,10 @@ const (
 	// Workspaces & Labels
 	MsgFetchWorkspacesReq   = "fetch_workspaces_request"
 	MsgFetchWorkspacesResp  = "fetch_workspaces_response"
-	MsgCreateWorkspaceReq   = "workspace.create.request"
-	MsgCreateWorkspaceResp  = "workspace.create.response"
+	MsgCreateWorkspaceReq     = "workspace.create.request"
+	MsgCreateWorkspaceResp    = "workspace.create.response"
+	MsgCreateDemoWorkspaceReq  = "workspace.create_demo.request"
+	MsgCreateDemoWorkspaceResp = "workspace.create_demo.response"
 	MsgRenameWorkspaceReq   = "workspace.title.set.request"
 	MsgRenameWorkspaceResp  = "workspace.title.set.response"
 	MsgPinWorkspaceReq      = "workspace.pin.set.request"

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"time"
@@ -13,84 +14,151 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
-	gw "github.com/yldm-ai/kaji/apps/kaji/internal/googlework"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
-	"google.golang.org/api/googleapi"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func googleEntry(open func()) []core.Node {
 	return []core.Node{motion.Action{TestID: "studio-google", Icon: lucide.Cloud, TextFunc: func() string { return "Google" }, Size: ui.SizeSmall, Variant: ui.ButtonOutline, OnPress: open}}
 }
 
-func googleProblem(cx *core.Scope, err error) string {
-	var api *googleapi.Error
-	switch {
-	case err == nil, errors.Is(err, context.Canceled):
+func googleProblemCode(cx *core.Scope, code string) string {
+	switch code {
+	case "", protocol.GoogleWorkErrCanceled:
 		return ""
-	case errors.Is(err, gw.ErrStorage):
+	case protocol.GoogleWorkErrStorage:
 		return locales.GoogleWorkStoreError(cx)
-	case errors.Is(err, gw.ErrClient):
+	case protocol.GoogleWorkErrClient:
 		return locales.GoogleWorkInvalid(cx)
-	case errors.Is(err, gw.ErrInput):
+	case protocol.GoogleWorkErrInput:
 		return locales.GoogleWorkFields(cx)
-	case errors.Is(err, gw.ErrChanged):
+	case protocol.GoogleWorkErrChanged:
 		return locales.GoogleWorkChanged(cx)
-	case errors.Is(err, gw.ErrConsent), errors.As(err, &api) && api.Code == 401:
+	case protocol.GoogleWorkErrAuth:
 		return locales.GoogleWorkAuthError(cx)
-	case api != nil && api.Code == 403:
+	case protocol.GoogleWorkErrForbidden:
 		return locales.GoogleWorkForbidden(cx)
 	default:
 		return locales.GoogleWorkFailed(cx)
 	}
 }
 
-func googleWorkspace(cx *core.Scope, back func()) core.Node {
-	store := cx.Secrets()
+func googleProblem(cx *core.Scope, err error) string {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return ""
+	}
+	var ge *protocol.GoogleWorkError
+	if errors.As(err, &ge) {
+		return googleProblemCode(cx, ge.Code)
+	}
+	return locales.GoogleWorkFailed(cx)
+}
+
+func googleWorkspace(cx *core.Scope, app *state.AppState, back func()) core.Node {
 	ctx := cx.Context()
 	refresh := core.NewSignal(cx, 0)
 	redraw := func() { refresh.Set(refresh.GetUntracked() + 1) }
-	var account gw.Account
-	var client gw.Client
-	var product gw.Product
-	var items []gw.Item
-	var draft gw.Draft
+	var email string
+	var access protocol.GoogleWorkAccess
+	var clientID string
+	var product protocol.GoogleWorkProduct
+	var items []protocol.GoogleWorkItem
+	var draft protocol.GoogleWorkDraft
 	var status string
 	var busy, authorizing, creating, review, forget bool
-	var stop context.CancelFunc
+	var activeFlowID string
 	files, mail, events := core.NewSignal(cx, true), core.NewSignal(cx, false), core.NewSignal(cx, false)
 	title, to, body := core.NewSignal(cx, ""), core.NewSignal(cx, ""), core.NewSignal(cx, "")
 	start, minutes := core.NewSignal(cx, ""), core.NewSignal(cx, "30")
+
 	clearForm := func() {
 		creating, review = false, false
 		title.Set("")
 		to.Set("")
 		body.Set("")
-		draft = gw.Draft{}
+		draft = protocol.GoogleWorkDraft{}
 	}
+
+	cancelAuth := func() {
+		flowID := activeFlowID
+		activeFlowID = ""
+		busy, authorizing = false, false
+		redraw()
+		if flowID != "" && app != nil {
+			if cl := app.Client(); cl != nil {
+				go func() {
+					op, stop := context.WithTimeout(context.Background(), 5*time.Second)
+					defer stop()
+					_, _ = cl.GoogleWorkConnectCancel(op, flowID)
+				}()
+			}
+		}
+	}
+
+	if app != nil {
+		unsub := app.SubscribeGoogleWorkConnectDone(func(ev protocol.GoogleWorkConnectDoneEvent) {
+			cx.Post(func() {
+				if activeFlowID == "" || ev.FlowID != activeFlowID {
+					return
+				}
+				activeFlowID = ""
+				busy, authorizing = false, false
+				if ev.OK {
+					email = ev.Email
+					access = ev.Access
+					clientID = ""
+					status = ""
+				} else {
+					status = googleProblemCode(cx, ev.ErrorCode)
+				}
+				redraw()
+			})
+		})
+		cx.Cleanup(func() {
+			unsub()
+			if activeFlowID != "" {
+				flowID := activeFlowID
+				activeFlowID = ""
+				if cl := app.Client(); cl != nil {
+					go func() {
+						op, stop := context.WithTimeout(context.Background(), 5*time.Second)
+						defer stop()
+						_, _ = cl.GoogleWorkConnectCancel(op, flowID)
+					}()
+				}
+			}
+		})
+	}
+
 	// All state mutations run on the UI thread. Background operations receive immutable input snapshots.
-	run := func(auth bool, work func(context.Context) (func(), error)) {
+	run := func(work func(context.Context, *client.Client) (func(), error)) {
 		if busy {
 			return
 		}
-		busy, authorizing, status = true, auth, ""
-		wait := 35 * time.Second
-		if auth {
-			wait = 4 * time.Minute
+		if app == nil || app.Client() == nil {
+			status = locales.DaemonNotConnected(cx)
+			redraw()
+			return
 		}
-		op, cancel := context.WithTimeout(ctx, wait)
-		stop = cancel
+		cl := app.Client()
+		busy, status = true, ""
+		op, cancel := context.WithTimeout(ctx, 35*time.Second)
 		redraw()
 		go func() {
-			done, err := work(op)
+			done, err := work(op, cl)
 			if err == nil && op.Err() != nil {
 				err = op.Err()
 			}
 			cancel()
 			cx.Post(func() {
-				busy, authorizing = false, false
+				busy = false
 				if err == nil {
-					done()
+					if done != nil {
+						done()
+					}
 				} else {
 					status = googleProblem(cx, err)
 					review = false
@@ -99,53 +167,61 @@ func googleWorkspace(cx *core.Scope, back func()) core.Node {
 			})
 		}()
 	}
+
 	load := func() {
-		run(false, func(context.Context) (func(), error) {
-			a, err := gw.Load(store)
-			return func() { account = a }, err
-		})
-	}
-	load()
-	request := func(fn func(context.Context, gw.Service) (func(), error)) {
-		a := account
-		run(false, func(op context.Context) (func(), error) {
-			httpClient, err := a.HTTP(op, store)
+		run(func(op context.Context, cl *client.Client) (func(), error) {
+			st, err := cl.GoogleWorkStatus(op)
 			if err != nil {
 				return nil, err
 			}
-			done, err := fn(op, gw.Service{Client: httpClient, Access: a.Access, Email: a.Email})
-			return func() { account = a; done() }, err
+			return func() {
+				email = st.Email
+				access = st.Access
+				clientID = st.ClientID
+			}, nil
 		})
 	}
+	load()
+
 	connect := func() {
-		access := gw.Access{Files: files.GetUntracked(), Mail: mail.GetUntracked(), Events: events.GetUntracked()}
-		if access == (gw.Access{}) {
+		if busy {
+			return
+		}
+		reqAccess := protocol.GoogleWorkAccess{Files: files.GetUntracked(), Mail: mail.GetUntracked(), Events: events.GetUntracked()}
+		if reqAccess == (protocol.GoogleWorkAccess{}) {
 			status = locales.GoogleWorkFields(cx)
 			redraw()
 			return
 		}
-		c := client
-		run(true, func(op context.Context) (func(), error) {
-			a, err := c.Connect(op, access, func(link string) {
-				cx.Post(func() {
-					if op.Err() == nil {
-						cx.OpenURL(link, func(ok bool) {
-							if !ok {
-								stop()
-							}
-						})
+		if app == nil || app.Client() == nil {
+			status = locales.DaemonNotConnected(cx)
+			redraw()
+			return
+		}
+		cl := app.Client()
+		busy, authorizing, status = true, true, ""
+		redraw()
+		go func() {
+			op, stop := context.WithTimeout(ctx, 15*time.Second)
+			defer stop()
+			resp, err := cl.GoogleWorkConnectStart(op, reqAccess)
+			cx.Post(func() {
+				if err != nil {
+					busy, authorizing = false, false
+					status = googleProblem(cx, err)
+					redraw()
+					return
+				}
+				activeFlowID = resp.FlowID
+				cx.OpenURL(resp.AuthURL, func(ok bool) {
+					if !ok {
+						cancelAuth()
 					}
 				})
 			})
-			if err != nil {
-				return nil, err
-			}
-			if err = op.Err(); err != nil {
-				return nil, err
-			}
-			return func() { account = a; client = gw.Client{} }, a.Save(store)
-		})
+		}()
 	}
+
 	pick := func() {
 		cx.PickFiles(core.PickFilesOptions{Title: locales.GoogleWorkImport(cx), Types: []string{".json"}}, func(chosen []core.File, err error) {
 			if err != nil {
@@ -162,61 +238,113 @@ func googleWorkspace(cx *core.Scope, back func()) core.Node {
 				redraw()
 				return
 			}
-			defer f.Close()
-			client, e = gw.Import(f)
-			status = googleProblem(cx, e)
-			redraw()
+			raw, rerr := io.ReadAll(io.LimitReader(f, 65537))
+			_ = f.Close()
+			if rerr != nil || len(raw) > 65536 {
+				status = locales.GoogleWorkInvalid(cx)
+				redraw()
+				return
+			}
+			run(func(op context.Context, cl *client.Client) (func(), error) {
+				resp, err := cl.GoogleWorkImportClient(op, raw)
+				if err != nil {
+					return nil, err
+				}
+				return func() { clientID = resp.ClientID }, nil
+			})
 		})
 	}
-	recent := func(p gw.Product) {
+
+	recent := func(p protocol.GoogleWorkProduct) {
 		product = p
 		items = nil
 		clearForm()
-		request(func(op context.Context, s gw.Service) (func(), error) {
-			result, err := s.Recent(op, p)
-			return func() { items = result }, err
+		run(func(op context.Context, cl *client.Client) (func(), error) {
+			resp, err := cl.GoogleWorkRecent(op, p)
+			if err != nil {
+				return nil, err
+			}
+			return func() { items = resp.Items }, nil
 		})
 	}
+
 	create := func() {
 		p, name := product, title.GetUntracked()
-		d := gw.Draft{To: strings.TrimSpace(to.GetUntracked()), Subject: name, Body: body.GetUntracked()}
+		mailTo, mailBody := strings.TrimSpace(to.GetUntracked()), body.GetUntracked()
 		tm, _ := time.ParseInLocation("2006-01-02 15:04", start.GetUntracked(), time.Local)
 		duration, _ := strconv.Atoi(minutes.GetUntracked())
-		if (p == gw.Calendar || p == gw.Meet) && (duration < 1 || duration > 1440 || tm.IsZero()) {
+		if (p == protocol.GoogleWorkCalendar || p == protocol.GoogleWorkMeet) && (duration < 1 || duration > 1440 || tm.IsZero()) {
 			status = locales.GoogleWorkFields(cx)
 			redraw()
 			return
 		}
-		request(func(op context.Context, s gw.Service) (func(), error) {
-			if p == gw.Gmail {
-				saved, err := s.Draft(op, d)
-				return func() { clearForm(); draft = saved; status = locales.GoogleWorkSaved(cx) }, err
+		run(func(op context.Context, cl *client.Client) (func(), error) {
+			if p == protocol.GoogleWorkGmail {
+				resp, err := cl.GoogleWorkMailDraft(op, protocol.GoogleWorkMailDraftRequest{To: mailTo, Subject: name, Body: mailBody})
+				if err != nil {
+					return nil, err
+				}
+				return func() { clearForm(); draft = resp.Draft; status = locales.GoogleWorkSaved(cx) }, nil
 			}
-			result, err := s.Create(op, p, name, tm, time.Duration(duration)*time.Minute)
+			resp, err := cl.GoogleWorkCreate(op, protocol.GoogleWorkCreateRequest{
+				Product:     p,
+				Title:       name,
+				Start:       tm,
+				DurationSec: int64(duration) * 60,
+			})
+			if err != nil {
+				return nil, err
+			}
 			return func() {
 				clearForm()
-				items = append([]gw.Item{result}, items...)
+				items = append([]protocol.GoogleWorkItem{resp.Item}, items...)
 				status = locales.GoogleWorkCreated(cx)
-			}, err
+			}, nil
 		})
 	}
+
 	checkMail := func() {
 		d := draft
-		request(func(op context.Context, s gw.Service) (func(), error) {
-			return func() { review = true }, s.Review(op, d)
+		run(func(op context.Context, cl *client.Client) (func(), error) {
+			if _, err := cl.GoogleWorkMailReview(op, d); err != nil {
+				return nil, err
+			}
+			return func() { review = true }, nil
 		})
 	}
+
 	send := func() {
 		if !review || busy {
 			return
 		}
 		d := draft
 		review = false
-		draft = gw.Draft{}
-		request(func(op context.Context, s gw.Service) (func(), error) {
-			return func() { status = locales.GoogleWorkSent(cx) }, s.SendConfirmed(op, d)
+		draft = protocol.GoogleWorkDraft{}
+		run(func(op context.Context, cl *client.Client) (func(), error) {
+			if _, err := cl.GoogleWorkMailSend(op, d); err != nil {
+				return nil, err
+			}
+			return func() { status = locales.GoogleWorkSent(cx) }, nil
 		})
 	}
+
+	disconnect := func() {
+		run(func(op context.Context, cl *client.Client) (func(), error) {
+			if _, err := cl.GoogleWorkDisconnect(op); err != nil {
+				return nil, err
+			}
+			return func() {
+				forget = false
+				email = ""
+				access = protocol.GoogleWorkAccess{}
+				clientID = ""
+				items = nil
+				clearForm()
+				status = ""
+			}, nil
+		})
+	}
+
 	return core.Dynamic(func(sc *core.Scope) core.Node {
 		_ = refresh.Get()
 		white := func() core.Color { return core.RGB(0xfff9ee) }
@@ -237,7 +365,7 @@ func googleWorkspace(cx *core.Scope, back func()) core.Node {
 		cancel := func() { clearForm(); forget = false; status = ""; redraw() }
 		if busy {
 			if authorizing {
-				return stack(heading(locales.GoogleWorkPending(cx)), button("stop", locales.ActionCancel(cx), lucide.X, stop))
+				return stack(heading(locales.GoogleWorkPending(cx)), button("stop", locales.ActionCancel(cx), lucide.X, cancelAuth))
 			}
 			return label(locales.GoogleWorkBusy(cx))
 		}
@@ -246,7 +374,7 @@ func googleWorkspace(cx *core.Scope, back func()) core.Node {
 			nodes = append(nodes, ui.Text(status, 14, ui.Semibold, gold))
 		}
 		add := func(parts ...core.Node) { nodes = append(nodes, parts...) }
-		if account.Email == "" {
+		if email == "" {
 			add(button("back", locales.BrowserBack(cx), lucide.ArrowLeft, back))
 			toggle := func(id, text, hint string, v *core.Signal[bool]) core.Node {
 				return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, Background: core.RGBA(0x43678f, .21), CornerRadius: 12, Padding: core.All(12)}, Children: []core.Node{
@@ -255,37 +383,26 @@ func googleWorkspace(cx *core.Scope, back func()) core.Node {
 				}}
 			}
 			add(toggle("files", locales.GoogleWorkFiles(cx), locales.GoogleWorkFileScope(cx), files), toggle("events", "Calendar · Meet", locales.GoogleWorkEventScope(cx), events), toggle("mail", "Gmail", locales.GoogleWorkMailScope(cx), mail))
-			if client.ID == "" {
+			if clientID == "" {
 				add(label(locales.GoogleWorkClient(cx)))
 			} else {
-				add(label(client.ID))
+				add(label(clientID))
 			}
 			add(button("import", locales.GoogleWorkImport(cx), lucide.FolderOpen, pick))
-			if client.ID != "" {
+			if clientID != "" {
 				add(button("connect", locales.GoogleWorkConnect(cx), lucide.Cloud, connect))
 			}
 			return stack(nodes...)
 		}
-		add(heading(account.Email))
+		add(heading(email))
 		if forget {
-			add(label(locales.GoogleWorkOnly(cx)), row(button("cancel", locales.ActionCancel(cx), lucide.X, cancel), button("forget", locales.ActionConfirm(cx), lucide.LogOut, func() {
-				if store.Delete(gw.Key) != nil {
-					status = locales.GoogleWorkStoreError(cx)
-				} else {
-					forget = false
-					account = gw.Account{}
-					items = nil
-					clearForm()
-					status = ""
-				}
-				redraw()
-			})))
+			add(label(locales.GoogleWorkOnly(cx)), row(button("cancel", locales.ActionCancel(cx), lucide.X, cancel), button("forget", locales.ActionConfirm(cx), lucide.LogOut, disconnect)))
 		} else if product == "" {
 			add(button("back", locales.BrowserBack(cx), lucide.ArrowLeft, back))
-			for _, group := range [][]gw.Product{{gw.Drive, gw.Docs, gw.Sheets, gw.Slides}, {gw.Calendar, gw.Meet}, {gw.Gmail}} {
+			for _, group := range [][]protocol.GoogleWorkProduct{{protocol.GoogleWorkDrive, protocol.GoogleWorkDocs, protocol.GoogleWorkSheets, protocol.GoogleWorkSlides}, {protocol.GoogleWorkCalendar, protocol.GoogleWorkMeet}, {protocol.GoogleWorkGmail}} {
 				var buttons []core.Node
 				for _, p := range group {
-					if account.Access.Allows(p) {
+					if access.Allows(p) {
 						buttons = append(buttons, button(string(p), string(p), lucide.ChevronRight, func() { recent(p) }))
 					}
 				}
@@ -299,14 +416,14 @@ func googleWorkspace(cx *core.Scope, back func()) core.Node {
 		} else if creating {
 			add(heading(string(product)))
 			submit := locales.ActionCreate(cx)
-			if product == gw.Gmail {
+			if product == protocol.GoogleWorkGmail {
 				add(field("to", locales.GoogleWorkTo(cx), to), field("subject", locales.GoogleWorkSubject(cx), title), field("body", locales.GoogleWorkBody(cx), body))
 				submit = locales.GoogleWorkDraft(cx)
 			} else {
 				add(field("name", locales.GoogleWorkName(cx), title))
-				if product == gw.Meet || product == gw.Calendar {
+				if product == protocol.GoogleWorkMeet || product == protocol.GoogleWorkCalendar {
 					add(field("start", locales.GoogleWorkStart(cx)+" · "+time.Now().Format("MST"), start), field("minutes", locales.GoogleWorkDuration(cx), minutes))
-					if product == gw.Meet {
+					if product == protocol.GoogleWorkMeet {
 						add(label(locales.GoogleWorkMeetNote(cx)))
 					}
 				}
@@ -314,7 +431,7 @@ func googleWorkspace(cx *core.Scope, back func()) core.Node {
 			add(row(button("cancel", locales.ActionCancel(cx), lucide.X, cancel), button("save", submit, lucide.CircleCheck, create)))
 		} else {
 			newTitle := locales.ActionCreate(cx)
-			if product == gw.Drive {
+			if product == protocol.GoogleWorkDrive {
 				newTitle = locales.GoogleWorkFolder(cx)
 			}
 			add(row(button("home", string(product), lucide.ArrowLeft, func() { product = ""; status = ""; items = nil; clearForm(); redraw() }), button("reload", locales.ExplorerRefresh(cx), lucide.RefreshCw, func() { recent(product) }), button("new", newTitle, lucide.Plus, func() {
@@ -335,7 +452,7 @@ func googleWorkspace(cx *core.Scope, back func()) core.Node {
 				if name == "" {
 					name = string(product)
 				}
-				if gw.SafeLink(item.URL) {
+				if protocol.SafeGoogleLink(item.URL) {
 					add(button(fmt.Sprint("open-", i), name, lucide.ExternalLink, func() { cx.OpenURL(item.URL, nil) }))
 				} else {
 					add(heading(name))
