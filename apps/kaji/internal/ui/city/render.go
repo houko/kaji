@@ -49,7 +49,7 @@ func render(cx *core.Scope, view *core.Signal[cameraView], clock *float32, night
 				return
 			}
 			var err error
-			r, err = scenemodel.NewRenderer(cx, dev, scene, scenemodel.RendererOptions{Retained: true, ShadowResolution: 1024, SampleCount: n})
+			r, err = scenemodel.NewRenderer(cx, dev, scene.Built, scenemodel.RendererOptions{Retained: true, ShadowResolution: 2048, SampleCount: n})
 			if err != nil {
 				fail(err)
 			}
@@ -69,6 +69,10 @@ func render(cx *core.Scope, view *core.Signal[cameraView], clock *float32, night
 					return
 				}
 				r.RecordShadows(f)
+				if err := r.RecordDepthPrepass(f); err != nil {
+					fail(err)
+					return
+				}
 				pass := f.BeginRenderPass(gpu.RenderPassDesc{Label: "City"})
 				pass.ClearColor(core.RGB(0x91d8ff))
 				pass.ClearDepth(1)
@@ -99,7 +103,7 @@ func renderError(err error) core.Node {
 }
 
 // Coalesce camera updates on software devices. A slow frame must never block the input loop or queue the entire walk.
-func cpuView(cx *core.Scope, view *core.Signal[cameraView], scene *scenemodel.Built, painted *core.Signal[bool]) core.Node {
+func cpuView(cx *core.Scope, view *core.Signal[cameraView], scene *district, painted *core.Signal[bool]) core.Node {
 	frames := core.NewSignal(cx, (*core.ImageSource)(nil))
 	failure := core.NewSignal(cx, "")
 	requests := make(chan cameraView, 1)
@@ -134,7 +138,7 @@ func cpuView(cx *core.Scope, view *core.Signal[cameraView], scene *scenemodel.Bu
 					ir.Close()
 				}
 				var err error
-				ir, err = scenemodel.NewImageRenderer(scene, scenemodel.RenderImageOptions{Width: w, Height: h, Shading: scenemodel.ShadingUnlit})
+				ir, err = scenemodel.NewImageRenderer(scene.Built, scenemodel.RenderImageOptions{Width: w, Height: h, Shading: scenemodel.ShadingUnlit})
 				if err != nil {
 					report(err)
 					return

@@ -49,12 +49,20 @@ func accessible(p vec) bool {
 		return false
 	}
 	z := abs(p.Z) - facade
-	if z < -.65 {
+	// Keep the curb furniture in a single strip with gaps at each crossing.
+	if abs(p.Z) >= 3.66 && abs(p.Z) <= 4.78 {
+		for _, x := range [...]float32{3, 6, 6.5, 10, 16, 19.4, 20} {
+			if abs(abs(p.X)-x) < .36 {
+				return false
+			}
+		}
+	}
+	if z < -1.62 {
 		return true
 	}
 	dx := abs(p.X - nearest(p).local(0, 0, 0).X)
-	if z <= .6 {
-		return dx < 1.42
+	if z <= 2.12 {
+		return dx < 1.12
 	}
 	return dx < 2.85 && z < counter-.85
 }
@@ -87,17 +95,31 @@ func (w *walker) cancel() {
 }
 func (w *walker) visit(v venue, enter bool) {
 	w.cancel()
-	if inside(w.pos) == v && enter {
-		w.route = []vec{v.local(0, 0, -1.65)}
-	} else {
-		if abs(w.pos.Z) > facade-.65 {
-			prev := nearest(w.pos)
-			w.route = append(w.route, prev.local(0, 0, -1.65), prev.local(0, 0, 1.4))
+	pos := w.pos
+	// Leave the display cases through the doorway before approaching a different venue.
+	if abs(pos.Z) > facade+2.12 {
+		w.route = append(w.route, nearest(pos).local(0, 0, -2.32))
+	}
+	if inside(pos) != v || !enter {
+		if abs(pos.Z) >= facade-1.62 {
+			pos = nearest(pos).local(0, 0, 2.45)
+			w.route = append(w.route, pos)
+		}
+		if abs(pos.Z) >= 3.66 {
+			// Approach the crossing along the sidewalk, clear of bollards on both sides.
+			lane := nearest(pos).local(0, 0, 2.45)
+			if abs(pos.Z) <= 4.78 {
+				w.route = append(w.route, vec{X: pos.X, Z: lane.Z})
+			}
+			x := v.local(0, 0, 0).X
+			w.route = append(w.route, vec{X: x + max(-1.6, min(1.6, pos.X-x)), Z: lane.Z})
+		} else {
+			w.route = append(w.route, vec{X: v.local(0, 0, 0).X, Z: pos.Z})
 		}
 		w.route = append(w.route, v.local(0, 0, 2.45))
-		if enter {
-			w.route = append(w.route, v.local(0, 0, -1.65))
-		}
+	}
+	if enter {
+		w.route = append(w.route, v.local(0, 0, -1.65))
 	}
 	w.goal = v
 }

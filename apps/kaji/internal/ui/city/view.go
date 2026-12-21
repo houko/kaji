@@ -167,7 +167,7 @@ func View(cx *core.Scope, host string, back func(*core.Scope) string, leave func
 				return
 			}
 			for i := range count {
-				x, y, ok := v.project(i.local(0, 4.65, .6))
+				x, y, ok := v.project(i.local(0, 5.24, .6))
 				if !ok || y < 80 || y > v.height-75 {
 					continue
 				}

@@ -16,6 +16,23 @@ import (
 var hints = [count]func(*core.Scope) string{locales.CityGardenHint, locales.CityCafeHint, locales.CityArcadeHint, locales.CityMarketHint, locales.CityMusicHint, locales.CitySkyHint}
 var notes = []string{"C", "D", "E", "G", "A"}
 
+func keyCount(v venue) int { return [count]int{9, 3, 6, 3, 5, 3}[v] }
+
+// Interaction points are the centers of the same meshes that receive the user's taps.
+func keyPoint(v venue, i int) vec {
+	p := vec{X: float32(i-1) * 1.03, Y: 1.62, Z: -counter}
+	switch v {
+	case garden, arcade:
+		p.X = float32(i%3-1) * .83
+		p.Y = 2.49 - float32(i/3)*.59
+	case music:
+		p.X = float32(i-2) * .59
+	case sky:
+		p.Y = 1.27
+	}
+	return p
+}
+
 // The scope owns the output stream. Only the audio thread advances the oscillator.
 func keyboard(cx *core.Scope) func(int) bool {
 	var output *audio.Output

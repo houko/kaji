@@ -1,6 +1,9 @@
 package city
 
-import "testing"
+import (
+	"strconv"
+	"testing"
+)
 
 func TestEveryChallengeIsPlayable(t *testing.T) {
 	for v := range count {
@@ -154,9 +157,66 @@ func TestBuildCity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		env := scene.Environment
+		if env.SkyCubemap == nil || env.IBLPrefilter == nil || env.IBLIntensity <= 0 || !env.HasSSAO {
+			t.Fatal("missing reflected environment or ambient occlusion")
+		}
+		scans := map[uint32]bool{}
+		for _, d := range scene.Drawables {
+			for _, part := range d.Parts {
+				mat := part.Material
+				if mat.BaseColorTexture != nil && mat.NormalTexture != nil && mat.MetallicRoughnessTexture != nil && len(part.Mesh.Tangents) > 0 {
+					scans[part.MaterialID] = true
+				}
+			}
+		}
+		if len(scans) < 5 {
+			t.Fatalf("only %d complete PBR materials", len(scans))
+		}
+		root := scene.Objects["waterfront"]
+		for v := range count {
+			for _, prefix := range []string{"venue_", "room_"} {
+				n := root.FindByName(prefix + strconv.Itoa(int(v)))
+				if n == nil || n.Local.Pos.Sub(v.local(0, 0, 0)).Len() > .01 {
+					t.Fatalf("missing or misaligned %s%d", prefix, v)
+				}
+			}
+		}
+		animate(scene, 0, vec{})
+		train := scene.train.Local.Pos
+		left, right := scene.people[0].knee[0].Local.Rot, scene.people[0].knee[1].Local.Rot
+		body := scene.people[0].body.Local.Pos
 		animate(scene, 1, vec{})
+		if train == scene.train.Local.Pos || body == scene.people[0].body.Local.Pos || (left == scene.people[0].knee[0].Local.Rot && right == scene.people[0].knee[1].Local.Rot) {
+			t.Fatal("stationary train or pedestrian")
+		}
+		for _, cab := range scene.cabins {
+			if abs(cab.Local.Pos.Sub(scene.wheel.Local.Pos).Len()-9) > .001 || cab.Local.Rot.X != 0 {
+				t.Fatal("detached or tilted cabin")
+			}
+		}
 		if len(scene.Drawables) < 100 || len(scene.Lights) != 7 {
 			t.Fatal("missing district geometry or light")
+		}
+	}
+}
+
+func TestStreetClearance(t *testing.T) {
+	for _, p := range []vec{{X: 6.5, Z: -4.4}, {X: -16, Z: 4.02}, {X: -6.5, Z: 6.9}, {X: 2, Z: -9.4}} {
+		if accessible(p) {
+			t.Fatalf("walkable fixture at %v", p)
+		}
+	}
+	for _, p := range []vec{{X: -5.4, Z: 5.45}, {X: 4, Z: -4.2}, {X: 19, Z: 5.7}, {X: 2.33, Z: -10.4}, {X: 12.8, Z: 7.6}} {
+		for v := range count {
+			w := walker{pos: p}
+			w.visit(v, true)
+			for i := 0; i < 250 && len(w.route) > 0; i++ {
+				w.step(1.0/30, 0, 0, false)
+			}
+			if w.pos.Sub(v.local(0, 0, -1.65)).Len() > .01 {
+				t.Fatalf("from %v to %v stuck at %v", p, v, w.pos)
+			}
 		}
 	}
 }
