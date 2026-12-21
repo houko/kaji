@@ -50,7 +50,11 @@ Demo simulates reports and makes no product edits. For actual work, open the lea
 
 The desktop scene uses [NSGo Game](https://github.com/nsgo-dev/game) with a perspective camera, a fixed-step game loop and original Kiln models. The application embeds the finished models and illustrations. The phone uses the illustrations without starting the game loop. Software rendering uses a projected navigation chart with the same movement and interactions.
 
-Building and running Kaji does not require cloning [`yldm-ai/kaji-assets`](https://github.com/yldm-ai/kaji-assets). To inspect source meshes or rebuild Studio artwork, run `python3 assets/studio/rebuild.py` with Python 3, Git, Blender, Kiln and a POSIX shell. It fetches the pinned revision into a temporary checkout and compares the results with the shipped files. Use `--sources-only` for input verification or `--write` to refresh the application assets. Set `KAJI_ASSETS` to a local clone containing the pinned commit to avoid downloading the sources.
+Kaji pins `github.com/yldm-ai/kaji-assets/runtime` in `apps/kaji/go.mod`. A normal Go build downloads the prebuilt assets and embeds them in the binary. Running Kaji needs no asset checkout or network connection for Studio artwork.
+
+For local development, clone [kaji-assets](https://github.com/yldm-ai/kaji-assets) into `./kaji-assets` and run `go work use ./kaji-assets/runtime` at the Kaji root. Keep the change local. Run `go work edit -dropuse=./kaji-assets/runtime` to return to the published version.
+
+Run `python3 assets/studio/rebuild.py --sources-only` to verify source inputs. Omit the flag to rebuild the pinned source revision with Blender, Kiln and a POSIX shell and compare it with that revision’s prebuilt runtime. To refresh an editable checkout, run `KAJI_ASSETS=./kaji-assets python3 assets/studio/rebuild.py --write`. The partial builder under `apps/kaji/internal/ui/studio/models/` also requires `KAJI_ASSETS` for writes. Update the module version and the source revision in `assets/studio/rebuild.py` together when adopting a new release.
 
 ## Architecture
 

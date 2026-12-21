@@ -1,18 +1,15 @@
 package studio
 
 import (
-	_ "embed"
 	"math"
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/core"
+	studioassets "github.com/yldm-ai/kaji-assets/runtime/studio"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 )
 
-//go:embed models/props/yldm-horizontal-reverse.svg
-var openingWordmark []byte
-
-var openingLogo = sync.OnceValue(func() *core.SVG { return core.MustParseSVG(openingWordmark) })
+var openingLogo = sync.OnceValue(func() *core.SVG { return core.MustParseSVG(studioassets.Wordmark) })
 
 func openingStar(d *core.Drawing, x, y, r float32, c core.Color) {
 	d.Save().Translate(x, y).SetFillColor(c).BeginPath().MoveTo(0, -r)
