@@ -22,6 +22,9 @@ type companyProvider struct {
 	swarmTestProvider
 	peers         chan struct{}
 	invalidReply  bool
+	oversizedPlan bool
+	reportsOnly   bool
+	planAttempts  atomic.Int32
 	repairs       atomic.Int32
 	plans         atomic.Int32
 	workers       atomic.Int32
@@ -54,7 +57,15 @@ func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, 
 		text = `[{"role":"Owner","task":"Review this stage"}]`
 	case strings.HasPrefix(r.Prompt, "[Studio tasks]") && strings.Contains(r.Prompt, "Use only ops, support or data"):
 		text = `[{"title":"write runbook","department":"ops"},{"title":"write help","department":"support"},{"title":"measure","department":"data"}]`
+	case strings.HasPrefix(r.Prompt, "[Studio tasks]") && p.oversizedPlan && p.planAttempts.Add(1) == 1:
+		text = `[{"title":"` + strings.Repeat("航", 512) + `","department":"engineering"}]`
 	case strings.HasPrefix(r.Prompt, "[Studio tasks]"):
+		if p.reportsOnly && (!strings.Contains(r.Prompt, "Stage 3 daemon check passed on tree") || !strings.Contains(r.Prompt, "verified-design-assets")) {
+			return providers.TurnResult{}, fmt.Errorf("engineering missing verified design evidence")
+		}
+		if p.oversizedPlan && !strings.Contains(r.Prompt, "1–500 characters, got 512") {
+			return providers.TurnResult{}, fmt.Errorf("planner did not receive validation feedback")
+		}
 		text = `[{"title":"make art","department":"design"},{"title":"make game","department":"engineering"},{"title":"add tests","department":"launch","dependsOn":[1,2]}]`
 	case strings.HasPrefix(r.Prompt, "[Studio strategy]"):
 		p.plans.Add(1)
@@ -97,8 +108,10 @@ func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, 
 	case strings.Contains(r.Prompt, "Your sole assignment") && (strings.HasPrefix(r.Prompt, "[Studio work ops]") || strings.HasPrefix(r.Prompt, "[Studio work support]") || strings.HasPrefix(r.Prompt, "[Studio work data]")):
 		p.operations.Add(1)
 		department := strings.TrimSuffix(strings.Fields(r.Prompt)[2], "]")
-		if err := os.WriteFile(filepath.Join(r.Cwd, department+".md"), []byte(department), 0600); err != nil {
-			return providers.TurnResult{}, err
+		if !p.reportsOnly {
+			if err := os.WriteFile(filepath.Join(r.Cwd, department+".md"), []byte(department), 0600); err != nil {
+				return providers.TurnResult{}, err
+			}
 		}
 		text = "Readiness notes written."
 		if department == "ops" {

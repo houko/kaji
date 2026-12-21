@@ -6192,6 +6192,10 @@ studioTurnCeiling:
   message: "Turn ceiling"
 studioTurnCeilingHint:
   message: "Turns per round, failed turns included (optional)"
+studioDesignCheck:
+  message: "Design check"
+studioDesignCheckHint:
+  message: "Optional command before engineering, e.g. kiln check assets/ship.glb"
 studioSignals:
   message: "Project signals"
 studioSignalsHint:

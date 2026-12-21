@@ -314,8 +314,8 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		floor                    int
 	}
 	type assignmentDraft struct {
-		brief, criteria, check *core.Signal[string]
-		planID                 string
+		brief, criteria, check, designCheck *core.Signal[string]
+		planID                              string
 	}
 	plans := core.NewPersisted(cx, "kaji.studio.plans."+app.ActiveHostID.Get(), []studioPlan{}, core.PersistOptions{})
 	storePlans := func(list []studioPlan) bool {
@@ -446,14 +446,15 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	draft := func() *assignmentDraft {
 		key := draftKey{find(baseID.Get()).WorkspaceID, project.Get(), currentRoom().id, floorIndex.Get()}
 		if drafts[key] == nil {
-			drafts[key] = &assignmentDraft{check: core.NewSignal(cx, ""), brief: core.NewSignal(cx, ""), criteria: core.NewSignal(cx, "")}
+			drafts[key] = &assignmentDraft{designCheck: core.NewSignal(cx, ""), check: core.NewSignal(cx, ""), brief: core.NewSignal(cx, ""), criteria: core.NewSignal(cx, "")}
 		}
 		return drafts[key]
 	}
 	brief := func() string { return draft().brief.Get() }
 	criteria := func() string { return draft().criteria.Get() }
 	check := func() string { return draft().check.Get() }
-	hasDraft := func() bool { return brief() != "" || criteria() != "" || check() != "" }
+	designCheck := func() string { return draft().designCheck.Get() }
+	hasDraft := func() bool { return brief() != "" || criteria() != "" || check() != "" || designCheck() != "" }
 	// Looking at a room must not rewind the handoff to the next team.
 	latest := func(workspace string) protocol.BotItem {
 		var last protocol.BotItem
@@ -768,7 +769,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	managed := core.NewSignal(cx, false)
 	objective := core.NewSignal(cx, "")
 	invalidCycle := func() bool {
-		if count(cycleTurns.Get(), protocol.MaxStudioTurns) < 0 || len(signals.Get()) > 4096 || count(turnMinutes.Get(), protocol.MaxStudioTurnMinutes) < 0 || count(checkMinutes.Get(), protocol.MaxStudioCheckMinutes) < 0 {
+		if count(cycleTurns.Get(), protocol.MaxStudioTurns) < 0 || len(designCheck()) > 4096 || len(signals.Get()) > 4096 || count(turnMinutes.Get(), protocol.MaxStudioTurnMinutes) < 0 || count(checkMinutes.Get(), protocol.MaxStudioCheckMinutes) < 0 {
 			return true
 		}
 		if _, err := protocol.ParseStudioHeads(headModels.Get()); recruitHeads.Get() && err != nil {
@@ -837,6 +838,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			order.MaxTurns = count(cycleTurns.Get(), protocol.MaxStudioTurns)
 			if order.ProjectID != "" {
 				order.Signals = strings.TrimSpace(signals.Get())
+				order.DesignCheck = strings.TrimSpace(designCheck())
 			}
 			order.RecruitHeads = recruitHeads.Get()
 			if order.RecruitHeads {
@@ -862,7 +864,8 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			if planID != "" {
 				storePlans(slices.DeleteFunc(slices.Clone(plans.GetUntracked()), func(p studioPlan) bool { return p.ID == planID }))
 			}
-			if submitted.planID == planID && submitted.brief.Get() == order.Brief && submitted.criteria.Get() == order.Criteria && submitted.check.Get() == order.Check {
+			if submitted.planID == planID && submitted.brief.Get() == order.Brief && submitted.criteria.Get() == order.Criteria && submitted.check.Get() == order.Check && (!cycle || strings.TrimSpace(submitted.designCheck.Get()) == order.DesignCheck) {
+				submitted.designCheck.Set("")
 				submitted.check.Set("")
 				submitted.planID = ""
 				submitted.brief.Set("")
@@ -949,7 +952,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			return
 		}
 		d := draft()
-		p := studioPlan{NativeSwarm: native.Get(), Check: check(), ID: d.planID, Workspace: find(baseID.Get()).WorkspaceID, Project: project.Get(), Room: currentRoom().id, Lead: lead.Get(), Brief: brief(), Criteria: criteria(), Floor: floorIndex.Get(), Seats: seatCount()}
+		p := studioPlan{NativeSwarm: native.Get(), DesignCheck: designCheck(), Check: check(), ID: d.planID, Workspace: find(baseID.Get()).WorkspaceID, Project: project.Get(), Room: currentRoom().id, Lead: lead.Get(), Brief: brief(), Criteria: criteria(), Floor: floorIndex.Get(), Seats: seatCount()}
 		if native.Get() {
 			p.Seats, p.Parallelism = members(), parallel()
 			p.Kickoff = kickoff.Get()
@@ -963,6 +966,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			d.brief.Set("")
 			d.criteria.Set("")
 			d.check.Set("")
+			d.designCheck.Set("")
 			d.planID = ""
 			if !terminal {
 				openPanel(executive)
@@ -1023,6 +1027,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		d.brief.Set(p.Brief)
 		d.criteria.Set(p.Criteria)
 		d.check.Set(p.Check)
+		d.designCheck.Set(p.DesignCheck)
 		if !terminal {
 			openPanel(department)
 		}
@@ -2269,6 +2274,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 								return locales.StudioTurnMinutesHint(cx, strconv.Itoa(company().TurnMinutes))
 							}}}},
 							core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{motion.Input{TestID: "studio-check-minutes", Value: checkMinutes.Get, OnChange: checkMinutes.Set, LabelFunc: func() string { return locales.StudioCheckMinutes(cx) }, PlaceholderFunc: func() string { return locales.StudioCheckMinutesHint(cx, strconv.Itoa(company().CheckMinutes)) }}}},
+						}},
+						core.Show{When: func() bool { return project.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+							return motion.Input{TestID: "studio-design-check", Value: designCheck, OnChange: func(v string) { draft().designCheck.Set(v) }, LabelFunc: func() string { return locales.StudioDesignCheck(cx) }, PlaceholderFunc: func() string { return locales.StudioDesignCheckHint(cx) }}
 						}},
 						core.Show{When: func() bool { return project.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 							return motion.Input{TestID: "studio-signals", Value: signals.Get, OnChange: signals.Set, LabelFunc: func() string { return locales.StudioSignals(cx) }, PlaceholderFunc: func() string { return locales.StudioSignalsHint(cx) }}
@@ -3889,12 +3897,12 @@ func officeAttention(items []protocol.BotItem, agents []protocol.AgentSnapshot, 
 }
 
 type studioPlan struct {
-	Kickoff                                                    bool
-	Parallelism                                                int
-	Budget, Quotas                                             string
-	NativeSwarm                                                bool
-	ID, Workspace, Project, Room, Lead, Brief, Criteria, Check string
-	Floor, Seats                                               int
+	Kickoff                                                                 bool
+	Parallelism                                                             int
+	Budget, Quotas                                                          string
+	NativeSwarm                                                             bool
+	ID, Workspace, Project, Room, Lead, Brief, Criteria, Check, DesignCheck string
+	Floor, Seats                                                            int
 }
 
 type officeFloors struct {
