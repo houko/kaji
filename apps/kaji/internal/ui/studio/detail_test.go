@@ -10,126 +10,120 @@ import (
 func addOfficeDetail(scene *scenemodel.Built) error { return fitStorey(scene, &layout, "") }
 
 func TestOfficeDetail(t *testing.T) {
-	for _, uniforms := range []bool{false, true} {
-		scene := buildCast(t, uniforms)
-		shadeCast(scene, officeCast)
-		triangles := func(object string) int {
-			total := 0
-			for _, d := range scene.Drawables {
-				if d.Object == object {
-					for _, p := range d.Parts {
-						total += len(p.Mesh.Indices) / 3
+	scene := buildStudio(t)
+	shadeCast(scene, officeCast)
+	triangles := func(object string) int {
+		total := 0
+		for _, d := range scene.Drawables {
+			if d.Object == object {
+				for _, p := range d.Parts {
+					total += len(p.Mesh.Indices) / 3
+				}
+			}
+		}
+		return total
+	}
+	cast := triangles("ceo")
+	chair := triangles("prop_engineering_2")
+	original, baseMaterials := len(scene.Drawables), scene.Materials
+	if err := addOfficeDetail(scene); err != nil {
+		t.Fatal(err)
+	}
+	if triangles("ceo") <= cast {
+		t.Errorf("player mesh unchanged, triangles=%d", cast)
+	}
+	if chair == 0 || triangles("prop_engineering_2") <= chair {
+		t.Fatal("chair mesh was not refined")
+	}
+	count := 0
+	for _, d := range scene.Drawables[original:] {
+		if d.Node.LocalBounds.Empty() || !strings.HasPrefix(d.Node.Name, "detail_") {
+			t.Fatal(d.Node.Name)
+		}
+		for _, p := range d.Parts {
+			if int(p.MeshID) >= scene.Meshes || int(p.MaterialID) >= scene.Materials {
+				t.Fatal("unregistered mesh or material")
+			}
+			if err := p.Mesh.Validate(); err != nil {
+				t.Fatalf("%s: %v", d.Node.Name, err)
+			}
+			if len(p.Mesh.Positions) != len(p.VertexColors) {
+				t.Fatal("unpainted fitting")
+			}
+			count += len(p.Mesh.Indices) / 3
+		}
+	}
+	if count > 180_000 || len(scene.Drawables)-original > 22 {
+		t.Fatalf("detail budget exceeded: %d triangles, %d batches", count, len(scene.Drawables)-original)
+	}
+	engineering := map[*scenemodel.Texture]bool{}
+	panels := map[*scenemodel.Texture]bool{}
+	displays := map[string]int{}
+	officeParts(scene, func(d *scenemodel.Drawable, i int, name string) {
+		r, _ := officeRoom(d.Object)
+		if name == "screen" && d.Parts[i].Material.BaseColorTexture != nil {
+			displays[r]++
+			if d.Object == "room_ops" {
+				panels[d.Parts[i].Material.BaseColorTexture] = true
+			}
+			if d.Object == "room_launch" {
+				t.Fatal("countdown face covered")
+			}
+			if r == "engineering" && strings.HasPrefix(d.Object, "prop_") {
+				engineering[d.Parts[i].Material.BaseColorTexture] = true
+			}
+		}
+	})
+	if len(panels) != 6 {
+		t.Errorf("expected six different wall displays, got %d", len(panels))
+	}
+	if len(engineering) != 2 {
+		t.Fatalf("expected complementary monitors, got %d textures", len(engineering))
+	}
+	for _, room := range layout.Rooms {
+		if scene.Objects["room_"+room.ID].FindByName("detail_"+room.ID) == nil {
+			t.Fatal(room.ID)
+		}
+		if room.Kind == "desk" && displays[room.ID] < 4 {
+			t.Errorf("%s: %d displays", room.ID, displays[room.ID])
+		}
+	}
+	t.Logf("player %d to %d triangles, extra static triangles %d in %d batches", cast, triangles("ceo"), count, len(scene.Drawables)-original)
+	finishes := map[string]bool{}
+	floorBindings := map[uint32]bool{}
+	normalMapped := 0
+	for _, d := range scene.Drawables[:original] {
+		for _, p := range d.Parts {
+			m := p.Material
+			if tex := m.BaseColorTexture; tex != nil {
+				switch tex.Name {
+				case "finish-parquet", "finish-woven", "finish-stone":
+					finishes[tex.Name] = true
+					if floorBindings[p.MaterialID] || int(p.MaterialID) < baseMaterials {
+						t.Fatalf("%s needs an independent floor material, got %d", tex.Name, p.MaterialID)
+					}
+					floorBindings[p.MaterialID] = true
+					if min(m.UVTransform.Scale[0], m.UVTransform.Scale[1]) <= 1 {
+						t.Errorf("%s: stretched floor texture on %s", d.Object, tex.Name)
 					}
 				}
 			}
-			return total
-		}
-		cast := triangles("ceo")
-		chair := triangles("prop_engineering_2")
-		original, baseMaterials := len(scene.Drawables), scene.Materials
-		world := &world{built: scene, office: true, room: "engineering"}
-		if err := addOfficeDetail(scene); err != nil {
-			t.Fatal(err)
-		}
-		if err := world.officeNodes().validateFaces(); uniforms && err != nil {
-			t.Fatal(err)
-		}
-		if triangles("ceo") <= cast {
-			t.Errorf("player mesh unchanged, uniforms=%t triangles=%d", uniforms, cast)
-		}
-		if chair == 0 || triangles("prop_engineering_2") <= chair {
-			t.Fatal("chair mesh was not refined")
-		}
-		count := 0
-		for _, d := range scene.Drawables[original:] {
-			if d.Node.LocalBounds.Empty() || !strings.HasPrefix(d.Node.Name, "detail_") {
-				t.Fatal(d.Node.Name)
-			}
-			for _, p := range d.Parts {
-				if int(p.MeshID) >= scene.Meshes || int(p.MaterialID) >= scene.Materials {
-					t.Fatal("unregistered mesh or material")
+			if strings.HasPrefix(d.Object, "prop_") && m.NormalTexture != nil {
+				normalMapped++
+				if scene.Objects[d.Object].FindByName("fittings") == nil {
+					t.Fatalf("%s is missing its sculpted fittings", d.Object)
 				}
-				if err := p.Mesh.Validate(); err != nil {
-					t.Fatalf("%s: %v", d.Node.Name, err)
-				}
-				if len(p.Mesh.Positions) != len(p.VertexColors) {
-					t.Fatal("unpainted fitting")
-				}
-				count += len(p.Mesh.Indices) / 3
-			}
-		}
-		if count > 180_000 || len(scene.Drawables)-original > 22 {
-			t.Fatalf("detail budget exceeded: %d triangles, %d batches", count, len(scene.Drawables)-original)
-		}
-		engineering := map[*scenemodel.Texture]bool{}
-		panels := map[*scenemodel.Texture]bool{}
-		displays := map[string]int{}
-		officeParts(scene, func(d *scenemodel.Drawable, i int, name string) {
-			r, _ := officeRoom(d.Object)
-			if name == "screen" && d.Parts[i].Material.BaseColorTexture != nil {
-				displays[r]++
-				if d.Object == "room_ops" {
-					panels[d.Parts[i].Material.BaseColorTexture] = true
-				}
-				if d.Object == "room_launch" {
-					t.Fatal("countdown face covered")
-				}
-				if r == "engineering" && strings.HasPrefix(d.Object, "prop_") {
-					engineering[d.Parts[i].Material.BaseColorTexture] = true
+				if m.MetallicRoughnessTexture == nil || len(p.Mesh.Tangents) != len(p.Mesh.Positions) || m.Unlit {
+					t.Fatalf("%s lost its tangent frame or surface material", d.Object)
 				}
 			}
-		})
-		if len(panels) != 6 {
-			t.Errorf("expected six different wall displays, got %d", len(panels))
-		}
-		if len(engineering) != 2 {
-			t.Fatalf("expected complementary monitors, got %d textures", len(engineering))
-		}
-		for _, room := range layout.Rooms {
-			if scene.Objects["room_"+room.ID].FindByName("detail_"+room.ID) == nil {
-				t.Fatal(room.ID)
-			}
-			if room.Kind == "desk" && displays[room.ID] < 4 {
-				t.Errorf("%s: %d displays", room.ID, displays[room.ID])
+			if p.Skin != nil && (len(p.Mesh.Positions) != len(p.Skin.Weights) || len(p.Mesh.Positions) != len(p.Skin.Joints)) {
+				t.Fatalf("%s: invalid skin", d.Object)
 			}
 		}
-		t.Logf("uniforms=%t player %d to %d triangles, extra static triangles %d in %d batches", uniforms, cast, triangles("ceo"), count, len(scene.Drawables)-original)
-		finishes := map[string]bool{}
-		floorBindings := map[uint32]bool{}
-		normalMapped := 0
-		for _, d := range scene.Drawables[:original] {
-			for _, p := range d.Parts {
-				m := p.Material
-				if tex := m.BaseColorTexture; tex != nil {
-					switch tex.Name {
-					case "finish-parquet", "finish-woven", "finish-stone":
-						finishes[tex.Name] = true
-						if floorBindings[p.MaterialID] || int(p.MaterialID) < baseMaterials {
-							t.Fatalf("%s needs an independent floor material, got %d", tex.Name, p.MaterialID)
-						}
-						floorBindings[p.MaterialID] = true
-						if min(m.UVTransform.Scale[0], m.UVTransform.Scale[1]) <= 1 {
-							t.Errorf("%s: stretched floor texture on %s", d.Object, tex.Name)
-						}
-					}
-				}
-				if strings.HasPrefix(d.Object, "prop_") && m.NormalTexture != nil {
-					normalMapped++
-					if scene.Objects[d.Object].FindByName("fittings") == nil {
-						t.Fatalf("%s is missing its sculpted fittings", d.Object)
-					}
-					if m.MetallicRoughnessTexture == nil || len(p.Mesh.Tangents) != len(p.Mesh.Positions) || m.Unlit {
-						t.Fatalf("%s lost its tangent frame or surface material", d.Object)
-					}
-				}
-				if p.Skin != nil && (len(p.Mesh.Positions) != len(p.Skin.Weights) || len(p.Mesh.Positions) != len(p.Skin.Joints)) {
-					t.Fatalf("%s: invalid skin", d.Object)
-				}
-			}
-		}
-		if normalMapped == 0 || len(finishes) != 3 {
-			t.Fatalf("normal-mapped props %d, floor finishes %v", normalMapped, finishes)
-		}
+	}
+	if normalMapped == 0 || len(finishes) != 3 {
+		t.Fatalf("normal-mapped props %d, floor finishes %v", normalMapped, finishes)
 	}
 }
 
@@ -183,7 +177,7 @@ func TestFlatLiftDoors(t *testing.T) {
 }
 
 func TestFurnitureDistance(t *testing.T) {
-	scene, err := prepareLevel(true, staffCapacity{}, false, building(1, true), "")
+	scene, err := prepareLevel(true, staffCapacity{}, building(1, true), "")
 	if err != nil {
 		t.Fatal(err)
 	}

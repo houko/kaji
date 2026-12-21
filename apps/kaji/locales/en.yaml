@@ -1789,10 +1789,6 @@ studioLibrary:
   message: "Library"
 studioCafe:
   message: "Coffee bar"
-studioOriginal:
-  message: "Original cast"
-studioUniform:
-  message: "Office uniforms"
 studioSavePlan:
   message: "Save for later"
 studioPlans:
@@ -1843,8 +1839,6 @@ studioReviewCommit:
   message: "Review & commit"
 studioShipping:
   message: "Pull request & CI"
-studioLookStyle:
-  message: "Outfit"
 studioJoin:
   message: "Hired"
 studioActivity:

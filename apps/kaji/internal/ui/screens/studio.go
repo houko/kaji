@@ -693,7 +693,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			crews := wingCrews(it, wings()[wingIndex.Get()], func(r studioRoom) string { return studioFloorRoom(kind(), r, idx).title(cx) })
 			c := crews[wingRoom.Get()]
 			prefs := house.Get()
-			return studio.Floor{Kind: kind(), Floors: floors(), Hires: company().Hires, Hints: aimHints(cx), Wing: wingIndex.Get() + 1, WingOverview: overview.Get(), Office: true, Explore: true, Level: idx, Upper: idx > 0, FirstPerson: firstPerson.Get(), Uniforms: prefs.Uniforms[idx], Finish: prefs.Finish[idx], Furniture: prefs.Furniture[idx], Evening: prefs.Evening[idx], HidePlants: prefs.HidePlants[idx], Room: c.Room, Names: c.Names, Active: c.Active, Selected: max(0, c.Active), Crews: crews, Product: it.WorkspaceID, Board: locales.StudioNativeBoard(cx), Executive: executiveTitle(idx)}
+			return studio.Floor{Kind: kind(), Floors: floors(), Hires: company().Hires, Hints: aimHints(cx), Wing: wingIndex.Get() + 1, WingOverview: overview.Get(), Office: true, Explore: true, Level: idx, Upper: idx > 0, FirstPerson: firstPerson.Get(), Finish: prefs.Finish[idx], Furniture: prefs.Furniture[idx], Evening: prefs.Evening[idx], HidePlants: prefs.HidePlants[idx], Room: c.Room, Names: c.Names, Active: c.Active, Selected: max(0, c.Active), Crews: crews, Product: it.WorkspaceID, Board: locales.StudioNativeBoard(cx), Executive: executiveTitle(idx)}
 		}
 		c := crewOf(room.Get())
 		focus := selected.Get()
@@ -709,7 +709,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		report := progress()
 		prefs := house.Get()
 		idx := floorIndex.Get()
-		f := studio.Floor{Kind: kind(), Floors: floors(), Hires: company().Hires, Hints: aimHints(cx), FirstPerson: firstPerson.Get(), Uniforms: prefs.Uniforms[idx], Finish: prefs.Finish[idx], Furniture: prefs.Furniture[idx], HidePlants: prefs.HidePlants[idx], Product: find(baseID.Get()).WorkspaceID, Evening: house.Get().Evening[floorIndex.Get()], Level: idx, Upper: idx > 0, Room: c.Room, Selected: max(0, focus), Active: c.Active, Names: c.Names, Menu: menu.Get(), Closeup: menu.Get() && (panelMode.Get() == profile || panelMode.Get() == personnel && employee.Get().ID != "") && focus >= 0, Office: true, Crews: present.Get(), Explore: true, Board: locales.StudioBoard(cx) + "  " + report.Progress(), Executive: executiveTitle(idx)}
+		f := studio.Floor{Kind: kind(), Floors: floors(), Hires: company().Hires, Hints: aimHints(cx), FirstPerson: firstPerson.Get(), Finish: prefs.Finish[idx], Furniture: prefs.Furniture[idx], HidePlants: prefs.HidePlants[idx], Product: find(baseID.Get()).WorkspaceID, Evening: house.Get().Evening[floorIndex.Get()], Level: idx, Upper: idx > 0, Room: c.Room, Selected: max(0, focus), Active: c.Active, Names: c.Names, Menu: menu.Get(), Closeup: menu.Get() && (panelMode.Get() == profile || panelMode.Get() == personnel && employee.Get().ID != "") && focus >= 0, Office: true, Crews: present.Get(), Explore: true, Board: locales.StudioBoard(cx) + "  " + report.Progress(), Executive: executiveTitle(idx)}
 		if !collapsed.Get() && cx.Env().Window().Width >= 920 && cx.Env().Window().Height >= 610 {
 			f.MapTitle = locales.StudioMap(cx)
 		}
@@ -2732,12 +2732,6 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		}
 	}
 	suite := core.View{Style: row, Children: []core.Node{
-		small("studio-uniforms", lucide.Users, func() string {
-			if house.Get().Uniforms[floorIndex.Get()] {
-				return locales.StudioUniform(cx)
-			}
-			return locales.StudioOriginal(cx)
-		}, func() { decorate(func(f *officeFloors, i int) { f.Uniforms[i] = !f.Uniforms[i] }) }),
 		small("studio-finish", lucide.Palette, func() string {
 			return locales.StudioMaterials(cx) + " · " + []string{locales.StudioOak(cx), locales.StudioStone(cx), locales.StudioSea(cx)}[house.Get().Finish[floorIndex.Get()]%3]
 		}, func() { decorate(func(f *officeFloors, i int) { f.Finish[i] = (f.Finish[i] + 1) % 3 }) }),
@@ -2823,18 +2817,13 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		}
 		looks := []string{"Mira", "Ken", "Luna", "Scout", "Pilot", "Maker"}
 		fields = append(fields, core.View{Style: row, Children: positions}, core.View{Style: row, Children: []core.Node{
-			small("studio-look", lucide.Bot, func() string { return locales.StudioLook(cx) + " · " + looks[look.Get()%6] }, func() { look.Set(look.Get()/6*6 + (look.Get()+1)%6) }),
-			small("studio-outfit", lucide.Palette, func() string { return fmt.Sprintf("%s · %d/4", locales.StudioLookStyle(cx), 1+look.Get()/6) }, func() { look.Set((look.Get() + 6) % 24) }),
+			small("studio-look", lucide.Bot, func() string { return locales.StudioLook(cx) + " · " + looks[look.Get()%6] }, func() { look.Set((look.Get() + 1) % 6) }),
 		}})
 		save := func(off bool) {
 			p := saved
 			p.Provider, p.Model = provider.Get(), model.Get()
 			p.Name, p.Skill, p.Room, p.Seat, p.Look, p.OffDuty = name.Get(), skill.Get(), home.Get(), seat.Get(), look.Get(), off
-			idx := floorIndex.Get()
 			game.Employ(p, func(updated protocol.StudioEmployee) {
-				if p.Look > 0 && (p.Look-1)/6 != max(0, saved.Look-1)/6 {
-					decorate(func(f *officeFloors, _ int) { f.Uniforms[idx] = true })
-				}
 				if panelMode.Get() == personnel && employee.Get().ID == saved.ID {
 					openFile(updated)
 					openPanel(people)
@@ -3944,7 +3933,6 @@ type studioPlan struct {
 }
 
 type officeFloors struct {
-	Uniforms          [protocol.StudioFloors]bool
 	Products          [protocol.StudioFloors]string
 	Evening           [protocol.StudioFloors]bool
 	Furniture, Finish [protocol.StudioFloors]int

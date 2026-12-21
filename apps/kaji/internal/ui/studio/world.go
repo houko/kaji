@@ -42,7 +42,6 @@ type Floor struct {
 	Rendered *uint64
 	// SceneClick lets the exposed canvas dismiss a browsing sidebar before picking a target.
 	SceneClick                                 bool
-	Uniforms                                   bool
 	Room                                       string
 	Names                                      [4]string
 	Selected, Active                           int
@@ -289,12 +288,12 @@ func (w *world) arrived() {
 	w.yaw = w.frame().yaw + 2.95
 }
 
-func prepareStage(office bool, capacity staffCapacity, uniforms, upper bool) (*scenemodel.Built, error) {
-	return prepareLevel(office, capacity, uniforms, storey(upper), protocol.StudioKindGame)
+func prepareStage(office bool, capacity staffCapacity, upper bool) (*scenemodel.Built, error) {
+	return prepareLevel(office, capacity, storey(upper), protocol.StudioKindGame)
 }
 
 // prepareLevel builds the scene of one storey for a company type (companyLook): a type other than a game studio gets its own lobby exhibits, lounge prop, posters and screen programs in place of the game studio's character art.
-func prepareLevel(office bool, capacity staffCapacity, uniforms bool, plan *officeLayout, company string) (*scenemodel.Built, error) {
+func prepareLevel(office bool, capacity staffCapacity, plan *officeLayout, company string) (*scenemodel.Built, error) {
 	company = companyLook(company)
 	upper := plan.level > 0
 	data, err := assets.ReadFile("office.scene.yaml")
@@ -314,9 +313,6 @@ func prepareLevel(office bool, capacity staffCapacity, uniforms bool, plan *offi
 	if err := capacity.expand(doc); err != nil {
 		return nil, err
 	}
-	if uniforms {
-		applyUniforms(doc)
-	}
 	built, err := scenemodel.Build(doc, scene3d.NewScene().Root(), scenemodel.NewAssets(assets))
 	if err != nil {
 		return nil, err
@@ -334,7 +330,7 @@ func prepareLevel(office bool, capacity staffCapacity, uniforms bool, plan *offi
 	return built, nil
 }
 
-func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built, uniforms bool) error {
+func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built) error {
 	w.scn = nil
 	if w.crowd != nil {
 		clear(w.crowd.rigs)
@@ -342,11 +338,6 @@ func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built, 
 	}
 	w.built = built
 	var err error
-	if uniforms {
-		if err := w.officeNodes().validateFaces(); err != nil {
-			return err
-		}
-	}
 	opts := w.rendererOptions()
 	// Register the fixed geometry once. Picking and room lighting still use the complete scene.
 	all := w.built.Drawables
@@ -987,7 +978,6 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	// Keep the illustrated portrait until the first drawable at this size is ready.
 	painted := core.NewSignal(cx, false)
 	samples := core.NewSignal(cx, w.sampleCount())
-	wardrobe := core.NewMemo(cx, func() bool { return floor().Uniforms })
 	level := core.NewMemo(cx, func() *officeLayout { return floor().storey() })
 	// A company with fewer specialist desks gets a scene built without the spare desks and chairs.
 	hires := core.NewMemo(cx, func() int { return floor().ActiveHires() })
@@ -1025,7 +1015,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 		// A gpu.View fixes its sample count when it mounts, so the view is mounted again with one sample when the device lacks 4x MSAA.
 		core.Dynamic(func(vcx *core.Scope) core.Node {
 			pool := capacity.Get()
-			uniforms, upper, look := wardrobe.Get(), level.Get().staffed(hires.Get()), company.Get()
+			upper, look := level.Get().staffed(hires.Get()), company.Get()
 			var generation int
 			fallback := func() { generation++; chart.Set(true); opening.Set(false) }
 			return gpu.View(vcx, gpu.ViewProps{Style: fill, TestID: id + "-gpu", DepthFormat: gpu.FormatDepth24Plus, SampleCount: samples.Get(), RetainResources: true,
@@ -1054,7 +1044,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 							previousLevel, previousUpper, previousHires := w.level, w.upper, w.hires
 							w.level, w.upper, w.hires = upper.level, upper.level > 0, upper.hires
 							w.crowd = nil
-							err = w.setup(vcx, dev, scene, uniforms)
+							err = w.setup(vcx, dev, scene)
 							w.level, w.upper, w.hires = previousLevel, previousUpper, previousHires
 						}
 						if err != nil {
@@ -1067,12 +1057,12 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 					if opening.GetUntracked() && !ready {
 						// Decode and assemble a private CPU scene. Only the live view may upload it to its GPU device.
 						go func() {
-							scene, err := prepareLevel(office, pool, uniforms, upper, look)
+							scene, err := prepareLevel(office, pool, upper, look)
 							vcx.Post(func() { install(scene, err) })
 						}()
 						return
 					}
-					install(prepareLevel(office, pool, uniforms, upper, look))
+					install(prepareLevel(office, pool, upper, look))
 				},
 				OnFrame: func(fr *gpu.Frame) {
 					fw, fh := fr.Size()
@@ -1170,22 +1160,6 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 		}}
 	}})
 	return root
-}
-
-func applyUniforms(doc *sceneformat.SceneDoc) {
-	for i := range doc.Layers {
-		for j := range doc.Layers[i].Objects {
-			obj := &doc.Layers[i].Objects[j]
-			if obj.Model == "models/ceo.glb" {
-				obj.Model = "models/uniform_ceo.glb"
-			}
-			for _, m := range staffModels {
-				if obj.Model == "models/"+m+".glb" || obj.Model == "models/"+m+"_staff.glb" {
-					obj.Model = "models/uniform_" + m + ".glb"
-				}
-			}
-		}
-	}
 }
 
 func (w *world) cullOffice(cam *scene3d.Camera) {

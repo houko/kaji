@@ -58,9 +58,6 @@ func (w *world) pose(f Floor) {
 	fr := w.frame()
 	actors := f.actors()
 	for _, id := range castModels {
-		if !w.office {
-			w.officeNodes().setExpression(id, nil)
-		}
 		if !slices.Contains(actors[:], id) {
 			nodes[id].SetVisible(false)
 		}
@@ -71,9 +68,6 @@ func (w *world) pose(f Floor) {
 			break
 		}
 		root := nodes[id]
-		if !w.office && i > 0 {
-			w.crowdState().rig(root).dress(0)
-		}
 		shadow := nodes[fmt.Sprint("shade", i)]
 		visible := i == 0 && !f.Portrait && !f.FirstPerson || i > 0 && f.Names[i-1] != ""
 		if f.Portrait {
@@ -105,7 +99,7 @@ func (w *world) pose(f Floor) {
 		}
 		if i == 0 && w.sitting() {
 			pos = w.seatPosition()
-			st := seated("ceo", t, w.seatUse.slot, f.Uniforms)
+			st := seated("ceo", t, w.seatUse.slot)
 			st.pos, st.yaw = st.pos.Add(pos), w.yaw
 			shadow.SetPosition(pos.Add(vec{Y: .02}))
 			w.crowdState().rig(root).apply(st)
@@ -377,45 +371,12 @@ func skinnedTyping(s *stance, model string, t float32) {
 	s.joints[jHead][1] = .3 * sin(2*math.Pi*typingSweep*t)
 }
 
-// The shared trouser cut puts the hip joint 92 mm above the cushion and the soles on the floor.
-func seated(model string, t float32, n int, uniforms bool) stance {
-	if !uniforms {
-		return skinnedSeat(model, t, n)
-	}
-	var s stance
-	leg, arm, cuff := float32(-1.454), float32(-.28), float32(-.56)
-	s.pos.Y = -.406
-	s.tuck = 1
-	s.joints[jLegL] = [3]float32{leg, 0, -.05}
-	s.joints[jLegR] = [3]float32{leg, 0, .05}
-	s.joints[jBootL] = [3]float32{-leg, 0, 0}
-	s.joints[jBootR] = [3]float32{-leg, 0, 0}
-	s.joints[jArmL] = [3]float32{arm, 0, .045}
-	s.joints[jArmR] = [3]float32{arm, 0, -.045}
-	s.joints[jCuffL] = [3]float32{cuff, 0, .21}
-	s.joints[jCuffR] = [3]float32{cuff, 0, -.21}
-	s.joints[jSashL] = [3]float32{-1.2, 0, 0}
-	s.joints[jSashR] = [3]float32{-1.2, 0, 0}
-	s.joints[jMantle] = [3]float32{.04, 0, 0}
-	s.joints[jHead] = [3]float32{.065, .14 * sin(.4*t+float32(n+modelIndex(model))), 0}
-	return s
+func seated(model string, t float32, n int) stance {
+	return skinnedSeat(model, t, n)
 }
 
-// Keep the palms above the keyboard while the eyes alternate between the keys and the display.
-func typing(s *stance, model string, t float32, uniforms bool) {
-	if !uniforms {
-		skinnedTyping(s, model, t)
-		return
-	}
-	arm, cuff := float32(-.47), float32(-.85)
-	key := .05 * sin(9*t)
-	s.joints[jArmL] = [3]float32{arm, 0, .08}
-	s.joints[jArmR] = [3]float32{arm, 0, -.08}
-	s.joints[jCuffL] = [3]float32{cuff + key, 0, .09}
-	s.joints[jCuffR] = [3]float32{cuff - key, 0, -.09}
-	// The hands sit behind the monitors from the 55° camera, so the head carries the cue the camera sees: it glances down to the keys and back up to the screen, sweeping between the screens instead of idling with the rest of the room.
-	s.joints[jHead][0] = .13 + typingNod*sin(2*math.Pi*typingGlance*t)
-	s.joints[jHead][1] = .13 * sin(2*math.Pi*typingSweep*t+float32(modelIndex(model)))
+func typing(s *stance, model string, t float32) {
+	skinnedTyping(s, model, t)
 }
 
 const (
@@ -688,10 +649,10 @@ func (e *errand) along(d float32) (vec, float32) {
 }
 
 // stance poses the person on the errand: rising from the seat, walking the route, then settling into the board or door gesture, or a sip at a break. At the goal they turn toward a CEO within turnReach.
-func (e *errand) stance(r *roomLayout, model string, t float32, player vec, uniforms bool) stance {
+func (e *errand) stance(r *roomLayout, model string, t float32, player vec) stance {
 	s0 := r.Seats[e.seat]
 	seat := r.at(s0.Pos)
-	sit := seated(model, t, e.seat, uniforms)
+	sit := seated(model, t, e.seat)
 	sit.pos, sit.yaw = sit.pos.Add(seat), s0.Yaw
 	if e.goal == errandNone || e.p <= 0 || len(e.route) < 2 {
 		return sit
@@ -912,20 +873,20 @@ func attend(st *stance, lead vec, k float32) {
 const attendSwivel = .9
 
 // crewStance poses one occupied seat. The lead of a room with an errand follows it, as does a lounge sitter on a break; everyone else sits: typing when building and active, gesturing when active in a meeting, chatting in the lounge, and turning their head to a presenting lead.
-func crewStance(r *roomLayout, c *Crew, n int, model string, e, brk *errand, lead *stance, t float32, player vec, uniforms bool) stance {
+func crewStance(r *roomLayout, c *Crew, n int, model string, e, brk *errand, lead *stance, t float32, player vec) stance {
 	if n == 0 && e != nil && e.goal != errandNone {
-		return e.stance(r, model, t, player, uniforms)
+		return e.stance(r, model, t, player)
 	}
 	if brk != nil && brk.goal != errandNone && brk.p > 0 {
-		return brk.stance(r, model, t, player, uniforms)
+		return brk.stance(r, model, t, player)
 	}
-	st := seated(model, t, n, uniforms)
+	st := seated(model, t, n)
 	at := r.Seats[n]
 	st.pos, st.yaw = st.pos.Add(r.at(at.Pos)), at.Yaw
 	switch r.Kind {
 	case "desk":
 		if c.Phase == "building" && (c.Working[n] || c.Active == n) {
-			typing(&st, model, t, uniforms)
+			typing(&st, model, t)
 		}
 		if lead != nil && e != nil && e.goal == errandPresent && e.p > 0 {
 			attend(&st, lead.pos, smooth(math3d.Clamp(e.p/e.total(), 0, 1)))
@@ -960,78 +921,9 @@ func greet(st *stance, player vec) {
 
 // rig is a character instance's root and joints, looked up once.
 type rig struct {
-	root        *scene3d.Node
-	joints      [jointCount]*scene3d.Node
-	accessories [3]*scene3d.Node
-	jackets     [3]*scene3d.Node
-	locks       *scene3d.Node
-	shawl, pin  *scene3d.Node
-	look        int
-}
-
-// dress changes only the instance. Returning to the campus restores the original costume and hair.
-func (g *rig) dress(look int) {
-	if g.joints[jShoeL] == nil || g.look == look {
-		return
-	}
-	g.look = look
-	style := -1
-	if look > 0 {
-		style = (look-1)/len(staffModels) - 1
-	}
-	for _, p := range []*scene3d.Node{g.shawl, g.pin} {
-		if p != nil {
-			p.SetVisible(style < 0)
-		}
-	}
-	for n, p := range g.accessories {
-		if p != nil {
-			p.SetVisible(n == style)
-		}
-		if j := g.jackets[n]; j != nil {
-			j.SetVisible(n == style)
-		}
-	}
-	if g.locks != nil {
-		scale := float32(1)
-		if style == 2 {
-			scale = .44
-		} else if look > 0 {
-			scale = .76
-		}
-		g.locks.SetScale(vec{X: 1, Y: scale, Z: scale})
-	}
-	for _, j := range []int{jSashL, jSashR, jMantle} {
-		if p := g.joints[j]; p != nil {
-			p.SetVisible(style < 0)
-		}
-	}
-}
-
-// facialPose returns the blend weights authored in cast.py. Pauses between phrases let the jaw settle.
-func facialPose(cr Crew, seat int, t float32) [5]float32 {
-	t += float32(seat) * .73
-	period := float32(3.15) + .19*float32(seat)
-	d := float32(math.Mod(float64(t), float64(period))) - 2.25
-	blink := 1 - smooth(math3d.Clamp((absf(d)-.026)/.082, 0, 1))
-	var voice, smile, concern float32
-	switch {
-	case cr.Phase == "stopped":
-		concern = .85 + .1*sin(t*2)
-	case cr.Phase == "review":
-		smile = .9 + .08*sin(t*2)
-	case cr.Phase == "rest" || cr.Phase == "reception" || cr.Phase == "idle":
-		smile = .62 + .11*sin(t*1.4)
-	default:
-		// A slight response when addressed, with a pause between smiles.
-		smile = .2 + .27*smooth(math3d.Clamp(.9*sin(t*1.1)+.3, 0, 1))
-	}
-	if cr.Room == "meeting" && cr.Active == seat || cr.Phase == "reviewing" && seat == 0 || cr.Phase == "reception" || cr.Phase == "review" && seat == 0 {
-		voice = math3d.Clamp(.37+.29*sin(14*t)+.13*sin(23*t), 0, 1) * smooth(math3d.Clamp((sin(t*3.3)+.76)*2, 0, 1))
-	}
-	// Brief fixations, separated by a short saccade, instead of perpetual eye movement.
-	glance := smooth(math3d.Clamp(sin(t*1.35)*10, -1, 1)*.5+.5)*2 - 1
-	return [5]float32{blink, voice, smile, concern, glance * (1 - blink) * .61}
+	root   *scene3d.Node
+	joints [jointCount]*scene3d.Node
+	look   int
 }
 
 // Blend out the desk pose as the employee looks up to answer, then return to work as the camera leaves.
@@ -1067,13 +959,6 @@ func (g *rig) apply(s stance) {
 	g.root.SetRotation(math3d.QuatFromEuler(0, s.yaw, 0))
 	for j, n := range g.joints {
 		if n != nil {
-			// Fold the back yoke and side vents clear of the chair.
-			if j == jMantle && g.joints[jShoeL] != nil {
-				n.SetScale(vec{X: .87 - .21*s.tuck, Y: .38 - .24*s.tuck, Z: .68 - .49*s.tuck})
-			}
-			if (j == jSashL || j == jSashR) && g.joints[jShoeL] != nil {
-				n.SetScale(vec{X: .86, Y: .58, Z: .82})
-			}
 			a := s.joints[j]
 			n.SetRotation(math3d.QuatFromEuler(a[0], a[1], a[2]))
 		}
@@ -1131,7 +1016,7 @@ func (layout *officeLayout) staffRoute(from, to crewLocation) errand {
 }
 
 // A real reassignment animates once. Mounting a snapshot or changing product floors never creates a stream of fictional arrivals.
-func (c *crowd) transfer(id string, at crewLocation, model string, target stance, t, dt float32, uniforms bool) stance {
+func (c *crowd) transfer(id string, at crewLocation, model string, target stance, t, dt float32) stance {
 	if id == "" {
 		return target
 	}
@@ -1157,7 +1042,7 @@ func (c *crowd) transfer(id string, at crewLocation, model string, target stance
 	if path.p < riseTime {
 		origin, _ := building(c.level, c.upper).room(trip.from.room)
 		chair := origin.Seats[trip.from.seat]
-		sit := seated(model, t, trip.from.seat, uniforms)
+		sit := seated(model, t, trip.from.seat)
 		sit.pos, sit.yaw = sit.pos.Add(origin.at(chair.Pos)), chair.Yaw
 		return sit.mix(step, smooth(path.p/riseTime))
 	}
@@ -1202,11 +1087,7 @@ func (c *crowd) rig(root *scene3d.Node) *rig {
 	if g, ok := c.rigs[root]; ok {
 		return g
 	}
-	g := &rig{root: root, look: -1, locks: root.FindByName("looseHair"), shawl: root.FindByName("dressShawl"), pin: root.FindByName("dressPin")}
-	for i, name := range []string{"readingFrames", "studioHeadphones", "pinnedHair"} {
-		g.accessories[i] = root.FindByName(name)
-		g.jackets[i] = root.FindByName(fmt.Sprint("officeJacket", i))
-	}
+	g := &rig{root: root, look: -1}
 	for j, name := range jointNames {
 		g.joints[j] = root.FindByName(name)
 	}
@@ -1353,8 +1234,8 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 			if breaks != nil {
 				brk = &breaks[n]
 			}
-			st := crewStance(r, cr, n, m, e, brk, lead, t, w.player, f.Uniforms)
-			st = c.transfer(cr.Employees[n], crewLocation{r.ID, n}, m, st, t, dt, f.Uniforms)
+			st := crewStance(r, cr, n, m, e, brk, lead, t, w.player)
+			st = c.transfer(cr.Employees[n], crewLocation{r.ID, n}, m, st, t, dt)
 			c.poses[i][n] = st
 			if n == 0 {
 				lead = &c.poses[i][0]
@@ -1384,12 +1265,6 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 			visible = n == w.focus
 		}
 		node.SetVisible(visible)
-		if visible && n == w.focus && w.closeup > .05 {
-			weights := facialPose(crews[current], n, t)
-			w.officeNodes().setExpression(castModels[m], weights[:])
-		} else {
-			w.officeNodes().setExpression(castModels[m], nil)
-		}
 		if !visible {
 			continue
 		}
@@ -1400,7 +1275,7 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 			st.pos, st.yaw = st.pos.Add(w.spot(0)), w.frame().yaw-.32
 		} else if n == w.focus && w.closeup > 0 && cam != nil {
 			// The chibi cast sits below the monitor. Rise for a conversation without changing the saved seat or interrupting an errand.
-			if !f.Uniforms && !st.standing {
+			if !st.standing {
 				speaker := upright(t, 0, 0, 1)
 				speaker.pos.X, speaker.pos.Z, speaker.yaw = st.pos.X, st.pos.Z, st.yaw
 				st = st.mix(speaker, smooth(w.closeup))
@@ -1408,8 +1283,9 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 			st.yaw += wrap(heading(st.pos, cam.Pos)-.32-st.yaw) * w.closeup
 			st.address(crews[current], n, t, w.closeup)
 		}
-		c.rig(node).dress(crews[current].Looks[n])
-		c.rig(node).apply(st)
+		g := c.rig(node)
+		g.look = crews[current].Looks[n]
+		g.apply(st)
 		shown[n] = true
 		if shade := nodes[c.castShades[n]]; shade != nil {
 			shade.SetPosition(vec{X: st.pos.X, Y: .02, Z: st.pos.Z})
@@ -1452,7 +1328,7 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 				continue
 			}
 			st := c.poses[slots[i].crew][slots[i].seat]
-			c.rig(node).dress(crews[slots[i].crew].Looks[slots[i].seat])
+			c.rig(node).look = crews[slots[i].crew].Looks[slots[i].seat]
 			if cam != nil && !view.IntersectsSphere(math3d.Sphere{Center: st.pos.Add(vec{Y: .95}), Radius: staffBound}) {
 				node.SetVisible(false)
 				if shade != nil {
