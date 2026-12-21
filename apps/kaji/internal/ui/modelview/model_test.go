@@ -1,22 +1,23 @@
 package modelview
 
 import (
+	"io/fs"
 	"math"
-	"os"
-	"path/filepath"
+	"path"
 	"testing"
 
 	"github.com/nsgo-dev/game/pkg/math3d"
+	studioassets "github.com/yldm-ai/kaji-assets/runtime/studio"
 )
 
 func TestStudioModels(t *testing.T) {
-	paths, err := filepath.Glob("../studio/models/*.glb")
+	paths, err := fs.Glob(studioassets.Files, "models/*.glb")
 	if err != nil || len(paths) == 0 {
 		t.Fatalf("studio models: %v (%d found)", err, len(paths))
 	}
-	for _, path := range paths {
-		t.Run(filepath.Base(path), func(t *testing.T) {
-			data, err := os.ReadFile(path)
+	for _, name := range paths {
+		t.Run(path.Base(name), func(t *testing.T) {
+			data, err := studioassets.Files.ReadFile(name)
 			if err != nil {
 				t.Fatal(err)
 			}

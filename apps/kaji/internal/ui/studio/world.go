@@ -2,7 +2,6 @@
 package studio
 
 import (
-	"embed"
 	"fmt"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"math"
@@ -19,11 +18,11 @@ import (
 	"github.com/nsgo-dev/nsgo/gpu"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	studioassets "github.com/yldm-ai/kaji-assets/runtime/studio"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 )
 
-//go:embed office.scene.yaml models/*.glb models/*.layout.json
-var assets embed.FS
+var assets = studioassets.Files
 
 type Floor struct {
 	MapTitle string

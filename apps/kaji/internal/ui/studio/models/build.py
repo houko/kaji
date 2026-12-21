@@ -8,10 +8,11 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[6] / "assets/studio"))
-from rebuild import UI, checkout
+from rebuild import checkout, editable_runtime
 
 
 def main():
+    runtime = editable_runtime()
     with tempfile.TemporaryDirectory(prefix="kaji-studio-") as folder:
         source = Path(folder)
         checkout(source)
@@ -20,10 +21,10 @@ def main():
         originals = set(art.glob("*.png"))
         # Partial builds reuse the current skinned cast, shared furniture and gallery portraits.
         if "--layout" not in sys.argv:
-            shutil.copyfile(UI / "studio/office.scene.yaml", source / "studio/office.scene.yaml")
-            for model in (UI / "studio/models").glob("*.glb"):
+            shutil.copyfile(runtime / "studio/office.scene.yaml", source / "studio/office.scene.yaml")
+            for model in (runtime / "studio/models").glob("*.glb"):
                 shutil.copyfile(model, models / model.name)
-            for portrait in (UI / "motion/art").glob("party-*.png"):
+            for portrait in (runtime / "motion/art").glob("party-*.png"):
                 shutil.copyfile(portrait, art / portrait.name)
         subprocess.run([sys.executable, models / "build.py", *sys.argv[1:]], check=True)
         outputs = [*models.glob("*.glb"), *models.glob("*.layout.json")]
@@ -32,7 +33,7 @@ def main():
             if "--skyport" not in sys.argv:
                 outputs.append(source / "studio/office.scene.yaml")
         for path in outputs:
-            target = UI / path.relative_to(source)
+            target = runtime / path.relative_to(source)
             if not target.exists() or target.read_bytes() != path.read_bytes():
                 shutil.copyfile(path, target)
 

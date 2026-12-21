@@ -3,21 +3,22 @@
 package main
 
 import (
-	_ "embed"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	studioassets "github.com/yldm-ai/kaji-assets/runtime/studio"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-//go:embed internal/ui/studio/models/mira.glb
-var viewerModel []byte
-
 func TestKajiGLBViewer(t *testing.T) {
+	viewerModel, err := studioassets.Files.ReadFile("models/mira.glb")
+	if err != nil {
+		t.Fatal(err)
+	}
 	app, daemon := fixture.StartTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")

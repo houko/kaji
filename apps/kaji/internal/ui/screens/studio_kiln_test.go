@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	studioassets "github.com/yldm-ai/kaji-assets/runtime/studio"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
@@ -21,8 +22,12 @@ func TestGLBPanel(t *testing.T) {
 		return core.View{Style: core.Style{FlexGrow: 1, Padding: core.All(18), Background: core.RGB(0x13263d)}, Children: []core.Node{panel()}}
 	}, nsgotest.Size(540, 460), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Idiom(core.IdiomDesktop))
 	app.WaitFor("id:kiln-open-glb", 4*time.Second)
-	path, err := filepath.Abs("../studio/models/mira.glb")
+	model, err := studioassets.Files.ReadFile("models/mira.glb")
 	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "mira.glb")
+	if err := os.WriteFile(path, model, 0644); err != nil {
 		t.Fatal(err)
 	}
 	app.PickFiles = func(nsgotest.FilePick) []core.File { return []core.File{{Path: path}} }

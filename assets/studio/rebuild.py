@@ -1,4 +1,4 @@
-"""Compare the pinned Studio build with the game. Use --write to update outputs or --sources-only to validate the original artwork."""
+"""Compare a clean Studio build with the pinned runtime. Use --write to refresh a local kaji-assets checkout."""
 
 import argparse
 import os
@@ -9,8 +9,23 @@ import tempfile
 from pathlib import Path
 
 REPOSITORY = "https://github.com/yldm-ai/kaji-assets.git"
-REVISION = "d7ba2b36739f41687314bc540a5ba832804236e3"
-UI = Path(__file__).resolve().parents[2] / "apps/kaji/internal/ui"
+REVISION = "7b745faecaff9b9a9e3374bfb145668aecca5c37"
+MODULE = "github.com/yldm-ai/kaji-assets/runtime"
+
+
+def editable_runtime():
+    # Only write into an explicit checkout. The Go module cache must stay immutable.
+    mirror = os.environ.get("KAJI_ASSETS")
+    if not mirror:
+        sys.exit("Set KAJI_ASSETS to a local kaji-assets checkout before writing runtime files.")
+    repo = Path(mirror).expanduser().resolve()
+    runtime = repo / "runtime"
+    manifest = runtime / "go.mod"
+    if not (repo / ".git").exists() or not manifest.is_file() or runtime.is_symlink():
+        sys.exit(f"Expected a kaji-assets checkout with a runtime module at {repo}")
+    if f"module {MODULE}" not in manifest.read_text().splitlines():
+        sys.exit(f"Unexpected module in {manifest}")
+    return runtime
 
 
 def checkout(directory):
@@ -28,22 +43,22 @@ def checkout(directory):
     )
 
 
-def sync(output, write):
+def sync(output, runtime, write):
     files = {p.relative_to(output) for p in output.rglob("*") if p.is_file()}
-    missing = {p.relative_to(UI) for p in (UI / "studio/models").glob("*.glb")} - files
+    missing = {p.relative_to(runtime) for p in (runtime / "studio/models").glob("*.glb")} - files
     if missing:
         sys.exit("Missing model outputs: " + ", ".join(sorted(map(str, missing))))
     changed = [
         p
         for p in sorted(files)
-        if not (UI / p).is_file() or (output / p).read_bytes() != (UI / p).read_bytes()
+        if not (runtime / p).is_file() or (output / p).read_bytes() != (runtime / p).read_bytes()
     ]
     print(f"Checked {len(files)} runtime files. Differences: {len(changed)}")
     for path in changed:
         print(path)
         if write:
-            (UI / path).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(output / path, UI / path)
+            (runtime / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(output / path, runtime / path)
     if changed and not write:
         sys.exit("Review the differences before rebuilding with --write.")
 
@@ -54,6 +69,7 @@ def main():
     mode.add_argument("--sources-only", action="store_true")
     mode.add_argument("--write", action="store_true")
     args = parser.parse_args()
+    target = editable_runtime() if args.write else None
     with tempfile.TemporaryDirectory(prefix="kaji-assets-") as folder:
         repo = Path(folder) / "source"
         output = Path(folder) / "runtime"
@@ -61,7 +77,7 @@ def main():
         flags = ["--sources-only"] if args.sources_only else ["--output", output]
         subprocess.run([sys.executable, repo / "studio/rebuild.py", *flags], check=True)
         if not args.sources_only:
-            sync(output, args.write)
+            sync(output, target or repo / "runtime", args.write)
 
 
 if __name__ == "__main__":

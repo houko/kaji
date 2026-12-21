@@ -1,25 +1,22 @@
 package motion
 
 import (
-	"embed"
 	"strings"
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
+	motionassets "github.com/yldm-ai/kaji-assets/runtime/motion"
 )
 
-//go:embed art/*.png art/*.jpg
-var art embed.FS
-
 var miniatureData = sync.OnceValue(func() map[string][]byte {
-	entries, err := art.ReadDir("art")
+	entries, err := motionassets.Art.ReadDir("art")
 	if err != nil {
 		panic(err)
 	}
 	images := make(map[string][]byte, len(entries))
 	for _, entry := range entries {
-		data, err := art.ReadFile("art/" + entry.Name())
+		data, err := motionassets.Art.ReadFile("art/" + entry.Name())
 		if err != nil {
 			panic(err)
 		}
