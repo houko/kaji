@@ -2,6 +2,8 @@ package protocol
 
 // Provider catalog, profile, diagnostic, update, and ACP preset RPCs.
 const (
+	MsgProviderVerifyReq       = "provider.verify.request"
+	MsgProviderVerifyResp      = "provider.verify.response"
 	MsgProviderRefreshReq      = "provider.refresh.request"
 	MsgProviderRefreshResp     = "provider.refresh.response"
 	MsgProviderDiagnosticReq   = "provider.diagnostic.request"
@@ -85,6 +87,26 @@ type ProviderCommandsRequest struct {
 	Provider string `json:"provider"`
 	Cwd      string `json:"cwd,omitempty"`
 }
+
+// ProviderVerifyRequest runs one fixed connectivity check on the named agent, without a workspace.
+type ProviderVerifyRequest struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+}
+
+// ProviderVerification deliberately excludes CLI output, which may contain account details.
+type ProviderVerification struct {
+	Connected bool   `json:"connected"`
+	Reason    string `json:"reason,omitempty"`
+}
+
+const (
+	VerifyUnavailable = "unavailable"
+	VerifyModel       = "model"
+	VerifyTimeout     = "timeout"
+	VerifyFailed      = "failed"
+	VerifyUnexpected  = "unexpected"
+)
 
 // ProviderTargetRequest addresses one provider. Force bypasses cached results (update checks).
 type ProviderTargetRequest struct {

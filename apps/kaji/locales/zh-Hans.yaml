@@ -7036,3 +7036,41 @@ studioControlMoved:
   message: "已调岗"
 studioControlOpenChat:
   message: "对话"
+shellAgentInstalled:
+  message: "已安装"
+shellAgentEnable:
+  message: "启用智能体"
+shellAgentInstallFailed:
+  message: "安装失败。请检查包管理器和权限，或在主机上执行上方命令后刷新。"
+shellAgentMissingPath:
+  message: "仍未找到 CLI。请检查主机的 PATH，或在提供商设置里指定程序路径。"
+shellAgentLogin:
+  message: "登录"
+shellAgentCheckLogin:
+  message: "检查登录状态"
+shellAgentSignedIn:
+  message: "已登录"
+shellAgentNotSignedIn:
+  message: "未能确认登录状态。请重新登录或测试连接。"
+shellAgentLoginDone:
+  message: "登录命令已完成。请测试连接以确认模型权限。"
+shellAgentLoginHost:
+  message: "请在智能体所在的主机上执行"
+shellAgentLoginManual:
+  message: "请在主机上通过智能体自身的登录流程授权，再测试连接。"
+shellAgentVerify:
+  message: "测试连接"
+shellAgentVerifyCost:
+  message: "向所选模型发送一条简短的测试请求，可能产生费用。"
+shellAgentConnected:
+  message: "连接成功，模型已回复"
+shellAgentFailed:
+  message: "请求失败。请检查登录状态、模型权限和网络后重试。"
+shellAgentTimeout:
+  message: "请求超时。请检查网络后重试。"
+shellAgentUnexpected:
+  message: "回复不符合预期。请检查登录状态和模型权限后重试。"
+shellAgentModelMissing:
+  message: "模型不可用，请刷新模型列表后重新选择。"
+shellAgentRefreshFailed:
+  message: "刷新模型失败。请检查登录状态，或选择已有模型。"

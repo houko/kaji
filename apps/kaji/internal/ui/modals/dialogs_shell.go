@@ -386,6 +386,15 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 	step := sh.OnboardingStep
 	company := app.StudioCompany
 	managing := core.NewSignal(cx, false)
+	setup := core.NewSignal(cx, "")
+	settingUp := core.NewSignal(cx, false)
+	canAdvance := func() bool {
+		if id := setup.Get(); step.Get() == state.OnboardingProviders && id != "" {
+			p := app.ProviderByID(id)
+			return !settingUp.Get() && p != nil && p.Enabled && p.Status == protocol.ProviderStatusReady && app.Home.Config.Get().Provider == id
+		}
+		return true
+	}
 	manageProviders := func() bool {
 		return managing.Get() && step.Get() == state.OnboardingProviders && app.ServerInfo.Get().Access.Allows(protocol.PermDaemonManage)
 	}
@@ -396,6 +405,9 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 		case state.OnboardingCompany:
 			return locales.ShellOnboardCompany(cx)
 		case state.OnboardingProviders:
+			if p := app.ProviderByID(setup.Get()); p != nil {
+				return providerTitle(*p)
+			}
 			if manageProviders() {
 				return locales.ShellProviderSettings(cx)
 			}
@@ -493,11 +505,12 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 		})
 	}
 	next := func() {
-		if busy.GetUntracked() {
+		if busy.GetUntracked() || !canAdvance() {
 			return
 		}
 		advance := func() {
 			managing.Set(false)
+			setup.Set("")
 			if sh.MoveOnboarding(1) {
 				return
 			}
@@ -598,7 +611,23 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 							return core.Show{
 								When: manageProviders,
 								Then: func(cx *core.Scope) core.Node { return screens.OnboardingProviderSettings(cx, app) },
-								Else: func(cx *core.Scope) core.Node { return onboardingProviders(cx, app, func() { managing.Set(true) }) },
+								Else: func(cx *core.Scope) core.Node {
+									return core.Show{
+										When: func() bool { return setup.Get() != "" },
+										Then: func(cx *core.Scope) core.Node {
+											return onboardingAgentSetup(cx, app, setup.GetUntracked(), settingUp, func() {
+												setup.Set("")
+												managing.Set(true)
+											})
+										},
+										Else: func(cx *core.Scope) core.Node {
+											return onboardingProviders(cx, app, func() { managing.Set(true) }, func(id string) {
+												settingUp.Set(false)
+												setup.Set(id)
+											})
+										},
+									}
+								},
 							}
 						}),
 						page(state.OnboardingProjects, func(cx *core.Scope) core.Node { return onboardingProjects(cx, app) }),
@@ -627,6 +656,10 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 						Disabled: busy.Get,
 						OnPress: func() {
 							failure.Set("")
+							if setup.GetUntracked() != "" {
+								setup.Set("")
+								return
+							}
 							if managing.GetUntracked() {
 								managing.Set(false)
 								return
@@ -645,7 +678,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 					return locales.ShellNext(cx)
 				},
 				Variant:  ui.ButtonPrimary,
-				Disabled: busy.Get,
+				Disabled: func() bool { return busy.Get() || !canAdvance() },
 				OnPress:  next,
 			},
 		},
@@ -880,8 +913,9 @@ func onboardingCompany(cx *core.Scope, d *companyDraft, failure func() string) c
 	}
 }
 
-func onboardingProviders(cx *core.Scope, app *state.AppState, manage func()) core.Node {
+func onboardingProviders(cx *core.Scope, app *state.AppState, manage func(), configure func(string)) core.Node {
 	colors := ui.ColorsOf(cx)
+	canManage := func() bool { return app.ServerInfo.Get().Access.Allows(protocol.PermDaemonManage) }
 	return core.View{TestID: "onboarding-providers", Style: core.Style{Gap: 6}, Children: []core.Node{
 		core.Show{When: func() bool { return len(app.Providers.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
 			return ui.Textf(func() string { return locales.ShellOnboardNoAgents(cx) }, 13, ui.Regular, colors.Muted)
@@ -893,9 +927,16 @@ func onboardingProviders(cx *core.Scope, app *state.AppState, manage func()) cor
 				chosen := func() bool { return ready() && app.Home.Config.Get().Provider == id }
 				label := func() string { return providerTitle(item()) }
 				return motion.Button{
-					TestID: "onboarding-provider-" + id, LabelFunc: label, Selected: chosen, Disabled: func() bool { return !ready() },
-					OnPress: func(core.PressEvent) { app.Home.SetDefaultProvider(id) },
-					Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 8), CornerRadius: 8, BorderWidth: 1},
+					TestID: "onboarding-provider-" + id, LabelFunc: label, Selected: chosen, Disabled: func() bool { return !ready() && !canManage() },
+					OnPress: func(core.PressEvent) {
+						if ready() {
+							app.Home.SetDefaultProvider(id)
+						}
+						if id != "demo" && canManage() {
+							configure(id)
+						}
+					},
+					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 8), CornerRadius: 8, BorderWidth: 1},
 					StyleFunc: func() core.Style {
 						if chosen() {
 							return core.Style{BorderColor: colors.Accent(), Background: colors.Now().Selection}
@@ -907,6 +948,7 @@ func onboardingProviders(cx *core.Scope, app *state.AppState, manage func()) cor
 						core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), FontSize: 13}, StyleFunc: ui.Colored(colors.Text)},
 						core.Show{When: chosen, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.Check, 16, colors.Accent) }},
 						motion.Badge{TextFunc: func() string { return providerStatusText(cx, item()) }},
+						core.Show{When: func() bool { return id != "demo" && canManage() }, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.ChevronRight, 14, colors.Muted) }},
 					},
 				}
 			}),
@@ -932,6 +974,9 @@ func providerStatusText(cx *core.Scope, p protocol.ProviderSnapshotEntry) string
 	}
 	switch p.Status {
 	case protocol.ProviderStatusReady:
+		if p.BinaryPath != "" {
+			return locales.ShellAgentInstalled(cx)
+		}
 		return locales.ShellProviderReady(cx)
 	case protocol.ProviderStatusLoading:
 		return locales.LocalChecking(cx)

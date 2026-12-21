@@ -971,6 +971,26 @@ func (h *HomeState) SetDefaultProvider(id string) {
 	h.Config.Set(h.app.NewAgentConfig(id))
 }
 
+// SetDefaultModel also updates the saved choice when returning to the CLI default (an empty model).
+func (h *HomeState) SetDefaultModel(model string) {
+	id := h.Config.GetUntracked().Provider
+	if id == "" {
+		return
+	}
+	_ = h.app.Chat.Preferences.Update(func(p ComposerPreferences) ComposerPreferences {
+		prefs := make(map[string]ProviderPreference, len(p.ProviderPreferences)+1)
+		for key, pref := range p.ProviderPreferences {
+			prefs[key] = pref
+		}
+		pref := prefs[id]
+		pref.Model = model
+		prefs[id] = pref
+		p.Provider, p.ProviderPreferences = id, prefs
+		return p
+	})
+	h.Config.Set(h.app.NewAgentConfig(id))
+}
+
 // SetProvider picks the new agent's provider with the model and mode last used with it.
 func (h *HomeState) SetProvider(id string) {
 	h.configChosen = true

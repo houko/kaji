@@ -204,7 +204,7 @@ type scriptedProvider struct {
 
 func (p *scriptedProvider) ID() string { return p.id }
 func (p *scriptedProvider) Snapshot(context.Context) protocol.ProviderSnapshotEntry {
-	return protocol.ProviderSnapshotEntry{Provider: p.id, Status: p.status, Enabled: true, Models: []protocol.AgentModelDefinition{{ID: p.id + "-model", IsDefault: true}}}
+	return protocol.ProviderSnapshotEntry{Provider: p.id, Status: p.status, Enabled: true, Models: []protocol.AgentModelDefinition{{ID: p.id + "-model", IsDefault: true, IsSelectable: true}}}
 }
 func (p *scriptedProvider) Capabilities() protocol.AgentCapabilityFlags {
 	return protocol.AgentCapabilityFlags{}
@@ -240,6 +240,45 @@ func (f fakeSource) Snapshots(ctx context.Context) []protocol.ProviderSnapshotEn
 		out = append(out, p.Snapshot(ctx))
 	}
 	return out
+}
+
+func TestVerifyProvider(t *testing.T) {
+	p := &scriptedProvider{id: "selected", status: protocol.ProviderStatusReady}
+	src := fakeSource{"selected": p}
+	req := protocol.ProviderVerifyRequest{Provider: p.id, Model: "missing"}
+	if result := VerifyProvider(context.Background(), src, req); result.Reason != protocol.VerifyModel || len(p.reqs) != 0 {
+		t.Fatalf("unexpected model accepted: %+v", result)
+	}
+	req.Model = "selected-model"
+	for _, tc := range []struct {
+		reply  string
+		err    error
+		reason string
+	}{
+		{"KAJI_OK\n", nil, ""},
+		{"", nil, protocol.VerifyUnexpected},
+		{"Sign in first", nil, protocol.VerifyUnexpected},
+		{"", errors.New("private CLI output"), protocol.VerifyFailed},
+	} {
+		p.reqs = nil
+		p.reply = func(r providers.TurnRequest) (string, error) {
+			decision, err := r.AskPermission(context.Background(), protocol.AgentPermissionRequest{})
+			if err != nil || decision != protocol.PermissionDeny || r.Mode != "plan" || r.Model != req.Model || r.Resume != nil {
+				t.Fatal("incorrect check configuration")
+			}
+			if files, err := os.ReadDir(r.Cwd); err != nil || len(files) != 0 {
+				t.Fatal("expected an empty working directory")
+			}
+			return tc.reply, tc.err
+		}
+		got := VerifyProvider(context.Background(), src, req)
+		if got.Reason != tc.reason || got.Connected != (tc.reason == "") || len(p.reqs) != 1 {
+			t.Fatalf("reply %q: %+v, calls %d", tc.reply, got, len(p.reqs))
+		}
+		if _, err := os.Stat(p.reqs[0].Cwd); !os.IsNotExist(err) {
+			t.Fatal("check directory left behind")
+		}
+	}
 }
 
 func TestGenerateWithFallback(t *testing.T) {

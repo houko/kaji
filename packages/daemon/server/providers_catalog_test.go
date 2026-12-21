@@ -28,6 +28,13 @@ func TestProviderCatalogRPCs(t *testing.T) {
 	}
 	defer cl.Close()
 
+	for _, id := range []string{"unknown", "demo"} {
+		result, err := cl.VerifyProvider(ctx, id, "")
+		if err != nil || result.Connected || result.Reason != protocol.VerifyUnavailable {
+			t.Fatalf("verify %s: %+v, %v", id, result, err)
+		}
+	}
+
 	catalog, err := cl.ListACPCatalog(ctx)
 	if err != nil || len(catalog) < 30 {
 		t.Fatalf("acp catalog: %d entries, err=%v", len(catalog), err)

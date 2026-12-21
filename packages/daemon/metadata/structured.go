@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -268,12 +269,59 @@ func GenerateWithFallback[T any](ctx context.Context, src ProviderSource, cwd, p
 	return zero, &FallbackError{Attempts: attempts}
 }
 
+// VerifyProvider uses the same permission-denying caller as metadata generation, without retries, fallback agents or project files.
+func VerifyProvider(ctx context.Context, src ProviderSource, req protocol.ProviderVerifyRequest) protocol.ProviderVerification {
+	p, ok := src.Get(req.Provider)
+	if !ok || req.Provider == "demo" {
+		return protocol.ProviderVerification{Reason: protocol.VerifyUnavailable}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	snap := p.Snapshot(ctx)
+	if !snap.Enabled || snap.Status != protocol.ProviderStatusReady {
+		return protocol.ProviderVerification{Reason: protocol.VerifyUnavailable}
+	}
+	if req.Model != "" {
+		found := false
+		for _, m := range snap.Models {
+			if m.ID == req.Model && m.IsSelectable {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return protocol.ProviderVerification{Reason: protocol.VerifyModel}
+		}
+	}
+	dir, err := os.MkdirTemp("", "kaji-check-")
+	if err != nil {
+		return protocol.ProviderVerification{Reason: protocol.VerifyFailed}
+	}
+	defer os.RemoveAll(dir)
+	call := providerCaller(p, dir, Candidate{Provider: req.Provider, Model: req.Model})
+	reply, err := call(ctx, "Reply with exactly KAJI_OK and nothing else. Do not use tools.")
+	if ctx.Err() != nil {
+		return protocol.ProviderVerification{Reason: protocol.VerifyTimeout}
+	}
+	if err != nil {
+		return protocol.ProviderVerification{Reason: protocol.VerifyFailed}
+	}
+	if strings.TrimSpace(reply) != "KAJI_OK" {
+		return protocol.ProviderVerification{Reason: protocol.VerifyUnexpected}
+	}
+	return protocol.ProviderVerification{Connected: true}
+}
+
 // providerCaller runs each prompt as a fresh, read-only, non-persisted provider turn. Permission requests are denied: metadata generation must never read or write files or run tools.
 func providerCaller(p providers.Provider, cwd string, c Candidate) Caller {
 	return func(ctx context.Context, prompt string) (string, error) {
 		sink := &collectSink{}
+		id := "metadata-" + uuid.NewString()[:8]
+		if closer, ok := p.(providers.SessionCloser); ok {
+			defer closer.CloseSession(id)
+		}
 		res, err := p.RunTurn(ctx, providers.TurnRequest{
-			AgentID:        "metadata-" + uuid.NewString()[:8],
+			AgentID:        id,
 			TurnID:         "turn-" + uuid.NewString()[:8],
 			Cwd:            cwd,
 			Prompt:         prompt,

@@ -5,7 +5,9 @@ package settings
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -110,6 +112,69 @@ func FirstRunCompany(t *testing.T) {
 	if p, _ := fixture.StudioCompany(t, d); p.Revision != 2 || p.Kind != protocol.StudioKindSoftware {
 		t.Fatalf("Skip replaced the saved company: %+v", p)
 	}
+}
+
+// FirstRunAgent exercises a failed install and an executable that cannot authenticate or serve a request. No real account or package manager is used.
+func FirstRunAgent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires POSIX executables")
+	}
+	bin := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
+	t.Setenv("PATH", bin)
+	if err := os.Symlink("/bin/sh", filepath.Join(bin, "sh")); err != nil {
+		t.Fatal(err)
+	}
+	d := fixture.StartTestDaemon(t)
+	fixture.SetUpCompany(t, d)
+	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{})
+	for _, page := range []string{"onboarding-languages", "theme-picker"} {
+		app.WaitFor("id:"+page, 5*time.Second)
+		app.Press("id:onboarding-next")
+	}
+	app.WaitFor("id:onboarding-provider-codex", 5*time.Second)
+	app.Press("id:onboarding-provider-codex")
+	app.WaitFor("id:onboarding-agent-install", 3*time.Second)
+	fixture.ExpireToasts(app)
+	app.Settle()
+	app.Screenshot("onboarding/agent-install")
+	app.Press("id:onboarding-agent-install")
+	app.WaitFor("id:onboarding-agent-result >> text:/Installation failed/", 5*time.Second)
+	if err := os.Symlink("/usr/bin/false", filepath.Join(bin, "codex")); err != nil {
+		t.Fatal(err)
+	}
+	app.Press("id:onboarding-agent-recheck")
+	app.WaitFor("id:onboarding-agent-login", 5*time.Second)
+	app.Press("id:onboarding-agent-model")
+	app.WaitFor("id:onboarding-model-gpt-5.4", 3*time.Second)
+	app.Press("id:onboarding-model-gpt-5.4")
+	app.WaitForGone("id:onboarding-model-gpt-5.4", 3*time.Second)
+	app.Settle()
+	app.Screenshot("onboarding/agent-model")
+	app.Press("id:onboarding-agent-auth-status")
+	app.WaitFor("text:/Sign-in could not be confirmed/", 5*time.Second)
+	app.Press("id:onboarding-agent-login")
+	app.WaitFor("text:/Sign-in could not be confirmed/", 5*time.Second)
+	app.Press("id:onboarding-agent-verify")
+	app.WaitFor("id:onboarding-agent-result >> text:/No response/", 10*time.Second)
+	app.Press("id:onboarding-agent-model")
+	app.Press("id:onboarding-model-gpt-5.3-codex")
+	app.WaitForGone("id:onboarding-agent-result", 3*time.Second)
+	app.Press("id:onboarding-back")
+	app.WaitFor("id:onboarding-provider-codex", 3*time.Second)
+	app.Press("id:onboarding-provider-codex")
+	app.WaitFor("id:onboarding-agent-verify", 3*time.Second)
+	app.Press("id:onboarding-next")
+	app.WaitFor("id:onboarding-add-project", 5*time.Second)
+	app.Press("id:onboarding-add-project")
+	app.WaitFor("id:add-project-path", 3*time.Second)
+	app.Type("id:add-project-path", t.TempDir())
+	app.Press("id:add-project-submit")
+	app.WaitForGone("id:add-project-dialog", 5*time.Second)
+	app.WaitFor("id:onboarding-project", 5*time.Second)
+	app.Press("id:onboarding-next")
+	app.WaitFor("id:onboarding-summary >> id:home-config-face >> text:/GPT-5.3 Codex/", 5*time.Second)
 }
 
 func FirstRunTools(t *testing.T) {
