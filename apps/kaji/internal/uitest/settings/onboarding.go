@@ -175,6 +175,17 @@ func FirstRunAgent(t *testing.T) {
 	app.WaitFor("id:onboarding-project", 5*time.Second)
 	app.Press("id:onboarding-next")
 	app.WaitFor("id:onboarding-summary >> id:home-config-face >> text:/GPT-5.3 Codex/", 5*time.Second)
+	// Read through a second connected client, then push its model selection into the open first-task form.
+	other := fixture.DialTestDaemon(t, d)
+	app.WaitUntil(5*time.Second, func() bool {
+		prefs, err := other.AgentPreferences(t.Context())
+		return err == nil && prefs.Provider == "codex" && prefs.ProviderPreferences["codex"].Model == "gpt-5.3-codex"
+	})
+	model := "gpt-5.4"
+	if _, err := other.UpdateAgentPreferences(t.Context(), protocol.AgentPreferenceChange{Provider: "codex", Model: &model}); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:onboarding-summary >> id:home-config-face >> text:/GPT-5.4/", 5*time.Second)
 }
 
 func FirstRunTools(t *testing.T) {

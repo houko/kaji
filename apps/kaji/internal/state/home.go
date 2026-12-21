@@ -512,6 +512,7 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 	})
 	cx.Effect(func() {
 		p := h.Project()
+		s.Chat.Preferences.Get()
 		cx.Untrack(func() {
 			if !h.worktreeChosen && p != nil {
 				h.Worktree.Set(s.ProjectWorktreePreference(p.Path))
@@ -977,17 +978,7 @@ func (h *HomeState) SetDefaultModel(model string) {
 	if id == "" {
 		return
 	}
-	_ = h.app.Chat.Preferences.Update(func(p ComposerPreferences) ComposerPreferences {
-		prefs := make(map[string]ProviderPreference, len(p.ProviderPreferences)+1)
-		for key, pref := range p.ProviderPreferences {
-			prefs[key] = pref
-		}
-		pref := prefs[id]
-		pref.Model = model
-		prefs[id] = pref
-		p.Provider, p.ProviderPreferences = id, prefs
-		return p
-	})
+	h.app.Chat.changePreferences(protocol.AgentPreferenceChange{Provider: id, Model: &model})
 	h.Config.Set(h.app.NewAgentConfig(id))
 }
 

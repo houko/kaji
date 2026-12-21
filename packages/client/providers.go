@@ -6,6 +6,18 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+func (c *Client) AgentPreferences(ctx context.Context) (protocol.AgentPreferences, error) {
+	var out protocol.AgentPreferences
+	err := c.Call(ctx, protocol.MsgAgentPreferencesGetReq, nil, &out)
+	return out, err
+}
+
+func (c *Client) UpdateAgentPreferences(ctx context.Context, change protocol.AgentPreferenceChange) (protocol.AgentPreferences, error) {
+	var out protocol.AgentPreferences
+	err := c.Call(ctx, protocol.MsgAgentPreferencesUpdateReq, change, &out)
+	return out, err
+}
+
 // VerifyProvider checks the exact agent and model with one short prompt.
 func (c *Client) VerifyProvider(ctx context.Context, provider, model string) (protocol.ProviderVerification, error) {
 	var out protocol.ProviderVerification

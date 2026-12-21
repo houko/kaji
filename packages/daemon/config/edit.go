@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"os"
 	"regexp"
 	"strings"
 
@@ -44,9 +43,11 @@ func RedactConfigValue(v any) any {
 	}
 }
 
-// ReadConfigTree decodes config.yaml into a generic tree keyed by its YAML names (listen_addr, providers.claude.enabled, ...).
+// ReadConfigTree exposes the logical configuration without returning process environment values.
 func (m *Manager) ReadConfigTree() (map[string]any, error) {
-	b, err := os.ReadFile(m.configPath())
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	b, _, err := m.readConfig()
 	if err != nil {
 		return nil, err
 	}
@@ -54,6 +55,7 @@ func (m *Manager) ReadConfigTree() (map[string]any, error) {
 	if err := yaml.Unmarshal(b, &tree); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", m.configPath(), err)
 	}
+	maskEnvironment(tree)
 	return tree, nil
 }
 
@@ -102,8 +104,8 @@ func (m *Manager) editConfigTree(path string, apply func(parent map[string]any, 
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	b, err := os.ReadFile(m.configPath())
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	b, ref, err := m.readConfig()
+	if err != nil {
 		return m.config, err
 	}
 	tree := map[string]any{}
@@ -142,7 +144,8 @@ func (m *Manager) editConfigTree(path string, apply func(parent map[string]any, 
 	if err := validateConfig(cfg); err != nil {
 		return m.config, fmt.Errorf("invalid value for %s: %w", path, err)
 	}
-	if err := WriteFileAtomic(m.configPath(), out, 0o600); err != nil {
+	m.agentRef = ref
+	if err := m.writeConfig(out); err != nil {
 		return m.config, err
 	}
 	m.config = cfg
