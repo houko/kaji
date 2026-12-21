@@ -47,12 +47,12 @@ func TestNewAgentProvider(t *testing.T) {
 
 func TestNewAgentConfigUsesProviderPreference(t *testing.T) {
 	s := newComposerTestState(mapBackend{})
-	s.Chat.remember("codex", "gpt-5.3-codex", "full-access", "high")
+	s.Chat.remember("codex", "gpt-6-luna", "full-access", "high")
 	s.Chat.remember("claude", "claude-opus-5-5", "plan", "")
 	if got := s.DefaultNewAgentProvider(); got != "claude" {
 		t.Fatalf("default provider %q, want the last used claude", got)
 	}
-	want := protocol.AgentConfig{Provider: "codex", Model: "gpt-5.3-codex", Mode: "full-access", ThinkingOption: "high"}
+	want := protocol.AgentConfig{Provider: "codex", Model: "gpt-6-luna", Mode: "full-access", ThinkingOption: "high"}
 	if got := s.NewAgentConfig("codex"); got.Provider != want.Provider || got.Model != want.Model || got.Mode != want.Mode || got.ThinkingOption != want.ThinkingOption {
 		t.Fatalf("codex config %+v, want %+v", got, want)
 	}
@@ -119,7 +119,7 @@ func TestProjectWorktreePreference(t *testing.T) {
 
 	// A device reload gets the snapshot from the daemon, including choices for folders without a project.
 	s.RememberProjectWorktree("/tmp/scratch", true)
-	s.Chat.remember("codex", "gpt-5.4", "", "")
+	s.Chat.remember("codex", "gpt-6.3-astra", "", "")
 	relaunched := newComposerTestState(backend)
 	relaunched.Projects = core.NewSignalFunc(relaunched.Scope, []protocol.Project(nil), nil)
 	if relaunched.ProjectWorktreePreference("/tmp/scratch") {

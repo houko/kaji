@@ -25,7 +25,7 @@ type defaultCandidate struct {
 // defaultModelOrder is the Automatic mode preference: small, fast, cheap models before the current selection.
 var defaultModelOrder = []defaultCandidate{
 	{modelSubstring: "haiku"},
-	{modelSubstring: "gpt-5.4-mini", thinkingOptionID: "low"},
+	{modelSubstring: "gpt-6-luna", thinkingOptionID: "low"},
 	{modelSubstring: "minimax-m3"},
 	{modelSubstring: "nemotron-3-super"},
 }

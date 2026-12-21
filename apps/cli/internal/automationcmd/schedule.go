@@ -224,7 +224,7 @@ func newScheduleCreateCmd() *cobra.Command {
 			if cmd.Flags().Changed("silent") {
 				sc.Silent = silent
 			}
-			// provider/model shorthand, e.g. codex/gpt-5.4
+			// provider/model shorthand, e.g. codex/gpt-6.3-astra
 			sc.Provider, sc.Model, _ = strings.Cut(provider, "/")
 			if cwd == "" {
 				if cmdutil.FlagHost != "" {
@@ -265,7 +265,7 @@ func newScheduleCreateCmd() *cobra.Command {
 	cadence.register(c)
 	triggers.register(c, false)
 	c.Flags().StringVar(&name, "name", "", "Schedule name")
-	c.Flags().StringVar(&provider, "provider", "claude", "Agent provider, or provider/model (e.g. codex/gpt-5.4)")
+	c.Flags().StringVar(&provider, "provider", "claude", "Agent provider, or provider/model (e.g. codex/gpt-6.3-astra)")
 	c.Flags().StringVar(&mode, "mode", "", "Provider-specific mode")
 	c.Flags().StringVar(&thinking, "thinking", "", "Thinking option ID")
 	c.Flags().StringVar(&cwd, "cwd", "", "Working directory (default: current; required with --host)")

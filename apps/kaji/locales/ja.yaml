@@ -6225,7 +6225,7 @@ studioTurnsUsed:
 studioHeadModels:
   message: "部門長のモデル"
 studioHeadModelsHint:
-  message: "例: engineering=codex/gpt-5.5, design=claude"
+  message: "例: engineering=codex/gpt-6.3-astra, design=claude"
 studioTurnMinutes:
   message: "1 ターンのタイムアウト"
 studioTurnMinutesHint:

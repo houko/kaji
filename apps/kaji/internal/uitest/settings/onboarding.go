@@ -147,9 +147,9 @@ func FirstRunAgent(t *testing.T) {
 	app.Press("id:onboarding-agent-recheck")
 	app.WaitFor("id:onboarding-agent-login", 5*time.Second)
 	app.Press("id:onboarding-agent-model")
-	app.WaitFor("id:onboarding-model-gpt-5.4", 3*time.Second)
-	app.Press("id:onboarding-model-gpt-5.4")
-	app.WaitForGone("id:onboarding-model-gpt-5.4", 3*time.Second)
+	app.WaitFor("id:onboarding-model-gpt-6.3-astra", 3*time.Second)
+	app.Press("id:onboarding-model-gpt-6.3-astra")
+	app.WaitForGone("id:onboarding-model-gpt-6.3-astra", 3*time.Second)
 	app.Settle()
 	app.Screenshot("onboarding/agent-model")
 	app.Press("id:onboarding-agent-auth-status")
@@ -159,7 +159,7 @@ func FirstRunAgent(t *testing.T) {
 	app.Press("id:onboarding-agent-verify")
 	app.WaitFor("id:onboarding-agent-result >> text:/No response/", 10*time.Second)
 	app.Press("id:onboarding-agent-model")
-	app.Press("id:onboarding-model-gpt-5.3-codex")
+	app.Press("id:onboarding-model-gpt-6-luna")
 	app.WaitForGone("id:onboarding-agent-result", 3*time.Second)
 	app.Press("id:onboarding-back")
 	app.WaitFor("id:onboarding-provider-codex", 3*time.Second)
@@ -174,18 +174,18 @@ func FirstRunAgent(t *testing.T) {
 	app.WaitForGone("id:add-project-dialog", 5*time.Second)
 	app.WaitFor("id:onboarding-project", 5*time.Second)
 	app.Press("id:onboarding-next")
-	app.WaitFor("id:onboarding-summary >> id:home-config-face >> text:/GPT-5.3 Codex/", 5*time.Second)
+	app.WaitFor("id:onboarding-summary >> id:home-config-face >> text:/GPT-6-Luna/", 5*time.Second)
 	// Read through a second connected client, then push its model selection into the open first-task form.
 	other := fixture.DialTestDaemon(t, d)
 	app.WaitUntil(5*time.Second, func() bool {
 		prefs, err := other.AgentPreferences(t.Context())
-		return err == nil && prefs.Provider == "codex" && prefs.ProviderPreferences["codex"].Model == "gpt-5.3-codex"
+		return err == nil && prefs.Provider == "codex" && prefs.ProviderPreferences["codex"].Model == "gpt-6-luna"
 	})
-	model := "gpt-5.4"
+	model := "gpt-6.3-astra"
 	if _, err := other.UpdateAgentPreferences(t.Context(), protocol.AgentPreferenceChange{Provider: "codex", Model: &model}); err != nil {
 		t.Fatal(err)
 	}
-	app.WaitFor("id:onboarding-summary >> id:home-config-face >> text:/GPT-5.4/", 5*time.Second)
+	app.WaitFor("id:onboarding-summary >> id:home-config-face >> text:/GPT-6.3-Astra/", 5*time.Second)
 }
 
 func FirstRunTools(t *testing.T) {

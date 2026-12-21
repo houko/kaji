@@ -6225,7 +6225,7 @@ studioTurnsUsed:
 studioHeadModels:
   message: "部门负责人模型"
 studioHeadModelsHint:
-  message: "例如 engineering=codex/gpt-5.5, design=claude"
+  message: "例如 engineering=codex/gpt-6.3-astra, design=claude"
 studioTurnMinutes:
   message: "单轮超时"
 studioTurnMinutesHint:

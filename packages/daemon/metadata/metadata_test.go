@@ -78,16 +78,16 @@ func TestResolveCandidatesAutomatic(t *testing.T) {
 		snapshot("claude", protocol.ProviderStatusUnavailable, protocol.AgentModelDefinition{ID: "claude-haiku-4-5", Label: "Claude Haiku 4.5"}),
 		snapshot("opencode", protocol.ProviderStatusReady, protocol.AgentModelDefinition{ID: "anthropic/claude-haiku", Label: "Haiku"}),
 		snapshot("codex", protocol.ProviderStatusReady,
-			protocol.AgentModelDefinition{ID: "gpt-5.4", IsDefault: true, ThinkingOptions: low, DefaultThinkingOptionID: "medium"},
-			protocol.AgentModelDefinition{ID: "gpt-5.4-mini", ThinkingOptions: low, DefaultThinkingOptionID: "medium"},
+			protocol.AgentModelDefinition{ID: "gpt-6.3-astra", IsDefault: true, ThinkingOptions: low, DefaultThinkingOptionID: "medium"},
+			protocol.AgentModelDefinition{ID: "gpt-6-luna", ThinkingOptions: low, DefaultThinkingOptionID: "medium"},
 		),
 		snapshot("demo", protocol.ProviderStatusReady, protocol.AgentModelDefinition{ID: "haiku-demo"}),
 	}
 	got := ResolveCandidates(snaps, protocol.MetadataGenerationConfig{}, &Candidate{Provider: "codex"})
 	want := []Candidate{
 		{Provider: "opencode", Model: "anthropic/claude-haiku"},
-		{Provider: "codex", Model: "gpt-5.4-mini", ThinkingOptionID: "low"},
-		{Provider: "codex", Model: "gpt-5.4", ThinkingOptionID: "medium"},
+		{Provider: "codex", Model: "gpt-6-luna", ThinkingOptionID: "low"},
+		{Provider: "codex", Model: "gpt-6.3-astra", ThinkingOptionID: "medium"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %+v", got)

@@ -76,8 +76,8 @@ func (c *CodexProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotE
 		DefaultModeID:  "default",
 		Modes:          defaultModes(),
 		Models: []protocol.AgentModelDefinition{
-			{Provider: "codex", ID: "gpt-5.4", Label: "GPT-5.4", IsDefault: true, IsSelectable: true, ContextWindowMaxTokens: 256000, ThinkingOptions: effort, DefaultThinkingOptionID: "medium"},
-			{Provider: "codex", ID: "gpt-5.3-codex", Label: "GPT-5.3 Codex", IsSelectable: true, ContextWindowMaxTokens: 256000, ThinkingOptions: effort, DefaultThinkingOptionID: "medium"},
+			{Provider: "codex", ID: "gpt-6.3-astra", Label: "GPT-6.3-Astra", IsDefault: true, IsSelectable: true, ThinkingOptions: effort, DefaultThinkingOptionID: "medium"},
+			{Provider: "codex", ID: "gpt-6-luna", Label: "GPT-6-Luna", IsSelectable: true, ThinkingOptions: effort, DefaultThinkingOptionID: "medium"},
 		},
 		Controls: codexControls(nil, true),
 	}

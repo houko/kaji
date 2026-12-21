@@ -74,9 +74,19 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 	message := core.NewSignal(cx, "")
 	success := core.NewSignal(cx, false)
 	clearResult := func() { message.Set(""); success.Set(false) }
+	// The initial inventory can still contain the built-in models while the daemon probes the CLI. Request the result once per ready transition, including after installation.
+	catalogRequested := false
 	cx.Effect(func() {
-		if ready() && available() && app.Home.Config.GetUntracked().Provider != id {
+		if !ready() || !available() {
+			catalogRequested = false
+			return
+		}
+		if app.Home.Config.GetUntracked().Provider != id {
 			app.Home.SetDefaultProvider(id)
+		}
+		if id == "codex" && !catalogRequested {
+			catalogRequested = true
+			app.RefreshProviderCatalog(id, nil)
 		}
 	})
 	reload := func(install bool) {
@@ -179,7 +189,7 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 		}},
 		core.Show{When: ready, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
-				onboardingLogin(cx, app, current(), busy, disabled, clearResult),
+				onboardingLogin(cx, app, current(), busy, disabled, clearResult, refresh),
 				core.View{Style: row, Children: []core.Node{
 					motion.Select[string]{TestID: "onboarding-agent-model", LabelFunc: func() string { return locales.ComposerModel(cx) }, Value: model, Disabled: disabled,
 						OptionsFunc: func() []ui.Option[string] {
@@ -215,7 +225,7 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 	}}
 }
 
-func onboardingLogin(cx *core.Scope, app *state.AppState, p protocol.ProviderSnapshotEntry, busy *core.Signal[bool], disabled func() bool, clearResult func()) core.Node {
+func onboardingLogin(cx *core.Scope, app *state.AppState, p protocol.ProviderSnapshotEntry, busy *core.Signal[bool], disabled func() bool, clearResult, refresh func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	login, status := agentLoginCommand(p.Provider)
 	if len(login) == 0 {
@@ -264,6 +274,9 @@ func onboardingLogin(cx *core.Scope, app *state.AppState, p protocol.ProviderSna
 				busy.Set(false)
 				if err == nil {
 					info.Set(locales.ShellAgentSignedIn(cx))
+					if p.Provider == "codex" {
+						refresh()
+					}
 				} else {
 					info.Set(locales.ShellAgentNotSignedIn(cx))
 				}
