@@ -47,6 +47,12 @@ func studioPromptLanguage(prompt string) error {
 
 func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
 	text := "Work reviewed"
+	if strings.HasPrefix(r.Prompt, "[Studio tasks]") && (!strings.Contains(r.Prompt, "Explicit project assignments take precedence") || strings.Contains(r.Prompt, "Assign assets and UI")) {
+		return providers.TurnResult{}, fmt.Errorf("planner overrides project ownership")
+	}
+	if strings.Contains(r.Prompt, "Your sole assignment") && !strings.Contains(r.Prompt, "Respect the project's file ownership") {
+		return providers.TurnResult{}, fmt.Errorf("worker missing ownership boundary")
+	}
 	if err := studioPromptLanguage(r.Prompt); err != nil {
 		return providers.TurnResult{}, err
 	}
