@@ -41,8 +41,22 @@ func checkoutOpError(resp protocol.CheckoutOpResponse) error {
 	return &protocol.CheckoutError{Code: protocol.CheckoutErrUnknown, Message: "checkout operation failed"}
 }
 
-// rpcError rebuilds the typed checkout failure a daemon attaches to an RPC error (commit hook output, push rejection, conflict files), or returns the error text.
+// rpcError rebuilds a typed RPC failure a daemon attaches to an error reply, or returns the error text.
 func rpcError(resp protocol.SessionMessage) error {
+	if protocol.IsKilnErrorCode(resp.Code) {
+		var ke protocol.KilnError
+		if len(resp.Data) > 0 && json.Unmarshal(resp.Data, &ke) == nil && ke.Code != "" {
+			return &ke
+		}
+		return &protocol.KilnError{Code: resp.Code, Message: resp.Error}
+	}
+	if protocol.IsGoogleWorkErrorCode(resp.Code) {
+		var ge protocol.GoogleWorkError
+		if len(resp.Data) > 0 && json.Unmarshal(resp.Data, &ge) == nil && ge.Code != "" {
+			return &ge
+		}
+		return &protocol.GoogleWorkError{Code: resp.Code, Message: resp.Error}
+	}
 	var ce protocol.CheckoutError
 	if len(resp.Data) > 0 && json.Unmarshal(resp.Data, &ce) == nil && ce.Code != "" {
 		return &ce

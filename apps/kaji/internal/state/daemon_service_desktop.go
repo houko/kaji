@@ -3,27 +3,73 @@
 package state
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"os"
+	"os/exec"
+	"strings"
 	"time"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
-	"github.com/yldm-ai/kaji/packages/daemon/control"
-	"github.com/yldm-ai/kaji/packages/daemon/service"
 )
 
 // DaemonServiceStatus describes the user service that can run the local daemon (Cindy apps/host plist and systemd unit).
 type DaemonServiceStatus struct {
 	// Supported is false without launchd/systemd or without a bundled CLI for the service to run.
-	Supported bool
-	Installed bool
-	Running   bool
-	Manager   string // "launchd" | "systemd"
+	Supported bool   `json:"supported"`
+	Installed bool   `json:"installed"`
+	Running   bool   `json:"running"`
+	Manager   string `json:"manager,omitempty"` // "launchd" | "systemd"
+}
+
+func runBundledServiceCLI(ctx context.Context, args ...string) (DaemonServiceStatus, error) {
+	cli := localdaemon.BundledCLI()
+	if cli == "" {
+		return DaemonServiceStatus{}, errors.New("bundled CLI not available")
+	}
+	cmd := exec.CommandContext(ctx, cli, args...)
+	// Strip KAJI_HOST so --home and local daemon discovery never conflict with a user's remote host env var.
+	env := make([]string, 0, len(os.Environ()))
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "KAJI_HOST=") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	cmd.Env = env
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = strings.TrimSpace(stdout.String())
+		}
+		if msg == "" {
+			msg = err.Error()
+		}
+		return DaemonServiceStatus{}, errors.New(msg)
+	}
+	var st DaemonServiceStatus
+	if err := json.Unmarshal(bytes.TrimSpace(stdout.Bytes()), &st); err != nil {
+		return DaemonServiceStatus{}, err
+	}
+	return st, nil
 }
 
 func readDaemonServiceStatus() DaemonServiceStatus {
-	st := service.GetStatus()
-	return DaemonServiceStatus{Supported: st.Supported && localdaemon.BundledCLI() != "", Installed: st.Installed, Running: st.Running, Manager: st.Manager}
+	if localdaemon.BundledCLI() == "" {
+		return DaemonServiceStatus{}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	st, err := runBundledServiceCLI(ctx, "daemon", "service", "status", "--json")
+	if err != nil {
+		return DaemonServiceStatus{}
+	}
+	return st
 }
 
 // RefreshDaemonService reads whether the local daemon runs as a user service.
@@ -41,32 +87,29 @@ func (s *AppState) SetDaemonService(on bool) {
 		return
 	}
 	lc.Busy.Set("service")
-	cl := s.Client()
 	local := s.ActiveHostID.GetUntracked() == "local"
 	go func() {
-		var err error
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancel()
+		var args []string
 		if on {
-			_, err = service.Takeover(s.opts.LocalHomeDir, service.Spec{Binary: localdaemon.BundledCLI(), Listen: s.opts.LocalListenAddr, PathEnv: os.Getenv("PATH")}, func(ctx context.Context, _ control.Instance) error {
-				if cl == nil || !local {
-					return control.ErrUnresponsive
-				}
-				_, err := cl.ShutdownServer(ctx, cl.ServerInfo().Features.TerminalsSurviveRestart)
-				return err
-			})
+			args = []string{"daemon", "service", "install", "--json", "--takeover"}
+			if s.opts.LocalHomeDir != "" {
+				args = append(args, "--home", s.opts.LocalHomeDir)
+			}
+			if s.opts.LocalListenAddr != "" {
+				args = append(args, "--listen", s.opts.LocalListenAddr)
+			}
 		} else {
-			_, err = service.Uninstall()
-			if err == nil {
-				// The service's daemon exits after bootout/disable; wait so the app does not adopt it on the way out.
-				deadline := time.Now().Add(15 * time.Second)
-				for time.Now().Before(deadline) {
-					if _, ok, _ := control.Find(s.opts.LocalHomeDir); !ok {
-						break
-					}
-					time.Sleep(200 * time.Millisecond)
-				}
+			args = []string{"daemon", "service", "uninstall", "--json", "--wait"}
+			if s.opts.LocalHomeDir != "" {
+				args = append(args, "--home", s.opts.LocalHomeDir)
 			}
 		}
-		st := readDaemonServiceStatus()
+		st, err := runBundledServiceCLI(ctx, args...)
+		if err != nil {
+			st = readDaemonServiceStatus()
+		}
 		if err == nil {
 			s.mu.Lock()
 			s.localDaemon = nil

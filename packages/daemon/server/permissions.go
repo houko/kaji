@@ -310,6 +310,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgProjectCreateDirReq:         reqWorkspaceManage,
 	protocol.MsgFetchWorkspacesReq:          reqReadOrHub,
 	protocol.MsgCreateWorkspaceReq:          reqWorkspaceManage,
+	protocol.MsgCreateDemoWorkspaceReq:      reqWorkspaceManage,
 	protocol.MsgRenameWorkspaceReq:          reqWorkspaceManage,
 	protocol.MsgPinWorkspaceReq:             reqWorkspaceManage,
 	protocol.MsgArchiveWorkspaceReq:         reqWorkspaceManage,
@@ -466,6 +467,25 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgBotConnectorDeleteReq:    reqAutomation,
 	protocol.MsgBotImportScanReq:         reqWorkspaceRead,
 	protocol.MsgBotImportApplyReq:        reqWorkspaceManage,
+
+	// Kiln 3D workshop
+	protocol.MsgKilnStatusReq:      reqWorkspaceRead,
+	protocol.MsgKilnBuildReq:       reqWorkspaceWrite,
+	protocol.MsgKilnCancelReq:      reqWorkspaceWrite,
+	protocol.MsgKilnExportMovieReq: reqWorkspaceWrite,
+	protocol.MsgKilnReadModelReq:   reqWorkspaceRead,
+
+	// Google Workspace
+	protocol.MsgGoogleWorkStatusReq:        reqWorkspaceRead,
+	protocol.MsgGoogleWorkImportClientReq:  reqDaemonManage,
+	protocol.MsgGoogleWorkConnectStartReq:  reqDaemonManage,
+	protocol.MsgGoogleWorkConnectCancelReq: reqDaemonManage,
+	protocol.MsgGoogleWorkDisconnectReq:    reqDaemonManage,
+	protocol.MsgGoogleWorkRecentReq:        reqWorkspaceRead,
+	protocol.MsgGoogleWorkCreateReq:        reqWorkspaceWrite,
+	protocol.MsgGoogleWorkMailDraftReq:     reqWorkspaceWrite,
+	protocol.MsgGoogleWorkMailReviewReq:    reqWorkspaceRead,
+	protocol.MsgGoogleWorkMailSendReq:      reqWorkspaceWrite,
 }
 
 var outboundPermissions = map[string]permissionRequirement{
@@ -511,6 +531,8 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgRemoteDesktopSessionsEvent:    reqDaemonRead,
 	protocol.MsgTunnelExposureChanged:         reqTunnelRead,
 	protocol.MsgWorkspaceSpaceProgressEvent:   reqWorkspaceRead,
+	protocol.MsgKilnProgressEvent:             reqWorkspaceRead,
+	protocol.MsgGoogleWorkConnectDoneEvent:    reqWorkspaceRead,
 	hookActivityEvent:                         reqWorkspaceRead,
 }
 

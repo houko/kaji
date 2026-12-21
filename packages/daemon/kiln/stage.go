@@ -1,4 +1,4 @@
-//go:build (darwin && !ios) || windows || (linux && !android)
+//go:build !js
 
 package kiln
 
@@ -13,21 +13,25 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 var ErrStageMissing = errors.New("kaji-stage not installed")
 
 func StageBinary() string {
 	exe, err := os.Executable()
-	if err != nil {
-		return ""
-	}
-	dir := filepath.Dir(exe)
-	matches, _ := filepath.Glob(filepath.Join(dir, "*.kaji-stage"))
-	for _, name := range append(matches, filepath.Join(dir, "kaji-stage"), filepath.Join(dir, "kaji-stage.exe")) {
-		if path, e := exec.LookPath(name); e == nil {
-			return path
+	if err == nil {
+		dir := filepath.Dir(exe)
+		matches, _ := filepath.Glob(filepath.Join(dir, "*.kaji-stage"))
+		for _, name := range append(matches, filepath.Join(dir, "kaji-stage"), filepath.Join(dir, "kaji-stage.exe")) {
+			if path, e := exec.LookPath(name); e == nil {
+				return path
+			}
 		}
+	}
+	if path, err := exec.LookPath("kaji-stage"); err == nil {
+		return path
 	}
 	return ""
 }
@@ -51,7 +55,7 @@ func ExportMovie(ctx context.Context, bin string, r Result, progress func(int)) 
 	if err != nil {
 		return Movie{}, err
 	}
-	if !info.Mode().IsRegular() || info.Size() == 0 || info.Size() > 128<<20 {
+	if !info.Mode().IsRegular() || info.Size() == 0 || info.Size() > protocol.MaxKilnModelBytes {
 		return Movie{}, ErrInput
 	}
 	dir, err := os.MkdirTemp(r.Dir, "Stage-")
@@ -78,7 +82,9 @@ func ExportMovie(ctx context.Context, bin string, r Result, progress func(int)) 
 	lines := bufio.NewScanner(pipe)
 	for lines.Scan() {
 		if pct, e := strconv.Atoi(lines.Text()); e == nil && pct >= 0 && pct <= 100 {
-			progress(pct)
+			if progress != nil {
+				progress(pct)
+			}
 		}
 	}
 	if lines.Err() != nil {

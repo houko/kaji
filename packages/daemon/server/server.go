@@ -153,6 +153,9 @@ type Daemon struct {
 	// reviewNotesMu serializes the read-modify-write of diff review notes across clients.
 	reviewNotesMu sync.Mutex
 
+	kiln       kilnState
+	googlework googleWorkState
+
 	dirSyncOnce sync.Once
 	dirSync     *directorySync
 
@@ -543,6 +546,8 @@ func (d *Daemon) Close() {
 	}
 	d.stopMirrors()
 	d.stopConnectedHosts()
+	d.kiln.cancelAll()
+	d.googlework.closeAll()
 	if d.tunnels != nil {
 		d.tunnels.CloseAll()
 	}
@@ -936,10 +941,19 @@ func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data
 	if err != nil {
 		sm.Type = protocol.MsgRPCError
 		sm.Error = err.Error()
-		// A typed checkout failure also travels as data, so clients keep its code, hook output and conflict files; older clients read the error text only.
+		// A typed failure also travels as data (and code when present), so clients keep structured codes and details; older clients read the error text only.
 		var ce *protocol.CheckoutError
-		if errors.As(err, &ce) {
+		var ke *protocol.KilnError
+		var ge *protocol.GoogleWorkError
+		switch {
+		case errors.As(err, &ce):
 			sm.Data, _ = protocol.MarshalSessionPayload(ce)
+		case errors.As(err, &ke):
+			sm.Code = ke.Code
+			sm.Data, _ = protocol.MarshalSessionPayload(ke)
+		case errors.As(err, &ge):
+			sm.Code = ge.Code
+			sm.Data, _ = protocol.MarshalSessionPayload(ge)
 		}
 		d.logger().Warn("rpc failed", "response", respType, "err", err)
 	} else if data != nil {
@@ -1276,6 +1290,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		resp, err := d.createWorkspace(ctx, req)
 		d.sendSessionReply(client, protocol.MsgCreateWorkspaceResp, sm.RequestID, resp, err)
+
+	case protocol.MsgCreateDemoWorkspaceReq:
+		d.handleCreateDemoWorkspace(ctx, client, sm)
 
 	case protocol.MsgRenameWorkspaceReq:
 		var req struct {
@@ -2031,7 +2048,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if d.handleLifecycleSessionRPC(ctx, client, sm) {
 			return
 		}
-		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handleRemoteDesktopSessionRPC(client, sm) && !d.handleAgentMoveRPC(ctx, client, sm) && !d.handleAgentReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) {
+		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleAgentOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handleRemoteDesktopSessionRPC(client, sm) && !d.handleAgentMoveRPC(ctx, client, sm) && !d.handleAgentReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) && !d.handleKilnRPC(ctx, client, sm) && !d.handleGoogleWorkRPC(ctx, client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}

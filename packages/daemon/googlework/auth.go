@@ -1,4 +1,4 @@
-//go:build (darwin && !ios) || windows || (linux && !android)
+//go:build !js
 
 package googlework
 
@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/oauth2"
@@ -69,6 +70,9 @@ type Account struct {
 
 const Key = "kaji.studio.google.workspace.v1"
 
+// PendingClientKey persists an imported desktop OAuth client before consent completes (sealed in daemon's internal secret store).
+const PendingClientKey = "kaji.studio.google.workspace.client.v1"
+
 type Store interface {
 	Get(string) (string, bool, error)
 	Set(string, string) error
@@ -88,9 +92,32 @@ func Load(s Store) (a Account, err error) {
 	}
 	return a, nil
 }
+
 func (a Account) Save(s Store) error {
 	raw, err := json.Marshal(a)
 	if err != nil || s.Set(Key, string(raw)) != nil {
+		return ErrStorage
+	}
+	return nil
+}
+
+func LoadClient(s Store) (c Client, err error) {
+	raw, ok, err := s.Get(PendingClientKey)
+	if err != nil {
+		return Client{}, ErrStorage
+	}
+	if !ok {
+		return Client{}, nil
+	}
+	if json.Unmarshal([]byte(raw), &c) != nil || c.ID == "" || c.Secret == "" {
+		return Client{}, ErrStorage
+	}
+	return c, nil
+}
+
+func (c Client) Save(s Store) error {
+	raw, err := json.Marshal(c)
+	if err != nil || s.Set(PendingClientKey, string(raw)) != nil {
 		return ErrStorage
 	}
 	return nil
@@ -128,13 +155,46 @@ func callback(host, state string, codes chan<- string) http.HandlerFunc {
 	}
 }
 
-func (c Client) Connect(ctx context.Context, access Access, open func(string)) (Account, error) {
+// AuthFlow holds a live loopback OAuth callback listener started by StartConnect.
+type AuthFlow struct {
+	AuthURL string
+
+	closeOnce sync.Once
+	server    *http.Server
+	cancel    context.CancelFunc
+	wait      func(context.Context) (Account, error)
+}
+
+// Wait blocks until the browser completes the loopback callback, exchanges the code, and resolves the user email, or until ctx is canceled.
+func (f *AuthFlow) Wait(ctx context.Context) (Account, error) {
+	defer f.Close()
+	return f.wait(ctx)
+}
+
+// Close cancels the flow and shuts down its loopback HTTP listener.
+func (f *AuthFlow) Close() {
+	f.closeOnce.Do(func() {
+		if f.cancel != nil {
+			f.cancel()
+		}
+		if f.server != nil {
+			shutdown, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			if f.server.Shutdown(shutdown) != nil {
+				_ = f.server.Close()
+			}
+		}
+	})
+}
+
+// StartConnect binds a loopback OAuth listener and prepares the authorization URL so a remote/separate UI can open it in the user's browser while the daemon awaits the callback.
+func (c Client) StartConnect(ctx context.Context, access Access) (*AuthFlow, error) {
 	if c.ID == "" || access == (Access{}) {
-		return Account{}, ErrClient
+		return nil, ErrClient
 	}
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
-		return Account{}, ErrConsent
+		return nil, ErrConsent
 	}
 	host := listener.Addr().String()
 	cfg := c.config(access)
@@ -144,44 +204,62 @@ func (c Client) Connect(ctx context.Context, access Access, open func(string)) (
 	server := &http.Server{Handler: callback(host, state, codes), ReadHeaderTimeout: 4 * time.Second, WriteTimeout: 4 * time.Second, MaxHeaderBytes: 16384}
 	failed := make(chan error, 1)
 	go func() { failed <- server.Serve(listener) }()
-	defer func() {
-		shutdown, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		if server.Shutdown(shutdown) != nil {
-			_ = server.Close()
-		}
-	}()
-	open(cfg.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oauth2.AccessTypeOffline, oauth2.SetAuthURLParam("prompt", "select_account consent")))
-	var code string
-	select {
-	case <-ctx.Done():
-		return Account{}, ctx.Err()
-	case <-failed:
-		return Account{}, ErrConsent
-	case code = <-codes:
+
+	flowCtx, cancel := context.WithCancel(ctx)
+	authURL := cfg.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oauth2.AccessTypeOffline, oauth2.SetAuthURLParam("prompt", "select_account consent"))
+
+	flow := &AuthFlow{
+		AuthURL: authURL,
+		server:  server,
+		cancel:  cancel,
+		wait: func(waitCtx context.Context) (Account, error) {
+			var code string
+			select {
+			case <-flowCtx.Done():
+				return Account{}, flowCtx.Err()
+			case <-waitCtx.Done():
+				return Account{}, waitCtx.Err()
+			case <-failed:
+				return Account{}, ErrConsent
+			case code = <-codes:
+			}
+			if code == "" {
+				return Account{}, ErrConsent
+			}
+			token, err := cfg.Exchange(waitCtx, code, oauth2.VerifierOption(verifier))
+			if err != nil || token.RefreshToken == "" {
+				return Account{}, ErrConsent
+			}
+			granted, _ := token.Extra("scope").(string)
+			for _, scope := range cfg.Scopes[2:] {
+				if !strings.Contains(" "+granted+" ", " "+scope+" ") {
+					return Account{}, ErrConsent
+				}
+			}
+			api, err := identity.NewService(waitCtx, option.WithHTTPClient(cfg.Client(waitCtx, token)))
+			if err != nil {
+				return Account{}, ErrConsent
+			}
+			info, err := api.Userinfo.Get().Context(waitCtx).Do()
+			if err != nil || info.Email == "" {
+				return Account{}, ErrConsent
+			}
+			return Account{c, access, info.Email, *token}, nil
+		},
 	}
-	if code == "" {
-		return Account{}, ErrConsent
-	}
-	token, err := cfg.Exchange(ctx, code, oauth2.VerifierOption(verifier))
-	if err != nil || token.RefreshToken == "" {
-		return Account{}, ErrConsent
-	}
-	granted, _ := token.Extra("scope").(string)
-	for _, scope := range cfg.Scopes[2:] {
-		if !strings.Contains(" "+granted+" ", " "+scope+" ") {
-			return Account{}, ErrConsent
-		}
-	}
-	api, err := identity.NewService(ctx, option.WithHTTPClient(cfg.Client(ctx, token)))
+	return flow, nil
+}
+
+func (c Client) Connect(ctx context.Context, access Access, open func(string)) (Account, error) {
+	flow, err := c.StartConnect(ctx, access)
 	if err != nil {
-		return Account{}, ErrConsent
+		return Account{}, err
 	}
-	info, err := api.Userinfo.Get().Context(ctx).Do()
-	if err != nil || info.Email == "" {
-		return Account{}, ErrConsent
+	defer flow.Close()
+	if open != nil {
+		open(flow.AuthURL)
 	}
-	return Account{c, access, info.Email, *token}, nil
+	return flow.Wait(ctx)
 }
 
 // Refresh only when a user action needs a service. Persist rotations before using a replacement token.

@@ -1,16 +1,37 @@
-//go:build !js && !ios && !android
+//go:build !js
 
-package state
+package server
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
+
+	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func seedDemoGitRepo(dir string) {
+func (d *Daemon) handleCreateDemoWorkspace(ctx context.Context, client *wsClient, sm protocol.SessionMessage) {
+	dir := filepath.Join(os.TempDir(), "kaji-demo-"+uuid.NewString()[:6])
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		d.sendSessionReply(client, protocol.MsgCreateDemoWorkspaceResp, sm.RequestID, nil, err)
+		return
+	}
+	seedDemoGitRepo(ctx, dir)
+	resp, err := d.createWorkspace(ctx, protocol.CreateWorkspaceRequest{
+		Cwd:           dir,
+		Title:         "kaji-demo",
+		CreatedBy:     workspaceCreator(client),
+		InitialAgent:  &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"},
+		InitialPrompt: "Inspect the demo workspace and summarize the files.",
+	})
+	d.sendSessionReply(client, protocol.MsgCreateDemoWorkspaceResp, sm.RequestID, resp, err)
+}
+
+func seedDemoGitRepo(ctx context.Context, dir string) {
 	run := func(args ...string) {
-		cmd := exec.Command("git", args...)
+		cmd := exec.CommandContext(ctx, "git", args...)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(),
 			"GIT_AUTHOR_NAME=Kaji",

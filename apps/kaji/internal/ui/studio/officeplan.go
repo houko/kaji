@@ -33,6 +33,11 @@ type officePlan struct {
 	twist float32
 	// Last cumulative trackpad scale, or zero outside an active pinch.
 	pinchScale float32
+	// Saved camera orientation before entering Central Control Room mode.
+	controlSaved      bool
+	savedControlZoom  float32
+	savedControlPitch float32
+	savedControlOrbit float32
 }
 
 const (
@@ -43,6 +48,12 @@ const (
 	officeFOV    = .62
 	officeSpin   = 1.6 // radians per second Q and E turn the view
 	playerRadius = .28
+	// Control Room tactical overview and focus camera presets.
+	controlOverviewZoom  = 46
+	controlOverviewPitch = 1.04
+	controlFocusRoomZoom = 22
+	controlFocusSeatZoom = 16.5
+	controlFocusPitch    = .94
 	// overviewSide is how much further the overview steps back when the view looks along the floor's long axis (east or west) instead of across it, so the whole floor stays in frame.
 	overviewSide = 30
 	seatedHead   = 1.18
@@ -68,6 +79,9 @@ func (w *world) planner() *officePlan {
 
 func (w *world) canZoom() bool {
 	p := w.planner()
+	if p.floor.ControlRoom {
+		return w.office && p.floor.Lift == 0
+	}
 	return w.office && !p.menu && !p.floor.FirstPerson && p.floor.Lift == 0
 }
 
@@ -115,6 +129,21 @@ func (p *officePlan) aim(w *world) vec {
 	if p.floor.Lift != 0 {
 		return vec{X: layout.Lifts[p.floor.Lift-1], Y: 1.12, Z: layout.Bounds.Max[1]}
 	}
+	if p.floor.ControlRoom {
+		if p.floor.FocusRoom != "" {
+			if r, ok := w.storey().room(p.floor.FocusRoom); ok {
+				if p.floor.FocusSeat >= 0 && p.floor.FocusSeat < len(r.Seats) {
+					if sp, has := w.crewSpot(r.ID, p.floor.FocusSeat); has {
+						return sp.Pos.Add(vec{Y: .9})
+					}
+					return r.at(r.Seats[p.floor.FocusSeat].Pos).Add(vec{Y: .9})
+				}
+				return vec{X: r.Center[0], Y: .9, Z: r.Center[1]}
+			}
+		}
+		b := w.storey().Bounds
+		return vec{X: (b.Min[0] + b.Max[0]) / 2, Y: .9, Z: (b.Min[1] + b.Max[1]) / 2}
+	}
 	back := vec{X: sin(w.orbit), Z: cos(w.orbit)}
 	focus := w.player.Add(back.Scale(-1.2)).Add(vec{Y: .9})
 	offset := max(0, w.player.Z-layout.Bounds.Max[1])
@@ -144,9 +173,11 @@ func (w *world) drag(e core.PanEvent) {
 	} else {
 		w.turn(-dx * 2 * math.Pi / dragTurn)
 	}
-	if w.office && !p.menu {
-		if p.floor.FirstPerson {
+	if w.office && (!p.menu || p.floor.ControlRoom) {
+		if p.floor.FirstPerson && !p.floor.ControlRoom {
 			p.lookPitch = max(-1.15, min(1.25, p.lookPitch+dy*.003))
+		} else if p.floor.ControlRoom {
+			p.pitch = max(overheadMin, min(pitchMax, p.pitch+dy*dragTilt))
 		} else {
 			p.pitch = max(pitchMin, min(pitchMax, p.pitch+dy*dragTilt))
 		}
@@ -168,7 +199,7 @@ func (w *world) turn(by float32) {
 		w.orbit = max(-.72, min(.72, w.orbit+by))
 		return
 	}
-	if !w.planner().menu {
+	if !w.planner().menu || w.planner().floor.ControlRoom {
 		w.orbit = wrap(w.orbit + by)
 	}
 }
@@ -195,6 +226,9 @@ func (w *world) targetDistance() float32 {
 	}
 	if w.plan.floor.Lift != 0 {
 		return 7.6
+	}
+	if w.plan.floor.ControlRoom {
+		return w.plan.zoom
 	}
 	if w.plan.menu {
 		return 11
@@ -267,6 +301,37 @@ func (w *world) officeView(dt float32, f Floor) {
 		p.zoom, p.pitch = p.priorZoom, p.priorPitch
 		p.ready = false
 	}
+	// Smoothly transition into and out of Central Control Room tactical framing while preserving user zoom/orbit adjustments.
+	if f.ControlRoom && !p.floor.ControlRoom {
+		p.savedControlZoom, p.savedControlPitch, p.savedControlOrbit = p.zoom, p.pitch, w.orbit
+		p.controlSaved = true
+		if f.FocusRoom != "" {
+			p.pitch = controlFocusPitch
+			if f.FocusSeat >= 0 {
+				p.zoom = controlFocusSeatZoom
+			} else {
+				p.zoom = controlFocusRoomZoom
+			}
+		} else {
+			p.zoom = controlOverviewZoom
+			p.pitch = controlOverviewPitch
+		}
+	} else if !f.ControlRoom && p.floor.ControlRoom && p.controlSaved {
+		p.zoom, p.pitch, w.orbit = p.savedControlZoom, p.savedControlPitch, p.savedControlOrbit
+		p.controlSaved = false
+	} else if f.ControlRoom && (p.floor.FocusRoom != f.FocusRoom || p.floor.FocusSeat != f.FocusSeat) {
+		if f.FocusRoom != "" {
+			p.pitch = max(overheadMin, controlFocusPitch)
+			if f.FocusSeat >= 0 {
+				p.zoom = controlFocusSeatZoom
+			} else {
+				p.zoom = controlFocusRoomZoom
+			}
+		} else {
+			p.zoom = controlOverviewZoom
+			p.pitch = controlOverviewPitch
+		}
+	}
 	p.floor = f
 	if w.keys.Pressed("zoomin") || w.keys.JustPressed("zoomin") {
 		w.zoom(-dt)
@@ -278,7 +343,7 @@ func (w *world) officeView(dt float32, f Floor) {
 		w.snapCamera()
 	}
 	ease := min(1, dt*6)
-	if !f.Menu {
+	if !f.Menu || f.ControlRoom {
 		if spin := float32(w.keys.Axis("orbit")); spin != 0 {
 			w.orbit = wrap(w.orbit + spin*dt*officeSpin)
 		}
@@ -303,7 +368,7 @@ func (w *world) officeCamera(aspect float32) *scene3d.Camera {
 		return cam
 	}
 	p := w.planner()
-	if p.floor.FirstPerson && !p.floor.Closeup && w.closeup == 0 {
+	if p.floor.FirstPerson && !p.floor.ControlRoom && !p.floor.Closeup && w.closeup == 0 {
 		yaw, pitch := w.orbit, p.lookPitch
 		if p.floor.Lift != 0 {
 			yaw = wrap(w.yaw - math.Pi)
@@ -332,28 +397,32 @@ func (w *world) officeCamera(aspect float32) *scene3d.Camera {
 	}
 	zoom := max(zoomNear, min(zoomFar, dist))
 	dist = w.framingDistance(dist, aspect)
+	pitch := p.pitch
+	if p.floor.ControlRoom {
+		pitch = max(overheadMin, pitch)
+	}
 	fov := float32(officeFOV)
-	if p.pitch < overheadMin && p.floor.Lift == 0 {
+	if pitch < overheadMin && p.floor.Lift == 0 {
 		// Keep the player in frame at low angles without changing the stored overview zoom.
-		mix := smooth(min(1, (overheadMin-p.pitch)/(overheadMin-lowPitch)))
+		mix := smooth(min(1, (overheadMin-pitch)/(overheadMin-lowPitch)))
 		lowDist := 3.2 + 2.8*(zoom-zoomNear)/(zoomFar-zoomNear)
 		dist += (lowDist - dist) * mix
 		focus = focus.Add(w.player.Add(vec{Y: 1.2}).Sub(focus).Scale(mix))
 		fov += (1.18 - fov) * mix * (1 - w.closeup)
 	}
 	// Keep the eye below the light rails until even the top ray points down. Zoom and orbit may otherwise lift it through the slab while the horizon is still visible.
-	if p.pitch > 0 && p.pitch < overheadMin && p.floor.Lift == 0 {
-		exit := smooth(min(1, max(0, (p.pitch-fov*.5-.01)/.16)))
-		safe := max(1, (ceilingY-.42-focus.Y)/sin(p.pitch))
+	if pitch > 0 && pitch < overheadMin && p.floor.Lift == 0 {
+		exit := smooth(min(1, max(0, (pitch-fov*.5-.01)/.16)))
+		safe := max(1, (ceilingY-.42-focus.Y)/sin(pitch))
 		if dist > safe {
 			focus = focus.Add(w.player.Add(vec{Y: focus.Y}).Sub(focus).Scale((1 - safe/dist) * (1 - exit)))
 			dist = safe + (dist-safe)*exit
 		}
 	}
-	flat := cos(p.pitch) * dist
+	flat := cos(pitch) * dist
 	// Raise the aim together with the eye so the near plane stays clear of the floor without flattening the requested pitch.
-	focus.Y = max(focus.Y, .45-sin(p.pitch)*dist)
-	eye := focus.Add(vec{X: sin(w.orbit) * flat, Y: sin(p.pitch) * dist, Z: cos(w.orbit) * flat})
+	focus.Y = max(focus.Y, .45-sin(pitch)*dist)
+	eye := focus.Add(vec{X: sin(w.orbit) * flat, Y: sin(pitch) * dist, Z: cos(w.orbit) * flat})
 	if w.closeup > 0 {
 		at, yaw, head := w.cast(w.focus, p.floor)
 		mix := smooth(w.closeup)

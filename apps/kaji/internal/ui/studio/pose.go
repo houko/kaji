@@ -379,6 +379,57 @@ func typing(s *stance, model string, t float32) {
 	skinnedTyping(s, model, t)
 }
 
+// thinkingPose animates a pensive seated state: leaning forward, right hand raised to chin with a gentle tap, and head slowly scanning.
+func thinkingPose(s *stance, model string, t float32, n int) {
+	armL, cuffL := float32(-.5), float32(-.78)
+	armR, cuffR := float32(-1.08), float32(-1.38)
+	if slender[model] {
+		armL, cuffL = -.32, -.64
+		armR, cuffR = -.92, -1.24
+	}
+	phase := t + float32(n)*1.1
+	s.joints[jTorso] = [3]float32{.14 + .035*sin(1.2*phase), .05 * sin(.8*phase), .03 * sin(.7*phase)}
+	s.joints[jArmL] = [3]float32{armL, 0, .07}
+	s.joints[jCuffL] = [3]float32{cuffL, 0, .08}
+	s.joints[jArmR] = [3]float32{armR + .04*sin(1.4*phase), 0, -.12}
+	s.joints[jCuffR] = [3]float32{cuffR + .09*sin(2.6*phase), 0, .14}
+	s.joints[jHead] = [3]float32{.09 + .07*sin(1.3*phase), .26 * sin(.9*phase), .11 * sin(.7*phase)}
+}
+
+// alertPose animates an unmistakable urgent desk alert: both arms raised high and waving rapidly so errored or stalled staff stand out across the floor.
+func alertPose(s *stance, model string, t float32, n int) {
+	phase := t + float32(n)*.7
+	wave := sin(6.5 * phase)
+	cuffWave := sin(6.5*phase + 1.0)
+	s.joints[jTorso] = [3]float32{-.08, .09 * sin(4.2*phase), .07 * wave}
+	s.joints[jArmL] = [3]float32{-2.35 + .22*wave, 0, -.28 - .12*wave}
+	s.joints[jArmR] = [3]float32{-2.35 - .22*wave, 0, .28 + .12*wave}
+	s.joints[jCuffL] = [3]float32{-.32 + .38*cuffWave, 0, .12}
+	s.joints[jCuffR] = [3]float32{-.32 - .38*cuffWave, 0, -.12}
+	s.joints[jHead] = [3]float32{-.22 + .06*sin(5*phase), .32 * sin(3.4*phase), .06 * wave}
+}
+
+// celebratingPose animates a cheerful rhythmic bounce and double arm pump when an employee recently completed work.
+func celebratingPose(s *stance, model string, t float32, n int) {
+	phase := t + float32(n)*.9
+	bounce := absf(sin(4.8 * phase))
+	s.pos.Y += .09 * bounce
+	s.joints[jTorso] = [3]float32{-.06, .14 * sin(2.4*phase), .10 * sin(4.8*phase)}
+	s.joints[jArmL] = [3]float32{-2.15 - .35*bounce, 0, -.22}
+	s.joints[jArmR] = [3]float32{-2.15 - .35*bounce, 0, .22}
+	s.joints[jCuffL] = [3]float32{-.45 + .25*bounce, 0, .15}
+	s.joints[jCuffR] = [3]float32{-.45 + .25*bounce, 0, -.15}
+	s.joints[jHead] = [3]float32{-.14 + .06*bounce, .22 * sin(2.4*phase), .12 * sin(4.8*phase)}
+}
+
+// attentionSeatPose raises one hand at the desk for a seated specialist waiting on approval or input.
+func attentionSeatPose(s *stance, t float32, n int) {
+	phase := t + float32(n)*.8
+	s.joints[jArmR] = [3]float32{-2.48, 0, .14}
+	s.joints[jCuffR] = [3]float32{-.3 + .35*sin(6*phase), 0, -.1}
+	s.joints[jHead] = [3]float32{-.14, .24 * sin(2.2*phase), .05 * sin(3*phase)}
+}
+
 const (
 	typingNod    = .066 // rad the typist's head dips toward the keys and lifts to the screen
 	typingGlance = .36  // glances per second between the keys and the screen
@@ -885,19 +936,61 @@ func crewStance(r *roomLayout, c *Crew, n int, model string, e, brk *errand, lea
 	st.pos, st.yaw = st.pos.Add(r.at(at.Pos)), at.Yaw
 	switch r.Kind {
 	case "desk":
-		if c.Phase == "building" && (c.Working[n] || c.Active == n) {
+		switch c.SeatStatuses[n] {
+		case SeatWorking:
 			typing(&st, model, t)
+		case SeatThinking:
+			thinkingPose(&st, model, t, n)
+		case SeatError:
+			alertPose(&st, model, t, n)
+		case SeatCelebrating:
+			celebratingPose(&st, model, t, n)
+		case SeatAttention:
+			attentionSeatPose(&st, t, n)
+		case "":
+			if c.Phase == "building" && (c.Working[n] || c.Active == n) {
+				typing(&st, model, t)
+			}
 		}
 		if lead != nil && e != nil && e.goal == errandPresent && e.p > 0 {
 			attend(&st, lead.pos, smooth(math3d.Clamp(e.p/e.total(), 0, 1)))
 		}
 	case "meeting":
-		if c.Active == n {
-			st.joints[jArmR] = [3]float32{-.9, 0, .093}
-			st.joints[jCuffR] = [3]float32{-.6 + .1*sin(2.2*t), 0, -.09}
+		switch c.SeatStatuses[n] {
+		case SeatThinking:
+			thinkingPose(&st, model, t, n)
+		case SeatError:
+			alertPose(&st, model, t, n)
+		case SeatCelebrating:
+			celebratingPose(&st, model, t, n)
+		case SeatAttention:
+			attentionSeatPose(&st, t, n)
+		default:
+			if c.Active == n || c.SeatStatuses[n] == SeatWorking {
+				st.joints[jArmR] = [3]float32{-.9, 0, .093}
+				st.joints[jCuffR] = [3]float32{-.6 + .1*sin(2.2*t), 0, -.09}
+			}
 		}
 	case "lounge":
-		sofaChat(&st, r, n, t)
+		switch c.SeatStatuses[n] {
+		case SeatError:
+			alertPose(&st, model, t, n)
+		case SeatCelebrating:
+			celebratingPose(&st, model, t, n)
+		default:
+			sofaChat(&st, r, n, t)
+		}
+	default:
+		switch c.SeatStatuses[n] {
+		case SeatThinking:
+			thinkingPose(&st, model, t, n)
+		case SeatError:
+			alertPose(&st, model, t, n)
+		case SeatCelebrating:
+			celebratingPose(&st, model, t, n)
+		case SeatAttention:
+			attentionSeatPose(&st, t, n)
+		}
 	}
 	if lead == nil || e == nil || e.goal != errandPresent || e.p <= 0 {
 		greet(&st, player)
@@ -1128,7 +1221,7 @@ func officeCrews(f Floor, scratch *[13]Crew) []Crew {
 // vacate empties the seats from index from on.
 func (c *Crew) vacate(from int) {
 	for n := from; n < len(c.Names); n++ {
-		c.Working[n], c.Looks[n], c.Employees[n], c.Names[n], c.Keys[n] = false, 0, "", "", ""
+		c.Working[n], c.SeatStatuses[n], c.Looks[n], c.Employees[n], c.Names[n], c.Keys[n] = false, "", 0, "", "", ""
 	}
 	if c.Active >= from {
 		c.Active = -1
@@ -1306,9 +1399,15 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 	if cam != nil {
 		w.showCeiling(cam.Pos.Y)
 		view = cam.Frustum()
-		follow := !w.roofView && !f.FirstPerson && !f.Closeup && f.Lift == 0 && !f.Portrait
-		w.officeNodes().liftSightline(cam.Pos, w.player, follow)
-		w.officeNodes().wallSightline(cam.Pos, w.player, follow)
+		if f.ControlRoom {
+			focus := w.planner().focus
+			w.officeNodes().liftSightline(cam.Pos, focus, true)
+			w.officeNodes().controlRoomWalls(cam.Pos, focus)
+		} else {
+			follow := !w.roofView && !f.FirstPerson && !f.Closeup && f.Lift == 0 && !f.Portrait
+			w.officeNodes().liftSightline(cam.Pos, w.player, follow)
+			w.officeNodes().wallSightline(cam.Pos, w.player, follow)
+		}
 	}
 	c.tick++
 	var taken [len(staffModels)][staffLimit]int

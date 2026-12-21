@@ -1,4 +1,4 @@
-//go:build (darwin && !ios) || windows || (linux && !android)
+//go:build !js
 
 package googlework
 
@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/protocol"
 	"google.golang.org/api/calendar/v3"
 	"google.golang.org/api/docs/v1"
 	"google.golang.org/api/drive/v3"
@@ -53,17 +54,7 @@ func (a Access) Allows(p Product) bool {
 var ErrInput = errors.New("invalid fields")
 var ErrChanged = errors.New("draft changed")
 
-func SafeLink(raw string) bool {
-	u, e := url.Parse(raw)
-	if e != nil || u.Scheme != "https" || u.User != nil {
-		return false
-	}
-	switch u.Host {
-	case "drive.google.com", "docs.google.com", "mail.google.com", "calendar.google.com", "www.google.com", "meet.google.com", "slides.google.com", "sheets.google.com":
-		return true
-	}
-	return false
-}
+func SafeLink(raw string) bool { return protocol.SafeGoogleLink(raw) }
 
 func (s Service) Recent(ctx context.Context, p Product) ([]Item, error) {
 	if !s.Access.Allows(p) {

@@ -73,8 +73,10 @@ type EventHandlers struct {
 	OnBotChanged           func(protocol.BotChangedEvent)
 	OnBotItemChanged       func(protocol.BotItem)
 	OnBotGroupChanged      func(protocol.BotGroupChangedEvent)
-	OnBotGroupMessage      func(protocol.BotGroupMessage)
-	OnBotSuggestionChanged func(protocol.BotSuggestion)
+	OnBotGroupMessage       func(protocol.BotGroupMessage)
+	OnBotSuggestionChanged  func(protocol.BotSuggestion)
+	OnKilnProgress          func(protocol.KilnProgressEvent)
+	OnGoogleWorkConnectDone func(protocol.GoogleWorkConnectDoneEvent)
 }
 
 type pendingRPC struct {
@@ -610,6 +612,20 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 				c.handlers.OnBotSuggestionChanged(sug)
 			}
 		}
+	case protocol.MsgKilnProgressEvent:
+		if c.handlers.OnKilnProgress != nil {
+			var ev protocol.KilnProgressEvent
+			if json.Unmarshal(sm.Data, &ev) == nil {
+				c.handlers.OnKilnProgress(ev)
+			}
+		}
+	case protocol.MsgGoogleWorkConnectDoneEvent:
+		if c.handlers.OnGoogleWorkConnectDone != nil {
+			var ev protocol.GoogleWorkConnectDoneEvent
+			if json.Unmarshal(sm.Data, &ev) == nil {
+				c.handlers.OnGoogleWorkConnectDone(ev)
+			}
+		}
 	default:
 		if c.handlers.OnEvent != nil {
 			c.handlers.OnEvent(sm)
@@ -729,6 +745,12 @@ func (c *Client) CreateWorkspace(ctx context.Context, req protocol.CreateWorkspa
 	}
 	var out protocol.CreateWorkspaceResponse
 	return out, c.Call(ctx, protocol.MsgCreateWorkspaceReq, req, &out)
+}
+
+// CreateDemoWorkspace asks the daemon to create and seed a sample Git workspace with an initial demo agent.
+func (c *Client) CreateDemoWorkspace(ctx context.Context) (protocol.CreateWorkspaceResponse, error) {
+	var out protocol.CreateWorkspaceResponse
+	return out, c.Call(ctx, protocol.MsgCreateDemoWorkspaceReq, nil, &out)
 }
 
 func (c *Client) RenameWorkspace(ctx context.Context, id, title string) (protocol.Workspace, error) {

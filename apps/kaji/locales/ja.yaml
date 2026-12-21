@@ -6950,3 +6950,59 @@ studioAimCompany:
   message: "会社の概要"
 studioAimCloser:
   message: "近くで見る"
+studioControlRoom:
+  message: "中央コントロールルーム"
+studioControlOverview:
+  message: "フロア全景"
+studioControlAllFloors:
+  message: "全フロア"
+studioControlThisFloor:
+  message: "このフロア"
+studioControlAll:
+  message: "すべて"
+studioControlThinking:
+  message: "思考中"
+studioControlAttention:
+  message: "要対応"
+studioControlError:
+  message: "エラー"
+studioControlCelebrating:
+  message: "完了"
+studioControlCommandPlaceholder:
+  message: "指示やステアを入力…"
+studioControlDispatchPlaceholder:
+  message: "割り当てるタスク概要…"
+studioControlBroadcastPlaceholder:
+  message: "稼働中チームへ一斉指示…"
+studioControlDispatch:
+  message: "タスク配賦"
+studioControlBroadcast:
+  message: "一斉送信"
+studioControlSummon:
+  message: "全体会議"
+studioControlReassign:
+  message: "異動"
+studioControlAutoRoom:
+  message: "自動割当"
+studioControlStandalone:
+  message: "単独エージェント"
+studioControlReplyPlaceholder:
+  message: "返信を入力…"
+studioControlReply:
+  message: "返信"
+studioControlApprovePlan:
+  message: "承認"
+studioControlRecheck:
+  message: "再検証"
+studioControlNoStaff:
+  message: "該当するメンバーがいません"
+studioControlSelectHint:
+  message: "3Dキャラまたは一覧から選択"
+studioControlSent:
+  message: "指示を送信しました"
+studioControlBroadcastSent:
+  message: "一斉指示を送信しました"
+studioControlMoved:
+  message: "異動しました"
+studioControlOpenChat:
+  message: "チャット"

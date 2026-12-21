@@ -271,3 +271,58 @@ func (s *Service) invalidate() {
 	s.gen++
 	s.mu.Unlock()
 }
+
+const internalSecretScope = "internal"
+
+// GetInternal opens a daemon-internal sealed value stored under the host key in $KAJI_HOME/secrets.key.
+// Internal entries live outside daemon/project/workspace scopes and are never listed by secret.list or injected into process environments.
+func (s *Service) GetInternal(key string) (string, bool, error) {
+	if key == "" {
+		return "", false, errors.New("internal secret key is required")
+	}
+	row, ok, err := s.st.GetSecret(internalSecretScope, "", key)
+	if err != nil || !ok {
+		return "", ok, err
+	}
+	sl, err := s.getSealer()
+	if err != nil {
+		return "", false, err
+	}
+	val, err := sl.open(row.Nonce, row.Ciphertext, additionalData(row.Scope, row.ScopeID, row.Name))
+	if err != nil {
+		return "", false, err
+	}
+	return val, true, nil
+}
+
+// SetInternal seals and stores a daemon-internal value under the host key in $KAJI_HOME/secrets.key.
+func (s *Service) SetInternal(key, value string) error {
+	if key == "" {
+		return errors.New("internal secret key is required")
+	}
+	sl, err := s.getSealer()
+	if err != nil {
+		return err
+	}
+	nonce, ct, err := sl.seal(value, additionalData(internalSecretScope, "", key))
+	if err != nil {
+		return err
+	}
+	_, err = s.st.UpsertSecret(store.SecretRow{
+		Scope:      internalSecretScope,
+		ScopeID:    "",
+		Name:       key,
+		Nonce:      nonce,
+		Ciphertext: ct,
+	})
+	return err
+}
+
+// DeleteInternal removes a daemon-internal sealed value.
+func (s *Service) DeleteInternal(key string) error {
+	if key == "" {
+		return errors.New("internal secret key is required")
+	}
+	_, err := s.st.DeleteSecret(internalSecretScope, "", key)
+	return err
+}
