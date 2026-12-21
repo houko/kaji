@@ -2489,7 +2489,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	lobby := core.View{TestID: "studio-lobby", Style: core.Style{Gap: 10, MinWidth: core.Pt(0)}, Children: append([]core.Node{
 		ui.Textf(func() string { return studioFloorRoom(kind(), rooms[0], floorIndex.Get()).pitch(cx) }, 14, ui.Regular, colors.Text),
 	}, desks...)}
-	kilnView := studioKiln(cx, departmentView, func() bool { return candidate().Provider == "demo" }, func() string { return draft().brief.GetUntracked() }, func(v string) {
+	kilnView := studioKiln(cx, app, departmentView, func() bool { return candidate().Provider == "demo" }, func() string { return draft().brief.GetUntracked() }, func(v string) {
 		startBrief()
 		d := draft()
 		if !strings.Contains(v, locales.KilnInstruction(cx)) {
@@ -3166,7 +3166,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			}
 			return controls
 		case googlePanel:
-			return googleWorkspace(cx, func() { openPanel(board) })
+			return googleWorkspace(cx, app, func() { openPanel(board) })
 		case operationsPanel:
 			return operations()
 		case directory:

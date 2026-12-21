@@ -1,4 +1,4 @@
-//go:build (darwin && !ios) || windows || (linux && !android)
+//go:build !js
 
 package googlework
 
@@ -12,10 +12,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/nsgotest"
 	"golang.org/x/oauth2"
 )
+
+type memStore map[string]string
+
+func (m memStore) Get(k string) (string, bool, error) { v, ok := m[k]; return v, ok, nil }
+func (m memStore) Set(k, v string) error              { m[k] = v; return nil }
+func (m memStore) Delete(k string) error              { delete(m, k); return nil }
 
 func TestDesktopImport(t *testing.T) {
 	c, err := Import(strings.NewReader(`{"installed":{"client_id":"desktop.apps.googleusercontent.com","client_secret":"example","auth_uri":"https://example.invalid","token_uri":"https://example.invalid"}}`))
@@ -88,9 +92,7 @@ func TestURLAllowlist(t *testing.T) {
 }
 
 func TestConsentRefreshAndForget(t *testing.T) {
-	var scope *core.Scope
-	nsgotest.Start(t, func(cx *core.Scope) core.Node { scope = cx; return core.View{} }, nsgotest.Secrets(nil))
-	store := scope.Secrets()
+	store := make(memStore)
 	transport := trace(func(req *http.Request) string {
 		if req.URL.Host == "oauth2.googleapis.com" {
 			if err := req.ParseForm(); err != nil {

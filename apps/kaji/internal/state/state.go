@@ -499,6 +499,11 @@ type AppState struct {
 	// cfgReadHost is the host whose config DaemonConfig holds from a read; edits made while it is not the active host wait in cfgWaiting for one, as a save sends the whole config.
 	cfgReadHost string
 	cfgWaiting  []waitingConfigEdit
+
+	studioSubsMu      sync.Mutex
+	studioSubSeq      uint64
+	kilnProgressSubs  map[uint64]func(protocol.KilnProgressEvent)
+	googleConnectSubs map[uint64]func(protocol.GoogleWorkConnectDoneEvent)
 }
 
 // NewAppState initializes reactive signals, binds preferences, and starts connection bootstrap.
@@ -992,6 +997,12 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		},
 		OnBotSuggestionChanged: func(sug protocol.BotSuggestion) {
 			s.Scope.Post(func() { s.Bots.ApplySuggestionChanged(sug) })
+		},
+		OnKilnProgress: func(ev protocol.KilnProgressEvent) {
+			s.dispatchKilnProgress(ev)
+		},
+		OnGoogleWorkConnectDone: func(ev protocol.GoogleWorkConnectDoneEvent) {
+			s.dispatchGoogleWorkConnectDone(ev)
 		},
 		OnBrowserCommand: func(cmd protocol.BrowserCommand) {
 			s.Scope.Post(func() {
@@ -1924,7 +1935,65 @@ func (s *AppState) ForkAgent(agentID string, atSeq int64) {
 	}()
 }
 
-// CreateDemoWorkspace creates a sample directory with real Go code & launches a demo workspace+agent.
+// SubscribeKilnProgress registers a callback for daemon kiln.progress push events.
+func (s *AppState) SubscribeKilnProgress(fn func(protocol.KilnProgressEvent)) func() {
+	s.studioSubsMu.Lock()
+	s.studioSubSeq++
+	id := s.studioSubSeq
+	if s.kilnProgressSubs == nil {
+		s.kilnProgressSubs = make(map[uint64]func(protocol.KilnProgressEvent))
+	}
+	s.kilnProgressSubs[id] = fn
+	s.studioSubsMu.Unlock()
+	return func() {
+		s.studioSubsMu.Lock()
+		delete(s.kilnProgressSubs, id)
+		s.studioSubsMu.Unlock()
+	}
+}
+
+func (s *AppState) dispatchKilnProgress(ev protocol.KilnProgressEvent) {
+	s.studioSubsMu.Lock()
+	fns := make([]func(protocol.KilnProgressEvent), 0, len(s.kilnProgressSubs))
+	for _, fn := range s.kilnProgressSubs {
+		fns = append(fns, fn)
+	}
+	s.studioSubsMu.Unlock()
+	for _, fn := range fns {
+		fn(ev)
+	}
+}
+
+// SubscribeGoogleWorkConnectDone registers a callback for daemon googlework.connect_done push events.
+func (s *AppState) SubscribeGoogleWorkConnectDone(fn func(protocol.GoogleWorkConnectDoneEvent)) func() {
+	s.studioSubsMu.Lock()
+	s.studioSubSeq++
+	id := s.studioSubSeq
+	if s.googleConnectSubs == nil {
+		s.googleConnectSubs = make(map[uint64]func(protocol.GoogleWorkConnectDoneEvent))
+	}
+	s.googleConnectSubs[id] = fn
+	s.studioSubsMu.Unlock()
+	return func() {
+		s.studioSubsMu.Lock()
+		delete(s.googleConnectSubs, id)
+		s.studioSubsMu.Unlock()
+	}
+}
+
+func (s *AppState) dispatchGoogleWorkConnectDone(ev protocol.GoogleWorkConnectDoneEvent) {
+	s.studioSubsMu.Lock()
+	fns := make([]func(protocol.GoogleWorkConnectDoneEvent), 0, len(s.googleConnectSubs))
+	for _, fn := range s.googleConnectSubs {
+		fns = append(fns, fn)
+	}
+	s.studioSubsMu.Unlock()
+	for _, fn := range fns {
+		fn(ev)
+	}
+}
+
+// CreateDemoWorkspace asks the daemon to create and seed a sample Git workspace & launches a demo agent.
 func (s *AppState) CreateDemoWorkspace() {
 	go func() {
 		cl := s.WaitClient(5 * time.Second)
@@ -1932,24 +2001,10 @@ func (s *AppState) CreateDemoWorkspace() {
 			s.Scope.Post(func() { s.NotifyError(locales.DaemonNotConnected(s.Scope)) })
 			return
 		}
-		dir := filepath.Join(os.TempDir(), "kaji-demo-"+uuid.NewString()[:6])
-		_ = os.MkdirAll(dir, 0o755)
-		seedDemoGitRepo(dir)
-		// Fallback files on mobile/web where git subprocess is unavailable.
-		if _, err := os.Stat(filepath.Join(dir, "main.go")); err != nil {
-			_ = os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(\"Hello from Kaji!\")\n}\n"), 0o644)
-			_ = os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/kaji-demo\n\ngo 1.27\n"), 0o644)
-			_ = os.WriteFile(filepath.Join(dir, "README.md"), []byte("# Kaji Demo Workspace\n\nExplore chat streaming, split panes, terminal, editor, diff review, and Git graph.\n"), 0o644)
-		}
 
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		resp, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
-			Cwd:           dir,
-			Title:         "kaji-demo",
-			InitialAgent:  &protocol.AgentConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"},
-			InitialPrompt: "Inspect the demo workspace and summarize the files.",
-		})
+		resp, err := cl.CreateDemoWorkspace(ctx)
 		if err != nil {
 			s.Scope.Post(func() { s.NotifyError(err.Error()) })
 			return

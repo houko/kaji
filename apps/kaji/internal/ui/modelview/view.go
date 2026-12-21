@@ -14,9 +14,9 @@ import (
 	"github.com/nsgo-dev/nsgo/gpu"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/kiln"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // View owns loading and GPU resources for one mounted file revision.
@@ -37,7 +37,7 @@ func View(cx *core.Scope, read func(context.Context) ([]byte, error)) core.Node 
 			message = locales.ModelInvalid
 			m, err = decode(data)
 		}
-		if errors.Is(err, kiln.ErrModelTooLarge) {
+		if errors.Is(err, protocol.ErrKilnModelTooLarge) {
 			message = locales.ModelTooLarge
 		}
 		cx.Post(func() {

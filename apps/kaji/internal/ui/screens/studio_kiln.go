@@ -6,92 +6,190 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/kiln"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/modelview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // The workshop belongs to the office, so visiting another desk does not interrupt a build.
-func studioKiln(cx *core.Scope, back func(), demo func() bool, brief func() string, prepare func(string)) func() core.Node {
+func studioKiln(cx *core.Scope, app *state.AppState, back func(), demo func() bool, brief func() string, prepare func(string)) func() core.Node {
 	ctx := cx.Context()
 	stage := core.NewSignal(cx, "")
 	message := core.NewSignal(cx, "")
+	kilnAvailable := core.NewSignal(cx, false)
 	var cancel context.CancelFunc
-	var last kiln.Job
-	var result kiln.Result
+	var activeJobID string
+	var last protocol.KilnBuildRequest
+	var result protocol.KilnBuildResponse
 	var preview []byte
-	var movie kiln.Movie
+	var movie protocol.KilnExportMovieResponse
 	cover := core.NewSignal(cx, false)
+
+	if app != nil {
+		unsub := app.SubscribeKilnProgress(func(ev protocol.KilnProgressEvent) {
+			cx.Post(func() {
+				if activeJobID == "" || ev.JobID != activeJobID {
+					return
+				}
+				switch ev.Kind {
+				case "build":
+					if ev.Stage != "" {
+						stage.Set("kiln " + ev.Stage)
+					}
+				case "movie":
+					stage.Set(fmt.Sprintf("NSGo Stage   %d%%", ev.Percent))
+				}
+			})
+		})
+		cx.Cleanup(unsub)
+
+		refreshStatus := func() {
+			cl := app.Client()
+			if cl == nil {
+				return
+			}
+			go func() {
+				op, stop := context.WithTimeout(ctx, 5*time.Second)
+				defer stop()
+				st, err := cl.KilnStatus(op)
+				if err != nil {
+					return
+				}
+				cx.Post(func() { kilnAvailable.Set(st.KilnAvailable) })
+			}()
+		}
+		cx.Effect(func() {
+			if app.ConnStatus.Get() == "connected" {
+				refreshStatus()
+			}
+		})
+		refreshStatus()
+	}
+
 	failure := func(err error) {
-		switch {
-		case err == nil:
+		if err == nil {
 			message.Set("")
+			return
+		}
+		var ke *protocol.KilnError
+		if errors.As(err, &ke) {
+			switch ke.Code {
+			case protocol.KilnErrCanceled:
+				message.Set(locales.KilnStop(cx))
+				return
+			case protocol.KilnErrTimeout:
+				message.Set(locales.KilnTimeout(cx))
+				return
+			case protocol.KilnErrStageMissing:
+				message.Set(locales.StageMissing(cx))
+				return
+			case protocol.KilnErrMissing:
+				message.Set(locales.KilnMissing(cx))
+				return
+			case protocol.KilnErrInput:
+				message.Set(locales.KilnInput(cx))
+				return
+			case protocol.KilnErrModelTooLarge:
+				message.Set(locales.ModelTooLarge(cx))
+				return
+			}
+		}
+		switch {
 		case errors.Is(err, context.Canceled):
 			message.Set(locales.KilnStop(cx))
 		case errors.Is(err, context.DeadlineExceeded):
 			message.Set(locales.KilnTimeout(cx))
-		case errors.Is(err, kiln.ErrStageMissing):
-			message.Set(locales.StageMissing(cx))
-		case errors.Is(err, kiln.ErrMissing):
-			message.Set(locales.KilnMissing(cx))
-		case errors.Is(err, kiln.ErrInput):
-			message.Set(locales.KilnInput(cx))
+		case errors.Is(err, protocol.ErrKilnModelTooLarge):
+			message.Set(locales.ModelTooLarge(cx))
 		default:
 			message.Set(err.Error())
 		}
 	}
-	build := func(job kiln.Job) {
+
+	cancelActive := func() {
+		jobID := activeJobID
+		if cancel != nil {
+			cancel()
+		}
+		if jobID != "" && app != nil {
+			if cl := app.Client(); cl != nil {
+				go func() {
+					op, stop := context.WithTimeout(context.Background(), 5*time.Second)
+					defer stop()
+					_, _ = cl.KilnCancel(op, jobID)
+				}()
+			}
+		}
+	}
+
+	build := func(job protocol.KilnBuildRequest) {
 		if stage.GetUntracked() != "" {
 			return
 		}
-		home, err := os.UserHomeDir()
-		if err != nil {
-			failure(err)
+		if app == nil || app.Client() == nil {
+			message.Set(locales.DaemonNotConnected(cx))
 			return
 		}
-		movie = kiln.Movie{}
+		cl := app.Client()
+		movie = protocol.KilnExportMovieResponse{}
 		cover.Set(false)
-		last = job
+		job.JobID = "kiln-" + uuid.NewString()[:8]
+		last = protocol.KilnBuildRequest{Template: job.Template, Source: job.Source}
+		activeJobID = job.JobID
 		op, stop := context.WithTimeout(ctx, 5*time.Minute)
 		cancel = stop
 		stage.Set("kiln")
 		message.Set("")
 		go func() {
 			defer stop()
-			next, e := kiln.Build(op, kiln.Binary(), filepath.Join(home, "Downloads", "Kaji-Kiln"), job, func(cmd string) {
-				cx.Post(func() { stage.Set("kiln " + cmd) })
+			next, e := cl.KilnBuild(op, job)
+			cx.Post(func() {
+				if activeJobID == job.JobID {
+					activeJobID = ""
+				}
+				if e == nil {
+					result = next
+					preview = next.SheetData
+				}
+				failure(e)
+				stage.Set("")
 			})
-			var data []byte
-			if e == nil {
-				data, e = os.ReadFile(next.Sheet)
-			}
-			cx.Post(func() { result = next; preview = data; failure(e); stage.Set("") })
 		}()
 	}
+
 	render := func() {
 		if stage.GetUntracked() != "" {
 			return
 		}
-		model := result
+		if app == nil || app.Client() == nil {
+			message.Set(locales.DaemonNotConnected(cx))
+			return
+		}
+		cl := app.Client()
+		jobID := "stage-" + uuid.NewString()[:8]
+		req := protocol.KilnExportMovieRequest{JobID: jobID, Dir: result.Dir, Model: result.Model}
+		activeJobID = jobID
 		op, stop := context.WithTimeout(ctx, 5*time.Minute)
 		cancel = stop
 		message.Set("")
 		stage.Set("NSGo Stage")
 		go func() {
 			defer stop()
-			next, err := kiln.ExportMovie(op, kiln.StageBinary(), model, func(pct int) {
-				cx.Post(func() { stage.Set(fmt.Sprintf("NSGo Stage   %d%%", pct)) })
-			})
+			next, err := cl.KilnExportMovie(op, req)
 			cx.Post(func() {
+				if activeJobID == jobID {
+					activeJobID = ""
+				}
 				if err == nil {
 					movie = next
 					cover.Set(true)
@@ -101,6 +199,7 @@ func studioKiln(cx *core.Scope, back func(), demo func() bool, brief func() stri
 			})
 		}()
 	}
+
 	pick := func(opts core.PickFilesOptions, open func(string)) {
 		cx.PickFiles(opts, func(chosen []core.File, err error) {
 			if err != nil {
@@ -112,14 +211,22 @@ func studioKiln(cx *core.Scope, back func(), demo func() bool, brief func() stri
 			}
 		})
 	}
+
 	save := func() {
 		if stage.GetUntracked() != "" {
 			return
 		}
+		if app == nil || app.Client() == nil {
+			message.Set(locales.DaemonNotConnected(cx))
+			return
+		}
+		cl := app.Client()
 		model := result.Model
 		stage.Set("GLB")
 		go func() {
-			data, err := kiln.ReadModel(model)
+			op, stop := context.WithTimeout(ctx, 90*time.Second)
+			defer stop()
+			data, err := cl.KilnReadModel(op, model)
 			cx.Post(func() {
 				stage.Set("")
 				if err != nil {
@@ -136,6 +243,7 @@ func studioKiln(cx *core.Scope, back func(), demo func() bool, brief func() stri
 			})
 		}()
 	}
+
 	return func() core.Node {
 		input := core.NewSignal(cx, brief())
 		showTemplates := core.NewSignal(cx, false)
@@ -147,7 +255,7 @@ func studioKiln(cx *core.Scope, back func(), demo func() bool, brief func() stri
 				model.Set(path)
 				return
 			}
-			build(kiln.Job{Source: path})
+			build(protocol.KilnBuildRequest{Source: path})
 		}
 		return core.Dynamic(func(sc *core.Scope) core.Node {
 			gold := func() core.Color { return core.RGB(0xffdc89) }
@@ -166,7 +274,7 @@ func studioKiln(cx *core.Scope, back func(), demo func() bool, brief func() stri
 			if busy := stage.Get(); busy != "" {
 				top = append(top, title(busy+" …"))
 				if busy != "GLB" {
-					top = append(top, action("cancel", locales.ActionCancel(cx), lucide.X, cancel))
+					top = append(top, action("cancel", locales.ActionCancel(cx), lucide.X, cancelActive))
 				}
 			} else {
 				top = append(top, action("open-glb", locales.ModelOpen(cx), lucide.Box, func() {
@@ -177,14 +285,23 @@ func studioKiln(cx *core.Scope, back func(), demo func() bool, brief func() stri
 				}
 				if path := model.Get(); path != "" {
 					top[0] = action("close-glb", locales.BrowserBack(cx), lucide.ArrowLeft, func() { model.Set("") })
-					if path != result.Model && kiln.Binary() != "" {
+					if path != result.Model && kilnAvailable.Get() {
 						top = append(top, action("inspect", locales.KilnReady(cx), lucide.Image, func() {
 							model.Set("")
-							build(kiln.Job{Source: path})
+							build(protocol.KilnBuildRequest{Source: path})
 						}))
 					}
 					add(title(filepath.Base(path)), core.View{Style: core.Style{Height: core.Pt(320)}, Children: []core.Node{
-						modelview.View(sc, func(context.Context) ([]byte, error) { return kiln.ReadModel(path) }),
+						modelview.View(sc, func(op context.Context) ([]byte, error) {
+							if app == nil {
+								return nil, errors.New(locales.DaemonNotConnected(cx))
+							}
+							cl := app.WaitClient(3 * time.Second)
+							if cl == nil {
+								return nil, errors.New(locales.DaemonNotConnected(cx))
+							}
+							return cl.KilnReadModel(op, path)
+						}),
 					}})
 					return core.View{Style: core.Style{Gap: 12}, Children: append([]core.Node{row(top...)}, nodes...)}
 				}
@@ -236,13 +353,13 @@ func studioKiln(cx *core.Scope, back func(), demo func() bool, brief func() stri
 				}
 				if len(preview) > 0 && !showTemplates.Get() {
 					top = append(top, action("templates", locales.KilnNew(cx), lucide.Plus, func() { showTemplates.Set(true) }))
-				} else if kiln.Binary() == "" {
+				} else if !kilnAvailable.Get() {
 					add(text(locales.KilnMissing(cx)))
 				} else {
 					add(title(locales.KilnLocal(cx)), row(
-						action("arcade", locales.KilnArcade(cx), lucide.Box, func() { showTemplates.Set(false); build(kiln.Job{Template: "arcade"}) }),
-						action("character", locales.KilnCharacter(cx), lucide.User, func() { showTemplates.Set(false); build(kiln.Job{Template: "character"}) }),
-						action("scene", locales.KilnScene(cx), lucide.Boxes, func() { showTemplates.Set(false); build(kiln.Job{Template: "scene"}) })),
+						action("arcade", locales.KilnArcade(cx), lucide.Box, func() { showTemplates.Set(false); build(protocol.KilnBuildRequest{Template: "arcade"}) }),
+						action("character", locales.KilnCharacter(cx), lucide.User, func() { showTemplates.Set(false); build(protocol.KilnBuildRequest{Template: "character"}) }),
+						action("scene", locales.KilnScene(cx), lucide.Boxes, func() { showTemplates.Set(false); build(protocol.KilnBuildRequest{Template: "scene"}) })),
 						action("pick", locales.KilnPick(cx), lucide.FolderOpen, func() {
 							pick(core.PickFilesOptions{Title: locales.KilnPick(cx), Types: []string{".yaml", ".glb", ".gltf", ".obj", ".stl"}}, open)
 						}), text(locales.KilnPickHint(cx)))
