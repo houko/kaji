@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import worker, { MODELS_UPSTREAM, type WorkerEnv } from "../src/worker";
+import worker, { MODELS_UPSTREAM, type ExecutionContextLike, type WorkerEnv } from "../src/worker";
 
 function createEnv(): { env: WorkerEnv; assetsFetch: ReturnType<typeof vi.fn> } {
   const assetsFetch = vi.fn(async () => new Response("site-home", { status: 200 }));
@@ -11,6 +11,7 @@ function createEnv(): { env: WorkerEnv; assetsFetch: ReturnType<typeof vi.fn> } 
 
 afterEach(() => {
   vi.restoreAllMocks();
+  Reflect.deleteProperty(globalThis, "caches");
 });
 
 describe("kaji-site /models proxy worker", () => {
@@ -64,8 +65,62 @@ describe("kaji-site /models proxy worker", () => {
     expect(init?.method).toBe("GET");
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
+    expect(res.headers.get("X-Models-Cache")).toBe("MISS");
     expect(res.headers.get("Set-Cookie")).toBeNull();
     expect(await res.text()).toBe("console.log('viewer')");
+  });
+
+  it("caches GET preview GLB responses in edge Cache API and serves subsequent hits", async () => {
+    const { env } = createEnv();
+    const store = new Map<string, Response>();
+    const putSpy = vi.fn(async (req: RequestInfo | URL, res: Response) => {
+      const key = req instanceof Request ? req.url : String(req);
+      store.set(key, res);
+    });
+    const matchSpy = vi.fn(async (req: RequestInfo | URL) => {
+      const key = req instanceof Request ? req.url : String(req);
+      return store.get(key)?.clone();
+    });
+    Object.defineProperty(globalThis, "caches", {
+      configurable: true,
+      value: { default: { match: matchSpy, put: putSpy } },
+    });
+
+    const pending: Promise<unknown>[] = [];
+    const ctx: ExecutionContextLike = {
+      waitUntil(promise) {
+        pending.push(promise);
+      },
+    };
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("glb-bytes", {
+        status: 200,
+        headers: { "Content-Type": "model/gltf-binary" },
+      }),
+    );
+
+    const url = "https://kaji.yldm.ai/models/preview/studio/cast/01-Tide.glb";
+    const first = await worker.fetch(new Request(url), env, ctx);
+    await Promise.all(pending);
+
+    expect(first.status).toBe(200);
+    expect(first.headers.get("X-Models-Cache")).toBe("MISS");
+    expect(first.headers.get("Cache-Control")).toBe("public, max-age=86400, stale-while-revalidate=604800");
+    expect(await first.text()).toBe("glb-bytes");
+    expect(putSpy).toHaveBeenCalledTimes(1);
+
+    const second = await worker.fetch(new Request(url), env, ctx);
+    expect(second.status).toBe(200);
+    expect(second.headers.get("X-Models-Cache")).toBe("HIT");
+    expect(await second.text()).toBe("glb-bytes");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    const headHit = await worker.fetch(new Request(url, { method: "HEAD" }), env, ctx);
+    expect(headHit.status).toBe(200);
+    expect(headHit.headers.get("X-Models-Cache")).toBe("HIT");
+    expect(await headHit.text()).toBe("");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
   it("forwards HEAD and Range headers for GLB files", async () => {
@@ -94,7 +149,7 @@ describe("kaji-site /models proxy worker", () => {
     expect(init?.method).toBe("HEAD");
     expect(new Headers(init?.headers).get("range")).toBe("bytes=0-1023");
     expect(res.status).toBe(200);
-    expect(res.headers.get("Cache-Control")).toBe("public, max-age=3600, stale-while-revalidate=86400");
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=86400, stale-while-revalidate=604800");
     expect(res.headers.get("Content-Length")).toBe("12600616");
   });
 
