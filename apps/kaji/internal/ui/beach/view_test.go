@@ -1,0 +1,78 @@
+package beach
+
+import (
+	"math"
+	"testing"
+)
+
+func TestWalkingBoundsAndArrival(t *testing.T) {
+	w := walk{pos: point{Y: 2.6, Z: 7.4}}
+	w.aim(100, -30)
+	if w.target != (point{X: 12, Y: 2.6, Z: 4.2}) {
+		t.Fatal(w.target)
+	}
+	for range 100 {
+		w.step(1.0/30, 0, 0, false)
+	}
+	if w.pos != w.target {
+		t.Fatal("camera did not arrive", w)
+	}
+	w.aim(-18, 12)
+	w.step(1.0/30, 0, 0, true)
+	if w.pos != (point{X: -12, Y: 2.6, Z: 9.6}) {
+		t.Fatal("reduced motion should snap to the west end", w)
+	}
+	w.step(.1, 1, -1, false)
+	if w.pos.X <= -12 || w.pos.Z >= 9.6 || w.pos.Y != 2.6 {
+		t.Fatal("directional input did not move along the beach", w)
+	}
+}
+
+func TestGroundPicking(t *testing.T) {
+	for _, size := range [][2]float32{{1440, 960}, {390, 844}} {
+		width, height := size[0], size[1]
+		pos := point{X: 2, Y: 2.6, Z: 7.4}
+		w := walk{pos: pos, target: pos}
+		w.tap(width/2, 10, width, height)
+		if w.target != pos {
+			t.Fatal("sky tap moved the camera")
+		}
+		tap, _, visible := w.camera(width, height).WorldToScreen(point{X: 2.6, Z: 1}, width, height)
+		if !visible {
+			t.Fatal("expected ground in view")
+		}
+		w.tap(tap.X, tap.Y, width, height)
+		if math.Abs(float64(w.target.X-2.6)) > .001 || math.Abs(float64(w.target.Z-5)) > .001 {
+			t.Fatalf("screen ray pointed at %v", w.target)
+		}
+	}
+}
+
+func TestLookAndMove(t *testing.T) {
+	w := walk{pos: point{Y: 2.6, Z: 7.4}}
+	w.look(2, -1)
+	if w.yaw != .6 || w.tilt != -.12 {
+		t.Fatal("camera outside view limits", w)
+	}
+	w.step(.1, 0, -1, false)
+	if w.pos.X <= 0 || w.pos.Z >= 7.4 {
+		t.Fatal("forward ignored heading", w)
+	}
+	here := w.pos
+	w.step(.1, 0, 0, false)
+	if w.pos != here {
+		t.Fatal("kept walking on key release", w)
+	}
+	for _, size := range [][2]float32{{390, 844}, {1440, 960}} {
+		width, height := size[0], size[1]
+		cam := w.camera(width, height)
+		s := shore{matrix: cam.ViewProj(), w: width, h: height}
+		for _, p := range []point{{X: 3, Y: 1, Z: 0}, {X: -10, Z: -7}, {X: 8, Y: 2, Z: -1}} {
+			want, _, _ := cam.WorldToScreen(p, width, height)
+			got := s.project(p.X, p.Y, p.Z)
+			if got.Sub(want).Len() > .01 {
+				t.Fatalf("projection mismatch %v, want %v", got, want)
+			}
+		}
+	}
+}

@@ -212,6 +212,10 @@ func (j *journey) atlas(cx *core.Scope) core.Node {
 		core.View{Style: core.Style{Direction: core.Row, Width: core.Pct(100), AlignItems: core.AlignCenter, Gap: 14}, Children: []core.Node{
 			ui.Icon(lucide.Compass, 28, amber), ui.Textf(func() string { return locales.CampusMap(cx) }, 23, ui.Semibold, ivory),
 			core.View{Style: core.Style{FlexGrow: 1}}, ui.Textf(j.progress, 13, ui.Medium, mint),
+			badge("travel-beach", lucide.TreePalm, func() string { return locales.BeachTitle(cx) }, false, func() {
+				p.atlas.Set(false)
+				j.seaside.Set(true)
+			}),
 			orb("atlas-close", lucide.X, func() string { return locales.ActionClose(cx) }, 40, false, func() { p.atlas.Set(false) }),
 		}},
 		core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(1150), FlexGrow: 1, MinHeight: core.Pt(0), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: append([]core.Node{

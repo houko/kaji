@@ -5642,6 +5642,22 @@ skyBrief:
   message: "星港の月夜の祭りを企画し、分担とチームの案を報告してください。"
 skySample:
   message: "月夜の祭りを練習"
+beachTitle:
+  message: "ビーチ"
+beachSunset:
+  message: "夕暮れ"
+beachDaylight:
+  message: "昼間"
+beachPier:
+  message: "西の桟橋"
+beachCove:
+  message: "潮風の入り江"
+beachHuts:
+  message: "ビーチハウス"
+beachWest:
+  message: "西へ歩く"
+beachEast:
+  message: "東へ歩く"
 skyOpen:
   message: "星図を開く"
 skyReward:

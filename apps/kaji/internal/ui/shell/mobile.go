@@ -166,7 +166,6 @@ func hostSelection(cx *core.Scope, app *state.AppState) core.Node {
 // channels operate the same party draft, host commissions and reports.
 func (j *journey) fieldRadio(cx *core.Scope) core.Node {
 	a, p := j.app, j.party
-	p.game = state.NewStudio(cx, a)
 	channel := func() location { return place(j.here.Get()) }
 	guide := func() visitor { return j.guide(channel()) }
 	return core.View{TestID: "field-radio", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Background: ocean, Padding: core.Symmetric(12, 16), Gap: 14}, Children: []core.Node{
@@ -206,6 +205,7 @@ func (j *journey) fieldRadio(cx *core.Scope) core.Node {
 		}},
 		core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceAround, Gap: 6}, Children: []core.Node{
 			orb("radio-gate", lucide.Compass, func() string { return locales.SkyContract(cx) }, 46, false, func() { j.travel(state.NavHome) }),
+			orb("radio-beach", lucide.TreePalm, func() string { return locales.BeachTitle(cx) }, 46, false, func() { j.seaside.Set(true) }),
 			orb("radio-log", lucide.Telescope, func() string { return locales.SkyReport(cx) }, 46, false, func() { p.report.Set(""); j.travel(state.NavFleet) }),
 			badge("radio-studio", lucide.Crown, func() string { return locales.CampusOrders(cx) }, true, func() { a.SidebarOpen.Set(false); a.Shell.OpenMoreDestination(state.NavStudio); j.setJournal(true) }),
 		}},
