@@ -1,0 +1,54 @@
+name: Publish desktop release
+on:
+  push:
+    tags: ['v[0-9]*']
+
+permissions:
+  contents: write
+
+concurrency: desktop-release-${{ github.ref }}
+
+jobs:
+  publish:
+    if: github.repository == 'yldm-ai/kaji'
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.work
+          cache-dependency-path: '**/go.sum'
+      - name: Verify tag and test release tooling
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor HEAD origin/main
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          go test ./packages/daemon/backendrelease ./packages/daemon/cmd/backend-release
+          go build -o "$RUNNER_TEMP/sign-backend" ./packages/daemon/cmd/backend-release
+          go build -o "$RUNNER_TEMP/nsgo" github.com/nsgo-dev/nsgo/cmd/nsgo
+      - name: Build and sign desktop packages with NSGo
+        env:
+          NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
+        run: |
+          set -euo pipefail
+          : "${NSGO_UPDATES_KEY:?Set the secret matching apps/kaji/nsgo.yaml updates.key}"
+          version=${GITHUB_REF_NAME#v}
+          "$RUNNER_TEMP/nsgo" build -channel direct -version "$version" -target macos_arm64,windows_x64,linux_x64 \
+            -ldflags "-X github.com/yldm-ai/kaji/packages/daemon/server.Version=$version" apps/kaji
+          "$RUNNER_TEMP/sign-backend" "$GITHUB_REF_NAME" apps/kaji/dist
+      - name: Check the signed update manifest
+        run: '"$RUNNER_TEMP/nsgo" publish preflight updates -target macos_arm64,windows_x64,linux_x64 -channel direct -version "${GITHUB_REF_NAME#v}" apps/kaji'
+      - name: Publish installers and their bundled commands together
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          assets=()
+          for file in apps/kaji/dist/releases/*; do
+            if [[ -f "$file" ]]; then assets+=("$file"); fi
+          done
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes "${assets[@]}"

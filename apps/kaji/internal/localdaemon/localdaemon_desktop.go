@@ -11,7 +11,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -146,10 +148,23 @@ func ActiveCLI(home string) string {
 		}
 		return ""
 	}
-	if sel := devrelease.ActiveDaemonBinary(home); sel != "" {
-		return sel
+	return selectedCLI(home, core.App().Version, bundledSiblingCLI())
+}
+
+// A downloaded companion only bridges the gap until the desktop installer catches up. Explicit CLI and local build selections stay pinned.
+func selectedCLI(home, version, bundled string) string {
+	sel, err := devrelease.LoadDaemonSelection(home)
+	if err != nil {
+		return bundled
 	}
-	return bundledSiblingCLI()
+	t := sel.Current
+	if bundled != "" && t.Repo == backendrelease.Repository && (version == t.Version || backendrelease.Newer(version, t.Version)) {
+		return bundled
+	}
+	if path, _, err := devrelease.VerifyDaemonTarget(home, t); err == nil {
+		return path
+	}
+	return bundled
 }
 
 // BundledCLI returns the kaji CLI shipped beside the app executable (macOS Contents/MacOS/<id>.kaji-cli, Windows kaji-cli.exe, Linux kaji-cli), or KAJI_CLI_PATH when set; empty when this build has none.
