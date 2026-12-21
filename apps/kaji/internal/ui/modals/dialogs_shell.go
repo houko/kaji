@@ -170,6 +170,33 @@ func dirtyCloseDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// Host suggestions work remotely. The native picker can only return paths for this computer.
+func hostFolderField(cx *core.Scope, app *state.AppState, value *core.Signal[string], id string, placeholder func(*core.Scope) string) core.Node {
+	return core.View{Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignStart}, Children: []core.Node{
+		core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
+			shellkit.PathField(cx, app, value, id, func() string { return placeholder(cx) }),
+		}},
+		core.Show{When: func() bool {
+			idiom := cx.Env().Idiom()
+			return app.ActiveHostID.Get() == "local" && (idiom == core.IdiomDesktop || idiom == core.IdiomMac)
+		}, Then: func(cx *core.Scope) core.Node {
+			return motion.Action{
+				TestID: id + "-browse", TextFunc: func() string { return locales.WorkspaceMirrorBrowse(cx) },
+				Variant: ui.ButtonOutline,
+				OnPress: func() {
+					cx.PickDirectories(core.PickDirectoriesOptions{}, func(dirs []core.Directory, err error) {
+						if err != nil {
+							app.NotifyError(err.Error())
+						} else if len(dirs) > 0 && dirs[0].Path != "" && app.ActiveHostID.GetUntracked() == "local" {
+							value.Set(dirs[0].Path)
+						}
+					})
+				},
+			}
+		}},
+	}}
+}
+
 // addProjectDialog is Paseo's add-project flow: a folder on the connected host, a GitHub repository to clone, or a new folder, with suggestions from agent history.
 func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -279,7 +306,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 							Style: core.Style{Gap: 12},
 							Children: []core.Node{
 								modalField(cx, func() string { return locales.ProjectsPath(cx) }, "",
-									shellkit.PathField(cx, app, folder, "add-project-path", func() string { return locales.ShellFolderPlaceholder(cx) })),
+									hostFolderField(cx, app, folder, "add-project-path", locales.ShellFolderPlaceholder)),
 								ui.Textf(func() string { return locales.ShellSuggested(cx) }, 12.5, ui.Medium, colors.Text),
 								core.Scroll{TestID: "add-project-suggestions", StyleFunc: func() core.Style {
 									// Keep the centered dialog steady as provider history arrives.
@@ -294,7 +321,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 							Children: []core.Node{
 								modalField(cx, func() string { return locales.ShellRepository(cx) }, "", shellkit.RepoField(cx, app, repo, "add-project-repo")),
 								modalField(cx, func() string { return locales.ShellCloneInto(cx) }, "",
-									shellkit.PathField(cx, app, cloneDir, "add-project-clone-dir", func() string { return locales.ShellCloneIntoPlaceholder(cx) })),
+									hostFolderField(cx, app, cloneDir, "add-project-clone-dir", locales.ShellCloneIntoPlaceholder)),
 							},
 						}
 					}),
@@ -303,7 +330,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 							Style: core.Style{Gap: 12},
 							Children: []core.Node{
 								modalField(cx, func() string { return locales.ShellParentFolder(cx) }, "",
-									shellkit.PathField(cx, app, parent, "add-project-parent", func() string { return locales.ShellFolderPlaceholder(cx) })),
+									hostFolderField(cx, app, parent, "add-project-parent", locales.ShellFolderPlaceholder)),
 								modalField(cx, func() string { return locales.ProjectsName(cx) }, "",
 									motion.Input{
 										TestID:    "add-project-name",
@@ -352,8 +379,8 @@ type errorString string
 
 func (e errorString) Error() string { return string(e) }
 
-// onboardingDialog walks a fresh client through its language, the host's company, appearance, providers, projects and pairing a phone (Paseo onboarding/internal/steps), and sets up the company alone for a client that finished onboarding before (state.ShellUIState.OnboardingSteps).
-func onboardingDialog(cx *core.Scope, app *state.AppState, openHome func()) core.Node {
+// onboardingDialog lets a new client configure the host and start a first task. Returning clients can set up just the company or replay the tools tour.
+func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.NavSection)) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	step := sh.OnboardingStep
@@ -477,7 +504,8 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openHome func()) core
 			full := !sh.OnboardingCompanyOnly()
 			complete()
 			if full {
-				openHome()
+				app.Home.Show(len(app.Projects.GetUntracked()) > 0)
+				openDesk(state.NavHome)
 			}
 		}
 		if step.GetUntracked() == state.OnboardingCompany {
@@ -485,6 +513,23 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openHome func()) core
 			return
 		}
 		advance()
+	}
+	runDemo := func() {
+		if busy.GetUntracked() || !sh.OnboardingOpen.GetUntracked() {
+			return
+		}
+		busy.Set(true)
+		failure.Set("")
+		app.StartDemoWorkspace(func(err error) {
+			busy.Set(false)
+			if err != nil {
+				failure.Set(err.Error())
+				return
+			}
+			complete()
+			app.ActivePane.Set(state.PaneChat)
+			openDesk(state.NavWorkspace)
+		})
 	}
 	// Skipping a host's company setup saves the default company, so the host stops asking.
 	skip := func() {
@@ -557,7 +602,9 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openHome func()) core
 							}
 						}),
 						page(state.OnboardingProjects, func(cx *core.Scope) core.Node { return onboardingProjects(cx, app) }),
-						page(state.OnboardingPhone, func(cx *core.Scope) core.Node { return onboardingSummary(cx, app) }),
+						page(state.OnboardingPhone, func(cx *core.Scope) core.Node {
+							return onboardingSummary(cx, app, busy.Get, failure.Get, runDemo, next)
+						}),
 					},
 				},
 			}},
@@ -942,7 +989,7 @@ func onboardingProjects(cx *core.Scope, app *state.AppState) core.Node {
 	}}
 }
 
-func onboardingSummary(cx *core.Scope, app *state.AppState) core.Node {
+func onboardingSummary(cx *core.Scope, app *state.AppState, busy func() bool, failure func() string, runDemo, finish func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	row := func(icon func() *core.SVG, label func(*core.Scope) string, value func() string) core.Node {
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0)}, Children: []core.Node{
@@ -967,7 +1014,13 @@ func onboardingSummary(cx *core.Scope, app *state.AppState) core.Node {
 				return locales.ShellNoProject(cx)
 			}),
 		}},
-		core.Show{When: func() bool { return app.ServerInfo.Get().Access.Allows(protocol.PermAccessManage) }, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { return app.ServerInfo.Get().Access.Allows(protocol.PermWorkspaceManage) }, Then: func(cx *core.Scope) core.Node {
+			return screens.FirstTask(cx, app, busy, runDemo, finish)
+		}},
+		core.Show{When: func() bool { return failure() != "" }, Then: func(cx *core.Scope) core.Node {
+			return ui.Textf(failure, 12, ui.Regular, colors.Danger)
+		}},
+		core.Show{When: func() bool { return !busy() && app.ServerInfo.Get().Access.Allows(protocol.PermAccessManage) }, Then: func(cx *core.Scope) core.Node {
 			return core.Show{When: func() bool { return app.PairingLink.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
 					ui.Textf(func() string { return locales.ShellPhoneHint(cx) }, 12.5, ui.Regular, colors.Muted),

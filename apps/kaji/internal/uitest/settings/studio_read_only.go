@@ -119,8 +119,8 @@ func FirstRunReadOnlyDevice(t *testing.T) {
 	}
 	app.Press("id:onboarding-next")
 	app.WaitFor("id:onboarding-summary", 3*time.Second)
-	if app.Exists("id:onboarding-pair") {
-		t.Fatal("a viewer was offered a pairing code")
+	if app.Exists("id:onboarding-pair") || app.Exists("id:onboarding-run-demo") || app.Exists("id:onboarding-run-task") {
+		t.Fatal("a viewer was offered a pairing code or a task launch")
 	}
 	app.Press("id:onboarding-next")
 	app.WaitForGone("id:onboarding-dialog", 3*time.Second)

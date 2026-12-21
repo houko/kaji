@@ -21,7 +21,7 @@ import (
 // Root mounts all global modals, dialogs, and the Command Center palette.
 type Root struct {
 	App      *state.AppState
-	OpenHome func()
+	OpenDesk func(state.NavSection)
 	// RunAction performs a keyboard action from state.ShortcutActions by id and reports whether it applied, for the command center's rows of actions.
 	RunAction func(id string) bool
 }
@@ -66,7 +66,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		dirtyCloseDialog(cx, r.App),
 		commitDialog(cx, r.App),
 		addProjectDialog(cx, r.App),
-		onboardingDialog(cx, r.App, r.OpenHome),
+		onboardingDialog(cx, r.App, r.OpenDesk),
 		changelogDialog(cx, r.App),
 		shareTargetDialog(cx, r.App),
 		newBotDialog(cx, r.App),
@@ -196,35 +196,7 @@ func newWorkspaceDialog(cx *core.Scope, app *state.AppState) core.Node {
 				Style: core.Style{Gap: 12, MinWidth: core.Pt(320)},
 				Children: []core.Node{
 					modalField(cx, func() string { return locales.ProjectsPath(cx) }, "",
-						core.View{
-							Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignStart},
-							Children: []core.Node{
-								core.View{
-									Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
-									Children: []core.Node{
-										// The folder lives on the connected host, so suggestions come from that host's file system (Paseo add-project-flow searches.ts).
-										shellkit.PathField(cx, app, pathVal, "new-ws-path", func() string { return locales.ShellFolderPlaceholder(cx) }),
-									},
-								},
-								core.Show{
-									// The local folder picker only names folders on this machine.
-									When: func() bool { return app.ActiveHostID.Get() == "local" },
-									Then: func(cx *core.Scope) core.Node {
-										return motion.Action{
-											TextFunc: func() string { return locales.WorkspaceMirrorBrowse(cx) },
-											Variant:  ui.ButtonOutline,
-											OnPress: func() {
-												cx.PickDirectories(core.PickDirectoriesOptions{}, func(dirs []core.Directory, err error) {
-													if err == nil && len(dirs) > 0 && dirs[0].Path != "" {
-														pathVal.Set(dirs[0].Path)
-													}
-												})
-											},
-										}
-									},
-								},
-							},
-						}),
+						hostFolderField(cx, app, pathVal, "new-ws-path", locales.ShellFolderPlaceholder)),
 					modalField(cx, func() string { return locales.ProjectsName(cx) }, "",
 						motion.Input{
 							TestID:          "new-ws-title",

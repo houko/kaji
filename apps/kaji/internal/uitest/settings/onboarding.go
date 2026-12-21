@@ -5,6 +5,8 @@ package settings
 import (
 	"context"
 	"fmt"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -135,6 +137,8 @@ func FirstRunTools(t *testing.T) {
 	app.WaitFor("id:onboarding-add-project", 3*time.Second)
 	app.Press("id:onboarding-add-project")
 	app.WaitFor("id:add-project-dialog", 3*time.Second)
+	app.Settle()
+	app.Screenshot("onboarding/folder")
 	app.Press("id:add-project-tab-new-folder")
 	app.Type("id:add-project-parent", t.TempDir())
 	app.Type("id:add-project-name", "FirstProject")
@@ -143,7 +147,10 @@ func FirstRunTools(t *testing.T) {
 	app.WaitFor("id:onboarding-project >> text:FirstProject", 5*time.Second)
 	app.Press("id:onboarding-next")
 	app.WaitFor("id:onboarding-summary >> text:FirstProject", 3*time.Second)
-	app.WaitFor("id:onboarding-summary >> text:/Demo/", 3*time.Second)
+	app.WaitFor("id:onboarding-summary >> id:home-config-face >> text:/Kaji Demo Agent/", 3*time.Second)
+	fixture.ExpireToasts(app)
+	app.Settle()
+	app.Screenshot("onboarding/first-task")
 	app.Press("id:onboarding-pair")
 	app.WaitFor("id:pair-device-dialog", 3*time.Second)
 	app.Press("id:pair-device-close")
@@ -152,6 +159,110 @@ func FirstRunTools(t *testing.T) {
 	app.WaitForGone("id:onboarding-dialog", 3*time.Second)
 	app.WaitFor("id:home-surface >> text:FirstProject", 5*time.Second)
 	app.WaitFor("id:home-config-face >> text:/Demo/", 3*time.Second)
+}
+
+// FirstRunTask exercises the whole journey against a fresh host, including the response in the selected agent's timeline.
+func FirstRunTask(t *testing.T, sample bool) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
+	d := fixture.StartTestDaemon(t)
+	cl := fixture.DialTestDaemon(t, d)
+	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{}, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	for _, page := range []string{"onboarding-languages", "onboarding-company", "theme-picker"} {
+		app.WaitFor("id:"+page, 8*time.Second)
+		app.Press("id:onboarding-next")
+	}
+	app.WaitFor("id:onboarding-provider-demo", 5*time.Second)
+	if !sample {
+		app.Press("id:onboarding-provider-demo")
+	}
+	app.Press("id:onboarding-next")
+	app.WaitFor("id:onboarding-add-project", 5*time.Second)
+	var dir string
+	if !sample {
+		dir = t.TempDir()
+		app.Press("id:onboarding-add-project")
+		app.WaitFor("id:add-project-path", 3*time.Second)
+		app.Type("id:add-project-path", dir)
+		app.Press("id:add-project-submit")
+		app.WaitForGone("id:add-project-dialog", 5*time.Second)
+		app.WaitFor("id:onboarding-project", 5*time.Second)
+	}
+	app.Press("id:onboarding-next")
+	app.WaitFor("id:onboarding-summary", 5*time.Second)
+	prompt := "Inspect the demo workspace and summarize the files."
+	if sample {
+		app.Press("id:onboarding-run-demo")
+	} else {
+		prompt = "Read the project and report its purpose"
+		app.WaitFor("id:onboarding-task", 3*time.Second)
+		if app.Enabled("id:onboarding-run-task") {
+			t.Fatal("an empty task can be sent")
+		}
+		app.Press("id:onboarding-example")
+		if !app.Enabled("id:onboarding-run-task") || app.Enabled("id:onboarding-example") {
+			t.Fatal("the example should fill the draft exactly once without sending it")
+		}
+		app.Clear("id:onboarding-task")
+		app.Type("id:onboarding-task", prompt)
+		app.Press("id:onboarding-back")
+		app.WaitFor("id:onboarding-project", 3*time.Second)
+		app.Press("id:onboarding-next")
+		app.WaitFor("id:onboarding-task", 3*time.Second)
+		app.Press("id:onboarding-run-task")
+	}
+	app.WaitForGone("id:onboarding-dialog", 10*time.Second)
+	app.WaitFor("id:workspace-surface", 10*time.Second)
+	app.WaitFor("text:Analysis for", 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	spaces, err := cl.ListWorkspaces(ctx, true)
+	if err != nil || len(spaces) != 1 {
+		t.Fatalf("first task workspaces = %d, err = %v", len(spaces), err)
+	}
+	if sample {
+		if spaces[0].Title != "kaji-demo" {
+			t.Fatalf("demo ran outside its sample workspace: %s", spaces[0].Title)
+		}
+	} else {
+		want, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := filepath.EvalSymlinks(spaces[0].Cwd)
+		if err != nil || got != want {
+			t.Fatalf("task directory = %q, want %q, err = %v", got, want, err)
+		}
+	}
+	var agentID string
+	app.WaitUntil(8*time.Second, func() bool {
+		agents, err := cl.ListAgents(ctx, spaces[0].ID, false)
+		if err != nil || len(agents) != 1 || agents[0].Provider != "demo" {
+			t.Fatalf("expected one demo agent, got %d, err = %v", len(agents), err)
+		}
+		agentID = agents[0].ID
+		return agents[0].Status == protocol.AgentStatusIdle
+	})
+	page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: agentID, Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent, answered := 0, false
+	for _, row := range page.Rows {
+		switch row.Item.Type {
+		case protocol.TimelineUserMessage:
+			sent++
+			if row.Item.Text != prompt {
+				t.Fatalf("sent %q, want %q", row.Item.Text, prompt)
+			}
+		case protocol.TimelineAssistantMessage:
+			answered = answered || strings.Contains(row.Item.Text, prompt)
+		}
+	}
+	if sent != 1 || !answered {
+		t.Fatalf("timeline has %d prompts, answered = %v", sent, answered)
+	}
 }
 
 // FirstRunCompanyOnPhone: the company step fits a phone, where the cards stack, and saves from there too.

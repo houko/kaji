@@ -4616,7 +4616,23 @@ shellOnboardNoAgents:
 shellOnboardPairUnavailable:
   message: "ペアリングコードを取得できません"
 shellOnboardProjectLater:
-  message: "ホームからプロジェクトを追加できます。"
+  message: "プロジェクトを追加するか、次のステップでサンプルを試せます。"
+shellOnboardFirstTask:
+  message: "最初のタスク"
+shellOnboardRunDemo:
+  message: "サンプルを実行"
+shellOnboardDemoHint:
+  message: "Kaji Demo Agent がこのホストに一時プロジェクトを作成し、内容を要約します。アカウントや API キーは不要です。"
+shellOnboardRunTask:
+  message: "タスクを実行"
+shellOnboardUseExample:
+  message: "例文を使う"
+shellOnboardExample:
+  message: "ファイルを変更せずに、このプロジェクトの概要と実行方法を教えてください。"
+shellOnboardCharges:
+  message: "プロバイダーのアカウントを使用します。料金が発生する場合があります。"
+shellOnboardReviewDraft:
+  message: "設定を完了し、ホームで添付ファイルやエージェント数を確認してから送信してください。"
 shellOnboardDefaultAgent:
   message: "既定のエージェント"
 shellOnboardWelcome:

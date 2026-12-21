@@ -4669,7 +4669,23 @@ shellOnboardNoAgents:
 shellOnboardPairUnavailable:
   message: "Pairing code unavailable"
 shellOnboardProjectLater:
-  message: "You can add a project from Home."
+  message: "Add your project or try a sample on the next step."
+shellOnboardFirstTask:
+  message: "First task"
+shellOnboardRunDemo:
+  message: "Run sample task"
+shellOnboardDemoHint:
+  message: "Kaji Demo Agent will summarize a temporary project on this host. No account or API key required."
+shellOnboardRunTask:
+  message: "Run task"
+shellOnboardUseExample:
+  message: "Use an example"
+shellOnboardExample:
+  message: "Summarize this project and explain how to run it. Do not edit any files."
+shellOnboardCharges:
+  message: "This task uses your provider account and may incur charges."
+shellOnboardReviewDraft:
+  message: "Finish setup to review attachments or multiple agents on Home before sending."
 shellOnboardDefaultAgent:
   message: "Default agent"
 shellOnboardWelcome:

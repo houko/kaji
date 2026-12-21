@@ -4616,7 +4616,23 @@ shellOnboardNoAgents:
 shellOnboardPairUnavailable:
   message: "暂时无法获取配对码"
 shellOnboardProjectLater:
-  message: "稍后可以在首页添加项目。"
+  message: "添加自己的项目，或在下一步试跑示例。"
+shellOnboardFirstTask:
+  message: "首个任务"
+shellOnboardRunDemo:
+  message: "运行示例任务"
+shellOnboardDemoHint:
+  message: "Kaji 演示智能体会在这台主机上创建并总结一个临时项目，无需账号或 API 密钥。"
+shellOnboardRunTask:
+  message: "运行任务"
+shellOnboardUseExample:
+  message: "填入示例"
+shellOnboardExample:
+  message: "概括这个项目的用途和运行方法，不要修改任何文件。"
+shellOnboardCharges:
+  message: "此任务会使用你的服务商账号，可能产生费用。"
+shellOnboardReviewDraft:
+  message: "请先完成设置，在首页确认附件或智能体数量后再发送。"
 shellOnboardDefaultAgent:
   message: "默认智能体"
 shellOnboardWelcome:

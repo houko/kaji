@@ -2076,21 +2076,38 @@ func (s *AppState) dispatchGoogleWorkConnectDone(ev protocol.GoogleWorkConnectDo
 
 // CreateDemoWorkspace asks the daemon to create and seed a sample Git workspace & launches a demo agent.
 func (s *AppState) CreateDemoWorkspace() {
+	s.StartDemoWorkspace(func(err error) {
+		if err != nil {
+			s.NotifyError(err.Error())
+		}
+	})
+}
+
+// StartDemoWorkspace reports the result on the UI thread so setup can stay open on failure. The demo RPC creates a new repository on each call and must not be retried automatically.
+func (s *AppState) StartDemoWorkspace(done func(error)) {
+	host := s.ActiveHostID.GetUntracked()
 	go func() {
 		cl := s.WaitClient(5 * time.Second)
-		if cl == nil {
-			s.Scope.Post(func() { s.NotifyError(locales.DaemonNotConnected(s.Scope)) })
+		s.mu.Lock()
+		current := cl != nil && cl == s.client && s.clientHostID == host
+		s.mu.Unlock()
+		if !current {
+			s.Scope.Post(func() { done(errNotConnected) })
 			return
 		}
 
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		resp, err := cl.CreateDemoWorkspace(ctx)
-		if err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
-			return
-		}
 		s.Scope.Post(func() {
+			if s.Client() != cl || s.ActiveHostID.GetUntracked() != host {
+				done(errNotConnected)
+				return
+			}
+			if err != nil {
+				done(err)
+				return
+			}
 			s.upsertWorkspace(resp.Workspace)
 			if resp.Agent != nil {
 				s.upsertAgent(*resp.Agent)
@@ -2099,8 +2116,9 @@ func (s *AppState) CreateDemoWorkspace() {
 			if resp.Agent != nil {
 				s.SelectAgent(resp.Agent.ID)
 			}
+			done(nil)
+			s.RefreshAll()
 		})
-		s.RefreshAll()
 	}()
 }
 
