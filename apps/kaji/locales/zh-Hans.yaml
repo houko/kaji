@@ -6134,6 +6134,22 @@ studioDesignCheck:
   message: "设计验收"
 studioDesignCheckHint:
   message: "开发前执行（可选），例如 kiln check assets/ship.glb"
+studioArtDirector:
+  message: "美术总监"
+studioGameProducer:
+  message: "游戏制作人"
+studioIndependentQA:
+  message: "独立质检"
+studioQualityApprove:
+  message: "通过"
+studioQualityRevise:
+  message: "返工"
+studioQualityEscalate:
+  message: "需确认"
+studioQualityCheck:
+  message: "试玩评审"
+studioQualityCheckHint:
+  message: "试玩命令（可选），三方各达 8 分才通过"
 studioSignals:
   message: "项目信号"
 studioSignalsHint:

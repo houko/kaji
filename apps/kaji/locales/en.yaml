@@ -6196,6 +6196,22 @@ studioDesignCheck:
   message: "Design check"
 studioDesignCheckHint:
   message: "Optional command before engineering, e.g. kiln check assets/ship.glb"
+studioArtDirector:
+  message: "Art director"
+studioGameProducer:
+  message: "Game producer"
+studioIndependentQA:
+  message: "Independent QA"
+studioQualityApprove:
+  message: "Approved"
+studioQualityRevise:
+  message: "Revise"
+studioQualityEscalate:
+  message: "Needs review"
+studioQualityCheck:
+  message: "Playtest review"
+studioQualityCheckHint:
+  message: "Optional playtest command · all 3 scores must reach 8/10"
 studioSignals:
   message: "Project signals"
 studioSignalsHint:

@@ -225,9 +225,11 @@ func StudioProject(t *testing.T) {
 	app.Press("id:studio-project-" + p.ID)
 	app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:studio-deliver") })
 	app.Press("id:studio-cycle")
+	app.Press("id:studio-managed")
 	app.Type("id:studio-signals", "git log -1 --oneline")
 	app.Advance(500 * time.Millisecond)
 	app.Screenshot("project/checks")
+	app.Type("id:studio-quality-check", "node playtest.cjs")
 	app.Type("id:studio-design-check", "test -f calendar.svg")
 	app.Press("id:studio-cycle")
 	app.Press("id:studio-save-plan")
@@ -249,6 +251,11 @@ func StudioProject(t *testing.T) {
 	app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:studio-deliver") })
 	app.Screenshot("project/dispatch")
 	app.Press("id:studio-cycle")
+	app.Press("id:studio-managed")
+	app.WaitFor("id:studio-quality-check", 5*time.Second)
+	if got := app.Find("id:studio-quality-check").Text; got != "node playtest.cjs" {
+		t.Fatalf("quality check missing from restored plan: %v", got)
+	}
 	app.WaitFor("id:studio-design-check", 5*time.Second)
 	if got := app.Find("id:studio-design-check").Text; got != "test -f calendar.svg" {
 		t.Fatalf("design check missing from restored plan: %v", got)

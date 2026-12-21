@@ -81,6 +81,7 @@ func newStudioCmd() *cobra.Command {
 	flags.StringVar(&o.Brief, "brief", "", "Local project scope and constraints")
 	flags.StringVar(&o.Criteria, "criteria", "", "Acceptance criteria")
 	flags.StringVar(&o.Check, "check", "", "Trusted local shell command for engineering, QA and release")
+	flags.StringVar(&o.QualityCheck, "quality-check", "", "Trusted playtest writing report.json (playtest string, frames array of 2-4 PNG filenames) in $KAJI_REVIEW_DIR for three independent reviews")
 	flags.StringVar(&o.DesignCheck, "design-check", "", "Trusted local shell command to verify design files before engineering")
 	flags.BoolVar(&o.Unlimited, "unlimited", false, "Allow subscription turns without a cumulative turn ceiling for this delivery")
 	flags.IntVar(&o.MaxTurns, "max-turns", 0, "Cumulative turn ceiling including failures (1–40 new turns per invocation)")
@@ -110,6 +111,18 @@ func newStudioCmd() *cobra.Command {
 		cmdutil.PrintOutput(result, func() {
 			closed := 0
 			for _, stage := range result.Stages {
+				if test := stage.ReleaseTest; test != nil {
+					fmt.Fprintf(cmd.OutOrStdout(), "ZIP playtest %s %q\n", test.SHA256, test.Playtest)
+				}
+				for i, q := range stage.QualityRounds {
+					fmt.Fprintf(cmd.OutOrStdout(), "Playtest %d %.10s %q\n", i+1, q.Tree, q.Playtest)
+					for _, v := range q.Verdicts {
+						fmt.Fprintf(cmd.OutOrStdout(), "%s %d/10 %s %q %q\n", v.Role, v.Score, v.Action, v.Observation, v.Fix)
+					}
+					if q.Failure != "" {
+						fmt.Fprintf(cmd.OutOrStdout(), "Review failed: %q\n", q.Failure)
+					}
+				}
 				if stage.Closed {
 					closed++
 				}

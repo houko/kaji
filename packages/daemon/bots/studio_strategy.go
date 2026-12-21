@@ -81,7 +81,7 @@ func (r *studioRun) planNextCycle() error {
 	if err := r.save(); err != nil {
 		return err
 	}
-	reply, err := r.turn(a.ID, "[Studio strategy]\nEvaluate the owner objective from the local evidence. Identify the most important remaining unmet need. Cite a concrete result, check or gap in reason. Never invent metrics. Choose complete for a met objective, hold for missing evidence or a decision, propose only for one distinct local deliverable. Never request external actions. Return only JSON with action (complete, hold or propose) and reason (max 600 characters). Only propose includes brief (max 300) and measurable criteria (max 800). Use "+workLanguage(m, "owner")+".\n"+string(data))
+	reply, err := r.turn(a.ID, "[Studio strategy]\nEvaluate the owner objective from the local evidence. Identify the most important remaining unmet need. Cite a concrete result, check or gap in reason. Daemon verification of an extracted ZIP supersedes older reports of pending host checks. Treat accepted local manual decisions as resolved unless new evidence contradicts them. Never invent metrics. Choose complete for a met objective, hold for missing evidence or a decision, propose only for one distinct local deliverable. Never request external actions. Return only JSON with action (complete, hold or propose) and reason (max 600 characters). Only propose includes brief (max 300) and measurable criteria (max 800). Use "+workLanguage(m, "owner")+".\n"+string(data))
 	if err != nil {
 		// A rejected reservation made no request. Never retry a strategy turn that actually started.
 		if errors.Is(err, ErrStudioTurnLimit) {
@@ -159,7 +159,7 @@ func (s *Service) fundNextCycle(item protocol.BotItem, budget float64, turns int
 		mandate.AutoRounds--
 	}
 	now := time.Now().UTC()
-	order := protocol.StudioOrder{Company: true, Managed: true, Enqueue: true, BotID: gm.ID, Room: "product", ProjectID: m.ProjectID, Brief: m.Strategy.Brief, Criteria: m.Strategy.Criteria, DesignCheck: mandate.DesignCheck, Check: mandate.Check, Signals: mandate.Signals, BudgetUSD: budget, MaxTurns: turns, Repairs: m.Repairs, AutoRelease: m.AutoRelease, TurnMinutes: m.TurnMinutes, CheckMinutes: m.CheckMinutes, Seats: m.Seats, AutoResume: m.AutoResume}
+	order := protocol.StudioOrder{Company: true, Managed: true, Enqueue: true, BotID: gm.ID, Room: "product", ProjectID: m.ProjectID, Brief: m.Strategy.Brief, Criteria: m.Strategy.Criteria, QualityCheck: mandate.QualityCheck, DesignCheck: mandate.DesignCheck, Check: mandate.Check, Signals: mandate.Signals, BudgetUSD: budget, MaxTurns: turns, Repairs: m.Repairs, AutoRelease: m.AutoRelease, TurnMinutes: m.TurnMinutes, CheckMinutes: m.CheckMinutes, Seats: m.Seats, AutoResume: m.AutoResume}
 	base := &protocol.StudioMission{Mandate: &mandate, Previous: item.ID, Provider: gm.Provider, Model: gm.Model, QueuePermission: gm.PermissionMode, Phase: "queued", QueuedAt: &now, Priority: m.Priority, ProjectID: order.ProjectID, Criteria: order.Criteria, Seats: order.Seats, Check: order.Check, Signals: order.Signals, BudgetUSD: budget, MaxTurns: turns, Repairs: m.Repairs, AutoRelease: m.AutoRelease, TurnMinutes: m.TurnMinutes, CheckMinutes: m.CheckMinutes, AutoResume: order.AutoResume}
 	return s.startCycle(order, gm, base, &item, "")
 }

@@ -141,9 +141,20 @@ func (r *studioRun) verify() error {
 			return err
 		}
 		m.Evidence = &e
+		if m.Stage == protocol.StudioReleaseStage && m.QualityCheck != "" && m.PanelApproved() {
+			test, err := r.checkReleaseArchive()
+			if err != nil {
+				e.Failure = clipOutput("ZIP playtest: " + err.Error())
+			} else {
+				e.ReleaseTest = test
+			}
+		}
 		if m.Strategy != nil && m.StrategyTree != "" && m.StrategyTree != e.Tree {
 			m.Strategy = nil
 		}
+	}
+	if m.QualityCheck != "" && m.Stage == protocol.StudioEngineeringStage && m.Evidence.Passed() && !m.OwnerReview {
+		return r.reviewQuality()
 	}
 	if m.ManagerID != "" && !m.OwnerReview {
 		return r.manageReview()
@@ -235,6 +246,9 @@ func (s *Service) validateDelivery(it protocol.BotItem) error {
 	m := it.Studio
 	if m.Phase != "review" || it.Status != protocol.BotItemNeedsYou {
 		return errors.New("delivery is not awaiting review")
+	}
+	if !m.QualityApproved() {
+		return errors.New("quality review has not approved this version")
 	}
 	if m.Check == "" && m.BaseTree == "" {
 		return nil
