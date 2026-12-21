@@ -894,6 +894,14 @@ localSource:
   message: 选择 Kaji 源码…
 localBuild:
   message: 构建并验证
+localUpdateBackend:
+  message: 仅更新后端（不重启界面）
+localUpdateApp:
+  message: 更新应用（重启界面）
+localApplyBackend:
+  message: 立即切换后端
+localRestoreBackend:
+  message: 回退后端
 localBuilding:
   message: 正在构建并验证…
 localRestart:
@@ -3665,8 +3673,6 @@ daemonRunning:
   message: "运行中 · PID {pid}"
 daemonStopped:
   message: "已停止"
-daemonModeEmbedded:
-  message: "在应用内运行"
 daemonModeManaged:
   message: "由应用管理"
 daemonModeExternal:

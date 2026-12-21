@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/base/terminal"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -63,6 +64,56 @@ func (s *AppState) applyTerminalList(revision uint64, terms []protocol.TerminalI
 	if len(terms) > 0 && s.ActiveTerminalID.GetUntracked() == "" {
 		s.ActiveTerminalID.Set(terms[0].ID)
 	}
+	s.reattachSurvivingTerminals(terms)
+}
+
+func (s *AppState) hasPendingReattachTerms() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.pendingReattachTerms) > 0
+}
+
+func (s *AppState) reattachSurvivingTerminals(terms []protocol.TerminalInfo) {
+	cl := s.Client()
+	if cl == nil || len(terms) == 0 {
+		return
+	}
+	var toAttach []protocol.TerminalInfo
+	s.mu.Lock()
+	if s.client == cl && len(s.pendingReattachTerms) > 0 && (s.pendingReattachHost == "" || s.pendingReattachHost == s.clientHostID) {
+		for _, t := range terms {
+			if _, ok := s.pendingReattachTerms[t.ID]; ok {
+				delete(s.pendingReattachTerms, t.ID)
+				if _, exists := s.liveTerms[t.ID]; !exists {
+					toAttach = append(toAttach, t)
+				}
+			}
+		}
+		if len(s.pendingReattachTerms) == 0 {
+			s.pendingReattachHost = ""
+		}
+	}
+	s.mu.Unlock()
+	for _, t := range toAttach {
+		s.reattachTerminal(cl, t)
+	}
+}
+
+func (s *AppState) reattachHostTerminals(cl *client.Client) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		terms, err := cl.ListTerminals(ctx, "")
+		if err != nil {
+			return
+		}
+		s.Scope.Post(func() {
+			if s.Client() != cl {
+				return
+			}
+			s.reattachSurvivingTerminals(terms)
+		})
+	}()
 }
 
 type terminalSplit struct {

@@ -25,8 +25,9 @@ type liveDiffKey struct {
 	fromRef, toRef string
 	// noTurn is a turn scope while the agent has no turn with a checkpoint: there is nothing to subscribe to.
 	noTurn bool
-	// connected re-keys the subscription on reconnect: daemon subscriptions die with the old connection.
+	// connected and connGen re-key the subscription on reconnect: daemon subscriptions die with the old connection.
 	connected bool
+	connGen   uint64
 }
 
 // subscribeLiveDiff keeps a daemon diff subscription for the selected workspace while the diff pane is mounted, so edits anywhere in the checkout reach the pane (Paseo's subscribe_checkout_diff_request).
@@ -36,7 +37,7 @@ func subscribeLiveDiff(cx *core.Scope, app *state.AppState) {
 		if ws == nil {
 			return liveDiffKey{}
 		}
-		k := liveDiffKey{wsID: ws.ID, cwd: ws.Cwd, base: ws.BaseBranch, mode: app.DiffMode.Get(), ignoreWhitespace: app.DiffIgnoreWhitespace.Get(), connected: app.ConnStatus.Get() == "connected"}
+		k := liveDiffKey{wsID: ws.ID, cwd: ws.Cwd, base: ws.BaseBranch, mode: app.DiffMode.Get(), ignoreWhitespace: app.DiffIgnoreWhitespace.Get(), connected: app.ConnStatus.Get() == "connected", connGen: app.ConnGen.Get()}
 		if k.mode == protocol.DiffModeTurn {
 			if t := app.DiffReview.SelectedTurn(); t != nil {
 				k.fromRef, k.toRef = t.FromRef, t.ToRef

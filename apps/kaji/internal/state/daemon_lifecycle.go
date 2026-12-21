@@ -103,6 +103,7 @@ func (s *AppState) launchLocalDaemon(resolveEnv bool) (string, error) {
 		Home:          s.opts.LocalHomeDir,
 		Listen:        listen,
 		PreferManaged: true,
+		AppVersion:    core.App().Version,
 	})
 	if err != nil {
 		return "", err
@@ -206,6 +207,10 @@ func (s *AppState) StopLocalDaemon() {
 	}
 	lc.Busy.Set("stop")
 	go func() {
+		// Cancel any automatic reconnect loop while the user explicitly stops the local daemon.
+		s.mu.Lock()
+		s.reconnectSeq++
+		s.mu.Unlock()
 		err := ld.Stop()
 		s.mu.Lock()
 		if s.localDaemon == ld {

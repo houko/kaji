@@ -120,6 +120,11 @@ func (s *AppState) SetupSSHHost(target string, sshPort, daemonPort int) {
 		return
 	}
 	asService := st.AsService.GetUntracked()
+	version := s.ServerInfo.GetUntracked().Version
+	if version == "" {
+		version = core.App().Version
+	}
+	ri := s.DaemonConfig.GetUntracked().RemoteInstall
 	st.Run.Set(SSHSetupRun{Target: t.Host, Running: true})
 	ctx, cancel := context.WithTimeout(context.Background(), sshSetupTimeout)
 	st.cancel = cancel
@@ -138,7 +143,7 @@ func (s *AppState) SetupSSHHost(target string, sshPort, daemonPort int) {
 	}
 	go func() {
 		defer cancel()
-		err := runSSHBootstrap(ctx, s.opts.LocalHomeDir, t, asService, func(ev sshtunnel.BootstrapEvent) {
+		err := runSSHBootstrap(ctx, s.opts.LocalHomeDir, version, ri, t, asService, func(ev sshtunnel.BootstrapEvent) {
 			update(func(r *SSHSetupRun) {
 				switch ev.Kind {
 				case "ready":

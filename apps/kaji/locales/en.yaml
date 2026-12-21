@@ -906,6 +906,14 @@ localSource:
   message: Choose Kaji source…
 localBuild:
   message: Build and verify
+localUpdateBackend:
+  message: Update Backend (no restart)
+localUpdateApp:
+  message: Update App (restart UI)
+localApplyBackend:
+  message: Swap backend now
+localRestoreBackend:
+  message: Roll back backend
 localBuilding:
   message: Building and verifying…
 localRestart:
@@ -3701,8 +3709,6 @@ daemonRunning:
   message: "Running · PID {pid}"
 daemonStopped:
   message: "Stopped"
-daemonModeEmbedded:
-  message: "In the app"
 daemonModeManaged:
   message: "Managed by the app"
 daemonModeExternal:

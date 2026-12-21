@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/localbuild"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -37,7 +38,7 @@ func localUpdateRow(cx *core.Scope, app *state.AppState) core.Node {
 			revision = revision[:min(10, len(revision))]
 		}
 		switch v.Phase {
-		case state.LocalChecking, state.LocalInspecting:
+		case state.LocalChecking, state.LocalInspecting, state.LocalSwapping:
 			return locales.LocalChecking(cx)
 		case state.LocalWaiting:
 			return locales.LocalWaiting(cx)
@@ -62,11 +63,22 @@ func localUpdateRow(cx *core.Scope, app *state.AppState) core.Node {
 			add := func(id string, label func(*core.Scope) string, onPress func()) {
 				buttons = append(buttons, motion.Action{TestID: "local-update-" + id, TextFunc: func() string { return label(cx) }, Size: ui.SizeSmall, Variant: ui.ButtonOutline, Disabled: func() bool { return id != "cancel" && !app.LocalManaged() }, OnPress: onPress})
 			}
-			if v.Phase != "" {
+			if v.Phase != "" && v.Phase != state.LocalSwapping {
 				add("cancel", locales.ActionCancel, u.Cancel)
 			}
 			switch v.Phase {
 			case "":
+				if u.DaemonSelected.Current.ID != "" || u.DaemonSelected.Current.Binary != "" {
+					add("rollback-backend", locales.LocalRestoreBackend, func() {
+						prev := u.DaemonSelected.Previous
+						u.View.Set(state.LocalUpdateView{
+							Phase:      state.LocalReady,
+							DaemonOnly: true,
+							Rollback:   true,
+							Target:     localbuild.Target{ID: prev.ID, Revision: prev.Revision, Repo: prev.Repo},
+						})
+					})
+				}
 				if u.Selected.Current.ID != "" {
 					add("rollback", locales.LocalRestore, func() {
 						u.View.Set(state.LocalUpdateView{Phase: state.LocalReady, Target: u.Selected.Previous, Rollback: true})
@@ -84,9 +96,14 @@ func localUpdateRow(cx *core.Scope, app *state.AppState) core.Node {
 					})
 				})
 			case state.LocalConfirm:
-				add("build", locales.LocalBuild, app.BuildLocalSource)
+				add("build-daemon", locales.LocalUpdateBackend, app.BuildLocalDaemon)
+				add("build", locales.LocalUpdateApp, app.BuildLocalSource)
 			case state.LocalReady:
-				add("restart", locales.LocalRestart, app.RestartLocalBuild)
+				if v.DaemonOnly {
+					add("apply-daemon", locales.LocalApplyBackend, app.ApplyLocalDaemon)
+				} else {
+					add("restart", locales.LocalRestart, app.RestartLocalBuild)
+				}
 			}
 			return core.View{Style: core.Style{Direction: core.Row, Gap: 6}, Children: buttons}
 		}),

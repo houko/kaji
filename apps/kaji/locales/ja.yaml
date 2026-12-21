@@ -894,6 +894,14 @@ localSource:
   message: Kaji のソースを選択…
 localBuild:
   message: ビルドして検証
+localUpdateBackend:
+  message: バックエンドのみ更新（再起動なし）
+localUpdateApp:
+  message: アプリを更新（UI を再起動）
+localApplyBackend:
+  message: バックエンドを切り替え
+localRestoreBackend:
+  message: バックエンドを戻す
 localBuilding:
   message: ビルドと検証中…
 localRestart:
@@ -3665,8 +3673,6 @@ daemonRunning:
   message: "実行中 · PID {pid}"
 daemonStopped:
   message: "停止中"
-daemonModeEmbedded:
-  message: "アプリ内で実行"
 daemonModeManaged:
   message: "アプリが管理"
 daemonModeExternal:

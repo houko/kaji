@@ -203,6 +203,7 @@ type AppState struct {
 	Hosts        *core.Signal[[]HostEntry]
 	ActiveHostID *core.Signal[string]
 	ConnStatus   *core.Signal[string] // "connected" | "connecting" | "disconnected" | "error"
+	ConnGen      *core.Signal[uint64] // monotonic counter incremented on every successful connect
 	ConnError    *core.Signal[string]
 	ServerInfo   *core.Signal[protocol.ServerInfoPayload]
 	DaemonConfig *core.Signal[protocol.DaemonConfig]
@@ -455,10 +456,12 @@ type AppState struct {
 	Mirror *MirrorState
 
 	// Per-agent timelines & live PTY sessions
-	mu             sync.Mutex
-	timelines      map[string]*core.Signal[[]protocol.TimelineRow]
-	liveTerms      map[string]*LiveTerminal
-	attachingTerms map[string]bool
+	mu                   sync.Mutex
+	timelines            map[string]*core.Signal[[]protocol.TimelineRow]
+	liveTerms            map[string]*LiveTerminal
+	attachingTerms       map[string]bool
+	pendingReattachHost  string
+	pendingReattachTerms map[string]struct{}
 	resolvedPerms  map[string]struct{}
 	issuedTokens   map[string]string // host ID -> device credential issued by a redeemed pairing invitation
 	speechSession  *core.SpeechSession
@@ -543,6 +546,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		Hosts:                core.NewSignalFunc(cx, []HostEntry{{ID: "local", Name: "Local", URL: opts.DaemonURL, Color: "indigo", IsLocal: true}}, nil),
 		ActiveHostID:         core.NewSignal(cx, "local"),
 		ConnStatus:           core.NewSignal(cx, "connecting"),
+		ConnGen:              core.NewSignal(cx, uint64(0)),
 		ConnError:            core.NewSignal(cx, ""),
 		ServerInfo:           core.NewSignal(cx, protocol.ServerInfoPayload{}),
 		DaemonConfig:         core.NewSignalFunc(cx, protocol.DaemonConfig{}, nil),
@@ -667,6 +671,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		tsync:                newTimelineSync(),
 		liveTerms:            make(map[string]*LiveTerminal),
 		attachingTerms:       make(map[string]bool),
+		pendingReattachTerms: make(map[string]struct{}),
 		Lifecycle:            newDaemonLifecycle(cx),
 	}
 	s.DiffIgnoreWhitespace = core.NewSignal(cx, false)
@@ -851,6 +856,39 @@ func (s *AppState) ConnectHost(host HostEntry) {
 	s.connectHostAttempt(host, 0)
 }
 
+func (s *AppState) resetLiveTerminalsLocked(hostID string, sameHost bool) []*LiveTerminal {
+	if !sameHost {
+		s.pendingReattachHost = ""
+		s.pendingReattachTerms = make(map[string]struct{})
+	} else if len(s.liveTerms) > 0 {
+		if s.pendingReattachHost != hostID {
+			s.pendingReattachHost = hostID
+			s.pendingReattachTerms = make(map[string]struct{})
+		}
+		for id := range s.liveTerms {
+			s.pendingReattachTerms[id] = struct{}{}
+		}
+	}
+	terms := make([]*LiveTerminal, 0, len(s.liveTerms))
+	for _, lt := range s.liveTerms {
+		terms = append(terms, lt)
+	}
+	s.liveTerms = make(map[string]*LiveTerminal)
+	s.attachingTerms = make(map[string]bool)
+	return terms
+}
+
+func closeLiveTerminals(terms []*LiveTerminal) {
+	for _, lt := range terms {
+		if lt.Session != nil {
+			_ = lt.Session.Close()
+		}
+		if lt.Conn != nil {
+			_ = lt.Conn.Close()
+		}
+	}
+}
+
 func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	s.mu.Lock()
 	if s.closed {
@@ -861,9 +899,26 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	seq := s.reconnectSeq
 	old := s.client
 	s.client = nil
+	sameHost := s.clientHostID == host.ID || s.pendingReattachHost == host.ID
+	staleTerms := s.resetLiveTerminalsLocked(host.ID, sameHost)
 	s.mu.Unlock()
+	closeLiveTerminals(staleTerms)
 	if old != nil {
 		_ = old.Close()
+	}
+
+	// Pick up a changed local listen address after an out-of-band CLI swap/restart.
+	if host.IsLocal && s.opts.DaemonURL == "" && attempt > 0 {
+		if fresh := localdaemon.Running(s.opts.LocalHomeDir); fresh != "" && fresh != host.URL {
+			host.URL = fresh
+			s.Scope.Post(func() {
+				hosts := append([]HostEntry(nil), s.Hosts.GetUntracked()...)
+				if len(hosts) > 0 && hosts[0].ID == "local" {
+					hosts[0].URL = fresh
+					s.Hosts.Set(hosts)
+				}
+			})
+		}
 	}
 
 	s.Scope.Post(func() {
@@ -1086,8 +1141,21 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	s.Scope.Post(func() {
 		s.ConnStatus.Set("connected")
 		s.ConnError.Set("")
+		s.ConnGen.Set(s.ConnGen.GetUntracked() + 1)
 		s.resubscribeOpenFiles()
 	})
+	if host.IsLocal {
+		if ld := s.localHandle(); ld != nil {
+			if ld.Refresh() == nil {
+				mode, pid := string(ld.Mode()), ld.PID()
+				s.Scope.Post(func() {
+					s.Lifecycle.Mode.Set(mode)
+					s.Lifecycle.PID.Set(pid)
+				})
+			}
+		}
+		s.RefreshDaemonStatus()
+	}
 	go s.restoreTimelineSync(cl)
 	s.sendHeartbeat()
 	s.RefreshAll()
@@ -1095,12 +1163,14 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 }
 
 func (s *AppState) scheduleReconnect(host HostEntry, seq uint64, attempt int) {
-	if attempt > 6 {
-		return
+	maxBackoff := 15 * time.Second
+	if host.IsLocal || host.ID == "local" {
+		maxBackoff = 5 * time.Second
 	}
-	base := time.Duration(1<<min(attempt-1, 4)) * time.Second
-	if base > 30*time.Second {
-		base = 30 * time.Second
+	shift := min(max(attempt-1, 0), 4)
+	base := time.Duration(1<<shift) * time.Second
+	if base > maxBackoff {
+		base = maxBackoff
 	}
 	// Equal jitter in [base/2, base] matching Paseo's reconnect backoff.
 	delay := base/2 + time.Duration(rand.Int64N(int64(base/2)+1))
@@ -1220,6 +1290,16 @@ func (s *AppState) refreshAll() {
 			// Messages written while the host was away go out now that the agents and workspaces their files upload into are known.
 			if agErr == nil && wsErr == nil {
 				s.Outbox.Flush()
+			}
+			// Rehydrate files, git status, diff, scripts, and terminals for the selected workspace after reconnect.
+			if wsErr == nil {
+				if wsID := s.SelectedWorkspaceID.GetUntracked(); wsID != "" {
+					if ws := s.workspaceByID(wsID); ws != nil {
+						s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+					}
+				} else if s.hasPendingReattachTerms() {
+					s.reattachHostTerminals(cl)
+				}
 			}
 			if len(s.UsageSnapshots.GetUntracked()) == 0 {
 				s.RefreshUsage(false)
@@ -2504,10 +2584,18 @@ func (s *AppState) AttachTerminal(info protocol.TerminalInfo) {
 }
 
 func (s *AppState) attachTerminal(cl *client.Client, info protocol.TerminalInfo, split *terminalSplit) {
+	s.attachTerminalWithMode(cl, info, split, false)
+}
+
+func (s *AppState) reattachTerminal(cl *client.Client, info protocol.TerminalInfo) {
+	s.attachTerminalWithMode(cl, info, nil, true)
+}
+
+func (s *AppState) attachTerminalWithMode(cl *client.Client, info protocol.TerminalInfo, split *terminalSplit, reattach bool) {
 	s.mu.Lock()
 	if _, exists := s.liveTerms[info.ID]; exists {
 		s.mu.Unlock()
-		s.postTerminalResult(cl, info, split, nil)
+		s.postTerminalResultWithMode(cl, info, split, nil, reattach)
 		return
 	}
 	if s.attachingTerms[info.ID] {
@@ -2530,7 +2618,7 @@ func (s *AppState) attachTerminal(cl *client.Client, info protocol.TerminalInfo,
 		defer cancel()
 		tc, err := cl.OpenTerminalConn(ctx, info.ID)
 		if err != nil {
-			s.postTerminalResult(cl, info, split, err)
+			s.postTerminalResultWithMode(cl, info, split, err, reattach)
 			return
 		}
 		lt := &LiveTerminal{Info: info, Conn: tc}
@@ -2541,7 +2629,7 @@ func (s *AppState) attachTerminal(cl *client.Client, info protocol.TerminalInfo,
 		})
 		if err != nil {
 			_ = tc.Close()
-			s.postTerminalResult(cl, info, split, err)
+			s.postTerminalResultWithMode(cl, info, split, err, reattach)
 			return
 		}
 		s.mu.Lock()
@@ -2557,11 +2645,15 @@ func (s *AppState) attachTerminal(cl *client.Client, info protocol.TerminalInfo,
 		lt.Session = sess
 		s.liveTerms[info.ID] = lt
 		s.mu.Unlock()
-		s.postTerminalResult(cl, info, split, nil)
+		s.postTerminalResultWithMode(cl, info, split, nil, reattach)
 	}()
 }
 
 func (s *AppState) postTerminalResult(cl *client.Client, info protocol.TerminalInfo, split *terminalSplit, err error) {
+	s.postTerminalResultWithMode(cl, info, split, err, false)
+}
+
+func (s *AppState) postTerminalResultWithMode(cl *client.Client, info protocol.TerminalInfo, split *terminalSplit, err error, reattach bool) {
 	s.Scope.Post(func() {
 		if s.Client() != cl {
 			s.finishSplit(split)
@@ -2570,6 +2662,13 @@ func (s *AppState) postTerminalResult(cl *client.Client, info protocol.TerminalI
 		if err != nil {
 			if s.finishSplit(split) || split == nil {
 				s.NotifyError(err.Error())
+			}
+			return
+		}
+		if reattach {
+			s.upsertTerminal(info)
+			if s.ActiveTerminalID.GetUntracked() == "" && (info.WorkspaceID == "" || info.WorkspaceID == s.SelectedWorkspaceID.GetUntracked()) {
+				s.ActiveTerminalID.Set(info.ID)
 			}
 			return
 		}

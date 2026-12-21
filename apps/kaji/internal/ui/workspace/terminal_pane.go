@@ -1,6 +1,8 @@
 package workspace
 
 import (
+	"fmt"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/terminal"
 	"github.com/nsgo-dev/nsgo/core"
@@ -47,6 +49,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, do
 
 	// Automatically attach an existing terminal or launch a fresh shell when entering a workspace's Terminal pane.
 	cx.Effect(func() {
+		_ = app.ConnGen.Get()
 		ws := app.SelectedWorkspace()
 		allTerms := app.Terminals.Get()
 		activeID := app.ActiveTerminalID.Get()
@@ -261,20 +264,35 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, do
 					core.View{
 						Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 						Children: []core.Node{
-							core.Each(func() []protocol.TerminalInfo {
+							core.Each(func() []struct {
+								info protocol.TerminalInfo
+								gen  uint64
+							} {
+								gen := app.ConnGen.Get()
 								tid := app.ActiveTerminalID.Get()
 								if tid == "" || app.LiveTerminal(tid) == nil {
 									return nil
 								}
 								for _, t := range app.Terminals.Get() {
 									if t.ID == tid {
-										return []protocol.TerminalInfo{t}
+										return []struct {
+											info protocol.TerminalInfo
+											gen  uint64
+										}{{info: t, gen: gen}}
 									}
 								}
 								return nil
-							}, func(t protocol.TerminalInfo) string { return t.ID },
-								func(cx *core.Scope, item func() protocol.TerminalInfo, _ func() int) core.Node {
-									tid := item().ID
+							}, func(item struct {
+								info protocol.TerminalInfo
+								gen  uint64
+							}) string {
+								return fmt.Sprintf("%s:%d", item.info.ID, item.gen)
+							},
+								func(cx *core.Scope, item func() struct {
+									info protocol.TerminalInfo
+									gen  uint64
+								}, _ func() int) core.Node {
+									tid := item().info.ID
 									lt := app.LiveTerminal(tid)
 									if lt == nil || lt.Session == nil {
 										return nil
@@ -339,20 +357,35 @@ func terminalPane(cx *core.Scope, app *state.AppState, isCompact func() bool, do
 									return core.Style{BorderColors: core.EdgeColors{Left: colors.Line()}}
 								},
 								Children: []core.Node{
-									core.Each(func() []protocol.TerminalInfo {
+									core.Each(func() []struct {
+										info protocol.TerminalInfo
+										gen  uint64
+									} {
+										gen := app.ConnGen.Get()
 										sid := app.SplitTerminalID.Get()
 										if sid == "" || app.LiveTerminal(sid) == nil {
 											return nil
 										}
 										for _, t := range app.Terminals.Get() {
 											if t.ID == sid {
-												return []protocol.TerminalInfo{t}
+												return []struct {
+													info protocol.TerminalInfo
+													gen  uint64
+												}{{info: t, gen: gen}}
 											}
 										}
 										return nil
-									}, func(t protocol.TerminalInfo) string { return t.ID },
-										func(cx *core.Scope, item func() protocol.TerminalInfo, _ func() int) core.Node {
-											sid := item().ID
+									}, func(item struct {
+										info protocol.TerminalInfo
+										gen  uint64
+									}) string {
+										return fmt.Sprintf("%s:%d", item.info.ID, item.gen)
+									},
+										func(cx *core.Scope, item func() struct {
+											info protocol.TerminalInfo
+											gen  uint64
+										}, _ func() int) core.Node {
+											sid := item().info.ID
 											lt := app.LiveTerminal(sid)
 											if lt == nil || lt.Session == nil {
 												return nil

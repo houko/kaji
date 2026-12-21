@@ -71,8 +71,6 @@ type Options struct {
 	RemoteDesktopBackend remotedesktop.Backend
 	// OnLifecycle receives restart/shutdown requests after the daemon has closed itself; nil means restart RPCs are refused and shutdown only closes the daemon.
 	OnLifecycle func(LifecycleIntent)
-	// Embedded marks a daemon hosted inside another process (the desktop app) rather than its own `kaji daemon run` process.
-	Embedded bool
 	// WorkerBinary is the kaji CLI executable used for detached PTY workers; empty falls back to the current executable when it is the kaji CLI.
 	WorkerBinary string
 	// Providers are registered beside the configured providers and kept across provider reloads (tests and embedders that bring their own agent).
@@ -491,8 +489,7 @@ func Start(opts Options) (*Daemon, error) {
 		DesktopManaged: opts.DesktopManaged,
 		ServiceManaged: opts.ServiceManaged,
 		StartedAt:      d.startedAt,
-		Embedded:       opts.Embedded,
-		Executable:     daemonExecutable(opts.Embedded),
+		Executable:     daemonExecutable(),
 	})
 
 	go func() {

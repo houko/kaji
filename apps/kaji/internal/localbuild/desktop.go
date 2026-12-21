@@ -19,8 +19,12 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 )
 
-type Manager struct{ devrelease.Store }
-type Target struct{ ID, Revision, Repo string }
+type Manager struct {
+	devrelease.Store
+	home   string
+	daemon devrelease.Store
+}
+type Target struct{ ID, Revision, Repo, Component string }
 type Selection struct {
 	Current, Previous Target
 	Base, BaseHash    string
@@ -31,7 +35,11 @@ func Open(home string) (Manager, error) {
 	if err != nil {
 		return Manager{}, err
 	}
-	return Manager{devrelease.Store{Desktop: true, Root: filepath.Join(dir, "desktop-builds")}}, nil
+	return Manager{
+		Store:  devrelease.Store{Desktop: true, Root: filepath.Join(dir, "desktop-builds")},
+		home:   dir,
+		daemon: devrelease.Store{Root: filepath.Join(dir, "daemon-builds")},
+	}, nil
 }
 
 func (m Manager) path() string { return filepath.Join(m.Root, "selected.json") }
@@ -72,7 +80,60 @@ func (m Manager) Build(ctx context.Context, t Target) (Target, error) {
 		return Target{}, err
 	}
 	t.ID = id
+	t.Component = devrelease.ComponentFull
 	return t, nil
+}
+
+// BuildDaemon builds and probes only kaji-cli into <home>/daemon-builds without rebuilding the desktop UI.
+func (m Manager) BuildDaemon(ctx context.Context, t Target) (Target, error) {
+	if err := os.MkdirAll(m.daemon.Root, 0700); err != nil {
+		return Target{}, err
+	}
+	id, err := m.daemon.PackDaemon(ctx, t.Repo, t.Revision)
+	if err != nil {
+		return Target{}, err
+	}
+	if err = m.daemon.ProbeDaemon(ctx, id); err != nil {
+		return Target{}, err
+	}
+	t.ID = id
+	t.Component = devrelease.ComponentServer
+	return t, nil
+}
+
+// DaemonTarget verifies a built backend target and returns its DaemonTarget metadata for selection and hot-swap.
+func (m Manager) DaemonTarget(t Target) (devrelease.DaemonTarget, error) {
+	if t.ID == "" {
+		return devrelease.DaemonTarget{}, errors.New("missing backend build id")
+	}
+	manifest, err := m.daemon.VerifyDaemon(t.ID)
+	if err != nil {
+		return devrelease.DaemonTarget{}, err
+	}
+	if t.Revision != "" && manifest.Revision != t.Revision {
+		return devrelease.DaemonTarget{}, errors.New("unexpected backend revision")
+	}
+	return devrelease.DaemonTarget{
+		ID:       t.ID,
+		Binary:   devrelease.Binary(m.daemon.Release(t.ID), "kaji-cli"),
+		SHA256:   manifest.Server,
+		Revision: manifest.Revision,
+		Version:  devrelease.Version(manifest),
+		Repo:     t.Repo,
+		Protocol: manifest.Protocol,
+	}, nil
+}
+
+func (m Manager) LoadDaemonSelection() (devrelease.DaemonSelection, error) {
+	return devrelease.LoadDaemonSelection(m.home)
+}
+
+func (m Manager) SaveDaemonSelection(sel devrelease.DaemonSelection) error {
+	return devrelease.SaveDaemonSelection(m.home, sel)
+}
+
+func (m Manager) SelectDaemon(dt devrelease.DaemonTarget) (devrelease.DaemonSelection, error) {
+	return devrelease.SelectDaemon(m.home, dt)
 }
 
 func (m Manager) check(sel Selection, t Target) (string, error) {

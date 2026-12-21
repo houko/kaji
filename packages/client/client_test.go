@@ -163,3 +163,71 @@ func TestClientRelayE2EEAndBinaryFileTransfer(t *testing.T) {
 		t.Fatalf("downloaded bytes mismatch: got %d want %d", len(got), len(payload))
 	}
 }
+
+func TestDisconnectClosesTerminalConns(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	d, err := server.Start(server.Options{
+		HomeDir:    t.TempDir(),
+		ListenAddr: "127.0.0.1:0",
+	})
+	if err != nil {
+		t.Fatalf("start daemon: %v", err)
+	}
+
+	disconnected := make(chan struct{}, 1)
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{
+		OnDisconnect: func(error) {
+			select {
+			case disconnected <- struct{}{}:
+			default:
+			}
+		},
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := cl.Connect(ctx); err != nil {
+		d.Close()
+		t.Fatalf("connect: %v", err)
+	}
+	defer cl.Close()
+
+	info, err := cl.CreateTerminal(ctx, protocol.CreateTerminalRequest{Cwd: t.TempDir(), Rows: 24, Cols: 80})
+	if err != nil {
+		d.Close()
+		t.Fatalf("create terminal: %v", err)
+	}
+	tc, err := cl.OpenTerminalConn(ctx, info.ID)
+	if err != nil {
+		d.Close()
+		t.Fatalf("open terminal conn: %v", err)
+	}
+
+	readDone := make(chan error, 1)
+	go func() {
+		buf := make([]byte, 256)
+		for {
+			_, rerr := tc.Read(buf)
+			if rerr != nil {
+				readDone <- rerr
+				return
+			}
+		}
+	}()
+
+	// Stop the daemon without closing cl first; readLoop must close all termSlots.
+	d.Close()
+
+	select {
+	case <-disconnected:
+	case <-time.After(5 * time.Second):
+		t.Fatal("OnDisconnect did not fire after daemon closed")
+	}
+	select {
+	case rerr := <-readDone:
+		if rerr == nil {
+			t.Fatal("expected non-nil error from TerminalConn.Read after disconnect")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("TerminalConn.Read hung after daemon disconnect")
+	}
+}
