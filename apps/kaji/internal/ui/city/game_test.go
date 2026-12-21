@@ -2,52 +2,6 @@ package city
 
 import "testing"
 
-func TestDoorRoutes(t *testing.T) {
-	for _, size := range []point{{1440, 960}, {390, 844}, {844, 390}} {
-		for from := range count {
-			for to := range count {
-				w := walk{point: from.door(), enter: street}
-				cam := follow(size.x, size.y, w.point)
-				door := to.door()
-				cam.tap(&w, door.x*cam.scale+cam.x, (door.y-64)*cam.scale+cam.y)
-				for i := 0; i < 150; i++ {
-					opened := w.step(13, 0, false)
-					if w.y != north && w.y != south && int(w.x+480)%pitch != 0 {
-						t.Fatalf("crossing outside intersection: %v", w.point)
-					}
-					if opened != street {
-						if opened != to || w.point != door || w.step(1, 0, false) != street {
-							t.Fatalf("from %v to %v opened %v at %v", from, to, opened, w.point)
-						}
-						break
-					}
-					if i == 149 {
-						t.Fatalf("never reached %v from %v", to, from)
-					}
-				}
-			}
-		}
-	}
-}
-
-func TestRedirect(t *testing.T) {
-	w := walk{point: cafe.door(), enter: street}
-	w.goTo(music.door(), music)
-	w.step(220, 0, false)
-	if w.y == north {
-		t.Fatal("never stepped onto crossing")
-	}
-	w.goTo(arcade.door(), arcade)
-	if v := w.step(1, 0, true); v != arcade || w.point != arcade.door() {
-		t.Fatalf("redirect arrived at %v, %v", v, w)
-	}
-	w.goTo(garden.door(), garden)
-	w.step(10, -1, false)
-	if len(w.route) != 0 || w.enter != street {
-		t.Fatal("manual walk did not cancel automatic route")
-	}
-}
-
 func TestEveryChallengeIsPlayable(t *testing.T) {
 	for v := range count {
 		for run := 0; run < 40; run++ {
@@ -134,17 +88,75 @@ func TestPassport(t *testing.T) {
 		t.Fatal("repeat plays count as new stops")
 	}
 }
-
-func TestOuterCrossings(t *testing.T) {
-	for _, v := range []venue{garden, arcade, market, sky} {
-		w := walk{point: v.door(), enter: street}
-		to := (v + 3) % count
-		w.goTo(to.door(), to)
-		for len(w.route) > 0 {
-			w.step(10, 0, false)
-			if near := w.closest(); near != v && near != to {
-				t.Fatalf("invalid nearby door %d at %v", near, w.point)
+func TestAllEntrances(t *testing.T) {
+	for from := range count {
+		for to := range count {
+			w := arrival(from)
+			w.visit(to, true)
+			for i := 0; i < 250 && len(w.route) > 0; i++ {
+				w.step(1.0/30, 0, 0, false)
+				if !accessible(w.pos) {
+					t.Fatalf("crossed wall at %v", w.pos)
+				}
 			}
+			if inside(w.pos) != to || w.pos.Sub(to.local(0, 0, -1.65)).Len() > .01 {
+				t.Fatalf("route %v to %v failed at %v", from, to, w.pos)
+			}
+			for _, size := range [][2]float32{{1440, 960}, {390, 844}, {320, 740}} {
+				cam := cameraView{w.pos, w.yaw, w.tilt, size[0], size[1]}
+				for i := 0; i < keyCount(to); i++ {
+					p := keyPoint(to, i)
+					x, y, ok := cam.project(to.local(p.X, p.Y, p.Z))
+					if !ok || x < 22 || x > size[0]-22 || y < 76 || y > size[1]-60 {
+						t.Fatalf("clipped %d key %d at %f %f in %v", to, i, x, y, size)
+					}
+				}
+			}
+			w.step(2, 0, 1, false)
+			if !accessible(w.pos) || inside(w.pos) != to {
+				t.Fatal("passed through counter")
+			}
+			w.step(1.5, 0, -1, false)
+			if inside(w.pos) != street {
+				t.Fatal("blocked exit")
+			}
+		}
+	}
+}
+func TestCollisionAndFreeLook(t *testing.T) {
+	w := arrival(cafe)
+	w.step(.7, 1, 0, false)
+	w.step(3, 0, 1, false)
+	if inside(w.pos) != street || w.pos.Z < -facade {
+		t.Fatal("passed through glass")
+	}
+	w = arrival(cafe)
+	w.yaw = 1.57
+	w.step(1, 0, 1, false)
+	if w.pos.X < 4.95 {
+		t.Fatal("movement ignored camera")
+	}
+	w = arrival(arcade)
+	w.visit(garden, true)
+	w.step(.02, 0, 1, false)
+	if len(w.route) > 0 {
+		t.Fatal("manual movement did not cancel travel")
+	}
+	w.visit(market, true)
+	w.step(.02, 0, 0, true)
+	if inside(w.pos) != market {
+		t.Fatal("reduced motion route")
+	}
+}
+func TestBuildCity(t *testing.T) {
+	for _, night := range []bool{false, true} {
+		scene, err := build(night)
+		if err != nil {
+			t.Fatal(err)
+		}
+		animate(scene, 1, vec{})
+		if len(scene.Drawables) < 100 || len(scene.Lights) != 7 {
+			t.Fatal("missing district geometry or light")
 		}
 	}
 }

@@ -17,6 +17,7 @@ import (
 type icon = func() *core.SVG
 
 var symbols = [count]icon{lucide.Flower2, lucide.Coffee, lucide.Gamepad2, lucide.Store, lucide.Headphones, lucide.Telescope}
+var rgb = core.RGB
 var dark = rgb(0x192843)
 var paper = rgb(0xfff6e2)
 var gold = rgb(0xffcf63)
@@ -61,8 +62,24 @@ func View(cx *core.Scope, host string, back func(*core.Scope) string, leave func
 	panel := core.NewSignal(cx, street)
 	night := core.NewSignal(cx, false)
 	near := core.NewSignal(cx, cafe)
-	w := walk{point: cafe.door(), enter: street}
-	closePanel := func() { panel.Set(street) }
+	w := walker{pos: vec{X: -5.4, Z: 5.45}, yaw: .39, tilt: .13, goal: street}
+	view := core.NewSignal(cx, cameraView{})
+	refresh := func() {
+		c := view.GetUntracked()
+		c.pos, c.yaw, c.tilt = w.pos, w.yaw, w.tilt
+		view.Set(c)
+		near.Set(w.facing())
+		if panel.GetUntracked() != transit {
+			panel.Set(inside(w.pos))
+		}
+	}
+	closePanel := func() {
+		if v := inside(w.pos); v != street {
+			w = arrival(v)
+		}
+		panel.Set(street)
+		refresh()
+	}
 	exit := func() {
 		if panel.GetUntracked() != street {
 			closePanel()
@@ -72,73 +89,96 @@ func View(cx *core.Scope, host string, back func(*core.Scope) string, leave func
 	}
 	cx.OnBackPress(func() bool { exit(); return true })
 	keys := input.NewActions()
-	for _, k := range []string{"a", "d", "w", "s", "e", "m"} {
+	for _, k := range []string{"a", "d", "w", "s", "q", "e", "m", "f"} {
 		keys.Bind(k, input.Key(k))
 	}
 	keys.BindAxis("x", "a", "d")
+	keys.BindAxis("z", "s", "w")
+	keys.BindAxis("turn", "q", "e")
 	keys.WatchKeys(cx)
-	frame := core.NewSignal(cx, 0)
-	refresh := func() { frame.Set(frame.GetUntracked() + 1) }
-	var cam camera
 	var clock float32
-	enter := func() {
-		v := w.closest()
-		if w.point == v.door() {
-			w = walk{point: v.door(), enter: street}
-			panel.Set(v)
-			return
-		}
-		w.goTo(v.door(), v)
-	}
-	moving := false
-	loop := gameloop.Loop{Rate: 24, OnDemand: true, MatchDisplayToRate: true, Update: func(dt time.Duration) {
+	enter := func() { w.visit(w.facing(), true) }
+	loop := gameloop.Loop{Rate: 30, OnDemand: true, MatchDisplayToRate: true, Update: func(dt time.Duration) {
 		keys.Step()
 		if keys.JustPressed("m") {
 			exit()
 			return
 		}
-		if panel.GetUntracked() != street {
+		if panel.GetUntracked() == transit {
 			return
 		}
-		if keys.JustPressed("w") {
-			w.goTo(point{max(-448, min(w.x, 448)), north}, street)
-		}
-		if keys.JustPressed("s") {
-			w.goTo(point{max(-448, min(w.x, 448)), south}, street)
-		}
-		if keys.JustPressed("e") {
+		if keys.JustPressed("f") {
 			enter()
 		}
-		reduced := cx.Env().ReduceMotion()
-		old := w.point
 		seconds := float32(dt.Seconds())
-		if dest := w.step(seconds*340, float32(keys.Axis("x")), reduced); dest != street {
-			panel.Set(dest)
-		}
-		moving = old != w.point
-		near.Set(w.closest())
+		reduced := cx.Env().ReduceMotion()
 		if !reduced {
 			clock += seconds
 		}
-		if moving || !reduced {
-			refresh()
+		turn := float32(keys.Axis("turn"))
+		if turn != 0 {
+			w.cancel()
+			w.yaw += turn * seconds * 1.9
 		}
+		w.step(seconds, float32(keys.Axis("x")), float32(keys.Axis("z")), reduced)
+		refresh()
 	}}
 	loop.Run(cx)
+	var startYaw, startTilt float32
+	pan := func(e core.PanEvent) {
+		if panel.GetUntracked() == transit {
+			return
+		}
+		if e.Phase == core.GestureBegan {
+			startYaw, startTilt = w.yaw, w.tilt
+			w.cancel()
+		}
+		factor := 2.6 / max(1, view.GetUntracked().height)
+		w.yaw = startYaw - float32(e.Translation.X)*factor
+		w.tilt = max(-1.2, min(1.2, startTilt+float32(e.Translation.Y)*factor))
+		refresh()
+	}
 	canvas := core.Canvas{TestID: "city-street", Label: locales.CityTitle(cx), Style: cover,
 		OnPress: func(e core.PressEvent) {
-			if panel.GetUntracked() == street {
-				cam.tap(&w, float32(e.Position.X), float32(e.Position.Y))
-			}
-		}, Draw: func(d *core.Drawing, size core.Size) {
-			frame.Get()
-			if size.Width <= 0 || size.Height <= 0 {
+			if panel.GetUntracked() == transit {
 				return
 			}
-			width := float32(size.Width)
-			cam = follow(width, float32(size.Height), w.point)
-			art{d, night.Get()}.draw(cx, cam, width, clock, w.point, moving, book.Get())
-		}}
+			v := view.GetUntracked()
+			if v.height <= 0 || v.width <= 0 {
+				return
+			}
+			ray := w.camera(v.width/v.height).ScreenRay(float32(e.Position.X), float32(e.Position.Y), v.width, v.height)
+			if inside(w.pos) == street && abs(ray.Dir.Z) > .001 {
+				for i := range count {
+					door := i.local(0, 0, 0)
+					t := (door.Z - ray.Origin.Z) / ray.Dir.Z
+					hit := ray.At(t)
+					if t > 0 && abs(hit.X-door.X) < 5.5 && hit.Y > 0 && hit.Y < 9 {
+						w.visit(i, true)
+						return
+					}
+				}
+			}
+			w.ground(ray)
+		},
+		Draw: func(d *core.Drawing, size core.Size) {
+			v := view.Get()
+			if inside(v.pos) != street {
+				return
+			}
+			for i := range count {
+				x, y, ok := v.project(i.local(0, 4.65, .6))
+				if !ok || y < 80 || y > v.height-75 {
+					continue
+				}
+				title := names[i](cx)
+				if book.Get().Wins[i] > 0 {
+					title = "✓ " + title
+				}
+				plaque(d, title, x, y)
+			}
+		},
+	}
 	controls := func(cx *core.Scope) core.Node {
 		top := row
 		top.Position = core.Absolute
@@ -156,19 +196,25 @@ func View(cx *core.Scope, host string, back func(*core.Scope) string, leave func
 		return core.View{Style: core.Style{FlexGrow: 1, PointerEvents: core.PointerEventsBoxNone}, Children: []core.Node{
 			core.View{Style: top, Children: []core.Node{
 				button("back", lucide.ArrowLeft, back(cx), false, dark, leave),
-				ui.Textf(func() string { return locales.CityTitle(cx) }, 19, ui.Semibold, fixed((art{night: night.Get()}).color(0x192843, 0xfff6e2))),
+
 				core.View{Style: core.Style{FlexGrow: 1, PointerEvents: core.PointerEventsNone}},
 				button("tram", lucide.TramFront, fmt.Sprintf("%s  %d / %d", locales.CityTram(cx), book.Get().stamps(), count), true, dark, func() { panel.Set(transit) }),
 				button("time", sun, label, false, paper, func() { night.Set(!night.GetUntracked()) }),
 			}},
 			core.View{Style: bottom, Children: []core.Node{
-				button("prev", lucide.ChevronLeft, names[(v+count-1)%count](cx), false, dark, func() { w.goTo(((v + count - 1) % count).door(), street) }),
+				button("prev", lucide.ChevronLeft, names[(v+count-1)%count](cx), false, dark, func() { w.visit((v+count-1)%count, false) }),
 				button("enter", symbols[v], names[v](cx)+" · "+locales.CityEnter(cx), true, gold, enter),
-				button("next", lucide.ChevronRight, names[(v+1)%count](cx), false, dark, func() { w.goTo(((v + 1) % count).door(), street) }),
+				button("next", lucide.ChevronRight, names[(v+1)%count](cx), false, dark, func() { w.visit((v+1)%count, false) }),
 			}},
 		}}
 	}
-	return core.View{TestID: "city-scene", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Overflow: core.Hidden}, Children: []core.Node{
+	return core.View{TestID: "city-scene", OnPan: pan, OnLayout: func(b core.Bounds) {
+		c := view.GetUntracked()
+		c.width, c.height = float32(b.Size.Width), float32(b.Size.Height)
+		view.Set(c)
+		refresh()
+	}, Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Overflow: core.Hidden}, Children: []core.Node{
+		core.Dynamic(func(cx *core.Scope) core.Node { return render(cx, view, &clock, night.Get()) }),
 		canvas, core.Dynamic(func(cx *core.Scope) core.Node {
 			switch v := panel.Get(); v {
 			case street:
@@ -182,17 +228,22 @@ func View(cx *core.Scope, host string, back func(*core.Scope) string, leave func
 						title += "  ✓ " + strconv.Itoa(scores.Wins[i])
 					}
 					items = append(items, button("stop-"+strconv.Itoa(int(i)), symbols[i], title, true, paper, func() {
-						w = walk{point: i.door(), enter: street}
-						near.Set(i)
-						refresh()
+						w = arrival(i)
 						closePanel()
 					}))
 				}
 				items = append(items, button("close", lucide.X, locales.CityStreet(cx), true, gold, closePanel))
 				return modal("stops", items)
 			default:
-				return activity(cx, v, book, closePanel)
+				return activity(cx, v, book, view, closePanel, enter)
 			}
 		}),
 	}}
+}
+
+func plaque(d *core.Drawing, title string, x, y float32) {
+	f := core.Font{Size: 15, Weight: core.FontWeightSemibold}
+	width := d.TextMetrics(title, f).Width
+	d.SetFillColor(core.RGBA(0x12223c, .9)).BeginPath().RoundRect(x-width/2-14, y-16, width+28, 32, 16).Fill()
+	d.SetFillColor(paper).FillText(title, x-width/2, y+5, f)
 }

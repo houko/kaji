@@ -2,221 +2,246 @@ package city
 
 import (
 	"math"
+	"slices"
+	"strconv"
 
+	"github.com/nsgo-dev/game/pkg/math3d"
+	"github.com/nsgo-dev/game/pkg/scene3d"
+	"github.com/nsgo-dev/game/pkg/sceneformat"
+	"github.com/nsgo-dev/game/pkg/scenemodel"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-var rgb = core.RGB
 var names = [count]func(*core.Scope) string{locales.CityGarden, locales.CityCafe, locales.CityArcade, locales.CityMarket, locales.CityMusic, locales.CitySky}
 
-type camera struct{ scale, x, y float32 }
+const (
+	cream    = 0xffe5b7
+	ink      = 0x243654
+	brass    = 0xe8ac54
+	coral    = 0xec604a
+	jade     = 0x228477
+	glass    = 0x498eb0
+	luminous = 1 << 24
+	light    = luminous | 0xffd797
+	mint     = luminous | 0x65ffdc
+	pink     = luminous | 0xff68a2
+)
 
-func follow(w, h float32, p point) camera {
-	scale := min(h/805, max(w/1080, h/890))
-	// Keep the whole district in view on desktop. On a phone, follow the walker.
-	limit := max(0, 520-w/scale/2)
-	shift := max(-limit, min(p.x, limit))
-	return camera{scale, w*.5 - shift*scale, h*.5 - 403*scale}
-}
+var paint = [count]uint32{0x549d77, 0xce513a, 0x6550a3, 0xad3940, 0x128287, 0x345490}
 
-func (c camera) tap(w *walk, x, y float32) {
-	if c.scale <= 0 {
-		return
-	}
-	p := point{max(-448, min((x-c.x)/c.scale, 448)), (y - c.y) / c.scale}
-	v := p.closest()
-	door := v.door()
-	if p.x >= door.x-122 && p.x <= door.x+136 && p.y >= door.y-211 && p.y <= door.y-15 {
-		w.goTo(door, v)
-		return
-	}
-	p.y = door.y
-	w.goTo(p, street)
+type model struct {
+	parts  []sceneformat.ObjectDoc
+	colors map[string]uint32
+	night  bool
 }
 
-type art struct {
-	*core.Drawing
-	night bool
+func (m *model) shape(kind string, c uint32, x, y, z, width, height, depth float32) *sceneformat.ObjectDoc {
+	id := "part" + strconv.Itoa(len(m.colors))
+	m.colors[id] = c
+	m.parts = append(m.parts, sceneformat.ObjectDoc{ID: id, Mesh: kind, X: x, Y: y, PosZ: z, ScaleX: &width, ScaleY: &height, ScaleZ: &depth})
+	return &m.parts[len(m.parts)-1]
+}
+func (m *model) box(c uint32, x, y, z, width, height, depth float32) *sceneformat.ObjectDoc {
+	return m.shape("box", c, x, y, z, width, height, depth)
+}
+func (m *model) cylinder(c uint32, x, y, z, r, h float32) *sceneformat.ObjectDoc {
+	return m.shape("cylinder", c, x, y, z, 2*r, h, 2*r)
+}
+func (m *model) ball(c uint32, x, y, z, r float32) {
+	m.shape("sphere", c, x, y, z, 2*r, 2*r, 2*r)
+}
+func (m *model) group(id string, pos vec, angle float32, draw func(*model)) {
+	child := &model{colors: m.colors, night: m.night}
+	draw(child)
+	m.parts = append(m.parts, sceneformat.ObjectDoc{ID: id, X: pos.X, Y: pos.Y, PosZ: pos.Z, RotY: angle, Children: child.parts})
 }
 
-func (a art) color(day, night uint32) core.Color {
-	if a.night {
-		return rgb(night)
+func build(night bool) (*scenemodel.Built, error) {
+	m := &model{night: night, colors: map[string]uint32{}}
+	ambient, sun := float32(.85), float32(2.35)
+	sky, horizon, fill := "#2893eb", "#ffecc2", "#f1f4ff"
+	if night {
+		ambient, sun = .32, .5
+		sky, horizon, fill = "#090e38", "#755699", "#b4bdff"
 	}
-	return rgb(day)
-}
-func (a art) rect(c core.Color, x, y, w, h, r float32) {
-	a.SetFillColor(c).BeginPath().RoundRect(x, y, w, h, r).Fill()
-}
-func (a art) oval(c core.Color, x, y, w, h float32) {
-	a.SetFillColor(c).BeginPath().Ellipse(x, y, w, h).Fill()
-}
-func (a art) path(c core.Color, p ...float32) {
-	a.SetFillColor(c).BeginPath().MoveTo(p[0], p[1])
-	for i := 2; i < len(p); i += 2 {
-		a.LineTo(p[i], p[i+1])
+	m.parts = append(m.parts, sceneformat.ObjectDoc{ID: "sun", RotX: -.92, RotY: -.64, Light: &sceneformat.LightDoc{Kind: "directional", Color: "#fff0d5", Intensity: &sun, Shadows: true}})
+	m.boulevard()
+	m.harbor()
+	doc := &sceneformat.SceneDoc{Version: sceneformat.CurrentVersion, Environment: &sceneformat.EnvironmentDoc{
+		AmbientColor: fill, AmbientIntensity: &ambient,
+		Sky: &sceneformat.SkyDoc{Kind: "gradient", Zenith: sky, Horizon: horizon, Ground: fill},
+		Fog: &sceneformat.FogDoc{Mode: "linear", Start: 22, End: 88, Color: horizon},
+	}}
+	// Build resolves every object path by scanning its layer. Keep the search bounded without splitting animated subtrees.
+	addLayer := func(parts []sceneformat.ObjectDoc) {
+		name := "block" + strconv.Itoa(len(doc.Layers))
+		doc.Layers = append(doc.Layers, sceneformat.LayerDoc{Name: name, Objects: parts})
 	}
-	a.ClosePath().Fill()
-}
-func (a art) line(c core.Color, w, x, y, x2, y2 float32) {
-	a.SetStrokeColor(c).SetLineWidth(w).BeginPath().MoveTo(x, y).LineTo(x2, y2).Stroke()
-}
-func (a art) text(c core.Color, s string, x, y, size float32) {
-	f := core.Font{Size: core.Points(size), Weight: core.FontWeightBold}
-	a.SetFillColor(c).FillText(s, x-a.TextMetrics(s, f).Width*.5, y, f)
-}
-func (a art) gradient(x, y, w, h float32, c1, c2 core.Color) {
-	a.SetFillGradient(core.CanvasLinear(0, y, 0, y+h, core.GradientStop{Color: c1}, core.GradientStop{Offset: 1, Color: c2})).FillRect(x, y, w, h)
-}
-func sin(t float32) float32           { return float32(math.Sin(float64(t))) }
-func cycle(t, length float32) float32 { return float32(math.Mod(float64(t), float64(length))) }
-
-func (a art) skyline(edge, t float32) {
-	a.gradient(-edge, -110, edge*2, 328, a.color(0x53bce0, 0x141743), a.color(0xffe0a2, 0xb66bb0))
-	{
-		x := float32(110)
-		a.oval(core.RGBA(0xffefb9, .21), x, 95, 55, 55)
-		a.oval(a.color(0xfff4c7, 0xffefd8), x, 95, 35, 35)
-		if a.night {
-			a.oval(rgb(0x343463), x+14, 85, 30, 30)
-		}
+	for batch := range slices.Chunk(m.parts, 32) {
+		addLayer(batch)
 	}
-	for k := 0; k < 65; k++ {
-		x := cycle(float32(k*139)+t*3, 2*edge) - edge
-		y := float32(13 + k*47%111)
-		if a.night {
-			a.oval(core.RGBA(0xfffadd, .72), x, y, 1, 1)
-		} else if k%6 == 0 {
-			for j := 0; j < 3; j++ {
-				a.oval(core.RGBA(0xfff6e6, .52), x+float32(j)*22, y, 28, float32(6+j%2*6))
-			}
-		}
-	}
-	for layer := 0; layer < 2; layer++ {
-		for i := -int(edge/46) - 1; i <= int(edge/46)+1; i++ {
-			x := float32(i*46 + layer*23)
-			y := float32(78 + (i+1800)*(31+layer*8)%77 + layer*36)
-			c := a.color(0x8fb9c3, 0x634c8c)
-			if layer == 1 {
-				c = a.color(0x638ca8, 0x343967)
-			}
-			a.rect(c, x, y, 44, 216-y, 2)
-			a.rect(c, x+9, y-7, 19, 8, 1)
-			a.rect(core.RGBA(0x182e58, .16), x+32, y+1, 12, 216-y, 0)
-			for k := 0; k < 4; k++ {
-				wy := y + 9 + float32(k*12)
-				if wy > 193 {
-					break
-				}
-				light := core.RGBA(0xfff7c9, .34)
-				if a.night && (i+k)%3 == 0 {
-					light = rgb(0xffc78d)
-				}
-				a.rect(light, x+5, wy, 21, 3, 0)
-			}
-		}
-	}
-	for _, x := range []float32{-173, 445} {
-		c := a.color(0xaa5660, 0xf69c96)
-		a.path(c, x-21, 206, x-6, 94, x, 33, x+6, 94, x+21, 206, x, 140)
-		for j := 0; j < 3; j++ {
-			a.rect(rgb(0xffe5ac), x-13, 96+float32(j*25), 26, 5, 1)
-		}
-		a.oval(rgb(0xff715b), x, 33, 3, 3)
-	}
-	a.rect(a.color(0x445777, 0x222549), -edge, 202, 2*edge, 16, 0)
-	a.rect(rgb(0xffbb69), -edge, 204, 2*edge, 3, 0)
-	for k := 0; k < 4; k++ {
-		x := cycle(t*92+edge+80, 2*edge+470) - edge - float32(k)*112
-		a.rect(rgb(0xffda93), x, 174, 110, 27, 6)
-		a.rect(rgb(0xe85d48), x, 193, 110, 6, 1)
-		for i := 0; i < 6; i++ {
-			a.rect(a.color(0x32526a, 0xffb950), x+6+float32(i*17), 178, 14, 11, 2)
-		}
-	}
-}
-
-func (a art) draw(cx *core.Scope, c camera, width, t float32, p point, moving bool, book passport) {
-	a.Save().Translate(c.x, c.y).Scale(c.scale, c.scale)
-	defer a.Restore()
-	edge := width/c.scale/2 + 540
-	a.skyline(edge, t)
-	a.rect(a.color(0x5fae94, 0x225164), -edge, 218, edge*2, 487, 0)
-	for _, y := range []float32{north, south} {
-		a.rect(a.color(0xffe4ba, 0x695880), -edge, y-89, edge*2, 124, 0)
-		a.rect(a.color(0xc79072, 0x343565), -edge, y+35, edge*2, 7, 0)
-		for x := -edge; x < edge; x += 56 {
-			a.line(core.RGBA(0x52385b, .13), 1, x, y+35, x+32, y-20)
-		}
-	}
-	a.rect(a.color(0x596079, 0x282949), -edge, 386, 2*edge, 79, 0)
-	for x := -edge; x < edge; x += 58 {
-		a.rect(rgb(0xffce7e), x, 424, 33, 3, 0)
-	}
-	for x := float32(-480); x <= 480; x += pitch {
-		a.rect(a.color(0xffe4ba, 0x695880), x-38, 465, 76, 86, 0)
-		for j := 0; j < 8; j++ {
-			a.rect(core.RGBA(0xfff6e1, .8), x-30, 390+float32(j)*9, 60, 5, 1)
-		}
-		a.lamp(x-39, 367)
-		a.lamp(x+38, 481)
-	}
-	for j := 0; j < 5; j++ {
-		x := cycle(float32(j)*431+t*111, 2160) - 1080
-		y := float32(411)
-		if j%2 == 0 {
-			x, y = -x, 450
-		}
-		if p.y > 365 && p.y < 483 && x > p.x-55 && x < p.x+55 {
-			continue
-		}
-		a.car(x, y, j%2 == 0)
-	}
-	for k := 0; k < 2; k++ {
-		y := float32(north + k*(south-north))
-		for i := -2; i <= 2; i++ {
-			x := float32(i) * pitch
-			if i >= -1 && i <= 1 {
-				v := venue(k*3 + i + 1)
-				a.Save().Translate(x, y)
-				a.venue(v, t, book.Wins[v] > 0)
-				a.Restore()
-			} else {
-				for j := 0; j < 6; j++ {
-					a.tree(x+float32(j*42)-110, y-38-float32(j%2)*36, 1.4)
-				}
-			}
-			a.tree(x-120, y-12, 1)
-			a.tree(x+117, y-41, .8)
-		}
-		for j := 0; j < 3; j++ {
-			x := cycle(t*24+float32(j*348+113*k), 1110) - 555
-			if j%2 == 0 {
-				x = -x
-			}
-			a.person(x, y+18, 0.74, t, true, false)
-		}
-		if k == 0 && p.y < 482 || k == 1 && p.y >= 482 {
-			a.person(p.x, p.y, 1, t, moving, true)
-		}
-	}
-	a.gradient(-edge, 678, 2*edge, 360, a.color(0x28a8b2, 0x1c5476), a.color(0x7ee5cc, 0x111b46))
-	for j := 0; j < 170; j++ {
-		x := cycle(float32(j*179)+t*8, edge*2) - edge
-		a.rect(core.RGBA(0xffecaa, .34), x, 685+float32(j*61%164), float32(10+j%42), 3, 1)
-	}
-	for x := -edge; x < edge; x += 64 {
-		a.rect(a.color(0x574a60, 0x1a2338), x, 658, 6, 28, 2)
-		a.rect(rgb(0xffd880), x, 657, 6, 5, 2)
-	}
-	a.rect(a.color(0x675369, 0x302943), -edge, 662, edge*2, 4, 0)
-	// Signs stay legible above the rooftops at different window sizes.
 	for v := range count {
-		door := v.door()
-		x, y := door.x, door.y-191
-		a.rect(core.RGBA(0x11213c, .91), x-82, y-16, 164, 32, 16)
-		a.path(rgb(0x17283e), x-6, y+15, x+6, y+15, x, y+21)
-		a.text(rgb(0xfff5d9), names[v](cx), x, y+5, 15)
+		shop := &model{night: night, colors: m.colors}
+		shop.store(v)
+		for parts := range slices.Chunk(shop.parts, 48) {
+			pos := v.local(0, 0, 0)
+			addLayer([]sceneformat.ObjectDoc{{ID: "shop" + strconv.Itoa(len(doc.Layers)), X: pos.X, PosZ: pos.Z, RotY: -arrival(v).yaw, Children: parts}})
+		}
+	}
+	scene, err := scenemodel.Build(doc, scene3d.NewScene().Root(), nil)
+	if err != nil {
+		return nil, err
+	}
+	// Share a single material slot across all instances of the same finish.
+	ids := map[uint32]uint32{}
+	for _, d := range scene.Drawables {
+		c := m.colors[d.Object]
+		if _, ok := ids[c]; !ok {
+			ids[c] = uint32(len(ids))
+		}
+		p := &d.Parts[0]
+		p.MaterialID = ids[c]
+		linear := func(channel uint32) float32 { return float32(math.Pow(float64(channel&255)/255, 2.2)) }
+		p.Material.BaseColor = math3d.Vec4{X: linear(c >> 16), Y: linear(c >> 8), Z: linear(c), W: 1}
+		p.Material.Unlit = c&luminous != 0
+		p.Material.Roughness = .76
+	}
+	return scene, nil
+}
+
+func (m *model) boulevard() {
+	m.box(0x157fa0, 0, -.53, 0, 210, .5, 210)
+	m.box(0xd4ae8a, -8, -.35, 0, 64, .66, 46)
+	m.box(0x505e72, -9, -.028, 0, 65, .06, 6.4)
+	for i := -12; i <= 8; i++ {
+		x := float32(i) * 2.7
+		m.box(cream, x, .007, 0, 1.34, .012, .08)
+		for _, s := range []float32{-1, 1} {
+			m.box(0xad9586, x, .001, s*5.55, .018, .012, 4.55)
+			m.box(cream, x, .003, s*3.25, 2.65, .04, .16)
+		}
+	}
+	for _, x := range []float32{-13, 0, 13} {
+		for i := -4; i <= 4; i++ {
+			m.box(0xfff2d1, x, .02, float32(i)*.69, 2.65, .012, .35)
+		}
+	}
+	for j := -5; j <= 5; j++ {
+		m.box(ink, 23, .53, float32(j)*3.4, .14, 1.16, .14)
+	}
+	m.box(brass, 23, 1.09, 0, .12, .1, 34)
+	// The viaduct spans the far end of the boulevard, above the pedestrian precinct.
+	for j := -3; j <= 3; j++ {
+		m.box(0x657080, -24, 2.7, float32(j*8), 1, 5.6, 1.1)
+	}
+	m.box(ink, -24, 5.55, 0, 3, .55, 95)
+	m.box(brass, -22.48, 5.7, 0, .06, .13, 95)
+	m.group("train", vec{X: -24, Y: 5.88}, 0, func(train *model) {
+		for j := -1; j <= 1; j++ {
+			z := float32(j) * 6.1
+			train.box(coral, 0, 1, z, 2.25, 2, 6)
+			train.box(cream, 0, 1.95, z, 2.3, .22, 6)
+			train.box(ink, 1.13, 1.2, z, .025, 1, 5.9)
+			for w := -2; w <= 2; w++ {
+				train.box(light, 1.15, 1.2, z+float32(w)*1.15, .03, .82, .94)
+			}
+		}
+	})
+	for j := -3; j <= 3; j++ {
+		for _, s := range []float32{-1, 1} {
+			x := float32(j * 9)
+			m.tower(x, s*float32(23+j%2*2), float32(9+(j+3)*7%14), s)
+			if j >= -2 && j <= 2 {
+				m.tower(x+4, s*44, float32(13+(j+3)*13%17), s)
+			}
+		}
+		m.group("west"+strconv.Itoa(j), vec{X: -35, Z: float32(j) * 9}, math.Pi/2, func(b *model) {
+			b.tower(0, 0, float32(12+(j+4)*9%14), -1)
+		})
+	}
+	for i := 0; i < 4; i++ {
+		m.group("walker"+strconv.Itoa(i), vec{}, 0, func(b *model) {
+			b.box(paint[i], 0, .94, 0, .48, .65, .32)
+			b.ball(0xffbd8a, 0, 1.5, 0, .27)
+			b.cylinder([]uint32{ink, coral, brass, jade}[i], 0, 1.66, 0, .285, .21)
+			b.cylinder(ink, 0, 1.55, .1, .29, .04)
+			for _, s := range []float32{-1, 1} {
+				b.box(ink, s*.097, 1.47, .257, .05, .077, .035)
+				b.group(legID(i, s), vec{X: .11 * s, Y: .67}, 0, func(leg *model) {
+					leg.box(ink, 0, -.34, 0, .18, .62, .21)
+					leg.box(cream, 0, -.59, .04, .2, .14, .33)
+				})
+				b.box(paint[i], .29*s, .99, 0, .12, .45, .24)
+				b.ball(0xffbd8a, .29*s, .72, 0, .08)
+			}
+		})
+	}
+}
+
+func (m *model) tower(x, z, h, s float32) {
+	m.box(0x497190, x, h/2, z, 8.6, h, 7)
+	m.box(0x7b97aa, x, h+.3, z, 7.6, .6, 6)
+	m.box(ink, x+1, h+1, z, 2.8, 1.7, 2.8)
+	for j := 0; j < 7; j++ {
+		y := h - float32(j)*2.15 - 1
+		if y < 1 {
+			break
+		}
+		c := uint32(0x90c6d8)
+		if m.night && j%3 != 2 {
+			c = light
+		}
+		m.box(c, x, y, z-3.51*s, 7.7, 1, .05)
+	}
+	for j := -2; j <= 2; j++ {
+		m.box(0x375370, x+float32(j)*1.7, h/2, z-3.57*s, .16, h, .1)
+	}
+}
+
+func legID(i int, s float32) string { return "leg" + strconv.Itoa(i*2+int((s+1)/2)) }
+func animate(scene *scenemodel.Built, t float32, camera vec) {
+	scene.Objects["wheel"].SetRotation(math3d.QuatFromEuler(t*.08, 0, 0))
+	scene.Objects["train"].SetPosition(vec{X: -24, Y: 5.88, Z: float32(math.Mod(float64(t*6+30), 60)) - 30})
+	for i := 0; i < 4; i++ {
+		n := scene.Objects["walker"+strconv.Itoa(i)]
+		s := float32(i%2*2 - 1)
+		n.SetPosition(vec{X: s * (float32(math.Mod(float64(t*1.35+float32(i)*11+13), 46)) - 23), Z: s * 3.84, Y: .034 * abs(sin(t*5))})
+		n.SetRotation(math3d.QuatFromEuler(0, s*math.Pi/2, 0))
+		n.SetVisible(n.Local.Pos.Sub(camera).Len() > 2.35)
+		for _, side := range []float32{-1, 1} {
+			scene.Objects[legID(i, side)].SetRotation(math3d.QuatFromEuler(side*.49*sin(t*5), 0, 0))
+		}
+	}
+}
+
+func (m *model) harbor() {
+	m.box(0x754e4b, 38, .03, 0, 10, .58, 22)
+	for _, s := range []float32{-1, 1} {
+		m.box(cream, 37, 4, s*2, .54, 9, .53).RotX = -s * .46
+		for _, x := range []float32{27, 31, 35, 40, 46} {
+			m.box(0x80d4d9, x, -.252, s*x*.32, .16, .02, 3)
+			m.box(0x80d4d9, x, -.252, s*x*.12, .16, .02, 2)
+		}
+	}
+	m.group("wheel", vec{X: 37, Y: 8.4}, 0, func(wheel *model) {
+		wheel.cylinder(brass, 0, 0, 0, .89, 2.1).RotZ = math.Pi / 2
+		for i := 0; i < 20; i++ {
+			a := float32(i) * math.Pi / 10
+			wheel.box(cream, 0, 3.55*cos(a), 3.55*sin(a), .1, 7.1, .12).RotX = a
+			wheel.box(mint, 0, 7*cos(a), 7*sin(a), .19, .18, 2.25).RotX = a
+			if i%2 == 0 {
+				wheel.ball([]uint32{pink, brass, light, mint}[i/2%4], 0, 7*cos(a), 7*sin(a), .71)
+			}
+		}
+	})
+	for _, x := range []float32{-19.5, -6.5, 6.5, 19.5} {
+		m.box(ink, x, 5.69, 0, .046, .046, 15.8)
+		for i := -6; i <= 6; i++ {
+			z := float32(i) * 1.19
+			drop := 1.34 - .018*z*z
+			m.cylinder(ink, x, 5.69-drop*.5, z, .016, drop)
+			m.ball([]uint32{light, light, mint, pink}[(i+6)%4], x, 5.69-drop, z, .14)
+		}
 	}
 }

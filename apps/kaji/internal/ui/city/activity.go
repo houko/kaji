@@ -55,7 +55,7 @@ func keyboard(cx *core.Scope) func(int) bool {
 	}
 }
 
-func activity(cx *core.Scope, v venue, book *core.Persisted[passport], closePanel func()) core.Node {
+func activity(cx *core.Scope, v venue, book *core.Persisted[passport], view *core.Signal[cameraView], closePanel, focus func()) core.Node {
 	start := newRound(v)
 	game := core.NewSignal(cx, start)
 	failed := core.NewSignal(cx, false)
@@ -95,7 +95,9 @@ func activity(cx *core.Scope, v venue, book *core.Persisted[passport], closePane
 			ui.Icon(symbols[v], 23, fixed(gold)), ui.Textf(func() string { return names[v](cx) }, 21, ui.Semibold, fixed(paper)),
 		}}
 		items := []core.Node{title, core.Text{Content: message, Style: core.Style{FontSize: 14, Color: paper}}}
-		items = append(items, g.board(cx, play)...)
+		if task := g.task(cx); task != "" {
+			items = append(items, core.Text{Content: task, Style: core.Style{FontSize: 16, FontWeight: core.FontWeightSemibold, Color: gold}})
+		}
 		if muted.Get() {
 			items = append(items, ui.Textf(func() string { return locales.CityMuted(cx) }, 12, ui.Medium, fixed(gold)))
 		}
@@ -103,134 +105,124 @@ func activity(cx *core.Scope, v venue, book *core.Persisted[passport], closePane
 		if g.won {
 			retry = locales.CityAgain(cx)
 		}
-		items = append(items, core.View{Style: row, Children: []core.Node{
-			button("close", lucide.ArrowLeft, locales.CityStreet(cx), true, paper, closePanel),
-			button("repeat", lucide.RotateCcw, retry, true, gold, func() {
-				if g.won {
-					start = newRound(v)
+		top := core.Style{Position: core.Absolute, Top: core.Pt(cx.Env().TitleBar().Top + 12), Left: core.Pt(0), Right: core.Pt(0), AlignItems: core.AlignCenter, PointerEvents: core.PointerEventsBoxNone}
+		bottom := row
+		bottom.Position = core.Absolute
+		bottom.Left, bottom.Right, bottom.Bottom = core.Pt(0), core.Pt(0), core.Pt(22)
+		bottom.PointerEvents = core.PointerEventsBoxNone
+		layer := cover
+		layer.PointerEvents = core.PointerEventsBoxNone
+		return core.View{TestID: "city-game", Style: layer, Children: []core.Node{
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				cam := view.Get()
+				var props []core.Node
+				for i := 0; i < keyCount(v); i++ {
+					p := keyPoint(v, i)
+					x, y, shown := cam.project(v.local(p.X, p.Y, p.Z))
+					if !shown {
+						continue
+					}
+					ic, label, bg, show := g.face(cx, i)
+					props = append(props, core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(core.Points(x - 41)), Top: core.Pt(core.Points(y - 22)), Width: core.Pt(82), AlignItems: core.AlignCenter, PointerEvents: core.PointerEventsBoxNone}, Children: []core.Node{
+						button("key-"+strconv.Itoa(i), ic, label, show, bg, play(i)),
+					}})
 				}
-				failed.Set(false)
-				game.Set(start)
+				if v == sky {
+					props = append(props, g.orbits(cam))
+				}
+				return core.View{Style: layer, Children: props}
 			}),
-		}})
-		return modal("game", items)
+			core.View{Style: top, Children: []core.Node{core.View{Style: core.Style{Background: core.RGBA(0x132239, .9), CornerRadius: 21, MaxWidth: core.Pct(94), Padding: core.Symmetric(12, 18), AlignItems: core.AlignCenter, Gap: 5}, Children: items}}},
+			core.View{Style: bottom, Children: []core.Node{
+				button("close", lucide.ArrowLeft, locales.CityStreet(cx), cx.Env().Window().Width > 430, paper, closePanel),
+				button("focus", symbols[v], names[v](cx), false, paper, focus),
+				button("repeat", lucide.RotateCcw, retry, true, gold, func() {
+					if g.won {
+						start = newRound(v)
+					}
+					failed.Set(false)
+					game.Set(start)
+					focus()
+				}),
+			}},
+		}}
 	})
 }
-
-func (g round) board(cx *core.Scope, play func(int) func()) []core.Node {
-	var items, cells []core.Node
-	add := func(i int, ic icon, label string, bg core.Color, show bool) {
-		cells = append(cells, button("key-"+strconv.Itoa(i), ic, label, show, bg, play(i)))
-	}
-	finishRow := func() {
-		items = append(items, core.View{Style: row, Children: cells})
-		cells = nil
-	}
+func (g round) task(cx *core.Scope) string {
+	var sequence []string
 	switch g.place {
-	case garden, arcade:
-		for i := 0; i < 9; i++ {
-			label := strconv.Itoa(i + 1)
-			if g.place == garden {
-				if g.flowers[i] {
-					add(i, lucide.Flower2, label, rgb(0x7aebbb), false)
-				} else {
-					add(i, lucide.Sprout, label, rgb(0x91abc5), false)
-				}
-			} else {
-				if i == 6 {
-					break
-				}
-				face := lucide.Gamepad2
-				bg := rgb(0xbba0f6)
-				if g.first == i || g.second == i || g.matched[i] {
-					face = []icon{lucide.Heart, lucide.Gem, lucide.Rabbit}[g.pattern[i]]
-					bg = gold
-					if g.matched[i] {
-						bg = rgb(0x7aebbb)
-					}
-				}
-				add(i, face, label, bg, false)
-			}
-			if i%3 == 2 {
-				finishRow()
-			}
-		}
 	case cafe:
-		names := []string{locales.CityCoffee(cx), locales.CityMilk(cx), locales.CityIce(cx)}
-		recipe := make([]string, 3)
-		for i, ic := range []icon{lucide.Coffee, lucide.Milk, lucide.Snowflake} {
-			recipe[i] = names[g.pattern[i]]
-			if i < g.progress {
-				recipe[i] = "✓ " + recipe[i]
-			}
-			add(i, ic, names[i], paper, false)
+		for _, k := range g.pattern[:3] {
+			sequence = append(sequence, []string{locales.CityCoffee(cx), locales.CityMilk(cx), locales.CityIce(cx)}[k])
 		}
-		items = append(items, core.Canvas{Style: core.Style{Width: core.Pt(240), Height: core.Pt(100)}, Draw: func(d *core.Drawing, size core.Size) {
-			a := art{d, false}
-			a.oval(rgb(0x0e1c33), 120, 89, 70, 9)
-			a.oval(paper, 120, 86, 63, 7)
-			a.oval(paper, 158, 50, 24, 23)
-			a.oval(dark, 158, 50, 16, 15)
-			a.rect(paper, 77, 10, 86, 78, 15)
-			a.rect(rgb(0x9bc4d3), 83, 15, 74, 67, 11)
-			for i := 0; i < g.progress; i++ {
-				col := [...]uint32{0x9f5637, 0xffe9bd, 0x73e2f6}[g.pattern[i]]
-				a.rect(rgb(col), 84, 61-float32(i*22), 72, 20, 6)
-			}
-			a.rect(paper, 73, 6, 94, 9, 4)
-			a.rect(core.RGBA(0xffffff, .5), 90, 20, 6, 46, 3)
-		}}, core.Text{Content: strings.Join(recipe, "  →  "), Style: core.Style{FontSize: 15, Color: gold}})
-		finishRow()
 	case music:
-		for i, note := range notes {
-			add(i, nil, note, paper, true)
+		for _, k := range g.pattern {
+			sequence = append(sequence, notes[k])
 		}
-		items = append(items, core.Canvas{Style: core.Style{Width: core.Pt(260), Height: core.Pt(94)}, Draw: func(d *core.Drawing, size core.Size) {
-			a := art{d, false}
-			for i, k := range g.pattern {
-				c := paper
-				if i < g.progress {
-					c = rgb(0x7aebbb)
-				} else if i == g.progress {
-					c = gold
-				}
-				x := float32(i*43 + 22)
-				h := float32(k*12 + 21)
-				a.rect(c, x-15, 71-h, 30, h, 7)
-				a.text(c, notes[k], x, 90, 14)
-			}
-		}})
-		finishRow()
 	case market:
-		items = append(items, core.View{Style: row, Children: []core.Node{
-			ui.Icon(lucide.Coins, 30, fixed(gold)), ui.Textf(func() string { return strconv.Itoa(max(g.coins, 0)) }, 34, ui.Semibold, fixed(gold)),
-		}})
-		for i, ic := range []icon{lucide.Cherry, lucide.Croissant, lucide.Pizza} {
-			label := []string{locales.CityFruit(cx), locales.CityBread(cx), locales.CityPizza(cx)}[i]
-			if cx.Env().Window().Width < 416 {
-				label = ""
-			} else {
-				label += " "
-			}
-			add(i, ic, label+strconv.Itoa(prices[i]), paper, true)
-		}
-		finishRow()
-	case sky:
-		colors := [...]core.Color{gold, rgb(0x7aebbb), rgb(0xf095cd)}
-		items = append(items, core.Canvas{Style: core.Style{Width: core.Pt(186), Height: core.Pt(186)}, Draw: func(d *core.Drawing, size core.Size) {
-			a := art{d, true}
-			for i, k := range g.angles {
-				angle := float32(k) * math.Pi / 3
-				r := float32(i*25 + 31)
-				d.SetStrokeColor(colors[i]).SetLineWidth(2).BeginPath().Ellipse(93, 93, r, r).Stroke()
-				a.oval(colors[i], 93+r*sin(angle), 93-r*sin(angle+math.Pi/2), 9, 9)
-			}
-			a.oval(paper, 93, 93, 11, 11)
-		}})
-		for i, c := range colors {
-			add(i, lucide.Orbit, strconv.Itoa(i+1), c, true)
-		}
-		finishRow()
+		return "◈  " + strconv.Itoa(max(g.coins, 0))
 	}
-	return items
+	if g.place == cafe || g.place == music {
+		for j := 0; j < g.progress; j++ {
+			sequence[j] = "✓ " + sequence[j]
+		}
+	}
+	return strings.Join(sequence, "  →  ")
+}
+
+func (g round) face(cx *core.Scope, i int) (icon, string, core.Color, bool) {
+	n := strconv.Itoa(i + 1)
+	switch g.place {
+	case garden:
+		if g.flowers[i] {
+			return lucide.Flower2, n, gold, false
+		}
+		return lucide.Sprout, n, rgb(0x7aebbb), false
+	case arcade:
+		if g.first == i || g.second == i || g.matched[i] {
+			bg := gold
+			if g.matched[i] {
+				bg = rgb(0x7aebbb)
+			}
+			return []icon{lucide.Heart, lucide.Gem, lucide.Rabbit}[g.pattern[i]], n, bg, false
+		}
+		return lucide.Gamepad2, n, rgb(0xbba0f6), false
+	case cafe:
+		return []icon{lucide.Coffee, lucide.Milk, lucide.Snowflake}[i], []string{locales.CityCoffee(cx), locales.CityMilk(cx), locales.CityIce(cx)}[i], paper, false
+	case music:
+		return nil, notes[i], paper, true
+	case market:
+		return []icon{lucide.Cherry, lucide.Croissant, lucide.Pizza}[i], strconv.Itoa(prices[i]), paper, true
+	default:
+		return lucide.Orbit, n, orbitColors[i], true
+	}
+}
+
+var orbitColors = []core.Color{gold, rgb(0x7aebbb), rgb(0xf095cd)}
+
+func (g round) orbits(cam cameraView) core.Node {
+	style := cover
+	style.PointerEvents = core.PointerEventsNone
+	return core.Canvas{Style: style, Draw: func(d *core.Drawing, size core.Size) {
+		for i, k := range g.angles {
+			r := float32(i)*.26 + .29
+			d.SetStrokeColor(orbitColors[i]).SetLineWidth(2).BeginPath()
+			for j := 0; j <= 60; j++ {
+				angle := float32(j) * math.Pi / 30
+				x, y, ok := cam.project(sky.local(r*sin(angle), 2.41+r*cos(angle), -5.87))
+				if !ok {
+					return
+				}
+				if j == 0 {
+					d.MoveTo(x, y)
+				} else {
+					d.LineTo(x, y)
+				}
+			}
+			d.Stroke()
+			angle := float32(k) * math.Pi / 3
+			x, y, _ := cam.project(sky.local(r*sin(angle), 2.41+r*cos(angle), -5.87))
+			d.SetFillColor(orbitColors[i]).BeginPath().Ellipse(x, y, 8, 8).Fill()
+		}
+	}}
 }
