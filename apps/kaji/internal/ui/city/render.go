@@ -85,7 +85,7 @@ func render(cx *core.Scope, view *core.Signal[cameraView], clock *float32, night
 	return core.View{Style: cover, Children: []core.Node{
 		surface, core.Show{When: func() bool { return !painted.Get() }, Then: func(cx *core.Scope) core.Node {
 			style := cover
-			style.Background = dark
+			style.Background = core.RGBA(0x192843, .9)
 			style.AlignItems = core.AlignCenter
 			style.JustifyContent = core.JustifyCenter
 			style.PointerEvents = core.PointerEventsNone

@@ -1616,10 +1616,15 @@ func Beach(t *testing.T) {
 func City(t *testing.T) {
 	app, daemon := fixture.StartTestApp(t, 1440, 960, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	waitFrame := func() {
-		if !fixture.Headless() {
-			app.WaitForGone("id:city-loading", 15*time.Second)
-		}
+		// GPU callbacks on a target need the simulation clock to advance, not just a settled layout.
 		app.Advance(350 * time.Millisecond)
+		if !fixture.Headless() {
+			for i := 0; i < 20 && app.Exists("id:city-loading"); i++ {
+				app.Advance(100 * time.Millisecond)
+			}
+			app.WaitForGone("id:city-loading", 5*time.Second)
+			app.Advance(150 * time.Millisecond)
+		}
 	}
 	app.WaitFor("id:campus-map", 10*time.Second)
 	app.Press("id:sky-compass")
