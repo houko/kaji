@@ -1,4 +1,4 @@
-"""Compare the pinned private Studio build with the game. Use --write to update outputs or --sources-only to validate the original artwork."""
+"""Compare the pinned Studio build with the game. Use --write to update outputs or --sources-only to validate the original artwork."""
 
 import argparse
 import os
@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 REPOSITORY = "https://github.com/yldm-ai/kaji-assets.git"
-REVISION = "19996b065de3b01bc09a8211a6722c4011a3d8e7"
+REVISION = "d7ba2b36739f41687314bc540a5ba832804236e3"
 UI = Path(__file__).resolve().parents[2] / "apps/kaji/internal/ui"
 
 
