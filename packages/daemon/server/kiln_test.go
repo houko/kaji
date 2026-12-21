@@ -5,6 +5,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -246,5 +247,147 @@ echo 100
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for canceled kiln build to return")
+	}
+}
+
+func TestKilnFeaturesAndUpdateGate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script fixture")
+	}
+	home := t.TempDir()
+	outRoot := t.TempDir()
+	binDir := t.TempDir()
+
+	slowKiln := filepath.Join(binDir, "kiln-slow")
+	if err := os.WriteFile(slowKiln, []byte("#!/bin/sh\nsleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	d, err := Start(Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+
+	d.kiln.outputRoot = func() (string, error) { return outRoot, nil }
+	d.kiln.kilnBinary = func() string { return slowKiln }
+	d.kiln.stageBinary = func() string { return slowKiln }
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	var mu sync.Mutex
+	var pushed []protocol.DaemonBusy
+	cl := client.New(client.Options{URL: d.WSURL(), AuthToken: d.localCredential}, client.EventHandlers{
+		OnEvent: func(sm protocol.SessionMessage) {
+			if sm.Type == protocol.MsgDaemonBusyChanged {
+				var b protocol.DaemonBusy
+				if err := json.Unmarshal(sm.Data, &b); err == nil {
+					mu.Lock()
+					pushed = append(pushed, b)
+					mu.Unlock()
+				}
+			}
+		},
+	})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+
+	feats := cl.ServerInfo().Features
+	if !feats.Kiln || !feats.GoogleWork || !feats.DemoWorkspace {
+		t.Fatalf("expected Kiln, GoogleWork, DemoWorkspace features true; got %+v", feats)
+	}
+
+	buildDone := make(chan error, 1)
+	go func() {
+		_, berr := cl.KilnBuild(ctx, protocol.KilnBuildRequest{JobID: "kiln-gate-1", Template: "arcade"})
+		buildDone <- berr
+	}()
+
+	// Wait for DaemonBusy to report the active Kiln job and push daemon.busy.changed.
+	deadline := time.Now().Add(5 * time.Second)
+	var b protocol.DaemonBusy
+	for time.Now().Before(deadline) {
+		b, err = cl.DaemonBusy(ctx)
+		if err == nil && b.Busy && b.KilnJobs == 1 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !b.Busy || b.KilnJobs != 1 || len(b.Work) != 1 || b.Work[0].Kind != protocol.BusyWorkKiln || b.Work[0].ID != "kiln-gate-1" {
+		t.Fatalf("unexpected busy state during kiln build: %+v", b)
+	}
+	if len(b.Reasons) != 1 || b.Reasons[0] != "1 kiln job" {
+		t.Fatalf("unexpected busy reasons: %v", b.Reasons)
+	}
+
+	// prepare_restart waits while the kiln job runs and rejects new kiln builds and movie exports.
+	prepDone := make(chan protocol.DaemonPrepareRestartResponse, 1)
+	go func() {
+		res, perr := cl.PrepareRestart(ctx, time.Now().Add(15*time.Second))
+		if perr != nil {
+			t.Errorf("PrepareRestart: %v", perr)
+		}
+		prepDone <- res
+	}()
+
+	holdDeadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(holdDeadline) {
+		b, err = cl.DaemonBusy(ctx)
+		if err == nil && b.PreparingRestart {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !b.PreparingRestart {
+		t.Fatalf("expected PreparingRestart=true, got %+v", b)
+	}
+
+	if _, err := cl.KilnBuild(ctx, protocol.KilnBuildRequest{Template: "scene"}); err == nil || !errors.Is(err, errRestartHold) && err.Error() != errRestartHold.Error() {
+		t.Fatalf("expected restart hold error for new kiln.build, got %v", err)
+	}
+	if _, err := cl.KilnExportMovie(ctx, protocol.KilnExportMovieRequest{Dir: outRoot, Model: "model.glb"}); err == nil || err.Error() != errRestartHold.Error() {
+		t.Fatalf("expected restart hold error for new kiln.export_movie, got %v", err)
+	}
+
+	select {
+	case res := <-prepDone:
+		t.Fatalf("PrepareRestart answered while kiln job was active: %+v", res)
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	// Canceling the kiln job lets prepare_restart become ready.
+	cresp, err := cl.KilnCancel(ctx, "kiln-gate-1")
+	if err != nil || !cresp.Canceled {
+		t.Fatalf("KilnCancel: %+v err=%v", cresp, err)
+	}
+	<-buildDone
+
+	select {
+	case res := <-prepDone:
+		if !res.Ready || res.Busy.Busy || res.Busy.KilnJobs != 0 || !res.Busy.PreparingRestart {
+			t.Fatalf("PrepareRestart once kiln job ended = %+v", res)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for PrepareRestart after kiln job ended")
+	}
+
+	mu.Lock()
+	sawBusyPush := false
+	for _, p := range pushed {
+		if p.KilnJobs == 1 && p.Busy {
+			sawBusyPush = true
+			break
+		}
+	}
+	mu.Unlock()
+	if !sawBusyPush {
+		t.Fatalf("expected daemon.busy.changed push with KilnJobs=1, got %+v", pushed)
+	}
+
+	if _, err := cl.CancelPrepareRestart(ctx); err != nil {
+		t.Fatal(err)
 	}
 }

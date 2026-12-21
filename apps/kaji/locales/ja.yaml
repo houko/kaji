@@ -3731,6 +3731,10 @@ daemonBusyWorkflows:
   message: "ワークフロー実行 {count} 件"
 daemonBusyMoves:
   message: "エージェントの移動 {count} 件"
+daemonBusyKilnJobs:
+  message: "Kiln ジョブ {count} 件"
+daemonBusyOAuthFlows:
+  message: "OAuth 認証 {count} 件"
 daemonBusySeparator:
   message: "、"
 daemonBusyScheduleItem:
@@ -3739,6 +3743,12 @@ daemonBusyWorkflowItem:
   message: "{title}（ワークフロー）"
 daemonBusyMoveItem:
   message: "{title}（移動）"
+daemonBusyKilnItem:
+  message: "{title}（Kiln）"
+daemonBusyOAuthItem:
+  message: "{title}（OAuth）"
+daemonFeatureUnavailable:
+  message: "この機能には新しいバックエンドデーモンが必要です。続行するにはデーモンを更新または再起動してください。"
 daemonUpdateRestartsPerDay:
   message: "1 日の更新再起動回数"
 daemonUpdateRestartsPerDayDetail:

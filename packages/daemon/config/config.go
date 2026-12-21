@@ -30,6 +30,7 @@ type PIDRecord struct {
 	ListenAddr     string    `json:"listenAddr"`
 	ServerID       string    `json:"serverId"`
 	Version        string    `json:"version"`
+	BuildSHA256    string    `json:"buildSHA256,omitempty"`
 	DesktopManaged bool      `json:"desktopManaged,omitempty"`
 	ServiceManaged bool      `json:"serviceManaged,omitempty"`
 	StartedAt      time.Time `json:"startedAt"`

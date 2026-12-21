@@ -77,3 +77,16 @@ func TestDaemonBusyCountsWorkflowRunsAndMoves(t *testing.T) {
 		t.Fatalf("move during the hold: %v", err)
 	}
 }
+
+func TestUpdateGateBusyReasonsIncludesKilnAndOAuth(t *testing.T) {
+	got := busyReasons(protocol.DaemonBusy{KilnJobs: 2, OAuthFlows: 1})
+	want := []string{"2 kiln jobs", "1 OAuth flow"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("busyReasons = %v, want %v", got, want)
+	}
+	got = busyReasons(protocol.DaemonBusy{KilnJobs: 1, OAuthFlows: 2})
+	want = []string{"1 kiln job", "2 OAuth flows"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("busyReasons = %v, want %v", got, want)
+	}
+}

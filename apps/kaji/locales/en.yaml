@@ -3767,6 +3767,10 @@ daemonBusyWorkflows:
   message: "{count, plural, one {# workflow run} other {# workflow runs}}"
 daemonBusyMoves:
   message: "{count, plural, one {# agent move} other {# agent moves}}"
+daemonBusyKilnJobs:
+  message: "{count, plural, one {# Kiln job} other {# Kiln jobs}}"
+daemonBusyOAuthFlows:
+  message: "{count, plural, one {# OAuth flow} other {# OAuth flows}}"
 daemonBusySeparator:
   message: ", "
 daemonBusyScheduleItem:
@@ -3775,6 +3779,12 @@ daemonBusyWorkflowItem:
   message: "{title} (workflow)"
 daemonBusyMoveItem:
   message: "{title} (move)"
+daemonBusyKilnItem:
+  message: "{title} (Kiln)"
+daemonBusyOAuthItem:
+  message: "{title} (OAuth)"
+daemonFeatureUnavailable:
+  message: "This feature requires a newer backend daemon. Update or restart the daemon to continue."
 daemonUpdateRestartsPerDay:
   message: "Update restarts per day"
 daemonUpdateRestartsPerDayDetail:

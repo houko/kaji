@@ -16,9 +16,14 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+type kilnActiveJob struct {
+	cancel context.CancelFunc
+	title  string
+}
+
 type kilnState struct {
 	mu     sync.Mutex
-	active map[string]context.CancelFunc
+	active map[string]kilnActiveJob
 
 	// Optional overrides for unit tests.
 	kilnBinary  func() string
@@ -26,42 +31,57 @@ type kilnState struct {
 	outputRoot  func() (string, error)
 }
 
-func (k *kilnState) register(jobID string, cancel context.CancelFunc) {
+func (k *kilnState) register(jobID, title string, cancel context.CancelFunc) {
 	k.mu.Lock()
 	if k.active == nil {
-		k.active = make(map[string]context.CancelFunc)
+		k.active = make(map[string]kilnActiveJob)
 	}
-	if prev, ok := k.active[jobID]; ok {
-		prev()
+	if prev, ok := k.active[jobID]; ok && prev.cancel != nil {
+		prev.cancel()
 	}
-	k.active[jobID] = cancel
+	k.active[jobID] = kilnActiveJob{cancel: cancel, title: title}
 	k.mu.Unlock()
 }
 
-func (k *kilnState) unregister(jobID string) {
+func (k *kilnState) unregister(jobID string) bool {
 	k.mu.Lock()
+	_, ok := k.active[jobID]
 	delete(k.active, jobID)
 	k.mu.Unlock()
+	return ok
 }
 
 func (k *kilnState) cancel(jobID string) bool {
 	k.mu.Lock()
-	fn, ok := k.active[jobID]
+	job, ok := k.active[jobID]
 	if ok {
 		delete(k.active, jobID)
 	}
 	k.mu.Unlock()
-	if ok && fn != nil {
-		fn()
+	if ok && job.cancel != nil {
+		job.cancel()
 	}
 	return ok
+}
+
+func (k *kilnState) activeWork() []protocol.DaemonBusyWork {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if len(k.active) == 0 {
+		return nil
+	}
+	out := make([]protocol.DaemonBusyWork, 0, len(k.active))
+	for id, job := range k.active {
+		out = append(out, protocol.DaemonBusyWork{Kind: protocol.BusyWorkKiln, ID: id, Title: job.title})
+	}
+	return out
 }
 
 func (k *kilnState) cancelAll() {
 	k.mu.Lock()
 	cancels := make([]context.CancelFunc, 0, len(k.active))
-	for id, fn := range k.active {
-		cancels = append(cancels, fn)
+	for id, job := range k.active {
+		cancels = append(cancels, job.cancel)
 		delete(k.active, id)
 	}
 	k.mu.Unlock()
@@ -137,6 +157,10 @@ func (d *Daemon) handleKilnRPC(ctx context.Context, client *wsClient, sm protoco
 		return true
 
 	case protocol.MsgKilnBuildReq:
+		if d.restartHeld() {
+			d.sendSessionReply(client, protocol.MsgKilnBuildResp, sm.RequestID, nil, errRestartHold)
+			return true
+		}
 		var req protocol.KilnBuildRequest
 		if len(sm.Data) > 0 {
 			if err := json.Unmarshal(sm.Data, &req); err != nil {
@@ -153,10 +177,26 @@ func (d *Daemon) handleKilnRPC(ctx context.Context, client *wsClient, sm protoco
 			d.sendSessionReply(client, protocol.MsgKilnBuildResp, sm.RequestID, nil, wrapKilnError(err))
 			return true
 		}
+		title := "Kiln build"
+		if req.Template != "" {
+			title = "Kiln " + req.Template
+		} else if req.Source != "" {
+			title = filepath.Base(req.Source)
+		}
 		jobCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-		d.kiln.register(jobID, cancel)
-		defer func() {
+		d.kiln.register(jobID, title, cancel)
+		if d.restartHeld() {
 			d.kiln.unregister(jobID)
+			cancel()
+			d.busyChanged()
+			d.sendSessionReply(client, protocol.MsgKilnBuildResp, sm.RequestID, nil, errRestartHold)
+			return true
+		}
+		d.busyChanged()
+		defer func() {
+			if d.kiln.unregister(jobID) {
+				d.busyChanged()
+			}
 			cancel()
 		}()
 		res, err := kiln.Build(jobCtx, d.resolveKilnBinary(), root, kiln.Job{
@@ -204,12 +244,20 @@ func (d *Daemon) handleKilnRPC(ctx context.Context, client *wsClient, sm protoco
 				return true
 			}
 		}
+		canceled := d.kiln.cancel(req.JobID)
+		if canceled {
+			d.busyChanged()
+		}
 		d.sendSessionReply(client, protocol.MsgKilnCancelResp, sm.RequestID, protocol.KilnCancelResponse{
-			Canceled: d.kiln.cancel(req.JobID),
+			Canceled: canceled,
 		}, nil)
 		return true
 
 	case protocol.MsgKilnExportMovieReq:
+		if d.restartHeld() {
+			d.sendSessionReply(client, protocol.MsgKilnExportMovieResp, sm.RequestID, nil, errRestartHold)
+			return true
+		}
 		var req protocol.KilnExportMovieRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgKilnExportMovieResp, sm.RequestID, nil, wrapKilnError(err))
@@ -219,10 +267,24 @@ func (d *Daemon) handleKilnRPC(ctx context.Context, client *wsClient, sm protoco
 		if jobID == "" {
 			jobID = "stage-" + uuid.NewString()[:8]
 		}
+		title := "Stage export"
+		if req.Model != "" {
+			title = filepath.Base(req.Model)
+		}
 		jobCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-		d.kiln.register(jobID, cancel)
-		defer func() {
+		d.kiln.register(jobID, title, cancel)
+		if d.restartHeld() {
 			d.kiln.unregister(jobID)
+			cancel()
+			d.busyChanged()
+			d.sendSessionReply(client, protocol.MsgKilnExportMovieResp, sm.RequestID, nil, errRestartHold)
+			return true
+		}
+		d.busyChanged()
+		defer func() {
+			if d.kiln.unregister(jobID) {
+				d.busyChanged()
+			}
 			cancel()
 		}()
 		movie, err := kiln.ExportMovie(jobCtx, d.resolveStageBinary(), kiln.Result{

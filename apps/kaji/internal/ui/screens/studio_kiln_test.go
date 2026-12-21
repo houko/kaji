@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,7 +23,20 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+type fakeKilnDaemonState struct {
+	mu            sync.Mutex
+	features      protocol.ServerFeatures
+	kilnAvailable bool
+	statusCalls   atomic.Int32
+}
+
 func startFakeKilnDaemon(t *testing.T) string {
+	t.Helper()
+	st := &fakeKilnDaemonState{features: protocol.ServerFeatures{Kiln: true}}
+	return startFakeKilnDaemonWithState(t, st)
+}
+
+func startFakeKilnDaemonWithState(t *testing.T, st *fakeKilnDaemonState) string {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
@@ -56,7 +71,10 @@ func startFakeKilnDaemon(t *testing.T) string {
 			}
 			switch env.Type {
 			case protocol.EnvelopeHello:
-				info, _ := json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ServerID: "fake-kiln"})
+				st.mu.Lock()
+				feats := st.features
+				st.mu.Unlock()
+				info, _ := json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ServerID: "fake-kiln", Features: feats})
 				sendEnv(protocol.Envelope{Type: protocol.EnvelopeStatus, Payload: info})
 			case protocol.EnvelopePing:
 				sendEnv(protocol.Envelope{Type: protocol.EnvelopePong, Timestamp: env.Timestamp})
@@ -67,7 +85,11 @@ func startFakeKilnDaemon(t *testing.T) string {
 				}
 				switch sm.Type {
 				case protocol.MsgKilnStatusReq:
-					sendReply(protocol.MsgKilnStatusResp, sm.RequestID, protocol.KilnStatusResponse{}, "", "")
+					st.statusCalls.Add(1)
+					st.mu.Lock()
+					avail := st.kilnAvailable
+					st.mu.Unlock()
+					sendReply(protocol.MsgKilnStatusResp, sm.RequestID, protocol.KilnStatusResponse{KilnAvailable: avail}, "", "")
 				case protocol.MsgKilnReadModelReq:
 					var req protocol.KilnReadModelRequest
 					_ = json.Unmarshal(sm.Data, &req)
@@ -138,4 +160,51 @@ func TestGLBPanel(t *testing.T) {
 	}
 	app.Press("id:kiln-open-glb")
 	app.WaitFor("text:GLB files must be 128 MiB or smaller", 5*time.Second)
+}
+
+func TestStudioKilnCapabilityAndConnGenRefresh(t *testing.T) {
+	// 1. Daemon without Features.Kiln shows unavailable state and never fires kiln.status.request.
+	legacy := &fakeKilnDaemonState{features: protocol.ServerFeatures{Kiln: false}}
+	legacyURL := startFakeKilnDaemonWithState(t, legacy)
+
+	modern := &fakeKilnDaemonState{features: protocol.ServerFeatures{Kiln: true}, kilnAvailable: false}
+	modernURL := startFakeKilnDaemonWithState(t, modern)
+
+	var appState *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		cx.SetSubtreeAppearance(core.AppearanceDark)
+		cx.SetTheme(theme.CampusTheme(""))
+		appState = state.NewAppState(cx, state.BootOptions{DaemonURL: legacyURL, SkipFirstRun: true})
+		panel := studioKiln(cx, appState, func() {}, func() bool { return false }, func() string { return "" }, func(string) {})
+		return core.View{Style: core.Style{FlexGrow: 1, Padding: core.All(18), Background: core.RGB(0x13263d)}, Children: []core.Node{panel()}}
+	}, nsgotest.Size(540, 460), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Idiom(core.IdiomDesktop))
+
+	app.WaitFor("id:kiln-unsupported", 5*time.Second)
+	if got := legacy.statusCalls.Load(); got != 0 {
+		t.Fatalf("expected 0 kiln.status RPCs against unsupported daemon, got %d", got)
+	}
+
+	// 2. Switching/hot-swapping to a daemon with Features.Kiln=true refreshes status immediately.
+	appState.ConnectHost(state.HostEntry{ID: "local", Name: "Local", URL: modernURL, IsLocal: true})
+	app.WaitFor("id:kiln-open-glb", 5*time.Second)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && modern.statusCalls.Load() < 1 {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if modern.statusCalls.Load() < 1 {
+		t.Fatal("expected kiln.status RPC after connecting to capable daemon")
+	}
+
+	// 3. A fast hot-swap (ConnGen bump while ConnStatus stays "connected") re-queries KilnStatus immediately.
+	before := modern.statusCalls.Load()
+	modern.mu.Lock()
+	modern.kilnAvailable = true
+	modern.mu.Unlock()
+	appState.Scope.Post(func() {
+		appState.ConnGen.Set(appState.ConnGen.GetUntracked() + 1)
+	})
+	app.WaitFor("id:kiln-arcade", 5*time.Second)
+	if modern.statusCalls.Load() <= before {
+		t.Fatalf("expected KilnStatus re-query on ConnGen bump: before=%d after=%d", before, modern.statusCalls.Load())
+	}
 }

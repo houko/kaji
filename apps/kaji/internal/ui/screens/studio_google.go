@@ -144,6 +144,11 @@ func googleWorkspace(cx *core.Scope, app *state.AppState, back func()) core.Node
 			return
 		}
 		cl := app.Client()
+		if !cl.ServerInfo().Features.GoogleWork {
+			status = locales.DaemonFeatureUnavailable(cx)
+			redraw()
+			return
+		}
 		busy, status = true, ""
 		op, cancel := context.WithTimeout(ctx, 35*time.Second)
 		redraw()
@@ -155,6 +160,10 @@ func googleWorkspace(cx *core.Scope, app *state.AppState, back func()) core.Node
 			cancel()
 			cx.Post(func() {
 				busy = false
+				if app.Client() != cl {
+					redraw()
+					return
+				}
 				if err == nil {
 					if done != nil {
 						done()
@@ -168,20 +177,80 @@ func googleWorkspace(cx *core.Scope, app *state.AppState, back func()) core.Node
 		}()
 	}
 
-	load := func() {
-		run(func(op context.Context, cl *client.Client) (func(), error) {
+	var statusSeq uint64
+	refreshStatus := func() {
+		if app == nil {
+			return
+		}
+		cl := app.Client()
+		if cl == nil || !cl.ServerInfo().Features.GoogleWork {
+			return
+		}
+		statusSeq++
+		seq := statusSeq
+		if !authorizing {
+			busy = true
+			status = ""
+			redraw()
+		}
+		go func() {
+			op, cancel := context.WithTimeout(ctx, 15*time.Second)
+			defer cancel()
 			st, err := cl.GoogleWorkStatus(op)
-			if err != nil {
-				return nil, err
+			if err == nil && op.Err() != nil {
+				err = op.Err()
 			}
-			return func() {
-				email = st.Email
-				access = st.Access
-				clientID = st.ClientID
-			}, nil
-		})
+			cx.Post(func() {
+				if seq != statusSeq || app.Client() != cl {
+					return
+				}
+				if !authorizing {
+					busy = false
+				}
+				if err == nil {
+					email = st.Email
+					access = st.Access
+					clientID = st.ClientID
+					if email == "" {
+						product = ""
+						items = nil
+						clearForm()
+					}
+				} else {
+					status = googleProblem(cx, err)
+				}
+				redraw()
+			})
+		}()
 	}
-	load()
+	if app != nil {
+		cx.Effect(func() {
+			_ = app.ConnGen.Get()
+			connected := app.ConnStatus.Get() == "connected"
+			supported := app.ServerInfo.Get().Features.GoogleWork
+			if !connected {
+				return
+			}
+			if !supported {
+				statusSeq++
+				if !authorizing {
+					busy = false
+				}
+				email = ""
+				access = protocol.GoogleWorkAccess{}
+				clientID = ""
+				product = ""
+				items = nil
+				clearForm()
+				status = ""
+				cx.Untrack(redraw)
+				return
+			}
+			cx.Untrack(refreshStatus)
+		})
+	} else {
+		status = locales.DaemonNotConnected(cx)
+	}
 
 	connect := func() {
 		if busy {
@@ -199,6 +268,11 @@ func googleWorkspace(cx *core.Scope, app *state.AppState, back func()) core.Node
 			return
 		}
 		cl := app.Client()
+		if !cl.ServerInfo().Features.GoogleWork {
+			status = locales.DaemonFeatureUnavailable(cx)
+			redraw()
+			return
+		}
 		busy, authorizing, status = true, true, ""
 		redraw()
 		go func() {
@@ -363,6 +437,12 @@ func googleWorkspace(cx *core.Scope, app *state.AppState, back func()) core.Node
 			return motion.Input{TestID: "google-" + id, LabelFunc: func() string { return text }, Value: v.Get, OnChange: v.Set, Multiline: id == "body"}
 		}
 		cancel := func() { clearForm(); forget = false; status = ""; redraw() }
+		if app != nil && app.ConnStatus.Get() == "connected" && !app.ServerInfo.Get().Features.GoogleWork {
+			return stack(
+				button("back", locales.BrowserBack(cx), lucide.ArrowLeft, back),
+				core.View{TestID: "google-unsupported", Children: []core.Node{label(locales.DaemonFeatureUnavailable(cx))}},
+			)
+		}
 		if busy {
 			if authorizing {
 				return stack(heading(locales.GoogleWorkPending(cx)), button("stop", locales.ActionCancel(cx), lucide.X, cancelAuth))

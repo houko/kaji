@@ -86,6 +86,12 @@ type ServerFeatures struct {
 	RemoteDesktop bool `json:"remoteDesktop,omitempty"`
 	// ProjectIcons advertises project.icon.request.
 	ProjectIcons bool `json:"projectIcons,omitempty"`
+	// Kiln advertises the kiln.* 3D build, stage movie export, and GLB read RPCs.
+	Kiln bool `json:"kiln,omitempty"`
+	// GoogleWork advertises the googlework.* OAuth and Google Workspace RPCs.
+	GoogleWork bool `json:"googleWork,omitempty"`
+	// DemoWorkspace advertises workspace.create_demo.request.
+	DemoWorkspace bool `json:"demoWorkspace,omitempty"`
 }
 
 // ServerInfoPayload is sent immediately after accepting a hello handshake.

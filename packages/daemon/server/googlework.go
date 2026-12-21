@@ -39,13 +39,16 @@ func (g *googleWorkState) replaceFlow(flowID string, flow *googlework.AuthFlow) 
 	}
 }
 
-func (g *googleWorkState) clearFlow(flowID string) {
+func (g *googleWorkState) clearFlow(flowID string) bool {
 	g.mu.Lock()
-	if g.activeFlowID == flowID {
+	cleared := false
+	if g.activeFlow != nil && g.activeFlowID == flowID {
 		g.activeFlowID = ""
 		g.activeFlow = nil
+		cleared = true
 	}
 	g.mu.Unlock()
+	return cleared
 }
 
 func (g *googleWorkState) cancelFlow(flowID string) bool {
@@ -64,8 +67,17 @@ func (g *googleWorkState) cancelFlow(flowID string) bool {
 	return false
 }
 
-func (g *googleWorkState) closeAll() {
-	g.cancelFlow("")
+func (g *googleWorkState) activeWork() []protocol.DaemonBusyWork {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.activeFlow == nil {
+		return nil
+	}
+	return []protocol.DaemonBusyWork{{Kind: protocol.BusyWorkOAuth, ID: g.activeFlowID, Title: "Google Workspace OAuth"}}
+}
+
+func (g *googleWorkState) closeAll() bool {
+	return g.cancelFlow("")
 }
 
 type internalSecretStore struct {
@@ -221,6 +233,10 @@ func (d *Daemon) handleGoogleWorkRPC(ctx context.Context, client *wsClient, sm p
 		return true
 
 	case protocol.MsgGoogleWorkConnectStartReq:
+		if d.restartHeld() {
+			d.sendSessionReply(client, protocol.MsgGoogleWorkConnectStartResp, sm.RequestID, nil, errRestartHold)
+			return true
+		}
 		var req protocol.GoogleWorkConnectStartRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgGoogleWorkConnectStartResp, sm.RequestID, nil, wrapGoogleWorkError(googlework.ErrInput))
@@ -250,9 +266,22 @@ func (d *Daemon) handleGoogleWorkRPC(ctx context.Context, client *wsClient, sm p
 		}
 		flowID := "gw-" + uuid.NewString()[:8]
 		d.googlework.replaceFlow(flowID, flow)
+		if d.restartHeld() {
+			if d.googlework.cancelFlow(flowID) {
+				d.busyChanged()
+			}
+			cancel()
+			d.sendSessionReply(client, protocol.MsgGoogleWorkConnectStartResp, sm.RequestID, nil, errRestartHold)
+			return true
+		}
+		d.busyChanged()
 		go func() {
-			defer cancel()
-			defer d.googlework.clearFlow(flowID)
+			defer func() {
+				if d.googlework.clearFlow(flowID) {
+					d.busyChanged()
+				}
+				cancel()
+			}()
 			acct, waitErr := flow.Wait(flowCtx)
 			if waitErr != nil {
 				code, msg := classifyGoogleWorkError(waitErr)
@@ -293,13 +322,19 @@ func (d *Daemon) handleGoogleWorkRPC(ctx context.Context, client *wsClient, sm p
 		if len(sm.Data) > 0 {
 			_ = json.Unmarshal(sm.Data, &req)
 		}
+		canceled := d.googlework.cancelFlow(req.FlowID)
+		if canceled {
+			d.busyChanged()
+		}
 		d.sendSessionReply(client, protocol.MsgGoogleWorkConnectCancelResp, sm.RequestID, protocol.GoogleWorkConnectCancelResponse{
-			Canceled: d.googlework.cancelFlow(req.FlowID),
+			Canceled: canceled,
 		}, nil)
 		return true
 
 	case protocol.MsgGoogleWorkDisconnectReq:
-		d.googlework.closeAll()
+		if d.googlework.closeAll() {
+			d.busyChanged()
+		}
 		store := d.googleWorkStore()
 		if err := store.Delete(googlework.Key); err != nil {
 			d.sendSessionReply(client, protocol.MsgGoogleWorkDisconnectResp, sm.RequestID, nil, wrapGoogleWorkError(googlework.ErrStorage))

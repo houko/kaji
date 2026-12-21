@@ -62,11 +62,18 @@ func runFakeDaemon() {
 	})
 	go func() { _ = http.Serve(ln, mux) }()
 	exe, _ := filepath.Abs(os.Args[0])
+	if override := os.Getenv("KAJI_TEST_EXECUTABLE"); override != "" {
+		exe = override
+	}
+	buildSHA := os.Getenv("KAJI_TEST_BUILD_SHA256")
+	if buildSHA == "" {
+		buildSHA, _ = devrelease.Digest(exe)
+	}
 	revision := protocol.StudioProtocolRevision
 	if os.Getenv("KAJI_TEST_LEGACY_STUDIO") == "1" {
 		revision = 0
 	}
-	_ = mgr.WritePID(config.PIDRecord{StudioRevision: revision, PID: os.Getpid(), ListenAddr: ln.Addr().String(), ServerID: mgr.ServerID(), Version: version, DesktopManaged: true, StartedAt: time.Now(), Executable: exe})
+	_ = mgr.WritePID(config.PIDRecord{StudioRevision: revision, PID: os.Getpid(), ListenAddr: ln.Addr().String(), ServerID: mgr.ServerID(), Version: version, BuildSHA256: buildSHA, DesktopManaged: true, StartedAt: time.Now(), Executable: exe})
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
 	<-sig
@@ -371,5 +378,96 @@ func TestHandleRefreshAfterOutOfBandSwap(t *testing.T) {
 	}
 	if h.PID() != next.Instance.PID || h.Addr() != next.Instance.ListenAddr || h.Mode() != ModeManaged {
 		t.Fatalf("after Refresh: pid=%d addr=%s mode=%s; want pid=%d addr=%s", h.PID(), h.Addr(), h.Mode(), next.Instance.PID, next.Instance.ListenAddr)
+	}
+}
+
+func TestLaunchDetectsSameVersionDifferentBuildSHA256(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(fakeDaemonEnv, "1")
+
+	oldDir := t.TempDir()
+	oldBin := filepath.Join(oldDir, "kaji-0.1.0")
+	src, err := os.Open(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst, err := os.OpenFile(oldBin, os.O_CREATE|os.O_WRONLY, 0o755)
+	if err != nil {
+		src.Close()
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(dst, src); err != nil {
+		src.Close()
+		dst.Close()
+		t.Fatal(err)
+	}
+	src.Close()
+	if err := dst.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Build a second executable with the same marketing version (0.1.0) and a distinct SHA-256 digest.
+	newDir := t.TempDir()
+	newBin := filepath.Join(newDir, "kaji-0.1.0")
+	wrapper := "#!/bin/sh\nKAJI_TEST_EXECUTABLE=\"" + newBin + "\" exec \"" + oldBin + "\" \"$@\"\n"
+	if err := os.WriteFile(newBin, []byte(wrapper), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	oldSHA, err := devrelease.Digest(oldBin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newSHA, err := devrelease.Digest(newBin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if oldSHA == newSHA {
+		t.Fatal("expected distinct SHA-256 digests for old and new binaries")
+	}
+
+	home, old := startPrevious(t, oldBin)
+	if old.Version != "0.1.0" || old.BuildSHA256 != oldSHA {
+		t.Fatalf("old daemon = %+v, want version 0.1.0 sha %s", old, oldSHA)
+	}
+
+	// Point KAJI_CLI_PATH at the new 0.1.0 binary; Launch must offer a PendingUpdate even though Version is identical.
+	t.Setenv("KAJI_CLI_PATH", newBin)
+	h, err := Launch(LaunchOptions{Home: home, PreferManaged: true, AppVersion: "0.1.0", StartTimeout: 20 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := h.PendingUpdate()
+	if p == nil || p.From != "0.1.0" || p.To != "0.1.0" || p.TargetSHA256 != newSHA {
+		t.Fatalf("expected same-version PendingUpdate with TargetSHA256=%s, got %+v", newSHA, p)
+	}
+
+	// Refresh before replacing must keep PendingUpdate because the running daemon still has oldSHA.
+	if err := h.Refresh(); err != nil {
+		t.Fatalf("Refresh before replace: %v", err)
+	}
+	if h.PendingUpdate() == nil {
+		t.Fatal("Refresh cleared PendingUpdate while running daemon still had old BuildSHA256")
+	}
+
+	// Replace swaps to newBin and clears PendingUpdate.
+	res, err := h.Replace()
+	if err != nil {
+		t.Fatalf("Replace: %v", err)
+	}
+	if res.RolledBack || res.Version != "0.1.0" {
+		t.Fatalf("Replace = %+v", res)
+	}
+	inst := running(t, home)
+	if inst.PID == old.PID || inst.BuildSHA256 != newSHA || h.PendingUpdate() != nil {
+		t.Fatalf("after Replace: inst=%+v pending=%+v", inst, h.PendingUpdate())
+	}
+
+	// Launching again against the already-replaced binary offers no PendingUpdate.
+	again, err := Launch(LaunchOptions{Home: home, PreferManaged: true, AppVersion: "0.1.0"})
+	if err != nil || again.PendingUpdate() != nil {
+		t.Fatalf("launch after replace: pending=%+v err=%v", again.PendingUpdate(), err)
 	}
 }

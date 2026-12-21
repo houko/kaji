@@ -52,13 +52,13 @@ type busyAgent struct {
 
 // busyKey is the part of a DaemonBusy whose change is pushed to clients; the terminal count is not.
 type busyKey struct {
-	busy                                            bool
-	turns, permissions, schedules, workflows, moves int
-	preparing                                       bool
+	busy                                                                 bool
+	turns, permissions, schedules, workflows, moves, kilnJobs, oauthFlows int
+	preparing                                                            bool
 }
 
 func keyOf(b protocol.DaemonBusy) busyKey {
-	return busyKey{b.Busy, b.RunningTurns, b.PendingPermissions, b.RunningSchedules, b.RunningWorkflows, b.ActiveMoves, b.PreparingRestart}
+	return busyKey{b.Busy, b.RunningTurns, b.PendingPermissions, b.RunningSchedules, b.RunningWorkflows, b.ActiveMoves, b.KilnJobs, b.OAuthFlows, b.PreparingRestart}
 }
 
 // wireUpdateGate feeds the gate the agents that work on a turn; schedule runs, workflow runs and moves report through their own callbacks (see wireKeepAwake, trackWorkflowRun and publishAgentMove).
@@ -157,10 +157,18 @@ func (d *Daemon) daemonBusy() protocol.DaemonBusy {
 		}
 	}
 	d.moves.mu.Unlock()
+	for _, w := range d.kiln.activeWork() {
+		b.KilnJobs++
+		b.Work = append(b.Work, w)
+	}
+	for _, w := range d.googlework.activeWork() {
+		b.OAuthFlows++
+		b.Work = append(b.Work, w)
+	}
 	if d.terminals != nil {
 		b.Terminals = len(d.terminals.List(""))
 	}
-	b.Busy = b.RunningTurns+b.RunningSchedules+b.RunningWorkflows+b.ActiveMoves > 0
+	b.Busy = b.RunningTurns+b.RunningSchedules+b.RunningWorkflows+b.ActiveMoves+b.KilnJobs+b.OAuthFlows > 0
 	b.Reasons = busyReasons(b)
 	sort.Slice(b.Work, func(i, j int) bool {
 		if ri, rj := busyWorkRank[b.Work[i].Kind], busyWorkRank[b.Work[j].Kind]; ri != rj {
@@ -171,8 +179,15 @@ func (d *Daemon) daemonBusy() protocol.DaemonBusy {
 	return b
 }
 
-// busyWorkRank orders DaemonBusy.Work: turns, then schedule runs, workflow runs and moves.
-var busyWorkRank = map[string]int{protocol.BusyWorkTurn: 0, protocol.BusyWorkSchedule: 1, protocol.BusyWorkWorkflow: 2, protocol.BusyWorkMove: 3}
+// busyWorkRank orders DaemonBusy.Work: turns, then schedule runs, workflow runs, moves, Kiln jobs and OAuth flows.
+var busyWorkRank = map[string]int{
+	protocol.BusyWorkTurn:     0,
+	protocol.BusyWorkSchedule: 1,
+	protocol.BusyWorkWorkflow: 2,
+	protocol.BusyWorkMove:     3,
+	protocol.BusyWorkKiln:     4,
+	protocol.BusyWorkOAuth:    5,
+}
 
 // busyReasons summarizes the blocking work in English.
 func busyReasons(b protocol.DaemonBusy) []string {
@@ -189,6 +204,8 @@ func busyReasons(b protocol.DaemonBusy) []string {
 	add(b.RunningSchedules, "schedule run", "schedule runs")
 	add(b.RunningWorkflows, "workflow run", "workflow runs")
 	add(b.ActiveMoves, "agent move", "agent moves")
+	add(b.KilnJobs, "kiln job", "kiln jobs")
+	add(b.OAuthFlows, "OAuth flow", "OAuth flows")
 	return out
 }
 
