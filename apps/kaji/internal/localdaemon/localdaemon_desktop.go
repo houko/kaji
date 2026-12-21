@@ -4,6 +4,7 @@ package localdaemon
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +13,7 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
-	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -20,9 +21,7 @@ import (
 type Mode string
 
 const (
-	// ModeEmbedded runs the daemon inside the app process: it stops when the app quits.
-	ModeEmbedded Mode = "embedded"
-	// ModeManaged runs the bundled kaji CLI as a detached `kaji daemon run` the app started and may stop on quit.
+	// ModeManaged runs the kaji CLI as a detached `kaji daemon run` the app started and may stop on quit.
 	ModeManaged Mode = "managed"
 	// ModeExternal is a daemon someone else started (`kaji daemon start`, a service); the app only connects to it.
 	ModeExternal Mode = "external"
@@ -34,29 +33,30 @@ const defaultListen = "127.0.0.1:6767"
 type LaunchOptions struct {
 	Home   string
 	Listen string // empty: adopt this home's daemon, else 127.0.0.1:6767 with an ephemeral-port fallback
-	// PreferManaged runs the bundled CLI out of process when the build ships one, so agents can outlive the app.
+	// PreferManaged is retained for callers; local daemons always run out of process via kaji-cli.
 	PreferManaged bool
-	// AppVersion is this app's daemon version (server.Version by default): an app-managed daemon of another version is adopted with a PendingUpdate, and Replace swaps it for this version once it is idle.
+	// AppVersion is this app's version: an app-managed daemon of another version is adopted with a PendingUpdate, and Replace swaps it once it is idle.
 	AppVersion string
 	// StartTimeout bounds a managed daemon's startup; zero uses the control default.
 	StartTimeout time.Duration
 }
 
-// Launch connects the app to its local daemon: it adopts one already serving the home, else starts the bundled CLI detached when PreferManaged, else embeds the daemon in this process. An app-managed daemon of another version is adopted too, not stopped, since it may be running agents: the handle reports a PendingUpdate and Replace swaps it once it is idle.
+// Launch connects the app to its local daemon: it adopts one already serving the home, else starts the active kaji-cli detached. An app-managed daemon of another version is adopted too, not stopped, since it may be running agents: the handle reports a PendingUpdate and Replace swaps it once it is idle. Returns ErrNoDaemonBinary if no kaji-cli executable exists.
 func Launch(opts LaunchOptions) (*Handle, error) {
-	if opts.AppVersion == "" {
-		opts.AppVersion = server.Version
-	}
 	if opts.Listen == "" {
 		if inst, ok, err := control.Find(opts.Home); err == nil && ok && inst.Healthy {
-			ownedByApp := inst.DesktopManaged && !inst.Embedded
-			if !ownedByApp {
+			if !inst.DesktopManaged {
 				return &Handle{mode: ModeExternal, home: opts.Home, addr: inst.ListenAddr, pid: inst.PID}, nil
 			}
 			h := &Handle{mode: ModeManaged, home: opts.Home, addr: inst.ListenAddr, pid: inst.PID, startTimeout: opts.StartTimeout}
+			active := ActiveCLI(opts.Home)
+			targetVer := opts.AppVersion
+			if selVer, selBin, ok := devrelease.SelectedDaemon(opts.Home); ok && sameExecutable(active, selBin) && selVer != "" {
+				targetVer = selVer
+			}
 			// Bundles can have the same marketing version but different Studio RPCs.
-			if opts.AppVersion != "" && (inst.Version != opts.AppVersion || inst.StudioRevision < protocol.StudioProtocolRevision) && ManagedSupported() {
-				h.pending = &PendingUpdate{From: inst.Version, To: opts.AppVersion, Executable: inst.Executable}
+			if active != "" && !sameExecutable(inst.Executable, active) && targetVer != "" && (inst.Version != targetVer || inst.StudioRevision < protocol.StudioProtocolRevision) {
+				h.pending = &PendingUpdate{From: inst.Version, To: targetVer, Executable: inst.Executable}
 			}
 			return h, nil
 		} else if control.Healthy(defaultListen) {
@@ -64,31 +64,31 @@ func Launch(opts LaunchOptions) (*Handle, error) {
 			return &Handle{mode: ModeExternal, home: opts.Home, addr: defaultListen}, nil
 		}
 	}
-	if opts.PreferManaged && ManagedSupported() {
-		if h, err := StartManaged(opts.Home, opts.Listen, opts.StartTimeout); err == nil {
-			h.startTimeout = opts.StartTimeout
-			return h, nil
-		}
+	if ActiveCLI(opts.Home) == "" {
+		return nil, ErrNoDaemonBinary
 	}
-	listen := opts.Listen
-	if listen == "" {
-		listen = defaultListen
-	}
-	h, err := Start(opts.Home, listen)
-	if err != nil && opts.Listen == "" {
+	h, err := StartManaged(opts.Home, opts.Listen, opts.StartTimeout)
+	if err != nil && opts.Listen == "" && isAddrInUseErr(err) {
 		// Fall back to an ephemeral port when 6767 is taken by another service.
-		h, err = Start(opts.Home, "127.0.0.1:0")
+		h, err = StartManaged(opts.Home, "127.0.0.1:0", opts.StartTimeout)
 	}
 	return h, err
 }
 
-// Handle wraps the desktop app's local Kaji daemon, embedded in this process or running as the bundled CLI.
+func isAddrInUseErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "address already in use") || strings.Contains(msg, "bind:")
+}
+
+// Handle wraps the desktop app's local Kaji daemon running as a kaji-cli process.
 type Handle struct {
 	mu          sync.Mutex
 	mode        Mode
 	home        string
 	addr        string
-	daemon      *server.Daemon
 	pid         int
 	keepRunning bool
 	forUpdate   bool
@@ -98,59 +98,11 @@ type Handle struct {
 	startTimeout time.Duration
 }
 
-// Start launches an in-process Kaji daemon listening on listenAddr (e.g. "127.0.0.1:6767" or "127.0.0.1:0"). A restart request replaces it in place on the same address.
-func Start(homeDir, listenAddr string) (*Handle, error) {
-	h := &Handle{mode: ModeEmbedded, home: homeDir}
-	d, err := h.startEmbedded(listenAddr)
-	if err != nil {
-		return nil, err
-	}
-	h.daemon = d
-	h.addr = d.Addr()
-	h.pid = os.Getpid()
-	return h, nil
-}
-
-func (h *Handle) startEmbedded(listenAddr string) (*server.Daemon, error) {
-	return server.Start(server.Options{
-		HomeDir:        h.home,
-		ListenAddr:     listenAddr,
-		DesktopManaged: true,
-		Embedded:       true,
-		OnLifecycle:    h.onEmbeddedLifecycle,
-	})
-}
-
-// onEmbeddedLifecycle restarts the embedded daemon on its previous address; a shutdown leaves it closed until the app starts it again.
-func (h *Handle) onEmbeddedLifecycle(in server.LifecycleIntent) {
-	if in.Action != server.LifecycleRestart {
-		return
-	}
-	h.mu.Lock()
-	addr := h.addr
-	h.mu.Unlock()
-	var d *server.Daemon
-	var err error
-	// The old listener was just closed; retry briefly in case the port is still being released.
-	for i := 0; i < 20; i++ {
-		if d, err = h.startEmbedded(addr); err == nil {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	if err != nil {
-		return
-	}
-	h.mu.Lock()
-	h.daemon = d
-	h.mu.Unlock()
-}
-
-// StartManaged launches the bundled kaji CLI as a detached daemon for homeDir, or adopts a healthy one already serving it.
+// StartManaged launches the active kaji CLI as a detached daemon for homeDir, or adopts a healthy one already serving it.
 func StartManaged(homeDir, listenAddr string, timeout time.Duration) (*Handle, error) {
-	bin := BundledCLI()
+	bin := ActiveCLI(homeDir)
 	if bin == "" {
-		return nil, os.ErrNotExist
+		return nil, ErrNoDaemonBinary
 	}
 	var args []string
 	if listenAddr != "" {
@@ -161,7 +113,24 @@ func StartManaged(homeDir, listenAddr string, timeout time.Duration) (*Handle, e
 	if err != nil {
 		return nil, err
 	}
-	return &Handle{mode: ModeManaged, home: homeDir, addr: res.Instance.ListenAddr, pid: res.Instance.PID}, nil
+	return &Handle{mode: ModeManaged, home: homeDir, addr: res.Instance.ListenAddr, pid: res.Instance.PID, startTimeout: timeout}, nil
+}
+
+// ActiveCLI resolves the kaji-cli binary to run for home:
+// 1. $KAJI_CLI_PATH (when set)
+// 2. verified <home>/daemon-builds/selected.json matching protocol.ProtocolVersion
+// 3. sibling BundledCLI() beside the desktop executable.
+func ActiveCLI(home string) string {
+	if p := strings.TrimSpace(os.Getenv("KAJI_CLI_PATH")); p != "" {
+		if isExecutable(p) {
+			return p
+		}
+		return ""
+	}
+	if sel := devrelease.ActiveDaemonBinary(home); sel != "" {
+		return sel
+	}
+	return bundledSiblingCLI()
 }
 
 // BundledCLI returns the kaji CLI shipped beside the app executable (macOS Contents/MacOS/<id>.kaji-cli, Windows kaji-cli.exe, Linux kaji-cli), or KAJI_CLI_PATH when set; empty when this build has none.
@@ -172,6 +141,10 @@ func BundledCLI() string {
 		}
 		return ""
 	}
+	return bundledSiblingCLI()
+}
+
+func bundledSiblingCLI() string {
 	exe, err := os.Executable()
 	if err != nil {
 		return ""
@@ -197,15 +170,26 @@ func isExecutable(p string) bool {
 	return err == nil && !info.IsDir() && (info.Mode()&0o111 != 0 || strings.HasSuffix(strings.ToLower(p), ".exe"))
 }
 
-// Mode reports whether the daemon is embedded or managed.
+func sameExecutable(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	ia, errA := os.Stat(a)
+	ib, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(ia, ib)
+}
+
+// Mode reports whether the daemon is managed or external.
 func (h *Handle) Mode() Mode {
 	if h == nil {
 		return ""
 	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	return h.mode
 }
 
-// PID is the process the daemon runs in (this app's for an embedded daemon).
+// PID is the process the daemon runs in.
 func (h *Handle) PID() int {
 	if h == nil {
 		return 0
@@ -231,6 +215,36 @@ func (h *Handle) Addr() string {
 	return h.addr
 }
 
+// Refresh re-reads the home's PID record and /health after an out-of-band CLI swap or restart, updating the handle's addr, pid, and mode.
+func (h *Handle) Refresh() error {
+	if h == nil {
+		return nil
+	}
+	h.mu.Lock()
+	home := h.home
+	h.mu.Unlock()
+	inst, ok, err := control.Find(home)
+	if err != nil {
+		return err
+	}
+	if !ok || !inst.Healthy {
+		return fmt.Errorf("no healthy daemon running for %s", home)
+	}
+	h.mu.Lock()
+	h.addr = inst.ListenAddr
+	h.pid = inst.PID
+	if inst.DesktopManaged {
+		h.mode = ModeManaged
+	} else {
+		h.mode = ModeExternal
+	}
+	if h.pending != nil && inst.Version == h.pending.To && inst.StudioRevision >= protocol.StudioProtocolRevision {
+		h.pending = nil
+	}
+	h.mu.Unlock()
+	return nil
+}
+
 // SetKeepRunning chooses whether Close leaves a managed daemon running after the app quits.
 func (h *Handle) SetKeepRunning(keep bool) {
 	if h == nil {
@@ -243,30 +257,29 @@ func (h *Handle) SetKeepRunning(keep bool) {
 
 // PreserveForUpdate stops a managed daemon on quit so its replacement can adopt the existing PTY workers.
 func (h *Handle) PreserveForUpdate() {
+	if h == nil {
+		return
+	}
 	h.mu.Lock()
 	h.forUpdate = true
 	h.mu.Unlock()
 }
 
-// Close releases the daemon as the app quits: an embedded daemon closes, keeping terminals in their PTY workers; a managed daemon is stopped unless keep-running is set.
+// Close releases the daemon as the app quits: a managed daemon is stopped unless keep-running is set.
 func (h *Handle) Close() {
 	if h == nil {
 		return
 	}
 	h.mu.Lock()
-	d, mode, keep, update := h.daemon, h.mode, h.keepRunning, h.forUpdate
+	mode, keep, update := h.mode, h.keepRunning, h.forUpdate
 	h.mu.Unlock()
-	switch mode {
-	case ModeEmbedded:
-		if d != nil {
-			d.Close()
-		}
-	case ModeManaged:
-		if update {
-			_ = h.stop(true)
-		} else if !keep {
-			_ = h.Stop()
-		}
+	if mode != ModeManaged {
+		return
+	}
+	if update {
+		_ = h.stop(true)
+	} else if !keep {
+		_ = h.Stop()
 	}
 }
 
@@ -280,19 +293,22 @@ func (h *Handle) stop(keepTerminals bool) error {
 		return nil
 	}
 	h.mu.Lock()
-	d, mode, home, addr, update := h.daemon, h.mode, h.home, h.addr, h.forUpdate
+	home, addr, update := h.home, h.addr, h.forUpdate
 	h.mu.Unlock()
-	if mode == ModeEmbedded {
-		if d != nil {
-			d.Shutdown(keepTerminals)
-		}
-		return nil
-	}
+	wsURL := "ws://" + addr + "/ws"
 	_, err := control.Stop(home, control.StopOptions{
 		Timeout: 8 * time.Second,
-		Force:   !update,
-		RequestShutdown: func(ctx context.Context, _ control.Instance) error {
-			cl := client.New(client.Options{URL: "ws://" + addr + "/ws", ClientType: protocol.ClientDesktop}, client.EventHandlers{})
+		Force:   !update && !keepTerminals,
+		RequestShutdown: func(ctx context.Context, inst control.Instance) error {
+			target := wsURL
+			if inst.ListenAddr != "" {
+				target = "ws://" + inst.ListenAddr + "/ws"
+			}
+			cl := client.New(client.Options{
+				URL:        target,
+				ClientType: protocol.ClientDesktop,
+				AuthToken:  LocalCredential(home, target),
+			}, client.EventHandlers{})
 			if err := cl.Connect(ctx); err != nil {
 				return err
 			}
@@ -306,5 +322,5 @@ func (h *Handle) stop(keepTerminals bool) error {
 
 func Supported() bool { return true }
 
-// ManagedSupported reports whether this build ships a kaji CLI the app can run as a detached daemon.
-func ManagedSupported() bool { return BundledCLI() != "" }
+// ManagedSupported reports whether a kaji CLI binary is available to run as a detached daemon.
+func ManagedSupported() bool { return ActiveCLI("") != "" }

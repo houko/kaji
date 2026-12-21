@@ -94,16 +94,13 @@ func (s *AppState) applyKeepAwake(st protocol.KeepAwakeStatus) {
 	}
 }
 
-// AgentsStoppedByQuit counts the running agents that quitting the app would stop: those of the local daemon while it runs inside the app, or is managed by it without keep-running. Agents are known only while the local host is the active one.
+// AgentsStoppedByQuit counts the running agents that quitting the app would stop: those of the local daemon while it is managed by the app without keep-running. Agents are known only while the local host is the active one.
 func (s *AppState) AgentsStoppedByQuit() int {
 	lc := s.Lifecycle
-	switch lc.Mode.GetUntracked() {
-	case string(localdaemon.ModeEmbedded):
-	case string(localdaemon.ModeManaged):
-		if keep, _ := lc.prefs(); keep {
-			return 0
-		}
-	default:
+	if lc.Mode.GetUntracked() != string(localdaemon.ModeManaged) {
+		return 0
+	}
+	if keep, _ := lc.prefs(); keep {
 		return 0
 	}
 	if s.ActiveHostID.GetUntracked() != "local" {

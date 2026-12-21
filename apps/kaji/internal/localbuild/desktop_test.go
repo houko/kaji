@@ -55,3 +55,18 @@ func TestBadSelectionDoesNotActivate(t *testing.T) {
 		t.Fatalf("selected after failed build: %+v %v", got, err)
 	}
 }
+
+func TestDaemonTargetSelection(t *testing.T) {
+	home := t.TempDir()
+	m, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.DaemonTarget(Target{ID: "../bad"}); err == nil {
+		t.Fatal("invalid daemon digest accepted")
+	}
+	sel, err := m.LoadDaemonSelection()
+	if err != nil || sel.Current.ID != "" || sel.Current.Binary != "" {
+		t.Fatalf("empty selection = %+v %v", sel, err)
+	}
+}

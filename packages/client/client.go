@@ -314,6 +314,12 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, infoCh
 			c.mu.Lock()
 			wasConnected := c.connected
 			c.connected = false
+			terms := make([]*TerminalConn, 0, len(c.termSlots))
+			for _, tc := range c.termSlots {
+				terms = append(terms, tc)
+			}
+			c.termSlots = make(map[uint8]*TerminalConn)
+			c.termEarlyBuf = make(map[uint8][][]byte)
 			for id, p := range c.pending {
 				close(p.ch)
 				delete(c.pending, id)
@@ -325,6 +331,9 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, infoCh
 			c.endAllRemoteDesktopLocked("the connection to the computer was lost")
 			routes := c.takeRoutesLocked()
 			c.mu.Unlock()
+			for _, tc := range terms {
+				tc.closeLocal()
+			}
 			failRoutes(routes, err)
 			if wasConnected && c.handlers.OnDisconnect != nil {
 				c.handlers.OnDisconnect(err)

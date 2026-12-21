@@ -24,9 +24,6 @@ func Takeover(home string, spec Spec, requestShutdown func(ctx context.Context, 
 	if inst, ok, err := control.Find(home); err != nil {
 		return Status{}, err
 	} else if ok && !inst.ServiceManaged {
-		if inst.Embedded {
-			return Status{}, control.ErrEmbedded
-		}
 		if _, err := control.Stop(home, control.StopOptions{RequestShutdown: requestShutdown}); err != nil {
 			return Status{}, fmt.Errorf("stop the running daemon: %w", err)
 		}

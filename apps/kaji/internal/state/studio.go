@@ -30,6 +30,7 @@ type StudioState struct {
 func NewStudio(cx *core.Scope, app *AppState) *StudioState {
 	s := &StudioState{app: app, cx: cx, lifetime: cx.Context(), Busy: core.NewSignal(cx, false), Ready: core.NewSignal(cx, false), Staff: core.NewSignalFunc(cx, []protocol.StudioEmployee(nil), slices.Equal[[]protocol.StudioEmployee]), Profile: app.StudioCompany.Profile}
 	cx.Effect(func() {
+		_ = app.ConnGen.Get()
 		if app.ConnStatus.Get() == "connected" {
 			cx.Untrack(s.Refresh)
 		} else {

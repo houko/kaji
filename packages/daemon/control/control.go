@@ -66,9 +66,6 @@ type StopResult struct {
 	Forced bool   `json:"forced,omitempty"`
 }
 
-// ErrEmbedded is returned when the daemon to stop runs inside the desktop app, whose process must not be signalled.
-var ErrEmbedded = errors.New("the daemon runs inside the Kaji desktop app; stop it from the app or quit the app")
-
 // ErrUnresponsive is returned when the recorded daemon process is alive but does not answer /health, so Stop will not signal it without Force.
 var ErrUnresponsive = errors.New("the recorded daemon process does not answer /health")
 
@@ -201,9 +198,6 @@ func Stop(home string, opts StopOptions) (StopResult, error) {
 		cancel()
 	}
 	if !requested {
-		if inst.Embedded {
-			return StopResult{PID: inst.PID}, ErrEmbedded
-		}
 		if !inst.Healthy && !opts.Force {
 			// Without a /health answer nothing proves the recorded PID is still the daemon: after a crash the OS may have reused it for an unrelated process.
 			return StopResult{PID: inst.PID}, fmt.Errorf("%w (pid %d, %s); rerun with --force to signal it anyway", ErrUnresponsive, inst.PID, inst.ListenAddr)
@@ -212,37 +206,28 @@ func Stop(home string, opts StopOptions) (StopResult, error) {
 			return StopResult{PID: inst.PID}, fmt.Errorf("signal daemon pid %d: %w", inst.PID, err)
 		}
 	}
-	if waitGone(mgr, inst, timeout) {
+	if waitGone(inst, timeout) {
 		return StopResult{Action: "stopped", PID: inst.PID}, nil
 	}
 	if !opts.Force {
 		return StopResult{PID: inst.PID}, fmt.Errorf("daemon pid %d did not exit within %s; rerun with --force", inst.PID, timeout)
 	}
-	if inst.Embedded {
-		return StopResult{PID: inst.PID}, ErrEmbedded
-	}
 	if p, err := os.FindProcess(inst.PID); err == nil {
 		_ = p.Kill()
 	}
-	if waitGone(mgr, inst, killTimeout) {
+	if waitGone(inst, killTimeout) {
 		mgr.ClearPID()
 		return StopResult{Action: "killed", PID: inst.PID, Forced: true}, nil
 	}
 	return StopResult{PID: inst.PID}, fmt.Errorf("daemon pid %d survived a forced kill", inst.PID)
 }
 
-// waitGone waits until the daemon process exits or (for an embedded daemon, whose host process stays) its PID record is withdrawn or replaced.
-func waitGone(mgr *config.Manager, inst Instance, timeout time.Duration) bool {
+// waitGone waits until the daemon process exits.
+func waitGone(inst Instance, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	for {
 		if !ProcessAlive(inst.PID) {
 			return true
-		}
-		rec, err := mgr.ReadPID()
-		if errors.Is(err, os.ErrNotExist) || (err == nil && !rec.StartedAt.Equal(inst.StartedAt)) {
-			if inst.Embedded {
-				return true
-			}
 		}
 		if time.Now().After(deadline) {
 			return false

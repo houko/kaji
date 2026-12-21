@@ -132,21 +132,6 @@ func TestStartReportsEarlyExit(t *testing.T) {
 	}
 }
 
-func TestStopRefusesToSignalEmbeddedDaemon(t *testing.T) {
-	home := t.TempDir()
-	mgr, err := config.Open(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// This test process plays the desktop app that hosts the daemon.
-	if err := mgr.WritePID(config.PIDRecord{PID: os.Getpid(), ListenAddr: "127.0.0.1:1", Embedded: true, StartedAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Stop(home, StopOptions{Timeout: time.Second}); !errors.Is(err, ErrEmbedded) {
-		t.Fatalf("expected ErrEmbedded, got %v", err)
-	}
-}
-
 func TestStopWillNotSignalUnresponsivePIDWithoutForce(t *testing.T) {
 	home := t.TempDir()
 	mgr, err := config.Open(home)

@@ -18,6 +18,7 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
+	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -38,16 +39,20 @@ func runFakeDaemon() {
 		os.Exit(3)
 	}
 	home := ""
+	listen := "127.0.0.1:0"
 	for i, a := range os.Args {
 		if a == "--home" && i+1 < len(os.Args) {
 			home = os.Args[i+1]
+		}
+		if a == "--listen" && i+1 < len(os.Args) {
+			listen = os.Args[i+1]
 		}
 	}
 	mgr, err := config.Open(home)
 	if err != nil {
 		os.Exit(4)
 	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := net.Listen("tcp", listen)
 	if err != nil {
 		os.Exit(5)
 	}
@@ -235,5 +240,136 @@ func TestStudioDetectsMissingRPCsAtSameVersion(t *testing.T) {
 	h, err := Launch(LaunchOptions{Home: home, PreferManaged: true, AppVersion: "0.9.0"})
 	if err != nil || h.PendingUpdate() == nil || h.PID() != old.PID {
 		t.Fatalf("expected a deferred update, got %v %v", h, err)
+	}
+}
+
+func TestLaunchReturnsErrNoDaemonBinaryWithoutCLI(t *testing.T) {
+	t.Setenv("KAJI_CLI_PATH", filepath.Join(t.TempDir(), "does-not-exist"))
+	home := t.TempDir()
+	_, err := Launch(LaunchOptions{Home: home, Listen: "127.0.0.1:0"})
+	if !errors.Is(err, ErrNoDaemonBinary) {
+		t.Fatalf("Launch without CLI = %v, want ErrNoDaemonBinary", err)
+	}
+}
+
+func TestActiveCLISelectionPrecedence(t *testing.T) {
+	previous, current, _ := fakeCLIs(t)
+	home := t.TempDir()
+
+	// Without KAJI_CLI_PATH, verified selected.json wins.
+	t.Setenv("KAJI_CLI_PATH", "")
+	sum, err := devrelease.Digest(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := devrelease.SelectDaemon(home, devrelease.DaemonTarget{
+		Binary:   current,
+		SHA256:   sum,
+		Version:  "1.0.0",
+		Protocol: protocol.ProtocolVersion,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := ActiveCLI(home); got != current {
+		t.Fatalf("ActiveCLI(home) = %q, want %q", got, current)
+	}
+
+	// $KAJI_CLI_PATH takes precedence over selected.json.
+	t.Setenv("KAJI_CLI_PATH", previous)
+	if got := ActiveCLI(home); got != previous {
+		t.Fatalf("ActiveCLI with KAJI_CLI_PATH = %q, want %q", got, previous)
+	}
+}
+
+func TestReplaceWithHotSwapSameAddressAndRollback(t *testing.T) {
+	previous, _, broken := fakeCLIs(t)
+	// Use a distinct file copy for current (separate inode from broken, which is a symlink to self).
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := filepath.Join(t.TempDir(), "kaji-1.0.0")
+	src, err := os.Open(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst, err := os.OpenFile(current, os.O_CREATE|os.O_WRONLY, 0o755)
+	if err != nil {
+		src.Close()
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(dst, src); err != nil {
+		src.Close()
+		dst.Close()
+		t.Fatal(err)
+	}
+	src.Close()
+	if err := dst.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("KAJI_CLI_PATH", previous)
+	home, old := startPrevious(t, previous)
+
+	// Adopted at same version (no PendingUpdate).
+	h, err := Launch(LaunchOptions{Home: home, AppVersion: "0.9.0", StartTimeout: 20 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.PendingUpdate() != nil {
+		t.Fatalf("unexpected pending update: %+v", h.PendingUpdate())
+	}
+
+	// Hot-swap directly via ReplaceWith keeping the same listen address.
+	res, err := h.ReplaceWith(current, "1.0.0")
+	if err != nil {
+		t.Fatalf("ReplaceWith current: %v", err)
+	}
+	if res.RolledBack || res.Version != "1.0.0" {
+		t.Fatalf("ReplaceWith result = %+v", res)
+	}
+	inst := running(t, home)
+	if inst.Version != "1.0.0" || inst.PID == old.PID || inst.ListenAddr != old.ListenAddr || h.PID() != inst.PID || h.Addr() != old.ListenAddr {
+		t.Fatalf("after ReplaceWith: inst=%+v old=%+v handle=(pid=%d addr=%s)", inst, old, h.PID(), h.Addr())
+	}
+
+	// ReplaceWith broken binary rolls back automatically to 1.0.0 on the same address.
+	rb, err := h.ReplaceWith(broken, "2.0.0")
+	if err != nil {
+		t.Fatalf("ReplaceWith broken: %v", err)
+	}
+	if !rb.RolledBack || rb.Version != "1.0.0" {
+		t.Fatalf("rollback result = %+v", rb)
+	}
+	afterRB := running(t, home)
+	if afterRB.Version != "1.0.0" || afterRB.ListenAddr != old.ListenAddr || h.PID() != afterRB.PID {
+		t.Fatalf("after rollback: inst=%+v handle=(pid=%d addr=%s)", afterRB, h.PID(), h.Addr())
+	}
+}
+
+func TestHandleRefreshAfterOutOfBandSwap(t *testing.T) {
+	previous, current, _ := fakeCLIs(t)
+	t.Setenv("KAJI_CLI_PATH", previous)
+	home, old := startPrevious(t, previous)
+
+	h, err := Launch(LaunchOptions{Home: home, AppVersion: "0.9.0", StartTimeout: 20 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Swap out-of-band (as `kaji daemon swap` would).
+	if _, err := control.Stop(home, control.StopOptions{Timeout: 5 * time.Second, Force: true}); err != nil {
+		t.Fatal(err)
+	}
+	next, err := control.Start(control.StartOptions{Home: home, Binary: current, Args: []string{"--listen", old.ListenAddr, "--desktop-managed"}, Timeout: 20 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := h.Refresh(); err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	if h.PID() != next.Instance.PID || h.Addr() != next.Instance.ListenAddr || h.Mode() != ModeManaged {
+		t.Fatalf("after Refresh: pid=%d addr=%s mode=%s; want pid=%d addr=%s", h.PID(), h.Addr(), h.Mode(), next.Instance.PID, next.Instance.ListenAddr)
 	}
 }

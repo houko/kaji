@@ -18,6 +18,7 @@ import (
 func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 	lc := app.Lifecycle
 	cx.Effect(func() {
+		_ = app.ConnGen.Get()
 		// The handshake can publish ServerInfo before Connect installs the client.
 		if app.ConnStatus.Get() == "connected" {
 			cx.Untrack(app.RefreshDaemonStatus)
@@ -40,8 +41,6 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 		switch {
 		case !isLocal():
 			mode = locales.DaemonModeRemote(cx)
-		case lc.Mode.Get() == string(localdaemon.ModeEmbedded):
-			mode = locales.DaemonModeEmbedded(cx)
 		case lc.Mode.Get() == string(localdaemon.ModeManaged):
 			mode = locales.DaemonModeManaged(cx)
 		case st["serviceManaged"] == true:
@@ -105,7 +104,7 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool {
 							switch lc.Mode.Get() {
-							case string(localdaemon.ModeEmbedded), string(localdaemon.ModeManaged), "stopped":
+							case string(localdaemon.ModeManaged), "stopped":
 								return desktop && isLocal()
 							}
 							return false

@@ -26,9 +26,16 @@ type Store struct {
 	Desktop bool
 }
 
+const (
+	ComponentFull   = "full"
+	ComponentServer = "server"
+)
+
 type Manifest struct {
+	Component                                        string `json:"Component,omitempty"`
 	Revision, Source, Platform, App, Server, Channel string
 	Protocol                                         int
+	StudioRevision                                   int `json:"StudioRevision,omitempty"`
 }
 
 func Hash(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
@@ -79,9 +86,15 @@ func (l Store) Verify(id string) (Manifest, error) {
 	if _, err := hex.DecodeString(id); err != nil || len(id) != 64 {
 		return Manifest{}, errors.New("expected the complete build digest")
 	}
-	return verifyDirectory(l.Release(id), id)
+	return verifyDirectory(l.Release(id), id, false)
 }
-func verifyDirectory(dir, id string) (Manifest, error) {
+func (l Store) VerifyDaemon(id string) (Manifest, error) {
+	if _, err := hex.DecodeString(id); err != nil || len(id) != 64 {
+		return Manifest{}, errors.New("expected the complete build digest")
+	}
+	return verifyDirectory(l.Release(id), id, true)
+}
+func verifyDirectory(dir, id string, daemonOnly bool) (Manifest, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, "release.json"))
 	if err != nil {
 		return Manifest{}, err
@@ -96,7 +109,22 @@ func verifyDirectory(dir, id string) (Manifest, error) {
 	if m.Source != "github.com/yldm-ai/kaji" || m.Platform != runtime.GOOS+"/"+runtime.GOARCH || m.Channel != "development" || m.Protocol != protocol.ProtocolVersion || len(m.Revision) != 40 {
 		return m, errors.New("incompatible development release")
 	}
-	for name, want := range map[string]string{"kaji": m.App, "kaji-cli": m.Server} {
+	var files map[string]string
+	if daemonOnly {
+		if m.Component != "" && m.Component != ComponentFull && m.Component != ComponentServer {
+			return m, errors.New("incompatible development release component")
+		}
+		if m.Server == "" {
+			return m, errors.New("missing server digest in release manifest")
+		}
+		files = map[string]string{"kaji-cli": m.Server}
+	} else {
+		if m.Component != "" && m.Component != ComponentFull {
+			return m, errors.New("incompatible development release component")
+		}
+		files = map[string]string{"kaji": m.App, "kaji-cli": m.Server}
+	}
+	for name, want := range files {
 		file := Binary(dir, name)
 		info, err := os.Lstat(file)
 		if err != nil || !info.Mode().IsRegular() {
@@ -146,6 +174,9 @@ func (l Store) Pack(ctx context.Context, directory, ref string) (string, error) 
 	if err != nil {
 		return "", err
 	}
+	if err = os.MkdirAll(l.Root, 0700); err != nil {
+		return "", err
+	}
 	temp, err := os.MkdirTemp(l.Root, ".package-")
 	if err != nil {
 		return "", err
@@ -170,7 +201,7 @@ func (l Store) Pack(ctx context.Context, directory, ref string) (string, error) 
 			return "", errors.New("expected a Kaji repository")
 		}
 	}
-	m := Manifest{Revision: rev, Source: "github.com/yldm-ai/kaji", Platform: runtime.GOOS + "/" + runtime.GOARCH, Protocol: protocol.ProtocolVersion, Channel: "development"}
+	m := Manifest{Component: ComponentFull, Revision: rev, Source: "github.com/yldm-ai/kaji", Platform: runtime.GOOS + "/" + runtime.GOARCH, Protocol: protocol.ProtocolVersion, StudioRevision: protocol.StudioProtocolRevision, Channel: "development"}
 	// Match the physical working directory seen by Go even when the Kaji home is behind a symlink (including /var on macOS).
 	src, err = filepath.EvalSymlinks(src)
 	if err != nil {
@@ -198,6 +229,62 @@ func (l Store) Pack(ctx context.Context, directory, ref string) (string, error) 
 	return l.Publish(out, m)
 }
 
+// PackDaemon builds only the backend CLI/daemon (./apps/cli -> kaji-cli) from a Git snapshot without building the desktop UI.
+func (l Store) PackDaemon(ctx context.Context, directory, ref string) (string, error) {
+	repo, rev, err := Resolve(ctx, directory, ref)
+	if err != nil {
+		return "", err
+	}
+	if err = os.MkdirAll(l.Root, 0700); err != nil {
+		return "", err
+	}
+	temp, err := os.MkdirTemp(l.Root, ".package-daemon-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(temp)
+	src, out := filepath.Join(temp, "source"), filepath.Join(temp, "bin")
+	for _, p := range []string{src, out, filepath.Join(l.Root, "versions")} {
+		if err = os.MkdirAll(p, 0700); err != nil {
+			return "", err
+		}
+	}
+	archive := filepath.Join(temp, "code.tar")
+	if _, err = runIn(ctx, repo, nil, "git", "archive", "--format=tar", "-o", archive, rev); err != nil {
+		return "", err
+	}
+	if _, err = runIn(ctx, src, nil, "tar", "-xf", archive); err != nil {
+		return "", err
+	}
+	data, err := os.ReadFile(filepath.Join(src, "apps", "cli", "go.mod"))
+	if err != nil || !strings.HasPrefix(string(data), "module github.com/yldm-ai/kaji/apps/cli\n") {
+		return "", errors.New("expected a Kaji repository")
+	}
+	m := Manifest{
+		Component:      ComponentServer,
+		Revision:       rev,
+		Source:         "github.com/yldm-ai/kaji",
+		Platform:       runtime.GOOS + "/" + runtime.GOARCH,
+		Protocol:       protocol.ProtocolVersion,
+		StudioRevision: protocol.StudioProtocolRevision,
+		Channel:        "development",
+	}
+	src, err = filepath.EvalSymlinks(src)
+	if err != nil {
+		return "", err
+	}
+	env := append(os.Environ(), "GOWORK="+filepath.Join(src, "go.work"), "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
+	path := Binary(out, "kaji-cli")
+	ld := "-X github.com/yldm-ai/kaji/packages/daemon/server.Version=" + Version(m) + " -X main.developmentRevision=" + rev
+	if _, err = runIn(ctx, src, env, "go", "build", "-buildvcs=false", "-trimpath", "-ldflags", ld, "-o", path, "./apps/cli"); err != nil {
+		return "", err
+	}
+	if m.Server, err = Digest(path); err != nil {
+		return "", err
+	}
+	return l.Publish(out, m)
+}
+
 func Version(m Manifest) string { return "0.1.0-dev." + m.Revision }
 
 func (l Store) Publish(out string, m Manifest) (string, error) {
@@ -206,6 +293,9 @@ func (l Store) Publish(out string, m Manifest) (string, error) {
 		return "", err
 	}
 	defer lock.Release()
+	if err := os.MkdirAll(filepath.Join(l.Root, "versions"), 0700); err != nil {
+		return "", err
+	}
 	path := filepath.Join(out, "release.json")
 	if err := WriteJSON(path, m); err != nil {
 		return "", err
@@ -214,7 +304,8 @@ func (l Store) Publish(out string, m Manifest) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err = verifyDirectory(out, id); err != nil {
+	daemonOnly := m.Component == ComponentServer
+	if _, err = verifyDirectory(out, id, daemonOnly); err != nil {
 		return "", err
 	}
 	if _, err = os.Stat(l.Release(id)); errors.Is(err, os.ErrNotExist) {
@@ -224,8 +315,14 @@ func (l Store) Publish(out string, m Manifest) (string, error) {
 	} else if err != nil {
 		return "", err
 	}
-	if _, err = l.Verify(id); err != nil {
-		return "", err
+	if daemonOnly {
+		if _, err = l.VerifyDaemon(id); err != nil {
+			return "", err
+		}
+	} else {
+		if _, err = l.Verify(id); err != nil {
+			return "", err
+		}
 	}
 	return id, WriteJSON(filepath.Join(l.Root, "latest.json"), id)
 }

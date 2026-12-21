@@ -29,6 +29,9 @@ type ReplaceResult struct {
 // ErrReplaceFailed is returned, wrapped, when the new daemon did not come up and the previous one could not be started again.
 var ErrReplaceFailed = errors.New("the updated daemon did not start")
 
+// ErrNoDaemonBinary is returned when no kaji-cli binary is available to launch the local daemon.
+var ErrNoDaemonBinary = errors.New("no kaji-cli daemon binary found; install or build kaji-cli, or set KAJI_CLI_PATH")
+
 // UpdateRestartAllowed reports whether another update restart fits maxPerDay restarts in the local calendar day of now, given the times of earlier ones; when it does not, retryAt is the start of the next day.
 func UpdateRestartAllowed(history []time.Time, maxPerDay int, now time.Time) (allowed bool, retryAt time.Time) {
 	y, m, d := now.Date()

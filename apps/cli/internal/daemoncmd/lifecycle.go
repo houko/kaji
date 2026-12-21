@@ -78,6 +78,8 @@ func NewDaemonLifecycleCmds() []*cobra.Command {
 		newDaemonStopCmd(),
 		newDaemonRestartCmd(),
 		newDaemonReloadCmd(),
+		newDaemonSwapCmd(),
+		newDaemonUpgradeCmd(),
 		newDaemonLogsCmd(),
 		newDaemonDiagnosticsCmd(),
 		newDaemonConfigCmd(),
@@ -153,7 +155,7 @@ func NewDaemonStatusCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				out["process"] = map[string]any{"running": running, "pid": inst.PID, "healthy": inst.Healthy, "desktopManaged": inst.DesktopManaged, "serviceManaged": inst.ServiceManaged, "embedded": inst.Embedded}
+				out["process"] = map[string]any{"running": running, "pid": inst.PID, "healthy": inst.Healthy, "desktopManaged": inst.DesktopManaged, "serviceManaged": inst.ServiceManaged}
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -176,9 +178,7 @@ func NewDaemonStatusCmd() *cobra.Command {
 				if p, ok := out["process"].(map[string]any); ok {
 					if p["running"] == true {
 						kind := "standalone"
-						if p["embedded"] == true {
-							kind = "inside the desktop app"
-						} else if p["desktopManaged"] == true {
+						if p["desktopManaged"] == true {
 							kind = "managed by the desktop app"
 						} else if p["serviceManaged"] == true {
 							kind = "managed by " + service.Manager(runtime.GOOS)

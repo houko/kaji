@@ -11,7 +11,6 @@ import (
 type Mode string
 
 const (
-	ModeEmbedded Mode = "embedded"
 	ModeManaged  Mode = "managed"
 	ModeExternal Mode = "external"
 )
@@ -29,26 +28,28 @@ func Launch(LaunchOptions) (*Handle, error) { return nil, errUnsupported }
 
 type Handle struct{}
 
-var errUnsupported = errors.New("embedded local daemon is only available on desktop targets")
-
-func Start(homeDir, listenAddr string) (*Handle, error) { return nil, errUnsupported }
+var errUnsupported = errors.New("local daemon is only available on desktop targets")
 
 func StartManaged(homeDir, listenAddr string, timeout time.Duration) (*Handle, error) {
 	return nil, errUnsupported
 }
 
-func BundledCLI() string                          { return "" }
-func (h *Handle) Mode() Mode                      { return "" }
-func (h *Handle) PID() int                        { return 0 }
-func (h *Handle) WSURL() string                   { return "" }
-func (h *Handle) Addr() string                    { return "" }
-func (h *Handle) SetKeepRunning(bool)             {}
-func (h *Handle) Close()                          {}
-func (h *Handle) Stop() error                     { return nil }
-func (h *Handle) PendingUpdate() *PendingUpdate   { return nil }
-func (h *Handle) Replace() (ReplaceResult, error) { return ReplaceResult{}, errUnsupported }
-func Supported() bool                             { return false }
-func ManagedSupported() bool                      { return false }
+func ActiveCLI(home string) string                                     { return "" }
+func BundledCLI() string                                               { return "" }
+func (h *Handle) Mode() Mode                                           { return "" }
+func (h *Handle) PID() int                                             { return 0 }
+func (h *Handle) WSURL() string                                        { return "" }
+func (h *Handle) Addr() string                                         { return "" }
+func (h *Handle) Refresh() error                                       { return errUnsupported }
+func (h *Handle) SetKeepRunning(bool)                                  {}
+func (h *Handle) PreserveForUpdate()                                   {}
+func (h *Handle) Close()                                               {}
+func (h *Handle) Stop() error                                          { return nil }
+func (h *Handle) PendingUpdate() *PendingUpdate                        { return nil }
+func (h *Handle) Replace() (ReplaceResult, error)                      { return ReplaceResult{}, errUnsupported }
+func (h *Handle) ReplaceWith(string, string) (ReplaceResult, error)    { return ReplaceResult{}, errUnsupported }
+func Supported() bool                                                  { return false }
+func ManagedSupported() bool                                           { return false }
 
 func Running(homeDir string) string                 { return "" }
 func LocalCredential(homeDir, target string) string { return "" }

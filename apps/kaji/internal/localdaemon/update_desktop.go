@@ -5,7 +5,6 @@ package localdaemon
 import (
 	"errors"
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
@@ -26,7 +25,7 @@ func (h *Handle) PendingUpdate() *PendingUpdate {
 	return &p
 }
 
-// Replace stops the adopted daemon, keeping its terminals in their PTY workers, and starts this app's bundled CLI in its place. When the new daemon does not answer /health within HealthTimeout, the previous binary is started again if it still exists and differs from the bundled one; otherwise the error wraps ErrReplaceFailed and names the log. The caller makes sure the daemon is idle first (daemon.prepare_restart).
+// Replace stops the adopted daemon, keeping its terminals in their PTY workers, and starts the active kaji-cli in its place.
 func (h *Handle) Replace() (ReplaceResult, error) {
 	pending := h.PendingUpdate()
 	if pending == nil {
@@ -34,7 +33,33 @@ func (h *Handle) Replace() (ReplaceResult, error) {
 	}
 	h.mu.Lock()
 	home := h.home
+	h.mu.Unlock()
+	bin := ActiveCLI(home)
+	if bin == "" {
+		return ReplaceResult{}, ErrNoDaemonBinary
+	}
+	return h.ReplaceWith(bin, pending.To)
+}
+
+// ReplaceWith hot-swaps the running daemon with binary on the same listen address, keeping PTY workers alive.
+// If binary does not become healthy within HealthTimeout, ReplaceWith automatically rolls back to the previous
+// executable when it still exists and differs from binary. The caller ensures the daemon is idle first.
+func (h *Handle) ReplaceWith(binary, targetVersion string) (ReplaceResult, error) {
+	if h == nil {
+		return ReplaceResult{}, errors.New("no local daemon handle")
+	}
+	if binary == "" || !isExecutable(binary) {
+		return ReplaceResult{}, ErrNoDaemonBinary
+	}
+	h.mu.Lock()
+	home := h.home
+	addr := h.addr
 	timeout := h.startTimeout
+	var pending *PendingUpdate
+	if h.pending != nil {
+		p := *h.pending
+		pending = &p
+	}
 	h.mu.Unlock()
 	if timeout <= 0 || timeout > HealthTimeout {
 		timeout = HealthTimeout
@@ -43,23 +68,47 @@ func (h *Handle) Replace() (ReplaceResult, error) {
 	if mgr, err := config.Open(home); err == nil {
 		logPath = mgr.LogPath()
 	}
-	if err := h.stop(true); err != nil {
-		return ReplaceResult{LogPath: logPath}, fmt.Errorf("stop daemon %s: %w", pending.From, err)
+
+	prevExe, prevVersion, listenAddr := "", "", addr
+	if inst, ok, err := control.Find(home); err == nil && ok {
+		prevExe = inst.Executable
+		prevVersion = inst.Version
+		if inst.ListenAddr != "" {
+			listenAddr = inst.ListenAddr
+		}
 	}
-	next, err := StartManaged(home, "", timeout)
+	if prevExe == "" && pending != nil {
+		prevExe = pending.Executable
+	}
+	if prevVersion == "" && pending != nil {
+		prevVersion = pending.From
+	}
+
+	if err := h.stop(true); err != nil {
+		return ReplaceResult{LogPath: logPath}, fmt.Errorf("stop daemon %s: %w", prevVersion, err)
+	}
+
+	args := []string{"--desktop-managed"}
+	if listenAddr != "" {
+		args = append([]string{"--listen", listenAddr}, args...)
+	}
+	res, err := control.Start(control.StartOptions{Home: home, Binary: binary, Args: args, Timeout: timeout})
 	if err == nil {
-		h.adopt(next)
-		return ReplaceResult{Version: pending.To, LogPath: logPath}, nil
+		h.adopt(&Handle{addr: res.Instance.ListenAddr, pid: res.Instance.PID})
+		ver := res.Instance.Version
+		if ver == "" {
+			ver = targetVersion
+		}
+		return ReplaceResult{Version: ver, LogPath: logPath}, nil
 	}
 	startErr := err
-	if !canRollBack(pending.Executable) {
-		stopUnhealthy(home)
+	stopUnhealthy(home)
+	if !canRollBackTo(prevExe, binary) {
 		return ReplaceResult{LogPath: logPath}, fmt.Errorf("%w (%v); see %s", ErrReplaceFailed, startErr, logPath)
 	}
-	stopUnhealthy(home)
-	res, err := control.Start(control.StartOptions{Home: home, Binary: pending.Executable, Args: []string{"--desktop-managed"}, Timeout: timeout})
+	res, err = control.Start(control.StartOptions{Home: home, Binary: prevExe, Args: args, Timeout: timeout})
 	if err != nil {
-		return ReplaceResult{LogPath: logPath}, fmt.Errorf("%w (%v), and daemon %s did not start again (%v); see %s", ErrReplaceFailed, startErr, pending.From, err, logPath)
+		return ReplaceResult{LogPath: logPath}, fmt.Errorf("%w (%v), and daemon %s did not start again (%v); see %s", ErrReplaceFailed, startErr, prevVersion, err, logPath)
 	}
 	h.adopt(&Handle{addr: res.Instance.ListenAddr, pid: res.Instance.PID})
 	return ReplaceResult{Version: res.Instance.Version, RolledBack: true, LogPath: logPath}, nil
@@ -80,16 +129,13 @@ func (h *Handle) adopt(next *Handle) {
 	h.mu.Unlock()
 }
 
-// canRollBack reports whether the previous daemon binary can be started again: it must still exist and not be the bundled CLI, which now holds the version that failed.
-func canRollBack(exe string) bool {
-	if exe == "" || !isExecutable(exe) {
+// canRollBackTo reports whether prevExe can be started again after failedBinary did not come up.
+func canRollBackTo(prevExe, failedBinary string) bool {
+	if prevExe == "" || !isExecutable(prevExe) {
 		return false
 	}
-	bundled := BundledCLI()
-	if bundled == "" {
+	if failedBinary == "" {
 		return true
 	}
-	a, errA := os.Stat(exe)
-	b, errB := os.Stat(bundled)
-	return errA == nil && errB == nil && !os.SameFile(a, b)
+	return !sameExecutable(prevExe, failedBinary)
 }
