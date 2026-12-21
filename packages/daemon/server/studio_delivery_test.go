@@ -82,6 +82,35 @@ func TestStudioDeliveryAuthorization(t *testing.T) {
 	}
 }
 
+type subscriptionPromptRecorder struct {
+	providers.Provider
+	prompt string
+}
+
+func (r *subscriptionPromptRecorder) RunTurn(_ context.Context, req providers.TurnRequest, _ providers.EventSink) (providers.TurnResult, error) {
+	r.prompt = req.Prompt
+	return providers.TurnResult{}, nil
+}
+
+func TestStudioSubscriptionCostScope(t *testing.T) {
+	recorder := &subscriptionPromptRecorder{}
+	p := &studioSubscription{Provider: recorder, dir: t.TempDir(), limit: 5, log: t.Logf}
+	for _, label := range []string{"[Studio work ops]", "[Studio review]", "[Studio manager]", "[Studio work data]", "[Studio strategy]"} {
+		const evidence = "No spending. 12 turns with zero or unknown cost."
+		if _, err := p.RunTurn(t.Context(), providers.TurnRequest{Prompt: label + "\n" + evidence}, nil); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"authorized ChatGPT subscription", "do not block", "unknown", "external spending", "budget limits"} {
+			if !strings.Contains(recorder.prompt, want) {
+				t.Fatalf("%s missing %q", label, want)
+			}
+		}
+		if !strings.HasPrefix(recorder.prompt, label+"\n") || !strings.HasSuffix(recorder.prompt, evidence) {
+			t.Fatal("delivery changed the stage label or evidence")
+		}
+	}
+}
+
 func TestStudioUnlimitedReservations(t *testing.T) {
 	dir := t.TempDir()
 	p := &studioSubscription{dir: dir, unlimited: true, log: t.Logf}

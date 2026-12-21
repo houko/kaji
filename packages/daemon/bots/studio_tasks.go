@@ -109,11 +109,15 @@ func (r *studioRun) buildTasks(brief, notes string) error {
 			return err
 		}
 		deliverable := "Each task must change files."
+		if m.ManagerID != "" {
+			notes += "\nInclude department on every task. Explicit project assignments take precedence over department defaults. Follow the CEO brief and acceptance criteria for file ownership and report-only roles. Do not redistribute work just to use more departments."
+		}
 		if m.ManagerID != "" && departments[0] == "ops" {
 			deliverable = "Each task must return a concrete report. If the brief calls for reports only, do not change files."
-			notes += "\nInclude department on every task. Assign runbooks, health checks and recovery steps to ops, help articles and reply templates to support, and metric definitions and analysis of local data to data. Use only ops, support or data. Give each department at least one task when the brief needs it."
+			notes += "\nUse only ops, support or data. Defaults for unassigned work: ops handles runbooks, health checks and recovery, support handles help articles and replies, data handles metrics and local analysis."
 		} else if m.ManagerID != "" {
-			notes += "\nInclude department on every task. Assign assets and UI to design, implementation to engineering and test code to launch. Use only design, engineering or launch."
+			deliverable = "Plan only file changes authorized for this stage. Omit report-only departments from implementation tasks. If engineering owns all files, use engineering alone, including for UI and tests."
+			notes += "\nUse only design, engineering or launch. Defaults for unassigned work: design handles assets and UI, engineering handles implementation, launch handles test code."
 		}
 		prompt := "[Studio tasks]\n" + brief + "\n" + notes + "\nPlan 1 to 8 concrete implementation tasks, in dependency order. Parallelize independent files, avoid overlapping edits. " + deliverable + " Use one task for a small change. Reply ONLY with a JSON array of objects with title (self-contained instructions in " + workLanguage(m, "CEO") + ", aim for 250 characters, hard limit 500) and dependsOn (array of earlier 1-based task numbers, [] if independent). No tools or edits."
 		var tasks []protocol.StudioTask
@@ -258,7 +262,7 @@ func (r *studioRun) taskWave(ready []int, brief, notes string) error {
 		for _, dep := range t.DependsOn {
 			prompt += fmt.Sprintf("\nCompleted #%d: %s", dep, m.Tasks[dep-1].Report)
 		}
-		prompt += fmt.Sprintf("\nYour sole assignment #%d: %s\nInspect existing files and any partial work first. Implement only your part in this checkout. Do not commit, merge, push or delegate. Report changed files and checks in %s.", i+1, t.Title, workLanguage(m, "CEO"))
+		prompt += fmt.Sprintf("\nYour sole assignment #%d: %s\nInspect existing files and any partial work first. Respect the project's file ownership and report-only restrictions even if the assignment conflicts. Report conflicts without editing disputed files. Implement only your part in this checkout. Do not commit, merge, push or delegate. Report changed files and checks in %s.", i+1, t.Title, workLanguage(m, "CEO"))
 		go func() {
 			report, err := worker.turn(t.AgentID, prompt)
 			results <- studioResult{i, report, worker.item.Studio.Charges, err}

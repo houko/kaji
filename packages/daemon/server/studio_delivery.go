@@ -52,7 +52,9 @@ func (p *studioSubscription) RunTurn(ctx context.Context, req providers.TurnRequ
 	req.Options = nil
 	req.Env = nil
 	req.LaunchEnv = nil
-	label, _, _ := strings.Cut(req.Prompt, "\n")
+	label, body, _ := strings.Cut(req.Prompt, "\n")
+	// Only this isolated runner forces subscription login. Preserve the stage label and trailing evidence.
+	req.Prompt = label + "\nExecution policy: these turns use the authorized ChatGPT subscription. Report unpriced turns as unknown, never as proven free. They alone do not block local acceptance under a no-spending rule. Escalate actual or proposed external spending, unresolved charges outside the subscription, or unmet explicit cost verification requirements. All budget limits still apply.\n" + body
 	p.log("subscription turn %d %s", n, label)
 	// Unlimited deliveries inherit the managed company's per-turn timeout.
 	if !p.unlimited {
