@@ -205,7 +205,8 @@ func (j *journey) fieldRadio(cx *core.Scope) core.Node {
 		}},
 		core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceAround, Gap: 6}, Children: []core.Node{
 			orb("radio-gate", lucide.Compass, func() string { return locales.SkyContract(cx) }, 46, false, func() { j.travel(state.NavHome) }),
-			orb("radio-beach", lucide.TreePalm, func() string { return locales.BeachTitle(cx) }, 46, false, func() { j.seaside.Set(true) }),
+			orb("radio-city", lucide.BuildingComplex, func() string { return locales.CityTitle(cx) }, 46, false, func() { j.outing.Set(downtown) }),
+			orb("radio-beach", lucide.TreePalm, func() string { return locales.BeachTitle(cx) }, 46, false, func() { j.outing.Set(coast) }),
 			orb("radio-log", lucide.Telescope, func() string { return locales.SkyReport(cx) }, 46, false, func() { p.report.Set(""); j.travel(state.NavFleet) }),
 			badge("radio-studio", lucide.Crown, func() string { return locales.CampusOrders(cx) }, true, func() { a.SidebarOpen.Set(false); a.Shell.OpenMoreDestination(state.NavStudio); j.setJournal(true) }),
 		}},

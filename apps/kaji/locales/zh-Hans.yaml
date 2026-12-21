@@ -7100,3 +7100,65 @@ shellAgentModelMissing:
   message: "模型不可用，请刷新模型列表后重新选择。"
 shellAgentRefreshFailed:
   message: "刷新模型失败。请检查登录状态，或选择已有模型。"
+cityTitle:
+  message: "都市"
+cityCafe:
+  message: "云朵咖啡馆"
+cityGarden:
+  message: "繁花公园"
+cityArcade:
+  message: "像素街机厅"
+cityMarket:
+  message: "灯笼夜市"
+cityMusic:
+  message: "黑胶音乐屋"
+citySky:
+  message: "星河天文台"
+cityTram:
+  message: "电车站点"
+cityDay:
+  message: "白天"
+cityNight:
+  message: "夜晚"
+cityEnter:
+  message: "进入"
+cityStreet:
+  message: "回到街上"
+cityCafeHint:
+  message: "按订单顺序调制饮品"
+cityGardenHint:
+  message: "浇水会切换这格和上下左右的花，点亮全部九格。"
+cityArcadeHint:
+  message: "每次翻两张，找齐三对图案。"
+cityMarketHint:
+  message: "买下小吃，刚好花完手里的零钱。"
+cityMusicHint:
+  message: "从左到右弹出这段旋律。"
+citySkyHint:
+  message: "旋转轨道，把三颗星都对准正上方。"
+cityWon:
+  message: "已盖章"
+cityAgain:
+  message: "再玩一次"
+cityRetry:
+  message: "重试"
+cityMiss:
+  message: "从头再来"
+cityCoffee:
+  message: "浓缩"
+cityMilk:
+  message: "牛奶"
+cityIce:
+  message: "冰块"
+cityFruit:
+  message: "樱桃"
+cityBread:
+  message: "面包"
+cityPizza:
+  message: "披萨"
+cityStamps:
+  message: "印章"
+cityUnstored:
+  message: "印章未能保存到本机。"
+cityMuted:
+  message: "声音不可用"

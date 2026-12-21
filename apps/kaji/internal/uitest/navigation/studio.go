@@ -5,6 +5,7 @@ package navigation
 import (
 	"context"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -1608,5 +1609,92 @@ func Beach(t *testing.T) {
 	host := fixture.DialTestDaemon(t, daemon)
 	if spaces, err := host.ListWorkspaces(t.Context(), true); err != nil || len(spaces) != 0 {
 		t.Fatalf("beach trip created workspaces: %d, err=%v", len(spaces), err)
+	}
+}
+
+// City visits both sides of the boulevard and returns without starting a task.
+func City(t *testing.T) {
+	app, daemon := fixture.StartTestApp(t, 1440, 960, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.WaitFor("id:campus-map", 10*time.Second)
+	app.Press("id:sky-compass")
+	app.WaitFor("id:sky-atlas", 4*time.Second)
+	app.Settle()
+	app.Screenshot("city/atlas")
+	app.Press("id:travel-city")
+	app.WaitFor("id:city-street", 5*time.Second)
+	app.WaitForGone("id:campus-floor", 3*time.Second)
+	app.Advance(300 * time.Millisecond)
+	app.Screenshot("city/day")
+	app.Press("id:city-enter")
+	app.WaitFor("id:city-game", 3*time.Second)
+	app.Settle()
+	app.Screenshot("city/cafe")
+	var recipe []string
+	for _, txt := range app.Texts() {
+		if strings.Contains(txt, "→") {
+			recipe = strings.Split(txt, "  →  ")
+			break
+		}
+	}
+	if len(recipe) != 3 {
+		t.Fatalf("missing café order: %v", recipe)
+	}
+	for _, name := range recipe {
+		key, ok := map[string]string{"Espresso": "0", "Milk": "1", "Ice": "2"}[name]
+		if !ok {
+			t.Fatalf("unexpected ingredient %q", name)
+		}
+		app.Press("id:city-key-" + key)
+	}
+	app.WaitFor("text:Stamp collected", 2*time.Second)
+	app.Press("id:city-repeat")
+	app.WaitForGone("text:Stamp collected", 2*time.Second)
+	app.Back()
+	app.WaitFor("id:city-tram >> text:Tram stops  1 / 6", 2*time.Second)
+	app.Press("id:city-time")
+	app.Advance(240 * time.Millisecond)
+	app.Screenshot("city/night")
+	app.PressAt("id:city-street", core.Point{X: 720, Y: 665})
+	app.Advance(2500 * time.Millisecond)
+	app.WaitFor("id:city-game >> text:Vinyl Club", 3*time.Second)
+	app.Press("id:city-close")
+	app.Press("id:city-tram")
+	app.Press("id:city-stop-1")
+	app.Press("id:city-next")
+	app.Advance(1500 * time.Millisecond)
+	app.WaitFor("id:city-enter >> text:Pixel Arcade · Enter", 3*time.Second)
+	for _, i := range []int{0, 2, 3, 4, 5} {
+		app.Press("id:city-tram")
+		app.Press("id:city-stop-" + strconv.Itoa(i))
+		app.Press("id:city-enter")
+		app.WaitFor("id:city-game", 2*time.Second)
+		app.Press("id:city-key-0")
+		app.Press("id:city-close")
+	}
+	app.Press("id:city-back")
+	app.WaitFor("id:sky-atlas", 4*time.Second)
+	app.Press("id:atlas-close")
+	app.Resize(390, 844)
+	app.WaitFor("id:field-radio", 5*time.Second)
+	app.Settle()
+	app.Screenshot("city/radio")
+	app.Press("id:radio-city")
+	app.WaitFor("id:city-street", 4*time.Second)
+	app.WaitFor("id:city-tram >> text:Tram stops  1 / 6", 3*time.Second)
+	app.Settle()
+	app.Screenshot("city/phone")
+	app.Press("id:city-tram")
+	app.Press("id:city-stop-5")
+	app.Press("id:city-enter")
+	app.WaitFor("id:city-game", 2*time.Second)
+	app.Settle()
+	app.Screenshot("city/sky")
+	app.Back()
+	app.WaitFor("id:city-street", 3*time.Second)
+	app.Back()
+	app.WaitFor("id:field-radio", 5*time.Second)
+	host := fixture.DialTestDaemon(t, daemon)
+	if spaces, err := host.ListWorkspaces(t.Context(), true); err != nil || len(spaces) != 0 {
+		t.Fatalf("city trip created workspaces: %d, err=%v", len(spaces), err)
 	}
 }
