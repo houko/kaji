@@ -1630,6 +1630,12 @@ func City(t *testing.T) {
 	app.Press("id:sky-compass")
 	app.WaitFor("id:sky-atlas", 4*time.Second)
 	app.Settle()
+	for _, id := range []string{"travel-city", "travel-beach"} {
+		size := app.Find("id:" + id).WindowFrame().Size
+		if size.Width < 480 || size.Height < 240 {
+			t.Fatalf("%s has no full-size destination cover: %v", id, size)
+		}
+	}
 	app.Screenshot("city/atlas")
 	app.Press("id:travel-city")
 	app.WaitFor("id:city-street", 5*time.Second)
@@ -1692,6 +1698,15 @@ func City(t *testing.T) {
 	}
 	app.Press("id:city-back")
 	app.WaitFor("id:sky-atlas", 4*time.Second)
+	app.Resize(804, 780)
+	app.Settle()
+	app.Screenshot("city/atlas-small")
+	for _, room := range []string{"plaza", "archive", "guild", "product", "atelier", "observatory", "mill", "relay"} {
+		target := app.Find("id:travel-" + room).WindowFrame()
+		if target.Size.Width < 220 || target.Size.Height < 44 {
+			t.Fatalf("narrow atlas target %s: %v", room, target)
+		}
+	}
 	app.Press("id:atlas-close")
 	app.Resize(390, 844)
 	app.WaitFor("id:field-radio", 5*time.Second)
