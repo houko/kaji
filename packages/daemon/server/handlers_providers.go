@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os/exec"
 
+	"github.com/yldm-ai/kaji/packages/daemon/metadata"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -15,6 +16,16 @@ import (
 // handleProviderCatalogRPC serves provider catalog refresh, diagnostics, update checks and updates, provider-native commands, and the ACP preset catalog.
 func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
+	case protocol.MsgProviderVerifyReq:
+		var req protocol.ProviderVerifyRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgProviderVerifyResp, sm.RequestID, nil, err)
+			return true
+		}
+		result := metadata.VerifyProvider(ctx, d.providers, req)
+		d.sendSessionReply(client, protocol.MsgProviderVerifyResp, sm.RequestID, result, nil)
+		return true
+
 	case protocol.MsgProviderRefreshReq:
 		var req protocol.ProviderTargetRequest
 		_ = json.Unmarshal(sm.Data, &req)

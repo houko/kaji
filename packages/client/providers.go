@@ -6,6 +6,13 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// VerifyProvider checks the exact agent and model with one short prompt.
+func (c *Client) VerifyProvider(ctx context.Context, provider, model string) (protocol.ProviderVerification, error) {
+	var out protocol.ProviderVerification
+	err := c.Call(ctx, protocol.MsgProviderVerifyReq, protocol.ProviderVerifyRequest{Provider: provider, Model: model}, &out)
+	return out, err
+}
+
 // RefreshProvider re-discovers a provider's models, modes and controls.
 func (c *Client) RefreshProvider(ctx context.Context, provider string) (protocol.ProviderSnapshotEntry, error) {
 	var out protocol.ProviderSnapshotEntry

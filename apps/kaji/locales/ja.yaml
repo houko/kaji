@@ -4606,11 +4606,35 @@ shellNoSuggestions:
 shellOnboardAppearance:
   message: "テーマを選ぶ"
 shellOnboardPhone:
-  message: "スマートフォンをペアリング"
+  message: "設定を確認"
 shellOnboardProjects:
-  message: "プロジェクトを追加"
+  message: "プロジェクトを選ぶ"
 shellOnboardProviders:
-  message: "エージェントを確認"
+  message: "既定のエージェントを選ぶ"
+shellOnboardNoAgents:
+  message: "利用できるエージェントがありません"
+shellOnboardPairUnavailable:
+  message: "ペアリングコードを取得できません"
+shellOnboardProjectLater:
+  message: "プロジェクトを追加するか、次のステップでサンプルを試せます。"
+shellOnboardFirstTask:
+  message: "最初のタスク"
+shellOnboardRunDemo:
+  message: "サンプルを実行"
+shellOnboardDemoHint:
+  message: "Kaji Demo Agent がこのホストに一時プロジェクトを作成し、内容を要約します。アカウントや API キーは不要です。"
+shellOnboardRunTask:
+  message: "タスクを実行"
+shellOnboardUseExample:
+  message: "例文を使う"
+shellOnboardExample:
+  message: "ファイルを変更せずに、このプロジェクトの概要と実行方法を教えてください。"
+shellOnboardCharges:
+  message: "プロバイダーのアカウントを使用します。料金が発生する場合があります。"
+shellOnboardReviewDraft:
+  message: "設定を完了し、ホームで添付ファイルやエージェント数を確認してから送信してください。"
+shellOnboardDefaultAgent:
+  message: "既定のエージェント"
 shellOnboardWelcome:
   message: "Kaji へようこそ"
 shellOpen:
@@ -7012,3 +7036,41 @@ studioControlMoved:
   message: "異動しました"
 studioControlOpenChat:
   message: "チャット"
+shellAgentInstalled:
+  message: "インストール済み"
+shellAgentEnable:
+  message: "エージェントを有効化"
+shellAgentInstallFailed:
+  message: "インストールに失敗しました。パッケージ管理ツールと権限を確認するか、ホストで上のコマンドを実行して更新してください。"
+shellAgentMissingPath:
+  message: "CLI が見つかりません。ホストの PATH を確認するか、プロバイダー設定で実行ファイルを指定してください。"
+shellAgentLogin:
+  message: "ログイン"
+shellAgentCheckLogin:
+  message: "ログイン状態を確認"
+shellAgentSignedIn:
+  message: "ログイン済み"
+shellAgentNotSignedIn:
+  message: "ログインを確認できません。再ログインするか接続をテストしてください。"
+shellAgentLoginDone:
+  message: "ログイン操作が終了しました。接続をテストしてモデルの利用権限を確認してください。"
+shellAgentLoginHost:
+  message: "エージェントのホストで実行"
+shellAgentLoginManual:
+  message: "ホスト上でエージェントにログインし、接続をテストしてください。"
+shellAgentVerify:
+  message: "接続テスト"
+shellAgentVerifyCost:
+  message: "選択したモデルに短いテストを送信します。料金が発生する場合があります。"
+shellAgentConnected:
+  message: "接続成功・モデルから応答がありました"
+shellAgentFailed:
+  message: "応答がありません。ログイン、モデルの権限、ネットワークを確認して再試行してください。"
+shellAgentTimeout:
+  message: "タイムアウトしました。ネットワークを確認して再試行してください。"
+shellAgentUnexpected:
+  message: "期待した応答ではありません。ログインとモデルの権限を確認して再試行してください。"
+shellAgentModelMissing:
+  message: "モデルを利用できません。リストを更新して選び直してください。"
+shellAgentRefreshFailed:
+  message: "モデルを更新できません。ログインを確認するか、既存のモデルを選択してください。"

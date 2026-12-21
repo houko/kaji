@@ -3,11 +3,25 @@ package state
 import (
 	"context"
 	"errors"
+	"net"
+	"net/url"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"mvdan.cc/sh/v3/shell"
 )
+
+// LocalProviderHost excludes explicitly configured remote endpoints even when they occupy the default host slot.
+func (s *AppState) LocalProviderHost() bool {
+	if s.ActiveHostID.Get() != "local" {
+		return false
+	}
+	if s.opts.DaemonURL == "" {
+		return s.opts.AutoStartLocal
+	}
+	u, err := url.Parse(s.opts.DaemonURL)
+	return err == nil && (u.Hostname() == "localhost" || net.ParseIP(u.Hostname()).IsLoopback())
+}
 
 // ProviderByID returns the provider snapshot with the given id.
 func (s *AppState) ProviderByID(id string) *protocol.ProviderSnapshotEntry {
@@ -360,10 +374,16 @@ func (s *AppState) RefreshProviders() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		provs, err := cl.ListProviders(ctx)
-		if err != nil {
-			return
-		}
-		s.Scope.Post(func() { s.Providers.Set(provs) })
+		s.Scope.Post(func() {
+			if s.Client() != cl {
+				return
+			}
+			if err == nil {
+				s.Providers.Set(provs)
+			} else if s.Shell.OnboardingOpen.GetUntracked() {
+				s.NotifyError(err.Error())
+			}
+		})
 	}()
 }
 
@@ -391,6 +411,9 @@ func (s *AppState) RefreshProviderCatalog(id string, done func(err error)) {
 		defer cancel()
 		snap, err := cl.RefreshProvider(ctx, id)
 		s.Scope.Post(func() {
+			if s.Client() != cl {
+				return
+			}
 			if snap.Provider != "" {
 				s.upsertProvider(snap)
 			}

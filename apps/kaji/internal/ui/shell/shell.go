@@ -525,7 +525,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 
 			j.equipmentMenu(cx),
 			// Global modals, dialogs & Command Center
-			modals.Root{App: app, RunAction: dispatchAction},
+			modals.Root{App: app, RunAction: dispatchAction, OpenDesk: j.desk},
 			// Usage shows as a dialog over whatever destination shows.
 			screens.UsageDialog(cx, app),
 			// Remote desktop covers the app while it shows the active host's screen.

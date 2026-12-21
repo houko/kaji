@@ -408,7 +408,7 @@ func SuggestionList(cx *core.Scope, app *state.AppState, onAdded func()) core.No
 											}
 											app.NotifyError(strings.Join(msgs, "\n"))
 										}
-										if onAdded != nil {
+										if onAdded != nil && len(failed) < len(paths) {
 											onAdded()
 										}
 									})

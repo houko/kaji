@@ -68,6 +68,9 @@ func TestEveryRequestIsClassified(t *testing.T) {
 func TestSessionPermissionChecks(t *testing.T) {
 	viewerPerms, _ := protocol.PresetPermissions(protocol.PresetViewer)
 	viewer := newSessionPermissions(viewerPerms)
+	if viewer.allowsInbound(protocol.MsgProviderVerifyReq) {
+		t.Fatal("a viewer cannot send a billable test prompt")
+	}
 	if !viewer.allowsInbound(protocol.MsgFetchAgentsReq) || !viewer.allowsInbound(protocol.MsgFileReadReq) {
 		t.Fatal("viewer must read workspaces and files")
 	}

@@ -5,6 +5,10 @@ package settings
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -82,13 +86,247 @@ func FirstRunCompany(t *testing.T) {
 		t.Fatalf("the company step saved limits %+v", limits)
 	}
 
+	// Editing our own save uses its new revision, without a false conflict.
+	app.Press("id:onboarding-back")
+	app.WaitFor("id:onboarding-dialog >> id:onboarding-company", 3*time.Second)
+	app.Press("id:onboarding-floors-3")
+	app.Press("id:onboarding-next")
+	app.WaitFor("id:onboarding-dialog >> id:theme-picker", 5*time.Second)
+	if p, limits := fixture.StudioCompany(t, d); p.Revision != 2 || p.Floors != 3 || limits.MonthlyUSD != 25 || limits.DailyTurns != 100 {
+		t.Fatalf("editing the saved company lost changes: %+v, %+v", p, limits)
+	}
+
+	app.Press("id:onboarding-back")
+	app.WaitFor("id:onboarding-company", 3*time.Second)
+	app.Press("id:onboarding-next")
+	app.WaitFor("id:theme-picker", 3*time.Second)
+	if p, current := fixture.StudioCompany(t, d); p.Revision != 2 || current.Revision != limits.Revision {
+		t.Fatalf("revisiting an unchanged step wrote the company or limits: %+v, %+v", p, current)
+	}
+
 	// Back on the saved company, Skip leaves it as it is.
 	app.Press("id:onboarding-back")
 	app.WaitFor("id:onboarding-dialog >> id:onboarding-company", 3*time.Second)
 	app.Press("id:onboarding-skip")
 	app.WaitForGone("id:onboarding-dialog", 3*time.Second)
-	if p, _ := fixture.StudioCompany(t, d); p.Revision != 1 || p.Kind != protocol.StudioKindSoftware {
+	if p, _ := fixture.StudioCompany(t, d); p.Revision != 2 || p.Kind != protocol.StudioKindSoftware {
 		t.Fatalf("Skip replaced the saved company: %+v", p)
+	}
+}
+
+// FirstRunAgent exercises a failed install and an executable that cannot authenticate or serve a request. No real account or package manager is used.
+func FirstRunAgent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires POSIX executables")
+	}
+	bin := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
+	t.Setenv("PATH", bin)
+	if err := os.Symlink("/bin/sh", filepath.Join(bin, "sh")); err != nil {
+		t.Fatal(err)
+	}
+	d := fixture.StartTestDaemon(t)
+	fixture.SetUpCompany(t, d)
+	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{})
+	for _, page := range []string{"onboarding-languages", "theme-picker"} {
+		app.WaitFor("id:"+page, 5*time.Second)
+		app.Press("id:onboarding-next")
+	}
+	app.WaitFor("id:onboarding-provider-codex", 5*time.Second)
+	app.Press("id:onboarding-provider-codex")
+	app.WaitFor("id:onboarding-agent-install", 3*time.Second)
+	fixture.ExpireToasts(app)
+	app.Settle()
+	app.Screenshot("onboarding/agent-install")
+	app.Press("id:onboarding-agent-install")
+	app.WaitFor("id:onboarding-agent-result >> text:/Installation failed/", 5*time.Second)
+	if err := os.Symlink("/usr/bin/false", filepath.Join(bin, "codex")); err != nil {
+		t.Fatal(err)
+	}
+	app.Press("id:onboarding-agent-recheck")
+	app.WaitFor("id:onboarding-agent-login", 5*time.Second)
+	app.Press("id:onboarding-agent-model")
+	app.WaitFor("id:onboarding-model-gpt-5.4", 3*time.Second)
+	app.Press("id:onboarding-model-gpt-5.4")
+	app.WaitForGone("id:onboarding-model-gpt-5.4", 3*time.Second)
+	app.Settle()
+	app.Screenshot("onboarding/agent-model")
+	app.Press("id:onboarding-agent-auth-status")
+	app.WaitFor("text:/Sign-in could not be confirmed/", 5*time.Second)
+	app.Press("id:onboarding-agent-login")
+	app.WaitFor("text:/Sign-in could not be confirmed/", 5*time.Second)
+	app.Press("id:onboarding-agent-verify")
+	app.WaitFor("id:onboarding-agent-result >> text:/No response/", 10*time.Second)
+	app.Press("id:onboarding-agent-model")
+	app.Press("id:onboarding-model-gpt-5.3-codex")
+	app.WaitForGone("id:onboarding-agent-result", 3*time.Second)
+	app.Press("id:onboarding-back")
+	app.WaitFor("id:onboarding-provider-codex", 3*time.Second)
+	app.Press("id:onboarding-provider-codex")
+	app.WaitFor("id:onboarding-agent-verify", 3*time.Second)
+	app.Press("id:onboarding-next")
+	app.WaitFor("id:onboarding-add-project", 5*time.Second)
+	app.Press("id:onboarding-add-project")
+	app.WaitFor("id:add-project-path", 3*time.Second)
+	app.Type("id:add-project-path", t.TempDir())
+	app.Press("id:add-project-submit")
+	app.WaitForGone("id:add-project-dialog", 5*time.Second)
+	app.WaitFor("id:onboarding-project", 5*time.Second)
+	app.Press("id:onboarding-next")
+	app.WaitFor("id:onboarding-summary >> id:home-config-face >> text:/GPT-5.3 Codex/", 5*time.Second)
+}
+
+func FirstRunTools(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
+	d := fixture.StartTestDaemon(t)
+	fixture.SetUpCompany(t, d)
+	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{})
+	app.WaitFor("id:onboarding-languages", 5*time.Second)
+	app.Press("id:onboarding-next")
+	app.WaitFor("id:theme-picker", 3*time.Second)
+	app.Press("id:onboarding-next")
+	app.WaitFor("id:onboarding-open-providers", 5*time.Second)
+	app.Press("id:onboarding-open-providers")
+	app.WaitFor("id:onboarding-dialog >> id:provider-row-claude", 5*time.Second)
+	app.Press("id:provider-detail-claude")
+	app.WaitFor("id:provider-detail-dialog >> id:provider-enabled-switch", 3*time.Second)
+	app.Press("id:provider-detail-close")
+	app.WaitForGone("id:provider-detail-dialog", 3*time.Second)
+	app.Press("id:onboarding-back")
+	app.WaitFor("id:onboarding-provider-demo", 5*time.Second)
+	app.Press("id:onboarding-provider-demo")
+	app.Press("id:onboarding-refresh-providers")
+	app.Press("id:onboarding-next")
+	app.WaitFor("id:onboarding-add-project", 3*time.Second)
+	app.Press("id:onboarding-add-project")
+	app.WaitFor("id:add-project-dialog", 3*time.Second)
+	app.Settle()
+	app.Screenshot("onboarding/folder")
+	app.Press("id:add-project-tab-new-folder")
+	app.Type("id:add-project-parent", t.TempDir())
+	app.Type("id:add-project-name", "FirstProject")
+	app.Press("id:add-project-submit")
+	app.WaitForGone("id:add-project-dialog", 5*time.Second)
+	app.WaitFor("id:onboarding-project >> text:FirstProject", 5*time.Second)
+	app.Press("id:onboarding-next")
+	app.WaitFor("id:onboarding-summary >> text:FirstProject", 3*time.Second)
+	app.WaitFor("id:onboarding-summary >> id:home-config-face >> text:/Kaji Demo Agent/", 3*time.Second)
+	fixture.ExpireToasts(app)
+	app.Settle()
+	app.Screenshot("onboarding/first-task")
+	app.Press("id:onboarding-pair")
+	app.WaitFor("id:pair-device-dialog", 3*time.Second)
+	app.Press("id:pair-device-close")
+	app.WaitForGone("id:pair-device-dialog", 3*time.Second)
+	app.Press("id:onboarding-next")
+	app.WaitForGone("id:onboarding-dialog", 3*time.Second)
+	app.WaitFor("id:home-surface >> text:FirstProject", 5*time.Second)
+	app.WaitFor("id:home-config-face >> text:/Demo/", 3*time.Second)
+}
+
+// FirstRunTask exercises the whole journey against a fresh host, including the response in the selected agent's timeline.
+func FirstRunTask(t *testing.T, sample bool) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
+	d := fixture.StartTestDaemon(t)
+	cl := fixture.DialTestDaemon(t, d)
+	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{}, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	for _, page := range []string{"onboarding-languages", "onboarding-company", "theme-picker"} {
+		app.WaitFor("id:"+page, 8*time.Second)
+		app.Press("id:onboarding-next")
+	}
+	app.WaitFor("id:onboarding-provider-demo", 5*time.Second)
+	if !sample {
+		app.Press("id:onboarding-provider-demo")
+	}
+	app.Press("id:onboarding-next")
+	app.WaitFor("id:onboarding-add-project", 5*time.Second)
+	var dir string
+	if !sample {
+		dir = t.TempDir()
+		app.Press("id:onboarding-add-project")
+		app.WaitFor("id:add-project-path", 3*time.Second)
+		app.Type("id:add-project-path", dir)
+		app.Press("id:add-project-submit")
+		app.WaitForGone("id:add-project-dialog", 5*time.Second)
+		app.WaitFor("id:onboarding-project", 5*time.Second)
+	}
+	app.Press("id:onboarding-next")
+	app.WaitFor("id:onboarding-summary", 5*time.Second)
+	prompt := "Inspect the demo workspace and summarize the files."
+	if sample {
+		app.Press("id:onboarding-run-demo")
+	} else {
+		prompt = "Read the project and report its purpose"
+		app.WaitFor("id:onboarding-task", 3*time.Second)
+		if app.Enabled("id:onboarding-run-task") {
+			t.Fatal("an empty task can be sent")
+		}
+		app.Press("id:onboarding-example")
+		if !app.Enabled("id:onboarding-run-task") || app.Enabled("id:onboarding-example") {
+			t.Fatal("the example should fill the draft exactly once without sending it")
+		}
+		app.Clear("id:onboarding-task")
+		app.Type("id:onboarding-task", prompt)
+		app.Press("id:onboarding-back")
+		app.WaitFor("id:onboarding-project", 3*time.Second)
+		app.Press("id:onboarding-next")
+		app.WaitFor("id:onboarding-task", 3*time.Second)
+		app.Press("id:onboarding-run-task")
+	}
+	app.WaitForGone("id:onboarding-dialog", 10*time.Second)
+	app.WaitFor("id:workspace-surface", 10*time.Second)
+	app.WaitFor("text:Analysis for", 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	spaces, err := cl.ListWorkspaces(ctx, true)
+	if err != nil || len(spaces) != 1 {
+		t.Fatalf("first task workspaces = %d, err = %v", len(spaces), err)
+	}
+	if sample {
+		if spaces[0].Title != "kaji-demo" {
+			t.Fatalf("demo ran outside its sample workspace: %s", spaces[0].Title)
+		}
+	} else {
+		want, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := filepath.EvalSymlinks(spaces[0].Cwd)
+		if err != nil || got != want {
+			t.Fatalf("task directory = %q, want %q, err = %v", got, want, err)
+		}
+	}
+	var agentID string
+	app.WaitUntil(8*time.Second, func() bool {
+		agents, err := cl.ListAgents(ctx, spaces[0].ID, false)
+		if err != nil || len(agents) != 1 || agents[0].Provider != "demo" {
+			t.Fatalf("expected one demo agent, got %d, err = %v", len(agents), err)
+		}
+		agentID = agents[0].ID
+		return agents[0].Status == protocol.AgentStatusIdle
+	})
+	page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{AgentID: agentID, Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent, answered := 0, false
+	for _, row := range page.Rows {
+		switch row.Item.Type {
+		case protocol.TimelineUserMessage:
+			sent++
+			if row.Item.Text != prompt {
+				t.Fatalf("sent %q, want %q", row.Item.Text, prompt)
+			}
+		case protocol.TimelineAssistantMessage:
+			answered = answered || strings.Contains(row.Item.Text, prompt)
+		}
+	}
+	if sent != 1 || !answered {
+		t.Fatalf("timeline has %d prompts, answered = %v", sent, answered)
 	}
 }
 

@@ -61,6 +61,34 @@ func TestNewAgentConfigUsesProviderPreference(t *testing.T) {
 	}
 }
 
+func TestOnboardingAgentPreferences(t *testing.T) {
+	backend := mapBackend{}
+	s := newComposerTestState(backend)
+	s.Providers.Set([]protocol.ProviderSnapshotEntry{{Provider: "codex", Enabled: true, Status: protocol.ProviderStatusReady}})
+	h := &HomeState{app: s, Config: core.NewSignalFunc(s.Scope, protocol.AgentConfig{}, nil)}
+	s.Chat.remember("codex", "old", "plan", "high")
+	h.SetDefaultProvider("codex")
+	for _, model := range []string{"new", "", "old"} {
+		h.SetDefaultModel(model)
+		got := newComposerTestState(backend).NewAgentConfig("codex")
+		if got.Model != model || got.Mode != "plan" || got.ThinkingOption != h.Config.Get().ThinkingOption || (model == "old") != (got.ThinkingOption == "high") {
+			t.Fatalf("reopened with %+v after choosing model %q", got, model)
+		}
+	}
+	s.opts.DaemonURL = "wss://agent.example/ws"
+	if s.LocalProviderHost() {
+		t.Fatal("a remote daemon in the local slot would run a sign-in command on this device")
+	}
+	s.opts.DaemonURL = "ws://127.0.0.1:6767/ws"
+	if !s.LocalProviderHost() {
+		t.Fatal("a local daemon should support sign-in")
+	}
+	s.ActiveHostID.Set("remote")
+	if s.LocalProviderHost() {
+		t.Fatal("a paired host would run a sign-in command on this device")
+	}
+}
+
 func TestProjectWorktreePreference(t *testing.T) {
 	backend := mapBackend{}
 	s := newComposerTestState(backend)

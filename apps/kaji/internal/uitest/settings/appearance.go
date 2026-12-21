@@ -201,17 +201,25 @@ func ShortcutOverridesRebind(t *testing.T) {
 func walkOnboarding(app *nsgotest.App) {
 	for _, page := range []string{"onboarding-languages", "onboarding-company", "theme-picker", "onboarding-providers", "onboarding-add-project", "onboarding-pair"} {
 		app.WaitFor("id:onboarding-dialog >> id:"+page, 5*time.Second)
+		switch page {
+		case "onboarding-providers", "onboarding-add-project", "onboarding-pair":
+			app.Settle()
+			app.Screenshot("onboarding/" + page)
+		}
 		app.Press("id:onboarding-next")
 	}
 	app.WaitForGone("id:onboarding-dialog", 3*time.Second)
 }
 
 func FirstRunOnboarding(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	// A fresh client opens onboarding once the host connects and walks every step on its defaults: Next on the company saves the default company, and Finish marks the release notes as seen.
 	d := fixture.StartTestDaemon(t)
-	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{})
-	app.WaitFor("id:onboarding-dialog", 5*time.Second)
+	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{}, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.WaitFor("id:onboarding-dialog", 10*time.Second)
 	walkOnboarding(app)
+	app.WaitFor("id:home-surface", 5*time.Second)
 	if p, _ := fixture.StudioCompany(t, d); p.Revision != 1 || p.Kind != protocol.StudioKindGame || p.Floors != protocol.StudioFloors || p.Hires != protocol.MaxStudioHires || p.Language != "en" {
 		t.Fatalf("finishing on the defaults saved %+v", p)
 	}

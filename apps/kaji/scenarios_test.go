@@ -200,6 +200,10 @@ func TestKajiProviderCatalogVisualAcceptance(t *testing.T) {
 func TestKajiVoiceDictationVisualAcceptance(t *testing.T) { settings.VoiceDictationVisualAcceptance(t) }
 func TestKajiShortcutOverridesRebind(t *testing.T)        { settings.ShortcutOverridesRebind(t) }
 func TestKajiFirstRunOnboarding(t *testing.T)             { settings.FirstRunOnboarding(t) }
+func TestKajiFirstRunAgent(t *testing.T)                  { settings.FirstRunAgent(t) }
+func TestKajiFirstRunTools(t *testing.T)                  { settings.FirstRunTools(t) }
+func TestKajiFirstRunSampleTask(t *testing.T)             { settings.FirstRunTask(t, true) }
+func TestKajiFirstRunProjectTask(t *testing.T)            { settings.FirstRunTask(t, false) }
 func TestKajiFirstRunLanguage(t *testing.T)               { settings.FirstRunLanguage(t) }
 func TestKajiFirstRunCompany(t *testing.T)                { settings.FirstRunCompany(t) }
 func TestKajiFirstRunCompanyOnPhone(t *testing.T)         { settings.FirstRunCompanyOnPhone(t) }

@@ -8,6 +8,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/changelog"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // installNewWindow lets the app open more windows, each with its own navigation and workspace selection over the same host (Paseo desktop window-manager.ts: New Window and open-in-new-window).
@@ -138,7 +139,10 @@ func showFirstRunSheets(cx *core.Scope, app *state.AppState, tools func() bool) 
 				switch {
 				case first && !sh.OnboardingCompleted.Get():
 					sh.StartOnboarding(state.OnboardingFirstRunSteps(company.SetupDue()))
-					sh.RefreshProjectSuggestions()
+					access := app.ServerInfo.Get().Access
+					if access.Allows(protocol.PermWorkspaceManage) && access.Allows(protocol.PermWorkspaceRead) {
+						sh.RefreshProjectSuggestions()
+					}
 				case company.SetupDue() && !sh.OnboardingOpen.Get():
 					sh.StartOnboarding([]int{state.OnboardingCompany})
 				}

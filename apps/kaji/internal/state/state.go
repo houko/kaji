@@ -928,8 +928,10 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			s.Bots.StudioItems.Set(nil)
 			s.StudioCompany.reset()
 			s.HubHosts.Set(nil)
-			s.Projects.Set(nil)
+			s.clearHostChoices()
 		}
+		s.PairingOffer.Set(nil)
+		s.PairingLink.Set("")
 		s.ActiveHostID.Set(host.ID)
 		s.ConnStatus.Set("connecting")
 		s.ConnError.Set("")
@@ -1281,10 +1283,8 @@ func (s *AppState) refreshAll() {
 				if cfgErr == nil {
 					s.applyDaemonConfigRead(cfg)
 				}
-				if offerErr == nil {
-					s.PairingOffer.Set(offerPtr)
-					s.PairingLink.Set(pairLink)
-				}
+				s.PairingOffer.Set(offerPtr)
+				s.PairingLink.Set(pairLink)
 				// No workspace is selected for the user: without one Home shows (HomeShown), which is where the app lands and where a task dispatched with dispatch.send.stay leaves the user.
 			})
 			// Messages written while the host was away go out now that the agents and workspaces their files upload into are known.
@@ -2076,21 +2076,38 @@ func (s *AppState) dispatchGoogleWorkConnectDone(ev protocol.GoogleWorkConnectDo
 
 // CreateDemoWorkspace asks the daemon to create and seed a sample Git workspace & launches a demo agent.
 func (s *AppState) CreateDemoWorkspace() {
+	s.StartDemoWorkspace(func(err error) {
+		if err != nil {
+			s.NotifyError(err.Error())
+		}
+	})
+}
+
+// StartDemoWorkspace reports the result on the UI thread so setup can stay open on failure. The demo RPC creates a new repository on each call and must not be retried automatically.
+func (s *AppState) StartDemoWorkspace(done func(error)) {
+	host := s.ActiveHostID.GetUntracked()
 	go func() {
 		cl := s.WaitClient(5 * time.Second)
-		if cl == nil {
-			s.Scope.Post(func() { s.NotifyError(locales.DaemonNotConnected(s.Scope)) })
+		s.mu.Lock()
+		current := cl != nil && cl == s.client && s.clientHostID == host
+		s.mu.Unlock()
+		if !current {
+			s.Scope.Post(func() { done(errNotConnected) })
 			return
 		}
 
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		resp, err := cl.CreateDemoWorkspace(ctx)
-		if err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
-			return
-		}
 		s.Scope.Post(func() {
+			if s.Client() != cl || s.ActiveHostID.GetUntracked() != host {
+				done(errNotConnected)
+				return
+			}
+			if err != nil {
+				done(err)
+				return
+			}
 			s.upsertWorkspace(resp.Workspace)
 			if resp.Agent != nil {
 				s.upsertAgent(*resp.Agent)
@@ -2099,8 +2116,9 @@ func (s *AppState) CreateDemoWorkspace() {
 			if resp.Agent != nil {
 				s.SelectAgent(resp.Agent.ID)
 			}
+			done(nil)
+			s.RefreshAll()
 		})
-		s.RefreshAll()
 	}()
 }
 
@@ -2485,6 +2503,15 @@ func (s *AppState) clearScheduleRuns(id string) {
 	}
 }
 
+// clearHostChoices drops the previous host's options before the new host can populate the wizard.
+func (s *AppState) clearHostChoices() {
+	s.Projects.Set(nil)
+	s.Providers.Set(nil)
+	s.Shell.ProjectSuggestions.Set(nil)
+	s.Shell.ProjectSuggestionsLoaded.Set(false)
+	s.Shell.ProjectSuggestionsLoading.Set(false)
+}
+
 // RemoveHost removes a non-local host from the persisted host list.
 func (s *AppState) RemoveHost(id string) {
 	cur := s.Hosts.GetUntracked()
@@ -2517,7 +2544,9 @@ func (s *AppState) RemoveHost(id string) {
 	s.ConnStatus.Set("disconnected")
 	s.Bots.StudioItems.Set(nil)
 	s.HubHosts.Set(nil)
-	s.Projects.Set(nil)
+	s.clearHostChoices()
+	s.PairingOffer.Set(nil)
+	s.PairingLink.Set("")
 	if old != nil {
 		go old.Close()
 	}

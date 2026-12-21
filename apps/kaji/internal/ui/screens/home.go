@@ -364,6 +364,76 @@ func homeHostMenu(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// FirstTask uses the project draft and the same durable dispatch as Home. Only Home shows the full attachment and multi-agent controls.
+func FirstTask(cx *core.Scope, app *state.AppState, busy func() bool, runDemo, finish func()) core.Node {
+	h := app.Home
+	colors := ui.ColorsOf(cx)
+	ready := func() bool {
+		p := app.ProviderByID(h.Config.Get().Provider)
+		return p != nil && p.Enabled && p.Status == protocol.ProviderStatusReady
+	}
+	single := func() bool {
+		return h.Count.Get() == 1 && !h.Uploading() && len(h.Attachments()) == 0
+	}
+	canRun := func() bool {
+		return h.Project() != nil && ready() && single() && !busy() && app.ConnStatus.Get() == "connected" && strings.TrimSpace(h.Draft()) != ""
+	}
+	demo := func(primary bool) core.Node {
+		variant := ui.ButtonGhost
+		if primary {
+			variant = ui.ButtonPrimary
+		}
+		return motion.Action{TestID: "onboarding-run-demo", Icon: lucide.Sparkles, Variant: variant, Busy: busy,
+			TextFunc: func() string { return locales.ShellOnboardRunDemo(cx) },
+			Disabled: func() bool { return busy() || app.ConnStatus.Get() != "connected" }, OnPress: runDemo}
+	}
+	return core.Show{
+		When: func() bool { return h.Project() != nil && ready() },
+		Else: func(cx *core.Scope) core.Node {
+			return core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
+				ui.Textf(func() string { return locales.ShellOnboardDemoHint(cx) }, 13, ui.Regular, colors.Text),
+				demo(true),
+			}}
+		},
+		Then: func(cx *core.Scope) core.Node {
+			return core.Show{When: single, Else: func(cx *core.Scope) core.Node {
+				return ui.Textf(func() string { return locales.ShellOnboardReviewDraft(cx) }, 13, ui.Regular, colors.Muted)
+			}, Then: func(cx *core.Scope) core.Node {
+				return core.View{Style: core.Style{Gap: 8, MinWidth: core.Pt(0)}, Children: []core.Node{
+					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween}, Children: []core.Node{
+						ui.Textf(func() string { return locales.ShellOnboardFirstTask(cx) }, 13, ui.Semibold, colors.Text),
+						motion.Action{TestID: "onboarding-example", Icon: lucide.Lightbulb, Variant: ui.ButtonGhost, Size: ui.SizeSmall,
+							TextFunc: func() string { return locales.ShellOnboardUseExample(cx) },
+							Disabled: func() bool { return busy() || h.Draft() != "" },
+							OnPress:  func() { h.SetDraft(locales.ShellOnboardExample(cx)) }},
+					}},
+					motion.Input{TestID: "onboarding-task", Multiline: true, Value: h.Draft, OnChange: h.SetDraft,
+						LabelFunc:       func() string { return locales.ShellOnboardFirstTask(cx) },
+						PlaceholderFunc: func() string { return locales.HomeDispatchPlaceholder(cx) }},
+					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 6}, Children: []core.Node{
+						homeConfigMenu(cx, app),
+						core.Show{When: func() bool { p := h.Project(); return p != nil && p.IsGitRepo }, Then: func(cx *core.Scope) core.Node { return homeWorktreeSwitch(cx, app) }},
+					}},
+					core.Show{When: func() bool { return h.Config.Get().Provider != "demo" }, Then: func(cx *core.Scope) core.Node {
+						return ui.Textf(func() string { return locales.ShellOnboardCharges(cx) }, 12, ui.Regular, colors.Muted)
+					}},
+					core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8, JustifyContent: core.JustifyEnd}, Children: []core.Node{
+						demo(false),
+						motion.Action{TestID: "onboarding-run-task", Icon: lucide.Send, Variant: ui.ButtonPrimary,
+							TextFunc: func() string { return locales.ShellOnboardRunTask(cx) },
+							Disabled: func() bool { return !canRun() },
+							OnPress: func() {
+								if core.Untracked(cx, canRun) && h.Dispatch(false) {
+									finish()
+								}
+							}},
+					}},
+				}}
+			}}
+		},
+	}
+}
+
 // homeConfigMenu picks the new agent's provider, and in submenus its model and mode.
 func homeConfigMenu(cx *core.Scope, app *state.AppState) core.Node {
 	h := app.Home

@@ -4606,11 +4606,35 @@ shellNoSuggestions:
 shellOnboardAppearance:
   message: "选择主题"
 shellOnboardPhone:
-  message: "配对手机"
+  message: "确认设置"
 shellOnboardProjects:
-  message: "添加项目"
+  message: "选择项目"
 shellOnboardProviders:
-  message: "检查智能体"
+  message: "选择默认智能体"
+shellOnboardNoAgents:
+  message: "暂无可用智能体"
+shellOnboardPairUnavailable:
+  message: "暂时无法获取配对码"
+shellOnboardProjectLater:
+  message: "添加自己的项目，或在下一步试跑示例。"
+shellOnboardFirstTask:
+  message: "首个任务"
+shellOnboardRunDemo:
+  message: "运行示例任务"
+shellOnboardDemoHint:
+  message: "Kaji 演示智能体会在这台主机上创建并总结一个临时项目，无需账号或 API 密钥。"
+shellOnboardRunTask:
+  message: "运行任务"
+shellOnboardUseExample:
+  message: "填入示例"
+shellOnboardExample:
+  message: "概括这个项目的用途和运行方法，不要修改任何文件。"
+shellOnboardCharges:
+  message: "此任务会使用你的服务商账号，可能产生费用。"
+shellOnboardReviewDraft:
+  message: "请先完成设置，在首页确认附件或智能体数量后再发送。"
+shellOnboardDefaultAgent:
+  message: "默认智能体"
 shellOnboardWelcome:
   message: "欢迎使用 Kaji"
 shellOpen:
@@ -7012,3 +7036,41 @@ studioControlMoved:
   message: "已调岗"
 studioControlOpenChat:
   message: "对话"
+shellAgentInstalled:
+  message: "已安装"
+shellAgentEnable:
+  message: "启用智能体"
+shellAgentInstallFailed:
+  message: "安装失败。请检查包管理器和权限，或在主机上执行上方命令后刷新。"
+shellAgentMissingPath:
+  message: "仍未找到 CLI。请检查主机的 PATH，或在提供商设置里指定程序路径。"
+shellAgentLogin:
+  message: "登录"
+shellAgentCheckLogin:
+  message: "检查登录状态"
+shellAgentSignedIn:
+  message: "已登录"
+shellAgentNotSignedIn:
+  message: "未能确认登录状态。请重新登录或测试连接。"
+shellAgentLoginDone:
+  message: "登录命令已完成。请测试连接以确认模型权限。"
+shellAgentLoginHost:
+  message: "请在智能体所在的主机上执行"
+shellAgentLoginManual:
+  message: "请在主机上通过智能体自身的登录流程授权，再测试连接。"
+shellAgentVerify:
+  message: "测试连接"
+shellAgentVerifyCost:
+  message: "向所选模型发送一条简短的测试请求，可能产生费用。"
+shellAgentConnected:
+  message: "连接成功，模型已回复"
+shellAgentFailed:
+  message: "请求失败。请检查登录状态、模型权限和网络后重试。"
+shellAgentTimeout:
+  message: "请求超时。请检查网络后重试。"
+shellAgentUnexpected:
+  message: "回复不符合预期。请检查登录状态和模型权限后重试。"
+shellAgentModelMissing:
+  message: "模型不可用，请刷新模型列表后重新选择。"
+shellAgentRefreshFailed:
+  message: "刷新模型失败。请检查登录状态，或选择已有模型。"

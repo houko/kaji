@@ -4659,11 +4659,35 @@ shellNoSuggestions:
 shellOnboardAppearance:
   message: "Choose a theme"
 shellOnboardPhone:
-  message: "Pair your phone"
+  message: "Review your setup"
 shellOnboardProjects:
-  message: "Add your projects"
+  message: "Choose a project"
 shellOnboardProviders:
-  message: "Check your agents"
+  message: "Choose a default agent"
+shellOnboardNoAgents:
+  message: "No agents available"
+shellOnboardPairUnavailable:
+  message: "Pairing code unavailable"
+shellOnboardProjectLater:
+  message: "Add your project or try a sample on the next step."
+shellOnboardFirstTask:
+  message: "First task"
+shellOnboardRunDemo:
+  message: "Run sample task"
+shellOnboardDemoHint:
+  message: "Kaji Demo Agent will summarize a temporary project on this host. No account or API key required."
+shellOnboardRunTask:
+  message: "Run task"
+shellOnboardUseExample:
+  message: "Use an example"
+shellOnboardExample:
+  message: "Summarize this project and explain how to run it. Do not edit any files."
+shellOnboardCharges:
+  message: "This task uses your provider account and may incur charges."
+shellOnboardReviewDraft:
+  message: "Finish setup to review attachments or multiple agents on Home before sending."
+shellOnboardDefaultAgent:
+  message: "Default agent"
 shellOnboardWelcome:
   message: "Welcome to Kaji"
 shellOpen:
@@ -7085,3 +7109,41 @@ studioControlMoved:
   message: "Reassigned"
 studioControlOpenChat:
   message: "Chat"
+shellAgentInstalled:
+  message: "Installed"
+shellAgentEnable:
+  message: "Enable agent"
+shellAgentInstallFailed:
+  message: "Installation failed. Check the package manager and permissions, or run the command on the host and refresh."
+shellAgentMissingPath:
+  message: "CLI still not found. Check the host’s PATH or set the executable in provider settings."
+shellAgentLogin:
+  message: "Sign in"
+shellAgentCheckLogin:
+  message: "Check sign-in"
+shellAgentSignedIn:
+  message: "Signed in"
+shellAgentNotSignedIn:
+  message: "Sign-in could not be confirmed. Sign in again or test the connection."
+shellAgentLoginDone:
+  message: "Sign-in command completed. Test the connection to check model access."
+shellAgentLoginHost:
+  message: "Run on the agent host"
+shellAgentLoginManual:
+  message: "Use the agent’s own sign-in flow on its host, then test the connection."
+shellAgentVerify:
+  message: "Test connection"
+shellAgentVerifyCost:
+  message: "Sends a short test prompt to the selected model. Charges may apply."
+shellAgentConnected:
+  message: "Connected · Model replied"
+shellAgentFailed:
+  message: "No response. Check sign-in, model access and the network, then retry."
+shellAgentTimeout:
+  message: "Request timed out. Check the network and retry."
+shellAgentUnexpected:
+  message: "Unexpected reply. Check sign-in and model access before retrying."
+shellAgentModelMissing:
+  message: "Model unavailable. Refresh models and choose again."
+shellAgentRefreshFailed:
+  message: "Could not refresh models. Check sign-in or choose an existing model."
