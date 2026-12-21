@@ -13,8 +13,15 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Voice phases mirror Paseo's voice runtime (listening / submitting / waiting / playing); speaking is derived from VoiceSpeaking.
 const (
+	DictationSystem = "system"
+	DictationServer = "server"
+	DictationLocal  = "x-asr"
+)
+
+// Speaking is derived from VoiceSpeaking.
+const (
+	VoicePhasePreparing    = "preparing"
 	VoicePhaseIdle         = "idle"
 	VoicePhaseListening    = "listening"
 	VoicePhaseTranscribing = "transcribing"
@@ -29,6 +36,9 @@ type SpeechState struct {
 	Phase       *core.Signal[string]
 	UseAgent    *core.Signal[bool]
 	LocalModels *core.Signal[[]protocol.LocalSpeechModel]
+	LocalStatus *core.Signal[string]
+	startLocal  func()
+	stopLocal   func(commit bool)
 
 	mu           sync.Mutex
 	utterance    *utteranceStream
@@ -39,8 +49,16 @@ type SpeechState struct {
 func newSpeechState(cx *core.Scope) *SpeechState {
 	return &SpeechState{
 		Phase:       core.NewSignal(cx, VoicePhaseIdle),
+		LocalStatus: core.NewSignal(cx, ""),
 		UseAgent:    core.NewSignal(cx, false),
 		LocalModels: core.NewSignalFunc(cx, []protocol.LocalSpeechModel(nil), nil),
+	}
+}
+
+// CancelLocalDictation discards an unfinished recording when its voice overlay closes.
+func (sp *SpeechState) CancelLocalDictation() {
+	if sp.stopLocal != nil {
+		sp.stopLocal(false)
 	}
 }
 

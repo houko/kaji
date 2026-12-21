@@ -338,7 +338,7 @@ type AppState struct {
 	PushDevices               *core.Signal[[]protocol.PushDevice]
 	SpeechStatus              *core.Signal[protocol.SpeechStatus]
 	VoiceModeEnabled          *core.Signal[bool]
-	UseServerSTT              *core.Signal[bool]
+	DictationEngine           *core.Persisted[string]
 	VoiceLiveTranscript       *core.Signal[string]
 	ChatSearchOpen            *core.Signal[bool]
 	ChatSearchQuery           *core.Signal[string]
@@ -606,7 +606,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		PushDevices:          core.NewSignalFunc(cx, []protocol.PushDevice(nil), nil),
 		SpeechStatus:         core.NewSignalFunc(cx, protocol.SpeechStatus{}, nil),
 		VoiceModeEnabled:     core.NewSignal(cx, false),
-		UseServerSTT:         core.NewSignal(cx, false),
+		DictationEngine:      core.NewPersisted(cx, "kaji.dictation-engine", DictationSystem, core.PersistOptions{}),
 		VoiceLiveTranscript:  core.NewSignal(cx, ""),
 		ChatSearchOpen:       core.NewSignal(cx, false),
 		ChatSearchQuery:      core.NewSignal(cx, ""),
@@ -727,6 +727,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Mirror = newMirrorState(cx, s)
 	s.initAgentSplit(cx)
 	s.initLocalUpdate(cx)
+	s.initLocalVoice(cx)
 
 	cx.Cleanup(func() {
 		s.shutdown()

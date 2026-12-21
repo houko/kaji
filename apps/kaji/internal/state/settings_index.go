@@ -139,7 +139,7 @@ var SettingsIndex = []SettingEntry{
 	{"notifications.muted-urgent", SettingsNotifications, locales.Messages.NotifyMutedUrgent, []string{"mute", "urgent"}},
 
 	{"voice.mode", SettingsVoice, locales.Messages.VoiceModeToggle, []string{"voice", "speech"}},
-	{"voice.server-stt", SettingsVoice, locales.Messages.VoiceServerSTTToggle, []string{"whisper", "dictation", "stt"}},
+	{"voice.server-stt", SettingsVoice, locales.Messages.VoiceRecognition, []string{"whisper", "dictation", "stt", "x-asr", "nsgo-voice"}},
 	{"voice.assistant", SettingsVoice, locales.Messages.VoiceAssistantToggle, []string{"voice", "assistant", "agent"}},
 	{"voice.stt-endpoint", SettingsVoice, literalTitle("STT Endpoint"), []string{"openai", "whisper", "transcription"}},
 	{"voice.tts-endpoint", SettingsVoice, literalTitle("TTS Endpoint"), []string{"openai", "speech"}},

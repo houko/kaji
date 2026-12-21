@@ -1037,7 +1037,23 @@ voiceTitle:
 voiceSettingsSaved:
   message: 音声設定を保存しました
 voiceSubtitle:
-  message: リアルタイム音声入力（OS ネイティブまたはマイク＋Whisper STT）と音声読み上げを設定します。
+  message: 音声で入力し、返信を読み上げます。
+voiceRecognition:
+  message: 音声認識
+voiceSystem:
+  message: システム標準
+voiceServer:
+  message: サーバー（Whisper）
+voiceLocal:
+  message: 端末内（X-ASR）
+voiceLocalDetail:
+  message: 中国語と英語に対応。初回はモデルとランタイムをダウンロードします。
+voiceLocalPreparing:
+  message: X-ASR を準備中…
+voiceLocalReady:
+  message: X-ASR の準備ができました。マイクを押して音声入力を開始してください。
+voiceLocalUnavailable:
+  message: この環境では端末内の音声認識は利用できません。
 voiceModeToggle:
   message: 双方向音声モード（自動送信と応答の読み上げ）
 voiceServerSTTToggle:

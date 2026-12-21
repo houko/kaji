@@ -380,6 +380,8 @@ func realtimeVoiceOverlay(cx *core.Scope, app *state.AppState) core.Node {
 			return locales.VoiceStateMuted(cx)
 		}
 		switch app.Speech.Phase.Get() {
+		case state.VoicePhasePreparing:
+			return app.Speech.LocalStatus.Get()
 		case state.VoicePhaseTranscribing:
 			return locales.VoiceStateTranscribing(cx)
 		case state.VoicePhaseWaiting:
@@ -398,6 +400,7 @@ func realtimeVoiceOverlay(cx *core.Scope, app *state.AppState) core.Node {
 		OnOpenChange: func(open bool, _ base.Reason) {
 			app.VoiceOverlayOpen.Set(open)
 			if !open {
+				app.Speech.CancelLocalDictation()
 				app.StopAudioPlayback()
 			}
 		},
@@ -430,6 +433,9 @@ func realtimeVoiceOverlay(cx *core.Scope, app *state.AppState) core.Node {
 							motion.Action{
 								TestID: "voice-overlay-mic-toggle",
 								TextFunc: func() string {
+									if app.Speech.Phase.Get() == state.VoicePhasePreparing {
+										return locales.ActionCancel(cx)
+									}
 									if app.VoiceRecording.Get() {
 										return locales.ComposerVoiceStop(cx)
 									}
@@ -461,6 +467,7 @@ func realtimeVoiceOverlay(cx *core.Scope, app *state.AppState) core.Node {
 								Variant:  ui.ButtonGhost,
 								Size:     ui.SizeSmall,
 								OnPress: func() {
+									app.Speech.CancelLocalDictation()
 									if app.VoiceRecording.GetUntracked() {
 										app.ToggleVoiceDictation(cx)
 									}

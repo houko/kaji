@@ -9,8 +9,7 @@ import (
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 
-	diagram "github.com/nsgo-dev/nsgo-diagram"
-	formula "github.com/nsgo-dev/nsgo-formula"
+	"github.com/nsgo-dev/nsgo-rich"
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -476,7 +475,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, agentID func() string,
 							FadeIn:          140 * time.Millisecond,
 							Selectable:      true,
 							OnTextSelection: selection.Set,
-							Plugins:         []textview.Plugin{formula.Plugin(), diagram.Plugin()},
+							Plugins:         rich.Plugins(),
 							OnLinkPress:     func(e textview.LinkPressEvent) { openReplyLink(cx, app, e.URL) },
 							RenderImage:     func(cx *core.Scope, img textview.Image) core.Node { return replyImage(cx, app, img) },
 							Extensions:      []textview.Extension{redactedExtension},
@@ -894,13 +893,21 @@ func composerTrailing(cx *core.Scope, app *state.AppState) core.Node {
 			ui.Press{
 				TestID: "composer-mic",
 				LabelFunc: func() string {
+					if app.Speech.Phase.Get() == state.VoicePhasePreparing {
+						return locales.ActionCancel(cx)
+					}
 					if recording() {
 						return locales.ComposerVoiceStop(cx)
 					}
 					return locales.ComposerVoice(cx)
 				},
-				Selected:    recording,
-				Tooltip:     ui.Textf(func() string { return locales.ComposerMicHint(cx) }, 12, ui.Regular, colors.Text),
+				Selected: recording,
+				Tooltip: ui.Textf(func() string {
+					if status := app.Speech.LocalStatus.Get(); status != "" {
+						return status
+					}
+					return locales.ComposerMicHint(cx)
+				}, 12, ui.Regular, colors.Text),
 				OnPress:     func() { app.ToggleVoiceDictation(cx) },
 				OnLongPress: func() { app.VoiceOverlayOpen.Set(true) },
 				Style:       core.Style{Transition: motion.Feedback, Width: core.Pt(26), Height: core.Pt(26), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},

@@ -512,8 +512,15 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// settingsVoiceAndSpeech configures STT/TTS endpoints, Voice Mode, Server Whisper STT, and tests TTS playback.
+// settingsVoiceAndSpeech configures dictation on this device and speech services on the daemon.
 func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
+	engines := []ui.Option[string]{
+		{Value: state.DictationSystem, LabelFunc: func() string { return locales.VoiceSystem(cx) }},
+		{Value: state.DictationServer, LabelFunc: func() string { return locales.VoiceServer(cx) }},
+	}
+	if state.LocalVoiceSupported {
+		engines = append(engines, ui.Option[string]{TestID: "dictation-x-asr", Value: state.DictationLocal, LabelFunc: func() string { return locales.VoiceLocal(cx) }})
+	}
 	sttEndpoint := core.NewSignal(cx, app.DaemonConfig.GetUntracked().Speech.STTEndpoint)
 	ttsEndpoint := core.NewSignal(cx, app.DaemonConfig.GetUntracked().Speech.TTSEndpoint)
 	voiceName := core.NewSignal(cx, app.DaemonConfig.GetUntracked().Speech.Voice)
@@ -567,11 +574,23 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				}),
 				settingItem(cx, app, "voice.server-stt", motion.FormRow{
-					TitleFunc: func() string { return locales.VoiceServerSTTToggle(cx) },
-					Control: motion.Switch{
-						TestID:   "settings-server-stt-switch",
-						Checked:  app.UseServerSTT.Get,
-						OnChange: app.UseServerSTT.Set,
+					TitleFunc: func() string { return locales.VoiceRecognition(cx) },
+					DetailFunc: func() string {
+						if app.DictationEngine.Get() == state.DictationLocal {
+							return locales.VoiceLocalDetail(cx)
+						}
+						return ""
+					},
+					Control: motion.Select[string]{
+						TestID:   "settings-dictation-engine",
+						Options:  engines,
+						Value:    app.DictationEngine.Get,
+						Disabled: app.VoiceRecording.Get,
+						OnChange: func(engine string) {
+							if err := app.DictationEngine.Set(engine); err != nil {
+								app.NotifyError(err.Error())
+							}
+						},
 					},
 				}),
 				settingItem(cx, app, "voice.assistant", motion.FormRow{
@@ -584,7 +603,15 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 				}),
 				motion.FormRow{
 					Title: "STT",
-					Value: func() string { return speechSiteSummary(app.SpeechStatus.Get()) },
+					Value: func() string {
+						if app.DictationEngine.Get() == state.DictationLocal {
+							if status := app.Speech.LocalStatus.Get(); status != "" {
+								return status
+							}
+							return "X-ASR · zh / en"
+						}
+						return speechSiteSummary(app.SpeechStatus.Get())
+					},
 				},
 				motion.FormRow{
 					Title: "TTS",

@@ -1049,7 +1049,23 @@ voiceTitle:
 voiceSettingsSaved:
   message: Voice settings saved
 voiceSubtitle:
-  message: Configure live dictation (native OS speech or microphone + Whisper STT) and text-to-speech playback.
+  message: Dictate prompts and hear replies aloud.
+voiceRecognition:
+  message: Speech recognition
+voiceSystem:
+  message: System default
+voiceServer:
+  message: Server (Whisper)
+voiceLocal:
+  message: On device (X-ASR)
+voiceLocalDetail:
+  message: Chinese and English. First use downloads the model and runtime.
+voiceLocalPreparing:
+  message: Preparing X-ASR…
+voiceLocalReady:
+  message: X-ASR is ready. Press the microphone to dictate.
+voiceLocalUnavailable:
+  message: On-device recognition is unavailable on this platform.
 voiceModeToggle:
   message: Two-way voice mode (auto-send dictation & speak replies)
 voiceServerSTTToggle:
