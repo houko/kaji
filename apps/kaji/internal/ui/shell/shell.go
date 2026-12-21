@@ -466,7 +466,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	}
 	mainContent := core.Show{When: isCompact.Get, Then: func(cx *core.Scope) core.Node {
 		return core.Show{When: func() bool { return app.ActiveHostID.Get() == "" }, Then: func(cx *core.Scope) core.Node { return hostSelection(cx, app) }, Else: func(cx *core.Scope) core.Node {
-			return core.Show{When: j.journal.Get, Else: j.fieldRadio, Then: func(cx *core.Scope) core.Node {
+			return core.Show{When: j.journal.Get, Else: func(cx *core.Scope) core.Node { return j.excursion(cx, true, j.fieldRadio) }, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
 					j.ribbon(cx, true), mobileShell(cx, app, isCompact.Get),
 				}}
@@ -476,7 +476,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		return core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavStudio }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{screens.StudioScreen(cx, app)}}
 		}, Else: func(cx *core.Scope) core.Node {
-			return j.world(cx, journal)
+			return j.excursion(cx, false, func(cx *core.Scope) core.Node { return j.world(cx, journal) })
 		}}
 	}}
 	return core.View{

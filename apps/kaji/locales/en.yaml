@@ -5704,6 +5704,22 @@ skyBrief:
   message: "Plan a moonlight festival for Skyport. Split the work and bring me the team’s plan."
 skySample:
   message: "Use the festival demo"
+beachTitle:
+  message: "Beach"
+beachSunset:
+  message: "Sunset"
+beachDaylight:
+  message: "Daylight"
+beachPier:
+  message: "West pier"
+beachCove:
+  message: "Saltwind Cove"
+beachHuts:
+  message: "Beach huts"
+beachWest:
+  message: "Walk west"
+beachEast:
+  message: "Walk east"
 skyOpen:
   message: "Open star chart"
 skyReward:

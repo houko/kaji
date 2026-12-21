@@ -5642,6 +5642,22 @@ skyBrief:
   message: "为星港筹备一场月夜庆典。请分工并汇总小队的策划方案。"
 skySample:
   message: "体验月夜庆典委托"
+beachTitle:
+  message: "海滩"
+beachSunset:
+  message: "日落"
+beachDaylight:
+  message: "白昼"
+beachPier:
+  message: "西码头"
+beachCove:
+  message: "海风湾"
+beachHuts:
+  message: "彩色小屋"
+beachWest:
+  message: "向西走"
+beachEast:
+  message: "向东走"
 skyOpen:
   message: "展开星图"
 skyReward:

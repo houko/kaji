@@ -304,6 +304,7 @@ func TestKajiStudioLiveCodex(t *testing.T)    { navigation.StudioLiveCodex(t) }
 func TestKajiStudioRecovery(t *testing.T)     { navigation.StudioRecovery(t) }
 func TestKajiStudioProject(t *testing.T)      { navigation.StudioProject(t) }
 func TestKajiStudioMobile(t *testing.T)       { mobile.StudioMobile(t) }
+func TestKajiBeach(t *testing.T)              { navigation.Beach(t) }
 func TestKajiCampusStars(t *testing.T)        { navigation.CampusStars(t) }
 func TestKajiCampusQuest(t *testing.T)        { navigation.CampusQuest(t) }
 func TestKajiCampusPairing(t *testing.T)      { mobile.CampusPairing(t) }
