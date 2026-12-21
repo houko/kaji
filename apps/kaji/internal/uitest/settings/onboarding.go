@@ -82,14 +82,76 @@ func FirstRunCompany(t *testing.T) {
 		t.Fatalf("the company step saved limits %+v", limits)
 	}
 
+	// Editing our own save uses its new revision, without a false conflict.
+	app.Press("id:onboarding-back")
+	app.WaitFor("id:onboarding-dialog >> id:onboarding-company", 3*time.Second)
+	app.Press("id:onboarding-floors-3")
+	app.Press("id:onboarding-next")
+	app.WaitFor("id:onboarding-dialog >> id:theme-picker", 5*time.Second)
+	if p, limits := fixture.StudioCompany(t, d); p.Revision != 2 || p.Floors != 3 || limits.MonthlyUSD != 25 || limits.DailyTurns != 100 {
+		t.Fatalf("editing the saved company lost changes: %+v, %+v", p, limits)
+	}
+
+	app.Press("id:onboarding-back")
+	app.WaitFor("id:onboarding-company", 3*time.Second)
+	app.Press("id:onboarding-next")
+	app.WaitFor("id:theme-picker", 3*time.Second)
+	if p, current := fixture.StudioCompany(t, d); p.Revision != 2 || current.Revision != limits.Revision {
+		t.Fatalf("revisiting an unchanged step wrote the company or limits: %+v, %+v", p, current)
+	}
+
 	// Back on the saved company, Skip leaves it as it is.
 	app.Press("id:onboarding-back")
 	app.WaitFor("id:onboarding-dialog >> id:onboarding-company", 3*time.Second)
 	app.Press("id:onboarding-skip")
 	app.WaitForGone("id:onboarding-dialog", 3*time.Second)
-	if p, _ := fixture.StudioCompany(t, d); p.Revision != 1 || p.Kind != protocol.StudioKindSoftware {
+	if p, _ := fixture.StudioCompany(t, d); p.Revision != 2 || p.Kind != protocol.StudioKindSoftware {
 		t.Fatalf("Skip replaced the saved company: %+v", p)
 	}
+}
+
+func FirstRunTools(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
+	d := fixture.StartTestDaemon(t)
+	fixture.SetUpCompany(t, d)
+	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{})
+	app.WaitFor("id:onboarding-languages", 5*time.Second)
+	app.Press("id:onboarding-next")
+	app.WaitFor("id:theme-picker", 3*time.Second)
+	app.Press("id:onboarding-next")
+	app.WaitFor("id:onboarding-open-providers", 5*time.Second)
+	app.Press("id:onboarding-open-providers")
+	app.WaitFor("id:onboarding-dialog >> id:provider-row-claude", 5*time.Second)
+	app.Press("id:provider-detail-claude")
+	app.WaitFor("id:provider-detail-dialog >> id:provider-enabled-switch", 3*time.Second)
+	app.Press("id:provider-detail-close")
+	app.WaitForGone("id:provider-detail-dialog", 3*time.Second)
+	app.Press("id:onboarding-back")
+	app.WaitFor("id:onboarding-provider-demo", 5*time.Second)
+	app.Press("id:onboarding-provider-demo")
+	app.Press("id:onboarding-refresh-providers")
+	app.Press("id:onboarding-next")
+	app.WaitFor("id:onboarding-add-project", 3*time.Second)
+	app.Press("id:onboarding-add-project")
+	app.WaitFor("id:add-project-dialog", 3*time.Second)
+	app.Press("id:add-project-tab-new-folder")
+	app.Type("id:add-project-parent", t.TempDir())
+	app.Type("id:add-project-name", "FirstProject")
+	app.Press("id:add-project-submit")
+	app.WaitForGone("id:add-project-dialog", 5*time.Second)
+	app.WaitFor("id:onboarding-project >> text:FirstProject", 5*time.Second)
+	app.Press("id:onboarding-next")
+	app.WaitFor("id:onboarding-summary >> text:FirstProject", 3*time.Second)
+	app.WaitFor("id:onboarding-summary >> text:/Demo/", 3*time.Second)
+	app.Press("id:onboarding-pair")
+	app.WaitFor("id:pair-device-dialog", 3*time.Second)
+	app.Press("id:pair-device-close")
+	app.WaitForGone("id:pair-device-dialog", 3*time.Second)
+	app.Press("id:onboarding-next")
+	app.WaitForGone("id:onboarding-dialog", 3*time.Second)
+	app.WaitFor("id:home-surface >> text:FirstProject", 5*time.Second)
+	app.WaitFor("id:home-config-face >> text:/Demo/", 3*time.Second)
 }
 
 // FirstRunCompanyOnPhone: the company step fits a phone, where the cards stack, and saves from there too.

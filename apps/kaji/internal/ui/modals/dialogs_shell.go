@@ -2,6 +2,7 @@ package modals
 
 import (
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/changelog"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -200,7 +202,9 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 		cloneDir.Set("")
 		name.Set("")
 		sh.AddProjectOpen.Set(false)
-		app.OpenProjects(state.ProjectsTabList)
+		if !sh.OnboardingOpen.GetUntracked() {
+			app.OpenProjects(state.ProjectsTabList)
+		}
 	}
 	submit := func() {
 		if busy.GetUntracked() {
@@ -232,8 +236,9 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 					finish(errorString(msg))
 					return
 				}
-				// Home's dispatch bar starts in the project just added, as onboarding ends there.
-				app.Home.PickProject(p)
+				if !sh.OnboardingOpen.GetUntracked() {
+					app.Home.PickProject(p)
+				}
 				finish(nil)
 			})
 		}
@@ -279,7 +284,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 								core.Scroll{TestID: "add-project-suggestions", StyleFunc: func() core.Style {
 									// Keep the centered dialog steady as provider history arrives.
 									return core.Style{Height: core.Pt(min(208, max(72, cx.Env().Window().Height-420))), MinHeight: core.Pt(0)}
-								}, Children: []core.Node{shellkit.SuggestionList(cx, app, func() { sh.AddProjectOpen.Set(false); app.OpenProjects(state.ProjectsTabList) })}},
+								}, Children: []core.Node{shellkit.SuggestionList(cx, app, func() { finish(nil) })}},
 							},
 						}
 					}),
@@ -348,11 +353,15 @@ type errorString string
 func (e errorString) Error() string { return string(e) }
 
 // onboardingDialog walks a fresh client through its language, the host's company, appearance, providers, projects and pairing a phone (Paseo onboarding/internal/steps), and sets up the company alone for a client that finished onboarding before (state.ShellUIState.OnboardingSteps).
-func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
+func onboardingDialog(cx *core.Scope, app *state.AppState, openHome func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	step := sh.OnboardingStep
 	company := app.StudioCompany
+	managing := core.NewSignal(cx, false)
+	manageProviders := func() bool {
+		return managing.Get() && step.Get() == state.OnboardingProviders && app.ServerInfo.Get().Access.Allows(protocol.PermDaemonManage)
+	}
 	stepTitle := func() string {
 		switch step.Get() {
 		case state.OnboardingLanguage:
@@ -360,6 +369,9 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 		case state.OnboardingCompany:
 			return locales.ShellOnboardCompany(cx)
 		case state.OnboardingProviders:
+			if manageProviders() {
+				return locales.ShellProviderSettings(cx)
+			}
 			return locales.ShellOnboardProviders(cx)
 		case state.OnboardingProjects:
 			return locales.ShellOnboardProjects(cx)
@@ -376,18 +388,20 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 	draft := newCompanyDraft(cx, app)
 	busy := core.NewSignal(cx, false)
 	failure := core.NewSignal(cx, "")
+	rebase := false
 	// Each opening starts from the host's company as it is now.
 	cx.Effect(func() {
 		if sh.OnboardingOpen.Get() {
 			cx.Untrack(func() {
 				draft.reset(company.Profile.Get())
+				managing.Set(false)
+				rebase = false
 				busy.Set(false)
 				failure.Set("")
 			})
 		}
 	})
 	// rebase is set when the host refused the draft; once the host's company is read again at another revision, the step shows it, and the next save is checked against it.
-	rebase := false
 	cx.Effect(func() {
 		p := company.Profile.Get()
 		if rebase && sh.OnboardingOpen.GetUntracked() && p.Revision != draft.base.Revision {
@@ -397,10 +411,12 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 	})
 	// saveCompany saves p and, when limits is set, the budget and turn ceiling the user typed; then runs after both are saved. A refusal stays on the step, and a wizard closed meanwhile does not move.
 	saveCompany := func(p protocol.StudioProfile, limits bool, then func()) {
+		monthly := strings.TrimSpace(draft.monthly.GetUntracked())
+		turns := strings.TrimSpace(draft.turns.GetUntracked())
 		var change func(*protocol.StudioLimits)
 		if limits {
 			var ok bool
-			if change, ok = draft.limits(); !ok {
+			if change, ok = draft.limits(monthly, turns); !ok {
 				failure.Set(locales.StudioInvalidLimits(cx))
 				return
 			}
@@ -417,7 +433,23 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		busy.Set(true)
 		failure.Set("")
-		company.Save(p, func(_ protocol.StudioProfile, err error) {
+		saveLimits := func() {
+			if change == nil {
+				settle(nil)
+				return
+			}
+			company.SaveLimits(change, func(err error) {
+				if err == nil {
+					draft.savedMonthly, draft.savedTurns = monthly, turns
+				}
+				settle(err)
+			})
+		}
+		if draft.saved && reflect.DeepEqual(p, draft.base) && company.Profile.GetUntracked().Revision == draft.base.Revision {
+			saveLimits()
+			return
+		}
+		company.Save(p, func(saved protocol.StudioProfile, err error) {
 			if err != nil {
 				// A company another client saved meanwhile shows now if it is already here, or when the host's re-read brings it.
 				if cur := company.Profile.GetUntracked(); cur.Revision != draft.base.Revision {
@@ -425,12 +457,12 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 				} else {
 					rebase = true
 				}
-			}
-			if err != nil || change == nil {
 				settle(err)
 				return
 			}
-			company.SaveLimits(change, settle)
+			draft.base = saved
+			draft.saved = true
+			saveLimits()
 		})
 	}
 	next := func() {
@@ -438,13 +470,14 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 			return
 		}
 		advance := func() {
+			managing.Set(false)
 			if sh.MoveOnboarding(1) {
 				return
 			}
 			full := !sh.OnboardingCompanyOnly()
 			complete()
 			if full {
-				app.Home.Show(false)
+				openHome()
 			}
 		}
 		if step.GetUntracked() == state.OnboardingCompany {
@@ -478,7 +511,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 			return locales.ShellOnboardWelcome(cx)
 		},
 		OnOpenChange: func(open bool, _ base.Reason) {
-			if !open {
+			if !open && !busy.GetUntracked() {
 				complete()
 			}
 		},
@@ -517,85 +550,14 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 							return shellkit.ThemePicker(cx, app)
 						}),
 						page(state.OnboardingProviders, func(cx *core.Scope) core.Node {
-							return core.View{
-								TestID: "onboarding-providers",
-								Style:  core.Style{Gap: 6},
-								Children: []core.Node{
-									core.Each(app.Providers.Get, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
-										func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
-											return core.View{
-												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(6, 8), CornerRadius: 8, BorderWidth: 1},
-												StyleFunc: func() core.Style {
-													return core.Style{BorderColor: colors.Line()}
-												},
-												Children: []core.Node{
-													core.View{
-														Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-														Children: []core.Node{
-															theme.ProviderMark{Provider: item().Provider, Extends: item().Extends, Size: 16, TestID: "provider-icon-" + item().Provider},
-															ui.Textf(func() string {
-																p := item()
-																if p.Label != "" {
-																	return p.Label
-																}
-																return p.Provider
-															}, 13, ui.Regular, colors.Text),
-														},
-													},
-													motion.Badge{TextFunc: func() string { return providerStatusText(cx, item()) }},
-												},
-											}
-										}),
-									motion.Action{
-										TestID:   "onboarding-open-providers",
-										TextFunc: func() string { return locales.ShellProviderSettings(cx) },
-										Icon:     lucide.Settings,
-										Variant:  ui.ButtonGhost,
-										Size:     ui.SizeSmall,
-										OnPress: func() {
-											app.SettingsSection.Set("providers")
-											app.ActiveNav.Set(state.NavSettings)
-											complete()
-										},
-									},
-								},
+							return core.Show{
+								When: manageProviders,
+								Then: func(cx *core.Scope) core.Node { return screens.OnboardingProviderSettings(cx, app) },
+								Else: func(cx *core.Scope) core.Node { return onboardingProviders(cx, app, func() { managing.Set(true) }) },
 							}
 						}),
-						page(state.OnboardingProjects, func(cx *core.Scope) core.Node {
-							return core.View{
-								Style: core.Style{Gap: 8},
-								Children: []core.Node{
-									shellkit.SuggestionList(cx, app, nil),
-									motion.Action{
-										TestID:   "onboarding-add-project",
-										TextFunc: func() string { return locales.ShellAddProject(cx) },
-										Icon:     lucide.Plus,
-										Variant:  ui.ButtonOutline,
-										Size:     ui.SizeSmall,
-										OnPress: func() {
-											sh.AddProjectTab.Set(state.AddProjectFolder)
-											sh.AddProjectOpen.Set(true)
-										},
-									},
-								},
-							}
-						}),
-						page(state.OnboardingPhone, func(cx *core.Scope) core.Node {
-							return core.View{
-								Style: core.Style{Gap: 8},
-								Children: []core.Node{
-									ui.Textf(func() string { return locales.ShellPhoneHint(cx) }, 12.5, ui.Regular, colors.Muted),
-									motion.Action{
-										TestID:   "onboarding-pair",
-										TextFunc: func() string { return locales.HostPair(cx) },
-										Icon:     lucide.QrCode,
-										Variant:  ui.ButtonOutline,
-										Size:     ui.SizeSmall,
-										OnPress:  func() { app.PairDialogOpen.Set(true) },
-									},
-								},
-							}
-						}),
+						page(state.OnboardingProjects, func(cx *core.Scope) core.Node { return onboardingProjects(cx, app) }),
+						page(state.OnboardingPhone, func(cx *core.Scope) core.Node { return onboardingSummary(cx, app) }),
 					},
 				},
 			}},
@@ -618,6 +580,10 @@ func onboardingDialog(cx *core.Scope, app *state.AppState) core.Node {
 						Disabled: busy.Get,
 						OnPress: func() {
 							failure.Set("")
+							if managing.GetUntracked() {
+								managing.Set(false)
+								return
+							}
 							sh.MoveOnboarding(-1)
 						},
 					}
@@ -693,10 +659,12 @@ func onboardingLanguages(cx *core.Scope, app *state.AppState) core.Node {
 type companyDraft struct {
 	app *state.AppState
 	// base is the host's company the draft started from. Saving on top of it lets the host refuse a draft that another client's change overtook.
-	base   protocol.StudioProfile
-	kind   *core.Signal[string]
-	floors *core.Signal[int]
-	hires  *core.Signal[int]
+	base                     protocol.StudioProfile
+	saved                    bool
+	savedMonthly, savedTurns string
+	kind                     *core.Signal[string]
+	floors                   *core.Signal[int]
+	hires                    *core.Signal[int]
 	// work is the chosen work language; until chosen it follows the app's language (language).
 	work    *core.Signal[string]
 	chosen  *core.Signal[bool]
@@ -712,6 +680,8 @@ func newCompanyDraft(cx *core.Scope, app *state.AppState) *companyDraft {
 // reset starts the draft from the host's company. A company the host already saved keeps its work language; a new one follows the app's language.
 func (d *companyDraft) reset(p protocol.StudioProfile) {
 	d.base = p
+	d.saved = false
+	d.savedMonthly, d.savedTurns = "", ""
 	d.kind.Set(p.Kind)
 	d.floors.Set(p.Floors)
 	d.hires.Set(p.Hires)
@@ -750,8 +720,13 @@ func (d *companyDraft) headcount() int {
 }
 
 // limits parses the typed budget and turn ceiling into a change of the host's limits. An empty field leaves its limit alone; nil means neither was typed.
-func (d *companyDraft) limits() (func(*protocol.StudioLimits), bool) {
-	monthly, turns := strings.TrimSpace(d.monthly.GetUntracked()), strings.TrimSpace(d.turns.GetUntracked())
+func (d *companyDraft) limits(monthly, turns string) (func(*protocol.StudioLimits), bool) {
+	if monthly == d.savedMonthly {
+		monthly = ""
+	}
+	if turns == d.savedTurns {
+		turns = ""
+	}
 	if monthly == "" && turns == "" {
 		return nil, true
 	}
@@ -858,14 +833,151 @@ func onboardingCompany(cx *core.Scope, d *companyDraft, failure func() string) c
 	}
 }
 
-func providerStatusText(cx *core.Scope, p protocol.ProviderSnapshotEntry) string {
-	if p.Status == protocol.ProviderStatusReady {
-		return locales.ShellProviderReady(cx)
+func onboardingProviders(cx *core.Scope, app *state.AppState, manage func()) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{TestID: "onboarding-providers", Style: core.Style{Gap: 6}, Children: []core.Node{
+		core.Show{When: func() bool { return len(app.Providers.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
+			return ui.Textf(func() string { return locales.ShellOnboardNoAgents(cx) }, 13, ui.Regular, colors.Muted)
+		}},
+		core.Each(app.Providers.Get, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
+			func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
+				id := item().Provider
+				ready := func() bool { return item().Enabled && item().Status == protocol.ProviderStatusReady }
+				chosen := func() bool { return ready() && app.Home.Config.Get().Provider == id }
+				label := func() string { return providerTitle(item()) }
+				return motion.Button{
+					TestID: "onboarding-provider-" + id, LabelFunc: label, Selected: chosen, Disabled: func() bool { return !ready() },
+					OnPress: func(core.PressEvent) { app.Home.SetDefaultProvider(id) },
+					Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 8), CornerRadius: 8, BorderWidth: 1},
+					StyleFunc: func() core.Style {
+						if chosen() {
+							return core.Style{BorderColor: colors.Accent(), Background: colors.Now().Selection}
+						}
+						return core.Style{BorderColor: colors.Line()}
+					},
+					Children: []core.Node{
+						theme.ProviderMark{Provider: id, Extends: item().Extends, Size: 16, TestID: "provider-icon-" + id},
+						core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), FontSize: 13}, StyleFunc: ui.Colored(colors.Text)},
+						core.Show{When: chosen, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.Check, 16, colors.Accent) }},
+						motion.Badge{TextFunc: func() string { return providerStatusText(cx, item()) }},
+					},
+				}
+			}),
+		core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, JustifyContent: core.JustifyCenter}, Children: []core.Node{
+			motion.Action{TestID: "onboarding-refresh-providers", TextFunc: func() string { return locales.ExplorerRefresh(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: app.RefreshProviders},
+			core.Show{When: func() bool { return app.ServerInfo.Get().Access.Allows(protocol.PermDaemonManage) }, Then: func(cx *core.Scope) core.Node {
+				return motion.Action{TestID: "onboarding-open-providers", TextFunc: func() string { return locales.ShellProviderSettings(cx) }, Icon: lucide.Settings, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: manage}
+			}},
+		}},
+	}}
+}
+
+func providerTitle(p protocol.ProviderSnapshotEntry) string {
+	if p.Label != "" {
+		return p.Label
 	}
+	return p.Provider
+}
+
+func providerStatusText(cx *core.Scope, p protocol.ProviderSnapshotEntry) string {
 	if !p.Enabled {
 		return locales.ShellProviderDisabled(cx)
 	}
+	switch p.Status {
+	case protocol.ProviderStatusReady:
+		return locales.ShellProviderReady(cx)
+	case protocol.ProviderStatusLoading:
+		return locales.LocalChecking(cx)
+	case protocol.ProviderStatusError:
+		return locales.UsageStatusError(cx)
+	}
 	return locales.ShellProviderMissing(cx)
+}
+
+func onboardingProjects(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	sh := app.Shell
+	canAdd := func() bool { return app.ServerInfo.Get().Access.Allows(protocol.PermWorkspaceManage) }
+	return core.View{TestID: "onboarding-projects", Style: core.Style{Gap: 10}, Children: []core.Node{
+		core.Show{When: func() bool { return len(app.Projects.Get()) != 0 }, Then: func(cx *core.Scope) core.Node {
+			return motion.Select[string]{
+				TestID: "onboarding-project", LabelFunc: func() string { return locales.HomeProject(cx) },
+				Value: func() string {
+					if p := app.Home.Project(); p != nil {
+						return p.ID
+					}
+					return ""
+				},
+				OptionsFunc: func() []ui.Option[string] {
+					var options []ui.Option[string]
+					for _, p := range app.Projects.Get() {
+						options = append(options, ui.Option[string]{Value: p.ID, Label: p.Name, TestID: "onboarding-project-" + p.ID})
+					}
+					return options
+				},
+				OnChange: app.Home.SetProject,
+			}
+		}, Else: func(cx *core.Scope) core.Node {
+			return ui.Textf(func() string {
+				if canAdd() {
+					return locales.ShellOnboardProjectLater(cx)
+				}
+				return locales.ProjectsEmpty(cx)
+			}, 13, ui.Regular, colors.Muted)
+		}},
+		core.Show{When: canAdd, Then: func(cx *core.Scope) core.Node {
+			return core.Group{
+				motion.Action{
+					TestID: "onboarding-add-project", TextFunc: func() string { return locales.ShellAddProject(cx) },
+					Icon: lucide.FolderPlus, Variant: ui.ButtonOutline, OnPress: func() {
+						sh.AddProjectTab.Set(state.AddProjectFolder)
+						sh.AddProjectOpen.Set(true)
+					},
+				},
+				core.Show{When: func() bool {
+					return app.ServerInfo.Get().Access.Allows(protocol.PermWorkspaceRead) && (!sh.ProjectSuggestionsLoaded.Get() || len(sh.ProjectSuggestions.Get()) > 0)
+				}, Then: func(cx *core.Scope) core.Node { return shellkit.SuggestionList(cx, app, nil) }},
+			}
+		}},
+	}}
+}
+
+func onboardingSummary(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	row := func(icon func() *core.SVG, label func(*core.Scope) string, value func() string) core.Node {
+		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0)}, Children: []core.Node{
+			ui.Icon(icon, 16, colors.Accent),
+			ui.Textf(func() string { return label(cx) }, 12.5, ui.Regular, colors.Muted),
+			core.View{Style: core.Style{FlexGrow: 1}},
+			core.Text{ContentFunc: value, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, StyleFunc: ui.Colored(colors.Text)},
+		}}
+	}
+	return core.View{TestID: "onboarding-summary", Style: core.Style{Gap: 14}, Children: []core.Node{
+		core.View{Style: core.Style{Gap: 12, Padding: core.All(12), CornerRadius: 10, BorderWidth: 1}, StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Line()} }, Children: []core.Node{
+			row(lucide.Bot, locales.ShellOnboardDefaultAgent, func() string {
+				if p := app.ProviderByID(app.Home.Config.Get().Provider); p != nil && p.Enabled && p.Status == protocol.ProviderStatusReady {
+					return providerTitle(*p)
+				}
+				return locales.ShellOnboardNoAgents(cx)
+			}),
+			row(lucide.FolderOpen, locales.HomeProject, func() string {
+				if p := app.Home.Project(); p != nil {
+					return p.Name
+				}
+				return locales.ShellNoProject(cx)
+			}),
+		}},
+		core.Show{When: func() bool { return app.ServerInfo.Get().Access.Allows(protocol.PermAccessManage) }, Then: func(cx *core.Scope) core.Node {
+			return core.Show{When: func() bool { return app.PairingLink.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+				return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
+					ui.Textf(func() string { return locales.ShellPhoneHint(cx) }, 12.5, ui.Regular, colors.Muted),
+					motion.Action{TestID: "onboarding-pair", TextFunc: func() string { return locales.HostPair(cx) }, Icon: lucide.QrCode, Variant: ui.ButtonOutline, OnPress: func() { app.PairDialogOpen.Set(true) }},
+				}}
+			}, Else: func(cx *core.Scope) core.Node {
+				return motion.Action{TestID: "onboarding-retry-pair", TextFunc: func() string { return locales.ShellOnboardPairUnavailable(cx) + " · " + locales.StudioRetry(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonGhost, OnPress: app.RefreshAll}
+			}}
+		}},
+	}}
 }
 
 // changelogDialog is the what's-new sheet over the embedded release notes, the latest release first and older ones a page at a time (Paseo changelog-sheet.tsx and use-revealed-releases.ts).

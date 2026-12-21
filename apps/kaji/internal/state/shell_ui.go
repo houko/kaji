@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sort"
 	"strings"
@@ -768,11 +769,15 @@ func (sh *ShellUIState) RefreshProjectSuggestions() {
 		return
 	}
 	sh.ProjectSuggestionsLoading.Set(true)
+	host := app.ActiveHostID.GetUntracked()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		resp, err := cl.ListProjectSuggestions(ctx, protocol.ProjectSuggestionsRequest{})
 		app.Scope.Post(func() {
+			if app.ActiveHostID.GetUntracked() != host {
+				return
+			}
 			sh.ProjectSuggestionsLoading.Set(false)
 			sh.ProjectSuggestionsLoaded.Set(true)
 			if err != nil {
@@ -797,7 +802,17 @@ func IsSuggestionPreselected(s protocol.ProjectSuggestion, now time.Time) bool {
 func (sh *ShellUIState) AddProjects(paths []string, done func(failed map[string]string)) {
 	app := sh.app
 	cl := app.Client()
+	disconnected := func() {
+		if done != nil {
+			failed := make(map[string]string, len(paths))
+			for _, path := range paths {
+				failed[path] = locales.DaemonNotConnected(app.Scope)
+			}
+			done(failed)
+		}
+	}
 	if cl == nil || len(paths) == 0 {
+		disconnected()
 		return
 	}
 	go func() {
@@ -814,11 +829,18 @@ func (sh *ShellUIState) AddProjects(paths []string, done func(failed map[string]
 			added = append(added, proj)
 		}
 		app.Scope.Post(func() {
+			if app.Client() != cl {
+				disconnected()
+				return
+			}
 			for _, p := range added {
 				app.upsertProject(p)
 			}
 			sh.dropSuggestions(paths, failed)
 			if len(added) > 0 {
+				if sh.OnboardingOpen.GetUntracked() {
+					app.Home.SetProject(added[0].ID)
+				}
 				app.NotifyInfo(locales.ShellProjectsAdded(app.Scope, len(added)))
 			}
 			if done != nil {
@@ -845,11 +867,23 @@ func (sh *ShellUIState) dropSuggestions(paths []string, failed map[string]string
 	sh.ProjectSuggestions.Set(next)
 }
 
+func (sh *ShellUIState) selectCreatedProject(p protocol.Project) {
+	sh.app.upsertProject(p)
+	if sh.OnboardingOpen.GetUntracked() {
+		sh.app.Home.SetProject(p.ID)
+	} else {
+		sh.app.SelectedProjID.Set(p.ID)
+	}
+}
+
 // CreateProjectFolder creates name inside parent on the host and adds it as a project (Paseo add-project-flow new-folder-tab).
 func (sh *ShellUIState) CreateProjectFolder(parent, name string, done func(err error)) {
 	app := sh.app
 	cl := app.Client()
 	if cl == nil {
+		if done != nil {
+			done(errors.New(locales.DaemonNotConnected(app.Scope)))
+		}
 		return
 	}
 	go func() {
@@ -857,9 +891,11 @@ func (sh *ShellUIState) CreateProjectFolder(parent, name string, done func(err e
 		defer cancel()
 		resp, err := cl.CreateProjectDirectory(ctx, parent, name)
 		app.Scope.Post(func() {
+			if app.Client() != cl {
+				err = errors.New(locales.DaemonNotConnected(app.Scope))
+			}
 			if err == nil && resp.Project != nil {
-				app.upsertProject(*resp.Project)
-				app.SelectedProjID.Set(resp.Project.ID)
+				sh.selectCreatedProject(*resp.Project)
 				app.NotifyInfo(locales.ShellFolderCreated(app.Scope, resp.DirectoryPath))
 			}
 			if done != nil {
@@ -874,6 +910,9 @@ func (sh *ShellUIState) CloneProject(repo, parentDir string, done func(err error
 	app := sh.app
 	cl := app.Client()
 	if cl == nil {
+		if done != nil {
+			done(errors.New(locales.DaemonNotConnected(app.Scope)))
+		}
 		return
 	}
 	targetDir := ""
@@ -885,10 +924,12 @@ func (sh *ShellUIState) CloneProject(repo, parentDir string, done func(err error
 		defer cancel()
 		path, proj, err := cl.CloneRepo(ctx, repo, targetDir, "https")
 		app.Scope.Post(func() {
+			if app.Client() != cl {
+				err = errors.New(locales.DaemonNotConnected(app.Scope))
+			}
 			if err == nil {
 				if proj != nil {
-					app.upsertProject(*proj)
-					app.SelectedProjID.Set(proj.ID)
+					sh.selectCreatedProject(*proj)
 				}
 				app.NotifyInfo(locales.ShellClonedInto(app.Scope, path))
 			}

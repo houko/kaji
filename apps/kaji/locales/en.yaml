@@ -4659,11 +4659,19 @@ shellNoSuggestions:
 shellOnboardAppearance:
   message: "Choose a theme"
 shellOnboardPhone:
-  message: "Pair your phone"
+  message: "Review your setup"
 shellOnboardProjects:
-  message: "Add your projects"
+  message: "Choose a project"
 shellOnboardProviders:
-  message: "Check your agents"
+  message: "Choose a default agent"
+shellOnboardNoAgents:
+  message: "No agents available"
+shellOnboardPairUnavailable:
+  message: "Pairing code unavailable"
+shellOnboardProjectLater:
+  message: "You can add a project from Home."
+shellOnboardDefaultAgent:
+  message: "Default agent"
 shellOnboardWelcome:
   message: "Welcome to Kaji"
 shellOpen:

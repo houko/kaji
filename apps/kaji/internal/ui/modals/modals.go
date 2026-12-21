@@ -20,7 +20,8 @@ import (
 
 // Root mounts all global modals, dialogs, and the Command Center palette.
 type Root struct {
-	App *state.AppState
+	App      *state.AppState
+	OpenHome func()
 	// RunAction performs a keyboard action from state.ShortcutActions by id and reports whether it applied, for the command center's rows of actions.
 	RunAction func(id string) bool
 }
@@ -65,7 +66,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		dirtyCloseDialog(cx, r.App),
 		commitDialog(cx, r.App),
 		addProjectDialog(cx, r.App),
-		onboardingDialog(cx, r.App),
+		onboardingDialog(cx, r.App, r.OpenHome),
 		changelogDialog(cx, r.App),
 		shareTargetDialog(cx, r.App),
 		newBotDialog(cx, r.App),
@@ -565,6 +566,7 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 			motion.Action{
+				TestID:   "pair-device-close",
 				TextFunc: func() string { return locales.ActionClose(cx) },
 				Variant:  ui.ButtonPrimary,
 				OnPress:  func() { app.PairDialogOpen.Set(false) },

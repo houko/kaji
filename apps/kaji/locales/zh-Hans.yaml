@@ -4606,11 +4606,19 @@ shellNoSuggestions:
 shellOnboardAppearance:
   message: "选择主题"
 shellOnboardPhone:
-  message: "配对手机"
+  message: "确认设置"
 shellOnboardProjects:
-  message: "添加项目"
+  message: "选择项目"
 shellOnboardProviders:
-  message: "检查智能体"
+  message: "选择默认智能体"
+shellOnboardNoAgents:
+  message: "暂无可用智能体"
+shellOnboardPairUnavailable:
+  message: "暂时无法获取配对码"
+shellOnboardProjectLater:
+  message: "稍后可以在首页添加项目。"
+shellOnboardDefaultAgent:
+  message: "默认智能体"
 shellOnboardWelcome:
   message: "欢迎使用 Kaji"
 shellOpen:

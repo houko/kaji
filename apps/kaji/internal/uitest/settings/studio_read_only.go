@@ -107,6 +107,23 @@ func FirstRunReadOnlyDevice(t *testing.T) {
 	if app.Exists("id:onboarding-company") {
 		t.Fatal("a device that may not manage the host was asked to set up its company")
 	}
+	app.Press("id:onboarding-next")
+	app.WaitFor("id:onboarding-providers", 3*time.Second)
+	if app.Exists("id:onboarding-open-providers") {
+		t.Fatal("a viewer can open provider administration")
+	}
+	app.Press("id:onboarding-next")
+	app.WaitFor("id:onboarding-projects", 3*time.Second)
+	if app.Exists("id:onboarding-add-project") || app.Exists("id:project-suggestions") {
+		t.Fatal("a viewer was offered project creation")
+	}
+	app.Press("id:onboarding-next")
+	app.WaitFor("id:onboarding-summary", 3*time.Second)
+	if app.Exists("id:onboarding-pair") {
+		t.Fatal("a viewer was offered a pairing code")
+	}
+	app.Press("id:onboarding-next")
+	app.WaitForGone("id:onboarding-dialog", 3*time.Second)
 	if p, _ := fixture.StudioCompany(t, d); p.Revision != 0 {
 		t.Fatalf("the wizard saved a company for a read-only device: %+v", p)
 	}

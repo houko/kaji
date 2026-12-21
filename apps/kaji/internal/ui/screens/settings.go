@@ -1055,6 +1055,12 @@ func providerStatusSlotWidth(cx *core.Scope) core.Points {
 	}
 }
 
+// OnboardingProviderSettings fits the provider controls into the wizard's narrow page.
+func OnboardingProviderSettings(cx *core.Scope, app *state.AppState) core.Node {
+	relayInventory.Provide(cx, true)
+	return settingsProviders(cx, app)
+}
+
 func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	acpID := core.NewSignal(cx, "")

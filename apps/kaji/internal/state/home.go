@@ -960,6 +960,17 @@ func (h *HomeState) SetWorktree(on bool) {
 	h.Worktree.Set(on)
 }
 
+// SetDefaultProvider starts new tasks with this provider and its saved model preferences. Keep following availability as the host's inventory changes.
+func (h *HomeState) SetDefaultProvider(id string) {
+	p := h.app.ProviderByID(id)
+	if p == nil || !p.Enabled || p.Status != protocol.ProviderStatusReady {
+		return
+	}
+	h.configChosen = false
+	h.app.Chat.remember(id, "", "", "")
+	h.Config.Set(h.app.NewAgentConfig(id))
+}
+
 // SetProvider picks the new agent's provider with the model and mode last used with it.
 func (h *HomeState) SetProvider(id string) {
 	h.configChosen = true

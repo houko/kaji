@@ -4606,11 +4606,19 @@ shellNoSuggestions:
 shellOnboardAppearance:
   message: "テーマを選ぶ"
 shellOnboardPhone:
-  message: "スマートフォンをペアリング"
+  message: "設定を確認"
 shellOnboardProjects:
-  message: "プロジェクトを追加"
+  message: "プロジェクトを選ぶ"
 shellOnboardProviders:
-  message: "エージェントを確認"
+  message: "既定のエージェントを選ぶ"
+shellOnboardNoAgents:
+  message: "利用できるエージェントがありません"
+shellOnboardPairUnavailable:
+  message: "ペアリングコードを取得できません"
+shellOnboardProjectLater:
+  message: "ホームからプロジェクトを追加できます。"
+shellOnboardDefaultAgent:
+  message: "既定のエージェント"
 shellOnboardWelcome:
   message: "Kaji へようこそ"
 shellOpen:

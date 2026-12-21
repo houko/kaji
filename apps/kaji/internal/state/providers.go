@@ -360,10 +360,16 @@ func (s *AppState) RefreshProviders() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		provs, err := cl.ListProviders(ctx)
-		if err != nil {
-			return
-		}
-		s.Scope.Post(func() { s.Providers.Set(provs) })
+		s.Scope.Post(func() {
+			if s.Client() != cl {
+				return
+			}
+			if err == nil {
+				s.Providers.Set(provs)
+			} else if s.Shell.OnboardingOpen.GetUntracked() {
+				s.NotifyError(err.Error())
+			}
+		})
 	}()
 }
 

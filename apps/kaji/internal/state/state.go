@@ -928,8 +928,10 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			s.Bots.StudioItems.Set(nil)
 			s.StudioCompany.reset()
 			s.HubHosts.Set(nil)
-			s.Projects.Set(nil)
+			s.clearHostChoices()
 		}
+		s.PairingOffer.Set(nil)
+		s.PairingLink.Set("")
 		s.ActiveHostID.Set(host.ID)
 		s.ConnStatus.Set("connecting")
 		s.ConnError.Set("")
@@ -1281,10 +1283,8 @@ func (s *AppState) refreshAll() {
 				if cfgErr == nil {
 					s.applyDaemonConfigRead(cfg)
 				}
-				if offerErr == nil {
-					s.PairingOffer.Set(offerPtr)
-					s.PairingLink.Set(pairLink)
-				}
+				s.PairingOffer.Set(offerPtr)
+				s.PairingLink.Set(pairLink)
 				// No workspace is selected for the user: without one Home shows (HomeShown), which is where the app lands and where a task dispatched with dispatch.send.stay leaves the user.
 			})
 			// Messages written while the host was away go out now that the agents and workspaces their files upload into are known.
@@ -2485,6 +2485,15 @@ func (s *AppState) clearScheduleRuns(id string) {
 	}
 }
 
+// clearHostChoices drops the previous host's options before the new host can populate the wizard.
+func (s *AppState) clearHostChoices() {
+	s.Projects.Set(nil)
+	s.Providers.Set(nil)
+	s.Shell.ProjectSuggestions.Set(nil)
+	s.Shell.ProjectSuggestionsLoaded.Set(false)
+	s.Shell.ProjectSuggestionsLoading.Set(false)
+}
+
 // RemoveHost removes a non-local host from the persisted host list.
 func (s *AppState) RemoveHost(id string) {
 	cur := s.Hosts.GetUntracked()
@@ -2517,7 +2526,9 @@ func (s *AppState) RemoveHost(id string) {
 	s.ConnStatus.Set("disconnected")
 	s.Bots.StudioItems.Set(nil)
 	s.HubHosts.Set(nil)
-	s.Projects.Set(nil)
+	s.clearHostChoices()
+	s.PairingOffer.Set(nil)
+	s.PairingLink.Set("")
 	if old != nil {
 		go old.Close()
 	}

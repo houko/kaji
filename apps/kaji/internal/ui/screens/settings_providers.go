@@ -23,6 +23,7 @@ type providerActions struct {
 
 func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.Signal[string], actions providerActions) core.Node {
 	compact := compactMemo(cx)
+	inventory := func() bool { return relayInventory.Use(cx) || compact.Get() }
 	colors := ui.ColorsOf(cx)
 	busy := core.NewSignal(cx, "")
 	status := core.NewSignal(cx, "")
@@ -212,7 +213,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
 						Children: []core.Node{
 							core.Show{
-								When: func() bool { p := entry(); return compact.Get() && p != nil && p.InstallCommand != "" },
+								When: func() bool { p := entry(); return inventory() && p != nil && p.InstallCommand != "" },
 								Then: func(cx *core.Scope) core.Node {
 									return actionButton("provider-detail-install-btn", lucide.Download, func() string { return locales.ProviderInstallRun(cx) }, func() {
 										id := providerID.GetUntracked()
@@ -222,7 +223,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 								},
 							},
 							core.Show{
-								When: compact.Get,
+								When: inventory,
 								Then: func(cx *core.Scope) core.Node {
 									return actionButton("provider-detail-binary-btn", lucide.Settings, func() string { return locales.ProviderCustomBinary(cx) }, func() {
 										id := providerID.GetUntracked()
