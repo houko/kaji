@@ -6934,3 +6934,59 @@ studioAimCompany:
   message: "公司总览"
 studioAimCloser:
   message: "近看"
+studioControlRoom:
+  message: "中央控制室"
+studioControlOverview:
+  message: "全层总览"
+studioControlAllFloors:
+  message: "全部楼层"
+studioControlThisFloor:
+  message: "当前楼层"
+studioControlAll:
+  message: "全部"
+studioControlThinking:
+  message: "思考中"
+studioControlAttention:
+  message: "待处理"
+studioControlError:
+  message: "异常"
+studioControlCelebrating:
+  message: "已完成"
+studioControlCommandPlaceholder:
+  message: "输入指令或实时引导…"
+studioControlDispatchPlaceholder:
+  message: "输入要派发的任务简报…"
+studioControlBroadcastPlaceholder:
+  message: "向所有活跃团队广播指令…"
+studioControlDispatch:
+  message: "派发任务"
+studioControlBroadcast:
+  message: "全员广播"
+studioControlSummon:
+  message: "召集会议"
+studioControlReassign:
+  message: "调岗"
+studioControlAutoRoom:
+  message: "自动分配"
+studioControlStandalone:
+  message: "独立智能体"
+studioControlReplyPlaceholder:
+  message: "输入回复…"
+studioControlReply:
+  message: "回复"
+studioControlApprovePlan:
+  message: "批准"
+studioControlRecheck:
+  message: "复检"
+studioControlNoStaff:
+  message: "无匹配员工"
+studioControlSelectHint:
+  message: "点击 3D 角色或左侧列表成员"
+studioControlSent:
+  message: "指令已下达"
+studioControlBroadcastSent:
+  message: "广播已下达"
+studioControlMoved:
+  message: "已调岗"
+studioControlOpenChat:
+  message: "对话"

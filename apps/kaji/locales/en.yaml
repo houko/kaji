@@ -7006,3 +7006,60 @@ studioAimCompany:
 studioAimCloser:
   message: "Look closer"
   description: "First-person office hint: what pressing F does."
+studioControlRoom:
+  message: "Control Room"
+  description: "3D Central Control Room mode in Studio."
+studioControlOverview:
+  message: "Overview"
+studioControlAllFloors:
+  message: "All floors"
+studioControlThisFloor:
+  message: "This floor"
+studioControlAll:
+  message: "All"
+studioControlThinking:
+  message: "Thinking"
+studioControlAttention:
+  message: "Attention"
+studioControlError:
+  message: "Error"
+studioControlCelebrating:
+  message: "Done"
+studioControlCommandPlaceholder:
+  message: "Send command or steer…"
+studioControlDispatchPlaceholder:
+  message: "Task brief to dispatch…"
+studioControlBroadcastPlaceholder:
+  message: "Directive to all active teams…"
+studioControlDispatch:
+  message: "Dispatch"
+studioControlBroadcast:
+  message: "Broadcast"
+studioControlSummon:
+  message: "All-Hands"
+studioControlReassign:
+  message: "Move"
+studioControlAutoRoom:
+  message: "Auto-assign"
+studioControlStandalone:
+  message: "Agent"
+studioControlReplyPlaceholder:
+  message: "Type reply…"
+studioControlReply:
+  message: "Reply"
+studioControlApprovePlan:
+  message: "Approve"
+studioControlRecheck:
+  message: "Recheck"
+studioControlNoStaff:
+  message: "No matching employees"
+studioControlSelectHint:
+  message: "Click any employee in 3D or roster"
+studioControlSent:
+  message: "Command sent"
+studioControlBroadcastSent:
+  message: "Broadcast sent"
+studioControlMoved:
+  message: "Reassigned"
+studioControlOpenChat:
+  message: "Chat"

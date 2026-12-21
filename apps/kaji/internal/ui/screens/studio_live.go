@@ -131,7 +131,7 @@ func wallSnapshot(items []protocol.BotItem, prefs officeFloors, p protocol.Studi
 	return s
 }
 
-func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) wallStats, connection func() string, ready func() bool, roomName func(string, int) string, projectLabel func(string) string, assign, closeBoard func(), open func(string, int)) core.Node {
+func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) wallStats, connection func() string, ready func() bool, roomName func(string, int) string, projectLabel func(string) string, assign, openControlRoom, closeBoard func(), open func(string, int)) core.Node {
 	clock := core.NewSignal(cx, time.Now())
 	day := core.NewSignal(cx, clock.GetUntracked().Format("2006-01-02"))
 	rates := core.NewSignal(cx, [30]int{})
@@ -243,6 +243,15 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 				wallMasthead(d, size, title)
 			}},
 			motion.IconButton{TestID: "studio-live-close", Icon: lucide.X, LabelFunc: func() string { return locales.ActionClose(cx) }, OnPress: closeBoard},
+			core.Show{When: func() bool { return openControlRoom != nil }, Then: func(cx *core.Scope) core.Node {
+				return motion.Button{
+					TestID:    "studio-live-control-room",
+					LabelFunc: func() string { return locales.StudioControlRoom(cx) },
+					OnPress:   func(core.PressEvent) { openControlRoom() },
+					Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(30), Padding: core.Symmetric(0, 10), CornerRadius: 12, Background: core.RGBA(0x77e6cc, .16), BorderWidth: 1, BorderColor: core.RGBA(0x77e6cc, .42)},
+					Children:  []core.Node{ui.Icon(lucide.Radio, 14, func() core.Color { return core.RGB(0x77e6cc) }), ui.Textf(func() string { return locales.StudioControlRoom(cx) }, 12, ui.Semibold, func() core.Color { return core.RGB(0xffffff) })},
+				}
+			}},
 			ui.Textf(func() string {
 				if connection() != "connected" {
 					return locales.DaemonNotConnected(cx)

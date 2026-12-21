@@ -356,7 +356,7 @@ func staffID(model string, n int) string { return fmt.Sprintf("staff_%s_%d", mod
 
 // Only the interior slab cuts away. The structural roof edge and lift cap belong to the facade.
 func (w *world) showCeiling(eyeY float32) {
-	w.built.Objects["office_ceiling"].SetVisible(w.office && (w.roofView || eyeY < ceilingY))
+	w.built.Objects["office_ceiling"].SetVisible(w.office && !w.controlRoom && (w.roofView || eyeY < ceilingY))
 }
 
 // sceneMode switches between the office and campus object sets each frame, after pose.
@@ -573,6 +573,23 @@ func (s *officeScene) wallSightline(eye, player vec, follow bool) {
 	}
 }
 
+// controlRoomWalls fades camera-facing perimeter facades and tall sightline walls so all 12 rooms remain readable in the tactical overview.
+func (s *officeScene) controlRoomWalls(eye, focus vec) {
+	ray := math3d.Ray{Origin: eye, Dir: focus.Add(vec{Y: .6}).Sub(eye)}
+	viewDir := vec{X: eye.X - focus.X, Z: eye.Z - focus.Z}
+	for _, wall := range s.walls {
+		facing := wall.normal[0]*viewDir.X + wall.normal[1]*viewDir.Z
+		fadeWall := wall.facade || (wall.height >= 2.2 && facing > 0)
+		for _, surface := range wall.surfaces {
+			alpha, mode := surface.alpha, surface.mode
+			if fadeWall || surface.blocksPlayer(ray) {
+				alpha, mode = alpha*.24, render3d.AlphaBlend
+			}
+			surface.m.BaseColor.W, surface.m.AlphaMode = alpha, mode
+		}
+	}
+}
+
 // Keep the bank rigid. Only the sightline from the camera to the player can make it translucent.
 func (s *officeScene) liftSightline(eye, player vec, follow bool) {
 	alpha, mode := float32(1), render3d.AlphaOpaque
@@ -598,12 +615,42 @@ func (s *officeScene) slideTerraceDoor(player vec) {
 	}
 }
 
-// stripMint is the colour the active typist's status strip pulses to, a green apart from the idle strips' cyan; between pulses it dims to stripRest of its own colour.
-var stripMint = vec{X: .3, Y: 1, Z: .25}
+// Strip colours for live desk telemetry: mint (working), amber (thinking/attention), coral (error), gold (celebrating).
+var (
+	stripMint  = vec{X: .3, Y: 1, Z: .25}
+	stripAmber = vec{X: 1, Y: .74, Z: .18}
+	stripCoral = vec{X: 1, Y: .3, Z: .26}
+	stripGold  = vec{X: 1, Y: .88, Z: .35}
+)
 
 const stripRest = .3
 
-// pulseStrips pulses each active typist's light in step with their glances at the keys. Idle strips retain the room's lighting.
+// stripStyle returns the pulse colour, pulse frequency (Hz), and whether the seat's desk strip should pulse.
+func stripStyle(c Crew, n int) (vec, float32, bool) {
+	if n < 0 || n >= len(c.Names) || c.Names[n] == "" {
+		return vec{}, 0, false
+	}
+	status := c.SeatStatuses[n]
+	if status == "" && c.Phase == "building" && (c.Working[n] || c.Active == n) {
+		status = SeatWorking
+	}
+	switch status {
+	case SeatWorking:
+		return stripMint, typingGlance, true
+	case SeatThinking:
+		return stripAmber, typingGlance * .7, true
+	case SeatAttention:
+		return stripAmber, typingGlance * 1.4, true
+	case SeatError:
+		return stripCoral, typingGlance * 2.5, true
+	case SeatCelebrating:
+		return stripGold, typingGlance * 1.6, true
+	default:
+		return vec{}, 0, false
+	}
+}
+
+// pulseStrips pulses each active employee's desk strip colour-coded by live state. Idle strips retain the room's lighting.
 func (s *officeScene) pulseStrips(crews []Crew, t float32) {
 	for _, c := range crews {
 		seats := s.strips[c.Room]
@@ -611,16 +658,16 @@ func (s *officeScene) pulseStrips(crews []Crew, t float32) {
 			continue
 		}
 		for n, strip := range seats {
-			typing := c.Phase == "building" && (c.Working[n] || c.Active == n) && c.Names[n] != ""
+			pulseColor, freq, active := stripStyle(c, n)
 			// A near-square blink reads better than a slow fade from 18 m.
-			k := math3d.Clamp(.5+1.5*sin(2*math.Pi*typingGlance*t), 0, 1)
+			k := math3d.Clamp(.5+1.5*sin(2*math.Pi*freq*t), 0, 1)
 			for _, p := range strip {
-				if !typing {
+				if !active {
 					p.m.BaseColor, p.m.Emissive = p.lit, p.emissive
 					continue
 				}
 				rest := p.lit.XYZ().Scale(stripRest)
-				col := rest.Add(stripMint.Sub(rest).Scale(k))
+				col := rest.Add(pulseColor.Sub(rest).Scale(k))
 				p.m.BaseColor = math3d.Vec4{X: col.X, Y: col.Y, Z: col.Z, W: p.lit.W}
 				p.m.Emissive = col.Scale(.8)
 			}
