@@ -70,10 +70,13 @@ func TestOnboardingAgentPreferences(t *testing.T) {
 	h.SetDefaultProvider("codex")
 	for _, model := range []string{"new", "", "old"} {
 		h.SetDefaultModel(model)
-		got := newComposerTestState(backend).NewAgentConfig("codex")
+		got := s.NewAgentConfig("codex")
 		if got.Model != model || got.Mode != "plan" || got.ThinkingOption != h.Config.Get().ThinkingOption || (model == "old") != (got.ThinkingOption == "high") {
-			t.Fatalf("reopened with %+v after choosing model %q", got, model)
+			t.Fatalf("new task has %+v after choosing model %q", got, model)
 		}
+	}
+	if got := newComposerTestState(backend).NewAgentConfig("codex"); got.Model != "" || got.Mode != "" {
+		t.Fatal("a host preference leaked to device storage")
 	}
 	s.opts.DaemonURL = "wss://agent.example/ws"
 	if s.LocalProviderHost() {
@@ -114,11 +117,15 @@ func TestProjectWorktreePreference(t *testing.T) {
 	}
 	s.RememberProjectWorktree("/src/shop", true)
 
-	// A folder no project holds yet is remembered by itself, and the choice survives the create-agent preferences being updated and a relaunch.
+	// A device reload gets the snapshot from the daemon, including choices for folders without a project.
 	s.RememberProjectWorktree("/tmp/scratch", true)
 	s.Chat.remember("codex", "gpt-5.4", "", "")
 	relaunched := newComposerTestState(backend)
 	relaunched.Projects = core.NewSignalFunc(relaunched.Scope, []protocol.Project(nil), nil)
+	if relaunched.ProjectWorktreePreference("/tmp/scratch") {
+		t.Fatal("worktree leaked to device storage")
+	}
+	relaunched.Chat.receivePreferences(nil, s.Chat.Preferences.GetUntracked())
 	if !relaunched.ProjectWorktreePreference("/tmp/scratch") {
 		t.Fatal("the worktree choice was lost")
 	}
@@ -131,6 +138,7 @@ func TestProjectWorktreePreference(t *testing.T) {
 
 	// Another host's project at the same path keeps its own choice.
 	relaunched.ActiveHostID.Set("remote")
+	relaunched.Chat.resetPreferences()
 	if relaunched.ProjectWorktreePreference("/tmp/scratch") {
 		t.Fatal("a project on another host took this host's choice")
 	}

@@ -163,11 +163,7 @@ func (s *AppState) AddSSHHost(name, target string, sshPort, daemonPort int, pass
 		SSHPort:    t.SSHPort,
 		DaemonPort: t.DaemonPort,
 	}
-	hosts := append([]HostEntry(nil), s.Hosts.GetUntracked()...)
-	hosts = append(hosts, host)
-	s.Hosts.Set(hosts)
-	s.persistRemoteHosts(hosts)
-	go s.ConnectHost(host)
+	s.saveAndConnectHost(host)
 	return nil
 }
 

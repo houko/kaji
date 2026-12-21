@@ -74,14 +74,15 @@ const (
 
 // HostEntry describes a configured local or remote Kaji/Paseo daemon host.
 type HostEntry struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	URL      string `json:"url"`
-	Token    string `json:"token,omitempty"`
-	Color    string `json:"color,omitempty"`
-	IsLocal  bool   `json:"isLocal,omitempty"`
-	RelayURL string `json:"relayUrl,omitempty"`
-	PubKey   string `json:"pubKey,omitempty"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	URL           string `json:"url"`
+	Token         string `json:"-"`
+	HasCredential bool   `json:"hasCredential,omitempty"`
+	Color         string `json:"color,omitempty"`
+	IsLocal       bool   `json:"isLocal,omitempty"`
+	RelayURL      string `json:"relayUrl,omitempty"`
+	PubKey        string `json:"pubKey,omitempty"`
 	// SSH transport (Transport == HostTransportSSH): the daemon on SSHTarget is reached with `ssh -W` through a loopback proxy.
 	Transport  string `json:"transport,omitempty"`
 	SSHTarget  string `json:"sshTarget,omitempty"`
@@ -227,7 +228,8 @@ type AppState struct {
 	workspaceWrites writeLog
 	agentWrites     writeLog
 	// pluginPushes counts the plugin lists the daemon pushed; a RefreshAll list read before the latest push is older than it and dropped.
-	pluginPushes int
+	pluginPushes   int
+	providerPushes int
 
 	// Active Workspace State
 	SelectedWorkspaceID *core.Signal[string]
@@ -719,6 +721,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 			all := append([]HostEntry(nil), s.Hosts.GetUntracked()...)
 			for _, h := range saved {
 				if !h.IsLocal && h.ID != "" {
+					s.restoreHostCredential(&h)
 					all = append(all, h)
 				}
 			}
@@ -968,7 +971,8 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		return
 	}
 
-	cl := client.New(client.Options{
+	var cl *client.Client
+	cl = client.New(client.Options{
 		URL:            dialURL,
 		ClientType:     protocol.ClientDesktop,
 		AuthToken:      s.authTokenFor(host, dialURL),
@@ -977,7 +981,23 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		ClientName:     deviceName(),
 		Platform:       runtime.GOOS,
 	}, client.EventHandlers{
-		OnEvent: s.handleHostExtEvent,
+		OnEvent: func(sm protocol.SessionMessage) {
+			switch sm.Type {
+			case protocol.MsgAgentPreferencesEvent:
+				var prefs protocol.AgentPreferences
+				if json.Unmarshal(sm.Data, &prefs) == nil {
+					s.Scope.Post(func() { s.Chat.receivePreferences(cl, prefs) })
+				}
+			case protocol.MsgProviderSettingsChanged:
+				s.Scope.Post(func() {
+					if s.Client() == cl {
+						s.refreshProviderSettings(cl)
+					}
+				})
+			default:
+				s.handleHostExtEvent(sm)
+			}
+		},
 		OnServerInfo: func(info protocol.ServerInfoPayload) {
 			s.adoptIssuedCredential(host.ID, info.IssuedCredential)
 			s.Scope.Post(func() { s.ServerInfo.Set(info) })
@@ -1141,6 +1161,10 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	s.Browser.registerBrowserHost(cl)
 
 	s.Scope.Post(func() {
+		if s.Client() != cl {
+			return
+		}
+		s.Chat.connectPreferences(cl)
 		s.ConnStatus.Set("connected")
 		s.ConnError.Set("")
 		s.ConnGen.Set(s.ConnGen.GetUntracked() + 1)
@@ -1201,6 +1225,7 @@ func (s *AppState) refreshAll() {
 	wsSince := s.workspaceWrites.count.Load()
 	agSince := s.agentWrites.count.Load()
 	plugSince := s.pluginPushes
+	providersSince := s.providerPushes
 	s.LoadAgentPRRefs()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -1268,7 +1293,7 @@ func (s *AppState) refreshAll() {
 					}
 					s.Agents.Set(s.mergeAgentSnapshot(merged, agSince))
 				}
-				if provErr == nil && len(provs) > 0 {
+				if provErr == nil && len(provs) > 0 && providersSince == s.providerPushes {
 					s.Providers.Set(provs)
 				}
 				if cmdErr == nil {
@@ -1280,7 +1305,7 @@ func (s *AppState) refreshAll() {
 				if plugErr == nil && s.pluginPushes == plugSince {
 					s.Plugins.Set(plugs)
 				}
-				if cfgErr == nil {
+				if cfgErr == nil && providersSince == s.providerPushes {
 					s.applyDaemonConfigRead(cfg)
 				}
 				s.PairingOffer.Set(offerPtr)
@@ -2505,6 +2530,9 @@ func (s *AppState) clearScheduleRuns(id string) {
 
 // clearHostChoices drops the previous host's options before the new host can populate the wizard.
 func (s *AppState) clearHostChoices() {
+	s.Home.configChosen = false
+	s.Home.worktreeChosen = false
+	s.Chat.resetPreferences()
 	s.Projects.Set(nil)
 	s.Providers.Set(nil)
 	s.Shell.ProjectSuggestions.Set(nil)
@@ -2518,6 +2546,7 @@ func (s *AppState) RemoveHost(id string) {
 	next := make([]HostEntry, 0, len(cur))
 	for _, h := range cur {
 		if h.ID == id && !h.IsLocal {
+			s.forgetHostCredential(h)
 			continue
 		}
 		next = append(next, h)
@@ -2555,7 +2584,7 @@ func (s *AppState) RemoveHost(id string) {
 func (s *AppState) persistRemoteHosts(all []HostEntry) {
 	var remote []HostEntry
 	for _, h := range all {
-		if !h.IsLocal {
+		if !h.IsLocal && (h.Token == "" || h.HasCredential) {
 			remote = append(remote, h)
 		}
 	}
@@ -2755,11 +2784,7 @@ func (s *AppState) AddHostFromPairing(input, customName string) error {
 			PubKey:   offer.DaemonPublicKey,
 		}
 	}
-	hosts := append([]HostEntry(nil), s.Hosts.GetUntracked()...)
-	hosts = append(hosts, host)
-	s.Hosts.Set(hosts)
-	s.persistRemoteHosts(hosts)
-	go s.ConnectHost(host)
+	s.saveAndConnectHost(host)
 	return nil
 }
 

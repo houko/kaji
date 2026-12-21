@@ -34,20 +34,7 @@ func (e ComposerDraftEntry) empty() bool {
 	return e.Text == "" && len(e.Attachments) == 0
 }
 
-// ProviderPreference is what the composer last used with a provider (Paseo create-agent-preferences ProviderPreferences).
-type ProviderPreference struct {
-	Model           string            `json:"model,omitempty"`
-	Mode            string            `json:"mode,omitempty"`
-	ThinkingByModel map[string]string `json:"thinkingByModel,omitempty"`
-}
-
-// ComposerPreferences remember the last provider and, per provider, its model, mode and thinking level for new agents.
-type ComposerPreferences struct {
-	Provider            string                        `json:"provider,omitempty"`
-	ProviderPreferences map[string]ProviderPreference `json:"providerPreferences,omitempty"`
-	// WorktreeByProject remembers, per project, whether the last workspace created there got its own worktree; keys are a host and a project path (see projectPrefKeys).
-	WorktreeByProject map[string]bool `json:"worktreeByProject,omitempty"`
-}
+type ComposerPreferences = protocol.AgentPreferences
 
 // ChatUXState holds the chat's per-agent composer drafts, the create-agent preferences and the chat display settings.
 type ChatUXState struct {
@@ -61,7 +48,10 @@ type ChatUXState struct {
 	// OutlineEnabled shows the prompt outline rail beside the conversation.
 	OutlineEnabled *core.Persisted[bool]
 	// Preferences are the create-agent preferences.
-	Preferences *core.Persisted[ComposerPreferences]
+	Preferences      *core.Signal[ComposerPreferences]
+	confirmed        ComposerPreferences
+	pending          []protocol.AgentPreferenceChange
+	preferenceClient *client.Client
 	// Stash holds composer content set aside with composer.stash, newest first (see composer_power.go).
 	Stash *core.Persisted[[]PromptStashEntry]
 	// PendingReplacement is content waiting for the user to confirm it replaces a composer's draft.
@@ -92,7 +82,7 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 		app:                s,
 		Display:            core.NewPersisted(cx, "kaji.chatDisplay", string(chatview.DisplayCollapseTurns), core.PersistOptions{}),
 		OutlineEnabled:     core.NewPersisted(cx, "kaji.chatOutline", true, core.PersistOptions{}),
-		Preferences:        core.NewPersisted(cx, "kaji.composerPreferences", ComposerPreferences{}, core.PersistOptions{}),
+		Preferences:        core.NewSignalFunc(cx, ComposerPreferences{}, nil),
 		queueMoving:        core.NewSignalFunc(cx, map[string]bool{}, nil),
 		recovered:          core.NewPersisted(cx, "kaji.queue.recovered", map[string][]ComposerDraftEntry{}, core.PersistOptions{}),
 		Disclosure:         core.NewSignalFunc(cx, map[string]bool{}, nil),
@@ -114,10 +104,6 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 		} else {
 			u.drafts[k] = v
 		}
-	}
-	if p := u.Preferences.GetUntracked(); p.Provider != "" {
-		s.ComposerProvider.Set(p.Provider)
-		u.applyProviderPreference(p.Provider)
 	}
 	// Each agent, and each workspace's new-agent draft, keeps its own text and attachments: switching swaps the composer's content, and every edit is stored under the composer it was made in.
 	cx.Effect(func() {
@@ -339,29 +325,11 @@ func (u *ChatUXState) remember(provider, model, mode, thinking string) {
 	if provider == "" {
 		return
 	}
-	_ = u.Preferences.Update(func(p ComposerPreferences) ComposerPreferences {
-		prefs := make(map[string]ProviderPreference, len(p.ProviderPreferences)+1)
-		for k, v := range p.ProviderPreferences {
-			prefs[k] = v
-		}
-		pp := prefs[provider]
-		if model != "" {
-			pp.Model = model
-		}
-		if mode != "" {
-			pp.Mode = mode
-		}
-		if model != "" && thinking != "" {
-			byModel := make(map[string]string, len(pp.ThinkingByModel)+1)
-			for k, v := range pp.ThinkingByModel {
-				byModel[k] = v
-			}
-			byModel[model] = thinking
-			pp.ThinkingByModel = byModel
-		}
-		prefs[provider] = pp
-		return ComposerPreferences{Provider: provider, ProviderPreferences: prefs, WorktreeByProject: p.WorktreeByProject}
-	})
+	change := protocol.AgentPreferenceChange{Provider: provider, Mode: mode, Thinking: thinking}
+	if model != "" {
+		change.Model = &model
+	}
+	u.changePreferences(change)
 }
 
 // RememberComposerSelection stores the composer's provider, model, mode and thinking level as the create-agent preferences while it composes a new agent; an existing agent's controls change that agent only.
@@ -617,7 +585,6 @@ func (s *AppState) projectPrefKeys(dir string) []string {
 		return nil
 	}
 	dir = filepath.Clean(dir)
-	host := s.ActiveHostID.GetUntracked()
 	root := ""
 	for _, p := range s.Projects.GetUntracked() {
 		pp := filepath.Clean(p.Path)
@@ -626,9 +593,9 @@ func (s *AppState) projectPrefKeys(dir string) []string {
 		}
 	}
 	if root == "" || root == dir {
-		return []string{hostDraftKey(host, dir)}
+		return []string{dir}
 	}
-	return []string{hostDraftKey(host, root), hostDraftKey(host, dir)}
+	return []string{root, dir}
 }
 
 // ProjectWorktreePreference reports whether the last workspace created for the project of folder dir got its own worktree; a project without one created yet starts without.
@@ -648,17 +615,11 @@ func (s *AppState) RememberProjectWorktree(dir string, worktree bool) {
 	if len(keys) == 0 {
 		return
 	}
-	_ = s.Chat.Preferences.Update(func(p ComposerPreferences) ComposerPreferences {
-		byProject := make(map[string]bool, len(p.WorktreeByProject)+len(keys))
-		for k, v := range p.WorktreeByProject {
-			byProject[k] = v
-		}
-		for _, k := range keys {
-			byProject[k] = worktree
-		}
-		p.WorktreeByProject = byProject
-		return p
-	})
+	choices := make(map[string]bool, len(keys))
+	for _, key := range keys {
+		choices[key] = worktree
+	}
+	s.Chat.changePreferences(protocol.AgentPreferenceChange{WorktreeByProject: choices})
 }
 
 // AttachPasted attaches the files a paste into the composer carries: images and files copied as data, files copied by URL, and text too large for the draft.
