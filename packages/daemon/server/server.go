@@ -480,12 +480,14 @@ func Start(opts Options) (*Daemon, error) {
 		ReadHeaderTimeout: 15 * time.Second,
 	}
 
+	buildSHA, _ := ExecutableSHA256()
 	_ = cfgMgr.WritePID(config.PIDRecord{
 		StudioRevision: protocol.StudioProtocolRevision,
 		PID:            os.Getpid(),
 		ListenAddr:     d.listenAddr,
 		ServerID:       cfgMgr.ServerID(),
 		Version:        Version,
+		BuildSHA256:    buildSHA,
 		DesktopManaged: opts.DesktopManaged,
 		ServiceManaged: opts.ServiceManaged,
 		StartedAt:      d.startedAt,
@@ -919,6 +921,9 @@ func (d *Daemon) sendServerInfo(client *wsClient) {
 			UpdateGate:              true,
 			RemoteDesktop:           true,
 			ProjectIcons:            true,
+			Kiln:                    true,
+			GoogleWork:              true,
+			DemoWorkspace:           true,
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),

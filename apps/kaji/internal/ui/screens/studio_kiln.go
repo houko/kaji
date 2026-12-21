@@ -55,7 +55,8 @@ func studioKiln(cx *core.Scope, app *state.AppState, back func(), demo func() bo
 
 		refreshStatus := func() {
 			cl := app.Client()
-			if cl == nil {
+			if cl == nil || !cl.ServerInfo().Features.Kiln {
+				kilnAvailable.Set(false)
 				return
 			}
 			go func() {
@@ -65,15 +66,23 @@ func studioKiln(cx *core.Scope, app *state.AppState, back func(), demo func() bo
 				if err != nil {
 					return
 				}
-				cx.Post(func() { kilnAvailable.Set(st.KilnAvailable) })
+				cx.Post(func() {
+					if app.Client() == cl {
+						kilnAvailable.Set(st.KilnAvailable)
+					}
+				})
 			}()
 		}
 		cx.Effect(func() {
-			if app.ConnStatus.Get() == "connected" {
-				refreshStatus()
+			_ = app.ConnGen.Get()
+			connected := app.ConnStatus.Get() == "connected"
+			supported := app.ServerInfo.Get().Features.Kiln
+			if !connected || !supported {
+				kilnAvailable.Set(false)
+				return
 			}
+			cx.Untrack(refreshStatus)
 		})
-		refreshStatus()
 	}
 
 	failure := func(err error) {
@@ -141,6 +150,10 @@ func studioKiln(cx *core.Scope, app *state.AppState, back func(), demo func() bo
 			return
 		}
 		cl := app.Client()
+		if !cl.ServerInfo().Features.Kiln {
+			message.Set(locales.DaemonFeatureUnavailable(cx))
+			return
+		}
 		movie = protocol.KilnExportMovieResponse{}
 		cover.Set(false)
 		job.JobID = "kiln-" + uuid.NewString()[:8]
@@ -176,6 +189,10 @@ func studioKiln(cx *core.Scope, app *state.AppState, back func(), demo func() bo
 			return
 		}
 		cl := app.Client()
+		if !cl.ServerInfo().Features.Kiln {
+			message.Set(locales.DaemonFeatureUnavailable(cx))
+			return
+		}
 		jobID := "stage-" + uuid.NewString()[:8]
 		req := protocol.KilnExportMovieRequest{JobID: jobID, Dir: result.Dir, Model: result.Model}
 		activeJobID = jobID
@@ -221,6 +238,10 @@ func studioKiln(cx *core.Scope, app *state.AppState, back func(), demo func() bo
 			return
 		}
 		cl := app.Client()
+		if !cl.ServerInfo().Features.Kiln {
+			message.Set(locales.DaemonFeatureUnavailable(cx))
+			return
+		}
 		model := result.Model
 		stage.Set("GLB")
 		go func() {
@@ -271,15 +292,18 @@ func studioKiln(cx *core.Scope, app *state.AppState, back func(), demo func() bo
 			top := []core.Node{action("back", locales.BrowserBack(cx), lucide.ArrowLeft, back)}
 			var nodes []core.Node
 			add := func(items ...core.Node) { nodes = append(nodes, items...) }
+			unsupported := app != nil && app.ConnStatus.Get() == "connected" && !app.ServerInfo.Get().Features.Kiln
 			if busy := stage.Get(); busy != "" {
 				top = append(top, title(busy+" …"))
 				if busy != "GLB" {
 					top = append(top, action("cancel", locales.ActionCancel(cx), lucide.X, cancelActive))
 				}
 			} else {
-				top = append(top, action("open-glb", locales.ModelOpen(cx), lucide.Box, func() {
-					pick(core.PickFilesOptions{Title: locales.ModelOpen(cx), Types: []string{".glb"}}, open)
-				}))
+				if !unsupported {
+					top = append(top, action("open-glb", locales.ModelOpen(cx), lucide.Box, func() {
+						pick(core.PickFilesOptions{Title: locales.ModelOpen(cx), Types: []string{".glb"}}, open)
+					}))
+				}
 				if msg := message.Get(); msg != "" {
 					add(text(msg))
 				}
@@ -299,6 +323,9 @@ func studioKiln(cx *core.Scope, app *state.AppState, back func(), demo func() bo
 							cl := app.WaitClient(3 * time.Second)
 							if cl == nil {
 								return nil, errors.New(locales.DaemonNotConnected(cx))
+							}
+							if !cl.ServerInfo().Features.Kiln {
+								return nil, errors.New(locales.DaemonFeatureUnavailable(cx))
 							}
 							return cl.KilnReadModel(op, path)
 						}),
@@ -353,6 +380,8 @@ func studioKiln(cx *core.Scope, app *state.AppState, back func(), demo func() bo
 				}
 				if len(preview) > 0 && !showTemplates.Get() {
 					top = append(top, action("templates", locales.KilnNew(cx), lucide.Plus, func() { showTemplates.Set(true) }))
+				} else if unsupported {
+					add(core.View{TestID: "kiln-unsupported", Children: []core.Node{text(locales.DaemonFeatureUnavailable(cx))}})
 				} else if !kilnAvailable.Get() {
 					add(text(locales.KilnMissing(cx)))
 				} else {

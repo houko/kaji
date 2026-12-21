@@ -22,9 +22,11 @@ const (
 	BusyWorkSchedule = "schedule"
 	BusyWorkWorkflow = "workflow"
 	BusyWorkMove     = "move"
+	BusyWorkKiln     = "kiln"
+	BusyWorkOAuth    = "oauth"
 )
 
-// DaemonBusy is the work a daemon restart would cut short. Running turns, schedule runs, workflow runs and agent moves block a restart; terminals do not (they live on in their PTY workers) and idle agents do not, so they are only counted.
+// DaemonBusy is the work a daemon restart would cut short. Running turns, schedule runs, workflow runs, agent moves, Kiln jobs and OAuth flows block a restart; terminals do not (they live on in their PTY workers) and idle agents do not, so they are only counted.
 type DaemonBusy struct {
 	Busy               bool `json:"busy"`
 	RunningTurns       int  `json:"runningTurns"`
@@ -32,6 +34,8 @@ type DaemonBusy struct {
 	RunningSchedules   int  `json:"runningSchedules"`
 	RunningWorkflows   int  `json:"runningWorkflows"`
 	ActiveMoves        int  `json:"activeMoves"`
+	KilnJobs           int  `json:"kilnJobs,omitempty"`
+	OAuthFlows         int  `json:"oauthFlows,omitempty"`
 	Terminals          int  `json:"terminals"`
 	// Reasons summarizes the blocking work in English for the CLI and logs, e.g. "2 running agent turns".
 	Reasons []string `json:"reasons,omitempty"`
@@ -43,7 +47,7 @@ type DaemonBusy struct {
 
 // DaemonBusyWork is one piece of work that blocks a restart.
 type DaemonBusyWork struct {
-	Kind  string `json:"kind"` // BusyWorkTurn | BusyWorkSchedule | BusyWorkWorkflow | BusyWorkMove
+	Kind  string `json:"kind"` // BusyWorkTurn | BusyWorkSchedule | BusyWorkWorkflow | BusyWorkMove | BusyWorkKiln | BusyWorkOAuth
 	ID    string `json:"id"`
 	Title string `json:"title,omitempty"`
 }

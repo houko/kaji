@@ -24,6 +24,8 @@ func DaemonBusySummary(cx *core.Scope, app *state.AppState) string {
 		add(b.RunningSchedules, locales.DaemonBusySchedules)
 		add(b.RunningWorkflows, locales.DaemonBusyWorkflows)
 		add(b.ActiveMoves, locales.DaemonBusyMoves)
+		add(b.KilnJobs, locales.DaemonBusyKilnJobs)
+		add(b.OAuthFlows, locales.DaemonBusyOAuthFlows)
 	} else {
 		add(len(app.RunningAgentTitles()), locales.DaemonBusyTurns)
 	}
@@ -46,6 +48,10 @@ func DaemonBusyWorkList(cx *core.Scope, app *state.AppState) string {
 				title = locales.DaemonBusyWorkflowItem(cx, title)
 			case protocol.BusyWorkMove:
 				title = locales.DaemonBusyMoveItem(cx, title)
+			case protocol.BusyWorkKiln:
+				title = locales.DaemonBusyKilnItem(cx, title)
+			case protocol.BusyWorkOAuth:
+				title = locales.DaemonBusyOAuthItem(cx, title)
 			}
 			lines = append(lines, "• "+title)
 		}

@@ -14,6 +14,8 @@ type PendingUpdate struct {
 	To   string
 	// Executable is the binary the adopted daemon runs (from its PID record; empty from daemons that predate it), started again when the new version fails to come up.
 	Executable string
+	// TargetSHA256 is set when the pending update replaces a binary at the same marketing version whose digest changed.
+	TargetSHA256 string
 }
 
 // ReplaceResult reports what Replace did.

@@ -3731,6 +3731,10 @@ daemonBusyWorkflows:
   message: "{count} 个工作流运行"
 daemonBusyMoves:
   message: "{count} 个智能体迁移"
+daemonBusyKilnJobs:
+  message: "{count} 个 Kiln 任务"
+daemonBusyOAuthFlows:
+  message: "{count} 个 OAuth 授权流程"
 daemonBusySeparator:
   message: "、"
 daemonBusyScheduleItem:
@@ -3739,6 +3743,12 @@ daemonBusyWorkflowItem:
   message: "{title}（工作流）"
 daemonBusyMoveItem:
   message: "{title}（迁移）"
+daemonBusyKilnItem:
+  message: "{title}（Kiln）"
+daemonBusyOAuthItem:
+  message: "{title}（OAuth）"
+daemonFeatureUnavailable:
+  message: "此功能需要更新版本的后台守护进程。请更新或重启守护进程后重试。"
 daemonUpdateRestartsPerDay:
   message: "每日更新重启次数"
 daemonUpdateRestartsPerDayDetail:

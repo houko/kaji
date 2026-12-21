@@ -54,9 +54,28 @@ func Launch(opts LaunchOptions) (*Handle, error) {
 			if selVer, selBin, ok := devrelease.SelectedDaemon(opts.Home); ok && sameExecutable(active, selBin) && selVer != "" {
 				targetVer = selVer
 			}
-			// Bundles can have the same marketing version but different Studio RPCs.
-			if active != "" && !sameExecutable(inst.Executable, active) && targetVer != "" && (inst.Version != targetVer || inst.StudioRevision < protocol.StudioProtocolRevision) {
-				h.pending = &PendingUpdate{From: inst.Version, To: targetVer, Executable: inst.Executable}
+			// Bundles can have the same marketing version but different Studio RPCs or binary digests.
+			if active != "" && !sameExecutable(inst.Executable, active) {
+				var activeSHA string
+				shaMismatch := false
+				if inst.BuildSHA256 != "" {
+					if sum, err := devrelease.Digest(active); err == nil && sum != "" {
+						activeSHA = sum
+						shaMismatch = activeSHA != inst.BuildSHA256
+					}
+				}
+				versionOrStudioMismatch := targetVer != "" && (inst.Version != targetVer || inst.StudioRevision < protocol.StudioProtocolRevision)
+				if versionOrStudioMismatch || shaMismatch {
+					to := targetVer
+					if to == "" {
+						to = inst.Version
+					}
+					p := &PendingUpdate{From: inst.Version, To: to, Executable: inst.Executable}
+					if shaMismatch {
+						p.TargetSHA256 = activeSHA
+					}
+					h.pending = p
+				}
 			}
 			return h, nil
 		} else if control.Healthy(defaultListen) {
@@ -238,7 +257,7 @@ func (h *Handle) Refresh() error {
 	} else {
 		h.mode = ModeExternal
 	}
-	if h.pending != nil && inst.Version == h.pending.To && inst.StudioRevision >= protocol.StudioProtocolRevision {
+	if h.pending != nil && inst.Version == h.pending.To && inst.StudioRevision >= protocol.StudioProtocolRevision && (h.pending.TargetSHA256 == "" || inst.BuildSHA256 == h.pending.TargetSHA256) {
 		h.pending = nil
 	}
 	h.mu.Unlock()
