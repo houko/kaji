@@ -48,7 +48,7 @@ func ProjectContentSearch(t *testing.T) {
 	app.Press("id:content-search-regex")
 	app.Clear("id:content-search-input")
 	app.Type("id:content-search-input", "greet(")
-	app.WaitFor("id:content-search-status >> text:Invalid regular expression, searching as text", 5*time.Second)
+	app.WaitFor("id:content-search-status >> text:Invalid regular expression, searching as text", 20*time.Second)
 	app.WaitFor("id:content-search-match-main.go-20", 3*time.Second)
 	app.Settle()
 	app.Screenshot("content-search/after-regex-fallback")

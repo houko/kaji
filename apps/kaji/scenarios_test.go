@@ -14,6 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/mobile"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/navigation"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/settings"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/site"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/workspaces"
 )
 
@@ -316,3 +317,5 @@ func TestKajiCampusLandscape(t *testing.T)    { navigation.CampusLandscape(t) }
 func TestKajiJournalReturn(t *testing.T)      { navigation.JournalReturn(t) }
 func TestKajiCampus(t *testing.T)             { navigation.Campus(t) }
 func TestKajiCampusEquipment(t *testing.T)    { navigation.CampusEquipment(t) }
+
+func TestKajiSiteShots(t *testing.T) { site.Shots(t) }

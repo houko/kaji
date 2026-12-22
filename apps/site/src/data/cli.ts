@@ -1,169 +1,124 @@
-export type CliGroup = "Agents" | "Daemon & Hosts" | "Workspaces" | "Automation" | "Permissions & Plugins";
+import type { Messages } from "../i18n";
 
-export interface CliCommandEntry {
+export type CliGroup = keyof Messages["cli"]["groups"];
+export type CliId = keyof Messages["cli"]["commands"];
+
+export interface CliCommand {
+  id: CliId;
   command: string;
-  group: CliGroup;
-  description: string;
   example: string;
 }
 
-export const CLI_GROUPS: CliGroup[] = ["Agents", "Daemon & Hosts", "Workspaces", "Automation", "Permissions & Plugins"];
-
-export const CLI_COMMANDS: CliCommandEntry[] = [
+// Examples use only flags that exist in apps/cli. `ag-9f2a41c8` stands for a full agent ID: not every command accepts a shortened one.
+export const CLI_GROUPS: { id: CliGroup; commands: CliCommand[] }[] = [
   {
-    command: "kaji run",
-    group: "Agents",
-    description: "Launch a new coding agent with optional structured JSON output schema.",
-    example: 'kaji run --provider claude --output-schema schema.json "Audit auth middleware"',
+    id: "agents",
+    commands: [
+      {
+        id: "run",
+        command: "kaji run",
+        example: 'kaji run --provider claude --worktree fix/login "Fix the login redirect loop"',
+      },
+      { id: "ls", command: "kaji ls", example: "kaji ls --status running" },
+      { id: "send", command: "kaji send", example: 'kaji send ag-9f2a41c8 --behavior interrupt "Fix lint first"' },
+      { id: "logs", command: "kaji logs", example: "kaji logs ag-9f2a41c8 --follow" },
+      { id: "wait", command: "kaji wait", example: "kaji wait ag-9f2a41c8 --timeout 10m" },
+      { id: "stop", command: "kaji stop", example: "kaji stop ag-9f2a41c8" },
+      { id: "permit", command: "kaji permit", example: "kaji permit allow ag-9f2a41c8" },
+      {
+        id: "question",
+        command: "kaji question",
+        example: 'kaji question approve ag-9f2a41c8 --note "Keep the public API unchanged"',
+      },
+      {
+        id: "goal",
+        command: "kaji agent goal",
+        example: 'kaji agent goal set ag-9f2a41c8 "All tests in ./api pass" --max-turns 10',
+      },
+      { id: "import", command: "kaji import", example: "kaji import <session-id> --provider claude" },
+      { id: "search", command: "kaji search", example: "kaji search --file src/server/auth.ts" },
+      { id: "usage", command: "kaji usage", example: "kaji usage --refresh" },
+      { id: "provider", command: "kaji provider", example: "kaji provider models claude" },
+    ],
   },
   {
-    command: "kaji ls",
-    group: "Agents",
-    description: "List active and archived agents with table, json, or yaml output (-o).",
-    example: "kaji ls -o table",
+    id: "review",
+    commands: [
+      { id: "review", command: "kaji review", example: "kaji review --agent ag-9f2a41c8 --scope working_tree --wait" },
+      { id: "pr", command: "kaji pr", example: 'kaji pr checkout 128 --provider claude --prompt "Review this change"' },
+      { id: "forge", command: "kaji forge", example: "kaji forge checks 128" },
+      {
+        id: "worktree",
+        command: "kaji worktree",
+        example: "kaji worktree create --branch feat/rate-limit --base main",
+      },
+      { id: "metadata", command: "kaji metadata", example: "kaji metadata pr --base main" },
+    ],
   },
   {
-    command: "kaji send",
-    group: "Agents",
-    description: "Send a follow-up prompt (queue, steer, or interrupt) to a running agent.",
-    example: 'kaji send ag_9f2a --steer "Skip snapshot tests and fix lint first"',
+    id: "workspaces",
+    commands: [
+      { id: "open", command: "kaji open", example: "kaji open ~/code/api" },
+      {
+        id: "workspace",
+        command: "kaji workspace",
+        example: "kaji workspace create --isolation worktree --new-branch feat/rate-limit",
+      },
+      {
+        id: "board",
+        command: "kaji board",
+        example:
+          'kaji board add "Add rate limiting" --prompt "Limit each user to 60 requests a minute" --provider codex',
+      },
+      { id: "terminal", command: "kaji terminal", example: "kaji terminal create --cwd ~/code/api --name tests" },
+      { id: "script", command: "kaji script", example: "kaji script ls" },
+      { id: "secret", command: "kaji secret", example: "kaji secret set NPM_TOKEN --project <project-id>" },
+    ],
   },
   {
-    command: "kaji wait",
-    group: "Agents",
-    description: "Block until an agent finishes its current turn or exits.",
-    example: "kaji wait ag_9f2a",
+    id: "automation",
+    commands: [
+      {
+        id: "schedule",
+        command: "kaji schedule",
+        example: 'kaji schedule create --cron "0 9 * * 1-5" --provider claude "Triage overnight CI failures"',
+      },
+      {
+        id: "heartbeat",
+        command: "kaji heartbeat",
+        example: 'kaji heartbeat create --agent ag-9f2a41c8 --every 30m "Check the pull request for new comments"',
+      },
+      { id: "workflow", command: "kaji workflow", example: "kaji workflow apply release.yaml" },
+      { id: "bot", command: "kaji bot", example: "kaji bot create reviewer --template pr-review --permission ask" },
+      {
+        id: "studio",
+        command: "kaji studio",
+        example:
+          'kaji studio assign --room engineering --project <project-id> --check "go test ./..." "Fix the login redirect"',
+      },
+      { id: "skill", command: "kaji skill", example: "kaji skill install" },
+    ],
   },
   {
-    command: "kaji logs",
-    group: "Agents",
-    description: "Stream or inspect an agent's normalized timeline and tool calls.",
-    example: "kaji logs -f ag_9f2a",
+    id: "hosts",
+    commands: [
+      { id: "host", command: "kaji host", example: "kaji host add --ssh build-box --bootstrap --service" },
+      { id: "tailscale", command: "kaji tailscale", example: "kaji tailscale login" },
+      { id: "forward", command: "kaji forward", example: 'kaji forward 3000 127.0.0.1:3000 --host "<pairing-link>"' },
+      { id: "mirror", command: "kaji mirror", example: "kaji mirror ag-9f2a41c8 ~/code/api" },
+      { id: "tunnel", command: "kaji tunnel", example: "kaji tunnel expose 3000 --provider cloudflared" },
+      { id: "relay", command: "kaji relay", example: "kaji relay serve" },
+    ],
   },
   {
-    command: "kaji attach",
-    group: "Agents",
-    description: "Attach interactively to a running agent session from your terminal.",
-    example: "kaji attach ag_9f2a",
-  },
-  {
-    command: "kaji inspect",
-    group: "Agents",
-    description: "Print full metadata, provider state, and checkpoint refs for an agent.",
-    example: "kaji inspect ag_9f2a -o json",
-  },
-  {
-    command: "kaji stop",
-    group: "Agents",
-    description: "Interrupt an active turn or stop an agent cleanly.",
-    example: "kaji stop ag_9f2a",
-  },
-  {
-    command: "kaji import",
-    group: "Agents",
-    description: "Import an existing local Claude Code or Codex session into Kaji.",
-    example: "kaji import --provider claude",
-  },
-  {
-    command: "kaji agent mode",
-    group: "Agents",
-    description: "Switch an agent's permission mode, model, or reload configuration.",
-    example: "kaji agent mode ag_9f2a auto",
-  },
-  {
-    command: "kaji archive / delete",
-    group: "Agents",
-    description: "Archive finished agents out of the inbox or remove them permanently.",
-    example: "kaji archive ag_9f2a",
-  },
-  {
-    command: "kaji daemon run",
-    group: "Daemon & Hosts",
-    description: "Start the pure-Go Kaji daemon serving WebSocket, MCP, and optional Web UI.",
-    example: "kaji daemon run --listen 0.0.0.0:6767",
-  },
-  {
-    command: "kaji daemon status",
-    group: "Daemon & Hosts",
-    description: "Check health, uptime, connected devices, and relay presence.",
-    example: "kaji daemon status",
-  },
-  {
-    command: "kaji daemon pair",
-    group: "Daemon & Hosts",
-    description: "Generate a Noise E2EE kaji://pair link and terminal QR code for mobile/remote pairing.",
-    example: "kaji daemon pair",
-  },
-  {
-    command: "kaji daemon set-password",
-    group: "Daemon & Hosts",
-    description: "Configure authentication password for network-reachable daemon instances.",
-    example: "kaji daemon set-password",
-  },
-  {
-    command: "kaji forward",
-    group: "Daemon & Hosts",
-    description: "Open a multiplexed TCP network tunnel to a remote daemon's workspace port.",
-    example: "kaji forward --host build-box 3000:127.0.0.1:3000",
-  },
-  {
-    command: "kaji terminal",
-    group: "Daemon & Hosts",
-    description: "Attach to a daemon-managed PTY terminal over binary WebSocket frames.",
-    example: "kaji terminal --workspace ws_12c4",
-  },
-  {
-    command: "kaji project ls|create",
-    group: "Workspaces",
-    description: "Register, rename, or inspect git repositories managed by a daemon.",
-    example: "kaji project create ~/Workspace/api",
-  },
-  {
-    command: "kaji workspace ls|create",
-    group: "Workspaces",
-    description: "Create isolated git worktrees with shared directory links and labels.",
-    example: "kaji workspace create api --branch feat/rate-limit",
-  },
-  {
-    command: "kaji workspace ship",
-    group: "Workspaces",
-    description: "Restack, commit, push, and open or update a pull request from a workspace.",
-    example: "kaji workspace ship ws_12c4",
-  },
-  {
-    command: "kaji schedule create",
-    group: "Automation",
-    description: "Schedule recurring cron/interval agent runs with timezone, expiry, and auto-archive.",
-    example: 'kaji schedule create --cron "0 9 * * 1-5" --provider claude "Triage overnight CI"',
-  },
-  {
-    command: "kaji schedule hooks",
-    group: "Automation",
-    description: "Inspect or configure signed inbound webhook endpoints (GitHub, GitLab, HMAC).",
-    example: "kaji schedule hooks ls",
-  },
-  {
-    command: "kaji heartbeat",
-    group: "Automation",
-    description: "Attach a periodic wake-up re-prompt to an existing long-lived agent.",
-    example: 'kaji heartbeat create ag_9f2a --every 30m "Check PR review comments"',
-  },
-  {
-    command: "kaji permit ls|allow|deny",
-    group: "Permissions & Plugins",
-    description: "Inspect and answer pending tool approval requests from the terminal.",
-    example: "kaji permit allow perm_77e1",
-  },
-  {
-    command: "kaji provider",
-    group: "Permissions & Plugins",
-    description: "List configured providers, verify CLI binaries, and inspect tool policies.",
-    example: "kaji provider ls",
-  },
-  {
-    command: "kaji plugin",
-    group: "Permissions & Plugins",
-    description: "Install, list, or remove custom provider and theme plugins.",
-    example: "kaji plugin ls",
+    id: "daemon",
+    commands: [
+      { id: "start", command: "kaji start", example: "kaji start" },
+      { id: "status", command: "kaji status", example: "kaji status" },
+      { id: "service", command: "kaji daemon service", example: "kaji daemon service install" },
+      { id: "invite", command: "kaji daemon invite", example: "kaji daemon invite" },
+      { id: "plugin", command: "kaji plugin", example: "kaji plugin install git:owner/repo --ref v1.0.0" },
+      { id: "ui", command: "kaji ui", example: "kaji ui screenshot kaji.png" },
+    ],
   },
 ];

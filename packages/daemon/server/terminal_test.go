@@ -131,7 +131,9 @@ func TestTerminalActivityRenameInputAndCapture(t *testing.T) {
 	if err := cl.SendTerminalInput(ctx, info.ID, "printf 'one\\ntwo\\nthree\\n'\r"); err != nil {
 		t.Fatal(err)
 	}
-	waitFor("the printed lines", func() bool { return strings.Contains(capture(), "three") })
+	// A line of its own, because the echoed command contains the word before the shell runs it.
+	printed := regexp.MustCompile(`(?m)^three\s*$`)
+	waitFor("the printed lines", func() bool { return printed.MatchString(capture()) })
 	start, end := -4, -2
 	res, err := cl.CaptureTerminalLines(ctx, protocol.TerminalCaptureRequest{TerminalID: info.ID, Start: &start, End: &end})
 	if err != nil {

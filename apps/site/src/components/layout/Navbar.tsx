@@ -1,92 +1,102 @@
-import { Link } from "@tanstack/react-router";
-import { GITHUB_REPO } from "../../data/releases";
+import { useRef, useState } from "react";
+import { GITHUB_URL } from "../../data/releases";
+import type { PagePath } from "../../i18n";
 import { BrandMark } from "../brand/BrandMarks";
 import { KajiMark } from "../brand/KajiMark";
-import { LanguageDropdown } from "./LanguageDropdown";
+import { pill } from "../ui/Button";
+import { CloseIcon, MenuIcon } from "../ui/icons";
+import { LanguageMenu } from "./LanguageMenu";
+import { PageLink } from "./PageLink";
 import { useSite } from "./SiteContext";
 
 export function Navbar() {
-  const { t, theme, toggleTheme } = useSite();
-
+  const { t } = useSite();
+  const [open, setOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  function close() {
+    setOpen(false);
+    toggle.current?.focus();
+  }
+  const links: { page: PagePath; label: string }[] = [
+    { page: "/agents", label: t.nav.agents },
+    { page: "/skyport", label: t.nav.skyport },
+    { page: "/cli", label: t.nav.cli },
+  ];
   const linkClass =
-    "rounded-md px-2.5 py-1.5 text-sm font-medium text-[var(--ink-secondary)] transition-colors hover:text-[var(--ink-primary)] [&.active]:bg-[var(--accent-soft)] [&.active]:text-[var(--accent-primary)]";
+    "flex min-h-10 items-center rounded-full px-4 font-medium text-moon transition-colors hover:bg-white/10 hover:text-white aria-[current=page]:text-white aria-[current=page]:bg-white/10";
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[var(--border-subtle)] bg-[color-mix(in_srgb,var(--surface-canvas)_86%,transparent)] backdrop-blur-md">
-      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
-        <div className="flex items-center gap-6">
-          <Link to="/" className="flex items-center gap-2.5 text-[var(--ink-primary)]">
-            <KajiMark className="h-6 w-6" />
-            <span className="text-base font-semibold tracking-tight">Kaji</span>
-            <span className="hidden rounded border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--ink-muted)] sm:inline">
-              v0.1
-            </span>
-          </Link>
-
-          <nav className="hidden items-center gap-1 md:flex" aria-label="Main navigation">
-            <Link to="/" activeOptions={{ exact: true }} className={linkClass}>
-              {t.nav.overview}
-            </Link>
-            <Link to="/providers" className={linkClass}>
-              {t.nav.providers}
-            </Link>
-            <Link to="/cli" className={linkClass}>
-              {t.nav.cli}
-            </Link>
-            <Link to="/download" className={linkClass}>
-              {t.nav.download}
-            </Link>
-          </nav>
+    <header
+      className="sticky top-0 z-30 bg-night-950 text-white"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && open && !(event.target as Element).closest("details")) close();
+      }}
+    >
+      <a
+        href="#content"
+        className="sr-only focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-40 focus:rounded-full focus:bg-white focus:px-4 focus:py-2 focus:text-ink"
+      >
+        {t.nav.skip}
+      </a>
+      <nav aria-label={t.nav.main} className="wrap flex h-16 items-center gap-2">
+        <PageLink
+          page="/"
+          onClick={() => setOpen(false)}
+          className="mr-3 flex min-h-10 items-center gap-2 font-display text-xl font-semibold tracking-tight"
+        >
+          <KajiMark className="h-7 w-7" />
+          Kaji
+        </PageLink>
+        <div className="hidden items-center md:flex">
+          {links.map((link) => (
+            <PageLink key={link.page} page={link.page} className={linkClass}>
+              {link.label}
+            </PageLink>
+          ))}
         </div>
-
-        <div className="flex items-center gap-2">
-          <LanguageDropdown />
-
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={t.nav.themeToggle}
-            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--surface-panel)] text-[var(--ink-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
-          >
-            {theme === "dark" ? (
-              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <circle cx="12" cy="12" r="4" />
-                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
-              </svg>
-            ) : (
-              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-              </svg>
-            )}
-          </button>
-
+        <div className="ml-auto flex items-center gap-1">
+          <LanguageMenu />
           <a
-            href={`https://github.com/${GITHUB_REPO}`}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-2.5 text-xs font-medium text-[var(--ink-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+            href={GITHUB_URL}
+            aria-label="GitHub"
+            className="hidden size-10 place-items-center rounded-full text-moon transition-colors hover:bg-white/10 hover:text-white sm:grid"
           >
-            <BrandMark id="github" className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{t.nav.github}</span>
+            <BrandMark id="github" className="size-5" />
+          </a>
+          <div className="ml-1 hidden sm:block">
+            <PageLink page="/download" className={pill("white", "md")}>
+              {t.nav.download}
+            </PageLink>
+          </div>
+          <button
+            ref={toggle}
+            type="button"
+            aria-expanded={open}
+            aria-controls="mobile-nav"
+            aria-label={open ? t.nav.close : t.nav.menu}
+            onClick={() => setOpen((value) => !value)}
+            className="grid size-11 cursor-pointer place-items-center rounded-full hover:bg-white/10 md:hidden"
+          >
+            {open ? <CloseIcon /> : <MenuIcon />}
+          </button>
+        </div>
+      </nav>
+      <div
+        id="mobile-nav"
+        hidden={!open}
+        className="max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain border-t border-white/10 md:hidden"
+      >
+        <div className="wrap flex flex-col gap-1 py-3">
+          {[...links, { page: "/download" as const, label: t.nav.download }].map((link) => (
+            <PageLink key={link.page} page={link.page} onClick={close} className={`${linkClass} min-h-12 text-lg`}>
+              {link.label}
+            </PageLink>
+          ))}
+          <a href={GITHUB_URL} className={`${linkClass} min-h-12 text-lg`}>
+            GitHub
           </a>
         </div>
       </div>
-
-      {/* Compact mobile route bar */}
-      <nav className="flex items-center gap-1 overflow-x-auto border-t border-[var(--border-subtle)] px-3 py-1.5 md:hidden">
-        <Link to="/" activeOptions={{ exact: true }} className={linkClass}>
-          {t.nav.overview}
-        </Link>
-        <Link to="/providers" className={linkClass}>
-          {t.nav.providers}
-        </Link>
-        <Link to="/cli" className={linkClass}>
-          {t.nav.cli}
-        </Link>
-        <Link to="/download" className={linkClass}>
-          {t.nav.download}
-        </Link>
-      </nav>
     </header>
   );
 }

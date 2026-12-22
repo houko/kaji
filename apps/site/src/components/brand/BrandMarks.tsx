@@ -1,3 +1,14 @@
+import antigravity from "@yldm-tech/ai-logo-static-svg/icons/antigravity-color.svg?raw";
+import hermes from "@yldm-tech/ai-logo-static-svg/icons/hermesagent.svg?raw";
+import codebuddy from "@yldm-tech/ai-logo-static-svg/icons/codebuddy-color.svg?raw";
+import snowflake from "@yldm-tech/ai-logo-static-svg/icons/snowflake-color.svg?raw";
+import langchain from "@yldm-tech/ai-logo-static-svg/icons/langchain-color.svg?raw";
+import zai from "@yldm-tech/ai-logo-static-svg/icons/zai.svg?raw";
+import kilo from "@yldm-tech/ai-logo-static-svg/icons/kilocode.svg?raw";
+import minimax from "@yldm-tech/ai-logo-static-svg/icons/minimax-color.svg?raw";
+import poolside from "@yldm-tech/ai-logo-static-svg/icons/poolside-color.svg?raw";
+import qoder from "@yldm-tech/ai-logo-static-svg/icons/qoder-color.svg?raw";
+import trae from "@yldm-tech/ai-logo-static-svg/icons/trae-color.svg?raw";
 import ampColor from "@yldm-tech/ai-logo-static-svg/icons/amp-color.svg?raw";
 import android from "@yldm-tech/ai-logo-static-svg/icons/android.svg?raw";
 import apple from "@yldm-tech/ai-logo-static-svg/icons/apple.svg?raw";
@@ -20,6 +31,7 @@ import mistralColor from "@yldm-tech/ai-logo-static-svg/icons/mistral-color.svg?
 import opencode from "@yldm-tech/ai-logo-static-svg/icons/opencode.svg?raw";
 import pi from "@yldm-tech/ai-logo-static-svg/icons/pi.svg?raw";
 import qwenColor from "@yldm-tech/ai-logo-static-svg/icons/qwen-color.svg?raw";
+import { useId } from "react";
 import { KajiMark } from "./KajiMark";
 
 const SVG_MAP: Record<string, string> = {
@@ -47,6 +59,18 @@ const SVG_MAP: Record<string, string> = {
   linux,
   android,
   docker,
+  antigravity,
+  hermes,
+  codebuddy,
+  snowflake,
+  langchain,
+  zai,
+  kilo,
+  minimax,
+  poolside,
+  qoder,
+  trae,
+  omp: pi,
 };
 
 interface BrandMarkProps {
@@ -55,6 +79,7 @@ interface BrandMarkProps {
 }
 
 export function BrandMark({ id, className = "h-5 w-5" }: BrandMarkProps) {
+  const instance = useId();
   if (id === "kaji") {
     return <KajiMark className={className} />;
   }
@@ -62,18 +87,19 @@ export function BrandMark({ id, className = "h-5 w-5" }: BrandMarkProps) {
   if (!svg) {
     return (
       <span
-        className={`inline-flex items-center justify-center rounded border border-[var(--border-strong)] font-mono text-[10px] font-semibold uppercase ${className}`}
+        className={`inline-flex items-center justify-center rounded font-mono ring-1 ring-current text-[10px] font-semibold uppercase ${className}`}
         aria-hidden="true"
       >
         {id.slice(0, 2)}
       </span>
     );
   }
+  // The gradients in these files have fixed ids. A second copy would point at the first one and vanish when that is hidden.
   return (
     <span
-      className={`brand-svg inline-block shrink-0 ${className}`}
+      className={`brand-svg block shrink-0 ${className}`}
       aria-hidden="true"
-      dangerouslySetInnerHTML={{ __html: svg }}
+      dangerouslySetInnerHTML={{ __html: svg.replaceAll("ai-logo-", `${instance}-`) }}
     />
   );
 }
