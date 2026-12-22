@@ -23,7 +23,7 @@ export const zhHans: Messages = {
     },
     download: {
       title: "下载 Kaji：macOS、Windows 和 Linux",
-      description: "下载最新版 Kaji 桌面应用或独立命令行工具，支持 macOS、Windows 和 Linux。",
+      description: "下载最新版 Kaji：macOS 和 Windows 桌面应用、Linux 后台服务，以及独立命令行工具。",
     },
   },
   nav: {
@@ -58,7 +58,7 @@ export const zhHans: Messages = {
       lead: "Kaji 把 Claude Code、Codex、OpenCode 和其他几十种智能体放进一个桌面应用。它们可以互相派活，每一轮改了什么你都看得到。",
       download: "下载 {platform} 版",
       downloadAny: "下载 Kaji",
-      platforms: "支持 macOS、Windows 和 Linux",
+      platforms: "桌面应用支持 macOS 和 Windows，智能体也能在 Linux 上运行",
       imageAlt: "Kaji 工作区，包含智能体对话、项目文件和工具栏",
     },
     agents: {
@@ -109,7 +109,7 @@ export const zhHans: Messages = {
         { title: "Tailscale", text: "已内置。在 Kaji 里登录就能加入你的私有网络，也可以用自己的 Headscale 服务器。" },
         {
           title: "SSH",
-          text: "沿用你现有的 SSH 配置。如果对方是 Mac 或 Linux 电脑，而且系统和处理器类型与你的相同，Kaji 可以把自己装过去。",
+          text: "沿用你现有的 SSH 配置。只要连得上，Kaji 就能把自己装到对方的 Mac 或 Linux 电脑上。",
         },
         { title: "迁移智能体", text: "把空闲的智能体转到另一台电脑，对话和未提交的代码一起带走。" },
       ],
@@ -250,10 +250,14 @@ export const zhHans: Messages = {
     forYou: "适合这台电脑",
     macos: { name: "macOS", requires: "Apple 芯片，macOS 13 或更高版本" },
     windows: { name: "Windows", requires: "64 位 x86", note: "安装程序尚未签名，Windows 可能会提示发布者未知。" },
-    linux: { name: "Linux", requires: "64 位 x86，GTK 4.14 或更高版本" },
-    formats: { dmg: "磁盘映像", exe: "安装程序", appimage: "AppImage", deb: "Debian 和 Ubuntu", arch: "Arch Linux" },
+    linux: {
+      name: "Linux",
+      requires: "只有后台服务，没有桌面应用",
+      note: "智能体在 Linux 电脑上运行。在 Mac 或 Windows 的 Kaji 里通过 SSH 或 Tailscale 连接过去操作。",
+    },
+    formats: { dmg: "磁盘映像", exe: "安装程序", x64: "64 位 x86", arm64: "64 位 ARM" },
     terminal: "从终端安装",
-    terminalUnix: "macOS、Debian、Ubuntu 和 Arch",
+    terminalLinux: "Linux（64 位 x86）",
     terminalWindows: "Windows PowerShell",
     cli: "只要命令行工具",
     cliText: "单个文件，适合服务器和脚本。桌面应用已经自带。",
