@@ -18,8 +18,15 @@ func TestDefaultRelayPairing(t *testing.T) {
 	}
 	cfg := mgr.Config()
 	offer := mgr.PairingOffer("")
-	if !cfg.RelayEnabled || !cfg.RelayUseTLS || !cfg.RequireProtected || cfg.ListenAddr != "127.0.0.1:6767" || offer.RelayURL != "wss://kaji-relay.yldm.ai/ws" || offer.DirectURL != "" || offer.DaemonPublicKey == "" {
-		t.Fatal("fresh host must offer only its encrypted relay when bound to loopback")
+	if cfg.RelayEnabled || !cfg.RelayUseTLS || !cfg.RequireProtected || cfg.ListenAddr != "127.0.0.1:6767" || offer.RelayURL != "" || offer.DaemonPublicKey == "" {
+		t.Fatal("fresh host must keep loopback and avoid the public relay")
+	}
+	if _, err := mgr.SetConfigValue("relay_enabled", true); err != nil {
+		t.Fatal(err)
+	}
+	offer = mgr.PairingOffer("")
+	if offer.RelayURL == "" || offer.DirectURL != "" {
+		t.Fatal("opt-in relay offer must omit loopback")
 	}
 	if got := mgr.PairingOffer("192.168.1.42:6767"); got.DirectURL != "ws://192.168.1.42:6767/ws" || got.RelayURL != offer.RelayURL {
 		t.Fatal("a reachable direct address must keep the relay fallback")

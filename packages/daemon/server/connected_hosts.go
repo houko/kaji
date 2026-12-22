@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/netip"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -20,14 +22,16 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/nettunnel"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
+	"github.com/yldm-ai/kaji/packages/relay/tailnet"
 )
 
 // connectedHostsState groups the daemon's connection-level subsystems: the connected-clients notifier, the outbound relay connector, persistent host links with routed sessions, and the TCP network tunnel.
 type connectedHostsState struct {
-	links  *hub.LinkManager
-	net    *nettunnel.Service
-	relayM sync.Mutex
-	relay  *relayConnector
+	links   *hub.LinkManager
+	net     *nettunnel.Service
+	relayM  sync.Mutex
+	relay   *relayConnector
+	tailnet *tailnet.Node
 
 	notifyMu    sync.Mutex
 	notifyTimer *time.Timer
@@ -90,6 +94,20 @@ func (d *Daemon) startConnectedHosts() {
 	d.tunnels.OnChange(func(e protocol.TunnelExposure) {
 		d.broadcastSessionEvent(protocol.MsgTunnelExposureChanged, e)
 	})
+	if !d.opts.StudioPractice {
+		// Never serve the daemon's ordinary HTTP mux or passwordless WebSocket over the private network.
+		mux := http.NewServeMux()
+		mux.HandleFunc("/relay/ws", func(w http.ResponseWriter, r *http.Request) {
+			d.handleNoiseWS(w, r, connMeta{transport: protocol.SessionTransportTailscale, remoteAddr: r.RemoteAddr})
+		})
+		node := tailnet.New(filepath.Join(d.cfgMgr.HomeDir(), "tailnet"), "kaji-host", mux)
+		d.conn.tailnet = node
+		go func() {
+			if err := node.Resume(); err != nil {
+				d.logger().Warn("resume Tailscale", "error", err)
+			}
+		}()
+	}
 	d.restartRelayConnector()
 }
 
@@ -105,6 +123,9 @@ func (m mcpRemoteHosts) Call(ctx context.Context, serverID, msgType string, req,
 func (d *Daemon) stopConnectedHosts() {
 	if d.conn == nil {
 		return
+	}
+	if d.conn.tailnet != nil {
+		d.conn.tailnet.Close()
 	}
 	d.conn.relayM.Lock()
 	rc := d.conn.relay

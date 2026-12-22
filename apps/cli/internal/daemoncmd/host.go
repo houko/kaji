@@ -314,7 +314,7 @@ func NewOnboardCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&listen, "listen", "", "Daemon listen address")
-	cmd.Flags().BoolVar(&enableRelay, "relay", true, "Enable Noise NK encrypted relay")
+	cmd.Flags().BoolVar(&enableRelay, "relay", false, "Enable Noise NK encrypted relay")
 	cmd.Flags().BoolVar(&startDaemon, "start", true, "Start the daemon in the background when it is not running")
 	return cmd
 }
