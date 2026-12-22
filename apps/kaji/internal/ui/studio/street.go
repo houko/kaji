@@ -53,19 +53,14 @@ func streetFronts(scene *scenemodel.Built, parent *scene3d.Node, id string, inde
 			}
 			n.SetVisible(false)
 		}
-		// The two end towers of the quay would otherwise obstruct the east-west footpath.
-		for _, name := range []string{"block_0_0", "block_1_4"} {
-			tower := root.FindByName(name)
-			if tower == nil {
-				return fmt.Errorf("missing street tower %s", name)
+		// Keep the promenade and the sky above Star Gate clear on both sides of the crossing.
+		for _, name := range []string{"block_0_0", "block_1_4", "viaduct", "train"} {
+			n := root.FindByName(name)
+			if n == nil {
+				return fmt.Errorf("missing street node %s", name)
 			}
-			tower.SetVisible(false)
+			n.SetVisible(false)
 		}
-		bridge := root.FindByName("viaduct")
-		if bridge == nil {
-			return fmt.Errorf("missing street viaduct")
-		}
-		bridge.SetPosition(vec{Z: 4})
 	}
 	place := func(model string, x, z, yaw, scale, height float32) error {
 		for _, src := range scene.Drawables {
