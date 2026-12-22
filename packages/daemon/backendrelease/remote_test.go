@@ -33,6 +33,15 @@ func TestPublicKeyMatchesProject(t *testing.T) {
 	}
 }
 
+func TestDevelopmentVersionHasNoRelease(t *testing.T) {
+	if ForHost(t.TempDir(), "0.1.0.3-dev.11") != nil {
+		t.Error("a development version has a release source")
+	}
+	if ForHost(t.TempDir(), "0.1.0.3") == nil {
+		t.Error("a released version has no release source")
+	}
+}
+
 func TestFetchForAnotherPlatform(t *testing.T) {
 	home := t.TempDir()
 	payload := []byte("linux CLI")

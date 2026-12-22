@@ -26,7 +26,7 @@ Kaji has no desktop app for Linux. A Linux computer runs the daemon and your age
 
 ### Another computer over SSH
 
-`kaji-cli host install user@server` installs Kaji on a macOS or Linux computer you can reach with SSH and starts its daemon. In the app, add an SSH host and choose **Install / start Kaji**. When that computer has a different system or processor, Kaji downloads the official release of the same version, checks its signature and copies it over, so the other computer needs no internet access.
+`kaji-cli host install user@server` installs Kaji on a macOS or Linux computer you can reach with SSH and starts its daemon. In the app, add an SSH host and choose **Install / start Kaji**. When that computer has a different system or processor, Kaji downloads the official release of the same version, checks its signature and copies it over, so the other computer needs no internet access. A version you built yourself has no official release, so it installs only on computers of the same system and processor.
 
 ### First run
 
@@ -144,6 +144,8 @@ The Go workspace contains runnable apps (`apps/`) and shared libraries (`package
 ## Development
 
 Use the Go version in [go.work](go.work) and run these commands from the repository root. Building the desktop app from source requires read access to the private `github.com/nsgo-dev/nsgo-voice` module. The [desktop installers](#install-kaji) already include voice support.
+
+Versions of builds made with `make` count from the newest release tag: `0.1.0.3-dev.11` is the eleventh commit after `v0.1.0.2`. Run `git fetch --tags` first to get new tags.
 
 ```sh
 # Build bin/kaji and launch the native app with the local CLI
