@@ -137,6 +137,7 @@ func TestRemoteDesktopHostNoticeEndsControl(t *testing.T) {
 }
 func TestRemoteDesktopFromPhone(t *testing.T)              { hosts.RemoteDesktopFromPhone(t) }
 func TestSSHHostBootstrapVisualAcceptance(t *testing.T)    { hosts.SSHHostBootstrapVisualAcceptance(t) }
+func TestKajiStudioHostSwitch(t *testing.T)                { hosts.StudioHostSwitch(t) }
 func TestKajiDaemonSecurityVisual(t *testing.T)            { hosts.DaemonSecurityVisual(t) }
 func TestKajiDaemonLifecycleVisualAcceptance(t *testing.T) { hosts.DaemonLifecycleVisualAcceptance(t) }
 func TestKajiConnectedHostsVisualAcceptance(t *testing.T)  { hosts.ConnectedHostsVisualAcceptance(t) }
