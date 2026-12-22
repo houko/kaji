@@ -1758,3 +1758,44 @@ func City(t *testing.T) {
 		t.Fatalf("city trip created workspaces: %d, err=%v", len(spaces), err)
 	}
 }
+
+func CampusWalk(t *testing.T) {
+	app, _ := fixture.StartTestApp(t, 1440, 960, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.WaitFor("id:campus-map", 10*time.Second)
+	app.Advance(time.Second)
+	app.Screenshot("promenade/gate")
+	app.Pan("id:campus-floor", core.Point{}, core.Point{X: 152})
+	app.Advance(300 * time.Millisecond)
+	app.Screenshot("promenade/east")
+	app.Press("id:walk-east")
+	app.Advance(1100 * time.Millisecond)
+	app.Screenshot("promenade/bridge")
+	app.Advance(2 * time.Second)
+	app.WaitFor("id:walk-west >> text:Star Gate", 4*time.Second)
+	app.Screenshot("promenade/guild")
+	app.Press("id:campus-talk")
+	app.WaitFor("id:campus-dialogue", 4*time.Second)
+	app.Press("id:campus-dismiss")
+	app.Press("id:walk-west")
+	app.Advance(3 * time.Second)
+	app.WaitFor("id:walk-east >> text:Guild garden", 4*time.Second)
+	app.Press("id:sky-compass")
+	app.Press("id:travel-observatory")
+	app.WaitFor("id:walk-west >> text:Atelier", 4*time.Second)
+	if app.Exists("id:walk-east") {
+		t.Fatal("east link beyond observatory")
+	}
+	app.Press("id:sky-compass")
+	app.Press("id:travel-relay")
+	app.WaitFor("id:walk-east >> text:Clock tower", 4*time.Second)
+	if app.Exists("id:walk-west") {
+		t.Fatal("west link beyond signal house")
+	}
+	app.Resize(600, 640)
+	app.WaitFor("id:walk-east", 5*time.Second)
+	app.Advance(300 * time.Millisecond)
+	app.Screenshot("promenade/compact")
+	app.Press("id:walk-east")
+	app.Advance(3 * time.Second)
+	app.WaitFor("id:walk-west", 5*time.Second)
+}

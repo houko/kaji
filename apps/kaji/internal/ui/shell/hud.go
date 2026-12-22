@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -44,6 +45,45 @@ func (j *journey) pendingReport(cx *core.Scope) core.Node {
 	})
 }
 
+// Walking and atlas travel share district names. The office has a separate entrance on the atlas.
+func (j *journey) walkLinks(cx *core.Scope, room func() location) core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		width := cx.Env().Window().Width
+		var links []core.Node
+		for _, dir := range []int{-1, 1} {
+			next := studio.CampusNeighbor(room().room, dir)
+			for _, d := range campus {
+				if d.room != next {
+					continue
+				}
+				id, icon := "west", lucide.ArrowLeft
+				if dir > 0 {
+					id, icon = "east", lucide.ArrowRight
+				}
+				label := func() string { return d.title(cx) }
+				title := core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 14, FontWeight: core.FontWeightMedium, Color: ivory(), FlexShrink: core.Shrink(1)}}
+				items := []core.Node{ui.Icon(icon, 16, amber)}
+				if width >= 780 {
+					items = append(items, title)
+				}
+				if dir > 0 {
+					slices.Reverse(items)
+				}
+				links = append(links, motion.Button{TestID: "walk-" + id, LabelFunc: label, OnPress: func(core.PressEvent) { j.party.walk.Update(func(n int) int { return n + dir }) },
+					Style: core.Style{Direction: core.Row, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), AlignItems: core.AlignCenter, Gap: 9, Padding: core.Symmetric(12, 16), CornerRadius: 22, Background: veil, Hover: &core.Style{Background: core.RGBA(0x1c344f, .96)}}, Children: items})
+			}
+		}
+		// Reserve space for the compass and report. On narrow windows use the row next to the equipment slots.
+		top, right := core.Points(24), core.Points(300)
+		if width < 980 {
+			top, right = 82, 178
+		}
+		return core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(300), Right: core.Pt(right), Top: core.Pt(top), AlignItems: core.AlignCenter, PointerEvents: core.PointerEventsBoxNone}, Children: []core.Node{
+			core.View{Style: core.Style{Direction: core.Row, Gap: 10, MaxWidth: core.Pct(100), PointerEvents: core.PointerEventsBoxNone}, Children: links},
+		}}
+	})
+}
+
 func (j *journey) hud(cx *core.Scope, room func() location, cast func() []visitor, talk func(int)) core.Node {
 	p := j.party
 	return core.View{TestID: "campus", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), PointerEvents: core.PointerEventsBoxNone, Overflow: core.Hidden}, StyleFunc: func() core.Style {
@@ -52,6 +92,7 @@ func (j *journey) hud(cx *core.Scope, room func() location, cast func() []visito
 		core.Show{When: p.atlas.Get, Then: j.atlas, Else: func(cx *core.Scope) core.Node {
 			return core.Show{When: func() bool { return j.speaking.Get() >= 0 }, Then: func(cx *core.Scope) core.Node { return j.dialogue(cx, cast) }, Else: func(cx *core.Scope) core.Node {
 				return core.View{TestID: "campus-map", Style: core.Style{FlexGrow: 1, PointerEvents: core.PointerEventsBoxNone}, Children: []core.Node{
+					j.walkLinks(cx, room),
 					core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(22), Top: core.Pt(21), Direction: core.Row, Gap: 14, AlignItems: core.AlignCenter}, Children: []core.Node{
 						motion.Button{TestID: "sky-compass", LabelFunc: func() string { return locales.SkyOpen(cx) }, OnPress: func(core.PressEvent) { p.atlas.Set(true) }, Style: core.Style{Padding: core.All(5), BorderWidth: 2, BorderColor: ivory(), CornerRadius: 60, Background: veil}, Children: []core.Node{
 							core.Canvas{Style: core.Style{Width: core.Pt(90), Height: core.Pt(90)}, Draw: func(d *core.Drawing, size core.Size) {

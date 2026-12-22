@@ -40,20 +40,20 @@ func (w *world) pose(f Floor) {
 		petal.SetPosition(vec{X: x + .33*sin(age*2+float32(i)), Y: 4.72 - age*.66, Z: float32(i%9) - 4 + .36*cos(age)})
 		petal.SetRotation(math3d.QuatFromEuler(age*2, age*3, age))
 	}
-	for room := range leaders {
-		fr, ok := w.storey().officeFrame(room)
-		if !w.office {
-			nodes[room].SetVisible(room == f.Room)
-			continue
+	if w.office {
+		for room := range leaders {
+			fr, ok := w.storey().officeFrame(room)
+			nodes[room].SetVisible(ok)
+			if ok {
+				nodes[room].SetPosition(fr.origin)
+				nodes[room].SetRotation(math3d.QuatFromEuler(0, fr.yaw, 0))
+			}
 		}
-		nodes[room].SetVisible(ok)
-		if ok {
-			nodes[room].SetPosition(fr.origin)
-			nodes[room].SetRotation(math3d.QuatFromEuler(0, fr.yaw, 0))
-		}
+		nodes["bay"].SetVisible(false)
+	} else {
+		w.posePromenade(f.Room)
 	}
 	nodes["hall"].SetVisible(w.office)
-	nodes["bay"].SetVisible(!w.office)
 	nodes["garden"].SetVisible(!w.office)
 	fr := w.frame()
 	actors := f.actors()

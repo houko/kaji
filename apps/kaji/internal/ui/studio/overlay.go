@@ -99,11 +99,22 @@ func (w *world) chart(d *core.Drawing, width, height float32, f Floor) {
 	d.Save().BeginPath().Rect(0, 0, width, height).Clip()
 	d.DrawImageIn(motion.Artwork("harbor"), (width-wall)/2, (height-wall/1.5)/2, wall, wall/1.5)
 	d.SetFillColor(core.RGBA(0x11263e, .53)).FillRect(0, 0, width, height).Restore()
-	for i := -8; i <= 8; i++ {
-		for j := -5; j <= 5; j++ {
-			pt, _, ok := cam.WorldToScreen(vec{X: float32(i), Z: float32(j)}, width, height)
-			if ok {
-				d.SetFillColor(core.RGBA(0xffeac5, .54)).FillRect(pt.X, pt.Y, 3, 3)
+	// Project the same continuous deck and its inlaid route on software adapters.
+	center := campusIndex(f.Room)
+	for i := max(0, center-1); i <= min(len(promenade)-1, center+1); i++ {
+		origin := float32(i-center) * campusPitch
+		for x := -campusPitch / 2; x < campusPitch/2; x++ {
+			for z := 0; z <= 8; z++ {
+				pt, _, ok := cam.WorldToScreen(vec{X: origin + float32(x), Z: float32(z)}, width, height)
+				if ok {
+					d.SetFillColor(core.RGBA(0xffeac5, .54)).FillRect(pt.X, pt.Y, 3, 3)
+				}
+			}
+			for n := range 4 {
+				pt, _, ok := cam.WorldToScreen(vec{X: origin + float32(x) + float32(n)*.25, Z: 2.45}, width, height)
+				if ok {
+					d.SetFillColor(core.RGBA(0xffd581, .9)).FillRect(pt.X-2, pt.Y-2, 4, 4)
+				}
 			}
 		}
 	}
@@ -133,8 +144,9 @@ func (w *world) chart(d *core.Drawing, width, height float32, f Floor) {
 		return
 	}
 	if f.Star {
-		p, _, _ := cam.WorldToScreen(starPosition(f.Room).Add(vec{Y: .9}), width, height)
-		d.DrawImageIn(motion.Artwork("star"), p.X-33, p.Y-33, 66, 66)
+		if p, _, ok := cam.WorldToScreen(starPosition(f.Room).Add(vec{Y: .9}), width, height); ok {
+			d.DrawImageIn(motion.Artwork("star"), p.X-33, p.Y-33, 66, 66)
+		}
 	}
 	pt, _, _ := cam.WorldToScreen(w.player.Add(vec{Y: .74 + w.height}), width, height)
 	portrait("ceo", pt.X, pt.Y, 25)

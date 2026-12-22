@@ -56,25 +56,53 @@ func (b *fittings) cylinder(c int, x, y, z, w, h float32) {
 	b.place(&b.disc, c, x, y, z, w, h, w, 0, 0, 0)
 }
 
-func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) error {
-	company = companyLook(company)
+func newFittings(company string) (fittings, error) {
 	cube, err := scenemodel.PrimitiveMesh("box")
 	if err != nil {
-		return err
+		return fittings{}, err
 	}
 	rounded, err := csg.RoundedBox(vec{X: 1, Y: 1, Z: 1}, .09, 2)
 	if err != nil {
-		return err
+		return fittings{}, err
 	}
 	disc, err := csg.Cylinder(.5, 1, 16)
 	if err != nil {
-		return err
+		return fittings{}, err
 	}
 	leaf, err := csg.Sphere(.5, 8, 5)
 	if err != nil {
+		return fittings{}, err
+	}
+	return fittings{cube: cube, round: rounded.ToMesh().Mesh, disc: disc.ToMesh().Mesh, leaf: leaf.ToMesh().Mesh, company: company}, nil
+}
+
+func (b *fittings) attach(scene *scenemodel.Built, parent *scene3d.Node, object, name string) error {
+	if parent == nil || len(b.colors) == 0 {
+		return fmt.Errorf("missing studio detail anchor or geometry: %s", name)
+	}
+	node := scene3d.NewNode("detail_" + name)
+	node.SetLocalBounds(b.mesh.Bounds())
+	if err := parent.AddChild(node); err != nil {
 		return err
 	}
-	b := fittings{cube: cube, round: rounded.ToMesh().Mesh, disc: disc.ToMesh().Mesh, leaf: leaf.ToMesh().Mesh, company: company}
+	part := scenemodel.Part{Mesh: b.mesh, MeshID: uint32(scene.Meshes), MaterialID: uint32(scene.Materials), VertexColors: b.colors, Material: scenemodel.Material{BaseColor: linearTint(0xffffff), Roughness: .52}}
+	scene.Meshes++
+	scene.Materials++
+	shadow := render3d.ShadowOn
+	if name == "canopy" || name == "roofs" || strings.HasPrefix(name, "eave") || strings.HasPrefix(name, "district") {
+		shadow = render3d.ShadowOff
+	}
+	scene.Drawables = append(scene.Drawables, &scenemodel.Drawable{Object: object, Node: node, Parts: []scenemodel.Part{part}, Shadow: shadow})
+	b.mesh, b.colors, b.origin, b.yaw = render3d.Mesh{}, nil, vec{}, 0
+	return nil
+}
+
+func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) error {
+	company = companyLook(company)
+	b, err := newFittings(company)
+	if err != nil {
+		return err
+	}
 	pillow, err := csg.Sphere(.5, 28, 16)
 	if err != nil {
 		return err
@@ -92,24 +120,7 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) er
 		return err
 	}
 	flush := func(parent *scene3d.Node, object, name string) error {
-		if parent == nil || len(b.colors) == 0 {
-			return fmt.Errorf("missing studio detail anchor or geometry: %s", name)
-		}
-		node := scene3d.NewNode("detail_" + name)
-		node.SetLocalBounds(b.mesh.Bounds())
-		if err := parent.AddChild(node); err != nil {
-			return err
-		}
-		part := scenemodel.Part{Mesh: b.mesh, MeshID: uint32(scene.Meshes), MaterialID: uint32(scene.Materials), VertexColors: b.colors, Material: scenemodel.Material{BaseColor: linearTint(0xffffff), Roughness: .52}}
-		scene.Meshes++
-		scene.Materials++
-		shadow := render3d.ShadowOn
-		if name == "canopy" || name == "roofs" || strings.HasPrefix(name, "eave") || strings.HasPrefix(name, "district") {
-			shadow = render3d.ShadowOff
-		}
-		scene.Drawables = append(scene.Drawables, &scenemodel.Drawable{Object: object, Node: node, Parts: []scenemodel.Part{part}, Shadow: shadow})
-		b.mesh, b.colors, b.origin, b.yaw = render3d.Mesh{}, nil, vec{}, 0
-		return nil
+		return b.attach(scene, parent, object, name)
 	}
 	for _, room := range layout.Rooms {
 		key := "room_" + room.ID

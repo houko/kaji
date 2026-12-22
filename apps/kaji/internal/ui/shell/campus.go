@@ -411,7 +411,7 @@ func (j *journey) world(cx *core.Scope, journal func(*core.Scope) core.Node) cor
 			}
 			return f
 		}
-		f := studio.Floor{Room: room().room, Selected: j.speaking.Get(), Active: -1, Explore: true, Map: p.atlas.Get(), Jump: p.jump.Get(), Approach: p.approach.Get(), Closeup: j.speaking.Get() >= 0,
+		f := studio.Floor{Room: room().room, Selected: j.speaking.Get(), Active: -1, Explore: true, Map: p.atlas.Get(), Walk: p.walk.Get(), Jump: p.jump.Get(), Approach: p.approach.Get(), Closeup: j.speaking.Get() >= 0,
 			Star: !slices.Contains(p.stars.Get(), room().room), Spirit: len(p.stars.Get()) >= 7, Night: p.night.Get(),
 			Menu: j.gear.open.Get() || p.atlas.Get() || j.speaking.Get() >= 0 || a.ImportSessionOpen.Get() || a.Bots.NewBotGroupOpen.Get() || a.Shell.PanePicker.Get() != "" || a.PairDialogOpen.Get() || a.CommandOpen.Get() || a.UsageOpen.Get() || a.NewWorkspaceOpen.Get() || a.Shell.OnboardingOpen.Get() || a.Bots.NewBotOpen.Get() || a.Shell.AddProjectOpen.Get() || a.RemoteDesktop.Open.Get()}
 		if f.Selected < 0 {
@@ -436,7 +436,14 @@ func (j *journey) world(cx *core.Scope, journal func(*core.Scope) core.Node) cor
 			}
 			return core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)}
 		}, Children: []core.Node{core.Show{When: j.explored.Get, Then: func(cx *core.Scope) core.Node {
-			return studio.Stage(cx, "campus", floor.Get, talk)
+			return studio.Stage(cx, "campus", floor.Get, talk, func(room string) {
+				for _, d := range campus {
+					if d.room == room {
+						j.travel(d.nav)
+						return
+					}
+				}
+			})
 		}, Else: func(cx *core.Scope) core.Node {
 			return core.View{TestID: "journal-guide-art", Style: core.Style{FlexGrow: 1, JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gradients: []core.Gradient{core.LinearGradient(176, core.RGB(0x24527b), core.RGB(0x297783), ocean)}}, Children: []core.Node{
 				motion.Sky(amber),
