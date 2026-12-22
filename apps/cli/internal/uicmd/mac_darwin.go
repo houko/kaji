@@ -1,0 +1,352 @@
+//go:build darwin && !ios
+
+package uicmd
+
+import (
+	"errors"
+	"fmt"
+	"runtime"
+	"time"
+
+	"github.com/ebitengine/purego"
+	"github.com/ebitengine/purego/objc"
+	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
+)
+
+type id = objc.ID
+
+var sel = objc.RegisterName
+
+func str(s string) id {
+	return id(objc.GetClass("NSString")).Send(sel("stringWithUTF8String:"), s)
+}
+
+func text(v id) string {
+	if v == 0 {
+		return ""
+	}
+	return objc.Send[string](v, sel("UTF8String"))
+}
+
+func field(d id, key string) id     { return d.Send(sel("objectForKey:"), str(key)) }
+func number(d id, key string) int   { return int(objc.Send[int32](field(d, key), sel("intValue"))) }
+func real(d id, key string) float64 { return objc.Send[float64](field(d, key), sel("doubleValue")) }
+
+type api struct {
+	release                             func(id)
+	retain                              func(id) id
+	equal                               func(id, id) bool
+	typeID                              func(id) uintptr
+	stringID, arrayID, boolID, numberID func() uintptr
+	count                               func(id) int
+	index                               func(id, int) id
+	list                                func(uint32, uint32) id
+	trusted, captureAllowed             func() bool
+	application                         func(int32) id
+	attr                                func(id, id, *id) int32
+	attrs                               func(id, id, uint32, *id) int32
+	actions                             func(id, *id) int32
+	perform                             func(id, id) int32
+	set                                 func(id, id, id) int32
+	valueID                             func() uintptr
+	value                               func(id, uint32, *point) bool
+	makeValue                           func(uint32, *point) id
+	keyboard                            func(id, uint16, bool) id
+	unicode                             func(id, int, *uint16)
+	mouse                               func(id, uint32, point, uint32) id
+	wheel                               func(id, uint32, uint32, int32, int32, int32) id
+	location                            func(id, point)
+	flags                               func(id, uint64)
+	integer                             func(id, uint32, int64)
+	post                                func(int32, id)
+	postPointer                         func(uint32, id)
+	system                              func() id
+	hit                                 func(id, float32, float32, *id) int32
+}
+
+// Load frameworks only for ui commands.
+func (a *api) load() error {
+	for _, name := range []string{"AppKit", "ApplicationServices", "CoreGraphics"} {
+		if _, err := purego.Dlopen("/System/Library/Frameworks/"+name+".framework/"+name, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
+			return err
+		}
+	}
+	for name, target := range map[string]any{
+		"CFRelease": &a.release, "CFRetain": &a.retain, "CFGetTypeID": &a.typeID, "CFStringGetTypeID": &a.stringID,
+		"CFArrayGetTypeID": &a.arrayID, "CFBooleanGetTypeID": &a.boolID, "CFNumberGetTypeID": &a.numberID,
+		"CFArrayGetCount": &a.count, "CFArrayGetValueAtIndex": &a.index, "CFEqual": &a.equal,
+		"CGWindowListCopyWindowInfo": &a.list, "AXIsProcessTrusted": &a.trusted, "CGPreflightScreenCaptureAccess": &a.captureAllowed,
+		"AXUIElementCreateApplication": &a.application, "AXUIElementCopyAttributeValue": &a.attr,
+		"AXUIElementCopyMultipleAttributeValues": &a.attrs, "AXUIElementCopyActionNames": &a.actions,
+		"AXUIElementPerformAction": &a.perform, "AXUIElementSetAttributeValue": &a.set,
+		"AXValueGetTypeID": &a.valueID, "AXValueGetValue": &a.value, "AXValueCreate": &a.makeValue,
+		"CGEventCreateKeyboardEvent": &a.keyboard, "CGEventKeyboardSetUnicodeString": &a.unicode,
+		"CGEventCreateMouseEvent": &a.mouse, "CGEventCreateScrollWheelEvent2": &a.wheel,
+		"CGEventPost": &a.postPointer, "AXUIElementCreateSystemWide": &a.system, "AXUIElementCopyElementAtPosition": &a.hit,
+		"CGEventSetLocation": &a.location, "CGEventSetFlags": &a.flags, "CGEventSetIntegerValueField": &a.integer, "CGEventPostToPid": &a.post,
+	} {
+		fn, err := purego.Dlsym(purego.RTLD_DEFAULT, name)
+		if err != nil {
+			return err
+		}
+		purego.RegisterFunc(target, fn)
+	}
+	return nil
+}
+
+type window struct {
+	PID    int    `json:"pid"`
+	Window int    `json:"window"`
+	Title  string `json:"title"`
+	Bounds bounds `json:"bounds"`
+	app    id
+}
+
+// Use the app's bundle identifier, never a user-supplied process name or arbitrary PID.
+func (a *api) windows(o options) ([]window, error) {
+	apps := id(objc.GetClass("NSRunningApplication")).Send(sel("runningApplicationsWithBundleIdentifier:"), str("dev.yldm.kaji"))
+	owners := map[int]id{}
+	for i := 0; i < a.count(apps); i++ {
+		app := a.index(apps, i)
+		owners[int(objc.Send[int32](app, sel("processIdentifier")))] = app
+	}
+	list := a.list(0, 0)
+	if list == 0 {
+		return nil, errors.New("cannot enumerate desktop windows")
+	}
+	defer a.release(list)
+	out := []window{}
+	for i := 0; i < a.count(list); i++ {
+		d := a.index(list, i)
+		pid := number(d, "kCGWindowOwnerPID")
+		if owners[pid] == 0 || o.pid != 0 && o.pid != pid || number(d, "kCGWindowLayer") != 0 {
+			continue
+		}
+		frame := field(d, "kCGWindowBounds")
+		b := bounds{real(frame, "X"), real(frame, "Y"), real(frame, "Width"), real(frame, "Height")}
+		if b.Width <= 1 || b.Height <= 1 {
+			continue
+		}
+		w := window{pid, number(d, "kCGWindowNumber"), text(field(d, "kCGWindowName")), b, owners[pid]}
+		if o.window != 0 && o.window != w.Window {
+			continue
+		}
+		// WindowServer also reports off-screen menu bars, drag proxies and dismissed panels. Match real AX windows when available.
+		if w.Title == "" && a.trusted() {
+			app := a.application(int32(pid))
+			if app == 0 {
+				continue
+			}
+			root, err := a.root(app, w, false)
+			a.release(app)
+			if err != nil {
+				continue
+			}
+			a.release(root)
+		} else if w.Title == "" && number(d, "kCGWindowIsOnscreen") == 0 {
+			continue
+		}
+		out = append(out, w)
+	}
+	return out, nil
+}
+
+func selectWindow(wins []window, o options) (window, error) {
+	var selected window
+	for _, w := range wins {
+		if o.pid != 0 && o.pid != w.PID || o.window != 0 && o.window != w.Window {
+			continue
+		}
+		if selected.PID != 0 {
+			return window{}, errors.New("multiple Kaji windows match, specify --window from kaji ui windows")
+		}
+		selected = w
+	}
+	if selected.PID == 0 {
+		return window{}, errors.New("no matching Kaji window, run kaji ui windows")
+	}
+	return selected, nil
+}
+
+func run(op string, args []string, o options) (err error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	var a api
+	if err := a.load(); err != nil {
+		return err
+	}
+	pool := id(objc.GetClass("NSAutoreleasePool")).Send(sel("new"))
+	defer pool.Send(sel("drain"))
+	wins, err := a.windows(o)
+	if err != nil {
+		return err
+	}
+	if op == "windows" {
+		cmdutil.PrintOutput(wins, func() {
+			for _, w := range wins {
+				fmt.Printf("pid=%d window=%d %.0fx%.0f %s\n", w.PID, w.Window, w.Bounds.Width, w.Bounds.Height, w.Title)
+			}
+		})
+		return nil
+	}
+	w, err := selectWindow(wins, o)
+	if err != nil {
+		return err
+	}
+	// Never broadcast arguments, selectors, file paths or error text. Only the fixed command name and state leave the CLI.
+	if op != "tree" && op != "wait" {
+		if op != "screenshot" {
+			w.report(op, "running")
+		}
+		defer func() {
+			if err != nil {
+				w.report(op, "failed")
+			} else {
+				w.report(op, "done")
+			}
+		}()
+	}
+	if op == "screenshot" {
+		return a.screenshot(w, args[0])
+	}
+	if !a.trusted() {
+		return errors.New("grant Accessibility access to the terminal running kaji in System Settings > Privacy & Security")
+	}
+	app := a.application(int32(w.PID))
+	if app == 0 {
+		return errors.New("cannot access Kaji application")
+	}
+	defer a.release(app)
+	if op == "wait" && !o.targeted() {
+		return errors.New("specify --name, --id, --role or --path")
+	}
+	// During a Space switch macOS can temporarily omit the window from AXWindows. Reading state must never steal focus.
+	deadline := time.Now().Add(o.timeout)
+	root, err := a.root(app, w, o.menu)
+	if err != nil {
+		if op == "tree" {
+			deadline = time.Now().Add(500 * time.Millisecond)
+		} else if op != "wait" {
+			if o.menu || !objc.Send[bool](w.app, sel("activateWithOptions:"), uintptr(3)) {
+				return err
+			}
+			deadline = time.Now().Add(2 * time.Second)
+		}
+		for err != nil && time.Now().Before(deadline) {
+			time.Sleep(100 * time.Millisecond)
+			root, err = a.root(app, w, o.menu)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	defer a.release(root)
+	if cmdutil.StructuredOutput() && op != "tree" && op != "wait" {
+		defer func() {
+			if err == nil {
+				cmdutil.PrintOutput(map[string]any{"pid": w.PID, "window": w.Window, "action": op}, func() {})
+			}
+		}()
+	}
+	if op == "window" {
+		return a.windowAction(root, args[0], o.frame)
+	}
+	var control element
+	if o.targeted() || op == "tree" || op == "wait" || op == "action" || op == "set" {
+		if len(args) > 0 && (op == "click" || op == "move" || op == "scroll") {
+			return errors.New("use either a selector or coordinates")
+		}
+		if op != "tree" && !o.targeted() {
+			return errors.New("specify --name, --id, --role or --path")
+		}
+		found, err := a.find(root, w, o, op == "wait", deadline)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			for _, v := range found {
+				a.release(v.ref)
+			}
+		}()
+		if op == "tree" || op == "wait" {
+			cmdutil.PrintOutput(found, func() {
+				for _, v := range found {
+					fmt.Println(v.String())
+				}
+			})
+			return nil
+		}
+		if len(found) != 1 {
+			return fmt.Errorf("selector matched %d controls, expected one; inspect kaji ui tree", len(found))
+		}
+		control = found[0]
+		if control.Disabled {
+			return errors.New("control is disabled")
+		}
+	}
+	if o.menu && (op != "action" && op != "click") {
+		return errors.New("use action AXPress or click for menu items")
+	}
+	if op == "action" {
+		return a.action(control, args[0])
+	}
+	if op == "set" {
+		return a.setValue(control.ref, "AXValue", str(args[0]))
+	}
+	if op == "click" && control.ref != 0 && o.button == "left" && o.count == 1 && o.hold == 0 && o.modifiers == "" && control.supports("AXPress") {
+		return a.action(control, "AXPress")
+	}
+	if o.menu {
+		return errors.New("menu control does not support AXPress")
+	}
+	if err := a.activate(w, app, root); err != nil {
+		return err
+	}
+	if control.ref != 0 && (op == "focus" || op == "type" || op == "key") && !a.boolean(control.ref, "AXFocused") {
+		if err := a.setValue(control.ref, "AXFocused", id(objc.GetClass("NSNumber")).Send(sel("numberWithBool:"), true)); err != nil {
+			return err
+		}
+		for i := 0; i < 20 && !a.boolean(control.ref, "AXFocused"); i++ {
+			time.Sleep(20 * time.Millisecond)
+		}
+		if !a.boolean(control.ref, "AXFocused") {
+			return errors.New("target control did not accept keyboard focus")
+		}
+	}
+	if op == "focus" {
+		return nil
+	}
+	return a.input(w, root, control, op, args, o, func() bool { return a.focused(app, root) })
+}
+
+func (w window) report(op, state string) {
+	center := id(objc.GetClass("NSDistributedNotificationCenter")).Send(sel("defaultCenter"))
+	name := str(fmt.Sprintf("dev.yldm.kaji.cli.%d", w.PID))
+	payload := str(fmt.Sprintf("%d:%s:%s", w.Window, op, state))
+	center.Send(sel("postNotificationName:object:userInfo:deliverImmediately:"), name, payload, id(0), true)
+}
+
+func (a *api) focused(app, root id) bool {
+	var focused id
+	if !a.boolean(app, "AXFrontmost") || a.attr(app, str("AXFocusedWindow"), &focused) != 0 || focused == 0 {
+		return false
+	}
+	defer a.release(focused)
+	return a.equal(focused, root)
+}
+
+func (a *api) activate(w window, app, root id) error {
+	if !a.boolean(app, "AXFrontmost") {
+		if !objc.Send[bool](w.app, sel("activateWithOptions:"), uintptr(3)) {
+			return errors.New("cannot activate Kaji")
+		}
+	}
+	a.perform(root, str("AXRaise"))
+	for i := 0; i < 75; i++ {
+		if a.focused(app, root) {
+			return nil
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return errors.New("selected Kaji window did not become active")
+}
