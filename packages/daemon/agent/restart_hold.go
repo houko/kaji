@@ -68,6 +68,7 @@ func (m *Manager) resumeHeld(agentID string) {
 	if saved, err := m.store.SaveAgent(la.snap); err == nil {
 		la.snap = saved
 	}
+	defer la.beginHandoverLocked()()
 	la.mu.Unlock()
 	// The queued prompt already holds its delivery receipt, so dispatch it directly, as the end of a turn does.
 	if _, err := m.deliverMessage(protocol.SendAgentMessageRequest{

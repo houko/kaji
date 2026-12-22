@@ -381,6 +381,10 @@ func (m *Manager) finishCompaction(la *liveAgent, turnID string, row protocol.Ti
 	la.snap = saved
 	waiters := la.finishChans
 	la.finishChans = nil
+	handedOver := func() {}
+	if next != nil {
+		handedOver = la.beginHandoverLocked()
+	}
 	la.mu.Unlock()
 
 	row.Item.Streaming = false
@@ -405,6 +409,7 @@ func (m *Manager) finishCompaction(la *liveAgent, turnID string, row protocol.Ti
 			Attachments:      next.Attachments,
 			TurnStallMinutes: next.TurnStallMinutes,
 		}, next.ClientMessageID, next.Source)
+		handedOver()
 	case goalNext:
 		m.continueGoal(saved.ID)
 	}
