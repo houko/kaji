@@ -10,7 +10,7 @@ export function DownloadButton() {
   const { t } = useSite();
   const platform = usePlatform();
   const { data } = useLatestRelease();
-  // Linux has three packages to choose from.
+  // Linux has no desktop app, and the page explains what to do there.
   const file = platform && platform !== "linux" ? findFile(data, platform) : undefined;
   if (!platform || !file) {
     return (

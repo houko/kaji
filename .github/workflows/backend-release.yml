@@ -104,7 +104,7 @@ jobs:
           server=github.com/yldm-ai/kaji/packages/daemon/server
           ldflags="-X $server.Version=$version -X $server.Channel=release -X $server.Commit=$GITHUB_SHA"
           echo "KAJI_LDFLAGS=$ldflags" >> "$GITHUB_ENV"
-          "$RUNNER_TEMP/nsgo" build -channel direct -version "$version" -sign "$IDENTITY" -target macos_arm64,windows_x64,linux_x64 \
+          "$RUNNER_TEMP/nsgo" build -channel direct -version "$version" -sign "$IDENTITY" -target macos_arm64,windows_x64 \
             -ldflags "$ldflags" apps/kaji
       - name: Check the macOS signature and notarization
         env:
@@ -133,9 +133,8 @@ jobs:
           echo "KAJI_PROTOCOL=$protocol" >> "$GITHUB_ENV"
           cp "$mac" releases/kaji-cli-darwin-arm64
           cp "Kaji-$version-windows_x64/kaji-cli.exe" releases/kaji-cli-windows-amd64.exe
-          cp "Kaji-$version-linux_x64/kaji-cli" releases/kaji-cli-linux-amd64
       # SSH host setup installs these on platforms that have no desktop package.
-      - name: Build the commands for Intel Macs and ARM Linux
+      - name: Build the commands for Intel Macs and Linux
         env:
           IDENTITY: ${{ steps.macos.outputs.identity }}
           NOTARY_KEY: ${{ steps.macos.outputs.notary-key }}
@@ -144,7 +143,7 @@ jobs:
         run: |
           set -euo pipefail
           releases=apps/kaji/dist/releases
-          for platform in darwin/amd64 linux/arm64; do
+          for platform in darwin/amd64 linux/amd64 linux/arm64; do
             CGO_ENABLED=0 GOOS=${platform%/*} GOARCH=${platform#*/} go build -trimpath -buildvcs=false -ldflags "$KAJI_LDFLAGS -s -w" \
               -o "$releases/kaji-cli-${platform/\//-}" ./apps/cli
           done
@@ -164,7 +163,7 @@ jobs:
             macos_arm64:binary=kaji-cli-darwin-arm64 macos_x64:binary=kaji-cli-darwin-amd64 windows_x64:binary=kaji-cli-windows-amd64.exe \
             linux_x64:binary=kaji-cli-linux-amd64 linux_arm64:binary=kaji-cli-linux-arm64
       - name: Check the signed update manifest
-        run: '"$RUNNER_TEMP/nsgo" publish preflight updates -target macos_arm64,windows_x64,linux_x64 -channel direct -version "${GITHUB_REF_NAME#v}" apps/kaji'
+        run: '"$RUNNER_TEMP/nsgo" publish preflight updates -target macos_arm64,windows_x64 -channel direct -version "${GITHUB_REF_NAME#v}" apps/kaji'
       - name: Publish installers and their bundled commands together
         env:
           GH_TOKEN: ${{ github.token }}

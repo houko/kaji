@@ -23,7 +23,8 @@ export const en = {
     },
     download: {
       title: "Download Kaji for macOS, Windows and Linux",
-      description: "Get the latest Kaji desktop app or the standalone command line tool for macOS, Windows and Linux.",
+      description:
+        "Get the latest Kaji desktop app for macOS and Windows, the background service for Linux and the standalone command line tool.",
     },
   },
   nav: {
@@ -58,7 +59,7 @@ export const en = {
       lead: "Kaji puts Claude Code, Codex, OpenCode and dozens of other agents in one desktop app. They can hand work to each other, and you can see what every turn changed.",
       download: "Download for {platform}",
       downloadAny: "Download Kaji",
-      platforms: "macOS, Windows and Linux",
+      platforms: "Desktop app for macOS and Windows. Agents also run on Linux.",
       imageAlt: "A Kaji workspace with an agent chat, project files and the tool bar",
     },
     agents: {
@@ -112,7 +113,7 @@ export const en = {
         },
         {
           title: "SSH",
-          text: "Kaji uses the SSH settings you have. It can install itself on a Mac or Linux computer that has the same operating system and processor type as yours.",
+          text: "Kaji uses the SSH settings you have. It can install itself on any Mac or Linux computer you can reach.",
         },
         {
           title: "Move an agent",
@@ -266,16 +267,19 @@ export const en = {
       requires: "64-bit x86",
       note: "The installer isn't signed yet, so Windows may warn you about an unknown publisher.",
     },
-    linux: { name: "Linux", requires: "64-bit x86, GTK 4.14 or later" },
+    linux: {
+      name: "Linux",
+      requires: "Background service, no desktop app",
+      note: "Your agents run on the Linux computer. Open it from Kaji on a Mac or Windows PC over SSH or Tailscale.",
+    },
     formats: {
       dmg: "Disk image",
       exe: "Installer",
-      appimage: "AppImage",
-      deb: "Debian and Ubuntu",
-      arch: "Arch Linux",
+      x64: "64-bit x86",
+      arm64: "64-bit ARM",
     },
     terminal: "Install from a terminal",
-    terminalUnix: "macOS, Debian, Ubuntu and Arch",
+    terminalLinux: "Linux, 64-bit x86",
     terminalWindows: "Windows PowerShell",
     cli: "Only the command line tool",
     cliText: "One file for servers and scripts. The desktop app already includes it.",
