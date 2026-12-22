@@ -101,7 +101,12 @@ func (d *Daemon) admit(token string, clientType protocol.ClientType) (admission,
 // admitHello admits a hello and records the resolved authority on the socket. Principal-bound tokens are resolved and applied under accessMu, so a concurrent grant update or revocation either sees the new session or is seen by it; password and local-credential hellos skip the lock so bcrypt never serializes them.
 func (d *Daemon) admitHello(client *wsClient, env protocol.Envelope) error {
 	token := strings.TrimSpace(env.AuthToken)
-	if strings.HasPrefix(token, invitationTokenPrefix) || strings.HasPrefix(token, deviceTokenPrefix) {
+	paired := strings.HasPrefix(token, invitationTokenPrefix) || strings.HasPrefix(token, deviceTokenPrefix)
+	// A relay authenticates the host to the client. Only a redeemed invitation or an existing device may authenticate the client to the host.
+	if client.meta.transport == protocol.SessionTransportRelay && !paired {
+		return errUnknownDevice
+	}
+	if paired {
 		d.accessMu.Lock()
 		defer d.accessMu.Unlock()
 	}

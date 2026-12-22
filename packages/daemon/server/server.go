@@ -697,8 +697,8 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 		meta:        meta,
 		connectedAt: time.Now().UTC(),
 	}
-	// Without a password, a socket is the owner even before its hello (Paseo semantics); with one, it has no authority until the hello is admitted.
-	if !d.cfgMgr.PasswordConfigured() {
+	// Never grant an unpaired relay socket the passwordless direct connection's owner privileges, even before hello.
+	if meta.transport != protocol.SessionTransportRelay && !d.cfgMgr.PasswordConfigured() {
 		owner := ownerAdmission()
 		client.authenticated = true
 		client.principalID = owner.principalID

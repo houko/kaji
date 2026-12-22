@@ -1066,7 +1066,7 @@ func onboardingSummary(cx *core.Scope, app *state.AppState, busy func() bool, fa
 			return ui.Textf(failure, 12, ui.Regular, colors.Danger)
 		}},
 		core.Show{When: func() bool { return !busy() && app.ServerInfo.Get().Access.Allows(protocol.PermAccessManage) }, Then: func(cx *core.Scope) core.Node {
-			return core.Show{When: func() bool { return app.PairingLink.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+			return core.Show{When: func() bool { return app.ConnStatus.Get() == "connected" }, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
 					ui.Textf(func() string { return locales.ShellPhoneHint(cx) }, 12.5, ui.Regular, colors.Muted),
 					motion.Action{TestID: "onboarding-pair", TextFunc: func() string { return locales.HostPair(cx) }, Icon: lucide.QrCode, Variant: ui.ButtonOutline, OnPress: func() { app.PairDialogOpen.Set(true) }},

@@ -10,6 +10,32 @@ import (
 	"testing"
 )
 
+func TestDefaultRelayPairing(t *testing.T) {
+	home := t.TempDir()
+	mgr, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := mgr.Config()
+	offer := mgr.PairingOffer("")
+	if !cfg.RelayEnabled || !cfg.RelayUseTLS || !cfg.RequireProtected || cfg.ListenAddr != "127.0.0.1:6767" || offer.RelayURL != "wss://kaji-relay.yldm.ai/ws" || offer.DirectURL != "" || offer.DaemonPublicKey == "" {
+		t.Fatal("fresh host must offer only its encrypted relay when bound to loopback")
+	}
+	if got := mgr.PairingOffer("192.168.1.42:6767"); got.DirectURL != "ws://192.168.1.42:6767/ws" || got.RelayURL != offer.RelayURL {
+		t.Fatal("a reachable direct address must keep the relay fallback")
+	}
+	if _, err := mgr.SetConfigValue("relay_enabled", false); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := again.PairingOffer(""); got.RelayURL != "" || got.DirectURL == "" {
+		t.Fatal("explicit opt-out did not survive restart")
+	}
+}
+
 func TestDottedConfigEdits(t *testing.T) {
 	mgr, err := Open(t.TempDir())
 	if err != nil {
