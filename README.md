@@ -4,7 +4,7 @@ Kaji lets you run AI coding agents on your computer or a remote host. Follow the
 
 **[Download the latest release](https://github.com/yldm-ai/kaji/releases/latest)** · [Try Skyport](#skyport) · [Pair a phone](#pair-a-phone) · [Build from source](#development)
 
-![Kaji desktop workspace with a pull request open for review, the agent composer below and changed files on the right](docs/skyport/review.png)
+![Kaji desktop workspace with a pull request open for review, the agent composer below and changed files on the right](docs/skyport/review-fd9f132660da.png)
 
 ## Install Kaji
 
@@ -34,7 +34,7 @@ In the desktop app, open **Settings → General → Software Updates** and choos
 
 ### Play on the computer
 
-![Mira, Ken and Luna at the Star Gate plaza with the waterfront Ferris wheel in the distance](docs/skyport/gate.png)
+![Mira, Ken and Luna at the Star Gate plaza with the waterfront Ferris wheel in the distance](docs/skyport/gate-2e8ed58310fc.png)
 
 *The Skyport screenshots show the development branch. The plaza and waterfront include changes made after v0.1.0.*
 
@@ -53,9 +53,9 @@ Start at the Star Gate and talk to Mira. Choose **Use the festival demo** for a 
 
 Find a golden star in each of seven districts. Walk up to each star to collect it and hatch Pip, a flying companion. Meet the guides and enter the Product studio to earn the Skyport explorer title. Stars and visits stay on this device. Accepted commissions and XP belong to the selected host.
 
-| [Star chart](docs/skyport/atlas.png) | [Guild garden](docs/skyport/guild.png) | [City waterfront](docs/skyport/waterfront.png) |
+| [Star chart](docs/skyport/atlas-676cd684be5e.png) | [Guild garden](docs/skyport/guild-608b449d7308.png) | [City waterfront](docs/skyport/waterfront.png) |
 | --- | --- | --- |
-| ![Choose City, Beach or a Skyport destination](docs/skyport/atlas.png) | ![Meet Luna under the cherry trees in the Guild garden](docs/skyport/guild.png) | ![Explore the street and its six tram stops](docs/skyport/waterfront.png) |
+| ![Choose City, Beach or a Skyport destination](docs/skyport/atlas-676cd684be5e.png) | ![Meet Luna under the cherry trees in the Guild garden](docs/skyport/guild-608b449d7308.png) | ![Explore the street and its six tram stops](docs/skyport/waterfront.png) |
 
 Open the backpack to browse eight destinations, eight Atelier tools and 21 settings sections. Pin up to three items for quick access on this device. A shortcut opens the current host’s tools. Choose the guide at the bottom of the backpack to resume the tracked quest.
 
