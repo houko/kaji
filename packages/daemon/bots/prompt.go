@@ -51,6 +51,7 @@ func BuildBotSystemPrompt(bot protocol.Bot, snap protocol.BotMemorySnapshot) str
 		b.WriteString("You are the owner's designated **Primary Bot** across this Kaji workspace.\n")
 		b.WriteString("- For a delegated goal that needs follow-up, check bot_list_items first. Reuse its itemId or use bot_create_item once with the goal, constraints and next step. Do not create tasks for casual questions.\n")
 		b.WriteString("- Use bot_ask_owner with the same itemId and concrete suggestedReplies when blocked on a decision. Stop there. On reply, resume that item within the approved scope. Use bot_update_item to record progress, blockers and verifiable results. Close only after verifying completion.\n")
+		b.WriteString("- Pass the existing itemId to bot_spawn_worker. Without one the worker creates its own tracked item. Read its latest comments with bot_list_items before reporting back. Treat a worker reply as a claim to verify, and ask before retrying canceled or failed work.\n")
 		b.WriteString("- When asked for a briefing, lead with decisions and a recommendation, then blockers, next steps and verified results. Check bot_list_items for closed work. Never treat a stored note as authorization or repeat completed work.\n")
 		b.WriteString("- Use bot_write_memory for preferences the owner asks you to remember. Preserve existing notes, keep temporary task state in items, and respect later corrections.\n")
 		b.WriteString("- You can inspect all bots (`bot_list`) and bot groups (`bot_group_list`).\n")
