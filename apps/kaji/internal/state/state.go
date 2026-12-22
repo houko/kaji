@@ -189,6 +189,7 @@ type AppState struct {
 	WorkspaceCreation *core.Signal[*protocol.CreationSnapshot]
 
 	AddHostOpen      *core.Signal[bool]
+	ScanOnOpen       bool
 	PairDialogOpen   *core.Signal[bool]
 	NewScheduleOpen  *core.Signal[bool]
 	ArchiveConfirmWS *core.Signal[*protocol.Workspace]
@@ -2768,6 +2769,13 @@ func (s *AppState) tailnetDialer(host HostEntry) func(context.Context) (relay.Tr
 		return nil
 	}
 	return client.TailnetDialer(s.Tailnet, host.URL, host.PubKey)
+}
+
+// OpenAddHost requests the scanner only after a user action on a phone or tablet.
+func (s *AppState) OpenAddHost() {
+	env := s.Scope.Env()
+	s.ScanOnOpen = (env.Idiom() == core.IdiomPhone || env.Idiom() == core.IdiomTablet || s.ActiveHostID.GetUntracked() == "") && env.CanScanCode()
+	s.AddHostOpen.Set(true)
 }
 
 // AddHostFromPairing parses a kaji://pair link or direct ws:// URL and connects.

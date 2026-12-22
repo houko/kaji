@@ -8,7 +8,10 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestAddTailnetHost(t *testing.T) {
@@ -37,4 +40,36 @@ func TestAddTailnetHost(t *testing.T) {
 	app.Screenshot("pair-host")
 	app.Press("id:pair-device-close")
 	app.WaitForGone("id:pair-device-dialog", 3*time.Second)
+}
+
+func TestPhoneQRPairing(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st := state.NewAppState(cx, state.BootOptions{SkipFirstRun: true})
+		// Native target runners keep the platform idiom. Present the unpaired state in a compact window on desktop too.
+		if cx.Env().Idiom() == core.IdiomDesktop {
+			st.Hosts.Set(nil)
+			st.ActiveHostID.Set("")
+		}
+		return shell.Root{App: st}
+	}, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, Locale: "en", ScanCode: true}), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.WaitFor("id:campus-add-host", 5*time.Second)
+	app.Advance(500 * time.Millisecond)
+	app.Screenshot("phone-pair")
+	host := fixture.StartTestDaemon(t)
+	inv, err := host.CreateInvitation(protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.ScanCode = func(r nsgotest.CodeScan) (*core.ScannedCode, error) {
+		return &core.ScannedCode{Kind: core.CodeQR, Text: inv.Link}, nil
+	}
+	app.Press("id:campus-scan-host")
+	app.WaitFor("id:add-host-dialog", 5*time.Second)
+	app.WaitForGone("id:add-host-url", 5*time.Second)
+	if app.Exists("id:tailnet-device-login") {
+		t.Fatal("local QR invitation asked for a tailnet login")
+	}
+	app.Type("id:add-host-name", "Scan test")
+	app.Press("id:add-host-submit")
+	app.WaitFor("id:campus-ribbon >> text:Scan test", 10*time.Second)
 }

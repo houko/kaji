@@ -808,6 +808,8 @@ settingsRelayEnabled:
   message: 端到端加密中继
 settingsRelayDesc:
   message: 允许已配对设备通过加密中继连接，无需开放端口。
+pairingInvalidCode:
+  message: 请扫描 Kaji 的设备配对二维码。
 settingsPairingScan:
   message: 扫描二维码
 settingsPairingCode:

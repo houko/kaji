@@ -808,6 +808,8 @@ settingsRelayEnabled:
   message: エンドツーエンド暗号化リレー
 settingsRelayDesc:
   message: ポートを開放せずにペアリング済みデバイスから暗号化接続できます。
+pairingInvalidCode:
+  message: Kaji のペアリング用 QR コードを読み取ってください。
 settingsPairingScan:
   message: QR コードをスキャン
 settingsPairingCode:

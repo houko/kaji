@@ -820,6 +820,8 @@ settingsRelayEnabled:
   message: End-to-end encrypted relay
 settingsRelayDesc:
   message: Allow paired devices to connect through an encrypted relay without opening ports.
+pairingInvalidCode:
+  message: Scan a Kaji pairing QR code.
 settingsPairingScan:
   message: Scan QR code
 settingsPairingCode:

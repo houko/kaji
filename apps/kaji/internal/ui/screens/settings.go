@@ -945,7 +945,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 					TestID:    "settings-add-host",
 					Icon:      lucide.Server,
 					TitleFunc: func() string { return locales.HostAdd(cx) },
-					OnPress:   func() { app.AddHostOpen.Set(true) },
+					OnPress:   app.OpenAddHost,
 				}),
 				settingItem(cx, app, "hosts.pair", motion.FormRow{
 					TestID:     "settings-pair",

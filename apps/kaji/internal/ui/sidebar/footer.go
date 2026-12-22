@@ -161,7 +161,7 @@ func moreMenu(cx *core.Scope, app *state.AppState, narrow func() bool, dismiss f
 			item("nav-import-session", lucide.ClockFading, func() string { return locales.ImportSessionTitle(cx) }, func() { app.ImportSessionOpen.Set(true) }),
 			ui.MenuSeparator{},
 			item("nav-more-pair", lucide.QrCode, func() string { return locales.HostPair(cx) }, func() { app.PairDialogOpen.Set(true) }),
-			item("nav-more-add-host", lucide.Server, func() string { return locales.HostAdd(cx) }, func() { app.AddHostOpen.Set(true) }),
+			item("nav-more-add-host", lucide.Server, func() string { return locales.HostAdd(cx) }, app.OpenAddHost),
 			item("nav-more-remote-desktop", lucide.Monitor, func() string { return locales.NavRemoteDesktop(cx) }, app.RemoteDesktop.Show),
 		},
 	}
@@ -247,7 +247,7 @@ func hostSwitcher(cx *core.Scope, app *state.AppState) core.Node {
 				TestID:   "host-menu-add-host",
 				TextFunc: func() string { return locales.HostAdd(cx) },
 				Icon:     lucide.Server,
-				OnSelect: closeThen(func() { app.AddHostOpen.Set(true) }),
+				OnSelect: closeThen(app.OpenAddHost),
 			},
 			motion.MenuItem{
 				TextFunc: func() string { return locales.SettingsHosts(cx) + "…" },
