@@ -41,6 +41,10 @@ var releaseHTTP = &http.Client{CheckRedirect: func(req *http.Request, via []*htt
 
 // Check retrieves the companion metadata only after NSGo selects a release for this installation.
 func Check(ctx context.Context, key updatekey.PublicKey, version string) (Release, error) {
+	return check(ctx, key, version, runtime.GOOS+"/"+runtime.GOARCH)
+}
+
+func check(ctx context.Context, key updatekey.PublicKey, version, platform string) (Release, error) {
 	tag := Version("v" + version)
 	if tag == "" {
 		return Release{}, errors.New("invalid release version")
@@ -54,6 +58,9 @@ func Check(ctx context.Context, key updatekey.PublicKey, version string) (Releas
 		return Release{}, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return Release{}, fmt.Errorf("kaji %s is not a published release", version)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return Release{}, fmt.Errorf("backend metadata: %s", resp.Status)
 	}
@@ -65,12 +72,21 @@ func Check(ctx context.Context, key updatekey.PublicKey, version string) (Releas
 	if len(data) > limit {
 		return Release{}, errors.New("oversized backend metadata")
 	}
-	return verify(data, tag, key)
+	return verify(data, tag, platform, key)
+}
+
+// targets maps GOOS/GOARCH to the NSGo targets backend-release.yml signs a CLI for.
+var targets = map[string]string{
+	"darwin/arm64":  "macos_arm64",
+	"darwin/amd64":  "macos_x64",
+	"linux/amd64":   "linux_x64",
+	"linux/arm64":   "linux_arm64",
+	"windows/amd64": "windows_x64",
 }
 
 // Include the protocol in the component identity so an incompatible release is rejected before downloading or executing the CLI.
-func verify(data []byte, tag string, key updatekey.PublicKey) (Release, error) {
-	target := map[string]string{"darwin/arm64": "macos_arm64", "windows/amd64": "windows_x64", "linux/amd64": "linux_x64"}[runtime.GOOS+"/"+runtime.GOARCH]
+func verify(data []byte, tag, platform string, key updatekey.PublicKey) (Release, error) {
+	target := targets[platform]
 	if target == "" || Version(tag) == "" {
 		return Release{}, errors.New("unsupported backend release")
 	}

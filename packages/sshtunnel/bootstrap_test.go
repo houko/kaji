@@ -1,6 +1,7 @@
 package sshtunnel
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"strings"
@@ -87,7 +88,15 @@ func TestPlanInstallOrdersSources(t *testing.T) {
 	if err != nil || p.Source != SourceURL || p.URL != "https://dl.example.com/0.2.0/kaji-linux-arm64" || p.ChecksumURL != "https://dl.example.com/0.2.0/kaji-linux-arm64.sha256" {
 		t.Fatalf("other platform downloads: %+v, %v", p, err)
 	}
+	opts.Release = func(context.Context, Platform) (*LocalBinary, error) { return nil, nil }
+	if p, err := PlanInstall(arm, opts); err != nil || p.Source != SourceURL {
+		t.Fatalf("a configured URL comes before the release: %+v, %v", p, err)
+	}
 	opts.URLTemplate = ""
+	if p, err := PlanInstall(arm, opts); err != nil || p.Source != SourceRelease {
+		t.Fatalf("other platform uses the release: %+v, %v", p, err)
+	}
+	opts.Release = nil
 	_, err = PlanInstall(arm, opts)
 	var be *BootstrapError
 	if !errors.As(err, &be) || be.Code != ErrNoBinaryForPlatform || be.Detail != "linux/arm64" {

@@ -109,6 +109,17 @@ func Bootstrap(ctx context.Context, opts BootstrapOptions, onEvent func(Bootstra
 	if plan.UpToDate {
 		return probe, finishBootstrap(ctx, t, opts.Version, onEvent)
 	}
+	if plan.Source == SourceRelease {
+		progress("Downloading kaji %s for %s", opts.Version, probe.Platform)
+		opts.Local, err = opts.Release(ctx, probe.Platform)
+		if ctx.Err() != nil {
+			return probe, ctx.Err()
+		}
+		if err != nil {
+			return probe, &BootstrapError{Code: ErrReleaseUnavailable, Detail: err.Error()}
+		}
+		plan.Source = SourceStdin
+	}
 	command, err := installCommand(installArgs(plan, opts, t.DaemonPort))
 	if err != nil {
 		return probe, err
