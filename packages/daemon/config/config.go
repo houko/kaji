@@ -72,14 +72,14 @@ func ResolveHomeDir(override string) (string, error) {
 	return filepath.Join(home, ".kaji"), nil
 }
 
-// DefaultRelayURL is the public rendezvous for new Kaji hosts.
+// DefaultRelayURL is the legacy Kaji relay endpoint. A new host never dials it automatically.
 const DefaultRelayURL = "wss://kaji-relay.yldm.ai/ws"
 
 // DefaultConfig returns the initial host settings.
 func DefaultConfig() protocol.DaemonConfig {
 	return protocol.DaemonConfig{
 		ListenAddr:           "127.0.0.1:6767",
-		RelayEnabled:         true,
+		RelayEnabled:         false,
 		RelayURL:             DefaultRelayURL,
 		RelayUseTLS:          true,
 		RequireProtected:     true,

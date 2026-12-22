@@ -670,6 +670,10 @@ func (d *Daemon) handleWS(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *Daemon) handleRelayWS(w http.ResponseWriter, r *http.Request) {
+	d.handleNoiseWS(w, r, connMetaFor(r.RemoteAddr, true))
+}
+
+func (d *Daemon) handleNoiseWS(w http.ResponseWriter, r *http.Request, meta connMeta) {
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		InsecureSkipVerify: true,
 	})
@@ -684,7 +688,7 @@ func (d *Daemon) handleRelayWS(w http.ResponseWriter, r *http.Request) {
 		_ = conn.Close(websocket.StatusPolicyViolation, "e2ee handshake failed")
 		return
 	}
-	d.serveTransport(r.Context(), st, connMetaFor(r.RemoteAddr, true))
+	d.serveTransport(r.Context(), st, meta)
 }
 
 func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Transport, meta connMeta) {
@@ -697,8 +701,8 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 		meta:        meta,
 		connectedAt: time.Now().UTC(),
 	}
-	// Never grant an unpaired relay socket the passwordless direct connection's owner privileges, even before hello.
-	if meta.transport != protocol.SessionTransportRelay && !d.cfgMgr.PasswordConfigured() {
+	// Only ordinary direct sockets can inherit passwordless owner access before hello.
+	if !meta.needsPairing() && !d.cfgMgr.PasswordConfigured() {
 		owner := ownerAdmission()
 		client.authenticated = true
 		client.principalID = owner.principalID
@@ -2025,8 +2029,20 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, publicDaemonConfig(saved), err)
 
+	case protocol.MsgTailnetReq:
+		var req protocol.TailnetRequest
+		var status protocol.TailnetStatus
+		err := json.Unmarshal(sm.Data, &req)
+		if client.meta.transport != protocol.SessionTransportLocal || d.conn.tailnet == nil {
+			err = fmt.Errorf("manage Tailscale from the host computer")
+		}
+		if err == nil {
+			status, err = d.conn.tailnet.Manage(ctx, req)
+		}
+		d.sendSessionReply(client, protocol.MsgTailnetResp, sm.RequestID, status, err)
+
 	case protocol.MsgDaemonPairingReq:
-		offer := d.cfgMgr.PairingOffer(d.listenAddr)
+		offer := d.pairingOffer()
 		d.sendSessionReply(client, protocol.MsgDaemonPairingResp, sm.RequestID, offer, nil)
 
 	case protocol.MsgDaemonReloadReq:

@@ -315,7 +315,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		case id == "action:connect-mcp-client":
 			app.MCPClientDialogOpen.Set(true)
 		case id == "action:add-host":
-			app.AddHostOpen.Set(true)
+			app.OpenAddHost()
 		case id == "action:toggle-explorer":
 			app.ExplorerOpen.Update(func(v bool) bool { return !v })
 		case id == "action:focus-mode":

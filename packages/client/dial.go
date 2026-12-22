@@ -48,9 +48,13 @@ func DialTransport(ctx context.Context, rawURL, relayPublicKey, relayServerID st
 			return nil, err
 		}
 	}
+	return dialWebSocket(ctx, dialURL, relayPublicKey, opts)
+}
+
+func dialWebSocket(ctx context.Context, dialURL, relayPublicKey string, opts *websocket.DialOptions) (relay.Transport, error) {
 	conn, _, err := websocket.Dial(ctx, dialURL, opts)
 	if err != nil {
-		return nil, fmt.Errorf("dial %s: %w", rawURL, err)
+		return nil, fmt.Errorf("dial %s: %w", dialURL, err)
 	}
 	conn.SetReadLimit(16 * 1024 * 1024)
 	if relayPublicKey == "" {

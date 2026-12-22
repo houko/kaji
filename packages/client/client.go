@@ -1324,6 +1324,11 @@ func (c *Client) SetDaemonConfig(ctx context.Context, cfg protocol.DaemonConfig)
 	return out, c.Call(ctx, protocol.MsgDaemonConfigSetReq, cfg, &out)
 }
 
+func (c *Client) Tailnet(ctx context.Context, req protocol.TailnetRequest) (protocol.TailnetStatus, error) {
+	var out protocol.TailnetStatus
+	return out, c.Call(ctx, protocol.MsgTailnetReq, req, &out)
+}
+
 func (c *Client) GetPairingOffer(ctx context.Context) (protocol.PairingOffer, error) {
 	var out protocol.PairingOffer
 	return out, c.Call(ctx, protocol.MsgDaemonPairingReq, nil, &out)

@@ -84,6 +84,9 @@ func NewHostCmd() *cobra.Command {
 				h = protocol.ConnectedHost{Name: label, URL: args[0], AuthToken: token}
 			}
 			if offer, err := relay.DecodePairingURL(h.URL); err == nil {
+				if offer.TailnetURL != "" {
+					return errors.New("open this Tailscale invitation in the native Kaji app")
+				}
 				h.URL = offer.DirectURL
 				h.RelayURL = offer.RelayURL
 				h.PublicKey = offer.DaemonPublicKey
@@ -314,7 +317,7 @@ func NewOnboardCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&listen, "listen", "", "Daemon listen address")
-	cmd.Flags().BoolVar(&enableRelay, "relay", true, "Enable Noise NK encrypted relay")
+	cmd.Flags().BoolVar(&enableRelay, "relay", false, "Enable Noise NK encrypted relay")
 	cmd.Flags().BoolVar(&startDaemon, "start", true, "Start the daemon in the background when it is not running")
 	return cmd
 }

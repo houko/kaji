@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"time"
 
@@ -23,7 +24,7 @@ import (
 // Session admission and access management (principals, device credentials, pairing invitations), following Paseo's docs/permissions.md and session-admission-auth.ts.
 
 const (
-	invitationTokenPrefix = "kji_inv_"
+	invitationTokenPrefix = protocol.InvitationTokenPrefix
 	deviceTokenPrefix     = "kji_dev_"
 
 	defaultInvitationTTL = 15 * time.Minute
@@ -41,6 +42,10 @@ type connMeta struct {
 	transport  string // protocol.SessionTransport*: "local", "direct", "tailscale", or "relay"
 	remoteAddr string
 	clientInfo *protocol.HelloClientInfo
+}
+
+func (m connMeta) needsPairing() bool {
+	return m.transport == protocol.SessionTransportRelay || m.transport == protocol.SessionTransportTailscale
 }
 
 // admission is the authority resolved for a hello.
@@ -102,8 +107,8 @@ func (d *Daemon) admit(token string, clientType protocol.ClientType) (admission,
 func (d *Daemon) admitHello(client *wsClient, env protocol.Envelope) error {
 	token := strings.TrimSpace(env.AuthToken)
 	paired := strings.HasPrefix(token, invitationTokenPrefix) || strings.HasPrefix(token, deviceTokenPrefix)
-	// A relay authenticates the host to the client. Only a redeemed invitation or an existing device may authenticate the client to the host.
-	if client.meta.transport == protocol.SessionTransportRelay && !paired {
+	// Network membership is not a Kaji credential. Require an invitation or an existing device even on a passwordless host.
+	if client.meta.needsPairing() && !paired {
 		return errUnknownDevice
 	}
 	if paired {
@@ -326,10 +331,25 @@ func (d *Daemon) issueInvitation(issuerPerms sessionPermissions, issuer string, 
 	if err := d.store.CreateInvitation(inv, token); err != nil {
 		return protocol.CreateInvitationResponse{}, err
 	}
-	offer := d.cfgMgr.PairingOffer(d.listenAddr)
+	offer := d.pairingOffer()
 	offer.AuthToken = token
 	link, _ := relay.EncodePairingURL(offer)
 	return protocol.CreateInvitationResponse{Invitation: inv, Offer: offer, Link: link}, nil
+}
+
+// Do not send a tailnet invitation token to any alternate address or relay.
+func (d *Daemon) pairingOffer() protocol.PairingOffer {
+	offer := d.cfgMgr.PairingOffer(d.listenAddr)
+	if d.conn != nil && d.conn.tailnet != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		st, err := d.conn.tailnet.Manage(ctx, protocol.TailnetRequest{Action: "status"})
+		if err == nil && st.IP != "" {
+			offer.TailnetURL = "ws://" + net.JoinHostPort(st.IP, "6767") + "/relay/ws"
+			offer.DirectURL, offer.RelayURL = "", ""
+		}
+	}
+	return offer
 }
 
 func permissionStrings(perms []protocol.DaemonPermission) []string {

@@ -28,6 +28,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
+	"github.com/yldm-ai/kaji/packages/relay/tailnet"
 )
 
 // NavSection identifies the active top-level screen.
@@ -146,6 +147,8 @@ type AppState struct {
 	Scope               *core.Scope
 	Toasts              *ui.Toaster
 	opts                BootOptions
+	Tailnet             *tailnet.Node
+	lastTailnetHost     *core.Persisted[string]
 
 	// Lifecycle controls the local daemon process, its logs and the CLI install.
 	Lifecycle *DaemonLifecycle
@@ -186,6 +189,7 @@ type AppState struct {
 	WorkspaceCreation *core.Signal[*protocol.CreationSnapshot]
 
 	AddHostOpen      *core.Signal[bool]
+	ScanOnOpen       bool
 	PairDialogOpen   *core.Signal[bool]
 	NewScheduleOpen  *core.Signal[bool]
 	ArchiveConfirmWS *core.Signal[*protocol.Workspace]
@@ -731,6 +735,17 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		}
 	}
 
+	dir := cx.DataDir()
+	if dir != "" {
+		dir = filepath.Join(dir, "kaji-controller-tailnet")
+	}
+	s.Tailnet = tailnet.New(dir, "kaji-controller", nil)
+	s.lastTailnetHost = core.NewPersisted(cx, "kaji.lastTailnetHost", "", core.PersistOptions{})
+	go func() {
+		if err := s.Tailnet.Resume(); err != nil && dir != "" {
+			cx.Post(func() { s.NotifyError(err.Error()) })
+		}
+	}()
 	s.initAttention(cx)
 
 	s.Shell = newShellUIState(cx, s)
@@ -761,6 +776,12 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 			s.Hosts.Set(hosts[1:])
 			s.ActiveHostID.Set("")
 			s.ConnStatus.Set("disconnected")
+			for _, h := range hosts[1:] {
+				if h.Transport == protocol.SessionTransportTailscale && h.ID == s.lastTailnetHost.GetUntracked() && h.Token != "" {
+					go s.ConnectHost(h)
+					break
+				}
+			}
 		} else {
 			host := hosts[0]
 			host.Name = locales.CampusHost(cx)
@@ -777,6 +798,9 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 func (s *AppState) shutdown() {
 	s.mu.Lock()
 	s.closed = true
+	if s.Tailnet != nil {
+		defer s.Tailnet.Close()
+	}
 	s.reconnectSeq++
 	cl := s.client
 	ld := s.localDaemon
@@ -957,7 +981,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		relayPub = host.PubKey
 		relayServer = host.ID
 	}
-	if lan := lanHost(dialURL); lan != "" && relayPub == "" && !s.localNetworkAllowed() {
+	if lan := lanHost(dialURL); lan != "" && host.Transport != protocol.SessionTransportTailscale && relayPub == "" && !s.localNetworkAllowed() {
 		if host.RelayURL != "" && host.PubKey != "" {
 			// The relay goes over the internet, which Local Network access does not guard.
 			fallbackHost := host
@@ -978,6 +1002,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		URL:            dialURL,
 		ClientType:     protocol.ClientDesktop,
 		AuthToken:      s.authTokenFor(host, dialURL),
+		Dialer:         s.tailnetDialer(host),
 		RelayPublicKey: relayPub,
 		RelayServerID:  relayServer,
 		ClientName:     deviceName(),
@@ -1165,6 +1190,13 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	s.Scope.Post(func() {
 		if s.Client() != cl {
 			return
+		}
+		if s.lastTailnetHost != nil && !host.IsLocal {
+			if host.Transport == protocol.SessionTransportTailscale {
+				_ = s.lastTailnetHost.Set(host.ID)
+			} else if s.lastTailnetHost.GetUntracked() != "" {
+				_ = s.lastTailnetHost.Set("")
+			}
 		}
 		s.Chat.connectPreferences(cl)
 		s.ConnStatus.Set("connected")
@@ -2732,6 +2764,20 @@ func (s *AppState) LiveTerminal(id string) *LiveTerminal {
 	return s.liveTerms[id]
 }
 
+func (s *AppState) tailnetDialer(host HostEntry) func(context.Context) (relay.Transport, error) {
+	if host.Transport != protocol.SessionTransportTailscale {
+		return nil
+	}
+	return client.TailnetDialer(s.Tailnet, host.URL, host.PubKey)
+}
+
+// OpenAddHost requests the scanner only after a user action on a phone or tablet.
+func (s *AppState) OpenAddHost() {
+	env := s.Scope.Env()
+	s.ScanOnOpen = (env.Idiom() == core.IdiomPhone || env.Idiom() == core.IdiomTablet || s.ActiveHostID.GetUntracked() == "") && env.CanScanCode()
+	s.AddHostOpen.Set(true)
+}
+
 // AddHostFromPairing parses a kaji://pair link or direct ws:// URL and connects.
 func (s *AppState) AddHostFromPairing(input, customName string) error {
 	input = strings.TrimSpace(input)
@@ -2774,6 +2820,19 @@ func (s *AppState) AddHostFromPairing(input, customName string) error {
 			Color:    "emerald",
 			RelayURL: offer.RelayURL,
 			PubKey:   offer.DaemonPublicKey,
+		}
+		if offer.TailnetURL != "" {
+			if !tailnet.Supported {
+				return fmt.Errorf("Tailscale requires the native Kaji app")
+			}
+			if !tailnet.ValidEndpoint(offer.TailnetURL) || offer.ServerID == "" || offer.ServerID == "local" || offer.AuthToken == "" || offer.DirectURL != "" || offer.RelayURL != "" {
+				return fmt.Errorf("invalid Tailscale invitation")
+			}
+			if _, err := relay.DecodeKeyBase64(offer.DaemonPublicKey); err != nil {
+				return err
+			}
+			host.Transport = protocol.SessionTransportTailscale
+			host.URL = offer.TailnetURL
 		}
 	}
 	s.saveAndConnectHost(host)

@@ -70,3 +70,20 @@ func TestEffectiveHostPrecedence(t *testing.T) {
 		t.Fatal("expected KAJI_HOME/KAJI_HOST conflict")
 	}
 }
+
+func TestTailnetOfferCannotFallBackToOrdinaryCLITransport(t *testing.T) {
+	for _, direct := range []string{"", "ws://10.0.0.5:6767/ws"} {
+		link, err := relay.EncodePairingURL(protocol.PairingOffer{
+			TailnetURL:      "ws://100.64.0.2:6767/relay/ws",
+			DirectURL:       direct,
+			DaemonPublicKey: "cHVibGljLWtleQ",
+			AuthToken:       "offer-token",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := targetFromHost(link, ""); err == nil {
+			t.Fatal("accepted a tailnet invitation without the native dialer")
+		}
+	}
+}

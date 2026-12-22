@@ -78,6 +78,9 @@ func targetFromHost(host, token string) (daemonTarget, error) {
 	if err != nil {
 		return daemonTarget{}, fmt.Errorf("invalid pairing link: %w", err)
 	}
+	if offer.TailnetURL != "" {
+		return daemonTarget{}, errors.New("open this Tailscale invitation in the native Kaji app")
+	}
 	if base.AuthToken == "" {
 		base.AuthToken = offer.AuthToken
 	}
