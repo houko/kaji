@@ -924,7 +924,6 @@ func diagnosticsDialog(cx *core.Scope, app *state.AppState) core.Node {
 			"connection":     app.ConnStatus.GetUntracked(),
 			"serverId":       srv.ServerID,
 			"daemonVersion":  srv.Version,
-			"relayEnabled":   app.DaemonConfig.GetUntracked().RelayEnabled,
 			"providersReady": readyProviders,
 			"providersTotal": len(app.Providers.GetUntracked()),
 			"workspaces":     len(app.Workspaces.GetUntracked()),

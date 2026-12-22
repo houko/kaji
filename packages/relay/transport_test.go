@@ -4,6 +4,7 @@ package relay
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -12,11 +13,7 @@ import (
 	"github.com/coder/websocket"
 )
 
-func TestRendezvousServerNoiseNKE2EE(t *testing.T) {
-	srv := httptest.NewServer(NewRendezvousServer())
-	defer srv.Close()
-
-	wsBase := "ws" + strings.TrimPrefix(srv.URL, "http")
+func TestNoiseNKOverWebSocket(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -25,34 +22,34 @@ func TestRendezvousServerNoiseNKE2EE(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. Daemon connects to rendezvous relay as role=server
-	dConn, _, err := websocket.Dial(ctx, wsBase+"/ws?role=server&serverId=srv-test-1", nil)
-	if err != nil {
-		t.Fatalf("dial daemon: %v", err)
-	}
-	defer dConn.Close(websocket.StatusNormalClosure, "done")
-
 	daemonReady := make(chan *SecureTransport, 1)
 	daemonErr := make(chan error, 1)
-	go func() {
-		st, herr := HandshakeServer(ctx, dConn, kp)
-		if herr != nil {
-			daemonErr <- herr
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			daemonErr <- err
+			return
+		}
+		st, err := HandshakeServer(ctx, conn, kp)
+		if err != nil {
+			daemonErr <- err
 			return
 		}
 		daemonReady <- st
-	}()
+		<-ctx.Done()
+	}))
+	defer srv.Close()
+	defer cancel()
 
-	// 2. Client connects to rendezvous relay as role=client
-	cConn, _, err := websocket.Dial(ctx, wsBase+"/ws?role=client&serverId=srv-test-1", nil)
+	cConn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
 	if err != nil {
-		t.Fatalf("dial client: %v", err)
+		t.Fatalf("dial: %v", err)
 	}
-	defer cConn.Close(websocket.StatusNormalClosure, "done")
+	defer cConn.CloseNow()
 
 	cTransport, err := HandshakeClient(ctx, cConn, kp.PublicKey)
 	if err != nil {
-		t.Fatalf("client Noise NK handshake through relay failed: %v", err)
+		t.Fatalf("client Noise NK handshake failed: %v", err)
 	}
 
 	var dTransport *SecureTransport
@@ -64,7 +61,6 @@ func TestRendezvousServerNoiseNKE2EE(t *testing.T) {
 		t.Fatal("timed out waiting for daemon handshake")
 	}
 
-	// 3. Exchange end-to-end encrypted messages across the blind relay server!
 	const secretMsg = "super-secret-kaji-e2ee-payload"
 	if err := cTransport.Write(ctx, websocket.MessageText, []byte(secretMsg)); err != nil {
 		t.Fatalf("client write: %v", err)

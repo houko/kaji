@@ -134,7 +134,6 @@ func TestPairingURLRoundTrip(t *testing.T) {
 		ServerID:         "srv-abc",
 		Hostname:         "macbook-pro",
 		DirectURL:        "ws://127.0.0.1:6767/ws",
-		RelayURL:         "wss://relay.paseo.sh",
 		DaemonPublicKey:  EncodeKeyBase64(kp.PublicKey),
 		RequireProtected: true,
 	}

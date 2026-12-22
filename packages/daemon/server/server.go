@@ -107,7 +107,7 @@ type Daemon struct {
 	watcher       *workspaceWatcher
 	resources     *resources.Monitor
 	remoteDesktop *remotedesktop.Service
-	conn          *connectedHostsState // connected clients, relay connector, host links/routes, network tunnel
+	conn          *connectedHostsState // connected clients, host links/routes, network tunnel
 
 	// secrets keeps the write-only secrets injected into workspace processes and masked in their output (see handlers_secrets.go).
 	secrets *secrets.Service
@@ -456,7 +456,6 @@ func Start(opts Options) (*Daemon, error) {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", d.handleWS)
-	mux.HandleFunc("/relay/ws", d.handleRelayWS)
 	d.startConnectedHosts()
 	mux.HandleFunc("/health", d.handleHealth)
 	mux.Handle("/hooks/activity", d.authMiddleware(http.HandlerFunc(d.handleHookActivity)))
@@ -513,9 +512,6 @@ func (d *Daemon) Addr() string { return d.listenAddr }
 
 // WSURL returns the WebSocket endpoint URL for local clients.
 func (d *Daemon) WSURL() string { return "ws://" + d.listenAddr + "/ws" }
-
-// RelayWSURL returns the Noise NK E2EE WebSocket relay ingress endpoint URL.
-func (d *Daemon) RelayWSURL() string { return "ws://" + d.listenAddr + "/relay/ws" }
 
 // PublicKeyBase64 returns the daemon's X25519 static public key encoded as standard base64.
 func (d *Daemon) PublicKeyBase64() string { return relay.EncodeKeyBase64(d.cfgMgr.KeyPair().PublicKey) }
@@ -666,11 +662,7 @@ func (d *Daemon) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn.SetReadLimit(16 * 1024 * 1024)
-	d.serveTransport(r.Context(), relay.RawTransport{Conn: conn}, connMetaFor(r.RemoteAddr, false))
-}
-
-func (d *Daemon) handleRelayWS(w http.ResponseWriter, r *http.Request) {
-	d.handleNoiseWS(w, r, connMetaFor(r.RemoteAddr, true))
+	d.serveTransport(r.Context(), relay.RawTransport{Conn: conn}, connMetaFor(r.RemoteAddr))
 }
 
 func (d *Daemon) handleNoiseWS(w http.ResponseWriter, r *http.Request, meta connMeta) {
@@ -884,7 +876,6 @@ func (c *wsClient) close() {
 
 func (d *Daemon) sendServerInfo(client *wsClient) {
 	host, _ := os.Hostname()
-	cfg := d.cfgMgr.Config()
 	client.mu.Lock()
 	principalID := client.principalID
 	perms := client.perms.list()
@@ -900,7 +891,6 @@ func (d *Daemon) sendServerInfo(client *wsClient) {
 		Arch:            runtime.GOARCH,
 		HomeDir:         d.cfgMgr.HomeDir(),
 		Generation:      d.store.Generation(),
-		RelayEnabled:    cfg.RelayEnabled,
 		Features: protocol.ServerFeatures{
 			ScriptRunTarget:         true,
 			DispatchAttachments:     true,
@@ -915,7 +905,6 @@ func (d *Daemon) sendServerInfo(client *wsClient) {
 			Schedules:               true,
 			Plugins:                 true,
 			Voice:                   true,
-			RelayE2EE:               true,
 			MCPTools:                true,
 			SelectiveAgentTimeline:  true,
 			TimelineFreshnessCheck:  true,
@@ -2022,7 +2011,6 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		if err == nil {
 			d.replaceProviders(saved)
-			d.restartRelayConnector()
 			d.plugins.SetGlobalEnabled(saved.PluginsEnabled)
 			d.awake.SetMode(saved.KeepAwakeMode())
 			d.resources.SetEnabled(saved.HostPressureWarnings)
@@ -2051,7 +2039,6 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		cfg, err := d.cfgMgr.Reload()
 		if err == nil {
 			d.replaceProviders(cfg)
-			d.restartRelayConnector()
 			d.plugins.SetGlobalEnabled(cfg.PluginsEnabled)
 			d.awake.SetMode(cfg.KeepAwakeMode())
 			d.resources.SetEnabled(cfg.HostPressureWarnings)

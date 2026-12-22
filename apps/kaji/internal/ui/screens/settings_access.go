@@ -165,8 +165,8 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 		switch t {
 		case "local":
 			return locales.AccessTransportLocal(cx)
-		case "relay":
-			return locales.AccessTransportRelay(cx)
+		case protocol.SessionTransportTailscale:
+			return "Tailscale"
 		}
 		return locales.AccessTransportDirect(cx)
 	}

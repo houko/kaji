@@ -3,6 +3,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"net/http/httptest"
 	"testing"
@@ -51,7 +52,7 @@ func TestTailnetPairing(t *testing.T) {
 		t.Fatal(err)
 	}
 	offer, err := relay.DecodePairingURL(inv.Link)
-	if err != nil || !tailnet.ValidEndpoint(offer.TailnetURL) || offer.DirectURL != "" || offer.RelayURL != "" {
+	if err != nil || !tailnet.ValidEndpoint(offer.TailnetURL) || offer.DirectURL != "" {
 		t.Fatal("expected a tailnet-only invitation")
 	}
 	opts := client.Options{URL: offer.TailnetURL, Dialer: client.TailnetDialer(phone, offer.TailnetURL, offer.DaemonPublicKey)}
@@ -79,6 +80,14 @@ func TestTailnetPairing(t *testing.T) {
 	paired := dialTestClient(t, ctx, opts, client.EventHandlers{})
 	if _, err := paired.ListProjects(ctx); err != nil {
 		t.Fatal(err)
+	}
+	// Larger than one Noise record, so both directions send chunked frames.
+	dir, payload := t.TempDir(), bytes.Repeat([]byte("kaji-e2ee"), 10*1024)
+	if err := paired.UploadFile(ctx, dir, "blob.bin", "application/octet-stream", payload); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := paired.DownloadFile(ctx, dir, "blob.bin"); err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("download over the tailnet: %d bytes, %v", len(got), err)
 	}
 	if err := local.RevokePrincipal(ctx, info.Access.PrincipalID); err != nil {
 		t.Fatal(err)

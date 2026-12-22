@@ -804,10 +804,8 @@ tailnetHost:
   message: ホストのネットワーク
 tailnetDevice:
   message: このデバイスのネットワーク
-settingsRelayEnabled:
-  message: エンドツーエンド暗号化リレー
-settingsRelayDesc:
-  message: ポートを開放せずにペアリング済みデバイスから暗号化接続できます。
+pairingNoAddress:
+  message: "このペアリングリンクには Kaji が接続できるアドレスがありません。ホストで Tailscale にサインインしてから作り直してください。"
 pairingInvalidCode:
   message: Kaji のペアリング用 QR コードを読み取ってください。
 settingsPairingScan:
@@ -2459,8 +2457,6 @@ accessTransportLocal:
   message: ローカル
 accessTransportDirect:
   message: 直接
-accessTransportRelay:
-  message: リレー
 accessClientDesktop:
   message: デスクトップアプリ
 accessClientMobile:
@@ -2903,6 +2899,8 @@ sideChatNeedsAgent:
   message: "サイドチャットを始めるにはエージェントを開いてください"
 compactNeedsAgent:
   message: "会話を圧縮するにはエージェントを開いてください"
+connRelayRemoved:
+  message: "「{host}」はリレー経由でペアリングされていますが、Kaji はリレーに対応しなくなりました。Tailscale でペアリングし直してください。"
 connLocalNetworkDenied:
   message: "ローカルネットワークへのアクセスがないため {host} に接続できません。「設定 > プライバシーとセキュリティ > ローカルネットワーク」で Kaji をオンにしてください。"
 sideChatAwaitingInput:

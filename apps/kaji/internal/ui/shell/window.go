@@ -17,8 +17,8 @@ func installNewWindow(cx *core.Scope, app *state.AppState) {
 		return
 	}
 	app.Shell.OpenWindowWithWS = func(wsID string) {
-		hostURL, relayHost := activeHostURL(app)
-		opts := state.BootOptions{DaemonURL: hostURL, SkipFirstRun: true}
+		hostURL, tailnetHost := activeHostURL(app)
+		opts := state.BootOptions{DaemonURL: hostURL, SkipFirstRun: true, Tailnet: app.Tailnet}
 		title := locales.AppName(cx)
 		key := ""
 		if wsID != "" {
@@ -32,9 +32,9 @@ func installNewWindow(cx *core.Scope, app *state.AppState) {
 		frame := desktop.Frame(cx)
 		desktop.OpenWindow(cx, desktop.WindowOptions{Title: title, Key: key, Width: frame.Width, Height: frame.Height, TitleBar: desktop.TitleBarHidden}, func(wcx *core.Scope) core.Node {
 			win := state.NewAppState(wcx, opts)
-			if relayHost != nil {
-				// A relay host needs its Noise keys, which a plain URL does not carry: connect the new window the way the host list does.
-				h := *relayHost
+			if tailnetHost != nil {
+				// A Tailscale host needs the embedded node and its Noise key, which a plain URL does not carry: connect the new window the way the host list does.
+				h := *tailnetHost
 				go func() {
 					if win.WaitClient(10*time.Second) != nil {
 						win.Scope.Post(func() { win.ConnectHost(h) })
@@ -46,7 +46,7 @@ func installNewWindow(cx *core.Scope, app *state.AppState) {
 	}
 }
 
-// activeHostURL returns the URL a new window connects to: the active host's, or the local daemon's for a host reached over the relay, which it returns to connect afterwards.
+// activeHostURL returns the URL a new window connects to: the active host's, or the local daemon's for a host reached over Tailscale, which it returns to connect afterwards.
 func activeHostURL(app *state.AppState) (string, *state.HostEntry) {
 	active := app.ActiveHostID.GetUntracked()
 	local := ""
@@ -63,7 +63,7 @@ func activeHostURL(app *state.AppState) (string, *state.HostEntry) {
 	if current == nil || current.IsLocal {
 		return local, nil
 	}
-	if current.PubKey != "" && current.RelayURL != "" {
+	if current.Transport == protocol.SessionTransportTailscale {
 		return local, current
 	}
 	return current.URL, nil

@@ -12,7 +12,7 @@ You are helping a user understand, configure, or troubleshoot Kaji itself. Answe
 Identify the daemon involved before diagnosing versions, paths, providers, or connectivity. The Kaji desktop app can run an embedded local daemon and connect to other hosts at the same time.
 
 1. **Where the daemon runs**: embedded in the desktop app, standalone (`kaji daemon run`), or on another machine registered as a connected host (`kaji host ls`).
-2. **How the client reaches it**: same-machine connection, the end-to-end encrypted relay, a direct LAN, VPN, or Tailscale address, or an SSH tunnel (`kaji ssh-tunnel`).
+2. **How the client reaches it**: same-machine connection, Tailscale pairing (built into the app), a direct LAN or VPN address, or an SSH tunnel (`kaji ssh-tunnel`).
 
 Provider binaries, credentials, `PATH`, workspaces, and the daemon's files live on the daemon machine, not necessarily on the client.
 
@@ -31,7 +31,7 @@ kaji usage                  # provider usage snapshots
 
 The daemon home is `$KAJI_HOME`, `~/.kaji` by default, or the `--home` flag.
 
-- `config.yaml`: daemon settings (listen address, relay, providers, speech)
+- `config.yaml`: daemon settings (listen address, providers, speech)
 - `kaji.db`: SQLite store for agents, timelines, workspaces, schedules, workflows, and plugins
 - `kaji.pid`: the running daemon's PID, listen address, and version
 - `skills.json`: the orchestration skill selection
@@ -42,7 +42,7 @@ Read the narrowest useful slice and redact credentials, pairing links, tokens, a
 
 - **Provider missing or `command not found`**: compare `kaji provider ls` with a new login shell's `command -v <binary>`. Shell aliases and functions are not executable paths. A custom binary path can be set per provider in Settings > Providers.
 - **Daemon unreachable**: check `kaji daemon status`. If it reports no daemon, start one with `kaji daemon run` or open the desktop app.
-- **Remote host offline**: `kaji host probe` reports reachability; confirm the listen address and the relay or tunnel in use.
+- **Remote host offline**: `kaji host probe` reports reachability; confirm the listen address and the Tailscale sign-in or tunnel in use.
 - **Skills not visible to an agent**: `kaji skill status` shows whether the bundled skills are installed in `~/.agents/skills`, `~/.claude/skills`, and `~/.gemini/config/skills`; `kaji skill install` installs them.
 
 ## Changing state

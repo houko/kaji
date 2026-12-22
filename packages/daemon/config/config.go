@@ -72,16 +72,10 @@ func ResolveHomeDir(override string) (string, error) {
 	return filepath.Join(home, ".kaji"), nil
 }
 
-// DefaultRelayURL is the legacy Kaji relay endpoint. A new host never dials it automatically.
-const DefaultRelayURL = "wss://kaji-relay.yldm.ai/ws"
-
 // DefaultConfig returns the initial host settings.
 func DefaultConfig() protocol.DaemonConfig {
 	return protocol.DaemonConfig{
 		ListenAddr:           "127.0.0.1:6767",
-		RelayEnabled:         false,
-		RelayURL:             DefaultRelayURL,
-		RelayUseTLS:          true,
 		RequireProtected:     true,
 		DefaultProvider:      "claude",
 		ServeWebUI:           true,
@@ -229,7 +223,7 @@ func (m *Manager) PairingOffer(listenAddr string) protocol.PairingOffer {
 		listenAddr = m.config.ListenAddr
 	}
 	directURL := "ws://" + listenAddr + "/ws"
-	offer := protocol.PairingOffer{
+	return protocol.PairingOffer{
 		Version:          1,
 		ServerID:         m.serverID,
 		Hostname:         host,
@@ -237,18 +231,6 @@ func (m *Manager) PairingOffer(listenAddr string) protocol.PairingOffer {
 		DaemonPublicKey:  relay.EncodeKeyBase64(m.keypair.PublicKey),
 		RequireProtected: m.config.RequireProtected,
 	}
-	if m.config.RelayEnabled {
-		if m.config.RelayURL != "" {
-			offer.RelayURL = m.config.RelayURL
-			// A remote scanner would send its invitation to its own loopback listener.
-			if strings.HasPrefix(normalizeLoopbackTarget(listenAddr), "localhost:") {
-				offer.DirectURL = ""
-			}
-		} else {
-			offer.RelayURL = "ws://" + listenAddr + "/relay/ws"
-		}
-	}
-	return offer
 }
 
 // WritePID atomically publishes the running daemon's PID and bound address.

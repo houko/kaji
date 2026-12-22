@@ -18,18 +18,16 @@ import (
 
 // Options configures a Kaji daemon WebSocket client connection.
 type Options struct {
-	URL            string
-	ClientID       string
-	ClientType     protocol.ClientType
-	AuthToken      string
-	AppVersion     string
-	RelayPublicKey string // base64 X25519 daemon public key to enable Noise NK E2EE over relay
+	URL        string
+	ClientID   string
+	ClientType protocol.ClientType
+	AuthToken  string
+	AppVersion string
 	// BroadcastDelivery keeps the daemon's legacy delivery, where every agent timeline and session event reaches this socket without subscriptions. One-shot CLI commands that follow an agent they are about to create use it so no early delta is missed.
 	BroadcastDelivery bool
-	RelayServerID     string // daemon serverId; when set with RelayPublicKey, the relay URL gets the v2 role=client&serverId= routing query
 	ClientName        string // optional display name reported in hello clientInfo
 	Platform          string // optional platform reported in hello clientInfo
-	// Dialer, when set, replaces the WebSocket dial (used for routed sessions through another daemon and for SSH-forwarded hosts).
+	// Dialer, when set, replaces the WebSocket dial (used for routed sessions through another daemon and for Tailscale hosts).
 	Dialer func(ctx context.Context) (relay.Transport, error)
 }
 
@@ -132,15 +130,14 @@ func New(opts Options, handlers EventHandlers) *Client {
 	}
 }
 
-// Connect dials the daemon WebSocket (upgrading to Noise NK E2EE when RelayPublicKey is set),
-// sends hello, and waits for status.server_info.
+// Connect dials the daemon WebSocket (or uses Options.Dialer), sends hello, and waits for status.server_info.
 func (c *Client) Connect(ctx context.Context) error {
 	var transport relay.Transport
 	var err error
 	if c.opts.Dialer != nil {
 		transport, err = c.opts.Dialer(ctx)
 	} else {
-		transport, err = DialTransport(ctx, c.opts.URL, c.opts.RelayPublicKey, c.opts.RelayServerID)
+		transport, err = DialTransport(ctx, c.opts.URL)
 	}
 	if err != nil {
 		return err

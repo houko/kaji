@@ -10,36 +10,47 @@ import (
 	"testing"
 )
 
-func TestDefaultRelayPairing(t *testing.T) {
+func TestDefaultPairing(t *testing.T) {
+	mgr, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, offer := mgr.Config(), mgr.PairingOffer("")
+	if !cfg.RequireProtected || cfg.ListenAddr != "127.0.0.1:6767" || offer.DirectURL != "ws://127.0.0.1:6767/ws" || offer.DaemonPublicKey == "" {
+		t.Fatalf("fresh host must keep loopback: %+v %+v", cfg, offer)
+	}
+	if got := mgr.PairingOffer("192.168.1.42:6767"); got.DirectURL != "ws://192.168.1.42:6767/ws" {
+		t.Fatalf("offer for a LAN address = %+v", got)
+	}
+}
+
+// Every config.yaml written before the relay was removed holds its keys, and edits decode strictly.
+func TestRetiredRelayKeys(t *testing.T) {
 	home := t.TempDir()
+	path := filepath.Join(home, "config.yaml")
+	old := "listen_addr: 127.0.0.1:7000\nrelay_enabled: true\nrelay_url: wss://relay.example.test/ws\nrelay_use_tls: true\n"
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	mgr, err := Open(home)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := mgr.Config()
-	offer := mgr.PairingOffer("")
-	if cfg.RelayEnabled || !cfg.RelayUseTLS || !cfg.RequireProtected || cfg.ListenAddr != "127.0.0.1:6767" || offer.RelayURL != "" || offer.DaemonPublicKey == "" {
-		t.Fatal("fresh host must keep loopback and avoid the public relay")
+	if v, ok, err := mgr.GetConfigValue("relay_url"); err != nil || ok {
+		t.Fatalf("retired key is still shown: %v %v", v, err)
 	}
-	if _, err := mgr.SetConfigValue("relay_enabled", true); err != nil {
-		t.Fatal(err)
-	}
-	offer = mgr.PairingOffer("")
-	if offer.RelayURL == "" || offer.DirectURL != "" {
-		t.Fatal("opt-in relay offer must omit loopback")
-	}
-	if got := mgr.PairingOffer("192.168.1.42:6767"); got.DirectURL != "ws://192.168.1.42:6767/ws" || got.RelayURL != offer.RelayURL {
-		t.Fatal("a reachable direct address must keep the relay fallback")
-	}
-	if _, err := mgr.SetConfigValue("relay_enabled", false); err != nil {
-		t.Fatal(err)
-	}
-	again, err := Open(home)
+	cfg, err := mgr.SetConfigValue("default_provider", "codex")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := again.PairingOffer(""); got.RelayURL != "" || got.DirectURL == "" {
-		t.Fatal("explicit opt-out did not survive restart")
+	if cfg.ListenAddr != "127.0.0.1:7000" || cfg.DefaultProvider != "codex" {
+		t.Fatalf("config = %+v", cfg)
+	}
+	if b, err := os.ReadFile(path); err != nil || strings.Contains(string(b), "relay") {
+		t.Fatalf("edit kept the retired keys: %v\n%s", err, b)
+	}
+	if _, err := mgr.SetConfigValue("relay_enabled", true); err == nil {
+		t.Fatal("a retired key must be rejected")
 	}
 }
 
@@ -49,12 +60,12 @@ func TestDottedConfigEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg, err := mgr.SetConfigValue("relay_enabled", ParseConfigScalar("true"))
+	cfg, err := mgr.SetConfigValue("enable_terminal_agent_hooks", ParseConfigScalar("true"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.RelayEnabled || !mgr.Config().RelayEnabled {
-		t.Fatal("relay_enabled was not applied")
+	if !cfg.EnableTerminalAgentHooks || !mgr.Config().EnableTerminalAgentHooks {
+		t.Fatal("enable_terminal_agent_hooks was not applied")
 	}
 
 	cfg, err = mgr.SetConfigValue("providers.claude.binary_path", "/opt/claude")
@@ -74,37 +85,37 @@ func TestDottedConfigEdits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !again.Config().RelayEnabled {
+	if !again.Config().EnableTerminalAgentHooks {
 		t.Fatal("edit was not persisted")
 	}
 
 	if _, err := mgr.SetConfigValue("no_such_key", 1); err == nil {
 		t.Fatal("unknown keys must be rejected")
 	}
-	if _, err := mgr.SetConfigValue("relay_enabled", "not-a-bool"); err == nil {
+	if _, err := mgr.SetConfigValue("enable_terminal_agent_hooks", "not-a-bool"); err == nil {
 		t.Fatal("type mismatches must be rejected")
 	}
-	if !mgr.Config().RelayEnabled {
+	if !mgr.Config().EnableTerminalAgentHooks {
 		t.Fatal("a rejected edit must leave the config untouched")
 	}
 	if _, err := mgr.SetConfigValue("password_hash", "x"); err == nil {
 		t.Fatal("password_hash must only change through set-password")
 	}
 
-	cfg, err = mgr.UnsetConfigValue("relay_enabled")
+	cfg, err = mgr.UnsetConfigValue("enable_terminal_agent_hooks")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.RelayEnabled != DefaultConfig().RelayEnabled {
+	if cfg.EnableTerminalAgentHooks != DefaultConfig().EnableTerminalAgentHooks {
 		t.Fatal("unset did not restore the default")
 	}
-	if _, ok, _ := mgr.GetConfigValue("relay_enabled"); ok {
-		t.Fatal("relay_enabled should be unset")
+	if _, ok, _ := mgr.GetConfigValue("enable_terminal_agent_hooks"); ok {
+		t.Fatal("enable_terminal_agent_hooks should be unset")
 	}
 }
 
 func TestConfigRedaction(t *testing.T) {
-	if !IsSensitiveKey("password_hash") || !IsSensitiveKey("speech.api_key") || IsSensitiveKey("relay_url") {
+	if !IsSensitiveKey("password_hash") || !IsSensitiveKey("speech.api_key") || IsSensitiveKey("listen_addr") {
 		t.Fatal("sensitive key detection is wrong")
 	}
 	got := RedactConfigValue(map[string]any{"password_hash": "abc", "nested": map[string]any{"token": "t", "ok": 1}})

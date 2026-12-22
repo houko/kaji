@@ -434,8 +434,6 @@ type ConnectedHost struct {
 	ID          string     `json:"id"`
 	Name        string     `json:"name"`
 	URL         string     `json:"url"`
-	RelayURL    string     `json:"relayUrl,omitempty"`
-	PublicKey   string     `json:"publicKey,omitempty"`
 	AuthToken   string     `json:"authToken,omitempty"`
 	Status      string     `json:"status"` // "online" | "offline" | "unknown"
 	ServerID    string     `json:"serverId,omitempty"`
@@ -451,7 +449,7 @@ type ConnectedHost struct {
 type DirectorySyncRequest struct {
 	SourceDir    string   `json:"sourceDir"`
 	TargetDir    string   `json:"targetDir"`
-	TargetHostID string   `json:"targetHostId,omitempty"` // optional ConnectedHost ID for remote WS/Relay sync
+	TargetHostID string   `json:"targetHostId,omitempty"` // optional ConnectedHost ID for remote WS sync
 	Direction    string   `json:"direction,omitempty"`    // "push" (default) | "pull"
 	Include      []string `json:"include,omitempty"`
 	Exclude      []string `json:"exclude,omitempty"`

@@ -50,7 +50,6 @@ type ClientCapabilities struct {
 	OwnedSubscriptions bool `json:"ownedSubscriptions,omitempty"`
 	BinaryTerminal     bool `json:"binaryTerminal,omitempty"`
 	BinaryFileTransfer bool `json:"binaryFileTransfer,omitempty"`
-	ProtectedRelay     bool `json:"protectedRelay,omitempty"`
 }
 
 // ServerFeatures advertises daemon capabilities returned in status.server_info.
@@ -68,7 +67,6 @@ type ServerFeatures struct {
 	Schedules           bool `json:"schedules"`
 	Plugins             bool `json:"plugins"`
 	Voice               bool `json:"voice"`
-	RelayE2EE           bool `json:"relayE2EE"`
 	MCPTools            bool `json:"mcpTools"`
 	// Timeline sync: selective agent_stream delivery, cursor freshness checks, and whole-turn tail/before pages.
 	SelectiveAgentTimeline bool `json:"selectiveAgentTimeline,omitempty"`
@@ -108,7 +106,6 @@ type ServerInfoPayload struct {
 	HomeDir         string         `json:"homeDir,omitempty"`
 	Generation      int64          `json:"generation"`
 	Features        ServerFeatures `json:"features"`
-	RelayEnabled    bool           `json:"relayEnabled,omitempty"`
 	// Access describes the authority granted to this session (a pointer keeps the payload comparable for reactive signals).
 	Access *SessionAccess `json:"access,omitempty"`
 	// IssuedCredential is set once, when the hello redeemed a pairing invitation: the client stores it and sends it as its auth token from then on.

@@ -32,7 +32,7 @@ type NetTunnel struct {
 	err        error
 }
 
-// OpenNetTunnel requests a ticket on this session and opens a dedicated tunnel socket to the same daemon (through the same dialer, relay or route).
+// OpenNetTunnel requests a ticket on this session and opens a dedicated tunnel socket to the same daemon (through the same dialer or route).
 func (c *Client) OpenNetTunnel(ctx context.Context) (*NetTunnel, error) {
 	var t protocol.NetTunnelTicket
 	if err := c.Call(ctx, protocol.MsgNetTunnelTicketReq, nil, &t); err != nil {
@@ -43,7 +43,7 @@ func (c *Client) OpenNetTunnel(ctx context.Context) (*NetTunnel, error) {
 	if c.opts.Dialer != nil {
 		transport, err = c.opts.Dialer(ctx)
 	} else {
-		transport, err = DialTransport(ctx, c.opts.URL, c.opts.RelayPublicKey, c.opts.RelayServerID)
+		transport, err = DialTransport(ctx, c.opts.URL)
 	}
 	if err != nil {
 		return nil, err

@@ -43,6 +43,15 @@ func RedactConfigValue(v any) any {
 	}
 }
 
+// retiredKeys are settings Kaji no longer has but that existing config.yaml files still hold. Reads hide them and edits drop them, because an edited file must decode with only known keys.
+var retiredKeys = []string{"relay_enabled", "relay_url", "relay_use_tls"}
+
+func dropRetiredKeys(tree map[string]any) {
+	for _, k := range retiredKeys {
+		delete(tree, k)
+	}
+}
+
 // ReadConfigTree exposes the logical configuration without returning process environment values.
 func (m *Manager) ReadConfigTree() (map[string]any, error) {
 	m.mu.RLock()
@@ -55,6 +64,7 @@ func (m *Manager) ReadConfigTree() (map[string]any, error) {
 	if err := yaml.Unmarshal(b, &tree); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", m.configPath(), err)
 	}
+	dropRetiredKeys(tree)
 	maskEnvironment(tree)
 	return tree, nil
 }
@@ -114,6 +124,7 @@ func (m *Manager) editConfigTree(path string, apply func(parent map[string]any, 
 			return m.config, fmt.Errorf("parse %s: %w", m.configPath(), err)
 		}
 	}
+	dropRetiredKeys(tree)
 	parent := tree
 	for _, seg := range segs[:len(segs)-1] {
 		next, ok := parent[seg].(map[string]any)

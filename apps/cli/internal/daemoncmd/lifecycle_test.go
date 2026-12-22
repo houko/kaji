@@ -12,11 +12,11 @@ import (
 func TestDiffConfigPaths(t *testing.T) {
 	before := config.DefaultConfig()
 	after := before
-	after.RelayEnabled = !before.RelayEnabled
+	after.ServeWebUI = !before.ServeWebUI
 	after.ListenAddr = "127.0.0.1:7777"
 	after.PasswordHash = "changed"
 	applied, restart := diffConfigPaths(before, after)
-	if !reflect.DeepEqual(applied, []string{"relay_enabled"}) {
+	if !reflect.DeepEqual(applied, []string{"serve_web_ui"}) {
 		t.Fatalf("applied = %v", applied)
 	}
 	if !reflect.DeepEqual(restart, []string{"listen_addr"}) {

@@ -30,7 +30,6 @@ func registerExtendedCommands(root *cobra.Command) {
 		agentcmd.NewSearchCmd(),
 		toolcmd.NewProfileCmd(),
 		automationcmd.NewSkillCmd(),
-		daemoncmd.NewRelayCmd(),
 		daemoncmd.NewTailnetCmd(),
 		daemoncmd.NewSSHTunnelCmd(),
 		toolcmd.NewPTYWorkerCmd(),

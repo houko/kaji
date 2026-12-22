@@ -962,28 +962,6 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 			}}}}
 		}},
 		motion.FormSection{
-			Children: []core.Node{
-				settingItem(cx, app, "hosts.relay", motion.FormRow{
-					TitleFunc:  func() string { return locales.SettingsRelayEnabled(cx) },
-					DetailFunc: func() string { return locales.SettingsRelayDesc(cx) },
-					Control: core.View{
-						TestID: "settings-relay-switch",
-						Children: []core.Node{
-							motion.Switch{
-								Checked: func() bool { return app.DaemonConfig.Get().RelayEnabled },
-								OnChange: func(on bool) {
-									if app.Client() == nil {
-										return
-									}
-									app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.RelayEnabled = on }, func(protocol.DaemonConfig) { app.RefreshAll() })
-								},
-							},
-						},
-					},
-				}),
-			},
-		},
-		motion.FormSection{
 			TitleFunc: func() string { return locales.DirSyncTitle(cx) },
 			Children: []core.Node{
 				settingItem(cx, app, "hosts.directory-sync", core.View{

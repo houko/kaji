@@ -7,7 +7,7 @@ The first release of Kaji, a native Go and NSGo port of Paseo for running and su
 - Agents for Claude Code, Codex, OpenCode, ACP providers, plugins and a built-in demo, with permission prompts, queued prompts, rewind and fork.
 - Workspaces with chat, terminal, editor, diff review, git and pull requests, an in-app browser and scripts, side by side in split panes.
 - Fleet and Kanban supervision, the parallel worktree Arena, Agent Bots, and task integrations for GitHub Issues, Linear and Jira.
-- Local and remote hosts over an end-to-end encrypted relay, pairing by QR code, and the `kaji` command line.
+- Local and remote hosts over Tailscale, SSH or the local network, pairing by QR code, and the `kaji` command line.
 
 ### Workspace shell
 

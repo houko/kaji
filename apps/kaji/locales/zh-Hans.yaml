@@ -804,10 +804,8 @@ tailnetHost:
   message: 主机网络
 tailnetDevice:
   message: 本机网络
-settingsRelayEnabled:
-  message: 端到端加密中继
-settingsRelayDesc:
-  message: 允许已配对设备通过加密中继连接，无需开放端口。
+pairingNoAddress:
+  message: "这个配对链接里没有 Kaji 能连接的地址。请在主机上登录 Tailscale 后重新生成。"
 pairingInvalidCode:
   message: 请扫描 Kaji 的设备配对二维码。
 settingsPairingScan:
@@ -2459,8 +2457,6 @@ accessTransportLocal:
   message: 本机
 accessTransportDirect:
   message: 直连
-accessTransportRelay:
-  message: 中继
 accessClientDesktop:
   message: 桌面应用
 accessClientMobile:
@@ -2903,6 +2899,8 @@ sideChatNeedsAgent:
   message: "先打开一个智能体，再开始旁聊"
 compactNeedsAgent:
   message: "先打开一个智能体，再压缩对话"
+connRelayRemoved:
+  message: "“{host}”是通过中继配对的，Kaji 已不再支持中继。请用 Tailscale 重新配对。"
 connLocalNetworkDenied:
   message: "没有本地网络权限，无法连接 {host}。请在“设置 > 隐私与安全性 > 本地网络”中为 Kaji 打开。"
 sideChatAwaitingInput:
