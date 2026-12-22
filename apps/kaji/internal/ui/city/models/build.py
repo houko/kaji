@@ -4,13 +4,16 @@ import hashlib
 import json
 import shutil
 import sys
+from functools import lru_cache
 from itertools import pairwise
 from math import cos, pi, sin, tau
 from pathlib import Path
 from random import Random
 
+import bmesh
 import bpy
 from mathutils import Vector
+from mathutils.geometry import interpolate_bezier
 
 ROOT = Path(__file__).resolve().parent
 SOURCE = Path(sys.argv[sys.argv.index("--") + 1])
@@ -141,6 +144,25 @@ def node(name, at=(0, 0, 0), parent=None):
     return obj
 
 
+@lru_cache(maxsize=128)
+def rounded_box(w, h, d, radius):
+    # Bevel in metres before placing the part so long slats and narrow trim have circular edge profiles.
+    mesh = bmesh.new()
+    bmesh.ops.create_cube(mesh, size=1)
+    bmesh.ops.scale(mesh, vec=(w, h, d), verts=list(mesh.verts))
+    bmesh.ops.bevel(
+        mesh,
+        geom=list(mesh.edges),
+        affect="EDGES",
+        offset=radius,
+        segments=3,
+        profile=0.5,
+    )
+    faces = [[v.co.copy() for v in f.verts] for f in mesh.faces]
+    mesh.free()
+    return faces
+
+
 class Section:
     def __init__(self, name, at=(0, 0, 0), yaw=0, parent=None):
         self.obj = node(name, at, parent)
@@ -149,25 +171,55 @@ class Section:
         self.faces = []
         self.surface = []
         self.uv = []
-        self.smooth_bands = []
+        self.edge_normals = {}
 
-    def face(self, mat, pts):
+    def face(self, mat, pts, shared=None, projection=None):
+        # Share positions within each continuous surface. Caps and adjacent parts get separate normals, and UVs stay per corner.
+        if shared is None:
+            shared = {}
         # Split convex end caps into triangles without applying per-instance mesh modifiers.
         if len(pts) > 4:
             for i in range(1, len(pts) - 1):
-                self.face(mat, (pts[0], pts[i], pts[i + 1]))
+                self.face(mat, (pts[0], pts[i], pts[i + 1]), shared)
             return
-        n = len(self.verts)
         pts = [xyz(p) for p in pts]
-        self.verts.extend(pts)
-        self.faces.append(tuple(range(n, n + len(pts))))
+        indices = []
+        for p in pts:
+            index = shared.setdefault(tuple(p), len(self.verts))
+            if index == len(self.verts):
+                self.verts.append(p)
+            indices.append(index)
+        self.faces.append(tuple(indices))
         self.surface.append(mat)
-        normal = (pts[1] - pts[0]).cross(pts[2] - pts[0])
-        skip = max(range(3), key=lambda k: abs(normal[k]))
+        if projection is None:
+            projection = (pts[1] - pts[0]).cross(pts[2] - pts[0])
+        skip = max(range(3), key=lambda k: abs(projection[k]))
         u, v = [k for k in range(3) if k != skip]
         self.uv.extend((p[u] / tiling[mat], p[v] / tiling[mat]) for p in pts)
 
-    def box(self, mat, x, y, z, w, h, d, tilt=0):
+    def box(self, mat, x, y, z, w, h, d, tilt=0, radius=0):
+        if radius:
+            # Keep the broad faces planar and share the exact tangent normal across UV seams on the fillet.
+            core = tuple(size / 2 - radius for size in (w, h, d))
+            if min(core) <= 0:
+                raise ValueError("Fillet must fit inside the part")
+
+            def rotate(p):
+                a, b, c = p
+                return Vector(
+                    (a, b * cos(tilt) - c * sin(tilt), c * cos(tilt) + b * sin(tilt))
+                )
+
+            shared = {}
+            center = Vector((x, y, z))
+            for face in rounded_box(w, h, d, radius):
+                points = [center + rotate(p) for p in face]
+                self.face(mat, points, shared)
+                for p, point in zip(face, points):
+                    i = shared[tuple(xyz(point))]
+                    delta = Vector([a - max(-b, min(b, a)) for a, b in zip(p, core)])
+                    self.edge_normals[i] = xyz(rotate(delta.normalized()))
+            return
         corners = []
         for i in range(8):
             a, b, c = (i % 2 - 0.5) * w, ((i // 2) % 2 - 0.5) * h, (i // 4 - 0.5) * d
@@ -198,17 +250,53 @@ class Section:
         ]
         lo = [a + p * radius for p in offsets]
         hi = [b + p * (radius if end is None else end) for p in offsets]
-        start = len(self.faces)
+        shared = {}
         for i in range(sides):
-            self.face(mat, (lo[i - 1], lo[i], hi[i], hi[i - 1]))
-        if sides >= 6:
-            self.smooth_bands.append(range(start, len(self.faces)))
+            self.face(mat, (lo[i - 1], lo[i], hi[i], hi[i - 1]), shared)
         if caps:
             self.face(mat, list(reversed(lo)))
             self.face(mat, hi)
 
     def post(self, mat, x, y, z, r, h, end=None, sides=12):
         self.tube(mat, (x, y, z), (x, y + h, z), r, end, sides)
+
+    def branch(self, start, bend, end, r0, r1, sides):
+        # Transport a radial basis along the curve instead of joining separate cylinders at the bend.
+        path = interpolate_bezier(
+            start, start.lerp(bend, 0.8), bend.lerp(end, 0.2), end, 6
+        )
+        u = (bend - start).orthogonal().normalized()
+        rings = []
+        for j, center in enumerate(path):
+            axis = (path[min(j + 1, len(path) - 1)] - path[max(0, j - 1)]).normalized()
+            v = axis.cross(u).normalized()
+            u = v.cross(axis)
+            radius = r0 + (r1 - r0) * j / (len(path) - 1)
+            rings.append(
+                [
+                    center
+                    + (u * cos(tau * i / sides) + v * sin(tau * i / sides)) * radius
+                    for i in range(sides)
+                ]
+            )
+        shared = {}
+        for a, b in pairwise(rings):
+            for i in range(sides):
+                self.face("bark", (a[i - 1], a[i], b[i], b[i - 1]), shared)
+
+    def blade(self, mat, root, mid, tip, width):
+        # Two curved halves meet at the midrib. Narrow the shoulders towards both ends.
+        ridge = (tip - root).cross(width).normalized() * (width.length * 0.32)
+        shared = {}
+        bend = mid - (root + tip) * 0.5
+        for sign in (-1, 1):
+            left = mid + (root - tip) * 0.21 + width * (sign * 0.81) - bend * 0.18
+            right = mid + (tip - root) * 0.23 + width * (sign * 0.64) - bend * 0.21
+            points = (root, left, mid + width * sign, right, tip)
+            if sign > 0:
+                points = points[::-1]
+            for a, b in pairwise(points):
+                self.face(mat, (mid + ridge, a, b), shared, xyz(ridge))
 
     def loft(self, mat, rows, sides=12):
         rings = [
@@ -219,11 +307,10 @@ class Section:
             for x, y, z, rx, rz in rows
         ]
         self.face(mat, rings[0])
-        start = len(self.faces)
+        shared = {}
         for a, b in pairwise(rings):
             for i in range(sides):
-                self.face(mat, (a[i - 1], b[i - 1], b[i], a[i]))
-        self.smooth_bands.append(range(start, len(self.faces)))
+                self.face(mat, (a[i - 1], b[i - 1], b[i], a[i]), shared)
         self.face(mat, list(reversed(rings[-1])))
 
     def sign(self, mat, text, x, y, z, size):
@@ -241,7 +328,7 @@ class Section:
 
     def finish(self):
         data = bpy.data.meshes.new(self.obj.name + "_mesh")
-        data.from_pydata(self.verts, [], self.faces)
+        data.from_pydata(self.verts, [], self.faces, shade_flat=False)
         uv = data.uv_layers.new()
         uv.data.foreach_set("uv", [c for pair in self.uv for c in pair])
         # Batch small, matte details into one draw per mesh. Keep PBR scans, metal and light sources on their own shaders.
@@ -261,22 +348,10 @@ class Section:
             "material_index", [keys.index(k) for k in self.surface]
         )
         data.update()
-        # Projected UV seams split vertices. Average normals only within a curved band, keeping caps and adjacent trim sharp.
-        if self.smooth_bands:
+        if self.edge_normals:
             normals = [(0, 0, 0)] * len(self.verts)
-            for band in self.smooth_bands:
-                sums = {}
-                for i in band:
-                    polygon = data.polygons[i]
-                    polygon.use_smooth = True
-                    for v in self.faces[i]:
-                        key = tuple(self.verts[v])
-                        if key not in sums:
-                            sums[key] = Vector()
-                        sums[key] += polygon.normal
-                for i in band:
-                    for v in self.faces[i]:
-                        normals[v] = sums[tuple(self.verts[v])].normalized()
+            for i, normal in self.edge_normals.items():
+                normals[i] = normal
             data.normals_split_custom_set_from_vertices(normals)
         obj = bpy.data.objects.new(data.name, data)
         obj.parent = self.obj
@@ -428,17 +503,17 @@ def store(v):
         b(trim, 3.56 * s, 2.2, -3.48, 0.19, 4.5, 6.9)
         b("frame", s * 3.46, 0.15, -3.44, 0.11, 0.3, 6.85)
         showcase(m, v, s, trim)
-        b("concrete", 3.75 * s, 0.18, 0.14, 3.74, 0.34, 0.4)
+        b("concrete", 3.75 * s, 0.18, 0.14, 3.74, 0.34, 0.4, radius=0.028)
         b(wall, 5.9 * s, 1.87, -0.01, 0.46, 3.77, 0.61)
-        b("frame", 1.69 * s, 1.68, 0.05, 0.21, 3.42, 0.35)
+        b("frame", 1.69 * s, 1.68, 0.05, 0.21, 3.42, 0.35, radius=0.018)
         b("brass", 1.57 * s, 1.7, 0.14, 0.036, 3.33, 0.08)
         b(trim, s * 1.41, 1.55, -0.95, 0.09, 3.11, 1.67)
         b("brass", s * 1.33, 1.23, -1.61, 0.044, 0.83, 0.045)
         b("steel", 5.57 * s, 2.41, 0.35, 0.05, 1.13, 0.08)
         b("lamp", 5.57 * s, 2.41, 0.41, 0.061, 0.84, 0.059)
         b("frame", s * 5.82, 3.17, 0.89, 0.05, 0.05, 1.17)
-        b(trim, 3.74 * s, 3.11, 0.77, 3.91, 0.085, 1.46, 0.23)
-        b(trim, 3.74 * s, 2.88, 1.47, 3.91, 0.21, 0.06)
+        b(trim, 3.74 * s, 3.11, 0.77, 3.91, 0.085, 1.46, 0.23, radius=0.021)
+        b(trim, 3.74 * s, 2.88, 1.47, 3.91, 0.21, 0.06, radius=0.012)
         # Sewn ribs, edge piping and folded steel outriggers on the fabric awnings.
         for j in range(5):
             x = s * (1.85 + j * 0.946)
@@ -451,7 +526,7 @@ def store(v):
         for x in (1.94, 5.38):
             m.tube("frame", (s * x, 3.91, 0.1), (s * x, 2.99, 1.43), 0.018)
         if v in (0, 1, 4):
-            b("frame", s * 3.88, 0.45, 0.55, 2.76, 0.55, 0.6)
+            b("frame", s * 3.88, 0.45, 0.55, 2.76, 0.55, 0.6, radius=0.046)
             b("earth", s * 3.88, 0.74, 0.55, 2.68, 0.045, 0.55)
             for i in range(18):
                 sprig(
@@ -463,12 +538,12 @@ def store(v):
                     ),
                     0.27,
                 )
-    b(trim, 0, 3.93, 0.04, 11.41, 1.07, 0.35)
+    b(trim, 0, 3.93, 0.04, 11.41, 1.07, 0.35, radius=0.048)
     for y in (3.46, 4.407):
         b("brass", 0, y, 0.225, 11.39, 0.026, 0.03)
     for s in (-1, 1):
         b("bronze", s * 2.71, 3.94, 0.227, 0.018, 0.63, 0.031)
-        b("frame", s * 1.69, 0.255, 0.142, 0.34, 0.49, 0.36)
+        b("frame", s * 1.69, 0.255, 0.142, 0.34, 0.49, 0.36, radius=0.028)
         b("brass", s * 1.69, 0.505, 0.15, 0.35, 0.038, 0.37)
     b("steel", 0, 4.47, 0.25, 11.71, 0.066, 0.53)
     b("lamp", 0, 3.367, 0.19, 3.18, 0.032, 0.095)
@@ -511,7 +586,7 @@ def sprig(m, root, height):
             * height
         )
         mat = rng.choice(["pine", "olive", "leaf"])
-        m.face(mat, (p, mid + side, tip, mid - side))
+        m.blade(mat, p, mid, tip, side)
 
 
 def street():
@@ -532,15 +607,15 @@ def street():
             for k in range(12):
                 b("steel", j + (k - 5.5) * 0.053, -0.063, s * 3.45, 0.022, 0.008, 0.176)
         for j in (-20, -16, -10, -6, -3, 3, 6, 10, 16, 20):
-            m.post("frame", j, 0, s * 4.02, 0.078, 0.83)
-            m.post("steel", j, 0.66, s * 4.02, 0.083, 0.081)
-            m.post("brass", j, 0.83, s * 4.02, 0.081, 0.025)
+            m.post("frame", j, 0, s * 4.02, 0.078, 0.83, sides=24)
+            m.post("steel", j, 0.66, s * 4.02, 0.083, 0.081, sides=24)
+            m.post("brass", j, 0.83, s * 4.02, 0.081, 0.025, sides=24)
         for j in (-19.4, -6.5, 6.5, 19.4):
-            m.post("frame", j, 0, s * 4.4, 0.069, 4.54, 0.051)
-            m.post("frame", j, 0, s * 4.4, 0.14, 0.48, 0.1)
+            m.post("frame", j, 0, s * 4.4, 0.069, 4.54, 0.051, sides=24)
+            m.post("frame", j, 0, s * 4.4, 0.14, 0.48, 0.1, sides=24)
             m.tube("frame", (j, 4.44, s * 4.4), (j, 4.64, s * 3), 0.04)
-            b("frame", j, 4.66, s * 2.88, 0.34, 0.095, 0.81)
-            b("lamp", j, 4.602, s * 2.88, 0.31, 0.023, 0.72)
+            b("frame", j, 4.66, s * 2.88, 0.34, 0.095, 0.81, radius=0.036)
+            b("lamp", j, 4.602, s * 2.88, 0.31, 0.023, 0.72, radius=0.009)
     for x in (-13, 0, 13):
         for j in range(-5, 6):
             b("paint", x, -0.064, j * 0.64, 2.63, 0.01, 0.32)
@@ -552,7 +627,7 @@ def street():
         m.post("steel", x, -0.056, 1.37, 0.353, 0.01, sides=32)
         m.post("frame", x, -0.044, 1.37, 0.31, 0.01, sides=32)
     for i in range(-10, 11):
-        m.post("steel", 23, 0, i * 1.79, 0.048, 1.19)
+        m.post("steel", 23, 0, i * 1.79, 0.048, 1.19, sides=24)
     for y in (0.32, 0.58, 0.84, 1.19):
         m.tube("steel", (23, y, -18), (23, y, 18), 0.033)
     m.finish()
@@ -649,10 +724,36 @@ def harbor():
             m.tube("steel", (x, 0.18, side * 4.43), (40, 10.5, 0), 0.25, 0.15)
     m.finish()
     m = Section("wheel", (40, 10.5, 0))
-    m.tube("steel", (-1.75, 0, 0), (1.75, 0, 0), 0.7)
+    m.tube("steel", (-1.75, 0, 0), (1.75, 0, 0), 0.7, sides=48)
     for side in (-1, 1):
-        m.tube("frame", (side * 1.75, 0, 0), (side * 1.89, 0, 0), 0.87, sides=24)
-        m.tube("brass", (side * 1.89, 0, 0), (side * 1.94, 0, 0), 0.61, sides=24)
+        m.tube("frame", (side * 1.75, 0, 0), (side * 1.89, 0, 0), 0.87, sides=48)
+        m.tube("brass", (side * 1.89, 0, 0), (side * 1.94, 0, 0), 0.61, sides=48)
+        # Close the rim at the same 32 truss anchors, with four arc segments per bay.
+        for mat, offset, radius, thickness, sides in (
+            ("steel", 1, 9, 0.107, 10),
+            ("frame", 1, 8.52, 0.047, 8),
+            ("lamp", 1.12, 9, 0.025, 6),
+        ):
+            rings = []
+            for j in range(128):
+                angle = tau * j / 128
+                ring = []
+                for k in range(sides):
+                    phase = tau * k / sides
+                    r = radius + thickness * sin(phase)
+                    ring.append(
+                        (
+                            side * offset + thickness * cos(phase),
+                            r * cos(angle),
+                            r * sin(angle),
+                        )
+                    )
+                rings.append(ring)
+            shared = {}
+            for j, ring in enumerate(rings):
+                prev = rings[j - 1]
+                for k in range(sides):
+                    m.face(mat, (prev[k - 1], prev[k], ring[k], ring[k - 1]), shared)
     for i in range(32):
         a = tau * i / 32
 
@@ -660,28 +761,18 @@ def harbor():
             return x, 9 * cos(angle), 9 * sin(angle)
 
         for side in (-1, 1):
-            m.tube("steel", tip(side, a), tip(side, a + tau / 32), 0.107, sides=6)
             m.tube("steel", (side * 0.75, 0, 0), tip(side, a), 0.022, sides=5)
             inner = (side, 8.52 * cos(a), 8.52 * sin(a))
-            m.tube(
-                "frame",
-                inner,
-                (side, 8.52 * cos(a + tau / 32), 8.52 * sin(a + tau / 32)),
-                0.047,
-                sides=5,
-                caps=False,
-            )
             m.tube("steel", inner, tip(side, a + tau / 32), 0.036, sides=4, caps=False)
         m.tube("steel", tip(-1, a), tip(1, a), 0.08, sides=6)
-        m.tube("lamp", tip(-1.12, a), tip(-1.12, a + tau / 32), 0.025, sides=5)
     m.finish()
     pod = Section("cab0", (40, 19.5, 0))
-    pod.box("frame", 0, -0.46, 0, 1.9, 0.96, 1.25)
-    pod.box("glazing", 0, -0.39, 0, 1.94, 0.66, 1.28)
+    pod.box("frame", 0, -0.46, 0, 1.9, 0.96, 1.25, radius=0.074)
+    pod.box("glazing", 0, -0.39, 0, 1.94, 0.66, 1.28, radius=0.064)
     pod.box("lit", -0.986, -0.39, 0, 0.03, 0.55, 1.1)
-    pod.box("burgundy", 0, -0.93, 0, 1.86, 0.31, 1.21)
-    pod.box("steel", 0, -0.021, 0, 2.04, 0.105, 1.37)
-    pod.box("frame", 0, -1.101, 0, 1.65, 0.091, 1.09)
+    pod.box("burgundy", 0, -0.93, 0, 1.86, 0.31, 1.21, radius=0.112)
+    pod.box("steel", 0, -0.021, 0, 2.04, 0.105, 1.37, radius=0.046)
+    pod.box("frame", 0, -1.101, 0, 1.65, 0.091, 1.09, radius=0.038)
     for s in (-1, 1):
         for z in (-0.61, 0, 0.61):
             pod.box("frame", s * 0.987, -0.397, z, 0.05, 0.694, 0.059)
@@ -768,10 +859,19 @@ def garden_seat():
     b("earth", 0, 0.337, 0, 4.22, 0.045, 1.5)
     for s in (-1, 1):
         for j in range(5):
-            b("paving", (j - 2) * 0.88, 0.238, s * 0.79, 0.871, 0.326, 0.12)
-        b("paving", s * 2.136, 0.238, 0, 0.12, 0.326, 1.45)
-        b("bronze", 0, 0.398, s * 0.788, 4.4, 0.027, 0.13)
-        b("bronze", s * 2.135, 0.398, 0, 0.13, 0.027, 1.45)
+            b(
+                "paving",
+                (j - 2) * 0.88,
+                0.238,
+                s * 0.79,
+                0.871,
+                0.326,
+                0.12,
+                radius=0.015,
+            )
+        b("paving", s * 2.136, 0.238, 0, 0.12, 0.326, 1.45, radius=0.015)
+        b("bronze", 0, 0.398, s * 0.788, 4.4, 0.027, 0.13, radius=0.01)
+        b("bronze", s * 2.135, 0.398, 0, 0.13, 0.027, 1.45, radius=0.01)
         b("frame", 0, 0.367, 1.1 + s * 0.16, 4.25, 0.064, 0.053)
     for x in (-1.83, 0, 1.83):
         for z in (0.936, 1.26):
@@ -780,7 +880,7 @@ def garden_seat():
         b("frame", x, 0.401, 1.1, 0.083, 0.05, 0.498)
     for j in range(6):
         z = 0.902 + j * 0.081
-        b("walnut", 0, 0.456, z, 4.46, 0.06, 0.072)
+        b("walnut", 0, 0.456, z, 4.46, 0.06, 0.072, radius=0.011)
         b("bronze", 0, 0.482, z + 0.035, 4.46, 0.008, 0.005)
         for x in (-1.83, 0, 1.83):
             m.post("steel", x, 0.486, z, 0.007, 0.002, sides=6)
@@ -800,20 +900,50 @@ def garden_seat():
             rise = h * r.uniform(0.57, 1.06)
             mid = base + radial * 0.11 + Vector((0, rise * 0.72, 0))
             tip = base + radial * r.uniform(0.13, 0.32) + Vector((0, rise, 0))
-            m.face("pine", (base, mid + width, mid - width))
-            m.face(r.choice(["leaf", "olive", "sage"]), (mid - width, mid + width, tip))
+            m.blade(r.choice(["leaf", "olive", "sage"]), base, mid, tip, -width)
         if i % 3:
             tip = base + Vector((0.053, h + 0.08, 0.025))
-            m.tube("leaf", base, tip, 0.006, sides=3, caps=False)
+            m.tube("leaf", base, tip, 0.006, sides=8, caps=False)
+            color = "iris" if i % 4 else "linen"
             m.loft(
-                "iris" if i % 4 else "linen",
+                color,
                 [
-                    (tip.x, tip.y - 0.04, tip.z, 0.016, 0.016),
-                    (tip.x, tip.y + 0.03, tip.z, 0.032, 0.032),
-                    (tip.x + 0.015, tip.y + 0.14, tip.z, 0.007, 0.007),
+                    (tip.x, tip.y - 0.012, tip.z, 0.008, 0.008),
+                    (tip.x, tip.y, tip.z, 0.023, 0.023),
+                    (tip.x, tip.y + 0.027, tip.z, 0.031, 0.031),
+                    (tip.x, tip.y + 0.055, tip.z, 0.027, 0.027),
+                    (tip.x, tip.y + 0.071, tip.z, 0.018, 0.018),
+                    (tip.x, tip.y + 0.075, tip.z, 0.009, 0.009),
                 ],
-                5,
+                16,
             )
+            # Cup the outer petals around the bud and curl their rounded lips outwards.
+            for petal in range(5):
+                a = i * 2.4 + petal * tau / 5
+                outward = Vector((cos(a), 0, sin(a)))
+                across = Vector((-sin(a), 0, cos(a)))
+                rows = []
+                for height, radius, width in (
+                    (-0.006, 0.012, 0.008),
+                    (0.019, 0.035, 0.023),
+                    (0.052, 0.039, 0.029),
+                    (0.078, 0.035, 0.026),
+                    (0.099, 0.047, 0.018),
+                ):
+                    row = []
+                    for t in (-1, -0.5, 0, 0.5, 1):
+                        y = height - max(0, height - 0.06) * 0.27 * t**2
+                        center = tip + Vector((0, y, 0))
+                        row.append(
+                            center
+                            + outward * (radius - width * 0.36 * t**2)
+                            + across * width * t
+                        )
+                    rows.append(row)
+                shared = {}
+                for lo, hi in pairwise(rows):
+                    for k in range(4):
+                        m.face(color, (lo[k], hi[k], hi[k + 1], lo[k + 1]), shared)
     m.finish()
 
 
@@ -824,13 +954,17 @@ def tree():
         "bark",
         [
             (0, 0, 0, 0.247, 0.212),
+            (0.008, 0.14, 0, 0.205, 0.184),
             (0.016, 0.36, 0, 0.175, 0.159),
+            (-0.009, 0.73, 0.014, 0.149, 0.146),
             (-0.043, 1.08, 0.025, 0.129, 0.136),
+            (-0.019, 1.39, 0.018, 0.119, 0.126),
             (0.022, 1.76, 0, 0.117, 0.112),
+            (0.018, 1.96, 0, 0.122, 0.12),
             (0, 2.14, 0, 0.141, 0.135),
             (0.056, 2.61, 0, 0.067, 0.069),
         ],
-        14,
+        28,
     )
     for j in range(9):
         angle = j * 2.4
@@ -840,15 +974,17 @@ def tree():
             (radius * cos(angle), r.uniform(0.86, 1.7), radius * sin(angle))
         )
         joint = root.lerp(elbow, 0.52) + Vector((0.086, -0.105, 0.065))
-        m.tube("bark", root, joint, 0.089, 0.063, 7)
-        m.tube("bark", joint, elbow, 0.065, 0.041, 7)
+        m.branch(root, joint, elbow, 0.089, 0.041, 16)
         for k in range(5):
             a = angle + (k - 2) * 0.73
             branch = elbow + Vector(
                 (0.86 * cos(a), r.uniform(0.33, 1.86), 0.86 * sin(a))
             )
-            m.tube("bark", elbow, branch, 0.04, 0.014, 5, caps=False)
-            for t in range(10):
+            bend = elbow.lerp(branch, 0.5) + Vector(
+                (0.14 * cos(a), -0.12, 0.14 * sin(a))
+            )
+            m.branch(elbow, bend, branch, 0.04, 0.014, 8)
+            for t in range(8):
                 direction = t * 2.4 + a
                 radial = Vector((cos(direction), 0, sin(direction)))
                 side = Vector((-sin(direction), 0, cos(direction)))
@@ -857,22 +993,21 @@ def tree():
                 )
                 end = branch + twig
                 m.tube("earth", branch, end, 0.011, 0.003, 3, caps=False)
-                for f in range(9):
-                    base = branch + twig * (0.27 + f * 0.09)
+                for f in range(7):
+                    base = branch + twig * (0.24 + f * 0.12)
                     reach = side * ((-1 if f % 2 else 1) * r.uniform(0.12, 0.27))
                     span = (
                         reach + radial * 0.115 + Vector((0, r.uniform(-0.12, 0.13), 0))
                     )
-                    mid = base + span * 0.44
-                    edge = radial * 0.061 + Vector((0, r.uniform(-0.046, 0.035), 0))
+                    mid = base + span * 0.46 + Vector((0, 0.027, 0))
+                    edge = radial * 0.069 + Vector((0, r.uniform(-0.046, 0.035), 0))
                     tip = base + span
                     mat = r.choice(
                         ["pine", "leaf", "leaf", "olive"]
                         if twig.y < 0
                         else ["leaf", "olive", "sage"]
                     )
-                    points = (base, mid + edge, tip, mid - edge)
-                    m.face(mat, points if f % 2 else points[::-1])
+                    m.blade(mat, base, mid, tip, edge if f % 2 else -edge)
     obj = m.finish()
     for j, (x, z) in enumerate(
         [
@@ -905,8 +1040,10 @@ def commuter(n):
             (0, 1.02, 0, 0.16, 0.119),
             (0, 1.31, 0.004, 0.205, 0.14),
             (0, 1.4, 0, 0.221, 0.112),
+            (0, 1.424, 0, 0.177, 0.101),
             (0, 1.446, 0, 0.085, 0.079),
         ],
+        24,
     )
     skin = ["skin", "honey", "umber", "skin"][n]
     hair = ["ink", "earth", "ink", "walnut_hair"][n]
@@ -923,9 +1060,10 @@ def commuter(n):
             (0, 1.627, 0.009, 0.082, 0.101),
             (0, 1.671, 0.001, 0.086, 0.101),
             (0, 1.709, -0.014, 0.071, 0.081),
+            (0, 1.724, -0.016, 0.053, 0.062),
             (0, 1.732, -0.017, 0.034, 0.042),
         ],
-        16,
+        32,
     )
     body.loft(
         skin,
@@ -934,7 +1072,7 @@ def commuter(n):
             (0, 1.565, 0.118, 0.013, 0.014),
             (0, 1.612, 0.098, 0.008, 0.009),
         ],
-        8,
+        14,
     )
     body.loft(
         "lips",
@@ -943,7 +1081,7 @@ def commuter(n):
             (0, 1.531, 0.11, 0.023, 0.004),
             (0, 1.535, 0.108, 0.015, 0.003),
         ],
-        8,
+        14,
     )
     for s in (-1, 1):
         body.loft(
@@ -953,7 +1091,7 @@ def commuter(n):
                 (s * 0.086, 1.576, 0, 0.013, 0.018),
                 (s * 0.08, 1.601, 0, 0.007, 0.011),
             ],
-            8,
+            14,
         )
         body.tube(
             "ink",
@@ -975,8 +1113,9 @@ def commuter(n):
             (0, 1.717, -0.014, 0.086, 0.105),
             (0.008, 1.746, -0.019, 0.054, 0.069),
             (0.011, 1.755, -0.018, 0.024, 0.034),
+            (0.011, 1.757, -0.018, 0.009, 0.012),
         ],
-        16,
+        32,
     )
     if n == 1:
         body.loft(
@@ -986,7 +1125,7 @@ def commuter(n):
                 (0, 1.69, -0.127, 0.06, 0.057),
                 (0, 1.734, -0.132, 0.035, 0.037),
             ],
-            10,
+            20,
         )
     elif n == 3:
         body.loft(
@@ -1036,7 +1175,7 @@ def commuter(n):
                 (0, 1.362, -0.147, 0.113, 0.059),
             ],
         )
-        body.box("bronze", 0, 1.111, -0.257, 0.195, 0.102, 0.03)
+        body.box("bronze", 0, 1.111, -0.257, 0.195, 0.102, 0.03, radius=0.013)
         body.box("brass", 0, 1.142, -0.276, 0.176, 0.008, 0.008)
         for s in (-1, 1):
             body.tube(
@@ -1067,9 +1206,11 @@ def commuter(n):
                 (s * 0.042, -0.33, -0.027, 0.052, 0.055),
                 (s * 0.024, -0.23, -0.033, 0.067, 0.066),
                 (0, 0, 0, 0.074, 0.081),
+                (-0.004 * s, 0.034, 0, 0.069, 0.076),
                 (-0.013 * s, 0.057, 0, 0.054, 0.058),
+                (-0.024 * s, 0.07, 0, 0.034, 0.038),
             ],
-            9,
+            18,
         )
         arm.loft(
             skin,
@@ -1078,7 +1219,7 @@ def commuter(n):
                 (0.041 * s, -0.581, 0.071, 0.034, 0.047),
                 (0.037 * s, -0.53, 0.055, 0.032, 0.034),
             ],
-            8,
+            14,
         )
         arm.loft(
             "linen",
@@ -1086,7 +1227,7 @@ def commuter(n):
                 (0.038 * s, -0.549, 0.058, 0.047, 0.043),
                 (0.038 * s, -0.528, 0.055, 0.05, 0.047),
             ],
-            9,
+            18,
         )
         arm.tube(
             skin,
@@ -1106,7 +1247,7 @@ def commuter(n):
                 (0, -0.113, -0.007, 0.082, 0.096),
                 (0, 0.03, 0, 0.083, 0.092),
             ],
-            10,
+            20,
         )
         leg.finish()
         shin = Section(f"knee{n}_{i}", (0, -0.408, 0), parent=leg.obj)
@@ -1118,21 +1259,23 @@ def commuter(n):
                 (0, -0.052, -0.009, 0.062, 0.067),
                 (0, 0.036, 0, 0.064, 0.066),
             ],
-            10,
+            20,
         )
         shin.loft(
             "ink",
             [
                 (0, -0.449, 0.052, 0.058, 0.138),
+                (0, -0.426, 0.053, 0.061, 0.139),
                 (0, -0.406, 0.05, 0.059, 0.137),
+                (0, -0.392, 0.034, 0.058, 0.118),
                 (0, -0.368, -0.017, 0.054, 0.072),
             ],
-            10,
+            20,
         )
         shin.loft(
             "bronze",
             [(0, -0.456, 0.052, 0.059, 0.14), (0, -0.44, 0.052, 0.06, 0.14)],
-            10,
+            20,
         )
         shin.finish()
 
