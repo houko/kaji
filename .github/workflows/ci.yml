@@ -52,6 +52,8 @@ jobs:
           go mod edit -tool=github.com/nsgo-dev/nsgo/cmd/nsgo packages/daemon/go.mod
       - name: Vet and test the backend modules
         run: |
+          git config --global user.name 'Kaji CI'
+          git config --global user.email 'ci@example.invalid'
           modules=(./packages/{protocol,sshtunnel,relay,client,daemon}/... ./apps/cli/...)
           go vet "${modules[@]}"
           go test -timeout 15m "${modules[@]}"
