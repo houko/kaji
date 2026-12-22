@@ -149,7 +149,8 @@ func NewDaemonStatusCmd() *cobra.Command {
 		Use:   "status",
 		Short: "Show daemon process, endpoint and RPC status",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			out := map[string]any{"endpoint": cmdutil.ResolveWSURL()}
+			cli := cliBuild()
+			out := map[string]any{"endpoint": cmdutil.ResolveWSURL(), "cli": cli}
 			if cmdutil.FlagHost == "" {
 				inst, running, err := control.Find(cmdutil.FlagHome)
 				if err != nil {
@@ -169,12 +170,14 @@ func NewDaemonStatusCmd() *cobra.Command {
 					rpcErr = err
 				} else {
 					out["rpc"] = st
+					out["buildMismatch"] = cli.differs(daemonBuild(st))
 				}
 			}
 			if rpcErr != nil {
 				out["rpcError"] = rpcErr.Error()
 			}
 			cmdutil.PrintOutput(out, func() {
+				fmt.Printf("CLI:      %s\n", cli)
 				if p, ok := out["process"].(map[string]any); ok {
 					if p["running"] == true {
 						kind := "standalone"
@@ -190,9 +193,12 @@ func NewDaemonStatusCmd() *cobra.Command {
 				}
 				fmt.Printf("Endpoint: %s\n", out["endpoint"])
 				if st, ok := out["rpc"].(map[string]any); ok {
-					fmt.Printf("RPC:      online · v%v · serverId=%v · agents=%v · terminals=%v · uptime=%vs\n", st["version"], st["serverId"], st["agents"], st["terminals"], st["uptimeSec"])
+					fmt.Printf("RPC:      online · %s · serverId=%v · agents=%v · terminals=%v · uptime=%vs\n", daemonBuild(st), st["serverId"], st["agents"], st["terminals"], st["uptimeSec"])
 				} else {
 					fmt.Printf("RPC:      unreachable (%v)\n", rpcErr)
+				}
+				if out["buildMismatch"] == true {
+					fmt.Println("Warning:  this CLI and the daemon are different builds")
 				}
 			})
 			if rpcErr != nil {

@@ -33,8 +33,9 @@ func NewVersionCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			v := map[string]any{"version": server.Version, "os": runtime.GOOS, "arch": runtime.GOARCH, "protocol": protocol.ProtocolVersion, "sha256": sum}
-			cmdutil.PrintOutput(v, func() { fmt.Printf("kaji %s (%s/%s)\n", server.Version, runtime.GOOS, runtime.GOARCH) })
+			b := cliBuild()
+			v := map[string]any{"version": b.Version, "channel": b.Channel, "commit": b.Commit, "os": runtime.GOOS, "arch": runtime.GOARCH, "protocol": protocol.ProtocolVersion, "sha256": sum}
+			cmdutil.PrintOutput(v, func() { fmt.Printf("kaji %s %s/%s\n", b, runtime.GOOS, runtime.GOARCH) })
 			return nil
 		},
 	}

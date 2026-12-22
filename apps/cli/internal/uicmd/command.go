@@ -16,6 +16,12 @@ import (
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 )
 
+// App is a running Kaji desktop app. Home is its own Kaji home, or "" for the default one.
+type App struct {
+	Name, Home, Channel string
+	PID                 int
+}
+
 type options struct {
 	pid, window               int
 	id, name, role, path      string
@@ -35,7 +41,7 @@ func Command() *cobra.Command {
 	var o options
 	root := &cobra.Command{
 		Use: "ui", Short: "Inspect and operate local Kaji desktop windows (macOS)",
-		Long:    "Control the local Kaji desktop directly. Run windows, then tree or screenshot. Coordinates are points from the top left of the window, independent of display scale. Use --pid and --window to disambiguate targets. Actions require macOS Accessibility access and screenshots require Screen Recording.",
+		Long:    "Control the local Kaji desktop directly. Run windows, then tree or screenshot. Coordinates are points from the top left of the window, independent of display scale. Use --pid, --window and --channel to disambiguate targets. Actions require macOS Accessibility access and screenshots require Screen Recording.",
 		Example: "  kaji ui windows --json\n  kaji ui tree --role AXButton\n  kaji ui click --name Settings\n  kaji ui click 120 80\n  kaji ui key cmd+k\n  kaji ui type 'Hello'\n  kaji ui scroll 300 400 --dy=-320\n  kaji ui screenshot view.png",
 	}
 	root.PersistentFlags().IntVar(&o.pid, "pid", 0, "Kaji process ID")

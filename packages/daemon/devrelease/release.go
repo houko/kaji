@@ -213,7 +213,7 @@ func (l Store) Pack(ctx context.Context, directory, ref string) (string, error) 
 		sum       *string
 	}{{"kaji", "kaji", &m.App}, {"cli", "kaji-cli", &m.Server}} {
 		path := Binary(out, target.name)
-		ld := "-X github.com/yldm-ai/kaji/packages/daemon/server.Version=" + Version(m) + " -X main.developmentRevision=" + rev
+		ld := "-X github.com/yldm-ai/kaji/packages/daemon/server.Version=" + Version(m) + " -X github.com/yldm-ai/kaji/packages/daemon/server.Commit=" + rev + " -X main.developmentRevision=" + rev
 		// Keep the desktop launcher identity from apps/kaji/nsgo.yaml. CLI trial builds remain isolated from the installed app.
 		if l.Desktop && target.pkg == "kaji" {
 			const nsgo = " -X github.com/nsgo-dev/nsgo/core."
@@ -279,7 +279,7 @@ func (l Store) PackDaemon(ctx context.Context, directory, ref string) (string, e
 		return "", err
 	}
 	path := Binary(out, "kaji-cli")
-	ld := "-X github.com/yldm-ai/kaji/packages/daemon/server.Version=" + Version(m) + " -X main.developmentRevision=" + rev
+	ld := "-X github.com/yldm-ai/kaji/packages/daemon/server.Version=" + Version(m) + " -X github.com/yldm-ai/kaji/packages/daemon/server.Commit=" + rev + " -X main.developmentRevision=" + rev
 	if _, err = runIn(ctx, src, env, "go", "build", "-buildvcs=false", "-trimpath", "-ldflags", ld, "-o", path, "./apps/cli"); err != nil {
 		return "", err
 	}

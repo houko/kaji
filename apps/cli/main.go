@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/agentcmd"
@@ -18,6 +20,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/cli/internal/projectcmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/toolcmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/uicmd"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
 )
 
 func main() {
@@ -41,9 +44,13 @@ func newRootCmd() *cobra.Command {
 	root.PersistentFlags().BoolVarP(&cmdutil.FlagQuiet, "quiet", "q", false, "Minimal output (IDs only)")
 	root.PersistentFlags().BoolVar(&cmdutil.FlagNoHeaders, "no-headers", false, "Omit table headers")
 	root.PersistentFlags().BoolVar(&useApp, "app", false, "Use the daemon of the running Kaji desktop app, such as Kaji Studio (macOS)")
+	root.PersistentFlags().StringVar(&cmdutil.FlagChannel, "channel", "", "With --app or ui, choose the desktop app by build: dev or release")
 	root.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
 		// The command line parsed, so a later failure is not a usage mistake. main prints the error once.
 		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		if err := checkChannel(cmd, useApp); err != nil {
+			return err
+		}
 		if useApp {
 			if err := targetApp(root); err != nil {
 				return err
@@ -111,30 +118,77 @@ func rejectUnknownSubcommands(parent *cobra.Command) {
 	}
 }
 
+// checkChannel rejects --channel where no desktop app is chosen, because it would silently do nothing.
+func checkChannel(cmd *cobra.Command, useApp bool) error {
+	switch cmdutil.FlagChannel {
+	case server.ChannelDev, server.ChannelRelease:
+	case "":
+		if cmd.Root().PersistentFlags().Changed("channel") {
+			return errors.New("--channel must be dev or release")
+		}
+		return nil
+	default:
+		return fmt.Errorf("--channel must be dev or release, not %q", cmdutil.FlagChannel)
+	}
+	if useApp {
+		return nil
+	}
+	for c := cmd; c.HasParent(); c = c.Parent() {
+		if c.Name() == "ui" && c.Parent() == cmd.Root() {
+			return nil
+		}
+	}
+	return errors.New("--channel chooses a desktop app, use it with --app or kaji ui")
+}
+
 // targetApp points the command at the home of the running desktop app, as if --home had been passed.
 func targetApp(root *cobra.Command) error {
 	// Checked here because cobra validates flag groups after this has set --home.
 	if root.PersistentFlags().Changed("home") || root.PersistentFlags().Changed("host") {
 		return errors.New("choose only one of --app, --home and --host")
 	}
-	homes, err := uicmd.AppHomes()
+	// The app never sees this shell's KAJI_HOME.
+	dir, err := os.UserHomeDir()
 	if err != nil {
 		return err
 	}
-	switch {
-	case len(homes) == 0:
-		return errors.New("no Kaji desktop app is running")
-	case len(homes) > 1:
-		return fmt.Errorf("several Kaji apps are running, choose one with --home (%q)", homes)
+	apps, err := uicmd.Apps()
+	if err != nil {
+		return err
 	}
-	home := homes[0]
-	if home == "" {
-		// The app never sees this shell's KAJI_HOME.
-		dir, err := os.UserHomeDir()
-		if err != nil {
-			return err
-		}
-		home = filepath.Join(dir, ".kaji")
+	home, err := appHome(apps, cmdutil.FlagChannel, filepath.Join(dir, ".kaji"))
+	if err != nil {
+		return err
 	}
 	return root.PersistentFlags().Set("home", home)
+}
+
+// appHome picks the home of the running app, among those of the wanted channel unless it is empty.
+func appHome(apps []uicmd.App, channel, defaultHome string) (string, error) {
+	if len(apps) == 0 {
+		return "", errors.New("no Kaji desktop app is running")
+	}
+	var list, homes, others []string
+	for _, app := range apps {
+		if app.Home == "" {
+			app.Home = defaultHome
+		}
+		list = append(list, fmt.Sprintf("\n  %s (%s, PID %d) --home %q", app.Name, app.Channel, app.PID, app.Home))
+		if channel != "" && app.Channel != channel {
+			others = append(others, app.Home)
+		} else if !slices.Contains(homes, app.Home) {
+			homes = append(homes, app.Home)
+		}
+	}
+	running := strings.Join(list, "")
+	switch {
+	case len(homes) == 0:
+		return "", fmt.Errorf("no %s build of the Kaji desktop app is running, only:%s", channel, running)
+	case len(homes) > 1:
+		return "", fmt.Errorf("several Kaji apps are running, choose one with --channel or --home:%s", running)
+	case slices.Contains(others, homes[0]):
+		// A home has one daemon, which either app may have started.
+		return "", fmt.Errorf("--channel cannot tell apart apps that share a home and its daemon, use --app alone:%s", running)
+	}
+	return homes[0], nil
 }
