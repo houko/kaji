@@ -1,6 +1,7 @@
 package shell
 
 import (
+	_ "embed"
 	"fmt"
 	"math"
 	"slices"
@@ -190,53 +191,121 @@ func (j *journey) dialogue(cx *core.Scope, cast func() []visitor) core.Node {
 	}}
 }
 
-// The atlas is a separate mode, so no navigation strip covers the walkable floor.
+//go:embed destinations/city.jpg
+var cityCover []byte
+
+//go:embed destinations/beach.jpg
+var beachCover []byte
+
+func destinationCover(cx *core.Scope, id string, title func(*core.Scope) string, data []byte, height core.Points, open func()) core.Node {
+	label := func() string { return title(cx) }
+	fill := core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Width: core.Pct(100), Height: core.Pct(100), PointerEvents: core.PointerEventsNone}
+	pad, size := core.Points(25), core.Points(35)
+	if height < 240 {
+		pad, size = 16, 25
+	}
+	if height < 164 {
+		pad, size = 10, 18
+	}
+	return motion.Button{TestID: id, LabelFunc: label, OnPress: func(core.PressEvent) { open() }, Style: core.Style{
+		FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Height: core.Pt(height), JustifyContent: core.JustifyEnd, Overflow: core.Hidden, CornerRadius: 18, Background: core.RGB(0x172539), Hover: &core.Style{Opacity: core.Alpha(.85)},
+	}, Children: []core.Node{
+		core.Image{Source: core.ImageSource{Data: data}, ResizeMode: core.Cover, Style: fill},
+		core.View{Style: fill.Merge(core.Style{Gradients: []core.Gradient{core.LinearGradient(180, core.Transparent, core.Transparent, core.RGBA(0x050d16, .10), core.RGBA(0x050d16, .83))}})},
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.All(pad), Gap: 8, PointerEvents: core.PointerEventsNone}, Children: []core.Node{
+			core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: size, FontWeight: core.FontWeightSemibold, Color: ivory(), FlexGrow: 1, FlexShrink: core.Shrink(1)}},
+			core.View{Style: core.Style{Width: core.Pt(size + 10), Height: core.Pt(size + 10), CornerRadius: (size + 10) / 2, Background: core.RGBA(0xffffff, .15), BorderWidth: 1, BorderColor: core.RGBA(0xffffff, .45), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{ui.Icon(lucide.ArrowUpRight, size*.67, ivory)}},
+		}},
+	}}
+}
+
+func (j *journey) atlasPlace(cx *core.Scope, d location, height core.Points) core.Node {
+	fg, bg, border := ivory, core.RGB(0x162230), core.RGB(0x253545)
+	if d.nav == j.here.Get() {
+		fg, bg, border = amber, core.RGB(0x2a2926), core.RGBA(0xffd889, .72)
+	}
+	items := []core.Node{
+		ui.Icon(j.icon(d), 19, fg),
+		core.Text{ContentFunc: func() string { return d.title(cx) }, MaxLines: 2, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightMedium, Color: fg(), FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
+	}
+	label := func() string {
+		if slices.Contains(j.party.stars.Get(), d.room) {
+			return "✦ " + d.title(cx)
+		}
+		return d.title(cx)
+	}
+	if slices.Contains(j.party.stars.Get(), d.room) {
+		items = append(items, ui.Icon(lucide.Star, 16, amber))
+	} else if slices.Contains(j.visited.Get(), d.room) {
+		items = append(items, ui.Icon(lucide.Check, 16, mint))
+	}
+	return motion.Button{TestID: "travel-" + d.room, LabelFunc: label, OnPress: func(core.PressEvent) { j.travel(d.nav) }, Style: core.Style{
+		Direction: core.Row, FlexBasis: core.Pt(0), FlexGrow: 1, MinWidth: core.Pt(0), Height: core.Pt(height), AlignItems: core.AlignCenter, Gap: 12, Padding: core.Symmetric(0, 16),
+		Background: bg, BorderColor: border, BorderWidth: 1, CornerRadius: 12, Hover: &core.Style{BorderColor: amber(), Background: core.RGB(0x243344)},
+	}, Children: items}
+}
+
+// The atlas uses still covers so switching destinations never mounts two GPU scenes at once.
 func (j *journey) atlas(cx *core.Scope) core.Node {
 	p := j.party
-	var nodes []core.Node
-	for i, d := range campus {
-		a := float64(i) * math.Pi / 4
-		x, y := float32(50+32*math.Sin(a)), float32(50-37*math.Cos(a))
-		active := d.nav == j.here.GetUntracked()
-		nodes = append(nodes, core.View{Style: core.Style{Position: core.Absolute, Left: core.Pct(x - 12), Top: core.Pct(y - 6), Width: core.Pct(24), AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
-			badge("travel-"+d.room, j.icon(d), func() string {
-				if slices.Contains(p.stars.Get(), d.room) {
-					return "✦ " + d.title(cx)
-				}
-				return d.title(cx)
-			}, active, func() { j.travel(d.nav) }),
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		win := cx.Env().Window()
+		columns := 4
+		pad, gap := core.Points(36), core.Points(20)
+		if win.Width < 940 {
+			columns, pad, gap = 2, 20, 12
+		}
+		if win.Height < 700 {
+			pad, gap = 18, 12
+		}
+		rows := (len(campus) + columns - 1) / columns
+		rowHeight := max(core.Points(52), min(72, win.Height*.073))
+		coverHeight := max(core.Points(164), min(464, min((win.Width-2*pad-gap)*.31, win.Height-2*pad-4*gap-163-core.Points(rows)*(rowHeight+12))))
+		launch := func(out destination) func() {
+			return func() { p.atlas.Set(false); j.outing.Set(out) }
+		}
+		muted := func() core.Color { return core.RGB(0xa7bacd) }
+		content := []core.Node{
+			core.View{Style: core.Style{Direction: core.Row, Gap: gap, Height: core.Pt(coverHeight)}, Children: []core.Node{
+				destinationCover(cx, "travel-city", locales.CityTitle, cityCover, coverHeight, launch(downtown)),
+				destinationCover(cx, "travel-beach", locales.BeachTitle, beachCover, coverHeight, launch(coast)),
+			}},
+			core.View{Style: core.Style{Direction: core.Row, Gap: 16, AlignItems: core.AlignCenter, Margin: core.Edges{Top: gap / 2}}, Children: []core.Node{
+				ui.Textf(j.progress, 15, ui.Medium, muted),
+				core.View{Style: core.Style{FlexGrow: 1, Height: core.Pt(1), Background: core.RGB(0x263545)}},
+			}},
+		}
+		grid := make([]core.Node, 0, rows)
+		for line := range slices.Chunk(campus, columns) {
+			var buttons []core.Node
+			for _, d := range line {
+				buttons = append(buttons, j.atlasPlace(cx, d, rowHeight))
+			}
+			grid = append(grid, core.View{Style: core.Style{Direction: core.Row, Gap: 12, Height: core.Pt(rowHeight)}, Children: buttons})
+		}
+		content = append(content, core.View{Style: core.Style{Gap: 12}, Children: grid})
+		stars := len(p.stars.Get())
+		quest := locales.SkyFind(cx)
+		if stars == 7 {
+			quest = locales.SkyHatched(cx)
+		}
+		content = append(content, core.View{Style: core.Style{Direction: core.Row, Gap: 16, AlignItems: core.AlignCenter, Margin: core.Edges{Top: gap / 2}, Padding: core.Symmetric(16, 18), CornerRadius: 14, Background: core.RGB(0x101c29)}, Children: []core.Node{
+			ui.Icon(lucide.Sparkles, 25, amber),
+			core.View{Style: core.Style{Gap: 5, FlexGrow: 1, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, Children: []core.Node{
+				ui.Textf(func() string { return locales.SkyQuest(cx) }, 15, ui.Semibold, ivory),
+				core.Text{Content: quest, Style: core.Style{FontSize: 13, Color: muted()}},
+			}},
+			ui.Textf(func() string { return fmt.Sprintf("%d / 7", stars) }, 16, ui.Semibold, amber),
 		}})
-	}
-	return core.View{TestID: "sky-atlas", Style: core.Style{FlexGrow: 1, Background: core.RGBA(0x091c35, .92), AlignItems: core.AlignCenter, Padding: core.All(18)}, Children: []core.Node{
-		motion.Backdrop("harbor", core.RGBA(0x0d1733, .84), core.RGBA(0x0a1a37, .67), core.RGBA(0x071024, .94)),
-		core.View{Style: core.Style{Direction: core.Row, Width: core.Pct(100), AlignItems: core.AlignCenter, Gap: 14}, Children: []core.Node{
-			ui.Icon(lucide.Compass, 28, amber), ui.Textf(func() string { return locales.CampusMap(cx) }, 23, ui.Semibold, ivory),
-			core.View{Style: core.Style{FlexGrow: 1}}, ui.Textf(j.progress, 13, ui.Medium, mint),
-			badge("travel-beach", lucide.TreePalm, func() string { return locales.BeachTitle(cx) }, false, func() {
-				p.atlas.Set(false)
-				j.seaside.Set(true)
-			}),
-			orb("atlas-close", lucide.X, func() string { return locales.ActionClose(cx) }, 40, false, func() { p.atlas.Set(false) }),
-		}},
-		core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(1150), FlexGrow: 1, MinHeight: core.Pt(0), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: append([]core.Node{
-			core.Canvas{Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)}, Draw: func(d *core.Drawing, size core.Size) {
-				w, h := float32(size.Width), float32(size.Height)
-				for i := 0; i < 320; i++ {
-					a := float64(i) * math.Pi / 160
-					x, y := w*(.5+.32*float32(math.Sin(a))), h*(.5-.37*float32(math.Cos(a)))
-					d.SetFillColor(core.RGBA(0xffdd8e, .60)).FillRect(x, y, 2, 2)
-					d.SetFillColor(core.RGBA(0xffffff, .33)).FillRect(float32((i*193)%997)*w/997, float32((i*71)%337)*h/337, 1.4, 1.4)
-				}
+		return core.View{TestID: "sky-atlas", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), AlignItems: core.AlignCenter, Padding: core.Edges{Left: pad, Right: pad, Top: pad * .75}, Gap: gap, Gradients: []core.Gradient{core.LinearGradient(180, core.RGB(0x111e2e), core.RGB(0x080f18))}}, Children: []core.Node{
+			core.View{Style: core.Style{Direction: core.Row, Width: core.Pct(100), MaxWidth: core.Pt(1360), AlignItems: core.AlignCenter, Gap: 13}, Children: []core.Node{
+				ui.Icon(lucide.Compass, 29, amber), ui.Textf(func() string { return locales.CampusMap(cx) }, 28, ui.Semibold, ivory),
+				core.View{Style: core.Style{FlexGrow: 1}},
+				motion.Button{TestID: "atlas-close", LabelFunc: func() string { return locales.ActionClose(cx) }, OnPress: func(core.PressEvent) { p.atlas.Set(false) }, Style: core.Style{Width: core.Pt(40), Height: core.Pt(40), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 20, Background: core.RGBA(0xffffff, .08), Hover: &core.Style{Background: core.RGBA(0xffffff, .17)}}, Children: []core.Node{ui.Icon(lucide.X, 21, ivory)}},
 			}},
-			core.View{Style: core.Style{Width: core.Pct(34), AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
-				ui.Icon(lucide.Sparkles, 30, amber), ui.Textf(func() string { return fmt.Sprintf("%s  %d / 7", locales.SkyQuest(cx), len(p.stars.Get())) }, 15, ui.Semibold, amber),
-				core.Text{ContentFunc: func() string {
-					if len(p.stars.Get()) == 7 {
-						return locales.SkyHatched(cx)
-					}
-					return locales.SkyFind(cx)
-				}, MaxLines: 3, Style: core.Style{TextAlign: core.TextAlignCenter, Color: ivory(), FontSize: 13}},
+			core.Scroll{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(1360), FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
+				core.View{Style: core.Style{Gap: gap, Padding: core.Edges{Bottom: pad}}, Children: content},
 			}},
-		}, nodes...)},
-	}}
+		}}
+	})
 }

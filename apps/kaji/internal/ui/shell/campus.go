@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/beach"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/city"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
@@ -63,6 +64,14 @@ var (
 	mint  = func() core.Color { return core.RGB(0x78e8d3) }
 )
 
+type destination uint8
+
+const (
+	campusGrounds destination = iota
+	coast
+	downtown
+)
+
 type journey struct {
 	gear             *equipment
 	details, message *core.Signal[bool]
@@ -74,7 +83,7 @@ type journey struct {
 	speaking     *core.Signal[int]
 	journal      *core.Signal[bool]
 	explored     *core.Signal[bool]
-	seaside      *core.Signal[bool]
+	outing       *core.Signal[destination]
 	startInTools *core.Persisted[bool]
 	party        *party
 	visited      *core.Persisted[[]string]
@@ -85,7 +94,7 @@ func newJourney(cx *core.Scope, app *state.AppState) *journey {
 		journal: core.NewSignal(cx, false), party: newParty(cx), startInTools: core.NewPersisted(cx, "kaji.campus.startInTools", false, core.PersistOptions{}),
 		visited: core.NewPersisted(cx, "kaji.campus.visited", []string(nil), core.PersistOptions{})}
 	j.journal.Set(j.startInTools.GetUntracked())
-	j.seaside = core.NewSignal(cx, false)
+	j.outing = core.NewSignal(cx, campusGrounds)
 	j.explored = core.NewSignal(cx, !j.journal.GetUntracked())
 	j.details = core.NewSignal(cx, j.journal.GetUntracked())
 	j.message = core.NewSignal(cx, false)
@@ -109,7 +118,7 @@ func newJourney(cx *core.Scope, app *state.AppState) *journey {
 		if id := app.ActiveHostID.Get(); id != host {
 			host = id
 			j.gear.open.Set(false)
-			j.seaside.Set(false)
+			j.outing.Set(campusGrounds)
 			j.party.reset()
 			j.party.night.Set(false)
 			j.speaking.Set(-1)
@@ -124,7 +133,7 @@ func newJourney(cx *core.Scope, app *state.AppState) *journey {
 			return
 		}
 		last = nav
-		j.seaside.Set(false)
+		j.outing.Set(campusGrounds)
 		cx.Untrack(func() {
 			if app.CompactLayout.Get() {
 				return
@@ -145,7 +154,7 @@ func newJourney(cx *core.Scope, app *state.AppState) *journey {
 }
 
 func (j *journey) setJournal(on bool) {
-	j.seaside.Set(false)
+	j.outing.Set(campusGrounds)
 	if !on && !j.app.CompactLayout.GetUntracked() {
 		j.details.Set(false)
 		j.message.Set(false)
@@ -334,18 +343,22 @@ func badge(id string, icon func() *core.SVG, label func() string, primary bool, 
 		Children: []core.Node{ui.Icon(icon, 16, fg), core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: fg(), FlexShrink: core.Shrink(1)}}}}
 }
 
-// Keep the host subscription alive across beach visits, but only mount one scene and input loop at a time.
+// Keep the host subscription alive across excursions, but only mount one scene and input loop at a time.
 func (j *journey) excursion(cx *core.Scope, compact bool, normal func(*core.Scope) core.Node) core.Node {
 	j.party.game = state.NewStudio(cx, j.app)
-	return core.Show{When: j.seaside.Get, Else: normal, Then: func(cx *core.Scope) core.Node {
+	return core.Show{When: func() bool { return j.outing.Get() != campusGrounds }, Else: normal, Then: func(cx *core.Scope) core.Node {
 		back := locales.CampusMap
 		if compact {
 			back = locales.CampusField
 		}
-		return beach.View(cx, back, func() {
+		leave := func() {
 			j.party.atlas.Set(!compact)
-			j.seaside.Set(false)
-		})
+			j.outing.Set(campusGrounds)
+		}
+		if j.outing.GetUntracked() == downtown {
+			return city.View(cx, j.app.ActiveHostID.GetUntracked(), back, leave)
+		}
+		return beach.View(cx, back, leave)
 	}}
 }
 

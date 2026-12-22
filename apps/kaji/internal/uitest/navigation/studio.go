@@ -5,6 +5,7 @@ package navigation
 import (
 	"context"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -1608,5 +1609,152 @@ func Beach(t *testing.T) {
 	host := fixture.DialTestDaemon(t, daemon)
 	if spaces, err := host.ListWorkspaces(t.Context(), true); err != nil || len(spaces) != 0 {
 		t.Fatalf("beach trip created workspaces: %d, err=%v", len(spaces), err)
+	}
+}
+
+// FieldConsole checks the compact launcher independently of the desktop atlas.
+func FieldConsole(t *testing.T) {
+	app, _ := fixture.StartTestApp(t, 390, 844, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.WaitFor("id:field-radio", 6*time.Second)
+	for _, size := range []core.Size{{Width: 390, Height: 844}, {Width: 372, Height: 791}, {Width: 320, Height: 640}} {
+		if size.Width != 390 {
+			app.Resize(size.Width, size.Height)
+		}
+		app.Settle()
+		app.Screenshot("field/console-" + strconv.Itoa(int(size.Width)))
+		for _, id := range []string{"radio-city", "radio-beach", "radio-pack", "radio-tools", "radio-transmission", "radio-choice-0", "radio-choice-1", "radio-choice-2", "radio-gate", "radio-log", "radio-studio"} {
+			f := app.Find("id:" + id).WindowFrame()
+			if f.Size.Width <= 0 || f.Origin.X < 0 || f.Origin.X+f.Size.Width > size.Width+1 {
+				t.Fatalf("%s clipped at %v: %v", id, size, f)
+			}
+		}
+		city := app.Find("id:radio-city").WindowFrame()
+		beach := app.Find("id:radio-beach").WindowFrame()
+		guide := app.Find("id:radio-transmission").WindowFrame()
+		if city.Size.Height < 96 || beach.Size.Height < 96 || city.Origin.X+city.Size.Width > beach.Origin.X || city.Origin.Y+city.Size.Height > guide.Origin.Y || guide.Size.Height > 200 {
+			t.Fatalf("expected two scene covers above a compact guide at %v, got %v %v %v", size, city, beach, guide)
+		}
+	}
+}
+
+// City visits both sides of the boulevard and returns without starting a task.
+func City(t *testing.T) {
+	app, daemon := fixture.StartTestApp(t, 1440, 960, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	waitFrame := func() {
+		// GPU callbacks on a target need the simulation clock to advance, not just a settled layout.
+		app.Advance(350 * time.Millisecond)
+		if !fixture.Headless() {
+			for i := 0; i < 20 && app.Exists("id:city-loading"); i++ {
+				app.Advance(100 * time.Millisecond)
+			}
+			app.WaitForGone("id:city-loading", 5*time.Second)
+			app.Advance(150 * time.Millisecond)
+		}
+	}
+	app.WaitFor("id:campus-map", 10*time.Second)
+	app.Press("id:sky-compass")
+	app.WaitFor("id:sky-atlas", 4*time.Second)
+	app.Settle()
+	for _, id := range []string{"travel-city", "travel-beach"} {
+		size := app.Find("id:" + id).WindowFrame().Size
+		if size.Width < 480 || size.Height < 240 {
+			t.Fatalf("%s has no full-size destination cover: %v", id, size)
+		}
+	}
+	app.Screenshot("city/atlas")
+	app.Press("id:travel-city")
+	app.WaitFor("id:city-street", 5*time.Second)
+	app.WaitForGone("id:campus-floor", 3*time.Second)
+	waitFrame()
+	app.Screenshot("city/day")
+	app.Press("id:city-enter")
+	app.Advance(2250 * time.Millisecond)
+	app.WaitFor("id:city-game", 3*time.Second)
+	app.Settle()
+	app.Screenshot("city/cafe")
+	var recipe []string
+	for _, txt := range app.Texts() {
+		if strings.Contains(txt, "→") {
+			recipe = strings.Split(txt, "  →  ")
+			break
+		}
+	}
+	if len(recipe) != 3 {
+		t.Fatalf("missing café order: %v", recipe)
+	}
+	for _, name := range recipe {
+		key, ok := map[string]string{"Espresso": "0", "Milk": "1", "Ice": "2"}[name]
+		if !ok {
+			t.Fatalf("unexpected ingredient %q", name)
+		}
+		app.Press("id:city-key-" + key)
+	}
+	app.WaitFor("text:Stamp collected", 2*time.Second)
+	app.Press("id:city-repeat")
+	app.WaitForGone("text:Stamp collected", 2*time.Second)
+	app.Back()
+	app.WaitFor("id:city-tram >> text:Tram stops  1 / 6", 2*time.Second)
+	app.Press("id:city-time")
+	waitFrame()
+	app.Screenshot("city/night")
+	app.Pan("id:city-scene", core.Point{}, core.Point{X: -840})
+	app.Advance(350 * time.Millisecond)
+	app.Screenshot("city/look")
+	app.Press("id:city-tram")
+	app.Press("id:city-stop-4")
+	app.PressAt("id:city-street", core.Point{X: 720, Y: 460})
+	app.Advance(2500 * time.Millisecond)
+	app.WaitFor("id:city-game >> text:Vinyl Club", 3*time.Second)
+	app.Press("id:city-close")
+	app.Press("id:city-tram")
+	app.Press("id:city-stop-1")
+	app.Press("id:city-next")
+	app.Advance(2100 * time.Millisecond)
+	app.WaitFor("id:city-enter >> text:Pixel Arcade · Enter", 3*time.Second)
+	for _, i := range []int{0, 2, 3, 4, 5} {
+		app.Press("id:city-tram")
+		app.Press("id:city-stop-" + strconv.Itoa(i))
+		app.Press("id:city-enter")
+		app.Advance(2250 * time.Millisecond)
+		app.WaitFor("id:city-game", 2*time.Second)
+		app.Screenshot("city/room" + strconv.Itoa(i))
+		app.Press("id:city-key-0")
+		app.Press("id:city-close")
+	}
+	app.Press("id:city-back")
+	app.WaitFor("id:sky-atlas", 4*time.Second)
+	app.Resize(804, 780)
+	app.Settle()
+	app.Screenshot("city/atlas-small")
+	for _, room := range []string{"plaza", "archive", "guild", "product", "atelier", "observatory", "mill", "relay"} {
+		target := app.Find("id:travel-" + room).WindowFrame()
+		if target.Size.Width < 220 || target.Size.Height < 44 {
+			t.Fatalf("narrow atlas target %s: %v", room, target)
+		}
+	}
+	app.Press("id:atlas-close")
+	app.Resize(390, 844)
+	app.WaitFor("id:field-radio", 5*time.Second)
+	app.Settle()
+	app.Screenshot("city/radio")
+	app.Press("id:radio-city")
+	app.WaitFor("id:city-street", 4*time.Second)
+	app.WaitFor("id:city-tram >> text:Tram stops  1 / 6", 3*time.Second)
+	waitFrame()
+	app.Screenshot("city/phone")
+	app.Press("id:city-tram")
+	app.Press("id:city-stop-5")
+	app.Press("id:city-enter")
+	app.Advance(2250 * time.Millisecond)
+	app.WaitFor("id:city-game", 2*time.Second)
+	app.Settle()
+	app.Screenshot("city/sky")
+	app.Back()
+	app.WaitFor("id:city-street", 3*time.Second)
+	app.Back()
+	app.WaitFor("id:field-radio", 5*time.Second)
+	host := fixture.DialTestDaemon(t, daemon)
+	if spaces, err := host.ListWorkspaces(t.Context(), true); err != nil || len(spaces) != 0 {
+		t.Fatalf("city trip created workspaces: %d, err=%v", len(spaces), err)
 	}
 }

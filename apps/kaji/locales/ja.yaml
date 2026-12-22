@@ -7100,3 +7100,65 @@ shellAgentModelMissing:
   message: "モデルを利用できません。リストを更新して選び直してください。"
 shellAgentRefreshFailed:
   message: "モデルを更新できません。ログインを確認するか、既存のモデルを選択してください。"
+cityTitle:
+  message: "街"
+cityCafe:
+  message: "雲のカフェ"
+cityGarden:
+  message: "花咲く公園"
+cityArcade:
+  message: "ピクセル遊技場"
+cityMarket:
+  message: "夜市"
+cityMusic:
+  message: "レコードクラブ"
+citySky:
+  message: "天文台"
+cityTram:
+  message: "トラムの駅"
+cityDay:
+  message: "昼"
+cityNight:
+  message: "夜"
+cityEnter:
+  message: "入る"
+cityStreet:
+  message: "通りに戻る"
+cityCafeHint:
+  message: "注文の順にドリンクを作ろう"
+cityGardenHint:
+  message: "水をやると上下左右も切り替わる。九つとも咲かせよう"
+cityArcadeHint:
+  message: "2 枚ずつめくって 3 組そろえよう"
+cityMarketHint:
+  message: "手持ちのコインをぴったり使い切ろう"
+cityMusicHint:
+  message: "左から順にメロディーを弾こう"
+citySkyHint:
+  message: "軌道を回して星を三つとも真上に合わせよう"
+cityWon:
+  message: "スタンプ獲得"
+cityAgain:
+  message: "もう一度"
+cityRetry:
+  message: "やり直す"
+cityMiss:
+  message: "最初から"
+cityCoffee:
+  message: "エスプレッソ"
+cityMilk:
+  message: "ミルク"
+cityIce:
+  message: "氷"
+cityFruit:
+  message: "さくらんぼ"
+cityBread:
+  message: "パン"
+cityPizza:
+  message: "ピザ"
+cityStamps:
+  message: "スタンプ"
+cityUnstored:
+  message: "スタンプを端末に保存できませんでした"
+cityMuted:
+  message: "サウンドを再生できません"

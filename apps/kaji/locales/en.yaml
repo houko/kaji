@@ -7173,3 +7173,65 @@ shellAgentModelMissing:
   message: "Model unavailable. Refresh models and choose again."
 shellAgentRefreshFailed:
   message: "Could not refresh models. Check sign-in or choose an existing model."
+cityTitle:
+  message: "City"
+cityCafe:
+  message: "Cloud Café"
+cityGarden:
+  message: "Bloom Park"
+cityArcade:
+  message: "Pixel Arcade"
+cityMarket:
+  message: "Night Market"
+cityMusic:
+  message: "Vinyl Club"
+citySky:
+  message: "Observatory"
+cityTram:
+  message: "Tram stops"
+cityDay:
+  message: "Day"
+cityNight:
+  message: "Night"
+cityEnter:
+  message: "Enter"
+cityStreet:
+  message: "Back to street"
+cityCafeHint:
+  message: "Layer the drink in the order shown."
+cityGardenHint:
+  message: "Water a bed to flip it and its neighbors. Bloom all nine."
+cityArcadeHint:
+  message: "Flip two tiles at a time. Find all three pairs."
+cityMarketHint:
+  message: "Spend exactly the coins in your purse."
+cityMusicHint:
+  message: "Play back the melody from left to right."
+citySkyHint:
+  message: "Turn each orbit to line up three stars at the top."
+cityWon:
+  message: "Stamp collected"
+cityAgain:
+  message: "Play again"
+cityRetry:
+  message: "Try again"
+cityMiss:
+  message: "Start over"
+cityCoffee:
+  message: "Espresso"
+cityMilk:
+  message: "Milk"
+cityIce:
+  message: "Ice"
+cityFruit:
+  message: "Cherries"
+cityBread:
+  message: "Bread"
+cityPizza:
+  message: "Pizza"
+cityStamps:
+  message: "Stamps"
+cityUnstored:
+  message: "Couldn’t save this stamp on the device."
+cityMuted:
+  message: "Sound unavailable"

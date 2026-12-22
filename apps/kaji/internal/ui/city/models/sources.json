@@ -1,0 +1,103 @@
+[
+  {
+    "source": "polyhaven",
+    "id": "asphalt_02",
+    "name": "Asphalt 02",
+    "type": "material",
+    "license": "CC0-1.0",
+    "author": "Rob Tuytel",
+    "page": "https://polyhaven.com/a/asphalt_02",
+    "attribution": "\"Asphalt 02\" by Rob Tuytel, Poly Haven (https://polyhaven.com/a/asphalt_02), CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+    "sha256": {
+      "asphalt_02_arm_1k.jpg": "56bd8e591a3db579846fcb5185f60b0651e0bd4ea85c3529c339e6746243c9cf",
+      "asphalt_02_diff_1k.jpg": "1aa5ce99f58a625c71d48cfc3e68b65ca85ccb00f39e045c0a928608a0ea25ed",
+      "asphalt_02_nor_gl_1k.jpg": "42a1c381b53204e83a982db2864479a30bc127bbdeebb1006f8ee51bff099df3"
+    }
+  },
+  {
+    "source": "polyhaven",
+    "id": "concrete_pavement",
+    "name": "Concrete Pavement",
+    "type": "material",
+    "license": "CC0-1.0",
+    "author": "Charlotte Baglioni",
+    "page": "https://polyhaven.com/a/concrete_pavement",
+    "attribution": "\"Concrete Pavement\" by Charlotte Baglioni, Poly Haven (https://polyhaven.com/a/concrete_pavement), CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+    "sha256": {
+      "concrete_pavement_arm_1k.jpg": "2895506708adad25d64c3d7c3d0f922a6df0468af4a9afe3d5d3a0fb35bb3afd",
+      "concrete_pavement_diff_1k.jpg": "70d3ff969a7421c7ae057b5d16386d11f5e59c6740db643352e1039413f419c4",
+      "concrete_pavement_nor_gl_1k.jpg": "a5009e409ff0f7b2d19e1316fe5e2b2b4f28e4a6b79990a664be69d4e8a0e690"
+    }
+  },
+  {
+    "source": "polyhaven",
+    "id": "dark_wood",
+    "name": "Dark Wood",
+    "type": "material",
+    "license": "CC0-1.0",
+    "author": "Dario Barresi, Dimitrios Savva, Rico Cilliers",
+    "page": "https://polyhaven.com/a/dark_wood",
+    "attribution": "\"Dark Wood\" by Dario Barresi, Dimitrios Savva, Rico Cilliers, Poly Haven (https://polyhaven.com/a/dark_wood), CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+    "sha256": {
+      "dark_wood_arm_1k.jpg": "01553cfe4659fa391ca05e0baf6e4f7f239927715ae2fd2cebec1413a69da1d6",
+      "dark_wood_diff_1k.jpg": "d68da31655bf47024af893156a6a01a6c95bb60f55d97e2dc9bdd47be320e5b5",
+      "dark_wood_nor_gl_1k.jpg": "c42541f1bda0a14b39f120c24407eeba699af8ac85b371c7cef98ffd7d7b13bf"
+    }
+  },
+  {
+    "source": "polyhaven",
+    "id": "grey_plaster",
+    "name": "Grey Plaster",
+    "type": "material",
+    "license": "CC0-1.0",
+    "author": "Rob Tuytel",
+    "page": "https://polyhaven.com/a/grey_plaster",
+    "attribution": "\"Grey Plaster\" by Rob Tuytel, Poly Haven (https://polyhaven.com/a/grey_plaster), CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+    "sha256": {
+      "grey_plaster_arm_1k.jpg": "89b687004c658b1a00fe95480115ef4d934d053821c17a04895d0aeb8ef9299f",
+      "grey_plaster_diff_1k.jpg": "dcf34c5f3801cc43189f0edae3c430b602c827956e9d6ce4b89a85e53e952da9",
+      "grey_plaster_nor_gl_1k.jpg": "85fe18209cb354b582003892898ee0cd6fe6b853644e01983718fc011140c0c2"
+    }
+  },
+  {
+    "source": "polyhaven",
+    "id": "red_brick_03",
+    "name": "Red Brick 03",
+    "type": "material",
+    "license": "CC0-1.0",
+    "author": "Rob Tuytel",
+    "page": "https://polyhaven.com/a/red_brick_03",
+    "attribution": "\"Red Brick 03\" by Rob Tuytel, Poly Haven (https://polyhaven.com/a/red_brick_03), CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+    "sha256": {
+      "red_brick_03_arm_1k.jpg": "31d8d33a9c44af49cd082eae8f49016aaca6d55f2fd80be2183e2ba9185bd8cf",
+      "red_brick_03_diff_1k.jpg": "9c58254c099b2d211478f50a427fcdde622af24249ff2e94da41fb836f8c857f",
+      "red_brick_03_nor_gl_1k.jpg": "9bfd45e24720d851017c1e1678b70219c72239b2ac6b25e11d57d458bdab8503"
+    }
+  },
+  {
+    "source": "polyhaven",
+    "id": "wide_street_01",
+    "name": "Wide Street 01",
+    "type": "hdri",
+    "license": "CC0-1.0",
+    "author": "Sergej Majboroda",
+    "page": "https://polyhaven.com/a/wide_street_01",
+    "attribution": "\"Wide Street 01\" by Sergej Majboroda, Poly Haven (https://polyhaven.com/a/wide_street_01), CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+    "sha256": {
+      "wide_street_01_1k.hdr": "7f1d096001e9d206a7ad03666049af5c5705ba800337eb2bd35c1a31e3625d36"
+    }
+  },
+  {
+    "source": "polyhaven",
+    "id": "shanghai_bund",
+    "name": "Shanghai Bund",
+    "type": "hdri",
+    "license": "CC0-1.0",
+    "author": "Greg Zaal",
+    "page": "https://polyhaven.com/a/shanghai_bund",
+    "attribution": "\"Shanghai Bund\" by Greg Zaal, Poly Haven (https://polyhaven.com/a/shanghai_bund), CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+    "sha256": {
+      "shanghai_bund_1k.hdr": "77276a6b67cbf09611efc46e55871eead34e1fc6fa107db412207b91cf74697e"
+    }
+  }
+]
