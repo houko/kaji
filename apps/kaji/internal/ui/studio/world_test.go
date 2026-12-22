@@ -414,6 +414,35 @@ func TestPromenadeAssembly(t *testing.T) {
 			t.Errorf("%s visible above Star Gate", name)
 		}
 	}
+	for model, perSquare := range map[string]int{"terrace": 1, "garden_seat": 4, "zelkova": 4} {
+		var shared []scenemodel.Part
+		count := map[string]int{}
+		for _, draw := range scene.Drawables {
+			if draw.Node.Name != model || campusIndex(draw.Object) < 0 {
+				continue
+			}
+			if len(draw.Parts) == 0 {
+				t.Fatalf("empty %s in %s", model, draw.Object)
+			}
+			if shared == nil {
+				shared = draw.Parts
+			}
+			if len(draw.Parts) != len(shared) {
+				t.Fatalf("%s has different surfaces in %s", model, draw.Object)
+			}
+			for i, part := range draw.Parts {
+				if part.MeshID != shared[i].MeshID || part.MaterialID != shared[i].MaterialID {
+					t.Fatalf("%s in %s duplicates surface %d", model, draw.Object, i)
+				}
+			}
+			count[draw.Object]++
+		}
+		for _, id := range promenade {
+			if count[id] != perSquare {
+				t.Errorf("%s has %d instances of %s, want %d", id, count[id], model, perSquare)
+			}
+		}
+	}
 	w := world{built: scene}
 	for i, id := range promenade {
 		w.enter(id)

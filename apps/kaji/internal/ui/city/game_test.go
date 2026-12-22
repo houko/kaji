@@ -162,8 +162,17 @@ func TestBuildCity(t *testing.T) {
 			t.Fatal("missing reflected environment or ambient occlusion")
 		}
 		scans := map[uint32]bool{}
+		tinted := map[string]bool{"zelkova_mesh": false, "garden_seat_mesh": false, "commuter0_mesh": false}
 		for _, d := range scene.Drawables {
 			for _, part := range d.Parts {
+				if _, ok := tinted[d.Node.Name]; ok {
+					for _, color := range part.VertexColors {
+						if color != part.VertexColors[0] {
+							tinted[d.Node.Name] = true
+							break
+						}
+					}
+				}
 				mat := part.Material
 				if mat.BaseColorTexture != nil && mat.NormalTexture != nil && mat.MetallicRoughnessTexture != nil && len(part.Mesh.Tangents) > 0 {
 					scans[part.MaterialID] = true
@@ -172,6 +181,11 @@ func TestBuildCity(t *testing.T) {
 		}
 		if len(scans) < 5 {
 			t.Fatalf("only %d complete PBR materials", len(scans))
+		}
+		for name, ok := range tinted {
+			if !ok {
+				t.Errorf("%s lost its vertex colors", name)
+			}
 		}
 		root := scene.Objects["waterfront"]
 		if rail := root.FindByName("viaduct"); rail == nil || !rail.Visible || !scene.train.Visible {
@@ -219,6 +233,24 @@ func TestStreetClearance(t *testing.T) {
 			}
 			if w.pos.Sub(v.local(0, 0, -1.65)).Len() > .01 {
 				t.Fatalf("from %v to %v stuck at %v", p, v, w.pos)
+			}
+		}
+	}
+}
+
+func TestWalkFromCampusToStreetStops(t *testing.T) {
+	for _, offset := range []float32{-2.3, -.8, 0, .8, 2.3} {
+		for v := range count {
+			w := Crossing{Offset: offset}.walker()
+			w.visit(v, false)
+			for i := 0; i < 180 && len(w.route) > 0; i++ {
+				w.step(1.0/30, 0, 0, false)
+				if atCampus(w.pos) {
+					t.Fatalf("offset %v to %v crossed back into campus at %v", offset, v, w.pos)
+				}
+			}
+			if len(w.route) != 0 || w.facing() != v || w.pos.Sub(v.local(0, 0, 2.45)).Len() > .01 {
+				t.Fatalf("offset %v to %v stopped at %v facing %v", offset, v, w.pos, w.facing())
 			}
 		}
 	}

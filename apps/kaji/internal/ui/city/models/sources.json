@@ -16,6 +16,21 @@
   },
   {
     "source": "polyhaven",
+    "id": "bark_brown_02",
+    "name": "Bark Brown 02",
+    "type": "material",
+    "license": "CC0-1.0",
+    "author": "Rob Tuytel",
+    "page": "https://polyhaven.com/a/bark_brown_02",
+    "attribution": "\"Bark Brown 02\" by Rob Tuytel, Poly Haven (https://polyhaven.com/a/bark_brown_02), CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+    "sha256": {
+      "bark_brown_02_arm_1k.jpg": "6bd86d37b3b9b40cc30a4b661e382ec41fa7463a8b1144ff44708b19fa675af1",
+      "bark_brown_02_diff_1k.jpg": "920fa0bed0c9d78c1d530e99795113afd532d7db746de440f4a85d7c83ed0f1a",
+      "bark_brown_02_nor_gl_1k.jpg": "0d5e691e8ad8bcd093a3587887fda2a6b4a948b5708a4f256f7919584c6eb857"
+    }
+  },
+  {
+    "source": "polyhaven",
     "id": "concrete_pavement",
     "name": "Concrete Pavement",
     "type": "material",
