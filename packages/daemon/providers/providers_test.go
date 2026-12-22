@@ -123,6 +123,8 @@ func TestHelperProcess(t *testing.T) {
 		runFakeCodexAppServer(true)
 	case "opencode":
 		runFakeOpenCodeCLI()
+	case "opencode-v2":
+		runFakeOpenCode2()
 	case "muse":
 		runFakeMuseServe()
 	case "omp":
@@ -811,6 +813,18 @@ func TestOpenCodeServePersistentHTTPAndSSE(t *testing.T) {
 			}
 			close(sseReady)
 			<-promptSent
+			// OpenCode reports the prompt itself first, as a user message.
+			sendEv(map[string]any{
+				"type":       "message.updated",
+				"properties": map[string]any{"sessionID": "oc-srv-42", "info": map[string]any{"id": "msg-user", "role": "user"}},
+			})
+			sendEv(map[string]any{
+				"type": "message.part.updated",
+				"properties": map[string]any{
+					"sessionID": "oc-srv-42",
+					"part":      map[string]any{"id": "p0", "messageID": "msg-user", "sessionID": "oc-srv-42", "type": "text", "text": "run checks"},
+				},
+			})
 			sendEv(map[string]any{
 				"type":       "permission.asked",
 				"properties": map[string]any{"sessionID": "oc-srv-42", "id": "perm-1", "permission": "bash", "title": "Run tests"},

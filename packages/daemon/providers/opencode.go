@@ -24,9 +24,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// OpenCodeProvider connects to a persistent `opencode serve` HTTP+SSE runtime
-// (or an external OPENCODE_SERVER_URL) with live permission/question handling,
-// falling back to `opencode run --format json` when serve is unavailable.
+// OpenCodeProvider runs OpenCode 2 through `opencode acp`, and OpenCode 1 through a persistent `opencode serve` HTTP+SSE runtime (or an external OPENCODE_SERVER_URL) with live permission/question handling, falling back to `opencode run --format json` when serve is unavailable. An OpenCode 1 turn with MCP servers gets a server of its own, because the shared one would expose one agent's servers and credentials to every other agent.
 type OpenCodeProvider struct {
 	conf    protocol.ProviderUserConf
 	mu      sync.Mutex
@@ -39,6 +37,10 @@ type OpenCodeProvider struct {
 	srvUsers int
 	// closed is set once the owning registry was closed or retired; no new server starts afterwards.
 	closed bool
+	// acp runs OpenCode 2.
+	acp *ACPProvider
+	// majors caches the major version of each launched binary.
+	majors map[string]int
 }
 
 func NewOpenCodeProvider(conf protocol.ProviderUserConf) *OpenCodeProvider {
@@ -46,6 +48,8 @@ func NewOpenCodeProvider(conf protocol.ProviderUserConf) *OpenCodeProvider {
 		conf:    conf,
 		httpCli: &http.Client{Timeout: 30 * time.Second},
 		serves:  make(map[*exec.Cmd]chan struct{}),
+		acp:     newOpenCodeACP(conf),
+		majors:  make(map[string]int),
 	}
 }
 
@@ -155,9 +159,24 @@ func (o *OpenCodeProvider) Snapshot(ctx context.Context) protocol.ProviderSnapsh
 }
 
 func (o *OpenCodeProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
+	v2 := o.isV2(ctx, req.Launch)
+	if v2 && !openCodeForcedCLI() {
+		req.Launch = openCodeACPLaunch(req.Launch)
+		return o.acp.RunTurn(ctx, req, sink)
+	}
+	launch, own, err := openCodeTurnLaunch(req)
+	if err != nil {
+		sink.OnNotice("warning", "OpenCode runs without this agent's MCP servers: "+err.Error())
+	}
 	// 1. Prefer external OPENCODE_SERVER_URL or managed `opencode serve` persistent server. A turn with plugin launch env or wrap gets its own CLI process instead of the shared server.
-	if strings.ToLower(strings.TrimSpace(os.Getenv("KAJI_OPENCODE_TRANSPORT"))) != "cli" && !usesPluginLaunch(req) {
-		if baseURL, release, err := o.ensureServer(ctx, req.Launch); err == nil && baseURL != "" {
+	if !openCodeForcedCLI() && !usesPluginLaunch(req) {
+		acquire := o.ensureServer
+		if own && externalOpenCodeURL(req.Launch) == "" {
+			acquire = o.startOwnServer
+		} else if own && req.Resume == nil {
+			sink.OnNotice("warning", "OpenCode runs on the external server in OPENCODE_SERVER_URL, so this agent's MCP servers are not available to it")
+		}
+		if baseURL, release, err := acquire(ctx, launch); err == nil && baseURL != "" {
 			res, fallback, err := o.runServeTurn(ctx, baseURL, req, sink)
 			release()
 			if !fallback {
@@ -170,7 +189,8 @@ func (o *OpenCodeProvider) RunTurn(ctx context.Context, req TurnRequest, sink Ev
 	if !ok {
 		return TurnResult{}, errors.New("opencode CLI not found on PATH; install OpenCode or choose another provider")
 	}
-	return o.runCLITurn(ctx, bin, prefix, req, sink)
+	req.Launch = launch
+	return o.runCLITurn(ctx, bin, prefix, v2, req, sink)
 }
 
 // ensureServer returns the shared `opencode serve` (starting it when needed) or an external server, with a release the caller runs once it no longer uses the server.
@@ -223,6 +243,11 @@ func (o *OpenCodeProvider) probeServer(ctx context.Context, launch LaunchOverrid
 		return u, o.releaseShared, nil
 	}
 	o.mu.Unlock()
+	return o.startOwnServer(ctx, launch)
+}
+
+// startOwnServer starts an `opencode serve` for a single caller, which release stops.
+func (o *OpenCodeProvider) startOwnServer(ctx context.Context, launch LaunchOverride) (baseURL string, release func(), err error) {
 	cmd, u, err := o.spawnServe(ctx, launch)
 	if err != nil {
 		return "", nil, err
@@ -412,6 +437,8 @@ func (o *OpenCodeProvider) runServeTurn(ctx context.Context, baseURL string, req
 	seenTextLen := make(map[string]int)
 	seenReasonLen := make(map[string]int)
 	seenTools := make(map[string]bool)
+	// userMessages are the prompts OpenCode reports back in the same stream; their text is not part of the reply.
+	userMessages := make(map[string]bool)
 	children := newOpenCodeChildTracker(sessionID, req.Cwd, req.Background)
 
 	sc := bufio.NewScanner(sseResp.Body)
@@ -453,6 +480,9 @@ func (o *OpenCodeProvider) runServeTurn(ctx context.Context, baseURL string, req
 				continue
 			}
 			if psid := firstString(part, "sessionID"); psid != "" && psid != sessionID {
+				continue
+			}
+			if userMessages[firstString(part, "messageID")] {
 				continue
 			}
 			partID := firstString(part, "id")
@@ -509,6 +539,9 @@ func (o *OpenCodeProvider) runServeTurn(ctx context.Context, baseURL string, req
 		case "message.updated":
 			info, _ := props["info"].(map[string]any)
 			if info != nil {
+				if firstString(info, "role") == "user" {
+					userMessages[firstString(info, "id")] = true
+				}
 				if tokens, ok := info["tokens"].(map[string]any); ok {
 					u := protocol.AgentUsage{}
 					if v, ok := tokens["input"].(float64); ok {
@@ -677,8 +710,12 @@ func (o *OpenCodeProvider) runServeTurn(ctx context.Context, baseURL string, req
 	return result, false, nil
 }
 
-func (o *OpenCodeProvider) runCLITurn(ctx context.Context, bin string, prefix []string, req TurnRequest, sink EventSink) (TurnResult, error) {
+func (o *OpenCodeProvider) runCLITurn(ctx context.Context, bin string, prefix []string, v2 bool, req TurnRequest, sink EventSink) (TurnResult, error) {
 	args := append(prefix, "run", "--format", "json")
+	if v2 {
+		// Without it OpenCode 2 hands the run to a background service, which does not see this process's environment.
+		args = append(args, "--standalone")
+	}
 	if req.Model != "" && req.Model != "default" {
 		args = append(args, "--model", req.Model)
 	}
