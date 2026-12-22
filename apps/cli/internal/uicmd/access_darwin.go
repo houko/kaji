@@ -111,7 +111,7 @@ func (a *api) root(app id, w window, menu bool) (id, error) {
 		}
 		a.release(win)
 	}
-	return 0, errors.New("Kaji window changed or is on another Space, run kaji ui focus and retry")
+	return 0, errors.New("Kaji window moved, closed or is switching Spaces; check kaji ui windows and retry")
 }
 
 func (a *api) sameFrame(win id, b bounds) bool {

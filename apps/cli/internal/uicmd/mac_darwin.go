@@ -289,7 +289,8 @@ func run(op string, args []string, o options) (err error) {
 			if o.menu || !objc.Send[bool](w.app, sel("activateWithOptions:"), uintptr(3)) {
 				return err
 			}
-			deadline = time.Now().Add(2 * time.Second)
+			// A Space switch can take a few seconds on a busy machine.
+			deadline = time.Now().Add(5 * time.Second)
 		}
 		for err != nil && time.Now().Before(deadline) {
 			time.Sleep(100 * time.Millisecond)
