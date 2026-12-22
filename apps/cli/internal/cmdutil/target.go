@@ -86,6 +86,7 @@ func targetFromHost(host, token string) (daemonTarget, error) {
 		r := base
 		r.URL = offer.RelayURL
 		r.RelayPublicKey = offer.DaemonPublicKey
+		r.RelayServerID = offer.ServerID
 		relayOpts = &r
 	}
 	switch {

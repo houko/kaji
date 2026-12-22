@@ -130,13 +130,22 @@ func TestClientRelayE2EEAndBinaryFileTransfer(t *testing.T) {
 	}
 	defer d.Close()
 
-	// Connect over the Noise NK E2EE relay endpoint using the daemon's X25519 public key.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	local := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := local.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer local.Close()
+	inv, err := local.CreateInvitation(ctx, protocol.CreateInvitationRequest{Preset: protocol.PresetOwner})
+	if err != nil {
+		t.Fatal(err)
+	}
 	cl := client.New(client.Options{
 		URL:            d.RelayWSURL(),
 		RelayPublicKey: d.PublicKeyBase64(),
+		AuthToken:      inv.Offer.AuthToken,
 	}, client.EventHandlers{})
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
 	if err := cl.Connect(ctx); err != nil {
 		t.Fatalf("E2EE relay connect failed: %v", err)
 	}

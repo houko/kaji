@@ -13,7 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/cli/internal/daemoncmd"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
-	"github.com/yldm-ai/kaji/packages/relay"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func newDaemonCmd() *cobra.Command {
@@ -55,14 +55,11 @@ func newDaemonCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
-			offer, err := cl.GetPairingOffer(ctx)
+			inv, err := cl.CreateInvitation(ctx, protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
 			if err != nil {
 				return err
 			}
-			link, err := relay.EncodePairingURL(offer)
-			if err != nil {
-				return err
-			}
+			offer, link := inv.Offer, inv.Link
 			cmdutil.PrintOutput(map[string]any{"offer": offer, "url": link}, func() {
 				if qr, err := cmdutil.TerminalQR(link); err == nil {
 					fmt.Print(qr)

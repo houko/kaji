@@ -463,6 +463,38 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
+	// Mint a single-use invitation only on demand. Ignore late replies after a close, reopen or host switch.
+	var generation uint64
+	cx.Effect(func() {
+		generation++
+		request := generation
+		app.PairingOffer.Set(nil)
+		app.PairingLink.Set("")
+		if !app.PairDialogOpen.Get() || app.ConnStatus.Get() != "connected" {
+			return
+		}
+		cl := app.Client()
+		if cl == nil {
+			return
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			inv, err := cl.CreateInvitation(ctx, protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
+			cx.Post(func() {
+				if request != generation || app.Client() != cl {
+					return
+				}
+				if err != nil {
+					app.PairDialogOpen.Set(false)
+					app.NotifyError(err.Error())
+					return
+				}
+				app.PairingOffer.Set(&inv.Offer)
+				app.PairingLink.Set(inv.Link)
+			})
+		}()
+	})
 	qrBytes := core.NewMemoFunc(cx, func() []byte {
 		link := app.PairingLink.Get()
 		if link == "" {

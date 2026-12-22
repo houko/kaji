@@ -15,6 +15,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
 )
@@ -127,7 +128,17 @@ func TestDirectClientMetaClassifiesTransport(t *testing.T) {
 func TestDaemonDialsOutToRelayV2(t *testing.T) {
 	rv := httptest.NewServer(relay.NewRendezvousServer())
 	defer rv.Close()
-	d := startTestDaemon(t, t.TempDir())
+	home := t.TempDir()
+	mgr, err := config.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Override only the destination. Starting the daemon must establish presence without a settings RPC.
+	endpoint := "ws" + strings.TrimPrefix(rv.URL, "http")
+	if _, err := mgr.SetConfigValue("relay_url", endpoint); err != nil {
+		t.Fatal(err)
+	}
+	d := startTestDaemon(t, home)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
@@ -136,23 +147,29 @@ func TestDaemonDialsOutToRelayV2(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.RelayEnabled = true
-	cfg.RelayURL = "ws" + strings.TrimPrefix(rv.URL, "http")
-	if _, err := local.SetDaemonConfig(ctx, cfg); err != nil {
-		t.Fatal(err)
-	}
 	offer, err := local.GetPairingOffer(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if offer.RelayURL != cfg.RelayURL {
+	if offer.RelayURL != endpoint || offer.DirectURL != "" {
 		t.Fatalf("pairing offer relay %q, want %q", offer.RelayURL, cfg.RelayURL)
 	}
 
-	connectViaRelay := func(name string) *client.Client {
+	invite := func() string {
+		inv, err := local.CreateInvitation(ctx, protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
+		if err != nil {
+			t.Fatal(err)
+		}
+		decoded, err := relay.DecodePairingURL(inv.Link)
+		if err != nil || decoded.AuthToken == "" || decoded.RelayURL != endpoint || decoded.DirectURL != "" {
+			t.Fatal("invitation did not encode a relay-only pairing link")
+		}
+		return decoded.AuthToken
+	}
+	connectViaRelay := func(name, token string) *client.Client {
 		var cl *client.Client
 		waitFor(t, 10*time.Second, "relay client "+name, func() bool {
-			c := client.New(client.Options{URL: offer.RelayURL, RelayPublicKey: offer.DaemonPublicKey, RelayServerID: offer.ServerID, ClientName: name}, client.EventHandlers{})
+			c := client.New(client.Options{URL: offer.RelayURL, RelayPublicKey: offer.DaemonPublicKey, RelayServerID: offer.ServerID, AuthToken: token, ClientName: name}, client.EventHandlers{})
 			cctx, ccancel := context.WithTimeout(ctx, 3*time.Second)
 			defer ccancel()
 			if err := c.Connect(cctx); err != nil {
@@ -164,15 +181,16 @@ func TestDaemonDialsOutToRelayV2(t *testing.T) {
 		t.Cleanup(func() { _ = cl.Close() })
 		return cl
 	}
-	r1 := connectViaRelay("relay-one")
-	r2 := connectViaRelay("relay-two")
+	first := invite()
+	r1 := connectViaRelay("relay-one", first)
+	r2 := connectViaRelay("relay-two", invite())
 	if r1.ServerInfo().ServerID != d.ServerID() || r2.ServerInfo().ServerID != d.ServerID() {
 		t.Fatal("relay clients reached the wrong daemon")
 	}
 	if _, err := r1.ListProjects(ctx); err != nil {
 		t.Fatalf("rpc over relay: %v", err)
 	}
-	snap, err := r2.ListConnectedClients(ctx, false, false)
+	snap, err := local.ListConnectedClients(ctx, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,6 +202,33 @@ func TestDaemonDialsOutToRelayV2(t *testing.T) {
 	}
 	if relayed != 2 {
 		t.Fatalf("expected two isolated relay sessions, got %+v", snap.Sessions)
+	}
+
+	info := r1.ServerInfo()
+	if info.IssuedCredential == "" || info.Access == nil || info.Access.Allows(protocol.PermAccessManage) {
+		t.Fatal("expected a scoped device credential")
+	}
+	if _, err := local.ReloadDaemonConfig(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r2.ListProjects(ctx); err != nil {
+		t.Fatalf("reload dropped live relay: %v", err)
+	}
+	_ = r1.Close()
+	r1 = connectViaRelay("reconnected", info.IssuedCredential)
+	if r1.ServerInfo().Access.PrincipalID != info.Access.PrincipalID {
+		t.Fatal("reconnected as another principal")
+	}
+	if err := local.RevokePrincipal(ctx, info.Access.PrincipalID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 5*time.Second, "revocation", func() bool { return !r1.Connected() })
+	for _, token := range []string{"", "invalid", first, info.IssuedCredential} {
+		anonymous := client.New(client.Options{URL: offer.RelayURL, RelayPublicKey: offer.DaemonPublicKey, RelayServerID: offer.ServerID, AuthToken: token}, client.EventHandlers{})
+		if err := anonymous.Connect(ctx); err == nil {
+			_ = anonymous.Close()
+			t.Fatal("unpaired relay admitted to passwordless host")
+		}
 	}
 
 	// Disabling the relay stops the outbound presence.

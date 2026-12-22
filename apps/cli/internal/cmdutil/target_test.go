@@ -30,7 +30,7 @@ func TestTargetFromPairingLink(t *testing.T) {
 	if tgt.primary.URL != "ws://10.0.0.5:6767/ws" || tgt.primary.RelayPublicKey != "" || tgt.primary.AuthToken != "offer-token" {
 		t.Fatalf("primary = %+v", tgt.primary)
 	}
-	if tgt.fallback == nil || tgt.fallback.URL != "wss://relay.example.test/relay/ws" || tgt.fallback.RelayPublicKey != "cHVibGljLWtleQ" {
+	if tgt.fallback == nil || tgt.fallback.RelayServerID != "srv-1" || tgt.fallback.URL != "wss://relay.example.test/relay/ws" || tgt.fallback.RelayPublicKey != "cHVibGljLWtleQ" {
 		t.Fatalf("fallback = %+v", tgt.fallback)
 	}
 	explicit, _ := targetFromHost(link, "cli-token")

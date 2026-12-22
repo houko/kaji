@@ -26,6 +26,7 @@ import (
 const stateTestHelperEnv = "STATE_RECONNECT_TEST_HELPER"
 
 func TestMain(m *testing.M) {
+	_ = os.Setenv("KAJI_DISABLE_DEFAULT_RELAY", "1")
 	if len(os.Args) > 1 && os.Args[1] == "_pty-worker" {
 		os.Exit(runStateTestPTYWorker(os.Args[2:]))
 	}

@@ -253,14 +253,14 @@ func NewOnboardCmd() *cobra.Command {
 				if listen != "" {
 					c.ListenAddr = listen
 				}
-				c.RelayEnabled = enableRelay
+				if cmd.Flags().Changed("relay") {
+					c.RelayEnabled = enableRelay
+				}
 			})
 			if err != nil {
 				return err
 			}
-			offer := mgr.PairingOffer(saved.ListenAddr)
-			link, _ := relay.EncodePairingURL(offer)
-			out := map[string]any{"config": saved, "pairingUrl": link}
+			out := map[string]any{"config": saved}
 			var started *control.StartResult
 			if startDaemon {
 				exe, err := os.Executable()
@@ -274,9 +274,34 @@ func NewOnboardCmd() *cobra.Command {
 				started = &res
 				out["daemon"] = map[string]any{"spawned": res.Spawned, "pid": res.Instance.PID, "logPath": res.LogPath}
 			}
+			var link string
+			if started != nil {
+				ctx, cancel := context.WithTimeout(cmd.Context(), cmdutil.RequestTimeout)
+				defer cancel()
+				target := "ws://" + started.Instance.ListenAddr + "/ws"
+				cl := client.New(client.Options{URL: target, AuthToken: config.ReadLocalCredentialForTarget(mgr.HomeDir(), target), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+				if err := cl.Connect(ctx); err != nil {
+					return err
+				}
+				defer cl.Close()
+				if !started.Spawned {
+					if _, err := cl.ReloadDaemonConfig(ctx); err != nil {
+						return err
+					}
+				}
+				inv, err := cl.CreateInvitation(ctx, protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
+				if err != nil {
+					return err
+				}
+				link = inv.Link
+				out["pairingUrl"] = link
+			}
 			cmdutil.PrintOutput(out, func() {
 				fmt.Printf("Kaji configured at %s\n", mgr.HomeDir())
 				fmt.Printf("Listen: %s · Relay enabled: %v\n", saved.ListenAddr, saved.RelayEnabled)
+				if link == "" {
+					return
+				}
 				if qr, err := cmdutil.TerminalQR(link); err == nil {
 					fmt.Print(qr)
 				}

@@ -1242,14 +1242,6 @@ func (s *AppState) refreshAll() {
 		scheds, schedErr := cl.ListSchedules(ctx)
 		plugs, plugErr := cl.ListPlugins(ctx)
 		cfg, cfgErr := cl.GetDaemonConfig(ctx)
-		offer, offerErr := cl.GetPairingOffer(ctx)
-		var pairLink string
-		var offerPtr *protocol.PairingOffer
-		if offerErr == nil {
-			o := offer
-			offerPtr = &o
-			pairLink, _ = relay.EncodePairingURL(offer)
-		}
 
 		s.Scope.Post(func() {
 			if s.Client() != cl {
@@ -1310,8 +1302,6 @@ func (s *AppState) refreshAll() {
 				if cfgErr == nil && providersSince == s.providerPushes {
 					s.applyDaemonConfigRead(cfg)
 				}
-				s.PairingOffer.Set(offerPtr)
-				s.PairingLink.Set(pairLink)
 				// No workspace is selected for the user: without one Home shows (HomeShown), which is where the app lands and where a task dispatched with dispatch.send.stay leaves the user.
 			})
 			// Messages written while the host was away go out now that the agents and workspaces their files upload into are known.

@@ -72,12 +72,15 @@ func ResolveHomeDir(override string) (string, error) {
 	return filepath.Join(home, ".kaji"), nil
 }
 
-// DefaultConfig returns sensible Paseo-compatible defaults.
+// DefaultRelayURL is the public rendezvous for new Kaji hosts.
+const DefaultRelayURL = "wss://kaji-relay.yldm.ai/ws"
+
+// DefaultConfig returns the initial host settings.
 func DefaultConfig() protocol.DaemonConfig {
 	return protocol.DaemonConfig{
 		ListenAddr:           "127.0.0.1:6767",
-		RelayEnabled:         false,
-		RelayURL:             "wss://relay.paseo.sh",
+		RelayEnabled:         true,
+		RelayURL:             DefaultRelayURL,
 		RelayUseTLS:          true,
 		RequireProtected:     true,
 		DefaultProvider:      "claude",
@@ -237,6 +240,10 @@ func (m *Manager) PairingOffer(listenAddr string) protocol.PairingOffer {
 	if m.config.RelayEnabled {
 		if m.config.RelayURL != "" {
 			offer.RelayURL = m.config.RelayURL
+			// A remote scanner would send its invitation to its own loopback listener.
+			if strings.HasPrefix(normalizeLoopbackTarget(listenAddr), "localhost:") {
+				offer.DirectURL = ""
+			}
 		} else {
 			offer.RelayURL = "ws://" + listenAddr + "/relay/ws"
 		}

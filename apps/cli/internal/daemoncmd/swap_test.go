@@ -22,6 +22,7 @@ import (
 const swapHelperEnv = "SWAP_TEST_HELPER_DAEMON"
 
 func TestMain(m *testing.M) {
+	_ = os.Setenv("KAJI_DISABLE_DEFAULT_RELAY", "1")
 	if os.Getenv(swapHelperEnv) == "1" && len(os.Args) > 2 && os.Args[1] == "daemon" && os.Args[2] == "run" {
 		os.Exit(runSwapHelperDaemon(os.Args[3:]))
 	}

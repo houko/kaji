@@ -6,11 +6,13 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
 )
@@ -83,12 +85,19 @@ func (d *Daemon) restartRelayConnector() {
 	cfg := d.cfgMgr.Config()
 	d.conn.relayM.Lock()
 	defer d.conn.relayM.Unlock()
+	endpoint := strings.TrimSpace(cfg.RelayURL)
+	enabled := cfg.RelayEnabled && !d.opts.StudioPractice && endpoint != "" && !strings.HasSuffix(strings.TrimRight(endpoint, "/"), "/relay/ws")
+	if endpoint == config.DefaultRelayURL && os.Getenv("KAJI_DISABLE_DEFAULT_RELAY") == "1" {
+		enabled = false
+	}
+	if current := d.conn.relay; current != nil && enabled && current.endpoint == endpoint && current.useTLS == cfg.RelayUseTLS {
+		return
+	}
 	if d.conn.relay != nil {
 		d.conn.relay.stop()
 		d.conn.relay = nil
 	}
-	endpoint := strings.TrimSpace(cfg.RelayURL)
-	if !cfg.RelayEnabled || endpoint == "" || strings.HasSuffix(strings.TrimRight(endpoint, "/"), "/relay/ws") {
+	if !enabled {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
