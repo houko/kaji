@@ -139,7 +139,7 @@ func fitPromenade(scene *scenemodel.Built) error {
 			return err
 		}
 	}
-	return nil
+	return city.SetDaySky(scene)
 }
 
 // Use flat triangles for the inlays so the fine graduations stay round without adding a stack of extruded cylinders.

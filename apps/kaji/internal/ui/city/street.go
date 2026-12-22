@@ -86,12 +86,29 @@ func build(night bool) (*district, error) {
 		return nil, err
 	}
 	env := &scene.Environment
+	if !night {
+		if err := SetDaySky(scene); err != nil {
+			return nil, err
+		}
+	}
 	env.ToneMap.Operator = render3d.ToneMapNeutral
 	ao := render3d.DefaultSSAOConfig()
 	ao.Radius, ao.Intensity, ao.SampleCount = .44, 1.7, 12
 	env.SSAO, env.HasSSAO = ao, true
 
 	return bindStreet(scene)
+}
+
+// SetDaySky replaces only the visible panorama after the street HDR has been baked into the diffuse and specular lighting. The waterfront horizon stays clear on both sides of the crossing.
+func SetDaySky(scene *scenemodel.Built) error {
+	sky, err := render3d.GradientSkyHDRCubemap(
+		[3]float32{.025, .18, .43}, [3]float32{.55, .76, .93}, [3]float32{.23, .31, .36}, 32,
+	)
+	if err != nil {
+		return err
+	}
+	scene.Environment.SkyCubemap = sky
+	return nil
 }
 
 // StreetMotion animates the visible continuation of the same street outside the campus gate.

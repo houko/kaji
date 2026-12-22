@@ -167,7 +167,15 @@ func (b *fittings) concourse(accent, index int) {
 		if plaza {
 			width = 7.48
 		}
-		b.box(curb, s*(10-width/2), -.047, -2.31, width, .109, 4.61)
+		b.box(0x797873, s*(10-width/2), -.05, -2.31, width, .105, 4.61)
+		for j := range 8 {
+			x := s * (10 - (float32(j)+.5)*width/8)
+			tint := []int{0x9e9b92, 0xaba99d, 0xa7a399, 0xa5a399}[(j+index)%4]
+			b.box(tint, x, -.007, -2.31, width/8-.012, .032, 4.596)
+		}
+		// Stone plinths meet the feet of the two benches, which face each other across the walkway.
+		b.box(0x59574f, s*5.8, .011, -1.55, 4.56, .024, 2.29)
+		b.box(0x59574f, s*7.35, .011, 9.17, 4.56, .024, 2.29)
 		b.box(curb, s*(10-width/2), -.035, -4.59, width, .18, .19)
 		x := s * 8.85
 		b.cylinder(steel, x, 2.31, -2.77, .096, 4.62)
