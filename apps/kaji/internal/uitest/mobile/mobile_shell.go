@@ -593,8 +593,8 @@ func StudioMobile(t *testing.T) {
 // CampusPairing starts with no daemon URL or preselected host. The only
 // workspace comes from the daemon the player pairs from the pairing page.
 func CampusPairing(t *testing.T) {
-	if !fixture.Headless() {
-		t.Skip("requires the simulated phone idiom with no preconfigured host")
+	if !fixture.Headless() && !strings.HasPrefix(nsgotest.Target(), "ios") {
+		t.Skip("requires a phone idiom with no preconfigured host")
 	}
 	host, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
@@ -616,8 +616,22 @@ func CampusPairing(t *testing.T) {
 		t.Fatal("unpaired phone was given a local workspace")
 	}
 	app.Press("id:campus-add-host")
-	app.Type("id:add-host-name", "Host computer")
+	app.WaitFor("id:add-host-url", 3*time.Second)
+	if app.Enabled("id:add-host-submit") || app.Exists("id:add-host-name") || app.Exists("id:tailnet-device") {
+		t.Fatal("the empty form asks for more than a link")
+	}
+	app.Settle()
+	app.Screenshot("pairing/add-computer")
+	app.Type("id:add-host-url", "nonsense")
+	app.Press("id:add-host-submit")
+	app.WaitFor("id:add-host-error >> text:not a Kaji pairing link", 3*time.Second)
+	app.Settle()
+	app.Screenshot("pairing/add-computer-error")
+	// A bare address has no name of its own.
+	app.Clear("id:add-host-url")
 	app.Type("id:add-host-url", host.WSURL())
+	app.WaitForGone("id:add-host-error", 3*time.Second)
+	app.Type("id:add-host-name", "Host computer")
 	app.Press("id:add-host-submit")
 	app.WaitFor("id:control-room-surface >> text:Host computer", 6*time.Second)
 	fixture.TabSelected(t, app, "tab-control")
@@ -628,4 +642,51 @@ func CampusPairing(t *testing.T) {
 	app.WaitFor("id:ws-row-"+ws.Workspace.ID, 8*time.Second)
 	app.Press("id:ws-row-" + ws.Workspace.ID)
 	app.WaitFor("id:workspace-surface", 4*time.Second)
+}
+
+// MobilePairAgain opens a phone whose computer was paired through the relay Kaji no longer has: the page says why nothing shows, and its bar pairs the computer again instead of dialing nowhere.
+func MobilePairAgain(t *testing.T) {
+	if !fixture.Headless() && !strings.HasPrefix(nsgotest.Target(), "ios") {
+		t.Skip("requires a phone idiom with no preconfigured host")
+	}
+	host, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { host.Close() })
+	inv, err := host.CreateInvitation(protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return shell.RootWithOptions(cx, state.BootOptions{SkipFirstRun: true})
+	}, nsgotest.Idiom(core.IdiomPhone), nsgotest.Size(390, 844), nsgotest.Storage(map[string]string{
+		"kaji.language":    `{"version":0,"value":"en"}`,
+		"kaji.remoteHosts": `{"version":0,"value":"[{\"id\":\"office\",\"name\":\"Office\",\"url\":\"wss://relay.example.test/ws\",\"relayUrl\":\"wss://relay.example.test/ws\",\"pubKey\":\"k\"}]"}`,
+	}))
+	app.WaitFor("id:connect-office", 3*time.Second)
+	app.Press("id:connect-office")
+	app.WaitFor("id:phone-pair-again", 5*time.Second)
+	if app.Exists("id:phone-reconnect") {
+		t.Fatal("the bar offers to reconnect to a computer without an address")
+	}
+	fixture.PressMobileTab(app, "tab-home")
+	app.WaitFor("id:phone-unreached >> text:paired through a relay", 3*time.Second)
+	app.Settle()
+	app.Screenshot("pairing/pair-again")
+	for _, tab := range []string{"tab-control", "tab-spaces", "tab-bots"} {
+		fixture.PressMobileTab(app, tab)
+		app.WaitFor("id:phone-unreached", 3*time.Second)
+		app.Settle()
+		app.Screenshot("pairing/offline-" + tab)
+	}
+	app.Press("id:phone-pair-again")
+	app.WaitFor("id:add-host-url", 3*time.Second)
+	app.Type("id:add-host-url", inv.Link)
+	if app.Exists("id:add-host-name") {
+		t.Fatal("an invitation brings the computer's name")
+	}
+	app.Press("id:add-host-submit")
+	app.WaitForGone("id:add-host-dialog", 5*time.Second)
+	app.WaitForGone("id:phone-offline", 8*time.Second)
 }

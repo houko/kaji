@@ -316,6 +316,7 @@ func TestKajiCampusWalk(t *testing.T)         { navigation.CampusWalk(t) }
 func TestKajiCampusStars(t *testing.T)        { navigation.CampusStars(t) }
 func TestKajiCampusQuest(t *testing.T)        { navigation.CampusQuest(t) }
 func TestKajiCampusPairing(t *testing.T)      { mobile.CampusPairing(t) }
+func TestKajiMobilePairAgain(t *testing.T)    { mobile.MobilePairAgain(t) }
 func TestKajiCampusLandscape(t *testing.T)    { navigation.CampusLandscape(t) }
 func TestKajiJournalReturn(t *testing.T)      { navigation.JournalReturn(t) }
 func TestKajiCampus(t *testing.T)             { navigation.Campus(t) }

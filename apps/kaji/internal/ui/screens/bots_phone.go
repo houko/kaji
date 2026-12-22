@@ -279,10 +279,12 @@ func botsHubPhoneList(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 func botsPhoneEmpty(cx *core.Scope, app *state.AppState) core.Node {
-	return phone.Empty(cx, "bots-empty-state", lucide.Bot, func() string { return locales.BotsEmptyTitle(cx) }, func() string { return locales.BotsEmptyBody(cx) },
-		phone.Button{TestID: "bots-empty-new-btn", Kind: phone.Primary, Text: func() string { return locales.BotsNewBot(cx) }, OnPress: func() { app.Bots.OpenNewBot("templates") }},
-		phone.Button{TestID: "bots-empty-import-btn", Text: func() string { return locales.BotsModalTabImport(cx) }, OnPress: func() { app.Bots.OpenNewBot("import") }},
-	)
+	return core.Show{When: func() bool { return phone.Online(app) }, Then: func(cx *core.Scope) core.Node {
+		return phone.Empty(cx, "bots-empty-state", lucide.Bot, func() string { return locales.BotsEmptyTitle(cx) }, func() string { return locales.BotsEmptyBody(cx) },
+			phone.Button{TestID: "bots-empty-new-btn", Kind: phone.Primary, Text: func() string { return locales.BotsNewBot(cx) }, OnPress: func() { app.Bots.OpenNewBot("templates") }},
+			phone.Button{TestID: "bots-empty-import-btn", Text: func() string { return locales.BotsModalTabImport(cx) }, OnPress: func() { app.Bots.OpenNewBot("import") }},
+		)
+	}, Else: func(cx *core.Scope) core.Node { return phone.Unreached(cx, app) }}
 }
 
 // counted is a tab's label with how many of its items wait for the owner.

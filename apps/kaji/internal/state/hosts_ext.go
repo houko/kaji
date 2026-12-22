@@ -76,6 +76,21 @@ func hostKey(h HostEntry) string {
 // errHostNeedsPairing reports a saved host that was only reachable through the relay Kaji no longer has.
 var errHostNeedsPairing = errors.New("host has no address; pair it again over Tailscale")
 
+func (h HostEntry) needsPairing() bool {
+	return h.URL == "" && !h.IsLocal && h.Transport != HostTransportSSH
+}
+
+// ActiveHostNeedsPairing reports whether the current host has no address left to dial, so only pairing it again brings it back (tracked).
+func (s *AppState) ActiveHostNeedsPairing() bool {
+	id := s.ActiveHostID.Get()
+	for _, h := range s.Hosts.Get() {
+		if h.ID == id {
+			return h.needsPairing()
+		}
+	}
+	return false
+}
+
 // decodeSavedHosts reads the persisted hosts. A host paired through the former relay kept the relay's address as its own, which must never be dialed: it would hand the host's credential to the relay.
 func decodeSavedHosts(raw string) []HostEntry {
 	var saved []struct {
@@ -98,7 +113,7 @@ func decodeSavedHosts(raw string) []HostEntry {
 // resolveDialURL returns the WebSocket URL for a host, starting its SSH proxy when the host uses SSH.
 func (s *AppState) resolveDialURL(host HostEntry) (string, error) {
 	if host.Transport != HostTransportSSH {
-		if host.URL == "" && !host.IsLocal {
+		if host.needsPairing() {
 			return "", errHostNeedsPairing
 		}
 		return host.URL, nil

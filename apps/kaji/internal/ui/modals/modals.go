@@ -399,7 +399,13 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 			if input == "" {
 				input = urlVal.GetUntracked()
 			}
-			if offer, e := relay.DecodePairingURL(input); e == nil && offer.TailnetURL != "" && tailnet.Supported && !tailnetReady.GetUntracked() {
+			input = strings.TrimSpace(input)
+			offer, e := relay.DecodePairingURL(input)
+			if e != nil && input != "" && !strings.HasPrefix(input, "ws://") && !strings.HasPrefix(input, "wss://") {
+				errVal.Set(locales.PairingBadLink(cx))
+				return
+			}
+			if e == nil && offer.TailnetURL != "" && tailnet.Supported && !tailnetReady.GetUntracked() {
 				errVal.Set(locales.TailnetLoginNeeded(cx))
 				return
 			}
@@ -420,6 +426,13 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 		app.AddHostOpen.Set(false)
 	}
 
+	if cx.Env().Idiom() == core.IdiomPhone {
+		return addHostSheet(cx, app, addHostForm{
+			name: nameVal, link: urlVal, err: errVal, tailnetReady: tailnetReady,
+			scanned: func() (string, string) { r := scanned.Get(); return r.link, r.host },
+			scan:    scan, submit: submit,
+		})
+	}
 	return motion.Dialog{
 		TestID:    "add-host-dialog",
 		Open:      app.AddHostOpen.Get,
