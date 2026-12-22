@@ -11,7 +11,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -22,8 +21,16 @@ func (o *OpenCodeProvider) Compact(ctx context.Context, req CompactRequest, sink
 	if req.Resume == nil || req.Resume.SessionID == "" {
 		return TurnResult{}, errors.New("this agent has no OpenCode session to compact yet")
 	}
-	if strings.ToLower(strings.TrimSpace(os.Getenv("KAJI_OPENCODE_TRANSPORT"))) == "cli" || usesPluginLaunch(req.TurnRequest) {
+	if openCodeForcedCLI() || usesPluginLaunch(req.TurnRequest) {
 		return TurnResult{}, ErrCompactionUnsupported
+	}
+	if o.isV2(ctx, req.Launch) {
+		// OpenCode 2 compacts through its /compact command and answers the prompt once the summary is stored.
+		turn := req.TurnRequest
+		turn.Launch = openCodeACPLaunch(turn.Launch)
+		turn.Prompt = compactCommand(req.Instructions)
+		turn.SystemPrompt = ""
+		return o.acp.RunTurn(ctx, turn, sink)
 	}
 	baseURL, release, err := o.ensureServer(ctx, req.Launch)
 	if err != nil {

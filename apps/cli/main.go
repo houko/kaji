@@ -15,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/cli/internal/lab"
 	"github.com/yldm-ai/kaji/apps/cli/internal/projectcmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/toolcmd"
+	"github.com/yldm-ai/kaji/apps/cli/internal/uicmd"
 )
 
 func main() {
@@ -44,6 +45,7 @@ func newRootCmd() *cobra.Command {
 	// Top-level Docker-style shortcuts
 	root.AddCommand(
 		lab.Command(),
+		uicmd.Command(),
 		newStudioCmd(),
 		agentcmd.NewRunCmd(),
 		agentcmd.NewListAgentsCmd("ls"),

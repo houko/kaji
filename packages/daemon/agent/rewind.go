@@ -371,6 +371,7 @@ func (m *Manager) endRewind(la *liveAgent) {
 		la.snap = saved
 	}
 	snapID := la.snap.ID
+	defer la.beginHandoverLocked()()
 	la.mu.Unlock()
 	if isCompactionSource(next.Source) {
 		// A compaction asked for during the rewind compacts the rewound session rather than reaching the provider as a prompt.

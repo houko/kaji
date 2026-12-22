@@ -552,6 +552,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 					return ui.Toasts{Toaster: app.Toasts, Placement: ui.ToastBottomEnd, Polite: true}
 				},
 			},
+				cliActivity(cx),
 		}}},
 	}
 }
