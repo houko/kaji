@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kaji-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  workflows:
+    name: Lint workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.work
+          cache: false
+      - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+
+  backend:
+    name: Backend and CLI
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.work
+          cache-dependency-path: '**/go.sum'
+      - name: Vet and test the backend modules
+        run: |
+          modules=(./packages/{protocol,sshtunnel,relay,client,daemon}/... ./apps/cli/...)
+          go vet "${modules[@]}"
+          go test -timeout 15m "${modules[@]}"
+      - run: make cli
+      - name: Archive the Linux CLI
+        if: github.event_name == 'workflow_dispatch'
+        run: tar -C bin -czf kaji-linux-amd64.tar.gz kaji
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: kaji-linux-amd64
+          path: kaji-linux-amd64.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  desktop:
+    name: Desktop and companion tools
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.work
+          cache-dependency-path: '**/go.sum'
+      - name: Vet and test the desktop app and stage companion
+        run: |
+          go vet ./apps/kaji/... ./apps/kaji/tools/kaji-stage/...
+          go test -timeout 40m ./apps/kaji/... ./apps/kaji/tools/kaji-stage/...
+      - run: make build TARGET=macos_arm64

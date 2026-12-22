@@ -4,13 +4,19 @@ on:
     tags: ['v[0-9]*']
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency: desktop-release-${{ github.ref }}
 
 jobs:
-  publish:
+  verify:
     if: github.repository == 'yldm-ai/kaji'
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: verify
+    permissions:
+      contents: write
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
