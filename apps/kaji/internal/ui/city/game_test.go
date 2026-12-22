@@ -174,6 +174,9 @@ func TestBuildCity(t *testing.T) {
 			t.Fatalf("only %d complete PBR materials", len(scans))
 		}
 		root := scene.Objects["waterfront"]
+		if rail := root.FindByName("viaduct"); rail == nil || !rail.Visible || !scene.train.Visible {
+			t.Fatal("missing elevated railway in standalone city")
+		}
 		for v := range count {
 			for _, prefix := range []string{"venue_", "room_"} {
 				n := root.FindByName(prefix + strconv.Itoa(int(v)))

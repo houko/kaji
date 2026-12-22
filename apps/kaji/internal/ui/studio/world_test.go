@@ -406,8 +406,13 @@ func TestPromenadeAssembly(t *testing.T) {
 		}
 	}
 	street := scene.Objects["waterfront"]
-	if street == nil || street.FindByName("venue_0") == nil || street.FindByName("viaduct") == nil {
+	if street == nil || street.FindByName("venue_0") == nil || street.FindByName("wheel") == nil {
 		t.Fatal("missing street at the gate")
+	}
+	for _, name := range []string{"viaduct", "train"} {
+		if n := street.FindByName(name); n != nil && n.Visible {
+			t.Errorf("%s visible above Star Gate", name)
+		}
 	}
 	w := world{built: scene}
 	for i, id := range promenade {
