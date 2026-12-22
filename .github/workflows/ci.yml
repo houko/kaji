@@ -120,5 +120,8 @@ jobs:
         if: steps.access.outputs.skip != 'true'
         run: |
           go vet ./apps/kaji/...
-          go test -timeout 40m ./apps/kaji/...
+          go build -o "$RUNNER_TEMP/kaji-cli" ./apps/cli
+          git config --global user.name 'Kaji CI'
+          git config --global user.email 'ci@example.invalid'
+          KAJI_CLI_PATH="$RUNNER_TEMP/kaji-cli" go test -timeout 40m ./apps/kaji/...
           make build TARGET=macos_arm64
