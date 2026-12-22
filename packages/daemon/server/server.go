@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -56,6 +57,7 @@ var Version = "0.1.0.1"
 // Options configures a Kaji daemon server instance.
 type Options struct {
 	StudioPractice bool
+	PracticeLAN    bool // let a practice daemon listen on a private network address, where every client needs an invitation or a password
 	HomeDir        string
 	ListenAddr     string // overrides config.yaml if non-empty
 	DesktopManaged bool
@@ -241,6 +243,12 @@ func Start(opts Options) (*Daemon, error) {
 			return nil, errors.New("start this isolated home with --studio-practice")
 		} else if !os.IsNotExist(e) {
 			return nil, e
+		}
+	}
+	if opts.PracticeLAN && !cfgMgr.PasswordConfigured() {
+		// Without a password every client that reaches the port would be the owner. Nobody learns this one: devices pair with an invitation.
+		if err := cfgMgr.SetPassword(rand.Text()); err != nil {
+			return nil, err
 		}
 	}
 	// Single-instance lock: two daemons must never share one KAJI_HOME (SQLite, PID record, PTY workers).

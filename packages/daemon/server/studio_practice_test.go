@@ -3,11 +3,14 @@
 package server
 
 import (
+	"context"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -104,4 +107,57 @@ func TestPracticeOpening(t *testing.T) {
 		t.Fatal(err)
 	}
 	check()
+}
+
+// A practice daemon in the local network lets nobody in without an invitation.
+func TestPracticeLANNeedsInvitation(t *testing.T) {
+	conn, err := net.Dial("udp4", "192.0.2.1:9")
+	if err != nil {
+		t.Skip("no network")
+	}
+	ip := conn.LocalAddr().(*net.UDPAddr).IP
+	conn.Close()
+	if !ip.IsPrivate() {
+		t.Skip("no private network address")
+	}
+	for _, addr := range []string{"0.0.0.0:0", "8.8.8.8:0"} {
+		if d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: addr, StudioPractice: true, PracticeLAN: true}); err == nil {
+			d.Close()
+			t.Fatal("listened on ", addr)
+		}
+	}
+	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: net.JoinHostPort(ip.String(), "0"), StudioPractice: true, PracticeLAN: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	list := func(token string) error {
+		cl := client.New(client.Options{URL: d.WSURL(), ClientID: "phone", AuthToken: token}, client.EventHandlers{})
+		if err := cl.Connect(ctx); err != nil {
+			return err
+		}
+		defer cl.Close()
+		_, err := cl.ListProjects(ctx)
+		return err
+	}
+	for _, token := range []string{"", "guess"} {
+		if list(token) == nil {
+			t.Fatalf("token %q was let in", token)
+		}
+	}
+	inv, err := d.CreateInvitation(protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inv.Offer.DirectURL != d.WSURL() {
+		t.Fatalf("the invitation leads to %s, not %s", inv.Offer.DirectURL, d.WSURL())
+	}
+	if err := list(inv.Offer.AuthToken); err != nil {
+		t.Fatal(err)
+	}
+	if list(inv.Offer.AuthToken) == nil {
+		t.Fatal("an invitation paired twice")
+	}
 }

@@ -77,6 +77,7 @@ func newRootCmd() *cobra.Command {
 		agentcmd.NewArchiveAgentCmd(),
 		agentcmd.NewLogsCmd(),
 		newDaemonCmd(),
+		daemoncmd.NewDemoCmd(),
 		agentcmd.NewAgentCmd(),
 		projectcmd.NewProjectCmd(),
 		projectcmd.NewWorkspaceCmd(),
