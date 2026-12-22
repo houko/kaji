@@ -48,7 +48,7 @@ type Floor struct {
 	Menu                                       bool
 	Portrait                                   bool
 	Star, Spirit, Map, Closeup, Explore, Night bool
-	Jump, Approach                             int
+	Jump, Approach, Walk                       int
 	// Office lays the rooms out around one hall instead of swapping a single set.
 	Office bool
 	// Crews holds every office room's people in the studio's room order when Office; nil when !Office. It is a pointer so Floor stays comparable for core.NewMemo: build a new array when anything changes and never mutate a published one.
@@ -147,6 +147,7 @@ type world struct {
 	walking                   bool
 	closeup, height, jumpTime float32
 	jumped, approached        int
+	walkRequest               int
 	focus                     int
 	room                      string
 	pending                   int
@@ -182,7 +183,7 @@ func (fr frame) turn(v vec) vec {
 }
 func (fr frame) at(local vec) vec { return fr.origin.Add(fr.turn(local)) }
 
-// A campus district sits north of a fixed terrace.
+// Outdoor landmarks sit north of the promenade.
 var district = frame{origin: vec{Z: -5}}
 
 // The office rooms in the floor plan's order, row by row from the north.
@@ -288,7 +289,7 @@ func (w *world) enter(room string) {
 	}
 }
 
-// visit walks along the corridors to another room. A campus district is a separate stage, so the player arrives at once.
+// The atlas still brings the player directly to a district, while office trips follow corridors.
 func (w *world) visit(room string) {
 	w.leaveObject()
 	r, ok := w.storey().room(room)
@@ -365,6 +366,11 @@ func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeL
 	}
 	if office {
 		furnishLounge(doc, company)
+	} else {
+		doc.Layers = append(doc.Layers, sceneformat.LayerDoc{Name: "promenade", Objects: []sceneformat.ObjectDoc{
+			{ID: "garden_west", Model: "models/garden.glb", X: -campusPitch},
+			{ID: "garden_east", Model: "models/garden.glb", X: campusPitch},
+		}})
 	}
 	if err := capacity.expand(doc); err != nil {
 		return nil, err
@@ -382,6 +388,8 @@ func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeL
 		if err := addFurnitureDistance(built, sources); err != nil {
 			return nil, err
 		}
+	} else if err := fitPromenade(built); err != nil {
+		return nil, err
 	}
 	return built, nil
 }
@@ -671,9 +679,8 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 		return
 	}
 	if f.Menu {
-		// Opening a room's panel on the way there finishes the trip.
-		if w.travel {
-			w.arrived()
+		if !w.office {
+			w.travel = false
 		}
 		w.walking = false
 		w.target = w.player
@@ -682,6 +689,10 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 			w.planner().route = nil
 		}
 		return
+	}
+	if !w.office && f.Walk != w.walkRequest {
+		w.startWalk(f.Walk - w.walkRequest)
+		w.walkRequest = f.Walk
 	}
 	if w.approached != f.Approach {
 		w.approached = f.Approach
@@ -697,7 +708,7 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 	if spin := float32(w.keys.Axis("orbit")); spin != 0 {
 		w.orbit += spin * dt * 1.6
 	}
-	w.orbit = max(-.72, min(.72, w.orbit))
+	w.orbit = max(-math.Pi/2, min(math.Pi/2, w.orbit))
 	x, z := float32(w.keys.Axis("x")), float32(w.keys.Axis("z"))
 	if x != 0 || z != 0 {
 		w.pending = -1
@@ -713,8 +724,7 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 			}
 		}
 	}
-	w.target.X = max(-3.35, min(3.35, w.target.X))
-	w.target.Z = max(.18, min(4.45, w.target.Z))
+	w.promenadeTarget(dt)
 	delta := w.target.Sub(w.player)
 	dist := delta.Len()
 	w.walking = dist > .01
@@ -728,6 +738,7 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 		}
 		stride := min(dt*speed, dist)
 		w.player = w.player.Add(delta.Scale(stride / dist))
+		w.crossDistrict()
 		w.yaw = float32(math.Atan2(float64(delta.X), float64(delta.Z)))
 		w.stride(stride, speed)
 	} else if w.travel {
@@ -994,6 +1005,9 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 		p, _, ok := cam.WorldToScreen(spot.Add(vec{Y: .9}), width, height)
 		if ok && math.Hypot(float64(x-p.X), float64(y-p.Y)) < float64(height*.095) {
 			w.target = spot
+			if !w.office {
+				w.travel = false
+			}
 			w.pending = -1
 			if w.office {
 				w.planner().route = nil
@@ -1070,8 +1084,8 @@ func View(cx *core.Scope, floor func() Floor, talk func(int), arrive func(room s
 
 // Stage keeps one renderer while a player travels between locations. The
 // software adapter uses a projected navigation chart instead of the GPU pass.
-func Stage(cx *core.Scope, id string, floor func() Floor, talk func(int)) core.Node {
-	return stage(cx, id, floor, talk, nil)
+func Stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive func(string)) core.Node {
+	return stage(cx, id, floor, talk, arrive)
 }
 
 func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive func(string), controls ...core.Node) core.Node {
@@ -1081,6 +1095,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 		w.upper = floor().Upper
 		w.level = floor().Level
 		w.hires = floor().Hires
+		w.walkRequest = floor().Walk
 		w.enter(floor().Room)
 	})
 	for _, key := range []string{"a", "d", "w", "s", "q", "e"} {

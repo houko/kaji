@@ -326,3 +326,91 @@ func TestSignTap(t *testing.T) {
 		t.Fatalf("a floor tap planned a corridor route %v", w.planner().route)
 	}
 }
+
+func TestPromenade(t *testing.T) {
+	for _, start := range promenade {
+		for _, dir := range []int{-1, 1} {
+			f := Floor{Room: start, Explore: true, Active: -1}
+			arrivals := 0
+			w := world{keys: input.NewActions(), arrive: func(room string) { f.Room = room; arrivals++ }}
+			w.enter(start)
+			finish := CampusNeighbor(start, dir)
+			f.Walk = dir
+			for i := 0; i < 260; i++ {
+				before := w.player.X + float32(campusIndex(w.room))*campusPitch
+				w.step(1.0/30, f, func(int) { t.Fatal("unexpected interaction") })
+				after := w.player.X + float32(campusIndex(w.room))*campusPitch
+				if absf(after-before) > .29 {
+					t.Fatalf("teleport at %s: %.2f to %.2f", start, before, after)
+				}
+			}
+			if finish == "" {
+				if arrivals != 0 || w.player != w.doorway() {
+					t.Fatal("left the end of the campus")
+				}
+				continue
+			}
+			if w.room != finish || f.Room != finish || arrivals != 1 || w.player.Sub(w.doorway()).Len() > .02 || w.travel {
+				t.Fatalf("walk from %s to %s ended at %s %v (%d arrivals)", start, finish, w.room, w.player, arrivals)
+			}
+			if w.spot(0) != positions[0] {
+				t.Fatal("displaced guide")
+			}
+			w.player = starPosition(f.Room)
+			f.Star = true
+			picked := false
+			w.step(.01, f, func(action int) { picked = action == PickStar })
+			if !picked {
+				t.Fatalf("missing star in %s", finish)
+			}
+		}
+	}
+}
+
+func TestPromenadeFreeMovement(t *testing.T) {
+	f := Floor{Room: "plaza", Explore: true}
+	w := world{keys: input.NewActions(), arrive: func(room string) { f.Room = room }}
+	w.enter(f.Room)
+	w.target = vec{X: 28, Z: 13}
+	for range 330 {
+		w.step(.033, f, func(int) {})
+	}
+	if f.Room != "guild" || w.player.Z != campusBack || absf(w.player.X-(28-campusPitch)) > .02 {
+		t.Fatalf("clipped at the old boundary: %s %v", w.room, w.player)
+	}
+	f.Walk = 1
+	w.step(.02, f, func(int) {})
+	f.Menu = true
+	before := w.player
+	w.step(.1, f, func(int) {})
+	if w.player != before || w.travel {
+		t.Fatal("opening the atlas skipped a crossing")
+	}
+	f.Menu = false
+	f.Room = "archive"
+	w.step(.02, f, func(int) {})
+	if w.room != f.Room || w.player != w.doorway() {
+		t.Fatal("atlas arrival drifted")
+	}
+}
+
+func TestPromenadeAssembly(t *testing.T) {
+	scene, err := prepareStage(false, staffCapacity{}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := world{built: scene}
+	for i, id := range promenade {
+		w.enter(id)
+		w.pose(Floor{Room: id, Explore: true})
+		if scene.Objects["bay"].Visible || !scene.Objects["garden"].Visible {
+			t.Fatalf("wrong terrace for %s", id)
+		}
+		for j := max(0, i-1); j <= min(i+1, len(promenade)-1); j++ {
+			root := scene.Objects[promenade[j]]
+			if !root.Visible || root.Local.Pos.X != float32(j-i)*campusPitch || root.FindByName("detail_walk_"+promenade[j]) == nil {
+				t.Fatalf("%s has a gap toward %s", id, promenade[j])
+			}
+		}
+	}
+}
