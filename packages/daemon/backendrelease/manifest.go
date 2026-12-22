@@ -35,7 +35,7 @@ type Release struct {
 
 func (r Release) Version() string { return strings.TrimPrefix(Version(r.Tag), "v") }
 
-// Version accepts canonical desktop release tags, never arbitrary download paths. A tag has four numbers, vMAJOR.MINOR.PATCH.BUILD; the three of v0.1.0 are still read.
+// Version accepts canonical desktop release tags, never arbitrary download paths. A tag has four numbers, vMAJOR.MINOR.PATCH.BUILD.
 func Version(tag string) string {
 	base, build := split(tag)
 	for _, v := range []string{base, build} {
@@ -49,16 +49,13 @@ func Version(tag string) string {
 	return tag
 }
 
-// split reads a tag as two semantic versions, which order it when compared in turn: v1.2.3.4-beta is v1.2.3 and v4.0.0-beta. A missing fourth number counts as 0.
+// split reads a tag as two semantic versions, which order it when compared in turn: v1.2.3.4-beta is v1.2.3 and v4.0.0-beta.
 func split(tag string) (base, build string) {
 	core, pre, hasPre := strings.Cut(tag, "-")
 	if hasPre {
 		pre = "-" + pre
 	}
 	parts := strings.Split(core, ".")
-	if len(parts) == 3 {
-		parts = append(parts, "0")
-	}
 	if len(parts) != 4 {
 		return "", ""
 	}

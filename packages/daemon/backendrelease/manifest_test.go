@@ -67,15 +67,15 @@ func TestReleasePolicy(t *testing.T) {
 	if _, err := Key([]byte("name: Kaji\n")); err == nil {
 		t.Fatal("missing key enabled updates")
 	}
-	for _, v := range []string{"1.1.0", "1.2.0", "1.3.0/../x", "1.4.0+debug", "", "1.5.0-dev.1"} {
-		if Newer(v, "1.2.0") {
+	for _, v := range []string{"1.1.0.0", "1.2.0.0", "1.3.0.0/../x", "1.4.0.0+debug", "", "1.5.0.0-dev.1", "1.6.0"} {
+		if Newer(v, "1.2.0.0") {
 			t.Errorf("accepted %q", v)
 		}
 	}
-	if !Newer("1.10.0", "1.2.0") || Newer("1.10.0", "unknown") {
+	if !Newer("1.10.0.0", "1.2.0.0") || Newer("1.10.0.0", "unknown") {
 		t.Fatal("version ordering")
 	}
-	ordered := []string{"0.1.0", "0.1.0.1-beta", "0.1.0.1-beta.2", "0.1.0.1", "0.1.0.2", "0.1.0.10", "0.1.1.0", "0.1.1.3", "0.2.0.0"}
+	ordered := []string{"0.1.0.0", "0.1.0.1-beta", "0.1.0.1-beta.2", "0.1.0.1", "0.1.0.2", "0.1.0.10", "0.1.1.0", "0.1.1.3", "0.2.0.0"}
 	for i, older := range ordered {
 		for j, newer := range ordered {
 			if got := Newer(newer, older); got != (j > i) {
@@ -83,7 +83,7 @@ func TestReleasePolicy(t *testing.T) {
 			}
 		}
 	}
-	for _, v := range []string{"0.1.0.01", "0.1.0.", "0.1.0.1.1", "0.1.0.x", "0.1.0.1+debug", "0.1.0.1-dev.1", "0.1.0.1/../x"} {
+	for _, v := range []string{"0.1.0", "0.1.0.01", "0.1.0.", "0.1.0.1.1", "0.1.0.x", "0.1.0.1+debug", "0.1.0.1-dev.1", "0.1.0.1/../x"} {
 		if Version("v"+v) != "" {
 			t.Errorf("accepted %q", v)
 		}
@@ -99,7 +99,7 @@ func TestReuseOnlyVerifiedFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(store.Root, "downloads", "v1.0.0")
+	dir := filepath.Join(store.Root, "downloads", "v1.0.0.0")
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestReuseOnlyVerifiedFile(t *testing.T) {
 	if err = os.WriteFile(path, data, 0700); err != nil {
 		t.Fatal(err)
 	}
-	r := Release{Tag: "v1.0.0", SHA256: devrelease.Hash(data), Size: int64(len(data))}
+	r := Release{Tag: "v1.0.0.0", SHA256: devrelease.Hash(data), Size: int64(len(data))}
 	target, err := r.Stage(t.Context(), home)
 	if err != nil || target.Binary != path {
 		t.Fatalf("cache: %+v, %v", target, err)
