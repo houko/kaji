@@ -204,7 +204,10 @@ func destinationCover(cx *core.Scope, id string, title func(*core.Scope) string,
 	if height < 240 {
 		pad, size = 16, 25
 	}
-	return motion.Button{TestID: "travel-" + id, LabelFunc: label, OnPress: func(core.PressEvent) { open() }, Style: core.Style{
+	if height < 164 {
+		pad, size = 10, 18
+	}
+	return motion.Button{TestID: id, LabelFunc: label, OnPress: func(core.PressEvent) { open() }, Style: core.Style{
 		FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Height: core.Pt(height), JustifyContent: core.JustifyEnd, Overflow: core.Hidden, CornerRadius: 18, Background: core.RGB(0x172539), Hover: &core.Style{Opacity: core.Alpha(.85)},
 	}, Children: []core.Node{
 		core.Image{Source: core.ImageSource{Data: data}, ResizeMode: core.Cover, Style: fill},
@@ -264,8 +267,8 @@ func (j *journey) atlas(cx *core.Scope) core.Node {
 		muted := func() core.Color { return core.RGB(0xa7bacd) }
 		content := []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, Gap: gap, Height: core.Pt(coverHeight)}, Children: []core.Node{
-				destinationCover(cx, "city", locales.CityTitle, cityCover, coverHeight, launch(downtown)),
-				destinationCover(cx, "beach", locales.BeachTitle, beachCover, coverHeight, launch(coast)),
+				destinationCover(cx, "travel-city", locales.CityTitle, cityCover, coverHeight, launch(downtown)),
+				destinationCover(cx, "travel-beach", locales.BeachTitle, beachCover, coverHeight, launch(coast)),
 			}},
 			core.View{Style: core.Style{Direction: core.Row, Gap: 16, AlignItems: core.AlignCenter, Margin: core.Edges{Top: gap / 2}}, Children: []core.Node{
 				ui.Textf(j.progress, 15, ui.Medium, muted),

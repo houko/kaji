@@ -1612,6 +1612,31 @@ func Beach(t *testing.T) {
 	}
 }
 
+// FieldConsole checks the compact launcher independently of the desktop atlas.
+func FieldConsole(t *testing.T) {
+	app, _ := fixture.StartTestApp(t, 390, 844, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.WaitFor("id:field-radio", 6*time.Second)
+	for _, size := range []core.Size{{Width: 390, Height: 844}, {Width: 372, Height: 791}, {Width: 320, Height: 640}} {
+		if size.Width != 390 {
+			app.Resize(size.Width, size.Height)
+		}
+		app.Settle()
+		app.Screenshot("field/console-" + strconv.Itoa(int(size.Width)))
+		for _, id := range []string{"radio-city", "radio-beach", "radio-pack", "radio-tools", "radio-transmission", "radio-choice-0", "radio-choice-1", "radio-choice-2", "radio-gate", "radio-log", "radio-studio"} {
+			f := app.Find("id:" + id).WindowFrame()
+			if f.Size.Width <= 0 || f.Origin.X < 0 || f.Origin.X+f.Size.Width > size.Width+1 {
+				t.Fatalf("%s clipped at %v: %v", id, size, f)
+			}
+		}
+		city := app.Find("id:radio-city").WindowFrame()
+		beach := app.Find("id:radio-beach").WindowFrame()
+		guide := app.Find("id:radio-transmission").WindowFrame()
+		if city.Size.Height < 96 || beach.Size.Height < 96 || city.Origin.X+city.Size.Width > beach.Origin.X || city.Origin.Y+city.Size.Height > guide.Origin.Y || guide.Size.Height > 200 {
+			t.Fatalf("expected two scene covers above a compact guide at %v, got %v %v %v", size, city, beach, guide)
+		}
+	}
+}
+
 // City visits both sides of the boulevard and returns without starting a task.
 func City(t *testing.T) {
 	app, daemon := fixture.StartTestApp(t, 1440, 960, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))

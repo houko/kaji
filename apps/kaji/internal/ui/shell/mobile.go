@@ -162,53 +162,87 @@ func hostSelection(cx *core.Scope, app *state.AppState) core.Node {
 	}}
 }
 
-// The radio has no camera, walking controls or local world. Its three
-// channels operate the same party draft, host commissions and reports.
+// The compact console shares destination covers with the atlas. Only an opened excursion mounts its scene.
 func (j *journey) fieldRadio(cx *core.Scope) core.Node {
 	a, p := j.app, j.party
 	channel := func() location { return place(j.here.Get()) }
 	guide := func() visitor { return j.guide(channel()) }
-	return core.View{TestID: "field-radio", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Background: ocean, Padding: core.Symmetric(12, 16), Gap: 14}, Children: []core.Node{
-		motion.Backdrop("harbor", core.RGBA(0x09132a, .85), core.RGBA(0x10233f, .48), core.RGBA(0x0b152e, .88), ocean),
-		motion.Sky(mint), core.View{TestID: "campus-ribbon", Style: core.Style{Direction: core.Row, Gap: 12, AlignItems: core.AlignCenter}, Children: []core.Node{
-			motion.Crest(lucide.Radio, 46, func() bool { return a.ConnStatus.Get() == "connected" }),
-			core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, Children: []core.Node{
-				ui.Textf(func() string { return locales.CampusField(cx) }, 12, ui.Medium, mint),
-				core.Text{ContentFunc: a.ActiveHostName, Style: core.Style{FontSize: 17, FontWeight: core.FontWeightSemibold, Color: ivory()}, MaxLines: 1},
-			}},
-			j.gearKey("radio-pack", 38), badge("radio-tools", lucide.Hammer, func() string { return locales.SkyTools(cx) }, false, func() { a.Shell.SelectMobileTab(state.MobileTabHome); j.setJournal(true) }),
-		}},
-		core.Scroll{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
-			core.View{Style: core.Style{Gap: 16, Padding: core.Symmetric(10, 6)}, Children: []core.Node{
-				core.View{Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter}, Children: []core.Node{
-					motion.Portrait("ceo", 32), ui.Textf(func() string { return "CEO    " + strconv.Itoa(j.xp()) + " XP" }, 14, ui.Medium, amber),
-					core.View{Style: core.Style{FlexGrow: 1}},
-					ui.Textf(func() string { return locales.StudioHistory(cx) + "   " + strconv.Itoa(len(p.game.Items())) }, 13, ui.Medium, mint),
-				}},
-				j.hotbar(cx), core.View{TestID: "radio-transmission", Style: core.Style{CornerRadius: 12, Overflow: core.Hidden, Gap: 12, Padding: core.All(18), BorderWidth: 1, BorderColor: core.RGB(0xd7b377), Background: core.RGBA(0x111c34, .95)}, Children: []core.Node{
-					core.Dynamic(func(cx *core.Scope) core.Node {
-						return core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Height: core.Pt(min(272, cx.Env().Window().Height*.32)), Overflow: core.Hidden, PointerEvents: core.PointerEventsNone}, Children: []core.Node{
-							motion.Backdrop(channel().guide, core.Transparent, core.Transparent, core.RGBA(0x111c34, .23), core.RGB(0x111c34)),
-						}}
-					}),
-					motion.Trim(),
-					core.View{Style: core.Style{Gap: 4}, StyleFunc: func() core.Style { return core.Style{Margin: core.Edges{Top: min(213, cx.Env().Window().Height*.25)}} }, Children: []core.Node{
-						ui.Textf(func() string { return channel().title(cx) }, 13, ui.Medium, mint), ui.Textf(func() string { return guide().name }, 23, ui.Semibold, amber),
+	muted := func() core.Color { return core.RGB(0xa7bacd) }
+	status := func() core.Color {
+		if a.ConnStatus.Get() == "connected" {
+			return mint()
+		}
+		return muted()
+	}
+	headerButton := func(id string, icon func() *core.SVG, label func() string, action func()) core.Node {
+		return motion.Button{TestID: id, LabelFunc: label, Tooltip: core.Text{ContentFunc: label}, OnPress: func(core.PressEvent) { action() }, Style: core.Style{Width: core.Pt(44), Height: core.Pt(44), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 14, Background: core.RGB(0x1e3042), Hover: &core.Style{Background: core.RGB(0x28415a)}}, Children: []core.Node{ui.Icon(icon, 20, ivory)}}
+	}
+	navButton := func(id string, nav state.NavSection, icon func() *core.SVG, title, label func(*core.Scope) string, action func()) core.Node {
+		color := func() core.Color {
+			if channel().nav == nav {
+				return amber()
+			}
+			return muted()
+		}
+		return motion.Button{TestID: id, LabelFunc: func() string { return label(cx) }, OnPress: func(core.PressEvent) { action() }, Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Height: core.Pt(54), Gap: 4, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 10, Hover: &core.Style{Background: core.RGB(0x1e3042)}}, Children: []core.Node{
+			ui.Icon(icon, 20, color), core.Text{ContentFunc: func() string { return title(cx) }, MaxLines: 1, StyleFunc: func() core.Style { return core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, Color: color()} }},
+		}}
+	}
+	return core.View{TestID: "field-radio", Style: core.Style{
+		FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0), Padding: core.Edges{Top: 14, Left: 16, Right: 16, Bottom: 6}, Gap: 12,
+		Gradients: []core.Gradient{core.LinearGradient(180, core.RGB(0x111e2e), core.RGB(0x080f18))},
+	}, Children: []core.Node{
+		core.View{TestID: "campus-ribbon", Style: core.Style{Direction: core.Row, Gap: 10, AlignItems: core.AlignCenter}, Children: []core.Node{
+			core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1), Gap: 3}, Children: []core.Node{
+				core.Text{ContentFunc: func() string { return locales.CampusField(cx) }, MaxLines: 1, Style: core.Style{FontSize: 21, FontWeight: core.FontWeightSemibold, Color: ivory()}},
+				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7}, Children: []core.Node{
+					core.View{StyleFunc: func() core.Style {
+						return core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 4, Background: status()}
 					}},
-					core.Text{ContentFunc: func() string { return guide().line }, Style: core.Style{FontSize: 15, Color: ivory()}},
+					core.Text{ContentFunc: a.ActiveHostName, MaxLines: 1, Style: core.Style{FontSize: 13, Color: muted(), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
+				}},
+			}},
+			headerButton("radio-pack", lucide.Backpack, func() string { return locales.CampusEquip(cx) }, func() { j.gear.open.Set(true) }),
+			headerButton("radio-tools", lucide.Hammer, func() string { return locales.SkyTools(cx) }, func() { a.Shell.SelectMobileTab(state.MobileTabHome); j.setJournal(true) }),
+		}},
+		core.Scroll{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Width: core.Pct(100)}, Children: []core.Node{
+			core.View{Style: core.Style{Width: core.Pct(100), Gap: 14, Padding: core.Edges{Top: 4, Bottom: 12}}, Children: []core.Node{
+				core.Dynamic(func(cx *core.Scope) core.Node {
+					height := max(core.Points(112), min(160, cx.Env().Window().Height*.19))
+					return core.View{Style: core.Style{Direction: core.Row, Gap: 10, Height: core.Pt(height)}, Children: []core.Node{
+						destinationCover(cx, "radio-city", locales.CityTitle, cityCover, height, func() { j.outing.Set(downtown) }),
+						destinationCover(cx, "radio-beach", locales.BeachTitle, beachCover, height, func() { j.outing.Set(coast) }),
+					}}
+				}),
+				core.View{Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter}, Children: []core.Node{
+					ui.Icon(lucide.Crown, 16, amber),
+					ui.Textf(func() string { return "CEO   " + strconv.Itoa(j.xp()) + " XP" }, 13, ui.Medium, amber),
+					core.View{Style: core.Style{FlexGrow: 1}},
+					core.Text{ContentFunc: func() string { return locales.StudioHistory(cx) + "   " + strconv.Itoa(len(p.game.Items())) }, MaxLines: 1, Style: core.Style{FontSize: 13, Color: muted(), FlexShrink: core.Shrink(1)}},
+				}},
+				core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
+					j.hotbar(cx),
+					core.View{TestID: "radio-transmission", Style: core.Style{Width: core.Pct(100), CornerRadius: 14, Gap: 10, Padding: core.All(16), Background: core.RGB(0x162230), BorderColor: core.RGB(0x253545), BorderWidth: 1}, Children: []core.Node{
+						core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9}, Children: []core.Node{
+							ui.Icon(lucide.Radio, 17, mint),
+							ui.Textf(func() string { return guide().name }, 17, ui.Semibold, ivory),
+							core.View{Style: core.Style{FlexGrow: 1}},
+							core.Text{ContentFunc: func() string { return channel().title(cx) }, MaxLines: 1, Style: core.Style{FontSize: 13, Color: mint(), FlexShrink: core.Shrink(1)}},
+						}},
+						core.Text{ContentFunc: func() string { return guide().line }, Style: core.Style{FontSize: 15, Color: core.RGB(0xd2dee9)}},
+					}},
 				}},
 				core.Show{When: p.writing.Get, Then: j.scroll, Else: func(cx *core.Scope) core.Node {
 					return dialogueChoices("radio-choice-", guide, core.Style{Gap: 10})
 				}},
-				ui.Textf(func() string { return locales.StudioOnHost(cx) }, 12, ui.Regular, mint),
+				core.Text{ContentFunc: func() string { return locales.StudioOnHost(cx) }, Style: core.Style{FontSize: 12, Color: muted(), TextAlign: core.TextAlignCenter}},
 			}},
 		}},
-		core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceAround, Gap: 6}, Children: []core.Node{
-			orb("radio-gate", lucide.Compass, func() string { return locales.SkyContract(cx) }, 46, false, func() { j.travel(state.NavHome) }),
-			orb("radio-city", lucide.BuildingComplex, func() string { return locales.CityTitle(cx) }, 46, false, func() { j.outing.Set(downtown) }),
-			orb("radio-beach", lucide.TreePalm, func() string { return locales.BeachTitle(cx) }, 46, false, func() { j.outing.Set(coast) }),
-			orb("radio-log", lucide.Telescope, func() string { return locales.SkyReport(cx) }, 46, false, func() { p.report.Set(""); j.travel(state.NavFleet) }),
-			badge("radio-studio", lucide.Crown, func() string { return locales.CampusOrders(cx) }, true, func() { a.SidebarOpen.Set(false); a.Shell.OpenMoreDestination(state.NavStudio); j.setJournal(true) }),
+		core.View{Style: core.Style{Height: core.Pt(1), Background: core.RGB(0x263545)}},
+		core.View{Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignCenter}, Children: []core.Node{
+			navButton("radio-gate", state.NavHome, lucide.Compass, locales.CampusPlaza, locales.SkyContract, func() { j.travel(state.NavHome) }),
+			navButton("radio-log", state.NavFleet, lucide.Telescope, locales.CampusFleet, locales.SkyReport, func() { p.report.Set(""); j.travel(state.NavFleet) }),
+			navButton("radio-studio", state.NavStudio, lucide.Crown, locales.CampusOrders, locales.CampusOrders, func() { a.SidebarOpen.Set(false); a.Shell.OpenMoreDestination(state.NavStudio); j.setJournal(true) }),
 		}},
 	}}
 }
