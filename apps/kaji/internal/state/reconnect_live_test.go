@@ -137,7 +137,7 @@ func makeStateTestCLIs(t *testing.T) (v1, v2 string) {
 	t.Setenv("KAJI_METADATA_GENERATION", "manual")
 	t.Setenv("SHELL", "/bin/sh")
 	t.Setenv("TERM", "xterm-256color")
-	return copyBin("kaji-0.1.0"), copyBin("kaji-0.2.0")
+	return copyBin("kaji-0.1.0.0"), copyBin("kaji-0.2.0.0")
 }
 
 func TestLiveReconnectHotSwapKeepsTerminalAndIncrementsConnGen(t *testing.T) {
@@ -191,7 +191,7 @@ func testLiveReconnect(t *testing.T, published bool) {
 	var cx *core.Scope
 	var s *AppState
 	runOnUI(func() {
-		cx = core.NewRoot(core.RootOptions{Updater: core.UpdaterState{Managed: core.UpdaterSelf, NativePreferences: true, AutomaticChecks: true, AutomaticDownloads: true, Releases: []core.UpdateRelease{{Version: "0.2.0"}}}, Post: func(fn func()) {
+		cx = core.NewRoot(core.RootOptions{Updater: core.UpdaterState{Managed: core.UpdaterSelf, NativePreferences: true, AutomaticChecks: true, AutomaticDownloads: true, Releases: []core.UpdateRelease{{Version: "0.2.0.0"}}}, Post: func(fn func()) {
 			select {
 			case posts <- fn:
 			default:
@@ -234,7 +234,7 @@ func testLiveReconnect(t *testing.T, published bool) {
 	}
 
 	waitFor("initial connect to v1", 15*time.Second, func() bool {
-		return s.ConnStatus.GetUntracked() == "connected" && s.ConnGen.GetUntracked() == 1 && s.ServerInfo.GetUntracked().Version == "0.1.0"
+		return s.ConnStatus.GetUntracked() == "connected" && s.ConnGen.GetUntracked() == 1 && s.ServerInfo.GetUntracked().Version == "0.1.0.0"
 	})
 
 	// Create a workspace and a live terminal on v1.
@@ -290,7 +290,7 @@ func testLiveReconnect(t *testing.T, published bool) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		dir := filepath.Join(store.Root, "downloads", "v0.2.0")
+		dir := filepath.Join(store.Root, "downloads", "v0.2.0.0")
 		if err = os.MkdirAll(dir, 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -306,10 +306,10 @@ func testLiveReconnect(t *testing.T, published bool) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		release := &backendrelease.Release{Tag: "v0.2.0", Size: info.Size(), SHA256: digest}
+		release := &backendrelease.Release{Tag: "v0.2.0.0", Size: info.Size(), SHA256: digest}
 		runOnUI(func() {
 			s.WatchDaemonUpdate(cx)
-			s.Lifecycle.Updates.Current.Set(DaemonUpdate{From: "0.1.0", To: "0.2.0", Phase: UpdateWaiting, release: release})
+			s.Lifecycle.Updates.Current.Set(DaemonUpdate{From: "0.1.0.0", To: "0.2.0.0", Phase: UpdateWaiting, release: release})
 		})
 		waitFor("released daemon selected", 45*time.Second, func() bool {
 			update := s.Lifecycle.Updates.Current.GetUntracked()
@@ -319,15 +319,15 @@ func testLiveReconnect(t *testing.T, published bool) {
 			}
 			return update.Phase == ""
 		})
-		if version, path, ok := devrelease.SelectedDaemon(home); !ok || version != "0.2.0" || path != bin {
+		if version, path, ok := devrelease.SelectedDaemon(home); !ok || version != "0.2.0.0" || path != bin {
 			t.Fatalf("selected daemon %q at %q", version, path)
 		}
 	} else {
-		res, err := ld.ReplaceWith(v2, "0.2.0")
+		res, err := ld.ReplaceWith(v2, "0.2.0.0")
 		if err != nil {
 			t.Fatalf("ReplaceWith v2: %v", err)
 		}
-		if res.RolledBack || res.Version != "0.2.0" {
+		if res.RolledBack || res.Version != "0.2.0.0" {
 			t.Fatalf("unexpected ReplaceWith result: %+v", res)
 		}
 	}
@@ -340,7 +340,7 @@ func testLiveReconnect(t *testing.T, published bool) {
 		if s.ConnGen.GetUntracked() < 2 {
 			return false
 		}
-		if s.ServerInfo.GetUntracked().Version != "0.2.0" {
+		if s.ServerInfo.GetUntracked().Version != "0.2.0.0" {
 			return false
 		}
 		if s.Lifecycle.PID.GetUntracked() == start1.Instance.PID || s.Lifecycle.PID.GetUntracked() == 0 {
