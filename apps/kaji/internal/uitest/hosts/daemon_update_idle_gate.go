@@ -110,12 +110,12 @@ func DaemonUpdateIdleGateVisualAcceptance(t *testing.T) {
 	ui.WaitForGone("id:daemon-update-notice", 3*time.Second)
 }
 
-// UpdateChannel checks that Settings > General opts a copy that reads an appcast (Sparkle here) into beta releases through the updater's release channel and back to stable ones.
+// UpdateChannel checks that a direct macOS build reading the signed manifest can switch between stable and beta releases.
 func UpdateChannel(t *testing.T) {
 	if !fixture.Headless() {
 		t.Skip("pins the updater's state")
 	}
-	app, _, _ := fixture.StartApprovalsTestApp(t, nsgotest.UpdaterState(core.UpdaterState{Managed: core.UpdaterSelf, AutomaticChecks: true, NativePreferences: true}))
+	app, _, _ := fixture.StartApprovalsTestApp(t, nsgotest.UpdaterState(core.UpdaterState{Managed: core.UpdaterSelf, AutomaticChecks: true, ReadsManifest: true}))
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
 	app.Press("id:settings-nav-general")
