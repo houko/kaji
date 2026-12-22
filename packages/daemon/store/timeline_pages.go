@@ -59,6 +59,15 @@ func (s *Store) ListTimelinePrompts(agentID string) ([]protocol.TimelineRow, err
 	return scanTimelineRows(agentID, q)
 }
 
+// TurnRows returns the active rows of one turn, oldest first.
+func (s *Store) TurnRows(agentID, turnID string) ([]protocol.TimelineRow, error) {
+	q, err := s.db.Query(`SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE agent_id = ? AND retired = 0 AND json_extract(item_json, '$.turnId') = ? ORDER BY seq ASC`, agentID, turnID)
+	if err != nil {
+		return nil, err
+	}
+	return scanTimelineRows(agentID, q)
+}
+
 func (s *Store) activeRowsBefore(agentID string, beforeSeq int64, limit int) ([]protocol.TimelineRow, error) {
 	q, err := s.db.Query(`SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE agent_id = ? AND retired = 0 AND seq < ? ORDER BY seq DESC LIMIT ?`, agentID, beforeSeq, limit)
 	if err != nil {

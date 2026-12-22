@@ -39,6 +39,8 @@ type TurnRequest struct {
 	// Launch carries a provider profile's command and environment overrides.
 	Launch     LaunchOverride
 	Background BackgroundReporter // optional agent-scoped reporter for background work and provider subagents
+	// Detachable marks a turn whose caller can take it up again after a daemon restart, so it may run in a worker process. Such a caller calls TurnResult.Settle once the outcome is stored.
+	Detachable bool
 	// AskPermissionResponse is the optional detailed variant of AskPermission; see AskPermissionDetailed.
 	AskPermissionResponse func(ctx context.Context, req protocol.AgentPermissionRequest) (protocol.PermissionResponseRequest, error)
 	// LaunchEnv and Wrap are plugin launch-only contributions (agent.open.before) applied to the harness process.
@@ -64,6 +66,15 @@ type TurnResult struct {
 	LastText    string
 	// Compaction carries the context window tokens before and after that a provider reported for a compaction; only Compact sets it.
 	Compaction *protocol.CompactionDetail
+	// Settle, when set, tells the worker process that ran the turn that its outcome is stored, so the worker can forget it.
+	Settle func() `json:"-"`
+}
+
+// Settled reports the turn's outcome as stored to the worker that ran it, if one did.
+func (r TurnResult) Settled() {
+	if r.Settle != nil {
+		r.Settle()
+	}
 }
 
 // Provider adapts an external or built-in coding agent harness.
@@ -83,6 +94,8 @@ type Registry struct {
 	order        []string
 	versionCache map[string]string
 	invalid      []string
+	// sessions runs provider sessions outside the daemon; nil keeps them in it.
+	sessions SessionHost
 	// ctx bounds background catalog probes; Close cancels it when the registry is replaced or the daemon stops.
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -229,7 +242,13 @@ func NewPracticeRegistry() *Registry {
 
 // NewRegistry creates the provider registry: built-in providers (Claude, Codex, OpenCode, Cursor, Kimi, Pi, OMP, Gemini) with their providers.<id> overrides, legacy custom ACP entries, provider profiles declared with `extends`, and the Demo provider.
 func NewRegistry(cfg protocol.DaemonConfig) *Registry {
+	return NewRegistryWithSessions(cfg, nil)
+}
+
+// NewRegistryWithSessions is NewRegistry with the sessions of the providers that support it running on host.
+func NewRegistryWithSessions(cfg protocol.DaemonConfig, host SessionHost) *Registry {
 	r := &Registry{
+		sessions:     host,
 		providers:    make(map[string]Provider),
 		versionCache: make(map[string]string),
 	}
@@ -295,6 +314,9 @@ func NewRegistry(cfg protocol.DaemonConfig) *Registry {
 }
 
 func (r *Registry) newProfile(id, kind string, base Provider, conf protocol.ProviderUserConf) *profileProvider {
+	if claude, ok := base.(*ClaudeProvider); ok && r.sessions != nil {
+		base = r.sessions.Wrap(claude, conf)
+	}
 	p := newProfileProvider(id, kind, base, conf)
 	p.ctx = r.ctx
 	return p
@@ -357,6 +379,9 @@ func (r *Registry) shutdown(force bool) {
 		}
 	}
 }
+
+// Sessions returns the host that runs provider sessions outside the daemon, or nil.
+func (r *Registry) Sessions() SessionHost { return r.sessions }
 
 // InvalidProfiles lists providers.<id> entries that could not be registered and why.
 func (r *Registry) InvalidProfiles() []string {

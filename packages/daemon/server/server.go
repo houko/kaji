@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"log/slog"
 	"net"
 	"net/http"
@@ -21,6 +22,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/agent"
+	"github.com/yldm-ai/kaji/packages/daemon/agentworker"
 	"github.com/yldm-ai/kaji/packages/daemon/boards"
 	"github.com/yldm-ai/kaji/packages/daemon/bots"
 	"github.com/yldm-ai/kaji/packages/daemon/browsertools"
@@ -73,7 +75,7 @@ type Options struct {
 	RemoteDesktopBackend remotedesktop.Backend
 	// OnLifecycle receives restart/shutdown requests after the daemon has closed itself; nil means restart RPCs are refused and shutdown only closes the daemon.
 	OnLifecycle func(LifecycleIntent)
-	// WorkerBinary is the kaji CLI executable used for detached PTY workers; empty falls back to the current executable when it is the kaji CLI.
+	// WorkerBinary is the kaji CLI executable used for detached terminal and agent workers; empty falls back to the current executable when it is the kaji CLI.
 	WorkerBinary string
 	// Providers are registered beside the configured providers and kept across provider reloads (tests and embedders that bring their own agent).
 	Providers []providers.Provider
@@ -86,11 +88,13 @@ type Daemon struct {
 	git       *git.Service
 	files     *files.Service
 	providers *providers.Registry
-	agents    *agent.Manager
-	profiles  *profiles.Manager
-	terminals *terminal.Manager
-	scripts   *scripts.Manager
-	schedules *schedule.Runner
+	// agentWorkers runs agent sessions in processes that outlive the daemon; nil where they are not available.
+	agentWorkers *agentworker.Host
+	agents       *agent.Manager
+	profiles     *profiles.Manager
+	terminals    *terminal.Manager
+	scripts      *scripts.Manager
+	schedules    *schedule.Runner
 	// boards keeps the Kanban boards and moves their cards as card agents work (see handlers_boards.go).
 	boards *boards.Dispatcher
 	// bots manages persistent Orca Bots, their memory/soul files, items, groups, Look Around, and webhooks (see handlers_bots.go).
@@ -112,7 +116,7 @@ type Daemon struct {
 	conn          *connectedHostsState // connected clients, host links/routes, network tunnel
 
 	// secrets keeps the write-only secrets injected into workspace processes and masked in their output (see handlers_secrets.go).
-	secrets *secrets.Service
+	secrets       *secrets.Service
 	preferencesMu sync.Mutex
 
 	// awake holds the host sleep assertion per DaemonConfig.KeepAwake.
@@ -261,12 +265,18 @@ func Start(opts Options) (*Daemon, error) {
 		lock.Release()
 		return nil, err
 	}
+	workerBin := opts.WorkerBinary
+	if workerBin == "" {
+		workerBin = resolvePTYWorkerBinary()
+	}
+	workers := startAgentWorkers(workerBin, cfgMgr.HomeDir(), opts)
 	d := &Daemon{
 		cfgMgr:           cfgMgr,
+		agentWorkers:     workers,
 		store:            st,
 		git:              git.NewService(),
 		files:            files.NewService(),
-		providers:        opts.providerRegistry(cfgMgr.Config()),
+		providers:        opts.providerRegistry(cfgMgr.Config(), workers),
 		plugins:          plugins.NewManager(st),
 		profiles:         profiles.NewManager(st),
 		usage:            usage.NewService(st),
@@ -306,6 +316,8 @@ func Start(opts Options) (*Daemon, error) {
 		return nil, err
 	}
 	d.agents = am
+	secret := cfgMgr.KeyPair().SecretKey
+	am.SetAgentTokenKey(secret[:])
 	am.SetSecretSource(agentSecrets{d: d})
 	am.SetHandoffTokenBudget(func() int { return d.cfgMgr.Config().EffectiveHandoffTokenBudget() })
 	am.SetTurnStallMinutes(func() int { return cfgMgr.Config().TurnStallMinutes })
@@ -323,10 +335,6 @@ func Start(opts Options) (*Daemon, error) {
 	d.terminals = terminal.NewManager(func(info protocol.TerminalInfo) {
 		d.broadcastSessionEvent(protocol.MsgTerminalUpdateEvent, info)
 	})
-	workerBin := opts.WorkerBinary
-	if workerBin == "" {
-		workerBin = resolvePTYWorkerBinary()
-	}
 	if workerBin != "" {
 		d.terminals.SetWorkerLauncher(workerBin, []string{"_pty-worker"}, cfgMgr.HomeDir())
 		d.terminals.RestoreDetached()
@@ -507,6 +515,7 @@ func Start(opts Options) (*Daemon, error) {
 	}()
 	d.startPluginRuntime()
 	// Prompts the previous daemon held for its restart start now.
+	d.agents.ReattachSessions()
 	go d.agents.ResumeHeldTurns()
 	if opts.StudioPractice {
 		d.bots.StartPractice(func(err error) { d.logger().Error("studio rehearsal paused", "error", err) })
@@ -543,6 +552,10 @@ func (d *Daemon) Close() {
 	d.mu.Unlock()
 	if d.agents != nil {
 		d.agents.CaptureRunningForRestart()
+	}
+	if d.agentWorkers != nil {
+		// Turns that run in workers go on; the next daemon takes them up again.
+		d.agentWorkers.Detach()
 	}
 	// After running turns were marked for resume: stopping the providers kills their helper processes (Claude sessions), which ends those turns.
 	if d.providers != nil {
@@ -2271,6 +2284,20 @@ func nonEmptyStr(vals ...string) string {
 		}
 	}
 	return "workspace"
+}
+
+// startAgentWorkers reattaches the agent workers a previous daemon left running. Without a kaji executable, or on a platform without detached processes, it returns nil and agent sessions run in the daemon.
+func startAgentWorkers(workerBin, home string, opts Options) *agentworker.Host {
+	if workerBin == "" || opts.StudioPractice {
+		return nil
+	}
+	host, err := agentworker.NewHost(agentworker.HostOptions{Command: []string{workerBin, "_agent-worker"}, Dir: filepath.Join(home, "agent-workers"), Version: Version})
+	if err != nil {
+		log.Printf("agent sessions run in the daemon: %v", err)
+		return nil
+	}
+	host.Restore()
+	return host
 }
 
 // resolvePTYWorkerBinary returns the local `kaji` CLI executable when running outside `go test`,

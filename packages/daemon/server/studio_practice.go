@@ -8,17 +8,21 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/yldm-ai/kaji/packages/daemon/agentworker"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 const practiceMarker = ".studio-practice"
 
-func (opts Options) providerRegistry(cfg protocol.DaemonConfig) *providers.Registry {
+func (opts Options) providerRegistry(cfg protocol.DaemonConfig, workers *agentworker.Host) *providers.Registry {
 	if opts.StudioPractice {
 		return providers.NewPracticeRegistry()
 	}
-	return providers.NewRegistry(cfg)
+	if workers == nil {
+		return providers.NewRegistry(cfg)
+	}
+	return providers.NewRegistryWithSessions(cfg, workers)
 }
 
 // Require a fresh home on first launch. Never enroll a pre-existing daemon by enabling a flag.

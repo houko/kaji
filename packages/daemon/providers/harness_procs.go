@@ -55,3 +55,18 @@ func ForgetHarnessProcess(pid int) {
 	delete(harnessProcs.byID, pid)
 	harnessProcs.mu.Unlock()
 }
+
+// SetHarnessProcesses replaces the harness processes recorded for agentID with those its worker process reports.
+func SetHarnessProcesses(agentID string, procs []HarnessProcess) {
+	harnessProcs.mu.Lock()
+	defer harnessProcs.mu.Unlock()
+	for pid, p := range harnessProcs.byID {
+		if p.AgentID == agentID {
+			delete(harnessProcs.byID, pid)
+		}
+	}
+	for _, p := range procs {
+		p.AgentID = agentID
+		harnessProcs.byID[p.PID] = p
+	}
+}

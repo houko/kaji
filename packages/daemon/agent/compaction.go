@@ -293,14 +293,7 @@ func (m *Manager) executeCompaction(ctx context.Context, la *liveAgent, turnID s
 		m.finishCompaction(la, turnID, row, startedAt, nil, providers.ErrCompactionUnsupported)
 		return
 	}
-	sink := &managerSink{
-		mgr:     m,
-		la:      la,
-		agentID: snap.ID,
-		epoch:   snap.Epoch,
-		turnID:  turnID,
-		tools:   make(map[string]*protocol.TimelineRow),
-	}
+	sink := m.newSink(la, snap, turnID)
 	req := providers.CompactRequest{TurnRequest: m.turnRequest(la, snap, sysPrompt, agentEnv, turnID, sink), Instructions: row.Item.Compaction.Instructions}
 	launch, err := m.openLaunch(ctx, la, snap, prov)
 	if err != nil {
@@ -309,8 +302,18 @@ func (m *Manager) executeCompaction(ctx context.Context, la *liveAgent, turnID s
 	}
 	applyOpenLaunch(&req.TurnRequest, launch)
 	res, err := compactor.Compact(ctx, req, sink)
+	m.endCompaction(la, snap, sink, row, startedAt, res, err)
+}
+
+// endCompaction settles a compaction its provider returned from.
+func (m *Manager) endCompaction(la *liveAgent, snap protocol.AgentSnapshot, sink *managerSink, row protocol.TimelineRow, startedAt time.Time, res providers.TurnResult, err error) {
+	if errors.Is(err, providers.ErrTurnDetached) {
+		m.leaveTurn(snap.ID, sink.turnID)
+		return
+	}
 	sink.finalize(time.Since(startedAt).Milliseconds(), snap.Model, nil)
-	m.finishCompaction(la, turnID, row, startedAt, &res, err)
+	m.finishCompaction(la, sink.turnID, row, startedAt, &res, err)
+	res.Settled()
 }
 
 // finishCompaction settles compaction turnID: it records the tokens before and after on its row, counts a success, and hands the agent to whatever waits next: the queued prompt (such as one resent after an overflow) or the goal's next turn.
@@ -367,7 +370,11 @@ func (m *Manager) finishCompaction(la *liveAgent, turnID string, row protocol.Ti
 			detail.AfterTokens = usage.ContextWindowUsed
 		}
 		la.snap.Usage = compactedUsage(la.snap.Usage, usage, detail.AfterTokens)
-		if !la.rewinding && len(la.snap.QueuedMessages) > 0 {
+		switch {
+		case la.rewinding || len(la.snap.QueuedMessages) == 0:
+		case la.reattaching:
+			la.reattachHeld = true
+		default:
 			q := la.snap.QueuedMessages[0]
 			la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
 			next = &q

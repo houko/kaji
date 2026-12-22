@@ -1,0 +1,419 @@
+//go:build !js
+
+package agentworker
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+const (
+	dialTimeout = 2 * time.Second
+	// attachTimeout is generous: giving up on a live worker loses its turn.
+	attachTimeout = 30 * time.Second
+	startTimeout  = 20 * time.Second
+	callTimeout   = 30 * time.Second
+	exitTimeout   = 5 * time.Second
+	// maxSocketPath keeps socket paths within the limit of the platform with the shortest one (104 bytes on macOS).
+	maxSocketPath = 92
+)
+
+// HostOptions configures a Host.
+type HostOptions struct {
+	// Command starts a worker: the kaji executable and the arguments before the worker's own flags.
+	Command []string
+	// Dir holds the workers' sockets, metadata and logs.
+	Dir string
+	// Version is the Kaji version; it identifies the build together with the executable.
+	Version string
+}
+
+// Host starts, tracks and reattaches the workers of one daemon. It implements providers.SessionHost.
+type Host struct {
+	opts  HostOptions
+	build string
+
+	mu       sync.Mutex
+	clients  map[string]*client
+	starting map[string]*sync.Mutex
+	detached bool
+}
+
+var _ providers.SessionHost = (*Host)(nil)
+
+// NewHost returns a host, or an error where detached workers are not available.
+func NewHost(opts HostOptions) (*Host, error) {
+	if !detachSupported {
+		return nil, errors.New("detached agent workers are not supported on this platform")
+	}
+	if len(opts.Command) == 0 {
+		return nil, errors.New("no kaji executable to run agent workers with")
+	}
+	if err := os.MkdirAll(opts.Dir, 0o700); err != nil {
+		return nil, err
+	}
+	// Whoever can reach a worker's socket can run commands as this user.
+	if err := os.Chmod(opts.Dir, 0o700); err != nil {
+		return nil, err
+	}
+	return &Host{opts: opts, build: buildID(opts.Version, opts.Command[0]), clients: make(map[string]*client), starting: make(map[string]*sync.Mutex)}, nil
+}
+
+// buildID tells two builds apart, including development builds that carry the same version.
+func buildID(version, exe string) string {
+	info, err := os.Stat(exe)
+	if err != nil {
+		return version
+	}
+	return fmt.Sprintf("%s+%x.%x", version, info.ModTime().UnixNano(), info.Size())
+}
+
+// Restore reattaches the workers a previous daemon left running. Call it before the agent manager loads its agents.
+func (h *Host) Restore() {
+	entries, err := os.ReadDir(h.opts.Dir)
+	if err != nil {
+		return
+	}
+	var wg sync.WaitGroup
+	for _, e := range entries {
+		if e.IsDir() || filepath.Ext(e.Name()) != ".json" {
+			continue
+		}
+		path := filepath.Join(h.opts.Dir, e.Name())
+		b, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		var meta workerMeta
+		if json.Unmarshal(b, &meta) != nil || meta.AgentID == "" || meta.SocketPath == "" {
+			_ = os.Remove(path)
+			continue
+		}
+		wg.Go(func() {
+			c, err := h.dial(meta.AgentID, meta.SocketPath)
+			if err != nil {
+				log.Printf("agent %s: its worker (pid %d) did not survive: %v", meta.AgentID, meta.PID, err)
+				removeFiles(meta.SocketPath, path)
+				return
+			}
+			h.mu.Lock()
+			h.clients[meta.AgentID] = c
+			h.mu.Unlock()
+		})
+	}
+	wg.Wait()
+}
+
+// Detach lets go of every worker without ending its work; running RunTurn calls return providers.ErrTurnDetached. Call it when the daemon closes.
+func (h *Host) Detach() {
+	h.mu.Lock()
+	h.detached = true
+	clients := make([]*client, 0, len(h.clients))
+	for _, c := range h.clients {
+		clients = append(clients, c)
+	}
+	h.mu.Unlock()
+	for _, c := range clients {
+		c.detach()
+	}
+}
+
+func (h *Host) client(agentID string) *client {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.clients[agentID]
+}
+
+func (h *Host) forget(c *client) {
+	h.mu.Lock()
+	if h.clients[c.agentID] == c {
+		delete(h.clients, c.agentID)
+	}
+	h.mu.Unlock()
+}
+
+// acquire returns the agent's worker, starting one when there is none. An idle worker of another build is replaced; one that still has work keeps it.
+func (h *Host) acquire(ctx context.Context, agentID string) (*client, error) {
+	h.mu.Lock()
+	lock := h.starting[agentID]
+	if lock == nil {
+		lock = &sync.Mutex{}
+		h.starting[agentID] = lock
+	}
+	h.mu.Unlock()
+	lock.Lock()
+	defer lock.Unlock()
+
+	if c := h.client(agentID); c != nil {
+		if c.state.Build == h.build || c.busy() {
+			return c, nil
+		}
+		c.exit()
+	}
+	h.mu.Lock()
+	detached := h.detached
+	h.mu.Unlock()
+	if detached {
+		return nil, errors.New("the daemon is closing")
+	}
+	c, err := h.spawn(ctx, agentID)
+	if err != nil {
+		return nil, err
+	}
+	h.mu.Lock()
+	h.clients[agentID] = c
+	detached = h.detached
+	h.mu.Unlock()
+	if detached {
+		c.detach()
+	}
+	return c, nil
+}
+
+func (h *Host) spawn(ctx context.Context, agentID string) (*client, error) {
+	name := strings.Map(func(r rune) rune {
+		if r == '/' || r == '\\' || r == 0 {
+			return '_'
+		}
+		return r
+	}, agentID)
+	// Each worker has files of its own: the previous one may still be removing its files while this one starts.
+	instance := name + "-" + uuid.NewString()[:8]
+	socket := filepath.Join(h.opts.Dir, instance+".sock")
+	if len(socket) > maxSocketPath {
+		dir, err := os.MkdirTemp("/tmp", "kaji-agent-")
+		if err != nil {
+			return nil, err
+		}
+		socket = filepath.Join(dir, "s")
+	}
+	meta := filepath.Join(h.opts.Dir, instance+".json")
+	logPath := filepath.Join(h.opts.Dir, name+".log")
+	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	defer logFile.Close()
+	args := append(append([]string(nil), h.opts.Command[1:]...), "--agent", agentID, "--socket", socket, "--meta", meta, "--build", h.build)
+	cmd := exec.Command(h.opts.Command[0], args...)
+	cmd.Dir = h.opts.Dir
+	cmd.Stdout, cmd.Stderr = logFile, logFile
+	detach(cmd)
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("start agent worker: %w", err)
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+
+	ctx, cancel := context.WithTimeout(ctx, startTimeout)
+	defer cancel()
+	// The worker writes its metadata once it listens.
+	for {
+		if _, err := os.Stat(meta); err == nil {
+			if c, err := h.dial(agentID, socket); err == nil {
+				return c, nil
+			}
+		}
+		select {
+		case err := <-exited:
+			out, _ := os.ReadFile(logPath)
+			return nil, fmt.Errorf("agent worker exited while starting (%v): %s", err, strings.TrimSpace(string(out)))
+		case <-ctx.Done():
+			_ = cmd.Process.Kill()
+			removeFiles(socket, meta)
+			return nil, fmt.Errorf("agent worker did not start: %w", ctx.Err())
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}
+
+// removeFiles removes a worker's socket and metadata, and the directory of a socket that did not fit next to the metadata.
+func removeFiles(socket, meta string) {
+	_ = os.Remove(meta)
+	_ = os.Remove(socket)
+	if dir := filepath.Dir(socket); dir != filepath.Dir(meta) {
+		_ = os.Remove(dir)
+	}
+}
+
+func (h *Host) dial(agentID, socket string) (*client, error) {
+	conn, err := net.DialTimeout("unix", socket, dialTimeout)
+	if err != nil {
+		return nil, err
+	}
+	c := newClient(h, agentID, conn)
+	ctx, cancel := context.WithTimeout(context.Background(), attachTimeout)
+	defer cancel()
+	raw, err := c.conn.Call(ctx, methodAttach, struct{}{})
+	if err == nil {
+		c.state, err = decode[attachState](raw)
+	}
+	if err == nil && c.state.Wire != wireVersion {
+		_, _ = c.conn.Call(ctx, methodExit, struct{}{})
+		err = fmt.Errorf("it speaks version %d of the worker protocol", c.state.Wire)
+	}
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	c.begin()
+	return c, nil
+}
+
+// LiveTurns implements providers.SessionHost.
+func (h *Host) LiveTurns(agentID string) ([]providers.LiveTurn, bool) {
+	c := h.client(agentID)
+	if c == nil {
+		return nil, false
+	}
+	turns := make([]providers.LiveTurn, 0, len(c.state.Turns))
+	for _, t := range c.state.Turns {
+		turns = append(turns, providers.LiveTurn{ID: t.ID, Autonomous: t.Autonomous})
+	}
+	return turns, true
+}
+
+// ResumeSession implements providers.SessionHost.
+func (h *Host) ResumeSession(req providers.TurnRequest, drained func()) {
+	c := h.client(req.AgentID)
+	if c == nil {
+		drained()
+		return
+	}
+	c.resume(req, drained)
+}
+
+// ResumeTurn implements providers.SessionHost.
+func (h *Host) ResumeTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	c := h.client(req.AgentID)
+	if c == nil {
+		return providers.TurnResult{}, errWorkerGone
+	}
+	profile := ""
+	for _, t := range c.state.Turns {
+		if t.ID == req.TurnID {
+			profile = t.ProfileID
+		}
+	}
+	res, err := c.wait(ctx, c.register(ctx, req, sink))
+	if res.Persistence != nil && profile != "" {
+		// A turn started through its profile reports the profile as the session's provider.
+		res.Persistence.Provider = profile
+	}
+	return res, err
+}
+
+// DiscardTurn implements providers.SessionHost.
+func (h *Host) DiscardTurn(agentID, turnID string) {
+	if c := h.client(agentID); c != nil {
+		c.discard(turnID)
+	}
+}
+
+// Prune implements providers.SessionHost.
+func (h *Host) Prune(keep func(agentID string) bool) {
+	h.mu.Lock()
+	var drop []*client
+	for id, c := range h.clients {
+		if !keep(id) {
+			drop = append(drop, c)
+		}
+	}
+	h.mu.Unlock()
+	for _, c := range drop {
+		c.exit()
+	}
+}
+
+// Wrap implements providers.SessionHost.
+func (h *Host) Wrap(claude *providers.ClaudeProvider, conf protocol.ProviderUserConf) providers.Provider {
+	return &hosted{ClaudeProvider: claude, host: h, conf: conf}
+}
+
+// hosted is the Claude provider with its interactive sessions running in workers. Turns without a caller that can take them up again, such as title generation, stay in the daemon.
+type hosted struct {
+	*providers.ClaudeProvider
+	host *Host
+	conf protocol.ProviderUserConf
+}
+
+func (p *hosted) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	if !req.Detachable || req.AgentID == "" || req.TurnID == "" {
+		return p.ClaudeProvider.RunTurn(ctx, req, sink)
+	}
+	res, ran, err := p.run(ctx, startParams{Conf: p.conf, Request: requestToWire(req)}, req, sink)
+	if !ran {
+		return p.ClaudeProvider.RunTurn(ctx, req, sink)
+	}
+	return res, err
+}
+
+func (p *hosted) Compact(ctx context.Context, req providers.CompactRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	if !req.Detachable || req.AgentID == "" || req.TurnID == "" {
+		return p.ClaudeProvider.Compact(ctx, req, sink)
+	}
+	res, ran, err := p.run(ctx, startParams{Conf: p.conf, Request: requestToWire(req.TurnRequest), Compact: true, Instructions: req.Instructions}, req.TurnRequest, sink)
+	if !ran {
+		return p.ClaudeProvider.Compact(ctx, req, sink)
+	}
+	return res, err
+}
+
+// run runs a turn in the agent's worker. ran is false when no worker could be started; the daemon then runs the turn itself, which only costs the turn its independence from the daemon.
+func (p *hosted) run(ctx context.Context, params startParams, req providers.TurnRequest, sink providers.EventSink) (res providers.TurnResult, ran bool, err error) {
+	for attempt := 0; ; attempt++ {
+		c, err := p.host.acquire(ctx, req.AgentID)
+		if err != nil {
+			if ctx.Err() != nil {
+				return providers.TurnResult{}, true, ctx.Err()
+			}
+			log.Printf("agent %s: %v; running the turn in the daemon", req.AgentID, err)
+			return providers.TurnResult{}, false, nil
+		}
+		turn := c.register(ctx, req, sink)
+		if err := c.call(ctx, methodStart, params); err != nil {
+			c.unregister(turn)
+			if (isShuttingDown(err) || c.isGone()) && attempt == 0 {
+				// It went idle between the lookup and the start; its session ends before another one resumes the conversation.
+				c.exit()
+				p.host.forget(c)
+				continue
+			}
+			if c.isDetached() {
+				err = providers.ErrTurnDetached
+			}
+			return providers.TurnResult{}, true, err
+		}
+		res, err := c.wait(ctx, turn)
+		return res, true, err
+	}
+}
+
+// CloseSession ends the agent's session, wherever it runs.
+func (p *hosted) CloseSession(agentID string) {
+	p.ClaudeProvider.CloseSession(agentID)
+	if c := p.host.client(agentID); c != nil {
+		_ = c.call(context.Background(), methodClose, struct{}{})
+	}
+}
+
+func (p *hosted) StopBackgroundWork(ctx context.Context, agentID, itemID string) error {
+	if c := p.host.client(agentID); c != nil {
+		return c.call(ctx, methodStop, stopParams{ItemID: itemID})
+	}
+	return p.ClaudeProvider.StopBackgroundWork(ctx, agentID, itemID)
+}

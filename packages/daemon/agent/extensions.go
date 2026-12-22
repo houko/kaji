@@ -150,7 +150,7 @@ func (m *Manager) CaptureRunningForRestart() int {
 			if la.snap.Labels == nil {
 				la.snap.Labels = make(map[string]string)
 			}
-			la.snap.Labels["resume_on_startup"] = "true"
+			la.snap.Labels[resumeOnStartupLabel] = "true"
 			if saved, err := m.store.SaveAgent(la.snap); err == nil {
 				la.snap = saved
 			}
@@ -170,8 +170,8 @@ func (m *Manager) ResumeRecoveredAgents(resumePrompt string) int {
 	var ids []string
 	for id, la := range m.agents {
 		la.mu.Lock()
-		if !la.snap.Archived && la.snap.Labels != nil && la.snap.Labels["resume_on_startup"] == "true" {
-			delete(la.snap.Labels, "resume_on_startup")
+		if !la.snap.Archived && la.snap.Labels != nil && la.snap.Labels[resumeOnStartupLabel] == "true" {
+			delete(la.snap.Labels, resumeOnStartupLabel)
 			if saved, err := m.store.SaveAgent(la.snap); err == nil {
 				la.snap = saved
 			}

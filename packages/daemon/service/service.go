@@ -91,7 +91,7 @@ func xmlText(s string) string {
 	return b.String()
 }
 
-// RenderPlist renders the launchd LaunchAgent: start at login, restart only after a failed exit, at most every 30 seconds, with an explicit PATH and the daemon log as stdout and stderr.
+// RenderPlist renders the launchd LaunchAgent: start at login, restart only after a failed exit, at most every 30 seconds, with an explicit PATH and the daemon log as stdout and stderr. Stopping it leaves the detached terminal and agent workers running, which the next start takes up again.
 func RenderPlist(s Spec) string {
 	var b strings.Builder
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>
@@ -161,6 +161,7 @@ Environment=` + systemdQuote("PATH="+s.PathEnv) + `
 Restart=on-failure
 RestartSec=30
 TimeoutStopSec=30
+KillMode=process
 StandardOutput=append:` + s.LogPath + `
 StandardError=append:` + s.LogPath + `
 

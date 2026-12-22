@@ -75,6 +75,9 @@ type liveAgent struct {
 	continueGuard pluginContinueGuard
 	// titleTried is set once this daemon run tried to generate the agent's title after a turn (see titles.go).
 	titleTried bool
+	// reattaching is set after a daemon restart until everything the agent's worker did meanwhile is applied; prompts wait in the queue until then, and reattachHeld records that one did (see reattach.go).
+	reattaching  bool
+	reattachHeld bool
 	// turnStartedAt is when the latest turn started (zero until one starts in this daemon), so a finished notification can tell whether the workspace status changed during it (see mute.go).
 	turnStartedAt time.Time
 }
@@ -130,18 +133,23 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		return nil, err
 	}
 	for _, a := range existing {
-		// Any agent left "running" or "initializing" before a daemon restart settles to idle.
-		if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
+		live, resumes := m.survivingSession(&a)
+		// Any agent left "running" or "initializing" before a daemon restart settles to idle, unless its turn goes on in a worker.
+		if resumes {
+			a.PendingPermissions = nil
+			a.PendingQuestions = nil
+			a, _ = st.SaveAgent(a)
+		} else if a.Status == protocol.AgentStatusRunning || a.Status == protocol.AgentStatusInitializing {
 			a.Status = protocol.AgentStatusIdle
 			a.ActiveTurnID = ""
 			a.PendingPermissions = nil
 			a, _ = st.SaveAgent(a)
 		}
-		if settleRecoveredRuntime(&a) {
+		if settleRecoveredRuntime(&a, live) {
 			a, _ = st.SaveAgent(a)
 		}
 		// The restart cut the goal's turn short without a verdict, so the goal waits for the user to resume it; a goal waiting for its usage limit keeps waiting.
-		if a.Goal != nil && a.Goal.Status == protocol.GoalActive && pauseGoalLocked(&a) {
+		if !resumes && a.Goal != nil && a.Goal.Status == protocol.GoalActive && pauseGoalLocked(&a) {
 			a, _ = st.SaveAgent(a)
 		}
 		la := &liveAgent{
@@ -150,9 +158,18 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
 			alwaysAllow:     make(map[string]bool),
 			scheduleRun:     a.Labels[protocol.LabelScheduleRun],
+			reattaching:     live,
+		}
+		if live && a.Usage != nil {
+			// The session's cost counter goes on where it was.
+			la.limits.lastCost = a.Usage.TotalCostUSD
 		}
 		m.restorePendingHandoff(la)
-		m.restoreStagedSwitch(la)
+		if resumes {
+			la.handoffInFlight = la.pendingHandoff
+		} else {
+			m.restoreStagedSwitch(la)
+		}
 		m.agents[a.ID] = la
 	}
 	if err := m.loadOrchestration(); err != nil {
@@ -469,10 +486,10 @@ func (m *Manager) deliverPrompt(req protocol.SendAgentMessageRequest, userMessag
 		}
 	}
 	la.continueGuard.observe(src)
-	held := m.turnHold.Load()
+	held := m.turnsHeldLocked(la)
 	if held && src != nil && src.Kind == protocol.AgentMessageKindGoal {
 		// The goal turn is not queued as a prompt: the end of the hold continues the goal, and a restart pauses it.
-		m.noteHeld(la.snap.ID)
+		m.noteHeldLocked(la)
 		snap := la.snap
 		la.mu.Unlock()
 		return snap, nil
@@ -501,7 +518,7 @@ func (m *Manager) deliverPrompt(req protocol.SendAgentMessageRequest, userMessag
 	if held || busy || limitHold != nil {
 		if held && !busy {
 			// Only a prompt the hold kept from starting is recorded; one queued behind a running turn or a rewind is recorded when that ends under the hold (finishTurn, endRewind).
-			m.noteHeld(la.snap.ID)
+			m.noteHeldLocked(la)
 		}
 		queuedMessage := protocol.QueuedMessage{
 			ID:               "q-" + uuid.NewString()[:8],
@@ -723,15 +740,7 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID string,
 		return
 	}
 
-	sink := &managerSink{
-		mgr:     m,
-		la:      la,
-		agentID: snap.ID,
-		epoch:   snap.Epoch,
-		turnID:  turnID,
-		tools:   make(map[string]*protocol.TimelineRow),
-		red:     m.redactorFor(snap.WorkspaceID),
-	}
+	sink := m.newSink(la, snap, turnID)
 
 	steerCh := make(chan string, 8)
 	la.mu.Lock()
@@ -759,12 +768,36 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveAgent, turnID string,
 
 	startedAt := time.Now()
 	res, err := prov.RunTurn(ctx, turnReq, sink)
+	m.endTurn(la, snap, sink, startedAt, res, err, hooks)
+}
+
+// newSink returns the sink that stores and streams the output of turn turnID.
+func (m *Manager) newSink(la *liveAgent, snap protocol.AgentSnapshot, turnID string) *managerSink {
+	return &managerSink{
+		mgr:     m,
+		la:      la,
+		agentID: snap.ID,
+		epoch:   snap.Epoch,
+		turnID:  turnID,
+		tools:   make(map[string]*protocol.TimelineRow),
+		red:     m.redactorFor(snap.WorkspaceID),
+	}
+}
+
+// endTurn settles a turn its provider returned from.
+func (m *Manager) endTurn(la *liveAgent, snap protocol.AgentSnapshot, sink *managerSink, startedAt time.Time, res providers.TurnResult, err error, hooks LifecycleHooks) {
+	turnID := sink.turnID
+	if errors.Is(err, providers.ErrTurnDetached) {
+		m.leaveTurn(snap.ID, turnID)
+		return
+	}
 	modelUsed := snap.Model
 	if modelUsed == "" {
 		modelUsed = snap.Provider
 	}
 	sink.finalize(time.Since(startedAt).Milliseconds(), modelUsed, res.Usage)
 	m.finishTurn(la, turnID, &res, err)
+	res.Settled()
 	if hooks != nil {
 		final, _ := m.Get(snap.ID)
 		hooks.TurnFinished(final, turnID, turnOutcome(turnErrAfterStall(la, turnID, err)))
@@ -786,6 +819,8 @@ func (m *Manager) turnRequest(la *liveAgent, snap protocol.AgentSnapshot, sysPro
 		Resume:         snap.Persistence,
 		Options:        snap.ProviderOptions,
 		Background:     &agentReporter{m: m, agentID: snap.ID, provider: snap.Provider},
+		// Studio stops its assignments when the daemon restarts, so their turns must not go on without it.
+		Detachable: snap.Labels["kaji.bot_role"] != "studio",
 	}
 	// Ephemeral read-only Look Around scans run unattended and must never block waiting
 	// for interactive permission or question clicks on a hidden agent.
@@ -1091,7 +1126,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		switchResumed = m.applyProviderSwitchLocked(la, switchFrom, m.handoffBudgetTokens(la.snap.Provider, la.snap.Model))
 	}
 	// A restart hold leaves the queue waiting for the end of the hold; the agent is recorded only where the queue would have run now, so a failed turn keeps its queue as it does without a hold.
-	held := m.turnHold.Load()
+	held := m.turnsHeldLocked(la)
 	if !stalled && turnErr != nil && m.queueOverflowCompactionLocked(la, compactIn, turnID, turnErr) {
 		// The context window overflowed: the queued compaction runs next and the prompt is sent again after it, so the turn settles as handed over rather than failed.
 		turnErr = nil
@@ -1101,7 +1136,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		la.snap.Status = protocol.AgentStatusIdle
 		if la.dispatchAfterCancel && !la.rewinding && len(la.snap.QueuedMessages) > 0 {
 			if held {
-				m.noteHeld(la.snap.ID)
+				m.noteHeldLocked(la)
 			} else {
 				q := la.snap.QueuedMessages[0]
 				la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
@@ -1126,7 +1161,7 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 		}
 		if !la.rewinding && len(la.snap.QueuedMessages) > 0 {
 			if held {
-				m.noteHeld(la.snap.ID)
+				m.noteHeldLocked(la)
 			} else {
 				q := la.snap.QueuedMessages[0]
 				la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
@@ -1573,6 +1608,10 @@ type managerSink struct {
 	reasoningRow *protocol.TimelineRow
 	assistantRow *protocol.TimelineRow
 	tools        map[string]*protocol.TimelineRow
+	// earlier holds the rows a turn taken up again after a daemon restart already has, in order (see reattach.go).
+	earlier []protocol.TimelineRow
+	// shown is the text those rows had, by sequence.
+	shown map[int64]string
 	// red masks the workspace's secrets before anything is stored or broadcast; the streams hold back streamed text that could be the start of a value (see secrets.go).
 	red             *secrets.Redactor
 	reasoningStream *secrets.Stream
@@ -1599,7 +1638,7 @@ func (s *managerSink) appendReasoningLocked(text string) {
 		return
 	}
 	if s.reasoningRow == nil {
-		row, err := s.mgr.store.AppendTimelineRow(s.agentID, s.epoch, protocol.TimelineItem{
+		row, err := s.addRowLocked(protocol.TimelineItem{
 			Type:      protocol.TimelineReasoning,
 			ID:        "rsn-" + uuid.NewString()[:8],
 			TurnID:    s.turnID,
@@ -1621,7 +1660,7 @@ func (s *managerSink) appendReasoningLocked(text string) {
 		AgentID:   s.agentID,
 		TurnID:    s.turnID,
 		Row:       &rowCopy,
-		Delta:     text,
+		Delta:     s.newTextLocked(&rowCopy, text),
 		Timestamp: time.Now().UTC(),
 	})
 }
@@ -1639,7 +1678,7 @@ func (s *managerSink) appendAssistantLocked(text string) {
 		return
 	}
 	if s.assistantRow == nil {
-		row, err := s.mgr.store.AppendTimelineRow(s.agentID, s.epoch, protocol.TimelineItem{
+		row, err := s.addRowLocked(protocol.TimelineItem{
 			Type:      protocol.TimelineAssistantMessage,
 			ID:        "asst-" + uuid.NewString()[:8],
 			TurnID:    s.turnID,
@@ -1661,7 +1700,7 @@ func (s *managerSink) appendAssistantLocked(text string) {
 		AgentID:   s.agentID,
 		TurnID:    s.turnID,
 		Row:       &rowCopy,
-		Delta:     text,
+		Delta:     s.newTextLocked(&rowCopy, text),
 		Timestamp: time.Now().UTC(),
 	})
 }
@@ -1679,7 +1718,7 @@ func (s *managerSink) OnToolCallStart(callID, name string, detail *protocol.Tool
 		_ = s.mgr.store.UpdateTimelineRow(*s.assistantRow)
 		s.assistantRow = nil
 	}
-	row, err := s.mgr.store.AppendTimelineRow(s.agentID, s.epoch, protocol.TimelineItem{
+	row, err := s.addRowLocked(protocol.TimelineItem{
 		Type:       protocol.TimelineToolCall,
 		ID:         callID,
 		TurnID:     s.turnID,
@@ -1733,7 +1772,7 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 func (s *managerSink) OnTodos(todos []protocol.TodoItem) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	row, err := s.mgr.store.AppendTimelineRow(s.agentID, s.epoch, protocol.TimelineItem{
+	row, err := s.addRowLocked(protocol.TimelineItem{
 		Type:   protocol.TimelineTodo,
 		TurnID: s.turnID,
 		Todos:  s.redactTodos(todos),
@@ -1754,7 +1793,7 @@ func (s *managerSink) OnTodos(todos []protocol.TodoItem) {
 func (s *managerSink) OnNotice(severity, text string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	row, err := s.mgr.store.AppendTimelineRow(s.agentID, s.epoch, protocol.TimelineItem{
+	row, err := s.addRowLocked(protocol.TimelineItem{
 		Type:     protocol.TimelineNotification,
 		TurnID:   s.turnID,
 		Severity: severity,

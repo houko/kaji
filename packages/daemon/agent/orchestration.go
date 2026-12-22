@@ -148,9 +148,21 @@ func (m *Manager) SetRuntimeTools(rt RuntimeTools) {
 	m.orch.mu.Unlock()
 }
 
-// AgentToken returns the capability token an agent presents to the daemon's MCP endpoint. Tokens are derived from a per-process secret, so they stop working when the daemon restarts and agents receive fresh ones on their next turn.
+// SetAgentTokenKey derives the agents' MCP tokens from key, a secret that stays the same across daemon restarts, so a session that outlives the daemon keeps its access. Without it the tokens of one daemon process stop working when it ends.
+func (m *Manager) SetAgentTokenKey(key []byte) {
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte("kaji agent mcp token"))
+	m.orch.mu.Lock()
+	m.orch.secret = mac.Sum(nil)
+	m.orch.mu.Unlock()
+}
+
+// AgentToken returns the capability token an agent presents to the daemon's MCP endpoint.
 func (m *Manager) AgentToken(agentID string) string {
-	mac := hmac.New(sha256.New, m.orch.secret)
+	m.orch.mu.Lock()
+	secret := m.orch.secret
+	m.orch.mu.Unlock()
+	mac := hmac.New(sha256.New, secret)
 	mac.Write([]byte(agentID))
 	return hex.EncodeToString(mac.Sum(nil))
 }
