@@ -156,7 +156,14 @@ func hostSelection(cx *core.Scope, app *state.AppState) core.Node {
 				core.Each(app.Hosts.Get, func(h state.HostEntry) string { return h.ID }, func(cx *core.Scope, item func() state.HostEntry, _ func() int) core.Node {
 					return badge("connect-"+item().ID, lucide.Monitor, func() string { return locales.HostConnect(cx) + "  ·  " + item().Name }, false, func() { h := item(); go app.ConnectHost(h) })
 				}),
-				badge("campus-add-host", lucide.Plus, func() string { return locales.HostAdd(cx) }, true, func() { app.AddHostOpen.Set(true) }),
+				core.Show{When: cx.Env().CanScanCode, Then: func(cx *core.Scope) core.Node {
+					return core.Group{
+						badge("campus-scan-host", lucide.QrCode, func() string { return locales.SettingsPairingScan(cx) }, true, app.OpenAddHost),
+						badge("campus-add-host", lucide.Link, func() string { return locales.HostMethodPairing(cx) }, false, func() { app.AddHostOpen.Set(true) }),
+					}
+				}, Else: func(cx *core.Scope) core.Node {
+					return badge("campus-add-host", lucide.Plus, func() string { return locales.HostAdd(cx) }, true, func() { app.AddHostOpen.Set(true) })
+				}},
 			}},
 		}},
 	}}

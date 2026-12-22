@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"math"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -944,7 +945,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 					TestID:    "settings-add-host",
 					Icon:      lucide.Server,
 					TitleFunc: func() string { return locales.HostAdd(cx) },
-					OnPress:   func() { app.AddHostOpen.Set(true) },
+					OnPress:   app.OpenAddHost,
 				}),
 				settingItem(cx, app, "hosts.pair", motion.FormRow{
 					TestID:     "settings-pair",
@@ -955,7 +956,11 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 				}),
 			},
 		},
-		// The relay's one row names it, so its card has no title saying it again.
+		core.Show{When: func() bool { return runtime.GOOS != "js" }, Then: func(cx *core.Scope) core.Node {
+			return motion.FormSection{Children: []core.Node{core.View{Style: core.Style{Padding: core.All(12)}, Children: []core.Node{
+				core.Show{When: func() bool { return app.ActiveHostID.Get() == "local" }, Then: func(cx *core.Scope) core.Node { return shellkit.TailnetPanel(cx, app, true, nil) }, Else: func(cx *core.Scope) core.Node { return shellkit.TailnetPanel(cx, app, false, nil) }},
+			}}}}
+		}},
 		motion.FormSection{
 			Children: []core.Node{
 				settingItem(cx, app, "hosts.relay", motion.FormRow{

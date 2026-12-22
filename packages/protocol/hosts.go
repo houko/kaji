@@ -4,6 +4,8 @@ import "time"
 
 // Connected clients (Paseo daemon.clients / connectedClients; daemon.clients.list itself is MsgDaemonClientsListReq in access.go), connected-host links and routed sessions (Paseo hosts.*), per-port tunnel exposures (Paseo tunnel.*), and the TCP network tunnel (Paseo network.tunnel.*).
 const (
+	MsgTailnetReq              = "daemon.tailnet.request"
+	MsgTailnetResp             = "daemon.tailnet.response"
 	MsgDaemonClientsChanged    = "daemon.clients.changed"
 	MsgDaemonClientKickReq     = "daemon.clients.disconnect.request"
 	MsgDaemonClientKickResp    = "daemon.clients.disconnect.response"
@@ -180,4 +182,18 @@ type NetTunnelTicket struct {
 // TunnelHelloPayload is sent in the tunnel_hello envelope payload.
 type TunnelHelloPayload struct {
 	Ticket string `json:"ticket"`
+}
+
+// TailnetRequest manages only the embedded node on this computer.
+type TailnetRequest struct {
+	Action     string `json:"action"`
+	ControlURL string `json:"controlUrl,omitempty"`
+}
+
+// TailnetStatus is returned only to local administrative clients. AuthURL is a short-lived sign-in link.
+type TailnetStatus struct {
+	State      string `json:"state"`
+	ControlURL string `json:"controlUrl,omitempty"`
+	AuthURL    string `json:"authUrl,omitempty"`
+	IP         string `json:"ip,omitempty"`
 }

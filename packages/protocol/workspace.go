@@ -549,6 +549,7 @@ type PairingOffer struct {
 	Version          int    `json:"v"`
 	ServerID         string `json:"serverId"`
 	Hostname         string `json:"hostname,omitempty"`
+	TailnetURL       string `json:"tailnetUrl,omitempty"`
 	DirectURL        string `json:"directUrl,omitempty"`
 	RelayURL         string `json:"relayUrl,omitempty"`
 	DaemonPublicKey  string `json:"publicKey"` // base64 X25519 public key

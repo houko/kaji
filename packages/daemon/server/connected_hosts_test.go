@@ -133,7 +133,10 @@ func TestDaemonDialsOutToRelayV2(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Override only the destination. Starting the daemon must establish presence without a settings RPC.
+	// An explicitly enabled relay still connects at startup.
+	if _, err := mgr.SetConfigValue("relay_enabled", true); err != nil {
+		t.Fatal(err)
+	}
 	endpoint := "ws" + strings.TrimPrefix(rv.URL, "http")
 	if _, err := mgr.SetConfigValue("relay_url", endpoint); err != nil {
 		t.Fatal(err)

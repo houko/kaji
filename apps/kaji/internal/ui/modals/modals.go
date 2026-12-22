@@ -16,6 +16,8 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/relay"
+	"github.com/yldm-ai/kaji/packages/relay/tailnet"
 )
 
 // Root mounts all global modals, dialogs, and the Command Center palette.
@@ -329,6 +331,56 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 	urlVal := core.NewSignal(cx, "")
 	errVal := core.NewSignal(cx, "")
 	method := core.NewSignal(cx, "pairing")
+	tailnetReady := core.NewSignal(cx, false)
+	type scanResult struct {
+		link, host string
+		tailnet    bool
+	}
+	scanned := core.NewSignal(cx, scanResult{})
+	var scanGeneration uint64
+	scan := func() {
+		scanGeneration++
+		current := scanGeneration
+		cx.ScanCode(core.ScanOptions{}, func(code *core.ScannedCode, err error) {
+			if current != scanGeneration || !app.AddHostOpen.GetUntracked() || method.GetUntracked() != "pairing" {
+				return
+			}
+			if err != nil {
+				errVal.Set(err.Error())
+				return
+			}
+			if code == nil {
+				return
+			}
+			offer, err := relay.DecodePairingURL(code.Text)
+			if err != nil || offer.ServerID == "" || offer.ServerID == "local" || (offer.DirectURL == "" && offer.RelayURL == "" && offer.TailnetURL == "") {
+				errVal.Set(locales.PairingInvalidCode(cx))
+				return
+			}
+			// Keep the single-use invitation out of visible inputs, the keyboard and clipboard.
+			host := offer.Hostname
+			if host == "" {
+				host = offer.ServerID
+			}
+			scanned.Set(scanResult{link: code.Text, host: host, tailnet: offer.TailnetURL != ""})
+			urlVal.Set("")
+			errVal.Set("")
+		})
+	}
+	cx.Effect(func() {
+		if !app.AddHostOpen.Get() {
+			scanGeneration++
+			scanned.Set(scanResult{})
+			urlVal.Set("")
+			errVal.Set("")
+			return
+		}
+		if app.ScanOnOpen {
+			app.ScanOnOpen = false
+			method.Set("pairing")
+			scan()
+		}
+	})
 	sshTarget := core.NewSignal(cx, "")
 	sshPort := core.NewSignal(cx, "")
 	daemonPort := core.NewSignal(cx, "")
@@ -343,7 +395,15 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 		if method.GetUntracked() == state.HostTransportSSH {
 			err = app.AddSSHHost(strings.TrimSpace(nameVal.GetUntracked()), sshTarget.GetUntracked(), parsePortField(sshPort.GetUntracked()), parsePortField(daemonPort.GetUntracked()), daemonPassword.GetUntracked())
 		} else {
-			err = app.AddHostFromPairing(urlVal.GetUntracked(), strings.TrimSpace(nameVal.GetUntracked()))
+			input := scanned.GetUntracked().link
+			if input == "" {
+				input = urlVal.GetUntracked()
+			}
+			if offer, e := relay.DecodePairingURL(input); e == nil && offer.TailnetURL != "" && tailnet.Supported && !tailnetReady.GetUntracked() {
+				errVal.Set(locales.TailnetLoginNeeded(cx))
+				return
+			}
+			err = app.AddHostFromPairing(input, strings.TrimSpace(nameVal.GetUntracked()))
 		}
 		if err != nil {
 			errVal.Set(err.Error())
@@ -411,14 +471,32 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 							return sshHostFields(cx, app, errVal, sshTarget, sshPort, daemonPort, daemonPassword)
 						},
 						Else: func(cx *core.Scope) core.Node {
-							return modalFieldErr(cx, func() string { return locales.SettingsPairingCode(cx) }, errVal.Get,
-								motion.Input{
-									TestID:      "add-host-url",
-									Value:       urlVal.Get,
-									OnChange:    urlVal.Set,
-									Placeholder: "kaji://pair?offer=... or ws://host:6767/ws",
-									LabelFunc:   func() string { return locales.SettingsPairingCode(cx) },
-								})
+							return core.Show{When: func() bool { return scanned.Get().link != "" }, Then: func(cx *core.Scope) core.Node {
+								return modalFieldErr(cx, func() string { return scanned.Get().host }, errVal.Get, core.Group{})
+							}, Else: func(cx *core.Scope) core.Node {
+								return modalFieldErr(cx, func() string { return locales.SettingsPairingCode(cx) }, errVal.Get,
+									motion.Input{
+										TestID:      "add-host-url",
+										Value:       urlVal.Get,
+										OnChange:    urlVal.Set,
+										Placeholder: "kaji://pair?offer=... or ws://host:6767/ws",
+										LabelFunc:   func() string { return locales.SettingsPairingCode(cx) },
+									})
+							}}
+						},
+					},
+					core.Show{
+						When: func() bool {
+							return app.AddHostOpen.Get() && method.Get() != state.HostTransportSSH && tailnet.Supported && (scanned.Get().link == "" || scanned.Get().tailnet)
+						},
+						Then: func(cx *core.Scope) core.Node {
+							tailnetReady.Set(false)
+							return shellkit.TailnetPanel(cx, app, false, func(st protocol.TailnetStatus) {
+								tailnetReady.Set(st.IP != "")
+								if st.IP != "" && errVal.GetUntracked() == locales.TailnetLoginNeeded(cx) {
+									errVal.Set("")
+								}
+							})
 						},
 					},
 					core.Show{
@@ -428,13 +506,8 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 								TextFunc: func() string { return locales.SettingsPairingScan(cx) },
 								Icon:     lucide.QrCode,
 								Variant:  ui.ButtonOutline,
-								OnPress: func() {
-									cx.ScanCode(core.ScanOptions{}, func(code *core.ScannedCode, err error) {
-										if err == nil && code != nil && code.Text != "" {
-											urlVal.Set(code.Text)
-										}
-									})
-								},
+								TestID:   "add-host-scan",
+								OnPress:  scan,
 							}
 						},
 					},
@@ -454,8 +527,13 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 				TestID:   "add-host-submit",
 				TextFunc: func() string { return locales.HostAdd(cx) },
 				Variant:  ui.ButtonPrimary,
-				Disabled: func() bool { return app.SSHSetup.Run.Get().Running },
-				OnPress:  submit,
+				Disabled: func() bool {
+					if scanned.Get().tailnet && method.Get() == "pairing" {
+						return tailnet.Supported && !tailnetReady.Get()
+					}
+					return app.SSHSetup.Run.Get().Running
+				},
+				OnPress: submit,
 			},
 		},
 	}
@@ -463,6 +541,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
+	endpoint := core.NewSignal(cx, "")
 	// Mint a single-use invitation only on demand. Ignore late replies after a close, reopen or host switch.
 	var generation uint64
 	cx.Effect(func() {
@@ -473,6 +552,7 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 		if !app.PairDialogOpen.Get() || app.ConnStatus.Get() != "connected" {
 			return
 		}
+		_ = endpoint.Get()
 		cl := app.Client()
 		if cl == nil {
 			return
@@ -480,7 +560,14 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			inv, err := cl.CreateInvitation(ctx, protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
+			offer, err := cl.GetPairingOffer(ctx)
+			if tailnet.Supported && err == nil && offer.TailnetURL == "" && offer.RelayURL == "" && (strings.HasPrefix(offer.DirectURL, "ws://127.") || strings.HasPrefix(offer.DirectURL, "ws://localhost:") || strings.HasPrefix(offer.DirectURL, "ws://[::1]:")) {
+				return
+			}
+			var inv protocol.CreateInvitationResponse
+			if err == nil {
+				inv, err = cl.CreateInvitation(ctx, protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
+			}
 			cx.Post(func() {
 				if request != generation || app.Client() != cl {
 					return
@@ -519,6 +606,12 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 				Style: core.Style{AlignItems: core.AlignCenter, Gap: 12, MinWidth: core.Pt(300)},
 				Children: []core.Node{
 					core.Show{
+						When: func() bool { return app.PairDialogOpen.Get() && app.ActiveHostID.Get() == "local" && tailnet.Supported },
+						Then: func(cx *core.Scope) core.Node {
+							return shellkit.TailnetPanel(cx, app, true, func(st protocol.TailnetStatus) { endpoint.Set(st.IP) })
+						},
+					},
+					core.Show{
 						When: func() bool { return len(qrBytes.Get()) > 0 },
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{
@@ -543,6 +636,9 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 							if o := app.PairingOffer.Get(); o != nil {
 								return locales.PairDeviceHost(cx, o.Hostname)
 							}
+							if tailnet.Supported && app.ActiveHostID.Get() == "local" && endpoint.Get() == "" {
+								return locales.TailnetWaiting(cx)
+							}
 							return locales.PairDeviceWaiting(cx)
 						},
 						Style:     core.Style{FontSize: 12.5},
@@ -560,6 +656,7 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 		Footer: []core.Node{
 			motion.Action{
 				TextFunc: func() string { return locales.SettingsCopyLink(cx) },
+				Disabled: func() bool { return app.PairingLink.Get() == "" },
 				Icon:     lucide.Copy,
 				Variant:  ui.ButtonSecondary,
 				OnPress: func() {

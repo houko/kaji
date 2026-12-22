@@ -35,6 +35,9 @@ var AllDaemonPermissions = []DaemonPermission{
 	PermHubExecute,
 }
 
+// InvitationTokenPrefix identifies a single-use token which background clients must never redeem.
+const InvitationTokenPrefix = "kji_inv_"
+
 // AccessPreset names a UI preset that expands into explicit permissions. Presets are never persisted as roles.
 type AccessPreset string
 
