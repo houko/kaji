@@ -193,6 +193,19 @@ func run(op string, args []string, o options) (err error) {
 	if err != nil {
 		return err
 	}
+	// Never broadcast arguments, selectors, file paths or error text. Only the fixed command name and state leave the CLI.
+	if op != "tree" && op != "wait" {
+		if op != "screenshot" {
+			w.report(op, "running")
+		}
+		defer func() {
+			if err != nil {
+				w.report(op, "failed")
+			} else {
+				w.report(op, "done")
+			}
+		}()
+	}
 	if op == "screenshot" {
 		return a.screenshot(w, args[0])
 	}
@@ -304,6 +317,13 @@ func run(op string, args []string, o options) (err error) {
 		return nil
 	}
 	return a.input(w, root, control, op, args, o, func() bool { return a.focused(app, root) })
+}
+
+func (w window) report(op, state string) {
+	center := id(objc.GetClass("NSDistributedNotificationCenter")).Send(sel("defaultCenter"))
+	name := str(fmt.Sprintf("dev.yldm.kaji.cli.%d", w.PID))
+	payload := str(fmt.Sprintf("%d:%s:%s", w.Window, op, state))
+	center.Send(sel("postNotificationName:object:userInfo:deliverImmediately:"), name, payload, id(0), true)
 }
 
 func (a *api) focused(app, root id) bool {
