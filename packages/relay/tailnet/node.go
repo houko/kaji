@@ -277,5 +277,22 @@ func (n *Node) Dial(ctx context.Context, network, address string) (net.Conn, err
 	if s == nil {
 		return nil, errors.New("sign in to Tailscale on this device")
 	}
-	return s.Dial(ctx, network, address)
+	// tsnet can use an OS dialer for destinations outside its peer map. A CGNAT address alone does not prove membership.
+	lc, err := s.LocalClient()
+	if err != nil {
+		return nil, err
+	}
+	who, err := lc.WhoIs(ctx, address)
+	if err != nil {
+		return nil, fmt.Errorf("resolve Kaji peer on this tailnet: %w", err)
+	}
+	target, _ := netip.ParseAddrPort(address)
+	if who != nil && who.Node != nil {
+		for _, p := range who.Node.Addresses {
+			if p.Addr() == target.Addr() && p.IsSingleIP() {
+				return s.Dial(ctx, network, address)
+			}
+		}
+	}
+	return nil, errors.New("destination is not a Tailscale device address")
 }

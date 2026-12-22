@@ -83,6 +83,10 @@ func TestTwoNodes(t *testing.T) {
 		}
 	}
 	check(phone)
+	if c, err := phone.Dial(ctx, "tcp", "100.100.100.100:6767"); err == nil {
+		_ = c.Close()
+		t.Fatal("dialed an address outside the peer map")
+	}
 	phone.Close()
 	next := tailnet.New(home, "kaji-phone", nil)
 	defer next.Close()
