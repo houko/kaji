@@ -400,6 +400,9 @@ func TestPromenadeAssembly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if scene.Environment.Ambient.Intensity < .3 || scene.Environment.IBLIntensity < 1 {
+		t.Fatal("missing daylight on the campus side of the crossing")
+	}
 	for _, d := range scene.Drawables {
 		if d.Object == "horizon" || d.Object == "bay" || d.Object == "garden" {
 			t.Fatalf("island mesh %s still present", d.Object)
