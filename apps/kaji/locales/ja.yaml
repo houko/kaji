@@ -961,7 +961,7 @@ settingsUpdatesTitle:
 settingsCheckUpdates:
   message: アップデートを確認
 settingsUpToDate:
-  message: Kaji v0.1.0 を実行中
+  message: "Kaji {version} を実行中"
 usageTitle:
   message: 使用量とクォータ
 usageSubtitle:

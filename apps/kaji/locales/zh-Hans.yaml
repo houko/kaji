@@ -961,7 +961,7 @@ settingsUpdatesTitle:
 settingsCheckUpdates:
   message: 检查更新
 settingsUpToDate:
-  message: 当前版本 Kaji v0.1.0
+  message: "当前版本 Kaji {version}"
 usageTitle:
   message: 用量与配额
 usageSubtitle:

@@ -1,6 +1,7 @@
 name: Kaji
 id: dev.yldm.kaji
-version: 0.1.0
+# MAJOR.MINOR.PATCH.BUILD: routine updates raise only BUILD, the others are for releases with their own changelog entry.
+version: 0.1.0.1
 
 release:
   github: yldm-ai/kaji

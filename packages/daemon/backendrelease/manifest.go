@@ -2,6 +2,7 @@
 package backendrelease
 
 import (
+	"cmp"
 	"context"
 	"strings"
 
@@ -34,14 +35,38 @@ type Release struct {
 
 func (r Release) Version() string { return strings.TrimPrefix(Version(r.Tag), "v") }
 
-// Version accepts canonical desktop release tags, never arbitrary download paths.
+// Version accepts canonical desktop release tags, never arbitrary download paths. A tag has four numbers, vMAJOR.MINOR.PATCH.BUILD; the three of v0.1.0 are still read.
 func Version(tag string) string {
-	v := tag
-	if !semver.IsValid(v) || semver.Canonical(v) != v {
+	base, build := split(tag)
+	for _, v := range []string{base, build} {
+		if !semver.IsValid(v) || semver.Canonical(v) != v {
+			return ""
+		}
+	}
+	if pre := semver.Prerelease(build); pre != "" && pre != "-beta" && !strings.HasPrefix(pre, "-beta.") {
 		return ""
 	}
-	if pre := semver.Prerelease(v); pre != "" && pre != "-beta" && !strings.HasPrefix(pre, "-beta.") {
-		return ""
+	return tag
+}
+
+// split reads a tag as two semantic versions, which order it when compared in turn: v1.2.3.4-beta is v1.2.3 and v4.0.0-beta. A missing fourth number counts as 0.
+func split(tag string) (base, build string) {
+	core, pre, hasPre := strings.Cut(tag, "-")
+	if hasPre {
+		pre = "-" + pre
 	}
-	return v
+	parts := strings.Split(core, ".")
+	if len(parts) == 3 {
+		parts = append(parts, "0")
+	}
+	if len(parts) != 4 {
+		return "", ""
+	}
+	return strings.Join(parts[:3], "."), "v" + parts[3] + ".0.0" + pre
+}
+
+func compare(a, b string) int {
+	aBase, aBuild := split(a)
+	bBase, bBuild := split(b)
+	return cmp.Or(semver.Compare(aBase, bBase), semver.Compare(aBuild, bBuild))
 }

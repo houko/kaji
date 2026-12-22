@@ -30,7 +30,7 @@ func TestSignedCompanion(t *testing.T) {
 	sign := func(version int) []byte {
 		t.Helper()
 		out := filepath.Join(dir, fmt.Sprintf("backend-%d.yaml", version))
-		cmd := exec.CommandContext(t.Context(), "go", "tool", "nsgo", "sign", "updates", "-o", out, "-app", fmt.Sprintf("dev.yldm.kaji.cli.p%d", version), "-version", "1.2.0", "linux_x64:binary="+bin, "macos_arm64:binary="+bin, "windows_x64:binary="+bin)
+		cmd := exec.CommandContext(t.Context(), "go", "tool", "nsgo", "sign", "updates", "-o", out, "-app", fmt.Sprintf("dev.yldm.kaji.cli.p%d", version), "-version", "1.2.0.3", "linux_x64:binary="+bin, "macos_arm64:binary="+bin, "windows_x64:binary="+bin)
 		if output, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("sign updates: %v: %s", err, output)
 		}
@@ -41,24 +41,24 @@ func TestSignedCompanion(t *testing.T) {
 		return data
 	}
 	data := sign(protocol.ProtocolVersion)
-	got, err := verify(data, "v1.2.0", key.Public())
+	got, err := verify(data, "v1.2.0.3", key.Public())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Version() != "1.2.0" || got.Size != int64(len(payload)) || got.SHA256 != devrelease.Hash(payload) || got.download == nil {
+	if got.Version() != "1.2.0.3" || got.Size != int64(len(payload)) || got.SHA256 != devrelease.Hash(payload) || got.download == nil {
 		t.Fatal("wrong command selected")
 	}
-	if _, err := verify(data, "v1.2.1", key.Public()); err == nil {
+	if _, err := verify(data, "v1.2.0.4", key.Public()); err == nil {
 		t.Fatal("accepted another version")
 	}
-	if _, err := verify(sign(protocol.ProtocolVersion+1), "v1.2.0", key.Public()); err == nil {
+	if _, err := verify(sign(protocol.ProtocolVersion+1), "v1.2.0.3", key.Public()); err == nil {
 		t.Fatal("accepted another protocol")
 	}
 	other, err := updatekey.Generate(updatekey.Ed25519)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := verify(data, "v1.2.0", other.Public()); err == nil {
+	if _, err := verify(data, "v1.2.0.3", other.Public()); err == nil {
 		t.Fatal("accepted another signer")
 	}
 }
@@ -74,6 +74,19 @@ func TestReleasePolicy(t *testing.T) {
 	}
 	if !Newer("1.10.0", "1.2.0") || Newer("1.10.0", "unknown") {
 		t.Fatal("version ordering")
+	}
+	ordered := []string{"0.1.0", "0.1.0.1-beta", "0.1.0.1-beta.2", "0.1.0.1", "0.1.0.2", "0.1.0.10", "0.1.1.0", "0.1.1.3", "0.2.0.0"}
+	for i, older := range ordered {
+		for j, newer := range ordered {
+			if got := Newer(newer, older); got != (j > i) {
+				t.Errorf("Newer(%q, %q) = %v", newer, older, got)
+			}
+		}
+	}
+	for _, v := range []string{"0.1.0.01", "0.1.0.", "0.1.0.1.1", "0.1.0.x", "0.1.0.1+debug", "0.1.0.1-dev.1", "0.1.0.1/../x"} {
+		if Version("v"+v) != "" {
+			t.Errorf("accepted %q", v)
+		}
 	}
 	if CanUpdate(devrelease.DaemonTarget{ID: "local"}) || CanUpdate(devrelease.DaemonTarget{Binary: "explicit"}) {
 		t.Fatal("would override a local selection")

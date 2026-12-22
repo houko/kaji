@@ -51,7 +51,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/relay"
 )
 
-var Version = "0.1.0"
+var Version = "0.1.0.1"
 
 // Options configures a Kaji daemon server instance.
 type Options struct {

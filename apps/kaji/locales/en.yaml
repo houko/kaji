@@ -973,7 +973,7 @@ settingsUpdatesTitle:
 settingsCheckUpdates:
   message: Check for updates
 settingsUpToDate:
-  message: Running Kaji v0.1.0
+  message: "Running Kaji {version}"
 usageTitle:
   message: Usage & Quotas
 usageSubtitle:
