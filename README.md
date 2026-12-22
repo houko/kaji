@@ -20,6 +20,10 @@ On macOS, open the signed and notarized DMG and drag Kaji to Applications. On Wi
 
 To check a standalone CLI download, run `chmod +x kaji-cli && ./kaji-cli version --json` on macOS or Linux, or `.\kaji-cli.exe version --json` in PowerShell on Windows.
 
+### Another computer over SSH
+
+`kaji-cli host install user@server` installs Kaji on a macOS or Linux computer you can reach with SSH and starts its daemon. In the app, add an SSH host and choose **Install / start Kaji**. When that computer has a different system or processor, Kaji downloads the official release of the same version, checks its signature and copies it over, so the other computer needs no internet access.
+
 ### First run
 
 Open Kaji and choose **Try interactive demo workspace** to explore chat, files and diffs with the built-in Demo agent. In Skyport, choose **Use the festival demo** to rehearse a team project.

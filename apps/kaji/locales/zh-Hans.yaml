@@ -3907,6 +3907,8 @@ hostSetupErrUnsupported:
   message: "不支持该主机的操作系统或 CPU"
 hostSetupErrNoBinary:
   message: "没有适用于该主机平台的 Kaji：请在 config.yaml 中设置 remote_install.url_template"
+hostSetupErrRelease:
+  message: "无法获取适用于该主机的 Kaji 正式版：请检查网络，或在 config.yaml 中设置 remote_install.url_template"
 hostSetupErrDownload:
   message: "主机无法下载 Kaji"
 hostSetupErrForwarding:

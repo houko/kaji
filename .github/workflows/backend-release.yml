@@ -102,8 +102,10 @@ jobs:
           : "${NSGO_UPDATES_KEY:?Set the secret matching apps/kaji/nsgo.yaml updates.key}"
           version=${GITHUB_REF_NAME#v}
           server=github.com/yldm-ai/kaji/packages/daemon/server
+          ldflags="-X $server.Version=$version -X $server.Channel=release -X $server.Commit=$GITHUB_SHA"
+          echo "KAJI_LDFLAGS=$ldflags" >> "$GITHUB_ENV"
           "$RUNNER_TEMP/nsgo" build -channel direct -version "$version" -sign "$IDENTITY" -target macos_arm64,windows_x64,linux_x64 \
-            -ldflags "-X $server.Version=$version -X $server.Channel=release -X $server.Commit=$GITHUB_SHA" apps/kaji
+            -ldflags "$ldflags" apps/kaji
       - name: Check the macOS signature and notarization
         env:
           IDENTITY: ${{ steps.macos.outputs.identity }}
@@ -132,6 +134,26 @@ jobs:
           cp "$mac" releases/kaji-cli-darwin-arm64
           cp "Kaji-$version-windows_x64/kaji-cli.exe" releases/kaji-cli-windows-amd64.exe
           cp "Kaji-$version-linux_x64/kaji-cli" releases/kaji-cli-linux-amd64
+      # SSH host setup installs these on platforms that have no desktop package.
+      - name: Build the commands for Intel Macs and ARM Linux
+        env:
+          IDENTITY: ${{ steps.macos.outputs.identity }}
+          NOTARY_KEY: ${{ steps.macos.outputs.notary-key }}
+          NOTARY_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          releases=apps/kaji/dist/releases
+          for platform in darwin/amd64 linux/arm64; do
+            CGO_ENABLED=0 GOOS=${platform%/*} GOARCH=${platform#*/} go build -trimpath -buildvcs=false -ldflags "$KAJI_LDFLAGS -s -w" \
+              -o "$releases/kaji-cli-${platform/\//-}" ./apps/cli
+          done
+          mac="$releases/kaji-cli-darwin-amd64"
+          codesign --force --options runtime --timestamp --sign "$IDENTITY" "$mac"
+          codesign --verify --strict --verbose=2 "$mac"
+          ditto -c -k "$mac" "$RUNNER_TEMP/kaji-cli-darwin-amd64.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/kaji-cli-darwin-amd64.zip" --key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" --wait --timeout 30m | tee "$RUNNER_TEMP/notary.txt"
+          grep -q "status: Accepted" "$RUNNER_TEMP/notary.txt"
       - name: Sign standalone commands with NSGo
         env:
           NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
@@ -139,7 +161,8 @@ jobs:
         run: |
           set -euo pipefail
           "$RUNNER_TEMP/nsgo" sign updates -o kaji-backend.yaml -app "dev.yldm.kaji.cli.p$KAJI_PROTOCOL" -version "${GITHUB_REF_NAME#v}" \
-            macos_arm64:binary=kaji-cli-darwin-arm64 windows_x64:binary=kaji-cli-windows-amd64.exe linux_x64:binary=kaji-cli-linux-amd64
+            macos_arm64:binary=kaji-cli-darwin-arm64 macos_x64:binary=kaji-cli-darwin-amd64 windows_x64:binary=kaji-cli-windows-amd64.exe \
+            linux_x64:binary=kaji-cli-linux-amd64 linux_arm64:binary=kaji-cli-linux-arm64
       - name: Check the signed update manifest
         run: '"$RUNNER_TEMP/nsgo" publish preflight updates -target macos_arm64,windows_x64,linux_x64 -channel direct -version "${GITHUB_REF_NAME#v}" apps/kaji'
       - name: Publish installers and their bundled commands together

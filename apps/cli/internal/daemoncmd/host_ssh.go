@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
+	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -65,14 +66,14 @@ func (f *sshTargetFlags) target(raw string) (sshtunnel.Target, error) {
 	return t.Normalize()
 }
 
-// runSSHBootstrap installs, updates and starts kaji on an SSH host, streaming this CLI when the host has the same platform and otherwise using config.yaml's remote_install templates.
+// runSSHBootstrap installs, updates and starts kaji on an SSH host, streaming this CLI when the host has the same platform and otherwise using config.yaml's remote_install templates or the official release.
 func runSSHBootstrap(t sshtunnel.Target, asService, force bool) error {
 	mgr, err := config.Open(cmdutil.FlagHome)
 	if err != nil {
 		return err
 	}
 	ri := mgr.Config().RemoteInstall
-	opts := sshtunnel.BootstrapOptions{Target: t, Version: server.Version, URLTemplate: ri.URLTemplate, ChecksumURLTemplate: ri.ChecksumURLTemplate, Service: asService, Force: force}
+	opts := sshtunnel.BootstrapOptions{Target: t, Version: server.Version, URLTemplate: ri.URLTemplate, ChecksumURLTemplate: ri.ChecksumURLTemplate, Release: backendrelease.ForHost(cmdutil.FlagHome, server.Version), Service: asService, Force: force}
 	if exe, err := os.Executable(); err == nil {
 		opts.Local, _ = sshtunnel.LocalCLI(exe, server.Version)
 	}

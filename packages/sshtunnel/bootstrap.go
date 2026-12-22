@@ -1,6 +1,7 @@
 package sshtunnel
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -20,6 +21,7 @@ type BootstrapErrorCode string
 const (
 	ErrUnsupportedPlatform  BootstrapErrorCode = "unsupported_platform"
 	ErrNoBinaryForPlatform  BootstrapErrorCode = "no_binary_for_platform"
+	ErrReleaseUnavailable   BootstrapErrorCode = "release_unavailable"
 	ErrNoDownloader         BootstrapErrorCode = "no_downloader"
 	ErrDownloadFailed       BootstrapErrorCode = "download_failed"
 	ErrChecksumMismatch     BootstrapErrorCode = "checksum_mismatch"
@@ -55,6 +57,7 @@ func (e *BootstrapError) Error() string {
 var bootstrapErrorText = map[BootstrapErrorCode]string{
 	ErrUnsupportedPlatform:  "the host's OS or CPU is not supported",
 	ErrNoBinaryForPlatform:  "no kaji binary for the host's platform (set remote_install.url_template in config.yaml, or run setup from a machine of the same OS and CPU)",
+	ErrReleaseUnavailable:   "could not get the official kaji release for the host (check this machine's connection, or set remote_install.url_template in config.yaml)",
 	ErrNoDownloader:         "the host cannot download kaji",
 	ErrDownloadFailed:       "downloading kaji on the host failed",
 	ErrChecksumMismatch:     "the kaji binary failed its checksum",
@@ -270,11 +273,13 @@ const (
 	SourceStdin InstallSource = "stdin"
 	// SourceURL downloads it on the host from remote_install.url_template.
 	SourceURL InstallSource = "url"
+	// SourceRelease has this machine download and verify the official release for the host's platform; Bootstrap then streams it like SourceStdin.
+	SourceRelease InstallSource = "release"
 	// SourceNone keeps the binary already installed for the version.
 	SourceNone InstallSource = "none"
 )
 
-// LocalBinary is this machine's kaji CLI, streamable to hosts of the same platform.
+// LocalBinary is a kaji CLI on this machine, streamable to hosts of its platform.
 type LocalBinary struct {
 	Path     string
 	Platform Platform
@@ -288,11 +293,13 @@ type BootstrapOptions struct {
 	Target Target
 	// Version is the kaji version to run on the host.
 	Version string
-	// Local is this machine's CLI; nil or another platform falls back to the URL templates.
+	// Local is this machine's CLI; nil or another platform falls back to the URL templates, then Release.
 	Local *LocalBinary
 	// URLTemplate and ChecksumURLTemplate are DaemonConfig.RemoteInstall.
 	URLTemplate         string
 	ChecksumURLTemplate string
+	// Release downloads the official CLI of Version for a platform to this machine and verifies it; nil offers no release.
+	Release func(context.Context, Platform) (*LocalBinary, error)
 	// Service runs the remote daemon as a launchd/systemd user service.
 	Service bool
 	// Force updates a daemon that still hosts agents or terminals.
@@ -313,7 +320,7 @@ type InstallPlan struct {
 	Service bool
 }
 
-// PlanInstall decides how to bring a probed host to opts.Version, in the reviewer-ordered sources: the local binary when the platform matches, then the configured URL templates, else a typed no_binary_for_platform error.
+// PlanInstall decides how to bring a probed host to opts.Version, in the reviewer-ordered sources: the local binary when the platform matches, then the configured URL templates, then the official release, else a typed no_binary_for_platform error.
 func PlanInstall(probe ProbeResult, opts BootstrapOptions) (InstallPlan, error) {
 	sameBinary := probe.Installed && probe.Version == opts.Version
 	if sameBinary && opts.Local != nil && opts.Local.Platform == probe.Platform && opts.Local.SHA256 != "" && probe.SHA256 != "" && probe.SHA256 != opts.Local.SHA256 {
@@ -342,6 +349,8 @@ func PlanInstall(probe ProbeResult, opts BootstrapOptions) (InstallPlan, error) 
 		if c := strings.TrimSpace(opts.ChecksumURLTemplate); c != "" {
 			plan.ChecksumURL = ExpandInstallTemplate(c, opts.Version, probe.Platform)
 		}
+	case opts.Release != nil:
+		plan.Source = SourceRelease
 	default:
 		return InstallPlan{}, &BootstrapError{Code: ErrNoBinaryForPlatform, Detail: probe.Platform.String()}
 	}

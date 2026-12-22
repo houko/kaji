@@ -108,6 +108,8 @@ func sshSetupErrorText(cx *core.Scope, run state.SSHSetupRun) string {
 		return locales.HostSetupErrUnsupported(cx)
 	case sshtunnel.ErrNoBinaryForPlatform:
 		return locales.HostSetupErrNoBinary(cx)
+	case sshtunnel.ErrReleaseUnavailable:
+		return locales.HostSetupErrRelease(cx)
 	case sshtunnel.ErrNoDownloader, sshtunnel.ErrDownloadFailed, sshtunnel.ErrChecksumMismatch:
 		return locales.HostSetupErrDownload(cx)
 	case sshtunnel.ErrForwardingDisabled:

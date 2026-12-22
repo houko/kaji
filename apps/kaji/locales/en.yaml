@@ -3943,6 +3943,8 @@ hostSetupErrUnsupported:
   message: "The host's OS or CPU is not supported"
 hostSetupErrNoBinary:
   message: "No Kaji build for the host's platform: set remote_install.url_template in config.yaml"
+hostSetupErrRelease:
+  message: "Could not get the official Kaji release for this host. Check your connection, or set remote_install.url_template in config.yaml"
 hostSetupErrDownload:
   message: "The host could not download Kaji"
 hostSetupErrForwarding:

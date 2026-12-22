@@ -121,6 +121,34 @@ func TestBootstrapStreamsLocalBinaryAndStartsDaemon(t *testing.T) {
 	}
 }
 
+func TestBootstrapStreamsReleaseToAnotherPlatform(t *testing.T) {
+	home, kaji := setupFakeSSH(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	opts := BootstrapOptions{Target: Target{Host: "build-box", DaemonPort: 7000}, Version: "0.9.0", Local: &LocalBinary{Path: "/nonexistent", Platform: Platform{"plan9", "386"}}}
+	opts.Release = func(context.Context, Platform) (*LocalBinary, error) { return nil, errors.New("offline") }
+	_, err := Bootstrap(ctx, opts, func(BootstrapEvent) {})
+	var be *BootstrapError
+	if !errors.As(err, &be) || be.Code != ErrReleaseUnavailable || be.Detail != "offline" {
+		t.Fatalf("release failure: %v", err)
+	}
+	var asked Platform
+	opts.Release = func(_ context.Context, p Platform) (*LocalBinary, error) {
+		asked = p
+		return LocalCLI(kaji, "0.9.0")
+	}
+	if _, err := Bootstrap(ctx, opts, func(BootstrapEvent) {}); err != nil {
+		t.Fatal(err)
+	}
+	if asked != (Platform{runtime.GOOS, runtime.GOARCH}) {
+		t.Fatalf("asked for %+v", asked)
+	}
+	want, _ := os.ReadFile(kaji)
+	if got, err := os.ReadFile(filepath.Join(home, ".kaji", "server", "0.9.0", "kaji")); err != nil || string(got) != string(want) {
+		t.Fatalf("streamed release differs: %v", err)
+	}
+}
+
 func TestBootstrapScriptRejectsBadChecksum(t *testing.T) {
 	_, kaji := setupFakeSSH(t)
 	local, err := LocalCLI(kaji, "0.9.0")

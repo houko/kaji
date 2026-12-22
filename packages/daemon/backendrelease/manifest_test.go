@@ -30,7 +30,7 @@ func TestSignedCompanion(t *testing.T) {
 	sign := func(version int) []byte {
 		t.Helper()
 		out := filepath.Join(dir, fmt.Sprintf("backend-%d.yaml", version))
-		cmd := exec.CommandContext(t.Context(), "go", "tool", "nsgo", "sign", "updates", "-o", out, "-app", fmt.Sprintf("dev.yldm.kaji.cli.p%d", version), "-version", "1.2.0.3", "linux_x64:binary="+bin, "macos_arm64:binary="+bin, "windows_x64:binary="+bin)
+		cmd := exec.CommandContext(t.Context(), "go", "tool", "nsgo", "sign", "updates", "-o", out, "-app", fmt.Sprintf("dev.yldm.kaji.cli.p%d", version), "-version", "1.2.0.3", "linux_x64:binary="+bin, "linux_arm64:binary="+bin, "macos_arm64:binary="+bin, "macos_x64:binary="+bin, "windows_x64:binary="+bin)
 		if output, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("sign updates: %v: %s", err, output)
 		}
@@ -41,24 +41,33 @@ func TestSignedCompanion(t *testing.T) {
 		return data
 	}
 	data := sign(protocol.ProtocolVersion)
-	got, err := verify(data, "v1.2.0.3", key.Public())
+	for platform := range targets {
+		if _, err := verify(data, "v1.2.0.3", platform, key.Public()); err != nil {
+			t.Errorf("%s: %v", platform, err)
+		}
+	}
+	if _, err := verify(data, "v1.2.0.3", "windows/arm64", key.Public()); err == nil {
+		t.Fatal("accepted a platform without a release")
+	}
+	const host = "linux/arm64"
+	got, err := verify(data, "v1.2.0.3", host, key.Public())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.Version() != "1.2.0.3" || got.Size != int64(len(payload)) || got.SHA256 != devrelease.Hash(payload) || got.download == nil {
 		t.Fatal("wrong command selected")
 	}
-	if _, err := verify(data, "v1.2.0.4", key.Public()); err == nil {
+	if _, err := verify(data, "v1.2.0.4", host, key.Public()); err == nil {
 		t.Fatal("accepted another version")
 	}
-	if _, err := verify(sign(protocol.ProtocolVersion+1), "v1.2.0.3", key.Public()); err == nil {
+	if _, err := verify(sign(protocol.ProtocolVersion+1), "v1.2.0.3", host, key.Public()); err == nil {
 		t.Fatal("accepted another protocol")
 	}
 	other, err := updatekey.Generate(updatekey.Ed25519)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := verify(data, "v1.2.0.3", other.Public()); err == nil {
+	if _, err := verify(data, "v1.2.0.3", host, other.Public()); err == nil {
 		t.Fatal("accepted another signer")
 	}
 }

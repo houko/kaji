@@ -3907,6 +3907,8 @@ hostSetupErrUnsupported:
   message: "ホストの OS または CPU はサポートされていません"
 hostSetupErrNoBinary:
   message: "ホストのプラットフォーム向けの Kaji がありません。config.yaml で remote_install.url_template を設定してください"
+hostSetupErrRelease:
+  message: "このホスト向けの Kaji 正式版を取得できませんでした。接続を確認するか、config.yaml で remote_install.url_template を設定してください"
 hostSetupErrDownload:
   message: "ホストが Kaji をダウンロードできませんでした"
 hostSetupErrForwarding:
