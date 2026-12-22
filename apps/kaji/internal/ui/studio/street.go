@@ -17,7 +17,7 @@ const streetDepth = 27.6
 type streetFiles struct{ fs.FS }
 
 func (s streetFiles) Open(name string) (fs.File, error) {
-	if name == city.StreetModel {
+	if name == city.StreetModel || name == city.DaySky {
 		return city.StreetFiles().Open(name)
 	}
 	return s.FS.Open(name)
@@ -33,8 +33,10 @@ func campusStreet(doc *sceneformat.SceneDoc, files fs.FS) fs.FS {
 			}
 		}
 	}
-	doc.Environment.Sky = &sceneformat.SkyDoc{Kind: "gradient", Zenith: "#639bc6", Horizon: "#dee6eb", Ground: "#a7b5bb"}
-	doc.Environment.IBLIntensity = sceneformat.Float32(.55)
+	// Match the waterfront reflections across the gate without adding another lighting pass.
+	doc.Environment.Sky = &sceneformat.SkyDoc{Kind: "hdr", HDR: city.DaySky, RadianceSize: 64}
+	doc.Environment.AmbientIntensity = sceneformat.Float32(.19)
+	doc.Environment.IBLIntensity = sceneformat.Float32(.6)
 	doc.Environment.Fog = &sceneformat.FogDoc{Mode: "linear", Start: 40, End: 137, Color: "#aec8d9"}
 	doc.Layers = append(doc.Layers, sceneformat.LayerDoc{Name: "street", Objects: []sceneformat.ObjectDoc{
 		{ID: "waterfront", Model: city.StreetModel, PosZ: -streetDepth, RotY: math.Pi / 2},
@@ -82,7 +84,16 @@ func streetFronts(scene *scenemodel.Built, parent *scene3d.Node, id string, inde
 		}
 		return fmt.Errorf("missing street mesh %s", model)
 	}
+	if err := place("terrace", 0, 4.4, 0, 1, 1); err != nil {
+		return err
+	}
 	for i, s := range []float32{-1, 1} {
+		if err := place("garden_seat", s*5.8, -1.82, 0, 1, 1); err != nil {
+			return err
+		}
+		if err := place("garden_seat", s*7.35, 9.44, math.Pi, 1, 1); err != nil {
+			return err
+		}
 		if err := place("zelkova", s*5.8, -1.82, s*float32(index), 1.07, 1.1); err != nil {
 			return err
 		}
@@ -127,12 +138,8 @@ func (b *fittings) concourse(accent, index int) {
 	)
 	// A continuous ground slab carries both sidewalks, the service road and the building foundations.
 	b.box(0x737b7c, 0, -.62, 0, campusPitch, 1, 170)
-	for row := range 8 {
-		for col := range 16 {
-			tint := []int{0xb6b6b0, 0xadafac, 0xbabbb6, 0xb8b9b6, 0xb3b3b2}[(row*7+col*3+index+row*col)%5]
-			b.box(tint, (float32(col)-7.5)*1.25, -.051, .55+float32(row)*1.1, 1.243, .106, 1.094)
-		}
-	}
+	// The shared stone terrace sits 4 mm above this recessed mortar bed.
+	b.box(0x77776d, 0, -.061, 4.4, campusPitch, .118, 8.8)
 	b.compassRose(accent)
 	plaza := promenade[index] == "plaza"
 	if !plaza {
@@ -162,22 +169,6 @@ func (b *fittings) concourse(accent, index int) {
 		}
 		b.box(curb, s*(10-width/2), -.047, -2.31, width, .109, 4.61)
 		b.box(curb, s*(10-width/2), -.035, -4.59, width, .18, .19)
-		// Recessed planting beds and timber seating stay outside pedestrian traffic.
-		for _, plant := range []vec{{X: s * 5.8, Z: -1.82}, {X: s * 7.35, Z: 9.44}} {
-			x, z := plant.X, plant.Z
-			b.box(0x777a78, x, .18, z, 4.4, .39, 1.68)
-			b.box(0x504b40, x, .39, z, 4.18, .06, 1.46)
-			for i := range 26 {
-				c := []int{0x446032, 0x718b42, 0x536d31, 0x687e41}[i%4]
-				b.place(&b.leaf, c, x+float32(i%13-6)*.307, .49, z+float32(i/13)*.56-.28, .57, .35+float32(i%3)*.086, .62, 0, 0, 0)
-			}
-			for i := range 4 {
-				b.box(0x996743, x, .45, z+.88+float32(i)*.094, 4.55, .078, .081)
-			}
-			for _, dx := range []float32{-1.8, 1.8} {
-				b.box(steel, x+dx, .22, z+1, .09, .43, .42)
-			}
-		}
 		x := s * 8.85
 		b.cylinder(steel, x, 2.31, -2.77, .096, 4.62)
 		b.cylinder(steel, x, .32, -2.77, .19, .64)

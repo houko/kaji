@@ -162,8 +162,17 @@ func TestBuildCity(t *testing.T) {
 			t.Fatal("missing reflected environment or ambient occlusion")
 		}
 		scans := map[uint32]bool{}
+		tinted := map[string]bool{"zelkova_mesh": false, "garden_seat_mesh": false, "commuter0_mesh": false}
 		for _, d := range scene.Drawables {
 			for _, part := range d.Parts {
+				if _, ok := tinted[d.Node.Name]; ok {
+					for _, color := range part.VertexColors {
+						if color != part.VertexColors[0] {
+							tinted[d.Node.Name] = true
+							break
+						}
+					}
+				}
 				mat := part.Material
 				if mat.BaseColorTexture != nil && mat.NormalTexture != nil && mat.MetallicRoughnessTexture != nil && len(part.Mesh.Tangents) > 0 {
 					scans[part.MaterialID] = true
@@ -172,6 +181,11 @@ func TestBuildCity(t *testing.T) {
 		}
 		if len(scans) < 5 {
 			t.Fatalf("only %d complete PBR materials", len(scans))
+		}
+		for name, ok := range tinted {
+			if !ok {
+				t.Errorf("%s lost its vertex colors", name)
+			}
 		}
 		root := scene.Objects["waterfront"]
 		if rail := root.FindByName("viaduct"); rail == nil || !rail.Visible || !scene.train.Visible {

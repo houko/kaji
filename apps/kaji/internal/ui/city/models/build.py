@@ -28,6 +28,7 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 materials = {}
 tiling = {}
+pigments = {}
 
 
 def linear(hexcode):
@@ -42,6 +43,8 @@ def finish(name, color, rough=0.65, metal=0, glow=0, scan=None, repeat=3):
     tree = material.node_tree
     shader = tree.nodes.get("Principled BSDF")
     rgb = linear(color)
+    if not scan and not glow and not metal and rough >= 0.6:
+        pigments[name] = (*rgb, 1)
     shader.inputs["Base Color"].default_value = (*rgb, 1)
     shader.inputs["Roughness"].default_value = rough
     shader.inputs["Metallic"].default_value = metal
@@ -75,6 +78,18 @@ finish("paving", "ffffff", scan="concrete_pavement", repeat=3.6)
 finish("brick", "ffffff", scan="red_brick_03", repeat=3.5)
 finish("concrete", "ffffff", scan="grey_plaster", repeat=4.2)
 finish("walnut", "ffffff", scan="dark_wood", repeat=2)
+finish("bark", "ffffff", scan="bark_brown_02", repeat=1.32)
+finish("sandstone", "ddcbb1", 0.74)
+finish("sage", "95a358", 0.74)
+finish("iris", "997cba", 0.62)
+finish("pigment", "ffffff", 0.69)
+pigment = materials["pigment"].node_tree
+color_node = pigment.nodes.new("ShaderNodeVertexColor")
+color_node.layer_name = "Color"
+pigment.links.new(
+    color_node.outputs["Color"],
+    pigment.nodes.get("Principled BSDF").inputs["Base Color"],
+)
 finish("brass", "c39a5e", 0.32, 0.8)
 finish("steel", "878e91", 0.29, 0.84)
 finish("frame", "292e31", 0.38, 0.52)
@@ -95,6 +110,10 @@ finish("olive", "808244")
 finish("leaf", "526839")
 finish("pine", "233a2b")
 finish("skin", "b77f66")
+finish("honey", "d89674")
+finish("umber", "854b37")
+finish("lips", "8b5048")
+finish("walnut_hair", "52332a")
 finish("ochre", "d8a432")
 finish("denim", "3a4a5b")
 finish("cream", "fff0cd", 0.4, 0, 0.32)
@@ -130,6 +149,7 @@ class Section:
         self.faces = []
         self.surface = []
         self.uv = []
+        self.smooth_bands = []
 
     def face(self, mat, pts):
         # Split convex end caps into triangles without applying per-instance mesh modifiers.
@@ -168,7 +188,7 @@ class Section:
         ):
             self.face(mat, [corners[k] for k in ids])
 
-    def tube(self, mat, a, b, radius, end=None, sides=10):
+    def tube(self, mat, a, b, radius, end=None, sides=10, caps=True):
         a, b = Vector(a), Vector(b)
         axis = (b - a).normalized()
         u = axis.orthogonal().normalized()
@@ -178,10 +198,14 @@ class Section:
         ]
         lo = [a + p * radius for p in offsets]
         hi = [b + p * (radius if end is None else end) for p in offsets]
+        start = len(self.faces)
         for i in range(sides):
             self.face(mat, (lo[i - 1], lo[i], hi[i], hi[i - 1]))
-        self.face(mat, list(reversed(lo)))
-        self.face(mat, hi)
+        if sides >= 6:
+            self.smooth_bands.append(range(start, len(self.faces)))
+        if caps:
+            self.face(mat, list(reversed(lo)))
+            self.face(mat, hi)
 
     def post(self, mat, x, y, z, r, h, end=None, sides=12):
         self.tube(mat, (x, y, z), (x, y + h, z), r, end, sides)
@@ -195,9 +219,11 @@ class Section:
             for x, y, z, rx, rz in rows
         ]
         self.face(mat, rings[0])
+        start = len(self.faces)
         for a, b in pairwise(rings):
             for i in range(sides):
                 self.face(mat, (a[i - 1], b[i - 1], b[i], a[i]))
+        self.smooth_bands.append(range(start, len(self.faces)))
         self.face(mat, list(reversed(rings[-1])))
 
     def sign(self, mat, text, x, y, z, size):
@@ -218,6 +244,16 @@ class Section:
         data.from_pydata(self.verts, [], self.faces)
         uv = data.uv_layers.new()
         uv.data.foreach_set("uv", [c for pair in self.uv for c in pair])
+        # Batch small, matte details into one draw per mesh. Keep PBR scans, metal and light sources on their own shaders.
+        if len(pigments.keys() & set(self.surface)) > 1:
+            colors = data.color_attributes.new(
+                name="Color", type="BYTE_COLOR", domain="POINT"
+            )
+            for i, key in enumerate(self.surface):
+                if key in pigments:
+                    for v in self.faces[i]:
+                        colors.data[v].color = pigments[key]
+                    self.surface[i] = "pigment"
         keys = list(dict.fromkeys(self.surface))
         for k in keys:
             data.materials.append(materials[k])
@@ -225,6 +261,23 @@ class Section:
             "material_index", [keys.index(k) for k in self.surface]
         )
         data.update()
+        # Projected UV seams split vertices. Average normals only within a curved band, keeping caps and adjacent trim sharp.
+        if self.smooth_bands:
+            normals = [(0, 0, 0)] * len(self.verts)
+            for band in self.smooth_bands:
+                sums = {}
+                for i in band:
+                    polygon = data.polygons[i]
+                    polygon.use_smooth = True
+                    for v in self.faces[i]:
+                        key = tuple(self.verts[v])
+                        if key not in sums:
+                            sums[key] = Vector()
+                        sums[key] += polygon.normal
+                for i in band:
+                    for v in self.faces[i]:
+                        normals[v] = sums[tuple(self.verts[v])].normalized()
+            data.normals_split_custom_set_from_vertices(normals)
         obj = bpy.data.objects.new(data.name, data)
         obj.parent = self.obj
         scene.collection.objects.link(obj)
@@ -233,7 +286,7 @@ class Section:
 
 # Each shop has a street address, a clear three-metre portal and a separate upper-floor treatment.
 SHOP = [
-    ("BLOOM PARK", "BOTANICAL STUDIO", "concrete", "forest", 2),
+    ("BLOOM PARK", "BOTANICAL STUDIO", "sandstone", "forest", 2),
     ("CLOUD CAFÉ", "COFFEE   •   BAKERY", "brick", "frame", 3),
     ("PIXEL", "ARCADE", "frame", "indigo", 5),
     ("NIGHT MARKET", "GROCERY   /   04", "brick", "burgundy", 1),
@@ -265,12 +318,60 @@ def window(m, x, y, z, w, h, pane="glazing"):
         )
 
 
+def corner_shop(m, side, trim, floors):
+    # The returns of the two end shops face Star Gate. Keep the relief inside the existing setback.
+    def panel(mat, depth, y, z, thickness, h, w):
+        m.box(mat, side * (6.2 + depth), y, z, thickness, h, w)
+
+    panel("frame", 0.035, 0.21, -5, 0.12, 0.42, 9.94)
+    panel(trim, 0.08, 3.93, -5, 0.21, 1.07, 10.08)
+    for y in (3.42, 4.39):
+        panel("brass", 0.201, y, -5, 0.03, 0.032, 10.12)
+    for bay in range(4):
+        z = -1.42 - bay * 2.38
+        panel("frame", 0.019, 1.86, z, 0.052, 2.89, 2.18)
+        panel("glazing", 0.051, 1.83, z, 0.021, 2.65, 2.02)
+        panel("bronze", 0.086, 2.66, z, 0.09, 0.045, 2.14)
+        panel("brass", 0.08, 1.57, z, 0.05, 2.09, 0.026)
+        panel("walnut", 0.118, 0.55, z, 0.24, 0.13, 2.25)
+        panel("lamp", 0.092, 3.18, z, 0.036, 0.034, 1.94)
+        if bay % 2 == 0:
+            for j in range(13):
+                panel("walnut", 0.158, 1.88, z + (j - 6) * 0.153, 0.164, 2.55, 0.064)
+        else:
+            for j in range(4):
+                panel("bronze", 0.101, 3.09 - j * 0.104, z, 0.09, 0.024, 2.04)
+        for floor in range(floors):
+            y = 6.24 + floor * 3.25
+            panel("frame", 0.03, y, z, 0.101, 2.42, 1.94)
+            panel(
+                "lit" if (bay + floor) % 3 else "glazing",
+                0.092,
+                y,
+                z,
+                0.036,
+                2.24,
+                1.76,
+            )
+            panel("frame", 0.13, y, z, 0.086, 2.29, 0.067)
+            panel("sandstone", 0.12, y - 1.24, z, 0.312, 0.116, 2.08)
+    # Bracket lights pick out the masonry piers between windows.
+    for i in range(3):
+        z = -2.61 - i * 2.38
+        panel("frame", 0.15, 2.32, z, 0.24, 0.71, 0.164)
+        panel("lamp", 0.227, 2.32, z, 0.139, 0.52, 0.177)
+        for y in (2.04, 2.6):
+            panel("brass", 0.22, y, z, 0.186, 0.039, 0.201)
+
+
 def store(v):
     name, sub, wall, trim, floors = SHOP[v]
     at = ((v % 3 - 1) * 13, 0, -8 if v < 3 else 8)
     m = Section("venue_" + str(v), at, pi if v >= 3 else 0)
     b = m.box
     top = 4.85 + floors * 3.25
+    if v in (0, 3):
+        corner_shop(m, -1 if v == 0 else 1, trim, floors)
     b(wall, 0, (top + 4.4) / 2, -5.7, 12.42, top - 4.4, 10.8)
     b("frame", 0, 4.45, -3.94, 12.73, 0.34, 8.24)
     b("concrete", 0, top, -5.62, 12.78, 0.25, 11.2)
@@ -338,6 +439,13 @@ def store(v):
         b("frame", s * 5.82, 3.17, 0.89, 0.05, 0.05, 1.17)
         b(trim, 3.74 * s, 3.11, 0.77, 3.91, 0.085, 1.46, 0.23)
         b(trim, 3.74 * s, 2.88, 1.47, 3.91, 0.21, 0.06)
+        # Sewn ribs, edge piping and folded steel outriggers on the fabric awnings.
+        for j in range(5):
+            x = s * (1.85 + j * 0.946)
+            b("bronze", x, 3.158, 0.77, 0.017, 0.022, 1.461, 0.23)
+            b("bronze", x, 2.89, 1.504, 0.017, 0.2, 0.014)
+        for j in range(2):
+            b("linen", 3.74 * s, 2.835 + j * 0.094, 1.505, 3.91, 0.011, 0.008)
         b("brass", 3.74 * s, 2.798, 1.51, 3.9, 0.015, 0.03)
         b("lamp", 3.75 * s, 3, 0.6, 3.49, 0.021, 0.031)
         for x in (1.94, 5.38):
@@ -356,6 +464,12 @@ def store(v):
                     0.27,
                 )
     b(trim, 0, 3.93, 0.04, 11.41, 1.07, 0.35)
+    for y in (3.46, 4.407):
+        b("brass", 0, y, 0.225, 11.39, 0.026, 0.03)
+    for s in (-1, 1):
+        b("bronze", s * 2.71, 3.94, 0.227, 0.018, 0.63, 0.031)
+        b("frame", s * 1.69, 0.255, 0.142, 0.34, 0.49, 0.36)
+        b("brass", s * 1.69, 0.505, 0.15, 0.35, 0.038, 0.37)
     b("steel", 0, 4.47, 0.25, 11.71, 0.066, 0.53)
     b("lamp", 0, 3.367, 0.19, 3.18, 0.032, 0.095)
     m.sign("cream" if v != 2 else "aqua", name, 0, 3.97, 0.26, 0.65 if v != 3 else 0.56)
@@ -476,6 +590,27 @@ def skyline():
                         )
             for i in range(7):
                 b("frame", (i - 3) * width / 6, h / 2, 5.08, 0.074, h, 0.14)
+            for s in (-1, 1):
+                for i in range(7):
+                    b(
+                        "frame",
+                        s * (width / 2 + 0.04),
+                        h / 2,
+                        (i - 3) * 1.65,
+                        0.14,
+                        h,
+                        0.081,
+                    )
+                for j in range(1, int(h / 3.1)):
+                    b(
+                        "frame",
+                        s * (width / 2 + 0.04),
+                        j * 3.1 + 0.2,
+                        0,
+                        0.09,
+                        0.125,
+                        10.07,
+                    )
             b("concrete", 0, h + 0.12, 0, width + 0.3, 0.36, 10.29)
             b("frame", 0, h + 1.17, 0, width * 0.72, 2.08, 8.6)
             m.post("steel", 0.8, h, 0, 0.052, 5)
@@ -515,6 +650,9 @@ def harbor():
     m.finish()
     m = Section("wheel", (40, 10.5, 0))
     m.tube("steel", (-1.75, 0, 0), (1.75, 0, 0), 0.7)
+    for side in (-1, 1):
+        m.tube("frame", (side * 1.75, 0, 0), (side * 1.89, 0, 0), 0.87, sides=24)
+        m.tube("brass", (side * 1.89, 0, 0), (side * 1.94, 0, 0), 0.61, sides=24)
     for i in range(32):
         a = tau * i / 32
 
@@ -524,6 +662,16 @@ def harbor():
         for side in (-1, 1):
             m.tube("steel", tip(side, a), tip(side, a + tau / 32), 0.107, sides=6)
             m.tube("steel", (side * 0.75, 0, 0), tip(side, a), 0.022, sides=5)
+            inner = (side, 8.52 * cos(a), 8.52 * sin(a))
+            m.tube(
+                "frame",
+                inner,
+                (side, 8.52 * cos(a + tau / 32), 8.52 * sin(a + tau / 32)),
+                0.047,
+                sides=5,
+                caps=False,
+            )
+            m.tube("steel", inner, tip(side, a + tau / 32), 0.036, sides=4, caps=False)
         m.tube("steel", tip(-1, a), tip(1, a), 0.08, sides=6)
         m.tube("lamp", tip(-1.12, a), tip(-1.12, a + tau / 32), 0.025, sides=5)
     m.finish()
@@ -532,6 +680,13 @@ def harbor():
     pod.box("glazing", 0, -0.39, 0, 1.94, 0.66, 1.28)
     pod.box("lit", -0.986, -0.39, 0, 0.03, 0.55, 1.1)
     pod.box("burgundy", 0, -0.93, 0, 1.86, 0.31, 1.21)
+    pod.box("steel", 0, -0.021, 0, 2.04, 0.105, 1.37)
+    pod.box("frame", 0, -1.101, 0, 1.65, 0.091, 1.09)
+    for s in (-1, 1):
+        for z in (-0.61, 0, 0.61):
+            pod.box("frame", s * 0.987, -0.397, z, 0.05, 0.694, 0.059)
+        pod.box("brass", s * 0.973, -0.755, 0, 0.043, 0.049, 1.27)
+        pod.box("frame", 0, -0.397, s * 0.649, 0.06, 0.714, 0.054)
     mesh = pod.finish()
     for i in range(1, 16):
         cab = mesh.copy()
@@ -583,51 +738,141 @@ def showcase(m, v, side, trim):
             )
 
 
+def terrace():
+    # The pier and campus share a staggered 20 m stone course with recessed joints. Only its upper faces are exposed.
+    m = Section("terrace", (40, 0.245, 0), pi / 2)
+    m.obj.scale = (1.19, 1.24, 1)
+    for row in range(11):
+        z = row * 0.8 - 4.4
+        for i in range(16 + row % 2):
+            start = (i - 0.5 * (row % 2)) * 1.25 - 10
+            x0 = max(-10, start) + 0.004
+            x1 = min(10, start + 1.25) - 0.004
+            m.face(
+                "paving",
+                [
+                    (x0, 0.002, z),
+                    (x0, 0.002, z + 0.794),
+                    (x1, 0.002, z + 0.794),
+                    (x1, 0.002, z),
+                ],
+            )
+    m.finish()
+
+
+def garden_seat():
+    # One waterfront bench doubles as the campus tree pit. Origin is at the centre of the root ball.
+    m = Section("garden_seat", (21.82, 0, -9.26), -pi / 2)
+    b = m.box
+    b("frame", 0, 0.165, 0, 4.18, 0.32, 1.49)
+    b("earth", 0, 0.337, 0, 4.22, 0.045, 1.5)
+    for s in (-1, 1):
+        for j in range(5):
+            b("paving", (j - 2) * 0.88, 0.238, s * 0.79, 0.871, 0.326, 0.12)
+        b("paving", s * 2.136, 0.238, 0, 0.12, 0.326, 1.45)
+        b("bronze", 0, 0.398, s * 0.788, 4.4, 0.027, 0.13)
+        b("bronze", s * 2.135, 0.398, 0, 0.13, 0.027, 1.45)
+        b("frame", 0, 0.367, 1.1 + s * 0.16, 4.25, 0.064, 0.053)
+    for x in (-1.83, 0, 1.83):
+        for z in (0.936, 1.26):
+            b("frame", x, 0.195, z, 0.067, 0.39, 0.058)
+        b("frame", x, 0.047, 1.1, 0.065, 0.052, 0.38)
+        b("frame", x, 0.401, 1.1, 0.083, 0.05, 0.498)
+    for j in range(6):
+        z = 0.902 + j * 0.081
+        b("walnut", 0, 0.456, z, 4.46, 0.06, 0.072)
+        b("bronze", 0, 0.482, z + 0.035, 4.46, 0.008, 0.005)
+        for x in (-1.83, 0, 1.83):
+            m.post("steel", x, 0.486, z, 0.007, 0.002, sides=6)
+    # Arching blades and flowering spikes leave an opening around the tree trunk.
+    r = Random(37)
+    for i in range(35):
+        x = (i % 12 - 5.5) * 0.328 + r.uniform(-0.08, 0.08)
+        z = (i // 12 - 1) * 0.453 + r.uniform(-0.08, 0.08)
+        if x * x + z * z < 0.11:
+            continue
+        base = Vector((x, 0.355, z))
+        h = r.uniform(0.27, 0.56)
+        for j in range(14):
+            a = j * 2.4 + i
+            radial = Vector((cos(a), 0, sin(a)))
+            width = Vector((-sin(a), 0, cos(a))) * r.uniform(0.015, 0.038)
+            rise = h * r.uniform(0.57, 1.06)
+            mid = base + radial * 0.11 + Vector((0, rise * 0.72, 0))
+            tip = base + radial * r.uniform(0.13, 0.32) + Vector((0, rise, 0))
+            m.face("pine", (base, mid + width, mid - width))
+            m.face(r.choice(["leaf", "olive", "sage"]), (mid - width, mid + width, tip))
+        if i % 3:
+            tip = base + Vector((0.053, h + 0.08, 0.025))
+            m.tube("leaf", base, tip, 0.006, sides=3, caps=False)
+            m.loft(
+                "iris" if i % 4 else "linen",
+                [
+                    (tip.x, tip.y - 0.04, tip.z, 0.016, 0.016),
+                    (tip.x, tip.y + 0.03, tip.z, 0.032, 0.032),
+                    (tip.x + 0.015, tip.y + 0.14, tip.z, 0.007, 0.007),
+                ],
+                5,
+            )
+    m.finish()
+
+
 def tree():
     m = Section("zelkova", (-6.5, 0, -6.9))
-    root = Vector((0, 2.26, 0))
-    m.tube("earth", (0, 0, 0), root, 0.155, 0.098)
-    for j in range(8):
+    r = Random(48)
+    m.loft(
+        "bark",
+        [
+            (0, 0, 0, 0.247, 0.212),
+            (0.016, 0.36, 0, 0.175, 0.159),
+            (-0.043, 1.08, 0.025, 0.129, 0.136),
+            (0.022, 1.76, 0, 0.117, 0.112),
+            (0, 2.14, 0, 0.141, 0.135),
+            (0.056, 2.61, 0, 0.067, 0.069),
+        ],
+        14,
+    )
+    for j in range(9):
         angle = j * 2.4
-        radius = 0.7 + 0.48 * rng.random()
+        radius = r.uniform(0.43, 1.08)
+        root = Vector((0, 1.98 + 0.052 * j, 0))
         elbow = root + Vector(
-            (radius * cos(angle), rng.uniform(0.72, 1.67), radius * sin(angle))
+            (radius * cos(angle), r.uniform(0.86, 1.7), radius * sin(angle))
         )
-        m.tube("earth", root, elbow, 0.072, 0.037, sides=6)
-        for _ in range(5):
-            direction = angle + rng.uniform(-1.5, 1.5)
+        joint = root.lerp(elbow, 0.52) + Vector((0.086, -0.105, 0.065))
+        m.tube("bark", root, joint, 0.089, 0.063, 7)
+        m.tube("bark", joint, elbow, 0.065, 0.041, 7)
+        for k in range(5):
+            a = angle + (k - 2) * 0.73
             branch = elbow + Vector(
-                (0.86 * cos(direction), rng.uniform(0.43, 1.77), 0.86 * sin(direction))
+                (0.86 * cos(a), r.uniform(0.33, 1.86), 0.86 * sin(a))
             )
-            m.tube("earth", elbow, branch, 0.034, 0.012, sides=5)
-            for _ in range(22):
-                center = branch + Vector(
-                    (
-                        rng.uniform(-0.86, 0.86),
-                        rng.uniform(-0.59, 0.81),
-                        rng.uniform(-0.82, 0.82),
-                    )
+            m.tube("bark", elbow, branch, 0.04, 0.014, 5, caps=False)
+            for t in range(10):
+                direction = t * 2.4 + a
+                radial = Vector((cos(direction), 0, sin(direction)))
+                side = Vector((-sin(direction), 0, cos(direction)))
+                twig = radial * r.uniform(0.42, 0.96) + Vector(
+                    (0, r.uniform(-0.66, 0.76), 0)
                 )
-                m.tube("earth", branch, center, 0.009, 0.004, sides=3)
-                for _ in range(5):
-                    offset = Vector(
-                        (
-                            rng.uniform(-0.192, 0.192),
-                            rng.uniform(-0.154, 0.231),
-                            rng.uniform(-0.206, 0.206),
-                        )
+                end = branch + twig
+                m.tube("earth", branch, end, 0.011, 0.003, 3, caps=False)
+                for f in range(9):
+                    base = branch + twig * (0.27 + f * 0.09)
+                    reach = side * ((-1 if f % 2 else 1) * r.uniform(0.12, 0.27))
+                    span = (
+                        reach + radial * 0.115 + Vector((0, r.uniform(-0.12, 0.13), 0))
                     )
-                    a = rng.random() * tau
-                    p = center + offset
-                    dx = Vector(
-                        (0.144 * cos(a), rng.uniform(-0.077, 0.163), 0.144 * sin(a))
+                    mid = base + span * 0.44
+                    edge = radial * 0.061 + Vector((0, r.uniform(-0.046, 0.035), 0))
+                    tip = base + span
+                    mat = r.choice(
+                        ["pine", "leaf", "leaf", "olive"]
+                        if twig.y < 0
+                        else ["leaf", "olive", "sage"]
                     )
-                    dz = Vector(
-                        (-0.072 * sin(a), rng.uniform(-0.094, 0.029), 0.072 * cos(a))
-                    )
-                    mat = rng.choice(["olive", "pine", "leaf", "leaf"])
-                    m.face(mat, (p - dx, p + dz, p + dx, p - dz))
-                    m.face(mat, (p - dx, p - dz, p + dx, p + dz))
+                    points = (base, mid + edge, tip, mid - edge)
+                    m.face(mat, points if f % 2 else points[::-1])
     obj = m.finish()
     for j, (x, z) in enumerate(
         [
@@ -655,57 +900,163 @@ def commuter(n):
     body.loft(
         coat,
         [
-            (0, 0.79, 0, 0.19, 0.134),
+            (0, 0.765, 0, 0.216, 0.159),
+            (0, 0.886, 0, 0.207, 0.146),
             (0, 1.02, 0, 0.16, 0.119),
             (0, 1.31, 0.004, 0.205, 0.14),
             (0, 1.4, 0, 0.221, 0.112),
             (0, 1.446, 0, 0.085, 0.079),
         ],
     )
-    body.post("skin", 0, 1.41, 0, 0.068, 0.107)
+    skin = ["skin", "honey", "umber", "skin"][n]
+    hair = ["ink", "earth", "ink", "walnut_hair"][n]
+    body.post(skin, 0, 1.389, 0, 0.059, 0.154)
+    # The profile moves forward from the throat to the chin, then recedes from the brow.
     body.loft(
-        "skin",
+        skin,
         [
-            (0, 1.486, 0.049, 0.05, 0.064),
-            (0, 1.54, 0.019, 0.076, 0.104),
-            (0, 1.647, 0, 0.087, 0.105),
-            (0, 1.72, 0, 0.065, 0.082),
+            (0, 1.483, 0.064, 0.028, 0.044),
+            (0, 1.497, 0.042, 0.052, 0.071),
+            (0, 1.534, 0.027, 0.068, 0.084),
+            (0, 1.579, 0.014, 0.081, 0.096),
+            (0, 1.602, 0.01, 0.079, 0.093),
+            (0, 1.627, 0.009, 0.082, 0.101),
+            (0, 1.671, 0.001, 0.086, 0.101),
+            (0, 1.709, -0.014, 0.071, 0.081),
+            (0, 1.732, -0.017, 0.034, 0.042),
         ],
+        16,
     )
     body.loft(
-        "earth",
+        skin,
         [
-            (0, 1.56, -0.065, 0.074, 0.046),
-            (0, 1.65, -0.024, 0.094, 0.101),
-            (0, 1.699, 0, 0.098, 0.117),
-            (0, 1.75, -0.017, 0.066, 0.078),
-            (0, 1.764, -0.029, 0.023, 0.04),
+            (0, 1.557, 0.108, 0.014, 0.009),
+            (0, 1.565, 0.118, 0.013, 0.014),
+            (0, 1.612, 0.098, 0.008, 0.009),
         ],
+        8,
     )
     body.loft(
-        "earth",
+        "lips",
         [
-            (0, 1.06, -0.134, 0.124, 0.06),
-            (0, 1.26, -0.166, 0.151, 0.075),
-            (0, 1.37, -0.151, 0.132, 0.06),
-            (0, 1.397, -0.144, 0.078, 0.053),
+            (0, 1.525, 0.109, 0.016, 0.003),
+            (0, 1.531, 0.11, 0.023, 0.004),
+            (0, 1.535, 0.108, 0.015, 0.003),
         ],
+        8,
     )
-    body.box("bronze", 0, 1.17, -0.221, 0.217, 0.089, 0.059)
     for s in (-1, 1):
-        body.box("ink", s * 0.034, 1.614, 0.105, 0.05, 0.025, 0.012)
-        body.tube("earth", (s * 0.028, 1.368, -0.19), (s * 0.16, 1.39, 0.046), 0.021)
-        body.tube("earth", (s * 0.16, 1.39, 0.046), (s * 0.155, 1.06, 0.077), 0.02)
-    body.box("skin", 0, 1.588, 0.113, 0.026, 0.04, 0.02)
-    if n % 2:
+        body.loft(
+            skin,
+            [
+                (s * 0.079, 1.54, 0, 0.008, 0.008),
+                (s * 0.086, 1.576, 0, 0.013, 0.018),
+                (s * 0.08, 1.601, 0, 0.007, 0.011),
+            ],
+            8,
+        )
+        body.tube(
+            "ink",
+            (s * 0.018, 1.596, 0.103),
+            (s * 0.047, 1.599, 0.089),
+            0.0047,
+            0.003,
+            6,
+        )
+        body.tube(
+            hair, (s * 0.017, 1.617, 0.11), (s * 0.054, 1.619, 0.088), 0.004, 0.002, 6
+        )
+    body.loft(
+        hair,
+        [
+            (0, 1.549, -0.07, 0.066, 0.04),
+            (0, 1.611, -0.038, 0.091, 0.086),
+            (0, 1.671, -0.004, 0.096, 0.117),
+            (0, 1.717, -0.014, 0.086, 0.105),
+            (0.008, 1.746, -0.019, 0.054, 0.069),
+            (0.011, 1.755, -0.018, 0.024, 0.034),
+        ],
+        16,
+    )
+    if n == 1:
+        body.loft(
+            hair,
+            [
+                (0, 1.631, -0.118, 0.043, 0.04),
+                (0, 1.69, -0.127, 0.06, 0.057),
+                (0, 1.734, -0.132, 0.035, 0.037),
+            ],
+            10,
+        )
+    elif n == 3:
+        body.loft(
+            hair,
+            [
+                (0, 1.342, -0.15, 0.119, 0.047),
+                (0, 1.452, -0.108, 0.113, 0.064),
+                (0, 1.578, -0.075, 0.104, 0.058),
+                (0, 1.683, -0.047, 0.088, 0.078),
+            ],
+        )
+    # Split lapels follow the torso inset. The shoulder seam stays on the rotating arm.
+    body.loft("linen", [(0, 1.392, 0.01, 0.094, 0.091), (0, 1.458, 0, 0.078, 0.077)])
+    for s in (-1, 1):
+        body.face(
+            "linen",
+            [
+                (0, 1.209, 0.147),
+                (s * 0.12, 1.388, 0.107),
+                (s * 0.069, 1.445, 0.08),
+                (0, 1.427, 0.111),
+            ],
+        )
+        body.tube(coat, (s * 0.122, 1.394, 0.104), (0, 1.156, 0.143), 0.025, 0.009, 6)
+        body.tube(
+            "bronze",
+            (s * 0.079, 0.98, 0.113),
+            (s * 0.147, 1.043, 0.065),
+            0.008,
+            sides=6,
+        )
+    for j in range(3):
+        body.tube(
+            "brass",
+            (0, 1.126 - j * 0.082, 0.114),
+            (0, 1.126 - j * 0.082, 0.137),
+            0.009,
+            sides=7,
+        )
+    if n in (0, 2):
         body.loft(
             "earth",
             [
-                (0, 1.39, -0.096, 0.097, 0.05),
-                (0, 1.538, -0.074, 0.111, 0.064),
-                (0, 1.66, -0.053, 0.09, 0.072),
+                (0, 0.991, -0.165, 0.119, 0.063),
+                (0, 1.051, -0.177, 0.149, 0.09),
+                (0, 1.29, -0.167, 0.143, 0.086),
+                (0, 1.362, -0.147, 0.113, 0.059),
             ],
         )
+        body.box("bronze", 0, 1.111, -0.257, 0.195, 0.102, 0.03)
+        body.box("brass", 0, 1.142, -0.276, 0.176, 0.008, 0.008)
+        for s in (-1, 1):
+            body.tube(
+                "earth", (s * 0.028, 1.34, -0.19), (s * 0.14, 1.421, 0.048), 0.019
+            )
+            body.tube(
+                "earth", (s * 0.14, 1.421, 0.048), (s * 0.152, 1.06, 0.077), 0.019
+            )
+    else:
+        body.tube("earth", (0.15, 1.404, 0.079), (0, 1.168, 0.152), 0.013)
+        body.tube("earth", (0, 1.168, 0.152), (-0.17, 0.896, 0.103), 0.013)
+        body.loft(
+            "earth",
+            [
+                (-0.15, 0.738, 0.116, 0.102, 0.045),
+                (-0.15, 0.872, 0.129, 0.114, 0.054),
+                (-0.15, 0.918, 0.12, 0.087, 0.039),
+            ],
+        )
+        body.box("brass", -0.15, 0.852, 0.185, 0.029, 0.022, 0.007)
     body.finish()
     for i, s in enumerate((-1, 1)):
         arm = Section(f"arm{n}_{i}", (0.211 * s, 1.34, 0), parent=body.obj)
@@ -721,13 +1072,29 @@ def commuter(n):
             9,
         )
         arm.loft(
-            "skin",
+            skin,
             [
                 (0.039 * s, -0.649, 0.082, 0.018, 0.031),
                 (0.041 * s, -0.581, 0.071, 0.034, 0.047),
                 (0.037 * s, -0.53, 0.055, 0.032, 0.034),
             ],
             8,
+        )
+        arm.loft(
+            "linen",
+            [
+                (0.038 * s, -0.549, 0.058, 0.047, 0.043),
+                (0.038 * s, -0.528, 0.055, 0.05, 0.047),
+            ],
+            9,
+        )
+        arm.tube(
+            skin,
+            (0.037 * s, -0.565, 0.095),
+            (0.019 * s, -0.606, 0.113),
+            0.015,
+            0.009,
+            7,
         )
         arm.finish()
         leg = Section(f"thigh{n}_{i}", (0.093 * s, 0.866, 0), parent=body.obj)
@@ -737,7 +1104,7 @@ def commuter(n):
                 (0, -0.418, 0, 0.061, 0.067),
                 (0, -0.371, 0, 0.07, 0.076),
                 (0, -0.113, -0.007, 0.082, 0.096),
-                (0, 0.03, 0, 0.092, 0.11),
+                (0, 0.03, 0, 0.083, 0.092),
             ],
             10,
         )
@@ -760,6 +1127,11 @@ def commuter(n):
                 (0, -0.406, 0.05, 0.059, 0.137),
                 (0, -0.368, -0.017, 0.054, 0.072),
             ],
+            10,
+        )
+        shin.loft(
+            "bronze",
+            [(0, -0.456, 0.052, 0.059, 0.14), (0, -0.44, 0.052, 0.06, 0.14)],
             10,
         )
         shin.finish()
@@ -1109,6 +1481,8 @@ def interior(v):
 
 def export():
     street()
+    terrace()
+    garden_seat()
     skyline()
     harbor()
     for i in range(6):
@@ -1125,6 +1499,7 @@ def export():
         export_apply=False,
         export_yup=True,
         export_tangents=True,
+        export_all_vertex_colors=False,
         export_image_format="AUTO",
         export_image_quality=82,
     )
