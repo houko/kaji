@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -178,6 +179,140 @@ func TestBotItemsReplyReassignAndLookAround(t *testing.T) {
 	accepted, err := svc.AcceptSuggestion(context.Background(), lookRes.Suggestions[0].ID)
 	if err != nil || accepted.Status != protocol.BotItemInProgress {
 		t.Fatalf("AcceptSuggestion = %+v, err=%v", accepted, err)
+	}
+}
+
+func TestPrimaryBotWorkContext(t *testing.T) {
+	svc, _ := newTestBotsService(t)
+	b, _ := svc.CreateBot(protocol.BotCreateRequest{Name: "Scout"})
+	b.IsPrimary = true
+	other, _ := svc.CreateBot(protocol.BotCreateRequest{Name: "Other"})
+	save := func(item protocol.BotItem) string {
+		t.Helper()
+		got, err := svc.UpsertItem(item)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.ID
+	}
+	foreign := save(protocol.BotItem{BotID: other.ID, Title: "foreign"})
+	save(protocol.BotItem{BotID: b.ID, Title: "group-only", GroupID: "group"})
+	done := save(protocol.BotItem{BotID: b.ID, Title: "archived", Status: protocol.BotItemClosed, Comments: []protocol.BotItemComment{{AuthorType: "owner", Body: "choice B"}}})
+	for range 8 {
+		save(protocol.BotItem{BotID: b.ID, Title: "backlog", Summary: strings.Repeat("测", 2000)})
+	}
+	id := save(protocol.BotItem{BotID: b.ID, Title: "delivery", Status: protocol.BotItemNeedsYou, WaitReason: "A or B?"})
+	brief, err := svc.workContext(b, protocol.BotChatRequest{})
+	if err != nil || !strings.Contains(brief, id) || !strings.Contains(brief, "A or B?") || strings.Count(brief, "backlog") != 5 || !utf8.ValidString(brief) || len(brief) > 6000 {
+		t.Fatalf("unexpected live work context, length=%d err=%v", len(brief), err)
+	}
+	for _, excluded := range []string{"archived", "foreign", "group-only"} {
+		if strings.Contains(brief, excluded) {
+			t.Fatalf("included %s", excluded)
+		}
+	}
+	for _, req := range []protocol.BotChatRequest{{UntrustedInput: true}, {Source: "bot:another"}} {
+		if got, err := svc.workContext(b, req); got != "" || err != nil {
+			t.Fatalf("unexpected context for incoming message: %q, %v", got, err)
+		}
+	}
+	for _, req := range []protocol.BotChatRequest{{ItemID: foreign}, {ItemID: id, UntrustedInput: true}, {ItemID: "missing"}} {
+		if _, err := svc.workContext(b, req); err == nil {
+			t.Fatalf("accepted invalid focus %+v", req)
+		}
+	}
+	b.IsPrimary = false
+	got, err := svc.workContext(b, protocol.BotChatRequest{ItemID: done})
+	if err != nil || !strings.Contains(got, "owner: choice B") || strings.Contains(got, "backlog") {
+		t.Fatalf("focused context: %q, %v", got, err)
+	}
+}
+
+func TestPrimaryBotRechecksBlockersOnlyAfterOwnerAcceptance(t *testing.T) {
+	svc, _ := newTestBotsService(t)
+	b, err := svc.CreateBot(protocol.BotCreateRequest{Name: "Scout"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetPrimaryBot(b.ID); err != nil {
+		t.Fatal(err)
+	}
+	blocked, err := svc.UpsertItem(protocol.BotItem{BotID: b.ID, Title: "Prepare receipt", Status: protocol.BotItemWaiting, WaitReason: "Invoice pending"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range []protocol.BotItem{
+		{BotID: b.ID, Title: "Decision", Status: protocol.BotItemNeedsYou},
+		{BotID: b.ID, Title: "Personal", Status: protocol.BotItemWaiting, AssigneeType: "owner", AssigneeID: "owner"},
+		{BotID: b.ID, Title: "Active", Status: protocol.BotItemPlanned, AgentID: "running"},
+	} {
+		if _, err := svc.UpsertItem(it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(after time.Duration, want int) []protocol.BotSuggestion {
+		t.Helper()
+		res, err := svc.runLookAround(context.Background(), b.ID, blocked.UpdatedAt.Add(after))
+		if err != nil || res.NewSuggestions != want {
+			t.Fatalf("check after %s: %+v, err=%v", after, res, err)
+		}
+		return res.Suggestions
+	}
+	check(time.Minute, 0)
+	due := time.Duration(b.LookAroundHours) * time.Hour
+	suggestions := check(due, 1)
+	check(due*2, 0)
+	got, err := svc.GetItem(b.ID, blocked.ID)
+	if err != nil || got.Status != protocol.BotItemWaiting || len(suggestions) != 1 || suggestions[0].Reason != blocked.WaitReason {
+		t.Fatalf("unexpected check: %+v, suggestions=%+v, err=%v", got, suggestions, err)
+	}
+	started, err := svc.AcceptSuggestion(context.Background(), suggestions[0].ID)
+	if err != nil || started.ID != blocked.ID || started.Status != protocol.BotItemInProgress || len(started.Comments) != 1 || started.Comments[0].Body != blocked.WaitReason {
+		t.Fatalf("lost blocker: %+v, err=%v", started, err)
+	}
+}
+
+func TestBotDecisionAndFollowThrough(t *testing.T) {
+	svc, _ := newTestBotsService(t)
+	b, _ := svc.CreateBot(protocol.BotCreateRequest{Name: "Scout"})
+	other, _ := svc.CreateBot(protocol.BotCreateRequest{Name: "Other"})
+	// Legacy bot_ask_owner set owner without an assignee ID. An explicit reassignment records "owner".
+	for _, assignment := range []string{"", "owner"} {
+		item, err := svc.UpsertItem(protocol.BotItem{
+			BotID: b.ID, Title: "Delivery", Summary: "Budget 65", Status: protocol.BotItemNeedsYou,
+			AssigneeType: "owner", AssigneeID: assignment, WaitReason: "A 49 or B 31?", SuggestedReplies: []string{"A", "B"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := svc.ReplyItem(context.Background(), protocol.BotItemReplyRequest{ItemID: item.ID, Reply: "B"})
+		if err != nil || got.WaitReason != "" || len(got.SuggestedReplies) != 0 {
+			t.Fatalf("decision = %+v, err=%v", got, err)
+		}
+		if assignment == "" && (got.AssigneeType != "bot" || got.AssigneeID != b.ID) || assignment != "" && got.AssigneeType != "owner" {
+			t.Fatalf("wrong assignee after decision: %+v", got)
+		}
+	}
+	planned, err := svc.UpsertItem(protocol.BotItem{BotID: b.ID, Title: "Prepare manifest", Summary: "Keep the tracking reference", Status: protocol.BotItemPlanned, Comments: []protocol.BotItemComment{{Body: "PINE-793"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	look, err := svc.RunLookAround(context.Background(), b.ID)
+	if err != nil || len(look.Suggestions) != 1 {
+		t.Fatalf("look around = %+v, err=%v", look, err)
+	}
+	got, err := svc.AcceptSuggestion(context.Background(), look.Suggestions[0].ID)
+	if err != nil || got.ID != planned.ID || got.Title != planned.Title || got.Summary != planned.Summary || got.Number != planned.Number || len(got.Comments) != 1 {
+		t.Fatalf("lost original work: %+v, err=%v", got, err)
+	}
+	if _, err := svc.AcceptSuggestion(context.Background(), look.Suggestions[0].ID); err == nil {
+		t.Fatal("accepted the same suggestion twice")
+	}
+	wrong, _, err := svc.AddSuggestion(protocol.BotSuggestion{BotID: other.ID, Title: "Wrong bot", ItemID: planned.ID})
+	if err == nil {
+		if _, err := svc.AcceptSuggestion(context.Background(), wrong.ID); err == nil {
+			t.Fatal("accepted another bot's work")
+		}
 	}
 }
 
