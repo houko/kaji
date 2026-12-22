@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
@@ -125,11 +126,7 @@ func newStudioListCmd() *cobra.Command {
 					rows := make([][]string, 0, len(items))
 					for _, it := range items {
 						m := it.Studio
-						stage := "-"
-						if m.Cycle != "" {
-							stage = fmt.Sprintf("%d/%d %s", m.Stage+1, len(protocol.StudioCycle), m.Room)
-						}
-						rows = append(rows, []string{it.ID, string(it.Status), m.Phase, stage, m.Lead, cmdutil.OrDash(m.Decision), cmdutil.FirstLine(it.Title)})
+						rows = append(rows, []string{it.ID, string(it.Status), m.Phase, studioStage(m), m.Lead, cmdutil.OrDash(m.Decision), cmdutil.FirstLine(it.Title)})
 					}
 					cmdutil.PrintTable([]string{"ID", "STATUS", "PHASE", "STAGE", "LEAD", "DECISION", "BRIEF"}, rows)
 				})
@@ -145,30 +142,41 @@ func newStudioListCmd() *cobra.Command {
 // newStudioControlCmd applies an owner decision to one assignment against its latest version.
 func newStudioControlCmd() *cobra.Command {
 	var req protocol.StudioControl
+	var note string
+	var noWait bool
 	cmd := &cobra.Command{
 		Use:   "control <item-id> <action>",
 		Short: "Apply an owner decision to a Studio assignment",
-		Long:  "Actions: resume, resume-checkpoint, resume-review, recheck, stop, takeover, fund-next (with --budget or --max-turns), handoff (branch the signed-off result into its own checkout), open-pr (push that branch and open a draft pull request), run-action and dismiss-action (with --action-id).",
-		Args:  cobra.ExactArgs(2),
+		Long: `Work: resume, resume-checkpoint, resume-review, recheck, stop. Queued work: note (with --note), hold, unhold, expedite, defer, cancel-queued.
+Company: takeover, fund-next (with --budget or --max-turns), handoff (branch the signed-off result into its own checkout), open-pr (push that branch and open a draft pull request), restore-start, restore-result (open that version in a new checkout).
+Proposed commands: run-action, dismiss-action (with --action-id).
+Paused swarm: reinforce (--group, --role, --assignment, --depends-on), transfer (--member, --group), replace, rework, release (--member), capacity (--parallel).`,
+		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			req.ItemID, req.Action = args[0], args[1]
-			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
-				list, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
+			req.Action = args[1]
+			if note != "" {
+				req.Assignment = note
+			}
+			timeout := 30 * time.Second
+			background := !noWait && (req.Action == "open-pr" || req.Action == "run-action")
+			if background {
+				// The daemon ends a check or an action at the company's own limit.
+				timeout = (protocol.MaxStudioCheckMinutes + 5) * time.Minute
+			}
+			return cmdutil.WithClient(timeout, func(ctx context.Context, cl *client.Client) error {
+				it, err := findStudioItem(ctx, cl, args[0])
 				if err != nil {
 					return err
 				}
-				found := false
-				for _, it := range list {
-					if it.ID == req.ItemID && it.Studio != nil {
-						req.UpdatedAt, found = it.UpdatedAt, true
-					}
-				}
-				if !found {
-					return fmt.Errorf("studio assignment not found: %s", req.ItemID)
-				}
+				req.ItemID, req.UpdatedAt = it.ID, it.UpdatedAt
 				item, err := cl.StudioControl(ctx, req)
 				if err != nil {
 					return err
+				}
+				if background {
+					if item, err = awaitStudioAction(ctx, cl, item, req); err != nil {
+						return err
+					}
 				}
 				cmdutil.PrintOutput(item, func() {
 					m := item.Studio
@@ -187,6 +195,15 @@ func newStudioControlCmd() *cobra.Command {
 	f := cmd.Flags()
 	f.Float64Var(&req.BudgetUSD, "budget", 0, "Budget for fund-next, or a higher budget for resume")
 	f.IntVar(&req.MaxTurns, "max-turns", 0, "Turn ceiling for fund-next, or a higher ceiling for resume")
+	f.BoolVar(&noWait, "no-wait", false, "Return at once from open-pr and run-action instead of waiting for the result")
+	f.StringVar(&note, "note", "", "Handoff note for queued work")
+	f.IntVar(&req.Member, "member", 0, "Swarm member number")
+	f.StringVar(&req.Group, "group", "", "Swarm group")
+	f.StringVar(&req.Role, "role", "", "Role of a swarm member")
+	f.StringVar(&req.Assignment, "assignment", "", "Task of a swarm member")
+	f.IntSliceVar(&req.DependsOn, "depends-on", nil, "Members a new swarm task waits for")
+	f.IntVar(&req.Parallelism, "parallel", 0, "Swarm members working at once")
+	cmd.MarkFlagsMutuallyExclusive("note", "assignment")
 	f.StringVar(&req.ActionID, "action-id", "", "Proposed action for run-action or dismiss-action")
 	f.StringVar(&req.Check, "check", "", "Replacement check command for recheck")
 	return cmd
@@ -208,8 +225,9 @@ func newStudioOperationsCmd() *cobra.Command {
 					p := op.Profile
 					fmt.Printf("Company: %s, %d floors, %d desks\n", p.Kind, p.Floors, p.Headcount())
 					today := op.Ledger.Days[op.Today]
-					fmt.Printf("Today:  %d/%d turns\n", today, op.Limits.DailyTurns)
-					fmt.Printf("Month:  $%.2f of $%.2f, %d turns\n", op.Ledger.Total.USD, op.Limits.MonthlyUSD, op.Ledger.Total.Turns)
+					month, daily := studioLimitText(op.Limits)
+					fmt.Printf("Today:  %d turns (limit: %s)\n", today, daily)
+					fmt.Printf("Month:  $%.2f, %d turns (limit: %s)\n", op.Ledger.Total.USD, op.Ledger.Total.Turns, month)
 					if len(op.Attention) == 0 {
 						return
 					}

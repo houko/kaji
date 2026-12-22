@@ -92,7 +92,7 @@ func Command() *cobra.Command {
 	add("window ACTION [X Y]", "Move X Y (screen points), resize W H, minimize, restore, zoom, fullscreen, exit-fullscreen or close", cobra.RangeArgs(1, 3), false)
 	add("action ACTION", "Perform an accessibility action such as AXPress or AXShowMenu", cobra.ExactArgs(1), true)
 	for _, op := range []string{"type", "set"} {
-		help := "Type Unicode text into the focused control"
+		help := "Type Unicode text at the caret of the focused control, or at the end of a matching one"
 		if op == "set" {
 			help = "Replace the value of a matching editable control"
 		}

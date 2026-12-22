@@ -13,6 +13,7 @@ import (
 	"github.com/skip2/go-qrcode"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
 )
@@ -124,6 +125,17 @@ func resolveDaemonTarget() (daemonTarget, error) {
 	}
 	if host != "" {
 		return targetFromHost(host, FlagToken)
+	}
+	if globalFlagChanged("app") {
+		// Never fall back to the configured or default port: another company's daemon may answer there.
+		inst, ok, err := control.Find(FlagHome)
+		if err != nil {
+			return daemonTarget{}, err
+		}
+		if !ok || !inst.Healthy {
+			return daemonTarget{}, fmt.Errorf("the daemon of the running Kaji app is not running (home %s)", FlagHome)
+		}
+		return daemonTarget{primary: client.Options{URL: "ws://" + inst.ListenAddr + "/ws", ClientType: protocol.ClientCLI, AuthToken: FlagToken}}, nil
 	}
 	return daemonTarget{primary: client.Options{URL: localWSURL(), ClientType: protocol.ClientCLI, AuthToken: FlagToken}}, nil
 }

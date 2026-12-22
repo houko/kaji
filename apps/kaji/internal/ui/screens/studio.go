@@ -3645,22 +3645,22 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, leave func()
 	}}
 	controlOverlay := core.Show{When: controlRoom.Get, Then: func(cx *core.Scope) core.Node {
 		return studioControlRoomOverlay(cx, controlRoomDeps{
-			app:        app,
-			game:       game,
-			kind:       kind,
-			floors:     floors,
-			floorIndex: floorIndex,
-			house:      house,
-			items:      items,
-			find:       find,
-			bots:       roster,
-			roomName:   roomName,
-			projectID:  project.GetUntracked,
-			seatCount:  seatCount,
-			selectedID: controlSelectedID,
-			focusRoom:  controlFocusRoom,
-			focusSeat:  controlFocusSeat,
-			emitBeam:   emitBeam,
+			app:         app,
+			game:        game,
+			kind:        kind,
+			floors:      floors,
+			floorIndex:  floorIndex,
+			house:       house,
+			items:       items,
+			find:        find,
+			bots:        roster,
+			roomName:    roomName,
+			projectID:   project.GetUntracked,
+			seatCount:   seatCount,
+			selectedID:  controlSelectedID,
+			focusRoom:   controlFocusRoom,
+			focusSeat:   controlFocusSeat,
+			emitBeam:    emitBeam,
 			exitControl: exitControlRoom,
 			defaultStarter: func(roomID string, lvl int) protocol.BotCreateRequest {
 				rm := rooms[1]
@@ -3686,7 +3686,8 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, leave func()
 	}}
 	return core.View{TestID: "studio-surface", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Overflow: core.Hidden, Background: colors.Background()}, Children: []core.Node{
 		core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Overflow: core.Hidden}, Children: []core.Node{
-			studio.View(cx, floor, open, func(id string) {
+			// The live board covers the whole office, so the office leaves the accessibility tree with it.
+			core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, AccessibilityElementsHidden: func() bool { return menu.Get() && panelMode.Get() == liveBoard }, Children: []core.Node{studio.View(cx, floor, open, func(id string) {
 				if controlRoom.GetUntracked() {
 					controlFocusRoom.Set(id)
 					return
@@ -3701,7 +3702,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, leave func()
 					chooseRoom(i)
 				}
 			},
-				wingHeader, wingHUD, hud, controlOverlay, panel, liftPicker),
+				wingHeader, wingHUD, hud, controlOverlay, panel, liftPicker)}},
 			core.Show{When: func() bool { return menu.Get() && panelMode.Get() == liveBoard }, Then: func(cx *core.Scope) core.Node {
 				return studioLiveBoard(cx, &rendered, func(now time.Time) wallStats {
 					s := wallSnapshot(items(), house.Get(), company(), total(), now)

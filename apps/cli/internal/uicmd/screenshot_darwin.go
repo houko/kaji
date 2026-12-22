@@ -32,10 +32,19 @@ func (a *api) screenshot(w window, path string) error {
 	tmp := filepath.Join(dir, "window.png")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := exec.CommandContext(ctx, "/usr/sbin/screencapture", "-x", "-o", "-l", strconv.Itoa(w.Window), "-t", "png", tmp).Run(); err != nil {
-		return fmt.Errorf("cannot capture Kaji window %d: %w", w.Window, err)
+	var f *os.File
+	// screencapture occasionally succeeds without writing a file while the window redraws.
+	for range 2 {
+		if err := exec.CommandContext(ctx, "/usr/sbin/screencapture", "-x", "-o", "-l", strconv.Itoa(w.Window), "-t", "png", tmp).Run(); err != nil {
+			return fmt.Errorf("cannot capture Kaji window %d: %w", w.Window, err)
+		}
+		if f, err = os.Open(tmp); !errors.Is(err, os.ErrNotExist) {
+			break
+		}
 	}
-	f, err := os.Open(tmp)
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("macOS returned no image for window %d", w.Window)
+	}
 	if err != nil {
 		return err
 	}

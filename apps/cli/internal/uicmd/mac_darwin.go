@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/ebitengine/purego"
@@ -51,6 +53,7 @@ type api struct {
 	valueID                             func() uintptr
 	value                               func(id, uint32, *point) bool
 	makeValue                           func(uint32, *point) id
+	makeRange                           func(uint32, *textRange) id
 	keyboard                            func(id, uint16, bool) id
 	unicode                             func(id, int, *uint16)
 	mouse                               func(id, uint32, point, uint32) id
@@ -63,6 +66,9 @@ type api struct {
 	system                              func() id
 	hit                                 func(id, float32, float32, *id) int32
 }
+
+// textRange mirrors CFRange.
+type textRange struct{ Location, Length int64 }
 
 // Load frameworks only for ui commands.
 func (a *api) load() error {
@@ -90,11 +96,15 @@ func (a *api) load() error {
 			return err
 		}
 		purego.RegisterFunc(target, fn)
+		if name == "AXValueCreate" {
+			purego.RegisterFunc(&a.makeRange, fn)
+		}
 	}
 	return nil
 }
 
 type window struct {
+	App    string `json:"app"`
 	PID    int    `json:"pid"`
 	Window int    `json:"window"`
 	Title  string `json:"title"`
@@ -102,14 +112,63 @@ type window struct {
 	app    id
 }
 
+// kajiBundle accepts the main app and its separately installed variants, such as Kaji Studio (dev.yldm.kaji.studio.practice).
+func kajiBundle(bundle string) bool {
+	return bundle == "dev.yldm.kaji" || strings.HasPrefix(bundle, "dev.yldm.kaji.")
+}
+
+func (a *api) apps() map[int]id {
+	running := id(objc.GetClass("NSWorkspace")).Send(sel("sharedWorkspace")).Send(sel("runningApplications"))
+	owners := map[int]id{}
+	for i := 0; i < a.count(running); i++ {
+		app := a.index(running, i)
+		if kajiBundle(text(app.Send(sel("bundleIdentifier")))) {
+			owners[int(objc.Send[int32](app, sel("processIdentifier")))] = app
+		}
+	}
+	return owners
+}
+
+// bundleInfo reads Info.plist itself. objectForInfoDictionaryKey: would return the localized name, which every variant inherits from the main app.
+func bundleInfo(app id, key string) id {
+	return field(id(objc.GetClass("NSBundle")).Send(sel("bundleWithURL:"), app.Send(sel("bundleURL"))).Send(sel("infoDictionary")), key)
+}
+
+// appName tells app variants apart; their executables and window titles are all called Kaji.
+func appName(app id) string {
+	if name := text(bundleInfo(app, "CFBundleDisplayName")); name != "" {
+		return name
+	}
+	return text(app.Send(sel("localizedName")))
+}
+
+// AppHomes returns the distinct Kaji homes of the running desktop apps. An app variant such as Kaji Studio names its own home in Info.plist; the main app reports "" for the default home.
+func AppHomes() ([]string, error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	var a api
+	if err := a.load(); err != nil {
+		return nil, err
+	}
+	pool := id(objc.GetClass("NSAutoreleasePool")).Send(sel("new"))
+	defer pool.Send(sel("drain"))
+	homes := []string{}
+	for _, app := range a.apps() {
+		home := ""
+		if env := bundleInfo(app, "LSEnvironment"); env != 0 {
+			home = text(field(env, "KAJI_HOME"))
+		}
+		if !slices.Contains(homes, home) {
+			homes = append(homes, home)
+		}
+	}
+	slices.Sort(homes)
+	return homes, nil
+}
+
 // Use the app's bundle identifier, never a user-supplied process name or arbitrary PID.
 func (a *api) windows(o options) ([]window, error) {
-	apps := id(objc.GetClass("NSRunningApplication")).Send(sel("runningApplicationsWithBundleIdentifier:"), str("dev.yldm.kaji"))
-	owners := map[int]id{}
-	for i := 0; i < a.count(apps); i++ {
-		app := a.index(apps, i)
-		owners[int(objc.Send[int32](app, sel("processIdentifier")))] = app
-	}
+	owners := a.apps()
 	list := a.list(0, 0)
 	if list == 0 {
 		return nil, errors.New("cannot enumerate desktop windows")
@@ -127,7 +186,7 @@ func (a *api) windows(o options) ([]window, error) {
 		if b.Width <= 1 || b.Height <= 1 {
 			continue
 		}
-		w := window{pid, number(d, "kCGWindowNumber"), text(field(d, "kCGWindowName")), b, owners[pid]}
+		w := window{appName(owners[pid]), pid, number(d, "kCGWindowNumber"), text(field(d, "kCGWindowName")), b, owners[pid]}
 		if o.window != 0 && o.window != w.Window {
 			continue
 		}
@@ -184,7 +243,7 @@ func run(op string, args []string, o options) (err error) {
 	if op == "windows" {
 		cmdutil.PrintOutput(wins, func() {
 			for _, w := range wins {
-				fmt.Printf("pid=%d window=%d %.0fx%.0f %s\n", w.PID, w.Window, w.Bounds.Width, w.Bounds.Height, w.Title)
+				fmt.Printf("pid=%d window=%d %.0fx%.0f %s (%s)\n", w.PID, w.Window, w.Bounds.Width, w.Bounds.Height, w.Title, w.App)
 			}
 		})
 		return nil
@@ -230,7 +289,8 @@ func run(op string, args []string, o options) (err error) {
 			if o.menu || !objc.Send[bool](w.app, sel("activateWithOptions:"), uintptr(3)) {
 				return err
 			}
-			deadline = time.Now().Add(2 * time.Second)
+			// A Space switch can take a few seconds on a busy machine.
+			deadline = time.Now().Add(5 * time.Second)
 		}
 		for err != nil && time.Now().Before(deadline) {
 			time.Sleep(100 * time.Millisecond)
@@ -291,6 +351,12 @@ func run(op string, args []string, o options) (err error) {
 		return a.action(control, args[0])
 	}
 	if op == "set" {
+		// AppKit reports an edit to the app only while the field is being edited. Without focus the text changes on screen alone.
+		if slices.Contains([]string{"AXTextField", "AXTextArea", "AXComboBox"}, control.Role) {
+			if _, err := a.focusControl(control.ref); err != nil {
+				return err
+			}
+		}
 		return a.setValue(control.ref, "AXValue", str(args[0]))
 	}
 	if op == "click" && control.ref != 0 && o.button == "left" && o.count == 1 && o.hold == 0 && o.modifiers == "" && control.supports("AXPress") {
@@ -302,15 +368,15 @@ func run(op string, args []string, o options) (err error) {
 	if err := a.activate(w, app, root); err != nil {
 		return err
 	}
-	if control.ref != 0 && (op == "focus" || op == "type" || op == "key") && !a.boolean(control.ref, "AXFocused") {
-		if err := a.setValue(control.ref, "AXFocused", id(objc.GetClass("NSNumber")).Send(sel("numberWithBool:"), true)); err != nil {
+	if control.ref != 0 && (op == "focus" || op == "type" || op == "key") {
+		moved, err := a.focusControl(control.ref)
+		if err != nil {
 			return err
 		}
-		for i := 0; i < 20 && !a.boolean(control.ref, "AXFocused"); i++ {
-			time.Sleep(20 * time.Millisecond)
-		}
-		if !a.boolean(control.ref, "AXFocused") {
-			return errors.New("target control did not accept keyboard focus")
+		if moved && op == "type" {
+			if err := a.caretToEnd(control.ref); err != nil {
+				return err
+			}
 		}
 	}
 	if op == "focus" {
@@ -342,7 +408,7 @@ func (a *api) activate(w window, app, root id) error {
 		}
 	}
 	a.perform(root, str("AXRaise"))
-	for i := 0; i < 75; i++ {
+	for i := 0; i < 150; i++ {
 		if a.focused(app, root) {
 			return nil
 		}

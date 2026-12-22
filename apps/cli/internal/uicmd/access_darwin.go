@@ -23,6 +23,8 @@ type element struct {
 	Bounds   bounds   `json:"bounds"`
 	Focused  bool     `json:"focused,omitempty"`
 	Disabled bool     `json:"disabled,omitempty"`
+	Selected bool     `json:"selected,omitempty"`
+	Expanded bool     `json:"expanded,omitempty"`
 	Actions  []string `json:"actions,omitempty"`
 	ref      id
 }
@@ -41,6 +43,12 @@ func (v element) String() string {
 	}
 	if v.Disabled {
 		line += " disabled"
+	}
+	if v.Selected {
+		line += " selected"
+	}
+	if v.Expanded {
+		line += " expanded"
 	}
 	if len(v.Actions) > 0 {
 		line += " " + strings.Join(v.Actions, ",")
@@ -81,19 +89,7 @@ func (a *api) root(app id, w window, menu bool) (id, error) {
 	var match id
 	for i := 0; i < a.count(list); i++ {
 		win := a.index(list, i)
-		var p, s id
-		if a.attr(win, str("AXPosition"), &p) != 0 || p == 0 {
-			continue
-		}
-		pos := a.pair(p, 1)
-		a.release(p)
-		if a.attr(win, str("AXSize"), &s) != 0 || s == 0 {
-			continue
-		}
-		size := a.pair(s, 2)
-		a.release(s)
-		b := w.Bounds
-		if math.Abs(pos.X-b.X) > 1 || math.Abs(pos.Y-b.Y) > 1 || math.Abs(size.X-b.Width) > 1 || math.Abs(size.Y-b.Height) > 1 {
+		if !a.sameFrame(win, w.Bounds) {
 			continue
 		}
 		if match != 0 {
@@ -101,10 +97,69 @@ func (a *api) root(app id, w window, menu bool) (id, error) {
 		}
 		match = win
 	}
-	if match == 0 {
-		return 0, errors.New("Kaji window changed or is inaccessible, refresh kaji ui windows")
+	if match != 0 {
+		return a.retain(match), nil
 	}
-	return a.retain(match), nil
+	// AXWindows leaves out windows on another Space, while the main and focused window stay readable there.
+	for _, key := range []string{"AXMainWindow", "AXFocusedWindow"} {
+		var win id
+		if a.attr(app, str(key), &win) != 0 || win == 0 {
+			continue
+		}
+		if a.sameFrame(win, w.Bounds) {
+			return win, nil
+		}
+		a.release(win)
+	}
+	return 0, errors.New("Kaji window moved, closed or is switching Spaces; check kaji ui windows and retry")
+}
+
+func (a *api) sameFrame(win id, b bounds) bool {
+	var p, s id
+	if a.attr(win, str("AXPosition"), &p) != 0 || p == 0 {
+		return false
+	}
+	pos := a.pair(p, 1)
+	a.release(p)
+	if a.attr(win, str("AXSize"), &s) != 0 || s == 0 {
+		return false
+	}
+	size := a.pair(s, 2)
+	a.release(s)
+	return math.Abs(pos.X-b.X) <= 1 && math.Abs(pos.Y-b.Y) <= 1 && math.Abs(size.X-b.Width) <= 1 && math.Abs(size.Y-b.Height) <= 1
+}
+
+// focusControl moves keyboard focus to a control and reports whether it had to move.
+func (a *api) focusControl(ref id) (bool, error) {
+	if a.boolean(ref, "AXFocused") {
+		return false, nil
+	}
+	if err := a.setValue(ref, "AXFocused", id(objc.GetClass("NSNumber")).Send(sel("numberWithBool:"), true)); err != nil {
+		return false, err
+	}
+	for i := 0; i < 20; i++ {
+		if a.boolean(ref, "AXFocused") {
+			return true, nil
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return false, errors.New("target control did not accept keyboard focus")
+}
+
+// caretToEnd drops the selection a text field makes of its whole content when it gains focus, so typing appends.
+func (a *api) caretToEnd(ref id) error {
+	var length id
+	if a.attr(ref, str("AXNumberOfCharacters"), &length) != 0 || length == 0 {
+		return nil
+	}
+	end := textRange{Location: objc.Send[int64](length, sel("longLongValue"))}
+	a.release(length)
+	val := a.makeRange(4, &end)
+	if val == 0 {
+		return errors.New("cannot create text range")
+	}
+	defer a.release(val)
+	return a.setValue(ref, "AXSelectedTextRange", val)
 }
 
 func (a *api) stringValue(v id) string {
@@ -144,7 +199,7 @@ func (a *api) find(root id, w window, o options, wait bool, deadline time.Time) 
 // Batch attributes into one cross-process query per element. Keep only matched references alive after traversal.
 func (a *api) scan(root id, w window, o options) ([]element, error) {
 	keys := id(objc.GetClass("NSMutableArray")).Send(sel("array"))
-	names := []string{"AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXIdentifier", "AXPlaceholderValue", "AXEnabled", "AXFocused", "AXPosition", "AXSize", "AXChildren"}
+	names := []string{"AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXIdentifier", "AXPlaceholderValue", "AXEnabled", "AXFocused", "AXPosition", "AXSize", "AXChildren", "AXSelected", "AXExpanded"}
 	for _, name := range names {
 		keys.Send(sel("addObject:"), str(name))
 	}
@@ -183,8 +238,10 @@ func (a *api) scan(root id, w window, o options) ([]element, error) {
 		if (o.id == "" || o.id == identifier) && (o.name == "" || o.name == name) && (o.role == "" || o.role == role) && (o.path == "" || o.path == path) {
 			p, size := a.pair(at(8), 1), a.pair(at(9), 2)
 			el := element{ref: a.retain(ref), Path: path, Role: role, Name: name, ID: identifier, Bounds: bounds{p.X - w.Bounds.X, p.Y - w.Bounds.Y, size.X, size.Y}}
-			el.Disabled = a.typeID(at(6)) == a.boolID() && !objc.Send[bool](at(6), sel("boolValue"))
-			el.Focused = a.typeID(at(7)) == a.boolID() && objc.Send[bool](at(7), sel("boolValue"))
+			flag := func(i int, want bool) bool {
+				return a.typeID(at(i)) == a.boolID() && objc.Send[bool](at(i), sel("boolValue")) == want
+			}
+			el.Disabled, el.Focused, el.Selected, el.Expanded = flag(6, false), flag(7, true), flag(11, true), flag(12, true)
 			var val id
 			if o.values && sub != "AXSecureTextField" && role != "AXSecureTextField" && a.attr(ref, str("AXValue"), &val) == 0 && val != 0 {
 				el.Value = a.stringValue(val)

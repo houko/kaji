@@ -4,8 +4,10 @@ package cmdutil
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -55,7 +57,11 @@ func DialClient(ctx context.Context, handlers client.EventHandlers) (*client.Cli
 	if t.fallback != nil {
 		t.fallback.BroadcastDelivery = t.primary.BroadcastDelivery
 	}
-	return dialTarget(ctx, t, handlers)
+	cl, err := dialTarget(ctx, t, handlers)
+	if err != nil && runtime.GOOS == "darwin" && !globalFlagChanged("host") && !globalFlagChanged("home") {
+		return nil, fmt.Errorf("%w\nUse --app to reach the daemon of the running Kaji desktop app, or --home / --host to choose another one", err)
+	}
+	return cl, err
 }
 
 // WithClient dials the daemon for a short request/response command.
