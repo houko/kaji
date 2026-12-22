@@ -778,6 +778,32 @@ settingsEnterToSend:
   message: 按 Enter 发送
 settingsEnterToSendDetail:
   message: 按回车发送消息，Shift+回车换行
+tailnetSignIn:
+  message: 登录 Tailscale
+tailnetSignOut:
+  message: 退出登录
+tailnetConnecting:
+  message: 正在连接 Tailscale…
+tailnetApprove:
+  message: 在 Tailscale 管理后台批准此设备
+tailnetLoginNeeded:
+  message: 请先登录电脑所在的 Tailscale 网络。
+tailnetCustom:
+  message: 使用 Headscale
+tailnetStandard:
+  message: 使用 Tailscale
+tailnetControl:
+  message: Headscale 服务器地址
+tailnetBrowser:
+  message: 在浏览器中继续
+tailnetWaiting:
+  message: 登录后即可通过 Tailscale 连接手机。
+tailnetOffline:
+  message: Tailscale 未连接
+tailnetHost:
+  message: 主机网络
+tailnetDevice:
+  message: 本机网络
 settingsRelayEnabled:
   message: 端到端加密中继
 settingsRelayDesc:

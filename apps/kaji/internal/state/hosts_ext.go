@@ -286,7 +286,8 @@ func (s *AppState) SyncBackgroundHosts() {
 	active := s.ActiveHostID.GetUntracked()
 	want := make(map[string]HostEntry)
 	for _, h := range s.Hosts.GetUntracked() {
-		if h.ID != active && h.URL != "" {
+		// Only the foreground connection may exchange an invitation for a durable device credential.
+		if h.ID != active && h.URL != "" && !strings.HasPrefix(h.Token, protocol.InvitationTokenPrefix) {
 			want[h.ID] = h
 		}
 	}
@@ -340,7 +341,8 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry) {
 			cl = client.New(client.Options{
 				URL:            dialURL,
 				ClientType:     protocol.ClientDesktop,
-				AuthToken:      host.Token,
+				AuthToken:      s.authTokenFor(host, dialURL),
+				Dialer:         s.tailnetDialer(host),
 				RelayPublicKey: relayPub,
 				RelayServerID:  relayServer,
 				ClientName:     deviceName(),

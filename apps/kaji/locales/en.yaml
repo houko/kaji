@@ -790,6 +790,32 @@ settingsEnterToSend:
   message: Press Enter to send
 settingsEnterToSendDetail:
   message: Send messages on Return; use Shift+Return for a newline
+tailnetSignIn:
+  message: Sign in to Tailscale
+tailnetSignOut:
+  message: Sign out
+tailnetConnecting:
+  message: Connecting to Tailscale…
+tailnetApprove:
+  message: Approve this device in the Tailscale admin console
+tailnetLoginNeeded:
+  message: Sign in to the same tailnet as your computer first.
+tailnetCustom:
+  message: Use Headscale
+tailnetStandard:
+  message: Use Tailscale
+tailnetControl:
+  message: Headscale server URL
+tailnetBrowser:
+  message: Continue in browser
+tailnetWaiting:
+  message: Sign in to connect your phone over Tailscale.
+tailnetOffline:
+  message: Tailscale is offline
+tailnetHost:
+  message: Host network
+tailnetDevice:
+  message: This device
 settingsRelayEnabled:
   message: End-to-end encrypted relay
 settingsRelayDesc:

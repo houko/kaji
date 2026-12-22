@@ -778,6 +778,32 @@ settingsEnterToSend:
   message: Enter で送信
 settingsEnterToSendDetail:
   message: Return で送信、Shift+Return で改行します
+tailnetSignIn:
+  message: Tailscale にログイン
+tailnetSignOut:
+  message: ログアウト
+tailnetConnecting:
+  message: Tailscale に接続中…
+tailnetApprove:
+  message: Tailscale 管理画面でこのデバイスを承認してください
+tailnetLoginNeeded:
+  message: 先にパソコンと同じ Tailscale ネットワークにログインしてください。
+tailnetCustom:
+  message: Headscale を使用
+tailnetStandard:
+  message: Tailscale を使用
+tailnetControl:
+  message: Headscale サーバーの URL
+tailnetBrowser:
+  message: ブラウザで続行
+tailnetWaiting:
+  message: ログインすると Tailscale 経由でスマートフォンを接続できます。
+tailnetOffline:
+  message: Tailscale はオフラインです
+tailnetHost:
+  message: ホストのネットワーク
+tailnetDevice:
+  message: このデバイスのネットワーク
 settingsRelayEnabled:
   message: エンドツーエンド暗号化リレー
 settingsRelayDesc:
