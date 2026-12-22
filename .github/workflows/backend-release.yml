@@ -27,7 +27,7 @@ jobs:
     permissions:
       actions: read
       contents: write
-    runs-on: macos-latest
+    runs-on: kaji-macos
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
