@@ -24,6 +24,9 @@ func (o *OpenCodeProvider) RewindConversation(ctx context.Context, req RewindReq
 	if req.DropTurns <= 0 {
 		return req.Session, nil
 	}
+	if o.isV2(ctx, req.Launch) {
+		return nil, ErrRewindUnsupported
+	}
 	baseURL, release, err := o.ensureServer(ctx, req.Launch)
 	if err != nil {
 		return nil, err

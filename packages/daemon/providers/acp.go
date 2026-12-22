@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
@@ -174,6 +175,8 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 		toolCalls = make(map[string]*ACPToolCall)
 		mcpNames  = sortedKeys(req.McpServers)
 		terminals = newACPTerminals(req.Cwd, env)
+		// replaying is set while an earlier session is reopened: session/load streams the whole history again, which is not output of this turn.
+		replaying atomic.Bool
 	)
 	defer terminals.closeAll()
 
@@ -197,7 +200,9 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 					}
 				}
 			}
-			p.handleACPUpdate(r.Params, sink, &result, seenTools, toolCalls, mcpNames)
+			if !replaying.Load() {
+				p.handleACPUpdate(r.Params, sink, &result, seenTools, toolCalls, mcpNames)
+			}
 			p.handleACPSessionUpdate(r.Params, sink, &stateMu, &state, &usage)
 		case "session/request_permission":
 			go p.handleACPPermission(ctx, r, req)
@@ -226,11 +231,12 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	}
 
 	// 1. Initialize ACP handshake
-	if _, err := call("initialize", map[string]any{
+	initRaw, err := call("initialize", map[string]any{
 		"protocolVersion":    1,
 		"clientCapabilities": acpClientCapabilities(req.Options),
 		"clientInfo":         map[string]any{"name": "kaji", "version": "0.1.0"},
-	}); err != nil {
+	})
+	if err != nil {
 		stop()
 		return result, err
 	}
@@ -243,16 +249,23 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	// 2. Open or resume ACP session
 	sessionID := ""
 	if req.Resume != nil && req.Resume.SessionID != "" {
-		if raw, err := call("session/load", map[string]any{
-			"sessionId":  req.Resume.SessionID,
-			"cwd":        req.Cwd,
-			"mcpServers": mcpList,
-		}); err == nil {
+		replaying.Store(true)
+		for _, method := range acpResumeMethods(initRaw) {
+			raw, err := call(method, map[string]any{
+				"sessionId":  req.Resume.SessionID,
+				"cwd":        req.Cwd,
+				"mcpServers": mcpList,
+			})
+			if err != nil {
+				continue
+			}
 			sessionID = req.Resume.SessionID
 			stateMu.Lock()
 			state = parseACPSessionState(p.spec.ID, raw)
 			stateMu.Unlock()
+			break
 		}
+		replaying.Store(false)
 	}
 	if sessionID == "" {
 		raw, err := call("session/new", map[string]any{
@@ -429,6 +442,22 @@ func (p *ACPProvider) handleACPUpdate(raw json.RawMessage, sink EventSink, resul
 			}
 		}
 	}
+}
+
+// acpResumeMethods lists the calls that reopen a session, in order: session/resume when the agent advertises it, since it does not replay the history, then session/load.
+func acpResumeMethods(initResult json.RawMessage) []string {
+	var init struct {
+		AgentCapabilities struct {
+			SessionCapabilities struct {
+				Resume json.RawMessage `json:"resume"`
+			} `json:"sessionCapabilities"`
+		} `json:"agentCapabilities"`
+	}
+	_ = json.Unmarshal(initResult, &init)
+	if r := string(init.AgentCapabilities.SessionCapabilities.Resume); r != "" && r != "null" && r != "false" {
+		return []string{"session/resume", "session/load"}
+	}
+	return []string{"session/load"}
 }
 
 func resolveACPPath(cwd, requested string) (string, error) {

@@ -43,8 +43,10 @@ type liveAgent struct {
 	permWaiters         map[string]chan protocol.PermissionResponseRequest
 	questionWaiters     map[string]chan protocol.QuestionAnswerRequest
 	finishChans         []chan struct{}
-	alwaysAllow         map[string]bool
-	env                 map[string]string
+	// handover is open while a message taken from the queue has not started its turn yet: the agent already reads as idle although that work is still to come. Waiters hold on until it closes.
+	handover    chan struct{}
+	alwaysAllow map[string]bool
+	env         map[string]string
 	// deleted stops late provider callbacks (background work, subagents) from writing a deleted agent back to the store.
 	deleted   bool
 	createEnv map[string]string // agent.create.before env, used by the first launch only
@@ -1156,6 +1158,10 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 	la.snap = saved
 	waiters := la.finishChans
 	la.finishChans = nil
+	handedOver := func() {}
+	if nextQueued != nil {
+		handedOver = la.beginHandoverLocked()
+	}
 	la.mu.Unlock()
 	m.settleTurnWatch(saved.ID, turnID)
 	if stalled {
@@ -1242,6 +1248,21 @@ func (m *Manager) finishTurn(la *liveAgent, turnID string, res *providers.TurnRe
 			Attachments:      nextQueued.Attachments,
 			TurnStallMinutes: nextQueued.TurnStallMinutes,
 		}, nextQueued.ClientMessageID, nextQueued.Source, true)
+		handedOver()
+	}
+}
+
+// beginHandoverLocked marks a message as taken from the queue but not started; the returned func ends that once the message was delivered. The caller holds la.mu.
+func (la *liveAgent) beginHandoverLocked() func() {
+	ch := make(chan struct{})
+	la.handover = ch
+	return func() {
+		la.mu.Lock()
+		if la.handover == ch {
+			la.handover = nil
+		}
+		la.mu.Unlock()
+		close(ch)
 	}
 }
 
@@ -1426,7 +1447,7 @@ func (m *Manager) Delete(agentID string) error {
 	return nil
 }
 
-// WaitForFinish blocks until an agent settles out of running/initializing or ctx expires.
+// WaitForFinish blocks until an agent settles out of running/initializing or ctx expires. An agent about to start a queued message counts as running.
 func (m *Manager) WaitForFinish(ctx context.Context, agentID string) (protocol.WaitForFinishResponse, error) {
 	m.mu.RLock()
 	la, ok := m.agents[agentID]
@@ -1436,7 +1457,18 @@ func (m *Manager) WaitForFinish(ctx context.Context, agentID string) (protocol.W
 	}
 
 	la.mu.Lock()
-	if la.snap.Status != protocol.AgentStatusRunning && la.snap.Status != protocol.AgentStatusInitializing {
+	for la.snap.Status != protocol.AgentStatusRunning && la.snap.Status != protocol.AgentStatusInitializing {
+		if handover := la.handover; handover != nil {
+			la.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				snap, _ := m.Get(agentID)
+				return protocol.WaitForFinishResponse{Agent: snap, TimedOut: true}, nil
+			case <-handover:
+			}
+			la.mu.Lock()
+			continue
+		}
 		snap := la.snap
 		la.mu.Unlock()
 		return protocol.WaitForFinishResponse{Agent: snap, LastMessage: m.lastAssistantText(agentID)}, nil

@@ -39,6 +39,9 @@ func (o *OpenCodeProvider) getJSON(ctx context.Context, baseURL, path, dir strin
 
 // FetchCatalog lists the models of every configured OpenCode provider (GET /config/providers) and its selectable primary agents as modes (GET /agent).
 func (o *OpenCodeProvider) FetchCatalog(ctx context.Context, launch LaunchOverride) (ProviderCatalog, error) {
+	if o.isV2(ctx, launch) {
+		return o.acp.FetchCatalog(ctx, openCodeACPLaunch(launch))
+	}
 	baseURL, release, err := o.probeServer(ctx, launch)
 	if err != nil {
 		return ProviderCatalog{}, err
@@ -128,6 +131,9 @@ func (o *OpenCodeProvider) FetchCatalog(ctx context.Context, launch LaunchOverri
 
 // ListCommands lists OpenCode commands and skills for the directory (GET /command).
 func (o *OpenCodeProvider) ListCommands(ctx context.Context, cwd string, launch LaunchOverride) ([]protocol.SlashCommand, error) {
+	if o.isV2(ctx, launch) {
+		return o.acp.ListCommands(ctx, cwd, launch)
+	}
 	baseURL, release, err := o.probeServer(ctx, launch)
 	if err != nil {
 		return nil, err
