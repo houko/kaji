@@ -84,7 +84,7 @@ func (v *studioStaffFlags) register(cmd *cobra.Command) {
 
 // apply changes only the settings passed as flags.
 func (v *studioStaffFlags) apply(changed func(string) bool, p protocol.StudioEmployee) (protocol.StudioEmployee, error) {
-	edited := false
+	before, edited := p, false
 	set := func(name string, change func()) {
 		if changed(name) {
 			change()
@@ -102,6 +102,19 @@ func (v *studioStaffFlags) apply(changed func(string) bool, p protocol.StudioEmp
 	set("on-duty", func() { p.OffDuty = !v.duty })
 	if !edited {
 		return p, errors.New("nothing to change; pass at least one setting flag")
+	}
+	if changed("room") && !slices.Contains(studioRooms, p.Room) {
+		return p, fmt.Errorf("unknown room %q (use %s)", p.Room, strings.Join(studioRooms, ", "))
+	}
+	if changed("look") && (v.look < 1 || v.look > 24) {
+		return p, errors.New("--look must be 1–24")
+	}
+	if before.ID != "" && before.Seat == 0 && (changed("provider") || changed("model")) {
+		return p, errors.New("a head works with the model of its bot; change it with kaji bot set")
+	}
+	// A desk number belongs to its room, so a move takes the first free desk.
+	if (p.Room != before.Room || p.Level != before.Level) && !changed("seat") {
+		p.Seat = 0
 	}
 	return p, nil
 }
@@ -137,7 +150,7 @@ func newStudioStaffSetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "set <employee>",
 		Short: "Change a person's desk, skill, model, look or duty",
-		Long:  "Change only the settings passed as flags. The employee is an ID, an ID prefix or an exact name. People on an assignment cannot be changed, and heads are renamed with kaji bot.",
+		Long:  "Change only the settings passed as flags. The employee is an ID, an ID prefix or an exact name. People on an assignment cannot be changed, and heads are renamed with kaji bot set.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -215,15 +228,21 @@ func newStudioLimitsCmd() *cobra.Command {
 	return cmd
 }
 
+// studioLimitText spells out that zero means no ceiling.
+func studioLimitText(v protocol.StudioLimits) (month, daily string) {
+	month, daily = "none", "none"
+	if v.MonthlyUSD > 0 {
+		month = fmt.Sprintf("$%.2f", v.MonthlyUSD)
+	}
+	if v.DailyTurns > 0 {
+		daily = strconv.Itoa(v.DailyTurns) + " turns"
+	}
+	return month, daily
+}
+
 func printStudioLimits(v protocol.StudioLimits) {
 	cmdutil.PrintOutput(v, func() {
-		month, daily := "no limit", "no limit"
-		if v.MonthlyUSD > 0 {
-			month = fmt.Sprintf("$%.2f", v.MonthlyUSD)
-		}
-		if v.DailyTurns > 0 {
-			daily = strconv.Itoa(v.DailyTurns)
-		}
+		month, daily := studioLimitText(v)
 		fmt.Printf("Monthly budget:  %s\nDaily turns:     %s\n", month, daily)
 		if v.PracticePaused {
 			fmt.Println("Daily practice:  paused")

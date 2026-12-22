@@ -42,6 +42,8 @@ func newRootCmd() *cobra.Command {
 	root.PersistentFlags().BoolVar(&cmdutil.FlagNoHeaders, "no-headers", false, "Omit table headers")
 	root.PersistentFlags().BoolVar(&useApp, "app", false, "Use the daemon of the running Kaji desktop app, such as Kaji Studio (macOS)")
 	root.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
+		// The command line parsed, so a later failure is not a usage mistake. main prints the error once.
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
 		if useApp {
 			if err := targetApp(root); err != nil {
 				return err
@@ -85,7 +87,28 @@ func newRootCmd() *cobra.Command {
 	registerExtendedCommands(root)
 	root.AddCommand(daemoncmd.NewRootDaemonAliases()...)
 	root.AddCommand(toolcmd.NewMetadataCmd(), daemoncmd.NewVersionCmd())
+	rejectUnknownSubcommands(root)
 	return root
+}
+
+// rejectUnknownSubcommands makes a mistyped subcommand of a command group fail. Cobra checks only the root and otherwise prints help with exit code 0.
+func rejectUnknownSubcommands(parent *cobra.Command) {
+	for _, cmd := range parent.Commands() {
+		rejectUnknownSubcommands(cmd)
+		if !cmd.HasSubCommands() || cmd.Runnable() {
+			continue
+		}
+		cmd.RunE = func(cmd *cobra.Command, args []string) error {
+			if len(args) == 0 {
+				return cmd.Help()
+			}
+			msg := fmt.Sprintf("unknown command %q for %q", args[0], cmd.CommandPath())
+			if near := cmd.SuggestionsFor(args[0]); len(near) > 0 {
+				msg += fmt.Sprintf(", did you mean %q?", near[0])
+			}
+			return errors.New(msg)
+		}
+	}
 }
 
 // targetApp points the command at the home of the running desktop app, as if --home had been passed.

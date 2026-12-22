@@ -29,7 +29,7 @@ func NewBotCmd() *cobra.Command {
 		newBotCreateCmd(),
 		newBotPrimaryCmd(),
 		newBotInspectCmd(),
-		newBotPauseCmd(true),
+		newBotSetCmd(), newBotPauseCmd(true),
 		newBotPauseCmd(false),
 		newBotDeleteCmd(),
 		newBotChatCmd(),
@@ -259,6 +259,55 @@ func newBotInspectCmd() *cobra.Command {
 			})
 		},
 	}
+}
+
+func newBotSetCmd() *cobra.Command {
+	var name, purpose, provider, model, permission string
+	cmd := &cobra.Command{
+		Use:   "set <bot-id-or-handle>",
+		Short: "Change a bot's name, purpose, model or permission mode",
+		Long:  "Change only the settings passed as flags. The head of a Studio department works with the provider and model of its bot.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			req := protocol.BotUpdateRequest{BotID: args[0]}
+			edited := false
+			for flag, set := range map[string]func(){
+				"name":     func() { req.Name = &name },
+				"purpose":  func() { req.Purpose = &purpose },
+				"provider": func() { req.Provider = &provider },
+				"model":    func() { req.Model = &model },
+				"permission": func() {
+					mode := protocol.BotPermissionMode(permission)
+					req.PermissionMode = &mode
+				},
+			} {
+				if cmd.Flags().Changed(flag) {
+					set()
+					edited = true
+				}
+			}
+			if !edited {
+				return errors.New("nothing to change; pass at least one setting flag")
+			}
+			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				b, err := cl.UpdateBot(ctx, req)
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(b, func() {
+					fmt.Printf("%s  @%s  %s  %s/%s  %s\n", b.ID, b.Handle, b.Name, cmdutil.OrDash(b.Provider), cmdutil.OrDash(b.Model), b.PermissionMode)
+				})
+				return nil
+			})
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&name, "name", "", "Name")
+	f.StringVar(&purpose, "purpose", "", "Short purpose description")
+	f.StringVar(&provider, "provider", "", "Agent provider")
+	f.StringVar(&model, "model", "", "Model")
+	f.StringVar(&permission, "permission", "", "Permission mode: ask, accept_edits, auto, full")
+	return cmd
 }
 
 func newBotPauseCmd(pause bool) *cobra.Command {

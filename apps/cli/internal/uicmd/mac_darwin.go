@@ -53,6 +53,7 @@ type api struct {
 	valueID                             func() uintptr
 	value                               func(id, uint32, *point) bool
 	makeValue                           func(uint32, *point) id
+	makeRange                           func(uint32, *textRange) id
 	keyboard                            func(id, uint16, bool) id
 	unicode                             func(id, int, *uint16)
 	mouse                               func(id, uint32, point, uint32) id
@@ -65,6 +66,9 @@ type api struct {
 	system                              func() id
 	hit                                 func(id, float32, float32, *id) int32
 }
+
+// textRange mirrors CFRange.
+type textRange struct{ Location, Length int64 }
 
 // Load frameworks only for ui commands.
 func (a *api) load() error {
@@ -92,6 +96,9 @@ func (a *api) load() error {
 			return err
 		}
 		purego.RegisterFunc(target, fn)
+		if name == "AXValueCreate" {
+			purego.RegisterFunc(&a.makeRange, fn)
+		}
 	}
 	return nil
 }
@@ -343,6 +350,12 @@ func run(op string, args []string, o options) (err error) {
 		return a.action(control, args[0])
 	}
 	if op == "set" {
+		// AppKit reports an edit to the app only while the field is being edited. Without focus the text changes on screen alone.
+		if slices.Contains([]string{"AXTextField", "AXTextArea", "AXComboBox"}, control.Role) {
+			if _, err := a.focusControl(control.ref); err != nil {
+				return err
+			}
+		}
 		return a.setValue(control.ref, "AXValue", str(args[0]))
 	}
 	if op == "click" && control.ref != 0 && o.button == "left" && o.count == 1 && o.hold == 0 && o.modifiers == "" && control.supports("AXPress") {
@@ -354,15 +367,15 @@ func run(op string, args []string, o options) (err error) {
 	if err := a.activate(w, app, root); err != nil {
 		return err
 	}
-	if control.ref != 0 && (op == "focus" || op == "type" || op == "key") && !a.boolean(control.ref, "AXFocused") {
-		if err := a.setValue(control.ref, "AXFocused", id(objc.GetClass("NSNumber")).Send(sel("numberWithBool:"), true)); err != nil {
+	if control.ref != 0 && (op == "focus" || op == "type" || op == "key") {
+		moved, err := a.focusControl(control.ref)
+		if err != nil {
 			return err
 		}
-		for i := 0; i < 20 && !a.boolean(control.ref, "AXFocused"); i++ {
-			time.Sleep(20 * time.Millisecond)
-		}
-		if !a.boolean(control.ref, "AXFocused") {
-			return errors.New("target control did not accept keyboard focus")
+		if moved && op == "type" {
+			if err := a.caretToEnd(control.ref); err != nil {
+				return err
+			}
 		}
 	}
 	if op == "focus" {
@@ -394,7 +407,7 @@ func (a *api) activate(w window, app, root id) error {
 		}
 	}
 	a.perform(root, str("AXRaise"))
-	for i := 0; i < 75; i++ {
+	for i := 0; i < 150; i++ {
 		if a.focused(app, root) {
 			return nil
 		}

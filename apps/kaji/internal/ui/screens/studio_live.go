@@ -636,7 +636,7 @@ type wallRow struct {
 func wallTabs(cx *core.Scope, mode, page *core.Signal[int], rows *core.Memo[[]wallRow], ink func() core.Color, assign func(), showFloors func() bool) core.Node {
 	var tabs []core.Node
 	for i, name := range []func(*core.Scope) string{locales.StudioWallCompany, locales.StudioWallProjects, locales.StudioWallTeams, locales.StudioWallTech, locales.StudioFloorOverview, locales.StudioNetwork} {
-		button := motion.Button{TestID: fmt.Sprintf("studio-wall-%d", i), LabelFunc: func() string { return name(cx) }, OnPress: func(core.PressEvent) { mode.Set(i); page.Set(0) }, Style: core.Style{Padding: core.Symmetric(8, 14), CornerRadius: 3}, StyleFunc: func() core.Style {
+		button := motion.Button{TestID: fmt.Sprintf("studio-wall-%d", i), LabelFunc: func() string { return name(cx) }, Selected: func() bool { return mode.Get() == i }, OnPress: func(core.PressEvent) { mode.Set(i); page.Set(0) }, Style: core.Style{Padding: core.Symmetric(8, 14), CornerRadius: 3}, StyleFunc: func() core.Style {
 			if mode.Get() == i {
 				return core.Style{Background: core.RGB(0x104579), Borders: core.Edges{Bottom: 2}, BorderColors: core.EdgeColors{Bottom: core.RGB(wallCyan)}}
 			}

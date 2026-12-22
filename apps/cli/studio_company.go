@@ -143,6 +143,7 @@ func newStudioListCmd() *cobra.Command {
 func newStudioControlCmd() *cobra.Command {
 	var req protocol.StudioControl
 	var note string
+	var noWait bool
 	cmd := &cobra.Command{
 		Use:   "control <item-id> <action>",
 		Short: "Apply an owner decision to a Studio assignment",
@@ -156,7 +157,13 @@ Paused swarm: reinforce (--group, --role, --assignment, --depends-on), transfer 
 			if note != "" {
 				req.Assignment = note
 			}
-			return cmdutil.WithClient(30*time.Second, func(ctx context.Context, cl *client.Client) error {
+			timeout := 30 * time.Second
+			background := !noWait && (req.Action == "open-pr" || req.Action == "run-action")
+			if background {
+				// The daemon ends a check or an action at the company's own limit.
+				timeout = (protocol.MaxStudioCheckMinutes + 5) * time.Minute
+			}
+			return cmdutil.WithClient(timeout, func(ctx context.Context, cl *client.Client) error {
 				it, err := findStudioItem(ctx, cl, args[0])
 				if err != nil {
 					return err
@@ -165,6 +172,11 @@ Paused swarm: reinforce (--group, --role, --assignment, --depends-on), transfer 
 				item, err := cl.StudioControl(ctx, req)
 				if err != nil {
 					return err
+				}
+				if background {
+					if item, err = awaitStudioAction(ctx, cl, item, req); err != nil {
+						return err
+					}
 				}
 				cmdutil.PrintOutput(item, func() {
 					m := item.Studio
@@ -183,6 +195,7 @@ Paused swarm: reinforce (--group, --role, --assignment, --depends-on), transfer 
 	f := cmd.Flags()
 	f.Float64Var(&req.BudgetUSD, "budget", 0, "Budget for fund-next, or a higher budget for resume")
 	f.IntVar(&req.MaxTurns, "max-turns", 0, "Turn ceiling for fund-next, or a higher ceiling for resume")
+	f.BoolVar(&noWait, "no-wait", false, "Return at once from open-pr and run-action instead of waiting for the result")
 	f.StringVar(&note, "note", "", "Handoff note for queued work")
 	f.IntVar(&req.Member, "member", 0, "Swarm member number")
 	f.StringVar(&req.Group, "group", "", "Swarm group")
@@ -212,8 +225,9 @@ func newStudioOperationsCmd() *cobra.Command {
 					p := op.Profile
 					fmt.Printf("Company: %s, %d floors, %d desks\n", p.Kind, p.Floors, p.Headcount())
 					today := op.Ledger.Days[op.Today]
-					fmt.Printf("Today:  %d/%d turns\n", today, op.Limits.DailyTurns)
-					fmt.Printf("Month:  $%.2f of $%.2f, %d turns\n", op.Ledger.Total.USD, op.Limits.MonthlyUSD, op.Ledger.Total.Turns)
+					month, daily := studioLimitText(op.Limits)
+					fmt.Printf("Today:  %d turns (limit: %s)\n", today, daily)
+					fmt.Printf("Month:  $%.2f, %d turns (limit: %s)\n", op.Ledger.Total.USD, op.Ledger.Total.Turns, month)
 					if len(op.Attention) == 0 {
 						return
 					}
