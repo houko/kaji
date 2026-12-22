@@ -84,6 +84,9 @@ func NewHostCmd() *cobra.Command {
 				h = protocol.ConnectedHost{Name: label, URL: args[0], AuthToken: token}
 			}
 			if offer, err := relay.DecodePairingURL(h.URL); err == nil {
+				if offer.TailnetURL != "" {
+					return errors.New("open this Tailscale invitation in the native Kaji app")
+				}
 				h.URL = offer.DirectURL
 				h.RelayURL = offer.RelayURL
 				h.PublicKey = offer.DaemonPublicKey
