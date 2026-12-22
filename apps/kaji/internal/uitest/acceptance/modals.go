@@ -254,10 +254,11 @@ func AcceptModals(t *testing.T) {
 	app.Press("text:Cancel")
 	app.WaitForGone("id:add-host-dialog", 3*time.Second)
 
-	// 8. Pair device shows the QR code and the host; Copy link and Close.
+	// 8. Pair device asks for a tailnet sign-in, as the test daemon listens only on this machine; Close.
 	fixture.OpenFromMore(app, "nav-more-pair")
 	app.WaitFor("id:pair-device-dialog", 3*time.Second)
-	app.WaitFor("text:/E2EE Noise NK/", 5*time.Second)
+	app.WaitFor("id:pair-device-dialog >> id:tailnet-host-login", 5*time.Second)
+	app.WaitFor("id:pair-device-dialog >> text:Sign in to connect your phone over Tailscale.", 5*time.Second)
 	app.Settle()
 	app.Screenshot("accept-modals/14-pair-device")
 	app.Press("id:pair-device-dialog >> text:Close")
