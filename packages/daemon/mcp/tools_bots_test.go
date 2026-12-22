@@ -153,6 +153,54 @@ func TestMCPBotToolsEndToEnd(t *testing.T) {
 		t.Fatalf("bot_ask_owner failed: %s", textOf(r))
 	}
 
+	if r := call("bot_ask_owner", map[string]any{"itemId": items[0].ID, "title": "Choose", "question": "Continue testing?", "suggestedReplies": []string{"Yes", "No"}}); r.IsError {
+		t.Fatal(textOf(r))
+	}
+	decisions, err := bs.ListItems(protocol.BotItemListRequest{BotID: b1.ID, Status: protocol.BotItemNeedsYou})
+	if err != nil || len(decisions) != 2 {
+		t.Fatalf("decisions = %+v, err=%v", decisions, err)
+	}
+	for _, decision := range decisions {
+		if decision.AssigneeType != "bot" || decision.AssigneeID != b1.ID {
+			t.Fatalf("decision cannot wake its bot: %+v", decision)
+		}
+		if decision.ID == items[0].ID && (decision.Number != items[0].Number || decision.Title != items[0].Title || decision.WaitReason != "Continue testing?" || len(decision.Comments) == 0 || decision.Comments[0].Body != "Triggered CI run") {
+			t.Fatalf("lost work on decision: %+v", decision)
+		}
+	}
+	if r := call("bot_ask_owner", map[string]any{"itemId": "missing", "title": "Missing", "question": "Create?"}); !r.IsError {
+		t.Fatal("created a phantom item")
+	}
+
+	foreign, err := bs.UpsertItem(protocol.BotItem{BotID: b2.ID, Title: "Private QA review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range []string{"bot_list_items", "bot_update_item", "bot_ask_owner"} {
+		args := map[string]any{"itemId": foreign.ID}
+		if tool == "bot_ask_owner" {
+			args["title"], args["question"], args["botId"] = "Change", "Proceed?", b2.ID
+		}
+		if r := call(tool, args); !r.IsError {
+			t.Fatalf("%s accessed another bot's item", tool)
+		}
+	}
+	if r := call("bot_list_items", map[string]any{}); r.IsError || strings.Contains(textOf(r), foreign.ID) || !strings.Contains(textOf(r), items[0].ID) {
+		t.Fatalf("open work = %s", textOf(r))
+	}
+	if r := call("bot_update_item", map[string]any{"itemId": items[0].ID, "status": "closed", "comment": "Verified CI"}); r.IsError {
+		t.Fatal(textOf(r))
+	}
+	if r := call("bot_list_items", map[string]any{"status": "closed"}); r.IsError || !strings.Contains(textOf(r), items[0].ID) || strings.Contains(textOf(r), "Continue testing?") {
+		t.Fatalf("closed work = %s", textOf(r))
+	}
+	if r := call("bot_list_items", map[string]any{"itemId": items[0].ID}); r.IsError || !strings.Contains(textOf(r), "Verified CI") || !strings.Contains(textOf(r), "Triggered CI run") {
+		t.Fatalf("decision history = %s", textOf(r))
+	}
+	if r := call("bot_spawn_worker", map[string]any{"itemId": foreign.ID, "title": "Review", "prompt": "Check release"}); !r.IsError {
+		t.Fatal("linked worker to another bot's private item")
+	}
+
 	// 5. bot_spawn_worker
 	if r := call("bot_spawn_worker", map[string]any{"title": "Fix release script", "prompt": "Check release.sh flags"}); r.IsError || !strings.Contains(textOf(r), "agent") {
 		t.Fatalf("bot_spawn_worker failed: %s", textOf(r))

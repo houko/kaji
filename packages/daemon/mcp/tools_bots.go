@@ -14,6 +14,12 @@ import (
 
 type botListInput struct{}
 
+type botListItemsInput struct {
+	ItemID string                 `json:"itemId,omitempty" jsonschema:"Read one item with its full history, including closed work"`
+	Status protocol.BotItemStatus `json:"status,omitempty" jsonschema:"Filter by needs_you, in_progress, waiting, planned or closed. Defaults to all open work."`
+	Offset int                    `json:"offset,omitempty" jsonschema:"Zero-based offset for the next page"`
+}
+
 type botCreateItemInput struct {
 	BotID            string   `json:"botId,omitempty" jsonschema:"Bot ID or handle; omitted defaults to the calling bot"`
 	GroupID          string   `json:"groupId,omitempty" jsonschema:"Optional bot group ID"`
@@ -154,7 +160,7 @@ func (s *Server) registerBotTools(c *catalog) {
 		}
 		return botID, nil
 	}
-	_, _, callerRole := callerBotMeta()
+	callerID, _, callerRole := callerBotMeta()
 	isReadOnlyRole := callerRole == "look_around" || callerRole == "memory_upkeep"
 
 	addTool(c, g, &sdkmcp.Tool{
@@ -219,6 +225,41 @@ func (s *Server) registerBotTools(c *catalog) {
 		})
 	}
 
+	if callerID != "" && (callerRole == "home" || callerRole == "look_around") {
+		addTool(c, g, &sdkmcp.Tool{
+			Name:        "bot_list_items",
+			Description: "Check your own work before resuming or briefing the owner. Returns up to ten items. Use itemId to read the original goal, decisions and results.",
+		}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in botListItemsInput) (*sdkmcp.CallToolResult, any, error) {
+			if in.ItemID != "" {
+				item, err := bs.GetItem(callerID, in.ItemID)
+				if err != nil || item.GroupID != "" {
+					return nil, nil, errors.New("bot item not found")
+				}
+				return jsonTextResult(item), nil, nil
+			}
+			if in.Offset < 0 {
+				return nil, nil, errors.New("offset cannot be negative")
+			}
+			items, err := bs.ListItems(protocol.BotItemListRequest{BotID: callerID, Status: in.Status})
+			if err != nil {
+				return nil, nil, err
+			}
+			page := make([]protocol.BotItem, 0, 10)
+			count := 0
+			for _, item := range items {
+				if item.Studio != nil || item.GroupID != "" {
+					continue
+				}
+				if count >= in.Offset && len(page) < cap(page) {
+					item.Comments, item.Links = nil, nil
+					page = append(page, item)
+				}
+				count++
+			}
+			return jsonTextResult(map[string]any{"items": page, "total": count}), nil, nil
+		})
+	}
+
 	// Read-only bot runs (Look Around, Memory Upkeep) do not receive mutating tools.
 	if isReadOnlyRole {
 		return
@@ -261,18 +302,11 @@ func (s *Server) registerBotTools(c *catalog) {
 		Name:        "bot_update_item",
 		Description: "Update an existing bot work item's status, wait reason, summary, suggested replies, or append a comment",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in botUpdateItemInput) (*sdkmcp.CallToolResult, any, error) {
-		items, err := bs.ListItems(protocol.BotItemListRequest{IncludeClosed: true})
+		target, err := bs.GetItem(callerID, in.ItemID)
 		if err != nil {
 			return nil, nil, err
 		}
-		var target *protocol.BotItem
-		for i := range items {
-			if items[i].ID == strings.TrimSpace(in.ItemID) {
-				target = &items[i]
-				break
-			}
-		}
-		if target == nil {
+		if group := callerBotGroupID(); group != "" && group != target.GroupID {
 			return nil, nil, errors.New("bot item not found")
 		}
 		if in.Title != nil {
@@ -283,6 +317,10 @@ func (s *Server) registerBotTools(c *catalog) {
 		}
 		if in.Status != nil {
 			target.Status = protocol.BotItemStatus(strings.TrimSpace(*in.Status))
+			if target.Status != protocol.BotItemNeedsYou && target.Status != protocol.BotItemWaiting {
+				target.WaitReason = ""
+				target.SuggestedReplies = nil
+			}
 		}
 		if in.WaitReason != nil {
 			target.WaitReason = strings.TrimSpace(*in.WaitReason)
@@ -302,7 +340,7 @@ func (s *Server) registerBotTools(c *catalog) {
 				Body:       note,
 			})
 		}
-		saved, err := bs.UpsertItem(*target)
+		saved, err := bs.UpsertItem(target)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -318,15 +356,31 @@ func (s *Server) registerBotTools(c *catalog) {
 			return nil, nil, err
 		}
 		item := protocol.BotItem{
-			ID:               strings.TrimSpace(in.ItemID),
-			BotID:            botID,
-			GroupID:          callerBotGroupID(),
-			Title:            strings.TrimSpace(in.Title),
-			Summary:          strings.TrimSpace(in.Question),
-			Status:           protocol.BotItemNeedsYou,
-			AssigneeType:     "owner",
-			SuggestedReplies: in.SuggestedReplies,
+			BotID:   botID,
+			GroupID: callerBotGroupID(),
+			Title:   strings.TrimSpace(in.Title),
+			Summary: strings.TrimSpace(in.Question),
 		}
+		if item.Title == "" || item.Summary == "" {
+			return nil, nil, errors.New("title and question are required")
+		}
+		if in.ItemID != "" {
+			bot, err := bs.GetBot(botID)
+			if err != nil {
+				return nil, nil, err
+			}
+			existing, err := bs.GetItem(bot.ID, in.ItemID)
+			if err != nil || callerID != "" && callerID != bot.ID || item.GroupID != "" && existing.GroupID != item.GroupID {
+				return nil, nil, errors.New("bot item not found")
+			}
+			if existing.Status == protocol.BotItemClosed || existing.AssigneeID == "owner" {
+				return nil, nil, errors.New("cannot request a decision on closed or owner-assigned work")
+			}
+			existing.WaitReason = item.Summary
+			item = existing
+		}
+		item.Status = protocol.BotItemNeedsYou
+		item.SuggestedReplies = in.SuggestedReplies
 		saved, err := bs.UpsertItem(item)
 		if err != nil {
 			return nil, nil, err
