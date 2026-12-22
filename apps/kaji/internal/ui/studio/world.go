@@ -380,7 +380,13 @@ func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeL
 	if err := capacity.expand(doc); err != nil {
 		return nil, err
 	}
-	built, err := scenemodel.Build(doc, scene3d.NewScene().Root(), scenemodel.NewAssets(files))
+	stageAssets := scenemodel.NewAssets(files)
+	if !office {
+		if err := city.PrepareDayStreet(stageAssets, doc.Environment); err != nil {
+			return nil, err
+		}
+	}
+	built, err := scenemodel.Build(doc, scene3d.NewScene().Root(), stageAssets)
 	if err != nil {
 		return nil, err
 	}

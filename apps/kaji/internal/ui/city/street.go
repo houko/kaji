@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"math"
 	"strconv"
+	"strings"
 
 	"github.com/nsgo-dev/game/pkg/math3d"
 	"github.com/nsgo-dev/game/pkg/render3d"
@@ -42,17 +43,69 @@ type district struct {
 	people       [4]pedestrian
 }
 
+// PrepareDayStreet sets the same sky fill and window finishes on both sides of the gate before the scene copies the cached glTF materials.
+func PrepareDayStreet(assets *scenemodel.Assets, env *sceneformat.EnvironmentDoc) error {
+	model, err := assets.Model(StreetModel)
+	if err != nil {
+		return err
+	}
+	env.AmbientColor = "#f1f4fa"
+	env.AmbientIntensity = sceneformat.Float32(.38)
+	env.IBLIntensity = sceneformat.Float32(1.08)
+	// The train, wheel and furniture share the original finishes. Make one daylight variant per finish for the building meshes only.
+	facade := make(map[int]int)
+	for i, mat := range model.Materials {
+		switch mat.Name {
+		case "glazing":
+			// Opaque upper panes stand in for glass over recessed rooms.
+			mat.BaseColorFactor = math3d.Vec4{X: .29, Y: .43, Z: .52, W: 1}
+			mat.MetallicFactor, mat.RoughnessFactor = 0, .15
+		case "lit":
+			mat.BaseColorFactor = math3d.Vec4{X: .34, Y: .38, Z: .39, W: 1}
+			mat.MetallicFactor, mat.RoughnessFactor = 0, .24
+		case "tower":
+			mat.BaseColorFactor = math3d.Vec4{X: .42, Y: .55, Z: .61, W: 1}
+			mat.MetallicFactor, mat.RoughnessFactor = .12, .22
+		case "display":
+			mat.MetallicFactor = 0
+		case "frame":
+			mat.BaseColorFactor = math3d.Vec4{X: .105, Y: .132, Z: .15, W: 1}
+			mat.MetallicFactor, mat.RoughnessFactor = .24, .44
+		default:
+			continue
+		}
+		mat.Name += "_day"
+		facade[i] = len(model.Materials)
+		model.Materials = append(model.Materials, mat)
+	}
+	for _, mesh := range model.Meshes {
+		if !strings.HasPrefix(mesh.Name, "venue_") && !strings.HasPrefix(mesh.Name, "block_") {
+			continue
+		}
+		for j, part := range mesh.Primitives {
+			if id, ok := facade[part.Material]; ok {
+				mesh.Primitives[j].Material = id
+			}
+		}
+	}
+	return nil
+}
+
 func build(night bool) (*district, error) {
 	const path = StreetModel
 	assets := scenemodel.NewAssets(cityFiles)
-	model, err := assets.Model(path)
-	if err != nil {
-		return nil, err
-	}
-	ambient, sun, ibl := float32(.17), float32(4.5), float32(.76)
-	sky, haze, daylight := DaySky, "#c1d1de", "#ffe9cc"
+	sun := float32(3.5)
+	sky, haze, daylight := DaySky, "#c1d1de", "#fff1db"
+	envDoc := &sceneformat.EnvironmentDoc{}
 	if night {
-		ambient, sun, ibl = .073, .37, .31
+		model, err := assets.Model(path)
+		if err != nil {
+			return nil, err
+		}
+		sun = .37
+		envDoc.AmbientColor = "#c7d4e6"
+		envDoc.AmbientIntensity = sceneformat.Float32(.073)
+		envDoc.IBLIntensity = sceneformat.Float32(.31)
 		sky, haze, daylight = "models/shanghai_bund_1k.hdr", "#18263a", "#a8c4ff"
 		for i := range model.Materials {
 			mat := &model.Materials[i]
@@ -63,6 +116,8 @@ func build(night bool) (*district, error) {
 				mat.EmissiveFactor = vec{X: 3, Y: 2, Z: 1}
 			}
 		}
+	} else if err := PrepareDayStreet(assets, envDoc); err != nil {
+		return nil, err
 	}
 	objects := []sceneformat.ObjectDoc{
 		{ID: "waterfront", Model: path},
@@ -73,13 +128,11 @@ func build(night bool) (*district, error) {
 		pos := v.local(0, 3.29, -3.45)
 		objects = append(objects, sceneformat.ObjectDoc{ID: "pendant" + strconv.Itoa(int(v)), X: pos.X, Y: pos.Y, PosZ: pos.Z, Light: &sceneformat.LightDoc{Kind: "point", Color: tint[v], Intensity: sceneformat.Float32(19), Range: 6.5}})
 	}
+	envDoc.Sky = &sceneformat.SkyDoc{Kind: "hdr", HDR: sky, RadianceSize: 128}
+	envDoc.Fog = &sceneformat.FogDoc{Mode: "linear", Start: 25, End: 93, Color: haze}
 	doc := &sceneformat.SceneDoc{Version: sceneformat.CurrentVersion,
-		Layers: []sceneformat.LayerDoc{{Name: "city", Objects: objects}},
-		Environment: &sceneformat.EnvironmentDoc{
-			AmbientColor: "#c7d4e6", AmbientIntensity: &ambient, IBLIntensity: &ibl,
-			Sky: &sceneformat.SkyDoc{Kind: "hdr", HDR: sky, RadianceSize: 128},
-			Fog: &sceneformat.FogDoc{Mode: "linear", Start: 25, End: 93, Color: haze},
-		},
+		Layers:      []sceneformat.LayerDoc{{Name: "city", Objects: objects}},
+		Environment: envDoc,
 	}
 	scene, err := scenemodel.Build(doc, scene3d.NewScene().Root(), assets)
 	if err != nil {
@@ -94,6 +147,9 @@ func build(night bool) (*district, error) {
 	env.ToneMap.Operator = render3d.ToneMapNeutral
 	ao := render3d.DefaultSSAOConfig()
 	ao.Radius, ao.Intensity, ao.SampleCount = .44, 1.7, 12
+	if !night {
+		ao.Intensity = 1.05
+	}
 	env.SSAO, env.HasSSAO = ao, true
 
 	return bindStreet(scene)

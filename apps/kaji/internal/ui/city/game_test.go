@@ -3,6 +3,9 @@ package city
 import (
 	"strconv"
 	"testing"
+
+	"github.com/nsgo-dev/game/pkg/sceneformat"
+	"github.com/nsgo-dev/game/pkg/scenemodel"
 )
 
 func TestEveryChallengeIsPlayable(t *testing.T) {
@@ -151,6 +154,44 @@ func TestCollisionAndFreeLook(t *testing.T) {
 		t.Fatal("reduced motion route")
 	}
 }
+
+func TestDaylightFacadeMaterials(t *testing.T) {
+	assets := scenemodel.NewAssets(cityFiles)
+	if err := PrepareDayStreet(assets, &sceneformat.EnvironmentDoc{}); err != nil {
+		t.Fatal(err)
+	}
+	model, err := assets.Model(StreetModel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for meshName, finish := range map[string]string{
+		"venue_0_mesh":   "glazing_day",
+		"venue_2_mesh":   "frame_day",
+		"block_0_0_mesh": "tower_day",
+		"train_mesh":     "frame",
+		"quay_mesh":      "frame",
+		"cab0_mesh":      "glazing",
+	} {
+		found := false
+		for _, mesh := range model.Meshes {
+			if mesh.Name != meshName {
+				continue
+			}
+			for _, part := range mesh.Primitives {
+				if part.Material >= 0 && model.Materials[part.Material].Name == finish {
+					found = true
+					if finish == "glazing_day" && model.Materials[part.Material].MetallicFactor != 0 {
+						t.Error("daytime shop windows have a metallic finish")
+					}
+				}
+			}
+		}
+		if !found {
+			t.Errorf("missing %s on %s", finish, meshName)
+		}
+	}
+}
+
 func TestBuildCity(t *testing.T) {
 	for _, night := range []bool{false, true} {
 		scene, err := build(night)
@@ -158,6 +199,13 @@ func TestBuildCity(t *testing.T) {
 			t.Fatal(err)
 		}
 		env := scene.Environment
+		if night {
+			if env.Ambient.Intensity >= .1 || env.IBLIntensity >= .4 {
+				t.Fatal("daylight leaked into the night street")
+			}
+		} else if env.Ambient.Intensity < .3 || env.IBLIntensity < 1 {
+			t.Fatal("insufficient daylight on shaded storefronts")
+		}
 		if env.SkyCubemap == nil || env.IBLPrefilter == nil || env.IBLIntensity <= 0 || !env.HasSSAO {
 			t.Fatal("missing reflected environment or ambient occlusion")
 		}

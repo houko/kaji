@@ -35,8 +35,6 @@ func campusStreet(doc *sceneformat.SceneDoc, files fs.FS) fs.FS {
 	}
 	// Match the waterfront reflections across the gate without adding another lighting pass.
 	doc.Environment.Sky = &sceneformat.SkyDoc{Kind: "hdr", HDR: city.DaySky, RadianceSize: 64}
-	doc.Environment.AmbientIntensity = sceneformat.Float32(.19)
-	doc.Environment.IBLIntensity = sceneformat.Float32(.6)
 	doc.Environment.Fog = &sceneformat.FogDoc{Mode: "linear", Start: 40, End: 137, Color: "#aec8d9"}
 	doc.Layers = append(doc.Layers, sceneformat.LayerDoc{Name: "street", Objects: []sceneformat.ObjectDoc{
 		{ID: "waterfront", Model: city.StreetModel, PosZ: -streetDepth, RotY: math.Pi / 2},
