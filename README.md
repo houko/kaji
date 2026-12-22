@@ -1,14 +1,40 @@
 # Kaji
 
-Kaji is a cross-platform native refactor of [Paseo](https://github.com/getpaseo/paseo) built in Go with [NSGo](https://github.com/nsgo-dev/nsgo).
+Kaji lets you run AI coding agents on your computer or a remote host. Follow their work, review diffs, approve requests and use a terminal in the same workspace.
 
-Run, monitor, and orchestrate local and remote AI coding agents (**Claude Code**, **Codex**, **OpenCode**, **Cursor**, **Kimi**, **Pi**, **OMP**, **Gemini CLI**, official provider plugins, custom **ACP** providers, and a built-in **Demo** agent) from a single native interface on macOS, Windows, Linux, iOS, Android, Web, and CLI.
+**[Download the latest release](https://github.com/yldm-ai/kaji/releases/latest)** · [Try Skyport](#skyport) · [Pair a phone](#pair-a-phone) · [Build from source](#development)
+
+## Install Kaji
+
+The desktop app includes the CLI and manages a local daemon for you. Choose the standalone CLI only if you want to run Kaji from a terminal without installing the app.
+
+| Platform | Desktop app ([v0.1.0](https://github.com/yldm-ai/kaji/releases/tag/v0.1.0)) | Standalone CLI (v0.1.0) |
+| --- | --- | --- |
+| macOS · Apple silicon | [DMG](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-0.1.0-macos-arm64.dmg) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-cli-darwin-arm64) |
+| Windows · x64 | [Setup EXE](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-0.1.0-windows-x64-setup.exe) | [kaji-cli.exe](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-cli-windows-amd64.exe) |
+| Linux · x64 | [AppImage](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-0.1.0-linux-x64.AppImage) · [Debian](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-0.1.0-linux-x64.deb) · [Arch](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-0.1.0-linux-x64.pkg.tar.gz) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-cli-linux-amd64) |
+
+On macOS, open the signed and notarized DMG and drag Kaji to Applications. On Windows, run the installer. The v0.1.0 installer has no Authenticode signature, so Windows may show an unknown publisher. On Linux, install the package for your distribution or mark the AppImage executable and run it.
+
+To check a standalone CLI download, run `chmod +x kaji-cli && ./kaji-cli version --json` on macOS or Linux, or `.\kaji-cli.exe version --json` in PowerShell on Windows.
+
+### First run
+
+Open Kaji and choose **Try interactive demo workspace** to explore chat, files and diffs with the built-in Demo agent. In Skyport, choose **Use the festival demo** to rehearse a team project.
+
+For a real project, open a repository and choose an agent configured on the host that will run it. Kaji supports Claude Code, Codex, OpenCode, Cursor, Kimi, Pi, OMP, Gemini CLI, official provider plugins and custom ACP providers.
+
+### Updates
+
+In the desktop app, open **Settings → General → Software Updates** and choose **Check for updates**. With **Automatic** enabled, Kaji can also download a compatible CLI from the same release, verify its signed manifest and wait for the local daemon to become idle before restarting it. The desktop window stays open during a backend update. Remote hosts and CLI binaries selected through `KAJI_CLI_PATH` are managed separately.
 
 ## Skyport
 
 ### Play on the computer
 
 ![The Star Gate in the macOS build](docs/skyport/gate.png)
+
+The waterfront promenade connects seven districts. From the Star Gate plaza, walk west to the Archive or east to the Guild garden. Open the star chart with **M** to jump directly to a district.
 
 Start at the Star Gate and talk to Mira. Choose **Use the festival demo** for a short rehearsal, or choose a base at the Archive, recruit a captain in the Guild garden and meet Ken at the Atelier. Pick a crew size, write a brief and select **Seal the commission** to send it to the host. The Observatory receives the report. Accept the milestone to earn XP and unlock festival lights at the Clock tower.
 
@@ -52,13 +78,15 @@ The desktop scene uses [NSGo Game](https://github.com/nsgo-dev/game) with a pers
 
 Kaji pins `github.com/yldm-ai/kaji-assets/runtime` in `apps/kaji/go.mod`. A normal Go build downloads the prebuilt assets and embeds them in the binary. Running Kaji needs no asset checkout or network connection for Studio artwork.
 
-For local development, clone [kaji-assets](https://github.com/yldm-ai/kaji-assets) into `./kaji-assets` and run `go work use ./kaji-assets/runtime` at the Kaji root. Keep the change local. Run `go work edit -dropuse=./kaji-assets/runtime` to return to the published version.
+To edit Studio assets locally, clone [kaji-assets](https://github.com/yldm-ai/kaji-assets) into `./kaji-assets` and run `go work use ./kaji-assets/runtime` at the Kaji root. Keep the change local. Run `go work edit -dropuse=./kaji-assets/runtime` to return to the published version.
 
 Run `python3 assets/studio/rebuild.py --sources-only` to verify source inputs. Omit the flag to rebuild the pinned source revision with Blender, Kiln and a POSIX shell and compare it with that revision’s prebuilt runtime. To refresh an editable checkout, run `KAJI_ASSETS=./kaji-assets python3 assets/studio/rebuild.py --write`. The partial builder under `apps/kaji/internal/ui/studio/models/` also requires `KAJI_ASSETS` for writes. Update the module version and the source revision in `assets/studio/rebuild.py` together when adopting a new release.
 
 ## Architecture
 
-Kaji is organized as a Go workspace (`go.work`) monorepo split into runnable apps (`apps/`) and shared libraries (`packages/`):
+Kaji is a native reimplementation of [Paseo](https://github.com/getpaseo/paseo) built in Go with [NSGo](https://github.com/nsgo-dev/nsgo). The project targets macOS, Windows, Linux, iOS, Android, Web and the CLI.
+
+The Go workspace contains runnable apps (`apps/`) and shared libraries (`packages/`).
 
 - **`apps/kaji/`** — Native cross-platform NSGo app (`main.go`, `nsgo.yaml`, `assets/`, `locales/`, `resources/`, `internal/`):
   - Desktop and compact shells. Phones and tablets keep the console in both orientations. Desktop windows below 600 pt also use compact controls
@@ -93,24 +121,27 @@ Kaji is organized as a Go workspace (`go.work`) monorepo split into runnable app
 
 ## Development
 
+Use the Go version in [go.work](go.work) and run these commands from the repository root. Building the desktop app from source requires read access to the private `github.com/nsgo-dev/nsgo-voice` module. The [desktop installers](#install-kaji) already include voice support.
+
 ```sh
-# Run the native app (auto-starts embedded local daemon on desktop)
-go tool nsgo dev apps/kaji
+# Build bin/kaji and launch the native app with the local CLI
+make dev
 
 # Run in the browser (WebAssembly)
-go tool nsgo dev -target web apps/kaji
+make dev-web
 
-# Run all workspace Go tests
-make test
+# Run Go tests with a real local CLI for managed daemon scenarios
+make cli
+KAJI_CLI_PATH="$PWD/bin/kaji" make test
 
-# Run all headless NSGo app + UI E2E tests
-go tool nsgo test apps/kaji
+# Run headless NSGo app and UI tests with the CLI built above
+KAJI_CLI_PATH="$PWD/bin/kaji" make test-app
 
 # Run tests in a real native macOS window
 go tool nsgo test -target macos apps/kaji
 
-# Vet all configured targets
-go tool nsgo check apps/kaji
+# Check all configured targets
+make check
 
 # Run the standalone daemon / CLI
 go run ./apps/cli daemon run
