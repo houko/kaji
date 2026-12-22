@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"strconv"
@@ -42,24 +43,40 @@ func agendaLabel(cx *core.Scope, kind string) string {
 	}
 }
 
-func companyOperations(cx *core.Scope, game *state.StudioState, roomName func(string, int) string, find func(string) protocol.BotItem, show func(protocol.BotItem), selected func() protocol.Project, saveDraft func(protocol.StudioFinding) bool) core.Node {
+// operationsRooms are the departments with a budget of their own.
+var operationsRooms = []string{"product", "design", "engineering", "launch", "ops", "support", "data", "marketing", "meeting", "security"}
+
+// operationsDesk is what the company's operations read and change, for the office's panel and the phone's page.
+type operationsDesk struct {
+	lifetime context.Context
+	// tab is the open one of standup, inbox, library and limits, -1 for none.
+	tab, dept      *core.Signal[int]
+	busy           *core.Signal[bool]
+	query, notice  *core.Signal[string]
+	monthly, turns *core.Signal[string]
+	budgets        map[string]*core.Signal[string]
+	op             protocol.StudioOperations
+	todos, issues  []protocol.StudioFinding
+	scanned        string
+	refresh, save  func()
+	scan           func(forge bool)
+	apply          func(v protocol.StudioLimits, message string)
+}
+
+func newOperationsDesk(cx *core.Scope, game *state.StudioState, selected func() protocol.Project) *operationsDesk {
 	lifetime := cx.Context()
-	colors := ui.ColorsOf(cx)
 	tab := core.NewSignal(cx, -1)
 	busy := core.NewSignal(cx, false)
 	query := core.NewSignal(cx, "")
 	notice := core.NewSignal(cx, "")
 	dept := core.NewSignal(cx, 0)
-	rooms := []string{"product", "design", "engineering", "launch", "ops", "support", "data", "marketing", "meeting", "security"}
 	monthly := core.NewSignal(cx, "")
 	turns := core.NewSignal(cx, "")
 	budgets := map[string]*core.Signal[string]{}
-	for _, r := range rooms {
+	for _, r := range operationsRooms {
 		budgets[r] = core.NewSignal(cx, "")
 	}
-	var op protocol.StudioOperations
-	var todos, issues []protocol.StudioFinding
-	var scanned string
+	d := &operationsDesk{lifetime: lifetime, tab: tab, dept: dept, busy: busy, query: query, notice: notice, monthly: monthly, turns: turns, budgets: budgets}
 	scan := func(forge bool) {
 		p := selected()
 		if p.ID == "" || p.Path == "" {
@@ -71,15 +88,15 @@ func companyOperations(cx *core.Scope, game *state.StudioState, roomName func(st
 				return
 			}
 			busy.Set(false)
-			if scanned != p.ID {
-				todos = nil
-				issues = nil
-				scanned = p.ID
+			if d.scanned != p.ID {
+				d.todos = nil
+				d.issues = nil
+				d.scanned = p.ID
 			}
 			if forge {
-				issues = rows
+				d.issues = rows
 			} else {
-				todos = rows
+				d.todos = rows
 			}
 			if ok && len(rows) == 0 {
 				notice.Set(locales.StudioDeskNoMatches(cx))
@@ -103,11 +120,11 @@ func companyOperations(cx *core.Scope, game *state.StudioState, roomName func(st
 				return
 			}
 			notice.Set("")
-			op = data
-			monthly.Set(amount(op.Limits.MonthlyUSD))
-			turns.Set(amount(float64(op.Limits.DailyTurns)))
+			d.op = data
+			monthly.Set(amount(d.op.Limits.MonthlyUSD))
+			turns.Set(amount(float64(d.op.Limits.DailyTurns)))
 			for room, field := range budgets {
-				field.Set(amount(op.Limits.Departments[room]))
+				field.Set(amount(d.op.Limits.Departments[room]))
 			}
 			if tab.GetUntracked() < 0 {
 				tab.Set(0)
@@ -131,13 +148,13 @@ func companyOperations(cx *core.Scope, game *state.StudioState, roomName func(st
 			}
 			busy.Set(false)
 			if ok {
-				op.Limits = limits
+				d.op.Limits = limits
 				notice.Set(message)
 			}
 		})
 	}
 	save := func() {
-		v := op.Limits
+		v := d.op.Limits
 		v.Departments = maps.Clone(v.Departments)
 		if v.Departments == nil {
 			v.Departments = map[string]float64{}
@@ -171,6 +188,44 @@ func companyOperations(cx *core.Scope, game *state.StudioState, roomName func(st
 		}
 		apply(v, locales.StudioDeskLimitsSaved(cx))
 	}
+	d.scan, d.refresh, d.apply, d.save = scan, refresh, apply, save
+	return d
+}
+
+// entries are the findings of a tab, with what the project's scan found while it is the inbox's project.
+func (d *operationsDesk) entries(tab int, selected func() protocol.Project) []protocol.StudioFinding {
+	switch tab {
+	case 1:
+		if p := selected(); p.ID != "" && p.ID == d.scanned {
+			return append(append(append([]protocol.StudioFinding{}, d.op.Attention...), d.issues...), d.todos...)
+		}
+		return d.op.Attention
+	case 2:
+		return d.op.Knowledge
+	}
+	return d.op.Minutes
+}
+
+// pack exports a release's sources on the host and says where they went.
+func (d *operationsDesk) pack(game *state.StudioState, it protocol.BotItem) {
+	d.busy.Set(true)
+	d.notice.Set("")
+	game.Package(it, func(pkg protocol.StudioPackage, ok bool) {
+		if d.lifetime.Err() != nil {
+			return
+		}
+		d.busy.Set(false)
+		if ok {
+			d.notice.Set(fmt.Sprintf("%s · %d B", pkg.Path, pkg.Bytes))
+		}
+	})
+}
+
+func companyOperations(cx *core.Scope, game *state.StudioState, roomName func(string, int) string, find func(string) protocol.BotItem, show func(protocol.BotItem), selected func() protocol.Project, saveDraft func(protocol.StudioFinding) bool) core.Node {
+	colors := ui.ColorsOf(cx)
+	d := newOperationsDesk(cx, game, selected)
+	tab, dept, busy, query, notice, monthly, turns, budgets, rooms := d.tab, d.dept, d.busy, d.query, d.notice, d.monthly, d.turns, d.budgets, operationsRooms
+	scan, refresh, apply, save := d.scan, d.refresh, d.apply, d.save
 	row := func(children ...core.Node) core.Node {
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 6}, Children: children}
 	}
@@ -194,6 +249,7 @@ func companyOperations(cx *core.Scope, game *state.StudioState, roomName func(st
 		if current < 0 || loading {
 			return header
 		}
+		op := &d.op
 		total := op.Ledger.Total
 		box := core.View{TestID: "studio-ops-panel", Style: core.Style{CornerRadius: 8, Gap: 8, Padding: core.All(10)}, StyleFunc: func() core.Style { return core.Style{Background: colors.Inset()} }, Children: []core.Node{
 			row(header, button("refresh", locales.UsageRefresh(cx), refresh)),
@@ -238,18 +294,13 @@ func companyOperations(cx *core.Scope, game *state.StudioState, roomName func(st
 				field("room-"+room, locales.StudioDeskDepartmentLimit(cx), budgets[room]), text(locales.StudioDeskLimitsHint(cx)), button("save", locales.StudioDeskApplyLimits(cx), save))
 			return box
 		}
-		entries := op.Minutes
+		entries := d.entries(current, selected)
 		if current == 1 {
-			entries = op.Attention
 			if p := selected(); p.ID != "" {
 				box.Children = append(box.Children, row(text(p.Name), button("issues", locales.StudioDeskIssues(cx), func() { notice.Set(""); scan(true) })))
-				if p.ID == scanned {
-					entries = append(append(append([]protocol.StudioFinding{}, entries...), issues...), todos...)
-				}
 			}
 		}
 		if current == 2 {
-			entries = op.Knowledge
 			box.Children = append(box.Children, motion.Input{TestID: "studio-ops-search", PlaceholderFunc: func() string { return locales.StudioDeskLookup(cx) }, LabelFunc: func() string { return locales.StudioDeskLookup(cx) }, Value: query.Get, OnChange: query.Set})
 		}
 		box.Children = append(box.Children, core.Dynamic(func(cx *core.Scope) core.Node {
@@ -273,17 +324,7 @@ func companyOperations(cx *core.Scope, game *state.StudioState, roomName func(st
 				}
 				if f.Kind == "release" {
 					actions = append(actions, button("zip-"+id, locales.StudioDeskArchiveZip(cx), func() {
-						busy.Set(true)
-						notice.Set("")
-						game.Package(find(f.ItemID), func(pkg protocol.StudioPackage, ok bool) {
-							if lifetime.Err() != nil {
-								return
-							}
-							busy.Set(false)
-							if ok {
-								notice.Set(fmt.Sprintf("%s · %d B", pkg.Path, pkg.Bytes))
-							}
-						})
+						d.pack(game, find(f.ItemID))
 					}))
 				}
 				lines = append(lines, row(actions...), ui.Textf(func() string { return f.Title }, 13, ui.Medium, colors.Muted))

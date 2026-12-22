@@ -275,7 +275,7 @@ func defaultScheduleProvider(app *state.AppState) string {
 
 // formControl wraps a form control at the fixed width the screen's rows use.
 func formControl(child core.Node) core.Node {
-	return core.View{Style: core.Style{Width: core.Pt(280)}, Children: []core.Node{child}}
+	return motion.Under{Width: 280, Node: child}
 }
 
 // schedulesTab is Automations' Schedules tab, its actions and its body: scheduled agents and heartbeats with cron or interval cadence, new-agent or existing-agent targets, run limits and run history.
@@ -716,6 +716,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			openCreate()
 		},
 	}
+	compact := compactMemo(cx)
 	empty := func() bool { return len(app.Schedules.Get()) == 0 && !showForm.Get() }
 	actions = core.Show{When: func() bool { return !empty() }, Then: func(*core.Scope) core.Node { return newSchedule }}
 	return actions, core.View{
@@ -726,7 +727,8 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				Style: core.Style{FlexGrow: 1},
 				Children: []core.Node{
 					core.View{
-						Style: core.Style{Padding: core.All(24), AlignItems: core.AlignCenter},
+						Style:     core.Style{AlignItems: core.AlignCenter},
+						StyleFunc: compactPadding(compactMemo(cx), core.All(24)),
 						Children: []core.Node{
 							core.View{
 								Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(720), Gap: 20},
@@ -737,7 +739,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 										When: empty,
 										Then: func(cx *core.Scope) core.Node {
 											return core.View{TestID: "mill-dial", Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 16}, StyleFunc: func() core.Style { return core.Style{MinHeight: core.Pt(min(600, cx.Env().Window().Height*.58))} }, Children: []core.Node{
-												motion.Dial(cx, "mill"),
+												core.Show{When: func() bool { return !compact.Get() }, Then: func(cx *core.Scope) core.Node { return motion.Dial(cx, "mill") }},
 												ui.Textf(func() string { return locales.SchedulesEmpty(cx) }, 16, ui.Medium, ui.ColorsOf(cx).Text),
 												newSchedule,
 											}}
@@ -810,6 +812,13 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 // scheduleCard renders one schedule with its cadence, state, target and actions.
 func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Schedule, onEdit func(protocol.Schedule)) core.Node {
 	colors := ui.ColorsOf(cx)
+	compact := compactMemo(cx)
+	wrapped := func() core.Style {
+		if compact.Get() {
+			return core.Style{Wrap: core.Wrap}
+		}
+		return core.Style{}
+	}
 	meta := func() string {
 		sc := item()
 		var parts []string
@@ -847,19 +856,29 @@ func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Sche
 	}
 	return core.View{
 		TestID: "schedule-card-" + item().ID,
-		Style:  core.Style{Padding: core.All(14), CornerRadius: 10, BorderWidth: 1, Gap: 8},
+		Style:  core.Style{Gap: 8},
 		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
+			if compact.Get() {
+				return phoneLine(cx, 12)
+			}
+			return core.Style{Padding: core.All(14), CornerRadius: 10, BorderWidth: 1, Background: colors.Surface(), BorderColor: colors.Border()}
 		},
 		Children: []core.Node{
 			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8},
+				Style: core.Style{Gap: 8},
+				StyleFunc: func() core.Style {
+					if compact.Get() {
+						return core.Style{}
+					}
+					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween}
+				},
 				Children: []core.Node{
 					core.View{
 						Style: core.Style{Gap: 2, FlexGrow: 1, MinWidth: core.Pt(0)},
 						Children: []core.Node{
 							core.View{
-								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+								Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+								StyleFunc: wrapped,
 								Children: []core.Node{
 									ui.Textf(func() string { return item().Name }, 14, ui.Medium, colors.Text),
 									motion.Badge{TextFunc: func() string { return scheduleCadenceLabel(cx, item()) }},
@@ -919,7 +938,8 @@ func scheduleCard(cx *core.Scope, app *state.AppState, item func() protocol.Sche
 						},
 					},
 					core.View{
-						Style: core.Style{Direction: core.Row, Gap: 6, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter},
+						Style:     core.Style{Direction: core.Row, Gap: 6, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter},
+						StyleFunc: wrapped,
 						Children: []core.Node{
 							motion.Action{
 								TextFunc: func() string { return locales.NavSessions(cx) },

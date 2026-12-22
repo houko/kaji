@@ -131,16 +131,16 @@ func fleetBoardColumnView(cx *core.Scope, app *state.AppState, c fleetBoardColum
 				},
 				View: core.View{
 					TestID: "kanban-col-" + string(c.Status),
-					Style:  core.Style{Padding: core.All(10), CornerRadius: 10, BorderWidth: 1, Gap: 8},
+					Style:  core.Style{Gap: 8},
 					StyleFunc: func() core.Style {
 						border := colors.Line()
 						if hover.Get() {
 							border = colors.Accent()
 						}
 						if isCompact() {
-							return core.Style{Width: core.Pct(100), MinWidth: core.Pt(0), Background: colors.Inset(), BorderColor: border}
+							return core.Style{Width: core.Pct(100), MinWidth: core.Pt(0)}
 						}
-						return core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(220), Background: colors.Inset(), BorderColor: border}
+						return core.Style{Padding: core.All(10), CornerRadius: 10, BorderWidth: 1, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(220), Background: colors.Inset(), BorderColor: border}
 					},
 					Children: []core.Node{
 						core.View{
@@ -205,6 +205,7 @@ func fleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	boards := app.Boards
 	settingsOpen := core.NewSignal(cx, false)
+	compact := compactMemo(cx)
 	hasBoard := func() bool { _, ok := boards.Current(); return ok }
 	current := func() protocol.Board { bd, _ := boards.Current(); return bd }
 	return core.View{
@@ -282,7 +283,13 @@ func fleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 								cx.Untrack(autoRunFailed)
 							})
 							return core.View{
-								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 8, FlexGrow: 1, JustifyContent: core.JustifyEnd},
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 8, FlexGrow: 1},
+								StyleFunc: func() core.Style {
+									if compact.Get() {
+										return core.Style{JustifyContent: core.JustifySpaceBetween}
+									}
+									return core.Style{JustifyContent: core.JustifyEnd}
+								},
 								Children: []core.Node{
 									core.View{
 										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},

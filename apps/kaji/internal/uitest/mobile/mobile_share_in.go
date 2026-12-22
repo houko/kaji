@@ -92,6 +92,7 @@ func ShareInVisualAcceptance(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Close() })
 	ui, app := startShareInApp(t, d, nil)
+	fixture.PressMobileTab(ui, "tab-home")
 	ui.WaitFor("id:welcome-start-demo", 3*time.Second)
 	ui.Press("id:welcome-start-demo")
 	ui.WaitFor("id:workspace-surface", 5*time.Second)
@@ -280,6 +281,7 @@ func ShareSheetWaitsForSwitchedHost(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Close() })
 	ui, app := startShareInApp(t, d, nil)
+	fixture.PressMobileTab(ui, "tab-home")
 	ui.WaitFor("id:welcome-start-demo", 3*time.Second)
 	ui.Press("id:welcome-start-demo")
 	ui.WaitFor("id:workspace-surface", 5*time.Second)

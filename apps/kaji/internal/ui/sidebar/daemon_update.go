@@ -25,53 +25,12 @@ func daemonUpdateNotice(cx *core.Scope, app *state.AppState, onDismiss func()) c
 		When: func() bool { return u.Current.Get().Phase != "" && app.ActiveHostID.Get() == "local" },
 		Then: func(cx *core.Scope) core.Node {
 			colors := ui.ColorsOf(cx)
-			failed := func() bool {
-				p := u.Current.Get().Phase
-				return p == state.UpdateFailed || p == state.UpdateRolledBack
-			}
+			failed := func() bool { return updateFailed(app) }
 			tone := func() core.Color {
 				if failed() {
 					return theme.StatusDanger(cx.Dark())
 				}
 				return theme.DotRunning(cx.Dark())
-			}
-			title := func() string {
-				up := u.Current.Get()
-				switch up.Phase {
-				case state.UpdateFailed:
-					return locales.DaemonUpdateFailed(cx, up.To)
-				case state.UpdateRolledBack:
-					return locales.DaemonUpdateRolledBack(cx, up.From)
-				}
-				return locales.DaemonUpdateReady(cx, up.From, up.To)
-			}
-			detail := func() string {
-				up := u.Current.Get()
-				switch up.Phase {
-				case state.UpdatePreparing:
-					return locales.DaemonUpdatePreparing(cx)
-				case state.UpdateReplacing:
-					return locales.DaemonUpdateReplacing(cx)
-				case state.UpdateFailed, state.UpdateRolledBack:
-					if up.LogPath != "" {
-						return locales.DaemonUpdateLog(cx, shellkit.TildePath(up.LogPath))
-					}
-					return locales.DaemonUpdateFailedEarlier(cx)
-				}
-				if p := app.ServerInfo.Get().ProtocolVersion; p != 0 && p != protocol.ProtocolVersion {
-					return locales.DaemonUpdateIncompatible(cx)
-				}
-				if work := shellkit.DaemonBusySummary(cx, app); work != "" {
-					return locales.DaemonUpdateWaiting(cx, work)
-				}
-				if !up.RetryAt.IsZero() {
-					return locales.DaemonUpdateCapped(cx, up.RetryAt.Local().Format("15:04"))
-				}
-				return locales.DaemonUpdateIdle(cx)
-			}
-			canRestart := func() bool {
-				p := u.Current.Get().Phase
-				return p == state.UpdateWaiting || p == state.UpdateFailed
 			}
 			return core.View{
 				TestID: "daemon-update-notice",
@@ -97,7 +56,7 @@ func daemonUpdateNotice(cx *core.Scope, app *state.AppState, onDismiss func()) c
 							},
 							core.Text{
 								TestID:      "daemon-update-title",
-								ContentFunc: title,
+								ContentFunc: func() string { return updateTitle(cx, app) },
 								Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 								StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 							},
@@ -119,12 +78,12 @@ func daemonUpdateNotice(cx *core.Scope, app *state.AppState, onDismiss func()) c
 					},
 					core.Text{
 						TestID:      "daemon-update-detail",
-						ContentFunc: detail,
+						ContentFunc: func() string { return updateDetail(cx, app) },
 						Style:       core.Style{FontSize: 11.5, Padding: core.Edges{Left: 21, Right: 6}},
 						StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 					},
 					core.Show{
-						When: canRestart,
+						When: func() bool { return updateCanRestart(app) },
 						Then: func(cx *core.Scope) core.Node {
 							return core.View{
 								Style: core.Style{Direction: core.Row, Padding: core.Edges{Left: 15, Top: 2}},
@@ -135,14 +94,7 @@ func daemonUpdateNotice(cx *core.Scope, app *state.AppState, onDismiss func()) c
 										Icon:     lucide.RotateCw,
 										Variant:  ui.ButtonOutline,
 										Size:     ui.SizeSmall,
-										OnPress: func() {
-											dismiss()
-											if app.LocalDaemonBusy() {
-												u.ConfirmOpen.Set(true)
-												return
-											}
-											app.RestartDaemonForUpdate()
-										},
+										OnPress:  func() { dismiss(); restartForUpdate(app) },
 									},
 								},
 							}
@@ -186,4 +138,60 @@ func daemonUpdateConfirm(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 	}
+}
+
+func updateTitle(cx *core.Scope, app *state.AppState) string {
+	up := app.Lifecycle.Updates.Current.Get()
+	switch up.Phase {
+	case state.UpdateFailed:
+		return locales.DaemonUpdateFailed(cx, up.To)
+	case state.UpdateRolledBack:
+		return locales.DaemonUpdateRolledBack(cx, up.From)
+	}
+	return locales.DaemonUpdateReady(cx, up.From, up.To)
+}
+
+// updateDetail is what the pending update waits for, or how a failed one ended.
+func updateDetail(cx *core.Scope, app *state.AppState) string {
+	up := app.Lifecycle.Updates.Current.Get()
+	switch up.Phase {
+	case state.UpdatePreparing:
+		return locales.DaemonUpdatePreparing(cx)
+	case state.UpdateReplacing:
+		return locales.DaemonUpdateReplacing(cx)
+	case state.UpdateFailed, state.UpdateRolledBack:
+		if up.LogPath != "" {
+			return locales.DaemonUpdateLog(cx, shellkit.TildePath(up.LogPath))
+		}
+		return locales.DaemonUpdateFailedEarlier(cx)
+	}
+	if p := app.ServerInfo.Get().ProtocolVersion; p != 0 && p != protocol.ProtocolVersion {
+		return locales.DaemonUpdateIncompatible(cx)
+	}
+	if work := shellkit.DaemonBusySummary(cx, app); work != "" {
+		return locales.DaemonUpdateWaiting(cx, work)
+	}
+	if !up.RetryAt.IsZero() {
+		return locales.DaemonUpdateCapped(cx, up.RetryAt.Local().Format("15:04"))
+	}
+	return locales.DaemonUpdateIdle(cx)
+}
+
+func updateFailed(app *state.AppState) bool {
+	p := app.Lifecycle.Updates.Current.Get().Phase
+	return p == state.UpdateFailed || p == state.UpdateRolledBack
+}
+
+func updateCanRestart(app *state.AppState) bool {
+	p := app.Lifecycle.Updates.Current.Get().Phase
+	return p == state.UpdateWaiting || p == state.UpdateFailed
+}
+
+// restartForUpdate restarts the daemon into its update, asking first while it runs work.
+func restartForUpdate(app *state.AppState) {
+	if app.LocalDaemonBusy() {
+		app.Lifecycle.Updates.ConfirmOpen.Set(true)
+		return
+	}
+	app.RestartDaemonForUpdate()
 }

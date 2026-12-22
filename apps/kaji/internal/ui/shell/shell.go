@@ -69,9 +69,17 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		cx.SetLocale(app.LanguagePref.Get())
 	})
 	// Plugin color themes replace the palette roles they name and take precedence over the built-in dark variants (Paseo theme picker); with neither chosen, NSGo's default theme applies. The first SetTheme runs during render so the subtree built below subscribes to the theme signal.
+	// A phone remains a remote console in landscape. Narrow desktop windows also offer compact controls.
+	isCompact := core.NewMemo(cx, func() bool {
+		w := cx.Env().Window().Width
+		return cx.Env().Idiom() == core.IdiomPhone || cx.Env().Idiom() == core.IdiomTablet || (w > 0 && w < theme.CompactBreakpoint)
+	})
 	activeTheme := func() *core.Theme {
 		if t := theme.PluginTheme(app.PluginTheme.Get(), app.Plugins.Get()); t != nil {
 			return t
+		}
+		if isCompact.Get() {
+			return theme.PhoneTheme(app.Shell.ThemeVariant.Get())
 		}
 		return theme.CampusTheme(app.Shell.ThemeVariant.Get())
 	}
@@ -79,12 +87,6 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	cx.Effect(func() {
 		t := activeTheme()
 		cx.Untrack(func() { cx.SetTheme(t) })
-	})
-
-	// A phone remains a remote console in landscape. Narrow desktop windows also offer compact controls.
-	isCompact := core.NewMemo(cx, func() bool {
-		w := cx.Env().Window().Width
-		return cx.Env().Idiom() == core.IdiomPhone || cx.Env().Idiom() == core.IdiomTablet || (w > 0 && w < theme.CompactBreakpoint)
 	})
 
 	// Compact navigation reuses the desktop panel signals for Spaces and the files sheet. Keep their wide layout separate across resizes.
@@ -139,6 +141,29 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	}, core.BackOptions{Takes: func() bool { return compactNow() && app.Shell.MobileBackTakes() }})
 
 	j := newJourney(cx, app)
+	// A phone and a window that opens as narrow as one land in the control room, and a window narrowed later shows it in the world's place until it is wide again.
+	touch := cx.Env().Idiom() == core.IdiomPhone || cx.Env().Idiom() == core.IdiomTablet
+	opening := true
+	var worldNav state.NavSection // the district the control room took the place of
+	cx.Effect(func() {
+		compact := isCompact.Get()
+		cx.Untrack(func() {
+			switch {
+			case compact && touch && app.ActiveNav.Get() == state.NavHome:
+				app.Shell.SelectMobileTab(state.MobileTabControl)
+			case compact && !touch && (!j.journal.Get() && app.ActiveNav.Get() != state.NavStudio || opening && app.ActiveNav.Get() == state.NavHome):
+				worldNav = app.ActiveNav.Get()
+				app.Shell.SelectMobileTab(state.MobileTabControl)
+			case !compact && worldNav != "":
+				if app.ActiveNav.Get() == state.NavStudio {
+					j.fromControlRoom = true
+					app.ActiveNav.Set(worldNav)
+				}
+				worldNav = ""
+			}
+			opening = false
+		})
+	})
 	// A shortcut for the already selected tool emits no ActiveNav change.
 	// Reveal it even when the player has walked away from that desk.
 	dispatchAction := func(id string) bool {
@@ -155,7 +180,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	if !r.Secondary {
 		installNewWindow(cx, app)
 		rememberWindowFrame(cx, app)
-		showFirstRunSheets(cx, app, j.journal.Get)
+		showFirstRunSheets(cx, app, func() bool { return isCompact.Get() || j.journal.Get() })
 		installQuitGuard(cx, app)
 	}
 
@@ -434,13 +459,13 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			}},
 		},
 	}
-	// Phone and tablet clients operate the host through their own console.
+	// Phone and tablet clients operate the host through the control room and its tabs.
 	// Desk tools can be opened from the world and dismissed without stopping work.
 	journal := func(cx *core.Scope) core.Node {
 		return core.View{TestID: "campus-desk", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}, StyleFunc: func() core.Style {
 			return core.Style{Margin: core.Edges{Top: desktop.TitleBar(cx).Top}}
 		}, Children: []core.Node{
-			j.companion(cx), j.ribbon(cx, false),
+			j.companion(cx), j.ribbon(cx),
 			core.Show{When: func() bool { return j.guideWidth() > 0 }, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(12), Top: core.Pt(26)}, StyleFunc: func() core.Style { return core.Style{Width: core.Pt(j.guideWidth() - 24)} }, Children: []core.Node{j.nextGuide(cx, "desk-quest")}}
 			}},
@@ -463,16 +488,12 @@ func (r Root) Render(cx *core.Scope) core.Node {
 
 				destinations,
 			}},
-			core.Show{When: func() bool { return j.current(false).nav == state.NavWorkspace }, Then: j.toolbelt},
+			core.Show{When: func() bool { return j.current().nav == state.NavWorkspace }, Then: j.toolbelt},
 		}}
 	}
 	mainContent := core.Show{When: isCompact.Get, Then: func(cx *core.Scope) core.Node {
 		return core.Show{When: func() bool { return app.ActiveHostID.Get() == "" }, Then: func(cx *core.Scope) core.Node { return hostSelection(cx, app) }, Else: func(cx *core.Scope) core.Node {
-			return core.Show{When: j.journal.Get, Else: func(cx *core.Scope) core.Node { return j.excursion(cx, true, j.fieldRadio) }, Then: func(cx *core.Scope) core.Node {
-				return core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
-					j.ribbon(cx, true), mobileShell(cx, app, isCompact.Get),
-				}}
-			}}
+			return mobileShell(cx, app, isCompact.Get)
 		}}
 	}, Else: func(cx *core.Scope) core.Node {
 		return core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavStudio }, Then: func(cx *core.Scope) core.Node {
@@ -484,7 +505,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				app.ActiveNav.Set(state.NavHome)
 			})}}
 		}, Else: func(cx *core.Scope) core.Node {
-			return j.excursion(cx, false, func(cx *core.Scope) core.Node { return j.world(cx, journal) })
+			return j.excursion(cx, func(cx *core.Scope) core.Node { return j.world(cx, journal) })
 		}}
 	}}
 	return core.View{
@@ -496,12 +517,16 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		StyleFunc: func() core.Style {
 			sa := cx.Env().SafeArea()
 			bottom := sa.Bottom
-			// The drawn radio controls stay above the home indicator.
+			// The tab bar stays above the home indicator.
 			if kb := cx.Env().KeyboardHeight(); kb > bottom {
 				bottom = kb
 			}
+			surface := colors.Surface()
+			if isCompact.Get() {
+				surface = colors.Background()
+			}
 			return core.Style{
-				Background: colors.Surface(),
+				Background: surface,
 				Padding: core.Edges{
 					Top:    sa.Top,
 					Right:  sa.Right,
@@ -518,7 +543,11 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				Style:  core.Style{Animated: destinationMotion, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
 				StyleFunc: func() core.Style {
 					if top := desktop.TitleBar(cx).Top; top > 0 && (isCompact.Get() || len(app.RemoteDesktop.ControlledBy()) > 0) {
-						return core.Style{Padding: core.Edges{Top: top}, Background: ocean}
+						fill := core.Color(ocean)
+						if isCompact.Get() {
+							fill = colors.Background()
+						}
+						return core.Style{Padding: core.Edges{Top: top}, Background: fill}
 					}
 					return core.Style{}
 				},
@@ -546,13 +575,14 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			core.Show{
 				When: isCompact.Get,
 				Then: func(cx *core.Scope) core.Node {
+					// The system's back closes a toast before it leaves the page: https://github.com/nsgo-dev/nsgo/issues/5393
 					return ui.Toasts{Toaster: app.Toasts, Placement: ui.ToastBottomEnd, Inset: 64, Polite: true}
 				},
 				Else: func(cx *core.Scope) core.Node {
 					return ui.Toasts{Toaster: app.Toasts, Placement: ui.ToastBottomEnd, Polite: true}
 				},
 			},
-				cliActivity(cx),
+			cliActivity(cx),
 		}}},
 	}
 }

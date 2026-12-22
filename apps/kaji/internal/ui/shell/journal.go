@@ -13,18 +13,8 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-func (j *journey) current(phone bool) location {
+func (j *journey) current() location {
 	a := j.app
-	if phone {
-		switch a.Shell.MobileTab() {
-		case state.MobileTabSpaces:
-			return place(state.NavWorkspace)
-		case state.MobileTabSettings:
-			if a.Shell.MoreOpen.Get() {
-				return place(state.NavSettings)
-			}
-		}
-	}
 	if a.HomeShown() {
 		return place(state.NavHome)
 	}
@@ -102,13 +92,13 @@ func (j *journey) guideWidth() core.Points {
 	if j.app.HomeShown() {
 		needed = 610
 	}
-	if j.current(false).nav == state.NavFleet {
+	if j.current().nav == state.NavFleet {
 		needed = 1080
 	}
 	if j.app.DesktopTasksShown() || (j.details.Get() && !j.app.HomeShown()) {
 		needed += 260
 	}
-	if j.current(false).nav == state.NavWorkspace && (j.app.ExplorerOpen.Get() || j.app.SplitPane.Get() != "") {
+	if j.current().nav == state.NavWorkspace && (j.app.ExplorerOpen.Get() || j.app.SplitPane.Get() != "") {
 		needed += 260
 	}
 	if win.Width < needed+260 {
@@ -149,12 +139,12 @@ func (j *journey) toolbelt(cx *core.Scope) core.Node {
 func (j *journey) bannerHeight() core.Points {
 	h := j.cx.Env().Window().Height
 	if j.guideWidth() > 0 {
-		if n := j.current(false).nav; n != state.NavWorkspace && n != state.NavFleet {
+		if n := j.current().nav; n != state.NavWorkspace && n != state.NavFleet {
 			return 62
 		}
 		return 86
 	}
-	if j.current(false).nav == state.NavWorkspace && h < 650 {
+	if j.current().nav == state.NavWorkspace && h < 650 {
 		return 90
 	}
 	if h < 650 || j.app.Shell.FocusMode.Get() {
@@ -181,39 +171,13 @@ func (j *journey) orders(d location) []choice {
 	return nil
 }
 
-func (j *journey) ribbon(cx *core.Scope, phone bool) core.Node {
+func (j *journey) ribbon(cx *core.Scope) core.Node {
 	a := j.app
-	d := func() location { return j.current(phone) }
+	d := func() location { return j.current() }
 	title := func() string { return d().title(cx) }
 	detail := func() string { return j.objective(d()) }
 	line := func(f func() string, col core.Color, size core.Points) core.Text {
 		return core.Text{ContentFunc: f, MaxLines: 1, Style: core.Style{FontSize: size, Color: col, FontWeight: core.FontWeightSemibold, FlexShrink: core.Shrink(1)}}
-	}
-	if phone {
-		return core.View{TestID: "campus-ribbon", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink, Gap: 8, Padding: core.Symmetric(5, 12), Background: ocean}, Children: []core.Node{
-			j.gearKey("gear-radio", 34), orb("radio-return", lucide.Radio, func() string { return locales.CampusField(cx) }, 36, false, func() { j.travel(state.NavHome); j.setJournal(false) }),
-			core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1), Gap: 2}, Children: []core.Node{
-				line(a.ActiveHostName, mint(), 12), line(func() string {
-					if d().nav == state.NavStudio || a.Shell.MoreOpen.Get() {
-						return title()
-					}
-					return title() + "  ·  " + detail()
-				}, ivory(), 12),
-			}},
-			badge("campus-radio", lucide.Crown, func() string {
-				if d().nav == state.NavStudio {
-					return locales.NavHome(cx)
-				}
-				return locales.CampusOrders(cx)
-			}, true, func() {
-				if d().nav == state.NavStudio {
-					a.Shell.SelectMobileTab(state.MobileTabHome)
-					return
-				}
-				a.SidebarOpen.Set(false)
-				a.Shell.OpenMoreDestination(state.NavStudio)
-			}),
-		}}
 	}
 	actions := core.Dynamic(func(cx *core.Scope) core.Node {
 		w := cx.Env().Window().Width
@@ -290,7 +254,7 @@ func (j *journey) ribbon(cx *core.Scope, phone bool) core.Node {
 
 func (j *journey) companion(cx *core.Scope) core.Node {
 	return core.Show{When: func() bool { return j.guideWidth() > 0 }, Then: func(cx *core.Scope) core.Node {
-		d := func() location { return j.current(false) }
+		d := func() location { return j.current() }
 		return motion.Button{TestID: "gear-guide", LabelFunc: func() string { return d().guide + " · " + locales.CampusTalk(cx) },
 			Style:     core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Bottom: core.Pt(0), JustifyContent: core.JustifyEnd, Padding: core.All(12), Hover: &core.Style{Opacity: core.Alpha(.9)}},
 			StyleFunc: func() core.Style { return core.Style{Width: core.Pt(j.guideWidth())} },

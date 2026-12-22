@@ -29,7 +29,11 @@ func startEscapeBackApp(t *testing.T, idiom core.Idiom, w, h core.Points) (*nsgo
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
 	}, nsgotest.Size(w, h), nsgotest.Idiom(idiom), fixture.EnglishStorage(nil))
-	app.WaitFor("id:home-surface", 3*time.Second)
+	if idiom == core.IdiomPhone {
+		app.WaitFor("id:control-room-surface", 3*time.Second)
+	} else {
+		app.WaitFor("id:home-surface", 3*time.Second)
+	}
 	cl := fixture.DialTestDaemon(t, d)
 
 	dir, err := os.MkdirTemp("/tmp", "escape-back-")
@@ -70,7 +74,7 @@ func BackGestureKeepsAgentRunningOnPhone(t *testing.T) {
 	wsID, agentID := res.Workspace.ID, res.Agent.ID
 
 	// The workspace list is the Spaces tab; choosing a row opens the running agent's chat, which covers the tab bar.
-	fixture.PressMobileTab(app, 1)
+	fixture.PressMobileTab(app, "tab-spaces")
 	app.WaitFor("id:spaces-surface", 3*time.Second)
 	fixture.RevealRow(app, wsID)
 	app.Press("id:ws-row-" + wsID)
@@ -85,14 +89,14 @@ func BackGestureKeepsAgentRunningOnPhone(t *testing.T) {
 	app.WaitFor("id:spaces-surface", 3*time.Second)
 	fixture.AgentKeepsRunning(t, cl, agentID, "back")
 
-	// Back again goes on to Home, still without stopping the agent; the workspace's Stop interrupts it.
+	// Back again goes on to the control room, still without stopping the agent; the workspace's Stop interrupts it.
 	app.Back()
-	app.WaitFor("id:home-surface", 3*time.Second)
-	if !app.Find(fixture.MobileTabSelector(0)).Props.Selected {
-		t.Fatal("back from Spaces did not land on Home")
+	app.WaitFor("id:control-room-surface", 3*time.Second)
+	if !app.Find(fixture.MobileTabSelector("tab-control")).Props.Selected {
+		t.Fatal("back from Spaces did not land on the control room")
 	}
-	fixture.AgentKeepsRunning(t, cl, agentID, "back to Home")
-	fixture.PressMobileTab(app, 1)
+	fixture.AgentKeepsRunning(t, cl, agentID, "back to the control room")
+	fixture.PressMobileTab(app, "tab-spaces")
 	fixture.RevealRow(app, wsID)
 	app.Press("id:ws-row-" + wsID)
 	app.Press("id:agent-composer >> text:Stop")

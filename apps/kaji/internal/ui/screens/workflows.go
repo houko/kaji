@@ -182,8 +182,15 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		}()
 	}
 
+	compact := compactMemo(cx)
 	actions = core.View{
 		Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 6},
+		StyleFunc: func() core.Style {
+			if compact.Get() {
+				return core.Style{JustifyContent: core.JustifyStart}
+			}
+			return core.Style{}
+		},
 		Children: []core.Node{
 			motion.Action{
 				TestID:   "workflow-machine-sample-btn",
@@ -226,7 +233,8 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				Style: core.Style{FlexGrow: 1},
 				Children: []core.Node{
 					core.View{
-						Style: core.Style{Padding: core.All(24), AlignItems: core.AlignCenter},
+						Style:     core.Style{AlignItems: core.AlignCenter},
+						StyleFunc: compactPadding(compact, core.All(24)),
 						Children: []core.Node{
 							core.View{
 								Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(800), Gap: 20},
@@ -294,7 +302,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 													return core.View{
 														Style: core.Style{Padding: core.All(20), AlignItems: core.AlignCenter, Gap: 8},
 														Children: []core.Node{
-															motion.Miniature("pane-scripts", 128, 128),
+															core.Show{When: func() bool { return !compact.Get() }, Then: func(*core.Scope) core.Node { return motion.Miniature("pane-scripts", 128, 128) }},
 															ui.Textf(func() string { return locales.WorkflowsEmpty(cx) }, 13, ui.Regular, colors.Muted),
 															motion.Action{
 																TextFunc: func() string { return locales.WorkflowsNewSample(cx) },
@@ -325,8 +333,8 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																	}
 																	return fmt.Sprintf("%d steps · %s · %s", len(w.Steps), trig, w.Description)
 																},
-																Control: core.View{
-																	Style: core.Style{Direction: core.Row, Gap: 6},
+																Control: motion.Under{Node: core.View{
+																	Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 																	Children: []core.Node{
 																		motion.Action{
 																			TestID:   "wf-run-" + wf.ID,
@@ -369,7 +377,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																			},
 																		},
 																	},
-																},
+																}},
 															}
 														})
 												},

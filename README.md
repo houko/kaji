@@ -71,7 +71,11 @@ The hammer opens the current district’s tools. Choose **Return to the map** to
 
 ### Pair a phone
 
-Talk to Luna at the Signal house on the computer to start pairing. On the phone, choose a saved computer or tap **Add host** and enter the pairing link. Check the host name on the field console. It sends commissions to that computer and receives reports there, with no 3D scene or local agent. The desktop shows a report shortcut when the team is ready for review. The computer keeps working when the phone disconnects. **Orders** opens the full team controls. Use the hammer to tune into Home, Spaces, Bots or Settings on the host. The Bots channel follows the host’s configuration. The radio button returns to the field console.
+Talk to Luna at the Signal house on the computer to start pairing. On the phone, choose a saved computer or tap **Add host** and enter the pairing link.
+
+The phone opens the Central Control Room, the same staff and orders the desktop shows over the office, as a list with no 3D scene. What needs you comes first: allow a command, answer a question or accept an order in its row. Failed, finished, working and idle staff follow. Tap someone to read the whole request, send them a message, stop or resume their work, open the chat or move them. The button at the end of the bar sends an order to a department or a message to everyone, and **Orders** lists the company's orders. The line under the title switches between paired computers and floors.
+
+**Home**, **Spaces** and **Bots** are the other tabs. The gear at the top right opens the settings, and also projects, automations and the agent fleet. The Bots tab follows the host's configuration. No agent runs on the phone, and the computer keeps working when the phone disconnects.
 
 ### Lead a product through three rooms
 
@@ -82,7 +86,7 @@ Talk to Luna at the Signal house on the computer to start pairing. On the phone,
 
 Demo simulates reports and makes no product edits. For actual work, open the lead menu and select an existing Bot or hire a lead with your configured provider. Real turns can incur charges. Employees inherit the lead’s model and permission mode. New leads start in Ask mode. The practice folder is a fresh local directory, Git projects get a separate worktree, and ordinary folders are edited directly. Even a demo commission creates workspace and conversation records.
 
-The desktop scene uses [NSGo Game](https://github.com/nsgo-dev/game) with a perspective camera, a fixed-step game loop and original Kiln models. The application embeds the finished models and illustrations. The phone uses the illustrations without starting the game loop. Software rendering uses a projected navigation chart with the same movement and interactions.
+The desktop scene uses [NSGo Game](https://github.com/nsgo-dev/game) with a perspective camera, a fixed-step game loop and original Kiln models. The application embeds the finished models and illustrations. The phone uses neither: it shows plain icons and never starts the game loop. Software rendering uses a projected navigation chart with the same movement and interactions.
 
 Kaji pins `github.com/yldm-ai/kaji-assets/runtime` in `apps/kaji/go.mod`. A normal Go build downloads the prebuilt assets and embeds them in the binary. Running Kaji needs no asset checkout or network connection for Studio artwork.
 
@@ -97,7 +101,7 @@ Kaji is a native reimplementation of [Paseo](https://github.com/getpaseo/paseo) 
 The Go workspace contains runnable apps (`apps/`) and shared libraries (`packages/`).
 
 - **`apps/kaji/`** — Native cross-platform NSGo app (`main.go`, `nsgo.yaml`, `assets/`, `locales/`, `resources/`, `internal/`):
-  - Desktop and compact shells. Phones and tablets keep the console in both orientations. Desktop windows below 600 pt also use compact controls
+  - Desktop and compact shells. Phones and tablets keep the control room and its tabs in both orientations. Desktop windows below 600 pt use the same layout
   - Left sidebar with multi-host switcher, workspace labels, git diff stats, status dots, context menus, and Command Center (`⌘K`)
   - Desktop task navigator with the main chat pinned above collapsible Working and Completed lists. Select a subtask to switch chats, open it in split view, or inspect a provider transcript. Hiding the sidebar restores individual chat tabs.
   - Orca-style Agent Bots home with Needs You and Working Now queues, Fleet/Kanban supervision, parallel worktree Arena comparison, and one-click lane adoption

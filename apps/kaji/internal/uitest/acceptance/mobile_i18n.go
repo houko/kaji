@@ -97,15 +97,16 @@ func AcceptMobileI18nPhone(t *testing.T) {
 	app.WaitFor("id:home-surface", 5*time.Second)
 	app.WaitFor("id:tabbar", 3*time.Second)
 	fixture.TabSelected(t, app, "tab-home")
-	for i := range 4 {
-		localizedLabel(t, app, fixture.MobileTabSelector(i))
+	localizedLabel(t, app, "id:open-settings")
+	for _, tab := range []string{"tab-control", "tab-home", "tab-spaces", "tab-bots"} {
+		localizedLabel(t, app, fixture.MobileTabSelector(tab))
 	}
 	app.WaitFor("id:tab-bar >> text:主页", 3*time.Second)
 	acceptLocalized(t, app, "home", w)
 	shot("01-home")
 
 	// 2. Spaces lists the workspace; its row opens the workspace over the tab bar.
-	fixture.PressMobileTab(app, 1)
+	fixture.PressMobileTab(app, "tab-spaces")
 	app.WaitFor("id:spaces-surface", 3*time.Second)
 	fixture.TabSelected(t, app, "tab-spaces")
 	fixture.RevealRow(app, ws.Workspace.ID)
@@ -170,14 +171,16 @@ func AcceptMobileI18nPhone(t *testing.T) {
 	app.WaitFor("id:spaces-surface", 3*time.Second)
 	fixture.TabSelected(t, app, "tab-spaces")
 
-	// 7. Spaces' ＋ goes to Home's dispatch bar; back returns to Home's root.
-	app.Press("id:sidebar-new")
+	// 7. The compose key opens the workspace composer over Spaces.
+	app.Press("id:compose-key")
 	app.WaitFor("id:home-dispatch", 3*time.Second)
 	acceptLocalized(t, app, "home dispatch", w)
 	shot("09-home-dispatch")
+	app.Back()
+	app.WaitForGone("id:home-dispatch", 3*time.Second)
 
 	// 8. More lists every destination; each opens in its place and back returns to the list.
-	fixture.PressMobileTab(app, 3)
+	fixture.PressMobileTab(app, "tab-settings")
 	app.WaitFor("id:more-surface", 3*time.Second)
 	app.WaitFor("id:more-fleet", 5*time.Second)
 	acceptLocalized(t, app, "more", w)
@@ -223,7 +226,7 @@ func AcceptMobileI18nPhone(t *testing.T) {
 	app.WaitUntil(5*time.Second, func() bool { v, _ := app.Storage().GetItem("kaji.language"); return strings.Contains(v, `"ja"`) })
 	app.Back()
 	app.WaitFor("id:more-surface", 3*time.Second)
-	app.WaitFor("id:tab-bar >> text:設定", 5*time.Second)
+	app.WaitFor("id:more-surface >> text:設定", 5*time.Second)
 	app.WaitFor("id:more-list >> text:一般", 3*time.Second)
 	acceptLocalized(t, app, "more in Japanese", w)
 	shot("16-more-ja")

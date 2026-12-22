@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -558,32 +559,9 @@ func rowLineCounts(cx *core.Scope, item func() protocol.Workspace) core.Node {
 func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind) core.Node {
 	colors := ui.ColorsOf(cx)
 	now := usageview.MinuteClock(cx)
-	text := func() string {
-		w := item()
-		if !w.Archived && app.Shell.IsCompleted(w.ID) {
-			return locales.InboxDone(cx)
-		}
-		switch kind() {
-		case state.AttentionPermission:
-			return locales.SidebarStatusApproval(cx)
-		case state.AttentionQuestion:
-			return locales.SidebarStatusQuestion(cx)
-		case state.AttentionFailed:
-			return locales.AttentionFailed(cx)
-		case state.AttentionUsageLimited:
-			return locales.SidebarStatusLimit(cx)
-		case state.AttentionSnoozed:
-			return shellkit.SnoozedLabel(cx, w)
-		}
-		at := state.RankWorkspace(w, app.Agents.Get(), now.Get()).Since
-		if at.IsZero() {
-			return ""
-		}
-		return shellkit.ShortDuration(now.Get().Sub(at))
-	}
 	return core.Text{
 		TestID:      "ws-state-" + item().ID,
-		ContentFunc: text,
+		ContentFunc: func() string { return rowStatusText(cx, app, item(), kind(), now.Get(), shellkit.ShortDuration) },
 		MaxLines:    1,
 		Style:       core.Style{FontSize: 11, FlexShrink: core.NoShrink, MaxWidth: core.Pt(96)},
 		StyleFunc: func() core.Style {
@@ -593,6 +571,30 @@ func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 			return core.Style{Color: colors.Faint()}
 		},
 	}
+}
+
+// rowStatusText names what a workspace waits on while it waits on the user, its wake time while snoozed, else how long ago it was last active, as age writes it.
+func rowStatusText(cx *core.Scope, app *state.AppState, w protocol.Workspace, kind state.AttentionKind, now time.Time, age func(time.Duration) string) string {
+	if !w.Archived && app.Shell.IsCompleted(w.ID) {
+		return locales.InboxDone(cx)
+	}
+	switch kind {
+	case state.AttentionPermission:
+		return locales.SidebarStatusApproval(cx)
+	case state.AttentionQuestion:
+		return locales.SidebarStatusQuestion(cx)
+	case state.AttentionFailed:
+		return locales.AttentionFailed(cx)
+	case state.AttentionUsageLimited:
+		return locales.SidebarStatusLimit(cx)
+	case state.AttentionSnoozed:
+		return shellkit.SnoozedLabel(cx, w)
+	}
+	at := state.RankWorkspace(w, app.Agents.Get(), now).Since
+	if at.IsZero() {
+		return ""
+	}
+	return age(now.Sub(at))
 }
 
 // rowMenu is a row's context menu: the verbs used most, then More with the rest.

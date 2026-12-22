@@ -69,10 +69,38 @@ func (b IconButton) Render(cx *core.Scope) core.Node {
 	return withFeedback(ui.IconButton(b).Render(cx))
 }
 
+// plainRowIcon is the width a row's icon takes in the compact layout.
+const plainRowIcon core.Points = 22
+
 // Each entry is a separate slot. The framework still binds its native radio, button or accessory to the original accessibility tree.
 type FormRow ui.FormRow
 
 func (r FormRow) Render(cx *core.Scope) core.Node {
+	if plain(cx) {
+		r.TitleStyle = core.Style{FontSize: 16, LineHeight: 21}.Merge(r.TitleStyle)
+		r.DetailStyle = core.Style{FontSize: 13, LineHeight: 18}.Merge(r.DetailStyle)
+		r.MinHeight = max(52, r.MinHeight)
+		if r.Leading == nil && r.Icon != nil {
+			tint := ui.ColorsOf(cx).Muted
+			if r.Variant == ui.FormRowDanger {
+				tint = ui.ColorsOf(cx).Danger
+			}
+			r.LeadingWidth, r.Leading = plainRowIcon, ui.Icon(r.Icon, 20, tint)
+		}
+		// A value beside a detail would share the row with it and lose its end.
+		if r.Value != nil && r.Control == nil && (r.Detail != "" || r.DetailFunc != nil) {
+			r.Control, r.Value = core.Text{ContentFunc: r.Value, Style: core.Style{FontSize: 13, LineHeight: 18, TextAlign: core.TextAlignRight, MaxWidth: core.Pt(plainLimit(cx))}, StyleFunc: ui.Colored(ui.ColorsOf(cx).Muted)}, nil
+		}
+		if field, ok := r.Control.(resizable); ok {
+			_, under := field.(Under)
+			if r.Below == nil && (under || r.Detail != "" || r.DetailFunc != nil) {
+				r.Below, r.Control = core.View{Style: core.Style{Margin: core.Edges{Top: 8, Bottom: 4}}, Children: []core.Node{field.across()}}, nil
+			} else {
+				r.Control = field.within(plainLimit(cx))
+			}
+		}
+		return ui.FormRow(r)
+	}
 	colors := ui.ColorsOf(cx)
 	r.TitleStyle = core.Style{FontWeight: core.FontWeightSemibold, FontSize: 13.5}.Merge(r.TitleStyle)
 	if r.Leading == nil && r.Variant != ui.FormRowDanger {
@@ -149,6 +177,10 @@ func withFeedback(node core.Node) core.Node {
 type Input ui.Input
 
 func (in Input) Render(cx *core.Scope) core.Node {
+	if plain(cx) {
+		in.Style.Transition = Feedback
+		return ui.Input(in)
+	}
 	in.Style = core.Style{CornerRadius: 12, Gradients: []core.Gradient{core.LinearGradient(100, core.RGBA(0x52decc, .085), core.Transparent)}}.Merge(in.Style)
 	in.Style.Transition = Feedback
 	return ui.Input(in)
@@ -157,7 +189,11 @@ func (in Input) Render(cx *core.Scope) core.Node {
 // Action keeps the standard busy, focus, label and keyboard semantics. Menu triggers still use the toolkit's concrete button type for focus ownership.
 type Action ui.Button
 
-func (b Action) face() ui.Button {
+func (b Action) face(cx *core.Scope) ui.Button {
+	if plain(cx) {
+		b.Style.Transition = Feedback
+		return ui.Button(b)
+	}
 	if b.Style.CornerRadius == 0 {
 		b.Style.CornerRadius = 18
 	}
@@ -169,14 +205,14 @@ func (b Action) face() ui.Button {
 	return ui.Button(b)
 }
 
-func (b Action) Render(cx *core.Scope) core.Node { return b.face() }
+func (b Action) Render(cx *core.Scope) core.Node { return b.face(cx) }
 
 // Menu shares the action finish while keeping the toolkit's focus, dismissal and placement logic.
 type Menu ui.Menu
 
 func (m Menu) Render(cx *core.Scope) core.Node {
 	if m.Face == nil {
-		m.Trigger = Action(m.Trigger).face()
+		m.Trigger = Action(m.Trigger).face(cx)
 	}
 	return ui.Menu(m)
 }
@@ -185,6 +221,9 @@ func (m Menu) Render(cx *core.Scope) core.Node {
 type Switch ui.Switch
 
 func (s Switch) Render(cx *core.Scope) core.Node {
+	if plain(cx) {
+		return ui.Switch(s)
+	}
 	look := ui.NewSwitchLook(cx, s.Checked, s.Size)
 	colors := ui.ColorsOf(cx)
 	return base.Switch{Ref: s.Ref, LabelledBy: s.LabelledBy, Invalid: s.Invalid, Disabled: s.Disabled, Checked: s.Checked, OnChange: s.OnChange, Label: s.Label, LabelFunc: s.LabelFunc, TestID: s.TestID,
@@ -213,7 +252,7 @@ func (s Switch) Render(cx *core.Scope) core.Node {
 type Tabs[T comparable] ui.Tabs[T]
 
 func (t Tabs[T]) Render(cx *core.Scope) core.Node {
-	if t.Variant == ui.TabsSegmented {
+	if t.Variant == ui.TabsSegmented && !plain(cx) {
 		t.Style = core.Style{CornerRadius: 18, Background: Deep()}.Merge(t.Style)
 		t.IndicatorStyle = core.Style{CornerRadius: 16, Background: core.RGB(0x225562), BorderWidth: 1, BorderColor: Gilt()}.Merge(t.IndicatorStyle)
 		t.TabStyle = core.Style{CornerRadius: 16, Color: core.RGB(0xd4e3f2), Selected: &core.Style{Color: Gilt()}}.Merge(t.TabStyle)
@@ -225,6 +264,11 @@ func (t Tabs[T]) Render(cx *core.Scope) core.Node {
 type Select[T comparable] ui.Select[T]
 
 func (s Select[T]) Render(cx *core.Scope) core.Node {
+	if plain(cx) {
+		// A wide window's fixed width must not push the field out of a narrow row.
+		s.Style = core.Style{MaxWidth: core.Pct(100)}.Merge(s.Style)
+		return ui.Select[T](s)
+	}
 	colors := ui.ColorsOf(cx)
 	s.Style = core.Style{CornerRadius: 16, Transition: Feedback, Gradients: []core.Gradient{core.LinearGradient(100, ui.Alpha(colors.Accent(), .14), core.Transparent)}}.Merge(s.Style)
 	s.PopupStyle = frame(s.PopupStyle)
@@ -235,6 +279,9 @@ func (s Select[T]) Render(cx *core.Scope) core.Node {
 type Checkbox ui.Checkbox
 
 func (c Checkbox) Render(cx *core.Scope) core.Node {
+	if plain(cx) {
+		return ui.Checkbox(c)
+	}
 	node := ui.Checkbox(c).Render(cx)
 	if box, ok := node.(base.Checkbox); ok {
 		box.IndicatorStyle.CornerRadius = 12
@@ -248,6 +295,9 @@ func (c Checkbox) Render(cx *core.Scope) core.Node {
 type Badge ui.Badge
 
 func (b Badge) Render(cx *core.Scope) core.Node {
+	if plain(cx) {
+		return ui.Badge(b)
+	}
 	b.Style = core.Style{CornerRadius: 6, Gradients: []core.Gradient{core.LinearGradient(125, core.RGBA(0xe9c27f, .19), core.Transparent)}}.Merge(b.Style)
 	return ui.Badge(b)
 }
@@ -255,6 +305,9 @@ func (b Badge) Render(cx *core.Scope) core.Node {
 type MenuItem ui.MenuItem
 
 func (m MenuItem) Render(cx *core.Scope) core.Node {
+	if plain(cx) {
+		return ui.MenuItem(m)
+	}
 	if m.Icon != nil && m.Leading == nil && m.Variant != ui.MenuItemDanger {
 		m.Leading = Crest(m.Icon, 24, m.Checked)
 		m.Icon = nil
@@ -266,6 +319,9 @@ func (m MenuItem) Render(cx *core.Scope) core.Node {
 type Submenu ui.Submenu
 
 func (m Submenu) Render(cx *core.Scope) core.Node {
+	if plain(cx) {
+		return ui.Submenu(m)
+	}
 	icon := m.Icon
 	if icon == nil {
 		return ui.Submenu(m)
@@ -283,6 +339,9 @@ func (m Submenu) Render(cx *core.Scope) core.Node {
 type ToggleButton ui.ToggleButton
 
 func (t ToggleButton) Render(cx *core.Scope) core.Node {
+	if plain(cx) {
+		return ui.ToggleButton(t)
+	}
 	node := ui.ToggleButton(t).Render(cx)
 	if toggle, ok := node.(base.Toggle); ok {
 		toggle.Style.CornerRadius = 14

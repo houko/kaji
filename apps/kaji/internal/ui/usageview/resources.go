@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -118,6 +119,12 @@ func Resources(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// compact reports whether the window is a phone's width, where a group is a header over its rows.
+func compact(cx *core.Scope) bool {
+	w := cx.Env().Window().Width
+	return w > 0 && w < theme.CompactBreakpoint
+}
+
 func resourceGroup(cx *core.Scope, app *state.AppState, group func() state.ResourceGroup) core.Node {
 	colors := ui.ColorsOf(cx)
 	title := func() string {
@@ -132,14 +139,19 @@ func resourceGroup(cx *core.Scope, app *state.AppState, group func() state.Resou
 	}
 	return core.View{
 		TestID: "usage-resources-group-" + group().Key,
-		Style:  core.Style{CornerRadius: 10, BorderWidth: 1, Overflow: core.Hidden},
 		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
+			if compact(cx) {
+				return core.Style{}
+			}
+			return core.Style{CornerRadius: 10, BorderWidth: 1, Overflow: core.Hidden, Background: colors.Surface(), BorderColor: colors.Border()}
 		},
 		Children: []core.Node{
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8, Padding: core.Symmetric(9, 14), Borders: core.Edges{Bottom: 1}},
 				StyleFunc: func() core.Style {
+					if compact(cx) {
+						return core.Style{Padding: core.Symmetric(9, 0), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+					}
 					return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 				},
 				Children: []core.Node{
@@ -179,6 +191,12 @@ func resourceRow(cx *core.Scope, app *state.AppState, item func() protocol.Resou
 	return core.View{
 		TestID: "usage-resource-row-" + item().ID,
 		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(7, 14)},
+		StyleFunc: func() core.Style {
+			if compact(cx) {
+				return core.Style{Padding: core.Symmetric(7, 0)}
+			}
+			return core.Style{}
+		},
 		Children: []core.Node{
 			ui.Icon(icon, 14, colors.Muted),
 			core.View{

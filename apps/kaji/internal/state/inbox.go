@@ -438,7 +438,7 @@ func (s *AppState) setWorkspaceSnooze(req protocol.WorkspaceSnoozeRequest) {
 // inboxNeedsOrder is the rows of the status list that wait on the user (inboxAttentionSections), in the order it shows them right now, held in place while the sidebar shows it frozen.
 func (sh *ShellUIState) inboxNeedsOrder() []string {
 	secs := sh.InboxSections()
-	if sh.SidebarGrouping.Get() == SidebarGroupStatus {
+	if sh.GroupingNow() == SidebarGroupStatus {
 		secs = sh.SidebarSections()
 	}
 	var ids []string

@@ -5674,12 +5674,8 @@ campusSquad:
   message: "Squad"
 campusRoutes:
   message: "Routes"
-campusMission:
-  message: "Mission"
 campusMessage:
   message: "Radio"
-campusField:
-  message: "Field console"
 skyQuest:
   message: "The seven lost stars"
 skyFind:
@@ -7109,6 +7105,8 @@ studioAimCloser:
 studioControlRoom:
   message: "Control Room"
   description: "3D Central Control Room mode in Studio."
+tabControl:
+  message: "Control"
 studioControlOverview:
   message: "Overview"
 studioControlAllFloors:
@@ -7263,3 +7261,64 @@ cityUnstored:
   message: "Couldn’t save this stamp on the device."
 cityMuted:
   message: "Sound unavailable"
+phoneControlRoom:
+  message: "Control Room"
+phoneOrders:
+  message: "Orders"
+phoneOrder:
+  message: "Order"
+phoneNewOrder:
+  message: "New order"
+phoneAllClear:
+  message: "Nothing needs you"
+phoneAccept:
+  message: "Accept"
+phoneReviewCommand:
+  message: "Review"
+phoneAnswerRequest:
+  message: "Answer request"
+phoneAllowedOnce:
+  message: "Allowed once"
+phoneDenied:
+  message: "Denied"
+phoneAnswered:
+  message: "Answered"
+phoneNext:
+  message: "Next"
+phoneNextPerson:
+  message: "Next: {name}"
+phoneMessage:
+  message: "Message {name}"
+phoneTo:
+  message: "To"
+phoneEveryone:
+  message: "Everyone"
+phoneDepartments:
+  message: "Departments"
+phoneMeeting:
+  message: "Call a meeting"
+phoneNewBranch:
+  message: "New branch"
+phoneCopies:
+  message: "{count, plural, one {# copy} other {# copies}}"
+phoneOffline:
+  message: "{host} is offline"
+phoneReconnect:
+  message: "Reconnect"
+phoneComputers:
+  message: "Computers"
+phoneAddComputer:
+  message: "Add computer"
+phoneMoveTitle:
+  message: "Move {name}"
+phoneMoveTo:
+  message: "Move to {place}"
+phoneNoStaff:
+  message: "No staff yet"
+phoneApp:
+  message: "App"
+phoneMore:
+  message: "More"
+phoneNow:
+  message: "Now"
+  description: "Age of a phone list row that was active within the last minute."

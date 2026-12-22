@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 )
 
@@ -30,10 +31,10 @@ func CompactMobileLayout(t *testing.T) {
 			SkipFirstRun:   true,
 		})
 	}, nsgotest.Size(390, 844))
-	app.WaitFor("id:radio-tools", 5*time.Second)
-	app.Press("id:radio-tools")
+	fixture.PressMobileTab(app, "tab-home")
 
 	app.WaitFor("id:home-surface", 3*time.Second)
+	app.WaitFor("id:welcome-start-demo", 5*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitFor("text:Analysis for", 5*time.Second)

@@ -3,24 +3,61 @@
 package fixture
 
 import (
-	"strconv"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
-// TabSelected fails the test unless the tab bar selects tab.
-func TabSelected(t *testing.T, app *nsgotest.App, tab string) {
-	t.Helper()
-	i := map[string]int{"tab-home": 0, "tab-spaces": 1, "tab-bots": 2, "tab-settings": 3}[tab]
-	app.WaitUntil(3*time.Second, func() bool { return app.Find(MobileTabSelector(i)).Props.Selected })
+// mobileSettings are the pages the compact layout shows for Settings, which cover the tab bar: its list and the pages the list opens.
+var mobileSettings = []string{"id:more-surface", "id:screen-settings", "id:screen-projects", "id:screen-fleet", "id:automations-surface"}
+
+func settingsShown(app *nsgotest.App) bool {
+	return !app.Exists("id:tab-bar") && slices.ContainsFunc(mobileSettings, app.Exists)
 }
 
-// MobileTabSelector names tab i of the phone's tab bar in the field radio.
-func MobileTabSelector(i int) string { return "id:tab-bar >> role:tab >> nth=" + strconv.Itoa(i) }
+// TabSelected fails the test unless the tab bar selects tab or, for tab-settings, Settings fills the phone without the bar.
+func TabSelected(t *testing.T, app *nsgotest.App, tab string) {
+	t.Helper()
+	app.WaitUntil(3*time.Second, func() bool {
+		if tab == "tab-settings" {
+			return settingsShown(app)
+		}
+		return app.Exists(MobileTabSelector(tab)) && app.Find(MobileTabSelector(tab)).Props.Selected
+	})
+}
 
-// PressMobileTab picks tab i of the phone's tab bar using the same controls on all targets.
-func PressMobileTab(app *nsgotest.App, i int) {
-	app.Press(MobileTabSelector(i))
+// MobileTabSelector names a tab of the phone's tab bar: tab-control, tab-home, tab-spaces or tab-bots.
+func MobileTabSelector(tab string) string { return "id:tab-bar >> id:" + tab }
+
+// PressMobileTab shows a root page of the phone: a tab of its bar or, for tab-settings, the list the gear in a tab's header opens. Settings hides the bar, so back leaves it first.
+func PressMobileTab(app *nsgotest.App, tab string) {
+	if tab == "tab-settings" {
+		// A page a tab pushed over its root, such as the orders, has no gear.
+		upUntil(app, func() bool { return app.Exists("id:more-surface") || app.Exists("id:open-settings") })
+		if !app.Exists("id:more-surface") {
+			// The tabs' pages stay mounted while they are hidden, each with its own gear; only the shown one matches.
+			app.Press("id:open-settings")
+			app.WaitFor("id:more-surface", 3*time.Second)
+		}
+		return
+	}
+	upUntil(app, func() bool { return app.Exists(MobileTabSelector(tab)) })
+	app.Press(MobileTabSelector(tab))
+}
+
+// upUntil goes back until shown. The page still loads as an app starts, and back closes a toast or a menu before it leaves a page, so it waits between steps.
+func upUntil(app *nsgotest.App, shown func() bool) {
+	if !settingsShown(app) && !app.Exists("id:tab-bar") {
+		app.WaitUntil(6*time.Second, func() bool { return shown() || settingsShown(app) || app.Exists("id:tab-bar") })
+	}
+	for range 5 {
+		if shown() {
+			return
+		}
+		app.Back()
+		app.Settle()
+	}
+	app.WaitUntil(3*time.Second, shown)
 }

@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -44,8 +45,15 @@ func AutomationsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// screenTabs is the row of a destination's tabs under its header, with trailing (nil for none) at its end.
+// screenTabs is the row of a destination's tabs under its header, with trailing (nil for none) at its end, or on its own line on a phone.
 func screenTabs(cx *core.Scope, testID string, options func() []ui.Option[string], tab *core.Signal[string], trailing core.Node) core.Node {
+	if core.Untracked(cx, compactMemo(cx).Get) {
+		children := []core.Node{phone.TabStrip(cx, testID, options, tab.Get, tab.Set)}
+		if trailing != nil {
+			children = append(children, core.View{Style: core.Style{AlignItems: core.AlignStart}, Children: []core.Node{trailing}})
+		}
+		return core.View{Style: core.Style{Gap: 12, Padding: core.Symmetric(8, phone.Inset), FlexShrink: core.NoShrink}, Children: children}
+	}
 	children := []core.Node{
 		motion.Tabs[string]{TestID: testID, OptionsFunc: options, Value: tab.Get, OnChange: tab.Set, TabStyle: core.Style{MinHeight: core.Pt(38), Padding: core.Symmetric(6, 12)}},
 	}
@@ -74,8 +82,9 @@ func projectsCleanup(cx *core.Scope, app *state.AppState) core.Node {
 		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			core.View{
-				Style:    core.Style{MaxWidth: core.Pt(1240), Width: core.Pct(100), AlignSelf: core.AlignCenter, Padding: core.All(20)},
-				Children: []core.Node{cleanupView(cx, app)},
+				Style:     core.Style{MaxWidth: core.Pt(1240), Width: core.Pct(100), AlignSelf: core.AlignCenter},
+				StyleFunc: compactPadding(compactMemo(cx), core.All(20)),
+				Children:  []core.Node{cleanupView(cx, app)},
 			},
 		},
 	}
@@ -102,7 +111,8 @@ func projectsArchived(cx *core.Scope, app *state.AppState) core.Node {
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 				Children: []core.Node{
 					core.View{
-						Style: core.Style{Padding: core.All(24), AlignItems: core.AlignCenter},
+						Style:     core.Style{AlignItems: core.AlignCenter},
+						StyleFunc: compactPadding(compactMemo(cx), core.All(24)),
 						Children: []core.Node{
 							core.View{
 								TestID: "projects-archived",
@@ -127,7 +137,7 @@ func projectsArchived(cx *core.Scope, app *state.AppState) core.Node {
 															}
 															return detail
 														},
-														Control: core.View{
+														Control: motion.Under{Node: core.View{
 															Style: core.Style{Direction: core.Row, Gap: 6},
 															Children: []core.Node{
 																motion.Action{
@@ -146,7 +156,7 @@ func projectsArchived(cx *core.Scope, app *state.AppState) core.Node {
 																	OnPress:  func() { app.UnarchiveWorkspace(id) },
 																},
 															},
-														},
+														}},
 													}
 												}),
 										},

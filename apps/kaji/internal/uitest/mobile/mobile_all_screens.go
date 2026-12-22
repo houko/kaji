@@ -38,11 +38,11 @@ func MobileAllScreensVisualAcceptance(t *testing.T) {
 		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
 		"kaji.appearance": `{"version":0,"value":"dark"}`,
 	}))
-	app.WaitFor("id:radio-tools", 5*time.Second)
-	app.Press("id:radio-tools")
+	fixture.PressMobileTab(app, "tab-home")
 
 	// Start a demo workspace so Projects, Fleet, Spaces, and Workspace sheets have real data.
 	app.WaitFor("id:home-surface", 5*time.Second)
+	app.WaitFor("id:welcome-start-demo", 5*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:mobile-workspace-header", 8*time.Second)
 	app.WaitFor("text:Analysis for", 8*time.Second)
@@ -70,13 +70,13 @@ func MobileAllScreensVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:tabbar", 3*time.Second)
 
 	// 2. Spaces tab.
-	fixture.PressMobileTab(app, 1)
+	fixture.PressMobileTab(app, "tab-spaces")
 	app.WaitFor("id:sidebar-list", 3*time.Second)
 	app.Settle()
 	app.Screenshot("mobile-all/01-spaces")
 
 	// 3. More -> Agent Fleet (Lanes + Kanban + Arena modal).
-	fixture.PressMobileTab(app, 3)
+	fixture.PressMobileTab(app, "tab-settings")
 	app.WaitFor("id:more-surface", 3*time.Second)
 	app.Press("id:more-fleet")
 	app.WaitFor("id:screen-fleet", 3*time.Second)

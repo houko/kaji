@@ -40,26 +40,6 @@ func hostPressureNotice(cx *core.Scope, app *state.AppState, onDismiss func()) c
 				}
 				return theme.StatusWarning(cx.Dark())
 			}
-			title := func() string {
-				switch notice().Kind {
-				case protocol.PressureDisk:
-					return locales.PressureDiskTitle(cx)
-				case protocol.PressureCPU:
-					return locales.PressureCPUTitle(cx)
-				}
-				return locales.PressureMemoryTitle(cx)
-			}
-			hideItem := func(span, testID string, label func() string) core.Node {
-				return motion.MenuItem{
-					TestID:   testID,
-					TextFunc: label,
-					OnSelect: func() {
-						hideOpen.Set(false)
-						res.DismissNotice(span)
-						dismiss()
-					},
-				}
-			}
 			return core.View{
 				TestID: "host-pressure-notice",
 				Style: core.Style{
@@ -79,7 +59,7 @@ func hostPressureNotice(cx *core.Scope, app *state.AppState, onDismiss func()) c
 						Children: []core.Node{
 							ui.Icon(lucide.TriangleAlert, 14, tone),
 							core.Text{
-								ContentFunc: title,
+								ContentFunc: func() string { return pressureTitle(cx, notice().Kind) },
 								Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 								StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 							},
@@ -93,11 +73,7 @@ func hostPressureNotice(cx *core.Scope, app *state.AppState, onDismiss func()) c
 									Style:    core.Style{Width: core.Pt(24), Height: core.Pt(24), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6, FlexShrink: core.NoShrink},
 									Children: []core.Node{ui.Icon(lucide.X, 13, colors.Muted)},
 								},
-								Children: []core.Node{
-									hideItem(state.PressureHideUntilClear, "host-pressure-hide-clear", func() string { return locales.PressureHideUntilClear(cx) }),
-									hideItem(state.PressureHideHour, "host-pressure-hide-hour", func() string { return locales.PressureHideHour(cx) }),
-									hideItem(state.PressureHideTomorrow, "host-pressure-hide-tomorrow", func() string { return locales.PressureHideTomorrow(cx) }),
-								},
+								Children: pressureHideItems(cx, app, func() { hideOpen.Set(false); dismiss() }),
 							},
 						},
 					},
@@ -115,13 +91,7 @@ func hostPressureNotice(cx *core.Scope, app *state.AppState, onDismiss func()) c
 // pressureRow names one heavy process tree with the amount it uses of the scarce resource and a Stop.
 func pressureRow(cx *core.Scope, app *state.AppState, notice func() *protocol.HostPressure, item func() protocol.ResourceUsage, onDismiss func()) core.Node {
 	colors := ui.ColorsOf(cx)
-	amount := func() string {
-		u := item()
-		if notice().Kind == protocol.PressureCPU {
-			return locales.MachineCPU(cx, usageview.FormatPercent(math.Round(u.CPUPercent)))
-		}
-		return state.FormatBytes(u.MemoryBytes)
-	}
+	amount := func() string { return pressureAmount(cx, notice().Kind, item()) }
 	return core.View{
 		TestID: "host-pressure-row-" + item().ID,
 		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Edges{Left: 21}},
@@ -147,4 +117,37 @@ func pressureRow(cx *core.Scope, app *state.AppState, notice func() *protocol.Ho
 			},
 		},
 	}
+}
+
+func pressureTitle(cx *core.Scope, kind string) string {
+	switch kind {
+	case protocol.PressureDisk:
+		return locales.PressureDiskTitle(cx)
+	case protocol.PressureCPU:
+		return locales.PressureCPUTitle(cx)
+	}
+	return locales.PressureMemoryTitle(cx)
+}
+
+// pressureHideItems are the choices of how long to hide the notice on this device, each calling chosen.
+func pressureHideItems(cx *core.Scope, app *state.AppState, chosen func()) []core.Node {
+	item := func(span, testID string, label func() string) core.Node {
+		return motion.MenuItem{TestID: testID, TextFunc: label, OnSelect: func() {
+			app.Resources.DismissNotice(span)
+			chosen()
+		}}
+	}
+	return []core.Node{
+		item(state.PressureHideUntilClear, "host-pressure-hide-clear", func() string { return locales.PressureHideUntilClear(cx) }),
+		item(state.PressureHideHour, "host-pressure-hide-hour", func() string { return locales.PressureHideHour(cx) }),
+		item(state.PressureHideTomorrow, "host-pressure-hide-tomorrow", func() string { return locales.PressureHideTomorrow(cx) }),
+	}
+}
+
+// pressureAmount is how much of the scarce resource a process tree uses.
+func pressureAmount(cx *core.Scope, kind string, u protocol.ResourceUsage) string {
+	if kind == protocol.PressureCPU {
+		return locales.MachineCPU(cx, usageview.FormatPercent(math.Round(u.CPUPercent)))
+	}
+	return state.FormatBytes(u.MemoryBytes)
 }

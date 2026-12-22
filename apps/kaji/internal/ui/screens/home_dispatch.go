@@ -21,30 +21,7 @@ func homeDispatchRecords(cx *core.Scope, h *state.HomeState) core.Node {
 				confirm := core.NewSignal(cx, false)
 				busy := func() bool { return h.Running(key) }
 				unavailable := func() bool { return !h.CanDispatch(item()) }
-				status := func() string {
-					r := item()
-					step := locales.CreatingWorkspace(cx)
-					switch r.Stage {
-					case protocol.CreationStageAgent:
-						step = locales.StartingAgent(cx)
-					case protocol.CreationStagePrompt:
-						step = locales.SendingPrompt(cx)
-					}
-					switch {
-					case busy():
-						return step
-					case r.Error != "":
-						return step + " · " + r.Error
-					case len(r.Failures) > 0:
-						reasons := []string{fmt.Sprintf("%d/%d", r.Count-len(r.Failures), r.Count)}
-						for _, f := range r.Failures {
-							reasons = append(reasons, f.Label+" · "+f.Error)
-						}
-						return strings.Join(reasons, "\n")
-					default:
-						return step + " · " + locales.SchedulesRunInterrupted(cx)
-					}
-				}
+				status := func() string { return dispatchStatus(cx, h, item()) }
 				return core.View{Style: core.Style{Gap: 4, Padding: core.Symmetric(6, 8)}, Children: []core.Node{
 					core.Text{ContentFunc: func() string {
 						r := item()
@@ -82,4 +59,28 @@ func homeDispatchRecords(cx *core.Scope, h *state.HomeState) core.Node {
 			}),
 		}}
 	}}
+}
+
+// dispatchStatus is where a dispatched task's creation is (tracked): the step it runs, or the one it stopped on and why.
+func dispatchStatus(cx *core.Scope, h *state.HomeState, r state.HomeDispatch) string {
+	step := locales.CreatingWorkspace(cx)
+	switch r.Stage {
+	case protocol.CreationStageAgent:
+		step = locales.StartingAgent(cx)
+	case protocol.CreationStagePrompt:
+		step = locales.SendingPrompt(cx)
+	}
+	switch {
+	case h.Running(r.Key):
+		return step
+	case r.Error != "":
+		return step + " · " + r.Error
+	case len(r.Failures) > 0:
+		reasons := []string{fmt.Sprintf("%d/%d", r.Count-len(r.Failures), r.Count)}
+		for _, f := range r.Failures {
+			reasons = append(reasons, f.Label+" · "+f.Error)
+		}
+		return strings.Join(reasons, "\n")
+	}
+	return step + " · " + locales.SchedulesRunInterrupted(cx)
 }

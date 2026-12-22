@@ -18,6 +18,7 @@ import (
 	"github.com/nsgo-dev/nsgo/updater"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -84,11 +85,16 @@ func SettingsSectionInfo(cx *core.Scope, sec state.SettingsSectionDef) (label, g
 // settingsDisclosure shares the same full-row button and expansion semantics across the navigation and the General form.
 func settingsDisclosure(cx *core.Scope, id string, icon func() *core.SVG, label func() string, open func() bool, toggle func(), summary func() string) motion.Button {
 	colors := ui.ColorsOf(cx)
-	title := ui.Textf(label, 14, ui.Regular, colors.Text)
+	compact := core.Untracked(cx, compactMemo(cx).Get)
+	size, mark := core.Points(14), core.Node(motion.Crest(icon, 24, open))
+	if compact {
+		size, mark = 16, core.View{Style: core.Style{Width: core.Pt(22), AlignItems: core.AlignCenter}, Children: []core.Node{ui.Icon(icon, 20, colors.Muted)}}
+	}
+	title := ui.Textf(label, size, ui.Regular, colors.Text)
 	title.Style.FlexShrink = core.Shrink(1)
 	title.Style.FlexGrow = 1
 	title.Style.MinWidth = core.Pt(0)
-	children := []core.Node{motion.Crest(icon, 24, open), title}
+	children := []core.Node{mark, title}
 	if summary != nil {
 		children = append(children, ui.Textf(summary, 12, ui.Regular, colors.Muted))
 	}
@@ -111,32 +117,26 @@ func settingsArrow(cx *core.Scope, open func() bool) core.Node {
 	}, 14, ui.ColorsOf(cx).Muted)
 }
 
-func settingsGroupButton(cx *core.Scope, g state.SettingsGroup, expanded *core.Signal[state.SettingsGroup], phone bool) motion.Button {
-	icon := lucide.Bot
+// settingsGroupIcon is the icon of a group of the section list.
+func settingsGroupIcon(g state.SettingsGroup) func() *core.SVG {
 	switch g {
 	case state.SettingsGroupCode:
-		icon = lucide.Braces
+		return lucide.Braces
 	case state.SettingsGroupConnections:
-		icon = lucide.Network
+		return lucide.Network
 	}
-	id := "settings-group-" + string(g)
-	label := func() string { return settingsGroupLabel(cx, g) }
+	return lucide.Bot
+}
+
+func settingsGroupButton(cx *core.Scope, g state.SettingsGroup, expanded *core.Signal[state.SettingsGroup]) motion.Button {
 	open := func() bool { return expanded.Get() == g }
-	toggle := func() {
+	btn := settingsStar("settings-group-"+string(g), settingsGroupIcon(g), func() string { return settingsGroupLabel(cx, g) }, open, func() {
 		if expanded.GetUntracked() == g {
 			expanded.Set("")
 		} else {
 			expanded.Set(g)
 		}
-	}
-	if phone {
-		return motion.Button{
-			TestID: id, LabelFunc: label, Expanded: open,
-			OnPress:  func(core.PressEvent) { toggle() },
-			Children: []core.Node{motion.FormRow{Icon: icon, TitleFunc: label, Control: settingsArrow(cx, open), MinHeight: 44}},
-		}
-	}
-	btn := settingsStar(id, icon, label, open, toggle)
+	})
 	btn.Expanded = open
 	return btn
 }
@@ -155,55 +155,6 @@ func settingsStar(id string, icon func() *core.SVG, label func() string, lit fun
 			}},
 		},
 	}
-}
-
-// settingsPhoneGroups are Settings' sections as a phone's grouped list, each row opening its page through open. Shortcuts are left out where there is no keyboard.
-func settingsPhoneGroups(cx *core.Scope, open func(id string)) []core.Node {
-	keyboard := func() bool {
-		switch cx.Env().Idiom() {
-		case core.IdiomDesktop, core.IdiomMac:
-			return true
-		}
-		return false
-	}
-	expanded := core.NewSignal(cx, state.SettingsGroup(""))
-	var common, groups, other []core.Node
-	var previous state.SettingsGroup
-	for _, sec := range state.SettingsSections {
-		v := settingsSectionViews[sec.ID]
-		row := motion.FormRow{
-			TestID: "settings-nav-" + sec.ID, Icon: v.icon,
-			TitleFunc: func() string { return v.label(cx) },
-			OnPress:   func() { open(sec.ID) },
-		}
-		star := settingsStar("settings-nav-"+sec.ID, v.icon, row.TitleFunc, func() bool { return false }, row.OnPress)
-		// Four common channels fit two per row. Desktop keyboards add a fifth.
-		star.Style.FlexBasis = core.Pct(46)
-		if keyboard() {
-			star.Style.FlexBasis = core.Pct(30)
-		}
-		star.Style.Background = motion.Deep()
-		switch g := sec.Group; g {
-		case state.SettingsGroupGeneral:
-			if sec.ID == state.SettingsShortcuts {
-				common = append(common, core.Show{When: keyboard, Then: func(*core.Scope) core.Node { return star }})
-			} else {
-				common = append(common, star)
-			}
-		case "":
-			other = append(other, star)
-		default:
-			if g != previous {
-				groups = append(groups, settingsGroupButton(cx, g, expanded, true))
-				previous = g
-			}
-			groups = append(groups, core.Show{
-				When: func() bool { return expanded.Get() == g },
-				Then: func(*core.Scope) core.Node { return row },
-			})
-		}
-	}
-	return []core.Node{core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 5}, Children: common}, motion.FormSection{Children: groups}, core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: other}}
 }
 
 // Keep the buttons in keyboard order as the connected stars orbit the relay.
@@ -297,7 +248,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 			continue
 		}
 		if previous != g {
-			stars = append(stars, settingsGroupButton(cx, g, expanded, false))
+			stars = append(stars, settingsGroupButton(cx, g, expanded))
 			previous = g
 		}
 		branches = append(branches, core.Show{When: func() bool { return expanded.Get() == g }, Then: func(cx *core.Scope) core.Node {
@@ -313,11 +264,6 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 	})
 
 	listShown := func() bool { return phone.Get() && !pageOpen.Get() }
-	phoneGroups := settingsPhoneGroups(cx, func(id string) {
-		app.SettingsSection.Set(id)
-		pageOpen.Set(true)
-	})
-
 	// Pages are built as their section shows, each one's setting rows scrolled to and highlighted from here (settingItem).
 	scroll := &settingsScroll{scroll: &core.Ref{}, content: &core.Ref{}}
 	settingsScrollKey.Provide(cx, scroll)
@@ -368,15 +314,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 			}, nil),
 			motion.Reveal{
 				When: listShown,
-				Then: func(cx *core.Scope) core.Node {
-					return core.Scroll{
-						TestID: "settings-section-list",
-						Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
-						Children: []core.Node{
-							core.View{Style: core.Style{Padding: core.All(16), Gap: 20}, Children: phoneGroups},
-						},
-					}
-				},
+				Then: func(cx *core.Scope) core.Node { return settingsList(cx, app) },
 			},
 			core.Show{
 				When: func() bool { return !phone.Get() },
@@ -415,6 +353,12 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 								core.View{
 									Ref:   scroll.content,
 									Style: core.Style{Padding: core.All(16), AlignItems: core.AlignCenter},
+									StyleFunc: func() core.Style {
+										if phone.Get() {
+											return core.Style{Padding: core.Edges{Top: 4, Right: 16, Bottom: 24, Left: 16}}
+										}
+										return core.Style{}
+									},
 									Children: []core.Node{
 										core.View{
 											TestID:   "settings-detail-host",
@@ -1053,7 +997,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 	installLog := core.NewSignal(cx, "")
 	detailProv := core.NewSignal(cx, "")
 	compact := compactMemo(cx)
-	inventory := func() bool { return relayInventory.Use(cx) || compact.Get() }
+	inventory := func() bool { return relayInventory.Use(cx) }
 	acpCatalogOpen := core.NewSignal(cx, false)
 	actions := providerActions{
 		install: func(pid string) {
@@ -1143,145 +1087,147 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 		motion.FormSection{
 			TitleFunc: sectionTitle(cx, locales.SettingsProviders),
 			Children: []core.Node{
-				core.View{Style: core.Style{Gap: 8, MinWidth: core.Pt(0)}, StyleFunc: func() core.Style {
-					if inventory() {
-						return core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter}
-					}
-					return core.Style{}
-				}, Children: []core.Node{
-					core.Each(app.Providers.Get, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
-						func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
-							p := item()
-							statusBadgeStyle := core.Style{
-								Width:          core.Pct(100),
-								AlignSelf:      core.AlignStretch,
-								AlignItems:     core.AlignCenter,
-								JustifyContent: core.JustifyCenter,
-							}
-							detail := p.Description
-							if p.BinaryPath != "" {
-								detail = tildePath(p.BinaryPath)
-								if p.Version != "" {
-									detail += " · " + p.Version
+				core.Show{When: compact.Get, Then: func(cx *core.Scope) core.Node {
+					return core.Each(app.Providers.Get, func(p protocol.ProviderSnapshotEntry) string { return p.Provider }, func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
+						return providerPhoneRow(cx, item, func() { detailProv.Set(item().Provider) })
+					})
+				}, Else: func(cx *core.Scope) core.Node {
+					return core.View{Style: core.Style{Gap: 8, MinWidth: core.Pt(0)}, StyleFunc: func() core.Style {
+						if inventory() {
+							return core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter}
+						}
+						return core.Style{}
+					}, Children: []core.Node{
+						core.Each(app.Providers.Get, func(p protocol.ProviderSnapshotEntry) string { return p.Provider },
+							func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
+								p := item()
+								statusBadgeStyle := core.Style{
+									Width:          core.Pct(100),
+									AlignSelf:      core.AlignStretch,
+									AlignItems:     core.AlignCenter,
+									JustifyContent: core.JustifyCenter,
 								}
-							}
-							updateBadge := core.Show{
-								When: func() bool { return item().UpdateAvailable },
-								Then: func(cx *core.Scope) core.Node {
-									return motion.Badge{TextFunc: func() string { return locales.ProviderUpdateBadge(cx) }, Variant: ui.BadgeWarn}
-								},
-							}
-							installBtn := core.Show{
-								When: func() bool {
-									return item().InstallCommand != ""
-								},
-								Then: func(cx *core.Scope) core.Node {
-									return motion.Action{
-										TestID:   "provider-install-" + p.Provider,
-										TextFunc: func() string { return locales.ProviderInstallRun(cx) },
-										Variant:  ui.ButtonOutline,
-										Size:     ui.SizeSmall,
-										OnPress:  func() { actions.install(item().Provider) },
+								detail := p.Description
+								if p.BinaryPath != "" {
+									detail = tildePath(p.BinaryPath)
+									if p.Version != "" {
+										detail += " · " + p.Version
 									}
-								},
-							}
-							detailBtn := motion.IconButton{
-								TestID:    "provider-detail-" + p.Provider,
-								Icon:      lucide.SlidersHorizontal,
-								Size:      24,
-								LabelFunc: func() string { return locales.ProviderDetails(cx) },
-								OnPress:   func() { detailProv.Set(p.Provider) },
-							}
-							configBtn := motion.IconButton{
-								TestID:    "provider-config-" + p.Provider,
-								Icon:      lucide.Settings,
-								Size:      24,
-								LabelFunc: func() string { return locales.ProviderCustomBinary(cx) },
-								OnPress:   func() { actions.editBinary(p.Provider) },
-							}
-							statusSlot := core.View{
-								StyleFunc: func() core.Style {
-									return core.Style{
-										Width:          core.Pt(providerStatusSlotWidth(cx)),
-										FlexShrink:     core.NoShrink,
-										AlignItems:     core.AlignStretch,
-										JustifyContent: core.JustifyCenter,
-									}
-								},
-								Children: []core.Node{
-									core.Show{
-										When: func() bool { return !item().Enabled },
-										Then: func(cx *core.Scope) core.Node {
-											return motion.Badge{
-												TestID:   "provider-disabled-" + item().Provider,
-												TextFunc: func() string { return locales.ProviderDisabledBadge(cx) },
-												Style:    statusBadgeStyle,
-											}
-										},
-										Else: func(cx *core.Scope) core.Node {
-											return motion.Badge{
-												TestID: "provider-status-" + p.Provider,
-												TextFunc: func() string {
-													if item().Status == protocol.ProviderStatusReady {
-														return locales.SettingsProviderAvailable(cx)
-													}
-													return locales.SettingsProviderUnavailable(cx)
-												},
-												Style: statusBadgeStyle,
-											}
+								}
+								updateBadge := core.Show{
+									When: func() bool { return item().UpdateAvailable },
+									Then: func(cx *core.Scope) core.Node {
+										return motion.Badge{TextFunc: func() string { return locales.ProviderUpdateBadge(cx) }, Variant: ui.BadgeWarn}
+									},
+								}
+								installBtn := core.Show{
+									When: func() bool {
+										return item().InstallCommand != ""
+									},
+									Then: func(cx *core.Scope) core.Node {
+										return motion.Action{
+											TestID:   "provider-install-" + p.Provider,
+											TextFunc: func() string { return locales.ProviderInstallRun(cx) },
+											Variant:  ui.ButtonOutline,
+											Size:     ui.SizeSmall,
+											OnPress:  func() { actions.install(item().Provider) },
+										}
+									},
+								}
+								detailBtn := motion.IconButton{
+									TestID:    "provider-detail-" + p.Provider,
+									Icon:      lucide.SlidersHorizontal,
+									Size:      24,
+									LabelFunc: func() string { return locales.ProviderDetails(cx) },
+									OnPress:   func() { detailProv.Set(p.Provider) },
+								}
+								configBtn := motion.IconButton{
+									TestID:    "provider-config-" + p.Provider,
+									Icon:      lucide.Settings,
+									Size:      24,
+									LabelFunc: func() string { return locales.ProviderCustomBinary(cx) },
+									OnPress:   func() { actions.editBinary(p.Provider) },
+								}
+								statusSlot := core.View{
+									StyleFunc: func() core.Style {
+										return core.Style{
+											Width:          core.Pt(providerStatusSlotWidth(cx)),
+											FlexShrink:     core.NoShrink,
+											AlignItems:     core.AlignStretch,
+											JustifyContent: core.JustifyCenter,
+										}
+									},
+									Children: []core.Node{
+										core.Show{
+											When: func() bool { return !item().Enabled },
+											Then: func(cx *core.Scope) core.Node {
+												return motion.Badge{
+													TestID:   "provider-disabled-" + item().Provider,
+													TextFunc: func() string { return locales.ProviderDisabledBadge(cx) },
+													Style:    statusBadgeStyle,
+												}
+											},
+											Else: func(cx *core.Scope) core.Node {
+												return motion.Badge{
+													TestID: "provider-status-" + p.Provider,
+													TextFunc: func() string {
+														if item().Status == protocol.ProviderStatusReady {
+															return locales.SettingsProviderAvailable(cx)
+														}
+														return locales.SettingsProviderUnavailable(cx)
+													},
+													Style: statusBadgeStyle,
+												}
+											},
 										},
 									},
-								},
-							}
-							leading := core.View{
-								Style:    core.Style{Width: core.Pt(24), Height: core.Pt(24), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-								Children: []core.Node{theme.ProviderMark{Provider: p.Provider, Extends: p.Extends, Size: 18, TestID: "provider-icon-" + p.Provider}},
-							}
-							return core.View{
-								TestID: "provider-row-" + p.Provider,
-								StyleFunc: func() core.Style {
-									if inventory() {
-										return core.Style{Width: core.Pct(46), MaxWidth: core.Pt(164), MinWidth: core.Pt(122)}
-									}
-									return core.Style{}
-								},
-								Children: []core.Node{
-									core.Show{
-										When: inventory,
-										Then: func(cx *core.Scope) core.Node {
-											id := "provider-detail-" + p.Provider
-											if compact.Get() {
-												id = "provider-open-" + p.Provider
-											}
-											return motion.Button{TestID: id, Label: p.Label, OnPress: func(core.PressEvent) { detailProv.Set(p.Provider) },
-												Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 6, Padding: core.Symmetric(10, 4), CornerRadius: 18, BorderWidth: 1, Hover: &core.Style{Background: core.RGBA(0x61dfce, .2)}},
-												StyleFunc: func() core.Style {
-													tint := colors.Muted()
-													if item().Enabled && item().Status == protocol.ProviderStatusReady {
-														tint = colors.Accent()
-													}
-													return core.Style{BorderColor: ui.Alpha(tint, .52), Gradients: []core.Gradient{core.RadialGradient(ui.Alpha(tint, .27), core.Transparent)}}
-												}, Children: []core.Node{
-													core.View{Style: core.Style{Width: core.Pt(48), Height: core.Pt(48), CornerRadius: 24, BorderColor: motion.Gilt(), BorderWidth: 1.5, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: motion.Deep()}, Children: []core.Node{theme.ProviderMark{Provider: p.Provider, Extends: p.Extends, Size: 28, TestID: "provider-icon-" + p.Provider}}},
-													core.Text{Content: p.Label, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, MaxWidth: core.Pct(100)}, StyleFunc: ui.Colored(colors.Text)},
-													statusSlot, updateBadge,
-												}}
-										},
-										Else: func(cx *core.Scope) core.Node {
-											return motion.FormRow{
-												Leading: leading,
-												Title:   p.Label,
-												Detail:  detail,
-												Control: core.View{
-													Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-													Children: []core.Node{updateBadge, installBtn, detailBtn, configBtn, statusSlot},
-												},
-											}
+								}
+								leading := core.View{
+									Style:    core.Style{Width: core.Pt(24), Height: core.Pt(24), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+									Children: []core.Node{theme.ProviderMark{Provider: p.Provider, Extends: p.Extends, Size: 18, TestID: "provider-icon-" + p.Provider}},
+								}
+								return core.View{
+									TestID: "provider-row-" + p.Provider,
+									StyleFunc: func() core.Style {
+										if inventory() {
+											return core.Style{Width: core.Pct(46), MaxWidth: core.Pt(164), MinWidth: core.Pt(122)}
+										}
+										return core.Style{}
+									},
+									Children: []core.Node{
+										core.Show{
+											When: inventory,
+											Then: func(cx *core.Scope) core.Node {
+												return motion.Button{TestID: "provider-detail-" + p.Provider, Label: p.Label, OnPress: func(core.PressEvent) { detailProv.Set(p.Provider) },
+													Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 6, Padding: core.Symmetric(10, 4), CornerRadius: 18, BorderWidth: 1, Hover: &core.Style{Background: core.RGBA(0x61dfce, .2)}},
+													StyleFunc: func() core.Style {
+														tint := colors.Muted()
+														if item().Enabled && item().Status == protocol.ProviderStatusReady {
+															tint = colors.Accent()
+														}
+														return core.Style{BorderColor: ui.Alpha(tint, .52), Gradients: []core.Gradient{core.RadialGradient(ui.Alpha(tint, .27), core.Transparent)}}
+													}, Children: []core.Node{
+														core.View{Style: core.Style{Width: core.Pt(48), Height: core.Pt(48), CornerRadius: 24, BorderColor: motion.Gilt(), BorderWidth: 1.5, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: motion.Deep()}, Children: []core.Node{theme.ProviderMark{Provider: p.Provider, Extends: p.Extends, Size: 28, TestID: "provider-icon-" + p.Provider}}},
+														core.Text{Content: p.Label, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, MaxWidth: core.Pct(100)}, StyleFunc: ui.Colored(colors.Text)},
+														statusSlot, updateBadge,
+													}}
+											},
+											Else: func(cx *core.Scope) core.Node {
+												return motion.FormRow{
+													Leading: leading,
+													Title:   p.Label,
+													Detail:  detail,
+													Control: core.View{
+														Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+														Children: []core.Node{updateBadge, installBtn, detailBtn, configBtn, statusSlot},
+													},
+												}
+											},
 										},
 									},
-								},
-							}
-						})}},
+								}
+							})}}
+				}},
 				// Custom binary path override editor
 				motion.Reveal{
 					When: func() bool { return editingProv.Get() != "" },
@@ -1360,6 +1306,39 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 		},
 		providerDetailDialog(cx, app, detailProv, actions),
 		acpCatalogDialog(cx, app, acpCatalogOpen),
+	}
+}
+
+// providerPhoneRow is a provider in a phone's list, whose details and actions open on a press.
+func providerPhoneRow(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, open func()) core.Node {
+	colors := phone.ColorsOf(cx)
+	id := item().Provider
+	status := func(testID string, text func() string) core.Node {
+		label := phone.Label(text, phone.TypeMeta, colors.Muted, 1)
+		label.TestID = testID
+		return label
+	}
+	return motion.FormRow{
+		TestID:       "provider-open-" + id,
+		TitleFunc:    func() string { return item().Label },
+		LeadingWidth: 24,
+		Leading:      theme.ProviderMark{Provider: id, Extends: item().Extends, Size: 20, TestID: "provider-icon-" + id},
+		OnPress:      open,
+		Control: core.View{TestID: "provider-row-" + id, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
+			core.Show{When: func() bool { return item().UpdateAvailable }, Then: func(cx *core.Scope) core.Node {
+				return motion.Badge{TextFunc: func() string { return locales.ProviderUpdateBadge(cx) }, Variant: ui.BadgeWarn}
+			}},
+			core.Show{When: func() bool { return !item().Enabled }, Then: func(cx *core.Scope) core.Node {
+				return status("provider-disabled-"+id, func() string { return locales.ProviderDisabledBadge(cx) })
+			}, Else: func(cx *core.Scope) core.Node {
+				return status("provider-status-"+id, func() string {
+					if item().Status == protocol.ProviderStatusReady {
+						return locales.SettingsProviderAvailable(cx)
+					}
+					return locales.SettingsProviderUnavailable(cx)
+				})
+			}},
+		}},
 	}
 }
 
@@ -1510,23 +1489,33 @@ func shortcutRow(cx *core.Scope, app *state.AppState, id string, colors ui.Color
 
 // --- Shared screen chrome helpers ---
 
-// The host already has the guide ribbon. The field radio needs its own page title and back action.
-func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, title func() string, trailing core.Node) core.Node {
-	colors := ui.ColorsOf(cx)
-	isCompact := core.NewMemo(cx, func() bool {
-		w := cx.Env().Window().Width
-		return app.CompactLayout.Get() || w > 0 && w < theme.CompactBreakpoint
-	})
-	// A phone shows back on a page below a tab's root: one of More's destinations, or an open bot or group.
-	underMore := func() bool {
+// screenHeader is a page's header: the phone's in the compact layout, with back on a page below a tab's root, and otherwise the desk's, whose ribbon already names the page.
+func screenHeader(cx *core.Scope, app *state.AppState, _ func() *core.SVG, title func() string, trailing core.Node) core.Node {
+	compact := phoneLayout(cx, app)
+	pushed := func() bool {
 		switch app.Shell.MobileTab() {
 		case state.MobileTabSettings:
-			return !app.Shell.MoreOpen.Get()
+			return true
 		case state.MobileTabBots:
 			return app.Bots.DetailOpen()
+		case state.MobileTabControl:
+			return app.Shell.MoreDetailOpen.Get()
 		}
 		return false
 	}
+	return core.Show{When: compact.Get, Then: func(cx *core.Scope) core.Node {
+		return core.Show{When: pushed, Then: func(cx *core.Scope) core.Node {
+			return phone.PageHeader(cx, title, func() { app.Shell.MobileBack() }, trailing)
+		}, Else: func(cx *core.Scope) core.Node {
+			if trailing == nil {
+				return phone.TabHeader(cx, app, title, nil)
+			}
+			return phone.TabHeader(cx, app, title, nil, trailing)
+		}}
+	}, Else: func(cx *core.Scope) core.Node { return deskHeader(cx, app, trailing) }}
+}
+
+func deskHeader(cx *core.Scope, app *state.AppState, trailing core.Node) core.Node {
 	var right []core.Node
 	if trailing != nil {
 		right = append(right, trailing)
@@ -1539,64 +1528,35 @@ func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, ti
 			JustifyContent: core.JustifySpaceBetween,
 			Gap:            8,
 			FlexShrink:     core.NoShrink,
-		},
-		StyleFunc: func() core.Style {
-			st := core.Style{Padding: core.Symmetric(4, 14)}
-			if isCompact.Get() {
-				// A phone navigation bar: at least 44pt tall, with the title at the page's 16pt inset.
-				st.Padding, st.MinHeight = core.Symmetric(0, 16), core.Pt(44)
-			}
-			return st
+			Padding:        core.Symmetric(4, 14),
 		},
 		Children: []core.Node{
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 				Children: []core.Node{
+					// Settings shows no sidebar to toggle (shell.Root), so its header goes back instead.
 					core.Show{
-						When: func() bool { return !isCompact.Get() },
+						When: func() bool { return app.ActiveNav.Get() == state.NavSettings },
 						Then: func(cx *core.Scope) core.Node {
-							// Settings shows no sidebar to toggle (shell.Root), so its header goes back instead.
-							return core.Show{
-								When: func() bool { return app.ActiveNav.Get() == state.NavSettings },
-								Then: func(cx *core.Scope) core.Node {
-									return motion.IconButton{
-										TestID:    "btn-settings-back",
-										Icon:      lucide.ChevronLeft,
-										Size:      30,
-										LabelFunc: func() string { return locales.ShellBack(cx) },
-										OnPress:   app.LeaveSettings,
-									}
-								},
-								Else: func(cx *core.Scope) core.Node {
-									return motion.IconButton{
-										TestID:    "btn-toggle-sidebar",
-										Icon:      lucide.PanelLeft,
-										Size:      30,
-										LabelFunc: func() string { return locales.SidebarToggle(cx) },
-										OnPress:   app.ToggleTasks,
-									}
-								},
+							return motion.IconButton{
+								TestID:    "btn-settings-back",
+								Icon:      lucide.ChevronLeft,
+								Size:      30,
+								LabelFunc: func() string { return locales.ShellBack(cx) },
+								OnPress:   app.LeaveSettings,
 							}
 						},
 						Else: func(cx *core.Scope) core.Node {
-							return core.Show{
-								When: underMore,
-								Then: func(cx *core.Scope) core.Node {
-									return motion.IconButton{
-										TestID:    "btn-mobile-back",
-										Icon:      lucide.ChevronLeft,
-										Size:      30,
-										LabelFunc: func() string { return locales.ShellBack(cx) },
-										OnPress:   func() { app.Shell.MobileBack() },
-									}
-								},
+							return motion.IconButton{
+								TestID:    "btn-toggle-sidebar",
+								Icon:      lucide.PanelLeft,
+								Size:      30,
+								LabelFunc: func() string { return locales.SidebarToggle(cx) },
+								OnPress:   app.ToggleTasks,
 							}
 						},
 					},
 					shellkit.HistoryButtons(cx, app),
-					core.Show{When: isCompact.Get, Then: func(cx *core.Scope) core.Node {
-						return core.Group([]core.Node{motion.Crest(icon, 32, func() bool { return true }), core.Text{ContentFunc: title, MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 17, FontWeight: core.FontWeightSemibold}, StyleFunc: ui.Colored(colors.Text)}})
-					}},
 				},
 			},
 			core.View{
@@ -1608,6 +1568,13 @@ func screenHeader(cx *core.Scope, app *state.AppState, icon func() *core.SVG, ti
 }
 
 func centeredEmpty(cx *core.Scope, model string, text func() string, action core.Node) core.Node {
+	if core.Untracked(cx, compactMemo(cx).Get) {
+		children := []core.Node{phone.Label(text, phone.TypeBody.Merge(core.Style{TextAlign: core.TextAlignCenter}), phone.ColorsOf(cx).Muted, 0)}
+		if action != nil {
+			children = append(children, action)
+		}
+		return core.View{Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(32), Gap: 12}, Children: children}
+	}
 	colors := ui.ColorsOf(cx)
 	children := []core.Node{
 		motion.Miniature(model, 180, 112),

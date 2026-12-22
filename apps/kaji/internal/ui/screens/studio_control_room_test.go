@@ -231,8 +231,12 @@ func TestPlanControlCommandAndReassignPayload(t *testing.T) {
 		{Room: "product", Level: 0, Status: ctrlWorking},
 		{Room: "design", Level: 0, Status: ctrlWorking},
 		{Room: "engineering", Level: 0, Status: ctrlIdle},
-	}, 0)
+	}, 0, false)
 	if auto != "engineering" {
 		t.Fatalf("expected auto dispatch to pick idle staffed engineering room, got %q", auto)
+	}
+	// The host refuses project work in engineering and launch without a check command.
+	if got := pickAutoDispatchRoom([]controlEmployee{{Room: "engineering", Status: ctrlIdle}, {Room: "launch", Status: ctrlIdle}}, 0, true); got == "engineering" || got == "launch" {
+		t.Fatalf("auto dispatch sent project work to %q, which needs a check command", got)
 	}
 }

@@ -7,11 +7,32 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
 // The same enamel and compass engraving is used on handheld equipment, station panels and confirmation prompts. Artwork never takes a hit or focus.
 func Gilt() core.Color { return core.RGB(0xffda90) }
 func Deep() core.Color { return core.RGB(0x102039) }
+
+// flat reports a phone, tablet or window as narrow as a phone. The compact layout is a plain console: it draws none of the world's engraving, star field or rendered models.
+func flat(cx *core.Scope) bool {
+	env := cx.Env()
+	w := env.Window().Width
+	return env.Idiom() == core.IdiomPhone || env.Idiom() == core.IdiomTablet || w > 0 && w < theme.CompactBreakpoint
+}
+
+// plain is flat as a control is built: the shell builds its pages again when the layout changes, so a control need not follow it.
+func plain(cx *core.Scope) bool { return core.Untracked(cx, func() bool { return flat(cx) }) }
+
+// ornament draws art on a wide window and plain, which may be nil for nothing, in the compact layout.
+type ornament struct {
+	art   core.Node
+	plain func(cx *core.Scope) core.Node
+}
+
+func (o ornament) Render(cx *core.Scope) core.Node {
+	return core.Show{When: func() bool { return flat(cx) }, Then: o.plain, Else: func(*core.Scope) core.Node { return o.art }}
+}
 
 func fillCanvas() core.Style {
 	return core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), PointerEvents: core.PointerEventsNone}
@@ -23,7 +44,7 @@ func diamond(d *core.Drawing, x, y, r float32, c core.Color) {
 
 // Sky paints the distant star field under transparent controls. Positions are deterministic so scrolling, edits and native repaints never cause flicker.
 func Sky(tint func() core.Color) core.Node {
-	return core.Canvas{Style: fillCanvas(), StyleFunc: func() core.Style {
+	return ornament{art: core.Canvas{Style: fillCanvas(), StyleFunc: func() core.Style {
 		return core.Style{Gradients: []core.Gradient{core.LinearGradient(214, ui.Alpha(tint(), .12), core.Transparent, core.RGBA(0x5ca6b9, .08))}}
 	}, Draw: func(d *core.Drawing, s core.Size) {
 		w, h := float32(s.Width), float32(s.Height)
@@ -48,13 +69,22 @@ func Sky(tint func() core.Color) core.Node {
 			}
 		}
 		d.Restore()
-	}}
+	}}}
 }
 
 // Crest is the icon socket shared by the compass, station inventory and radio.
 func Crest(icon func() *core.SVG, size core.Points, selected func() bool) core.Node {
 	lit := func() bool { return selected != nil && selected() }
-	return core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, Children: []core.Node{
+	socket := core.Style{Width: core.Pt(size), Height: core.Pt(size), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}
+	return ornament{plain: func(cx *core.Scope) core.Node {
+		colors := ui.ColorsOf(cx)
+		return core.View{Style: socket, Children: []core.Node{ui.Icon(icon, min(24, max(16, size*.6)), func() core.Color {
+			if lit() {
+				return colors.Accent()
+			}
+			return colors.Muted()
+		})}}
+	}, art: core.View{Style: socket, Children: []core.Node{
 		core.Canvas{Style: fillCanvas(), Draw: func(d *core.Drawing, s core.Size) {
 			r := float32(min(s.Width, s.Height)) * .5
 			if r < 4 {
@@ -79,11 +109,11 @@ func Crest(icon func() *core.SVG, size core.Points, selected func() bool) core.N
 			}
 			return core.RGB(0xd9eee9)
 		}),
-	}}
+	}}}
 }
 
 func Trim() core.Node {
-	return core.Canvas{Style: fillCanvas(), Draw: func(d *core.Drawing, s core.Size) {
+	return ornament{art: core.Canvas{Style: fillCanvas(), Draw: func(d *core.Drawing, s core.Size) {
 		w, h := float32(s.Width), float32(s.Height)
 		if w < 70 || h < 32 {
 			return
@@ -94,7 +124,7 @@ func Trim() core.Node {
 			diamond(d, 41, y, 1.8, c)
 			diamond(d, w-41, y, 1.8, c)
 		}
-	}}
+	}}}
 }
 
 // NSGo owns focus, safe areas, dismissal and confirmation. The game presents each request as an order from its district.
@@ -110,6 +140,10 @@ func frame(s core.Style) core.Style {
 
 // Dialogs keep a localized accessible title even when their visual title moves onto the banner.
 func (d Dialog) Render(cx *core.Scope) core.Node {
+	return core.Show{When: func() bool { return flat(cx) }, Then: func(*core.Scope) core.Node { return ui.Dialog(d) }, Else: d.framed}
+}
+
+func (d Dialog) framed(cx *core.Scope) core.Node {
 	d.Style = frame(d.Style)
 	d.BackdropStyle = core.Style{Background: core.RGBA(0x030c20, .76)}.Merge(d.BackdropStyle)
 	if d.Bare {
@@ -119,7 +153,7 @@ func (d Dialog) Render(cx *core.Scope) core.Node {
 	head := []core.Node{Trim()}
 	if (d.Title != "" || d.TitleFunc != nil) && d.Leading == nil && d.Trailing == nil {
 		if d.Description != "" || d.DescriptionFunc != nil {
-			d.Leading = []core.Node{Portrait(guideFor(d.TestID), 36)}
+			d.Leading = []core.Node{ornament{art: Portrait(guideFor(d.TestID), 36)}}
 			d.TitleStyle = core.Style{FontWeight: core.FontWeightSemibold, FontSize: 17}.Merge(d.TitleStyle)
 			d.Children = append(head, d.Children...)
 			return ui.Dialog(d)
@@ -134,7 +168,7 @@ func (d Dialog) Render(cx *core.Scope) core.Node {
 		d.Title, d.TitleFunc = "", nil
 		heading := []core.Node{title}
 		head = append(head, core.View{Style: core.Style{Direction: core.Row, Gap: 12, AlignItems: core.AlignCenter, Padding: core.Symmetric(5, 2), FlexShrink: core.NoShrink}, Children: []core.Node{
-			Portrait(guideFor(d.TestID), 42),
+			ornament{art: Portrait(guideFor(d.TestID), 42)},
 			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 3}, Children: heading},
 		}})
 	}
@@ -153,9 +187,12 @@ func guideFor(id string) string {
 	}
 }
 func (d Sheet) Render(cx *core.Scope) core.Node {
-	d.Style = frame(d.Style)
-	d.Children = append([]core.Node{Trim()}, d.Children...)
-	return ui.Sheet(d)
+	return core.Show{When: func() bool { return flat(cx) }, Then: func(*core.Scope) core.Node { return ui.Sheet(d) }, Else: func(*core.Scope) core.Node {
+		framed := d
+		framed.Style = frame(d.Style)
+		framed.Children = append([]core.Node{Trim()}, d.Children...)
+		return ui.Sheet(framed)
+	}}
 }
 func (d AlertDialog) Render(cx *core.Scope) core.Node {
 	node := ui.AlertDialog(d).Render(cx)
@@ -165,8 +202,11 @@ func (d AlertDialog) Render(cx *core.Scope) core.Node {
 	return node
 }
 func (d CommandDialog) Render(cx *core.Scope) core.Node {
-	d.Style = frame(d.Style)
-	return ui.CommandDialog(d)
+	return core.Show{When: func() bool { return flat(cx) }, Then: func(*core.Scope) core.Node { return ui.CommandDialog(d) }, Else: func(*core.Scope) core.Node {
+		framed := d
+		framed.Style = frame(d.Style)
+		return ui.CommandDialog(framed)
+	}}
 }
 
 // RevealChapter carries a pending deep link from the settings scroll host.
@@ -174,6 +214,9 @@ var RevealChapter = core.NewKey[func() string]("kaji.revealChapter", nil)
 
 // The body stays mounted when folded, so drafts, selections and subscriptions survive a page turn.
 func (s FormSection) Render(cx *core.Scope) core.Node {
+	if plain(cx) {
+		return plainSection(cx, s)
+	}
 	colors := ui.ColorsOf(cx)
 	open := core.NewSignal(cx, true)
 	title := func() string {
@@ -227,6 +270,9 @@ func (s FormSection) Render(cx *core.Scope) core.Node {
 // Dial sets the current instrument inside the calibrated wheel shared by the Atelier and Clock tower.
 func Dial(cx *core.Scope, model string) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
+		if flat(cx) {
+			return Miniature(model, 56, 56)
+		}
 		size := min(core.Points(328), cx.Env().Window().Width*.58, cx.Env().Window().Height*.35)
 		return core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gradients: []core.Gradient{core.RadialGradient(core.RGBA(0x55ebcf, .42), core.RGBA(0x55ebcf, .22), core.Transparent, core.Transparent)}}, Children: []core.Node{
 			core.Canvas{Style: core.Style{Position: core.Absolute, Width: core.Pct(100), Height: core.Pct(100), PointerEvents: core.PointerEventsNone}, Draw: func(d *core.Drawing, s core.Size) {

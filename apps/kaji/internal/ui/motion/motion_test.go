@@ -96,7 +96,7 @@ func TestControlFeedback(t *testing.T) {
 			FormRow{TestID: "row", Title: "Settings", OnPress: func() {}},
 			Input{TestID: "field"},
 		}}
-	}, nsgotest.ManualFrames())
+	}, nsgotest.ManualFrames(), nsgotest.Size(1000, 800), nsgotest.Idiom(core.IdiomDesktop))
 	for _, id := range []string{"tab", "icon", "row", "field"} {
 		sel := "id:" + id
 		if got := app.Find(sel).Style.Transition; got != Feedback {
@@ -158,7 +158,7 @@ func TestJournalChapterRetainsDraft(t *testing.T) {
 		return FormSection{TestID: "page", Title: "Mission", Children: []core.Node{
 			Input{TestID: "order", Value: draft.Get, OnChange: draft.Set},
 		}}
-	})
+	}, nsgotest.Size(1000, 800), nsgotest.Idiom(core.IdiomDesktop))
 	app.Type("id:order", "Prepare a report")
 	app.Press("id:page-fold")
 	app.WaitForGone("id:order", time.Second)
@@ -171,6 +171,18 @@ func TestJournalChapterRetainsDraft(t *testing.T) {
 	app.WaitForGone("id:order", time.Second)
 	app.Post(func() { reveal.Set("mission.report") })
 	app.WaitFor("id:order", time.Second)
+}
+
+func TestCompactSectionStaysOpenWithoutACard(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return FormSection{TestID: "page", Title: "Mission", Children: []core.Node{FormRow{TestID: "row", Title: "Settings", OnPress: func() {}}}}
+	})
+	if app.Exists("id:page-fold") {
+		t.Fatal("a phone's section folds")
+	}
+	if row := app.Find("id:row").WindowFrame(); row.Size.Height < 44 {
+		t.Fatalf("row is %v high", row.Size.Height)
+	}
 }
 
 func TestJournalChoices(t *testing.T) {
