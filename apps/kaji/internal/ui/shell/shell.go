@@ -19,6 +19,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/sidebar"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -475,7 +476,13 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		}}
 	}, Else: func(cx *core.Scope) core.Node {
 		return core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavStudio }, Then: func(cx *core.Scope) core.Node {
-			return core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{screens.StudioScreen(cx, app)}}
+			return core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{screens.StudioScreen(cx, app, func() {
+				j.entry = studio.LeaveOffice
+				j.party.atlas.Set(false)
+				j.setJournal(false)
+				j.here.Set(state.NavHome)
+				app.ActiveNav.Set(state.NavHome)
+			})}}
 		}, Else: func(cx *core.Scope) core.Node {
 			return j.excursion(cx, false, func(cx *core.Scope) core.Node { return j.world(cx, journal) })
 		}}

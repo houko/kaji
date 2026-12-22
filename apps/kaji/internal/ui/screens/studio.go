@@ -136,11 +136,11 @@ func stationIcon(r studioRoom, kind func() string, level func() int, size core.P
 	return core.Dynamic(func(cx *core.Scope) core.Node { return ui.Icon(studio.StationIcon(kind(), r.id, level()), size, tint) })
 }
 
-func StudioScreen(cx *core.Scope, app *state.AppState) core.Node {
+func StudioScreen(cx *core.Scope, app *state.AppState, leave func()) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		app.ActiveHostID.Get()
 		terminal := cx.Env().Idiom() == core.IdiomPhone || cx.Env().Idiom() == core.IdiomTablet
-		return core.Untracked(cx, func() core.Node { return studioGame(cx, app, terminal) })
+		return core.Untracked(cx, func() core.Node { return studioGame(cx, app, terminal, leave) })
 	})
 }
 
@@ -192,10 +192,10 @@ func studioPhase(cx *core.Scope, it protocol.BotItem) string {
 func StudioTerminal(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		app.ActiveHostID.Get()
-		return core.Untracked(cx, func() core.Node { return studioGame(cx, app, true) })
+		return core.Untracked(cx, func() core.Node { return studioGame(cx, app, true, nil) })
 	})
 }
-func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
+func studioGame(cx *core.Scope, app *state.AppState, terminal bool, leave func()) core.Node {
 	if !terminal {
 		cx.SetSubtreeAppearance(core.AppearanceDark)
 		cx.SetTheme(theme.CampusTheme(""))
@@ -207,6 +207,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 	floors := func() int { return max(1, min(company().Floors, protocol.StudioFloors)) }
 	house := core.NewPersisted(cx, "kaji.studio.floors."+app.ActiveHostID.Get(), officeFloors{}, core.PersistOptions{})
 	floorIndex := core.NewSignal(cx, 0)
+	exitWalk := core.NewSignal(cx, 0)
 	// A company that drops floors moves the view to its top floor.
 	cx.Effect(func() {
 		if top := floors() - 1; floorIndex.Get() > top {
@@ -761,7 +762,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		report := progress()
 		prefs := house.Get()
 		idx := floorIndex.Get()
-		f := studio.Floor{Kind: kind(), Floors: floors(), Hires: company().Hires, Hints: aimHints(cx), FirstPerson: firstPerson.Get(), Finish: prefs.Finish[idx], Furniture: prefs.Furniture[idx], HidePlants: prefs.HidePlants[idx], Product: find(baseID.Get()).WorkspaceID, Evening: house.Get().Evening[floorIndex.Get()], Level: idx, Upper: idx > 0, Room: c.Room, Selected: max(0, focus), Active: c.Active, Names: c.Names, Menu: menu.Get(), Closeup: menu.Get() && (panelMode.Get() == profile || panelMode.Get() == personnel && employee.Get().ID != "") && focus >= 0, Office: true, Crews: present.Get(), Explore: true, Board: locales.StudioBoard(cx) + "  " + report.Progress(), Executive: executiveTitle(idx), ControlRoom: controlRoom.Get(), FocusRoom: controlFocusRoom.Get(), FocusSeat: controlFocusSeat.Get(), SelectedEmployee: controlSelectedID.Get(), CommandBeams: studio.NewCommandBeams(controlBeams.Get()...)}
+		f := studio.Floor{Walk: exitWalk.Get(), Kind: kind(), Floors: floors(), Hires: company().Hires, Hints: aimHints(cx), FirstPerson: firstPerson.Get(), Finish: prefs.Finish[idx], Furniture: prefs.Furniture[idx], HidePlants: prefs.HidePlants[idx], Product: find(baseID.Get()).WorkspaceID, Evening: house.Get().Evening[floorIndex.Get()], Level: idx, Upper: idx > 0, Room: c.Room, Selected: max(0, focus), Active: c.Active, Names: c.Names, Menu: menu.Get(), Closeup: menu.Get() && (panelMode.Get() == profile || panelMode.Get() == personnel && employee.Get().ID != "") && focus >= 0, Office: true, Crews: present.Get(), Explore: true, Board: locales.StudioBoard(cx) + "  " + report.Progress(), Executive: executiveTitle(idx), ControlRoom: controlRoom.Get(), FocusRoom: controlFocusRoom.Get(), FocusSeat: controlFocusSeat.Get(), SelectedEmployee: controlSelectedID.Get(), CommandBeams: studio.NewCommandBeams(controlBeams.Get()...)}
 		if !controlRoom.Get() && !collapsed.Get() && cx.Env().Window().Width >= 920 && cx.Env().Window().Height >= 610 {
 			f.MapTitle = locales.StudioMap(cx)
 		}
@@ -2607,6 +2608,10 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 		switch i {
 		case studio.ToggleControlRoom:
 			toggleControlRoom()
+		case studio.LeaveOffice:
+			if leave != nil {
+				leave()
+			}
 		case studio.ResumeFloor:
 			menu.Set(false)
 		case studio.ToggleCamera:
@@ -3368,6 +3373,17 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			home := action("studio-company", lucide.Crown, floorTitle, func() { filter.Set(0); openPanel(executive) }, false, smallWindow)
 			projectButton := motion.Button{TestID: "studio-board", LabelFunc: projectName, OnPress: func(core.PressEvent) { boardButton() }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(8, 11), CornerRadius: 10, Background: core.RGB(0x1b324f)}, Children: []core.Node{ui.Icon(lucide.FolderKanban, 16, teal), oneLine(projectName), ui.Icon(lucide.ChevronRight, 14, muted)}}
 			header := []core.Node{home}
+			var exitAction core.Node
+			if leave != nil && floorIndex.Get() == 0 && !browsing {
+				exit := action("studio-exit", lucide.LogOut, func() string { return locales.CampusPlaza(cx) }, func() {
+					exitWalk.Update(func(n int) int { return n + 1 })
+				}, false, slim)
+				if slim {
+					header = append(header, exit)
+				} else {
+					exitAction = exit
+				}
+			}
 			if !smallWindow && !browsing {
 				if collapsed.Get() {
 					header = append(header, action("studio-hud-expand", lucide.PanelLeftOpen, func() string { return locales.VisualExpand(cx) }, func() { collapsed.Set(false) }, false, true))
@@ -3387,6 +3403,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool) core.Node {
 			head := []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, JustifyContent: core.JustifySpaceBetween}, Children: header}}
 			if !slim {
 				head = append(head, projectButton)
+				if exitAction != nil {
+					head = append(head, exitAction)
+				}
 			}
 			headerStyle := core.Style{Position: core.Absolute, Left: core.Pt(16), Top: core.Pt(top), Background: surface, CornerRadius: 16, Padding: core.All(7), Gap: 3, Width: core.Pt(232)}
 			if slim {

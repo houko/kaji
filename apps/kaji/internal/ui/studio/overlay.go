@@ -94,12 +94,10 @@ func (w *world) chart(d *core.Drawing, width, height float32, f Floor) {
 	if w.officeChart(d, cam, width, height, f) {
 		return
 	}
-	// Match the panorama's 3:2 framing on the software adapter.
-	wall := max(width, 1.5*height)
 	d.Save().BeginPath().Rect(0, 0, width, height).Clip()
-	d.DrawImageIn(motion.Artwork("harbor"), (width-wall)/2, (height-wall/1.5)/2, wall, wall/1.5)
+	drawWaterfront(d, width, height)
 	d.SetFillColor(core.RGBA(0x11263e, .53)).FillRect(0, 0, width, height).Restore()
-	// Project the same continuous deck and its inlaid route on software adapters.
+	// Project the same continuous pavement and its inlaid route on software adapters.
 	center := campusIndex(f.Room)
 	for i := max(0, center-1); i <= min(len(promenade)-1, center+1); i++ {
 		origin := float32(i-center) * campusPitch

@@ -2,6 +2,7 @@ package shell
 
 import (
 	"fmt"
+	"math"
 	"slices"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -70,10 +71,13 @@ const (
 	campusGrounds destination = iota
 	coast
 	downtown
+	streetEntrance
 )
 
 type journey struct {
 	gear             *equipment
+	entry            int
+	crossing         city.Crossing
 	details, message *core.Signal[bool]
 	app              *state.AppState
 	cx               *core.Scope
@@ -140,7 +144,10 @@ func newJourney(cx *core.Scope, app *state.AppState) *journey {
 			}
 			j.speaking.Set(-1)
 			j.here.Set(nav.Canonical())
-			if nav != state.NavStudio {
+			if nav == state.NavHome && j.entry == studio.LeaveOffice {
+				j.setJournal(false)
+			} else if nav != state.NavStudio {
+				j.entry = 0
 				j.setJournal(true)
 			}
 		})
@@ -173,6 +180,7 @@ func (j *journey) stamp(room string) {
 	}
 }
 func (j *journey) travel(nav state.NavSection) {
+	j.entry = 0
 	j.party.atlas.Set(false)
 	j.party.index.Set(0)
 	j.party.writing.Set(false)
@@ -355,8 +363,20 @@ func (j *journey) excursion(cx *core.Scope, compact bool, normal func(*core.Scop
 			j.party.atlas.Set(!compact)
 			j.outing.Set(campusGrounds)
 		}
-		if j.outing.GetUntracked() == downtown {
-			return city.View(cx, j.app.ActiveHostID.GetUntracked(), back, leave)
+		if dest := j.outing.GetUntracked(); dest == streetEntrance || dest == downtown {
+			var link *city.CampusLink
+			if !compact {
+				link = &city.CampusLink{Connect: studio.ConnectPlaza, Cross: func(c city.Crossing) {
+					j.travel(state.NavHome)
+					j.entry, j.crossing = studio.EnterStreet, c
+					j.outing.Set(campusGrounds)
+				}}
+				if dest == streetEntrance {
+					link.Arrival = &j.crossing
+					back, leave = locales.CampusPlaza, func() { link.Cross(city.Crossing{Offset: -.8, Orbit: math.Pi}) }
+				}
+			}
+			return city.View(cx, j.app.ActiveHostID.GetUntracked(), back, leave, link)
 		}
 		return beach.View(cx, back, leave)
 	}}
@@ -385,6 +405,10 @@ func (j *journey) world(cx *core.Scope, journal func(*core.Scope) core.Node) cor
 		return place(j.here.Get())
 	}
 	talk := func(i int) {
+		if i == studio.EnterOffice {
+			j.travel(state.NavStudio)
+			return
+		}
 		if i == studio.PickStar {
 			j.collect()
 			return
@@ -411,7 +435,7 @@ func (j *journey) world(cx *core.Scope, journal func(*core.Scope) core.Node) cor
 			}
 			return f
 		}
-		f := studio.Floor{Room: room().room, Selected: j.speaking.Get(), Active: -1, Explore: true, Map: p.atlas.Get(), Walk: p.walk.Get(), Jump: p.jump.Get(), Approach: p.approach.Get(), Closeup: j.speaking.Get() >= 0,
+		f := studio.Floor{Room: room().room, Selected: j.speaking.Get(), Active: -1, Explore: true, Map: p.atlas.Get(), Walk: p.walk.Get(), Gate: p.gate.Get(), Entry: j.entry, Crossing: j.crossing, Jump: p.jump.Get(), Approach: p.approach.Get(), Closeup: j.speaking.Get() >= 0,
 			Star: !slices.Contains(p.stars.Get(), room().room), Spirit: len(p.stars.Get()) >= 7, Night: p.night.Get(),
 			Menu: j.gear.open.Get() || p.atlas.Get() || j.speaking.Get() >= 0 || a.ImportSessionOpen.Get() || a.Bots.NewBotGroupOpen.Get() || a.Shell.PanePicker.Get() != "" || a.PairDialogOpen.Get() || a.CommandOpen.Get() || a.UsageOpen.Get() || a.NewWorkspaceOpen.Get() || a.Shell.OnboardingOpen.Get() || a.Bots.NewBotOpen.Get() || a.Shell.AddProjectOpen.Get() || a.RemoteDesktop.Open.Get()}
 		if f.Selected < 0 {
@@ -443,6 +467,9 @@ func (j *journey) world(cx *core.Scope, journal func(*core.Scope) core.Node) cor
 						return
 					}
 				}
+			}, func(c city.Crossing) {
+				j.crossing = c
+				j.outing.Set(streetEntrance)
 			})
 		}, Else: func(cx *core.Scope) core.Node {
 			return core.View{TestID: "journal-guide-art", Style: core.Style{FlexGrow: 1, JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gradients: []core.Gradient{core.LinearGradient(176, core.RGB(0x24527b), core.RGB(0x297783), ocean)}}, Children: []core.Node{

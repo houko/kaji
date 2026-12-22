@@ -20,6 +20,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	studioassets "github.com/yldm-ai/kaji-assets/runtime/studio"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/city"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 )
 
@@ -48,7 +49,9 @@ type Floor struct {
 	Menu                                       bool
 	Portrait                                   bool
 	Star, Spirit, Map, Closeup, Explore, Night bool
-	Jump, Approach, Walk                       int
+	Jump, Approach, Walk, Gate                 int
+	Entry                                      int
+	Crossing                                   city.Crossing
 	// Office lays the rooms out around one hall instead of swapping a single set.
 	Office bool
 	// Crews holds every office room's people in the studio's room order when Office; nil when !Office. It is a pointer so Floor stays comparable for core.NewMemo: build a new array when anything changes and never mutate a published one.
@@ -147,7 +150,9 @@ type world struct {
 	walking                   bool
 	closeup, height, jumpTime float32
 	jumped, approached        int
-	walkRequest               int
+	walkRequest, gateRequest  int
+	streetMotion              func(float32, vec)
+	toStreet                  func(city.Crossing)
 	focus                     int
 	room                      string
 	pending                   int
@@ -241,24 +246,27 @@ var positions = [4]vec{{X: .52, Z: -1}, {X: -2.1, Z: -1.54}, {X: 2.18, Z: -1.19}
 
 // These events are separate from the non-negative character slots.
 const (
-	PickStar     = -2
-	ToggleAtlas  = -3
-	Department   = -4
-	ProjectBoard = -5
-	CEOOffice    = -6
-	LiftA        = -7
-	LiftB        = -8
-	LiftReady    = -9
-	LiftTransfer = -10
-	LiftDone     = -11
-	ToggleCamera = -12
-	ResumeFloor  = -13
-	Playtest     = -14
-	LiveBoard    = -15
-	MeetingTable = -16
+	PickStar          = -2
+	ToggleAtlas       = -3
+	Department        = -4
+	ProjectBoard      = -5
+	CEOOffice         = -6
+	LiftA             = -7
+	LiftB             = -8
+	LiftReady         = -9
+	LiftTransfer      = -10
+	LiftDone          = -11
+	ToggleCamera      = -12
+	ResumeFloor       = -13
+	Playtest          = -14
+	LiveBoard         = -15
+	MeetingTable      = -16
 	Library           = -17
 	Operations        = -18
 	ToggleControlRoom = -19
+	EnterStreet       = -20
+	EnterOffice       = -21
+	LeaveOffice       = -22
 )
 
 func starPosition(room string) vec {
@@ -367,10 +375,7 @@ func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeL
 	if office {
 		furnishLounge(doc, company)
 	} else {
-		doc.Layers = append(doc.Layers, sceneformat.LayerDoc{Name: "promenade", Objects: []sceneformat.ObjectDoc{
-			{ID: "garden_west", Model: "models/garden.glb", X: -campusPitch},
-			{ID: "garden_east", Model: "models/garden.glb", X: campusPitch},
-		}})
+		files = campusStreet(doc, files)
 	}
 	if err := capacity.expand(doc); err != nil {
 		return nil, err
@@ -407,6 +412,11 @@ func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built) 
 	all := w.built.Drawables
 	if w.office {
 		w.built.Drawables = w.officeNodes().separateDisplays(w.built)
+	} else {
+		w.streetMotion, err = city.StreetMotion(built)
+		if err != nil {
+			return err
+		}
 	}
 	w.renderer, err = scenemodel.NewRenderer(cx, dev, w.built, opts)
 	w.built.Drawables = all
@@ -432,6 +442,9 @@ func (w *world) camera(aspect float32) *scene3d.Camera {
 	distance := float32(4.1)
 	if aspect < 1 {
 		distance += 6 * (1 - aspect)
+	}
+	if z := cos(w.orbit); z > 0 {
+		distance = min(distance, (11.4-w.player.Z)/z)
 	}
 	side := vec{X: .56}
 	eye := w.player.Add(side).Add(vec{X: sin(w.orbit) * distance, Y: 1.91, Z: cos(w.orbit) * distance})
@@ -690,9 +703,25 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 		}
 		return
 	}
-	if !w.office && f.Walk != w.walkRequest {
-		w.startWalk(f.Walk - w.walkRequest)
+	if f.Walk != w.walkRequest {
+		if !w.office {
+			w.startWalk(f.Walk - w.walkRequest)
+		} else if f.Level == 0 && f.Wing == 0 {
+			w.pending = -1
+			w.clickFloor(officeExit())
+			w.travel = true
+		}
 		w.walkRequest = f.Walk
+	}
+	if f.Gate != w.gateRequest {
+		if !w.office && w.room == "plaza" {
+			w.pending, w.travel = -1, true
+			w.target = vec{X: -.8, Z: streetGate}
+			if f.Gate < w.gateRequest {
+				w.target = vec{Z: officeGate}
+			}
+		}
+		w.gateRequest = f.Gate
 	}
 	if w.approached != f.Approach {
 		w.approached = f.Approach
@@ -708,7 +737,7 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 	if spin := float32(w.keys.Axis("orbit")); spin != 0 {
 		w.orbit += spin * dt * 1.6
 	}
-	w.orbit = max(-math.Pi/2, min(math.Pi/2, w.orbit))
+	w.orbit = wrapAngle(w.orbit)
 	x, z := float32(w.keys.Axis("x")), float32(w.keys.Axis("z"))
 	if x != 0 || z != 0 {
 		w.pending = -1
@@ -725,7 +754,7 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 		}
 	}
 	w.promenadeTarget(dt)
-	delta := w.target.Sub(w.player)
+	delta := w.nextPavingPoint().Sub(w.player)
 	dist := delta.Len()
 	w.walking = dist > .01
 	if w.walking {
@@ -739,6 +768,16 @@ func (w *world) step(dt float32, f Floor, talk func(int)) {
 		stride := min(dt*speed, dist)
 		w.player = w.player.Add(delta.Scale(stride / dist))
 		w.crossDistrict()
+		if gate := w.campusExit(); gate != 0 {
+			w.travel, w.walking = false, false
+			w.target = w.player
+			if gate == EnterStreet {
+				w.toStreet(city.Crossing{Offset: w.player.X, Orbit: w.orbit})
+			} else {
+				talk(gate)
+			}
+			return
+		}
 		w.yaw = float32(math.Atan2(float64(delta.X), float64(delta.Z)))
 		w.stride(stride, speed)
 	} else if w.travel {
@@ -781,6 +820,13 @@ func (w *world) officeStep(dt float32, f Floor, talk func(int)) {
 		}
 	}
 	w.walking = w.officeWalk(dt)
+	if f.Level == 0 && f.Wing == 0 && w.player.Sub(officeExit()).Len() < .65 {
+		w.walking, w.travel, w.pending = false, false, -1
+		w.target = w.player
+		w.planner().route = nil
+		talk(LeaveOffice)
+		return
+	}
 	if f.FirstPerson && (x != 0 || z != 0) {
 		w.target = w.player
 	}
@@ -1079,24 +1125,34 @@ func (w *world) tap(x, y, width, height float32, f Floor) {
 
 // View is the studio office. arrive reports the room the player walked into.
 func View(cx *core.Scope, floor func() Floor, talk func(int), arrive func(room string), controls ...core.Node) core.Node {
-	return stage(cx, "studio", floor, talk, arrive, controls...)
+	return stage(cx, "studio", floor, talk, arrive, nil, controls...)
 }
 
 // Stage keeps one renderer while a player travels between locations. The
 // software adapter uses a projected navigation chart instead of the GPU pass.
-func Stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive func(string)) core.Node {
-	return stage(cx, id, floor, talk, arrive)
+func Stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive func(string), toStreet func(city.Crossing)) core.Node {
+	return stage(cx, id, floor, talk, arrive, toStreet)
 }
 
-func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive func(string), controls ...core.Node) core.Node {
-	w := &world{keys: input.NewActions(), arrive: arrive, inspect: talk}
+func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive func(string), toStreet func(city.Crossing), controls ...core.Node) core.Node {
+	w := &world{toStreet: toStreet, keys: input.NewActions(), arrive: arrive, inspect: talk}
 	cx.Untrack(func() {
 		w.office = floor().Office
 		w.upper = floor().Upper
 		w.level = floor().Level
 		w.hires = floor().Hires
-		w.walkRequest = floor().Walk
+		w.walkRequest, w.gateRequest = floor().Walk, floor().Gate
 		w.enter(floor().Room)
+		if !w.office && w.room == "plaza" {
+			switch floor().Entry {
+			case EnterStreet:
+				c := floor().Crossing
+				w.player, w.orbit, w.yaw = vec{X: c.Offset, Z: streetGate + .6}, c.Orbit, c.Orbit+math.Pi
+			case LeaveOffice:
+				w.player = vec{X: -.6, Z: officeGate - 1.2}
+			}
+			w.target = w.player
+		}
 	})
 	for _, key := range []string{"a", "d", "w", "s", "q", "e"} {
 		w.keys.Bind(key, input.Key(key))

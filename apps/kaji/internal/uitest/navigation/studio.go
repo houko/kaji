@@ -1799,3 +1799,43 @@ func CampusWalk(t *testing.T) {
 	app.Advance(3 * time.Second)
 	app.WaitFor("id:walk-west", 5*time.Second)
 }
+
+func CampusGate(t *testing.T) {
+	app, _ := fixture.StartTestApp(t, 1440, 960, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.WaitFor("id:campus-map", 12*time.Second)
+	app.Advance(time.Second)
+	app.Screenshot("ground/plaza")
+	app.Pan("id:campus-floor", core.Point{}, core.Point{X: 152})
+	app.Advance(300 * time.Millisecond)
+	app.Screenshot("ground/east")
+	app.Press("id:sky-compass")
+	app.Press("id:travel-product")
+	app.WaitFor("id:studio-floor", 15*time.Second)
+	app.Advance(time.Second)
+	waitStudioReady(app)
+	app.Screenshot("ground/office")
+	app.Press("id:studio-exit")
+	for range 24 {
+		app.Advance(400 * time.Millisecond)
+		if app.Exists("id:walk-city") {
+			break
+		}
+	}
+	app.WaitFor("id:walk-city", 5*time.Second)
+	app.Advance(time.Second)
+	app.Screenshot("ground/gate")
+	app.Press("id:walk-city")
+	app.Advance(3 * time.Second)
+	app.WaitFor("id:city-tram", 8*time.Second)
+	app.Advance(700 * time.Millisecond)
+	app.Screenshot("ground/avenue")
+	app.KeyDown("s")
+	app.Advance(300 * time.Millisecond)
+	app.KeyUp("s")
+	app.WaitFor("id:walk-studio", 8*time.Second)
+	app.Advance(time.Second)
+	app.Screenshot("ground/return")
+	app.Press("id:walk-studio")
+	app.Advance(3 * time.Second)
+	app.WaitFor("id:studio-floor", 15*time.Second)
+}

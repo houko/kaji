@@ -21,7 +21,7 @@ type party struct {
 	phase, seats, index             *core.Signal[int]
 	writing, atlas, night           *core.Signal[bool]
 	stars                           *core.Persisted[[]string]
-	jump, approach, walk            *core.Signal[int]
+	jump, approach, walk, gate      *core.Signal[int]
 	game                            *state.StudioState
 }
 
@@ -29,7 +29,7 @@ func newParty(cx *core.Scope) *party {
 	str := func() *core.Signal[string] { return core.NewSignal(cx, "") }
 	return &party{project: str(), captain: str(), brief: str(), report: str(), phase: core.NewSignal(cx, 0), seats: core.NewSignal(cx, 0), index: core.NewSignal(cx, 0),
 		writing: core.NewSignal(cx, false), atlas: core.NewSignal(cx, false), night: core.NewSignal(cx, false),
-		stars: core.NewPersisted(cx, "kaji.sky.stars", []string(nil), core.PersistOptions{}), walk: core.NewSignal(cx, 0), jump: core.NewSignal(cx, 0), approach: core.NewSignal(cx, 0)}
+		stars: core.NewPersisted(cx, "kaji.sky.stars", []string(nil), core.PersistOptions{}), walk: core.NewSignal(cx, 0), gate: core.NewSignal(cx, 0), jump: core.NewSignal(cx, 0), approach: core.NewSignal(cx, 0)}
 }
 
 // seatCount is the party's team size: the one picked, else the company's default team size, within the company's specialists per room.

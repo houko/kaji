@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/game/pkg/gameloop"
 	"github.com/nsgo-dev/game/pkg/input"
+	"github.com/nsgo-dev/game/pkg/scenemodel"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -56,13 +57,23 @@ func modal(id string, children []core.Node) core.Node {
 	}}
 }
 
+// CampusLink connects the western street entrance to the desktop campus. Compact clients return to their console.
+type CampusLink struct {
+	Connect func(*scenemodel.Built) error
+	Cross   func(Crossing)
+	Arrival *Crossing
+}
+
 // View mounts its input, scenery and game state only while the city is open.
-func View(cx *core.Scope, host string, back func(*core.Scope) string, leave func()) core.Node {
+func View(cx *core.Scope, host string, back func(*core.Scope) string, leave func(), campus *CampusLink) core.Node {
 	book := core.NewPersisted(cx, "kaji.city."+host, passport{}, core.PersistOptions{})
 	panel := core.NewSignal(cx, street)
 	night := core.NewSignal(cx, false)
 	near := core.NewSignal(cx, cafe)
 	w := walker{pos: vec{X: -5.4, Z: 5.45}, yaw: .39, tilt: .13, goal: street}
+	if campus != nil && campus.Arrival != nil {
+		w = campus.Arrival.walker()
+	}
 	view := core.NewSignal(cx, cameraView{})
 	refresh := func() {
 		c := view.GetUntracked()
@@ -121,6 +132,10 @@ func View(cx *core.Scope, host string, back func(*core.Scope) string, leave func
 			w.yaw += turn * seconds * 1.9
 		}
 		w.step(seconds, float32(keys.Axis("x")), float32(keys.Axis("z")), reduced)
+		if campus != nil && atCampus(w.pos) {
+			campus.Cross(w.crossing())
+			return
+		}
 		refresh()
 	}}
 	loop.Run(cx)
@@ -214,7 +229,7 @@ func View(cx *core.Scope, host string, back func(*core.Scope) string, leave func
 		view.Set(c)
 		refresh()
 	}, Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Overflow: core.Hidden}, Children: []core.Node{
-		core.Dynamic(func(cx *core.Scope) core.Node { return render(cx, view, &clock, night.Get()) }),
+		core.Dynamic(func(cx *core.Scope) core.Node { return render(cx, view, &clock, night.Get(), campus) }),
 		canvas, core.Dynamic(func(cx *core.Scope) core.Node {
 			switch v := panel.Get(); v {
 			case street:
