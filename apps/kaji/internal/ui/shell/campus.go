@@ -91,6 +91,8 @@ type journey struct {
 	startInTools *core.Persisted[bool]
 	party        *party
 	visited      *core.Persisted[[]string]
+	// fromControlRoom marks the return from the control room a narrow window showed in place of the world.
+	fromControlRoom bool
 }
 
 func newJourney(cx *core.Scope, app *state.AppState) *journey {
@@ -140,6 +142,12 @@ func newJourney(cx *core.Scope, app *state.AppState) *journey {
 		j.outing.Set(campusGrounds)
 		cx.Untrack(func() {
 			if app.CompactLayout.Get() {
+				// The world stays closed until the window is wide again, and then opens at the desk of the page the user left.
+				j.journal.Set(nav != state.NavStudio)
+				return
+			}
+			if j.fromControlRoom {
+				j.fromControlRoom = false
 				return
 			}
 			j.speaking.Set(-1)
@@ -352,29 +360,23 @@ func badge(id string, icon func() *core.SVG, label func() string, primary bool, 
 }
 
 // Keep the host subscription alive across excursions, but only mount one scene and input loop at a time.
-func (j *journey) excursion(cx *core.Scope, compact bool, normal func(*core.Scope) core.Node) core.Node {
+func (j *journey) excursion(cx *core.Scope, normal func(*core.Scope) core.Node) core.Node {
 	j.party.game = state.NewStudio(cx, j.app)
 	return core.Show{When: func() bool { return j.outing.Get() != campusGrounds }, Else: normal, Then: func(cx *core.Scope) core.Node {
 		back := locales.CampusMap
-		if compact {
-			back = locales.CampusField
-		}
 		leave := func() {
-			j.party.atlas.Set(!compact)
+			j.party.atlas.Set(true)
 			j.outing.Set(campusGrounds)
 		}
 		if dest := j.outing.GetUntracked(); dest == streetEntrance || dest == downtown {
-			var link *city.CampusLink
-			if !compact {
-				link = &city.CampusLink{Connect: studio.ConnectPlaza, Cross: func(c city.Crossing) {
-					j.travel(state.NavHome)
-					j.entry, j.crossing = studio.EnterStreet, c
-					j.outing.Set(campusGrounds)
-				}}
-				if dest == streetEntrance {
-					link.Arrival = &j.crossing
-					back, leave = locales.CampusPlaza, func() { link.Cross(city.Crossing{Offset: -.8, Orbit: math.Pi}) }
-				}
+			link := &city.CampusLink{Connect: studio.ConnectPlaza, Cross: func(c city.Crossing) {
+				j.travel(state.NavHome)
+				j.entry, j.crossing = studio.EnterStreet, c
+				j.outing.Set(campusGrounds)
+			}}
+			if dest == streetEntrance {
+				link.Arrival = &j.crossing
+				back, leave = locales.CampusPlaza, func() { link.Cross(city.Crossing{Offset: -.8, Orbit: math.Pi}) }
 			}
 			return city.View(cx, j.app.ActiveHostID.GetUntracked(), back, leave, link)
 		}
@@ -400,7 +402,7 @@ func (j *journey) world(cx *core.Scope, journal func(*core.Scope) core.Node) cor
 	})
 	room := func() location {
 		if j.journal.Get() {
-			return j.current(false)
+			return j.current()
 		}
 		return place(j.here.Get())
 	}

@@ -157,9 +157,12 @@ func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 		return true
 	}
 	header := core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(8, 14), Borders: core.Edges{Bottom: 1}},
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Borders: core.Edges{Bottom: 1}},
 		StyleFunc: func() core.Style {
-			return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+			if compact.Get() {
+				return phoneLine(cx, 8)
+			}
+			return core.Style{Padding: core.Symmetric(8, 14), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 		},
 		Children: []core.Node{
 			core.View{
@@ -193,9 +196,11 @@ func cleanupView(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 			core.View{
-				Style: core.Style{CornerRadius: 10, BorderWidth: 1, Overflow: core.Hidden},
 				StyleFunc: func() core.Style {
-					return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
+					if compact.Get() {
+						return core.Style{}
+					}
+					return core.Style{CornerRadius: 10, BorderWidth: 1, Overflow: core.Hidden, Background: colors.Surface(), BorderColor: colors.Border()}
 				},
 				Children: []core.Node{
 					header,
@@ -284,9 +289,12 @@ func cleanupRow(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 	}
 	return core.View{
 		TestID: "cleanup-row-" + id,
-		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(9, 14), Borders: core.Edges{Bottom: 1}},
+		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Borders: core.Edges{Bottom: 1}},
 		StyleFunc: func() core.Style {
-			return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+			if compact() {
+				return phoneLine(cx, 10)
+			}
+			return core.Style{Padding: core.Symmetric(9, 14), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 		},
 		Children: []core.Node{
 			cell(cleanupColCheck, motion.Checkbox{

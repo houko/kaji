@@ -15,13 +15,28 @@ import (
 func listOptions(cx *core.Scope, app *state.AppState, filterShown *core.Signal[bool]) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
+	return listOptionsMenu(cx, app, filterShown, motion.MenuFace{
+		Style: core.Style{Width: core.Pt(24), Height: core.Pt(24), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6, FlexShrink: core.NoShrink, Margin: core.Edges{Right: 3}},
+		StyleFunc: func() core.Style {
+			if sh.GroupingNow() == state.SidebarGroupProject || len(sh.HiddenProvenance.Get()) > 0 || app.SelectedLabelID.Get() != "" {
+				return core.Style{Background: colors.Now().Selection}
+			}
+			return core.Style{}
+		},
+		Children: []core.Node{ui.Icon(lucide.SlidersHorizontal, 15, colors.Muted)},
+	})
+}
+
+// listOptionsMenu is the options' menu under face, which shows its trigger: the menu owns the trigger's press, so the face is a plain view, as an IconButton would take the press with no handler.
+func listOptionsMenu(cx *core.Scope, app *state.AppState, filterShown *core.Signal[bool], face core.Node) core.Node {
+	sh := app.Shell
 	open := core.NewSignal(cx, false)
-	byProject := func() bool { return sh.SidebarGrouping.Get() == state.SidebarGroupProject }
+	byProject := func() bool { return sh.GroupingNow() == state.SidebarGroupProject }
 	toggle := func(testID string, label func() string, on func() bool, flip func()) core.Node {
 		return motion.MenuItem{TestID: testID, TextFunc: label, Checked: on, OnSelect: flip}
 	}
 	group := func(mode, testID string, label func() string) core.Node {
-		return toggle(testID, label, func() bool { return sh.SidebarGrouping.Get() == mode }, func() {
+		return toggle(testID, label, func() bool { return sh.GroupingNow() == mode }, func() {
 			_ = sh.SidebarGrouping.Set(mode)
 			_ = sh.SidebarProjectHint.Set(false)
 		})
@@ -37,17 +52,7 @@ func listOptions(cx *core.Scope, app *state.AppState, filterShown *core.Signal[b
 		LabelFunc:    func() string { return locales.ShellSidebarView(cx) },
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
-		// The menu owns the trigger's press, so the face is a plain view: an IconButton here would take the press with no handler.
-		Face: motion.MenuFace{
-			Style: core.Style{Width: core.Pt(24), Height: core.Pt(24), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6, FlexShrink: core.NoShrink, Margin: core.Edges{Right: 3}},
-			StyleFunc: func() core.Style {
-				if byProject() || len(sh.HiddenProvenance.Get()) > 0 || app.SelectedLabelID.Get() != "" {
-					return core.Style{Background: colors.Now().Selection}
-				}
-				return core.Style{}
-			},
-			Children: []core.Node{ui.Icon(lucide.SlidersHorizontal, 15, colors.Muted)},
-		},
+		Face:         face,
 		Children: []core.Node{
 			group(state.SidebarGroupStatus, "sidebar-group-status", func() string { return locales.ShellGroupByStatus(cx) }),
 			group(state.SidebarGroupProject, "sidebar-group-project", func() string { return locales.ShellGroupByProject(cx) }),
@@ -139,7 +144,7 @@ func projectHint(cx *core.Scope, app *state.AppState) core.Node {
 	sh := app.Shell
 	return core.Show{
 		When: func() bool {
-			return sh.SidebarProjectHint.Get() && sh.SidebarGrouping.Get() != state.SidebarGroupProject
+			return sh.SidebarProjectHint.Get() && sh.GroupingNow() != state.SidebarGroupProject
 		},
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{

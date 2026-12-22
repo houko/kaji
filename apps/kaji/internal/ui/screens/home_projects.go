@@ -97,23 +97,25 @@ func homeProjectMenu(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// homeProjectGroupTitle names a group of the project picker.
+func homeProjectGroupTitle(cx *core.Scope, g state.HomeProjectGroup) string {
+	switch g.Key {
+	case "pinned":
+		return locales.ShellPinned(cx)
+	case "all":
+		return locales.NavProjects(cx)
+	case "owner-":
+		return locales.HomeOtherProjects(cx)
+	}
+	return g.Owner
+}
+
 func projectGroup(cx *core.Scope, app *state.AppState, group func() state.HomeProjectGroup, index func() int, all func() []state.HomeProjectGroup, choose func(string)) core.Node {
 	colors := ui.ColorsOf(cx)
 	width := core.NewSignal(cx, core.Points(0))
 	key := group().Key
 	items := func() []state.HomeProject { return group().Items }
-	title := func() string {
-		switch key {
-		case "pinned":
-			return locales.ShellPinned(cx)
-		case "all":
-			return locales.NavProjects(cx)
-		case "owner-":
-			return locales.HomeOtherProjects(cx)
-		default:
-			return group().Owner
-		}
-	}
+	title := func() string { return homeProjectGroupTitle(cx, group()) }
 	header := []core.Node{core.Text{ContentFunc: func() string { return title() + "  " + strconv.Itoa(len(items())) }, MaxLines: 1, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)}, StyleFunc: ui.Colored(colors.Muted)}}
 	if strings.HasPrefix(key, "owner-") {
 		canMove := func(delta int) bool {
@@ -262,6 +264,18 @@ func homeBranchPicker(cx *core.Scope, app *state.AppState) core.Node {
 	}}
 }
 
+// matchBranches are the branches whose names contain query, whatever its case.
+func matchBranches(branches []string, query string) []string {
+	q := strings.ToLower(strings.TrimSpace(query))
+	var result []string
+	for _, b := range branches {
+		if strings.Contains(strings.ToLower(b), q) {
+			result = append(result, b)
+		}
+	}
+	return result
+}
+
 func branchChoices(cx *core.Scope, h *state.HomeState, defaultBranch string, choose func(string)) core.Node {
 	colors := ui.ColorsOf(cx)
 	branches := core.NewSignalFunc(cx, []string(nil), nil)
@@ -276,16 +290,7 @@ func branchChoices(cx *core.Scope, h *state.HomeState, defaultBranch string, cho
 		}
 		loading.Set(false)
 	})
-	matches := func() []string {
-		q := strings.ToLower(strings.TrimSpace(query.Get()))
-		var result []string
-		for _, b := range branches.Get() {
-			if strings.Contains(strings.ToLower(b), q) {
-				result = append(result, b)
-			}
-		}
-		return result
-	}
+	matches := func() []string { return matchBranches(branches.Get(), query.Get()) }
 	return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
 		motion.Input{TestID: "home-branch-search", Value: query.Get, OnChange: query.Set, AutoFocus: true,
 			LabelFunc: func() string { return locales.HomeBranchSearch(cx) }, PlaceholderFunc: func() string { return locales.HomeBranchSearch(cx) },

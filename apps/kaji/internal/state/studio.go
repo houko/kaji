@@ -23,12 +23,13 @@ type StudioState struct {
 	Busy      *core.Signal[bool]
 	Ready     *core.Signal[bool]
 	Staff     *core.Signal[[]protocol.StudioEmployee]
+	StaffRead *core.Signal[bool]                   // Staff is what the host answered
 	Profile   *core.Signal[protocol.StudioProfile] // the host's company, shared with every view through AppState.StudioCompany
 	staffRead uint64
 }
 
 func NewStudio(cx *core.Scope, app *AppState) *StudioState {
-	s := &StudioState{app: app, cx: cx, lifetime: cx.Context(), Busy: core.NewSignal(cx, false), Ready: core.NewSignal(cx, false), Staff: core.NewSignalFunc(cx, []protocol.StudioEmployee(nil), slices.Equal[[]protocol.StudioEmployee]), Profile: app.StudioCompany.Profile}
+	s := &StudioState{app: app, cx: cx, lifetime: cx.Context(), Busy: core.NewSignal(cx, false), Ready: core.NewSignal(cx, false), Staff: core.NewSignalFunc(cx, []protocol.StudioEmployee(nil), slices.Equal[[]protocol.StudioEmployee]), StaffRead: core.NewSignal(cx, false), Profile: app.StudioCompany.Profile}
 	cx.Effect(func() {
 		_ = app.ConnGen.Get()
 		if app.ConnStatus.Get() == "connected" {
@@ -351,6 +352,7 @@ func (s *StudioState) refreshStaff() {
 				return
 			}
 			s.Staff.Set(people)
+			s.StaffRead.Set(true)
 		})
 	}()
 }

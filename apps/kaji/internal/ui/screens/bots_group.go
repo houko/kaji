@@ -320,10 +320,12 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[bool
 					},
 				},
 			},
-			// Header: the desktop's name, badges and actions over its tabs; a phone titles the navigation bar and keeps the actions under ⋯ (botGroupPhoneMenu).
+			// Header: the desktop's name, badges and actions over its tabs; a phone titles its page header and keeps the actions under ⋯ (botGroupPhoneMenu).
 			core.Show{
 				When: compact.Get,
-				Then: func(cx *core.Scope) core.Node { return botGroupPhoneTabs(cx, app, groupNeedsYouCount) },
+				Then: func(cx *core.Scope) core.Node {
+					return botGroupPhonePage(cx, app, botGroupPage{draft: draft, replyTo: replyTo, editName: editName, editDesc: editDesc, memDraft: memDraft, members: members, active: activeAgents, needsYou: groupNeedsYouCount, mention: appendMention, send: sendGroup, update: updateGroup, toggleMember: toggleGroupMember})
+				},
 				Else: func(cx *core.Scope) core.Node {
 					return core.View{
 						Style: core.Style{Padding: core.Edges{Top: 16, Bottom: 0}, Borders: core.Edges{Bottom: 1}},
@@ -466,43 +468,122 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[bool
 				},
 			},
 
-			// Tab Content
-			core.Show{
-				When: func() bool { return app.Bots.ActiveGroupTab.Get() == state.BotGroupTabChat },
-				Then: func(cx *core.Scope) core.Node {
-					return botGroupChatTab(cx, app, draft, replyTo, members, activeAgents, appendMention, sendGroup)
-				},
-				Else: func(cx *core.Scope) core.Node {
-					return core.Scroll{
-						Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
-						Children: []core.Node{
-							core.View{
-								Style:     core.Style{Width: core.Pct(100), MaxWidth: core.Pt(880), AlignSelf: core.AlignCenter, Gap: 20},
-								StyleFunc: compactPadding(compact, core.Edges{Top: 20, Right: 24, Bottom: 72, Left: 24}),
-								Children: []core.Node{
-									core.Show{
-										When: func() bool { return app.Bots.ActiveGroupTab.Get() == state.BotGroupTabWork },
-										Then: func(cx *core.Scope) core.Node { return botGroupWorkTab(cx, app) },
-										Else: func(cx *core.Scope) core.Node {
-											return core.Show{
-												When: func() bool { return app.Bots.ActiveGroupTab.Get() == state.BotGroupTabMemory },
-												Then: func(cx *core.Scope) core.Node {
-													return botGroupMemoryTab(cx, app, memDraft, fileName, fileBody)
-												},
-												Else: func(cx *core.Scope) core.Node {
-													return botGroupSettingsTab(cx, app, editName, editDesc, members, updateGroup, toggleGroupMember)
-												},
-											}
+			// Tab Content; a phone's is part of botGroupPhonePage.
+			core.Show{When: func() bool { return !compact.Get() }, Then: func(*core.Scope) core.Node {
+				return core.Show{
+					When: func() bool { return app.Bots.ActiveGroupTab.Get() == state.BotGroupTabChat },
+					Then: func(cx *core.Scope) core.Node {
+						return botGroupChatTab(cx, app, draft, replyTo, members, activeAgents, appendMention, sendGroup)
+					},
+					Else: func(cx *core.Scope) core.Node {
+						return core.Scroll{
+							Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+							Children: []core.Node{
+								core.View{
+									Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(880), AlignSelf: core.AlignCenter, Gap: 20, Padding: core.Edges{Top: 20, Right: 24, Bottom: 72, Left: 24}},
+									Children: []core.Node{
+										core.Show{
+											When: func() bool { return app.Bots.ActiveGroupTab.Get() == state.BotGroupTabWork },
+											Then: func(cx *core.Scope) core.Node { return botGroupWorkTab(cx, app) },
+											Else: func(cx *core.Scope) core.Node {
+												return core.Show{
+													When: func() bool { return app.Bots.ActiveGroupTab.Get() == state.BotGroupTabMemory },
+													Then: func(cx *core.Scope) core.Node {
+														return botGroupMemoryTab(cx, app, memDraft, fileName, fileBody)
+													},
+													Else: func(cx *core.Scope) core.Node {
+														return botGroupSettingsTab(cx, app, editName, editDesc, members, updateGroup, toggleGroupMember)
+													},
+												}
+											},
 										},
 									},
 								},
 							},
-						},
-					}
-				},
-			},
+						}
+					},
+				}
+			}},
 		},
 	}
+}
+
+// groupMentions are the members, and all of them, that the @ being typed at the end of text could name.
+func groupMentions(cx *core.Scope, draft string, members []protocol.Bot) []groupMentionChoice {
+	_, query, active := extractTrailingMentionQuery(draft)
+	if !active {
+		return nil
+	}
+	var out []groupMentionChoice
+	if query == "" || strings.Contains("all", query) || strings.Contains("everyone", query) {
+		out = append(out, groupMentionChoice{
+			Key:    "all",
+			Handle: "all",
+			Title:  locales.BotsGroupMentionAll(cx),
+			Detail: locales.BotsGroupMentionAllDesc(cx),
+			IsAll:  true,
+		})
+	}
+	for _, m := range members {
+		if m.Paused {
+			continue
+		}
+		if query == "" || strings.Contains(strings.ToLower(m.Handle), query) || strings.Contains(strings.ToLower(m.Name), query) {
+			out = append(out, groupMentionChoice{
+				Key:    m.ID,
+				Handle: m.Handle,
+				Title:  fmt.Sprintf("%s (@%s)", m.Name, m.Handle),
+				Detail: m.Purpose,
+			})
+		}
+	}
+	return out
+}
+
+// botLabelForAgent names the bot whose turn in a group ag runs (tracked).
+func botLabelForAgent(app *state.AppState, ag protocol.AgentSnapshot) (name, handle string) {
+	bid := ""
+	if ag.Labels != nil {
+		bid = ag.Labels["kaji.bot_id"]
+		handle = ag.Labels["kaji.bot_handle"]
+	}
+	for _, b := range app.Bots.Bots.Get() {
+		if b.ID == bid {
+			return b.Name, b.Handle
+		}
+	}
+	if handle != "" {
+		return handle, handle
+	}
+	return ag.Title, ""
+}
+
+// latestTurnStream is what agentID has written since the last message to it, and its last three tool calls (tracked).
+func latestTurnStream(app *state.AppState, agentID string) (text string, tools []protocol.TimelineItem) {
+	rows := app.TimelineSignal(agentID).Get()
+	if len(rows) == 0 {
+		return "", nil
+	}
+	start := 0
+	for i := len(rows) - 1; i >= 0; i-- {
+		if rows[i].Item.Type == protocol.TimelineUserMessage {
+			start = i + 1
+			break
+		}
+	}
+	var b strings.Builder
+	for _, r := range rows[start:] {
+		switch r.Item.Type {
+		case protocol.TimelineAssistantMessage:
+			b.WriteString(r.Item.Text)
+		case protocol.TimelineToolCall:
+			tools = append(tools, r.Item)
+		}
+	}
+	if len(tools) > 3 {
+		tools = tools[len(tools)-3:]
+	}
+	return strings.TrimSpace(b.String()), tools
 }
 
 func botGroupChatTab(
@@ -517,36 +598,7 @@ func botGroupChatTab(
 ) core.Node {
 	colors := ui.ColorsOf(cx)
 
-	mentionSuggestions := core.NewMemoFunc(cx, func() []groupMentionChoice {
-		_, query, active := extractTrailingMentionQuery(draft.Get())
-		if !active {
-			return nil
-		}
-		var out []groupMentionChoice
-		if query == "" || strings.Contains("all", query) || strings.Contains("everyone", query) {
-			out = append(out, groupMentionChoice{
-				Key:    "all",
-				Handle: "all",
-				Title:  locales.BotsGroupMentionAll(cx),
-				Detail: locales.BotsGroupMentionAllDesc(cx),
-				IsAll:  true,
-			})
-		}
-		for _, m := range members.Get() {
-			if m.Paused {
-				continue
-			}
-			if query == "" || strings.Contains(strings.ToLower(m.Handle), query) || strings.Contains(strings.ToLower(m.Name), query) {
-				out = append(out, groupMentionChoice{
-					Key:    m.ID,
-					Handle: m.Handle,
-					Title:  fmt.Sprintf("%s (@%s)", m.Name, m.Handle),
-					Detail: m.Purpose,
-				})
-			}
-		}
-		return out
-	}, nil)
+	mentionSuggestions := core.NewMemoFunc(cx, func() []groupMentionChoice { return groupMentions(cx, draft.Get(), members.Get()) }, nil)
 
 	applyMentionChoice := func(handle string) {
 		prefix, _, ok := extractTrailingMentionQuery(draft.GetUntracked())
@@ -555,50 +607,6 @@ func botGroupChatTab(
 			return
 		}
 		draft.Set(prefix + "@" + handle + " ")
-	}
-
-	botLabelForAgent := func(ag protocol.AgentSnapshot) (name, handle string) {
-		bid := ""
-		if ag.Labels != nil {
-			bid = ag.Labels["kaji.bot_id"]
-			handle = ag.Labels["kaji.bot_handle"]
-		}
-		for _, b := range app.Bots.Bots.Get() {
-			if b.ID == bid {
-				return b.Name, b.Handle
-			}
-		}
-		if handle != "" {
-			return handle, handle
-		}
-		return ag.Title, ""
-	}
-
-	latestTurnStream := func(agentID string) (text string, tools []protocol.TimelineItem) {
-		rows := app.TimelineSignal(agentID).Get()
-		if len(rows) == 0 {
-			return "", nil
-		}
-		start := 0
-		for i := len(rows) - 1; i >= 0; i-- {
-			if rows[i].Item.Type == protocol.TimelineUserMessage {
-				start = i + 1
-				break
-			}
-		}
-		var b strings.Builder
-		for _, r := range rows[start:] {
-			switch r.Item.Type {
-			case protocol.TimelineAssistantMessage:
-				b.WriteString(r.Item.Text)
-			case protocol.TimelineToolCall:
-				tools = append(tools, r.Item)
-			}
-		}
-		if len(tools) > 3 {
-			tools = tools[len(tools)-3:]
-		}
-		return strings.TrimSpace(b.String()), tools
 	}
 
 	return core.View{
@@ -940,7 +948,7 @@ func botGroupChatTab(
 																			ui.Icon(lucide.Bot, 14, colors.Accent),
 																			core.Text{
 																				ContentFunc: func() string {
-																					name, _ := botLabelForAgent(item())
+																					name, _ := botLabelForAgent(app, item())
 																					return name
 																				},
 																				Style:     core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold},
@@ -948,7 +956,7 @@ func botGroupChatTab(
 																			},
 																			core.Text{
 																				ContentFunc: func() string {
-																					_, handle := botLabelForAgent(item())
+																					_, handle := botLabelForAgent(app, item())
 																					if handle != "" {
 																						return "@" + handle
 																					}
@@ -1040,7 +1048,7 @@ func botGroupChatTab(
 															},
 															core.Show{
 																When: func() bool {
-																	_, tools := latestTurnStream(item().ID)
+																	_, tools := latestTurnStream(app, item().ID)
 																	return len(tools) > 0
 																},
 																Then: func(cx *core.Scope) core.Node {
@@ -1048,7 +1056,7 @@ func botGroupChatTab(
 																		Style: core.Style{Gap: 4},
 																		Children: []core.Node{
 																			core.Each(func() []protocol.TimelineItem {
-																				_, tools := latestTurnStream(item().ID)
+																				_, tools := latestTurnStream(app, item().ID)
 																				return tools
 																			}, func(ti protocol.TimelineItem) string { return ti.ID },
 																				func(cx *core.Scope, ti func() protocol.TimelineItem, _ func() int) core.Node {
@@ -1080,13 +1088,13 @@ func botGroupChatTab(
 															},
 															core.Show{
 																When: func() bool {
-																	txt, _ := latestTurnStream(item().ID)
+																	txt, _ := latestTurnStream(app, item().ID)
 																	return txt != ""
 																},
 																Then: func(cx *core.Scope) core.Node {
 																	return ui.TextView{
 																		MarkdownFunc: func() string {
-																			txt, _ := latestTurnStream(item().ID)
+																			txt, _ := latestTurnStream(app, item().ID)
 																			return txt
 																		},
 																		Selectable: true,
@@ -1705,6 +1713,162 @@ func botGroupMemoryTab(
 	}
 }
 
+// botGroupProfileSection is the open group's settings: its name and description, routing, lead, handoffs and read-only.
+func botGroupProfileSection(cx *core.Scope, app *state.AppState, editName, editDesc *core.Signal[string], members *core.Memo[[]protocol.Bot], updateGroup func(func(*protocol.BotGroup))) core.Node {
+	return motion.FormSection{
+		TitleFunc: func() string { return locales.BotsGroupSettings(cx) },
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(10, 14)},
+				Children: []core.Node{
+					core.View{
+						Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(180)},
+						Children: []core.Node{
+							motion.Input{
+								TestID:          "bot-group-settings-name",
+								Value:           editName.Get,
+								OnChange:        editName.Set,
+								PlaceholderFunc: func() string { return locales.BotsFieldName(cx) },
+							},
+						},
+					},
+					core.View{
+						Style: core.Style{FlexGrow: 2, MinWidth: core.Pt(220)},
+						Children: []core.Node{
+							motion.Input{
+								TestID:          "bot-group-settings-desc",
+								Value:           editDesc.Get,
+								OnChange:        editDesc.Set,
+								PlaceholderFunc: func() string { return locales.BotsFieldPurpose(cx) },
+							},
+						},
+					},
+					motion.Action{
+						TestID:   "bot-group-settings-save",
+						TextFunc: func() string { return locales.ActionSave(cx) },
+						Variant:  ui.ButtonSecondary,
+						Size:     ui.SizeSmall,
+						OnPress: func() {
+							name := strings.TrimSpace(editName.GetUntracked())
+							if name == "" {
+								return
+							}
+							updateGroup(func(cp *protocol.BotGroup) {
+								cp.Name = name
+								cp.Description = strings.TrimSpace(editDesc.GetUntracked())
+							})
+						},
+					},
+				},
+			},
+			motion.FormRow{
+				TitleFunc: func() string { return locales.BotsGroupRoutingLabel(cx) },
+				Control: motion.Select[string]{
+					TestID: "bot-group-routing-select",
+					Value: func() string {
+						if g := app.Bots.SelectedGroup(); g != nil {
+							return string(g.EffectiveRoutingMode())
+						}
+						return string(protocol.BotGroupRoutingLead)
+					},
+					OptionsFunc: func() []ui.Option[string] {
+						return []ui.Option[string]{
+							{Value: string(protocol.BotGroupRoutingAuto), Label: locales.BotsGroupRoutingAuto(cx)},
+							{Value: string(protocol.BotGroupRoutingLead), Label: locales.BotsGroupRoutingLead(cx)},
+							{Value: string(protocol.BotGroupRoutingAll), Label: locales.BotsGroupRoutingAll(cx)},
+							{Value: string(protocol.BotGroupRoutingMentionOnly), Label: locales.BotsGroupRoutingMentionOnly(cx)},
+						}
+					},
+					OnChange: func(v string) {
+						updateGroup(func(cp *protocol.BotGroup) {
+							cp.RoutingMode = protocol.BotGroupRoutingMode(v)
+						})
+					},
+				},
+			},
+			motion.FormRow{
+				TitleFunc: func() string { return locales.BotsGroupLeadLabel(cx) },
+				Control: motion.Select[string]{
+					TestID: "bot-group-lead-select",
+					Value: func() string {
+						if g := app.Bots.SelectedGroup(); g != nil {
+							return g.LeadBotID
+						}
+						return ""
+					},
+					OptionsFunc: func() []ui.Option[string] {
+						opts := []ui.Option[string]{{Value: "", Label: locales.BotsGroupLeadAuto(cx)}}
+						for _, m := range members.Get() {
+							opts = append(opts, ui.Option[string]{Value: m.ID, Label: fmt.Sprintf("%s (@%s)", m.Name, m.Handle)})
+						}
+						return opts
+					},
+					OnChange: func(v string) {
+						updateGroup(func(cp *protocol.BotGroup) {
+							cp.LeadBotID = v
+						})
+					},
+				},
+			},
+			motion.FormRow{
+				TitleFunc: func() string { return locales.BotsGroupMaxHopsLabel(cx) },
+				Control: motion.Select[string]{
+					TestID: "bot-group-max-hops-select",
+					Value: func() string {
+						if g := app.Bots.SelectedGroup(); g != nil {
+							if g.DisableAutoHandoff {
+								return "0"
+							}
+							return strconv.Itoa(g.EffectiveMaxAutoHops())
+						}
+						return "4"
+					},
+					OptionsFunc: func() []ui.Option[string] {
+						return []ui.Option[string]{
+							{Value: "0", Label: locales.BotsGroupHandoffsOff(cx)},
+							{Value: "2", Label: "2"},
+							{Value: "4", Label: "4"},
+							{Value: "6", Label: "6"},
+							{Value: "8", Label: "8"},
+						}
+					},
+					OnChange: func(v string) {
+						updateGroup(func(cp *protocol.BotGroup) {
+							if v == "0" {
+								cp.DisableAutoHandoff = true
+								cp.MaxAutoHops = 0
+								return
+							}
+							cp.DisableAutoHandoff = false
+							if n, err := strconv.Atoi(v); err == nil && n > 0 {
+								cp.MaxAutoHops = n
+							}
+						})
+					},
+				},
+			},
+			motion.FormRow{
+				TitleFunc:  func() string { return locales.BotsGroupReadOnlyLabel(cx) },
+				DetailFunc: func() string { return locales.BotsGroupReadOnlyDetail(cx) },
+				Control: motion.Switch{
+					TestID: "bot-group-readonly-switch",
+					Checked: func() bool {
+						if g := app.Bots.SelectedGroup(); g != nil {
+							return g.ReadOnly
+						}
+						return false
+					},
+					OnChange: func(v bool) {
+						updateGroup(func(cp *protocol.BotGroup) {
+							cp.ReadOnly = v
+						})
+					},
+				},
+			},
+		},
+	}
+}
+
 func botGroupSettingsTab(
 	cx *core.Scope,
 	app *state.AppState,
@@ -1719,158 +1883,7 @@ func botGroupSettingsTab(
 		TestID: "bot-group-members-panel",
 		Style:  core.Style{Gap: 18},
 		Children: []core.Node{
-			motion.FormSection{
-				TitleFunc: func() string { return locales.BotsGroupSettings(cx) },
-				Children: []core.Node{
-					core.View{
-						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(10, 14)},
-						Children: []core.Node{
-							core.View{
-								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(180)},
-								Children: []core.Node{
-									motion.Input{
-										TestID:          "bot-group-settings-name",
-										Value:           editName.Get,
-										OnChange:        editName.Set,
-										PlaceholderFunc: func() string { return locales.BotsFieldName(cx) },
-									},
-								},
-							},
-							core.View{
-								Style: core.Style{FlexGrow: 2, MinWidth: core.Pt(220)},
-								Children: []core.Node{
-									motion.Input{
-										TestID:          "bot-group-settings-desc",
-										Value:           editDesc.Get,
-										OnChange:        editDesc.Set,
-										PlaceholderFunc: func() string { return locales.BotsFieldPurpose(cx) },
-									},
-								},
-							},
-							motion.Action{
-								TestID:   "bot-group-settings-save",
-								TextFunc: func() string { return locales.ActionSave(cx) },
-								Variant:  ui.ButtonSecondary,
-								Size:     ui.SizeSmall,
-								OnPress: func() {
-									name := strings.TrimSpace(editName.GetUntracked())
-									if name == "" {
-										return
-									}
-									updateGroup(func(cp *protocol.BotGroup) {
-										cp.Name = name
-										cp.Description = strings.TrimSpace(editDesc.GetUntracked())
-									})
-								},
-							},
-						},
-					},
-					motion.FormRow{
-						TitleFunc: func() string { return locales.BotsGroupRoutingLabel(cx) },
-						Control: motion.Select[string]{
-							TestID: "bot-group-routing-select",
-							Value: func() string {
-								if g := app.Bots.SelectedGroup(); g != nil {
-									return string(g.EffectiveRoutingMode())
-								}
-								return string(protocol.BotGroupRoutingLead)
-							},
-							OptionsFunc: func() []ui.Option[string] {
-								return []ui.Option[string]{
-									{Value: string(protocol.BotGroupRoutingAuto), Label: locales.BotsGroupRoutingAuto(cx)},
-									{Value: string(protocol.BotGroupRoutingLead), Label: locales.BotsGroupRoutingLead(cx)},
-									{Value: string(protocol.BotGroupRoutingAll), Label: locales.BotsGroupRoutingAll(cx)},
-									{Value: string(protocol.BotGroupRoutingMentionOnly), Label: locales.BotsGroupRoutingMentionOnly(cx)},
-								}
-							},
-							OnChange: func(v string) {
-								updateGroup(func(cp *protocol.BotGroup) {
-									cp.RoutingMode = protocol.BotGroupRoutingMode(v)
-								})
-							},
-						},
-					},
-					motion.FormRow{
-						TitleFunc: func() string { return locales.BotsGroupLeadLabel(cx) },
-						Control: motion.Select[string]{
-							TestID: "bot-group-lead-select",
-							Value: func() string {
-								if g := app.Bots.SelectedGroup(); g != nil {
-									return g.LeadBotID
-								}
-								return ""
-							},
-							OptionsFunc: func() []ui.Option[string] {
-								opts := []ui.Option[string]{{Value: "", Label: locales.BotsGroupLeadAuto(cx)}}
-								for _, m := range members.Get() {
-									opts = append(opts, ui.Option[string]{Value: m.ID, Label: fmt.Sprintf("%s (@%s)", m.Name, m.Handle)})
-								}
-								return opts
-							},
-							OnChange: func(v string) {
-								updateGroup(func(cp *protocol.BotGroup) {
-									cp.LeadBotID = v
-								})
-							},
-						},
-					},
-					motion.FormRow{
-						TitleFunc: func() string { return locales.BotsGroupMaxHopsLabel(cx) },
-						Control: motion.Select[string]{
-							TestID: "bot-group-max-hops-select",
-							Value: func() string {
-								if g := app.Bots.SelectedGroup(); g != nil {
-									if g.DisableAutoHandoff {
-										return "0"
-									}
-									return strconv.Itoa(g.EffectiveMaxAutoHops())
-								}
-								return "4"
-							},
-							OptionsFunc: func() []ui.Option[string] {
-								return []ui.Option[string]{
-									{Value: "0", Label: locales.BotsGroupHandoffsOff(cx)},
-									{Value: "2", Label: "2"},
-									{Value: "4", Label: "4"},
-									{Value: "6", Label: "6"},
-									{Value: "8", Label: "8"},
-								}
-							},
-							OnChange: func(v string) {
-								updateGroup(func(cp *protocol.BotGroup) {
-									if v == "0" {
-										cp.DisableAutoHandoff = true
-										cp.MaxAutoHops = 0
-										return
-									}
-									cp.DisableAutoHandoff = false
-									if n, err := strconv.Atoi(v); err == nil && n > 0 {
-										cp.MaxAutoHops = n
-									}
-								})
-							},
-						},
-					},
-					motion.FormRow{
-						TitleFunc:  func() string { return locales.BotsGroupReadOnlyLabel(cx) },
-						DetailFunc: func() string { return locales.BotsGroupReadOnlyDetail(cx) },
-						Control: motion.Switch{
-							TestID: "bot-group-readonly-switch",
-							Checked: func() bool {
-								if g := app.Bots.SelectedGroup(); g != nil {
-									return g.ReadOnly
-								}
-								return false
-							},
-							OnChange: func(v bool) {
-								updateGroup(func(cp *protocol.BotGroup) {
-									cp.ReadOnly = v
-								})
-							},
-						},
-					},
-				},
-			},
+			botGroupProfileSection(cx, app, editName, editDesc, members, updateGroup),
 
 			// Members Management
 			core.View{

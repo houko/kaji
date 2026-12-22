@@ -154,6 +154,7 @@ func TestKajiShareSheetWaitsForSwitchedHost(t *testing.T) { mobile.ShareSheetWai
 func TestKajiCompactMobileLayout(t *testing.T)            { mobile.CompactMobileLayout(t) }
 func TestKajiMobileShell(t *testing.T)                    { mobile.MobileShell(t) }
 func TestKajiMobileNewTask(t *testing.T)                  { mobile.MobileNewTask(t) }
+func TestKajiMobileSpaces(t *testing.T)                   { mobile.MobileSpaces(t) }
 func TestKajiMobileHomeRows(t *testing.T)                 { mobile.MobileHomeRows(t) }
 
 func TestKajiTaskFamily(t *testing.T)             { navigation.TaskFamily(t) }
@@ -306,8 +307,8 @@ func TestKajiStudioDelivery(t *testing.T)     { navigation.StudioDelivery(t) }
 func TestKajiStudioLiveCodex(t *testing.T)    { navigation.StudioLiveCodex(t) }
 func TestKajiStudioRecovery(t *testing.T)     { navigation.StudioRecovery(t) }
 func TestKajiStudioProject(t *testing.T)      { navigation.StudioProject(t) }
+func TestKajiMobileControlRoom(t *testing.T)  { mobile.MobileControlRoom(t) }
 func TestKajiStudioMobile(t *testing.T)       { mobile.StudioMobile(t) }
-func TestKajiFieldConsole(t *testing.T)       { navigation.FieldConsole(t) }
 func TestKajiCity(t *testing.T)               { navigation.City(t) }
 func TestKajiBeach(t *testing.T)              { navigation.Beach(t) }
 func TestKajiCampusGate(t *testing.T)         { navigation.CampusGate(t) }

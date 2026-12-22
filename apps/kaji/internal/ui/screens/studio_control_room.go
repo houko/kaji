@@ -7,7 +7,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -55,6 +54,8 @@ type controlEmployee struct {
 	Permissions   []protocol.AgentPermissionRequest
 	Questions     []protocol.AgentQuestionRequest
 	StaffRecord   *protocol.StudioEmployee
+	// SpokenFor marks one whose order waits on the row of a teammate (speakForOrders).
+	SpokenFor bool
 }
 
 type controlSummary struct {
@@ -99,6 +100,19 @@ func controlStatusLabel(cx *core.Scope, st controlStatus) string {
 	default:
 		return locales.StudioIdle(cx)
 	}
+}
+
+// controlWaitText is why the employee waits. An agent's snapshot carries a code such as "finished" rather than a sentence, which is named in the app's language.
+func controlWaitText(cx *core.Scope, reason string) string {
+	switch protocol.AttentionKind(reason) {
+	case protocol.AttentionFinished:
+		return locales.AttentionReady(cx)
+	case protocol.AttentionError:
+		return locales.AttentionFailed(cx)
+	case protocol.AttentionPermission:
+		return locales.AttentionNeedsPermission(cx)
+	}
+	return reason
 }
 
 func controlStatusSeat(st controlStatus) string {
@@ -722,8 +736,8 @@ func reassignEmployeePayload(emp controlEmployee, targetLevel int, targetRoom st
 	return updated, beam, true
 }
 
-// pickAutoDispatchRoom picks the least-busy assignable room on the given floor.
-func pickAutoDispatchRoom(list []controlEmployee, level int) string {
+// pickAutoDispatchRoom picks the least-busy assignable room on the given floor. The host refuses project work in engineering and launch without a check command, which this deck does not ask for, so a project order goes to another room.
+func pickAutoDispatchRoom(list []controlEmployee, level int, project bool) string {
 	busy := map[string]int{}
 	staffed := map[string]int{}
 	for _, e := range list {
@@ -738,7 +752,7 @@ func pickAutoDispatchRoom(list []controlEmployee, level int) string {
 	bestRoom := "product"
 	bestScore := 1 << 30
 	for _, r := range rooms {
-		if !r.assignable() {
+		if !r.assignable() || project && (r.id == "engineering" || r.id == "launch") {
 			continue
 		}
 		score := busy[r.id]*10 - min(staffed[r.id], 3)
@@ -780,182 +794,13 @@ func newBeamID() uint64 {
 
 func studioControlRoomOverlay(cx *core.Scope, deps controlRoomDeps) core.Node {
 	cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, deps.exitControl)
-	statusFilter := core.NewSignal(cx, "all")
-	allFloors := core.NewSignal(cx, true)
-	commandText := core.NewSignal(cx, "")
-	replyText := core.NewSignal(cx, "")
-	bottomTab := core.NewSignal(cx, "dispatch") // "dispatch" | "broadcast"
-	dispatchRoom := core.NewSignal(cx, "auto")
-	dispatchText := core.NewSignal(cx, "")
-	broadcastText := core.NewSignal(cx, "")
-	moveLevel := core.NewSignal(cx, -1)
-	moveRoom := core.NewSignal(cx, "")
-
-	gold := func() core.Color { return core.RGB(0xffda88) }
-	teal := func() core.Color { return core.RGB(0x77e6cc) }
-	white := func() core.Color { return core.RGB(0xffffff) }
-	muted := func() core.Color { return core.RGB(0x9fb6d2) }
+	d := newControlDesk(cx, deps)
+	statusFilter, allFloors, bottomTab := d.statusFilter, d.allFloors, d.bottomTab
+	roster, selectEmployee, clearSelection, sendBroadcast := d.roster, d.selectEmployee, d.clearSelection, d.sendBroadcast
+	dispatchText, broadcastText, sendGlobalDispatch := d.dispatchText, d.broadcastText, d.sendGlobalDispatch
+	gold, teal, white, muted := ctrlGold, ctrlTeal, ctrlWhite, ctrlMuted
 	glass := core.RGBA(0x09162a, .91)
 	cardBg := core.RGBA(0x132642, .88)
-
-	roster := core.NewMemoFunc(cx, func() []controlEmployee {
-		return buildControlRoster(
-			deps.game.Staff.Get(),
-			deps.items(),
-			deps.bots(),
-			deps.app.Agents.Get(),
-			deps.house.Get(),
-			deps.floors(),
-			time.Now(),
-		)
-	}, func(a, b []controlEmployee) bool { return false }).Get
-
-	selectEmployee := func(e controlEmployee) {
-		if e.Level >= 0 && e.Level < deps.floors() && e.Level != deps.floorIndex.GetUntracked() {
-			deps.floorIndex.Set(e.Level)
-		}
-		deps.selectedID.Set(e.ID)
-		deps.focusRoom.Set(e.Room)
-		deps.focusSeat.Set(e.Seat)
-		moveLevel.Set(e.Level)
-		moveRoom.Set(e.Room)
-		replyText.Set("")
-	}
-
-	clearSelection := func() {
-		deps.selectedID.Set("")
-		deps.focusRoom.Set("")
-		deps.focusSeat.Set(-1)
-	}
-
-	dispatchOrder := func(roomID string, level int, botID, brief string, beamKind string) {
-		brief = strings.TrimSpace(brief)
-		if brief == "" {
-			return
-		}
-		order := protocol.StudioOrder{
-			BotID:     botID,
-			ProjectID: deps.projectID(),
-			Room:      roomID,
-			Level:     level,
-			Upper:     level > 0,
-			Brief:     brief,
-			Seats:     deps.seatCount(),
-		}
-		starter := deps.defaultStarter(roomID, level)
-		deps.emitBeam("@ceo", roomID, -1, beamKind)
-		deps.game.Dispatch(order, starter, func(protocol.BotItem) {
-			deps.app.NotifyInfo(locales.StudioControlSent(cx))
-		})
-	}
-
-	sendInlineCommand := func(emp controlEmployee) {
-		text := strings.TrimSpace(commandText.GetUntracked())
-		if text == "" {
-			return
-		}
-		plan := planControlCommand(emp, text)
-		commandText.Set("")
-		deps.emitBeam("@ceo", plan.Room, emp.Seat, plan.BeamKind)
-		switch plan.Route {
-		case routeSteer:
-			deps.game.CommandAgent(plan.AgentID, plan.Text, true, func(ok bool) {
-				if ok {
-					deps.app.NotifyInfo(locales.StudioControlSent(cx))
-				}
-			})
-		case routeAgent:
-			deps.game.CommandAgent(plan.AgentID, plan.Text, false, func(ok bool) {
-				if ok {
-					deps.app.NotifyInfo(locales.StudioControlSent(cx))
-				}
-			})
-		case routeMissionNote:
-			if it := deps.find(plan.MissionID); it.ID != "" {
-				deps.game.ControlMission(it, protocol.StudioControl{Action: "note", Assignment: plan.Text})
-				deps.app.NotifyInfo(locales.StudioControlSent(cx))
-			}
-		default:
-			dispatchOrder(plan.Room, plan.Level, plan.BotID, plan.Text, "dispatch")
-		}
-	}
-
-	sendGlobalDispatch := func() {
-		brief := strings.TrimSpace(dispatchText.GetUntracked())
-		if brief == "" {
-			return
-		}
-		level := deps.floorIndex.GetUntracked()
-		target := dispatchRoom.GetUntracked()
-		if target == "" || target == "auto" {
-			target = pickAutoDispatchRoom(roster(), level)
-		}
-		dispatchText.Set("")
-		dispatchOrder(target, level, "", brief, "dispatch")
-	}
-
-	sendBroadcast := func(summonMeeting bool) {
-		text := strings.TrimSpace(broadcastText.GetUntracked())
-		if text == "" && !summonMeeting {
-			return
-		}
-		if text == "" && summonMeeting {
-			text = locales.StudioControlSummon(cx)
-		}
-		broadcastText.Set("")
-		level := deps.floorIndex.GetUntracked()
-		if summonMeeting {
-			// Emit converging beams from active rooms into the meeting room.
-			seenRooms := map[string]bool{}
-			for _, e := range roster() {
-				if e.Level == level && e.Room != "" && e.Room != "meeting" && !seenRooms[e.Room] {
-					seenRooms[e.Room] = true
-					deps.emitBeam(e.Room, "meeting", -1, "broadcast")
-				}
-			}
-			deps.emitBeam("@ceo", "meeting", -1, "broadcast")
-			dispatchOrder("meeting", level, "", text, "broadcast")
-			return
-		}
-		sent := 0
-		seenMission := map[string]bool{}
-		seenAgent := map[string]bool{}
-		for _, e := range roster() {
-			if e.Status == ctrlIdle && !e.HasMission {
-				continue
-			}
-			if e.AgentID != "" && !seenAgent[e.AgentID] {
-				seenAgent[e.AgentID] = true
-				deps.game.CommandAgent(e.AgentID, text, e.Status == ctrlWorking || e.Status == ctrlThinking, nil)
-				if e.Level == level {
-					deps.emitBeam("@ceo", e.Room, e.Seat, "broadcast")
-				}
-				sent++
-			} else if e.HasMission && e.MissionID != "" && e.MissionStatus != protocol.BotItemClosed && !seenMission[e.MissionID] {
-				seenMission[e.MissionID] = true
-				if it := deps.find(e.MissionID); it.ID != "" {
-					deps.game.ControlMission(it, protocol.StudioControl{Action: "note", Assignment: text})
-					if e.Level == level {
-						deps.emitBeam("@ceo", e.Room, -1, "broadcast")
-					}
-					sent++
-				}
-			}
-		}
-		for _, g := range deps.app.Bots.Groups.GetUntracked() {
-			if g.ID != "" {
-				deps.game.BroadcastGroup(g.ID, text, nil)
-				sent++
-			}
-		}
-		if sent == 0 {
-			// No active room yet — dispatch to the meeting room as an all-hands kickoff.
-			deps.emitBeam("@ceo", "meeting", -1, "broadcast")
-			dispatchOrder("meeting", level, "", text, "broadcast")
-			return
-		}
-		deps.app.NotifyInfo(locales.StudioControlBroadcastSent(cx))
-	}
 
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		win := cx.Env().Window()
@@ -1161,7 +1006,7 @@ func studioControlRoomOverlay(cx *core.Scope, deps controlRoomDeps) core.Node {
 			if e.Standalone {
 				loc = locales.StudioControlStandalone(cx)
 			}
-			sub := e.WaitReason
+			sub := controlWaitText(cx, e.WaitReason)
 			if sub == "" {
 				sub = e.TaskLabel
 			}
@@ -1276,317 +1121,10 @@ func studioControlRoomOverlay(cx *core.Scope, deps controlRoomDeps) core.Node {
 				}})
 			}
 
-			// Inline Permission Approval Bar (1-click unblock without leaving 3D!)
-			if len(emp.Permissions) > 0 {
-				perm := emp.Permissions[0]
-				permTitle := nonEmptyStr(perm.Title, perm.ToolName)
-				permDetail := nonEmptyStr(perm.Command, perm.FilePath, perm.Description)
-				permKids := []core.Node{
-					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
-						ui.Icon(lucide.ShieldCheck, 15, func() core.Color { return core.RGB(0xffb648) }),
-						core.Text{Content: permTitle, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold, FlexGrow: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(white)},
-					}},
+			for _, part := range []core.Node{d.permission(cx, emp), d.question(cx, emp), d.command(cx, emp), d.actions(cx, emp), d.reassign(cx, emp)} {
+				if part != nil {
+					cardKids = append(cardKids, part)
 				}
-				if permDetail != "" {
-					permKids = append(permKids, core.Text{Content: permDetail, MaxLines: 2, Style: core.Style{FontSize: 11.5}, StyleFunc: ui.Colored(muted)})
-				}
-				permKids = append(permKids, core.View{Style: core.Style{Direction: core.Row, Gap: 6}, Children: []core.Node{
-					motion.Button{
-						TestID:    "studio-ctrl-perm-allow",
-						LabelFunc: func() string { return locales.PermissionAllowOnce(cx) },
-						OnPress: func(core.PressEvent) {
-							deps.app.ResolvePermission(emp.AgentID, perm.ID, protocol.PermissionAllowOnce)
-							deps.emitBeam("@ceo", emp.Room, emp.Seat, "approve")
-						},
-						Style:    core.Style{FlexGrow: 1, Height: core.Pt(30), Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 4, CornerRadius: 9, Background: core.RGB(0x1f7a5c)},
-						Children: []core.Node{ui.Icon(lucide.Check, 13, white), ui.Textf(func() string { return locales.PermissionAllowOnce(cx) }, 11.5, ui.Semibold, white)},
-					},
-					motion.Button{
-						TestID:    "studio-ctrl-perm-always",
-						LabelFunc: func() string { return locales.PermissionAllowAlways(cx) },
-						OnPress: func(core.PressEvent) {
-							deps.app.ResolvePermission(emp.AgentID, perm.ID, protocol.PermissionAllowAlways)
-							deps.emitBeam("@ceo", emp.Room, emp.Seat, "approve")
-						},
-						Style:    core.Style{Height: core.Pt(30), Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.Symmetric(0, 9), CornerRadius: 9, Background: core.RGBA(0x46f0c8, .18)},
-						Children: []core.Node{ui.Textf(func() string { return locales.PermissionAllowAlways(cx) }, 11.5, ui.Semibold, teal)},
-					},
-					motion.Button{
-						TestID:    "studio-ctrl-perm-deny",
-						LabelFunc: func() string { return locales.PermissionDeny(cx) },
-						OnPress: func(core.PressEvent) {
-							deps.app.DenyPermission(emp.AgentID, perm.ID, "")
-						},
-						Style:    core.Style{Height: core.Pt(30), Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.Symmetric(0, 9), CornerRadius: 9, Background: core.RGBA(0xff6b60, .20)},
-						Children: []core.Node{ui.Icon(lucide.Ban, 13, func() core.Color { return core.RGB(0xff8e85) }), ui.Textf(func() string { return locales.PermissionDeny(cx) }, 11.5, ui.Semibold, func() core.Color { return core.RGB(0xff8e85) })},
-					},
-				}})
-				cardKids = append(cardKids, core.View{
-					TestID: "studio-ctrl-perm-card",
-					Style: core.Style{
-						Gap:          6,
-						Padding:      core.All(10),
-						CornerRadius: 12,
-						Background:   core.RGBA(0xffb648, .10),
-						BorderWidth:  1,
-						BorderColor:  core.RGBA(0xffb648, .42),
-					},
-					Children: permKids,
-				})
-			}
-
-			// Inline Question / Plan Approval Bar
-			if len(emp.Questions) > 0 {
-				q := emp.Questions[0]
-				qHeader := nonEmptyStr(q.Title, locales.StudioApprovals(cx))
-				qBody := q.PlanText
-				qKey := qHeader
-				var opts []protocol.AgentQuestionOption
-				if len(q.Questions) > 0 {
-					qBody = q.Questions[0].Question
-					qKey = nonEmptyStr(q.Questions[0].Header, q.Questions[0].Question)
-					opts = q.Questions[0].Options
-				}
-				qKids := []core.Node{
-					core.Text{Content: qHeader, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold}, StyleFunc: ui.Colored(gold)},
-				}
-				if qBody != "" {
-					qKids = append(qKids, core.Text{Content: qBody, MaxLines: 3, Style: core.Style{FontSize: 11.5}, StyleFunc: ui.Colored(white)})
-				}
-				if q.Kind == "plan" {
-					qKids = append(qKids, core.View{Style: core.Style{Direction: core.Row, Gap: 6}, Children: []core.Node{
-						motion.Button{
-							TestID:    "studio-ctrl-plan-approve",
-							LabelFunc: func() string { return locales.StudioControlApprovePlan(cx) },
-							OnPress: func(core.PressEvent) {
-								deps.app.AnswerQuestion(protocol.QuestionAnswerRequest{AgentID: emp.AgentID, QuestionID: q.ID, Approved: true})
-								deps.emitBeam("@ceo", emp.Room, emp.Seat, "approve")
-							},
-							Style:    core.Style{FlexGrow: 1, Height: core.Pt(30), Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 5, CornerRadius: 9, Background: core.RGB(0x1f7a5c)},
-							Children: []core.Node{ui.Icon(lucide.CheckCheck, 14, white), ui.Textf(func() string { return locales.StudioControlApprovePlan(cx) }, 12, ui.Semibold, white)},
-						},
-					}})
-				} else if len(opts) > 0 {
-					var optNodes []core.Node
-					for oi, o := range opts[:min(4, len(opts))] {
-						opt := o
-						optNodes = append(optNodes, motion.Button{
-							TestID:    fmt.Sprintf("studio-ctrl-qopt-%d", oi),
-							LabelFunc: func() string { return opt.Label },
-							OnPress: func(core.PressEvent) {
-								deps.app.AnswerQuestion(protocol.QuestionAnswerRequest{
-									AgentID:    emp.AgentID,
-									QuestionID: q.ID,
-									Approved:   true,
-									Answers:    map[string]string{qKey: opt.Label},
-								})
-								deps.emitBeam("@ceo", emp.Room, emp.Seat, "approve")
-							},
-							Style:    core.Style{Padding: core.Symmetric(5, 10), CornerRadius: 9, Background: core.RGBA(0x77e6cc, .18)},
-							Children: []core.Node{ui.Text(opt.Label, 11.5, ui.Semibold, teal)},
-						})
-					}
-					qKids = append(qKids, core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 5}, Children: optNodes})
-				} else {
-					submitReply := func() {
-						ans := strings.TrimSpace(replyText.GetUntracked())
-						if ans == "" {
-							return
-						}
-						replyText.Set("")
-						deps.app.AnswerQuestion(protocol.QuestionAnswerRequest{
-							AgentID:    emp.AgentID,
-							QuestionID: q.ID,
-							Approved:   true,
-							Answers:    map[string]string{qKey: ans},
-							Feedback:   ans,
-						})
-						deps.emitBeam("@ceo", emp.Room, emp.Seat, "approve")
-					}
-					qKids = append(qKids, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
-						motion.Input{TestID: "studio-ctrl-reply-input", Value: replyText.Get, OnChange: replyText.Set, OnSubmit: func(string) { submitReply() }, PlaceholderFunc: func() string { return locales.StudioControlReplyPlaceholder(cx) }, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}},
-						motion.Button{TestID: "studio-ctrl-reply-send", LabelFunc: func() string { return locales.StudioControlReply(cx) }, OnPress: func(core.PressEvent) { submitReply() }, Style: core.Style{Height: core.Pt(32), Padding: core.Symmetric(0, 10), CornerRadius: 9, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: gold()}, Children: []core.Node{ui.Textf(func() string { return locales.StudioControlReply(cx) }, 11.5, ui.Semibold, func() core.Color { return core.RGB(0x0b1a31) })}},
-					}})
-				}
-				cardKids = append(cardKids, core.View{
-					TestID: "studio-ctrl-question-card",
-					Style: core.Style{
-						Gap:          6,
-						Padding:      core.All(10),
-						CornerRadius: 12,
-						Background:   core.RGBA(0xb995ff, .12),
-						BorderWidth:  1,
-						BorderColor:  core.RGBA(0xb995ff, .42),
-					},
-					Children: qKids,
-				})
-			}
-
-			// Direct Command / Steer Input
-			cardKids = append(cardKids, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
-				motion.Input{
-					TestID:          "studio-ctrl-cmd-input",
-					Value:           commandText.Get,
-					OnChange:        commandText.Set,
-					OnSubmit:        func(string) { sendInlineCommand(emp) },
-					PlaceholderFunc: func() string { return locales.StudioControlCommandPlaceholder(cx) },
-					Style:           core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
-				},
-				motion.Button{
-					TestID:    "studio-ctrl-cmd-send",
-					LabelFunc: func() string { return locales.AgentSend(cx) },
-					OnPress:   func(core.PressEvent) { sendInlineCommand(emp) },
-					Style:     core.Style{Height: core.Pt(34), Padding: core.Symmetric(0, 11), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, CornerRadius: 10, Background: teal()},
-					Children:  []core.Node{ui.Icon(lucide.Send, 14, func() core.Color { return core.RGB(0x0b1a31) })},
-				},
-			}})
-
-			// Quick Action Controls
-			quickBtn := func(id string, icon func() *core.SVG, label string, tint core.Color, onPress func()) core.Node {
-				return motion.Button{
-					TestID:    id,
-					LabelFunc: func() string { return label },
-					OnPress:   func(core.PressEvent) { onPress() },
-					Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Height: core.Pt(28), Padding: core.Symmetric(0, 9), CornerRadius: 9, Background: ui.Alpha(tint, .16)},
-					Children:  []core.Node{ui.Icon(icon, 13, func() core.Color { return tint }), ui.Text(label, 11.5, ui.Semibold, func() core.Color { return tint })},
-				}
-			}
-			var quickActions []core.Node
-			if emp.HasMission && emp.MissionPhase == "review" && emp.MissionStatus == protocol.BotItemNeedsYou {
-				quickActions = append(quickActions, quickBtn("studio-ctrl-accept", lucide.CheckCheck, locales.StudioControlApprovePlan(cx), core.RGB(0x4ee89d), func() {
-					if it := deps.find(emp.MissionID); it.ID != "" {
-						deps.game.Accept(it)
-						deps.emitBeam("@ceo", emp.Room, emp.Seat, "approve")
-					}
-				}))
-			}
-			if emp.Status == ctrlWorking || emp.Status == ctrlThinking {
-				quickActions = append(quickActions, quickBtn("studio-ctrl-stop", lucide.Square, locales.AgentStop(cx), core.RGB(0xff8e85), func() {
-					if emp.AgentID != "" {
-						deps.app.Bots.StopAgent(emp.AgentID)
-					} else if emp.HasMission {
-						if it := deps.find(emp.MissionID); it.ID != "" {
-							deps.game.Control(it, "stop", "")
-						}
-					}
-				}))
-			}
-			if emp.HasMission && (emp.MissionPhase == "stopped" || emp.MissionPhase == "queue-error" || emp.Status == ctrlError) {
-				quickActions = append(quickActions, quickBtn("studio-ctrl-resume", lucide.Play, locales.BotsResume(cx), core.RGB(0x77e6cc), func() {
-					if it := deps.find(emp.MissionID); it.ID != "" {
-						deps.game.Control(it, "resume", "")
-						deps.emitBeam("@ceo", emp.Room, emp.Seat, "command")
-					}
-				}))
-			}
-			if emp.HasMission && emp.MissionCheck != "" {
-				quickActions = append(quickActions, quickBtn("studio-ctrl-recheck", lucide.RefreshCw, locales.StudioControlRecheck(cx), core.RGB(0xffda88), func() {
-					if it := deps.find(emp.MissionID); it.ID != "" {
-						deps.game.Control(it, "recheck", emp.MissionCheck)
-						deps.emitBeam("@ceo", emp.Room, emp.Seat, "command")
-					}
-				}))
-			}
-			if emp.AgentID != "" {
-				quickActions = append(quickActions, quickBtn("studio-ctrl-open-chat", lucide.MessageCircle, locales.StudioControlOpenChat(cx), core.RGB(0x9fb6d2), func() {
-					deps.app.OpenAgent(emp.AgentID)
-				}))
-			}
-			if len(quickActions) > 0 {
-				cardKids = append(cardKids, core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6}, Children: quickActions})
-			}
-
-			// Reassign Room / Floor Picker (triggers live 3D walk transfer + reassign beam!)
-			if emp.StaffRecord != nil {
-				targetLvl := moveLevel.Get()
-				if targetLvl < 0 || targetLvl >= numFloors {
-					targetLvl = emp.Level
-				}
-				targetRm := moveRoom.Get()
-				if targetRm == "" {
-					targetRm = emp.Room
-				}
-				roomMenuOpen := core.NewSignal(cx, false)
-				var roomMenuItems []core.Node
-				for _, r := range rooms {
-					if !r.assignable() {
-						continue
-					}
-					rm := r
-					roomMenuItems = append(roomMenuItems, motion.MenuItem{
-						TestID:   "studio-ctrl-move-room-" + rm.id,
-						Icon:     studio.StationIcon(deps.kind(), rm.id, targetLvl),
-						TextFunc: func() string { return deps.roomName(rm.id, targetLvl) },
-						OnSelect: func() { moveRoom.Set(rm.id) },
-					})
-				}
-				var lvlBtns []core.Node
-				for l := range numFloors {
-					lv := l
-					active := lv == targetLvl
-					bg := core.RGBA(0xffffff, .07)
-					fg := muted
-					if active {
-						bg = core.RGBA(0xb995ff, .28)
-						fg = func() core.Color { return core.RGB(0xd9c2ff) }
-					}
-					lvlBtns = append(lvlBtns, motion.Button{
-						TestID:    fmt.Sprintf("studio-ctrl-move-floor-%d", lv+1),
-						LabelFunc: func() string { return fmt.Sprintf("%dF", lv+1) },
-						OnPress:   func(core.PressEvent) { moveLevel.Set(lv) },
-						Style:     core.Style{Height: core.Pt(24), Padding: core.Symmetric(0, 7), CornerRadius: 7, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: bg},
-						Children:  []core.Node{ui.Text(fmt.Sprintf("%dF", lv+1), 11, ui.Semibold, fg)},
-					})
-				}
-				canMove := targetLvl != emp.Level || targetRm != emp.Room
-				cardKids = append(cardKids, core.View{
-					TestID: "studio-ctrl-reassign",
-					Style:  core.Style{Gap: 6, Padding: core.Symmetric(8, 10), CornerRadius: 12, Background: core.RGBA(0xffffff, .04), Borders: core.Edges{Top: 1}, BorderColors: core.EdgeColors{Top: core.RGBA(0xffffff, .08)}},
-					Children: []core.Node{
-						core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: append([]core.Node{
-							ui.Icon(lucide.ArrowRightLeft, 13, func() core.Color { return core.RGB(0xb995ff) }),
-						}, lvlBtns...)},
-						core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
-							motion.Menu{
-								TestID:       "studio-ctrl-move-picker",
-								Open:         roomMenuOpen.Get,
-								OnOpenChange: func(v bool, _ base.Reason) { roomMenuOpen.Set(v) },
-								LabelFunc:    func() string { return deps.roomName(targetRm, targetLvl) },
-								Trigger:      ui.Button{Icon: studio.StationIcon(deps.kind(), targetRm, targetLvl), TextFunc: func() string { return deps.roomName(targetRm, targetLvl) }, Variant: ui.ButtonOutline, Size: ui.SizeSmall},
-								Children:     roomMenuItems,
-							},
-							motion.Button{
-								TestID:    "studio-ctrl-move-apply",
-								LabelFunc: func() string { return locales.StudioControlReassign(cx) },
-								Disabled:  func() bool { return !canMove || deps.game.Busy.Get() },
-								OnPress: func(core.PressEvent) {
-									updated, beam, ok := reassignEmployeePayload(emp, targetLvl, targetRm, newBeamID())
-									if !ok {
-										return
-									}
-									deps.emitBeam(beam.FromRoom, beam.ToRoom, beam.ToSeat, beam.Kind)
-									deps.game.Employ(updated, func(saved protocol.StudioEmployee) {
-										if saved.Level != deps.floorIndex.GetUntracked() {
-											deps.floorIndex.Set(saved.Level)
-										}
-										deps.focusRoom.Set(saved.Room)
-										deps.focusSeat.Set(saved.Seat)
-										deps.app.NotifyInfo(locales.StudioControlMoved(cx))
-									})
-								},
-								Style: core.Style{
-									Height:         core.Pt(30),
-									Padding:        core.Symmetric(0, 12),
-									CornerRadius:   9,
-									AlignItems:     core.AlignCenter,
-									JustifyContent: core.JustifyCenter,
-									Background:     core.RGB(0x7c5ce6),
-								},
-								Children: []core.Node{ui.Textf(func() string { return locales.StudioControlReassign(cx) }, 11.5, ui.Semibold, white)},
-							},
-						}},
-					},
-				})
 			}
 
 			cardW := core.Points(316)
@@ -1662,38 +1200,8 @@ func studioControlRoomOverlay(cx *core.Scope, deps controlRoomDeps) core.Node {
 				},
 			}
 		} else {
-			dRoomOpen := core.NewSignal(cx, false)
-			dTarget := dispatchRoom.Get()
-			dTargetLabel := func() string {
-				if dTarget == "" || dTarget == "auto" {
-					return locales.StudioControlAutoRoom(cx)
-				}
-				return deps.roomName(dTarget, curFloor)
-			}
-			dItems := []core.Node{
-				motion.MenuItem{TestID: "studio-ctrl-dispatch-auto", Icon: lucide.Sparkles, TextFunc: func() string { return locales.StudioControlAutoRoom(cx) }, OnSelect: func() { dispatchRoom.Set("auto") }},
-			}
-			for _, r := range rooms {
-				if !r.assignable() {
-					continue
-				}
-				rm := r
-				dItems = append(dItems, motion.MenuItem{
-					TestID:   "studio-ctrl-dispatch-" + rm.id,
-					Icon:     studio.StationIcon(deps.kind(), rm.id, curFloor),
-					TextFunc: func() string { return deps.roomName(rm.id, curFloor) },
-					OnSelect: func() { dispatchRoom.Set(rm.id) },
-				})
-			}
 			deckBody = []core.Node{
-				motion.Menu{
-					TestID:       "studio-ctrl-dispatch-target",
-					Open:         dRoomOpen.Get,
-					OnOpenChange: func(v bool, _ base.Reason) { dRoomOpen.Set(v) },
-					LabelFunc:    dTargetLabel,
-					Trigger:      ui.Button{Icon: lucide.Compass, TextFunc: dTargetLabel, Variant: ui.ButtonOutline, Size: ui.SizeSmall},
-					Children:     dItems,
-				},
+				d.dispatchTarget(cx),
 				motion.Input{
 					TestID:          "studio-ctrl-dispatch-input",
 					Value:           dispatchText.Get,

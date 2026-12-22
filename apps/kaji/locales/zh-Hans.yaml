@@ -5612,12 +5612,8 @@ campusSquad:
   message: "小队"
 campusRoutes:
   message: "路线"
-campusMission:
-  message: "任务"
 campusMessage:
   message: "通信"
-campusField:
-  message: "随身指挥台"
 skyQuest:
   message: "七枚失落的星晶"
 skyFind:
@@ -7036,6 +7032,8 @@ studioAimCloser:
   message: "近看"
 studioControlRoom:
   message: "中央控制室"
+tabControl:
+  message: "控制室"
 studioControlOverview:
   message: "全层总览"
 studioControlAllFloors:
@@ -7190,3 +7188,63 @@ cityUnstored:
   message: "印章未能保存到本机。"
 cityMuted:
   message: "声音不可用"
+phoneControlRoom:
+  message: "控制室"
+phoneOrders:
+  message: "任务"
+phoneOrder:
+  message: "任务"
+phoneNewOrder:
+  message: "新任务"
+phoneAllClear:
+  message: "没有待处理的事"
+phoneAccept:
+  message: "验收"
+phoneReviewCommand:
+  message: "查看"
+phoneAnswerRequest:
+  message: "处理请求"
+phoneAllowedOnce:
+  message: "已允许一次"
+phoneDenied:
+  message: "已拒绝"
+phoneAnswered:
+  message: "已回答"
+phoneNext:
+  message: "下一个"
+phoneNextPerson:
+  message: "下一个：{name}"
+phoneMessage:
+  message: "给{name}发消息"
+phoneTo:
+  message: "发给"
+phoneEveryone:
+  message: "所有人"
+phoneDepartments:
+  message: "部门"
+phoneMeeting:
+  message: "召集会议"
+phoneNewBranch:
+  message: "新分支"
+phoneCopies:
+  message: "{count} 份"
+phoneOffline:
+  message: "{host} 已离线"
+phoneReconnect:
+  message: "重新连接"
+phoneComputers:
+  message: "电脑"
+phoneAddComputer:
+  message: "添加电脑"
+phoneMoveTitle:
+  message: "调动{name}"
+phoneMoveTo:
+  message: "调到{place}"
+phoneNoStaff:
+  message: "还没有员工"
+phoneApp:
+  message: "应用"
+phoneMore:
+  message: "更多"
+phoneNow:
+  message: "刚刚"

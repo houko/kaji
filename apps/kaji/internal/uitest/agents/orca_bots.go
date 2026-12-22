@@ -545,12 +545,10 @@ func OrcaBotsJapaneseAndMobileVisual(t *testing.T) {
 		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
 		"kaji.appearance": `{"version":0,"value":"dark"}`,
 	}))
-	mob.WaitFor("id:radio-tools", 5*time.Second)
-	mob.Press("id:radio-tools")
 	mob.WaitFor("id:tab-bar", 10*time.Second)
-	fixture.PressMobileTab(mob, 1)
-	mob.WaitFor("id:sidebar-bot-pr-review", 10*time.Second)
-	mob.Press("id:sidebar-bot-pr-review")
+	fixture.PressMobileTab(mob, "tab-bots")
+	mob.WaitFor("id:bots-hub-row-pr-review", 10*time.Second)
+	mob.Press("id:bots-hub-row-pr-review")
 	mob.WaitFor("id:bot-workspace", 5*time.Second)
 	mob.Settle()
 	mob.Screenshot("orca-bots/mobile-01-bot-home")
@@ -566,23 +564,23 @@ func OrcaBotsJapaneseAndMobileVisual(t *testing.T) {
 	}
 	mob.Press("id:btn-mobile-back")
 	mob.WaitFor("id:bots-hub-list", 5*time.Second)
-	// Bots is the tab bar's third tab, which keeps the list of bots back returned to.
+	// The Bots tab keeps the list of bots back returned to.
 	mob.WaitFor("id:tab-bar", 5*time.Second)
-	if !mob.Find(fixture.MobileTabSelector(2)).Props.Selected {
+	if !mob.Find(fixture.MobileTabSelector("tab-bots")).Props.Selected {
 		t.Fatal("the list of bots should select the Bots tab")
 	}
 	mob.WaitForGone("id:btn-mobile-back", 3*time.Second)
 	mob.Settle()
 	mob.Screenshot("orca-bots/mobile-03-bots-tab")
-	fixture.PressMobileTab(mob, 0)
-	fixture.PressMobileTab(mob, 2)
+	fixture.PressMobileTab(mob, "tab-home")
+	fixture.PressMobileTab(mob, "tab-bots")
 	mob.WaitFor("id:screen-bots", 5*time.Second)
 	mob.WaitFor("id:bots-hub-list", 5*time.Second)
 	mob.Settle()
 	mob.Screenshot("orca-bots/mobile-04-bots-hub")
 
-	// A phone puts New bot and New group under the navigation bar's ＋.
-	mob.Press("id:bots-header-add")
+	// A phone puts New bot and New group in the sheet of the tab bar's compose key.
+	mob.Press("id:compose-key")
 	mob.Press("id:bots-header-new-btn")
 	mob.WaitFor("id:new-bot-dialog", 5*time.Second)
 	mob.WaitFor("id:bot-template-use-pr-review", 5*time.Second)

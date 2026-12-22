@@ -81,7 +81,7 @@ func TestPhoneQRPairing(t *testing.T) {
 	app.Advance(500 * time.Millisecond)
 	app.Press("id:add-host-submit")
 	app.WaitForGone("id:add-host-dialog", 5*time.Second)
-	app.WaitFor("id:campus-ribbon >> text:"+inv.Offer.Hostname, 10*time.Second)
+	app.WaitFor("id:control-room-surface >> text:"+inv.Offer.Hostname, 10*time.Second)
 	app.WaitUntil(10*time.Second, func() bool {
 		cl := st.Client()
 		return cl != nil && cl.Connected() && cl.ServerInfo().ServerID == inv.Offer.ServerID

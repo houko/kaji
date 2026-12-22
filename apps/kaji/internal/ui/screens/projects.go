@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/secretsview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -193,10 +194,24 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 									return core.View{
 										Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 										Children: []core.Node{
-											core.Show{When: func() bool { return !detailShown() }, Then: func(cx *core.Scope) core.Node {
+											core.Show{When: func() bool { return !detailShown() && isCompact.Get() }, Then: func(cx *core.Scope) core.Node {
+												return phone.Column("archive-shelf", core.Each(app.Projects.Get, func(p protocol.Project) string { return p.ID }, func(cx *core.Scope, item func() protocol.Project, _ func() int) core.Node {
+													return phone.Lined(cx, phone.Row{
+														TestID: "projects-row-" + item().ID,
+														Avatar: phone.Avatar{Name: func() string { return item().Name }, Logo: lucide.Folder},
+														Title:  func() string { return item().Name },
+														Detail: func() string { return tildePath(item().Path) }, DetailMono: true,
+														OnPress: func() {
+															app.SelectedProjID.Set(item().ID)
+															detailOpen.Set(true)
+														},
+													})
+												}))
+											}},
+											core.Show{When: func() bool { return !detailShown() && !isCompact.Get() }, Then: func(cx *core.Scope) core.Node {
 												return core.Scroll{TestID: "archive-shelf", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
 													core.View{Style: core.Style{Direction: core.Row, Gap: 18, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Padding: core.All(20)}, StyleFunc: func() core.Style {
-														if !isCompact.Get() && len(app.Projects.Get()) <= 3 {
+														if len(app.Projects.Get()) <= 3 {
 															return core.Style{MinHeight: core.Pt(min(650, cx.Env().Window().Height*.65)), AlignItems: core.AlignCenter, AlignContent: core.AlignCenter}
 														}
 														return core.Style{}
@@ -205,18 +220,14 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 															selected := func() bool { return app.SelectedProjID.Get() == item().ID }
 															return motion.Button{TestID: "projects-row-" + item().ID, LabelFunc: func() string { return item().Name }, Selected: selected, OnPress: func(core.PressEvent) {
 																app.SelectedProjID.Set(item().ID)
-																if isCompact.GetUntracked() {
-																	detailOpen.Set(true)
-																} else {
-																	editing.Set(true)
-																}
+																editing.Set(true)
 															}, StyleFunc: func() core.Style {
-																if !isCompact.Get() && len(app.Projects.Get()) == 1 {
+																if len(app.Projects.Get()) == 1 {
 																	return core.Style{Width: core.Pt(380)}
 																}
 																return core.Style{}
 															}, Style: core.Style{Width: core.Pt(238), MaxWidth: core.Pct(100), AlignItems: core.AlignCenter, Gap: 6, Padding: core.All(10), CornerRadius: 24, Hover: &core.Style{Background: core.RGBA(0x55ebcf, .13)}}, Children: []core.Node{
-																core.Show{When: func() bool { return !isCompact.Get() && len(app.Projects.Get()) == 1 }, Then: func(cx *core.Scope) core.Node { return motion.Dial(cx, "archive") }, Else: func(*core.Scope) core.Node { return motion.Miniature("archive", 218, 155) }},
+																core.Show{When: func() bool { return len(app.Projects.Get()) == 1 }, Then: func(cx *core.Scope) core.Node { return motion.Dial(cx, "archive") }, Else: func(*core.Scope) core.Node { return motion.Miniature("archive", 218, 155) }},
 																core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}, Children: []core.Node{
 																	motion.Crest(lucide.BookOpen, 34, selected),
 																	core.Text{ContentFunc: func() string { return item().Name }, MaxLines: 2, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 16, FontWeight: core.FontWeightSemibold}, StyleFunc: ui.Colored(colors.Text)},
@@ -237,7 +248,8 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 													Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 													Children: []core.Node{
 														core.View{
-															Style: core.Style{Padding: core.All(24), AlignItems: core.AlignCenter},
+															Style:     core.Style{AlignItems: core.AlignCenter},
+															StyleFunc: compactPadding(isCompact, core.All(24)),
 															Children: []core.Node{
 																core.View{
 																	Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(720), Gap: 20},
@@ -331,6 +343,12 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 																		},
 																		core.View{
 																			Style: core.Style{Direction: core.Row, Gap: 8},
+																			StyleFunc: func() core.Style {
+																				if isCompact.Get() {
+																					return core.Style{Wrap: core.Wrap}
+																				}
+																				return core.Style{}
+																			},
 																			Children: []core.Node{
 																				motion.Action{
 																					TextFunc: func() string { return locales.ActionSave(cx) },

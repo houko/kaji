@@ -10,22 +10,30 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// A compact layout shows Bots as a phone does: the list of bots and groups as grouped rows, an open bot or group titled in the navigation bar with its actions under ⋯, and its tabs as a segmented control. A wide window keeps the desktop layout.
+// A compact layout shows Bots as a phone does: one list of bots and groups, and an open bot or group as a page with its actions under ⋯, its tabs as a segmented control and the message field at its foot. A wide window keeps the desktop layout.
 
 // groupConfirm names the destructive group action waiting on its alert ("delete" or "clear") and the group it applies to.
 type groupConfirm struct{ action, groupID, name string }
 
-// botsConfirms are the delete and clear alerts of the bot or group on screen, which its own header or, on a phone, the navigation bar's ⋯ asks for.
+// botsConfirms are the delete and clear alerts of the bot or group on screen, which its own header or, on a phone, the page header's ⋯ asks for, and what else that ⋯ starts on an open bot's page.
 type botsConfirms struct {
 	deleteBot *core.Signal[string]
 	group     *core.Signal[groupConfirm]
+	// newChat makes the next message to the bot open a new chat, and worker shows the sheet that delegates a task.
+	newChat, worker *core.Signal[bool]
 }
 
-// botsPhoneTitle is the navigation bar's title on a compact layout: the open bot's or group's name, else Bots.
+func newBotsConfirms(cx *core.Scope) botsConfirms {
+	return botsConfirms{deleteBot: core.NewSignal(cx, ""), group: core.NewSignal(cx, groupConfirm{}), newChat: core.NewSignal(cx, false), worker: core.NewSignal(cx, false)}
+}
+
+// botsPhoneTitle is the page header's title on a compact layout: the open bot's or group's name, else Bots.
 func botsPhoneTitle(cx *core.Scope, app *state.AppState, compact *core.Memo[bool]) func() string {
 	return func() string {
 		if compact.Get() {
@@ -53,26 +61,30 @@ func phoneMenu(cx *core.Scope, testID string, icon func() *core.SVG, label func(
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		LabelFunc:    label,
-		Trigger:      ui.Button{Icon: icon, Variant: ui.ButtonGhost, Size: ui.SizeSmall, LabelFunc: label},
+		Trigger:      ui.Button{LabelFunc: label, Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target)}},
+		Face:         phone.IconMenuFace(cx, icon),
 		Children:     items(closeThen),
 	}
 }
 
-// botsPhoneAddMenu is the list's ＋: a new bot or a new group.
-func botsPhoneAddMenu(cx *core.Scope, app *state.AppState) core.Node {
-	return phoneMenu(cx, "bots-header-add", lucide.Plus, func() string { return locales.BotsNewBot(cx) }, func(closeThen func(func()) func()) []core.Node {
-		return []core.Node{
-			motion.MenuItem{TestID: "bots-header-new-btn", Icon: lucide.Bot, TextFunc: func() string { return locales.BotsNewBot(cx) }, OnSelect: closeThen(func() { app.Bots.OpenNewBot("templates") })},
-			motion.MenuItem{TestID: "bots-header-new-group-btn", Icon: lucide.Users, TextFunc: func() string { return locales.BotsNewGroup(cx) }, OnSelect: closeThen(func() { app.Bots.NewBotGroupOpen.Set(true) })},
-		}
-	})
-}
-
-// botPhoneMenu is an open bot's ⋯: look around, pause or resume, and delete.
+// botPhoneMenu is an open bot's ⋯: a new chat, a task for a worker, look around, pause or resume, and delete.
 func botPhoneMenu(cx *core.Scope, app *state.AppState, confirms botsConfirms) core.Node {
 	more := func() string { return locales.WorkspaceHeaderMore(cx) }
 	return phoneMenu(cx, "bot-more", lucide.Ellipsis, more, func(closeThen func(func()) func()) []core.Node {
 		return []core.Node{
+			core.Show{
+				When: func() bool {
+					b := app.Bots.SelectedBot()
+					return b != nil && b.HomeAgentID != ""
+				},
+				Then: func(cx *core.Scope) core.Node {
+					return motion.MenuItem{TestID: "bot-chat-new-btn", Icon: lucide.MessageCirclePlus, TextFunc: func() string { return locales.BotsNewChat(cx) }, OnSelect: closeThen(func() {
+						app.Bots.ActiveTab.Set(state.BotTabHome)
+						confirms.newChat.Set(true)
+					})}
+				},
+			},
+			motion.MenuItem{TestID: "bot-worker-toggle-btn", Icon: lucide.GitBranch, TextFunc: func() string { return locales.BotsSpawnWorker(cx) }, Disabled: func() bool { return !phone.Online(app) }, OnSelect: closeThen(func() { confirms.worker.Set(true) })},
 			motion.MenuItem{
 				TestID: "bot-look-around-btn",
 				Icon:   lucide.Telescope,
@@ -159,158 +171,171 @@ func botGroupPhoneMenu(cx *core.Scope, app *state.AppState, confirms botsConfirm
 	})
 }
 
-// countBubble is a needs-you count, hidden at zero.
-func countBubble(cx *core.Scope, n func() int) core.Node {
-	colors := ui.ColorsOf(cx)
-	return core.Show{
-		When: func() bool { return n() > 0 },
-		Then: func(cx *core.Scope) core.Node {
-			return core.View{
-				Style:     core.Style{Padding: core.Symmetric(1, 6), CornerRadius: 10},
-				StyleFunc: func() core.Style { return core.Style{Background: colors.Accent()} },
-				Children: []core.Node{
-					core.Text{ContentFunc: func() string { return strconv.Itoa(n()) }, Style: core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, Color: core.RGB(0xffffff)}},
-				},
-			}
-		},
+// botBadge is a bot's status in the list: what waits for the owner first, then what its agent is doing.
+func botBadge(app *state.AppState, b protocol.Bot) phone.Badge {
+	ag := app.Bots.BotHomeAgent(b)
+	switch {
+	case ag != nil && len(ag.PendingPermissions) > 0:
+		return phone.Approve
+	case b.NeedsYouCount > 0:
+		return phone.Question
+	case ag != nil && ag.Status == protocol.AgentStatusError:
+		return phone.Failed
+	case botAgentBusy(ag) || b.ActiveWorkers > 0:
+		return phone.Working
 	}
+	return phone.NoBadge
 }
 
-// botsHubPhoneList is the list of bots and groups as grouped rows.
+func botAgentBusy(ag *protocol.AgentSnapshot) bool {
+	return ag != nil && (ag.Status == protocol.AgentStatusRunning || ag.Status == protocol.AgentStatusInitializing)
+}
+
+// botAvatar is the bot's agent as every list draws it.
+func botAvatar(cx *core.Scope, app *state.AppState, bot func() protocol.Bot, size core.Points, badge func() phone.Badge) phone.Avatar {
+	return phone.Avatar{Name: func() string { return bot().Name }, Size: size, Badge: badge, Logo: func() *core.SVG {
+		b := bot()
+		return theme.ProviderIcon(cx, b.Provider, app.ProviderExtends(b.Provider))()
+	}}
+}
+
+// botsHubPhoneList is the bots and, under them, the groups.
 func botsHubPhoneList(cx *core.Scope, app *state.AppState) core.Node {
-	colors := ui.ColorsOf(cx)
-	return core.Scroll{
-		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
-		Children: []core.Node{
-			core.View{
-				TestID: "bots-hub-list",
-				Style:  core.Style{Padding: core.Edges{Top: 12, Right: 16, Bottom: 32, Left: 16}, Gap: 24},
-				Children: []core.Node{
-					core.Show{
-						When: func() bool { return len(app.Bots.Bots.Get()) > 0 },
-						Then: func(cx *core.Scope) core.Node {
-							return motion.FormSection{
-								TitleFunc: func() string { return locales.BotsSectionTitle(cx) },
-								Children: []core.Node{
-									core.Each(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID },
-										func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
-											return motion.FormRow{
-												TestID:        "bots-hub-row-" + item().Handle,
-												Icon:          lucide.Bot,
-												TitleFunc:     func() string { return item().Name },
-												TitleMaxLines: 1,
-												Below: core.Text{
-													ContentFunc: func() string {
-														if p := strings.TrimSpace(item().Purpose); p != "" {
-															return p
-														}
-														return "@" + item().Handle
-													},
-													MaxLines:  1,
-													Style:     core.Style{FontSize: 13},
-													StyleFunc: ui.Colored(colors.Muted),
-												},
-												Control: core.View{
-													Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-													Children: []core.Node{
-														core.Show{
-															When: func() bool { return item().IsPrimary },
-															Then: func(cx *core.Scope) core.Node {
-																return motion.Badge{TestID: "bots-hub-primary-badge", TextFunc: func() string { return locales.BotsPrimaryBadge(cx) }, Variant: ui.BadgeAccent}
-															},
-														},
-														countBubble(cx, func() int { return item().NeedsYouCount }),
-													},
-												},
-												OnPress: func() { app.Bots.SelectBot(item().ID) },
-											}
-										}),
-								},
-							}
-						},
-					},
-					core.Show{
-						When: func() bool { return len(app.Bots.Groups.Get()) > 0 },
-						Then: func(cx *core.Scope) core.Node {
-							return motion.FormSection{
-								TitleFunc: func() string { return locales.BotsGroupsHeading(cx) },
-								Children: []core.Node{
-									core.Each(app.Bots.Groups.Get, func(g protocol.BotGroup) string { return g.ID },
-										func(cx *core.Scope, item func() protocol.BotGroup, _ func() int) core.Node {
-											return motion.FormRow{
-												TestID:        "bots-hub-group-" + item().ID,
-												Icon:          lucide.Users,
-												TitleFunc:     func() string { return item().Name },
-												TitleMaxLines: 1,
-												Control: core.Text{
-													ContentFunc: func() string { return strconv.Itoa(len(item().MemberBotIDs)) },
-													Style:       core.Style{FontSize: 15},
-													StyleFunc:   ui.Colored(colors.Faint),
-												},
-												OnPress: func() { app.Bots.SelectGroup(item().ID) },
-											}
-										}),
-								},
-							}
-						},
-					},
+	few := func() bool { return len(app.Bots.Bots.Get())+len(app.Bots.Groups.Get()) <= 6 }
+	list := phone.Column("bots-hub-list",
+		core.View{Style: core.Style{Padding: core.Edges{Top: 6}}, Children: []core.Node{core.Each(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
+			return phone.Lined(cx, phone.Row{
+				TestID: "bots-hub-row-" + item().Handle,
+				LabelFunc: func() string {
+					label := item().Name
+					if n := item().NeedsYouCount; n > 0 {
+						label += ", " + locales.BotsNeedsYou(cx) + " " + strconv.Itoa(n)
+					}
+					return label
 				},
-			},
-		},
-	}
+				Avatar: botAvatar(cx, app, item, 0, func() phone.Badge { return botBadge(app, item()) }),
+				Title:  func() string { return item().Name },
+				Place: func() string {
+					switch b := item(); {
+					case b.Paused:
+						return locales.BotsPausedBadge(cx)
+					case b.IsPrimary:
+						return locales.BotsPrimaryBadge(cx)
+					}
+					return ""
+				},
+				Detail: func() string {
+					if p := strings.TrimSpace(item().Purpose); p != "" {
+						return p
+					}
+					return "@" + item().Handle
+				},
+				Quiet:   func() bool { return botBadge(app, item()) == phone.NoBadge },
+				Roomy:   few,
+				OnPress: func() { app.Bots.SelectBot(item().ID) },
+			})
+		})}},
+		core.Show{When: func() bool { return len(app.Bots.Groups.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
+			return core.View{Children: []core.Node{
+				phone.SectionHeader(cx, func() string { return locales.BotsGroupsHeading(cx) }, nil),
+				core.View{Children: []core.Node{core.Each(app.Bots.Groups.Get, func(g protocol.BotGroup) string { return g.ID }, func(cx *core.Scope, item func() protocol.BotGroup, _ func() int) core.Node {
+					active := core.NewMemoFunc(cx, func() []protocol.AgentSnapshot { return app.Bots.GroupActiveAgents(item().ID) }, nil)
+					badge := func() phone.Badge {
+						for _, ag := range active.Get() {
+							if len(ag.PendingPermissions) > 0 {
+								return phone.Approve
+							}
+						}
+						if len(active.Get()) > 0 {
+							return phone.Working
+						}
+						return phone.NoBadge
+					}
+					return phone.Lined(cx, phone.Row{
+						TestID: "bots-hub-group-" + item().ID,
+						Avatar: phone.Avatar{Name: func() string { return item().Name }, Logo: lucide.Users, Badge: badge},
+						Title:  func() string { return item().Name },
+						Detail: func() string {
+							var names []string
+							for _, id := range item().MemberBotIDs {
+								for _, b := range app.Bots.Bots.Get() {
+									if b.ID == id {
+										names = append(names, b.Name)
+									}
+								}
+							}
+							return strings.Join(names, " · ")
+						},
+						Quiet:   func() bool { return badge() == phone.NoBadge },
+						Roomy:   few,
+						OnPress: func() { app.Bots.SelectGroup(item().ID) },
+					})
+				})}},
+			}}
+		}},
+	)
+	list.OnRefresh = app.Bots.Refresh
+	return list
 }
 
-// phoneTabs is a bot's or group's tabs as a segmented control filling the width under the navigation bar.
-func phoneTabs[T comparable](cx *core.Scope, testID string, value func() T, onChange func(T), options []ui.Option[T]) core.Node {
-	colors := ui.ColorsOf(cx)
-	return core.View{
-		Style:     core.Style{Padding: core.Edges{Top: 8, Right: 16, Bottom: 8, Left: 16}, Borders: core.Edges{Bottom: 1}},
-		StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
-		Children: []core.Node{
-			motion.Tabs[T]{TestID: testID, Variant: ui.TabsSegmented, Equal: true, Options: options, Value: value, OnChange: onChange},
-		},
+func botsPhoneEmpty(cx *core.Scope, app *state.AppState) core.Node {
+	return phone.Empty(cx, "bots-empty-state", lucide.Bot, func() string { return locales.BotsEmptyTitle(cx) }, func() string { return locales.BotsEmptyBody(cx) },
+		phone.Button{TestID: "bots-empty-new-btn", Kind: phone.Primary, Text: func() string { return locales.BotsNewBot(cx) }, OnPress: func() { app.Bots.OpenNewBot("templates") }},
+		phone.Button{TestID: "bots-empty-import-btn", Text: func() string { return locales.BotsModalTabImport(cx) }, OnPress: func() { app.Bots.OpenNewBot("import") }},
+	)
+}
+
+// counted is a tab's label with how many of its items wait for the owner.
+func counted(label string, n int) string {
+	if n == 0 {
+		return label
 	}
+	return label + " " + strconv.Itoa(n)
+}
+
+// phoneTabs is a bot's or group's tabs under its page header.
+func phoneTabs(tabs core.Node) core.Node {
+	return core.View{Style: core.Style{Padding: core.Edges{Top: 4, Right: phone.Inset, Bottom: 8, Left: phone.Inset}, Width: core.Pct(100), MaxWidth: core.Pt(phone.MaxWidth), AlignSelf: core.AlignCenter, FlexShrink: core.NoShrink}, Children: []core.Node{tabs}}
 }
 
 func botPhoneTabs(cx *core.Scope, app *state.AppState) core.Node {
-	tab := func(t state.BotTab, label func() string) ui.Option[state.BotTab] {
-		return ui.Option[state.BotTab]{Value: t, LabelFunc: label, TestID: "bot-tab-" + string(t)}
-	}
-	items := tab(state.BotTabItems, func() string { return locales.BotsTabItems(cx) })
-	items.Trailing = countBubble(cx, func() int {
-		if b := app.Bots.SelectedBot(); b != nil {
-			return b.NeedsYouCount
+	return phoneTabs(phone.Segments(cx, "bot-tab-", []state.BotTab{state.BotTabHome, state.BotTabItems, state.BotTabMemory, state.BotTabAccess}, func(t state.BotTab) string {
+		switch t {
+		case state.BotTabItems:
+			n := 0
+			if b := app.Bots.SelectedBot(); b != nil {
+				n = b.NeedsYouCount
+			}
+			return counted(locales.BotsTabItems(cx), n)
+		case state.BotTabMemory:
+			return locales.BotsTabMemoryShort(cx)
+		case state.BotTabAccess:
+			return locales.BotsTabAccessShort(cx)
 		}
-		return 0
-	})
-	return phoneTabs(cx, "bot-tabs", app.Bots.ActiveTab.Get, func(t state.BotTab) {
+		return locales.BotsTabHome(cx)
+	}, func(t state.BotTab) string { return string(t) }, app.Bots.ActiveTab.Get, func(t state.BotTab) {
 		app.Bots.ActiveTab.Set(t)
 		if b := app.Bots.SelectedBot(); b != nil {
 			app.Bots.LoadBotDetails(b.ID)
 		}
-	}, []ui.Option[state.BotTab]{
-		tab(state.BotTabHome, func() string { return locales.BotsTabHome(cx) }),
-		items,
-		tab(state.BotTabMemory, func() string { return locales.BotsTabMemoryShort(cx) }),
-		tab(state.BotTabAccess, func() string { return locales.BotsTabAccessShort(cx) }),
-	})
+	}))
 }
 
 func botGroupPhoneTabs(cx *core.Scope, app *state.AppState, needsYou func() int) core.Node {
-	tab := func(t state.BotGroupTab, label func() string) ui.Option[state.BotGroupTab] {
-		return ui.Option[state.BotGroupTab]{Value: t, LabelFunc: label, TestID: "bot-group-tab-" + string(t)}
-	}
-	work := tab(state.BotGroupTabWork, func() string { return locales.BotsGroupTabWork(cx) })
-	work.Trailing = countBubble(cx, needsYou)
-	return phoneTabs(cx, "bot-group-tabs", app.Bots.ActiveGroupTab.Get, func(t state.BotGroupTab) {
+	return phoneTabs(phone.Segments(cx, "bot-group-tab-", []state.BotGroupTab{state.BotGroupTabChat, state.BotGroupTabWork, state.BotGroupTabMemory, state.BotGroupTabSettings}, func(t state.BotGroupTab) string {
+		switch t {
+		case state.BotGroupTabWork:
+			return counted(locales.BotsGroupTabWork(cx), needsYou())
+		case state.BotGroupTabMemory:
+			return locales.BotsTabMemoryShort(cx)
+		case state.BotGroupTabSettings:
+			return locales.BotsGroupTabSettingsShort(cx)
+		}
+		return locales.BotsGroupTabChat(cx)
+	}, func(t state.BotGroupTab) string { return string(t) }, app.Bots.ActiveGroupTab.Get, func(t state.BotGroupTab) {
 		app.Bots.ActiveGroupTab.Set(t)
 		if g := app.Bots.SelectedGroup(); g != nil {
 			app.Bots.LoadGroupDetails(g.ID)
 		}
-	}, []ui.Option[state.BotGroupTab]{
-		tab(state.BotGroupTabChat, func() string { return locales.BotsGroupTabChat(cx) }),
-		work,
-		tab(state.BotGroupTabMemory, func() string { return locales.BotsTabMemoryShort(cx) }),
-		tab(state.BotGroupTabSettings, func() string { return locales.BotsGroupTabSettingsShort(cx) }),
-	})
+	}))
 }

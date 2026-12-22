@@ -90,11 +90,15 @@ func stripBotInternalContext(text string) string {
 			s = strings.TrimSpace(s[idx+len("\n## Request\n"):])
 		}
 	}
-	const startTag = "[Primary Bot Live Directory]"
-	const endTag = "[/Primary Bot Live Directory]"
-	if strings.HasPrefix(s, startTag) {
-		if idx := strings.Index(s, endTag); idx >= 0 {
-			s = strings.TrimSpace(s[idx+len(endTag):])
+	// The daemon puts these blocks before the owner's words, either one or both.
+	for range 2 {
+		for _, tag := range [][2]string{{"[Primary Bot Live Directory]", "[/Primary Bot Live Directory]"}, {"[Kaji work records:", "\n[/Kaji work records]"}} {
+			if !strings.HasPrefix(s, tag[0]) {
+				continue
+			}
+			if idx := strings.Index(s, tag[1]); idx >= 0 {
+				s = strings.TrimSpace(s[idx+len(tag[1]):])
+			}
 		}
 	}
 	return s
@@ -120,40 +124,35 @@ func botAgentStatusLabel(cx *core.Scope, st protocol.AgentStatus) string {
 // BotsScreen renders the Orca Bots shell header plus either the selected Bot workspace,
 // the selected Bot Group chat, the Bots Hub directory (when bots/groups exist), or the empty welcome screen.
 func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
-	compact := compactMemo(cx)
-	confirms := botsConfirms{deleteBot: core.NewSignal(cx, ""), group: core.NewSignal(cx, groupConfirm{})}
+	compact := phoneLayout(cx, app)
+	confirms := newBotsConfirms(cx)
 	headerTrailing := core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 		// On a compact layout the header's back returns from a bot or group to the list (state.MobileBack).
 		Children: []core.Node{
 			core.Show{
+				// A phone adds from the tab bar's compose key (PhoneBotsAdd).
 				When: func() bool {
-					return app.Bots.SelectedBot() == nil && app.Bots.SelectedGroup() == nil
+					return !compact.Get() && app.Bots.SelectedBot() == nil && app.Bots.SelectedGroup() == nil
 				},
 				Then: func(cx *core.Scope) core.Node {
-					return core.Show{
-						When: compact.Get,
-						Then: func(cx *core.Scope) core.Node { return botsPhoneAddMenu(cx, app) },
-						Else: func(cx *core.Scope) core.Node {
-							return core.View{
-								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-								Children: []core.Node{
-									motion.Action{
-										TestID:   "bots-header-new-group-btn",
-										TextFunc: func() string { return locales.BotsNewGroup(cx) },
-										Variant:  ui.ButtonSecondary,
-										Size:     ui.SizeSmall,
-										OnPress:  func() { app.Bots.NewBotGroupOpen.Set(true) },
-									},
-									motion.Action{
-										TestID:   "bots-header-new-btn",
-										TextFunc: func() string { return locales.BotsNewBot(cx) },
-										Variant:  ui.ButtonPrimary,
-										Size:     ui.SizeSmall,
-										OnPress:  func() { app.Bots.OpenNewBot("templates") },
-									},
-								},
-							}
+					return core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+						Children: []core.Node{
+							motion.Action{
+								TestID:   "bots-header-new-group-btn",
+								TextFunc: func() string { return locales.BotsNewGroup(cx) },
+								Variant:  ui.ButtonSecondary,
+								Size:     ui.SizeSmall,
+								OnPress:  func() { app.Bots.NewBotGroupOpen.Set(true) },
+							},
+							motion.Action{
+								TestID:   "bots-header-new-btn",
+								TextFunc: func() string { return locales.BotsNewBot(cx) },
+								Variant:  ui.ButtonPrimary,
+								Size:     ui.SizeSmall,
+								OnPress:  func() { app.Bots.OpenNewBot("templates") },
+							},
 						},
 					}
 				},
@@ -186,7 +185,7 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 				Else: func(cx *core.Scope) core.Node {
 					return core.Show{
 						When: func() bool { return app.Bots.SelectedBot() != nil },
-						Then: func(cx *core.Scope) core.Node { return botWorkspaceScreen(cx, app, compact, confirms.deleteBot) },
+						Then: func(cx *core.Scope) core.Node { return botWorkspaceScreen(cx, app, compact, confirms) },
 						Else: func(cx *core.Scope) core.Node {
 							return core.Show{
 								When: func() bool { return len(app.Bots.Bots.Get()) > 0 || len(app.Bots.Groups.Get()) > 0 },
@@ -197,7 +196,13 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 										Else: func(cx *core.Scope) core.Node { return botsHubListScreen(cx, app) },
 									}
 								},
-								Else: func(cx *core.Scope) core.Node { return botsEmptyScreen(cx, app) },
+								Else: func(cx *core.Scope) core.Node {
+									return core.Show{
+										When: compact.Get,
+										Then: func(cx *core.Scope) core.Node { return botsPhoneEmpty(cx, app) },
+										Else: func(cx *core.Scope) core.Node { return botsEmptyScreen(cx, app) },
+									}
+								},
 							}
 						},
 					}
@@ -344,8 +349,9 @@ func botsEmptyScreen(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-func botWorkspaceScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[bool], confirmDeleteID *core.Signal[string]) core.Node {
+func botWorkspaceScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[bool], confirms botsConfirms) core.Node {
 	colors := ui.ColorsOf(cx)
+	confirmDeleteID := confirms.deleteBot
 
 	tabBtn := func(tab state.BotTab, labelFn func() string, badgeFn func() int) core.Node {
 		active := func() bool { return app.Bots.ActiveTab.Get() == tab }
@@ -443,10 +449,10 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[
 					},
 				},
 			},
-			// Header: the desktop's name, badges and actions over its tabs; a phone titles the navigation bar and keeps the actions under ⋯ (botPhoneMenu).
+			// Header: the desktop's name, badges and actions over its tabs; a phone titles its page header and keeps the actions under ⋯ (botPhoneMenu).
 			core.Show{
 				When: compact.Get,
-				Then: func(cx *core.Scope) core.Node { return botPhoneTabs(cx, app) },
+				Then: func(cx *core.Scope) core.Node { return botPhonePage(cx, app, confirms) },
 				Else: func(cx *core.Scope) core.Node {
 					return core.View{
 						TestID: "bot-header",
@@ -626,36 +632,65 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState, compact *core.Memo[
 				},
 			},
 
-			// Tab Content
-			core.Scroll{
-				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
-				Children: []core.Node{
-					core.View{
-						Style:     core.Style{Width: core.Pct(100), MaxWidth: core.Pt(880), AlignSelf: core.AlignCenter, Gap: 20},
-						StyleFunc: compactPadding(compact, core.Edges{Top: 20, Right: 24, Bottom: 72, Left: 24}),
-						Children: []core.Node{
-							core.Show{
-								When: func() bool { return app.Bots.ActiveTab.Get() == state.BotTabHome },
-								Then: func(cx *core.Scope) core.Node { return botHomeTab(cx, app) },
-							},
-							core.Show{
-								When: func() bool { return app.Bots.ActiveTab.Get() == state.BotTabItems },
-								Then: func(cx *core.Scope) core.Node { return botItemsTab(cx, app) },
-							},
-							core.Show{
-								When: func() bool { return app.Bots.ActiveTab.Get() == state.BotTabMemory },
-								Then: func(cx *core.Scope) core.Node { return botMemoryTab(cx, app) },
-							},
-							core.Show{
-								When: func() bool { return app.Bots.ActiveTab.Get() == state.BotTabAccess },
-								Then: func(cx *core.Scope) core.Node { return botAccessTab(cx, app) },
+			// Tab Content; a phone's is part of botPhonePage.
+			core.Show{When: func() bool { return !compact.Get() }, Then: func(*core.Scope) core.Node {
+				return core.Scroll{
+					Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+					Children: []core.Node{
+						core.View{
+							Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(880), AlignSelf: core.AlignCenter, Gap: 20, Padding: core.Edges{Top: 20, Right: 24, Bottom: 72, Left: 24}},
+							Children: []core.Node{
+								core.Show{
+									When: func() bool { return app.Bots.ActiveTab.Get() == state.BotTabHome },
+									Then: func(cx *core.Scope) core.Node { return botHomeTab(cx, app) },
+								},
+								core.Show{
+									When: func() bool { return app.Bots.ActiveTab.Get() == state.BotTabItems },
+									Then: func(cx *core.Scope) core.Node { return botItemsTab(cx, app) },
+								},
+								core.Show{
+									When: func() bool { return app.Bots.ActiveTab.Get() == state.BotTabMemory },
+									Then: func(cx *core.Scope) core.Node { return botMemoryTab(cx, app) },
+								},
+								core.Show{
+									When: func() bool { return app.Bots.ActiveTab.Get() == state.BotTabAccess },
+									Then: func(cx *core.Scope) core.Node { return botAccessTab(cx, app) },
+								},
 							},
 						},
 					},
-				},
-			},
+				}
+			}},
 		},
 	}
+}
+
+// botHomeMessages is what the open bot's home conversation shows (tracked): its last 30 messages, tool calls and errors.
+func botHomeMessages(app *state.AppState) []protocol.TimelineRow {
+	b := app.Bots.SelectedBot()
+	if b == nil || b.HomeAgentID == "" {
+		return nil
+	}
+	var msgs []protocol.TimelineRow
+	for _, r := range app.TimelineSignal(b.HomeAgentID).Get() {
+		if r.Retired {
+			continue
+		}
+		switch r.Item.Type {
+		case protocol.TimelineUserMessage, protocol.TimelineAssistantMessage, protocol.TimelineError:
+			if strings.TrimSpace(r.Item.Text) != "" {
+				msgs = append(msgs, r)
+			}
+		case protocol.TimelineToolCall:
+			if strings.TrimSpace(r.Item.ToolName) != "" {
+				msgs = append(msgs, r)
+			}
+		}
+	}
+	if len(msgs) > 30 {
+		msgs = msgs[len(msgs)-30:]
+	}
+	return msgs
 }
 
 func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
@@ -699,33 +734,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 		chatPrompt.Set("")
 	}
 
-	homeMessages := core.NewMemoFunc(cx, func() []protocol.TimelineRow {
-		b := app.Bots.SelectedBot()
-		if b == nil || b.HomeAgentID == "" {
-			return nil
-		}
-		rows := app.TimelineSignal(b.HomeAgentID).Get()
-		var msgs []protocol.TimelineRow
-		for _, r := range rows {
-			if r.Retired {
-				continue
-			}
-			switch r.Item.Type {
-			case protocol.TimelineUserMessage, protocol.TimelineAssistantMessage, protocol.TimelineError:
-				if strings.TrimSpace(r.Item.Text) != "" {
-					msgs = append(msgs, r)
-				}
-			case protocol.TimelineToolCall:
-				if strings.TrimSpace(r.Item.ToolName) != "" {
-					msgs = append(msgs, r)
-				}
-			}
-		}
-		if len(msgs) > 30 {
-			msgs = msgs[len(msgs)-30:]
-		}
-		return msgs
-	}, nil)
+	homeMessages := core.NewMemoFunc(cx, func() []protocol.TimelineRow { return botHomeMessages(app) }, nil)
 
 	homePendingPerms := core.NewMemoFunc(cx, func() []protocol.AgentPermissionRequest {
 		b := app.Bots.SelectedBot()
@@ -1579,15 +1588,9 @@ func botItemCard(cx *core.Scope, app *state.AppState, item func() protocol.BotIt
 	}
 }
 
-func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
-	colors := ui.ColorsOf(cx)
-	soulDraft := core.NewSignal(cx, "")
-	memDraft := core.NewSignal(cx, "")
-	topicSlug := core.NewSignal(cx, "")
-	topicBody := core.NewSignal(cx, "")
-	skillSlug := core.NewSignal(cx, "")
-	skillBody := core.NewSignal(cx, "")
-
+// botMemoryDrafts are the edits of the open bot's soul and memory.
+func botMemoryDrafts(cx *core.Scope, app *state.AppState) (soulDraft, memDraft *core.Signal[string]) {
+	soulDraft, memDraft = core.NewSignal(cx, ""), core.NewSignal(cx, "")
 	// A snapshot replaces a draft only while it holds what was last loaded for the same bot, so one that lands after the user started typing (a slow first load, or a reload after an upkeep or a save of the other draft) does not throw the edit away.
 	var loadedBot, loadedSoul, loadedMem string
 	follow := func(draft *core.Signal[string], loaded *string, next string, sameBot bool) {
@@ -1606,6 +1609,16 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 			})
 		}
 	})
+	return soulDraft, memDraft
+}
+
+func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	soulDraft, memDraft := botMemoryDrafts(cx, app)
+	topicSlug := core.NewSignal(cx, "")
+	topicBody := core.NewSignal(cx, "")
+	skillSlug := core.NewSignal(cx, "")
+	skillBody := core.NewSignal(cx, "")
 
 	return core.View{
 		TestID: "bot-memory-tab",
@@ -1993,15 +2006,10 @@ func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
-	colors := ui.ColorsOf(cx)
+// botProfileSection is the open bot's settings: its name and purpose, agent and model, permissions, Look Around and memory upkeep.
+func botProfileSection(cx *core.Scope, app *state.AppState) core.Node {
 	nameDraft := core.NewSignal(cx, "")
 	purposeDraft := core.NewSignal(cx, "")
-	connKind := core.NewSignal(cx, string(protocol.BotConnectorSlack))
-	connTarget := core.NewSignal(cx, "")
-	accessSource := core.NewSignal(cx, string(protocol.BotConnectorSlack))
-	accessPrincipal := core.NewSignal(cx, "")
-	accessName := core.NewSignal(cx, "")
 
 	// Reset the drafts only when another bot is selected: tracking the whole bot list would wipe an unsaved edit whenever any bot changes (a pause, a Look Around run, a needs-you count).
 	cx.Effect(func() {
@@ -2028,243 +2036,253 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}
 
+	return motion.FormSection{
+		TitleFunc: func() string { return locales.BotsProfileTitle(cx) },
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(10, 14)},
+				Children: []core.Node{
+					core.View{
+						Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)},
+						Children: []core.Node{
+							motion.Input{
+								TestID:          "bot-edit-name",
+								Value:           nameDraft.Get,
+								OnChange:        nameDraft.Set,
+								OnSubmit:        func(string) { saveProfile() },
+								PlaceholderFunc: func() string { return locales.BotsFieldName(cx) },
+								LabelFunc:       func() string { return locales.BotsFieldName(cx) },
+							},
+						},
+					},
+					core.View{
+						Style: core.Style{FlexGrow: 2, MinWidth: core.Pt(200)},
+						Children: []core.Node{
+							motion.Input{
+								TestID:          "bot-edit-purpose",
+								Value:           purposeDraft.Get,
+								OnChange:        purposeDraft.Set,
+								OnSubmit:        func(string) { saveProfile() },
+								PlaceholderFunc: func() string { return locales.BotsFieldPurpose(cx) },
+								LabelFunc:       func() string { return locales.BotsFieldPurpose(cx) },
+							},
+						},
+					},
+					motion.Action{
+						TestID:   "bot-edit-profile-save",
+						TextFunc: func() string { return locales.ActionSave(cx) },
+						Variant:  ui.ButtonSecondary,
+						Size:     ui.SizeSmall,
+						OnPress:  saveProfile,
+					},
+				},
+			},
+			motion.FormRow{
+				TitleFunc:  func() string { return locales.BotsPrimarySwitchLabel(cx) },
+				DetailFunc: func() string { return locales.BotsPrimarySwitchDetail(cx) },
+				Control: motion.Switch{
+					TestID: "bot-primary-switch",
+					Checked: func() bool {
+						b := app.Bots.SelectedBot()
+						return b != nil && b.IsPrimary
+					},
+					OnChange: func(on bool) {
+						b := app.Bots.SelectedBot()
+						if b == nil {
+							return
+						}
+						if on {
+							app.Bots.SetPrimaryBot(b.ID)
+						} else if b.IsPrimary {
+							app.Bots.SetPrimaryBot("")
+						}
+					},
+				},
+			},
+			motion.FormRow{
+				TitleFunc: func() string { return locales.ComposerProvider(cx) },
+				Control: motion.Select[string]{
+					TestID: "bot-provider-select",
+					Value: func() string {
+						if b := app.Bots.SelectedBot(); b != nil {
+							return b.Provider
+						}
+						return ""
+					},
+					OnChange: func(v string) {
+						if b := app.Bots.SelectedBot(); b != nil && v != "" && v != b.Provider {
+							empty := ""
+							app.Bots.UpdateBot(protocol.BotUpdateRequest{
+								BotID:    b.ID,
+								Provider: &v,
+								Model:    &empty,
+							})
+						}
+					},
+					OptionsFunc: func() []ui.Option[string] {
+						var opts []ui.Option[string]
+						seen := map[string]bool{}
+						for _, p := range app.Providers.Get() {
+							if !p.Enabled {
+								continue
+							}
+							lbl := p.Label
+							if lbl == "" {
+								lbl = p.Provider
+							}
+							opts = append(opts, ui.Option[string]{Value: p.Provider, Label: lbl})
+							seen[p.Provider] = true
+						}
+						if b := app.Bots.SelectedBot(); b != nil && b.Provider != "" && !seen[b.Provider] {
+							opts = append(opts, ui.Option[string]{Value: b.Provider, Label: b.Provider})
+						}
+						return opts
+					},
+				},
+			},
+			motion.FormRow{
+				TitleFunc: func() string { return locales.ComposerModel(cx) },
+				Control: motion.Select[string]{
+					TestID: "bot-model-select",
+					Value: func() string {
+						if b := app.Bots.SelectedBot(); b != nil {
+							return b.Model
+						}
+						return ""
+					},
+					OnChange: func(v string) {
+						if b := app.Bots.SelectedBot(); b != nil && v != b.Model {
+							app.Bots.UpdateBot(protocol.BotUpdateRequest{BotID: b.ID, Model: &v})
+						}
+					},
+					OptionsFunc: func() []ui.Option[string] {
+						opts := []ui.Option[string]{{Value: "", Label: locales.SavedPromptFieldDefault(cx)}}
+						b := app.Bots.SelectedBot()
+						if b == nil {
+							return opts
+						}
+						seen := map[string]bool{"": true}
+						if p := app.ProviderByID(b.Provider); p != nil {
+							for _, m := range p.Models {
+								if seen[m.ID] {
+									continue
+								}
+								lbl := m.Label
+								if lbl == "" {
+									lbl = m.ID
+								}
+								opts = append(opts, ui.Option[string]{Value: m.ID, Label: lbl})
+								seen[m.ID] = true
+							}
+						}
+						if b.Model != "" && !seen[b.Model] {
+							opts = append(opts, ui.Option[string]{Value: b.Model, Label: b.Model})
+						}
+						return opts
+					},
+				},
+			},
+			motion.FormRow{
+				TitleFunc: func() string { return locales.BotsPermissionMode(cx) },
+				Control: motion.Select[string]{
+					TestID: "bot-permission-select",
+					Value: func() string {
+						if b := app.Bots.SelectedBot(); b != nil {
+							return string(b.PermissionMode)
+						}
+						return string(protocol.BotPermAsk)
+					},
+					OnChange: func(v string) {
+						if b := app.Bots.SelectedBot(); b != nil {
+							pm := protocol.BotPermissionMode(v)
+							app.Bots.UpdateBot(protocol.BotUpdateRequest{BotID: b.ID, PermissionMode: &pm})
+						}
+					},
+					OptionsFunc: func() []ui.Option[string] {
+						return []ui.Option[string]{
+							{Value: string(protocol.BotPermAsk), Label: locales.BotsPermAsk(cx)},
+							{Value: string(protocol.BotPermAcceptEdits), Label: locales.BotsPermAcceptEdits(cx)},
+							{Value: string(protocol.BotPermAuto), Label: locales.BotsPermAuto(cx)},
+							{Value: string(protocol.BotPermFull), Label: locales.BotsPermFull(cx)},
+						}
+					},
+				},
+			},
+			motion.FormRow{
+				TitleFunc: func() string { return locales.BotsLookAroundInterval(cx) },
+				Control: motion.Select[string]{
+					TestID: "bot-lookaround-select",
+					Value: func() string {
+						b := app.Bots.SelectedBot()
+						if b == nil || !b.LookAroundEnabled || b.LookAroundHours <= 0 {
+							return "0"
+						}
+						return strconv.Itoa(b.LookAroundHours)
+					},
+					OnChange: func(v string) {
+						if b := app.Bots.SelectedBot(); b != nil {
+							hrs, _ := strconv.Atoi(v)
+							enabled := hrs > 0
+							app.Bots.UpdateBot(protocol.BotUpdateRequest{
+								BotID:             b.ID,
+								LookAroundEnabled: &enabled,
+								LookAroundHours:   &hrs,
+							})
+						}
+					},
+					OptionsFunc: func() []ui.Option[string] {
+						return []ui.Option[string]{
+							{Value: "0", Label: locales.BotsUpkeepOff(cx)},
+							{Value: "2", Label: "2h"},
+							{Value: "4", Label: "4h"},
+							{Value: "8", Label: "8h"},
+							{Value: "12", Label: "12h"},
+						}
+					},
+				},
+			},
+			motion.FormRow{
+				TitleFunc: func() string { return locales.BotsMemoryUpkeepLabel(cx) },
+				Control: motion.Select[string]{
+					TestID: "bot-upkeep-select",
+					Value: func() string {
+						if b := app.Bots.SelectedBot(); b != nil && b.MemoryUpkeep != "" {
+							return string(b.MemoryUpkeep)
+						}
+						return string(protocol.BotMemoryUpkeepDaily)
+					},
+					OnChange: func(v string) {
+						if b := app.Bots.SelectedBot(); b != nil {
+							freq := protocol.BotMemoryUpkeepFrequency(v)
+							app.Bots.UpdateBot(protocol.BotUpdateRequest{BotID: b.ID, MemoryUpkeep: &freq})
+						}
+					},
+					OptionsFunc: func() []ui.Option[string] {
+						return []ui.Option[string]{
+							{Value: string(protocol.BotMemoryUpkeepDaily), Label: locales.BotsUpkeepDaily(cx)},
+							{Value: string(protocol.BotMemoryUpkeepWeekly), Label: locales.BotsUpkeepWeekly(cx)},
+							{Value: string(protocol.BotMemoryUpkeepOff), Label: locales.BotsUpkeepOff(cx)},
+						}
+					},
+				},
+			},
+		},
+	}
+}
+
+func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	connKind := core.NewSignal(cx, string(protocol.BotConnectorSlack))
+	connTarget := core.NewSignal(cx, "")
+	accessSource := core.NewSignal(cx, string(protocol.BotConnectorSlack))
+	accessPrincipal := core.NewSignal(cx, "")
+	accessName := core.NewSignal(cx, "")
+
 	return core.View{
 		TestID: "bot-access-tab",
 		Style:  core.Style{Gap: 20},
 		Children: []core.Node{
-			// Bot Settings (Identity, Provider, Model, Permissions, Look Around, Memory Upkeep)
-			motion.FormSection{
-				TitleFunc: func() string { return locales.BotsProfileTitle(cx) },
-				Children: []core.Node{
-					core.View{
-						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(10, 14)},
-						Children: []core.Node{
-							core.View{
-								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)},
-								Children: []core.Node{
-									motion.Input{
-										TestID:          "bot-edit-name",
-										Value:           nameDraft.Get,
-										OnChange:        nameDraft.Set,
-										OnSubmit:        func(string) { saveProfile() },
-										PlaceholderFunc: func() string { return locales.BotsFieldName(cx) },
-										LabelFunc:       func() string { return locales.BotsFieldName(cx) },
-									},
-								},
-							},
-							core.View{
-								Style: core.Style{FlexGrow: 2, MinWidth: core.Pt(200)},
-								Children: []core.Node{
-									motion.Input{
-										TestID:          "bot-edit-purpose",
-										Value:           purposeDraft.Get,
-										OnChange:        purposeDraft.Set,
-										OnSubmit:        func(string) { saveProfile() },
-										PlaceholderFunc: func() string { return locales.BotsFieldPurpose(cx) },
-										LabelFunc:       func() string { return locales.BotsFieldPurpose(cx) },
-									},
-								},
-							},
-							motion.Action{
-								TestID:   "bot-edit-profile-save",
-								TextFunc: func() string { return locales.ActionSave(cx) },
-								Variant:  ui.ButtonSecondary,
-								Size:     ui.SizeSmall,
-								OnPress:  saveProfile,
-							},
-						},
-					},
-					motion.FormRow{
-						TitleFunc:  func() string { return locales.BotsPrimarySwitchLabel(cx) },
-						DetailFunc: func() string { return locales.BotsPrimarySwitchDetail(cx) },
-						Control: motion.Switch{
-							TestID: "bot-primary-switch",
-							Checked: func() bool {
-								b := app.Bots.SelectedBot()
-								return b != nil && b.IsPrimary
-							},
-							OnChange: func(on bool) {
-								b := app.Bots.SelectedBot()
-								if b == nil {
-									return
-								}
-								if on {
-									app.Bots.SetPrimaryBot(b.ID)
-								} else if b.IsPrimary {
-									app.Bots.SetPrimaryBot("")
-								}
-							},
-						},
-					},
-					motion.FormRow{
-						TitleFunc: func() string { return locales.ComposerProvider(cx) },
-						Control: motion.Select[string]{
-							TestID: "bot-provider-select",
-							Value: func() string {
-								if b := app.Bots.SelectedBot(); b != nil {
-									return b.Provider
-								}
-								return ""
-							},
-							OnChange: func(v string) {
-								if b := app.Bots.SelectedBot(); b != nil && v != "" && v != b.Provider {
-									empty := ""
-									app.Bots.UpdateBot(protocol.BotUpdateRequest{
-										BotID:    b.ID,
-										Provider: &v,
-										Model:    &empty,
-									})
-								}
-							},
-							OptionsFunc: func() []ui.Option[string] {
-								var opts []ui.Option[string]
-								seen := map[string]bool{}
-								for _, p := range app.Providers.Get() {
-									if !p.Enabled {
-										continue
-									}
-									lbl := p.Label
-									if lbl == "" {
-										lbl = p.Provider
-									}
-									opts = append(opts, ui.Option[string]{Value: p.Provider, Label: lbl})
-									seen[p.Provider] = true
-								}
-								if b := app.Bots.SelectedBot(); b != nil && b.Provider != "" && !seen[b.Provider] {
-									opts = append(opts, ui.Option[string]{Value: b.Provider, Label: b.Provider})
-								}
-								return opts
-							},
-						},
-					},
-					motion.FormRow{
-						TitleFunc: func() string { return locales.ComposerModel(cx) },
-						Control: motion.Select[string]{
-							TestID: "bot-model-select",
-							Value: func() string {
-								if b := app.Bots.SelectedBot(); b != nil {
-									return b.Model
-								}
-								return ""
-							},
-							OnChange: func(v string) {
-								if b := app.Bots.SelectedBot(); b != nil && v != b.Model {
-									app.Bots.UpdateBot(protocol.BotUpdateRequest{BotID: b.ID, Model: &v})
-								}
-							},
-							OptionsFunc: func() []ui.Option[string] {
-								opts := []ui.Option[string]{{Value: "", Label: locales.SavedPromptFieldDefault(cx)}}
-								b := app.Bots.SelectedBot()
-								if b == nil {
-									return opts
-								}
-								seen := map[string]bool{"": true}
-								if p := app.ProviderByID(b.Provider); p != nil {
-									for _, m := range p.Models {
-										if seen[m.ID] {
-											continue
-										}
-										lbl := m.Label
-										if lbl == "" {
-											lbl = m.ID
-										}
-										opts = append(opts, ui.Option[string]{Value: m.ID, Label: lbl})
-										seen[m.ID] = true
-									}
-								}
-								if b.Model != "" && !seen[b.Model] {
-									opts = append(opts, ui.Option[string]{Value: b.Model, Label: b.Model})
-								}
-								return opts
-							},
-						},
-					},
-					motion.FormRow{
-						TitleFunc: func() string { return locales.BotsPermissionMode(cx) },
-						Control: motion.Select[string]{
-							TestID: "bot-permission-select",
-							Value: func() string {
-								if b := app.Bots.SelectedBot(); b != nil {
-									return string(b.PermissionMode)
-								}
-								return string(protocol.BotPermAsk)
-							},
-							OnChange: func(v string) {
-								if b := app.Bots.SelectedBot(); b != nil {
-									pm := protocol.BotPermissionMode(v)
-									app.Bots.UpdateBot(protocol.BotUpdateRequest{BotID: b.ID, PermissionMode: &pm})
-								}
-							},
-							OptionsFunc: func() []ui.Option[string] {
-								return []ui.Option[string]{
-									{Value: string(protocol.BotPermAsk), Label: locales.BotsPermAsk(cx)},
-									{Value: string(protocol.BotPermAcceptEdits), Label: locales.BotsPermAcceptEdits(cx)},
-									{Value: string(protocol.BotPermAuto), Label: locales.BotsPermAuto(cx)},
-									{Value: string(protocol.BotPermFull), Label: locales.BotsPermFull(cx)},
-								}
-							},
-						},
-					},
-					motion.FormRow{
-						TitleFunc: func() string { return locales.BotsLookAroundInterval(cx) },
-						Control: motion.Select[string]{
-							TestID: "bot-lookaround-select",
-							Value: func() string {
-								b := app.Bots.SelectedBot()
-								if b == nil || !b.LookAroundEnabled || b.LookAroundHours <= 0 {
-									return "0"
-								}
-								return strconv.Itoa(b.LookAroundHours)
-							},
-							OnChange: func(v string) {
-								if b := app.Bots.SelectedBot(); b != nil {
-									hrs, _ := strconv.Atoi(v)
-									enabled := hrs > 0
-									app.Bots.UpdateBot(protocol.BotUpdateRequest{
-										BotID:             b.ID,
-										LookAroundEnabled: &enabled,
-										LookAroundHours:   &hrs,
-									})
-								}
-							},
-							OptionsFunc: func() []ui.Option[string] {
-								return []ui.Option[string]{
-									{Value: "0", Label: locales.BotsUpkeepOff(cx)},
-									{Value: "2", Label: "2h"},
-									{Value: "4", Label: "4h"},
-									{Value: "8", Label: "8h"},
-									{Value: "12", Label: "12h"},
-								}
-							},
-						},
-					},
-					motion.FormRow{
-						TitleFunc: func() string { return locales.BotsMemoryUpkeepLabel(cx) },
-						Control: motion.Select[string]{
-							TestID: "bot-upkeep-select",
-							Value: func() string {
-								if b := app.Bots.SelectedBot(); b != nil && b.MemoryUpkeep != "" {
-									return string(b.MemoryUpkeep)
-								}
-								return string(protocol.BotMemoryUpkeepDaily)
-							},
-							OnChange: func(v string) {
-								if b := app.Bots.SelectedBot(); b != nil {
-									freq := protocol.BotMemoryUpkeepFrequency(v)
-									app.Bots.UpdateBot(protocol.BotUpdateRequest{BotID: b.ID, MemoryUpkeep: &freq})
-								}
-							},
-							OptionsFunc: func() []ui.Option[string] {
-								return []ui.Option[string]{
-									{Value: string(protocol.BotMemoryUpkeepDaily), Label: locales.BotsUpkeepDaily(cx)},
-									{Value: string(protocol.BotMemoryUpkeepWeekly), Label: locales.BotsUpkeepWeekly(cx)},
-									{Value: string(protocol.BotMemoryUpkeepOff), Label: locales.BotsUpkeepOff(cx)},
-								}
-							},
-						},
-					},
-				},
-			},
+			botProfileSection(cx, app),
 
 			// Connectors
 			core.View{

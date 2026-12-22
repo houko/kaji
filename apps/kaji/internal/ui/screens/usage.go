@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/usageview"
@@ -19,6 +20,7 @@ import (
 // UsageDialog shows over the current destination while UsageOpen is on: multi-provider quota utilization windows, token totals, and USD spend, and on its Resources tab the memory and CPU of every agent, terminal and script. Closing it leaves the user where they were.
 func UsageDialog(cx *core.Scope, app *state.AppState) core.Node {
 	tab := app.Resources.UsageTab
+	compact := compactMemo(cx)
 	refresh := func() {
 		if tab.GetUntracked() == state.UsageTabResources {
 			app.Resources.RefreshSnapshot()
@@ -32,14 +34,19 @@ func UsageDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	})
 
+	return core.Show{When: compact.Get, Then: func(cx *core.Scope) core.Node { return usageSheet(cx, app, refresh) }, Else: func(cx *core.Scope) core.Node { return usageDialog(cx, app, refresh) }}
+}
+
+func usageDialog(cx *core.Scope, app *state.AppState, refresh func()) core.Node {
+	tab := app.Resources.UsageTab
 	return motion.Dialog{
 		TestID:       "usage-modal",
 		Open:         app.UsageOpen.Get,
 		OnOpenChange: func(open bool, _ base.Reason) { app.UsageOpen.Set(open) },
 		TitleFunc:    func() string { return locales.UsageTitle(cx) },
-		// Wider than a dialog's default, for the quota cards; a sheet on compact windows keeps its own width.
+		// Wider than a dialog's default, for the quota cards.
 		StyleFunc: func() core.Style {
-			if w := cx.Env().Window().Width; w > 0 && w >= theme.CompactBreakpoint {
+			if w := cx.Env().Window().Width; w > 0 {
 				return core.Style{Width: core.Pt(min(820, w-40))}
 			}
 			return core.Style{}
@@ -97,13 +104,39 @@ func UsageDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// usageSheet is Usage on a phone.
+func usageSheet(cx *core.Scope, app *state.AppState, refresh func()) core.Node {
+	colors, tab := phone.ColorsOf(cx), app.Resources.UsageTab
+	title := func() string { return locales.UsageTitle(cx) }
+	return phone.Sheet{TestID: "usage-modal", Open: app.UsageOpen.Get, OnClose: func() { app.UsageOpen.Set(false) }, Title: title, NoTitle: true, Children: []core.Node{
+		core.View{TestID: "screen-usage", Style: core.Style{Gap: 12, Padding: core.Edges{Left: phone.Inset, Right: phone.Inset, Bottom: 16}}, StyleFunc: func() core.Style {
+			// The tabs stay under the finger that switches them.
+			return core.Style{MinHeight: core.Pt(cx.Env().Window().Height * .75)}
+		}, Children: []core.Node{
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(phone.Target), Margin: core.Edges{Right: -12}}, Children: []core.Node{
+				core.Text{Role: core.RoleHeader, ContentFunc: title, MaxLines: 1, Style: phone.TypeName.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}), StyleFunc: ui.Colored(colors.Text)},
+				phone.IconButton{TestID: "usage-refresh-btn", Icon: lucide.RefreshCw, Label: func() string { return locales.UsageRefresh(cx) }, OnPress: refresh},
+			}},
+			core.View{TestID: "usage-tabs", Children: []core.Node{phone.Segments(cx, "usage-tab-", []string{state.UsageTabQuotas, state.UsageTabResources}, func(v string) string {
+				if v == state.UsageTabResources {
+					return locales.UsageTabResources(cx)
+				}
+				return locales.UsageTabQuotas(cx)
+			}, func(v string) string { return v }, tab.Get, func(v string) { tab.Set(v) })}},
+			core.Show{When: func() bool { return tab.Get() == state.UsageTabResources }, Then: func(cx *core.Scope) core.Node { return usageview.Resources(cx, app) }, Else: func(cx *core.Scope) core.Node { return usageQuotas(cx, app) }},
+		}},
+	}}
+}
+
 // usageQuotas is the Quotas tab: provider quota windows, token totals and recorded spend.
 func usageQuotas(cx *core.Scope, app *state.AppState) core.Node {
-	colors := ui.ColorsOf(cx)
+	colors, compact := ui.ColorsOf(cx), compactMemo(cx)
 	return core.View{
 		Style: core.Style{Gap: 16},
 		Children: []core.Node{
-			ui.Textf(func() string { return locales.UsageSubtitle(cx) }, 12.5, ui.Regular, colors.Muted),
+			core.Show{When: func() bool { return !compact.Get() }, Then: func(cx *core.Scope) core.Node {
+				return ui.Textf(func() string { return locales.UsageSubtitle(cx) }, 12.5, ui.Regular, colors.Muted)
+			}},
 			// Summary strip
 			core.View{
 				Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 12},
@@ -159,17 +192,17 @@ func usageQuotas(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 func usageStatCard(cx *core.Scope, colors ui.Colors, label, value func() string) core.Node {
+	compact := compactMemo(cx)
 	return core.View{
 		Style: core.Style{
-			FlexGrow:     1,
-			MinWidth:     core.Pt(160),
-			Padding:      core.All(12),
-			CornerRadius: 10,
-			BorderWidth:  1,
-			Gap:          4,
+			FlexGrow: 1,
+			Gap:      4,
 		},
 		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
+			if compact.Get() {
+				return core.Style{MinWidth: core.Pt(80)}
+			}
+			return core.Style{MinWidth: core.Pt(160), Padding: core.All(12), CornerRadius: 10, BorderWidth: 1, Background: colors.Surface(), BorderColor: colors.Border()}
 		},
 		Children: []core.Node{
 			ui.Textf(label, 11.5, ui.Regular, colors.Muted),
@@ -179,6 +212,7 @@ func usageStatCard(cx *core.Scope, colors ui.Colors, label, value func() string)
 }
 
 func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func() protocol.UsageSnapshot) core.Node {
+	compact := compactMemo(cx)
 	u := item()
 	statusColor := func() core.Color {
 		switch item().Status {
@@ -200,13 +234,13 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 	return core.View{
 		TestID: "usage-card-" + u.Provider,
 		Style: core.Style{
-			Padding:      core.All(14),
-			CornerRadius: 10,
-			BorderWidth:  1,
-			Gap:          10,
+			Gap: 10,
 		},
 		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
+			if compact.Get() {
+				return core.Style{Padding: core.Symmetric(12, 0), Borders: core.Edges{Top: 1}, BorderColors: core.EdgeColors{Top: colors.Line()}}
+			}
+			return core.Style{Padding: core.All(14), CornerRadius: 10, BorderWidth: 1, Background: colors.Surface(), BorderColor: colors.Border()}
 		},
 		Children: []core.Node{
 			core.View{
@@ -238,7 +272,11 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 									return ui.Textf(func() string { return fmt.Sprintf("$%.4f", item().CostUSD) }, 12.5, ui.Medium, colors.Text)
 								},
 							},
-							motion.Badge{TextFunc: func() string { return usageview.StatusLabel(cx, item().Status) }},
+							core.Show{When: compact.Get, Then: func(cx *core.Scope) core.Node {
+								return phone.Label(func() string { return usageview.StatusLabel(cx, item().Status) }, phone.TypeMeta, colors.Muted, 1)
+							}, Else: func(cx *core.Scope) core.Node {
+								return motion.Badge{TextFunc: func() string { return usageview.StatusLabel(cx, item().Status) }}
+							}},
 						},
 					},
 				},
@@ -281,9 +319,11 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 							core.Each(func() []protocol.UsageMetric { return usageChipMetrics(item()) }, func(m protocol.UsageMetric) string { return m.Label },
 								func(cx *core.Scope, mFn func() protocol.UsageMetric, _ func() int) core.Node {
 									return core.View{
-										Style: core.Style{Padding: core.Symmetric(4, 8), CornerRadius: 6, BorderWidth: 1},
 										StyleFunc: func() core.Style {
-											return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
+											if compact.Get() {
+												return core.Style{Margin: core.Edges{Right: 6}}
+											}
+											return core.Style{Padding: core.Symmetric(4, 8), CornerRadius: 6, BorderWidth: 1, Background: colors.Inset(), BorderColor: colors.Line()}
 										},
 										Children: []core.Node{
 											ui.Textf(func() string { return usageview.FormatMetricValue(mFn()) }, 11.5, ui.Regular, colors.Text),

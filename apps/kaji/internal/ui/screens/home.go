@@ -162,13 +162,6 @@ func homeBody(cx *core.Scope, app *state.AppState, dispatchOpen bool) core.Node 
 			core.View{
 				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
 				Children: []core.Node{
-					core.Show{When: func() bool { return app.CompactLayout.Get() && cx.Env().Window().Height > 675 }, Then: func(cx *core.Scope) core.Node {
-						return core.View{Style: core.Style{Padding: core.Edges{Top: 12, Left: 16, Right: 16}, AlignItems: core.AlignCenter}, Children: []core.Node{
-							core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760)}, Children: []core.Node{
-								motion.Plaque("mira", func() string { return "Mira    ◆    " + locales.CampusMission(cx) }, func() string { return locales.CampusWelcome(cx) }),
-							}},
-						}}
-					}},
 					// On a phone the bar does not take the focus as Home shows, so the keyboard does not cover Home on every visit.
 					core.Show{When: writing.Get, Then: func(cx *core.Scope) core.Node {
 						return DispatchBar(cx, app, !app.CompactLayout.GetUntracked())
@@ -436,6 +429,13 @@ func FirstTask(cx *core.Scope, app *state.AppState, busy func() bool, runDemo, f
 
 // homeConfigMenu picks the new agent's provider, and in submenus its model and mode.
 func homeConfigMenu(cx *core.Scope, app *state.AppState) core.Node {
+	return homeConfigPicker(cx, app, func(icon func() *core.SVG, agent, model func() string) core.Node {
+		return homeChip(cx, "home-config-face", icon, func() string { return agent() + " · " + model() })
+	})
+}
+
+// homeConfigPicker is homeConfigMenu behind the face its layout draws from the agent's mark, name and model.
+func homeConfigPicker(cx *core.Scope, app *state.AppState, face func(icon func() *core.SVG, agent, model func() string) core.Node) core.Node {
 	h := app.Home
 	open := core.NewSignal(cx, false)
 	provider := func() *protocol.ProviderSnapshotEntry {
@@ -467,7 +467,7 @@ func homeConfigMenu(cx *core.Scope, app *state.AppState) core.Node {
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		Trigger:      ui.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}},
-		Face: homeChip(cx, "home-config-face", func() *core.SVG {
+		Face: face(func() *core.SVG {
 			if p := provider(); p != nil {
 				return theme.ProviderIconSVG(p.Provider, p.Extends, cx.Dark())
 			}
@@ -477,8 +477,8 @@ func homeConfigMenu(cx *core.Scope, app *state.AppState) core.Node {
 			if p := provider(); p != nil {
 				name = nonEmptyStr(p.Label, p.Provider)
 			}
-			return name + " · " + modelLabel()
-		}),
+			return name
+		}, modelLabel),
 		Children: []core.Node{
 			core.Each(func() []protocol.ProviderSnapshotEntry {
 				var out []protocol.ProviderSnapshotEntry
@@ -557,6 +557,11 @@ func homeWorktreeSwitch(cx *core.Scope, app *state.AppState) core.Node {
 
 // homeCountMenu picks how many agents run the task; more than one starts an arena of that many lanes.
 func homeCountMenu(cx *core.Scope, app *state.AppState) core.Node {
+	return homeCountPicker(cx, app, homeChip(cx, "home-count-face", lucide.Users, func() string { return "×" + strconv.Itoa(app.Home.Count.Get()) }))
+}
+
+// homeCountPicker is homeCountMenu behind face.
+func homeCountPicker(cx *core.Scope, app *state.AppState, face core.Node) core.Node {
 	h := app.Home
 	open := core.NewSignal(cx, false)
 	items := make([]core.Node, 0, homeMaxAgents)
@@ -573,7 +578,7 @@ func homeCountMenu(cx *core.Scope, app *state.AppState) core.Node {
 		LabelFunc:    func() string { return locales.HomeAgentCount(cx, h.Count.Get()) },
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
-		Face:         homeChip(cx, "home-count-face", lucide.Users, func() string { return "×" + strconv.Itoa(h.Count.Get()) }),
+		Face:         face,
 		Children:     items,
 	}
 }

@@ -66,6 +66,8 @@ func ProjectLauncher(t *testing.T) {
 	app.Key("escape")
 	app.WaitForGone("id:home-project-search", 3*time.Second)
 	app.Resize(390, 844)
+	// On a phone the composer is a sheet, and its projects are a list.
+	app.Press("id:compose-key")
 	app.Press("id:home-project")
 	app.WaitFor("id:home-project-"+second, 3*time.Second)
 	app.Settle()
@@ -77,6 +79,8 @@ func ProjectLauncher(t *testing.T) {
 	}
 	app.Key("escape")
 	app.WaitForGone("id:home-project-search", 3*time.Second)
+	app.Key("escape")
+	app.WaitForGone("id:home-dispatch", 3*time.Second)
 	app.Resize(1440, 900)
 	app.Press("id:home-project")
 	app.WaitFor("id:home-project-search", 3*time.Second)

@@ -101,7 +101,7 @@ type ShellUIState struct {
 	TaskFamily *core.Memo[TaskFamily]
 	app        *AppState
 
-	// SidebarGrouping is how the sidebar groups its one list (SidebarGroupStatus or SidebarGroupProject).
+	// SidebarGrouping is how the user has the sidebar group its one list (SidebarGroupStatus or SidebarGroupProject), "" until they choose; GroupingNow is what applies.
 	SidebarGrouping *core.Persisted[string]
 	// SidebarNested nests a project's workspaces under their parents while the sidebar groups by project.
 	SidebarNested *core.Persisted[bool]
@@ -153,8 +153,19 @@ type ShellUIState struct {
 	// MoreOpen shows the compact layout's More list (MobileTab). mobileFrom is the root page back from a workspace returns to (watchMobileOrigin).
 	MoreOpen   *core.Signal[bool]
 	mobileFrom mobileOrigin
-	// MoreDetailOpen shows the detail page of one of More's screens in the compact layout, pushed over that screen's list: a Settings section's page or a project's details. Back returns to the list.
+	// MoreDetailOpen shows the detail page of one of More's screens in the compact layout, pushed over that screen's list: a Settings section's page, a project's details, or the company's orders over the control room. Back returns to the list.
 	MoreDetailOpen *core.Signal[bool]
+	// StudioOrder is the mission whose page lies over the compact layout's orders, or "" for the list. Set before OpenStudioOrders it opens that mission.
+	StudioOrder *core.Signal[string]
+	// StudioOrderOnly is set when that mission was opened from the control room rather than from the orders: back then leaves the orders too.
+	StudioOrderOnly bool
+	// HostsOpen shows the compact layout's list of paired computers, and ComposeOpen the sheet of the tab bar's compose key: a new order in the control room, a new workspace elsewhere.
+	HostsOpen   *core.Signal[bool]
+	ComposeOpen *core.Signal[bool]
+	// StaffID is the employee whose page shows over the phone's control room, "" for its list.
+	StaffID *core.Signal[string]
+	// moreFrom is the tab Settings was opened from, which back returns to.
+	moreFrom MobileTab
 
 	OnboardingOpen *core.Signal[bool]
 	OnboardingStep *core.Signal[int]
@@ -209,7 +220,7 @@ type ShellUIState struct {
 func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 	sh := &ShellUIState{
 		app:                       app,
-		SidebarGrouping:           core.NewPersisted(cx, "kaji.sidebarGrouping", SidebarGroupStatus, core.PersistOptions{}),
+		SidebarGrouping:           core.NewPersisted(cx, "kaji.sidebarGrouping", "", core.PersistOptions{}),
 		SidebarNested:             core.NewPersisted(cx, "kaji.sidebarNested", true, core.PersistOptions{}),
 		SidebarShowBranch:         core.NewPersisted(cx, "kaji.sidebarShowBranch", true, core.PersistOptions{}),
 		SidebarShowSource:         core.NewPersisted(cx, "kaji.sidebarShowSource", false, core.PersistOptions{}),
@@ -237,6 +248,11 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		FocusComposer:             core.NewSignal(cx, false),
 		MoreOpen:                  core.NewSignal(cx, false),
 		MoreDetailOpen:            core.NewSignal(cx, false),
+		StudioOrder:               core.NewSignal(cx, ""),
+		HostsOpen:                 core.NewSignal(cx, false),
+		ComposeOpen:               core.NewSignal(cx, false),
+		StaffID:                   core.NewSignal(cx, ""),
+		moreFrom:                  MobileTabControl,
 		mobileFrom:                mobileOrigin{tab: MobileTabHome, nav: NavHome},
 		OnboardingOpen:            core.NewSignal(cx, false),
 		OnboardingStep:            core.NewSignal(cx, OnboardingAppearance),
@@ -301,6 +317,17 @@ func (sh *ShellUIState) OpenWorkspaceSearch() {
 }
 
 // --- Sidebar sections ---
+
+// GroupingNow is how the workspace list is grouped (tracked): as the user chose, else by status, or by project in the compact layout, whose Home already lists the same workspaces by status.
+func (sh *ShellUIState) GroupingNow() string {
+	if mode := sh.SidebarGrouping.Get(); mode != "" {
+		return mode
+	}
+	if sh.app.CompactLayout.Get() {
+		return SidebarGroupProject
+	}
+	return SidebarGroupStatus
+}
 
 // SectionCollapsed reports whether the sidebar section key is collapsed (tracked). The status list's Working, Snoozed and Done sections start collapsed, so for them a remembered key means expanded.
 func (sh *ShellUIState) SectionCollapsed(key string) bool {

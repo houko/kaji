@@ -5612,12 +5612,8 @@ campusSquad:
   message: "チーム"
 campusRoutes:
   message: "ルート"
-campusMission:
-  message: "任務"
 campusMessage:
   message: "通信"
-campusField:
-  message: "携帯端末"
 skyQuest:
   message: "失われた七つの星"
 skyFind:
@@ -7036,6 +7032,8 @@ studioAimCloser:
   message: "近くで見る"
 studioControlRoom:
   message: "中央コントロールルーム"
+tabControl:
+  message: "管制室"
 studioControlOverview:
   message: "フロア全景"
 studioControlAllFloors:
@@ -7190,3 +7188,63 @@ cityUnstored:
   message: "スタンプを端末に保存できませんでした"
 cityMuted:
   message: "サウンドを再生できません"
+phoneControlRoom:
+  message: "管制室"
+phoneOrders:
+  message: "タスク"
+phoneOrder:
+  message: "タスク"
+phoneNewOrder:
+  message: "新しいタスク"
+phoneAllClear:
+  message: "対応待ちはありません"
+phoneAccept:
+  message: "承認"
+phoneReviewCommand:
+  message: "確認"
+phoneAnswerRequest:
+  message: "リクエストに対応"
+phoneAllowedOnce:
+  message: "今回のみ許可しました"
+phoneDenied:
+  message: "拒否しました"
+phoneAnswered:
+  message: "回答しました"
+phoneNext:
+  message: "次へ"
+phoneNextPerson:
+  message: "次：{name}"
+phoneMessage:
+  message: "{name}にメッセージ"
+phoneTo:
+  message: "宛先"
+phoneEveryone:
+  message: "全員"
+phoneDepartments:
+  message: "部門"
+phoneMeeting:
+  message: "会議を招集"
+phoneNewBranch:
+  message: "新しいブランチ"
+phoneCopies:
+  message: "{count} 件"
+phoneOffline:
+  message: "{host} はオフラインです"
+phoneReconnect:
+  message: "再接続"
+phoneComputers:
+  message: "コンピューター"
+phoneAddComputer:
+  message: "コンピューターを追加"
+phoneMoveTitle:
+  message: "{name}を異動"
+phoneMoveTo:
+  message: "{place}へ異動"
+phoneNoStaff:
+  message: "まだメンバーがいません"
+phoneApp:
+  message: "アプリ"
+phoneMore:
+  message: "その他"
+phoneNow:
+  message: "今"

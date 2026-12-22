@@ -354,6 +354,20 @@ func FilterHomeSections(sections []SidebarSection, toggled []string, filter stri
 	return out, toggled
 }
 
+// PhoneHomeSections lays sections out for the compact layout, which has no section to open: every one shows its rows, and finished work comes before failures. toggled is what the user toggled, returned with every section open.
+func PhoneHomeSections(sections []SidebarSection, toggled []string) ([]SidebarSection, []string) {
+	open := slices.DeleteFunc(slices.Clone(toggled), func(key string) bool { return slices.Contains(HomeSectionOrder, key) })
+	open = append(open, HomeWorking, HomeSnoozed)
+	out := slices.Clone(sections)
+	failed := slices.IndexFunc(out, func(sec SidebarSection) bool { return sec.Key == HomeFailed })
+	ready := slices.IndexFunc(out, func(sec SidebarSection) bool { return sec.Key == HomeReady })
+	if failed >= 0 && ready > failed {
+		sec := out[ready]
+		out = slices.Insert(slices.Delete(out, ready, ready+1), failed, sec)
+	}
+	return out, open
+}
+
 // HomeSectionCollapsed reports whether section key is collapsed given the keys the user toggled: Working and Snoozed start collapsed, the others open.
 func HomeSectionCollapsed(key string, toggled []string) bool {
 	byDefault := key == HomeWorking || key == HomeSnoozed
@@ -464,6 +478,9 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 	}, nil)
 	h.Sections = core.NewMemoFunc(cx, func() []HomeSectionView {
 		sections, expanded := FilterHomeSections(h.sections(), h.expanded.Get(), h.Filter.Get())
+		if s.CompactLayout.Get() {
+			sections, expanded = PhoneHomeSections(sections, expanded)
+		}
 		view := HomeView(sections, h.ranking.Get(), s.Agents.Get(), s.RemoteAgents.Get(), expanded)
 		host := s.ActiveHostID.Get()
 		for _, sec := range view {

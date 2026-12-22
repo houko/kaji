@@ -9,13 +9,14 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
 // mobileHeader is the phone's workspace header, one row: back, the title, its status glyph, the diff stat, Design and the tools menu. The main view is always the chat (workspace.go); openSheet shows a pane as a sheet over it.
 func mobileHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneKind) (func() *core.SVG, func() string), openSheet func(state.PaneKind)) core.Node {
-	colors := ui.ColorsOf(cx)
+	colors := phone.ColorsOf(cx)
 	diffStat := func() string {
 		st := app.CheckoutStatus.Get()
 		if st == nil {
@@ -33,63 +34,47 @@ func mobileHeader(cx *core.Scope, app *state.AppState, paneMeta func(state.PaneK
 		}
 		return out
 	}
-	return core.View{
-		TestID: "mobile-workspace-header",
-		Style:  core.Style{Padding: core.Edges{Top: 4, Right: 8, Bottom: 6, Left: 4}, Borders: core.Edges{Bottom: 1}, Gap: 2, FlexShrink: core.NoShrink},
-		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Surface(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-		},
-		Children: []core.Node{
-			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(0)},
-				Children: []core.Node{
-					motion.IconButton{
-						TestID:    "btn-mobile-back",
-						Icon:      lucide.ChevronLeft,
-						Size:      32,
-						LabelFunc: func() string { return locales.ShellBack(cx) },
-						OnPress:   func() { app.Shell.MobileBack() },
+	return core.View{TestID: "mobile-workspace-header", Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(52), MinWidth: core.Pt(0), Padding: core.Edges{Left: 4, Right: 4}}, Children: []core.Node{
+			phone.IconButton{TestID: "btn-mobile-back", Icon: lucide.ChevronLeft, Size: 26, Tint: colors.Text, Label: func() string { return locales.ShellBack(cx) }, OnPress: func() { app.Shell.MobileBack() }},
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Padding: core.Edges{Right: 6}}, Children: []core.Node{
+				shellkit.TintBar(cx, "ws-header-tint", headerTint(app)),
+				core.Text{
+					TestID: "mobile-workspace-title",
+					Role:   core.RoleHeader,
+					ContentFunc: func() string {
+						if ws := app.SelectedWorkspace(); ws != nil {
+							return ws.Title
+						}
+						return ""
 					},
-					shellkit.TintBar(cx, "ws-header-tint", headerTint(app)),
-					core.Text{
-						TestID: "mobile-workspace-title",
-						ContentFunc: func() string {
-							if ws := app.SelectedWorkspace(); ws != nil {
-								return ws.Title
-							}
-							return ""
-						},
-						MaxLines:  1,
-						Style:     core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold, FlexShrink: core.Shrink(1)},
-						StyleFunc: ui.Colored(colors.Text),
-					},
-					headerStatusGlyph(cx, app),
-					core.View{Style: core.Style{FlexGrow: 1}},
-					core.Show{
-						When: func() bool { return diffStat() != "" },
-						Then: func(cx *core.Scope) core.Node {
-							return motion.Action{
-								TestID:    "ws-mobile-review",
-								TextFunc:  diffStat,
-								LabelFunc: func() string { return locales.PaneDiff(cx) + " " + diffStat() },
-								Variant:   ui.ButtonOutline,
-								Size:      ui.SizeSmall,
-								TextStyle: core.Style{FontFamily: ui.Mono},
-								OnPress:   func() { openSheet(state.PaneDiff) },
-							}
-						},
-					},
-					motion.Action{
-						TestID:   "ws-mobile-design",
-						Icon:     lucide.PencilRuler,
-						TextFunc: func() string { return locales.PaneDesign(cx) },
-						Variant:  ui.ButtonGhost, Size: ui.SizeSmall,
-						OnPress: func() { openSheet(state.PaneDesign) },
-					},
-					mobileMoreMenu(cx, app, paneMeta, openSheet, diffStat),
+					MaxLines:  1,
+					Style:     phone.TypeName.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
+					StyleFunc: ui.Colored(colors.Text),
+				},
+				headerStatusGlyph(cx, app),
+			}},
+			core.Show{
+				When: func() bool { return diffStat() != "" },
+				Then: func(cx *core.Scope) core.Node {
+					return base.Button{TestID: "ws-mobile-review", LabelFunc: func() string { return locales.PaneDiff(cx) + " " + diffStat() }, OnPress: func(core.PressEvent) { openSheet(state.PaneDiff) },
+						Style:     core.Style{MinWidth: core.Pt(phone.Target), MinHeight: core.Pt(phone.Target), Padding: core.Edges{Left: 6, Right: 6}, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink, CornerRadius: 8},
+						StyleFunc: mobilePressed(cx),
+						Children:  []core.Node{phone.Label(diffStat, phone.TypeMono, colors.Muted, 1)}}
 				},
 			},
-		},
+			phone.IconButton{TestID: "ws-mobile-design", Icon: lucide.PencilRuler, Label: func() string { return locales.PaneDesign(cx) }, OnPress: func() { openSheet(state.PaneDesign) }},
+			mobileMoreMenu(cx, app, paneMeta, openSheet, diffStat),
+		}},
+		// Not a kit hairline: that hides as the last child.
+		core.View{Style: core.Style{Height: core.Pt(1)}, StyleFunc: ui.Filled(colors.Line)},
+	}}
+}
+
+// mobilePressed is the pressed and focused look of the phone header's own buttons, the same as the kit's.
+func mobilePressed(cx *core.Scope) func() core.Style {
+	return func() core.Style {
+		return core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(cx, -2)}
 	}
 }
 
@@ -125,7 +110,7 @@ func mobileMoreMenu(cx *core.Scope, app *state.AppState, paneMeta func(state.Pan
 		Open:         open.Get,
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		LabelFunc:    func() string { return locales.WorkspaceHeaderMore(cx) },
-		Trigger:      ui.Button{Icon: lucide.LayoutGrid, Variant: ui.ButtonGhost, Size: ui.SizeSmall, LabelFunc: func() string { return locales.WorkspaceHeaderMore(cx) }},
+		Face:         phone.MenuIcon(cx, lucide.LayoutGrid, 22, phone.Target),
 		Children:     append(items, workspaceMenuItems(cx, app, closeThen)...),
 	}
 }
@@ -169,7 +154,7 @@ func mobileBranchSubmenu(cx *core.Scope, app *state.AppState, closeThen func(fun
 
 // paneSheet shows the active pane as a full-screen sheet over the main view while shown, with the attention slot at its foot so what waits on the user stays in reach. Closing it returns the main view's pane to the active one.
 func paneSheet(cx *core.Scope, app *state.AppState, shown func() bool, radioOpen *core.Signal[bool], render func(state.PaneKind) core.Node, paneMeta func(state.PaneKind) (func() *core.SVG, func() string), closeSheet func()) core.Node {
-	colors := ui.ColorsOf(cx)
+	colors := phone.ColorsOf(cx)
 	// Keep the outgoing pane and its title stable while the chat regains focus underneath.
 	current := core.NewSignal(cx, app.ActivePane.GetUntracked())
 	cx.Effect(func() {
@@ -185,21 +170,13 @@ func paneSheet(cx *core.Scope, app *state.AppState, shown func() bool, radioOpen
 		OnClose:   closeSheet,
 		Style:     core.Style{Height: core.Pct(100), Padding: core.Edges{Top: 8}, Gap: 0},
 		Children: []core.Node{
-			motion.Sky(colors.Accent),
 			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 12), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
-				StyleFunc: func() core.Style {
-					return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-				},
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(52), Padding: core.Edges{Left: 8, Right: 4}, FlexShrink: core.NoShrink},
 				Children: []core.Node{
 					core.Dynamic(func(cx *core.Scope) core.Node {
 						kind := current.Get()
-						model := "pane-" + string(kind)
-						if kind == state.PaneAgentChat || kind == state.PaneSideChat {
-							model = "pane-chat"
-						}
-						children := []core.Node{motion.Miniature(model, 44, 38), ui.Textf(label, 15, ui.Semibold, colors.Accent)}
-						style := core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter, MinHeight: core.Pt(44)}
+						children := []core.Node{phone.Label(label, phone.TypeName, colors.Text, 1)}
+						style := core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignCenter, MinHeight: core.Pt(phone.Target), Padding: core.Edges{Left: 8, Right: 8}, CornerRadius: 8}
 						switch kind {
 						case state.PaneDiff, state.PaneGit, state.PaneTerminal, state.PaneEditor:
 							children = append(children, ui.IconOf(func() *core.SVG {
@@ -207,21 +184,16 @@ func paneSheet(cx *core.Scope, app *state.AppState, shown func() bool, radioOpen
 									return lucide.ChevronUp()
 								}
 								return lucide.ChevronDown()
-							}, 16, colors.Accent))
-							return motion.Button{TestID: "radio-instrument", LabelFunc: label, Expanded: radioOpen.Get, OnPress: func(core.PressEvent) { radioOpen.Update(func(was bool) bool { return !was }) }, Style: style, Children: children}
+							}, 14, colors.Faint))
+							return base.Button{TestID: "radio-instrument", LabelFunc: label, Expanded: radioOpen.Get, OnPress: func(core.PressEvent) { radioOpen.Update(func(was bool) bool { return !was }) }, Style: style, StyleFunc: mobilePressed(cx), Children: children}
 						}
 						return core.View{Style: style, Children: children}
 					}),
 					core.View{Style: core.Style{FlexGrow: 1}},
-					motion.IconButton{
-						TestID:    "pane-sheet-close",
-						Icon:      lucide.X,
-						Size:      30,
-						LabelFunc: func() string { return locales.ActionClose(cx) },
-						OnPress:   closeSheet,
-					},
+					phone.IconButton{TestID: "pane-sheet-close", Icon: lucide.X, Label: func() string { return locales.ActionClose(cx) }, OnPress: closeSheet},
 				},
 			},
+			phone.Hairline(cx, 0),
 			core.View{
 				Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 				Children: []core.Node{paneSwitch(current.Get, render)},

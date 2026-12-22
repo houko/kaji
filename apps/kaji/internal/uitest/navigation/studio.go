@@ -1242,20 +1242,19 @@ func Campus(t *testing.T) {
 func CampusLandscape(t *testing.T) {
 	app, _ := fixture.StartTestApp(t, 844, 390, nsgotest.Idiom(core.IdiomPhone))
 	// Native desktop targets keep their real idiom. Check their wide view,
-	// then resize to the compact console. Headless runs a landscape phone.
+	// then resize to the compact layout. Headless runs a landscape phone.
 	switch nsgotest.Target() {
 	case "macos", "windows", "linux":
 		app.WaitFor("id:campus-desk", 6*time.Second)
 		app.Resize(390, 844)
 	}
 	app.WaitFor("id:tabbar", 6*time.Second)
-	app.Press("id:campus-radio")
-	app.WaitFor("id:studio-terminal", 5*time.Second)
+	app.WaitFor("id:control-room-surface", 5*time.Second)
 	if app.Exists("id:campus-gpu") || app.Exists("id:studio-gpu") {
-		t.Fatal("landscape console mounted the game")
+		t.Fatal("a compact window mounted the game")
 	}
 	app.Screenshot("campus/landscape")
-	app.Press("id:campus-radio")
+	fixture.PressMobileTab(app, "tab-home")
 	app.WaitFor("id:home-surface", 3*time.Second)
 }
 
@@ -1356,7 +1355,7 @@ func CampusStars(t *testing.T) {
 	app.WaitFor("id:campus >> text:/Pip joined/", 3*time.Second)
 }
 
-// CampusEquipment checks navigation from the world, the quick slots and the compact radio against one host. Looking through equipment must never run work.
+// CampusEquipment checks navigation from the world, the quick slots and the compact settings against one host. Looking through equipment must never run work.
 func CampusEquipment(t *testing.T) {
 	app, daemon := fixture.StartTestApp(t, 1440, 960, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	host := fixture.DialTestDaemon(t, daemon)
@@ -1415,33 +1414,17 @@ func CampusEquipment(t *testing.T) {
 	shot("archive")
 	press("campus-explore")
 	app.Resize(390, 844)
-	wait("field-radio")
-	shot("radio")
-	press("radio-pack")
-	shot("pack-phone")
-	press("equip-setting-general")
-	closeMenu()
-	app.WaitForGone("id:slot-setting-general", 3*time.Second)
-	press("radio-tools")
-	wait("tab-bar")
-	shot("channels")
-	fixture.PressMobileTab(app, 3)
+	wait("control-room-surface")
+	if app.Exists("id:slot-setting-general") || app.Exists("id:gear-radio") {
+		t.Fatal("the compact layout kept the explorer's equipment")
+	}
+	fixture.PressMobileTab(app, "tab-settings")
 	wait("more-surface")
 	shot("links")
-	press("gear-radio")
-	press("gear-page-0")
-	press("equip-guild")
-	press("gear-page-2")
-	press("gear-setting-bots")
+	app.Press("id:settings-group-agents")
+	press("settings-nav-bots")
 	press("settings-bots-enabled-switch")
 	app.WaitForGone("id:tab-bots", 5*time.Second)
-	press("gear-radio")
-	press("gear-page-0")
-	if app.Enabled("id:gear-guild") || !app.Enabled("id:equip-guild") {
-		t.Fatal("a disabled guild must still allow removing the pin")
-	}
-	press("equip-guild")
-	closeMenu()
 	if app.Exists("id:campus-floor") || app.Exists("id:studio-gpu") {
 		t.Fatal("phone mounted a local world")
 	}
@@ -1596,44 +1579,9 @@ func Beach(t *testing.T) {
 	app.Press("id:atlas-close")
 	app.WaitFor("id:campus-map", 5*time.Second)
 	app.WaitFor("id:campus-floor", 5*time.Second)
-	app.Resize(390, 844)
-	app.WaitFor("id:field-radio", 5*time.Second)
-	app.Settle()
-	app.Screenshot("beach/radio")
-	app.Press("id:radio-beach")
-	app.WaitFor("id:beach-waterfront", 3*time.Second)
-	app.Settle()
-	app.Screenshot("beach/phone")
-	app.Back()
-	app.WaitFor("id:field-radio", 5*time.Second)
 	host := fixture.DialTestDaemon(t, daemon)
 	if spaces, err := host.ListWorkspaces(t.Context(), true); err != nil || len(spaces) != 0 {
 		t.Fatalf("beach trip created workspaces: %d, err=%v", len(spaces), err)
-	}
-}
-
-// FieldConsole checks the compact launcher independently of the desktop atlas.
-func FieldConsole(t *testing.T) {
-	app, _ := fixture.StartTestApp(t, 390, 844, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
-	app.WaitFor("id:field-radio", 6*time.Second)
-	for _, size := range []core.Size{{Width: 390, Height: 844}, {Width: 372, Height: 791}, {Width: 320, Height: 640}} {
-		if size.Width != 390 {
-			app.Resize(size.Width, size.Height)
-		}
-		app.Settle()
-		app.Screenshot("field/console-" + strconv.Itoa(int(size.Width)))
-		for _, id := range []string{"radio-city", "radio-beach", "radio-pack", "radio-tools", "radio-transmission", "radio-choice-0", "radio-choice-1", "radio-choice-2", "radio-gate", "radio-log", "radio-studio"} {
-			f := app.Find("id:" + id).WindowFrame()
-			if f.Size.Width <= 0 || f.Origin.X < 0 || f.Origin.X+f.Size.Width > size.Width+1 {
-				t.Fatalf("%s clipped at %v: %v", id, size, f)
-			}
-		}
-		city := app.Find("id:radio-city").WindowFrame()
-		beach := app.Find("id:radio-beach").WindowFrame()
-		guide := app.Find("id:radio-transmission").WindowFrame()
-		if city.Size.Height < 96 || beach.Size.Height < 96 || city.Origin.X+city.Size.Width > beach.Origin.X || city.Origin.Y+city.Size.Height > guide.Origin.Y || guide.Size.Height > 200 {
-			t.Fatalf("expected two scene covers above a compact guide at %v, got %v %v %v", size, city, beach, guide)
-		}
 	}
 }
 
@@ -1733,26 +1681,12 @@ func City(t *testing.T) {
 		}
 	}
 	app.Press("id:atlas-close")
+	// A window narrowed to a phone's width leaves the world for the control room, and widening brings the world back.
 	app.Resize(390, 844)
-	app.WaitFor("id:field-radio", 5*time.Second)
-	app.Settle()
-	app.Screenshot("city/radio")
-	app.Press("id:radio-city")
-	app.WaitFor("id:city-street", 4*time.Second)
-	app.WaitFor("id:city-tram >> text:Tram stops  1 / 6", 3*time.Second)
-	waitFrame()
-	app.Screenshot("city/phone")
-	app.Press("id:city-tram")
-	app.Press("id:city-stop-5")
-	app.Press("id:city-enter")
-	app.Advance(2250 * time.Millisecond)
-	app.WaitFor("id:city-game", 2*time.Second)
-	app.Settle()
-	app.Screenshot("city/sky")
-	app.Back()
-	app.WaitFor("id:city-street", 3*time.Second)
-	app.Back()
-	app.WaitFor("id:field-radio", 5*time.Second)
+	app.WaitFor("id:control-room-surface", 5*time.Second)
+	app.WaitForGone("id:campus-map", 3*time.Second)
+	app.Resize(1440, 960)
+	app.WaitFor("id:campus-map", 5*time.Second)
 	host := fixture.DialTestDaemon(t, daemon)
 	if spaces, err := host.ListWorkspaces(t.Context(), true); err != nil || len(spaces) != 0 {
 		t.Fatalf("city trip created workspaces: %d, err=%v", len(spaces), err)

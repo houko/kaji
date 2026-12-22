@@ -280,6 +280,10 @@ func (s *AppState) offerPermissionActions(ev protocol.AgentAttentionEvent, n *co
 		}
 		return
 	}
+	if s.CompactLayout.GetUntracked() {
+		// 手机的控制室和首页本来就把等待授权的员工排在最前面，标签栏上也有圆点，再弹一条只会挡住它们。
+		return
+	}
 	id, agentID := n.ID, ev.AgentID
 	decide := func(dec protocol.PermissionDecision) func() {
 		return func() {

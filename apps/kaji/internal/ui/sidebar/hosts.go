@@ -29,20 +29,7 @@ func otherHostWorkspaces(cx *core.Scope, app *state.AppState, onDismiss func()) 
 							ui.Textf(func() string { return locales.HostOtherHosts(cx) }, 11, ui.Medium, colors.Faint),
 						},
 					},
-					core.Each(func() []state.HostWorkspace {
-						query := strings.ToLower(strings.TrimSpace(app.SidebarFilter.Get()))
-						all := app.RemoteWorkspaces.Get()
-						if query == "" {
-							return all
-						}
-						out := make([]state.HostWorkspace, 0, len(all))
-						for _, hw := range all {
-							if strings.Contains(strings.ToLower(hw.Workspace.Title+" "+hw.Workspace.Branch+" "+hw.HostName), query) {
-								out = append(out, hw)
-							}
-						}
-						return out
-					}, func(hw state.HostWorkspace) string { return hw.HostID + "/" + hw.Workspace.ID },
+					core.Each(func() []state.HostWorkspace { return otherHostRows(app) }, func(hw state.HostWorkspace) string { return hw.HostID + "/" + hw.Workspace.ID },
 						func(cx *core.Scope, item func() state.HostWorkspace, _ func() int) core.Node {
 							return otherHostRow(cx, app, item, onDismiss)
 						}),
@@ -50,6 +37,22 @@ func otherHostWorkspaces(cx *core.Scope, app *state.AppState, onDismiss func()) 
 			}
 		},
 	}
+}
+
+// otherHostRows are the other hosts' workspaces the list's filter leaves (tracked).
+func otherHostRows(app *state.AppState) []state.HostWorkspace {
+	query := strings.ToLower(strings.TrimSpace(app.SidebarFilter.Get()))
+	all := app.RemoteWorkspaces.Get()
+	if query == "" {
+		return all
+	}
+	out := make([]state.HostWorkspace, 0, len(all))
+	for _, hw := range all {
+		if strings.Contains(strings.ToLower(hw.Workspace.Title+" "+hw.Workspace.Branch+" "+hw.HostName), query) {
+			out = append(out, hw)
+		}
+	}
+	return out
 }
 
 func otherHostRow(cx *core.Scope, app *state.AppState, item func() state.HostWorkspace, onDismiss func()) core.Node {

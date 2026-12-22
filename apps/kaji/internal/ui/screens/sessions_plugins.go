@@ -253,6 +253,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 
+	compact := compactMemo(cx)
 	return core.View{
 		TestID: "settings-plugins",
 		Style:  core.Style{Gap: 20},
@@ -262,9 +263,21 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 				Children: []core.Node{
 					settingItem(cx, app, "plugins.install", core.View{
 						Style: core.Style{Direction: core.Row, Gap: 8, Padding: core.All(12)},
+						StyleFunc: func() core.Style {
+							if compact.Get() {
+								return core.Style{Wrap: core.Wrap}
+							}
+							return core.Style{}
+						},
 						Children: []core.Node{
 							core.View{
 								Style: core.Style{FlexGrow: 1},
+								StyleFunc: func() core.Style {
+									if compact.Get() {
+										return core.Style{MinWidth: core.Pt(200)}
+									}
+									return core.Style{}
+								},
 								Children: []core.Node{
 									motion.Input{
 										TestID:          "plugin-dir-input",

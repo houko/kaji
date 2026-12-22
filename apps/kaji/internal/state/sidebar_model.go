@@ -117,7 +117,7 @@ func (sh *ShellUIState) sidebarView() string {
 		}
 	}
 	return strings.Join([]string{
-		sh.SidebarGrouping.Get(), strconv.FormatBool(sh.SidebarNested.Get()), app.SidebarFilter.Get(), app.SelectedLabelID.Get(),
+		sh.GroupingNow(), strconv.FormatBool(sh.SidebarNested.Get()), app.SidebarFilter.Get(), app.SelectedLabelID.Get(),
 		strconv.FormatBool(app.ShowArchived.Get()), strconv.FormatBool(app.SidebarActiveFirst.Get()),
 		strings.Join(sh.CollapsedSections.Get(), ","), strings.Join(sh.HiddenProvenance.Get(), ","), strings.Join(pinned, ","),
 	}, "\x00")
@@ -125,7 +125,7 @@ func (sh *ShellUIState) sidebarView() string {
 
 // sidebarSectionsNow is the sidebar's rows by section (tracked): the status list (InboxSections), or the workspaces grouped by project, Paseo's sidebar-workspace-list, when the user groups by project. By project, the filters, Show archived and Active-first apply, and a project's workspaces nest under their parents while SidebarNested is on.
 func (sh *ShellUIState) sidebarSectionsNow() []SidebarSection {
-	if sh.SidebarGrouping.Get() != SidebarGroupProject {
+	if sh.GroupingNow() != SidebarGroupProject {
 		return sh.InboxSections()
 	}
 	app := sh.app

@@ -683,7 +683,7 @@ func commandItems(cx *core.Scope, app *state.AppState, files []base.CommandItem)
 	}
 
 	// Sidebar grouping (Paseo root-contributions)
-	mode := sh.SidebarGrouping.Get()
+	mode := sh.GroupingNow()
 	sidebarGroup := locales.ShellGroupSidebar(cx)
 	out = append(out,
 		base.CommandItem{ID: "group:status", Label: locales.ShellGroupByStatus(cx), Group: sidebarGroup, Icon: lucide.Activity(), Checked: mode != state.SidebarGroupProject},

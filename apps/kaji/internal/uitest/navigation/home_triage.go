@@ -271,7 +271,9 @@ func HomeRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	fixture.PressMobileTab(app, "tab-home")
 	app.WaitFor("id:home-approve-"+perm.Workspace.ID, 8*time.Second)
+	app.Press("id:compose-key")
 	app.WaitFor("id:home-restore-"+r.Key, 5*time.Second)
 	// Cached receipts appear before the daemon has confirmed the project identity.
 	app.WaitUntil(10*time.Second, func() bool { return !app.Find("id:home-restore-" + r.Key).Props.Disabled })
@@ -305,7 +307,7 @@ func HomeRecovery(t *testing.T) {
 	}
 }
 
-// HomeCompact checks Home in a phone-wide window: a row's actions wrap below its title instead of squeezing it away, and the dispatch bar's chips wrap clear of Dispatch.
+// HomeCompact checks Home in a phone-wide window: a row's answers stand below its title instead of squeezing it away, and the composer's pickers stay clear of Dispatch.
 func HomeCompact(t *testing.T) {
 	app, cl, repo := startHomeTestApp(t, 390, 844, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -315,6 +317,7 @@ func HomeCompact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	fixture.PressMobileTab(app, "tab-home")
 	app.WaitFor("id:home-surface", 5*time.Second)
 	app.WaitFor("id:home-approve-"+perm.Workspace.ID, 8*time.Second)
 	app.Settle()
@@ -325,9 +328,12 @@ func HomeCompact(t *testing.T) {
 	if approve.Origin.Y < title.Origin.Y+title.Size.Height {
 		t.Fatalf("the row's actions (y %v) share the line of its title (y %v, height %v) in a narrow window", approve.Origin.Y, title.Origin.Y, title.Size.Height)
 	}
-	count, send := app.Find("id:home-count-face").WindowFrame(), app.Find("id:home-dispatch >> text:Dispatch").WindowFrame()
+	app.Press("id:compose-key")
+	app.WaitFor("id:home-dispatch-send", 3*time.Second)
+	app.Settle()
+	count, send := app.Find("id:home-count").WindowFrame(), app.Find("id:home-dispatch-send").WindowFrame()
 	if count.Origin.X+count.Size.Width > send.Origin.X && count.Origin.Y+count.Size.Height > send.Origin.Y && count.Origin.Y < send.Origin.Y+send.Size.Height {
-		t.Fatalf("the ×N chip %+v runs under Dispatch %+v", count, send)
+		t.Fatalf("the copies picker %+v runs under Dispatch %+v", count, send)
 	}
 	fixture.ExpireToasts(app)
 	app.Settle()
