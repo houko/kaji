@@ -17,7 +17,6 @@ import (
 	"github.com/nsgo-dev/nsgo/updater/updatekey"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
-	"golang.org/x/mod/semver"
 )
 
 const download = "https://github.com/" + Repository + "/releases/download/"
@@ -30,7 +29,7 @@ func CanUpdate(t devrelease.DaemonTarget) bool {
 func Newer(offered, current string) bool {
 	v := Version("v" + offered)
 	floor := "v" + strings.TrimPrefix(current, "v")
-	return v != "" && Version(floor) != "" && semver.Compare(v, floor) > 0
+	return v != "" && Version(floor) != "" && compare(v, floor) > 0
 }
 
 var releaseHTTP = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {

@@ -32,6 +32,7 @@ jobs:
           go-version-file: go.work
           cache: false
       - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - run: .github/scripts/next-version_test.sh
 
   backend:
     name: Backend and CLI

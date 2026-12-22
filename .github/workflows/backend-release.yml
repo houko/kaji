@@ -1,23 +1,31 @@
 name: Publish desktop release
+# release-on-main.yml tags main and starts this workflow on the tag; a tag pushed by hand starts it as well.
 on:
   push:
     tags: ['v[0-9]*']
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency: desktop-release-${{ github.ref }}
+# One release at a time, so an older one never finishes last and becomes the latest. A waiting release gives way to a newer one, which contains it.
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
 
 jobs:
+  # A started run releases a commit main's CI has passed on, which publish checks.
   verify:
-    if: github.repository == 'yldm-ai/kaji'
+    if: github.repository == 'yldm-ai/kaji' && github.event_name == 'push'
     uses: ./.github/workflows/ci.yml
     secrets:
       NSGO_VOICE_READ_TOKEN: ${{ secrets.NSGO_VOICE_READ_TOKEN }}
 
   publish:
     needs: verify
+    if: github.repository == 'yldm-ai/kaji' && !cancelled() && (needs.verify.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.verify.result == 'skipped'))
     permissions:
+      actions: read
       contents: write
     runs-on: macos-latest
     timeout-minutes: 90
@@ -30,6 +38,16 @@ jobs:
         with:
           go-version-file: go.work
           cache: false
+      - name: Check that main's CI passed on this commit
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push&status=success" --jq .total_count)
+          if [[ "$passed" -eq 0 ]]; then
+            echo "::error::CI has not passed on $GITHUB_SHA."
+            exit 1
+          fi
       - uses: ./.github/actions/voice
         with:
           token: ${{ secrets.NSGO_VOICE_READ_TOKEN }}
@@ -37,18 +55,70 @@ jobs:
         run: |
           set -euo pipefail
           git merge-base --is-ancestor HEAD origin/main
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          # Four numbers: routine updates raise only the last one (v0.1.0.1, v0.1.0.2).
+          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){3}$ ]]
           go test ./packages/daemon/backendrelease
           go build -o "$RUNNER_TEMP/nsgo" github.com/nsgo-dev/nsgo/cmd/nsgo
+      # The updater installs a Mac update only when the team that signed the running app signed it too.
+      - name: Import the macOS signing certificate and the notary key
+        id: macos
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPSTORE_API_KEY_P8: ${{ secrets.APPSTORE_API_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          : "${MACOS_CERTIFICATE:?}" "${MACOS_CERTIFICATE_PASSWORD:?}" "${APPSTORE_API_KEY_P8:?}"
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          key="$RUNNER_TEMP/notary-key.p8"
+          echo "keychain=$keychain" >> "$GITHUB_OUTPUT"
+          echo "notary-key=$key" >> "$GITHUB_OUTPUT"
+          password=$(openssl rand -base64 24)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          # shellcheck disable=SC2046 # one argument per keychain path
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | xargs)
+          identity=$(security find-identity -v -p codesigning "$keychain" | sed -nE 's/.*"(Developer ID Application: [^"]+)".*/\1/p' | head -1)
+          if [[ -z "$identity" ]]; then
+            echo "::error::MACOS_CERTIFICATE holds no Developer ID Application identity."
+            exit 1
+          fi
+          echo "identity=$identity" >> "$GITHUB_OUTPUT"
+          (umask 077 && printf '%s' "$APPSTORE_API_KEY_P8" | base64 --decode > "$key")
       - name: Build and sign desktop packages with NSGo
         env:
+          IDENTITY: ${{ steps.macos.outputs.identity }}
+          NSGO_NOTARY_KEY: ${{ steps.macos.outputs.notary-key }}
+          NSGO_NOTARY_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+          NSGO_NOTARY_ISSUER: ${{ secrets.APPSTORE_API_ISSUER_ID }}
           NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
         run: |
           set -euo pipefail
           : "${NSGO_UPDATES_KEY:?Set the secret matching apps/kaji/nsgo.yaml updates.key}"
           version=${GITHUB_REF_NAME#v}
-          "$RUNNER_TEMP/nsgo" build -channel direct -version "$version" -target macos_arm64,windows_x64,linux_x64 \
+          "$RUNNER_TEMP/nsgo" build -channel direct -version "$version" -sign "$IDENTITY" -target macos_arm64,windows_x64,linux_x64 \
             -ldflags "-X github.com/yldm-ai/kaji/packages/daemon/server.Version=$version" apps/kaji
+      - name: Check the macOS signature and notarization
+        env:
+          IDENTITY: ${{ steps.macos.outputs.identity }}
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#v}
+          cd apps/kaji/dist
+          app="Kaji-$version-macos_arm64/Kaji.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          for file in "$app" "$app/Contents/MacOS/kaji-cli"; do
+            details=$(codesign -dvv "$file" 2>&1)
+            grep -F "Authority=$IDENTITY" <<< "$details"
+          done
+          dmg="releases/kaji-$version-macos-arm64.dmg"
+          xcrun stapler validate "$dmg"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
       - name: Extract the bundled commands and check the release version
         run: |
           set -euo pipefail
@@ -80,4 +150,12 @@ jobs:
           for file in apps/kaji/dist/releases/*; do
             if [[ -f "$file" ]]; then assets+=("$file"); fi
           done
-          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes "${assets[@]}"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest --generate-notes "${assets[@]}"
+      - name: Remove the signing keychain and the notary key
+        if: always() && steps.macos.outputs.keychain != ''
+        env:
+          KEYCHAIN: ${{ steps.macos.outputs.keychain }}
+          NOTARY_KEY: ${{ steps.macos.outputs.notary-key }}
+        run: |
+          rm -f "$NOTARY_KEY" "$RUNNER_TEMP/certificate.p12"
+          security delete-keychain "$KEYCHAIN" || true

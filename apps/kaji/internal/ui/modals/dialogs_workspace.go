@@ -917,7 +917,7 @@ func diagnosticsDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		srv := app.ServerInfo.GetUntracked()
 		return map[string]any{
-			"appVersion":     "0.1.0",
+			"appVersion":     core.App().Version,
 			"goVersion":      runtime.Version(),
 			"platform":       runtime.GOOS + "/" + runtime.GOARCH,
 			"goroutines":     runtime.NumGoroutine(),

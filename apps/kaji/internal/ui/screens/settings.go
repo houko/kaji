@@ -630,7 +630,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						if app.LocalRevision() != "" {
 							return "Kaji · " + appVersion(cx, app)
 						}
-						return locales.SettingsUpToDate(cx)
+						return locales.SettingsUpToDate(cx, appVersion(cx, app))
 					},
 					Control: motion.Action{
 						TestID:   "settings-check-updates",
