@@ -1,6 +1,6 @@
 name: Kaji
 id: dev.yldm.kaji
-# MAJOR.MINOR.PATCH.BUILD: routine updates raise only BUILD, the others are for releases with their own changelog entry.
+# MAJOR.MINOR.PATCH.BUILD. Every commit on main that passes CI is released with the next BUILD, which is not written back here. Raise one of the others here, with BUILD 0, for a release with its own changelog entry.
 version: 0.1.0.1
 
 release:
