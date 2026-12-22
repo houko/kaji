@@ -266,15 +266,36 @@ func (c *Client) Close() error {
 	return nil
 }
 
+// minWriteTime is how long a started write may take when its request is given less time than that.
+const minWriteTime = 15 * time.Second
+
+// writeRaw sends one frame. The WebSocket library closes the socket when the context of a running write ends, and every request shares that socket, so a request that is cancelled or out of time is dropped before its write starts, and a started write runs to its end.
 func (c *Client) writeRaw(ctx context.Context, msgType websocket.MessageType, data []byte) error {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	wctx := context.WithoutCancel(ctx)
+	if deadline, ok := ctx.Deadline(); ok {
+		if least := time.Now().Add(minWriteTime); deadline.Before(least) {
+			deadline = least
+		}
+		var cancel context.CancelFunc
+		wctx, cancel = context.WithDeadline(wctx, deadline)
+		defer cancel()
+	}
+	return c.writeLocked(wctx, msgType, data)
+}
+
+// writeLocked writes to the socket, which closes when ctx ends first. The caller holds writeMu.
+func (c *Client) writeLocked(ctx context.Context, msgType websocket.MessageType, data []byte) error {
 	c.mu.RLock()
 	transport := c.transport
 	c.mu.RUnlock()
 	if transport == nil {
 		return errors.New("not connected")
 	}
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
 	return transport.Write(ctx, msgType, data)
 }
 
@@ -290,9 +311,12 @@ func (c *Client) pingLoop(ctx context.Context) {
 				Type:      protocol.EnvelopePing,
 				Timestamp: time.Now().UnixMilli(),
 			})
+			// A ping that cannot be written in time closes the dead connection, so it does not go through writeRaw.
+			c.writeMu.Lock()
 			wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			err := c.writeRaw(wctx, websocket.MessageText, b)
+			err := c.writeLocked(wctx, websocket.MessageText, b)
 			cancel()
+			c.writeMu.Unlock()
 			if err != nil {
 				return
 			}

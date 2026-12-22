@@ -17,6 +17,9 @@ import (
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 )
 
+// screencapture waits for the window server, which takes well over ten seconds on a busy computer.
+const captureTimeout = 45 * time.Second
+
 func (a *api) screenshot(w window, path string) error {
 	if !a.captureAllowed() {
 		return errors.New("grant Screen Recording access to the terminal running kaji in System Settings > Privacy & Security")
@@ -30,12 +33,15 @@ func (a *api) screenshot(w window, path string) error {
 	}
 	defer os.RemoveAll(dir)
 	tmp := filepath.Join(dir, "window.png")
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), captureTimeout)
 	defer cancel()
 	var f *os.File
 	// screencapture occasionally succeeds without writing a file while the window redraws.
 	for range 2 {
 		if err := exec.CommandContext(ctx, "/usr/sbin/screencapture", "-x", "-o", "-l", strconv.Itoa(w.Window), "-t", "png", tmp).Run(); err != nil {
+			if ctx.Err() != nil {
+				return fmt.Errorf("macOS did not capture Kaji window %d within %s; the computer may be busy, try again", w.Window, captureTimeout)
+			}
 			return fmt.Errorf("cannot capture Kaji window %d: %w", w.Window, err)
 		}
 		if f, err = os.Open(tmp); !errors.Is(err, os.ErrNotExist) {
