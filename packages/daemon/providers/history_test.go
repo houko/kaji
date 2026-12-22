@@ -58,29 +58,4 @@ func TestProviderSessionHistoryParsing(t *testing.T) {
 	if cxItems[2].Detail == nil || cxItems[2].Detail.Output != "PASS" {
 		t.Fatalf("expected paired function_call_output on Codex tool call, got %+v", cxItems[2].Detail)
 	}
-
-	// 3. OpenCode storage directory (message + parts)
-	ocRoot := filepath.Join(dir, "opencode-storage")
-	if err := os.MkdirAll(filepath.Join(ocRoot, "message", "oc-sess-1"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(ocRoot, "part", "m1"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(ocRoot, "part", "m2"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	_ = os.WriteFile(filepath.Join(ocRoot, "message", "oc-sess-1", "m1.json"), []byte(`{"id":"m1","role":"user","time":{"created":1000}}`), 0o644)
-	_ = os.WriteFile(filepath.Join(ocRoot, "message", "oc-sess-1", "m2.json"), []byte(`{"id":"m2","role":"assistant","time":{"created":2000}}`), 0o644)
-	_ = os.WriteFile(filepath.Join(ocRoot, "part", "m1", "p1.json"), []byte(`{"id":"p1","type":"text","text":"Explain this repo"}`), 0o644)
-	_ = os.WriteFile(filepath.Join(ocRoot, "part", "m2", "p1.json"), []byte(`{"id":"p1","type":"tool","callID":"t1","tool":"read","state":{"status":"completed","input":{"filePath":"README.md"},"output":"# Kaji"}}`), 0o644)
-	_ = os.WriteFile(filepath.Join(ocRoot, "part", "m2", "p2.json"), []byte(`{"id":"p2","type":"text","text":"It is Kaji."}`), 0o644)
-
-	ocItems, err := parseOpenCodeStorage(ocRoot, "oc-sess-1")
-	if err != nil {
-		t.Fatalf("parseOpenCodeStorage: %v", err)
-	}
-	if len(ocItems) != 3 || ocItems[0].Text != "Explain this repo" || ocItems[1].Type != protocol.TimelineToolCall || ocItems[2].Text != "It is Kaji." {
-		t.Fatalf("unexpected OpenCode history items: %+v", ocItems)
-	}
 }

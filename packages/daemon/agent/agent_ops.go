@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
@@ -109,6 +110,9 @@ func (m *Manager) activeTimelineSize(agentID string) (int, error) {
 	}
 }
 
+// historyReadTimeout bounds reading a provider session's transcript. OpenCode starts a process and replays the session, which can take ten seconds on a busy machine; clients give up on a request after 60 seconds.
+const historyReadTimeout = 30 * time.Second
+
 // importProviderHistory hydrates the provider's persisted transcript into an empty timeline and returns the number of rows added.
 func (m *Manager) importProviderHistory(ctx context.Context, la *liveAgent, snap protocol.AgentSnapshot) int {
 	prov, ok := m.getRegistry().Get(snap.Provider)
@@ -119,9 +123,12 @@ func (m *Manager) importProviderHistory(ctx context.Context, la *liveAgent, snap
 	if !ok {
 		return 0
 	}
-	hctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	hctx, cancel := context.WithTimeout(ctx, historyReadTimeout)
 	items, err := hr.ReadSessionHistory(hctx, snap.Persistence.SessionID, snap.Cwd)
 	cancel()
+	if err != nil {
+		log.Printf("agent %s: read history of %s session %s: %v", snap.ID, snap.Provider, snap.Persistence.SessionID, err)
+	}
 	if err != nil || len(items) == 0 {
 		return 0
 	}

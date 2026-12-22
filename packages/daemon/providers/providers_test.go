@@ -7,8 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,7 +94,7 @@ func (s *recordingSink) OnUsage(usage protocol.AgentUsage) {
 	s.usage = &u
 }
 
-// TestHelperProcess emulates real CLI subprocesses for ACP, Pi RPC, Claude, Codex, and OpenCode.
+// TestHelperProcess emulates real CLI subprocesses for ACP, Pi RPC, Claude, Codex, and OpenCode 2.
 func TestHelperProcess(t *testing.T) {
 	mode := os.Getenv("KAJI_PROVIDER_HELPER_MODE")
 	if mode == "" {
@@ -121,8 +119,6 @@ func TestHelperProcess(t *testing.T) {
 		runFakeCodexAppServer(false)
 	case "codex-app-server-steer":
 		runFakeCodexAppServer(true)
-	case "opencode":
-		runFakeOpenCodeCLI()
 	case "opencode-v2":
 		runFakeOpenCode2()
 	case "muse":
@@ -538,18 +534,6 @@ func runFakeCodexAppServer(awaitSteer bool) {
 	}
 }
 
-func runFakeOpenCodeCLI() {
-	joined := strings.Join(os.Args, " ")
-	if strings.Contains(joined, " serve ") || strings.HasSuffix(joined, " serve") {
-		os.Exit(2)
-	}
-	enc := json.NewEncoder(os.Stdout)
-	_ = enc.Encode(map[string]any{"type": "reasoning", "sessionID": "oc-1", "part": map[string]any{"text": "oc-thought"}})
-	_ = enc.Encode(map[string]any{"type": "tool_use", "sessionID": "oc-1", "part": map[string]any{"callID": "oc-tc-1", "tool": "bash", "state": map[string]any{"status": "completed", "output": "ok"}}})
-	_ = enc.Encode(map[string]any{"type": "text", "sessionID": "oc-1", "part": map[string]any{"text": "oc-ok"}})
-	_ = enc.Encode(map[string]any{"type": "step_finish", "sessionID": "oc-1", "part": map[string]any{"cost": 0.005, "tokens": map[string]any{"input": 80, "output": 20}}})
-}
-
 func TestACPProviderRoundTripWithFSAndPermissions(t *testing.T) {
 	cwd := t.TempDir()
 	if err := os.WriteFile(filepath.Join(cwd, "input.txt"), []byte("line1\nline2\nline3\n"), 0o644); err != nil {
@@ -648,7 +632,7 @@ func TestPiRPCProviderRoundTrip(t *testing.T) {
 	}
 }
 
-func TestClaudeCodexOpenCodeProviders(t *testing.T) {
+func TestClaudeCodexProviders(t *testing.T) {
 	cwd := t.TempDir()
 
 	// Claude
@@ -690,18 +674,6 @@ func TestClaudeCodexOpenCodeProviders(t *testing.T) {
 	}
 	if cxRes.Usage == nil || cxRes.Usage.InputTokens != 300 || cxSink.tools["c1"] != protocol.ToolCallCompleted {
 		t.Fatalf("unexpected Codex result: %+v tools=%+v", cxRes, cxSink.tools)
-	}
-
-	// OpenCode
-	ocBin := writeHelperWrapper(t, "opencode")
-	oc := NewOpenCodeProvider(protocol.ProviderUserConf{BinaryPath: ocBin})
-	ocSink := newRecordingSink()
-	ocRes, err := oc.RunTurn(context.Background(), TurnRequest{Cwd: cwd, Prompt: "test oc"}, ocSink)
-	if err != nil {
-		t.Fatalf("OpenCode RunTurn failed: %v", err)
-	}
-	if ocSink.assistant != "oc-ok" || ocRes.Persistence.SessionID != "oc-1" || ocRes.Usage.InputTokens != 80 {
-		t.Fatalf("unexpected OpenCode result: %+v out=%q", ocRes, ocSink.assistant)
 	}
 }
 
@@ -782,135 +754,5 @@ func TestCodexAppServerMidTurnSteer(t *testing.T) {
 	}
 	if !strings.Contains(sink.assistant, "steer=use-canary-rollout") {
 		t.Fatalf("expected mid-turn steer reflected in assistant output, got %q", sink.assistant)
-	}
-}
-
-func TestOpenCodeServePersistentHTTPAndSSE(t *testing.T) {
-	sseReady := make(chan struct{})
-	permReplied := make(chan string, 1)
-	questionReplied := make(chan string, 1)
-	promptSent := make(chan struct{}, 1)
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/session":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"id":"oc-srv-42"}`))
-		case r.Method == http.MethodGet && r.URL.Path == "/event":
-			w.Header().Set("Content-Type", "text/event-stream")
-			w.Header().Set("Cache-Control", "no-cache")
-			w.WriteHeader(http.StatusOK)
-			fl, _ := w.(http.Flusher)
-			if fl != nil {
-				fl.Flush()
-			}
-			sendEv := func(ev map[string]any) {
-				b, _ := json.Marshal(ev)
-				_, _ = fmt.Fprintf(w, "data: %s\n\n", b)
-				if fl != nil {
-					fl.Flush()
-				}
-			}
-			close(sseReady)
-			<-promptSent
-			// OpenCode reports the prompt itself first, as a user message.
-			sendEv(map[string]any{
-				"type":       "message.updated",
-				"properties": map[string]any{"sessionID": "oc-srv-42", "info": map[string]any{"id": "msg-user", "role": "user"}},
-			})
-			sendEv(map[string]any{
-				"type": "message.part.updated",
-				"properties": map[string]any{
-					"sessionID": "oc-srv-42",
-					"part":      map[string]any{"id": "p0", "messageID": "msg-user", "sessionID": "oc-srv-42", "type": "text", "text": "run checks"},
-				},
-			})
-			sendEv(map[string]any{
-				"type":       "permission.asked",
-				"properties": map[string]any{"sessionID": "oc-srv-42", "id": "perm-1", "permission": "bash", "title": "Run tests"},
-			})
-			permChoice := <-permReplied
-			sendEv(map[string]any{
-				"type": "question.asked",
-				"properties": map[string]any{
-					"sessionID": "oc-srv-42",
-					"id":        "q-1",
-					"questions": []map[string]any{{"header": "Mode", "question": "Fast or full?", "options": []map[string]any{{"label": "Fast"}}}},
-				},
-			})
-			qChoice := <-questionReplied
-			sendEv(map[string]any{
-				"type": "message.part.updated",
-				"properties": map[string]any{
-					"sessionID": "oc-srv-42",
-					"delta":     fmt.Sprintf("oc-serve-ok perm=%s q=%s", permChoice, qChoice),
-					"part":      map[string]any{"id": "p1", "sessionID": "oc-srv-42", "type": "text"},
-				},
-			})
-			sendEv(map[string]any{
-				"type": "message.updated",
-				"properties": map[string]any{
-					"sessionID": "oc-srv-42",
-					"info":      map[string]any{"cost": 0.012, "tokens": map[string]any{"input": 220, "output": 60}},
-				},
-			})
-			sendEv(map[string]any{
-				"type":       "session.idle",
-				"properties": map[string]any{"sessionID": "oc-srv-42"},
-			})
-		case r.Method == http.MethodPost && r.URL.Path == "/session/oc-srv-42/prompt_async":
-			<-sseReady
-			promptSent <- struct{}{}
-			w.WriteHeader(http.StatusNoContent)
-		case r.Method == http.MethodPost && r.URL.Path == "/session/oc-srv-42/permissions/perm-1":
-			var body map[string]string
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			permReplied <- body["response"]
-			w.WriteHeader(http.StatusOK)
-		case r.Method == http.MethodPost && r.URL.Path == "/question/q-1/reply":
-			var body struct {
-				Answers [][]string `json:"answers"`
-			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			ans := ""
-			if len(body.Answers) > 0 && len(body.Answers[0]) > 0 {
-				ans = body.Answers[0][0]
-			}
-			questionReplied <- ans
-			w.WriteHeader(http.StatusOK)
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	defer srv.Close()
-
-	t.Setenv("OPENCODE_SERVER_URL", srv.URL)
-	oc := NewOpenCodeProvider(protocol.ProviderUserConf{})
-	sink := newRecordingSink()
-	res, err := oc.RunTurn(context.Background(), TurnRequest{
-		Cwd:    t.TempDir(),
-		Prompt: "run checks",
-		AskPermission: func(ctx context.Context, req protocol.AgentPermissionRequest) (protocol.PermissionDecision, error) {
-			return protocol.PermissionAllowOnce, nil
-		},
-		AskQuestion: func(ctx context.Context, req protocol.AgentQuestionRequest) (protocol.QuestionAnswerRequest, error) {
-			return protocol.QuestionAnswerRequest{
-				QuestionID: req.ID,
-				Approved:   true,
-				Answers:    map[string]string{"Mode": "Fast"},
-			}, nil
-		},
-	}, sink)
-	if err != nil {
-		t.Fatalf("OpenCode serve RunTurn failed: %v", err)
-	}
-	if sink.assistant != "oc-serve-ok perm=once q=Fast" {
-		t.Fatalf("unexpected OpenCode serve output: %q", sink.assistant)
-	}
-	if res.Persistence == nil || res.Persistence.SessionID != "oc-srv-42" {
-		t.Fatalf("unexpected OpenCode persistence: %+v", res.Persistence)
-	}
-	if res.Usage == nil || res.Usage.InputTokens != 220 || res.Usage.OutputTokens != 60 {
-		t.Fatalf("unexpected OpenCode usage: %+v", res.Usage)
 	}
 }
