@@ -20,7 +20,7 @@ import (
 )
 
 func newStudioCmd() *cobra.Command {
-	root := &cobra.Command{Use: "studio", Short: "Run isolated Studio work"}
+	root := &cobra.Command{Use: "studio", Short: "Run the Studio company: assignments, staff, limits and reports"}
 	var o server.StudioDelivery
 	var interactive bool
 	deliver := &cobra.Command{
@@ -139,7 +139,8 @@ func newStudioCmd() *cobra.Command {
 	}}
 	status.Flags().StringVar(&path, "output", "", "Delivery directory")
 	_ = status.MarkFlagRequired("output")
-	root.AddCommand(deliver, status, newStudioOrderCmd(), newStudioListCmd(), newStudioControlCmd(), newStudioOperationsCmd(), newStudioProfileCmd())
+	root.AddCommand(deliver, status, newStudioOrderCmd(), newStudioAssignCmd(), newStudioListCmd(), newStudioShowCmd(), newStudioWatchCmd(), newStudioAcceptCmd(), newStudioReviseCmd(), newStudioControlCmd(), newStudioPackageCmd(),
+		newStudioOperationsCmd(), newStudioLimitsCmd(), newStudioReportsCmd(), newStudioStaffCmd(), newStudioProfileCmd())
 	return root
 }
 

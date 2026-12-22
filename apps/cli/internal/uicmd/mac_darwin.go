@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/ebitengine/purego"
@@ -95,6 +97,7 @@ func (a *api) load() error {
 }
 
 type window struct {
+	App    string `json:"app"`
 	PID    int    `json:"pid"`
 	Window int    `json:"window"`
 	Title  string `json:"title"`
@@ -102,14 +105,63 @@ type window struct {
 	app    id
 }
 
+// kajiBundle accepts the main app and its separately installed variants, such as Kaji Studio (dev.yldm.kaji.studio.practice).
+func kajiBundle(bundle string) bool {
+	return bundle == "dev.yldm.kaji" || strings.HasPrefix(bundle, "dev.yldm.kaji.")
+}
+
+func (a *api) apps() map[int]id {
+	running := id(objc.GetClass("NSWorkspace")).Send(sel("sharedWorkspace")).Send(sel("runningApplications"))
+	owners := map[int]id{}
+	for i := 0; i < a.count(running); i++ {
+		app := a.index(running, i)
+		if kajiBundle(text(app.Send(sel("bundleIdentifier")))) {
+			owners[int(objc.Send[int32](app, sel("processIdentifier")))] = app
+		}
+	}
+	return owners
+}
+
+// bundleInfo reads Info.plist itself. objectForInfoDictionaryKey: would return the localized name, which every variant inherits from the main app.
+func bundleInfo(app id, key string) id {
+	return field(id(objc.GetClass("NSBundle")).Send(sel("bundleWithURL:"), app.Send(sel("bundleURL"))).Send(sel("infoDictionary")), key)
+}
+
+// appName tells app variants apart; their executables and window titles are all called Kaji.
+func appName(app id) string {
+	if name := text(bundleInfo(app, "CFBundleDisplayName")); name != "" {
+		return name
+	}
+	return text(app.Send(sel("localizedName")))
+}
+
+// AppHomes returns the distinct Kaji homes of the running desktop apps. An app variant such as Kaji Studio names its own home in Info.plist; the main app reports "" for the default home.
+func AppHomes() ([]string, error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	var a api
+	if err := a.load(); err != nil {
+		return nil, err
+	}
+	pool := id(objc.GetClass("NSAutoreleasePool")).Send(sel("new"))
+	defer pool.Send(sel("drain"))
+	homes := []string{}
+	for _, app := range a.apps() {
+		home := ""
+		if env := bundleInfo(app, "LSEnvironment"); env != 0 {
+			home = text(field(env, "KAJI_HOME"))
+		}
+		if !slices.Contains(homes, home) {
+			homes = append(homes, home)
+		}
+	}
+	slices.Sort(homes)
+	return homes, nil
+}
+
 // Use the app's bundle identifier, never a user-supplied process name or arbitrary PID.
 func (a *api) windows(o options) ([]window, error) {
-	apps := id(objc.GetClass("NSRunningApplication")).Send(sel("runningApplicationsWithBundleIdentifier:"), str("dev.yldm.kaji"))
-	owners := map[int]id{}
-	for i := 0; i < a.count(apps); i++ {
-		app := a.index(apps, i)
-		owners[int(objc.Send[int32](app, sel("processIdentifier")))] = app
-	}
+	owners := a.apps()
 	list := a.list(0, 0)
 	if list == 0 {
 		return nil, errors.New("cannot enumerate desktop windows")
@@ -127,7 +179,7 @@ func (a *api) windows(o options) ([]window, error) {
 		if b.Width <= 1 || b.Height <= 1 {
 			continue
 		}
-		w := window{pid, number(d, "kCGWindowNumber"), text(field(d, "kCGWindowName")), b, owners[pid]}
+		w := window{appName(owners[pid]), pid, number(d, "kCGWindowNumber"), text(field(d, "kCGWindowName")), b, owners[pid]}
 		if o.window != 0 && o.window != w.Window {
 			continue
 		}
@@ -184,7 +236,7 @@ func run(op string, args []string, o options) (err error) {
 	if op == "windows" {
 		cmdutil.PrintOutput(wins, func() {
 			for _, w := range wins {
-				fmt.Printf("pid=%d window=%d %.0fx%.0f %s\n", w.PID, w.Window, w.Bounds.Width, w.Bounds.Height, w.Title)
+				fmt.Printf("pid=%d window=%d %.0fx%.0f %s (%s)\n", w.PID, w.Window, w.Bounds.Width, w.Bounds.Height, w.Title, w.App)
 			}
 		})
 		return nil
