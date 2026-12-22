@@ -1,0 +1,72 @@
+name: Publish desktop release
+on:
+  push:
+    tags: ['v[0-9]*']
+
+permissions:
+  contents: write
+
+concurrency: desktop-release-${{ github.ref }}
+
+jobs:
+  publish:
+    if: github.repository == 'yldm-ai/kaji'
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.work
+          cache-dependency-path: '**/go.sum'
+      - name: Verify tag and test release tooling
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor HEAD origin/main
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          go test ./packages/daemon/backendrelease
+          go build -o "$RUNNER_TEMP/nsgo" github.com/nsgo-dev/nsgo/cmd/nsgo
+      - name: Build and sign desktop packages with NSGo
+        env:
+          NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
+        run: |
+          set -euo pipefail
+          : "${NSGO_UPDATES_KEY:?Set the secret matching apps/kaji/nsgo.yaml updates.key}"
+          version=${GITHUB_REF_NAME#v}
+          "$RUNNER_TEMP/nsgo" build -channel direct -version "$version" -target macos_arm64,windows_x64,linux_x64 \
+            -ldflags "-X github.com/yldm-ai/kaji/packages/daemon/server.Version=$version" apps/kaji
+      - name: Extract the bundled commands and check the release version
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#v}
+          cd apps/kaji/dist
+          mac="Kaji-$version-macos_arm64/Kaji.app/Contents/MacOS/kaji-cli"
+          protocol=$("$mac" version --json | jq -er --arg v "$version" 'select(.version == $v) | .protocol | numbers')
+          [[ "$protocol" =~ ^[0-9]+$ ]]
+          echo "KAJI_PROTOCOL=$protocol" >> "$GITHUB_ENV"
+          cp "$mac" releases/kaji-cli-darwin-arm64
+          cp "Kaji-$version-windows_x64/kaji-cli.exe" releases/kaji-cli-windows-amd64.exe
+          cp "Kaji-$version-linux_x64/kaji-cli" releases/kaji-cli-linux-amd64
+      - name: Sign standalone commands with NSGo
+        env:
+          NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
+        working-directory: apps/kaji/dist/releases
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/nsgo" sign updates -o kaji-backend.yaml -app "dev.yldm.kaji.cli.p$KAJI_PROTOCOL" -version "${GITHUB_REF_NAME#v}" \
+            macos_arm64:binary=kaji-cli-darwin-arm64 windows_x64:binary=kaji-cli-windows-amd64.exe linux_x64:binary=kaji-cli-linux-amd64
+      - name: Check the signed update manifest
+        run: '"$RUNNER_TEMP/nsgo" publish preflight updates -target macos_arm64,windows_x64,linux_x64 -channel direct -version "${GITHUB_REF_NAME#v}" apps/kaji'
+      - name: Publish installers and their bundled commands together
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          assets=()
+          for file in apps/kaji/dist/releases/*; do
+            if [[ -f "$file" ]]; then assets+=("$file"); fi
+          done
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes "${assets[@]}"

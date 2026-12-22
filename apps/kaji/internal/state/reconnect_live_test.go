@@ -15,7 +15,9 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
+	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/daemon/terminal"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -64,6 +66,9 @@ func runStateTestPTYWorker(args []string) int {
 
 func runStateTestHelperDaemon(args []string) int {
 	ver := strings.TrimPrefix(filepath.Base(os.Args[0]), "kaji-")
+	if ver == "cli" {
+		ver = strings.TrimPrefix(filepath.Base(filepath.Dir(os.Args[0])), "v")
+	}
 	server.Version = ver
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	home := fs.String("home", "", "")
@@ -135,10 +140,22 @@ func makeStateTestCLIs(t *testing.T) (v1, v2 string) {
 }
 
 func TestLiveReconnectHotSwapKeepsTerminalAndIncrementsConnGen(t *testing.T) {
+	testLiveReconnect(t, false)
+}
+
+func TestReleasedBackendKeepsTerminalAndSelection(t *testing.T) {
+	testLiveReconnect(t, true)
+}
+
+func testLiveReconnect(t *testing.T, published bool) {
 	v1, v2 := makeStateTestCLIs(t)
 	home := t.TempDir()
 	t.Setenv("KAJI_CLI_PATH", v1)
 	t.Setenv("KAJI_DISABLE_LOCAL_UPDATE", "1")
+	if published {
+		t.Setenv("KAJI_CLI_PATH", "")
+		t.Setenv("KAJI_DISABLE_LOCAL_UPDATE", "")
+	}
 	t.Cleanup(func() { _, _ = control.Stop(home, control.StopOptions{Timeout: 5 * time.Second, Force: true}) })
 
 	// Pre-start v1 on an ephemeral port so AppState adopts it as ModeManaged.
@@ -173,7 +190,7 @@ func TestLiveReconnectHotSwapKeepsTerminalAndIncrementsConnGen(t *testing.T) {
 	var cx *core.Scope
 	var s *AppState
 	runOnUI(func() {
-		cx = core.NewRoot(core.RootOptions{Post: func(fn func()) {
+		cx = core.NewRoot(core.RootOptions{Updater: core.UpdaterState{Managed: core.UpdaterSelf, NativePreferences: true, AutomaticChecks: true, AutomaticDownloads: true, Releases: []core.UpdateRelease{{Version: "0.2.0"}}}, Post: func(fn func()) {
 			select {
 			case posts <- fn:
 			default:
@@ -255,22 +272,66 @@ func TestLiveReconnectHotSwapKeepsTerminalAndIncrementsConnGen(t *testing.T) {
 		return oldLT != nil && oldLT.Conn != nil && oldLT.Session != nil
 	})
 
-	// Hot-swap the daemon v1 -> v2 keeping PTY workers alive on the same listen address.
-	// Do NOT manually call reconnectLocalDaemon: verify automatic live reconnect works end-to-end.
+	// Keep PTY workers alive on the same listen address and let the client reconnect without a manual reconnect call.
 	ld := s.localHandle()
 	if ld == nil {
 		t.Fatal("expected local daemon handle")
 	}
-	res, err := ld.ReplaceWith(v2, "0.2.0")
-	if err != nil {
-		t.Fatalf("ReplaceWith v2: %v", err)
-	}
-	if res.RolledBack || res.Version != "0.2.0" {
-		t.Fatalf("unexpected ReplaceWith result: %+v", res)
+	if published {
+		// The expected marker never appears in the echoed command. Only the original shell can expand the variable after the daemon switches.
+		if _, err := io.WriteString(oldLT.Conn, "export KAJI_TEST_SHELL=survived; printf 'before-%s\\n' \"$KAJI_TEST_SHELL\"\r"); err != nil {
+			t.Fatal(err)
+		}
+		waitFor("shell variable set on v1", 10*time.Second, func() bool {
+			return strings.Contains(oldLT.Session.Text(), "before-survived")
+		})
+		store, err := devrelease.DaemonStore(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(store.Root, "downloads", "v0.2.0")
+		if err = os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		bin := devrelease.Binary(dir, "kaji-cli")
+		if err = os.Rename(v2, bin); err != nil {
+			t.Fatal(err)
+		}
+		digest, err := devrelease.Digest(bin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(bin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		release := &backendrelease.Release{Tag: "v0.2.0", Size: info.Size(), SHA256: digest}
+		runOnUI(func() {
+			s.WatchDaemonUpdate(cx)
+			s.Lifecycle.Updates.Current.Set(DaemonUpdate{From: "0.1.0", To: "0.2.0", Phase: UpdateWaiting, release: release})
+		})
+		waitFor("released daemon selected", 45*time.Second, func() bool {
+			update := s.Lifecycle.Updates.Current.GetUntracked()
+			if update.Phase == UpdateFailed || update.Phase == UpdateRolledBack {
+				t.Errorf("backend update: %+v", update)
+				return true
+			}
+			return update.Phase == ""
+		})
+		if version, path, ok := devrelease.SelectedDaemon(home); !ok || version != "0.2.0" || path != bin {
+			t.Fatalf("selected daemon %q at %q", version, path)
+		}
+	} else {
+		res, err := ld.ReplaceWith(v2, "0.2.0")
+		if err != nil {
+			t.Fatalf("ReplaceWith v2: %v", err)
+		}
+		if res.RolledBack || res.Version != "0.2.0" {
+			t.Fatalf("unexpected ReplaceWith result: %+v", res)
+		}
 	}
 
-	// Verify client reconnects automatically, ConnGen increments, new version & PID appear,
-	// workspace surface refreshes, and the surviving terminal re-attaches with a fresh LiveTerminal.
+	// Verify the new connection generation, version, PID and workspace refresh, including the surviving terminal with a fresh LiveTerminal.
 	waitFor("automatic reconnect to v2 with re-attached terminal", 20*time.Second, func() bool {
 		if s.ConnStatus.GetUntracked() != "connected" {
 			return false
@@ -290,4 +351,13 @@ func TestLiveReconnectHotSwapKeepsTerminalAndIncrementsConnGen(t *testing.T) {
 		}
 		return len(s.WorkspaceFiles.GetUntracked()) > 0
 	})
+	if published {
+		lt := s.LiveTerminal(termID)
+		if _, err := io.WriteString(lt.Conn, "printf 'after-%s\\n' \"$KAJI_TEST_SHELL\"\r"); err != nil {
+			t.Fatal(err)
+		}
+		waitFor("shell variable retained on v2", 10*time.Second, func() bool {
+			return strings.Contains(lt.Session.Text(), "after-survived")
+		})
+	}
 }

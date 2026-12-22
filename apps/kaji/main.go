@@ -1,8 +1,8 @@
 package main
 
 import (
+	_ "embed"
 	"fmt"
-	"github.com/yldm-ai/kaji/packages/protocol"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,10 +14,18 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	_ "github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+//go:embed nsgo.yaml
+var projectConfig []byte
 
 func Root(cx *core.Scope) core.Node {
 	opts := state.BootOptions{LaunchStudio: os.Getenv("KAJI_LAUNCH_STUDIO") == "1", DaemonURL: os.Getenv("KAJI_DAEMON_URL"), AutoStartLocal: true, LocalRevision: developmentRevision}
+	if !core.App().Development && developmentRevision == "" {
+		opts.BackendKey, _ = backendrelease.Key(projectConfig)
+	}
 	if opts.DaemonURL == "" {
 		server, agent := os.Getenv("KAJI_RESTART_SERVER"), os.Getenv("KAJI_RESTART_AGENT")
 		_ = os.Unsetenv("KAJI_RESTART_SERVER")

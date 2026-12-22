@@ -22,6 +22,7 @@ import (
 	"github.com/nsgo-dev/nsgo/microphone"
 	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/nsgo-dev/nsgo/updater/updatekey"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -123,6 +124,7 @@ type LiveTerminal struct {
 
 // BootOptions configures how AppState initializes (used by both production main and nsgotest).
 type BootOptions struct {
+	BackendKey        updatekey.PublicKey
 	LaunchStudio      bool
 	LocalRevision     string
 	LaunchAgent       *AgentDeepLink

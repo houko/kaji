@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -28,9 +29,10 @@ const updateRetryDelay = 30 * time.Second
 
 // DaemonUpdate is the local daemon's pending update, shown as the sidebar's update notice; the zero value means none.
 type DaemonUpdate struct {
-	From  string
-	To    string
-	Phase string
+	release *backendrelease.Release
+	From    string
+	To      string
+	Phase   string
 	// RetryAt is when the daily restart cap lets the update go ahead; zero while the cap allows it.
 	RetryAt time.Time
 	// Error says why the update failed; empty for a version that failed earlier.
@@ -40,7 +42,8 @@ type DaemonUpdate struct {
 
 // DaemonUpdates holds the local daemon's pending update and the active host's busy report.
 type DaemonUpdates struct {
-	Current *core.Signal[DaemonUpdate]
+	lifetime context.Context
+	Current  *core.Signal[DaemonUpdate]
 	// Busy is the active host's daemon.busy report; zero from daemons without the update gate.
 	Busy *core.Signal[protocol.DaemonBusy]
 	// ConfirmOpen shows the confirmation listing the work Restart now stops.
@@ -58,6 +61,7 @@ type DaemonUpdates struct {
 
 func newDaemonUpdates(cx *core.Scope) *DaemonUpdates {
 	return &DaemonUpdates{
+		lifetime:    cx.Context(),
 		Current:     core.NewSignal(cx, DaemonUpdate{}),
 		Busy:        core.NewSignalFunc(cx, protocol.DaemonBusy{}, nil),
 		ConfirmOpen: core.NewSignal(cx, false),
@@ -91,6 +95,9 @@ func (s *AppState) WatchDaemonUpdate(cx *core.Scope) {
 		maxPerDay := s.DaemonConfig.Get().UpdateRestartWindow.EffectiveMaxPerDay()
 		restarts := u.restarts.Get()
 		if up.Phase != UpdateWaiting || !ready {
+			return
+		}
+		if up.release != nil && !s.canApplyRelease(up) {
 			return
 		}
 		cx.Untrack(func() { s.considerDaemonUpdate(up, maxPerDay, restarts) })
@@ -157,20 +164,43 @@ func (s *AppState) runDaemonUpdate(force bool) {
 	up := u.Current.GetUntracked()
 	ld := s.localHandle()
 	// The swap reconnects to the local host, so it runs only while that host is active.
-	if up.Phase == UpdatePreparing || up.Phase == UpdateReplacing || ld == nil || ld.PendingUpdate() == nil || s.ActiveHostID.GetUntracked() != "local" {
+	if up.Phase == UpdatePreparing || up.Phase == UpdateReplacing || ld == nil || s.ActiveHostID.GetUntracked() != "local" {
+		return
+	}
+	if (up.release == nil && ld.PendingUpdate() == nil) || (up.release != nil && !s.canApplyRelease(up)) {
 		return
 	}
 	cl := s.Client()
 	gated := s.ServerInfo.GetUntracked().Features.UpdateGate
 	up.Phase, up.RetryAt, up.Error = UpdatePreparing, time.Time{}, ""
 	u.Current.Set(up)
+	lifetime := u.lifetime
 	go func() {
+		replace := ld.Replace
+		if up.release != nil {
+			ctx, cancel := context.WithTimeout(lifetime, 5*time.Minute)
+			run, err := s.stageBackend(ctx, ld, up)
+			cancel()
+			if err != nil {
+				s.Scope.Post(func() {
+					if u.Current.GetUntracked() == up {
+						up.Phase, up.Error = UpdateFailed, err.Error()
+						u.Current.Set(up)
+					}
+				})
+				return
+			}
+			replace = run
+		}
 		if gated && cl != nil && !force {
-			ctx, cancel := context.WithTimeout(context.Background(), protocol.DefaultPrepareRestartWait+30*time.Second)
+			ctx, cancel := context.WithTimeout(lifetime, protocol.DefaultPrepareRestartWait+30*time.Second)
 			res, err := cl.PrepareRestart(ctx, time.Now().Add(protocol.DefaultPrepareRestartWait))
 			cancel()
 			if err != nil || !res.Ready {
 				s.Scope.Post(func() {
+					if u.Current.GetUntracked() != up {
+						return
+					}
 					u.notBefore = time.Now().Add(updateRetryDelay)
 					if err == nil {
 						u.Busy.Set(res.Busy)
@@ -181,15 +211,43 @@ func (s *AppState) runDaemonUpdate(force bool) {
 				return
 			}
 		}
+		cancelGate := func() {
+			if gated && cl != nil && !force {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_, _ = cl.CancelPrepareRestart(ctx)
+			}
+		}
+		proceed := make(chan bool, 1)
 		s.Scope.Post(func() {
+			if u.Current.GetUntracked() != up || s.Client() != cl || s.localHandle() != ld || s.ActiveHostID.GetUntracked() != "local" || (up.release != nil && !s.canApplyRelease(up)) {
+				if u.Current.GetUntracked() == up {
+					u.Current.Set(DaemonUpdate{})
+				}
+				proceed <- false
+				return
+			}
 			up.Phase = UpdateReplacing
 			u.Current.Set(up)
 			now := time.Now()
 			_ = u.restarts.Update(func(h []time.Time) []time.Time { return append(localdaemon.PruneRestartHistory(h, now), now) })
+			proceed <- true
 		})
-		res, err := ld.Replace()
+		select {
+		case <-lifetime.Done():
+			cancelGate()
+			return
+		case ok := <-proceed:
+			if !ok {
+				cancelGate()
+				return
+			}
+		}
+		res, err := replace()
 		if err == nil {
 			s.reconnectLocalDaemon(ld)
+		} else {
+			cancelGate()
 		}
 		s.Scope.Post(func() { s.finishDaemonUpdate(up, res, err) })
 	}()
@@ -203,7 +261,8 @@ func (s *AppState) finishDaemonUpdate(up DaemonUpdate, res localdaemon.ReplaceRe
 		if errors.Is(err, localdaemon.ErrReplaceFailed) {
 			_ = u.failed.Set(up.To)
 		}
-		u.Current.Set(DaemonUpdate{From: up.From, To: up.To, Phase: UpdateFailed, Error: err.Error(), LogPath: res.LogPath})
+		up.Phase, up.Error, up.LogPath = UpdateFailed, err.Error(), res.LogPath
+		u.Current.Set(up)
 	case res.RolledBack:
 		_ = u.failed.Set(up.To)
 		u.Current.Set(DaemonUpdate{From: res.Version, To: up.To, Phase: UpdateRolledBack, LogPath: res.LogPath})

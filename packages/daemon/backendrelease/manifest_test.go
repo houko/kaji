@@ -1,0 +1,109 @@
+//go:build !js && !ios && !android
+
+package backendrelease
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+
+	"github.com/nsgo-dev/nsgo/updater/updatekey"
+	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// Exercise the actual release command rather than duplicating NSGo's manifest encoding.
+func TestSignedCompanion(t *testing.T) {
+	dir := t.TempDir()
+	key, err := updatekey.Generate(updatekey.Ed25519)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NSGO_UPDATES_KEY", key.String())
+	payload := []byte("bundled CLI")
+	bin := filepath.Join(dir, "kaji-cli")
+	if err := os.WriteFile(bin, payload, 0700); err != nil {
+		t.Fatal(err)
+	}
+	sign := func(version int) []byte {
+		t.Helper()
+		out := filepath.Join(dir, fmt.Sprintf("backend-%d.yaml", version))
+		cmd := exec.CommandContext(t.Context(), "go", "tool", "nsgo", "sign", "updates", "-o", out, "-app", fmt.Sprintf("dev.yldm.kaji.cli.p%d", version), "-version", "1.2.0", "linux_x64:binary="+bin, "macos_arm64:binary="+bin, "windows_x64:binary="+bin)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("sign updates: %v: %s", err, output)
+		}
+		data, err := os.ReadFile(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	data := sign(protocol.ProtocolVersion)
+	got, err := verify(data, "v1.2.0", key.Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Version() != "1.2.0" || got.Size != int64(len(payload)) || got.SHA256 != devrelease.Hash(payload) || got.download == nil {
+		t.Fatal("wrong command selected")
+	}
+	if _, err := verify(data, "v1.2.1", key.Public()); err == nil {
+		t.Fatal("accepted another version")
+	}
+	if _, err := verify(sign(protocol.ProtocolVersion+1), "v1.2.0", key.Public()); err == nil {
+		t.Fatal("accepted another protocol")
+	}
+	other, err := updatekey.Generate(updatekey.Ed25519)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verify(data, "v1.2.0", other.Public()); err == nil {
+		t.Fatal("accepted another signer")
+	}
+}
+
+func TestReleasePolicy(t *testing.T) {
+	if _, err := Key([]byte("name: Kaji\n")); err == nil {
+		t.Fatal("missing key enabled updates")
+	}
+	for _, v := range []string{"1.1.0", "1.2.0", "1.3.0/../x", "1.4.0+debug", "", "1.5.0-dev.1"} {
+		if Newer(v, "1.2.0") {
+			t.Errorf("accepted %q", v)
+		}
+	}
+	if !Newer("1.10.0", "1.2.0") || Newer("1.10.0", "unknown") {
+		t.Fatal("version ordering")
+	}
+	if CanUpdate(devrelease.DaemonTarget{ID: "local"}) || CanUpdate(devrelease.DaemonTarget{Binary: "explicit"}) {
+		t.Fatal("would override a local selection")
+	}
+}
+
+func TestReuseOnlyVerifiedFile(t *testing.T) {
+	home := t.TempDir()
+	store, err := devrelease.DaemonStore(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(store.Root, "downloads", "v1.0.0")
+	if err = os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := devrelease.Binary(dir, "kaji-cli")
+	data := []byte("verified download")
+	if err = os.WriteFile(path, data, 0700); err != nil {
+		t.Fatal(err)
+	}
+	r := Release{Tag: "v1.0.0", SHA256: devrelease.Hash(data), Size: int64(len(data))}
+	target, err := r.Stage(t.Context(), home)
+	if err != nil || target.Binary != path {
+		t.Fatalf("cache: %+v, %v", target, err)
+	}
+	if err = os.WriteFile(path, []byte("changed"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = devrelease.VerifyDaemonTarget(home, target); err == nil {
+		t.Fatal("accepted modified file")
+	}
+}

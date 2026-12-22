@@ -2,6 +2,16 @@ name: Kaji
 id: dev.yldm.kaji
 version: 0.1.0
 
+release:
+  github: yldm-ai/kaji
+  tag_prefix: v
+
+updates:
+  # Only the signed release workflow overrides this with -channel direct.
+  channel: none
+  automatic: true
+  automatic_downloads: true
+
 # macOS uses assets/wings/ice.svg. Other sources are assets/kaji-icon-*.svg; dev builds pick up assets/AppIcon-dev.icns and assets/Icon-dev.png (amber helm) on their own. Icon.png is full bleed (kaji-icon-ios*.svg) because iOS rounds the icon itself and shows transparent corners black; Windows and Linux keep the inset rounded tile.
 icon:
   apple: assets/AppIcon.icns
