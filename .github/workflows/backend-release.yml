@@ -101,8 +101,9 @@ jobs:
           set -euo pipefail
           : "${NSGO_UPDATES_KEY:?Set the secret matching apps/kaji/nsgo.yaml updates.key}"
           version=${GITHUB_REF_NAME#v}
+          server=github.com/yldm-ai/kaji/packages/daemon/server
           "$RUNNER_TEMP/nsgo" build -channel direct -version "$version" -sign "$IDENTITY" -target macos_arm64,windows_x64,linux_x64 \
-            -ldflags "-X github.com/yldm-ai/kaji/packages/daemon/server.Version=$version" apps/kaji
+            -ldflags "-X $server.Version=$version -X $server.Channel=release -X $server.Commit=$GITHUB_SHA" apps/kaji
       - name: Check the macOS signature and notarization
         env:
           IDENTITY: ${{ steps.macos.outputs.identity }}
@@ -125,7 +126,7 @@ jobs:
           version=${GITHUB_REF_NAME#v}
           cd apps/kaji/dist
           mac="Kaji-$version-macos_arm64/Kaji.app/Contents/MacOS/kaji-cli"
-          protocol=$("$mac" version --json | jq -er --arg v "$version" 'select(.version == $v) | .protocol | numbers')
+          protocol=$("$mac" version --json | jq -er --arg v "$version" 'select(.version == $v and .channel == "release") | .protocol | numbers')
           [[ "$protocol" =~ ^[0-9]+$ ]]
           echo "KAJI_PROTOCOL=$protocol" >> "$GITHUB_ENV"
           cp "$mac" releases/kaji-cli-darwin-arm64

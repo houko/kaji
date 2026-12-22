@@ -1985,6 +1985,8 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgDaemonStatusResp, sm.RequestID, map[string]any{
 			"serverId":       d.cfgMgr.ServerID(),
 			"version":        Version,
+			"channel":        BuildChannel(),
+			"commit":         BuildCommit(),
 			"listenAddr":     d.listenAddr,
 			"homeDir":        d.cfgMgr.HomeDir(),
 			"uptimeSec":      int(time.Since(d.startedAt).Seconds()),

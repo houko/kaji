@@ -104,12 +104,13 @@ func (a *api) load() error {
 }
 
 type window struct {
-	App    string `json:"app"`
-	PID    int    `json:"pid"`
-	Window int    `json:"window"`
-	Title  string `json:"title"`
-	Bounds bounds `json:"bounds"`
-	app    id
+	App     string `json:"app"`
+	Channel string `json:"channel"`
+	PID     int    `json:"pid"`
+	Window  int    `json:"window"`
+	Title   string `json:"title"`
+	Bounds  bounds `json:"bounds"`
+	app     id
 }
 
 // kajiBundle accepts the main app and its separately installed variants, such as Kaji Studio (dev.yldm.kaji.studio.practice).
@@ -142,8 +143,12 @@ func appName(app id) string {
 	return text(app.Send(sel("localizedName")))
 }
 
-// AppHomes returns the distinct Kaji homes of the running desktop apps. An app variant such as Kaji Studio names its own home in Info.plist; the main app reports "" for the default home.
-func AppHomes() ([]string, error) {
+func appChannel(app id) string {
+	return bundleChannel(text(app.Send(sel("bundleURL")).Send(sel("path"))))
+}
+
+// Apps returns the running desktop apps by process ID. The channel is left empty when one app runs and --channel is not set, because reading it starts a process. An app variant such as Kaji Studio names its own home in Info.plist.
+func Apps() ([]App, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	var a api
@@ -152,18 +157,20 @@ func AppHomes() ([]string, error) {
 	}
 	pool := id(objc.GetClass("NSAutoreleasePool")).Send(sel("new"))
 	defer pool.Send(sel("drain"))
-	homes := []string{}
-	for _, app := range a.apps() {
-		home := ""
+	apps := []App{}
+	running := a.apps()
+	for pid, app := range running {
+		v := App{Name: appName(app), PID: pid}
+		if cmdutil.FlagChannel != "" || len(running) > 1 {
+			v.Channel = appChannel(app)
+		}
 		if env := bundleInfo(app, "LSEnvironment"); env != 0 {
-			home = text(field(env, "KAJI_HOME"))
+			v.Home = text(field(env, "KAJI_HOME"))
 		}
-		if !slices.Contains(homes, home) {
-			homes = append(homes, home)
-		}
+		apps = append(apps, v)
 	}
-	slices.Sort(homes)
-	return homes, nil
+	slices.SortFunc(apps, func(x, y App) int { return x.PID - y.PID })
+	return apps, nil
 }
 
 // Use the app's bundle identifier, never a user-supplied process name or arbitrary PID.
@@ -186,7 +193,7 @@ func (a *api) windows(o options) ([]window, error) {
 		if b.Width <= 1 || b.Height <= 1 {
 			continue
 		}
-		w := window{appName(owners[pid]), pid, number(d, "kCGWindowNumber"), text(field(d, "kCGWindowName")), b, owners[pid]}
+		w := window{App: appName(owners[pid]), PID: pid, Window: number(d, "kCGWindowNumber"), Title: text(field(d, "kCGWindowName")), Bounds: b, app: owners[pid]}
 		if o.window != 0 && o.window != w.Window {
 			continue
 		}
@@ -210,6 +217,22 @@ func (a *api) windows(o options) ([]window, error) {
 	return out, nil
 }
 
+// withChannel fills in the channel of each window and keeps those of the wanted one, or all when it is empty. Reading a channel starts a process, so each app is read once.
+func withChannel(wins []window, want string, read func(window) string) []window {
+	channels := map[int]string{}
+	out := []window{}
+	for _, w := range wins {
+		if _, ok := channels[w.PID]; !ok {
+			channels[w.PID] = read(w)
+		}
+		w.Channel = channels[w.PID]
+		if want == "" || w.Channel == want {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
 func selectWindow(wins []window, o options) (window, error) {
 	var selected window
 	for _, w := range wins {
@@ -217,7 +240,7 @@ func selectWindow(wins []window, o options) (window, error) {
 			continue
 		}
 		if selected.PID != 0 {
-			return window{}, errors.New("multiple Kaji windows match, specify --window from kaji ui windows")
+			return window{}, errors.New("multiple Kaji windows match, specify --window, --pid or --channel from kaji ui windows")
 		}
 		selected = w
 	}
@@ -240,10 +263,13 @@ func run(op string, args []string, o options) (err error) {
 	if err != nil {
 		return err
 	}
+	if op == "windows" || cmdutil.FlagChannel != "" {
+		wins = withChannel(wins, cmdutil.FlagChannel, func(w window) string { return appChannel(w.app) })
+	}
 	if op == "windows" {
 		cmdutil.PrintOutput(wins, func() {
 			for _, w := range wins {
-				fmt.Printf("pid=%d window=%d %.0fx%.0f %s (%s)\n", w.PID, w.Window, w.Bounds.Width, w.Bounds.Height, w.Title, w.App)
+				fmt.Printf("pid=%d window=%d %.0fx%.0f %s (%s, %s)\n", w.PID, w.Window, w.Bounds.Width, w.Bounds.Height, w.Title, w.App, w.Channel)
 			}
 		})
 		return nil
