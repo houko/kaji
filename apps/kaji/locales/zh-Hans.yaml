@@ -806,6 +806,8 @@ tailnetDevice:
   message: 本机网络
 pairingNoAddress:
   message: "这个配对链接里没有 Kaji 能连接的地址。请在主机上登录 Tailscale 后重新生成。"
+pairingBadLink:
+  message: 这不是 Kaji 的配对链接。
 pairingInvalidCode:
   message: 请扫描 Kaji 的设备配对二维码。
 settingsPairingScan:
@@ -7232,6 +7234,14 @@ phoneOffline:
   message: "{host} 已离线"
 phoneReconnect:
   message: "重新连接"
+phoneUnreached:
+  message: "连上 {host} 后，这里会显示它的工作。"
+phonePairNeeded:
+  message: "{host} 需要重新配对"
+phonePairAgain:
+  message: "重新配对"
+phonePairingLink:
+  message: "粘贴配对链接"
 phoneComputers:
   message: "电脑"
 phoneAddComputer:

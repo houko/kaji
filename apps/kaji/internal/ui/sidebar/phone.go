@@ -429,11 +429,12 @@ func phoneEmpty(cx *core.Scope, app *state.AppState, narrowed func() bool) core.
 	return core.Show{When: func() bool { return narrowed() && len(app.Workspaces.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 		return phone.EmptyList(cx, lucide.Layers, func() string { return locales.TerminalFindNoMatches(cx) })
 	}, Else: func(cx *core.Scope) core.Node {
-		off := func() bool { return !phone.Online(app) }
-		return phone.EmptyList(cx, lucide.Layers, func() string { return locales.SidebarNoWorkspaces(cx) },
-			phone.Button{TestID: "sidebar-empty-new", Text: func() string { return locales.NewWorkspace(cx) }, Disabled: off, OnPress: func() { app.Shell.ComposeOpen.Set(true) }},
-			phone.Button{TestID: "sidebar-empty-demo", Kind: phone.Plain, Text: func() string { return locales.WelcomeStartDemo(cx) }, Disabled: off, OnPress: app.CreateDemoWorkspace},
-		)
+		return core.Show{When: func() bool { return phone.Online(app) }, Then: func(cx *core.Scope) core.Node {
+			return phone.EmptyList(cx, lucide.Layers, func() string { return locales.SidebarNoWorkspaces(cx) },
+				phone.Button{TestID: "sidebar-empty-new", Text: func() string { return locales.NewWorkspace(cx) }, OnPress: func() { app.Shell.ComposeOpen.Set(true) }},
+				phone.Button{TestID: "sidebar-empty-demo", Kind: phone.Plain, Text: func() string { return locales.WelcomeStartDemo(cx) }, OnPress: app.CreateDemoWorkspace},
+			)
+		}, Else: func(cx *core.Scope) core.Node { return phone.Unreached(cx, app) }}
 	}}
 }
 

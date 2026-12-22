@@ -38,7 +38,7 @@ func PhoneHome(cx *core.Scope, app *state.AppState) core.Node {
 		phone.TabHeader(cx, app, func() string { return locales.NavHome(cx) }, phoneHostFilter(cx, app), phoneHomeTools(cx, app)),
 		core.Show{When: any, Then: func(cx *core.Scope) core.Node { return newPhoneHomeList(cx, app).render() }, Else: func(cx *core.Scope) core.Node {
 			// Without a connection an empty list says nothing about the computer.
-			return core.Show{When: func() bool { return phone.Online(app) }, Then: func(cx *core.Scope) core.Node { return phoneHomeEmpty(cx, app) }, Else: func(*core.Scope) core.Node { return core.View{Style: phone.Fill} }}
+			return core.Show{When: func() bool { return phone.Online(app) }, Then: func(cx *core.Scope) core.Node { return phoneHomeEmpty(cx, app) }, Else: func(cx *core.Scope) core.Node { return phone.Unreached(cx, app) }}
 		}},
 	}}
 }

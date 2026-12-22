@@ -98,20 +98,50 @@ func OfflineBar(cx *core.Scope, app *state.AppState) core.Node {
 			return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Top: colors.Line()}}
 		}, Children: []core.Node{
 			ui.Icon(lucide.WifiOff, 19, colors.Muted),
-			Label(func() string { return locales.PhoneOffline(cx, HostName(app)) }, TypeBody.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Muted, 1),
+			Label(func() string {
+				if app.ActiveHostNeedsPairing() {
+					return locales.PhonePairNeeded(cx, HostName(app))
+				}
+				return locales.PhoneOffline(cx, HostName(app))
+			}, TypeBody.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Muted, 1),
 			core.Show{When: func() bool { return app.ConnStatus.Get() == "connecting" }, Then: func(*core.Scope) core.Node {
 				return core.View{Style: core.Style{Padding: core.Symmetric(0, 8)}, Children: []core.Node{ui.Spinner{Size: 18, LineWidth: 2, Tint: colors.Muted}}}
 			}, Else: func(cx *core.Scope) core.Node {
-				return TextAction(cx, "phone-reconnect", func() string { return locales.PhoneReconnect(cx) }, func() {
-					id := app.ActiveHostID.GetUntracked()
-					for _, h := range app.Hosts.GetUntracked() {
-						if h.ID == id {
-							go app.ConnectHost(h)
-							return
-						}
-					}
-				})
+				return core.Show{When: app.ActiveHostNeedsPairing, Then: func(cx *core.Scope) core.Node {
+					return TextAction(cx, "phone-pair-again", func() string { return locales.PhonePairAgain(cx) }, app.OpenAddHost)
+				}, Else: func(cx *core.Scope) core.Node { return reconnect(cx, app) }}
 			}},
 		}}
+	}}
+}
+
+// reconnect dials the current host again.
+func reconnect(cx *core.Scope, app *state.AppState) core.Node {
+	return TextAction(cx, "phone-reconnect", func() string { return locales.PhoneReconnect(cx) }, func() {
+		id := app.ActiveHostID.GetUntracked()
+		for _, h := range app.Hosts.GetUntracked() {
+			if h.ID == id {
+				go app.ConnectHost(h)
+				return
+			}
+		}
+	})
+}
+
+// Unreached stands in for a page's content when there is none because its computer does not answer, with what brings it back when waiting is not enough. It stays empty until the first attempt has failed, which an ordinary start never sees.
+func Unreached(cx *core.Scope, app *state.AppState) core.Node {
+	failed := core.NewSignal(cx, false)
+	cx.Effect(func() {
+		if status := app.ConnStatus.Get(); status != "connecting" {
+			failed.Set(status != "connected")
+		}
+	})
+	return core.Show{When: failed.Get, Then: func(cx *core.Scope) core.Node {
+		return core.View{TestID: "phone-unreached", Children: []core.Node{EmptyList(cx, lucide.MonitorOff, func() string {
+			if help := app.ConnHelp.Get(); help != "" {
+				return help
+			}
+			return locales.PhoneUnreached(cx, HostName(app))
+		})}}
 	}}
 }

@@ -806,6 +806,8 @@ tailnetDevice:
   message: このデバイスのネットワーク
 pairingNoAddress:
   message: "このペアリングリンクには Kaji が接続できるアドレスがありません。ホストで Tailscale にサインインしてから作り直してください。"
+pairingBadLink:
+  message: Kaji のペアリングリンクではありません。
 pairingInvalidCode:
   message: Kaji のペアリング用 QR コードを読み取ってください。
 settingsPairingScan:
@@ -7232,6 +7234,14 @@ phoneOffline:
   message: "{host} はオフラインです"
 phoneReconnect:
   message: "再接続"
+phoneUnreached:
+  message: "{host} に接続すると、ここに作業が表示されます。"
+phonePairNeeded:
+  message: "{host} は再ペアリングが必要です"
+phonePairAgain:
+  message: "再ペアリング"
+phonePairingLink:
+  message: "ペアリングリンクを貼り付け"
 phoneComputers:
   message: "コンピューター"
 phoneAddComputer:

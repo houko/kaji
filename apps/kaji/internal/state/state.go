@@ -213,6 +213,7 @@ type AppState struct {
 	ConnStatus   *core.Signal[string] // "connected" | "connecting" | "disconnected" | "error"
 	ConnGen      *core.Signal[uint64] // monotonic counter incremented on every successful connect
 	ConnError    *core.Signal[string]
+	ConnHelp     *core.Signal[string] // what the user has to do before the host can answer, or "" while waiting or reconnecting is enough
 	ServerInfo   *core.Signal[protocol.ServerInfoPayload]
 	DaemonConfig *core.Signal[protocol.DaemonConfig]
 	PairingOffer *core.Signal[*protocol.PairingOffer]
@@ -557,6 +558,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ConnStatus:           core.NewSignal(cx, "connecting"),
 		ConnGen:              core.NewSignal(cx, uint64(0)),
 		ConnError:            core.NewSignal(cx, ""),
+		ConnHelp:             core.NewSignal(cx, ""),
 		ServerInfo:           core.NewSignal(cx, protocol.ServerInfoPayload{}),
 		DaemonConfig:         core.NewSignalFunc(cx, protocol.DaemonConfig{}, nil),
 		PairingOffer:         core.NewSignal[*protocol.PairingOffer](cx, nil),
@@ -967,6 +969,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	s.Scope.Post(func() {
 		// The connected hosts belong to the daemon the app leaves; the new one lists its own once connected.
 		if s.ActiveHostID.GetUntracked() != host.ID {
+			s.ConnHelp.Set("")
 			s.Home.directoryReady = false
 			s.Bots.StudioItems.Set(nil)
 			s.StudioCompany.reset()
@@ -985,9 +988,11 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		s.Scope.Post(func() {
 			s.ConnStatus.Set("error")
 			if errors.Is(dialErr, errHostNeedsPairing) {
-				s.ConnError.Set(locales.ConnRelayRemoved(s.Scope, host.Name))
+				s.ConnHelp.Set(locales.ConnRelayRemoved(s.Scope, host.Name))
+				s.ConnError.Set(s.ConnHelp.GetUntracked())
 				return
 			}
+			s.ConnHelp.Set("")
 			s.ConnError.Set(dialErr.Error())
 		})
 		return
@@ -995,7 +1000,8 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	if lan := lanHost(dialURL); lan != "" && host.Transport != protocol.SessionTransportTailscale && !s.localNetworkAllowed() {
 		s.Scope.Post(func() {
 			s.ConnStatus.Set("error")
-			s.ConnError.Set(locales.ConnLocalNetworkDenied(s.Scope, lan))
+			s.ConnHelp.Set(locales.ConnLocalNetworkDenied(s.Scope, lan))
+			s.ConnError.Set(s.ConnHelp.GetUntracked())
 		})
 		s.scheduleReconnect(host, seq, attempt+1)
 		return
@@ -1163,6 +1169,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		err = s.sshFailure(host, err)
 		s.Scope.Post(func() {
 			s.ConnStatus.Set("error")
+			s.ConnHelp.Set("")
 			s.ConnError.Set(err.Error())
 			s.offerSSHSetup(host)
 		})
@@ -1196,6 +1203,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		s.Chat.connectPreferences(cl)
 		s.ConnStatus.Set("connected")
 		s.ConnError.Set("")
+		s.ConnHelp.Set("")
 		s.ConnGen.Set(s.ConnGen.GetUntracked() + 1)
 		s.resubscribeOpenFiles()
 	})

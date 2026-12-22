@@ -818,6 +818,8 @@ tailnetDevice:
   message: This device
 pairingNoAddress:
   message: "This pairing link has no address Kaji can reach. Create a new one on the host after signing in to Tailscale."
+pairingBadLink:
+  message: This is not a Kaji pairing link.
 pairingInvalidCode:
   message: Scan a Kaji pairing QR code.
 settingsPairingScan:
@@ -7305,6 +7307,14 @@ phoneOffline:
   message: "{host} is offline"
 phoneReconnect:
   message: "Reconnect"
+phoneUnreached:
+  message: "What {host} works on shows here once it is connected."
+phonePairNeeded:
+  message: "Pair {host} again"
+phonePairAgain:
+  message: "Pair"
+phonePairingLink:
+  message: "Paste a pairing link"
 phoneComputers:
   message: "Computers"
 phoneAddComputer:

@@ -372,16 +372,16 @@ func (c *controlPhone) strip(cx *core.Scope, counts [controlSections]func() int,
 
 // empty shows while the company has nobody, once the host has said so.
 func (c *controlPhone) empty(cx *core.Scope) core.Node {
-	return core.Show{When: c.deps.game.Ready.Get, Then: func(cx *core.Scope) core.Node {
+	return core.Show{When: func() bool { return c.deps.game.Ready.Get() && c.online() }, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "studio-ctrl-empty", Style: core.Style{AlignItems: core.AlignCenter, Gap: 14, Padding: core.Edges{Top: 150, Left: 32, Right: 32}}, Children: []core.Node{
 			core.View{Style: core.Style{Width: core.Pt(52), Height: core.Pt(52), CornerRadius: 26, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: ui.Filled(c.colors.Raised), Children: []core.Node{ui.Icon(lucide.UsersRound, 24, c.colors.Muted)}},
 			phone.Label(func() string { return locales.PhoneNoStaff(cx) }, phone.TypeName, c.colors.Text, 0),
-			phone.Button{TestID: "studio-ctrl-first-order", Kind: phone.Primary, Text: func() string { return locales.PhoneNewOrder(cx) }, Disabled: func() bool { return !c.online() }, OnPress: func() { c.app.Shell.ComposeOpen.Set(true) }},
+			phone.Button{TestID: "studio-ctrl-first-order", Kind: phone.Primary, Text: func() string { return locales.PhoneNewOrder(cx) }, OnPress: func() { c.app.Shell.ComposeOpen.Set(true) }},
 		}}
 	}, Else: func(cx *core.Scope) core.Node {
 		return core.Show{When: c.online, Then: func(*core.Scope) core.Node {
 			return core.View{Style: core.Style{AlignItems: core.AlignCenter, Padding: core.Edges{Top: 150}}, Children: []core.Node{ui.Spinner{Size: 22, LineWidth: 2, Tint: c.colors.Faint}}}
-		}}
+		}, Else: func(cx *core.Scope) core.Node { return phone.Unreached(cx, c.app) }}
 	}}
 }
 
