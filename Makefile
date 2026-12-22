@@ -13,8 +13,12 @@ endif
 # The NSGo target of this machine, such as macos_arm64 or linux_x64; override with TARGET=windows_x64 or a comma-separated list.
 TARGET ?= $(subst darwin,macos,$(shell go env GOOS))_$(subst amd64,x64,$(shell go env GOARCH))
 
+# Local builds carry a version after the newest release, the same in the app and its CLI: the app replaces a running daemon of another version.
+DEV_VERSION := $(shell .github/scripts/dev-version.sh)
+SERVER := github.com/yldm-ai/kaji/packages/daemon/server
+
 dev: cli
-	KAJI_CLI_PATH="$${KAJI_CLI_PATH:-$(CURDIR)/bin/kaji}" go tool nsgo dev apps/kaji
+	KAJI_CLI_PATH="$${KAJI_CLI_PATH:-$(CURDIR)/bin/kaji}" go tool nsgo dev -version "$(DEV_VERSION)" apps/kaji
 
 dev-web:
 	go tool nsgo dev -target web apps/kaji
@@ -35,10 +39,10 @@ check:
 	go tool nsgo check apps/kaji
 
 build:
-	go tool nsgo build -target $(TARGET) apps/kaji
+	go tool nsgo build -target $(TARGET) -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION) -X $(SERVER).Commit=$$(git rev-parse HEAD)" apps/kaji
 
 cli:
-	go build -o bin/kaji ./apps/cli
+	go build -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" -o bin/kaji ./apps/cli
 
 site-dev:
 	pnpm --dir apps/site dev
