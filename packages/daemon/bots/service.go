@@ -90,7 +90,16 @@ func NewService(deps Deps) *Service {
 	}
 	if deps.Agents != nil {
 		s.unsubAgents = deps.Agents.Subscribe("bots-groups", agent.Listener{
-			OnTurnSettled: s.handleGroupTurnSettled,
+			OnTurnSettled: func(ev agent.TurnSettled) {
+				s.handleGroupTurnSettled(ev)
+				s.handleWorkerTurnSettled(ev)
+			},
+			OnAgentUpdate: func(a protocol.AgentSnapshot) {
+				if a.Archived && a.Labels["kaji.bot_role"] == "worker" {
+					s.handleWorkerTurnSettled(agent.TurnSettled{Agent: a})
+				}
+			},
+			OnDeleted: s.workerDeleted,
 		})
 	}
 	return s
@@ -98,6 +107,7 @@ func NewService(deps Deps) *Service {
 
 // Start launches the periodic scheduler for Look Around and Memory Upkeep runs.
 func (s *Service) Start() {
+	s.recoverWorkers()
 	s.recoverStudio()
 	s.recordReports(time.Now())
 	go s.backgroundLoop()
@@ -299,7 +309,7 @@ func (s *Service) ListBots() ([]protocol.Bot, error) {
 		agents := s.deps.Agents.List("", false)
 		workersByBot := make(map[string]int)
 		for _, ag := range agents {
-			if bid := ag.Labels["kaji.bot_id"]; bid != "" && ag.Labels["kaji.bot_role"] == "worker" && !ag.Archived {
+			if bid := ag.Labels["kaji.bot_id"]; bid != "" && ag.Labels["kaji.bot_role"] == "worker" && workerBusy(ag) {
 				workersByBot[bid]++
 			}
 		}
@@ -889,13 +899,17 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 		return protocol.BotWorkerSpawnResponse{}, errors.New("agent manager is unavailable")
 	}
 
+	if strings.TrimSpace(req.Prompt) == "" {
+		return protocol.BotWorkerSpawnResponse{}, errors.New("worker prompt is required")
+	}
+	req.ItemID = strings.TrimSpace(req.ItemID)
 	if req.ItemID != "" {
 		item, err := s.GetItem(b.ID, req.ItemID)
 		if err != nil {
 			return protocol.BotWorkerSpawnResponse{}, err
 		}
-		if item.Status == protocol.BotItemClosed || item.AssigneeType != "bot" {
-			return protocol.BotWorkerSpawnResponse{}, errors.New("cannot start a worker on closed or owner-assigned work")
+		if !canDelegate(item, b.ID) {
+			return protocol.BotWorkerSpawnResponse{}, errors.New("item is not available for delegation")
 		}
 	}
 	title := strings.TrimSpace(req.Title)
@@ -905,7 +919,10 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 
 	var ws protocol.Workspace
 	cwd := strings.TrimSpace(req.Cwd)
-	if s.deps.CreateWorkspace != nil && (req.ProjectID != "" || cwd != "") {
+	if req.ProjectID != "" || cwd != "" {
+		if s.deps.CreateWorkspace == nil {
+			return protocol.BotWorkerSpawnResponse{}, errors.New("worker workspace creation is unavailable")
+		}
 		wsResp, wsErr := s.deps.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
 			ProjectID:      req.ProjectID,
 			Cwd:            cwd,
@@ -913,9 +930,13 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 			CreateWorktree: true,
 			BranchName:     strings.TrimSpace(req.Branch),
 		})
-		if wsErr == nil {
-			ws = wsResp.Workspace
-			cwd = ws.Cwd
+		if wsErr != nil {
+			return protocol.BotWorkerSpawnResponse{}, fmt.Errorf("create worker worktree: %w", wsErr)
+		}
+		ws = wsResp.Workspace
+		cwd = ws.Cwd
+		if ws.Kind != protocol.WorkspaceKindWorktree || strings.TrimSpace(cwd) == "" {
+			return protocol.BotWorkerSpawnResponse{}, errors.New("worker requires an isolated Git worktree")
 		}
 	}
 	if cwd == "" {
@@ -931,16 +952,21 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 		model = b.Model
 	}
 
-	labels := map[string]string{
-		"kaji.bot_id":     b.ID,
-		"kaji.bot_handle": b.Handle,
-		"kaji.bot_role":   "worker",
+	// Link before Create starts execution so even a synchronous result has a durable destination.
+	workerID := "ag-" + uuid.NewString()[:8]
+	item, err := s.linkWorker(b, req, title, ws.ID, workerID)
+	if err != nil {
+		return protocol.BotWorkerSpawnResponse{}, err
 	}
-	if req.ItemID != "" {
-		labels["kaji.bot_item_id"] = req.ItemID
+	labels := map[string]string{
+		"kaji.bot_id":      b.ID,
+		"kaji.bot_handle":  b.Handle,
+		"kaji.bot_role":    "worker",
+		"kaji.bot_item_id": item.ID,
 	}
 
 	ag, err := s.deps.Agents.Create(protocol.CreateAgentRequest{
+		AgentID:     workerID,
 		WorkspaceID: ws.ID,
 		Cwd:         cwd,
 		Config: protocol.AgentConfig{
@@ -958,30 +984,13 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 		NotifyOnFinish: b.HomeAgentID != "",
 	})
 	if err != nil {
+		s.finishWorker(item.ID, b.ID, workerID, "Worker could not start", s.workerText(ws.ID, err.Error()))
 		return protocol.BotWorkerSpawnResponse{}, err
 	}
 
 	var linkedItem *protocol.BotItem
-	if req.ItemID != "" {
-		if item, err := s.GetItem(b.ID, req.ItemID); err == nil && item.Status != protocol.BotItemClosed && item.AssigneeType == "bot" {
-			item.WorkspaceID = ws.ID
-			item.AgentID = ag.ID
-			item.Status = protocol.BotItemInProgress
-			item.Comments = append(item.Comments, protocol.BotItemComment{
-				ID:         "cmt-" + uuid.NewString()[:8],
-				AuthorType: "system",
-				AuthorName: b.Name,
-				Body:       fmt.Sprintf("Started worker agent %s in %s", ag.ID, cwd),
-				CreatedAt:  time.Now().UTC(),
-			})
-			saved, saveErr := s.deps.Store.SaveBotItem(item)
-			if saveErr == nil {
-				linkedItem = &saved
-				if s.deps.OnItemChanged != nil {
-					s.deps.OnItemChanged(saved)
-				}
-			}
-		}
+	if latest, err := s.GetItem(b.ID, item.ID); err == nil {
+		linkedItem = &latest
 	}
 
 	return protocol.BotWorkerSpawnResponse{
@@ -1068,16 +1077,20 @@ func (s *Service) saveItem(item protocol.BotItem) (protocol.BotItem, error) {
 	if err != nil {
 		return protocol.BotItem{}, err
 	}
+	s.emitItem(saved)
+	return saved, nil
+}
+
+func (s *Service) emitItem(saved protocol.BotItem) {
 	if s.deps.OnItemChanged != nil {
 		s.deps.OnItemChanged(saved)
 	}
 	if saved.Studio != nil && saved.Status != protocol.BotItemInProgress {
 		s.wakeQueue()
 	}
-	if refreshed, err := s.GetBot(b.ID); err == nil {
+	if refreshed, err := s.GetBot(saved.BotID); err == nil {
 		s.emitBot(&refreshed, refreshed.ID, false)
 	}
-	return saved, nil
 }
 
 // ReplyItem records the owner's reply (from a suggested reply chip or free text) and wakes the bot when requested.
@@ -1163,6 +1176,7 @@ func (s *Service) ReassignItem(ctx context.Context, req protocol.BotItemReassign
 		return protocol.BotItem{}, errors.New("use studio controls to change assignments")
 	}
 	prevBotID := item.BotID
+	item.AgentID = ""
 
 	switch req.AssigneeType {
 	case "owner":

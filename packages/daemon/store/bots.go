@@ -294,6 +294,22 @@ func (s *Store) saveBotItem(item protocol.BotItem, tx *sql.Tx) (protocol.BotItem
 func (s *Store) GetBotItem(id string) (protocol.BotItem, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.getBotItem(id)
+}
+
+// UpdateBotItem conditionally updates the latest saved item. The callback runs under the store lock and must not call the store.
+func (s *Store) UpdateBotItem(id string, change func(*protocol.BotItem) bool) (protocol.BotItem, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item, ok, err := s.getBotItem(id)
+	if err != nil || !ok || !change(&item) {
+		return item, false, err
+	}
+	saved, err := s.saveBotItem(item, nil)
+	return saved, err == nil, err
+}
+
+func (s *Store) getBotItem(id string) (protocol.BotItem, bool, error) {
 	var raw string
 	err := s.db.QueryRow(`SELECT data FROM bot_items WHERE id = ?`, id).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
