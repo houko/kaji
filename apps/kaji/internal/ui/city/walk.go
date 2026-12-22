@@ -9,10 +9,12 @@ import (
 type vec = math3d.Vec3
 
 const (
-	pitch   = 13
-	facade  = 8
-	eye     = 1.68
-	counter = 5.2
+	StreetLimit = 22
+	maxStep     = .12
+	pitch       = 13
+	facade      = 8
+	eye         = 1.68
+	counter     = 5.2
 )
 
 func sin(x float32) float32 { return float32(math.Sin(float64(x))) }
@@ -45,7 +47,7 @@ func inside(p vec) venue {
 
 // The doorway narrows the navigable floor before the front wall. The counter, display windows and back wall stay outside the walkable area.
 func accessible(p vec) bool {
-	if abs(p.X) > 22 {
+	if abs(p.X) > StreetLimit {
 		return false
 	}
 	z := abs(p.Z) - facade
@@ -65,6 +67,21 @@ func accessible(p vec) bool {
 		return dx < 1.12
 	}
 	return dx < 2.85 && z < counter-.85
+}
+
+// The last legal step can finish just short of the curb when a long frame is subdivided.
+func atCampus(p vec) bool {
+	return p.X <= -StreetLimit+maxStep && abs(p.Z) < 2.4
+}
+
+// Crossing is measured in the plaza frame. Keep the same heading across the quarter turn, even when walking backwards.
+type Crossing struct{ Offset, Orbit float32 }
+
+func (c Crossing) walker() walker {
+	return walker{pos: vec{X: -StreetLimit + .2, Z: c.Offset}, yaw: math.Pi/2 - c.Orbit, tilt: .06, goal: street}
+}
+func (w walker) crossing() Crossing {
+	return Crossing{Offset: w.pos.Z, Orbit: math.Pi/2 - w.yaw}
 }
 
 type walker struct {
@@ -195,7 +212,7 @@ func (w *walker) ground(ray math3d.Ray) {
 	}
 	dst := ray.At(-ray.Origin.Y / ray.Dir.Y)
 	dst.Y = 0
-	dst.X = max(-22, min(22, dst.X))
+	dst.X = max(-StreetLimit, min(StreetLimit, dst.X))
 	dst.Z = max(-12.3, min(12.3, dst.Z))
 	w.cancel()
 	w.route = []vec{dst}

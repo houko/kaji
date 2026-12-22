@@ -3,6 +3,7 @@ package city
 import (
 	"embed"
 	"fmt"
+	"io/fs"
 	"math"
 	"strconv"
 
@@ -17,8 +18,17 @@ import (
 
 var names = [count]func(*core.Scope) string{locales.CityGarden, locales.CityCafe, locales.CityArcade, locales.CityMarket, locales.CityMusic, locales.CitySky}
 
+//go:embed city.jpg
+var Cover []byte
+
 //go:embed models/waterfront.glb models/*_1k.hdr
 var cityFiles embed.FS
+
+// StreetFiles exposes the same embedded street and lighting to the adjoining campus.
+func StreetFiles() fs.FS { return cityFiles }
+
+const StreetModel = "models/waterfront.glb"
+const DaySky = "models/wide_street_01_1k.hdr"
 
 type pedestrian struct {
 	body             *scene3d.Node
@@ -33,14 +43,14 @@ type district struct {
 }
 
 func build(night bool) (*district, error) {
-	const path = "models/waterfront.glb"
+	const path = StreetModel
 	assets := scenemodel.NewAssets(cityFiles)
 	model, err := assets.Model(path)
 	if err != nil {
 		return nil, err
 	}
 	ambient, sun, ibl := float32(.17), float32(4.5), float32(.76)
-	sky, haze, daylight := "models/wide_street_01_1k.hdr", "#c1d1de", "#ffe9cc"
+	sky, haze, daylight := DaySky, "#c1d1de", "#ffe9cc"
 	if night {
 		ambient, sun, ibl = .073, .37, .31
 		sky, haze, daylight = "models/shanghai_bund_1k.hdr", "#18263a", "#a8c4ff"
@@ -81,7 +91,19 @@ func build(night bool) (*district, error) {
 	ao.Radius, ao.Intensity, ao.SampleCount = .44, 1.7, 12
 	env.SSAO, env.HasSSAO = ao, true
 
-	// Resolve the animated glTF hierarchy once. Report a broken export before entering the frame loop.
+	return bindStreet(scene)
+}
+
+// StreetMotion animates the visible continuation of the same street outside the campus gate.
+func StreetMotion(scene *scenemodel.Built) (func(float32, vec), error) {
+	d, err := bindStreet(scene)
+	if err != nil {
+		return nil, err
+	}
+	return func(t float32, camera vec) { animate(d, t, camera) }, nil
+}
+
+func bindStreet(scene *scenemodel.Built) (*district, error) {
 	root := scene.Objects["waterfront"]
 	var missing string
 	bind := func(name string) *scene3d.Node {

@@ -24,8 +24,11 @@ func (v cameraView) project(p vec) (float32, float32, bool) {
 	return xy.X, xy.Y, visible
 }
 
-func render(cx *core.Scope, view *core.Signal[cameraView], clock *float32, night bool) core.Node {
+func render(cx *core.Scope, view *core.Signal[cameraView], clock *float32, night bool, campus *CampusLink) core.Node {
 	scene, err := build(night)
+	if err == nil && campus != nil {
+		err = campus.Connect(scene.Built)
+	}
 	if err != nil {
 		return renderError(err)
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/game/pkg/scene3d"
 	"github.com/nsgo-dev/game/pkg/sceneformat"
 	"github.com/nsgo-dev/game/pkg/scenemodel"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/city"
 )
 
 func TestSkyportCast(t *testing.T) {
@@ -399,12 +400,21 @@ func TestPromenadeAssembly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, d := range scene.Drawables {
+		if d.Object == "horizon" || d.Object == "bay" || d.Object == "garden" {
+			t.Fatalf("island mesh %s still present", d.Object)
+		}
+	}
+	street := scene.Objects["waterfront"]
+	if street == nil || street.FindByName("venue_0") == nil || street.FindByName("viaduct") == nil {
+		t.Fatal("missing street at the gate")
+	}
 	w := world{built: scene}
 	for i, id := range promenade {
 		w.enter(id)
 		w.pose(Floor{Room: id, Explore: true})
-		if scene.Objects["bay"].Visible || !scene.Objects["garden"].Visible {
-			t.Fatalf("wrong terrace for %s", id)
+		if scene.Objects["bay"].Visible || !street.Visible || street.Local.Pos != (vec{X: float32(campusIndex("plaza")-i) * campusPitch, Z: -streetDepth}) {
+			t.Fatalf("street drift at %s: %v", id, street.Local.Pos)
 		}
 		for j := max(0, i-1); j <= min(i+1, len(promenade)-1); j++ {
 			root := scene.Objects[promenade[j]]
@@ -412,5 +422,41 @@ func TestPromenadeAssembly(t *testing.T) {
 				t.Fatalf("%s has a gap toward %s", id, promenade[j])
 			}
 		}
+	}
+}
+
+func TestCampusStreetCrossings(t *testing.T) {
+	for _, tc := range []struct{ gate, event int }{{1, EnterStreet}, {-1, EnterOffice}} {
+		f := Floor{Room: "plaza", Explore: true, Gate: tc.gate}
+		w := world{keys: input.NewActions()}
+		w.enter(f.Room)
+		w.player.X = -8
+		var events []int
+		w.toStreet = func(city.Crossing) { events = append(events, EnterStreet) }
+		for range 180 {
+			w.step(1.0/60, f, func(event int) { events = append(events, event) })
+			if w.player.Z < campusFront && absf(w.player.X) > 2.4 || w.player.Z > campusBack && absf(w.player.X) > 1.6 {
+				t.Fatal("walked through a planter", w.player)
+			}
+		}
+		if len(events) != 1 || events[0] != tc.event {
+			t.Fatalf("requested %d got %v at %v", tc.gate, events, w.player)
+		}
+	}
+}
+
+func TestHeadquartersExit(t *testing.T) {
+	w := officeWorld("lobby")
+	f := Floor{Room: "lobby", Office: true, Explore: true, Walk: 1}
+	exited := false
+	w.arrive = func(id string) { f.Room = id }
+	for range 600 {
+		w.step(1.0/60, f, func(event int) { exited = event == LeaveOffice })
+		if exited {
+			break
+		}
+	}
+	if !exited || !onTerrace(w.player) {
+		t.Fatalf("missed exit at %v, want %v", w.player, officeExit())
 	}
 }

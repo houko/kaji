@@ -220,3 +220,21 @@ func TestStreetClearance(t *testing.T) {
 		}
 	}
 }
+
+func TestWalkBackToCampus(t *testing.T) {
+	for _, dt := range []float32{1.0 / 60, 1.0 / 30, .07, .12, .25} {
+		w := walker{pos: vec{X: -StreetLimit + .2, Z: -.8}}
+		if atCampus(w.pos) {
+			t.Fatal("street arrival would send the player straight back")
+		}
+		for range 10 {
+			w.slide(vec{X: -5 * dt})
+		}
+		if !atCampus(w.pos) {
+			t.Fatalf("missed campus at %v with dt=%v", w.pos, dt)
+		}
+		if atCampus(vec{X: w.pos.X, Z: 5}) {
+			t.Fatal("sidewalk outside crossing became an exit")
+		}
+	}
+}

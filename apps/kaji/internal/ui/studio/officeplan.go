@@ -160,7 +160,7 @@ func viewNear(pitch float32) float32 {
 	return cos(pitch) - sin(pitch)/float32(math.Tan(float64(low)))
 }
 
-// drag turns the view round by a drag's horizontal travel and, on the office floor, tilts it by the vertical travel. On campus a quarter turn looks down the promenade.
+// drag turns the view round by a drag's horizontal travel and, on the office floor, tilts it by the vertical travel. On campus the camera can turn all the way back toward headquarters.
 func (w *world) drag(e core.PanEvent) {
 	p := w.planner()
 	if e.Phase == core.GestureBegan {
@@ -196,7 +196,7 @@ func (w *world) rotate(e core.GestureEvent) {
 
 func (w *world) turn(by float32) {
 	if !w.office {
-		w.orbit = max(-math.Pi/2, min(math.Pi/2, w.orbit+by))
+		w.orbit = wrapAngle(w.orbit+by)
 		return
 	}
 	if !w.planner().menu || w.planner().floor.ControlRoom {

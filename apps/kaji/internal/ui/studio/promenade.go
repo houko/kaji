@@ -4,7 +4,9 @@ import (
 	"math"
 	"slices"
 
+	"github.com/nsgo-dev/game/pkg/scene3d"
 	"github.com/nsgo-dev/game/pkg/scenemodel"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/city"
 )
 
 // The Product Studio opens an independent office. Only the seven outdoor districts have a shared ground plane.
@@ -12,6 +14,8 @@ var promenade = [...]string{"relay", "mill", "archive", "plaza", "guild", "ateli
 
 const (
 	campusPitch = 20
+	streetGate  = city.StreetLimit - streetDepth
+	officeGate  = 9.6
 	campusFront = .18
 	campusBack  = 7.8
 	campusEnd   = campusPitch/2 - .65
@@ -65,7 +69,16 @@ func (w *world) crossDistrict() {
 }
 
 func (w *world) promenadeTarget(dt float32) {
-	w.target.Z = max(campusFront, min(campusBack, w.target.Z))
+	front, back := float32(campusFront), float32(campusBack)
+	if w.room == "plaza" {
+		if absf(w.target.X) < 2.4 {
+			front = streetGate
+		}
+		if absf(w.target.X) < 1.6 {
+			back = officeGate
+		}
+	}
+	w.target.Z = max(front, min(back, w.target.Z))
 	index := campusIndex(w.room)
 	if index < 0 {
 		w.target.X = max(-campusEnd, min(campusEnd, w.target.X))
@@ -75,7 +88,13 @@ func (w *world) promenadeTarget(dt float32) {
 	if w.travel {
 		dx := w.player.X - w.target.X
 		turn := float32(math.Atan2(float64(dx), 2.4))
-		w.orbit += (turn - w.orbit) * min(1, dt*5)
+		if w.target.Z == officeGate {
+			turn = math.Pi
+		}
+		if w.target.Z == streetGate {
+			turn = 0
+		}
+		w.orbit = wrapAngle(w.orbit + wrapAngle(turn-w.orbit)*min(1, dt*6))
 	}
 }
 
@@ -93,96 +112,34 @@ func (w *world) posePromenade(room string) {
 			continue
 		}
 		offset := float32(index-center) * campusPitch
-		node.SetVisible(absf(offset) <= campusPitch*2)
+		node.SetVisible(absf(offset) <= campusPitch*4)
 		if node.Visible {
 			node.SetPosition(district.origin.Add(vec{X: offset}))
 		}
 	}
 	nodes["bay"].SetVisible(center < 0)
-	if west := nodes["garden_west"]; west != nil {
-		west.SetVisible(center > 0)
-		nodes["garden_east"].SetVisible(center >= 0 && center < len(promenade)-1)
+	if street := nodes["waterfront"]; street != nil {
+		street.SetVisible(center >= 0)
+		offset := float32(campusIndex("plaza")-center) * campusPitch
+		street.SetPosition(vec{X: offset, Z: -streetDepth})
+		if w.streetMotion != nil {
+			w.streetMotion(w.elapsed, vec{X: -w.player.Z - streetDepth, Z: w.player.X - offset})
+		}
 	}
 }
 
-// Each section belongs to its landmark, including the two halves of the adjoining bridges. All tall fittings sit beyond the north edge of the walkable surface.
+// The buildings and landscaping share their district’s transform as the player crosses the square.
 func fitPromenade(scene *scenemodel.Built) error {
 	b, err := newFittings("")
 	if err != nil {
 		return err
 	}
 	for i, id := range promenade {
-		accent := []int{0x356678, 0x875f47, 0x43577a, 0x206675, 0x386656, 0x8a4e49, 0x4b5282}[i]
-		b.origin = vec{Z: -district.origin.Z}
-		b.concourse(accent, i)
-		if err := b.attach(scene, scene.Objects[id], id, "walk_"+id); err != nil {
+		if err := b.fitSquare(scene, scene.Objects[id], id, i); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-func (b *fittings) concourse(accent, index int) {
-	const (
-		stone = 0xd9d6c7
-		gold  = 0xba9153
-		trim  = 0x394956
-		edge  = 0x818b95
-	)
-	// The limestone terrace, raised plinths and lower service deck.
-	b.box(edge, 0, -.54, -.8, 16.2, .94, 19)
-	b.box(trim, 0, -1.16, -.8, 15.8, .31, 18.5)
-	b.box(gold, 0, -.31, -.8, 16.26, .061, 19.06)
-	b.box(stone, 0, -.053, -5.29, 16.15, .1, 10.6)
-	for row := range 7 {
-		for col := range 12 {
-			tint := []int{0xced1dc, 0xe6dcda, 0xd5d5e1, 0xd4d4e0, 0xdcdbe4}[(col*3+row*7+col*row+index)%5]
-			b.box(tint, (float32(col)-5.5)*1.35, -.046, .62+1.24*float32(row), 1.343, .087, 1.233)
-		}
-	}
-	b.compassRose(accent)
-	for _, s := range []float32{-1, 1} {
-		for _, z := range []float32{2.22, 2.68, 5.81} {
-			b.box(gold, s*5.26, .003, z, 5.68, .006, .037)
-		}
-		b.box(accent, 5.26*s, .002, 2.45, 5.68, .005, .365)
-		b.box(gold, s*5.26, .005, 2.45, 5.68, .004, .027)
-		// Flat guide lights mark the path without placing obstacles on the paving.
-		for i := range 7 {
-			x := (2.58 + float32(i)*.8) * s
-			b.box(trim, x, .004, 5.51, .245, .008, .108)
-			b.box(0xffe1a2, x, .011, 5.51, .16, .008, .052)
-		}
-		b.arcade(s, accent, s > 0 || index == 0)
-		// Timber bridge over the cloud deck.
-		b.box(trim, 9.05*s, -.26, 3.87, 1.9, .37, 9.59)
-		for i := range 10 {
-			b.box([]int{0xb18d70, 0xac8569, 0xb59578}[i%3], (8.195+float32(i)*.19)*s, -.038, 3.87, .183, .075, 9.56)
-		}
-		for _, z := range []float32{2.22, 2.68, 5.81} {
-			b.box(gold, 9.05*s, .006, z, 1.9, .009, .041)
-		}
-		b.box(accent, 9.05*s, .003, 2.45, 1.9, .006, .366)
-		b.box(gold, s*9.05, .008, 2.45, 1.9, .005, .027)
-		if index == 0 && s < 0 || index == len(promenade)-1 && s > 0 {
-			for i := range 10 {
-				b.box(trim, s*9.84, .51, float32(i)-.51, .072, 1.03, .072)
-			}
-			for _, y := range []float32{.24, .58, 1.02} {
-				b.box(gold, s*9.84, y, 3.97, .092, .064, 9.75)
-			}
-		}
-	}
-	// South overlook. Keep the rail below the over-the-shoulder camera.
-	for i := range 20 {
-		x := float32(i) - 9.5
-		b.box(trim, x, .46, 8.46, .066, .94, .066)
-		b.box(gold, x, .94, 8.46, .115, .072, .11)
-	}
-	for _, y := range []float32{.2, .48, .93} {
-		b.box(trim, 0, y, 8.46, campusPitch, .048, .063)
-	}
-	b.box(gold, 0, .99, 8.46, campusPitch, .04, .083)
 }
 
 // Use flat triangles for the inlays so the fine graduations stay round without adding a stack of extruded cylinders.
@@ -234,36 +191,50 @@ func (b *fittings) compassRose(accent int) {
 	}
 }
 
-// Half of the north arcade on either side of each terrace. The pillar on a shared bridge belongs to the western terrace.
-func (b *fittings) arcade(side float32, accent int, endPillar bool) {
-	const stone, gold, ivory = 0xf1e4d4, 0xc99b57, 0xfff3db
-	for _, x := range []float32{6.7, 10} {
-		if x == 10 && !endPillar {
-			continue
+func wrapAngle(a float32) float32 { return float32(math.Remainder(float64(a), 2*math.Pi)) }
+
+func officeExit() vec { return terraceCenter(layout.Terrace.Min[1] + 2.15) }
+
+func (w *world) campusExit() int {
+	if w.room == "plaza" {
+		if w.player.Z <= streetGate+.02 {
+			return EnterStreet
 		}
-		b.cylinder(stone, side*x, .18, -.65, .61, .36)
-		b.cylinder(ivory, side*x, 2.16, -.65, .33, 3.82)
-		for _, y := range []float32{.18, .46, 3.81, 4.02} {
-			b.cylinder(gold, side*x, y, -.65, .425, .085)
-		}
-		b.cylinder(stone, side*x, 4.1, -.65, .47, .18)
-		b.place(&b.leaf, accent, side*x, 4.4, -.65, .35, .58, .35, 0, 0, 0)
-		b.cylinder(gold, side*x, 4.79, -.65, .042, .45)
-	}
-	x := side * 8.35
-	for i := range 24 {
-		a := (float32(i) + .5) * math.Pi / 24
-		for _, band := range []struct {
-			r, h, d float32
-			c       int
-		}{
-			{1.62, .21, .27, stone}, {1.76, .072, .31, gold}, {1.49, .067, .31, accent},
-		} {
-			b.place(&b.cube, band.c, x+band.r*cos(a), 2.48+band.r*sin(a), -.65, band.h, .134*band.r, band.d, 0, 0, a)
+		if w.player.Z >= officeGate-.02 {
+			return EnterOffice
 		}
 	}
-	b.cylinder(gold, x, 3.59, -.65, .026, .71)
-	b.cylinder(accent, x, 3.24, -.65, .28, .09)
-	b.place(&b.leaf, 0xffde9c, x, 3, -.65, .26, .44, .26, 0, 0, 0)
-	b.cylinder(gold, x, 2.75, -.65, .15, .08)
+	return 0
+}
+
+// Pass through the mouth of each entrance before turning down a side street. Keep the destination unchanged during this intermediate leg.
+func (w *world) nextPavingPoint() vec {
+	if w.room == "plaza" {
+		if w.player.Z < campusFront && absf(w.target.X) >= 2.4 {
+			return vec{X: w.player.X, Z: campusFront}
+		}
+		if w.player.Z > campusBack && absf(w.target.X) >= 1.6 {
+			return vec{X: w.player.X, Z: campusBack}
+		}
+		if w.target.Z < campusFront && absf(w.player.X) >= 2.4 {
+			return vec{X: w.target.X, Z: campusFront}
+		}
+		if w.target.Z > campusBack && absf(w.player.X) >= 1.6 {
+			return vec{X: w.target.X, Z: campusBack}
+		}
+	}
+	return w.target
+}
+
+func (b *fittings) fitSquare(scene *scenemodel.Built, parent *scene3d.Node, id string, i int) error {
+	accent := []int{0x356678, 0x875f47, 0x43577a, 0x206675, 0x386656, 0x8a4e49, 0x4b5282}[i]
+	b.origin = vec{Z: -district.origin.Z}
+	b.concourse(accent, i)
+	if err := streetFronts(scene, parent, id, i); err != nil {
+		return err
+	}
+	if err := b.attach(scene, parent, id, "walk_"+id); err != nil {
+		return err
+	}
+	return nil
 }

@@ -6,6 +6,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	studioassets "github.com/yldm-ai/kaji-assets/runtime/studio"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/city"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 )
 
@@ -22,10 +23,7 @@ func drawOpening(d *core.Drawing, size core.Size, t float32) {
 	if w <= 0 || h <= 0 {
 		return
 	}
-	// The harbor painting stays still. Only foreground light and the navigation star move.
-	width := max(w, h*1.5)
-	d.SetFillColor(motion.Deep()).FillRect(0, 0, w, h)
-	d.DrawImageIn(motion.Artwork("harbor"), (w-width)/2, (h-width/1.5)/2, width, width/1.5)
+	drawWaterfront(d, w, h)
 	d.SetFillGradient(core.CanvasLinear(0, 0, 0, h,
 		core.GradientStop{Offset: 0, Color: core.RGBA(0x081632, .16)},
 		core.GradientStop{Offset: .46, Color: core.RGBA(0x101c43, .42)},
@@ -72,4 +70,11 @@ func drawOpening(d *core.Drawing, size core.Size, t float32) {
 	}
 	openingStar(d, 80*sin(t*2.2), 7.5, 7, core.RGB(0xffefbd))
 	d.Restore()
+}
+
+func drawWaterfront(d *core.Drawing, w, h float32) {
+	const aspect = 16.0 / 9
+	width := max(w, h*aspect)
+	d.SetFillColor(motion.Deep()).FillRect(0, 0, w, h)
+	d.DrawImageIn(core.ImageSource{Data: city.Cover}, (w-width)/2, (h-width/aspect)/2, width, width/aspect)
 }

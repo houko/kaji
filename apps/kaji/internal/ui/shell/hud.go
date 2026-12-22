@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/city"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -72,6 +73,27 @@ func (j *journey) walkLinks(cx *core.Scope, room func() location) core.Node {
 				links = append(links, motion.Button{TestID: "walk-" + id, LabelFunc: label, OnPress: func(core.PressEvent) { j.party.walk.Update(func(n int) int { return n + dir }) },
 					Style: core.Style{Direction: core.Row, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), AlignItems: core.AlignCenter, Gap: 9, Padding: core.Symmetric(12, 16), CornerRadius: 22, Background: veil, Hover: &core.Style{Background: core.RGBA(0x1c344f, .96)}}, Children: items})
 			}
+		}
+		if room().room == "plaza" {
+			gate := func(id string, icon func() *core.SVG, label func(*core.Scope) string, dir int) core.Node {
+				name := func() string { return label(cx) }
+				enter := func() { j.party.gate.Update(func(n int) int { return n + dir }) }
+				if width < 1140 {
+					return orb(id, icon, name, 40, false, enter)
+				}
+				return badge(id, icon, name, false, enter)
+			}
+			gates := []core.Node{
+				gate("walk-studio", lucide.DoorOpen, locales.CampusStudio, -1),
+				gate("walk-city", lucide.TramFront, locales.CityTitle, 1),
+			}
+			if width < 780 {
+				return core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(82), Left: core.Pt(300), Right: core.Pt(178), AlignItems: core.AlignCenter, Gap: 8, PointerEvents: core.PointerEventsBoxNone}, Children: []core.Node{
+					core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: links},
+					core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: gates},
+				}}
+			}
+			links = slices.Insert(links, 1, gates...)
 		}
 		// Reserve space for the compass and report. On narrow windows use the row next to the equipment slots.
 		top, right := core.Points(24), core.Points(300)
@@ -232,8 +254,7 @@ func (j *journey) dialogue(cx *core.Scope, cast func() []visitor) core.Node {
 	}}
 }
 
-//go:embed destinations/city.jpg
-var cityCover []byte
+var cityCover = city.Cover
 
 //go:embed destinations/beach.jpg
 var beachCover []byte
