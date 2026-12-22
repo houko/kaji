@@ -1,0 +1,61 @@
+name: Website
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy the verified main branch to kaji.yldm.ai
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kaji-site-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  site:
+    name: Check, test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - name: Reject deployment outside the main branch
+        if: inputs.deploy && (github.repository != 'yldm-ai/kaji' || github.ref != 'refs/heads/main')
+        run: |
+          echo '::error::Deployments require yldm-ai/kaji on main.'
+          exit 1
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+        with:
+          package_json_file: apps/site/package.json
+      - run: pnpm --dir apps/site install --frozen-lockfile
+      - run: make site-check
+      - run: make site-test
+      - run: make site-build
+      - name: Validate the Worker and static assets
+        run: |
+          npm install --prefix "$RUNNER_TEMP/cloudflare" --no-audit --no-fund wrangler@4.176.0
+          "$RUNNER_TEMP/cloudflare/node_modules/.bin/wrangler" deploy --dry-run --config apps/site/wrangler.jsonc
+      - name: Deploy the verified build to Cloudflare
+        if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.repository == 'yldm-ai/kaji' && github.ref == 'refs/heads/main'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          : "${CLOUDFLARE_ACCOUNT_ID:?Set CLOUDFLARE_ACCOUNT_ID}"
+          : "${CLOUDFLARE_API_TOKEN:?Set CLOUDFLARE_API_TOKEN}"
+          "$RUNNER_TEMP/cloudflare/node_modules/.bin/wrangler" deploy --config apps/site/wrangler.jsonc

@@ -1,0 +1,124 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      NSGO_VOICE_READ_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kaji-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  workflows:
+    name: Lint workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.work
+          cache: false
+      - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+
+  backend:
+    name: Backend and CLI
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.work
+          cache-dependency-path: '**/go.sum'
+      - name: Exclude the private desktop dependency from the public build
+        run: |
+          go work edit -dropuse=./apps/kaji
+          # The signed companion test uses the tool normally declared in apps/kaji.
+          go mod edit -tool=github.com/nsgo-dev/nsgo/cmd/nsgo packages/daemon/go.mod
+      - name: Vet and test the backend modules
+        run: |
+          git config --global user.name 'Kaji CI'
+          git config --global user.email 'ci@example.invalid'
+          modules=(./packages/{protocol,sshtunnel,relay,client,daemon}/... ./apps/cli/...)
+          go vet "${modules[@]}"
+          go test -timeout 15m "${modules[@]}"
+      - run: make cli
+      - name: Archive the Linux CLI
+        if: github.event_name == 'workflow_dispatch'
+        run: tar -C bin -czf kaji-linux-amd64.tar.gz kaji
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: kaji-linux-amd64
+          path: kaji-linux-amd64.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  stage:
+    name: Stage companion
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.work
+          cache-dependency-path: '**/go.sum'
+      - name: Test the public stage module without the private desktop dependency
+        run: |
+          go work edit -dropuse=./apps/kaji
+          go vet ./apps/kaji/tools/kaji-stage/...
+          go test ./apps/kaji/tools/kaji-stage/...
+
+  desktop:
+    name: Desktop with local voice
+    if: github.repository == 'yldm-ai/kaji' && (github.ref == 'refs/heads/main' || (github.event_name == 'push' && github.ref_type == 'tag'))
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: git merge-base --is-ancestor HEAD origin/main
+      - name: Check desktop access
+        id: access
+        env:
+          VOICE_TOKEN: ${{ secrets.NSGO_VOICE_READ_TOKEN }}
+        run: |
+          if [[ -z "$VOICE_TOKEN" && "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+            echo "::warning::Desktop checks are disabled until NSGO_VOICE_READ_TOKEN is configured."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        if: steps.access.outputs.skip != 'true'
+        with:
+          go-version-file: go.work
+          cache: false
+      - uses: ./.github/actions/voice
+        if: steps.access.outputs.skip != 'true'
+        with:
+          token: ${{ secrets.NSGO_VOICE_READ_TOKEN }}
+      - name: Verify the full desktop app
+        if: steps.access.outputs.skip != 'true'
+        run: |
+          go vet ./apps/kaji/...
+          go test -timeout 40m ./apps/kaji/...
+          make build TARGET=macos_arm64

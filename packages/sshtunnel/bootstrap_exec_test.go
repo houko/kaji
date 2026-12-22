@@ -31,6 +31,11 @@ if [ "$host" = "locked-box" ]; then
   exit 255
 fi
 if [ -n "$w" ]; then
+  IFS= read -r request || exit 1
+  case "$request" in
+    'GET /health HTTP/'*) ;;
+    *) exit 1 ;;
+  esac
   printf 'HTTP/1.0 200 OK\r\n\r\n'
   exit 0
 fi

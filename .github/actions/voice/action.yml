@@ -1,0 +1,21 @@
+name: Download NSGo Voice
+description: Fetch the pinned private voice module for trusted desktop builds
+inputs:
+  token:
+    description: Read-only access to nsgo-dev/nsgo-voice
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      working-directory: apps/kaji
+      env:
+        TOKEN: ${{ inputs.token }}
+        GOWORK: 'off'
+        GOPRIVATE: github.com/nsgo-dev/nsgo-voice
+      run: |
+        : "${TOKEN:?Set NSGO_VOICE_READ_TOKEN with read access to nsgo-dev/nsgo-voice}"
+        export GIT_CONFIG_COUNT=1
+        export GIT_CONFIG_KEY_0="url.https://x-access-token:$TOKEN@github.com/nsgo-dev/nsgo-voice.insteadOf"
+        export GIT_CONFIG_VALUE_0=https://github.com/nsgo-dev/nsgo-voice
+        go mod download github.com/nsgo-dev/nsgo-voice

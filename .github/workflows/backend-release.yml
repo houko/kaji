@@ -4,13 +4,21 @@ on:
     tags: ['v[0-9]*']
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency: desktop-release-${{ github.ref }}
 
 jobs:
-  publish:
+  verify:
     if: github.repository == 'yldm-ai/kaji'
+    uses: ./.github/workflows/ci.yml
+    secrets:
+      NSGO_VOICE_READ_TOKEN: ${{ secrets.NSGO_VOICE_READ_TOKEN }}
+
+  publish:
+    needs: verify
+    permissions:
+      contents: write
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
@@ -21,7 +29,10 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.work
-          cache-dependency-path: '**/go.sum'
+          cache: false
+      - uses: ./.github/actions/voice
+        with:
+          token: ${{ secrets.NSGO_VOICE_READ_TOKEN }}
       - name: Verify tag and test release tooling
         run: |
           set -euo pipefail

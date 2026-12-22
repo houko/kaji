@@ -396,6 +396,9 @@ func TestDeliverActiveTurnBehaviors(t *testing.T) {
 	if !strings.Contains(steered.Guidance, "cannot steer") {
 		t.Fatalf("steer guidance: %q", steered.Guidance)
 	}
+	// A drained queue can precede the next RunTurn call. Observe both follow-ups before checking the final state.
+	waitStarted(t, sp, target.ID)
+	waitStarted(t, sp, target.ID)
 	waitSettled(t, mgr, target.ID)
 	reqs := sp.requestsFor(target.ID)
 	if len(reqs) != 3 {

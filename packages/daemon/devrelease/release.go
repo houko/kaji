@@ -274,6 +274,10 @@ func (l Store) PackDaemon(ctx context.Context, directory, ref string) (string, e
 		return "", err
 	}
 	env := append(os.Environ(), "GOWORK="+filepath.Join(src, "go.work"), "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
+	// The archived daemon build must not fetch private dependencies of the desktop app.
+	if _, err = runIn(ctx, src, env, "go", "work", "edit", "-dropuse=./apps/kaji"); err != nil {
+		return "", err
+	}
 	path := Binary(out, "kaji-cli")
 	ld := "-X github.com/yldm-ai/kaji/packages/daemon/server.Version=" + Version(m) + " -X main.developmentRevision=" + rev
 	if _, err = runIn(ctx, src, env, "go", "build", "-buildvcs=false", "-trimpath", "-ldflags", ld, "-o", path, "./apps/cli"); err != nil {
