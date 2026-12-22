@@ -12,7 +12,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/usageview"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
-	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // footerNarrow is the footer width under which its destinations show their icons alone.
@@ -173,40 +172,15 @@ func moreMenu(cx *core.Scope, app *state.AppState, narrow func() bool, dismiss f
 	})
 }
 
-// hostSwitcher is the active host with its connection dot; its menu switches hosts, pairs a device, adds a host and opens the hosts' settings.
+// hostSwitcher is the active host with its connection dot and the menu of hosts.
 func hostSwitcher(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	open := core.NewSignal(cx, false)
-	statusColor := func() core.Color {
-		switch app.ConnStatus.Get() {
-		case "connected":
-			return theme.DotSuccess(cx.Dark())
-		case "connecting":
-			return theme.DotWarning(cx.Dark())
-		default:
-			return theme.DotDanger(cx.Dark())
-		}
-	}
-	closeThen := func(run func()) func() {
-		return func() {
-			open.Set(false)
-			run()
-		}
-	}
-	return motion.Menu{
-		Open:         open.Get,
-		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
-		TestID:       "btn-host-status",
-		LabelFunc:    app.ActiveHostName,
-		Trigger:      ui.Button{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
-		// The menu owns the trigger's press, so the face is a plain view.
-		Face: motion.MenuFace{
+	return shellkit.HostSwitcher(cx, app, "btn-host-status",
+		ui.Button{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
+		motion.MenuFace{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Symmetric(5, 8), Overflow: core.Hidden},
 			Children: []core.Node{
-				core.View{
-					Style:     core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4, FlexShrink: core.NoShrink},
-					StyleFunc: func() core.Style { return core.Style{Background: statusColor()} },
-				},
+				shellkit.HostDot(cx, app),
 				core.Text{
 					ContentFunc: app.ActiveHostName,
 					MaxLines:    1,
@@ -215,49 +189,7 @@ func hostSwitcher(cx *core.Scope, app *state.AppState) core.Node {
 				},
 				ui.Icon(lucide.ChevronsUpDown, 12, colors.Muted),
 			},
-		},
-		Children: []core.Node{
-			core.Each(app.Hosts.Get, func(h state.HostEntry) string { return h.ID },
-				func(cx *core.Scope, item func() state.HostEntry, _ func() int) core.Node {
-					h := item()
-					return motion.MenuItem{
-						Text: h.Name,
-						OnSelect: closeThen(func() {
-							app.ActiveHostID.Set(h.ID)
-							app.ConnectHost(h)
-						}),
-					}
-				}),
-			core.Each(app.HubHosts.Get, func(h protocol.ConnectedHost) string { return h.ID },
-				func(cx *core.Scope, item func() protocol.ConnectedHost, _ func() int) core.Node {
-					h := item()
-					return motion.MenuItem{
-						Text:     h.Name + " (" + h.Status + ")",
-						OnSelect: closeThen(func() { app.ConnectToHubHost(h) }),
-					}
-				}),
-			ui.MenuSeparator{},
-			motion.MenuItem{
-				TestID:   "host-menu-pair",
-				TextFunc: func() string { return locales.HostPair(cx) },
-				Icon:     lucide.QrCode,
-				OnSelect: closeThen(func() { app.PairDialogOpen.Set(true) }),
-			},
-			motion.MenuItem{
-				TestID:   "host-menu-add-host",
-				TextFunc: func() string { return locales.HostAdd(cx) },
-				Icon:     lucide.Server,
-				OnSelect: closeThen(app.OpenAddHost),
-			},
-			motion.MenuItem{
-				TextFunc: func() string { return locales.SettingsHosts(cx) + "…" },
-				OnSelect: closeThen(func() {
-					app.SettingsSection.Set("hosts")
-					app.ActiveNav.Set(state.NavSettings)
-				}),
-			},
-		},
-	}
+		})
 }
 
 // keepAwakeShown, pressureShown and updateShown report whether each of the host's notices has something to say (tracked).

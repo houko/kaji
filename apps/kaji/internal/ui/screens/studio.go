@@ -3372,6 +3372,21 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, leave func()
 			floorTitle := func() string { return studioFloorLabel(cx, kind(), floorIndex.Get()) }
 			home := action("studio-company", lucide.Crown, floorTitle, func() { filter.Set(0); openPanel(executive) }, false, smallWindow)
 			projectButton := motion.Button{TestID: "studio-board", LabelFunc: projectName, OnPress: func(core.PressEvent) { boardButton() }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(8, 11), CornerRadius: 10, Background: core.RGB(0x1b324f)}, Children: []core.Node{ui.Icon(lucide.FolderKanban, 16, teal), oneLine(projectName), ui.Icon(lucide.ChevronRight, 14, muted)}}
+			hostIcon := core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{ui.Icon(lucide.Monitor, 16, teal)}}
+			hostFace := motion.MenuFace{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, FlexGrow: 1, MinWidth: core.Pt(0), Padding: core.Symmetric(8, 11), CornerRadius: 10, Background: core.RGB(0x1b324f)}, Children: []core.Node{
+				hostIcon,
+				core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 1}, Children: []core.Node{
+					core.Text{ContentFunc: app.ActiveHostName, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, Color: white()}},
+					core.Show{When: func() bool { return app.ConnStatus.Get() != "connected" }, Then: func(cx *core.Scope) core.Node {
+						return ui.Textf(func() string { return shellkit.HostStatus(cx, app) }, 12, ui.Medium, muted)
+					}},
+				}},
+				shellkit.HostDot(cx, app), ui.Icon(lucide.ChevronsUpDown, 14, muted),
+			}}
+			if slim {
+				hostFace = motion.MenuFace{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 4, Width: core.Pt(40), Height: core.Pt(40)}, Children: []core.Node{hostIcon, shellkit.HostDot(cx, app)}}
+			}
+			hostButton := shellkit.HostSwitcher(cx, app, "studio-host", ui.Button{}, hostFace)
 			header := []core.Node{home}
 			var exitAction core.Node
 			if leave != nil && floorIndex.Get() == 0 && !browsing {
@@ -3395,6 +3410,10 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, leave func()
 			live := action("studio-live", lucide.ChartLine, func() string { return locales.StudioLiveBoard(cx) }, func() { openPanel(liveBoard) }, false, smallWindow || browsing)
 			ctrlBtn := action("studio-control-room", lucide.Radio, func() string { return locales.StudioControlRoom(cx) }, enterControlRoom, false, smallWindow || browsing)
 			if slim {
+				// An open panel fills the row with its own tabs.
+				if !browsing {
+					header = append(header, hostButton)
+				}
 				header = append(header, action("studio-board", lucide.FolderKanban, projectName, boardButton, false, true), action("studio-alerts", lucide.ConciergeBell, func() string { return locales.StudioInbox(cx) }, func() { filter.Set(0); openPanel(inbox) }, false, true), action("studio-map", lucide.Map, func() string { return locales.StudioMap(cx) }, func() { openPanel(directory) }, false, true))
 				if browsing {
 					header = append(header, team, live, ctrlBtn)
@@ -3402,7 +3421,7 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, leave func()
 			}
 			head := []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, JustifyContent: core.JustifySpaceBetween}, Children: header}}
 			if !slim {
-				head = append(head, projectButton)
+				head = append(head, hostButton, projectButton)
 				if exitAction != nil {
 					head = append(head, exitAction)
 				}
@@ -3410,6 +3429,9 @@ func studioGame(cx *core.Scope, app *state.AppState, terminal bool, leave func()
 			headerStyle := core.Style{Position: core.Absolute, Left: core.Pt(16), Top: core.Pt(top), Background: surface, CornerRadius: 16, Padding: core.All(7), Gap: 3, Width: core.Pt(232)}
 			if slim {
 				headerStyle.Width = core.Pt(412)
+				if !browsing {
+					headerStyle.Width = core.Pt(464)
+				}
 				if smallWindow {
 					headerStyle.Width = core.Pt(180)
 					if browsing && win.Width >= 740 {
