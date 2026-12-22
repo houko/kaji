@@ -82,7 +82,7 @@ func (w *agentWatch) drain() ([]watchEvent, error) {
 
 // waitOutcome is the result of waiting for an agent, using Paseo's run/wait status vocabulary.
 type waitOutcome struct {
-	Status      string // completed | timeout | permission | error | canceled
+	Status      string // completed | timeout | permission | question | error | canceled
 	Agent       protocol.AgentSnapshot
 	LastMessage string
 }
@@ -90,7 +90,7 @@ type waitOutcome struct {
 // waitChunk is the per-RPC wait window; long or unlimited waits are split into chunks so no single request outlives the client's RPC deadline.
 const waitChunk = 10 * time.Minute
 
-// waitForAgent blocks until the agent's turn ends, it asks for permission, or the timeout expires (0 means no limit). onEvent, when set, receives every stream event for the agent while waiting.
+// waitForAgent blocks until the agent's turn ends, it asks for permission or an answer, or the timeout expires (0 means no limit). onEvent, when set, receives every stream event for the agent while waiting.
 func waitForAgent(ctx context.Context, cl *client.Client, w *agentWatch, agentID string, timeout time.Duration, onEvent func(protocol.AgentStreamEvent)) (waitOutcome, error) {
 	var deadline time.Time
 	if timeout > 0 {
@@ -145,8 +145,10 @@ func waitForAgent(ctx context.Context, cl *client.Client, w *agentWatch, agentID
 				if ev.stream != nil && ev.stream.AgentID == agentID && onEvent != nil {
 					onEvent(*ev.stream)
 				}
-				if ev.update != nil && ev.update.ID == agentID && len(ev.update.PendingPermissions) > 0 {
-					return waitOutcome{Status: "permission", Agent: *ev.update}, nil
+				if ev.update != nil && ev.update.ID == agentID {
+					if status := blockedOn(*ev.update); status != "" {
+						return waitOutcome{Status: status, Agent: *ev.update}, nil
+					}
 				}
 			}
 			if discErr != nil {
@@ -172,9 +174,9 @@ func flushWatch(w *agentWatch, agentID string, onEvent func(protocol.AgentStream
 
 func classifyWait(res protocol.WaitForFinishResponse) waitOutcome {
 	out := waitOutcome{Agent: res.Agent, LastMessage: res.LastMessage}
-	switch {
-	case len(res.Agent.PendingPermissions) > 0:
-		out.Status = "permission"
+	switch blocked := blockedOn(res.Agent); {
+	case blocked != "":
+		out.Status = blocked
 	case res.TimedOut:
 		out.Status = "timeout"
 	case res.Agent.Status == protocol.AgentStatusError:
