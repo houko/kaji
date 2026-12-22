@@ -70,8 +70,35 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  changes:
+    name: Find changed parts
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      stage: ${{ steps.diff.outputs.stage }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          # The merge commit and its parents: the first parent is the base branch.
+          fetch-depth: 2
+          persist-credentials: false
+      - id: diff
+        run: |
+          set -euo pipefail
+          files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+          # The workspace picks one version of each dependency, so any module can change what the stage module is built with.
+          if grep -qE '^(apps/kaji/tools/kaji-stage/.*|\.github/workflows/ci\.yml|go\.work(\.sum)?|(.*/)?go\.(mod|sum))$' <<< "$files"; then
+            echo "stage=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "stage=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # GitHub is often short of macOS runners and cancels a job that gets none, so a pull request asks for one only when it can change the result. Every other event always runs this.
   stage:
     name: Stage companion
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.stage != 'false' }}
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
