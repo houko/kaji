@@ -206,14 +206,29 @@ func TestSettleRecoveredRuntimeClearsLiveState(t *testing.T) {
 		BackgroundWork:    []protocol.BackgroundWorkItem{{ID: "x"}},
 		ProviderSubagents: []protocol.ProviderSubagent{{ID: "r", Status: protocol.ProviderSubagentRunning}, {ID: "c", Status: protocol.ProviderSubagentCompleted}},
 	}
-	if !settleRecoveredRuntime(&a) {
+	if !settleRecoveredRuntime(&a, false) {
 		t.Fatal("expected a change")
 	}
 	if a.BackgroundWork != nil || a.ProviderSubagents[0].Status != protocol.ProviderSubagentFailed || a.ProviderSubagents[1].Status != protocol.ProviderSubagentCompleted {
 		t.Fatalf("unexpected settle result %+v", a)
 	}
-	if settleRecoveredRuntime(&a) {
+	if settleRecoveredRuntime(&a, false) {
 		t.Fatal("settling twice must be a no-op")
+	}
+}
+
+func TestSettleRecoveredRuntimeKeepsTheStateOfALiveSession(t *testing.T) {
+	a := protocol.AgentSnapshot{
+		BackgroundWork:    []protocol.BackgroundWorkItem{{ID: "x"}},
+		ProviderSubagents: []protocol.ProviderSubagent{{ID: "r", Status: protocol.ProviderSubagentRunning}},
+	}
+	settleRecoveredRuntime(&a, true)
+	if a.ProviderSubagents[0].Status != protocol.ProviderSubagentRunning {
+		t.Fatalf("a subagent of a session that survived the restart is %s", a.ProviderSubagents[0].Status)
+	}
+	// The session reports its background work again.
+	if a.BackgroundWork != nil {
+		t.Fatalf("unexpected background work %+v", a.BackgroundWork)
 	}
 }
 

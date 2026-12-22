@@ -1,0 +1,465 @@
+//go:build !js
+
+package agentworker
+
+import (
+	"context"
+	"errors"
+	"net"
+	"sync"
+	"time"
+
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+var errWorkerGone = errors.New("the agent's worker process ended unexpectedly")
+
+func isShuttingDown(err error) bool {
+	var rpc *stdiorpc.Error
+	return errors.As(err, &rpc) && rpc.Code == codeShuttingDown
+}
+
+// client is the daemon's connection to one worker. Its run loop applies the worker's events in order.
+type client struct {
+	host    *Host
+	agentID string
+	conn    *stdiorpc.Conn
+	state   attachState
+
+	mu   sync.Mutex
+	cond *sync.Cond // signals new events, registrations and the end of the connection
+	// queue holds the events received and not applied yet.
+	queue     []entry
+	turns     map[string]*clientTurn
+	discarded map[string]bool
+	asks      map[string]context.CancelFunc
+	// session holds the callbacks for what happens outside a turn: those of the latest turn, or of ResumeSession.
+	session    *providers.TurnRequest
+	drained    func()
+	background int
+	subagents  map[string]bool
+	detached   bool
+	over       bool
+	gone       chan struct{}
+}
+
+type clientTurn struct {
+	id   string
+	req  providers.TurnRequest
+	sink providers.EventSink
+	// ctx ends the turn's prompts with the turn.
+	ctx    context.Context
+	cancel context.CancelFunc
+	done   chan struct{}
+	result providers.TurnResult
+	err    error
+}
+
+func newClient(h *Host, agentID string, nc net.Conn) *client {
+	c := &client{
+		host: h, agentID: agentID,
+		turns: make(map[string]*clientTurn), discarded: make(map[string]bool), asks: make(map[string]context.CancelFunc),
+		subagents: make(map[string]bool), gone: make(chan struct{}),
+	}
+	c.cond = sync.NewCond(&c.mu)
+	c.conn = stdiorpc.New(nc, nc, stdiorpc.Options{Name: "agent worker", Handle: c.receive})
+	return c
+}
+
+// begin starts applying events, once the attach state is known.
+func (c *client) begin() {
+	c.background = len(c.state.Background)
+	for _, id := range c.state.Subagents {
+		c.subagents[id] = true
+	}
+	providers.SetHarnessProcesses(c.agentID, c.state.Harness)
+	go c.run()
+	go func() {
+		<-c.conn.Drained()
+		c.end()
+	}()
+}
+
+func (c *client) receive(r *stdiorpc.Request) {
+	if r.Method != methodEvents {
+		_ = r.Reply(nil, stdiorpc.MethodNotFound("unknown method "+r.Method))
+		return
+	}
+	batch, err := decode[[]entry](r.Params)
+	if err != nil {
+		return
+	}
+	c.mu.Lock()
+	c.queue = append(c.queue, batch...)
+	c.cond.Broadcast()
+	c.mu.Unlock()
+}
+
+// end settles everything that depended on the connection.
+func (c *client) end() {
+	c.mu.Lock()
+	if c.over {
+		c.mu.Unlock()
+		return
+	}
+	c.over = true
+	detached := c.detached
+	session := c.session
+	background := c.background
+	subagents := c.subagents
+	drained := c.drained
+	c.drained = nil
+	c.cond.Broadcast()
+	c.mu.Unlock()
+	close(c.gone)
+	c.host.forget(c)
+	providers.SetHarnessProcesses(c.agentID, nil)
+	if detached {
+		return
+	}
+	if session != nil && session.Background != nil {
+		if background > 0 {
+			session.Background.OnBackgroundWork(nil)
+		}
+		for id := range subagents {
+			session.Background.OnSubagent(providers.SubagentEvent{Type: providers.SubagentUpsert, ID: id, Status: protocol.ProviderSubagentFailed})
+		}
+	}
+	if drained != nil {
+		drained()
+	}
+}
+
+func (c *client) isGone() bool {
+	select {
+	case <-c.gone:
+		return true
+	default:
+		return false
+	}
+}
+
+func (c *client) isDetached() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.detached
+}
+
+// detach closes the connection and leaves the worker to its work.
+func (c *client) detach() {
+	c.mu.Lock()
+	c.detached = true
+	c.mu.Unlock()
+	_ = c.conn.Close()
+	c.end()
+}
+
+// busy reports whether the worker still has work that ending it would lose.
+func (c *client) busy() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.turns) > 0 || len(c.queue) > 0 || c.background > 0 || len(c.subagents) > 0 || len(c.asks) > 0
+}
+
+// exit ends the worker and its session.
+func (c *client) exit() {
+	_ = c.call(context.Background(), methodExit, struct{}{})
+	select {
+	case <-c.gone:
+	case <-time.After(exitTimeout):
+		_ = c.conn.Close()
+		c.end()
+	}
+}
+
+func (c *client) call(ctx context.Context, method string, params any) error {
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	_, err := c.conn.Call(ctx, method, params)
+	if err == nil {
+		return nil
+	}
+	var rpc *stdiorpc.Error
+	if errors.As(err, &rpc) {
+		if rpc.Code == codeShuttingDown {
+			return err
+		}
+		return errors.New(rpc.Message)
+	}
+	return err
+}
+
+// tell sends a request whose outcome only matters to the worker, without waiting for it.
+func (c *client) tell(method string, params any) {
+	go func() { _ = c.call(context.Background(), method, params) }()
+}
+
+func (c *client) register(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) *clientTurn {
+	t := &clientTurn{id: req.TurnID, req: req, sink: sink, done: make(chan struct{})}
+	t.ctx, t.cancel = context.WithCancel(ctx)
+	c.mu.Lock()
+	c.turns[t.id] = t
+	c.session = &t.req
+	c.cond.Broadcast()
+	c.mu.Unlock()
+	return t
+}
+
+func (c *client) unregister(t *clientTurn) {
+	t.cancel()
+	c.mu.Lock()
+	delete(c.turns, t.id)
+	c.mu.Unlock()
+}
+
+// wait blocks until the turn's outcome was delivered. Canceling ctx asks the worker to stop the turn, which then reports its cancellation.
+func (c *client) wait(ctx context.Context, t *clientTurn) (providers.TurnResult, error) {
+	stop := ctx.Done()
+	for {
+		select {
+		case <-t.done:
+		case <-stop:
+			stop = nil
+			c.tell(methodCancel, turnParams{TurnID: t.id})
+			continue
+		case <-c.gone:
+			select {
+			case <-t.done:
+			default:
+				c.unregister(t)
+				switch {
+				case c.isDetached():
+					return providers.TurnResult{}, providers.ErrTurnDetached
+				case ctx.Err() != nil:
+					return providers.TurnResult{}, ctx.Err()
+				}
+				return providers.TurnResult{}, errWorkerGone
+			}
+		}
+		c.unregister(t)
+		return t.result, t.err
+	}
+}
+
+func (c *client) discard(turnID string) {
+	c.mu.Lock()
+	c.discarded[turnID] = true
+	c.cond.Broadcast()
+	c.mu.Unlock()
+	c.tell(methodSettle, turnParams{TurnID: turnID})
+}
+
+func (c *client) resume(req providers.TurnRequest, drained func()) {
+	c.mu.Lock()
+	c.session = &req
+	c.drained = drained
+	background := c.state.Background
+	over := c.over
+	if over {
+		c.drained = nil
+	}
+	c.cond.Broadcast()
+	c.mu.Unlock()
+	if len(background) > 0 && !over {
+		req.Background.OnBackgroundWork(background)
+	}
+	if over {
+		drained()
+	}
+}
+
+// run applies the worker's events in order.
+func (c *client) run() {
+	for {
+		c.mu.Lock()
+		for {
+			if c.over {
+				c.mu.Unlock()
+				return
+			}
+			if len(c.queue) > 0 && c.readyLocked(c.queue[0]) {
+				break
+			}
+			c.cond.Wait()
+		}
+		e := c.queue[0]
+		c.queue = c.queue[1:]
+		turn := c.turns[e.TurnID]
+		skip := e.TurnID != "" && c.discarded[e.TurnID]
+		session := c.session
+		c.mu.Unlock()
+		if !skip {
+			c.apply(e, turn, session)
+		}
+	}
+}
+
+// readyLocked reports whether the receiver of e is known: after a restart the agent manager takes sessions and turns up one by one. Caller holds c.mu.
+func (c *client) readyLocked(e entry) bool {
+	if e.TurnID == "" || e.Kind == kindBegin {
+		return c.session != nil || c.discarded[e.TurnID]
+	}
+	return c.turns[e.TurnID] != nil || c.discarded[e.TurnID]
+}
+
+func (c *client) apply(e entry, turn *clientTurn, session *providers.TurnRequest) {
+	switch e.Kind {
+	case kindBackground:
+		c.mu.Lock()
+		c.background = len(e.Background)
+		c.mu.Unlock()
+		if session.Background != nil {
+			session.Background.OnBackgroundWork(e.Background)
+		}
+	case kindSubagent:
+		if ev := e.Subagent; ev.Type == providers.SubagentUpsert && ev.Status != "" {
+			c.mu.Lock()
+			if ev.Status.Finished() {
+				delete(c.subagents, ev.ID)
+			} else {
+				c.subagents[ev.ID] = true
+			}
+			c.mu.Unlock()
+		}
+		if session.Background != nil {
+			session.Background.OnSubagent(*e.Subagent)
+		}
+	case kindHarness:
+		providers.SetHarnessProcesses(c.agentID, e.Harness)
+	case kindReplayed:
+		c.mu.Lock()
+		drained := c.drained
+		c.drained = nil
+		c.mu.Unlock()
+		if drained != nil {
+			drained()
+		}
+	case kindBegin:
+		c.beginAutonomous(e.TurnID, session)
+	case kindPermission, kindQuestion:
+		req := session
+		ctx := context.Background()
+		if turn != nil {
+			req, ctx = &turn.req, turn.ctx
+		}
+		c.ask(ctx, req, e)
+	case kindAskCancel:
+		c.mu.Lock()
+		cancel := c.asks[e.AskID]
+		c.mu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+	case kindDone:
+		if e.Result != nil {
+			turn.result = *e.Result
+		}
+		turn.err = e.Err.error()
+		turn.result.Settle = func() { c.tell(methodSettle, turnParams{TurnID: e.TurnID}) }
+		turn.cancel()
+		close(turn.done)
+	default:
+		applyOutput(turn.sink, e)
+	}
+	if e.agentScoped() {
+		_ = c.conn.Notify(methodAck, ackParams{Seq: e.Seq})
+	}
+}
+
+func applyOutput(sink providers.EventSink, e entry) {
+	switch e.Kind {
+	case kindReasoning:
+		sink.OnReasoningDelta(e.Text)
+	case kindAssistant:
+		sink.OnAssistantDelta(e.Text)
+	case kindToolStart:
+		sink.OnToolCallStart(e.CallID, e.Tool, e.Detail)
+	case kindToolEnd:
+		sink.OnToolCallUpdate(e.CallID, e.Status, e.Detail)
+	case kindTodos:
+		sink.OnTodos(e.Todos)
+	case kindNotice:
+		sink.OnNotice(e.Severity, e.Text)
+	case kindUsage:
+		sink.OnUsage(*e.Usage)
+	case kindObserved:
+		if s, ok := sink.(providers.UsageObserverSink); ok {
+			s.OnUsageObserved(*e.Observed)
+		}
+	case kindInfo:
+		if s, ok := sink.(providers.SessionInfoSink); ok {
+			s.OnSessionInfo(*e.Info)
+		}
+	}
+}
+
+// beginAutonomous hands a turn the harness started on its own to the agent manager and tells the worker whether the agent took it.
+func (c *client) beginAutonomous(turnID string, session *providers.TurnRequest) {
+	starter, ok := session.Background.(providers.AutonomousTurnResumer)
+	if ok {
+		var ctx context.Context
+		var sink providers.EventSink
+		var done func(providers.TurnResult, error)
+		if ctx, sink, done, ok = starter.ResumeAutonomousTurn(turnID); ok {
+			req := *session
+			req.TurnID = turnID
+			turn := c.register(ctx, req, sink)
+			go func() {
+				res, err := c.wait(ctx, turn)
+				if errors.Is(err, providers.ErrTurnDetached) {
+					return
+				}
+				done(res, err)
+				res.Settled()
+			}()
+		}
+	}
+	if !ok {
+		c.mu.Lock()
+		c.discarded[turnID] = true
+		c.mu.Unlock()
+	}
+	c.tell(methodAnswer, answerParams{AskID: turnID, Accepted: ok})
+}
+
+// ask shows a prompt to the user and sends the answer to the worker. A prompt nobody answered before the daemon closed stays with the worker, which shows it to the next one.
+func (c *client) ask(ctx context.Context, req *providers.TurnRequest, e entry) {
+	ctx, cancel := context.WithCancel(ctx)
+	c.mu.Lock()
+	c.asks[e.AskID] = cancel
+	c.mu.Unlock()
+	go func() {
+		defer func() {
+			cancel()
+			c.mu.Lock()
+			delete(c.asks, e.AskID)
+			c.mu.Unlock()
+		}()
+		go func() {
+			select {
+			case <-c.gone:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+		a := answerParams{AskID: e.AskID}
+		var err error
+		if e.Kind == kindPermission {
+			var resp protocol.PermissionResponseRequest
+			resp, err = req.AskPermissionDetailed(ctx, *e.Permission)
+			a.Permission = &resp
+		} else {
+			var resp protocol.QuestionAnswerRequest
+			resp, err = req.AskQuestion(ctx, *e.Question)
+			a.Question = &resp
+		}
+		if ctx.Err() != nil {
+			// Canceled by the worker, the end of the turn or the daemon closing; the worker does not wait for this answer.
+			return
+		}
+		a.Err = errorToWire(err)
+		_ = c.call(context.Background(), methodAnswer, a)
+	}()
+}

@@ -10,6 +10,7 @@ Environment=PATH=/home/dev/.local/bin:/usr/bin:/bin
 Restart=on-failure
 RestartSec=30
 TimeoutStopSec=30
+KillMode=process
 StandardOutput=append:/home/dev/.kaji/daemon.log
 StandardError=append:/home/dev/.kaji/daemon.log
 

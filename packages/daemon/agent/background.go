@@ -357,11 +357,16 @@ func (r *agentReporter) OnSubagent(ev providers.SubagentEvent) {
 }
 
 func (r *agentReporter) StartAutonomousTurn() (context.Context, providers.EventSink, func(providers.TurnResult, error), bool) {
-	return r.m.startAutonomousTurn(r.agentID)
+	return r.m.startAutonomousTurn(r.agentID, "turn-"+uuid.NewString()[:8])
+}
+
+// ResumeAutonomousTurn implements providers.AutonomousTurnResumer.
+func (r *agentReporter) ResumeAutonomousTurn(turnID string) (context.Context, providers.EventSink, func(providers.TurnResult, error), bool) {
+	return r.m.resumeAutonomousTurn(r.agentID, turnID)
 }
 
 // startAutonomousTurn opens a turn the provider harness started on its own while the agent was idle.
-func (m *Manager) startAutonomousTurn(agentID string) (context.Context, providers.EventSink, func(providers.TurnResult, error), bool) {
+func (m *Manager) startAutonomousTurn(agentID, turnID string) (context.Context, providers.EventSink, func(providers.TurnResult, error), bool) {
 	la, ok := m.lookup(agentID)
 	if !ok {
 		return nil, nil, nil, false
@@ -376,7 +381,6 @@ func (m *Manager) startAutonomousTurn(agentID string) (context.Context, provider
 		la.mu.Unlock()
 		return nil, nil, nil, false
 	}
-	turnID := "turn-" + uuid.NewString()[:8]
 	la.beginTurnUsageLocked()
 	la.beginGoalTurnLocked(turnID, nil)
 	la.snap.Status = protocol.AgentStatusRunning
@@ -399,21 +403,17 @@ func (m *Manager) startAutonomousTurn(agentID string) (context.Context, provider
 		Reason:    "autonomous",
 		Timestamp: time.Now().UTC(),
 	})
-	sink := &managerSink{
-		mgr:     m,
-		la:      la,
-		agentID: snap.ID,
-		epoch:   snap.Epoch,
-		turnID:  turnID,
-		tools:   make(map[string]*protocol.TimelineRow),
-		red:     m.redactorFor(snap.WorkspaceID),
-	}
+	sink := m.newSink(la, snap, turnID)
 	m.watchTurn(la, snap.ID, turnID, nil)
 	// The provider's own turns run under the turn limits too, and their cost counts toward the agent's cap and budget.
 	m.watchTurnLimits(la, snap, turnID, "", m.limitConfig())
-	startedAt := time.Now()
+	return ctx, sink, m.autonomousDone(la, snap, sink, cancel, time.Now()), true
+}
+
+// autonomousDone returns the callback that settles a turn the provider harness started on its own.
+func (m *Manager) autonomousDone(la *liveAgent, snap protocol.AgentSnapshot, sink *managerSink, cancel context.CancelFunc, startedAt time.Time) func(providers.TurnResult, error) {
 	var once sync.Once
-	done := func(res providers.TurnResult, turnErr error) {
+	return func(res providers.TurnResult, turnErr error) {
 		once.Do(func() {
 			cancel()
 			model := snap.Model
@@ -421,10 +421,9 @@ func (m *Manager) startAutonomousTurn(agentID string) (context.Context, provider
 				model = snap.Provider
 			}
 			sink.finalize(time.Since(startedAt).Milliseconds(), model, res.Usage)
-			m.finishTurn(la, turnID, &res, turnErr)
+			m.finishTurn(la, sink.turnID, &res, turnErr)
 		})
 	}
-	return ctx, sink, done, true
 }
 
 // applyProviderSubagent records a provider subagent descriptor change or child timeline entry.
@@ -720,10 +719,13 @@ func (m *Manager) forgetAgentRuntime(agentID, providerID string) {
 	_ = m.store.DeleteProviderSubagentRows(agentID)
 }
 
-// settleRecoveredRuntime clears live state that cannot survive a daemon restart: the provider processes are gone, so their background work ended and their running subagents were lost. It reports whether the snapshot changed.
-func settleRecoveredRuntime(a *protocol.AgentSnapshot) bool {
+// settleRecoveredRuntime clears live state that did not survive a daemon restart: the provider processes are gone, so their background work ended and their running subagents were lost. A session that goes on in a worker (live) keeps its subagents and reports its background work again. It returns whether the snapshot changed.
+func settleRecoveredRuntime(a *protocol.AgentSnapshot, live bool) bool {
 	changed := len(a.BackgroundWork) > 0
 	a.BackgroundWork = nil
+	if live {
+		return changed
+	}
 	for i := range a.ProviderSubagents {
 		if a.ProviderSubagents[i].Status == protocol.ProviderSubagentRunning {
 			a.ProviderSubagents[i].Status = protocol.ProviderSubagentFailed

@@ -30,33 +30,38 @@ func (m *Manager) beginTurnCheckpoint(la *liveAgent, agentID, cwd, turnID string
 	la.mu.Unlock()
 	ref := CaptureGitCheckpoint(cwd, checkpointRef(agentID, turnID, "start"))
 	if ref != "" {
-		m.mu.RLock()
-		others := make([]*liveAgent, 0, len(m.agents))
-		for id, other := range m.agents {
-			if id != agentID {
-				others = append(others, other)
-			}
-		}
-		m.mu.RUnlock()
-		root := filepath.Clean(cwd)
-		for _, other := range others {
-			other.mu.Lock()
-			shared := other.turnCP != nil && other.snap.Status == protocol.AgentStatusRunning && filepath.Clean(other.snap.Cwd) == root
-			if shared {
-				other.turnCP.shared = true
-			}
-			other.mu.Unlock()
-			if shared {
-				la.mu.Lock()
-				cp.shared = true
-				la.mu.Unlock()
-			}
-		}
+		m.markSharedCheckout(la, cp, agentID, cwd)
 	}
 	la.mu.Lock()
 	cp.startRef = ref
 	la.mu.Unlock()
 	return ref
+}
+
+// markSharedCheckout marks la's turn and every turn running in the same checkout as sharing it.
+func (m *Manager) markSharedCheckout(la *liveAgent, cp *turnCheckpoint, agentID, cwd string) {
+	m.mu.RLock()
+	others := make([]*liveAgent, 0, len(m.agents))
+	for id, other := range m.agents {
+		if id != agentID {
+			others = append(others, other)
+		}
+	}
+	m.mu.RUnlock()
+	root := filepath.Clean(cwd)
+	for _, other := range others {
+		other.mu.Lock()
+		shared := other.turnCP != nil && other.snap.Status == protocol.AgentStatusRunning && filepath.Clean(other.snap.Cwd) == root
+		if shared {
+			other.turnCP.shared = true
+		}
+		other.mu.Unlock()
+		if shared {
+			la.mu.Lock()
+			cp.shared = true
+			la.mu.Unlock()
+		}
+	}
 }
 
 // notePromptRow records the row that opened the turn, which receives the end checkpoint once the turn ends.

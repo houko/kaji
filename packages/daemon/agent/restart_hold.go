@@ -31,6 +31,18 @@ func (m *Manager) noteHeld(agentID string) {
 	}
 }
 
+// turnsHeldLocked reports whether la may not start a turn now: a restart hold is in effect, or the work its worker did while no daemon ran is still being applied. Caller holds la.mu.
+func (m *Manager) turnsHeldLocked(la *liveAgent) bool { return m.turnHold.Load() || la.reattaching }
+
+// noteHeldLocked records that la holds prompts for the end of what holds them. Caller holds la.mu.
+func (m *Manager) noteHeldLocked(la *liveAgent) {
+	if la.reattaching {
+		la.reattachHeld = true
+		return
+	}
+	m.noteHeld(la.snap.ID)
+}
+
 // ResumeHeldTurns starts the first waiting prompt, or the next goal turn, of every agent recorded as held by a restart hold. It does nothing while a hold is in effect. The daemon calls it at start for the prompts the previous daemon held for its restart.
 func (m *Manager) ResumeHeldTurns() {
 	if m.turnHold.Load() {
@@ -53,6 +65,12 @@ func (m *Manager) resumeHeld(agentID string) {
 	}
 	la.mu.Lock()
 	st := la.snap.Status
+	if la.reattaching {
+		// The end of the reattachment starts the prompts instead.
+		la.reattachHeld = true
+		la.mu.Unlock()
+		return
+	}
 	if la.rewinding || st == protocol.AgentStatusRunning || st == protocol.AgentStatusInitializing || st == protocol.AgentStatusClosed {
 		la.mu.Unlock()
 		return
