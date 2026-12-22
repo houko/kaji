@@ -21,7 +21,7 @@ func DaemonSecurityVisual(t *testing.T) {
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
 	fixture.SelectSettingsSection(app, "hosts")
-	app.WaitFor("id:settings-relay-switch", 3*time.Second)
+	app.WaitFor("id:settings-tailnet-host", 3*time.Second)
 	app.WaitFor("id:settings-nav-access", 3*time.Second)
 	app.Screenshot("daemon-security/after-settings-hosts")
 

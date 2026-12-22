@@ -45,17 +45,14 @@ func (m *Manager) ListHosts() ([]protocol.ConnectedHost, error) {
 }
 
 func (m *Manager) AddHost(h protocol.ConnectedHost) (protocol.ConnectedHost, error) {
-	if strings.TrimSpace(h.URL) == "" && strings.TrimSpace(h.RelayURL) == "" {
-		return protocol.ConnectedHost{}, errors.New("host url or relayUrl is required")
+	if strings.TrimSpace(h.URL) == "" {
+		return protocol.ConnectedHost{}, errors.New("host url is required")
 	}
 	if strings.TrimSpace(h.ID) == "" {
 		h.ID = "host-" + uuid.NewString()[:8]
 	}
 	if strings.TrimSpace(h.Name) == "" {
 		h.Name = h.URL
-		if h.Name == "" {
-			h.Name = h.RelayURL
-		}
 	}
 	if h.Status == "" {
 		h.Status = "unknown"
@@ -136,11 +133,10 @@ func wsToHealthURL(raw string) string {
 		u = "http://" + u
 	}
 	u = strings.TrimSuffix(u, "/ws")
-	u = strings.TrimSuffix(u, "/relay/ws")
 	return strings.TrimRight(u, "/") + "/health"
 }
 
-// --- Directory Sync (Local & Cross-Host over WebSocket / E2EE Relay) ---
+// --- Directory Sync (Local & Cross-Host over WebSocket / SSH) ---
 
 // SyncDirectory synchronizes files locally or across hosts when TargetHostID is set.
 func (m *Manager) SyncDirectory(req protocol.DirectorySyncRequest) (protocol.DirectorySyncResult, error) {
@@ -396,23 +392,17 @@ func (m *Manager) syncRemoteDirectory(ctx context.Context, req protocol.Director
 		return protocol.DirectorySyncResult{}, fmt.Errorf("connected host %q not found", req.TargetHostID)
 	}
 	dialURL := strings.TrimSpace(target.URL)
-	relayPub := ""
-	if dialURL == "" && strings.TrimSpace(target.RelayURL) != "" {
-		dialURL = strings.TrimSpace(target.RelayURL)
-		relayPub = strings.TrimSpace(target.PublicKey)
-	}
 	if dialURL == "" {
-		return protocol.DirectorySyncResult{}, fmt.Errorf("host %q has no URL or relayUrl", target.Name)
+		return protocol.DirectorySyncResult{}, fmt.Errorf("host %q has no URL", target.Name)
 	}
 
 	syncCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 
 	remoteCli := client.New(client.Options{
-		URL:            dialURL,
-		ClientType:     protocol.ClientCLI,
-		AuthToken:      target.AuthToken,
-		RelayPublicKey: relayPub,
+		URL:        dialURL,
+		ClientType: protocol.ClientCLI,
+		AuthToken:  target.AuthToken,
 	}, client.EventHandlers{})
 	if err := remoteCli.Connect(syncCtx); err != nil {
 		return protocol.DirectorySyncResult{}, fmt.Errorf("dial remote host %q: %w", target.Name, err)

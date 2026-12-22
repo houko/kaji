@@ -39,13 +39,13 @@ var (
 
 // connMeta describes how a socket reached the daemon and the app or device it reported in its hello.
 type connMeta struct {
-	transport  string // protocol.SessionTransport*: "local", "direct", "tailscale", or "relay"
+	transport  string // protocol.SessionTransport*: "local", "direct", or "tailscale"
 	remoteAddr string
 	clientInfo *protocol.HelloClientInfo
 }
 
 func (m connMeta) needsPairing() bool {
-	return m.transport == protocol.SessionTransportRelay || m.transport == protocol.SessionTransportTailscale
+	return m.transport == protocol.SessionTransportTailscale
 }
 
 // admission is the authority resolved for a hello.
@@ -337,7 +337,7 @@ func (d *Daemon) issueInvitation(issuerPerms sessionPermissions, issuer string, 
 	return protocol.CreateInvitationResponse{Invitation: inv, Offer: offer, Link: link}, nil
 }
 
-// Do not send a tailnet invitation token to any alternate address or relay.
+// Do not send a tailnet invitation token to any alternate address.
 func (d *Daemon) pairingOffer() protocol.PairingOffer {
 	offer := d.cfgMgr.PairingOffer(d.listenAddr)
 	if d.conn != nil && d.conn.tailnet != nil {
@@ -346,7 +346,7 @@ func (d *Daemon) pairingOffer() protocol.PairingOffer {
 		st, err := d.conn.tailnet.Manage(ctx, protocol.TailnetRequest{Action: "status"})
 		if err == nil && st.IP != "" {
 			offer.TailnetURL = "ws://" + net.JoinHostPort(st.IP, "6767") + "/relay/ws"
-			offer.DirectURL, offer.RelayURL = "", ""
+			offer.DirectURL = ""
 		}
 	}
 	return offer
@@ -442,11 +442,8 @@ func (d *Daemon) closePrincipalSessions(id, reason string) {
 	}
 }
 
-// connMetaFor classifies a socket: E2EE relay sockets are "relay"; direct peers are "local" (loopback), "tailscale", or "direct".
-func connMetaFor(remoteAddr string, relayed bool) connMeta {
-	if relayed {
-		return connMeta{transport: protocol.SessionTransportRelay, remoteAddr: remoteAddr}
-	}
+// connMetaFor classifies a direct peer: "local" (loopback), "tailscale", or "direct".
+func connMetaFor(remoteAddr string) connMeta {
 	m := directClientMeta(remoteAddr)
 	if m.transport == protocol.SessionTransportDirect {
 		host := remoteAddr

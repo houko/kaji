@@ -156,9 +156,6 @@ func (d *Daemon) collectDiagnostics(ctx context.Context) string {
 		}),
 		formatDiagSection("Runtime config", [][2]string{
 			{"Listen", diagListenKind(d.listenAddr)},
-			{"Relay enabled", fmt.Sprint(cfg.RelayEnabled)},
-			{"Relay endpoint configured", fmt.Sprint(cfg.RelayURL != "")},
-			{"Relay TLS", fmt.Sprint(cfg.RelayUseTLS)},
 			{"Password protected", fmt.Sprint(cfg.PasswordHash != "")},
 			{"Default provider", cfg.DefaultProvider},
 		}),
@@ -178,7 +175,7 @@ func (d *Daemon) collectDiagnostics(ctx context.Context) string {
 		}),
 		d.diagLogTailSection(),
 	}
-	return redactDiagnostic(strings.Join(sections, "\n\n"), d.listenAddr, cfg.RelayURL)
+	return redactDiagnostic(strings.Join(sections, "\n\n"), d.listenAddr)
 }
 
 func (d *Daemon) diagDiskSection() string {
@@ -389,7 +386,7 @@ var (
 	diagSecretRe = regexp.MustCompile(`(?i)((?:password|token|secret|authorization|api[_-]?key|daemonPublicKeyB64|relayKey)\s*[:=]\s*)("[^"]+"|'[^']+'|[^\s,}]+)`)
 )
 
-// redactDiagnostic hides the listen and relay endpoints, pairing links and credential-looking values, as Paseo's redactDiagnostic does.
+// redactDiagnostic hides the listen endpoint, pairing links and credential-looking values, as Paseo's redactDiagnostic does.
 func redactDiagnostic(text string, sensitive ...string) string {
 	for _, s := range sensitive {
 		if strings.TrimSpace(s) != "" {

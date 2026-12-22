@@ -524,7 +524,7 @@ func newDaemonDiagnosticsCmd() *cobra.Command {
 }
 
 func newDaemonConfigCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "config", Short: "Read or edit config.yaml with dotted keys (e.g. relay_enabled, providers.claude.enabled)"}
+	cmd := &cobra.Command{Use: "config", Short: "Read or edit config.yaml with dotted keys (e.g. keep_awake, providers.claude.enabled)"}
 	getCmd := &cobra.Command{
 		Use:   "get [path]",
 		Short: "Print a config value, or the whole config",

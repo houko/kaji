@@ -418,9 +418,6 @@ type SlashCommand struct {
 // DaemonConfig holds mutable daemon settings persisted at $KAJI_HOME/config.yaml.
 type DaemonConfig struct {
 	ListenAddr       string                      `json:"listenAddr" yaml:"listen_addr"`
-	RelayEnabled     bool                        `json:"relayEnabled" yaml:"relay_enabled"`
-	RelayURL         string                      `json:"relayUrl" yaml:"relay_url"`
-	RelayUseTLS      bool                        `json:"relayUseTls" yaml:"relay_use_tls"`
 	RequireProtected bool                        `json:"requireProtectedSecurity" yaml:"require_protected_security"`
 	PasswordHash     string                      `json:"-" yaml:"password_hash,omitempty"`
 	DefaultProvider  string                      `json:"defaultProvider" yaml:"default_provider"`
@@ -551,7 +548,6 @@ type PairingOffer struct {
 	Hostname         string `json:"hostname,omitempty"`
 	TailnetURL       string `json:"tailnetUrl,omitempty"`
 	DirectURL        string `json:"directUrl,omitempty"`
-	RelayURL         string `json:"relayUrl,omitempty"`
 	DaemonPublicKey  string `json:"publicKey"` // base64 X25519 public key
 	RequireProtected bool   `json:"protected,omitempty"`
 	AuthToken        string `json:"token,omitempty"`

@@ -25,12 +25,10 @@ import (
 	"github.com/yldm-ai/kaji/packages/relay/tailnet"
 )
 
-// connectedHostsState groups the daemon's connection-level subsystems: the connected-clients notifier, the outbound relay connector, persistent host links with routed sessions, and the TCP network tunnel.
+// connectedHostsState groups the daemon's connection-level subsystems: the connected-clients notifier, persistent host links with routed sessions, and the TCP network tunnel.
 type connectedHostsState struct {
 	links   *hub.LinkManager
 	net     *nettunnel.Service
-	relayM  sync.Mutex
-	relay   *relayConnector
 	tailnet *tailnet.Node
 
 	notifyMu    sync.Mutex
@@ -108,7 +106,6 @@ func (d *Daemon) startConnectedHosts() {
 			}
 		}()
 	}
-	d.restartRelayConnector()
 }
 
 // mcpRemoteHosts adapts host links to the MCP orchestration tools.
@@ -126,13 +123,6 @@ func (d *Daemon) stopConnectedHosts() {
 	}
 	if d.conn.tailnet != nil {
 		d.conn.tailnet.Close()
-	}
-	d.conn.relayM.Lock()
-	rc := d.conn.relay
-	d.conn.relay = nil
-	d.conn.relayM.Unlock()
-	if rc != nil {
-		rc.stop()
 	}
 	d.conn.links.Close()
 	d.conn.net.Close()

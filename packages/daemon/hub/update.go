@@ -33,20 +33,14 @@ func (m *Manager) UpdateHost(req protocol.UpdateConnectedHostRequest) (protocol.
 	if req.URL != nil {
 		h.URL = strings.TrimSpace(*req.URL)
 	}
-	if req.RelayURL != nil {
-		h.RelayURL = strings.TrimSpace(*req.RelayURL)
-	}
-	if req.PublicKey != nil {
-		h.PublicKey = strings.TrimSpace(*req.PublicKey)
-	}
 	if req.AuthToken != nil {
 		h.AuthToken = *req.AuthToken
 	}
 	if req.Disabled != nil {
 		h.Disabled = *req.Disabled
 	}
-	if strings.TrimSpace(h.URL) == "" && strings.TrimSpace(h.RelayURL) == "" {
-		return protocol.ConnectedHost{}, fmt.Errorf("host url or relayUrl is required")
+	if strings.TrimSpace(h.URL) == "" {
+		return protocol.ConnectedHost{}, fmt.Errorf("host url is required")
 	}
 	if req.ReplaceIdentity {
 		h.ServerID = ""

@@ -145,7 +145,7 @@ type ConnectedClient struct {
 	AppVersion       string             `json:"appVersion,omitempty"`
 	PrincipalID      string             `json:"principalId"`
 	PrincipalName    string             `json:"principalName,omitempty"`
-	Transport        string             `json:"transport"` // SessionTransport*: "local", "direct", "tailscale", "relay", or "via"
+	Transport        string             `json:"transport"` // SessionTransport*: "local", "direct", "tailscale", or "via"
 	RemoteAddr       string             `json:"remoteAddr,omitempty"`
 	Permissions      []DaemonPermission `json:"permissions"`
 	ConnectedAt      time.Time          `json:"connectedAt"`

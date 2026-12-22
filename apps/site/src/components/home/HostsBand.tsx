@@ -11,7 +11,7 @@ export function HostsBand() {
         </div>
         <dl className="grid gap-x-12 sm:grid-cols-2">
           {t.home.hosts.items.map((item) => (
-            <div key={item.title} className="border-t border-ink/15 py-6">
+            <div key={item.title} className="border-t border-ink/15 py-6 sm:last:odd:col-span-2">
               <dt className="font-display text-xl font-semibold">{item.title}</dt>
               <dd className="mt-2 leading-relaxed text-ink-soft">{item.text}</dd>
             </div>

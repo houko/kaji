@@ -51,7 +51,6 @@ const (
 	SessionTransportLocal     = "local"
 	SessionTransportDirect    = "direct"
 	SessionTransportTailscale = "tailscale"
-	SessionTransportRelay     = "relay"
 	SessionTransportVia       = "via"
 )
 
@@ -77,8 +76,6 @@ type UpdateConnectedHostRequest struct {
 	ID              string  `json:"id"`
 	Name            *string `json:"name,omitempty"`
 	URL             *string `json:"url,omitempty"`
-	RelayURL        *string `json:"relayUrl,omitempty"`
-	PublicKey       *string `json:"publicKey,omitempty"`
 	AuthToken       *string `json:"authToken,omitempty"`
 	Disabled        *bool   `json:"disabled,omitempty"`
 	ReplaceIdentity bool    `json:"replaceIdentity,omitempty"`

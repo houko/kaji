@@ -700,7 +700,7 @@ func (s *AppState) ConnectToHubHost(h protocol.ConnectedHost) {
 	s.NotifyInfo(locales.HostSwitched(s.Scope, h.Name))
 }
 
-// hubHostEntry is the host entry the app connects to a registered Hub ConnectedHost with: its WebSocket URL, or its relay with E2EE.
+// hubHostEntry is the host entry the app connects to a registered Hub ConnectedHost with: its WebSocket URL, empty when it was only saved with a relay address.
 func hubHostEntry(h protocol.ConnectedHost) HostEntry {
 	wsURL := strings.TrimSpace(h.URL)
 	if strings.HasPrefix(wsURL, "http://") {
@@ -708,15 +708,13 @@ func hubHostEntry(h protocol.ConnectedHost) HostEntry {
 	} else if strings.HasPrefix(wsURL, "https://") {
 		wsURL = "wss://" + strings.TrimPrefix(wsURL, "https://")
 	}
-	if !strings.HasSuffix(wsURL, "/ws") {
+	if wsURL != "" && !strings.HasSuffix(wsURL, "/ws") {
 		wsURL = strings.TrimRight(wsURL, "/") + "/ws"
 	}
 	return HostEntry{
-		ID:       h.ID,
-		Name:     h.Name,
-		URL:      wsURL,
-		RelayURL: h.RelayURL,
-		PubKey:   h.PublicKey,
-		Token:    h.AuthToken,
+		ID:    h.ID,
+		Name:  h.Name,
+		URL:   wsURL,
+		Token: h.AuthToken,
 	}
 }

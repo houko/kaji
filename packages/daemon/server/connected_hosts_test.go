@@ -8,16 +8,13 @@ import (
 	"encoding/json"
 	"io"
 	"net"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/yldm-ai/kaji/packages/client"
-	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/protocol"
-	"github.com/yldm-ai/kaji/packages/relay"
 )
 
 func dialTestClient(t *testing.T, ctx context.Context, opts client.Options, h client.EventHandlers) *client.Client {
@@ -122,137 +119,6 @@ func TestDirectClientMetaClassifiesTransport(t *testing.T) {
 		if got := directClientMeta(addr).transport; got != want {
 			t.Errorf("%s: got %s want %s", addr, got, want)
 		}
-	}
-}
-
-func TestDaemonDialsOutToRelayV2(t *testing.T) {
-	rv := httptest.NewServer(relay.NewRendezvousServer())
-	defer rv.Close()
-	home := t.TempDir()
-	mgr, err := config.Open(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// An explicitly enabled relay still connects at startup.
-	if _, err := mgr.SetConfigValue("relay_enabled", true); err != nil {
-		t.Fatal(err)
-	}
-	endpoint := "ws" + strings.TrimPrefix(rv.URL, "http")
-	if _, err := mgr.SetConfigValue("relay_url", endpoint); err != nil {
-		t.Fatal(err)
-	}
-	d := startTestDaemon(t, home)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-
-	local := dialTestClient(t, ctx, client.Options{URL: d.WSURL()}, client.EventHandlers{})
-	cfg, err := local.GetDaemonConfig(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	offer, err := local.GetPairingOffer(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if offer.RelayURL != endpoint || offer.DirectURL != "" {
-		t.Fatalf("pairing offer relay %q, want %q", offer.RelayURL, cfg.RelayURL)
-	}
-
-	invite := func() string {
-		inv, err := local.CreateInvitation(ctx, protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
-		if err != nil {
-			t.Fatal(err)
-		}
-		decoded, err := relay.DecodePairingURL(inv.Link)
-		if err != nil || decoded.AuthToken == "" || decoded.RelayURL != endpoint || decoded.DirectURL != "" {
-			t.Fatal("invitation did not encode a relay-only pairing link")
-		}
-		return decoded.AuthToken
-	}
-	connectViaRelay := func(name, token string) *client.Client {
-		var cl *client.Client
-		waitFor(t, 10*time.Second, "relay client "+name, func() bool {
-			c := client.New(client.Options{URL: offer.RelayURL, RelayPublicKey: offer.DaemonPublicKey, RelayServerID: offer.ServerID, AuthToken: token, ClientName: name}, client.EventHandlers{})
-			cctx, ccancel := context.WithTimeout(ctx, 3*time.Second)
-			defer ccancel()
-			if err := c.Connect(cctx); err != nil {
-				return false
-			}
-			cl = c
-			return true
-		})
-		t.Cleanup(func() { _ = cl.Close() })
-		return cl
-	}
-	first := invite()
-	r1 := connectViaRelay("relay-one", first)
-	r2 := connectViaRelay("relay-two", invite())
-	if r1.ServerInfo().ServerID != d.ServerID() || r2.ServerInfo().ServerID != d.ServerID() {
-		t.Fatal("relay clients reached the wrong daemon")
-	}
-	if _, err := r1.ListProjects(ctx); err != nil {
-		t.Fatalf("rpc over relay: %v", err)
-	}
-	snap, err := local.ListConnectedClients(ctx, false, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	relayed := 0
-	for _, s := range snap.Sessions {
-		if s.Transport == protocol.SessionTransportRelay {
-			relayed++
-		}
-	}
-	if relayed != 2 {
-		t.Fatalf("expected two isolated relay sessions, got %+v", snap.Sessions)
-	}
-
-	info := r1.ServerInfo()
-	if info.IssuedCredential == "" || info.Access == nil || info.Access.Allows(protocol.PermAccessManage) {
-		t.Fatal("expected a scoped device credential")
-	}
-	if _, err := local.ReloadDaemonConfig(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r2.ListProjects(ctx); err != nil {
-		t.Fatalf("reload dropped live relay: %v", err)
-	}
-	_ = r1.Close()
-	r1 = connectViaRelay("reconnected", info.IssuedCredential)
-	if r1.ServerInfo().Access.PrincipalID != info.Access.PrincipalID {
-		t.Fatal("reconnected as another principal")
-	}
-	if err := local.RevokePrincipal(ctx, info.Access.PrincipalID); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, 5*time.Second, "revocation", func() bool { return !r1.Connected() })
-	for _, token := range []string{"", "invalid", first, info.IssuedCredential} {
-		anonymous := client.New(client.Options{URL: offer.RelayURL, RelayPublicKey: offer.DaemonPublicKey, RelayServerID: offer.ServerID, AuthToken: token}, client.EventHandlers{})
-		if err := anonymous.Connect(ctx); err == nil {
-			_ = anonymous.Close()
-			t.Fatal("unpaired relay admitted to passwordless host")
-		}
-	}
-
-	// Disabling the relay stops the outbound presence.
-	cfg.RelayEnabled = false
-	if _, err := local.SetDaemonConfig(ctx, cfg); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, 5*time.Second, "relay sessions closed", func() bool { return !r1.Connected() && !r2.Connected() })
-}
-
-func TestRelayWebSocketURL(t *testing.T) {
-	got, err := relayWebSocketURL("relay.example.com:443", true, "srv", "conn_1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != "wss://relay.example.com:443/ws?connectionId=conn_1&role=server&serverId=srv&v=2" {
-		t.Fatalf("unexpected url %s", got)
-	}
-	got, _ = relayWebSocketURL("https://relay.example.com", true, "srv", "")
-	if got != "wss://relay.example.com/ws?role=server&serverId=srv&v=2" {
-		t.Fatalf("unexpected url %s", got)
 	}
 }
 

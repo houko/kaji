@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/skip2/go-qrcode"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -18,14 +17,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/relay"
 )
 
-// directDialTimeout bounds the direct LAN attempt of a pairing link before falling back to the encrypted relay.
-const directDialTimeout = 4 * time.Second
-
-// daemonTarget is a resolved connection plan: dial primary, and if that fails, the optional relay fallback.
-type daemonTarget struct {
-	primary  client.Options
-	fallback *client.Options
-}
+// ErrNoPairingAddress reports a pairing link that names no address the CLI can dial, as links made for the former relay do.
+var ErrNoPairingAddress = errors.New("this pairing link has no direct address; create a new one on the host, or pair over Tailscale in the Kaji app")
 
 // effectiveHost returns --host, else $KAJI_HOST. Like Paseo, --home and --host (or KAJI_HOME and KAJI_HOST without an explicit flag) are mutually exclusive.
 func effectiveHost(homeFlagSet, hostFlagSet bool) (string, error) {
@@ -68,41 +61,28 @@ func hostToWSURL(host string) string {
 	return "ws://" + host + "/ws"
 }
 
-// targetFromHost builds the dial plan for an explicit host value.
-func targetFromHost(host, token string) (daemonTarget, error) {
+// targetFromHost builds the client options for an explicit host value.
+func targetFromHost(host, token string) (client.Options, error) {
 	base := client.Options{ClientType: protocol.ClientCLI, AuthToken: token}
 	if !isPairingLink(host) {
 		base.URL = hostToWSURL(host)
-		return daemonTarget{primary: base}, nil
+		return base, nil
 	}
 	offer, err := relay.DecodePairingURL(host)
 	if err != nil {
-		return daemonTarget{}, fmt.Errorf("invalid pairing link: %w", err)
+		return client.Options{}, fmt.Errorf("invalid pairing link: %w", err)
 	}
 	if offer.TailnetURL != "" {
-		return daemonTarget{}, errors.New("open this Tailscale invitation in the native Kaji app")
+		return client.Options{}, errors.New("open this Tailscale invitation in the native Kaji app")
 	}
 	if base.AuthToken == "" {
 		base.AuthToken = offer.AuthToken
 	}
-	var relayOpts *client.Options
-	if offer.RelayURL != "" && offer.DaemonPublicKey != "" {
-		r := base
-		r.URL = offer.RelayURL
-		r.RelayPublicKey = offer.DaemonPublicKey
-		r.RelayServerID = offer.ServerID
-		relayOpts = &r
+	if offer.DirectURL == "" {
+		return client.Options{}, ErrNoPairingAddress
 	}
-	switch {
-	case offer.DirectURL != "":
-		direct := base
-		direct.URL = offer.DirectURL
-		return daemonTarget{primary: direct, fallback: relayOpts}, nil
-	case relayOpts != nil:
-		return daemonTarget{primary: *relayOpts}, nil
-	default:
-		return daemonTarget{}, errors.New("pairing link has neither a direct URL nor a relay endpoint")
-	}
+	base.URL = offer.DirectURL
+	return base, nil
 }
 
 // localWSURL discovers the local daemon from $KAJI_HOME (PID record, then config), falling back to the default port.
@@ -118,10 +98,10 @@ func localWSURL() string {
 	return "ws://127.0.0.1:6767/ws"
 }
 
-func resolveDaemonTarget() (daemonTarget, error) {
+func resolveDaemonTarget() (client.Options, error) {
 	host, err := effectiveHost(globalFlagChanged("home"), globalFlagChanged("host"))
 	if err != nil {
-		return daemonTarget{}, err
+		return client.Options{}, err
 	}
 	if host != "" {
 		return targetFromHost(host, FlagToken)
@@ -130,36 +110,22 @@ func resolveDaemonTarget() (daemonTarget, error) {
 		// Never fall back to the configured or default port: another company's daemon may answer there.
 		inst, ok, err := control.Find(FlagHome)
 		if err != nil {
-			return daemonTarget{}, err
+			return client.Options{}, err
 		}
 		if !ok || !inst.Healthy {
-			return daemonTarget{}, fmt.Errorf("the daemon of the running Kaji app is not running (home %s)", FlagHome)
+			return client.Options{}, fmt.Errorf("the daemon of the running Kaji app is not running (home %s)", FlagHome)
 		}
-		return daemonTarget{primary: client.Options{URL: "ws://" + inst.ListenAddr + "/ws", ClientType: protocol.ClientCLI, AuthToken: FlagToken}}, nil
+		return client.Options{URL: "ws://" + inst.ListenAddr + "/ws", ClientType: protocol.ClientCLI, AuthToken: FlagToken}, nil
 	}
-	return daemonTarget{primary: client.Options{URL: localWSURL(), ClientType: protocol.ClientCLI, AuthToken: FlagToken}}, nil
+	return client.Options{URL: localWSURL(), ClientType: protocol.ClientCLI, AuthToken: FlagToken}, nil
 }
 
-func dialTarget(ctx context.Context, t daemonTarget, handlers client.EventHandlers) (*client.Client, error) {
-	if t.fallback == nil {
-		cl := client.New(t.primary, handlers)
-		if err := cl.Connect(ctx); err != nil {
-			return nil, err
-		}
-		return cl, nil
+func dialTarget(ctx context.Context, opts client.Options, handlers client.EventHandlers) (*client.Client, error) {
+	cl := client.New(opts, handlers)
+	if err := cl.Connect(ctx); err != nil {
+		return nil, err
 	}
-	dctx, cancel := context.WithTimeout(ctx, directDialTimeout)
-	cl := client.New(t.primary, handlers)
-	err := cl.Connect(dctx)
-	cancel()
-	if err == nil {
-		return cl, nil
-	}
-	relayCl := client.New(*t.fallback, handlers)
-	if rerr := relayCl.Connect(ctx); rerr != nil {
-		return nil, fmt.Errorf("direct connection failed (%v); relay connection failed: %w", err, rerr)
-	}
-	return relayCl, nil
+	return cl, nil
 }
 
 // TerminalQR renders a pairing link as a compact QR code made of half-block characters.

@@ -3,6 +3,7 @@
 package cmdutil
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -13,7 +14,6 @@ func TestTargetFromPairingLink(t *testing.T) {
 	link, err := relay.EncodePairingURL(protocol.PairingOffer{
 		ServerID:        "srv-1",
 		DirectURL:       "ws://10.0.0.5:6767/ws",
-		RelayURL:        "wss://relay.example.test/relay/ws",
 		DaemonPublicKey: "cHVibGljLWtleQ",
 		AuthToken:       "offer-token",
 	})
@@ -27,18 +27,19 @@ func TestTargetFromPairingLink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tgt.primary.URL != "ws://10.0.0.5:6767/ws" || tgt.primary.RelayPublicKey != "" || tgt.primary.AuthToken != "offer-token" {
-		t.Fatalf("primary = %+v", tgt.primary)
+	if tgt.URL != "ws://10.0.0.5:6767/ws" || tgt.AuthToken != "offer-token" {
+		t.Fatalf("primary = %+v", tgt)
 	}
-	if tgt.fallback == nil || tgt.fallback.RelayServerID != "srv-1" || tgt.fallback.URL != "wss://relay.example.test/relay/ws" || tgt.fallback.RelayPublicKey != "cHVibGljLWtleQ" {
-		t.Fatalf("fallback = %+v", tgt.fallback)
+	// {"v":1,"serverId":"srv-1","relayUrl":"wss://relay.example.test/ws","publicKey":"cHVibGljLWtleQ"}, as a relay-only host made it.
+	if _, err := targetFromHost("kaji://pair?offer=eyJ2IjoxLCJzZXJ2ZXJJZCI6InNydi0xIiwicmVsYXlVcmwiOiJ3c3M6Ly9yZWxheS5leGFtcGxlLnRlc3Qvd3MiLCJwdWJsaWNLZXkiOiJjSFZpYkdsakxXdGxlUSJ9", ""); !errors.Is(err, ErrNoPairingAddress) {
+		t.Fatalf("relay-only link: %v", err)
 	}
 	explicit, _ := targetFromHost(link, "cli-token")
-	if explicit.primary.AuthToken != "cli-token" {
+	if explicit.AuthToken != "cli-token" {
 		t.Fatal("--token must override the offer token")
 	}
 	plain, _ := targetFromHost("10.0.0.5:7000", "")
-	if plain.primary.URL != "ws://10.0.0.5:7000/ws" || plain.fallback != nil {
+	if plain.URL != "ws://10.0.0.5:7000/ws" {
 		t.Fatalf("plain = %+v", plain)
 	}
 	if _, err := targetFromHost("kaji://pair?offer=!!!", ""); err == nil {

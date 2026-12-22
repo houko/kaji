@@ -74,7 +74,7 @@ const (
 	BrowserLogsDefaultEntries   = 50
 	BrowserLogsMaxEntries       = 200
 	BrowserUploadMaxBytes       = 5 << 20 // base64 must fit the 8 MB outbound session frame budget
-	// BrowserScreenshotMaxBytes caps a screenshot PNG: its base64 inside the host's response, and again inside an E2EE relay frame, must stay under the daemon's 16 MB websocket read limit, which otherwise closes the whole UI connection.
+	// BrowserScreenshotMaxBytes caps a screenshot PNG: its base64 inside the host's response, and again inside an E2EE frame, must stay under the daemon's 16 MB websocket read limit, which otherwise closes the whole UI connection.
 	BrowserScreenshotMaxBytes = 8 << 20
 )
 

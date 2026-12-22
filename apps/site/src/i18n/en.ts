@@ -114,7 +114,6 @@ export const en = {
           title: "SSH",
           text: "Kaji uses the SSH settings you have. It can install itself on a Mac or Linux computer that has the same operating system and processor type as yours.",
         },
-        { title: "Your own relay", text: "Run one with kaji relay serve. Traffic through it is end-to-end encrypted." },
         {
           title: "Move an agent",
           text: "Send an idle agent to another computer with its conversation and uncommitted code.",
@@ -247,7 +246,6 @@ export const en = {
       forward: "Use a port of another computer on this one.",
       mirror: "Copy a remote agent's files into a local checkout as it works.",
       tunnel: "Put a local port on a public web address.",
-      relay: "Run your own encrypted relay.",
       start: "Start the background service.",
       status: "Check that it is running.",
       service: "Start it when you log in, on macOS and Linux.",

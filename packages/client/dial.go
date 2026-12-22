@@ -3,7 +3,6 @@ package client
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"strings"
 
 	"github.com/coder/websocket"
@@ -11,36 +10,9 @@ import (
 	"github.com/yldm-ai/kaji/packages/relay"
 )
 
-// RelayClientURL adds the relay v2 routing query (role=client, serverId, v=2) to a relay URL. URLs that already carry a role are returned unchanged, so a daemon's own /relay/ws ingress and pre-built links keep working.
-func RelayClientURL(raw, serverID string) string {
-	serverID = strings.TrimSpace(serverID)
-	if serverID == "" {
-		return raw
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return raw
-	}
-	q := u.Query()
-	if q.Get("role") != "" {
-		return raw
-	}
-	if u.Path == "" || u.Path == "/" {
-		u.Path = "/ws"
-	}
-	q.Set("role", "client")
-	q.Set("serverId", serverID)
-	q.Set("v", "2")
-	u.RawQuery = q.Encode()
-	return u.String()
-}
-
-// DialTransport opens a WebSocket to a daemon and, when relayPublicKey is set, upgrades it to a Noise NK E2EE transport. relayServerID adds the relay v2 routing query. An ssh:// URL (sshtunnel.ParseURI) reaches the daemon through the system ssh client.
-func DialTransport(ctx context.Context, rawURL, relayPublicKey, relayServerID string) (relay.Transport, error) {
+// DialTransport opens a WebSocket to a daemon. An ssh:// URL (sshtunnel.ParseURI) reaches the daemon through the system ssh client.
+func DialTransport(ctx context.Context, rawURL string) (relay.Transport, error) {
 	dialURL := rawURL
-	if relayPublicKey != "" {
-		dialURL = RelayClientURL(rawURL, relayServerID)
-	}
 	var opts *websocket.DialOptions
 	if strings.HasPrefix(strings.TrimSpace(rawURL), "ssh://") {
 		var err error
@@ -48,22 +20,23 @@ func DialTransport(ctx context.Context, rawURL, relayPublicKey, relayServerID st
 			return nil, err
 		}
 	}
-	return dialWebSocket(ctx, dialURL, relayPublicKey, opts)
+	return dialWebSocket(ctx, dialURL, "", opts)
 }
 
-func dialWebSocket(ctx context.Context, dialURL, relayPublicKey string, opts *websocket.DialOptions) (relay.Transport, error) {
+// dialWebSocket upgrades the connection to a Noise NK E2EE transport when daemonKey (the daemon's base64 X25519 public key) is set.
+func dialWebSocket(ctx context.Context, dialURL, daemonKey string, opts *websocket.DialOptions) (relay.Transport, error) {
 	conn, _, err := websocket.Dial(ctx, dialURL, opts)
 	if err != nil {
 		return nil, fmt.Errorf("dial %s: %w", dialURL, err)
 	}
 	conn.SetReadLimit(16 * 1024 * 1024)
-	if relayPublicKey == "" {
+	if daemonKey == "" {
 		return relay.RawTransport{Conn: conn}, nil
 	}
-	pubKey, err := relay.DecodeKeyBase64(relayPublicKey)
+	pubKey, err := relay.DecodeKeyBase64(daemonKey)
 	if err != nil {
 		_ = conn.CloseNow()
-		return nil, fmt.Errorf("decode relay public key: %w", err)
+		return nil, fmt.Errorf("decode daemon public key: %w", err)
 	}
 	st, err := relay.HandshakeClient(ctx, conn, pubKey)
 	if err != nil {

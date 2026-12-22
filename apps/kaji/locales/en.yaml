@@ -816,10 +816,8 @@ tailnetHost:
   message: Host network
 tailnetDevice:
   message: This device
-settingsRelayEnabled:
-  message: End-to-end encrypted relay
-settingsRelayDesc:
-  message: Allow paired devices to connect through an encrypted relay without opening ports.
+pairingNoAddress:
+  message: "This pairing link has no address Kaji can reach. Create a new one on the host after signing in to Tailscale."
 pairingInvalidCode:
   message: Scan a Kaji pairing QR code.
 settingsPairingScan:
@@ -2476,8 +2474,6 @@ accessTransportLocal:
   message: Local
 accessTransportDirect:
   message: Direct
-accessTransportRelay:
-  message: Relay
 accessClientDesktop:
   message: Desktop app
 accessClientMobile:
@@ -2939,6 +2935,8 @@ sideChatNeedsAgent:
   message: "Open an agent to start a side chat"
 compactNeedsAgent:
   message: "Open an agent to compact its conversation"
+connRelayRemoved:
+  message: "{host} was paired through a relay, which Kaji no longer supports. Pair it again over Tailscale."
 connLocalNetworkDenied:
   message: "Kaji can't reach {host} without Local Network access. Turn it on in Settings > Privacy & Security > Local Network."
 sideChatAwaitingInput:

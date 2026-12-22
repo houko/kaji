@@ -87,24 +87,13 @@ func (m *LinkManager) dispatchEvent(hostID string, sm protocol.SessionMessage) {
 	}
 }
 
-// hostDialTarget picks the URL and optional Noise public key used to reach a host: the direct URL first, the relay with E2EE otherwise.
-func hostDialTarget(h protocol.ConnectedHost) (string, string) {
-	if u := strings.TrimSpace(h.URL); u != "" {
-		return u, ""
-	}
-	if u := strings.TrimSpace(h.RelayURL); u != "" {
-		return u, strings.TrimSpace(h.PublicKey)
-	}
-	return "", ""
-}
-
 // DialHostTransport opens a fresh physical session to a host; routed sessions use one each so every route stays isolated on the destination.
 func DialHostTransport(ctx context.Context, h protocol.ConnectedHost) (relay.Transport, error) {
-	url, pub := hostDialTarget(h)
+	url := strings.TrimSpace(h.URL)
 	if url == "" {
-		return nil, fmt.Errorf("host %q has no url or relayUrl", h.Name)
+		return nil, fmt.Errorf("host %q has no url", h.Name)
 	}
-	return client.DialTransport(ctx, url, pub, h.ServerID)
+	return client.DialTransport(ctx, url)
 }
 
 func (m *LinkManager) notify() {
@@ -159,7 +148,7 @@ func (m *LinkManager) Sync() {
 }
 
 func linkConfigChanged(a, b protocol.ConnectedHost) bool {
-	return a.URL != b.URL || a.RelayURL != b.RelayURL || a.PublicKey != b.PublicKey || a.AuthToken != b.AuthToken || a.ServerID != b.ServerID
+	return a.URL != b.URL || a.AuthToken != b.AuthToken || a.ServerID != b.ServerID
 }
 
 func (l *hostLink) config() protocol.ConnectedHost {
@@ -278,17 +267,15 @@ func (l *hostLink) waitBackoff(ctx context.Context, attempt int) bool {
 }
 
 func (m *LinkManager) connect(ctx context.Context, h protocol.ConnectedHost, onDisconnect func()) (*client.Client, error) {
-	url, pub := hostDialTarget(h)
+	url := strings.TrimSpace(h.URL)
 	if url == "" {
-		return nil, fmt.Errorf("host %q has no url or relayUrl", h.Name)
+		return nil, fmt.Errorf("host %q has no url", h.Name)
 	}
 	cli := client.New(client.Options{
-		URL:            url,
-		ClientType:     protocol.ClientCLI,
-		ClientName:     "Kaji host link",
-		AuthToken:      h.AuthToken,
-		RelayPublicKey: pub,
-		RelayServerID:  h.ServerID,
+		URL:        url,
+		ClientType: protocol.ClientCLI,
+		ClientName: "Kaji host link",
+		AuthToken:  h.AuthToken,
 	}, client.EventHandlers{
 		OnDisconnect: func(error) { onDisconnect() },
 		OnEvent:      func(sm protocol.SessionMessage) { m.dispatchEvent(h.ID, sm) },

@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -83,7 +84,6 @@ type HostEntry struct {
 	HasCredential bool   `json:"hasCredential,omitempty"`
 	Color         string `json:"color,omitempty"`
 	IsLocal       bool   `json:"isLocal,omitempty"`
-	RelayURL      string `json:"relayUrl,omitempty"`
 	PubKey        string `json:"pubKey,omitempty"`
 	// SSH transport (Transport == HostTransportSSH): the daemon on SSHTarget is reached with `ssh -W` through a loopback proxy.
 	Transport  string `json:"transport,omitempty"`
@@ -134,9 +134,10 @@ type BootOptions struct {
 	LocalHomeDir      string
 	LocalListenAddr   string
 	SeedDemo          bool
-	InitialAppearance string // optional override: "light" | "dark"
-	SkipFirstRun      bool   // never open onboarding or the what's-new sheet (tests and secondary windows)
-	CacheViewedFiles  bool   // keep viewed files for offline reading on a desktop build too; phones always do
+	InitialAppearance string        // optional override: "light" | "dark"
+	SkipFirstRun      bool          // never open onboarding or the what's-new sheet (tests and secondary windows)
+	Tailnet           *tailnet.Node // a secondary window shares the first window's node: two nodes cannot run on one saved identity
+	CacheViewedFiles  bool          // keep viewed files for offline reading on a desktop build too; phones always do
 }
 
 // AppState is the central reactive state graph for the entire Kaji NSGo app.
@@ -722,8 +723,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		_ = s.AppearancePref.Set(opts.InitialAppearance)
 	}
 	if raw := strings.TrimSpace(s.RemoteHostsPref.Get()); raw != "" {
-		var saved []HostEntry
-		if json.Unmarshal([]byte(raw), &saved) == nil && len(saved) > 0 {
+		if saved := decodeSavedHosts(raw); len(saved) > 0 {
 			all := append([]HostEntry(nil), s.Hosts.GetUntracked()...)
 			for _, h := range saved {
 				if !h.IsLocal && h.ID != "" {
@@ -739,13 +739,19 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	if dir != "" {
 		dir = filepath.Join(dir, "kaji-controller-tailnet")
 	}
-	s.Tailnet = tailnet.New(dir, "kaji-controller", nil)
+	if opts.Tailnet != nil {
+		s.Tailnet = opts.Tailnet
+	} else {
+		s.Tailnet = tailnet.New(dir, "kaji-controller", nil)
+	}
 	s.lastTailnetHost = core.NewPersisted(cx, "kaji.lastTailnetHost", "", core.PersistOptions{})
-	go func() {
-		if err := s.Tailnet.Resume(); err != nil && dir != "" {
-			cx.Post(func() { s.NotifyError(err.Error()) })
-		}
-	}()
+	if opts.Tailnet == nil {
+		go func() {
+			if err := s.Tailnet.Resume(); err != nil && dir != "" {
+				cx.Post(func() { s.NotifyError(err.Error()) })
+			}
+		}()
+	}
 	s.initAttention(cx)
 
 	s.Shell = newShellUIState(cx, s)
@@ -798,7 +804,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 func (s *AppState) shutdown() {
 	s.mu.Lock()
 	s.closed = true
-	if s.Tailnet != nil {
+	if s.Tailnet != nil && s.opts.Tailnet == nil {
 		defer s.Tailnet.Close()
 	}
 	s.reconnectSeq++
@@ -879,8 +885,7 @@ func (s *AppState) WaitClient(timeout time.Duration) *client.Client {
 	}
 }
 
-// ConnectHost connects to the given daemon host (with Noise NK E2EE relay when PubKey+RelayURL are set)
-// and hydrates initial state, automatically reconnecting with jittered exponential backoff on drop.
+// ConnectHost connects to the given daemon host (over the embedded Tailscale node with Noise NK encryption when it was paired that way) and hydrates initial state, automatically reconnecting with jittered exponential backoff on drop.
 func (s *AppState) ConnectHost(host HostEntry) {
 	s.connectHostAttempt(host, 0)
 }
@@ -970,25 +975,15 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	if dialErr != nil {
 		s.Scope.Post(func() {
 			s.ConnStatus.Set("error")
+			if errors.Is(dialErr, errHostNeedsPairing) {
+				s.ConnError.Set(locales.ConnRelayRemoved(s.Scope, host.Name))
+				return
+			}
 			s.ConnError.Set(dialErr.Error())
 		})
 		return
 	}
-	relayPub := ""
-	relayServer := ""
-	if host.PubKey != "" && host.RelayURL != "" && (dialURL == "" || dialURL == host.RelayURL) {
-		dialURL = host.RelayURL
-		relayPub = host.PubKey
-		relayServer = host.ID
-	}
-	if lan := lanHost(dialURL); lan != "" && host.Transport != protocol.SessionTransportTailscale && relayPub == "" && !s.localNetworkAllowed() {
-		if host.RelayURL != "" && host.PubKey != "" {
-			// The relay goes over the internet, which Local Network access does not guard.
-			fallbackHost := host
-			fallbackHost.URL = host.RelayURL
-			s.connectHostAttempt(fallbackHost, attempt)
-			return
-		}
+	if lan := lanHost(dialURL); lan != "" && host.Transport != protocol.SessionTransportTailscale && !s.localNetworkAllowed() {
 		s.Scope.Post(func() {
 			s.ConnStatus.Set("error")
 			s.ConnError.Set(locales.ConnLocalNetworkDenied(s.Scope, lan))
@@ -999,14 +994,12 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 
 	var cl *client.Client
 	cl = client.New(client.Options{
-		URL:            dialURL,
-		ClientType:     protocol.ClientDesktop,
-		AuthToken:      s.authTokenFor(host, dialURL),
-		Dialer:         s.tailnetDialer(host),
-		RelayPublicKey: relayPub,
-		RelayServerID:  relayServer,
-		ClientName:     deviceName(),
-		Platform:       runtime.GOOS,
+		URL:        dialURL,
+		ClientType: protocol.ClientDesktop,
+		AuthToken:  s.authTokenFor(host, dialURL),
+		Dialer:     s.tailnetDialer(host),
+		ClientName: deviceName(),
+		Platform:   runtime.GOOS,
 	}, client.EventHandlers{
 		OnEvent: func(sm protocol.SessionMessage) {
 			switch sm.Type {
@@ -1157,13 +1150,6 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	err := cl.Connect(ctx)
 	cancel()
-	if err != nil && host.RelayURL != "" && host.PubKey != "" && dialURL != host.RelayURL {
-		// Direct LAN URL failed; automatically fall back to E2EE Noise NK relay.
-		fallbackHost := host
-		fallbackHost.URL = host.RelayURL
-		s.connectHostAttempt(fallbackHost, attempt)
-		return
-	}
 	if err != nil {
 		err = s.sshFailure(host, err)
 		s.Scope.Post(func() {
@@ -2808,24 +2794,22 @@ func (s *AppState) AddHostFromPairing(input, customName string) error {
 				name = offer.ServerID
 			}
 		}
-		url := offer.DirectURL
-		if url == "" {
-			url = offer.RelayURL
+		if offer.DirectURL == "" && offer.TailnetURL == "" {
+			return errors.New(locales.PairingNoAddress(s.Scope))
 		}
 		host = HostEntry{
-			ID:       offer.ServerID,
-			Name:     name,
-			URL:      url,
-			Token:    offer.AuthToken,
-			Color:    "emerald",
-			RelayURL: offer.RelayURL,
-			PubKey:   offer.DaemonPublicKey,
+			ID:     offer.ServerID,
+			Name:   name,
+			URL:    offer.DirectURL,
+			Token:  offer.AuthToken,
+			Color:  "emerald",
+			PubKey: offer.DaemonPublicKey,
 		}
 		if offer.TailnetURL != "" {
 			if !tailnet.Supported {
 				return fmt.Errorf("Tailscale requires the native Kaji app")
 			}
-			if !tailnet.ValidEndpoint(offer.TailnetURL) || offer.ServerID == "" || offer.ServerID == "local" || offer.AuthToken == "" || offer.DirectURL != "" || offer.RelayURL != "" {
+			if !tailnet.ValidEndpoint(offer.TailnetURL) || offer.ServerID == "" || offer.ServerID == "local" || offer.AuthToken == "" || offer.DirectURL != "" {
 				return fmt.Errorf("invalid Tailscale invitation")
 			}
 			if _, err := relay.DecodeKeyBase64(offer.DaemonPublicKey); err != nil {

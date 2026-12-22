@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"runtime"
@@ -67,14 +68,39 @@ func (h HostEntry) sshTarget() sshtunnel.Target {
 	return sshtunnel.Target{Host: h.SSHTarget, SSHPort: h.SSHPort, DaemonPort: h.DaemonPort}
 }
 
-// hostKey identifies a host's connection configuration; a change restarts its background session.
+// hostKey identifies a host's connection configuration; a change restarts its background session. It also names the keychain entry of the host's credential, so the empty third part, once the relay address, has to stay.
 func hostKey(h HostEntry) string {
-	return strings.Join([]string{h.URL, h.Token, h.RelayURL, h.PubKey, h.Transport, h.SSHTarget, fmt.Sprint(h.SSHPort), fmt.Sprint(h.DaemonPort)}, "|")
+	return strings.Join([]string{h.URL, h.Token, "", h.PubKey, h.Transport, h.SSHTarget, fmt.Sprint(h.SSHPort), fmt.Sprint(h.DaemonPort)}, "|")
+}
+
+// errHostNeedsPairing reports a saved host that was only reachable through the relay Kaji no longer has.
+var errHostNeedsPairing = errors.New("host has no address; pair it again over Tailscale")
+
+// decodeSavedHosts reads the persisted hosts. A host paired through the former relay kept the relay's address as its own, which must never be dialed: it would hand the host's credential to the relay.
+func decodeSavedHosts(raw string) []HostEntry {
+	var saved []struct {
+		HostEntry
+		RelayURL string `json:"relayUrl"`
+	}
+	if json.Unmarshal([]byte(raw), &saved) != nil {
+		return nil
+	}
+	hosts := make([]HostEntry, 0, len(saved))
+	for _, h := range saved {
+		if h.RelayURL != "" && h.URL == h.RelayURL {
+			h.URL = ""
+		}
+		hosts = append(hosts, h.HostEntry)
+	}
+	return hosts
 }
 
 // resolveDialURL returns the WebSocket URL for a host, starting its SSH proxy when the host uses SSH.
 func (s *AppState) resolveDialURL(host HostEntry) (string, error) {
 	if host.Transport != HostTransportSSH {
+		if host.URL == "" && !host.IsLocal {
+			return "", errHostNeedsPairing
+		}
 		return host.URL, nil
 	}
 	s.hostExt.mu.Lock()
@@ -334,19 +360,13 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry) {
 		disconnected := make(chan struct{})
 		var once sync.Once
 		if err == nil {
-			relayPub, relayServer := "", ""
-			if host.PubKey != "" && host.RelayURL != "" && (dialURL == "" || dialURL == host.RelayURL) {
-				dialURL, relayPub, relayServer = host.RelayURL, host.PubKey, host.ID
-			}
 			cl = client.New(client.Options{
-				URL:            dialURL,
-				ClientType:     protocol.ClientDesktop,
-				AuthToken:      s.authTokenFor(host, dialURL),
-				Dialer:         s.tailnetDialer(host),
-				RelayPublicKey: relayPub,
-				RelayServerID:  relayServer,
-				ClientName:     deviceName(),
-				Platform:       runtime.GOOS,
+				URL:        dialURL,
+				ClientType: protocol.ClientDesktop,
+				AuthToken:  s.authTokenFor(host, dialURL),
+				Dialer:     s.tailnetDialer(host),
+				ClientName: deviceName(),
+				Platform:   runtime.GOOS,
 			}, client.EventHandlers{
 				OnWorkspaceUpdate: func(w protocol.Workspace) {
 					s.Scope.Post(func() {

@@ -35,13 +35,13 @@ func SignalContext() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
 
-// ResolveWSURL returns the WebSocket URL the CLI will dial first (used for display and the hooks endpoint).
+// ResolveWSURL returns the WebSocket URL the CLI dials (used for display and the hooks endpoint).
 func ResolveWSURL() string {
 	t, err := resolveDaemonTarget()
 	if err != nil {
 		return localWSURL()
 	}
-	return t.primary.URL
+	return t.URL
 }
 
 func DialClient(ctx context.Context, handlers client.EventHandlers) (*client.Client, error) {
@@ -49,14 +49,11 @@ func DialClient(ctx context.Context, handlers client.EventHandlers) (*client.Cli
 	if err != nil {
 		return nil, err
 	}
-	if t.primary.AuthToken == "" {
-		t.primary.AuthToken = LocalAuthToken(t.primary.URL)
+	if t.AuthToken == "" {
+		t.AuthToken = LocalAuthToken(t.URL)
 	}
 	// A command that prints live deltas follows an agent it is about to create, before any subscription could name it.
-	t.primary.BroadcastDelivery = handlers.OnStreamEvent != nil
-	if t.fallback != nil {
-		t.fallback.BroadcastDelivery = t.primary.BroadcastDelivery
-	}
+	t.BroadcastDelivery = handlers.OnStreamEvent != nil
 	cl, err := dialTarget(ctx, t, handlers)
 	if err != nil && runtime.GOOS == "darwin" && !globalFlagChanged("host") && !globalFlagChanged("home") {
 		return nil, fmt.Errorf("%w\nUse --app to reach the daemon of the running Kaji desktop app, or --home / --host to choose another one", err)

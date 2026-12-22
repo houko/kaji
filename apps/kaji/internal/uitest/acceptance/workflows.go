@@ -113,7 +113,7 @@ func DesktopFullWorkflow(t *testing.T) {
 	fixture.SelectSettingsSection(app, "providers")
 	app.WaitFor("id:provider-row-claude", 3*time.Second)
 	fixture.SelectSettingsSection(app, "hosts")
-	app.WaitFor("id:settings-relay-switch", 3*time.Second)
+	app.WaitFor("id:settings-tailnet-host", 3*time.Second)
 	app.Screenshot("10-desktop-settings")
 
 	// 9. Open Pair Device QR modal.

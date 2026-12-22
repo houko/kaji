@@ -47,7 +47,7 @@ func NewDaemonDisconnectCmd() *cobra.Command {
 // --- kaji host update ---
 
 func newHostUpdateCmd() *cobra.Command {
-	var name, url, relayURL, publicKey, token string
+	var name, url, token string
 	var disable, enable, replace bool
 	cmd := &cobra.Command{
 		Use:   "update <host-id>",
@@ -64,12 +64,6 @@ func newHostUpdateCmd() *cobra.Command {
 			}
 			if flags.Changed("url") {
 				req.URL = &url
-			}
-			if flags.Changed("relay-url") {
-				req.RelayURL = &relayURL
-			}
-			if flags.Changed("public-key") {
-				req.PublicKey = &publicKey
 			}
 			if flags.Changed("auth-token") {
 				req.AuthToken = &token
@@ -95,8 +89,6 @@ func newHostUpdateCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&name, "label", "", "Display label")
 	cmd.Flags().StringVar(&url, "url", "", "Direct WebSocket URL")
-	cmd.Flags().StringVar(&relayURL, "relay-url", "", "Relay URL")
-	cmd.Flags().StringVar(&publicKey, "public-key", "", "Daemon public key for relay E2EE")
 	cmd.Flags().StringVar(&token, "auth-token", "", "Auth token")
 	cmd.Flags().BoolVar(&disable, "disable", false, "Stop the persistent link to this host")
 	cmd.Flags().BoolVar(&enable, "enable", false, "Resume the persistent link to this host")
@@ -255,7 +247,7 @@ func NewForwardCmd() *cobra.Command {
 	var listen string
 	cmd := &cobra.Command{
 		Use:   "forward <local-port> <host:port>",
-		Short: "Forward a local port to host:port as seen from the daemon, over its network tunnel (works through the relay)",
+		Short: "Forward a local port to host:port as seen from the daemon, over its network tunnel",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			destHost, destPortStr, err := net.SplitHostPort(args[1])

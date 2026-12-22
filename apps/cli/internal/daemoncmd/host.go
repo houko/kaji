@@ -87,9 +87,10 @@ func NewHostCmd() *cobra.Command {
 				if offer.TailnetURL != "" {
 					return errors.New("open this Tailscale invitation in the native Kaji app")
 				}
+				if offer.DirectURL == "" {
+					return cmdutil.ErrNoPairingAddress
+				}
 				h.URL = offer.DirectURL
-				h.RelayURL = offer.RelayURL
-				h.PublicKey = offer.DaemonPublicKey
 				if h.Name == "" {
 					h.Name = offer.Hostname
 				}
@@ -243,7 +244,7 @@ func NewHubCmd() *cobra.Command {
 
 func NewOnboardCmd() *cobra.Command {
 	var listen string
-	var enableRelay, startDaemon bool
+	var startDaemon bool
 	cmd := &cobra.Command{
 		Use:   "onboard",
 		Short: "Configure Kaji daemon settings and display pairing link",
@@ -255,9 +256,6 @@ func NewOnboardCmd() *cobra.Command {
 			saved, err := mgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 				if listen != "" {
 					c.ListenAddr = listen
-				}
-				if cmd.Flags().Changed("relay") {
-					c.RelayEnabled = enableRelay
 				}
 			})
 			if err != nil {
@@ -301,7 +299,7 @@ func NewOnboardCmd() *cobra.Command {
 			}
 			cmdutil.PrintOutput(out, func() {
 				fmt.Printf("Kaji configured at %s\n", mgr.HomeDir())
-				fmt.Printf("Listen: %s · Relay enabled: %v\n", saved.ListenAddr, saved.RelayEnabled)
+				fmt.Printf("Listen: %s\n", saved.ListenAddr)
 				if link == "" {
 					return
 				}
@@ -317,7 +315,6 @@ func NewOnboardCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&listen, "listen", "", "Daemon listen address")
-	cmd.Flags().BoolVar(&enableRelay, "relay", false, "Enable Noise NK encrypted relay")
 	cmd.Flags().BoolVar(&startDaemon, "start", true, "Start the daemon in the background when it is not running")
 	return cmd
 }
