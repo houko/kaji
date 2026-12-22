@@ -6,9 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -108,56 +105,6 @@ func TestClaudeCompactSendsSlashCommandAndNeedsBoundary(t *testing.T) {
 				t.Fatalf("compaction = %+v, want %d → %d", out.res.Compaction, c.wantBefore, c.wantAfter)
 			}
 		})
-	}
-}
-
-func TestOpenCodeCompactSummarizesTheSession(t *testing.T) {
-	var path, directory string
-	var body map[string]string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/session/ses_1/message":
-			_, _ = io.WriteString(w, `[
-				{"info":{"id":"msg_u1","role":"user"}},
-				{"info":{"id":"msg_a1","role":"assistant","providerID":"anthropic","modelID":"claude-sonnet-4-6"}},
-				{"info":{"id":"msg_u2","role":"user"}}
-			]`)
-		case r.Method == http.MethodPost:
-			path, directory = r.URL.Path, r.URL.Query().Get("directory")
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			_, _ = io.WriteString(w, "true")
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-
-	oc := NewOpenCodeProvider(protocol.ProviderUserConf{})
-	req := CompactRequest{TurnRequest: TurnRequest{
-		Cwd:    "/work dir",
-		Model:  "openai/gpt-5.4",
-		Resume: &protocol.AgentPersistenceHandle{Provider: "opencode", SessionID: "ses_1"},
-		Launch: LaunchOverride{Env: map[string]string{"OPENCODE_SERVER_URL": srv.URL}},
-	}}
-	res, err := oc.Compact(context.Background(), req, newRecordingSink())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if path != "/session/ses_1/summarize" || directory != "/work dir" || body["providerID"] != "openai" || body["modelID"] != "gpt-5.4" {
-		t.Fatalf("summarize request = %s in %q with %v", path, directory, body)
-	}
-	if res.Persistence == nil || res.Persistence.SessionID != "ses_1" {
-		t.Fatalf("persistence = %+v", res.Persistence)
-	}
-
-	// An agent on OpenCode's default model summarizes with the model of the session's latest reply.
-	req.Model = "default"
-	body = nil
-	if _, err := oc.Compact(context.Background(), req, newRecordingSink()); err != nil {
-		t.Fatal(err)
-	}
-	if body["providerID"] != "anthropic" || body["modelID"] != "claude-sonnet-4-6" {
-		t.Fatalf("default model summarize body = %v", body)
 	}
 }
 

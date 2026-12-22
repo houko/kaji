@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -298,7 +300,7 @@ func (r *Registry) newProfile(id, kind string, base Provider, conf protocol.Prov
 	return p
 }
 
-// helperStopper is implemented by providers that keep helper processes alive beyond a single call (OpenCode's shared `opencode serve`, Claude's per-agent sessions). With force every helper stops now; without it helpers still in use stop once released.
+// helperStopper is implemented by providers that keep helper processes alive beyond a single call (Claude's per-agent sessions). With force every helper stops now; without it helpers still in use stop once released.
 type helperStopper interface {
 	stopHelpers(force bool)
 }
@@ -479,23 +481,37 @@ var (
 	verProbing = make(map[string]bool)
 )
 
+// binaryStamp identifies the installed file behind bin by its resolved path and modification time, so a version cached under it does not outlive an upgrade made outside Kaji.
+func binaryStamp(bin string) string {
+	real, err := filepath.EvalSymlinks(bin)
+	if err != nil {
+		return bin
+	}
+	st, err := os.Stat(real)
+	if err != nil {
+		return bin
+	}
+	return bin + "\x00" + real + "\x00" + st.ModTime().String()
+}
+
 // probeBinaryVersion returns a cached binary version immediately without blocking RPC responses,
 // and warms the cache asynchronously in the background on first encounter.
 func probeBinaryVersion(_ context.Context, bin string) string {
 	if bin == "" {
 		return ""
 	}
+	key := binaryStamp(bin)
 	verCacheMu.RLock()
-	v, ok := verCache[bin]
-	probing := verProbing[bin]
+	v, ok := verCache[key]
+	probing := verProbing[key]
 	verCacheMu.RUnlock()
 	if ok {
 		return v
 	}
 	if !probing {
 		verCacheMu.Lock()
-		if !verProbing[bin] {
-			verProbing[bin] = true
+		if !verProbing[key] {
+			verProbing[key] = true
 			go func(path string) {
 				tctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 				defer cancel()
@@ -512,8 +528,8 @@ func probeBinaryVersion(_ context.Context, bin string) string {
 					ver = line
 				}
 				verCacheMu.Lock()
-				verCache[path] = ver
-				delete(verProbing, path)
+				verCache[key] = ver
+				delete(verProbing, key)
 				verCacheMu.Unlock()
 			}(bin)
 		}

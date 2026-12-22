@@ -358,7 +358,7 @@ func TestClaudeCommandsSkillsAndSettingsModels(t *testing.T) {
 }
 
 func TestRegistryProviderProfiles(t *testing.T) {
-	// Listing snapshots would otherwise start catalog probes of every built-in CLI installed on this machine (`opencode serve`, `codex app-server`, ...).
+	// Listing snapshots would otherwise start catalog probes of every built-in CLI installed on this machine (`opencode acp`, `codex app-server`, ...).
 	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	fakeClaude := writeHelperWrapper(t, "claude")
 	cfg := protocol.DaemonConfig{Providers: map[string]protocol.ProviderUserConf{

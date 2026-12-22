@@ -8,15 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 const claudeTranscriptFixture = `{"type":"summary","summary":"Old title","leafUuid":"u6"}
@@ -225,48 +221,6 @@ func TestCodexRPCClientMatchesResponsesAndRefusesServerRequests(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("server request was not answered")
-	}
-}
-
-func TestRevertOpenCodeSessionRevertsAtFirstDroppedPrompt(t *testing.T) {
-	var reverted map[string]any
-	var directory string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		directory = r.URL.Query().Get("directory")
-		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/session/ses_1/message":
-			_, _ = io.WriteString(w, `[
-				{"info":{"id":"msg_u1","role":"user"},"parts":[{"type":"text","text":"one"}]},
-				{"info":{"id":"msg_a1","role":"assistant"},"parts":[{"type":"text","text":"ok"}]},
-				{"info":{"id":"msg_u2","role":"user"},"parts":[{"type":"text","text":"history","synthetic":true},{"type":"text","text":"two"}]},
-				{"info":{"id":"msg_a2","role":"assistant"},"parts":[]}
-			]`)
-		case r.Method == http.MethodPost && r.URL.Path == "/session/ses_1/revert":
-			_ = json.NewDecoder(r.Body).Decode(&reverted)
-			_, _ = io.WriteString(w, `{"id":"ses_1"}`)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-
-	if err := revertOpenCodeSession(context.Background(), srv.Client(), srv.URL, "ses_1", "/work dir", 1, "two"); err != nil {
-		t.Fatal(err)
-	}
-	if reverted["messageID"] != "msg_u2" || directory != "/work dir" {
-		t.Fatalf("expected a revert at msg_u2 in /work dir, got %v in %q", reverted, directory)
-	}
-	reverted = nil
-	if err := revertOpenCodeSession(context.Background(), srv.Client(), srv.URL, "ses_1", "", 2, "two"); err == nil || reverted != nil {
-		t.Fatal("a mismatched prompt must be refused before reverting")
-	}
-}
-
-func TestOpenCodeRewindOnlyAppliesToBothMode(t *testing.T) {
-	o := NewOpenCodeProvider(protocol.ProviderUserConf{})
-	_, err := o.RewindConversation(context.Background(), RewindRequest{Mode: "conversation", Session: &protocol.AgentPersistenceHandle{Provider: "opencode", SessionID: "ses_1"}, DropTurns: 1})
-	if !errors.Is(err, ErrRewindUnsupported) {
-		t.Fatalf("expected ErrRewindUnsupported for a conversation-only rewind, got %v", err)
 	}
 }
 

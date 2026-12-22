@@ -169,11 +169,10 @@ func SupportsLaunchWrap(p Provider) bool {
 	return ok && lw.SupportsLaunchWrap()
 }
 
-func (c *ClaudeProvider) SupportsLaunchWrap() bool   { return true }
-func (c *CodexProvider) SupportsLaunchWrap() bool    { return true }
-func (p *ACPProvider) SupportsLaunchWrap() bool      { return true }
-func (p *PiRPCProvider) SupportsLaunchWrap() bool    { return true }
-func (o *OpenCodeProvider) SupportsLaunchWrap() bool { return true }
+func (c *ClaudeProvider) SupportsLaunchWrap() bool { return true }
+func (c *CodexProvider) SupportsLaunchWrap() bool  { return true }
+func (p *ACPProvider) SupportsLaunchWrap() bool    { return true }
+func (p *PiRPCProvider) SupportsLaunchWrap() bool  { return true }
 
 // applyLaunch puts the turn's plugin launch environment and wrap on cmd before it starts. The wrap runs the resolved harness path as its argument, without a shell.
 func applyLaunch(cmd *exec.Cmd, req TurnRequest) {

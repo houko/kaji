@@ -540,7 +540,7 @@ func (d *Daemon) Close() {
 	if d.agents != nil {
 		d.agents.CaptureRunningForRestart()
 	}
-	// After running turns were marked for resume: stopping the providers kills their helper processes (`opencode serve`, Claude sessions), which ends those turns.
+	// After running turns were marked for resume: stopping the providers kills their helper processes (Claude sessions), which ends those turns.
 	if d.providers != nil {
 		d.providers.Close()
 	}

@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -315,129 +314,6 @@ func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
 		}
 	}
 	return items, sc.Err()
-}
-
-// ReadSessionHistory reads OpenCode's ~/.local/share/opencode/storage/{message,part}
-// files for sessionID and reconstructs chronological timeline items.
-func (o *OpenCodeProvider) ReadSessionHistory(ctx context.Context, sessionID, cwd string) ([]protocol.TimelineItem, error) {
-	if strings.TrimSpace(sessionID) == "" {
-		return nil, nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return nil, err
-	}
-	storageRoot := filepath.Join(home, ".local", "share", "opencode", "storage")
-	return parseOpenCodeStorage(storageRoot, sessionID)
-}
-
-func parseOpenCodeStorage(storageRoot, sessionID string) ([]protocol.TimelineItem, error) {
-	msgDir := filepath.Join(storageRoot, "message", sessionID)
-	entries, err := os.ReadDir(msgDir)
-	if err != nil {
-		return nil, nil
-	}
-	type ocMsg struct {
-		ID      string
-		Role    string
-		Created int64
-	}
-	var msgs []ocMsg
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
-			continue
-		}
-		b, err := os.ReadFile(filepath.Join(msgDir, e.Name()))
-		if err != nil {
-			continue
-		}
-		var m struct {
-			ID   string `json:"id"`
-			Role string `json:"role"`
-			Time struct {
-				Created int64 `json:"created"`
-			} `json:"time"`
-		}
-		if json.Unmarshal(b, &m) == nil && m.ID != "" {
-			msgs = append(msgs, ocMsg{ID: m.ID, Role: m.Role, Created: m.Time.Created})
-		}
-	}
-	sort.Slice(msgs, func(i, j int) bool {
-		if msgs[i].Created != msgs[j].Created {
-			return msgs[i].Created < msgs[j].Created
-		}
-		return msgs[i].ID < msgs[j].ID
-	})
-
-	var items []protocol.TimelineItem
-	for _, m := range msgs {
-		partDir := filepath.Join(storageRoot, "part", m.ID)
-		pEntries, err := os.ReadDir(partDir)
-		if err != nil {
-			continue
-		}
-		sort.Slice(pEntries, func(i, j int) bool { return pEntries[i].Name() < pEntries[j].Name() })
-		var textParts []string
-		for _, pe := range pEntries {
-			if pe.IsDir() || !strings.HasSuffix(pe.Name(), ".json") {
-				continue
-			}
-			pb, err := os.ReadFile(filepath.Join(partDir, pe.Name()))
-			if err != nil {
-				continue
-			}
-			var part map[string]any
-			if json.Unmarshal(pb, &part) != nil {
-				continue
-			}
-			switch firstString(part, "type") {
-			case "text":
-				if txt := strings.TrimSpace(firstString(part, "text")); txt != "" {
-					textParts = append(textParts, txt)
-				}
-			case "reasoning":
-				if txt := strings.TrimSpace(firstString(part, "text")); txt != "" {
-					items = append(items, protocol.TimelineItem{Type: protocol.TimelineReasoning, Text: txt})
-				}
-			case "tool":
-				callID := firstString(part, "callID", "id")
-				toolName := firstString(part, "tool")
-				state, _ := part["state"].(map[string]any)
-				var rawInput map[string]any
-				var outText string
-				st := protocol.ToolCallCompleted
-				if state != nil {
-					rawInput, _ = state["input"].(map[string]any)
-					outText = firstString(state, "output")
-					if s := firstString(state, "status"); s == "error" || s == "failed" {
-						st = protocol.ToolCallFailed
-					}
-				}
-				detail := normalizeToolDetail(toolName, rawInput)
-				if outText != "" {
-					detail.Output = outText
-				}
-				items = append(items, protocol.TimelineItem{
-					Type:       protocol.TimelineToolCall,
-					CallID:     callID,
-					ToolName:   toolName,
-					ToolStatus: st,
-					Detail:     detail,
-				})
-			}
-		}
-		if len(textParts) > 0 {
-			itType := protocol.TimelineAssistantMessage
-			if m.Role == "user" {
-				itType = protocol.TimelineUserMessage
-			}
-			items = append(items, protocol.TimelineItem{
-				Type: itType,
-				Text: strings.Join(textParts, "\n"),
-			})
-		}
-	}
-	return items, nil
 }
 
 // ReadSessionHistory reads a Pi / OMP JSONL session file into Kaji timeline items.

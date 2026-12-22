@@ -245,30 +245,6 @@ func TestClaudeNormalizeTaskToolIsSubagent(t *testing.T) {
 	}
 }
 
-func TestOpenCodeChildTrackerRoutesChildSessions(t *testing.T) {
-	rep := &recordingReporter{}
-	tr := newOpenCodeChildTracker("root", "/w", rep)
-	if tr.handle("message.part.updated", map[string]any{"part": map[string]any{"sessionID": "root", "id": "p", "type": "text", "text": "hi"}}) {
-		t.Fatal("root session events must not be consumed")
-	}
-	if !tr.handle("session.created", map[string]any{"info": map[string]any{"id": "child", "parentID": "root", "title": "Find tests"}}) {
-		t.Fatal("child session creation must be consumed")
-	}
-	if !tr.handle("message.part.updated", map[string]any{"part": map[string]any{"sessionID": "child", "id": "p1", "type": "tool", "tool": "grep", "callID": "c1", "state": map[string]any{"status": "completed", "input": map[string]any{"pattern": "Test"}, "output": "x_test.go"}}}) {
-		t.Fatal("child part must be consumed")
-	}
-	tr.handle("session.idle", map[string]any{"sessionID": "child"})
-	evs := rep.snapshotSubagents()
-	if len(evs) != 3 || evs[0].Title != "Find tests" || evs[1].Item.ToolStatus != protocol.ToolCallCompleted || evs[1].Item.Detail.Output != "x_test.go" || evs[2].Status != protocol.ProviderSubagentCompleted {
-		t.Fatalf("unexpected child events %+v", evs)
-	}
-	detail := &protocol.ToolCallDetail{Type: protocol.ToolDetailSubAgent}
-	tr.linkTaskTool("call-task", map[string]any{"metadata": map[string]any{"sessionId": "child"}}, detail)
-	if detail.SubAgentID != "child" {
-		t.Fatalf("task tool not linked: %+v", detail)
-	}
-}
-
 func TestClaudeSessionInterruptKeepsProcess(t *testing.T) {
 	bin := writeClaudeSessionWrapper(t)
 	cl := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: bin})
@@ -363,22 +339,5 @@ func TestClaudeSessionTurnOnExitedProcessIsRefusedAndRetried(t *testing.T) {
 	}
 	if res2.LastText == res.LastText {
 		t.Fatalf("idle release must drop the old process: %q", res2.LastText)
-	}
-}
-
-func TestOpenCodeChildTrackerSettlesRunningChildrenAtTurnEnd(t *testing.T) {
-	rep := &recordingReporter{}
-	tr := newOpenCodeChildTracker("root", "/w", rep)
-	tr.handle("session.created", map[string]any{"info": map[string]any{"id": "child", "parentID": "root"}})
-	tr.handle("session.created", map[string]any{"info": map[string]any{"id": "done", "parentID": "root"}})
-	tr.handle("session.idle", map[string]any{"sessionID": "done"})
-	tr.settleRunning(protocol.ProviderSubagentCompleted)
-	if tr.status["child"] != protocol.ProviderSubagentCompleted || tr.status["done"] != protocol.ProviderSubagentCompleted {
-		t.Fatalf("running children must settle when the parent turn ends: %+v", tr.status)
-	}
-	n := len(rep.snapshotSubagents())
-	tr.settleRunning(protocol.ProviderSubagentFailed)
-	if len(rep.snapshotSubagents()) != n {
-		t.Fatal("settled children must not be reported again")
 	}
 }
