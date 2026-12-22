@@ -24,7 +24,7 @@ To check a standalone CLI download, run `chmod +x kaji-cli && ./kaji-cli version
 
 Open Kaji and choose **Try interactive demo workspace** to explore chat, files and diffs with the built-in Demo agent. In Skyport, choose **Use the festival demo** to rehearse a team project.
 
-For a real project, open a repository and choose an agent configured on the host that will run it. Kaji supports Claude Code, Codex, OpenCode, Cursor, Kimi, Pi, OMP, Gemini CLI, official provider plugins and custom ACP providers.
+For a real project, open a repository and choose an agent configured on the host that will run it. Kaji supports Claude Code, Codex, OpenCode (version 2 or later), Cursor, Kimi, Pi, OMP, Gemini CLI, official provider plugins and custom ACP providers.
 
 ### Updates
 

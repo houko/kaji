@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -367,9 +368,12 @@ func (m *Manager) create(req protocol.CreateAgentRequest, sideChatOf string) (pr
 	if req.ResumeFrom != nil && req.ResumeFrom.SessionID != "" {
 		if prov, ok := m.getRegistry().Get(providerID); ok {
 			if hr, ok := prov.(providers.HistoryReader); ok {
-				hctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+				hctx, cancel := context.WithTimeout(context.Background(), historyReadTimeout)
 				histItems, herr := hr.ReadSessionHistory(hctx, req.ResumeFrom.SessionID, req.Cwd)
 				cancel()
+				if herr != nil {
+					log.Printf("agent %s: read history of %s session %s: %v", saved.ID, providerID, req.ResumeFrom.SessionID, herr)
+				}
 				if herr == nil && len(histItems) > 0 {
 					for _, item := range histItems {
 						if row, err := m.store.AppendTimelineRow(saved.ID, saved.Epoch, item); err == nil {

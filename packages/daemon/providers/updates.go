@@ -320,7 +320,7 @@ func (r *Registry) UpdateProvider(ctx context.Context, providerID string) (proto
 	delete(updateCache, pp.kind+"\x00"+bin)
 	updateCacheMu.Unlock()
 	verCacheMu.Lock()
-	delete(verCache, bin)
+	delete(verCache, binaryStamp(bin))
 	verCacheMu.Unlock()
 
 	res := protocol.ProviderUpdateResult{Provider: providerID, Output: out}

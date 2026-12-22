@@ -13,7 +13,11 @@ import (
 // runFakeOpenCode2 emulates OpenCode 2: it reports its version and speaks ACP. session/load streams the earlier conversation again and session/resume does not; FAKE_NO_RESUME hides session/resume. A prompt answers with the MCP servers the session was opened with, and every method called is appended to FAKE_CALLS.
 func runFakeOpenCode2() {
 	if slices.Contains(os.Args, "--version") {
-		fmt.Println("opencode v2.5.1")
+		version := os.Getenv("FAKE_VERSION")
+		if version == "" {
+			version = "opencode v2.5.1"
+		}
+		fmt.Println(version)
 		return
 	}
 	if !slices.Contains(os.Args, "acp") {
@@ -68,7 +72,24 @@ func runFakeOpenCode2() {
 			reply(msg.ID, map[string]any{})
 		case "session/load":
 			say("EARLIER REPLY ")
+			update := func(u map[string]any) {
+				_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": "ses_2", "update": u}})
+			}
+			chunk := func(kind, id, text string) {
+				update(map[string]any{"sessionUpdate": kind, "messageId": id, "content": map[string]any{"type": "text", "text": text}})
+			}
+			chunk("user_message_chunk", "m1", "<system-instructions>\nrules\n</system-instructions>")
+			chunk("user_message_chunk", "m1", "Explain this repo")
+			update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "read", "status": "pending", "rawInput": map[string]any{"filePath": "README.md"}})
+			update(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed", "rawOutput": map[string]any{"output": "# Kaji"}})
+			chunk("agent_message_chunk", "m2", "It is ")
+			chunk("agent_message_chunk", "m2", "Kaji.")
 			reply(msg.ID, map[string]any{})
+		case "session/list":
+			reply(msg.ID, map[string]any{"sessions": []map[string]any{
+				{"sessionId": "ses_child", "cwd": "/w", "title": "child", "updatedAt": "2026-12-22T07:08:05.865Z", "_meta": map[string]any{"opencode/child-session": map[string]any{"id": "ses_child"}}},
+				{"sessionId": "ses_2", "cwd": "/w", "title": "Repo tour", "updatedAt": "2026-12-22T07:04:53.605Z"},
+			}})
 		case "session/prompt":
 			say(params.Prompt[len(params.Prompt)-1].Text + "|" + servers)
 			reply(msg.ID, map[string]any{"stopReason": "end_turn"})
