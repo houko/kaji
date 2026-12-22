@@ -7,6 +7,7 @@ release:
   tag_prefix: v
 
 updates:
+  key: SUvqPpqpvhbNxiAKmYWZdGJYH9K/3a7UjOMj7kJYuSw=
   # Only the signed release workflow overrides this with -channel direct.
   channel: none
   automatic: true
