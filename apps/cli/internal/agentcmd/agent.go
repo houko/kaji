@@ -224,6 +224,8 @@ func NewRunCmd() *cobra.Command {
 						return "", errors.New("timed out waiting for structured output")
 					case "permission":
 						return "", errors.New("agent is waiting for permission before producing structured output")
+					case "question":
+						return "", errors.New("agent asked a question before producing structured output, see kaji question ls")
 					case "error":
 						return "", fmt.Errorf("agent failed before producing structured output: %s", cmdutil.OrDash(out.Agent.LastError))
 					}
@@ -493,6 +495,11 @@ func describeWait(out waitOutcome, agentID string, timeout time.Duration) WaitRe
 			p := out.Agent.PendingPermissions[0]
 			r.Message = fmt.Sprintf("Agent is waiting for permission: %s (%s). Use `kaji permit allow %s %s`.", p.ToolName, p.ID, agentID, p.ID)
 		}
+	case "question":
+		r.Message = fmt.Sprintf("Agent asked a question. See `kaji question ls`, then use `kaji question answer %s <answer>`.", agentID)
+		if q := out.Agent.PendingQuestions; len(q) > 0 && q[0].Kind == planQuestion {
+			r.Message = fmt.Sprintf("Agent is waiting for approval of its plan. See `kaji question ls`, then use `kaji question approve %s`.", agentID)
+		}
 	case "error":
 		r.Message = cmdutil.OrDash(out.Agent.LastError)
 	case "queued":
@@ -694,8 +701,8 @@ func NewWaitCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if len(ag.PendingPermissions) > 0 {
-				printWaitResult(describeWait(waitOutcome{Status: "permission", Agent: ag}, ag.ID, timeout))
+			if status := blockedOn(ag); status != "" {
+				printWaitResult(describeWait(waitOutcome{Status: status, Agent: ag}, ag.ID, timeout))
 				return nil
 			}
 			out, err := waitForAgent(ctx, cl, watch, ag.ID, timeout, nil)

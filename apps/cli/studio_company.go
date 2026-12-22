@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -63,7 +64,7 @@ func newStudioOrderCmd() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVar(&bot, "bot", "", "General manager (bot ID or handle)")
-	f.StringVar(&project, "project", "", "Project ID (defaults to the project of the current workspace)")
+	f.StringVar(&project, "project", "", "Project ID, name or directory (defaults to the project of the current workspace)")
 	f.BoolVar(&unmanaged, "unmanaged", false, "Approve every stage yourself instead of the general manager")
 	f.StringVar(&o.Objective, "objective", "", "Long-term objective that later rounds work toward")
 	f.StringVar(&o.Criteria, "criteria", "", "Acceptance criteria")
@@ -89,7 +90,11 @@ func newStudioOrderCmd() *cobra.Command {
 
 func studioProject(ctx context.Context, cl *client.Client, explicit string) (string, error) {
 	if explicit = strings.TrimSpace(explicit); explicit != "" {
-		return explicit, nil
+		projects, err := cl.ListProjects(ctx)
+		if err != nil {
+			return "", err
+		}
+		return matchProject(projects, explicit)
 	}
 	ws, err := cmdutil.ResolveCurrentWorkspace(ctx, cl, "")
 	if err != nil {
@@ -99,6 +104,30 @@ func studioProject(ctx context.Context, cl *client.Client, explicit string) (str
 		return "", fmt.Errorf("workspace %s has no project; pass --project", ws.ID)
 	}
 	return ws.ProjectID, nil
+}
+
+// matchProject finds a project by ID, directory or name.
+func matchProject(projects []protocol.Project, ref string) (string, error) {
+	dir := ref
+	if abs, err := filepath.Abs(ref); err == nil {
+		dir = abs
+	}
+	var named []string
+	for _, p := range projects {
+		if p.ID == ref || p.Path == dir || p.Path == ref {
+			return p.ID, nil
+		}
+		if strings.EqualFold(p.Name, ref) {
+			named = append(named, p.ID)
+		}
+	}
+	switch len(named) {
+	case 0:
+		return "", fmt.Errorf("project not found: %s (see kaji project ls)", ref)
+	case 1:
+		return named[0], nil
+	}
+	return "", fmt.Errorf("several projects are called %s, use an ID: %s", ref, strings.Join(named, ", "))
 }
 
 // newStudioListCmd lists Studio assignments, newest cycle first, so the owner can find what waits for them.
@@ -139,6 +168,32 @@ func newStudioListCmd() *cobra.Command {
 	return cmd
 }
 
+// studioActions are the owner decisions the daemon accepts. The daemon answers an unknown one with whatever the assignment's state rejects first.
+var studioActions = []string{
+	"resume", "resume-checkpoint", "resume-review", "recheck", "stop",
+	"note", "hold", "unhold", "expedite", "defer", "cancel-queued",
+	"takeover", "fund-next", "handoff", "open-pr", "restore-start", "restore-result",
+	"run-action", "dismiss-action",
+	"reinforce", "transfer", "replace", "rework", "release", "capacity",
+}
+
+func checkStudioAction(req protocol.StudioControl) error {
+	if !slices.Contains(studioActions, req.Action) {
+		return fmt.Errorf("unknown action %q (use %s)", req.Action, strings.Join(studioActions, ", "))
+	}
+	switch req.Action {
+	case "note":
+		if strings.TrimSpace(req.Assignment) == "" {
+			return errors.New("note needs --note")
+		}
+	case "run-action", "dismiss-action":
+		if req.ActionID == "" {
+			return fmt.Errorf("%s needs --action-id, see kaji studio show", req.Action)
+		}
+	}
+	return nil
+}
+
 // newStudioControlCmd applies an owner decision to one assignment against its latest version.
 func newStudioControlCmd() *cobra.Command {
 	var req protocol.StudioControl
@@ -156,6 +211,9 @@ Paused swarm: reinforce (--group, --role, --assignment, --depends-on), transfer 
 			req.Action = args[1]
 			if note != "" {
 				req.Assignment = note
+			}
+			if err := checkStudioAction(req); err != nil {
+				return err
 			}
 			timeout := 30 * time.Second
 			background := !noWait && (req.Action == "open-pr" || req.Action == "run-action")

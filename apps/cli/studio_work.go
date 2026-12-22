@@ -187,7 +187,7 @@ func newStudioAssignCmd() *cobra.Command {
 	f.StringVar(&recruit, "recruit", "", "Hire a new lead with this name")
 	f.StringVar(&provider, "provider", "", "Provider of the lead hired with --recruit")
 	f.StringVar(&model, "model", "", "Model of the lead hired with --recruit")
-	f.StringVar(&project, "project", "", "Project ID (defaults to the project of the current workspace)")
+	f.StringVar(&project, "project", "", "Project ID, name or directory (defaults to the project of the current workspace)")
 	f.BoolVar(&practice, "practice", false, "Work in a fresh practice directory instead of a project")
 	f.StringVar(&o.ContinueFrom, "continue", "", "Continue in the checkout of this earlier assignment")
 	f.StringVar(&o.Criteria, "criteria", "", "Acceptance criteria")
