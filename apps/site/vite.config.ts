@@ -2,6 +2,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { defineConfig } from "vite-plus";
+import { LOCALES, localizedPath, PAGES } from "./src/i18n/locale";
 
 const ignore = ["dist/**", ".output/**", "src/routeTree.gen.ts"];
 
@@ -16,7 +17,11 @@ export default defineConfig({
   plugins: [
     tailwindcss(),
     tanstackStart({
-      pages: [{ path: "/" }, { path: "/providers" }, { path: "/cli" }, { path: "/download" }],
+      // Every page in every language, and the page Cloudflare serves for a wrong address.
+      pages: [
+        ...LOCALES.flatMap(({ prefix }) => PAGES.map((page) => ({ path: localizedPath(page, prefix) }))),
+        { path: "/404", prerender: { outputPath: "/404.html" } },
+      ],
       prerender: {
         enabled: true,
         crawlLinks: false,

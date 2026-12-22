@@ -1,75 +1,140 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
-import { CLI_COMMANDS, CLI_GROUPS } from "../src/data/cli";
-import { LOCALES, MESSAGES } from "../src/data/i18n";
-import { PROVIDERS } from "../src/data/providers";
-import { detectPlatform, GitHubReleaseSchema, matchAssetUrl, PLATFORM_CARDS, RELEASES_URL } from "../src/data/releases";
-import { buildPageHead, buildStructuredData, canonicalUrl, PAGE_SEO } from "../src/data/seo";
+import { BUILT_IN_AGENTS, PLUGIN_AGENTS, PRESET_AGENTS } from "../src/data/agents";
+import { CLI_GROUPS } from "../src/data/cli";
+import {
+  CLI_FILES,
+  detectPlatform,
+  findFile,
+  INSTALL_COMMANDS,
+  ReleaseSchema,
+  type Platform,
+} from "../src/data/releases";
+import { buildPageHead, SITE_URL } from "../src/data/seo";
+import { LOCALES, localizedPath, MESSAGES, PAGES, preferredPrefix } from "../src/i18n";
 
-describe("Kaji site data contracts", () => {
-  it("keeps provider ids unique and includes core built-in runtimes", () => {
-    const ids = PROVIDERS.map((p) => p.id);
-    expect(new Set(ids).size).toBe(ids.length);
-    expect(ids).toContain("claude");
-    expect(ids).toContain("codex");
-    expect(ids).toContain("gemini");
-    expect(ids).toContain("demo");
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+
+function leaves(value: unknown, path = ""): [string, string][] {
+  if (typeof value === "string") return [[path, value]];
+  return Object.entries(value as object).flatMap(([key, child]) => leaves(child, `${path}.${key}`));
+}
+
+const placeholders = (text: string) => [...text.matchAll(/\{\w+\}/g)].map((match) => match[0]).sort();
+
+describe("translations", () => {
+  const english = leaves(MESSAGES.en);
+
+  it.each(LOCALES.filter(({ code }) => code !== "en"))(
+    "$code has every text and placeholder of the English one",
+    ({ code }) => {
+      const translated = new Map(leaves(MESSAGES[code]));
+      expect([...translated.keys()].sort()).toEqual(english.map(([path]) => path).sort());
+      for (const [path, text] of english) {
+        expect(placeholders(translated.get(path)!), path).toEqual(placeholders(text));
+        expect(translated.get(path), path).not.toBe("");
+      }
+    },
+  );
+});
+
+describe("languages in addresses", () => {
+  it("prefers the saved language, then the browser's first known one", () => {
+    expect(preferredPrefix("ja", ["zh-CN"])).toBe("ja");
+    expect(preferredPrefix("en", ["zh-CN"])).toBeUndefined();
+    expect(preferredPrefix(null, ["fr-FR", "zh-TW", "en"])).toBe("zh");
+    expect(preferredPrefix(null, ["en-GB", "ja"])).toBeUndefined();
+    expect(preferredPrefix("dark", [])).toBeUndefined();
   });
 
-  it("assigns every CLI command to a declared group", () => {
-    const groupSet = new Set(CLI_GROUPS);
-    for (const cmd of CLI_COMMANDS) {
-      expect(groupSet.has(cmd.group)).toBe(true);
-      expect(cmd.command.startsWith("kaji ")).toBe(true);
+  it("lists every page of every language in the sitemap", () => {
+    const entries = [...read("../public/sitemap.xml").matchAll(/<url>([\s\S]*?)<\/url>/g)].map(([, body = ""]) => ({
+      loc: /<loc>(.*?)<\/loc>/.exec(body)?.[1],
+      links: [...body.matchAll(/hreflang="(.*?)" href="(.*?)"/g)].map((match) => [match[1], match[2]]),
+    }));
+    const expected = PAGES.flatMap((page) =>
+      LOCALES.map(({ prefix }) => ({
+        loc: SITE_URL + localizedPath(page, prefix),
+        links: LOCALES.map((item) => [item.code, SITE_URL + localizedPath(page, item.prefix)]),
+      })),
+    );
+    expect(entries).toEqual(expected);
+  });
+});
+
+describe("page metadata", () => {
+  it("gives each language its own address and points to the others", () => {
+    const { meta, links } = buildPageHead("/agents", "ja");
+    expect(links).toContainEqual({ rel: "canonical", href: `${SITE_URL}/ja/agents` });
+    expect(links).toContainEqual({ rel: "alternate", hrefLang: "zh-Hans", href: `${SITE_URL}/zh/agents` });
+    expect(links).toContainEqual({ rel: "alternate", hrefLang: "x-default", href: `${SITE_URL}/agents` });
+    expect(meta).toContainEqual({ title: MESSAGES.ja.seo.agents.title });
+    expect(meta).toContainEqual({ property: "og:locale", content: "ja_JP" });
+  });
+});
+
+describe("agents", () => {
+  it("offers exactly the presets of the daemon's catalogue", () => {
+    const catalogue = [
+      ...read("../../../packages/daemon/providers/acp_catalog.go").matchAll(/^\s*\{ID: "([^"]+)", Title:/gm),
+    ].map((match) => match[1]!);
+    expect(catalogue.length).toBeGreaterThan(30);
+    const elsewhere = new Set([...BUILT_IN_AGENTS, ...PLUGIN_AGENTS].map((agent) => agent.id));
+    expect(PRESET_AGENTS.map((agent) => agent.id).sort()).toEqual(catalogue.filter((id) => !elsewhere.has(id)).sort());
+  });
+});
+
+describe("command line reference", () => {
+  it("describes each command once, with an example of it", () => {
+    const commands = CLI_GROUPS.flatMap((group) => group.commands);
+    expect(commands.map((item) => item.id).sort()).toEqual(Object.keys(MESSAGES.en.cli.commands).sort());
+    for (const { command, example } of commands) expect(example.startsWith(command)).toBe(true);
+  });
+});
+
+describe("downloads", () => {
+  const names = [
+    "kaji-0.1.0.1-linux-x64.AppImage",
+    "kaji-0.1.0.1-linux-x64.AppImage.sha256",
+    "kaji-0.1.0.1-linux-x64.AppImage.zsync",
+    "kaji-0.1.0.1-linux-x64.deb",
+    "kaji-0.1.0.1-linux-x64.pkg.tar.gz",
+    "kaji-0.1.0.1-linux-x64.pkg.tar.gz.sha256",
+    "kaji-0.1.0.1-macos-arm64.dmg.sha256",
+    "kaji-0.1.0.1-macos-arm64.dmg",
+    "kaji-0.1.0.1-windows-x64-setup.exe.sha256",
+    "kaji-0.1.0.1-windows-x64-setup.exe",
+  ];
+  const release = ReleaseSchema.parse({
+    tag_name: "v0.1.0.1",
+    published_at: "2026-12-22T09:46:32Z",
+    assets: names.map((name) => ({ name, size: 1, browser_download_url: `https://example.com/${name}` })),
+  });
+
+  it.each<[Platform, Parameters<typeof findFile>[2], string]>([
+    ["macos", "dmg", "kaji-0.1.0.1-macos-arm64.dmg"],
+    ["windows", "exe", "kaji-0.1.0.1-windows-x64-setup.exe"],
+    ["linux", "appimage", "kaji-0.1.0.1-linux-x64.AppImage"],
+    ["linux", "deb", "kaji-0.1.0.1-linux-x64.deb"],
+    ["linux", "arch", "kaji-0.1.0.1-linux-x64.pkg.tar.gz"],
+  ])("finds the %s %s package, not its checksum", (platform, format, name) => {
+    expect(findFile(release, platform, format)?.name).toBe(name);
+    expect(findFile(undefined, platform, format)).toBeUndefined();
+  });
+
+  it("uses addresses that follow the latest release", () => {
+    for (const url of [...CLI_FILES.map((file) => file.url), ...Object.values(INSTALL_COMMANDS)]) {
+      expect(url).toContain("/releases/latest/download/");
     }
   });
 
-  it("provides matching pillar and architecture counts across en, zh-Hans, and ja", () => {
-    const en = MESSAGES.en;
-    for (const { code } of LOCALES) {
-      const m = MESSAGES[code];
-      expect(m.pillars.items.length).toBe(en.pillars.items.length);
-      expect(m.architecture.layers.length).toBe(en.architecture.layers.length);
-    }
-  });
-
-  it("detects visitor platforms and matches release assets safely", () => {
-    expect(detectPlatform("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)")).toBe("macos");
+  it("offers a download only on systems that have one", () => {
+    const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)";
+    expect(detectPlatform(mac)).toBe("macos");
+    expect(detectPlatform(mac, 5)).toBeUndefined();
     expect(detectPlatform("Mozilla/5.0 (Windows NT 10.0; Win64; x64)")).toBe("windows");
     expect(detectPlatform("Mozilla/5.0 (X11; Linux x86_64)")).toBe("linux");
-    expect(detectPlatform("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)")).toBe("ios");
-    expect(detectPlatform("Mozilla/5.0 (Linux; Android 15; Pixel 9)")).toBe("android");
-
-    const parsed = GitHubReleaseSchema.parse({
-      tag_name: "v0.2.0",
-      html_url: "https://github.com/yldm-ai/kaji/releases/tag/v0.2.0",
-      assets: [
-        {
-          name: "kaji-0.2.0-macos-arm64.dmg",
-          browser_download_url: "https://github.com/yldm-ai/kaji/releases/download/v0.2.0/kaji-0.2.0-macos-arm64.dmg",
-          size: 1024,
-        },
-      ],
-    });
-    const macosCard = PLATFORM_CARDS.find((c) => c.id === "macos")!;
-    expect(matchAssetUrl(parsed, macosCard.assetPattern, RELEASES_URL)).toContain("macos-arm64.dmg");
-    expect(matchAssetUrl(null, macosCard.assetPattern, RELEASES_URL)).toBe(RELEASES_URL);
-  });
-
-  it("builds complete SEO, OG, Twitter, canonical, and JSON-LD metadata for every route", () => {
-    const base = "https://kaji.example";
-    expect(canonicalUrl("/", base)).toBe("https://kaji.example/");
-    expect(canonicalUrl("/providers", base)).toBe("https://kaji.example/providers");
-
-    for (const page of Object.values(PAGE_SEO)) {
-      const head = buildPageHead(page, base);
-      expect(head.links).toContainEqual({ rel: "canonical", href: canonicalUrl(page.path, base) });
-      expect(head.meta.some((m) => m.property === "og:image" && m.content === "https://kaji.example/og.png")).toBe(
-        true,
-      );
-      expect(head.meta.some((m) => m.name === "twitter:card" && m.content === "summary_large_image")).toBe(true);
-    }
-
-    const jsonLd = JSON.parse(buildStructuredData(base)) as { "@graph": { "@type": string }[] };
-    expect(jsonLd["@graph"].map((node) => node["@type"])).toEqual(["WebSite", "SoftwareApplication"]);
+    expect(detectPlatform("Mozilla/5.0 (Linux; Android 15; Pixel 9)")).toBeUndefined();
+    expect(detectPlatform("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)")).toBeUndefined();
   });
 });

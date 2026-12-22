@@ -9,104 +9,195 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as IndexRouteImport } from './routes/index'
-import { Route as CliRouteImport } from './routes/cli'
-import { Route as DownloadRouteImport } from './routes/download'
-import { Route as ProvidersRouteImport } from './routes/providers'
+import { Route as R404RouteImport } from './routes/404'
+import { Route as Char123LocaleChar125RouteRouteImport } from './routes/{-$locale}/route'
+import { Route as Char123LocaleChar125IndexRouteImport } from './routes/{-$locale}/index'
+import { Route as Char123LocaleChar125AgentsRouteImport } from './routes/{-$locale}/agents'
+import { Route as Char123LocaleChar125CliRouteImport } from './routes/{-$locale}/cli'
+import { Route as Char123LocaleChar125DownloadRouteImport } from './routes/{-$locale}/download'
+import { Route as Char123LocaleChar125SkyportRouteImport } from './routes/{-$locale}/skyport'
 
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
+const R404Route = R404RouteImport.update({
+  id: '/404',
+  path: '/404',
   getParentRoute: () => rootRouteImport,
 } as any)
-const CliRoute = CliRouteImport.update({
+const Char123LocaleChar125RouteRoute =
+  Char123LocaleChar125RouteRouteImport.update({
+    id: '/{-$locale}',
+    path: '/{-$locale}',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const Char123LocaleChar125IndexRoute =
+  Char123LocaleChar125IndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => Char123LocaleChar125RouteRoute,
+  } as any)
+const Char123LocaleChar125AgentsRoute =
+  Char123LocaleChar125AgentsRouteImport.update({
+    id: '/agents',
+    path: '/agents',
+    getParentRoute: () => Char123LocaleChar125RouteRoute,
+  } as any)
+const Char123LocaleChar125CliRoute = Char123LocaleChar125CliRouteImport.update({
   id: '/cli',
   path: '/cli',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => Char123LocaleChar125RouteRoute,
 } as any)
-const DownloadRoute = DownloadRouteImport.update({
-  id: '/download',
-  path: '/download',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ProvidersRoute = ProvidersRouteImport.update({
-  id: '/providers',
-  path: '/providers',
-  getParentRoute: () => rootRouteImport,
-} as any)
+const Char123LocaleChar125DownloadRoute =
+  Char123LocaleChar125DownloadRouteImport.update({
+    id: '/download',
+    path: '/download',
+    getParentRoute: () => Char123LocaleChar125RouteRoute,
+  } as any)
+const Char123LocaleChar125SkyportRoute =
+  Char123LocaleChar125SkyportRouteImport.update({
+    id: '/skyport',
+    path: '/skyport',
+    getParentRoute: () => Char123LocaleChar125RouteRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
-  '/': typeof IndexRoute
-  '/cli': typeof CliRoute
-  '/download': typeof DownloadRoute
-  '/providers': typeof ProvidersRoute
+  '/{-$locale}': typeof Char123LocaleChar125RouteRouteWithChildren
+  '/404': typeof R404Route
+  '/{-$locale}/agents': typeof Char123LocaleChar125AgentsRoute
+  '/{-$locale}/cli': typeof Char123LocaleChar125CliRoute
+  '/{-$locale}/download': typeof Char123LocaleChar125DownloadRoute
+  '/{-$locale}/skyport': typeof Char123LocaleChar125SkyportRoute
+  '/{-$locale}/': typeof Char123LocaleChar125IndexRoute
 }
 export interface FileRoutesByTo {
-  '/': typeof IndexRoute
-  '/cli': typeof CliRoute
-  '/download': typeof DownloadRoute
-  '/providers': typeof ProvidersRoute
+  '/404': typeof R404Route
+  '/{-$locale}/agents': typeof Char123LocaleChar125AgentsRoute
+  '/{-$locale}/cli': typeof Char123LocaleChar125CliRoute
+  '/{-$locale}/download': typeof Char123LocaleChar125DownloadRoute
+  '/{-$locale}/skyport': typeof Char123LocaleChar125SkyportRoute
+  '/{-$locale}': typeof Char123LocaleChar125IndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
-  '/': typeof IndexRoute
-  '/cli': typeof CliRoute
-  '/download': typeof DownloadRoute
-  '/providers': typeof ProvidersRoute
+  '/{-$locale}': typeof Char123LocaleChar125RouteRouteWithChildren
+  '/404': typeof R404Route
+  '/{-$locale}/agents': typeof Char123LocaleChar125AgentsRoute
+  '/{-$locale}/cli': typeof Char123LocaleChar125CliRoute
+  '/{-$locale}/download': typeof Char123LocaleChar125DownloadRoute
+  '/{-$locale}/skyport': typeof Char123LocaleChar125SkyportRoute
+  '/{-$locale}/': typeof Char123LocaleChar125IndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/cli' | '/download' | '/providers'
+  fullPaths:
+    | '/{-$locale}'
+    | '/404'
+    | '/{-$locale}/agents'
+    | '/{-$locale}/cli'
+    | '/{-$locale}/download'
+    | '/{-$locale}/skyport'
+    | '/{-$locale}/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/cli' | '/download' | '/providers'
-  id: '__root__' | '/' | '/cli' | '/download' | '/providers'
+  to:
+    | '/404'
+    | '/{-$locale}/agents'
+    | '/{-$locale}/cli'
+    | '/{-$locale}/download'
+    | '/{-$locale}/skyport'
+    | '/{-$locale}'
+  id:
+    | '__root__'
+    | '/{-$locale}'
+    | '/404'
+    | '/{-$locale}/agents'
+    | '/{-$locale}/cli'
+    | '/{-$locale}/download'
+    | '/{-$locale}/skyport'
+    | '/{-$locale}/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
-  IndexRoute: typeof IndexRoute
-  CliRoute: typeof CliRoute
-  DownloadRoute: typeof DownloadRoute
-  ProvidersRoute: typeof ProvidersRoute
+  Char123LocaleChar125RouteRoute: typeof Char123LocaleChar125RouteRouteWithChildren
+  R404Route: typeof R404Route
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/': {
-      id: '/'
+    '/404': {
+      id: '/404'
+      path: '/404'
+      fullPath: '/404'
+      preLoaderRoute: typeof R404RouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/{-$locale}': {
+      id: '/{-$locale}'
+      path: '/{-$locale}'
+      fullPath: '/{-$locale}'
+      preLoaderRoute: typeof Char123LocaleChar125RouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/{-$locale}/': {
+      id: '/{-$locale}/'
       path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
+      fullPath: '/{-$locale}/'
+      preLoaderRoute: typeof Char123LocaleChar125IndexRouteImport
+      parentRoute: typeof Char123LocaleChar125RouteRoute
     }
-    '/cli': {
-      id: '/cli'
+    '/{-$locale}/agents': {
+      id: '/{-$locale}/agents'
+      path: '/agents'
+      fullPath: '/{-$locale}/agents'
+      preLoaderRoute: typeof Char123LocaleChar125AgentsRouteImport
+      parentRoute: typeof Char123LocaleChar125RouteRoute
+    }
+    '/{-$locale}/cli': {
+      id: '/{-$locale}/cli'
       path: '/cli'
-      fullPath: '/cli'
-      preLoaderRoute: typeof CliRouteImport
-      parentRoute: typeof rootRouteImport
+      fullPath: '/{-$locale}/cli'
+      preLoaderRoute: typeof Char123LocaleChar125CliRouteImport
+      parentRoute: typeof Char123LocaleChar125RouteRoute
     }
-    '/download': {
-      id: '/download'
+    '/{-$locale}/download': {
+      id: '/{-$locale}/download'
       path: '/download'
-      fullPath: '/download'
-      preLoaderRoute: typeof DownloadRouteImport
-      parentRoute: typeof rootRouteImport
+      fullPath: '/{-$locale}/download'
+      preLoaderRoute: typeof Char123LocaleChar125DownloadRouteImport
+      parentRoute: typeof Char123LocaleChar125RouteRoute
     }
-    '/providers': {
-      id: '/providers'
-      path: '/providers'
-      fullPath: '/providers'
-      preLoaderRoute: typeof ProvidersRouteImport
-      parentRoute: typeof rootRouteImport
+    '/{-$locale}/skyport': {
+      id: '/{-$locale}/skyport'
+      path: '/skyport'
+      fullPath: '/{-$locale}/skyport'
+      preLoaderRoute: typeof Char123LocaleChar125SkyportRouteImport
+      parentRoute: typeof Char123LocaleChar125RouteRoute
     }
   }
 }
 
+interface Char123LocaleChar125RouteRouteChildren {
+  Char123LocaleChar125AgentsRoute: typeof Char123LocaleChar125AgentsRoute
+  Char123LocaleChar125CliRoute: typeof Char123LocaleChar125CliRoute
+  Char123LocaleChar125DownloadRoute: typeof Char123LocaleChar125DownloadRoute
+  Char123LocaleChar125SkyportRoute: typeof Char123LocaleChar125SkyportRoute
+  Char123LocaleChar125IndexRoute: typeof Char123LocaleChar125IndexRoute
+}
+
+const Char123LocaleChar125RouteRouteChildren: Char123LocaleChar125RouteRouteChildren =
+  {
+    Char123LocaleChar125AgentsRoute: Char123LocaleChar125AgentsRoute,
+    Char123LocaleChar125CliRoute: Char123LocaleChar125CliRoute,
+    Char123LocaleChar125DownloadRoute: Char123LocaleChar125DownloadRoute,
+    Char123LocaleChar125SkyportRoute: Char123LocaleChar125SkyportRoute,
+    Char123LocaleChar125IndexRoute: Char123LocaleChar125IndexRoute,
+  }
+
+const Char123LocaleChar125RouteRouteWithChildren =
+  Char123LocaleChar125RouteRoute._addFileChildren(
+    Char123LocaleChar125RouteRouteChildren,
+  )
+
 const rootRouteChildren: RootRouteChildren = {
-  IndexRoute: IndexRoute,
-  CliRoute: CliRoute,
-  DownloadRoute: DownloadRoute,
-  ProvidersRoute: ProvidersRoute,
+  Char123LocaleChar125RouteRoute: Char123LocaleChar125RouteRouteWithChildren,
+  R404Route: R404Route,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
