@@ -43,15 +43,23 @@ func TestAddTailnetHost(t *testing.T) {
 }
 
 func TestPhoneQRPairing(t *testing.T) {
+	var st *state.AppState
+	opts := state.BootOptions{SkipFirstRun: true}
+	if nsgotest.Target() == "macos" {
+		opts.DaemonURL = fixture.StartTestDaemon(t).WSURL()
+	}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		st := state.NewAppState(cx, state.BootOptions{SkipFirstRun: true})
-		// Native target runners keep the platform idiom. Present the unpaired state in a compact window on desktop too.
-		if cx.Env().Idiom() == core.IdiomDesktop {
-			st.Hosts.Set(nil)
-			st.ActiveHostID.Set("")
-		}
+		st = state.NewAppState(cx, opts)
 		return shell.Root{App: st}
 	}, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, Locale: "en", ScanCode: true}), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	// The macOS runner keeps its desktop idiom. Wait for bootstrap before disconnecting the test daemon to present the unpaired compact view.
+	if opts.DaemonURL != "" {
+		app.WaitUntil(10*time.Second, func() bool { return st.Client() != nil && st.Client().Connected() })
+		app.Post(func() {
+			st.Hosts.Set(nil)
+			st.RemoveHost("local")
+		})
+	}
 	app.WaitFor("id:campus-add-host", 5*time.Second)
 	app.Advance(500 * time.Millisecond)
 	app.Screenshot("phone-pair")
