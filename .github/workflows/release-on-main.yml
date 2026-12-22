@@ -56,6 +56,11 @@ jobs:
           SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
+          # The workflow token may not tag a commit whose workflow files differ from those on main (HTTP 403). A newer commit changed them then, and its own CI run releases both.
+          if ! git diff --quiet "$SHA" origin/main -- .github/workflows; then
+            echo "Not released: main has newer workflow files than $SHA. The next commit that passes CI is released." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           version=$(.github/scripts/next-version.sh "$SHA")
           if [[ -z "$version" ]]; then
             echo "$SHA is already released." >> "$GITHUB_STEP_SUMMARY"
