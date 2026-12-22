@@ -137,6 +137,10 @@ func TestGLBPanel(t *testing.T) {
 		return core.View{Style: core.Style{FlexGrow: 1, Padding: core.All(18), Background: core.RGB(0x13263d)}, Children: []core.Node{panel()}}
 	}, nsgotest.Size(540, 460), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Idiom(core.IdiomDesktop))
 	app.WaitFor("id:kiln-open-glb", 4*time.Second)
+	app.WaitUntil(5*time.Second, func() bool {
+		return appState.ConnStatus.Get() == "connected" && appState.ServerInfo.Get().Features.Kiln
+	})
+	app.Settle()
 	model, err := studioassets.Files.ReadFile("models/mira.glb")
 	if err != nil {
 		t.Fatal(err)
