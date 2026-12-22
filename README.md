@@ -30,6 +30,12 @@ Open Kaji and choose **Try interactive demo workspace** to explore chat, files a
 
 For a real project, open a repository and choose an agent configured on the host that will run it. Kaji supports Claude Code, Codex, OpenCode (version 2 or later), Cursor, Kimi, Pi, OMP, Gemini CLI, official provider plugins and custom ACP providers.
 
+### Try it with sample work
+
+`kaji demo` runs an isolated host with two sample projects and agents that wait for an answer, work or are done. Only the built-in demo provider runs, so no agent account is used. Its data is deleted when you press Ctrl+C, unless `--home` names a folder to keep it in.
+
+To open it on a phone, run `kaji demo --lan` and scan the QR code with Kaji in the same local network. The code pairs one device. The connection is not encrypted, so use it only in a network you trust.
+
 ### Updates
 
 In the desktop app, open **Settings → General → Software Updates** and choose **Check for updates**. With **Automatic** enabled, Kaji can also download a compatible CLI from the same release, verify its signed manifest and wait for the local daemon to become idle before restarting it. The desktop window stays open during a backend update. Remote hosts and CLI binaries selected through `KAJI_CLI_PATH` are managed separately.

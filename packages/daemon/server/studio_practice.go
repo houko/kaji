@@ -24,8 +24,9 @@ func (opts Options) providerRegistry(cfg protocol.DaemonConfig) *providers.Regis
 // Require a fresh home on first launch. Never enroll a pre-existing daemon by enabling a flag.
 func preparePracticeHome(opts Options) error {
 	host, _, err := net.SplitHostPort(opts.ListenAddr)
-	if err != nil || !net.ParseIP(host).IsLoopback() || !filepath.IsAbs(opts.HomeDir) || len(opts.Providers) != 0 {
-		return errors.New("Studio practice requires an absolute, dedicated home, a loopback address and no provider overrides")
+	ip := net.ParseIP(host)
+	if err != nil || !ip.IsLoopback() && !(opts.PracticeLAN && ip.IsPrivate()) || !filepath.IsAbs(opts.HomeDir) || len(opts.Providers) != 0 {
+		return errors.New("Studio practice requires an absolute, dedicated home, a loopback address (or a private one with PracticeLAN) and no provider overrides")
 	}
 	if err := os.MkdirAll(opts.HomeDir, 0700); err != nil {
 		return err
