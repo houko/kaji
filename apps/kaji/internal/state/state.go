@@ -790,6 +790,15 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 			go s.ConnectHost(host)
 		}
 	} else {
+		// This computer is named in the interface's language, and again when the language changes.
+		cx.Effect(func() {
+			name := locales.HostLocal(cx)
+			hosts := slices.Clone(s.Hosts.GetUntracked())
+			if len(hosts) > 0 && hosts[0].ID == "local" && hosts[0].Name != name {
+				hosts[0].Name = name
+				s.Hosts.Set(hosts)
+			}
+		})
 		go s.bootstrap()
 	}
 	return s

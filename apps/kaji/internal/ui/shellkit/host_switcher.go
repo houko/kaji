@@ -76,7 +76,7 @@ func HostSwitcher(cx *core.Scope, app *state.AppState, testID string, trigger ui
 					h := item()
 					return motion.MenuItem{
 						TestID:   "host-menu-" + h.ID,
-						Text:     h.Name,
+						TextFunc: func() string { return item().Name },
 						Checked:  active(h.ID),
 						OnSelect: connect(h.ID, func() { go app.ConnectHost(h) }),
 					}
