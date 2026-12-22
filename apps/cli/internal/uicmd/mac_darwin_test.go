@@ -78,6 +78,8 @@ func TestDesktopPalette(t *testing.T) {
 	run("type", "--role", "AXTextField", text)
 	var fields []element
 	err := json.Unmarshal(run("tree", "--role", "AXTextField", "--values"), &fields)
+	// Escape can clear a nonempty filter before it dismisses the palette.
+	run("key", "--role", "AXTextField", "cmd+a", "backspace")
 	run("key", "escape")
 	run("wait", "--gone", "--id", "command-center-dialog")
 	if err != nil || len(fields) != 1 || fields[0].Value != text {
