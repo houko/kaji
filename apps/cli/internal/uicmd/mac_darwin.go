@@ -204,14 +204,24 @@ func run(op string, args []string, o options) (err error) {
 		return errors.New("cannot access Kaji application")
 	}
 	defer a.release(app)
+	if op == "wait" && !o.targeted() {
+		return errors.New("specify --name, --id, --role or --path")
+	}
+	// During a Space switch macOS can temporarily omit the window from AXWindows. Reading state must never steal focus.
+	deadline := time.Now().Add(o.timeout)
 	root, err := a.root(app, w, o.menu)
-	if err != nil && op != "tree" && op != "wait" && !o.menu {
-		// macOS can omit windows on other Spaces from AXWindows until the app is brought forward.
-		if objc.Send[bool](w.app, sel("activateWithOptions:"), uintptr(3)) {
-			for i := 0; i < 30 && err != nil; i++ {
-				time.Sleep(50 * time.Millisecond)
-				root, err = a.root(app, w, false)
+	if err != nil {
+		if op == "tree" {
+			deadline = time.Now().Add(500 * time.Millisecond)
+		} else if op != "wait" {
+			if o.menu || !objc.Send[bool](w.app, sel("activateWithOptions:"), uintptr(3)) {
+				return err
 			}
+			deadline = time.Now().Add(2 * time.Second)
+		}
+		for err != nil && time.Now().Before(deadline) {
+			time.Sleep(100 * time.Millisecond)
+			root, err = a.root(app, w, o.menu)
 		}
 	}
 	if err != nil {
@@ -236,7 +246,7 @@ func run(op string, args []string, o options) (err error) {
 		if op != "tree" && !o.targeted() {
 			return errors.New("specify --name, --id, --role or --path")
 		}
-		found, err := a.find(root, w, o, op == "wait")
+		found, err := a.find(root, w, o, op == "wait", deadline)
 		if err != nil {
 			return err
 		}

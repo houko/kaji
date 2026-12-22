@@ -120,19 +120,21 @@ func (a *api) stringValue(v id) string {
 	return ""
 }
 
-func (a *api) find(root id, w window, o options, wait bool) ([]element, error) {
-	deadline := time.Now().Add(o.timeout)
+func (a *api) find(root id, w window, o options, wait bool, deadline time.Time) ([]element, error) {
 	for {
 		pool := id(objc.GetClass("NSAutoreleasePool")).Send(sel("new"))
 		found, err := a.scan(root, w, o)
 		pool.Send(sel("drain"))
-		if err != nil || !wait || (len(found) > 0) != o.gone {
+		if !wait || err == nil && (len(found) > 0) != o.gone {
 			return found, err
 		}
 		for _, v := range found {
 			a.release(v.ref)
 		}
 		if time.Now().After(deadline) {
+			if err != nil {
+				return nil, fmt.Errorf("timed out reading control state: %w", err)
+			}
 			return nil, errors.New("timed out waiting for control")
 		}
 		time.Sleep(150 * time.Millisecond)
