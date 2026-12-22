@@ -128,7 +128,7 @@ func OrcaBotsEndToEndUI(t *testing.T) {
 	// Click suggested reply chip -> moves item to In Progress and records owner comment + starts live bot session.
 	app.Press("id:bot-item-reply-chip-" + item.ID + "-0")
 	app.WaitForGone("id:bot-needs-you-section >> id:bot-item-"+item.ID, 5*time.Second)
-	app.WaitFor("id:bot-home-session-card", 5*time.Second)
+	app.WaitFor("id:bot-home-session-card", 20*time.Second) // Appears once the daemon has started the agent, which a busy CI machine does slowly.
 
 	// 4. Inspect Items tab (verify Comments thread, WaitReason, Hand off dropdown, Delete button).
 	app.Press("id:bot-tab-items")

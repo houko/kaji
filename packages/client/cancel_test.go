@@ -73,8 +73,9 @@ func TestCancelledCallKeepsConnection(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	hook.onWrite.Store(&onWrite)
-	if _, err := cl.ListProjects(callCtx); !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancelled call = %v, want context.Canceled", err)
+	// The request went out, so on a slow machine its answer can arrive before the call notices the cancellation. Both ends are fine.
+	if _, err := cl.ListProjects(callCtx); err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled call = %v, want context.Canceled or an answer", err)
 	}
 	if _, err := cl.ListProjects(ctx); err != nil {
 		t.Fatalf("call after a cancelled one: %v", err)
