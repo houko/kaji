@@ -238,6 +238,24 @@ func TestStreetClearance(t *testing.T) {
 	}
 }
 
+func TestWalkFromCampusToStreetStops(t *testing.T) {
+	for _, offset := range []float32{-2.3, -.8, 0, .8, 2.3} {
+		for v := range count {
+			w := Crossing{Offset: offset}.walker()
+			w.visit(v, false)
+			for i := 0; i < 180 && len(w.route) > 0; i++ {
+				w.step(1.0/30, 0, 0, false)
+				if atCampus(w.pos) {
+					t.Fatalf("offset %v to %v crossed back into campus at %v", offset, v, w.pos)
+				}
+			}
+			if len(w.route) != 0 || w.facing() != v || w.pos.Sub(v.local(0, 0, 2.45)).Len() > .01 {
+				t.Fatalf("offset %v to %v stopped at %v facing %v", offset, v, w.pos, w.facing())
+			}
+		}
+	}
+}
+
 func TestWalkBackToCampus(t *testing.T) {
 	for _, dt := range []float32{1.0 / 60, 1.0 / 30, .07, .12, .25} {
 		w := walker{pos: vec{X: -StreetLimit + .2, Z: -.8}}
