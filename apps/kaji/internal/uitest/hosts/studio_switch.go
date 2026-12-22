@@ -104,3 +104,24 @@ func StudioHostSwitch(t *testing.T) {
 	app.Settle()
 	app.Screenshot("studio-host/offline")
 }
+
+// LocalHostName checks that this computer is named in the interface's language, also after the language changes.
+func LocalHostName(t *testing.T) {
+	local := fixture.StartTestDaemon(t)
+	fixture.SetUpCompany(t, local)
+	var st *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: local.WSURL(), SkipFirstRun: true})
+		return shell.Root{App: st}
+	}, fixture.FocusingViews(), nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(map[string]string{"kaji.language": `{"version":0,"value":"zh-Hans"}`}))
+	fixture.WaitState(t, app, 10*time.Second, func() bool { return st.ConnStatus.Get() == "connected" })
+	app.WaitFor("id:btn-host-status >> text:本机", 5*time.Second)
+	app.Settle()
+	app.Screenshot("local-host-name")
+	for language, name := range map[string]string{"en": "Local", "ja": "ローカル", "zh-Hans": "本机"} {
+		app.Post(func() { _ = st.LanguagePref.Set(language) })
+		app.WaitFor("id:btn-host-status >> text:"+name, 5*time.Second)
+	}
+	app.Press("id:btn-host-status")
+	app.WaitFor("id:host-menu-local", 3*time.Second)
+}
