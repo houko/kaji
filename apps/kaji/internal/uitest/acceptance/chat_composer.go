@@ -298,6 +298,11 @@ func AcceptChatComposer(t *testing.T) {
 
 	// 14. A second agent: the pill's menu mutes it, opens it in a split and archives it.
 	fixture.NewAgentDraft(app)
+	app.WaitFor("text:Start a conversation", 5*time.Second)
+	app.Press("id:composer-config")
+	app.WaitFor("id:composer-provider-demo", 3*time.Second)
+	app.Press("id:composer-provider-demo")
+	app.WaitForGone("id:composer-provider-demo", 3*time.Second)
 	send("Simulate the usage limit")
 	app.WaitFor("id:usage-limit-card", 8*time.Second)
 	app.Settle()
