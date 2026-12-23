@@ -174,14 +174,13 @@ func AcceptMobileI18nPhone(t *testing.T) {
 	app.Back()
 	app.WaitForGone("id:home-dispatch", 3*time.Second)
 
-	// 8. More lists every destination; each opens in its place and back returns to the list.
+	// 8. The settings list opens the computer's own pages; each opens in its place and back returns to the list.
 	fixture.PressMobileTab(app, "tab-settings")
 	app.WaitFor("id:more-surface", 3*time.Second)
-	app.WaitFor("id:more-fleet", 5*time.Second)
+	app.WaitFor("id:more-projects", 5*time.Second)
 	acceptLocalized(t, app, "more", w)
 	shot("10-more")
 	for _, dest := range []struct{ item, screen, name string }{
-		{"more-fleet", "id:screen-fleet", "12-fleet"},
 		{"more-automations", "id:automations-surface", "13-automations"},
 		{"more-projects", "id:screen-projects", "14-projects"},
 	} {
@@ -210,6 +209,11 @@ func AcceptMobileI18nPhone(t *testing.T) {
 			acceptLocalized(t, app, "settings "+sec.ID, w)
 		}
 		app.Back()
+		// A grouped section opens from its group's page, so back passes that first.
+		if sec.Group != "" && sec.Group != state.SettingsGroupGeneral {
+			app.WaitFor("id:settings-group", 3*time.Second)
+			app.Back()
+		}
 		app.WaitFor("id:more-list", 3*time.Second)
 	}
 	app.ScrollIntoView("id:settings-nav-" + state.SettingsGeneral)

@@ -72,16 +72,12 @@ func TestPhoneQRPairing(t *testing.T) {
 		return &core.ScannedCode{Kind: core.CodeQR, Text: inv.Link}, nil
 	}
 	app.Press("id:campus-scan-host")
-	app.WaitFor("id:add-host-dialog", 5*time.Second)
-	app.WaitForGone("id:add-host-url", 5*time.Second)
+	// A scanned code needs nothing more: the computer is added and dialed, and the sheet closes once it answers.
+	app.WaitFor("id:control-room-surface >> text:"+inv.Offer.Hostname, 10*time.Second)
 	if app.Exists("id:tailnet-device-login") {
 		t.Fatal("local QR invitation asked for a tailnet login")
 	}
-	app.WaitFor("id:add-host-dialog >> text:"+inv.Offer.Hostname, 5*time.Second)
-	app.Advance(500 * time.Millisecond)
-	app.Press("id:add-host-submit")
 	app.WaitForGone("id:add-host-dialog", 5*time.Second)
-	app.WaitFor("id:control-room-surface >> text:"+inv.Offer.Hostname, 10*time.Second)
 	app.WaitUntil(10*time.Second, func() bool {
 		cl := st.Client()
 		return cl != nil && cl.Connected() && cl.ServerInfo().ServerID == inv.Offer.ServerID

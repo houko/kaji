@@ -302,16 +302,16 @@ func HomeRecovery(t *testing.T) {
 	}
 }
 
-// HomeCompact checks a phone-wide window's composer: its pickers stay clear of Dispatch.
+// HomeCompact checks a phone-wide window's composer: what the work needs stays clear of the row that sends it, and both stay in the window.
 func HomeCompact(t *testing.T) {
 	app, _, _ := startHomeTestApp(t, 390, 844, nil)
 	fixture.PressMobileTab(app, "tab-spaces")
 	app.Press("id:compose-key")
 	app.WaitFor("id:home-dispatch-send", 3*time.Second)
 	app.Settle()
-	count, send := app.Find("id:home-count").WindowFrame(), app.Find("id:home-dispatch-send").WindowFrame()
-	if count.Origin.X+count.Size.Width > send.Origin.X && count.Origin.Y+count.Size.Height > send.Origin.Y && count.Origin.Y < send.Origin.Y+send.Size.Height {
-		t.Fatalf("the copies picker %+v runs under Dispatch %+v", count, send)
+	options, send := app.Find("id:compose-options").WindowFrame(), app.Find("id:home-dispatch-send").WindowFrame()
+	if options.Origin.Y+options.Size.Height > send.Origin.Y || options.Origin.X+options.Size.Width > 390 || send.Origin.X+send.Size.Width > 390 {
+		t.Fatalf("the options %+v and what sends the work %+v do not fit", options, send)
 	}
 	fixture.ExpireToasts(app)
 	app.Settle()

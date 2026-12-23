@@ -190,7 +190,7 @@ func ShareInVisualAcceptance(t *testing.T) {
 	ui.Press("id:tray-outbox")
 	ui.WaitFor("id:outbox-drawer", 3*time.Second)
 	ui.WaitFor("text:Waiting to send", 3*time.Second)
-	ui.WaitFor("text:Run the login tests again after the fix", 3*time.Second)
+	ui.WaitFor("id:outbox-drawer >> text:Run the login tests again after the fix", 3*time.Second)
 	ui.Settle()
 	ui.Screenshot("mobile-share-in/04-outbox-waiting")
 	ui.Press("id:outbox-cancel")

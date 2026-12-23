@@ -371,8 +371,8 @@ func AcceptShellNavigation(t *testing.T) {
 	app.WaitFor("id:more-surface", 3*time.Second)
 	app.Settle()
 	app.Screenshot("shell-nav/17-compact-more")
-	app.Press("id:more-fleet")
-	app.WaitFor("id:screen-fleet", 3*time.Second)
+	app.Press("id:more-projects")
+	app.WaitFor("id:screen-projects", 3*time.Second)
 	app.Back()
 	app.WaitFor("id:more-surface", 3*time.Second)
 	// Settings covers the tab it was opened from.
