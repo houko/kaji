@@ -87,12 +87,15 @@ func (h HostEntry) canReconnect() bool {
 	return !h.needsPairing() && (h.Token != "" || !h.HasCredential && h.Transport != protocol.SessionTransportTailscale)
 }
 
-// ActiveHostNeedsPairing reports whether the current host has no address left to dial, so only pairing it again brings it back (tracked).
+// ActiveHostNeedsPairing reports whether only pairing the current host again brings it back: it has no address left to dial, its credential is gone, or it no longer takes it (tracked).
 func (s *AppState) ActiveHostNeedsPairing() bool {
 	id := s.ActiveHostID.Get()
+	if id != "" && s.RefusedHostID.Get() == id {
+		return true
+	}
 	for _, h := range s.Hosts.Get() {
 		if h.ID == id {
-			return h.needsPairing()
+			return h.needsPairing() || h.HasCredential && h.Token == "" && h.Transport != HostTransportSSH
 		}
 	}
 	return false

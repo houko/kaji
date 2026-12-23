@@ -99,6 +99,9 @@ func HostName(app *state.AppState) string {
 			return cmp.Or(state.ReadableHostName(h.Name, h.URL), id)
 		}
 	}
+	if h := app.DialedHost(); h.ID == id {
+		return cmp.Or(state.ReadableHostName(h.Name, h.URL), id)
+	}
 	return id
 }
 
@@ -275,15 +278,7 @@ func lostFor(cx *core.Scope, d time.Duration) string {
 
 // reconnect dials the current host again.
 func reconnect(cx *core.Scope, app *state.AppState) core.Node {
-	return TextAction(cx, "phone-reconnect", func() string { return locales.PhoneReconnect(cx) }, func() {
-		id := app.ActiveHostID.GetUntracked()
-		for _, h := range app.Hosts.GetUntracked() {
-			if h.ID == id {
-				go app.ConnectHost(h)
-				return
-			}
-		}
-	})
+	return TextAction(cx, "phone-reconnect", func() string { return locales.PhoneReconnect(cx) }, app.Reconnect)
 }
 
 // Unreached stands in for a page's content when there is none because its computer does not answer, with what brings it back when waiting is not enough. It stays empty until the first attempt has failed, which an ordinary start never sees.
