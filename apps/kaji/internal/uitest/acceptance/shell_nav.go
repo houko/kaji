@@ -533,7 +533,7 @@ func PaneNavigation(t *testing.T) {
 		app.Press("id:btn-toggle-explorer")
 		app.Press("id:btn-toggle-sidebar")
 		app.Resize(390, 844)
-		app.WaitFor("id:mobile-workspace-header", 3*time.Second)
+		app.WaitFor("id:phone-pane-design", 3*time.Second)
 		app.Resize(1100, 760)
 		app.WaitFor("id:ws-header", 3*time.Second)
 		if app.Exists("id:left-sidebar") || app.Exists("id:right-explorer") {

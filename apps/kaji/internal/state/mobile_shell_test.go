@@ -242,6 +242,25 @@ func TestPhoneOverlaysGiveWayToAPage(t *testing.T) {
 	wantPhone(t, s, "the conversation itself", MobileTabControl, "thread")
 }
 
+func TestPhonePagesOverSpaces(t *testing.T) {
+	s := newMobileTestState(t)
+	sh := s.Shell
+	for name, open := range map[string]func(){
+		"settings":         sh.OpenSettings,
+		"usage":            func() { s.UsageOpen.Set(true) },
+		"team-detail/hire": func() { sh.OpenPhoneDetail(PhoneTeamDetail, "hire") },
+	} {
+		sh.SelectMobileTab(MobileTabSpaces)
+		open()
+		wantPhone(t, s, name, MobileTabSpaces, name)
+		back(t, s)
+		wantPhone(t, s, "back from "+name, MobileTabSpaces)
+		if !s.SidebarOpen.GetUntracked() {
+			t.Fatal("the signals should say that Spaces shows")
+		}
+	}
+}
+
 func TestPhoneOrders(t *testing.T) {
 	s := newMobileTestState(t)
 	sh := s.Shell
@@ -259,6 +278,8 @@ func TestPhoneOrders(t *testing.T) {
 	if sh.StudioOrder.GetUntracked() != "m1" || !sh.MoreDetailOpen.GetUntracked() {
 		t.Fatal("the signals should say the order shows")
 	}
+	sh.OpenStudioOrder("m3")
+	wantPhone(t, s, "the order that goes on from it", MobileTabTeam, "orders", "order/m3")
 	back(t, s)
 	wantPhone(t, s, "back to the orders", MobileTabTeam, "orders")
 	back(t, s)

@@ -185,6 +185,11 @@ func (sh *ShellUIState) watchPhone(cx *core.Scope) {
 				sh.setRoutes(nil)
 				return
 			}
+			// What opens over the Spaces tab lies over the list as over any page.
+			if p.spaces && was.spaces && (p.more && !was.more || p.usage && !was.usage || p.detail.Page != "" && !p.detail.Same(was.detail)) {
+				app.SidebarOpen.Set(false)
+				return
+			}
 			moved := !p.under.Same(was.under)
 			if moved && p.under.Page != "" {
 				// What lay over the page the app has just left goes with it.
@@ -263,15 +268,13 @@ func (sh *ShellUIState) watchPhone(cx *core.Scope) {
 	})
 }
 
-// visit is routes with r on top: what lay over it goes when it is there already, and a conversation takes the place of the tools it is opened from.
+// visit is routes with r on top: what lay over it goes when it is there already. A conversation takes the place of the tools it is opened from, and an order that of the order it goes on from.
 func visit(routes []PhoneRoute, r PhoneRoute) []PhoneRoute {
 	if i := slices.IndexFunc(routes, r.Same); i >= 0 {
 		return routes[:i+1]
 	}
-	if r.Page == PhoneThread {
-		for len(routes) > 0 && routes[len(routes)-1].ofWorkspace() {
-			routes = routes[:len(routes)-1]
-		}
+	for n := len(routes); n > 0 && (r.Page == PhoneThread && routes[n-1].ofWorkspace() || r.Page == PhoneOrder && routes[n-1].Page == PhoneOrder); n = len(routes) {
+		routes = routes[:n-1]
 	}
 	return append(slices.Clone(routes), r)
 }
