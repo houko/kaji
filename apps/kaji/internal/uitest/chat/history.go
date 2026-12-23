@@ -113,7 +113,7 @@ func RewindRestoresPrompt(t *testing.T) {
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
 	// Rewinding the conversation at the last prompt removes that prompt and hands it back to the composer.
@@ -145,7 +145,7 @@ func ComposerSubmenuSurvivesProviderRefresh(t *testing.T) {
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
 	resetProviders := func() {
@@ -174,7 +174,7 @@ func ChatUXVisualAcceptance(t *testing.T) {
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 	app.Type("id:agent-composer", "Summarize the README")
 	app.Key("enter")

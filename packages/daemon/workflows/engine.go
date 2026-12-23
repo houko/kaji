@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -39,18 +40,26 @@ type Engine struct {
 	// stopWake ends the cronwake watch that catches cron triggers up after the host slept.
 	stopWake context.CancelFunc
 	closing  atomic.Bool
+	// startedAt tells the runs of an earlier daemon from this engine's own.
+	startedAt time.Time
+	// holdOver is closed when the restart hold ends; nil while there is none. parked holds the runs waiting for it, and onParked hears each of them.
+	holdOver chan struct{}
+	parked   map[string]bool
+	onParked func()
 }
 
 func NewEngine(st *store.Store, am *agent.Manager, onUpdate func(protocol.WorkflowRun)) *Engine {
 	e := &Engine{
-		store:    st,
-		agents:   am,
-		onUpdate: onUpdate,
-		active:   make(map[string]context.CancelFunc),
-		gates:    make(map[string]*pendingGate),
-		subjects: make(map[string]string),
-		cron:     cron.New(),
-		cronJobs: make(map[string]cron.EntryID),
+		store:     st,
+		agents:    am,
+		onUpdate:  onUpdate,
+		active:    make(map[string]context.CancelFunc),
+		gates:     make(map[string]*pendingGate),
+		subjects:  make(map[string]string),
+		parked:    make(map[string]bool),
+		startedAt: time.Now(),
+		cron:      cron.New(),
+		cronJobs:  make(map[string]cron.EntryID),
 	}
 	e.cron.Start()
 	wakeCtx, stopWake := context.WithCancel(context.Background())
@@ -415,11 +424,148 @@ func (e *Engine) ResolveGateWithNote(runID, choice, note, actor string) error {
 	}
 }
 
+// WaitingAgent returns the agent whose turn run waits for, when that is all it does: the run then goes on after a daemon restart if the turn does. An agent inside a condition or parallel step does not count, since such a step starts over.
+func WaitingAgent(run protocol.WorkflowRun) string {
+	for i := len(run.Steps) - 1; i >= 0; i-- {
+		st := run.Steps[i]
+		if st.Status == "running" && st.Kind == "agent" && st.FinishedAt == nil {
+			return st.AgentID
+		}
+	}
+	return ""
+}
+
+// SetRestartHold switches the restart hold: while it holds, a run stops before its next step (see Parked) instead of starting work the restart would cut short. Steps already running are not touched.
+func (e *Engine) SetRestartHold(hold bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	switch {
+	case hold && e.holdOver == nil:
+		e.holdOver = make(chan struct{})
+	case !hold && e.holdOver != nil:
+		close(e.holdOver)
+		e.holdOver = nil
+	}
+}
+
+// OnParked sets the callback that hears each run the restart hold stops, once Parked reports it.
+func (e *Engine) OnParked(fn func()) {
+	e.mu.Lock()
+	e.onParked = fn
+	e.mu.Unlock()
+}
+
+// Parked reports whether the run waits for the end of the restart hold before its next step.
+func (e *Engine) Parked(runID string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.parked[runID]
+}
+
+// waitRestartHold parks the run while a restart hold is in effect; it returns false when ctx ends first.
+func (e *Engine) waitRestartHold(ctx context.Context, runID string) bool {
+	for {
+		e.mu.Lock()
+		over := e.holdOver
+		if over == nil {
+			delete(e.parked, runID)
+			e.mu.Unlock()
+			return ctx.Err() == nil
+		}
+		parked := e.parked[runID]
+		e.parked[runID] = true
+		onParked := e.onParked
+		e.mu.Unlock()
+		if !parked && onParked != nil {
+			onParked()
+		}
+		select {
+		case <-over:
+		case <-ctx.Done():
+			e.mu.Lock()
+			delete(e.parked, runID)
+			e.mu.Unlock()
+			return false
+		}
+	}
+}
+
+// RecoverStepRuns takes up the linear runs the previous daemon left running: a run waiting for an agent whose turn outlived that daemon waits on, a run between two steps continues with the next one, and any other fails, since repeating a step that was cut short may not be safe. The owner calls it once, together with RecoverMachineRuns.
+func (e *Engine) RecoverStepRuns() {
+	if e.store == nil {
+		return
+	}
+	runs, err := e.store.ListWorkflowRuns("", 200)
+	if err != nil {
+		return
+	}
+	for _, run := range runs {
+		if run.CurrentState != "" || run.Status != "running" || run.StartedAt.After(e.startedAt) {
+			continue
+		}
+		e.mu.Lock()
+		_, already := e.active[run.ID]
+		e.mu.Unlock()
+		if already {
+			continue
+		}
+		wf, ok, err := e.store.GetWorkflow(run.WorkflowID)
+		if idx, resumable := e.resumableStep(run); err == nil && ok && resumable && sameSteps(wf, run) {
+			ctx, cancel := context.WithCancel(context.Background())
+			e.mu.Lock()
+			e.active[run.ID] = cancel
+			e.mu.Unlock()
+			if e.onUpdate != nil {
+				e.onUpdate(run)
+			}
+			go e.executeRunFrom(ctx, wf, run, idx)
+			continue
+		}
+		now := time.Now().UTC()
+		for i := range run.Steps {
+			if st := &run.Steps[i]; st.Status == "running" {
+				st.Status, st.Error, st.FinishedAt = "failed", errRunInterrupted.Error(), &now
+			}
+		}
+		run.Status, run.Error, run.FinishedAt = "failed", errRunInterrupted.Error(), &now
+		_ = e.store.SaveWorkflowRun(run)
+	}
+}
+
+var errRunInterrupted = errors.New("the daemon stopped before the workflow run finished")
+
+// resumableStep returns the step a linear run left running continues with.
+func (e *Engine) resumableStep(run protocol.WorkflowRun) (int, bool) {
+	for i, st := range run.Steps {
+		switch {
+		case st.Status == "running" && st.Kind == "agent" && st.AgentID != "":
+			// The agent manager settled every turn that ended with the previous daemon, so a running agent is still at this step.
+			ag, ok := e.agents.Get(st.AgentID)
+			return i, ok && ag.Status == protocol.AgentStatusRunning
+		case st.Status == "pending":
+			// Every step before it is settled and it has not started.
+			return i, true
+		case st.Status == "running", st.Status == "failed":
+			return 0, false
+		}
+	}
+	return 0, false
+}
+
+// sameSteps reports whether wf still has the steps run was started with.
+func sameSteps(wf protocol.WorkflowSpec, run protocol.WorkflowRun) bool {
+	return slices.EqualFunc(wf.Steps, run.Steps, func(a protocol.WorkflowStep, b protocol.WorkflowStepRun) bool {
+		return a.ID == b.StepID && a.Kind == b.Kind
+	})
+}
+
 func (e *Engine) executeRun(ctx context.Context, wf protocol.WorkflowSpec, run protocol.WorkflowRun) {
 	e.executeRunFrom(ctx, wf, run, 0)
 }
 
 func (e *Engine) executeRunFrom(ctx context.Context, wf protocol.WorkflowSpec, run protocol.WorkflowRun, startIdx int) {
+	// The caller of Run still reads the run it got.
+	run.Steps = slices.Clone(run.Steps)
 	defer func() {
 		e.mu.Lock()
 		delete(e.active, run.ID)
@@ -445,6 +591,12 @@ func (e *Engine) executeRunFrom(ctx context.Context, wf protocol.WorkflowSpec, r
 	var runErr error
 	for i := startIdx; i < len(wf.Steps); i++ {
 		step := wf.Steps[i]
+		// An agent the previous daemon started for this step goes on.
+		agentID := run.Steps[i].AgentID
+		if agentID == "" && !e.waitRestartHold(ctx, run.ID) && e.closing.Load() {
+			// The next daemon continues with this step.
+			return
+		}
 		if ctx.Err() != nil {
 			runErr = ctx.Err()
 			break
@@ -467,7 +619,19 @@ func (e *Engine) executeRunFrom(ctx context.Context, wf protocol.WorkflowSpec, r
 			}
 			continue
 		}
-		stepRes, err := e.runStep(ctx, run.Cwd, step, run.Variables, outputs, exitCodes)
+		if agentID == "" {
+			run.Steps[i].Status, run.Steps[i].StartedAt = "running", time.Now().UTC()
+			persist()
+		}
+		stepRes, err := e.runStep(ctx, run.Cwd, step, run.Variables, outputs, exitCodes, agentID, func(id string) {
+			run.Steps[i].AgentID = id
+			persist()
+		})
+		if ctx.Err() != nil && e.closing.Load() && run.Steps[i].AgentID != "" {
+			// The agent's turn may outlive this daemon; the next one settles the step.
+			return
+		}
+		stepRes.StartedAt = run.Steps[i].StartedAt
 		run.Steps[i] = stepRes
 		outputs[step.ID] = stepRes.Output
 		exitCodes[step.ID] = stepRes.ExitCode
@@ -572,6 +736,7 @@ func (e *Engine) runGateStep(
 	}
 }
 
+// runStep runs one step. agentID is the agent that already works on an agent step; started hears the agent a step creates, and is nil for a step inside another one.
 func (e *Engine) runStep(
 	ctx context.Context,
 	defaultCwd string,
@@ -579,6 +744,8 @@ func (e *Engine) runStep(
 	vars map[string]string,
 	outputs map[string]string,
 	exitCodes map[string]int,
+	agentID string,
+	started func(agentID string),
 ) (protocol.WorkflowStepRun, error) {
 	sr := protocol.WorkflowStepRun{
 		StepID:    step.ID,
@@ -632,33 +799,39 @@ func (e *Engine) runStep(
 		return finish("completed", nil)
 
 	case "agent":
-		prompt := interpolate(step.Prompt, vars, outputs, exitCodes)
-		prov := step.Provider
-		if prov == "" {
-			prov = "demo"
+		if agentID == "" {
+			prompt := interpolate(step.Prompt, vars, outputs, exitCodes)
+			prov := step.Provider
+			if prov == "" {
+				prov = "demo"
+			}
+			ag, err := e.agents.Create(protocol.CreateAgentRequest{
+				Cwd: cwd,
+				Config: protocol.AgentConfig{
+					Provider: prov,
+					Model:    step.Model,
+					Mode:     step.Mode,
+					Title:    "Workflow · " + step.Name,
+					Labels:   map[string]string{LabelWorkflowState: step.ID},
+				},
+				Prompt: prompt,
+			})
+			if err != nil {
+				return finish("failed", err)
+			}
+			agentID = ag.ID
+			if started != nil {
+				started(agentID)
+			}
 		}
-		ag, err := e.agents.Create(protocol.CreateAgentRequest{
-			Cwd: cwd,
-			Config: protocol.AgentConfig{
-				Provider: prov,
-				Model:    step.Model,
-				Mode:     step.Mode,
-				Title:    "Workflow · " + step.Name,
-				Labels:   map[string]string{LabelWorkflowState: step.ID},
-			},
-			Prompt: prompt,
-		})
-		if err != nil {
-			return finish("failed", err)
-		}
-		sr.AgentID = ag.ID
-		res, err := e.agents.WaitForFinish(stepCtx, ag.ID)
+		sr.AgentID = agentID
+		res, err := e.agents.WaitForFinish(stepCtx, agentID)
 		if err != nil {
 			return finish("failed", err)
 		}
 		if res.TimedOut {
 			if !e.closing.Load() {
-				_ = e.agents.Abort(ag.ID)
+				_ = e.agents.Abort(agentID)
 			}
 			return finish("failed", stepCtx.Err())
 		}
@@ -679,7 +852,7 @@ func (e *Engine) runStep(
 		}
 		var lastOut string
 		for _, sub := range branch {
-			subRes, err := e.runStep(stepCtx, cwd, sub, vars, outputs, exitCodes)
+			subRes, err := e.runStep(stepCtx, cwd, sub, vars, outputs, exitCodes, "", nil)
 			outputs[sub.ID] = subRes.Output
 			exitCodes[sub.ID] = subRes.ExitCode
 			lastOut = subRes.Output
@@ -700,7 +873,7 @@ func (e *Engine) runStep(
 			wg.Add(1)
 			go func(b protocol.WorkflowStep) {
 				defer wg.Done()
-				res, err := e.runStep(stepCtx, cwd, b, vars, outputs, exitCodes)
+				res, err := e.runStep(stepCtx, cwd, b, vars, outputs, exitCodes, "", nil)
 				mu.Lock()
 				outputs[b.ID] = res.Output
 				exitCodes[b.ID] = res.ExitCode

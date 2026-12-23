@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"sort"
@@ -535,6 +536,8 @@ func (e *Engine) startNextQueued(workflowID, key string) {
 // driveMachine executes states until the run reaches a terminal status. Every attempt is persisted before and after it runs.
 func (e *Engine) driveMachine(ctx context.Context, wf protocol.WorkflowSpec, run protocol.WorkflowRun) {
 	defer e.release(run)
+	// The caller of Run still reads the run it got.
+	run.LoopCounts = maps.Clone(run.LoopCounts)
 	if run.LoopCounts == nil {
 		run.LoopCounts = map[string]int{}
 	}
@@ -581,6 +584,9 @@ func (e *Engine) driveMachine(ctx context.Context, wf protocol.WorkflowSpec, run
 			return
 		}
 		stateID := run.CurrentState
+		if _, resuming := resumableAttempt(run, stateID); !resuming && !e.waitRestartHold(runCtx, run.ID) {
+			continue
+		}
 		step, ok := wf.States[stateID]
 		if !ok {
 			finish("failed", fmt.Sprintf("state %q does not exist", stateID), nil)

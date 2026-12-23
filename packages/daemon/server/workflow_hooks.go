@@ -37,8 +37,9 @@ func (d *Daemon) wireWorkflowHooks() {
 		})
 		return wtDir, nil
 	})
-	// Resume interrupted state-machine runs only now that worktree targets can be served.
+	// Resume interrupted runs only now that worktree targets can be served.
 	d.workflows.RecoverMachineRuns()
+	d.workflows.RecoverStepRuns()
 
 	var mu sync.Mutex
 	last := map[string]protocol.AgentStatus{}

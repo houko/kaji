@@ -8,10 +8,12 @@ export const LATEST_RELEASE_URL = `${RELEASES_URL}/latest`;
 const LATEST_FILES = `${LATEST_RELEASE_URL}/download`;
 
 export type Platform = "macos" | "windows" | "linux";
-export type PackageFormat = "dmg" | "exe" | "appimage" | "deb" | "arch";
+export type PackageFormat = "dmg" | "exe" | "x64" | "arm64";
 
 export const INSTALL_COMMANDS = {
-  unix: `curl -fsSL ${LATEST_FILES}/install.sh | sh`,
+  macos: `curl -fsSL ${LATEST_FILES}/install.sh | sh`,
+  // Kaji has no desktop app on Linux, only the background service.
+  linux: `curl -fL --create-dirs -o ~/.local/bin/kaji-cli ${LATEST_FILES}/kaji-cli-linux-amd64 && chmod +x ~/.local/bin/kaji-cli && ~/.local/bin/kaji-cli daemon service install`,
   windows: `irm ${LATEST_FILES}/install.ps1 | iex`,
 } as const;
 
@@ -26,9 +28,8 @@ export const PACKAGES: Record<Platform, { format: PackageFormat; file: RegExp }[
   macos: [{ format: "dmg", file: /-macos-arm64\.dmg$/ }],
   windows: [{ format: "exe", file: /-windows-x64-setup\.exe$/ }],
   linux: [
-    { format: "appimage", file: /-linux-x64\.AppImage$/ },
-    { format: "deb", file: /-linux-x64\.deb$/ },
-    { format: "arch", file: /-linux-x64\.pkg\.tar\.gz$/ },
+    { format: "x64", file: /^kaji-cli-linux-amd64$/ },
+    { format: "arm64", file: /^kaji-cli-linux-arm64$/ },
   ],
 };
 

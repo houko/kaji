@@ -94,12 +94,8 @@ describe("command line reference", () => {
 
 describe("downloads", () => {
   const names = [
-    "kaji-0.1.0.1-linux-x64.AppImage",
-    "kaji-0.1.0.1-linux-x64.AppImage.sha256",
-    "kaji-0.1.0.1-linux-x64.AppImage.zsync",
-    "kaji-0.1.0.1-linux-x64.deb",
-    "kaji-0.1.0.1-linux-x64.pkg.tar.gz",
-    "kaji-0.1.0.1-linux-x64.pkg.tar.gz.sha256",
+    "kaji-cli-linux-amd64",
+    "kaji-cli-linux-arm64",
     "kaji-0.1.0.1-macos-arm64.dmg.sha256",
     "kaji-0.1.0.1-macos-arm64.dmg",
     "kaji-0.1.0.1-windows-x64-setup.exe.sha256",
@@ -114,9 +110,8 @@ describe("downloads", () => {
   it.each<[Platform, Parameters<typeof findFile>[2], string]>([
     ["macos", "dmg", "kaji-0.1.0.1-macos-arm64.dmg"],
     ["windows", "exe", "kaji-0.1.0.1-windows-x64-setup.exe"],
-    ["linux", "appimage", "kaji-0.1.0.1-linux-x64.AppImage"],
-    ["linux", "deb", "kaji-0.1.0.1-linux-x64.deb"],
-    ["linux", "arch", "kaji-0.1.0.1-linux-x64.pkg.tar.gz"],
+    ["linux", "x64", "kaji-cli-linux-amd64"],
+    ["linux", "arm64", "kaji-cli-linux-arm64"],
   ])("finds the %s %s package, not its checksum", (platform, format, name) => {
     expect(findFile(release, platform, format)?.name).toBe(name);
     expect(findFile(undefined, platform, format)).toBeUndefined();

@@ -13,7 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/client"
 )
 
-// newDaemonBusyCmd shows the work a daemon restart would cut short: running turns, schedule runs, workflow runs and agent moves block it; terminals survive it.
+// newDaemonBusyCmd shows the work a daemon restart would cut short: running turns, schedule runs, workflow runs and agent moves block it; terminals and the turns in worker processes survive it.
 func newDaemonBusyCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "busy",
@@ -46,6 +46,9 @@ func newDaemonBusyCmd() *cobra.Command {
 				}
 				if b.PendingPermissions > 0 {
 					fmt.Printf("Waiting for permission: %d\n", b.PendingPermissions)
+				}
+				if b.DetachedTurns > 0 {
+					fmt.Printf("Agent turns (kept across a restart): %d\n", b.DetachedTurns)
 				}
 				fmt.Printf("Terminals (kept across a restart): %d\n", b.Terminals)
 				if b.PreparingRestart {

@@ -51,7 +51,10 @@ func PairLimitedDevice(t *testing.T, app *nsgotest.App, d *server.Daemon, name s
 		t.Fatalf("invitation for %s has no pairing link: %+v", name, inv.Offer)
 	}
 	app.WaitFor("id:add-host-url", 3*time.Second)
-	app.Type("id:add-host-name", name)
+	// A phone asks only for the link.
+	if app.Exists("id:add-host-name") {
+		app.Type("id:add-host-name", name)
+	}
 	app.Type("id:add-host-url", inv.Link)
 	app.Press("id:add-host-submit")
 	app.WaitForGone("id:add-host-dialog", 5*time.Second)

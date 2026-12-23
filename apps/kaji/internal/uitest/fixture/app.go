@@ -19,6 +19,9 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// DemoStart is how long a test waits for the demo workspace to open. The daemon runs several git commands before it answers and the app gives it 15 seconds, which a loaded machine can come close to.
+const DemoStart = 20 * time.Second
+
 func StartTestApp(t *testing.T, w, h core.Points, opts ...nsgotest.Option) (*nsgotest.App, *server.Daemon) {
 	t.Helper()
 	d, err := server.Start(server.Options{

@@ -5,6 +5,7 @@ package agentworker
 import (
 	"context"
 	"errors"
+	"log"
 	"net"
 	"sync"
 	"time"
@@ -36,8 +37,10 @@ type client struct {
 	discarded map[string]bool
 	asks      map[string]context.CancelFunc
 	// session holds the callbacks for what happens outside a turn: those of the latest turn, or of ResumeSession.
-	session    *providers.TurnRequest
-	drained    func()
+	session *providers.TurnRequest
+	drained func()
+	// commands keeps the slash commands the agent advertises; nil when nobody lists them.
+	commands   providers.CommandsKeeper
 	background int
 	subagents  map[string]bool
 	detached   bool
@@ -49,6 +52,8 @@ type clientTurn struct {
 	id   string
 	req  providers.TurnRequest
 	sink providers.EventSink
+	// held is set once the worker has the turn; guarded by client.mu.
+	held bool
 	// ctx ends the turn's prompts with the turn.
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -196,6 +201,12 @@ func (c *client) tell(method string, params any) {
 	go func() { _ = c.call(context.Background(), method, params) }()
 }
 
+func (c *client) keepCommands(k providers.CommandsKeeper) {
+	c.mu.Lock()
+	c.commands = k
+	c.mu.Unlock()
+}
+
 func (c *client) register(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) *clientTurn {
 	t := &clientTurn{id: req.TurnID, req: req, sink: sink, done: make(chan struct{})}
 	t.ctx, t.cancel = context.WithCancel(ctx)
@@ -207,6 +218,26 @@ func (c *client) register(ctx context.Context, req providers.TurnRequest, sink p
 	return t
 }
 
+// hold marks a turn the worker has: it goes on when the daemon ends.
+func (c *client) hold(t *clientTurn) {
+	c.mu.Lock()
+	t.held = true
+	c.mu.Unlock()
+	c.host.mu.Lock()
+	fn := c.host.onHeld
+	c.host.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
+}
+
+func (c *client) holds(turnID string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t := c.turns[turnID]
+	return t != nil && t.held && !c.over
+}
+
 func (c *client) unregister(t *clientTurn) {
 	t.cancel()
 	c.mu.Lock()
@@ -216,6 +247,9 @@ func (c *client) unregister(t *clientTurn) {
 
 // wait blocks until the turn's outcome was delivered. Canceling ctx asks the worker to stop the turn, which then reports its cancellation.
 func (c *client) wait(ctx context.Context, t *clientTurn) (providers.TurnResult, error) {
+	if t.req.SteerCh != nil {
+		go c.steer(t)
+	}
 	stop := ctx.Done()
 	for {
 		select {
@@ -240,6 +274,25 @@ func (c *client) wait(ctx context.Context, t *clientTurn) (providers.TurnResult,
 		}
 		c.unregister(t)
 		return t.result, t.err
+	}
+}
+
+// steer passes the messages the user sends into the running turn to the worker.
+func (c *client) steer(t *clientTurn) {
+	for {
+		select {
+		case text, ok := <-t.req.SteerCh:
+			if !ok {
+				return
+			}
+			if err := c.call(context.Background(), methodSteer, steerParams{TurnID: t.id, Text: text}); err != nil {
+				log.Printf("agent %s: steer turn %s: %v", c.agentID, t.id, err)
+			}
+		case <-t.done:
+			return
+		case <-c.gone:
+			return
+		}
 	}
 }
 
@@ -352,6 +405,13 @@ func (c *client) apply(e entry, turn *clientTurn, session *providers.TurnRequest
 		if cancel != nil {
 			cancel()
 		}
+	case kindCommands:
+		c.mu.Lock()
+		keeper := c.commands
+		c.mu.Unlock()
+		if keeper != nil {
+			keeper.SetCommands(e.Commands)
+		}
 	case kindDone:
 		if e.Result != nil {
 			turn.result = *e.Result
@@ -404,8 +464,9 @@ func (c *client) beginAutonomous(turnID string, session *providers.TurnRequest) 
 		var done func(providers.TurnResult, error)
 		if ctx, sink, done, ok = starter.ResumeAutonomousTurn(turnID); ok {
 			req := *session
-			req.TurnID = turnID
+			req.TurnID, req.SteerCh = turnID, nil
 			turn := c.register(ctx, req, sink)
+			c.hold(turn)
 			go func() {
 				res, err := c.wait(ctx, turn)
 				if errors.Is(err, providers.ErrTurnDetached) {
@@ -450,6 +511,8 @@ func (c *client) ask(ctx context.Context, req *providers.TurnRequest, e entry) {
 			var resp protocol.PermissionResponseRequest
 			resp, err = req.AskPermissionDetailed(ctx, *e.Permission)
 			a.Permission = &resp
+		} else if req.AskQuestion == nil {
+			err = errors.New("nobody can answer questions of this agent")
 		} else {
 			var resp protocol.QuestionAnswerRequest
 			resp, err = req.AskQuestion(ctx, *e.Question)

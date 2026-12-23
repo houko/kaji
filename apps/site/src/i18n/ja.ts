@@ -26,7 +26,7 @@ export const ja: Messages = {
     download: {
       title: "Kaji のダウンロード（macOS、Windows、Linux）",
       description:
-        "macOS、Windows、Linux 向けに、Kaji の最新デスクトップアプリと単体のコマンドラインツールを配布しています。",
+        "macOS と Windows 向けの最新デスクトップアプリ、Linux 向けのバックグラウンドサービス、単体のコマンドラインツールを配布しています。",
     },
   },
   nav: {
@@ -61,7 +61,7 @@ export const ja: Messages = {
       lead: "Claude Code や Codex、OpenCode をはじめ、数十種類のコーディングエージェントを 1 つのデスクトップアプリで動かせます。エージェントが別のエージェントに作業を任せることもでき、変更はターンごとに確認できます。",
       download: "{platform} 版をダウンロード",
       downloadAny: "Kaji をダウンロード",
-      platforms: "macOS、Windows、Linux 対応",
+      platforms: "デスクトップアプリは macOS と Windows に対応。エージェントは Linux でも動きます。",
       imageAlt: "エージェントとのチャット、プロジェクトのファイル、ツールバーを表示した Kaji のワークスペース",
     },
     agents: {
@@ -118,7 +118,7 @@ export const ja: Messages = {
         },
         {
           title: "SSH",
-          text: "既存の SSH 設定をそのまま使います。OS と CPU の種類が手元と同じ Mac または Linux のコンピューターには、Kaji が自身をインストールできます。",
+          text: "既存の SSH 設定をそのまま使います。接続できる Mac や Linux のコンピューターには、Kaji が自身をインストールできます。",
         },
         {
           title: "エージェントの移動",
@@ -271,22 +271,25 @@ export const ja: Messages = {
       requires: "64 ビット x86",
       note: "インストーラーにはまだ署名がないため、Windows が発行元不明の警告を表示することがあります。",
     },
-    linux: { name: "Linux", requires: "64 ビット x86、GTK 4.14 以降" },
+    linux: {
+      name: "Linux",
+      requires: "サービスのみ、デスクトップアプリなし",
+      note: "エージェントは Linux 側で動きます。Mac または Windows の Kaji から、SSH か Tailscale で接続して操作します。",
+    },
     formats: {
       dmg: "ディスクイメージ",
       exe: "インストーラー",
-      appimage: "AppImage",
-      deb: "Debian、Ubuntu",
-      arch: "Arch Linux",
+      x64: "64 ビット x86",
+      arm64: "64 ビット ARM",
     },
     terminal: "ターミナルからインストール",
-    terminalUnix: "macOS、Debian、Ubuntu、Arch",
+    terminalLinux: "Linux（64 ビット x86）",
     terminalWindows: "Windows PowerShell",
     cli: "コマンドラインツールのみ",
     cliText: "サーバーやスクリプト向けの単一ファイルです。デスクトップアプリには最初から含まれています。",
     phone: "スマートフォン",
     phoneText: "iPhone 版と Android 版はまだリリースしていません。",
     updates:
-      "Kaji は自動で更新されます。バックグラウンドサービスの再起動は、エージェントが待機中になるまで行いません。",
+      "Kaji は自動で更新されます。macOS と Linux では、バックグラウンドサービスの再起動中もエージェントとターミナルは動き続けます。Windows では、エージェントが待機中になるまで再起動を待ちます。",
   },
 };

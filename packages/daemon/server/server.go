@@ -361,6 +361,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.bots = d.newBotsService()
 	sched.SetRuntimeListener(func(snap protocol.ScheduleRuntimeSnapshot) {
 		d.broadcastSessionEvent(protocol.MsgScheduleRuntimeSnapshot, snap)
+		d.busyChanged()
 		// A freed run slot may let a board's auto-run start its next card.
 		d.boards.Kick()
 	})
@@ -448,8 +449,6 @@ func Start(opts Options) (*Daemon, error) {
 	d.recoverShipState()
 	d.scheduleWorkspaceCleanup()
 	d.startSearchBackfill()
-	// Resume any agents that were active before a graceful restart.
-	go d.agents.ResumeRecoveredAgents("")
 
 	addr := opts.ListenAddr
 	if addr == "" {
@@ -514,9 +513,12 @@ func Start(opts Options) (*Daemon, error) {
 		_ = d.httpServer.Serve(ln)
 	}()
 	d.startPluginRuntime()
+	d.schedules.ResumeRuns()
 	// Prompts the previous daemon held for its restart start now.
 	d.agents.ReattachSessions()
 	go d.agents.ResumeHeldTurns()
+	// Agents whose turn ended with the previous daemon continue. Not before the port is open: a daemon that cannot open it closes at once, and closing marks the agents that go on in their workers too.
+	go d.agents.ResumeRecoveredAgents("")
 	if opts.StudioPractice {
 		d.bots.StartPractice(func(err error) { d.logger().Error("studio rehearsal paused", "error", err) })
 	}
@@ -632,6 +634,9 @@ func (d *Daemon) Close() {
 	}
 	d.stopSnoozeWake()
 	d.attnDispatch.Wait()
+	if d.agents != nil {
+		d.agents.CloseCheckpoints()
+	}
 	if d.store != nil {
 		_ = d.store.Close()
 	}

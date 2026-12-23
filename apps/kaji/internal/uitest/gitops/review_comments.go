@@ -22,7 +22,7 @@ func ReviewCommentColumn(t *testing.T) {
 	app, d := fixture.StartTestApp(t, 1440, 900, nsgotest.Environment(core.Environment{HardwareKeyboard: true}))
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
 	cl := fixture.DialTestDaemon(t, d)
@@ -175,7 +175,7 @@ func ReviewThreadsMovedToReview(t *testing.T) {
 	app, d := fixture.StartTestApp(t, 1440, 900)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 	demoDir := fixture.DemoWorkspaceCwd(t, d)
 	originDir := filepath.Join(t.TempDir(), "origin.git")

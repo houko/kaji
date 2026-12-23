@@ -120,10 +120,13 @@ func styleSelector(cx *core.Scope, d *state.DesignDraft) core.Node {
 func agentIdentity(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
-		ui.Icon(func() *core.SVG {
-			provider := app.ComposerProvider.Get()
-			return theme.ProviderIconSVG(provider, app.ProviderExtends(provider), cx.Dark())
-		}, 14, colors.Muted),
+		// SVGFunc reads the providers for the icon alone: ui.Icon would read them for the whole composer and rebuild it, dropping focus and presses, whenever they refresh.
+		core.Icon{Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)},
+			StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
+			SVGFunc: func() *core.SVG {
+				provider := app.ComposerProvider.Get()
+				return theme.ProviderIconSVG(provider, app.ProviderExtends(provider), cx.Dark())
+			}},
 		core.Text{MaxLines: 1, Style: core.Style{FontSize: 12, FontWeight: ui.Medium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 			ContentFunc: func() string {
 				if model := app.ComposerModel.Get(); model != "" {

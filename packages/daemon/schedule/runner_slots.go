@@ -20,6 +20,7 @@ const userActiveWindow = time.Minute
 // inflightRun is the run a schedule has in flight.
 type inflightRun struct {
 	runID     string
+	agentID   string
 	phase     string
 	startedAt time.Time
 }
@@ -168,12 +169,13 @@ func (r *Runner) takeSlot(sc protocol.Schedule, run protocol.ScheduleRun, manual
 	return true, nil
 }
 
-func (r *Runner) setPhase(scheduleID, phase string) {
+// setWorking moves the schedule's run to its agent's turn.
+func (r *Runner) setWorking(scheduleID, agentID string) {
 	r.mu.Lock()
 	f := r.inflight[scheduleID]
-	changed := f != nil && f.phase != phase
+	changed := f != nil && (f.phase != protocol.ScheduleRunPhaseRunning || f.agentID != agentID)
 	if changed {
-		f.phase = phase
+		f.phase, f.agentID = protocol.ScheduleRunPhaseRunning, agentID
 	}
 	r.mu.Unlock()
 	if changed {
@@ -279,7 +281,7 @@ func (r *Runner) Runtime() protocol.ScheduleRuntimeSnapshot {
 		Waiting:           slices.Clone(r.waiting),
 	}
 	for id, f := range r.inflight {
-		snap.InFlight = append(snap.InFlight, protocol.ScheduleInFlightRun{ScheduleID: id, RunID: f.runID, Phase: f.phase, StartedAt: f.startedAt})
+		snap.InFlight = append(snap.InFlight, protocol.ScheduleInFlightRun{ScheduleID: id, RunID: f.runID, AgentID: f.agentID, Phase: f.phase, StartedAt: f.startedAt})
 	}
 	r.mu.Unlock()
 	slices.SortFunc(snap.InFlight, func(a, b protocol.ScheduleInFlightRun) int {

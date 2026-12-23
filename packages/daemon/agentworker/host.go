@@ -18,7 +18,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
-	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 const (
@@ -51,6 +50,8 @@ type Host struct {
 	clients  map[string]*client
 	starting map[string]*sync.Mutex
 	detached bool
+	// onHeld hears that a worker took a turn.
+	onHeld func()
 }
 
 var _ providers.SessionHost = (*Host)(nil)
@@ -147,7 +148,7 @@ func (h *Host) forget(c *client) {
 }
 
 // acquire returns the agent's worker, starting one when there is none. An idle worker of another build is replaced; one that still has work keeps it.
-func (h *Host) acquire(ctx context.Context, agentID string) (*client, error) {
+func (h *Host) acquire(ctx context.Context, agentID, kind string) (*client, error) {
 	h.mu.Lock()
 	lock := h.starting[agentID]
 	if lock == nil {
@@ -160,6 +161,9 @@ func (h *Host) acquire(ctx context.Context, agentID string) (*client, error) {
 
 	if c := h.client(agentID); c != nil {
 		if c.state.Build == h.build || c.busy() {
+			if c.state.Wire == wireClaudeOnly && kind != "claude" {
+				return nil, errors.New("its worker of an earlier Kaji still has work and only runs Claude")
+			}
 			return c, nil
 		}
 		c.exit()
@@ -262,7 +266,7 @@ func (h *Host) dial(agentID, socket string) (*client, error) {
 	if err == nil {
 		c.state, err = decode[attachState](raw)
 	}
-	if err == nil && c.state.Wire != wireVersion {
+	if err == nil && (c.state.Wire < wireClaudeOnly || c.state.Wire > wireVersion) {
 		_, _ = c.conn.Call(ctx, methodExit, struct{}{})
 		err = fmt.Errorf("it speaks version %d of the worker protocol", c.state.Wire)
 	}
@@ -287,6 +291,19 @@ func (h *Host) LiveTurns(agentID string) ([]providers.LiveTurn, bool) {
 	return turns, true
 }
 
+// HoldsTurn implements providers.SessionHost.
+func (h *Host) HoldsTurn(agentID, turnID string) bool {
+	c := h.client(agentID)
+	return c != nil && c.holds(turnID)
+}
+
+// OnTurnHeld sets the callback that hears each turn a worker took, from when on HoldsTurn reports it.
+func (h *Host) OnTurnHeld(fn func()) {
+	h.mu.Lock()
+	h.onHeld = fn
+	h.mu.Unlock()
+}
+
 // ResumeSession implements providers.SessionHost.
 func (h *Host) ResumeSession(req providers.TurnRequest, drained func()) {
 	c := h.client(req.AgentID)
@@ -309,7 +326,9 @@ func (h *Host) ResumeTurn(ctx context.Context, req providers.TurnRequest, sink p
 			profile = t.ProfileID
 		}
 	}
-	res, err := c.wait(ctx, c.register(ctx, req, sink))
+	turn := c.register(ctx, req, sink)
+	c.hold(turn)
+	res, err := c.wait(ctx, turn)
 	if res.Persistence != nil && profile != "" {
 		// A turn started through its profile reports the profile as the session's provider.
 		res.Persistence.Provider = profile
@@ -340,43 +359,45 @@ func (h *Host) Prune(keep func(agentID string) bool) {
 }
 
 // Wrap implements providers.SessionHost.
-func (h *Host) Wrap(claude *providers.ClaudeProvider, conf protocol.ProviderUserConf) providers.Provider {
-	return &hosted{ClaudeProvider: claude, host: h, conf: conf}
+func (h *Host) Wrap(p providers.Provider, adapter providers.Adapter) providers.Provider {
+	return &hosted{Provider: p, host: h, adapter: adapter}
 }
 
-// hosted is the Claude provider with its interactive sessions running in workers. Turns without a caller that can take them up again, such as title generation, stay in the daemon.
+// hosted is a provider with its interactive sessions running in workers. Turns without a caller that can take them up again, such as title generation, stay in the daemon.
 type hosted struct {
-	*providers.ClaudeProvider
-	host *Host
-	conf protocol.ProviderUserConf
+	providers.Provider
+	host    *Host
+	adapter providers.Adapter
 }
 
 func (p *hosted) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
-	if !req.Detachable || req.AgentID == "" || req.TurnID == "" {
-		return p.ClaudeProvider.RunTurn(ctx, req, sink)
-	}
-	res, ran, err := p.run(ctx, startParams{Conf: p.conf, Request: requestToWire(req)}, req, sink)
+	res, ran, err := p.run(ctx, startParams{Adapter: p.adapter, Request: requestToWire(req)}, req, sink)
 	if !ran {
-		return p.ClaudeProvider.RunTurn(ctx, req, sink)
+		return p.Provider.RunTurn(ctx, req, sink)
 	}
 	return res, err
 }
 
+// Compact implements providers.Compactor.
 func (p *hosted) Compact(ctx context.Context, req providers.CompactRequest, sink providers.EventSink) (providers.TurnResult, error) {
-	if !req.Detachable || req.AgentID == "" || req.TurnID == "" {
-		return p.ClaudeProvider.Compact(ctx, req, sink)
+	compactor, ok := p.Provider.(providers.Compactor)
+	if !ok {
+		return providers.TurnResult{}, providers.ErrCompactionUnsupported
 	}
-	res, ran, err := p.run(ctx, startParams{Conf: p.conf, Request: requestToWire(req.TurnRequest), Compact: true, Instructions: req.Instructions}, req.TurnRequest, sink)
+	res, ran, err := p.run(ctx, startParams{Adapter: p.adapter, Request: requestToWire(req.TurnRequest), Compact: true, Instructions: req.Instructions}, req.TurnRequest, sink)
 	if !ran {
-		return p.ClaudeProvider.Compact(ctx, req, sink)
+		return compactor.Compact(ctx, req, sink)
 	}
 	return res, err
 }
 
-// run runs a turn in the agent's worker. ran is false when no worker could be started; the daemon then runs the turn itself, which only costs the turn its independence from the daemon.
+// run runs a turn in the agent's worker. ran is false when the turn belongs in the daemon, or when no worker could be started; the latter only costs the turn its independence from the daemon.
 func (p *hosted) run(ctx context.Context, params startParams, req providers.TurnRequest, sink providers.EventSink) (res providers.TurnResult, ran bool, err error) {
+	if !req.Detachable || req.AgentID == "" || req.TurnID == "" {
+		return providers.TurnResult{}, false, nil
+	}
 	for attempt := 0; ; attempt++ {
-		c, err := p.host.acquire(ctx, req.AgentID)
+		c, err := p.host.acquire(ctx, req.AgentID, p.adapter.Kind)
 		if err != nil {
 			if ctx.Err() != nil {
 				return providers.TurnResult{}, true, ctx.Err()
@@ -384,6 +405,8 @@ func (p *hosted) run(ctx context.Context, params startParams, req providers.Turn
 			log.Printf("agent %s: %v; running the turn in the daemon", req.AgentID, err)
 			return providers.TurnResult{}, false, nil
 		}
+		keeper, _ := p.Provider.(providers.CommandsKeeper)
+		c.keepCommands(keeper)
 		turn := c.register(ctx, req, sink)
 		if err := c.call(ctx, methodStart, params); err != nil {
 			c.unregister(turn)
@@ -398,6 +421,7 @@ func (p *hosted) run(ctx context.Context, params startParams, req providers.Turn
 			}
 			return providers.TurnResult{}, true, err
 		}
+		c.hold(turn)
 		res, err := c.wait(ctx, turn)
 		return res, true, err
 	}
@@ -405,7 +429,7 @@ func (p *hosted) run(ctx context.Context, params startParams, req providers.Turn
 
 // CloseSession ends the agent's session, wherever it runs.
 func (p *hosted) CloseSession(agentID string) {
-	p.ClaudeProvider.CloseSession(agentID)
+	closeSession(p.Provider, agentID)
 	if c := p.host.client(agentID); c != nil {
 		_ = c.call(context.Background(), methodClose, struct{}{})
 	}
@@ -415,5 +439,11 @@ func (p *hosted) StopBackgroundWork(ctx context.Context, agentID, itemID string)
 	if c := p.host.client(agentID); c != nil {
 		return c.call(ctx, methodStop, stopParams{ItemID: itemID})
 	}
-	return p.ClaudeProvider.StopBackgroundWork(ctx, agentID, itemID)
+	if st, ok := p.Provider.(providers.BackgroundWorkStopper); ok {
+		return st.StopBackgroundWork(ctx, agentID, itemID)
+	}
+	return errors.New("background work is no longer available")
 }
+
+// SupportsLaunchWrap implements providers.LaunchWrapper.
+func (p *hosted) SupportsLaunchWrap() bool { return providers.SupportsLaunchWrap(p.Provider) }

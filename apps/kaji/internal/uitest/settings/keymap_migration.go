@@ -38,7 +38,7 @@ func KeymapMigrationWhatsNew(t *testing.T) {
 	app.WaitForGone("id:changelog-dialog", 3*time.Second)
 	app.WaitFor("id:welcome-start-demo", 5*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("id:pane-chat", 5*time.Second)
 	app.Key("mod+4")
 	app.WaitFor("id:pane-diff", 3*time.Second)

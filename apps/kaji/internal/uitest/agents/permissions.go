@@ -84,7 +84,7 @@ func BackgroundWorkAndSubagentTracks(t *testing.T) {
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
 	// The demo agent delegates a survey to a subagent and leaves a watcher running in the background. The prompt goes through the daemon so the flow also runs on targets without keyboard focus.

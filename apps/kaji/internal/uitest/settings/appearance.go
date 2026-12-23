@@ -40,7 +40,7 @@ func DarkModeVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Screenshot("15-desktop-dark-welcome")
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 	fixture.ToggleReviewSplit(app)
 	app.WaitFor("id:split-pane-host", 3*time.Second)
@@ -66,7 +66,7 @@ func ProviderCatalogVisualAcceptance(t *testing.T) {
 	app, _ := fixture.StartTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
 	// The agent configuration's mode and thinking submenus come from the provider snapshot.
@@ -139,7 +139,7 @@ func VoiceDictationVisualAcceptance(t *testing.T) {
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
 	// 1. Realtime voice overlay, a long press on the composer's microphone.

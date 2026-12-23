@@ -41,7 +41,7 @@ func MobileAllScreensVisualAcceptance(t *testing.T) {
 
 	// Start a demo workspace so Projects, Fleet, Spaces, and the workspace's tools have real data.
 	fixture.StartPhoneDemo(app)
-	app.WaitFor("id:mobile-workspace-header", 8*time.Second)
+	app.WaitFor("id:mobile-workspace-header", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 8*time.Second)
 	app.Settle()
 

@@ -18,7 +18,7 @@ func GitCheckoutOpsVisualAcceptance(t *testing.T) {
 	app, _ := fixture.StartTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
 	// Git pane: base branch picker and merge menu beside the branch switcher.
@@ -118,7 +118,7 @@ func ChangeRequestsVisualAcceptance(t *testing.T) {
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
 	// Give the demo repository an origin that serves PR #57's head, as GitHub serves refs/pull/<n>/head.
@@ -195,7 +195,7 @@ func MultiForgeVisualAcceptance(t *testing.T) {
 	app, _ := fixture.StartTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 	app.Settle()
 	app.Screenshot("multi-forge-composer")

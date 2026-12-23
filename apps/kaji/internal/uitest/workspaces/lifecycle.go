@@ -74,7 +74,7 @@ func FileObservationVisualAcceptance(t *testing.T) {
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 	cwd := fixture.DemoWorkspaceCwd(t, d)
 
@@ -175,7 +175,7 @@ func TerminalDepthVisualAcceptance(t *testing.T) {
 	app, d := fixture.StartTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 
 	// Terminal pane: tabs toolbar with the live shell.
 	fixture.ShowToolPane(app, "terminal")
@@ -283,7 +283,7 @@ func WorkspaceShellVisual(t *testing.T) {
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 
 	// A second workspace in its own project, so grouping, ranges and tab switching have something to work with.
@@ -445,7 +445,7 @@ func DirtyTabCloseConfirm(t *testing.T) {
 	app := fixture.StartShellTestApp(t, state.BootOptions{SkipFirstRun: true})
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
-	app.WaitFor("id:explorer-file-notes.md", 5*time.Second)
+	app.WaitFor("id:explorer-file-notes.md", fixture.DemoStart)
 	app.Press("id:explorer-file-notes.md")
 	app.WaitFor("id:editor-tab-notes.md", 3*time.Second)
 	// Markdown opens in the rendered preview; Source shows the editor.

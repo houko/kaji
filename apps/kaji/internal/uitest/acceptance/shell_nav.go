@@ -73,7 +73,7 @@ func AcceptShellNavigation(t *testing.T) {
 
 	// 2. The demo workspace from the empty list opens it.
 	app.Press("id:sidebar-empty-demo")
-	app.WaitFor("id:workspace-surface", 10*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	fixture.WaitState(t, app, 5*time.Second, func() bool { return st.SelectedWorkspaceID.GetUntracked() != "" })
 	demoID := fixture.ReadState(app, st.SelectedWorkspaceID.GetUntracked)
 	app.WaitFor("id:ws-row-"+demoID, 5*time.Second)
@@ -402,7 +402,7 @@ func MotionIsolation(t *testing.T) {
 	st := get()
 	app.WaitFor("id:sidebar-empty-demo", 5*time.Second)
 	app.Press("id:sidebar-empty-demo")
-	app.WaitFor("text:Analysis for", 6*time.Second)
+	app.WaitFor("text:Analysis for", fixture.DemoStart)
 	fixture.NewAgentDraft(app)
 	app.WaitForGone("text:Analysis for", 5*time.Second)
 	app.Advance(350 * time.Millisecond)
@@ -555,7 +555,7 @@ func DesktopNavigation(t *testing.T) {
 	}
 	capture("ide-home")
 	app.Press("id:sidebar-empty-demo")
-	app.WaitFor("text:Analysis for", 8*time.Second)
+	app.WaitFor("text:Analysis for", fixture.DemoStart)
 	fixture.NewAgentDraft(app)
 	app.WaitForGone("text:Analysis for", 5*time.Second)
 	fixture.ShowDocument(app, "design")

@@ -32,7 +32,7 @@ func CompactMobileLayout(t *testing.T) {
 		})
 	}, nsgotest.Size(390, 844))
 	fixture.StartPhoneDemo(app)
-	app.WaitFor("id:workspace-surface", 5*time.Second)
+	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
 	app.Settle()
 	if chip, mic := app.Find("id:composer-config-face").WindowFrame(), app.Find("id:composer-mic").WindowFrame(); chip.Origin.X+chip.Size.Width > mic.Origin.X+1 {

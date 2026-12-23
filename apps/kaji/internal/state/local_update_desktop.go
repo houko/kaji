@@ -200,7 +200,7 @@ func (s *AppState) ApplyLocalDaemon() {
 				}
 			}
 			if err == nil {
-				_, err = devrelease.Freeze(ctx, cl)
+				err = devrelease.Settle(ctx, cl)
 			}
 			if err != nil {
 				s.Scope.Post(func() {
@@ -320,7 +320,7 @@ func (s *AppState) RestartLocalBuild() {
 			defer cancel()
 			plan, err := u.manager.Prepare(u.Selected, v.Target)
 			if err == nil {
-				_, err = devrelease.Freeze(ctx, cl)
+				err = devrelease.Settle(ctx, cl)
 			}
 			s.Scope.Post(func() {
 				if token != u.generation || !valid() {
