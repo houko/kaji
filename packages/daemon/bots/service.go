@@ -336,6 +336,19 @@ func (s *Service) GetBot(idOrHandle string) (protocol.Bot, error) {
 	return b, nil
 }
 
+// updateBot changes the stored bot in one step. Work that read the bot earlier must save through it, never by writing its own copy back.
+func (s *Service) updateBot(id string, change func(*protocol.Bot)) (protocol.Bot, error) {
+	b, ok, err := s.deps.Store.UpdateBot(id, change)
+	if err != nil {
+		return protocol.Bot{}, err
+	}
+	if !ok {
+		return protocol.Bot{}, fmt.Errorf("bot %q not found", id)
+	}
+	s.enrichBot(&b)
+	return b, nil
+}
+
 // CreateBot creates a persistent bot folder (SOUL.md, MEMORY.md, skills/) and optional paused template schedules.
 func (s *Service) CreateBot(req protocol.BotCreateRequest) (protocol.Bot, error) {
 	var tmpl *protocol.BotTemplate
@@ -510,44 +523,45 @@ func (s *Service) CreateBot(req protocol.BotCreateRequest) (protocol.Bot, error)
 
 // UpdateBot patches a bot's metadata, provider, permission mode, paused state, or proactive settings.
 func (s *Service) UpdateBot(req protocol.BotUpdateRequest) (protocol.Bot, error) {
-	b, err := s.GetBot(req.BotID)
+	current, err := s.GetBot(req.BotID)
 	if err != nil {
 		return protocol.Bot{}, err
 	}
-	if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
-		b.Name = strings.TrimSpace(*req.Name)
-	}
-	if req.Purpose != nil {
-		b.Purpose = strings.TrimSpace(*req.Purpose)
-	}
-	if req.Mascot != nil && strings.TrimSpace(*req.Mascot) != "" {
-		b.Mascot = strings.TrimSpace(*req.Mascot)
-	}
-	if req.AvatarColor != nil && strings.TrimSpace(*req.AvatarColor) != "" {
-		b.AvatarColor = strings.TrimSpace(*req.AvatarColor)
-	}
-	if req.Provider != nil && strings.TrimSpace(*req.Provider) != "" {
-		b.Provider = strings.TrimSpace(*req.Provider)
-	}
-	if req.Model != nil {
-		b.Model = strings.TrimSpace(*req.Model)
-	}
-	if req.PermissionMode != nil && *req.PermissionMode != "" {
-		b.PermissionMode = *req.PermissionMode
-	}
-	if req.Paused != nil {
-		b.Paused = *req.Paused
-	}
-	if req.LookAroundEnabled != nil {
-		b.LookAroundEnabled = *req.LookAroundEnabled
-	}
-	if req.LookAroundHours != nil && *req.LookAroundHours > 0 {
-		b.LookAroundHours = *req.LookAroundHours
-	}
-	if req.MemoryUpkeep != nil && *req.MemoryUpkeep != "" {
-		b.MemoryUpkeep = *req.MemoryUpkeep
-	}
-	saved, err := s.deps.Store.SaveBot(b)
+	saved, err := s.updateBot(current.ID, func(b *protocol.Bot) {
+		if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
+			b.Name = strings.TrimSpace(*req.Name)
+		}
+		if req.Purpose != nil {
+			b.Purpose = strings.TrimSpace(*req.Purpose)
+		}
+		if req.Mascot != nil && strings.TrimSpace(*req.Mascot) != "" {
+			b.Mascot = strings.TrimSpace(*req.Mascot)
+		}
+		if req.AvatarColor != nil && strings.TrimSpace(*req.AvatarColor) != "" {
+			b.AvatarColor = strings.TrimSpace(*req.AvatarColor)
+		}
+		if req.Provider != nil && strings.TrimSpace(*req.Provider) != "" {
+			b.Provider = strings.TrimSpace(*req.Provider)
+		}
+		if req.Model != nil {
+			b.Model = strings.TrimSpace(*req.Model)
+		}
+		if req.PermissionMode != nil && *req.PermissionMode != "" {
+			b.PermissionMode = *req.PermissionMode
+		}
+		if req.Paused != nil {
+			b.Paused = *req.Paused
+		}
+		if req.LookAroundEnabled != nil {
+			b.LookAroundEnabled = *req.LookAroundEnabled
+		}
+		if req.LookAroundHours != nil && *req.LookAroundHours > 0 {
+			b.LookAroundHours = *req.LookAroundHours
+		}
+		if req.MemoryUpkeep != nil && *req.MemoryUpkeep != "" {
+			b.MemoryUpkeep = *req.MemoryUpkeep
+		}
+	})
 	if err != nil {
 		return protocol.Bot{}, err
 	}
@@ -693,8 +707,10 @@ func (s *Service) RunMemoryUpkeep(ctx context.Context, idOrHandle string) (proto
 	}
 
 	now := time.Now().UTC()
-	b.LastMemoryUpkeepAt = &now
-	saved, _ := s.deps.Store.SaveBot(b)
+	saved, err := s.updateBot(b.ID, func(b *protocol.Bot) { b.LastMemoryUpkeepAt = &now })
+	if err != nil {
+		return protocol.BotMemoryUpkeepResult{}, err
+	}
 	s.emitBot(&saved, saved.ID, false)
 
 	nextSnap, err := ReadMemorySnapshot(b.ID, b.Dir)
@@ -837,8 +853,11 @@ func (s *Service) Chat(ctx context.Context, req protocol.BotChatRequest) (protoc
 		}
 		ag = created
 		if private {
-			b.HomeAgentID = ag.ID
-			b, _ = s.deps.Store.SaveBot(b)
+			saved, saveErr := s.updateBot(b.ID, func(b *protocol.Bot) { b.HomeAgentID = ag.ID })
+			if saveErr != nil {
+				return protocol.BotChatResponse{}, saveErr
+			}
+			b = saved
 			s.emitBot(&b, b.ID, false)
 		}
 	}
@@ -1381,8 +1400,10 @@ func (s *Service) runLookAround(ctx context.Context, idOrHandle string, now time
 		scanAgentID = s.runLLMLookAround(ctx, b)
 	}
 
-	b.LastLookAroundAt = &now
-	saved, _ := s.deps.Store.SaveBot(b)
+	saved, err := s.updateBot(b.ID, func(b *protocol.Bot) { b.LastLookAroundAt = &now })
+	if err != nil {
+		return protocol.BotLookAroundResult{}, err
+	}
 	s.emitBot(&saved, saved.ID, false)
 
 	allOpen, _ := s.deps.Store.ListBotSuggestions(b.ID, false)
