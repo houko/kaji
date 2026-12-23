@@ -89,7 +89,7 @@ func (c *controlPage) thread(cx *core.Scope, item func() state.ControlRow, _ fun
 		Preview: r.preview,
 		Lines: func() int {
 			switch {
-			case c.view().Chips:
+			case len(c.view().Chips) > 0:
 				return 1
 			case r.tone() == phone.ToneUnread:
 				return 3
@@ -316,7 +316,7 @@ func (r controlRowState) preview() string {
 		return studioPhase(cx, row.Mission)
 	}
 	said = protocol.PlainMarkdown(said)
-	if r.view().Chips {
+	if len(r.view().Chips) > 0 {
 		return controlFirstSentence(said)
 	}
 	return said

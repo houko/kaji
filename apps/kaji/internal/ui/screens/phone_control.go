@@ -3,6 +3,7 @@ package screens
 import (
 	"cmp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -50,8 +51,9 @@ func PhoneControl(cx *core.Scope, app *state.AppState, _ *PhoneStudio) core.Node
 
 // controlView is what the page lists, from the top.
 type controlView struct {
-	// Chips and Strip say whether the filters and whom to write to show.
-	Chips, Strip bool
+	// Chips are the filters to choose from and Near whom to write to. Neither shows while it is empty.
+	Chips []state.ControlFilter
+	Near  []phone.StripItem
 	// Deck is the queue of decisions, of which the card with the key Front shows, or every one while Stacked.
 	Deck    []state.ControlRequest
 	Front   string
@@ -89,8 +91,9 @@ type controlPage struct {
 	stopLift                          func() bool
 	// dealt is true once a card has shown, whose place the next one takes.
 	dealt bool
-	// moved is when the row with the key came to where it is.
+	// moved is when the row with the key came to where it is, and shift how many times the card with the key has moved since it came.
 	moved map[string]time.Time
+	shift map[string]int
 
 	swipes *ui.SwipeActionsGroup
 	// later is the workspace whose menu of times to come back is open, and task the dispatch whose actions are.
@@ -104,7 +107,7 @@ func newControlPage(cx *core.Scope, app *state.AppState) *controlPage {
 		cx: cx, app: app, colors: phone.ColorsOf(cx), clock: usageview.MinuteClock(cx),
 		query: core.NewSignal(cx, ""), searching: core.NewSignal(cx, false), sort: core.NewSignal(cx, 0),
 		later: core.NewSignal(cx, ""), task: core.NewSignal(cx, ""),
-		scroll: &core.Ref{}, moved: map[string]time.Time{}, swipes: ui.NewSwipeActionsGroup(), followed: map[string]bool{},
+		scroll: &core.Ref{}, moved: map[string]time.Time{}, shift: map[string]int{}, swipes: ui.NewSwipeActionsGroup(), followed: map[string]bool{},
 	}
 	c.view = core.NewMemoFunc(cx, c.build, nil).Get
 	c.followTurns()
@@ -127,8 +130,16 @@ func (c *controlPage) wanted() controlView {
 		v.Tasks = c.app.Home.Dispatches()
 	}
 	busy := counts[state.ControlWaiting]+counts[state.ControlFailed] > 0 || counts[state.ControlAll] > controlQuiet
-	v.Chips = busy || filter != state.ControlAll || counts[state.ControlSnoozed] > 0
-	v.Strip = !busy && filter == state.ControlAll && len(v.Deck) == 0 && phone.Online(c.app)
+	if busy || filter != state.ControlAll || counts[state.ControlSnoozed] > 0 {
+		for _, f := range state.ControlFilters {
+			if f == state.ControlAll || f == filter || counts[f] > 0 {
+				v.Chips = append(v.Chips, f)
+			}
+		}
+	}
+	if !busy && filter == state.ControlAll && len(v.Deck) == 0 && phone.Online(c.app) {
+		v.Near = c.near()
+	}
 	return v
 }
 
@@ -153,6 +164,13 @@ func (c *controlPage) build() controlView {
 		now := c.cx.Now()
 		for _, key := range controlMoved(c.last, next) {
 			c.moved[key] = now
+		}
+		if next.Stacked {
+			for i, r := range next.Deck {
+				if i >= len(c.last.Deck) || c.last.Deck[i].Key != r.Key {
+					c.shift[r.Key]++
+				}
+			}
 		}
 	}
 	c.last, c.asked, c.built = next, ask, true
@@ -209,6 +227,11 @@ func (v controlView) cards() []state.ControlRequest {
 	return v.Deck[i : i+1]
 }
 
+// cardKey names a card and where it stands: one that has moved is mounted anew, so that it ignores the tap meant for what was there, as a card that has just come does.
+func (c *controlPage) cardKey(r state.ControlRequest) string {
+	return r.Key + "#" + strconv.Itoa(c.shift[r.Key])
+}
+
 // controlMoved are the keys of the rows that stand elsewhere in next than in last.
 func controlMoved(last, next controlView) []string {
 	above := func(v controlView) (keys []string) {
@@ -220,7 +243,7 @@ func controlMoved(last, next controlView) []string {
 		}
 		return keys
 	}
-	all := last.Chips != next.Chips || last.Strip != next.Strip || !slices.Equal(above(last), above(next))
+	all := (len(last.Chips) > 0) != (len(next.Chips) > 0) || (len(last.Near) > 0) != (len(next.Near) > 0) || !slices.Equal(above(last), above(next))
 	var out []string
 	for i, r := range next.Rows {
 		if all || i >= len(last.Rows) || last.Rows[i].Key != r.Key {
@@ -334,16 +357,33 @@ func (c *controlPage) render(cx *core.Scope) core.Node {
 		first = false
 	})
 	return core.View{TestID: "control-room-surface", Style: phone.Fill, OnTouchCapture: c.onTouch, Children: []core.Node{
-		phone.TabHeader(cx, c.app, func() string { return locales.PhoneControlRoom(cx) }, nil,
-			phone.IconButton{TestID: "control-search", Icon: lucide.Search, Label: func() string { return locales.SidebarSearch(cx) }, Tint: c.colors.Text, OnPress: func() { c.search(!c.searching.GetUntracked()) }}),
+		c.header(cx),
 		core.Show{When: c.searching.Get, Then: func(cx *core.Scope) core.Node {
 			return phone.FilterField(cx, "control-search-field", c.query.Get, c.query.Set, func() string { return locales.SidebarSearch(cx) }, func() { c.search(false) })
 		}, Else: func(cx *core.Scope) core.Node {
-			return core.Show{When: func() bool { return c.view().Chips }, Then: c.chips}
+			return core.Show{When: func() bool { return len(c.view().Chips) > 0 }, Then: c.chips}
 		}},
 		c.list(cx),
 		c.laterMenu(cx),
 		c.taskSheet(cx),
+	}}
+}
+
+// header is phone.TabHeader, whose title gives way to a long name of a computer. This one keeps its title whole and cuts the name.
+func (c *controlPage) header(cx *core.Scope) core.Node {
+	return core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(56), Padding: core.Edges{Left: phone.Inset, Right: 8}}, Children: []core.Node{
+			core.Text{Role: core.RoleHeader, ContentFunc: func() string { return locales.TabControl(cx) }, MaxLines: 1, Style: phone.TypeTitle.Merge(core.Style{FlexShrink: core.NoShrink}), StyleFunc: ui.Colored(c.colors.Text)},
+			core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(phone.Target)}, Children: []core.Node{phone.HostScope(cx, c.app)}},
+			phone.IconButton{TestID: "control-search", Icon: lucide.Search, Label: func() string { return locales.SidebarSearch(cx) }, Tint: c.colors.Text, OnPress: func() { c.search(!c.searching.GetUntracked()) }},
+			base.Button{TestID: "open-settings", LabelFunc: func() string { return locales.NavSettings(cx) }, OnPress: func(core.PressEvent) { c.app.Shell.OpenSettings() },
+				Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink},
+				StyleFunc: func() core.Style {
+					return core.Style{Active: &core.Style{Opacity: core.Alpha(.6)}, FocusVisible: ui.FocusRing(cx, 0)}
+				},
+				Children: []core.Node{phone.FaceAvatar{Size: phone.AvatarOwner, Face: func() string { return phone.Owner }}}},
+		}},
+		phone.OfflineBar(cx, c.app),
 	}}
 }
 
@@ -356,10 +396,8 @@ func (c *controlPage) chips(cx *core.Scope) core.Node {
 	return phone.Chips(cx, "control-chips", func() []phone.Chip {
 		counts := c.app.Control.Counts()
 		var out []phone.Chip
-		for _, f := range state.ControlFilters {
-			if f == state.ControlAll || counts[f] > 0 {
-				out = append(out, phone.Chip{ID: cmp.Or(string(f), "all"), Text: names[f](cx), Count: counts[f], Waits: f == state.ControlWaiting})
-			}
+		for _, f := range c.view().Chips {
+			out = append(out, phone.Chip{ID: cmp.Or(string(f), "all"), Text: names[f](cx), Count: counts[f], Waits: f == state.ControlWaiting})
 		}
 		return out
 	}, func() string { return cmp.Or(string(filter.Get()), "all") }, func(id string) {
@@ -378,8 +416,8 @@ func (c *controlPage) list(cx *core.Scope) core.Node {
 	page := phone.Column("control-list",
 		// Anchored content stays where it is when something comes above it. At the top that is this line, so that a card which comes there shows.
 		core.View{Style: core.Style{Height: core.Pt(1)}},
-		core.Show{When: func() bool { return c.view().Strip }, Then: c.strip},
-		core.Each(func() []state.ControlRequest { return c.view().cards() }, func(r state.ControlRequest) string { return r.Key }, c.card),
+		core.Show{When: func() bool { return len(c.view().Near) > 0 }, Then: c.strip},
+		core.Each(func() []state.ControlRequest { return c.view().cards() }, c.cardKey, c.card),
 		core.Each(func() []state.HomeDispatch { return c.view().Tasks }, func(t state.HomeDispatch) string { return t.Key }, c.taskRow),
 		core.View{TestID: "control-threads", Children: []core.Node{
 			core.Each(func() []state.ControlRow { return c.view().Rows }, func(r state.ControlRow) string { return r.Key }, c.thread),
@@ -434,40 +472,42 @@ func (c *controlPage) empty(cx *core.Scope) core.Node {
 	})
 }
 
-// strip is whom to write to while nothing waits: the staff with the least to do, then the agents, then the others.
-func (c *controlPage) strip(cx *core.Scope) core.Node {
-	const near = 3 // the staff who stand before the agents
+// near is whom to write to while nothing waits: the staff with the least to do, then the agents, then the others.
+func (c *controlPage) near() []phone.StripItem {
+	const first = 3 // the staff who stand before the agents
 	app := c.app
-	return phone.Strip{TestID: "control-strip", Items: func() []phone.StripItem {
-		var out []phone.StripItem
-		if studio := app.Shell.Studio.Get(); studio != nil {
-			busy := map[string]int{}
-			for _, r := range app.Control.Rows.Get() {
-				if r.Kind == state.AttentionWorking && r.Staff.ID != "" {
-					busy[r.Staff.ID]++
-				}
-			}
-			staff := slices.DeleteFunc(slices.Clone(studio.Staff.Get()), func(p protocol.StudioEmployee) bool { return p.OffDuty })
-			slices.SortStableFunc(staff, func(a, b protocol.StudioEmployee) int { return cmp.Compare(busy[a.ID], busy[b.ID]) })
-			for _, p := range staff {
-				out = append(out, phone.StripItem{ID: "staff-" + p.ID, Name: cmp.Or(p.Name, p.ID), Face: phone.Face(p)})
+	var out []phone.StripItem
+	if studio := app.Shell.Studio.Get(); studio != nil {
+		busy := map[string]int{}
+		for _, r := range app.Control.Rows.Get() {
+			if r.Kind == state.AttentionWorking && r.Staff.ID != "" {
+				busy[r.Staff.ID]++
 			}
 		}
-		var agents []phone.StripItem
-		for _, p := range app.Providers.Get() {
-			if p.Enabled && p.Status == protocol.ProviderStatusReady {
-				agents = append(agents, phone.StripItem{ID: "provider-" + p.Provider, Name: cmp.Or(p.Label, p.Provider), Provider: p.Provider, Extends: p.Extends})
-			}
+		staff := slices.DeleteFunc(slices.Clone(studio.Staff.Get()), func(p protocol.StudioEmployee) bool { return p.OffDuty })
+		slices.SortStableFunc(staff, func(a, b protocol.StudioEmployee) int { return cmp.Compare(busy[a.ID], busy[b.ID]) })
+		for _, p := range staff {
+			out = append(out, phone.StripItem{ID: "staff-" + p.ID, Name: cmp.Or(p.Name, p.ID), Face: phone.Face(p)})
 		}
-		return slices.Insert(out, min(near, len(out)), agents...)
-	}, OnPress: func(id string) {
+	}
+	var agents []phone.StripItem
+	for _, p := range app.Providers.Get() {
+		if p.Enabled && p.Status == protocol.ProviderStatusReady {
+			agents = append(agents, phone.StripItem{ID: "provider-" + p.Provider, Name: cmp.Or(p.Label, p.Provider), Provider: p.Provider, Extends: p.Extends})
+		}
+	}
+	return slices.Insert(out, min(first, len(out)), agents...)
+}
+
+func (c *controlPage) strip(cx *core.Scope) core.Node {
+	return phone.Strip{TestID: "control-strip", Items: func() []phone.StripItem { return c.view().Near }, OnPress: func(id string) {
 		to := state.ComposeTarget{}
 		if staff, ok := strings.CutPrefix(id, "staff-"); ok {
 			to.Staff = staff
 		} else {
 			to.Provider = strings.TrimPrefix(id, "provider-")
 		}
-		app.Shell.OpenCompose(to)
+		c.app.Shell.OpenCompose(to)
 	}}
 }
 
