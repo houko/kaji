@@ -251,7 +251,7 @@ func SwapDaemon(ctx context.Context, opts SwapOptions) (SwapResult, error) {
 			return SwapResult{LogPath: logPath}, errors.New("could not connect to running daemon to verify idle state; rerun with --force to swap anyway")
 		}
 		fctx, fcancel := context.WithTimeout(ctx, 15*time.Second)
-		_, ferr := devrelease.Freeze(fctx, liveClient)
+		ferr := devrelease.Settle(fctx, liveClient)
 		fcancel()
 		if ferr != nil {
 			if errors.Is(ferr, devrelease.ErrBusy) {

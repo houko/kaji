@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"time"
 
@@ -36,31 +37,56 @@ func Idle(ctx context.Context, cl *client.Client) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return ids, idleProjects(ctx, cl, true)
+}
+
+// idleProjects checks that no script runs and, with terminals, that no terminal is busy.
+func idleProjects(ctx context.Context, cl *client.Client, terminals bool) error {
 	workspaces, err := cl.ListWorkspaces(ctx, false)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, w := range workspaces {
 		scripts, err := cl.ListScripts(ctx, w.ID, w.Cwd)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		for _, s := range scripts {
 			if s.Running {
-				return nil, fmt.Errorf("%w: script %s", ErrBusy, s.Name)
+				return fmt.Errorf("%w: script %s", ErrBusy, s.Name)
 			}
 		}
-		terminals, err := cl.ListTerminals(ctx, w.ID)
-		if err != nil {
-			return nil, err
+		if !terminals {
+			continue
 		}
-		for _, term := range terminals {
+		open, err := cl.ListTerminals(ctx, w.ID)
+		if err != nil {
+			return err
+		}
+		for _, term := range open {
 			if term.Busy {
-				return nil, fmt.Errorf("%w: terminal %s", ErrBusy, term.Title)
+				return fmt.Errorf("%w: terminal %s", ErrBusy, term.Title)
 			}
 		}
 	}
-	return ids, nil
+	return nil
+}
+
+func prepare(ctx context.Context, cl *client.Client) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	resp, err := cl.PrepareRestart(ctx, time.Now().Add(time.Second))
+	if err != nil {
+		if ctx.Err() != nil {
+			return errors.Join(err, ReleaseGate(cl))
+		}
+		return err
+	}
+	if !resp.Ready {
+		return fmt.Errorf("%w: %v", ErrBusy, resp.Busy.Reasons)
+	}
+	return nil
 }
 
 // ReleaseGate must still be able to send the cancellation after the caller's context expires.
@@ -71,19 +97,21 @@ func ReleaseGate(cl *client.Client) error {
 	return err
 }
 
+// Settle asks the daemon to hold new work for a restart. It returns ErrBusy, with the hold released, while something runs that the restart would cut short; turns in worker processes and terminals go on and do not count.
+func Settle(ctx context.Context, cl *client.Client) error {
+	if err := prepare(ctx, cl); err != nil {
+		return err
+	}
+	if err := idleProjects(ctx, cl, runtime.GOOS == "windows"); err != nil {
+		return errors.Join(err, ReleaseGate(cl))
+	}
+	return nil
+}
+
+// Freeze is Settle for moving agents between daemons: no agent may be working at all. It returns the agents' IDs.
 func Freeze(ctx context.Context, cl *client.Client) ([]string, error) {
-	if err := ctx.Err(); err != nil {
+	if err := prepare(ctx, cl); err != nil {
 		return nil, err
-	}
-	resp, err := cl.PrepareRestart(ctx, time.Now().Add(time.Second))
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, errors.Join(err, ReleaseGate(cl))
-		}
-		return nil, err
-	}
-	if !resp.Ready {
-		return nil, fmt.Errorf("%w: %v", ErrBusy, resp.Busy.Reasons)
 	}
 	ids, err := Idle(ctx, cl)
 	if err != nil {

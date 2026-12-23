@@ -100,6 +100,7 @@ type ScheduleRuntimeSnapshot struct {
 type ScheduleInFlightRun struct {
 	ScheduleID string    `json:"scheduleId"`
 	RunID      string    `json:"runId"`
+	AgentID    string    `json:"agentId,omitempty"`
 	Phase      string    `json:"phase"`
 	StartedAt  time.Time `json:"startedAt"`
 }

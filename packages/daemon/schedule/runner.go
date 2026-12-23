@@ -75,10 +75,17 @@ type Runner struct {
 	botChat func(ctx context.Context, botID, prompt, source string) (string, error)
 	// restartHold defers due runs and refuses manual ones while the daemon settles for a restart.
 	restartHold bool
+	// resumed holds the runs of the previous daemon whose agent's turn goes on, until ResumeRuns waits for them.
+	resumed []resumedRun
 
 	ctx    context.Context
 	cancel context.CancelFunc
 	now    func() time.Time
+}
+
+type resumedRun struct {
+	sc  protocol.Schedule
+	run protocol.ScheduleRun
 }
 
 func NewRunner(st *store.Store, am *agent.Manager, onUpdate func(protocol.Schedule)) (*Runner, error) {
@@ -113,6 +120,19 @@ func NewRunner(st *store.Store, am *agent.Manager, onUpdate func(protocol.Schedu
 	r.cron.Start()
 	go cronwake.Watch(ctx, r.reconcile)
 	return r, nil
+}
+
+// ResumeRuns waits again for the turns that outlived the previous daemon. Call it once, when the runner's callbacks are set.
+func (r *Runner) ResumeRuns() {
+	r.mu.Lock()
+	resumed := r.resumed
+	r.resumed = nil
+	ops := r.ws
+	r.mu.Unlock()
+	for _, s := range resumed {
+		r.reportRunActivity(s.run.ID, true)
+		go r.await(s.sc, s.run, ops)
+	}
 }
 
 // SetRunActivity sets the callback that hears each run start and settle.
@@ -192,11 +212,19 @@ func (r *Runner) Close() {
 	r.mu.Unlock()
 }
 
-// recoverLocked marks runs left running by a daemon stop or crash as interrupted and completes schedules whose target or limits are gone.
+// recoverLocked keeps the runs whose agent's turn outlived the previous daemon (see ResumeRuns), marks the others it left running as interrupted and completes schedules whose target or limits are gone.
 func (r *Runner) recoverLocked(sc protocol.Schedule) protocol.Schedule {
 	if runs, err := r.store.ListScheduleRuns(sc.ID, 20); err == nil {
 		for _, run := range runs {
 			if run.Status != protocol.ScheduleRunRunning {
+				continue
+			}
+			// The agent manager settled every turn that ended with the previous daemon, so a running agent is still at this run's turn.
+			if ag, ok := r.agents.Get(run.AgentID); ok && ag.Status == protocol.AgentStatusRunning && r.inflight[sc.ID] == nil {
+				r.inflight[sc.ID] = &inflightRun{runID: run.ID, agentID: run.AgentID, phase: protocol.ScheduleRunPhaseRunning, startedAt: run.StartedAt}
+				resumed := sc
+				resumed.Silent = run.Silent
+				r.resumed = append(r.resumed, resumedRun{sc: resumed, run: run})
 				continue
 			}
 			fin := r.now()
@@ -877,7 +905,7 @@ func (r *Runner) dispatch(sc protocol.Schedule, run protocol.ScheduleRun, ops Wo
 	}
 	run.AgentID = agentID
 	_ = r.store.SaveScheduleRun(run)
-	r.setPhase(sc.ID, protocol.ScheduleRunPhaseRunning)
+	r.setWorking(sc.ID, agentID)
 	r.clearDeferral(sc.ID)
 
 	go r.await(sc, run, ops)
@@ -1078,7 +1106,7 @@ func (r *Runner) launchNewAgent(sc protocol.Schedule, run *protocol.ScheduleRun,
 	return ag.ID, nil
 }
 
-// await waits for the run's turn; on daemon shutdown the run is left "running" and marked interrupted on the next start. A turn stopped by its account usage limit is waiting, not failed: the run follows the continuation at reset, and fails only if the continuation is canceled. A turn the stall watchdog stopped (after the schedules stall limit without progress) fails the run, which releases its slot.
+// await waits for the run's turn; on daemon shutdown the run is left "running", and the next daemon waits on if the turn outlived this one (see recoverLocked). A turn stopped by its account usage limit is waiting, not failed: the run follows the continuation at reset, and fails only if the continuation is canceled. A turn the stall watchdog stopped (after the schedules stall limit without progress) fails the run, which releases its slot.
 func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops WorkspaceOps) {
 	waitRes, err := r.agents.WaitForFinish(r.ctx, run.AgentID)
 	for err == nil && waitRes.Agent.Status == protocol.AgentStatusError && r.agents.WaitForResume(r.ctx, run.AgentID) {

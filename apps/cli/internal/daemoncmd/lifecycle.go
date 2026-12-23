@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -21,6 +22,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
+	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/daemon/service"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -53,6 +55,9 @@ func RunDaemonForeground(listen string, desktopManaged, serviceManaged bool, web
 	if webHandler != nil {
 		fmt.Printf("Web UI: http://%s/\n", d.Addr())
 	}
+	pruneCtx, stopPrune := context.WithCancel(context.Background())
+	defer stopPrune()
+	go pruneVersions(pruneCtx, cmdutil.FlagHome)
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sigCh)
@@ -69,6 +74,34 @@ func RunDaemonForeground(listen string, desktopManaged, serviceManaged bool, web
 		}
 		fmt.Println("Kaji daemon shut down by request.")
 		return nil
+	}
+}
+
+const (
+	// versionPruneDelay lets a daemon that just replaced another one settle first.
+	versionPruneDelay = 5 * time.Minute
+	// versionPruneInterval bounds how long a version stays after the last worker that runs from it ended.
+	versionPruneInterval = time.Hour
+)
+
+// pruneVersions removes the backend versions nothing runs from any more, now and then until ctx ends.
+func pruneVersions(ctx context.Context, home string) {
+	timer := time.NewTimer(versionPruneDelay)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		removed, err := devrelease.PruneVersions(ctx, home, server.Version)
+		if err != nil && ctx.Err() == nil {
+			slog.Warn("remove unused daemon versions", "err", err)
+		}
+		for _, dir := range removed {
+			slog.Info("removed an unused daemon version", "dir", dir)
+		}
+		timer.Reset(versionPruneInterval)
 	}
 }
 

@@ -263,6 +263,7 @@ export const zhHans: Messages = {
     cliText: "单个文件，适合服务器和脚本。桌面应用已经自带。",
     phone: "手机",
     phoneText: "目前还没有 iPhone 或 Android 版本。",
-    updates: "Kaji 会自动更新。重启后台服务前，它会等到智能体都空闲。",
+    updates:
+      "Kaji 会自动更新。在 macOS 和 Linux 上，后台服务重启时智能体和终端会继续运行；在 Windows 上，它会等到智能体都空闲再重启。",
   },
 };
