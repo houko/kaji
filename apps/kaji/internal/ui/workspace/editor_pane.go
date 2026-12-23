@@ -214,32 +214,8 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 						}
 						return fmt.Sprintf("%d", n)
 					}
-					replaceOne := func() {
-						q := strings.TrimSpace(app.PaneFindQuery.GetUntracked())
-						if q == "" {
-							return
-						}
-						cur := app.OpenFileContent.GetUntracked()
-						loc := findPattern(q).FindStringIndex(cur)
-						if loc == nil {
-							return
-						}
-						next := cur[:loc[0]] + replaceQuery.GetUntracked() + cur[loc[1]:]
-						if next != cur {
-							app.UpdateOpenFileContent(next)
-						}
-					}
-					replaceAll := func() {
-						q := strings.TrimSpace(app.PaneFindQuery.GetUntracked())
-						if q == "" {
-							return
-						}
-						cur := app.OpenFileContent.GetUntracked()
-						next := findPattern(q).ReplaceAllLiteralString(cur, replaceQuery.GetUntracked())
-						if next != cur {
-							app.UpdateOpenFileContent(next)
-						}
-					}
+					replaceOne := func() { replaceInFile(app, replaceQuery.GetUntracked(), false) }
+					replaceAll := func() { replaceInFile(app, replaceQuery.GetUntracked(), true) }
 					return core.View{
 						TestID: "editor-find-bar",
 						Style: core.Style{
@@ -327,4 +303,22 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 // findPattern matches the find bar's query as the bar counts it, literally and ignoring case, so Replace and Replace All change exactly the matches the count reports.
 func findPattern(q string) *regexp.Regexp {
 	return regexp.MustCompile("(?i)" + regexp.QuoteMeta(q))
+}
+
+// replaceInFile puts with in place of the find bar's first match in the open file, or of all of them.
+func replaceInFile(app *state.AppState, with string, all bool) {
+	q := strings.TrimSpace(app.PaneFindQuery.GetUntracked())
+	if q == "" {
+		return
+	}
+	cur := app.OpenFileContent.GetUntracked()
+	next := cur
+	if all {
+		next = findPattern(q).ReplaceAllLiteralString(cur, with)
+	} else if loc := findPattern(q).FindStringIndex(cur); loc != nil {
+		next = cur[:loc[0]] + with + cur[loc[1]:]
+	}
+	if next != cur {
+		app.UpdateOpenFileContent(next)
+	}
 }

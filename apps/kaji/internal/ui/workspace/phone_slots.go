@@ -1,7 +1,7 @@
 package workspace
 
 import (
-	"math"
+	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -152,21 +152,39 @@ func phoneTurnLimit(cx *core.Scope, app *state.AppState, id string) core.Node {
 		}
 		return nil
 	}
-	higher := suggestedLimit(lim)
-	return stopCard{TestID: "turn-limit-card", Icon: turnLimitIcon(lim), Title: func() string { return turnLimitText(cx, lim) }, Buttons: []phone.Button{
-		{TestID: "turn-limit-raise", Disabled: func() bool { return !phone.Online(app) || higher <= lim.Limit }, Text: func() string {
-			return locales.TurnLimitRaise(cx) + " " + compactCount(int(math.Round(higher))) + " " + limitUnit(cx, lim)
-		}, OnPress: func() {
-			if a := core.Untracked(cx, current); a != nil {
-				app.SetAgentLimits(raiseLimitRequest(*a, lim, higher))
-			}
+	higher := core.NewSignal(cx, strconv.FormatFloat(suggestedLimit(lim), 'f', -1, 64))
+	raising := core.NewSignal(cx, false)
+	value := func() (float64, bool) {
+		v, err := strconv.ParseFloat(strings.TrimSpace(higher.Get()), 64)
+		return v, err == nil && v > lim.Limit && (lim.Measure != protocol.LimitMeasureMinutes || v <= protocol.MaxTurnMaxMinutes)
+	}
+	raise := func() {
+		var v float64
+		var ok bool
+		cx.Untrack(func() { v, ok = value() })
+		if a := core.Untracked(cx, current); a != nil && ok {
+			raising.Set(false)
+			app.SetAgentLimits(raiseLimitRequest(*a, lim, v))
+		}
+	}
+	off := func() bool { return !phone.Online(app) }
+	return core.Group{
+		stopCard{TestID: "turn-limit-card", Icon: turnLimitIcon(lim), Title: func() string { return turnLimitText(cx, lim) }, Buttons: []phone.Button{
+			{TestID: "turn-limit-raise", Disabled: off, Text: saying(cx, locales.TurnLimitRaise), OnPress: func() { raising.Set(true) }},
+			{TestID: "turn-limit-continue", Kind: phone.Primary, Disabled: off, Text: saying(cx, locales.TurnLimitContinueOnce), OnPress: func() {
+				if a := core.Untracked(cx, current); a != nil {
+					app.SetAgentLimits(protocol.AgentLimitsSetRequest{AgentID: a.ID, StopID: lim.StopID, ContinueOnce: true})
+				}
+			}},
 		}},
-		{TestID: "turn-limit-continue", Kind: phone.Primary, Disabled: func() bool { return !phone.Online(app) }, Text: func() string { return locales.TurnLimitContinueOnce(cx) }, OnPress: func() {
-			if a := core.Untracked(cx, current); a != nil {
-				app.SetAgentLimits(protocol.AgentLimitsSetRequest{AgentID: a.ID, StopID: lim.StopID, ContinueOnce: true})
-			}
-		}},
-	}}
+		phone.Sheet{TestID: "turn-limit-raise-sheet", Open: raising.Get, OnClose: func() { raising.Set(false) }, Title: saying(cx, locales.TurnLimitNewLimit), Children: []core.Node{phone.Pad(10,
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}, Children: []core.Node{
+				phone.Field{TestID: "turn-limit-raise-input", Value: higher.Get, OnChange: higher.Set, Placeholder: saying(cx, locales.TurnLimitNewLimit), OnSubmit: raise},
+				phone.Label(func() string { return limitUnit(cx, lim) }, phone.TypeBody.Merge(core.Style{FlexShrink: core.NoShrink}), phone.ColorsOf(cx).Muted, 1),
+			}},
+			phone.Button{TestID: "turn-limit-raise-save", Kind: phone.Primary, Text: saying(cx, locales.TurnLimitRaise), Disabled: func() bool { _, ok := value(); return !ok || off() }, OnPress: raise},
+		)}},
+	}
 }
 
 // phoneUsageLimit is an account that ran out: wait for its reset, or go on now.

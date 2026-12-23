@@ -137,7 +137,7 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 func (t *phoneThread) asks(cx *core.Scope) core.Node {
 	app := t.app
 	return core.Group{
-		core.Show{When: t.offers, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { return phoneOffers(app) }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Ref: t.request, OnLayout: func(b core.Bounds) { t.requestBox.Set(b) }, Children: []core.Node{
 				phone.Requests(cx, app, phone.InThread, nil, func(req state.ControlRequest) { t.openRequest(req) }),
 			}}
@@ -147,16 +147,16 @@ func (t *phoneThread) asks(cx *core.Scope) core.Node {
 	}
 }
 
-// offers reports whether something stands where requests do: one that waits, its outcome, or the next conversation (tracked).
-func (t *phoneThread) offers() bool {
-	if len(t.app.Control.Requests()) > 0 {
+// phoneOffers reports whether something stands where requests do: one that waits, its outcome, or the next conversation (tracked).
+func phoneOffers(app *state.AppState) bool {
+	if len(app.Control.Requests()) > 0 {
 		return true
 	}
-	r, ok := t.app.Control.Current()
+	r, ok := app.Control.Current()
 	if !ok {
 		return false
 	}
-	_, next := t.app.Control.Next(r.Key)
+	_, next := app.Control.Next(r.Key)
 	return next
 }
 
@@ -538,7 +538,7 @@ func (t *phoneThread) work(cx *core.Scope, item func() chatview.PhoneEntry) core
 			}
 			return ""
 		}
-		return base.Button{TestID: "thread-working", LabelFunc: said, OnPress: func(core.PressEvent) { open() },
+		return core.View{Style: core.Style{Gap: threadGap}, Children: []core.Node{t.answer(cx), base.Button{TestID: "thread-working", LabelFunc: said, OnPress: func(core.PressEvent) { open() },
 			Style:     core.Style{Padding: core.Symmetric(13, 14), Gap: 8}.Merge(phone.Rounded(phone.RadiusCard)),
 			StyleFunc: func() core.Style { return phonePressed(cx)().Merge(core.Style{Background: colors.Surface()}) }, Children: []core.Node{
 				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 11, MinHeight: core.Pt(20)}, Children: []core.Node{
@@ -553,10 +553,25 @@ func (t *phoneThread) work(cx *core.Scope, item func() chatview.PhoneEntry) core
 				core.Show{When: func() bool { return lastLine() != "" }, Then: func(*core.Scope) core.Node {
 					return phone.Label(lastLine, phone.TypeMono.Merge(core.Style{Margin: core.Edges{Left: 27}}), colors.Faint, 1)
 				}},
-			}}
+			}}}}
 	}, Else: func(cx *core.Scope) core.Node {
 		text := func() string { return phoneWorkLabel(cx, chatview.Summarize(item().Steps)) }
 		return threadLine{TestID: "thread-steps", Icon: lucide.ListChecks, Tint: colors.Muted, Text: text, Value: func() string { return phoneSpan(cx, item().Elapsed) }, OnPress: open}
+	}}
+}
+
+// answer is what the user said last in this turn, once the card it answered is gone.
+func (t *phoneThread) answer(cx *core.Scope) core.Node {
+	return core.Show{When: func() bool {
+		a := t.answered.Get()
+		_, held := t.app.Control.Held(a.Request.Key)
+		return a.Outcome != "" && !held
+	}, Then: func(cx *core.Scope) core.Node {
+		return core.View{TestID: "thread-answered", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 11}, Children: []core.Node{
+			ui.Icon(lucide.Check, 18, t.colors.Up),
+			phone.Label(func() string { return t.answered.Get().Outcome }, phone.TypeBody.Merge(phoneFill), t.colors.Muted, 1),
+			phone.Label(func() string { return phoneClock(t.answered.Get().At) }, phone.TypeMeta.Merge(core.Style{FlexShrink: core.NoShrink}), t.colors.Faint, 1),
+		}}
 	}}
 }
 

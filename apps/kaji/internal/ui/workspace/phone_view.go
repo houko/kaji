@@ -112,6 +112,7 @@ func newPhoneThread(cx *core.Scope, app *state.AppState) *phoneThread {
 	cx.Effect(func() {
 		if r, ok := app.Control.Current(); ok {
 			if h, ok := app.Control.Held(r.Key); ok {
+				h.At = cx.WallTime()
 				t.answered.Set(h)
 			}
 		}
