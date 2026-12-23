@@ -112,6 +112,8 @@ func controlAsks(command string) func(*protocol.AgentSnapshot) {
 	}
 }
 
+var controlLong = strings.Repeat("echo one two three four five six seven\n", 14)
+
 func controlWorks(a *protocol.AgentSnapshot) {
 	a.Status, a.ActiveTurnID = protocol.AgentStatusRunning, "turn"
 }
@@ -181,7 +183,8 @@ func TestControlHoldsItsOrderWhileRead(t *testing.T) {
 }
 
 func TestControlDeck(t *testing.T) {
-	one, two := controlTalk("a", 10, controlAsks("go test ./...")), controlTalk("b", 5, controlAsks("go vet ./..."))
+	// What is too long to answer from the deck opens from it, which is where a tap shows here without a host that takes answers.
+	one, two := controlTalk("a", 10, controlAsks(controlLong)), controlTalk("b", 5, controlAsks(controlLong))
 	r := startControl(t, []protocol.AgentSnapshot{one, two, controlTalk("c", 30)})
 	first, second := "id:control-card-"+r.s.Control.Deck.Get()[0].Key, "id:control-card-"+r.s.Control.Deck.Get()[1].Key
 	if !r.Exists(first) || r.Exists(second) {
@@ -189,16 +192,13 @@ func TestControlDeck(t *testing.T) {
 	}
 	r.wantOrder("what the deck asks is not a row too", "c")
 
-	// The answer goes nowhere here, but the card that takes the place of another must not take its tap either.
 	r.Press("id:control-deck-next")
 	r.Settle()
 	if r.Exists(first) || !r.Exists(second) {
 		t.Fatal("the next request did not come")
 	}
-	r.Press("id:request-allow")
-	if _, held := r.s.Control.Held(r.s.Control.Deck.Get()[1].Key); held {
-		t.Fatal("a card that has just come took the tap meant for the one before it")
-	}
+	r.Press("id:request-view")
+	r.wantOpened("a tap meant for the card before the one that has just come", "")
 	r.Advance(time.Second)
 	r.Pan(second, core.Point{X: -60}, core.Point{X: -160})
 	r.Advance(time.Second)
@@ -213,7 +213,7 @@ func TestControlDeck(t *testing.T) {
 }
 
 func TestControlStackedCardThatMovedTakesNoTap(t *testing.T) {
-	one, two := controlTalk("a", 10, controlAsks("go test ./...")), controlTalk("b", 5, controlAsks("go vet ./..."))
+	one, two := controlTalk("a", 10, controlAsks(controlLong)), controlTalk("b", 5, controlAsks(controlLong))
 	r := startControl(t, []protocol.AgentSnapshot{one, two})
 	r.set(func() { r.s.Control.Filter.Set(state.ControlWaiting) })
 	r.Advance(time.Second)
@@ -223,15 +223,11 @@ func TestControlStackedCardThatMovedTakesNoTap(t *testing.T) {
 	}
 	// The first is answered elsewhere, and the second takes its place.
 	r.set(func() { r.put([]protocol.AgentSnapshot{controlTalk("a", 10), two}) })
-	r.Press("id:request-allow")
-	if _, held := r.s.Control.Held(deck[1].Key); held {
-		t.Fatal("a card that has just moved up took a tap")
-	}
+	r.Press("id:request-view")
+	r.wantOpened("a card that has just moved up", "")
 	r.Advance(state.CardGuard)
-	r.Press("id:request-allow")
-	if _, held := r.s.Control.Held(deck[1].Key); !held {
-		t.Fatal("the card takes no tap at all")
-	}
+	r.Press("id:request-view")
+	r.wantOpened("the same card a moment later", "b")
 }
 
 func TestControlTitleStaysWhole(t *testing.T) {
